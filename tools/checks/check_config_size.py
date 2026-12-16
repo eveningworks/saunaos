@@ -44,6 +44,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../lib"))
 import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
+import settings_decl  # noqa: E402
 HERE = toolpath.TOOLS
 REPO = os.path.dirname(HERE)
 HEADER = os.path.join(REPO, "kernel/include/api/etc_config.h")
@@ -51,7 +52,7 @@ SETTING_ABI = os.path.join(REPO, "kernel/include/abi/setting_abi.h")
 # The SCREENSAVER DESCRIPTORS have their own caps, in the library that
 # parses them rather than in the settings ABI -- they are not settings.
 USAVER_H = os.path.join(REPO, "userland/libs/base/usaver.h")
-DIRS = ("data/etc", "data/usr/share/services")
+DIRS = ("data/etc", "data/usr/share/services", "data/usr/share/settings")
 
 # The descriptor keys that cross the ABI, and the constant bounding each.
 # Read from the header rather than repeated here, same rule as the buffer
@@ -130,32 +131,30 @@ def saver_text_problems():
 
 
 def descriptor_text_problems(caps):
-    """Over-long Description=/Label= lines in every settings descriptor."""
+    """Over-long Description=/Label= lines in every settings declaration."""
     out = []
-    for rel in tracked("data/etc/settings.d"):
-        path = os.path.join(REPO, rel)
-        if not os.path.isfile(path) or rel.endswith(".md"):
-            continue
-        for line in open(path, encoding="utf-8", errors="replace"):
-            line = line.rstrip("\n")
-            if "=" not in line or line.lstrip().startswith("#"):
-                continue
-            key, _, value = line.partition("=")
-            cap = caps.get(key.strip())
-            if cap is not None and len(value.encode("utf-8")) > cap:
-                out.append((rel, key.strip(), len(value.encode("utf-8")), cap, value))
+    for stem in settings_decl.stems():
+        rel = os.path.relpath(settings_decl.path(stem), REPO)
+        for sec, keys in settings_decl.load(stem).items():
+            for key, value in keys.items():
+                cap = caps.get(key)
+                if cap is not None and len(value.encode("utf-8")) > cap:
+                    out.append((f"{rel} [{sec}]", key, len(value.encode("utf-8")), cap, value))
     return out
 
 
 def descriptor_name_problems():
-    """A settings.d FILE NAME whose `<namespace>.<name>` overflows the ABI.
+    """A setting whose `<namespace>.<name>` overflows the ABI, or a section
+    header the parser would not read as one.
 
     The name crosses the setting ABI in fixed fields too
     (SETTING_ABI_NS_MAX, SETTING_ABI_NAME_MAX), and an over-long one fails
     quietly: the declaration still shows, but its text never matches it,
     so its page row arrives with no label, choices or Widget= -- as
     `desktop.transparency.window.opacity` did under the old 24-byte cap,
-    a bare dropdown of raw numbers sorted first on its page.
+    a bare dropdown of raw numbers sorted first on its page. A header of
+    ETC_CONFIG_SECTION_MAX or more is worse: it is not a header, so its
+    keys silently join the section above it.
     """
     src = open(SETTING_ABI).read()
     caps = {}
@@ -166,13 +165,21 @@ def descriptor_name_problems():
     if len(caps) != 2:
         return []
     out = []
-    for rel in tracked("data/etc/settings.d"):
-        base = os.path.basename(rel)
-        if base.endswith(".md") or base.startswith(("group.", "category.")) or "." not in base:
+    for stem in settings_decl.stems():
+        rel = os.path.relpath(settings_decl.path(stem), REPO)
+        with open(settings_decl.path(stem), encoding="utf-8", errors="replace") as f:
+            for raw in f:
+                line = raw.split("#", 1)[0].strip()
+                if line.startswith("[") and line.endswith("]"):
+                    name = line[1:-1].strip()
+                    if not name or len(name) >= settings_decl.SECTION_MAX:
+                        out.append((rel, None, line, 0, settings_decl.SECTION_MAX - 1))
+        if stem == settings_decl.PAGES:
             continue
-        ns, _, name = base.partition(".")
-        if len(ns) > caps["SETTING_ABI_NS_MAX"] or len(name) > caps["SETTING_ABI_NAME_MAX"]:
-            out.append((rel, ns, name, caps["SETTING_ABI_NS_MAX"], caps["SETTING_ABI_NAME_MAX"]))
+        for name in settings_decl.load(stem):
+            if len(stem) > caps["SETTING_ABI_NS_MAX"] or len(name) > caps["SETTING_ABI_NAME_MAX"]:
+                out.append((rel, stem, name, caps["SETTING_ABI_NS_MAX"],
+                            caps["SETTING_ABI_NAME_MAX"]))
     return out
 
 
@@ -222,6 +229,11 @@ def main():
 
     long_names = descriptor_name_problems()
     for rel, ns, name, ns_cap, name_cap in long_names:
+        if ns is None:
+            print(f"  {rel}: header {name} is not one the parser reads (empty, or "
+                  f"over {name_cap} bytes) -- its keys would silently join the "
+                  f"section above it")
+            continue
         print(f"  {rel}: '{ns}' / '{name}' is {len(ns)} / {len(name)} bytes, over the "
               f"{ns_cap} / {name_cap}-byte ABI fields -- its text would never reach "
               f"the setting")
@@ -233,7 +245,7 @@ def main():
     if bad or long_text or long_names:
         if long_names:
             print(f"check_config_size: FAIL -- {len(long_names)} setting name(s) "
-                  f"over the ABI cap. Shorten the file's name.")
+                  f"over the ABI or section cap. Shorten the section's name.")
         if bad:
             print(f"check_config_size: FAIL -- {len(bad)} of {seen} file(s) "
                   f"too large. Move the prose to docs/commands/; the "

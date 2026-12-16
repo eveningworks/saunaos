@@ -1,8 +1,0 @@
-Type=keycombo
-File=/etc/shortcuts.conf
-Scope=user
-Label=Screenshot: choose what to capture
-Category=Shortcuts
-Group=Applications
-Default=Shift+Super+S, Print Screen
-Description=Opens the capture bar to pick a region, a window or the whole screen

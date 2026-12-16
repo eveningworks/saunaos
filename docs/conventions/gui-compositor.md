@@ -1277,7 +1277,7 @@ real scanout hardware does. Do not write a pixel assertion for one.
   you change and `~/.config/effects/<name>.conf` holds the values -- the same
   format, the same parser (`usaver_load_files()`) and the same reason as
   `/usr/wm/savers`: an option belongs to ONE effect, and a flat setting
-  in `/etc/settings.d` cannot say so. `shatter`'s piece count would
+  in `/usr/share/settings` cannot say so. `shatter`'s piece count would
   otherwise sit in Appearance -> Effects being asked about while Scale
   is selected, and every effect added later would leave another orphan
   row. System Settings synthesises the rows for whichever owner the page
@@ -1886,7 +1886,7 @@ real scanout hardware does. Do not write a pixel assertion for one.
 - **THE WALLPAPER IS A REGISTERED SETTING, AND ITS VALUE IS A NAME.**
   `desktop.wallpaper` (a filename stem under `/usr/share/wallpapers`, or
   `none`) and `desktop.wallpaper.mode` (`fill`/`fit`), DECLARED by
-  `/etc/settings.d/desktop.wallpaper*` -- a file says what the setting
+  `desktop.conf`'s `[wallpaper*]` sections -- a section says what the setting
   is, the ring-3 desktop owns the behaviour and notices through the
   generation counter. So `config set
   desktop.wallpaper dusk` works from any shell, System Settings gets a
@@ -1904,7 +1904,7 @@ real scanout hardware does. Do not write a pixel assertion for one.
 - **THE TASKBAR'S THICKNESS IS A REGISTERED SETTING:
   `desktop.taskbar.height`, in PIXELS AT 100%, 24..96, default 48**
   (`display.scale` multiplies it, `read_height()`). DECLARED
-  by `/etc/settings.d/desktop.taskbar.height` as an `int`, beside the
+  by `desktop.conf`'s `[taskbar.height]` as an `int`, beside the
   Start button and the wallpaper in `/etc/desktop.conf`, so
   System Settings shows it as a spinbox with no app edit. A pixel count
   rather than small/medium/large because that is XFCE's "Row size
@@ -1935,7 +1935,7 @@ real scanout hardware does. Do not write a pixel assertion for one.
 
 - **THE START BUTTON'S APPEARANCE IS A REGISTERED SETTING:
   `desktop.start.button` = `text` | `icon` | `both`.** DECLARED by
-  `/etc/settings.d/desktop.start.button`, sharing `/etc/desktop.conf`
+  `desktop.conf`'s `[start.button]`, sharing `/etc/desktop.conf`
   with the wallpaper -- which is what makes
   it `desktop.`-namespaced, since a namespace is the registered name of
   the FILE. Three choices rather than a boolean because that is XFCE's
@@ -2328,7 +2328,7 @@ real scanout hardware does. Do not write a pixel assertion for one.
 - **A SYSTEM SETTINGS PAGE'S EXTRAS ARE FOUND BY THE SETTING IT CARRIES**
   -- the screensaver's Test, Date & time's live clock and Change...
   (`set_clock.c`), Region & formats' preview -- never by the page's
-  title, which `/etc/settings.d` can rename. `settings <qualified name>`
+  title, which `/usr/share/settings` can rename. `settings <qualified name>`
   opens on the page carrying that setting, for the same reason.
   **Setting the clock is an ACTION, not a staged setting**: Change...
   writes at once and is unavailable while `system.ntp` is on, as
@@ -2971,14 +2971,14 @@ real scanout hardware does. Do not write a pixel assertion for one.
 
 - **A SETTING WHOSE CHOICES ARE DATA NAMES THEM ITSELF:
   `choice_label`, or `choice_file` when the data IS a file.**
-  `/etc/settings.d`'s `Choice.<value>=` lines cover a list a file's
+  `/usr/share/settings`'s `Choice.<value>=` lines cover a list a file's
   author can see; they cannot cover one that is COMPUTED (the keyboard
   layouts from a directory) without regenerating the file whenever the
   data changes. `choice_file` is the third form: the registry reads the
   named file's lines, first comma-separated field the value and last the
   label, and knows nothing else about them -- which is how the timezone
   dropdown survived the city database leaving ring 0.
-  Three sources, most specific first: `/etc/settings.d`, then
+  Three sources, most specific first: `/usr/share/settings`, then
   `choice_label`, then the value itself -- so a client draws the ABI's
   `label` unconditionally and never decides, and an installation can
   still rename one choice. The VALUE stays the identity: `losangeles` is
@@ -3262,7 +3262,7 @@ with the bug present).
 
 `desktop.resize_mode` (`auto` | `live` | `outline`, default `auto`) and
 `desktop.move_mode` (`live` | `outline`, default `live`), declared by
-their files in `/etc/settings.d`, persisted to `/etc/desktop.conf`,
+their sections in `/usr/share/settings`, persisted to `/etc/desktop.conf`,
 read by the WM when a drag BEGINS -- one syscall per drag, so there is
 no poll and no generation tracking.
 

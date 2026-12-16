@@ -30,7 +30,7 @@ extern "C" {
 // The section is an ARGUMENT (`_in`), not a prefix baked into the key:
 // identity here is (section, key), the shape GKeyFile, systemd units
 // and NetworkManager keyfiles all use. A flattened "section.key" would
-// have collided with the dotted key names /etc/settings.d already uses
+// have collided with the dotted key names /usr/share/settings already uses
 // (`Choice.losangeles`), and the collision would be invisible at the
 // call site. See docs/decisions/storage.md.
 //
@@ -262,6 +262,18 @@ typedef int (*etc_config_each_fn)(const char *key, uint32_t key_len,
                                   void *ctx);
 int etc_config_buf_each_in(const struct etc_config_buf *buf, const char *section,
                            etc_config_each_fn fn, void *ctx);
+
+// EVERY key of EVERY section in one pass, in file order, with the section
+// it is in ("" and length 0 at top level) -- for a file of many sections
+// read whole into an index (/usr/share/settings, base/usetting_decl.c),
+// where a lookup per section would rescan the file once each. The same
+// scope rules as the walk above; a repeated header's runs are reported
+// as they come, each under its name.
+typedef int (*etc_config_each_all_fn)(const char *section, uint32_t section_len,
+                                      const char *key, uint32_t key_len,
+                                      const char *value, uint32_t value_len, void *ctx);
+int etc_config_buf_each_all(const struct etc_config_buf *buf, etc_config_each_all_fn fn,
+                            void *ctx);
 
 // Sets `key=value` in the config file at `path`, creating the file if
 // it doesn't exist yet. If `key` is already present, its line is

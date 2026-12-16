@@ -35,7 +35,7 @@
 static void churn(void) {
     struct sys_stat st;
     sys_stat("/bin", &st);
-    sys_stat("/etc/settings.d", &st);
+    sys_stat("/usr/share/settings", &st);
 }
 
 static size_t used_len(const char *s, size_t cap) {

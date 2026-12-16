@@ -96,7 +96,7 @@ TESTS = [
     # base/ustale.h: a program renamed over while it runs is stale -- what
     # System Update's Restart needed tab lists (proc_info's exe_ino).
     ("ustale_test", 0, None, None),
-    # A setting DECLARED by a file in /etc/settings.d, rather than
+    # A setting DECLARED in /usr/share/settings, rather than
     # registered in kernel C (base/usetting_schema.h). It runs here and
     # not as a KTEST because the library it covers is ring 3's -- the
     # kernel has no way to reach it -- and the check that matters is

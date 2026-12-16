@@ -9,7 +9,7 @@
 // network time is on, which would undo it (`timedatectl set-time`
 // refuses for the same reason). Both extras are found by the SETTING a
 // page carries, like the screensaver's Test, so renaming a page in
-// /etc/settings.d keeps them.
+// /usr/share/settings keeps them.
 #include "base/upriv.h"   // root's calls, through privd
 #include "apps/system/settings/settings_internal.h"
 #include <time.h>

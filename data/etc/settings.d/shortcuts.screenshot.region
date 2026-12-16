@@ -1,8 +1,0 @@
-Type=keycombo
-File=/etc/shortcuts.conf
-Scope=user
-Label=Screenshot of a region
-Category=Shortcuts
-Group=Applications
-Default=
-Description=Goes straight to dragging an area, skipping the capture bar. No key by default

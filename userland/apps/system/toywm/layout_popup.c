@@ -14,12 +14,14 @@
 #include "kapi.h"
 #include "rt/sys.h"
 #include "base/usetting.h"
-#include "base/uconf.h"
+#include "base/usetting_decl.h"   // the layouts' display names
 #include "wm_conf.h"   // wm_setting_generation()
 
 #define SET_LIST   "system.keyboard.layouts"
 #define SET_ACTIVE "system.keyboard.layout"
-#define NAMES_FILE "/etc/settings.d/system.keyboard.layout"
+// The layouts' display names: the setting's own Choice.<code> lines.
+#define NAMES_STEM    "system"
+#define NAMES_SECTION "keyboard.layout"
 #define FOOT_LABEL "Keyboard settings..."
 
 int layout_open = 0;
@@ -63,7 +65,7 @@ static void read_state(void) {
             g_codes[g_n][n] = 0;
             char key[32];
             k_snprintf(key, sizeof key, "Choice.%s", g_codes[g_n]);
-            if (!uconf_get(NAMES_FILE, key, g_names[g_n], sizeof g_names[g_n]))
+            if (!usetting_decl_get1(NAMES_STEM, NAMES_SECTION, key, g_names[g_n], sizeof g_names[g_n]))
                 k_strlcpy(g_names[g_n], g_codes[g_n], sizeof g_names[g_n]);
             if (!k_strcmp(g_codes[g_n], cur)) g_active = g_n;
             g_n++;

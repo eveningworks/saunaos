@@ -29,6 +29,15 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   would then pick one silently (`bisect.py` replaced the real `bisect`
   for every script).
 
+- **`settings_decl.py`** -- the settings declarations as the tree ships
+  them, `data/usr/share/settings/<ns>.conf`, parsed the way the shared
+  `etc_config` parser does (a `#` anywhere ends the line, the first of a
+  repeated key wins, a header of 64 characters or more is no header):
+  `load(stem)` -> `{section: {key: value}}`, `settings()` -> every
+  `"<ns>.<name>"`. For the checks and tests that ask what a setting
+  declares (`check_config_size.py`, `check_docs.py`'s layout names,
+  `shortcut_test.py`'s slot count) -- never a glob over file names, which
+  is what they did when each setting was a file.
 - **`runner_meta.py`** -- what runs each test, read from the test: a
   test's FOLDER names its runner and its `RUNNER = {...}` literal says the
   rest (`covers`, and optionally `name`, `args`, `vm`, `local`, `parallel`,

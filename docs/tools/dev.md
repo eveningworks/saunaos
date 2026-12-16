@@ -333,19 +333,17 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   `/etc` and `/home` are the machine's own, `/usr/share/doom` holds
   WADs it downloaded, and `/lib` may have a `.so` mapped. Anywhere
   else, `sync --delete` (rsync's, opt-in for the same reason; preview
-  it with `--dry-run`) or `rm` by hand -- a settings descriptor removed
-  from `data/etc/settings.d` still needs the `rm`.
+  it with `--dry-run`) or `rm` by hand.
 
-  **`/etc/settings.d` IS THE EXCEPTION and is overwritten**, because
-  those files are not that machine's configuration: they are shipped
-  metadata declaring what each setting IS, and a stale copy with no
-  `Type=` line declares nothing -- every desktop setting would vanish
-  from System Settings on a flashed machine while the newly added ones
-  appeared. It is its own tree, ahead of `etc`, which is also how the
-  disk image has always treated it (`seed/sync`, content-hash synced).
+  The settings' declarations are `/usr`'s (`/usr/share/settings`), so a
+  flash replaces them like any `/usr` file; `/etc/settings.d` is the
+  machine's own overrides. Until 2026-12-16 the declarations were an
+  `/etc` exception with a tree of their own, and the old one-file-per-
+  setting copies a machine still has there are ignored by the reader
+  and removed by its next System Update.
   What NEW FILES ONLY means for an INTERRUPTED flash is worth knowing,
   because it is how this was misdiagnosed once: the trees go `bin`,
-  `tests`, `usr`, `etc/settings.d`, `etc`, `lib`, so a run cut short
+  `tests`, `usr`, `etc`, `lib`, so a run cut short
   after `/bin` leaves NEITHER the new `/etc` file NOR the new `/lib`. The missing service then looks like a
   policy ("flash must not touch /etc") rather than like the half-copy it
   is. If you are repairing one by hand, push the descriptor too:

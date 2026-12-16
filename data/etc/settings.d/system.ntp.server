@@ -1,9 +1,0 @@
-Type=string
-File=/etc/saunaos.conf
-Label=Time server
-Category=Time & Locale
-Group=Date & time
-Default=pool.ntp.org
-Description=The time server to ask -- a host name or an address
-Order=40
-Section=Network time

@@ -2,7 +2,7 @@
 //
 // The Configuration Editor's own main, headless on the host
 // (tools/lib/uitest/uitest_app.h): a merged registry the case declares --
-// schema files in its own /etc/settings.d, a person's ~/.config, one
+// declarations in its own /etc/settings.d, a person's ~/.config, one
 // kernel-registered setting and a page of facts -- and the window driven
 // by its widget map and its `confedit:` lines.
 //
@@ -90,10 +90,21 @@ static int file_has(const char *path, const char *line) {
     return uitest_read_file(path, buf, sizeof buf) && strstr(buf, line) != NULL;
 }
 
+// `<ns>.<name>` as a [name] section of the machine's /etc/settings.d/<ns>.conf
+// (base/usetting_decl.h), appended to what the case declared before.
 static void declare(const char *name, const char *body) {
-    char path[128];
-    snprintf(path, sizeof path, "/etc/settings.d/%s", name);
-    uitest_file(path, body);
+    char path[128], stem[32], text[16384];
+    const char *dot = strchr(name, '.');
+    if (!dot || (size_t)(dot - name) >= sizeof stem) {
+        utest_check(0, "a declaration's name is <ns>.<name>");
+        return;
+    }
+    snprintf(stem, sizeof stem, "%.*s", (int)(dot - name), name);
+    snprintf(path, sizeof path, "/etc/settings.d/%s.conf", stem);
+    if (!uitest_read_file(path, text, sizeof text)) text[0] = '\0';
+    size_t n = strlen(text);
+    snprintf(text + n, sizeof text - n, "[%s]\n%s\n", dot + 1, body);
+    uitest_file(path, text);
 }
 
 // The row at table position `row` (header included), clicked.

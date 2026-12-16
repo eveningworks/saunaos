@@ -10,7 +10,7 @@
 // when "Remember password" saves a hash, and a session share's worker
 // when it is saved (USERFS_CTL_SAVE) -- each writing as the person.
 //
-// ONE FILE PER SHARE, as services.d and settings.d are: adding one is
+// ONE FILE PER SHARE, as services.d is: adding one is
 // writing a file, forgetting one is deleting it, and nothing rewrites a
 // list other programs are reading. smbfsd notices either within a few
 // seconds and mounts or unmounts to match.

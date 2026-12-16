@@ -216,21 +216,22 @@ shared file `mmap`. "Enough POSIX to build and run real ported C
 programs" is the goal; conformance is not.
 
 
-## A compiled index of `/etc/settings.d`, so a new process does not parse every declaration -- GSettings' `gschemas.compiled`
+## A compiled index of `/usr/share/settings`, so a new process does not parse every declaration -- GSettings' `gschemas.compiled`
 
-Every process that lists the declared settings opens all of
-`/etc/settings.d` (some 150 files) to learn which ones carry `Type=`
-(`list_names()` in `userland/libs/base/usetting_schema.c`). A long-running
-process does that once and then keeps what it parsed, re-reading a file
-only when its generation moves; a SHORT one -- `config`, run once per
-command -- pays it every time. `config set` and a leaf `config get` no
+Every process that lists the declared settings reads every file in
+`/usr/share/settings` and `/etc/settings.d` and indexes it by section
+(`userland/libs/base/usetting_decl.c`) to learn which sections carry
+`Type=`. Since 2026-12-16 that is a file per namespace rather than one
+per setting, and a long-running process keeps the index, rebuilding a
+file's only when its generation moves; a SHORT one -- `config`, run once
+per command -- still parses them every time. `config set` and a leaf `config get` no
 longer list at all (a qualified name is looked up, 2026-10-19), but a
 branch, a bare name, `config list` and System Settings' first page still
 do. GSettings' answer is one compiled file every process maps
 (`glib-compile-schemas` rebuilds it when the schema directory changes);
 the Windows registry and macOS's `cfprefsd` keep the parsed state in one
 long-lived owner instead. The SaunaOS shape would be the former: an index
-file regenerated when the directory's generation moves, read with one
+file regenerated when either directory's generation moves, read with one
 open. `tests/settingcost_test` holds today's ceilings.
 
 

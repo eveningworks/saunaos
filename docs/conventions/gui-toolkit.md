@@ -412,7 +412,7 @@ this the obvious way), not from how much history it accumulated.
   the range from the REGISTRY, so bounds that change in the kernel need
   no edit in the app. **The registry enforces the range, not the
   widget**: `config set` and a hand-edited /etc file never pass through
-  a control, and `/etc/settings.d` may override presentation but not
+  a control, and `/usr/share/settings` may override presentation but not
   bounds. **Typing does not change the value until Enter or focus
   loss** -- a half-typed "15" on the way to "150" must not be clamped
   under the user's fingers -- while a stepper applies immediately.
@@ -423,7 +423,7 @@ this the obvious way), not from how much history it accumulated.
   -- discrete stops, one per choice, with the value an INDEX into the
   same `options` array `uui_radio_list` and `uui_dropdown` take. So a
   setting can switch between all three by changing `Widget=` in
-  `/etc/settings.d`, with no code change. It is deliberately NOT
+  `/usr/share/settings`, with no code change. It is deliberately NOT
   continuous: the registry's only list-carrying type is an enum, so a
   continuous slider would need a numeric setting type that does not
   exist. A drag tracks x ONLY (leaving the track vertically must not

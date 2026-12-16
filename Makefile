@@ -2857,9 +2857,9 @@ seed: $(DISK_IMG) $(USERLAND_ELVES) $(KERNEL) $(LDSO) $(DYNLIBS) $(SND_PLUGINS) 
 	done
 	# Config files that live directly in /etc rather than in a directory
 	# of their own. net.conf is the naming and addressing rules /bin/netd
-	# reads; it is seeded rather than compiled in for the same reason
-	# settings.d is -- absent is a supported state, and the point of a
-	# rules file is that it can be edited on the machine.
+	# reads; it is seeded rather than compiled in because absent is a
+	# supported state, and the point of a rules file is that it can be
+	# edited on the machine.
 	@for f in data/etc/*.conf; do \
 	    if [ -f "$$f" ]; then cp "$$f" $(SEED_DIR)/sync/etc/; fi; \
 	done
@@ -2949,18 +2949,12 @@ seed: $(DISK_IMG) $(USERLAND_ELVES) $(KERNEL) $(LDSO) $(DYNLIBS) $(SND_PLUGINS) 
 	    if [ "$$(basename $$f)" != "README.md" ]; then \
 	        cp $$f $(SEED_DIR)/sync/usr/share/services/; fi; \
 	done
-	# The human-facing text for each setting -- descriptions, choice
-	# display names and presentation hints, one file per setting (see
-	# data/etc/settings.d/README.md). Same rule again: every file but
-	# the README, so adding text for a setting is dropping a file here.
-	# Absent is a supported state -- a setting with no file falls back to
-	# its compiled-in label -- which is exactly why these are seeded
-	# rather than compiled in.
-	mkdir -p $(SEED_DIR)/sync/etc/settings.d
-	@for f in data/etc/settings.d/*; do \
-	    if [ "$$(basename "$$f")" != "README.md" ]; then \
-	        cp "$$f" $(SEED_DIR)/sync/etc/settings.d/; fi; \
-	done
+	# Every setting's declaration and text, a file per namespace and a
+	# [section] per setting (data/usr/share/settings/README.md). Shipped
+	# under /usr, so an update replaces them; /etc/settings.d is the
+	# machine's own overrides and starts out empty.
+	mkdir -p $(SEED_DIR)/sync/usr/share/settings $(SEED_DIR)/sync/etc/settings.d
+	cp data/usr/share/settings/*.conf $(SEED_DIR)/sync/usr/share/settings/
 	@if [ -n "$$(ls -A data/wm/startup 2>/dev/null)" ]; then \
 	    cp data/wm/startup/* $(SEED_DIR)/sync/usr/wm/startup/; fi
 	# Where this build's source is (tools/build/gen_version.sh writes it), so a

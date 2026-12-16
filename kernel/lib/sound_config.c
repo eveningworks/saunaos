@@ -95,7 +95,7 @@ static const struct setting g_volume_setting = {
 // --- the output device ------------------------------------------------
 //
 // An ENUM whose choices are DATA -- the registered drivers -- so it
-// supplies its own labels rather than /etc/settings.d carrying a list
+// supplies its own labels rather than /usr/share/settings carrying a list
 // that would have to be regenerated whenever a card was plugged in.
 // See api/setting.h's choice_label().
 

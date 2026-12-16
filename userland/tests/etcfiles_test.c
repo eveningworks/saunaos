@@ -52,10 +52,10 @@
 #define CARD   "etcfiles-test-card"
 #define STEM   "etcfiles-test"
 #define SHARE  "etcfiles-test"
-// A seat's setting of the test's own, declared in /etc/settings.d for the
-// run and stored in a file of its own.
+// A seat's setting of the test's own, declared for the run in the
+// machine's layer (base/usetting_decl.h) and stored in a file of its own.
 #define SEAT_SETTING "usertest.seat_probe"
-#define SEAT_DECL    "/etc/settings.d/" SEAT_SETTING
+#define SEAT_DECL    "/etc/settings.d/usertest.conf"
 #define SEAT_FILE    "/etc/usertest_seat.conf"
 
 static const uint32_t GROUPS[] = { 1000, 10 };
@@ -200,9 +200,10 @@ int main(int argc, char **argv) {
     utest_check(stat("/var/lib", &st) == 0 && st.st_uid == 0 && (st.st_mode & 07777) == 0755,
                 "/var/lib is root's, 0755");
 
+    mkdir("/etc/settings.d", 0755);   // EEXIST on any machine seeded since it shipped
     FILE *f = fopen(SEAT_DECL, "w");
     if (f) {
-        fputs("Type=string\nFile=" SEAT_FILE "\nScope=seat\nLabel=Seat probe\n"
+        fputs("[seat_probe]\nType=string\nFile=" SEAT_FILE "\nScope=seat\nLabel=Seat probe\n"
               "Category=System\nDefault=a\n", f);
         fclose(f);
     }

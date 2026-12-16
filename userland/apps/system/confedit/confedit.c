@@ -5,7 +5,7 @@
 // Firefox's about:config in what it shows (where each value came from).
 //
 // WHAT IT SHOWS is what `config get` walks (base/usetting_tree.h): the
-// merged registry -- the kernel's settings and the ones /etc/settings.d
+// merged registry -- the kernel's settings and the ones /usr/share/settings
 // declares -- and the kernel's scalar facts. The data is
 // confedit_model.c; this file is the window.
 //

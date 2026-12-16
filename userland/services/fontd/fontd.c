@@ -43,6 +43,7 @@
 #include "base/usetting.h"
 #include "base/ufile.h"
 #include "base/uconf.h"   // uconf_user_path() -- the person's display.scale
+#include "base/usetting_decl.h"   // where the declarations are, unveiled
 #include "base/uchange.h" // the settings watch and its counter
 
 #define FONT_DIR   "/usr/share/fonts/"
@@ -376,7 +377,8 @@ static int sandbox(void) {
     // over the machine's. None as `greeter` without a config home.
     char mine[UCONF_USER_PATH_MAX];
     int has_mine = uconf_user_path("/etc/desktop.conf", mine, sizeof mine) == 1;
-    return unveil("/usr/share/fonts", "r") == 0 && unveil("/etc/settings.d", "r") == 0 &&
+    return unveil("/usr/share/fonts", "r") == 0 &&
+           unveil(USETTING_DECL_SHIPPED_DIR, "r") == 0 && unveil(USETTING_DECL_LOCAL_DIR, "r") == 0 &&
            unveil("/etc/desktop.conf", "r") == 0 &&   // display.scale
            (!has_mine || unveil(mine, "r") == 0) &&
            unveil("shm:" FONT_BEACON_NAME, "r") == 0 && unveil(NULL, NULL) == 0 &&

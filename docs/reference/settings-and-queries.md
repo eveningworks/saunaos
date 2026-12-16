@@ -282,7 +282,7 @@ for you: `usetting_get(name, buf, cap)`, `usetting_set(name, value)`
 Enumeration is `SETTING_OP_COUNT` → `SETTING_OP_INFO` → `SETTING_OP_CHOICE`,
 and `SETTING_OP_GET` reads one. That is all System Settings does: it is
 GENERATED from the registry, which is why **a setting registered
-anywhere in the kernel — or declared by a file in `/etc/settings.d` —
+anywhere in the kernel — or declared by a file in `/usr/share/settings` —
 gets a System Settings row and a `config` entry with no edit to
 either.**
 
@@ -319,20 +319,21 @@ them — *does ring 0 do anything with the value?*
 
 | | Declared by a file | Registered in the kernel |
 |---|---|---|
-| Where | `/etc/settings.d/<ns>.<name>`, with `Type=` | a `struct setting` from `settings_init()` |
+| Where | `[<name>]` in `/usr/share/settings/<ns>.conf`, with `Type=` | a `struct setting` from `settings_init()` |
 | Who validates and persists | `base/usetting_schema.h`, in ring 3 | the registry, in ring 0 |
 | Who applies it | nobody — the owning process notices | the setting's own `apply` |
 | Use it when | the value is read by a ring-3 program (the desktop, the toolkit, an app) | the kernel itself acts on the value |
 | Examples | `desktop.wallpaper`, `desktop.taskbar.height`, `shortcuts.terminal` | `system.font.size`, `system.mouse.speed`, `storage.*`, `kernel.*` |
 
 Most new settings are the first kind, and adding one is **writing a
-file** — no C, no rebuild. `data/etc/settings.d/README.md` is the key
-reference. A declaration names its type, the `/etc` file it persists to,
+section** — no C, no rebuild. `data/usr/share/settings/README.md` is the
+key reference. A declaration names its type, the `/etc` file it persists to,
 a label, a category and group, a default, and either its choices or its
 bounds:
 
 ```
-# data/etc/settings.d/desktop.icon_size
+# data/usr/share/settings/desktop.conf
+[icon_size]
 Type=enum
 File=/etc/desktop.conf
 Label=Icon size
@@ -376,7 +377,7 @@ in the UI drifts the moment a subsystem adds a key.
 
 `SETTING_TYPE_ENUM` needs a `choice` enumerator and gets radio buttons,
 a dropdown or a slider depending on how many options there are (and on
-what `/etc/settings.d` says). `SETTING_TYPE_STRING` is free text with no
+what `/usr/share/settings` says). `SETTING_TYPE_STRING` is free text with no
 enumerator, and System Settings gives it a **text field** — it used to
 draw an empty control that could only be changed with `config set`.
 `SETTING_TYPE_INT` is a bounded number: declare `min`, `max`
@@ -394,7 +395,7 @@ it).
 
 **The registry enforces an INT's range**, so `config set`, a hand-edited
 `/etc` file and a widget are all checked the same way — a value outside
-it is REFUSED, not clamped. `/etc/settings.d` can override which widget
+it is REFUSED, not clamped. `/usr/share/settings` can override which widget
 a setting uses, but not its bounds: presentation is the file's business
 and a constraint is not.
 
@@ -413,17 +414,19 @@ Put the key in `/etc/saunaos.conf` by default. A feature with enough keys
 to be unwieldy there gets its own `/etc/<name>.conf` and an
 `/etc/config.d` descriptor, which also gives it its own namespace.
 
-## The text and hints in `/etc/settings.d`
+## The text and hints in `/usr/share/settings`
 
-For a setting the kernel registered, `/etc/settings.d` says how it reads
-and looks (for a DECLARED one the same file says both, since it is the
-same file). One file per setting, named by its qualified name, in
-`etc_config`'s ordinary `name=value` format. No section: the parser has
-them (`docs/decisions/storage.md`), and a directory of small descriptors
-is what removes the need for one here.
+For a setting the kernel registered, its section in
+`/usr/share/settings` says how it reads and looks (for a DECLARED one the
+same section says both). A file per namespace and a `[section]` per
+setting, named by what follows the namespace, in `etc_config`'s ordinary
+`name=value` format; a section of the same name in
+`/etc/settings.d/<ns>.conf` overrides it key by key
+(`base/usetting_decl.h`, `docs/decisions/storage.md`).
 
 ```
-# /etc/settings.d/system.mouse.accel
+# /usr/share/settings/system.conf
+[mouse.accel]
 Description=Move faster, and the pointer travels further still
 Widget=slider
 Applies=now
@@ -451,7 +454,7 @@ setting in it.
 **The compiled-in label is the floor.** A missing or malformed file
 costs that one setting its extra text and nothing else: no description,
 and choices shown as raw values. So these are added one at a time, and
-an empty `/etc/settings.d` still leaves a completely usable UI.
+a missing section still leaves a completely usable UI.
 
 ## Where a setting appears
 
@@ -468,7 +471,7 @@ which is what every setting did before groups existed.
 `group.<category>.<group>` keeps those pages out of System Settings'
 sidebar and search until **Kernel and debugging settings** is ticked on
 System Information -- the whole Kernel category and System › Diagnostics
-carry it. `data/etc/settings.d/README.md` has the details.
+carry it. `data/usr/share/settings/README.md` has the details.
 
 **Grouping never touches the config file.** Both are registry metadata;
 each setting still writes its own `name=value` line to its own file, so
@@ -511,7 +514,7 @@ this shows exactly the setting registry.
 ### The control a setting gets
 
 From its TYPE, and from nothing the app decides: an ENUM gets radio
-buttons or a dropdown (by count, or by what `/etc/settings.d` asks for),
+buttons or a dropdown (by count, or by what `/usr/share/settings` asks for),
 an INT gets a spinbox with the registry's own bounds, a STRING gets a
 text field, and a **KEYCOMBO gets a capture control** — click it, press
 the keys, and it records what you pressed (`userland/libs/ui/uui_keycapture.c`).

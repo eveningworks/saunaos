@@ -1,6 +1,0 @@
-Description=When writes reach the disk. Grouped is the default and much faster; Immediate is safest
-Widget=radio
-Choice.strict=Immediate
-Choice.batched=Grouped
-Choice.lazy=Deferred
-Section=Writing

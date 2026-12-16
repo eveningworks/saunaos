@@ -1,2 +1,0 @@
-# Only presentation: the kernel registers it (sound_config.c).
-Section=Output

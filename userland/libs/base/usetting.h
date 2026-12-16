@@ -23,7 +23,7 @@ extern "C" {
 //
 // ENUMERATION GOES THROUGH usetting_dispatch(), which is the MERGED
 // registry: the kernel's settings (SYS_SETTING) and the ones declared
-// by schema files in /etc/settings.d (base/usetting_schema.h), presented
+// by schema files in /usr/share/settings (base/usetting_schema.h), presented
 // as one list in one message shape.
 //
 // It exists because the merge has to happen in exactly one place. With
@@ -87,9 +87,11 @@ int usetting_each_name(int (*each)(int index, const char *ns, const char *name, 
                        void *ctx);
 
 // Whether any setting is named under `branch` ("desktop.transparency"
-// has children) -- from the kernel's names and /etc/settings.d's file
-// NAMES, no file opened. A YES MAY BE A DESCRIPTION FILE rather than a
-// declaration, so a caller takes yes as "walk properly" and no as final.
+// has children) -- from the kernel's names and the declaration files'
+// section names (each file indexed once a process, base/usetting_decl.h;
+// the walk copies every section). A YES MAY BE A DESCRIPTION
+// rather than a declaration, so a caller takes yes as "walk properly" and
+// no as final.
 int usetting_has_under(const char *branch);
 
 // An enum's choices, values and labels, in the order every front end
@@ -153,8 +155,8 @@ struct usetting_change {
 int usetting_apply_admin(const struct usetting_change *c, int n);
 
 // WHERE A CATEGORY AND A PAGE SIT IN A SETTINGS SIDEBAR -- the `Order=`
-// of `/etc/settings.d/category.<Category>` and of
-// `group.<Category>.<Group>`. Lower first; 0 when no file says.
+// of pages.conf's `[category.<Category>]` and of
+// `[group.<Category>.<Group>]`. Lower first; 0 when no section says.
 //
 // **THE ORDER IS DATA BECAUSE IT WAS AN ACCIDENT BEFORE.** The sidebar
 // was built in first-seen order, which was the kernel's boot sequence --

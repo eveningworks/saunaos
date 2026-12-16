@@ -1,5 +1,0 @@
-Description=How the text cursor is drawn on the console
-Choice.block=Block
-Choice.underline=Underline
-Choice.beam=Beam
-Choice.translucent=Translucent block

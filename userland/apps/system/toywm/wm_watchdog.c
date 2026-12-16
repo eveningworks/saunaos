@@ -50,6 +50,7 @@
 #include "rt/sys.h"
 #include "base/usetting.h"   // usetting_kernel_prefetch()
 #include "base/uconf.h"   // uconf_trust_cache()
+#include "base/usetting_decl.h"   // usetting_decl_warm()
 #include "base/uworker.h" // mlockall on the worker
 #include "media/icon_cache.h" // icon_cache_defer()
 #include <sys/mman.h>     // mlockall
@@ -140,7 +141,7 @@ static void lock_run(struct uworker_job *j) {
     if (mlockall(MCL_CURRENT) != 0) wm_logf("wm: mlockall failed -- the frame may page from disk\n");
     uint64_t t1 = sys_monotonic_ns();
     int k = usetting_kernel_prefetch();   // the kernel's settings, asked once here
-    int c = uconf_warm("/etc/settings.d", 0);
+    int c = usetting_decl_warm();
     c += uconf_warm("/etc", ".conf");
     c += uconf_warm_home(".conf");
     // ...and the files the desktop reads that may not exist: a missing one

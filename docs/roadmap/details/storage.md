@@ -541,7 +541,7 @@ generation number -- before snapshots land, not after.
 capitalised string literals found about 2,600 distinct ones in
 `userland/` outside the ports, w16 and DOOM -- `userland/apps/` the
 largest share, then `lib/` and `ui/`, the window manager, Settings --
-plus the labels in `/etc/settings.d` and the Start-menu entries. The
+plus the labels in `/usr/share/settings` and the Start-menu entries. The
 count misses lowercase and format strings, so read it as a floor.
 
 **The shape: gettext's, smaller.** The English string is the key

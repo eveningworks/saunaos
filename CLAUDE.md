@@ -136,7 +136,8 @@ twice -- an editing key goes in the core's keymap).
 - **A sandboxed process's missing file is usually its unveil list**:
   `sandbox: pid N refused path X` in `dmesg` (the first 8 per sandbox).
   Ring 3 reads locale and settings data as FILES too, so a sandbox that
-  reads settings unveils `/etc/settings.d` and the setting's `File=`.
+  reads settings unveils `/usr/share/settings`, `/etc/settings.d` and
+  the setting's `File=`.
   A syscall from a group it gave up kills it (SIGSYS, a crash report
   naming the call). `ps --sandbox` shows what each process kept.
 - Pledging before hostile input, and whose `shm_unlink` it is:

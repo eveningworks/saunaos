@@ -243,11 +243,14 @@ naming what it found; it is in the gate the moment it is saved.
 
   **It also checks the per-field text caps**, which is a different
   failure from the file being too big: a `Description=`/`Label=` in
-  `data/etc/settings.d`, or a `Label.`/`Desc.`/`Unit.` in a
+  `data/usr/share/settings`, or a `Label.`/`Desc.`/`Unit.` in a
   `data/wm/savers/*.saver`, longer than the fixed array it is copied
   into arrives TRUNCATED MID-WORD with the file itself far under every
   size limit here. The saver caps come from `userland/libs/base/usaver.h` and
-  the settings ones from the ABI, each read from its own header.
+  the settings ones from the ABI, each read from its own header. A
+  setting's section header is checked too: one of 64 characters or more
+  (`ETC_CONFIG_SECTION_MAX`) is no header to the parser, so its keys
+  would silently join the section above.
 
   **And a settings descriptor's NAME**: the file name is the setting's
   `<namespace>.<name>`, and either half over `SETTING_ABI_NS_MAX` or

@@ -10,7 +10,7 @@ extern "C" {
 
 // Where the savers are. A program in here is a choice in System
 // Settings, because the setting's choice list IS this directory
-// (/etc/settings.d/desktop.screensaver's ChoiceDir).
+// (desktop.conf's [screensaver] ChoiceDir=).
 #define SCREENSAVER_DIR "/bin/wm/savers"
 
 // A saver's OPTIONS: what it declares, and what they are set to. Two

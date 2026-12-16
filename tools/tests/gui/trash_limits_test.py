@@ -4,7 +4,7 @@ and how long it keeps things.
 
 WHAT THIS IS
 ------------
-Storage > Recycle Bin in System Settings (data/etc/settings.d/
+Storage > Recycle Bin in System Settings (data/usr/share/settings:
 desktop.show_trash, system.trash.max_age, system.trash.max_size), kept
 by `trash expire` (base/utrash.h), which the desktop runs:
 

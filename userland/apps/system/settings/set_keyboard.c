@@ -55,7 +55,7 @@ static char g_kb_restore[16];
 static int g_kb_trying;
 
 // A layout's display name, from the active-layout setting's choices
-// (/etc/settings.d names them); the code itself when it has none.
+// (/usr/share/settings names them); the code itself when it has none.
 static const char *name_of(const char *code) {
     if (s_active >= 0) {
         const struct slot *a = &g_slot[s_active];

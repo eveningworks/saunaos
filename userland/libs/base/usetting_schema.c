@@ -1,18 +1,18 @@
 // See base/usetting_schema.h.
 //
-// NO PARSED SCHEMA IS KEPT HERE but one entry and the directory listing
-// (the file's BYTES may come from uconf's per-process cache, base/uconf.h),
-// and the split is deliberate: a GET or a SET names one setting, so it opens one file and
-// parses it, the way the kernel's setting_text.c reads its own files
-// once per lookup. What that leaves expensive is ENUMERATION -- walking
-// the directory to reach index N, N times, is quadratic -- so the NAMES
-// are cached and the parse is not. A name is 50 bytes; a parsed schema
-// is 250.
+// NO PARSED SCHEMA IS KEPT HERE but one entry and the list of names (each
+// declaration file is indexed by section in base/usetting_decl.c), and the
+// split is deliberate: a GET or a SET names one setting, so it copies one
+// section and parses it. What that leaves expensive is ENUMERATION --
+// walking every file to reach index N, N times, is quadratic -- so the
+// NAMES are cached and the parse is not. A name is 50 bytes; a parsed
+// schema is 250.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <dirent.h>
 #include "base/usetting_schema.h"
+#include "base/usetting_decl.h"
 #include "base/uconf.h"
 #include "rt/ulock.h"   // the memo and the list, shared between threads
 #include "base/udatadir.h"   // ChoiceDir= in the person's data folder
@@ -42,39 +42,30 @@ void uschema_invalidate(void) {
     ulock_drop(&g_lock);
 }
 
-// A file in /etc/settings.d DECLARES a setting when it carries `Type=`;
-// without one it only describes a setting the kernel registered. One
-// key tells them apart, so the two kinds share a directory -- and a
-// group's page text (`group.<category>.<group>`) is skipped by the same
-// test, having no Type= either.
-static int declares(const char *qualified) {
-    char path[SCHEMA_PATH_MAX];
+// A section DECLARES a setting when it carries `Type=`; without one it
+// only describes a setting the kernel registered. One key tells them
+// apart, so the two kinds share a file -- and pages.conf's sections are
+// skipped by the same test, having no Type= either.
+static int add_name(const char *stem, const char *section, const struct usetting_decl *d,
+                    void *ctx) {
+    (void)ctx;
     char type[16];
-    if (snprintf(path, sizeof path, SETTING_TEXT_DIR "/%s", qualified) <= 0)
-        return 0;
-    return uconf_get(path, USCHEMA_KEY_TYPE, type, sizeof type) && type[0];
+    if (!usetting_decl_get(d, USCHEMA_KEY_TYPE, type, sizeof type) || !type[0]) return 0;
+    if (g_name_count == g_names_cap) {
+        int cap = g_names_cap ? 2 * g_names_cap : 64;
+        void *p = realloc(g_names, (size_t)cap * sizeof *g_names);
+        if (!p) return 1;   // what fits, rather than nothing
+        g_names = p;
+        g_names_cap = cap;
+    }
+    snprintf(g_names[g_name_count], sizeof g_names[0], "%s.%s", stem, section);
+    g_name_count++;
+    return 0;
 }
 
 static void list_names(void) {
     g_name_count = 0;
-    DIR *d = opendir(SETTING_TEXT_DIR);
-    if (!d) return; // no directory is a machine with no declarations
-    struct dirent *e;
-    while ((e = readdir(d))) {
-        if (e->d_type == DT_DIR) continue;
-        if (!strchr(e->d_name, '.')) continue; // not "<ns>.<name>"
-        if (!declares(e->d_name)) continue;
-        if (g_name_count == g_names_cap) {
-            int cap = g_names_cap ? 2 * g_names_cap : 64;
-            void *p = realloc(g_names, (size_t)cap * sizeof *g_names);
-            if (!p) break;   // what fits, rather than nothing
-            g_names = p;
-            g_names_cap = cap;
-        }
-        strlcpy(g_names[g_name_count], e->d_name, sizeof g_names[0]);
-        g_name_count++;
-    }
-    closedir(d);
+    usetting_decl_each(add_name, 0);
 }
 
 static void ensure_names(void) {
@@ -92,10 +83,10 @@ static uint32_t type_of(const char *word) {
                                     // a free-text box still works
 }
 
-static int32_t int_key(const struct etc_config_buf *buf, const char *key,
+static int32_t int_key(const struct usetting_decl *buf, const char *key,
                        int32_t fallback) {
     char v[16];
-    if (!etc_config_buf_get(buf, key, v, sizeof v) || !v[0]) return fallback;
+    if (!usetting_decl_get(buf, key, v, sizeof v) || !v[0]) return fallback;
     char *end = 0;
     long n = strtol(v, &end, 10);
     if (end == v || (end && *end)) return fallback; // a partial number is
@@ -103,9 +94,9 @@ static int32_t int_key(const struct etc_config_buf *buf, const char *key,
     return (int32_t)n;
 }
 
-static void str_key(const struct etc_config_buf *buf, const char *key,
+static void str_key(const struct usetting_decl *buf, const char *key,
                     char *out, uint32_t cap) {
-    if (!etc_config_buf_get(buf, key, out, cap)) out[0] = '\0';
+    if (!usetting_decl_get(buf, key, out, cap)) out[0] = '\0';
 }
 
 // THE LAST DECLARATION PARSED, and only the DECLARATION -- never a
@@ -126,26 +117,22 @@ static int find_exact(const char *qualified, struct uschema *out) {
     ulock_drop(&g_lock);
     if (hit) return 1;
 
-    char path[SCHEMA_PATH_MAX];
-    if (snprintf(path, sizeof path, SETTING_TEXT_DIR "/%s", qualified) <= 0)
-        return 0;
-
-    struct etc_config_buf doc, *buf = &doc;
-    int ok = uconf_load(path, buf);
+    struct usetting_decl doc, *buf = &doc;
+    int ok = usetting_decl_open_qualified(qualified, buf);
 
     char word[16];
-    if (!ok || !etc_config_buf_get(buf, USCHEMA_KEY_TYPE, word, sizeof word)
+    if (!ok || !usetting_decl_get(buf, USCHEMA_KEY_TYPE, word, sizeof word)
             || !word[0]) {
-        etc_config_buf_free(buf);
-        return 0; // absent, unreadable, or a text-only file
+        usetting_decl_close(buf);
+        return 0; // absent, unreadable, or a text-only section
     }
     out->type = type_of(word);
 
-    // The NAME is the file name, because the file name is the identity.
+    // The NAME is the file's stem and the section's, the identity.
     const char *dot = strchr(qualified, '.');
-    if (!dot || !dot[1]) { etc_config_buf_free(buf); return 0; }
+    if (!dot || !dot[1]) { usetting_decl_close(buf); return 0; }
     uint32_t ns_len = (uint32_t)(dot - qualified);
-    if (ns_len >= sizeof out->ns) { etc_config_buf_free(buf); return 0; }
+    if (ns_len >= sizeof out->ns) { usetting_decl_close(buf); return 0; }
     memcpy(out->ns, qualified, ns_len);
     out->ns[ns_len] = '\0';
     strlcpy(out->name, dot + 1, sizeof out->name);
@@ -190,7 +177,7 @@ static int find_exact(const char *qualified, struct uschema *out) {
     if (!out->category[0])
         strlcpy(out->category, SETTING_ABI_CATEGORY_DEFAULT, sizeof out->category);
 
-    etc_config_buf_free(buf);
+    usetting_decl_close(buf);
     // A DECLARATION WITH NO FILE HAS NOWHERE TO PUT THE VALUE. The
     // kernel refuses that at registration (a tunable needs an apply);
     // here there is no apply at all, so refusing is the only honest
@@ -392,9 +379,7 @@ int uschema_unmet(const struct uschema *s, char *reason, uint32_t cap) {
     uschema_get(&other, v, sizeof v);
     if (!strcmp(v, s->req_value)) return 0;
     if (reason && cap) {
-        char path[SCHEMA_PATH_MAX];
-        if (snprintf(path, sizeof path, SETTING_TEXT_DIR "/%s.%s", s->ns, s->name) > 0)
-            uconf_get(path, USCHEMA_KEY_REQUIRES_REASON, reason, cap);
+        usetting_decl_get1(s->ns, s->name, USCHEMA_KEY_REQUIRES_REASON, reason, cap);
         if (!reason[0])
             snprintf(reason, cap, "Unavailable while %s is %s", other.label, v);
     }
@@ -501,13 +486,11 @@ int uschema_choice_label_for(const char *ns, const char *name,
                              const char *value, char *out, uint32_t cap) {
     if (!out || !cap || !ns || !name || !value || !value[0]) return 0;
 
-    char path[SCHEMA_PATH_MAX], key[SETTING_ABI_VALUE_MAX + 8];
-    if (snprintf(path, sizeof path, SETTING_TEXT_DIR "/%s.%s", ns, name) <= 0)
-        return 0;
+    char key[SETTING_ABI_VALUE_MAX + 8];
     if (snprintf(key, sizeof key, SETTING_TEXT_CHOICE_PREFIX "%s", value) <= 0)
         return 0;
     char shown[SETTING_ABI_LABEL_MAX];
-    if (!uconf_get(path, key, shown, sizeof shown) || !shown[0]) return 0;
+    if (!usetting_decl_get1(ns, name, key, shown, sizeof shown) || !shown[0]) return 0;
     strlcpy(out, shown, cap);
     return 1;
 }
@@ -521,29 +504,29 @@ void uschema_choice_label(const struct uschema *s, const char *value,
     if (s) uschema_choice_label_for(s->ns, s->name, value, out, cap);
 }
 
-// A PAGE's own text, from `group.<category>.<group>`. Its own file
-// rather than a field on each setting, because the text belongs to the
-// group: four settings in a page would otherwise carry four copies of
-// one string.
+// A PAGE's own text, from pages.conf's `[group.<category>.<group>]`. Its
+// own section rather than a field on each setting, because the text
+// belongs to the group: four settings in a page would otherwise carry
+// four copies of one string.
 int uschema_group_text(const char *category, const char *group,
                        struct setting_msg *m) {
     if (!m) return 0;
     m->label[0] = m->description[0] = '\0';
     if (!category || !category[0] || !group || !group[0]) return 0;
 
-    char path[SCHEMA_PATH_MAX];
-    if (snprintf(path, sizeof path, SETTING_TEXT_DIR "/"
-                 SETTING_TEXT_GROUP_PREFIX "%s.%s", category, group) <= 0)
+    char section[SCHEMA_PATH_MAX];
+    if (snprintf(section, sizeof section, SETTING_TEXT_GROUP_PREFIX "%s.%s",
+                 category, group) <= 0)
         return 0;
-    struct etc_config_buf doc, *buf = &doc;
-    int ok = uconf_load(path, buf);
+    struct usetting_decl doc, *buf = &doc;
+    int ok = usetting_decl_open(USETTING_DECL_PAGES, section, buf);
     if (ok) {
         str_key(buf, SETTING_TEXT_KEY_LABEL, m->label, sizeof m->label);
         str_key(buf, SETTING_TEXT_KEY_DESC, m->description, sizeof m->description);
     }
-    etc_config_buf_free(buf);
+    usetting_decl_close(buf);
     // A page with no text of its own is NORMAL -- it is titled by its
-    // group key -- so "no file" is reported as a miss, not an error.
+    // group key -- so "no section" is reported as a miss, not an error.
     return ok && (m->label[0] || m->description[0]);
 }
 
@@ -552,11 +535,7 @@ int uschema_text_word(const char *ns, const char *name, const char *key,
     if (!out || !cap) return 0;
     out[0] = '\0';
     if (!ns || !name || !key) return 0;
-    char path[SCHEMA_PATH_MAX];
-    if (snprintf(path, sizeof path, SETTING_TEXT_DIR "/%s.%s", ns, name) <= 0) return 0;
-    struct etc_config_buf doc, *buf = &doc;
-    if (uconf_load(path, buf)) str_key(buf, key, out, cap);
-    etc_config_buf_free(buf);
+    usetting_decl_get1(ns, name, key, out, cap);
     return out[0] != '\0';
 }
 
@@ -573,13 +552,9 @@ void uschema_text_for(const char *ns, const char *name, struct setting_msg *m) {
     m->order  = 0;
     if (!ns || !name) return;
 
-    char path[SCHEMA_PATH_MAX];
-    if (snprintf(path, sizeof path, SETTING_TEXT_DIR "/%s.%s", ns, name) <= 0)
-        return;
-    // ONE READ, MANY KEYS: etc_config_get() re-reads the whole document
-    // per key, and this is four of them on a page a user is looking at.
-    struct etc_config_buf doc, *buf = &doc;
-    if (uconf_load(path, buf)) {
+    // ONE OPEN, MANY KEYS: four of them on a page a user is looking at.
+    struct usetting_decl doc, *buf = &doc;
+    if (usetting_decl_open(ns, name, buf)) {
         str_key(buf, SETTING_TEXT_KEY_DESC, m->description, sizeof m->description);
 
         char word[16];
@@ -600,5 +575,5 @@ void uschema_text_for(const char *ns, const char *name, struct setting_msg *m) {
 
         m->order = int_key(buf, SETTING_TEXT_KEY_ORDER, 0);
     }
-    etc_config_buf_free(buf);
+    usetting_decl_close(buf);
 }

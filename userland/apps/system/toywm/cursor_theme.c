@@ -177,7 +177,7 @@ uint32_t cursor_shape_argb(const struct cursor_shape *s, int dx, int dy,
 // apply callback here would have to be undone then.
 
 // The two settings' DESCRIPTORS are data files
-// (/etc/settings.d/system.cursor.theme and system.cursor.size). Both
+// (system.cursor.theme and system.cursor.size, in /usr/share/settings). Both
 // are persist-only: the registry validates and writes to /etc, and this
 // file notices by watching setting_generation() below. The registry
 // owns the DESCRIPTION, the compositor owns the BEHAVIOUR.

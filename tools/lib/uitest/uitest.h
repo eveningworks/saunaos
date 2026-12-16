@@ -126,7 +126,7 @@ void uitest_kernel_setting(const char *name, const char *value, int type, int mi
 // and the QUERY_PROVIDERS walk answer it.
 void uitest_fact(const char *name, unsigned long long value);
 // Writes `text` to the guest file `path`, making its directories -- a
-// declaration in /etc/settings.d, a person's ~/.config file. /etc and
+// declaration in /etc/settings.d/<ns>.conf, a person's ~/.config file. /etc and
 // /home are this case's own (uitest_host.c). 1 on success.
 int uitest_file(const char *path, const char *text);
 // The guest file's text into `out` ("" when absent). 1 when it was read.

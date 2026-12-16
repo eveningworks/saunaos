@@ -12,7 +12,7 @@
 #include "ui/uui_keymap.h"
 #include "base/ukeymap.h"
 #include "base/usetting.h"
-#include "base/uconf.h"
+#include "base/usetting_decl.h"   // the layouts' display names
 #include "keyboard_layout.h"
 #include "wm_conf.h"
 #include "wm_shadow.h"
@@ -38,7 +38,9 @@ static int g_pressed = -1;
 #define OSK_ROWS 5
 #define SET_ACTIVE "system.keyboard.layout"
 #define SET_DEAD   "system.keyboard.dead_keys"
-#define NAMES_FILE "/etc/settings.d/system.keyboard.layout"
+// The layouts' display names: the setting's own Choice.<code> lines.
+#define NAMES_STEM    "system"
+#define NAMES_SECTION "keyboard.layout"
 
 static struct ukeymap g_map;
 static struct uui_keymap g_board;
@@ -62,7 +64,7 @@ static void load_layout(void) {
     g_pending_kc = 0;
     char key[48];
     k_snprintf(key, sizeof key, "Choice.%s", code);
-    if (!uconf_get(NAMES_FILE, key, g_layout_name, sizeof g_layout_name))
+    if (!usetting_decl_get1(NAMES_STEM, NAMES_SECTION, key, g_layout_name, sizeof g_layout_name))
         k_strlcpy(g_layout_name, code, sizeof g_layout_name);
 }
 

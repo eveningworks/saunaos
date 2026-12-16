@@ -4,7 +4,7 @@
 WHAT THIS IS
 ------------
 `system.cursor.theme` is a `Widget=gallery` setting with `Preview=cursor`
-(data/etc/settings.d/system.cursor.theme): a uui_gallery of cards, one
+(data/usr/share/settings/system.conf's [cursor.theme]): a uui_gallery of cards, one
 per theme directory, each tile painted by set_preview.c from the
 theme's own shape files through lib/ucursor. This drives it from the
 app's own report (`settings: gallery ... card i x y w h tile 1 shown

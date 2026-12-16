@@ -28,8 +28,8 @@
 
 int start_menu_open = 0;
 
-// THE MENU'S SETTINGS, the Desktop > Start page (data/etc/settings.d/
-// desktop.start_*), read through usetting_get() so an unset key is its
+// THE MENU'S SETTINGS, the Desktop > Start page (data/usr/share/settings/
+// desktop.conf's [start.*]), read through usetting_get() so an unset key is its
 // declared default. Read ONCE PER OPEN: a change applies the next time
 // the menu opens, and nothing re-lays-out under the pointer.
 enum sm_list  { SM_LIST_DETAILED, SM_LIST_COMPACT, SM_LIST_GRID };

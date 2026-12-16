@@ -1,8 +1,0 @@
-Type=keycombo
-File=/etc/shortcuts.conf
-Scope=user
-Label=Screenshot of a window
-Category=Shortcuts
-Group=Applications
-Default=Alt+Print Screen
-Description=Save the active window at once

@@ -174,7 +174,7 @@ static int fits_segmented(const struct slot *sl) {
     return total <= ugfx_char_w() * 40;
 }
 
-// A CHOICE setting's control, from what its values ARE. /etc/settings.d's
+// A CHOICE setting's control, from what its values ARE. /usr/share/settings's
 // `Widget=dropdown` and `Widget=slider` are honoured as they always were;
 // `radio` and no word at all both mean "pick by the values": a switch for
 // on/off, a segmented control for a few short names, a list inside the
@@ -425,7 +425,7 @@ void open_group(int g) {
     find_requirements();
 
     // Found by the setting it carries, not the page's NAME, so a page
-    // renamed in /etc/settings.d keeps it.
+    // renamed in /usr/share/settings keeps it.
     g_test_has = 0;
     for (int i = 0; i < g_slot_count; i++)
         if (g_slot[i].setting >= 0 && strcmp(g_name[g_slot[i].setting], OWNER_SAVER) == 0)

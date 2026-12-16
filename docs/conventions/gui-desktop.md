@@ -361,7 +361,7 @@ this the obvious way), not from how much history it accumulated.
   `uui_segmented` for two to four names that fit side by side, a
   `uui_radio_list` inside the card for a few long ones, a dropdown from
   `CHOICES_DROPDOWN_MIN` up. `Widget=dropdown`, `Widget=slider` and
-  `Widget=gallery` in `/etc/settings.d` still win; `Widget=radio` now
+  `Widget=gallery` in `/usr/share/settings` still win; `Widget=radio` now
   means the same as `auto`. A number is a spinbox, a string a field, a key combination a
   capture control, as before.
 
@@ -814,7 +814,7 @@ is an error, and an error compared with itself never reports a change.
 ## THE DESKTOP'S ICON SIZE IS A NAMED SETTING, THE ICONS ARE CENTRED, AND A CAPTION IS TWO LINES
 
 `desktop.icon_size` = `small` | `medium` | `large` (32/48/64 px),
-declared by `/etc/settings.d/desktop.icon_size`, read by
+declared by `desktop.conf`'s `[icon_size]` (`/usr/share/settings`), read by
 the desktop on the same generation poll as the wallpaper and applied
 at once by the context menu. Named sizes rather than a pixel count
 because a menu can list three names with a tick and System Settings

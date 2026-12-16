@@ -14,7 +14,7 @@ extern "C" {
 //   /usr/wm/effects/<name>.effect   what options exist -- shipped, read-only
 //   ~/.config/effects/<name>.conf        what they are set to -- written by the user
 //
-// **WHY NOT TWO FLAT SETTINGS IN /etc/settings.d.** Because an option
+// **WHY NOT TWO FLAT SETTINGS IN /usr/share/settings.** Because an option
 // belongs to ONE effect, and a flat setting cannot say so: `shatter`'s
 // piece count would sit in Appearance -> Effects being asked about
 // while Scale is selected, and every effect added later would leave

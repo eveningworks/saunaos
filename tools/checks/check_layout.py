@@ -220,6 +220,8 @@ SEED_SOURCES = {
     "usr/share/icons":   "data/icons",
     "usr/share/music":   "data/usr/share/music",
     "usr/share/terminal": "data/usr/share/terminal",
+    # The settings' declarations: a stale one would still declare settings.
+    "usr/share/settings": "data/usr/share/settings",
     "usr/share/fonts":   "data/fonts",
     "usr/share/wallpapers": "data/wallpapers",
     "usr/share/cursors": "data/cursors",

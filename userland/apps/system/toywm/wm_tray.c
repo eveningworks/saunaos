@@ -164,7 +164,7 @@ int tray_want_shown(const char *key, int hardware_present) {
     k_snprintf(name, sizeof name, "desktop.tray.%s", key);
 
     // usetting_get(), not sys_setting(): these are DECLARED settings
-    // (/etc/settings.d), which the syscall alone cannot see.
+    // (/usr/share/settings), which the syscall alone cannot see.
     char value[SETTING_ABI_VALUE_MAX];
     if (usetting_get(name, value, sizeof value) && value[0]) {
         if (k_strcmp(value, TRAY_SHOW_ALWAYS) == 0) return 1;

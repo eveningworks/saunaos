@@ -47,7 +47,7 @@ list below. The list is GENERATED; the text above it is hand-written.
 - UTF-8 migration -- [details/phase-4.md](details/phase-4.md)
 - A scripting language -- [details/phase-4.md](details/phase-4.md)
 - POSIX compatibility -- [details/phase-4.md](details/phase-4.md)
-- A compiled index of `/etc/settings.d`, so a new process does not parse every declaration -- GSettings' `gschemas.compiled` -- [details/phase-4.md](details/phase-4.md)
+- A compiled index of `/usr/share/settings`, so a new process does not parse every declaration -- GSettings' `gschemas.compiled` -- [details/phase-4.md](details/phase-4.md)
 - Runtime + interop -- [details/phase-4.md](details/phase-4.md)
 - Dynamic linking / shared libraries -- [details/phase-4.md](details/phase-4.md)
 - UTF-8 migration -- [details/phase-4.md](details/phase-4.md)

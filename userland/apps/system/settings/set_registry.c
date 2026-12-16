@@ -42,7 +42,7 @@ int  g_cat_count;
 char (*g_group_cat)[SETTING_ABI_CATEGORY_MAX];
 char (*g_group_key)[SETTING_ABI_CATEGORY_MAX];
 char (*g_group_label)[SETTING_ABI_LABEL_MAX];
-// Where each category and page sits, from /etc/settings.d (lib/
+// Where each category and page sits, from /usr/share/settings (lib/
 // usetting.h). Parallel to the tables above and sorted with them.
 int *g_cat_order;
 int *g_group_order;
@@ -202,7 +202,7 @@ static void collect_pages(void) {
     // a DECLARED weight below. The sort is not alphabetical, and that
     // was the original objection to sorting at all: a sidebar that
     // rearranges itself when a setting moves is one nobody builds
-    // muscle memory for. A weight in /etc/settings.d is the opposite --
+    // muscle memory for. A weight in /usr/share/settings is the opposite --
     // it is the one thing here that does not move when the code does.
     for (int i = 0; i < g_setting_count; i++) {
         int c = -1;
@@ -229,7 +229,7 @@ static void collect_pages(void) {
             strlcpy(g_group_cat[g], g_cat_of[i], sizeof g_group_cat[g]);
             strlcpy(g_group_key[g], key, sizeof g_group_key[g]);
             g_group_order[g] = usetting_group_order(g_cat_of[i], key);
-            // The page's own label, if /etc/settings.d gives it one --
+            // The page's own label, if /usr/share/settings gives it one --
             // otherwise the group key, which is already a human word.
             struct setting_msg m;
             memset(&m, 0, sizeof m);
@@ -246,7 +246,7 @@ static void collect_pages(void) {
     // It used to be first-seen alone, which was the kernel's boot
     // sequence -- so moving a setting out of ring 0 rearranged a list
     // people navigate by muscle memory, and nothing in the tree said
-    // where a page was supposed to be. /etc/settings.d carries an
+    // where a page was supposed to be. /usr/share/settings carries an
     // `Order=` per category and per page now (base/usetting.h), which is
     // the weight KDE and GNOME both give a panel.
     //

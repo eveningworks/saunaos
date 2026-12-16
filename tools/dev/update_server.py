@@ -279,7 +279,7 @@ class Manifest:
                             continue
                         rel = os.path.relpath(full, local_dir).replace(os.sep, "/")
                         target = f"{remote}/{rel}"
-                        if target in seen:          # etc/settings.d before etc: first wins
+                        if target in seen:          # a path two rows reach: the first wins
                             continue
                         seen.add(target)
                         crc, size, mtime = self._crc32(full)

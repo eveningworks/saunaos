@@ -442,12 +442,10 @@ def check_keyboard_layout_names(problems):
     layout with no line shows its raw XKB name, and a line with no layout
     is dead text. Needs no xkbcli -- LAYOUTS is plain data."""
     import gen_kbs
-    rel = "data/etc/settings.d/system.keyboard.layout"
-    have = {}
-    for line in read(rel).splitlines():
-        if line.startswith("Choice.") and "=" in line:
-            k, v = line[len("Choice."):].split("=", 1)
-            have[k.strip()] = v.strip()
+    import settings_decl
+    rel = "data/usr/share/settings/system.conf [keyboard.layout]"
+    keys = settings_decl.load("system").get("keyboard.layout", {})
+    have = {k[len("Choice."):]: v for k, v in keys.items() if k.startswith("Choice.")}
     if have != gen_kbs.LAYOUTS:
         extra = sorted(set(have) - set(gen_kbs.LAYOUTS))
         missing = sorted(set(gen_kbs.LAYOUTS) - set(have))

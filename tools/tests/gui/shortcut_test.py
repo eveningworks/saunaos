@@ -28,7 +28,6 @@ Four things here have bitten and are each pinned by a check:
 RUNNER = {"covers": "global keyboard shortcuts, and rebinding them"}
 
 import argparse
-import glob
 import os
 import re
 import sys
@@ -38,6 +37,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../
 import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
 from gui_debug import DebugConsole, enter_gui, USER_CONFIG  # noqa: E402
 from qmp_test import QMPSession                        # noqa: E402
+import settings_decl                                   # noqa: E402
 import port_guard  # noqa: E402
 from harness import Results  # noqa: E402
 
@@ -213,9 +213,9 @@ def run_rebinding(dbg, qmp, res):
     # the time it was read on a busy run -- with the page plainly open.
     page = []
     deadline = time.time() + 8
-    # One slot per declared action, counted from the files that declare
+    # One slot per declared action, counted from the sections that declare
     # them rather than a number this file would have to keep true.
-    want = f"slots {len(glob.glob(os.path.join(ROOT, 'data/etc/settings.d/shortcuts.*')))}"
+    want = f"slots {len(settings_decl.load('shortcuts'))}"
     while time.time() < deadline and not any(want in l for l in page):
         page = [l for l in dbg.logs("settings: page Shortcuts", clear=False)]
         time.sleep(0.3)

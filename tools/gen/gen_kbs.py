@@ -11,8 +11,8 @@ re-deriving that by hand is exactly the busywork tools/ exists to avoid.
 
 THE SHIPPED SET IS `LAYOUTS` BELOW, AND IT IS THE ONLY LIST. `--all`
 generates every one of them (the Makefile's seed step calls that); the
-display names Settings shows live in data/etc/settings.d/
-system.keyboard.layout as `Choice.<name>=` lines, which `--choices`
+display names Settings shows live in data/usr/share/settings/
+system.conf's [keyboard.layout] as `Choice.<name>=` lines, which `--choices`
 prints from the same table (tools/checks/check_docs.py fails when the two
 disagree). A layout is in the set when the format can carry it: every
 base and Shift symbol has a Unicode codepoint or is a dead key listed in
@@ -68,7 +68,7 @@ import sys
 import unicodedata
 
 # The shipped layouts: XKB name -> the display name Settings shows. ONE
-# place; keep data/etc/settings.d/system.keyboard.layout in step
+# place; keep data/usr/share/settings/system.conf's [keyboard.layout] in step
 # (`--choices` prints its lines).
 LAYOUTS = {
     "al": "Albanian",

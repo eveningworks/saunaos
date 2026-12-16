@@ -6,7 +6,7 @@
 //
 // THE THING WORTH KNOWING ABOUT THIS APP: it contains no list of
 // settings, no list of categories, no list of pages, and no captions.
-// All of it comes from the registry and /etc/settings.d, so a setting
+// All of it comes from the registry and /usr/share/settings, so a setting
 // registered anywhere appears here, on the right page, with a
 // description and readable choice names, with no edit to this code.
 //

@@ -174,7 +174,7 @@ static void damage_strip(void) {
 void taskbar_damage(void) { damage_strip(); }
 
 // **THROUGH usetting_get(), NOT sys_setting().** These settings are
-// DECLARED by files in /etc/settings.d rather than registered in the
+// DECLARED by files in /usr/share/settings rather than registered in the
 // kernel, so the syscall does not know them -- it answers for the
 // kernel's half alone, and asking it reads every one of them as unset.
 static void setting_get(const char *name, struct setting_msg *msg) {
@@ -273,7 +273,7 @@ void taskbar_poll_config(void) {
     }
 
     // The default when nothing is written; it must match Default= in
-    // /etc/settings.d/desktop.start.button, which is what the registry
+    // desktop.conf's [start.button], which is what the registry
     // answers with and what System Settings shows.
     //
     // **EVERY MODE IS NAMED, including the default one.** This tested

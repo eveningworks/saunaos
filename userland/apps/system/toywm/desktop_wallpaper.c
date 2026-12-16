@@ -94,7 +94,7 @@ void desktop_wall_reload(void) {
     k_strlcpy(name, WALLPAPER_DEFAULT, sizeof name);
     k_strlcpy(mode, "fill", sizeof mode);
     // usetting_get(), NOT sys_setting(): these are DECLARED in
-    // /etc/settings.d, and the syscall answers for the kernel's
+    // /usr/share/settings, and the syscall answers for the kernel's
     // settings alone -- it would read both as unset.
     char v[SETTING_ABI_VALUE_MAX];
     if (usetting_get("desktop.wallpaper", v, sizeof v) && v[0])

@@ -3,7 +3,7 @@
 // **RING 3 ONLY, AND IT USED TO BE COMPILED TWICE.** The kernel half
 // (`shortcuts_config.c`) registered four settings so System Settings
 // could draw them, and needed this table to do it; the shortcuts are
-// declared by files in /etc/settings.d now, so nothing in ring 0 reads
+// declared by files in /usr/share/settings now, so nothing in ring 0 reads
 // this and the shared-source rule it lived under is gone.
 //
 // What the table still is: the one place naming each action's COMMAND,

@@ -195,6 +195,29 @@ int etc_config_buf_each_in(const struct etc_config_buf *buf, const char *section
     return 0;
 }
 
+int etc_config_buf_each_all(const struct etc_config_buf *buf, etc_config_each_all_fn fn,
+                            void *ctx) {
+    if (!fn || !buf || !buf->valid || buf->size == 0) return 0;
+    uint32_t pos = 0;
+    const char *ls, *le, *sec = "";
+    uint32_t sec_len = 0;
+
+    while (next_line(buf->data, buf->size, &pos, &ls, &le)) {
+        const char *ns, *ks, *vs;
+        uint32_t nlen, klen, vlen;
+
+        if (parse_section(ls, le, &ns, &nlen)) {
+            sec = ns;
+            sec_len = nlen;
+            continue;
+        }
+        if (!parse_kv(ls, le, &ks, &klen, &vs, &vlen)) continue;
+        int r = fn(sec, sec_len, ks, klen, vs, vlen, ctx);
+        if (r) return r;
+    }
+    return 0;
+}
+
 int etc_config_buf_get(const struct etc_config_buf *buf, const char *key,
                        char *out, uint32_t out_size) {
     return etc_config_buf_get_in(buf, 0, key, out, out_size);

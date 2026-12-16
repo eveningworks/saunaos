@@ -406,7 +406,7 @@ control went.
 
 `uui_radio_list`, `uui_dropdown` and `uui_slider` all take the same
 `options` array and yield an INDEX, so one setting picks between them
-with a `Widget=` line in `/etc/settings.d` and no code change anywhere.
+with a `Widget=` line in `/usr/share/settings` and no code change anywhere.
 Choose by what the values ARE: few and unordered (radio), many
 (dropdown), ordered levels (slider).
 

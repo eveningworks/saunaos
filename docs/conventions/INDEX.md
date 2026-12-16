@@ -35,8 +35,8 @@ Searching every area at once: `grep -rn WORD docs/conventions/`.
 | GUI: text, fonts, colours and drawing | [`gui-drawing.md`](gui-drawing.md) | 28 |
 | GUI: the desktop and its applications | [`gui-desktop.md`](gui-desktop.md) | 65 |
 | GUI: testing the desktop | [`gui-testing.md`](gui-testing.md) | 15 |
-| Storage, the filesystem, and /etc | [`storage.md`](storage.md) | 161 |
+| Storage, the filesystem, and /etc | [`storage.md`](storage.md) | 162 |
 | The shell, the console, and line editing | [`shell.md`](shell.md) | 49 |
 | The build, the userland layout, and releases | [`build.md`](build.md) | 68 |
 
-<!-- 1182 conventions. -->
+<!-- 1183 conventions. -->

@@ -42,7 +42,7 @@ int layout_log_enabled(void) {
         // namespace is the registered name of the file it lives in.
         //
         // **usetting_get(), NOT sys_setting().** This setting is
-        // DECLARED by /etc/settings.d/desktop.layout_log, so the
+        // DECLARED in desktop.conf's [layout_log], so the
         // syscall -- which answers for the kernel's registry alone --
         // reads it as unset and silently turns layout logging off for
         // every GUI tool that depends on it. Fourteen of them failed at

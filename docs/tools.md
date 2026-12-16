@@ -596,6 +596,7 @@ Full entries: [`docs/tools/lib.md`](tools/lib.md).
 - `runner_meta.py` -- What runs each test, read from the test itself
 - `serial_boot.py` -- Boot a guest whose serial console is a TCP server, and drive it
 - `serial_console.py` -- Boot a guest with COM1 as a SOCKET, and drive it as text in / text out
+- `settings_decl.py` -- The settings declarations as the tree ships them, for the tools
 - `shell_flow.py` -- a named, composable QMP flow for the PHYSICAL
 - `sleep_profile.py` -- where a GUI suite run spent its time asleep
 - `test_history.py` -- A local record of every test run: when did this check last fail, or pass?

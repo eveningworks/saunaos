@@ -24,7 +24,7 @@ enum ce_from {
 struct ce_info {
     signed char known;     // 0 until worked out
     signed char from;      // enum ce_from
-    signed char declared;  // a schema in /etc/settings.d declares it
+    signed char declared;  // a schema in /usr/share/settings declares it
     signed char scope;     // USCHEMA_SCOPE_*, for a declared one
     signed char person;    // a write goes to the person's file in this process
 };

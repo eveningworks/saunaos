@@ -343,7 +343,7 @@ speed, the keyboard layout) at logon from HKCU.
   `XDG_DATA_HOME` and `XDG_CACHE_HOME` leave `/etc/environment` and are
   set by init from the passwd line beside `HOME`, so a root service has
   none and a `User=` service gets its own.
-- **A setting has a SCOPE.** A schema in `/etc/settings.d` says
+- **A setting has a SCOPE.** A schema in `/usr/share/settings` says
   `Scope=user`, `Scope=seat` (stored as the machine's, changed by the
   person at the machine without asking; users D3b) or `Scope=machine`
   (the default, so a schema that says nothing keeps today's behaviour). A user key is READ from

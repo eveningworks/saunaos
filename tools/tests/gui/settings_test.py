@@ -1738,7 +1738,7 @@ def main():
                 check("ticking it lists the Kernel pages and System > Diagnostics",
                       "Memory" in kern and "Diagnostics" in kern and "Diagnostics" in syst,
                       f"Kernel: {kern} System: {syst}")
-                check("...in the order /etc/settings.d gives: Kernel last before About",
+                check("...in the order pages.conf gives: Kernel last before About",
                       heads[-2:] == ["Kernel", "About"], f"headings={heads}")
                 check("...and the tick is remembered in /home/user/.config/settings.conf",
                       stored_value(dbg, "show_debug", SETTINGS_CONF) == "1",

@@ -149,7 +149,7 @@ successful run keeps the manifest it applied in
 `/var/lib/update/installed`, after a `# from <channel address>` line
 that `component add` goes back to; the next run removes what that listed and
 the new one does not, from the managed trees only (`/bin`, `/lib`,
-`/usr`, `/tests`, `/install`, `/etc/settings.d`), and only while the
+`/usr`, `/tests`, `/install`), and only while the
 file still has the crc it was shipped with. A file edited here is kept
 and the log says so; a file no manifest listed is never touched. With
 no record yet (the first run after this existed) nothing is removed and

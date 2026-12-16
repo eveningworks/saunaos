@@ -28,6 +28,7 @@
 #include <unistd.h>
 
 #include "base/uconf.h"
+#include "base/usetting_decl.h"   // where the declarations are, unveiled
 #include "base/ufontfallback.h"
 #include "utils/errors.h"
 #include "utils/webcontent/ns_bitmap.h"
@@ -177,7 +178,8 @@ static int sandbox(void) {
     // Read as FILES in ring 3, not through SYS_SETTING: libc's locale
     // (libc/locale.c) and the browser's own settings, whose schema names
     // /etc/browser.conf (base/usetting_schema.c). Settings, nothing more.
-    static const char *const etc[] = { "/etc/locale.conf", "/etc/locales", "/etc/settings.d",
+    static const char *const etc[] = { "/etc/locale.conf", "/etc/locales",
+                                       USETTING_DECL_SHIPPED_DIR, USETTING_DECL_LOCAL_DIR,
                                        "/etc/browser.conf" };
     static char user[UCONF_USER_PATH_MAX];
     for (unsigned i = 0; i < sizeof etc / sizeof etc[0]; i++) {

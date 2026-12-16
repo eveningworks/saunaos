@@ -1,3 +1,0 @@
-# Only presentation: the kernel registers it (mouse_config.c).
-Order=50
-Section=Scrolling

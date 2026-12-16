@@ -11,7 +11,7 @@
 // setlocale(LC_ALL, "") is how a program opts in, as on any POSIX
 // system: LC_ALL, then LC_TIME/LC_NUMERIC, then LANG from the
 // environment, and with none of those set, the system's choice in
-// System Settings (/etc/locale.conf, declared by settings.d/locale.*).
+// System Settings (/etc/locale.conf, declared in /usr/share/settings/locale.conf).
 // A program that never calls it stays in "C", and `LC_ALL=C` puts one
 // that does back there -- what a script parsing a tool's output sets.
 //

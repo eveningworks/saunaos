@@ -6,10 +6,10 @@
 #include "knum.h"
 #include "base/uconf.h"
 #include "base/usetting_text.h"
+#include "base/usetting_decl.h"
 #include "base/upriv.h"
 #include "cred_abi.h"
 #include "syscall_abi.h"   // SYS_GETCRED
-#include <dirent.h>
 #include <errno.h>
 #include <unistd.h>   // geteuid
 #include <stdlib.h>
@@ -86,7 +86,7 @@ static void fill_from_schema(const struct uschema *s, struct setting_msg *m) {
 }
 
 // One choice in REGISTRY order: the kernel's or the schema's, with the
-// display name filled from /etc/settings.d.
+// display name filled from /usr/share/settings.
 static int raw_choice(struct setting_msg *m, int kcount, uint32_t gen) {
     if (m->index < kcount) {
         int rc = sys_setting(m);
@@ -140,7 +140,7 @@ static void ci_forget_choices(struct choice_info *e) {
 // caller answers unsorted). Checked against the registry BEFORE growing,
 // so a caller's bogus index cannot size the table.
 static struct choice_info *ci_for(int index, uint32_t gen, int kcount) {
-    // A kernel index is in range without listing /etc/settings.d, which
+    // A kernel index is in range without listing /usr/share/settings, which
     // reads every declaration; only a declared one needs the count.
     if (index < 0 || (index >= kcount && index >= kcount + uschema_count())) return 0;
     if (index >= g_ci_cap) {
@@ -287,7 +287,7 @@ static int schema_bare_matches(const char *name, char *out_qualified,
 // the trusting thread hears of the change (toywm's config refresh). Until
 // the first snapshot, it asks the kernel.
 // `m` is the kernel's own INFO (what a name is matched against), `dec` the
-// library's -- /etc/settings.d's text applied -- which info_at() answers.
+// library's -- /usr/share/settings's text applied -- which info_at() answers.
 struct kinfo { struct setting_msg m, dec; char q[SETTING_ABI_QUALIFIED_MAX]; int ok, dec_ok; };
 static struct kinfo *g_ki;
 static int g_nki = -1;           // -1: no snapshot yet; else the kernel's count then
@@ -500,7 +500,7 @@ int usetting_dispatch(struct setting_msg *m) {
         if (m->index < kcount) {
             // A KERNEL SETTING'S PRESENTATION IS READ HERE TOO. Ring 0
             // answers what the setting IS -- its type, bounds, value --
-            // and stopped reading /etc/settings.d at all, so the
+            // and stopped reading /usr/share/settings at all, so the
             // description, the widget and a choice's display name are
             // filled from the same reader the declared settings use.
             // One parser for that directory instead of two.
@@ -642,13 +642,15 @@ int usetting_dispatch(struct setting_msg *m) {
 
 // --- sidebar order ---------------------------------------------------
 
-// Shared by both lookups below: an `Order=` from one file in
-// /etc/settings.d, or 0 when the file or the key is absent -- which is
-// the same answer, because "no opinion" and "first" are both fine
-// defaults for a list that then falls back to first-seen order.
-static int order_of(const char *path) {
+// Shared by both lookups below: an `Order=` from one section of
+// pages.conf, or 0 when the section or the key is absent -- which is the
+// same answer, because "no opinion" and "first" are both fine defaults
+// for a list that then falls back to first-seen order.
+static int order_of(const char *section) {
     char v[16];
-    if (!uconf_get(path, SETTING_TEXT_KEY_ORDER, v, sizeof v) || !v[0]) return 0;
+    if (!usetting_decl_get1(USETTING_DECL_PAGES, section, SETTING_TEXT_KEY_ORDER, v, sizeof v) ||
+        !v[0])
+        return 0;
     char *end = 0;
     long n = strtol(v, &end, 10);
     if (end == v || (end && *end)) return 0;
@@ -658,7 +660,7 @@ static int order_of(const char *path) {
 int usetting_category_order(const char *category) {
     char path[192];
     if (!category || !category[0]) return 0;
-    if (snprintf(path, sizeof path, SETTING_TEXT_DIR "/category.%s", category) <= 0)
+    if (snprintf(path, sizeof path, "category.%s", category) <= 0)
         return 0;
     return order_of(path);
 }
@@ -666,7 +668,7 @@ int usetting_category_order(const char *category) {
 int usetting_group_order(const char *category, const char *group) {
     char path[192];
     if (!category || !category[0] || !group || !group[0]) return 0;
-    if (snprintf(path, sizeof path, SETTING_TEXT_DIR "/group.%s.%s",
+    if (snprintf(path, sizeof path, SETTING_TEXT_GROUP_PREFIX "%s.%s",
                  category, group) <= 0)
         return 0;
     return order_of(path);
@@ -675,12 +677,14 @@ int usetting_group_order(const char *category, const char *group) {
 int usetting_page_debug(const char *category, const char *group) {
     char path[192], v[8];
     if (!category || !category[0]) return 0;
-    if (snprintf(path, sizeof path, SETTING_TEXT_DIR "/category.%s", category) > 0 &&
-        uconf_get(path, SETTING_TEXT_KEY_DEBUG, v, sizeof v) && !strcmp(v, "1"))
+    if (snprintf(path, sizeof path, "category.%s", category) > 0 &&
+        usetting_decl_get1(USETTING_DECL_PAGES, path, SETTING_TEXT_KEY_DEBUG, v, sizeof v) &&
+        !strcmp(v, "1"))
         return 1;
     if (!group || !group[0]) return 0;
-    return snprintf(path, sizeof path, SETTING_TEXT_DIR "/group.%s.%s", category, group) > 0 &&
-           uconf_get(path, SETTING_TEXT_KEY_DEBUG, v, sizeof v) && !strcmp(v, "1");
+    return snprintf(path, sizeof path, SETTING_TEXT_GROUP_PREFIX "%s.%s", category, group) > 0 &&
+           usetting_decl_get1(USETTING_DECL_PAGES, path, SETTING_TEXT_KEY_DEBUG, v, sizeof v) &&
+           !strcmp(v, "1");
 }
 
 // --- the by-name helpers ---------------------------------------------
@@ -796,6 +800,20 @@ static int under_branch(const char *q, const char *branch, size_t len) {
     return !strncmp(q, branch, len) && q[len] == '.';
 }
 
+struct under { const char *branch; size_t len; };
+
+// Any section, declaring or describing: text for a setting the kernel has
+// not registered still names a branch.
+static int section_under(const char *stem, const char *section,
+                         const struct usetting_decl *d, void *ctx) {
+    (void)d;
+    const struct under *u = ctx;
+    if (!strcmp(stem, USETTING_DECL_PAGES)) return 0;
+    char q[SETTING_ABI_QUALIFIED_MAX];
+    snprintf(q, sizeof q, "%s.%s", stem, section);
+    return under_branch(q, u->branch, u->len);
+}
+
 int usetting_has_under(const char *branch) {
     size_t len = strlen(branch);
     uint32_t gen = 0;
@@ -810,13 +828,8 @@ int usetting_has_under(const char *branch) {
         snprintf(q, sizeof q, "%s.%s", m.ns, m.name);
         if (under_branch(q, branch, len)) return 1;
     }
-    DIR *d = opendir(SETTING_TEXT_DIR);
-    if (!d) return 0;
-    struct dirent *e;
-    int hit = 0;
-    while (!hit && (e = readdir(d))) hit = under_branch(e->d_name, branch, len);
-    closedir(d);
-    return hit;
+    struct under u = { branch, len };
+    return usetting_decl_each(section_under, &u);
 }
 
 int usetting_info(const char *name, struct setting_msg *out) {

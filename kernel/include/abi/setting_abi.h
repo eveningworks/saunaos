@@ -139,7 +139,7 @@ enum setting_op {
     // `label` with its DISPLAY name where the setting computes one
     // ("Los Angeles" for `losangeles`) and otherwise a repeat of
     // `value`, and `ns`/`name` with the setting it belongs to -- which
-    // is what lets the library apply /etc/settings.d's renames on top,
+    // is what lets the library apply /usr/share/settings's renames on top,
     // since this op is addressed by index and the files are by name.
     // A client can always draw `label` and never has to decide.
     //
@@ -169,8 +169,8 @@ enum setting_op {
 
     // No inputs. Fills `count` with the number of registered files.
     // In: `name`, as "<category>/<group>". Out: `label` and
-    // `description` for that PAGE, from /etc/settings.d/group.<category>.<group>.
-    // Fails when no such file exists, which is normal -- a page with no
+    // `description` for that PAGE, from pages.conf's [group.<category>.<group>]
+    // (/usr/share/settings). Fails when no such section exists, which is normal -- a page with no
     // text of its own is titled by its group key.
     //
     // Its own op rather than a field on INFO because the text belongs to
@@ -323,8 +323,8 @@ struct setting_msg {
     char group[SETTING_ABI_CATEGORY_MAX];
 
     // A one-line explanation of what this setting DOES, from
-    // /etc/settings.d/<ns>.<name> (userland/libs/base/usetting_text.h). Empty when no
-    // text file describes it, which is a normal state -- the label is
+    // [<name>] in /usr/share/settings/<ns>.conf (userland/libs/base/usetting_text.h).
+    // Empty when no section describes it, which is a normal state -- the label is
     // the floor and a UI shows nothing extra. Out on INFO.
     char description[SETTING_ABI_DESC_MAX];
 
@@ -366,7 +366,7 @@ struct setting_msg {
     // WHY THIS SETTING CANNOT BE CHANGED on this machine, or empty when
     // it can. Out on INFO. From the registry's own `unavailable()`
     // (api/setting.h) -- so it describes the MACHINE, not the file, and
-    // it is not something /etc/settings.d can invent.
+    // it is not something /usr/share/settings can invent.
     //
     // A CLIENT MUST SHOW THE SENTENCE, not merely act on it. The reason
     // this is a string rather than a flag is that a control which is

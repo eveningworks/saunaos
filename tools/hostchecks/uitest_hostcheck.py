@@ -26,7 +26,7 @@ is a stub in uitest_sys.c in tolibc's own layout.
 THE ROOT. A guest path resolves under build/hostui/root/ (UITEST_ROOT):
 /usr/share/fonts is the tree's data/fonts, /usr/share/ui every program's
 .ui file (as the Makefile stages them), the rest of /usr/share the
-tree's data/usr/share, /tmp is empty, and there is no
+tree's data/usr/share bar its settings, /tmp is empty, and there is no
 /etc -- so no setting exists unless a case declares it
 (uitest_setting, or a declaration written with uitest_file()) and the
 host's own files never answer. /etc and /home are EACH CASE'S OWN
@@ -587,10 +587,16 @@ def make_root():
         if os.path.exists(fonts):
             shutil.rmtree(fonts)
         os.symlink(os.path.join(ROOT, "data", "fonts"), fonts)
-    # The rest of /usr/share is the tree's data/usr/share, as seeded.
+    # The rest of /usr/share is the tree's data/usr/share, as seeded --
+    # all but the settings' declarations, so that no setting exists unless
+    # a case declares it (in its own /etc/settings.d).
     share = os.path.join(root, "usr", "share")
     for entry in sorted(os.listdir(os.path.join(ROOT, "data", "usr", "share"))):
         dst = os.path.join(share, entry)
+        if entry == "settings":
+            if os.path.islink(dst):
+                os.unlink(dst)
+            continue
         if not os.path.lexists(dst):
             os.symlink(os.path.join(ROOT, "data", "usr", "share", entry), dst)
     # /usr/share/ui as the Makefile stages it: every program's .ui file,

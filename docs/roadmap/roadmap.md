@@ -193,7 +193,7 @@ everything libc-shaped is waiting on it. Full plan and staging:
 - [ ] `g_next_kernel_rsp` reentrancy fixed properly
 - [ ] `wintest` made non-modal
 - [ ] Bind a shortcut to an ARBITRARY command, not just a named action -- a second mechanism beside the registry
-- [ ] A compiled index of `/etc/settings.d`, so a new process does not parse every declaration -- GSettings' `gschemas.compiled`
+- [ ] A compiled index of `/usr/share/settings`, so a new process does not parse every declaration -- GSettings' `gschemas.compiled`
 - [ ] Terminal tabs past the strip's width run off its right edge -- a scrolling strip (Ctrl+PgUp/PgDn still reach them)
 - [ ] `madvise(MADV_DONTNEED)`, and `MAP_FIXED` over a reservation -- how a JS engine gives memory back (FIXED is -EEXIST)
 - [ ] Signal dispositions shared by a thread group, as POSIX has them -- per thread here, inherited at create
@@ -341,7 +341,7 @@ No dependency on the phases above; ordered among themselves.
 - [ ] A message catalog per program under `/usr/share/locale/<lang>/`, in a text format whose parser rejects rather than guesses
 - [ ] A display-language setting apart from the region, applied when a program starts -- Windows and KDE keep the two apart
 - [ ] A Language page in System Settings -- mockup first
-- [ ] `Name[fi]=`/`Comment[fi]=` in desktop entries, and translated labels in `/etc/settings.d` schemas
+- [ ] `Name[fi]=`/`Comment[fi]=` in desktop entries, and translated labels in `/usr/share/settings` schemas
 - [ ] Positional arguments (`%1$s`) in `kfmt`, and sentences assembled from pieces rewritten whole
 - [ ] An extraction tool (`xgettext`'s job), and a ratchet check on untranslated literals in GUI code
 - [ ] A pseudo-locale that lengthens and marks every string (Windows' `qps-ploc`), to find overflow and missed strings
@@ -469,7 +469,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 **Needs:** nothing; the toolkit pieces are built (`uui_section`, `uui_changebar`, `uui_expander`, the sidebar's `navview`).
 
-**Status (2026-12-16; `settings:`):** last shipped: the leftovers -- every remaining page in sections, a page's own cards joining them (`page_join()`), Mouse pointer first, a one-topic page one untitled card, and `kvm_soak.py` on the floating Apply bar. Next: nothing picked; the redesign is done.
+**Status (2026-12-16; `settings:`):** last shipped: the declarations as a file per namespace under `/usr/share/settings`, with `/etc/settings.d` the machine's override layer (`base/usetting_decl.h`); before it the leftovers -- every remaining page in sections, a page's own cards joining them. Next: nothing picked; the redesign is done.
 
 *3 done -- [roadmap-done.md](roadmap-done.md#system-settings-redesign)*
 

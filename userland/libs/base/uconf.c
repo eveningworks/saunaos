@@ -95,8 +95,8 @@ static int read_whole(const char *path, struct etc_config_buf *buf) {
 // every process that read them. A new document evicts the least
 // recently used until it fits, and one over the whole cap is not kept;
 // the first time either happens it is said, once a process. THE SLOT
-// TABLE GROWS -- a reader of settings touches one /etc/settings.d file
-// per setting, and the compositor's sixty-odd thrashed a fixed eight, so
+// TABLE GROWS -- a reader of settings touched a declaration file per
+// setting once, and the compositor's sixty-odd thrashed a fixed eight, so
 // every lookup was a read again.
 #define UCONF_CACHE_BYTES (256u * 1024u)
 

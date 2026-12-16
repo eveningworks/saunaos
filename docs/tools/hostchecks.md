@@ -108,7 +108,9 @@ the rest in the sweep. Each stays a standalone script with its own
   `uitest_kernel_setting()` also lists it in the kernel registry's COUNT
   and INFO (an INT refused outside its range), `uitest_fact()` a scalar
   fact by `<provider>.<field>`, and `uitest_file()` writes any guest file
-  -- a declaration in `/etc/settings.d`, a person's `~/.config`. **`/etc`
+  -- a declaration in `/etc/settings.d/<ns>.conf` (the tree's
+  `/usr/share/settings` is left out, so no setting exists unless a case
+  declares one), a person's `~/.config`. **`/etc`
   and `/home` are each case's own** (`root/private.<pid>/`, removed at the
   next run), since the cases run in parallel over one root; the file
   generation moves on every write, so a cache keyed on it (uconf) sees a

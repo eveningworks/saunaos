@@ -2,8 +2,8 @@
 #define WM_TASKBAR_H
 
 // The height the strip may take, and what it is with nothing written.
-// **THE BOUNDS ARE THE DECLARATION'S TWIN** -- /etc/settings.d/
-// desktop.taskbar.height carries the same Min/Max/Step/Default, because
+// **THE BOUNDS ARE THE DECLARATION'S TWIN** -- desktop.conf's
+// [taskbar.height] carries the same Min/Max/Step/Default, because
 // that is what bounds a value arriving from System Settings or a hand
 // edit. These are what the code clamps with; change both together.
 //
@@ -144,7 +144,7 @@ int taskbar_default_h(void);
 
 // HOW THE START BUTTON LOOKS: the word, the mark, or both --
 // `desktop.start.button`, an enum DECLARED in
-// /etc/settings.d/desktop.start.button. XFCE's Whisker Menu offers this
+// desktop.conf's [start.button]. XFCE's Whisker Menu offers this
 // same three-way (Icon / Title / Icon and title) and KDE's launcher the
 // same choice against an icon-only default; a boolean cannot express
 // `both`, which is what Windows 95 through 7 shipped.

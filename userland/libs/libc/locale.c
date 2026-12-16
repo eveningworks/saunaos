@@ -3,8 +3,9 @@
 // the tables below; a region is a default for each.
 //
 // THE VOCABULARY IS IN TWO PLACES ON PURPOSE: these tables say what a
-// word MEANS, settings.d/locale.* says which words are legal and how
-// System Settings names them. A word in one and not the other is a
+// word MEANS, the locale.* settings' declarations (locale.conf under
+// /usr/share/settings) say which words are legal and how System Settings
+// names them. A word in one and not the other is a
 // region or an override that is refused here (setlocale() returns NULL
 // and the locale stays as it was) -- never one guessed at.
 #include <locale.h>
@@ -18,7 +19,10 @@
 
 #define LOCALES_DB   "/etc/locales"
 #define LOCALE_CONF  "/etc/locale.conf"
-#define SETTINGS_DIR "/etc/settings.d"
+// base/usetting_decl.h's two layers, which libc cannot link: the
+// machine's /etc file first, then what the OS ships.
+#define DECL_LOCAL   "/etc/settings.d/locale.conf"
+#define DECL_SHIPPED "/usr/share/settings/locale.conf"
 
 // --- what each word means -------------------------------------------
 
@@ -110,14 +114,21 @@ static const struct num_loc  *cur_num(void)  { locale_t l = g_thread_loc; return
 
 // The value of `key` in a `key=value` file, trimmed. 0 when the file or
 // the key is missing.
-static int conf_get(const char *path, const char *key, char *out, size_t cap) {
+// `key=` at top level, or in `[section]` when one is given -- the shapes
+// these files are written in, not etc_config.c's every case.
+static int conf_get_in(const char *path, const char *section, const char *key, char *out,
+                       size_t cap) {
     FILE *f = fopen(path, "r");
     if (!f) return 0;
-    char line[128];
-    size_t klen = strlen(key);
-    int found = 0;
+    char line[512];   // a declaration's Choices= line is longer than a value
+    size_t klen = strlen(key), slen = section ? strlen(section) : 0;
+    int found = 0, in = !section;
     while (!found && fgets(line, sizeof line, f)) {
-        if (strncmp(line, key, klen) != 0 || line[klen] != '=') continue;
+        if (line[0] == '[') {
+            in = section && !strncmp(line + 1, section, slen) && line[slen + 1] == ']';
+            continue;
+        }
+        if (!in || strncmp(line, key, klen) != 0 || line[klen] != '=') continue;
         char *v = line + klen + 1;
         size_t n = strlen(v);
         while (n && (v[n - 1] == '\n' || v[n - 1] == '\r' || v[n - 1] == ' ')) v[--n] = '\0';
@@ -126,6 +137,10 @@ static int conf_get(const char *path, const char *key, char *out, size_t cap) {
     }
     fclose(f);
     return found;
+}
+
+static int conf_get(const char *path, const char *key, char *out, size_t cap) {
+    return conf_get_in(path, 0, key, out, cap);
 }
 
 // A locale.* setting as the registry would answer it: the stored value,
@@ -144,9 +159,9 @@ static void setting_value(const char *name, char *out, size_t cap) {
         if (hit) return;
     }
     if (conf_get(LOCALE_CONF, name, out, cap)) return;
-    char decl[64];
-    snprintf(decl, sizeof decl, SETTINGS_DIR "/locale.%s", name);
-    if (conf_get(decl, "Default", out, cap)) return;
+    if (conf_get_in(DECL_LOCAL, name, "Default", out, cap) ||
+        conf_get_in(DECL_SHIPPED, name, "Default", out, cap))
+        return;
     strlcpy(out, strcmp(name, "region") == 0 ? "iso" : "region", cap);
 }
 

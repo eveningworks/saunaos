@@ -133,7 +133,7 @@ static int child_main(void) {
     char up[UCONF_USER_PATH_MAX];
     utest_check(uconf_user_path(USER_FILE, up, sizeof up) && !strcmp(up, XDG "/desktop.conf"),
                 "the person's half keeps the basename");
-    utest_check(!uconf_user_path("/etc/settings.d/desktop.theme", up, sizeof up),
+    utest_check(!uconf_user_path("/etc/settings.d/desktop.conf", up, sizeof up),
                 "a file below /etc has no person's half");
     usetting_get(USER_KEY, v, sizeof v);
     utest_checkf(!strcmp(v, "off"), "an empty person's layer reads the machine's value (%s)", v);

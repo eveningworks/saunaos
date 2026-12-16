@@ -1,7 +1,7 @@
 // WHAT A SETTING COSTS, COUNTED IN SYSCALLS -- not timed.
 //
 // `config set` once resolved one qualified name by walking the whole
-// merged registry, twice, reading every declaration in /etc/settings.d
+// merged registry, twice, reading every declaration in /usr/share/settings
 // on the way: ~3000 syscalls a call, seconds under load, and a GUI test
 // that timed out on it intermittently. A time wobbles with whatever else
 // the machine is doing; the syscall count of one command does not, so

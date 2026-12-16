@@ -1,8 +1,0 @@
-Type=keycombo
-File=/etc/shortcuts.conf
-Scope=user
-Label=Terminal
-Category=Shortcuts
-Group=Applications
-Default=Ctrl+Alt+T
-Description=Open a terminal window

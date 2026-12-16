@@ -120,7 +120,7 @@ yield an index, so a setting's presentation needs no code change. Pick
 by what the values ARE: an on/off pair (a switch), a few short names
 (segmented), a few long ones (a radio list), many (a dropdown), or
 ordered levels (a slider). System Settings picks this way itself and
-`/etc/settings.d`'s `Widget=` can still insist on a dropdown or slider.
+`/usr/share/settings`'s `Widget=` can still insist on a dropdown or slider.
 
 **A NEW WIDGET MUST FILL ITS OPS TABLE** (`uui_widget.h`), and
 `tools/checks/check_widget_ops.py` fails the build if it does not. Fill it

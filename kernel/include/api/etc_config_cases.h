@@ -47,6 +47,7 @@ struct etc_config_each_case {
     const char *doc;
     const char *section;  // 0 = top level
     const char *want;     // every key=value the walk reports, '|'-joined
+    int all;              // 1: etc_config_buf_each_all(), each as section/key=value
 };
 extern const struct etc_config_sections_case etc_sections_cases[];
 extern const int                             etc_sections_case_count;

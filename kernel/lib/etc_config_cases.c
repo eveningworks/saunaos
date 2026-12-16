@@ -93,18 +93,22 @@ const int etc_sections_case_count =
 
 const struct etc_config_each_case etc_each_cases[] = {
     { "every top-level key, in file order",
-      "PATH=/bin:/usr/bin\nHOME=/\n", 0, "PATH=/bin:/usr/bin|HOME=/" },
+      "PATH=/bin:/usr/bin\nHOME=/\n", 0, "PATH=/bin:/usr/bin|HOME=/", 0 },
     { "comments, blank lines and lines with no = are not keys",
-      "# the environment\n\nnoequals\nA=1 # why\n", 0, "A=1" },
+      "# the environment\n\nnoequals\nA=1 # why\n", 0, "A=1", 0 },
     { "keys and values are trimmed; an empty value is a key",
-      "  K =  v w  \nE=\n", 0, "K=v w|E=" },
+      "  K =  v w  \nE=\n", 0, "K=v w|E=", 0 },
     { "a repeated key is reported each time",
-      "A=1\nA=2\n", 0, "A=1|A=2" },
+      "A=1\nA=2\n", 0, "A=1|A=2", 0 },
     { "top level stops at the first header",
-      "A=1\n[s]\nB=2\n", 0, "A=1" },
+      "A=1\n[s]\nB=2\n", 0, "A=1", 0 },
     { "a section's keys, from every run of its header",
-      "[s]\nA=1\n[t]\nX=0\n[s]\nB=2\n", "s", "A=1|B=2" },
-    { "an empty file has no keys", "", 0, "" },
+      "[s]\nA=1\n[t]\nX=0\n[s]\nB=2\n", "s", "A=1|B=2", 0 },
+    { "an empty file has no keys", "", 0, "", 0 },
+    { "every section's keys in one walk, each under its section",
+      "A=1\n[s]\nB=2\n# note\n[t]\nC=3\n[s]\nD=4\n", 0, "/A=1|s/B=2|t/C=3|s/D=4", 1 },
+    { "a malformed header leaves the keys under the section before it",
+      "[s]\nA=1\n[]\nB=2\n", 0, "s/A=1|s/B=2", 1 },
 };
 const int etc_each_case_count =
     (int)(sizeof etc_each_cases / sizeof etc_each_cases[0]);
@@ -156,11 +160,25 @@ int etc_set_case_run(const struct etc_config_set_case *c,
 
 struct each_join { char *got; uint32_t len, cap; int over; };
 
+static int each_join_in(const char *s, uint32_t sl, const char *k, uint32_t kl,
+                        const char *v, uint32_t vl, void *ctx);
+
 static int each_join(const char *k, uint32_t kl, const char *v, uint32_t vl, void *ctx) {
+    return each_join_in(0, 0, k, kl, v, vl, ctx);
+}
+
+// `s` 0: no section in the line (etc_config_buf_each_in's walk).
+static int each_join_in(const char *s, uint32_t sl, const char *k, uint32_t kl,
+                        const char *v, uint32_t vl, void *ctx) {
     struct each_join *j = ctx;
-    uint32_t need = (j->len ? 1u : 0u) + kl + 1 + vl + 1;
+    uint32_t need = (j->len ? 1u : 0u) + (s ? sl + 1 : 0u) + kl + 1 + vl + 1;
     if (j->len + need > j->cap) { j->over = 1; return 1; }
     if (j->len) j->got[j->len++] = '|';
+    if (s) {
+        k_memcpy(j->got + j->len, s, sl);
+        j->len += sl;
+        j->got[j->len++] = '/';
+    }
     k_memcpy(j->got + j->len, k, kl);
     j->len += kl;
     j->got[j->len++] = '=';
@@ -181,7 +199,8 @@ int etc_each_case_run(const struct etc_config_each_case *c,
     int loaded = n && etc_config_buf_copy(&buf, c->doc, n, mem);
     struct each_join j = { got, 0, cap, 0 };
     if (loaded) {
-        etc_config_buf_each_in(&buf, c->section, each_join, &j);
+        if (c->all) etc_config_buf_each_all(&buf, each_join_in, &j);
+        else etc_config_buf_each_in(&buf, c->section, each_join, &j);
         etc_config_buf_free(&buf);
     }
     return !j.over && k_strcmp(got, c->want) == 0;

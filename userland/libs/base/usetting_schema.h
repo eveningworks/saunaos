@@ -20,12 +20,12 @@ extern "C" {
 // and write it down. Twelve C files in ring 0 existed to say what those
 // strings were.
 //
-// So they say it here instead, as data. A file in /etc/settings.d that
-// carries `Type=` DECLARES a setting; one without it only DESCRIBES a
-// setting the kernel registered, which is what that directory already
-// did (api/setting_text.h). One directory, two roles, told apart by one
-// key -- rather than a second directory whose only difference is who
-// reads it.
+// So they say it here instead, as data. A section in /usr/share/settings
+// that carries `Type=` DECLARES a setting; one without it only DESCRIBES a
+// setting the kernel registered, which is what those files already did
+// (api/setting_text.h). One file, two roles, told apart by one key --
+// rather than a second file whose only difference is who reads it.
+// base/usetting_decl.h says where the files are and how they layer.
 //
 // This is GSettings' arrangement: a schema is an installed FILE, the
 // store is somewhere else, and no code is written per key. The kernel
@@ -37,7 +37,8 @@ extern "C" {
 // as it did when the kernel wrote the same bytes. That is why the whole
 // conversion changes no behaviour.
 //
-//   /etc/settings.d/desktop.icon_size
+//   /usr/share/settings/desktop.conf
+//     [icon_size]
 //     Type=enum
 //     File=/etc/desktop.conf
 //     Label=Size
@@ -48,9 +49,10 @@ extern "C" {
 //     Description=How big the desktop icons are drawn
 //     Choice.small=Small
 //
-// THE FILE NAME IS THE IDENTITY. `<namespace>.<name>`, as the text
-// files already are -- so a lookup by qualified name opens one path and
-// never walks the directory, and two programs may each own a `theme`.
+// THE FILE AND SECTION ARE THE IDENTITY: `<namespace>.<name>` is
+// `[<name>]` in `<namespace>.conf` -- so a lookup by qualified name opens
+// one indexed section and never walks the rest, and two programs may each
+// own a `theme`.
 // The namespace must match what `File=` is registered as in the config
 // file registry (`desktop` for /etc/desktop.conf); nothing enforces the
 // pair, and a mismatch shows up as a setting filed under the wrong
@@ -165,24 +167,23 @@ int uschema_target(const struct uschema *s, char *out, uint32_t cap);
 // malformed. `out` is zeroed either way.
 int uschema_find(const char *qualified, struct uschema *out);
 
-// How many declarations /etc/settings.d holds, and the `index`th one.
+// How many declarations the files hold, and the `index`th one.
 //
-// THE ORDER IS THE DIRECTORY'S, and it is stable only while the
-// directory is: a client that reads INFO at index N and then asks for
+// THE ORDER IS BY NAME, and it is stable only while the files are: a client that reads INFO at index N and then asks for
 // its choices must not have reloaded in between. That is the same
 // contract the kernel registry's index already carries, where the order
 // is registration rather than the filesystem.
 int uschema_count(void);
 int uschema_at(int index, struct uschema *out);
 // The index uschema_at() takes for `qualified`, from the cached listing
-// with no file read; -1 when /etc/settings.d has no such name.
+// with no file read; -1 when no file declares such a name.
 int uschema_index_of(const char *qualified);
 // The `index`th declaration's qualified name, from the same listing --
 // no file read; NULL past the end.
 const char *uschema_name_at(int index);
 
 // Forgets the cached listing. Called by usetting_dispatch() on RELOAD;
-// a file added to /etc/settings.d is otherwise invisible until then,
+// a section added to a declaration file is otherwise invisible until then,
 // which is the same rule `config reload` already sets for a hand edit.
 void uschema_invalidate(void);
 
@@ -263,7 +264,7 @@ void uschema_choice_label(const struct uschema *s, const char *value,
                           char *out, uint32_t cap);
 
 // Fills a reply's presentation fields -- description, widget, sflags,
-// order -- from /etc/settings.d.
+// order -- from /usr/share/settings.
 //
 // **BY (ns, name), BECAUSE IT SERVES BOTH HALVES NOW.** The kernel read
 // these files itself to answer for its own settings; it does not any
@@ -284,7 +285,7 @@ void uschema_text(const struct uschema *s, struct setting_msg *m);
 // kernel's; both are here for the same reason.
 //
 // **IT WRITES ONLY WHEN THE FILE NAMES THE CHOICE, and returns whether
-// it did.** /etc/settings.d is the most specific of three sources: an
+// it did.** /usr/share/settings is the most specific of three sources: an
 // installation's rename wins over a label the setting COMPUTED (the
 // timezone database's "Los Angeles") which wins over the raw value. A
 // version of this that wrote the value as its own fallback would erase

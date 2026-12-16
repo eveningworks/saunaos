@@ -803,7 +803,7 @@ int setting_dispatch(struct setting_msg *msg) {
         if (!setting_has_choices(s)) return 0;
         // WHICH SETTING THIS CHOICE BELONGS TO, so the reply says what
         // it is about. The op is addressed by INDEX, and the library
-        // that applies /etc/settings.d's display names on top of it
+        // that applies /usr/share/settings's display names on top of it
         // needs the (ns, name) to find the file -- without these it
         // silently renamed nothing, and every choice a file had a name
         // for came out as its raw token.
@@ -819,7 +819,7 @@ int setting_dispatch(struct setting_msg *msg) {
         // TWO SOURCES HERE, AND A THIRD IN RING 3: the setting's own
         // `choice_label`, for a list computed from data no file could
         // enumerate; then the value itself, which is always presentable
-        // if not always pretty. /etc/settings.d is the most specific of
+        // if not always pretty. /usr/share/settings is the most specific of
         // the three and is applied by the library on top of this
         // (userland/libs/base/usetting_schema.h), because an installation
         // renaming a choice is presentation and no longer ring 0's.
@@ -851,7 +851,7 @@ int setting_dispatch(struct setting_msg *msg) {
         return 1;
 
     // SERVED BY RING 3 (userland/libs/base/usetting.h). A page's Label and
-    // Description live in /etc/settings.d beside every other piece of
+    // Description live in /usr/share/settings beside every other piece of
     // presentation, and the kernel no longer reads that directory --
     // so it refuses the op rather than answering it emptily, which a
     // client would render as a page that lost its title.

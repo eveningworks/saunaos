@@ -18,7 +18,7 @@ extern "C" {
 // all but one value behind a click. That ordering is the whole argument
 // for the control, and it is why this takes the same `options` array the
 // radio list and the dropdown take: the same setting can be drawn any of
-// the three ways, chosen by /etc/settings.d's `Widget=`.
+// the three ways, chosen by /usr/share/settings's `Widget=`.
 //
 // DISCRETE, NOT CONTINUOUS, and that is not a limitation to fix later.
 // The settings registry has one value type that carries a choice list --

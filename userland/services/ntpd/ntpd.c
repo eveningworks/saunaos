@@ -100,7 +100,7 @@ static void say(const char *fmt, ...) {
 
 // --- the settings ------------------------------------------------------
 
-// system.ntp, ntp_server and ntp_interval are DECLARED in /etc/settings.d,
+// system.ntp, ntp_server and ntp_interval are DECLARED in /usr/share/settings,
 // so they are read through usetting's merge -- a bare SYS_SETTING never
 // sees them. These fallbacks only cover a missing declaration file; the
 // settings' own defaults are its Default= lines.

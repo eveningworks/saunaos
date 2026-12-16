@@ -126,6 +126,7 @@
 | `usaver.h` | Where the savers are. |
 | `uself.h` | THE RUNNING PROGRAM'S OWN PATH -- Linux's /proc/self/exe, Windows' GetModuleFileName(NULL): the full path this process was spawned or exec'd from, as the KERNEL recorded it (QUERY_PROCPATH), never... |
 | `usetting.h` | One setting, by qualified name, for a ring-3 program: the GET and SET halves of `SYS_SETTING` with the message built here rather than in every caller. |
+| `usetting_decl.h` | WHERE A SETTING'S DECLARATION AND TEXT ARE READ FROM: one file per area, a `[section]` per setting, in two layers -- |
 | `usetting_index.h` | EVERY SETTING AND EVERY SETTINGS PAGE AS ONE SEARCHABLE LIST, for a search outside System Settings -- Start's, as Windows' Start search finds settings and KRunner has a System Settings runner. |
 | `usetting_schema.h` | A setting DECLARED by a file, and owned by ring 3. |
 | `usetting_text.h` | The human-facing text for a setting: its description, and a display name per choice. |

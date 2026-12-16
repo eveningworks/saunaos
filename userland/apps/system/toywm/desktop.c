@@ -325,7 +325,7 @@ static int item_is_dir(int i) { return g_files[i].is_dir; }
 static const char *item_name(int i) {
     return item_is_launcher(i) ? g_launch[i].name : g_files[i].name;
 }
-// The Icons group's other settings (data/etc/settings.d/desktop.*).
+// The Icons group's other settings (data/usr/share/settings/desktop.conf).
 enum { SORT_NAME, SORT_TYPE, SORT_SIZE, SORT_DATE };
 static int g_sort_by = SORT_NAME;
 static int g_auto_arrange;       // icons packed in sort order, no free cells

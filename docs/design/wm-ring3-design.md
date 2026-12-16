@@ -948,7 +948,7 @@ turned out NOT to need the surface they looked like they needed:
   DESCRIPTORS moved to `kernel/lib/cursor_theme_config.c`, beside the
   other four settings, and the kernel owns the description while the
   compositor owns the behaviour. (That file is gone as of the schema
-  conversion: both are declared by `/etc/settings.d/system.cursor_*`
+  conversion: both are declared by `system.conf`'s `[cursor_*]` (`/usr/share/settings`)
   now, which is the same split with the description in ring 3 too.) `apps/wm/cursor_theme.c`'s own comment
   had predicted this: "registering an apply callback here would have to
   be undone then."

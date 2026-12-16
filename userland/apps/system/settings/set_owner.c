@@ -22,7 +22,7 @@ const char OWNER_LIVE[]   = "desktop.wallpaper.live";
 // same descriptor format, a different pair of directories.
 //
 // Keyed on the SETTING rather than the page's name, because a page
-// renamed in /etc/settings.d would otherwise silently lose its options.
+// renamed in /usr/share/settings would otherwise silently lose its options.
 
 struct usaver g_saver;
 int g_saver_base = -1;  // first synthesised index, or -1 for none

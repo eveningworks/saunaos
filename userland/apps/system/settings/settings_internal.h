@@ -82,7 +82,7 @@ extern int g_cap;
 #define PAGE_MAX       (12 + USAVER_OPT_MAX)
 
 // From this many choices a page uses a DROPDOWN rather than a list, unless
-// /etc/settings.d says otherwise. Few mutually-exclusive options are
+// /usr/share/settings says otherwise. Few mutually-exclusive options are
 // better all visible; ninety-two timezones are not.
 #define CHOICES_DROPDOWN_MIN 7
 
