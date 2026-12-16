@@ -44,7 +44,7 @@ import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
 from gui_debug import DebugConsole, enter_gui          # noqa: E402
 from qmp_test import QMPSession                        # noqa: E402
 import port_guard  # noqa: E402
-from harness import Results  # noqa: E402
+from harness import Results, poll  # noqa: E402
 
 F7, F8 = "0xF79D", "0xF79E"
 LEFT, RIGHT, UP, DOWN = "0xF784", "0xF785", "0xF780", "0xF781"
@@ -73,12 +73,19 @@ def rect(w):
 
 
 def close_all(dbg):
+    """Every top-level window gone, for the next part's clean desktop: by
+    KILLING its process, not asking -- Notepad holds an edit here, asks
+    before it closes, and the question nobody answered ate ten seconds a
+    call while the window stayed."""
     for _ in range(12):
         ws = [w for w in dbg.windows() if not w.get("popup") and not w.get("dialog")]
         if not ws:
-            return
-        dbg.send(f"gui close {ws[-1]['z']}")
-        dbg.settle(0.8)
+            break
+        pid = ws[-1].get("client_pid")
+        dbg.send(f"gui kill {pid}" if pid else f"gui close {ws[-1]['z']}")
+        poll(lambda: len([w for w in dbg.windows() if not w.get("popup") and not w.get("dialog")])
+             < len(ws), 5.0, step=0.05)
+    dbg.settle()
 
 
 def wait_rect(dbg, find, want, timeout=6.0):

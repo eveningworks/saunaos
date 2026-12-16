@@ -246,7 +246,7 @@ def type_text(dbg, text):
     for i, ch in enumerate(text):
         dbg.send(f"gui key {HEX.get(ch, ch)}")
         if i % 30 == 29:
-            dbg.settle(0.3)
+            dbg.settle()
 
 
 def go(dbg, path):
@@ -356,7 +356,7 @@ def run(dbg, qmp, args, net):
     at = lambda r: (c["x"] + r[0], c["y"] + r[1], r[2], r[3])
 
     def shot(name):
-        dbg.settle(1.0)
+        dbg.settle()
         p = os.path.join(args.tmp, f"browser_{name}_{os.getpid()}.png")
         qmp.screenshot(p)
         return Image.open(p).convert("RGB")
@@ -800,8 +800,11 @@ def stopped_page(dbg, page, at, shot):
     st = wait(dbg, lambda s: loaded(url)(s) and s.get("page.pid", 0) > 0)
     pid = st.get("page.pid", 0)
     rect = at((page[0], page[1], page[2] - 16, page[3]))
-    im = shot("before_kill")
-    colour = count(im, rect, saturated)
+    for _ in range(20):                # the photos decode after the page has loaded
+        im = shot("before_kill")
+        colour = count(im, rect, saturated)
+        if colour > 5000:
+            break
     check("a page in colour, drawn by its own content process (control)", pid > 0 and colour > 5000,
           f"pid {pid}, {colour} saturated px")
 

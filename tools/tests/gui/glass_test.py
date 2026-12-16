@@ -78,7 +78,8 @@ class Glass:
         dotted ones, keywords for the plain."""
         for k, v in {**(kv or {}), **more}.items():
             self.dbg.send(f"sh config set desktop.{k} {v}")
-        self.dbg.settle(1.0)
+        self.dbg.wait_settings()
+        self.dbg.settle()
 
     def shot(self, name):
         from PIL import Image
@@ -91,12 +92,12 @@ class Glass:
         # The desktop's empty right edge: closes any menu, focuses nothing new.
         st = self.dbg.json("gui state --json")
         self.dbg.send(f"gui click {st['screen']['w'] - 20} 200")
-        self.dbg.settle(0.8)
+        self.dbg.settle()
 
     def open_start(self):
         s = self.dbg.json("gui taskbar --json")["start"]
         self.dbg.send(f"gui click {s['x'] + s['w'] // 2} {s['y'] + s['h'] // 2}")
-        self.dbg.settle(1.0)
+        self.dbg.settle()
         return self.dbg.json("gui menu --json")
 
     def notepads(self):
@@ -164,7 +165,7 @@ def row_profile(im, y, x0, x1):
 def start_menu(g, res):
     """Start over the left edge of a white Notepad."""
     g.dbg.open_app("Notepad")
-    g.dbg.settle(1.5)
+    g.dbg.settle()
     np_ = g.notepads()[0]
     g.drag_to(np_, 420, 150)
     np_ = g.notepads()[0]
@@ -227,7 +228,7 @@ def desktop_menu(g, res):
     for on in ("off", "on"):
         g.set(transparency=on)
         g.dbg.send(f"gui rclick {rx} {ry}")
-        g.dbg.settle(1.0)
+        g.dbg.settle()
         cm = g.dbg.json("gui ctxmenu --json")
         row = [r for r in cm["rows"] if r["label"] == "Refresh"]
         if not cm.get("open") or not row:
@@ -250,7 +251,7 @@ def app_menu(g, res):
     for on in ("off", "on"):
         g.set(transparency=on)
         g.dbg.send(f"gui click {np_['content']['x'] + 15} {np_['content']['y'] + 10}")
-        g.dbg.settle(1.0)
+        g.dbg.settle()
         pop = [w for w in g.dbg.windows() if w.get("popup")]
         if not pop:
             res.check(f"{on}: Notepad's File menu opened", False)
@@ -361,7 +362,7 @@ def tiers(g, res):
         shots, said = {}, {}
         for tier in ("auto", "off", "auto"):
             said[tier] = g.dbg.send(f"gui simd {tier}")
-            g.dbg.settle(1.0)
+            g.dbg.settle()
             shots.setdefault(tier, []).append(still(g.shot(f"simd_{kind}_{tier}")))
         res.check(f"{kind}: the C frame was drawn by the C loops", "simd: c" in said["off"],
                   said["off"].strip())

@@ -702,8 +702,9 @@ class DebugConsole:
         the WM has no `gui wait` (an older build): the caller falls back.
         """
         ms = int(timeout * 1000)
+        kind, _, rest = what.partition(" ")
         try:
-            r = self.json(f"gui wait {what.split(' ', 1)[0]} --ms {ms} {what.split(' ', 1)[1]}")
+            r = self.json(f"gui wait {kind} --ms {ms} {rest}".rstrip())
         except ValueError:
             return None
         ticket = r.get("ticket", 0)
@@ -725,6 +726,28 @@ class DebugConsole:
         if r is None:
             return self._poll_window(title, timeout)
         return self.window(title) if r.get("state") == "done" else None
+
+    def wait_settings(self, timeout=10.0):
+        """True once the compositor has APPLIED every setting set so far
+        (`gui wait settings`): it hears the registry's generation move and
+        re-reads its config cache on a worker, so a `config set` that has
+        returned is not yet a setting the next frame draws with. An older
+        WM: the 0.8 s pause this replaces."""
+        r = self.wait("settings", timeout)
+        if r is None:
+            time.sleep(0.8)   # sleep-ok: no `gui wait settings` to ask
+            return True
+        return r.get("state") == "done"
+
+    def set_setting(self, name, value, timeout=10.0):
+        """`config set NAME VALUE` as the desktop's person (send() runs `sh
+        config` as them), then waited for: applied by the compositor and a
+        frame drawn with it. Not for a setting another process applies --
+        display.scale goes through fontd (wait_scale())."""
+        self.send(f"sh config set {name} {value}")
+        ok = self.wait_settings(timeout)
+        self.settle()
+        return ok
 
     def wait_gone(self, title, timeout=10.0):
         """True once no window is titled `title`."""

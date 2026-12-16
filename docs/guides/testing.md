@@ -974,9 +974,9 @@ EVERY run instead of one in six. Shown on the Image Viewer's decode race:
 is either work the app does not count (count it: `uapp_thread_start()`,
 `uapp_work_begin()`) or a test reading once (`check_eventually()`).
 
-**A WINDOW, A WIDGET OR A CLOSE IS WAITED FOR BY THE WM, NOT POLLED WITH
-THE HOST'S CLOCK** (`docs/design/gui-test-sync-design.md`): `wait_window(title,
-pid=)`, `wait_widget(title, name)`, `wait_gone(title)` -- `gui wait`
+**A WINDOW, A WIDGET, A CLOSE OR A SETTING IS WAITED FOR BY THE WM, NOT
+POLLED WITH THE HOST'S CLOCK** (`docs/design/gui-test-sync-design.md`): `wait_window(title,
+pid=)`, `wait_widget(title, name)`, `wait_gone(title)`, `wait_settings()` -- `gui wait`
 answers a ticket, the WM decides the condition every frame, and a `--pid`
 that exits fails it at once. `spawn()` uses it, with a 60 s default that
 only a hang pays. **Never write a tool-local `SPAWN_TIMEOUT_S = 15` and a

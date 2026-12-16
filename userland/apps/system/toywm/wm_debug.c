@@ -144,7 +144,7 @@ static const struct dbg_cmd DEBUG_CMDS[] = {
     GROUP("Waiting for the desktop:"),
     RUN("sync", "[TITLE]", "ask the clients the input went to, and TITLE's, to answer once it is\n"
                            "handled and presented; `state`'s sync.done says when", run_sync),
-    RUN("wait", "window|gone|widget ...", "a condition, answered as a ticket", run_wait),
+    RUN("wait", "window|gone|widget|settings ...", "a condition, answered as a ticket", run_wait),
     RUN("waited", "TICKET", "pending, done, timeout or exited, and its ms", run_waited),
 
     GROUP("Driving:"),

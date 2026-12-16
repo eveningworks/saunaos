@@ -82,6 +82,21 @@ def live_pids(dbg):
             if p["state"] != "zombie" and p["name"] != "ps"}
 
 
+def quiet_pids(dbg, seconds=5.0):
+    """live_pids() once two reads a quarter second apart agree: an app's
+    own startup children (a helper it spawns, a service it wakes) belong
+    to the baseline, not to a hover. A fixed 1.5 s was the guess before."""
+    prev = live_pids(dbg)
+    deadline = time.time() + seconds
+    while time.time() < deadline:
+        time.sleep(0.25)   # sleep-ok: the gap two reads must agree across
+        cur = live_pids(dbg)
+        if cur == prev:
+            return cur
+        prev = cur
+    return prev
+
+
 def wait_for(fn, seconds=8.0):
     deadline = time.time() + seconds
     while time.time() < deadline:
@@ -128,9 +143,8 @@ def sweep(dbg, label):
         check(f"{label}: it opened a window", False, "none appeared")
         return
     pid = win["client_pid"]
-    time.sleep(1.5)                               # its own startup children
     dbg.settle()
-    base_pids = live_pids(dbg)
+    base_pids = quiet_pids(dbg)                   # its own startup children in it
     base_wins = len(dbg.windows())
 
     widgets = dbg.widgets(win["title"])
@@ -139,7 +153,7 @@ def sweep(dbg, label):
         for x, y in points(w):
             dbg.move(x, y, settle=False)
             moved += 1
-    time.sleep(1.0)
+    time.sleep(1.0)   # sleep-ok: past UUI_TOOLTIP_DELAY_TICKS (0.5 s), so a popup a hover opens LATE is counted
     dbg.settle()
 
     new_pids = live_pids(dbg) - base_pids

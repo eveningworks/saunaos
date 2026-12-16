@@ -777,8 +777,7 @@ def main():
         # on_draw coalesces into the frame already in progress, so the
         # nudge has to come from out here.
         dbg.send(f"gui move {cx + rel_x} {cy + rel_y + 1}")
-        dbg.settle()
-        time.sleep(0.4)
+        dbg.settle()   # drawn, and drain() reads the log up to a mark: no pause on top
         drain(dbg)
         return True
 
@@ -2031,13 +2030,11 @@ def main():
                 mk = len(drain(dbg))
                 dbg.send(f"gui click {cx + x + w // 2} {cy + y + h // 2}")
                 dbg.settle()
-                time.sleep(0.45)
                 # A SECOND FRAME, for the reason click() gives: the
                 # control report comes from on_draw, which runs before
                 # the rebuilt page has been laid out.
                 dbg.send(f"gui move {cx + x + w // 2} {cy + y + h // 2 + 1}")
                 dbg.settle()
-                time.sleep(0.3)
                 got = chosen(mk)
                 if got is None:
                     continue

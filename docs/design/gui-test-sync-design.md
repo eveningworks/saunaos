@@ -85,6 +85,10 @@ which is a success.
   `timeout`, `exited` or `unknown`. A log condition was left to the host:
   the WM does not read the kernel log, and the host's log poll already
   waits on what it asserts.
+- **BUILT** (2026-12-16): `gui wait settings [--ms N]`: done once every
+  setting set so far is APPLIED -- the compositor's refresh worker idle and
+  the registry generation it published the kernel's own -- so a test that
+  sets one waits on that, not a pause (`set_setting()`, `wait_settings()`).
 - **BUILT**: `gui sync <title>`: the round trip with THAT window's client
   too -- `gui sync` alone asks only the focused window and the one under
   the pointer, so a window that is neither was never waited for.

@@ -92,8 +92,7 @@ def setting(dbg, key):
 
 
 def set_setting(dbg, key, value):
-    dbg.send(f"sh config set {key} {value}")
-    time.sleep(0.8)
+    dbg.set_setting(key, value)   # applied by the compositor, not a guessed pause
 
 
 def screen_size(dbg):

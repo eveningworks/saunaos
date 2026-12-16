@@ -37,6 +37,6 @@ Searching every area at once: `grep -rn WORD docs/conventions/`.
 | GUI: testing the desktop | [`gui-testing.md`](gui-testing.md) | 15 |
 | Storage, the filesystem, and /etc | [`storage.md`](storage.md) | 162 |
 | The shell, the console, and line editing | [`shell.md`](shell.md) | 49 |
-| The build, the userland layout, and releases | [`build.md`](build.md) | 68 |
+| The build, the userland layout, and releases | [`build.md`](build.md) | 70 |
 
-<!-- 1184 conventions. -->
+<!-- 1186 conventions. -->

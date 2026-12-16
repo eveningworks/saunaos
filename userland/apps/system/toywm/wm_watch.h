@@ -61,6 +61,11 @@ void wm_watch_poll(void);
 // Refreshes published since start, and the files the last one read.
 void wm_watch_refresh_stats(unsigned long *refreshes, int *last_read);
 
+// 1 once every change seen so far is PUBLISHED: no refresh in flight, and
+// the settings registry's generation the one the pollers read. What
+// `gui wait settings` decides, for a test that has just set one.
+int wm_watch_settled(void);
+
 // The sum a config poller reading SETTINGS and a hand-editable /etc
 // file compares -- the usual pair.
 static inline uint64_t wm_watch_config_gen(void) {

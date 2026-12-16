@@ -39,7 +39,7 @@ from gui_debug import DebugConsole, enter_gui, USER_CONFIG  # noqa: E402
 from qmp_test import QMPSession                        # noqa: E402
 import settings_decl                                   # noqa: E402
 import port_guard  # noqa: E402
-from harness import Results  # noqa: E402
+from harness import Results, poll  # noqa: E402
 
 ROOT = toolpath.REPO
 SETTINGS_EXEC = "/bin/wm/system/settings"
@@ -100,15 +100,34 @@ def click_named(dbg, res, content, rects, suffix):
     return True
 
 
-def fired(dbg, wait=2.5):
-    """The commands the compositor launched since the last call."""
-    time.sleep(wait)
+def fired(dbg, timeout=10.0):
+    """The commands the compositor launched since the last call.
+
+    The key settled is the key handled, and the compositor says `matched`
+    in that handling: none, and nothing fired -- no pause to prove a
+    negative. Each match is then waited for to START (its `->` line,
+    logged from the spawn's callback)."""
+    dbg.settle()
+    matched = [m.group(1) for m in (re.search(r"shortcut matched (\S+)", ln)
+                                    for ln in dbg.logs("wm: shortcut matched", clear=True)) if m]
     out = []
-    for line in dbg.logs("wm: shortcut ->", clear=True):
-        m = re.search(r"shortcut -> (\S+)", line)
-        if m:
-            out.append(m.group(1))
-    return out
+    deadline = time.time() + timeout
+    while True:
+        for line in dbg.logs("wm: shortcut ->", clear=True):
+            m = re.search(r"shortcut -> (\S+)", line)
+            if m:
+                out.append(m.group(1))
+        if len(out) >= len(matched) or time.time() >= deadline:
+            return out
+        time.sleep(0.05)   # sleep-ok: the step of a poll on the start line
+
+
+def armed(dbg):
+    """The capture has taken the keyboard: the compositor says the
+    window inhibited its shortcuts. Not there in 5 s, the check after it
+    sees the shortcut fire, which is the failure it names."""
+    poll(lambda: any("inhibited" in ln for ln in dbg.logs("wm: shortcuts", clear=False)), 5.0, step=0.05)
+    dbg.logs("wm: shortcuts", clear=True)
 
 
 def menu_open(dbg):
@@ -158,10 +177,10 @@ def run(dbg, qmp, res):
               not fired(dbg), "Super+Q is bound to nothing")
 
     # --- 3. Super alone is the Start menu; Super HELD is not ----------
-    dbg.send("gui key 0xf795"); dbg.send("gui key 0xf795 up"); time.sleep(1.5)
+    dbg.send("gui key 0xf795"); dbg.send("gui key 0xf795 up"); dbg.settle()
     res.check("tapping Super opens the Start menu", menu_open(dbg) is True,
               f"start_menu={menu_open(dbg)}")
-    dbg.send("gui key 0xf795"); dbg.send("gui key 0xf795 up"); time.sleep(1.5)
+    dbg.send("gui key 0xf795"); dbg.send("gui key 0xf795 up"); dbg.settle()
     res.check("...and tapping it again closes it", menu_open(dbg) is False,
               f"start_menu={menu_open(dbg)}")
 
@@ -179,12 +198,7 @@ def run(dbg, qmp, res):
 
 def run_rebinding(dbg, qmp, res):
     """Rebind through System Settings, and press the new key."""
-    dbg.send(f"gui spawn {SETTINGS_EXEC}")
-    deadline = time.time() + 25
-    win = None
-    while time.time() < deadline and win is None:
-        time.sleep(0.5)
-        win = dbg.window("System Settings")
+    win = dbg.spawn(SETTINGS_EXEC, "System Settings", timeout=25)
     if win is None:
         res.check("System Settings opened", False, "no window")
         return
@@ -204,10 +218,10 @@ def run_rebinding(dbg, qmp, res):
     if search:
         dbg.send(f"gui click {content['x'] + search[0] + search[2] // 2} "
                  f"{content['y'] + search[1] + search[3] // 2}")
-        time.sleep(0.5)
+        dbg.settle()
         for ch in "shortcuts":
             dbg.send(f"gui key {ord(ch)}")
-        time.sleep(2)
+        dbg.settle()
     # FROM THE WIRE, NOT `sh dmesg`: with the layout log on the kernel
     # ring rolls over in about a second, and the page line was gone by
     # the time it was read on a busy run -- with the page plainly open.
@@ -237,7 +251,7 @@ def run_rebinding(dbg, qmp, res):
     # then launched covered the window for every click after it.
     if not click_named(dbg, res, content, rects, "screenshot"):
         return
-    time.sleep(1.5)
+    armed(dbg)
     dbg.send("gui key e super")
     got = fired(dbg)
     after = len([l for l in (dbg.send("gui windows") or "").splitlines()
@@ -250,7 +264,7 @@ def run_rebinding(dbg, qmp, res):
 
     # Esc cancels, so the page is left as it was found.
     dbg.send("gui key 0x1B")
-    time.sleep(1)
+    dbg.settle()
 
     # --- the end-to-end rebinding -------------------------------------
     # The task manager row is the LAST, below the scroll viewport once
@@ -258,20 +272,32 @@ def run_rebinding(dbg, qmp, res):
     # pointer over it, then read where the rows went.
     dbg.warp_cursor(qmp, content["x"] + content["w"] * 2 // 3, content["y"] + content["h"] // 2)
     qmp.wheel("down", notches=10, delay=0.02)
-    dbg.settle(1.0)
+    dbg.settle()
     rects = settings_rects(dbg)
     if not click_named(dbg, res, content, rects, "task_manager"):
         return
-    time.sleep(1.2)
+    armed(dbg)
+    # THE APPLY BAR APPEARS WITH THE CHANGE, and says where its buttons
+    # went then: the rect read above is the one on_open() logged with the
+    # bar still hidden, and a click there lands on the page.
+    shown = len(dbg.logs("settings: layout button apply", clear=False))
     dbg.send("gui key 0x0D ctrl alt")   # Ctrl+Alt+M
-    time.sleep(1.5)
+    poll(lambda: len(dbg.logs("settings: layout button apply", clear=False)) > shown, 5.0, step=0.05)
+    rects = settings_rects(dbg)
     if not click_named(dbg, res, content, rects, "apply"):
         return
-    time.sleep(3)
-    conf = dbg.send(f"sh cat {CONF}") or ""
-    res.check("Apply writes the new binding to the person's shortcuts.conf",
-              "task_manager=Ctrl+Alt+M" in conf.replace(" ", ""),
-              f"{CONF}: {conf.strip()[:120]}")
+    # The capture REPLACES the key it was started on -- the row's second,
+    # Ctrl+Shift+Esc -- and keeps the other: a list, read as one.
+    def keys_of(conf):
+        line = next((ln for ln in conf.replace(" ", "").splitlines()
+                     if ln.startswith("task_manager=")), "")
+        return set(line.partition("=")[2].split(",")) if line else set()
+    res.check_eventually("Apply writes the new binding to the person's shortcuts.conf",
+                         lambda: dbg.send(f"sh cat {CONF}") or "",
+                         lambda conf: "Ctrl+Alt+M" in keys_of(conf)
+                         and "Ctrl+Shift+Esc" not in keys_of(conf),
+                         timeout=10, detail=lambda conf: f"{CONF}: {conf.strip()[:120]}")
+    dbg.wait_settings()   # the compositor re-reads the file it watches
 
     # **PRESS IT.** Storing a binding the compositor never reloads is the
     # exact shape of the usetting_get() bug -- everything above passed

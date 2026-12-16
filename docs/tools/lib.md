@@ -334,11 +334,14 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   that never blinked anywhere that way.
 
   **Waits the WM decides, and input it times** (`docs/design/gui-test-sync-design.md`):
-  `wait_window(title, pid=)`, `wait_widget(title, name)` and
-  `wait_gone(title)` ask `gui wait` and follow its ticket with `gui waited`
+  `wait_window(title, pid=)`, `wait_widget(title, name)`,
+  `wait_gone(title)` and `wait_settings()` ask `gui wait` and follow its ticket with `gui waited`
   -- the compositor evaluates the condition, a `--pid` that exits ends the
   wait at once, and a WM without `gui wait` falls back to polling.
   `spawn()` is built on `wait_window` (60 s default, paid only by a hang);
+  `set_setting(name, value)` is `config set` as the desktop's person, then
+  `wait_settings()` (the compositor has re-read its config) and a settle --
+  never `config set` and a pause, which read the old value under load;
   `sync(title=)` also asks a window that is neither focused nor under the
   pointer; `input("key 0x09 alt; keyup 0xf798")` and `tap(k, hold_ms=)` send
   one `gui input` sequence whose gaps the guest times. `send()` gives a

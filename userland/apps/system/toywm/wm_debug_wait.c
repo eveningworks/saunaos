@@ -17,11 +17,12 @@
 // to the window already open and exits, which is a success.
 #include "wm_internal.h"
 #include "wm_debug.h"
+#include "wm_watch.h"   // wm_watch_settled()
 #include "base/ugrow.h"
 #include "rt/sys.h"
 #include <string.h>
 
-enum { W_WINDOW, W_GONE, W_WIDGET, W_INPUT };
+enum { W_WINDOW, W_GONE, W_WIDGET, W_INPUT, W_SETTINGS };
 enum { S_PENDING, S_DONE, S_TIMEOUT, S_EXITED };
 static const char *const STATE[] = { "pending", "done", "timeout", "exited" };
 
@@ -56,9 +57,10 @@ static int window_up(const struct window *w) {
 }
 
 static int holds(const struct wait *x) {
-    int i = find_window(x->title);
+    int i = x->kind == W_SETTINGS ? -1 : find_window(x->title);
     switch (x->kind) {
     case W_GONE: return i < 0;
+    case W_SETTINGS: return wm_watch_settled();
     case W_INPUT: return wm_debug_input_done(x->input);
     case W_WINDOW: return i >= 0 && window_up(windows[i]);
     case W_WIDGET:
@@ -119,6 +121,7 @@ static void usage(struct dbg_out *o) {
     dbg_out_write(o, "usage: gui wait window [--pid N] [--ms N] TITLE\r\n"
                      "       gui wait gone [--ms N] TITLE\r\n"
                      "       gui wait widget [--ms N] NAME TITLE\r\n"
+                     "       gui wait settings [--ms N]\r\n"
                      "       gui waited TICKET\r\n");
 }
 
@@ -139,6 +142,7 @@ void wm_debug_wait_cmd(struct dbg_out *o, char *p) {
     if (!strcmp(kind, "window")) x.kind = W_WINDOW;
     else if (!strcmp(kind, "gone")) x.kind = W_GONE;
     else if (!strcmp(kind, "widget")) x.kind = W_WIDGET;
+    else if (!strcmp(kind, "settings")) x.kind = W_SETTINGS;   // every setting set so far applied
     else { usage(o); return; }
     int ms = DEFAULT_MS;
     for (;;) {
@@ -153,8 +157,10 @@ void wm_debug_wait_cmd(struct dbg_out *o, char *p) {
         strlcpy(x.name, name, sizeof x.name);
     }
     while (*p == ' ') p++;
-    if (!*p) { usage(o); return; }   // the title is the rest of the line: it may hold spaces
-    strlcpy(x.title, p, sizeof x.title);
+    if (x.kind != W_SETTINGS) {
+        if (!*p) { usage(o); return; }   // the title is the rest of the line: it may hold spaces
+        strlcpy(x.title, p, sizeof x.title);
+    }
 
     uint64_t t = now_ms();
     prune(t);

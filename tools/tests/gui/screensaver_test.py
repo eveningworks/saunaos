@@ -140,8 +140,7 @@ def wait_window(dbg, full=True, timeout=8.0):
 
 
 def set_setting(dbg, key, value):
-    dbg.send(f"gui spawn /bin/config set {key} {value}")
-    time.sleep(0.8)
+    dbg.set_setting(key, value)   # applied by the compositor, not a guessed pause
 
 
 def main():

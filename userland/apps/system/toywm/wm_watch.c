@@ -177,6 +177,16 @@ void wm_watch_poll(void) {
     uworker_submit(&g_refresh);
 }
 
+int wm_watch_settled(void) {
+    if (!g_primed || uworker_busy(&g_refresh) || raw_kgen() != g_kgen_pub) return 0;
+    // A topic polled through the fallback counter moves on every write
+    // anywhere, so it would never settle; the registry's TOUCH covers a
+    // setting written to its file all the same.
+    for (int t = 0; t < WM_TOPIC_COUNT; t++)
+        if (!direct(t) && !(PATH[t] && g_id[t] <= 0) && raw_gen(t) != g_pub[t]) return 0;
+    return 1;
+}
+
 void wm_watch_refresh_stats(unsigned long *refreshes, int *last_read) {
     *refreshes = g_refreshes;
     *last_read = g_refreshed;

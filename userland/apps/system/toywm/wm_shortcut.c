@@ -137,6 +137,10 @@ static void shortcut_started(int pid, void *ctx) {
 int wm_shortcut_fire(int key, unsigned mods) {
     const struct shortcut_action *a = match_action(key, mods);
     if (!a) return 0;
+    // Said AT THE MATCH, in the key's own handling, so a test that has
+    // settled the key knows it fired or not; the `->` line comes later,
+    // once the program has started.
+    ulogf("wm: shortcut matched %s\n", a->command);
     // NOT WAITED FOR: this is a launch, reaped by the compositor's own
     // poll like everything else it spawns -- once it is TRACKED, which
     // it was not, and every PrtSc left a zombie.

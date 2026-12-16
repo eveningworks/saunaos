@@ -22,6 +22,7 @@ RUNNER = {
 }
 
 import argparse
+import json
 import os
 import re
 import sys
@@ -105,6 +106,22 @@ def main():
                   counter is not None and titled.get("clients", 0) == plain.get("clients", 0) + 1,
                   f"untitled {plain}, titled {titled}")
         res.check("...and settle() completes it", dbg.sync(title="untitled"))
+
+        # Settings: done once the compositor has APPLIED what was set -- it
+        # re-reads its config on a worker after the registry moves, so the
+        # value is read ONCE after the wait, never polled.
+        def idle_minutes():
+            line = next((ln.strip() for ln in (dbg.send("gui idle") or "").splitlines()
+                         if ln.strip().startswith("{") and "minutes" in ln), "{}")
+            return json.loads(line).get("minutes")
+        want = 13 if idle_minutes() != 13 else 17
+        dbg.send(f"sh config set desktop.screensaver.idle {want}")
+        r = decided(dbg, dbg.json("gui wait settings"))
+        got = idle_minutes()
+        res.check("a settings wait ends done with the new value already applied",
+                  r.get("state") == "done" and got == want, f"{r}, minutes {got}, set {want}")
+        dbg.send("sh config unset desktop.screensaver.idle")
+        res.check("...and the helper agrees after an unset", dbg.wait_settings())
 
         # Gone.
         for title in ("Counter", "untitled"):
