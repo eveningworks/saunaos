@@ -141,8 +141,10 @@ def run(dbg, res):
         b = tb["buttons"][0]
         dbg.rclick(b["cx"], b["cy"])
         got = labels(dbg.ctxmenu())
+        # An app's jump list holds the window's controls under More
+        # (jumplist_test.py); a window no entry claims, the flat menu.
         res.check("...while a window button still opens its window's menu",
-                  "Minimize" in got and "Close" in got, f"rows={got}")
+                  ("More" in got or "Minimize" in got) and "Close" in got, f"rows={got}")
         close_menu(dbg)
 
     # --- 2. a choice, round trip -----------------------------------------

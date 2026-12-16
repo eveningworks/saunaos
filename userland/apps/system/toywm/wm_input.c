@@ -10,6 +10,7 @@
 #include "start_menu.h"
 #include "start_store.h"
 #include "context_menu.h"
+#include "taskbar_jumplist.h"
 #include "calendar_popup.h"
 #include "volume_popup.h"
 #include "brightness_popup.h"
@@ -814,12 +815,11 @@ static void ctx_restore_window(void *ctx) {
     WM_REDRAW();
 }
 
-static void window_menu(int idx, int mx, int my, int from_taskbar) {
-    if (idx < 0 || idx >= window_count) return;
+int wm_window_ops_rows(int idx, struct context_menu_item *items) {
+    if (idx < 0 || idx >= window_count) return 0;
     const struct window *w = windows[idx];
     if (!windows[idx]->open_seq) windows[idx]->open_seq = wm_next_open_seq();
     g_ctx_window_seq = w->open_seq;
-    struct context_menu_item *items = g_window_menu;
     int n = 0;
     // A MINIMIZED window -- reachable only from its taskbar button --
     // offers the way back instead of a Minimize that would do nothing.
@@ -867,14 +867,12 @@ static void window_menu(int idx, int mx, int my, int from_taskbar) {
                                              .on_select = ctx_forget_geometry,
                                              .ctx = &g_ctx_window_seq,
                                              .disabled = !wm_geometry_saved(w) };
-    // Windows' jump list offers the pin; the title bar's menu does not.
-    const struct gui_app *app = from_taskbar ? wm_window_entry(idx) : 0;
-    if (app && app->app_id)
-        items[n++] = (struct context_menu_item){ .label = taskbar_pin_label(app),
-                                                 .on_select = taskbar_pin_toggle,
-                                                 .ctx = (void *)app, .icon = "tb-pin" };
-    // Close apart, as Windows' window menu sets it, with the key that does it.
-    items[n++] = (struct context_menu_item){ .separator = 1 };
+    return n;
+}
+
+int wm_window_close_rows(int idx, struct context_menu_item *items) {
+    if (idx < 0 || idx >= window_count) return 0;
+    int n = 0;
     items[n++] = (struct context_menu_item){ .label = "Close", .on_select = ctx_close_window,
                                              .ctx = &g_ctx_window_seq, .icon = "tb-close",
                                              .tint = UTHEME_ACT_DANGER, .accel = "Alt+F4" };
@@ -887,14 +885,38 @@ static void window_menu(int idx, int mx, int my, int from_taskbar) {
                                                  .ctx = &g_ctx_window_seq, .icon = "tb-close-all",
                                                  .tint = UTHEME_ACT_DANGER };
     }
+    return n;
+}
+
+// The window menu: its controls, the pin when a taskbar button opened it
+// for a window with no entry's jump list, then Close apart, as Windows'
+// window menu sets it, with the key that does it.
+static void window_menu(int idx, int mx, int my, int from_taskbar) {
+    struct context_menu_item *items = g_window_menu;
+    int n = wm_window_ops_rows(idx, items);
+    if (!n) return;
+    const struct gui_app *app = from_taskbar ? wm_window_entry(idx) : 0;
+    if (app && app->app_id)
+        items[n++] = (struct context_menu_item){ .label = taskbar_pin_label(app),
+                                                 .on_select = taskbar_pin_toggle,
+                                                 .ctx = (void *)app, .icon = "tb-pin" };
+    items[n++] = (struct context_menu_item){ .separator = 1 };
+    n += wm_window_close_rows(idx, items + n);
     context_menu_open_at(mx, my, items, n);
 }
 
 void wm_open_window_menu(int idx, int mx, int my) { window_menu(idx, mx, my, 0); }
-void wm_open_taskbar_window_menu(int idx, int mx, int my) { window_menu(idx, mx, my, 1); }
+// A button of an app with an entry opens its JUMP LIST (taskbar_jumplist.h),
+// the window's controls under More; a window no entry claims, the menu.
+void wm_open_taskbar_window_menu(int idx, int mx, int my) {
+    const struct gui_app *app = idx >= 0 && idx < window_count ? wm_window_entry(idx) : 0;
+    if (app && app->app_id) taskbar_jumplist_open(app, idx, mx, my);
+    else window_menu(idx, mx, my, 1);
+}
 
 void wm_window_menu_forget(int idx) {
-    if (windows[idx]->open_seq == g_ctx_window_seq && context_menu_showing(g_window_menu))
+    if (windows[idx]->open_seq == g_ctx_window_seq &&
+        (context_menu_showing(g_window_menu) || taskbar_jumplist_showing()))
         context_menu_close();
 }
 
@@ -988,6 +1010,8 @@ void wm_handle_right_click(int mx, int my) {
     if (wm_setup_hold_active()) return;
     // The emoji picker's own: a cell's skin tones, not a dismissal.
     if (emoji_picker_right_click(mx, my)) return;
+    // A row's own menu -- a jump list's file -- rather than a dismissal.
+    if (context_menu_secondary(mx, my)) return;
     // A right-click always resolves to at most one popup -- close
     // whatever's already open before deciding what (if anything) the
     // new click should show, so right-clicks never stack menus.

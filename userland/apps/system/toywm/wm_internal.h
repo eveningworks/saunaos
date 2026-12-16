@@ -98,10 +98,19 @@ int wm_window_by_seq(uint32_t seq);
 // windows[idx] at (mx, my) -- the title bar's right-click, and the
 // taskbar button's.
 void wm_open_window_menu(int idx, int mx, int my);
-// The same, from the window's taskbar button: adds Pin to / Unpin from taskbar.
+// The same, from the window's taskbar button: its app's jump list
+// (taskbar_jumplist.h), or for a window no entry claims the window menu
+// with Pin to / Unpin from taskbar.
 void wm_open_taskbar_window_menu(int idx, int mx, int my);
 // windows[idx] is closing: drop the window menu if it is that window's.
 void wm_window_menu_forget(int idx);
+// The window menu's rows for windows[idx], into `items`; how many. The
+// controls (Minimize to Forget Saved Position, at most 7), and Close with
+// "Close all N windows" when the app has more (at most 2). Every row
+// names the window last asked for, so one menu holds one window's.
+struct context_menu_item;
+int wm_window_ops_rows(int idx, struct context_menu_item *items);
+int wm_window_close_rows(int idx, struct context_menu_item *items);
 
 // Tell the clients a focus change, by identity -- see wm.c.
 void wm_focus_sync(void);
@@ -399,6 +408,9 @@ const int *wm_stacking(const int **pos);
 // Always on Top, set or cleared: restacks and repaints. Logs the change.
 void wm_set_above(int idx, int above);
 void open_app(const struct gui_app *app);
+// The same launch by one of the entry's other command lines (a task's
+// Exec=), with `path` where its %f is, or last -- NULL for none.
+void open_app_line(const struct gui_app *app, const char *line, const char *path);
 void close_window(int idx);
 
 // ASK a window to close, the way a user asking it to would: a ring-3

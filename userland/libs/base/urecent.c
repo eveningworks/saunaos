@@ -191,3 +191,4 @@ void urecent_app_of_exec(const char *exec, char *out, int cap) {
 }
 
 const char *urecent_dir(void) { return names() && g_dir ? g_dir : "/var/lib"; }
+const char *urecent_file(void) { return names() ? g_file : "/var/lib/recent"; }

@@ -7,6 +7,15 @@
 // (gui_apps.c). Every entry is a LAUNCHER: opening it spawns `exec_path`,
 // and the program builds its own window over the windowing protocol
 // (abi/win_proto.h, wm_client.c). The WM runs no app code in-process.
+// One of an entry's TASKS -- a `[Desktop Action <id>]` whose Exec= takes
+// no file (no %f), what its taskbar button's menu lists ("New window").
+// An action that takes %f is a verb on a FILE (the File Manager's Open
+// menu, base/uopen.h) and never one of these.
+struct gui_app_task {
+    const char *name, *exec;
+    const char *icon;   // the action's Icon= name, "" for none
+};
+
 struct gui_app {
     const char *name; // shown in the Start menu and the title bar
 
@@ -82,6 +91,10 @@ struct gui_app {
     // none -- what a file dropped on the app's desktop launcher is asked
     // against (base/uopen.h's rule). Carried by pointer, like exec_path.
     const char *handles;
+
+    // The entry's tasks, in Actions= order. Same storage rule as `name`.
+    const struct gui_app_task *tasks;
+    int task_count;
 };
 
 // The registry, BUILT AT STARTUP from /usr/wm/applications/ -- see
@@ -141,6 +154,8 @@ struct gui_app_entry {
     const char *handles;
     unsigned show_in;
     int remember_geometry;
+    struct gui_app_task *tasks;   // heap, its strings in `mem`
+    int task_count;
     char *mem;
 };
 // Reads `path` into *e, which then owns its strings. 0 when the file is

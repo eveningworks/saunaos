@@ -16,6 +16,7 @@
 // WM_REDRAW() with no damage reported is a full-screen frame, charged to
 // its call site (`gui frames`).
 #include "wm_watch.h" // the config pollers' change counters
+#include "wm_recent.h"
 #include <limits.h>
 #include <stdlib.h>   // free: the client widget map; realloc: the window table
 #include <string.h>   // a window's title, copied to fit
@@ -560,7 +561,9 @@ static void drain_polls(void) {
     wm_icons_poll();
 }
 
-void open_app(const struct gui_app *app) {
+void open_app(const struct gui_app *app) { open_app_line(app, app ? app->exec_path : 0, 0); }
+
+void open_app_line(const struct gui_app *app, const char *line, const char *path) {
     // Spawn it and get out of the way: the program builds its own window
     // over the windowing protocol (wm_client.c), and the window server
     // tears it down when the process dies.
@@ -569,14 +572,15 @@ void open_app(const struct gui_app *app) {
     // launcher starts anything, so the desktop's icons and the context
     // menu's Open count too. A "recent" list that disagreed with what
     // you just did would not be worth keeping.
+    if (!app) return;
     if (start_menu_recent_on()) start_store_record_launch(app->app_id);
 
-    if (!app->exec_path) return;
+    if (!line) return;
     // Exec= is a command line (`scummvm --games`), not a path.
-    char *words, **argv = uopen_exec_argv(app->exec_path, NULL, &words);
+    char *words, **argv = uopen_exec_argv(line, path, &words);
     // "name (exec)", for the line launched() writes once it has a pid.
     char *what = 0;
-    if (argv && asprintf(&what, "%s (%s)", app->name, app->exec_path) < 0) what = 0;
+    if (argv && asprintf(&what, "%s (%s)", app->name, line) < 0) what = 0;
     if (argv) wm_spawn_argv(argv, 0, launched, what);
     else launched(-1, what);
     free(argv);
@@ -887,7 +891,9 @@ static void install_desktop_entries(void) {
     // are all REGISTRY INDICES, and an install renumbers them; an open
     // Start menu would have its rows move under the cursor between press
     // and release. Deferring costs nothing -- the result waits.
-    if (start_menu_open || desktop_drag_active()) return;
+    // A context menu draws its rows' labels from the entries (a jump
+    // list's Tasks, the desktop's Open >): the install frees them.
+    if (start_menu_open || context_menu_open || desktop_drag_active()) return;
 
     struct gui_apps_set set;
     struct icon_batch icons;
@@ -1538,6 +1544,7 @@ void wm_run(void) {
         // re-read the files they will ask for (wm_watch.c).
         wmwd_phase("config_refresh");
         wm_watch_poll();
+        if (!wm_greeter) wm_recent_poll();   // the jump lists' recent files, re-read on the worker
 
         wmwd_phase("cursor_theme");
         cursor_theme_poll();

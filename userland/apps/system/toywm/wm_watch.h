@@ -26,6 +26,10 @@ enum wm_topic {
     WM_TOPIC_EFFECTS,    // /etc/effects -- the effects' options
     WM_TOPIC_TRASH,      // <home>/.Trash/files -- the desktop's Recycle Bin picture
     WM_TOPIC_THUMBS,     // $XDG_CACHE_HOME/thumbnails -- the desktop's thumbnails, made
+    // The recent-files list's folder (base/urecent.h) -- the jump lists'.
+    // DIRECT: its counter moves at the event and starts no refresh, as
+    // its one reader re-reads on a worker job of its own (wm_recent.c).
+    WM_TOPIC_RECENT,
     // The person's halves of ETC and EFFECTS ($XDG_CONFIG_HOME, and its
     // effects/): never asked for alone -- wm_watch_gen() of ETC or
     // EFFECTS includes them, as a read of either file includes both.

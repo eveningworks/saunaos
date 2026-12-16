@@ -4,3 +4,9 @@ Exec=/bin/wm/apps/browser
 Category=network
 Comment=Websites and local pages, with NetSurf's engine
 Icon=browser
+Actions=new-window
+
+[Desktop Action new-window]
+Name=New window
+Exec=/bin/wm/apps/browser
+Icon=tb-new

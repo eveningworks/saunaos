@@ -4,3 +4,14 @@ Exec=/bin/wm/apps/files
 Category=utility
 Comment=Browse, copy and rename what is on the disk
 Icon=files
+Actions=recent;bin
+
+[Desktop Action recent]
+Name=Recent
+Exec=/bin/wm/apps/files recent:/
+Icon=place-recent
+
+[Desktop Action bin]
+Name=Recycle Bin
+Exec=/bin/wm/apps/files trash:/
+Icon=place-trash

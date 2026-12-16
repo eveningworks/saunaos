@@ -4,4 +4,10 @@ Exec=/bin/wm/apps/notepad
 Category=utility
 Comment=Writes and edits plain text files
 Icon=notepad
+Actions=new-window
 Handles=.txt .md .conf .log .c .h .cfg
+
+[Desktop Action new-window]
+Name=New window
+Exec=/bin/wm/apps/notepad
+Icon=tb-new

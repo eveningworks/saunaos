@@ -521,8 +521,8 @@ identically:
   because the obvious one ("the menu closed") stays green when the click
   falls through; what catches it is measuring the caret.
 - **Esc closes ONE level**, not the whole chain.
-- **Separators and disabled rows are skipped by the arrows** and commit
-  nothing when released on.
+- **Separators, section captions and disabled rows are skipped by the
+  arrows** and commit nothing when released on.
 - **A menu taller than its room SCROLLS** (Win32's and GTK's): an arrow
   strip at the top and bottom, a click on one moving a row and greyed at
   its end, the wheel three rows a notch, Home/End, and the highlight kept
@@ -616,6 +616,9 @@ taskbar's are all `uui_menubar`, so they are one design -- Windows 11's
 - **The key that does the same, right-aligned and dimmed** -- a label
   only; the app binds the key. A submenu row ends in a stroked chevron.
 - **Separators run edge to edge.**
+- **A section caption** (`UUI_MIS_HEADER`, a jump list's "Recent Files")
+  is grey, bold and shorter than a row, starting at the icon column; it
+  is never hovered.
 - **A command strip** (`UUI_MIS_STRIP`) across the top for a file's
   verbs -- Cut, Copy, Rename, Delete as icon buttons -- names the hovered
   button in a tip under it, because an icon alone is not a label.

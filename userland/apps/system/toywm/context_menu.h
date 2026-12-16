@@ -56,6 +56,14 @@ struct context_menu_item {
     const char *accel;
     int strip;
     int disabled;
+    // A SECTION CAPTION (ui/uui_menubar.h's UUI_MIS_HEADER): `label`
+    // alone, grey and bold, never hovered or run -- the jump list's
+    // "Tasks" and "Recent Files".
+    int header;
+    // A RIGHT-CLICK ON THIS ROW while the menu is up runs this instead of
+    // closing it -- a jump list's file opens its own small menu there, as
+    // Windows' does. (x, y) is the pointer. NULL: the click dismisses.
+    void (*on_secondary)(void *ctx, int x, int y);
 };
 
 // Whether a context menu is currently open -- read by wm_render.c (draw
@@ -102,6 +110,11 @@ int context_menu_contains(int mx, int my);
 void context_menu_damage(void);
 
 int context_menu_handle_click(int mx, int my);
+// A right-click while the menu is up: runs the row's on_secondary and
+// returns 1, or 0 -- not on such a row, and the caller dismisses as usual.
+int context_menu_secondary(int mx, int my);
+// Whether row `index` at `level` is a section caption -- for `gui ctxmenu`.
+int context_menu_row_header(int level, int index);
 // The overlay's key op: arrows, Enter, Esc and letters, as uui_menubar_key().
 int context_menu_key(int key, uint8_t mods);
 // The wheel over an open level: a menu taller than the screen scrolls

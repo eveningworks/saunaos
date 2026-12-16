@@ -1227,7 +1227,7 @@ def minimized_prompt_comes_forward(dbg, res, pids):
               if main and b.get("index") == main["z"]), None)
     if b:
         dbg.rclick(b["cx"], b["cy"])
-        row = dbg.ctxmenu_row("Minimize")
+        row = dbg.window_row("Minimize")   # under the jump list's More
         if row:
             dbg.click(*row)
     mini = poll(lambda: (main_window(dbg, pid) or {}).get("state") == "minimized", 6)
@@ -1388,7 +1388,7 @@ def second_close_brings_forward(dbg, res, pids):
               if b.get("index") == main["z"]), None)
     if b:
         dbg.rclick(b["cx"], b["cy"])
-        row = dbg.ctxmenu_row("Minimize")
+        row = dbg.window_row("Minimize")   # under the jump list's More
         if row:
             dbg.click(*row)
     mini = poll(lambda: (main_window(dbg, pid) or {}).get("state") == "minimized", 6)

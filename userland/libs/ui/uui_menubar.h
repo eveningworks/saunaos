@@ -117,11 +117,17 @@ struct uui_menu_item {
 // carry it; the hovered button names itself in a tip under the strip,
 // since an icon alone is not a label. Its own `icon` is required.
 #define UUI_MIS_STRIP 0x01
+// A SECTION CAPTION ("Recent Files", "Tasks" -- Windows' jump list,
+// QMenu::addSection): grey, in the bold face, shorter than a row, and
+// never hovered, selected or committed -- the arrows and a letter step
+// over it as over a separator. Its `code` is never asked about.
+#define UUI_MIS_HEADER 0x02
 
 #define UUI_MENU(label_, code_, accel_) { (label_), (accel_), (code_), 0, 0, 0, 0, 0 }
 #define UUI_MENU_ICON(label_, code_, accel_, icon_, tint_) \
     { (label_), (accel_), (code_), 0, 0, (icon_), (tint_), 0 }
 #define UUI_MENU_SEP                    { 0, 0, 0, 0, 0, 0, 0, 0 }
+#define UUI_MENU_HEADER(label_)         { (label_), 0, -1, 0, 0, 0, 0, UUI_MIS_HEADER }
 #define UUI_SUBMENU(label_, arr_) \
     { (label_), 0, 0, (arr_), (int)(sizeof(arr_) / sizeof((arr_)[0])), 0, 0, 0 }
 #define UUI_SUBMENU_CODE(label_, arr_, code_) \

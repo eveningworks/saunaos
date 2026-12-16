@@ -4,3 +4,19 @@ Exec=/bin/wm/system/settings
 Category=system
 Comment=Everything about this machine you can change
 Icon=settings
+Actions=display;sound;network
+
+[Desktop Action display]
+Name=Display
+Exec=/bin/wm/system/settings display.scale
+Icon=cat-display
+
+[Desktop Action sound]
+Name=Sound
+Exec=/bin/wm/system/settings system.volume
+Icon=cat-sound
+
+[Desktop Action network]
+Name=Network
+Exec=/bin/wm/system/settings adapters
+Icon=cat-network

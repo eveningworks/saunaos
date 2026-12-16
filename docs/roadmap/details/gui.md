@@ -275,9 +275,13 @@ compositor multiplies the final frame, which is a per-pixel cost to
 measure first. A colour temperature, a schedule (fixed times, or sunset
 from the timezone's city), and a tray toggle.
 
-### Jump lists: a taskbar button's menu lists the app's recent files and its own actions -- Windows' Jump Lists, KDE's Recent Files
+### A grouped button's jump list: its Tasks and Recent Files beside the list of its windows -- Windows' combined button
 
-Put on the roadmap 2026-12-15. Windows' Jump Lists show recent and pinned files per app plus its tasks; KDE's task manager shows Recent Files (from the activity manager) and the `.desktop` entry's `[Desktop Action]`s. `data/wm/applications/README.md` already has `Actions=`, but as verbs for a file the app Handles; an app-level action (New window, New private tab) needs a way to tell the two apart. Recent files need a per-app recent list -- Start's `desktop.start.recent` is apps, not files.
+Put on the roadmap 2026-12-16, left by the jump list. A combined button's right-click still opens the list of its windows with Pin and Close all; Windows shows the same jump list there, and its window list is the left click's.
+
+### Pin a file to its app's jump list, and remove one with Delete -- Windows' Pinned section
+
+Put on the roadmap 2026-12-16, left by the jump list. Windows keeps a Pinned section above Recent, from a pin glyph on the hovered row; it needs a per-app pinned store beside `urecent`. Delete on a highlighted file row would remove it as the row's right-click menu does.
 
 ### Auto-hide the taskbar, and a taskbar on the top or a side edge -- KDE's panels go on any edge; Windows 11 kept auto-hide only
 

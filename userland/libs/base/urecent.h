@@ -44,6 +44,9 @@ int urecent_clear(void);
 // The folder the list lives in (the person's state folder, root's
 // /var/lib) -- what a view of it watches, since a rewrite renames into it.
 const char *urecent_dir(void);
+// The list's own file in it -- what a cache of it stats before reading,
+// as a read takes the lock file beside it and so moves the folder.
+const char *urecent_file(void);
 
 // The name a person knows `exec` by -- its desktop entry's Name=, else
 // the program's file name. For a caller that has only the program.

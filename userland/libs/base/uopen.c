@@ -333,7 +333,7 @@ int uopen_actions(const char *path, struct uopen_action **out) {
         name = uconf_buf_dup(cfg, sec, "Name");
         exec = name ? uconf_buf_dup(cfg, sec, "Exec") : 0;
         free(sec);
-        struct uopen_action *g = name && exec ? realloc(*out, sizeof **out * (size_t)(n + 1)) : 0;
+        struct uopen_action *g = name && exec && strstr(exec, "%f") ? realloc(*out, sizeof **out * (size_t)(n + 1)) : 0;
         if (g) {
             *out = g;
             g[n].name = name;

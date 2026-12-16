@@ -927,6 +927,21 @@ class DebugConsole:
                 return (r.get("cx", m["x"] + m["w"] // 2), r["cy"])
         return None
 
+    def window_row(self, label):
+        """(x, cy) of a WINDOW CONTROL's row (Minimize, Restore, ...) in the
+        open menu, or None: at the top of the title bar's menu, or under
+        More in a taskbar button's jump list -- which this opens."""
+        row = self.ctxmenu_row(label)
+        more = None if row else self.ctxmenu_row("More")
+        if not more:
+            return row
+        self.click(*more)
+        sub = self.ctxmenu().get("sub") or {}
+        for r in sub.get("rows", []):
+            if r.get("label") == label:
+                return (sub["x"] + sub["w"] // 2, r["cy"])
+        return None
+
     def taskbar(self):
         return self.json("gui taskbar --json")
 

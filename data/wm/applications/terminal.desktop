@@ -4,6 +4,12 @@ Exec=/bin/wm/apps/uterm
 Category=system
 Comment=A shell in a window
 Icon=terminal
+Actions=new-window
 # The window calls itself this; the Exec basename is different, so the
 # taskbar could not otherwise find this entry (freedesktop's StartupWMClass).
 AppId=terminal
+
+[Desktop Action new-window]
+Name=New window
+Exec=/bin/wm/apps/uterm
+Icon=tb-new

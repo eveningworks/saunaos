@@ -99,6 +99,12 @@ static int strip_btn_w(void) { return unit() * 5; }
 static int strip_height(void) { return row_height() + air(); }
 
 static int is_sep(const struct uui_menu_item *it) { return it->label == 0; }
+static int is_header(const struct uui_menu_item *it) {
+    return it->label && (it->style & UUI_MIS_HEADER);
+}
+// A caption: the bold face's line with a little air, the more above it
+// when it opens a section under rows -- QMenu::addSection's shape.
+static int header_height(void) { return ugfx_char_h() + 2 * air(); }
 static int is_sub(const struct uui_menu_item *it) { return it->sub != 0 && it->sub_count > 0; }
 static int in_strip(const struct uui_menu_item *it) {
     return !is_sep(it) && (it->style & UUI_MIS_STRIP) && it->icon;
@@ -115,18 +121,18 @@ static int strip_count(const struct uui_menu_item *items, int count) {
 // The height an item adds to the column below the strip; strip items
 // share the strip's one height, which row_offset() accounts for.
 static int item_height(const struct uui_menu_item *it) {
-    return is_sep(it) ? sep_height() : row_height();
+    return is_sep(it) ? sep_height() : is_header(it) ? header_height() : row_height();
 }
 
 // The one place item state is asked for. A separator has no code and is
 // never queried; a submenu IS queried, so an app can grey out a branch.
 static unsigned flags_of(const struct uui_menubar *m, const struct uui_menu_item *it) {
-    if (is_sep(it) || !m->item_flags) return 0;
+    if (is_sep(it) || is_header(it) || !m->item_flags) return 0;
     return m->item_flags(it->code);
 }
 
 static int enabled(const struct uui_menubar *m, const struct uui_menu_item *it) {
-    return !is_sep(it) && !(flags_of(m, it) & UUI_MI_DISABLED);
+    return !is_sep(it) && !is_header(it) && !(flags_of(m, it) & UUI_MI_DISABLED);
 }
 
 static int title_w(const struct uui_menu_item *it) {
@@ -149,6 +155,11 @@ static void level_size(const struct uui_menu_item *items, int count,
         h += item_height(it);
         if (is_sep(it)) continue;
         int lw = ugfx_text_width(it->label);
+        if (is_header(it)) {   // measured in the face it is drawn in
+            const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
+            lw = ugfx_text_width(it->label) - gutter();   // it starts at the gutter, not after it
+            ugfx_set_font(was);
+        }
         if (lw > widest) widest = lw;
         if (it->accel) {                     // a submenu's too: its current value, before the arrow
             int aw = ugfx_text_width(it->accel);
@@ -262,7 +273,7 @@ static int row_at(const struct uui_menu_level *lv, int dx, int dy) {
     for (int i = first_row(lv); i < lv->count; i++) {
         int h = item_height(&lv->items[i]);
         if (y + h > bottom) break;
-        if (dy >= y && dy < y + h) return is_sep(&lv->items[i]) ? -1 : i;
+        if (dy >= y && dy < y + h) return is_sep(&lv->items[i]) || is_header(&lv->items[i]) ? -1 : i;
         y += h;
     }
     return -1;
@@ -738,6 +749,15 @@ static void draw_level_at(struct ugfx_surface *s, const struct uui_menubar *m,
 
         if (is_sep(it)) {
             ugfx_fill_rect(s, lx + 1, y + h / 2, lv->w - 2, 1, ugfx_blend(edge, bg, 96));
+            y += h;
+            continue;
+        }
+        if (is_header(it)) {   // at the icon's edge, so it heads the column it names
+            const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
+            int hx = px + row_pad();
+            ugfx_draw_string_clipped(s, hx, y + h - air() - ugfx_char_h(), px + pw - row_pad() - hx,
+                                     it->label, m_accel_fg(m), ground);
+            ugfx_set_font(was);
             y += h;
             continue;
         }

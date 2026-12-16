@@ -177,6 +177,15 @@ static int val(struct vals *v, const struct etc_config_buf *cfg, const char *key
     return (int)at;
 }
 
+// The same, from `[section]` alone -- a desktop action's own keys.
+static int val_in(struct vals *v, const struct etc_config_buf *cfg, const char *section,
+                  const char *key) {
+    unsigned at = v->used;
+    if (!etc_config_buf_get_in(cfg, section, key, v->p + at, (uint32_t)(v->cap - at))) return -1;
+    v->used = at + (unsigned)k_strlen(v->p + at) + 1;
+    return (int)at;
+}
+
 static int put(struct vals *v, const char *s) {
     unsigned at = v->used, n = (unsigned)k_strlen(s);
     if (at + n + 1 > v->cap) return -1;
@@ -186,6 +195,7 @@ static int put(struct vals *v, const char *s) {
 }
 
 void gui_app_entry_free(struct gui_app_entry *e) {
+    free(e->tasks);
     free(e->mem);
     k_memset(e, 0, sizeof *e);
 }
@@ -248,15 +258,50 @@ static int read_entry(struct vals *v, const struct etc_config_buf *cfg, const ch
         v->p[appid + (int)strcspn(v->p + appid, " \t")] = '\0';
         appid = (int)(k_path_basename(v->p + appid) - v->p);
     }
+    // TASKS: Actions= ids whose section's Exec= takes no file. Offsets
+    // into v until `mem` exists; the list's own copy is cut up in place.
+    int acts = val(v, cfg, "Actions"), ntask = 0;
+    int (*toff)[3] = 0;
+    if (acts >= 0) {
+        int ids = 1;
+        for (const char *c = v->p + acts; *c; c++) ids += *c == ';';
+        toff = malloc(sizeof *toff * (size_t)ids);
+        char *save = 0;
+        for (char *id = toff ? strtok_r(v->p + acts, ";", &save) : 0; id; id = strtok_r(0, ";", &save)) {
+            char sec[ETC_CONFIG_SECTION_MAX];
+            if (k_snprintf(sec, sizeof sec, "Desktop Action %s", id) >= (int)sizeof sec) continue;
+            int tn = val_in(v, cfg, sec, "Name"), tx = val_in(v, cfg, sec, "Exec");
+            if (tn < 0 || tx < 0 || strstr(v->p + tx, "%f")) continue;
+            int ti = val_in(v, cfg, sec, "Icon");
+            if (ti < 0) ti = put(v, "");
+            if (ti < 0) continue;
+            toff[ntask][0] = tn;
+            toff[ntask][1] = tx;
+            toff[ntask][2] = ti;
+            ntask++;
+        }
+    }
     unsigned room = v->cap - v->used;
     int key = (int)v->used;
     unsigned klen = (unsigned)wm_app_key(v->p + exec, v->p + appid, v->p + key, (int)room);
-    if (cat < 0 || comment < 0 || handles < 0 || icon < 0 || appid < 0 || klen >= room) return 0;
+    if (cat < 0 || comment < 0 || handles < 0 || icon < 0 || appid < 0 || klen >= room) {
+        free(toff);
+        return 0;
+    }
     v->used += klen + 1;
 
     e->mem = malloc(v->used);
-    if (!e->mem) return 0;
+    e->tasks = ntask && e->mem ? malloc(sizeof *e->tasks * (size_t)ntask) : 0;
+    if (!e->mem || (ntask && !e->tasks)) {
+        free(toff);
+        gui_app_entry_free(e);
+        return 0;
+    }
     k_memcpy(e->mem, v->p, v->used);
+    for (int t = 0; t < ntask; t++)
+        e->tasks[t] = (struct gui_app_task){ e->mem + toff[t][0], e->mem + toff[t][1], e->mem + toff[t][2] };
+    e->task_count = ntask;
+    free(toff);
     e->name = e->mem + name;
     e->exec = e->mem + exec;
     e->category = e->mem + cat;
@@ -413,6 +458,8 @@ int gui_apps_build(struct gui_apps_set *s) {
         a->remember_geometry = e->remember_geometry;
         a->show_in = e->show_in;
         a->exec_path = e->exec;
+        a->tasks = e->tasks;
+        a->task_count = e->task_count;
     }
     s->entries = entries;
     s->apps = apps;

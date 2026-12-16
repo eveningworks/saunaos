@@ -91,9 +91,9 @@ def taskbar_click(dbg, title, right=False):
     return b is not None
 
 
-def menu_pick(dbg, label):
+def menu_pick(dbg, label, under_more=False):
     time.sleep(0.6)
-    row = dbg.ctxmenu_row(label)
+    row = dbg.window_row(label) if under_more else dbg.ctxmenu_row(label)
     if row:
         dbg.click(row[0], row[1])
         dbg.settle(1.2)
@@ -170,8 +170,8 @@ def run_state(dbg, res):
     menu_pick(dbg, "Maximize")
     rclick_title()
     menu_pick(dbg, "Minimize")
-    taskbar_click(dbg, title, right=True)    # a minimized window's menu
-    menu_pick(dbg, "Restore")
+    taskbar_click(dbg, title, right=True)    # a minimized window's jump list
+    menu_pick(dbg, "Restore", under_more=True)
     w = find(dbg, "notepad") or {}
     res.check("the window menu's Minimize and Restore keep it MAXIMIZED too",
               w.get("state") == "maximized", f"state {w.get('state')!r}")

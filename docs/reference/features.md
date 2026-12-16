@@ -345,7 +345,14 @@ the size is unknown -- as File Manager's copies, the Web Browser's
 downloads and System Update do, and a count of what finished while the
 window was in the background; Windows' taskbar progress and KDE's job
 badges. **A middle-click or Shift+click on a button opens a new window**
-of its app (a single-instance app comes forward instead). A file dragged
+of its app (a single-instance app comes forward instead). **A right-click
+on a button opens its app's jump list**, KDE's task-manager shape: the
+app's Tasks (Notepad, Terminal and the Web Browser's New window, System
+Settings' Display, Sound and Network, the File Manager's Recent and
+Recycle Bin), the five files it opened last under Recent Files -- a
+file's own right-click offers Open, Open file location and Remove from
+this list -- then Pin, the window's controls under More, and Close; a pin
+with no window lists the app in place of More. A file dragged
 onto a button and held there for a moment brings that window forward
 to drop into; the strip itself takes no drop. A window's menu and a grouped button's list offer
 **Close all N windows**: each is asked as Close asks one, and any that
@@ -484,7 +491,7 @@ Disks does, and only one monitor runs at a time (`pmon` or this).
 pinned to the taskbar out of the box. A pin is its app's icon until the
 app runs; then the app's window button stands in its place. Unpinned
 windows follow the pins. Right-click a window's button (or an app in
-Start) for Pin to taskbar, and a pin for Unpin from taskbar; drag a pin
+Start) for Pin to taskbar, and a pin's jump list for Unpin from taskbar; drag a pin
 to reorder them. The order is kept in `~/.config/start-menu.conf`.
 
 **Start's search** finds apps, settings and their pages, Windows 11's

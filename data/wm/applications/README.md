@@ -29,7 +29,8 @@ or the D-Bus activation none of which exist here.
                A one-character value is still drawn as a letter tile,
                which is the fallback when no artwork exists
     Handles    file extensions this app opens (see below)
-    Actions    the app's own verbs for a file it Handles (see below)
+    Actions    the app's own verbs: for a file it Handles, and its
+               taskbar button's Tasks (see below)
     X-Details  a command whose lines the File Manager shows about such
                a file (see below)
     NoDisplay  1 to keep it out of the menu and off the desktop
@@ -114,6 +115,20 @@ freedesktop's desktop actions: each id in `Actions=` names a
 File Manager lists them under Open in the right-click menu of a file this
 entry Handles, as Dolphin and Nautilus do. `%f` is the file, passed as ONE
 argument; the line is otherwise split on spaces, with no quoting.
+
+An action whose `Exec=` has NO `%f` is a TASK instead: it is listed at
+the top of the app's taskbar button's right-click menu, its jump list,
+and never under a file's Open. An optional `Icon=` names its icon.
+
+    Actions=new-window
+
+    [Desktop Action new-window]
+    Name=New window
+    Exec=/bin/wm/apps/notepad
+    Icon=tb-new
+
+The same menu lists the newest five files the app opened (base/urecent.h
+records them under the entry's `Name=`).
 
 `X-Details=` is SaunaOS's own (freedesktop leaves `X-` keys for that): a
 command run on a file this entry Handles, whose output lines,

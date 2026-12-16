@@ -104,6 +104,8 @@ int uopen_decision_argv(const char *path, const struct uopen_decision *d, char *
 struct uopen_action { char *name, *exec; };
 
 // The actions of the app that opens `path`; how many, `*out` allocated.
+// Only those whose Exec= takes the file: one without `%f` is a TASK of
+// the app's ("New window"), its taskbar button's (toywm's gui_apps.h).
 int  uopen_actions(const char *path, struct uopen_action **out);
 void uopen_actions_free(struct uopen_action *a, int n);
 // Spawns one for `path`, not waited for; the pid, or negative.

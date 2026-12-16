@@ -7,6 +7,8 @@
 #include "wm_anim.h"
 #include "wm_tray.h"
 #include "context_menu.h"
+#include "taskbar_jumplist.h"
+#include "wm_recent.h"
 #include "ui/uui.h"
 #include "kapi.h"
 #include "rt/sys.h"
@@ -1190,6 +1192,7 @@ void taskbar_update_hover(int mx, int my, uint8_t buttons) {
         g_tip_ours = 0;
     }
     if (want == g_hover) return;
+    if (want >= 0 && g_hover < 0) wm_recent_refresh();   // its jump list's files, checked
     g_hover = want;
     damage_strip();
 }
@@ -1736,7 +1739,6 @@ void taskbar_pins_set(const char *const *ids, int n) {
     damage_strip();
 }
 
-static void pin_open(void *ctx) { open_app((const struct gui_app *)ctx); }
 
 int taskbar_handle_right_click(int mx, int my) {
     static struct taskbar_button *btns;
@@ -1751,20 +1753,14 @@ int taskbar_handle_right_click(int mx, int my) {
     for (int b = 0; b < n; b++) {
         if (!uui_hit(btns[b].x, ty, btns[b].w, taskbar_h, mx, my)) continue;
         if (btns[b].pin_app) {
-            // A PIN WITH NO WINDOW: start it, or take the pin away.
-            static struct context_menu_item rows[2];
-            rows[0] = (struct context_menu_item){ .label = btns[b].pin_app->name,
-                                                  .on_select = pin_open, .ctx = (void *)btns[b].pin_app,
-                                                  .icon = btns[b].pin_app->icon_name };
-            rows[1] = (struct context_menu_item){ .label = taskbar_pin_label(btns[b].pin_app),
-                                                  .on_select = taskbar_pin_toggle,
-                                                  .ctx = (void *)btns[b].pin_app, .icon = "tb-pin" };
-            context_menu_open_at(btns[b].x, ty, rows, 2);
+            // A PIN WITH NO WINDOW: its jump list, which starts it or
+            // takes the pin away in place of a window's rows.
+            taskbar_jumplist_open(btns[b].pin_app, -1, btns[b].x, ty);
         } else if (btns[b].count > 1) {
             open_group_menu(&btns[b]);
         } else {
-            // The window's own menu, as the title bar opens it -- what
-            // KDE's task menu and Windows' Shift+right-click both offer.
+            // The app's jump list, the window's own menu under More --
+            // KDE's task menu (wm_open_taskbar_window_menu()).
             wm_open_taskbar_window_menu(btns[b].first, mx, my);
         }
         return 1;

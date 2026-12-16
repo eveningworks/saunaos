@@ -17,6 +17,7 @@
 #include "base/uchange.h"   // uchange_settings()
 #include "base/utrash.h"
 #include "base/udatadir.h"
+#include "base/urecent.h"
 
 static const char *PATH[WM_TOPIC_COUNT] = {
     [WM_TOPIC_SETTINGS] = 0,                    // an event, not a path
@@ -93,6 +94,7 @@ void wm_watch_init(void) {
     char *thumbs = udatadir_cache_prepare("thumbnails", "/var/cache/thumbnails");
     if (thumbs) sys_mkdir(thumbs);
     PATH[WM_TOPIC_THUMBS] = thumbs;   // kept for the process's life
+    PATH[WM_TOPIC_RECENT] = urecent_dir();   // made by naming it
     static char user_conf[UCONF_USER_PATH_MAX], user_effects[UCONF_USER_PATH_MAX];
     if (uconf_user_path("/etc/effects", user_effects, sizeof user_effects) == 1 &&
         uconf_user_dir_ensure()) {
@@ -136,7 +138,10 @@ static void settings_published(void) {
 
 const char *wm_watch_path(enum wm_topic t) { return (unsigned)t < WM_TOPIC_COUNT ? PATH[t] : 0; }
 
-static uint64_t one_gen(enum wm_topic t) { return g_primed ? g_pub[t] : raw_gen(t); }
+// A topic its reader re-reads itself, off the frame: no refresh is owed.
+static int direct(int t) { return t == WM_TOPIC_RECENT; }
+
+static uint64_t one_gen(enum wm_topic t) { return g_primed && !direct(t) ? g_pub[t] : raw_gen(t); }
 
 uint64_t wm_watch_gen(enum wm_topic t) {
     if (t < 0 || t >= WM_TOPIC_COUNT) return 0;
@@ -163,7 +168,8 @@ void wm_watch_poll(void) {
     }
     if (uworker_busy(&g_refresh)) return;
     int moved = 0;
-    for (int t = 0; t < WM_TOPIC_COUNT; t++) moved |= (g_want[t] = raw_gen(t)) != g_pub[t];
+    for (int t = 0; t < WM_TOPIC_COUNT; t++)
+        if (!direct(t)) moved |= (g_want[t] = raw_gen(t)) != g_pub[t];
     g_kgen_want = raw_kgen();
     moved |= g_kgen_want != g_kgen_pub;
     if (!moved) return;

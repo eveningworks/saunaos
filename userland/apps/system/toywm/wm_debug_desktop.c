@@ -148,10 +148,14 @@ void cmd_ctxmenu(struct dbg_out *o, int json) {
             // A menu taller than the screen scrolls: a row out of view
             // has no rect, and says so rather than lending a stale one.
             int shown = context_menu_row_rect(0, i, &rx, &ry, &rw, &rh);
-            dbg_out_printf(o, "%s{\"label\":\"%s\",\"x\":%d,\"y\":%d,\"w\":%d,\"cx\":%d,\"cy\":%d,\"disabled\":%s,\"checked\":%s,\"shown\":%s}",
-                         i ? "," : "", context_menu_row_label(i), rx, ry, rw, rx + rw / 2,
-                         ry + ih / 2, context_menu_row_disabled(0, i) ? "true" : "false",
-                         context_menu_row_checked(0, i) ? "true" : "false", shown ? "true" : "false");
+            // The label escaped: a jump list's row is a file's name.
+            dbg_out_write(o, i ? ",{\"label\":\"" : "{\"label\":\"");
+            dbg_out_jstr(o, context_menu_row_label(i));
+            dbg_out_printf(o, "\",\"x\":%d,\"y\":%d,\"w\":%d,\"cx\":%d,\"cy\":%d,\"disabled\":%s,\"checked\":%s,\"header\":%s,\"shown\":%s}",
+                         rx, ry, rw, rx + rw / 2,
+                         ry + rh / 2, context_menu_row_disabled(0, i) ? "true" : "false",
+                         context_menu_row_checked(0, i) ? "true" : "false",
+                         context_menu_row_header(0, i) ? "true" : "false", shown ? "true" : "false");
         }
         dbg_out_write(o, "]");
         // The open SUBMENU, if any, in the same shape.
@@ -163,10 +167,13 @@ void cmd_ctxmenu(struct dbg_out *o, int json) {
             for (int i = 0; i < srows; i++) {
                 int ry = context_menu_sub_row_top(i), qx, qy, qw, qh;
                 int shown = context_menu_row_rect(1, i, &qx, &qy, &qw, &qh);
-                dbg_out_printf(o, "%s{\"label\":\"%s\",\"y\":%d,\"cy\":%d,\"disabled\":%s,\"checked\":%s,\"shown\":%s}",
-                               i ? "," : "", context_menu_sub_row_label(i), ry, ry + ih / 2,
+                dbg_out_write(o, i ? ",{\"label\":\"" : "{\"label\":\"");
+                dbg_out_jstr(o, context_menu_sub_row_label(i));
+                dbg_out_printf(o, "\",\"y\":%d,\"cy\":%d,\"disabled\":%s,\"checked\":%s,\"header\":%s,\"shown\":%s}",
+                               ry, ry + (shown ? qh : sih) / 2,
                                context_menu_row_disabled(1, i) ? "true" : "false",
-                               context_menu_row_checked(1, i) ? "true" : "false", shown ? "true" : "false");
+                               context_menu_row_checked(1, i) ? "true" : "false",
+                               context_menu_row_header(1, i) ? "true" : "false", shown ? "true" : "false");
             }
             dbg_out_write(o, "]}");
         }

@@ -57,7 +57,7 @@ static void translate_row(const struct context_menu_item *s, struct uui_menu_ite
     d->code = add_code(s);
     d->icon = s->icon;
     d->tint = s->tint;
-    d->style = s->strip ? UUI_MIS_STRIP : 0;
+    d->style = (s->strip ? UUI_MIS_STRIP : 0) | (s->header ? UUI_MIS_HEADER : 0);
     if (!s->sub || s->sub_count <= 0 || depth <= 0 || g_subn >= g_subs_cap) return;
     int k = s->sub_count;
     if (g_subn + k > g_subs_cap) k = g_subs_cap - g_subn;
@@ -101,7 +101,7 @@ static int level_item_h(int level) {
     for (int i = 0; i < lv->count; i++) {
         int x, y, w, h;
         if (!uui_menubar_item_rect(&g_menu, level, i, &x, &y, &w, &h)) continue;   // scrolled out
-        if (lv->items[i].label) return h;
+        if (lv->items[i].label && !(lv->items[i].style & UUI_MIS_HEADER)) return h;
     }
     return ugfx_char_h();
 }
@@ -221,6 +221,12 @@ int context_menu_row_disabled(int level, int index) {
     if (index < 0 || index >= lv->count || !lv->items[index].label) return 0;
     return (item_flags(lv->items[index].code) & UUI_MI_DISABLED) != 0;
 }
+int context_menu_row_header(int level, int index) {
+    if (!context_menu_open || level >= uui_menubar_depth(&g_menu)) return 0;
+    const struct uui_menu_level *lv = &g_menu.level[level];
+    return index >= 0 && index < lv->count && lv->items[index].label &&
+           (lv->items[index].style & UUI_MIS_HEADER);
+}
 int context_menu_row_checked(int level, int index) {
     if (!context_menu_open || level >= uui_menubar_depth(&g_menu)) return 0;
     const struct uui_menu_level *lv = &g_menu.level[level];
@@ -303,6 +309,27 @@ int context_menu_handle_click(int mx, int my) {
     context_menu_damage();   // a submenu the press opened
     WM_REDRAW();
     return 1;
+}
+
+int context_menu_secondary(int mx, int my) {
+    if (!context_menu_open) return 0;
+    // The deepest level first: a submenu overlaps its parent's edge.
+    for (int l = uui_menubar_depth(&g_menu) - 1; l >= 0; l--) {
+        const struct uui_menu_level *lv = &g_menu.level[l];
+        for (int i = 0; i < lv->count; i++) {
+            int x, y, w, h;
+            if (!uui_menubar_item_rect(&g_menu, l, i, &x, &y, &w, &h) || !uui_hit(x, y, w, h, mx, my))
+                continue;
+            int code = lv->items[i].code;
+            if (!lv->items[i].label || code < 0 || code >= g_ncodes || !g_src[code] ||
+                !g_src[code]->on_secondary)
+                return 0;
+            // Called last: it opens a menu of its own, which rebuilds g_src.
+            g_src[code]->on_secondary(g_src[code]->ctx, mx, my);
+            return 1;
+        }
+    }
+    return 0;
 }
 
 int context_menu_wheel(int mx, int my, int notches) {
