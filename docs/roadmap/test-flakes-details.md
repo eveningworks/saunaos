@@ -534,11 +534,19 @@ clicks the flyout fail; the usb tool's later File Manager Eject (aimed from the 
 then finds no row to act on (`None`). The disc tool's two are the same flyout. Not established:
 whether the tray hides the item on purpose now (a setting, the tray redesign) or the item is lost.
 
-### `ktest_run`'s [etc_config] "loads, per-key reads and rewrites of a big file free what they allocate" FAILED ONCE
+### `ktest_run`'s [etc_config] "loads, per-key reads and rewrites of a big file free what they allocate" FAILED 4 OF 5 FULL SUITES
 
 2026-12-17, preflight at the File Manager one-bar commit (no file under `kernel/` changed since
 7cffac554): `etc_config: this context's heap grew 0 over 40 loads, 67360 over 20 sets (the
 machine's 98179248 -> 98179248, 98179248 -> 98246608)`, then `FAIL: wown <= 10ll * len`. The
 whole suite again with `make test` right after: 1403 passed, 0 failed. The bound is on this
 context's own growth; what else allocated in the window is not established.
+
+Again 2026-12-17 at 773d47e61 (`top` and the tty's timed read; nothing in `etc_config`'s
+path): `this context's heap grew 0 over 40 loads, 67328 over 20 sets`, the same ~66 KiB on the
+SETS both times, and in a second preflight there (67456). The `etc_config` suite alone, five
+times straight after: 21 passed each. **PRE-EXISTING, MEASURED**: the parent, cc3aa7063, built
+clean in a worktree, failed its full suite the same way (67408 over 20 sets) -- though its own
+preflight passed at 21:09 the same day. Only the FULL suite shows it, so something an earlier
+suite leaves behind is the lead.
 
