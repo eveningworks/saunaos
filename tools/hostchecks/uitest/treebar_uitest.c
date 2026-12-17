@@ -62,6 +62,25 @@ int main(void) {
     for (int x = W - 24; x < W; x++)
         if ((uitest_pixel_at(&win, x, ty) & 0xFFFFFF) != ground) { if (t0 < 0) t0 = x; t1 = x; }
     utest_checkf(t0 > 0 && t1 < W - 1, "the thumb is drawn, inset from the edge (columns %d-%d of %d)", t0, t1, W);
+
+    // A ROW'S ACTION BUTTON UNDER THE OVERLAY STRIP KEEPS ITS CLICKS (Eject on
+    // a drive): row 3 is clear of the thumb, which sits at the top. The rows
+    // run under the bar's strip, so the button's right end is inside it --
+    // found by hover, as the host loads no icons to look for. Asked first,
+    // the bar took both the hover and the press there, and paged the column.
+    g_nodes[3].action = "tb-eject";
+    uitest_frame(&win);
+    int ay = 3 * rh + rh / 2, strip = W - uui_sbar_width() - ugfx_px(3), lit = -1;
+    for (int x = W - 1; x >= strip && lit < 0; x--) {
+        uitest_motion_at(&win, x, ay, 0);
+        if (g_tree.action_hot == 3) lit = x;
+    }
+    utest_checkf(lit >= 0, "the button lights under the bar's strip (x %d, strip from %d)", lit, strip);
+    int top_before = g_tree.top;
+    uitest_click_at(&win, lit >= 0 ? lit : strip, ay);
+    uitest_check_int("a click there fires the button's action", uui_tree_take_action(&g_tree), 4);
+    uitest_check_int("and does not scroll the column", g_tree.top, top_before);
+    g_nodes[3].action = 0;
     uitest_window_free(&win);
     return uitest_end();
 }

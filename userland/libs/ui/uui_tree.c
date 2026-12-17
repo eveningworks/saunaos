@@ -791,6 +791,13 @@ int uui_tree_press(struct uui_tree *t, int cx, int cy) {
     // FORGOTTEN BEFORE THE SCROLLBAR, which returns early: a thumb drag read
     // the LAST click's row as this press's and dragged that row instead.
     t->press_node = t->action_press = -1;
+    // AN OVERLAY BAR'S STRIP LIES OVER THE ROWS' RIGHT END, and a row's
+    // action button there (Eject) keeps its clicks: asked the bar first,
+    // the button's right half paged the column instead.
+    if (t->bar_overlay) {
+        t->action_press = action_at(t, cx, cy);
+        if (t->action_press >= 0) return 1;
+    }
     int r = uui_sbar_press(tree_sbar(t), cx, cy);
     if (t->sb.grab >= 0) uui_scrollanim_cancel(&t->anim); // a drag draws where the thumb is, at once
     if (r & UUI_SBAR_MOVED) {
@@ -963,6 +970,15 @@ static int tree_motion_op(void *w, int cx, int cy, unsigned buttons) {
 
 static int tree_motion_inner(struct uui_tree *t, int cx, int cy, unsigned buttons, int *bar) {
     if (t->sb.grab >= 0) { *bar = 1; return uui_tree_drag(t, cx, cy); }
+    if (t->bar_overlay && !buttons && action_at(t, cx, cy) >= 0) {
+        // Over an action button under the overlay strip: the button lights,
+        // the bar goes thin -- as a press there is the button's (above).
+        int lr = uui_sbar_leave(tree_sbar(t));
+        *bar = (lr & UUI_SBAR_REDRAW) != 0;
+        int hot = action_at(t, cx, cy), moved = hot != t->action_hot;
+        t->action_hot = hot;
+        return uui_tree_hover(t, cx, cy) | moved | *bar;
+    }
     int r = uui_sbar_motion(tree_sbar(t), cx, cy, buttons);   // the bar's hover
     *bar = (r & (UUI_SBAR_REDRAW | UUI_SBAR_TOOK)) != 0;
     if (r & UUI_SBAR_TOOK) {
