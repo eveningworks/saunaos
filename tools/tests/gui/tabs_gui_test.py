@@ -12,7 +12,8 @@ rect the compositor exports in `gui windows --json` -- never a formula.
 6. **The "+" makes a tab; closing the last one closes the window.**
 7. **The close box is the shared one, and the middle button closes a tab**:
    the cross half a line across (the 3/4-line icon's glyph) on a target a
-   line square that lights under the pointer; a middle click on a second
+   line square that lights under the pointer, the "+" on its centre line at
+   its size; a middle click on a second
    tab's label leaves one tab.
 """
 
@@ -139,6 +140,24 @@ def run(dbg, qmp, res):
     # was a third of an 11 px box.
     res.check("a tab's cross is the shared one: half a line across, on a line-sized target lit under the pointer",
               span >= line // 2 and cs >= line and lit, f"cross {span} px, line {line}, box {cs}, lit={lit}")
+
+    # The "+" beside them is their twin: the same centre line, the same glyph size.
+    n = w["new_tab"]
+
+    def ink_box(img, x0, y0, size, ground):
+        pts = [(x, y) for x in range(x0, x0 + size) for y in range(y0, y0 + size)
+               if sum(img.getpixel((x, y))) + 120 < sum(ground) or sum(img.getpixel((x, y))) > sum(ground) + 120]
+        if not pts:
+            return None
+        xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+        return min(xs), max(xs), min(ys), max(ys)
+
+    cb = ink_box(a, cx, cy, cs, ground)
+    pb = ink_box(a, n["x"], n["y"], n["size"], a.getpixel((n["x"] + 1, n["y"] + 1)))
+    res.check("the '+' sits on the crosses' centre line, the cross's size",
+              cb is not None and pb is not None and cb[2] + cb[3] == pb[2] + pb[3]
+              and abs((cb[1] - cb[0]) - (pb[1] - pb[0])) <= 1,
+              f"cross x {cb and cb[:2]} rows {cb and cb[2:]}, + x {pb and pb[:2]} rows {pb and pb[2:]}")
 
     dbg.key(K_CTRL_T)
     w = tabs(lambda w: len(w.get("tabs", [])) == 2)

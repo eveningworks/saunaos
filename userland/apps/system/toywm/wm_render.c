@@ -182,17 +182,18 @@ void title_tabs(const struct window *win, struct tab_rects *t) {
     int icon = WM_TITLEBAR_H - 8 >= 10 ? WM_TITLEBAR_H - 8 + 5 : 0;
     int start = win->x + 5 + icon + 4;
     struct btn_rects r = title_buttons(win);
-    t->new_size = btn_size();
-    int room = r.min_x - 16 - t->new_size - start;
-    int each = t->n ? room / t->n : 0;
-    int ceil = ugfx_char_w() * 15, floor = ugfx_char_w() * 6;
-    if (each > ceil) each = ceil;
-    if (each < floor) each = floor;
     t->y = win->y + 4;
     t->h = WM_TITLEBAR_H - 3;
     t->close_size = uui_tab_close_size();   // uui_tabs' target, as the cross drawn in it
     if (t->close_size > t->h - 4) t->close_size = t->h - 4;
     t->close_y = t->y + (t->h - t->close_size) / 2;
+    // The "+" is the crosses' twin: the same box, on the same centre line.
+    t->new_size = t->close_size;
+    int room = r.min_x - 16 - t->new_size - start;
+    int each = t->n ? room / t->n : 0;
+    int ceil = ugfx_char_w() * 15, floor = ugfx_char_w() * 6;
+    if (each > ceil) each = ceil;
+    if (each < floor) each = floor;
     int x = start;
     for (int i = 0; i < t->n; i++) {
         t->x[i] = x;
@@ -201,7 +202,7 @@ void title_tabs(const struct window *win, struct tab_rects *t) {
         x += each + 2;
     }
     t->new_x = x + 2;
-    t->new_y = win->y + (WM_TITLEBAR_H - t->new_size) / 2;
+    t->new_y = t->close_y;
 }
 
 // THE TABS, in place of the title: the active one in the panel colour a
@@ -269,11 +270,8 @@ static void draw_title_tabs(const struct window *win, int idx, uint32_t bar, uin
     // The new-tab "+".
     int ns = t.new_size;
     if (t.new_x + ns <= r.min_x - 4) {
-        if (idx >= 0 && wm_ref_is(title_hover_win, win) && title_hover_kind == 5)
-            uui_fill_round_rect(wm_surface(), t.new_x, t.new_y, ns, ns, 6, uui_state_bg(bar, UUI_STATE_HOVER));
-        int c = ns / 2, a = ns / 4;
-        ugfx_fill_rect(wm_surface(), t.new_x + c - a, t.new_y + c - 1, 2 * a, 2, barfg);
-        ugfx_fill_rect(wm_surface(), t.new_x + c - 1, t.new_y + c - a, 2, 2 * a, barfg);
+        int on = idx >= 0 && wm_ref_is(title_hover_win, win) && title_hover_kind == 5;
+        uui_tab_new_draw(wm_surface(), t.new_x, t.new_y, ns, ns, barfg, on ? uui_state_bg(bar, UUI_STATE_HOVER) : 0);
     }
 }
 

@@ -1277,6 +1277,8 @@ makes a tab strip annoying rather than broken:
   compositor's title-bar tabs draw theirs with the same
   `uui_tab_close_draw()` at `uui_tab_close_size()`, and close a tab on a
   middle click too (the client's `WIN_TAB_CLOSE`, as its cross sends).
+  The "+" that opens a tab is its twin (`uui_tab_new_draw()`, `tb-plus`):
+  the same box, on the crosses' centre line, never the strip's.
 
 **IN TERMINAL, A TAB IS ITS OWN pty, SHELL, GRID, SCROLLBACK, ALTERNATE
 SCREEN AND TITLE** -- Konsole's model, and GNOME Terminal's and Windows

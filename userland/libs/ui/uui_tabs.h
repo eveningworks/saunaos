@@ -183,6 +183,8 @@ extern const struct uui_widget_ops uui_tabs_ops;
 struct ugfx_surface;
 void uui_tab_close_draw(struct ugfx_surface *s, int x, int y, int w, int h, uint32_t ink, uint32_t lit);
 int  uui_tab_close_size(void);
+// The "+" that opens a tab, its twin: the outline set's plus, the same box.
+void uui_tab_new_draw(struct ugfx_surface *s, int x, int y, int w, int h, uint32_t ink, uint32_t lit);
 
 #ifdef __cplusplus
 }

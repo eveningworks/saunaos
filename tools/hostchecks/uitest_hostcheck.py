@@ -168,6 +168,11 @@ CONTROLS = [
      "    int n = ugfx_char_h() * 3 / 4;",
      "    int n = ugfx_char_h() / 2;",
      ["tabs_close"]),
+    # The "+" on the strip's centre line rather than the crosses' boxes'.
+    ("userland/libs/ui/uui_tabs.c",
+     "    uui_tab_new_draw(s, x + (w - b) / 2, t->y + (t->h - b) / 2, b, b, UTHEME_TEXT,",
+     "    uui_tab_new_draw(s, x + (w - b) / 2, t->y + (t->h - b) / 2 - 2, b, b, UTHEME_TEXT,",
+     ["tabs_close"]),
     # No middle-click op on the tab strip: a middle click closes nothing.
     ("userland/libs/ui/uui_tabs.c",
      "    .middle       = ops_middle,\n",

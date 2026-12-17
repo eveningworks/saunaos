@@ -36,6 +36,9 @@ static void on_line(void *ctx, const char *line) {
     if (sscanf(line, "t: layout k.%47s %d %d %d %d %d", part, &i, &x, &y, &w, &h) == 6 &&
         !strcmp(part, f->part) && i == f->index) {
         f->x = x; f->y = y; f->w = w; f->h = h; f->found = 1;
+    } else if (f->index < 0 && sscanf(line, "t: layout k.%47s %d %d %d %d", part, &x, &y, &w, &h) == 5 &&
+               !strcmp(part, f->part)) {
+        f->x = x; f->y = y; f->w = w; f->h = h; f->found = 1;
     }
 }
 static int part(const char *name, int i, int *x, int *y, int *w, int *h) {
@@ -58,6 +61,7 @@ int main(void) {
     uitest_begin("tabs_close", "a tab's close box and a middle click");
     uui_tabs_init(&g_tabs, g_tab, 3, 0);
     g_tabs.on_close = on_close;
+    g_tabs.show_new = 1;
     struct uitest_win win;
     int H = uui_tabs_height();
     uitest_window(&win, g_items, 1, 0, 600, H + 20);
@@ -78,6 +82,34 @@ int main(void) {
             }
     int span = x1 - x0 + 1, want = ugfx_char_h() * 2 / 3;
     utest_checkf(x1 >= 0 && span >= want, "the cross is at least two thirds of a line wide (%d px, want %d)", span, want);
+
+    // The "+" is the crosses' twin: the same centre line, the same glyph size.
+    {
+        int nx, ny, nw, nh;
+        utest_check(part("new", -1, &nx, &ny, &nw, &nh), "the strip reports its +");
+        int c0 = 9999, c1 = -1, cy0 = 9999, cy1 = -1, p0 = 9999, p1 = -1, py0 = 9999, py1 = -1;
+        uint32_t g2 = uitest_pixel_at(&win, nx + 2, ny + nh / 2);   // the strip's ground beside the glyph
+        for (int y = ny + 1; y < ny + nh - 2; y++)   // clear of the strip's baseline
+            for (int x = nx; x < nx + nw; x++)
+                if (luma(uitest_pixel_at(&win, x, y)) + 120 < luma(g2)) {
+                    if (x < p0) p0 = x;
+                    if (x > p1) p1 = x;
+                    if (y < py0) py0 = y;
+                    if (y > py1) py1 = y;
+                }
+        for (int y = by; y < by + bh; y++)
+            for (int x = bx; x < bx + bw; x++)
+                if (luma(uitest_pixel_at(&win, x, y)) + 120 < luma(ground)) {
+                    if (x < c0) c0 = x;
+                    if (x > c1) c1 = x;
+                    if (y < cy0) cy0 = y;
+                    if (y > cy1) cy1 = y;
+                }
+        utest_checkf(p1 >= 0 && py0 + py1 == cy0 + cy1,
+                     "the + sits on the crosses' centre line (+ rows %d-%d, cross rows %d-%d)", py0, py1, cy0, cy1);
+        int pe = p1 - p0, ce = c1 - c0;
+        utest_checkf(p1 >= 0 && pe - ce <= 1 && ce - pe <= 1, "...and is the cross's size (+ %d px, cross %d px)", pe + 1, ce + 1);
+    }
 
     // Lit where it is hit, and only there -- against the tab hovered on its
     // label, which lights the whole tab.

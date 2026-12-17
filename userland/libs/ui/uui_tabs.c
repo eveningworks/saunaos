@@ -7,6 +7,7 @@
 #include "media/icon_cache.h"
 #include "media/uimg.h"
 #include "geom.h"           // GEOM_AA, the fallback cross
+#include <string.h>
 
 // Every measurement here is font-derived, per docs/gui-guidelines.md:
 // raising the desktop font size has to move the strip with it.
@@ -237,31 +238,31 @@ static void fill_tab(struct ugfx_surface *s, const struct uui_tabs *t, int x, in
 // The close box: see the header. Here, the box IS the hit rect (close_rect()).
 int uui_tab_close_size(void) { return ugfx_char_h() + ugfx_px(4); }   // a line and a margin
 
-void uui_tab_close_draw(struct ugfx_surface *s, int x, int y, int w, int h,
-                        uint32_t ink, uint32_t lit) {
+static void glyph_box(struct ugfx_surface *s, int x, int y, int w, int h, const char *icon,
+                      uint32_t ink, uint32_t lit) {
     if (lit) uui_fill_round_rect(s, x, y, w, h, uui_control_radius(0), lit);
     int n = ugfx_char_h() * 3 / 4;
-    const struct uimg *ic = icon_get("tb-close", n);
+    const struct uimg *ic = icon_get(icon, n);
     if (ic) {
         ugfx_blit_tinted(s, x + (w - ic->w) / 2, y + (h - ic->h) / 2, ic->w, ic->h, ic->px, ic->w, ink);
         return;
     }
     int gx = x + (w - n) / 2, gy = y + (h - n) / 2;   // no icon file: two strokes
+    if (!strcmp(icon, "tb-plus")) {
+        ugfx_draw_line(s, gx + n / 2, gy, gx + n / 2, gy + n - 1, ink, GEOM_AA);
+        ugfx_draw_line(s, gx, gy + n / 2, gx + n - 1, gy + n / 2, ink, GEOM_AA);
+        return;
+    }
     ugfx_draw_line(s, gx, gy, gx + n - 1, gy + n - 1, ink, GEOM_AA);
     ugfx_draw_line(s, gx + n - 1, gy, gx, gy + n - 1, ink, GEOM_AA);
 }
 
-// The "+", drawn for the same reason the close box is: the font's '+'
-// is a text glyph on a text baseline, and this one has to sit on the
-// button's centre.
-static void draw_plus(struct ugfx_surface *s, int cx, int cy, int n,
-                       uint32_t ink) {
-    // A CROSS CENTRES ON A PIXEL, so the arm runs from cx-h to cx+h
-    // inclusive -- an odd span, always centred. Halving an even width
-    // instead puts it a pixel left of the close boxes beside it.
-    int half = n / 2;
-    ugfx_fill_rect(s, cx - half, cy, 2 * half + 1, 1, ink);
-    ugfx_fill_rect(s, cx, cy - half, 1, 2 * half + 1, ink);
+void uui_tab_close_draw(struct ugfx_surface *s, int x, int y, int w, int h, uint32_t ink, uint32_t lit) {
+    glyph_box(s, x, y, w, h, "tb-close", ink, lit);
+}
+
+void uui_tab_new_draw(struct ugfx_surface *s, int x, int y, int w, int h, uint32_t ink, uint32_t lit) {
+    glyph_box(s, x, y, w, h, "tb-plus", ink, lit);
 }
 
 static void draw_one(struct ugfx_surface *s, const struct uui_tabs *t, int i) {
@@ -340,10 +341,12 @@ static void draw_new(struct ugfx_surface *s, const struct uui_tabs *t) {
     enum uui_state st = UUI_STATE_REST;
     if (t->pressed_new)      st = UUI_STATE_PRESSED;
     else if (t->hovered_new) st = UUI_STATE_HOVER;
-    if (st != UUI_STATE_REST)
-        fill_tab(s, t, x + 1, y + 1, w - 2, t->floating ? h - 2 : h - 1,
-                 uui_state_bg(UTHEME_PANEL_BG, st));
-    draw_plus(s, x + w / 2, y + h / 2, ugfx_char_w(), UTHEME_TEXT);
+    // The crosses' twin: their box size, on their centre line (close_rect()'s y).
+    int b = CLOSE_W;
+    uint32_t ground = t->ground ? t->ground : UTHEME_WINDOW_BG;
+    (void)y; (void)h;
+    uui_tab_new_draw(s, x + (w - b) / 2, t->y + (t->h - b) / 2, b, b, UTHEME_TEXT,
+                     st != UUI_STATE_REST ? uui_state_bg(ground, st) : 0);
 }
 
 // --- the ops table ---------------------------------------------------
