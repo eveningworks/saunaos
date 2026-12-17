@@ -201,6 +201,16 @@ struct open_file {
     // Linux does with O_NONBLOCK and is what makes "set it once on the
     // fd you own" mean something.
     uint8_t nonblock;
+    // A TIMED TERMINAL READ'S DEADLINE (tty_termios2's vmin 0, vtime N):
+    // the read parks, the timer hands it SYS_RETRY, and the re-run finds
+    // this passed -- the call itself cannot remember across the park, as
+    // a socket keeps its own (net_sock_deadline()). `read_deadline_tid`
+    // is the thread that set it, so another reader of a shared
+    // description starts its own wait. Left set by a read a signal
+    // interrupted, it ends that thread's next timed read at most early:
+    // one further off than the new TIME is started again.
+    uint64_t read_deadline_ns;
+    int read_deadline_tid;
     union {
         struct {
             char name[FS_PATH_MAX];
@@ -522,6 +532,8 @@ int sys_tcgetwinsz(struct syscall_ctx *c);
 int sys_tcsetwinsz(struct syscall_ctx *c);
 int sys_tcgetattr(struct syscall_ctx *c);
 int sys_tcsetattr(struct syscall_ctx *c);
+int sys_tcgetattr2(struct syscall_ctx *c);
+int sys_tcsetattr2(struct syscall_ctx *c);
 int sys_proc_info(struct syscall_ctx *c);
 int sys_getpid(struct syscall_ctx *c);
 int sys_getcred(struct syscall_ctx *c);   // kernel/proc/cred.c

@@ -30,16 +30,16 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 2 -- memory](#phase-2----memory) | 10 | 29 |
 | [Phase 3 -- the process model](#phase-3----the-process-model) | 22 | 56 |
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 88 |
-| [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 16 | 2 |
+| [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 15 | 3 |
 | [Storage](#storage) | 95 | 87 |
 | [The GUI](#the-gui) | 257 | 401 |
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 56 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
-| [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 48 | 23 |
+| [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 49 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **691** | **1129** |
+| **Total** | **691** | **1130** |
 <!-- END at-a-glance -->
 
 
@@ -270,13 +270,14 @@ Ordered within each track, unordered between them.
 - [ ] A ceiling test for each hot path found, as `tests/settingcost_test` does for one setting -- counted, never timed
 
 ### Command-line tools
-**Status (2026-12-17; `cli:`, `top:`):** last shipped: nothing yet. Next: `top`, mockup first; the rest after it, in order. Each tool is SaunaOS's own C in `userland/utils/` with a `base/uargs.h` table and a `docs/commands/` page -- not a toybox or sbase port. Elsewhere: `dmesg` filtering (Observability), `ls` paging (papercuts), `/bin` onto stdio (POSIX compatibility).
+**Status (2026-12-17; `cli:`, `top:`):** last shipped: `top`, over `base/uscreen.h` and the tty's MIN/TIME read (`SYS_TCSETATTR2`). Next: the pipeline core. Each tool is SaunaOS's own C in `userland/utils/` with a `base/uargs.h` table and a `docs/commands/` page, not a port. Elsewhere: `dmesg` filtering (Observability), `ls` paging (papercuts), `/bin` onto stdio (POSIX compatibility).
 
-- [ ] `top`: a live full-screen process view -- what `ps` and `pmon` show once, refreshed in place
 - [ ] The pipeline core: `sort`, `uniq`, `cut`, `tr`, `tee`, `xargs`, `find`, `basename`, `dirname`, `rmdir`, `seq`, `date`, `du`, `which`
 - [ ] Working on the box: `sed` over tolibc's `<regex.h>`, `diff`, `cmp`, `patch` -- gcc and make already run here
-- [ ] Archives: `tar` and `gzip`/`gunzip` -- unpacking over `base/uinflate.c`; packing needs a deflate written
+- [ ] Archives: `tar`, `gzip`/`gunzip`, `zip`/`unzip` -- commands over `base/uarchive.h`, which already reads and writes all of them
 - [ ] `grep -r`, `-l`, `-o`, `-w`, `-E` -- the everyday flags it lacks; the regex engine is already POSIX ERE-capable
+
+*1 done -- [roadmap-done.md](roadmap-done.md#command-line-tools)*
 
 ### SIMD & the FPU
 **Needs:** nothing -- SSE2 is on for ring 3 and FXSAVE carries it across a switch; an AVX2 path needs the XSAVE item first.
@@ -1231,6 +1232,7 @@ this to be better?".
 
 - [ ] A check holds its volume's lock for the whole pass, so any program reading that volume -- even to page in code -- waits it out
 - [ ] `damage_sweep.py`'s random walk can open Notepad's file chooser by chance -- harmless, but it is a second WINDOW in a state dump now
+- [ ] The kernel console wraps at once on a row's last column (no deferred wrap, terminfo's `xenl`) -- `base/uscreen.h` works around it
 - [ ] `/bin/ls` still reports truncation rather than paging -- it SORTS a listing, so paging means holding it all
 - [ ] Nothing detects an ordinary memory LEAK, in either allocator
 - [ ] Nothing automated covers stdio's flush-before-a-blocking-read -- see `docs/roadmap/roadmap-details.md`

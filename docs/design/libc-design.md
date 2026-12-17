@@ -732,11 +732,12 @@ looks exactly like the call underneath working, which it is.
   declared and ignored -- and that is honest rather than sloppy: **there
   is no flow control here to disable and no character size to choose**,
   so ignoring them is not ignoring a request the terminal could have
-  honoured. **`VMIN`/`VTIME`
-  are deliberately NOT defined**, because a non-canonical read here is
-  exactly `VMIN=1/VTIME=0` and there is no machinery for any other pair
-  -- leaving them undefined turns a polling read into a compile error
-  naming the line, instead of a program that hangs. `tcsetattr()` MASKS
+  honoured. **`VMIN`/`VTIME` travel through `SYS_TCGETATTR2`/
+  `SYS_TCSETATTR2`** (`abi/tty_abi.h`'s `tty_termios2`, Linux's termios2
+  shape): MIN 0 is a poll or a read timed by TIME, MIN 1 the blocking
+  default, and a MIN above 1 reads as 1. Until the kernel could time a
+  read (2026-12-17) they were left undefined, so a polling read was a
+  compile error rather than a program that hung. `tcsetattr()` MASKS
   `c_lflag` to the bits the line discipline implements (`ICANON`, `ECHO`, `ISIG`, `ECHOCTL`), so this
   header's inert names cannot be stored in a flag space a future
   `TTY_*` bit will want.

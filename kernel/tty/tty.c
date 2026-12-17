@@ -90,6 +90,7 @@ void tty_init(void) {
     t->index = 0;
     t->drv = &console_driver;
     tty_termios_defaults(&t->tio);
+    t->vmin = 1;
 }
 
 struct tty *tty_console(void) { return g_console; }
@@ -116,6 +117,7 @@ struct tty *tty_create(const struct tty_driver *drv, void *drv_data) {
     t->drv = drv;
     t->drv_data = drv_data;
     tty_termios_defaults(&t->tio);
+    t->vmin = 1;
     return t;
 }
 
@@ -250,6 +252,31 @@ void tty_set_termios(struct tty *t, const struct tty_termios *tio) {
     t->tio = *tio;
     t->tio.oflag = of;
     t->tio.have_oflag = TTY_HAVE_OFLAG;
+    // A caller of the old call cannot name MIN and TIME, so it gets the
+    // classic read (abi/tty_abi.h) -- tty_set_termios2() sets them after.
+    t->vmin = 1;
+    t->vtime = 0;
+}
+
+void tty_get_termios2(const struct tty *t, struct tty_termios2 *out) {
+    if (!t || !out) return;
+    out->base = t->tio;
+    out->vmin = t->vmin;
+    out->vtime = t->vtime;
+    out->reserved[0] = out->reserved[1] = 0;
+}
+
+void tty_set_termios2(struct tty *t, const struct tty_termios2 *tio) {
+    if (!t || !tio) return;
+    tty_set_termios(t, &tio->base);
+    t->vmin = tio->vmin ? 1 : 0;   // a byte count above 1 reads as 1
+    t->vtime = tio->vtime;
+}
+
+int tty_read_timing(const struct tty *t, unsigned *vtime) {
+    if (!t || (t->tio.lflag & TTY_ICANON) || t->vmin) return 0;
+    if (vtime) *vtime = t->vtime;
+    return 1;
 }
 
 // --- who may read ----------------------------------------------------

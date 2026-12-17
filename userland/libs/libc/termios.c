@@ -9,21 +9,33 @@
 #include <termios.h>
 #include <string.h>
 #include "rt/sys.h"
+#include <errno.h>
+
+// THE TERMIOS2 PAIR THROUGH sys_call(), which every program exports: rt's
+// sys_tcgetattr2() would be missing from a program built before it, and
+// libc.so would then fail to load there (tools/build/lib_exe_symbols.txt).
+static int tc2(uint64_t nr, int fd, void *t) {
+    int64_t r = sys_call(nr, (uint64_t)(int64_t)fd, (uint64_t)(uintptr_t)t, 0);
+    if (r < 0) { errno = (int)-r; return -1; }
+    return 0;
+}
 
 int tcgetattr(int fd, struct termios *t) {
-    struct tty_termios k;
+    struct tty_termios2 k;
     if (!t) return -1;
-    if (sys_tcgetattr(fd, &k) < 0) return -1;
+    if (tc2(SYS_TCGETATTR2, fd, &k) < 0) return -1;
 
     memset(t, 0, sizeof *t);
-    t->c_lflag = k.lflag;
-    t->c_oflag = k.oflag;
-    for (int i = 0; i < NCCS; i++) t->c_cc[i] = k.cc[i];
+    t->c_lflag = k.base.lflag;
+    t->c_oflag = k.base.oflag;
+    for (int i = 0; i < TTY_NCCS; i++) t->c_cc[i] = k.base.cc[i];
+    t->c_cc[VMIN] = k.vmin;
+    t->c_cc[VTIME] = k.vtime;
     return 0;
 }
 
 int tcsetattr(int fd, int when, const struct termios *t) {
-    struct tty_termios k;
+    struct tty_termios2 k = {0};
     if (!t) return -1;
     (void)when;   // see <termios.h>: nothing to drain, nothing to flush
 
@@ -33,11 +45,13 @@ int tcsetattr(int fd, int when, const struct termios *t) {
     // and tty_abi.h's flag space is not reserved above ISIG -- a future
     // TTY_* bit would land inside them and start being set by every
     // program that ever cleared IEXTEN.
-    k.lflag = t->c_lflag & (ICANON | ECHO | ISIG | ECHOCTL);
-    k.oflag = (uint16_t)(t->c_oflag & (OPOST | ONLCR | TAB3));
-    k.have_oflag = TTY_HAVE_OFLAG;
-    for (int i = 0; i < NCCS; i++) k.cc[i] = t->c_cc[i];
-    return sys_tcsetattr(fd, &k);
+    k.base.lflag = t->c_lflag & (ICANON | ECHO | ISIG | ECHOCTL);
+    k.base.oflag = (uint16_t)(t->c_oflag & (OPOST | ONLCR | TAB3));
+    k.base.have_oflag = TTY_HAVE_OFLAG;
+    for (int i = 0; i < TTY_NCCS; i++) k.base.cc[i] = t->c_cc[i];
+    k.vmin = t->c_cc[VMIN];
+    k.vtime = t->c_cc[VTIME];
+    return tc2(SYS_TCSETATTR2, fd, &k);
 }
 
 void cfmakeraw(struct termios *t) {
@@ -49,6 +63,8 @@ void cfmakeraw(struct termios *t) {
     // without OPOST.
     t->c_oflag &= ~(tcflag_t)OPOST;
     t->c_iflag = 0;
+    t->c_cc[VMIN] = 1;    // as glibc's: a read waits for one byte
+    t->c_cc[VTIME] = 0;
 }
 
 int tcgetwinsize(int fd, struct winsize *ws) {

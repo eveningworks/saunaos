@@ -16,7 +16,7 @@
 #include "base/uargs.h"
 #include "base/uask.h"
 #include "base/umd.h"
-#include "base/upager.h"
+#include "base/uscreen.h"
 #include "base/uprogress.h"
 #include "common/upd.h"
 #include "base/ubootrefresh.h"
@@ -125,7 +125,7 @@ static void list_changes(const struct upd_plan *p, int all) {
 static void show_notes(const struct upd_plan *p) {
     if (!p->notes) return;
     int cols = 80;
-    upager_term(NULL, &cols);
+    uscreen_term(NULL, &cols);
     static char buf[65536];
     struct umd_opts mo = { .cols = cols, .color = g.tty, .indent = 2 };
     struct umd_out o = { buf, (int)sizeof buf, 0, 0 };

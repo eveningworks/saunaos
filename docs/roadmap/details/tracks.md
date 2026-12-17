@@ -13,7 +13,7 @@ reaches for: dash, gcc and make run on the box, but none of `sort`,
 `date` or `du` exists, so most scripts written elsewhere stop at their
 first pipe. What they would sit on is already in the toolkit: tolibc's
 `<regex.h>` (a Pike VM, `userland/libs/libc/regex.c`), `glob.c`, and
-`base/uinflate.c`.
+`base/uarchive.h` with its tar, zip and deflate underneath.
 
 **The shape, picked 2026-12-17: SaunaOS's own C, one program per tool.**
 Linux splits these across GNU coreutils, findutils and diffutils;
@@ -27,9 +27,11 @@ is small and follows the conventions from its first line.
 
 **Items, in full.**
 
-- [ ] **`top`.** A full-screen view refreshed in place: the process
+- [x] **`top`.** A full-screen view refreshed in place: the process
   table `ps` prints, with CPU and memory, sorted and updated every
   second or so. Mockup before code -- it is a screen people look at.
+  Built 2026-12-17 in the mockup's "C" look, over `base/uscreen.h` (the
+  pager's terminal handling, moved out) and `SYS_TCSETATTR2`'s MIN/TIME.
 - [ ] **The pipeline core.** `sort`, `uniq`, `cut`, `tr`, `tee`,
   `xargs`, `find`, `basename`, `dirname`, `rmdir`, `seq`, `date`, `du`,
   `which` -- the GNU flags people actually type, not the long tail.
@@ -37,9 +39,10 @@ is small and follows the conventions from its first line.
 - [ ] **Working on the box.** `sed` over `<regex.h>` (s, d, p, -n, -i,
   -E), `diff` (unified output, Myers), `cmp`, `patch` (unified input) --
   enough to edit and rebuild a program without leaving SaunaOS.
-- [ ] **Archives.** `tar` (ustar read and write) and `gzip`/`gunzip`.
-  Unpacking is `uinflate`; packing needs a deflate, and a fixed-Huffman
-  one with a hash-chain matcher is enough to start.
+- [ ] **Archives.** `tar`, `gzip`/`gunzip`, `zip`/`unzip`: command-line
+  front ends only -- `base/uarchive.h` (over `utar.h`, `uzip.h` and
+  `uinflate.h`, which deflates both ways) already lists, extracts and
+  writes every one of them for the File Manager.
 - [ ] **`grep`'s everyday flags.** `-r`, `-l`, `-o`, `-w`, `-E`: the
   matcher already does ERE, so this is option handling and a directory
   walk.

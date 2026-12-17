@@ -148,6 +148,7 @@ a command), and the `gui3`/`nano` aliases.
 - [`snddrv`](snddrv.md)
 - [`sudo`](sudo.md)
 - [`time`](time.md)
+- [`top`](top.md)
 - [`trace`](trace.md)
 - [`tty`](tty.md)
 - [`uptime`](uptime.md)

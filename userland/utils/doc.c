@@ -22,6 +22,7 @@
 #include "base/ufile.h"
 #include "base/umd.h"
 #include "base/upager.h"
+#include "base/uscreen.h"
 #include "base/uargs.h"
 #include <string.h>
 #include <stdio.h>
@@ -399,7 +400,7 @@ int main(int argc, char **argv) {
     // want plain text, and the pager only runs when fd 1 is a terminal
     // anyway. Same rule and same default as /bin/ls.
     o.color = (color_mode == 1) || (color_mode == 0 && sys_isatty(1));
-    upager_term(NULL, &o.cols);
+    uscreen_term(NULL, &o.cols);   // the width the pager clips at
     if (!sys_isatty(0) && !sys_isatty(1)) o.pager = 0;
 
     char cats[MAX_CATS][CAT_NAME];

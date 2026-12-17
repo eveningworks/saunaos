@@ -60,13 +60,6 @@ int upager_run_src(const char *text, int len, const char *label, int truncated,
 // here, so a key added in upager.c cannot go unmentioned.
 const char *upager_keys(void);
 
-// The terminal this pager would draw on: its size, and which fd it is.
-// A caller that RENDERS text to be paged needs the same width the pager
-// will clip at -- asked here so there is one answer rather than two.
-// Returns the terminal's fd, or -1 when there is none (and leaves 24x80
-// in *rows/*cols, which is the right guess for a dump).
-int upager_term(int *rows, int *cols);
-
 // Display columns occupied by `n` bytes of `s`, counting an ANSI escape
 // sequence as zero. Exposed because a caller that draws its own status
 // or pads a line needs the SAME accounting the pager clips with -- two

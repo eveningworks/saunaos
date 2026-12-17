@@ -83,6 +83,34 @@ struct tty_termios {
 _Static_assert(sizeof(struct tty_termios) == 12, "tty_termios is an ABI: its size is fixed");
 #endif
 
+// The same, plus POSIX's MIN and TIME: SYS_TCGETATTR2/SYS_TCSETATTR2.
+// Linux's termios2 shape -- tty_termios has no padding left, so the
+// fields that did not fit come with a second pair of calls rather than
+// a grown struct that an older binary's buffer would be overrun by.
+//
+// THEY GOVERN A NON-CANONICAL READ THAT FINDS NOTHING QUEUED:
+//   vmin 0, vtime 0  -- return 0 at once (a poll)
+//   vmin 0, vtime N  -- wait up to N tenths of a second, then return 0
+//   vmin 1, vtime 0  -- wait for a byte: the classic raw read, and the
+//                       state every terminal starts in
+// **A vmin ABOVE 1 READS AS 1**, and vtime with it is ignored -- POSIX's
+// byte count and inter-byte timer, which nothing here needs. Canonical
+// mode ignores both, as POSIX says.
+//
+// **THE OLD SYS_TCSETATTR PUTS BACK vmin 1, vtime 0**: a program that
+// cannot name them is asking for the classic read, and that is what
+// keeps a shell's own raw switch working after a timed program crashed
+// without restoring the terminal.
+struct tty_termios2 {
+    struct tty_termios base;
+    uint8_t vmin;
+    uint8_t vtime;             // tenths of a second, as POSIX's VTIME
+    uint8_t reserved[2];       // 0
+};
+#ifndef __cplusplus
+_Static_assert(sizeof(struct tty_termios2) == 16, "tty_termios2 is an ABI: its size is fixed");
+#endif
+
 // How big the terminal is, in CHARACTER CELLS. What every full-screen
 // program asks for first, and what `ioctl(TIOCGWINSZ)` answers on a real
 // system.

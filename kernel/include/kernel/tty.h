@@ -193,10 +193,17 @@ void tty_get_termios(const struct tty *t, struct tty_termios *out);
 // The state every terminal is created in (TTY_LFLAG_DEFAULT and the
 // POSIX control characters) -- for a driver that puts one back.
 void tty_termios_defaults(struct tty_termios *tio);
-// Setting it DISCARDS a partly-typed canonical line rather than
-// carrying it into raw mode, where its bytes would suddenly become
-// readable in a way the program that switched modes never asked for.
+// A partly-typed canonical line SURVIVES the change: leaving canonical
+// mode makes it readable, as Linux's N_TTY does (tty.c says why).
+// Resets MIN and TIME to the classic 1 and 0 (abi/tty_abi.h).
 void tty_set_termios(struct tty *t, const struct tty_termios *tio);
+// The same with MIN and TIME -- SYS_TCGETATTR2/SYS_TCSETATTR2.
+void tty_get_termios2(const struct tty *t, struct tty_termios2 *out);
+void tty_set_termios2(struct tty *t, const struct tty_termios2 *tio);
+// Does a read that finds nothing queued RETURN rather than park for a
+// byte? 1 with `*vtime` (tenths of a second, 0 for at once) in
+// non-canonical mode with MIN 0; 0 otherwise.
+int tty_read_timing(const struct tty *t, unsigned *vtime);
 
 // --- ownership and the foreground group ------------------------------
 //

@@ -11,7 +11,7 @@
 // POSIX shape, converted at the call, the same split <signal.h> makes.
 //
 // WHAT IS HONOURED, STATED PLAINLY: `c_lflag`'s ICANON, ECHO, ISIG and ECHOCTL,
-// `c_oflag`'s OPOST, ONLCR and TAB3, and `c_cc`'s five entries.
+// `c_oflag`'s OPOST, ONLCR and TAB3, and `c_cc`'s five entries plus VMIN and VTIME.
 // `c_iflag` and `c_cflag` are ACCEPTED AND IGNORED -- they exist so that
 // a program clearing IXON or setting CS8 compiles and runs, which it
 // does, because this terminal never did those transformations in the
@@ -39,15 +39,14 @@ typedef unsigned char cc_t;
 #define VKILL  TTY_VKILL
 #define VEOF   TTY_VEOF
 #define VSUSP  TTY_VSUSP
-#define NCCS   TTY_NCCS
-
-// VMIN and VTIME are deliberately NOT defined. A non-canonical read
-// here blocks until at least one byte arrives, which is exactly
-// VMIN=1/VTIME=0, and there is no machinery for any other pair -- so a
-// program setting VMIN=0 for a polling read would get a blocking one.
-// Leaving them undefined turns that into a compile error naming the
-// exact line, instead of a program that hangs. What it wants is
-// set_nonblock() in <unistd.h>.
+// MIN and TIME, carried by SYS_TCSETATTR2 (abi/tty_abi.h): MIN 0 with
+// TIME 0 is a poll, MIN 0 with TIME N waits N tenths of a second, MIN 1
+// with TIME 0 is the blocking default. **A MIN ABOVE 1 READS AS 1, and
+// TIME is then ignored** -- POSIX's byte count and inter-byte timer are
+// not implemented.
+#define VMIN   TTY_NCCS
+#define VTIME  (TTY_NCCS + 1)
+#define NCCS   (TTY_NCCS + 2)
 
 // c_lflag bits. The three the line discipline actually implements.
 #define ICANON TTY_ICANON

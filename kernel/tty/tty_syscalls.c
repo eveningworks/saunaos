@@ -98,6 +98,30 @@ int sys_tcsetattr(struct syscall_ctx *c) {
     return 0;
 }
 
+// The termios2 pair: the same, with MIN and TIME (abi/tty_abi.h).
+int sys_tcgetattr2(struct syscall_ctx *c) {
+    struct tty *t = fd_tty(c->pml4, (int)(int32_t)c->a0);
+    if (!t) { c->regs[14] = (uint64_t)(int64_t)-ENOTTY; return 0; }
+    struct tty_termios2 tio;
+    tty_get_termios2(t, &tio);
+    c->regs[14] = vmm_copy_to_user(c->pml4, c->a1, &tio, sizeof tio)
+                ? 0 : (uint64_t)(int64_t)-EFAULT;
+    return 0;
+}
+
+int sys_tcsetattr2(struct syscall_ctx *c) {
+    struct tty *t = fd_tty(c->pml4, (int)(int32_t)c->a0);
+    if (!t) { c->regs[14] = (uint64_t)(int64_t)-ENOTTY; return 0; }
+    struct tty_termios2 tio;
+    if (!vmm_copy_from_user(c->pml4, &tio, c->a1, sizeof tio)) {
+        c->regs[14] = (uint64_t)(int64_t)-EFAULT;
+        return 0;
+    }
+    tty_set_termios2(t, &tio);   // no privilege check: sys_tcsetattr() says why
+    c->regs[14] = 0;
+    return 0;
+}
+
 // fcntl(F_SETFL, O_NONBLOCK), and only that. Here rather than in
 // syscall_fd.c because the one thing that needs it is a terminal
 // emulator draining its child (see SYS_SET_NONBLOCK's ABI note) -- and

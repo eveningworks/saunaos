@@ -2311,6 +2311,15 @@ struct sys_statx {
 // not a ring; -ESRCH for a STOP or CLASSES from a non-holder.
 #define SYS_PMON 179
 
+// SYS_TCGETATTR2 / SYS_TCSETATTR2 -- RDI = an fd naming a terminal, RSI =
+// a `struct tty_termios2` (abi/tty_abi.h): SYS_TCGETATTR/SETATTR's
+// struct plus POSIX's VMIN and VTIME, Linux's TCGETS2/TCSETS2 shape.
+// 0 or -errno. A non-canonical read that finds nothing queued then
+// returns 0 at once or after the timeout instead of parking for a byte
+// -- what a full-screen program refreshing on a clock waits with.
+#define SYS_TCGETATTR2 180
+#define SYS_TCSETATTR2 181
+
 #define ACPI_EVAL_PATH_MAX 64
 #define ACPI_EVAL_ARGS_MAX 7     // ACPI's own limit on a method's arguments
 #define ACPI_EVAL_INTEGER  1     // `type`: the result was an Integer, in `value`

@@ -160,6 +160,8 @@ SYSCALL_ROW(SYS_TCGETSID, "tcgetsid", sys_tcgetsid, A_FD, A_END, A_END, R_DEC, P
 SYSCALL_ROW(SYS_OPEN_CTTY, "open_ctty", sys_open_ctty, A_END, A_END, A_END, R_DEC, PROMISE_TTY)
 SYSCALL_ROW(SYS_TCGETATTR, "tcgetattr", sys_tcgetattr, A_INT, A_HEX, A_END, R_DEC, PROMISE_STDIO)
 SYSCALL_ROW(SYS_TCSETATTR, "tcsetattr", sys_tcsetattr, A_INT, A_HEX, A_END, R_DEC, PROMISE_TTY)
+SYSCALL_ROW(SYS_TCGETATTR2, "tcgetattr2", sys_tcgetattr2, A_INT, A_HEX, A_END, R_DEC, PROMISE_STDIO)
+SYSCALL_ROW(SYS_TCSETATTR2, "tcsetattr2", sys_tcsetattr2, A_INT, A_HEX, A_END, R_DEC, PROMISE_TTY)
 SYSCALL_ROW(SYS_SET_NONBLOCK, "set_nonblock", sys_set_nonblock, A_INT, A_INT, A_END, R_DEC, PROMISE_STDIO)
 SYSCALL_ROW(SYS_TCGETWINSZ, "tcgetwinsz", sys_tcgetwinsz, A_INT, A_HEX, A_END, R_DEC, PROMISE_STDIO)
 SYSCALL_ROW(SYS_TCSETWINSZ, "tcsetwinsz", sys_tcsetwinsz, A_INT, A_HEX, A_END, R_DEC, PROMISE_TTY)

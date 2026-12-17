@@ -24,21 +24,15 @@
 // of every coloured line. doc emits styled text by default, which is
 // what made a byte count untenable rather than merely wrong.
 //
-// The terminal is put into RAW mode and put back before this returns --
-// a pager that left it raw hands the shell a prompt with no echo, which
-// looks exactly like a hung machine. `edit` does the same.
+// The terminal itself -- raw mode, the alternate screen, the size, the
+// keys -- is base/uscreen.h's, shared with `top`.
 #include "base/upager.h"
-#include "termkey.h"   // a terminal sends sequences, not private bytes
-#include "rt/sys.h"
+#include "base/uscreen.h"
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <keyboard.h>  // KEY_* -- specials arrive as these codes
 #include <unistd.h>
-#include "signal_abi.h" // SIGWINCH -- see g_resized
-
-// One escape sequence, or any short literal, to stdout.
-static void put(const char *s) { write(1, s, strlen(s)); }
 
 // An ANSI escape at `s` (`n` bytes left): its length, or 0 if there is
 // no escape here. Only CSI is recognised, which is all anything on this
@@ -95,23 +89,16 @@ struct pager {
     int         len;
     const int  *line;      // byte offset of each line
     int         lines;
-    char       *frame;
-    int         frame_cap;
     const char *label;
     int         truncated;
-    int         rows, cols;
+    struct uscreen *scr;
 };
 
 // Draws one screenful starting at line `top`, plus a status line.
-//
-// HOME, THEN PAINT, THEN ERASE WHAT IS LEFT -- a page REPLACES the one
-// before it. ESC[J at the END rather than ESC[2J at the start: erasing
-// first would blank the screen and then paint it, which flickers.
 static void draw(const struct pager *p, int top) {
-    put("\x1b[H");
-    int page = p->rows - 1;          // one row reserved for the status line
-    int used = 0;
-    int cap = p->frame_cap;
+    struct uscreen *s = p->scr;
+    uscreen_begin(s);
+    int page = s->rows - 1;          // one row reserved for the status line
 
     for (int i = 0; i < page; i++) {
         int ln = top + i;
@@ -119,22 +106,12 @@ static void draw(const struct pager *p, int top) {
             int start = p->line[ln];
             int end = (ln + 1 < p->lines) ? p->line[ln + 1] : p->len;
             if (end > start && p->text[end - 1] == '\n') end--;   // drop the newline
-
-            int n = upager_clip(p->text + start, end - start, p->cols);
-            if (used + n + 4 > cap) break;
-            for (int k = 0; k < n; k++) p->frame[used++] = p->text[start + k];
+            uscreen_add(s, p->text + start, upager_clip(p->text + start, end - start, s->cols));
         }
-        // **ERASE TO END OF LINE BEFORE THE NEWLINE.** A page paints
-        // over the one before it, and a line SHORTER than the one it
-        // replaces would otherwise leave that line's tail on screen --
-        // text from another part of the file, sitting past the end of
-        // the current one. It is also why two draws of the same page
-        // did not match: the leftovers depend on what was there before.
-        if (used + 4 > cap) break;
-        p->frame[used++] = '\x1b';
-        p->frame[used++] = '[';
-        p->frame[used++] = 'K';
-        p->frame[used++] = '\n';
+        // **ERASE TO END OF LINE BEFORE THE NEWLINE** (uscreen_eol()): a
+        // line SHORTER than the one it replaces would otherwise leave that
+        // line's tail on screen, and two draws of one page would differ.
+        uscreen_eol(s, 0);
     }
 
     int last = top + page;
@@ -157,28 +134,20 @@ static void draw(const struct pager *p, int top) {
              p->label, p->lines ? top + 1 : 0, last, p->lines, pct,
              p->truncated ? "  TRUNCATED" : "");
 
-    // A SOLID BAND, not a run of text. ESC[7m swaps foreground and
-    // background, and the line is PADDED WITH SPACES to the full width
-    // so the inversion covers the whole row -- a bar that stops where
-    // its text does reads as a label rather than as chrome. `edit`'s
-    // status bar is the same construction, which is the point: two
-    // full-screen programs here should not each invent one.
-    //
-    // Reverse video rather than a hardcoded grey: inverting uses
-    // whatever colours are in effect, so the bar stays legible if the
-    // console's theme changes.
-    int slen = (int)strlen(status);
-    if (slen > p->cols) slen = p->cols;    // never wrap: that costs a row
-    if (used + slen + 12 <= cap) {
-        const char *on = "\x1b[7m", *off = "\x1b[0m";
-        for (const char *e = on; *e; e++) p->frame[used++] = *e;
-        for (int k = 0; k < slen; k++) p->frame[used++] = status[k];
-        for (int k = slen; k < p->cols && used < cap - 6; k++) p->frame[used++] = ' ';
-        for (const char *e = off; *e; e++) p->frame[used++] = *e;
-    }
-
-    write(1, p->frame, (size_t)used);
-    put("\x1b[J");
+    // A SOLID BAND, not a run of text: reverse video PADDED WITH SPACES
+    // to the full width, so the inversion covers the whole row -- a bar
+    // that stops where its text does reads as a label rather than as
+    // chrome. `edit`'s status bar is the same construction. Reverse video
+    // rather than a hardcoded grey keeps it legible under any theme.
+    // One column short of the edge: the last row's last cell scrolls the
+    // console (uscreen_eol()).
+    int band = s->cols - 1, slen = (int)strlen(status);
+    if (slen > band) slen = band;
+    uscreen_puts(s, "\x1b[7m");
+    uscreen_add(s, status, slen);
+    for (int k = slen; k < band; k++) uscreen_add(s, " ", 1);
+    uscreen_puts(s, "\x1b[0m");
+    uscreen_flush(s);
 }
 
 // Write it all through, for a caller with nowhere to page to. This is
@@ -193,45 +162,6 @@ static int dump(const char *text, int len) {
     }
     return 0;
 }
-
-// THE SIZE COMES FROM THE TERMINAL THIS IS ON, not from the console.
-// sys_console_size() reports the PHYSICAL console -- so in a Terminal
-// window a pager sized its page to a screen it was not drawing on: too
-// many rows for the window and the wrong width. It looked like three
-// separate bugs and was one wrong question.
-//
-// Asked of the KEY descriptor rather than of fd 1, because that is the
-// one already established to be a terminal.
-int upager_term(int *rows, int *cols) {
-    int r = 0, c = 0;
-    int fd = sys_isatty(0) ? 0 : (sys_isatty(1) ? 1 : -1);
-    struct tty_winsize ws;
-    if (fd >= 0 && sys_tcgetwinsz(fd, &ws) == 0 && ws.rows > 1 && ws.cols > 1) {
-        r = ws.rows;
-        c = ws.cols;
-    } else if (fd >= 0) {
-        c = 80;
-        r = sys_console_size(&c);
-    }
-    if (r < 4) r = 24;      // too small to page in
-    if (c < 8) c = 80;
-    if (rows) *rows = r;
-    if (cols) *cols = c;
-    return fd;
-}
-
-// **THE WINDOW CHANGED SIZE.** The handler does nothing but say so --
-// the async-signal-safety rule, same as every other handler here: it may
-// not print, and it may not touch the page state the loop below is
-// halfway through.
-//
-// Without this the pager asked its terminal for a size ONCE, before the
-// loop, and then blocked in a read forever -- so `doc` and `less` in a
-// window that was resized went on drawing the old page at the old width
-// with no way to make them notice. It re-asks now.
-static volatile int g_resized;
-
-static void on_sigwinch(int sig) { (void)sig; g_resized = 1; }
 
 // Byte offset of each line, into `line` (capacity `cap`). Returns how
 // many there are. A trailing newline produces a final empty line index;
@@ -261,10 +191,9 @@ int upager_run_src(const char *text, int len, const char *label, int truncated,
     if (len <= 0) return 0;
     if (!label) label = "pager";
 
-    int rows, cols;
-    int key_fd = upager_term(&rows, &cols);
-    struct termkey_state keys = {0};   // the terminal decoder, per stream
-    if (key_fd < 0) return dump(text, len);
+    struct uscreen scr;
+    if (uscreen_open(&scr) < 0) return dump(text, len);
+    int rows = scr.rows, cols = scr.cols;
 
     // **RENDERED AT THE PAGER'S OWN WIDTH FIRST**, so a caller need not
     // measure the terminal itself and then hope the two agree.
@@ -275,61 +204,25 @@ int upager_run_src(const char *text, int len, const char *label, int truncated,
     }
 
     int nl = count_lines(text, len);
-    // Sized from the input and from the real terminal rather than from
-    // a ceiling, and freed before this returns. A frame row can be
-    // longer in BYTES than in columns (escapes cost bytes and no
-    // columns), so the allowance is generous and draw() still stops
-    // when the next row would not fit.
-    int   *line  = malloc((size_t)nl * sizeof(int));
-    int    fcap  = rows * (cols * 4 + 16) + 512;
-    char  *frame = malloc((size_t)fcap);
-    if (!line || !frame) {
-        free(line);
-        free(frame);
+    // Sized from the input and freed before this returns.
+    int *line = malloc((size_t)nl * sizeof(int));
+    if (!line) {
+        uscreen_close(&scr);
         return dump(text, len);   // no memory to page with: still deliver it
     }
 
     int lines = index_lines(text, len, line, nl);
     struct pager p = {
         .text = text, .len = len, .line = line, .lines = lines,
-        .frame = frame, .frame_cap = fcap, .label = label,
-        .truncated = truncated, .rows = rows, .cols = cols,
+        .label = label, .truncated = truncated, .scr = &scr,
     };
-
-    struct tty_termios saved;
-    int restore = sys_tcgetattr(key_fd, &saved) == 0;
-    if (restore) sys_tty_raw(key_fd);
-
-    // **NO SA_RESTART, AND THAT IS THE POINT.** With it the kernel
-    // rewinds the interrupted read and this loop never learns anything
-    // happened; the interruption IS the message. `sys_signal()` would
-    // set the flag, so the action is installed by hand.
-    struct k_sigaction winch = {
-        .handler  = (uint64_t)(uintptr_t)on_sigwinch,
-        .restorer = (uint64_t)(uintptr_t)__sigrestore,
-        .flags    = 0,
-    };
-    struct k_sigaction winch_saved;
-    int had_winch = sys_sigaction(SIGWINCH, &winch, &winch_saved) == 0;
-
-    // THE ALTERNATE SCREEN, so quitting leaves the terminal exactly as
-    // it was found. A terminal that does not implement it swallows the
-    // sequence, so this is safe everywhere.
-    put("\x1b[?1049h");
 
     int page = rows - 1;
     int top = 0;
     int last_top = -1;
     for (;;) {
-        if (g_resized) {
-            g_resized = 0;
-            // Re-ask, re-size, redraw. The frame buffer is grown when
-            // the new page needs more room and KEPT when that fails --
-            // draw() stops when the next row would not fit, so a failed
-            // realloc costs rows off the bottom rather than a overrun.
-            int nr = rows, nc = cols;
-            upager_term(&nr, &nc);
-
+        if (uscreen_resized(&scr)) {
+            int nc = scr.cols;
             // **THE TEXT IS RE-WRAPPED HERE, or not at all.** The pager
             // re-pages on its own -- new rows, new page, redraw -- but
             // the wrapping belongs to whoever RENDERED the text, at the
@@ -349,7 +242,8 @@ int upager_run_src(const char *text, int len, const char *label, int truncated,
                     int *bigger = (nnl > nl)
                         ? realloc(line, (size_t)nnl * sizeof(int)) : line;
                     if (bigger) {
-                        line = p.line = bigger;
+                        line = bigger;
+                        p.line = bigger;
                         if (nnl > nl) nl = nnl;
                         p.text = fresh;
                         p.len = n;
@@ -362,13 +256,8 @@ int upager_run_src(const char *text, int len, const char *label, int truncated,
                     }
                 }
             }
-
-            int need = nr * (nc * 4 + 16) + 512;            if (need > p.frame_cap) {
-                char *bigger = realloc(p.frame, (size_t)need);
-                if (bigger) { frame = p.frame = bigger; p.frame_cap = need; }
-            }
-            rows = p.rows = nr;
-            cols = p.cols = nc;
+            rows = scr.rows;
+            cols = scr.cols;
             page = rows - 1;
             if (page < 1) page = 1;
             // The bottom moved, so where the reader is may no longer be
@@ -383,20 +272,9 @@ int upager_run_src(const char *text, int len, const char *label, int truncated,
         }
         if (top != last_top) { draw(&p, top); last_top = top; }
 
-        // A BLOCKING read of one byte. A special key arrives as an ANSI
-        // sequence (api/termkey.h), reassembled below into the KEY_*
-        // the cases switch on.
-        unsigned char ch;
-        int64_t n = read(key_fd, &ch, 1);
-        // INTERRUPTED, NOT BROKEN: a resize lands here as EINTR, and
-        // treating it as the terminal going away would close the pager
-        // on every window drag.
-        if (n < 0 && sys_errno() == EINTR) continue;
-        if (n <= 0) break;   // the terminal went away -- do not spin on it
-        // DECODED: a special key is an ANSI sequence on a terminal, so
-        // reassemble it into the KEY_* the cases below switch on.
-        int k = termkey_feed(&keys, ch);
-        if (k == TERMKEY_MORE || k == TERMKEY_NONE) continue;
+        int k = uscreen_key(&scr, -1);
+        if (k == USCREEN_RESIZE) continue;
+        if (k < 0) break;   // the terminal went away -- do not spin on it
 
         int max_top = lines - page;
         if (max_top < 0) max_top = 0;
@@ -414,14 +292,8 @@ int upager_run_src(const char *text, int len, const char *label, int truncated,
         if (top < 0) top = 0;
     }
 
-    // PUT BACK on every way out, including the terminal disappearing --
-    // one place rather than one per break. The screen first, then the
-    // mode: leaving raw mode while still on the alternate screen would
-    // show the shell's echo on a screen about to be thrown away.
-    put("\x1b[?1049l");
-    if (had_winch) sys_sigaction(SIGWINCH, &winch_saved, 0);
-    if (restore) sys_tcsetattr(key_fd, &saved);
+    // PUT BACK on every way out, including the terminal disappearing.
+    uscreen_close(&scr);
     free(line);
-    free(frame);
     return 0;
 }

@@ -11,13 +11,47 @@
 #include "vmm.h"
 #include "pty.h"
 #include "tty.h"
+#include "clocksource.h"
 
 // Which address space holds the console claim, so tty_fd_process_gone()
 // can tell "this process is dying" from "some other process is". Keyed
 // by CR3 like the descriptor tables.
 static uint64_t g_console_owner_pml4;
 
-static int console_read(uint64_t *regs, uint64_t pml4, uint64_t buf_ptr, uint64_t len);
+static int console_read(uint64_t *regs, uint64_t pml4, uint64_t buf_ptr, uint64_t len,
+                        struct open_file *f);
+
+// A READ THAT FOUND NOTHING QUEUED, on a terminal whose MIN is 0
+// (tty_read_timing()): 1 means answer 0 now -- TIME 0, or its deadline
+// has passed; 0 means park, until `*wake_at` (0: no deadline, the
+// ordinary blocking read). The deadline lives in the description
+// (syscalls.h says why): the park ends in SYS_RETRY, and only the re-run
+// can tell a timeout from a wake that found nothing.
+static int timed_read_done(struct open_file *f, const struct tty *t, uint64_t *wake_at) {
+    unsigned vtime;
+    *wake_at = 0;
+    if (!f || !tty_read_timing(t, &vtime)) return 0;
+    if (!vtime) return 1;
+    uint64_t now = clocksource_now_ns(), span = (uint64_t)vtime * 100000000ull;
+    int tid = scheduler_current_pid();
+    // A deadline further off than a fresh wait is left from a read a
+    // signal interrupted under a longer TIME: start again rather than
+    // wait past what this read asked for.
+    if (!f->read_deadline_ns || f->read_deadline_tid != tid || f->read_deadline_ns > now + span) {
+        f->read_deadline_ns = now + span;
+        f->read_deadline_tid = tid;
+    } else if (now >= f->read_deadline_ns) {
+        f->read_deadline_ns = 0;
+        return 1;
+    }
+    *wake_at = f->read_deadline_ns;
+    return 0;
+}
+
+// The read is answered: the next one starts its own wait.
+static void timed_read_end(struct open_file *f) {
+    if (f && f->read_deadline_tid == scheduler_current_pid()) f->read_deadline_ns = 0;
+}
 
 // --- pseudo-terminals ------------------------------------------------
 //
@@ -84,7 +118,7 @@ static int tty_fd_read(struct syscall_ctx *c, struct open_file *f,
     // terminal existed, as its writes do (tty_fd_write()), so a shell
     // `sh spawn` started keeps working on the keyboard.
     if (f->ops == &tty_fd_ops && tty_desc_hung_up(f)) {
-        if (tty_hangup_to_console(t)) return console_read(regs, pml4, buf_ptr, len);
+        if (tty_hangup_to_console(t)) return console_read(regs, pml4, buf_ptr, len, f);
         regs[14] = 0;   // Linux's read of a hung-up terminal: end of file
         return 0;
     }
@@ -107,7 +141,7 @@ static int tty_fd_read(struct syscall_ctx *c, struct open_file *f,
     if (f->ops == &tty_fd_ops && tty_desc_hung_up(f)) {
         scheduler_preempt_enable();
         fd_bounce_free(kbuf);
-        if (tty_hangup_to_console(t)) return console_read(regs, pml4, buf_ptr, len);
+        if (tty_hangup_to_console(t)) return console_read(regs, pml4, buf_ptr, len, f);
         regs[14] = 0;
         return 0;
     }
@@ -136,11 +170,13 @@ static int tty_fd_read(struct syscall_ctx *c, struct open_file *f,
         regs[14] = (uint64_t)(int64_t)-EFAULT;
     } else if (n) {
         regs[14] = (uint64_t)n;
+        timed_read_end(f);
     } else if (tty_eof_pending(t)) {
         // Ctrl-D on an empty line. A zero-length read, which is what END
         // OF INPUT means to a program -- and the only reason `cat` with
         // no arguments can ever finish.
         regs[14] = 0;
+        timed_read_end(f);
     } else if (nonblock && !tty_desc_hung_up(f)) {
         regs[14] = (uint64_t)(int64_t)-EAGAIN;
     } else if (tty_desc_hung_up(f)) {
@@ -150,13 +186,20 @@ static int tty_fd_read(struct syscall_ctx *c, struct open_file *f,
         // can be closed, and a shell inside it has to be told rather
         // than parked forever on a master that will never write again.
         regs[14] = 0;
-    } else if (!scheduler_block_current(regs, tty_wait_chan(t), SCHED_WAIT_KEY)) {
-        // Nowhere to park: the legacy `run` loader has no slot. A pty
-        // slave says EOF; the serial terminal says "not yet", as the
-        // console does, because its input is still coming.
-        regs[14] = f->ops == &tty_fd_ops ? (uint64_t)SYS_RETRY : 0;
+        timed_read_end(f);
     } else {
-        blocked = 1;
+        uint64_t wake_at;
+        if (timed_read_done(f, t, &wake_at)) {
+            regs[14] = 0;   // MIN 0: nothing came in TIME, POSIX's 0
+        } else if (!scheduler_block_current_until(regs, tty_wait_chan(t), SCHED_WAIT_KEY,
+                                                  wake_at)) {
+            // Nowhere to park: the legacy `run` loader has no slot. A pty
+            // slave says EOF; the serial terminal says "not yet", as the
+            // console does, because its input is still coming.
+            regs[14] = f->ops == &tty_fd_ops ? (uint64_t)SYS_RETRY : 0;
+        } else {
+            blocked = 1;
+        }
     }
     scheduler_preempt_enable();
     fd_bounce_free(kbuf);
@@ -278,7 +321,8 @@ static int tty_fd_write(struct syscall_ctx *c, struct open_file *f,
 //   - No per-terminal queue. There is ONE console, so the first ring-3
 //     reader claims it (keyboard.h) and the kernel shell stands down
 //     until that process dies.
-static int console_read(uint64_t *regs, uint64_t pml4, uint64_t buf_ptr, uint64_t len) {
+static int console_read(uint64_t *regs, uint64_t pml4, uint64_t buf_ptr, uint64_t len,
+                        struct open_file *f) {
     if (len == 0) { regs[14] = 0; return 0; }
     scheduler_wait_arm(tty_wait_chan(tty_console()));   // before either test below
 
@@ -356,8 +400,12 @@ static int console_read(uint64_t *regs, uint64_t pml4, uint64_t buf_ptr, uint64_
 
     if (got == 0) {
         // Nothing queued. Park rather than report EOF: a console has no
-        // end of file, and 0 would tell a shell its input had closed.
-        if (scheduler_block_current(regs, tty_wait_chan(tty_console()), SCHED_WAIT_KEY)) return 1;
+        // end of file, and 0 would tell a shell its input had closed --
+        // unless the reader asked for exactly that (MIN 0, its TIME up).
+        uint64_t wake_at;
+        if (timed_read_done(f, tty_console(), &wake_at)) { regs[14] = 0; return 0; }
+        if (scheduler_block_current_until(regs, tty_wait_chan(tty_console()), SCHED_WAIT_KEY,
+                                          wake_at)) return 1;
         // Nowhere to park -- kernel code, or the legacy loader's single
         // slot. Answer "nothing yet" the only way a non-blocking caller
         // can be answered, rather than lying about end of input.
@@ -370,6 +418,7 @@ static int console_read(uint64_t *regs, uint64_t pml4, uint64_t buf_ptr, uint64_
         regs[14] = (uint64_t)(int64_t)-EFAULT;
     } else {
         regs[14] = got;
+        timed_read_end(f);
     }
     return 0;
 }
@@ -408,8 +457,7 @@ static int console_fd_write(struct syscall_ctx *c, struct open_file *f,
 
 static int console_fd_read(struct syscall_ctx *c, struct open_file *f,
                            uint64_t buf_ptr, uint64_t len) {
-    (void)f;
-    return console_read(c->regs, c->pml4, buf_ptr, len);
+    return console_read(c->regs, c->pml4, buf_ptr, len, f);
 }
 
 static struct tty *console_fd_tty(struct open_file *f) { (void)f; return tty_console(); }

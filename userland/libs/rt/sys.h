@@ -862,6 +862,11 @@ int sys_tcgetsid(int fd);
 // too, but asks pledge's rpath for it; this asks tty).
 int sys_open_ctty(void);
 int sys_tcsetattr(int fd, const struct tty_termios *tio);
+// The same with POSIX's MIN and TIME (tty_termios2): a non-canonical read
+// that finds nothing returns 0 at once or after TIME tenths of a second.
+// The old pair above puts back MIN 1, TIME 0 (abi/tty_abi.h).
+int sys_tcgetattr2(int fd, struct tty_termios2 *tio);
+int sys_tcsetattr2(int fd, const struct tty_termios2 *tio);
 
 // Is this fd a TERMINAL? What `--color=auto` and every "am I
 // interactive?" decision is made of.

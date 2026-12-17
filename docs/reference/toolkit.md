@@ -125,6 +125,7 @@
 | `urename.h` | RENAMING MANY FILES AT ONCE: the new names a rule gives a set of names, and whether the set can be renamed as planned -- Dolphin's "Rename items", Thunar's Bulk Rename, PowerToys' PowerRename. |
 | `urgn.h` | A GROWABLE REGION: any number of disjoint rectangles, with the set operations Windows' GDI regions have -- intersect, union, subtract, xor -- and offset, equality, containment. |
 | `usaver.h` | Where the savers are. |
+| `uscreen.h` | A full-screen terminal program's screen and keys: raw mode, the alternate screen, the window's size and its changes, a key read that may time out, and the frame a repaint is built in -- what curses... |
 | `uself.h` | THE RUNNING PROGRAM'S OWN PATH -- Linux's /proc/self/exe, Windows' GetModuleFileName(NULL): the full path this process was spawned or exec'd from, as the KERNEL recorded it (QUERY_PROCPATH), never... |
 | `usetting.h` | One setting, by qualified name, for a ring-3 program: the GET and SET halves of `SYS_SETTING` with the message built here rather than in every caller. |
 | `usetting_decl.h` | WHERE A SETTING'S DECLARATION AND TEXT ARE READ FROM: one file per area, a `[section]` per setting, in two layers -- |

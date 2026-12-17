@@ -1645,6 +1645,16 @@ int sys_tcsetattr(int fd, const struct tty_termios *tio) {
                              (uint64_t)(uintptr_t)tio));
 }
 
+int sys_tcgetattr2(int fd, struct tty_termios2 *tio) {
+    return (int)err(syscall2(SYS_TCGETATTR2, (uint64_t)(int64_t)fd,
+                             (uint64_t)(uintptr_t)tio));
+}
+
+int sys_tcsetattr2(int fd, const struct tty_termios2 *tio) {
+    return (int)err(syscall2(SYS_TCSETATTR2, (uint64_t)(int64_t)fd,
+                             (uint64_t)(uintptr_t)tio));
+}
+
 // Raw mode, in one call, because every shell here wants exactly this and
 // three copies of the same four lines is how they drift. ICANON and ECHO
 // off, ISIG left ON: a shell still wants Ctrl-C to interrupt its jobs --

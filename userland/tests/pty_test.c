@@ -100,6 +100,36 @@ int main(void) {
     if (sys_read(master, buf, sizeof buf) != -1 || sys_errno() != EAGAIN) return 35;
     if (sys_set_nonblock(master, 0) < 0) return 36;
 
+    // --- 3b. MIN and TIME: a read that times out ---------------------
+    //
+    // What `top` waits with: MIN 0 returns 0 at once (TIME 0) or after
+    // TIME tenths of a second, and a byte that is there comes back at
+    // once. TWO timed reads in a row, because the deadline is stored
+    // across the park (tty_fd.c): one left behind would end the second
+    // read at once.
+    {
+        struct tty_termios2 t2;
+        if (sys_tcgetattr2(slave, &t2) < 0) return 37;
+        if (t2.vmin != 1 || t2.vtime != 0) return 38;   // the classic read
+        t2.vmin = 0;
+        t2.vtime = 0;
+        if (sys_tcsetattr2(slave, &t2) < 0) return 39;
+        if (sys_read(slave, buf, sizeof buf) != 0) return 40;   // a poll
+        t2.vtime = 3;
+        if (sys_tcsetattr2(slave, &t2) < 0) return 41;
+        for (int round = 0; round < 2; round++) {
+            uint64_t t0 = sys_monotonic_ns();
+            if (sys_read(slave, buf, sizeof buf) != 0) return 42;
+            uint64_t took = sys_monotonic_ns() - t0;
+            if (took < 250000000ULL || took > 5000000000ULL) return 43;
+        }
+        if (sys_write(master, "y", 1) != 1) return 44;
+        if (sys_read(slave, buf, sizeof buf) != 1 || buf[0] != 'y') return 45;
+        // The old call cannot name MIN and TIME: it puts back the classic read.
+        if (sys_tty_raw(slave) < 0) return 46;
+        if (sys_tcgetattr2(slave, &t2) < 0 || t2.vmin != 1 || t2.vtime != 0) return 47;
+    }
+
     // --- 4. output flows the other way -------------------------------
     if (sys_write(slave, "out", 3) != 3) return 14;
     n = drain(master, buf, sizeof buf);

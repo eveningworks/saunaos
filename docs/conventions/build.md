@@ -182,9 +182,8 @@ this the obvious way), not from how much history it accumulated.
   want a second real caller, and tolibc aims to be COMPLETE, because its
   audience is code that has not been written yet. What is absent is
   absent for a stated reason (`fork` -- the process model is
-  posix_spawn-shaped; `VMIN`/`VTIME` -- a non-canonical read is
-  always VMIN=1; `select`/`poll`, locales and threads -- deliberately
-  not pursued), never for lack of a caller.
+  posix_spawn-shaped; `select`/`poll`, locales and threads --
+  deliberately not pursued), never for lack of a caller.
 - **A SHARED LIBRARY TAKES NO NEW `sys_*` CALL FROM THE PROGRAM -- IT
   USES `sys_call()`.** The runtime (`userland/libs/rt/`) is linked into
   every program, and `libc.so` and the other `/lib` libraries find their
@@ -235,8 +234,9 @@ this the obvious way), not from how much history it accumulated.
   `struct k_sigaction`** and POSIX's is a different structure converted
   at the call, the split glibc makes for the same reason. **A request
   that cannot be honoured is REFUSED, not ignored** -- `VMIN`/`VTIME`
-  are left undefined rather than accepted and dropped, which is the same
-  reject-rather-than-guess rule `kernel/lib`'s parsers follow. A refusal
+  were left undefined rather than accepted and dropped, the same
+  reject-rather-than-guess rule `kernel/lib`'s parsers follow, until the
+  kernel could time a read (`SYS_TCSETATTR2`, 2026-12-17). A refusal
   lasts only until the kernel can honour the request: a non-empty
   `sa_mask` was `EINVAL` until the kernel blocked it at delivery
   (2026-12-01), and dash -- which fills it and ignores the error -- ran

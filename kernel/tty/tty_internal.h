@@ -39,6 +39,9 @@ struct tty {
     void *drv_data;
 
     struct tty_termios tio;
+    // POSIX's MIN and TIME (abi/tty_abi.h's tty_termios2): 1 and 0, the
+    // blocking raw read, unless SYS_TCSETATTR2 said otherwise.
+    uint8_t vmin, vtime;
     struct tty_winsize ws; // only consulted when the driver has no winsize hook
 
     // The process that claimed it, kept for reporting (QUERY_TTYS) and

@@ -351,6 +351,10 @@ them by title.
 
 ## Tracks -- no dependency on the phases above
 
+### Command-line tools
+
+- [x] `top`: a live full-screen process view -- what `ps` and `pmon` show once, refreshed in place
+
 ### SIMD & the FPU
 
 - [x] ~~Hardware floating point / SSE for ring-3 processes~~ done

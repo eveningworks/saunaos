@@ -529,7 +529,7 @@ KTEST("tty", "every terminal has its own wait channel, and tty0 cannot be destro
 // /tests/pty_test, driven below by its exit code.
 
 #define PTY_TEST_PATH "/tests/pty_test"
-#define PTY_TIMEOUT_TICKS 600 // 6s at 100Hz; the child it spawns spins
+#define PTY_TIMEOUT_TICKS 1000 // 10s at 100Hz; the child it spawns spins, and two reads time out
 
 KTEST("tty", "a pty is a terminal, with both ends counted separately") {
     int idx = pty_create();
