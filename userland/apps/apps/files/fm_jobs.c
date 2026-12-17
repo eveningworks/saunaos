@@ -225,7 +225,7 @@ static int stage_take(void) {
         stage_free(&g_stage);
         return STAGE_DROPPED;
     }
-    // A VIEW IS NOT A FOLDER: "recent:/", "quick:/" or a search's results
+    // A VIEW IS NOT A FOLDER: "recent:/" or a search's results
     // as a destination would reach the engine as a RELATIVE path and make
     // a file called "recent:" in the working directory.
     if ((g_stage.op == CMD_COPY || g_stage.op == CMD_MOVE || g_stage.op == CMD_EXTRACT) &&

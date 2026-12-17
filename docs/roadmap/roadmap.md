@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 11 | 2 |
 | [Storage](#storage) | 95 | 87 |
-| [The GUI](#the-gui) | 257 | 395 |
+| [The GUI](#the-gui) | 258 | 396 |
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 57 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 48 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **687** | **1123** |
+| **Total** | **688** | **1124** |
 <!-- END at-a-glance -->
 
 
@@ -634,12 +634,15 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 ### File Manager redesign
 
-**Needs:** nothing. Picked 2026-12-17 from mockups (B, one bar; C's Home page next).
+**Needs:** nothing. Picked 2026-12-17 from mockups (B, one bar; then H2, Home is the folder).
 
-**Status (2026-12-17; `files:`):** last shipped: stage 1 (one bar, the floating selection bar, full-height places with Drives, no status bar) and its polish (a Home chip, the selection's size in the pill, capsule fields, one-hairline dividers, a constant sidebar, captions wrapped at name breaks). Next: stage 2, the Home page.
+**Status (2026-12-17; `files:`):** last shipped: stage 2, the home folder drawn as a page (H2: folders as tiles with counts, recent files, then its files as the grid; `ui/uui_sectionpage.h` as the listing's head) and Quick access removed -- Home has one meaning. Next: F1, the Open/Save dialog in the File Manager's language.
 
-- [ ] Stage 2: a Home page in Quick access's place -- pins, recent files and drives as cards (mockup C); Open in goes there
+- [ ] F1: the Open/Save dialog (`ui/uui_filedialog.c`) in the File Manager's language -- one bar, the places column, the page at ~
+- [ ] A tile as a drop target and with a folder's right-click menu on the home page
 - [ ] The selection bar in Image Viewer's strip and Paint's layers -- `uui_selbar` is generic; the File Manager is its one caller
+
+*1 done -- [roadmap-done.md](roadmap-done.md#file-manager-redesign)*
 
 ### Desktop productivity apps
 **Needs:** Runtime + interop (allocator, file I/O), A layout engine for the GUI (layout) and Runtime font loading & text metrics (fonts).

@@ -18,16 +18,18 @@ struct pin { char *entry; char label[UPINS_LABEL]; };   // entry: heap
 static char g_dev[UPINS_DEV_MAX][64];
 static int g_ndev;
 
-// "Home" is a plain path, the person's home -- the third entry.
+// "Home" is a plain path, the person's home -- the first entry. A file
+// still naming "quick:/" (Quick access, gone 2026-12-17) has that line
+// skipped as no entry, and dropped at the next rewrite.
 static const char *const DEFAULT_ENTRIES[] = {
-    "quick:/", "recent:/", 0, "udir:desktop", "udir:documents", "udir:music",
+    0, "recent:/", "udir:desktop", "udir:documents", "udir:music",
     "udir:pictures", "udir:videos", "udir:downloads", "trash:/",
 };
 #define N_DEFAULTS ((int)(sizeof DEFAULT_ENTRIES / sizeof DEFAULT_ENTRIES[0]))
 #define DEFAULTS(i) (DEFAULT_ENTRIES[i] ? DEFAULT_ENTRIES[i] : udir_home())
 
 static int is_entry(const char *s) {
-    return s[0] == '/' || !strcmp(s, "recent:/") || !strcmp(s, "trash:/") || !strcmp(s, "quick:/") ||
+    return s[0] == '/' || !strcmp(s, "recent:/") || !strcmp(s, "trash:/") ||
            !strncmp(s, "udir:", 5);
 }
 
@@ -110,7 +112,6 @@ static const char *target(const char *entry, const char **name, const char **ico
     const char *ic = "folder", *nm = 0, *path = entry;
     *virt = 0;
     if (!strcmp(entry, "recent:/"))     { nm = "Recent";       ic = "place-recent"; *virt = 1; }
-    else if (!strcmp(entry, "quick:/")) { nm = "Quick access"; ic = "place-quick";  *virt = 1; }
     else if (!strcmp(entry, "trash:/")) { nm = "Recycle Bin";  ic = "place-trash";  *virt = 1; }
     else if (!strncmp(entry, "udir:", 5)) {
         enum udir d = UDIR_COUNT;
@@ -228,7 +229,6 @@ int upins_set_label(const char *entry, const char *label) {
     // Its default name is no name of its own.
     const char *b = k_path_basename(target(e, 0, 0, &virt));
     strlcpy(def, !strcmp(e, "recent:/") ? "Recent" : !strcmp(e, "trash:/") ? "Recycle Bin"
-                 : !strcmp(e, "quick:/") ? "Quick access"
                  : !strcmp(e, udir_home()) ? "Home" : b, sizeof def);
     if (!strncmp(e, "udir:", 5))
         for (int k = 0; k < UDIR_COUNT; k++)

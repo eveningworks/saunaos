@@ -724,6 +724,10 @@ them by title.
 - [x] ~~Clipboard keys and a right-click edit menu in every text field~~ DONE 2026-10-09 -- `edit_target`, one menu per process
 - [x] ~~A clipboard per session, not per machine: clipboardd per login, as fontd~~ DONE 2026-11-28 -- `SHM_USER`, wiped at sign-out
 
+### File Manager redesign
+
+- [x] Stage 2: the home folder drawn as a page (H2), Quick access removed -- built 2026-12-17
+
 ### Desktop productivity apps
 
 - [x] ~~Real RING-3 filesystem API surface (list/stat/create/delete/seek)~~ done -- every one of those is a syscall now

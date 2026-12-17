@@ -71,7 +71,7 @@ static char *described(const struct ulist_entry **ent) {
     // the bin, not "trash:/" joined with its name.
     if (e && in_archive(fv)) return 0;   // a member has no path to read facts from
     if (e) return uui_fileview_selected_path(fv);
-    if (in_bin(fv) || in_search(fv) || in_archive(fv) || in_recent(fv) || in_quick(fv)) return 0;   // a virtual folder is nothing to describe
+    if (in_bin(fv) || in_search(fv) || in_archive(fv) || in_recent(fv)) return 0;   // a virtual folder is nothing to describe
     return strdup(dir);
 }
 
@@ -230,7 +230,7 @@ static void draw_marked(struct ugfx_surface *s, uint32_t bg) {
     const char *inner;
     char *archive = arc_split(uui_fileview_dir(fv), &inner);
     const char *where = in_bin(fv) ? "Recycle Bin" : in_search(fv) ? "Search results"
-                      : in_recent(fv) ? "Recent" : in_quick(fv) ? "Quick access"
+                      : in_recent(fv) ? "Recent"
                       : archive ? k_path_basename(archive) : uui_fileview_dir(fv);
     ugfx_draw_string_elided(s, bx + kw, y, bw - kw, where, UTHEME_TEXT, bg);
     free(archive);

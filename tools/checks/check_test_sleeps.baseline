@@ -59,7 +59,6 @@
 10 tools/tests/sweep/fm_network_test.py
 5 tools/tests/gui/fm_places_menu_test.py
 4 tools/tests/gui/fm_progress_test.py
-3 tools/tests/gui/fm_quick_test.py
 3 tools/tests/gui/fm_search_filter_test.py
 3 tools/tests/gui/fm_thumb_drag_test.py
 4 tools/tests/gui/focus_state_test.py

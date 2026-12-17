@@ -860,9 +860,12 @@ mouse wheel, which 3.1 never had, scrolls lists, drop-downs and
 documents.
 
 **The File Manager** opens in Home, in large icons with thumbnails
-(Options: Home, Last folder or System), with **Quick access** -- pinned
-folders, recently opened files and the drives in three bands -- first in
-its Places column, which runs the window's full height with the
+(Options: Home, Last folder or System). **The home folder is drawn as a
+page**: its title, its folders as tiles saying how much each holds, the
+files opened lately, then the files kept in it as the ordinary grid --
+arrows and Tab walk tiles, rows and files, and the list half of the switch
+(or two panes, or a search) shows the plain listing. Home is first in its
+Places column, which runs the window's full height with the
 **Drives** under it, System's free space and a usage bar under its name.
 **One bar** over the listing holds Back and Forward, the path (from a Home
 chip under the home folder, its item count at the right end), a search

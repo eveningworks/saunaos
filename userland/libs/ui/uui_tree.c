@@ -540,8 +540,8 @@ void uui_tree_draw(struct ugfx_surface *s, const struct uui_tree *t) {
                 ugfx_blit_alpha(s, hx, hy + (ugfx_char_h() - ic->h) / 2, ic->w, ic->h, ic->px, ic->w);
                 hx += ic->w + 6;
             }
-            ugfx_draw_string_clipped(s, hx, hy, t->x + t->w - bar - UUI_TREE_PAD_X - hx, nd->label,
-                                      muted, bg);
+            ugfx_draw_string_elided(s, hx, hy, t->x + t->w - bar - UUI_TREE_PAD_X - hx, nd->label,
+                                    muted, bg);
             ugfx_set_font(was);
             continue;
         }
@@ -667,13 +667,12 @@ void uui_tree_draw(struct ugfx_surface *s, const struct uui_tree *t) {
                 right -= 6;
             }
         }
-        // CLIPPED, always: a label longer than the pane must not run
-        // into the page beside it. gfx_draw_string does not clip, and
-        // that has caused the identical overlap bug twice already.
+        // ELIDED, always: a label longer than the pane must not run into
+        // the page beside it, and one cut short says so with the mark.
         int avail = right - tx;
         if (avail > 0)
-            ugfx_draw_string_clipped(s, tx, ty, avail, nd->label,
-                                      node == t->drag_node ? muted : selected ? sel_fg : fg, row_bg);
+            ugfx_draw_string_elided(s, tx, ty, avail, nd->label,
+                                    node == t->drag_node ? muted : selected ? sel_fg : fg, row_bg);
         // The filter's matching run, marked over the label in the colour
         // Notepad marks a find hit in.
         int at = t->filter[0] ? find_ci(nd->label, t->filter) : -1;

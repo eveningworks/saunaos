@@ -143,6 +143,11 @@ LIBC_OWN = ["userland/libs/libc/stat.c", "userland/libs/libc/time.c", "userland/
 # Each control: (source, before, after, cases that must go red). The edit
 # is applied to a COPY; the checked-in file is never touched.
 CONTROLS = [
+    # The grid not moved down under a page over it: the first files drawn under the tiles.
+    ("userland/libs/ui/uui_fileview.c",
+     "    g.origin_y = fv->table.y + ic_pad() - ic_eff_scroll(fv) + ic_head_h(fv);",
+     "    g.origin_y = fv->table.y + ic_pad() - ic_eff_scroll(fv);",
+     ["sectionpage"]),
     # A quick toggle's title given the chevron's room too: a long title runs over the split.
     ("userland/libs/ui/uui_capsule.c",
      "    int room = (cw ? cx : p->x + p->w - p->h / 3) - tx - 4;",

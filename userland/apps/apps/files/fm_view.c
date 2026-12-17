@@ -411,6 +411,7 @@ void log_layout(void) {
     }
     const char *sel = uui_fileview_selected_name(active());
     uapp_logf_layout("files: layout active %d\n", g_active);
+    home_log();   // the home page's tiles and rows, early: a test aims at them
     // EARLY in the block, before the tree's per-row lines: an overflow
     // drops what comes LAST, and these are what a drag test reads.
     // A drag in flight: its size and copy bit, and each pane's drop

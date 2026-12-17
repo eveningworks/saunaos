@@ -40,7 +40,7 @@ this the obvious way), not from how much history it accumulated.
 ---
 
 - **`gui_regress.py --only NAME` MATCHES BY PREFIX, SO READ THE TABLE, NOT THE FOOTER.**
-  `--only quick` runs `quick` AND `fmquick`; the closing "N tool(s) not
+  `--only fm` runs every `fm*` tool; the closing "N tool(s) not
   run, their inputs unchanged" counts every matched tool, so it can be
   another tool's while yours ran -- a "cached" verdict for `quick` was
   once filed as a cache bug that way (2026-12-15). The summary table

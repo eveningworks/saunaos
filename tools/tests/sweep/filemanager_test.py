@@ -74,7 +74,7 @@ DST = "/fmdest"
 FILES_CONF = "/home/user/.config/files.conf"
 # /home/user/.config/places.conf as a fresh machine writes it (base/upins.c's defaults),
 # then `pins`: a file without the defaults has none.
-PLACES_DEFAULTS = ["quick:/", "recent:/", "/home/user", "udir:desktop", "udir:documents", "udir:music",
+PLACES_DEFAULTS = ["/home/user", "recent:/", "udir:desktop", "udir:documents", "udir:music",
                    "udir:pictures", "udir:videos", "udir:downloads", "trash:/"]
 
 
@@ -219,6 +219,9 @@ class Layout:
         self.treerow = {}     # visible tree row -> the node's path
         self.drag = None      # (in flight, count, copy) -- a drag session
         self.drop = None      # (pane0 drop row, pane1 drop row, tree node PATH or "-")
+        self.home = None      # the home page: (on, tiles, recent rows, selected item or -1, height)
+        self.hometile = {}    # tile i -> (rect [x, y, w, h], count or -1 while counting, name)
+        self.homerow = {}     # recent row i -> (rect, 0, name)
         self.active = None
         self.selected = None
         self.modal = None
@@ -377,6 +380,11 @@ class Layout:
             self.searchcap = ([int(v) for v in p[1:5]], " ".join(p[5:]))
         elif p[0] == "selbar.text":
             self.selbar["text"] = " ".join(p[1:])
+        elif p[0] == "home" and len(p) >= 6:
+            self.home = tuple(int(v) for v in p[1:6])
+        elif p[0] in ("hometile", "homerow") and len(p) >= 8:
+            (self.hometile if p[0] == "hometile" else self.homerow)[int(p[1])] = (
+                [int(v) for v in p[2:6]], int(p[6]), " ".join(p[7:]))
         elif p[0] == "places.row" and len(p) >= 6:
             self.placerows[int(p[1])] = [int(v) for v in p[2:6]]
         elif p[0] == "places.selected" and len(p) >= 2:

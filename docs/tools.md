@@ -185,11 +185,11 @@ Full entries: [`docs/tools/tests-gui.md`](tools/tests-gui.md).
 - `fm_conflict_test.py` -- The File Manager's Replace-or-skip card (ui/uui_compare.h): two files of
 - `fm_group_test.py` -- The File Manager's View > Group by: the details view in bands under
 - `fm_hidden_test.py` -- The File Manager's hidden files, from the keyboard and the menu,
+- `fm_home_test.py` -- The home folder drawn as a page (fm_home.c over ui/uui_sectionpage.h),
 - `fm_longname_test.py` -- A file name longer than 63 bytes in the File Manager (SYS_GETDENTS,
 - `fm_places_menu_test.py` -- The File Manager's left pane menus (userland/apps/apps/files/fm_places.c) and the
 - `fm_polish_test.py` -- The File Manager's one bar, polished: what each fix changed, asserted from the
 - `fm_progress_test.py` -- The File Manager's Operations panel (ui/uui_transfers.h over fm_jobs.c):
-- `fm_quick_test.py` -- Quick access, the File Manager's start page (fm_quick.c): the
 - `fm_search_filter_test.py` -- The File Manager's search filters (base/ufind.h): the strip's type,
 - `fm_selbar_test.py` -- The File Manager's selection bar (ui/uui_selbar.h) end to end, asserted from the
 - `fm_thumb_drag_test.py` -- The File Manager's icon view: dragging the scrollbar's thumb after

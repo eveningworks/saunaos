@@ -86,9 +86,9 @@ def run(dbg, qmp, res):
 
     # 3.
     goto("/home/user")
-    w = tabs(lambda w: labels(w) == ["usr", "user"])
+    w = tabs(lambda w: labels(w) == ["usr", "Home"])
     res.check("a tab's label follows its folder, and the other tab's does not",
-              labels(w) == ["usr", "user"], f"tabs={labels(w)}")
+              labels(w) == ["usr", "Home"], f"tabs={labels(w)}")
 
     # 4. Back in tab 0 must reach ITS wallpapers; a history shared with tab
     #    1 ([/usr, /home/user]) would step from /usr to /usr and stay.

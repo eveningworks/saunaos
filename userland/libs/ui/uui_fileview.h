@@ -175,6 +175,19 @@ struct uui_fileview {
     // come clear of it. Both views: the grid by pixel, details by rows.
     int tail_px;
 
+    // A PAGE OVER THE GRID (ui/uui_sectionpage.h), icons mode only: its
+    // sections drawn above the first cell and scrolled with the grid, the
+    // keys and the pointer walking from its items into the cells and back.
+    // The page's selection and the listing's are one: selecting an item
+    // lets go of the rows, and a row selected or marked hides the item's.
+    // NULL (the default): none. The caller's; set it, then reload.
+    struct uui_sectionpage *head;
+    // THE ROWS WERE RE-READ -- a reload, set_dir() or up(): the moment a
+    // caller whose filter kept something aside takes it. Optional; `ctx`.
+    void (*on_listed)(void *ctx);
+    // A hover's damage (the damage op), page and cells alike. OWNED.
+    int dmg_x0, dmg_y0, dmg_x1, dmg_y1, dmg_all;
+
     // A directory just entered starts with NOTHING selected -- Explorer's
     // and Dolphin's -- rather than on its first row, a commander's cursor
     // (0, the default). An arrow key or a click picks a row; Up still
@@ -489,6 +502,13 @@ void uui_fileview_finish_rename(struct uui_fileview *fv);
 // A committed rename, once: 1 with the old and new NAMES (not paths),
 // each the caller's to free().
 int  uui_fileview_take_rename(struct uui_fileview *fv, char **from, char **to);
+
+// The `head` page's item (sec, item) opened, as a cell is: a folder is
+// entered, a file reported to `on_open`. 1 when anything happened.
+int  uui_fileview_head_activate(struct uui_fileview *fv, int sec, int item);
+// The `head` page's origin, in the view's coordinates now (it scrolls), and
+// the width it is laid out at; 0 when there is no page.
+int  uui_fileview_head_origin(const struct uui_fileview *fv, int *x, int *y, int *w);
 
 // Rows currently shown, INCLUDING ".." -- the table's row count.
 int  uui_fileview_row_count(const struct uui_fileview *fv);

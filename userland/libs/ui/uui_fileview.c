@@ -24,6 +24,7 @@
 #include "media/uclip.h"     // the drag slot -- a drag that leaves the window
 #include "ui/uui_route.h" // UUI_NOWHERE -- a drag_over's leave
 #include "base/udclick.h"   // the double-click time
+#include "ui/uui_sectionpage.h" // the head: a page over the grid
 
 // Column indices in DETAILS mode. LIST mode declares only the first.
 // Dolphin's order, and chosen for how it NARROWS: a pane too narrow for
@@ -104,6 +105,7 @@ static int fv_set_str(char **field, const char *s) {
 }
 
 static void ic_reveal(struct uui_fileview *fv); // icons mode, below
+static void fv_head_drop(struct uui_fileview *fv);
 static void fv_details_cols(struct uui_fileview *fv);
 static void fv_apply_groups(struct uui_fileview *fv);
 static void ic_clamp(struct uui_fileview *fv);   // ...and its range check
@@ -919,8 +921,11 @@ int uui_fileview_reload(struct uui_fileview *fv) {
     // volume. It only ever bit the icons view because it is the only
     // mode this line ran in, which is why /bin -- no thumbnails, no
     // cache writes -- did it too.
-    if (fv->mode == UUI_FILEVIEW_ICONS) ic_clamp(fv);
     if (fv->dirsize) uui_fileview_sizes_changed(fv);   // a new listing, a new total
+    // The caller may attach or detach the page here, which moves the grid:
+    // clamped after.
+    if (fv->on_listed) fv->on_listed(fv->ctx);
+    if (fv->mode == UUI_FILEVIEW_ICONS) ic_clamp(fv);
     return !fv->failed;
 }
 
@@ -935,6 +940,7 @@ int uui_fileview_set_dir(struct uui_fileview *fv, const char *dir) {
     fv->table.top = 0;
     fv->icon_scroll = 0;
     uui_scrollanim_cancel(&fv->ic_anim);
+    fv_head_drop(fv);
     int ok = uui_fileview_reload(fv);
     // A directory just entered starts on its first row (reload keeps
     // "nothing selected" only for a refresh of the same one), unless the
@@ -1024,7 +1030,10 @@ int uui_fileview_select_name(struct uui_fileview *fv, const char *name) {
     return fv_select_name(fv, name, 1);
 }
 
-void uui_fileview_select_none(struct uui_fileview *fv) { fv->table.selected = -1; }
+void uui_fileview_select_none(struct uui_fileview *fv) {
+    fv->table.selected = -1;
+    fv_head_drop(fv);
+}
 
 static void fv_report_select(struct uui_fileview *fv) {
     if (!fv->on_select) return;
@@ -1155,8 +1164,28 @@ static int ic_view_h(const struct uui_fileview *fv) {
     return h > 0 ? h : 1;
 }
 
+// --- the head: a page over the grid (ui/uui_sectionpage.h) ---------------
+//
+// It occupies the content's top ic_head_h() pixels, scrolled with the cells
+// by the one offset; everything below that speaks grid coordinates shifted
+// by it. Its selection is LIVE only while the listing has none of its own.
+static int ic_head_w(const struct uui_fileview *fv) {
+    int w = fv->table.w - uui_sbar_width() - 2 * ic_pad();
+    return w > 1 ? w : 1;
+}
+static int ic_head_h(const struct uui_fileview *fv) {
+    return fv->head && fv->mode == UUI_FILEVIEW_ICONS ? uui_sectionpage_height(fv->head, ic_head_w(fv)) : 0;
+}
+static int fv_head_live(const struct uui_fileview *fv) {
+    return fv->head && fv->mode == UUI_FILEVIEW_ICONS && fv->table.selected < 0 &&
+           fv->mark_count == 0 && uui_sectionpage_has_sel(fv->head);
+}
+static void fv_head_drop(struct uui_fileview *fv) {
+    if (fv->head) fv->head->sel_sec = fv->head->sel_item = -1;
+}
+
 static int ic_content_h(const struct uui_fileview *fv) {
-    return ic_total_rows(fv) * ic_cell_h(fv) + (fv->tail_px > 0 ? fv->tail_px : 0);
+    return ic_head_h(fv) + ic_total_rows(fv) * ic_cell_h(fv) + (fv->tail_px > 0 ? fv->tail_px : 0);
 }
 
 static int ic_max_scroll(const struct uui_fileview *fv) {
@@ -1194,7 +1223,7 @@ static struct uui_sbar *ic_sbar(struct uui_fileview *fv) {
 static struct icon_grid ic_grid(const struct uui_fileview *fv) {
     struct icon_grid g;
     g.origin_x = fv->table.x + ic_pad();
-    g.origin_y = fv->table.y + ic_pad() - ic_eff_scroll(fv);
+    g.origin_y = fv->table.y + ic_pad() - ic_eff_scroll(fv) + ic_head_h(fv);
     g.cell_w = ic_cell_w(fv);
     g.cell_h = ic_cell_h(fv);
     g.cols = ic_cols(fv);
@@ -1226,7 +1255,7 @@ static int ic_hit_view(const struct uui_fileview *fv, int cx, int cy) {
     if (!uui_hit(t->x, t->y, t->w, t->h, cx, cy)) return -1;
     if (ic_bar_visible(fv) && cx >= t->x + t->w - uui_sbar_width()) return -1;
     int lx = cx - (t->x + ic_pad());
-    int ly = cy - (t->y + ic_pad()) + ic_eff_scroll(fv);
+    int ly = cy - (t->y + ic_pad()) + ic_eff_scroll(fv) - ic_head_h(fv);
     if (lx < 0 || ly < 0) return -1;
     int col = lx / ic_cell_w(fv);
     if (col >= ic_cols(fv)) return -1;
@@ -1234,10 +1263,25 @@ static int ic_hit_view(const struct uui_fileview *fv, int cx, int cy) {
     return view < uui_fileview_row_count(fv) ? view : -1;
 }
 
+// Content pixels [top, bottom) brought into the view.
+static void ic_reveal_span(struct uui_fileview *fv, int top, int bottom) {
+    int view_h = ic_view_h(fv);
+    if (top < fv->icon_scroll) fv->icon_scroll = top;
+    else if (bottom > fv->icon_scroll + view_h) fv->icon_scroll = bottom - view_h;
+    ic_clamp(fv);
+}
+
 static void ic_reveal(struct uui_fileview *fv) {
     int view = uui_table_view_row(&fv->table, fv->table.selected);
+    if (view < 0 && fv_head_live(fv)) {
+        int x, y, w, h;
+        // The page's first item shows the title above it too.
+        if (uui_sectionpage_item_rect(fv->head, ic_head_w(fv), fv->head->sel_sec, fv->head->sel_item, &x, &y, &w, &h))
+            ic_reveal_span(fv, uui_sectionpage_flat(fv->head, fv->head->sel_sec, fv->head->sel_item) ? y : 0, y + h);
+        return;
+    }
     if (view < 0) { ic_clamp(fv); return; }
-    int top = (view / ic_cols(fv)) * ic_cell_h(fv), bottom = top + ic_cell_h(fv);
+    int top = ic_head_h(fv) + (view / ic_cols(fv)) * ic_cell_h(fv), bottom = top + ic_cell_h(fv);
     int view_h = ic_view_h(fv);
     if (top < fv->icon_scroll) fv->icon_scroll = top;
     else if (bottom > fv->icon_scroll + view_h) fv->icon_scroll = bottom - view_h;
@@ -1254,6 +1298,7 @@ static int ic_step(struct uui_fileview *fv, int delta) {
     if (next >= rows) next = rows - 1;
     if (view == next) return 0;
     fv->table.selected = uui_table_source_row(&fv->table, next);
+    fv_head_drop(fv);
     ic_reveal(fv);
     fv_report_select(fv);
     return 1;
@@ -1312,6 +1357,7 @@ static void fv_empty_press(struct uui_fileview *fv, int cx, int cy, unsigned mod
         uui_fileview_clear_marks(fv);
         fv->anchor = -1;
         fv->table.selected = -1;
+        fv_head_drop(fv);
     }
     rb_begin(&fv->band, cx, cy, add ? RB_ADD : RB_REPLACE);
 }
@@ -1360,11 +1406,18 @@ static void ic_draw(struct ugfx_surface *s, const struct uui_fileview *fv) {
     int disp = uui_scrollanim_sync((struct uui_scrollanim *)&fv->ic_anim, fv->icon_scroll);
     int eff = ic_eff_scroll(fv);
     if (eff < 0) eff = 0;
-    int first = (eff / chh) * cols;
+    int head_h = ic_head_h(fv), below = eff - head_h;
+    int first = (below > 0 ? below / chh : 0) * cols;
     int last = first + (vis + 2) * cols; // +2: a partial row at each end
     if (last > rows) last = rows;
 
     int cursor_drawn = 0;       // the cursor cell carried the focus edge
+    if (head_h > eff) {
+        int live = fv_head_live(fv);
+        uui_sectionpage_draw(s, fv->head, t->x + ic_pad(), t->y + ic_pad() - ic_eff_scroll(fv),
+                             ic_head_w(fv), uui_table_c_bg(t), live, t->focused);
+        if (live && t->focused) cursor_drawn = 1;
+    }
 
     for (int view = first; view < last; view++) {
         int src = uui_table_source_row(t, view);
@@ -1493,14 +1546,101 @@ static void ic_draw(struct ugfx_surface *s, const struct uui_fileview *fv) {
     ugfx_clip_restore(s, &ic_saved);
 }
 
+// A hover's damage, in the view's coordinates (the damage op answers it).
+static void ic_damage(struct uui_fileview *fv, int x, int y, int w, int h) {
+    if (w <= 0 || h <= 0) return;
+    if (fv->dmg_x1 <= fv->dmg_x0) { fv->dmg_x0 = x; fv->dmg_y0 = y; fv->dmg_x1 = x + w; fv->dmg_y1 = y + h; return; }
+    if (x < fv->dmg_x0) fv->dmg_x0 = x;
+    if (y < fv->dmg_y0) fv->dmg_y0 = y;
+    if (x + w > fv->dmg_x1) fv->dmg_x1 = x + w;
+    if (y + h > fv->dmg_y1) fv->dmg_y1 = y + h;
+}
+
+static void ic_damage_cell(struct uui_fileview *fv, int src) {
+    int view = src >= 0 ? uui_table_view_row(&fv->table, src) : -1, x, y;
+    if (view < 0) return;
+    ic_cell_rect(fv, view, &x, &y);
+    ic_damage(fv, x, y, ic_cell_w(fv), ic_cell_h(fv));
+}
+
+// The page's origin on screen now.
+static void ic_head_xy(const struct uui_fileview *fv, int *x, int *y) {
+    *x = fv->table.x + ic_pad();
+    *y = fv->table.y + ic_pad() - ic_eff_scroll(fv);
+}
+
+int uui_fileview_head_origin(const struct uui_fileview *fv, int *x, int *y, int *w) {
+    if (!fv->head || fv->mode != UUI_FILEVIEW_ICONS) return 0;
+    ic_head_xy(fv, x, y);
+    *w = ic_head_w(fv);
+    return 1;
+}
+
 static int ic_hover(struct uui_fileview *fv, int cx, int cy) {
     int r = uui_sbar_motion(ic_sbar(fv), cx, cy, 0);   // the bar's hover
+    if (r & UUI_SBAR_REDRAW) fv->dmg_all = 1;
     if (r & UUI_SBAR_TOOK) cx = cy = UUI_NOWHERE;       // no cell under the bar
+    int changed = (r & UUI_SBAR_REDRAW) != 0;
+    if (fv->head) {
+        int hx, hy, dx, dy, dw, dh;
+        ic_head_xy(fv, &hx, &hy);
+        int in = cx != UUI_NOWHERE && uui_hit(fv->table.x, fv->table.y, fv->table.w, fv->table.h, cx, cy);
+        if (uui_sectionpage_hover(fv->head, ic_head_w(fv), in ? cx - hx : UUI_NOWHERE, in ? cy - hy : UUI_NOWHERE,
+                                  &dx, &dy, &dw, &dh)) {
+            ic_damage(fv, hx + dx, hy + dy, dw, dh);
+            changed = 1;
+        }
+    }
     int view = ic_hit_view(fv, cx, cy);
     int src = view >= 0 ? uui_table_source_row(&fv->table, view) : -1;
-    if (src == fv->table.hovered) return (r & UUI_SBAR_REDRAW) != 0;
+    if (src == fv->table.hovered) return changed;
+    ic_damage_cell(fv, fv->table.hovered);
+    ic_damage_cell(fv, src);
     fv->table.hovered = src;
     return 1;
+}
+
+// A press on the page: an item is selected (the rows let go) and opened on
+// a double click; empty page is the listing's empty space. -1: not the page.
+static int ic_head_press(struct uui_fileview *fv, int cx, int cy, unsigned mods) {
+    struct uui_sectionpage *p = fv->head;
+    if (!p) return -1;
+    p->press_sec = p->press_item = -1;
+    if (cy - fv->table.y + ic_eff_scroll(fv) - ic_pad() >= ic_head_h(fv)) return -1;
+    int hx, hy, sec, item;
+    ic_head_xy(fv, &hx, &hy);
+    if (!uui_sectionpage_item_at(p, ic_head_w(fv), cx - hx, cy - hy, &sec, &item)) return -1;
+    uui_fileview_clear_marks(fv);
+    fv->anchor = -1;
+    fv->table.selected = -1;
+    fv->last_click_row = -1;
+    uui_sectionpage_select(p, sec, item);
+    p->press_sec = sec;
+    p->press_item = item;
+    unsigned long now = sys_ticks();
+    int dbl = sec == p->last_sec && item == p->last_item && now - p->last_tick <= udclick_ticks();
+    p->last_tick = now;
+    p->last_sec = dbl ? -1 : sec;
+    p->last_item = dbl ? -1 : item;
+    if (dbl && !(mods & (KEY_MOD_CTRL | KEY_MOD_SHIFT))) {
+        p->press_sec = p->press_item = -1;
+        uui_fileview_head_activate(fv, sec, item);
+    }
+    return 1;
+}
+
+int uui_fileview_head_activate(struct uui_fileview *fv, int sec, int item) {
+    struct uui_sectionpage *p = fv->head;
+    if (!p || !p->path) return 0;
+    int is_dir = 0;
+    char *path = p->path(p->ctx, sec, item, &is_dir);
+    if (!path) return 0;
+    // THE PAGE MAY GO with the folder: nothing of it is touched after this.
+    int ok = 1;
+    if (is_dir) ok = fv->navigable && uui_fileview_set_dir(fv, path);
+    else if (fv->on_open) fv->on_open(fv->ctx, path);
+    free(path);
+    return ok;
 }
 
 static int ic_press(struct uui_fileview *fv, int cx, int cy, unsigned mods) {
@@ -1519,6 +1659,7 @@ static int ic_press(struct uui_fileview *fv, int cx, int cy, unsigned mods) {
     }
     if (r & UUI_SBAR_TOOK) return 1;
 
+    if (fv->head && ic_head_press(fv, cx, cy, mods) >= 0) return 1;
     int view = ic_hit_view(fv, cx, cy);
     if (view < 0) {
         fv_empty_press(fv, cx, cy, mods);
@@ -1527,6 +1668,7 @@ static int ic_press(struct uui_fileview *fv, int cx, int cy, unsigned mods) {
 
     int src = uui_table_source_row(t, view);
     fv->press_row = src;
+    fv_head_drop(fv);
     int prev = t->selected;
     int changed = (prev != src);
     t->selected = src;
@@ -1586,7 +1728,78 @@ static int ic_wheel(struct uui_fileview *fv, int notches) {
     return fv->icon_scroll != before;
 }
 
+// TYPE-AHEAD OVER THE PAGE AND THE FILES AS ONE LIST: the page's items in
+// its order, then the cells in view order -- one prefix finds either.
+static void ic_seek_text(void *ctx, int idx, char *out, int cap) {
+    const struct uui_fileview *fv = ctx;
+    int n = uui_sectionpage_count(fv->head), sec, item;
+    out[0] = '\0';
+    if (idx < n) {
+        if (uui_sectionpage_unflat(fv->head, idx, &sec, &item)) fv->head->text(fv->head->ctx, sec, item, 0, out, cap);
+        return;
+    }
+    const struct ulist_entry *e = fv_entry(fv, uui_table_source_row(&fv->table, idx - n));
+    if (e) strlcpy(out, e->name, (size_t)cap);
+}
+
+// The page selects `flat` (or a cell when past it): the rows let go.
+static int ic_head_take(struct uui_fileview *fv, int flat) {
+    int sec, item;
+    if (!uui_sectionpage_unflat(fv->head, flat, &sec, &item)) return 0;
+    uui_fileview_clear_marks(fv);
+    fv->anchor = -1;
+    fv->table.selected = -1;
+    uui_sectionpage_select(fv->head, sec, item);
+    ic_reveal(fv);
+    return 1;
+}
+
+// The keys with a page above the grid: they walk its items, step on into
+// the cells and come back up out of the first row. -1: the grid's to do.
+static int ic_head_key(struct uui_fileview *fv, int key) {
+    struct uui_sectionpage *p = fv->head;
+    int n = uui_sectionpage_count(p), rows = uui_fileview_row_count(fv);
+    int view = uui_table_view_row(&fv->table, fv->table.selected);
+    if (uui_seek_is_key(key)) {
+        int cur = fv_head_live(fv) ? uui_sectionpage_flat(p, p->sel_sec, p->sel_item) : view >= 0 ? n + view : -1;
+        int idx = uui_seek_key(&p->seek, key, n + rows, cur, ic_seek_text, fv);
+        if (idx < 0) return 0;
+        if (idx < n) return ic_head_take(fv, idx);
+        fv->table.selected = uui_table_source_row(&fv->table, idx - n);
+        fv_head_drop(fv);
+        ic_reveal(fv);
+        fv_report_select(fv);
+        return 1;
+    }
+    uui_seek_reset(&p->seek);
+    int nav = key == KEY_ARROW_UP || key == KEY_ARROW_DOWN || key == KEY_ARROW_LEFT ||
+              key == KEY_ARROW_RIGHT || key == KEY_HOME || key == '\t';
+    if (!nav) return -1;
+    if (fv_head_live(fv) || (view < 0 && fv->mark_count == 0)) {
+        if (!fv_head_live(fv)) fv_head_drop(fv);
+        int r = uui_sectionpage_key(p, ic_head_w(fv), key);
+        if (r == 1) { ic_reveal(fv); return 1; }
+        if (r != UUI_SECTIONPAGE_PAST) return r;
+        if (rows <= 0) return key == '\t' && n > 0 ? ic_head_take(fv, 0) : 0;
+        fv->table.selected = uui_table_source_row(&fv->table, 0);   // on into the files
+        fv_head_drop(fv);
+        ic_reveal(fv);
+        fv_report_select(fv);
+        return 1;
+    }
+    // In the grid: back up out of its first row (or its first cell), Home to
+    // the page's top, Tab round to the first section.
+    if (n > 0 && ((key == KEY_ARROW_UP && view < ic_cols(fv)) || (key == KEY_ARROW_LEFT && view == 0)))
+        return ic_head_take(fv, n - 1);
+    if (n > 0 && (key == KEY_HOME || key == '\t')) return ic_head_take(fv, 0);
+    return -1;
+}
+
 static int ic_key(struct uui_fileview *fv, int key) {
+    if (fv->head) {
+        int r = ic_head_key(fv, key);
+        if (r >= 0) return r;
+    }
     int cols = ic_cols(fv), vis = ic_vis_rows(fv);
     int rows = uui_fileview_row_count(fv);
     if (rows <= 0) return 0;
@@ -1977,6 +2190,8 @@ int uui_fileview_key(struct uui_fileview *fv, int key) {
         else uui_textbox_key(&fv->rename_box, key);
         return 1;
     }
+    if ((key == '\n' || key == '\r') && fv_head_live(fv))
+        return uui_fileview_head_activate(fv, fv->head->sel_sec, fv->head->sel_item);
     if (key == '\n' || key == '\r') return uui_fileview_activate(fv);
     if (key == '\b') return uui_fileview_up(fv);
     if (key == KEY_INSERT || key == ' ') {
@@ -2063,9 +2278,23 @@ static int fv_ops_press(void *w, int cx, int cy, unsigned mods) {
 
 static int fv_ops_motion(void *w, int cx, int cy, unsigned buttons) {
     struct uui_fileview *fv = (struct uui_fileview *)w;
+    fv->dmg_x0 = fv->dmg_x1 = fv->dmg_all = 0;
     if (fv->hdr_held) return uui_table_ops.motion(&fv->table, cx, cy, buttons);
     if (buttons & 1) return uui_fileview_drag(fv, cx, cy);
     return uui_fileview_hover(fv, cx, cy);
+}
+
+// A HOVER REPAINTS THE CELLS (or the page's items) IT LIT AND UNLIT, in the
+// grid; the table modes, a glide or anything else changed: the whole view.
+static int fv_ops_damage(const void *w, int *x, int *y, int *dw, int *dh) {
+    const struct uui_fileview *fv = (const struct uui_fileview *)w;
+    const struct uui_table *t = &fv->table;
+    if (fv->mode != UUI_FILEVIEW_ICONS || fv->dmg_all || fv->ic_anim.disp || fv->dmg_x1 <= fv->dmg_x0) return 0;
+    int x0 = fv->dmg_x0 < t->x ? t->x : fv->dmg_x0, y0 = fv->dmg_y0 < t->y ? t->y : fv->dmg_y0;
+    int x1 = fv->dmg_x1 > t->x + t->w ? t->x + t->w : fv->dmg_x1;
+    int y1 = fv->dmg_y1 > t->y + t->h ? t->y + t->h : fv->dmg_y1;
+    *x = x0; *y = y0; *dw = x1 - x0; *dh = y1 - y0;
+    return *dw > 0 && *dh > 0;
 }
 
 static int fv_ops_cursor(const void *w, int cx, int cy) {
@@ -2087,6 +2316,17 @@ static int fv_ops_release(void *w, int cx, int cy) {
         return uui_table_ops.release(&fv->table, cx, cy);
     }
     uui_fileview_drag_end(fv);
+    // A page item opens on the release of a single click the same way.
+    if (fv->head && fv->head->press_sec >= 0) {
+        struct uui_sectionpage *p = fv->head;
+        int sec = p->press_sec, item = p->press_item, hx, hy, s2, i2;
+        p->press_sec = p->press_item = -1;
+        ic_head_xy(fv, &hx, &hy);
+        if (fv->single_click && fv->press_plain && !fv->dragged &&
+            uui_sectionpage_item_at(p, ic_head_w(fv), cx - hx, cy - hy, &s2, &i2) && s2 == sec && i2 == item)
+            return uui_fileview_head_activate(fv, sec, item) || 1;
+        return 0;
+    }
     // SINGLE-CLICK MODE opens on the release of a plain click that stayed
     // on its row -- not on the press, which would open every file a drag
     // started from.
@@ -2272,6 +2512,7 @@ const struct uui_widget_ops uui_fileview_ops = {
     .release = fv_ops_release,
     .wheel = fv_ops_wheel,
     .cursor = fv_ops_cursor,
+    .damage = fv_ops_damage,
     .context_menu = fv_ops_context_menu,
     .describe     = ops_describe,
     .drag_start = fv_ops_drag_start,

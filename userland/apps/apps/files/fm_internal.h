@@ -49,7 +49,8 @@
 //   fm_details.c the details pane: a preview and the selection's facts
 //   fm_trash.c   the Recycle Bin's folder (trash:/) and its verbs
 //   fm_places.c  the left pane's places and the menu on each of its rows
-//   fm_quick.c   Quick access, first in Places: pins, recent files, drives
+//   fm_home.c    the home folder as a page: its folders as tiles, recent
+//                files, then its files (ui/uui_sectionpage.h over the grid)
 //   fm_recent.c  Recent (recent:/), the files opened lately
 //   fm_search.c  search into subfolders (search:<folder>) and its worker
 //   fm_archive.c an archive as a folder (archive:<path>), Extract here/to
@@ -180,7 +181,6 @@ enum {
 #define FM_SEARCH "search:"
 #define FM_ARC "archive:"
 #define FM_RECENT "recent:/"
-#define FM_QUICK "quick:/"     // Quick access, the start page (fm_quick.c)
 // The tree's "Add network share..." row: not a folder, an action.
 #define FM_NET_ADD "net:add"
 
@@ -553,12 +553,25 @@ void launch_ask(const char *path, const struct ulaunch_info *li);
 const struct uui_fileview_source *recent_source(void);   // recent:/
 int  in_recent(const struct uui_fileview *fv);
 int  recent_item_flags(int code, unsigned *out);
-const struct uui_fileview_source *quick_source(void);    // quick:/ (fm_quick.c)
-int  in_quick(const struct uui_fileview *fv);
-int  quick_item_flags(int code, unsigned *out);
 void recent_forget(void);
 void recent_clear(void);
 void recent_open_folder(void);
+
+// --- the home folder as a page (fm_home.c) -----------------------------------
+//
+// ONE PANE, THE GRID, ~ AND NO SEARCH: the page is on (home_wanted()). The
+// pane's filter hands each folder to home_keep(), which keeps it as a tile
+// (1) instead of a cell; the listing's end (the view's on_listed) is
+// home_listed(), which puts the page on the pane or takes it off.
+int  home_wanted(int pane, const char *dir);
+int  home_keep(int pane, const struct ulist_entry *e);
+void home_listed(int pane);
+void home_sync(void);         // relist a pane whose page should come or go
+int  home_posted(void);       // POST_HOME: counts landed; 1 to repaint
+int  home_tick(void);         // a tile's folder changed: counted again
+int  home_tile_count(void);
+void home_log(void);
+int  pane_filtering(int pane);   // files.c: a name typed or a filter chosen
 
 // --- the Recycle Bin (fm_trash.c) -------------------------------------------
 const struct uui_fileview_source *bin_source(void);   // trash:/
@@ -588,6 +601,7 @@ int  poll_job(void);
 #define POST_THUMB    3   // fm_thumbs.c's worker, and its wake-up
 #define POST_SEARCH   4   // fm_search.c's worker: results, or (a1 = 1) done
 #define POST_SIZES    5   // fm_sizes.c's worker: a folder was counted
+#define POST_HOME     6   // fm_home.c's worker: the home page's folders were counted
 
 int  fm_job_running(void);
 int  fm_job_row_count(void);   // the Operations panel's rows: the job, then those waiting

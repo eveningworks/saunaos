@@ -71,7 +71,7 @@
 - `menu_icons_warm_test.py`
 - `fm_hidden_test.py`
 - `fm_group_test.py`
-- `fm_quick_test.py`
+- `fm_home_test.py`
 - `fm_back_test.py`
 - `fm_columns_test.py`
 - `fm_conflict_test.py`
@@ -1196,11 +1196,15 @@ from the default (a sound card, a USB mouse, `--reboot`).
   unchanged -- the negative control. Read from the app's `files:
   layout groups <by> <cap|cap|...>` line, never from pixels. In
   `gui_regress.py`.
-- **`fm_quick_test.py`** -- Quick access (`fm_quick.c`, `quick:/`): first
-  in Places; its three bands (Pinned folders, Recent files, Drives); a
-  file opened with `open` arrives in the Recent band without a reload;
-  Down, Enter on a pinned folder goes there; F2 renames nothing (the
-  rows are places, not files). In `gui_regress.py`.
+- **`fm_home_test.py`** -- the home folder as a page (`fm_home.c` over
+  `ui/uui_sectionpage.h`): its tiles are exactly the folders `/bin/sh`
+  globs in ~; a folder of three files counts 3 once the worker lands; a
+  seeded recent file is a row; a loose file is a cell under the page that
+  a click selects ("1 selected"); Home, Tab, Tab, Up walk tile -> recent
+  row -> files -> back; the list half gives ~'s plain rows and the grid half
+  the page again; the path's Home chip and the Places' Home row both land
+  on ~ with the page up. Read from the app's `files: layout home*` lines.
+  Seen red with the page off. In `gui_regress.py`.
 - **`fm_back_test.py`** -- Back at once after a double click
   (`fm_history.c`): six round trips over three folders, each Alt+Left
   sent with no wait, must land back where they left; then one more Back

@@ -44,7 +44,7 @@ static const char *real_dir(int pane) {
 static void label_of(const char *dir, char *out, int cap) {
     const char *l = !strcmp(dir, FM_BIN) ? "Recycle Bin"
                   : !strcmp(dir, FM_RECENT) ? "Recent"
-                  : !strcmp(dir, FM_QUICK) ? "Quick access"
+                  : !strcmp(dir, udir_home()) ? "Home"
                   : search_scope(dir) ? "Search results"
                   : (dir[0] == '/' && !dir[1]) ? "System"
                   : k_path_basename(dir);

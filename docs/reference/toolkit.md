@@ -331,6 +331,7 @@ Private seams of a split module, not for apps: `ttf_internal.h`, `uimg_jpeg_int.
 | `uui_scrollbar.h` | Split out of the single uwidgets.c/.h this used to be, one file per widget -- the same shape as apps/ui/, so a widget's kernel-side and ring-3 versions live at matching paths. |
 | `uui_scrollview.h` | uui_scrollview -- a viewport onto a layout that is taller than it. |
 | `uui_section.h` | A SECTION OF A SETTINGS PAGE: a small bold heading, then ONE card holding a column of rows with an inset hairline between each two -- libadwaita's PreferencesGroup over a boxed list, the grouped ca... |
+| `uui_sectionpage.h` | uui_sectionpage -- A FOLDER SHOWN AS A PAGE: a big title with a muted note beside it ("Home  /home/user"), then captioned SECTIONS -- tiles (an icon, a name, a muted line under it: "Music / 1 item"... |
 | `uui_seek.h` | --- type-ahead, shared by every list-shaped widget ------------------- |
 | `uui_segbar.h` | uui_segbar -- a WHOLE split into SEGMENTS side by side, each as wide as its share and one selected: a disk's partitions and its free space (Disks), the way GNOME Disks' volume map and Windows' Disk... |
 | `uui_segmented.h` | A SEGMENTED CONTROL: two to four mutually-exclusive choices as one row of joined buttons, the chosen one filled -- macOS's NSSegmentedControl, Windows' and KDE's view switchers. |

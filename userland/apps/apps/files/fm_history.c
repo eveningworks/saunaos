@@ -58,8 +58,8 @@ int fm_history_can_forward(int pane) { return pane >= 0 && pane <= 1 && unavhist
 
 // A folder must still exist, and so must the archive an archive view is
 // inside. A search's results are gone once it is left -- leaving clears
-// the query (on_pane_dir) -- so they are stepped over. The bin, Recent and
-// Quick access, every other name not starting at "/", are always there.
+// the query (on_pane_dir) -- so they are stepped over. The bin, Recent,
+// every other name not starting at "/", are always there.
 static int still_there(void *ctx, const char *dir) {
     (void)ctx;
     struct sys_stat st;

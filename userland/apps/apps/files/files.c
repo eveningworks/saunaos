@@ -635,7 +635,6 @@ static unsigned menu_item_flags(int code) {
     if (search_item_flags(code, &bin)) return bin;   // ...and a search's
     if (arc_item_flags(code, &bin)) return bin;      // ...and an archive's
     if (recent_item_flags(code, &bin)) return bin;   // ...and Recent's
-    if (quick_item_flags(code, &bin)) return bin;    // ...and Quick access's
     if (code == CMD_UNDO || code == CMD_REDO)
         return undo_can(code == CMD_REDO) ? 0 : UUI_MI_DISABLED;
     switch (code) {   // dispatch-ok: the bounded CMD_* set, as the function's comment says
@@ -888,7 +887,7 @@ void refresh_status(void) {
     // Explorer's two facts: how many things are here, and what is
     // chosen -- with its size, since that is what a copy will cost.
     struct uui_fileview *fv = active();
-    int n = uui_fileview_count(fv);
+    int n = uui_fileview_count(fv) + (fv->head ? home_tile_count() : 0);   // the page's tiles are its folders
     snprintf(g_stat_dir, sizeof g_stat_dir, "%d item%s", n, n == 1 ? "" : "s");
     // A search's count is its progress: "Searching... 4 found, 120 looked
     // at" -- here as well as on the strip, which gives its room to the
@@ -991,7 +990,6 @@ unsigned long long fm_marked_bytes(struct uui_fileview *fv) {
 static const struct uui_fileview_source *resolve_virtual(void *ctx, const char *dir) {
     if (strcmp(dir, FM_BIN) == 0) return bin_source();
     if (strcmp(dir, FM_RECENT) == 0) return recent_source();
-    if (strcmp(dir, FM_QUICK) == 0) return quick_source();
     if (search_scope(dir)) return search_source();
     if (!strncmp(dir, FM_ARC, sizeof FM_ARC - 1)) return arc_source((int)(intptr_t)ctx);
     return 0;
@@ -1109,7 +1107,7 @@ void selbar_sync(void) {
     // A COMMANDER'S CURSOR IS ALWAYS ON A ROW, so with two panes only
     // marks (Insert) count; one pane opens folders with nothing selected.
     int marks = uui_fileview_mark_count(active());
-    uui_selbar_set_count(&g_selbar, in_quick(active()) ? 0 : marks ? marks : g_single ? operand_count() : 0);
+    uui_selbar_set_count(&g_selbar, marks ? marks : g_single ? operand_count() : 0);
     char size[32] = "";
     if (g_selbar.selected) selbar_detail(active(), size, sizeof size);
     uui_selbar_set_detail(&g_selbar, size);
@@ -1118,6 +1116,7 @@ void selbar_sync(void) {
 // The breadcrumb and the places follow the ACTIVE pane; the search box's
 // hint names the folder it would search, as Explorer's does.
 void path_sync(void) {
+    home_sync();   // the switch, the panes or a search may have changed what ~ shows
     const char *dir = uui_fileview_dir(active());
     sizes_follow(dir, 0);
     tabs_sync(g_app);
@@ -1154,11 +1153,10 @@ void path_sync(void) {
     g_scope_seg.selected = !sc ? 0 : !strcmp(sc, "/") ? 2 : 1;
     filter_labels();
     const char *base = in_bin(active()) ? "Recycle Bin" : in_recent(active()) ? "Recent"
-                     : in_quick(active()) ? "Quick access"
                      : (dir[0] == '/' && !dir[1]) ? "System" : k_path_basename(dir);
     snprintf(g_search_hint, sizeof g_search_hint, "Search %s", base);
-    // THE BOX IS GREYED WHERE THERE IS NOTHING TO SEARCH: the bin, Recent,
-    // Quick access and an archive list themselves, and no filter or walk
+    // THE BOX IS GREYED WHERE THERE IS NOTHING TO SEARCH: the bin, Recent
+    // and an archive list themselves, and no filter or walk
     // reaches them. Search results keep it, to search again.
     g_search.disabled = dir[0] != '/' && !sc;
     if (g_search.disabled && g_search_on) {
@@ -1176,8 +1174,15 @@ static int pane_filter(void *ctx, const char *dir, const struct ulist_entry *e) 
     if (!g_opt.folder.hidden && e->name[0] == '.') return 0;
     const struct ufind_filter *f = &g_filt[(int)(intptr_t)ctx];
     if (ufind_filter_active(f) && !ufind_matches(f, e, f->age ? (long long)time(0) : 0)) return 0;
-    return ufind_name_has(e->name, g_query[(int)(intptr_t)ctx]);
+    if (!ufind_name_has(e->name, g_query[(int)(intptr_t)ctx])) return 0;
+    return !home_keep((int)(intptr_t)ctx, e);   // the home page's folders are its tiles, not cells
 }
+
+int pane_filtering(int pane) {
+    return g_query[pane][0] || ufind_filter_active(&g_filt[pane]);
+}
+
+static void on_pane_listed(void *ctx) { home_listed((int)(intptr_t)ctx); }
 
 void search_apply(void) {
     strlcpy(g_query[g_active], uui_textbox_text(&g_search), sizeof g_query[g_active]);
@@ -1385,13 +1390,11 @@ void do_command(struct uapp *a, int code) {
     }
     // A command the bin greys is refused here too: a key reaches this
     // without asking menu_item_flags().
-    if ((in_bin(active()) || in_search(active()) || in_archive(active()) || in_recent(active()) ||
-         in_quick(active())) &&
+    if ((in_bin(active()) || in_search(active()) || in_archive(active()) || in_recent(active())) &&
         (menu_item_flags(code) & UUI_MI_DISABLED) && code != CMD_UP) {
         set_note(in_bin(active()) ? "not in the Recycle Bin"
                  : in_archive(active()) ? "an archive is read-only -- extract it first"
                  : in_recent(active()) ? "not in Recent -- open the folder first"
-                 : in_quick(active()) ? "not in Quick access -- open the folder first"
                  : "not in search results");
         return;
     }
@@ -2162,6 +2165,12 @@ static void on_key(struct uapp *a, int key, unsigned mods) {
         uapp_redraw(a);
         return;
     }
+    // TAB WALKS THE HOME PAGE'S SECTIONS, with one pane and nothing to swap.
+    if (key == '\t' && g_single && active()->head && uui_fileview_key(active(), key)) {
+        refresh_status();
+        uapp_redraw(a);
+        return;
+    }
     switch (key) {
     case '\t':       do_command(a, CMD_SWAP);    return;
     case KEY_F5:     do_command(a, CMD_COPY);    return;
@@ -2291,6 +2300,7 @@ static int on_tick(struct uapp *a) {
         for (int i = 0; i < 2; i++)
             if (sys_fs_generation_of(fm_watch_path(uui_fileview_dir(&g_pane[i]))) != g_pane_gen[i])
                 reload_pane(&g_pane[i]);
+        home_tick();
         unsigned places = places_signature();
         uui_places_refresh(&g_places);  // free space moved, or a disk came
         if (places_signature() != places) tree_rebuild();
@@ -2308,8 +2318,7 @@ static int on_tick(struct uapp *a) {
 void open_path(const char *path);
 
 static void on_pane_open(void *ctx, const char *path) {
-    if (in_search(&g_pane[(int)(intptr_t)ctx]) || in_recent(&g_pane[(int)(intptr_t)ctx]) ||
-        in_quick(&g_pane[(int)(intptr_t)ctx])) {   // a folder: go there
+    if (in_search(&g_pane[(int)(intptr_t)ctx]) || in_recent(&g_pane[(int)(intptr_t)ctx])) {   // a folder: go there
         struct sys_stat st;
         if (sys_stat(path, &st) == 0 && st.is_dir) { fm_goto((int)(intptr_t)ctx, path); return; }
     }
@@ -2699,6 +2708,7 @@ static int on_user(struct uapp *a, int a0, int a1) {
         sizes_posted();
         return 1;
     }
+    if (a0 == POST_HOME) return home_posted();
     if (a0 == POST_THUMB) {
         int got = thumb_posted();
         if (got) { delete_picture(); conflict_pictures(); }   // a card may be waiting on it
@@ -2824,7 +2834,6 @@ int main(int argc, char **argv) {
     g_path.home_label = "Home";
     uui_pathbar_set_scheme(&g_path, FM_BIN, "Recycle Bin", "place-trash");
     uui_pathbar_set_scheme(&g_path, FM_RECENT, "Recent", "place-recent");
-    uui_pathbar_set_scheme(&g_path, FM_QUICK, "Quick access", "place-quick");
     uui_pathbar_set_scheme(&g_path, "search:/", "Search results", "tb-find");
     uui_pathbar_set_scheme(&g_path, FM_ARC "/", "Archive", "file-archive");
     uui_segmented_init(&g_scope_seg, g_scope_names, 3, 0);
@@ -2873,6 +2882,7 @@ int main(int argc, char **argv) {
         uui_fileview_set_thumb(&g_pane[i], g_opt.folder.thumbs ? pane_thumb : 0, 0);
         uui_fileview_set_badge(&g_pane[i], g_opt.folder.thumbs ? pane_badge : 0);
         uui_fileview_set_filter(&g_pane[i], pane_filter, (void *)(intptr_t)i);
+        g_pane[i].on_listed = on_pane_listed;
         g_pane[i].single_click = g_opt.folder.single_click;
         g_pane[i].hide_ext = !g_opt.folder.extensions;
         g_pane[i].dim_dotfiles = 1;   // drawn only when the filter lets one through

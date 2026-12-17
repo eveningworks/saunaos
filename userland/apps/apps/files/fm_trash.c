@@ -128,7 +128,6 @@ const char *fm_watch_path(const char *dir) {
         return info ? info : utrash_home_bin();
     }
     if (strcmp(dir, FM_RECENT) == 0) return urecent_dir();   // urecent renames its file in
-    if (strcmp(dir, FM_QUICK) == 0) return urecent_dir();    // ...and Quick access shows it
     // An archive's view changes when the archive does. Kept until the
     // next call, as `info` is.
     static char *archive;

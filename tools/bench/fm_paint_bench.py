@@ -16,6 +16,12 @@ for one File Manager window, the work behind four things a person does:
   - ONE RUBBER-BAND STEP: a band dragged over the listing in many steps, from
     uapp's own drag record (event time per motion, frames and paint time).
 
+`--home` measures the home folder instead: the page (Large icons) against
+the plain listing (Details) -- the wall time Backspace takes from ~/Documents
+to the frame showing ~ (median of several round trips; the page's counts
+cached after the first), what that frame cost, and a hover across the
+tiles (or the rows) per motion.
+
 THE NUMBERS ARE uapp's (`uapp: paint pid N` at every release, and the drag
 line, ui/uapp_log.c), so the layout log must be on, as it is on a test image.
 A hover sweep is bracketed between two clicks on empty listing space and the
@@ -186,11 +192,72 @@ def run(dbg, qmp, out):
         dbg.send(f"sh rm -r {DIR}")
 
 
+HOME = "/home/user"
+
+
+def run_home(dbg, qmp, out, trips=7):
+    dbg.send("sh config set desktop.smooth_scroll off")
+    try:
+        for view in ("large", "details"):
+            dbg.write_lines(fm.FILES_CONF, ["panes=1", "tree=0", f"left_view={view}", "details_pane=0"])
+            win = dbg.spawn(f"{fm.SPAWN_PATH} {HOME}/Documents", fm.TITLE)
+            lay = fm.wait_layout(dbg, win, lambda l: l.dir.get(0) == f"{HOME}/Documents", timeout=40) if win else None
+            if not lay:
+                out[view] = {"error": "no window"}
+                continue
+            pid = win["client_pid"]
+            page = view == "large"
+            times = []
+            for _ in range(trips):
+                t0 = time.time()
+                dbg.key(fm.K_BACKSPACE, settle=False)
+                got = fm.wait_layout(dbg, win, lambda l: l.dir.get(0) == HOME and l.home
+                                     and l.home[0] == (1 if page else 0), timeout=20)
+                times.append(time.time() - t0)
+                if not got:
+                    break
+                lay = got
+                fm_goto(dbg, win, f"{HOME}/Documents")
+            times.sort()
+            r = {"pid": pid, "backspace_s_median": round(times[len(times) // 2], 3) if times else None,
+                 "backspace_s_all": [round(t, 3) for t in times]}
+            dbg.key(fm.K_BACKSPACE)
+            lay = fm.wait_layout(dbg, win, lambda l: l.dir.get(0) == HOME, timeout=20) or lay
+            x, y, w, h = lay.pane[0]
+            ox, oy = lay.ox, lay.oy
+            br = Bracket(dbg, qmp, pid, (ox + x + w - 30, oy + y + h - 12))
+            ctl = br.measure(lambda: 1)
+
+            def hover_page():
+                n = 0
+                tiles = sorted(lay.hometile.values(), key=lambda t: t[0][0])
+                yy = oy + tiles[0][0][1] + tiles[0][0][3] // 2 if tiles else oy + y + 60
+                for k in range(12):
+                    dbg.warp_cursor(qmp, ox + x + 40 + k * (w - 80) // 12, yy)
+                    n += 1
+                return n
+            r["hover"] = per(br.measure(hover_page), ctl)
+            out["home_" + ("page" if page else "list")] = r
+            dbg.close_window(fm.TITLE)
+    finally:
+        dbg.send("sh config set desktop.smooth_scroll on")
+
+
+def fm_goto(dbg, win, path):
+    dbg.key(fm.K_CTRL_L, settle=False)
+    fm.wait_layout(dbg, win, lambda l: l.pathedit == 1, timeout=5)
+    for ch in path:
+        dbg.key("0x2f" if ch == "/" else ch, settle=False)
+    dbg.key(fm.K_ENTER, settle=False)
+    fm.wait_layout(dbg, win, lambda l: l.dir.get(0) == path, timeout=10)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     port_guard.add_instance_args(ap)
     ap.add_argument("--in-gui", action="store_true")
     ap.add_argument("--json", default=None, help="write the figures here too")
+    ap.add_argument("--home", action="store_true", help="the home page against ~'s plain listing")
     args = ap.parse_args()
     port_guard.resolve_instance(args, "fm_paint_bench")
     qmp = QMPSession(port=args.qmp_port)
@@ -199,7 +266,7 @@ def main():
     dbg = DebugConsole(args.sock)
     out = {}
     try:
-        run(dbg, qmp, out)
+        (run_home if args.home else run)(dbg, qmp, out)
     finally:
         dbg.close()
     print(json.dumps(out, indent=2))
