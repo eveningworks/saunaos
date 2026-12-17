@@ -15,13 +15,16 @@ pixels say it, by pixel. Driven through Notepad's Open and Save As.
 5. **Search filters the listing**: Ctrl+F, "beta" -- the rows are the one
    match; Esc closes the search, not the dialog, and the rows come back.
 6. **The grid | list switch**: its grid half puts the listing in icons.
-7. **New folder on the bar, in Save**: a click makes "New folder" on disk.
-8. **Enter commits**: a name typed in Save As and Enter writes the file.
-9. **Esc cancels**: the chooser goes, the owner stays.
+7. **Enter in the places column or the search field is theirs**: it lists
+   the row (or selects the match) and the dialog stays.
+8. **New folder on the bar, in Save**: a click makes "New folder" on disk.
+9. **Enter commits**: a name typed in Save As and Enter writes the file.
+10. **Esc cancels**: the chooser goes, the owner stays.
 
-What a broken version would still pass: 8 and 9 passed before the redesign
+What a broken version would still pass: 9 and 10 passed before the redesign
 too (they guard the default button and the key handling it moved to); each
-was seen red with its handler removed. 1-7 were seen red on d615ca70a, the
+was seen red with its handler removed; 7 with Enter left to the default
+button. 1-6 and 8 were seen red on d615ca70a, the
 chooser before the redesign.
 """
 
@@ -130,6 +133,28 @@ def make_fixture(dbg):
     for n in ("alpha.txt", "beta.txt", "gamma.txt"):
         dbg.write_lines(f"{DIR}/{n}", [n])
     dbg.as_user(f"mkdir {DIR}/sub")
+    dbg.write_lines(f"{HOME}/Documents/doc.txt", ["doc"])
+
+
+def check_places_enter(dbg, res, dlg):
+    """Enter in the places column is the column's: it lists the row and hands
+    the listing the keyboard -- not the dialog's answer, which would open the
+    file the new folder's listing happened to select first."""
+    target = None
+    for line in reversed(dbg.logs("filedialog: layout places.row ", clear=False)):
+        parts = line.split("places.row", 1)[1].split()
+        if len(parts) >= 6 and parts[5] == f"{HOME}/Documents":
+            target = tuple(int(v) for v in parts[1:5])
+            break
+    if not target:
+        res.check("Enter in the places column lists the row and keeps the dialog", False, "no Documents row")
+        return
+    fdt.click_in(dbg, dlg, target[0] + 20, target[1] + target[3] // 2)
+    dbg.key(ENTER)
+    dbg.settle()
+    res.check("Enter in the places column lists the row and keeps the dialog",
+              fdt.dialog(dbg) is not None and fdt.fd_dir(dbg) == f"{HOME}/Documents",
+              f"dialog={fdt.dialog(dbg) is not None} dir={fdt.fd_dir(dbg)!r}")
 
 
 def check_listing(dbg, res, dlg):
@@ -168,6 +193,12 @@ def check_listing(dbg, res, dlg):
     dbg.key(CTRL_F, mods="ctrl")
     fdt.type_text(dbg, "beta")
     res.check("Ctrl+F and a word filter the listing", rows(dbg) == 1, f"rows {rows(dbg)}")
+    dbg.key(ENTER)
+    dbg.settle()
+    sel = fdt.fd_quoted(dbg, "view.selected")[0]
+    res.check("...Enter there hands the listing the match, the dialog stays",
+              fdt.dialog(dbg) is not None and sel == "beta.txt", f"selected {sel!r}")
+    dbg.key(CTRL_F, mods="ctrl")   # back into the field: the next Esc is the search's
     dbg.key(ESC)
     dbg.settle()
     res.check("...and Esc ends the search, not the dialog",
@@ -226,6 +257,8 @@ def run(dbg, res, qmp, shots):
     check_shape(dbg, res, qmp, dlg, shots)
     print("the listing")
     check_listing(dbg, res, dlg)
+    print("Enter in the places column")
+    check_places_enter(dbg, res, dlg)
     fdt.close_all(dbg)
     print("save")
     check_save(dbg, res)

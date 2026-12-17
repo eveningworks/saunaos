@@ -1956,9 +1956,14 @@ followed and why:
   margin 0 means "the default"). `layout()` runs on every event as well
   as every paint, since the layout log reports a frame's geometry and a
   hit test must not aim at last frame's rects.
-- **Enter is the window's `default_button`**, not an `on_key` test; an
-  Enter the open menu, the in-place rename or the search field owned
-  reaches `on_action` too, and is given back to them there.
+- **Enter is the window's `default_button`**, not an `on_key` test. The
+  places column and the search field TAKE theirs (their ops are the
+  widgets' own with Enter in front) and hand the listing the keyboard, as
+  Explorer's navigation pane and GNOME's search do -- `on_action` cannot
+  tell a click on OK from an Enter, so sorting it out there would make a
+  click on OK after a click in the column move the focus instead. An
+  Enter the open menu or the in-place rename owned still reaches
+  `on_action` and is given back to them there.
 - **Resizable**, its least size font-derived and checked: nothing in
   the bar, the column or the foot overflows at it.
 

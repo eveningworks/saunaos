@@ -103,12 +103,15 @@ static void add_place(struct uui_filedialog *fd, const char *label, const char *
 static void build_nodes(struct uui_filedialog *fd) {
     const struct uui_places *p = &fd->places;
     int n = 0, cap = (int)(sizeof fd->nodes / sizeof fd->nodes[0]);
+    int drives = 0, network = 0;   // each caption once, over the first row it heads
     for (int i = 0; i < p->count && n < cap; i++) {
         const struct uui_place *r = &p->row[i];
         if (r->device && uui_places_system_drive(r)) continue;
-        if ((i == p->places || i == p->network) && n + 1 < cap) {
+        int *done = i >= p->network ? &network : i >= p->places ? &drives : 0;
+        if (done && !*done && n + 1 < cap) {
+            *done = 1;
             fd->place_of[n] = -1;
-            fd->nodes[n] = (struct uui_tree_node){ .label = i == p->network ? "Network" : "Drives",
+            fd->nodes[n] = (struct uui_tree_node){ .label = i >= p->network ? "Network" : "Drives",
                                                    .kind = UUI_TREE_HEADER, .id = n };
             n++;
         }
@@ -834,6 +837,24 @@ static void focus_on(struct uui_filedialog *fd, int which) {
     if (which != FOCUS_SEARCH) uui_textbox_set_active(&fd->search, 0);
 }
 
+// ENTER IN THE PLACES COLUMN OR THE SEARCH FIELD is theirs, not the dialog's
+// answer: taken here (so the window's default_button does not fire), it
+// hands the keyboard to the listing -- Explorer's navigation pane, GNOME's
+// search. Their ops are the widgets' own with this key in front; the flag
+// says to on_widget() which key the report was.
+static struct uui_widget_ops g_places_ops, g_search_ops;
+static int g_enter_taken;
+
+static int places_key(void *w, int key, unsigned mods) {
+    if (key == '\n' || key == '\r') { g_enter_taken = 1; return 1; }
+    return uui_tree_ops.key(w, key, mods);
+}
+
+static int search_key(void *w, int key, unsigned mods) {
+    if (key == '\n' || key == '\r') { g_enter_taken = 1; return 1; }
+    return uui_textbox_focus_ops.key(w, key, mods);
+}
+
 // A places row chosen (a click, or the arrows): list it. A pinned folder
 // deleted since the column was built leaves the listing where it was and
 // the column loses the row.
@@ -886,6 +907,8 @@ static void on_widget(struct uapp_window *w, int id, int reason) {
         // wipe the typed name. A click and the arrows move the selection.
         if (reason == UUI_REASON_PRESS) focus_on(fd, FOCUS_PLACES);
         if (reason == UUI_REASON_RELEASE || reason == UUI_REASON_KEY) goto_place(fd);
+        if (reason == UUI_REASON_KEY && g_enter_taken) focus_on(fd, FOCUS_VIEW);
+        g_enter_taken = 0;
         break;
     case ID_PATH: {
         // A segment, or a typed path (relative to the listing). One that
@@ -916,6 +939,12 @@ static void on_widget(struct uapp_window *w, int id, int reason) {
     case ID_SEARCH:
         if (reason == UUI_REASON_PRESS) focus_on(fd, FOCUS_SEARCH);
         apply_query(fd);
+        if (reason == UUI_REASON_KEY && g_enter_taken) {
+            focus_on(fd, FOCUS_VIEW);
+            if (!uui_fileview_selected_name(&fd->view) && uui_fileview_row_count(&fd->view) > 0)
+                uui_fileview_key(&fd->view, KEY_HOME);
+        }
+        g_enter_taken = 0;
         break;
     case ID_VIEW:
         if (reason == UUI_REASON_PRESS) focus_on(fd, FOCUS_VIEW);
@@ -949,20 +978,13 @@ static void on_action(struct uapp_window *w, int code) {
     if (code == ID_OK) {
         // AN ENTER THAT WAS SOMEBODY ELSE'S reaches here too: the open
         // menu's (its row runs), the in-place rename's (it ended the name,
-        // and answers nothing), the question's, and the search field's
-        // (the listing takes the keyboard, the first match selected).
+        // and answers nothing) and the question's. (The places column and
+        // the search field take theirs: places_key(), search_key().)
         if (uui_menubar_is_open(&fd->menu)) { on_key(w, '\n', 0); return; }
         int was = fd->was_renaming;
         rename_poll(fd);
         fd->was_renaming = uui_fileview_renaming(&fd->view);
         if (was || fd->was_renaming || uui_dialog_is_open(&fd->ask)) { redraw(w); return; }
-        if (fd->searching && fd->focus.current == FOCUS_SEARCH) {
-            focus_on(fd, FOCUS_VIEW);
-            if (!uui_fileview_selected_name(&fd->view) && uui_fileview_row_count(&fd->view) > 0)
-                uui_fileview_key(&fd->view, KEY_HOME);
-            redraw(w);
-            return;
-        }
         if (commit(fd)) return;
     }
     if (code == ID_CANCEL) { finish(fd, 0); return; }
@@ -1014,8 +1036,14 @@ static void on_key(struct uapp_window *w, int key, unsigned mods) {
     }
     // Ctrl+F searches, Ctrl+H shows the dot-files (Backspace's code with
     // Ctrl, api/keyboard.h), F5 lists again -- the File Manager's keys.
-    if ((mods & KEY_MOD_CTRL) && (key == 0x06 || key == 0x08)) {
-        run_command(fd, key == 0x06 ? CMD_SEARCH : CMD_HIDDEN);
+    // NOT IN A TEXT FIELD, whose edit took Ctrl+H as Backspace already.
+    int typing = fd->focus.current == FOCUS_NAME || fd->focus.current == FOCUS_SEARCH ||
+                 uui_pathbar_is_editing(&fd->path);
+    if ((mods & KEY_MOD_CTRL) && (key == 0x06 || (key == 0x08 && !typing))) {
+        // Ctrl+F puts the keyboard in the search field (opening it); the
+        // bar's button is the one that toggles it shut.
+        if (key == 0x06) search_open(fd);
+        else run_command(fd, CMD_HIDDEN);
         redraw(w);
         return;
     }
@@ -1187,6 +1215,7 @@ static void view_dir_changed(void *ctx, const char *dir) {
     // folder, listed through it, is listed again whole.
     if (fd->searching) {
         fd->searching = 0;
+        if (fd->focus.current == FOCUS_SEARCH) uui_focus_set(&fd->focus, FOCUS_VIEW);
         uui_textbox_set_active(&fd->search, 0);
         free(g_query);
         g_query = 0;
@@ -1341,7 +1370,12 @@ struct uapp_window *uui_filedialog_open(struct uapp *a, struct uui_filedialog *f
                                       .name = "search", .hidden = 1 };
     it[W_TOOLS]  = (struct uui_item){ .ops = &uui_toolbar_ops, .widget = &fd->tools, .id = ID_TOOLS,
                                       .name = "tools" };
-    it[W_PLACES] = (struct uui_item){ .ops = &uui_tree_ops, .widget = &fd->tree, .id = ID_PLACES,
+    g_places_ops = uui_tree_ops;
+    g_places_ops.key = places_key;
+    g_search_ops = uui_textbox_focus_ops;
+    g_search_ops.key = search_key;
+    g_enter_taken = 0;
+    it[W_PLACES] = (struct uui_item){ .ops = &g_places_ops, .widget = &fd->tree, .id = ID_PLACES,
                                       .name = "places" };
     it[W_VIEW]   = (struct uui_item){ .ops = &uui_fileview_ops, .widget = &fd->view, .id = ID_VIEW,
                                       .name = "view" };
@@ -1376,9 +1410,9 @@ struct uapp_window *uui_filedialog_open(struct uapp *a, struct uui_filedialog *f
     // type row without filters) is passed over: its item is its "page".
     fd->focusables[FOCUS_NAV]    = (struct uui_focusable){ &fd->nav, &uui_toolbar_ops };
     fd->focusables[FOCUS_PATH]   = (struct uui_focusable){ &fd->path, &uui_pathbar_ops };
-    fd->focusables[FOCUS_SEARCH] = (struct uui_focusable){ &fd->search, &uui_textbox_focus_ops };
+    fd->focusables[FOCUS_SEARCH] = (struct uui_focusable){ &fd->search, &g_search_ops };
     fd->focusables[FOCUS_TOOLS]  = (struct uui_focusable){ &fd->tools, &uui_toolbar_ops };
-    fd->focusables[FOCUS_PLACES] = (struct uui_focusable){ &fd->tree, &uui_tree_focus_ops };
+    fd->focusables[FOCUS_PLACES] = (struct uui_focusable){ &fd->tree, &g_places_ops };
     fd->focusables[FOCUS_VIEW]   = (struct uui_focusable){ &fd->view, &uui_fileview_ops };
     fd->focusables[FOCUS_NAME]   = (struct uui_focusable){ &fd->name, &uui_textbox_focus_ops };
     fd->focusables[FOCUS_TYPE]   = (struct uui_focusable){ &fd->type, &uui_dropdown_ops };
@@ -1394,10 +1428,11 @@ struct uapp_window *uui_filedialog_open(struct uapp *a, struct uui_filedialog *f
     //
     // FONT-DERIVED, like every size here (docs/gui-guidelines.md): wide
     // enough for the places column and a details view with the Modified
-    // column, tall enough for the places column whole -- and RESIZABLE, down to
-    // where the bar, the column and the foot still fit whole.
+    // column, tall enough for the places and the System drive (more scroll)
+    // yet inside a 720-line screen at 125% -- and RESIZABLE, down to where the
+    // bar, the column and the foot still fit whole.
     int w = ugfx_char_w() * 64;
-    int h = ugfx_char_h() * 34;
+    int h = ugfx_char_h() * 31;
     layout(fd, w, h);
 
     struct uapp_window_desc d = {
