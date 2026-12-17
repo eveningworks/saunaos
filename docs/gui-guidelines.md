@@ -19,7 +19,10 @@ Mica's quiet chrome), drawn with this theme's roles. Mock a redesign
 up on a Design canvas first, in this palette and with real data.
 
 **Anatomy, top to bottom:** menu bar, command bar, the content, an
-optional strip (thumbnails, a timeline), status bar. A side panel
+optional strip (thumbnails, a timeline), status bar -- an app whose
+content is the whole point folds the first two into one header row and
+may drop the status bar (the File Manager; see the command-bar bullet
+below). A side panel
 (Properties, details) opens on the RIGHT, toggled from the bar and a
 key, and the content gives it room rather than being covered.
 
@@ -63,7 +66,9 @@ key, and the content gives it room rather than being covered.
   A usage bar is coloured by STATE (danger near full). Side-panel
   section headers take the role of what they describe.
 - **The status bar is panes of readouts** -- the name, the dimensions,
-  the zoom -- not a sentence (see "Status bars" below).
+  the zoom -- not a sentence (see "Status bars" below). The File Manager
+  has none: its count rides the path's right end, the selection's size
+  the selection bar's pill.
 - **Full screen drops the chrome**: the controls float as a pill at the
   bottom, Esc leaves, and the content can still be zoomed and panned.
 - **Direct manipulation first**: the wheel zooms about the pointer, a
@@ -100,6 +105,8 @@ app; one shaped around an app's data stays in that app (CLAUDE.md).
 | `uui_grid` | Equal CELLS in rows that reflow with the width, each painted by the caller; one selected (solid accent), arrows and Page keys, a double-click or Enter parked for the app -- the Character Map's glyphs and font cards |
 | `uui_tree` | Rows at a DEPTH, with collapsible parents -- navigation. A `UUI_TREE_HEADER` row is a section caption; a node may carry a right-hand `note` and a usage meter; `UUI_SEL_ROUNDED` is the design language's selection (the File Manager's side column). The expander is a near-text chevron that gets a chip of its own under the pointer, and a DOUBLE-CLICK on a parent's row expands or collapses it (Explorer's, Qt's `expandsOnDoubleClick`); an app giving a double-click its own meaning sets `no_dbl_toggle` (the File Manager, which toggles itself). A node's right-click menu is the app's, through `uui_tree_set_node_menu()` -- `uui_table_set_row_menu()` for a table's row: the toolkit opens it on the release, as every context menu here |
 | `uui_fileinfo` | A file's preview and facts from `media/ufileinfo.h`: a hero (its picture on a tinted stage, else its icon; a folder's volume bar) over collapsible sections, with SLOTS for an app's own controls -- Properties, and the File Manager's details pane in `compact` form |
+| `uui_selbar` | A SELECTION's actions as a floating capsule over the content ("2 selected · 1.2M" in an accent pill, the verbs the app supplies, a close); shown only while something is selected, `UUI_FLOATING` -- the File Manager's |
+| `uui_sectionpage` | A FOLDER drawn as a PAGE: a title, captioned sections of tiles and rows, then the ordinary listing below; it is a `uui_fileview`'s `head` -- the File Manager's home folder |
 | `uui_optlist` | A LIST of on/off options, each with a name, an optional value edited in place (a hint shown while empty) and a one-line description -- the Boot Manager's kernel words. Changes queue on the row; drain `uui_optlist_take_change()` in `on_widget` |
 | `uui_thumbstrip` | A filmstrip: one row of thumbnails, one selected (the pictures come from `media/uthumb.h`) |
 | `uui_transport` | Previous / play-pause / next, the round play button in the middle -- media (the Audio Player's stage, the Image Viewer's slideshow pill); `dark` for a dark or ambient ground |

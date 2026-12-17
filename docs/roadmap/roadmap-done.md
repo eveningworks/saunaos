@@ -772,6 +772,7 @@ them by title.
 - [x] ~~Per-app settings persisted via `/etc/<app>.conf`~~ DONE 2026-09-12 -- desktop, files and settings all use it
 - [x] ~~The Terminal CROPS COLUMNS on a resize rather than rewrapping~~ DONE 2026-11-24 -- a width change reflows it (`uvterm.c`)
 - [x] ~~A Configuration Editor: every setting and fact as a raw tree, editable~~ DONE 2026-11-25 -- `/bin/wm/system/confedit`
+- [x] A dialog window cannot be RESIZED -- `uapp_window` sends no hints and routes no `WIN_EV_RESIZE`, so the chooser is one size
 
 ### A web browser
 

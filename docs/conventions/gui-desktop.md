@@ -92,7 +92,7 @@ this the obvious way), not from how much history it accumulated.
 
 - **A NEW OR REDESIGNED APP FOLLOWS THE APP DESIGN LANGUAGE** at the top
   of `docs/gui-guidelines.md`: neutral grey chrome, a command bar coloured by
-  action role, the content as the hero, soft accent selection, rounded
+  action role (or one header row plus a selection bar, as the File Manager), the content as the hero, soft accent selection, rounded
   shapes, colour by meaning, a full screen with floating controls. The
   Image Viewer is the reference; mock a redesign up before coding it.
 

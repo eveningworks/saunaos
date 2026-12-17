@@ -2709,13 +2709,13 @@ real scanout hardware does. Do not write a pixel assertion for one.
   **BOTH OF THOSE ARRIVED, so the argument for two panes as the DEFAULT
   went with them** -- there is a system clipboard (`media/uclip.h`) and
   drag-and-drop within and between windows. The commander layout is
-  still here, still the better tool for moving things, and one toolbar
-  click away; what changed (2026-09-14) is that a first run opens with
-  ONE pane and the folder tree, which is Explorer's shape and Dolphin's
-  and Nautilus's. Two panes reads as cluttered to somebody who has not
+  still here, still the better tool for moving things, and one menu
+  choice away (☰ > View > Two panes); what changed (2026-09-14) is that
+  a first run opens with ONE pane, which is Explorer's shape and
+  Dolphin's and Nautilus's. Two panes reads as cluttered to somebody who has not
   asked for it, and the tree is how most people navigate.
 
-  **`g_single`/`g_tree_on` DEFAULT TO 1 AND ARE PERSISTED**, so the
+  **`g_single` DEFAULTS TO 1 AND `g_tree_on` TO 0, BOTH PERSISTED**, so the
   compiled-in value decides a machine's first run only; after that
   `~/.config/files.conf` wins, which is what makes changing it safe. Ten
   things to know, the first being where
@@ -2764,18 +2764,15 @@ real scanout hardware does. Do not write a pixel assertion for one.
     pane, with only user-expanded directories ever listed. All four
     choices persist in `~/.config/files.conf`
     (`left_view`/`right_view`/`panes`/`tree`). The menu ticks its
-    active options (`item_flags`), and a `uui_toolbar` under the bar
-    presents Up/Refresh plus the four toggles through the same
-    callback -- Up is greyed at the root.
-  - **THE FIVE VERBS ARE ON THE TOOLBAR, and the bottom key row is
-    gone.** Copy/Move/New folder/Rename/Delete were a row of buttons
-    across the bottom -- Norton's function-key bar, which every
-    commander since has kept -- and they moved up beside Up/Refresh
-    because the same five commands were already in the File menu and on
-    F5-F8, so the row was a THIRD copy costing a whole row of pane
-    height. **The keys are untouched** and the status bar still names
-    them, which is the half of the commander habit worth keeping; what
-    went is the strip, not the bindings.
+    active options (`item_flags`), and the bar's ☰ menu (and its grid |
+    list switch) present them through the same callback.
+  - **THE VERBS ARE ON ☰, THE SELECTION BAR AND THE KEYS; there is no
+    command bar and no status bar** (2026-12-17, "The File Manager is one
+    bar and a selection bar" in `docs/decisions/gui-desktop.md`). The
+    five verbs were a row, then a toolbar; now a folder's verbs are in
+    ☰ and the right-click menu, and what acts on a selection is
+    `uui_selbar`, floating while something is selected. **The F-keys are
+    untouched** and each menu row names its key.
   - **A SECONDARY CLICK INSIDE A PANE OPENS A CONTEXT MENU**, and it
     SELECTS the row it was pointed at first -- Explorer's and Dolphin's
     rule, and here it is a safety property: a menu acting on a row other

@@ -17,6 +17,8 @@ not plan, both because the choice was put to the maintainer: marking a
 SET of files, and remembering each pane's directory in
 `~/.config/files.conf`. Each stage's section says what actually happened.
 
+**Today's window is not the diagram in "files.c -- the manager"**: one bar, a floating selection bar and the home folder drawn as a page (`docs/decisions/gui-desktop.md`, `docs/reference/features.md`); the keymap below still holds. "Says so in the status bar" (Associations) is now the path's note.
+
 The request was "a file manager", and the interesting half of the answer
 is not the app. It is that **this system already draws a directory
 listing in three places, each written from scratch**, and the app would

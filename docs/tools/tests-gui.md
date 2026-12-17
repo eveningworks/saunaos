@@ -1333,11 +1333,14 @@ from the default (a sound card, a USB mouse, `--reboot`).
   Ctrl+H adding the dot-files; the breadcrumb ONE Home chip in ~ and two in
   ~/Documents (the pathbar's `chips`); Backspace up; a folder of four with
   four rows; Ctrl+F narrowing to the match and Esc ending only the search;
-  the switch's grid half; Save's New folder button making a folder on
-  disk; Enter in the name field saving; Esc cancelling. All but the last
-  two were seen red on the chooser before the redesign (d615ca70a); those
-  two guard the default button and the Esc handling, each seen red with
-  its handler removed.
+  the switch's grid half; Enter in the places column or the search field
+  being theirs (it lists the row or selects the match and the dialog
+  stays; seen red with Enter left to the default button); Save's New
+  folder button making a folder on disk; Enter in the name field saving;
+  Esc cancelling. All but the last two and the Enter-in-the-column check
+  were seen red on the chooser before the redesign (d615ca70a); those
+  guard the default button and the Esc handling, each seen red with its
+  handler removed.
 - **`input_backlog_test.py`** -- input a slow client cannot take at once
   WAITS in the compositor (`wm_client.c`'s line) and arrives whole: a
   200-key burst typed at `/tests/hangclient --slow` (40 ms over every

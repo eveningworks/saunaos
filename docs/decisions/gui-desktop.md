@@ -887,7 +887,9 @@ in it.
 
 **The chrome became Windows 11 Explorer's on 2026-09-29**, chosen from
 three mockups (Dolphin's places-and-details, Explorer's command bar,
-Total Commander's F-key bar). What changed and why each piece is shaped
+Total Commander's F-key bar). (The command bar and the status bar went
+on 2026-12-17: "The File Manager is one bar and a selection bar", below;
+the details pane now starts closed.) What changed and why each piece is shaped
 the way it is:
 
 - **No menu bar.** A command bar carries the verbs -- New, Cut, Copy,
@@ -4185,7 +4187,7 @@ command bar) over a GNOME-style header bar and a column browser, and
 seven of eight improvements -- Quick Look was not wanted. Built in
 stages, each its own commit.
 
-- **The command bar is Windows 11's: it follows the selection.** With
+- **The command bar is Windows 11's: it follows the selection.** (REPLACED 2026-12-17: one bar and a floating selection bar, "The File Manager is one bar and a selection bar, not a command bar", above. Kept for why it started this way.) With
   nothing chosen it offers what acts on the FOLDER (New, Paste, Open in
   Terminal, Pin); with something chosen, what acts on IT (Open, Cut,
   Copy, Paste, Rename, Delete, Compress) behind an "N selected" readout
@@ -4201,8 +4203,8 @@ stages, each its own commit.
   removed 2026-12-17: the home folder itself is drawn as a page ("The home
   folder is drawn as a page, and Home has one meaning", above).
 - **Group by draws bands in Details only.** The icon grid walks view
-  rows, and a caption there would be a blank tile; `..` is left out
-  while grouped (it belongs to no band). The bands are shared data:
+  rows, and a caption there would be a blank tile; there is no `..`
+  row now (`uui_fileview.no_up`). The bands are shared data:
   kinds in `lib/ufiletype`, sizes in `lib/ufind`, so a group and a
   search filter of one name hold the same files.
 - **Columns are `uui_table`'s choosable layout, per pane**, Name locked

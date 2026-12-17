@@ -565,8 +565,10 @@ this the obvious way), not from how much history it accumulated.
 
 - **THE FILE CHOOSER IS ONE WIDGET IN ONE WINDOW: `ui/uui_filedialog.h`,
   AND THREE APPS OPEN IT.** Open, Save and Choose-a-folder, over
-  `uui_fileview` with a Places strip (Windows' Quick access, KDE's
-  Places) and a Details/Icons toggle. `uui_filedialog_open()` takes the
+  `uui_fileview` in the File Manager's shape: one bar (Back, Forward,
+  the path from a Home chip, search, the grid | list switch), the
+  places column under it (`uui_places`' tree look), no ".." row and no
+  dot-files until Ctrl+H, resizable. `uui_filedialog_open()` takes the
   mode, a starting directory, a name and a FILTER -- the app's own, so
   the chooser lists exactly what that app can open, by probe and never
   by extension. The callback runs once, with the path or with NULL, and

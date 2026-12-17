@@ -869,7 +869,7 @@ arrows and Tab walk tiles, rows and files, and the list half of the switch
 (or two panes, or a search, or View > Home folder as a page turned off)
 shows the plain listing. Home is first in its Places column, under the one
 bar, with the **Drives** under it, System's free space and a usage bar
-under its name. **One bar** across the window holds Back and Forward, the path (from a Home
+under its name (dev and Temporary stay hidden unless Options > Show system drives). Its **tabs** (Ctrl+T) sit in the title bar and join the bar; each closes with its cross or a middle click, as a browser's. **One bar** across the window holds Back and Forward, the path (from a Home
 chip under the home folder, its item count at the right end), a search
 button, a grid | list switch and ☰, the menu with every folder command,
 view and option in it; Up is Alt+Up or Backspace. **While anything is
