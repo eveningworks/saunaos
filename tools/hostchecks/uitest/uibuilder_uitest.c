@@ -1189,8 +1189,8 @@ static const struct uui_builder_name ONAMES[] = { { "clear", ID_CLEAR }, { "shel
 
 static const char OPTS[] =
     "options #o title=\"T Options\" size=80x20 {\n"
-    "    page #ed \"Editor\" note=\"What typing does.\" {\n"
-    "        choice #wrap caption=\"Wrap:\" key=wrap {\n"
+    "    page #ed \"Editor\" icon=tb-text note=\"What typing does.\" {\n"
+    "        choice #wrap caption=\"Wrap:\" desc=\"Long lines go on.\" tag=\"Desktop too\" key=wrap {\n"
     "            item \"On\" value=on\n"
     "            item \"Off\" value=off\n"
     "        }\n"
@@ -1203,7 +1203,9 @@ static const char OPTS[] =
     "            number #cols key=cols unit=columns\n"
     "            number #rows key=rows step=2\n"
     "        }\n"
-    "        check #thumbs \"Thumbnails\" key=thumbs\n"
+    "        section \"Pictures\" {\n"
+    "            check #thumbs \"Thumbnails\" key=thumbs desc=\"Previews\"\n"
+    "        }\n"
     "    }\n"
     "    page \"More\" {\n"
     "        choice #view caption=\"View:\" key=view {\n"
@@ -1211,7 +1213,7 @@ static const char OPTS[] =
     "            item \"Details\" value=details\n"
     "        }\n"
     "        dropdown #shell caption=\"Shell:\"\n"
-    "        row \"Recent:\" {\n"
+    "        row \"Recent:\" desc=\"How many\" {\n"
     "            app #list fill-w\n"
     "            button #clear \"Clear\"\n"
     "        }\n"
@@ -1285,6 +1287,13 @@ static void options(void) {
     opt_rejects("        rows #effect\n", "        column {\n            label \"x\"\n        }\n",
                 "not column", "a container on an Options page");
     opt_rejects("page \"More\"", "page #ed \"More\"", "two pages are called #ed", "two pages with one name");
+    opt_rejects("section \"Pictures\" {\n", "section \"Pictures\" {\n            section \"In\" {\n"
+                "                check \"x\" key=wrap\n            }\n", "not another section", "a section in a section");
+    opt_rejects("section \"Pictures\"", "section #pics \"Pictures\"", "a section is not named", "a named section");
+    opt_rejects("        rows #effect\n", "        rows #effect desc=\"x\"\n", "rows is captioned by the program",
+                "rows with a description");
+    opt_rejects("        rows #effect\n", "        section \"Empty\" {\n        }\n", "section holds no row",
+                "an empty section");
     app_in_window();
     build_rejects("options #o {\n}\n", "options holds no page", "an options with no page");
 }
@@ -1302,7 +1311,7 @@ static void shipped_options(void) {
         const char *apps[4];
     } F[] = {
         { "notepad", { { "clear", 1 } }, 1, { { "clear", "button" } }, { { 0 } }, { 0 } },
-        { "files", { { 0 } }, 0, { { "scripts", "segmented" }, { "programs", "segmented" } },
+        { "files", { { 0 } }, 0, { { "scripts", "dropdown" }, { "programs", "dropdown" } },
           { { "scripts", "ask", "edit" }, { "programs", "ask", "run" } }, { 0 } },
         { "terminal", { { "scheme", 1 }, { "shell", 2 } }, 2, { { "shell", "dropdown" } }, { { 0 } }, { "scheme" } },
         { "screenshot", { { "key0", 1 }, { "key1", 2 }, { "key2", 3 }, { "delays", 4 }, { "folder", 5 },

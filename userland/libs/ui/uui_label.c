@@ -19,6 +19,24 @@ void uui_label_set_wrap(struct uui_label *l, int rows) {
     l->rows = rows > 0 ? rows : 1;
 }
 
+int uui_label_fit_wrap(struct uui_label *l, int max_rows) {
+    int was = l->wrap ? l->rows : -1, need = 1;
+    if (l->text && l->text[0] && l->w > 0) {
+        // The real wrapper, counted: a width ratio is only a lower bound,
+        // since every wrapped line ends short of the edge.
+        char line[160];
+        const char *p = l->text;
+        need = 0;
+        while (*p && need < max_rows) {
+            p = uui_label_wrap_next(p, l->w, line, (int)sizeof line);
+            need++;
+        }
+        if (need < 1) need = 1;
+    }
+    uui_label_set_wrap(l, need);
+    return l->rows != was;
+}
+
 void uui_label_set_text(struct uui_label *l, const char *text) {
     l->text = text;
 }

@@ -341,3 +341,13 @@ widgets, a few KB for Crash Reports.
    (`sysfont`, now `font-desktop`). NOT BUILT: live binding beyond OK
    (a row that applies as it changes, as GNOME's do -- uui_prefs stages
    until OK, as KDE's do).
+
+   **2026-12-17: System Settings' look.** A page's rows are drawn as
+   setting rows in cards (ui/uui_prefs.h), so a row takes `desc=`, a
+   muted line under its name, and `tag=`, a pill after it ("Desktop
+   too", for a folder option the desktop follows); `section "Title" {
+   rows }` inside a page starts a titled card (not nested, not named,
+   never empty); a page's `note=` is the line under its title and
+   `icon=` its sidebar icon (an icon name, as a .desktop `Icon=`). A
+   row's caption is its NAME now -- written without a colon -- and a
+   bound `check` alone on its row is a switch named by its text.

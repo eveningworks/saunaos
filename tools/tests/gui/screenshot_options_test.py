@@ -278,8 +278,9 @@ def run(dbg, res, qmp):
             # Where the LIVE taskbar would show the overlay's own window
             # button -- the frozen frame was taken before the app ran and
             # has none, so the two differ unmistakably. The bar's dark
-            # foot alone did not: a dimmed dark is still dark.
-            seen["band"] = (56, w["h"] - 40, 200, w["h"] - 8)
+            # foot alone did not: a dimmed dark is still dark. Short of
+            # x=180: the dialog's shadow reaches in from its left edge.
+            seen["band"] = (56, w["h"] - 40, 180, w["h"] - 8)
             seen["before"] = qmp.stable_pixels(os.path.join(shots, "before.png"), seen["band"])
         gear = rect(dbg, "screenshot", "gear")
         dbg.logs("options: layout", clear=True)

@@ -315,7 +315,7 @@ Private seams of a split module, not for apps: `ttf_internal.h`, `uimg_jpeg_int.
 | `uui_pathbar.h` | A BREADCRUMB PATH: the folder you are in as a row of buttons, one per level, each of which takes you there -- Explorer's address bar, Dolphin's URL navigator, GTK's path bar. |
 | `uui_places.h` | PLACES AND DEVICES: the list down the left of a file window -- named folders a person goes to (Home, Documents, ...), then every mounted filesystem with how full it is. |
 | `uui_popup.h` | A POPUP SURFACE, as a widget sees it. |
-| `uui_prefs.h` | uui_prefs -- an app's OPTIONS WINDOW: a sidebar of pages, each a column of "Caption:  control  [control]" rows, over Defaults / OK / Cancel. |
+| `uui_prefs.h` | uui_prefs -- an app's OPTIONS WINDOW: a sidebar of pages, each a big title over titled CARDS of setting rows -- the row's name and a muted line under it on the left, its control on the right -- ove... |
 | `uui_primitives.h` | Every widget reaches its default colours through the theme (UUI_COLOR / UTHEME_*), so the one header they all include carries it. |
 | `uui_progress.h` | A PROGRESS BAR: a track and a fill, determinate or busy. |
 | `uui_props.h` | uui_props -- a page of PROPERTIES: titled sections of key/value rows, one scrolling column. |

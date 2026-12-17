@@ -999,7 +999,8 @@ struct bocontrol {
 struct borow {
     const char *caption;
     struct bocontrol *c;        // 1..3: what uui_prefs_row() and uui_prefs_also*() place
-    int n;
+    int n;                      // 0: not a row but a `section`, `caption` its title
+    const char *desc, *tag;
 };
 struct bopage {
     const char *name, *note;
@@ -1126,6 +1127,9 @@ static int build_control(struct uui_builder *b, struct bwin *w, struct udecl_nod
 // line with caption= -- QFormLayout's addRow(label, layout) and addRow(label, field).
 static int build_orow(struct uui_builder *b, struct bwin *w, struct udecl_node *n, struct borow *r) {
     struct udecl *d = &b->d;
+    // Read here, before build_control's check for unread attributes.
+    r->desc = udecl_get(d, n, "desc");
+    r->tag = udecl_get(d, n, "tag");
     if (!strcmp(n->type, "row")) {
         if (n->name) return udecl_fail(d, n->line, "a row is not named: name its controls");
         r->caption = udecl_text(n);
@@ -1148,7 +1152,8 @@ static int build_orow(struct uui_builder *b, struct bwin *w, struct udecl_node *
     r->n = 1;
     r->c = alloc(b, sizeof *r->c, n->line);
     if (!r->c || build_control(b, w, n, r->c, 1) < 0) return -1;
-    if (r->c->kind == OC_ROWS && r->caption) return udecl_fail(d, n->line, "rows is captioned by the program");
+    if (r->c->kind == OC_ROWS && (r->caption || r->desc || r->tag))
+        return udecl_fail(d, n->line, "rows is captioned by the program: no caption=, desc= or tag=");
     return 0;
 }
 
@@ -1185,14 +1190,38 @@ static int build_options(struct uui_builder *b, struct udecl_node *n, struct bwi
         pg->line = pn->line;
         pg->note = udecl_get(d, pn, "note");
         notes |= pg->note != 0;
-        o->side[p] = (struct uui_sidebar_row){ .label = label, .kind = UUI_SIDEBAR_TOP, .id = p };
+        o->side[p] = (struct uui_sidebar_row){ .label = label, .kind = UUI_SIDEBAR_TOP, .id = p,
+                                               .icon = udecl_get(d, pn, "icon") };
         if (!pn->nkid) return udecl_fail(d, pn->line, "page %s holds no row", label);
-        pg->nrows = pn->nkid;
+        // A `section` is a marker row (n 0) titled, its own rows, then an
+        // untitled marker: what follows it opens a card of its own.
+        pg->nrows = 0;
+        for (int k = 0; k < pn->nkid; k++) {
+            struct udecl_node *kn = &pn->kid[k];
+            if (strcmp(kn->type, "section")) { pg->nrows++; continue; }
+            if (kn->name) return udecl_fail(d, kn->line, "a section is not named: name its controls");
+            if (!kn->nkid) return udecl_fail(d, kn->line, "section holds no row");
+            for (int j = 0; j < kn->nkid; j++)
+                if (!strcmp(kn->kid[j].type, "section"))
+                    return udecl_fail(d, kn->kid[j].line, "a section holds rows, not another section");
+            pg->nrows += 2 + kn->nkid;
+        }
         pg->rows = alloc(b, sizeof *pg->rows * (size_t)pg->nrows, pn->line);
         if (!pg->rows) return -1;
-        for (int r = 0; r < pg->nrows; r++) {
-            if (build_orow(b, w, &pn->kid[r], &pg->rows[r]) < 0) return -1;
-            rows += pg->rows[r].c[0].kind != OC_ROWS;
+        int r = 0;
+        for (int k = 0; k < pn->nkid; k++) {
+            struct udecl_node *kn = &pn->kid[k];
+            int sec = !strcmp(kn->type, "section");
+            if (sec) {
+                pg->rows[r] = (struct borow){ .caption = udecl_text(kn) };
+                if (udecl_unused(d, kn) < 0) return -1;
+                r++;
+            }
+            for (int j = 0; j < (sec ? kn->nkid : 1); j++, r++) {
+                if (build_orow(b, w, sec ? &kn->kid[j] : kn, &pg->rows[r]) < 0) return -1;
+                rows += pg->rows[r].c[0].kind != OC_ROWS;
+            }
+            if (sec) pg->rows[r++] = (struct borow){ 0 };
         }
         if (udecl_unused(d, pn) < 0) return -1;
     }
@@ -1365,11 +1394,17 @@ int uui_builder_options_open(struct uui_builder *b, const char *options, struct 
     for (int p = 0; p < o->npages; p++)
         for (int r = 0; r < o->pages[p].nrows; r++) {
             const struct borow *row = &o->pages[p].rows[r];
+            if (!row->n) {
+                uui_prefs_section(p, row->caption);
+                continue;
+            }
             if (row->c[0].kind == OC_ROWS) {
                 rows(row->c[0].name, p);
                 continue;
             }
             int at = place_first(row, p);
+            uui_prefs_describe(at, row->desc);
+            uui_prefs_tag(at, row->tag);
             for (int i = 1; i < row->n; i++) {
                 const struct bocontrol *c = &row->c[i];
                 if (c->kind == OC_CHECK) uui_prefs_also_check(at, c->text, c->field, c->name);

@@ -961,8 +961,10 @@ this the obvious way), not from how much history it accumulated.
   seconds and exposed the `fs_read()` bug above.
 
 - **AN APP'S OPTIONS WINDOW IS `ui/uui_prefs.h`, AND ITS OPTIONS FILE
-  IS ONE `base/uprefs.h` TABLE.** A sidebar of pages, "Caption: control"
-  rows, Defaults / OK / Cancel, modal, nothing applied until OK. The file
+  IS ONE `base/uprefs.h` TABLE.** A sidebar of pages, each a big title
+  over titled CARDS of setting rows -- System Settings' page, built from
+  the same `uui_section` and `uui_setting_row` -- Defaults / OK / Cancel,
+  modal, nothing applied until OK. The file
   is a table -- key, struct field, type, range or words, default -- that
   load, save and Defaults all walk, so they cannot disagree; an option
   that is only a key is then one table row and one BOUND window row
@@ -971,15 +973,18 @@ this the obvious way), not from how much history it accumulated.
   segment is not the value ("On | Off" over `wrap=1`). Only what a table
   cannot say stays the app's: a gallery, a chooser, a key bound in
   another file, a size whose 0 means "the desktop's". KDE's KConfigXT
-  and GNOME's `g_settings_bind()` are the shape. Checkboxes STACK, one
-  row each with an empty caption -- two side by side ran off the window
-  -- except a bound one `uui_prefs_also_check()` puts beside its
-  partner. A control with no caption that asks for `UUI_FILL_W` (a
-  list, a card) takes the page's whole width instead; add `UUI_FILL_H`
-  and it takes the spare height too, for the window is RESIZABLE: its
-  page scrolls below its natural height, so the floor is the widest
-  page's width by a few lines, and text fields and dropdowns stretch. Notepad, Screenshot, Terminal, the File
-  Manager and Retro Launcher all use it. A size for a monospace face
+  and GNOME's `g_settings_bind()` are the shape. A row is NAMED, not captioned:
+  its caption without the colon, or a bound check's own text, with a
+  `desc=` line under it and a `tag=` pill after it ("Desktop too"); a
+  bound check alone on its row is a SWITCH, one beside another control
+  (`uui_prefs_also_check()`) a box. Rows join the page's card;
+  `section "Title"` starts a titled one. A gallery, or a control with no
+  caption that asks for `UUI_FILL_W`, goes under its row's text; one
+  that asks for `UUI_FILL_H` (a list, a table) stands outside any card
+  and takes the spare height, for the window is RESIZABLE: its page
+  scrolls below its natural height, and it opens no taller than four
+  fifths of the screen. Notepad, Screenshot, Terminal, the File
+  Manager, Process Monitor and Retro Launcher all use it. A size for a monospace face
   comes from `ui/umonofont.h`.
   `tools/tests/gui/notepad_options_test.py`, `screenshot_options_test.py`.
 

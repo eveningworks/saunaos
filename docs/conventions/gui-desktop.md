@@ -1059,8 +1059,8 @@ and asking before a delete are ONE table in `~/.config/files.conf`, which the
 File Manager's Options window edits and the desktop only reads --
 Explorer's Folder Options, which set both. Add an option the desktop
 should obey to that table, not to the File Manager's own `struct
-fm_options` or a `desktop.*` setting, and say so on its Options page
-(`uui_prefs_desc.notes`). A name as SHOWN is `ufiletype_display_name()`
+fm_options` or a `desktop.*` setting, and say so on its Options row
+(`tag="Desktop too"` in `files.ui`). A name as SHOWN is `ufiletype_display_name()`
 for both views, so "hide extensions" cannot mean two things. A
 shortcut to one option (the File Manager's Ctrl+H for hidden files)
 writes the same key, so the desktop follows it with no wiring of its

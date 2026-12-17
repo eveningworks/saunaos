@@ -46,6 +46,9 @@ struct uui_setting_row {
     int disabled;               // dims the text; the control has its own
     int flat;                   // no card of its own: a row inside a uui_card
     int shield;                 // the machine's: a shield before the title (users D3b)
+    // A few words in a pill after the title ("Desktop too"): what the
+    // setting reaches beyond the window it is in. Caller-owned; NULL for none.
+    const char *tag;
 };
 
 void uui_setting_row_init(struct uui_setting_row *r, const char *title,

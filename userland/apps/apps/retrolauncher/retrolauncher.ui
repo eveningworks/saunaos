@@ -7,7 +7,7 @@
 // The language: docs/design/ui-files-design.md. Read when Retro Launcher starts:
 // edit /usr/share/ui/retrolauncher.ui and reopen it.
 options #options title="Retro Launcher Options" size=118x30 {
-    page "General" note="What programs are told, what happens when one fails or calls what w16 lacks, and what opening one in the File Manager does." {
+    page "General" icon=tb-gear note="What programs are told, what happens when one fails or calls what w16 lacks, and what opening one in the File Manager does." {
         choice #version caption="Windows version" key=version {
             item "3.10" value=3.10
             item "3.11" value=3.11
@@ -17,24 +17,21 @@ options #options title="Retro Launcher Options" size=118x30 {
             item "Show the Error box" value=box
             item "Write the report only" value=report
         }
-        choice #missing caption="When a call is missing" key=missing {
+        choice #missing caption="When a call is missing" desc="Going on may let a program run further -- or misbehave. Each program can choose its own in its settings." key=missing {
             item "Stop the program" value=stop
             item "Answer 0 and go on" value=zero
         }
-        // One line at the window's narrowest.
-        label #missing-note fill-w dim wrap rows=1 "Going on may let a program run further -- or misbehave. Each program can choose its own in its settings."
-        check #trace caption="Debugging" "Trace every program's calls to a file" key=trace
+        check #trace "Trace every program's calls" desc="Written to a file, for debugging" key=trace
         choice #from_files caption="From the File Manager" key=from_files {
             item "Run it" value=run
             item "Ask if it may not work" value=check
             item "Always ask" value=ask
             item "Show it here" value=show
         }
-        check #add_folder "Add a program's folder here the first time it runs from elsewhere" key=add_folder
-        check #jit caption="Speed" "Translate programs' code as it runs (JIT)" key=jit
-        label #jit-note fill-w dim wrap rows=1 "Off runs every program interpreted, slower: for a program the translator breaks. Each program can choose its own."
+        check #add_folder "Add a program's folder here" desc="The first time it runs from elsewhere" key=add_folder
+        check #jit "Translate programs' code as it runs (JIT)" desc="Off runs every program interpreted, slower: for a program the translator breaks. Each program can choose its own." key=jit
     }
-    page "Display" note="How a program's windows look, how many colours it has, and whose fonts its text is drawn in." {
+    page "Display" icon=tb-screen note="How a program's windows look, how many colours it has, and whose fonts its text is drawn in." {
         choice #scale caption="Scale" key=scale {
             item "Auto" value=auto
             item "1x" value=1
@@ -70,37 +67,33 @@ options #options title="Retro Launcher Options" size=118x30 {
             item "Hard edges, as Windows 3.1" value=hard
         }
     }
-    page "Screen effect" note="A CRT look over each program's window. A program can have its own in the details panel, or from its control menu." {
+    page "Screen effect" icon=tb-preview note="A CRT look over each program's window. A program can have its own in the details panel, or from its control menu." {
         // ui/uui_crtpick.h's rows: the looks, their sliders, curvature and mask.
         rows #effect
     }
-    page "Sound" note="What a program plays, and whose sounds its events use." {
+    page "Sound" icon=tb-play note="What a program plays, and whose sounds its events use." {
         choice #sounds caption="Sounds" key=sounds {
             item "Windows 3.11's own" value=win311
             item "SaunaOS's own" value=saunaos
             item "Off" value=off
         }
-        check #sound_drv caption="Old sound driver" "Play SOUND.DRV notes (Minesweeper's)" key=sound_drv
+        check #sound_drv "Play SOUND.DRV notes" desc="The old sound driver, as Minesweeper uses" key=sound_drv
         // Each event, what WIN.INI names for it and what plays; its Play cells play here.
         app #sound-table fill
     }
-    page "Drives" note="Each drive letter a program sees, and the folder it is here. A program's INI files go in C:\\WINDOWS." {
+    page "Drives" icon=tb-drive note="Each drive letter a program sees, and the folder it is here. A program's INI files go in C:\\WINDOWS." {
         // C:, the drives set, then Z:; Add, Change and Remove under them.
         app #drives fill
-        segmented #drive-type caption="Type" {
+        segmented #drive-type caption="Type" desc="A CD-ROM drive is found through MSCDEX and checked by its label, as a program on a CD expects. C: and Z: are always folders." {
             item "Folder" id=folder
             item "CD-ROM" id=cd
         }
-        row "Label" {
-            textbox #drive-label width=28
-            label #drive-label-note dim "Empty: the folder's name"
-        }
-        label #drive-note fill-w dim wrap rows=2 "A CD-ROM drive is found through MSCDEX and checked by its label, as a program on a CD expects. C: and Z: are always folders."
+        textbox #drive-label caption="Label" desc="Empty: the folder's name" width=28
     }
-    page "Folders" note="The folders programs are listed from, in the sidebar's order." {
+    page "Folders" icon=tb-open note="The folders programs are listed from, in the sidebar's order." {
         app #folder-list fill
     }
-    page "Help" note="What opens when a program asks for its Help file." {
+    page "Help" icon=tb-info note="What opens when a program asks for its Help file." {
         choice #help caption="Help opens in" key=help {
             item "SaunaOS Help Viewer" value=viewer
             item "WINHELP.EXE" value=winhelp
@@ -110,8 +103,8 @@ options #options title="Retro Launcher Options" size=118x30 {
     }
     // A DOS program's machine (DOS stage 5): segments, short, as Scale's are -- the details panel names
     // each speed as the machine it is like.
-    page "MS-DOS" note="How fast a DOS program runs, the processor, cards and memory it finds. Each program can choose its own in its settings." {
-        choice #dos_speed caption="Speed" key=dos_speed {
+    page "MS-DOS" icon=tb-terminal note="How fast a DOS program runs, the processor, cards and memory it finds. Each program can choose its own in its settings." {
+        choice #dos_speed caption="Speed" desc="Auto runs at a 386SX's pace and as fast as it goes once a program switches to 32 bits. Older games may want an older card, or 16 MB or less." key=dos_speed {
             item "Auto" value=auto
             item "8088" value=8088
             item "286" value=286
@@ -149,11 +142,10 @@ options #options title="Retro Launcher Options" size=118x30 {
             item "HIMEM only" value=himem
             item "No DPMI" value=nodpmi
         }
-        check #dos_fullscreen "Open full screen (Alt+Enter switches)" key=dos_fullscreen
+        check #dos_fullscreen "Open full screen" desc="Alt+Enter switches" key=dos_fullscreen
         choice #dos_fit caption="Full screen picture" key=dos_fit {
             item "Fit the screen" value=fit
             item "Whole steps" value=whole
         }
-        label #dos-note fill-w dim wrap rows=2 "Auto runs at a 386SX's pace and as fast as it goes once a program switches to 32 bits. Older games may want an older card, or 16 MB or less."
     }
 }

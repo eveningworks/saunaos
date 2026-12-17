@@ -2315,6 +2315,21 @@ Notepad's tab width in a registry every process loads. The one reading
 that changed: a boolean reads `on`/`1`/`yes` and their opposites, since
 the File Manager wrote `1`/`0`, and every app now writes `on`/`off`.
 
+**System Settings' look, the dialog kept (2026-12-17).** The File
+Manager's Options were redesigned from mockups: A, the dialog restyled
+as System Settings' page (icon sidebar, big title, titled cards of named
+rows, switches); B, one scrolling page applied as it changes (GNOME
+Files' and Finder's preferences); C, a Desktop > Files page in System
+Settings that the menu's Options... opens (Windows' Folder Options are
+system-wide, and Settings already hosts the Web Browser's page). A
+won, with OK / Cancel kept: it is the look asked for while keeping this
+section's staged dialog, and it is ONE change in `uui_prefs` that every
+app's Options take, where B and C would have left five apps in the old
+shape. The rows are System Settings' own widgets (`uui_section`,
+`uui_setting_row`) rather than a copy, so the two cannot drift; a
+setting the desktop follows too wears a "Desktop too" tag on its row
+rather than a note atop the page, so it is seen where it is changed.
+
 ## A main window and a dialog window are one toplevel in uapp
 
 **2026-10-07.** `uapp_window_open()` added dialog windows beside the

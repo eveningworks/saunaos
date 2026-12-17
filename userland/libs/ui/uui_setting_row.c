@@ -157,11 +157,22 @@ static void paint(struct ugfx_surface *s, void *w) {
                          r->disabled ? dim : UTHEME_ACCENT);
         sx = sh->w * 5 / 6 + ugfx_px(4);
     }
+    // THE TAG GOES WHERE IT FITS WHOLE, or not at all: a clipped pill reads
+    // as a broken control. The title keeps the room it needs first.
+    int tag_w = r->tag && r->tag[0] ? ugfx_text_width(r->tag) + ugfx_char_w() * 3 / 2 : 0;
     const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
     int title_w = ugfx_text_width(r->title ? r->title : "") + sx;
     ugfx_draw_string_clipped(s, tx + sx, ty, tw - sx, r->title ? r->title : "",
                              r->disabled ? dim : fg, card);
     ugfx_set_font(was);
+    if (tag_w && has_title(r) && title_w + gap() + tag_w <= tw) {
+        int px = tx + title_w + gap(), ph = ugfx_char_h() + 2;
+        uint32_t pill = ugfx_blend(card, UTHEME_ACCENT, 32);
+        uui_fill_round_rect(s, px, ty - 1, tag_w, ph, UUI_CAPSULE, pill);
+        ugfx_draw_string_clipped(s, px + ugfx_char_w() * 3 / 4, ty, tag_w, r->tag,
+                                 r->disabled ? dim : UTHEME_ACCENT, pill);
+        title_w += gap() + tag_w;
+    }
     // EDITED, NOT APPLIED: an accent dot after the name.
     if (r->changed && has_title(r)) {
         int d = ugfx_char_h() / 3 + 2;

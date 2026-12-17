@@ -73,20 +73,8 @@ void page_heading(const char *cat, const char *page) {
 // natural_size rule allows (the cards do the same in uui_setting_row_fit).
 #define PROSE_ROWS_MAX 4
 void fit_rows(struct uui_label *l, const char *text) {
-    int need = 1;
-    if (text && text[0] && l->w > 0) {
-        // The real wrapper, counted: a width ratio is only a lower bound,
-        // since every wrapped line ends short of the edge.
-        char line[128];
-        const char *p = text;
-        need = 0;
-        while (*p && need < PROSE_ROWS_MAX) {
-            p = uui_label_wrap_next(p, l->w, line, (int)sizeof line);
-            need++;
-        }
-        if (need < 1) need = 1;
-    }
-    uui_label_set_wrap(l, need);
+    l->text = text;
+    uui_label_fit_wrap(l, PROSE_ROWS_MAX);
 }
 
 // The `unavailable` reason when there is one, otherwise the description.

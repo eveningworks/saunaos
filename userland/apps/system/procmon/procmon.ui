@@ -38,7 +38,7 @@ menu #bar {
 
 // Each key= is a setting in ~/.config/procmon.conf (pm_conf.c's table).
 options #options title="Process Monitor Options" {
-    page #capture "Capture" {
-        number #history caption="Keep up to:" key=history_mib unit=MiB step=8
+    page #capture "Capture" icon=tb-history note="What Process Monitor keeps while it records" {
+        number #history caption="Keep up to" desc="The oldest events go first once the history is full" key=history_mib unit=MiB step=8
     }
 }

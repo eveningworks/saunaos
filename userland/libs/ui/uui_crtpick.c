@@ -55,7 +55,8 @@ void uui_crtpick_init(struct uui_crtpick *p, int on, const struct ucrt_look *loo
     memset(p, 0, sizeof *p);
     p->draw_sample = draw_sample;
     p->ctx = ctx;
-    uint32_t bg = UUI_ROLE(window_bg), fg = UUI_ROLE(text);   // roles: resolved at draw
+    // An Options page's white card under the boxes (ui/uui_prefs.h). Roles: resolved at draw.
+    uint32_t bg = UUI_ROLE(field_bg), fg = UUI_ROLE(text);
     g_look_opts[0] = "Off";
     for (int i = 0; i < UCRT_PRESET_COUNT; i++) g_look_opts[1 + i] = ucrt_preset_names[i];
     uui_gallery_init(&p->looks, g_look_opts, UUI_CRTPICK_CARDS, 0);

@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 11 | 2 |
 | [Storage](#storage) | 95 | 87 |
-| [The GUI](#the-gui) | 256 | 399 |
+| [The GUI](#the-gui) | 257 | 399 |
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 57 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 48 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **686** | **1127** |
+| **Total** | **687** | **1127** |
 <!-- END at-a-glance -->
 
 
@@ -640,6 +640,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 - [ ] The File Manager's home page in the file chooser at ~ (F1 lists the folder there)
 - [ ] The selection bar in Image Viewer's strip and Paint's layers -- `uui_selbar` is generic; the File Manager is its one caller
+- [ ] `filemanager_test.py` (on demand) for the one bar -- its path-strip and folder-tree checks expect the old layout
 
 *3 done -- [roadmap-done.md](roadmap-done.md#file-manager-redesign)*
 

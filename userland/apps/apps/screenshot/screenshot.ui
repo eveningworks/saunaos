@@ -6,42 +6,50 @@
 // the name template and the format. The language: docs/design/ui-files-design.md.
 // Read when Screenshot starts: edit /usr/share/ui/screenshot.ui and press
 // Print Screen again.
-options #options title="Screenshot Options" {
-    page #capture "Capture" {
-        dropdown #key0 caption="Print Screen:"
-        dropdown #key1 caption="Shift+Print Screen:"
-        dropdown #key2 caption="Alt+Print Screen:"
-        choice #start caption="Start in:" key=start {
-            item "Last used" value=last
-            item "Region" value=region
-            item "Screen" value=screen
-            item "Window" value=window
+options #options title="Screenshot Options" size=108x36 {
+    page #capture "Capture" icon=tb-camera note="The keys, and how a capture starts" {
+        section "Keys" {
+            dropdown #key0 caption="Print Screen"
+            dropdown #key1 caption="Shift+Print Screen"
+            dropdown #key2 caption="Alt+Print Screen"
         }
-        check #lastregion caption="Region:" "Start from the last region" key=last_region
-        check #sizelabel "Show the size beside the pointer" key=size_label
-        check #magnifier "Magnifier while dragging an edge" key=magnifier
-        check #shadow caption="Window:" "Include the shadow" key=shadow
-        check #pointer caption="Pointer:" "In the picture" key=pointer
-        // The timer's choices as SETS, not three free numbers: shot_prefs.c's.
-        dropdown #delays caption="Timer offers:"
+        section "Starting" {
+            choice #start caption="Start in" key=start {
+                item "Last used" value=last
+                item "Region" value=region
+                item "Screen" value=screen
+                item "Window" value=window
+            }
+            // The timer's choices as SETS, not three free numbers: shot_prefs.c's.
+            dropdown #delays caption="Timer offers"
+        }
+        section "Region" {
+            check #lastregion "Start from the last region" key=last_region
+            check #sizelabel "Show the size beside the pointer" key=size_label
+            check #magnifier "Magnifier while dragging an edge" key=magnifier
+        }
+        section "In the picture" {
+            check #shadow "A window's shadow" key=shadow
+            check #pointer "The pointer" key=pointer
+        }
     }
-    page #after "After capture" {
-        check #card caption="After saving:" "Show the card" key=card
+    page #after "After capture" icon=tb-check note="What happens once a picture is saved" {
+        check #card "Show the card" desc="A notice with a small preview of the picture" key=card
         check #copy "Copy to the clipboard" key=copy
         check #open "Open in Image Viewer" key=open
         check #flash "Flash the screen" key=flash
     }
-    page #saving "Saving" {
-        row "Folder:" {
+    page #saving "Saving" icon=tb-save note="Where pictures go and what they are called" {
+        row "Folder" {
             label #folder fill-w
             button #browse "Browse..."
         }
         // The template's chips, its preview under it, and what it refuses.
-        app #name caption="File name:" fill-w
-        segmented #format caption="Format:" {
+        app #name caption="File name" fill-w
+        segmented #format caption="Format" {
             item "QOI" id=qoi
             item "PNG" id=png
         }
-        check #ask caption="Each capture:" "Ask where to save it" key=ask
+        check #ask "Ask where to save each capture" key=ask
     }
 }

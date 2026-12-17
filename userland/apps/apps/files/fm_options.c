@@ -8,7 +8,7 @@
 // where and why these share their state directly.
 #include "fm_internal.h"
 #include "ui/uui_prefs.h"
-#include "ui/uui_segmented.h"
+#include "ui/uui_dropdown.h"
 #include "ui/uui_builder.h"
 #include "base/uconf.h"
 #include "base/ulaunch.h"
@@ -97,7 +97,7 @@ void options_toggle_home_page(void) {
 // files.ui's `options #options`: every row bound to a key of the two
 // tables but Scripts and Programs, which are ~/.config/mimeapps.conf's.
 
-// A SEGMENT IS KNOWN BY ITS id= (the file may reorder them): which act each is.
+// AN ITEM IS KNOWN BY ITS id= (the file may reorder them): which act each is.
 static const struct { const char *id; int act; } ACTS[] = {
     { "ask", ULAUNCH_ASK }, { "terminal", ULAUNCH_TERMINAL }, { "run", ULAUNCH_RUN }, { "edit", ULAUNCH_EDIT },
 };
@@ -105,8 +105,8 @@ static const struct { const char *id; int act; } ACTS[] = {
 
 static struct uui_builder *g_ui;
 static struct fm_options g_edit;   // what the window shows, until OK
-static struct uui_segmented *g_scripts, *g_programs;
-static int g_script_at[NACTS], g_program_at[NACTS];   // an act's segment; -1 when the row has none
+static struct uui_dropdown *g_scripts, *g_programs;
+static int g_script_at[NACTS], g_program_at[NACTS];   // an act's item; -1 when the row has none
 
 static void acts_of(const char *row, int *at, int needed) {
     for (int i = 0; i < NACTS; i++) at[i] = i < needed ? uui_builder_choice(g_ui, "options", row, ACTS[i].id) : -1;
@@ -117,8 +117,8 @@ int options_ui_load(void) {
         { &PREFS, 0 }, { &ufolderopts_prefs, offsetof(struct fm_options, folder) },
     };
     g_ui = uui_builder_load("files", 0, 0);
-    g_scripts = uui_builder_widget(g_ui, "options", "scripts", "segmented");
-    g_programs = uui_builder_widget(g_ui, "options", "programs", "segmented");
+    g_scripts = uui_builder_widget(g_ui, "options", "scripts", "dropdown");
+    g_programs = uui_builder_widget(g_ui, "options", "programs", "dropdown");
     acts_of("scripts", g_script_at, 4);     // a script may be opened in Notepad,
     acts_of("programs", g_program_at, 3);   // a program not
     uui_builder_options(g_ui, "options", TABLES, 2);
@@ -127,16 +127,26 @@ int options_ui_load(void) {
 
 int options_ui_error(void) { return uui_builder_run_error(g_ui); }
 
-static void act_to(struct uui_segmented *s, const int *at, int act) {
+static void act_to(struct uui_dropdown *s, const int *at, int act) {
     for (int i = 0; i < NACTS; i++)
-        if (ACTS[i].act == act && at[i] >= 0) { s->selected = at[i]; return; }
-    s->selected = at[0];   // a policy the row does not offer shows Ask
+        if (ACTS[i].act == act && at[i] >= 0) { uui_dropdown_set_selected(s, at[i]); return; }
+    uui_dropdown_set_selected(s, at[0]);   // a policy the row does not offer shows Ask
 }
 
-static int act_of(const struct uui_segmented *s, const int *at) {
+static int act_of(const struct uui_dropdown *s, const int *at) {
     for (int i = 0; i < NACTS; i++)
-        if (at[i] == s->selected) return ACTS[i].act;
+        if (at[i] == uui_dropdown_selected(s)) return ACTS[i].act;
     return ULAUNCH_ASK;
+}
+
+// The largest file to preview means nothing while thumbnails are off.
+#define THUMBS_AT    (offsetof(struct fm_options, folder) + offsetof(struct ufolderopts, thumbs))
+#define THUMB_MAX_AT (offsetof(struct fm_options, folder) + offsetof(struct ufolderopts, thumb_max_mb))
+static void follow_thumbs(void) { uui_prefs_enable(THUMB_MAX_AT, uui_prefs_current(THUMBS_AT, 1)); }
+
+static void on_widget(int id, int reason) {
+    (void)id; (void)reason;
+    follow_thumbs();
 }
 
 static void edit_defaults(void *edit) {
@@ -148,6 +158,7 @@ static void edit_defaults(void *edit) {
 static void on_defaults(void) {
     act_to(g_scripts, g_script_at, ULAUNCH_ASK);
     act_to(g_programs, g_program_at, ULAUNCH_ASK);
+    follow_thumbs();
 }
 
 static void on_ok(void) {
@@ -181,6 +192,8 @@ void options_open(struct uapp *a) {
         .edit_defaults = edit_defaults,
         .on_defaults = on_defaults,
         .on_ok = on_ok,
+        .on_widget = on_widget,
     };
     if (!uui_builder_options_open(g_ui, "options", &d, a, NULL, NULL)) ulog("files: could not open Options\n");
+    else follow_thumbs();
 }

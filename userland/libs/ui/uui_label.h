@@ -108,6 +108,12 @@ void uui_label_natural_size(const struct uui_label *l, int *out_w, int *out_h);
 // ever meaningful together -- wrapping into one row is just clipping.
 void uui_label_set_wrap(struct uui_label *l, int rows);
 
+// Wrapping on, with `rows` set to what the text wraps to at the width the
+// last layout gave (1 before any), at most `max_rows`. Returns 1 when the
+// count changed: the caller lays out again, which settles, as width never
+// depends on height.
+int uui_label_fit_wrap(struct uui_label *l, int max_rows);
+
 // One line of word-wrapping: copies the longest prefix of `src` that
 // fits in `max_w` pixels into `out` (at most `cap` bytes, always
 // NUL-terminated), breaking at the last SPACE rather than mid-word, and

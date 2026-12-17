@@ -3,62 +3,72 @@
 // table says its type and range -- and a choice's value= is spelt as that
 // file spells it. The language: docs/design/ui-files-design.md. Read when Notepad
 // starts: edit this on the disk (/usr/share/ui/notepad.ui) and reopen it.
-options #options title="Notepad Options" {
-    page "Editor" {
-        fontsize #font caption="Font size:" key=font_size range=8..40 unit=px "Use the desktop's size"
-        // CHECKBOXES STACK under their caption: two side by side ran off
-        // the window's right edge.
-        choice #tabwidth caption="Tab width:" key=tab_width {
-            item "2" value=2
-            item "4" value=4
-            item "8" value=8
-        }
-        check #tabspaces "Insert spaces when Tab is pressed" key=tab_spaces
-        check #indent caption="Typing:" "Keep the indent of the line above" key=auto_indent
-        check #whitespace "Show invisible characters" key=show_whitespace
-        choice #wrap caption="Word wrap:" key=wrap {
+options #options title="Notepad Options" size=100x36 {
+    page "Editor" icon=tb-text note="Typing, tabs and long lines" {
+        fontsize #font caption="Font size" key=font_size range=8..40 unit=px "Use the desktop's size"
+        choice #wrap caption="Word wrap" desc="Long lines go on under themselves" key=wrap {
             item "On" value=on
             item "Off" value=off
         }
+        section "Tabs and indents" {
+            choice #tabwidth caption="Tab width" key=tab_width {
+                item "2" value=2
+                item "4" value=4
+                item "8" value=8
+            }
+            check #tabspaces "Insert spaces when Tab is pressed" key=tab_spaces
+            check #indent "Keep the indent" desc="A new line starts under the line above" key=auto_indent
+            check #whitespace "Show invisible characters" key=show_whitespace
+        }
     }
-    page "View" {
-        check #linenums caption="Show:" "Line numbers" key=line_numbers
-        check #linehighlight "Highlight the current line" key=line_highlight
-        check #cmdbar "Command bar" key=command_bar
-        check #statusbar "Status bar" key=status_bar
-        check #menubar "Menu bar (F10 shows it)" key=menu_bar
-        choice #preview caption="Markdown preview:" key=preview {
-            item "For .md files" value=markdown
-            item "Always" value=always
-            item "Never" value=never
+    page "View" icon=tb-view note="What the window shows around the text" {
+        section "Show" {
+            check #linenums "Line numbers" key=line_numbers
+            check #linehighlight "Highlight the current line" key=line_highlight
+            check #cmdbar "Command bar" key=command_bar
+            check #statusbar "Status bar" key=status_bar
+            check #menubar "Menu bar" desc="F10 shows it while it is hidden" key=menu_bar
+            check #margin "Keep lines around the cursor" desc="Scrolling keeps 3 lines visible above and below it" key=scroll_margin
         }
-        choice #previewpos caption="Preview position:" key=preview_below {
-            item "Right" value=off
-            item "Below" value=on
+        section "Markdown preview" {
+            choice #preview caption="Show the preview" key=preview {
+                item "For .md files" value=markdown
+                item "Always" value=always
+                item "Never" value=never
+            }
+            choice #previewpos caption="Position" key=preview_below {
+                item "Right" value=off
+                item "Below" value=on
+            }
         }
-        check #margin caption="Scrolling:" "Keep 3 lines visible above and below the cursor" key=scroll_margin
     }
-    page "Files and startup" {
-        choice #startup caption="When Notepad starts:" key=reopen {
-            item "Open a new tab" value=off
-            item "Reopen the last tabs" value=on
+    page "Files and startup" icon=tb-open note="Opening, saving and closing" {
+        section "Opening" {
+            choice #startup caption="When Notepad starts" key=reopen {
+                item "Open a new tab" value=off
+                item "Reopen the last tabs" value=on
+            }
+            choice #openin caption="Open files in" key=open_window {
+                item "A new tab" value=off
+                item "A new window" value=on
+            }
+            // Clear list acts at once, as Windows' and GNOME's do: a command,
+            // not a setting to stage, so Cancel does not bring the list back.
+            row "Recent files" desc="How many File > Recent files keeps" {
+                number #recent key=recent unit=files
+                button #clear "Clear list"
+            }
         }
-        choice #openin caption="Open files in:" key=open_window {
-            item "A new tab" value=off
-            item "A new window" value=on
+        section "Saving" {
+            choice #eol caption="New files end lines with" key=crlf {
+                item "LF" value=off
+                item "CRLF" value=on
+            }
+            check #trim "Remove spaces at the ends of lines" key=trim_trailing
+            check #newline "End the file with a newline" key=final_newline
         }
-        choice #eol caption="New files end lines:" key=crlf {
-            item "LF" value=off
-            item "CRLF" value=on
+        section "Closing" {
+            check #confirm "Ask before closing several tabs" key=confirm_close
         }
-        // Clear list acts at once, as Windows' and GNOME's do: a command,
-        // not a setting to stage, so Cancel does not bring the list back.
-        row "Recent files:" {
-            number #recent key=recent unit=files
-            button #clear "Clear list"
-        }
-        check #trim caption="Saving:" "Remove spaces at the ends of lines" key=trim_trailing
-        check #newline "End the file with a newline" key=final_newline
-        check #confirm caption="Closing:" "Ask before closing several tabs" key=confirm_close
     }
 }

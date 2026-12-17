@@ -3070,8 +3070,8 @@ def retro_round(dbg, qmp, res):
     dbg.logs("retrolauncher options", clear=True)
     dbg.click(win["content"]["x"] + b[0] + b[2] // 2, win["content"]["y"] + b[1] + b[3] // 2)
     opt = layout_lines(dbg, "retrolauncher options", lambda a: layout_rect(a, "missing") and layout_rect(a, "pages"))
-    res.check("Options > General has When a call is missing, and its note",
-              layout_rect(opt, "missing") is not None and layout_rect(opt, "missing-note") is not None,
+    res.check("Options > General has When a call is missing",
+              layout_rect(opt, "missing") is not None,
               f"{len(opt)} layout lines")
     ow = dbg.window(OPTIONS_TITLE)
     nav, rh = layout_rect(opt, "pages"), layout_int(opt, "pages.row_h")

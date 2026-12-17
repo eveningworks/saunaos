@@ -1070,8 +1070,9 @@ mistake opens a window naming the file and line (nine programs'
 windows, seven more's menus; the language is a Help page, *Window
 files*). An **Options window** is one too: each row names the setting it
 edits by its key in the program's settings file, which says its type and
-range (Notepad, the File Manager, the Terminal, Screenshot and Retro
-Launcher).
+range, and the window draws its pages as System Settings draws its own:
+titled cards of named rows with switches (Notepad, the File Manager, the
+Terminal, Screenshot, Process Monitor and Retro Launcher).
 
 **Sound.** An AC'97, an Intel HD Audio and a USB Audio Class driver
 behind a `sound_device` registry, and a PCM
