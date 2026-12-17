@@ -153,7 +153,7 @@ it has exonerated one this session and convicted another.
 - [ ] **A SOCKET'S LOCAL ADDRESS IS RECORDED AND NEVER USED.** -- details in bugs-details.md
 - [ ] **TWO NICs ON ONE SUBNET: REPLIES LEAVE THROUGH THE FIRST MATCHING DEVICE, STAMPED WITH ITS ADDRESS.** -- details in bugs-details.md
 - [ ] **A `stat` ON `/` WAITS 1-3 ms ON AVERAGE BESIDE A STREAM OF CREATES -- THE CREATE'S OWN HOLD. UNDER A `diskbench` WRITE LOAD THE 120-240 ms COMMIT STALL (fslock 5c-2) AND THE ~5 ms TAILS (by 2026-11-11) ARE GONE.** -- details in bugs-details.md
-- [ ] **DELETING A LARGE FILE STILL STOPS THE MACHINE ~0.008 ms PER MiB, AND ON THE ASUS STILL HOLDS ITS VOLUME ~17 ms AT 512 MiB.** -- details in bugs-details.md
+- [ ] **DELETING A LARGE FILE STILL STOPS THE MACHINE ~0.008 ms PER MiB.** -- details in bugs-details.md
 - [ ] **A SHELL LEFT BY A CLOSED TERMINAL SPINS AT 100% OF A CPU, AND THE POSIX FIX DID NOT CURE IT.** -- details in bugs-details.md
 - [ ] **THE MODAL-CURSOR CHANGE CRASH-LOOPS `toywm` ON THE BARE-METAL LAPTOP, AND THE MECHANISM IS NOT ESTABLISHED.** -- details in bugs-details.md
 - [x] **~~`remote.py flash` LEAVES A STALE USERLAND BEHIND~~ -- FIXED 2026-09-16, AND THE FIRST TWO DIAGNOSES HERE WERE BOTH WRONG.** -- details in bugs-details.md
