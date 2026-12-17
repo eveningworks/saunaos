@@ -282,7 +282,9 @@ Each ships on its own, and each is measured on
     batched DELETE (and a whole-file rewrite's old blocks) got that list:
     it stops like a create, and what it frees waits on the transaction it
     staged into (`struct t3_pfree`, moved to the committing set with its
-    images), released when that commit is durable; an allocation that
+    images), released when that commit is durable -- since 2026-12-17
+    by the commit thread, after their TRIM in a lock gap (`t3_pf_settle()`,
+    `docs/decisions/storage.md`); an allocation that
     finds nothing while frees wait commits, and FS_OP runs the op again
     (`t3_alog_rollback()`). A partial
     truncate and a replacing rename still commit (`docs/decisions/storage.md`,

@@ -255,7 +255,8 @@ not written until it is, and with bitmaps cached rather than all held
 in memory. It scales files to gigabytes through direct and
 single/double/triple-indirect pointers, commits its journal with the volume's
 lock dropped (a `stat` answers while a save is flushing), batches ATA flushes, TRIMs freed
-blocks back to the host, and refuses to touch a disk whose superblock
+blocks back to the host -- a deleted file's from a background thread, with the
+volume's lock dropped, before they can be reused -- and refuses to touch a disk whose superblock
 could not be read rather than destroying a possibly-good filesystem.
 exFAT is the third — read-write, Unicode names, contiguous files kept
 contiguous, judged against the host's `fsck.exfat` and an independent
