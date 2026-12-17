@@ -1301,6 +1301,7 @@ static void unmount_state(struct t3_state *sbi) {
     // A flush that failed here has nowhere left to retry: the state it
     // belongs to is about to go (t3_txn_discard() below).
     t3_txn_flush_deferred(sbi);
+    t3_pf_settle(sbi, 0);   // frees waiting for their TRIM, or they leak
     if (sbi->gd) { kfree(sbi->gd); sbi->gd = 0; }
     t3_bmap_drop(sbi);
     if (sbi->rotor) { kfree(sbi->rotor); sbi->rotor = 0; }
@@ -1893,6 +1894,7 @@ static int tfs3_sync(void *st) {
     if (!sbi) return 1;
     if (__atomic_load_n(&sbi->lost, __ATOMIC_ACQUIRE)) return 0;   // nothing it says can be durable now
     if (!t3_txn_flush_deferred(sbi)) return 0;
+    if (t3_pf_settle(sbi, 1) < 0) return 0;   // the mount went in its gap
     return __atomic_load_n(&sbi->dev_writes, __ATOMIC_ACQUIRE) == sbi->fenced_writes
         ? FS_SYNC_FENCED : 1;
 }

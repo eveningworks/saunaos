@@ -122,6 +122,8 @@ void t3_txn_discard(struct t3_state *sbi) {
     sbi->txn_deferred = 0;
     t3_pf_drop(sbi, &sbi->pf);    // those deletes never happened
     t3_pf_drop(sbi, &sbi->cpf);
+    t3_pf_drop(sbi, &sbi->dpf);   // these did, and leak to fsck
+    t3_pf_drop(sbi, &sbi->dbusy);
     txn_forget_staged(sbi);
     handle_close(sbi);
 }
@@ -359,18 +361,34 @@ static int txn_barrier(struct t3_state *sbi) {
     return 1;
 }
 
+static int jlast_quiet(struct t3_state *sbi) {
+    // A LOST CLEAR IS NOT AN ORDERING RISK: the committed header is on the
+    // media, so `lazy` keeps the blocks too. Only the flush is skipped.
+    if (__atomic_load_n(&sbi->jclear_lost, __ATOMIC_ACQUIRE)) return 0;
+    if (!storage_sync_strict()) return 1;   // `lazy` issues no barriers: nobarrier's trade
+    return __atomic_load_n(&sbi->jclear_gen, __ATOMIC_ACQUIRE) ==
+           __atomic_load_n(&sbi->jclear_fenced, __ATOMIC_ACQUIRE);
+}
+
+// t3_jlast_fence() for a whole run at once. NOT QUIET IS THE COMMON CASE
+// here: a batched delete's release runs straight after the commit that
+// cleared its header. 0: some block needs t3_jlast_fence() of its own.
+int t3_jlast_fence_run(struct t3_state *sbi, uint32_t start, uint32_t len) {
+    if (jlast_quiet(sbi)) return 1;
+    int hit = 0;
+    for (int i = 0; i < sbi->jlast_n && !hit; i++) hit = sbi->jlast[i] - start < len;
+    if (!hit) return 1;
+    if (__atomic_load_n(&sbi->jclear_lost, __ATOMIC_ACQUIRE)) return 0;
+    return txn_barrier(sbi);
+}
+
 // Before `blk` is freed: if the last commit wrote it and its cleared header
 // may still be in the device's cache, flush first -- else a crash replays
 // the old image over whatever reuses the block (ext3's revoke records
 // answer the same hazard). Rare: a commit that both staged and freed it.
 int t3_jlast_fence(struct t3_state *sbi, uint32_t blk) {
-    // A LOST CLEAR IS NOT AN ORDERING RISK: the committed header is on the
-    // media, so `lazy` keeps the blocks too. Only the flush is skipped.
+    if (jlast_quiet(sbi)) return 1;
     int lost = (int)__atomic_load_n(&sbi->jclear_lost, __ATOMIC_ACQUIRE);
-    if (!lost && !storage_sync_strict()) return 1;   // `lazy` issues no barriers: nobarrier's trade
-    if (!lost && __atomic_load_n(&sbi->jclear_gen, __ATOMIC_ACQUIRE) ==
-                 __atomic_load_n(&sbi->jclear_fenced, __ATOMIC_ACQUIRE))
-        return 1;
     // A cleared header that never wrote: no flush puts it there.
     for (int i = 0; i < sbi->jlast_n; i++)
         if (sbi->jlast[i] == blk) return lost ? 0 : txn_barrier(sbi);
@@ -577,7 +595,7 @@ static void commit_finish(struct t3_state *sbi) {
     if (r == T3_COMMIT_OK) {
         cundo_free(sbi);
         jlast_set(sbi, sbi->ctarget, sbi->ccount);
-        t3_pf_release(sbi, &sbi->cpf);   // durable: what its deletes freed may be reused
+        t3_pf_durable(sbi, &sbi->cpf);   // durable: what its deletes freed may be reused
         return;
     }
     t3_icache_drop(sbi);
@@ -867,7 +885,7 @@ int t3_txn_commit(struct t3_state *sbi) {
         t3_vol_go_readonly(sbi, "a committed transaction could not be applied");
         return 0;
     }
-    t3_pf_release(sbi, &sbi->pf);   // durable: the frees its deletes queued
+    t3_pf_durable(sbi, &sbi->pf);   // durable: the frees its deletes queued
     return 1;
 }
 
@@ -882,6 +900,7 @@ int t3_pf_reclaim(struct t3_state *sbi, uint32_t nospace_before) {
     if (sbi->nospace_gen == nospace_before || !t3_pf_pending(sbi) || sbi->txn_hopen) return 0;
     uint64_t released = sbi->pf_released;
     if (!t3_txn_flush_deferred(sbi)) return 0;
+    t3_pf_settle(sbi, 0);
     return sbi->pf_released != released;
 }
 
@@ -1070,9 +1089,14 @@ static void commit_thread(void *arg) {
             const struct mount *m = mount_at(i);
             if (!m || m->fs != &tfs3_ops) continue;
             mount_lock(m);
-            if (m->used && m->fs == &tfs3_ops && m->state && t3_commit_due(m->state)) {
-                t3_note_idle_commit();
-                t3_txn_commit_staged(m->state);   // -1, the mount gone: nothing to touch
+            if (m->used && m->fs == &tfs3_ops && m->state) {
+                struct t3_state *sbi = m->state;
+                int r = 1;
+                if (t3_commit_due(sbi)) {
+                    t3_note_idle_commit();
+                    r = t3_txn_commit_staged(sbi);   // -1, the mount gone: nothing to touch
+                }
+                if (r >= 0) t3_pf_settle(sbi, 1);   // a commit's frees, TRIM in a gap (t3_pf_durable())
             }
             mount_unlock(m);
         }

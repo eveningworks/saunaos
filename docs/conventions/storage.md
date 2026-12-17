@@ -882,9 +882,14 @@ If you touch this, know these:
 
 - **A DELETE'S FREES BELONG TO THE TRANSACTION IT STAGED INTO.** A
   batched delete stops and queues what it frees on `pf` (`struct
-  t3_pfree`); every commit path releases its own list once durable, a gap
+  t3_pfree`); every commit path hands its own list to `t3_pf_durable()`
+  once durable, a gap
   commit moves `pf` to `cpf` with the images, an abort splices it back, and
-  anything that stops the volume or discards the transaction DROPS it. A
+  anything that stops the volume or discards the transaction DROPS it.
+  Durable is not yet free: the commit thread TRIMs the list in a lock gap
+  first (`dpf`, then `dbusy`), so a path that needs every deleted block
+  free -- fsck, a resize, an unmount, the ENOSPC retry, a sync -- calls
+  `t3_pf_settle()` after its commit. A
   new commit path that empties the running transaction must do one of
   those three, or freed blocks are lost (a leak) or released before their
   delete is durable (a double allocation after a crash). An allocation

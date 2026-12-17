@@ -1081,6 +1081,88 @@ KTEST("tfs3", "under batched a delete commits nothing of its own") {
     KTEST_ASSERT(released);                        // ...and released them
 }
 
+// A BATCHED DELETE'S TRIM GOES OUT WITH THE LOCK DROPPED, BEFORE ITS BLOCKS
+// ARE FREE (t3_pf_settle()). Asserted from the device: each discard
+// arrives unlocked, every block it names is still marked used -- a free
+// before it would let an allocation take one and the discard wipe it --
+// and once it has landed every block is back.
+#define DT_POINT "/var/tmp/.ktest_dtmnt"
+
+static struct t3_state *g_dt_sbi;
+static int g_dt_watch, g_dt_trims, g_dt_locked, g_dt_freed_early;
+
+static int dt_trim(const struct block_device *self, uint64_t lba, uint32_t count) { (void)self;
+    if ((uint64_t)lba + count > VOL_SECTORS) return 0;
+    if (g_dt_watch) {
+        g_dt_trims++;
+        if (fs_lock_held_at(DT_POINT "/f") && fs_lock_owner_at(DT_POINT "/f") == scheduler_current_pid())
+            g_dt_locked++;   // this thread's: another may hold it, waiting in mount_io_drain()
+        struct t3_state *sbi = g_dt_sbi;
+        for (uint64_t s = lba; s < (uint64_t)lba + count; s += T3_SPB) {
+            uint32_t blk = (uint32_t)((s - sbi->vol.base_lba) / T3_SPB);
+            if (!t3_bbm_test(sbi, (blk - sbi->group0) / T3_BPG, (blk - sbi->group0) % T3_BPG))
+                g_dt_freed_early++;
+        }
+    }
+    k_memset(g_vol[0] + (uint64_t)lba * 512, 0, (size_t)count * 512);
+    return 1;
+}
+
+static const struct block_device DT_DEV = {
+    .name = "t3dt", .sector_count = vol_count, .read_sectors = v0_read,
+    .write_sectors = v0_write, .max_sectors_per_xfer = vol_xfer,
+    .caps = BLK_CAP_TRIM, .trim = dt_trim,
+};
+
+KTEST("tfs3", "a batched delete's TRIM goes out unlocked, before its blocks are free") {
+    if (!t3_commit_thread_running()) KTEST_SKIP("no commit thread yet");
+    if (!g_vol[0]) g_vol[0] = kmalloc(VOL_BYTES);
+    if (!g_vol[0]) KTEST_SKIP("could not allocate a 4 MiB volume");
+    k_memset(g_vol[0], 0, VOL_BYTES);
+    int was_strict = storage_sync_strict(), was_batched = storage_sync_batched();
+    storage_config_set_mode_for_test(1, 1);
+
+    struct fs_scratch sc;
+    int ok = mount_scratch_begin(T(), &sc);
+    if (ok) {
+        ok = T()->format(sc.st, &DT_DEV);
+        mount_scratch_end(&sc);
+    }
+    fs_mkdir(DT_POINT);
+    const char *why = 0;
+    int mounted = ok && mount_add(&DT_DEV, "tfs3", DT_POINT, 0, 0, &why);
+    const struct mount *m = mounted ? mount_resolve(DT_POINT "/f", 0) : 0;
+    g_dt_sbi = m ? m->state : 0;
+    uint64_t used0 = 0, used1 = 0, total = 0;
+    int have0 = m && fs_sync_path(DT_POINT) && fs_mount_usage(m, &used0, &total);
+
+    static uint8_t data[256 * 1024];   // direct blocks and a single-indirect table
+    for (unsigned i = 0; i < sizeof data; i++) data[i] = (uint8_t)(i * 11u + 1u);
+    int wrote = have0 && fs_write_range(DT_POINT "/f", 0, data, sizeof data) && fs_sync_path(DT_POINT);
+
+    g_dt_trims = g_dt_locked = g_dt_freed_early = 0;
+    g_dt_watch = 1;
+    int deleted = wrote && fs_delete(DT_POINT "/f") == 1;
+    int synced = deleted && fs_sync_path(DT_POINT);   // the commit thread or this sync's settle
+    g_dt_watch = 0;
+    int have1 = m && fs_mount_usage(m, &used1, &total);
+    int settled = g_dt_sbi && !t3_pf_pending(g_dt_sbi);
+
+    if (mounted) mount_remove(DT_POINT, &why);
+    fs_delete(DT_POINT);
+    g_dt_sbi = 0;
+    kfree(g_vol[0]);
+    g_vol[0] = 0;
+    storage_config_set_mode_for_test(was_strict, was_batched);
+
+    KTEST_ASSERT(mounted && have0 && wrote && deleted && synced);
+    KTEST_ASSERT(g_dt_trims >= 1);          // the delete was discarded
+    KTEST_ASSERT_EQ(g_dt_locked, 0);        // ...with the lock dropped
+    KTEST_ASSERT_EQ(g_dt_freed_early, 0);   // ...while its blocks were still in use
+    KTEST_ASSERT(have1 && settled);
+    KTEST_ASSERT_EQ(used1, used0);          // and then every block came back
+}
+
 // NOTHING REUSES A DELETED FILE'S BLOCKS OR INODE BEFORE ITS COMMIT: the
 // allocator, asked for the very block (the adjacent-first probe), must
 // not get it, and the inode bit stays set -- until a sync, after which

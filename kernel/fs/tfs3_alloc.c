@@ -305,6 +305,17 @@ static int alloc_block_at(struct t3_state *sbi, uint32_t blk) {
     return 1;
 }
 
+// Durable frees still waiting for their TRIM (t3_pf_durable()), released
+// now, in the lock: an allocation that found nothing needs no commit for
+// them, which is all the ENOSPC retry can offer -- and none with a handle
+// open (t3_pf_reclaim()). 1 if anything came free.
+static int settle_for_space(struct t3_state *sbi) {
+    if (!sbi->dpf.head && !sbi->dbusy.head) return 0;
+    uint64_t released = sbi->pf_released;
+    t3_pf_settle(sbi, 0);   // empties both, so a retry cannot come back here
+    return sbi->pf_released != released;
+}
+
 // Allocate one data block: `hint` (try hint+1's spirit: exactly that
 // block) first, then rotor scan of the preferred group, then every
 // other group. Returns the block number or 0.
@@ -332,6 +343,7 @@ uint32_t t3_alloc_block(struct t3_state *sbi, uint32_t prefer_group, uint32_t ad
             }
         }
     }
+    if (settle_for_space(sbi)) return t3_alloc_block(sbi, prefer_group, adjacent_to);
     sbi->nospace_gen++;   // full -- unless frees are pending (t3_pf_reclaim())
     return 0;
 }
@@ -378,6 +390,72 @@ int t3_free_block_bit(struct t3_state *sbi, uint32_t blk) {
     return 1;
 }
 
+// THE RUN-SHAPED t3_free_block_bit() (ext4_free_blocks() takes a count
+// too): what is per volume or per call -- the drain, the fence's test, the
+// cache check -- runs once, and the bits are cleared in place. Per block,
+// a 2 GiB delete's release held `/` ~260 ms, nearly all of it overhead.
+int t3_free_run(struct t3_state *sbi, uint32_t start, uint32_t len, uint32_t *bad, int trim) {
+    if (!len) return 1;
+    uint64_t end = (uint64_t)start + len;
+    int fenced = t3_jlast_fence_run(sbi, start, len);
+    // Once is enough: under the lock no new gap opens (mount_io_begin()).
+    mount_io_drain(sbi);
+    uint64_t blk = start;
+    while (blk < end) {
+        if (blk < sbi->group0 || (blk - sbi->group0) / T3_BPG >= sbi->sb.gc) {
+            *bad = (uint32_t)blk;
+            return damaged((uint32_t)blk, "past the volume");
+        }
+        uint32_t g = (uint32_t)((blk - sbi->group0) / T3_BPG);
+        uint32_t i = (uint32_t)((blk - sbi->group0) % T3_BPG);
+        uint32_t dend = t3_group_data_end(sbi, g);
+        if (i < sbi->meta_off || i >= dend) {
+            *bad = (uint32_t)blk;
+            return damaged((uint32_t)blk, "the volume's own");
+        }
+        uint32_t stop = end - blk < dend - i ? (uint32_t)(end - blk) + i : dend;   // this group's part
+        uint32_t base = t3_group_base(sbi, g);
+        struct t3_bmap *e = bmap(sbi, g, T3_BMAP_BLOCK);
+        if (!e) { blk = base + stop; continue; }   // unreadable: a leak for fsck, and no count moves
+        uint32_t freed = 0, trim_at = i, k = i;
+        int r = 1;
+        while (k < stop) {
+            uint8_t *b = &e->data[k >> 3];
+            if (fenced && !(k & 7) && stop - k >= 8 && *b == 0xff) {   // a whole byte in use
+                *b = 0;
+                k += 8;
+                freed += 8;
+                continue;
+            }
+            uint8_t m = (uint8_t)(1u << (k & 7));
+            if (!(*b & m)) { r = -1; break; }
+            if (!fenced && !t3_jlast_fence(sbi, base + k)) {   // a leak, rather than a replay over its next owner
+                if (trim) t3_trim_run(sbi, base + trim_at, k - trim_at);
+                trim_at = ++k;
+                continue;
+            }
+            *b &= (uint8_t)~m;
+            k++;
+            freed++;
+        }
+        if (trim) t3_trim_run(sbi, base + trim_at, k - trim_at);
+        t3_map_cache_forget_run(sbi, base + i, k - i);
+        if (freed) {
+            sbi->free_gen++;
+            e->dirty = 1;
+            sbi->gd[g].free_blocks += freed;
+            t3_mark_dirty(sbi->gdt_dirty, g);
+            if (sbi->rotor[g] > i) sbi->rotor[g] = i;
+        }
+        if (r < 0) {
+            *bad = base + k;
+            return damaged(base + k, "already free");
+        }
+        blk = base + stop;
+    }
+    return 1;
+}
+
 uint64_t t3_alloc_inode(struct t3_state *sbi, uint32_t prefer_group) {
     if (prefer_group >= sbi->sb.gc) prefer_group = 0;
     for (uint32_t n = 0; n < sbi->sb.gc; n++) {
@@ -396,6 +474,7 @@ uint64_t t3_alloc_inode(struct t3_state *sbi, uint32_t prefer_group) {
             }
         }
     }
+    if (settle_for_space(sbi)) return t3_alloc_inode(sbi, prefer_group);
     sbi->nospace_gen++;
     return 0;
 }
@@ -784,25 +863,18 @@ void t3_pf_splice(struct t3_pflist *into, struct t3_pflist *from) {
     from->head = from->tail = 0;
 }
 
-void t3_pf_release(struct t3_state *sbi, struct t3_pflist *l) {
+void t3_pf_release(struct t3_state *sbi, struct t3_pflist *l, int trim) {
     if (!l->head) return;
     for (struct t3_pfree *rec = l->head, *next; rec; rec = next) {
         next = rec->next;
         for (uint32_t r = 0; r < rec->n; r++) {
-            // Discarded only where freed: a crafted list may name the
-            // volume's own blocks, which t3_free_block_bit() refuses.
-            uint32_t at = rec->runs[r].start, len = 0;
-            for (uint32_t k = 0; k < rec->runs[r].len; k++) {
-                uint32_t b = rec->runs[r].start + k;
-                if (t3_free_block_bit(sbi, b) > 0) {
-                    if (!len) at = b;
-                    len++;
-                } else {
-                    t3_trim_run(sbi, at, len);
-                    len = 0;
-                }
+            // A refused block is skipped, not the run: the list was taken
+            // whole at the delete, so nothing after it is suspect.
+            uint32_t at = rec->runs[r].start, left = rec->runs[r].len, bad;
+            while (left && t3_free_run(sbi, at, left, &bad, trim) < 0) {
+                left -= bad - at + 1;
+                at = bad + 1;
             }
-            t3_trim_run(sbi, at, len);
         }
         if (rec->ino) t3_free_inode_bit(sbi, rec->ino);
         sbi->pf_blocks -= rec->blocks;
@@ -812,6 +884,94 @@ void t3_pf_release(struct t3_state *sbi, struct t3_pflist *l) {
     t3_trim_flush(sbi);
     t3_flush_alloc_state(sbi);   // clear-after-persist: the commit came first
     sbi->pf_released++;
+}
+
+// A COMMIT LANDED, so its deletes' blocks may go -- but their TRIM is the
+// slow part (a 2 GiB file's held the volume ~165 ms under QEMU), so where
+// the commit thread can send it with the lock dropped, the blocks wait for
+// it still marked used (dpf). A crash meanwhile leaks them to fsck.
+void t3_pf_durable(struct t3_state *sbi, struct t3_pflist *l) {
+    if (!l->head) return;
+    const struct block_device *dev = sbi->vol.dev;
+    if (blkdev_trim_supported(dev) && !dev->removable && t3_commit_thread_running()) {
+        t3_pf_splice(&sbi->dpf, l);
+        t3_commit_kick();
+        return;
+    }
+    t3_pf_release(sbi, l, 1);
+}
+
+// One run of blocks onto a growing range list. 0: no memory.
+static int push_range(struct t3_state *sbi, struct blk_range **r, int *n, int *cap,
+                      uint32_t at, uint32_t len) {
+    if (*n == *cap) {
+        int ncap = *cap ? *cap * 2 : 64;
+        struct blk_range *grown = krealloc(*r, sizeof *grown * (uint32_t)ncap);
+        if (!grown) return 0;
+        *r = grown;
+        *cap = ncap;
+    }
+    (*r)[(*n)++] = (struct blk_range){ sbi->vol.base_lba + (uint64_t)at * T3_SPB, len * T3_SPB };
+    return 1;
+}
+
+// The blocks of `l` a release would free -- inside a group's data, marked
+// used -- as device ranges, merged. *n -1: no memory.
+static struct blk_range *discard_ranges(struct t3_state *sbi, const struct t3_pflist *l, int *n) {
+    struct blk_range *r = 0;
+    int cap = 0;
+    uint32_t at = 0, len = 0;
+    *n = 0;
+    for (const struct t3_pfree *rec = l->head; rec; rec = rec->next) {
+        for (uint32_t x = 0; x < rec->n; x++) {
+            // A block the last commit wrote and may not be fenced is left
+            // allocated by the release (t3_jlast_fence()), so not discarded.
+            if (!t3_jlast_fence_run(sbi, rec->runs[x].start, rec->runs[x].len)) continue;
+            for (uint64_t blk = rec->runs[x].start; blk < (uint64_t)rec->runs[x].start + rec->runs[x].len; blk++) {
+                uint32_t g = (uint32_t)((blk - sbi->group0) / T3_BPG);
+                uint32_t i = (uint32_t)((blk - sbi->group0) % T3_BPG);
+                struct t3_bmap *e = blk >= sbi->group0 && g < sbi->sb.gc && i >= sbi->meta_off &&
+                                    i < t3_group_data_end(sbi, g) ? bmap(sbi, g, T3_BMAP_BLOCK) : 0;
+                int used = e && ((e->data[i >> 3] >> (i & 7)) & 1);
+                if (used && len && blk == (uint64_t)at + len) { len++; continue; }
+                if (len && !push_range(sbi, &r, n, &cap, at, len)) goto oom;
+                len = 0;
+                if (used) { at = (uint32_t)blk; len = 1; }
+            }
+        }
+    }
+    if (len && !push_range(sbi, &r, n, &cap, at, len)) goto oom;
+    return r;
+oom:
+    kfree(r);
+    *n = -1;
+    return 0;
+}
+
+// THE DISCARD BEFORE THE FREE. The TRIM goes out while every block it names
+// is still marked used, so no allocation can hand one out under it; the
+// lock is dropped for it when the caller holds it once (`may_gap`), and
+// anything that frees meanwhile -- an aliased block of a damaged tree --
+// waits in mount_io_drain() for it to land. Then the bits are cleared.
+int t3_pf_settle(struct t3_state *sbi, int may_gap) {
+    t3_pf_release(sbi, &sbi->dbusy, 0);   // someone else's gap: its TRIM landed (drained)
+    if (!sbi->dpf.head) return 1;
+    int n;
+    struct blk_range *r = discard_ranges(sbi, &sbi->dpf, &n);
+    if (n < 0) { t3_pf_release(sbi, &sbi->dpf, 1); return 1; }   // no memory: the old way
+    t3_pf_splice(&sbi->dbusy, &sbi->dpf);
+    const struct block_device *dev = sbi->vol.dev;
+    struct mount_io g;
+    if (n && may_gap && mount_io_begin(sbi, &g)) {
+        blkdev_trim_ranges(dev, r, n);   // best-effort, as t3_trim_flush()
+        kfree(r);
+        if (!mount_io_end(&g)) return -1;   // the mount went: touch NOTHING
+    } else {
+        if (n) blkdev_trim_ranges(dev, r, n);
+        kfree(r);
+    }
+    t3_pf_release(sbi, &sbi->dbusy, 0);
+    return 1;
 }
 
 // The delete never became durable (an aborted commit that stopped the
@@ -898,6 +1058,14 @@ void t3_map_cache_forget(struct t3_state *sbi, uint32_t blk) {
     if (!sbi) return;
     for (int i = 0; i < 2; i++)
         if (sbi->mcache[i].blk == blk) { sbi->mcache[i].blk = 0; sbi->mcache[i].dirty = 0; }
+}
+
+static int in_run(uint32_t blk, uint32_t start, uint32_t len) { return blk && blk - start < len; }
+
+void t3_map_cache_forget_run(struct t3_state *sbi, uint32_t start, uint32_t len) {
+    if (in_run(sbi->pcache.blk, start, len)) { sbi->pcache.blk = 0; sbi->pcache.dirty = 0; }
+    for (int i = 0; i < 2; i++)
+        if (in_run(sbi->mcache[i].blk, start, len)) { sbi->mcache[i].blk = 0; sbi->mcache[i].dirty = 0; }
 }
 
 void t3_pcache_drop(struct t3_state *sbi) {

@@ -321,24 +321,35 @@ static int do_write(struct t3_state *sbi, uint64_t ino, struct t3_inode *node, u
 // Returns 1, or -1 for that.
 static int free_tree_level(struct t3_state *sbi, uint32_t table_blk, int depth);
 
+// Consecutive pointers, freed a run at a time (t3_free_run()). Each
+// returns -1 at a damaged block: the walk stops, as for one block.
+struct free_acc { uint32_t start, len; };
+
+static int acc_flush(struct t3_state *sbi, struct free_acc *a) {
+    uint32_t bad;
+    int r = t3_free_run(sbi, a->start, a->len, &bad, 1);
+    a->len = 0;
+    return r;
+}
+
+static int acc_add(struct t3_state *sbi, struct free_acc *a, uint32_t blk) {
+    if (!blk) return 1;
+    if (a->len && blk == a->start + a->len) { a->len++; return 1; }
+    if (acc_flush(sbi, a) < 0) return -1;
+    a->start = blk;
+    a->len = 1;
+    return 1;
+}
+
 // A table block, after what it maps. `tbl` NULL: it could not be read,
 // so what it maps leaks -- fsck reclaims -- as free_tree_level() does.
 // 0 when a block was already free or never the file's to have
 // (t3_free_block_bit()): the tree is damaged, and the walk stops.
 static int free_leaf(struct t3_state *sbi, uint32_t blk, const uint8_t *tbl) {
-    uint32_t run_start = 0, run_len = 0;
-    int ok = 1;
-    for (uint32_t i = 0; ok && tbl && i < T3_PTRS_PER_BLOCK; i++) {
-        uint32_t e = rd32(tbl + i * 4);
-        if (!e) continue;
-        int f = t3_free_block_bit(sbi, e);
-        if (f < 0) { ok = 0; break; }
-        if (!f) continue;   // ONLY WHAT WAS FREED is discarded: a refused block may be the volume's own
-        if (run_len && e == run_start + run_len) run_len++;
-        else { t3_trim_run(sbi, run_start, run_len); run_start = e; run_len = 1; }
-    }
-    t3_trim_run(sbi, run_start, run_len);
-    if (!ok) return 0;
+    struct free_acc a = { 0, 0 };
+    for (uint32_t i = 0; tbl && i < T3_PTRS_PER_BLOCK; i++)
+        if (acc_add(sbi, &a, rd32(tbl + i * 4)) < 0) return 0;
+    if (acc_flush(sbi, &a) < 0) return 0;
     int f = t3_free_block_bit(sbi, blk);
     if (f < 0) return 0;
     if (f) t3_trim_run(sbi, blk, 1);
@@ -386,19 +397,13 @@ static int free_level_unlocked(struct t3_state *sbi, uint32_t blk, int depth, ui
 }
 
 static int free_all_blocks(struct t3_state *sbi, struct t3_inode *node) {
-    uint32_t run_start = 0, run_len = 0;
+    struct free_acc a = { 0, 0 };
     int whole = 1;   // 0 once a damaged tree stopped the frees
     for (int i = 0; i < 12; i++) {
-        uint32_t blk = node->ptrs[i];
-        int f = blk && whole ? t3_free_block_bit(sbi, blk) : 0;
-        if (f < 0) whole = 0;
-        if (f > 0) {   // ONLY WHAT WAS FREED is discarded: a refused block may be the volume's own
-            if (run_len && blk == run_start + run_len) run_len++;
-            else { t3_trim_run(sbi, run_start, run_len); run_start = blk; run_len = 1; }
-        }
+        if (whole && acc_add(sbi, &a, node->ptrs[i]) < 0) whole = 0;
         node->ptrs[i] = 0;
     }
-    t3_trim_run(sbi, run_start, run_len);
+    if (whole && acc_flush(sbi, &a) < 0) whole = 0;
 
     uint8_t *buf = kmalloc(3 * T3_BLOCK);   // a leaf, a middle table, the top
     if (!buf) {
@@ -510,21 +515,14 @@ static int free_tree_level(struct t3_state *sbi, uint32_t table_blk, int depth) 
     if (!tbl) return 1; // leak rather than corrupt -- fsck reclaims
     int ok = 1;
     if (t3_read_block(sbi, table_blk, tbl)) {
-        uint32_t run_start = 0, run_len = 0;
+        struct free_acc a = { 0, 0 };
         for (uint32_t i = 0; ok && i < T3_PTRS_PER_BLOCK; i++) {
             uint32_t e = rd32(tbl + i * 4);
             if (!e) continue;
-            if (depth == 0) {
-                int f = t3_free_block_bit(sbi, e);
-                if (f < 0) { ok = 0; break; }
-                if (!f) continue;
-                if (run_len && e == run_start + run_len) run_len++;
-                else { t3_trim_run(sbi, run_start, run_len); run_start = e; run_len = 1; }
-            } else {
-                ok = free_tree_level(sbi, e, depth - 1);
-            }
+            if (depth == 0) ok = acc_add(sbi, &a, e) > 0;
+            else ok = free_tree_level(sbi, e, depth - 1);
         }
-        t3_trim_run(sbi, run_start, run_len);
+        if (ok && acc_flush(sbi, &a) < 0) ok = 0;
     }
     int f = ok ? t3_free_block_bit(sbi, table_blk) : 0;
     if (f < 0) ok = 0;
@@ -657,18 +655,12 @@ static int trunc_free_level(struct t3_state *sbi, uint32_t blk, int depth, uint8
 }
 
 static int trunc_free(struct t3_state *sbi, struct t3_trunc *tr, uint32_t first, int locked) {
-    uint32_t run_start = 0, run_len = 0;
+    struct free_acc a = { 0, 0 };
     uint8_t *buf = locked ? 0 : kmalloc(3 * T3_BLOCK);   // none: every table read locked
-    for (uint32_t i = first; i < 12; i++) {
-        uint32_t blk = tr->ptrs[i];
-        if (!blk) continue;
-        int f = t3_free_block_bit(sbi, blk);
-        if (f < 0) break;    // a damaged tree: the rest is fsck's
-        if (!f) continue;    // not freed, so not discarded
-        if (run_len && blk == run_start + run_len) run_len++;
-        else { t3_trim_run(sbi, run_start, run_len); run_start = blk; run_len = 1; }
-    }
-    t3_trim_run(sbi, run_start, run_len);
+    int whole = 1;   // 0: a damaged tree, the rest is fsck's
+    for (uint32_t i = first; whole && i < 12; i++)
+        if (acc_add(sbi, &a, tr->ptrs[i]) < 0) whole = 0;
+    if (whole) acc_flush(sbi, &a);
 
     uint32_t base = 12, span = T3_PTRS_PER_BLOCK;
     for (int lvl = 0; lvl < 3; lvl++) {

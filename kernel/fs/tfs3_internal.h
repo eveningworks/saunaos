@@ -520,10 +520,14 @@ struct t3_state {
     // transaction and moves to `cpf` with its images when a commit takes
     // them into the committing set, so a free staged into the NEXT
     // transaction during a gap is never released by the commit in flight.
-    // pf_blocks counts both lists (df reports them free, as ext4 does);
+    // pf_blocks counts every list (df reports them free, as ext4 does);
     // pf_released moves at every release; nospace_gen at every allocation
     // that found nothing -- together, the ENOSPC retry's test.
-    struct t3_pflist pf, cpf;
+    // DURABLE BUT NOT YET FREE (XFS's busy extents): `dpf` waits for the
+    // commit thread to TRIM it with the lock dropped (t3_pf_durable());
+    // `dbusy` is the list whose TRIM is in flight or done, released by
+    // whoever holds the lock next -- after mount_io_drain(), never trimmed.
+    struct t3_pflist pf, cpf, dpf, dbusy;
     uint64_t pf_blocks, pf_released;
     uint32_t nospace_gen;
     char commit_chan;            // where commit_wait() parks
@@ -774,6 +778,10 @@ int t3_alloc_dirty_if(struct t3_state *sbi, uint32_t g, uint32_t kind);
 int t3_txn_stage_alloc(struct t3_state *sbi);
 void t3_alloc_committed(struct t3_state *sbi);
 int t3_free_block_bit(struct t3_state *sbi, uint32_t blk);   // 1 freed, 0 leaked, -1 a damaged tree: stop its walk
+// [start, start+len) in order, each block as t3_free_block_bit() would, and
+// what it freed queued for TRIM unless !trim. 1 at the end; -1 at the first damaged
+// block, *bad naming it, the ones before it freed.
+int t3_free_run(struct t3_state *sbi, uint32_t start, uint32_t len, uint32_t *bad, int trim);
 void t3_free_inode_bit(struct t3_state *sbi, uint64_t ino);
 uint32_t t3_group_data_end(struct t3_state *sbi, uint32_t g);
 static inline uint32_t t3_backup_blocks(const struct t3_state *sbi) { return sbi->gdt_blocks + 1; }
@@ -792,6 +800,7 @@ int t3_itable_reserve(struct t3_state *sbi, uint32_t g, uint32_t i);
 void t3_ibm_set(struct t3_state *sbi, uint32_t g, uint32_t i, int v);
 int t3_ibm_test(struct t3_state *sbi, uint32_t g, uint32_t i);
 void t3_map_cache_forget(struct t3_state *sbi, uint32_t blk);
+void t3_map_cache_forget_run(struct t3_state *sbi, uint32_t start, uint32_t len);
 int t3_map_get_or_alloc_tables(struct t3_state *sbi, struct t3_inode *node, uint32_t idx,
                                uint32_t prefer_group, uint32_t *out_leaf_blk,
                                uint32_t *out_leaf_slot, uint32_t *out_existing);
@@ -810,10 +819,14 @@ struct t3_pfree *t3_pf_new(uint64_t ino);
 int t3_pf_add(struct t3_pfree *rec, uint32_t blk);   // 0: out of memory
 void t3_pf_free(struct t3_pfree *rec);               // the record only
 void t3_pf_queue(struct t3_state *sbi, struct t3_pfree *rec);   // onto the running list
-void t3_pf_release(struct t3_state *sbi, struct t3_pflist *l);
+void t3_pf_release(struct t3_state *sbi, struct t3_pflist *l, int trim);
 void t3_pf_drop(struct t3_state *sbi, struct t3_pflist *l);
 void t3_pf_splice(struct t3_pflist *into, struct t3_pflist *from);
-static inline int t3_pf_pending(const struct t3_state *sbi) { return sbi->pf.head || sbi->cpf.head; }
+void t3_pf_durable(struct t3_state *sbi, struct t3_pflist *l);   // a commit landed: free l
+int t3_pf_settle(struct t3_state *sbi, int may_gap);   // dpf and dbusy freed now; -1: the mount went
+static inline int t3_pf_pending(const struct t3_state *sbi) {
+    return sbi->pf.head || sbi->cpf.head || sbi->dpf.head || sbi->dbusy.head;
+}
 
 // tfs3_journal.c
 uint32_t t3_jh_cksum_off(uint32_t version);
@@ -834,6 +847,7 @@ int t3_txn_begin_or_join(struct t3_state *sbi, int credits);
 int t3_txn_barrier(struct t3_state *sbi);
 int t3_txn_has(struct t3_state *sbi, uint32_t blk);
 int t3_jlast_fence(struct t3_state *sbi, uint32_t blk);   // 0: the flush failed, do not free
+int t3_jlast_fence_run(struct t3_state *sbi, uint32_t start, uint32_t len);   // 0: fence each block
 int t3_txn_flush_deferred(struct t3_state *sbi);
 int t3_txn_stop(struct t3_state *sbi);
 // ENOSPC with frees pending: commit so they release. 1 if any did -- then

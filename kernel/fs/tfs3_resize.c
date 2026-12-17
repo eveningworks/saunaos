@@ -905,6 +905,7 @@ int t3_move_inode_to_group(struct t3_state *sbi, uint64_t ino, uint32_t g) {
     s.out = &info;
     s.buf = kmalloc(T3_BLOCK);
     if (!s.buf || !t3_txn_flush_deferred(sbi)) { kfree(s.buf); return -ENOMEM; }
+    t3_pf_settle(sbi, 0);   // frees waiting for their TRIM: the resize must see them free
     g_ref_lo = ino;
     g_ref_hi = ino + 1;
     int rc = each_inode(&s, collect_refs);

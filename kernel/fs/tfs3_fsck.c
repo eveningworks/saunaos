@@ -494,7 +494,8 @@ int tfs3_check(void *st, int repair, struct fs_check_result *out, struct fs_chec
     // AND IT MUST LAND WHEN DELETES' FREES WAIT FOR IT: their blocks are
     // allocated and named by no inode, so they look leaked -- and a repair
     // clearing them lets the delete's commit free them a second time.
-    if (!t3_txn_flush_deferred(sbi) && t3_pf_pending(sbi)) {
+    if (t3_txn_flush_deferred(sbi)) t3_pf_settle(sbi, 0);
+    if (t3_pf_pending(sbi)) {
         klog_write(KLOG_ERR "tfs3 fsck: a delete's commit could not land -- not checked\n");
         return 0;
     }

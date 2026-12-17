@@ -53,7 +53,9 @@ which keeps the rules that bite callers elsewhere.
   allocated is written in place, and staging must `t3_rcache_drop()`.
   **A batched delete's frees ride its transaction** (`struct t3_pfree`):
   a new path that commits or empties the running transaction releases,
-  moves or drops `pf` with it (`docs/conventions/storage.md`).
+  moves or drops `pf` with it, and one that needs the blocks FREE calls
+  `t3_pf_settle()` -- the commit thread TRIMs them first, still marked
+  used (`docs/conventions/storage.md`).
   Inside tfs3, an op locks every inode it touches BEFORE changing
   anything (`t3_lock()`; a 0 means return now, FS_OP re-runs it) -- a
   create the inode it makes as well, and a folder changing parents
