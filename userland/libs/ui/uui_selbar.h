@@ -28,8 +28,9 @@ extern "C" {
 // beneath it (ui/uui_route.h). The view keeps uui_selbar_room() of empty
 // space under its last row, or that row could never be scrolled clear.
 //
-// OPAQUE AND STILL: an outline in the popup border's role over a solid
-// one-step shadow -- no blur, no translucency, no animation. Shown only
+// OPAQUE AND STILL: an outline in the popup border's role over a soft
+// shadow of a few stacked translucent capsules -- no blur pass, no
+// animation. Shown only
 // while `count` > 0; uui_selbar_set_count() says when the card changed,
 // so the app repaints only its rect (uui_selbar_rect()).
 //
@@ -60,6 +61,7 @@ struct uui_selbar {
 
     int selected;        // what the pill says; 0 hides the card
     char label[32];      // OWNED: "2 selected"
+    char detail[32];     // OWNED: after the count in the pill ("64.1 KB"), "" for none
 
     int hot, armed;      // hovered / pressed button (count = the close), -1; OWNED
     int focused, key_at; // OWNED: focus, and the button the keys are on
@@ -77,6 +79,13 @@ void uui_selbar_set_actions(struct uui_selbar *b, const struct uui_selbar_action
 // How many are selected; 1 when the card's look changed (shown, hidden, or
 // a new number) and its rect wants a repaint.
 int  uui_selbar_set_count(struct uui_selbar *b, int n);
+// What the pill says after the count -- "2 selected \xc2\xb7 1.2 MB", the
+// selection's size (GNOME Files' "N items selected (size)") -- copied;
+// NULL or "" for none. 1 when it changed. Too narrow a card drops it
+// before the actions lose their words.
+int  uui_selbar_set_detail(struct uui_selbar *b, const char *detail);
+// The pill's words as drawn now, the detail in or not, for a test or a log.
+void uui_selbar_pill_text(const struct uui_selbar *b, char *out, int cap);
 // The card's size: as wide as its content, at most `max_w`.
 void uui_selbar_natural_size(const struct uui_selbar *b, int *out_w, int *out_h);
 // Bottom-centre over the box (x, y, w, h), clear of its bottom edge.

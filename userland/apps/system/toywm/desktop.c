@@ -29,7 +29,7 @@
 #include "crash_notice.h"   // the Undo card
 #include "wm_log.h"
 #include "media/uimg.h"
-#include "ui/uui_label.h"  // uui_label_wrap_next() -- the caption's wrap
+#include "ui/uui_label.h"  // uui_label_wrap_name() -- the caption's wrap
 #include "media/uclip.h"      // the desktop's Copy/Cut/Paste ride the system clipboard
 #include "base/udirs.h"      // where the desktop folder is
 #include "ui/uui_verbs.h"   // each verb's icon and colour, shared with the File Manager
@@ -932,7 +932,7 @@ static int label_lines(const char *name) {
     const char *rest = name;
     int n = 0;
     while (*rest && n < DESKTOP_LABEL_LINES) {
-        rest = uui_label_wrap_next(rest, max_w, line, sizeof line);
+        rest = uui_label_wrap_name(rest, max_w, line, sizeof line);
         n++;
     }
     return n;
@@ -951,7 +951,7 @@ static void draw_label(int cell_x, int label_y, const char *name, uint32_t fg, i
     char line[64];
     const char *rest = name;
     for (int n = 0; n < DESKTOP_LABEL_LINES && *rest; n++) {
-        rest = uui_label_wrap_next(rest, max_w, line, sizeof line);
+        rest = uui_label_wrap_name(rest, max_w, line, sizeof line);
         int y = label_y + n * label_line_h();
         int last = (n == DESKTOP_LABEL_LINES - 1) && *rest;
         if (!last) {

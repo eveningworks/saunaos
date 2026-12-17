@@ -41,7 +41,7 @@ static int still_there(void *ctx, const char *dir);
 void fm_history_replay(int pane, const char *dir) {
     g_replaying = 1;
     if (!still_there(0, dir)) {
-        snprintf(g_stat_note, sizeof g_stat_note, "%s is gone -- showing Home", k_path_basename(dir));
+        set_notef("%s is gone -- showing Home", k_path_basename(dir));
         dir = udir_home();
     }
     uui_fileview_set_dir(&g_pane[pane], dir);
@@ -91,12 +91,12 @@ static int go(int pane, int delta) {
         uui_fileview_set_dir(&g_pane[pane], to);
         g_replaying = 0;
         if (dead)
-            snprintf(g_stat_note, sizeof g_stat_note, "skipped %s -- it no longer exists",
+            set_notef("skipped %s -- it no longer exists",
                      k_path_basename(dead));
         return 1;
     }
     if (!dead) return 0;
-    snprintf(g_stat_note, sizeof g_stat_note, "no such folder: %s", k_path_basename(dead));
+    set_notef("no such folder: %s", k_path_basename(dead));
     return -1;
 }
 

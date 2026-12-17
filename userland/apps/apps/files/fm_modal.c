@@ -166,10 +166,10 @@ static void rename_many_done(void *ctx, const char *dir, char (*olds)[URENAME_NA
     free(tmp);
     ulogf("files: renamed %d of %d\n", done, n);
     if (stuck)
-        snprintf(g_stat_note, sizeof g_stat_note, "renamed %d -- %d left named .rename-...",
+        set_notef("renamed %d -- %d left named .rename-...",
                  done, stuck);
     else
-        snprintf(g_stat_note, sizeof g_stat_note, "renamed %d item%s", done, done == 1 ? "" : "s");
+        set_notef("renamed %d item%s", done, done == 1 ? "" : "s");
     if (done) undo_record_renames(dir, olds, news, n);
     reload_panes();
     refresh_status();

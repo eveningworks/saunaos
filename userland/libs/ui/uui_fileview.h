@@ -382,6 +382,11 @@ void uui_fileview_sizes_changed(struct uui_fileview *fv);
 // The listing's source, or NULL for a directory.
 const struct uui_fileview_source *uui_fileview_source(const struct uui_fileview *fv);
 
+// How `name` is captioned under its icon in the icons modes: the lines
+// joined with '|' into `out` ("badge-|alpha.bmp"), the last ellipsized when
+// it runs on; returns how many. The draw's own split, for a test to read.
+int  uui_fileview_label_lines(const struct uui_fileview *fv, const char *name, char *out, int cap);
+
 // The icons-mode cell rectangle for a VIEW position, content-relative.
 // For tests and layout logs (docs/gui-guidelines.md: a test asks the
 // app where things are). Returns 0 outside icons mode or the range.

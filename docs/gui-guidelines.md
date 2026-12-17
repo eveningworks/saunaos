@@ -40,7 +40,8 @@ key, and the content gives it room rather than being covered.
   `docs/decisions/gui-desktop.md`): every command is still reachable by
   the ☰ menu, the right-click menu and a key. A latched
   toggle -- full screen, a panel that is open, the current view mode --
-  is FILLED in the accent with an `ACCENT_TEXT` icon. Every command is
+  is FILLED in the accent with an `ACCENT_TEXT` icon, a `tb-*` glyph
+  included, on either theme (`uui_toolbar`'s `accent_latch` does it). Every command is
   reachable three ways: menu, bar, key. The keys are a TABLE of command
   ids, the same ones the menu and bar run.
 - **The content is the hero.** Media sits on a dark or ambient stage
@@ -629,6 +630,13 @@ taskbar's are all `uui_menubar`, so they are one design -- Windows 11's
 - **A command strip** (`UUI_MIS_STRIP`) across the top for a file's
   verbs -- Cut, Copy, Rename, Delete as icon buttons -- names the hovered
   button in a tip under it, because an icon alone is not a label.
+
+**A BUTTON'S MENU opens under the button, and at a window's right end it
+opens LEFTWARDS**, its right edge on the button's right edge (Windows 11's
+and GNOME's ☰): a menu run past the window's edge reads as belonging to
+something else. `uui_menubar_open_below()` does it whenever the menu would
+cross the bounds' right edge (`uui_menubar_set_bounds()`, the window), so a
+caller only sets its bounds; the popup still flips at the SCREEN's edges.
 
 **The WM's context menus take the keyboard** while open: arrows, Enter,
 Esc one level at a time, and a letter jumping to its row -- the

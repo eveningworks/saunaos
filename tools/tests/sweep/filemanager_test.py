@@ -203,7 +203,11 @@ class Layout:
         self.filterbtn = {}   # the strip's filter chip index -> [x, y, w, h]
         self.dpane = None     # is the details pane shown
         self.pathedit = None  # is the breadcrumb being typed in
-        self.pathseg = {}     # breadcrumb segment (0 = the root) -> [x, y, w, h]
+        self.pathseg = {}     # breadcrumb segment (0 = the root, -2 the "...") -> [x, y, w, h]
+        self.pathbox = None   # the breadcrumb's field [x, y, w, h]
+        self.pathnote = None  # does the readout at its right end have room (1/0)
+        self.label = None     # the selected item's caption lines, under its icon
+        self.searchcap = None # the search capsule [x, y, w, h] and the note in it ("-" none)
         self.placerows = {}   # Places row -> [x, y, w, h]; places, then devices
         self.placesel = None  # the Places row that IS the active pane's directory
         self.searchbox = None # [x, y, w, h]
@@ -363,6 +367,16 @@ class Layout:
             self.dpane, self.dpsel = int(p[1]), p[2]
         elif p[0] == "path.seg" and len(p) >= 6:
             self.pathseg[int(p[1])] = [int(v) for v in p[2:6]]
+        elif p[0] == "path.note" and len(p) >= 2:
+            self.pathnote = int(p[1])
+        elif p[0] == "pathbox" and len(p) >= 5:
+            self.pathbox = [int(v) for v in p[1:5]]
+        elif p[0] == "label" and len(p) >= 2:
+            self.label = " ".join(p[1:]).split("|")
+        elif p[0] == "searchcap" and len(p) >= 6:
+            self.searchcap = ([int(v) for v in p[1:5]], " ".join(p[5:]))
+        elif p[0] == "selbar.text":
+            self.selbar["text"] = " ".join(p[1:])
         elif p[0] == "places.row" and len(p) >= 6:
             self.placerows[int(p[1])] = [int(v) for v in p[2:6]]
         elif p[0] == "places.selected" and len(p) >= 2:

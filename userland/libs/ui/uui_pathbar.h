@@ -21,8 +21,10 @@ extern "C" {
 // there, then calls uui_pathbar_set_path() with where it actually is.
 // A path the app refuses leaves the field up, holding what was typed.
 //
-// Too narrow for every segment, the first ones fold into "..." after
-// the root, and that button goes to the parent of the first one shown.
+// Too narrow for every segment, the `note` gives way first; then the first
+// ones fold into "..." after the root, then the root and the "..." go too.
+// The "..." goes to the parent of the first one shown after it; the last
+// chip, where you are, is never cut by the field's edge.
 //
 // The path is the widget's heap copy, sized to fit: uui_pathbar_free()
 // gives it back.
@@ -39,6 +41,12 @@ struct uui_pathbar {
     // URL navigator names a scheme the same way. See set_scheme.
     struct { const char *prefix, *label, *icon; } scheme[4];
     int nscheme;
+    // THE HOME FOLDER AS THE ROOT (GNOME Files' and Explorer's): a path in
+    // `home` starts with one chip for it -- `home_icon` alone above another
+    // folder ("[home] > Pictures"), `home_label` beside it at home itself --
+    // and the levels above it are not shown. NULL (as init leaves it): none.
+    // Caller-owned strings.
+    const char *home, *home_icon, *home_label;
 
     int hot;      // hovered segment, UUI_PATHBAR_ELIDED, or -1; OWNED
     int armed;    // pressed segment awaiting its release, or -1; OWNED

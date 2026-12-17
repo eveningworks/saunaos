@@ -32,6 +32,7 @@
 #include "apps/apps/files/fm_internal.h"
 #include <string.h>
 #include <stdio.h>
+#include <stdarg.h>
 #include <stdlib.h>   // atoi -- the saved divider positions
 #include <time.h>
 #include "kpath.h"
@@ -456,7 +457,7 @@ static void pin_selected(int pin) {
     int e = pin ? upins_add(path) : upins_remove(path);
     if (e == -ENOSPC) set_note("Places is full -- unpin one first");
     else if (e && e != -EEXIST && e != -ENOENT) set_note(pin ? "could not pin it" : "could not unpin it");
-    else snprintf(g_stat_note, sizeof g_stat_note, pin ? "pinned %s" : "unpinned %s", k_path_basename(path));
+    else set_notef(pin ? "pinned %s" : "unpinned %s", k_path_basename(path));
     free(path);
     pin_label_stale();
     places_build();
@@ -779,7 +780,15 @@ struct uui_item *widget_by_id(int id) {
     return &g_widgets[0];
 }
 
-void set_note(const char *s) { strlcpy(g_stat_note, s, sizeof g_stat_note); }
+static unsigned g_note_gen;   // bumped by every set_note(): path_note() restarts the note's time
+void set_note(const char *s) { strlcpy(g_stat_note, s, sizeof g_stat_note); g_note_gen++; }
+void set_notef(const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(g_stat_note, sizeof g_stat_note, fmt, ap);
+    va_end(ap);
+    g_note_gen++;
+}
 
 void fm_cell_dirname(const char *path, char *out, int cap) {
     char *d = upath_dirname(path);
@@ -821,7 +830,7 @@ void addr_end_edit(int commit) {
             // you already were into the history a second time, where
             // Back would then have to be pressed twice to leave it.
             uui_fileview_set_dir(&g_pane[pane], was);
-            snprintf(g_stat_note, sizeof g_stat_note, "no such directory: %s",
+            set_notef("no such directory: %s",
                       k_path_basename(path));
         }
         free(was);
@@ -849,11 +858,14 @@ void save_split(const char *key, const struct uui_splitter *sp) {
 // count. note_tick() takes the note down when its time is up.
 #define NOTE_SHOWN_NS 4000000000ull
 static char g_note_seen[FM_LINE_MAX];
+static unsigned g_note_seen_gen;
 static unsigned long long g_note_at;
 static const char *path_note(void) {
     unsigned long long now = sys_monotonic_ns();
-    if (strcmp(g_note_seen, g_stat_note)) {
+    // A new set_note() -- even of the same words -- or a job's line moving on.
+    if (g_note_seen_gen != g_note_gen || strcmp(g_note_seen, g_stat_note)) {
         strlcpy(g_note_seen, g_stat_note, sizeof g_note_seen);
+        g_note_seen_gen = g_note_gen;
         g_note_at = now;
     }
     return g_stat_note[0] && now - g_note_at < NOTE_SHOWN_NS ? g_stat_note : g_stat_dir;
@@ -1059,6 +1071,36 @@ static void scope_chosen(int sel) {
 
 // THE SELECTION BAR: what the active pane shows decides its verbs, its
 // operands the count -- asked every layout, as it costs no I/O.
+// THE PILL'S SIZE, "2 selected \xc2\xb7 1.2 MB" (GNOME Files' "N items
+// selected (size)"; there is no status bar to say it): the files' bytes,
+// and a folder's only where Folder sizes has already counted it -- nothing
+// here walks a folder. A folder not counted makes it "1.2 MB+", at least
+// that much; only folders, none counted, and the pill says the count alone.
+static void selbar_detail(struct uui_fileview *fv, char *out, int cap) {
+    unsigned long long bytes = 0;
+    int partial = 0, any = 0, files = 0;
+    int marks = uui_fileview_mark_count(fv);
+    for (int i = 0; i < (marks ? marks : 1); i++) {
+        int dir = marks ? uui_fileview_marked_is_dir(fv, i) : uui_fileview_selected_is_dir(fv);
+        if (!dir) {
+            if (marks) { files = 1; continue; }   // fm_marked_bytes() below, cached
+            const struct ulist_entry *e = uui_fileview_selected_entry(fv);
+            if (e) { bytes += e->size; any = 1; }
+            continue;
+        }
+        char *path = marks ? uui_fileview_marked_path(fv, i) : uui_fileview_selected_path(fv);
+        long long b = path && fv->dirsize ? fv->dirsize(fv->dirsize_ctx, path) : -1;
+        free(path);
+        if (b >= 0) { bytes += (unsigned long long)b; any = 1; }
+        else partial = 1;
+    }
+    if (files) { bytes += fm_marked_bytes(fv); any = 1; }
+    out[0] = '\0';
+    if (!any) return;
+    human_size(out, (unsigned long)cap - 1, bytes);
+    if (partial) strlcat(out, "+", (size_t)cap);
+}
+
 void selbar_sync(void) {
     if (in_bin(active()))          uui_selbar_set_actions(&g_selbar, bin_actions, NACT(bin_actions));
     else if (in_recent(active()))  uui_selbar_set_actions(&g_selbar, recent_actions, NACT(recent_actions));
@@ -1068,6 +1110,9 @@ void selbar_sync(void) {
     // marks (Insert) count; one pane opens folders with nothing selected.
     int marks = uui_fileview_mark_count(active());
     uui_selbar_set_count(&g_selbar, in_quick(active()) ? 0 : marks ? marks : g_single ? operand_count() : 0);
+    char size[32] = "";
+    if (g_selbar.selected) selbar_detail(active(), size, sizeof size);
+    uui_selbar_set_detail(&g_selbar, size);
 }
 
 // The breadcrumb and the places follow the ACTIVE pane; the search box's
@@ -1187,7 +1232,7 @@ static void path_navigate(const char *typed) {
         set_note(was && errno == ENAMETOOLONG ? "too many folders deep" : "not enough memory");
     } else if (!fm_goto(g_active, path)) {
         uui_fileview_set_dir(active(), was);   // see addr_end_edit on why not fm_goto
-        snprintf(g_stat_note, sizeof g_stat_note, "no such folder: %s", k_path_basename(path));
+        set_notef("no such folder: %s", k_path_basename(path));
     } else {
         uui_pathbar_set_path(&g_path, uui_fileview_dir(active()));
     }
@@ -1246,7 +1291,7 @@ static void open_dropdown(int code) {
     for (int i = 0; i < tb->count; i++)
         if (tb->items[i].code == code) uui_toolbar_item_rect(tb, i, &x, &y, &w, &h);
     g_ctx_rows = n;
-    uui_menubar_open_below(&g_ctx, items, n, x, y, w, h);   // a button's menu (KDE's ☰)
+    uui_menubar_open_below(&g_ctx, items, n, x, y, w, h);   // a button's menu: leftwards at the right end
 }
 
 // NEW, IN PLACE: the item is created under a free name and its name is
@@ -1282,8 +1327,14 @@ static void rename_poll(void) {
         }
 }
 
+// Each pane's last grid size, CMD_VIEW_ICONS or CMD_VIEW_LARGE: what the
+// switch's grid half goes back to from the list. Large unless Icons was
+// the last one used -- the default a window opens in.
+static int g_grid_view[2] = { CMD_VIEW_LARGE, CMD_VIEW_LARGE };
+
 static void set_view(int code) {
     struct uui_fileview *fv = active();
+    if (code != CMD_VIEW_DETAILS) g_grid_view[g_active] = code;
     fv->icon_px = code == CMD_VIEW_LARGE ? ugfx_char_h() * 6 : 0;
     uui_fileview_set_mode(fv, code == CMD_VIEW_DETAILS ? UUI_FILEVIEW_DETAILS
                                                         : UUI_FILEVIEW_ICONS);
@@ -1480,7 +1531,7 @@ void do_command(struct uapp *a, int code) {
             set_note(code == CMD_EDIT ? "could not start Notepad" : "could not start Paint");
             ulogf("files: edit %s -- spawn %s FAILED\n", path, exec);
         } else {
-            snprintf(g_stat_note, sizeof g_stat_note, "editing %s", k_path_basename(path));
+            set_notef("editing %s", k_path_basename(path));
         }
         free(path);
         break;
@@ -1520,7 +1571,7 @@ void do_command(struct uapp *a, int code) {
     case CMD_VIEW_GRID:
         // The grid half of the switch: the icon size this pane last had
         // (Large unless it was Icons), so list and back lands where it was.
-        if (active()->mode != UUI_FILEVIEW_ICONS) set_view(active()->icon_px ? CMD_VIEW_LARGE : CMD_VIEW_ICONS);
+        if (active()->mode != UUI_FILEVIEW_ICONS) set_view(g_grid_view[g_active]);
         break;
     case CMD_SEARCH:
         // GNOME Files' button: the field in the path's place, or away
@@ -1689,7 +1740,7 @@ static void on_widget(struct uapp *a, int id, int reason) {
     if (id == ID_PLACES) {
         char *taken = uui_places_take(&g_places);
         if (taken && strcmp(taken, uui_fileview_dir(active())) != 0 && !fm_goto(g_active, taken))
-            snprintf(g_stat_note, sizeof g_stat_note, "cannot open %s", taken);
+            set_notef("cannot open %s", taken);
         free(taken);
         refresh_status();
         uapp_redraw(a);
@@ -2263,7 +2314,7 @@ static void on_pane_open(void *ctx, const char *path) {
         if (sys_stat(path, &st) == 0 && st.is_dir) { fm_goto((int)(intptr_t)ctx, path); return; }
     }
     if (in_bin(&g_pane[(int)(intptr_t)ctx])) {   // Explorer's rule: a deleted file is not opened
-        snprintf(g_stat_note, sizeof g_stat_note, "restore %s to open it",
+        set_notef("restore %s to open it",
                  k_path_basename(path));
         return;
     }
@@ -2296,11 +2347,11 @@ static void on_pane_open(void *ctx, const char *path) {
 void launch_start(const char *path, int kind, int act) {
     if (act == ULAUNCH_ASK) return;
     if (uui_runask_start(g_app, path, kind, act) < 0) {
-        snprintf(g_stat_note, sizeof g_stat_note, "could not run %s", k_path_basename(path));
+        set_notef("could not run %s", k_path_basename(path));
         ulogf("files: run %s act %d FAILED\n", path, act);
         return;
     }
-    snprintf(g_stat_note, sizeof g_stat_note,
+    set_notef(
              act == ULAUNCH_TERMINAL ? "started %s in Terminal" :
              act == ULAUNCH_EDIT ? "editing %s" : "started %s", k_path_basename(path));
     ulogf("files: run %s act %d\n", path, act);
@@ -2333,7 +2384,7 @@ void open_path(const char *path) {
     default:
         // Said out loud rather than doing nothing: a double click that
         // produces silence reads as a broken app.
-        snprintf(g_stat_note, sizeof g_stat_note, "no app for %s",
+        set_notef("no app for %s",
                   k_path_basename(path));
         ulogf("files: open %s -- no handler\n", path);
         return;
@@ -2345,10 +2396,10 @@ void open_path(const char *path) {
     // is a different thing: uapp reaps it when it exits, so opening and
     // closing files does not fill `ps` with zombies (ui/uapp.h).
     if (uapp_spawn(g_app, exec, path) < 0) {
-        snprintf(g_stat_note, sizeof g_stat_note, "could not start %s", exec);
+        set_notef("could not start %s", exec);
         ulogf("files: open %s -- spawn %s FAILED\n", path, exec);
     } else {
-        snprintf(g_stat_note, sizeof g_stat_note, "opened %s", k_path_basename(path));
+        set_notef("opened %s", k_path_basename(path));
         ulogf("files: open %s -- %s\n", path, exec);
         // Recent's, but not an archive member's /tmp copy.
         if (strncmp(path, "/tmp/zip-open/", 14) != 0) {
@@ -2720,10 +2771,12 @@ static void on_open(struct uapp *a) {
     // Large icons are two text lines tall doubled: measured now, with the
     // font up -- in main() every size is 0.
     char opt[16];
-    for (int i = 0; i < 2; i++)
-        if (uconf_get(FILES_CONF, i ? "right_view" : "left_view", opt, sizeof opt)
-                ? !strcmp(opt, "large") : g_opt.view == FM_VIEW_LARGE)
+    for (int i = 0; i < 2; i++) {
+        int got = uconf_get(FILES_CONF, i ? "right_view" : "left_view", opt, sizeof opt);
+        if (got ? !strcmp(opt, "large") : g_opt.view == FM_VIEW_LARGE)
             g_pane[i].icon_px = ugfx_char_h() * 6;
+        if (got ? !strcmp(opt, "icons") : g_opt.view == FM_VIEW_ICONS) g_grid_view[i] = CMD_VIEW_ICONS;
+    }
     layout_all(uapp_width(a), uapp_height(a));
     if (g_start_select) uui_fileview_select_name(&g_pane[0], g_start_select);
     tabs_init(a);   // one tab, the window as it opened
@@ -2765,6 +2818,10 @@ int main(int argc, char **argv) {
     g_nav.edgeless = g_nav.round = 1;   // part of the one bar, not a strip of its own
     uui_pathbar_init(&g_path, "System", "drive");
     g_path.capsule = 1;
+    // In the home folder the crumbs start at a Home chip, as GNOME Files'.
+    g_path.home = udir_home();
+    g_path.home_icon = "place-home";
+    g_path.home_label = "Home";
     uui_pathbar_set_scheme(&g_path, FM_BIN, "Recycle Bin", "place-trash");
     uui_pathbar_set_scheme(&g_path, FM_RECENT, "Recent", "place-recent");
     uui_pathbar_set_scheme(&g_path, FM_QUICK, "Quick access", "place-quick");

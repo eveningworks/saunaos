@@ -123,6 +123,11 @@ void uui_label_set_wrap(struct uui_label *l, int rows);
 // Public so it can be tested, and because a future multi-line widget
 // wants the same rule rather than a second copy of it.
 const char *uui_label_wrap_next(const char *src, int max_w, char *out, int cap);
+// The same for a FILE NAME, which has few spaces: a line may also end
+// after a '-' or '_' or before a '.' ("badge-" / "alpha.bmp", "notes" /
+// ".txt"), never mid-word while one of those is on the line -- Explorer's
+// and Dolphin's icon captions.
+const char *uui_label_wrap_name(const char *src, int max_w, char *out, int cap);
 // CLIPPED to its own width, always: ugfx_draw_string does not clip, and
 // a caption longer than its column would otherwise run into whatever is
 // beside it -- the identical overlap bug this codebase has shipped

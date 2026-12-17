@@ -17,13 +17,14 @@ static int btn_h(void)   { return ugfx_char_h() + ugfx_px(14); }
 static int icon_px(void) { return ugfx_char_h() + 2; }
 static int gap(void)     { return ugfx_char_h() / 2; }
 static int margin(void)  { return ugfx_char_h(); }
-static int drop(void)    { return ugfx_px(3); }   // the shadow's depth below the card
+static int drop(void)    { return ugfx_px(2); }   // the shadow's offset below the card
+#define SHADOW_STEPS 3                                // its soft edge, a pixel a step
 
 // Where everything is, for a card at (b->x, b->y): the pill, each action
 // and the close. `compact` drops the words when the card is too narrow
 // for them -- the tooltips still say them. A button that does not fit
 // even then has w == 0.
-struct lay { int px, pw, x[16], w[16], cx, cw, total, compact; };
+struct lay { int px, pw, x[16], w[16], cx, cw, total, compact, detail; };
 #define MAX_ACTIONS 16
 
 static int bold_w(const char *s) {
@@ -43,18 +44,31 @@ static int n_actions(const struct uui_selbar *b) {
     return b->count < MAX_ACTIONS ? b->count : MAX_ACTIONS;
 }
 
-static int content_w(const struct uui_selbar *b, int compact) {
-    int w = inset() + bold_w(b->label) + 2 * ugfx_char_h() + gap();
+// The pill's words: "2 selected", and " \xc2\xb7 1.2 MB" (a middle dot, UTF-8) after it when `detail`.
+static void pill_text(const struct uui_selbar *b, int detail, char *out, int cap) {
+    if (detail && b->detail[0]) snprintf(out, (size_t)cap, "%s \xc2\xb7 %s", b->label, b->detail);
+    else snprintf(out, (size_t)cap, "%s", b->label);
+}
+static int pill_w(const struct uui_selbar *b, int detail) {
+    char t[sizeof b->label + sizeof b->detail + 8];
+    pill_text(b, detail, t, sizeof t);
+    return bold_w(t) + 2 * ugfx_char_h();
+}
+
+static int content_w(const struct uui_selbar *b, int compact, int detail) {
+    int w = inset() + pill_w(b, detail) + gap();
     for (int i = 0; i < n_actions(b); i++) w += action_w(&b->actions[i], compact);
     return w + btn_h() + inset();
 }
 
+// TOO NARROW, the detail goes first, then the actions' words.
 static void layout(const struct uui_selbar *b, struct lay *l) {
     memset(l, 0, sizeof *l);
-    l->compact = content_w(b, 0) > b->w;
+    l->detail = b->detail[0] && content_w(b, 0, 1) <= b->w;
+    l->compact = content_w(b, 0, l->detail) > b->w;
     int x = b->x + inset(), right = b->x + b->w - inset() - btn_h();
     l->px = x;
-    l->pw = bold_w(b->label) + 2 * ugfx_char_h();
+    l->pw = pill_w(b, l->detail);
     x += l->pw + gap();
     for (int i = 0; i < n_actions(b); i++) {
         int w = action_w(&b->actions[i], l->compact);
@@ -108,8 +122,21 @@ int uui_selbar_set_count(struct uui_selbar *b, int n) {
     return 1;
 }
 
+int uui_selbar_set_detail(struct uui_selbar *b, const char *detail) {
+    if (!detail) detail = "";
+    if (!strcmp(b->detail, detail)) return 0;
+    snprintf(b->detail, sizeof b->detail, "%s", detail);
+    return 1;
+}
+
+void uui_selbar_pill_text(const struct uui_selbar *b, char *out, int cap) {
+    struct lay l;
+    layout(b, &l);
+    pill_text(b, l.detail, out, cap);
+}
+
 void uui_selbar_natural_size(const struct uui_selbar *b, int *out_w, int *out_h) {
-    if (out_w) *out_w = content_w(b, 0);
+    if (out_w) *out_w = content_w(b, 0, 1);
     if (out_h) *out_h = btn_h() + 2 * inset();
 }
 
@@ -128,7 +155,8 @@ void uui_selbar_place(struct uui_selbar *b, int x, int y, int w, int h) {
 
 int uui_selbar_rect(const struct uui_selbar *b, int *x, int *y, int *w, int *h) {
     if (!b->selected || b->w <= 0) return 0;
-    *x = b->x - 1; *y = b->y - 1; *w = b->w + 2; *h = b->h + 1 + drop();
+    *x = b->x - SHADOW_STEPS; *y = b->y - SHADOW_STEPS;
+    *w = b->w + 2 * SHADOW_STEPS; *h = b->h + 2 * SHADOW_STEPS + drop();
     return 1;
 }
 
@@ -188,14 +216,43 @@ static void draw_icon(struct ugfx_surface *s, const char *name, uint32_t tint, i
     ugfx_blit_tinted(s, x, y, ic->w, ic->h, ic->px, ic->w, ink);
 }
 
+// How far row `yy` of a capsule `h` tall is cut in at each end: the
+// round ends, by the coverage of a pixel's centre.
+static int capsule_in(int yy, int h) {
+    int r = h / 2, d2 = 2 * yy + 1 - h, in = 0;   // d2: twice the distance from the middle row
+    while (in < r && 4 * (r - in) * (r - in) + d2 * d2 > 4 * r * r) in++;
+    return in;
+}
+
+// One capsule of shade, blended over whatever is beneath at `alpha` --
+// a run a row, its ends cut to the round; the steps' overlap softens the
+// edge. ONLY OUTSIDE THE CARD (`c*`), which covers the rest opaquely: the
+// blend is the costly part, and inside the card it would all be painted over.
+static void shade_capsule(struct ugfx_surface *s, int x, int y, int w, int h, uint8_t alpha,
+                          int cx, int cy, int cw, int ch) {
+    if (w < h || h < 2) return;
+    for (int yy = 0; yy < h; yy++) {
+        int in = capsule_in(yy, h), a = x + in, b = x + w - in, row = y + yy;
+        int ca = b, cb = b;   // the card's run on this row; none: [b, b)
+        if (row >= cy && row < cy + ch) {
+            int cin = capsule_in(row - cy, ch);
+            ca = cx + cin; cb = cx + cw - cin;
+        }
+        if (ca > a) ugfx_blend_hspan(s, a, row, (ca < b ? ca : b) - a, ugfx_rgb(0, 0, 0), 0, alpha);
+        if (cb < b && cb > a) ugfx_blend_hspan(s, cb, row, b - cb, ugfx_rgb(0, 0, 0), 0, alpha);
+    }
+}
+
 static void sb_draw(struct ugfx_surface *s, const void *w) {
     const struct uui_selbar *b = w;
     if (!b->selected || b->w <= 0) return;
-    // A SOLID SHADOW a step darker than the ground beneath, then the
-    // popup's hairline and surface: depth without blur or translucency.
-    uint32_t ground = UTHEME_PANEL_BG, bg = uui_popup_bg();
-    uui_fill_round_rect(s, b->x - 1, b->y + drop() - 1, b->w + 2, b->h + 2, UUI_CAPSULE,
-                        ugfx_blend(ground, ugfx_rgb(0, 0, 0), 22));
+    // A SOFT SHADOW, SHADOW_STEPS capsules of light shade stacked a pixel
+    // wider each and dropped a little -- a blur's look for a few spans a
+    // row, nothing blurred per frame -- then the popup's hairline and surface.
+    uint32_t bg = uui_popup_bg();
+    for (int k = SHADOW_STEPS; k >= 1; k--)
+        shade_capsule(s, b->x - k, b->y + drop() - k, b->w + 2 * k, b->h + 2 * k, 9,
+                      b->x, b->y, b->w, b->h);
     uui_fill_round_rect(s, b->x, b->y, b->w, b->h, UUI_CAPSULE, uui_popup_border());
     uui_fill_round_rect(s, b->x + 1, b->y + 1, b->w - 2, b->h - 2, UUI_CAPSULE, bg);
 
@@ -209,9 +266,11 @@ static void sb_draw(struct ugfx_surface *s, const void *w) {
 
     // "N selected", bold on the accent.
     uui_fill_round_rect(s, l.px, by, l.pw, bh, UUI_CAPSULE, UTHEME_ACCENT);
+    char pt[sizeof b->label + sizeof b->detail + 8];
+    pill_text(b, l.detail, pt, sizeof pt);
     const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-    int lw = ugfx_text_width(b->label);
-    ugfx_draw_string_clipped(s, l.px + (l.pw - lw) / 2, ty, l.pw - ugfx_char_h() / 2, b->label,
+    int lw = ugfx_text_width(pt);
+    ugfx_draw_string_clipped(s, l.px + (l.pw - lw) / 2, ty, l.pw - ugfx_char_h() / 2, pt,
                              UTHEME_ACCENT_TEXT, UTHEME_ACCENT);
     ugfx_set_font(was);
 
@@ -340,6 +399,9 @@ static void sb_bounds(const void *w, int *x, int *y, int *bw, int *bh) {
 static void sb_describe(const void *w, const struct uui_describe *d) {
     const struct uui_selbar *b = w;
     uui_describe_int(d, "count", b->selected);
+    char pt[sizeof b->label + sizeof b->detail + 8];
+    uui_selbar_pill_text(b, pt, sizeof pt);
+    if (b->selected) uui_describe_str(d, "text", pt);
     int x, y, bw, h;
     if (uui_selbar_item_rect(b, -1, &x, &y, &bw, &h)) uui_describe_rect(d, "pill", x, y, bw, h);
     char greyed[64] = "";

@@ -70,6 +70,9 @@ uint32_t uui_state_bg(uint32_t base, enum uui_state state);
 // icon as it is -- on a light ground, which the ink was drawn for, and
 // for full-colour artwork; else 1 with the ink in *ink.
 int uui_glyph_ink(const char *icon, uint32_t fg, uint32_t bg, uint32_t *ink);
+// Is it one of those monochrome glyphs (a "tb-*" name)? A glyph on an
+// ACCENT fill takes UTHEME_ACCENT_TEXT whatever the chrome's ground.
+int uui_icon_is_glyph(const char *icon);
 
 // 1 if (px, py) is inside the rect. Coordinate space is the caller's --
 // this is a bounds check and nothing more.

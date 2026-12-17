@@ -113,6 +113,7 @@ struct uui_tree {
     int focused;     // OWNED -- driven by the focus ring's set_focused
     int top;         // first visible VISIBLE-row; OWNED
     int row_h;       // 0 = derive from the font
+    int icon_px;     // the rows' icons; 0 = the font's height
     struct uui_sbar sb; // the scrollbar; OWNED
     struct uui_scrollanim anim; // the glide (ui/uui_scrollanim.h); OWNED
     // A drop target's state (ui/uui_widget.h's drag ops): the NODE a
@@ -142,6 +143,10 @@ struct uui_tree {
     int acted;                       // the node whose `action` fired, -1; OWNED
     int exp_hot;                     // the node whose expander is under the pointer, -1; OWNED
     int dmg_a, dmg_b;                // the hot rows a hover left and entered, -1; OWNED (the damage op)
+    // A SIDEBAR'S BAR: thin at rest whatever desktop.scrollbars says (the
+    // groove only under the pointer) and inset from the box's top and
+    // bottom, so it never runs flush into the chrome above or below.
+    int bar_overlay;
     // A DOUBLE-CLICK ON A PARENT'S ROW EXPANDS OR COLLAPSES IT -- Explorer,
     // regedit, Qt's expandsOnDoubleClick. On by default; an app giving a
     // double-click a meaning of its own sets `no_dbl_toggle`. The state the

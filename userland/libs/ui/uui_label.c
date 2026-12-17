@@ -68,12 +68,21 @@ void uui_label_natural_size(const struct uui_label *l, int *out_w, int *out_h) {
     ugfx_set_font(was);
 }
 
-// See uui_label.h. Not static, so it can be tested directly: the
+// Where a line may end before byte `b` of a sentence: after a space.
+static int text_break(const char *src, int b) { return src[b - 1] == ' '; }
+// ...and of a FILE NAME: after a space, '-' or '_', or before a '.'.
+static int name_break(const char *src, int b) {
+    char c = src[b - 1];
+    return c == ' ' || c == '-' || c == '_' || src[b] == '.';
+}
+
+// See uui_label.h. Public (both wrappers), so it can be tested directly: the
 // "consume something every call" rule below is what stops a word wider
 // than the line from looping forever, and that failure would be a hung
 // COMPOSITOR rather than a wrong pixel -- worth asserting rather than
 // reasoning about.
-const char *uui_label_wrap_next(const char *src, int max_w, char *out, int cap) {
+static const char *wrap_line(const char *src, int max_w, char *out, int cap,
+                             int (*can_break)(const char *, int)) {
     while (*src == ' ') src++;             // no leading space on a fresh line
     int fit = ugfx_text_fit_chars(src, max_w);   // bytes, a character boundary
     if (fit <= 0) fit = ugfx_text_next(src, 0);  // always consume something: one CHARACTER
@@ -86,11 +95,11 @@ const char *uui_label_wrap_next(const char *src, int max_w, char *out, int cap) 
 
     int take = fit;
     if (src[fit] != '\0' && src[fit] != ' ') {
-        // Mid-word: back up to the last space that is still on this
+        // Mid-word: back up to the last break that is still on this
         // line. If there is none, the word is longer than the line and
         // gets broken at `fit`.
         int b = fit;
-        while (b > 0 && src[b - 1] != ' ') b--;
+        while (b > 0 && !can_break(src, b)) b--;
         if (b > 0) take = b;
     }
     for (int i = 0; i < take; i++) out[i] = src[i];
@@ -99,6 +108,14 @@ const char *uui_label_wrap_next(const char *src, int max_w, char *out, int cap) 
     while (take > 0 && out[take - 1] == ' ') take--;
     out[take] = '\0';
     return src + (take > 0 ? take : fit);
+}
+
+const char *uui_label_wrap_next(const char *src, int max_w, char *out, int cap) {
+    return wrap_line(src, max_w, out, cap, text_break);
+}
+
+const char *uui_label_wrap_name(const char *src, int max_w, char *out, int cap) {
+    return wrap_line(src, max_w, out, cap, name_break);
 }
 
 void uui_label_draw(struct ugfx_surface *s, const struct uui_label *l) {

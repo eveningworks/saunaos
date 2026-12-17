@@ -864,11 +864,12 @@ documents.
 folders, recently opened files and the drives in three bands -- first in
 its Places column, which runs the window's full height with the
 **Drives** under it, System's free space and a usage bar under its name.
-**One bar** over the listing holds Back and Forward, the path (its item
-count at the right end), a search button, a grid | list switch and ☰, the
-menu with every folder command, view and option in it; Up is Alt+Up or
-Backspace. **While anything is selected a floating selection bar**
-says how many and offers Copy, Move to..., Rename and Delete (Restore in
+**One bar** over the listing holds Back and Forward, the path (from a Home
+chip under the home folder, its item count at the right end), a search
+button, a grid | list switch and ☰, the menu with every folder command,
+view and option in it; Up is Alt+Up or Backspace. **While anything is
+selected a floating selection bar** says how many and how big ("2 selected
+· 1.2M") and offers Copy, Move to..., Rename and Delete (Restore in
 the Recycle Bin, Extract in an archive), its ✕ (or Esc) letting go. The
 details view **groups** by name, date, type or size,
 and its **columns** are chosen, moved and resized and kept per pane. A

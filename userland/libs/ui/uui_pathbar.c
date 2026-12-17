@@ -16,6 +16,7 @@
 #define PAD      10  // inside a segment, each side -- clear of the chip's round ends
 #define SEP_W    12  // the chevron between segments
 #define EDIT_GAP 28  // blank space kept at the right: a click there edits
+#define ICON_PAD 7   // either side of a root chip that is an icon alone (Home)
 
 // --- the path, as segments ----------------------------------------------
 
@@ -27,10 +28,31 @@ static int scheme_len(const char *path) {
     return (i > 0 && path[i] == ':' && path[i + 1] == '/') ? i + 2 : 0;
 }
 
-// Component `k` (1-based) of the path: where it starts and its length.
-// 0 when there is no such component.
-static int component(const char *path, int k, int *start, int *len) {
-    int i = scheme_len(path), n = 0;
+// Never NULL: "/" when the path could not be had.
+static const char *path_of(const struct uui_pathbar *p) { return p->path ? p->path : "/"; }
+
+// How long the home folder is, trailing slashes aside, when the path is in
+// it (`home` set, not "/"); else 0.
+static int home_len(const struct uui_pathbar *p, const char *path) {
+    if (!p->home || p->home[0] != '/' || scheme_len(path)) return 0;
+    size_t hl = strlen(p->home);
+    while (hl > 1 && p->home[hl - 1] == '/') hl--;
+    if (hl <= 1 || strncmp(path, p->home, hl) || (path[hl] && path[hl] != '/')) return 0;
+    return (int)hl;
+}
+
+// How many bytes of the path the ROOT chip stands for: a "scheme:/"
+// prefix, the home folder when the path is in it, else none ("/").
+static int base_len(const struct uui_pathbar *p, const char *path) {
+    int sl = scheme_len(path);
+    return sl ? sl : home_len(p, path);
+}
+
+// Component `k` (1-based) of the path past its root: where it starts and
+// its length. 0 when there is no such component.
+static int component(const struct uui_pathbar *p, int k, int *start, int *len) {
+    const char *path = path_of(p);
+    int i = base_len(p, path), n = 0;
     while (path[i]) {
         while (path[i] == '/') i++;
         if (!path[i]) break;
@@ -41,25 +63,23 @@ static int component(const char *path, int k, int *start, int *len) {
     return 0;
 }
 
-static int seg_count(const char *path) {
+static int seg_count(const struct uui_pathbar *p) {
     int n = 1, s, l;
-    while (component(path, n, &s, &l)) n++;
+    while (component(p, n, &s, &l)) n++;
     return n;   // the root plus each component
 }
 
-// Segment `k`'s path, allocated: "/" (or "scheme:/") for the root, else
-// the path up to its end. NULL out of memory.
-static char *seg_path(const char *path, int k) {
+// Segment `k`'s path, allocated: "/" (or "scheme:/", or the home folder)
+// for the root, else the path up to its end. NULL out of memory.
+static char *seg_path(const struct uui_pathbar *p, int k) {
+    const char *path = path_of(p);
     int s, l;
-    if (k <= 0 || !component(path, k, &s, &l)) {
-        int sl = scheme_len(path);
-        return sl ? strndup(path, (size_t)sl) : strdup("/");
+    if (k <= 0 || !component(p, k, &s, &l)) {
+        int bl = base_len(p, path);
+        return bl ? strndup(path, (size_t)bl) : strdup("/");
     }
     return strndup(path, (size_t)(s + l));
 }
-
-// Never NULL: "/" when the path could not be had.
-static const char *path_of(const struct uui_pathbar *p) { return p->path ? p->path : "/"; }
 
 // The root chip's label and icon: a registered scheme's, else the
 // filesystem root's.
@@ -73,7 +93,8 @@ static int root_scheme(const struct uui_pathbar *p) {
 
 static const char *root_icon(const struct uui_pathbar *p) {
     int i = root_scheme(p);
-    return i >= 0 ? p->scheme[i].icon : p->root_icon;
+    if (i >= 0) return p->scheme[i].icon;
+    return home_len(p, path_of(p)) ? p->home_icon : p->root_icon;
 }
 
 static void seg_label(const struct uui_pathbar *p, int k, char *out, int cap) {
@@ -82,11 +103,14 @@ static void seg_label(const struct uui_pathbar *p, int k, char *out, int cap) {
         int i = root_scheme(p), sl = scheme_len(path_of(p));
         if (i >= 0) strlcpy(out, p->scheme[i].label, (size_t)cap);
         else if (sl) snprintf(out, (size_t)cap, "%.*s", sl, path_of(p));
+        // Home: named only where it IS the folder; above another, its icon.
+        else if (home_len(p, path_of(p)))
+            strlcpy(out, seg_count(p) == 1 && p->home_label ? p->home_label : "", (size_t)cap);
         else strlcpy(out, p->root_label ? p->root_label : "/", (size_t)cap);
         return;
     }
     if (k == UUI_PATHBAR_ELIDED) { strlcpy(out, "...", (size_t)cap); return; }
-    if (!component(path_of(p), k, &s, &l)) { out[0] = '\0'; return; }
+    if (!component(p, k, &s, &l)) { out[0] = '\0'; return; }
     if (l > cap - 1) l = cap - 1;
     memcpy(out, path_of(p) + s, (size_t)l);
     out[l] = '\0';
@@ -96,6 +120,7 @@ static void seg_label(const struct uui_pathbar *p, int k, char *out, int cap) {
 
 struct lay {
     int n;
+    int note;                   // the readout has room beside the crumbs
     int seg[UUI_PATHBAR_SEGS];  // a segment index, or UUI_PATHBAR_ELIDED
     int x[UUI_PATHBAR_SEGS], w[UUI_PATHBAR_SEGS];
 };
@@ -116,6 +141,7 @@ static int text_w(const char *s, int bold) {
 static int seg_w(const struct uui_pathbar *p, int k, int last) {
     char label[LABEL_MAX];
     seg_label(p, k, label, sizeof label);
+    if (k == 0 && root_icon(p) && !label[0]) return icon_px() + 2 * ICON_PAD;   // an icon alone
     int w = 2 * PAD + text_w(label, last);
     if (k == 0 && root_icon(p)) w += icon_px() + 4;
     return w;
@@ -130,40 +156,58 @@ static int note_w(const struct uui_pathbar *p) {
 // Where the first chip starts: clear of a capsule's round end.
 static int lead(const struct uui_pathbar *p) { return p->capsule ? p->h / 4 + 1 : 2; }
 
+// TOO NARROW, things give way in this order: the readout at the right
+// end, then the leading crumbs fold into "..." after the root, then the
+// root itself, then the "..." -- where you are is never cut by the field's
+// edge or drawn over; at the very last its label is ellipsized in its chip.
 static void layout(const struct uui_pathbar *p, struct lay *l) {
-    int n = seg_count(path_of(p));
-    int avail = p->w - 2 - lead(p) - EDIT_GAP - note_w(p);
+    int n = seg_count(p);
+    int room = p->w - 2 - lead(p) - EDIT_GAP;
     int total = 0;
     for (int k = 0; k < n; k++) total += seg_w(p, k, k == n - 1) + (k ? SEP_W : 0);
+    l->note = note_w(p) > 0 && total <= room - note_w(p);
+    int avail = room - (l->note ? note_w(p) : 0);
+    int lastw = seg_w(p, n - 1, 1), ellw = seg_w(p, UUI_PATHBAR_ELIDED, 0);
 
     // Every segment, or the root, "...", and as many of the last as fit
     // -- always at least the last one, which is where you are. The table
     // holds UUI_PATHBAR_SEGS: a deeper path folds even when it would fit.
-    int first = 1;
-    if ((total > avail || n > UUI_PATHBAR_SEGS) && n > 2) {
-        int used = seg_w(p, 0, 0) + SEP_W + seg_w(p, UUI_PATHBAR_ELIDED, 0);
+    int first = 1, root = 1, ell = 0;
+    if ((total > avail || n > UUI_PATHBAR_SEGS) && n > 1) {
+        ell = 1;
         first = n - 1;
-        used += SEP_W + seg_w(p, first, 1);
-        while (first > 1 && n - first < UUI_PATHBAR_SEGS - 2 &&
+        int used = seg_w(p, 0, 0) + SEP_W + ellw + SEP_W + lastw;
+        if (used > avail) {                       // no room for the root
+            root = 0;
+            if (ellw + SEP_W + lastw > avail) ell = 0;   // nor the "..."
+        }
+        while (root && first > 1 && n - first < UUI_PATHBAR_SEGS - 2 &&
                used + SEP_W + seg_w(p, first - 1, 0) <= avail) {
             first--;
             used += SEP_W + seg_w(p, first, 0);
         }
+        if (root && first == 1) ell = 0;          // nothing left hidden
     }
     l->n = 0;
     int x = p->x + lead(p);
     for (int k = 0; k < n; k++) {
+        int seg = k;
+        if (k == 0 && !root) continue;
         if (k > 0 && k < first) {
-            if (k != 1) continue;
-            l->seg[l->n] = UUI_PATHBAR_ELIDED;
-        } else {
-            l->seg[l->n] = k;
+            if (k != 1 || !ell) continue;
+            seg = UUI_PATHBAR_ELIDED;
         }
         if (l->n) x += SEP_W;
+        l->seg[l->n] = seg;
         l->x[l->n] = x;
-        l->w[l->n] = seg_w(p, l->seg[l->n], k == n - 1);
+        l->w[l->n] = seg_w(p, seg, k == n - 1);
         x += l->w[l->n];
         l->n++;
+    }
+    // The last chip alone and still too wide: kept inside the field.
+    if (l->n > 0) {
+        int i = l->n - 1, right = p->x + p->w - lead(p);
+        if (l->x[i] + l->w[i] > right) l->w[i] = right - l->x[i] > 0 ? right - l->x[i] : 0;
     }
 }
 
@@ -182,10 +226,12 @@ static char *target_of(const struct uui_pathbar *p, int seg) {
         struct lay l;
         layout(p, &l);
         // The parent of the first segment shown after the "...".
-        int after = l.n > 2 ? l.seg[2] : 1;
-        return seg_path(path_of(p), after - 1);
+        int after = 1;
+        for (int i = 0; i + 1 < l.n; i++)
+            if (l.seg[i] == UUI_PATHBAR_ELIDED) after = l.seg[i + 1];
+        return seg_path(p, after - 1);
     }
-    return seg_path(path_of(p), seg);
+    return seg_path(p, seg);
 }
 
 // A navigation parked for uui_pathbar_take(); NULL is logged and dropped.
@@ -303,7 +349,7 @@ static void op_draw(struct ugfx_surface *s, const void *w) {
 
     struct lay l;
     layout(p, &l);
-    int n = seg_count(path_of(p));
+    int n = seg_count(p);
     uint32_t dim = uui_state_bg(fg, UUI_STATE_DISABLED);
     struct ugfx_clip saved;   // intersected, never replaced: a partial frame's clip stays
     ugfx_clip_save(s, &saved);
@@ -324,21 +370,24 @@ static void op_draw(struct ugfx_surface *s, const void *w) {
         if (chip != bg) uui_fill_round_rect(s, x, p->y + 3, sw, p->h - 6, UUI_CAPSULE, chip);
         uint32_t sbg = chip;
 
+        char label[LABEL_MAX];
+        seg_label(p, k, label, sizeof label);
         int tx = x + PAD;
         if (k == 0 && root_icon(p)) {
             const struct uimg *ico = icon_get(root_icon(p), icon_px());
-            if (ico) ugfx_blit_alpha(s, tx, p->y + (p->h - ico->h) / 2,
+            int ix = label[0] ? tx : x + (sw - icon_px()) / 2;   // an icon alone is centred
+            if (ico) ugfx_blit_alpha(s, ix, p->y + (p->h - ico->h) / 2,
                                      ico->w, ico->h, ico->px, ico->w);
             tx += icon_px() + 4;
         }
-        char label[LABEL_MAX];
-        seg_label(p, k, label, sizeof label);
-        const struct ugfx_font *was = last ? ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD)) : 0;
-        ugfx_draw_string_clipped(s, tx, p->y + (p->h - ugfx_char_h()) / 2,
-                                  x + sw - tx, label, cfg, sbg);
-        if (last) ugfx_set_font(was);
+        if (label[0] && x + sw - PAD > tx) {
+            const struct ugfx_font *was = last ? ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD)) : 0;
+            ugfx_draw_string_elided(s, tx, p->y + (p->h - ugfx_char_h()) / 2,
+                                    x + sw - PAD - tx, label, cfg, sbg);
+            if (last) ugfx_set_font(was);
+        }
     }
-    int nw = note_w(p);
+    int nw = l.note ? note_w(p) : 0;
     if (nw && nw < p->w - lead(p))
         ugfx_draw_string_elided(s, p->x + p->w - nw + PAD, p->y + (p->h - ugfx_char_h()) / 2,
                                 nw - 2 * PAD, p->note, dim, bg);
@@ -439,6 +488,7 @@ static void op_describe(const void *w, const struct uui_describe *d) {
     for (int i = 0; i < l.n; i++)
         uui_describe_rect_i(d, "seg", l.seg[i], l.x[i], p->y + 2, l.w[i], p->h - 4);
     uui_describe_int(d, "editing", p->editing);
+    uui_describe_int(d, "note", l.note);
 }
 
 // The inner field's, for the shared edit menu (ui/uui_widget.h).

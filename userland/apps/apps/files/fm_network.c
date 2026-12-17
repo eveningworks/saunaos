@@ -172,7 +172,7 @@ static void command_on(int code, const char *dir) {
         open_signin(g_active, dir, &fs);
     } else if (code == CMD_NET_DISCONNECT) {
         uvolinfo_disconnect(fs.point);
-        snprintf(g_stat_note, sizeof g_stat_note, "disconnected from %s", fs.source);
+        set_notef("disconnected from %s", fs.source);
     } else if (code == CMD_NET_FORGET) {
         char point[POINT_MAX];
         strlcpy(point, fs.point, sizeof point);
@@ -185,11 +185,11 @@ static void command_on(int code, const char *dir) {
         struct unetmount m;
         if (unetmount_load(name, &m) && !strncmp(point, UNETMOUNT_ROOT "/", strlen(UNETMOUNT_ROOT) + 1)) {
             unetmount_remove(name);           // smbfsd unmounts it within a couple of seconds
-            snprintf(g_stat_note, sizeof g_stat_note, "forgot the share %s", name);
+            set_notef("forgot the share %s", name);
         } else if (sys_umount(point) == 0) {   // a session share, or one mounted by hand
-            snprintf(g_stat_note, sizeof g_stat_note, "closed %s", point);
+            set_notef("closed %s", point);
         } else {
-            snprintf(g_stat_note, sizeof g_stat_note, "%s is in use -- close what is open there", point);
+            set_notef("%s is in use -- close what is open there", point);
         }
         uui_places_refresh(&g_places);
         tree_rebuild();
@@ -261,13 +261,13 @@ int net_goto_address(int pane, const char *typed) {
     char path[POINT_MAX];
     int rc = unetmount_open_address(typed, path, sizeof path);
     if (rc) {
-        snprintf(g_stat_note, sizeof g_stat_note, rc == -EINVAL ? "not a share address: %s"
+        set_notef(rc == -EINVAL ? "not a share address: %s"
                  : "could not open %s", typed);
         return 1;
     }
     uui_places_refresh(&g_places);
     tree_rebuild();
-    if (!fm_goto(pane, path)) snprintf(g_stat_note, sizeof g_stat_note, "no such folder in the share");
+    if (!fm_goto(pane, path)) set_notef("no such folder in the share");
     ulogf("files: netshare address %s -> %s\n", typed, path);
     return 1;
 }
@@ -287,8 +287,8 @@ void net_save_session(void) {
     if (!share_of(uui_fileview_dir(active()), &fs)) return;
     const char *name = k_path_basename(fs.point);
     int e = -unetmount_save_session(fs.point, name);
-    if (!e) snprintf(g_stat_note, sizeof g_stat_note, "saved as %s -- it comes back after a restart", name);
-    else snprintf(g_stat_note, sizeof g_stat_note, e == EEXIST ? "a share called %s is already saved"
+    if (!e) set_notef("saved as %s -- it comes back after a restart", name);
+    else set_notef(e == EEXIST ? "a share called %s is already saved"
                   : "could not save %s", name);
     ulogf("files: netshare save %s rc %d\n", fs.point, e);
     uui_places_refresh(&g_places);

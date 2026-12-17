@@ -45,6 +45,8 @@ void uui_tree_init(struct uui_tree *t, int x, int y, int w, int h,
     t->drag_label[0] = '\0';
     t->top = 0;
     t->row_h = 0; // derive from the font
+    t->icon_px = 0;
+    t->bar_overlay = 0;
     uui_sbar_init(&t->sb);
     uui_scrollanim_init(&t->anim);
     t->collapsed = 0; // EXPANDED by default -- see the header
@@ -380,10 +382,20 @@ int uui_tree_scrollbar_visible(const struct uui_tree *t) {
 }
 
 static int tree_bar_x(const struct uui_tree *t) { return t->x + t->w - uui_sbar_width(); }
+// The bar's inset from the box's top and bottom (`bar_overlay`).
+static int tree_bar_inset(const struct uui_tree *t) {
+    int in = t->bar_overlay ? ugfx_px(6) : 0;
+    return 2 * in < t->h ? in : 0;
+}
+static void tree_bar_place(const struct uui_tree *t, struct uui_sbar *b, int bw) {
+    int in = tree_bar_inset(t);
+    b->floats = t->bar_overlay;
+    uui_sbar_place(b, t->x + t->w - bw, t->y + in, t->h - 2 * in);
+}
 
 // The bar in ROWS, filled in before anything asks it.
 static struct uui_sbar *tree_sbar(struct uui_tree *t) {
-    uui_sbar_place(&t->sb, tree_bar_x(t), t->y, t->h);
+    tree_bar_place(t, &t->sb, uui_sbar_width());
     uui_sbar_set(&t->sb, uui_tree_visible_count(t), uui_tree_visible_rows(t), t->top);
     return &t->sb;
 }
@@ -399,10 +411,11 @@ static void tree_clamp(struct uui_tree *t) {
 
 // The icon column: the text's height plus a gap, or 0 in a tree where no
 // node has an icon -- so an existing tree draws exactly as it did.
+static int row_icon_px(const struct uui_tree *t) { return t->icon_px > 0 ? t->icon_px : ugfx_char_h(); }
 static int icon_gutter(const struct uui_tree *t) {
     for (int i = 0; i < t->count; i++)
         if (t->nodes[i].kind != UUI_TREE_HEADER &&
-            (t->nodes[i].icon || t->nodes[i].badge || t->nodes[i].swatch_on)) return ugfx_char_h() + 4;
+            (t->nodes[i].icon || t->nodes[i].badge || t->nodes[i].swatch_on)) return row_icon_px(t) + 4;
     return 0;
 }
 
@@ -578,7 +591,7 @@ void uui_tree_draw(struct ugfx_surface *s, const struct uui_tree *t) {
         // ugfx_blit_alpha(), never ugfx_blit(): an icon's corners are
         // transparent (docs/conventions/INDEX.md).
         int tx = row_text_x(t, node);
-        int isz = ugfx_char_h(), ix = tx - icon_gutter(t), iy = ry + (rh - isz) / 2;
+        int isz = row_icon_px(t), ix = tx - icon_gutter(t), iy = ry + (rh - isz) / 2;
         if (t->nodes[node].icon) {
             const struct uimg *ic = icon_get(t->nodes[node].icon, isz);
             if (ic && ix + ic->w <= t->x + t->w - bar)
@@ -696,7 +709,7 @@ void uui_tree_draw(struct ugfx_surface *s, const struct uui_tree *t) {
         // scaled by rh land the thumb on the same pixels the row-unit
         // hit test computes.
         struct uui_sbar sb = t->sb;
-        uui_sbar_place(&sb, t->x + t->w - bar, t->y, t->h);
+        tree_bar_place(t, &sb, bar);
         uui_sbar_set(&sb, total * rh, vis * rh, t->top * rh - disp);
         uui_sbar_draw(&sb, s, bg, fg);
     }
@@ -901,7 +914,7 @@ static int tree_press_op(void *w, int cx, int cy, unsigned mods) {
     (void)mods;
     return uui_tree_press(w, cx, cy);
 }
-static int tree_motion_inner(struct uui_tree *t, int cx, int cy, unsigned buttons);
+static int tree_motion_inner(struct uui_tree *t, int cx, int cy, unsigned buttons, int *bar);
 
 // A hover's damage: the row it left and the row it entered (the expander
 // chip and the action button are inside them); anything else, the box.
@@ -929,17 +942,21 @@ static int tree_motion_op(void *w, int cx, int cy, unsigned buttons) {
     // The rows this hover touches, for the damage op: before, and after.
     int was = t->hovered >= 0 ? t->hovered : t->exp_hot >= 0 ? t->exp_hot : t->action_hot;
     t->dmg_a = t->dmg_b = -1;
-    int r0 = tree_motion_inner(t, cx, cy, buttons);
+    int bar = 0;
+    int r0 = tree_motion_inner(t, cx, cy, buttons, &bar);
     int now = t->hovered >= 0 ? t->hovered : t->exp_hot >= 0 ? t->exp_hot : t->action_hot;
     t->dmg_a = was;
     t->dmg_b = now;
-    if (was < 0 && now < 0) t->dmg_a = -2;   // the scrollbar's hover: the box
+    // The scrollbar's look changed (its hover, or the pointer crossing
+    // between a row and the bar): it runs the box's height, so the box.
+    if (bar || (was < 0 && now < 0)) t->dmg_a = t->dmg_b = -2;
     return r0;
 }
 
-static int tree_motion_inner(struct uui_tree *t, int cx, int cy, unsigned buttons) {
-    if (t->sb.grab >= 0) return uui_tree_drag(t, cx, cy);
+static int tree_motion_inner(struct uui_tree *t, int cx, int cy, unsigned buttons, int *bar) {
+    if (t->sb.grab >= 0) { *bar = 1; return uui_tree_drag(t, cx, cy); }
     int r = uui_sbar_motion(tree_sbar(t), cx, cy, buttons);   // the bar's hover
+    *bar = (r & (UUI_SBAR_REDRAW | UUI_SBAR_TOOK)) != 0;
     if (r & UUI_SBAR_TOOK) {
         if (t->hovered != -1 || t->exp_hot != -1) { t->hovered = t->exp_hot = -1; r |= UUI_SBAR_REDRAW; }
         return (r & UUI_SBAR_REDRAW) != 0;

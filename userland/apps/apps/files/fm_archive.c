@@ -137,11 +137,11 @@ static int z_list(void *ctx, const char *dir, struct ulist_entry *out, int cap) 
         rc = -ENOMEM;
     }
     if (rc < 0) {
-        if (!f.oom) snprintf(g_stat_note, sizeof g_stat_note, "%s", err);
+        if (!f.oom) set_notef("%s", err);
         if (!f.oom) ulogf("files: archive %s: %s\n", archive, err);
         zpath_clear(a);
     } else if (f.refused) {
-        snprintf(g_stat_note, sizeof g_stat_note, "%d member%s with unsafe names not shown",
+        set_notef("%d member%s with unsafe names not shown",
                  f.refused, f.refused == 1 ? "" : "s");
         ulogf("files: archive %s: %d members name a place outside it\n", archive, f.refused);
     }

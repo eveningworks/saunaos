@@ -382,7 +382,7 @@ static int clip_put(int op, const char *what) {
         ulogf("files: clipboard refused %d entries\n", n);
         return 0;
     }
-    snprintf(g_stat_note, sizeof g_stat_note, "%s %d item%s", what, n,
+    set_notef("%s %d item%s", what, n,
               n == 1 ? "" : "s");
     return 1;
 }
@@ -1195,7 +1195,7 @@ int poll_job(void) {
 int fm_job_finished(void) {
     char select_after[ULIST_NAME_MAX] = "";
     int whole = !g_cancel && !g_job_failures;
-    snprintf(g_stat_note, sizeof g_stat_note, "%s %s", g_job_what,
+    set_notef("%s %s", g_job_what,
               g_cancel ? "cancelled" : (g_job_failures ? "FAILED" : "done"));
     if (g_job_op == CMD_EXTRACT && !g_cancel && !g_job_failures) {
         int then = g_extract_then;
@@ -1340,16 +1340,47 @@ void do_move(void) {
 // MOVE TO...: the selection bar's -- a folder asked for in the file
 // chooser (a window of its own, so the panes stay live behind it), then the
 // move a drop there would make. The answer must not move whatever came to
-// be selected meanwhile: the pane, folder and count are checked again.
+// be selected meanwhile: the pane and the operands' paths are checked again
+// -- a different selection of the same size is still a different one.
 static struct uui_filedialog g_mfd;   // ~20 KB: never a local
-static char *g_m_dir;
-static int g_m_pane, g_m_operands;
+static char *g_m_dir, *g_m_ops;       // the folder; the operands' paths, NUL-separated
+static size_t g_m_ops_len;
+static int g_m_pane;
+
+// The active pane's operands as one block of NUL-terminated paths, in the
+// order a job would take them; 0 when there are none or memory ran out.
+static char *operands_snapshot(size_t *len) {
+    struct uui_fileview *fv = active();
+    int marks = uui_fileview_mark_count(fv);
+    char *buf = 0;
+    size_t n = 0, cap = 0;
+    for (int i = 0; i < (marks ? marks : 1); i++) {
+        char *path = marks ? uui_fileview_marked_path(fv, i) : uui_fileview_selected_path(fv);
+        if (!path) continue;
+        size_t pl = strlen(path) + 1;
+        if (n + pl > cap) {
+            size_t nc = cap ? cap * 2 : 256;
+            while (nc < n + pl) nc *= 2;
+            char *nb = realloc(buf, nc);
+            if (!nb) { free(path); free(buf); return 0; }
+            buf = nb; cap = nc;
+        }
+        memcpy(buf + n, path, pl);
+        n += pl;
+        free(path);
+    }
+    *len = n;
+    return buf;
+}
 
 static void move_to_chosen(void *ctx, const char *path) {
     (void)ctx;
     if (!path) { set_note("cancelled"); return; }
-    if (g_active != g_m_pane || !g_m_dir || strcmp(uui_fileview_dir(active()), g_m_dir) ||
-        operand_count() != g_m_operands) {
+    size_t len = 0;
+    char *now = g_active == g_m_pane ? operands_snapshot(&len) : 0;
+    int same = now && g_m_ops && len == g_m_ops_len && memcmp(now, g_m_ops, len) == 0;
+    free(now);
+    if (!same) {
         set_note("the selection changed -- nothing was moved");
         return;
     }
@@ -1360,10 +1391,11 @@ void move_to_command(void) {
     if (uui_filedialog_is_open(&g_mfd)) return;
     if (!operand_count()) { set_note("nothing selected"); return; }
     free(g_m_dir);
+    free(g_m_ops);
     g_m_dir = strdup(uui_fileview_dir(active()));
+    g_m_ops = operands_snapshot(&g_m_ops_len);
     g_m_pane = g_active;
-    g_m_operands = operand_count();
-    if (!g_m_dir) { set_note("not enough memory"); return; }
+    if (!g_m_dir || !g_m_ops) { set_note("not enough memory"); return; }
     struct uui_filedialog_opts o = {
         .mode = UUI_FILEDIALOG_FOLDER,
         .title = "Move to",
@@ -1616,7 +1648,7 @@ void commit_mkdir(const char *name) {
     // spawning /bin/mkdir would buy the process isolation a long copy
     // needs and nothing else.
     if (sys_mkdir(path) < 0) {
-        snprintf(g_stat_note, sizeof g_stat_note, "could not create %s", name);
+        set_notef("could not create %s", name);
     } else {
         set_note("created");
         undo_record(UFU_CREATE, 0, path);
@@ -1640,9 +1672,9 @@ void commit_newfile(const char *name) {
     struct sys_stat st;
     FILE *f = 0;
     if (sys_stat(path, &st) == 0) {
-        snprintf(g_stat_note, sizeof g_stat_note, "%s already exists", name);
+        set_notef("%s already exists", name);
     } else if (!(f = fopen(path, "w"))) {
-        snprintf(g_stat_note, sizeof g_stat_note, "could not create %s", name);
+        set_notef("could not create %s", name);
     } else {
         fclose(f);
         set_note("created");
@@ -1663,7 +1695,7 @@ void commit_rename_named(const char *from_name, const char *name) {
     if (!from || !to) {
         set_note("not enough memory");
     } else if (sys_rename(from, to) < 0) {
-        snprintf(g_stat_note, sizeof g_stat_note, "could not rename to %s", name);
+        set_notef("could not rename to %s", name);
     } else {
         set_note("renamed");
         if (strcmp(from, to)) undo_record(UFU_RENAME, from, to);

@@ -337,7 +337,10 @@ struct uui_item *widget_by_id(int id);
 
 struct uui_fileview *active(void);
 struct uui_fileview *other(void);
+// A NOTE IS SAID AGAIN when it is set again, even word for word: each call
+// restarts its few seconds at the bar's right end (files.c, path_note()).
 void set_note(const char *s);
+void set_notef(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 // A Folder cell: the folder `path` is in, cut to the cell -- read, never acted on.
 void fm_cell_dirname(const char *path, char *out, int cap);
 void refresh_dim(void);

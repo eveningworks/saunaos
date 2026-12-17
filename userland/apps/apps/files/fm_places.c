@@ -64,7 +64,7 @@ void tree_goto(const char *path) {
         if (g_dpane && uvolinfo_load(gone, &v)) uui_fileview_select_none(active());
     } else {
         uui_fileview_set_dir(active(), was);
-        snprintf(g_stat_note, sizeof g_stat_note, "%s is not there any more -- moved or deleted",
+        set_notef("%s is not there any more -- moved or deleted",
                  k_path_basename(gone));
         places_build();
         tree_rebuild();
@@ -264,7 +264,7 @@ static void rebuild(void) {
 
 static int spawn_argv(const char *exec, char *const *argv, const char *what) {
     int pid = sys_spawn_argv(exec, argv);
-    if (pid < 0) snprintf(g_stat_note, sizeof g_stat_note, "could not start %s", what);
+    if (pid < 0) set_notef("could not start %s", what);
     return pid;
 }
 
@@ -293,11 +293,11 @@ static void unmount(void) {
     fm_leave_volume(point);
     int rc = sys_umount(point) < 0 ? -errno : 0;
     if (rc < 0) {
-        snprintf(g_stat_note, sizeof g_stat_note, "could not unmount %s: %s", point, strerror(-rc));
+        set_notef("could not unmount %s: %s", point, strerror(-rc));
     } else {
         // The folder Disks made for it goes with it, as Disks does.
         if (!strncmp(point, "/mnt/", 5)) sys_unlink(point);
-        snprintf(g_stat_note, sizeof g_stat_note, "unmounted %s", point);
+        set_notef("unmounted %s", point);
     }
     ulogf("files: unmount %s rc %d\n", point, rc);
     rebuild();
@@ -333,7 +333,7 @@ static void eject(const char *point) {
     if (udrive_ask_eject(disk) < 0) {
         set_note("could not eject it -- the drive service is not running");
     } else {
-        snprintf(g_stat_note, sizeof g_stat_note, "ejecting %s...", r->label);
+        set_notef("ejecting %s...", r->label);
         strlcpy(g_ej_disk, disk, sizeof g_ej_disk);
         strlcpy(g_ej_label, r->label, sizeof g_ej_label);
     }
@@ -348,12 +348,12 @@ int places_eject_tick(void) {
         if (m.verb != UDRIVE_EJECT) continue;
         const char *name = !strcmp(m.dev, g_ej_disk) ? g_ej_label : m.dev;
         if (m.result == 0)
-            snprintf(g_stat_note, sizeof g_stat_note, "%s can be pulled out", name);
+            set_notef("%s can be pulled out", name);
         else if (m.result == -EBUSY)
-            snprintf(g_stat_note, sizeof g_stat_note,
+            set_notef(
                      "%s was not ejected -- a file on it is still open", name);
         else
-            snprintf(g_stat_note, sizeof g_stat_note, "%s was not ejected: %s", name, strerror(-m.result));
+            set_notef("%s was not ejected: %s", name, strerror(-m.result));
         changed = 1;
     }
     return changed;
@@ -369,7 +369,7 @@ void places_rename_pin(const char *label) {
     int e = upins_set_label(g_aim, label);
     if (e == -EINVAL) set_note("a name cannot hold a tab");
     else if (e) set_note("could not rename it");
-    else if (label[0]) snprintf(g_stat_note, sizeof g_stat_note, "renamed to %s", label);
+    else if (label[0]) set_notef("renamed to %s", label);
     else set_note("its own name again");
     rebuild();
 }
@@ -392,7 +392,7 @@ void places_command(struct uapp *a, int code) {
         break;
     case CMD_PL_RESTORE_DEFAULTS: {
         int back = upins_restore_defaults();
-        if (back > 0) snprintf(g_stat_note, sizeof g_stat_note, "%d place%s back", back, back == 1 ? "" : "s");
+        if (back > 0) set_notef("%d place%s back", back, back == 1 ? "" : "s");
         rebuild();
         break;
     }
@@ -421,7 +421,7 @@ void places_command(struct uapp *a, int code) {
         int e = code == CMD_PL_PIN ? upins_add(path) : upins_remove(path);
         if (e == -ENOSPC) set_note("Places is full -- unpin one first");
         else if (e && e != -EEXIST && e != -ENOENT) set_note("could not change the pin");
-        else snprintf(g_stat_note, sizeof g_stat_note, code == CMD_PL_PIN ? "pinned %s" : "unpinned %s",
+        else set_notef(code == CMD_PL_PIN ? "pinned %s" : "unpinned %s",
                       k_path_basename(path));
         rebuild();
         break;
@@ -557,7 +557,7 @@ int places_drop(struct uui_fileview *src) {
         }
         if (full) set_note("Places is full -- unpin one first");
         else if (!pinned) set_note("only folders go in Places");
-        else snprintf(g_stat_note, sizeof g_stat_note, "pinned %d folder%s", pinned, pinned == 1 ? "" : "s");
+        else set_notef("pinned %d folder%s", pinned, pinned == 1 ? "" : "s");
     }
     rebuild();
     return 1;

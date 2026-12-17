@@ -181,8 +181,8 @@ void bin_restore(int all) {
         }
     }
     if (!done && !failed) set_note("nothing selected");
-    else if (failed) snprintf(g_stat_note, sizeof g_stat_note, "%s", why);
-    else snprintf(g_stat_note, sizeof g_stat_note, "restored %d item%s", done, done == 1 ? "" : "s");
+    else if (failed) set_notef("%s", why);
+    else set_notef("restored %d item%s", done, done == 1 ? "" : "s");
     ulogf("files: restored %d, %d refused\n", done, failed);
     reload_panes();
     refresh_status();

@@ -1607,7 +1607,7 @@ static void open_newtab_menu(void) {
 static void open_burger_menu(void) {
     int x, y, w, h;
     uui_toolbar_item_rect(&g_tb, TB_MENU, &x, &y, &w, &h);
-    // Under the button, its left edge on the button's (KDE's ☰).
+    // Under the button; at the window's right end it opens leftwards (uui_menubar.h).
     uui_menubar_open_below(&g_ctx, burger_items,
                            (int)(sizeof burger_items / sizeof burger_items[0]), x, y, w, h);
 }

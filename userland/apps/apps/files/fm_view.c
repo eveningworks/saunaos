@@ -10,6 +10,8 @@
 #include "base/ugrow.h"
 #include "ui/uui_toast.h"
 #include "ui/uui_anim.h"
+#include "ui/uui_primitives.h"
+#include "media/icon_cache.h"
 #include <string.h>
 #include <stdio.h>
 
@@ -74,31 +76,58 @@ static int navrow_h(void) {
     return nh + 2 * pad8() > ph ? nh + 2 * pad8() : ph;
 }
 
+// THE CAPSULE GREY of the breadcrumb (uui_pathbar.c's `capsule` look),
+// which the search field and an inactive pane's path strip wear too.
+static uint32_t capsule_bg(void) { return ugfx_blend(UTHEME_PANEL_BG, UTHEME_TEXT, 14); }
+
+// A capsule field's ground: `bg`, ringed in the accent while it has the
+// keyboard (a frameless, bare uui_textbox sits inside it).
+static void capsule_draw(struct ugfx_surface *s, int x, int y, int w, int h, uint32_t bg, int ring) {
+    if (w <= 0 || h <= 0) return;
+    if (ring) {
+        uui_fill_round_rect(s, x, y, w, h, UUI_CAPSULE, UTHEME_ACCENT);
+        uui_fill_round_rect(s, x + 2, y + 2, w - 4, h - 4, UUI_CAPSULE, bg);
+    } else {
+        uui_fill_round_rect(s, x, y, w, h, UUI_CAPSULE, bg);
+    }
+}
+
+// THE SEARCH FIELD is the breadcrumb's capsule with the search icon inside
+// (GNOME Files'), and a fresh note at its right end, as on the path: the
+// path is hidden while it is up, and a note said then must still be seen.
+static int g_scap_x, g_scap_y, g_scap_w, g_scap_h, g_snote_w;
+static const char *search_note(void) {
+    return g_path.note == g_stat_note && g_stat_note[0] ? g_stat_note : 0;
+}
+static int search_icon_x(void) { return g_scap_x + g_scap_h / 3; }
+
 // Each pane carries its OWN path above it in SPLIT view -- an address
 // bar (a uui_textbox, see fm_internal.h) -- since one breadcrumb cannot
 // say where two panes are. One pane needs none: the breadcrumb is it.
+// A capsule with air round it, in the one bar's language.
+static int addr_air(void) { return ugfx_px(3); }
 static int panehdr_h(void) {
     if (g_single) return 0;
     int h;
     uui_textbox_natural_size(&g_addr[0], 0, &h);
-    return h;
+    return h + 2 * addr_air();
 }
 
-// THE ACTIVE PANE IS ITS PATH STRIP, filled in the accent -- the inactive
-// one's is neutral and its selection drawn without the focus edge. There
-// is no frame round either listing (Dolphin's split view says it the same
-// way, by its URL navigator). While it is EDITED the strip is a field like
-// any other, white with a caret: typing over the accent is unreadable.
+// THE ACTIVE PANE IS ITS PATH STRIP, an accent capsule -- the inactive
+// one's the quiet capsule grey, and its selection drawn without the focus
+// edge. There is no frame round either listing (Dolphin's split view says
+// it the same way, by its URL navigator). While it is EDITED the strip is
+// a field, white with a caret and an accent ring: typing over the accent
+// is unreadable. on_draw() paints the capsule; the field inside is bare.
+static uint32_t addr_ground(int i) {
+    return g_addr_edit == i ? UTHEME_WHITE : i == g_active ? UTHEME_ACCENT : capsule_bg();
+}
 static void addr_style(int i) {
     struct uui_textbox *f = &g_addr[i];
-    int active_pane = (i == g_active);
-    if (g_addr_edit == i) {
-        f->bg = UUI_ROLE(field_bg); f->fg = UUI_ROLE(text); f->border = UUI_ROLE(accent);
-    } else if (active_pane) {
-        f->bg = UUI_ROLE(accent); f->fg = UUI_ROLE(accent_text); f->border = UUI_ROLE(accent);
-    } else {
-        f->bg = UUI_ROLE(panel_bg); f->fg = UUI_ROLE(text); f->border = UUI_ROLE(border);
-    }
+    f->frameless = f->bare = 1;
+    f->bg = addr_ground(i);
+    f->fg = g_addr_edit != i && i == g_active ? UUI_ROLE(accent_text) : UUI_ROLE(text);
+    f->border = UUI_ROLE(accent);
     // Re-synced from the pane while nobody is typing in it, so a
     // navigation by any other route (Enter, Backspace, the tree) shows
     // up here without the field having to be told.
@@ -135,21 +164,29 @@ void layout_all(int cw, int ch) {
     // on. uui_places is not drawn here; it is the tree's source of rows.
     int split_w = uui_splitter_thickness();
     int minw = min_col_w();
-    int dw0 = g_dpane ? details_width(cw) : 0;
-    uui_splitter_set_track(&g_tree_split, 0, cw - dw0, minw, (g_single ? 1 : 2) * minw + split_w);
+    // THE SAME WIDTH IN EVERY MODE -- one pane, two, the details pane: the
+    // track is the whole window and keeps room for two panes whatever is
+    // showing, so only the panes beside it give when another opens.
+    uui_splitter_set_track(&g_tree_split, 0, cw, minw, 2 * minw + split_w);
     int side_w = uui_splitter_before(&g_tree_split);
+    // ONE HAIRLINE per divider, in the middle of its band: the band is the
+    // grab zone (wider than the line, as every splitter's), and what is on
+    // either side runs up to the line rather than leaving a strip of ground.
+    int half = split_w / 2;
     g_places.bg = chrome();
     g_tree_split.line = chrome_line();
     g_tree.bg = chrome();
     g_tree.sel_bg = UUI_ROLE(selection_bg);
     g_tree.sel_style = UUI_SEL_ROUNDED;
     // Taller rows, the drives' usage bars under their names (mockup B).
-    g_tree.row_h = ugfx_char_h() + ugfx_px(14);
+    g_tree.row_h = ugfx_char_h() + ugfx_px(16);
+    g_tree.icon_px = ugfx_char_h() + ugfx_px(2);
     g_tree.meter_under = 1;
-    uui_places_ops.set_geometry(&g_places, 0, 0, side_w, 0);
-    uui_tree_ops.set_geometry(&g_tree, 0, 0, side_w, ch);
+    g_tree.bar_overlay = 1;   // thin, inset from the window's top and foot
+    uui_places_ops.set_geometry(&g_places, 0, 0, side_w + half, 0);
+    uui_tree_ops.set_geometry(&g_tree, 0, 0, side_w + half, ch);
     uui_splitter_set_geometry(&g_tree_split, uui_splitter_pos(&g_tree_split), 0, split_w, ch);
-    int tx = side_w + split_w;
+    int tx = side_w + half + 1;
     g_tx = tx;
 
     // --- the one bar, over the content column ---------------------------
@@ -170,8 +207,17 @@ void layout_all(int cw, int ch) {
     widget_by_id(ID_PATH)->hidden = searching;
     widget_by_id(ID_SEARCH)->hidden = !searching;
     uui_pathbar_ops.set_geometry(&g_path, px, (nh - fh) / 2, pw, fh);
-    uui_textbox_set_geometry(&g_search, px, (nh - fh) / 2, pw, fh);
-    g_search.border = UUI_ROLE(accent);
+    g_scap_x = px; g_scap_y = (nh - fh) / 2; g_scap_w = pw; g_scap_h = fh;
+    {
+        const char *sn = searching ? search_note() : 0;
+        g_snote_w = sn ? ugfx_text_width(sn) + 2 * pad8() : 0;
+        if (g_snote_w > pw / 3) g_snote_w = pw / 3;
+        int fx = search_icon_x() + ugfx_char_h() + ugfx_px(4);
+        int fw = px + pw - fh / 3 - g_snote_w - fx;
+        uui_textbox_set_geometry(&g_search, fx, g_scap_y, fw > 0 ? fw : 0, fh);
+    }
+    g_search.frameless = g_search.bare = 1;
+    g_search.bg = capsule_bg();
 
     // --- the Operations panel, at the content column's foot --------------
     // While anything runs or waits: the rows are asked for every layout,
@@ -275,10 +321,10 @@ void layout_all(int cw, int ch) {
         uui_splitter_set_track(&g_pane_split, tx, right_edge, minw, minw);
         int sx = uui_splitter_pos(&g_pane_split);
         uui_fileview_set_geometry(&g_pane[0], tx, panes_y,
-                                   uui_splitter_before(&g_pane_split), panes_h);
+                                   uui_splitter_before(&g_pane_split) + half, panes_h);
         uui_splitter_set_geometry(&g_pane_split, sx, top + nb, split_w, body_h - nb);
-        uui_fileview_set_geometry(&g_pane[1], sx + split_w, panes_y,
-                                   right_edge - sx - split_w, panes_h);
+        uui_fileview_set_geometry(&g_pane[1], sx + half + 1, panes_y,
+                                   right_edge - sx - half - 1, panes_h);
     }
 
     // The address bars sit in the strip above each pane, same width --
@@ -286,7 +332,10 @@ void layout_all(int cw, int ch) {
     for (int i = 0; i < 2; i++) {
         int bx, by, bw2, bh2;
         uui_fileview_ops.bounds(&g_pane[i], &bx, &by, &bw2, &bh2);
-        uui_textbox_set_geometry(&g_addr[i], bx, by - hdr, bw2, hdr);
+        // Inside its capsule (on_draw()), clear of the round ends.
+        int ch2 = hdr - 2 * addr_air(), ex = ch2 / 3;
+        uui_textbox_set_geometry(&g_addr[i], bx + addr_air() + ex, by - hdr + addr_air(),
+                                 bw2 - 2 * addr_air() - 2 * ex, ch2 > 0 ? ch2 : 0);
         addr_style(i);
     }
 
@@ -401,6 +450,11 @@ void log_layout(void) {
     // The search field up in the breadcrumb's place, and its rect.
     uapp_logf_layout("files: layout searchfield %d %d %d %d %d\n", search_field_shown(),
                      g_search.x, g_search.y, g_search.w, g_search.h);
+    // The breadcrumb's field, which its chips must stay inside.
+    uapp_logf_layout("files: layout pathbox %d %d %d %d\n", g_path.x, g_path.y, g_path.w, g_path.h);
+    // The search capsule, and the note shown at its right end ("-" none).
+    uapp_logf_layout("files: layout searchcap %d %d %d %d %s\n", g_scap_x, g_scap_y, g_scap_w,
+                     g_scap_h, search_field_shown() && g_snote_w && search_note() ? search_note() : "-");
     // The popup's rect is the menu's own `menu.popup 0` line now.
     // Depth and the top popup's hot row: the one logged fact that CHANGES
     // as the pointer crosses an open menu. Without it a hover test's
@@ -451,6 +505,12 @@ void log_layout(void) {
         }
     }
     uapp_logf_layout("files: layout selected %s\n", sel ? sel : "-");
+    // ...and how its caption wraps under its icon, the lines joined by '|'.
+    if (sel && active()->mode == UUI_FILEVIEW_ICONS) {
+        char lb[160];
+        uui_fileview_label_lines(active(), sel, lb, sizeof lb);
+        uapp_logf_layout("files: layout label %s\n", lb);
+    }
     // The active pane's group captions, top to bottom ("-" for none):
     // what a Group by test asserts, in the words a person reads.
     {
@@ -550,12 +610,10 @@ void on_draw(struct uapp *a, struct uapp_draw *d) {
     compress_sync();   // the Compress dialog's rows follow its choices
     layout_all(d->surface->w, d->surface->h);
     int cw = d->surface->w, nh = navrow_h(), tx = g_tx;
-    // The content column's ground and its header row's rule; the places
-    // column paints itself (the tree, on the chrome grey).
-    // The divider's band: the places' grey up to its hairline, the ground after.
-    int t = uui_splitter_thickness(), sx = tx - t;
-    ugfx_fill_rect(d->surface, sx, 0, t / 2, d->surface->h, chrome());
-    ugfx_fill_rect(d->surface, sx + t / 2, 0, cw - sx - t / 2, d->surface->h, UTHEME_PANEL_BG);
+    // The content column's ground and its header row's rule, which meets
+    // the places' hairline; the places column paints itself (the tree, on
+    // the chrome grey) and the splitter draws the hairline at tx - 1.
+    ugfx_fill_rect(d->surface, tx, 0, cw - tx, d->surface->h, UTHEME_PANEL_BG);
     ugfx_fill_rect(d->surface, tx, nh - 1, cw - tx, 1, bar_line());
     int sh = strip_h();
     if (sh) {
@@ -574,6 +632,26 @@ void on_draw(struct uapp *a, struct uapp_draw *d) {
             if (right - sx >= ugfx_char_w() * 12)   // else the breadcrumb's alone
                 ugfx_draw_string_elided(d->surface, sx, ty, right - sx, st, dim, sbg);
         }
+    }
+    // The capsules the bare fields sit in: the search field, the panes' paths.
+    if (search_field_shown()) {
+        capsule_draw(d->surface, g_scap_x, g_scap_y, g_scap_w, g_scap_h, capsule_bg(), g_search.active);
+        uint32_t dim = uui_state_bg(UTHEME_TEXT, UUI_STATE_DISABLED);
+        const struct uimg *ico = icon_get("tb-find", ugfx_char_h());
+        if (ico) ugfx_blit_tinted(d->surface, search_icon_x(), g_scap_y + (g_scap_h - ico->h) / 2,
+                                  ico->w, ico->h, ico->px, ico->w, dim);
+        const char *sn = search_note();
+        if (sn && g_snote_w)
+            ugfx_draw_string_elided(d->surface, g_scap_x + g_scap_w - g_scap_h / 3 - g_snote_w + pad8(),
+                                    g_scap_y + (g_scap_h - ugfx_char_h()) / 2, g_snote_w - pad8(),
+                                    sn, dim, capsule_bg());
+    }
+    for (int i = 0; i < 2 && !g_single; i++) {
+        if (widget_by_id(i ? ID_ADDR_R : ID_ADDR_L)->hidden) continue;
+        int bx, by, bw2, bh2, a = addr_air(), hdr = panehdr_h();
+        uui_fileview_ops.bounds(&g_pane[i], &bx, &by, &bw2, &bh2);
+        capsule_draw(d->surface, bx + a, by - hdr + a, bw2 - 2 * a, hdr - 2 * a,
+                     addr_ground(i), g_addr_edit == i);
     }
     if (g_dpane) details_draw(d->surface);
     if (!widget_by_id(ID_OPS)->hidden) ops_header_draw(d->surface, cw);

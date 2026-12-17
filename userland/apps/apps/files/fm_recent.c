@@ -153,7 +153,7 @@ void recent_forget(void) {
         if (path && urecent_forget(path) == 0) done++;
         free(path);
     }
-    snprintf(g_stat_note, sizeof g_stat_note, "removed %d from Recent", done);
+    set_notef("removed %d from Recent", done);
     ulogf("files: recent forget %d of %d\n", done, n);
     reload_panes();
 }

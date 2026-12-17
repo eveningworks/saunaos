@@ -970,8 +970,8 @@ a usage bar under System; dev and Temporary are hidden unless Options'
 **The selection bar** (`ui/uui_selbar.h`) is a toolkit widget rather than
 the File Manager's, because what it is -- a count, verbs the app supplies,
 a close -- names no app's data: Image Viewer's strip and Paint's layers
-select things too. It is OPAQUE and still (a solid one-step shadow, no
-blur, no translucency, no animation) and FLOATING (`UUI_FLOATING`: the
+select things too. It is OPAQUE and still (a soft shadow of three stacked
+translucent capsules, no blur pass, no animation) and FLOATING (`UUI_FLOATING`: the
 router tells the items under it "nowhere", so the row beneath does not
 light, and a press is its own). The listing scrolls a bar's height further
 (`tail_px`) so its last row comes clear. In two-pane mode it belongs to the
@@ -984,9 +984,36 @@ are one click deeper, behind ☰ -- and every one is also on the right-click
 menu (Explorer's and GNOME's primary route) and on a key, the menu rows
 naming their keys. The selection's verbs did the opposite: they appear
 exactly when they apply, beside what they act on. The active pane in
-two-pane mode is no longer outlined: its path strip is filled in the
-accent and the inactive pane's selection loses its focus edge, as
-Dolphin's split view says it by its URL navigators.
+two-pane mode is no longer outlined: its path strip is an accent capsule
+(the inactive one's the breadcrumb's grey) and the inactive pane's
+selection loses its focus edge, as Dolphin's split view says it by its URL
+navigators.
+
+**The polish round (2026-12-17)** settled what the first build left loose.
+Under the home folder the breadcrumb starts at a Home chip (GNOME Files'
+and Explorer's), not System > home > user; too narrow, the item count
+gives way first, then the leading crumbs fold into "...", and where you
+are is never cut. The search field is the same capsule as the path, the
+search icon inside it, and a note said while it is up shows at its right
+end. The places column keeps ONE width in every mode -- the details pane
+and the second pane take their room from the listing, not from it -- and
+each divider is one hairline in a wider grab zone. ☰ at the window's
+right end opens leftwards, its right edge on the button's (Windows 11 and
+GNOME; `uui_menubar_open_below()` does it for every button menu that
+would run past the window). Icon captions break a NAME at '-', '_' or
+before '.', as Explorer's and Dolphin's do (`uui_label_wrap_name()`, the
+desktop's too).
+
+**The selection's size is in the pill, not in a status bar** -- "2 selected
+· 8B" -- chosen 2026-12-17 from a mockup (S2). GNOME Files has no
+status bar and says "N items selected (size)" in a floating overlay;
+Explorer's status bar says it at the window's foot. SaunaOS took GNOME's
+shape because the bar is already where the selection is talked about, and
+a status bar would be a third row of chrome back. The size is the files'
+bytes and a folder's only where Folder sizes has counted it -- nothing
+walks a folder on the UI thread for a label; an uncounted folder makes it
+"1.2M+" ("at least"), and folders alone, none counted, leave the count
+alone. A narrow card drops the size before the actions lose their words.
 
 ## File operations are child processes, not loops inside the window
 

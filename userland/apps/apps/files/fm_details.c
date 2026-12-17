@@ -122,18 +122,21 @@ static void refresh(void) {
     free(path);
 }
 
-// Where the buttons go: under whatever the pane drew.
+// Where the buttons go: under whatever the pane drew -- measured at the
+// width the cards are laid out at (details_layout()), or a value wrapped
+// at one width and drawn at the other ends up under the buttons.
+static int card_w(void) { return g_dw - 1; }
 static int buttons_y(void) {
-    if (g_vol_on) return g_dy + uui_volinfo_height(&g_vcard, g_dw) + 4;
-    if (g_fi_key) return g_dy + uui_fileinfo_height(&g_info, g_dw) + 4;
+    if (g_vol_on) return g_dy + uui_volinfo_height(&g_vcard, card_w()) + 4;
+    if (g_fi_key) return g_dy + uui_fileinfo_height(&g_info, card_w()) + 4;
     return g_dy + PAD + (g_dw - 2 * PAD) * 3 / 5 + 10 + 3 * line_h() + 8 + 2 * line_h() + 10;
 }
 
 void details_layout(int x, int y, int w, int h) {
     g_dx = x; g_dy = y; g_dw = w; g_dh = h;
     refresh();
-    uui_fileinfo_set_geometry(&g_info, x + 1, y, w - 1, uui_fileinfo_height(&g_info, w - 1));
-    g_vcard.x = x + 1; g_vcard.y = y; g_vcard.w = w - 1; g_vcard.h = uui_volinfo_height(&g_vcard, w - 1);
+    uui_fileinfo_set_geometry(&g_info, x + 1, y, card_w(), uui_fileinfo_height(&g_info, card_w()));
+    g_vcard.x = x + 1; g_vcard.y = y; g_vcard.w = card_w(); g_vcard.h = uui_volinfo_height(&g_vcard, card_w());
     static const char *const VERB[] = { "Open", "Disconnect", "Sign in...", "Open in Disks", "Eject" };
     // A disc image not mounted: its first verb mounts it (Open then goes there).
     g_dp_open.label = g_vol_on ? VERB[vol_act()]

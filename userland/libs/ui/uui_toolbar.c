@@ -325,9 +325,14 @@ static void draw_icon(struct ugfx_surface *s, const struct uui_toolbar *t,
                          accent ? UTHEME_ACCENT_TEXT : c);
         return;
     }
+    // LATCHED IN THE ACCENT a glyph is ACCENT_TEXT on any theme -- the light
+    // one draws a glyph in its own dark ink, which on the accent was
+    // unreadable (docs/gui-guidelines.md, latched toggles).
     uint32_t ink;
-    if (uui_glyph_ink(it->icon, c_fg(t), c_bg(t), &ink))
-        ugfx_blit_tinted(s, x, y, ico->w, ico->h, ico->px, ico->w, accent ? UTHEME_ACCENT_TEXT : ink);
+    if (accent && uui_icon_is_glyph(it->icon))
+        ugfx_blit_tinted(s, x, y, ico->w, ico->h, ico->px, ico->w, UTHEME_ACCENT_TEXT);
+    else if (uui_glyph_ink(it->icon, c_fg(t), c_bg(t), &ink))
+        ugfx_blit_tinted(s, x, y, ico->w, ico->h, ico->px, ico->w, ink);
     else
         ugfx_blit_alpha(s, x, y, ico->w, ico->h, ico->px, ico->w);
 }

@@ -113,7 +113,7 @@ void disc_open(int pane, const char *path) {
         return;
     }
     if (uiso_is_image(path) != 1 && ufatimg_is_image(path) != 1) {
-        snprintf(g_stat_note, sizeof g_stat_note, "%s is not a disc image", k_path_basename(path));
+        set_notef("%s is not a disc image", k_path_basename(path));
         ulogf("files: disc %s refused: no image\n", path);
         return;
     }
@@ -123,7 +123,7 @@ void disc_open(int pane, const char *path) {
         return;
     }
     remember(UDRIVE_MOUNT_IMAGE, pane, path);
-    snprintf(g_stat_note, sizeof g_stat_note, "mounting %s...", k_path_basename(path));
+    set_notef("mounting %s...", k_path_basename(path));
     ulogf("files: disc %s mount asked\n", path);
 }
 
@@ -134,7 +134,7 @@ void disc_eject(const char *point) {
         return;
     }
     remember(UDRIVE_EJECT_IMAGE, g_active, point);
-    snprintf(g_stat_note, sizeof g_stat_note, "ejecting %s...", k_path_basename(point));
+    set_notef("ejecting %s...", k_path_basename(point));
     ulogf("files: eject image %s\n", point);
 }
 
@@ -144,10 +144,10 @@ int disc_reply(const struct udrive_msg *m) {
     if (!take((int)m->verb, &a)) return 1;   // another window's ask, or forgotten for want of memory
     const char *name = k_path_basename(a.path);
     if (m->verb == UDRIVE_EJECT_IMAGE) {
-        if (m->result == 0) snprintf(g_stat_note, sizeof g_stat_note, "%s ejected", name);
+        if (m->result == 0) set_notef("%s ejected", name);
         else if (m->result == -EBUSY)
-            snprintf(g_stat_note, sizeof g_stat_note, "%s was not ejected -- a file on it is still open", name);
-        else snprintf(g_stat_note, sizeof g_stat_note, "%s was not ejected: %s", name, strerror(-m->result));
+            set_notef("%s was not ejected -- a file on it is still open", name);
+        else set_notef("%s was not ejected: %s", name, strerror(-m->result));
         ulogf("files: eject image %s rc %d\n", a.path, (int)m->result);
         places_build();
         tree_rebuild();
@@ -156,18 +156,18 @@ int disc_reply(const struct udrive_msg *m) {
     }
     char point[UVOL_POINT] = "";
     if (m->result == 0 && udrive_image_point(a.path, point, sizeof point)) {
-        snprintf(g_stat_note, sizeof g_stat_note, "%s is mounted as a CD drive", name);
+        set_notef("%s is mounted as a CD drive", name);
         go(a.pane, point);
     } else if (m->result == 0) {
         // Mounted, but its path is past what the mount table spells out
         // (QUERY_FSINFO's `source`): it is under Drives all the same.
-        snprintf(g_stat_note, sizeof g_stat_note, "%s is mounted -- see Drives", name);
+        set_notef("%s is mounted -- see Drives", name);
         places_build();
         tree_rebuild();
     } else if (m->result == -ENODEV) {
-        snprintf(g_stat_note, sizeof g_stat_note, "%s is not a disc image", name);
+        set_notef("%s is not a disc image", name);
     } else {
-        snprintf(g_stat_note, sizeof g_stat_note, "could not mount %s: %s", name, strerror(-m->result));
+        set_notef("could not mount %s: %s", name, strerror(-m->result));
     }
     ulogf("files: disc %s mount rc %d at %s\n", a.path, (int)m->result, point[0] ? point : "-");
     free(a.path);

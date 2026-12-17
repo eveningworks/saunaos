@@ -1089,7 +1089,35 @@ static int ic_min_cell_w(const struct uui_fileview *fv) {
 // Two label lines under the icon, the desktop's DESKTOP_LABEL_LINES and
 // KDE's/Windows' default; the second is cut with ".." when a name runs on.
 #define IC_LABEL_LINES 2
+
+// Caption line `n` of the name at `rest`, into `out`; where the next one
+// starts. Wrapped at the name's breaks (uui_label_wrap_name()), and the
+// LAST line is the whole remainder ellipsized -- never a word cut short
+// with nothing to say so.
+static const char *ic_label_line(const char *rest, int n, int max_w, char *out, int cap) {
+    const char *next = uui_label_wrap_name(rest, max_w, out, cap);
+    if (n == IC_LABEL_LINES - 1 && *next) {
+        while (*rest == ' ') rest++;
+        ugfx_text_elide(out, cap, rest, max_w);
+        while (*next) next++;
+    }
+    return next;
+}
 static int ic_cell_h(const struct uui_fileview *fv) { return ic_px(fv) + IC_LABEL_LINES * (ugfx_char_h() + 1) + 10; }
+
+static int ic_cell_w(const struct uui_fileview *fv);
+int uui_fileview_label_lines(const struct uui_fileview *fv, const char *name, char *out, int cap) {
+    if (!out || cap <= 0) return 0;
+    out[0] = '\0';
+    int max_w = ic_cell_w(fv) - 6, n = 0;
+    char line[64];
+    for (const char *rest = name ? name : ""; n < IC_LABEL_LINES && *rest; n++) {
+        rest = ic_label_line(rest, n, max_w, line, sizeof line);
+        if (n) strlcat(out, "|", (size_t)cap);
+        strlcat(out, line, (size_t)cap);
+    }
+    return n;
+}
 
 static int ic_cols(const struct uui_fileview *fv) {
     int n = (fv->table.w - uui_sbar_width() - 2 * ic_pad()) / ic_min_cell_w(fv);
@@ -1429,26 +1457,18 @@ static void ic_draw(struct ugfx_surface *s, const struct uui_fileview *fv) {
         // identified, and Explorer and Dolphin both fade only the icon.
         if (fv_faded(fv, src)) ic_wash(s, ax, ay, aw, ah, bg);
 
-        // Word-wrapped into IC_LABEL_LINES centred lines, the last cut
-        // with ".." -- the desktop's draw_label(), over the toolkit's
-        // wrap helper.
+        // Wrapped at a NAME's breaks into IC_LABEL_LINES centred lines,
+        // the last ellipsized when the name runs on (ic_label_line()).
         int max_w = cw - 6;
         const char *rest = name;
         char line[64];
         for (int n = 0; n < IC_LABEL_LINES && *rest; n++) {
-            rest = uui_label_wrap_next(rest, max_w, line, sizeof line);
+            rest = ic_label_line(rest, n, max_w, line, sizeof line);
             int ly = y + 2 + px + 2 + n * (ugfx_char_h() + 1);
-            int cut = (n == IC_LABEL_LINES - 1) && *rest;
-            int ell = ugfx_text_width("..");
-            int avail = cut ? max_w - ell : max_w;
-            if (avail < ell) avail = ell;
             int tw = ugfx_text_width(line);
-            if (tw > avail) tw = avail;
-            int lx = x + 3 + (max_w - (tw + (cut ? ell : 0))) / 2;
-            if (lx < x + 3) lx = x + 3;
-            uint32_t lfg = uui_table_c_fg(t), lbg = bg;
-            ugfx_draw_string_clipped(s, lx, ly, avail, line, lfg, lbg);
-            if (cut) ugfx_draw_string_clipped(s, lx + tw, ly, ell, "..", lfg, lbg);
+            if (tw > max_w) tw = max_w;
+            int lx = x + 3 + (max_w - tw) / 2;
+            ugfx_draw_string_clipped(s, lx, ly, max_w, line, uui_table_c_fg(t), bg);
         }
     }
 

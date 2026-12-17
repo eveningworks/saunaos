@@ -311,9 +311,11 @@ void uui_menubar_open_at(struct uui_menubar *m, const struct uui_menu_item *item
                           int count, int x, int y);
 
 // As a BUTTON'S MENU: below the anchor rect (a toolbar button's), its
-// left edge on the button's -- KDE's ☰, which runs past the window's
-// edge when it must; the popup provider flips it only at the SCREEN's.
-// Same rules as open_at() otherwise.
+// left edge on the button's -- unless that would run past the right edge
+// of the bounds (uui_menubar_set_bounds(), the window): then its RIGHT
+// edge is on the button's, opening leftwards (Windows 11's and GNOME's ☰
+// at a window's right end). The popup provider still flips it at the
+// SCREEN's edges. Same rules as open_at() otherwise.
 void uui_menubar_open_below(struct uui_menubar *m, const struct uui_menu_item *items,
                             int count, int ax, int ay, int aw, int ah);
 

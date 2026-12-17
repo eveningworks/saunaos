@@ -636,7 +636,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 **Needs:** nothing. Picked 2026-12-17 from mockups (B, one bar; C's Home page next).
 
-**Status (2026-12-17; `files:`):** last shipped: stage 1 -- one bar (Back/Forward, the path capsule, search, grid | list, ☰), the floating selection bar (`ui/uui_selbar.h`), the full-height places column with Drives, no `..`, no status bar, Home in large icons by default. Next: stage 2, the Home page.
+**Status (2026-12-17; `files:`):** last shipped: stage 1 (one bar, the floating selection bar, full-height places with Drives, no status bar) and its polish (a Home chip, the selection's size in the pill, capsule fields, one-hairline dividers, a constant sidebar, captions wrapped at name breaks). Next: stage 2, the Home page.
 
 - [ ] Stage 2: a Home page in Quick access's place -- pins, recent files and drives as cards (mockup C); Open in goes there
 - [ ] The selection bar in Image Viewer's strip and Paint's layers -- `uui_selbar` is generic; the File Manager is its one caller

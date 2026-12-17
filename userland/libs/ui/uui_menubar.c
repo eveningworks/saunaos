@@ -436,6 +436,16 @@ void uui_menubar_open_below(struct uui_menubar *m, const struct uui_menu_item *i
     m->open_root = -1;
     set_depth(m, 0);
     if (!items || count <= 0) return;
+    // A BUTTON AT THE WINDOW'S RIGHT END opens leftwards, its right edge
+    // on the button's (Windows 11's and GNOME's ☰): the anchor becomes the
+    // menu's own width ending where the button ends, so the provider's
+    // left-aligned placement lands it there and still flips at the screen.
+    if (m->bounds_set) {
+        int w, fh;
+        read_spacing();
+        level_size(items, count, &w, &fh);
+        if (ax + w > m->bx + m->bw && ax + aw - w >= m->bx) { ax = ax + aw - w; aw = w; }
+    }
     open_level(m, 0, items, count, ax, ay, aw, ah, 0, -1);
 }
 
