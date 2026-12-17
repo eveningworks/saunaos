@@ -1203,8 +1203,15 @@ from the default (a sound card, a USB mouse, `--reboot`).
   a click selects ("1 selected"); Home, Tab, Tab, Up walk tile -> recent
   row -> files -> back; the list half gives ~'s plain rows and the grid half
   the page again; the path's Home chip and the Places' Home row both land
-  on ~ with the page up. Read from the app's `files: layout home*` lines.
-  Seen red with the page off. In `gui_regress.py`.
+  on ~ with the page up; a tile is a full item -- a click selects its
+  folder, F2 renames it in place, Ctrl+X cuts it, a right-click gives the
+  folder's menu, type-ahead finds it, Ctrl+A marks it, a tile dragged onto
+  another moves into it, Delete bins it, F7's new folder is a selected
+  tile being renamed; Show hidden recounts; six tiles fit the default
+  window's row; at 560 px the path's count is dropped whole. Read from the
+  app's `files: layout home*` lines. Seen red with the page off, and the
+  tile checks red on the build whose tiles were kept aside (9ac156425). In
+  `gui_regress.py`.
 - **`fm_back_test.py`** -- Back at once after a double click
   (`fm_history.c`): six round trips over three folders, each Alt+Left
   sent with no wait, must land back where they left; then one more Back

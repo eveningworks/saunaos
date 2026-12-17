@@ -147,6 +147,11 @@ struct uui_widget_ops {
     int (*motion)(void *w, int cx, int cy, unsigned buttons);
     int (*release)(void *w, int cx, int cy);
     int (*wheel)(void *w, int notches);
+    // THE MIDDLE BUTTON at (cx, cy): its press (`up` 0), and its release
+    // (`up` 1) -- delivered to the item that took the press wherever the
+    // pointer is then. 1 when taken. A tab strip closes the tab under it,
+    // as every browser's does; NULL: the middle button means nothing here.
+    int (*middle)(void *w, int cx, int cy, int up);
 
     // The WIN_CURSOR_* belonging over this widget at (cx, cy). Takes a
     // point because a widget is not uniformly one thing -- a table with

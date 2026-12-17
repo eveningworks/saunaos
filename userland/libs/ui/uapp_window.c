@@ -605,6 +605,17 @@ void top_release(struct uapp_top *t, int x, int y) {
     t->ops->tell(t, id, UUI_REASON_RELEASE, changed);
 }
 
+// The MIDDLE button's press and release, to a widget with a `middle` op
+// (ui/uui_route.h). 1 when one took it.
+int top_middle(struct uapp_top *t, int x, int y, int up) {
+    if (!top_routes(t)) return 0;
+    int changed = 0;
+    int id = uui_router_middle(&t->router, x, y, up, &changed);
+    if (changed) t->dirty = 1;
+    if (id && up) t->ops->tell(t, id, UUI_REASON_RELEASE, changed);
+    return id != 0;
+}
+
 // To the widget UNDER THE CURSOR, not down a fixed chain (ui/uui_route.h).
 // The id, or 0 when no widget took it.
 int top_wheel(struct uapp_top *t, int notches) {
@@ -708,6 +719,7 @@ void dlg_dispatch(struct uapp_window *w, const struct win_event *ev) {
             if (d->on_press) d->on_press(w, ev->a, ev->b, WIN_MOUSE_BUTTONS(ev->mods));
         } else if (WIN_MOUSE_BUTTONS(ev->mods) &&
                  !((WIN_MOUSE_BUTTONS(ev->mods) & 0x2) && top_secondary(&w->top, ev->a, ev->b, 0)) &&
+                 !((WIN_MOUSE_BUTTONS(ev->mods) & 0x4) && top_middle(&w->top, ev->a, ev->b, 0)) &&
                  d->on_button) {
             d->on_button(w, ev->a, ev->b, WIN_MOUSE_BUTTONS(ev->mods), 0);
         }
@@ -743,6 +755,7 @@ void dlg_dispatch(struct uapp_window *w, const struct win_event *ev) {
         unsigned rel = g_btn_released, now = WIN_MOUSE_BUTTONS(ev->mods);
         unsigned other = rel & ~0x1u;
         if ((other & 0x2) && top_secondary(&w->top, ev->a, ev->b, 1)) other &= ~0x2u;
+        if ((other & 0x4) && top_middle(&w->top, ev->a, ev->b, 1)) other &= ~0x4u;
         if (other && d->on_button) d->on_button(w, ev->a, ev->b, now, 1);
         if (rel & 0x1) {
             top_release(&w->top, ev->a, ev->b);

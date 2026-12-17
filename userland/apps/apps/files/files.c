@@ -1,9 +1,9 @@
-// File Manager -- GNOME Files' one bar over Explorer's places, with a
-// commander inside.
+// File Manager -- one bar across the window over Explorer's places, with
+// a commander inside.
 //
-// The window is the places and the drives down the left, the window's full
-// height; over the listing ONE BAR -- Back/Forward, the breadcrumb, search,
-// a grid | list switch and a menu holding every other command -- and, while
+// The window is ONE BAR across its width -- Back/Forward, the breadcrumb,
+// search, a grid | list switch and a menu holding every other command --
+// then the places and the drives down the left and the listing, and, while
 // anything is selected, a floating selection bar with its verbs. A second
 // pane (Norton Commander's, with its F5/F6/F7/F8, Tab and Enter) is one
 // menu row away and keeps its whole keymap. docs/decisions/gui-desktop.md
@@ -257,6 +257,8 @@ static const struct uui_menu_item view_items[] = {
     UUI_MENU_ICON("Icons",        CMD_VIEW_ICONS,   0, "tb-icons",   UTHEME_ACT_ARRANGE),
     UUI_MENU_ICON("Details",      CMD_VIEW_DETAILS, 0, "tb-details", UTHEME_ACT_ARRANGE),
     UUI_SUBMENU("Group by",       group_items),
+    UUI_MENU_SEP,
+    UUI_MENU_ICON("Home folder as a page", CMD_VIEW_HOMEPAGE, 0, "place-home", UTHEME_ACT_VIEW),
     UUI_MENU_SEP,
     UUI_MENU_ICON("Folder sizes", CMD_VIEW_SIZES,   0, "tb-chart",   UTHEME_ACT_VIEW),
     UUI_MENU_VERB("Folder tree",  CMD_VIEW_TREE,    0, TREE),
@@ -707,6 +709,8 @@ static unsigned menu_item_flags(int code) {
         return g_sizes_on ? UUI_MI_CHECKED : 0;
     case CMD_VIEW_HIDDEN:
         return g_opt.folder.hidden ? UUI_MI_CHECKED : 0;
+    case CMD_VIEW_HOMEPAGE:
+        return g_opt.home_page ? UUI_MI_CHECKED : 0;
     case CMD_SORT_NAME: case CMD_SORT_MODIFIED: case CMD_SORT_TYPE: case CMD_SORT_SIZE:
         return uui_fileview_sort(active(), 0) == sort_key_of(code) ? UUI_MI_CHECKED : 0;
     case CMD_SORT_ASC: case CMD_SORT_DESC: {
@@ -887,7 +891,7 @@ void refresh_status(void) {
     // Explorer's two facts: how many things are here, and what is
     // chosen -- with its size, since that is what a copy will cost.
     struct uui_fileview *fv = active();
-    int n = uui_fileview_count(fv) + (fv->head ? home_tile_count() : 0);   // the page's tiles are its folders
+    int n = uui_fileview_count(fv);
     snprintf(g_stat_dir, sizeof g_stat_dir, "%d item%s", n, n == 1 ? "" : "s");
     // A search's count is its progress: "Searching... 4 found, 120 looked
     // at" -- here as well as on the strip, which gives its room to the
@@ -1174,8 +1178,7 @@ static int pane_filter(void *ctx, const char *dir, const struct ulist_entry *e) 
     if (!g_opt.folder.hidden && e->name[0] == '.') return 0;
     const struct ufind_filter *f = &g_filt[(int)(intptr_t)ctx];
     if (ufind_filter_active(f) && !ufind_matches(f, e, f->age ? (long long)time(0) : 0)) return 0;
-    if (!ufind_name_has(e->name, g_query[(int)(intptr_t)ctx])) return 0;
-    return !home_keep((int)(intptr_t)ctx, e);   // the home page's folders are its tiles, not cells
+    return ufind_name_has(e->name, g_query[(int)(intptr_t)ctx]);
 }
 
 int pane_filtering(int pane) {
@@ -1435,6 +1438,7 @@ void do_command(struct uapp *a, int code) {
     case CMD_UNDO:           do_undo(0); break;
     case CMD_VIEW_SIZES:     sizes_set(!g_sizes_on); break;
     case CMD_VIEW_HIDDEN:    options_toggle_hidden(); break;
+    case CMD_VIEW_HOMEPAGE:  options_toggle_home_page(); break;
     case CMD_PIN:            pin_selected(1); break;
     case CMD_NET_SIGNIN: case CMD_NET_DISCONNECT: case CMD_NET_FORGET: case CMD_NET_OPEN:
         net_command(code); break;

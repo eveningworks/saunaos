@@ -17,12 +17,12 @@
 
 // --- layout and drawing ------------------------------------------------
 //
-// THE ONE BAR (docs/decisions/gui-desktop.md): the places column runs the
-// window's full height on the chrome grey; beside it, over the content
-// only, one header row -- Back/Forward, the breadcrumb capsule (or the
-// search field in its place), search, the view switch, the menu -- then
-// the panes on the plain ground with the selection bar floating over the
-// active one's foot. No command bar, no status bar.
+// THE ONE BAR (docs/decisions/gui-desktop.md): one header row across the
+// window -- Back/Forward, the breadcrumb capsule (or the search field in
+// its place), search, the view switch, the menu -- then, under it, the
+// places column on the chrome grey and beside it the panes on the plain
+// ground, the selection bar floating over the active one's foot. No
+// command bar, no status bar.
 
 // The search strip under the bar: 0 while there is no query; a second
 // line for the filter chips when they do not fit beside the switch
@@ -158,7 +158,7 @@ void layout_all(int cw, int ch) {
     uui_menubar_set_bounds(&g_ctx, 0, 0, cw, ch);
     uui_dialog_set_bounds(&g_dialog, 0, 0, cw, ch);
 
-    // --- the side column, the window's full height ----------------------
+    // --- the side column, under the one bar ------------------------------
     // THE SIDE COLUMN is the navigation tree (fm_tree.c): the places, then
     // the drives, whose folders open under them when the folder tree is
     // on. uui_places is not drawn here; it is the tree's source of rows.
@@ -183,23 +183,27 @@ void layout_all(int cw, int ch) {
     g_tree.icon_px = ugfx_char_h() + ugfx_px(2);
     g_tree.meter_under = 1;
     g_tree.bar_overlay = 1;   // thin, inset from the window's top and foot
-    uui_places_ops.set_geometry(&g_places, 0, 0, side_w + half, 0);
-    uui_tree_ops.set_geometry(&g_tree, 0, 0, side_w + half, ch);
-    uui_splitter_set_geometry(&g_tree_split, uui_splitter_pos(&g_tree_split), 0, split_w, ch);
+    uui_places_ops.set_geometry(&g_places, 0, nh, side_w + half, 0);
+    uui_tree_ops.set_geometry(&g_tree, 0, nh, side_w + half, ch - nh);
+    uui_splitter_set_geometry(&g_tree_split, uui_splitter_pos(&g_tree_split), nh, split_w, ch - nh);
     int tx = side_w + half + 1;
     g_tx = tx;
 
-    // --- the one bar, over the content column ---------------------------
+    // --- the one bar, the window's full width ---------------------------
+    // ACROSS THE WHOLE WINDOW, the places column and the content under it
+    // -- Windows 11 Explorer's and Dolphin's shape, so the active title-bar
+    // tab (filled in the bar's colour by the compositor) opens into the bar
+    // rather than reading as part of a full-height sidebar.
     int nw, nth, tw, tth;
     uui_toolbar_natural_size(&g_nav, &nw, &nth);
-    uui_toolbar_ops.set_geometry(&g_nav, tx + pad8(), (nh - nth) / 2, nw, nth);
+    uui_toolbar_ops.set_geometry(&g_nav, pad8(), (nh - nth) / 2, nw, nth);
     g_nav.bg = UTHEME_PANEL_BG;
     uui_toolbar_natural_size(&g_toolbar, &tw, &tth);
     int rx = cw - tw - pad8();
     uui_toolbar_ops.set_geometry(&g_toolbar, rx, (nh - tth) / 2, tw, tth);
     g_toolbar.bg = UTHEME_PANEL_BG;
     int fh = path_h();
-    int px = tx + pad8() + nw + pad8() / 2, pw = rx - pad8() - px;
+    int px = pad8() + nw + pad8() / 2, pw = rx - pad8() - px;
     if (pw < 40) pw = 40;
     // THE SEARCH FIELD STANDS IN THE PATH'S PLACE while it is up -- GNOME
     // Files' search bar -- and the breadcrumb is not drawn or hit.
@@ -244,8 +248,8 @@ void layout_all(int cw, int ch) {
 
     // --- the search strip: Look in, the switch, the status, Stop ---------
     // THE CHIPS WRAP TO A SECOND LINE when the content column is too narrow
-    // for them beside the switch -- the places column is the window's full
-    // height now, and folding them behind "See more" hid the filters.
+    // for them beside the switch -- folding them behind "See more" hid the
+    // filters.
     g_strip_lines = 1;
     int sh = strip_h();
     widget_by_id(ID_SCOPE)->hidden = !sh;
@@ -569,11 +573,13 @@ void log_layout(void) {
     uapp_logf_layout("files: layout hover %d %d\n", g_pane[0].table.hovered,
           g_pane[1].table.hovered);
     for (int i = 0; i < 2; i++) {
+        // The GRID's first cell: on the home page the folders before it are tiles.
+        int t0, nt = uui_fileview_tiles(&g_pane[i], &t0), v0 = nt && t0 == 0 ? nt : 0;
         int cx, cy, cw2, ch2;
-        if (!uui_fileview_cell_rect(&g_pane[i], 0, &cx, &cy, &cw2, &ch2))
+        if (!uui_fileview_cell_rect(&g_pane[i], v0, &cx, &cy, &cw2, &ch2))
             continue;
         int cols = 1, xx, yy, ww, hh;
-        while (uui_fileview_cell_rect(&g_pane[i], cols, &xx, &yy, &ww, &hh) &&
+        while (uui_fileview_cell_rect(&g_pane[i], v0 + cols, &xx, &yy, &ww, &hh) &&
                 yy == cy)
             cols++;
         uapp_logf_layout("files: layout cellgrid %d %d %d %d %d %d\n", i,
@@ -611,11 +617,12 @@ void on_draw(struct uapp *a, struct uapp_draw *d) {
     compress_sync();   // the Compress dialog's rows follow its choices
     layout_all(d->surface->w, d->surface->h);
     int cw = d->surface->w, nh = navrow_h(), tx = g_tx;
-    // The content column's ground and its header row's rule, which meets
-    // the places' hairline; the places column paints itself (the tree, on
-    // the chrome grey) and the splitter draws the hairline at tx - 1.
-    ugfx_fill_rect(d->surface, tx, 0, cw - tx, d->surface->h, UTHEME_PANEL_BG);
-    ugfx_fill_rect(d->surface, tx, nh - 1, cw - tx, 1, bar_line());
+    // The bar's ground and its rule, the window's full width; the content
+    // column's ground under it. The places column paints itself (the tree,
+    // on the chrome grey) and the splitter draws the hairline at tx - 1.
+    ugfx_fill_rect(d->surface, 0, 0, cw, nh, UTHEME_PANEL_BG);
+    ugfx_fill_rect(d->surface, tx, nh, cw - tx, d->surface->h - nh, UTHEME_PANEL_BG);
+    ugfx_fill_rect(d->surface, 0, nh - 1, cw, 1, bar_line());
     int sh = strip_h();
     if (sh) {
         int y = nh;

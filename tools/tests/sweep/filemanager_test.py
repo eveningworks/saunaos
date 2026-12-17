@@ -127,7 +127,8 @@ VIEW_ROW = {"large": ("View", _VIEW["Large icons"]), "icons": ("View", _VIEW["Ic
             "details": ("View", _VIEW["Details"]), "tree": ("View", _VIEW["Folder tree"]),
             "sizes": ("View", _VIEW["Folder sizes"]),
             "dpane": ("View", _VIEW["Details pane"]), "panes": ("View", _VIEW["Two panes"]),
-            "hidden": ("View", _VIEW["Show hidden files"])}
+            "hidden": ("View", _VIEW["Show hidden files"]),
+            "homepage": ("View", _VIEW.get("Home folder as a page"))}
 NEW_ROW = {"folder": "New folder", "file": "New text file"}
 MORE_ROW = {"options": "Options..."}
 K_INSERT = "0xf882"
@@ -809,6 +810,9 @@ def view_pick(dbg, qmp, win, lay, name, res, what=None):
     """A view choice: View > Large icons/Icons/Details/Folder tree/Folder
     sizes, or the menu's own Details pane, Two panes, Show hidden files."""
     v = VIEW_ROW[name]
+    if isinstance(v, tuple) and v[1] is None:   # a build without the row
+        res.check(what or f"View > {name}", False, "no such row in the View menu")
+        return None
     return menu_pick(dbg, qmp, win, lay, list(v) if isinstance(v, tuple) else [v], res,
                      what or f"View > {name}")
 

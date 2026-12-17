@@ -938,7 +938,8 @@ command bar and the status bar are gone.
 **What real systems do.** GNOME Files (since 3.x) and macOS Finder put the
 navigation, the path, search, the view switch and ONE menu button in a
 single header row over the content, with the places sidebar the window's
-full height beside it; the verbs live in the right-click menu and on keys.
+full height beside it (SaunaOS's bar spans the window instead: "One bar,
+full width" below); the verbs live in the right-click menu and on keys.
 Windows 11 Explorer keeps a command bar under a separate address row.
 GNOME Photos (selection mode), OneDrive and Google Photos on the web show
 what can be done with a SELECTION as a floating card while it lasts.
@@ -1005,6 +1006,22 @@ would run past the window). Icon captions break a NAME at '-', '_' or
 before '.', as Explorer's and Dolphin's do (`uui_label_wrap_name()`, the
 desktop's too).
 
+**One bar, full width** (2026-12-17, the maintainer's L1 over the first
+build's GNOME shape). The bar first ran over the content only, the places
+column the window's full height beside it, as GNOME Files and Finder draw
+it; but the window's active title-bar tab, filled in the chrome grey,
+then sat directly on the sidebar of the same grey and read as part of it.
+Windows 11 Explorer and Dolphin put the bar across the whole window with
+the sidebar under it, so the active tab -- now in the bar's colour, drawn
+by the compositor for every tabbed window -- opens into the bar. Back and
+Forward moved to the window's left, the path grows with the sidebar's
+width, and everything under the bar (the places column, the panes' path
+strips, the details pane, the search strip) starts under its hairline.
+The places column's thin overlay scrollbar reserves no width: the rows
+keep their no-bar width and the thumb floats in their right margin, off
+the divider, as Windows 11's and GTK 4's overlay bars do -- reserving a
+classic bar's width for a three-pixel thumb left a gap beside every pill.
+
 **The selection's size is in the pill, not in a status bar** -- "2 selected
 · 8B" -- chosen 2026-12-17 from a mockup (S2). GNOME Files has no
 status bar and says "N items selected (size)" in a floating overlay;
@@ -1045,19 +1062,40 @@ folders stay in the places column, where Quick access's pins came from.
 `ui/uui_sectionpage.h` draws a title and captioned sections (tiles, rows)
 and names no File Manager data; it is a `uui_fileview`'s `head`, drawn above
 the grid and scrolled by the view's one offset, so there is one scroll
-owner and one selection (an item selected lets go of the rows and the
-reverse). The folders come from the listing the view makes anyway -- the
-pane's filter keeps them aside and the view's `on_listed` hands them over --
-so the page costs no second read of ~. Counts are a worker's
-(`uapp_thread_start()`), cached by each folder's SYS_FS_GENERATION_OF: a
-tile shows its name at once and its count when it lands, and a return visit
-shows the count at once. A hover repaints the item it lit and unlit (the
-view's `damage` op), not the pane.
+owner and one selection (a recent row selected lets go of the listing's
+rows and the reverse). A return visit shows the counts at once: they are a
+worker's (`uapp_thread_start()`), cached by each folder's
+SYS_FS_GENERATION_OF and the Show-hidden option they were counted under; a
+tile shows its name at once and its count when it lands. A hover repaints
+the item it lit and unlit (the view's `damage` op), not the pane.
+
+**A tile IS its folder's row** (2026-12-17, the stage 2 fix round). Windows
+11's Home tiles are real shell items; the first build kept ~'s folders aside
+from the listing in the pane's filter and drew them as the page's own
+items, which made them pictures of folders: F2, Delete, Cut, the item's
+menu, dragging, dropping onto one, Ctrl+A and a new folder's rename all
+missed them. Now the page's Folders section is `external`: its tiles are
+the listing's folder rows -- the same row numbers, the one selection model,
+the marks, the operands, rename in place over the tile's name, drag source
+and drop target, type-ahead -- and only their drawing and geometry differ
+(`uui_fileview` lays folder rows out as tiles in the head and the files as
+the grid below; folders lead whatever the sort direction while it is so).
+Bridging each verb instead was the alternative and was turned down: every
+new verb would have needed a bridge, and the first build already missed
+seven. The recent rows stay the page's own items: they are not in ~.
+
+**The page is a View option, on by default** (2026-12-17, the maintainer's
+O3). With the page always on in the grid, the plain icon grid of ~ could
+not be had at all -- grid meant the page and list meant Details -- and a
+person who wanted their home folder's folders as ordinary icons had no way
+there. View > Home folder as a page (and the same check on Options' View
+page, `home_page` in files.conf) turns it off: ~ is then a folder like any
+other in every view. Finder's and Explorer's optional panes (the preview
+pane, the details pane, Finder's path bar) are the same shape -- the view a
+person usually wants by default, a switch for those who do not.
 
 **What it costs.** A folder of loose files has its files below the fold
-when ~ holds many folders; the list half is one click. Drag and drop onto a
-tile is not offered (a drop on the page goes into ~ itself), nor a
-right-click menu of a tile's own -- open the tile, or use list view.
+when ~ holds many folders; the list half -- or the option -- is one click.
 
 ## File operations are child processes, not loops inside the window
 

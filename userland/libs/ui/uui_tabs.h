@@ -118,6 +118,7 @@ struct uui_tabs {
     int pressed;                // tab index being pressed, or -1
     int pressed_close;
     int pressed_new;
+    int mid_pressed;            // tab index the middle button went down on, or -1
 
     // The frozen layout (see the header comment): valid while
     // frozen_n == count and frozen_n > 0. Capped rather than allocated,

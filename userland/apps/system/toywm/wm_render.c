@@ -202,8 +202,8 @@ void title_tabs(const struct window *win, struct tab_rects *t) {
     t->new_y = win->y + (WM_TITLEBAR_H - t->new_size) / 2;
 }
 
-// THE TABS, in place of the title: the active one in the window's own
-// chrome colour, joined to the client area below like a sheet pulled
+// THE TABS, in place of the title: the active one in the panel colour a
+// tabbed app's top bar is drawn in, joined to it below like a sheet pulled
 // forward; the rest as lighter text on the bar. Each has a close box;
 // a "+" follows. Hover shades come from uui_state_bg, as the buttons'.
 // A page with a cross on it, `size` square at (x, y), in `ink`: a tab
@@ -227,7 +227,7 @@ static void draw_title_tabs(const struct window *win, int idx, uint32_t bar, uin
     struct tab_rects t;
     title_tabs(win, &t);
     struct btn_rects r = title_buttons(win);
-    uint32_t sheet = UTHEME_CHROME;
+    uint32_t sheet = UTHEME_PANEL_BG;
     for (int i = 0; i < t.n; i++) {
         if (t.x[i] + t.w[i] > r.min_x - 8) break;   // never over the buttons
         int active = i == win->active_tab;

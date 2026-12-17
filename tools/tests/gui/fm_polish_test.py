@@ -14,8 +14,9 @@ app's own report and, where only pixels say it, by pixel.
 5. **A name wraps at its breaks**: "holiday-photos.txt" breaks after '-' or
    before '.', never mid-word, and its lines are the whole name.
 6. **A narrow window keeps where you are**: at 560x420 in a deep folder the
-   item count gives way and the current chip stays inside the field, no chip
-   over another.
+   current chip stays inside the field, no chip over another. (The count is
+   shown whole or not at all -- the host case pathnote; the bar spans the
+   window now, so at this size there is room for it.)
 7. **A note while searching is seen, and again when said again**: Refresh from
    the menu with the search field up puts "refreshed" in the search capsule;
    once it has gone, a second Refresh brings it back.
@@ -29,6 +30,8 @@ app's own report and, where only pixels say it, by pixel.
 10. **One hairline** between the places and the listing, mid-height.
 11. **Home's crumbs**: in ~/polish/files the breadcrumb is Home, polish, files.
 12. **The places column keeps its width** with the details pane and two panes.
+13. **The one bar spans the window**: Back is over the places column, and the
+    column starts under the bar (L1, Windows 11's and Dolphin's shape).
 
 What a broken version would still pass: 9 (see there); the rest were each seen
 red on a build with its fix undone and the report lines kept.
@@ -163,6 +166,14 @@ def run(dbg, qmp, res, tmp):
     res.check("one hairline parts the places from the listing, no band of ground beside it",
               len(line) == 1, f"places={side} listing={page} other columns={line}")
 
+    # 13. The one bar spans the window: Back sits over the places column,
+    # and the column starts under the bar's hairline.
+    nav0 = lay.navitems.get(0) if lay.navitems else None
+    res.check("the one bar starts at the window's left edge, the places column under it",
+              nav0 is not None and nav0[0] < tbx[0] + tbx[2] and lay.pathbox is not None
+              and tbx[1] >= lay.pathbox[1] + lay.pathbox[3],
+              f"back={nav0} places={tbx} path={lay.pathbox}")
+
     # 11. Under home the crumbs start at a Home chip: Home > polish > files.
     res.check("in ~/polish/files the breadcrumb is three chips (Home, polish, files)",
               sorted(lay.pathseg) == [0, 1, 2], f"segments={sorted(lay.pathseg)}")
@@ -192,13 +203,13 @@ def run(dbg, qmp, res, tmp):
             fm.sure_click(dbg, qmp, l2.ox + r2[0] + 20, l2.oy + r2[1] + r2[3] // 2)
 
     w_one = lay.treebox[2]
-    view_toggle(8)   # Details pane
+    view_toggle(fm.VIEW_ROW["dpane"][1])   # Details pane
     l_dp = fm.wait_layout(dbg, win, lambda l: l.dpane == 1, timeout=8.0)
-    view_toggle(8)
+    view_toggle(fm.VIEW_ROW["dpane"][1])
     fm.wait_layout(dbg, win, lambda l: l.dpane == 0, timeout=8.0)
-    view_toggle(9)   # Two panes
+    view_toggle(fm.VIEW_ROW["panes"][1])   # Two panes
     l_two = fm.wait_layout(dbg, win, lambda l: l.view and l.view[2] == 0, timeout=8.0)
-    view_toggle(9)
+    view_toggle(fm.VIEW_ROW["panes"][1])
     lay = fm.wait_layout(dbg, win, lambda l: l.view and l.view[2] == 1, timeout=8.0) or fm.last_layout()
     widths = (w_one, l_dp and l_dp.treebox[2], l_two and l_two.treebox[2])
     res.check("the places column is as wide with the details pane or two panes as with one",
@@ -272,8 +283,8 @@ def run(dbg, qmp, res, tmp):
     pb = lay.pathbox if lay else None
     inside = bool(segs) and pb is not None and segs[-1][1][0] + segs[-1][1][2] <= pb[0] + pb[2]
     apart = all(a[1][0] + a[1][2] <= b[1][0] for a, b in zip(segs, segs[1:]))
-    res.check("560 px wide: the count gives way, the current chip stays inside the field, no overlap",
-              lay is not None and lay.pathnote == 0 and inside and apart,
+    res.check("560 px wide: the current chip stays inside the field, no chip over another",
+              lay is not None and inside and apart,
               f"note={lay and lay.pathnote} field={pb} segs={segs}")
     tb_ = lay.treebox if lay else None
     if tb_:

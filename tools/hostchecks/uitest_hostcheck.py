@@ -148,6 +148,31 @@ CONTROLS = [
      "    g.origin_y = fv->table.y + ic_pad() - ic_eff_scroll(fv) + ic_head_h(fv);",
      "    g.origin_y = fv->table.y + ic_pad() - ic_eff_scroll(fv);",
      ["sectionpage"]),
+    # A tile not its folder's row: a click, a right-click and a drop on it find no row.
+    ("userland/libs/ui/uui_fileview.c",
+     "            return fv->head_t0 + item;",
+     "            return -1;",
+     ["sectionpage"]),
+    # The tiles capped at a quarter over their least width: a strip left at the row's right.
+    ("userland/libs/ui/uui_sectionpage.c",
+     "    g.tile_w = (inner - (g.cols - 1) * g.gap) / g.cols;\n",
+     "    g.tile_w = (inner - (g.cols - 1) * g.gap) / g.cols;\n    if (g.tile_w > min_w * 5 / 4) g.tile_w = min_w * 5 / 4;\n",
+     ["sectionpage"]),
+    # A sidebar's overlay bar reserving a classic bar's width: a gap between the pill and the thumb.
+    ("userland/libs/ui/uui_tree.c",
+     "    return !t->bar_overlay && uui_tree_scrollbar_visible(t) ? uui_sbar_width() : 0;",
+     "    return uui_tree_scrollbar_visible(t) ? uui_sbar_width() : 0;",
+     ["treebar"]),
+    # A tab's cross at half a line, the hairline diagonal it was: "way too small".
+    ("userland/libs/ui/uui_tabs.c",
+     "    int n = ugfx_char_h() * 3 / 4;",
+     "    int n = ugfx_char_h() / 2;",
+     ["tabs_close"]),
+    # No middle-click op on the tab strip: a middle click closes nothing.
+    ("userland/libs/ui/uui_tabs.c",
+     "    .middle       = ops_middle,\n",
+     "",
+     ["tabs_close"]),
     # A recent row's hover damaging only its band: the hairline above it is left drawn.
     ("userland/libs/ui/uui_sectionpage.c",
      "        *y -= 1;\n        *ph = g->row_h + 1;",
@@ -191,11 +216,12 @@ CONTROLS = [
      ["table_tree"]),
     # uui_sbar hands the painter a TOP-based position, unconverted: the
     # mirrored thumb rule 10 (userland/CLAUDE.md) is about. The scroll
-    # case's table and hex grid embed the bar, so they go red with it.
+    # case's table and hex grid embed the bar, so they go red with it, and
+    # so does tree_reorder, whose thumb drag starts where the thumb is drawn.
     ("userland/libs/ui/uui_sbar.c",
      "return b->horiz ? b->top : max_top(b) - b->top;",
      "return b->top;",
-     ["sbar", "scroll"]),
+     ["sbar", "scroll", "tree_reorder"]),
     # uui_grid's painter handed its from-the-top scroll raw, as three
     # widgets once did: the Retro Launcher's mirrored thumb.
     ("userland/libs/ui/uui_grid.c",

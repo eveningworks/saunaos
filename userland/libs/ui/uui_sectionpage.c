@@ -39,13 +39,13 @@ static struct geo geo_of(int w) {
     g.gap = ugfx_px(10);
     g.icon = 2 * g.ch + g.ch / 4;
     g.tile_h = ugfx_px(10) + g.icon + ugfx_px(6) + 2 * (g.ch + ugfx_px(2)) + ugfx_px(6);
+    // As many columns as tiles of the least width fit (a "Documents" and its
+    // padding), then stretched so each row fills the width evenly, as the
+    // grid's cells are -- never a strip left over at the right.
     int min_w = 6 * g.ch + g.ch / 2, inner = w - 2 * g.m;
     g.cols = (inner + g.gap) / (min_w + g.gap);
     if (g.cols < 1) g.cols = 1;
-    // Stretched to fill the row as the grid's cells are, but not past a
-    // quarter more than they need: three folders in a wide window stay tiles.
     g.tile_w = (inner - (g.cols - 1) * g.gap) / g.cols;
-    if (g.tile_w > min_w * 5 / 4) g.tile_w = min_w * 5 / 4;
     if (g.tile_w < g.ch * 3) g.tile_w = g.ch * 3;
     g.row_h = g.ch * 5 / 2;
     g.thumb = 2 * g.ch;
@@ -131,6 +131,18 @@ int uui_sectionpage_item_rect(const struct uui_sectionpage *p, int w, int sec, i
                               int *x, int *y, int *iw, int *ih) {
     struct geo g = geo_of(w);
     return rect_g(p, &g, w, sec, item, x, y, iw, ih);
+}
+
+int uui_sectionpage_label_rect(const struct uui_sectionpage *p, int w, int sec, int item,
+                               int *x, int *y, int *lw, int *lh) {
+    struct geo g = geo_of(w);
+    int rx, ry, rw, rh;
+    if (!rect_g(p, &g, w, sec, item, &rx, &ry, &rw, &rh) || p->sec[sec].kind != UUI_SECTION_TILES) return 0;
+    *x = rx + ugfx_px(5);
+    *y = ry + ugfx_px(10) + g.icon + ugfx_px(6);
+    *lw = rw - ugfx_px(10);
+    *lh = g.ch;
+    return 1;
 }
 
 static int paint_g(const struct uui_sectionpage *p, const struct geo *g, int w, int sec, int item,
@@ -318,8 +330,15 @@ static void centred(struct ugfx_surface *s, int x, int y, int w, const char *tex
     ugfx_draw_string_clipped(s, x + (w - tw) / 2, y, w, line, fg, bg);
 }
 
+// A staged cut's art, taken halfway to the ground (uui_fileview's ic_wash).
+static void wash(struct ugfx_surface *s, int x, int y, int w, int h, uint32_t bg) {
+    for (int yy = y; yy < y + h; yy++)
+        for (int xx = x; xx < x + w; xx++) ugfx_blend_pixel(s, xx, yy, bg, 128);
+}
+
 void uui_sectionpage_draw(struct ugfx_surface *s, const struct uui_sectionpage *p, int x, int y, int w,
-                          uint32_t bg, int sel_live, int focused) {
+                          uint32_t bg, int sel_live, int focused,
+                          int (*lit)(const void *lit_ctx, int sec, int item), const void *lit_ctx) {
     struct geo g = geo_of(w);
     uint32_t fg = UTHEME_TEXT, muted = utheme_current()->text_muted, sel_bg = UTHEME_SELECTION;
     char buf[160];
@@ -356,12 +375,21 @@ void uui_sectionpage_draw(struct ugfx_surface *s, const struct uui_sectionpage *
             ry += y;
             if (ry > clip_y1) break;
             if (ry + rh < clip_y0) continue;
-            int sel = sel_live && k == p->sel_sec && i == p->sel_item;
-            int hov = k == p->hov_sec && i == p->hov_item;
+            int sel, hov, foc = focused, faded = 0;
+            if (d->external) {
+                int l = lit ? lit(lit_ctx, k, i) : 0;
+                sel = (l & UUI_SECTIONPAGE_LIT_SEL) != 0;
+                hov = (l & UUI_SECTIONPAGE_LIT_HOVER) != 0;
+                foc = (l & UUI_SECTIONPAGE_LIT_FOCUS) != 0;
+                faded = (l & UUI_SECTIONPAGE_LIT_FADED) != 0;
+            } else {
+                sel = sel_live && k == p->sel_sec && i == p->sel_item;
+                hov = k == p->hov_sec && i == p->hov_item;
+            }
             if (d->kind == UUI_SECTION_TILES) {
                 uint32_t face = ugfx_blend(bg, fg, 10), ground = face;
                 if (sel) {
-                    sel_fill(s, rx, ry, rw, rh, focused, sel_bg);
+                    sel_fill(s, rx, ry, rw, rh, foc, sel_bg);
                     ground = sel_bg;
                 } else {
                     // SELECTION OUTRANKS HOVER; a hover is the quiet fill a shade on.
@@ -371,6 +399,7 @@ void uui_sectionpage_draw(struct ugfx_surface *s, const struct uui_sectionpage *
                     uui_fill_round_rect(s, rx + 1, ry + 1, rw - 2, rh - 2, r > 1 ? r - 1 : 0, ground);
                 }
                 draw_art(s, p, k, i, rx + (rw - g.icon) / 2, ry + ugfx_px(10), g.icon);
+                if (faded) wash(s, rx + (rw - g.icon) / 2, ry + ugfx_px(10), g.icon, g.icon, ground);
                 int ty = ry + ugfx_px(10) + g.icon + ugfx_px(6);
                 p->text(p->ctx, k, i, 0, buf, sizeof buf);
                 centred(s, rx + ugfx_px(5), ty, rw - ugfx_px(10), buf, fg, ground);
@@ -380,7 +409,7 @@ void uui_sectionpage_draw(struct ugfx_surface *s, const struct uui_sectionpage *
             } else {
                 uint32_t ground = bg;
                 if (sel) {
-                    sel_fill(s, rx, ry, rw, rh, focused, sel_bg);
+                    sel_fill(s, rx, ry, rw, rh, foc, sel_bg);
                     ground = sel_bg;
                 } else if (hov) {
                     ground = uui_state_bg(bg, UUI_STATE_HOVER);

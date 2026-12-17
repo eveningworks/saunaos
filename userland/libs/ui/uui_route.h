@@ -86,6 +86,10 @@ struct uui_router {
     void *grab;
     const struct uui_widget_ops *grab_ops;
     int grab_id;
+    // The item a middle-button press went to, until its release. OWNED.
+    void *mid;
+    const struct uui_widget_ops *mid_ops;
+    int mid_id;
 
     // --- the drag session (rule 3) -------------------------------------
     int press_x, press_y;      // where the grab's press landed
@@ -212,6 +216,10 @@ int uui_router_has_ops(const struct uui_router *r, const struct uui_widget_ops *
 int uui_router_overlay_key(struct uui_router *r, int key, unsigned mods,
                             int *out_changed);
 
+// The middle button's press (`up` 0) to the item under (cx, cy) with a
+// `middle` op, and its release (`up` 1) to the item that took the press.
+// The id that took it, 0 for none; `*out_changed` as the wheel's.
+int uui_router_middle(struct uui_router *r, int cx, int cy, int up, int *out_changed);
 int uui_router_wheel(struct uui_router *r, int cx, int cy, int notches,
                       int *out_changed);
 

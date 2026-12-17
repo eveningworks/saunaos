@@ -1352,6 +1352,8 @@ static void dispatch(struct uapp *a, const struct win_event *in) {
         } else if ((WIN_MOUSE_BUTTONS(ev->mods) & 0x2) &&
                    top_secondary(&a->top, ev->a, ev->b, 0)) {
             break;   // over editable text: the shared edit menu's (uapp_window.c)
+        } else if ((WIN_MOUSE_BUTTONS(ev->mods) & 0x4) && top_middle(&a->top, ev->a, ev->b, 0)) {
+            break;   // a widget's (a tab strip's close), uui_widget.h's `middle`
         }
         // HEARD whether or not the app has an on_press: an app with only
         // on_release still hears the press end.
@@ -1418,6 +1420,10 @@ static void dispatch(struct uapp *a, const struct win_event *in) {
         unsigned rel = g_btn_released;
         if (rel & 0x1) drag_rec_release();
         if (rel & 0x2) top_secondary(&a->top, ev->a, ev->b, 1);
+        if ((rel & 0x4) && top_middle(&a->top, ev->a, ev->b, 1)) {
+            if (!WIN_MOUSE_BUTTONS(ev->mods)) a->press_heard = 0;
+            break;
+        }
         // The press is over when nothing is still down; on_release hears
         // it then, once, if on_press heard any of it.
         int over = !WIN_MOUSE_BUTTONS(ev->mods);

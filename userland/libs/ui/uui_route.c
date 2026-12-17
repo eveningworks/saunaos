@@ -688,6 +688,46 @@ static int wheel_item(struct uui_item *it, int cx, int cy, int notches,
     return 1;
 }
 
+static struct uui_item *middle_item(struct uui_item *it, int cx, int cy) {
+    if (it->hidden) return NULL;
+    int n = 0;
+    struct uui_item *sub = nested(it, &n);
+    if (sub) {
+        if (!container_admits(it, cx, cy)) return NULL;
+        for (int i = n - 1; i >= 0; i--) {
+            struct uui_item *got = middle_item(&sub[i], cx, cy);
+            if (got) return got;
+        }
+    }
+    if (!it->ops || !it->ops->middle) return NULL;
+    if (it->ops->hit && !it->ops->hit(it->widget, cx, cy)) return NULL;
+    return it;
+}
+
+int uui_router_middle(struct uui_router *r, int cx, int cy, int up, int *out_changed) {
+    int changed = 0, id = 0;
+    if (!up) {
+        // Under the cursor, and NOT under an open popup, which owns the pointer.
+        r->mid = 0;
+        r->mid_ops = 0;
+        struct uui_item *it = NULL;
+        for (int i = r->count - 1; i >= 0 && !owner(r) && !it; i--) it = middle_item(&r->items[i], cx, cy);
+        if (it && it->ops->middle(it->widget, cx, cy, 0)) {
+            r->mid = it->widget;
+            r->mid_ops = it->ops;
+            r->mid_id = id = it->id;
+            changed = 1;
+        }
+    } else if (r->mid) {
+        changed = r->mid_ops->middle(r->mid, cx, cy, 1);
+        id = r->mid_id;
+        r->mid = 0;
+        r->mid_ops = 0;
+    }
+    if (out_changed) *out_changed = changed;
+    return id;
+}
+
 int uui_router_wheel(struct uui_router *r, int cx, int cy, int notches,
                       int *out_changed) {
     int changed = 0, id = 0;

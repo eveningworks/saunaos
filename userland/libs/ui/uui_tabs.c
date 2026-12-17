@@ -4,13 +4,16 @@
 #include "ui/utheme.h"
 #include "ui/ugfx.h"
 #include "ui/uui_primitives.h"
+#include "media/icon_cache.h"
+#include "media/uimg.h"
+#include "geom.h"           // GEOM_AA, the fallback cross
 
 // Every measurement here is font-derived, per docs/gui-guidelines.md:
 // raising the desktop font size has to move the strip with it.
 #define TAB_PAD_X   (ugfx_char_w())
 #define TAB_MIN_W   (ugfx_char_w() * 6)
 #define TAB_MAX_W   (ugfx_char_w() * 24)   // Windows Terminal caps a tab about here
-#define CLOSE_W     (ugfx_char_w() * 2)
+#define CLOSE_W     (ugfx_char_h() + ugfx_px(4))   // the close box: its lit target, a line and a margin
 #define NEW_W       (ugfx_char_w() * 3)
 
 // The selected tab's top corners. A third of the line height reads as a
@@ -41,6 +44,7 @@ void uui_tabs_init(struct uui_tabs *t, struct uui_tab *tabs, int count,
     t->pressed = -1;
     t->pressed_close = 0;
     t->pressed_new = 0;
+    t->mid_pressed = -1;
     t->frozen_n = 0;
     t->on_select = 0;
     t->on_close = 0;
@@ -230,17 +234,21 @@ static void fill_tab(struct ugfx_surface *s, const struct uui_tabs *t, int x, in
     else             fill_top_rounded(s, x, y, w, h, corner_r(), c);
 }
 
+// The close box: the outline set's cross, three quarters of a line tall,
+// tinted in `ink`, on a rounded target lit in `lit` while the pointer is on
+// it (0: not lit). The box IS the hit rect (close_rect()).
 static void draw_close(struct ugfx_surface *s, int x, int y, int w, int h,
-                        uint32_t ink) {
-    int box = w < h ? w : h;
-    int n = ugfx_char_h() / 2;
-    if (n < 5) n = 5;
-    if (n > box) n = box;
-    int gx = x + (w - n) / 2, gy = y + (h - n) / 2;
-    for (int i = 0; i < n; i++) {
-        ugfx_fill_rect(s, gx + i, gy + i, 1, 1, ink);
-        ugfx_fill_rect(s, gx + (n - 1 - i), gy + i, 1, 1, ink);
+                        uint32_t ink, uint32_t lit) {
+    if (lit) uui_fill_round_rect(s, x, y, w, h, uui_control_radius(0), lit);
+    int n = ugfx_char_h() * 3 / 4;
+    const struct uimg *ic = icon_get("tb-close", n);
+    if (ic) {
+        ugfx_blit_tinted(s, x + (w - ic->w) / 2, y + (h - ic->h) / 2, ic->w, ic->h, ic->px, ic->w, ink);
+        return;
     }
+    int gx = x + (w - n) / 2, gy = y + (h - n) / 2;   // no icon file: two strokes
+    ugfx_draw_line(s, gx, gy, gx + n - 1, gy + n - 1, ink, GEOM_AA);
+    ugfx_draw_line(s, gx + n - 1, gy, gx, gy + n - 1, ink, GEOM_AA);
 }
 
 // The "+", drawn for the same reason the close box is: the font's '+'
@@ -269,20 +277,22 @@ static void draw_one(struct ugfx_surface *s, const struct uui_tabs *t, int i) {
     // for the selected tab: a hover shift on top of the selected fill
     // is a two-unit change nobody can see, and a test measuring it
     // measures nothing (docs/gui-guidelines.md).
-    uint32_t ink = UTHEME_TEXT;
+    uint32_t ink = UTHEME_TEXT, ground;
     if (is_sel) {
         // **THE ACCENT IS ON TOP**, against the light chrome. On the
         // bottom edge it is a thin line over a terminal's black page,
         // which is where it has the least contrast of anywhere it could
         // be. Inset by the corner radius so it follows the rounding
         // instead of overhanging it.
-        fill_tab(s, t, x, y, w, h, UTHEME_WHITE);
+        ground = UTHEME_WHITE;
+        fill_tab(s, t, x, y, w, h, ground);
         ugfx_fill_rect(s, x + corner_r(), y, w - 2 * corner_r(), 2,
                         UTHEME_ACCENT);
     } else {
         // RECESSED, not bare: TAB_REST is darker than the strip ground,
         // so the strip reads as wells with one tab raised out of them.
-        fill_tab(s, t, x, y, w, h, uui_state_bg(UTHEME_TAB_REST, st));
+        ground = uui_state_bg(UTHEME_TAB_REST, st);
+        fill_tab(s, t, x, y, w, h, ground);
         // A HAIRLINE, NOT A BORDER. Separators only between two resting
         // tabs: one beside the selected tab would land against that
         // tab's own rounded edge and read as a stray mark.
@@ -319,9 +329,8 @@ static void draw_one(struct ugfx_surface *s, const struct uui_tabs *t, int i) {
         uui_fill_round_rect(s, bx + (bw - d) / 2, by + (bh - d) / 2, d, d, UUI_CAPSULE,
                             UTHEME_ACCENT);
     } else if (has_close) {
-        uint32_t cink = (t->hovered == i && t->hovered_close)
-                          ? UTHEME_ACCENT : ink;
-        draw_close(s, bx, by, bw, bh, cink);
+        int on = t->hovered == i && t->hovered_close;
+        draw_close(s, bx, by, bw, bh, on ? UTHEME_ACCENT : ink, on ? uui_state_bg(ground, UUI_STATE_HOVER) : 0);
     }
 }
 
@@ -441,11 +450,31 @@ static int ops_release(void *w, int cx, int cy) {
     return 1;
 }
 
+// MIDDLE-CLICK CLOSES A TAB, anywhere on it -- every browser's and Windows
+// Terminal's: armed on the press, done on a release on the same tab, through
+// the same on_close a click on its cross calls (so an app may still ask or
+// refuse). Not on the strip's empty end, nor on a tab with no close box.
+static int ops_middle(void *w, int cx, int cy, int up) {
+    struct uui_tabs *t = (struct uui_tabs *)w;
+    int i = tab_at(t, cx, cy, 0);
+    if (!up) {
+        t->mid_pressed = i >= 0 && t->tabs[i].closable ? i : -1;
+        return t->mid_pressed >= 0;
+    }
+    int armed = t->mid_pressed;
+    t->mid_pressed = -1;
+    if (armed < 0 || i != armed) return 0;
+    if (t->on_close) t->on_close(t->ctx, i);
+    return 1;
+}
+
 static void ops_describe(const void *w, const struct uui_describe *d) {
     const struct uui_tabs *t = (const struct uui_tabs *)w;
     int x, y, wd, h;
     for (int i = 0; uui_tabs_rect(t, i, &x, &y, &wd, &h); i++)
         uui_describe_rect_i(d, "slot", i, x, y, wd, h);
+    for (int i = 0; i < t->count; i++)
+        if (close_rect(t, i, &x, &y, &wd, &h)) uui_describe_rect_i(d, "close", i, x, y, wd, h);
     if (uui_tabs_new_rect(t, &x, &y, &wd, &h))
         uui_describe_rect(d, "new", x, y, wd, h);
     uui_describe_int(d, "selected", t->selected);
@@ -460,5 +489,6 @@ const struct uui_widget_ops uui_tabs_ops = {
     .press        = ops_press,
     .motion       = ops_motion,
     .release      = ops_release,
+    .middle       = ops_middle,
     .describe     = ops_describe,
 };

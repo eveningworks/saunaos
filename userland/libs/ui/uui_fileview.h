@@ -181,7 +181,15 @@ struct uui_fileview {
     // The page's selection and the listing's are one: selecting an item
     // lets go of the rows, and a row selected or marked hides the item's.
     // NULL (the default): none. The caller's; set it, then reload.
+    //
+    // THE PAGE'S EXTERNAL SECTION IS THE LISTING'S FOLDERS: its tiles are
+    // the folder rows themselves (the same row numbers, the one selection,
+    // marks, the menu, rename, drag and drop), laid out in the page instead
+    // of as cells -- the files alone are the grid. Folders come first
+    // whatever the sort direction while it is so.
     struct uui_sectionpage *head;
+    int head_sec, head_t0, head_nt;   // the external section, its first view row, its tiles. OWNED.
+    int head_sorted;                  // the order was built folders-first for it. OWNED.
     // THE ROWS WERE RE-READ -- a reload, set_dir() or up(): the moment a
     // caller whose filter kept something aside takes it. Optional; `ctx`.
     void (*on_listed)(void *ctx);
@@ -400,7 +408,8 @@ const struct uui_fileview_source *uui_fileview_source(const struct uui_fileview 
 // it runs on; returns how many. The draw's own split, for a test to read.
 int  uui_fileview_label_lines(const struct uui_fileview *fv, const char *name, char *out, int cap);
 
-// The icons-mode cell rectangle for a VIEW position, content-relative.
+// The icons-mode cell rectangle for a VIEW position, content-relative --
+// a tile's, for a folder row the head draws as one.
 // For tests and layout logs (docs/gui-guidelines.md: a test asks the
 // app where things are). Returns 0 outside icons mode or the range.
 int  uui_fileview_cell_rect(const struct uui_fileview *fv, int view,
@@ -509,6 +518,16 @@ int  uui_fileview_head_activate(struct uui_fileview *fv, int sec, int item);
 // The `head` page's origin, in the view's coordinates now (it scrolls), and
 // the width it is laid out at; 0 when there is no page.
 int  uui_fileview_head_origin(const struct uui_fileview *fv, int *x, int *y, int *w);
+// The head's external section takes the listing's folder rows as its tiles:
+// done by every reload after `on_listed`, and here for a caller that attached
+// the head in on_listed and wants its tiles now. The tile count.
+int  uui_fileview_head_layout(struct uui_fileview *fv);
+// Tile `item`'s entry; the tile a SOURCE row is drawn as (-1: a cell or
+// nothing); and, in `*first`, the view row of tile 0. Tiles exist only with
+// a head in the icons mode.
+const struct ulist_entry *uui_fileview_tile_entry(const struct uui_fileview *fv, int item);
+int  uui_fileview_tile_of(const struct uui_fileview *fv, int row);
+int  uui_fileview_tiles(const struct uui_fileview *fv, int *first);
 
 // Rows currently shown, INCLUDING ".." -- the table's row count.
 int  uui_fileview_row_count(const struct uui_fileview *fv);

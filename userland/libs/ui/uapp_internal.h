@@ -309,6 +309,7 @@ UAPP_HIDDEN void top_press(struct uapp_top *t, int x, int y, unsigned kmods);
 UAPP_HIDDEN void top_motion(struct uapp_top *t, int x, int y, unsigned held, unsigned kmods);
 UAPP_HIDDEN void top_release(struct uapp_top *t, int x, int y);
 UAPP_HIDDEN int  top_secondary(struct uapp_top *t, int x, int y, int up);
+UAPP_HIDDEN int  top_middle(struct uapp_top *t, int x, int y, int up);
 UAPP_HIDDEN int  top_routes(const struct uapp_top *t);
 UAPP_HIDDEN int  top_wheel(struct uapp_top *t, int notches);
 UAPP_HIDDEN void tell_app(struct uapp *a, int id, int reason, int committed);

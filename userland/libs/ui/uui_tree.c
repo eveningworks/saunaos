@@ -387,10 +387,19 @@ static int tree_bar_inset(const struct uui_tree *t) {
     int in = t->bar_overlay ? ugfx_px(6) : 0;
     return 2 * in < t->h ? in : 0;
 }
+// An overlay bar's thin thumb floats inside the rows' right margin, off the
+// box's edge (the divider beside it), as Windows 11's and GTK 4's do.
 static void tree_bar_place(const struct uui_tree *t, struct uui_sbar *b, int bw) {
-    int in = tree_bar_inset(t);
+    int in = tree_bar_inset(t), side = t->bar_overlay ? ugfx_px(3) : 0;
     b->floats = t->bar_overlay;
-    uui_sbar_place(b, t->x + t->w - bw, t->y + in, t->h - 2 * in);
+    uui_sbar_place(b, t->x + t->w - bw - side, t->y + in, t->h - 2 * in);
+}
+
+// THE WIDTH THE ROWS GIVE UP TO THE BAR: the classic bar's while it shows;
+// NONE for an overlay bar, which floats over them -- a sidebar whose rows
+// narrowed by a bar drawn three pixels wide had a gap beside every pill.
+static int tree_reserve(const struct uui_tree *t) {
+    return !t->bar_overlay && uui_tree_scrollbar_visible(t) ? uui_sbar_width() : 0;
 }
 
 // The bar in ROWS, filled in before anything asks it.
@@ -431,7 +440,7 @@ void uui_tree_natural_size(const struct uui_tree *t, int *out_w, int *out_h) {
                 ugfx_text_width(t->nodes[i].label);
         if (w > widest) widest = w;
     }
-    if (out_w) *out_w = UUI_TREE_PAD_X * 2 + widest + uui_sbar_width();
+    if (out_w) *out_w = UUI_TREE_PAD_X * 2 + widest + (t->bar_overlay ? 0 : uui_sbar_width());
     if (out_h) *out_h = uui_tree_row_h(t) * (t->count > 0 ? t->count : 1);
 }
 
@@ -447,7 +456,7 @@ static int row_text_x(const struct uui_tree *t, int node) {
 
 // The right edge a row's note, meter and action are laid from.
 static int row_right(const struct uui_tree *t) {
-    int bar = uui_tree_scrollbar_visible(t) ? uui_sbar_width() : 0;
+    int bar = tree_reserve(t);
     return t->x + t->w - bar - UUI_TREE_PAD_X - (t->sel_style == UUI_SEL_ROUNDED ? 6 : 0);
 }
 
@@ -484,7 +493,7 @@ void uui_tree_draw(struct ugfx_surface *s, const struct uui_tree *t) {
     int rh = uui_tree_row_h(t);
     int vis = uui_tree_visible_rows(t);
     int total = uui_tree_visible_count(t);
-    int bar = uui_tree_scrollbar_visible(t) ? uui_sbar_width() : 0;
+    int bar = tree_reserve(t), bar_on = uui_tree_scrollbar_visible(t);
     uint32_t bg = tree_bg(t), fg = UUI_COLOR(t->fg, UTHEME_TEXT);
     uint32_t guide = UUI_COLOR(t->guide, UTHEME_SEPARATOR);
 
@@ -503,7 +512,7 @@ void uui_tree_draw(struct ugfx_surface *s, const struct uui_tree *t) {
     for (int n = 0; n < t->count && meters; n++) {
         const struct uui_tree_node *m = &t->nodes[n];
         if (!m->meter_on) continue;
-        int room = t->x + t->w - uui_sbar_width() - UUI_TREE_PAD_X - (rounded ? 6 : 0)
+        int room = t->x + t->w - (t->bar_overlay ? 0 : uui_sbar_width()) - UUI_TREE_PAD_X - (rounded ? 6 : 0)
                  - (row_text_x(t, n) + ugfx_text_width(m->label) + 6)
                  - (m->note ? ugfx_text_width(m->note) + 6 : 0)
                  - (m->action ? action_size(t) + 4 : 0);
@@ -703,12 +712,12 @@ void uui_tree_draw(struct ugfx_surface *s, const struct uui_tree *t) {
     }
     ugfx_clip_restore(s, &saved);
 
-    if (bar) {
+    if (bar_on) {
         // In PIXELS, so the thumb glides with the rows: the row ratios
         // scaled by rh land the thumb on the same pixels the row-unit
         // hit test computes.
         struct uui_sbar sb = t->sb;
-        tree_bar_place(t, &sb, bar);
+        tree_bar_place(t, &sb, uui_sbar_width());
         uui_sbar_set(&sb, total * rh, vis * rh, t->top * rh - disp);
         uui_sbar_draw(&sb, s, bg, fg);
     }
@@ -729,7 +738,7 @@ void uui_tree_draw(struct ugfx_surface *s, const struct uui_tree *t) {
 
 int uui_tree_hit(const struct uui_tree *t, int cx, int cy) {
     if (cx < t->x || cx >= t->x + t->w || cy < t->y || cy >= t->y + t->h) return -1;
-    if (uui_tree_scrollbar_visible(t) && cx >= tree_bar_x(t)) return -1;
+    if (!t->bar_overlay && uui_tree_scrollbar_visible(t) && cx >= tree_bar_x(t)) return -1;   // an overlay bar takes its own presses first
     // Mid-glide the rows sit `disp` px from their resting place; floor
     // division, since a row above `top` shows through a positive one.
     int rh = uui_tree_row_h(t);

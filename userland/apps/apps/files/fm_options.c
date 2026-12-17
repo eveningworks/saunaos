@@ -35,6 +35,7 @@ static const struct upref KEYS[] = {
     UPREF_WORD_KEY("view",           C, view,           VIEW_WORDS, 3, FM_VIEW_LARGE),
     UPREF_WORD_KEY("rename",         C, rename_dialog,  RENAME_WORDS, 2, 0),
     UPREF_BOOL_KEY("system_drives",  C, sys_drives,     0),
+    UPREF_BOOL_KEY("home_page",      C, home_page,      1),
 };
 #undef C
 static const struct uprefs PREFS = { FILES_CONF, KEYS, (int)(sizeof KEYS / sizeof KEYS[0]) };
@@ -75,6 +76,19 @@ void options_toggle_hidden(void) {
     g_opt.folder.hidden = !g_opt.folder.hidden;
     uprefs_save(&ufolderopts_prefs, &g_opt.folder, 0);
     options_apply();
+    refresh_status();
+    uapp_redraw(g_app);
+}
+
+// View > Home folder as a page, on by default. Read from the file first, as
+// Ctrl+H is: the save writes every key of the table.
+void options_toggle_home_page(void) {
+    struct fm_options f = g_opt;
+    uprefs_load(&PREFS, &f);
+    f.home_page = !g_opt.home_page;
+    uprefs_save(&PREFS, &f, 0);
+    g_opt.home_page = f.home_page;
+    home_sync();      // the page comes or goes; the selection stays by its path
     refresh_status();
     uapp_redraw(g_app);
 }

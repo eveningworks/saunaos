@@ -3,14 +3,17 @@
 // each holds, the files opened lately, then the files kept in it as the
 // ordinary grid -- the toolkit's uui_sectionpage as the listing's `head`
 // (docs/decisions/gui-desktop.md has why Home is this folder and not a page
-// of its own). List view, two panes and a search show the plain listing.
+// of its own). List view, two panes, a search and View > Home folder as a
+// page turned off show the plain listing.
 //
-// What the page shows is gathered without a second listing: the pane's
-// filter keeps the folders aside as it lists (home_keep()) and they become
-// the tiles when the listing ends (home_listed()). The counts are a
-// worker's, cached by each folder's own generation, so a tile shows its
-// name at once and its count when it lands -- and a visit after that, the
-// count at once.
+// THE TILES ARE THE LISTING'S FOLDER ROWS, laid out by the page: the
+// page's Folders section is `external`, so a tile is selected, marked,
+// renamed, dragged, dropped on and given the menu as the row it is
+// (uui_fileview.h's `head`). This file adds what a row does not have: how
+// much each folder holds. The counts are a worker's, cached by each
+// folder's own generation and the Show-hidden option they were counted
+// under, so a tile shows its name at once and its count when it lands --
+// and a visit after that, the count at once.
 //
 // One of the File Manager's units -- see fm_internal.h.
 #include "fm_internal.h"
@@ -32,6 +35,8 @@
 
 enum { SEC_FOLDERS, SEC_RECENT };
 
+// A tile's count, kept by name (sorted, for the lookup a draw makes): the
+// tiles themselves are the listing's rows.
 struct tile {
     char *name, *path;     // heap
     int count;             // entries in it, -1 until counted
@@ -43,13 +48,14 @@ struct recent_row {
     struct ulist_entry e;  // for the thumbnail lookup
 };
 
-// THE CACHE OF COUNTS: a folder's count as of its generation. A count is
-// good while SYS_FS_GENERATION_OF still says that number.
-struct counted { char *path; long long gen; int count; };
+// THE CACHE OF COUNTS: a folder's count as of its generation, counting
+// dotfiles or not. A count is good while SYS_FS_GENERATION_OF still says
+// that number and Show hidden still says what it said.
+struct counted { char *path; long long gen; int count, hidden; };
 
 static struct uui_sectionpage g_page;
-static struct tile *g_tiles, *g_pend;          // shown; kept aside by the filter
-static int g_ntiles, g_tiles_cap, g_npend, g_pend_cap;
+static struct tile *g_tiles;
+static int g_ntiles, g_tiles_cap;
 static struct recent_row g_rows[HOME_RECENT];
 static int g_nrows;
 static struct counted *g_cache;
@@ -67,31 +73,22 @@ static struct count_job *g_done;   // handed back, under g_lock
 static int g_counting;             // a job is out
 
 int home_wanted(int pane, const char *dir) {
-    return g_single && pane == g_active && g_pane[pane].mode == UUI_FILEVIEW_ICONS &&
+    return g_opt.home_page && g_single && pane == g_active && g_pane[pane].mode == UUI_FILEVIEW_ICONS &&
            dir && !strcmp(dir, udir_home()) && !pane_filtering(pane);
 }
 
-int home_tile_count(void) { return g_ntiles; }
-
-static void tiles_free(struct tile *t, int *n) {
-    for (int i = 0; i < *n; i++) { free(t[i].name); free(t[i].path); }
-    *n = 0;
-}
-
-int home_keep(int pane, const struct ulist_entry *e) {
-    if (!e->is_dir || !home_wanted(pane, uui_fileview_dir(&g_pane[pane]))) return 0;
-    if (!UGROW(g_pend, g_pend_cap, g_npend + 1)) return 0;   // out of memory: it stays a cell
-    struct tile *t = &g_pend[g_npend];
-    t->name = strdup(e->name);
-    t->path = upath_join(udir_home(), e->name);
-    t->count = -1;
-    if (!t->name || !t->path) { free(t->name); free(t->path); return 0; }
-    g_npend++;
-    return 1;
+static void tiles_free(void) {
+    for (int i = 0; i < g_ntiles; i++) { free(g_tiles[i].name); free(g_tiles[i].path); }
+    g_ntiles = 0;
 }
 
 static int tile_cmp(const void *a, const void *b) {
-    return strcasecmp(((const struct tile *)a)->name, ((const struct tile *)b)->name);
+    return strcmp(((const struct tile *)a)->name, ((const struct tile *)b)->name);
+}
+
+static struct tile *tile_named(const char *name) {
+    struct tile key = { (char *)name, 0, 0 };
+    return g_ntiles ? bsearch(&key, g_tiles, (size_t)g_ntiles, sizeof *g_tiles, tile_cmp) : 0;
 }
 
 static struct counted *cached(const char *path) {
@@ -162,7 +159,7 @@ static void count_start(void) {
 // A tile's count from the cache, when its folder has not changed since.
 static void tile_from_cache(struct tile *t) {
     const struct counted *c = cached(t->path);
-    t->count = c && c->gen == sys_fs_generation_of(t->path) ? c->count : -1;
+    t->count = c && c->hidden == g_opt.folder.hidden && c->gen == sys_fs_generation_of(t->path) ? c->count : -1;
 }
 
 int home_posted(void) {
@@ -179,11 +176,13 @@ int home_posted(void) {
         if (!c) continue;
         c->gen = j->gens[i];
         c->count = j->counts[i];
+        c->hidden = j->hidden;
         ulogf("files: home count %d %s\n", c->count, c->path);
     }
     // The job's own answer, cached or not (memory out): it stands even if
-    // the folder moved on during it -- the tick sees the newer generation.
-    for (int i = 0; i < g_ntiles; i++)
+    // the folder moved on during it -- the tick sees the newer generation --
+    // unless Show hidden changed under it, when the tiles wait for a recount.
+    for (int i = 0; i < g_ntiles && j->hidden == g_opt.folder.hidden; i++)
         for (int k = 0; k < j->n; k++)
             if (!strcmp(j->paths[k], g_tiles[i].path)) g_tiles[i].count = j->counts[k];
     job_free(j);
@@ -252,12 +251,14 @@ static void rows_load(void) {
 // --- the page's callbacks --------------------------------------------------------
 
 static void page_text(void *ctx, int sec, int item, int field, char *out, int cap) {
-    (void)ctx;
     out[0] = '\0';
-    if (sec == SEC_FOLDERS && item < g_ntiles) {
-        const struct tile *t = &g_tiles[item];
-        if (field == 0) strlcpy(out, t->name, (size_t)cap);
-        else if (t->count == 0) strlcpy(out, "Empty", (size_t)cap);
+    if (sec == SEC_FOLDERS) {
+        const struct ulist_entry *e = uui_fileview_tile_entry(&g_pane[(int)(intptr_t)ctx], item);
+        if (!e) return;
+        if (field == 0) { strlcpy(out, e->name, (size_t)cap); return; }
+        const struct tile *t = tile_named(e->name);
+        if (!t) return;
+        if (t->count == 0) strlcpy(out, "Empty", (size_t)cap);
         else if (t->count > 0) snprintf(out, (size_t)cap, "%d item%s", t->count, t->count == 1 ? "" : "s");
     } else if (sec == SEC_RECENT && item < g_nrows) {
         const struct recent_row *r = &g_rows[item];
@@ -267,9 +268,10 @@ static void page_text(void *ctx, int sec, int item, int field, char *out, int ca
 }
 
 static const char *page_icon(void *ctx, int sec, int item) {
-    (void)ctx;
-    if (sec == SEC_FOLDERS && item < g_ntiles) {
-        int d = udir_of(g_tiles[item].path);
+    if (sec == SEC_FOLDERS) {
+        const struct ulist_entry *e = uui_fileview_tile_entry(&g_pane[(int)(intptr_t)ctx], item);
+        const struct tile *t = e ? tile_named(e->name) : 0;
+        int d = t ? udir_of(t->path) : -1;
         return d >= 0 ? udir_icon((enum udir)d) : "folder";
     }
     if (sec == SEC_RECENT && item < g_nrows) return ufiletype_icon(g_rows[item].e.name, 0);
@@ -281,21 +283,20 @@ static const struct uimg *page_thumb(void *ctx, int sec, int item, int px) {
     return pane_thumb(ctx, g_rows[item].dir, &g_rows[item].e, px);
 }
 
+// A recent row's file (a tile opens as its row does, never through here).
 static char *page_path(void *ctx, int sec, int item, int *is_dir) {
     (void)ctx;
-    *is_dir = sec == SEC_FOLDERS;
-    if (sec == SEC_FOLDERS && item < g_ntiles) return strdup(g_tiles[item].path);
+    *is_dir = 0;
     if (sec == SEC_RECENT && item < g_nrows) return strdup(g_rows[item].path);
     return 0;
 }
 
-// The listing ended (uui_fileview's on_listed): the folders kept aside
-// become the tiles, and the page goes on or off the pane.
+// The listing ended (uui_fileview's on_listed): the page goes on or off the
+// pane, and its folder rows' counts come from the cache or the worker.
 void home_listed(int pane) {
     struct uui_fileview *fv = &g_pane[pane];
     if (!home_wanted(pane, uui_fileview_dir(fv))) {
         if (fv->head == &g_page) fv->head = 0;
-        tiles_free(g_pend, &g_npend);
         return;
     }
     if (!g_page.text) {
@@ -306,35 +307,37 @@ void home_listed(int pane) {
         g_page.path = page_path;
         g_page.title = "Home";
         g_page.tail_caption = "Files";
+        g_page.tail_empty = "No files directly in your home folder.";
     }
     int was = fv->head == &g_page;
-    // The selected tile, by name: the tiles are made anew.
-    char *keep = was && g_page.sel_sec == SEC_FOLDERS && g_page.sel_item >= 0 && g_page.sel_item < g_ntiles
-                     ? strdup(g_tiles[g_page.sel_item].name) : 0;
-    tiles_free(g_tiles, &g_ntiles);
-    struct tile *t = g_tiles;
-    int cap = g_tiles_cap;
-    g_tiles = g_pend; g_tiles_cap = g_pend_cap; g_ntiles = g_npend;
-    g_pend = t; g_pend_cap = cap; g_npend = 0;
-    if (g_ntiles > 1) qsort(g_tiles, (size_t)g_ntiles, sizeof *g_tiles, tile_cmp);
-    for (int i = 0; i < g_ntiles; i++) tile_from_cache(&g_tiles[i]);
-    rows_load();
     if (!was) uui_sectionpage_reset(&g_page);
     g_page.note = udir_home();
     g_page.nsec = 2;
-    g_page.sec[SEC_FOLDERS] = (struct uui_section_def){ UUI_SECTION_TILES, "Folders", g_ntiles };
-    g_page.sec[SEC_RECENT] = (struct uui_section_def){ UUI_SECTION_ROWS, "Recent files", g_nrows };
-    g_page.tail_empty = "No files directly in your home folder.";
-    g_page.tail_empty_on = uui_fileview_count(fv) == 0;
+    g_page.sec[SEC_FOLDERS] = (struct uui_section_def){ UUI_SECTION_TILES, "Folders", 0, 1 };
+    g_page.sec[SEC_RECENT] = (struct uui_section_def){ UUI_SECTION_ROWS, "Recent files", 0, 0 };
     g_page.ctx = (void *)(intptr_t)pane;
-    if (keep) {
-        for (int i = 0; i < g_ntiles; i++)
-            if (!strcmp(g_tiles[i].name, keep)) uui_sectionpage_select(&g_page, SEC_FOLDERS, i);
-        free(keep);
-    }
-    if (g_page.sel_sec >= 0 && !uui_sectionpage_has_sel(&g_page)) g_page.sel_sec = g_page.sel_item = -1;
     fv->head = &g_page;
     g_pane[!pane].head = g_pane[!pane].head == &g_page ? 0 : g_pane[!pane].head;
+    int n = uui_fileview_head_layout(fv);
+    tiles_free();
+    if (UGROW(g_tiles, g_tiles_cap, n)) {
+        for (int i = 0; i < n; i++) {
+            const struct ulist_entry *e = uui_fileview_tile_entry(fv, i);
+            struct tile *t = &g_tiles[g_ntiles];
+            t->name = e ? strdup(e->name) : 0;
+            t->path = e ? upath_join(udir_home(), e->name) : 0;
+            if (!t->name || !t->path) { free(t->name); free(t->path); continue; }
+            tile_from_cache(t);
+            g_ntiles++;
+        }
+    } else {
+        ulogf("files: out of memory for the home folder's %d folders\n", n);
+    }
+    if (g_ntiles > 1) qsort(g_tiles, (size_t)g_ntiles, sizeof *g_tiles, tile_cmp);
+    rows_load();
+    g_page.sec[SEC_RECENT].count = g_nrows;
+    if (g_page.sel_sec >= 0 && !uui_sectionpage_has_sel(&g_page)) g_page.sel_sec = g_page.sel_item = -1;
+    g_page.tail_empty_on = uui_fileview_count(fv) == n;   // folders only: no files under the page
     count_start();
 }
 
@@ -351,11 +354,16 @@ void home_sync(void) {
 // counts (-1 pending) and rects in the window, the recent rows, the selection.
 void home_log(void) {
     struct uui_fileview *fv = active();
-    int on = fv->head == &g_page, hx = 0, hy = 0, hw = 0;
+    int on = fv->head == &g_page, hx = 0, hy = 0, hw = 0, nt = on ? uui_fileview_tiles(fv, 0) : 0;
     if (on) uui_fileview_head_origin(fv, &hx, &hy, &hw);
-    uapp_logf_layout("files: layout home %d %d %d %d %d\n", on, on ? g_ntiles : 0, on ? g_nrows : 0,
-                     on && uui_sectionpage_has_sel(&g_page) && fv->table.selected < 0 && !fv->mark_count
-                         ? uui_sectionpage_flat(&g_page, g_page.sel_sec, g_page.sel_item) : -1,
+    // The page's selection as one flat index: a tile's (its row selected), or
+    // a recent row's (the page's own, with no row selected or marked).
+    int tile = on ? uui_fileview_tile_of(fv, fv->table.selected) : -1;
+    int sel = tile >= 0 ? tile
+              : on && uui_sectionpage_has_sel(&g_page) && g_page.sel_sec != SEC_FOLDERS &&
+                fv->table.selected < 0 && !fv->mark_count
+                  ? uui_sectionpage_flat(&g_page, g_page.sel_sec, g_page.sel_item) : -1;
+    uapp_logf_layout("files: layout home %d %d %d %d %d\n", on, nt, on ? g_nrows : 0, sel,
                      on ? uui_sectionpage_height(&g_page, hw) : 0);
     if (!on) return;
     for (int k = 0; k < 2; k++)
@@ -363,8 +371,9 @@ void home_log(void) {
             int x, y, w, h;
             char name[ULIST_NAME_MAX];
             if (!uui_sectionpage_item_rect(&g_page, hw, k, i, &x, &y, &w, &h)) continue;
-            page_text(0, k, i, 0, name, sizeof name);
+            page_text(g_page.ctx, k, i, 0, name, sizeof name);
+            const struct tile *t = k ? 0 : tile_named(name);
             uapp_logf_layout("files: layout home%s %d %d %d %d %d %d %s\n", k ? "row" : "tile", i,
-                             hx + x, hy + y, w, h, k ? 0 : g_tiles[i].count, name);
+                             hx + x, hy + y, w, h, t ? t->count : -1, name);
         }
 }

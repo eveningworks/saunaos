@@ -39,6 +39,19 @@ struct uui_section_def {
     int kind;                 // enum uui_section_kind
     const char *caption;      // the caller's; "Folders"
     int count;                // items in it; a section of none takes no room
+    // ITS ITEMS ARE SOMEONE ELSE'S: a uui_fileview's folder rows laid out as
+    // tiles. Their selection, marks and hover are the owner's, drawn from
+    // the `lit` answer to uui_sectionpage_draw() and never from the page's
+    // own sel/hov; the owner keeps `count` and the page's sel in step.
+    int external;
+};
+
+// What lights an external item (uui_sectionpage_draw()'s `lit`).
+enum {
+    UUI_SECTIONPAGE_LIT_SEL   = 1,   // selected or marked: the soft fill and edge
+    UUI_SECTIONPAGE_LIT_FOCUS = 2,   // ...and the keyboard's: the edge in the full accent
+    UUI_SECTIONPAGE_LIT_HOVER = 4,
+    UUI_SECTIONPAGE_LIT_FADED = 8,   // a staged cut: the art washed halfway out
 };
 
 struct uimg;
@@ -48,8 +61,8 @@ struct uui_sectionpage {
     struct uui_section_def sec[UUI_SECTIONPAGE_MAX];
     int nsec;
     // What follows the page (the listing): its caption, and the muted line
-    // drawn under it instead when `tail_empty_on` -- "No files directly in
-    // your home folder." NULL: no caption.
+    // drawn under it instead when `tail_empty_on` -- "Files kept directly in
+    // ... show here". NULL: no caption.
     const char *tail_caption, *tail_empty;
     int tail_empty_on;
 
@@ -87,11 +100,18 @@ int  uui_sectionpage_item_rect(const struct uui_sectionpage *p, int w, int sec, 
 int  uui_sectionpage_item_at(const struct uui_sectionpage *p, int w, int x, int y, int *sec, int *item);
 // Tile columns at `w` (the arrows' Up and Down step by it).
 int  uui_sectionpage_tile_cols(const struct uui_sectionpage *p, int w);
+// A tile's name line, where an in-place rename's field goes; 0 when
+// (sec, item) is no tile.
+int  uui_sectionpage_label_rect(const struct uui_sectionpage *p, int w, int sec, int item,
+                                int *x, int *y, int *lw, int *lh);
 
 // Paint at (x, y), `w` wide, over `bg`. `sel_live` 0 draws no selection
 // (the listing has it); `focused` gives the selected item the focus edge.
+// `lit` (NULL: none) answers UUI_SECTIONPAGE_LIT_* for an EXTERNAL section's
+// item, with `lit_ctx`.
 void uui_sectionpage_draw(struct ugfx_surface *s, const struct uui_sectionpage *p, int x, int y, int w,
-                          uint32_t bg, int sel_live, int focused);
+                          uint32_t bg, int sel_live, int focused,
+                          int (*lit)(const void *lit_ctx, int sec, int item), const void *lit_ctx);
 // Everything an item's lighting changes, page-relative: its rect, and for a
 // row the hairlines above and below it, which a lit row hides.
 int  uui_sectionpage_paint_rect(const struct uui_sectionpage *p, int w, int sec, int item,

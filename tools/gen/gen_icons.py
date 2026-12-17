@@ -1196,13 +1196,8 @@ def icon_tray_network_off():
     return im
 
 
-# The five file verbs. Copy/Move are a PAIR and read as one: two sheets
-# for copy, one sheet plus an arrow for move -- which is what Explorer's
-# ribbon and every commander's F5/F6 have always drawn.
-
-
-def _sheet(d, x, y, w, h):
-    d.rectangle([x, y, x + w, y + h], outline=TB_INK, width=4)
+# The file verbs drawn with the old square pen; Move is the outline set's
+# now (a folder with an arrow into it), beside the outline Copy.
 
 
 def _folder_outline(d, x, y, w, h):
@@ -1214,15 +1209,21 @@ def _folder_outline(d, x, y, w, h):
     d.rectangle([x, y, x + tab_w, y + tab_h + 2], fill=TB_INK)
 
 
+def _pen_folder(p, x, y, w, h, tab=7):
+    # A folder in the outline set's pen: the tab's step along the top, four
+    # rounded corners.
+    p.line((x + 2, y), (x + tab, y), (x + tab + 2, y + 2), (x + w - 2, y + 2))
+    p.arc(x + w - 2, y + 4, 2, 270, 360, 6); p.line((x + w, y + 4), (x + w, y + h - 2))
+    p.arc(x + w - 2, y + h - 2, 2, 0, 90, 6); p.line((x + w - 2, y + h), (x + 2, y + h))
+    p.arc(x + 2, y + h - 2, 2, 90, 180, 6); p.line((x, y + h - 2), (x, y + 2)); p.arc(x + 2, y + 2, 2, 180, 270, 6)
+
+
 def icon_tb_move():
-    # A sheet leaving through the right edge: the arrow starts INSIDE
-    # the sheet and crosses its border, which is what says "this one
-    # goes there" rather than "a sheet, and separately an arrow".
-    im, d = _tb()
-    _sheet(d, 6, 8, 30, 44)
-    d.rectangle([20, 27, 46, 35], fill=TB_INK)
-    d.polygon([(60, 31), (44, 17), (44, 45)], fill=TB_INK)
-    return im
+    # A folder with an arrow into it -- Windows 11's Move to (Fluent's
+    # FolderArrowRight).
+    p = _Pen(); _pen_folder(p, 2.5, 4.5, 19, 15)
+    p.line((7, 13), (17, 13)); p.line((13.8, 9.8), (17, 13), (13.8, 16.2))
+    return p.done()
 
 
 def icon_tb_mkdir():
