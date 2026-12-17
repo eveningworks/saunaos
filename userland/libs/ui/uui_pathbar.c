@@ -343,7 +343,7 @@ static void op_draw(struct ugfx_surface *s, const void *w) {
     // into when clicked (and the search box beside it) match.
     uint32_t bg = UTHEME_WHITE, fg = UTHEME_TEXT;
     if (p->capsule) {
-        bg = ugfx_blend(UTHEME_PANEL_BG, UTHEME_TEXT, 14);
+        bg = uui_pathbar_capsule_bg();
         uui_fill_round_rect(s, p->x, p->y, p->w, p->h, UUI_CAPSULE, bg);
     } else {
         uui_control_frame(s, p->x, p->y, p->w, p->h, bg, UTHEME_BORDER);
@@ -483,6 +483,8 @@ static int op_hit(const void *w, int cx, int cy) {
     return uui_hit(p->x, p->y, p->w, p->h, cx, cy);
 }
 
+uint32_t uui_pathbar_capsule_bg(void) { return ugfx_blend(UTHEME_PANEL_BG, UTHEME_TEXT, 14); }
+
 static void op_describe(const void *w, const struct uui_describe *d) {
     const struct uui_pathbar *p = w;
     struct lay l;
@@ -491,6 +493,7 @@ static void op_describe(const void *w, const struct uui_describe *d) {
         uui_describe_rect_i(d, "seg", l.seg[i], l.x[i], p->y + 2, l.w[i], p->h - 4);
     uui_describe_int(d, "editing", p->editing);
     uui_describe_int(d, "note", l.note);
+    uui_describe_int(d, "chips", l.n);
 }
 
 // The inner field's, for the shared edit menu (ui/uui_widget.h).

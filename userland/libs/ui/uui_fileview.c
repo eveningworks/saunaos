@@ -2377,6 +2377,9 @@ static int fv_ops_hit(const void *w, int cx, int cy) {
 static int fv_ops_key(void *w, int key, unsigned mods) {
     // ALT+ANYTHING IS THE APP'S -- Alt+Left is Back, not a step left.
     if (mods & KEY_MOD_ALT) return 0;
+    // NOR IS CTRL+H, which arrives as Backspace's code with Ctrl (api/keyboard.h):
+    // Show hidden files in the File Manager and the chooser, never Up.
+    if (key == '\b' && (mods & KEY_MOD_CTRL)) return 0;
     return uui_fileview_key((struct uui_fileview *)w, key);
 }
 

@@ -146,27 +146,23 @@ static int is_other_mount(const char *path) {
 
 // A volume's note and meter, from its place row.
 static void head_device(struct uui_tree_node *nd, const struct uui_place *r, int i) {
-    uui_places_short_note(r, g_tree_note[i], sizeof g_tree_note[i]);
-    nd->note = g_tree_note[i][0] ? g_tree_note[i] : 0;
-    nd->meter_on = r->total != 0 && !r->readonly;   // a bar where there is room to fill
-    nd->meter_pm = r->total ? (int)((r->used > r->total ? r->total : r->used)
-                                    * 1000 / r->total) : 0;
-    nd->meter_color = uui_places_bar_colour(r);
+    struct uui_tree_node t;
+    uui_places_tree_node(r, &t, g_tree_note[i], sizeof g_tree_note[i]);
+    nd->note = t.note;
+    nd->meter_on = t.meter_on;
+    nd->meter_pm = t.meter_pm;
+    nd->meter_color = t.meter_color;
+}
+
+// The system's own drives are listed only with Options' "Show system drives".
+static int hidden_drive(const struct uui_place *r) {
+    return !g_opt.sys_drives && uui_places_system_drive(r);
 }
 
 // The fixed head of the node array. Labels and icons point into
 // g_places, which outlives the widget; paths are copied so every node
 // answers the same way. Volumes are lazy roots only with the folder
 // tree on -- off, they are plain rows and nothing opens.
-// THE SYSTEM'S OWN DRIVES -- the device filesystem and the RAM-backed ones
-// (Temporary) -- are not where a person keeps files: listed only with
-// Options' "Show system drives", as Explorer hides its system partitions.
-static int hidden_drive(const struct uui_place *r) {
-    if (!r->device || g_opt.sys_drives || r->removable || r->image || r->remote) return 0;
-    if (!strcmp(r->path, "/")) return 0;
-    return !strcmp(r->path, "/dev") || !r->persistent;
-}
-
 static int tree_build_head(void) {
     int n = 0;
     // Every place, three headings, the trailing Network and its Add row.

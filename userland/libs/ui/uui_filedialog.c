@@ -1,5 +1,6 @@
 // See ui/uui_filedialog.h for the design writeup (what this is, why it
-// is a window, and why Places rather than a tree).
+// is a window, why it is in the File Manager's shape, and why Places
+// rather than a tree).
 #include "net/unetmount.h"
 #include "ui/uui_filedialog.h"
 
@@ -20,33 +21,52 @@
 #include <errno.h>
 #include <stdlib.h>
 #include "base/udirs.h"
+#include "ui/uui_primitives.h"
+#include "media/icon_cache.h"
+#include "keyboard.h"
 
 // Widget ids, which are also the toolbar/button codes. One space: the
 // window has one on_widget and one switch.
 enum {
-    ID_BAR = 1, ID_PLACES, ID_VIEW, ID_NAME, ID_TYPE, ID_OK, ID_CANCEL, ID_PATH,
-    ID_CTX, ID_ASK, ID_UNDO,
+    ID_NAV = 1, ID_PLACES, ID_VIEW, ID_NAME, ID_TYPE, ID_OK, ID_CANCEL, ID_PATH,
+    ID_CTX, ID_ASK, ID_UNDO, ID_TOOLS, ID_SEARCH,
     CMD_UP = 20, CMD_REFRESH, CMD_DETAILS, CMD_ICONS, CMD_BACK, CMD_FORWARD,
-    CMD_NEW_FOLDER, CMD_RENAME, CMD_DELETE, CMD_OPEN,
+    CMD_NEW_FOLDER, CMD_RENAME, CMD_DELETE, CMD_OPEN, CMD_SEARCH, CMD_HIDDEN,
     ASK_DELETE, ASK_CANCEL,
 };
 
 // Where each widget sits in the focus ring. NAMED, because a focus ring
 // is addressed by index and a bare 2 in a press handler is the "named by
 // its position in the array" bug this tree keeps finding.
-enum { FOCUS_BAR, FOCUS_PATH, FOCUS_PLACES, FOCUS_VIEW, FOCUS_NAME, FOCUS_TYPE, FOCUS_COUNT };
+enum { FOCUS_NAV, FOCUS_PATH, FOCUS_SEARCH, FOCUS_TOOLS, FOCUS_PLACES, FOCUS_VIEW, FOCUS_NAME,
+       FOCUS_TYPE, FOCUS_COUNT };
 
-static const struct uui_toolbar_item g_tools[] = {
-    { "tb-back",    "Back (Alt+Left)",     CMD_BACK, 0, 0, 0, 0 },
-    { "tb-forward", "Forward (Alt+Right)", CMD_FORWARD, 0, 0, 0, 0 },
-    { "tb-up",      "Up",      CMD_UP, 0, 0, 0, 0 },
-    { "tb-refresh", "Refresh", CMD_REFRESH, 0, 0, 0, 0 },
-    UUI_TOOLBAR_SEP,
-    { UUI_VI_NEW_FOLDER, "New folder (Ctrl+Shift+N)", CMD_NEW_FOLDER, "New folder", 0, 0,
+// ...and in the window's widget array, which is also the drawing order:
+// the overlays (the right-click menu, the question) come last.
+enum { W_NAV, W_PATH, W_SEARCH, W_TOOLS, W_PLACES, W_VIEW, W_NOTE, W_UNDO, W_NAMELABEL, W_NAME,
+       W_TYPELABEL, W_TYPE, W_OK, W_CANCEL, W_MENU, W_ASK, W_COUNT };
+
+// THE ONE BAR, the File Manager's (docs/decisions/gui-desktop.md): Back
+// and Forward, the breadcrumb, then search, New folder where a folder is
+// made to save into, and the grid | list switch. Up is Backspace and
+// Alt+Up, Refresh F5 and the right-click menu, as there.
+static const struct uui_toolbar_item g_nav_items[] = {
+    { "tb-back",    "Back (Alt+Left)",     CMD_BACK,    0, 0, 0, UTHEME_ACT_NAV },
+    { "tb-forward", "Forward (Alt+Right)", CMD_FORWARD, 0, 0, 0, UTHEME_ACT_NAV },
+};
+static const struct uui_toolbar_item g_tool_items[] = {
+    { "tb-find",    "Search (Ctrl+F)", CMD_SEARCH,  0, 0, "Ctrl+F", UTHEME_ACT_NAV },
+    { UUI_VI_NEW_FOLDER, "New folder (Ctrl+Shift+N)", CMD_NEW_FOLDER, 0, 0, "Ctrl+Shift+N",
       UUI_VT_NEW_FOLDER },
-    UUI_TOOLBAR_SEP,
-    { "tb-details", "Details", CMD_DETAILS, 0, 0, 0, 0 },
-    { "tb-icons",   "Icons",   CMD_ICONS, 0, 0, 0, 0 },
+    { "tb-icons",   "Icons",   CMD_ICONS,   0, UUI_TB_PILL, 0, 0 },
+    { "tb-details", "Details", CMD_DETAILS, 0, UUI_TB_PILL, 0, 0 },
+};
+// OPEN HAS NO NEW FOLDER BUTTON -- nothing is saved into one -- but keeps
+// its key and its right-click row.
+static const struct uui_toolbar_item g_tool_items_open[] = {
+    { "tb-find",    "Search (Ctrl+F)", CMD_SEARCH,  0, 0, "Ctrl+F", UTHEME_ACT_NAV },
+    { "tb-icons",   "Icons",   CMD_ICONS,   0, UUI_TB_PILL, 0, 0 },
+    { "tb-details", "Details", CMD_DETAILS, 0, UUI_TB_PILL, 0, 0 },
 };
 
 // THE ONE INSTANCE THE TOOLBAR'S FLAGS CALLBACK CAN SEE. `item_flags`
@@ -59,6 +79,7 @@ static unsigned tool_flags(int code) {
     if (!g_open) return 0;
     if (code == CMD_DETAILS) return g_open->view.mode == UUI_FILEVIEW_DETAILS ? UUI_MI_CHECKED : 0;
     if (code == CMD_ICONS)   return g_open->view.mode == UUI_FILEVIEW_ICONS   ? UUI_MI_CHECKED : 0;
+    if (code == CMD_SEARCH)  return g_open->searching ? UUI_MI_CHECKED : 0;
     if (code == CMD_BACK || code == CMD_FORWARD)
         return unavhist_can(&g_open->hist, code == CMD_BACK ? -1 : 1) ? 0 : UUI_MI_DISABLED;
     return 0;
@@ -76,6 +97,30 @@ static void add_place(struct uui_filedialog *fd, const char *label, const char *
     uui_places_add(&fd->places, label, icon, path);
 }
 
+// The column's rows from fd->places: the places, "Drives" over the
+// volumes a person keeps files on, "Network" over the shares -- the File
+// Manager's column without its folder tree (ui/uui_places.h).
+static void build_nodes(struct uui_filedialog *fd) {
+    const struct uui_places *p = &fd->places;
+    int n = 0, cap = (int)(sizeof fd->nodes / sizeof fd->nodes[0]);
+    for (int i = 0; i < p->count && n < cap; i++) {
+        const struct uui_place *r = &p->row[i];
+        if (r->device && uui_places_system_drive(r)) continue;
+        if ((i == p->places || i == p->network) && n + 1 < cap) {
+            fd->place_of[n] = -1;
+            fd->nodes[n] = (struct uui_tree_node){ .label = i == p->network ? "Network" : "Drives",
+                                                   .kind = UUI_TREE_HEADER, .id = n };
+            n++;
+        }
+        fd->place_of[n] = i;
+        uui_places_tree_node(r, &fd->nodes[n], fd->notes[i], sizeof fd->notes[i]);
+        fd->nodes[n].id = n;
+        n++;
+    }
+    fd->node_n = n;
+    uui_tree_set_nodes_keep(&fd->tree, fd->nodes, n);
+}
+
 static void build_places(struct uui_filedialog *fd) {
     uui_places_free(&fd->places);
     uui_places_init(&fd->places);
@@ -85,16 +130,25 @@ static void build_places(struct uui_filedialog *fd) {
     uui_places_add_pins(&fd->places, 0);   // the File Manager's Places, in its order
     add_place(fd, "Scratch", "folder", "/var/tmp");
     uui_places_refresh(&fd->places);
+    build_nodes(fd);
 }
 
-// The sidebar and the breadcrumb follow the LISTING, so browsing away
+// The column and the breadcrumb follow the LISTING, so browsing away
 // from a place clears its highlight rather than leaving it claiming to
 // be where you are.
 static void sync_places(struct uui_filedialog *fd) {
     const char *dir = uui_fileview_dir(&fd->view);
     uui_places_select_path(&fd->places, dir);
+    int node = -1;
+    for (int i = 0; i < fd->node_n && node < 0; i++)
+        if (fd->place_of[i] >= 0 && fd->place_of[i] == fd->places.selected) node = i;
+    if (node >= 0) uui_tree_select_id(&fd->tree, node);
+    else fd->tree.selected = -1;
     if (!uui_pathbar_is_editing(&fd->path)) uui_pathbar_set_path(&fd->path, dir);
 }
+
+// The search's words as applied to the listing; NULL or "" for none.
+static char *g_query;
 
 // **A DIRECTORY ALWAYS PASSES, WHATEVER THE ROW SAYS.** The contract is
 // in uui_filedialog.h and it has to be ENFORCED here rather than asked
@@ -109,6 +163,10 @@ static const struct uui_filedialog_filter *chosen_filter(const struct uui_filedi
 
 static int filter_gate(void *ctx, const char *dir, const struct ulist_entry *e) {
     struct uui_filedialog *fd = (struct uui_filedialog *)ctx;
+    // DOT-FILES ARE HIDDEN, folders too, as in every desktop's chooser --
+    // and a SEARCH narrows folders as well as files, GNOME's: only matches.
+    if (!fd->show_hidden && e->name[0] == '.') return 0;
+    if (g_query && g_query[0] && !uui_tree_text_matches(e->name, g_query)) return 0;
     if (e->is_dir) return 1;
     const struct uui_filedialog_filter *f = chosen_filter(fd);
     return (f && f->fn) ? f->fn(f->ctx, dir, e) : 1;
@@ -240,8 +298,8 @@ static void set_note(struct uui_filedialog *fd, const char *text, int can_undo) 
     if (text != fd->note_text) snprintf(fd->note_text, sizeof fd->note_text, "%s", text ? text : "");   // a line: cut is fine
     if (!can_undo) drop_undo(fd);
     fd->can_undo = can_undo;
-    fd->root_items[2].hidden = !fd->note_text[0];
-    fd->note_items[1].hidden = !can_undo;
+    fd->items[W_NOTE].hidden = !fd->note_text[0];
+    fd->items[W_UNDO].hidden = !fd->note_text[0] || !can_undo;
 }
 
 // The listing again, with `name` selected (and, for a file, in the field
@@ -391,7 +449,7 @@ static void ask_for_good(struct uui_filedialog *fd, int no_bin) {
              what(fd, n, sizeof n));
     fd->ask_rows[0] = fd->ask_line;
     fd->ask_rows[1] = 0;
-    uui_dialog_set_bounds(&fd->ask, 0, 0, fd->root.w, fd->root.h);
+    uui_dialog_set_bounds(&fd->ask, 0, 0, fd->cw, fd->ch);
     uui_dialog_open(&fd->ask, "Delete for good?", fd->ask_rows, 1, btns, 2, 0, ASK_CANCEL);
     uui_dialog_set_note(&fd->ask, no_bin ? "This place has no Recycle Bin." : 0);
 }
@@ -474,6 +532,7 @@ static unsigned ctx_flags(int code) {
     if (code == CMD_DELETE)
         return uui_fileview_selected_name(&g_open->view) || uui_fileview_mark_count(&g_open->view)
                ? 0 : UUI_MI_DISABLED;
+    if (code == CMD_HIDDEN) return g_open->show_hidden ? UUI_MI_CHECKED : 0;
     return 0;
 }
 
@@ -498,7 +557,11 @@ static void ctx_build(struct uui_filedialog *fd, int on_row) {
     }
     ctx_add(fd, (struct uui_menu_item)UUI_MENU_VERB("New folder", CMD_NEW_FOLDER, "Ctrl+Shift+N",
                                                     NEW_FOLDER));
-    if (!on_row) ctx_add(fd, (struct uui_menu_item)UUI_MENU_VERB("Refresh", CMD_REFRESH, 0, REFRESH));
+    if (!on_row) {
+        ctx_add(fd, (struct uui_menu_item)UUI_MENU_VERB("Refresh", CMD_REFRESH, "F5", REFRESH));
+        ctx_add(fd, (struct uui_menu_item)UUI_MENU_ICON("Show hidden files", CMD_HIDDEN, "Ctrl+H",
+                                                        "tb-hide", UTHEME_ACT_VIEW));
+    }
 }
 
 static int still_a_dir(void *ctx, const char *dir) {
@@ -523,6 +586,44 @@ static void go(struct uui_filedialog *fd, int delta) {
     }
 }
 
+// THE SEARCH FIELD STANDS IN THE PATH'S PLACE while it is up, as the File
+// Manager's does; its words narrow THIS folder's listing as they are typed
+// (a chooser's search is a filter: the folder is where the answer goes).
+static void apply_query(struct uui_filedialog *fd) {
+    const char *t = fd->searching ? uui_textbox_text(&fd->search) : "";
+    if (!strcmp(t, g_query ? g_query : "")) return;
+    free(g_query);
+    g_query = t[0] ? strdup(t) : 0;
+    uui_fileview_reload(&fd->view);
+}
+
+static void search_open(struct uui_filedialog *fd) {
+    if (!fd->searching) {
+        fd->searching = 1;
+        uui_textbox_init(&fd->search, "");
+        fd->search.frameless = fd->search.bare = 1;   // on_draw() paints its capsule
+        fd->search.placeholder = "Search this folder";
+    }
+    uui_pathbar_end_edit(&fd->path);
+    uui_focus_set(&fd->focus, FOCUS_SEARCH);
+    uui_textbox_set_active(&fd->name, 0);
+}
+
+static void search_close(struct uui_filedialog *fd) {
+    if (!fd->searching) return;
+    fd->searching = 0;
+    apply_query(fd);
+    uui_textbox_set_active(&fd->search, 0);
+    uui_focus_set(&fd->focus, FOCUS_VIEW);
+}
+
+static void toggle_hidden(struct uui_filedialog *fd) {
+    fd->show_hidden = !fd->show_hidden;
+    char *sel = uui_fileview_selected_name(&fd->view) ? strdup(uui_fileview_selected_name(&fd->view)) : 0;
+    relist(fd, sel);
+    free(sel);
+}
+
 static void run_command(struct uui_filedialog *fd, int code) {
     switch (code) {
     case CMD_BACK:    go(fd, -1); break;
@@ -541,19 +642,228 @@ static void run_command(struct uui_filedialog *fd, int code) {
         break;
     case CMD_DELETE:  delete_selected(fd, 0); break;
     case CMD_OPEN:    uui_fileview_activate(&fd->view); break;
+    case CMD_SEARCH:  if (fd->searching) search_close(fd); else search_open(fd); break;
+    case CMD_HIDDEN:  toggle_hidden(fd); break;
     default: break;
     }
 }
 
+static void on_key(struct uapp_window *w, int key, unsigned mods);
+
+// --- the layout --------------------------------------------------------
+//
+// THE FILE MANAGER'S SHAPE (fm_view.c's layout_all(), docs/decisions/
+// gui-toolkit.md): the one bar across the window on the plain ground, the
+// places column under it on the chrome grey, the listing beside it, then
+// the foot -- the name, the type, the buttons -- on the chrome grey too.
+// Placed by hand: the bar and the columns run to the window's edges, which
+// a box layout's margins cannot say. Every size from the font or ugfx_px().
+
+static int pad8(void) { return ugfx_px(8); }
+
+static void place(struct uui_filedialog *fd, int i, int x, int y, int w, int h) {
+    fd->items[i].ops->set_geometry(fd->items[i].widget, x, y, w > 0 ? w : 0, h > 0 ? h : 0);
+}
+
+static void natural(struct uui_filedialog *fd, int i, int *w, int *h) {
+    int nw = 0, nh = 0;
+    fd->items[i].ops->natural_size(fd->items[i].widget, &nw, &nh);
+    if (w) *w = nw;
+    if (h) *h = nh;
+}
+
+// The places column: wide enough for its labels and the drives' notes,
+// within a quarter of the window -- and never so narrow a name is a stub.
+static int side_width(struct uui_filedialog *fd, int cw) {
+    int nw = 0, note = 0;
+    uui_tree_natural_size(&fd->tree, &nw, 0);
+    for (int i = 0; i < fd->node_n; i++)
+        if (fd->nodes[i].note) {
+            int t = ugfx_text_width(fd->nodes[i].note);
+            if (t > note) note = t;
+        }
+    int w = nw + (note ? note + pad8() * 2 : 0);
+    int lo = ugfx_char_w() * 9, hi = cw / 4;
+    if (w > hi) w = hi;
+    if (w < lo) w = lo;
+    return w;
+}
+
+// The search capsule: the path's rect, the field inside it after the icon.
+static void search_rect(const struct uui_filedialog *fd, int *x, int *w) {
+    const struct uui_pathbar *p = &fd->path;
+    *x = p->x + p->h / 3 + ugfx_char_h() + ugfx_px(4);
+    *w = p->x + p->w - p->h / 3 - *x;
+}
+
+static void layout(struct uui_filedialog *fd, int cw, int ch) {
+    fd->cw = cw;
+    fd->ch = ch;
+    int pad = pad8();
+
+    // --- the one bar -----------------------------------------------------
+    int nw, nth, tw, tth, ph;
+    natural(fd, W_NAV, &nw, &nth);
+    natural(fd, W_TOOLS, &tw, &tth);
+    natural(fd, W_PATH, 0, &ph);
+    ph += ugfx_px(4);
+    int bh = (nth > ph ? nth : ph) + 2 * pad;
+    fd->bar_h = bh;
+    place(fd, W_NAV, pad, (bh - nth) / 2, nw, nth);
+    int rx = cw - tw - pad;
+    place(fd, W_TOOLS, rx, (bh - tth) / 2, tw, tth);
+    int px = pad + nw + pad / 2, pw = rx - pad - px;
+    place(fd, W_PATH, px, (bh - ph) / 2, pw, ph);
+    fd->items[W_PATH].hidden = fd->searching;
+    fd->items[W_SEARCH].hidden = !fd->searching;
+    int sx, sw;
+    search_rect(fd, &sx, &sw);
+    place(fd, W_SEARCH, sx, (bh - ph) / 2, sw, ph);
+
+    // --- the foot, from the bottom up -----------------------------------
+    int m = pad + ugfx_px(4), gap = pad;
+    int okw, okh, cnw, cnh, fh, th;
+    natural(fd, W_OK, &okw, &okh);
+    natural(fd, W_CANCEL, &cnw, &cnh);
+    if (cnw > okw) okw = cnw;   // one width, as a dialog's answers are
+    if (okh < cnh) okh = cnh;
+    okw += 2 * pad;
+    natural(fd, W_NAME, 0, &fh);
+    natural(fd, W_TYPE, 0, &th);
+    int types = !fd->items[W_TYPE].hidden;
+    int foot_h = m + fh + (types ? gap + th : 0) + gap + okh + m;
+    int fy = ch - foot_h;
+    fd->foot_y = fy;
+    // Both captions one width, so the two fields line up (a form layout).
+    int lw = ugfx_text_width("Files of type:") + ugfx_char_w();
+    int y = fy + m;
+    place(fd, W_NAMELABEL, m, y, lw, fh);
+    place(fd, W_NAME, m + lw, y, cw - 2 * m - lw, fh);
+    y += fh + gap;
+    if (types) {
+        place(fd, W_TYPELABEL, m, y, lw, th);
+        place(fd, W_TYPE, m + lw, y, cw - 2 * m - lw, th);
+        y += th + gap;
+    }
+    place(fd, W_CANCEL, cw - m - okw, y, okw, okh);
+    place(fd, W_OK, cw - m - okw - gap - okw, y, okw, okh);
+
+    // --- the places column and the listing between them -----------------
+    int side = side_width(fd, cw);
+    fd->side_w = side;
+    place(fd, W_PLACES, 0, bh, side, fy - bh);
+    int lx = side + 1;
+    // The strip under the listing -- what the last change did, and Undo.
+    int nh = 0;
+    if (!fd->items[W_NOTE].hidden) {
+        int uw, uh;
+        natural(fd, W_UNDO, &uw, &uh);
+        nh = uh + ugfx_px(8);
+        int ux = cw - pad - uw;
+        if (!fd->items[W_UNDO].hidden) place(fd, W_UNDO, ux, fy - nh + (nh - uh) / 2, uw, uh);
+        else ux = cw;
+        place(fd, W_NOTE, lx + pad, fy - nh, ux - pad - lx - pad, nh);
+    }
+    fd->note_h = nh;
+    place(fd, W_VIEW, lx, bh, cw - lx, fy - nh - bh);
+
+    uui_menubar_set_geometry(&fd->menu, 0, 0, 0, 0);
+    uui_menubar_set_bounds(&fd->menu, 0, 0, cw, ch);
+    uui_dialog_set_bounds(&fd->ask, 0, 0, cw, ch);
+}
+
+// The grounds the widgets are drawn over: the bar and the listing on the
+// plain ground, the column and the foot on the chrome grey, one hairline
+// between each; the search's capsule and its icon while it is up.
+static uint32_t bar_line(void)    { return ugfx_blend(UTHEME_PANEL_BG, UTHEME_TEXT, 16); }
+static uint32_t chrome_line(void) { return ugfx_blend(UTHEME_CHROME, ugfx_rgb(0, 0, 0), 34); }
+
+static void on_draw(struct uapp_window *w, struct uapp_draw *d) {
+    struct uui_filedialog *fd = (struct uui_filedialog *)uapp_window_state(w);
+    if (!fd) return;
+    struct ugfx_surface *s = d->surface;
+    layout(fd, s->w, s->h);
+    int cw = s->w, bh = fd->bar_h, fy = fd->foot_y;
+    ugfx_fill_rect(s, 0, 0, cw, bh, UTHEME_PANEL_BG);
+    ugfx_fill_rect(s, 0, bh - 1, cw, 1, bar_line());
+    ugfx_fill_rect(s, fd->side_w + 1, bh, cw - fd->side_w - 1, fy - bh, UTHEME_PANEL_BG);
+    ugfx_fill_rect(s, fd->side_w, bh, 1, fy - bh, chrome_line());
+    ugfx_fill_rect(s, 0, fy, cw, s->h - fy, UTHEME_CHROME);
+    ugfx_fill_rect(s, 0, fy, cw, 1, chrome_line());
+    if (fd->searching) {
+        const struct uui_pathbar *p = &fd->path;
+        uint32_t bg = uui_pathbar_capsule_bg();
+        if (fd->search.active) {
+            uui_fill_round_rect(s, p->x, p->y, p->w, p->h, UUI_CAPSULE, UTHEME_ACCENT);
+            uui_fill_round_rect(s, p->x + 2, p->y + 2, p->w - 4, p->h - 4, UUI_CAPSULE, bg);
+        } else {
+            uui_fill_round_rect(s, p->x, p->y, p->w, p->h, UUI_CAPSULE, bg);
+        }
+        fd->search.bg = bg;
+        const struct uimg *ico = icon_get("tb-find", ugfx_char_h());
+        if (ico)
+            ugfx_blit_tinted(s, p->x + p->h / 3, p->y + (p->h - ico->h) / 2, ico->w, ico->h, ico->px,
+                             ico->w, uui_state_bg(UTHEME_TEXT, UUI_STATE_DISABLED));
+    }
+}
+
+// EVERY CHANGE IS LAID OUT AT ONCE, not at the next paint: a note strip
+// shown, the search up, the type row -- the layout log reports a frame's
+// geometry, and a hit test before the paint would aim at the old rects.
+static void redraw(struct uapp_window *w) {
+    struct uui_filedialog *fd = (struct uui_filedialog *)uapp_window_state(w);
+    if (fd && fd->cw > 0) layout(fd, fd->cw, fd->ch);
+    uapp_window_redraw(w);
+}
+
 // --- the window's callbacks --------------------------------------------
+
+// Resized: laid out at the new size now, before the frame's report.
+static void on_resize(struct uapp_window *w, int width, int height) {
+    struct uui_filedialog *fd = (struct uui_filedialog *)uapp_window_state(w);
+    if (fd) layout(fd, width, height);
+    uapp_window_redraw(w);
+}
+
+// A press moved the focus to what was pressed: the router names the child,
+// not the container, so nothing else does this -- and typing after
+// clicking the list would otherwise go to the name field.
+static void focus_on(struct uui_filedialog *fd, int which) {
+    uui_focus_set(&fd->focus, which);
+    if (which != FOCUS_NAME) uui_textbox_set_active(&fd->name, 0);
+    if (which != FOCUS_SEARCH) uui_textbox_set_active(&fd->search, 0);
+}
+
+// A places row chosen (a click, or the arrows): list it. A pinned folder
+// deleted since the column was built leaves the listing where it was and
+// the column loses the row.
+static void goto_place(struct uui_filedialog *fd) {
+    int node = uui_tree_selected_id(&fd->tree);
+    int row = node >= 0 && node < fd->node_n ? fd->place_of[node] : -1;
+    if (row < 0 || row >= fd->places.count) return;
+    const char *to = fd->places.row[row].path;
+    if (!strcmp(to, uui_fileview_dir(&fd->view))) return;
+    char *dest = strdup(to), *was = strdup(uui_fileview_dir(&fd->view));
+    if (dest && !uui_fileview_set_dir(&fd->view, dest)) {
+        if (was) uui_fileview_set_dir(&fd->view, was);
+        build_places(fd);
+    }
+    free(dest);
+    free(was);
+    if (fd->mode != UUI_FILEDIALOG_SAVE) uui_textbox_set_text(&fd->name, "");
+    sync_places(fd);
+}
 
 static void on_widget(struct uapp_window *w, int id, int reason) {
     struct uui_filedialog *fd = (struct uui_filedialog *)uapp_window_state(w);
     if (!fd) return;
 
     switch (id) {
-    case ID_BAR:
-        run_command(fd, uui_toolbar_take_code(&fd->bar));
+    case ID_NAV:
+        run_command(fd, uui_toolbar_take_code(&fd->nav));
+        break;
+    case ID_TOOLS:
+        run_command(fd, uui_toolbar_take_code(&fd->tools));
         break;
     case ID_CTX: {
         int code = uui_menubar_take_code(&fd->menu);
@@ -570,34 +880,19 @@ static void on_widget(struct uapp_window *w, int id, int reason) {
         }
         break;
     }
-    case ID_PLACES: {
-        // TAKEN, never read off the selection: a hover reaches here too
-        // (motion goes to every widget), and only a click or Enter parks
-        // a path -- so a pointer resting over the list cannot re-list
-        // the directory and wipe the typed name.
-        char *to = uui_places_take(&fd->places);
-        if (to) {
-            // A pinned folder deleted since the list was built: the
-            // listing stays where it was and the list loses the row.
-            char *was = strdup(uui_fileview_dir(&fd->view));
-            if (!uui_fileview_set_dir(&fd->view, to)) {
-                if (was) uui_fileview_set_dir(&fd->view, was);
-                build_places(fd);
-            }
-            free(was);
-            free(to);
-            uui_textbox_set_text(&fd->name, "");
-            sync_places(fd);
-            uui_focus_set(&fd->focus, FOCUS_PLACES);
-        }
+    case ID_PLACES:
+        // NOT ON A HOVER OR THE WHEEL: motion reaches every widget, and a
+        // pointer resting over the column must not re-list the folder and
+        // wipe the typed name. A click and the arrows move the selection.
+        if (reason == UUI_REASON_PRESS) focus_on(fd, FOCUS_PLACES);
+        if (reason == UUI_REASON_RELEASE || reason == UUI_REASON_KEY) goto_place(fd);
         break;
-    }
     case ID_PATH: {
         // A segment, or a typed path (relative to the listing). One that
         // is not a folder leaves the field up, holding what was typed.
         if (reason == UUI_REASON_KEY) fd->swallow_key = 1;
         if (reason == UUI_REASON_PRESS && uui_pathbar_is_editing(&fd->path))
-            uui_focus_set(&fd->focus, FOCUS_PATH);
+            focus_on(fd, FOCUS_PATH);
         char *to = uui_pathbar_take(&fd->path);
         if (!to) break;
         struct sys_stat st;
@@ -612,32 +907,28 @@ static void on_widget(struct uapp_window *w, int id, int reason) {
             uui_fileview_set_dir(&fd->view, full);
             uui_pathbar_set_path(&fd->path, uui_fileview_dir(&fd->view));
             sync_places(fd);
-            uui_focus_set(&fd->focus, FOCUS_VIEW);
+            focus_on(fd, FOCUS_VIEW);
         }
         free(full);
         free(to);
         break;
     }
+    case ID_SEARCH:
+        if (reason == UUI_REASON_PRESS) focus_on(fd, FOCUS_SEARCH);
+        apply_query(fd);
+        break;
     case ID_VIEW:
-        // A PRESS MOVES THE FOCUS TO WHAT WAS PRESSED. The router names
-        // the child, not the container, so nothing else does this --
-        // and typing after clicking the list would otherwise go to the
-        // name field (ui/uui_dialog.h's note, reached from the other
-        // side).
-        if (reason == UUI_REASON_PRESS) {
-            uui_focus_set(&fd->focus, FOCUS_VIEW);
-            uui_textbox_set_active(&fd->name, 0);
-        }
+        if (reason == UUI_REASON_PRESS) focus_on(fd, FOCUS_VIEW);
         break;
     case ID_NAME:
-        if (reason == UUI_REASON_PRESS) uui_focus_set(&fd->focus, FOCUS_NAME);
+        if (reason == UUI_REASON_PRESS) focus_on(fd, FOCUS_NAME);
         break;
     case ID_TYPE:
         // THE LISTING FOLLOWS THE COMBO. Re-listed on every report the
         // widget makes rather than only on a release: a dropdown commits
         // from the keyboard too, and a chooser showing the wrong set
         // until the next click is worse than one that re-lists twice.
-        if (reason == UUI_REASON_PRESS) uui_focus_set(&fd->focus, FOCUS_TYPE);
+        if (reason == UUI_REASON_PRESS) focus_on(fd, FOCUS_TYPE);
         apply_filter(fd);
         if (fd->mode == UUI_FILEDIALOG_SAVE) retype_name(fd);
         break;
@@ -648,17 +939,35 @@ static void on_widget(struct uapp_window *w, int id, int reason) {
     // NOT FOR A KEY: the toolkit reports a key the listing took BEFORE
     // on_key hears it, and on_key must still see that the field had it.
     if (reason != UUI_REASON_KEY) fd->was_renaming = uui_fileview_renaming(&fd->view);
-    uapp_window_redraw(w);
+    redraw(w);
 }
 
-// OK and Cancel.
+// OK (a click, or Enter through the window's default_button) and Cancel.
 static void on_action(struct uapp_window *w, int code) {
     struct uui_filedialog *fd = (struct uui_filedialog *)uapp_window_state(w);
     if (!fd) return;
-    if (code == ID_OK && commit(fd)) return;
+    if (code == ID_OK) {
+        // AN ENTER THAT WAS SOMEBODY ELSE'S reaches here too: the open
+        // menu's (its row runs), the in-place rename's (it ended the name,
+        // and answers nothing), the question's, and the search field's
+        // (the listing takes the keyboard, the first match selected).
+        if (uui_menubar_is_open(&fd->menu)) { on_key(w, '\n', 0); return; }
+        int was = fd->was_renaming;
+        rename_poll(fd);
+        fd->was_renaming = uui_fileview_renaming(&fd->view);
+        if (was || fd->was_renaming || uui_dialog_is_open(&fd->ask)) { redraw(w); return; }
+        if (fd->searching && fd->focus.current == FOCUS_SEARCH) {
+            focus_on(fd, FOCUS_VIEW);
+            if (!uui_fileview_selected_name(&fd->view) && uui_fileview_row_count(&fd->view) > 0)
+                uui_fileview_key(&fd->view, KEY_HOME);
+            redraw(w);
+            return;
+        }
+        if (commit(fd)) return;
+    }
     if (code == ID_CANCEL) { finish(fd, 0); return; }
     if (code == ID_UNDO) undo_delete(fd);
-    uapp_window_redraw(w);
+    redraw(w);
 }
 
 static void on_key(struct uapp_window *w, int key, unsigned mods) {
@@ -675,7 +984,7 @@ static void on_key(struct uapp_window *w, int key, unsigned mods) {
             uui_focus_set(&fd->focus, FOCUS_VIEW);
             if (code > 0) run_command(fd, code);
         }
-        uapp_window_redraw(w);
+        redraw(w);
         return;
     }
     // THE NAME BEING EDITED IN THE LISTING had this key: its Enter kept
@@ -685,35 +994,51 @@ static void on_key(struct uapp_window *w, int key, unsigned mods) {
     rename_poll(fd);
     fd->was_renaming = uui_fileview_renaming(&fd->view);
     if (was || uui_dialog_is_open(&fd->ask)) {
-        uapp_window_redraw(w);
+        redraw(w);
         return;
     }
     if ((mods & KEY_MOD_ALT) && (key == KEY_ARROW_LEFT || key == KEY_ARROW_RIGHT)) {
         go(fd, key == KEY_ARROW_LEFT ? -1 : 1);
-        uapp_window_redraw(w);
+        redraw(w);
+        return;
+    }
+    if ((mods & KEY_MOD_ALT) && key == KEY_ARROW_UP) {
+        run_command(fd, CMD_UP);
+        redraw(w);
         return;
     }
     if (key == 0x0E && (mods & KEY_MOD_CTRL) && (mods & KEY_MOD_SHIFT)) {   // Ctrl+Shift+N
         new_folder(fd);
-        uapp_window_redraw(w);
+        redraw(w);
+        return;
+    }
+    // Ctrl+F searches, Ctrl+H shows the dot-files (Backspace's code with
+    // Ctrl, api/keyboard.h), F5 lists again -- the File Manager's keys.
+    if ((mods & KEY_MOD_CTRL) && (key == 0x06 || key == 0x08)) {
+        run_command(fd, key == 0x06 ? CMD_SEARCH : CMD_HIDDEN);
+        redraw(w);
+        return;
+    }
+    if (key == KEY_F5) {
+        run_command(fd, CMD_REFRESH);
+        redraw(w);
         return;
     }
     // F2 and Del are the LISTING's: in the name field, Del deletes text.
     if (fd->focus.current == FOCUS_VIEW && (key == KEY_F2 || key == KEY_DELETE)) {
         if (key == KEY_F2) run_command(fd, CMD_RENAME);
         else delete_selected(fd, (mods & KEY_MOD_SHIFT) != 0);
-        uapp_window_redraw(w);
+        redraw(w);
         return;
     }
-    // ESCAPE CANCELS AND RETURN COMMITS, in a dialog, on every system
-    // there is. Both are read here rather than by a widget because
-    // neither belongs to one: they are the dialog's own two answers.
-    // ...unless the breadcrumb was being typed in: its Enter went there
-    // and its Esc closed the field, and neither is the dialog's answer.
-    if (fd->swallow_key) { fd->swallow_key = 0; uapp_window_redraw(w); return; }
+    // ESCAPE CANCELS, in a dialog, on every system there is (Enter, the
+    // other answer, is the window's default_button) -- unless the
+    // breadcrumb was being typed in, whose Esc closed the field, or a
+    // search is up, which Esc ends first (GNOME's).
+    if (fd->swallow_key) { fd->swallow_key = 0; redraw(w); return; }
+    if (key == 0x1B && fd->searching) { search_close(fd); redraw(w); return; }
     if (key == 0x1B) { finish(fd, 0); return; }
-    if (key == '\n' || key == '\r') { if (commit(fd)) return; }
-    uapp_window_redraw(w);
+    redraw(w);
 }
 
 // THE PRESS MOVES THE SELECTION FIRST, Explorer's rule: a menu acting
@@ -730,7 +1055,7 @@ static void on_button(struct uapp_window *w, int x, int y, unsigned buttons, int
         if (!uui_dialog_is_open(&fd->ask) && !uui_menubar_is_open(&fd->menu) &&
             !uui_fileview_renaming(&fd->view))
             go(fd, (buttons & WIN_MOUSE_BTN_SIDE) ? -1 : 1);
-        uapp_window_redraw(w);
+        redraw(w);
         return;
     }
     if (!up && !(buttons & 0x2)) return;
@@ -746,7 +1071,7 @@ static void on_button(struct uapp_window *w, int x, int y, unsigned buttons, int
             uui_focus_set(&fd->focus, FOCUS_VIEW);
             uui_textbox_set_active(&fd->name, 0);
         }
-        uapp_window_redraw(w);
+        redraw(w);
         return;
     }
     if (!fd->menu_armed) return;
@@ -762,10 +1087,10 @@ static void on_button(struct uapp_window *w, int x, int y, unsigned buttons, int
                  fd->menu_rows[i].label ? fd->menu_rows[i].label : "-");
     }
     ulogf("filedialog: ctxmenu rows %s\n", rows);
-    uui_menubar_set_bounds(&fd->menu, 0, 0, fd->root.w, fd->root.h);
+    uui_menubar_set_bounds(&fd->menu, 0, 0, fd->cw, fd->ch);
     uui_menubar_open_at(&fd->menu, fd->menu_rows, fd->menu_count, x, y);
     uui_focus_set(&fd->focus, -1);   // parked: on_key gives the menu its keys
-    uapp_window_redraw(w);
+    redraw(w);
 }
 
 // WHAT THE WIDGET WALK CANNOT SAY: which directory is listed and which
@@ -798,6 +1123,32 @@ static void log_layout(struct uapp_window *w) {
     if (fd->filter_count)
         uapp_logf_layout("filedialog: layout type.selected %d\n",
                          uui_dropdown_selected(&fd->type));
+    // The one bar's ground and its buttons by name, the view's mode, the
+    // search and the dot-files' state, and each places row with its path,
+    // so a test aims at "the row for /x" and "the New folder button".
+    uapp_logf_layout("filedialog: layout onebar 0 0 %d %d\n", fd->cw, fd->bar_h);
+    static const char *const tool_name[] = { [CMD_SEARCH] = "search", [CMD_NEW_FOLDER] = "mkdir",
+                                             [CMD_ICONS] = "grid", [CMD_DETAILS] = "list" };
+    int x, y, bw, bh;
+    for (int i = 0; uui_toolbar_item_rect(&fd->tools, i, &x, &y, &bw, &bh) && i < fd->tools.count; i++) {
+        int c = fd->tools.items[i].code;
+        if (c > 0 && c < (int)(sizeof tool_name / sizeof tool_name[0]) && tool_name[c])
+            uapp_logf_layout("filedialog: layout tool.%s %d %d %d %d\n", tool_name[c], x, y, bw, bh);
+    }
+    uapp_logf_layout("filedialog: layout view.mode %s\n",
+                     fd->view.mode == UUI_FILEVIEW_ICONS ? "icons" : "details");
+    uapp_logf_layout("filedialog: layout search %d \"%s\" hidden %d\n", fd->searching,
+                     g_query ? g_query : "", fd->show_hidden);
+    // Every row, scrolled ones too (y above the column), so a scroll is seen as row 0 moving up.
+    int n = uui_tree_visible_count(&fd->tree), rh = uui_tree_row_h(&fd->tree);
+    for (int r = 0; r < n; r++) {
+        int node = uui_tree_node_at_row(&fd->tree, r);
+        if (node < 0 || node >= fd->node_n) break;
+        int row = fd->place_of[node];
+        uapp_logf_layout("filedialog: layout places.row %d %d %d %d %d %s\n", r, fd->tree.x,
+                         fd->tree.y + (r - fd->tree.top) * rh, fd->tree.w, rh,
+                         row >= 0 ? fd->places.row[row].path : "-");
+    }
 }
 
 static void on_close(struct uapp_window *w) {
@@ -832,6 +1183,15 @@ static void view_dir_changed(void *ctx, const char *dir) {
     // EVERY CHANGE IS RECORDED HERE, by result: Places, the breadcrumb,
     // Up and a double click all end in set_dir(), which reports here.
     if (!fd->replaying) unavhist_record(&fd->hist, uui_fileview_dir(&fd->view));
+    // A SEARCH IS THE FOLDER'S: going elsewhere ends it, and the new
+    // folder, listed through it, is listed again whole.
+    if (fd->searching) {
+        fd->searching = 0;
+        uui_textbox_set_active(&fd->search, 0);
+        free(g_query);
+        g_query = 0;
+        uui_fileview_reload(&fd->view);
+    }
     sync_places(fd);
 }
 
@@ -847,9 +1207,12 @@ void uui_filedialog_close_window(struct uui_filedialog *fd) {
     uui_places_free(&fd->places);
     unavhist_init(&fd->hist);           // frees the Back/Forward paths
     free_ops(fd);
+    free(g_query);
+    g_query = 0;
     if (g_open == fd) g_open = 0;
     uapp_window_close(w);
     uui_textbox_release(&fd->name);   // its path-sized text: init frees nothing
+    uui_textbox_release(&fd->search);
 }
 
 int uui_filedialog_by_ext(void *ctx, const char *dir, const struct ulist_entry *e) {
@@ -874,6 +1237,11 @@ struct uapp_window *uui_filedialog_open(struct uapp *a, struct uui_filedialog *f
     fd->ctx = ctx;
     fd->mode = opts->mode;
     fd->no_mount = opts->no_mount;
+    fd->show_hidden = opts->show_hidden;
+    fd->searching = 0;
+    fd->swallow_key = 0;
+    free(g_query);
+    g_query = 0;
     uapp_display_name(a, fd->app, sizeof fd->app);
 
     const char *deflt = opts->mode == UUI_FILEDIALOG_SAVE   ? "Save File"
@@ -881,15 +1249,39 @@ struct uapp_window *uui_filedialog_open(struct uapp *a, struct uui_filedialog *f
                                                             : "Open File";
     strlcpy(fd->title, opts->title && opts->title[0] ? opts->title : deflt, sizeof fd->title);
 
-    // --- the widgets ---------------------------------------------------
-    uui_toolbar_init(&fd->bar, g_tools, (int)(sizeof g_tools / sizeof g_tools[0]));
-    fd->bar.item_flags = tool_flags;
-
-    build_places(fd);
+    // --- the one bar ---------------------------------------------------
+    uui_toolbar_init(&fd->nav, g_nav_items, (int)(sizeof g_nav_items / sizeof g_nav_items[0]));
+    fd->nav.item_flags = tool_flags;
+    fd->nav.edgeless = fd->nav.round = 1;   // part of the one bar, not a strip of its own
+    if (opts->mode == UUI_FILEDIALOG_OPEN)
+        uui_toolbar_init(&fd->tools, g_tool_items_open,
+                         (int)(sizeof g_tool_items_open / sizeof g_tool_items_open[0]));
+    else
+        uui_toolbar_init(&fd->tools, g_tool_items, (int)(sizeof g_tool_items / sizeof g_tool_items[0]));
+    fd->tools.item_flags = tool_flags;
+    fd->tools.edgeless = fd->tools.round = 1;
+    fd->tools.accent_latch = 1;   // the switch's current half, and search while it is up
     uui_pathbar_init(&fd->path, "System", "drive");
+    fd->path.capsule = 1;
+    // In the home folder the crumbs start at a Home chip, as the File Manager's.
+    fd->path.home = udir_home();
+    fd->path.home_icon = "place-home";
+    fd->path.home_label = "Home";
+    uui_textbox_init(&fd->search, "");
+    fd->search.frameless = fd->search.bare = 1;
 
+    // --- the places column --------------------------------------------
+    uui_tree_init(&fd->tree, 0, 0, 10, 10, fd->nodes, 0);
+    uui_places_tree_look(&fd->tree);
+    fd->node_n = 0;
+    build_places(fd);
+
+    // --- the listing ---------------------------------------------------
     uui_fileview_init(&fd->view, 0, 0, 10, 10);
     uui_fileview_set_mode(&fd->view, UUI_FILEVIEW_DETAILS);
+    fd->view.no_up = 1;                  // Up is Backspace, Alt+Up and the path, the File Manager's way
+    fd->view.dim_dotfiles = 1;           // drawn only when shown
+    fd->view.table.ring_rows_only = 1;   // no frame round the listing, the column's hairline parts them
     fd->filters = opts->filters;
     fd->filter_count = opts->filter_count > UUI_FILEDIALOG_FILTERS
                            ? UUI_FILEDIALOG_FILTERS : opts->filter_count;
@@ -918,11 +1310,15 @@ struct uapp_window *uui_filedialog_open(struct uapp *a, struct uui_filedialog *f
     const char *start = (opts->start_dir && opts->start_dir[0]) ? opts->start_dir : udir_home();
     if (!uui_fileview_set_dir(&fd->view, start)) uui_fileview_set_dir(&fd->view, "/");
 
+    // --- the foot ------------------------------------------------------
+    // THE FOLDER MODE HAS NO NAME FIELD to speak of -- the answer is the
+    // listing's own directory -- but the row stays, showing which folder
+    // OK would choose. Hiding it would leave the dialog with no text at
+    // all saying what it is about to return.
     uui_label_init(&fd->name_label, opts->mode == UUI_FILEDIALOG_FOLDER ? "Folder:" : "File name:");
     uui_label_init(&fd->type_label, "Files of type:");
     // A path may be typed, not only a name.
     uui_textbox_init_max(&fd->name, opts->initial_name ? opts->initial_name : "", UUI_TEXTBOX_PATH_MAX);
-    uui_label_init(&fd->spacer, "");
     uui_label_init(&fd->note, fd->note_text);
     uui_button_init(&fd->undo, 0, 0, 0, 0, "Undo", UUI_ROLE(control_bg), UUI_ROLE(text), ID_UNDO);
     uui_menubar_init(&fd->menu, 0, 0);   // no bar: a context menu (ui/uui_menubar.h)
@@ -937,137 +1333,80 @@ struct uapp_window *uui_filedialog_open(struct uapp *a, struct uui_filedialog *f
     uui_button_init(&fd->ok, 0, 0, 0, 0, ok_label, UUI_ROLE(accent), UUI_ROLE(accent_text), ID_OK);
     uui_button_init(&fd->cancel, 0, 0, 0, 0, "Cancel", UUI_ROLE(control_bg), UUI_ROLE(text), ID_CANCEL);
 
-    // --- the layout ----------------------------------------------------
-    //
-    // A COLUMN of four rows. The body is the only thing that grows, so
-    // it carries both FILL flags and everything else keeps its natural
-    // height -- which is what stops the button row being pushed off the
-    // bottom of a short window (docs/conventions/INDEX.md).
-    fd->body_items[0] = (struct uui_item){ .ops = &uui_places_ops, .widget = &fd->places,
-                                           .flags = UUI_FILL_H, .id = ID_PLACES,
-                                           .main_size = ugfx_char_w() * 15, .name = "places" };
-    fd->body_items[1] = (struct uui_item){ .ops = &uui_fileview_ops, .widget = &fd->view,
-                                           .flags = UUI_FILL_W | UUI_FILL_H, .id = ID_VIEW,
-                                           .name = "view" };
-    // **MARGIN 1, NOT 0.** uui_layout_margin() reads anything <= 0 as
-    // "the font-derived default" (ui/uui_layout.c), so a nested row
-    // asking for no padding gets a character cell of it on every side --
-    // three of those stacked took a third of the window's height.
-    fd->body = (struct uui_layout){ .dir = UUI_ROW, .items = fd->body_items, .count = 2,
-                                    .margin = 1 };
-
-    // **UUI_FILL_H ON THE LABELS, AND IT IS WHAT CENTRES THEM.** A
-    // label's natural height is one text row, so without it the box is
-    // short and sits at the TOP of a row whose field is half as tall
-    // again -- the caption then reads as belonging to whatever is
-    // above. uui_label already centres its text inside a taller box;
-    // the flag is what gives it one. Both labels are pinned to the same
-    // width so the two fields line up, which is what a form layout does
-    // (Win32 dialog units, QFormLayout, GtkGrid).
-    int label_w = ugfx_text_width("Files of type:") + ugfx_char_w();
-    fd->name_items[0] = (struct uui_item){ .ops = &uui_label_ops, .widget = &fd->name_label,
-                                           .flags = UUI_FILL_H,
-                                           .main_size = label_w, .name = "namelabel" };
-    fd->name_items[1] = (struct uui_item){ .ops = &uui_textbox_ops, .widget = &fd->name,
-                                           .flags = UUI_FILL_W, .id = ID_NAME, .name = "name" };
-    fd->name_row = (struct uui_layout){ .dir = UUI_ROW, .items = fd->name_items, .count = 2,
-                                        .margin = 1 };
-
-    fd->type_items[0] = (struct uui_item){ .ops = &uui_label_ops, .widget = &fd->type_label,
-                                           .flags = UUI_FILL_H,
-                                           .main_size = label_w, .name = "typelabel" };
-    fd->type_items[1] = (struct uui_item){ .ops = &uui_dropdown_ops, .widget = &fd->type,
-                                           .flags = UUI_FILL_W, .id = ID_TYPE, .name = "type" };
-    fd->type_row = (struct uui_layout){ .dir = UUI_ROW, .items = fd->type_items, .count = 2,
-                                        .margin = 1 };
-
-    // An EMPTY LABEL that takes the leftover width, which is what pushes
-    // the buttons to the right edge -- UUI_FILL_W in a row absorbs the
-    // slack (ui/uui_layout.h), and a row with nothing stretchable would
-    // leave them hard against the left.
-    fd->button_items[0] = (struct uui_item){ .ops = &uui_label_ops, .widget = &fd->spacer,
-                                             .flags = UUI_FILL_W };
-    fd->button_items[1] = (struct uui_item){ .ops = &uui_button_ops, .widget = &fd->ok,
-                                             .id = ID_OK, .name = "ok" };
-    fd->button_items[2] = (struct uui_item){ .ops = &uui_button_ops, .widget = &fd->cancel,
-                                             .id = ID_CANCEL, .name = "cancel" };
-    fd->button_row = (struct uui_layout){ .dir = UUI_ROW, .items = fd->button_items, .count = 3,
-                                          .margin = 1 };
-
-    // The strip under the listing: what the last change did, and Undo.
-    fd->note_items[0] = (struct uui_item){ .ops = &uui_label_ops, .widget = &fd->note,
-                                           .flags = UUI_FILL_W | UUI_FILL_H, .name = "note" };
-    fd->note_items[1] = (struct uui_item){ .ops = &uui_button_ops, .widget = &fd->undo,
-                                           .id = ID_UNDO, .name = "undo" };
-    fd->note_row = (struct uui_layout){ .dir = UUI_ROW, .items = fd->note_items, .count = 2,
-                                        .margin = 1 };
-
-    // The toolbar and the breadcrumb share the top row, the breadcrumb
-    // taking what the buttons leave.
-    fd->top_items[0] = (struct uui_item){ .ops = &uui_toolbar_ops, .widget = &fd->bar,
-                                          .flags = UUI_FILL_H, .id = ID_BAR, .name = "bar" };
-    fd->top_items[1] = (struct uui_item){ .ops = &uui_pathbar_ops, .widget = &fd->path,
-                                          .flags = UUI_FILL_W | UUI_FILL_H, .id = ID_PATH,
-                                          .name = "path" };
-    fd->top_row = (struct uui_layout){ .dir = UUI_ROW, .items = fd->top_items, .count = 2,
-                                       .margin = 1 };
-    fd->root_items[0] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &fd->top_row,
-                                           .flags = UUI_FILL_W, .name = "top" };
-    fd->root_items[1] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &fd->body,
-                                           .flags = UUI_FILL_W | UUI_FILL_H, .name = "body" };
-    fd->root_items[2] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &fd->note_row,
-                                           .flags = UUI_FILL_W, .name = "noterow" };
-    fd->root_items[3] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &fd->name_row,
-                                           .flags = UUI_FILL_W, .name = "namerow" };
+    // --- the widgets, in drawing order (layout() places them) ----------
+    struct uui_item *it = fd->items;
+    it[W_NAV]    = (struct uui_item){ .ops = &uui_toolbar_ops, .widget = &fd->nav, .id = ID_NAV, .name = "nav" };
+    it[W_PATH]   = (struct uui_item){ .ops = &uui_pathbar_ops, .widget = &fd->path, .id = ID_PATH, .name = "path" };
+    it[W_SEARCH] = (struct uui_item){ .ops = &uui_textbox_ops, .widget = &fd->search, .id = ID_SEARCH,
+                                      .name = "search", .hidden = 1 };
+    it[W_TOOLS]  = (struct uui_item){ .ops = &uui_toolbar_ops, .widget = &fd->tools, .id = ID_TOOLS,
+                                      .name = "tools" };
+    it[W_PLACES] = (struct uui_item){ .ops = &uui_tree_ops, .widget = &fd->tree, .id = ID_PLACES,
+                                      .name = "places" };
+    it[W_VIEW]   = (struct uui_item){ .ops = &uui_fileview_ops, .widget = &fd->view, .id = ID_VIEW,
+                                      .name = "view" };
+    it[W_NOTE]   = (struct uui_item){ .ops = &uui_label_ops, .widget = &fd->note, .name = "note" };
+    it[W_UNDO]   = (struct uui_item){ .ops = &uui_button_ops, .widget = &fd->undo, .id = ID_UNDO,
+                                      .name = "undo" };
+    it[W_NAMELABEL] = (struct uui_item){ .ops = &uui_label_ops, .widget = &fd->name_label,
+                                         .name = "namelabel" };
+    it[W_NAME]   = (struct uui_item){ .ops = &uui_textbox_ops, .widget = &fd->name, .id = ID_NAME,
+                                      .name = "name" };
     // THE TYPE ROW IS HIDDEN WHEN THERE ARE NO FILTERS rather than
     // absent: a combo with nothing in it is a control that reads as
     // broken, and an app that opens anything has no types to offer.
-    fd->root_items[4] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &fd->type_row,
-                                           .flags = UUI_FILL_W, .name = "typerow",
-                                           .hidden = fd->filter_count == 0 };
-    fd->root_items[5] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &fd->button_row,
-                                           .flags = UUI_FILL_W, .name = "buttons" };
-    // THE OVERLAYS COME LAST, routed and drawn but not laid out -- the
-    // layout's count stops before them. The question is a modal over the
-    // window, so it is the last of all (ui/uui_dialog.h).
-    fd->root_items[6] = (struct uui_item){ .ops = &uui_menubar_ops, .widget = &fd->menu,
-                                           .id = ID_CTX, .name = "ctxmenu" };
-    fd->root_items[7] = (struct uui_item){ .ops = &uui_dialog_ops, .widget = &fd->ask,
-                                           .id = ID_ASK, .name = "ask" };
+    it[W_TYPELABEL] = (struct uui_item){ .ops = &uui_label_ops, .widget = &fd->type_label,
+                                         .name = "typelabel", .hidden = fd->filter_count == 0 };
+    it[W_TYPE]   = (struct uui_item){ .ops = &uui_dropdown_ops, .widget = &fd->type, .id = ID_TYPE,
+                                      .name = "type", .hidden = fd->filter_count == 0 };
+    it[W_OK]     = (struct uui_item){ .ops = &uui_button_ops, .widget = &fd->ok, .id = ID_OK, .name = "ok" };
+    it[W_CANCEL] = (struct uui_item){ .ops = &uui_button_ops, .widget = &fd->cancel, .id = ID_CANCEL,
+                                      .name = "cancel" };
+    // THE OVERLAYS COME LAST: the question is a modal over the window, so
+    // it is the last of all (ui/uui_dialog.h).
+    it[W_MENU]   = (struct uui_item){ .ops = &uui_menubar_ops, .widget = &fd->menu, .id = ID_CTX,
+                                      .name = "ctxmenu" };
+    it[W_ASK]    = (struct uui_item){ .ops = &uui_dialog_ops, .widget = &fd->ask, .id = ID_ASK, .name = "ask" };
     set_note(fd, "", 0);
-    // THE FOLDER MODE HAS NO NAME FIELD to speak of -- the answer is the
-    // listing's own directory -- but the row stays, showing which folder
-    // OK would choose. Hiding it would leave the dialog with no text at
-    // all saying what it is about to return.
-    fd->root = (struct uui_layout){ .dir = UUI_COLUMN, .items = fd->root_items, .count = 6 };
 
-    // Tab order: the chrome first, then the list, then the field. The
-    // list is what opens focused -- it is what the user came to use.
-    fd->focusables[FOCUS_BAR]    = (struct uui_focusable){ &fd->bar, &uui_toolbar_ops };
+    // Tab order: the bar first, then the column and the list, then the
+    // foot. The list is what opens focused -- it is what the user came to
+    // use -- and Save's name field, which is typed as often as chosen. A
+    // hidden widget (the path while searching, the search otherwise, the
+    // type row without filters) is passed over: its item is its "page".
+    fd->focusables[FOCUS_NAV]    = (struct uui_focusable){ &fd->nav, &uui_toolbar_ops };
     fd->focusables[FOCUS_PATH]   = (struct uui_focusable){ &fd->path, &uui_pathbar_ops };
-    fd->focusables[FOCUS_PLACES] = (struct uui_focusable){ &fd->places, &uui_places_ops };
+    fd->focusables[FOCUS_SEARCH] = (struct uui_focusable){ &fd->search, &uui_textbox_focus_ops };
+    fd->focusables[FOCUS_TOOLS]  = (struct uui_focusable){ &fd->tools, &uui_toolbar_ops };
+    fd->focusables[FOCUS_PLACES] = (struct uui_focusable){ &fd->tree, &uui_tree_focus_ops };
     fd->focusables[FOCUS_VIEW]   = (struct uui_focusable){ &fd->view, &uui_fileview_ops };
     fd->focusables[FOCUS_NAME]   = (struct uui_focusable){ &fd->name, &uui_textbox_focus_ops };
     fd->focusables[FOCUS_TYPE]   = (struct uui_focusable){ &fd->type, &uui_dropdown_ops };
+    static const struct uui_item *pages[FOCUS_COUNT];
+    pages[FOCUS_PATH] = &it[W_PATH];
+    pages[FOCUS_SEARCH] = &it[W_SEARCH];
+    pages[FOCUS_TYPE] = &it[W_TYPE];
     uui_focus_init(&fd->focus, fd->focusables, FOCUS_COUNT);
-    uui_focus_set(&fd->focus,
-                  opts->mode == UUI_FILEDIALOG_SAVE ? FOCUS_NAME : FOCUS_VIEW);
+    fd->focus.page = pages;
+    uui_focus_set(&fd->focus, opts->mode == UUI_FILEDIALOG_SAVE ? FOCUS_NAME : FOCUS_VIEW);
 
     // --- the window ----------------------------------------------------
     //
-    // FONT-DERIVED, like every size here (docs/gui-guidelines.md). Wide
-    // enough for the Places strip plus a details view with room for the
-    // Modified column; tall enough for about twenty rows.
-    int w = ugfx_char_w() * 60;
-    int h = ugfx_char_h() * 30;
+    // FONT-DERIVED, like every size here (docs/gui-guidelines.md): wide
+    // enough for the places column and a details view with the Modified
+    // column, tall enough for the places column whole -- and RESIZABLE, down to
+    // where the bar, the column and the foot still fit whole.
+    int w = ugfx_char_w() * 64;
+    int h = ugfx_char_h() * 34;
+    layout(fd, w, h);
 
     struct uapp_window_desc d = {
         .title = fd->title,
         .w = w, .h = h,
-        .flags = UAPP_WIN_MODAL,
-        .widgets = fd->root_items,
-        .widget_count = 8,
-        .layout = &fd->root,
+        .min_w = ugfx_char_w() * 44, .min_h = ugfx_char_h() * 20,
+        .flags = UAPP_WIN_MODAL | UAPP_WIN_RESIZABLE,
+        .widgets = fd->items,
+        .widget_count = W_COUNT,
         .focus = &fd->focus,
         .state = fd,
         .on_widget = on_widget,
@@ -1075,15 +1414,24 @@ struct uapp_window *uui_filedialog_open(struct uapp *a, struct uui_filedialog *f
         .on_key = on_key,
         .on_close = on_close,
         .on_button = on_button,
+        .on_resize = on_resize,
+        .on_draw = on_draw,
+        // Enter commits, in the name field and anywhere else no control
+        // keeps it (ui/uapp.h); on_action sorts out whose Enter it was.
+        .default_button = &fd->ok,
         // ONE PREFIX FOR EVERY APP'S CHOOSER, because it is one widget:
         // a test that can drive Notepad's Open can drive the Image
         // Viewer's without learning a second vocabulary.
         .log_prefix = "filedialog",
         .on_log_layout = log_layout,
     };
-    fd->win = uapp_window_open(a, &d);
-    if (!fd->win) return 0;
+    // BEFORE the window opens: its first frame asks tool_flags() what is latched.
     g_open = fd;
+    fd->win = uapp_window_open(a, &d);
+    if (!fd->win) {
+        g_open = 0;
+        return 0;
+    }
     sync_places(fd);
     return fd->win;
 }

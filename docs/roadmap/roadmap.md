@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 11 | 2 |
 | [Storage](#storage) | 95 | 87 |
-| [The GUI](#the-gui) | 257 | 397 |
+| [The GUI](#the-gui) | 257 | 398 |
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 57 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 48 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **687** | **1125** |
+| **Total** | **687** | **1126** |
 <!-- END at-a-glance -->
 
 
@@ -636,12 +636,12 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 **Needs:** nothing. Picked 2026-12-17 from mockups (B, one bar; then H2, Home is the folder).
 
-**Status (2026-12-17; `files:`):** last shipped: stage 2's fix round -- home tiles are folder rows, the page a View option, one bar across the window, bigger tab close boxes and middle-click to close (uui_tabs and title-bar tabs), the sidebar's overlay bar reserving nothing. Next: F1, the Open/Save dialog in the File Manager's language.
+**Status (2026-12-17; `files:`):** last shipped: F1, the Open/Save dialog in the File Manager's shape -- one bar, the places column under it as the File Manager's tree look, no ".." row or dot-files, search, Enter as the default button, resizable. Next: the home page in the chooser, if wanted; the selection bar elsewhere.
 
-- [ ] F1: the Open/Save dialog (`ui/uui_filedialog.c`) in the File Manager's language -- one bar, the places column, the page at ~
+- [ ] The File Manager's home page in the file chooser at ~ (F1 lists the folder there)
 - [ ] The selection bar in Image Viewer's strip and Paint's layers -- `uui_selbar` is generic; the File Manager is its one caller
 
-*2 done -- [roadmap-done.md](roadmap-done.md#file-manager-redesign)*
+*3 done -- [roadmap-done.md](roadmap-done.md#file-manager-redesign)*
 
 ### Desktop productivity apps
 **Needs:** Runtime + interop (allocator, file I/O), A layout engine for the GUI (layout) and Runtime font loading & text metrics (fonts).

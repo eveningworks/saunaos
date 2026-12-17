@@ -2,6 +2,7 @@
 #define UUI_PLACES_H
 
 #include "ui/uui_sbar.h"
+#include "ui/uui_tree.h"
 #include <stdint.h>
 #include "ui/ugfx.h"
 
@@ -97,6 +98,26 @@ int  uui_places_row_rect(const struct uui_places *p, int i, int *x, int *y, int 
 // network share's note is its state ("not connected", "sign in").
 uint32_t uui_places_bar_colour(const struct uui_place *r);
 void uui_places_short_note(const struct uui_place *r, char *out, int cap);
+
+// --- the places column, as a uui_tree ------------------------------------
+//
+// THE FILE MANAGER'S PLACES COLUMN AND THE FILE CHOOSER'S ARE ONE LOOK, so
+// both draw these rows through a uui_tree and these three calls: the
+// column's style, a row's node, and which drives are the system's own.
+
+// The column's style: the chrome grey, rounded selection pills, rows a
+// little taller than the text with the drives' usage bars under their names,
+// icons a touch over the text's height, and the thin overlay scrollbar.
+void uui_places_tree_look(struct uui_tree *t);
+// Fills `nd` for row `r`: its label and icon, and for a device its note
+// ("8.7G free") and usage meter. The node's label points into `r` and its
+// note into `note`, the caller's, so both must outlive the node.
+void uui_places_tree_node(const struct uui_place *r, struct uui_tree_node *nd,
+                          char *note, int note_cap);
+// THE SYSTEM'S OWN DRIVES -- the device filesystem and the RAM-backed ones
+// (Temporary) -- are not where a person keeps files: 1 for those, which a
+// column lists only when asked, as Explorer hides its system partitions.
+int uui_places_system_drive(const struct uui_place *r);
 
 struct uui_widget_ops;
 extern const struct uui_widget_ops uui_places_ops;

@@ -183,6 +183,11 @@ CONTROLS = [
      "        *y -= 1;\n        *ph = g->row_h + 1;",
      "",
      ["sectionpage"]),
+    # Ctrl+H taken by a listing as Backspace: the chooser goes up where the dot-files were asked for.
+    ("userland/libs/ui/uui_fileview.c",
+     "    if (key == '\\b' && (mods & KEY_MOD_CTRL)) return 0;\n",
+     "",
+     ["placescol"]),
     # The path's readout squeezed into a third of the bar: "12 items" drawn as "12 it..".
     ("userland/libs/ui/uui_pathbar.c",
      "    return w > p->w / 3 ? 0 : w;",

@@ -95,6 +95,9 @@ char *uui_pathbar_take(struct uui_pathbar *p);
 int  uui_pathbar_segment_rect(const struct uui_pathbar *p, int i,
                                int *x, int *y, int *w, int *h);
 int  uui_pathbar_segment_count(const struct uui_pathbar *p);
+// The capsule look's grey -- which a search field standing in the path's
+// place wears too (the File Manager's, the file chooser's).
+uint32_t uui_pathbar_capsule_bg(void);
 
 struct uui_widget_ops;
 extern const struct uui_widget_ops uui_pathbar_ops;

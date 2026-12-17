@@ -24,7 +24,7 @@
 extern "C" {
 #endif
 
-// --- the file chooser, as a window ------------------------------------
+// uui_filedialog -- THE OPEN/SAVE DIALOG every app uses: a window of its own, in the File Manager's shape (one bar, the places column, the listing, the name and type rows).
 //
 // ONE CHOOSER FOR EVERY APP, in a window of its own -- Win32's
 // GetOpenFileName, Qt's QFileDialog, GtkFileChooserDialog. It is a
@@ -39,9 +39,19 @@ extern "C" {
 // would go back to writing its own. Same argument uui_fileview.h makes
 // one level down.
 //
-// **PLACES, NOT A TREE.** A folder tree is the File Manager's -- it owns
-// the rebuild-and-reveal logic one needs -- and a second copy here would
-// be exactly the duplication uui_fileview exists to have ended.
+// **IT IS A SMALL FILE MANAGER, IN THE FILE MANAGER'S SHAPE** (Windows 11's
+// and GNOME's choosers are theirs): one bar across the top -- Back,
+// Forward, the breadcrumb capsule from a Home chip, search, New folder, the
+// grid | list switch -- the places column under it in the File Manager's
+// look, the listing with no ".." row and no dot-files, then the name, the
+// type and the buttons. docs/decisions/gui-toolkit.md, "The file chooser
+// follows the File Manager".
+//
+// **PLACES, NOT A TREE.** The column lists the places and the drives,
+// drawn by uui_tree in the File Manager's look (ui/uui_places.h); the
+// folder tree under a drive is the File Manager's -- it owns the
+// rebuild-and-reveal logic one needs, and a second copy here would be
+// exactly the duplication uui_fileview exists to have ended.
 
 #define UUI_FILEDIALOG_PLACES 8
 #define UUI_FILEDIALOG_FILTERS 8
@@ -95,6 +105,9 @@ struct uui_filedialog_opts {
     // only a share already mounted, rather than starting /bin/smbfsd --
     // a spawn the owner's pledge would answer by killing it.
     int no_mount;
+    // LIST DOT-FILES from the start. Hidden otherwise, as in every desktop's
+    // chooser; Ctrl+H and the right-click menu's "Show hidden files" toggle.
+    int show_hidden;
 };
 
 struct uui_filedialog {
@@ -110,10 +123,22 @@ struct uui_filedialog {
 
     // --- the content ------------------------------------------------
     struct uui_fileview view;
-    struct uui_toolbar bar;
-    struct uui_pathbar path;       // the File Manager's breadcrumb, beside the toolbar
-    struct uui_places places;      // ...and its Places and Devices
+    // THE ONE BAR: Back and Forward, the breadcrumb (or the search field
+    // in its capsule), then search, New folder and the grid | list switch.
+    struct uui_toolbar nav, tools;
+    struct uui_pathbar path;       // the File Manager's breadcrumb, from a Home chip
+    struct uui_textbox search;     // stands in the path's place while searching
+    int searching;
+    int show_hidden;
     int swallow_key;               // the breadcrumb took this Enter/Esc, not the dialog
+    // The places column: uui_places reads the places and drives, a uui_tree
+    // draws them (ui/uui_places.h). place_of[] is a node's places row, -1 a caption.
+    struct uui_places places;
+    struct uui_tree tree;
+    struct uui_tree_node nodes[UUI_PLACES_MAX + 2];
+    int place_of[UUI_PLACES_MAX + 2];
+    char notes[UUI_PLACES_MAX][24];
+    int node_n;
     struct uui_label name_label;
     struct uui_textbox name;
     struct uui_label type_label;
@@ -124,8 +149,11 @@ struct uui_filedialog {
     // out once at open (ui/uui_dropdown.h). Bounded because the array
     // is the chooser's, not the caller's.
     const char *type_labels[UUI_FILEDIALOG_FILTERS];
-    struct uui_label spacer;   // absorbs the button row's leftover width
     struct uui_button ok, cancel;
+
+    // The geometry the last layout() chose: the content size, the bar's
+    // height, where the foot starts and the places column's width.
+    int cw, ch, bar_h, foot_y, side_w, note_h;
 
     // --- managing files, as Windows' common dialog does --------------
     //
@@ -155,17 +183,12 @@ struct uui_filedialog {
     struct unavhist hist;
     int replaying;   // a step is moving the listing: not a new place
 
-    struct uui_item top_items[2];
-    struct uui_item body_items[2];
-    struct uui_item note_items[2];
-    struct uui_item name_items[2];
-    struct uui_item type_items[2];
-    struct uui_item button_items[3];
-    // The six rows the layout places, then the two overlays it does not.
-    struct uui_item root_items[8];
-    struct uui_layout top_row, body, note_row, name_row, type_row, button_row, root;
+    // Every widget, routed and drawn; placed by hand each frame (layout()
+    // in uui_filedialog.c) -- the one bar and the columns are the File
+    // Manager's geometry, which a box layout's margins cannot say.
+    struct uui_item items[16];
 
-    struct uui_focusable focusables[6];   // see uui_filedialog.c's FOCUS_*
+    struct uui_focusable focusables[8];   // see uui_filedialog.c's FOCUS_*
     struct uui_focus focus;
 
     char title[64];
@@ -173,7 +196,7 @@ struct uui_filedialog {
 
 // Opens the chooser as a modal window owned by `a`'s. `fd` is the
 // caller's and must outlive the window -- a file-scope struct, as every
-// widget here is; it is ~20 KB, so never a local.
+// widget here is; it is tens of KB, so never a local.
 //
 // Returns the window, or NULL if the compositor refused one. The
 // callback runs exactly once, with the chosen path or with NULL.

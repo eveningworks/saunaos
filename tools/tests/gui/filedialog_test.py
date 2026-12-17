@@ -385,20 +385,10 @@ def check_places(dbg, res, dlg):
 
 
 def check_pathbar(dbg, res, dlg):
-    """The breadcrumb: its ROOT segment goes to "/", and a click past the
-    segments gives a text field whose Enter navigates -- and does NOT
-    commit the dialog, which Enter anywhere else would."""
-    seg = None
-    for line in reversed(dbg.logs("filedialog: layout path.seg 0 ", clear=False)):
-        try:
-            seg = tuple(int(v) for v in line.split("path.seg 0", 1)[1].split()[:4])
-        except ValueError:
-            seg = None
-        break
-    if seg:
-        click_in(dbg, dlg, seg[0] + seg[2] // 2, seg[1] + seg[3] // 2)
-    res.check("the breadcrumb's root segment lists the root",
-              seg is not None and fd_dir(dbg) == "/", f"seg={seg} dir={fd_dir(dbg)!r}")
+    """The breadcrumb: a click past the segments gives a text field whose
+    Enter navigates -- and does NOT commit the dialog, which Enter anywhere
+    else would; then, outside the home folder (where it starts at a Home
+    chip), its ROOT segment goes to "/"."""
     path = fd_geom(dbg, "path")
     if not path:
         res.check("a path typed into the breadcrumb navigates, and the dialog stays",
@@ -412,6 +402,17 @@ def check_pathbar(dbg, res, dlg):
     res.check("a path typed into the breadcrumb navigates, and the dialog stays",
               fd_dir(dbg) == "/usr/share" and dialog(dbg) is not None,
               f"dir={fd_dir(dbg)!r} dialog={dialog(dbg) is not None}")
+    seg = None
+    for line in reversed(dbg.logs("filedialog: layout path.seg 0 ", clear=False)):
+        try:
+            seg = tuple(int(v) for v in line.split("path.seg 0", 1)[1].split()[:4])
+        except ValueError:
+            seg = None
+        break
+    if seg:
+        click_in(dbg, dlg, seg[0] + seg[2] // 2, seg[1] + seg[3] // 2)
+    res.check("the breadcrumb's root segment lists the root",
+              seg is not None and fd_dir(dbg) == "/", f"seg={seg} dir={fd_dir(dbg)!r}")
 
 
 def check_owner_inert(dbg, res, owner, dlg):
@@ -636,6 +637,13 @@ def check_places_drag(dbg, res, qmp):
         res.check("Places' scrollbar thumb drags", False, f"dlg={dlg is not None} places={places}")
         close_all(dbg)
         return
+    # The column fits at the chooser's own size: shrink it to its least
+    # (it is resizable) so there is a bar to drag.
+    tall = places[3]
+    dbg.send("gui resize 400 200")
+    poll(lambda: (fd_geom(dbg, "places") or (0, 0, 0, tall))[3] < tall, 5)
+    dbg.settle()
+    places, rows = fd_geom(dbg, "places"), place_rows(dbg)
     px, py, pw, ph = places
     last = rows[-1]
     over = last[1] + last[3] > py + ph
@@ -853,7 +861,7 @@ def check_manage(dbg, res):
         dbg.rclick(dlg["content"]["x"] + vx + vw // 2, dlg["content"]["y"] + vy + vh - 6)
         rows = dbg.logs("filedialog: ctxmenu rows ", clear=False)
         res.check("below the rows, the folder's menu", rows and rows[-1].strip().endswith(
-                  "rows New folder|Refresh"), f"{rows[-1:] if rows else None}")
+                  "rows New folder|Refresh|Show hidden files"), f"{rows[-1:] if rows else None}")
         dbg.key(ESC)
         dbg.settle()
 

@@ -893,6 +893,14 @@ release does** -- "Move to Pictures", "Copy to Desktop" with Ctrl,
 **Ctrl+H** or ☰ > View > Show hidden files, and a shown one is drawn faded,
 as Explorer ghosts a hidden item; the desktop follows both.
 
+**The Open and Save dialog every app uses is the File Manager in small**:
+the same one bar (Back, Forward, the path from a Home chip, search, New
+folder when saving or choosing a folder, the grid | list switch), the
+places column under it with the Drives and their free space, and the
+listing with no ".." row and no dot-files (**Ctrl+H** shows them). Search
+narrows the folder as you type, Esc ends it; Backspace or Alt+Up goes up,
+F5 lists again; Enter answers, Esc cancels, and the dialog can be resized.
+
 **Programs and scripts run from the File Manager**, KDE's way: a
 double-click on an app opens it, and on any other program or `#!`
 script asks first -- "Run backup.sh?" with the script's first lines and

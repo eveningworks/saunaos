@@ -728,6 +728,7 @@ them by title.
 
 - [x] Stage 2: the home folder drawn as a page (H2), Quick access removed -- built 2026-12-17
 - [x] A tile as a drop target and with a folder's right-click menu on the home page -- a tile IS its folder's row: select, rename, cut, the menu, drag and drop, Ctrl+A, type-ahead
+- [x] F1: the Open/Save dialog (`ui/uui_filedialog.c`) in the File Manager's language -- one bar, the places column
 
 ### Desktop productivity apps
 

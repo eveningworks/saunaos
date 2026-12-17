@@ -78,7 +78,7 @@ static int navrow_h(void) {
 
 // THE CAPSULE GREY of the breadcrumb (uui_pathbar.c's `capsule` look),
 // which the search field and an inactive pane's path strip wear too.
-static uint32_t capsule_bg(void) { return ugfx_blend(UTHEME_PANEL_BG, UTHEME_TEXT, 14); }
+static uint32_t capsule_bg(void) { return uui_pathbar_capsule_bg(); }
 
 // A capsule field's ground: `bg`, ringed in the accent while it has the
 // keyboard (a frameless, bare uui_textbox sits inside it).
@@ -175,14 +175,8 @@ void layout_all(int cw, int ch) {
     int half = split_w / 2;
     g_places.bg = chrome();
     g_tree_split.line = chrome_line();
-    g_tree.bg = chrome();
-    g_tree.sel_bg = UUI_ROLE(selection_bg);
-    g_tree.sel_style = UUI_SEL_ROUNDED;
-    // Taller rows, the drives' usage bars under their names (mockup B).
-    g_tree.row_h = ugfx_char_h() + ugfx_px(16);
-    g_tree.icon_px = ugfx_char_h() + ugfx_px(2);
-    g_tree.meter_under = 1;
-    g_tree.bar_overlay = 1;   // thin, inset from the window's top and foot
+    // The places column's look, the file chooser's too (ui/uui_places.h).
+    uui_places_tree_look(&g_tree);
     uui_places_ops.set_geometry(&g_places, 0, nh, side_w + half, 0);
     uui_tree_ops.set_geometry(&g_tree, 0, nh, side_w + half, ch - nh);
     uui_splitter_set_geometry(&g_tree_split, uui_splitter_pos(&g_tree_split), nh, split_w, ch - nh);

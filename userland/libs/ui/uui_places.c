@@ -273,6 +273,35 @@ void uui_places_short_note(const struct uui_place *r, char *out, int cap) {
     snprintf(out, (size_t)cap, "%s free", free_s);
 }
 
+// --- the places column, as a uui_tree ------------------------------------
+
+void uui_places_tree_look(struct uui_tree *t) {
+    t->bg = UTHEME_CHROME;
+    t->sel_bg = UUI_ROLE(selection_bg);
+    t->sel_style = UUI_SEL_ROUNDED;
+    t->row_h = ugfx_char_h() + ugfx_px(16);
+    t->icon_px = ugfx_char_h() + ugfx_px(2);
+    t->meter_under = 1;
+    t->bar_overlay = 1;
+}
+
+void uui_places_tree_node(const struct uui_place *r, struct uui_tree_node *nd,
+                          char *note, int note_cap) {
+    *nd = (struct uui_tree_node){ .label = r->label, .icon = r->icon };
+    if (!r->device) return;
+    uui_places_short_note(r, note, note_cap);
+    nd->note = note[0] ? note : 0;
+    nd->meter_on = r->total != 0 && !r->readonly;   // a bar where there is room to fill
+    nd->meter_pm = r->total ? (int)((r->used > r->total ? r->total : r->used) * 1000 / r->total) : 0;
+    nd->meter_color = uui_places_bar_colour(r);
+}
+
+int uui_places_system_drive(const struct uui_place *r) {
+    if (!r->device || r->removable || r->image || r->remote) return 0;
+    if (!strcmp(r->path, "/")) return 0;
+    return !strcmp(r->path, "/dev") || !r->persistent;
+}
+
 static void op_draw(struct ugfx_surface *s, const void *w) {
     const struct uui_places *p = w;
     uint32_t bg = bg_of(p), fg = UTHEME_TEXT;

@@ -178,6 +178,7 @@ Full entries: [`docs/tools/tests-gui.md`](tools/tests-gui.md).
 - `exec_window_test.py` -- A program that execs another from a process that already had a window:
 - `fbs_settings_test.py` -- Settings' First-boot setup buttons ask privd (users D3b2a)
 - `fbs_test.py` -- First-boot setup: shown when it should be, saves what is chosen, ends
+- `fd_shape_test.py` -- The file chooser in the File Manager's shape (uui_filedialog.c, "F1"):
 - `filedialog_test.py` -- the shared file chooser, as a window
 - `fm_back_test.py` -- Back straight after a double click: the File Manager's history records
 - `fm_bigdir_test.py` -- The File Manager lists a folder of any size: 600 files, not the first 256
