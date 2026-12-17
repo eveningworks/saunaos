@@ -280,7 +280,7 @@ def run(dbg, qmp, res, tmp):
     # Save: an untitled picture asks for a name.
     res.check("the picture is unsaved", state(dbg).get("dirty") == 1, f"{state(dbg)}")
     dbg.key(CTRL["s"], mods="ctrl")
-    time.sleep(0.5)
+    dbg.wait_window("Save Picture As")
     dbg.settle()
     dbg.key(CTRL["a"], mods="ctrl")
     for ch in SAVED:
@@ -347,7 +347,6 @@ def check_new(dbg, res):
     """New picture: a preset card, then a typed (Custom) size; judged by
     the picture's size, which a dialog that drew and did nothing fails."""
     dbg.spawn(PAINT, "Untitled - Paint")
-    time.sleep(1)
     dbg.settle()
     w = dbg.window("Untitled - Paint")
     if not w:
@@ -396,7 +395,6 @@ def check_resize(dbg, qmp, res, tmp):
     """Canvas size and Resize, judged by the picture's size AND its
     pixels; then Save's type list rewriting the name's extension."""
     dbg.spawn(PAINT, "Untitled - Paint")
-    time.sleep(1)
     scr = Screen(dbg, qmp, tmp, "Untitled - Paint")
     if not scr.ok:
         res.check("Resize: Paint opens", False, "no window")
@@ -443,7 +441,7 @@ def check_resize(dbg, qmp, res, tmp):
               f"by {seg}, width field {w_}, {st}")
     # Save as type: JPEG rewrites "Untitled.png" to "Untitled.jpg".
     dbg.key(CTRL["s"], mods="ctrl")
-    time.sleep(0.8)
+    dbg.wait_window("Save Picture As")
     dbg.settle()
     name0 = None
     for line in reversed(dbg.logs("filedialog: layout name.text ", clear=False)):
@@ -474,7 +472,6 @@ def check_handles_and_text(dbg, qmp, res, tmp):
     """The canvas's corner handle, dragged, is a new size; the text tool
     puts letters into the picture, in Colour 1, as one undo step."""
     dbg.spawn(PAINT, "Untitled - Paint")
-    time.sleep(1)
     dbg.key("-", mods="ctrl")
     dbg.key("-", mods="ctrl")   # 50%: the picture and its handles in view
     scr = Screen(dbg, qmp, tmp, "Untitled - Paint")
@@ -540,7 +537,6 @@ def type_text(dbg, s):
 def check_text_edit(dbg, qmp, res, tmp):
     """The open box edits like a text field and moves by its frame."""
     dbg.spawn(PAINT, "Untitled - Paint")
-    time.sleep(1)
     scr = Screen(dbg, qmp, tmp, "Untitled - Paint")
     if not scr.ok:
         res.check("Text edit: Paint opens", False, "no window")
@@ -624,7 +620,6 @@ def check_text_layers(dbg, qmp, res, tmp):
     the words."""
     dbg.send(f"sh rm {ORA}")
     dbg.spawn(PAINT, "Untitled - Paint")
-    time.sleep(1)
     scr = Screen(dbg, qmp, tmp, "Untitled - Paint")
     if not scr.ok:
         res.check("Text layers: Paint opens", False, "no window")
@@ -658,7 +653,7 @@ def check_text_layers(dbg, qmp, res, tmp):
     res.check("...as a step Ctrl+Z takes back", current_is_text(dbg), f"text {current_is_text(dbg)}")
     # .ora keeps the words: saved, reopened, the Text tool opens them.
     dbg.key("0x13", mods="ctrl shift")
-    time.sleep(0.5)
+    dbg.wait_window("Save Picture As")
     dbg.settle()
     dbg.key(CTRL["a"], mods="ctrl")
     for ch in ORA:
@@ -671,7 +666,6 @@ def check_text_layers(dbg, qmp, res, tmp):
         dbg.settle()
     close_all(dbg)
     dbg.spawn(f"{PAINT} {ORA}", "paint_test.ora - Paint")
-    time.sleep(1)
     scr2 = Screen(dbg, qmp, tmp, "paint_test.ora - Paint")
     dbg.key("0", mods="ctrl")
     scr2.refresh()
@@ -691,7 +685,6 @@ def check_layers(dbg, qmp, res, tmp):
     a white-painting eraser or a lost layer each change what shows."""
     dbg.send(f"sh rm {ORA}")
     dbg.spawn(PAINT, "Untitled - Paint")
-    time.sleep(1)
     scr = Screen(dbg, qmp, tmp, "Untitled - Paint")
     if not scr.ok:
         res.check("Layers: Paint opens", False, "no window")
@@ -764,7 +757,7 @@ def check_layers(dbg, qmp, res, tmp):
     # .ora keeps the layers: saved, reopened in a fresh Paint, two layers
     # and the same pixels -- and the top one can still be hidden alone.
     dbg.key("0x13", mods="ctrl shift")  # Save as
-    time.sleep(0.5)
+    dbg.wait_window("Save Picture As")
     dbg.settle()
     dbg.key(CTRL["a"], mods="ctrl")
     for ch in ORA:
@@ -779,7 +772,6 @@ def check_layers(dbg, qmp, res, tmp):
               and state(dbg).get("dirty") == 0, f"{state(dbg)}")
     close_all(dbg)
     dbg.spawn(f"{PAINT} {ORA}", "paint_test.ora - Paint")
-    time.sleep(1)
     scr2 = Screen(dbg, qmp, tmp, "paint_test.ora - Paint")
     if not scr2.ok:
         res.check("the .ora reopens", False, "no window")
@@ -816,7 +808,6 @@ def check_shapes(dbg, qmp, res, tmp):
     handle making it bigger, a click away keeping it as one step, and an
     ellipse smoothed -- grey pixels on its edge where a hard one has none."""
     dbg.spawn(PAINT, "Untitled - Paint")
-    time.sleep(1)
     scr = Screen(dbg, qmp, tmp, "Untitled - Paint")
     if not scr.ok:
         res.check("Shapes: Paint opens", False, "no window")
@@ -913,7 +904,6 @@ def check_brushes(dbg, qmp, res, tmp):
     """Brush kinds: the highlighter over a black stroke, the soft brush's
     edge, the spray held still -- each judged by pixels."""
     dbg.spawn(PAINT, "Untitled - Paint")
-    time.sleep(1)
     scr = Screen(dbg, qmp, tmp, "Untitled - Paint")
     if not scr.ok:
         res.check("Brushes: Paint opens", False, "no window")
@@ -1046,7 +1036,6 @@ def check_colours(dbg, qmp, res, tmp):
     """The colour picker: the hue strip, the square's corner, a typed R,
     each judged by Colour 1 and then by a stroke's pixels."""
     dbg.spawn(PAINT, "Untitled - Paint")
-    time.sleep(1)
     scr = Screen(dbg, qmp, tmp, "Untitled - Paint")
     parts = {p: rect(dbg, p) for p in ("colour_square", "colour_hue", "colour_r")}
     if not res.check("Colours: the panel has the square, the hue strip and the R field", scr.ok and all(parts.values()),
@@ -1100,7 +1089,6 @@ def check_paste(dbg, qmp, res, tmp):
     and the layer with it -- judged by the size, the layer count and
     pixels."""
     dbg.spawn(PAINT, "Untitled - Paint")
-    time.sleep(1)
     scr = Screen(dbg, qmp, tmp, "Untitled - Paint")
     if not scr.ok:
         res.check("Paste: Paint opens", False, "no window")
@@ -1234,7 +1222,6 @@ def check_select(dbg, qmp, res, tmp):
     crop -- by the selection's box, the picture's size and pixels -- and
     the lasso's and the move's drags timed."""
     dbg.spawn(PAINT, "Untitled - Paint")
-    time.sleep(1)
     scr = Screen(dbg, qmp, tmp, "Untitled - Paint")
     if not scr.ok:
         res.check("Select: Paint opens", False, "no window")
@@ -1424,7 +1411,6 @@ def check_gradient(dbg, qmp, res, tmp):
     Transparency fading into the white, a selection keeping it inside,
     and the bucket filling only its region."""
     dbg.spawn(PAINT, "Untitled - Paint")
-    time.sleep(1)
     scr = Screen(dbg, qmp, tmp, "Untitled - Paint")
     if not scr.ok:
         res.check("Gradient: Paint opens", False, "no window")

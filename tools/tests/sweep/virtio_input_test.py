@@ -271,8 +271,8 @@ def main():
         if dbg is None:
             print("virtio_input_test: no debug console (did the guest wedge?)")
             return 1
-        while time.time() < deadline and "windows" not in dbg.send("gui state"):
-            time.sleep(0.5)
+        while time.time() < deadline and not dbg.desktop_up():
+            time.sleep(0.2)
         qmp = QMPSession(port=4445 + n)
         try:
             run(dbg, qmp, res, race_check=kvm, booted=(rc == 0))

@@ -118,7 +118,7 @@
 5 tools/tests/gui/occlusion_test.py
 8 tools/tests/gui/osk_test.py
 2 tools/tests/gui/pager_test.py
-28 tools/tests/gui/paint_test.py
+10 tools/tests/gui/paint_test.py
 3 tools/tests/sweep/panic_store_test.py
 2 tools/tests/gui/pins_gui_test.py
 7 tools/tests/gui/player_test.py

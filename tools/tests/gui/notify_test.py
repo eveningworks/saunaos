@@ -228,6 +228,10 @@ def main():
         dbg.send("sh config unset desktop.notifications.dnd_for")
 
         # --- Settings > Desktop > Notifications: each app's choice ---------
+        # DND going off makes the desktop rewrite notify.conf (dnd_until=0)
+        # on its worker, reading the file first: written over before that
+        # lands, the rewrite drops the lines below.
+        poll(lambda: "dnd_until=0" in (dbg.send(f"sh cat {CONF}") or ""), 5)
         # A known list: Backup first, then Mailer.
         dbg.send(f"sh write {CONF} app.Backup=on")
         dbg.send(f"sh append {CONF} app.Mailer=quiet")

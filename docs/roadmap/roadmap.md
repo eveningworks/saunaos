@@ -508,7 +508,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 ### A faster GUI suite
 **Needs:** nothing. 173 tools, ~7,100 tool-seconds, ~920 s on 8 guests (2026-12-08) -- bounded by the total, so less work, not more guests. The maintainer took all four (2026-12-08).
-**Status (2026-12-16; `suite:`):** last shipped: SDL and w16 windows answer `gui sync` (each settle waited 3 s); crashview, placesmenu and anim off waits that always timed out; `key()` refuses key names. Next: spawn()'s 0.4 s first-present grace; w16, dos16_window and paint; sysupdch and fullscreen wait on real work; glass's `windows()` keeps its pauses.
+**Status (2026-12-17; `suite:`):** last shipped: `spawn()` drops its 0.4 s grace when the new window's `gui sync` answers; fullscreen, virtio_gpu and virtio_input off a desktop wait that always ran 60 s; paint off its post-spawn and Save-dialog pauses. Next: saver's `cube_run` and `wait_window` pauses, hoversweep, browser; w16 and dos16_window wait on settled screenshots and real work.
 
 - [ ] The fifteen slowest tools (~31 % of tool time) without their fixed waits -- `--sleep-profile` first
 - [ ] A quick tier of ~25 tools for every change, the full suite at a release and overnight -- Chromium's commit queue and CI

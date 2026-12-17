@@ -307,8 +307,8 @@ def wait_for_desktop(n, timeout_s):
             time.sleep(0.5)
     if dbg is None:
         return None
-    while time.time() < deadline and "windows" not in dbg.send("gui state"):
-        time.sleep(0.5)
+    while time.time() < deadline and not dbg.desktop_up():
+        time.sleep(0.2)
     return dbg
 
 

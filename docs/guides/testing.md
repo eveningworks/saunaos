@@ -832,9 +832,10 @@ every later boot.
 stage 0 there is no kernel-space Terminal to type `run <name>` at, and
 `gui open Terminal` spawns the ring-3 one, whose window does not exist
 yet when injected keys arrive. `DebugConsole.spawn(path, title)` wraps
-it, waits for the window and gives the client a moment to present its
-first frame; a capture taken before that reads DESKTOP through the
-window's rect. It also takes ARGS now (`gui spawn /tests/spin_test 40`).
+it, waits for the window's first frame, then `gui sync`s that window,
+so the app is idle when it returns (only a client that cannot answer
+gets a short grace); a capture taken before the first frame reads
+DESKTOP through the window's rect. It also takes ARGS now (`gui spawn /tests/spin_test 40`).
 It is the one to reach for when a test needs a ring-3 client:
 `gui open` can only launch what is in the app registry, so tests used to
 open a Terminal and type at it, dragging that Terminal's allowlist, its

@@ -100,7 +100,7 @@ DESKTOP_ACCOUNT = "user"
 # Its XDG_CONFIG_HOME: the person's half of a Scope=user setting's /etc file (base/uconf.h).
 USER_CONFIG = f"/home/{DESKTOP_ACCOUNT}/.config"
 RETRIES_ON_SPLICED_JSON = 3  # see json() -- a klog line can land mid-object
-FIRST_PRESENT_S = 0.4  # grace after a client's window appears -- see spawn()
+FIRST_PRESENT_S = 0.4  # grace after a window whose client did not answer `gui sync` -- see spawn()
 # The debug console is a tty, so replies carry terminal control sequences
 # (`ls` colours its names). Dropped as vm.py's strip_terminal_codes() does.
 _CSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
@@ -612,7 +612,7 @@ class DebugConsole:
         return [h for h in self.logs("DAMAGE BUG", clear=clear)
                 if any(v in h for v in self.VOID_VERDICTS)]
 
-    def settle(self, seconds=None, sync=True):
+    def settle(self, seconds=None, sync=True, title=None):
         """Wait for queued synthetic input to actually drain, then pause
         `seconds` for the frame it caused to finish.
 
@@ -628,7 +628,8 @@ class DebugConsole:
         Then `gui sync` (sync()): the clients the input went to have drawn
         it and the frame is composited -- and THEN the grace, for work
         after the frame. `settle(0)` is the frame alone; `sync=False` is
-        the old wait, for a positive control.
+        the old wait, for a positive control. `title` adds that window's
+        client to the ones asked. True when the sync answered.
         """
         deadline = time.time() + SETTLE_TIMEOUT_S
         while time.time() < deadline:
@@ -643,7 +644,7 @@ class DebugConsole:
                 pending, anims = None, 0
             if pending is None:      # kernel without the field -- old behaviour
                 time.sleep(SETTLE_S if seconds is None else seconds)
-                return
+                return False
             if pending == 0 and anims == 0:
                 break
             time.sleep(0.02)
@@ -660,11 +661,12 @@ class DebugConsole:
         # `seconds` waits on top, for a caller that asks; a sync nobody
         # could answer (an older WM, a client that is not uapp) falls
         # back to the old pause.
-        answered = self.sync() if sync else False
+        answered = self.sync(title=title) if sync else False
         if seconds is None:
             seconds = 0 if answered else SETTLE_S
         if seconds:
             time.sleep(seconds)
+        return answered
 
     def sync(self, timeout=SYNC_TIMEOUT_S, title=None):
         """One `gui sync` round trip: True once the clients holding the
@@ -965,6 +967,15 @@ class DebugConsole:
 
     def state(self):
         return self.json("gui state --json")
+
+    def desktop_up(self):
+        """True once `gui state --json` names a screen -- the WM answers it
+        only while it holds the compositor role. (Plain `gui state` is
+        text: a tool that looked for "windows" in it waited out its limit.)"""
+        try:
+            return bool(self.state().get("screen"))
+        except (ValueError, AttributeError):
+            return False
 
     def watch(self, x, y, w, h):
         """Arm `gui watch` on a screen rect and return its id: the WM records
@@ -1337,11 +1348,12 @@ class DebugConsole:
         # once if the program died at start instead of waiting it out.
         win = self.wait_window(title, timeout, pid=int(m.group(1)) if m else None)
         if win is not None:
-            # A short grace for the composite -- and if the app reports its
-            # own layout line, wait for THAT instead (see uterm_test.py):
-            # the log is a different wire.
-            self.settle()
-            time.sleep(FIRST_PRESENT_S)
+            # A sync that answered means the first frame is composited and
+            # the app idle; only a client that cannot answer (not uapp)
+            # gets the grace. An app's own layout line in the log is a
+            # different wire -- wait on THAT (see uterm_test.py).
+            if not self.settle(title=win.get("title")):
+                time.sleep(FIRST_PRESENT_S)
         return win
 
     def capture_panic(self, seconds=4.0):
