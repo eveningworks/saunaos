@@ -148,6 +148,16 @@ CONTROLS = [
      "    g.origin_y = fv->table.y + ic_pad() - ic_eff_scroll(fv) + ic_head_h(fv);",
      "    g.origin_y = fv->table.y + ic_pad() - ic_eff_scroll(fv);",
      ["sectionpage"]),
+    # A recent row's hover damaging only its band: the hairline above it is left drawn.
+    ("userland/libs/ui/uui_sectionpage.c",
+     "        *y -= 1;\n        *ph = g->row_h + 1;",
+     "",
+     ["sectionpage"]),
+    # The path's readout squeezed into a third of the bar: "12 items" drawn as "12 it..".
+    ("userland/libs/ui/uui_pathbar.c",
+     "    return w > p->w / 3 ? 0 : w;",
+     "    return w > p->w / 3 ? p->w / 3 : w;",
+     ["pathnote"]),
     # A quick toggle's title given the chevron's room too: a long title runs over the split.
     ("userland/libs/ui/uui_capsule.c",
      "    int room = (cw ? cx : p->x + p->w - p->h / 3) - tx - 4;",
@@ -293,8 +303,8 @@ CONTROLS = [
     # The path bar's old cap on the segments it lays out: a folder deeper
     # than its slots showed a folder ABOVE the one you are in, as the last.
     ("userland/libs/ui/uui_pathbar.c",
-     "    int n = seg_count(path_of(p));\n    int avail",
-     "    int n = seg_count(path_of(p));\n    if (n > UUI_PATHBAR_SEGS - 1) n = UUI_PATHBAR_SEGS - 1;\n    int avail",
+     "    int n = seg_count(p);\n    int room",
+     "    int n = seg_count(p);\n    if (n > UUI_PATHBAR_SEGS - 1) n = UUI_PATHBAR_SEGS - 1;\n    int room",
      ["deeppath"]),
     # A menu that never scrolls: taller than its bounds, it runs off them,
     # and a window list stops at the rows that fit.

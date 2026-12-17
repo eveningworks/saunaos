@@ -48,8 +48,8 @@ struct uui_sectionpage {
     struct uui_section_def sec[UUI_SECTIONPAGE_MAX];
     int nsec;
     // What follows the page (the listing): its caption, and the muted line
-    // drawn under it instead when `tail_empty_on` -- "Files kept directly in
-    // ... show here". NULL: no caption.
+    // drawn under it instead when `tail_empty_on` -- "No files directly in
+    // your home folder." NULL: no caption.
     const char *tail_caption, *tail_empty;
     int tail_empty_on;
 
@@ -92,9 +92,14 @@ int  uui_sectionpage_tile_cols(const struct uui_sectionpage *p, int w);
 // (the listing has it); `focused` gives the selected item the focus edge.
 void uui_sectionpage_draw(struct ugfx_surface *s, const struct uui_sectionpage *p, int x, int y, int w,
                           uint32_t bg, int sel_live, int focused);
+// Everything an item's lighting changes, page-relative: its rect, and for a
+// row the hairlines above and below it, which a lit row hides.
+int  uui_sectionpage_paint_rect(const struct uui_sectionpage *p, int w, int sec, int item,
+                                int *x, int *y, int *pw, int *ph);
 
 // The pointer at (x, y), or UUI_NOWHERE: 1 when the hovered item changed,
-// with the rect to repaint (both items') in `*dx..*dh`, page-relative.
+// with the rect to repaint (both items' paint rects) in `*dx..*dh`,
+// page-relative.
 int  uui_sectionpage_hover(struct uui_sectionpage *p, int w, int x, int y,
                            int *dx, int *dy, int *dw, int *dh);
 

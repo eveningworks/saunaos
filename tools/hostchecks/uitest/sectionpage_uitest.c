@@ -5,7 +5,9 @@
 // rows, a double click enters the folder; the keys walk tiles -> rows ->
 // files and Up comes back out of the grid's first row; Tab goes section to
 // section; type-ahead finds a tile or a file; a hover over a tile repaints
-// the tile, not the view; the wheel scrolls the page with the grid.
+// the tile, not the view, and over a recent row its pitch with the
+// hairlines, so a partial paint is the full one; the wheel scrolls the page
+// with the grid.
 //
 // Prints one line per check and exits with the number of failures.
 #include <stdio.h>
@@ -191,6 +193,34 @@ int main(int argc, char **argv) {
     uitest_frame(&win);
     uint32_t rest = uitest_pixel_at(&win, hx + ix + 4, hy + iy + ih / 2);
     utest_checkf(lit != rest, "the hovered tile is drawn lit (%06x vs %06x)", lit & 0xFFFFFF, rest & 0xFFFFFF);
+
+    // A hover over a recent row repaints what its light changes -- the
+    // hairline above it too -- so painting only the damage gives the frame
+    // a full paint gives.
+    {
+        size_t n = (size_t)win.surface.w * (size_t)win.surface.h;
+        uint32_t *before = malloc(n * sizeof *before);
+        uui_fileview_select_none(&fv);   // a selected row hides its hairline too
+        uitest_frame(&win);
+        memcpy(before, win.pixels, n * sizeof *before);
+        item_centre(1, 1, &x, &y);
+        uitest_motion_at(&win, x, y, 0);
+        part = uui_fileview_ops.damage(&fv, &dx, &dy, &dw, &dh);
+        memcpy(win.pixels, before, n * sizeof *before);
+        struct ugfx_clip was;
+        ugfx_clip_save(&win.surface, &was);
+        ugfx_clip_intersect(&win.surface, dx, dy, dw, dh);
+        uui_fileview_draw(&win.surface, &fv);
+        ugfx_clip_restore(&win.surface, &was);
+        memcpy(before, win.pixels, n * sizeof *before);
+        uitest_frame(&win);
+        size_t diff = 0;
+        for (size_t i = 0; i < n; i++) diff += (before[i] & 0xFFFFFF) != (win.pixels[i] & 0xFFFFFF);
+        utest_checkf(part && diff == 0, "a recent row's hover: the damage painted equals a full paint "
+                     "(%d: %d,%d %dx%d, %zu pixels differ)", part, dx, dy, dw, dh, diff);
+        free(before);
+        uitest_motion_at(&win, 700, 290, 0);
+    }
 
     // The wheel scrolls the page with the grid.
     int before_y = hy;

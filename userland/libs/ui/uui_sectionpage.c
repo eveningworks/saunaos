@@ -133,6 +133,24 @@ int uui_sectionpage_item_rect(const struct uui_sectionpage *p, int w, int sec, i
     return rect_g(p, &g, w, sec, item, x, y, iw, ih);
 }
 
+static int paint_g(const struct uui_sectionpage *p, const struct geo *g, int w, int sec, int item,
+                   int *x, int *y, int *pw, int *ph) {
+    if (!rect_g(p, g, w, sec, item, x, y, pw, ph)) return 0;
+    if (p->sec[sec].kind == UUI_SECTION_ROWS) {
+        // The row's pitch, from the hairline above it (the row before's,
+        // which this one lit hides) to its own at the pitch's last line.
+        *y -= 1;
+        *ph = g->row_h + 1;
+    }
+    return 1;
+}
+
+int uui_sectionpage_paint_rect(const struct uui_sectionpage *p, int w, int sec, int item,
+                               int *x, int *y, int *pw, int *ph) {
+    struct geo g = geo_of(w);
+    return paint_g(p, &g, w, sec, item, x, y, pw, ph);
+}
+
 int uui_sectionpage_item_at(const struct uui_sectionpage *p, int w, int x, int y, int *sec, int *item) {
     if (x == UUI_NOWHERE || y < 0) return 0;
     struct geo g = geo_of(w);
@@ -210,8 +228,8 @@ int uui_sectionpage_hover(struct uui_sectionpage *p, int w, int x, int y,
     if (sec == p->hov_sec && item == p->hov_item) return 0;
     struct geo g = geo_of(w);
     int x0 = 0, y0 = 0, x1 = 0, y1 = 0, rx, ry, rw, rh;
-    if (rect_g(p, &g, w, p->hov_sec, p->hov_item, &rx, &ry, &rw, &rh)) unite(&x0, &y0, &x1, &y1, rx, ry, rw, rh);
-    if (rect_g(p, &g, w, sec, item, &rx, &ry, &rw, &rh)) unite(&x0, &y0, &x1, &y1, rx, ry, rw, rh);
+    if (paint_g(p, &g, w, p->hov_sec, p->hov_item, &rx, &ry, &rw, &rh)) unite(&x0, &y0, &x1, &y1, rx, ry, rw, rh);
+    if (paint_g(p, &g, w, sec, item, &rx, &ry, &rw, &rh)) unite(&x0, &y0, &x1, &y1, rx, ry, rw, rh);
     p->hov_sec = sec;
     p->hov_item = item;
     *dx = x0; *dy = y0; *dw = x1 - x0; *dh = y1 - y0;

@@ -54,7 +54,6 @@ static struct recent_row g_rows[HOME_RECENT];
 static int g_nrows;
 static struct counted *g_cache;
 static int g_ncache, g_cache_cap;
-static char g_empty_line[FM_LINE_MAX];
 
 // One counting job out at a time (main thread's).
 struct count_job {
@@ -325,9 +324,7 @@ void home_listed(int pane) {
     g_page.nsec = 2;
     g_page.sec[SEC_FOLDERS] = (struct uui_section_def){ UUI_SECTION_TILES, "Folders", g_ntiles };
     g_page.sec[SEC_RECENT] = (struct uui_section_def){ UUI_SECTION_ROWS, "Recent files", g_nrows };
-    snprintf(g_empty_line, sizeof g_empty_line, "Files kept directly in %s show here -- there are none now.",
-             udir_home());
-    g_page.tail_empty = g_empty_line;
+    g_page.tail_empty = "No files directly in your home folder.";
     g_page.tail_empty_on = uui_fileview_count(fv) == 0;
     g_page.ctx = (void *)(intptr_t)pane;
     if (keep) {

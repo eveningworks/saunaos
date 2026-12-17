@@ -147,11 +147,13 @@ static int seg_w(const struct uui_pathbar *p, int k, int last) {
     return w;
 }
 
-// The note's share of the right end, its gap included; 0 without one.
+// The note's share of the right end, its gap included; 0 without one, or
+// when it would take more than a third -- the crumbs keep the most of the
+// bar, and a readout is shown whole or not at all ("6 ite.." says nothing).
 static int note_w(const struct uui_pathbar *p) {
     if (!p->note || !p->note[0]) return 0;
     int w = ugfx_text_width(p->note) + 2 * PAD;
-    return w > p->w / 3 ? p->w / 3 : w;   // the crumbs keep the most of it
+    return w > p->w / 3 ? 0 : w;
 }
 // Where the first chip starts: clear of a capsule's round end.
 static int lead(const struct uui_pathbar *p) { return p->capsule ? p->h / 4 + 1 : 2; }
