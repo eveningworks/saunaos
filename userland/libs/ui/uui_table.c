@@ -1342,6 +1342,10 @@ struct uui_sbar *uui_table_sbar(struct uui_table *t) {
     return &t->sb;
 }
 
+// BOTH BARS, for every table: a widget that EMBEDS a table (uui_fileview)
+// routes its pointer through these three, never through tb_ops -- the
+// sideways bar lived only in tb_ops_press and so was drawn in the File
+// Manager's Details view and answered no press at all.
 int uui_table_press(struct uui_table *t, int cx, int cy) {
     int r = uui_sbar_press(uui_table_sbar(t), cx, cy);
     if (t->sb.grab >= 0) uui_scrollanim_cancel(&t->anim); // a drag draws where the thumb is, at once
@@ -1349,10 +1353,18 @@ int uui_table_press(struct uui_table *t, int cx, int cy) {
         uui_scrollanim_arm(&t->anim);   // a page glides
         t->top = t->sb.top;
     }
+    if (r & UUI_SBAR_TOOK) return 1;
+    r = uui_sbar_press(hbar(t), cx, cy);   // the sideways bar, when the columns overflow
+    if (r & UUI_SBAR_MOVED) t->hscroll = t->hsb.top;
     return (r & UUI_SBAR_TOOK) != 0;
 }
 
 int uui_table_drag(struct uui_table *t, int cx, int cy) {
+    if (t->hsb.grab >= 0) {
+        int r = uui_sbar_motion(hbar(t), cx, cy, 1);
+        if (r & UUI_SBAR_MOVED) t->hscroll = t->hsb.top;
+        return (r & UUI_SBAR_MOVED) != 0;
+    }
     if (t->sb.grab < 0) return 0;
     int r = uui_sbar_motion(uui_table_sbar(t), cx, cy, 1);
     if (r & UUI_SBAR_MOVED) t->top = t->sb.top;
@@ -1361,6 +1373,7 @@ int uui_table_drag(struct uui_table *t, int cx, int cy) {
 
 void uui_table_drag_end(struct uui_table *t) {
     uui_sbar_release(&t->sb);
+    uui_sbar_release(&t->hsb);
 }
 
 // The bar's hover, for a motion with no button: 1 if it needs a redraw,
@@ -1609,13 +1622,7 @@ static int tb_ops_press(void *w, int cx, int cy, unsigned mods) {
     // The scrollbar outranks the rows: uui_table_hit() excludes the bar
     // column, so a press there has to be offered to the bar first or it
     // reaches nothing at all.
-    if (uui_table_press(t, cx, cy)) return 1;
-    // The sideways bar, when the columns overflow.
-    {
-        int r = uui_sbar_press(hbar(t), cx, cy);
-        if (r & UUI_SBAR_MOVED) t->hscroll = t->hsb.top;
-        if (r & UUI_SBAR_TOOK) return 1;
-    }
+    if (uui_table_press(t, cx, cy)) return 1;   // both bars
     // A DIVIDER outranks its column's title: held, it resizes the column
     // to its left; pressed twice in a double click's time, it fits it.
     int div = divider_at(t, cx, cy);
@@ -1674,12 +1681,7 @@ static int tb_ops_motion(void *w, int cx, int cy, unsigned buttons) {
         t->cdrag.x = cx;
         return 1;
     }
-    if ((buttons & 1) && t->hsb.grab >= 0) {
-        int r = uui_sbar_motion(hbar(t), cx, cy, buttons);
-        if (r & UUI_SBAR_MOVED) t->hscroll = t->hsb.top;
-        return r != 0;
-    }
-    if (buttons & 1) return uui_table_drag(t, cx, cy);
+    if (buttons & 1) return uui_table_drag(t, cx, cy);   // either bar's thumb
     int on = 0, redraw = uui_table_bar_hover(t, cx, cy, &on);
     if (on) return uui_table_hover(t, UUI_NOWHERE, UUI_NOWHERE) | redraw;
     return uui_table_hover(t, cx, cy) | redraw;

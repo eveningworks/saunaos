@@ -232,6 +232,26 @@ int main(int argc, char **argv) {
     uui_table_column_rect(&t, 0, &sx, &sw);
     ok("...Name moves left by as much", sx == t.x - t.hscroll, "");
     ok("...and the press selected no row", t.selected < 0 || t.selected == 0, "");
+    // THE SAME BAR THROUGH THE PUBLIC CALLS a widget embedding a table uses
+    // (uui_fileview's Details view): uui_table_press/_drag/_drag_end only ever
+    // knew the vertical bar, so the File Manager drew a sideways bar that
+    // answered nothing.
+    t.hscroll = 0;
+    ok("embedded: a press on the track is taken", uui_table_press(&t, t.x + t.w - 30, bottom), "");
+    uui_table_drag_end(&t);
+    snprintf(d, sizeof d, "hscroll %d", t.hscroll);
+    ok("embedded: ...and pages the columns sideways", t.hscroll > 0, d);
+    t.hscroll = 0;
+    int took = uui_table_press(&t, t.x + 4, bottom);   // the thumb, at the bar's left end
+    uui_table_drag(&t, t.x + 104, bottom);
+    int dragged = t.hscroll;
+    uui_table_drag_end(&t);
+    snprintf(d, sizeof d, "took %d, hscroll %d after a 100 px drag", took, dragged);
+    ok("embedded: the thumb drags the columns sideways", took && dragged > 0, d);
+    uui_table_drag(&t, t.x + 300, bottom);
+    snprintf(d, sizeof d, "hscroll %d", t.hscroll);
+    ok("embedded: ...and lets go at the release", t.hscroll == dragged, d);
+    t.hscroll = 0;
     // A column moved while the columns are scrolled lands by where they
     // ARE: Read dropped with its middle just past PID's lands after PID.
     uui_table_set_columns_mode(&t, UUI_TABLE_COLS_COLUMN);
