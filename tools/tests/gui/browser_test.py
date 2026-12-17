@@ -228,7 +228,7 @@ def wait(dbg, ok, timeout=12.0):
     deadline = time.time() + timeout
     st = state(dbg)
     while not ok(st) and time.time() < deadline:
-        time.sleep(0.2)
+        time.sleep(0.05)
         st = state(dbg)
     return st
 

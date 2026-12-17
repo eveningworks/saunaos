@@ -1453,7 +1453,7 @@ class DebugConsole:
         self.send(f"gui drag {x0} {y0} {x1} {y1}" + (f" {steps}" if steps else ""))
         if not settle:
             return []
-        self.settle(SETTLE_S * 2)  # a drag queues ~11 events, not 4
+        self.settle()   # waits out every queued position, then syncs
         return self.events()
 
     def input(self, steps, timeout=30.0):

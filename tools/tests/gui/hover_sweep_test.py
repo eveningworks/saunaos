@@ -103,7 +103,7 @@ def wait_for(fn, seconds=8.0):
         v = fn()
         if v:
             return v
-        time.sleep(0.4)
+        time.sleep(0.05)
     return None
 
 
@@ -153,7 +153,12 @@ def sweep(dbg, label):
         for x, y in points(w):
             dbg.move(x, y, settle=False)
             moved += 1
-    time.sleep(1.0)   # sleep-ok: past UUI_TOOLTIP_DELAY_TICKS (0.5 s), so a popup a hover opens LATE is counted
+    # THE LAST MOTION HANDLED FIRST, so the pause below starts where the
+    # tooltip clock does: past UUI_TOOLTIP_DELAY_TICKS (0.5 s at 100 Hz)
+    # and a margin for the app's tick, so a popup a hover opens LATE is
+    # counted.
+    dbg.settle()
+    time.sleep(0.7)   # sleep-ok: the tooltip delay is guest time with no event to wait on
     dbg.settle()
 
     new_pids = live_pids(dbg) - base_pids
@@ -184,12 +189,7 @@ def main():
     dbg = DebugConsole(args.sock)
     print("hover sweep")
 
-    def desktop_up():
-        try:
-            return "screen" in dbg.json("gui state --json")
-        except ValueError:
-            return False
-    if not wait_for(desktop_up, seconds=60):
+    if not wait_for(dbg.desktop_up, seconds=60):
         check("the desktop answers", False, "no `gui state` within 60 s")
         return 1
 

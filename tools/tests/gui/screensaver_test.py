@@ -116,27 +116,22 @@ def wait_window(dbg, full=True, timeout=8.0):
     """
     scr = dbg.json("gui state --json").get("screen", {})
     deadline = time.time() + timeout
-    w = None
-    at_size = None
     while True:
         w = saver_window(dbg)
         big = w and (not full or (w["w"] >= scr.get("w", 1) and w["h"] >= scr.get("h", 1)))
         if big:
-            # AND IT HAS PRESENTED AT THAT SIZE. The window reaching the
-            # screen's dimensions is the COMPOSITOR's record; the pixels
-            # arrive when the client next presents, which is another
-            # process hop. A settled screendump cannot tell the two
-            # apart -- two identical reads of a screen that has not
-            # repainted yet are as identical as any other -- so this
-            # waits for the buffer GENERATION to advance once more.
-            gen = w.get("buf", {}).get("gen")
-            if at_size is None:
-                at_size = gen
-            elif gen != at_size:
-                return w
+            # A RESIZE IS ALREADY A PRESENTED FRAME: toywm adopts a new
+            # size from the client's present, never from its ack
+            # (wm_client.c's present handler). On screen is one more
+            # hop, which `gui sync` on the window answers. Waiting
+            # for the buffer generation to move instead hung for the
+            # whole timeout whenever the resize's new buffer was in
+            # place before the first poll here.
+            dbg.sync(title=w["title"])
+            return w
         if time.time() >= deadline:
             return w
-        time.sleep(0.25)
+        time.sleep(0.05)
 
 
 def set_setting(dbg, key, value):
@@ -550,7 +545,9 @@ def cube_saver(dbg, qmp, args):
 
 def cube_run(dbg, qmp, args, damage, until, timeout):
     """One cube run: the backdrop's bottom band compared before and after.
-    Returns (lines logged, px of the band that differ from the backdrop)."""
+    Returns (lines logged, px of the band that differ from the backdrop,
+    px in the band, seconds from the saver's start to its first hit or
+    None)."""
     from PIL import Image
     name = "cube"
     set_setting(dbg, "desktop.screensaver", name)
@@ -559,19 +556,23 @@ def cube_run(dbg, qmp, args, damage, until, timeout):
     st = dbg.state()
     sw, sh = st["screen"]["w"], st["screen"]["h"]
     qmp.goto(sw - 2, 2)
-    time.sleep(0.5)
+    dbg.settle(0)
     before = f"{args.logs}/cube_dmg_desktop_{damage}.png"
     qmp.screenshot(before)
     want = cube_backdrop(Image.open(before).convert("RGB"))
     dbg.logs("cube:", clear=True)
     dbg.send("gui idle start")
-    lines = []
+    lines, first_hit = [], None
     if wait_pid(dbg, True) is not None:
-        deadline = time.time() + timeout
+        t0 = time.time()
+        deadline = t0 + timeout
         while time.time() < deadline and not any(until in ln for ln in lines):
             lines += dbg.logs("cube:")
-            time.sleep(0.5)
-        time.sleep(1.5)   # what was thrown lands
+            if first_hit is None and any("cube: hit" in ln for ln in lines):
+                first_hit = time.time() - t0
+            time.sleep(0.1)
+        if damage == "on":
+            time.sleep(1.5)   # what was thrown lands
     shot = f"{args.logs}/cube_dmg_{damage}.png"
     qmp.screenshot(shot, stable=False)
     dbg.key(ord("a"))
@@ -583,7 +584,7 @@ def cube_run(dbg, qmp, args, damage, until, timeout):
     # most of the time, so a frame with it passing through counts little.
     band = [(x, y) for y in range(sh - sh // 12, sh - 2, 2) for x in range(0, sw, 4)]
     off = sum(1 for x, y in band if max(abs(a - b) for a, b in zip(fp[x, y], want(x, y))) > 24)
-    return lines, off, len(band)
+    return lines, off, len(band), first_hit
 
 
 def cube_damage(dbg, qmp, args):
@@ -591,16 +592,21 @@ def cube_damage(dbg, qmp, args):
     worn to half it shatters and folds in again. THE CONTROL is the same
     run with damage off, where the band must stay the backdrop -- or a
     band that differs for some other reason (the solid passing, a clock)
-    would pass the first check on its own."""
-    lines, off, n = cube_run(dbg, qmp, args, "off", "never", 8)
-    check("cube damage off: nothing logged as a hit, the floor stays the backdrop (control)",
-          not any("hit" in ln for ln in lines) and off < n // 20, f"{off} of {n} px differ")
-    lines, off, n = cube_run(dbg, qmp, args, "on", "refolded", 75)
+    would pass the first check on its own.
+
+    Damage on runs FIRST so the control can be timed by it: half as long
+    again as the first hit took, so a damage-off that still hit would
+    have logged one."""
+    lines, off, n, first_hit = cube_run(dbg, qmp, args, "on", "refolded", 75)
     hits = [ln for ln in lines if "cube: hit" in ln]
     check("cube damage on: hits chip it and throw debris", bool(hits), lines[-3:])
     check("cube damage on: the debris piles along the bottom", off > n // 5, f"{off} of {n} px differ")
     check("cube damage on: worn to half, it shatters and folds in again",
           any("shattered" in ln for ln in lines) and any("refolded" in ln for ln in lines), lines[-4:])
+    span = max(3.0, 1.5 * first_hit) if first_hit else 8.0
+    lines, off, n, _ = cube_run(dbg, qmp, args, "off", "never", span)
+    check(f"cube damage off: nothing logged as a hit in {span:.1f} s, the floor stays the backdrop (control)",
+          not any("hit" in ln for ln in lines) and off < n // 20, f"{off} of {n} px differ")
 
 
 def every_saver(dbg, qmp, args):
