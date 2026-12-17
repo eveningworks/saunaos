@@ -461,6 +461,13 @@ TESTS = [
     # root process still holding it. Spawned: it starts children as other
     # accounts and stops and starts clipboardd.
     ("clipacct_test", None, None, None),
+    # Clipboard history (Super+V), clipboardd's half: copies kept newest
+    # first and named, a repeat moved up, a restore (a large one from the
+    # object held after the page moved on), CLIP_HIST_KEEP unpinned, a pin
+    # a file that outlives clipboardd, Clear keeping pins, a pledged asker
+    # refused. Spawned: it spawns itself pledged, and stops and starts
+    # clipboardd.
+    ("cliphist_test", None, None, None),
     # base/ugrow.h, the growable-array macro every ring-3 list uses: it
     # grows, and a request it cannot meet leaves the array as it was.
     ("ugrow_test", 0, None, None),

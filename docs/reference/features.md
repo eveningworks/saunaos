@@ -319,7 +319,12 @@ says -- in the Terminal's cells too. **Super+period** opens the emoji
 picker at the text caret, Windows 11's shape: search, category tabs,
 Recently used, and Enter or a click types the emoji into the focused
 window -- families, flags and keycaps included, and a right-click on a
-person or a hand offers its five skin tones. Character Map has an Emoji page, and typing `:hea` in a text
+person or a hand offers its five skin tones. **Super+V** opens the same panel
+on its Clipboard tab: the last 25 copies -- text, files, pictures as
+thumbnails -- newest first with the program each came from, and the
+pinned ones, which outlive a sign-out; type to search, Enter or a click
+pastes into the focused window (the Terminal's own Ctrl+Shift+V too), and
+each row has Pin and Remove, with Clear all keeping the pins. Character Map has an Emoji page, and typing `:hea` in a text
 field offers the emoji whose names hold it. The honest
 limits: the kernel console draws only the baked ASCII + Latin-1 set (a
 character past it is `?`), and
@@ -601,7 +606,8 @@ Windows 11's does; one session runs at a time (`docs/design/users-design.md`,
 stage D3a). Each person keeps their own pointer speed, scrolling,
 keyboard layouts, fonts and display scale: signing in applies theirs,
 and the login screen and the next person start from the computer's
-(stage D3c). The clipboard is the session's too: signing out empties it,
+(stage D3c). The clipboard is the session's too: signing out empties it
+and its history (all but the pinned copies, kept in the person's home),
 and no other account's program can read it while it is on. A Standard account is asked rather than refused: whatever an
 administrator would approve -- a setting with a shield, an admin tool, an
 account change -- opens the same dialog with an Administrator drop-down,

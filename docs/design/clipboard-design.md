@@ -10,6 +10,13 @@ inline area stays 64 KiB, a sandboxed paster reaches objects through
 `unveil("shm:clipboard")`, a clipboard per session is a later roadmap
 item, and no ceiling (clipboardd logs an object past 64 MiB).
 
+**Clipboard history BUILT 2026-12-17** (Super+V; not one of this
+document's questions): clipboardd keeps the last 25 copies and the pinned
+ones, holding a large copy's object past the page that named it -- the
+objects this design made are what let the history keep a copy without a
+second one. `docs/decisions/gui-compositor.md`, "Clipboard history is
+clipboardd's, shown by the compositor, and pasted by the app's own key".
+
 **A clipboard per session BUILT 2026-11-28** (question 4, its own
 item): clipboardd runs per session as fontd does (`User=@session`,
 `NoSessionUser=greeter`), the page and its objects are `SHM_USER` -- the

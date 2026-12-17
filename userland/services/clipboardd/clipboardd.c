@@ -39,10 +39,13 @@
 // asks for an object of its size on CLIP_SERVER_NAME, fills it itself and
 // commits the page naming it. The daemon MAKES the object so it owns the
 // name (shm_unlink is the creator's alone) and the memory outlives the
-// copier, and unlinks it once no page names it -- docs/design/clipboard-design.md,
+// copier, and unlinks it once no page or history entry names it -- docs/design/clipboard-design.md,
 // option B1. Its memory is charged to this daemon, not the copier, which
 // one object in flight per process bounds. Otherwise the loop notices a stuck lock and deletes the
 // files of pictures no clipboard names any more (CLIP_IMAGE_DIR_FMT).
+//
+// AND IT KEEPS A HISTORY (history.c): the last copies and the pinned ones,
+// for Super+V, which is the one place it does hold bytes of its own.
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -58,13 +61,17 @@
 #include "base/ugrow.h"
 #include "syscall_abi.h"
 #include "proc_info.h"   // who asks: an object is the account's to ask for
+#include "sandbox_abi.h" // ...and the history an unsandboxed process's
+#include "base/uself.h"  // uproc_path(): the history's asker by its program
+#include "clipboardd.h"
 
 #define TICK_MS 1000
 
-static volatile struct clip_page *g_page;
-static uint32_t g_uid;             // the account this clipboard is
-static char g_imgdir[48];          // CLIP_IMAGE_DIR_FMT, for g_uid
-static volatile sig_atomic_t g_stop;   // SIGTERM: a session's end
+volatile struct clip_page *g_page;
+uint32_t g_uid;             // the account this clipboard is
+char g_imgdir[48];          // CLIP_IMAGE_DIR_FMT, for g_uid
+volatile int g_stop;        // SIGTERM: a session's end
+pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static void image_dir_ready(int fresh);
 
@@ -155,7 +162,9 @@ static void sweep_images(void) {
         // A .part is a copy still being written -- or one whose writer
         // died, which a minute tells apart.
         int grace = part ? IMAGE_GRACE_S * 6 : IMAGE_GRACE_S;
-        if (!strcmp(path, keep) || stat(path, &st) != 0 || now - st.st_mtime < grace) continue;
+        if (!strcmp(path, keep) || hist_names_image(path) || stat(path, &st) != 0 ||
+            now - st.st_mtime < grace)
+            continue;
         unlink(path);
     }
     closedir(d);
@@ -179,6 +188,7 @@ struct object {
     int      conn;       // ...on which channel
     int      named;      // a page has named it: unnamed again, it goes at once
     int      spent;      // its copier asked again or went: it goes unless a page names it
+    int      hist;       // the history keeps it: it stays whatever the page names
 };
 
 static struct object *g_obj;
@@ -215,7 +225,7 @@ static int64_t make_object(uint64_t len, int pid, int conn) {
     if (len > CLIP_OBJECT_LOG_BYTES)
         printf("clipboardd: pid %d copies %llu MiB\n", pid,
                (unsigned long long)(len >> 20));
-    g_obj[g_nobj++] = (struct object){ n, fd, len, pid, conn, 0, 0 };
+    g_obj[g_nobj++] = (struct object){ n, fd, len, pid, conn, 0, 0, 0 };
     return n;
 }
 
@@ -249,8 +259,85 @@ static void sweep_objects(void) {
     if (named_objects(&clip, &drag) < 0) return;
     for (int i = g_nobj - 1; i >= 0; i--) {
         if (g_obj[i].n == clip || g_obj[i].n == drag) { g_obj[i].named = 1; continue; }
+        if (g_obj[i].hist) continue;
         if (g_obj[i].named || g_obj[i].spent) retire(i);
     }
+}
+
+void object_hold(uint32_t n, int hold) {
+    for (int i = 0; i < g_nobj; i++)
+        if (g_obj[i].n == n) {
+            g_obj[i].hist = hold;
+            // LET GO, it goes at the next sweep unless the page names it.
+            if (!hold) g_obj[i].named = 1;
+            return;
+        }
+}
+
+void *object_map(uint32_t n, uint64_t len) {
+    for (int i = 0; i < g_nobj; i++)
+        if (g_obj[i].n == n && g_obj[i].len >= len) {
+            void *p = sys_mmap(0, (len + 4095) & ~4095ull, SYS_PROT_READ, SYS_MAP_SHARED, g_obj[i].fd, 0);
+            return p == (void *)-1 ? 0 : p;
+        }
+    return 0;
+}
+
+void object_unmap(void *p, uint64_t len) {
+    if (p) sys_munmap(p, (len + 4095) & ~4095ull);
+}
+
+uint32_t object_filled(const void *data, uint64_t len) {
+    int64_t n = make_object(len, sys_getpid(), -1);
+    if (n <= 0) return 0;
+    struct object *o = &g_obj[g_nobj - 1];
+    void *p = sys_mmap(0, (len + 4095) & ~4095ull, SYS_PROT_READ | SYS_PROT_WRITE, SYS_MAP_SHARED, o->fd, 0);
+    if (p == (void *)-1) { o->spent = 1; return 0; }
+    memcpy(p, data, len);
+    sys_munmap(p, (len + 4095) & ~4095ull);
+    // OURS, and committed at once: spent, so the sweep lets it go as soon
+    // as no page or history names it.
+    o->spent = 1;
+    return (uint32_t)n;
+}
+
+// THE PAGE'S LOCK, as a copier takes it (media/uclip.c's lock_page()): a
+// restore is a copy like any other and must not interleave with one.
+static int lock_as_writer(void) {
+    uint32_t me = (uint32_t)sys_getpid();
+    for (long i = 0; i < CLIP_LOCK_SPINS; i++) {
+        uint32_t free_ = 0;
+        if (__atomic_compare_exchange_n(&g_page->lock, &free_, me, 0,
+                                        __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
+            g_page->lock_pid = me;
+            g_page->lock_ms = sys_monotonic_ns() / 1000000ull;
+            return 1;
+        }
+        __builtin_ia32_pause();
+    }
+    return 0;
+}
+
+uint32_t page_commit(uint32_t kind, uint32_t count, uint32_t len, const char *data, uint32_t object) {
+    if (!object && len > CLIP_BYTES) return 0;
+    if (!lock_as_writer()) return 0;
+    __atomic_store_n(&g_page->seq, g_page->seq + 1u, __ATOMIC_RELEASE);
+    g_page->op = CLIP_OP_COPY;
+    g_page->kind = kind;
+    g_page->count = count;
+    g_page->len = len;
+    g_page->where = object ? CLIP_OBJECT : CLIP_INLINE;
+    g_page->object = object;
+    g_page->src_pid = 0;
+    if (!object)
+        for (uint32_t i = 0; i < len; i++) g_page->data[i] = data[i];
+    uint32_t serial = ++g_page->serial;
+    __atomic_store_n(&g_page->seq, g_page->seq + 1u, __ATOMIC_RELEASE);
+    g_page->lock_ms = 0;
+    g_page->lock_pid = 0;
+    __atomic_store_n(&g_page->lock, 0u, __ATOMIC_RELEASE);
+    sys_futex_wake(&g_page->serial, 1);
+    return serial;
 }
 
 // A copier whose channel went cannot commit any more: its objects are
@@ -271,28 +358,50 @@ static void forget_departed(void) {
 // THE ACCOUNT'S, OR ROOT'S, to ask for: an object is memory charged to
 // this daemon, and one another account's process asked for is one it
 // could not open anyway (SHM_USER).
-static int same_account(int pid) {
+// With `history`, only THE COMPOSITOR, or root unpledged: the history is
+// past copies, and a sandboxed process reaches the clipboard's channel
+// through its unveil of "shm:clipboard" without being one that may read
+// them. By the program's PATH, because an unveil is not visible in
+// proc_info -- an unveiled, unpledged process keeps PROMISE_ALL.
+#define HISTORY_ASKER "/bin/wm/system/toywm"
+
+static int same_account(int pid, int history) {
     struct proc_info pi;
-    for (int i = 0; sys_proc_info(i, &pi) == 0; i++)
-        if (pi.pid == pid && pi.tgid == pid) return pi.euid == g_uid || pi.euid == 0;
+    for (int i = 0; sys_proc_info(i, &pi) == 0; i++) {
+        if (pi.pid != pid || pi.tgid != pid) continue;
+        if (pi.euid != g_uid && pi.euid != 0) return 0;
+        if (!history) return 1;
+        char exe[64];
+        return (pi.euid == 0 && pi.promises == PROMISE_ALL) ||
+               (uproc_path(pid, exe, sizeof exe) >= 0 && !strcmp(exe, HISTORY_ASKER));
+    }
     return 0;
 }
 
 static void serve(void) {
+    pthread_mutex_lock(&g_lock);
     forget_departed();
+    pthread_mutex_unlock(&g_lock);
     struct clip_req req;
     int from;
     memset(&req, 0, sizeof req);
     while ((from = uchan_server_recv(&g_chan, &req, sizeof req)) != 0) {
         struct clip_reply rep = { -EINVAL, 0 };
         int pid = uchan_server_peer_pid(&g_chan, from);
-        if (!same_account(pid)) rep.status = -EPERM;
-        else if (req.what == CLIP_REQ_OBJECT) {
+        int hist = req.what != CLIP_REQ_OBJECT;
+        if (!same_account(pid, hist)) rep.status = -EPERM;
+        else if (hist) rep.status = hist_request(&req);
+        else {
+            pthread_mutex_lock(&g_lock);
             int64_t r = make_object(req.len, pid, from);
+            pthread_mutex_unlock(&g_lock);
             if (r > 0) { rep.status = 0; rep.object = (uint32_t)r; }
             else rep.status = (int32_t)r;
         }
         uchan_server_reply(&g_chan, from, &rep, sizeof rep);
+        // A PIN'S FILE IS WRITTEN AFTER THE ANSWER: the compositor waits
+        // on it, and a pin can be megabytes for the disk.
+        if (hist) hist_flush();
         memset(&req, 0, sizeof req);
     }
 }
@@ -407,6 +516,7 @@ int main(void) {
     g_page->serial = 0;
     g_page->where = CLIP_INLINE;
     g_page->object = 0;
+    g_page->src_pid = 0;
     // LAST, and that is the handshake: a client ignores a page whose
     // magic is unset, so every other field is in place before it may
     // look at any of them.
@@ -420,6 +530,8 @@ int main(void) {
                CLIP_SERVER_NAME);
 
     image_dir_ready(1);
+    // WITHOUT IT the clipboard still works; Super+V shows nothing.
+    if (hist_init() == 0) hist_start();
 
     printf("clipboardd: clipboard ready (%u KB in the page, larger in objects)\n",
             (unsigned)(CLIP_BYTES / 1024));
@@ -433,9 +545,12 @@ int main(void) {
             sys_sleep_ms(TICK_MS);
         }
         break_stale_lock();
+        pthread_mutex_lock(&g_lock);
         sweep_images();
         sweep_objects();
+        pthread_mutex_unlock(&g_lock);
     }
+    hist_stop();
     wipe();
     return 0;
 }

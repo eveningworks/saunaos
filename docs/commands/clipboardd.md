@@ -55,7 +55,8 @@ that -- the clipboard outlives every program that copied into it, and it
 outlives the compositor, which is the case that mattered.
 
 **It does NOT outlive this daemon.** A restart creates a fresh page and
-zeroes it, so a `clipboardd` crash empties the clipboard. That is
+zeroes it, so a `clipboardd` crash empties the clipboard -- and the
+history, all but its pinned entries, which are files. That is
 honest rather than ideal: making it survive means writing the contents
 somewhere that is not this process's memory, and nothing has asked for
 a clipboard that survives a reboot either. `Restart=always` keeps the
@@ -75,13 +76,15 @@ serial for nothing. This daemon:
   over its channel `clipboard/ctl`, sized to the copy: the copier fills
   it and commits the page naming it, and a paste maps it rather than
   copying it. Made by the daemon, the object outlives the copier, and
-  the daemon unlinks it once no page names it. One not named yet is a
+  the daemon unlinks it once no page and no history entry names it. One not named yet is a
   copy in flight and is kept -- one per program -- until that program
   asks for another or its channel closes. The memory is the daemon's,
   so a copy is not charged to the program that made it;
 - **breaks a lock whose owner died**, and says so in the log. If the
   page was mid-update when that happened the clipboard is emptied
   rather than left as half of something.
+- **keeps the history** Super+V lists (below) -- the one place it holds
+  bytes of its own.
 
 That is the opposite of X11 and Wayland, where the *source* program
 keeps the bytes and serves them on demand -- which is exactly why
@@ -103,12 +106,50 @@ clipboard, not an error**, and `uclip_set_text()` returns 0. That is a
 real state on a machine booted with the service disabled, and a program
 should say so rather than let a Copy do nothing silently.
 
-## Two kinds, declared and never sniffed
+## The history: Super+V
+
+Every copy is **kept**: the last 25, and every one pinned, newest first
+-- Windows' Clipboard User Service in shape, the compositor showing what
+the service holds. Super+V opens the emoji panel on its Clipboard tab,
+and a pick goes back on the clipboard and is pasted into the focused
+window.
+
+- **How a copy is seen.** Each copier wakes the page's serial as it
+  commits, and a thread here parks on that word, so a copy is kept
+  however soon the next one follows -- as long as this daemon runs
+  before the next copy lands; two copies inside the same instant keep
+  the second.
+- **What is kept is the payload by reference** where one exists: a large
+  copy's object is held rather than copied, and a picture's file is
+  spared by the sweep while an entry names it. A copy up to the page's
+  64 KiB is copied. A copy over 4 MiB is not kept (Windows' rule). The
+  same copy again moves the old entry to the top instead of listing it
+  twice.
+- **The summaries are the object `cliphist`** -- each entry's kind, size,
+  when, the copier's program name and its first bytes -- which the
+  compositor reads to draw the list. It is **not** under `clipboard/`, on
+  purpose: a sandbox's `unveil("shm:clipboard")` reaches the clipboard
+  and must not reach past copies.
+- **Requests**, over `clipboard/ctl` like an object's: put entry *id*
+  back on the clipboard (always as a copy -- a cut of files pasted twice
+  would find them moved), forget it, pin or unpin it, forget every
+  unpinned one. Only **the compositor** (`/bin/wm/system/toywm`), or
+  root's process with no pledge, may ask; any other gets EPERM -- an
+  unveil does not show in a process's record, so its program decides.
+- **A pin is a file**, `~/.local/share/clipboard/<id>-<when>.pin` (a
+  picture's pixels beside it as `.qoi`), loaded at start, so it outlives
+  the session and a restart. Clear all keeps pins, as on Windows.
+
+The rest of the history is RAM, and goes with the session like the
+clipboard.
+
+## Three kinds, declared and never sniffed
 
 | Kind | Payload |
 |---|---|
 | files | `count` NUL-terminated absolute paths |
 | text | one NUL-terminated run, `count` 1 |
+| picture | the path of its QOI file in `/tmp/clipboard-<uid>/`, `count` 1 |
 
 The copier states its kind and the paster asks (`uclip_kind()`);
 `uclip_text()` answers NULL for anything that is not text, which is what

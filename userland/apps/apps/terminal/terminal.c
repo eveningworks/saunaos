@@ -2152,6 +2152,9 @@ int main(int argc, char **argv) {
     // Before uapp_run() too: default_size() measures the bar and the
     // panel, and runs before on_open.
     g_panel_open = g_conf.panel;
+    // Clipboard history's paste is this window's Ctrl+Shift+V: a Ctrl+V
+    // would type 0x16 at the shell.
+    uapp_set_paste_key(CTRL_SHIFT_V, KEY_MOD_CTRL | KEY_MOD_SHIFT);
     ucrt_init(&g_crt);
     g_effect = g_conf.effect;
     uui_toolbar_init(&g_tb, tb_items, TB_COUNT);

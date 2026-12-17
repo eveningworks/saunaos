@@ -694,6 +694,7 @@ them by title.
 - [x] Middle-click or Shift+click on a taskbar button opens a new window of the app -- Windows and KDE both
 - [x] Jump lists: a taskbar button's menu lists the app's recent files and its own actions -- Windows' Jump Lists, KDE's Recent Files
 - [x] A grouped button's jump list: its Tasks and Recent Files beside the list of its windows -- Windows' combined button
+- [x] Clipboard history: Super+V lists recent copies to paste from -- Windows' Win+V, KDE's Klipper
 
 ### Accessibility
 
@@ -723,6 +724,7 @@ them by title.
 - [x] ~~One drag image, drawn by the compositor, saying where a release goes~~ DONE 2026-10-30 -- icon + "Move to Pictures"
 - [x] ~~Clipboard keys and a right-click edit menu in every text field~~ DONE 2026-10-09 -- `edit_target`, one menu per process
 - [x] ~~A clipboard per session, not per machine: clipboardd per login, as fontd~~ DONE 2026-11-28 -- `SHM_USER`, wiped at sign-out
+- [x] A clipboard history ring
 
 ### File Manager redesign
 

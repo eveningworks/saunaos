@@ -283,10 +283,6 @@ Put on the roadmap 2026-12-16, left by the jump list. Windows keeps a Pinned sec
 
 Put on the roadmap 2026-12-15. KDE's panels sit on any edge, auto-hide, or let windows cover them; Windows 10 had all four edges, Windows 11 is bottom only but kept auto-hide. Auto-hide changes the work area (maximize and snap) and needs an edge hot zone that survives a fullscreen app. A side edge also needs a vertical button layout.
 
-### Clipboard history: Super+V lists recent copies to paste from -- Windows' Win+V, KDE's Klipper
-
-Put on the roadmap 2026-12-15. Windows: Win+V, with pinned items and an off-by-default setting; KDE: Klipper in the tray. The compositor already brokers the clipboard (for remoted), so it can keep the last N text and image copies. Off by default, and never kept for a field marked as a password -- both systems skip those.
-
 ### Desktop widgets: a clock, a note, a system monitor on the wallpaper -- KDE's plasmoids; Windows 11's Widgets board is the other shape
 
 Put on the roadmap 2026-12-15. KDE puts plasmoids on the desktop itself, each a small app placed and resized there; Windows 11 instead opens a separate Widgets board (Win+W). The KDE shape fits SaunaOS better, as ring-3 clients the compositor keeps below every window. A large track: placement, persistence and a widget API.
@@ -636,8 +632,15 @@ What remains, and what each needs:
   window under the held pointer, and the desktop is a source and a
   target. The payload rides a DRAG SLOT beside the clipboard in the
   same page (`docs/decisions.md`), not the clipboard itself.
-- **A clipboard history ring**, once there is more than one format.
+- **A clipboard history ring**, once there is more than one format. Built 2026-12-17 as clipboard history (Super+V; Taskbar and desktop shell).
 
+### A Clipboard page in Settings: clipboard history on or off, and the list with Pin and Clear -- Windows' Settings > System > Clipboard
+
+Put on the roadmap 2026-12-17, with clipboard history built. Windows' history is OFF until turned on there; KDE's Klipper is on. SaunaOS's is on, and nothing turns it off yet. The page would set a `clipboard.history` setting clipboardd reads (its sandbox-free session, so `/etc/settings.d` and the account's own), and list the entries with `ui/uui_cliplist.h`, the widget Super+V's panel draws them with.
+
+### A copy marked not for the history -- Windows' ExcludeClipboardContentFromMonitorProcessing, KDE's x-kde-passwordManagerHint
+
+Put on the roadmap 2026-12-17. A masked field never copies, so no password typed into SaunaOS is kept; a program that copies a secret on purpose (a password generator, a key) has no way to say "do not keep this". A flag on the page's commit, read by clipboardd's history, is the shape both systems have.
 ### The GUI in ring 3
 
 **The goal**: apps as ring-3 processes talking a windowing protocol,

@@ -199,6 +199,20 @@ int  uclip_drag_commit(struct uclip *c);
 int  uclip_drag_load(struct uclip *c);
 int  uclip_drag_clear(void);
 
+// THE HISTORY (Super+V): what clipboardd kept of earlier copies, as the
+// summaries base/uclip_page.h's struct clip_hist describes, newest first.
+// 1 with `out` filled; 0, `out` empty, when there is no service or it
+// kept nothing readable.
+int uclip_history_read(struct clip_hist *out);
+
+// Asks clipboardd to act on history entry `id`: CLIP_REQ_HIST_RESTORE
+// (back on the clipboard, as a copy), _REMOVE, _PIN (`arg` 1 pins, 0
+// unpins) or _CLEAR (every unpinned one; `id` unused). 0 when done,
+// -errno when refused, -1 when the daemon did not answer. A restore has
+// committed the page by the time it answers, so a paste after it pastes
+// the entry.
+int uclip_history_ask(int what, unsigned id, int arg);
+
 #ifdef __cplusplus
 }
 #endif

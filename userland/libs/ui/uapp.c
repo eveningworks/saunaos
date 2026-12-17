@@ -6,6 +6,7 @@
 #include "rt/ulock.h"
 #include "base/uworker.h"   // uworker_pending(): a job in flight is not idle
 #include "base/urace.h"     // a worker's post held back, for tests
+#include "keyboard.h"       // KEY_MOD_*: the paste key WIN_EV_PASTE stands for
 #include <errno.h>
 #include <stdlib.h>   // uapp_thread_start()'s hand-off
 
@@ -799,6 +800,16 @@ static void reap_children(void) {
 }
 
 static void dispatch(struct uapp *a, const struct win_event *in);
+
+// The key WIN_EV_PASTE stands for: Ctrl+V, folded as the keyboard folds
+// it (api/keyboard.h: Ctrl+<letter> arrives as its control code).
+static int g_paste_key = 0x16;
+static unsigned g_paste_mods = KEY_MOD_CTRL;
+
+void uapp_set_paste_key(int key, unsigned mods) {
+    g_paste_key = key;
+    g_paste_mods = mods;
+}
 static int next_event(struct win_event *ev);
 
 // The release a closed popup owes its press (g_press_slot above).
@@ -892,6 +903,20 @@ static void dispatch(struct uapp *a, const struct win_event *in) {
 
     if (in->type == WIN_EV_SYNC) {
         g_sync_owed = (uint32_t)in->a;
+        return;
+    }
+    // PASTE NOW (WIN_EV_PASTE): the app's own paste key, pressed and let go,
+    // to the window the compositor named -- so the paste goes wherever a
+    // typed one would, the focused field or the app's Paste command.
+    if (in->type == WIN_EV_PASTE) {
+        struct win_event k = *in;
+        k.type = WIN_EV_KEY;
+        k.a = g_paste_key;
+        k.b = 0;
+        k.mods = g_paste_mods;
+        dispatch(a, &k);
+        k.type = WIN_EV_KEY_UP;
+        dispatch(a, &k);
         return;
     }
     clip_poll(a);

@@ -229,6 +229,15 @@
 // v6). A window under other windows is NOT suspended. Every window
 // starts awake.
 #define WIN_EV_SUSPENDED 52
+// `window`: the focused toplevel. PASTE NOW: clipboard history (Super+V)
+// has just put the chosen entry on the clipboard, and asks the window to
+// paste it as its own Paste command would. No payload -- the clipboard
+// holds it. The toolkit answers with the window's paste key
+// (ui/uapp.h's uapp_set_paste_key(); Ctrl+V unless the app says
+// otherwise), never the compositor: Terminal's is Ctrl+Shift+V, and a
+// Ctrl+V typed at it would be the byte 0x16. A client that does not know
+// the event leaves the entry on the clipboard for a paste of its own.
+#define WIN_EV_PASTE     53
 #define WIN_EV_SCREEN    32 // a: width, b: height. THE SCREEN CHANGED
                            // SIZE (`config set resolution`). The
                            // compositor re-maps its framebuffer grant

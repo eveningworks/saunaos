@@ -20,6 +20,7 @@
 #include "base/ulogset.h"
 #include "base/uemojidata.h"
 #include "ui/uui_appcard.h"
+#include "ui/uui_cliplist.h"
 #include "ui/uui_emojigrid.h"
 #include "ui/uui_grid.h"
 #include "ui/uui_hexview.h"
@@ -289,6 +290,23 @@ int main(void) {
         struct uui_item eit = { .ops = &uui_emojigrid_ops, .widget = &eg, .id = 1, .name = "egrid" };
         open_one(&win, &eit, &ff, &focus);
         check_view(&win, &(struct view){ "Character Map emoji grid", "egrid", 1, 0, 0, 0, 0, 30, 30 });
+        uitest_window_free(&win);
+    }
+
+    // --- clipboard history's rows (ui/uui_cliplist): the Super+V panel ----------------
+    {
+        static struct uui_cliplist cl;
+        static struct uui_cliplist_row rows[40];
+        static char text[40][32];
+        for (int i = 0; i < 40; i++) {
+            snprintf(text[i], sizeof text[i], "copy number %02d", i);
+            rows[i] = (struct uui_cliplist_row){ UUI_CLIPLIST_TEXT, text[i], "Notepad \xC2\xB7 Just now", 0, i == 3 };
+        }
+        uui_cliplist_init(&cl);
+        uui_cliplist_set(&cl, rows, 40);
+        struct uui_item clit = { .ops = &uui_cliplist_ops, .widget = &cl, .id = 1, .name = "cliplist" };
+        open_one(&win, &clit, &ff, &focus);
+        check_view(&win, &(struct view){ "clipboard history list", "cliplist", 1, 0, 0, 0, 0, 40, 30 });
         uitest_window_free(&win);
     }
 

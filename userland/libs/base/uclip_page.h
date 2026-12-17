@@ -49,12 +49,22 @@
 #define CLIP_SERVER_NAME "clipboard/ctl"   // a uchan (base/uchan.h)
 #define CLIP_OBJECT_FMT  "clipboard/%u"    // an object's name, from its number
 
-// The one request: make an object of `len` bytes. The copier fills it,
-// then commits the page naming it; clipboardd unlinks it once no page
-// names it. One not named yet is kept until its copier asks again or its
+// CLIP_REQ_OBJECT: make an object of `len` bytes. The copier fills it,
+// then commits the page naming it; clipboardd unlinks it once neither the
+// page nor the history names it. One not named yet is kept until its copier asks again or its
 // channel goes -- one in flight per process.
-#define CLIP_REQ_OBJECT 1
-struct clip_req   { uint32_t what; uint32_t pad; uint64_t len; };
+//
+// The others are the HISTORY's (CLIP_HIST_NAME below), each naming an
+// entry by `id`: put it back on the clipboard, as a copy; forget it; pin
+// it (`len` 1) or unpin it (`len` 0); forget every entry not pinned (`id`
+// unused). Only the compositor, or root unpledged, may ask: the history
+// is past copies, which a sandbox's unveil of the clipboard does not reach.
+#define CLIP_REQ_OBJECT       1
+#define CLIP_REQ_HIST_RESTORE 2
+#define CLIP_REQ_HIST_REMOVE  3
+#define CLIP_REQ_HIST_PIN     4
+#define CLIP_REQ_HIST_CLEAR   5
+struct clip_req   { uint32_t what; uint32_t id; uint64_t len; };
 struct clip_reply { int32_t status; uint32_t object; };   // status: 0 or -errno
 
 // No ceiling but memory -- Windows has none either -- and clipboardd
@@ -80,7 +90,7 @@ struct clip_reply { int32_t status; uint32_t object; };   // status: 0 or -errno
 // Written LAST when the daemon initialises the page, and checked by
 // every client: a mapping whose magic is unset is one whose other
 // fields have not been written yet.
-#define CLIP_MAGIC 0x34504C43u // 'CLP4': `uid` (CLIP, CLP2, CLP3 are older)
+#define CLIP_MAGIC 0x35504C43u // 'CLP5': `src_pid` (CLIP, CLP2..CLP4 are older)
 
 // A writer that cannot take the lock this many spins gives up and
 // REFUSES the copy. Contention is a memcpy wide, so reaching this at
@@ -136,6 +146,12 @@ struct clip_page {
     uint32_t where;
     uint32_t object;
 
+    // WHO COMMITTED the clipboard: the copier's pid, for the history's
+    // "copied from" -- clipboardd reads it as the copy lands, while the
+    // copier is most likely still alive to be named. 0 for clipboardd's own.
+    uint32_t src_pid;
+    uint32_t pad0;
+
     // `count` NUL-terminated strings packed end to end: absolute paths
     // when the kind is FILES, one run of text (count 1, its NUL
     // included in `len`) when it is TEXT. Inline only.
@@ -156,6 +172,55 @@ struct clip_page {
     uint32_t drag_where;   // CLIP_INLINE | CLIP_OBJECT, as `where`
     uint32_t drag_object;
     char drag_data[CLIP_DRAG_BYTES];
+};
+
+// --- THE HISTORY: Super+V's list ----------------------------------------
+//
+// clipboardd KEEPS what was on the clipboard -- the last CLIP_HIST_KEEP
+// copies, and every one pinned (saved in the account's home, so a pin
+// outlives the session) -- and publishes a SUMMARY of each in this object
+// for the compositor's panel to draw. The payloads stay in the daemon; a
+// pick asks for one back with CLIP_REQ_HIST_RESTORE, which the daemon
+// commits to the page as a copy. Windows' Clipboard User Service is the
+// shape: a service holds the history, the shell shows it.
+//
+// NOT UNDER "clipboard/" ON PURPOSE: a sandbox's unveil("shm:clipboard")
+// reaches the clipboard and must not reach past copies. SHM_USER like the
+// page; root opens it from the page's daemon_pid.
+//
+// ONE WRITER, the daemon, so the seqlock alone is enough: odd while it
+// rewrites, and a reader retries across a change. `serial` moves on every
+// change, for a panel to notice one.
+#define CLIP_HIST_NAME    "cliphist"
+#define CLIP_HIST_MAGIC   0x31484C43u   // 'CLH1'
+#define CLIP_HIST_KEEP    25            // unpinned entries kept, Windows' number
+#define CLIP_HIST_SLOTS   50            // and pins beside them
+#define CLIP_HIST_PREVIEW 256
+// A copy larger than this is not kept -- Windows' 4 MB per item.
+#define CLIP_HIST_MAX_BYTES (4u * 1024 * 1024)
+
+#define CLIP_HIST_PINNED 1u
+
+struct clip_hist_entry {
+    uint32_t id;        // never reused while the daemon runs; a request names this
+    uint32_t kind;      // CLIP_KIND_*
+    uint32_t count;
+    uint32_t flags;     // CLIP_HIST_*
+    uint64_t len;       // the whole payload's bytes
+    int64_t  when;      // when copied, seconds since the epoch
+    char source[24];    // the copier's program name, "" when not known
+    // TEXT: its first bytes, cut on a character, NUL-terminated. FILES:
+    // the first paths, packed NUL-separated as the page packs them, as
+    // many WHOLE ones as fit. IMAGE: the picture file's path.
+    char preview[CLIP_HIST_PREVIEW];
+};
+
+struct clip_hist {
+    uint32_t magic;
+    uint32_t seq;       // the seqlock
+    uint32_t serial;    // bumped on every change
+    uint32_t count;     // entries in `e`, NEWEST FIRST
+    struct clip_hist_entry e[CLIP_HIST_SLOTS];
 };
 
 #endif // ULIB_UCLIP_PAGE_H

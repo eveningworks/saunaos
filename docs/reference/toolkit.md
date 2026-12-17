@@ -247,6 +247,7 @@ Private seams of a split module, not for apps: `ttf_internal.h`, `uimg_jpeg_int.
 | `uui_chips.h` | FILTER CHIPS: a row of rounded pills, each a label and a count, one chosen -- "All 50", "USER 26", "KERNEL 9" over a list the choice filters. |
 | `uui_choicelist.h` | ONE CHOICE OUT OF A FEW, EACH A ROW THAT SAYS WHAT IT IS: a radio, a bold title with small tags beside it ("default", "internal"), a line of description under it, a value at the right and a badge u... |
 | `uui_clip.h` | uui_clip -- one child, drawn and clickable only inside a VIEWPORT the caller names: a panel placed in a scrolling pane that is not itself a uui_scrollview (Device Manager's uui_props), so it scroll... |
+| `uui_cliplist.h` | uui_cliplist -- a LIST OF CLIPBOARD ENTRIES: clipboard history's rows (Super+V, the emoji panel's Clipboard tab), one per copy, newest first. |
 | `uui_colourfield.h` | uui_colourfield -- PICKING A COLOUR BY EYE: a square of saturation (left to right) and brightness (top to bottom) at one hue, or the hue strip under it -- GTK's custom colour editor, KDE's and Krit... |
 | `uui_colourpick.h` | uui_colourpick -- ONE COLOUR, picked: by eye on a saturation and brightness square over a hue strip (ui/uui_colourfield.h), or exactly in a hex field and R, G and B fields, all following each other. |
 | `uui_compare.h` | THE TWO FILES OF A NAME CONFLICT, SIDE BY SIDE -- a dialog's body: what is coming in and what is already there, each with its picture, size and date, a badge on the side that is NEWER and the one t... |

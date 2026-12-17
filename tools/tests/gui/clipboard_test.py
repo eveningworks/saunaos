@@ -42,8 +42,9 @@ one needs:
      that text's UTF-8 -- each stray byte re-encoded as its letter -- read
      back by `sum -a sha256` against Python's own encoding. Before step 1
      the paste wrote the Latin-1 bytes back unchanged.
-     That small copy also replaces check 5's large one, so clipboardd
-     must then let the object go: `lsshm` lists no `clipboard/` row.
+     That small copy also replaces check 5's large one, which clipboard
+     history (Super+V) still holds; once its Clear all forgets it,
+     clipboardd must let the object go: `lsshm` lists no `clipboard/` row.
 
 Usage (the VM must already be up):
 
@@ -370,8 +371,18 @@ def run(dbg, qmp, tmp, res):
     out6 = dbg.send("sh sum -a sha256 " + u8_path) or ""
     res.check(want in out6,
               "a Latin-1 file copied and pasted saves as UTF-8 (%s)" % out6.strip()[:80])
-    res.check(poll(lambda: not clip_objects(dbg), 10),
-              "the small copy let check 5's object go (lsshm: %s)" % clip_objects(dbg))
+    # CLIPBOARD HISTORY HOLDS IT (Super+V) until its entry goes: held
+    # while listed, gone once Clear all forgets it and no page names it.
+    held = clip_objects(dbg)
+    dbg.key("v", mods="super")
+    j = dbg.json("gui emoji --json")
+    clear = (j.get("list") or {}).get("clear")
+    if clear:
+        dbg.click(clear["x"] + clear["w"] // 2, clear["y"] + clear["h"] // 2)
+    dbg.key("0x1b")
+    res.check(bool(held) and bool(clear) and poll(lambda: not clip_objects(dbg), 10),
+              "the small copy replaced check 5's object, which the history held (%s) until Clear all "
+              "let it go (lsshm: %s)" % (held, clip_objects(dbg)))
 
 
 def main():

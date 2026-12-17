@@ -2386,6 +2386,14 @@ void wm_client_send_key(struct window *win, int key, unsigned mods) {
     send_input(win, &ev);
 }
 
+void wm_client_send_paste(struct window *win) {
+    if (!wm_client_is_client_window(win)) return;
+    struct win_event ev = {0};
+    ev.type = WIN_EV_PASTE;
+    ev.window = win->client_win;
+    send_input(win, &ev);
+}
+
 // The other edge. A separate function rather than a `down` flag on the
 // one above, because the two have different ROUTING rules a few lines up
 // in wm.c -- a press can be claimed by the WM as a shortcut and a

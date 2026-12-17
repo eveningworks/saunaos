@@ -2059,6 +2059,13 @@ void wm_run(void) {
                     // overlays, so a second press closes the open picker.
                     emoji_picker_toggle();
                     WM_REDRAW();
+                } else if ((key == 'v' || key == 'V') && (key_mods & KEY_MOD_SUPER) &&
+                           !(key_mods & (KEY_MOD_CTRL | KEY_MOD_ALT)) &&
+                           !wm_overlay_modal_open() && !wm_shortcut_inhibited(f) && !wm_keys_private()) {
+                    // SUPER+V: clipboard history, the emoji panel's Clipboard
+                    // tab -- Windows' key. Not over a password being typed.
+                    emoji_picker_toggle_clipboard();
+                    WM_REDRAW();
                 } else if ((key == 'l' || key == 'L') && (key_mods & KEY_MOD_SUPER) &&
                            !(key_mods & (KEY_MOD_CTRL | KEY_MOD_ALT)) && !wm_greeter && !wm_login_open) {
                     // SUPER+L LOCKS (users D2c), Windows' and KDE's key: the

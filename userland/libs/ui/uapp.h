@@ -794,6 +794,13 @@ int uapp_inwindow_question_open(struct uapp *a);
 // zooms). Qt's QGuiApplication::keyboardModifiers().
 unsigned uapp_keyboard_mods(void);
 
+// THE KEY THIS APP PASTES WITH, for a paste clipboard history (Super+V)
+// asks for (abi/win_proto.h's WIN_EV_PASTE): the toolkit presses it as if
+// typed. Ctrl+V unless set -- `key` as the keyboard sends it, so Ctrl+V
+// is 0x16 with KEY_MOD_CTRL (api/keyboard.h); Terminal's Ctrl+Shift+V is
+// 0x16 with KEY_MOD_CTRL | KEY_MOD_SHIFT.
+void uapp_set_paste_key(int key, unsigned mods);
+
 void uapp_quit(struct uapp *a, int status);
 
 // --- launching another program ----------------------------------------

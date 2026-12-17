@@ -20,6 +20,10 @@ extern int emoji_picker_open;
 
 // Opens it for the focused window, or closes it when it is up.
 void emoji_picker_toggle(void);
+// SUPER+V: the panel on its CLIPBOARD tab -- the last copies, newest first,
+// and the pinned ones (clip_history.h); Enter or a click pastes one into
+// the focused window. Windows 11 puts its Win+V history in the same panel.
+void emoji_picker_toggle_clipboard(void);
 
 // The overlay registry's ops -- see wm_overlay.h.
 void emoji_picker_draw(int mx, int my);

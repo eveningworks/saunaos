@@ -362,9 +362,10 @@ static int g_wait_ms;   // uclip_set_wait_ms(); 0: scaled to the copy
 
 void uclip_set_wait_ms(int ms) { g_wait_ms = ms > 0 ? ms : 0; }
 
-// Asks clipboardd for an object of `len` bytes. Its number, or 0.
-static uint32_t ask_object(uint64_t len) {
-    struct clip_req req = { CLIP_REQ_OBJECT, 0, len };
+// One request to clipboardd and its answer, over the channel opened at
+// the first one and kept. 0 with `rep` filled; -1 when the daemon is not
+// there or did not answer in `wait` ms.
+static int srv_call(const struct clip_req *req, struct clip_reply *rep, int wait) {
     // A daemon restarted since the channel opened is a new server: the
     // old ring is read by nobody, so it is opened again.
     if (g_srv_open && !uchan_client_server_alive(&g_srv)) {
@@ -372,22 +373,31 @@ static uint32_t ask_object(uint64_t len) {
         g_srv_open = 0;
     }
     if (!g_srv_open) {
-        if (uchan_client_open(&g_srv, CLIP_SERVER_NAME) != 0) return 0;
+        if (uchan_client_open(&g_srv, CLIP_SERVER_NAME) != 0) return -1;
         g_srv_open = 1;
     }
-    // THE DAEMON ZEROES EVERY FRAME before it answers, so the wait grows
-    // with the copy: 10 s, and a second per 32 MiB past that.
-    int wait = g_wait_ms ? g_wait_ms : 10000 + (int)(len / (32u << 20)) * 1000;
-    struct clip_reply rep = { -1, 0 };
-    if (uchan_call(&g_srv, &req, sizeof req, &rep, sizeof rep, wait) != 0) {
+    if (uchan_call(&g_srv, req, sizeof *req, rep, sizeof *rep, wait) != 0) {
         // ASKED ONCE, NEVER AGAIN: a second request would make a second
         // object. The channel is closed instead, so the late answer is
         // read by nobody -- and clipboardd, seeing it go, lets that
         // object go too.
-        ulogf("uclip: clipboardd did not answer for %llu bytes in %d ms\n",
-              (unsigned long long)len, wait);
         uchan_client_close(&g_srv);
         g_srv_open = 0;
+        return -1;
+    }
+    return 0;
+}
+
+// Asks clipboardd for an object of `len` bytes. Its number, or 0.
+static uint32_t ask_object(uint64_t len) {
+    struct clip_req req = { CLIP_REQ_OBJECT, 0, len };
+    // THE DAEMON ZEROES EVERY FRAME before it answers, so the wait grows
+    // with the copy: 10 s, and a second per 32 MiB past that.
+    int wait = g_wait_ms ? g_wait_ms : 10000 + (int)(len / (32u << 20)) * 1000;
+    struct clip_reply rep = { -1, 0 };
+    if (srv_call(&req, &rep, wait) != 0) {
+        ulogf("uclip: clipboardd did not answer for %llu bytes in %d ms\n",
+              (unsigned long long)len, wait);
         return 0;
     }
     if (rep.status != 0 || !rep.object)
@@ -433,6 +443,7 @@ static int publish(int drag) {
         pg->len = g_out.len;
         pg->where = object ? CLIP_OBJECT : CLIP_INLINE;
         pg->object = object;
+        pg->src_pid = (uint32_t)sys_getpid();
         dst = pg->data;
     }
     if (!object)
@@ -444,6 +455,9 @@ static int publish(int drag) {
     __atomic_store_n(&pg->seq, pg->seq + 1u, __ATOMIC_RELEASE);
 
     unlock_page(pg);
+    // clipboardd's history parks on the serial and keeps what the page
+    // holds when it wakes: a copy close behind this one may replace it first.
+    if (!drag) sys_futex_wake(&pg->serial, 1);
     return 1;
 }
 
@@ -584,4 +598,56 @@ int uclip_set_image(const struct uimg *im) {
 const char *uclip_image(const struct uclip *c) {
     if (!c || !c->data || c->op == UCLIP_NONE || c->kind != UCLIP_KIND_IMAGE || !c->count) return 0;
     return c->data;
+}
+
+// --- the history (base/uclip_page.h, CLIP_HIST_NAME) ----------------------
+
+// Mapped for each read rather than kept: the panel reads it when it opens
+// and when its serial moves, and a fresh open never holds a finished
+// session's object.
+static volatile struct clip_hist *hist_map(int *fd_out) {
+    volatile struct clip_page *pg = page();
+    if (!pg) return 0;
+    int fd = geteuid() == 0 ? sys_shm_open_from(CLIP_HIST_NAME, (int)pg->daemon_pid)
+                            : sys_shm_open(CLIP_HIST_NAME, 0, SHM_USER);
+    if (fd < 0) return 0;
+    void *p = sys_mmap(0, sizeof(struct clip_hist), SYS_PROT_READ, SYS_MAP_SHARED, fd, 0);
+    if (p == (void *)-1) { sys_close(fd); return 0; }
+    *fd_out = fd;
+    return (volatile struct clip_hist *)p;
+}
+
+int uclip_history_read(struct clip_hist *out) {
+    memset(out, 0, sizeof *out);
+    int fd = -1;
+    volatile struct clip_hist *h = hist_map(&fd);
+    if (!h) return 0;
+    int ok = 0;
+    for (int tries = 0; tries < 64 && !ok; tries++) {
+        uint32_t s1 = __atomic_load_n(&h->seq, __ATOMIC_ACQUIRE);
+        if (s1 & 1u) continue;
+        out->magic = h->magic;
+        out->serial = h->serial;
+        uint32_t n = h->count < CLIP_HIST_SLOTS ? h->count : CLIP_HIST_SLOTS;
+        out->count = n;
+        for (uint32_t i = 0; i < n; i++)
+            memcpy(&out->e[i], (const void *)&h->e[i], sizeof out->e[i]);
+        ok = __atomic_load_n(&h->seq, __ATOMIC_ACQUIRE) == s1 && out->magic == CLIP_HIST_MAGIC;
+    }
+    sys_munmap((void *)h, sizeof(struct clip_hist));
+    sys_close(fd);
+    if (!ok) { memset(out, 0, sizeof *out); return 0; }
+    // What the daemon wrote is a string only if it says so.
+    for (uint32_t i = 0; i < out->count; i++) {
+        out->e[i].source[sizeof out->e[i].source - 1] = '\0';
+        out->e[i].preview[CLIP_HIST_PREVIEW - 1] = '\0';
+    }
+    return 1;
+}
+
+int uclip_history_ask(int what, unsigned id, int arg) {
+    struct clip_req req = { (uint32_t)what, id, (uint64_t)(arg > 0 ? arg : 0) };
+    struct clip_reply rep = { -1, 0 };
+    if (srv_call(&req, &rep, 2000) != 0) return -1;
+    return rep.status;
 }

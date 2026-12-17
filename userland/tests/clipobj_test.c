@@ -65,7 +65,10 @@ static int object_exists(uint32_t n) {
 }
 
 // Waits up to ~5 s for object `n` to go: clipboardd sweeps once a second.
+// THE HISTORY HOLDS a replaced copy's object (Super+V, cliphist_test), so
+// it is let go of first: what is checked here is that nothing ELSE keeps it.
 static int object_goes(uint32_t n) {
+    uclip_history_ask(CLIP_REQ_HIST_CLEAR, 0, 0);
     for (int i = 0; i < 50; i++) {
         if (!object_exists(n)) return 1;
         sys_sleep_ms(100);
@@ -144,7 +147,7 @@ int main(int argc, char **argv) {
     const char *s = uclip_text(&g_c, &n);
     utest_checkf(text_whole(s, n, TEXT_BYTES), "...and pastes byte-exact (%d bytes)", n);
     uclip_free(&g_c);
-    utest_check(object_goes(files_obj), "the object it replaced is unlinked");
+    utest_check(object_goes(files_obj), "the object it replaced is unlinked, the history cleared");
     utest_check(object_exists(text_obj), "...and its own is kept");
 
     // --- the copier exits before the paste --------------------------------
