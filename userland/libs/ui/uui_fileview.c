@@ -1384,7 +1384,11 @@ static int ic_step(struct uui_fileview *fv, int delta) {
     int rows = ic_slots(fv);
     if (rows <= 0) return 0;
     int view = uui_table_view_row(&fv->table, fv->table.selected), slot = ic_slot_of(fv, view);
-    int next = slot < 0 ? 0 : slot + delta;
+    // From a tile (a view row with no slot) the grid starts just past it:
+    // End goes to the last file, Page Down a page in, Page Up nowhere.
+    int tile = view >= 0 && slot < 0;
+    if (tile && delta < 0) return 0;
+    int next = slot >= 0 ? slot + delta : tile ? delta - 1 : 0;
     if (next < 0) next = 0;
     if (next >= rows) next = rows - 1;
     if (slot == next) return 0;

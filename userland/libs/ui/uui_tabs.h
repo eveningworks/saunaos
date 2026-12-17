@@ -175,6 +175,15 @@ int uui_tabs_new_rect(const struct uui_tabs *t, int *x, int *y, int *w, int *h);
 
 extern const struct uui_widget_ops uui_tabs_ops;
 
+// A TAB'S CLOSE BOX, drawn the one way for every tab strip -- this one and
+// the compositor's title-bar tabs: the outline set's cross, three quarters
+// of a line tall, tinted `ink`, centred in (x, y, w, h), on a rounded target
+// filled `lit` while the pointer is on it (0: not lit). A box a line and a
+// few pixels square is the target's size: uui_tab_close_size().
+struct ugfx_surface;
+void uui_tab_close_draw(struct ugfx_surface *s, int x, int y, int w, int h, uint32_t ink, uint32_t lit);
+int  uui_tab_close_size(void);
+
 #ifdef __cplusplus
 }
 #endif

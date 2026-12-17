@@ -13,7 +13,7 @@
 #define TAB_PAD_X   (ugfx_char_w())
 #define TAB_MIN_W   (ugfx_char_w() * 6)
 #define TAB_MAX_W   (ugfx_char_w() * 24)   // Windows Terminal caps a tab about here
-#define CLOSE_W     (ugfx_char_h() + ugfx_px(4))   // the close box: its lit target, a line and a margin
+#define CLOSE_W     (uui_tab_close_size())
 #define NEW_W       (ugfx_char_w() * 3)
 
 // The selected tab's top corners. A third of the line height reads as a
@@ -234,10 +234,10 @@ static void fill_tab(struct ugfx_surface *s, const struct uui_tabs *t, int x, in
     else             fill_top_rounded(s, x, y, w, h, corner_r(), c);
 }
 
-// The close box: the outline set's cross, three quarters of a line tall,
-// tinted in `ink`, on a rounded target lit in `lit` while the pointer is on
-// it (0: not lit). The box IS the hit rect (close_rect()).
-static void draw_close(struct ugfx_surface *s, int x, int y, int w, int h,
+// The close box: see the header. Here, the box IS the hit rect (close_rect()).
+int uui_tab_close_size(void) { return ugfx_char_h() + ugfx_px(4); }   // a line and a margin
+
+void uui_tab_close_draw(struct ugfx_surface *s, int x, int y, int w, int h,
                         uint32_t ink, uint32_t lit) {
     if (lit) uui_fill_round_rect(s, x, y, w, h, uui_control_radius(0), lit);
     int n = ugfx_char_h() * 3 / 4;
@@ -330,7 +330,7 @@ static void draw_one(struct ugfx_surface *s, const struct uui_tabs *t, int i) {
                             UTHEME_ACCENT);
     } else if (has_close) {
         int on = t->hovered == i && t->hovered_close;
-        draw_close(s, bx, by, bw, bh, on ? UTHEME_ACCENT : ink, on ? uui_state_bg(ground, UUI_STATE_HOVER) : 0);
+        uui_tab_close_draw(s, bx, by, bw, bh, on ? UTHEME_ACCENT : ink, on ? uui_state_bg(ground, UUI_STATE_HOVER) : 0);
     }
 }
 

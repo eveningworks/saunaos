@@ -1832,6 +1832,7 @@ void wm_run(void) {
         // Resting on a Maximize button opens Snap layouts (wm_snaplayout.h).
         wm_snaplayout_poll(mx, my, buttons);
         wm_update_title_btn_press(mx, my, buttons);
+        wm_title_tab_middle_update(mx, my, buttons);
 
         // Modal overlays track their own press/hover the same way, and
         // for the same reason: their buttons arm on press and commit on

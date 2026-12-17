@@ -809,6 +809,26 @@ def check_tabs(dbg, qmp, tmp, res):
     res.check("t7. Ctrl+Shift+W closes a tab", tab_count(dbg) == 1,
               f"tabs {tab_count(dbg)}")
 
+    # A MIDDLE CLICK ON A TAB CLOSES IT (uui_tabs' `middle` op), on its
+    # label, not its cross: the same on_close a click on the cross calls.
+    qmp.combo(["ctrl", "shift", "t"])
+    wait_until(lambda: tab_count(dbg) == 2)
+    dbg.settle()
+    slot = rect(dbg, "tabs.slot", 1)
+    if slot:
+        c0 = win["content"]
+        # THE REAL POINTER, put back after: the checks below click with
+        # `gui click`, and a real pointer parked on the strip hovers the
+        # popups they open from under them.
+        home = dbg.cursor()
+        dbg.warp_cursor(qmp, c0["x"] + slot[0] + 10, c0["y"] + slot[1] + slot[3] // 2)
+        qmp.click(button="middle")
+        wait_until(lambda: tab_count(dbg) == 1)
+        dbg.warp_cursor(qmp, *home)
+        dbg.settle()
+    res.check("t7b. a middle click on a tab closes it", slot is not None and tab_count(dbg) == 1,
+              f"tabs {tab_count(dbg)} slot {slot}")
+
     # A tab opened AFTER the window grew. grow_caps() frees every
     # session's old grids on a resize, and a fresh session struct that
     # inherited those freed pointers skipped its own allocation and wrote

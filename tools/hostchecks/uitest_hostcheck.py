@@ -217,11 +217,12 @@ CONTROLS = [
     # uui_sbar hands the painter a TOP-based position, unconverted: the
     # mirrored thumb rule 10 (userland/CLAUDE.md) is about. The scroll
     # case's table and hex grid embed the bar, so they go red with it, and
-    # so does tree_reorder, whose thumb drag starts where the thumb is drawn.
+    # so do tree_reorder, whose thumb drag starts where the thumb is drawn,
+    # and treebar, which looks for the thumb at the top of a column at its top.
     ("userland/libs/ui/uui_sbar.c",
      "return b->horiz ? b->top : max_top(b) - b->top;",
      "return b->top;",
-     ["sbar", "scroll", "tree_reorder"]),
+     ["sbar", "scroll", "tree_reorder", "treebar"]),
     # uui_grid's painter handed its from-the-top scroll raw, as three
     # widgets once did: the Retro Launcher's mirrored thumb.
     ("userland/libs/ui/uui_grid.c",

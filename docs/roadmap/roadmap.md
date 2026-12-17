@@ -636,7 +636,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 **Needs:** nothing. Picked 2026-12-17 from mockups (B, one bar; then H2, Home is the folder).
 
-**Status (2026-12-17; `files:`):** last shipped: stage 2's fix round -- a home-page tile IS its folder's row (the one selection, rename, the menu, drag and drop, Ctrl+A), six tiles a row, counts under Show hidden -- on stage 2, the home folder drawn as a page with Quick access removed. Next: F1, the Open/Save dialog in the File Manager's language.
+**Status (2026-12-17; `files:`):** last shipped: stage 2's fix round -- home tiles are folder rows, the page a View option, one bar across the window, bigger tab close boxes and middle-click to close (uui_tabs and title-bar tabs), the sidebar's overlay bar reserving nothing. Next: F1, the Open/Save dialog in the File Manager's language.
 
 - [ ] F1: the Open/Save dialog (`ui/uui_filedialog.c`) in the File Manager's language -- one bar, the places column, the page at ~
 - [ ] The selection bar in Image Viewer's strip and Paint's layers -- `uui_selbar` is generic; the File Manager is its one caller

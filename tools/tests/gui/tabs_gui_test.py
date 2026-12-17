@@ -10,15 +10,21 @@ rect the compositor exports in `gui windows --json` -- never a formula.
    wander into the other tab's folders -- each tab has its own history.
 5. **A tab's close box closes that tab only.**
 6. **The "+" makes a tab; closing the last one closes the window.**
+7. **The close box is the shared one, and the middle button closes a tab**:
+   the cross half a line across (the 3/4-line icon's glyph) on a target a
+   line square that lights under the pointer; a middle click on a second
+   tab's label leaves one tab.
 """
 
 RUNNER = {
     "name": "tabsgui",
-    "covers": "title-bar tabs: new, label, switch, own history, close, last closes window",
+    "covers": "title-bar tabs: new, label, switch, own history, close, last closes window, "
+              "the close box's size and hover target, middle-click closes",
 }
 
 import argparse
 import sys
+import tempfile
 import time
 
 import os  # noqa: E402
@@ -32,6 +38,7 @@ from harness import Results  # noqa: E402
 
 START = "/usr/share/wallpapers"
 K_CTRL_T, K_CTRL_W = "0x14", "0x17"
+TMP = tempfile.mkdtemp(prefix="tabsgui-")   # the hover frames
 
 
 def run(dbg, qmp, res):
@@ -110,6 +117,37 @@ def run(dbg, qmp, res):
     w = tabs(lambda w: len(w.get("tabs", [])) == 1)
     res.check("a tab's close box closes that tab only",
               labels(w) == ["wallpapers"], f"tabs={labels(w)}")
+
+    # 7. The close box: the outline cross at about three quarters of a line,
+    #    on a target that lights under the pointer. Then a middle click on a
+    #    second tab closes it, as a click on its cross does.
+    lay = fm.layout_now(dbg, win) or fm.last_layout()
+    line = (lay.rowh - 8) if lay and lay.rowh else 16   # the details row is a line and 8 px
+    w = me()
+    c = w["tabs"][0]["close"]
+    cx, cy, cs = c["x"], c["y"], c["size"]
+    rest, hov = dbg.hover_frames(qmp, TMP, (cx - 3 * cs, cy + cs // 2), (cx + cs - 2, cy + cs - 2), prefix="tabclose")
+    from PIL import Image
+    a, b = Image.open(rest).convert("RGB"), Image.open(hov).convert("RGB")
+    ground = a.getpixel((cx + 1, cy + 1))
+    xs = [x for x in range(cx, cx + cs) for y in range(cy, cy + cs)
+          if sum(a.getpixel((x, y))) + 120 < sum(ground)]
+    span = (max(xs) - min(xs) + 1) if xs else 0
+    lit = b.getpixel((cx + 2, cy + cs // 2)) != a.getpixel((cx + 2, cy + cs // 2))
+    # The tb-close icon at three quarters of a line draws a cross about half
+    # a line across (its glyph fills 5/8 of the icon); the old pixel cross
+    # was a third of an 11 px box.
+    res.check("a tab's cross is the shared one: half a line across, on a line-sized target lit under the pointer",
+              span >= line // 2 and cs >= line and lit, f"cross {span} px, line {line}, box {cs}, lit={lit}")
+
+    dbg.key(K_CTRL_T)
+    w = tabs(lambda w: len(w.get("tabs", [])) == 2)
+    if res.check("a second tab to middle-click", len(labels(w)) == 2, f"tabs={labels(w)}"):
+        t1 = w["tabs"][1]
+        dbg.warp_cursor(qmp, t1["x"] + 12, t1["y"] + t1["h"] // 2)   # on its label, not its cross
+        qmp.click(button="middle")
+        w = tabs(lambda w: len(w.get("tabs", [])) == 1)
+        res.check("a middle click on a tab closes it", len(labels(w)) == 1, f"tabs={labels(w)}")
 
     # 6.
     n = w["new_tab"]

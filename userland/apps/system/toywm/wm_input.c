@@ -955,6 +955,7 @@ void wm_handle_thumb_button(int mx, int my, unsigned btn) {
     if (btn == WIN_MOUSE_BTN_MIDDLE ? taskbar_handle_middle_click(mx, my)
                                     : my >= screen_h - taskbar_h && !wm_top_covers_screen())
         return;
+    if (btn == WIN_MOUSE_BTN_MIDDLE && wm_title_tab_middle_press(mx, my)) return;
     const int *zorder = wm_stacking(0);
     for (int z = window_count - 1; z >= 0; z--) {
         int i = zorder[z];
@@ -1554,6 +1555,27 @@ void wm_update_drag_resize(int mx, int my, uint8_t buttons) {
 // armed button (only redraw when that actually changes); on release,
 // commit the action if it's still over the button, cancel silently if
 // not.
+static struct wm_ref g_mid_win;   // the window a middle press armed a tab of (none: zero)
+static int g_mid_tab = -1;
+
+int wm_title_tab_middle_press(int mx, int my) {
+    int kind = -1, i = title_btn_hit_test(mx, my, &kind);
+    if (i < 0 || (kind != 3 && kind != 4)) return 0;
+    if (wm_dialog_blocker(i) >= 0) return 1;   // a modal owner takes nothing, its tabs included
+    g_mid_win = wm_ref_of(windows[i]);
+    g_mid_tab = title_tab_idx;
+    return 1;
+}
+
+void wm_title_tab_middle_update(int mx, int my, uint8_t buttons) {
+    struct window *w = wm_ref_get(g_mid_win);
+    if (!w || (buttons & WIN_MOUSE_BTN_MIDDLE)) return;
+    int tab = -1, kind = title_tab_hit(w, mx, my, &tab);
+    if ((kind == 3 || kind == 4) && tab == g_mid_tab) wm_client_send_tab(w, tab, WIN_TAB_CLOSE);
+    g_mid_win = WM_REF_NONE;
+    g_mid_tab = -1;
+}
+
 void wm_update_title_btn_press(int mx, int my, uint8_t buttons) {
     int ai = wm_ref_idx(title_btn_armed_win);
     if (ai < 0) return;

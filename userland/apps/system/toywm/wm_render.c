@@ -35,6 +35,7 @@
 #include "wm_anim.h"
 #include "wm_setup_hold.h"
 #include "media/icon_cache.h"
+#include "ui/uui_tabs.h"   // uui_tab_close_draw(): one close box for every tab strip
 #include "cursor_theme.h"
 #include "ui/uui.h"
 #include "ui/utheme.h"
@@ -189,13 +190,14 @@ void title_tabs(const struct window *win, struct tab_rects *t) {
     if (each < floor) each = floor;
     t->y = win->y + 4;
     t->h = WM_TITLEBAR_H - 3;
-    t->close_size = t->h - 10;
+    t->close_size = uui_tab_close_size();   // uui_tabs' target, as the cross drawn in it
+    if (t->close_size > t->h - 4) t->close_size = t->h - 4;
     t->close_y = t->y + (t->h - t->close_size) / 2;
     int x = start;
     for (int i = 0; i < t->n; i++) {
         t->x[i] = x;
         t->w[i] = each;
-        t->close_x[i] = x + each - t->close_size - 5;
+        t->close_x[i] = x + each - t->close_size - 4;
         x += each + 2;
     }
     t->new_x = x + 2;
@@ -258,13 +260,11 @@ static void draw_title_tabs(const struct window *win, int idx, uint32_t bar, uin
         int room = t.close_x[i] - 4 - tx;
         ugfx_draw_string_elided(wm_surface(), tx, t.y + (t.h - ugfx_char_h()) / 2, room,
                                 win->tab[i], fg, bg);
-        // The close box: a cross, in a disc when hovered.
-        int cs = t.close_size, cx = t.close_x[i], cy = t.close_y;
-        if (idx >= 0 && wm_ref_is(title_hover_win, win) && title_hover_kind == 4 && title_tab_idx == i)
-            uui_fill_round_rect(wm_surface(), cx, cy, cs, cs, cs / 2, uui_state_bg(bg, UUI_STATE_HOVER));
-        int m = cs / 3;
-        ugfx_draw_line(wm_surface(), cx + m, cy + m, cx + cs - m - 1, cy + cs - m - 1, fg, GEOM_AA);
-        ugfx_draw_line(wm_surface(), cx + cs - m - 1, cy + m, cx + m, cy + cs - m - 1, fg, GEOM_AA);
+        // The close box: uui_tabs' cross and lit target, the one drawing.
+        int cs = t.close_size, on = idx >= 0 && wm_ref_is(title_hover_win, win) && title_hover_kind == 4 &&
+                                    title_tab_idx == i;
+        uui_tab_close_draw(wm_surface(), t.close_x[i], t.close_y, cs, cs, on ? UTHEME_ACCENT : fg,
+                           on ? uui_state_bg(bg, UUI_STATE_HOVER) : 0);
     }
     // The new-tab "+".
     int ns = t.new_size;

@@ -1420,7 +1420,9 @@ static void dispatch(struct uapp *a, const struct win_event *in) {
         unsigned rel = g_btn_released;
         if (rel & 0x1) drag_rec_release();
         if (rel & 0x2) top_secondary(&a->top, ev->a, ev->b, 1);
-        if ((rel & 0x4) && top_middle(&a->top, ev->a, ev->b, 1)) {
+        // A middle release a widget took is its; a primary one let go in the
+        // same event still goes on below.
+        if ((rel & 0x4) && top_middle(&a->top, ev->a, ev->b, 1) && !(rel & 0x1)) {
             if (!WIN_MOUSE_BUTTONS(ev->mods)) a->press_heard = 0;
             break;
         }

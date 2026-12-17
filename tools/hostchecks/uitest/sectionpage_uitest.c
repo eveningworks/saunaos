@@ -216,6 +216,14 @@ int main(int argc, char **argv) {
     key('\t');
     oki("Tab: the recent rows", page_sel(), 3);
 
+    // End from a tile: the last file, not the first.
+    uui_fileview_select_name(&fv, "Music");
+    key(KEY_END);
+    utest_check(!strcmp(grid_sel(), "yankee.txt"), "End from a tile: the last file");
+    uui_fileview_select_name(&fv, "Music");
+    key(KEY_PAGE_UP);
+    utest_check(!strcmp(grid_sel(), "Music"), "Page Up from a tile stays on it");
+
     // Type-ahead over tiles and files as one list.
     uitest_advance_ms(2000);
     key('y');

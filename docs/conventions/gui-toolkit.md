@@ -1273,7 +1273,10 @@ makes a tab strip annoying rather than broken:
   the release to the item that took the press.
 - **The cross is the outline set's `tb-close`, three quarters of a line**,
   on a rounded target lit while the pointer is on it; the target IS the hit
-  rect (`close_rect()`), which the describe op reports as `close`.
+  rect (`close_rect()`), which the describe op reports as `close`. The
+  compositor's title-bar tabs draw theirs with the same
+  `uui_tab_close_draw()` at `uui_tab_close_size()`, and close a tab on a
+  middle click too (the client's `WIN_TAB_CLOSE`, as its cross sends).
 
 **IN TERMINAL, A TAB IS ITS OWN pty, SHELL, GRID, SCROLLBACK, ALTERNATE
 SCREEN AND TITLE** -- Konsole's model, and GNOME Terminal's and Windows

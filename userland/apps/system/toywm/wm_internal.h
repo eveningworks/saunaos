@@ -812,6 +812,11 @@ void wm_press_arm(int fi, unsigned bit, int mx, int my);
 // title_btn_armed_win's own comment above for the full contract. A
 // no-op when nothing's armed (title_btn_armed_win == -1).
 void wm_update_title_btn_press(int mx, int my, uint8_t buttons);
+// A MIDDLE CLICK ON A TITLE-BAR TAB CLOSES IT, as every browser's does: the
+// press on a tab arms it (1 when one did), the release on the same tab sends
+// the client the WIN_TAB_CLOSE its close box sends -- the app decides.
+int  wm_title_tab_middle_press(int mx, int my);
+void wm_title_tab_middle_update(int mx, int my, uint8_t buttons);
 
 // Sends a move to whichever window's content area the cursor is over, and (-1,-1) to the one it just left. No-op while any
 // button is held or a press/drag is armed -- the press visual owns the

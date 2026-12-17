@@ -1052,7 +1052,10 @@ from the default (a sound card, a USB mouse, `--reboot`).
   each close box, `new_tab`, `active_tab`), never on a formula. Each
   tab's own Back history is checked with a step only that tab took --
   a history shared between tabs would stay put. Its positive control
-  stops a tab from restoring its history: that check reddens.
+  stops a tab from restoring its history: that check reddens. The close
+  box's cross is measured (about three quarters of a line, on a target
+  that lights under the pointer) and a middle click on a tab must close
+  it -- both red on 9ac156425.
 - **`title_text_test.py`** -- a window title or tab label longer than
   one channel message (`WIN_TEXT_PIECE`): 300-byte texts from
   `/tests/titleclient`, a two-byte character straddling the 31-byte
