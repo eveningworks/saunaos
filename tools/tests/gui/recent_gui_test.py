@@ -42,7 +42,7 @@ RECENT = "/home/user/.local/state/recent"
 # `vm.py put` writes as root, and Recent rewrites the list as `user`.
 SEED = "/tmp/recent_gui.seed"
 K_CTRL_L, K_DELETE = "0x0c", "0xf788"
-TB_OPEN_FOLDER, TB_CLEAR = 0, 3   # recent_toolbar_items, separators counted
+SEL_OPEN_FOLDER = 0   # recent_actions' first: the selection bar's Open folder
 
 
 def run(dbg, qmp, res):
@@ -129,8 +129,10 @@ def run(dbg, qmp, res):
     # 4. Open folder
     dbg.key(fm.K_HOME)
     lay = fm.wait_layout(dbg, win, lambda l: l.selected == "notes.txt") or fm.layout_now(dbg, win)
-    if lay and TB_OPEN_FOLDER in lay.tbitems:
-        x, y, w, h = lay.tbitems[TB_OPEN_FOLDER]
+    lay = fm.wait_layout(dbg, win, lambda l: fm.selbar_rect(l, SEL_OPEN_FOLDER)) or lay
+    r = fm.selbar_rect(lay, SEL_OPEN_FOLDER)
+    if r:
+        x, y, w, h = r
         fm.sure_click(dbg, qmp, lay.ox + x + w // 2, lay.oy + y + h // 2)
     lay = (fm.wait_layout(dbg, win, lambda l: l.dir.get(0) == ROOT and l.selected == "notes.txt")
            or fm.layout_now(dbg, win))
@@ -140,9 +142,8 @@ def run(dbg, qmp, res):
 
     # 5. Clear list
     lay = go_recent(2) or fm.layout_now(dbg, win)
-    if lay and TB_CLEAR in lay.tbitems:
-        x, y, w, h = lay.tbitems[TB_CLEAR]
-        fm.sure_click(dbg, qmp, lay.ox + x + w // 2, lay.oy + y + h // 2)
+    if lay:   # the menu's head in Recent
+        fm.menu_pick(dbg, qmp, win, lay, "Clear list", res, "Clear list")
     lay = fm.wait_layout(dbg, win, lambda l: l.rows.get(0) == 0) or fm.layout_now(dbg, win)
     res.check("Clear list empties it", lay is not None and lay.rows.get(0) == 0 and recorded() == [],
               f"rows={lay.rows.get(0) if lay else None} list={recorded()}")

@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 11 | 2 |
 | [Storage](#storage) | 95 | 87 |
-| [The GUI](#the-gui) | 255 | 395 |
+| [The GUI](#the-gui) | 257 | 395 |
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 57 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 48 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **685** | **1123** |
+| **Total** | **687** | **1123** |
 <!-- END at-a-glance -->
 
 
@@ -488,7 +488,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] Then convert the rest, deleting the per-app pixel math -- Notepad, Terminal and the File Manager still place their own widgets
 - [ ] Scale factor as a single input, so a HiDPI mode is a multiplier and not a rewrite
 - [ ] A menu taller than the screen scrolls -- today it is clamped and its last rows run off the bottom (Win32's arrows, Qt's wheel)
-- [ ] The File Manager's command bar and breadcrumb from the keyboard -- only the left pane has a key (Ctrl+Shift+E)
+- [ ] The File Manager's one bar and breadcrumb from the keyboard -- only the left pane has a key (Ctrl+Shift+E)
 - [ ] A scrolling Operations panel in the File Manager -- past half the window, waiting jobs are only counted
 - [ ] The WM's `desktop.c` and `uopen.c` onto `lib/uappentry` -- Crash Reports and Task Manager moved 2026-10-02
 
@@ -631,6 +631,15 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] A clipboard history ring
 
 *18 done -- [roadmap-done.md](roadmap-done.md#gui-clipboard--drag-and-drop)*
+
+### File Manager redesign
+
+**Needs:** nothing. Picked 2026-12-17 from mockups (B, one bar; C's Home page next).
+
+**Status (2026-12-17; `files:`):** last shipped: stage 1 -- one bar (Back/Forward, the path capsule, search, grid | list, ☰), the floating selection bar (`ui/uui_selbar.h`), the full-height places column with Drives, no `..`, no status bar, Home in large icons by default. Next: stage 2, the Home page.
+
+- [ ] Stage 2: a Home page in Quick access's place -- pins, recent files and drives as cards (mockup C); Open in goes there
+- [ ] The selection bar in Image Viewer's strip and Paint's layers -- `uui_selbar` is generic; the File Manager is its one caller
 
 ### Desktop productivity apps
 **Needs:** Runtime + interop (allocator, file I/O), A layout engine for the GUI (layout) and Runtime font loading & text metrics (fonts).

@@ -5,12 +5,12 @@ captions, asserted from the captions the app reports in its layout.
 1. **Group by type** (from /home/user/.config/files.conf, as a saved choice comes back)
    bands the fixture as Folders, Pictures, Music and sounds, Documents --
    in that order, the order a person reads them in.
-2. **`..` is left out while grouped**: the rows are the fixture's alone.
+2. **No `..` while grouped**: the rows are the fixture's alone.
 3. **The View menu's Group by > Size** puts the empty file under Empty
    and the folder under Folders.
 4. **Group by > Name** regroups by first letter, and the choice is
    written to /home/user/.config/files.conf.
-5. **Group by > None** takes the captions away and brings `..` back -- the
+5. **Group by > None** takes the captions away, the rows unchanged -- the
    negative control: a view that drew captions regardless would fail here.
 
 Shares filemanager_test.py's layout reader; the fixture is /grp.
@@ -18,7 +18,7 @@ Shares filemanager_test.py's layout reader; the fixture is /grp.
 
 RUNNER = {
     "name": "fmgroup",
-    "covers": "View > Group by: captions by type, size and name, the submenu, saved, None brings .. back",
+    "covers": "View > Group by: captions by type, size and name, the submenu, saved, None takes them away",
 }
 
 import argparse
@@ -60,34 +60,11 @@ def settled_click(dbg, qmp, x, y):
 
 
 def pick_group(dbg, qmp, win, lay, name, res):
-    """View > Group by > `name`, each step clicked where the app reports it."""
-    r = fm.btn_rect(lay, "view") if lay else None
-    if not r:
-        res.check(f"Group by > {name}: the View button is reported", False, f"lay={lay}")
-        return
-    # ONE RETRY of the click that opens View: under a loaded guest the
-    # first can land while the window is still settling (the menu never
-    # opens, and nothing else is wrong -- it opens on the second).
-    for _ in range(2):
-        settled_click(dbg, qmp, lay.ox + r[0] + r[2] // 2, lay.oy + r[1] + r[3] // 2)
-        pop = fm.wait_layout(dbg, win, lambda l: VIEW_GROUP_ROW in l.popitems, timeout=6.0)
-        if pop:
-            break
-    if not pop:
-        res.check(f"Group by > {name}: View opens", False, f"popup={fm._popup_state(dbg, win)}")
-        return
-    x, y, w, h = pop.popitems[VIEW_GROUP_ROW]
-    sub = None
-    for _ in range(2):
-        settled_click(dbg, qmp, pop.ox + x + w // 2, pop.oy + y + h // 2)
-        sub = fm.wait_layout(dbg, win, lambda l: GROUP_ROW[name] in l.popitems1, timeout=6.0)
-        if sub:
-            break
-    res.check(f"Group by opens its submenu ({name})", sub is not None,
-              f"level1={sub and sorted(sub.popitems1)}")
-    if sub:
-        x, y, w, h = sub.popitems1[GROUP_ROW[name]]
-        settled_click(dbg, qmp, sub.ox + x + w // 2, sub.oy + y + h // 2)
+    """The menu's View > Group by > `name`, each step clicked where the app
+    reports it (fm.menu_pick walks the submenus)."""
+    got = fm.menu_pick(dbg, qmp, win, lay, ["View", VIEW_GROUP_ROW, GROUP_ROW[name]], res,
+                       f"Group by > {name}")
+    res.check(f"Group by opens its submenu ({name})", got is not None, f"popup={fm._popup_state(dbg, win)}")
 
 
 def groups_are(want):
@@ -142,8 +119,8 @@ def run(dbg, qmp, res):
     res.check("Group by > None takes every caption away",
               lay is not None and lay.groups is not None and lay.groups[1] == [],
               f"groups={lay and lay.groups}")
-    res.check("...and '..' comes back",
-              lay is not None and lay.rows.get(0) == len(FILES) + 1,
+    res.check("...and the rows are the fixture's still (the File Manager has no '..')",
+              lay is not None and lay.rows.get(0) == len(FILES),
               f"rows={lay and lay.rows.get(0)}")
     dbg.send(f"sh rm -r {ROOT}")
 

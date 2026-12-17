@@ -166,6 +166,14 @@ struct uui_fileview {
     // since it filters directories out entirely and a ".." leading into
     // a view with no way back would be a control that strands you.
     int navigable;
+    // NO ".." ROW, the view still navigable -- Explorer's, Finder's and
+    // GNOME Files' listings, whose way up is a key (Backspace, Alt+Up) and
+    // the path bar. 0 (the default) keeps the commander's ".." row.
+    int no_up;
+    // EMPTY SPACE UNDER THE LAST ROW, in pixels, that the view scrolls
+    // over: a floating bar's room (ui/uui_selbar.h), so the last row can
+    // come clear of it. Both views: the grid by pixel, details by rows.
+    int tail_px;
 
     // A directory just entered starts with NOTHING selected -- Explorer's
     // and Dolphin's -- rather than on its first row, a commander's cursor

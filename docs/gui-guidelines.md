@@ -31,7 +31,14 @@ key, and the content gives it room rather than being covered.
   in and read as blue-grey beside the viewer; one grey keeps the apps
   alike. Derive every step from `utheme`, so a theme change follows.
 - **The command bar is symbolic icons, coloured by WHAT THEY DO** (the
-  action roles under "Colours" below), grouped by separators. A latched
+  action roles under "Colours" below), grouped by separators. **An app
+  whose content is the whole point MAY fold its menu bar and command bar
+  into ONE HEADER ROW** -- navigation, the path, search, a view switch and
+  a ☰ menu holding every command -- **plus a floating selection bar**
+  (`uui_selbar`) for what acts on a selection, shown only while there is
+  one. The File Manager is the example (GNOME Files' and Finder's shape;
+  `docs/decisions/gui-desktop.md`): every command is still reachable by
+  the ☰ menu, the right-click menu and a key. A latched
   toggle -- full screen, a panel that is open, the current view mode --
   is FILLED in the accent with an `ACCENT_TEXT` icon. Every command is
   reachable three ways: menu, bar, key. The keys are a TABLE of command

@@ -109,17 +109,17 @@ def run(dbg, qmp, res, tmp):
     dbg.send(f"gui resize {max(400, fw.get('w', 600) - 16)} {max(300, tb_y // 2 - 40)}")
     dbg.settle()
     win = dbg.window(fm.TITLE) or win   # moved and resized: its content origin with it
-    lay = fm.wait_layout(dbg, win, lambda l: l.dir.get(0) == DIR and l.rows.get(0) == 3)
+    lay = fm.wait_layout(dbg, win, lambda l: l.dir.get(0) == DIR and l.rows.get(0) == 2)
     if not lay or lay.rowh is None or 0 not in lay.rowy:
-        res.check("the File Manager lists .., sub and a.txt", False, f"layout {lay and lay.rows}")
+        res.check("the File Manager lists sub and a.txt", False, f"layout {lay and lay.rows}")
         return
 
     def row_pt(r):
         px, py, pw, ph = lay.pane[0]
         return lay.ox + px + 40, lay.oy + lay.rowy[0] + lay.rowh * r + lay.rowh // 2
 
-    fx, fy = row_pt(2)     # a.txt
-    sx, sy = row_pt(1)     # sub
+    fx, fy = row_pt(1)     # a.txt (no ".." row)
+    sx, sy = row_pt(0)     # sub
     nw = dbg.window("untitled") or {}
     nx, ny = nw.get("x", 0) + nw.get("w", 0) // 2, nw.get("y", 0) + nw.get("h", 0) // 2
     fw = dbg.window(fm.TITLE) or {}

@@ -106,6 +106,12 @@ struct uui_router {
     // open, and then before anything else -- an overlay owner like a
     // dropdown's, that no app had to declare. NULL for none.
     struct uui_item *extra;
+
+    // WHAT THE LAST HOVER CHANGED (uui_router_motion() with no button
+    // held): the union of the changed items' damage rects, or `dmg_all`
+    // when one could not say (an open popup, an item with no bounds).
+    // OWNED; read through uui_router_motion_rect().
+    int dmg_n, dmg_all, dmg_x0, dmg_y0, dmg_x1, dmg_y1;
 };
 
 // Pointer motion past this many pixels from the press, with the button
@@ -113,6 +119,10 @@ struct uui_router {
 // startDragDistance 10; 6 suits an accelerated pointer without eating a
 // sloppy click.
 #define UUI_DRAG_THRESHOLD 6
+
+// The rect the last uui_router_motion() changed, when it was a hover whose
+// every change could be bounded; 0 when the whole window must be painted.
+int uui_router_motion_rect(const struct uui_router *r, int *x, int *y, int *w, int *h);
 
 // A POINT NO WIDGET CAN CONTAIN, handed to a widget the pointer has
 // left so it can clear a highlight (see uui_route.c).

@@ -121,9 +121,18 @@ static int seg_w(const struct uui_pathbar *p, int k, int last) {
     return w;
 }
 
+// The note's share of the right end, its gap included; 0 without one.
+static int note_w(const struct uui_pathbar *p) {
+    if (!p->note || !p->note[0]) return 0;
+    int w = ugfx_text_width(p->note) + 2 * PAD;
+    return w > p->w / 3 ? p->w / 3 : w;   // the crumbs keep the most of it
+}
+// Where the first chip starts: clear of a capsule's round end.
+static int lead(const struct uui_pathbar *p) { return p->capsule ? p->h / 4 + 1 : 2; }
+
 static void layout(const struct uui_pathbar *p, struct lay *l) {
     int n = seg_count(path_of(p));
-    int avail = p->w - 4 - EDIT_GAP;
+    int avail = p->w - 2 - lead(p) - EDIT_GAP - note_w(p);
     int total = 0;
     for (int k = 0; k < n; k++) total += seg_w(p, k, k == n - 1) + (k ? SEP_W : 0);
 
@@ -142,7 +151,7 @@ static void layout(const struct uui_pathbar *p, struct lay *l) {
         }
     }
     l->n = 0;
-    int x = p->x + 2;
+    int x = p->x + lead(p);
     for (int k = 0; k < n; k++) {
         if (k > 0 && k < first) {
             if (k != 1) continue;
@@ -285,13 +294,20 @@ static void op_draw(struct ugfx_surface *s, const void *w) {
     // same call a text field draws with, so the bar and the field it turns
     // into when clicked (and the search box beside it) match.
     uint32_t bg = UTHEME_WHITE, fg = UTHEME_TEXT;
-    uui_control_frame(s, p->x, p->y, p->w, p->h, bg, UTHEME_BORDER);
+    if (p->capsule) {
+        bg = ugfx_blend(UTHEME_PANEL_BG, UTHEME_TEXT, 14);
+        uui_fill_round_rect(s, p->x, p->y, p->w, p->h, UUI_CAPSULE, bg);
+    } else {
+        uui_control_frame(s, p->x, p->y, p->w, p->h, bg, UTHEME_BORDER);
+    }
 
     struct lay l;
     layout(p, &l);
     int n = seg_count(path_of(p));
     uint32_t dim = uui_state_bg(fg, UUI_STATE_DISABLED);
-    ugfx_set_clip_rect(s, p->x + 1, p->y + 1, p->w - 2, p->h - 2);
+    struct ugfx_clip saved;   // intersected, never replaced: a partial frame's clip stays
+    ugfx_clip_save(s, &saved);
+    ugfx_clip_intersect(s, p->x + 1, p->y + 1, p->w - 2, p->h - 2);
     for (int i = 0; i < l.n; i++) {
         int k = l.seg[i], x = l.x[i], sw = l.w[i];
         int last = (k == n - 1);
@@ -299,11 +315,13 @@ static void op_draw(struct ugfx_surface *s, const void *w) {
         // EACH SEGMENT A CHIP: an accent wash for the folders above, the
         // folder you are in filled in the accent -- the colour-coded File
         // Manager's breadcrumb (2026-10-01), and where you are reads first.
-        uint32_t chip = last ? UTHEME_ACCENT : ugfx_blend(bg, UTHEME_ACCENT, 34);
+        // The capsule look keeps only where you are as a chip; the folders
+        // above are words until the pointer is on one.
+        uint32_t chip = last ? UTHEME_ACCENT : p->capsule ? bg : ugfx_blend(bg, UTHEME_ACCENT, 34);
         uint32_t cfg = last ? UTHEME_ACCENT_TEXT : fg;
         if (k == p->armed) chip = uui_state_bg(chip, UUI_STATE_PRESSED);
         else if (k == p->hot) chip = uui_state_bg(chip, UUI_STATE_HOVER);
-        uui_fill_round_rect(s, x, p->y + 3, sw, p->h - 6, UUI_CAPSULE, chip);
+        if (chip != bg) uui_fill_round_rect(s, x, p->y + 3, sw, p->h - 6, UUI_CAPSULE, chip);
         uint32_t sbg = chip;
 
         int tx = x + PAD;
@@ -320,7 +338,11 @@ static void op_draw(struct ugfx_surface *s, const void *w) {
                                   x + sw - tx, label, cfg, sbg);
         if (last) ugfx_set_font(was);
     }
-    ugfx_clear_clip_rect(s);
+    int nw = note_w(p);
+    if (nw && nw < p->w - lead(p))
+        ugfx_draw_string_elided(s, p->x + p->w - nw + PAD, p->y + (p->h - ugfx_char_h()) / 2,
+                                nw - 2 * PAD, p->note, dim, bg);
+    ugfx_clip_restore(s, &saved);
     if (p->focused) uui_focus_ring(s, p->x, p->y, p->w, p->h);
 }
 

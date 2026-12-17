@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Disc images on the desktop: an .iso mounted as a CD drive from the File
-Manager, its row under This computer, the details pane, and the tray's
+Manager, its row under Drives, the details pane, and the tray's
 drives flyout.
 
 userland/apps/apps/files/fm_disc.c, fm_places.c and fm_details.c, ui/uui_places.c,
@@ -11,8 +11,8 @@ and ui/uui_drive.c (the flyout), and /bin/automountd doing the mounting
 THE CHECKS, and what a broken version would still pass
 -----------------------------------------------------
   1. "Mount as a CD drive" is in a selected .iso's right-click menu, the
-     row right after Open, and absent from a text file's; in the See more
-     drop-down it is DRAWN greyed for the text file and live for the .iso
+     row right after Open, and absent from a text file's; in the menu's
+     More submenu it is DRAWN greyed for the text file and live for the .iso
      (the label's darkest ink, at the rect the app reports; the Properties
      row is the control), and a click on the greyed row asks for nothing.
   2. The details pane describes the .iso as a disc (its label) with a
@@ -20,7 +20,7 @@ THE CHECKS, and what a broken version would still pass
   3. A DOUBLE-CLICK on the .iso mounts it -- the mount table has it at
      /media/TESTDISC as iso9660 -- and the pane goes there and lists the
      disc's files.
-  4. Under This computer a row for it appears, DRAWN (its rect changed),
+  4. Under Drives a row for it appears, DRAWN (its rect changed),
      and entered from there the details pane shows the drive with Eject.
   5. Opening the .iso again while mounted opens the same drive: no second
      mount.
@@ -169,7 +169,7 @@ def main():
         px, py, pw, ph = lay.pane[0]
 
         def row_pt(name):
-            v = 1 + names.index(name)   # row 0 is ".."
+            v = names.index(name)   # no ".." row
             return (lay.ox + px + pw // 2, lay.oy + lay.rowy[0] + lay.rowh * v + lay.rowh // 2)
 
         def select(name):
@@ -195,25 +195,25 @@ def main():
         rows = ctx_of("notes.txt")
         res.check("a text file's menu has no Mount row", rows and MOUNT_ROW not in rows, "|".join(rows))
 
-        # The See more drop-down: its rows' rects are the app's own report
-        # (filemanager_test's Layout.popitems), and greyed is judged by
+        # The menu's More submenu: its rows' rects are the app's own report
+        # (filemanager_test's Layout.popdepth), and greyed is judged by
         # PIXELS -- the row's darkest ink -- with Properties as the control.
         more = fm.menu_rows("more_items")
         mrow, prow = more[MOUNT_ROW], more["Properties"]
 
         def more_menu(name):
             """(the Mount row's ink, the Properties row's ink) with `name`
-            selected and See more open; Esc closes it. None when it did
-            not open."""
+            selected and the menu's More open; Esc closes it. None when it
+            did not open."""
             got = select(name) or fm.layout_now(dbg, win)
-            fm.toolbar_click(dbg, q, win, got, "more", res, f"See more with {name}")
-            pop = fm.wait_layout(dbg, win, lambda l: l.ctx == 1 and mrow in l.popitems and prow in l.popitems)
+            opened = fm.menu_open(dbg, q, win, got, ["More", prow], res, f"the menu's More with {name}")
+            pop = opened[0] if opened else None
             out = None
-            if pop:
+            if pop and mrow in pop.popdepth.get(1, {}):
                 png = shot("more-" + name)
 
                 def box(i):
-                    x, y, w, h = pop.popitems[i]
+                    x, y, w, h = pop.popdepth[1][i]
                     return (pop.ox + x + 2, pop.oy + y + 2, pop.ox + x + w - 2, pop.oy + y + h - 2)
                 out = (ink(png, box(mrow)), ink(png, box(prow)), pop)
             return out
@@ -221,19 +221,21 @@ def main():
         txt = more_menu("notes.txt")
         if txt:
             # Clicking the greyed row does nothing: no mount is asked for.
-            x, y, w, h = txt[2].popitems[mrow]
+            x, y, w, h = txt[2].popdepth[1][mrow]
             fm.sure_click(dbg, q, txt[2].ox + x + w // 2, txt[2].oy + y + h // 2)
             dbg.settle()
-            res.check("See more: a click on the greyed Mount row asks for nothing",
+            res.check("the menu's More: a click on the greyed Mount row asks for nothing",
                       not any("mount asked" in ln for ln in flog("files: disc")) and not mounted(),
                       " | ".join(flog("files: disc")[-2:]))
+        dbg.key(K_ESC)
         dbg.key(K_ESC)
         fm.wait_layout(dbg, win, lambda l: l.ctx == 0)
         iso_m = more_menu("test.iso")
         dbg.key(K_ESC)
+        dbg.key(K_ESC)
         fm.wait_layout(dbg, win, lambda l: l.ctx == 0)
-        if res.check("See more opened with each selection", txt and iso_m, f"txt={txt} iso={iso_m}"):
-            res.check("See more: Mount is DRAWN greyed for a text file and live for an .iso "
+        if res.check("the menu's More opened with each selection", txt and iso_m, f"txt={txt} iso={iso_m}"):
+            res.check("the menu's More: Mount is DRAWN greyed for a text file and live for an .iso "
                       "(the greyed label's ink is lighter)", txt[0] > iso_m[0] + 40,
                       f"greyed {txt[0]}, live {iso_m[0]}")
             res.check("(control: the Properties row is drawn alike both times)",
@@ -265,11 +267,11 @@ def main():
                   any(f"disc {ISO} mount rc 0 at {POINT}" in ln for ln in flog("files: disc")),
                   " | ".join(flog("files: disc")[-3:]))
 
-        # 4. the row under This computer
+        # 4. the row under Drives
         lay = fm.wait_layout(dbg, win, lambda l: l.treebox and POINT in l.treerow.values())
         at = [r for r, p in sorted(lay.treerow.items()) if p == POINT] if lay else []
         seen = lay or fm.last_layout()
-        res.check("a row for it under This computer", bool(at),
+        res.check("a row for it under Drives", bool(at),
                   str(sorted(seen.treerow.items())) if seen else "no layout")
         if at:
             tx, ty, tw, th, rh, _ = lay.treebox

@@ -4,6 +4,8 @@
 // One of the File Manager's units -- see fm_internal.h for what is
 // where and why these share their state directly.
 #include "fm_internal.h"
+#include "ui/uui_filedialog.h"
+#include "base/udirs.h"
 #include "media/icon_cache.h"
 #include "base/ufiletype.h"
 #include "base/udate.h"
@@ -1333,6 +1335,42 @@ void do_copy(void) {
 
 void do_move(void) {
     if (queue_from_selection(CMD_MOVE, "Move")) start_job();
+}
+
+// MOVE TO...: the selection bar's -- a folder asked for in the file
+// chooser (a window of its own, so the panes stay live behind it), then the
+// move a drop there would make. The answer must not move whatever came to
+// be selected meanwhile: the pane, folder and count are checked again.
+static struct uui_filedialog g_mfd;   // ~20 KB: never a local
+static char *g_m_dir;
+static int g_m_pane, g_m_operands;
+
+static void move_to_chosen(void *ctx, const char *path) {
+    (void)ctx;
+    if (!path) { set_note("cancelled"); return; }
+    if (g_active != g_m_pane || !g_m_dir || strcmp(uui_fileview_dir(active()), g_m_dir) ||
+        operand_count() != g_m_operands) {
+        set_note("the selection changed -- nothing was moved");
+        return;
+    }
+    do_drop(active(), path, 0);
+}
+
+void move_to_command(void) {
+    if (uui_filedialog_is_open(&g_mfd)) return;
+    if (!operand_count()) { set_note("nothing selected"); return; }
+    free(g_m_dir);
+    g_m_dir = strdup(uui_fileview_dir(active()));
+    g_m_pane = g_active;
+    g_m_operands = operand_count();
+    if (!g_m_dir) { set_note("not enough memory"); return; }
+    struct uui_filedialog_opts o = {
+        .mode = UUI_FILEDIALOG_FOLDER,
+        .title = "Move to",
+        .start_dir = g_m_dir[0] == '/' ? g_m_dir : udir_home(),
+    };
+    if (!uui_filedialog_open(g_app, &g_mfd, &o, move_to_chosen, 0))
+        set_note("could not open the folder chooser");
 }
 
 // The dialog's rows are caller-owned for as long as it is up

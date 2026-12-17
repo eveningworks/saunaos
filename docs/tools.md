@@ -184,12 +184,13 @@ Full entries: [`docs/tools/tests-gui.md`](tools/tests-gui.md).
 - `fm_columns_test.py` -- The File Manager's details columns, sized, chosen and saved -- uui_table's
 - `fm_conflict_test.py` -- The File Manager's Replace-or-skip card (ui/uui_compare.h): two files of
 - `fm_group_test.py` -- The File Manager's View > Group by: the details view in bands under
-- `fm_hidden_test.py` -- The File Manager's hidden files, from the keyboard and the View menu,
+- `fm_hidden_test.py` -- The File Manager's hidden files, from the keyboard and the menu,
 - `fm_longname_test.py` -- A file name longer than 63 bytes in the File Manager (SYS_GETDENTS,
 - `fm_places_menu_test.py` -- The File Manager's left pane menus (userland/apps/apps/files/fm_places.c) and the
 - `fm_progress_test.py` -- The File Manager's Operations panel (ui/uui_transfers.h over fm_jobs.c):
 - `fm_quick_test.py` -- Quick access, the File Manager's start page (fm_quick.c): the
 - `fm_search_filter_test.py` -- The File Manager's search filters (base/ufind.h): the strip's type,
+- `fm_selbar_test.py` -- The File Manager's selection bar (ui/uui_selbar.h) end to end, asserted from the
 - `fm_thumb_drag_test.py` -- The File Manager's icon view: dragging the scrollbar's thumb after
 - `focus_state_test.py` -- clients hear the focus the WM routes by,
 - `folder_options_test.py` -- the desktop follows Folder Options, and
@@ -643,6 +644,7 @@ Full entries: [`docs/tools/bench.md`](tools/bench.md).
 
 - `boot_rate.py` -- Reboot a bare-metal machine N times and count how often something appears
 - `cpu16_bench.py` -- How fast w16's CPU runs 32-bit code, on the host: MIPS on a fixed workload
+- `fm_paint_bench.py` -- what the File Manager's frames cost
 - `host_latency.py` -- Holds this HOST's CPUs out of their deep idle states while a guest's
 - `idle_cpu.py` -- how much CPU does SaunaOS burn doing NOTHING?
 - `sys_bench.py` -- What a system call, a context switch and a read or write cost, on one build

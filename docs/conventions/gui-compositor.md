@@ -2757,7 +2757,7 @@ real scanout hardware does. Do not write a pixel assertion for one.
   - **The View menu is per-PANE for the mode and per-WINDOW for the
     shape.** Details/Icons set the ACTIVE pane's `uui_fileview` mode
     (two panes in two modes is normal in any commander that grew a
-    thumbnail view); "Second pane" collapses to one full-width pane --
+    thumbnail view); "Two panes" off collapses to one full-width pane --
     Tab still swaps WHICH one that is, and F5/F6 still aim at the
     hidden pane's directory, which keeps existing; "Folder tree" adds a
     lazy `uui_tree` column on the left whose rows navigate the active

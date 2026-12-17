@@ -67,9 +67,9 @@ def run(dbg, qmp, res):
     dbg.key(K_CTRL_F)
     for ch in "needle":
         dbg.key(ch)
-    lay = fm.wait_layout(dbg, win, lambda l: l.rows.get(0) == 2) or fm.layout_now(dbg, win)
-    res.check("typing filters this folder only: '..' and needle-top.txt",
-              lay.rows.get(0) == 2, f"rows={lay.rows.get(0)}")
+    lay = fm.wait_layout(dbg, win, lambda l: l.rows.get(0) == 1) or fm.layout_now(dbg, win)
+    res.check("typing filters this folder only: needle-top.txt",
+              lay.rows.get(0) == 1, f"rows={lay.rows.get(0)}")
 
     # 2. Enter searches below
     dbg.key(fm.K_ENTER)
@@ -112,7 +112,7 @@ def run(dbg, qmp, res):
         fm.sure_click(dbg, qmp, lay.ox + x + w // 6, lay.oy + y + h // 2)
     lay = fm.wait_layout(dbg, win, lambda l: l.dir.get(0) == ROOT) or fm.layout_now(dbg, win)
     res.check("'This folder' on the strip goes back to the folder, filtered",
-              rect is not None and lay.dir.get(0) == ROOT and lay.rows.get(0) == 2,
+              rect is not None and lay.dir.get(0) == ROOT and lay.rows.get(0) == 1,
               f"scope={rect} dir={lay.dir.get(0)!r} rows={lay.rows.get(0)}")
 
     sh(f"rm -r {ROOT}")

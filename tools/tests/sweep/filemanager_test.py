@@ -95,22 +95,17 @@ K_DOWN, K_UP = "0xf781", "0xf780"
 K_LEFT, K_RIGHT = "0xf784", "0xf785"   # KEY_ARROW_LEFT/RIGHT (api/keyboard.h)
 
 # BUTTONS ARE ADDRESSED BY NAME, and the name maps to its place in ONE
-# place. The window has three strips -- Back/Forward/Up/Refresh beside
-# the breadcrumb ("nav"), the command bar ("tb") and the view switch on
-# the status bar ("vb"). Nav and vb are fixed arrays, addressed by index;
-# the COMMAND BAR FOLLOWS THE SELECTION (files.c swaps its table), so its
-# buttons are found by the ICON NAME the app logs beside each rect -- an
-# index there names a different button whenever the selection changes.
+# place. The window has ONE BAR (files.c): Back/Forward ("nav", a fixed
+# pair, addressed by index) left of the breadcrumb, and at its right end
+# search, the view switch's two halves and the menu ("tb", found by the
+# ICON NAME the app logs beside each rect). Everything else the old command
+# bar held is in the menu: menu_pick() / view_pick() / dropdown_pick().
 BTN = {
-    "back": ("nav", 0), "forward": ("nav", 1), "up": ("nav", 2), "refresh": ("nav", 3),
-    "new": ("tb", "tb-new"), "cut": ("tb", "tb-cut"), "copy": ("tb", "tb-copy"),
-    "paste": ("tb", "tb-paste"), "rename": ("tb", "tb-rename"), "delete": ("tb", "tb-delete"),
-    "sort": ("tb", "tb-sort"), "view": ("tb", "tb-view"), "more": ("tb", "tb-more"),
-    "dpane": ("tb", "tb-pane"), "open": ("tb", "tb-open"), "none": ("tb", "tb-close"),
-    "selectall": ("tb", "tb-select"), "terminal": ("tb", "tb-terminal"), "pinhere": ("tb", "tb-pin"),
-    "details": ("vb", 0), "icons": ("vb", 1),
+    "back": ("nav", 0), "forward": ("nav", 1),
+    "search": ("tb", "tb-find"), "icons": ("tb", "tb-icons"), "details": ("tb", "tb-details"),
+    "menu": ("tb", "tb-menu"),
 }
-STRIP_COUNT = {"nav": 4, "vb": 2}
+STRIP_COUNT = {"nav": 2}
 def menu_rows(table):
     """Each label's row in files.c's `table`, separators counted -- READ
     FROM THE SOURCE: hand-kept indices went stale twice as the menus grew,
@@ -125,11 +120,16 @@ def menu_rows(table):
     return {label: i for i, label in enumerate(rows) if label}
 
 
-_VIEW, _MORE = menu_rows("view_items"), menu_rows("more_items")
-VIEW_ROW = {"large": _VIEW["Large icons"], "icons": _VIEW["Icons"], "details": _VIEW["Details"],
-            "dpane": _VIEW["Details pane"], "panes": _VIEW["Second pane"], "tree": _VIEW["Folder tree"]}
-NEW_ROW = {"folder": 0, "file": 1}
-MORE_ROW = {"options": _MORE["Options..."]}
+# THE MENU's rows by label (files.c's folder_menu + menu_tail, and its
+# submenus' tables): a view pick is a (submenu, row) or a top-level label.
+_VIEW, _MORE, _SORT = menu_rows("view_items"), menu_rows("more_items"), menu_rows("sort_items")
+VIEW_ROW = {"large": ("View", _VIEW["Large icons"]), "icons": ("View", _VIEW["Icons"]),
+            "details": ("View", _VIEW["Details"]), "tree": ("View", _VIEW["Folder tree"]),
+            "sizes": ("View", _VIEW["Folder sizes"]),
+            "dpane": ("View", _VIEW["Details pane"]), "panes": ("View", _VIEW["Two panes"]),
+            "hidden": ("View", _VIEW["Show hidden files"])}
+NEW_ROW = {"folder": "New folder", "file": "New text file"}
+MORE_ROW = {"options": "Options..."}
 K_INSERT = "0xf882"
 K_HOME = "0xf786"
 K_F2, K_F5, K_F6, K_F7, K_F8 = "0xf789", "0xf79b", "0xf79c", "0xf79d", "0xf79e"
@@ -178,16 +178,19 @@ class Layout:
         self.addr = None      # (pane, text) of the address bar being edited, or (-1, "-")
         self.note = None      # the status bar's note
         self.menu = None      # open level-0 popup [x, y, w, h]
+        self.menu1 = None     # ...and its open submenu's
         self.menuhot = None   # (open depth, level-0 hot row)
         self.cellgrid = {}    # pane -> [x0, y0, cell_w, cell_h, cols]
         self.toolbar = None   # the strip [x, y, w, h]
         self.tbitems = {}     # command-bar item index -> [x, y, w, h]
         self.tbicons = {}     # ...and -> its icon name, which is what names a button
         self.tbcount = None   # items in the bar as it stands (+1 rect: overflow)
-        self.navitems = {}    # Back/Forward/Up/Refresh
-        self.vbitems = {}     # the status bar's view switch
+        self.navitems = {}    # Back/Forward
+        self.searchfield = None  # (shown, x, y, w, h): the search field in the path's place
+        self.selbar = {}      # the selection bar: count, pill, button i, close, greyed
         self.popitems = {}    # the open drop-down's (or context menu's) rows
         self.popitems1 = {}   # ...and its open SUBMENU's (View > Group by)
+        self.popdepth = {}    # every open level's rows: depth -> {row: [x, y, w, h]}
         self.groups = None    # (group_by, [caption, ...]) of the active pane
         self.lcols = {}       # left pane's details column -> [x, y, w, h] (uui_table's describe)
         self.lcolumns = None  # ...and its choosable layout string, when it has one
@@ -307,8 +310,26 @@ class Layout:
             self.tbcount = int(p[1])
         elif p[0] == "navitem" and len(p) >= 6:
             self.navitems[int(p[1])] = [int(v) for v in p[2:6]]
-        elif p[0] == "vbitem" and len(p) >= 6:
-            self.vbitems[int(p[1])] = [int(v) for v in p[2:6]]
+        elif p[0] == "searchfield" and len(p) >= 6:
+            self.searchfield = tuple(int(v) for v in p[1:6])
+        elif p[0] == "selbar" and len(p) >= 5:
+            self.selbar["box"] = [int(v) for v in p[1:5]]
+        elif p[0] == "selbar.count" and len(p) >= 2:
+            self.selbar["count"] = int(p[1])
+        elif p[0] == "selbar.pill" and len(p) >= 5:
+            self.selbar["pill"] = [int(v) for v in p[1:5]]
+        elif p[0] == "selbar.button" and len(p) >= 6:
+            self.selbar.setdefault("buttons", {})[int(p[1])] = [int(v) for v in p[2:6]]
+        elif p[0] == "selbar.close" and len(p) >= 5:
+            self.selbar["close"] = [int(v) for v in p[1:5]]
+        elif p[0] == "selbar.greyed" and len(p) >= 2:
+            self.selbar["greyed"] = [] if p[1] == "-" else [int(v) for v in p[1].split(",")]
+        elif p[0] == "ctxmenu.item" and len(p) >= 7:
+            self.popdepth.setdefault(int(p[1]), {})[int(p[2])] = [int(v) for v in p[3:7]]
+            if p[1] == "0":
+                self.popitems[int(p[2])] = [int(v) for v in p[3:7]]
+            elif p[1] == "1":
+                self.popitems1[int(p[2])] = [int(v) for v in p[3:7]]
         elif p[0] == "ctxmenu.item" and len(p) >= 7 and p[1] == "0":
             self.popitems[int(p[2])] = [int(v) for v in p[3:7]]
         elif p[0] == "ctxmenu.item" and len(p) >= 7 and p[1] == "1":
@@ -336,6 +357,8 @@ class Layout:
             self.groups = (int(p[1]), [] if caps == "-" else caps.split("|"))
         elif p[0] == "ctxmenu.popup" and len(p) >= 6 and p[1] == "0":
             self.menu = [int(v) for v in p[2:6]]
+        elif p[0] == "ctxmenu.popup" and len(p) >= 6 and p[1] == "1":
+            self.menu1 = [int(v) for v in p[2:6]]
         elif p[0] == "dpane" and len(p) >= 3:
             self.dpane, self.dpsel = int(p[1]), p[2]
         elif p[0] == "path.seg" and len(p) >= 6:
@@ -626,15 +649,14 @@ def btn_rect(lay, name):
     if strip == "tb":
         i = next((k for k, ic in lay.tbicons.items() if ic == i), None)
         return lay.tbitems.get(i) if i is not None else None
-    items = {"nav": lay.navitems, "vb": lay.vbitems}[strip]
-    return items.get(i)
+    return lay.navitems.get(i)
 
 
 def strips_complete(lay):
     """Every strip reported every item -- a layout mid-transition can
     carry fewer."""
     return (len(lay.navitems) == STRIP_COUNT["nav"] and lay.tbcount is not None
-            and len(lay.tbicons) >= lay.tbcount and len(lay.vbitems) == STRIP_COUNT["vb"])
+            and len(lay.tbicons) >= lay.tbcount)
 
 
 def _toolbar_evidence(name, seen):
@@ -642,8 +664,8 @@ def _toolbar_evidence(name, seen):
     each strip reported, the view state, and the last report lines --
     which tells missing GEOMETRY from a transition that did not happen."""
     have = ({"nav": sorted(seen.navitems), "tb": sorted(seen.tbitems),
-             "tbicons": [(k, seen.tbicons.get(k), seen.tbitems[k][2]) for k in sorted(seen.tbitems)],
-             "vb": sorted(seen.vbitems)} if seen else None)
+             "tbicons": [(k, seen.tbicons.get(k), seen.tbitems[k][2]) for k in sorted(seen.tbitems)]}
+            if seen else None)
     state = (f"view={seen.view} treebox={seen.treebox} ctx={seen.ctx} "
              f"panes={sorted(seen.pane)}") if seen else "no layout observed"
     recent = [l.strip() for l in _ALL_BUF[-8:] if "layout" in l]
@@ -678,27 +700,105 @@ def toolbar_click(dbg, qmp, win, lay, name, res, what):
     return got
 
 
-def dropdown_pick(dbg, qmp, win, lay, button, row, res, what):
-    """Open a command-bar drop-down and click row `row` of it, at the rect
-    the menu itself reports. Returns the layout the row was aimed from,
-    or None (a check recorded)."""
-    got = toolbar_click(dbg, qmp, win, lay, button, res, what)
+def _settled_click(dbg, qmp, x, y):
+    """Warp, let the hover land, then click: a click on the very event after
+    a warp can reach a menu before the pointer does, and a submenu row then
+    opens nothing (fm_group_test's settled_click)."""
+    dbg.warp_cursor(qmp, x, y)
+    time.sleep(0.4)   # sleep-ok: the hover lands before the click (fm_group_test.settled_click)
+    qmp.click()
+
+
+def menu_open(dbg, qmp, win, lay, path, res, what):
+    """THE MENU (the one bar's last button) opened, and its submenus down
+    `path`: path[0] a top row's LABEL (from the app's `ctxmenu rows` line,
+    since what heads the menu follows what the pane shows), each later one
+    a row INDEX in files.c's table for that submenu. Returns (layout, depth,
+    rect of the last row named) -- the last row is not clicked -- or None
+    (a check recorded, the menu dismissed)."""
+    if isinstance(path, str):
+        path = [path]
+    mark = ctx_mark(dbg)
+    got = toolbar_click(dbg, qmp, win, lay, "menu", res, what)
     if got is None:
         return None
-    pop = wait_layout(dbg, win, lambda l: l.ctx == 1 and row in l.popitems, timeout=6.0)
-    if pop is None:
-        res.check(f"{what}: the {button} drop-down opened with row {row}", False,
-                  _toolbar_evidence(button, last_layout() or got))
+    rows = ctx_rows(dbg, mark)
+    if not rows or path[0] not in rows:
+        res.check(f"{what}: the menu opened with a row {path[0]!r}", False, f"rows={rows}")
         dbg.key(K_ESC)
         return None
-    x, y, w, h = pop.popitems[row]
-    sure_click(dbg, qmp, pop.ox + x + w // 2, pop.oy + y + h // 2)
+    i = rows.index(path[0])
+    pop = wait_layout(dbg, win, lambda l: l.ctx == 1 and i in l.popitems, timeout=CTX_WAIT_S)
+    if pop is None:
+        res.check(f"{what}: the menu reported row {path[0]!r}", False, _toolbar_evidence("menu", last_layout()))
+        dbg.key(K_ESC)
+        return None
+    rect = pop.popitems[i]
+    for depth, row in enumerate(path[1:], start=1):
+        sub = None
+        for _ in range(2):
+            _settled_click(dbg, qmp, pop.ox + rect[0] + rect[2] // 2, pop.oy + rect[1] + rect[3] // 2)
+            sub = wait_layout(dbg, win, lambda l: row in l.popdepth.get(depth, {}), timeout=6.0)
+            if sub:
+                break
+        if sub is None:
+            res.check(f"{what}: submenu {depth} opened with row {row}", False,
+                      f"levels={sorted((k, sorted(v)) for k, v in (last_layout() or pop).popdepth.items())}")
+            for _ in range(depth + 1):
+                dbg.key(K_ESC)
+            return None
+        pop = sub
+        rect = pop.popdepth[depth][row]
+    return pop, len(path) - 1, rect
+
+
+def menu_pick(dbg, qmp, win, lay, path, res, what):
+    """menu_open() down `path`, then its last row clicked. The layout the
+    row was aimed from, or None (a check recorded, the menu dismissed)."""
+    got = menu_open(dbg, qmp, win, lay, path, res, what)
+    if got is None:
+        return None
+    pop, depth, (x, y, w, h) = got
+    if depth == 0:
+        sure_click(dbg, qmp, pop.ox + x + w // 2, pop.oy + y + h // 2)
+    else:
+        _settled_click(dbg, qmp, pop.ox + x + w // 2, pop.oy + y + h // 2)
     return pop
 
 
+def dropdown_pick(dbg, qmp, win, lay, button, row, res, what):
+    """What the old command bar's drop-downs were, through the menu now:
+    "new" (NEW_ROW's label), "sort" and "view" (a row of their submenus),
+    "more" (a label: MORE_ROW's, or one of More's rows by index)."""
+    if button == "new":
+        path = [row]
+    elif button == "sort":
+        path = ["Sort by", row]
+    elif button == "view":
+        path = ["View", row] if isinstance(row, int) else [row]
+    elif button == "more":
+        path = [row] if isinstance(row, str) else ["More", row]
+    else:
+        path = [row]
+    return menu_pick(dbg, qmp, win, lay, path, res, what)
+
+
 def view_pick(dbg, qmp, win, lay, name, res, what=None):
-    return dropdown_pick(dbg, qmp, win, lay, "view", VIEW_ROW[name], res,
-                         what or f"View > {name}")
+    """A view choice: View > Large icons/Icons/Details/Folder tree/Folder
+    sizes, or the menu's own Details pane, Two panes, Show hidden files."""
+    v = VIEW_ROW[name]
+    return menu_pick(dbg, qmp, win, lay, list(v) if isinstance(v, tuple) else [v], res,
+                     what or f"View > {name}")
+
+
+def selbar_rect(lay, part):
+    """The selection bar's part as reported: "pill", "close", or an action's
+    index; None when the bar is not up or the part is not drawn."""
+    if not lay or not lay.selbar.get("count"):
+        return None
+    if part in ("pill", "close", "box"):
+        return lay.selbar.get(part)
+    return lay.selbar.get("buttons", {}).get(part)
 
 
 def wait_listing(dbg, path, pred, timeout=25.0):
@@ -925,10 +1025,9 @@ def run(dbg, qmp, tmp, res):
 
     # --- 1. the listing agrees with the shell --------------------------
     shell = listing(dbg, SRC)
-    # +1 for the synthetic ".." row, which /fmtest has because it is not
-    # the root.
+    # No ".." row: the File Manager's way up is Backspace and the path.
     res.check("the left pane lists what `ls` lists",
-              lay.rows.get(0) == len(shell) + 1,
+              lay.rows.get(0) == len(shell),
               f"pane rows {lay.rows.get(0)}, ls {shell}")
     res.check("each pane opened where it was told",
               lay.dir.get(0) == SRC and lay.dir.get(1) == DST,
@@ -959,10 +1058,10 @@ def run(dbg, qmp, tmp, res):
               active_px != other_px, f"active {active_px} other {other_px}")
 
     # --- 4. descend, and come back -------------------------------------
-    dbg.key(K_DOWN)   # off the ".." row
+    dbg.key(K_HOME)   # the first row: there is no ".."
     lay = wait_layout(dbg, win, lambda l: l.selected != "-") or lay
-    # `sub` sorts among the directories, which lead -- so one step down
-    # from ".." is the directory row.
+    # `sub` sorts among the directories, which lead -- so the first row
+    # is the directory.
     dbg.key(K_ENTER)
     lay = wait_layout(dbg, win, lambda l: l.dir.get(0) == f"{SRC}/sub") or lay
     res.check("Enter descends into a directory", lay.dir.get(0) == f"{SRC}/sub",
@@ -1046,7 +1145,6 @@ def run(dbg, qmp, tmp, res):
     # phase was inserted between them.
     dbg.key(K_HOME)
     dbg.key(K_DOWN)
-    dbg.key(K_DOWN)
     lay = wait_layout(dbg, win, lambda l: l.selected == "one.txt") or lay
     # The selection colour's footprint with ONE row selected, for the
     # comparison after marking.
@@ -1086,7 +1184,7 @@ def run(dbg, qmp, tmp, res):
     # --- 6. delete asks first ------------------------------------------
     dbg.click(*lay.pane_centre(1))          # act on the destination pane
     lay = wait_layout(dbg, win, lambda l: l.active == 1) or lay
-    dbg.key(K_DOWN)                          # off ".."
+    dbg.key(K_HOME)                          # the first row
     lay = wait_layout(dbg, win, lambda l: l.selected != "-") or lay
     victim = lay.selected
 
@@ -1185,11 +1283,11 @@ def run(dbg, qmp, tmp, res):
     for n in ("alpha.txt", "bravo.txt", "charlie.txt", "delta.txt", "echo.txt"):
         dbg.send(f"sh touch {SRC}/{n}")
     dbg.send(f"sh mkdir {SRC}/sub")
-    # 6 entries + ".." = 7 rows, arriving via the generation poll.
-    lay = wait_layout(dbg, win, lambda l: l.rows.get(0) == 7 and
+    # 6 entries (no ".." row), arriving via the generation poll.
+    lay = wait_layout(dbg, win, lambda l: l.rows.get(0) == 6 and
                        l.dir.get(0) == SRC and l.active == 0)
-    res.check("the fixture reload arrived (7 rows, left pane active)",
-              lay is not None and lay.rows.get(0) == 7 and lay.active == 0,
+    res.check("the fixture reload arrived (6 rows, left pane active)",
+              lay is not None and lay.rows.get(0) == 6 and lay.active == 0,
               f"lay={lay and (lay.rows, lay.dir, lay.active)}")
     if lay is None:
         teardown_fixture(dbg)
@@ -1294,9 +1392,10 @@ def run(dbg, qmp, tmp, res):
     # then the volumes), and Folder tree lets the volumes open.
     view_pick(dbg, qmp, win, last_layout() or lay, "tree", res)
     lay = wait_layout(dbg, win, lambda l: l.view and l.view[3] == 1 and l.treebox)
+    # The side column runs the window's full height, beside the one bar.
     res.check("View->Folder tree opens the volumes in the side column, left of the panes",
               lay is not None and lay.view and lay.view[3] == 1 and
-              lay.view[4] > 1 and lay.treebox is not None and lay.treebox[1] > 0 and
+              lay.view[4] > 1 and lay.treebox is not None and lay.treebox[1] == 0 and
               lay.treebox[0] + lay.treebox[2] <= lay.pane[0][0],
               f"view={lay and lay.view} tree={lay and lay.treebox} pane0={lay and lay.pane.get(0)}")
     if lay and lay.treebox:
@@ -1436,22 +1535,22 @@ def run(dbg, qmp, tmp, res):
               "left_view=icons" in conf and "tree=1" in conf and "panes=2" in conf,
               f"conf: {conf!r}")
 
-    # --- 12. the View drop-down ticks its active options -----------------
-    # State right now: left pane icons, two panes, tree on, the details
-    # pane on -- four of the View rows are checked. The "See more"
-    # drop-down is the control (nothing checkable in it), and toggling
-    # the tree off must take exactly its tick away.
+    # --- 12. the menu's View ticks its active options ------------------
+    # State right now: left pane icons, two panes, tree on -- so View's
+    # Icons, Folder tree and Two panes rows are checked. The More submenu
+    # is the control (nothing checkable in it), and turning the folder
+    # tree off must take exactly its tick away.
     # Park the cursor far from where the popups drop: its sprite's dark
     # outline reads as tick ink if it is left over the gutter (it was,
     # from the expander click -- 18 phantom pixels).
     qx2, qy2, qw2, qh2 = lay.pane[1] if 1 in lay.pane else lay.pane[0]
     park = (ox + qx2 + qw2 - 20, oy + qy2 + qh2 - 20)
 
-    def open_dropdown(name):
+    def open_menu():
         # ONE RETRY: a press landing while the previous popup is still
         # being torn down is taken by that popup's dismissal.
         for _ in range(2):
-            toolbar_click(dbg, qmp, win, last_layout() or lay, name, res, name)
+            toolbar_click(dbg, qmp, win, last_layout() or lay, "menu", res, "the menu")
             dbg.warp_cursor(qmp, *park)
             got = wait_layout(dbg, win, lambda l: l.ctx == 1 and l.menu is not None,
                               timeout=5.0)
@@ -1459,33 +1558,41 @@ def run(dbg, qmp, tmp, res):
                 return got
         return None
 
-    lay = open_dropdown("more") or lay
+    opened = menu_open(dbg, qmp, win, last_layout() or lay, ["More", 0], res, "the menu's More")
     n_file = -1
-    if lay and lay.menu and lay.ctx == 1:
+    if opened and opened[0].menu1:
+        dbg.warp_cursor(qmp, *park)
         png = os.path.join(tmp, "fm_menu_more.png")
         qmp.stable_pixels(png)
-        n_file = gutter_ink(png, lay.menu, ox, oy)
-    res.check("control: the See-more drop-down's tick gutter is empty",
+        n_file = gutter_ink(png, opened[0].menu1, ox, oy)
+    res.check("control: the menu's More submenu has an empty tick gutter",
               n_file == 0, f"gutter ink={n_file}")
+    dbg.key(K_ESC)
     dbg.key(K_ESC)
     lay = wait_layout(dbg, win, lambda l: l.ctx == 0) or lay
 
-    lay = open_dropdown("view") or lay
-    n_on = -1
-    if lay and lay.menu and lay.ctx == 1:
-        png = os.path.join(tmp, "fm_menu_view_on.png")
+    def view_gutter(tag):
+        """View's tick ink, with the menu open on it, and the layout."""
+        opened = menu_open(dbg, qmp, win, last_layout() or lay, ["View", 0], res, "the menu's View")
+        if not (opened and opened[0].menu1):
+            return -1, None
+        dbg.warp_cursor(qmp, *park)
+        png = os.path.join(tmp, f"fm_menu_view_{tag}.png")
         qmp.stable_pixels(png)
-        n_on = gutter_ink(png, lay.menu, ox, oy)
-    res.check("the View drop-down draws ticks on its active options",
+        return gutter_ink(png, opened[0].menu1, ox, oy), opened[0]
+
+    n_on, got = view_gutter("on")
+    res.check("the menu's View draws ticks on its active options",
               n_on > 0, f"gutter ink={n_on}")
+    dbg.key(K_ESC)
+    dbg.key(K_ESC)
+    lay = wait_layout(dbg, win, lambda l: l.ctx == 0) or lay
+    lay = open_menu() or lay
 
     # An open popup owns the POINTER, not just the click: hovering a
     # menu row over the icons grid must light no cell beneath (the
-    # highlight was visible past the popup's edge), and the active
-    # pane's accent outline must stay UNDER the popup -- it used to be
-    # drawn from on_draw_over, which runs after the overlay pass, so
-    # two accent lines crossed the menu. Both found by the maintainer
-    # in one screenshot.
+    # highlight was visible past the popup's edge), and no accent line may
+    # cross the popup. Both found by the maintainer in one screenshot.
     menu_rect = lay.menu if lay and lay.ctx == 1 else None
     if menu_rect:
         mx, my, mw, mh = menu_rect
@@ -1501,64 +1608,49 @@ def run(dbg, qmp, tmp, res):
                   f"hover={lay and lay.hover} menuhot={lay and lay.menuhot}")
         png = os.path.join(tmp, "fm_menu_over_pane.png")
         qmp.stable_pixels(png)
-        accent = (70, 110, 160)  # utheme.c's accent, the outline's ink
+        accent = (70, 110, 160)  # utheme.c's accent, the path strip's ink
         # Right of the gutter: a ticked row's tick is the accent too
         # (gutter_ink() counts exactly that, in its icon column).
         inside = ink_count(png, (ox + mx + 40, oy + my + 2, mw - 42, mh - 4),
                             accent, tol=8)
         outside = ink_count(png, (ox, oy, win["content"]["w"],
                                    win["content"]["h"]), accent, tol=8)
-        res.check("the active-pane outline stays under the popup",
+        res.check("the active pane's accent stays under the popup",
                   inside == 0 and outside > 0,
                   f"accent inside popup={inside}, in window={outside}")
 
     # A menu click must NOT fall through to what is under the popup (the
     # hand-routed-menubar bug, found by the maintainer: a click on a View
-    # item also selected the tree row beneath it). Click the "Details"
-    # row -- a harmless commit -- and require the pane's directory and
-    # the tree's selection to stay put while the commit LANDS.
-    if menu_rect and lay and 2 in lay.popitems:
-        dir_before = lay.dir.get(0)
-        sel_before = lay.treebox[5] if lay.treebox else None
-        x, y, w, h = lay.popitems[VIEW_ROW["details"]]
-        sure_click(dbg, qmp, ox + x + w // 2, oy + y + h // 2)
-        lay = wait_layout(dbg, win, lambda l: l.view and l.view[0] == 1)
-        res.check("a click on a menu item commits it and reaches nothing under it",
-                  lay is not None and lay.view and lay.view[0] == 1 and
-                  lay.dir.get(0) == dir_before and
-                  (lay.treebox is None or lay.treebox[5] == sel_before),
-                  f"view={lay and lay.view} dir={lay and lay.dir.get(0)} "
-                  f"tree sel {sel_before} -> {lay and lay.treebox and lay.treebox[5]}")
-    else:
-        res.check("a click on a menu item commits it and reaches nothing under it",
-                  False, "no menu geometry to aim with")
+    # item also selected the tree row beneath it). Click View's "Folder
+    # tree" -- a harmless commit -- and require the pane's directory to
+    # stay put while the commit LANDS, and the tree to go.
+    if menu_rect:
         dbg.key(K_ESC)
-
-    # The commit above CLOSED the menu, so the toggle is a full pick.
-    view_pick(dbg, qmp, win, last_layout() or lay, "tree", res)
+        wait_layout(dbg, win, lambda l: l.ctx == 0)
+    dir_before = (last_layout() or lay).dir.get(0)
+    got = view_pick(dbg, qmp, win, last_layout() or lay, "tree", res)
     lay = wait_layout(dbg, win, lambda l: l.view and l.view[3] == 0)
-    res.check("(the tree toggle landed)", lay is not None and lay.view and
-              lay.view[3] == 0, f"view={lay and lay.view}")
-    lay = open_dropdown("view") or lay
-    n_off = -1
-    if lay and lay.menu and lay.ctx == 1:
-        png = os.path.join(tmp, "fm_menu_view_off.png")
-        qmp.stable_pixels(png)
-        n_off = gutter_ink(png, lay.menu, ox, oy)
+    res.check("a click on a menu item commits it and reaches nothing under it",
+              got is not None and lay is not None and lay.view[3] == 0 and lay.dir.get(0) == dir_before,
+              f"view={lay and lay.view} dir {dir_before} -> {lay and lay.dir.get(0)}")
+    lay = lay or last_layout()
+
+    # The commit above CLOSED the menu and took one tick away.
+    n_off, got = view_gutter("off")
     res.check("turning the folder tree off takes its tick away, keeping the others",
               0 < n_off < n_on, f"gutter ink {n_on} -> {n_off}")
     dbg.key(K_ESC)
+    dbg.key(K_ESC)
     lay = wait_layout(dbg, win, lambda l: l.ctx == 0) or lay
 
-    # --- 13. the buttons -------------------------------------------------
-    # Same commands, same item_flags as the menus. Three strips: the
-    # navigation buttons beside the breadcrumb, the command bar, and the
-    # view switch on the status bar.
+    # --- 13. the one bar --------------------------------------------------
+    # Same commands, same item_flags as the menus: Back and Forward, then
+    # search, the view switch and the menu.
     lay = wait_layout(dbg, win, strips_complete) or lay
-    res.check("every strip reports all its buttons",
+    res.check("the one bar reports all its buttons",
               lay is not None and lay.toolbar is not None and strips_complete(lay),
               f"toolbar={lay and lay.toolbar} nav={lay and sorted(lay.navitems)} "
-              f"tb={lay and sorted(lay.tbitems)} vb={lay and sorted(lay.vbitems)}")
+              f"tb={lay and sorted(lay.tbitems)}")
     if not (lay and lay.toolbar and strips_complete(lay)):
         dbg.send(f"sh rm {FILES_CONF}")
         teardown_fixture(dbg)
@@ -1579,81 +1671,84 @@ def run(dbg, qmp, tmp, res):
         lay = got
         return True
 
-    # Up climbs to the parent; at the root it is DISABLED and the click
-    # lands on nothing.
-    dir_now = lay.dir.get(0)
+    # Up is Alt+Up (GNOME's, Explorer's): it climbs to the parent, and at
+    # the root it does nothing.
+    dir_now = lay.dir.get(lay.active or 0)
+    act = lay.active or 0
     parent = "/" if dir_now.count("/") <= 1 else dir_now.rsplit("/", 1)[0]
-    tb_click("up", "up")
-    lay = wait_layout(dbg, win, lambda l: l.dir.get(0) == parent)
-    res.check("the Up button climbs to the parent directory",
-              lay is not None and lay.dir.get(0) == parent,
-              f"dir {dir_now} -> {lay and lay.dir.get(0)} (wanted {parent})")
-    while lay and lay.dir.get(0) not in (None, "/"):
-        tb_click("up", "up")
-        nxt = wait_layout(dbg, win, lambda l: l.dir.get(0) != lay.dir.get(0), timeout=5)
-        if nxt is None or nxt.dir.get(0) == lay.dir.get(0):
+    dbg.key(K_UP, mods="alt")
+    lay = wait_layout(dbg, win, lambda l: l.dir.get(act) == parent)
+    res.check("Alt+Up climbs to the parent directory",
+              lay is not None and lay.dir.get(act) == parent,
+              f"dir {dir_now} -> {lay and lay.dir.get(act)} (wanted {parent})")
+    lay = lay or last_layout()
+    while lay and lay.dir.get(act) not in (None, "/"):
+        dbg.key(K_UP, mods="alt")
+        nxt = wait_layout(dbg, win, lambda l: l.dir.get(act) != lay.dir.get(act), timeout=5)
+        if nxt is None or nxt.dir.get(act) == lay.dir.get(act):
             break
         lay = nxt
-    tb_click("up", "up at the root")  # disabled, must do nothing
-    time.sleep(0.8)
+    dbg.key(K_UP, mods="alt")   # at the root: nothing
+    time.sleep(0.8)   # sleep-ok: proving that NOTHING happens has no event to wait on
     lay = wait_layout(dbg, win, lambda l: True) or lay
-    res.check("at the root the Up button is disabled and does nothing",
-              lay is not None and lay.dir.get(0) == "/", f"dir={lay and lay.dir.get(0)}")
+    res.check("at the root Alt+Up does nothing",
+              lay is not None and lay.dir.get(act) == "/", f"dir={lay and lay.dir.get(act)}")
 
-    # The Details button LATCHES while the details pane is up: its
-    # background is the pressed wash and a resting sibling's is not
-    # (half the assertion is the neighbour, CLAUDE.md). Then it hides
-    # the pane, and shows it again.
+    # The view switch LATCHES its current half in the accent, and a
+    # resting sibling (the menu button) does not (half the assertion is
+    # the neighbour, CLAUDE.md).
+    tb_click("details", "the list half of the view switch")
+    lay = wait_layout(dbg, win, lambda l: l.view and l.view[act] == 1) or lay
     park = (ox + lay.pane[1][0] + lay.pane[1][2] - 20,
             oy + lay.pane[1][1] + lay.pane[1][3] - 20)
     dbg.warp_cursor(qmp, *park)
-    lay = wait_layout(dbg, win, lambda l: l.dpane is not None) or lay
     png_on = os.path.join(tmp, "fm_tb_latched.png")
     qmp.stable_pixels(png_on)
     from PIL import Image
     im = Image.open(png_on).convert("RGB")
-    r7, r1 = btn_rect(lay, "dpane"), btn_rect(lay, "cut")
-    if r7 and r1 and lay.dpane == 1:
-        p7 = im.getpixel((ox + r7[0] + 2, oy + r7[1] + 2))
-        p1 = im.getpixel((ox + r1[0] + 2, oy + r1[1] + 2))
-        res.check("the latched button's background differs from its resting sibling's",
-                  p7 != p1, f"details btn {p7} vs cut btn {p1}")
+    r7, r1 = btn_rect(lay, "details"), btn_rect(lay, "menu")
+    if r7 and r1 and lay.view and lay.view[act] == 1:
+        p7 = im.getpixel((ox + r7[0] + r7[2] // 2, oy + r7[1] + 4))
+        p1 = im.getpixel((ox + r1[0] + r1[2] // 2, oy + r1[1] + 4))
+        res.check("the latched half's background differs from a resting button's",
+                  p7 != p1, f"list half {p7} vs menu {p1}")
     else:
-        res.skip("the latched button's background differs from its resting sibling's",
-                 f"dpane={lay.dpane}; " + _toolbar_evidence("dpane" if not r7 else "cut", lay))
+        res.skip("the latched half's background differs from a resting button's",
+                 f"view={lay.view}; " + _toolbar_evidence("details" if not r7 else "menu", lay))
 
-    tb_click("dpane", "details pane")
-    lay = wait_layout(dbg, win, lambda l: l.dpane == 0)
-    res.check("the Details button hides the details pane",
-              lay is not None and lay.dpane == 0, f"dpane={lay and lay.dpane}")
-    lay = lay or last_layout()
-    tb_click("dpane", "details pane")
+    # The details pane, from the menu, off and on.
+    view_pick(dbg, qmp, win, last_layout() or lay, "dpane", res)
     lay = wait_layout(dbg, win, lambda l: l.dpane == 1)
-    res.check("clicking it again shows it",
+    res.check("the menu's Details pane shows the details pane",
               lay is not None and lay.dpane == 1, f"dpane={lay and lay.dpane}")
+    lay = lay or last_layout()
+    view_pick(dbg, qmp, win, last_layout() or lay, "dpane", res)
+    lay = wait_layout(dbg, win, lambda l: l.dpane == 0)
+    res.check("...and again hides it",
+              lay is not None and lay.dpane == 0, f"dpane={lay and lay.dpane}")
     lay = lay or last_layout()
 
     # The tooltip: park elsewhere (no cream in the strip's shadow), then
-    # hover Refresh past the delay -- it rides the app's tick, so give it
-    # delay + one tick. The tip's cream (255, 252, 220) is a colour
-    # nothing else in this window draws.
+    # hover the menu button past the delay -- it rides the app's tick, so
+    # give it delay + one tick. The tip's cream (255, 252, 220) is a
+    # colour nothing else in this window draws.
     dbg.warp_cursor(qmp, *park)
-    time.sleep(0.6)
+    time.sleep(0.6)   # sleep-ok: the tooltip delay has no event to wait on
     # SKIP, never return: bailing out of the function here would take
     # every check below it with it, which is the same "a fault loses
     # the rest of the run" shape the guards above exist to stop.
-    r1 = btn_rect(lay, "refresh")
+    r1 = btn_rect(lay, "menu")
     if not r1:
         res.skip("hovering a button shows its tooltip, and only then",
-                 _toolbar_evidence("refresh", lay))
+                 _toolbar_evidence("menu", lay))
     else:
         bx, by, bw, bh = r1
-        tip_rect = (ox + bx, oy + by + bh, 120, 30)
+        tip_rect = (ox + bx - 60, oy + by + bh, 120, 30)
         png0 = os.path.join(tmp, "fm_tip_before.png")
         qmp.stable_pixels(png0)
         n_before = ink_count(png0, tip_rect, (255, 252, 220), tol=6)
         dbg.warp_cursor(qmp, ox + bx + bw // 2, oy + by + bh // 2)
-        time.sleep(1.4)
+        time.sleep(1.4)   # sleep-ok: the tooltip delay has no event to wait on
         png1 = os.path.join(tmp, "fm_tip_after.png")
         qmp.stable_pixels(png1)
         n_after = ink_count(png1, tip_rect, (255, 252, 220), tol=6)
@@ -1663,22 +1758,21 @@ def run(dbg, qmp, tmp, res):
     dbg.warp_cursor(qmp, *park)
 
 
-    # --- 13b. the verbs on the command bar --------------------------------
-    # The proof the command bar works is that the commands do what their
-    # keys do: New > Folder must do what F7 does, and Delete open the
-    # same confirm F8 opens.
+    # --- 13b. the verbs in the menu and on the selection bar --------------
+    # The proof the menu works is that the commands do what their keys
+    # do: New folder must do what F7 does, and the selection bar's Delete
+    # open the same confirm F8 opens.
     # In the fixture, not at the root where section 13 left the pane:
     # the app runs as the desktop's account, which may not write in `/`.
-    act = lay.active or 0
     for c in ("0x66", "0x6d", "0x74"):       # f, m, t seeks fmtest over fmdest
         dbg.key(c)
     lay = wait_layout(dbg, win, lambda l: l.selected == "fmtest") or lay
     dbg.key(K_ENTER)
     lay = wait_layout(dbg, win, lambda l: l.dir.get(act) == SRC) or lay
     lay = wait_layout(dbg, win, strips_complete) or lay
-    dropdown_pick(dbg, qmp, win, lay, "new", NEW_ROW["folder"], res, "New > Folder")
+    dropdown_pick(dbg, qmp, win, lay, "new", NEW_ROW["folder"], res, "New folder")
     lay = wait_layout(dbg, win, lambda l: l.renaming and 1 in l.renaming[:2]) or lay
-    res.check("the command bar's New > Folder does what F7 does",
+    res.check("the menu's New folder does what F7 does",
               lay.renaming is not None and lay.renaming[2] == "New folder",
               f"renaming={lay and lay.renaming}")
     dbg.key(K_ESC)
@@ -1693,20 +1787,26 @@ def run(dbg, qmp, tmp, res):
     dbg.key(K_BACKSPACE)
     lay = wait_layout(dbg, win, lambda l: l.dir.get(act) == "/") or lay
 
-    # Delete needs something selected. SEEKED, not clicked: the pane's
-    # centre is below the last row in a short directory, so the click
-    # selected nothing and Delete correctly said so -- which reads as a
-    # broken toolbar button.
+    # Delete needs something MARKED: two panes are a commander, whose
+    # cursor is always on a row, so its selection bar counts marks only.
+    # SEEKED, not clicked: the pane's centre is below the last row in a
+    # short directory.
     dbg.key("0x62")                          # 'b' seeks bin/
     lay = wait_layout(dbg, win, lambda l: l.selected not in (None, "-")) or lay
-    tb_click("delete", "delete")
+    dbg.key(K_INSERT)
+    lay = wait_layout(dbg, win, lambda l: selbar_rect(l, 3)) or lay
+    r = selbar_rect(lay, 3)
+    if r:
+        sure_click(dbg, qmp, ox + r[0] + r[2] // 2, oy + r[1] + r[3] // 2)
     lay = wait_layout(dbg, win, lambda l: l.dialog == 1) or lay
-    res.check("the command bar's Delete opens the same confirm F8 does",
-              lay.dialog == 1, f"dialog={lay and lay.dialog}")
+    res.check("the selection bar's Delete opens the same confirm F8 does",
+              r is not None and lay.dialog == 1, f"button={r} dialog={lay and lay.dialog}")
     dbg.key(K_ESC)
     lay = wait_layout(dbg, win, lambda l: l.dialog == 0) or lay
     res.check("(Esc dismissed it without deleting anything)",
               lay is not None and lay.dialog == 0, f"dialog={lay and lay.dialog}")
+    dbg.key(K_ESC)   # ...and lets go of the mark
+    lay = wait_layout(dbg, win, lambda l: l.marked[act] == 0) or lay
 
     # --- 13c. the context menu acts on the pane it was opened IN --------
     # A right-click in the RIGHT pane. pane_at() once tested a row-index
@@ -1907,15 +2007,15 @@ def run(dbg, qmp, tmp, res):
               homerow is not None and lay.dir.get(0) == "/home/user", f"dir0={lay.dir.get(0)}")
 
     # Search filters the folder by name, anywhere in it: in /fmtest, "rli"
-    # leaves ".." and charlie.txt ("ch" would keep echo.txt too); Esc gives
-    # every row back. The control is the count
-    # before.
+    # leaves charlie.txt ("ch" would keep echo.txt too); Esc gives every
+    # row back. The control is the count before. The field is the search
+    # button's, in the path's place (GNOME's search bar).
     dbg.key(K_CTRL_L)
     type_path(SRC)
     dbg.key(K_ENTER)
-    lay = wait_layout(dbg, win, lambda l: l.dir.get(0) == SRC and l.searchbox) or lay
+    lay = wait_layout(dbg, win, lambda l: l.dir.get(0) == SRC and btn_rect(l, "search")) or lay
     rows_all = lay.rows.get(0)
-    sb = lay.searchbox
+    sb = btn_rect(lay, "search")
     if sb:
         sure_click(dbg, qmp, ox + sb[0] + sb[2] // 2, oy + sb[1] + sb[3] // 2)
         # The keys travel the debug console and the click QMP: wait for the
@@ -1923,10 +2023,10 @@ def run(dbg, qmp, tmp, res):
         lay = wait_layout(dbg, win, lambda l: l.searching == 1) or lay
         for ch in "rli":
             dbg.key(ch)
-        lay = wait_layout(dbg, win, lambda l: l.rows.get(0) == 2) or lay
+        lay = wait_layout(dbg, win, lambda l: l.rows.get(0) == 1) or lay
     said = [l.strip() for l in _ALL_BUF if "files: search" in l or "searching" in l][-4:]
     res.check("typing in the search box filters the folder by name",
-              sb is not None and rows_all == 7 and lay.rows.get(0) == 2,
+              sb is not None and rows_all == 6 and lay.rows.get(0) == 1,
               f"rows {rows_all} -> {lay.rows.get(0)} active={lay.active} "
               f"searching={lay.searching} box={sb}; app said {said}")
     dbg.key(K_ESC)
@@ -1934,13 +2034,17 @@ def run(dbg, qmp, tmp, res):
     res.check("...and Esc clears it, every row back",
               lay.rows.get(0) == rows_all, f"rows={lay.rows.get(0)}")
 
-    # The details pane and the status bar describe the selection.
+    # The details pane and the status line describe the selection. The
+    # pane is closed by default now: the menu's View opens it.
+    if (last_layout() or lay).dpane != 1:
+        view_pick(dbg, qmp, win, last_layout() or lay, "dpane", res)
+        lay = wait_layout(dbg, win, lambda l: l.dpane == 1) or lay
     dbg.key(K_HOME)
     dbg.key("0x61")                     # 'a' seeks alpha.txt
     lay = wait_layout(dbg, win, lambda l: l.dpsel == "alpha.txt" and l.status) or lay
     res.check("the details pane describes the selected file",
               lay.dpane == 1 and lay.dpsel == "alpha.txt", f"dpane={lay.dpane} {lay.dpsel}")
-    res.check("the status bar counts the folder and the selection",
+    res.check("the status line counts the folder and the selection",
               lay.status is not None and lay.status[0] == "6 items" and
               lay.status[1].startswith("1 item selected"),
               f"status={lay.status}")
@@ -2038,13 +2142,13 @@ def run(dbg, qmp, tmp, res):
     lay = wait_layout(dbg, win, lambda l: 0 in l.pane and l.rows.get(0, 0) > 2) or lay
     px, py, pw, _ = lay.pane[0]
     row_h = lay.rowh or (lay.treebox[4] if lay.treebox else 16)
-    # The first entry past ".." (table index 1, drawn under the column
-    # header). Home first puts the selection on ".." (reported as "-"):
-    # a right-click on the row that is ALREADY selected cannot show that
-    # it selected anything, and an earlier section may have left it there.
+    # The SECOND entry (table index 1, drawn under the column header).
+    # Home first puts the selection on the first: a right-click on the row
+    # that is ALREADY selected cannot show that it selected anything, and
+    # an earlier section may have left it there.
     target = (ox + px + pw // 2, oy + py + row_h * 2 + row_h // 2)
     dbg.key(K_HOME)
-    lay = wait_layout(dbg, win, lambda l: l.selected == "-") or lay
+    lay = wait_layout(dbg, win, lambda l: l.selected not in (None, "-")) or lay
     before_sel = lay.selected
     sure_rclick(dbg, qmp, *target)
     lay = wait_layout(dbg, win, lambda l: l.ctx == 1 and l.ctxbox) or lay
@@ -2161,7 +2265,7 @@ def run(dbg, qmp, tmp, res):
     # --- 14a. "Edit in Notepad", only where it applies -------------------
     # The row is on the menu for a TEXT file and ABSENT -- not greyed --
     # for a binary (a NUL in its first bytes, git's rule) or a folder.
-    # Its own fixture, so the rows are known: "..", prog, t.txt. The
+    # Its own fixture, so the rows are known: prog, t.txt. The
     # count comes from the app's own `ctx` line; the labels are not
     # logged, but 15 rows against 14 is the row. "prog" is a LIBRARY, a
     # binary that is not a program: a program's menu has Run in Terminal
@@ -2185,7 +2289,7 @@ def run(dbg, qmp, tmp, res):
     # or `lay.rowh` (KeyError: 0, or None * int) a few lines later, which
     # is a harness crash reported as the File Manager being broken.
     lay = wait_layout(dbg, win,
-                      lambda l: l.dir.get(0) == EDIT and l.rows.get(0, 0) == 3
+                      lambda l: l.dir.get(0) == EDIT and l.rows.get(0, 0) == 2
                       and l.rowy.get(0) is not None and l.rowh)
     res.check("the edit fixture reported its pane's row geometry",
               lay is not None,
@@ -2206,11 +2310,11 @@ def run(dbg, qmp, tmp, res):
     # app only logs when its own window happens to redraw.
     # The selection each right-click made is read once its menu is shut,
     # for the reason given above the Esc check.
-    text = ctx_on(2)
+    text = ctx_on(1)
     text_h = text.ctxbox[3] if text and text.ctxbox else None
     dbg.key(K_ESC)
     text = wait_layout(dbg, win, lambda l: l.ctx == 0 and l.selected == "t.txt") or text
-    binary = ctx_on(1)
+    binary = ctx_on(0)
     bin_h = binary.ctxbox[3] if binary and binary.ctxbox else None
     dbg.key(K_ESC)
     binary = wait_layout(dbg, win, lambda l: l.ctx == 0 and l.selected == "prog") or binary
@@ -2225,7 +2329,7 @@ def run(dbg, qmp, tmp, res):
               f"selected={binary and binary.selected} height={bin_h} vs text {text_h}")
     # Pick it, by its label, and Notepad opens on the file.
     mark = ctx_mark(dbg)
-    got = ctx_on(2)
+    got = ctx_on(1)
     if got and text_h and bin_h and text_h > bin_h:
         ctx_pick(dbg, qmp, win, ctx_rows(dbg, mark), "Edit in Notepad")
     deadline = time.time() + 8.0
@@ -2553,21 +2657,21 @@ def run(dbg, qmp, tmp, res):
             return (ox + gx + (view % gcols) * gcw,
                     oy + gy + (view // gcols) * gch, gcw, gch - 14)
 
-        # Rows: ..(0) game.qoi(1) photo.jpg(2) readme.txt(3).
+        # Rows: game.qoi(0) photo.jpg(1) readme.txt(2) -- no "..".
         doom_ink = (236, 140, 48)  # the doom icon's flame (gen_icons.py), its dominant ink
         deadline = time.time() + 8.0
         red = 0
         png = os.path.join(tmp, "fm_thumbs.png")
         while time.time() < deadline:
             qmp.stable_pixels(png)
-            red = ink_count(png, cell_rect(1), doom_ink, tol=30)
+            red = ink_count(png, cell_rect(0), doom_ink, tol=30)
             if red > 10:
                 break
             time.sleep(0.5)
         res.check("a .qoi cell shows the image's own pixels (lazily decoded)",
                   red > 10, f"flame orange in game.qoi cell: {red}")
         res.check("control: the .txt cell has none of that ink",
-                  ink_count(png, cell_rect(3), doom_ink, tol=30) == 0, "")
+                  ink_count(png, cell_rect(2), doom_ink, tol=30) == 0, "")
 
         # The JPEG: a photo has CHROMA, the generic grey/white glyph has
         # none -- count pixels whose channels spread more than 30.
@@ -2587,9 +2691,9 @@ def run(dbg, qmp, tmp, res):
         # The document glyph's text lines are faintly blue, so "grey" is
         # "a fraction of the photo's", not zero.
         res.check("a .jpg cell shows the photo, and the .txt cell stays grey",
-                  chroma(cell_rect(2)) > 40 and chroma(cell_rect(2)) > 3 * chroma(cell_rect(3)),
-                  f"chroma jpg={chroma(cell_rect(2))} txt={chroma(cell_rect(3))} "
-                  f"grid={lay.cellgrid[0]} origin={(ox, oy)} rects={cell_rect(2)} {cell_rect(3)}")
+                  chroma(cell_rect(1)) > 40 and chroma(cell_rect(1)) > 3 * chroma(cell_rect(2)),
+                  f"chroma jpg={chroma(cell_rect(1))} txt={chroma(cell_rect(2))} "
+                  f"grid={lay.cellgrid[0]} origin={(ox, oy)} rects={cell_rect(1)} {cell_rect(2)}")
 
         # The wheel: down scrolls DOWN (this shipped inverted once), and
         # the universal scroll.dir setting flips it for every app at the
@@ -2851,7 +2955,7 @@ def run(dbg, qmp, tmp, res):
     # reaching the widget. So the predicate asks for exactly the fields
     # the code uses, and a timeout ends the section with the numbers.
     fresh = wait_layout(dbg, win, lambda l: l.dir.get(0) == MS and
-                        l.rows.get(0, 0) >= 7 and l.pane.get(0) is not None and
+                        l.rows.get(0, 0) >= 6 and l.pane.get(0) is not None and
                         l.rowy.get(0) is not None and bool(l.rowh))
     if not fresh:
         seen = last_layout()
@@ -2928,10 +3032,10 @@ def run(dbg, qmp, tmp, res):
             qmp.key_up(qcode)
         return landed
 
-    # Row 0 is "..", so the files start at view row 1. THE NAME IS
-    # ASSERTED, not just the count: a click that lands one row off still
-    # produces a plausible number and no plausible name.
-    aimed = mod_click(1)
+    # Row 0 is the first file (no ".." row). THE NAME IS ASSERTED, not
+    # just the count: a click that lands one row off still produces a
+    # plausible number and no plausible name.
+    aimed = mod_click(0)
     lay = wait_layout(dbg, win, lambda l: l.selected == "f0.txt") or lay
     res.check("a plain click marks nothing on its own",
               aimed and lay is not None and lay.marked[0] == 0 and
@@ -2942,7 +3046,7 @@ def run(dbg, qmp, tmp, res):
     # Ctrl ADDS TO THE SELECTION, and the plainly clicked row is in it:
     # two marked, not one (Explorer, Dolphin). The widget used to start
     # the set at the Ctrl-clicked row and drop the first.
-    aimed = mod_click(2, "ctrl")
+    aimed = mod_click(1, "ctrl")
     if not aimed:
         qmp.stable_pixels(os.path.join(tmp, "fm_ctrl_miss.png"))   # evidence for the line below
     lay = wait_layout(dbg, win, lambda l: l.marked[0] == 2) or lay
@@ -2993,7 +3097,7 @@ def run(dbg, qmp, tmp, res):
         if not win:
             time.sleep(0.3)
     ox, oy = win["content"]["x"], win["content"]["y"]
-    lay = wait_layout(dbg, win, lambda l: l.dir.get(0) == DD and l.tbitems and
+    lay = wait_layout(dbg, win, lambda l: l.dir.get(0) == DD and strips_complete(l) and
                        l.rows.get(0, 0) >= 5) or lay
     for i in (1, 0):
         dbg.click(*lay.pane_centre(i))
@@ -3022,13 +3126,13 @@ def run(dbg, qmp, tmp, res):
                 return True
         return False
 
-    # Rows: ".." 0, deep 1, g0 2, g1 3, g2 4 (directories first, by name).
+    # Rows: deep 0, g0 1, g1 2, g2 3 (directories first, by name; no "..").
     # A plain click below the last row clears BOTH the marks and the
     # cursor row (Explorer's and Dolphin's rule); a band swept from
     # there marks the rows it crosses -- the icons view's gesture alone
     # until 2026-09-10.
     print("an empty-space click deselects, and the band works in Details")
-    if aim2(2):
+    if aim2(1):
         qmp.key_down("ctrl"); dbg.settle(); qmp.click(); dbg.settle(); qmp.key_up("ctrl")
     lay = wait_layout(dbg, win, lambda l: l.marked[0] >= 1) or lay
     empty = (ox + px + pw // 2, oy + py + ph - 10)
@@ -3107,7 +3211,7 @@ def run(dbg, qmp, tmp, res):
 
     qx, qy, qw, qh = lay.pane[1]
     dst_pt = (ox + qx + qw // 2, oy + qy + qh - 10)   # empty space, right pane
-    mid = drag_rows(2, *dst_pt)                        # g0.txt
+    mid = drag_rows(1, *dst_pt)                        # g0.txt
     res.check("mid-drag: the app reports one item in flight and the right pane as the target",
               mid is not None and mid.drag == (1, 1, 0) and mid.drop and
               mid.drop[1] == -1,
@@ -3124,8 +3228,12 @@ def run(dbg, qmp, tmp, res):
     res.check("dropping a file on the other pane MOVES it",
               moved and "g0.txt" not in listing(dbg, DD),
               f"src={listing(dbg, DD)} dst={listing(dbg, DDST)}")
-    lay = wait_layout(dbg, win, lambda l: l.rows.get(0) == 4) or lay
-    mid = drag_rows(2, *dst_pt, ctrl=True)             # g1.txt now on row 2
+    lay = wait_layout(dbg, win, lambda l: l.rows.get(0) == 3) or lay
+    # Nothing selected first: the cursor fell to row 0 ("deep") when g0 left,
+    # and a Ctrl+press ADDS the pressed row to the cursor's.
+    sure_click(dbg, qmp, *empty)
+    lay = wait_layout(dbg, win, lambda l: l.selected == "-" and l.marked[0] == 0) or lay
+    mid = drag_rows(1, *dst_pt, ctrl=True)             # g1.txt now on row 1
     res.check("mid-drag with Ctrl: the copy bit is set",
               mid is not None and mid.drag == (1, 1, 1), f"drag={mid and mid.drag}")
     copied = wait_listing(dbg, DDST, lambda names: "g1.txt" in names)
@@ -3151,8 +3259,8 @@ def run(dbg, qmp, tmp, res):
         dst_row = next((r for r, path in lay.treerow.items() if path == DDST), None)
         if dst_row is None:
             print("    (skip tree-row drop: /dddest is not a visible tree row)")
-        if dst_row is not None and aim2(3):                # g2.txt
-            x0, y0 = pt(3)
+        if dst_row is not None and aim2(2):                # g2.txt (deep, g1, g2)
+            x0, y0 = pt(2)
             x1, y1 = ox + tx + tw // 2, oy + ty + dst_row * trh + trh // 2
             qmp.mouse_down()
             time.sleep(0.2)
@@ -3188,13 +3296,11 @@ def run(dbg, qmp, tmp, res):
     if lay.treebox:
         dbg.click(*lay.pane_centre(0))
         lay = wait_layout(dbg, win, lambda l: l.active == 0) or lay
-        dbg.key(K_HOME)
-        dbg.key(K_DOWN)                    # "deep", the one directory
+        dbg.key(K_HOME)                    # "deep", the one directory, row 0
         lay = wait_layout(dbg, win, lambda l: l.selected == "deep") or lay
         dbg.key(K_ENTER)
         lay = wait_layout(dbg, win, lambda l: l.dir.get(0) == f"{DD}/deep") or lay
         dbg.key(K_HOME)
-        dbg.key(K_DOWN)
         dbg.key(K_ENTER)
         lay = wait_layout(dbg, win, lambda l: l.treesel and
                           l.treesel[0] == f"{DD}/deep/er") or lay
@@ -3270,14 +3376,20 @@ def run(dbg, qmp, tmp, res):
               landed and "dragme.txt" not in listing(dbg, DD),
               f"row={dragme_row} desktop={listing(dbg, '/home/user/Desktop')} src={listing(dbg, DD)}")
     # ...and back: the desktop's icon for it, into the RIGHT pane (DDST).
-    reply = dbg.send("gui icons --json") or ""
-    start = reply.rfind('{"cached"')
-    icons = None
-    try:
-        icons = json.loads(reply[start:]) if start >= 0 else None
-    except ValueError:
-        icons = None
-    fi = next((i for i in (icons or {}).get("icons", []) if i["name"] == "dragme.txt"), None)
+    # WAITED FOR: the desktop lists its folder on its own tick, after the
+    # move -- the file being there is not the icon being drawn yet.
+    icons, fi = None, None
+    deadline = time.time() + 10.0
+    while time.time() < deadline and fi is None:
+        reply = dbg.send("gui icons --json") or ""
+        start = reply.rfind('{"cached"')
+        try:
+            icons = json.loads(reply[start:]) if start >= 0 else None
+        except ValueError:
+            icons = None
+        fi = next((i for i in (icons or {}).get("icons", []) if i["name"] == "dragme.txt"), None)
+        if fi is None:
+            time.sleep(0.5)   # sleep-ok: polling the desktop's own report, not a pause
     res.check("the moved file is a desktop icon", fi is not None, f"icons={icons and len(icons['icons'])}")
     # For the reverse drag the desktop icon must be CLEAR of the window,
     # and the icons sit in the left columns -- so move the window RIGHT
@@ -3339,10 +3451,9 @@ def run(dbg, qmp, tmp, res):
     res.check("(nothing is dimmed before a cut)",
               lay is not None and lay.dim == (0, 0), f"dim={lay and lay.dim}")
     # SELECT A REAL FILE FIRST: the window opens with nothing selected,
-    # and Ctrl+X on the empty selection (or the ".." row) stages nothing.
-    # Row 1 is the first file after "..".
+    # and Ctrl+X on the empty selection stages nothing. Home is the first
+    # row, a file here.
     dbg.key(K_HOME)
-    dbg.key(K_DOWN)
     lay = wait_layout(dbg, win, lambda l: l.selected not in (None, "-", "..")) or lay
     dbg.key(K_CTRL_X)
     lay = wait_layout(dbg, win, lambda l: l.dim[0] > 0) or lay
@@ -3375,10 +3486,10 @@ def run(dbg, qmp, tmp, res):
     # goes dead for exactly as long as its own tip is showing.
     lay = wait_layout(dbg, win, strips_complete) or lay
     ox, oy = win["content"]["x"], win["content"]["y"]
-    r1 = btn_rect(lay, "refresh") if lay else None
+    r1 = btn_rect(lay, "search") if lay else None
     if not r1:
         res.skip("a press while the tooltip is up is NOT swallowed",
-                 _toolbar_evidence("refresh", lay))
+                 _toolbar_evidence("search", lay))
     else:
         bx, by, bw, bh = r1
         # BEFORE AND AFTER, never an absolute count: "exactly one popup
@@ -3396,13 +3507,14 @@ def run(dbg, qmp, tmp, res):
                   n0 == 0 and len(tips) == 1 and len(near) == 1,
                   f"popups {n0} -> {len(tips)}, under the button: {len(near)}")
 
-        before = lay.dpane
-        rd = btn_rect(lay, "dpane")
-        sure_click(dbg, qmp, ox + rd[0] + rd[2] // 2, oy + rd[1] + rd[3] // 2)
-        lay2 = wait_layout(dbg, win, lambda l: l.dpane is not None and l.dpane != before)
+        # The press goes to the button the tip describes: search opens.
+        before = lay.searchfield[0] if lay.searchfield else None
+        sure_click(dbg, qmp, ox + bx + bw // 2, oy + by + bh // 2)
+        lay2 = wait_layout(dbg, win, lambda l: l.searchfield is not None and l.searchfield[0] != before)
         res.check("a press while the tooltip is up is NOT swallowed",
-                  lay2 is not None and lay2.dpane != before,
-                  f"dpane {before} -> {lay2 and lay2.dpane}")
+                  lay2 is not None and lay2.searchfield[0] != before,
+                  f"search field {before} -> {lay2 and lay2.searchfield}")
+        dbg.key(K_ESC)
 
     teardown_fixture(dbg)
 

@@ -840,7 +840,7 @@ int uui_fileview_reload(struct uui_fileview *fv) {
             uui_table_set_sort(&fv->table, fv->src->sort_col, fv->src->sort_dir);
         fv_apply_groups(fv);
     }
-    fv->has_up = !fv->src && fv->navigable && !fv_at_root(fv) && !fv->group_by;
+    fv->has_up = !fv->src && fv->navigable && !fv->no_up && !fv_at_root(fv) && !fv->group_by;
 
     int n;
     if (fv->src) {
@@ -1128,7 +1128,7 @@ static int ic_view_h(const struct uui_fileview *fv) {
 }
 
 static int ic_content_h(const struct uui_fileview *fv) {
-    return ic_total_rows(fv) * ic_cell_h(fv);
+    return ic_total_rows(fv) * ic_cell_h(fv) + (fv->tail_px > 0 ? fv->tail_px : 0);
 }
 
 static int ic_max_scroll(const struct uui_fileview *fv) {
@@ -1319,7 +1319,9 @@ static void ic_draw(struct ugfx_surface *s, const struct uui_fileview *fv) {
     // THE BOTTOM ROW IS DELIBERATELY PARTIAL (`last`, below), so this
     // must clip or that row paints over whatever follows the pane -- the
     // File Manager's status bar, which is what it did.
-    ugfx_set_clip_rect(s, t->x, t->y, t->w, t->h);
+    struct ugfx_clip ic_saved;   // intersected, never replaced: a partial frame's clip stays
+    ugfx_clip_save(s, &ic_saved);
+    ugfx_clip_intersect(s, t->x, t->y, t->w, t->h);
 
     int rows = uui_fileview_row_count(fv);
     int cols = ic_cols(fv), vis = ic_vis_rows(fv);
@@ -1466,9 +1468,9 @@ static void ic_draw(struct ugfx_surface *s, const struct uui_fileview *fv) {
 
     // No cursor cell on screen (none, or scrolled away): the ring goes
     // round the pane instead.
-    if (t->focused && !cursor_drawn) uui_focus_ring(s, t->x, t->y, t->w, t->h);
+    if (t->focused && !cursor_drawn && !t->ring_rows_only) uui_focus_ring(s, t->x, t->y, t->w, t->h);
 
-    ugfx_clear_clip_rect(s);
+    ugfx_clip_restore(s, &ic_saved);
 }
 
 static int ic_hover(struct uui_fileview *fv, int cx, int cy) {
@@ -1595,6 +1597,8 @@ static int ic_key(struct uui_fileview *fv, int key) {
 
 void uui_fileview_set_geometry(struct uui_fileview *fv, int x, int y, int w, int h) {
     fv->table.x = x; fv->table.y = y; fv->table.w = w; fv->table.h = h;
+    int rh = uui_table_row_h(&fv->table);
+    fv->table.tail_rows = fv->tail_px > 0 && rh > 0 ? (fv->tail_px + rh - 1) / rh : 0;
     if (fv->table.cols == fv_cols_details) fv->table.col_count = fv_fit_columns(w);
     else if (fv->src && fv->table.cols == fv->src->cols)
         fv->table.col_count = fv_fit_cols(fv->src->cols, fv->src->ncols, w);
@@ -1726,9 +1730,11 @@ static void fv_draw_rename(struct ugfx_surface *s, const struct uui_fileview *fv
     struct uui_fileview *mut = (struct uui_fileview *)fv;   // the field's geometry is the draw's
     uui_textbox_set_geometry(&mut->rename_box, x, y, w, h);
     mut->rename_box.border = UUI_ROLE(accent);
-    ugfx_set_clip_rect(s, fv->table.x, fv->table.y, fv->table.w, fv->table.h);
+    struct ugfx_clip saved;
+    ugfx_clip_save(s, &saved);
+    ugfx_clip_intersect(s, fv->table.x, fv->table.y, fv->table.w, fv->table.h);
     uui_textbox_draw(s, &fv->rename_box);
-    ugfx_clear_clip_rect(s);
+    ugfx_clip_restore(s, &saved);
 }
 
 void uui_fileview_draw(struct ugfx_surface *s, const struct uui_fileview *fv) {
@@ -1742,9 +1748,11 @@ void uui_fileview_draw(struct ugfx_surface *s, const struct uui_fileview *fv) {
         if (rb_rect(&fv->band, &bx, &by, &bw, &bh)) {
             const struct uui_table *t = &fv->table;
             int hh = uui_table_header_h(t);
-            ugfx_set_clip_rect(s, t->x, t->y + hh, t->w, t->h - hh);
+            struct ugfx_clip saved;
+            ugfx_clip_save(s, &saved);
+            ugfx_clip_intersect(s, t->x, t->y + hh, t->w, t->h - hh);
             ugfx_draw_rect(s, bx, by, bw, bh, uui_table_c_fg(t));
-            ugfx_clear_clip_rect(s);
+            ugfx_clip_restore(s, &saved);
         }
     }
     fv_draw_drop(s, fv);

@@ -523,3 +523,22 @@ A NEW `/tests` OR `/bin` BINARY CAN FAIL TO REACH `disk.img` WITHOUT `make clean
 ### `screensaver_test.py`'s `cube: reaches the whole screen` (`never went fullscreen`) FAILED 1 RUN IN 2
 
 **`screensaver_test.py`'s `cube: reaches the whole screen` (`never went fullscreen`) FAILED 1 RUN IN 2** -- 2026-12-16, under `gui_regress.py` with 8 guests at once, on a Settings-only change (sections; nothing the saver or the compositor runs). The saver STARTED (`cube: starts` passed) and `wait_window()` saw no fullscreen window in its bound; the later cube checks in the same run (capture, intro, faces, damage) passed, and the tool passed alone 1 run in 1 the same hour and every night before. Cause not established: a slow first frame of the cube's capture under load is the obvious suspect, not checked.
+
+### `usb_desktop_test` (9 CHECKS) AND `disc_desktop_test` (2) RED ON `main` AT 7cffac554: THE TRAY'S DRIVE ITEM HIDDEN, ITS FLYOUT NEVER OPENS
+
+Run by hand on 2026-12-17 (`tools/tests/sweep/*_desktop_test.py --instance 10/11`), once on a
+build of `main` at 7cffac554 and once on the File Manager one-bar branch: the same checks red in
+both. `gui drives --json` reports the drive (`disks` 1, its row with Open and Eject rects) while
+`tray_hidden` is true, so "the tray item shows", "the flyout opened itself" and every check that
+clicks the flyout fail; the usb tool's later File Manager Eject (aimed from the tree's layout log)
+then finds no row to act on (`None`). The disc tool's two are the same flyout. Not established:
+whether the tray hides the item on purpose now (a setting, the tray redesign) or the item is lost.
+
+### `ktest_run`'s [etc_config] "loads, per-key reads and rewrites of a big file free what they allocate" FAILED ONCE
+
+2026-12-17, preflight at the File Manager one-bar commit (no file under `kernel/` changed since
+7cffac554): `etc_config: this context's heap grew 0 over 40 loads, 67360 over 20 sets (the
+machine's 98179248 -> 98179248, 98179248 -> 98246608)`, then `FAIL: wown <= 10ll * len`. The
+whole suite again with `make test` right after: 1403 passed, 0 failed. The bound is on this
+context's own growth; what else allocated in the window is not established.
+

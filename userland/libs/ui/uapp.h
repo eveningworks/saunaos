@@ -133,6 +133,13 @@ struct uui_focus;   // ui/uui_focus.h -- desc.focus is a pointer, so a
 // ported from elsewhere -- SDL's -- counts on it. uapp's own; never sent
 // to TWS.
 #define UAPP_NO_SETLOCALE 0x800
+// A HOVER REPAINTS ONLY WHAT IT CHANGED: the router's rect for the items
+// whose hover moved (their `damage` op, else their bounds), as a partial
+// frame (uapp_redraw_rect()) -- a pointer crossing a sidebar costs a row,
+// not the window. An item with an overlay and no damage op, an open popup
+// or a held button still repaints the whole window. Opt-in: an app's
+// on_draw must paint correctly under a partial frame's clip.
+#define UAPP_HOVER_PARTIAL 0x1000
 
 // The drawing context handed to on_draw. Carries the surface AND the
 // theme defaults, which is what takes ugfx_draw_string()'s six

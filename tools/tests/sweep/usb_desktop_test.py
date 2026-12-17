@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """USB sticks on the desktop: the tray's USB drives flyout, the File
-Manager's Removable group, Eject, and what the person is told.
+Manager's Drives, Eject, and what the person is told.
 
 userland/apps/system/toywm/drives_popup.c, ui/uui_drive.c, the File Manager's tree
 (fm_tree.c, ui/uui_tree.c's row action) and /bin/automountd, on QEMU's
@@ -19,8 +19,8 @@ THE CHECKS, and what a broken version would still pass
   4. Its Eject, pressed where `gui drives` says it is, ejects the stick:
      the row goes, /media/<label> is removed, the kernel logs it ejected,
      and the notice says "<label> can be pulled out".
-  5. Plugged in again, the File Manager lists it under a "Removable"
-     heading, and the row's own Eject button (aimed from the tree's
+  5. Plugged in again, the File Manager lists it among the Drives, and
+     the row's own Eject button (aimed from the tree's
      layout log) ejects it -- the row leaves the tree.
   6. Plugged in a third time and PULLED without Eject: the notice says it
      "was pulled out", and the mount is tidied away.
@@ -44,7 +44,7 @@ the "can be pulled out" check must go red.
 """
 
 # The desktop's half: the tray flyout opening itself, Eject there and
-# in the File Manager's Removable group, the notices. Its own guest.
+# among the File Manager's Drives, the notices. Its own guest.
 RUNNER = {"covers": "USB sticks on the desktop: flyout, Eject"}
 
 
@@ -205,7 +205,7 @@ def main():
         if not a.positive_control:
             pull(n0)   # the ejected stick, unplugged for real
 
-        # 5. the File Manager's Removable group
+        # 5. the File Manager's Drives
         plug()
         poll(lambda: any(r["point"] == POINT for r in drives()["rows"]), 20)
         dbg.write_lines(fm.FILES_CONF, ["panes=1", "tree=0", "left_view=details"])
@@ -216,9 +216,11 @@ def main():
             rows = sorted(lay.treerow.items()) if lay else []
             at = [r for r, p in rows if p == POINT]
             res.check("the stick is a row in the tree", bool(at), str(rows))
-            # The heading over it: a "-" row right above (a heading has no path).
-            res.check("under a heading of its own",
-                      bool(at) and lay.treerow.get(at[0] - 1) == "-", str(rows))
+            # Among the Drives: the nearest heading above it (a "-" row, a
+            # heading having no path) is the one System follows.
+            heads = [r for r, p in rows if p == "-" and at and r < at[0]]
+            res.check("among the Drives, under System's heading",
+                      bool(heads) and lay.treerow.get(heads[-1] + 1) == "/", str(rows))
             if at:
                 x, y, w, h, rh, _ = lay.treebox
                 # ui/uui_tree.c: the action's square is row_h - 6, at the

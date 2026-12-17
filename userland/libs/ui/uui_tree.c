@@ -601,7 +601,9 @@ void uui_tree_draw(struct ugfx_surface *s, const struct uui_tree *t) {
         // The note and meter at the right edge -- each only where the
         // whole label still fits: the name first, the note, the meter.
         int right = row_right(t);
-        int ty = ry + (rh - ugfx_char_h()) / 2;
+        int under = t->meter_under && nd->meter_on;   // the bar under the label
+        int mh = ugfx_px(3), lift = under ? (mh + ugfx_px(2)) / 2 + 1 : 0;
+        int ty = ry + (rh - ugfx_char_h()) / 2 - lift;
         int need = tx + ugfx_text_width(nd->label) + 6;
         // The action first, always: it is a control, the note is not.
         if (nd->action) {
@@ -624,13 +626,22 @@ void uui_tree_draw(struct ugfx_surface *s, const struct uui_tree *t) {
             int nw = ugfx_text_width(nd->note);
             if (right - nw >= need) {
                 right -= nw;
-                ugfx_draw_string(s, right, ry + (rh - ugfx_char_h()) / 2, nd->note,
+                ugfx_draw_string(s, right, ty, nd->note,
                                  selected && strong ? sel_fg : muted, row_bg);
                 right -= 6;
             }
             if (was) ugfx_set_font(was);
         }
-        if (nd->meter_on && meters) {
+        if (under) {
+            int mx = tx, mw = row_right(t) - tx, my = ty + ugfx_char_h() + ugfx_px(2);
+            if (mw > 0) {
+                uui_fill_round_rect(s, mx, my, mw, mh, UUI_CAPSULE, ugfx_blend(row_bg, UTHEME_BORDER, 70));
+                int pm = nd->meter_pm < 0 ? 0 : nd->meter_pm > 1000 ? 1000 : nd->meter_pm;
+                int fill = mw * pm / 1000;
+                if (fill < mh && pm > 0) fill = mh;
+                uui_fill_round_rect(s, mx, my, fill, mh, UUI_CAPSULE, nd->meter_color);
+            }
+        } else if (nd->meter_on && meters) {
             int mw = meter_w(), mh = 3;
             if (right - mw >= need) {
                 right -= mw;
@@ -890,8 +901,43 @@ static int tree_press_op(void *w, int cx, int cy, unsigned mods) {
     (void)mods;
     return uui_tree_press(w, cx, cy);
 }
+static int tree_motion_inner(struct uui_tree *t, int cx, int cy, unsigned buttons);
+
+// A hover's damage: the row it left and the row it entered (the expander
+// chip and the action button are inside them); anything else, the box.
+static int tree_damage_op(const void *w, int *x, int *y, int *dw, int *dh) {
+    const struct uui_tree *t = w;
+    int rh = uui_tree_row_h(t), y0 = 1 << 30, y1 = -(1 << 30);
+    for (int k = 0; k < 2; k++) {
+        int node = k ? t->dmg_b : t->dmg_a;
+        if (node < 0) continue;
+        int r = row_of_node(t, node);
+        if (r < 0) return 0;
+        int ry = t->y + (r - t->top) * rh;
+        if (ry < y0) y0 = ry;
+        if (ry + rh > y1) y1 = ry + rh;
+    }
+    if (y1 <= y0 || t->anim.disp) return 0;   // nothing named, or mid-glide: the box
+    if (y0 < t->y) y0 = t->y;
+    if (y1 > t->y + t->h) y1 = t->y + t->h;
+    *x = t->x; *y = y0; *dw = t->w; *dh = y1 - y0;
+    return *dh > 0;
+}
+
 static int tree_motion_op(void *w, int cx, int cy, unsigned buttons) {
     struct uui_tree *t = w;
+    // The rows this hover touches, for the damage op: before, and after.
+    int was = t->hovered >= 0 ? t->hovered : t->exp_hot >= 0 ? t->exp_hot : t->action_hot;
+    t->dmg_a = t->dmg_b = -1;
+    int r0 = tree_motion_inner(t, cx, cy, buttons);
+    int now = t->hovered >= 0 ? t->hovered : t->exp_hot >= 0 ? t->exp_hot : t->action_hot;
+    t->dmg_a = was;
+    t->dmg_b = now;
+    if (was < 0 && now < 0) t->dmg_a = -2;   // the scrollbar's hover: the box
+    return r0;
+}
+
+static int tree_motion_inner(struct uui_tree *t, int cx, int cy, unsigned buttons) {
     if (t->sb.grab >= 0) return uui_tree_drag(t, cx, cy);
     int r = uui_sbar_motion(tree_sbar(t), cx, cy, buttons);   // the bar's hover
     if (r & UUI_SBAR_TOOK) {
@@ -1109,6 +1155,7 @@ const struct uui_widget_ops uui_tree_ops = {
     .hit = tree_hit_op,
     .press = tree_press_op,
     .motion = tree_motion_op,
+    .damage = tree_damage_op,
     .release = tree_release_op,
     .wheel = tree_wheel_op,
     .key = tree_key_op,

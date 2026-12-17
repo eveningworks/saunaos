@@ -153,6 +153,15 @@ static void describe_line(void *ctx, const char *line) {
 // through new code pays for translating it, and a healthy browser drag
 // showed one 14 ms motion among 23 of 50 us.
 struct drag_rec g_drag_rec;
+struct paint_stat g_paint_stat;
+
+void paint_stat_add(unsigned long long ns, unsigned long long px, int partial) {
+    g_paint_stat.frames++;
+    g_paint_stat.partial += partial != 0;
+    g_paint_stat.ns += ns;
+    g_paint_stat.px += px;
+    if (ns > g_paint_stat.worst_ns) g_paint_stat.worst_ns = ns;
+}
 
 void drag_rec_press(void) {
     unsigned *us = g_drag_rec.us;
@@ -161,6 +170,7 @@ void drag_rec_press(void) {
     g_drag_rec.us = us;
     g_drag_rec.us_cap = cap;
     g_drag_rec.on = layout_log_enabled();
+    g_drag_rec.p0 = g_paint_stat;
 }
 
 void drag_rec_motion(unsigned long long ns) {
@@ -177,14 +187,25 @@ static int by_value(const void *a, const void *b) {
     return x < y ? -1 : x > y;
 }
 
+// ...and THE FRAMES IT DREW, since an event handled in 50 us can still
+// owe a whole-window repaint per motion. The second line is the process's
+// running total at every release, so a tool brackets anything (a hover
+// sweep) between two clicks and subtracts.
 void drag_rec_release(void) {
     int n = g_drag_rec.motions;
+    const struct paint_stat *p = &g_paint_stat, *q = &g_drag_rec.p0;
     if (g_drag_rec.on && n) {
         qsort(g_drag_rec.us, (size_t)n, sizeof *g_drag_rec.us, by_value);
-        ulogf("uapp: drag pid %d: %d motions, %d on_widget calls, median %u us, worst %u us, total %u us\n",
+        ulogf("uapp: drag pid %d: %d motions, %d on_widget calls, median %u us, worst %u us, total %u us;"
+              " %u frames, %u partial, paint %u us, %llu kpx\n",
               sys_getpid(), n, g_drag_rec.told, g_drag_rec.us[n / 2],
-              (unsigned)(g_drag_rec.worst_ns / 1000), (unsigned)(g_drag_rec.total_ns / 1000));
+              (unsigned)(g_drag_rec.worst_ns / 1000), (unsigned)(g_drag_rec.total_ns / 1000),
+              p->frames - q->frames, p->partial - q->partial, (unsigned)((p->ns - q->ns) / 1000),
+              (p->px - q->px) / 1000);
     }
+    if (g_drag_rec.on)
+        ulogf("uapp: paint pid %d: %u frames, %u partial, %llu us, worst %llu us, %llu kpx\n",
+              sys_getpid(), p->frames, p->partial, p->ns / 1000, p->worst_ns / 1000, p->px / 1000);
     g_drag_rec.on = 0;
 }
 

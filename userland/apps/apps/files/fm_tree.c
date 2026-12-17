@@ -1,5 +1,5 @@
 // The navigation tree: the whole left pane, Windows 11 Explorer's shape
-// (chosen from mockups, 2026-10-01) -- the places, a "This computer"
+// (chosen from mockups, 2026-10-01) -- the places, a "Drives"
 // heading, then each mounted volume as a root whose folders open under
 // it. A LAZY uui_tree over the set of directories the user has expanded.
 //
@@ -148,7 +148,7 @@ static int is_other_mount(const char *path) {
 static void head_device(struct uui_tree_node *nd, const struct uui_place *r, int i) {
     uui_places_short_note(r, g_tree_note[i], sizeof g_tree_note[i]);
     nd->note = g_tree_note[i][0] ? g_tree_note[i] : 0;
-    nd->meter_on = r->total != 0;
+    nd->meter_on = r->total != 0 && !r->readonly;   // a bar where there is room to fill
     nd->meter_pm = r->total ? (int)((r->used > r->total ? r->total : r->used)
                                     * 1000 / r->total) : 0;
     nd->meter_color = uui_places_bar_colour(r);
@@ -158,6 +158,15 @@ static void head_device(struct uui_tree_node *nd, const struct uui_place *r, int
 // g_places, which outlives the widget; paths are copied so every node
 // answers the same way. Volumes are lazy roots only with the folder
 // tree on -- off, they are plain rows and nothing opens.
+// THE SYSTEM'S OWN DRIVES -- the device filesystem and the RAM-backed ones
+// (Temporary) -- are not where a person keeps files: listed only with
+// Options' "Show system drives", as Explorer hides its system partitions.
+static int hidden_drive(const struct uui_place *r) {
+    if (!r->device || g_opt.sys_drives || r->removable || r->image || r->remote) return 0;
+    if (!strcmp(r->path, "/")) return 0;
+    return !strcmp(r->path, "/dev") || !r->persistent;
+}
+
 static int tree_build_head(void) {
     int n = 0;
     // Every place, three headings, the trailing Network and its Add row.
@@ -167,14 +176,7 @@ static int tree_build_head(void) {
         if (i == g_places.places) {
             if (!set_row_path(n, "")) return n;
             g_tree_place[n] = TREE_HEADER;
-            g_tree_nodes[n] = (struct uui_tree_node){ .label = "This computer",
-                                                       .kind = UUI_TREE_HEADER };
-            n++;
-        }
-        if (i == g_places.removable && i < g_places.network) {
-            if (!set_row_path(n, "")) return n;
-            g_tree_place[n] = TREE_HEADER;
-            g_tree_nodes[n] = (struct uui_tree_node){ .label = "Removable", .kind = UUI_TREE_HEADER };
+            g_tree_nodes[n] = (struct uui_tree_node){ .label = "Drives", .kind = UUI_TREE_HEADER };
             n++;
         }
         if (i == g_places.network) {
@@ -183,6 +185,7 @@ static int tree_build_head(void) {
             g_tree_nodes[n] = (struct uui_tree_node){ .label = "Network", .kind = UUI_TREE_HEADER };
             n++;
         }
+        if (hidden_drive(r)) continue;
         if (!set_row_path(n, r->path)) return n;
         g_tree_place[n] = i;
         struct uui_tree_node *nd = &g_tree_nodes[n];

@@ -141,6 +141,7 @@ struct uui_tree {
     int action_hot, action_press;    // the node whose `action` is hovered / armed, -1; OWNED
     int acted;                       // the node whose `action` fired, -1; OWNED
     int exp_hot;                     // the node whose expander is under the pointer, -1; OWNED
+    int dmg_a, dmg_b;                // the hot rows a hover left and entered, -1; OWNED (the damage op)
     // A DOUBLE-CLICK ON A PARENT'S ROW EXPANDS OR COLLAPSES IT -- Explorer,
     // regedit, Qt's expandsOnDoubleClick. On by default; an app giving a
     // double-click a meaning of its own sets `no_dbl_toggle`. The state the
@@ -184,6 +185,11 @@ struct uui_tree {
     // and Plasma's selected row, for a tree that is the window's subject.
     // It draws no focus ring on that row: the fill is the indicator.
     int sel_style;
+    // A node's usage METER drawn as a thin bar UNDER its label, the label's
+    // width, rather than beside its note -- the File Manager's drives (the
+    // Explorer This PC tile's bar, in a row). Wants a row tall enough:
+    // row_h a few pixels past the text's. Set after init.
+    int meter_under;
 
     // A FILTER (uui_tree_set_filter): while one is set, a node shows only
     // if it or something under it matches, and a filtered tree is fully

@@ -153,6 +153,10 @@ struct uapp_top {
     // The key being handed to ops->key was used by the focused widget
     // first (top_key()): the default button leaves such an Enter alone.
     int key_taken;
+    // A HOVER'S PARTIAL REPAINT (UAPP_HOVER_PARTIAL): allowed for this
+    // window, and one owed for (hx, hy, hw, hh) -- top_motion() sets it,
+    // the app's event loop turns it into uapp_redraw_rect().
+    int hover_ok, hover_part, hx, hy, hw, hh;
     const struct uapp_top_ops *ops;
 };
 extern const struct uapp_top_ops APP_OPS, WIN_OPS;   // uapp_window.c
@@ -319,12 +323,19 @@ UAPP_HIDDEN void log_items(const char *prefix, struct uui_item *items, int count
 UAPP_HIDDEN void wmap_sync(struct uapp *a);
 // What a drag cost, and where the thumbs are: a test's evidence, logged only
 // under desktop.layout_log (tools/tests/gui/drag_sweep_test.py reads both).
+// WHAT THE FRAMES COST, cumulative per process (flush() adds each): how
+// many, how many partial, the time from the frame's start to its present,
+// and the pixels repainted -- a partial frame's rect, else the window.
+struct paint_stat { unsigned frames, partial; unsigned long long ns, worst_ns, px; };
+UAPP_HIDDEN extern struct paint_stat g_paint_stat;
 struct drag_rec { int on, motions, told; unsigned long long worst_ns, total_ns;
-                  unsigned *us; int us_cap; };   // each motion's cost, for the median
+                  unsigned *us; int us_cap;    // each motion's cost, for the median
+                  struct paint_stat p0; };     // the frames' totals at the press
 UAPP_HIDDEN extern struct drag_rec g_drag_rec;
 UAPP_HIDDEN void drag_rec_press(void);
 UAPP_HIDDEN void drag_rec_motion(unsigned long long ns);
 UAPP_HIDDEN void drag_rec_release(void);
+UAPP_HIDDEN void paint_stat_add(unsigned long long ns, unsigned long long px, int partial);
 UAPP_HIDDEN void thumbs_log(void);
 
 #ifdef __cplusplus

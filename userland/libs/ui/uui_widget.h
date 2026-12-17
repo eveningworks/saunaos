@@ -155,6 +155,14 @@ struct uui_widget_ops {
     // has no rule about this slot: a missing one fails at nothing.
     int (*cursor)(const void *w, int cx, int cy);
 
+    // WHAT A HOVER CHANGED, asked after a motion with no button held said
+    // "changed": the rect, inside the widget's bounds, that needs painting
+    // -- a tree's old and new hot rows. Return 0 (or leave the slot NULL)
+    // for the whole bounds. uapp then repaints only that rect (GTK's
+    // buffer-age repaint), so a pointer crossing a sidebar costs a row,
+    // not the window. OPTIONAL.
+    int (*damage)(const void *w, int *x, int *y, int *dw, int *dh);
+
     // Does this widget currently own an OVERLAY that is drawn outside
     // its own rect -- an open dropdown popup, say? Such a widget gets
     // every press offered to it FIRST, before hit-testing anything
@@ -300,6 +308,12 @@ struct uui_item {
 // a one-line control is (a style's metric, as Qt's). A .ui file's
 // `height=control`.
 #define UUI_CONTROL_H 0x10
+
+// FLOATING OVER WHAT COMES BEFORE IT -- a selection bar over a listing. Where
+// the pointer is on it, the items earlier in its list hear UUI_NOWHERE, so
+// the row under the card does not light; a press is the card's already
+// (the router hits back to front). For an item drawn over its siblings.
+#define UUI_FLOATING 0x20
 
 // --- a custom item ----------------------------------------------------
 //

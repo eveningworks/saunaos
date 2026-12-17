@@ -10,7 +10,7 @@ inside), and a/ holding dusk-deep.gif and dusk-theme.mid.
 1. **Ctrl+F opens the strip with its chips**, before anything is typed,
    and no filter is in force.
 2. **Type > Pictures narrows the folder as it stands**: dusk.jpg alone
-   (and '..'); the folder a/ and the text files are dropped.
+   the folder a/ and the text files are dropped.
 3. **Enter with the filter alone searches below for it**: dusk.jpg and
    a/dusk-deep.gif, and nothing else -- no query was typed.
 4. **Contents, then "dusk"**: the three names, plus notes.txt
@@ -139,11 +139,11 @@ def run(dbg, qmp, res):
 
     # 2.
     choose(dbg, qmp, win, "type", ROW_PICTURES, res, "Type > Pictures")
-    lay = fm.wait_layout(dbg, win, lambda l: l.filter and l.filter[1] == KIND_PICTURES and l.rows.get(0) == 2) \
+    lay = fm.wait_layout(dbg, win, lambda l: l.filter and l.filter[1] == KIND_PICTURES and l.rows.get(0) == 1) \
         or fm.last_layout()
-    res.check("Type > Pictures leaves dusk.jpg alone in the folder (and '..')",
+    res.check("Type > Pictures leaves dusk.jpg alone in the folder",
               lay is not None and lay.filter is not None and lay.filter[1] == KIND_PICTURES
-              and lay.rows.get(0) == 2, f"filter={lay and lay.filter} rows={lay and lay.rows.get(0)}")
+              and lay.rows.get(0) == 1, f"filter={lay and lay.filter} rows={lay and lay.rows.get(0)}")
 
     # 3.
     mark = len(fm._ALL_BUF)

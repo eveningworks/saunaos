@@ -73,7 +73,9 @@ def run(dbg, qmp, res, positive_control):
         sh(f"rm -r {p}")
         sh(f"mkdir {p}")
     dbg.write_lines("/home/user/.config/places.conf", fm.places_lines(PA, PB))
-    dbg.write_lines(fm.FILES_CONF, ["panes=1", "tree=0", "left_view=details", "details_pane=1"])
+    # system_drives: /tmp's row (Temporary) is one of those Options hides by default.
+    dbg.write_lines(fm.FILES_CONF, ["panes=1", "tree=0", "left_view=details", "details_pane=1",
+                                    "system_drives=on"])
     win = dbg.spawn(f"{fm.SPAWN_PATH} /home/user", fm.TITLE)
     res.check("the File Manager opens", win is not None, "no window")
     if not win:
@@ -230,7 +232,7 @@ def run(dbg, qmp, res, positive_control):
               PA in order and "/home/user" in order and order.index(PA) == order.index("/home/user") - 1,
               f"conf={c}")
 
-    sh("mkdir /home/user/0pin")   # first under ".." in any sort order: digits before letters
+    sh("mkdir /home/user/0pin")   # the first row in any sort order: digits before letters
     # The pane reloads by itself when /home/user changes (its generation).
     fm.wait_listing(dbg, "/home/user", lambda names: "0pin" in [n.rstrip("/") for n in names])
     time.sleep(1.0)
@@ -238,7 +240,7 @@ def run(dbg, qmp, res, positive_control):
     target_row = row_of(lay, "trash:/")
     if target_row is not None and lay.rowy:
         px, py, pw, ph = lay.pane[0]
-        vr = 1
+        vr = 0   # 0pin, the first row (no "..")
         sx, sy = lay.ox + px + 60, lay.oy + lay.rowy[0] + lay.rowh * vr + lay.rowh // 2
         tx, ty = row_y(lay, target_row)
         trh = lay.treebox[4]

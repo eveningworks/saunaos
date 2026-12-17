@@ -1,5 +1,5 @@
 // Options: the File Manager's preferences and the window that edits them
-// (See more > Options) -- the shared Options window (ui/uui_prefs.h) over
+// (the menu's Options...) -- the shared Options window (ui/uui_prefs.h) over
 // one base/uprefs.h table, Dolphin's Configure dialog's shape. Stored in
 // FILES_CONF beside the rest of the app's state; OK writes and applies,
 // Cancel forgets.
@@ -26,13 +26,15 @@ static const char *const START_WORDS[]  = { "last", "home", "root" };          /
 static const char *const VIEW_WORDS[]   = { "icons", "large", "details" };     // FM_VIEW_*
 static const char *const RENAME_WORDS[] = { "inplace", "dialog" };
 
-// The defaults: what Explorer and Dolphin ship. The options the desktop
+// The defaults: what Explorer, Dolphin and GNOME Files ship -- Home, in
+// large icons. The options the desktop
 // follows too are base/ufolderopts.h's table, in the same file.
 #define C struct fm_options
 static const struct upref KEYS[] = {
-    UPREF_WORD_KEY("start",          C, start,          START_WORDS, 3, FM_START_LAST),
-    UPREF_WORD_KEY("view",           C, view,           VIEW_WORDS, 3, FM_VIEW_ICONS),
+    UPREF_WORD_KEY("start",          C, start,          START_WORDS, 3, FM_START_HOME),
+    UPREF_WORD_KEY("view",           C, view,           VIEW_WORDS, 3, FM_VIEW_LARGE),
     UPREF_WORD_KEY("rename",         C, rename_dialog,  RENAME_WORDS, 2, 0),
+    UPREF_BOOL_KEY("system_drives",  C, sys_drives,     0),
 };
 #undef C
 static const struct uprefs PREFS = { FILES_CONF, KEYS, (int)(sizeof KEYS / sizeof KEYS[0]) };
@@ -136,6 +138,7 @@ static void on_defaults(void) {
 
 static void on_ok(void) {
     int view_changed = g_edit.view != g_opt.view;
+    int drives_changed = g_edit.sys_drives != g_opt.sys_drives;
     g_opt = g_edit;
     save(view_changed);
     if (!ulaunch_set_policy(ULAUNCH_SCRIPT, act_of(g_scripts, g_script_at)) ||
@@ -148,6 +151,7 @@ static void on_ok(void) {
                                                   ? UUI_FILEVIEW_DETAILS : UUI_FILEVIEW_ICONS);
         }
     options_apply();
+    if (drives_changed) { places_build(); tree_rebuild(); }
     refresh_status();
     uapp_redraw(g_app);
 }

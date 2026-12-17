@@ -44,6 +44,15 @@ struct uui_pathbar {
     int armed;    // pressed segment awaiting its release, or -1; OWNED
     char *taken;              // OWNED: a navigation, until taken
 
+    // THE HEADER-ROW LOOK (the File Manager's one bar): the field a grey
+    // capsule with no frame, the folders above plain words that light on
+    // hover, only where you are a chip -- in the accent. Set after init.
+    int capsule;
+    // A MUTED READOUT at the field's right end ("17 items"), caller-owned,
+    // NULL for none; the crumbs give it room. Clicking it edits, as any
+    // blank part of the field does.
+    const char *note;
+
     int editing;               // 1 while it is a text field
     struct uui_textbox edit;
     int focused;               // OWNED -- the focus ring's set_focused

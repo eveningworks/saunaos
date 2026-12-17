@@ -268,6 +268,33 @@ void uui_router_drag_cancel(struct uui_router *r) {
 // (window -> body row -> scroll view -> page column), so every hover
 // state on that page was dead -- including the one inside a dropdown's
 // popup, which is where it was finally noticed.
+// The hover's damage, gathered as the items answer (one motion at a time:
+// the router is not re-entered).
+static struct uui_router *g_dmg;
+static void note_damage(const struct uui_item *it) {
+    struct uui_router *r = g_dmg;
+    if (!r) return;
+    int x, y, w, h;
+    if (!(it->ops->damage && it->ops->damage(it->widget, &x, &y, &w, &h))) {
+        // Something drawn over its siblings (a tip, a popup) may have come
+        // or gone outside the bounds: the whole window, unless it says.
+        if (!it->ops->bounds || it->ops->draw_overlay) { r->dmg_all = 1; return; }
+        it->ops->bounds(it->widget, &x, &y, &w, &h);
+    }
+    if (w <= 0 || h <= 0) return;
+    if (!r->dmg_n++) { r->dmg_x0 = x; r->dmg_y0 = y; r->dmg_x1 = x + w; r->dmg_y1 = y + h; return; }
+    if (x < r->dmg_x0) r->dmg_x0 = x;
+    if (y < r->dmg_y0) r->dmg_y0 = y;
+    if (x + w > r->dmg_x1) r->dmg_x1 = x + w;
+    if (y + h > r->dmg_y1) r->dmg_y1 = y + h;
+}
+
+int uui_router_motion_rect(const struct uui_router *r, int *x, int *y, int *w, int *h) {
+    if (r->dmg_all || r->dmg_n <= 0) return 0;
+    *x = r->dmg_x0; *y = r->dmg_y0; *w = r->dmg_x1 - r->dmg_x0; *h = r->dmg_y1 - r->dmg_y0;
+    return 1;
+}
+
 static int motion_item(struct uui_item *it, int cx, int cy, unsigned buttons,
                        const struct uui_item *skip, int *id) {
     if (it->hidden) return 0;      // not drawn, so nothing to highlight
@@ -291,6 +318,7 @@ static int motion_item(struct uui_item *it, int cx, int cy, unsigned buttons,
     if (it->ops && it->ops->motion && it->ops->motion(it->widget, cx, cy, buttons)) {
         changed = 1;
         *id = it->id;
+        note_damage(it);
     }
     return changed;
 }
@@ -299,6 +327,10 @@ int uui_router_motion(struct uui_router *r, int cx, int cy, unsigned buttons,
                        unsigned mods, int *out_changed) {
     int changed = 0;
     int id = 0;
+    // Only a hover is bounded: a grab's motion (a drag, a thumb) may move
+    // anything, and so may an open popup's.
+    r->dmg_n = 0;
+    r->dmg_all = buttons != 0 || r->grab != 0 || r->dragging;
 
     // A DRAG IN PROGRESS: the target under the pointer hears it, not
     // the grab holder (rule 3).
@@ -349,6 +381,8 @@ int uui_router_motion(struct uui_router *r, int cx, int cy, unsigned buttons,
     // and wheel already give it -- and it is skipped in the walk below,
     // since hearing the move twice would light a row and clear it again.
     struct uui_item *ov = owner(r);
+    if (ov) r->dmg_all = 1;
+    g_dmg = r;
     if (ov && motion_item(ov, cx, cy, buttons, NULL, &id)) changed = 1;
 
     // AN OPEN POPUP OWNS THE POINTER: everyone else is told "nowhere",
@@ -358,8 +392,20 @@ int uui_router_motion(struct uui_router *r, int cx, int cy, unsigned buttons,
     // grab forbids it. "Nowhere" rather than skipping, so a highlight
     // lit before the popup opened still clears.
     int wx = ov ? UUI_NOWHERE : cx, wy = ov ? UUI_NOWHERE : cy;
+    // A FLOATING item under the point hides it from everything before it
+    // (UUI_FLOATING): the topmost one wins, as a press would.
+    int under = -1;
+    for (int i = r->count - 1; i >= 0 && !ov && under < 0; i--) {
+        const struct uui_item *it = &r->items[i];
+        if ((it->flags & UUI_FLOATING) && !it->hidden && it->ops && it->ops->hit &&
+            it->ops->hit(it->widget, cx, cy))
+            under = i;
+    }
     for (int i = 0; i < r->count; i++)
-        if (motion_item(&r->items[i], wx, wy, buttons, ov, &id)) changed = 1;
+        if (motion_item(&r->items[i], i < under ? UUI_NOWHERE : wx, i < under ? UUI_NOWHERE : wy,
+                        buttons, ov, &id))
+            changed = 1;
+    g_dmg = 0;
 
     if (out_changed) *out_changed = changed;
     return id;

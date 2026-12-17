@@ -114,19 +114,23 @@ def run(dbg, qmp, res):
               reopened and gone and matches(BEFORE),
               f"reopened={reopened} gone={gone} dir={names()}")
 
-    # 5. The command bar's Rename, with the set marked, is the same dialog:
-    # the bar follows the selection, and its Rename is F2's command.
+    # 5. The selection bar's Rename is ONE item's: with the set marked it is
+    # greyed (F2 and the menus rename a set), and a click on it opens nothing.
     dbg.key(K_CTRL_A)
-    lay = fm.wait_layout(dbg, win, lambda l: fm.btn_rect(l, "rename")) or fm.last_layout()
-    r = fm.btn_rect(lay, "rename") if lay else None
+    lay = fm.wait_layout(dbg, win, lambda l: fm.selbar_rect(l, 2) and l.selbar.get("count", 0) > 1) \
+        or fm.last_layout()
+    r = fm.selbar_rect(lay, 2) if lay else None
+    greyed = (lay.selbar.get("greyed") or []) if lay else []
     if r:
-        time.sleep(0.4)
+        time.sleep(0.4)   # sleep-ok: the hover lands before the click (fm_group_test.settled_click)
         fm.sure_click(dbg, qmp, lay.ox + r[0] + r[2] // 2, lay.oy + r[1] + r[3] // 2)
-    by_bar = dialog_open()
-    dbg.key(fm.K_ESC)
-    wait(lambda: dbg.window(DIALOG) is None)
-    res.check(f"the command bar's Rename opens \"{DIALOG}\" too", by_bar,
-              f"button={r} windows={[w['title'] for w in dbg.windows()]}")
+    by_bar = dialog_open(timeout=2.0) if r else True
+    if by_bar:
+        dbg.key(fm.K_ESC)
+        wait(lambda: dbg.window(DIALOG) is None)
+    res.check(f"the selection bar's Rename is greyed for a set, and opens no \"{DIALOG}\"",
+              r is not None and 2 in greyed and not by_bar,
+              f"button={r} greyed={greyed} windows={[w['title'] for w in dbg.windows()]}")
 
     sh(f"rm -r {ROOT}")
 

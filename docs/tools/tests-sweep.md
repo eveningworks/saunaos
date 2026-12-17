@@ -665,7 +665,7 @@ precondition from `tools/lib/preconditions.py`; missing is a SKIP),
   xorriso-made `TESTDISC` staged with `tfs3_writer.py` into a throwaway
   copy of `disk.img` beside a text file and a text file NAMED `.iso`.
   The File Manager's menu row "Mount as a CD drive" right after Open for
-  the image and absent for the text file; See more's row DRAWN greyed
+  the image and absent for the text file; the menu's More row DRAWN greyed
   for the text file and live for the image (the label's darkest ink,
   Properties as the control) and a click on the greyed row asking
   nothing; the details pane's disc facts and Mount; a DOUBLE-CLICK
@@ -1487,13 +1487,14 @@ report is ON only after `enter_gui()`").
   `ondemand_sweep.py`; its positive control is the build before, where
   every count stops at its old cap.
 - **`filemanager_test.py`** -- the File Manager: two panes, marking, and
-  real file operations, plus the Explorer chrome -- the breadcrumb's
-  segments and Ctrl+L field, Places and Devices, the search filter, the
-  details pane and the status bar. **Buttons are addressed by NAME**
-  (`BTN`, one table mapping a name to its strip -- the nav buttons, the
-  command bar or the status bar's view switch -- and its index there),
-  and drop-down rows by the row rects the menu itself logs
-  (`view_pick()`), never by pitch. **A context-menu row is picked BY
+  real file operations, plus the one bar -- the breadcrumb's segments
+  and Ctrl+L field, the places and Drives, the search filter, the details
+  pane and the selection bar. **Buttons are addressed by NAME** (`BTN`,
+  one table mapping a name to its strip -- Back/Forward by index, the
+  bar's right end by icon name), the menu's rows by LABEL at the top and
+  by their table's index in a submenu (`menu_open()`, `menu_pick()`,
+  `view_pick()`), at the row rects the menu itself logs, never by pitch;
+  the selection bar's parts by `selbar_rect()`. **A context-menu row is picked BY
   LABEL** -- `ctx_mark()` before the right-click, `ctx_rows(mark)` reads
   the app's `files: ctxmenu rows a|b|-|c` line from the transcript after
   it (`_collect()` drains every `files:` line, so a plain log read can
@@ -1991,7 +1992,7 @@ report is ON only after `enter_gui()`").
   none, the flyout OPENING ITSELF and closing itself again (and DRAWN:
   its rect differs once it has closed, a far corner does not), Eject
   pressed where `gui drives --json` says it is, the notice "<label> can
-  be pulled out", the File Manager's Removable heading and its row's
+  be pulled out", its row among the File Manager's Drives and that row's
   own Eject button (aimed from the tree's layout log), and a stick
   pulled without Eject told as "was pulled out", and a stick with TWO
   volumes counted as one, drawn as its stick row (Eject) with each

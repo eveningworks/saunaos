@@ -85,6 +85,9 @@ static void flush(struct uapp *a) {
                surf_seed_back(TOPLEVEL, a->part_x0, a->part_y0,
                               a->part_x1 - a->part_x0, a->part_y1 - a->part_y0);
     if (!part) TOPLEVEL->part_w = 0;   // a whole frame's damage is measured
+    unsigned long long t0 = sys_monotonic_ns();
+    unsigned long long px = part ? (unsigned long long)(a->part_x1 - a->part_x0) * (unsigned)(a->part_y1 - a->part_y0)
+                                 : (unsigned long long)a->w * (unsigned)a->h;
     a->top.dirty = 0;
     a->part = 0;
 
@@ -109,6 +112,7 @@ static void flush(struct uapp *a) {
     layout_log_flush(0);
     wmap_sync(a);
     present(a);
+    paint_stat_add(sys_monotonic_ns() - t0, px, part);
 }
 
 // --- public: state ----------------------------------------------------
@@ -1398,6 +1402,10 @@ static void dispatch(struct uapp *a, const struct win_event *in) {
         a->motion_cursor = -1;
         uapp_set_cursor(a, want);
         if (t0) drag_rec_motion(sys_monotonic_ns() - t0);
+        if (a->top.hover_part) {
+            a->top.hover_part = 0;
+            uapp_redraw_rect(a, a->top.hx, a->top.hy, a->top.hw, a->top.hh);
+        }
         break;
     }
 
@@ -1580,6 +1588,7 @@ int uapp_open(struct uapp **out, const struct uapp_desc *desc) {
     // it is a port that assumes "C" (UAPP_NO_SETLOCALE).
     if (!(desc->flags & UAPP_NO_SETLOCALE)) setlocale(LC_ALL, "");
     a->desc = desc;
+    a->top.hover_ok = (desc->flags & UAPP_HOVER_PARTIAL) != 0;
     a->top.dirty = 1;
     a->running = 1;
     // A window is frontmost the moment it is created, so TWS sends no

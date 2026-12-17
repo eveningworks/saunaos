@@ -48,6 +48,21 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   a block, -> 6.87 s with the program's own tables' loads by memo, 6.89 s
   -> 6.53 s with the block after a far transfer by its site. A
   measurement, so in no runner.
+- **`fm_paint_bench.py`** -- what the File Manager's frames cost, against a
+  guest booted by hand (`vm.py --instance N start`): a 600-file folder
+  opened in Details and Large icons, ten wheel notches, a hover stepped
+  across the places column and across the listing, and a 30-step rubber
+  band -- frames per step, the client's paint time per frame and the
+  pixels it repainted, from uapp's own `uapp: paint pid N` line (printed
+  at every release under the layout log) and its drag record, plus the
+  pixels the compositor took from the window (`gui compositor`'s
+  `client_px`). A hover is bracketed between two clicks, less a control
+  pair. TCG: compare two builds back to back on one host; frames and
+  pixels per step are the stable figures. The dev host, 2026-12-17, the
+  one-bar redesign (`UAPP_HOVER_PARTIAL`): a hover over the places
+  repainted 313.6 kpx a step at 11.7 ms a frame (the whole window), and
+  91-137 kpx at 2.4-5.7 ms after; a band step is still the whole window.
+  A measurement, so in no runner.
 - **`vblank_pacing.py`** -- whether toywm's frames land on the vblank,
   on a machine whose display says where the beam is (Intel; it SKIPS
   (77) elsewhere): drags a Notepad window by its title bar with `guictl

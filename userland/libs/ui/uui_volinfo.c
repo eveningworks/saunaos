@@ -9,6 +9,7 @@
 #include "media/icon_cache.h"
 #include "userfs_abi.h"
 #include "fixed.h"
+#include "ui/utextflow.h"
 
 static int pad(void) { return utheme_pad(); }
 static int lh(void)  { return ugfx_char_h() + utheme_gap(); }
@@ -35,9 +36,42 @@ static uint32_t ground(const struct uui_volinfo *w) {
     return w->compact ? ugfx_blend(t->panel_bg, t->field_bg, 128) : t->panel_bg;
 }
 
-static int nrows(const struct uui_volinfo *w) {
+// THE FACTS' KEY COLUMN IS MEASURED, the widest key and a gap, at most
+// half the card -- a fixed one cut "Filesystem" short in the details pane.
+static int key_col(const struct uui_volinfo *w, const struct uvolinfo_row *r, int n) {
+    int k = 0;
+    for (int i = 0; i < n; i++) {
+        int tw = ugfx_text_width(r[i].key);
+        if (tw > k) k = tw;
+    }
+    k += pad();
+    return k > w->w / 2 ? w->w / 2 : k < key_w(w) / 2 ? key_w(w) / 2 : k;
+}
+
+// Where the values start and how wide they are, for a card `width` wide.
+static void value_col(const struct uui_volinfo *w, int width, const struct uvolinfo_row *r, int n,
+                      int *lx, int *vx, int *vw) {
+    int p = pad();
+    struct uui_volinfo tmp = *w;
+    tmp.w = width;
+    *lx = w->compact ? p : 3 * p;
+    *vx = *lx + key_col(&tmp, r, n);
+    *vw = width - p - *vx;
+    if (*vw < 1) *vw = 1;
+}
+
+// A VALUE WRAPS rather than being cut ("305.4M used, 8.5G free"): its lines.
+static int value_lines(const char *v, int vw) {
+    int n = utextflow_measure(v, (int)strlen(v), vw, 0);
+    return n > 0 ? n : 1;
+}
+
+static int nrows_at(const struct uui_volinfo *w, int width) {
     struct uvolinfo_row r[UVOL_ROWS];
-    return w->vi ? uvolinfo_rows(w->vi, r, UVOL_ROWS) : 0;
+    int n = w->vi ? uvolinfo_rows(w->vi, r, UVOL_ROWS) : 0, lines = 0, lx, vx, vw;
+    value_col(w, width, r, n, &lx, &vx, &vw);
+    for (int i = 0; i < n; i++) lines += value_lines(r[i].value, vw);
+    return lines;
 }
 
 static int head_h(const struct uui_volinfo *w) {
@@ -53,9 +87,8 @@ static int ring_block_h(const struct uui_volinfo *w) {
 }
 
 int uui_volinfo_height(const struct uui_volinfo *w, int width) {
-    (void)width;
     if (!w->vi) return 0;
-    return head_h(w) + pad() + nrows(w) * lh() + pad() + ring_block_h(w);
+    return head_h(w) + pad() + nrows_at(w, width) * lh() + pad() + ring_block_h(w);
 }
 
 // The title: the name, and for a share " on <server>" dimmer after it.
@@ -84,7 +117,7 @@ static void bar(struct ugfx_surface *s, int x, int y, int bw, const struct uvoli
 }
 
 static int ring_top(const struct uui_volinfo *w) {
-    return w->y + head_h(w) + pad() + nrows(w) * lh() + pad();
+    return w->y + head_h(w) + pad() + nrows_at(w, w->w) * lh() + pad();
 }
 
 int uui_volinfo_ring_rect(const struct uui_volinfo *w, int *x, int *y, int *d) {
@@ -183,10 +216,25 @@ void uui_volinfo_draw(struct ugfx_surface *s, const struct uui_volinfo *w) {
     if (w->compact) ugfx_fill_rect(s, w->x + p, y - p / 2, w->w - 2 * p, 1, t->separator);
     struct uvolinfo_row rows[UVOL_ROWS];
     int n = uvolinfo_rows(v, rows, UVOL_ROWS);
-    int lx = w->x + (w->compact ? p : 3 * p), vx = lx + key_w(w), vw = w->x + w->w - p - vx;
-    for (int i = 0; i < n; i++, y += lh()) {
-        ugfx_draw_string_clipped(s, lx, y, key_w(w) - p, rows[i].key, dim, bg);
-        ugfx_draw_string_elided(s, vx, y, vw, rows[i].value, t->text, bg);
+    int lx, vx, vw;
+    value_col(w, w->w, rows, n, &lx, &vx, &vw);
+    lx += w->x;
+    vx += w->x;
+    for (int i = 0; i < n; i++) {
+        ugfx_draw_string_clipped(s, lx, y, vx - lx - p / 2, rows[i].key, dim, bg);
+        const char *v = rows[i].value;
+        int len = (int)strlen(v), at = 0;
+        for (int line = 0; line < value_lines(v, vw); line++, y += lh()) {
+            struct utextflow_line fl;
+            utextflow_line(v, len, at, vw, &fl);
+            char part[sizeof rows[i].value];
+            int m = fl.end - fl.start < (int)sizeof part - 1 ? fl.end - fl.start : (int)sizeof part - 1;
+            memcpy(part, v + fl.start, (size_t)(m > 0 ? m : 0));
+            part[m > 0 ? m : 0] = '\0';
+            ugfx_draw_string_elided(s, vx, y, vw, part, t->text, bg);
+            at = fl.next;
+            if (fl.last) { y += lh(); break; }
+        }
     }
     y += p;
     if (ring_block_h(w)) {

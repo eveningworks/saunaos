@@ -102,7 +102,7 @@ and **USB sticks** (bulk-only transport, as every stick speaks). A stick
 is mounted at `/media/<label>` as it arrives; the tray's USB item opens
 itself to show it, with Open and Eject -- a stick with several volumes
 is one row with its volumes under it, each with its own Open -- and the
-File Manager lists it under Removable with an Eject button of its own.
+File Manager lists it under Drives with an Eject button of its own.
 Pulling one out WITHOUT ejecting loses nothing a finished copy put on
 it -- a file is on the stick once the program writing it has closed
 it, any other change before its call returns -- and the desktop says
@@ -859,13 +859,18 @@ Windows program a dialog's control-menu box works as 3.1's did, and the
 mouse wheel, which 3.1 never had, scrolls lists, drop-downs and
 documents.
 
-**The File Manager** opens where it was last left (Options: Last
-folder, Home or System), with **Quick access** -- pinned folders,
-recently opened files and the drives in three bands -- first in its
-Places column; its command
-bar follows what is chosen, as Windows 11's does: New, Paste and Open in
-Terminal with nothing selected, Cut, Copy, Rename, Delete and Compress
-with something. The details view **groups** by name, date, type or size,
+**The File Manager** opens in Home, in large icons with thumbnails
+(Options: Home, Last folder or System), with **Quick access** -- pinned
+folders, recently opened files and the drives in three bands -- first in
+its Places column, which runs the window's full height with the
+**Drives** under it, System's free space and a usage bar under its name.
+**One bar** over the listing holds Back and Forward, the path (its item
+count at the right end), a search button, a grid | list switch and ☰, the
+menu with every folder command, view and option in it; Up is Alt+Up or
+Backspace. **While anything is selected a floating selection bar**
+says how many and offers Copy, Move to..., Rename and Delete (Restore in
+the Recycle Bin, Extract in an archive), its ✕ (or Esc) letting go. The
+details view **groups** by name, date, type or size,
 and its **columns** are chosen, moved and resized and kept per pane. A
 name clash shows the **two files side by side** -- their pictures, sizes
 and dates, with "newer" and "larger" badges -- and answers Replace, Keep
@@ -879,7 +884,7 @@ release does** -- "Move to Pictures", "Copy to Desktop" with Ctrl,
 "Cannot drop here" -- over any window and the desktop alike.
 **Ctrl+Shift+E** puts the keyboard in the left pane, as in Explorer.
 **Hidden files** -- names starting with a dot -- come and go with
-**Ctrl+H** or View > Hidden files, and a shown one is drawn faded,
+**Ctrl+H** or ☰ > View > Show hidden files, and a shown one is drawn faded,
 as Explorer ghosts a hidden item; the desktop follows both.
 
 **Programs and scripts run from the File Manager**, KDE's way: a

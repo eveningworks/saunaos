@@ -9,7 +9,7 @@
 #include "ui/uui_tree.h"
 #include "ui/uui_toolbar.h"
 #include "ui/uui_menubar.h"
-#include "ui/uui_statusbar.h"
+#include "ui/uui_selbar.h"
 #include "ui/uui_splitter.h"
 #include "base/ufolderopts.h"
 #include "ui/uui_textbox.h"
@@ -36,8 +36,12 @@
 // accessors, which is honest about what they are.
 //
 // Where things live:
-//   files.c      the app -- the menus, the commands, input, main()
-//   fm_view.c    layout, drawing, and the geometry a test asserts on
+//   files.c      the app -- the menus (the one bar's and its menu, the
+//                selection bar's verbs, the context menu), the commands,
+//                input, main()
+//   fm_view.c    layout (the one bar, the full-height places column, where
+//                the selection bar floats), drawing, and the geometry a
+//                test asserts on
 //   fm_jobs.c    the operations: one on a worker thread, the rest queued
 //   fm_tree.c    the lazy folder tree
 //   fm_thumbs.c  the lazy thumbnail cache
@@ -91,7 +95,6 @@
 #define ID_PATH    14   // the breadcrumb
 #define ID_SEARCH  15
 #define ID_PLACES  16
-#define ID_VIEWBAR 17   // the status bar's view switch
 #define ID_DP_OPEN  18  // the details pane's buttons
 #define ID_DP_PROPS 19
 #define ID_TOAST    20  // the undo toast's button
@@ -101,6 +104,7 @@
 #define ID_NETBAR   24  // "Opened for this session" + Save to Network (fm_network.c)
 #define ID_COMPARE  25  // the conflict card's two files and its "the rest" box (files.c)
 #define ID_FILTERS  26  // the search strip's filter chips (files.c)
+#define ID_SELBAR   27  // the selection bar over the active pane (files.c)
 
 // The commands, shared by the menu bar, the toolbar, the context menu
 // and the function keys -- one code per act, so those four cannot
@@ -113,7 +117,7 @@ enum {
     CMD_CLIP_COPY, CMD_CLIP_CUT, CMD_CLIP_PASTE,
     CMD_EDIT, CMD_EDIT_PAINT,
     CMD_BACK, CMD_FORWARD,
-    // The command bar's drop-downs (they open a menu, they do nothing
+    // The drop-downs and the one bar's menu (they open a menu, they do nothing
     // themselves) and what is in them.
     CMD_MENU_NEW, CMD_MENU_SORT, CMD_MENU_VIEW, CMD_MENU_MORE,
     CMD_NEW_FILE,
@@ -142,8 +146,11 @@ enum {
     CMD_NET_SIGNIN, CMD_NET_DISCONNECT, CMD_NET_FORGET,   // a network share, fm_network.c
     CMD_NET_OPEN,
     CMD_MOUNT_IMAGE,                             // an .iso as a CD drive, fm_disc.c
-    // The command bar's folder verbs, with nothing selected (files.c).
+    // The menu's folder verbs, and the selection bar's close (files.c).
     CMD_SELECT_NONE, CMD_TERMINAL_HERE, CMD_PIN_HERE,
+    // The one bar's: the view switch's grid half, the search button, and
+    // the selection bar's Move to... (a folder chooser).
+    CMD_VIEW_GRID, CMD_SEARCH, CMD_MOVE_TO,
     // View > Group by, in enum uui_fileview_group's order.
     CMD_GROUP_NONE, CMD_GROUP_NAME, CMD_GROUP_MODIFIED, CMD_GROUP_TYPE, CMD_GROUP_SIZE,
     // The search strip's filters: its chips, then each drop-down's rows
@@ -235,9 +242,13 @@ extern struct uapp *g_app;
 extern int g_ctx_rows;           // rows in the open popup, separators included
 struct uui_dialog;
 extern struct uui_dialog g_dialog;
+// The one bar's right end: search, the view switch, the menu (files.c).
 extern struct uui_toolbar g_toolbar;
-extern struct uui_statusbar g_status;
-// The Operations panel, over the status bar while anything runs or waits.
+// The selection bar, floating over the active pane while anything is
+// selected (ui/uui_selbar.h); its verbs follow what the pane shows.
+extern struct uui_selbar g_selbar;
+void selbar_sync(void);          // its verbs and count, from the active pane
+// The Operations panel, at the listing's foot while anything runs or waits.
 // One row per operation, running or waiting, grown to fit (fm_view.c).
 extern struct uui_transfers g_ops;
 extern struct uui_button g_toast_btn, g_toast_x;
@@ -250,16 +261,18 @@ extern struct uui_textbox g_addr[2];
 extern int g_addr_edit;
 void addr_begin_edit(int pane);
 void addr_end_edit(int commit);
-// THE WINDOW'S CHROME, top to bottom: Back/Forward/Up beside the
-// breadcrumb and the search box; the command bar; the places column,
-// the panes and the details pane; the status bar with the view switch.
-// Windows 11 Explorer's arrangement (docs/decisions.md has why).
+// THE WINDOW'S CHROME: the places column the window's full height on
+// the left; over the content beside it ONE BAR -- Back/Forward, the
+// breadcrumb (or the search field in its place), search, the view switch
+// and the menu -- then the panes and the details pane; no status bar, the
+// item count at the breadcrumb's right end. GNOME Files' header bar over
+// Explorer's places (docs/decisions/gui-desktop.md has why).
 extern struct uui_toolbar g_nav;
 extern struct uui_pathbar g_path;
 extern struct uui_textbox g_search;
 extern int g_search_on;          // the search box has the keyboard
+int  search_field_shown(void);   // the search field stands in the breadcrumb's place
 extern struct uui_places g_places;
-extern struct uui_toolbar g_viewbar;
 extern int g_dpane;              // the details pane is shown
 extern struct uui_button g_dp_open, g_dp_props;
 void search_apply(void);         // re-filter the active pane by g_search
@@ -269,7 +282,7 @@ void path_sync(void);            // breadcrumb, places and placeholder follow th
 // --- Options (fm_options.c) -------------------------------------------------
 //
 // The File Manager's own preferences, in FILES_CONF beside the rest of its
-// state, edited in a window of its own (See more > Options). Explorer's
+// state, edited in a window of its own (the menu's Options...). Explorer's
 // Folder Options and Dolphin's Configure dialog are the same idea.
 enum { FM_START_LAST, FM_START_HOME, FM_START_ROOT };
 enum { FM_VIEW_ICONS, FM_VIEW_LARGE, FM_VIEW_DETAILS };
@@ -277,6 +290,7 @@ struct fm_options {
     int start;           // FM_START_*
     int view;            // FM_VIEW_* -- what a new window shows
     int rename_dialog;   // F2 asks in a dialog rather than editing in place
+    int sys_drives;      // the places column lists dev and Temporary too
     struct ufolderopts folder;   // the ones the desktop follows too (base/ufolderopts.h)
 };
 extern struct fm_options g_opt;
@@ -429,6 +443,7 @@ extern int g_job_at, g_job_count;
 
 void do_copy(void);
 void do_move(void);
+void move_to_command(void);   // the selection bar's Move to...: a folder chooser, then a move
 // A DROP: `src`'s operands (its marks, else its selection) into `dest`,
 // moved -- or copied when `copy` (Ctrl held, the toolkit's convention).
 void do_drop(struct uui_fileview *src, const char *dest, int copy);

@@ -160,8 +160,8 @@ int disc_reply(const struct udrive_msg *m) {
         go(a.pane, point);
     } else if (m->result == 0) {
         // Mounted, but its path is past what the mount table spells out
-        // (QUERY_FSINFO's `source`): it is under This computer all the same.
-        snprintf(g_stat_note, sizeof g_stat_note, "%s is mounted -- see This computer", name);
+        // (QUERY_FSINFO's `source`): it is under Drives all the same.
+        snprintf(g_stat_note, sizeof g_stat_note, "%s is mounted -- see Drives", name);
         places_build();
         tree_rebuild();
     } else if (m->result == -ENODEV) {

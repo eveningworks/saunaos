@@ -40,6 +40,7 @@ options #options title="File Manager Options" size=88x22 {
         number #thumb_max caption="Up to:" key=thumb_max_mb unit=MB
         check #hidden caption="Hidden files:" "Show names that start with a dot" key=hidden
         check #ext caption="Names:" "Show file extensions" key=extensions
+        check #sysdrives caption="Places:" "Show system drives (dev, Temporary)" key=system_drives
     }
     page "Rename and delete" note="Asking before a delete applies to the desktop too." {
         choice #rename caption="Rename files:" key=rename {

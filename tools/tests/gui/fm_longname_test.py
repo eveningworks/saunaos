@@ -6,7 +6,7 @@ base/ulistdir.h): the view lists it and opens it by its WHOLE name.
    lists through base/ulistdir.h too, so a listing that cut names fails
    here first.
 2. **The File Manager opens it by that name**: End selects its row (the
-   first is ".."), Enter opens it, and the app's own `files: open <path>` line carries
+   only one), Enter opens it, and the app's own `files: open <path>` line carries
    the full path. A listing that cut names at 63 bytes (the old
    struct sys_dirent) would open a path that does not exist.
 

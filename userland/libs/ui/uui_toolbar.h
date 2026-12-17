@@ -92,6 +92,11 @@ struct uui_toolbar_item {
 // so it draws, takes input and focus as it would anywhere. Never in the
 // overflow menu: a folded one is hidden.
 #define UUI_TB_CONTROL 0x08
+// LINKED: a run of these sits in one capsule track, the latched one filled
+// as a capsule inside it -- a view switch (grid | list), GNOME's linked
+// buttons and Windows 11's segmented toggles, with icons and tooltips that
+// uui_segmented has no room for. Set `accent_latch` for the accent fill.
+#define UUI_TB_PILL 0x10
 
 #define UUI_TOOLBAR_SEP { 0, 0, 0, 0, 0, 0, 0 }
 
@@ -142,6 +147,10 @@ struct uui_toolbar {
     // selection to read at a glance (Shapes' scene and view toggles),
     // where the grey wash barely differs from the bar. Set after init.
     int accent_latch;
+    // Every button's hover, press and latch drawn ROUNDED (a capsule), the
+    // design language's shape, for a strip with no edge of its own -- a
+    // header row's. Set after init.
+    int round;
 
     // A RAIL: items stacked top to bottom, icon-only, a separator a
     // short horizontal rule, the border down the right and tooltips to
@@ -159,6 +168,7 @@ struct uui_toolbar {
     struct uui_menubar menu;
     struct uui_menu_item menu_items[UUI_TOOLBAR_MENU_MAX];
     int menu_press;   // the grab's press went to the open menu
+    int dmg_all;      // OWNED: the last motion moved something outside the strip (an in-window tip)
 
     // The UUI_TB_CONTROL items' widgets, caller-owned, indexed by their
     // `code`. Set after init; the strip then routes as a container. A

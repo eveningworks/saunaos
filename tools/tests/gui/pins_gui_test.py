@@ -64,9 +64,9 @@ def run(dbg, qmp, res):
         for ch in "sounds":
             dbg.key(ch)
         l = fm.wait_layout(dbg, win, lambda l: l.selected == "sounds") or fm.layout_now(dbg, win)
-        # The selected row's VIEW position: rows after ".." in name order.
+        # The selected row's VIEW position: rows in name order (no "..").
         names = sorted(n.rstrip("/") for n in fm.listing(dbg, START))
-        view_row = 1 + names.index("sounds")
+        view_row = names.index("sounds")
         px, py, pw, ph = l.pane[0]
         mark = fm.ctx_mark(dbg)
         fm.sure_rclick(dbg, qmp, l.ox + px + pw // 2,

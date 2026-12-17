@@ -337,11 +337,23 @@ static void tb_draw(struct ugfx_surface *s, const struct uui_toolbar *t) {
     if (t->vertical) ugfx_fill_rect(s, t->x + t->w - 1, t->y, 1, t->h, c_border(t));
     else if (!t->compact && !t->edgeless) ugfx_fill_rect(s, t->x, t->y + t->h - 1, t->w, 1, c_border(t));
 
+    // Each run of LINKED items in its capsule track, before the items.
+    uint32_t track = ugfx_blend(c_bg(t), UTHEME_TEXT, 14);
+    for (int i = 0; i < t->count; i++) {
+        if (!(t->items[i].flags & UUI_TB_PILL) || (i && (t->items[i - 1].flags & UUI_TB_PILL))) continue;
+        int x0, y0, w0, h0, x1, y1, w1, h1, j = i;
+        while (j + 1 < t->count && (t->items[j + 1].flags & UUI_TB_PILL)) j++;
+        if (uui_toolbar_item_rect(t, i, &x0, &y0, &w0, &h0) && w0 &&
+            uui_toolbar_item_rect(t, j, &x1, &y1, &w1, &h1) && w1)
+            uui_fill_round_rect(s, x0, y0, x1 + w1 - x0, h0, UUI_CAPSULE, track);
+    }
+
     for (int i = 0; i <= t->count; i++) {
         int x, y, w, h;
         if (!uui_toolbar_item_rect(t, i, &x, &y, &w, &h) || w == 0) continue;
         const struct uui_toolbar_item *it = item_at(t, i);
         if (is_control(it)) continue;   // its own draw, as the strip's child
+        int pill = (it->flags & UUI_TB_PILL) != 0;
         if (it->flags & UUI_TB_TEXT) {
             if (it->label)
                 ugfx_draw_string_clipped(s, x + 6, y + (h - ugfx_char_h()) / 2,
@@ -361,7 +373,7 @@ static void tb_draw(struct ugfx_surface *s, const struct uui_toolbar *t) {
         // all washes come from uui_state_bg so hover darkens on this
         // theme like everything else.
         int accent = t->accent_latch && (f & UUI_MI_CHECKED) && !(f & UUI_MI_DISABLED);
-        uint32_t base = accent ? UTHEME_ACCENT : c_bg(t);
+        uint32_t base = accent ? UTHEME_ACCENT : pill ? track : c_bg(t);
         uint32_t ink = accent ? UTHEME_ACCENT_TEXT : c_fg(t);
         enum uui_state st = UUI_STATE_REST;
         if (f & UUI_MI_DISABLED) st = UUI_STATE_DISABLED;
@@ -371,9 +383,19 @@ static void tb_draw(struct ugfx_surface *s, const struct uui_toolbar *t) {
         uint32_t bg = uui_state_bg(base, st);
         // Inset by a pixel when filled, or two latched neighbours read
         // as one wide button.
-        if (accent)                     ugfx_fill_rect(s, x + 1, y, w - 2, h, bg);
-        else if (st != UUI_STATE_REST)  ugfx_fill_rect(s, x, y, w, h, bg);
-        if ((f & UUI_MI_CHECKED) && !accent)
+        if (pill) {   // a capsule inside the track
+            int in = ugfx_px(2);
+            if (accent || st != UUI_STATE_REST)
+                uui_fill_round_rect(s, x + in, y + in, w - 2 * in, h - 2 * in, UUI_CAPSULE, bg);
+            if (!accent && st == UUI_STATE_REST) bg = track;
+        } else if (t->round) {
+            if (accent || st != UUI_STATE_REST) uui_fill_round_rect(s, x, y, w, h, UUI_CAPSULE, bg);
+            else bg = c_bg(t);
+        } else {
+            if (accent)                     ugfx_fill_rect(s, x + 1, y, w - 2, h, bg);
+            else if (st != UUI_STATE_REST)  ugfx_fill_rect(s, x, y, w, h, bg);
+        }
+        if ((f & UUI_MI_CHECKED) && !accent && !pill && !t->round)
             ugfx_draw_rect(s, x, y, w, h, c_border(t));
 
         if (it->label || (it->flags & UUI_TB_MENU)) {
@@ -519,12 +541,22 @@ static int tb_press_op(void *w, int cx, int cy, unsigned mods) {
 static int tb_motion_op(void *w, int cx, int cy, unsigned buttons) {
     (void)buttons; // armed vs hover is resolved at release, by position
     struct uui_toolbar *t = w;
+    t->dmg_all = uui_menubar_is_open(&t->menu) || (t->tip.shown && !t->tip.popup);
     if (uui_menubar_is_open(&t->menu)) return uui_menubar_motion(&t->menu, cx, cy);
     int over = uui_toolbar_hit_item(t, cx, cy), tipped = item_under(t, cx, cy, 1);
     if (over == t->hot && tipped == t->tip_item) return 0;
     t->hot = over;
     t->tip_item = tipped;
     uui_tip_hover(&t->tip, tipped);
+    return 1;
+}
+
+// A hover's damage: the strip, unless a tip drawn in the window (no popup
+// surface) or the menu may have moved outside it.
+static int tb_damage_op(const void *w, int *x, int *y, int *dw, int *dh) {
+    const struct uui_toolbar *t = w;
+    if (t->dmg_all || uui_menubar_is_open(&t->menu) || (t->tip.shown && !t->tip.popup)) return 0;
+    *x = t->x; *y = t->y; *dw = t->w; *dh = t->h;
     return 1;
 }
 
@@ -604,6 +636,7 @@ const struct uui_widget_ops uui_toolbar_ops = {
     .accepts_focus = tb_accepts_focus_op,
     .overlay_active = tb_overlay_active_op,
     .describe     = tb_describe_op,
+    .damage       = tb_damage_op,
     .children     = tb_children_op,
     .children_begin = tb_children_begin_op,
 };

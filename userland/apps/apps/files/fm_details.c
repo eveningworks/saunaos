@@ -153,8 +153,11 @@ void details_layout(int x, int y, int w, int h) {
     uui_button_natural_size(&g_dp_open, &bw, &bh);
     uui_button_natural_size(&g_dp_props, &bw2, &bh);
     int by = buttons_y();
+    // SIDE BY SIDE WHEN THEY FIT, else stacked: a narrow pane ran
+    // Properties off its edge.
     uui_button_set_geometry(&g_dp_open, x + PAD, by, bw, bh);
-    uui_button_set_geometry(&g_dp_props, x + PAD + bw + 6, by, bw2, bh);
+    if (PAD + bw + 6 + bw2 + PAD <= w) uui_button_set_geometry(&g_dp_props, x + PAD + bw + 6, by, bw2, bh);
+    else uui_button_set_geometry(&g_dp_props, x + PAD, by + bh + 6, bw2, bh);
     // Nothing to open when nothing is chosen.
     g_dp_open.disabled = uui_fileview_selected_name(active()) == 0;
     // An archive's member has no Properties of its own (arc_item_flags).
@@ -233,10 +236,12 @@ static void draw_marked(struct ugfx_surface *s, uint32_t bg) {
 void details_draw(struct ugfx_surface *s) {
     uint32_t bg = ugfx_blend(UTHEME_PANEL_BG, UTHEME_WHITE, 128);   // a side pane, a step lighter
     ugfx_fill_rect(s, g_dx, g_dy, g_dw, g_dh, bg);
-    ugfx_fill_rect(s, g_dx, g_dy, 1, g_dh, UTHEME_BORDER);
-    ugfx_set_clip_rect(s, g_dx, g_dy, g_dw, g_dh);
+    ugfx_fill_rect(s, g_dx, g_dy, 1, g_dh, ugfx_blend(UTHEME_PANEL_BG, UTHEME_TEXT, 16));   // the bar's rule
+    struct ugfx_clip saved;   // intersected: a partial frame's clip stays
+    ugfx_clip_save(s, &saved);
+    ugfx_clip_intersect(s, g_dx, g_dy, g_dw, g_dh);
     if (g_vol_on) uui_volinfo_draw(s, &g_vcard);
     else if (g_fi_key) uui_fileinfo_draw(s, &g_info);
     else draw_marked(s, bg);
-    ugfx_clear_clip_rect(s);
+    ugfx_clip_restore(s, &saved);
 }

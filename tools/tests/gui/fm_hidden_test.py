@@ -1,4 +1,4 @@
-"""The File Manager's hidden files, from the keyboard and the View menu,
+"""The File Manager's hidden files, from the keyboard and the menu,
 and how a shown one is drawn.
 
 1. **Off** (hidden=off in files.conf): the fixture's dot-file is not listed.
@@ -6,7 +6,7 @@ and how a shown one is drawn.
    window and the desktop read.
 3. **It is drawn washed**: of two text files with the same artwork, the
    dot-file's icon box is lighter; the plain one is the control.
-4. **View > Hidden files** takes it away again and writes hidden=off --
+4. **the menu's Show hidden files** takes it away again and writes hidden=off --
    the row reached by its label, read from files.c.
 5. **The desktop follows**: with hidden=on, a dot-file on ~/Desktop is
    drawn at half strength over the wallpaper -- its brightest ink well
@@ -19,7 +19,7 @@ and files.conf is put back as it was found.
 
 RUNNER = {
     "name": "fmhidden",
-    "covers": "hidden files: Ctrl+H and View > Hidden files toggle and save it, a shown dot-file washed in Files and faded on the desktop",
+    "covers": "hidden files: Ctrl+H and the menu's Show hidden files toggle and save it, a shown dot-file washed in Files and faded on the desktop",
 }
 
 import argparse
@@ -38,7 +38,6 @@ from harness import Results  # noqa: E402
 
 ROOT = "/hid"
 DESKTOP = "/home/user/Desktop"
-VIEW_HIDDEN_ROW = fm.menu_rows("view_items")["Hidden files"]
 
 
 def conf_hidden(dbg):
@@ -98,19 +97,19 @@ def checks(dbg, qmp, res, tmp):
         return
 
     # 1.
-    lay = fm.wait_layout(dbg, win, lambda l: l.dir.get(0) == ROOT and l.rows.get(0) == 2)
-    res.check("off: only '..' and b.txt are listed", lay is not None,
+    lay = fm.wait_layout(dbg, win, lambda l: l.dir.get(0) == ROOT and l.rows.get(0) == 1)
+    res.check("off: only b.txt is listed", lay is not None,
               f"rows={fm.last_layout() and fm.last_layout().rows}")
 
     # 2.
     dbg.settle()
     qmp.combo(["ctrl", "h"])
-    lay = fm.wait_layout(dbg, win, lambda l: l.rows.get(0) == 3 and 0 in l.cellgrid)
+    lay = fm.wait_layout(dbg, win, lambda l: l.rows.get(0) == 2 and 0 in l.cellgrid)
     res.check("Ctrl+H lists the dot-file", lay is not None,
               f"rows={fm.last_layout() and fm.last_layout().rows}")
     res.check("...and saves hidden=on", conf_hidden(dbg) == "on", f"hidden={conf_hidden(dbg)}")
 
-    # 3. Rows: ..(0) .a.txt(1) b.txt(2) -- one artwork, the type's.
+    # 3. Rows: .a.txt(0) b.txt(1) -- one artwork, the type's.
     if lay:
         gx, gy, gcw, gch, gcols = lay.cellgrid[0]
 
@@ -120,32 +119,18 @@ def checks(dbg, qmp, res, tmp):
         dbg.settle()
         png = os.path.join(tmp, "fm_hidden.png")
         qmp.screenshot(png)
-        dot, plain = ink(png, art(1)), ink(png, art(2))
+        dot, plain = ink(png, art(0)), ink(png, art(1))
         res.check("a shown dot-file's icon is washed: well under its neighbour's ink",
                   0 < dot < plain * 70 // 100, f"dot={dot} plain={plain} grid={lay.cellgrid[0]}")
 
-    # 4.
+    # 4. The menu's Show hidden files, the same toggle.
     at = lay or fm.last_layout()
-    r = fm.btn_rect(at, "view") if at else None
-    pop = None
-    for _ in range(2):
-        if not r:
-            break
-        dbg.warp_cursor(qmp, at.ox + r[0] + r[2] // 2, at.oy + r[1] + r[3] // 2)
-        time.sleep(0.4)   # sleep-ok: the hover lands before the click (fm_group_test.settled_click)
-        qmp.click()
-        pop = fm.wait_layout(dbg, win, lambda l: VIEW_HIDDEN_ROW in l.popitems, timeout=6.0)
-        if pop:
-            break
-    res.check("View opens with a Hidden files row", pop is not None,
+    pop = fm.view_pick(dbg, qmp, win, at, "hidden", res, "the menu's Show hidden files") if at else None
+    res.check("the menu has a Show hidden files row", pop is not None,
               f"popup={fm._popup_state(dbg, win)}")
     if pop:
-        x, y, w, h = pop.popitems[VIEW_HIDDEN_ROW]
-        dbg.warp_cursor(qmp, pop.ox + x + w // 2, pop.oy + y + h // 2)
-        time.sleep(0.4)   # sleep-ok: the hover lands before the click (fm_group_test.settled_click)
-        qmp.click()
-        lay = fm.wait_layout(dbg, win, lambda l: l.rows.get(0) == 2)
-        res.check("View > Hidden files takes the dot-file away again", lay is not None,
+        lay = fm.wait_layout(dbg, win, lambda l: l.rows.get(0) == 1)
+        res.check("Show hidden files takes the dot-file away again", lay is not None,
                   f"rows={fm.last_layout() and fm.last_layout().rows}")
         res.check("...and saves hidden=off", conf_hidden(dbg) == "off", f"hidden={conf_hidden(dbg)}")
     dbg.close_window(fm.TITLE)

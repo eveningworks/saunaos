@@ -334,6 +334,7 @@ Private seams of a split module, not for apps: `ttf_internal.h`, `uimg_jpeg_int.
 | `uui_seek.h` | --- type-ahead, shared by every list-shaped widget ------------------- |
 | `uui_segbar.h` | uui_segbar -- a WHOLE split into SEGMENTS side by side, each as wide as its share and one selected: a disk's partitions and its free space (Disks), the way GNOME Disks' volume map and Windows' Disk... |
 | `uui_segmented.h` | A SEGMENTED CONTROL: two to four mutually-exclusive choices as one row of joined buttons, the chosen one filled -- macOS's NSSegmentedControl, Windows' and KDE's view switchers. |
+| `uui_selbar.h` | uui_selbar -- A FLOATING SELECTION BAR: while something is selected, a capsule card bottom-centre over the content saying how many ("2 selected", an accent pill), what can be done with them (an ico... |
 | `uui_setting_row.h` | ONE SETTING AS A CARD: its name and a line or two of description on the left, its control on the right -- or, for a control too wide to sit beside the text (a radio list, a long field), under it. |
 | `uui_shortcuts.h` | uui_shortcuts -- A SHEET OF KEYBOARD SHORTCUTS: each key drawn as a small rounded keycap, "+" between the keys of a chord, what it does beside it, the rows grouped under small headings -- GtkShortc... |
 | `uui_sidebar.h` | A NAVIGATION SIDEBAR: bold section headings with selectable items under them. |

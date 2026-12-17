@@ -560,7 +560,24 @@ void top_motion(struct uapp_top *t, int x, int y, unsigned held, unsigned kmods)
     if (!top_routes(t)) return;
     int changed = 0;
     int id = uui_router_motion(&t->router, x, y, held, kmods, &changed);
-    if (changed) t->dirty = 1;
+    if (changed) {
+        int rx, ry, rw, rh;
+        if (t->hover_ok && !held && uui_router_motion_rect(&t->router, &rx, &ry, &rw, &rh)) {
+            if (t->hover_part) {   // a second hover before the frame: the union
+                int x1 = t->hx + t->hw > rx + rw ? t->hx + t->hw : rx + rw;
+                int y1 = t->hy + t->hh > ry + rh ? t->hy + t->hh : ry + rh;
+                t->hx = t->hx < rx ? t->hx : rx;
+                t->hy = t->hy < ry ? t->hy : ry;
+                t->hw = x1 - t->hx;
+                t->hh = y1 - t->hy;
+            } else {
+                t->hx = rx; t->hy = ry; t->hw = rw; t->hh = rh;
+            }
+            t->hover_part = 1;
+        } else {
+            t->dirty = 1;
+        }
+    }
     if (menu_id(id)) return;
     if (motion_wanted(&t->router, id, held)) t->ops->tell(t, id, UUI_REASON_MOTION, 0);
 }

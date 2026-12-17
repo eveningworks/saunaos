@@ -161,14 +161,12 @@ def run(dbg, qmp, res, instance):
         res.check(f".{kind}: Up from the top goes to the folder the archive is in",
                   lay.dir.get(0) == "/home/user", f"dir={lay.dir.get(0)!r}")
 
-        # 4. Extract all: the archive toolbar's first item
+        # 4. Extract all: the menu's first row inside an archive
         seek(base)
         dbg.key(fm.K_ENTER)
-        lay = fm.wait_layout(dbg, win, lambda l: l.dir.get(0) == root and 0 in l.tbitems) \
+        lay = fm.wait_layout(dbg, win, lambda l: l.dir.get(0) == root and fm.strips_complete(l)) \
             or fm.layout_now(dbg, win) or EMPTY
-        r = lay.tbitems.get(0)
-        if r:
-            fm.sure_click(dbg, qmp, lay.ox + r[0] + r[2] // 2, lay.oy + r[1] + r[3] // 2)
+        fm.menu_pick(dbg, qmp, win, lay, "Extract all", res, f".{kind}: Extract all")
         lay = fm.wait_layout(dbg, win, lambda l: l.dir.get(0) == "/home/user/zt", timeout=30) \
             or fm.layout_now(dbg, win) or EMPTY
         sizes = {n: fm.size_of(dbg, "/home/user/zt/" + os.path.dirname(n), os.path.basename(n))
@@ -220,10 +218,10 @@ def run(dbg, qmp, res, instance):
         return
     px, py, pw, _ = lay.pane[0]
 
-    # ".." first, then folders, then by name: dir is row 1, hello.txt row
-    # 2 (and the archives made here sort between them by name, so each
+    # Folders first, then by name (no ".."): dir is row 0, hello.txt row
+    # 1 (and the archives made here sort between them by name, so each
     # check right-clicks before it makes one).
-    ROW = {"dir": 1, "hello.txt": 2}
+    ROW = {"dir": 0, "hello.txt": 1}
 
     def ctx_on_name(name):
         seek(name)
@@ -295,8 +293,8 @@ def run(dbg, qmp, res, instance):
         or fm.layout_now(dbg, win) or EMPTY
 
     def row_of(name):
-        """Where `name` sits in /home/user's listing: ".." first, then the
-        folders by name, then the files -- read from `ls`, hidden names
+        """Where `name` sits in /home/user's listing: the folders by name,
+        then the files -- read from `ls`, hidden names
         left out as the pane leaves them."""
         dirs, files = [], []
         for ln in (sh("ls /home/user") or "").splitlines():
@@ -304,7 +302,7 @@ def run(dbg, qmp, res, instance):
             if not ln or ln.startswith(".") or ln.startswith("ls"):
                 continue
             (dirs if ln.endswith("/") else files).append(ln.rstrip("/"))
-        order = [".."] + sorted(dirs, key=str.lower) + sorted(files, key=str.lower)
+        order = sorted(dirs, key=str.lower) + sorted(files, key=str.lower)
         return order.index(name) if name in order else None
 
     def ctx_on_file(name):

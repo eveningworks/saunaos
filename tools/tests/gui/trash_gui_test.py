@@ -144,10 +144,10 @@ def run(dbg, qmp, res):
               lay.dir.get(0) == "trash:/" and lay.rows.get(0) == 1,
               f"dir={lay.dir.get(0)!r} rows={lay.rows.get(0)}")
 
-    # 4. Restore, from the bin's own command bar (its first item)
+    # 4. Restore, from the bin's own selection bar (its first verb)
     lay = select("keep.txt")
-    lay = fm.wait_layout(dbg, win, lambda l: 0 in l.tbitems) or lay
-    r = lay.tbitems.get(0)
+    lay = fm.wait_layout(dbg, win, lambda l: fm.selbar_rect(l, 0)) or lay
+    r = fm.selbar_rect(lay, 0)
     if r:
         fm.sure_click(dbg, qmp, lay.ox + r[0] + r[2] // 2, lay.oy + r[1] + r[3] // 2)
     back = wait(lambda: "keep.txt" in names(ROOT))

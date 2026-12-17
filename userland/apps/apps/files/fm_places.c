@@ -310,7 +310,7 @@ static const struct uui_place *place_removable(const char *point) {
     return 0;
 }
 
-// The disc image mounted at `point` (a CD drive under This computer), or NULL.
+// The disc image mounted at `point` (a CD drive under Drives), or NULL.
 static const struct uui_place *place_image(const char *point) {
     for (int i = g_places.places; i < g_places.count; i++)
         if (g_places.row[i].image && !strcmp(g_places.row[i].path, point)) return &g_places.row[i];

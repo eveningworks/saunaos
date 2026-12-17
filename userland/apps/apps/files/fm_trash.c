@@ -96,7 +96,7 @@ int in_bin(const struct uui_fileview *fv) { return uui_fileview_source(fv) == &g
 
 int bin_count(void) { return g_count; }
 
-// The menus' and the command bar's state while the active pane shows the
+// The menus' and the selection bar's state while the active pane shows the
 // bin: nothing is made, pasted, renamed or moved INTO a bin, and Up from
 // it goes nowhere. 0 leaves `code` to files.c's own answer.
 int bin_item_flags(int code, unsigned *out) {

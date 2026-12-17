@@ -48,10 +48,9 @@ FRAME_TAIL = [
     # (filemanager_test.py; fm_view.c's log_layout).
     "files: layout dialog 0 -1",
 ]
-# The command bar with nothing selected (files.c's toolbar_items), each
-# line carrying its icon name as the app logs it; past it, unnamed rects.
-ICONS = ["tb-new", "-", "tb-paste", "tb-select", "tb-terminal", "tb-pin", "-",
-         "tb-sort", "tb-view", "tb-pane", "tb-more"]
+# The one bar's right end (files.c's top_items), each line carrying its
+# icon name as the app logs it; past it, unnamed rects.
+ICONS = ["tb-find", "tb-icons", "tb-details", "tb-menu"]
 
 
 def tbitems(n, drop=()):
@@ -100,30 +99,30 @@ def reset():
 # --- 1. a missing item: a failed check, no click, no traceback ---------
 print("  (the one FAIL line below is the harness under test recording the missing item -- expected)")
 reset()
-# The command bar's items 0..10, with "dpane" (tb-pane) not among them.
-dbg = FakeDbg([FRAME_HEAD + tbitems(11, drop=("tb-pane",)) + FRAME_TAIL])
+# The bar's items 0..10, with "details" (tb-details) not among them.
+dbg = FakeDbg([FRAME_HEAD + tbitems(11, drop=("tb-details",)) + FRAME_TAIL])
 qmp = FakeQmp()
 res = fm.Result()
 lay = fm.layout_now(dbg, WIN, tries=2)
 check("the fixture frame parses", lay is not None and 10 in lay.tbitems and 11 not in lay.tbitems)
 t0 = time.time()
-got = fm.toolbar_click(dbg, qmp, WIN, lay, "dpane", res, "details pane")
+got = fm.toolbar_click(dbg, qmp, WIN, lay, "details", res, "details view")
 check("a missing toolbar item returns None instead of raising", got is None)
 check("...and records exactly one FAILED check", len(res.fails) == 1 and not res.passes,
       f"fails={res.fails} passes={res.passes}")
 check("...and clicks nothing", qmp.clicks == [] and qmp.warps == [], f"clicks={qmp.clicks}")
 check("...within its own bounded wait", time.time() - t0 < 12, f"{time.time() - t0:.1f}s")
-ev = fm._toolbar_evidence("dpane", fm.last_layout())
+ev = fm._toolbar_evidence("details", fm.last_layout())
 check("the evidence names the button asked for and the items reported",
-      "requested button dpane" in ev and "'tb': [0, 1," in ev and "10]" in ev, ev)
+      "requested button details" in ev and "'tb': [0, 1," in ev and "10]" in ev, ev)
 check("...and the view state", "view=[1, 1, 0, 0, 0]" in ev, ev)
 
 # --- 2. a present item clicks at its reported centre --------------------
 qmp = FakeQmp()
 res = fm.Result()
-got = fm.toolbar_click(dbg, qmp, WIN, lay, "more", res, "see more")   # item 10
+got = fm.toolbar_click(dbg, qmp, WIN, lay, "menu", res, "the menu")   # item 3
 check("a reported item is clicked once, at its centre",
-      got is lay and qmp.clicks == ["left"] and qmp.warps == [(100 + 10 * 24 + 11, 50 + 4 + 11)],
+      got is lay and qmp.clicks == ["left"] and qmp.warps == [(100 + 3 * 24 + 11, 50 + 4 + 11)],
       f"clicks={qmp.clicks} warps={qmp.warps}")
 check("...with no check recorded", not res.fails and not res.passes)
 

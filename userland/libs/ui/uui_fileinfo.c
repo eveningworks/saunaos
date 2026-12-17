@@ -398,7 +398,9 @@ static void draw_hero(struct ugfx_surface *s, const struct uui_fileinfo *w) {
         char fr[16], tot[16], line[80];
         human_size(fr, sizeof fr, fi->vol_total - fi->vol_used);
         human_size(tot, sizeof tot, fi->vol_total);
-        snprintf(line, sizeof line, "%s (%s): %s free of %s", fi->vol_point, fi->vol_fs, fr, tot);
+        // A side pane says how much is free; the volume is Properties' to name.
+        if (w->compact) snprintf(line, sizeof line, "%s free of %s", fr, tot);
+        else snprintf(line, sizeof line, "%s (%s): %s free of %s", fi->vol_point, fi->vol_fs, fr, tot);
         ugfx_draw_string_elided(s, tx, by + bh + 2, tw, line, uui_state_bg(t->text, UUI_STATE_DISABLED), bg);
     }
 }
@@ -436,9 +438,21 @@ void uui_fileinfo_draw(struct ugfx_surface *s, const struct uui_fileinfo *w) {
         } else {
             y += p / 2;
         }
-        int lx = w->x + (w->compact ? 2 * p : 3 * p), vx = lx + key_w(w->compact), vw = w->x + w->w - p - vx;
+        // COMPACT, THE KEY COLUMN IS MEASURED -- the widest key and a gap --
+        // so a narrow side pane gives the values the room a fixed one cut.
+        int kw = key_w(w->compact);
+        if (w->compact) {
+            kw = 0;
+            for (int r = 0; r < sec->nrows; r++) {
+                int k = ugfx_text_width(sec->key[r]);
+                if (k > kw) kw = k;
+            }
+            kw += p;
+            if (kw > w->w / 2) kw = w->w / 2;
+        }
+        int lx = w->x + (w->compact ? 2 * p : 3 * p), vx = lx + kw, vw = w->x + w->w - p - vx;
         for (int r = 0; r < sec->nrows; r++, y += lh()) {
-            ugfx_draw_string_clipped(s, lx, y, key_w(w->compact) - p, sec->key[r], dim, bg);
+            ugfx_draw_string_clipped(s, lx, y, kw - p / 2, sec->key[r], dim, bg);
             value(s, vx, y, vw, sec->key[r], sec->val[r], t->text, bg);
         }
     }

@@ -972,8 +972,10 @@ def from_file_manager(dbg, qmp, res):
         dbg.key("0x2e" if ch == "." else ch)
     fm.wait_layout(dbg, win, lambda l: l.selected == "fault.exe")
     # Its row from the listing, never a fixed one: a new sample sorting before it moves it down.
-    names = sorted(n for n in fm.listing(dbg, "/usr/share/w16") if not n.endswith("/"))
-    row = 1 + names.index("fault.exe") if "fault.exe" in names else 2   # under ".."
+    listed = fm.listing(dbg, "/usr/share/w16")
+    folders = sum(1 for n in listed if n.endswith("/"))   # they lead; there is no ".."
+    names = sorted(n for n in listed if not n.endswith("/"))
+    row = folders + names.index("fault.exe") if "fault.exe" in names else 1
     mark = fm.ctx_mark(dbg)
     fm.sure_rclick(dbg, qmp, lay.ox + px + pw // 2, lay.oy + lay.rowy[0] + lay.rowh * row + lay.rowh // 2)
     rows = fm.ctx_rows(dbg, mark) or []

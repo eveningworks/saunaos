@@ -74,8 +74,8 @@ def run(dbg, qmp, res):
     # 1.
     landed, why = 0, ""
     for k in range(ROUNDS):
-        i = 1 + k % 3                      # rows: "..", d1, d2, d3
-        want = f"{TOP}/d{i}"
+        i = k % 3                          # rows: d1, d2, d3 (no "..")
+        want = f"{TOP}/d{i + 1}"
         x, y = row_xy(fm.layout_now(dbg, win) or lay, i)
         dbg.warp_cursor(qmp, x, y)
         qmp.click()

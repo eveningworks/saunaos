@@ -14,49 +14,64 @@
 #include <stdio.h>
 
 // --- layout and drawing ------------------------------------------------
+//
+// THE ONE BAR (docs/decisions/gui-desktop.md): the places column runs the
+// window's full height on the chrome grey; beside it, over the content
+// only, one header row -- Back/Forward, the breadcrumb capsule (or the
+// search field in its place), search, the view switch, the menu -- then
+// the panes on the plain ground with the selection bar floating over the
+// active one's foot. No command bar, no status bar.
 
-static int toolbar_h(void) { return uui_toolbar_height(&g_toolbar); }
-// The search strip under the command bar: 0 while there is no query.
-static int strip_h(void) { return search_strip_shown() ? ugfx_char_h() + 16 : 0; }
+// The search strip under the bar: 0 while there is no query; a second
+// line for the filter chips when they do not fit beside the switch
+// (layout_all() decides, on_draw() paints what it decided).
+static int strip_line_h(void) { return ugfx_char_h() + 16; }
+static int g_strip_lines = 1;
+static int strip_h(void) { return search_strip_shown() ? strip_line_h() * g_strip_lines : 0; }
 static const char *LOOK_IN = "Look in";
 
-// THE CHROME IS A WASH OF THE ACCENT (the colour-coded design chosen
-// 2026-10-01): the bars at one strength, the places pane lighter, a line
-// between them. Derived from the theme, never fixed, so another accent
-// carries through.
-// The Image Viewer's neutral chrome (the design language), without its
-// picture wash: a darker step for the hairlines, a lighter one for places.
+// The Image Viewer's neutral chrome (the design language): the places
+// column on UTHEME_CHROME, hairlines a darker step, the content and its
+// header row on the plain ground.
 static uint32_t chrome(void)      { return UTHEME_CHROME; }
 static uint32_t chrome_line(void) { return ugfx_blend(UTHEME_CHROME, ugfx_rgb(0, 0, 0), 34); }
-// A step lighter than the chrome, as Explorer's search options bar.
-static uint32_t strip_bg(void) { return ugfx_blend(chrome(), UTHEME_WHITE, 120); }
+// The header row's rule: a faint one, the row being the content's own ground.
+static uint32_t bar_line(void)    { return ugfx_blend(UTHEME_PANEL_BG, UTHEME_TEXT, 16); }
+// A step off the ground, as Explorer's search options bar.
+static uint32_t strip_bg(void) { return ugfx_blend(UTHEME_PANEL_BG, chrome(), 128); }
+
+// Where the content column starts: right of the places and their divider.
+static int g_tx;
 
 // The Operations panel's caption band: "Operations \xb7 1 running \xb7 2
 // waiting", a rule above it parting it from the panes.
 static int ops_header_h(void) { return ugfx_char_h() + 10; }
 
 static void ops_header_draw(struct ugfx_surface *s, int cw) {
-    int y = g_ops.y - ops_header_h();
-    ugfx_fill_rect(s, 0, y, cw, ops_header_h(), strip_bg());
-    ugfx_fill_rect(s, 0, y, cw, 1, chrome_line());
+    int y = g_ops.y - ops_header_h(), x = g_tx, w = cw - g_tx;
+    ugfx_fill_rect(s, x, y, w, ops_header_h(), strip_bg());
+    ugfx_fill_rect(s, x, y, w, 1, chrome_line());
     char t[96];
     int waiting = fm_job_waiting();
     int n = snprintf(t, sizeof t, "Operations");
     if (fm_job_running())
         n += snprintf(t + n, sizeof t - (size_t)n, " \xb7 1 %s", fm_job_paused() ? "paused" : "running");
     if (waiting) snprintf(t + n, sizeof t - (size_t)n, " \xb7 %d waiting", waiting);
-    ugfx_draw_string_clipped(s, 12, y + (ops_header_h() - ugfx_char_h()) / 2, cw - 24, t,
+    ugfx_draw_string_clipped(s, x + 12, y + (ops_header_h() - ugfx_char_h()) / 2, w - 24, t,
                              UTHEME_TEXT, strip_bg());
 }
-static uint32_t places_bg(void)   { return ugfx_blend(UTHEME_CHROME, UTHEME_WHITE, 110); }
-static int statusbar_h(void) { return uui_statusbar_height(&g_status); }
 
-// The top row: Back/Forward/Up beside the breadcrumb and the search box,
-// as tall as the tallest of them.
-static int navrow_h(void) {
-    int ph, nh = uui_toolbar_height(&g_nav);
+// The header row: the breadcrumb capsule with room above and below,
+// or the buttons if they are taller.
+static int pad8(void) { return ugfx_px(8); }
+static int path_h(void) {
+    int ph;
     uui_pathbar_ops.natural_size(&g_path, 0, &ph);
-    return (nh > ph + 8 ? nh : ph + 8);
+    return ph + ugfx_px(4);
+}
+static int navrow_h(void) {
+    int nh = uui_toolbar_height(&g_nav), ph = path_h() + 2 * pad8();
+    return nh + 2 * pad8() > ph ? nh + 2 * pad8() : ph;
 }
 
 // Each pane carries its OWN path above it in SPLIT view -- an address
@@ -69,11 +84,11 @@ static int panehdr_h(void) {
     return h;
 }
 
-// The strip's colours. The ACTIVE pane's is the accent, which is the
-// same thing the outline says and deliberately so: "which pane" should
-// be readable from the text you are already looking at. While it is
-// being EDITED it is a field like any other, white with a caret,
-// because typing over an accent background is unreadable.
+// THE ACTIVE PANE IS ITS PATH STRIP, filled in the accent -- the inactive
+// one's is neutral and its selection drawn without the focus edge. There
+// is no frame round either listing (Dolphin's split view says it the same
+// way, by its URL navigator). While it is EDITED the strip is a field like
+// any other, white with a caret: typing over the accent is unreadable.
 static void addr_style(int i) {
     struct uui_textbox *f = &g_addr[i];
     int active_pane = (i == g_active);
@@ -97,8 +112,16 @@ static void addr_style(int i) {
 // anything at another font size.
 static int min_col_w(void) { return ugfx_char_w() * 8; }
 
+// The box the undo toast centres in: the active listing, less the
+// selection bar's room while it is up, so the two never overlap.
+static void toast_box(int *x, int *y, int *w, int *h) {
+    const struct uui_table *t = &active()->table;
+    *x = t->x; *y = t->y; *w = t->w; *h = t->h;
+    if (!widget_by_id(ID_SELBAR)->hidden) *h -= uui_selbar_room() - ugfx_char_h();
+}
+
 void layout_all(int cw, int ch) {
-    int nh = navrow_h(), tb = toolbar_h(), sb = statusbar_h();
+    int nh = navrow_h();
 
     // The context menu and the drop-downs have no strip of their own;
     // only their popup bounds matter, and they are the whole window.
@@ -106,47 +129,56 @@ void layout_all(int cw, int ch) {
     uui_menubar_set_bounds(&g_ctx, 0, 0, cw, ch);
     uui_dialog_set_bounds(&g_dialog, 0, 0, cw, ch);
 
-    // --- the top row: nav buttons, breadcrumb, search ------------------
-    int nw, nth;
-    uui_toolbar_natural_size(&g_nav, &nw, &nth);
-    uui_toolbar_ops.set_geometry(&g_nav, 0, (nh - nth) / 2, nw, nth);
-    g_nav.bg = g_nav.border = chrome();   // part of the row, not a strip of its own
-    int fh, sw = ugfx_char_advance('n') * 26;
-    uui_pathbar_ops.natural_size(&g_path, 0, &fh);
-    if (sw > cw / 3) sw = cw / 3;
-    uui_textbox_set_geometry(&g_search, cw - sw - 6, (nh - fh) / 2, sw, fh);
-    int px = nw + 4, pw = cw - sw - 12 - px;
-    uui_pathbar_ops.set_geometry(&g_path, px, (nh - fh) / 2, pw > 40 ? pw : 40, fh);
-    if (g_search_on) { g_search.border = UUI_ROLE(accent); } else { g_search.border = UUI_ROLE(border); }
-
-    // --- the command bar ------------------------------------------------
-    uui_toolbar_ops.set_geometry(&g_toolbar, 0, nh, cw, tb);
-    g_toolbar.bg = chrome();
-    g_toolbar.border = chrome_line();
-    g_status.bg = chrome();
-    g_places.bg = places_bg();
-    g_tree.bg = places_bg();
+    // --- the side column, the window's full height ----------------------
+    // THE SIDE COLUMN is the navigation tree (fm_tree.c): the places, then
+    // the drives, whose folders open under them when the folder tree is
+    // on. uui_places is not drawn here; it is the tree's source of rows.
+    int split_w = uui_splitter_thickness();
+    int minw = min_col_w();
+    int dw0 = g_dpane ? details_width(cw) : 0;
+    uui_splitter_set_track(&g_tree_split, 0, cw - dw0, minw, (g_single ? 1 : 2) * minw + split_w);
+    int side_w = uui_splitter_before(&g_tree_split);
+    g_places.bg = chrome();
+    g_tree_split.line = chrome_line();
+    g_tree.bg = chrome();
     g_tree.sel_bg = UUI_ROLE(selection_bg);
     g_tree.sel_style = UUI_SEL_ROUNDED;
-    g_tree.row_h = ugfx_char_h() + 10;
+    // Taller rows, the drives' usage bars under their names (mockup B).
+    g_tree.row_h = ugfx_char_h() + ugfx_px(14);
+    g_tree.meter_under = 1;
+    uui_places_ops.set_geometry(&g_places, 0, 0, side_w, 0);
+    uui_tree_ops.set_geometry(&g_tree, 0, 0, side_w, ch);
+    uui_splitter_set_geometry(&g_tree_split, uui_splitter_pos(&g_tree_split), 0, split_w, ch);
+    int tx = side_w + split_w;
+    g_tx = tx;
 
-    // --- the status bar, with the view switch and Cancel at its end ----
-    int vw, vh;
-    uui_toolbar_natural_size(&g_viewbar, &vw, &vh);
-    if (vh > sb) vh = sb;
-    // Clear of the window's resize grip, which owns the corner.
-    int grip = ugfx_char_h();
-    uui_toolbar_ops.set_geometry(&g_viewbar, cw - vw - grip, ch - sb + (sb - vh) / 2, vw, vh);
-    g_viewbar.bg = UUI_COLOR(g_status.bg, UTHEME_BAR_BG);   // on the bar, in its colour
-    // The bar runs the full width under the switch; its text stops short.
-    uui_statusbar_set_geometry(&g_status, 0, ch - sb, cw, sb);
+    // --- the one bar, over the content column ---------------------------
+    int nw, nth, tw, tth;
+    uui_toolbar_natural_size(&g_nav, &nw, &nth);
+    uui_toolbar_ops.set_geometry(&g_nav, tx + pad8(), (nh - nth) / 2, nw, nth);
+    g_nav.bg = UTHEME_PANEL_BG;
+    uui_toolbar_natural_size(&g_toolbar, &tw, &tth);
+    int rx = cw - tw - pad8();
+    uui_toolbar_ops.set_geometry(&g_toolbar, rx, (nh - tth) / 2, tw, tth);
+    g_toolbar.bg = UTHEME_PANEL_BG;
+    int fh = path_h();
+    int px = tx + pad8() + nw + pad8() / 2, pw = rx - pad8() - px;
+    if (pw < 40) pw = 40;
+    // THE SEARCH FIELD STANDS IN THE PATH'S PLACE while it is up -- GNOME
+    // Files' search bar -- and the breadcrumb is not drawn or hit.
+    int searching = search_field_shown();
+    widget_by_id(ID_PATH)->hidden = searching;
+    widget_by_id(ID_SEARCH)->hidden = !searching;
+    uui_pathbar_ops.set_geometry(&g_path, px, (nh - fh) / 2, pw, fh);
+    uui_textbox_set_geometry(&g_search, px, (nh - fh) / 2, pw, fh);
+    g_search.border = UUI_ROLE(accent);
 
-    // --- the Operations panel, over the status bar ----------------------
+    // --- the Operations panel, at the content column's foot --------------
     // While anything runs or waits: the rows are asked for every layout,
     // so a row's figures move on the tick that repaints them.
     // A ROW FOR EVERY OPERATION, the array grown to fit; the panel takes
-    // at most half the window, the rest stay counted on the status line
-    // ("N waiting") until the ones above them finish.
+    // at most half the window, the rest stay counted ("N waiting") until
+    // the ones above them finish.
     static struct uui_xfer *rows;
     static int rows_cap;
     int want = fm_job_row_count();
@@ -161,58 +193,56 @@ void layout_all(int cw, int ch) {
     g_ops.items = rows;
     int oph = g_ops.count ? ops_header_h() + g_ops.count * uui_transfers_row_h() : 0;
     widget_by_id(ID_OPS)->hidden = !oph;
-    if (oph) uui_transfers_ops.set_geometry(&g_ops, 0, ch - sb - oph + ops_header_h(), cw,
+    if (oph) uui_transfers_ops.set_geometry(&g_ops, tx, ch - oph + ops_header_h(), cw - tx,
                                             oph - ops_header_h());
 
-    // --- the body: side column | panes | details pane -------------------
     // --- the search strip: Look in, the switch, the status, Stop ---------
+    // THE CHIPS WRAP TO A SECOND LINE when the content column is too narrow
+    // for them beside the switch -- the places column is the window's full
+    // height now, and folding them behind "See more" hid the filters.
+    g_strip_lines = 1;
     int sh = strip_h();
     widget_by_id(ID_SCOPE)->hidden = !sh;
     widget_by_id(ID_SEARCH_STOP)->hidden = !sh || !search_running();
     widget_by_id(ID_FILTERS)->hidden = !sh;
     if (sh) {
-        int lx = 12 + ugfx_text_width(LOOK_IN) + 10;
+        int lh = strip_line_h();
+        int lx = tx + 12 + ugfx_text_width(LOOK_IN) + 10;
         int sw, shh;
         uui_segmented_natural_size(&g_scope_seg, &sw, &shh);
-        uui_segmented_set_geometry(&g_scope_seg, lx, nh + tb + (sh - shh) / 2);
+        uui_segmented_set_geometry(&g_scope_seg, lx, nh + (lh - shh) / 2);
         int right = cw - 10;
         if (search_running()) {
             int bw, bh;
             uui_button_natural_size(&g_search_stop, &bw, &bh);
-            uui_button_set_geometry(&g_search_stop, cw - bw - 10, nh + tb + (sh - bh) / 2, bw, bh);
+            uui_button_set_geometry(&g_search_stop, cw - bw - 10, nh + (lh - bh) / 2, bw, bh);
             right = cw - bw - 20;
         }
         // The chips after the switch, ahead of the search's count: that
-        // is in the status bar too, the filters are nowhere else.
-        int fx = g_scope_seg.x + sw + 12, fw, fh;
-        uui_toolbar_natural_size(&g_filter_bar, &fw, &fh);
+        // is in the breadcrumb's place too, the filters are nowhere else.
+        int fx = g_scope_seg.x + sw + 12, fy = nh, fw, fh2;
+        uui_toolbar_natural_size(&g_filter_bar, &fw, &fh2);
+        if (fw > right - fx && fw <= cw - 10 - (tx + 12)) {
+            g_strip_lines = 2;
+            fx = tx + 12;
+            fy = nh + lh;
+            right = cw - 10;
+            sh = strip_h();
+        }
         int room = right - fx;
         if (fw > room) fw = room > 0 ? room : 0;
-        uui_toolbar_ops.set_geometry(&g_filter_bar, fx, nh + tb + (sh - fh) / 2, fw, fh);
+        uui_toolbar_ops.set_geometry(&g_filter_bar, fx, fy + (lh - fh2) / 2, fw, fh2);
         g_filter_bar.bg = strip_bg();
     }
-    int top = nh + tb + sh;
-    int body_h = ch - top - sb - oph;
-    int split_w = uui_splitter_thickness();
-    int minw = min_col_w();
 
-    int dw = g_dpane ? details_width(cw) : 0;
+    // --- the body: panes | details pane ---------------------------------
+    int top = nh + sh;
+    int body_h = ch - top - oph;
+    int dw = g_dpane ? details_width(cw - tx) : 0;
     int right_edge = cw - dw;
     widget_by_id(ID_DP_OPEN)->hidden = !g_dpane;
     widget_by_id(ID_DP_PROPS)->hidden = !g_dpane;
     if (g_dpane) details_layout(right_edge, top, dw, body_h);
-
-    // THE SIDE COLUMN is the navigation tree (fm_tree.c): the places, then
-    // the volumes, whose folders open under them when the folder tree is
-    // on. uui_places is not drawn here; it is the tree's source of rows.
-    uui_splitter_set_track(&g_tree_split, 0, right_edge, minw,
-                            (g_single ? 1 : 2) * minw + split_w);
-    int side_w = uui_splitter_before(&g_tree_split);
-    uui_places_ops.set_geometry(&g_places, 0, top, side_w, 0);
-    uui_tree_ops.set_geometry(&g_tree, 0, top, side_w, body_h);
-    uui_splitter_set_geometry(&g_tree_split, uui_splitter_pos(&g_tree_split),
-                               top, split_w, body_h);
-    int tx = side_w + split_w;
     int pw2 = right_edge - tx;
 
     // The Save bar, over the panes, while the active one is in a share
@@ -228,6 +258,12 @@ void layout_all(int cw, int ch) {
     int panes_y = top + nb + hdr;
     int panes_h = body_h - nb - hdr;
     if (panes_h < 1) panes_h = 1;
+
+    selbar_sync();
+    // ROOM UNDER THE LAST ROW for the selection bar, while it is up, in
+    // the pane it floats over: the last row scrolls clear of the card.
+    int bar_up = g_selbar.selected > 0;
+    for (int i = 0; i < 2; i++) g_pane[i].tail_px = bar_up && i == g_active ? uui_selbar_room() : 0;
 
     if (g_single) {
         // Both panes get the full rect; only the active one is SHOWN.
@@ -264,15 +300,11 @@ void layout_all(int cw, int ch) {
     widget_by_id(ID_PLACES)->hidden = 1;
     widget_by_id(ID_PANE_SPLIT)->hidden = g_single;
 
-    // The ACTIVE pane's outline, drawn by the widget itself so it stays
-    // under a menu popup -- see uui_fileview.h's active_mark. Split view
-    // only: one pane is the active one without being told.
     for (int i = 0; i < 2; i++) {
-        uui_fileview_set_active_mark(&g_pane[i], !g_single && i == g_active, UTHEME_ACCENT);
-        // The cursor row wears a focus ring in the active pane. Marks
-        // and the cursor share one background now (ui/uui_fileview.h's
-        // mark_bg), so the ring is what says which row the keys are on
-        // -- and this app has no focus ring of its own to set it.
+        // NO OUTLINE ROUND A PANE (addr_style() says which is active). The
+        // cursor row wears the focus edge in the active pane only: that is
+        // what says which row the keys are on.
+        uui_fileview_set_active_mark(&g_pane[i], 0, UTHEME_ACCENT);
         g_pane[i].table.focused = (i == g_active);
         // One pane is Explorer, which opens a folder with nothing
         // selected; two are a commander, whose cursor starts on a row.
@@ -282,21 +314,27 @@ void layout_all(int cw, int ch) {
         g_pane[i].table.row_h = ugfx_char_h() + 8;
     }
 
-    // THE UNDO TOAST, over the active pane's foot, and its button over the
-    // action slot -- only once the pill has risen, so the button never
-    // sits still under a moving pill.
+    // THE SELECTION BAR, bottom-centre over the active listing.
     {
         const struct uui_table *t = &active()->table;
-        int ax, ay, aw, ah;
+        widget_by_id(ID_SELBAR)->hidden = !bar_up;
+        if (bar_up) uui_selbar_place(&g_selbar, t->x, t->y, t->w, t->h);
+    }
+
+    // THE UNDO TOAST, over the active pane's foot (above the selection bar
+    // while that is up), and its button over the action slot -- only once
+    // the pill has risen, so the button never sits still under a moving pill.
+    {
+        int bx, by, bw, bh, ax, ay, aw, ah;
+        toast_box(&bx, &by, &bw, &bh);
         int risen = uui_anim_now_ns() >= g_toast.t0_ns + (unsigned long long)g_toast.in_ms * 1000000ull;
-        int show = risen && uui_toast_action_rect(&g_toast, t->x, t->y, t->w, t->h, &ax, &ay, &aw, &ah);
+        int show = risen && uui_toast_action_rect(&g_toast, bx, by, bw, bh, &ax, &ay, &aw, &ah);
         widget_by_id(ID_TOAST)->hidden = !show;
         if (show) {
             g_toast_btn.label = g_toast.action;
             uui_button_set_geometry(&g_toast_btn, ax, ay, aw, ah);
         }
-        int show_x = risen && uui_toast_close_rect(&g_toast, t->x, t->y, t->w, t->h,
-                                                    &ax, &ay, &aw, &ah);
+        int show_x = risen && uui_toast_close_rect(&g_toast, bx, by, bw, bh, &ax, &ay, &aw, &ah);
         widget_by_id(ID_TOAST_X)->hidden = !show_x;
         if (show_x) uui_button_set_geometry(&g_toast_x, ax, ay, aw, ah);
     }
@@ -349,10 +387,10 @@ void log_layout(void) {
     // space below the last row, which selects nothing and reads exactly
     // like a broken click.
     uapp_logf_layout("files: layout rowh %d\n", uui_table_row_h(&g_pane[0].table));
+    // The one bar's right end (search, the view switch, the menu), each
+    // with its ICON NAME, which is what a test asks for.
     uui_toolbar_ops.bounds(&g_toolbar, &x, &y, &w, &h);
     uapp_logf_layout("files: layout toolbar %d %d %d %d\n", x, y, w, h);
-    // Each with its ICON NAME: the bar follows the selection, so an index
-    // names a different button from one moment to the next.
     uapp_logf_layout("files: layout tbcount %d\n", g_toolbar.count);
     for (int i = 0; uui_toolbar_item_rect(&g_toolbar, i, &x, &y, &w, &h); i++) {
         const char *ic = i < g_toolbar.count && g_toolbar.items[i].icon ? g_toolbar.items[i].icon : "-";
@@ -360,8 +398,9 @@ void log_layout(void) {
     }
     for (int i = 0; uui_toolbar_item_rect(&g_nav, i, &x, &y, &w, &h); i++)
         uapp_logf_layout("files: layout navitem %d %d %d %d %d\n", i, x, y, w, h);
-    for (int i = 0; uui_toolbar_item_rect(&g_viewbar, i, &x, &y, &w, &h); i++)
-        uapp_logf_layout("files: layout vbitem %d %d %d %d %d\n", i, x, y, w, h);
+    // The search field up in the breadcrumb's place, and its rect.
+    uapp_logf_layout("files: layout searchfield %d %d %d %d %d\n", search_field_shown(),
+                     g_search.x, g_search.y, g_search.w, g_search.h);
     // The popup's rect is the menu's own `menu.popup 0` line now.
     // Depth and the top popup's hot row: the one logged fact that CHANGES
     // as the pointer crosses an open menu. Without it a hover test's
@@ -432,7 +471,7 @@ void log_layout(void) {
     // An in-place rename, per pane, and what its field holds.
     uapp_logf_layout("files: layout renaming %d %d %s\n", g_pane[0].renaming, g_pane[1].renaming,
                      active()->renaming ? uui_textbox_text(&active()->rename_box) : "-");
-    // The status bar's note, which is where a refusal is said.
+    // The note, which is where a refusal is said (the path's right end shows it).
     uapp_logf_layout("files: layout note %s\n", g_stat_note);
     // Which address bar is being edited, -1 for none -- and its text,
     // since "the field holds what was typed" is what a test asserts.
@@ -492,9 +531,9 @@ void log_layout(void) {
     // arrow presses is measuring its own keystroke delivery, not the
     // dialog (four sent, three arrived, and "Rename" read as broken).
     {
-        const struct uui_table *t = &active()->table;
-        int tx, ty, tw, th;
-        if (uui_toast_rect(&g_toast, t->x, t->y, t->w, t->h, &tx, &ty, &tw, &th))
+        int bx, by, bw, bh, tx, ty, tw, th;
+        toast_box(&bx, &by, &bw, &bh);
+        if (uui_toast_rect(&g_toast, bx, by, bw, bh, &tx, &ty, &tw, &th))
             uapp_logf_layout("files: layout toast %d %d %d %d %d %d %d %d %d %s\n", tx, ty, tw, th,
                               widget_by_id(ID_TOAST)->hidden ? 0 : 1,
                               g_toast_btn.x, g_toast_btn.y, g_toast_btn.w, g_toast_btn.h,
@@ -510,30 +549,32 @@ void log_layout(void) {
 void on_draw(struct uapp *a, struct uapp_draw *d) {
     compress_sync();   // the Compress dialog's rows follow its choices
     layout_all(d->surface->w, d->surface->h);
-    int cw = d->surface->w, nh = navrow_h(), tb = toolbar_h();
-    ugfx_fill_rect(d->surface, 0, 0, cw, d->surface->h, UTHEME_PANEL_BG);
-    ugfx_fill_rect(d->surface, 0, 0, cw, nh + tb, chrome());       // nav row + command bar
-    ugfx_fill_rect(d->surface, 0, nh - 1, cw, 1, chrome_line());
-    ugfx_fill_rect(d->surface, 0, nh + tb - 1, cw, 1, chrome_line());
+    int cw = d->surface->w, nh = navrow_h(), tx = g_tx;
+    // The content column's ground and its header row's rule; the places
+    // column paints itself (the tree, on the chrome grey).
+    // The divider's band: the places' grey up to its hairline, the ground after.
+    int t = uui_splitter_thickness(), sx = tx - t;
+    ugfx_fill_rect(d->surface, sx, 0, t / 2, d->surface->h, chrome());
+    ugfx_fill_rect(d->surface, sx + t / 2, 0, cw - sx - t / 2, d->surface->h, UTHEME_PANEL_BG);
+    ugfx_fill_rect(d->surface, tx, nh - 1, cw - tx, 1, bar_line());
     int sh = strip_h();
     if (sh) {
-        int y = nh + tb;
+        int y = nh;
         uint32_t sbg = strip_bg();
-        ugfx_fill_rect(d->surface, 0, y, cw, sh, sbg);
-        ugfx_fill_rect(d->surface, 0, y + sh - 1, cw, 1, chrome_line());
+        ugfx_fill_rect(d->surface, tx, y, cw - tx, sh, sbg);
+        ugfx_fill_rect(d->surface, tx, y + sh - 1, cw - tx, 1, bar_line());
         uint32_t dim = uui_state_bg(UTHEME_TEXT, UUI_STATE_DISABLED);
-        int ty = y + (sh - ugfx_char_h()) / 2;
-        ugfx_draw_string_clipped(d->surface, 12, ty, cw, LOOK_IN, dim, sbg);
+        int ty = y + (strip_line_h() - ugfx_char_h()) / 2;
+        ugfx_draw_string_clipped(d->surface, tx + 12, ty, cw - tx, LOOK_IN, dim, sbg);
         if (search_scope(uui_fileview_dir(active()))) {
             char st[96];
             search_status(st, sizeof st);
-            int sx = g_filter_bar.x + g_filter_bar.w + 16;
+            int sx = g_strip_lines > 1 ? g_scope_seg.x + g_scope_seg.w + 16 : g_filter_bar.x + g_filter_bar.w + 16;
             int right = widget_by_id(ID_SEARCH_STOP)->hidden ? cw - 10 : g_search_stop.x - 10;
-            if (right - sx >= ugfx_char_w() * 12)   // else the status bar's alone
+            if (right - sx >= ugfx_char_w() * 12)   // else the breadcrumb's alone
                 ugfx_draw_string_elided(d->surface, sx, ty, right - sx, st, dim, sbg);
         }
     }
-    uui_statusbar_draw(d->surface, &g_status);
     if (g_dpane) details_draw(d->surface);
     if (!widget_by_id(ID_OPS)->hidden) ops_header_draw(d->surface, cw);
     log_layout();
@@ -547,8 +588,9 @@ void on_draw_over(struct uapp *a, struct uapp_draw *d) {
     // Only the undo toast, and NOT while a menu or a dialog is up:
     // anything drawn here sits on top of the router's overlays.
     if (!g_toast.shown || uui_menubar_is_open(&g_ctx) || uui_dialog_is_open(&g_dialog)) return;
-    const struct uui_table *t = &active()->table;
-    uui_toast_draw(d->surface, &g_toast, t->x, t->y, t->w, t->h, uui_anim_now_ns());
+    int bx, by, bw, bh;
+    toast_box(&bx, &by, &bw, &bh);
+    uui_toast_draw(d->surface, &g_toast, bx, by, bw, bh, uui_anim_now_ns());
     if (!widget_by_id(ID_TOAST)->hidden) uui_button_draw_one(d->surface, &g_toast_btn);
     if (!widget_by_id(ID_TOAST_X)->hidden) uui_button_draw_one(d->surface, &g_toast_x);
 }

@@ -8,7 +8,7 @@ had been clicked before -- in /bin, click the `wm` folder, grab the thumb,
 and the folder went with the pointer. With nothing clicked first the row
 was -1 and the thumb worked, which is why it looked intermittent.
 
-1. **A click selects the first icon after `..`** (the precondition: a row pressed).
+1. **A click selects an icon** (the precondition: a row pressed).
 2. **A thumb drag then scrolls the grid and starts no file drag.**
 """
 
@@ -45,7 +45,7 @@ def run(dbg, qmp, res):
         res.check("the icons view reports its grid", False, f"layout={lay and lay.cellgrid}")
         return
 
-    # 1. click the SECOND cell: the first is "..", which no drag carries
+    # 1. click the second cell: a row the press arms, as any would
     x0, y0, cw, ch, cols = lay.cellgrid[0]
     cx, cy = (x0 + cw, y0) if cols > 1 else (x0, y0 + ch)
     fm.sure_click(dbg, qmp, lay.ox + cx + cw // 2, lay.oy + cy + ch // 2)
@@ -53,7 +53,7 @@ def run(dbg, qmp, res):
            or fm.layout_now(dbg, win) or fm.last_layout())
     picked = lay.selected if lay else None
     before = lay.scroll.get(0) if lay else None
-    res.check("a click selects the first icon after ..", picked not in (None, "-"), f"selected={picked!r}")
+    res.check("a click selects an icon", picked not in (None, "-"), f"selected={picked!r}")
 
     # 2. the thumb, at the top of the bar while the grid is at its top
     px, py, pw, ph = lay.pane[0]

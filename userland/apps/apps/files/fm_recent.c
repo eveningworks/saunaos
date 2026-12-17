@@ -117,7 +117,7 @@ const struct uui_fileview_source *recent_source(void) { return &g_recent_src; }
 
 int in_recent(const struct uui_fileview *fv) { return uui_fileview_source(fv) == &g_recent_src; }
 
-// The menus' and the command bar's state while the active pane shows
+// The menus' and the selection bar's state while the active pane shows
 // Recent: nothing is made, pasted, renamed or moved here, and Delete is
 // Remove from list. 0 leaves `code` to files.c's own answer.
 int recent_item_flags(int code, unsigned *out) {

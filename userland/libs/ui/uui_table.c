@@ -24,6 +24,8 @@
 #define UUI_TABLE_CELL_MAX 96
 
 static int vcount(const struct uui_table *t);
+// The rows the view scrolls over: the real ones plus the blank tail.
+static int scount(const struct uui_table *t) { return vcount(t) + (t->tail_rows > 0 ? t->tail_rows : 0); }
 
 // A fixed column's width, RESERVED IN DIGITS rather than in the widest
 // glyph -- `uui_statusbar.c`'s `fixed_w()` in full, for the same reason
@@ -334,7 +336,7 @@ static int rows_fit(const struct uui_table *t, int hbar) {
 }
 
 int uui_table_hbar_visible(const struct uui_table *t) {
-    int vbar = vcount(t) > rows_fit(t, 0);
+    int vbar = scount(t) > rows_fit(t, 0);
     return cols_total(t) > t->w - (vbar ? uui_sbar_width() : 0);
 }
 
@@ -343,7 +345,7 @@ int uui_table_visible_rows(const struct uui_table *t) {
 }
 
 int uui_table_scrollbar_visible(const struct uui_table *t) {
-    return vcount(t) > uui_table_visible_rows(t);
+    return scount(t) > uui_table_visible_rows(t);
 }
 
 // Clamps `top` so the view always fills when it can -- a table scrolled
@@ -351,7 +353,7 @@ int uui_table_scrollbar_visible(const struct uui_table *t) {
 // data rather than as the end of the list.
 static void table_clamp(struct uui_table *t) {
     int vis = uui_table_visible_rows(t);
-    int max_top = vcount(t) > vis ? vcount(t) - vis : 0;
+    int max_top = scount(t) > vis ? scount(t) - vis : 0;
     if (t->top > max_top) t->top = max_top;
     if (t->top < 0) t->top = 0;
 }
@@ -666,7 +668,7 @@ static int cols_total(const struct uui_table *t) {
         else if (t->cols[i].width_chars > 0) fixed += col_fixed_w(t->cols[i].width_chars);
         else stretch++;
     }
-    int room = t->w - (vcount(t) > rows_fit(t, 0) ? uui_sbar_width() : 0) - fixed;
+    int room = t->w - (scount(t) > rows_fit(t, 0) ? uui_sbar_width() : 0) - fixed;
     int each = stretch > 0 ? room / stretch : 0;
     if (stretch && each < STRETCH_MIN()) each = STRETCH_MIN();
     return fixed + (stretch ? (each * stretch > room ? each * stretch : room) : 0);
@@ -1191,7 +1193,7 @@ void uui_table_draw(struct ugfx_surface *s, const struct uui_table *t) {
         // on the same pixels the row-unit hit test computes.
         struct uui_sbar sb = t->sb;
         uui_sbar_place(&sb, t->x + t->w - bar, t->y + hh, t->h - hh - hb);
-        uui_sbar_set(&sb, vcount(t) * rh, vis * rh, t->top * rh - disp);
+        uui_sbar_set(&sb, scount(t) * rh, vis * rh, t->top * rh - disp);
         uui_sbar_draw(&sb, s, uui_table_c_bg(t), uui_table_c_fg(t));
     }
     if (hb) uui_sbar_draw(&t->hsb, s, uui_table_c_bg(t), uui_table_c_fg(t));
@@ -1207,7 +1209,7 @@ void uui_table_draw(struct ugfx_surface *s, const struct uui_table *t) {
         int i = view - t->top;
         if (view >= 0 && i >= 0 && i < vis)
             uui_focus_ring(s, t->x, t->y + hh + i * rh + disp, t->w - bar, rh);
-        else
+        else if (!t->ring_rows_only)
             uui_focus_ring(s, t->x, t->y, t->w, t->h);
     }
 }
@@ -1336,7 +1338,7 @@ struct uui_sbar *uui_table_sbar(struct uui_table *t) {
     int hb = uui_table_hbar_visible(t) ? uui_sbar_width() : 0;
     uui_sbar_place(&t->sb, t->x + t->w - uui_sbar_width(), t->y + hh,
                    uui_table_scrollbar_visible(t) ? t->h - hh - hb : 0);
-    uui_sbar_set(&t->sb, vcount(t), uui_table_visible_rows(t), t->top);
+    uui_sbar_set(&t->sb, scount(t), uui_table_visible_rows(t), t->top);
     return &t->sb;
 }
 

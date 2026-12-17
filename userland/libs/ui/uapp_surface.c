@@ -238,10 +238,19 @@ static void present_damage(const struct uapp_surf *s, int shown, struct win_dama
     if (f == shown || !s->px[f] || s->px_w[f] != s->w || s->px_h[f] != s->h ||
         s->px_w[shown] != s->w || s->px_h[shown] != s->h) return;
     d->flags = WIN_DAMAGE_LIST;
-    if (s->part_w > 0) {   // a partial frame: its rect, as surf_seed_back() made it
-        d->n = 1;
-        d->r[0].x = (uint16_t)s->part_x; d->r[0].y = (uint16_t)s->part_y;
-        d->r[0].w = (uint16_t)s->part_w; d->r[0].h = (uint16_t)s->part_h;
+    if (s->part_w > 0) {
+        // A PARTIAL FRAME, MEASURED INSIDE ITS RECT: a hover's rect is two
+        // rows' width and height, and the pixels that moved are a few.
+        // Outside it the two buffers are the same by construction.
+        struct uregion g;
+        size_t off = (size_t)s->part_y * (size_t)s->w + (size_t)s->part_x;
+        uregion_diff(&g, (const uint32_t *)s->px[shown] + off, (const uint32_t *)s->px[f] + off,
+                     s->part_w, s->part_h, s->w, WIN_DAMAGE_MAX, 16);
+        d->n = (uint16_t)g.n;
+        for (int i = 0; i < g.n; i++) {
+            d->r[i].x = (uint16_t)(g.r[i].x + s->part_x); d->r[i].y = (uint16_t)(g.r[i].y + s->part_y);
+            d->r[i].w = (uint16_t)g.r[i].w; d->r[i].h = (uint16_t)g.r[i].h;
+        }
         return;
     }
     struct uregion g;

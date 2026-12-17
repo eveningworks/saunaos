@@ -288,6 +288,15 @@ struct uui_table {
     int hovered;    // OWNED -- driven by uui_table_hover()
     int focused;    // OWNED -- driven by the focus ring's set_focused
     int top;        // first visible row; OWNED
+    // BLANK ROWS PAST THE END the view may scroll over -- room for something
+    // floating over the table's foot (a selection bar) to clear the last
+    // real row. 0, the default, ends the scroll at the last row.
+    int tail_rows;
+    // FOCUS ON THE ROW ONLY: with no row on screen to ring, no ring round
+    // the whole box -- a view whose window has nothing else to focus (the
+    // File Manager's listing) would otherwise wear a frame whenever nothing
+    // is selected. 0, the default, rings the box.
+    int ring_rows_only;
     int row_h;      // 0 = derive from the font
     struct uui_sbar sb; // the scrollbar, below the header; OWNED
     // The glide (ui/uui_scrollanim.h): `top` jumps, the rows are drawn
