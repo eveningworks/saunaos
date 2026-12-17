@@ -5,6 +5,46 @@ section, each under a heading that is its item's title. A new item's details go
 here too; [roadmap-details.md](../roadmap-details.md) is the index over this folder.
 
 
+## Command-line tools
+
+**Found 2026-12-17** by listing `/bin` against what a dash script
+reaches for: dash, gcc and make run on the box, but none of `sort`,
+`uniq`, `cut`, `tr`, `tee`, `xargs`, `find`, `sed`, `diff`, `tar`,
+`date` or `du` exists, so most scripts written elsewhere stop at their
+first pipe. What they would sit on is already in the toolkit: tolibc's
+`<regex.h>` (a Pike VM, `userland/libs/libc/regex.c`), `glob.c`, and
+`base/uinflate.c`.
+
+**The shape, picked 2026-12-17: SaunaOS's own C, one program per tool.**
+Linux splits these across GNU coreutils, findutils and diffutils;
+embedded Linux ships one multicall binary (BusyBox, toybox); suckless
+sbase keeps one small file per tool. A port of toybox (0BSD) or sbase
+(MIT) would cover the most names fastest, but each brings its own help
+text and option parser, and every command here owes a `base/uargs.h`
+table (which is what gives it `-h`/`--help`) and a `docs/commands/` page
+that `check_docs.py` checks against that table. Written here, each tool
+is small and follows the conventions from its first line.
+
+**Items, in full.**
+
+- [ ] **`top`.** A full-screen view refreshed in place: the process
+  table `ps` prints, with CPU and memory, sorted and updated every
+  second or so. Mockup before code -- it is a screen people look at.
+- [ ] **The pipeline core.** `sort`, `uniq`, `cut`, `tr`, `tee`,
+  `xargs`, `find`, `basename`, `dirname`, `rmdir`, `seq`, `date`, `du`,
+  `which` -- the GNU flags people actually type, not the long tail.
+  `uname` waits on POSIX compatibility's `uname()`.
+- [ ] **Working on the box.** `sed` over `<regex.h>` (s, d, p, -n, -i,
+  -E), `diff` (unified output, Myers), `cmp`, `patch` (unified input) --
+  enough to edit and rebuild a program without leaving SaunaOS.
+- [ ] **Archives.** `tar` (ustar read and write) and `gzip`/`gunzip`.
+  Unpacking is `uinflate`; packing needs a deflate, and a fixed-Huffman
+  one with a hash-chain matcher is enough to start.
+- [ ] **`grep`'s everyday flags.** `-r`, `-l`, `-o`, `-w`, `-E`: the
+  matcher already does ERE, so this is option handling and a directory
+  walk.
+
+
 ## SIMD & the FPU
 
 **Needs:** nothing. These items sat under the `fork()`/`exec()` milestone until

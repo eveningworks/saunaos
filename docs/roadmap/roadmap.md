@@ -30,16 +30,16 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 2 -- memory](#phase-2----memory) | 10 | 29 |
 | [Phase 3 -- the process model](#phase-3----the-process-model) | 22 | 56 |
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 88 |
-| [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 11 | 2 |
+| [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 16 | 2 |
 | [Storage](#storage) | 95 | 87 |
 | [The GUI](#the-gui) | 257 | 401 |
 | [Hardware](#hardware) | 133 | 211 |
-| [Tooling and docs](#tooling-and-docs) | 57 | 112 |
+| [Tooling and docs](#tooling-and-docs) | 56 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 48 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **687** | **1129** |
+| **Total** | **691** | **1129** |
 <!-- END at-a-glance -->
 
 
@@ -268,6 +268,15 @@ Ordered within each track, unordered between them.
 - [ ] Count what every `/bin` command and daemon start costs (`strace -c`), and fix what reads far more than its job needs
 - [ ] Count what the idle desktop does per second -- disk reads, file opens, syscalls, wakes -- and make every poll earn its place
 - [ ] A ceiling test for each hot path found, as `tests/settingcost_test` does for one setting -- counted, never timed
+
+### Command-line tools
+**Status (2026-12-17; `cli:`, `top:`):** last shipped: nothing yet. Next: `top`, mockup first; the rest after it, in order. Each tool is SaunaOS's own C in `userland/utils/` with a `base/uargs.h` table and a `docs/commands/` page -- not a toybox or sbase port. Elsewhere: `dmesg` filtering (Observability), `ls` paging (papercuts), `/bin` onto stdio (POSIX compatibility).
+
+- [ ] `top`: a live full-screen process view -- what `ps` and `pmon` show once, refreshed in place
+- [ ] The pipeline core: `sort`, `uniq`, `cut`, `tr`, `tee`, `xargs`, `find`, `basename`, `dirname`, `rmdir`, `seq`, `date`, `du`, `which`
+- [ ] Working on the box: `sed` over tolibc's `<regex.h>`, `diff`, `cmp`, `patch` -- gcc and make already run here
+- [ ] Archives: `tar` and `gzip`/`gunzip` -- unpacking over `base/uinflate.c`; packing needs a deflate written
+- [ ] `grep -r`, `-l`, `-o`, `-w`, `-E` -- the everyday flags it lacks; the regex engine is already POSIX ERE-capable
 
 ### SIMD & the FPU
 **Needs:** nothing -- SSE2 is on for ring 3 and FXSAVE carries it across a switch; an AVX2 path needs the XSAVE item first.
@@ -1145,7 +1154,6 @@ split. One line per pair here; the site lists are in roadmap-details.
 - [ ] Per-subsystem counters (cache hits, DMA retries, allocation failures) behind the existing `debug` flags
 - [ ] `dmesg` filtering by subsystem
 - [ ] Counters need a shared shape
-- [ ] A `top`-style live view, not just point-in-time snapshots
 - [ ] Latency histograms for disk I/O, where the tail is the interesting part and an average hides it
 - [ ] Tracepoints that compile out when disabled -- the event trace's are a load and a branch while off (Linux: static keys)
 

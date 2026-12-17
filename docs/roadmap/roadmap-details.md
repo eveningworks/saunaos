@@ -59,6 +59,7 @@ list below. The list is GENERATED; the text above it is hand-written.
 
 ## Tracks -- no dependency on the phases above -- [details/tracks.md](details/tracks.md)
 
+- Command-line tools -- [details/tracks.md](details/tracks.md)
 - SIMD & the FPU -- [details/tracks.md](details/tracks.md)
 - Count what every `/bin` command and daemon start costs (`strace -c`), and fix what reads far more than its job needs -- [details/tracks.md](details/tracks.md)
 - Count what the idle desktop does per second -- disk reads, file opens, syscalls, wakes -- and make every poll earn its place -- [details/tracks.md](details/tracks.md)
