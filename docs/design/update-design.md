@@ -78,6 +78,18 @@ size and hash and never mtime, for this reason. Carry the date in the
 manifest for a human to READ -- "built 2026-09-01 14:39" is genuinely
 useful -- and keep it out of the decision.
 
+**A DATE MAY SAY "NOT READ AGAIN", NEVER "CHANGED" (2026-12-17).**
+Reading every file's crc was most of a check -- ~18 s of ~19 under QEMU.
+`/var/lib/update/statcache` keeps each crc with the size, mtime and inode
+the file had when read, and a file whose three still match is not read
+again: git's index and rsync's quick check. The decision is still the
+crc; the mtime is only matched for EQUALITY, and the racy-git rule
+compares it with the cache file's own mtime, so a wrong clock costs
+reads, not a missed file. What it gives up is a file rewritten in place
+at the same size with its time set back -- `update --verify` and System
+Update's Verify all files read everything, as `rsync --checksum` and
+`sfc /scannow` do.
+
 **CRC32, NOT SHA-256, AND SAY WHY.** This decides whether to re-fetch a
 file the developer just built, not whether to trust one. crc32 is what
 the guest computes fastest and `(crc, size)` collides essentially never

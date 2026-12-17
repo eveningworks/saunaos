@@ -6,7 +6,7 @@
 
 ## Synopsis
 
-    update [-n] [-y] [-v...] [--from URL] [--go-back]
+    update [-n] [-y] [-v...] [--verify] [--from URL] [--go-back]
       or:  update --server [URL] | --channel [NAME] | --channels | --log
 
 ## Options
@@ -14,6 +14,9 @@
 - *(none)* -- check, show what is new, ask `Install the update? [Y/n]`,
   then download and install.
 - `-n`, `--check` -- check and list what differs; install nothing.
+- `--verify` -- read every file to compare it, instead of trusting the
+  stat cache (below) -- rsync's `--checksum`. Without `-n` it then
+  installs whatever differs, which repairs a damaged file.
 - `-y`, `--yes` -- install without asking. **Needed when there is no
   terminal to ask on** (a script, `remote.py exec`, output redirected to
   a file): `update` then refuses with `no terminal to ask -- add -y to
@@ -125,6 +128,18 @@ after an install.
 
 **Size and crc32, never dates.** A machine whose clock is wrong would
 otherwise refuse every update or take every one.
+
+**A file is read only when it may have changed.** Reading every file's
+crc is most of a check's time, so `/var/lib/update/statcache` keeps each
+compared file's crc with the size, modification time and inode it had
+when read -- git's index, rsync's quick check. A file whose three still
+match is not read again; one written within a second of the cache itself
+is read anyway (git's racy rule). A file's time is matched for equality,
+and the racy rule compares two of the filesystem's own times, so a wrong
+clock can only make a check read more. What it
+cannot see is a file rewritten in place at the same size with its time
+set back: `update --verify`, or System Update's **Verify all files**,
+reads everything. Deleting the file does the same once.
 
 **`/etc` and `/home` follow dpkg's conffile rule.** A file there that
 is absent is installed. One that a release CHANGED is replaced only

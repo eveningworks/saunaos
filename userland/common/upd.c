@@ -316,6 +316,118 @@ static char *read_whole(const char *path) {
     return b.p;
 }
 
+// ---- the stat cache --------------------------------------------------------
+//
+// GIT'S INDEX FOR THE CHECK: each file's crc as last read, with the size,
+// mtime and inode it had then. A file whose stat still matches is not read
+// again -- rsync's quick check -- so a check reads only what changed. It
+// misses a file rewritten in place to the same size with its mtime set
+// back; `update --verify` (UPD_CHECK_VERIFY) reads everything regardless.
+//
+// **THE RACY ENTRY**: a file written in the same clock tick as the cache
+// can change again without its mtime moving, so an entry whose mtime is
+// within a second of the cache file's own is never trusted -- git's
+// racy-git rule, judged by the filesystem's clock on both sides.
+struct sc_ent {
+    char *path;
+    uint64_t size, ino;
+    int64_t mtime_ns;
+    uint32_t crc;
+};
+struct statcache {
+    struct sc_ent *e;
+    int n, cap;
+    int64_t written_ns;   // the cache file's own mtime
+};
+
+static int64_t stat_mtime_ns(const struct stat *st) {
+    return (int64_t)st->st_mtim.tv_sec * 1000000000LL + st->st_mtim.tv_nsec;
+}
+
+static int sc_cmp(const void *a, const void *b) {
+    return strcmp(((const struct sc_ent *)a)->path, ((const struct sc_ent *)b)->path);
+}
+
+static void sc_free(struct statcache *c) {
+    for (int i = 0; i < c->n; i++) free(c->e[i].path);
+    free(c->e);
+    memset(c, 0, sizeof *c);
+}
+
+static int sc_add(struct statcache *c, const char *path, const struct stat *st, uint32_t crc) {
+    char *dup = strdup(path);
+    if (!dup || !UGROW(c->e, c->cap, c->n + 1)) { free(dup); return -1; }
+    c->e[c->n++] = (struct sc_ent){ dup, (uint64_t)st->st_size, (uint64_t)st->st_ino,
+                                    stat_mtime_ns(st), crc };
+    return 0;
+}
+
+// Lines: crc size mtime-ns inode path. A line that does not parse is
+// dropped, and its file is read.
+static void sc_load(struct statcache *c) {
+    memset(c, 0, sizeof *c);
+    struct stat cst;
+    if (stat(UPD_STATCACHE_PATH, &cst) != 0) return;
+    char *txt = read_whole(UPD_STATCACHE_PATH);
+    if (!txt) return;
+    c->written_ns = stat_mtime_ns(&cst);
+    char *save = 0;
+    for (char *l = strtok_r(txt, "\n", &save); l; l = strtok_r(0, "\n", &save)) {
+        unsigned crc;
+        unsigned long long size, ino;
+        long long mt;
+        int off = 0;
+        if (l[0] == '#' || sscanf(l, "%x %llu %lld %llu %n", &crc, &size, &mt, &ino, &off) != 4
+            || l[off] != '/')
+            continue;
+        struct stat st = { 0 };
+        st.st_size = (off_t)size;
+        st.st_ino = (ino_t)ino;
+        st.st_mtim.tv_sec = (time_t)(mt / 1000000000LL);
+        st.st_mtim.tv_nsec = (long)(mt % 1000000000LL);
+        if (sc_add(c, l + off, &st, crc) != 0) break;
+    }
+    free(txt);
+    qsort(c->e, (size_t)c->n, sizeof *c->e, sc_cmp);
+}
+
+// `path`'s crc: the cache's when `st` still matches an entry that is not
+// racy (and `verify` is off), else read. Either way it goes into `now`,
+// the cache this check writes. 0, or -1 when the file cannot be read.
+static int sc_crc(const struct statcache *was, struct statcache *now, const char *path,
+                  const struct stat *st, int verify, uint32_t *crc, struct upd_plan *p) {
+    struct sc_ent key = { .path = (char *)path };
+    const struct sc_ent *e = verify || !was->n ? 0
+        : bsearch(&key, was->e, (size_t)was->n, sizeof *was->e, sc_cmp);
+    if (e && e->size == (uint64_t)st->st_size && e->ino == (uint64_t)st->st_ino
+        && e->mtime_ns == stat_mtime_ns(st) && e->mtime_ns + 1000000000LL <= was->written_ns) {
+        *crc = e->crc;
+    } else {
+        if (file_crc(path, crc) != 0) return -1;
+        p->read_files++;
+    }
+    sc_add(now, path, st, *crc);   // out of memory: the next check reads it again
+    return 0;
+}
+
+// Written beside and renamed over, so a check cut short leaves the old one
+// whole. Not being able to write it costs the next check its speed only.
+static void sc_write(struct statcache *c, const struct upd_hooks *h) {
+    qsort(c->e, (size_t)c->n, sizeof *c->e, sc_cmp);
+    const char *tmp = UPD_STATCACHE_PATH ".tmp";
+    FILE *fp = fopen(tmp, "w");
+    int ok = fp && fprintf(fp, "# crc size mtime-ns inode path -- update's stat cache\n") > 0;
+    for (int i = 0; ok && i < c->n; i++)
+        ok = fprintf(fp, "%08x %llu %lld %llu %s\n", (unsigned)c->e[i].crc,
+                     (unsigned long long)c->e[i].size, (long long)c->e[i].mtime_ns,
+                     (unsigned long long)c->e[i].ino, c->e[i].path) > 0;
+    if (fp && fclose(fp) != 0) ok = 0;
+    if (!ok || rename(tmp, UPD_STATCACHE_PATH) != 0) {   // POSIX: replaces, atomically on TFS3
+        debug(h, "could not write %s -- the next check reads every file", UPD_STATCACHE_PATH);
+        unlink(tmp);
+    }
+}
+
 static int listed(const struct upd_plan *p, int n, const char *path) {
     for (int i = 0; i < n; i++) if (!strcmp(p->files[i].path, path)) return 1;
     return 0;
@@ -757,19 +869,48 @@ static void compare_kernel(struct upd_plan *p, const struct upd_hooks *h) {
     }
 }
 
-static int check_run(const char *base, struct upd_plan *p, const struct upd_hooks *h);
+static int check_run(const char *base, struct upd_plan *p, const struct upd_hooks *h, int flags);
 
 // The log stays open for upd_apply() after a check that succeeded.
-int upd_check(const char *base, struct upd_plan *p, const struct upd_hooks *h) {
+int upd_check_flags(const char *base, struct upd_plan *p, const struct upd_hooks *h, int flags) {
     if (lock_take(p, h) != 0) return -1;
-    int rc = check_run(base, p, h);
+    int rc = check_run(base, p, h, flags);
     if (rc != 0) log_close();
     lock_drop();
     return rc;
 }
 
-static int check_run(const char *base, struct upd_plan *p, const struct upd_hooks *h) {
+int upd_check(const char *base, struct upd_plan *p, const struct upd_hooks *h) {
+    return upd_check_flags(base, p, h, 0);
+}
+
+// One ordinary file against its manifest line. Its own frame, out of
+// check_run()'s: a `struct stat` there took that past ring 3's 2 KiB.
+__attribute__((noinline))
+static void compare_file(struct upd_plan *p, struct upd_file *f, const char *rec,
+                         const struct statcache *was, struct statcache *now,
+                         const struct upd_hooks *h) {
+    struct stat st;
+    int e = stat(f->path, &st) != 0 ? 0 : S_ISDIR(st.st_mode) ? 2 : 1;
+    uint64_t size = e ? (uint64_t)st.st_size : 0;
+    uint32_t crc;
+    if (e == 2) f->change = UPD_IGNORED;           // a directory where a file should be
+    else if (!e) f->change = (f->flags & UPD_F_NEW_ONLY) && conffile_removed(p, f, rec, h)
+                             ? UPD_SAME : UPD_NEW;
+    else if (f->flags & UPD_F_IF_MISSING) f->change = UPD_SAME;   // the machine's own now
+    else if (f->flags & UPD_F_NEW_ONLY) f->change = conffile_change(p, f, size, rec, h);
+    else if (size != f->size) f->change = UPD_CHANGED;
+    else if (sc_crc(was, now, f->path, &st, p->verified, &crc, p) != 0 || crc != f->crc)
+        f->change = UPD_CHANGED;
+    else f->change = UPD_SAME;
+    if (f->change == UPD_CHANGED || f->change == UPD_NEW)
+        debug(h, "%s: here %llu bytes, shipped %llu -> %s", f->path, (unsigned long long)size,
+              (unsigned long long)f->size, f->change == UPD_NEW ? "new" : "fetch");
+}
+
+static int check_run(const char *base, struct upd_plan *p, const struct upd_hooks *h, int flags) {
     memset(p, 0, sizeof *p);
+    p->verified = (flags & UPD_CHECK_VERIFY) != 0;
     snprintf(p->base, sizeof p->base, "%s", base);
     size_t bl = strlen(p->base);
     while (bl && p->base[bl - 1] == '/') p->base[--bl] = '\0';
@@ -828,28 +969,24 @@ static int check_run(const char *base, struct upd_plan *p, const struct upd_hook
     p->reboot_required = exists(UPDATE_REBOOT_REQUIRED_PATH, 0) == 1;
     compare_kernel(p, h);
     char *rec = read_whole(UPD_INSTALLED_PATH);
+    struct statcache was, now = { 0 };
+    sc_load(&was);
     for (int i = 0; i < p->count; i++) {
-        if (cancelled(h)) { free(rec); set_error(p, h, "cancelled"); return -1; }
+        if (cancelled(h)) {
+            free(rec);
+            sc_free(&was);
+            sc_free(&now);
+            set_error(p, h, "cancelled");
+            return -1;
+        }
+        p->compared = i + 1;
         struct upd_file *f = &p->files[i];
         if (f->flags & (UPD_F_KERNEL | UPD_F_KERNEL_GZ)) {
             // decided above
         } else if (f->flags & UPD_F_REMOVED_COMPONENT) {
             f->change = UPD_IGNORED;
         } else {
-            uint64_t size = 0;
-            int e = exists(f->path, &size);
-            uint32_t crc;
-            if (e == 2) f->change = UPD_IGNORED;           // a directory where a file should be
-            else if (!e) f->change = (f->flags & UPD_F_NEW_ONLY) && conffile_removed(p, f, rec, h)
-                                     ? UPD_SAME : UPD_NEW;
-            else if (f->flags & UPD_F_IF_MISSING) f->change = UPD_SAME;   // the machine's own now
-            else if (f->flags & UPD_F_NEW_ONLY) f->change = conffile_change(p, f, size, rec, h);
-            else if (size != f->size) f->change = UPD_CHANGED;
-            else if (file_crc(f->path, &crc) != 0 || crc != f->crc) f->change = UPD_CHANGED;
-            else f->change = UPD_SAME;
-            if (f->change == UPD_CHANGED || f->change == UPD_NEW)
-                debug(h, "%s: here %llu bytes, shipped %llu -> %s", f->path, (unsigned long long)size,
-                      (unsigned long long)f->size, f->change == UPD_NEW ? "new" : "fetch");
+            compare_file(p, f, rec, &was, &now, h);
         }
         if (f->change == UPD_CHANGED || f->change == UPD_NEW) {
             p->changed++;
@@ -858,7 +995,13 @@ static int check_run(const char *base, struct upd_plan *p, const struct upd_hook
         if ((i & 31) == 31) progress(h, p, -1);
     }
     free(rec);
-    say(h, "compared %d files: %d to fetch", p->count, p->changed);
+    debug(h, "read %d files, %d unchanged since the stat cache last read them", p->read_files,
+          now.n - p->read_files);
+    if (p->read_files || now.n != was.n) sc_write(&now, h);
+    sc_free(&was);
+    sc_free(&now);
+    say(h, "compared %d files%s: %d to fetch", p->count, p->verified ? ", every one read" : "",
+        p->changed);
     find_stale(p, h);
     // ALREADY AT THIS MANIFEST: it becomes the record, which is how a
     // machine with none (or an older one) gets its baseline.

@@ -30,7 +30,10 @@ WHAT IT CHECKS, and what a broken version would still pass:
     needed" tab comes first with it as the one stale program (a check of
     the process table that listed everything, or nothing, fails the
     count), and its Restart closes it and starts it again -- the log says
-    so and its window is back, now current.
+    so and its window is back, now current;
+  - Verify all files reads every file (update.log says so) and finds them
+    as installed, and the Check again after it trusts the stat cache --
+    so neither a plain check behind the button nor a flag that stuck passes.
 
 The server is tools/dev/update_server.py's handler in this process, on an
 ephemeral loopback port the guest reaches as 10.0.2.2: nothing leaves
@@ -64,7 +67,7 @@ TITLE = "System Update"
 # inode; the update's rename over it is what makes it stale.
 NOTEPAD = "/bin/wm/apps/notepad"
 DAMAGE = ("/bin/hello", "/install/kernel.bin", NOTEPAD)
-V_AVAILABLE, V_INSTALLED = 1, 4
+V_AVAILABLE, V_UPTODATE, V_INSTALLED = 1, 2, 4
 NOTES = 2, 2, 1       # visible notes, under-the-hood ones, and not-the-OS commits
                       # the fixture puts above the guest's build
 
@@ -253,6 +256,35 @@ def accent_fraction(im, rect):
         if b > r + 40 and b > 120:      # the accent blue, not white track or grey border
             filled += 1
     return filled / max(1, w - 2)
+
+
+def last_compared(dbg):
+    """The last run's "compared N files..." line, from the log file update
+    writes -- the engine's own account, not the window's."""
+    out = dbg.send("sh cat /var/log/update.log") or ""
+    return next((ln.strip() for ln in reversed(out.splitlines()) if "compared " in ln), "")
+
+
+def verify_then_check(dbg, seen):
+    """Verify all files reads every file; the Check again after it does not
+    -- a flag that stuck would make every later check a verify, and a
+    button that ran a plain check would pass the first half alone."""
+    for name, want_read in (("verify", True), ("check", False)):
+        b = dbg.widgets(TITLE).get(name)
+        if not check(f"the {name} button is there", b is not None and b["w"] > 0, f"{b}"):
+            return
+        n = len(views(dbg, seen))
+        dbg.click(b["screen"]["x"] + b["w"] // 2, b["screen"]["y"] + b["h"] // 2)
+        got = wait_view(dbg, seen, n + 1, timeout=180)
+        line = last_compared(dbg)
+        if want_read:
+            check("Verify all files reads every file and finds them as installed",
+                  got == (V_UPTODATE, 0) and any("verify started" in ln for ln in LINES)
+                  and "every one read: 0 to fetch" in line, f"view {got}: {line!r}")
+        else:
+            check("...and Check again after it trusts the stat cache again",
+                  got == (V_UPTODATE, 0) and "0 to fetch" in line and "every one read" not in line,
+                  f"view {got}: {line!r}")
 
 
 def main():
@@ -468,6 +500,7 @@ def main():
             after = text_rows(im, screen_rect(dbg.widgets(TITLE), "notes"))
             check("...and What's new still shows the notes", after > 2 * line_h,
                   f"{after} rows of ink")
+        verify_then_check(dbg, seen)
         if win:
             wz = next((x for x in dbg.windows() if x.get("title") == TITLE), None)
             if wz:

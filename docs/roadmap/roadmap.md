@@ -508,7 +508,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 ### A faster GUI suite
 **Needs:** nothing. 173 tools, ~7,100 tool-seconds, ~920 s on 8 guests (2026-12-08) -- bounded by the total, so less work, not more guests. The maintainer took all four (2026-12-08).
-**Status (2026-12-17; `suite:`):** last shipped: the saver test waits on its window's sync, not a buffer generation that could not move; hoversweep pauses after the last motion; `drag()` without its fixed 0.5 s. Next: System Update's check CRCs every installed file (~20 s a check, three in sysupdch; rsync's quick check would skip it); a settled screenshot's 0.15 s minimum.
+**Status (2026-12-17; `suite:`):** last shipped: System Update's check reads only files whose stat moved (`update:`), sysupdch 162 -> 106 s; before it the saver, hoversweep and `drag()` off fixed pauses (9228d6c2c). Next: a settled screenshot's 0.15 s minimum (~1,200 a run); devmgr's `settle(0.5)` waits for `devctl` work.
 
 - [ ] The fifteen slowest tools (~31 % of tool time) without their fixed waits -- `--sleep-profile` first
 - [ ] A quick tier of ~25 tools for every change, the full suite at a release and overnight -- Chromium's commit queue and CI

@@ -21,11 +21,12 @@
 #include "common/upd.h"
 #include "base/ubootrefresh.h"
 
-static int o_check, o_yes, o_verbose, o_go_back, o_server, o_channel, o_channels, o_log;
+static int o_check, o_verify, o_yes, o_verbose, o_go_back, o_server, o_channel, o_channels, o_log;
 static const char *o_from;
 
 static const struct uargs_opt OPTS[] = {
     { "check",    'n', 0,     "show what would change, install nothing", &o_check, 0 },
+    { "verify",   0,   0,     "read every file instead of trusting the stat cache", &o_verify, 0 },
     { "yes",      'y', 0,     "install without asking (needed with no terminal)", &o_yes, 0 },
     { "verbose",  'v', 0,     "say more: -v each decision, -vv each file, -vvv each request", &o_verbose, 0 },
     { "from",     0,   "URL", "use this channel's address for this run only", 0, &o_from },
@@ -39,7 +40,7 @@ static const struct uargs_opt OPTS[] = {
 
 static const struct uargs_prog PROG = {
     .name = "update",
-    .usage = "[-n] [-y] [-v...] [--from URL] [--go-back]\n"
+    .usage = "[-n] [-y] [-v...] [--verify] [--from URL] [--go-back]\n"
              "--server [URL] | --channel [NAME] | --channels | --log",
     .summary = "Bring this machine up to date from its update server: show what is new,\n"
                "ask, then download and install. The System Update window does the same.",
@@ -302,7 +303,7 @@ int main(int argc, char **argv) {
     }
 
     static struct upd_plan p;   // static: the ring-3 frame budget is 2 KiB
-    if (upd_check(server, &p, &h) != 0) {
+    if (upd_check_flags(server, &p, &h, o_verify ? UPD_CHECK_VERIFY : 0) != 0) {
         if (g.inline_open) printf("failed\n");
         upd_plan_free(&p);
         return 1;

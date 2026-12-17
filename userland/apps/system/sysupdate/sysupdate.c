@@ -73,7 +73,7 @@ enum { JOB_NONE, JOB_CHECK, JOB_APPLY, JOB_TEST, JOB_BOOT };
 enum {
     ID_CHANGE = 1, ID_SERVER_EDIT, ID_TEST, ID_SERVERS,
     ID_TABLE, ID_LOGVIEW, ID_TABS, ID_NOTES, ID_CHECK, ID_MAIN, ID_CHANNEL, ID_DIALOG,
-    ID_CHOICES, ID_BOOTBAR, ID_STALE,
+    ID_CHOICES, ID_BOOTBAR, ID_STALE, ID_VERIFY,
 };
 // What the two dialogs answer.
 enum { DLG_CANCEL = 1, DLG_USE, DLG_WAIT, DLG_BACK, DLG_BOOT };
@@ -97,6 +97,8 @@ static char g_url[UPD_URL_MAX + 32]; // the channel's own address, what was chec
 static char g_want[24];             // a channel to check before the setting is changed, or ""
 static int g_go_back;               // installing a build older than this machine's was agreed
 static int g_job;                   // JOB_*, set here, cleared here on EV_DONE
+static int g_verify_next;           // the next JOB_CHECK reads every file (Verify all files)
+static int g_verify_job;            // ...and the one running does: the worker reads it
 static volatile int g_cancel;
 static int g_job_rc;
 // Test's question and answer (JOB_TEST): the address as typed, and what it said.
@@ -129,7 +131,7 @@ static struct ubootrefresh_plan g_boot_plan;   // the worker reads it during JOB
 static int g_boot_rc;                          // JOB_BOOT's answer
 static int g_boot_done;                        // 1 written, -1 failed or refused, 0 neither yet
 static char g_chan_text[40];
-static struct uui_button g_change, g_check, g_main, g_chan_btn;
+static struct uui_button g_change, g_check, g_main, g_chan_btn, g_verify;
 static char g_main_label[48];
 static struct uui_dialog g_dlg;
 static struct uui_choicelist g_choices;
@@ -243,6 +245,7 @@ static struct uui_layout g_amount_row = {
     .count = sizeof g_amount_items / sizeof g_amount_items[0],
 };
 static struct uui_item g_button_items[] = {
+    { .ops = &uui_button_ops, .widget = &g_verify, .id = ID_VERIFY, .name = "verify" },
     { .ops = &uui_label_ops,  .widget = &g_spacer, .flags = UUI_FILL_W },
     { .ops = &uui_button_ops, .widget = &g_check, .id = ID_CHECK, .name = "check" },
     { .ops = &uui_button_ops, .widget = &g_main, .id = ID_MAIN, .name = "main" },
@@ -292,6 +295,7 @@ static struct uui_focusable g_focusables[] = {
     { &g_chan_btn, &uui_button_ops },
     { &g_change, &uui_button_ops },
     { &g_table, &uui_table_ops },
+    { &g_verify, &uui_button_ops },
     { &g_check, &uui_button_ops },
     { &g_main, &uui_button_ops },
 };
@@ -344,7 +348,7 @@ static void *worker(void *arg) {
             w_log(0, err);
             g_job_rc = -1;
         } else {
-            g_job_rc = upd_check(g_url, &g_plan, &HOOKS);
+            g_job_rc = upd_check_flags(g_url, &g_plan, &HOOKS, g_verify_job ? UPD_CHECK_VERIFY : 0);
         }
     } else {
         g_job_rc = upd_apply(&g_plan, &HOOKS);
@@ -363,13 +367,16 @@ static void start_job(struct uapp *a, int job) {
     if (job != JOB_BOOT) g_view = job == JOB_CHECK ? V_CHECKING : V_INSTALLING;
     if (job == JOB_APPLY) g_apply_start_ns = sys_monotonic_ns();
     if (job == JOB_CHECK) {
+        g_verify_job = g_verify_next;
+        g_verify_next = 0;
         g_row_count = 0;
         show_notes();   // the worker frees the plan the page points into
     }
     if (uapp_thread_start(a, NULL, worker, (void *)(long)job) != 0) {
         worker((void *)(long)job);   // no thread: the window freezes for it, but it still works
     }
-    ulogf("sysupdate: %s started\n", job == JOB_CHECK ? "check" : job == JOB_BOOT ? "boot loader" : "install");
+    ulogf("sysupdate: %s started\n", job == JOB_CHECK ? (g_verify_job ? "verify" : "check")
+                                     : job == JOB_BOOT ? "boot loader" : "install");
     refresh(a);
 }
 
@@ -624,7 +631,14 @@ static void refresh(struct uapp *a) {
 
     switch (g_view) {
     case V_CHECKING:
-        title = "Checking for updates";
+        if (g_verify_job && g_plan.count) {
+            title = "Verifying all files";
+            snprintf(g_detail_text, sizeof g_detail_text, "Reading every file: %d of %d",
+                     g_plan.compared, g_plan.count);
+            uui_progress_set(&g_bar, (int)((long long)g_plan.compared * 1000 / g_plan.count));
+            break;
+        }
+        title = g_verify_job ? "Verifying all files" : "Checking for updates";
         snprintf(g_detail_text, sizeof g_detail_text, "Comparing this machine with the server");
         uui_progress_set_busy(&g_bar);
         break;
@@ -637,8 +651,9 @@ static void refresh(struct uapp *a) {
         break;
     case V_UPTODATE:
         title = "Up to date";
-        snprintf(g_detail_text, sizeof g_detail_text, "All %d files match the server%s",
-                 g_plan.count - g_plan.removals, built);
+        snprintf(g_detail_text, sizeof g_detail_text, g_plan.verified
+                 ? "Verified all %d files: every one matches the server%s"
+                 : "All %d files match the server%s", g_plan.count - g_plan.removals, built);
         uui_progress_set(&g_bar, 1000);
         break;
     case V_INSTALLING:
@@ -749,6 +764,7 @@ static void refresh(struct uapp *a) {
 
     int busy = g_job != JOB_NONE;
     set_button(&g_check, "Check again", !busy);
+    set_button(&g_verify, "Verify all files", !busy);
     set_button(&g_change, "Change server...", !busy);
     set_button(&g_chan_btn, "Change channel...", !busy && g_chs.count > 0);
     if (g_boot_bar.action.label) set_button(&g_boot_bar.action, "Update boot loader...", !busy);
@@ -1199,6 +1215,9 @@ static void on_action(struct uapp *a, int code) {
     case ID_CHANNEL:     open_channels(a); break;
     case ID_TEST:        start_test(a); break;
     case ID_CHECK:       start_job(a, JOB_CHECK); break;
+    case ID_VERIFY:      // greyed while a job runs; a click already queued must not arm the next check
+        if (g_job == JOB_NONE) { g_verify_next = 1; start_job(a, JOB_CHECK); }
+        break;
     case ID_MAIN:
         if (g_job == JOB_BOOT) break;   // greyed; a click already queued lands here
         if (g_view == V_CHECKING || g_view == V_INSTALLING) g_cancel = 1;
@@ -1229,7 +1248,9 @@ static int on_user(struct uapp *a, int kind, int arg) {
     if (kind == EV_LOG) { drain_log(); return 1; }
     if (kind == EV_DONE) { drain_log(); job_done(a, arg); return 1; }
     if (kind == EV_PROGRESS) {
-        if (g_job == JOB_CHECK && g_plan.count && g_row_count == 0) {
+        if (g_job == JOB_CHECK && g_verify_job) {
+            refresh(a);
+        } else if (g_job == JOB_CHECK && g_plan.count && g_row_count == 0) {
             snprintf(g_detail_text, sizeof g_detail_text, "Comparing %d files", g_plan.count);
             uui_label_set_text(&g_detail, g_detail_text);
         }
@@ -1308,9 +1329,11 @@ int main(int argc, char **argv) {
     uui_button_init(&g_change, 0, 0, 0, 0, "Change server...", UUI_ROLE(control_bg), UUI_ROLE(text), ID_CHANGE);
     uui_button_init(&g_test, 0, 0, 0, 0, "Test", UUI_ROLE(control_bg), UUI_ROLE(text), ID_TEST);
     uui_button_init(&g_check, 0, 0, 0, 0, "Check again", UUI_ROLE(control_bg), UUI_ROLE(text), ID_CHECK);
+    uui_button_init(&g_verify, 0, 0, 0, 0, "Verify all files", UUI_ROLE(control_bg), UUI_ROLE(text),
+                    ID_VERIFY);
     uui_button_init(&g_main, 0, 0, 0, 0, "Restart now", UUI_ROLE(accent), UUI_ROLE(accent_text), ID_MAIN);
     g_change.outlined = g_test.outlined = 1;
-    g_check.outlined = 1;
+    g_check.outlined = g_verify.outlined = 1;
     uui_textbox_init(&g_edit, g_server);
     uui_label_init(&g_addr_key, "Address");
     uui_label_init(&g_recent_key, "Recent");

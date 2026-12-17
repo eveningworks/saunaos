@@ -958,7 +958,10 @@ SOFT RESTART -- every program restarts, the machine does not (`reboot
 kernel or a loaded driver. A program installed while it ran is listed
 under **Restart needed**, each with its own Restart: an app closes (asked,
 as its X button asks) and opens again, the desktop restarts on its own,
-and changed services restart with the programs.
+and changed services restart with the programs. A check reads only the
+files whose size, time or inode moved since it last read them -- about a
+second instead of 18 under QEMU -- and **Verify all files** (`update
+--verify`) reads every one, to find and repair a damaged file.
 
 **Software** adds and removes the system's OPTIONAL COMPONENTS --
 DOOM, the Web page engine (NetSurf) and the Web Browser, the compiler

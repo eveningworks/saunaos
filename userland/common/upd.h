@@ -38,6 +38,9 @@
 // directory: init loads every file in /etc/services.d, so a `.new`
 // beside a descriptor would start the service twice.
 #define UPD_NEW_DIR "/var/lib/update/new"
+// Each compared file's crc with the size, mtime and inode it had when
+// read: a check reads only files whose stat moved (upd.c, "the stat cache").
+#define UPD_STATCACHE_PATH "/var/lib/update/statcache"
 // ONE RUN AT A TIME: a write lock on this file (fcntl, apt's
 // lock-frontend), held for a check, an apply or an add. The GUI and the
 // CLI stage under the same .upd names.
@@ -134,6 +137,9 @@ struct upd_plan {
                                   // module changed, so a soft restart is not enough
     int      failed;
     char     error[160];          // why the whole run stopped, or ""
+    int      verified;            // the check read every file (UPD_CHECK_VERIFY)
+    int      compared;            // files the check has got to, of `count`
+    int      read_files;          // ...and of those, read rather than known by the stat cache
 };
 
 // How much a log line matters, for a front end that shows less than all
@@ -166,6 +172,10 @@ struct upd_hooks {
 // what differs. 0 on success -- including "nothing to do" -- or -1 with
 // p->error set. `p` must be zeroed or freed first.
 int upd_check(const char *base, struct upd_plan *p, const struct upd_hooks *h);
+// The same, with UPD_CHECK_* flags. UPD_CHECK_VERIFY reads every file
+// instead of trusting the stat cache -- rsync's --checksum, `sfc /scannow`.
+#define UPD_CHECK_VERIFY 0x1
+int upd_check_flags(const char *base, struct upd_plan *p, const struct upd_hooks *h, int flags);
 
 // Download, verify, and commit every CHANGED/NEW file. All of them are
 // fetched and verified BEFORE anything is committed, so a failed or
