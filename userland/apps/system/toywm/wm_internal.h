@@ -386,6 +386,11 @@ int  wm_damage_shrink_px(void);   // the inset to apply now, 0 when the lever is
 // for the same event); this only narrows WHERE the next repaint
 // touches, not WHETHER one happens. Defined in wm_render.c.
 void wm_damage_rect(int x, int y, int w, int h);
+// A window's whole title bar: the outline row at w->y, then the bar's
+// WM_TITLEBAR_H rows below it. Damaged as (y, WM_TITLEBAR_H) the bar's
+// last row was never repainted -- where the active title-bar tab joins
+// the window, so a tab switch left the old tab's join behind.
+void wm_damage_titlebar(const struct window *w);
 int  wm_damage_pending(void);   // damage recorded since the last frame
 
 // Window lifecycle -- defined in wm.c, used by wm_input.c (opening from

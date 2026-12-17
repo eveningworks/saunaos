@@ -466,7 +466,7 @@ void wm_handle_left_click(int mx, int my) {
                 bring_to_front(i);
                 w = windows[window_count - 1];
                 wm_client_send_tab(w, tab, WIN_TAB_SELECT);
-                wm_damage_rect(w->x, w->y, w->w, WM_TITLEBAR_H);
+                wm_damage_titlebar(w);
                 WM_REDRAW();
                 return;
             }
@@ -1747,7 +1747,7 @@ void wm_update_content_hover(int mx, int my, uint8_t buttons) {
 static void damage_title_buttons(int win) {
     if (win < 0 || win >= window_count) return;
     if (windows[win]->ntabs > 0) {   // a tab's hover lives anywhere along the bar
-        wm_damage_rect(windows[win]->x, windows[win]->y, windows[win]->w, WM_TITLEBAR_H);
+        wm_damage_titlebar(windows[win]);
         return;
     }
     struct btn_rects r = title_buttons(windows[win]);

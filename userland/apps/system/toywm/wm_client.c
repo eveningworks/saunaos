@@ -152,7 +152,7 @@ static void mark_not_responding(int pid) {
         struct window *w = windows[i];
         if (w->client_pid != pid || !wm_client_is_client_window(w) || w->not_responding) continue;
         w->not_responding = 1;
-        wm_damage_rect(w->x, w->y, w->w, WM_TITLEBAR_H);   // the title text changes
+        wm_damage_titlebar(w);   // the title text changes
         WM_REDRAW();
         wm_logf("wm: client pid %d is not responding: its input backlog is full\n", pid);
     }
@@ -1048,7 +1048,7 @@ static void on_window_title(int pid, uint32_t id, const char *title) {
     wm_window_set_title(windows[idx], title);
 
     // The title bar -- see on_window_present() on over-damaging.
-    wm_damage_rect(windows[idx]->x, windows[idx]->y, windows[idx]->w, WM_TITLEBAR_H);
+    wm_damage_titlebar(windows[idx]);
     // AND THE TASKBAR STRIP, because the button carries this title too
     // (wm_taskbar.c's make_label). Damaging only the title bar left the
     // button showing the placeholder "Client" until something unrelated
@@ -1573,7 +1573,7 @@ static void req_tabs(int from, struct wmchan_msg *m) {
     }
     w->ntabs = n;
     w->active_tab = m->b >= 0 && m->b < n ? m->b : 0;
-    wm_damage_rect(w->x, w->y, w->w, WM_TITLEBAR_H);
+    wm_damage_titlebar(w);
     WM_REDRAW();
 }
 
@@ -1587,7 +1587,7 @@ static void req_tab(int from, struct wmchan_msg *m) {
     wm_window_set_tab(w, m->a, t);
     text_part_done(w, t);
     w->tab_icon[m->a] = m->b;
-    wm_damage_rect(w->x, w->y, w->w, WM_TITLEBAR_H);
+    wm_damage_titlebar(w);
     WM_REDRAW();
 }
 
@@ -2663,7 +2663,7 @@ static void on_window_pong(int pid, uint32_t id, uint32_t serial) {
         // ask for a frame. A frame that also carries other damage is
         // limited to that damage, and the title text then changed
         // outside it -- damage_sweep.py caught it under a ghost.
-        wm_damage_rect(w->x, w->y, w->w, WM_TITLEBAR_H);
+        wm_damage_titlebar(w);
         WM_REDRAW();
     }
 }
@@ -2695,7 +2695,7 @@ int wm_client_check_liveness(void) {
 
         if (!w->not_responding) {
             w->not_responding = 1;
-            wm_damage_rect(w->x, w->y, w->w, WM_TITLEBAR_H); // the title text changes
+            wm_damage_titlebar(w); // the title text changes
             WM_REDRAW();
             wm_logf("wm: client pid %d is not responding\r\n", w->client_pid);
         }

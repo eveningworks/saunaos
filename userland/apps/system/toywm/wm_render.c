@@ -1881,6 +1881,10 @@ static int g_damage_shrink;
 void wm_damage_shrink(int n) { g_damage_shrink = n > 0 ? n : 0; }
 int  wm_damage_shrink_px(void) { return g_damage_shrink > 0 ? WM_DAMAGE_SHRINK_PX : 0; }
 
+void wm_damage_titlebar(const struct window *w) {
+    wm_damage_rect(w->x, w->y, w->w, 1 + WM_TITLEBAR_H);
+}
+
 void wm_damage_rect(int x, int y, int w, int h) {
     if (w <= 0 || h <= 0) return;
     int x1 = x + w, y1 = y + h;
