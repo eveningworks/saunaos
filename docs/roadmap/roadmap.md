@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 13 | 5 |
 | [Storage](#storage) | 95 | 87 |
-| [The GUI](#the-gui) | 257 | 401 |
+| [The GUI](#the-gui) | 262 | 401 |
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 56 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 49 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **689** | **1132** |
+| **Total** | **694** | **1132** |
 <!-- END at-a-glance -->
 
 
@@ -651,6 +651,25 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] `filemanager_test.py` (on demand) for the one bar -- its path-strip and folder-tree checks expect the old layout
 
 *3 done -- [roadmap-done.md](roadmap-done.md#file-manager-redesign)*
+
+### One bar in every app
+
+**Needs:** nothing. Picked 2026-12-18 from mockups (A, the ≡ menu -- KDE's hamburger shape, the one the File Manager has).
+
+**Status (2026-12-18; `onebar:`):** picked, nothing built. Next: the File Manager's bar as a `userland/libs/ui/` widget -- commands, then ≡ with what the bar does not show, the full menus under MORE, Options and Ctrl+M for the menu bar -- on Log Viewer, Image Viewer and Hex Viewer, looked at on the ASUS before the rest.
+
+- [ ] The one-bar widget in `userland/libs/ui/`, from the File Manager's bar; Ctrl+M shows the menu bar again
+- [ ] Log Viewer, Image Viewer and Hex Viewer on it
+- [ ] The rest: Disks, Device Manager, Boot Manager, Disk Mark, Config Editor, both players, Paint, Crash Reports, Theme Editor
+
+### Updates in Software
+
+**Needs:** nothing. Picked 2026-12-18 from mockups (C -- Discover's and GNOME Software's shape; Windows keeps Windows Update in Settings).
+
+**Status (2026-12-18; `software:`):** picked, nothing built. Next: an Updates page in Software -- a hero card (the version, its size, this machine's build, when checked; Files… and Install now), What's new as New/Improved/Fixed rows, server, channel and Verify all files as links under it -- and System Update as an app goes away.
+
+- [ ] Software's Updates page, with a count badge in its side list
+- [ ] The update notification and `sysupdate` callers open Software at Updates; the System Update app retires
 
 ### Desktop productivity apps
 **Needs:** Runtime + interop (allocator, file I/O), A layout engine for the GUI (layout) and Runtime font loading & text metrics (fonts).
