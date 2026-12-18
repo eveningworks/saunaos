@@ -441,7 +441,7 @@ CONTROLS = [
      ["appcmd"]),
     # Alt+F4 bound because a row says it.
     ("userland/libs/ui/uapp_cmd.c",
-     "    if (compositor_owns(&k)) return;",
+     "    if (compositor_owns(&k)) {\n        list_key(a, &k, code, label, menu);\n        return;\n    }",
      "    (void)compositor_owns;",
      ["appcmd"]),
     # A greyed submenu's row firing from its key.
@@ -463,6 +463,37 @@ CONTROLS = [
     ("userland/libs/ui/uapp_cmd.c",
      "buf[i] = text[i] == '-' && text[i + 1] ? '+' : text[i];",
      "buf[i] = text[i];",
+     ["appcmd"]),
+    # The standard commands (stage 1b). Help > Keyboard shortcuts delivered
+    # to the app instead of carried out.
+    ("userland/libs/ui/uapp_cmd.c",
+     "    case UUI_CMD_KEYS: uapp_std_keys(a); return 1;",
+     "",
+     ["appcmd"]),
+    # File > Exit swallowed instead of asking on_close.
+    ("userland/libs/ui/uapp_cmd.c",
+     "    case UUI_CMD_QUIT: uapp_close_asked(a, 0); return 1;",
+     "    case UUI_CMD_QUIT: return 1;",
+     ["appcmd"]),
+    # The shortcut list leaving out a key the compositor owns (Exit's Alt+F4).
+    ("userland/libs/ui/uapp_cmd.c",
+     "    if (compositor_owns(&k)) {\n        list_key(a, &k, code, label, menu);\n        return;\n    }",
+     "    if (compositor_owns(&k)) return;",
+     ["appcmd"]),
+    # A std= row without its standard key.
+    ("userland/libs/ui/uui_builder.c",
+     "            mi->accel = std->accel;",
+     "",
+     ["appcmd"]),
+    # F10 doing nothing while the bar is folded behind ≡.
+    ("userland/libs/ui/uapp_cmd.c",
+     "        uui_onebar_open(c->onebar, c->onebar_tb, UUI_CMD_MENU);\n        a->top.dirty = 1;\n        return 1;",
+     "        return 1;",
+     ["appcmd"]),
+    # std=about's row left as the bare "About".
+    ("userland/libs/ui/uui_builder.c",
+     "    if (!b->d.error[0]) name_about(b);",
+     "",
      ["appcmd"]),
 ]
 

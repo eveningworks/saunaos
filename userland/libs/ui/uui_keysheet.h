@@ -50,6 +50,10 @@ void uui_keysheet_draw(struct ugfx_surface *s, const struct uui_keysheet *k);
 
 // The width `keys` draws at -- for a caller laying a row out by hand.
 int uui_keysheet_keys_width(const char *keys);
+// `keys` as caps, its top-left at (x, y), on `bg` -- a table's
+// UUI_TCOL_KEYS cell. One cap's height, for the row around it:
+void uui_keysheet_draw_keys(struct ugfx_surface *s, const char *keys, int x, int y, uint32_t bg);
+int uui_keysheet_cap_h(void);
 
 extern const struct uui_widget_ops uui_keysheet_ops;
 

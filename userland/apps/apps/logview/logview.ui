@@ -47,7 +47,7 @@ menu #bar {
     menu "File" {
         item "Save shown lines as..." command=save accel="Ctrl+S"
         separator
-        item "Exit" command=exit accel="Alt+F4"
+        item std=quit
     }
     menu "Edit" {
         item "Copy line" command=copy accel="Ctrl+C"
@@ -72,5 +72,10 @@ menu #bar {
         separator
         item "First line" command=first accel="Home"
         item "Newest line" command=last accel="End"
+    }
+    // The toolkit's own: a list made from the accels above, and About.
+    menu "Help" {
+        item std=keys
+        item std=about
     }
 }

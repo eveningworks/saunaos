@@ -6,6 +6,7 @@
 #include "ui/ugfx.h"
 #include "ui/uui_button_group.h"
 #include "ui/uui_layout.h"
+#include "ui/uui_stdcmd.h"   // the UUI_CMD_* an on_command app switches on
 
 #ifdef __cplusplus
 extern "C" {
@@ -460,9 +461,20 @@ struct uapp_desc {
     //   in a .ui file) folds the first menu bar behind it, Ctrl+M shows it
     //   again, and the choice is kept in <app_id>.conf (ui/uui_onebar.h) --
     //   so it needs app_id. on_command never sees either reserved code.
+    // - THE STANDARD COMMANDS (ui/uui_stdcmd.h; a .ui row's `std=`): their
+    //   UUI_CMD_* come here like any code, but for three uapp carries out
+    //   and never delivers -- UUI_CMD_QUIT closes the window as Alt+F4
+    //   does (on_close asked); UUI_CMD_ABOUT opens the About window (the
+    //   Start-menu entry's name and icon, `about` or its Comment=, the
+    //   build from /etc/os-release); UUI_CMD_KEYS opens the shortcut list,
+    //   made from the accelerators above, so a key and its listing cannot
+    //   disagree. An app with its own About uses its own code.
     void (*on_command)(struct uapp *a, int code);
     // Each command's UUI_MI_* state, asked per draw and before a key fires.
     unsigned (*item_flags)(int code);
+    // The About window's one line (a .ui window's `about=`); NULL takes the
+    // Start-menu entry's Comment=.
+    const char *about;
 };
 
 // The ordinary path: open, run until closed, clean up. Returns the

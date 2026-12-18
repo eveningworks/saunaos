@@ -356,6 +356,7 @@ Private seams of a split module, not for apps: `ttf_internal.h`, `uimg_jpeg_int.
 | `uui_stackbar.h` | A STACKED BAR WITH A LEGEND: how one whole splits into parts, each a coloured segment and a legend row (swatch, label, value). |
 | `uui_stages.h` | A JOB'S STAGES AND HOW FAR IT HAS GOT: "Stage 2 of 3: ...", a bar, a count under it, and every stage listed -- done, running, or still to come -- each with a line of its own. |
 | `uui_statusbar.h` | uui_statusbar -- the strip along the bottom of an application window, as Windows (the common control, `msctls_statusbar32`) and KDE (KStatusBar / QStatusBar) both have it. |
+| `uui_stdcmd.h` | uui_stdcmd -- THE STANDARD COMMANDS: the twelve nearly every app has, each with ONE label, accelerator and icon across the desktop. |
 | `uui_steplist.h` | THE STEPS OF A BATCH, numbered, in the order they will run: what is queued (each with a Remove button), and while they run how far each has got -- done, running with a bar, failed, or not run. |
 | `uui_swatches.h` | uui_swatches -- A GRID OF COLOURS TO PICK FROM: a paint program's palette and its recent colours, Windows Paint's colour box and KolourPaint's. |
 | `uui_switch.h` | AN ON/OFF SWITCH -- a sliding knob in a capsule, with the state spelled beside it ("On"/"Off", Windows 11's shape; KDE and GNOME show the knob alone). |

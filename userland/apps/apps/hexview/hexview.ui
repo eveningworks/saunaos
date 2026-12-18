@@ -2,23 +2,25 @@
 // Read when the program starts -- edit this on the disk (/usr/share/ui/hexview.ui)
 // and reopen it. Which rows are ticked or greyed is the program's, asked
 // each time a menu draws; the language is docs/design/ui-files-design.md.
+// An accel= is the key itself; a std= row is the toolkit's standard
+// command, its label and key the same in every app.
 
 menu #bar {
     menu "File" {
-        item "Open..." command=open accel="Ctrl+O"
+        item std=open
         item "Save selection as..." command=save_sel
         separator
-        item "Exit" command=exit accel="Alt+F4"
+        item std=quit
     }
     menu "Edit" {
-        item "Copy" command=copy accel="Ctrl+C"
+        item std=copy
         item "Copy as hex" command=copy_hex
         item "Copy as text" command=copy_text
         item "Copy as C array" command=copy_c
         separator
-        item "Select all" command=select_all accel="Ctrl+A"
+        item std=select_all
         separator
-        item "Find..." command=find accel="Ctrl+F"
+        item std=find
         item "Find next" command=find_next accel="F3"
         item "Find previous" command=find_prev accel="Shift+F3"
     }
@@ -38,8 +40,8 @@ menu #bar {
         item "End of file" command=go_end accel="Ctrl+End"
     }
     menu "Help" {
-        item "Keyboard shortcuts" command=keys accel="F1"
-        item "About Hex Viewer" command=about
+        item std=keys
+        item std=about
     }
 }
 
@@ -50,5 +52,5 @@ menu #grid {
     separator
     item "Go to this offset as a value" command=goto_value accel="Ctrl+J"
     separator
-    item "Select all" command=select_all accel="Ctrl+A"
+    item std=select_all
 }

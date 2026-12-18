@@ -208,6 +208,10 @@ struct uui_table_column {
 // click on it -- or Enter on the selected row -- is the app's to act on
 // through uui_table_take_action(). Windows' "Play" in a list of sounds.
 #define UUI_TCOL_ACTION 0x04
+// KEYS, drawn as caps: the cell's text is ui/uui_keysheet.h's spelling,
+// "[Ctrl]+[S]", right-aligned. Give the table a row_h a cap fits in
+// (uui_keysheet_cap_h() and a little).
+#define UUI_TCOL_KEYS 0x08
 
 #define UUI_TABLE_COLS_FIXED  0 // neither (the default)
 #define UUI_TABLE_COLS_HEADER 1 // the dragged HEADER floats; cells move on the drop

@@ -9,6 +9,7 @@
 #include "ui/uui_ctxmenu.h" // the header's column chooser
 #include "ui/uapp.h"        // uapp_keyboard_mods(): Shift+wheel scrolls sideways
 #include "ui/uui_anim.h"    // the column glide: uui_anim_ms(), uui_anim_request()
+#include "ui/uui_keysheet.h" // UUI_TCOL_KEYS' caps
 #include "rt/sys.h"         // sys_monotonic_ns() -- the glide's clock
 #include "base/udclick.h"     // a divider's double click fits its column
 #include <stdio.h>
@@ -960,6 +961,13 @@ static void draw_cell(struct ugfx_surface *s, const struct uui_table *t,
         uui_control_frame(s, bx, by, bw, bh, UTHEME_BUTTON_BG, UTHEME_OUTLINE);
         int ix = bx + (bw - tw) / 2 > bx + 1 ? bx + (bw - tw) / 2 : bx + 1;
         ugfx_draw_string_clipped(s, ix, ry + (rh - ugfx_char_h()) / 2, bw - 2, buf, UTHEME_TEXT, UTHEME_BUTTON_BG);
+        return;
+    }
+    if (t->cols[col].flags & UUI_TCOL_KEYS) {
+        int kw = uui_keysheet_keys_width(buf), rh = uui_table_row_h(t);
+        int kx = cx + cw - UUI_TABLE_PAD_X - kw;
+        if (kx < tx) kx = tx;   // too narrow: the first keys show, never the action's text
+        uui_keysheet_draw_keys(s, buf, kx, ry + (rh - uui_keysheet_cap_h()) / 2, bg);
         return;
     }
     if (t->cols[col].align == UUI_TALIGN_RIGHT) {

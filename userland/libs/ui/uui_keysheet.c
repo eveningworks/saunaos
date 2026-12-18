@@ -93,6 +93,10 @@ static int walk(struct ugfx_surface *s, const char *keys, int x, int y, uint32_t
 }
 
 int uui_keysheet_keys_width(const char *keys) { return walk(0, keys, 0, 0, 0); }
+void uui_keysheet_draw_keys(struct ugfx_surface *s, const char *keys, int x, int y, uint32_t bg) {
+    walk(s, keys, x, y, bg);
+}
+int uui_keysheet_cap_h(void) { return cap_h(); }
 
 // The width one column needs: the widest action beside the widest keys
 // of the groups in it -- and a title, if that is wider.

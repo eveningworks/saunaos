@@ -9,14 +9,14 @@ extern "C" {
 // read one, walk them, or find the one that launches a given program.
 //
 // freedesktop's Desktop Entry format, read with uconf: `Name=`, `Exec=`,
-// `Icon=` and `Category=`, from `[Desktop Entry]` first and then the top
+// `Icon=`, `Category=` and `Comment=`, from `[Desktop Entry]` first and then the top
 // level (uopen.h, UOPEN_ENTRY_SECTION), so a .desktop copied off Linux
 // reads unchanged. `exec` is Exec='s FIRST WORD -- the program path, which
 // is what a process's exec path is compared with; any arguments are cut.
 
 #define UAPPENTRY_DIR "/usr/wm/applications"
 
-// The five strings are ONE allocation at the entry's own sizes: an entry
+// The six strings are ONE allocation at the entry's own sizes: an entry
 // read or found is the caller's to uappentry_free(); one handed to a
 // walk's `fn` is the walk's, freed when `fn` returns. A copy by value
 // SHARES it.
@@ -26,6 +26,7 @@ struct uappentry {
     char *exec;       // Exec='s first word; never empty in a returned entry
     char *icon;       // Icon=, or ""
     char *category;   // Category=, or ""
+    char *comment;    // Comment=, or "": the one line an About window says
 };
 void uappentry_free(struct uappentry *e);
 // A copy with its own allocation, for a walk's `fn` that keeps one.

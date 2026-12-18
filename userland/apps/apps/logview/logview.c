@@ -58,7 +58,7 @@ enum { ID_SOURCE = 1, ID_SHOW, ID_FROM, ID_SEARCH, ID_LIST };
 // Every command, by any route -- a menu row, a toolbar item, a button, a key.
 enum {
     CMD_FOLLOW = 100, CMD_COPY, CMD_COPY_ALL, CMD_SAVE, CMD_DETAILS, CMD_TIMELINE, CMD_FIND,
-    CMD_CLEAR, CMD_NEXT_ERR, CMD_PREV_ERR, CMD_FIRST, CMD_LAST, CMD_UNMUTE_ALL, CMD_EXIT,
+    CMD_CLEAR, CMD_NEXT_ERR, CMD_PREV_ERR, CMD_FIRST, CMD_LAST, CMD_UNMUTE_ALL,
     CMD_SHOW_ALL, CMD_SHOW_ERR, CMD_SHOW_WARN, CMD_AROUND, CMD_ONLY, CMD_MUTE,
 };
 
@@ -161,7 +161,7 @@ static const struct uui_builder_name NAMES[] = {
     { "source", ID_SOURCE }, { "show", ID_SHOW }, { "from", ID_FROM },
     { "search", ID_SEARCH }, { "log", ID_LIST }, { "around", CMD_AROUND }, { "only", CMD_ONLY }, { "mute", CMD_MUTE },
     { "copyline", CMD_COPY }, { "unmute", CMD_UNMUTE_ALL },
-    { "save", CMD_SAVE }, { "exit", CMD_EXIT }, { "copy", CMD_COPY }, { "copy_all", CMD_COPY_ALL },
+    { "save", CMD_SAVE }, { "copy", CMD_COPY }, { "copy_all", CMD_COPY_ALL },
     { "find", CMD_FIND }, { "clear", CMD_CLEAR }, { "unmute_all", CMD_UNMUTE_ALL },
     { "follow", CMD_FOLLOW }, { "details", CMD_DETAILS }, { "timeline", CMD_TIMELINE },
     { "show_all", CMD_SHOW_ALL }, { "show_err", CMD_SHOW_ERR }, { "show_warn", CMD_SHOW_WARN },
@@ -387,7 +387,6 @@ static void on_command(struct uapp *a, int code) {
     case CMD_SHOW_ALL: set_show(ULOG_SHOW_ALL); break;
     case CMD_SHOW_ERR: set_show(ULOG_SHOW_ERRORS); break;
     case CMD_SHOW_WARN: set_show(ULOG_SHOW_WARNINGS); break;
-    case CMD_EXIT:     uapp_request_close_pid(a, sys_getpid()); return;
     case CMD_AROUND:
         // THE SAME LINE, WITH EVERYTHING AROUND IT: every narrowing goes
         // but the mutes, which the reader chose to keep.

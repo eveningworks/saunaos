@@ -917,7 +917,9 @@ static void shipped(void) {
 }
 
 // Log Viewer's menus, against the bar its C declared until logview.ui:
-// every title, label, accel and code where it was.
+// every title, label, accel and code where it was -- and, since stage 1b
+// of app-commands-design.md, its std= rows: Exit, and Help's two, as the
+// builder fills them in.
 static void shipped_logview(void) {
     enum { SAVE = 1, EXIT, COPY, COPY_ALL, FIND, CLEAR, UNMUTE_ALL, FOLLOW, DETAILS, TIMELINE,
            SHOW_ALL, SHOW_ERR, SHOW_WARN, NEXT_ERR, PREV_ERR, FIRST, LAST, MENU_MORE };
@@ -929,7 +931,7 @@ static void shipped_logview(void) {
         { "menu_more", MENU_MORE },
     };
     static const struct uui_menu_item file[] = {
-        UUI_MENU("Save shown lines as...", SAVE, "Ctrl+S"), UUI_MENU_SEP, UUI_MENU("Exit", EXIT, "Alt+F4"),
+        UUI_MENU("Save shown lines as...", SAVE, "Ctrl+S"), UUI_MENU_SEP, UUI_MENU("Exit", UUI_CMD_QUIT, "Alt+F4"),
     };
     static const struct uui_menu_item edit[] = {
         UUI_MENU("Copy line", COPY, "Ctrl+C"), UUI_MENU("Copy shown lines", COPY_ALL, 0), UUI_MENU_SEP,
@@ -944,8 +946,12 @@ static void shipped_logview(void) {
         UUI_MENU("Next error", NEXT_ERR, "F8"), UUI_MENU("Previous error", PREV_ERR, "F7"), UUI_MENU_SEP,
         UUI_MENU("First line", FIRST, "Home"), UUI_MENU("Newest line", LAST, "End"),
     };
+    static const struct uui_menu_item help[] = {
+        UUI_MENU("Keyboard shortcuts", UUI_CMD_KEYS, "F1"), UUI_MENU("About Log Viewer", UUI_CMD_ABOUT, 0),
+    };
     static const struct uui_menu_item want[] = {
         UUI_SUBMENU("File", file), UUI_SUBMENU("Edit", edit), UUI_SUBMENU("View", view), UUI_SUBMENU("Go", go),
+        UUI_SUBMENU("Help", help),
     };
     static const struct uui_builder_name LVW[] = {
         { "menu", 101 }, { "toolbar", 102 }, { "source", 103 }, { "show", 104 }, { "from", 105 }, { "search", 106 },
@@ -968,11 +974,11 @@ static void shipped_logview(void) {
     int n = 0;
     const struct uui_menu_item *bar = uui_builder_menu(b, "bar", &n);
     const char *e = uui_builder_error(b);
-    utest_checkf(b && !e && n == 4, "/usr/share/ui/logview.ui builds its window, with every name the program asks "
-                 "for, and its four menus (%s)", e ? e : "ok");
-    if (e || n != 4) { uui_builder_free(b); return; }
+    utest_checkf(b && !e && n == 5, "/usr/share/ui/logview.ui builds its window, with every name the program asks "
+                 "for, and its five menus (%s)", e ? e : "ok");
+    if (e || n != 5) { uui_builder_free(b); return; }
     int same = 1;
-    for (int t = 0; t < 4; t++) {
+    for (int t = 0; t < 5; t++) {
         same &= !strcmp(bar[t].label, want[t].label) && bar[t].sub_count == want[t].sub_count;
         for (int i = 0; same && i < want[t].sub_count; i++) {
             const struct uui_menu_item *x = &bar[t].sub[i], *y = &want[t].sub[i];

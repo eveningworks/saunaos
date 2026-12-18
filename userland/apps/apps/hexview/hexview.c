@@ -43,7 +43,6 @@
 #include "ui/utheme.h"
 #include "ui/umonofont.h"
 #include "ui/uui_toolbar.h"
-#include "ui/uui_onebar.h"
 #include "ui/uui_statusbar.h"
 #include "ui/uui_tree.h"
 #include "ui/uui_hexview.h"
@@ -52,22 +51,22 @@
 #include "ui/uui_segmented.h"
 #include "ui/uui_filedialog.h"
 #include "ui/uui_nameask.h"
-#include "ui/uui_dialog.h"
-#include "ui/uui_keysheet.h"
 
 #define PATH_LEN 256
 
-enum { ID_MENU = 1, ID_TOOLBAR, ID_FINDMODE, ID_FIND, ID_TREE, ID_GRID, ID_INSPECT, ID_DIALOG };
+enum { ID_MENU = 1, ID_TOOLBAR, ID_FINDMODE, ID_FIND, ID_TREE, ID_GRID, ID_INSPECT };
 
 // ONE TABLE OF COMMAND IDS: the menus, the bar, the grid's right-click
-// menu and the keys all run these.
+// menu and the keys all run these, through on_command. Open, Copy, Select
+// all and Find are the toolkit's standard ones (UUI_CMD_*, hexview.ui's
+// std=); so are Exit, Keyboard shortcuts and About, which uapp carries out.
 enum {
-    CMD_OPEN = 1, CMD_SAVE_SEL, CMD_EXIT,
-    CMD_COPY, CMD_COPY_HEX, CMD_COPY_TEXT, CMD_COPY_C, CMD_SELECT_ALL,
-    CMD_FIND, CMD_FIND_NEXT, CMD_FIND_PREV,
+    CMD_SAVE_SEL = 1,
+    CMD_COPY_HEX, CMD_COPY_TEXT, CMD_COPY_C,
+    CMD_FIND_NEXT, CMD_FIND_PREV,
     CMD_GOTO, CMD_GOTO_VALUE, CMD_GO_START, CMD_GO_END,
     CMD_ROW16, CMD_ROW32, CMD_STRUCTURE, CMD_INSPECTOR, CMD_ENDIAN,
-    CMD_KEYS, CMD_ABOUT, CMD_READONLY, CMD_MENU,
+    CMD_READONLY,
 };
 
 enum { USER_FIND = 1 };
@@ -89,7 +88,6 @@ static struct uui_hexview g_grid;
 static struct uui_byteinspect g_insp;
 static struct uui_findbar g_find;
 static struct uui_segmented g_findmode;
-static struct uui_dialog g_dlg;
 static struct uui_nameask g_goto;
 static struct uui_filedialog g_fd;
 
@@ -558,75 +556,26 @@ static void goto_done(void *ctx, const char *text) {
     uapp_redraw(a);
 }
 
-// --- Help -------------------------------------------------------------------------------
-
-static const struct uui_keysheet_row KEYS_MOVE[] = {
-    { "Byte, row", "[Left] [Right] [Up] [Down]" },
-    { "A screenful", "[Page Up] [Page Down]" },
-    { "Start, end of the row", "[Home] [End]" },
-    { "Start, end of the file", "[Ctrl]+[Home] [Ctrl]+[End]" },
-    { "Select while moving", "hold [Shift]" },
-    { "Hex or text column", "[Tab]" },
-    { "Go to an offset", "[Ctrl]+[G]" },
-};
-static const struct uui_keysheet_row KEYS_DO[] = {
-    { "Find", "[Ctrl]+[F]" },
-    { "Next, previous match", "[F3] [Shift]+[F3]" },
-    { "Copy", "[Ctrl]+[C]" },
-    { "Select all", "[Ctrl]+[A]" },
-    { "Open", "[Ctrl]+[O]" },
-    { "Structure, Inspector", "[Ctrl]+[1] [Ctrl]+[2]" },
-    { "16, 32 bytes a row", "[Ctrl]+[3] [Ctrl]+[4]" },
-    { "Swap byte order", "[Ctrl]+[E]" },
-};
-static const struct uui_keysheet_group KEY_GROUPS[] = {
-    { "Moving", KEYS_MOVE, (int)(sizeof KEYS_MOVE / sizeof KEYS_MOVE[0]) },
-    { "Commands", KEYS_DO, (int)(sizeof KEYS_DO / sizeof KEYS_DO[0]) },
-};
-static struct uui_keysheet g_sheet;
-static struct uui_item g_sheet_item = { .ops = &uui_keysheet_ops, .widget = &g_sheet, .name = "keys" };
-
-static void show_dialog(struct uapp *a, int keys) {
-    static const struct uui_dialog_button close_btn[] = { { "Close", 1, UUI_DLG_PRIMARY } };
-    static const char *const about[] = {
-        "Shows any file's bytes, and what they are:",
-        "ELF programs, DOOM WADs, fonts, disks, FAT, QOI and BMP.",
-        "Read-only: nothing here changes the file.",
-    };
-    uui_menubar_close(&g_menu);
-    uui_dialog_set_bounds(&g_dlg, 0, 0, uapp_width(a), uapp_height(a));
-    if (keys) {
-        int w, h;
-        uui_keysheet_natural_size(&g_sheet, &w, &h);
-        uui_dialog_set_body(&g_dlg, &g_sheet_item, w, h);
-        uui_dialog_open(&g_dlg, "Keyboard shortcuts", 0, 0, close_btn, 1, 0, 1);
-    } else {
-        uui_dialog_set_body(&g_dlg, 0, 0, 0);
-        uui_dialog_open(&g_dlg, "About Hex Viewer", about, 3, close_btn, 1, 0, 1);
-    }
-}
-
 // --- menus and the command bar ------------------------------------------------------------
 
 // The menus are hexview.ui's; each command= word is one of these.
 static const struct uui_builder_name MENU_NAMES[] = {
-    { "open", CMD_OPEN }, { "save_sel", CMD_SAVE_SEL }, { "exit", CMD_EXIT }, { "copy", CMD_COPY },
+    { "save_sel", CMD_SAVE_SEL },
     { "copy_hex", CMD_COPY_HEX }, { "copy_text", CMD_COPY_TEXT }, { "copy_c", CMD_COPY_C },
-    { "select_all", CMD_SELECT_ALL }, { "find", CMD_FIND }, { "find_next", CMD_FIND_NEXT },
+    { "find_next", CMD_FIND_NEXT },
     { "find_prev", CMD_FIND_PREV }, { "row16", CMD_ROW16 }, { "row32", CMD_ROW32 }, { "structure", CMD_STRUCTURE },
     { "inspector", CMD_INSPECTOR }, { "endian", CMD_ENDIAN }, { "goto", CMD_GOTO },
-    { "goto_value", CMD_GOTO_VALUE }, { "go_start", CMD_GO_START }, { "go_end", CMD_GO_END }, { "keys", CMD_KEYS },
-    { "about", CMD_ABOUT },
+    { "goto_value", CMD_GOTO_VALUE }, { "go_start", CMD_GO_START }, { "go_end", CMD_GO_END },
 };
 
 // The grid's right-click rows: the same commands.
 
 // COLOURED BY WHAT EACH DOES: moving about, looking, copying.
 static const struct uui_toolbar_item tb_items[] = {
-    { "tb-open",   "Open a file (Ctrl+O)",           CMD_OPEN,      0, 0, "Ctrl+O", UTHEME_ACT_NAV },
+    { "tb-open",   "Open a file (Ctrl+O)",           UUI_CMD_OPEN,      0, 0, "Ctrl+O", UTHEME_ACT_NAV },
     UUI_TOOLBAR_SEP,
     { "tb-goto",   "Go to an offset (Ctrl+G)",       CMD_GOTO,      0, 0, "Ctrl+G", UTHEME_ACT_NAV },
-    { "tb-find",   "Find bytes or text (Ctrl+F)",    CMD_FIND,      0, 0, "Ctrl+F", UTHEME_ACT_VIEW },
+    { "tb-find",   "Find bytes or text (Ctrl+F)",    UUI_CMD_FIND,      0, 0, "Ctrl+F", UTHEME_ACT_VIEW },
     UUI_TOOLBAR_SEP,
     { "tb-copy",   "Copy the selection as hex",      CMD_COPY_HEX,  "Copy as hex", 0, 0, UTHEME_ACT_EDIT },
     UUI_TOOLBAR_SEP,
@@ -636,19 +585,28 @@ static const struct uui_toolbar_item tb_items[] = {
     { "tb-tree",   "Structure (Ctrl+1)",             CMD_STRUCTURE, 0, 0, "Ctrl+1", UTHEME_ACT_ARRANGE },
     { "tb-details", "Inspector (Ctrl+2)",            CMD_INSPECTOR, 0, 0, "Ctrl+2", UTHEME_ACT_ARRANGE },
     { 0,           0,                                CMD_READONLY,  "Read-only", UUI_TB_END | UUI_TB_TEXT, 0, 0 },
-    // One bar: the menus fold behind it (ui/uui_onebar.h); Ctrl+M shows the menu bar.
-    { "tb-menu",   "Menu",                           CMD_MENU,      0, 0, 0, 0 },
+    // One bar: the menus fold behind it (uapp does it); Ctrl+M shows the menu bar.
+    { "tb-menu",   "Menu",                           UUI_CMD_MENU,  0, 0, 0, 0 },
 };
+
+// The Find field has the keys: Edit > Copy and Select all then act on it,
+// as Windows' Edit menu acts on the focused field -- it is no focus-ring
+// widget, so its Ctrl+C would otherwise go to the bytes.
+static int field_has_keys(void) { return g_find_open && g_find.field.active; }
 
 // ONE STATE SOURCE for the menu's ticks and greying and the bar's latches.
 static unsigned item_flags(int code) {
     uint64_t lo, len, o;
     int sel = g_open && uui_hexview_selection(&g_grid, &lo, &len);
     switch (code) {
-    case CMD_SAVE_SEL: return sel ? 0 : UUI_MI_DISABLED;
-    case CMD_COPY: case CMD_COPY_HEX: case CMD_COPY_TEXT: case CMD_COPY_C:
+    case UUI_CMD_COPY: case UUI_CMD_SELECT_ALL:
+        if (field_has_keys()) return 0;
+        if (code == UUI_CMD_SELECT_ALL) return g_open && g_file.size ? 0 : UUI_MI_DISABLED;
         return sel ? 0 : UUI_MI_DISABLED;
-    case CMD_SELECT_ALL: case CMD_FIND: case CMD_GOTO: case CMD_GO_START: case CMD_GO_END:
+    case CMD_SAVE_SEL: return sel ? 0 : UUI_MI_DISABLED;
+    case CMD_COPY_HEX: case CMD_COPY_TEXT: case CMD_COPY_C:
+        return sel ? 0 : UUI_MI_DISABLED;
+    case UUI_CMD_FIND: case CMD_GOTO: case CMD_GO_START: case CMD_GO_END:
         return g_open && g_file.size ? 0 : UUI_MI_DISABLED;
     case CMD_FIND_NEXT: case CMD_FIND_PREV: return g_nhits ? 0 : UUI_MI_DISABLED;
     case CMD_GOTO_VALUE: return uui_byteinspect_offset(&g_insp, &o) ? 0 : UUI_MI_DISABLED;
@@ -664,7 +622,7 @@ static unsigned item_flags(int code) {
 static const char *why(int code) {
     switch (code) {
     case CMD_COPY_HEX: return g_open ? "Select some bytes first" : "Open a file first";
-    case CMD_GOTO: case CMD_FIND: return "Open a file first";
+    case CMD_GOTO: case UUI_CMD_FIND: return "Open a file first";
     default: return 0;
     }
 }
@@ -677,7 +635,6 @@ static struct uui_item g_widgets[] = {
     { .ops = &uui_tree_ops,        .widget = &g_tree,     .id = ID_TREE,     .name = "structure" },
     { .ops = &uui_hexview_ops,     .widget = &g_grid,     .id = ID_GRID,     .name = "grid" },
     { .ops = &uui_byteinspect_ops, .widget = &g_insp,     .id = ID_INSPECT,  .name = "inspector" },
-    { .ops = &uui_dialog_ops,      .widget = &g_dlg,      .id = ID_DIALOG,   .name = "dialog" },
 };
 #define W_FINDMODE 2
 #define W_FIND 3
@@ -697,9 +654,7 @@ static void layout_all(int cw, int ch) {
         uui_findbar_natural_size(&g_find, &fw, &fh);
     }
     uui_menubar_set_geometry(&g_menu, 0, 0, cw, mb);
-    uui_menubar_set_bounds(&g_menu, 0, 0, cw, ch);
     uui_toolbar_ops.set_geometry(&g_tb, 0, mb, cw, tb);
-    uui_toolbar_set_bounds(&g_tb, 0, 0, cw, ch);
     if (g_find_open) {
         int sw, sh;
         uui_segmented_natural_size(&g_findmode, &sw, &sh);
@@ -726,7 +681,6 @@ static void layout_all(int cw, int ch) {
     g_widgets[W_TREE].hidden = !g_show_struct;
     g_widgets[W_INSPECT].hidden = !g_show_insp;
     g_widgets[W_FIND].hidden = g_widgets[W_FINDMODE].hidden = !g_find_open;
-    uui_dialog_set_bounds(&g_dlg, 0, 0, cw, ch);
 }
 
 static void fmt_count(char *out, size_t cap, uint64_t n, const char *unit) {
@@ -830,26 +784,32 @@ static void open_find(struct uapp *a) {
     layout_all(uapp_width(a), uapp_height(a));
 }
 
+// Every command, from any route: uapp's on_command, and the grid's and the
+// inspector's own buttons, which are this app's to pass on.
 static void do_command(struct uapp *a, int code) {
     uint64_t o;
     if (item_flags(code) & UUI_MI_DISABLED) return;
-    if (uui_onebar_command(&g_menu, "hexview", code)) { uapp_redraw(a); return; }
-    if (code == CMD_MENU) { uui_onebar_open(&g_menu, &g_tb, CMD_MENU); uapp_redraw(a); return; }
-    // dispatch-ok: THE SET IS THE APP'S OWN CMD_* LIST, which the menus,
-    // the command bar, the grid's menu and the key table all name.
+    // dispatch-ok: THE SET IS THE APP'S OWN CMD_* LIST, which hexview.ui's
+    // rows, the command bar and the grid's menu all name.
     switch (code) {
-    case CMD_OPEN: open_dialog(a); return;
+    case UUI_CMD_OPEN: open_dialog(a); return;
     case CMD_SAVE_SEL: save_dialog(a); return;
-    case CMD_EXIT: uapp_quit(a, 0); return;
-    case CMD_COPY: copy_as(g_grid.text_col ? CMD_COPY_TEXT : CMD_COPY_HEX); break;
+    case UUI_CMD_COPY:
+        if (field_has_keys()) uui_findbar_key(&g_find, 0x03, KEY_MOD_CTRL);
+        else copy_as(g_grid.text_col ? CMD_COPY_TEXT : CMD_COPY_HEX);
+        break;
     case CMD_COPY_HEX: case CMD_COPY_TEXT: case CMD_COPY_C: copy_as(code); break;
-    case CMD_SELECT_ALL:
+    case UUI_CMD_SELECT_ALL:
+        if (field_has_keys()) {
+            uui_findbar_key(&g_find, 0x01, KEY_MOD_CTRL);
+            break;
+        }
         g_grid.anchor = 0;
         g_grid.cursor = g_file.size - 1;
         g_grid.has_sel = 1;
         g_grid.changed = 1;
         break;
-    case CMD_FIND: open_find(a); break;
+    case UUI_CMD_FIND: open_find(a); break;
     case CMD_FIND_NEXT: find_step(+1); break;
     case CMD_FIND_PREV: find_step(-1); break;
     case CMD_GOTO:
@@ -880,27 +840,13 @@ static void do_command(struct uapp *a, int code) {
     case CMD_STRUCTURE: g_show_struct = !g_show_struct; ulogf("hexview: structure %s\n", g_show_struct ? "on" : "off"); break;
     case CMD_INSPECTOR: g_show_insp = !g_show_insp; ulogf("hexview: inspector %s\n", g_show_insp ? "on" : "off"); break;
     case CMD_ENDIAN: g_insp.big_endian = !g_insp.big_endian; break;
-    case CMD_KEYS: show_dialog(a, 1); break;
-    case CMD_ABOUT: show_dialog(a, 0); break;
     default: return;
     }
     uapp_redraw(a);
 }
 
-static void on_action(struct uapp *a, int code) { do_command(a, code); }
-
 static void on_widget(struct uapp *a, int id, int reason) {
     switch (id) {
-    case ID_MENU: {
-        int code = uui_menubar_take_code(&g_menu);
-        if (code > 0) do_command(a, code);
-        break;
-    }
-    case ID_TOOLBAR: {
-        int code = uui_toolbar_take_code(&g_tb);
-        if (code > 0) do_command(a, code);
-        break;
-    }
     case ID_GRID: {
         // A click in the grid takes the keys back from the find field.
         if (reason == UUI_REASON_PRESS || reason == UUI_REASON_RELEASE) {
@@ -949,54 +895,20 @@ static void on_widget(struct uapp *a, int id, int reason) {
         default: break;
         }
         break;
-    case ID_DIALOG:
-        uui_dialog_take_code(&g_dlg);
-        break;
     default: break;
     }
     uapp_redraw(a);
 }
 
-// THE KEYS ARE A TABLE of command ids -- the ones the menu and the bar run.
-// A Ctrl+letter arrives as its control code WITH KEY_MOD_CTRL (Ctrl+O is
-// 0x0F), so `mods` is matched exactly: Ctrl+J (0x0A) is not Enter.
-#define C KEY_MOD_CTRL
-static const struct { int key; unsigned mods; int cmd; } KEYS[] = {
-    { 0x0F, C, CMD_OPEN },          { 0x03, C, CMD_COPY },        { 0x01, C, CMD_SELECT_ALL },
-    { 0x06, C, CMD_FIND },          { KEY_F3, 0, CMD_FIND_NEXT }, { KEY_F3, KEY_MOD_SHIFT, CMD_FIND_PREV },
-    { 0x07, C, CMD_GOTO },          { 0x0A, C, CMD_GOTO_VALUE },  { 0x05, C, CMD_ENDIAN },
-    { '1', C, CMD_STRUCTURE },      { '2', C, CMD_INSPECTOR },
-    { '3', C, CMD_ROW16 },          { '4', C, CMD_ROW32 },
-    { KEY_F1, 0, CMD_KEYS },
-};
-#undef C
-
+// THE KEYS ARE hexview.ui's accel= rows, bound by uapp before this hears
+// anything; what is left is the Find field's and the grid's.
 static void on_key(struct uapp *a, int key, unsigned mods) {
-    int code;
-    if (uui_dialog_is_open(&g_dlg)) {
-        uui_dialog_key(&g_dlg, key);
-        uui_dialog_take_code(&g_dlg);
-        uapp_redraw(a);
-        return;
-    }
-    if (uui_menubar_key(&g_menu, key, &code)) {
-        if (code > 0) do_command(a, code);
-        uapp_redraw(a);
-        return;
-    }
-    if (uui_onebar_key(&g_menu, "hexview", key, mods)) { uapp_redraw(a); return; }
-    // The find field has the keys while it is active -- typing, its own
-    // Ctrl+C, Enter, Esc -- all but Find's next and previous and Help.
-    if (g_find_open && g_find.field.active && key != KEY_F3 && key != KEY_F1 &&
-        uui_findbar_key(&g_find, key, mods)) {
+    // The find field has the keys while it is active -- typing, Enter, Esc;
+    // its Ctrl+C and Ctrl+A come through Edit's rows (field_has_keys()).
+    if (field_has_keys() && uui_findbar_key(&g_find, key, mods)) {
         on_widget(a, ID_FIND, UUI_REASON_KEY);
         return;
     }
-    for (unsigned k = 0; k < sizeof KEYS / sizeof KEYS[0]; k++)
-        if (KEYS[k].key == key && KEYS[k].mods == (mods & (KEY_MOD_SHIFT | KEY_MOD_CTRL))) {
-            do_command(a, KEYS[k].cmd);
-            return;
-        }
     if (uui_key_is_shortcut(key, mods)) return;
     if (g_open && uui_hexview_key(&g_grid, key, mods)) {
         g_tree_pick = -1;
@@ -1007,11 +919,6 @@ static void on_key(struct uapp *a, int key, unsigned mods) {
 static int on_user(struct uapp *a, int a0, int a1) {
     if (a0 == USER_FIND) { find_done(a, a1); return 1; }
     return 0;
-}
-
-static int on_tick(struct uapp *a) {
-    (void)a;
-    return uui_toolbar_tick(&g_tb);
 }
 
 static int on_close(struct uapp *a) {
@@ -1073,10 +980,7 @@ int main(int argc, char **argv) {
     const struct uui_menu_item *grid_rows = uui_builder_menu(menus, "grid", &grid_count);
     if (uui_builder_error(menus)) return uui_builder_run_error(menus);
     uui_menubar_init(&g_menu, bar_rows, bar_count);
-    g_menu.item_flags = item_flags;
-    uui_onebar_load(&g_menu, "hexview");
     uui_toolbar_init(&g_tb, tb_items, (int)(sizeof tb_items / sizeof tb_items[0]));
-    g_tb.item_flags = item_flags;
     g_tb.why = why;
     g_tb.accent_latch = 1;
     g_tb.overflow = 1;
@@ -1102,8 +1006,6 @@ int main(int argc, char **argv) {
     g_find.field.placeholder = "Find bytes: C0 2B";
     static const char *const MODES[] = { "Hex", "Text" };
     uui_segmented_init(&g_findmode, MODES, 2, 0);
-    uui_dialog_init(&g_dlg);
-    uui_keysheet_init(&g_sheet, KEY_GROUPS, (int)(sizeof KEY_GROUPS / sizeof KEY_GROUPS[0]), 2);
 
     if (file) {
         char abs[PATH_LEN];
@@ -1126,7 +1028,6 @@ int main(int argc, char **argv) {
         .flags        = UAPP_RESIZABLE,
         .min_w        = 560,
         .min_h        = 360,
-        .tick_ms      = 250,
         .widgets      = g_widgets,
         .widget_count = (int)(sizeof g_widgets / sizeof g_widgets[0]),
         .on_size      = on_size,
@@ -1134,9 +1035,9 @@ int main(int argc, char **argv) {
         .on_draw      = on_draw,
         .on_draw_over = on_draw_over,
         .on_widget    = on_widget,
-        .on_action    = on_action,
+        .on_command   = do_command,
+        .item_flags   = item_flags,
         .on_key       = on_key,
-        .on_tick      = on_tick,
         .on_user      = on_user,
         .on_close     = on_close,
     };

@@ -116,6 +116,7 @@ so it is never arranged with the rest.
 | `focus="a b c"` | the order Tab moves through, by name |
 | `autofocus` | start with the first one in `focus=` already selected |
 | `app-id=word` | the name the desktop remembers its size under |
+| `about="..."` | the one line its About window says (else its Start-menu entry's description) |
 
 ## Arranging things
 
@@ -221,7 +222,8 @@ Some notes:
   `nav`, `view`, `create`, `edit`, `danger`, `arrange` or `media`.
   `menu` adds a small arrow, and `end` moves it and everything after it
   to the right end. `command=menu` is the toolkit's own: the ≡ button
-  the menu bar folds behind (Log Viewer's). A `separator` line draws a divider. **Any other
+  the menu bar folds behind (Log Viewer's). `std=open` and the other
+  standard commands (see Menus) bring their own icon, tip and key. A `separator` line draws a divider. **Any other
   line in a toolbar is a control the toolbar holds** -- Disk Mark's
   `dropdown #size` between Stop and Copy. The toolbar places it, a
   little apart from the buttons and centred on them, and narrows it when
@@ -262,11 +264,15 @@ menu #bar {
     menu "File" {
         item "Save shown lines as..." command=save accel="Ctrl+S"
         separator
-        item "Exit" command=exit accel="Alt+F4"
+        item std=quit
     }
     menu "Go" {
         item "Next error" command=next_err accel="F8"
         item "Previous error" command=prev_err accel="F7"
+    }
+    menu "Help" {
+        item std=keys
+        item std=about
     }
 }
 ```
@@ -277,7 +283,7 @@ program knows.
 
 | Line | Its text in quotes | Its settings |
 |---|---|---|
-| `item` | the row's label (needed) | `command=word` (needed), `accel="Ctrl+S"`, `icon=`, `role=`, `strip` |
+| `item` | the row's label (needed, but for `std=`) | `command=word` or `std=word` (one is needed), `accel="Ctrl+S"`, `icon=`, `role=`, `strip` |
 | `separator` | -- | -- |
 | `menu` | the submenu's title (needed) | `command=word`, `icon=`, `role=` |
 
@@ -287,6 +293,19 @@ program knows.
   `Ctrl+S`, `Shift+F3`, `F8` or `Del`. Alt+F4 and Super keys belong to
   the desktop and are only shown. In an older program it is only a
   label, and the program handles the key itself.
+- **`std=` is a STANDARD COMMAND**, the same in every program: `quit`
+  (Exit, Alt+F4), `about`, `keys` (Keyboard shortcuts, F1), `copy`
+  (Ctrl+C), `select_all` (Ctrl+A), `find` (Find..., Ctrl+F), `options`
+  (Options...), `open` (Open..., Ctrl+O), `save` (Ctrl+S), `save_as`
+  (Save as..., Ctrl+Shift+S), `undo` (Ctrl+Z) and `redo` (Ctrl+Y). The
+  row takes its label and key from the word -- write your own text in
+  quotes to relabel it ("Copy line"), but never an `accel=` or a
+  `command=` beside it. Three the desktop does itself: `quit` closes the
+  window as Alt+F4 does, `about` opens the program's About window (its
+  name and icon from its Start-menu entry, the window's `about="..."`
+  line or the entry's description, and the build), and `keys` opens a
+  list of every shortcut the menus give, with a filter. On a toolbar
+  item, `std=` brings the icon and the tip too.
 - **Ticks and greying are the program's.** Whether "Follow new lines" is
   ticked or "Copy line" greyed changes as you work, so the file has no
   setting for it; the program answers each time the menu opens, by the

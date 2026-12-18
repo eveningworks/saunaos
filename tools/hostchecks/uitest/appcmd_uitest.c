@@ -4,6 +4,10 @@
 // (tools/lib/uitest/uitest_app.h), each route driven and the code that
 // reached on_command read back.
 //
+// Stage 1b's standard commands too (ui/uui_stdcmd.h): a .ui file's std=
+// rows as the builder fills them in, and File > Exit, Help > Keyboard
+// shortcuts and Help > About carried out by uapp, never delivered.
+//
 // THE APP IS IN THIS FILE: it defines uitest_app_main itself, so no
 // `uitest-app:` line, and the test reads its widgets' rects straight from
 // the structs (one process, the app parked while the test runs).
@@ -19,11 +23,12 @@
 #include "ui/uui_dropdown.h"
 #include "ui/uui_layout.h"
 #include "ui/uui_focus.h"
+#include "ui/uui_builder.h"
 #include "ui/utheme.h"
 #include "base/ulog.h"
 #include "keyboard.h"
 
-enum { CMD_SAVE = 10, CMD_EXIT, CMD_COPY, CMD_GONE, CMD_NEXT, CMD_FIND, CMD_ACT, CMD_DEL, CMD_RECENT, CMD_ONE };
+enum { CMD_SAVE = 10, CMD_COPY, CMD_GONE, CMD_NEXT, CMD_FIND, CMD_ACT, CMD_DEL, CMD_RECENT, CMD_ONE };
 
 static const struct uui_menu_item RECENT_M[] = {
     UUI_MENU("notes.txt", CMD_ONE, "Ctrl+1"),   // enabled itself, in a greyed branch
@@ -32,7 +37,11 @@ static const struct uui_menu_item FILE_M[] = {
     UUI_MENU("Save", CMD_SAVE, "Ctrl+S"),
     UUI_SUBMENU_CODE("Recent", RECENT_M, CMD_RECENT),   // always DISABLED
     UUI_MENU_SEP,
-    UUI_MENU("Exit", CMD_EXIT, "Alt+F4"),
+    UUI_MENU("Exit", UUI_CMD_QUIT, "Alt+F4"),   // std=quit, as the builder makes it
+};
+static const struct uui_menu_item HELP_M[] = {
+    UUI_MENU("Keyboard shortcuts", UUI_CMD_KEYS, "F1"),
+    UUI_MENU("About Commands", UUI_CMD_ABOUT, 0),
 };
 static const struct uui_menu_item EDIT_M[] = {
     UUI_MENU("Copy", CMD_COPY, "Ctrl-C"),   // the older C menus' dash
@@ -43,6 +52,7 @@ static const struct uui_menu_item EDIT_M[] = {
 static const struct uui_menu_item BAR[] = {
     UUI_SUBMENU("File", FILE_M),
     UUI_SUBMENU("Edit", EDIT_M),
+    UUI_SUBMENU("Help", HELP_M),
 };
 static const struct uui_toolbar_item TB[] = {
     { "tb-save", "Save", CMD_SAVE, 0, 0, 0, 0 },
@@ -71,11 +81,19 @@ static void on_key(struct uapp *a, int key, unsigned mods) {
     ulogf("appcmd: key %d mods %u\n", key, mods);
 }
 
+// Refused the first time, so the test goes on: what File > Exit must reach.
+static int on_close(struct uapp *a) {
+    static int asked;
+    (void)a;
+    ulog("appcmd: on_close\n");
+    return asked++ > 0;
+}
+
 static unsigned item_flags(int code) { return code == CMD_GONE || code == CMD_RECENT ? UUI_MI_DISABLED : 0; }
 
 int uitest_app_main(int argc, char **argv) {
     (void)argc; (void)argv;
-    uui_menubar_init(&g_menu, BAR, 2);
+    uui_menubar_init(&g_menu, BAR, 3);
     uui_toolbar_init(&g_tb, TB, 3);
     uui_button_init(&g_act, 0, 0, 0, 0, "Act", UUI_ROLE(control_bg), UUI_ROLE(text), CMD_ACT);
     uui_textbox_init(&g_field, "some text");
@@ -94,7 +112,8 @@ int uitest_app_main(int argc, char **argv) {
     struct uapp_desc desc = {
         .title = "Commands", .app_id = "appcmd", .cells_w = 60, .cells_h = 20,
         .layout = &g_root, .widgets = g_items, .widget_count = 5, .focus = &g_focus,
-        .on_command = on_command, .item_flags = item_flags, .on_key = on_key,
+        .on_command = on_command, .item_flags = item_flags, .on_key = on_key, .on_close = on_close,
+        .about = "Tests the commands",
     };
     return uapp_run(&desc);
 }
@@ -125,8 +144,63 @@ static int click_rect(int x, int y, int w, int h) {
     return command_since(m);
 }
 
+// --- std= in a .ui file -------------------------------------------------------
+
+static const char STD_UI[] =
+    "window #main title=\"Std Test\" {\n"
+    "    column {\n"
+    "        toolbar #tb {\n"
+    "            item std=open\n"
+    "        }\n"
+    "    }\n"
+    "}\n"
+    "menu #bar {\n"
+    "    menu \"File\" {\n"
+    "        item std=save_as\n"
+    "        item \"Leave\" std=quit\n"
+    "    }\n"
+    "    menu \"Help\" {\n"
+    "        item std=about\n"
+    "    }\n"
+    "}\n";
+
+static const char *parse_error(const char *src) {
+    static char err[256];
+    struct uui_builder *b = uui_builder_parse("bad", src, strlen(src), 0, 0);
+    snprintf(err, sizeof err, "%s", uui_builder_error(b) ? uui_builder_error(b) : "");
+    uui_builder_free(b);
+    return err;
+}
+
+static void check_std_words(void) {
+    struct uui_builder *b = uui_builder_parse("std", STD_UI, sizeof STD_UI - 1, 0, 0);
+    utest_check(b && !uui_builder_error(b), "a .ui file of std= rows loads with no names table");
+    int n = 0;
+    const struct uui_menu_item *bar = uui_builder_menu(b, "bar", &n);
+    const struct uui_menu_item *file = n == 2 ? bar[0].sub : 0, *help = n == 2 ? bar[1].sub : 0;
+    utest_check(file && !strcmp(file[0].label, "Save as...") && !strcmp(file[0].accel, "Ctrl+Shift+S") &&
+                file[0].code == UUI_CMD_SAVE_AS,
+                "std=save_as fills in the label, the accel and the code");
+    utest_check(file && !strcmp(file[1].label, "Leave") && file[1].code == UUI_CMD_QUIT &&
+                !strcmp(file[1].accel, "Alt+F4"),
+                "a row's own text wins over the standard label; the key stays the standard one");
+    utest_check(help && !strcmp(help[0].label, "About Std Test"), "std=about's row is named for the window's title");
+    struct uui_toolbar *tb = uui_builder_widget(b, "main", "tb", "toolbar");
+    utest_check(tb && tb->count == 1 && tb->items[0].code == UUI_CMD_OPEN && !strcmp(tb->items[0].icon, "tb-open") &&
+                !strcmp(tb->items[0].tip, "Open...") && !strcmp(tb->items[0].accel, "Ctrl+O"),
+                "a toolbar item's std=open brings its icon, tip and key");
+    uui_builder_free(b);
+    utest_check(strstr(parse_error("menu #m {\n item std=nope\n}\n"), "no standard command") != 0,
+                "an unknown std= word is an error naming the words");
+    utest_check(strstr(parse_error("menu #m {\n item std=copy accel=\"Ctrl+K\"\n}\n"), "brings its own key") != 0,
+                "std= with accel= beside it is refused: one key per standard command");
+    utest_check(strstr(parse_error("menu #m {\n item std=copy command=copy\n}\n"), "no command= beside it") != 0,
+                "std= with command= beside it is refused");
+}
+
 int main(void) {
     uitest_begin("appcmd", "on_command: buttons, menus, toolbars, the ≡ and accel= keys reach one callback");
+    check_std_words();
     char *argv[] = { "appcmd", NULL };
     if (!uitest_app_start(1, argv)) return uitest_end();
     int x, y, w, h;
@@ -149,6 +223,11 @@ int main(void) {
     uitest_app_key(0x1B, 0);
     utest_check(key_command('m', KEY_MOD_ALT) < 0 && uui_menubar_depth(&g_menu) > 0,
                 "the ≡'s own accel (Alt+M) opens it too, never on_command");
+    uitest_app_key(0x1B, 0);
+
+    utest_check(key_command(KEY_F10, 0) < 0 && uui_menubar_depth(&g_menu) > 0 && g_menu.folded,
+                "F10 with the bar folded opens ≡'s menu, and the bar stays folded");
+    uitest_app_key(0x1B, 0);
     uitest_app_key(0x1B, 0);
 
     utest_check(key_command(0x0D, KEY_MOD_CTRL) < 0 && !g_menu.folded,
@@ -205,6 +284,42 @@ int main(void) {
                      key_command(0x03, KEY_MOD_CTRL), -1);
     uitest_check_int("...and Delete edits the field, not Edit > Delete", key_command(KEY_DELETE, 0), -1);
     uitest_check_int("a key the field declines still reaches the table (F8)", key_command(KEY_F8, 0), CMD_NEXT);
+
+    // --- the standard commands uapp carries out ------------------------------------
+    m = uitest_log_mark();
+    uitest_app_key(KEY_F1, 0);
+    char line[160];
+    utest_check(command_since(m) < 0 && uitest_log_find(m, "uapp: keys \"Commands -- Keyboard shortcuts\"", line,
+                                                        sizeof line),
+                "F1 (std=keys) opens the shortcut list, titled for the app, and on_command never hears it");
+    utest_check(uitest_log_find(m, "\"Save\" \"File\" [Ctrl]+[S]", line, sizeof line) &&
+                uitest_log_find(m, "\"Exit\" \"File\" [Alt]+[F4]", line, sizeof line) &&
+                uitest_log_find(m, "\"Next\" \"Edit\" [F8]", line, sizeof line),
+                "the list is the accelerators: each row's label, its menu and its keys as caps -- Alt+F4 too");
+    utest_check(uitest_log_find(m, "\"notes.txt\" \"File\" [Ctrl]+[1]", line, sizeof line),
+                "a submenu's row is listed under the bar's title it lives in");
+    utest_check(uitest_log_find(m, "\"Find\" \"Toolbar\" [Ctrl]+[F]", line, sizeof line) &&
+                uitest_log_find(m, "\"Open the menu bar\" \"Menus\" [F10]", line, sizeof line) &&
+                uitest_log_find(m, "\"Show or fold the menu bar\" \"Menus\" [Ctrl]+[M]", line, sizeof line),
+                "a toolbar's own key, F10 and Ctrl+M are listed too");
+    utest_check(!uitest_log_find(m, "\"Save\" \"Toolbar\"", line, sizeof line),
+                "a command listed once per key (no toolbar row repeating the menu's)");
+
+    utest_check(uui_menubar_title_rect(&g_menu, 2, &x, &y, &w, &h), "the Help title has a rect");
+    uitest_app_click_at(x + w / 2, y + h / 2);
+    m = uitest_log_mark();
+    utest_check(uui_menubar_item_rect(&g_menu, 0, 1, &rx, &ry, &rw, &rh) && click_rect(rx, ry, rw, rh) < 0,
+                "Help > About (std=about) is never delivered to on_command");
+    utest_check(uitest_log_find(m, "uapp: about \"Commands\" line \"Tests the commands\" version \"SaunaOS ",
+                                line, sizeof line),
+                "...and opens the About window: the app's name, desc.about's line, the OS version");
+
+    utest_check(uui_menubar_title_rect(&g_menu, 0, &x, &y, &w, &h), "the File title has a rect");
+    uitest_app_click_at(x + w / 2, y + h / 2);
+    m = uitest_log_mark();
+    utest_check(uui_menubar_item_rect(&g_menu, 0, 3, &rx, &ry, &rw, &rh) && click_rect(rx, ry, rw, rh) < 0 &&
+                uitest_log_find(m, "appcmd: on_close", line, sizeof line),
+                "File > Exit (std=quit) asks on_close, as Alt+F4 does, and is never delivered");
 
     uitest_app_close();
     return uitest_end();

@@ -16,13 +16,23 @@ WHAT IT CHECKS, and what a broken version would still pass:
     `cat`, so a mute that only lived in memory fails; Unmute takes it out;
   - F8 and F7 step between the two errors: the Go menu's accels in
     logview.ui, bound by uapp (desc.on_command) -- a key that bound
-    nothing leaves the selection where it was.
+    nothing leaves the selection where it was;
+  - F1 (Help > Keyboard shortcuts, `std=keys`) opens the toolkit's
+    shortcut list in a window of its own, listing logview.ui's accels with
+    their menus, Exit's Alt+F4 among them; its keys are DRAWN as caps (ink
+    in the Keys column), and typing a filter narrows the rows and the ink
+    with them -- a list that drew nothing, or ignored the filter, fails;
+    Esc closes it;
+  - Help > About (`std=about`) opens "About Log Viewer" with the
+    Start-menu entry's Comment= and this build's id, and Copy version
+    copies "Log Viewer -- SaunaOS ..." -- read from the toolkit's log.
 
 Geometry and state are the app's own report (`logview: layout ...`,
 `logview: follow ... sel ... seen ...`), never re-derived here.
 """
 
-RUNNER = {"covers": "Log Viewer: severity colours, Errors, repeats, Only this, a kept Mute"}
+RUNNER = {"covers": "Log Viewer: severity colours, Errors, repeats, Only this, a kept Mute; "
+                    "the toolkit's shortcut list and About"}
 
 import os
 import tempfile
@@ -37,13 +47,13 @@ HERE = toolpath.TOOLS
 from gui_debug import DebugConsole, enter_gui   # noqa: E402
 from qmp_test import QMPSession                 # noqa: E402
 import port_guard  # noqa: E402
-from harness import Results  # noqa: E402
+from harness import Results, poll  # noqa: E402
 
 APP = "/bin/wm/apps/logview"
 TITLE = "Log Viewer"
 FIXTURE = "/var/log/logview_fixture.log"
 CONF = "/home/user/.config/logview.conf"
-KEY_F7, KEY_F8 = 0xF79D, 0xF79E   # api/keyboard.h
+KEY_F1, KEY_F7, KEY_F8, KEY_F10 = 0xF79A, 0xF79D, 0xF79E, 0xF793   # api/keyboard.h
 ERR_RED = (178, 58, 50)       # utheme_severity(UTHEME_SEV_ERROR)
 WARN_AMBER = (160, 92, 0)     # utheme_severity(UTHEME_SEV_WARNING)
 
@@ -223,7 +233,103 @@ def main():
     lay = wait(dbg, lay, lambda l: l.get("sel") == 0)
     check("F8 and F7, the Go menu's accels, step between the errors", first == 0 and nxt == 3
           and lay.get("sel") == 0, f"F7 x3 -> {first}, F8 -> {nxt}, F7 -> {lay.get('sel')}")
+
+    check_keys(dbg, qmp, args.tmp)
+    check_about(dbg)
     return finish(dbg)
+
+
+KEYS_TITLE = "Log Viewer -- Keyboard shortcuts"
+
+
+def keys_ink(dbg, qmp, tmp, win):
+    """Dark pixels in the Keys column -- its caps' labels and outlines, and
+    nothing else: the column's rect is the window's own report."""
+    from PIL import Image
+    rect = None
+    for line in reversed(dbg.logs("keys: layout keys_col ", clear=False)):
+        m = re.search(r"keys: layout keys_col (-?\d+) (-?\d+) (\d+) (\d+)", line)
+        if m:
+            rect = tuple(int(v) for v in m.groups())
+            break
+    if not rect:
+        return -1
+    shot = os.path.join(tmp, f"logview_keys_{os.getpid()}.png")
+    qmp.screenshot(shot)
+    im = Image.open(shot).convert("RGB")
+    os.unlink(shot)
+    c = win["content"]
+    x0, y0, w, h = c["x"] + rect[0], c["y"] + rect[1], rect[2], rect[3]
+    return sum(1 for y in range(y0, y0 + h, 2) for x in range(x0, x0 + w, 2) if sum(im.getpixel((x, y))) < 300)
+
+
+def check_keys(dbg, qmp, tmp):
+    # HELP > KEYBOARD SHORTCUTS IS std=keys: uapp builds the list from the
+    # accelerators it bound, so the rows are logview.ui's accel= rows.
+    dbg.logs("uapp: keys", clear=True)
+    dbg.key(KEY_F1)
+    win = poll(lambda: dbg.window(KEYS_TITLE), 6.0)
+    rows = dbg.logs("uapp: keys row", clear=False)
+    want = ['"Save shown lines as..." "File" [Ctrl]+[S]', '"Exit" "File" [Alt]+[F4]',
+            '"Next error" "Go" [F8]', '"Keyboard shortcuts" "Help" [F1]', '"Open the menu bar" "Menus" [F10]']
+    missing = [w for w in want if not any(w in r for r in rows)]
+    if not check("F1 opens the shortcut list in a window of its own, made from logview.ui's accels",
+                 win is not None and not missing, f"window={bool(win)} rows={len(rows)} missing={missing}"):
+        return
+    win = dbg.window_settled(KEYS_TITLE) or win
+    ink_all = keys_ink(dbg, qmp, tmp, win)
+    # "error" matches Next error and Previous error only.
+    dbg.logs("uapp: keys filter", clear=True)
+    for ch in "error":
+        dbg.key(ch)
+    narrowed = poll(lambda: [ln for ln in dbg.logs("uapp: keys filter", clear=False) if '"error": 2 of' in ln], 6.0)
+    dbg.settle(0.5)
+    ink_two = keys_ink(dbg, qmp, tmp, win)
+    check("its keys are drawn as caps, and a typed filter narrows the rows and the ink with them",
+          bool(narrowed) and ink_all > 0 and 0 < ink_two < ink_all,
+          f"filter={narrowed[-1:] if narrowed else None} ink all={ink_all} filtered={ink_two}")
+    dbg.key("0x1B")
+    check("Esc closes the shortcut list", dbg.wait_gone(KEYS_TITLE, 5.0))
+
+
+def check_about(dbg):
+    # HELP > ABOUT IS std=about: no key, so through the menu -- F10 opens ≡
+    # (the bar starts folded), H opens Help, A commits its About row.
+    dbg.logs("uapp: about", clear=True)
+    win = open_about(dbg)
+    said = dbg.logs("uapp: about \"", clear=False)
+    ok = win is not None and said and 'line "What the kernel and the programs have been saying"' in said[-1] \
+        and "build " in said[-1]
+    if not check("Help > About opens \"About Log Viewer\": the entry's Comment= and this build", ok,
+                 f"window={bool(win)} said={said[-1:] if said else None}"):
+        return
+    dbg.window_settled("About Log Viewer")
+    dbg.key(10)   # Enter: Close has the focus and is the default button
+    check("Enter closes it -- Close is the default button", dbg.wait_gone("About Log Viewer", 5.0))
+
+    win = open_about(dbg)
+    win = dbg.window_settled("About Log Viewer") or win
+    copy = None
+    for line in reversed(dbg.logs("about: layout copy ", clear=False)):
+        m = re.search(r"about: layout copy (-?\d+) (-?\d+) (\d+) (\d+)", line)
+        if m:
+            copy = tuple(int(v) for v in m.groups())
+            break
+    if copy:
+        click(dbg, win, copy[0] + copy[2] // 2, copy[1] + copy[3] // 2)
+    copied = poll(lambda: dbg.logs("uapp: about copied", clear=False), 6.0)
+    check("Copy version copies \"Log Viewer -- SaunaOS <version>, build <id>\"",
+          bool(copied) and "Log Viewer -- SaunaOS " in copied[-1] and ", build " in copied[-1]
+          and copied[-1].endswith("ok"), f"copy button={copy} log={copied[-1:] if copied else None}")
+    dbg.key("0x1B")
+    check("Esc closes it", dbg.wait_gone("About Log Viewer", 5.0))
+
+
+def open_about(dbg):
+    dbg.key(KEY_F10)
+    dbg.key("H")
+    dbg.key("A")
+    return poll(lambda: dbg.window("About Log Viewer"), 6.0)
 
 
 def finish(dbg=None):

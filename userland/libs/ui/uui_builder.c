@@ -40,11 +40,13 @@
 #include "ui/uui_tree.h"
 #include "ui/uui_prefs.h"
 #include "ui/uui_sidebar.h"
+#include "ui/uui_stdcmd.h"
 #include "ui/ugfx.h"
 #include "ui/utheme.h"
 #include "base/udecl.h"
 #include "base/uprefs.h"
 #include "base/ugrow.h"
+#include "base/uappentry.h"
 #include "base/ulog.h"
 #include "rt/sys.h"
 #include <stdio.h>
@@ -75,7 +77,7 @@ struct bwin {
     struct uui_item *top;
     int ntop, building_top;
     const struct uui_item *cur_page;   // while a stack page's subtree is built
-    const char *title, *app_id;
+    const char *title, *app_id, *about;
     int cells_w, cells_h, min_w, min_h, resizable;
     int *focus;                // the focus= list, indices into named[]
     int nfocus, focus_cap, autofocus;
@@ -97,6 +99,7 @@ struct uui_builder {
     struct udecl d;
     const struct uui_builder_name *names;
     int nnames;
+    const char *app;   // uui_builder_load()'s, for std=about's label; NULL when parsed
     struct bwin *win;
     int nwin, win_cap;   // built; allocated (a failed window's arrays are freed too)
     struct bmenu *menu;
@@ -131,6 +134,22 @@ static int command(struct uui_builder *b, struct udecl_node *n, const char *word
     if (!strcmp(word, "menu")) { *out = UUI_CMD_MENU; return 0; }
     if (!lookup(b, word, out)) return udecl_fail(&b->d, n->line, "the app has no command '%s'", word);
     return 0;
+}
+
+// `std=WORD`: a standard command (ui/uui_stdcmd.h), which IS the command
+// and brings its own key -- so neither command= nor accel= beside it.
+// NULL with no std=, else the command; -1 through *bad on an error.
+static const struct uui_stdcmd *std_of(struct uui_builder *b, struct udecl_node *n, int *bad) {
+    const char *word = udecl_get(&b->d, n, "std");
+    *bad = 0;
+    if (!word) return 0;
+    const struct uui_stdcmd *c = uui_stdcmd_find(word);
+    if (!c) *bad = udecl_fail(&b->d, n->line, "std=%s is no standard command; they are %s", word, uui_stdcmd_words());
+    else if (udecl_get(&b->d, n, "command"))
+        *bad = udecl_fail(&b->d, n->line, "std=%s is the command: no command= beside it", word);
+    else if (udecl_get(&b->d, n, "accel"))
+        *bad = udecl_fail(&b->d, n->line, "std=%s brings its own key: no accel= beside it", word);
+    return *bad ? 0 : c;
 }
 
 static int no_children(struct uui_builder *b, struct udecl_node *n) {
@@ -331,13 +350,23 @@ static int build_toolbar(struct uui_builder *b, struct bwin *w, struct udecl_nod
             continue;   // all zero: UUI_TOOLBAR_SEP
         }
         struct uui_toolbar_item *ti = &items[i];
+        int bad = 0;
+        const struct uui_stdcmd *std = std_of(b, kn, &bad);
+        if (bad) return -1;
         ti->label = udecl_text(kn);
         ti->icon = udecl_get(&b->d, kn, "icon");
+        if (!ti->icon && std) ti->icon = std->icon;
         if (!ti->icon) return udecl_fail(d, kn->line, "item needs icon=");
         ti->tip = udecl_get(&b->d, kn, "tip");
-        ti->accel = udecl_get(&b->d, kn, "accel");
-        const char *word = udecl_get(&b->d, kn, "command");
-        if (command(b, kn, word ? word : kn->name, &ti->code) < 0) return -1;
+        if (std) {
+            if (!ti->tip) ti->tip = std->label;
+            ti->accel = std->accel;
+            ti->code = std->code;
+        } else {
+            ti->accel = udecl_get(&b->d, kn, "accel");
+            const char *word = udecl_get(&b->d, kn, "command");
+            if (command(b, kn, word ? word : kn->name, &ti->code) < 0) return -1;
+        }
         int role = 0;
         if (udecl_word(d, kn, "role", ROLES, UTHEME_ACT_COUNT, &role) < 0) return -1;
         ti->tint = (uint32_t)role;
@@ -871,10 +900,18 @@ static int build_menu_rows(struct uui_builder *b, struct udecl_node *n, int dept
         int sub = !strcmp(k->type, "menu");
         if (!sub && strcmp(k->type, "item"))
             return udecl_fail(d, k->line, "a menu holds item, separator and menu, not %s", k->type);
+        int bad = 0;
+        const struct uui_stdcmd *std = sub ? 0 : std_of(b, k, &bad);
+        if (!sub && bad) return -1;
         mi->label = udecl_text(k);
+        if (!mi->label && std) mi->label = std->label;   // ABOUT's gains the app's name in name_about()
         if (!mi->label) return udecl_fail(d, k->line, "%s needs its text, in quotes", k->type);
-        const char *word = udecl_get(d, k, "command");
-        if (sub) {
+        const char *word = std ? 0 : udecl_get(d, k, "command");
+        if (std) {
+            if (no_children(b, k) < 0) return -1;
+            mi->code = std->code;
+            mi->accel = std->accel;
+        } else if (sub) {
             // A submenu's command is never sent, only asked about: item_flags
             // can grey a whole branch (an empty Recent list).
             if (word && command(b, k, word, &mi->code) < 0) return -1;
@@ -924,6 +961,7 @@ static int build_window(struct uui_builder *b, struct udecl_node *n, struct bwin
     w->line = n->line;
     w->title = udecl_get(&b->d, n, "title");
     w->app_id = udecl_get(&b->d, n, "app-id");
+    w->about = udecl_get(&b->d, n, "about");
     w->resizable = udecl_flag(&b->d, n, "resizable");
     w->autofocus = udecl_flag(&b->d, n, "autofocus");
     if (udecl_pair(d, n, "size", 1, 1000, &w->cells_w, &w->cells_h) < 0) return -1;
@@ -1420,6 +1458,41 @@ int uui_builder_options_open(struct uui_builder *b, const char *options, struct 
     return uui_prefs_open(a);
 }
 
+// std=about's row says WHOSE About, "About Log Viewer", as every desktop's
+// does: the first window's title, else the Start-menu entry's Name= (a
+// program whose window is still C), else the bare "About". After the
+// build, as a window below a menu may be what titles it.
+static void name_about_rows(struct uui_builder *b, struct uui_menu_item *rows, int n, const char *name) {
+    const char *bare = uui_stdcmd_of(UUI_CMD_ABOUT)->label;
+    for (int i = 0; i < n; i++) {
+        struct uui_menu_item *mi = &rows[i];
+        if (mi->sub) name_about_rows(b, (struct uui_menu_item *)mi->sub, mi->sub_count, name);
+        if (mi->code != UUI_CMD_ABOUT || mi->label != bare) continue;
+        size_t len = strlen(bare) + 1 + strlen(name) + 1;
+        char *label = alloc(b, len, 0);
+        if (!label) return;
+        snprintf(label, len, "%s %s", bare, name);
+        mi->label = label;
+    }
+}
+
+static void name_about(struct uui_builder *b) {
+    const char *name = 0;
+    struct uappentry e = { 0 };
+    for (int i = 0; i < b->nwin && !name; i++) name = b->win[i].title;
+    if (!name && b->app) {
+        size_t len = sizeof UAPPENTRY_DIR "/" ".desktop" + strlen(b->app);
+        char *path = malloc(len);
+        if (path) {
+            snprintf(path, len, UAPPENTRY_DIR "/%s.desktop", b->app);
+            if (uappentry_read(path, &e)) name = e.name;
+            free(path);
+        }
+    }
+    for (int i = 0; name && i < b->nmenu; i++) name_about_rows(b, b->menu[i].items, b->menu[i].count, name);
+    if (e.name) uappentry_free(&e);
+}
+
 static struct uui_builder *build(struct uui_builder *b, int parsed) {
     if (parsed < 0) return b;
     struct udecl_node *top = &b->d.top;
@@ -1454,6 +1527,7 @@ static struct uui_builder *build(struct uui_builder *b, int parsed) {
         if (rc < 0) break;
         b->nwin++;
     }
+    if (!b->d.error[0]) name_about(b);
     return b;
 }
 
@@ -1476,6 +1550,7 @@ struct uui_builder *uui_builder_load(const char *app, const struct uui_builder_n
     unsigned long long t0 = sys_monotonic_ns();
     struct uui_builder *b = start(names, count);
     if (!b) return 0;
+    b->app = app;
     size_t len = sizeof UUI_BUILDER_DIR "/" ".ui" + strlen(app);
     char *path = malloc(len);
     if (!path) { free(b); return 0; }
@@ -1617,6 +1692,7 @@ int uui_builder_window(struct uui_builder *b, const char *window, struct uapp_de
     }
     if (w->title) desc->title = w->title;
     if (w->app_id) desc->app_id = w->app_id;
+    if (w->about) desc->about = w->about;
     if (w->cells_w) { desc->cells_w = w->cells_w; desc->cells_h = w->cells_h; }
     if (w->min_w || w->min_h) { desc->min_w = w->min_w; desc->min_h = w->min_h; }
     if (w->resizable) desc->flags |= UAPP_RESIZABLE;

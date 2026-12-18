@@ -19,7 +19,7 @@ A BAR DECLARED IN A .ui FILE (userland/libs/ui/uui_builder.h) is counted for
 the program's directory: its `toolbar`/`menubar` lines, plus the C's inits,
 must be matched by the `item_flags` assignments in that directory's C -- or by
 one `.item_flags` in a `uapp_desc` that sets `.on_command`, which uapp gives
-to every bar in the window (ui/uapp.h).
+to every bar in the window (ui/uapp.h), whether a .ui file or the C made it.
 
 A bar the app builds its rows for later (`uui_menubar_init(&ctx, 0, 0)`, a
 context menu) is not counted.
@@ -55,9 +55,16 @@ def inits(raw):
     return [m for m in INIT_RE.finditer(raw) if m.group(1).strip() != "0"]
 
 
+def routed(c_raw):
+    """uapp hands desc.item_flags to every bar in the window for an app with
+    on_command (ui/uapp.h): one assignment there covers every bar, a .ui
+    file's or one the C inits itself."""
+    return any(".on_command" in d and ASSIGN_RE.search(d) for d in DESC_RE.findall(c_raw))
+
+
 def check_text(rel, raw, problems):
     n = len(inits(raw))
-    if not n or "flags-ok:" in raw:
+    if not n or "flags-ok:" in raw or routed(raw):
         return
     assigned = len(ASSIGN_RE.findall(raw))
     if assigned < n:
@@ -68,10 +75,9 @@ def check_text(rel, raw, problems):
 
 def check_ui(rel, ui_raw, c_raw, problems):
     """A program directory with .ui files: its bars there and in its C, against its C's assignments."""
-    # uapp hands desc.item_flags to every bar in the window for an app with
-    # on_command (ui/uapp.h), so one assignment there covers the .ui's bars.
-    routed = any(".on_command" in d and ASSIGN_RE.search(d) for d in DESC_RE.findall(c_raw))
-    bars = (0 if routed else len(UI_BAR_RE.findall(ui_raw))) + len(inits(c_raw))
+    if routed(c_raw):
+        return
+    bars = len(UI_BAR_RE.findall(ui_raw)) + len(inits(c_raw))
     if not bars or "flags-ok:" in c_raw:
         return
     assigned = len(ASSIGN_RE.findall(c_raw))

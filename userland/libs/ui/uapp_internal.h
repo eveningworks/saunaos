@@ -173,12 +173,24 @@ struct uapp_accel {
     int code, nbranch, branch[UUI_MENU_MAX_DEPTH];
     const struct uui_toolbar *from;
 };
+// One line of the shortcut list (UUI_CMD_KEYS): a row's label, the menu
+// title it lives under, its keys in ui/uui_keysheet.h's spelling. Every
+// row with an accel, a compositor's key (Exit's Alt+F4) included, so the
+// list says what the menus say.
+struct uapp_keyrow {
+    const char *label, *menu;   // the menu tree's, which outlives the window
+    char keys[KEYCOMBO_TEXT_MAX * 2];
+    int code;
+};
 struct uapp_cmds {
     struct uui_item **menus, **bars;   // menu bars', toolbars' items
     int nmenu, menu_cap, nbar, bar_cap;
     struct uapp_accel *accels;
     int naccel, accel_cap;
     struct uui_menubar *onebar;        // folded behind a toolbar's UUI_CMD_MENU, or NULL
+    struct uui_toolbar *onebar_tb;     // the toolbar that ≡ is on
+    struct uapp_keyrow *rows;          // the shortcut list, in menu order
+    int nrow, row_cap;
 };
 
 struct uapp {
@@ -256,6 +268,12 @@ UAPP_HIDDEN int  uapp_cmd_menu_key(struct uapp *a, int key, unsigned mods);
 UAPP_HIDDEN int  uapp_cmd_key(struct uapp *a, int key, unsigned mods);
 UAPP_HIDDEN int  uapp_cmd_tick(struct uapp *a);
 UAPP_HIDDEN void uapp_cmd_bounds(struct uapp *a);
+// The three standard commands uapp carries out (uapp_std.c; ui/uui_stdcmd.h).
+UAPP_HIDDEN void uapp_std_about(struct uapp *a);
+UAPP_HIDDEN void uapp_std_keys(struct uapp *a);
+// The close WIN_EV_CLOSE asks for, on_close consulted: `from_wm` 1 for the
+// compositor's own, which may ask to bring the window forward (uapp.c).
+UAPP_HIDDEN void uapp_close_asked(struct uapp *a, int from_wm);
 
 // Sends the taskbar button's state if it changed, after following the
 // transfers list -- every pass of the loop, painted or not, since a

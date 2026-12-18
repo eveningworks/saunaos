@@ -6,8 +6,8 @@ WHAT IT CHECKS, and what a broken version would still pass:
   - the window opens FOLDED: the menu bar's reported height is 0 and the
     toolbar starts at the top -- a bar merely drawn over would still
     report its height;
-  - ≡ opens one popup whose rows are File, Edit, View, Go, a separator
-    and Show the menu bar;
+  - ≡ opens one popup whose rows are File, Edit, View, Go, Help, a
+    separator and Show the menu bar;
   - View > Details chosen THROUGH it flips the app's own `details` state
     -- a popup that opened but routed nothing fails here;
   - Ctrl+M shows the bar (height > 0, the toolbar below it) and writes
@@ -114,8 +114,8 @@ def run(dbg):
     menu_btn = (sx + sw, tyy, tx + tw - (sx + sw), th)
     click(dbg, win, menu_btn)
     rows = lambda l: sorted(int(k.split()[2]) for k in l if k.startswith("menu.item 0 "))
-    wait(dbg, lay, lambda l: l.get("menu.open") == 1 and len(rows(l)) == 6)
-    check("≡ opens File, Edit, View, Go, a separator and Show the menu bar", len(rows(lay)) == 6,
+    wait(dbg, lay, lambda l: l.get("menu.open") == 1 and len(rows(l)) == 7)
+    check("≡ opens File, Edit, View, Go, Help, a separator and Show the menu bar", len(rows(lay)) == 7,
           f"open={lay.get('menu.open')} rows={rows(lay)}")
 
     before = lay.get("details")

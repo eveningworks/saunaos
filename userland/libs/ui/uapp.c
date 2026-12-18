@@ -899,6 +899,36 @@ static void note_buttons(const struct win_event *in) {
     g_btn_held = b;
 }
 
+// The default ACCEPTS -- except while a question is open IN the window
+// ("File already exists", "Disable device"), whose answer decides. A
+// separate chooser window guards no data, so it does not hold the close
+// (uapp_desc.on_close). File > Exit (UUI_CMD_QUIT) comes here too.
+void uapp_close_asked(struct uapp *a, int from_wm) {
+    const struct uapp_desc *d = a->desc;
+    // ONE walk for the question, taken where the answer is needed:
+    // before the default decides, or after an on_close that refused
+    // (it may just have OPENED its prompt, Notepad's "Save changes?").
+    int asking;
+    if (!d->on_close) {
+        asking = uapp_inwindow_question_open(a);
+        if (!asking) { uapp_quit(a, 0); return; }
+        ulogf("uapp: close refused -- a question is open\n");
+    } else {
+        if (d->on_close(a)) { uapp_quit(a, 0); return; }
+        asking = uapp_inwindow_question_open(a);
+    }
+    // A REFUSED close's question has to be SEEN, and the compositor
+    // cannot see one drawn in here: ask for THIS window to come
+    // forward. One-way; the compositor grants it only in answer to
+    // a single close it just sent (win_proto.h). Never for the close
+    // uapp makes up when the compositor is gone -- nobody to ask -- nor
+    // for File > Exit, whose window has the focus already.
+    if (asking && from_wm && !g_close_synth) {
+        wmchan_send(WIN_REQ_ACTIVATE_OWN, a->window, 0, 0, 0, 0);
+        ulogf("uapp: asked to be brought forward for its question\n");
+    }
+}
+
 static void dispatch(struct uapp *a, const struct win_event *in) {
     const struct uapp_desc *d = a->desc;
 
@@ -1211,34 +1241,8 @@ static void dispatch(struct uapp *a, const struct win_event *in) {
         break;
 
     case WIN_EV_CLOSE:
-        // The default ACCEPTS -- except while a question is open IN the
-        // window ("File already exists", "Disable device"), whose answer
-        // decides. A separate chooser window guards no data, so it does
-        // not hold the close (uapp_desc.on_close).
-    {
-        // ONE walk for the question, taken where the answer is needed:
-        // before the default decides, or after an on_close that refused
-        // (it may just have OPENED its prompt, Notepad's "Save changes?").
-        int asking;
-        if (!d->on_close) {
-            asking = uapp_inwindow_question_open(a);
-            if (!asking) { uapp_quit(a, 0); break; }
-            ulogf("uapp: close refused -- a question is open\n");
-        } else {
-            if (d->on_close(a)) { uapp_quit(a, 0); break; }
-            asking = uapp_inwindow_question_open(a);
-        }
-        // A REFUSED close's question has to be SEEN, and the compositor
-        // cannot see one drawn in here: ask for THIS window to come
-        // forward. One-way; the compositor grants it only in answer to
-        // a single close it just sent (win_proto.h). Never for the close
-        // uapp makes up when the compositor is gone -- nobody to ask.
-        if (asking && !g_close_synth) {
-            wmchan_send(WIN_REQ_ACTIVATE_OWN, a->window, 0, 0, 0, 0);
-            ulogf("uapp: asked to be brought forward for its question\n");
-        }
+        uapp_close_asked(a, 1);
         break;
-    }
 
     case WIN_EV_RESIZE: {
         a->hold_until_ms = 0;

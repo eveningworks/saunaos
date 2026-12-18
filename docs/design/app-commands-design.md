@@ -14,6 +14,21 @@ the older `Ctrl-O` is retried as `Ctrl+O`; a DISABLED command's key is
 swallowed, not passed to `on_key`; and toolbar items' `accel` bind too,
 which settles the second open question below.
 
+**Stage 1b BUILT 2026-12-18** (`ui/uui_stdcmd.h`, `userland/libs/ui/uapp_std.c`;
+Log Viewer gains Help, Hex Viewer converted -- its hand-made sheet,
+About dialog, key table and menu routing gone; `appcmd_uitest.c` and
+`logview_test.py`). As built: `std=` refuses `command=` and `accel=`
+beside it but takes the row's own text ("Copy line" with `std=copy`);
+a toolbar item's `std=` brings its icon and tip, a menu row's no icon;
+std=about's row is named "About <window title>" (else the Start-menu
+entry's `Name=`); the About window's build comes from `/etc/os-release`,
+never a stamp in libui; the list's Keys column is `uui_table`'s
+`UUI_TCOL_KEYS`, drawn by `uui_keysheet`'s caps; F10 with the bar folded
+opens the ≡ menu (KDE's behaviour with a hidden menu bar), so the key the
+list names always works; Esc closes both windows. Hex Viewer's "Moving"
+keys (arrows, Page Up, Tab) are not menu commands and are no longer
+listed -- KDE's shortcut page lists actions only.
+
 A plan to make a C GUI app shorter without making it weaker: every
 button, menu item, toolbar item, ≡ row and keyboard shortcut reaches the
 app as ONE call, `on_command(a, code)`, and a menu item's `accel=` becomes

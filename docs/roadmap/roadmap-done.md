@@ -748,6 +748,7 @@ them by title.
 - [x] `on_command` and `item_flags` in `uapp_desc`: buttons, menus, toolbars and ≡ routed by uapp
 - [x] A menu row's `accel=` binds its key -- focused widget first, then the table, then `on_key`
 - [x] Log Viewer on `on_command`, its hand-matched control codes gone
+- [x] Standard commands, `std=` in a `.ui`: label, accel and icon; About, Exit and a generated shortcut sheet done by the toolkit
 
 ### Desktop productivity apps
 

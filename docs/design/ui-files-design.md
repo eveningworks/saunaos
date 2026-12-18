@@ -253,7 +253,8 @@ widgets, a few KB for Crash Reports.
       dialogs] (uapp draws an open one over the window); Calculator and
       the Windows installer.
    b. **BUILT 2026-11-06: menus**, a top-level `menu #name` (`item`,
-      `separator`, nested `menu`; `accel=`, `icon=`, `role=`, `strip`),
+      `separator`, nested `menu`; `accel=`, `icon=`, `role=`, `strip`;
+      `std=` for a standard command, ui/uui_stdcmd.h),
       `uui_builder_menu()`, and Log Viewer's bar on it -- its four menus
       measured identical to the C's, every row's rect and every pixel.
       **BUILT 2026-11-06, for Log Viewer's whole window:**
