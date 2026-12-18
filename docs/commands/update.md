@@ -53,8 +53,8 @@ answered no, 2 bad usage.
 `/bin/update` brings this machine up to date from an **update server**:
 a static HTTP server carrying a manifest of files and their checksums,
 which `tools/dev/update_server.py` runs on the development host. The machine
-PULLS; nothing listens on it. The **System Update** window
-(`/bin/wm/system/sysupdate`, Start > System) is the same engine with a
+PULLS; nothing listens on it. Software's **Updates** page
+(`software --updates`, Start > System > Updates) is the same engine with a
 progress bar.
 
     $ update
@@ -138,7 +138,7 @@ is read anyway (git's racy rule). A file's time is matched for equality,
 and the racy rule compares two of the filesystem's own times, so a wrong
 clock can only make a check read more. What it
 cannot see is a file rewritten in place at the same size with its time
-set back: `update --verify`, or System Update's **Verify all files**,
+set back: `update --verify`, or the Updates page's **Verify all files**,
 reads everything. Deleting the file does the same once.
 
 **`/etc` and `/home` follow dpkg's conffile rule.** A file there that
@@ -191,7 +191,7 @@ failed or cancelled download changes nothing. Then:
   starts, so replacing one under a running copy is safe.
 - **Any `/lib` file, or the kernel**: the files stay as `.upd` and are
   listed in `/var/lib/update/pending`; the kernel renames them into place
-  at the **next soft restart** (`reboot --soft`, System Update's Restart
+  at the **next soft restart** (`reboot --soft`, the Updates page's Restart
   now) or boot, before anything starts. A running program pages its
   libraries in by path, so replacing one live would mix old code and
   new -- Windows applies in-use files at boot for the same reason.
@@ -201,7 +201,8 @@ failed or cancelled download changes nothing. Then:
   `reboot --soft` restart the machine instead.
 
 A program installed live keeps running the old version until it is
-started again: System Update lists those under **Restart needed**, each
+started again: the Updates page lists those under **Still running the old
+version**, each
 with its own Restart (`docs/design/update-design.md`).
 
 **The kernel** is downloaded to `/var/lib/update/kernel.upd` on the
@@ -240,13 +241,13 @@ what it carries) ...`. When the update waits for a restart, the payload
 in `/install` waits with it, so the line says the boot loader "comes with
 this update" and is written "after the restart" -- `install
 --bootloader` refuses until then rather than write the old core. The
-System Update window offers the same as a bar with its own button.
+Updates page offers the same as a bar with its own button.
 
 **Room is checked before anything is fetched**: each volume needs the
 new files' whole size free beside the old ones (`/boot` the new
 kernel's, less the `kernel.old` it replaces), or the run stops with
 `not enough room on /boot: ...`. **One run at a time**: a second
-`update` -- or System Update, or Software adding a component -- while
+`update` -- or Software updating or adding a component -- while
 one runs is refused, naming its pid (a lock on `/var/lib/update/lock`,
 dropped when that run exits however it ends).
 
@@ -287,7 +288,7 @@ server without a list is used as one channel, as before.
 channel's build is older than the one this machine last installed (by
 version, then by build date), `update` says so and changes nothing;
 `--go-back` installs it -- only the files that differ, `/etc` and `/home`
-kept as always. The System Update window asks the same question when
+kept as always. The Updates page asks the same question when
 such a channel is chosen: go back now, or wait until it passes this
 build. Its Change channel... list says, for each channel, whether its
 newest build is newer than this machine's, the same, or older, with the

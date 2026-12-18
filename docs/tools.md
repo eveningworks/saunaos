@@ -175,7 +175,7 @@ Full entries: [`docs/tools/tests-gui.md`](tools/tests-gui.md).
 - `editmenu_test.py` -- Clipboard keys and the shared right-click edit menu, in a text field
 - `emoji_picker_test.py` -- The emoji picker (Super+period) types an emoji into the focused window, and Character Map lists them in colour
 - `emoji_test.py` -- Emoji draw in COLOUR from the fallback list's emoji face, and U+FE0F decides
-- `engineless_test.py` -- Help and System Update with no Web page engine: their pages drawn as Markdown, not a dead web view
+- `engineless_test.py` -- Help with no Web page engine: its pages drawn as Markdown, not a dead web view
 - `exec_window_test.py` -- A program that execs another from a process that already had a window:
 - `fbs_settings_test.py` -- Settings' First-boot setup buttons ask privd (users D3b2a)
 - `fbs_test.py` -- First-boot setup: shown when it should be, saves what is chosen, ends
@@ -289,9 +289,6 @@ Full entries: [`docs/tools/tests-gui.md`](tools/tests-gui.md).
 - `start_settings_test.py` -- the Start menu's settings (Desktop > Start)
 - `switcher_test.py` -- Alt+Tab (userland/apps/system/toywm/wm_switcher.h): the
 - `sync_test.py` -- `gui sync` and settle(): after a click and settle(), the frame the click caused is ALREADY on the screen
-- `sysupdate_bootloader_test.py` -- System Update offers a newer boot loader, asks, and writes it
-- `sysupdate_channels_test.py` -- System Update's channels: one server address, the server's own list
-- `sysupdate_test.py` -- System Update: it finds what changed, shows the install, and installs it
 - `tabs_gui_test.py` -- Tabs in the File Manager's title bar: drawn by the compositor
 - `taskbar_drag_test.py` -- dragging taskbar buttons to reorder
 - `taskbar_menu_test.py` -- the taskbar's empty-strip menu and the Start button's
@@ -309,6 +306,9 @@ Full entries: [`docs/tools/tests-gui.md`](tools/tests-gui.md).
 - `uiclient_test.py` -- Drive the text-rendering ring-3 client (userland/tests/uiclient.c)
 - `uidemo_test.py` -- drive UI Demo's widgets and assert on its log
 - `undo_gui_test.py` -- Undo and Redo in the File Manager (base/ufileundo.h), each checked
+- `updates_bootloader_test.py` -- Software's Updates page offers a newer boot loader, asks, and writes it
+- `updates_channels_test.py` -- Software's Updates page, its channels: one server address, the server's own list
+- `updates_test.py` -- Software's Updates page: it finds what changed, shows the install, and installs it
 - `users_page_test.py` -- several people: Settings > Users and the login screen
 - `uterm_test.py` -- Drive the RING-3 Terminal (userland/apps/apps/terminal/terminal.c) and assert on it
 - `video_test.py` -- the Video Player, on a machine with NO SOUND

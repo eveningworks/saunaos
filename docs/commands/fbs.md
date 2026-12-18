@@ -22,7 +22,7 @@
 
 First-boot setup is the full-screen wizard a new machine shows once, before
 the desktop is used: region and formats, keyboard, time zone, appearance,
-the computer's name, the network and the System Update server -- seven
+the computer's name, the network and the update server -- seven
 steps on a rail, Back and Next along the bottom, and **Skip setup** under
 the rail. Each choice is saved as it is made; skipping keeps what was
 already chosen. The wizard is `/bin/wm/system/firstboot`; `fbs` is the half

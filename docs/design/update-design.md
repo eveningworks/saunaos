@@ -3,8 +3,10 @@
 **Status: Built**
 
 **BUILT (2026-09-30), stages 1-4.** `/bin/update`, the System
-Update window (`userland/apps/system/sysupdate/sysupdate.c`) and
-`tools/dev/update_server.py`, over one engine in `userland/common/upd.c`.
+Update window and `tools/dev/update_server.py`, over one engine in
+`userland/common/upd.c`. The window has been Software's Updates page
+since 2026-12-18 (`userland/apps/system/software/software_updates.c`; the
+section "The window becomes a page of Software" below).
 Designed 2026-09-01 as the case for a PULL beside `tools/dev/remote.py
 sync`'s PUSH; "What was built" at the end records where the build
 departed from the design and why. Usage is `docs/commands/update.md`.
@@ -341,3 +343,27 @@ desktop itself restarts alone (`WIN_LEAVE_DESKTOP`, toywm exits with
 are one row whose button is the soft restart. What it does NOT do yet --
 replace a library live, as Linux does by keeping a mapped inode alive, and
 keep apps open across a desktop restart -- is on the roadmap.
+
+## The window becomes a page of Software (2026-12-18)
+
+System Update was its own app until 2026-12-18; it is now the **Updates**
+row of Software's sidebar (`software --updates`, Start > System >
+Updates), the shape of KDE Discover and GNOME Software, chosen from three
+mockups over Windows Update's standalone status page. The engine is
+unchanged. What moved:
+
+- **A card** (`ui/uui_herocard.h`) says what the server has and the one
+  thing to do about it -- Install now, Cancel, Restart now, Go back --
+  with Files... beside it; the progress bar is inside it while a check or
+  an install runs.
+- **What's new** is rows (`ui/uui_notelist.h`) from the engine's
+  structured notes (`struct upd_note` in the plan, beside the Markdown
+  `/bin/update` prints), so the page needs no Web page engine.
+- **Files and the log** are a dialog behind Files..., not tabs: Discover
+  and GNOME Software keep both out of the way.
+- **Restart needed** is a "Still running the old version" section under
+  the card; the boot-loader offer is an info bar above it; the server,
+  channel and Verify all files are links at the bottom.
+- The sidebar's Updates row carries the number of changed files as an
+  accent badge. Software checks once as it opens.
+

@@ -48,7 +48,7 @@ is a line on the console and in the kernel log:
     init: 1 other process, SIGTERM
     init: rebooting
 
-The desktop's Restart and Shut down, System Update and Boot Manager ask
+The desktop's Restart and Shut down, Software's Updates page and Boot Manager ask
 the same way. When init does not answer, the request stops the machine
 directly, as `--force` does. `tools/tests/sweep/shutdown_test.py` checks the order.
 

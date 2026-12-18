@@ -87,8 +87,8 @@ Korean fonts) is removed or added at the next boot, as an update's library is,
 since a running program may page it in by path; `add` and the Software app then say **restart
 to finish**.
 
-**Removing the Web page engine** removes the Web Browser too; Help and
-System Update then show their pages as plain Markdown. The setting
+**Removing the Web page engine** removes the Web Browser too; Help then
+shows its pages as plain Markdown. The setting
 `software.show_gpl` (the Software app's **Show GPL-licensed apps**)
 hides GPL-licensed components' apps from the Start menu and the desktop
 without removing anything; `component list` says when it is off.

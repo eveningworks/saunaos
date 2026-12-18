@@ -21,7 +21,7 @@
 - `copy <entry> <title> [words]` -- a new entry right after `<entry>`,
   with its body, then the words applied to the copy.
 - `remove <entry>` -- refused for the default entry, the one `set
-  fallback=` names (the previous kernel, which System Update needs), and
+  fallback=` names (the previous kernel, which an update needs), and
   the last one. A numbered default or fallback follows the entries as
   they move.
 - `try <entry> [words]` -- a trial: a copy titled `<title> (trial)` with
@@ -69,7 +69,7 @@ with no `multiboot2` line, a default naming no entry, the default
 entry's kernel missing from `/boot`. Never saved, `--force` or not.
 **Risky** -- it boots, but probably not as meant: a word
 `docs/reference/boot-flags.md` does not list (with "did you mean" for a near
-miss), `timeout 0` (no menu, and System Update then refuses kernel
+miss), `timeout 0` (no menu, and an update then refuses kernel
 updates), the one-shot stanza removed, two entries with one title, a
 non-default entry's kernel missing. Saved only with `--force`.
 
@@ -145,7 +145,7 @@ at all** -- the firmware's own, whatever `toy_mode` says (the X99,
 2026-11-23: its GOP offers 2560x1440, yet a trial came up at 1024x768 under
 an older GRUB). `screentrial` then says "The boot loader did not set
 WxH", greys nothing, restarts on the kept size when there is one, and
-points at the refresh: `install --bootloader confirm`, or System Update's
+points at the refresh: `install --bootloader confirm`, or the Updates page's
 "Update boot loader..." when its record differs from the staged one. A
 refresh forgets the refusals of the boot path whose loader it wrote, and
 `bootcfg resolution forget` forgets both lists. What

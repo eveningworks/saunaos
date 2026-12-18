@@ -32,8 +32,8 @@ out and painting one page into shared memory for the app that embeds it
 WebContent process are the same thing. It has no window; the page leaves
 it as a pixel buffer, and the person's input arrives as records.
 
-It is the one GPL-2.0 binary behind the Web Browser -- the browser, Help
-and System Update link no NetSurf -- and a page that crashes NetSurf
+It is the one GPL-2.0 binary behind the Web Browser -- the browser and
+Help link no NetSurf -- and a page that crashes NetSurf
 costs only this process: the view keeps the last picture of the page,
 greyed, under "This page stopped." with Reload and View report. The
 report is `/var/crash/webcontent-<pid>.crash`.

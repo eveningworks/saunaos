@@ -131,6 +131,10 @@ default, as a new Windows feature does, and a removed one stays removed.
 - **`uui_appcard`** in `libs/ui/`, card and row layouts of one widget:
   icon tile, name, kind, summary, licence badge, size, one button, a
   pending state. Reusable for anything listing installable things.
+- **Updates** (2026-12-18) is the sidebar's fourth fixed row: the system
+  update itself, the page that was the System Update app
+  (`software_updates.c`; `docs/design/update-design.md`, "The window
+  becomes a page of Software"). `software --updates` opens on it.
 
 **`component`** is the command line for the same state, with stage 2:
 `component list`, `component remove doom`, `component add doom`, with the app and the command sharing one engine in

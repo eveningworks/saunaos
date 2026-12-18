@@ -161,9 +161,9 @@
 - `confedit_test.py`
 - `procmon_test.py`
 - `devmgr_test.py`
-- `sysupdate_channels_test.py`
-- `sysupdate_bootloader_test.py`
-- `sysupdate_test.py`
+- `updates_channels_test.py`
+- `updates_bootloader_test.py`
+- `updates_test.py`
 - `taskmgr_test.py`
 - `single_instance_test.py`
 - `resize_edges_test.py`
@@ -309,7 +309,7 @@ from the default (a sound card, a USB mouse, `--reboot`).
   a duplicate widget id or a button with no `on_action`). HOVER ONLY: a
   widget report has no type, and a click on a toolbar is a command, so
   "a click opened something" is not a sweep's call. It closes each app by
-  KILLING it, so System Update dies mid-check -- the case that froze the
+  KILLING it, so Software dies mid-check of its updates -- the case that froze the
   desktop before `group_defer_death()`. In `gui_regress.py`.
 - **`drag_sweep_test.py`** -- hover_sweep's twin for DRAGS: opens every
   Start-menu app, reads where its scrollbar thumbs are from the toolkit's
@@ -675,14 +675,13 @@ from the default (a sound card, a USB mouse, `--reboot`).
   Positive control: making `uclip_set_text()` return 0 without sending
   reddens four of the five checks and leaves the empty-clipboard one
   green, which is the right split.
-- **`engineless_test.py`** -- Help and System Update with NO Web page
+- **`engineless_test.py`** -- Help with NO Web page
   engine (`docs/design/software-design.md`, stage 3): `/bin/webcontent` moved
   away (and back in a `finally` -- removing the component would need a
-  server to add it back), each app must SAY its pages are uui_markdown's
-  (`help: pages drawn by ...`, `sysupdate: notes drawn by ...`, logged
-  where each decides at start), Help must report the overview's links as
-  uui_markdown does and start no `webcontent`, and both pages must be
-  DRAWN (ink in the widget's rect). The control is in the same run: with
+  server to add it back), Help must SAY its pages are uui_markdown's
+  (`help: pages drawn by ...`, logged where it decides at start), report
+  the overview's links as uui_markdown does and start no `webcontent`,
+  and the page must be DRAWN (ink in the widget's rect). The control is in the same run: with
   the engine back, a new Help says the opposite. Red with
   `uui_webview_available()` mutated to 1 (3 of 12 fail).
 - **`editmenu_test.py`** -- the clipboard keys and the shared
@@ -2762,27 +2761,27 @@ from the default (a sound card, a USB mouse, `--reboot`).
   scrolls the pane to them (`reveal()`) as a person would. The filter and
   event checks fired on a never-hiding filter and on a claim that
   recorded no event. In `gui_regress.py`.
-- **`sysupdate_channels_test.py`** -- System Update's CHANNELS, against
+- **`updates_channels_test.py`** -- the Updates page's CHANNELS, against
   `update_server.py`'s handler serving three in-process (Release a
   fixture one version OLDER, with one file different): an address naming
   `/stable` is split into the server and its channel (read from
-  `/etc/update.conf`); the check lands on Main of three; Change
-  channel... opens the list -- Dev included on a -dev build -- and its
+  `/etc/update.conf`); the check lands on Main of three; the channel's
+  Change link opens the list -- Dev included on a -dev build -- and its
   rows are DRAWN (the first row's rect changed against a screenshot
   before it, the title bar the control); choosing Release asks first,
   Wait leaves the file alone with the view waiting, and Go back installs
   it, `sum` reading the older file. Each row's build must carry its TIME
-  and a newer/this build/older badge (Release older). CHANGE SERVER... is
-  a dialog: Test finds the three channels without touching
+  and a newer/this build/older badge (Release older). The server's
+  CHANGE link opens a dialog: Test finds the three channels without touching
   `/etc/update.conf`, says so for an address nothing answers, Use refuses
   `ftp://` with the dialog left up (PIXELS: the result line against the
   same box with no dialog, since the layout log repeats nothing
   unchanged), and a recent row plus Use saves and checks. Puts the guest
   back on main after. In `gui_regress.py`.
-- **`sysupdate_bootloader_test.py`** -- System Update's boot-loader
+- **`updates_bootloader_test.py`** -- the Updates page's boot-loader
   offer (`base/ubootrefresh.h`): a fresh image's record is the staged one
   (by `sum`), so the bar is hidden; an OLDER record planted on `/boot`
-  makes the window log "newer" and DRAW the bar (accent pixels in its
+  makes the page log "newer" and DRAW the bar (accent pixels in its
   reported rect); its button, found by `uui_infobar`'s describe op, opens
   the confirm dialog; Update boot loader writes it -- the app says
   "written", the kernel logs `boot sector written`, and the record now
@@ -2790,23 +2789,24 @@ from the default (a sound card, a USB mouse, `--reboot`).
   no server (a closed port fails the check at once).
   `--positive-control` plants nothing and must go red. In
   `gui_regress.py`.
-- **`sysupdate_test.py`** -- the System Update window
-  (`userland/apps/system/sysupdate/sysupdate.c`) against `update_server.py`'s handler
-  in-process on an ephemeral port, THROTTLED so an install has a middle:
-  it checks by itself and counts the two files damaged beforehand; the
-  file list is drawn; mid-install the `uui_progress` bar is PART-filled
-  (accent pixels across its reported rect, so a bar that jumps from
-  empty to full fails) and the fetched row is tinted; it ends on
-  "installed", `sum` agrees with the manifest, and the bar is full.
-  **What's new**: the fixture serves notes with the guest's own build in
-  the middle; the app must count the two notes above it (`sysupdate:
-  notes`), open on that tab and DRAW them (more ink rows than the
-  one-line placeholder; `mutate.py` forcing the placeholder reddens
-  exactly the two drawing checks), then reach Files by the slot the
-  strip reports, and still show the notes after the install. The
-  damaged files are neither a library (that waits for a restart) nor
-  anything running (a desktop restarted mid-test would find it
-  truncated). In `gui_regress.py`.
+- **`updates_test.py`** -- Software's Updates page
+  (`userland/apps/system/software/software_updates.c`, `software --updates`) against
+  `update_server.py`'s handler in-process on an ephemeral port, THROTTLED so
+  an install has a middle: it opens at the Updates row, checks by itself
+  and counts the files damaged beforehand, and the row carries the count as
+  an accent badge. **What's new**: the fixture serves notes with the guest's
+  own build in the middle; the page must count the two notes above it
+  (`updates: notes`) and DRAW them as rows (more ink rows than the one-line
+  placeholder; `--positive-control` serves none and reddens the drawing
+  checks); the unseen ones sit behind ONE folded row, shut, which a click
+  opens with its rows drawn under it. Files... opens a dialog whose list is
+  drawn, and Escape closes it. Mid-install the card's `uui_progress` bar is
+  PART-filled (accent pixels across its reported rect, so a bar that jumps
+  from empty to full fails) and, in Files..., the fetched row is tinted; it
+  ends on "installed" and `sum` agrees with the manifest. Notepad, replaced
+  while it ran, is the one row of "Still running the old version", whose
+  Restart brings it back. Verify all files reads every file, and the Check
+  again after it trusts the stat cache. In `gui_regress.py`.
 - **`taskmgr_test.py`** -- the ring-3 Task Manager's three pages: the
   Processes table in its Grouped, Tree and List views (the ORDER each
   gives, read from the app's `taskmgr: order` line), sorting, folding a

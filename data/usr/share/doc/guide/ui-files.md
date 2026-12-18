@@ -439,7 +439,7 @@ still open, opening the program may just bring that window forward.
 
 ## Your changes and updates
 
-System Update keeps your changes to files in `/etc` and `/home`, but
+An update keeps your changes to files in `/etc` and `/home`, but
 not in `/usr`: the next update puts every window file back the way it
 shipped. Keep a copy of anything you want to keep.
 

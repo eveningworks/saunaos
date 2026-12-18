@@ -174,7 +174,7 @@ or say which result predates it.
   Release-note: improved: Time zones are listed by their names.
   Co-Authored-By: ...
   ```
-  **The `Release-note:` trailer is what System Update's What's new
+  **The `Release-note:` trailer is what the Updates page's What's new
   shows** (`docs/conventions/build.md`): one per change a person can SEE
   or DO, kind `new`/`improved`/`fixed`, a sentence in the user's words.
   A change to the OS nobody sees gets `Release-note: internal: <Area>:

@@ -1339,7 +1339,7 @@ the first time it runs anywhere but a root shell.
   `uapp_run_then()`, off the frame, since the call waits for a person. Add a privd action when there is
   none -- a NARROW one, validated in privd, never "run this file".
 - **A whole tool** whose every page is root's (Disks, the Installer,
-  System Update, Boot Manager): `upriv_elevate_self(argv)` as the first
+  Software, Boot Manager): `upriv_elevate_self(argv)` as the first
   line of `main()`. The non-elevated copy waits for the elevated one,
   so the pid a launcher knows stays alive.
 - **A library helper below an app** (`base/ubootmenu.c`, `ubootcfg.c`,

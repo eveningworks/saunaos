@@ -208,7 +208,7 @@ installed without.
       grub.cfg       bootpart= added to 2 entries (a .bak is kept)
 
 **Adding a UEFI boot is opt-in: `install --bootloader --uefi confirm`.** A
-plain refresh -- and System Update's "Update boot loader..." -- replaces the
+plain refresh -- and the Updates page's "Update boot loader..." -- replaces the
 UEFI loader only on a disk that already has one or a machine that booted
 through UEFI, and otherwise says `no UEFI loader added -- this disk boots
 BIOS/CSM and keeps doing so`. **A refresh never changes HOW a machine boots**:
@@ -230,7 +230,7 @@ says the disk boots BIOS/CSM only.
 **`bootpart=` came before it.** It tells the kernel which disk
 GRUB booted from, so a second disk cannot take the root
 (`docs/reference/boot-flags.md`). It needs BOTH halves: a core image with GRUB's `probe`
-module, and grub.cfg lines that use it — and System Update writes neither, so
+module, and grub.cfg lines that use it — and an update writes neither, so
 a machine installed before it gets it from this refresh. **grub.cfg is EDITED,
 not replaced**: each SaunaOS (`multiboot2`) entry that can be edited as words
 gains the two probe lines above its boot line and `bootpart=$bootpart` on it,
@@ -279,7 +279,7 @@ missing and deleted by the next refresh.
 **When to run it is said for you.** The staged record,
 `/install/core.modules`, arrives with every update; when it differs from this
 disk's -- a module added, or a different GRUB -- or this disk has none,
-`update` ends with a line naming this command, the System Update window shows
+`update` ends with a line naming this command, Software's Updates page shows
 an "Update boot loader..." bar that runs the same steps after asking, and the
 dry run above adds a line saying what is new:
 

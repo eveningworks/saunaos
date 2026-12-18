@@ -331,7 +331,7 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   **`core_record()`** -- the `CORE_MODULES` list, then `grub-version=`
   from `grub-mkimage --version` without its epoch. Rewritten with the core
   on every run, so a host-built disk's record is the staged one byte for
-  byte and System Update offers nothing on it (`base/ubootrefresh.h`). A
+  byte and the Updates page offers nothing on it (`base/ubootrefresh.h`). A
   test that patches `CORE_MODULES` gets its list recorded, since it is
   read at call time.
 

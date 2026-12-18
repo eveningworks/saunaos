@@ -99,7 +99,7 @@ reader pays for them). Each long one opens with its list of sections
    fixed with `git commit --amend`, nothing is pushed yet -- then push
    verified work to `main` without asking (tags, releases, force-pushes
    and history rewrites are confirmed first), and `update_server.py
-   --publish` so System Update offers it. The build then carries the
+   --publish` so the Updates page offers it. The build then carries the
    commit's id; a preflight that passed BEFORE the commit (or before a
    docs-only commit after it) is published with `--publish --restamp`,
    never by running preflight again. In the hand-over: every file

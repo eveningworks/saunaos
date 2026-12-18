@@ -896,7 +896,7 @@ this the obvious way), not from how much history it accumulated.
   `Release-note:` TRAILER** -- `Release-note: fixed: Force-quitting
   System Update could freeze the desktop.`, the kind one of `new`,
   `improved`, `fixed`, the text one sentence in the USER's words (what
-  they notice, not which function changed). It is what System Update's
+  they notice, not which function changed). It is what the Updates page's
   What's new and `update --check` show, first. **A change TO THE OS that
   nobody sees carries `Release-note: internal: <Area>: <plain words>`**
   (`internal: Sound: The sound path is 32 bits wide.`); it is folded under
@@ -1137,7 +1137,7 @@ the boot sector is written**, so a bad write leaves the bootloader that
 is already there. `/install` is in `flash`'s synced trees for this
 reason: a machine cannot hand on a bootloader newer than its own. An
 update brings the newer one to `/install` and stops there: `update` and
-System Update OFFER the refresh when the staged record differs from the
+the Updates page OFFER the refresh when the staged record differs from the
 disk's, and never write it unasked (`docs/decisions/build.md`).
 
 ## `gfxpayload` IS SET AFTER THE `multiboot2` LINE, OR IT IS IGNORED

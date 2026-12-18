@@ -28,7 +28,7 @@
 | `ubootcfg.h` | GRUB's grub.cfg as an EDITABLE model: parse, change one thing, check, save -- for `bootcfg`, the Boot Manager and the Startup settings page. |
 | `ubootmenu.h` | GRUB's menu, read from its grub.cfg, and the ONE-SHOT choice of which entry the next boot takes -- `grub-reboot`'s mechanism, for `reboot --entry` and the Leave page's "Restart into". |
 | `ubootmode.h` | The screen size GRUB sets at boot, for a display SaunaOS cannot set itself -- a VESA framebuffer on a card with no driver here (an RTX on a BIOS boot). |
-| `ubootrefresh.h` | THE BOOT LOADER, REWRITTEN IN PLACE -- `grub-install` on a machine that is already installed -- and whether it is worth doing: what `install --bootloader` runs and what System Update offers. |
+| `ubootrefresh.h` | THE BOOT LOADER, REWRITTEN IN PLACE -- `grub-install` on a machine that is already installed -- and whether it is worth doing: what `install --bootloader` runs and what Software's Updates page offers. |
 | `ubootwords.h` | The kernel's boot words, as a table: GENERATED from docs/reference/boot-flags.md (tools/gen/gen_bootwords.py), which is the only list of them -- the kernel matches its command line by substring and... |
 | `ubuild.h` | ubuild.h -- this build's stamps (the commit id, the full version, the source URL, the build date) as ARRAYS, for ring 3. |
 | `ubulk.h` | ubulk -- records of any size, up to UBULK_REC_MAX, between two ring-3 processes: a uchan channel for the doorbells, the discovery and the death of a client, and beside each client's uchan ring ONE... |
@@ -286,6 +286,7 @@ Private seams of a split module, not for apps: `ttf_internal.h`, `uimg_jpeg_int.
 | `uui_grid.h` | uui_grid -- a GRID OF EQUAL CELLS the caller paints, one selected: a character map's glyphs (the Character Map), an icon picker, a board. |
 | `uui_helptip.h` | uui_helptip -- A ? |
 | `uui_helpview.h` | uui_helpview -- ONE WINDOWS HELP TOPIC, drawn as a document: the text in the fonts the file names, links and pop-ups as clickable runs, pictures with their hotspots, tables, and the non-scrolling h... |
+| `uui_herocard.h` | uui_herocard -- A STATUS CARD at the top of a page: an icon, a bold title, a line or two under it (selectable), an optional progress bar under those, and up to two buttons at the right -- the head... |
 | `uui_hexview.h` | uui_hexview -- BYTES AS A GRID: an offset column, the bytes in hex in groups of eight, and the same bytes as text -- HxD's, ImHex's and Okteta's main view, for any caller that shows bytes (the Hex... |
 | `uui_image.h` | A decoded picture, in a layout. |
 | `uui_imagetypes.h` | uui_imagetypes -- THE PICTURE ROWS of a file chooser's "Files of type", written once: "All pictures (*.png; *.jpg; ...)", then one row per format, then "All files" -- Windows' common dialog's wordi... |
@@ -313,6 +314,7 @@ Private seams of a split module, not for apps: `ttf_internal.h`, `uimg_jpeg_int.
 | `uui_netshare.h` | THE TWO NETWORK-SHARE DIALOGS, for any app with a uui_dialog: "Add network share" (an address, a name, open it now) and "Sign in to <server>" (a user, a password, Remember). |
 | `uui_newaccount.h` | uui_newaccount -- the form a NEW ACCOUNT is made from (users D3a): the full name, the account name (made from the full name until the person edits it), Standard or Administrator, and an optional pa... |
 | `uui_newpassword.h` | uui_newpassword -- a NEW password asked twice: two masked fields, each with its label to its left, and a line under them saying what is wrong ("The two passwords differ."). |
+| `uui_notelist.h` | uui_notelist -- RELEASE NOTES AS ROWS: each a chip naming its kind (NEW, IMPROVED, FIXED) beside the note, wrapped and selectable; then ONE folded row for the changes nobody sees ("Under the hood -... |
 | `uui_onebar.h` | uui_onebar -- an app's half of the menu bar folded into its toolbar's ≡ (ui/uui_menubar.h, "FOLDED"): one row of commands, the menus behind the button at its right end, and Ctrl+M to bring the bar... |
 | `uui_optlist.h` | A scrolling list of OPTIONS, one per row: a checkbox, the option's name, an optional value field edited in place, and a one-line description. |
 | `uui_paintcanvas.h` | uui_paintcanvas -- A PICTURE TO PAINT ON, ZOOMED AND SCROLLED: the view half of a paint program. |

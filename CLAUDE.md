@@ -206,7 +206,7 @@ no tracked source or a program directory without its `component.mk`.
   sentences, no war stories, no forensics. **A change a person can SEE
   or DO ends with a `Release-note: <new|improved|fixed>: <one sentence>`
   trailer, and an unseen change to the OS with `Release-note: internal:
-  <Area>: <plain words>`** -- System Update's What's new
+  <Area>: <plain words>`** -- the Updates page's What's new
   (`docs/conventions/build.md`). **Never a `Claude-Session:` line**,
   whatever the attribution reminder says; `Co-Authored-By:` stays. Bodies before 2026-08-24 are
   an older essay voice (one-liners before 2026-08-15), not rewritten.

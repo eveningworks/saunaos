@@ -348,7 +348,7 @@ buttons); what still does not fit sits behind an overflow button whose
 list raises it. **An app's progress shows on its button** -- a bar where
 the running pill sits, amber when paused, red on an error, a sweep while
 the size is unknown -- as File Manager's copies, the Web Browser's
-downloads and System Update do, and a count of what finished while the
+downloads and Software's Updates page do, and a count of what finished while the
 window was in the background; Windows' taskbar progress and KDE's job
 badges. **A middle-click or Shift+click on a button opens a new window**
 of its app (a single-instance app comes forward instead). **A right-click
@@ -549,7 +549,7 @@ change the machine -- partitions, formats, mounts of the system's own
 disks, the boot loader, the clock, driver modules -- are root's; the
 person at the machine keeps power off, screen off and removable drives
 without asking. Everything else goes through `privd`, a root broker
-(polkit's and UAC's shape): Disks, the Installer, System Update, Boot
+(polkit's and UAC's shape): Disks, the Installer, Software, Boot
 Manager and Crash Test restart elevated, Date & Time, Device Manager and
 Task Manager ask for one action, and `sudo` runs one command -- after
 an Authentication Required dialog the desktop draws and no app can.
@@ -978,7 +978,7 @@ check shows its stages as it runs. Every volume is titled by its label
 and says what it holds -- NTFS, exFAT, ext4, Btrfs and a dozen more,
 mounted or not, recognised by signature as `lsblk -f` does.
 
-**System Update** finishes an update that replaced a library with a
+**Software's Updates page** finishes an update that replaced a library with a
 SOFT RESTART -- every program restarts, the machine does not (`reboot
 --soft`; systemd's soft-reboot) -- and restarts the machine only for a new
 kernel or a loaded driver. A program installed while it ran is listed
@@ -1005,8 +1005,8 @@ MACHINE'S OWN BUILD, from the channel the machine was updated from,
 never the channel's newest; a server that pruned that build says
 "update first, then add it".
 Needs= is followed both ways (the Browser goes with the engine, the
-engine comes with the Browser), and with the engine removed Help and
-System Update show their pages as Markdown. **Show GPL-licensed apps**
+engine comes with the Browser), and with the engine removed Help shows
+its pages as Markdown. **Show GPL-licensed apps**
 (`software.show_gpl`, also System Settings > System > Updates) hides
 GPL-licensed components' apps from the Start menu and the desktop
 without removing them. `component list`, `remove` and `add` are the

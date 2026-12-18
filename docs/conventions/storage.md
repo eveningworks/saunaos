@@ -555,7 +555,7 @@ this the obvious way), not from how much history it accumulated.
   apart by precedence, not by `bootpart=` -- `mkpart_test.regenerate_guids()`
   is `sgdisk -G` for a test. **An older install gains `bootpart=` only from
   `install --bootloader confirm`**: it needs `probe` in the core image AND
-  the grub.cfg lines, and System Update writes neither.
+  the grub.cfg lines, and an update writes neither.
   `novirtio`, `nonvme` and `noahci` still step down a rung each and keep
   the lower rungs reachable. **`noahci` is not a driver kill switch** --
   the driver still finds the HBA, brings up the ports and reports them

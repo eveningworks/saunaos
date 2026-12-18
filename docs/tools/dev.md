@@ -145,7 +145,7 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
       python3 tools/dev/remote.py --host <machine-ip> update --from http://<dev-host-ip>:8080/dev
 
   **`update` is the ship-to-the-laptop round in one bounded command**:
-  System Update from the server, its output written to a FILE on the
+  an update from the server, its output written to a FILE on the
   machine (a kernel before the pty write clamp parked any one terminal
   write over 4 KB for good, and `update` prints its release notes in
   one), the log's tail shown, then the reboot and the wait until telnet
@@ -355,7 +355,7 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   machine's own overrides. Until 2026-12-16 the declarations were an
   `/etc` exception with a tree of their own, and the old one-file-per-
   setting copies a machine still has there are ignored by the reader
-  and removed by its next System Update.
+  and removed by its next update.
   What NEW FILES ONLY means for an INTERRUPTED flash is worth knowing,
   because it is how this was misdiagnosed once: the trees go `bin`,
   `tests`, `usr`, `etc`, `lib`, so a run cut short
@@ -371,7 +371,7 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   edit to `/boot/grub/grub.cfg` and deliberately not something
   this does for you -- see `docs/conventions/build.md`. On a rescue
   boot (`kernel=previous` among the boot words) it keeps `kernel.old`
-  and replaces `kernel.bin` only, as System Update does.
+  and replaces `kernel.bin` only, as an update does.
 
   **`sync` sends only what differs, and ASKS the machine rather than
   remembering.** It uploads a manifest of `<crc32> <size> <path>` and
@@ -483,7 +483,7 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   made in a child holding the test lock only while it copies, so sources
   stay editable during the run.
 - **`update_server.py`** -- the PULL half of `remote.py flash`: serves
-  builds to machines running `/bin/update` or the System Update window
+  builds to machines running `/bin/update` or Software's Updates page
   (`docs/commands/update.md`), on THREE CHANNELS it DECLARES at `GET
   /channels` (tab-separated, a `default` line, `alias stable main`):
   `/dev` is this checkout's `seed/sync`, live, marked `internal`; `/main`
