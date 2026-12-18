@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 13 | 5 |
 | [Storage](#storage) | 95 | 87 |
-| [The GUI](#the-gui) | 263 | 413 |
+| [The GUI](#the-gui) | 264 | 414 |
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 56 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 49 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **695** | **1144** |
+| **Total** | **696** | **1145** |
 <!-- END at-a-glance -->
 
 
@@ -656,11 +656,12 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 **Needs:** nothing. Picked 2026-12-18 from mockups (A, the ≡ menu -- KDE's hamburger shape, the one the File Manager has).
 
-**Status (2026-12-18; `onebar:`):** last shipped: the folded menu bar in `uui_menubar` and `ui/uui_onebar.h`, on Log Viewer, Image Viewer and Hex Viewer. Next: a look on the ASUS, then the other nine apps.
+**Status (2026-12-18; `onebar:`):** last shipped: the other nine apps -- six folded as the first three, Device Manager given a toolbar (Windows' shape), Crash Reports and Theme Editor a ≡ with About and the shortcut list (on `on_command`); a uapp window now folds before its first layout. Next: not picked -- the items below.
 
-- [ ] The rest: Disks, Device Manager, Boot Manager, Disk Mark, Config Editor, both players, Paint, Crash Reports, Theme Editor
+- [ ] ≡ never folds into the toolbar's More, and lists the hidden actions itself (KDE's) -- narrow, its menus are two clicks deep
+- [ ] Crash Reports' report viewer (the window a .crash file opens) gets the ≡ too
 
-*2 done -- [roadmap-done.md](roadmap-done.md#one-bar-in-every-app)*
+*3 done -- [roadmap-done.md](roadmap-done.md#one-bar-in-every-app)*
 
 ### Simpler C GUI apps
 
@@ -669,7 +670,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 **Status (2026-12-18; `commands:`):** last shipped: File > Recent files -- `ui/uui_recent.h`, `std=recent` filled from the system's list with the app's own files (icon, name, folder dimmed beside, Clear list), read as a menu opens (`uui_menubar.about_to_show`); Notepad's own list gone (see `git log --grep=^commands:`). Next: nothing picked -- the three below.
 
 - [ ] Context menus through `on_command`: a `uapp_popup_menu(a, items, x, y)` whose pick reaches `on_command`
-- [ ] Notepad, Paint and Theme Editor onto `on_command` and `std=` rows, their key tables and menu routing gone; then the other apps
+- [ ] Notepad and Paint onto `on_command` and `std=` rows, their key tables and menu routing gone; then the other apps
 - [ ] Software's own About (a `uui_dialog` in its window) onto `std=about`
 
 *8 done -- [roadmap-done.md](roadmap-done.md#simpler-c-gui-apps)*

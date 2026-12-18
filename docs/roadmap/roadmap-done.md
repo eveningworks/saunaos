@@ -742,6 +742,7 @@ them by title.
 
 - [x] The one-bar widget in `userland/libs/ui/`, from the File Manager's bar; Ctrl+M shows the menu bar again
 - [x] Log Viewer, Image Viewer and Hex Viewer on it
+- [x] The rest: Disks, Device Manager, Boot Manager, Disk Mark, Config Editor, both players, Paint, Crash Reports, Theme Editor
 
 ### Simpler C GUI apps
 

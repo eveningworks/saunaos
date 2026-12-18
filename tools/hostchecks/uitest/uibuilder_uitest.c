@@ -997,7 +997,7 @@ static void shipped_diskmark(void) {
         { "menu", 1 }, { "toolbar", 2 }, { "size", 3 }, { "location", 4 }, { "history", 5 }, { "dialog", 7 },
         { "run", 101 }, { "stop", 102 }, { "copy", 103 }, { "show_history", 104 }, { "exit", 105 },
         { "size_16m", 110 }, { "size_64m", 111 }, { "size_256m", 112 }, { "size_512m", 113 }, { "size_1g", 114 },
-        { "custom", 120 }, { "folder", 121 },
+        { "custom", 120 }, { "folder", 121 }, { "menu_more", 122 },
     };
     struct uui_builder *b = uui_builder_load("diskmark", DM, (int)(sizeof DM / sizeof DM[0]));
     static const char *const W[][2] = {

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One bar: an app's menu bar folded behind its toolbar's ≡ (ui/uui_onebar.h), end to end in Log Viewer.
+"""One bar: an app's menu bar folded behind its toolbar's ≡ (ui/uui_onebar.h), end to end in Log Viewer, then in every app that has one.
 
 WHAT IT CHECKS, and what a broken version would still pass:
 
@@ -15,11 +15,18 @@ WHAT IT CHECKS, and what a broken version would still pass:
     `cat`; the app opened again keeps it -- a choice held only in memory
     fails; Ctrl+M folds it again and writes `off`.
 
+Then EVERY OTHER APP WITH THE ONE BAR (APPS below), through the named
+controls it reports (`gui widgets`), not its own log: it opens folded (the
+menu bar's height 0, the toolbar under nothing); a click at the toolbar's
+right end opens a popup window anchored under that end -- an app whose ≡
+is missing, routed nowhere or opened elsewhere fails; Ctrl+M shows the bar
+above the toolbar and folds it again.
+
 The host half (tools/hostchecks/uitest/onebar_uitest.c) checks the widget:
 no titles while folded, the arrows staying in the popup, the toggle's tick.
 """
 
-RUNNER = {"covers": "the menu bar folded behind ≡: the popup, a command through it, Ctrl+M, kept per app"}
+RUNNER = {"covers": "the menu bar folded behind ≡: the popup, a command through it, Ctrl+M, kept per app; every app with one"}
 
 import os
 import re
@@ -36,6 +43,23 @@ from harness import Results  # noqa: E402
 APP = "/bin/wm/apps/logview"
 TITLE = "Log Viewer"
 CONF = "/home/user/.config/logview.conf"
+
+# (path, window title, the toolbar's name in `gui widgets`). Paint's title
+# names its picture and Theme Editor's its theme: matched by suffix.
+APPS = [
+    ("/bin/wm/apps/imgview", "Image Viewer", "toolbar"),
+    ("/bin/wm/apps/hexview", "Hex Viewer", "toolbar"),
+    ("/bin/wm/apps/disks", "Disks", "toolbar"),
+    ("/bin/wm/system/bootmgr", "Boot Manager", "toolbar"),
+    ("/bin/wm/system/confedit", "Configuration Editor", "toolbar"),
+    ("/bin/wm/system/devmgr", "Device Manager", "toolbar"),
+    ("/bin/wm/apps/diskmark", "Disk Mark", "toolbar"),
+    ("/bin/wm/apps/paint", "- Paint", "bar"),
+    ("/bin/wm/apps/player", "Audio Player", "toolbar"),
+    ("/bin/wm/apps/video", "Video Player", "toolbar"),
+    ("/bin/wm/apps/crashreports", "Crash Reports", "tb"),
+    ("/bin/wm/apps/themeedit", "- Theme Editor", "toolbar"),
+]
 
 _res = Results()
 check = _res.check
@@ -147,6 +171,70 @@ def run(dbg):
     close_app(dbg, win)
 
 
+def find_window(dbg, title):
+    for w in dbg.json("gui windows --json").get("windows", []):
+        if w.get("title", "").endswith(title):
+            return w
+    return None
+
+
+def wait_widgets(dbg, title, ok, timeout=8.0):
+    deadline = time.time() + timeout
+    w = dbg.widgets(title)
+    while not ok(w) and time.time() < deadline:
+        time.sleep(0.2)   # sleep-ok: a poll's interval; the loop waits on the condition asserted
+        w = dbg.widgets(title)
+    return w
+
+
+def sweep_one(dbg, path, title, tbname):
+    name = title.lstrip("- ")
+    dbg.send(f"gui spawn {path}")
+    deadline = time.time() + 20
+    win = find_window(dbg, title)
+    while not win and time.time() < deadline:
+        time.sleep(0.3)   # sleep-ok: a poll's interval; the loop waits for the window
+        win = find_window(dbg, title)
+    if not check(f"{name} opens", win is not None, "no window"):
+        return
+    full = win["title"]
+    dbg.settle(0.5)
+    w = wait_widgets(dbg, full, lambda w: "menu" in w and tbname in w)
+    if not check(f"{name} reports its menu bar and toolbar", "menu" in w and tbname in w, f"have {sorted(w)[:12]}"):
+        return dbg.send(f"gui close {win['z']}")
+    m, t = w["menu"], w[tbname]
+    check(f"{name} opens folded: the menu bar has no height and nothing above the toolbar",
+          m["h"] == 0 and t["y"] <= 1, f"menu {m['h']} high, toolbar at y {t['y']}")
+
+    # ≡ is the strip's last button: its centre is half a button in from the
+    # strip's 4 px end padding (uui_toolbar.c).
+    tx, ty = t["screen"]["x"] + t["w"] - 4 - t["h"] // 2, t["screen"]["y"] + t["h"] // 2
+    dbg.send(f"gui click {tx} {ty}")
+    dbg.settle(0.5)
+    pop = find_window(dbg, "Popup")
+    bottom = t["screen"]["y"] + t["h"]
+    check(f"{name}: the toolbar's last button opens a popup under it",
+          pop is not None and abs(pop["y"] - bottom) <= 4 and pop["x"] <= tx <= pop["x"] + pop["w"] + 4,
+          f"popup {pop and (pop['x'], pop['y'], pop['w'], pop['h'])}, button at {tx},{ty}, bar ends at y {bottom}")
+    dbg.key(0x1B)                                             # Esc closes it
+    dbg.settle(0.3)
+
+    dbg.key(13, mods="ctrl")                                  # Ctrl+M
+    w = wait_widgets(dbg, full, lambda w: w.get("menu", {}).get("h", 0) > 0)
+    shown = w.get("menu", {}).get("h", 0)
+    check(f"{name}: Ctrl+M shows the menu bar above the toolbar",
+          shown > 0 and w.get(tbname, {}).get("y", 0) >= shown, f"menu {shown} high, toolbar {w.get(tbname)}")
+    dbg.key(13, mods="ctrl")
+    w = wait_widgets(dbg, full, lambda w: w.get("menu", {}).get("h", 1) == 0)
+    check(f"{name}: Ctrl+M folds it again", w.get("menu", {}).get("h", 1) == 0, f"menu {w.get('menu')}")
+    win = find_window(dbg, title)
+    if win:
+        dbg.send(f"gui close {win['z']}")
+    deadline = time.time() + 10
+    while find_window(dbg, title) and time.time() < deadline:
+        time.sleep(0.2)   # sleep-ok: a poll's interval; the loop waits for the window to go
+
+
 def main():
     import argparse
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -160,6 +248,8 @@ def main():
     dbg = DebugConsole(args.sock)
     try:
         run(dbg)
+        for path, title, tbname in APPS:
+            sweep_one(dbg, path, title, tbname)
     finally:
         dbg.close()
     return _res.finish("onebar_test")

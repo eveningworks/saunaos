@@ -35,6 +35,7 @@
 #include "ui/uui_menubar.h"
 #include "ui/uui_builder.h"
 #include "ui/uui_toolbar.h"
+#include "ui/uui_onebar.h"
 #include "ui/uui_textbox.h"
 #include "ui/uui_tree.h"
 #include "ui/uui_table.h"
@@ -58,7 +59,7 @@
 
 enum {
     CMD_REFRESH = 1, CMD_EXIT, CMD_EDIT, CMD_RESET, CMD_COPY_NAME, CMD_COPY_VALUE, CMD_FIND,
-    CMD_EXPAND, CMD_COLLAPSE,
+    CMD_EXPAND, CMD_COLLAPSE, CMD_MENU,
     CMD_BRANCH_TOGGLE, CMD_BRANCH_EXPAND_UNDER, CMD_BRANCH_COPY,
     DLG_SAVE, DLG_CANCEL,
 };
@@ -75,7 +76,11 @@ static const struct uui_toolbar_item TB_ITEMS[] = {
     { "tb-undo",   "Remove your value, so the machine's applies", CMD_RESET, "Reset to machine's", 0, 0, UTHEME_ACT_DANGER },
     UUI_TOOLBAR_SEP,
     { "tb-copy",   "Copy the name (Ctrl+C)",          CMD_COPY_NAME,  "Copy name",          0, "Ctrl+C", UTHEME_ACT_EDIT },
+    // One bar: the menus fold behind it (ui/uui_onebar.h); Ctrl+M shows the
+    // menu bar. The find field sits just before it (layout_all()).
+    { "tb-menu",   "Menu",                            CMD_MENU,       0,                    UUI_TB_END, 0, 0 },
 };
+#define TB_MENU 4
 
 static const struct uui_table_column COLS[] = {
     { .title = "Name", .width_chars = 0 },
@@ -658,7 +663,9 @@ static void layout_all(int cw, int ch) {
     if (fw > cw / 3) fw = cw / 3;
     uui_textbox_natural_size(&g_find, 0, &fh);
     if (fh > tb - 4) fh = tb - 4;
-    uui_textbox_set_geometry(&g_find, cw - pad - fw, mb + (tb - fh) / 2, fw, fh);
+    int mx = cw;
+    if (!uui_toolbar_item_rect(&g_tb, TB_MENU, &mx, 0, 0, 0)) mx = cw;
+    uui_textbox_set_geometry(&g_find, mx - pad / 2 - fw, mb + (tb - fh) / 2, fw, fh);
 
     int top = mb + tb, bottom = ch - sb;
     uui_statusbar_set_geometry(&g_status, 0, bottom, cw, sb);
@@ -714,6 +721,8 @@ static void set_all_open(int open) {
 static void on_toggle(void *ctx, int id, int expand);
 
 static void do_command(struct uapp *a, int code) {
+    if (uui_onebar_command(&g_menu, "confedit", code)) { uapp_redraw(a); return; }
+    if (code == CMD_MENU) { uui_onebar_open(&g_menu, &g_tb, CMD_MENU); uapp_redraw(a); return; }
     int k = sel_branch();
     switch (code) {
     case CMD_REFRESH:    reload(); snprintf(g_st_note, sizeof g_st_note, "Refreshed"); break;
@@ -821,7 +830,7 @@ static void on_key(struct uapp *a, int key, unsigned mods) {
         uapp_redraw(a);
         return;
     }
-    (void)mods;
+    if (uui_onebar_key(&g_menu, "confedit", key, mods)) { uapp_redraw(a); return; }
     switch (key) {
     case 0x06:   do_command(a, CMD_FIND); return;         // Ctrl+F
     case 0x03:                                             // Ctrl+C: a field copies its own text
@@ -886,6 +895,7 @@ int main(void) {
     const struct uui_menu_item *bar_rows = uui_builder_menu(menus, "bar", &bar_count);
     if (uui_builder_error(menus)) return uui_builder_run_error(menus);
     uui_menubar_init(&g_menu, bar_rows, bar_count);
+    uui_onebar_load(&g_menu, "confedit");
     g_menu.item_flags = item_flags;
     uui_toolbar_init(&g_tb, TB_ITEMS, (int)(sizeof TB_ITEMS / sizeof TB_ITEMS[0]));
     g_tb.item_flags = item_flags;

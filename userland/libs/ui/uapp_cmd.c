@@ -173,6 +173,20 @@ static void collect(struct uui_item *it, void *ctx) {
         c->bars[c->nbar++] = it;
 }
 
+static void find_onebar(struct uui_item *it, void *ctx) {
+    if (it->ops == &uui_menubar_ops && ((struct uui_menubar *)it->widget)->onebar) *(int *)ctx = 1;
+}
+
+// 1: Ctrl+M in an app WITHOUT on_command whose bar is a one bar -- its
+// on_key takes it (uui_onebar_key()), so it skips the focused widget.
+int uapp_cmd_onebar_first(const struct uapp *a, int key, unsigned mods) {
+    const struct uapp_desc *d = a->desc;
+    if (d->on_command || key != 0x0D || !(mods & KEY_MOD_CTRL)) return 0;
+    int found = 0;
+    walk(d->widgets, d->widget_count, find_onebar, &found);
+    return found;
+}
+
 // --- Recent files ------------------------------------------------------------------
 
 // The window whose list the menu bars' two callbacks below read: the main

@@ -29,6 +29,7 @@
 #include "ui/uui_meter.h"
 #include "ui/uui_chart.h"
 #include "ui/uui_toolbar.h"
+#include "ui/uui_onebar.h"
 #include "ui/uui_segmented.h"
 #include "ui/uui_table.h"
 #include "ui/uui_dialog.h"
@@ -308,6 +309,7 @@ static void location_load(void) {
 #define CMD_SIZE_0  10   // ..14, the presets
 #define CMD_CUSTOM  20
 #define CMD_FOLDER  21
+#define CMD_MENU    22
 #define DLG_OK      1
 #define DLG_CANCEL  2
 
@@ -337,7 +339,7 @@ static const struct uui_builder_name MENU_NAMES[] = {
     { "copy", CMD_COPY }, { "exit", CMD_EXIT }, { "run", CMD_RUN }, { "stop", CMD_STOP },
     { "size_16m", CMD_SIZE_0 }, { "size_64m", CMD_SIZE_0 + 1 }, { "size_256m", CMD_SIZE_0 + 2 },
     { "size_512m", CMD_SIZE_0 + 3 }, { "size_1g", CMD_SIZE_0 + 4 }, { "custom", CMD_CUSTOM },
-    { "folder", CMD_FOLDER }, { "show_history", CMD_HISTORY },
+    { "folder", CMD_FOLDER }, { "show_history", CMD_HISTORY }, { "menu_more", CMD_MENU },
 };
 
 // --- the size -----------------------------------------------------------
@@ -900,7 +902,9 @@ static unsigned item_flags(int code) {
 static int on_close(struct uapp *a);
 
 static void do_command(struct uapp *a, int code) {
+    if (uui_onebar_command(g_menu, "diskmark", code)) { uapp_redraw(a); return; }
     switch (code) {
+    case CMD_MENU:    uui_onebar_open(g_menu, g_tb, CMD_MENU); break;
     case CMD_RUN:     begin_run(a); break;
     case CMD_STOP:    stop_run(a); break;
     case CMD_COPY:    copy_results(); break;
@@ -1068,7 +1072,6 @@ static void on_widget(struct uapp *a, int id, int reason) {
 }
 
 static void on_key(struct uapp *a, int key, unsigned mods) {
-    (void)mods;
     int code;
     if (uui_dialog_is_open(g_dlg)) return;   // a shortcut must not run past the modal
     if (uui_menubar_key(g_menu, key, &code)) {
@@ -1076,6 +1079,7 @@ static void on_key(struct uapp *a, int key, unsigned mods) {
         uapp_redraw(a);
         return;
     }
+    if (uui_onebar_key(g_menu, "diskmark", key, mods)) { uapp_redraw(a); return; }
     switch (key) {
     case KEY_F5: do_command(a, CMD_RUN); break;
     case KEY_F9: do_command(a, CMD_HISTORY); break;
@@ -1158,6 +1162,7 @@ int main(void) {
     g_chart_page = uui_builder_page(g_ui, "main", "bottom", "chart");
     g_hist_page = uui_builder_page(g_ui, "main", "bottom", "history");
     if (uui_builder_error(g_ui)) return uui_builder_run_error(g_ui);
+    uui_onebar_load(g_menu, "diskmark");
     g_menu->item_flags = item_flags;
     g_tb->item_flags = item_flags;
     g_tb->accent_latch = 1;

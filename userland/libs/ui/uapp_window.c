@@ -517,6 +517,7 @@ void top_key(struct uapp_top *t, const struct win_event *ev) {
     // An open menu, F10 and Ctrl+M: after an open popup, before the focused
     // widget (desc.on_command's).
     if (t->ops == &APP_OPS && uapp_cmd_menu_key(uapp_of(t), ev->a, ev->mods)) { t->dirty = 1; return; }
+    if (t->ops == &APP_OPS && uapp_cmd_onebar_first(uapp_of(t), ev->a, ev->mods)) { t->ops->key(t, ev->a, ev->mods); return; }
     if (t->focus && uui_focus_key(t->focus, ev->a, ev->mods)) {
         t->dirty = 1;
         t->key_taken = 1;

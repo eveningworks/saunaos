@@ -240,7 +240,6 @@ static const char *chosen(struct uui_dropdown *d, const char *name) {
 
 // --- layout ---------------------------------------------------------------
 
-static struct uui_toolbar *g_tb;
 static struct uui_dropdown *g_themes;
 static char g_theme_stems[24][UTHEME_STEM_MAX];
 static char g_theme_names[24][32];
@@ -456,6 +455,15 @@ static void edited(struct uapp *a) {
     uapp_redraw(a);
 }
 
+// The toolbar's and the menus' one door (ui/uapp.h, on_command).
+static void on_command(struct uapp *a, int code) {
+    if (code == CMD_SAVE) save(a);
+    else if (code == CMD_SAVEAS) { g_apply_after_save = 0; saveas(a); }
+    else if (code == CMD_APPLY) apply(a);
+    else if (code == CMD_REVERT) { load(a, g_stem); snprintf(g_status, sizeof g_status, "Reverted"); }
+    uapp_redraw(a);
+}
+
 static void on_widget(struct uapp *a, int id, int reason) {
     (void)reason;
     int role = g_rows[g_sel].role;
@@ -467,15 +475,6 @@ static void on_widget(struct uapp *a, int id, int reason) {
         return;
     }
     switch (id) {
-    case ID_TOOLBAR: {
-        int code = uui_toolbar_take_code(g_tb);
-        if (code == CMD_SAVE) save(a);
-        else if (code == CMD_SAVEAS) { g_apply_after_save = 0; saveas(a); }
-        else if (code == CMD_APPLY) apply(a);
-        else if (code == CMD_REVERT) { load(a, g_stem); snprintf(g_status, sizeof g_status, "Reverted"); }
-        uapp_redraw(a);
-        return;
-    }
     case ID_THEMES: {
         int k = uui_dropdown_selected(g_themes);
         if (k < 0 || k >= g_ntheme || !strcmp(g_theme_stems[k], g_stem)) return;
@@ -562,8 +561,9 @@ static void on_wheel(struct uapp *a, int notches) {
     uapp_redraw(a);
 }
 
+// Ctrl+S is File > Save's accel, bound by uapp.
 static void on_key(struct uapp *a, int key, unsigned mods) {
-    if ((mods & KEY_MOD_CTRL) && (key == 's' || key == 'S' || key == 19)) { save(a); uapp_redraw(a); return; }
+    (void)mods;
     int step = key == KEY_ARROW_DOWN ? 1 : key == KEY_ARROW_UP ? -1 : 0;
     if (!step) return;
     int i = g_sel + step;
@@ -599,7 +599,6 @@ int main(int argc, char **argv) {
 
     struct uui_builder *ui = g_ui = uui_builder_load("themeedit", NAMES, (int)(sizeof NAMES / sizeof NAMES[0]));
     if (!ui) return 1;
-    g_tb = uui_builder_widget(ui, "main", "toolbar", "toolbar");
     g_themes = uui_builder_widget(ui, "main", "themes", "dropdown");
     g_list = uui_builder_widget(ui, "main", "roles", "custom");
     g_preview = uui_builder_widget(ui, "main", "preview", "themepreview");
@@ -634,7 +633,6 @@ int main(int argc, char **argv) {
     g_contrast->draw = draw_contrast;
     build_rows();
     uui_sbar_init(&g_sb);
-    g_tb->item_flags = tb_flags;
     uui_label_set_text(g_status_l, g_status);
 
     uui_document_init(&g_doc, &DOC_DESC, NULL);
@@ -651,6 +649,8 @@ int main(int argc, char **argv) {
         .on_release = on_release,
         .on_wheel = on_wheel,
         .on_key = on_key,
+        .on_command = on_command,
+        .item_flags = tb_flags,
         .on_close = uui_document_close_all,   // "Save changes to Paper?"
     };
     if (!uui_builder_window(ui, "main", &desc)) return uui_builder_run_error(ui);

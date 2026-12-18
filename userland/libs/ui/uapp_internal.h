@@ -266,6 +266,7 @@ UAPP_HIDDEN void uapp_cmd_open(struct uapp *a);
 UAPP_HIDDEN void uapp_cmd_commit(struct uapp *a, int code);
 UAPP_HIDDEN int  uapp_cmd_tell(struct uapp *a, int id);
 UAPP_HIDDEN int  uapp_cmd_menu_key(struct uapp *a, int key, unsigned mods);
+UAPP_HIDDEN int  uapp_cmd_onebar_first(const struct uapp *a, int key, unsigned mods);
 UAPP_HIDDEN int  uapp_cmd_key(struct uapp *a, int key, unsigned mods);
 UAPP_HIDDEN int  uapp_cmd_tick(struct uapp *a);
 UAPP_HIDDEN void uapp_cmd_bounds(struct uapp *a);

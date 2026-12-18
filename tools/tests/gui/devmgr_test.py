@@ -76,6 +76,8 @@ checks = _res.rows
 
 
 _lay = {}
+# Disable/Enable device: the toolbar's third item (devmgr.c's TB_TOGGLE).
+TOGGLE = "toolbar.button2"
 
 
 def layout(dbg):
@@ -88,7 +90,7 @@ def layout(dbg):
         m = re.search(r"devmgr: layout tree\.(row_h|rows|selected) (-?\d+)", line)
         if m:
             _lay["tree." + m.group(1)] = int(m.group(2))
-        m = re.search(r"devmgr: layout (ask\.button|view\.slot) (\d+) (-?\d+) (-?\d+) (\d+) (\d+)", line)
+        m = re.search(r"devmgr: layout (ask\.button|view\.slot|toolbar\.button) (\d+) (-?\d+) (-?\d+) (\d+) (\d+)", line)
         if m:
             _lay[f"{m.group(1)}{m.group(2)}"] = tuple(int(v) for v in m.groups()[2:])
         m = re.search(r"devmgr: pane sections (\d+) rows (\d+) scroll (\d+) driver (\d+) "
@@ -195,7 +197,7 @@ def main():
         dbg.settle(1.0)
     dbg.logs("devmgr:", clear=True)
     win = dbg.spawn(DEVMGR, TITLE)
-    lay = wait_layout(dbg, lambda l: all(k in l for k in ("tree", "view", "toggle", "keep"))
+    lay = wait_layout(dbg, lambda l: all(k in l for k in ("tree", "view", TOGGLE, "keep"))
                       and "selected" in l)
     if not check("Device Manager opens and reports its layout", win and "tree" in lay,
                  f"reported {sorted(k for k in lay if '.' not in k)}"):
@@ -254,7 +256,7 @@ def main():
                  nic and store, f"nic={nic} storage={store}"):
         return finish()
     nic_driver = devs[nic][1]
-    bx, by, bw, bh = lay["toggle"]
+    bx, by, bw, bh = lay[TOGGLE]
 
     select_device(dbg, win, nic)
     # THE CARD'S ADAPTER SETTINGS, the panel Settings > Adapters shares

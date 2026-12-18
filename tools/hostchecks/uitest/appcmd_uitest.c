@@ -214,6 +214,13 @@ int main(void) {
 
     // The bar starts FOLDED (no menubar=on in appcmd.conf): ≡ opens its menus.
     utest_check(g_menu.folded, "a menu bar with a ≡ beside it starts folded");
+    char lay[64];
+    // Below it by the column's gap alone, never by the bar's own row.
+    int row = ugfx_char_h() + 7;
+    snprintf(lay, sizeof lay, "menu bar %d high at y %d, toolbar at y %d (a shown bar is %d)",
+             g_menu.h, g_menu.y, g_tb.y, row);
+    utest_check_detail(g_menu.h == 0 && g_tb.y - g_menu.y < row,
+                       "...and was folded before its first layout: no row for it above the toolbar", lay);
     size_t m = uitest_log_mark();
     utest_check(uui_toolbar_item_rect(&g_tb, 2, &x, &y, &w, &h), "the ≡ has a rect");
     uitest_app_click_at(x + w / 2, y + h / 2);

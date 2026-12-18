@@ -126,9 +126,12 @@ static int item_height(const struct uui_menu_item *it) {
 }
 
 // The one place item state is asked for. A separator has no code and is
-// never queried; a submenu IS queried, so an app can grey out a branch.
+// never queried; a submenu IS queried, so an app can grey out a branch --
+// but not one with no code: an app that greys what it does not know would
+// grey a whole menu (the ≡ popup's rows are the bar's titles, code 0).
 static unsigned flags_of(const struct uui_menubar *m, const struct uui_menu_item *it) {
     if (is_sep(it) || is_header(it)) return 0;
+    if (it->code == 0 && is_sub(it)) return 0;
     if (it->code == UUI_MENU_SHOW_BAR) return m->folded ? 0 : UUI_MI_CHECKED;
     if (!m->item_flags) return 0;
     return m->item_flags(it->code);

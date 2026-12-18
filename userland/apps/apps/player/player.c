@@ -32,6 +32,7 @@
 #include "ui/uui_scale.h"
 #include "ui/uui_table.h"
 #include "ui/uui_toolbar.h"
+#include "ui/uui_onebar.h"
 #include "ui/uui_transport.h"
 #include "ui/uui_primitives.h"
 #include "ui/uapp.h"
@@ -48,7 +49,7 @@ enum { ID_MENU = 1, ID_TOOLBAR, ID_LIST, ID_POS, ID_VOL, ID_TRANSPORT };
 enum {
     CMD_OPEN = 1, CMD_RELOAD, CMD_EXIT,
     CMD_PLAY, CMD_STOP, CMD_PREV, CMD_NEXT, CMD_SHUFFLE, CMD_REPEAT,
-    CMD_PLAYLIST, CMD_VIZ, CMD_FULL,
+    CMD_PLAYLIST, CMD_VIZ, CMD_FULL, CMD_MENU,
 };
 
 static struct uapp *g_app;
@@ -91,6 +92,8 @@ static const struct uui_toolbar_item tb_items[] = {
     { "tb-repeat",     "Repeat (L)",          CMD_REPEAT,   0, 0, 0, UTHEME_ACT_ARRANGE },
     { "tb-playlist",   "Playlist (Ctrl+L)",   CMD_PLAYLIST, "Playlist", UUI_TB_END, 0, UTHEME_ACT_VIEW },
     { "tb-fullscreen", "Full screen (F11)",   CMD_FULL,     0, UUI_TB_END, 0, UTHEME_ACT_VIEW },
+    // One bar: the menus fold behind it (ui/uui_onebar.h); Ctrl+M shows the menu bar.
+    { "tb-menu",       "Menu",                CMD_MENU,     0, UUI_TB_END, 0, 0 },
 };
 
 // ONE STATE SOURCE for the menu's ticks and the bar's latches.
@@ -464,7 +467,9 @@ static void apply_volume(struct uapp *a) {
 }
 
 static void do_command(struct uapp *a, int code) {
+    if (uui_onebar_command(&g_menu, "player", code)) { uapp_redraw(a); return; }
     switch (code) {
+    case CMD_MENU:   uui_onebar_open(&g_menu, &g_tb, CMD_MENU); uapp_redraw(a); return;
     case CMD_OPEN:   open_dialog(a); return;
     case CMD_RELOAD: {
         char keep[ULIST_NAME_MAX] = "";
@@ -561,6 +566,7 @@ static void on_key(struct uapp *a, int key, unsigned mods) {
         else uapp_redraw(a);
         return;
     }
+    if (!g_full && uui_onebar_key(&g_menu, "player", key, mods)) { uapp_redraw(a); return; }
     if (key == 27 && g_full) { do_command(a, CMD_FULL); return; }   // Esc leaves full screen
     for (unsigned k = 0; k < sizeof KEYS / sizeof KEYS[0]; k++)
         if (KEYS[k].key == key) { do_command(a, KEYS[k].cmd); return; }
@@ -649,6 +655,7 @@ int main(int argc, char **argv) {
     const struct uui_menu_item *bar_rows = uui_builder_menu(menus, "bar", &bar_count);
     if (uui_builder_error(menus)) return uui_builder_run_error(menus);
     uui_menubar_init(&g_menu, bar_rows, bar_count);
+    uui_onebar_load(&g_menu, "player");
     g_menu.item_flags = item_flags;
     uui_toolbar_init(&g_tb, tb_items, (int)(sizeof tb_items / sizeof tb_items[0]));
     g_tb.item_flags = item_flags;

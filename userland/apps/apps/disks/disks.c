@@ -57,6 +57,7 @@
 #include "ui/uui_steplist.h"
 #include "ui/uui_textbox.h"
 #include "ui/uui_toolbar.h"
+#include "ui/uui_onebar.h"
 #include "keyboard.h"
 
 #define MIB       UDISK_MIB
@@ -92,7 +93,7 @@ enum {
 };
 enum {
     CMD_REFRESH = 1, CMD_NEW, CMD_FORMAT, CMD_CHECK, CMD_MOUNT, CMD_DELETE, CMD_EXIT, CMD_RESIZE,
-    CMD_UNDO, CMD_CLEAR, CMD_APPLY,
+    CMD_UNDO, CMD_CLEAR, CMD_APPLY, CMD_MENU,
     // dialog answers
     ASK_CANCEL = 100, ASK_FORMAT_TFS3, ASK_FORMAT_FAT, ASK_REPAIR, ASK_OK,
     ASK_STOP, ASK_BUSY, ASK_RESIZE, ASK_APPLY,
@@ -340,7 +341,7 @@ static const char *refusal(int cmd) {
 static const char *why_greyed(int code) { return refusal(code); }
 
 static unsigned item_flags(int code) {
-    if (code == CMD_EXIT || (code == CMD_REFRESH && !check_running())) return 0;
+    if (code == CMD_EXIT || code == CMD_MENU || (code == CMD_REFRESH && !check_running())) return 0;
     return refusal(code) ? UUI_MI_DISABLED : 0;
 }
 
@@ -1069,6 +1070,8 @@ static void command(struct uapp *a, int cmd) {
     struct udisk *d = cur_disk();
     struct udisk_part *p = cur_part();
     char size[24], title[32];
+    if (uui_onebar_command(&g_menu, "disks", cmd)) return;
+    if (cmd == CMD_MENU) { uui_onebar_open(&g_menu, &g_tb, CMD_MENU); return; }
     const char *why = refusal(cmd);
     if (why && cmd != CMD_EXIT && (cmd != CMD_REFRESH || check_running())) { say("%s%s", why, ""); return; }
     static struct uui_dialog_button btns[3];
@@ -1343,6 +1346,8 @@ static struct uui_toolbar_item tb_items[] = {   // not const: Mount's label foll
     UUI_TOOLBAR_SEP,
     { "tb-undo",    "Undo the last change (Ctrl+Z)", CMD_UNDO,  "Undo",          0, "Ctrl+Z", UTHEME_ACT_NAV },
     { "tb-save",    "Apply the pending changes",   CMD_APPLY,   "Apply",         0, 0,     UTHEME_ACT_CREATE },
+    // One bar: the menus fold behind it (ui/uui_onebar.h); Ctrl+M shows the menu bar.
+    { "tb-menu",    "Menu",                        CMD_MENU,    0,               UUI_TB_END, 0, 0 },
 };
 #define TB_MOUNT 5
 #define TB_APPLY 10
@@ -1558,13 +1563,13 @@ static void on_action(struct uapp *a, int code) {
 }
 
 static void on_key(struct uapp *a, int key, unsigned mods) {
-    (void)mods;
     int code;
     if (uui_menubar_key(&g_menu, key, &code)) {
         if (code > 0) command(a, code);
         uapp_redraw(a);
         return;
     }
+    if (uui_onebar_key(&g_menu, "disks", key, mods)) { uapp_redraw(a); return; }
     switch (key) {
     case KEY_F5:          command(a, CMD_REFRESH); break;
     case 0x0E:            command(a, CMD_NEW); break;    // Ctrl+N
@@ -1649,6 +1654,7 @@ int main(int argc, char **argv) {
     const struct uui_menu_item *bar_rows = uui_builder_menu(menus, "bar", &bar_count);
     if (uui_builder_error(menus)) return uui_builder_run_error(menus);
     uui_menubar_init(&g_menu, bar_rows, bar_count);
+    uui_onebar_load(&g_menu, "disks");
     g_menu.item_flags = item_flags;
     uui_toolbar_init(&g_tb, tb_items, (int)(sizeof tb_items / sizeof tb_items[0]));
     g_tb.item_flags = item_flags;

@@ -220,7 +220,7 @@ static struct uui_toolbar *g_tb;
 // Open, Copy and Delete act on the selected report; with none (an empty list) they are greyed.
 static const struct report *selected(void);
 static unsigned list_flags(int code) {
-    (void)code;
+    if (code != CMD_OPEN && code != CMD_COPY && code != CMD_DELETE) return 0;
     return selected() ? 0 : UUI_MI_DISABLED;
 }
 static struct uui_label *g_panel;    // the details' room; drawn in on_draw_over
@@ -275,7 +275,6 @@ static void command(struct uapp *a, int code) {
 static void on_action(struct uapp *a, int code) { command(a, code); }
 
 static void on_widget(struct uapp *a, int id, int reason) {
-    if (id == ID_TB) { int c = uui_toolbar_take_code(g_tb); if (c > 0) command(a, c); return; }
     // A double-click on a row opens it, as in Reliability Monitor: two
     // releases on the same row within Windows' 400 ms.
     if (id == ID_TABLE && reason == UUI_REASON_RELEASE) {
@@ -548,16 +547,17 @@ int main(int argc, char **argv) {
     }
 
     g_table = uui_builder_widget(g_ui, "list", "reports", "table");
-    g_tb = uui_builder_widget(g_ui, "list", "tb", "toolbar");
     g_panel = uui_builder_widget(g_ui, "list", "details", "label");
     if (uui_builder_error(g_ui)) return uui_builder_run_error(g_ui);
     scan();
     g_table->cell = cell;
     uui_table_set_rows(g_table, g_n);
     if (g_n) g_table->selected = 0;
-    g_tb->item_flags = list_flags;
+    // on_command: the toolbar and the folded menu bar reach command(),
+    // and uapp keeps the ≡, Ctrl+M and the std= rows (ui/uapp.h).
     struct uapp_desc desc = {
         .on_key = on_key, .on_widget = on_widget, .on_draw_over = on_draw_over,
+        .on_command = command, .item_flags = list_flags,
     };
     if (!uui_builder_window(g_ui, "list", &desc)) return uui_builder_run_error(g_ui);
     return uapp_run(&desc);

@@ -9,7 +9,7 @@ window #main title="Disk Mark" app-id=diskmark min=360x300 resizable {
     column margin=none gap=none {
         menubar #menu menu=bar fill-w
         // Run and Stop, the size and the location the strip hosts, then
-        // Copy and History at the right.
+        // Copy, History and the menu at the right.
         toolbar #toolbar fill-w {
             item "Run" icon=tb-play tip="Run (F5)" command=run accel="F5" role=create
             item "Stop" icon=tb-stop tip="Stop (Esc)" command=stop accel="Esc" role=danger
@@ -17,6 +17,8 @@ window #main title="Disk Mark" app-id=diskmark min=360x300 resizable {
             dropdown #location
             item icon=tb-copy tip="Copy the results" command=copy accel="Ctrl-C" role=edit end
             item icon=tb-history tip="History (F9)" command=show_history accel="F9" role=view
+            // One bar: the menus fold behind ≡ (ui/uui_onebar.h); Ctrl+M shows the menu bar.
+            item icon=tb-menu tip="Menu" command=menu_more
         }
         space size=1
         column margin=0.75lh gap=0.75lh fill {

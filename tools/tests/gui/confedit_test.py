@@ -204,13 +204,18 @@ def run(dbg, qmp, tmp, res):
                    lambda sx, sy, w, h: (sx + 40, sy + 6), lambda sx, sy, w, h: (sx + w // 3, sy + h // 2),
                    keys=True, top_inset=hh, warp=True)
 
-    # --- the tree scrolls: View > Expand all ------------------------------------------------------------
-    t = v.rect("menu.title 2")
-    if check("the menu bar reports View", t is not None, "no menu.title 2"):
-        cx, cy = win["content"]["x"], win["content"]["y"]
-        dbg.click(cx + t[0] + t[2] // 2, cy + t[1] + t[3] // 2)
-        item = poll(lambda: v.rect("menu.item 0 0"), 5, 0.3)
-        if check("View opens", item is not None, "no menu.item 0 0"):
+    # --- the tree scrolls: View > Expand all, through ≡ ----------------------------------------------
+    # The menu bar is folded behind the toolbar's last button (ui/uui_onebar.h):
+    # its popup's rows are File, Edit, View, and View's submenu opens beside it.
+    tb = dbg.widgets(TITLE).get("toolbar")
+    cx, cy = win["content"]["x"], win["content"]["y"]
+    if check("the toolbar reports where it is", tb is not None, "no toolbar"):
+        dbg.click(tb["screen"]["x"] + tb["w"] - 4 - tb["h"] // 2, tb["screen"]["y"] + tb["h"] // 2)
+        view = poll(lambda: v.rect("menu.item 0 2"), 5, 0.3)
+        if check("≡ opens, with View as its third row", view is not None, "no menu.item 0 2"):
+            dbg.click(cx + view[0] + view[2] // 2, cy + view[1] + view[3] // 2)
+        item = poll(lambda: v.rect("menu.item 1 0"), 5, 0.3)
+        if check("View opens", item is not None, "no menu.item 1 0"):
             dbg.click(cx + item[0] + item[2] // 2, cy + item[1] + item[3] // 2)
     rows = poll(lambda: (lambda n: n if n and n > 60 else None)(v.num("tree.rows")), 10, 0.3)
     check("Expand all opens every branch", rows is not None, f"tree.rows {v.num('tree.rows')}")

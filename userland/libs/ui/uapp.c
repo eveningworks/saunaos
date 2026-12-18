@@ -1594,9 +1594,11 @@ static int open_toplevel(struct uapp *a, int first) {
     // Now that the content size is settled, place everything in it.
     // Re-run rather than trusting the natural-size pass: the window may
     // have been created at a different size than was asked for.
-    if (desc->layout) uui_layout_run(desc->layout, 0, 0, a->w, a->h);
+    // After uapp_cmd_open(), which folds a one-bar app's menu bar: laid out
+    // before it, the bar kept its height until the first resize.
     uui_router_init(&a->top.router, desc->widgets, desc->widget_count);
     uapp_cmd_open(a);
+    if (desc->layout) uui_layout_run(desc->layout, 0, 0, a->w, a->h);
 
     a->has_top = 1;
     // A new window knows no taskbar state: what the app set is sent again.

@@ -8,81 +8,104 @@
 // A dropdown item's id= is what the app reads: reorder or relabel the
 // items freely, but keep each id.
 window #main app-id=themeedit resizable focus="themes pick caption_buttons title_align titlebar_pad corners taskbar" {
-    column {
+    // Edge to edge: the bars meet the window. The page below names its
+    // margin -- a nested column's default is none (uui_layout.h).
+    column margin=none gap=none {
+        menubar #menu menu=bar fill-w
         toolbar #toolbar fill-w {
             item "Save" icon=tb-save tip="Save the theme (Ctrl+S)" command=save role=edit
             item "Save as..." icon=tb-new tip="Save as a new theme" command=saveas role=create
             separator
             item "Apply to the desktop" icon=tb-check tip="Use it for the whole desktop" command=apply role=create
             item "Revert" icon=tb-undo tip="Put back what was last saved" command=revert role=nav
+            // One bar: the menus fold behind ≡ (ui/uui_onebar.h); Ctrl+M shows the menu bar.
+            item icon=tb-menu tip="Menu" command=menu end
         }
-        row fill {
-            // Left: which theme, and every role in it.
-            column fill-h {
-                dropdown #themes fill-w
-                custom #roles fill
-            }
-            // Middle: the preview takes what is left.
-            column fill {
-                themepreview #preview fill
-                label "The desktop keeps its own theme until Apply." fill-w
-            }
-            // Right: the inspector. Its pages are sized to the largest,
-            // so switching one moves nothing.
-            column fill-h {
-                label #inspector_title fill-w
-                label #inspector_desc fill-w wrap rows=2
-                stack #pages fill-w {
-                    column #colour_page {
-                        colourpick #pick swatch
-                        custom #contrast fill-w
-                    }
-                    column #frame_page {
-                        row fill-w {
-                            label "Caption buttons"
-                            dropdown #caption_buttons fill-w {
-                                item "Discs" id=discs
-                                item "Rectangles" id=rectangles
+        column margin=1ch fill {
+            row fill {
+                // Left: which theme, and every role in it.
+                column fill-h {
+                    dropdown #themes fill-w
+                    custom #roles fill
+                }
+                // Middle: the preview takes what is left.
+                column fill {
+                    themepreview #preview fill
+                    label "The desktop keeps its own theme until Apply." fill-w
+                }
+                // Right: the inspector. Its pages are sized to the largest,
+                // so switching one moves nothing.
+                column fill-h {
+                    label #inspector_title fill-w
+                    label #inspector_desc fill-w wrap rows=2
+                    stack #pages fill-w {
+                        column #colour_page {
+                            colourpick #pick swatch
+                            custom #contrast fill-w
+                        }
+                        column #frame_page {
+                            row fill-w {
+                                label "Caption buttons"
+                                dropdown #caption_buttons fill-w {
+                                    item "Discs" id=discs
+                                    item "Rectangles" id=rectangles
+                                }
+                            }
+                            row fill-w {
+                                label "Title"
+                                dropdown #title_align fill-w {
+                                    item "Left" id=left
+                                    item "Centred" id=centred
+                                }
+                            }
+                            row fill-w {
+                                label "Title bar height"
+                                dropdown #titlebar_pad fill-w {
+                                    item "Compact" id=compact
+                                    item "Normal" id=normal
+                                    item "Roomy" id=roomy
+                                    item "Tall" id=tall
+                                }
                             }
                         }
-                        row fill-w {
-                            label "Title"
-                            dropdown #title_align fill-w {
-                                item "Left" id=left
-                                item "Centred" id=centred
+                        column #desktop_page {
+                            row fill-w {
+                                label "Corners"
+                                dropdown #corners fill-w {
+                                    item "Square" id=square
+                                    item "Small" id=small
+                                    item "Medium" id=medium
+                                    item "Round" id=round
+                                }
                             }
-                        }
-                        row fill-w {
-                            label "Title bar height"
-                            dropdown #titlebar_pad fill-w {
-                                item "Compact" id=compact
-                                item "Normal" id=normal
-                                item "Roomy" id=roomy
-                                item "Tall" id=tall
-                            }
-                        }
-                    }
-                    column #desktop_page {
-                        row fill-w {
-                            label "Corners"
-                            dropdown #corners fill-w {
-                                item "Square" id=square
-                                item "Small" id=small
-                                item "Medium" id=medium
-                                item "Round" id=round
-                            }
-                        }
-                        row fill-w {
-                            label "Taskbar"
-                            dropdown #taskbar fill-w {
-                                item "Dark" id=dark
-                                item "Light" id=light
+                            row fill-w {
+                                label "Taskbar"
+                                dropdown #taskbar fill-w {
+                                    item "Dark" id=dark
+                                    item "Light" id=light
+                                }
                             }
                         }
                     }
                 }
             }
+            label #status fill-w
         }
-        label #status fill-w
+    }
+}
+
+menu #bar {
+    menu "File" {
+        item "Save" command=save accel="Ctrl+S"
+        item "Save as..." command=saveas
+        separator
+        item "Apply to the desktop" command=apply
+        item "Revert" command=revert
+        separator
+        item std=quit
+    }
+    menu "Help" {
+        item std=keys
+        item std=about
     }
 }

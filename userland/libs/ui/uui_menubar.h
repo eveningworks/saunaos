@@ -195,6 +195,10 @@ struct uui_menubar {
     int folded;
     struct uui_menu_item *fold_items;   // the ≡ popup's rows, grown on open
     int fold_cap;
+    // Set by uui_onebar_load(): Ctrl+M is this bar's, so uapp gives it to
+    // an app without on_command BEFORE the focused widget (it arrives as
+    // Enter's 0x0D, which a focused button would take as a press).
+    int onebar;
 
     // Every colour defaults to UUI_COLOR_UNSET and resolves at draw time:
     // the popup's from ui/uui_popup.h's card, so every menu matches.

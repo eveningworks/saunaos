@@ -27,6 +27,7 @@
 #include "ui/uui_menubar.h"
 #include "ui/uui_builder.h"
 #include "ui/uui_toolbar.h"
+#include "ui/uui_onebar.h"
 #include "ui/uui_segmented.h"
 #include "ui/uui_tree.h"
 #include "ui/uui_spinbox.h"
@@ -48,7 +49,7 @@ enum {
 
 enum {
     CMD_SAVE = 1, CMD_REVERT, CMD_UNDO, CMD_EXIT, CMD_COPY, CMD_REMOVE, CMD_DEFAULT,
-    CMD_TRY, CMD_KEEP, CMD_DROP, CMD_ENTRIES, CMD_TEXT, CMD_SAVE_ANYWAY,
+    CMD_TRY, CMD_KEEP, CMD_DROP, CMD_ENTRIES, CMD_TEXT, CMD_SAVE_ANYWAY, CMD_MENU,
     ASK_REMOVE, ASK_TRY_NOW, ASK_TRY_LATER, ASK_SAVE_ANYWAY, ASK_KEEP, ASK_DROP, ASK_CANCEL,
     ASK_CLOSE_SAVE, ASK_CLOSE_DISCARD,
 };
@@ -103,6 +104,8 @@ static const struct uui_toolbar_item tb_items[] = {
     { "tb-power",   "Boot this entry once, with these words", CMD_TRY,   "Try once...",  0, 0, UTHEME_ACT_NAV },
     UUI_TOOLBAR_SEP,
     { "tb-undo",    "Put back the file as it was before the last save", CMD_UNDO, "Undo save", 0, 0, UTHEME_ACT_VIEW },
+    // One bar: the menus fold behind it (ui/uui_onebar.h); Ctrl+M shows the menu bar.
+    { "tb-menu",    "Menu",                                 CMD_MENU,    0,              UUI_TB_END, 0, 0 },
 };
 
 // The dialog LAST: an open one is on top, and the router asks the last
@@ -560,6 +563,8 @@ static void trial_end(int keep) {
 // --- commands --------------------------------------------------------------
 
 static void do_command(struct uapp *a, int code) {
+    if (uui_onebar_command(&g_menu, "bootmgr", code)) { uapp_redraw(a); return; }
+    if (code == CMD_MENU) { uui_onebar_open(&g_menu, &g_tb, CMD_MENU); uapp_redraw(a); return; }
     if (code != CMD_TEXT && code != CMD_ENTRIES && code != CMD_EXIT) sync_title();
     switch (code) {
     case CMD_SAVE:        do_save(0); break;
@@ -886,6 +891,7 @@ static void on_key(struct uapp *a, int key, unsigned mods) {
         if (code >= 0) do_command(a, code); else uapp_redraw(a);
         return;
     }
+    if (uui_onebar_key(&g_menu, "bootmgr", key, mods)) { uapp_redraw(a); return; }
     if (key == 0x13) { do_command(a, CMD_SAVE); return; }        // Ctrl+S
     if (g_text_mode) {
         if (!uui_dialog_is_open(&g_ask)) {
@@ -948,6 +954,7 @@ int main(int argc, char **argv) {
     const struct uui_menu_item *bar_rows = uui_builder_menu(menus, "bar", &bar_count);
     if (uui_builder_error(menus)) return uui_builder_run_error(menus);
     uui_menubar_init(&g_menu, bar_rows, bar_count);
+    uui_onebar_load(&g_menu, "bootmgr");
     g_menu.item_flags = item_flags;
     uui_toolbar_init(&g_tb, tb_items, (int)(sizeof tb_items / sizeof tb_items[0]));
     g_tb.item_flags = item_flags;

@@ -22,8 +22,9 @@ up on a Design canvas first, in this palette and with real data.
 (thumbnails, a timeline), status bar. The menu bar is FOLDED behind a
 ≡ at the command bar's right end, its menus as submenus there, and
 Ctrl+M shows it again, remembered per app (`ui/uui_onebar.h`; KDE's
-hamburger menu -- Image Viewer, Log Viewer and Hex Viewer, picked
-2026-12-18). An app whose content is the whole point goes further and
+hamburger menu, picked 2026-12-18; every app with a menu bar has it,
+and an app with only a toolbar gets the ≡ too, for About and the
+shortcut list -- GNOME's primary menu, always in the same place). An app whose content is the whole point goes further and
 makes that row a header -- navigation, the path, search -- and may drop
 the status bar (the File Manager; see the command-bar bullet below). A side panel
 (Properties, details) opens on the RIGHT, toggled from the bar and a

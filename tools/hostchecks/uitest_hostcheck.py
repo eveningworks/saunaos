@@ -373,7 +373,22 @@ CONTROLS = [
     ("userland/libs/ui/uui_menubar.c",
      "    if (out_h) *out_h = m->folded ? 0 : ugfx_char_h() + 7;",
      "    if (out_h) *out_h = ugfx_char_h() + 7;",
+     ["onebar", "onebarapp", "appcmd"]),
+    # A code-less submenu row asked about: ≡'s titles greyed by an app that greys what it does not know.
+    ("userland/libs/ui/uui_menubar.c",
+     "    if (it->code == 0 && is_sub(it)) return 0;\n",
+     "",
      ["onebar"]),
+    # Ctrl+M in an app without on_command handed to the focused button first.
+    ("userland/libs/ui/uapp_window.c",
+     "    if (t->ops == &APP_OPS && uapp_cmd_onebar_first(uapp_of(t), ev->a, ev->mods)) { t->ops->key(t, ev->a, ev->mods); return; }\n",
+     "",
+     ["onebarapp"]),
+    # The first layout run before uapp folds the bar: it opens with the bar's height.
+    ("userland/libs/ui/uapp.c",
+     "    uapp_cmd_open(a);\n    if (desc->layout) uui_layout_run(desc->layout, 0, 0, a->w, a->h);\n",
+     "    if (desc->layout) uui_layout_run(desc->layout, 0, 0, a->w, a->h);\n    uapp_cmd_open(a);\n",
+     ["appcmd"]),
     # A submenu's value never measured: the popup no wider for it, "Speed  Pentium >" cut or overdrawn.
     ("userland/libs/ui/uui_menubar.c",
      "        if (it->accel) {                     // a submenu's too",

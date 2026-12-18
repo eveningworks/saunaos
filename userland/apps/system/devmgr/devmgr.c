@@ -38,6 +38,8 @@
 #include "ui/uui_splitter.h"
 #include "ui/uui_props.h"
 #include "ui/uui_button.h"
+#include "ui/uui_toolbar.h"
+#include "ui/uui_onebar.h"
 #include "ui/uui_checkbox.h"
 #include "ui/uui_dropdown.h"
 #include "ui/uui_statusbar.h"
@@ -56,8 +58,7 @@
 #define ID_VIEW    2
 #define ID_TREE    3
 #define ID_SPLIT   4
-#define ID_TOGGLE  5
-#define ID_REFRESH 6
+#define ID_TOOLBAR 5
 #define ID_KEEP    7
 #define ID_STATUS  8
 #define ID_ASK     9
@@ -76,7 +77,7 @@
 
 enum {
     CMD_REFRESH = 1, CMD_EXIT, CMD_BY_TYPE, CMD_BY_CONN, CMD_EXPAND, CMD_COLLAPSE,
-    CMD_TOGGLE, CMD_COPY, CMD_EXPORT, CMD_FIND, CMD_LOAD, CMD_UNLOAD,
+    CMD_TOGGLE, CMD_COPY, CMD_EXPORT, CMD_FIND, CMD_LOAD, CMD_UNLOAD, CMD_MENU,
     ASK_DISABLE, ASK_UNLOAD, ASK_CANCEL,
 };
 
@@ -108,7 +109,19 @@ static struct uui_splitter g_split;
 static struct uui_props g_props;
 static struct udev_prop g_p[UDEV_PROPS_MAX];
 static char g_props_for[24];   // the device the pane was filled for
-static struct uui_button g_toggle, g_refresh;
+// One bar, Windows' Device Manager shape: its commands on the toolbar,
+// the menus folded behind ≡ (ui/uui_onebar.h). Not const: the toggle's
+// word follows the selected device.
+static struct uui_toolbar g_tb;
+static struct uui_toolbar_item g_tb_items[] = {
+    { "tb-refresh", "Refresh (F5)",                     CMD_REFRESH, 0,                  0, "F5",     UTHEME_ACT_VIEW },
+    UUI_TOOLBAR_SEP,
+    { "tb-power",   "Disable or enable the device",     CMD_TOGGLE,  "Disable device",   0, 0,        UTHEME_ACT_DANGER },
+    UUI_TOOLBAR_SEP,
+    { "tb-save",    "Save a hardware report (Ctrl+E)",  CMD_EXPORT,  "Export report...", 0, "Ctrl+E", UTHEME_ACT_CREATE },
+    { "tb-menu",    "Menu",                             CMD_MENU,    0,                  UUI_TB_END, 0, 0 },
+};
+#define TB_TOGGLE 2
 static struct uui_checkbox g_keep;
 static struct uui_statusbar g_status;
 static struct uui_dialog g_ask;
@@ -166,6 +179,7 @@ static const struct uui_builder_name MENU_NAMES[] = {
 // asks the last item first.
 static struct uui_item g_widgets[] = {
     { .ops = &uui_menubar_ops,   .widget = &g_menu,    .id = ID_MENU,    .name = "menu" },
+    { .ops = &uui_toolbar_ops,   .widget = &g_tb,      .id = ID_TOOLBAR, .name = "toolbar" },
     { .ops = &uui_segmented_ops, .widget = &g_view,    .id = ID_VIEW,    .name = "view" },
     { .ops = &uui_textbox_ops,   .widget = &g_filter,  .id = ID_FILTER,  .name = "filter" },
     { .ops = &uui_tree_ops,      .widget = &g_tree,    .id = ID_TREE,    .name = "tree" },
@@ -177,8 +191,6 @@ static struct uui_item g_widgets[] = {
     { .ops = &uui_button_ops,    .widget = &g_load,    .id = ID_LOAD,    .name = "load",   .hidden = 1 },
     { .ops = &uui_button_ops,    .widget = &g_unload,  .id = ID_UNLOAD,  .name = "unload", .hidden = 1 },
     { .ops = &uui_checkbox_ops,  .widget = &g_keep,    .id = ID_KEEP,    .name = "keep" },
-    { .ops = &uui_button_ops,    .widget = &g_refresh, .id = ID_REFRESH, .name = "refresh" },
-    { .ops = &uui_button_ops,    .widget = &g_toggle,  .id = ID_TOGGLE,  .name = "toggle" },
     { .ops = &uui_statusbar_ops, .widget = &g_status,  .id = ID_STATUS,  .name = "status" },
     { .ops = &uui_dialog_ops,    .widget = &g_ask,     .id = ID_ASK,     .name = "ask" },
 };
@@ -211,8 +223,6 @@ static void build_focus(void) {
     if (!item_of(&g_unload)->hidden)
         g_focusables[n++] = (struct uui_focusable){ &g_unload, &uui_button_ops };
     g_focusables[n++] = (struct uui_focusable){ &g_keep, &uui_checkbox_ops };
-    g_focusables[n++] = (struct uui_focusable){ &g_refresh, &uui_button_ops };
-    g_focusables[n++] = (struct uui_focusable){ &g_toggle, &uui_button_ops };
     int cur = g_focus.current;
     uui_focus_init(&g_focus, g_focusables, n);
     g_focus.current = cur < n ? cur : -1;
@@ -475,11 +485,15 @@ static void build_props(const struct udevice *d) {
 
 static int g_chg_busy;   // a disable/enable waiting on privd (change())
 
+static int can_toggle(void) {
+    const struct udevice *d = selected();
+    return d && d->can_disable && !d->holder_pid && !g_chg_busy;
+}
+
 static void update_controls(void) {
     const struct udevice *d = selected();
-    int can = d && d->can_disable && !d->holder_pid && !g_chg_busy;
-    g_toggle.label = d && d->disabled ? "Enable device" : "Disable device";
-    g_toggle.disabled = !can;
+    int can = can_toggle();
+    g_tb_items[TB_TOGGLE].label = d && d->disabled ? "Enable device" : "Disable device";
     g_keep.disabled = !can;
     g_keep.checked = d ? d->persisted : 0;
     update_format(d);
@@ -793,12 +807,14 @@ static void export_report(struct uapp *a) {
 // --- layout and drawing ---------------------------------------------------
 
 static void layout_all(int cw, int ch) {
-    int mb = uui_menubar_height(&g_menu), sb = uui_statusbar_height(&g_status);
+    int mb = uui_menubar_height(&g_menu), tb = uui_toolbar_height(&g_tb), sb = uui_statusbar_height(&g_status);
     int pad = utheme_pad(), bt = utheme_control_h(), chh = ugfx_char_h();
-    int top = mb, bottom = ch - sb;
+    int top = mb + tb, bottom = ch - sb;
 
     uui_menubar_set_geometry(&g_menu, 0, 0, cw, mb);
     uui_menubar_set_bounds(&g_menu, 0, 0, cw, ch);
+    uui_toolbar_ops.set_geometry(&g_tb, 0, mb, cw, tb);
+    uui_toolbar_set_bounds(&g_tb, 0, 0, cw, ch);
     uui_statusbar_set_geometry(&g_status, 0, bottom, cw, sb);
 
     int per = ugfx_char_advance('n');
@@ -819,16 +835,9 @@ static void layout_all(int cw, int ch) {
     g_pw = cw - g_px;
     g_ph = bottom - top;
 
-    // The controls along the pane's bottom edge, right-aligned as a
-    // dialog's are; the keep box to their left.
-    int bw, bh;
-    uui_button_natural_size(&g_toggle, &bw, &bh);
-    int tw = bw > per * 15 ? bw : per * 15;
-    int rw;
-    uui_button_natural_size(&g_refresh, &rw, &bh);
+    // The keep box along the pane's bottom edge: what Disable on the
+    // toolbar will do.
     int by = bottom - pad - bt;
-    uui_button_set_geometry(&g_toggle, cw - pad - tw, by, tw, bt);
-    uui_button_set_geometry(&g_refresh, cw - pad - tw - pad - rw, by, rw, bt);
     uui_checkbox_set_geometry(&g_keep, g_px + pad, by + (bt - chh) / 2);
 
     // The header: the name, its type, and the status box under them.
@@ -993,7 +1002,8 @@ static void focus_filter(void) {
 // selected, and loading or unloading a driver needs one that can be.
 static unsigned item_flags(int code) {
     switch (code) {
-    case CMD_TOGGLE: case CMD_COPY: return selected() ? 0 : UUI_MI_DISABLED;
+    case CMD_TOGGLE: return can_toggle() ? 0 : UUI_MI_DISABLED;
+    case CMD_COPY:   return selected() ? 0 : UUI_MI_DISABLED;
     case CMD_LOAD:   return g_drv_mode == 1 ? 0 : UUI_MI_DISABLED;
     case CMD_UNLOAD: return g_drv_mode == 2 ? 0 : UUI_MI_DISABLED;
     default:         return 0;
@@ -1001,7 +1011,9 @@ static unsigned item_flags(int code) {
 }
 
 static void do_command(struct uapp *a, int code) {
+    if (uui_onebar_command(&g_menu, "devmgr", code)) { uapp_redraw(a); return; }
     switch (code) {
+    case CMD_MENU:     uui_onebar_open(&g_menu, &g_tb, CMD_MENU); uapp_redraw(a); return;
     case CMD_REFRESH:  relist(); g_sig = signature(); set_note("refreshed"); break;
     case CMD_EXIT:     uapp_quit(a, 0); return;
     case CMD_BY_TYPE:  set_view(a, 0); return;
@@ -1035,14 +1047,8 @@ static void on_action(struct uapp *a, int code) {
         return;
     }
     switch (code) {
-    case ID_REFRESH: do_command(a, CMD_REFRESH); return;
     case ID_LOAD:    do_command(a, CMD_LOAD); return;
     case ID_UNLOAD:  do_command(a, CMD_UNLOAD); return;
-    case ID_TOGGLE:
-        toggle(a);
-        update_controls();
-        uapp_redraw(a);
-        return;
     }
 }
 
@@ -1074,6 +1080,12 @@ static void on_widget(struct uapp *a, int id, int reason) {
     switch (id) {
     case ID_MENU: {
         int code = uui_menubar_take_code(&g_menu);   // parked in the widget
+        if (code > 0) do_command(a, code);
+        else uapp_redraw(a);
+        return;
+    }
+    case ID_TOOLBAR: {
+        int code = uui_toolbar_take_code(&g_tb);
         if (code > 0) do_command(a, code);
         else uapp_redraw(a);
         return;
@@ -1125,13 +1137,13 @@ static void on_widget(struct uapp *a, int id, int reason) {
 
 // Ctrl+letter arrives as its control code (as in Notepad).
 static void on_key(struct uapp *a, int key, unsigned mods) {
-    (void)mods;
     int code;
     if (uui_menubar_key(&g_menu, key, &code)) {
         if (code >= 0) do_command(a, code);
         else uapp_redraw(a);
         return;
     }
+    if (uui_onebar_key(&g_menu, "devmgr", key, mods)) { uapp_redraw(a); return; }
     switch (key) {
     case 0x06:   do_command(a, CMD_FIND); return;    // Ctrl+F
     case 0x03:   do_command(a, CMD_COPY); return;    // Ctrl+C
@@ -1153,8 +1165,13 @@ static void on_key(struct uapp *a, int key, unsigned mods) {
 
 static int on_tick(struct uapp *a) {
     (void)a;
+    // Every 100 ms for the toolbar's tooltip; the devices every 2 s.
+    static int n;
+    int r = uui_toolbar_tick(&g_tb);
+    if (++n < 20) return r;
+    n = 0;
     unsigned s = signature();
-    if (s == g_sig) return 0;
+    if (s == g_sig) return r;
     g_sig = s;
     relist();
     return 1;
@@ -1188,7 +1205,11 @@ int main(void) {
     const struct uui_menu_item *bar_rows = uui_builder_menu(menus, "bar", &bar_count);
     if (uui_builder_error(menus)) return uui_builder_run_error(menus);
     uui_menubar_init(&g_menu, bar_rows, bar_count);
+    uui_onebar_load(&g_menu, "devmgr");
     g_menu.item_flags = item_flags;
+    uui_toolbar_init(&g_tb, g_tb_items, (int)(sizeof g_tb_items / sizeof g_tb_items[0]));
+    g_tb.item_flags = item_flags;
+    g_tb.overflow = 1;
     uui_segmented_init(&g_view, VIEWS, 2, 0);
     uui_textbox_init(&g_filter, "");
     g_filter.placeholder = "Find a device";
@@ -1196,14 +1217,12 @@ int main(void) {
     g_tree.sel_style = UUI_SEL_STRONG;
     uui_splitter_init(&g_split, 1, 430);
     uui_props_init(&g_props);
-    uui_button_init(&g_toggle, 0, 0, 0, 0, "Disable device", UUI_ROLE(control_bg), UUI_ROLE(text), ID_TOGGLE);
-    uui_button_init(&g_refresh, 0, 0, 0, 0, "Refresh", UUI_ROLE(control_bg), UUI_ROLE(text), ID_REFRESH);
     uui_button_init(&g_load, 0, 0, 0, 0, "Load driver", UUI_ROLE(control_bg), UUI_ROLE(text), ID_LOAD);
     uui_button_init(&g_unload, 0, 0, 0, 0, "Unload driver", UUI_ROLE(control_bg), UUI_ROLE(text), ID_UNLOAD);
     uui_dropdown_init(&g_mods, 0, 0, 0, 0, g_mod_items, 0);
     // The mockup's look: outlined buttons, and the selected device in
     // the accent -- both opt-in styles of the toolkit.
-    g_toggle.outlined = g_refresh.outlined = g_load.outlined = g_unload.outlined = 1;
+    g_load.outlined = g_unload.outlined = 1;
     uui_checkbox_init(&g_keep, 0, 0, 0, "Keep disabled after restart", UUI_COLOR_UNSET, UUI_COLOR_UNSET);
     uui_dialog_init(&g_ask);
 
@@ -1241,7 +1260,7 @@ int main(void) {
         .on_key       = on_key,
         .on_resize    = on_resize,
         .on_tick      = on_tick,
-        .tick_ms      = 2000,
+        .tick_ms      = 100,
     };
     return uapp_run(&desc);
 }

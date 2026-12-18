@@ -30,6 +30,10 @@ static int gutter_ink(void) {
     return n;
 }
 
+static unsigned grey_unknown(int code) {
+    return code == 11 || code == 12 || code == 21 || code == 22 ? 0 : UUI_MI_DISABLED;
+}
+
 int main(int argc, char **argv) {
     (void)argc; (void)argv;
     uitest_begin("onebar", "the menu bar folded behind a toolbar's menu button");
@@ -117,6 +121,18 @@ int main(int argc, char **argv) {
     snprintf(d, sizeof d, "%d pixels in its gutter shown, %d folded", shown_ink, folded_ink);
     utest_check_detail(shown_ink > folded_ink + 10, "Show the menu bar is ticked only while the bar shows", d);
     uui_menubar_close(&m);
+
+    // An app that greys every code it does not know (Disks' refusal()): the
+    // popup's rows are the bar's titles, code 0, and must not be asked.
+    m.item_flags = grey_unknown;
+    uui_menubar_set_folded(&m, 1);
+    uui_menubar_open_folded(&m, 600, 4, 32, 28);
+    uui_menubar_key(&m, KEY_ARROW_DOWN, &code);   // the first row a key may land on
+    uui_menubar_key(&m, KEY_ARROW_RIGHT, &code);
+    snprintf(d, sizeof d, "depth %d, hot %d", m.depth, m.level[0].hot);
+    utest_check_detail(m.depth == 2, "an app that greys unknown codes still opens File from ≡", d);
+    uui_menubar_close(&m);
+    m.item_flags = 0;
 
     uitest_window_free(&win);
     return uitest_end();

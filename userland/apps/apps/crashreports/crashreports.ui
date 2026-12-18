@@ -5,24 +5,44 @@
 // The list: reports newest first, one's details beside them. Edge to
 // edge -- the command bar, the table and the panel meet the window and
 // each other, as the app design language's bars do; margin=1 and gap=1
-// because 0 means "the default".
+// because 0 means "the default". The menu bar is folded behind the
+// bar's ≡ (ui/uui_onebar.h); Ctrl+M shows it.
 window #list title="Crash Reports" app-id=crashreports size=120x30 min=640x320 resizable focus=reports autofocus {
-    row margin=1 gap=1 {
-        column gap=1 fill {
-            toolbar #tb fill-w {
-                item "Open report" icon=tb-open tip="Read the report" command=open role=nav
-                item "Copy" icon=tb-copy tip="Copy a summary" command=copy role=edit
-                separator
-                item "Delete" icon=tb-delete tip="Delete this report" command=delete role=danger
+    column margin=none gap=none {
+        menubar #menu menu=bar fill-w
+        row margin=1 gap=1 fill {
+            column gap=1 fill {
+                toolbar #tb fill-w {
+                    item "Open report" icon=tb-open tip="Read the report" command=open role=nav
+                    item "Copy" icon=tb-copy tip="Copy a summary" command=copy role=edit
+                    separator
+                    item "Delete" icon=tb-delete tip="Delete this report" command=delete role=danger
+                    item icon=tb-menu tip="Menu" command=menu end
+                }
+                table #reports fill {
+                    column "Program" width=16
+                    column "When" width=14
+                    column "What happened"
+                }
             }
-            table #reports fill {
-                column "Program" width=16
-                column "When" width=14
-                column "What happened"
-            }
+            // Drawn by the app over this room.
+            label #details fill-h width=40
         }
-        // Drawn by the app over this room.
-        label #details fill-h width=40
+    }
+}
+
+menu #bar {
+    menu "File" {
+        item "Open report" command=open
+        item "Copy summary" command=copy
+        separator
+        item "Delete" command=delete
+        separator
+        item std=quit
+    }
+    menu "Help" {
+        item std=keys
+        item std=about
     }
 }
 

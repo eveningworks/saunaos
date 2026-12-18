@@ -14,6 +14,7 @@ void uui_onebar_load(struct uui_menubar *m, const char *app) {
     conf_name(app, name, sizeof name);
     int shown = uconf_get(name, "menubar", v, sizeof v) && !strcmp(v, "on");
     uui_menubar_set_folded(m, !shown);
+    m->onebar = 1;
 }
 
 static void flip(struct uui_menubar *m, const char *app) {

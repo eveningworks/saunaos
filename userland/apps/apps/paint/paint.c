@@ -47,6 +47,7 @@
 #include "ui/uui_statusbar.h"
 #include "ui/uui_swatches.h"
 #include "ui/uui_toolbar.h"
+#include "ui/uui_onebar.h"
 #include "ui/uui_togglebar.h"
 #include "base/ufile.h"
 #include "query_abi.h"
@@ -74,7 +75,7 @@ enum {
 enum {
     CMD_NEW = 100, CMD_OPEN, CMD_SAVE, CMD_SAVE_AS, CMD_EXIT,
     CMD_UNDO, CMD_REDO,
-    CMD_ZOOM_IN, CMD_ZOOM_OUT, CMD_ZOOM_ACTUAL, CMD_ZOOM_FIT, CMD_PANEL,
+    CMD_ZOOM_IN, CMD_ZOOM_OUT, CMD_ZOOM_ACTUAL, CMD_ZOOM_FIT, CMD_PANEL, CMD_MENU,
     CMD_ROT_RIGHT, CMD_ROT_LEFT, CMD_ROT_180, CMD_FLIP_H, CMD_FLIP_V, CMD_RESIZE, CMD_CANVAS,
     CMD_SWAP,
     CMD_LAYER_NEW, CMD_LAYER_DUP, CMD_LAYER_DEL, CMD_LAYER_MERGE, CMD_LAYER_FLATTEN,
@@ -296,6 +297,8 @@ static const struct uui_toolbar_item bar_items[] = {
     { "tb-zoom-in",      "Zoom in (Ctrl++)",    CMD_ZOOM_IN,   0, 0, 0, UTHEME_ACT_VIEW },
     { "tb-fit",          "Fit to window",       CMD_ZOOM_FIT,  0, 0, 0, UTHEME_ACT_VIEW },
     { "tb-pane",         "Show or hide the side panel", CMD_PANEL, 0, UUI_TB_END, 0, UTHEME_ACT_VIEW },
+    // One bar: the menus fold behind it (ui/uui_onebar.h); Ctrl+M shows the menu bar.
+    { "tb-menu",         "Menu",                CMD_MENU,      0, UUI_TB_END, 0, 0 },
 };
 
 // The rail: one button per tool, latched on the one in use.
@@ -1071,6 +1074,8 @@ _Static_assert(sizeof EDIT_CMD / sizeof EDIT_CMD[0] == CMD_CROP - CMD_COPY + 1,
                "one handler per Edit command, in their order");
 
 static void command(int code) {
+    if (uui_onebar_command(&g_menu, "paint", code)) return;
+    if (code == CMD_MENU) { uui_onebar_open(&g_menu, &g_bar, CMD_MENU); return; }
     if (code >= CMD_TOOL && code < CMD_TOOL + TOOL_COUNT) { set_tool(code - CMD_TOOL); return; }
     if (tools_busy()) return;
     // An open text box is put into the picture before anything else acts
@@ -1720,6 +1725,7 @@ static void on_key(struct uapp *a, int key, unsigned mods) {
         uapp_redraw(a);
         return;
     }
+    if (uui_onebar_key(&g_menu, "paint", key, mods)) { uapp_redraw(a); return; }
     int ctrl = (mods & KEY_MOD_CTRL) != 0, shift = (mods & KEY_MOD_SHIFT) != 0;
     // AN OPEN TEXT BOX HAS THE KEYS FIRST, Ctrl+A/C/X/V/Z/Y with them;
     // what it declines (Ctrl+S, a Ctrl+Z with no typing left to undo)
@@ -1823,6 +1829,7 @@ int main(int argc, char **argv) {
     uui_togglebar_init(&g_textfill, textfill_items, 1);
     g_textbar_card = (struct uui_custom){ .draw = draw_textbar_card };
     uui_menubar_init(&g_menu, menu_bar, (int)(sizeof menu_bar / sizeof menu_bar[0]));
+    uui_onebar_load(&g_menu, "paint");
     g_menu.item_flags = item_flags;
     uui_toolbar_init(&g_bar, bar_items, (int)(sizeof bar_items / sizeof bar_items[0]));
     g_bar.item_flags = item_flags;

@@ -241,12 +241,20 @@ from the default (a sound card, a USB mouse, `--reboot`).
   View, Go, a separator and Show the menu bar, View > Details chosen
   through it flips the app's `details`, Ctrl+M shows the bar and writes
   `menubar=on` to `~/.config/logview.conf` (read back with `cat`), the
-  app opened again keeps it, and Ctrl+M folds it and writes `off`. In
+  app opened again keeps it, and Ctrl+M folds it and writes `off`. Then
+  every other app with the one bar (its `APPS`), through `gui widgets`:
+  it opens folded, a click at the toolbar's right end opens a popup
+  window anchored under it, and Ctrl+M shows and folds the bar. Crash
+  Reports and Theme Editor opening unfolded (`uapp_run()` laid the
+  window out before uapp folded the bar) was what it first caught. In
   `gui_regress.py`. Control: Log Viewer without `uui_onebar_load()`
   reddens the folded check and both Ctrl+M checks. The widget's half --
   no titles while folded, the arrows staying in the popup, the toggle's
-  tick -- is `tools/hostchecks/uitest/onebar_uitest.c`, with three
-  mutations of its own.
+  tick, a code-less row never asked about -- is
+  `tools/hostchecks/uitest/onebar_uitest.c`; Ctrl+M past a focused
+  button in an app without `on_command` is `onebarapp_uitest.c`, and
+  the fold before the first layout `appcmd_uitest.c` -- each with
+  mutations that turn it red.
 - **`logview_test.py`** -- the Log Viewer on a FIXTURE log it is opened
   at (`logview <file>`): an error, a warning, an ordinary line, the
   error again and a program line, planted with `vm.py put` -- not
