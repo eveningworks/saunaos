@@ -438,6 +438,31 @@ struct uapp_desc {
     // screen pixels, and stayed where it is. After on_suspend for the same
     // reason.
     void (*on_rel_motion)(struct uapp *a, int dx, int dy);
+
+    // --- COMMANDS: one door for every way a command is given ----------
+    // (docs/design/app-commands-design.md; Win32's WM_COMMAND shape, an int
+    // per command.) With on_command set, uapp does the routing an app used
+    // to write by hand, and an app without it behaves exactly as before:
+    //
+    // - a lone button's commit, and `buttons`' -- on_action is then
+    //   NEVER called, so a converted app moves its cases here;
+    // - every menu bar and toolbar anywhere in `widgets`: its commit comes
+    //   here and never to on_widget; uapp sets its popups' bounds to the
+    //   window, ticks the toolbar's tooltip (arming a timer if the app has
+    //   no on_tick) and gives it `item_flags`. A bar with no id is given one;
+    // - a KEY, offered in this order: an open popup; an open menu, F10 to
+    //   open one and Ctrl+M (below), never over another popup; the focused widget (a text field keeps Ctrl+C and Home); the
+    //   ACCELERATORS -- every menu row's and toolbar item's `accel`, parsed
+    //   by api/keycombo.h at open, a DISABLED command's key -- or one in a
+    //   DISABLED submenu -- swallowed and nothing done; then on_key. Alt+F4, Alt+Tab and Super are the
+    //   compositor's and never bound, though a row may still say them;
+    // - THE ONE BAR: a toolbar item with code UUI_CMD_MENU (`command=menu`
+    //   in a .ui file) folds the first menu bar behind it, Ctrl+M shows it
+    //   again, and the choice is kept in <app_id>.conf (ui/uui_onebar.h) --
+    //   so it needs app_id. on_command never sees either reserved code.
+    void (*on_command)(struct uapp *a, int code);
+    // Each command's UUI_MI_* state, asked per draw and before a key fires.
+    unsigned (*item_flags)(int code);
 };
 
 // The ordinary path: open, run until closed, clean up. Returns the

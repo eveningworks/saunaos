@@ -530,3 +530,11 @@ clicks the flyout fail; the usb tool's later File Manager Eject (aimed from the 
 then finds no row to act on (`None`). The disc tool's two are the same flyout. Not established:
 whether the tray hides the item on purpose now (a setting, the tray redesign) or the item is lost.
 
+### `lockless_rw_test`'s TWO-BLOCK RECORDS CHECK SAW ONE READ FAIL (not torn) IN 1 OF 1 PREFLIGHTS
+
+2026-12-18, preflight's ring-3 shard 1 on the `commands:` change (uapp's command routing, Log
+Viewer, a keycombo alias -- nothing a filesystem read reaches): `readers beside a writer
+overwriting two-block records never see one torn: 30623 reads, 4304 writes, 0 torn, 1 failed`.
+No record was torn; one read returned an error or came back short. The other 26 checks passed,
+and `usertest_run.py -k lockless_rw` passed 3 of 3 straight after, alone. Cause not established:
+which error the read got is not in the line -- the test reports a count, not the errno.

@@ -17,9 +17,7 @@
 #include "ui/uapp.h"
 #include "ui/uui.h"
 #include "ui/uui_loglist.h"
-#include "ui/uui_menubar.h"
-#include "ui/uui_toolbar.h"
-#include "ui/uui_onebar.h"
+#include "ui/uui_menubar.h"   // UUI_MI_*
 #include "ui/uui_statusbar.h"
 #include "ui/uui_segmented.h"
 #include "ui/uui_dropdown.h"
@@ -55,15 +53,13 @@
 #define BOOT_DIR   "/var/log/boot"
 #define CONF_PATH  "logview.conf"
 
-enum {
-    ID_MENU = 1, ID_TB, ID_SOURCE, ID_SHOW, ID_FROM, ID_SEARCH, ID_LIST,
-    ID_AROUND, ID_ONLY, ID_MUTE, ID_COPYLINE, ID_UNMUTE,
-};
+enum { ID_SOURCE = 1, ID_SHOW, ID_FROM, ID_SEARCH, ID_LIST };
 
+// Every command, by any route -- a menu row, a toolbar item, a button, a key.
 enum {
     CMD_FOLLOW = 100, CMD_COPY, CMD_COPY_ALL, CMD_SAVE, CMD_DETAILS, CMD_TIMELINE, CMD_FIND,
     CMD_CLEAR, CMD_NEXT_ERR, CMD_PREV_ERR, CMD_FIRST, CMD_LAST, CMD_UNMUTE_ALL, CMD_EXIT,
-    CMD_SHOW_ALL, CMD_SHOW_ERR, CMD_SHOW_WARN, CMD_MENU,
+    CMD_SHOW_ALL, CMD_SHOW_ERR, CMD_SHOW_WARN, CMD_AROUND, CMD_ONLY, CMD_MUTE,
 };
 
 static struct ulog_line g_lines[MAX_LINES];
@@ -141,13 +137,11 @@ static void scan_sources(void) {
 // Built from logview.ui (#main) at start; never freed, as everything
 // shown lives in the builder.
 static struct uui_builder *g_ui;
-static struct uui_menubar *g_menu;
-static struct uui_toolbar *g_tb;
 static struct uui_dropdown *g_source;
 static struct uui_segmented *g_show, *g_from;
 static struct uui_textbox *g_search;
 static struct uui_loglist *g_list;
-static struct uui_button *g_around, *g_only, *g_mute, *g_copyline, *g_unmute;
+static struct uui_button *g_around, *g_only, *g_mute, *g_copyline;
 static struct uui_statusbar *g_status;
 static struct uui_custom *g_panel;
 static struct uui_item *g_unmute_item, *g_panel_item, *g_actions_item, *g_filter_item;
@@ -161,16 +155,17 @@ static const char *const FROM_ITEMS[] = { "All sources", "Kernel", "Programs" };
 static char g_only_lbl[32], g_mute_lbl[48], g_unmute_lbl[32];
 static char g_st_lines[32], g_st_err[24], g_st_warn[24], g_st_src[48], g_st_follow[16];
 
-// logview.ui's names: each widget's #name is its id, each command= word a command.
+// logview.ui's names: each widget's #name is its id, each command= word a
+// command -- and a button's #name is its command.
 static const struct uui_builder_name NAMES[] = {
-    { "menu", ID_MENU }, { "toolbar", ID_TB }, { "source", ID_SOURCE }, { "show", ID_SHOW }, { "from", ID_FROM },
-    { "search", ID_SEARCH }, { "log", ID_LIST }, { "around", ID_AROUND }, { "only", ID_ONLY }, { "mute", ID_MUTE },
-    { "copyline", ID_COPYLINE }, { "unmute", ID_UNMUTE },
+    { "source", ID_SOURCE }, { "show", ID_SHOW }, { "from", ID_FROM },
+    { "search", ID_SEARCH }, { "log", ID_LIST }, { "around", CMD_AROUND }, { "only", CMD_ONLY }, { "mute", CMD_MUTE },
+    { "copyline", CMD_COPY }, { "unmute", CMD_UNMUTE_ALL },
     { "save", CMD_SAVE }, { "exit", CMD_EXIT }, { "copy", CMD_COPY }, { "copy_all", CMD_COPY_ALL },
     { "find", CMD_FIND }, { "clear", CMD_CLEAR }, { "unmute_all", CMD_UNMUTE_ALL },
     { "follow", CMD_FOLLOW }, { "details", CMD_DETAILS }, { "timeline", CMD_TIMELINE },
     { "show_all", CMD_SHOW_ALL }, { "show_err", CMD_SHOW_ERR }, { "show_warn", CMD_SHOW_WARN },
-    { "menu_more", CMD_MENU }, { "next_err", CMD_NEXT_ERR }, { "prev_err", CMD_PREV_ERR }, { "first", CMD_FIRST }, { "last", CMD_LAST },
+    { "next_err", CMD_NEXT_ERR }, { "prev_err", CMD_PREV_ERR }, { "first", CMD_FIRST }, { "last", CMD_LAST },
 };
 
 enum { RING_LIST = 0, RING_SEARCH };   // logview.ui's focus= order
@@ -373,10 +368,9 @@ static void clear_filters(void) {
     uui_textbox_set_text(g_search, "");
 }
 
-static void command(struct uapp *a, int code) {
-    if (uui_onebar_command(g_menu, "logview", code)) { uapp_redraw(a); return; }
+static void on_command(struct uapp *a, int code) {
+    int i = uui_loglist_selected_line(g_list);
     switch (code) {
-    case CMD_MENU:     uui_onebar_open(g_menu, g_tb, CMD_MENU); uapp_redraw(a); return;
     case CMD_FOLLOW:   uui_loglist_set_follow(g_list, !g_list->follow); update_labels(); break;
     case CMD_COPY:     copy_line(); break;
     case CMD_COPY_ALL: copy_shown(); break;
@@ -394,6 +388,26 @@ static void command(struct uapp *a, int code) {
     case CMD_SHOW_ERR: set_show(ULOG_SHOW_ERRORS); break;
     case CMD_SHOW_WARN: set_show(ULOG_SHOW_WARNINGS); break;
     case CMD_EXIT:     uapp_request_close_pid(a, sys_getpid()); return;
+    case CMD_AROUND:
+        // THE SAME LINE, WITH EVERYTHING AROUND IT: every narrowing goes
+        // but the mutes, which the reader chose to keep.
+        clear_filters();
+        refilter(1, 1);
+        break;
+    case CMD_ONLY:
+        if (g_filter.only >= 0) { g_filter.only = -1; g_only_id.have = 0; }
+        else if (i >= 0) { g_filter.only = i; remember(&g_only_id); }
+        refilter(1, 1);
+        break;
+    case CMD_MUTE:
+        if (i >= 0) {
+            const char *who = ulogset_who(&g_set, i);
+            if (ulog_filter_muted(&g_filter, who)) ulog_filter_unmute(&g_filter, who);
+            else ulog_filter_mute(&g_filter, who);
+            save_mutes();
+            refilter(0, 0);
+        }
+        break;
     default: return;
     }
     update_labels();
@@ -421,13 +435,11 @@ static int g_filter_y, g_filter_h, g_det_y, g_bottom;
 static int per(void) { int p = ugfx_char_advance('n'); return p > 0 ? p : 8; }
 
 // logview.ui places everything; what is left here is what the file cannot
-// say -- the popups' room, which parts show, the panel's height -- then
+// say -- which parts show, the panel's height -- then
 // the layout again (uapp lays out only at open and on a resize, and a
 // mute or the Details toggle changes what shows), and where the painted
 // bands ended up.
 static void layout_all(int cw, int ch) {
-    uui_menubar_set_bounds(g_menu, 0, 0, cw, ch);
-    uui_toolbar_set_bounds(g_tb, 0, 0, cw, ch);
     g_panel->h = 4 * ugfx_char_h() + 2 * utheme_pad();   // the line and its four facts
     g_panel_item->hidden = g_actions_item->hidden = !g_details;
     uui_layout_run(g_root, 0, 0, cw, ch);
@@ -513,16 +525,6 @@ static void on_draw(struct uapp *a, struct uapp_draw *d) {
 static void on_widget(struct uapp *a, int id, int reason) {
     (void)reason;
     switch (id) {
-    case ID_MENU: {
-        int code = uui_menubar_take_code(g_menu);
-        if (code > 0) command(a, code); else uapp_redraw(a);
-        return;
-    }
-    case ID_TB: {
-        int code = uui_toolbar_take_code(g_tb);
-        if (code > 0) command(a, code);
-        return;
-    }
     case ID_SOURCE: {
         int k = uui_dropdown_selected(g_source);
         if (k >= 0 && k < g_nsrc && k != g_source_index) {
@@ -558,54 +560,11 @@ static void on_widget(struct uapp *a, int id, int reason) {
     uapp_redraw(a);
 }
 
-static void on_action(struct uapp *a, int code) {
-    int i = uui_loglist_selected_line(g_list);
-    switch (code) {
-    case ID_AROUND:
-        // THE SAME LINE, WITH EVERYTHING AROUND IT: every narrowing goes
-        // but the mutes, which the reader chose to keep.
-        clear_filters();
-        refilter(1, 1);
-        break;
-    case ID_ONLY:
-        if (g_filter.only >= 0) { g_filter.only = -1; g_only_id.have = 0; }
-        else if (i >= 0) { g_filter.only = i; remember(&g_only_id); }
-        refilter(1, 1);
-        break;
-    case ID_MUTE:
-        if (i >= 0) {
-            const char *who = ulogset_who(&g_set, i);
-            if (ulog_filter_muted(&g_filter, who)) ulog_filter_unmute(&g_filter, who);
-            else ulog_filter_mute(&g_filter, who);
-            save_mutes();
-            refilter(0, 0);
-        }
-        break;
-    case ID_COPYLINE: copy_line(); break;
-    case ID_UNMUTE: command(a, CMD_UNMUTE_ALL); return;
-    default: return;
-    }
-    update_labels();
-    uapp_redraw(a);
-}
-
+// The shortcuts are logview.ui's accels, which uapp binds; what reaches
+// here is a key the list used, which moved the selection or the follow state.
 static void on_key(struct uapp *a, int key, unsigned mods) {
-    int code;
-    if (uui_menubar_key(g_menu, key, &code)) {
-        if (code >= 0) command(a, code); else uapp_redraw(a);
-        return;
-    }
-    if (uui_onebar_key(g_menu, "logview", key, mods)) { uapp_redraw(a); return; }
-    switch (key) {
-    case 0x13: command(a, CMD_SAVE); return;        // Ctrl+S
-    case 0x06: command(a, CMD_FIND); return;        // Ctrl+F
-    case 0x03: if (g_focus->current == RING_LIST) { command(a, CMD_COPY); return; } break;  // Ctrl+C
-    case KEY_F8: command(a, CMD_NEXT_ERR); return;
-    case KEY_F7: command(a, CMD_PREV_ERR); return;
-    }
-    // The list's own keys moved the selection or the follow state.
-    int c = uui_loglist_take_changes(g_list);
-    (void)c;
+    (void)key; (void)mods;
+    (void)uui_loglist_take_changes(g_list);
     update_labels();
     uapp_redraw(a);
 }
@@ -613,7 +572,7 @@ static void on_key(struct uapp *a, int key, unsigned mods) {
 static int g_ticks;
 
 static int on_tick(struct uapp *a) {
-    int redraw = uui_toolbar_tick(g_tb);
+    int redraw = 0;
     // THE LIVE VIEW RE-READS ONCE A SECOND; a stored log is finished.
     if (viewing_live() && ++g_ticks >= 4) {
         g_ticks = 0;
@@ -657,8 +616,6 @@ int main(int argc, char **argv) {
     }
 
     g_ui = uui_builder_load("logview", NAMES, (int)(sizeof NAMES / sizeof NAMES[0]));
-    g_menu = uui_builder_widget(g_ui, "main", "menu", "menubar");
-    g_tb = uui_builder_widget(g_ui, "main", "toolbar", "toolbar");
     g_source = uui_builder_widget(g_ui, "main", "source", "dropdown");
     g_show = uui_builder_widget(g_ui, "main", "show", "segmented");
     g_from = uui_builder_widget(g_ui, "main", "from", "segmented");
@@ -668,7 +625,7 @@ int main(int argc, char **argv) {
     g_only = uui_builder_widget(g_ui, "main", "only", "button");
     g_mute = uui_builder_widget(g_ui, "main", "mute", "button");
     g_copyline = uui_builder_widget(g_ui, "main", "copyline", "button");
-    g_unmute = uui_builder_widget(g_ui, "main", "unmute", "button");
+    struct uui_button *unmute = uui_builder_widget(g_ui, "main", "unmute", "button");
     g_status = uui_builder_widget(g_ui, "main", "status", "statusbar");
     g_panel = uui_builder_widget(g_ui, "main", "panel", "custom");
     g_unmute_item = uui_builder_item(g_ui, "main", "unmute");
@@ -681,9 +638,6 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    g_menu->item_flags = item_flags;
-    g_tb->item_flags = item_flags;
-    uui_onebar_load(g_menu, "logview");
     uui_dropdown_init(g_source, 0, 0, 0, 0, g_src_items, g_nsrc);
     uui_dropdown_set_selected(g_source, g_source_index);
     update_labels();
@@ -694,7 +648,7 @@ int main(int argc, char **argv) {
     g_list->follow = viewing_live();     // a finished log opens at its top
     g_only->label = g_only_lbl;
     g_mute->label = g_mute_lbl;
-    g_unmute->label = g_unmute_lbl;
+    unmute->label = g_unmute_lbl;
 
     g_status->panes[0].text = g_st_lines;  g_status->panes[0].chars = 18;
     g_status->panes[1].text = g_st_err;    g_status->panes[1].chars = 12;
@@ -707,7 +661,8 @@ int main(int argc, char **argv) {
         .on_open      = on_open,
         .on_draw      = on_draw,
         .on_widget    = on_widget,
-        .on_action    = on_action,
+        .on_command   = on_command,
+        .item_flags   = item_flags,
         .on_key       = on_key,
         .on_resize    = on_resize,
         .on_tick      = on_tick,

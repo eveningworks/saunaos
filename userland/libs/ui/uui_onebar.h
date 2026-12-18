@@ -9,10 +9,13 @@
 // MenuBar= in each app's rc the same way: `menubar=on` in
 // ~/.config/<app>.conf shows the bar, anything else leaves it folded.
 //
-//     uui_onebar_load(g_menu, "logview");          // at start
+//     uui_onebar_load(g_menu, "imgview");          // at start
 //     case CMD_MENU: uui_onebar_open(g_menu, g_tb, CMD_MENU); break;
-//     if (uui_onebar_command(g_menu, "logview", code)) relayout();
-//     if (uui_onebar_key(g_menu, "logview", key, mods)) relayout();
+//     if (uui_onebar_command(g_menu, "imgview", code)) relayout();
+//     if (uui_onebar_key(g_menu, "imgview", key, mods)) relayout();
+//
+// AN APP WITH desc.on_command MAKES NONE OF THESE CALLS: its ≡ item is
+// `command=menu` (UUI_CMD_MENU) and uapp does all four (ui/uapp.h).
 //
 // The ≡ button is the toolbar's own item (`icon=tb-menu ... end` in a
 // .ui file), so it overflows, greys and reports itself as any button.

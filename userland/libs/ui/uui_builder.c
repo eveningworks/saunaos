@@ -124,9 +124,11 @@ static int lookup(const struct uui_builder *b, const char *name, int *out) {
     return 0;
 }
 
-// A command word, which the app MUST know.
+// A command word, which the app MUST know -- but for the toolkit's own:
+// `menu`, the ≡ button uapp opens the folded menu bar under (ui/uapp.h).
 static int command(struct uui_builder *b, struct udecl_node *n, const char *word, int *out) {
     if (!word) return udecl_fail(&b->d, n->line, "%s needs command= or a #name", n->type);
+    if (!strcmp(word, "menu")) { *out = UUI_CMD_MENU; return 0; }
     if (!lookup(b, word, out)) return udecl_fail(&b->d, n->line, "the app has no command '%s'", word);
     return 0;
 }

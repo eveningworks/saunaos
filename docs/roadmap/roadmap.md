@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 13 | 5 |
 | [Storage](#storage) | 95 | 87 |
-| [The GUI](#the-gui) | 267 | 403 |
+| [The GUI](#the-gui) | 264 | 406 |
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 56 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 49 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **699** | **1134** |
+| **Total** | **696** | **1137** |
 <!-- END at-a-glance -->
 
 
@@ -666,15 +666,14 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 **Needs:** nothing. Picked 2026-12-18: proposals 1 and 3 of [app-commands-design.md](../design/app-commands-design.md), then standard commands, tests from `newapp` and `uui_document`; designed first, built in a later session.
 
-**Status (2026-12-18; `commands:`):** designed, nothing built. Next: stage 1, `on_command` and `accel=` bindings in uapp, Log Viewer converted as the proof.
+**Status (2026-12-18; `commands:`):** last shipped: stage 1 -- `on_command`, `item_flags` and bound accels in uapp, Log Viewer converted (see `git log --grep=^commands:`). Next: stage 1b, standard commands (`std=`), its About window and shortcut sheet mocked up first.
 
-- [ ] `on_command` and `item_flags` in `uapp_desc`: buttons, menus, toolbars and ≡ routed by uapp
-- [ ] A menu row's `accel=` binds its key -- focused widget first, then the table, then `on_key`
-- [ ] Log Viewer on `on_command`, its hand-matched control codes gone
 - [ ] Standard commands, `std=` in a `.ui`: label, accel and icon; About, Exit and a generated shortcut sheet done by the toolkit
 - [ ] A `newapp.py` generator in `tools/dev/`: a new app's folder, `.ui`, `.c` and Start-menu entry; the tutorial's menu section
 - [ ] `newapp.py` writes the app's tests too: a GUI tool with its `RUNNER` header, and a host app test with `--menu`
 - [ ] `uui_document`: dirty title, Open/Save/Save As, ask on close, recent files; Notepad, then Paint (Theme Editor: title and close only)
+
+*3 done -- [roadmap-done.md](roadmap-done.md#simpler-c-gui-apps)*
 
 ### Updates in Software
 

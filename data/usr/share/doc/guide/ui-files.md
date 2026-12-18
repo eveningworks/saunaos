@@ -220,7 +220,8 @@ Some notes:
   `icon=` is needed; `role=` colours the icon by what the command does:
   `nav`, `view`, `create`, `edit`, `danger`, `arrange` or `media`.
   `menu` adds a small arrow, and `end` moves it and everything after it
-  to the right end. A `separator` line draws a divider. **Any other
+  to the right end. `command=menu` is the toolkit's own: the ≡ button
+  the menu bar folds behind (Log Viewer's). A `separator` line draws a divider. **Any other
   line in a toolbar is a control the toolbar holds** -- Disk Mark's
   `dropdown #size` between Stop and Copy. The toolbar places it, a
   little apart from the buttons and centred on them, and narrows it when
@@ -280,9 +281,12 @@ program knows.
 | `separator` | -- | -- |
 | `menu` | the submenu's title (needed) | `command=word`, `icon=`, `role=` |
 
-- **`accel=`** is the shortcut shown at the row's right. It is only a
-  label: the program already handles the key, so changing the text here
-  does not change the key.
+- **`accel=`** is the shortcut shown at the row's right. In a program
+  that takes its commands through `on_command` (Log Viewer, and every
+  new one) it IS the key: change it here and the key changes, written
+  `Ctrl+S`, `Shift+F3`, `F8` or `Del`. Alt+F4 and Super keys belong to
+  the desktop and are only shown. In an older program it is only a
+  label, and the program handles the key itself.
 - **Ticks and greying are the program's.** Whether "Follow new lines" is
   ticked or "Copy line" greyed changes as you work, so the file has no
   setting for it; the program answers each time the menu opens, by the

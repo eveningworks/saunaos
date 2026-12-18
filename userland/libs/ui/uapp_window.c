@@ -298,8 +298,9 @@ static int motion_wanted(const struct uui_router *r, int id, unsigned held) {
 void tell_app(struct uapp *a, int id, int reason, int committed) {
     const struct uapp_desc *d = a->desc;
     if (!id) return;
+    if (uapp_cmd_tell(a, id)) return;   // a menu bar's or toolbar's, to on_command
     const struct uui_button *b = lone_button(&a->top.router, id);
-    if (b) { if (committed && d->on_action) d->on_action(a, b->code); return; }
+    if (b) { if (committed) uapp_cmd_commit(a, b->code); return; }
     if (d->on_widget) {
         if (reason == UUI_REASON_MOTION) g_drag_rec.told++;   // a drag's cost (uapp_log.c)
         d->on_widget(a, id, reason);
@@ -324,6 +325,8 @@ static void app_tell(struct uapp_top *t, int id, int reason, int committed) {
 }
 static void app_key(struct uapp_top *t, int key, unsigned mods) {
     struct uapp *a = uapp_of(t);
+    // The accelerators, for a key no focused widget used (ui/uapp.h).
+    if (!t->key_taken && uapp_cmd_key(a, key, mods)) return;
     if (a->desc->on_key) a->desc->on_key(a, key, mods);
 }
 static void win_tell(struct uapp_top *t, int id, int reason, int committed) {
@@ -481,6 +484,7 @@ static int menu_key(struct uapp_top *t) {
 // ring, then the app, which still hears a key the ring took so it can
 // re-read the widget whose value just changed.
 void top_key(struct uapp_top *t, const struct win_event *ev) {
+    t->key_taken = 0;
     // The edit menu outranks everything while it is up: it is the
     // grabbing popup the compositor sends keys for.
     if (g_menu_router == &t->router && uui_editmenu_is_open()) {
@@ -510,7 +514,9 @@ void top_key(struct uapp_top *t, const struct win_event *ev) {
         if (changed) t->dirty = 1;
         if (id) { t->ops->tell(t, id, UUI_REASON_KEY, 0); return; }
     }
-    t->key_taken = 0;
+    // An open menu, F10 and Ctrl+M: after an open popup, before the focused
+    // widget (desc.on_command's).
+    if (t->ops == &APP_OPS && uapp_cmd_menu_key(uapp_of(t), ev->a, ev->mods)) { t->dirty = 1; return; }
     if (t->focus && uui_focus_key(t->focus, ev->a, ev->mods)) {
         t->dirty = 1;
         t->key_taken = 1;

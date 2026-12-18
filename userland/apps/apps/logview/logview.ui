@@ -1,15 +1,15 @@
 // Log Viewer's window and menus. The language: docs/design/ui-files-design.md.
 // Read when the program starts -- edit this on the disk
-// (/usr/share/ui/logview.ui) and reopen it. Which rows are ticked or
-// greyed, the counts in the Show segments and the labels of Only this,
-// Mute and Unmute are the program's; it paints the filter band and the
-// details panel behind their rows.
+// (/usr/share/ui/logview.ui) and reopen it. An accel= is the key itself.
+// Which rows are ticked or greyed, the counts in the Show segments and the
+// labels of Only this, Mute and Unmute are the program's; it paints the
+// filter band and the details panel behind their rows.
 
 window #main title="Log Viewer" app-id=logview size=120x36 min=640x400 resizable focus="log search show from source" autofocus {
     column margin=none gap=none {
         menubar #menu menu=bar fill-w
-        // One bar: the menus fold behind the ≡ at its right end
-        // (ui/uui_onebar.h); Ctrl+M shows the menu bar above it again.
+        // One bar: the menus fold behind the ≡ at its right end, the
+        // toolkit's `menu` command; Ctrl+M shows the menu bar above it again.
         toolbar #toolbar fill-w {
             item "Follow" icon=tb-play tip="Show new lines as they arrive" command=follow role=nav
             separator
@@ -20,7 +20,7 @@ window #main title="Log Viewer" app-id=logview size=120x36 min=640x400 resizable
             item "Details" icon=tb-details tip="Show the selected line's details" command=details role=arrange
             item "Timeline" icon=tb-history tip="Show when the lines were written" command=timeline role=arrange
             dropdown #source end
-            item icon=tb-menu tip="Menu" command=menu_more
+            item icon=tb-menu tip="Menu" command=menu
         }
         // The filter band: two pads at the sides, one above and below.
         row #filter margin="medium large" gap=large fill-w {

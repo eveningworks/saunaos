@@ -31,6 +31,9 @@
 #include "ui/uui_dialog.h"  // uapp_question_open()
 #include "ui/uui_editmenu.h" // the right-click menu every text field gets
 #include "ui/uui_ctxmenu.h"  // and a widget's own one (a table header's columns)
+#include "keycombo.h"        // desc.on_command's accelerators
+#include "ui/uui_menubar.h"   // ...and UUI_MENU_MAX_DEPTH, their branches'
+struct uui_toolbar;
 #include "base/ulog.h"        // uapp_log_layout()
 #include "setting_abi.h" // desktop.layout_log -- the gate below
 #include "base/usetting.h" // ...and the MERGED registry that can see it
@@ -161,6 +164,23 @@ struct uapp_top {
 };
 extern const struct uapp_top_ops APP_OPS, WIN_OPS;   // uapp_window.c
 
+// desc.on_command's state, built at open (uapp_cmd.c): the menu bars and
+// toolbars in `widgets`, and the accelerators their rows' `accel` bind.
+// `branch`: the codes of the submenus it sits in, asked too -- a greyed
+// branch greys its rows' keys. `from`: the toolbar it is an item of.
+struct uapp_accel {
+    struct keycombo combo;
+    int code, nbranch, branch[UUI_MENU_MAX_DEPTH];
+    const struct uui_toolbar *from;
+};
+struct uapp_cmds {
+    struct uui_item **menus, **bars;   // menu bars', toolbars' items
+    int nmenu, menu_cap, nbar, bar_cap;
+    struct uapp_accel *accels;
+    int naccel, accel_cap;
+    struct uui_menubar *onebar;        // folded behind a toolbar's UUI_CMD_MENU, or NULL
+};
+
 struct uapp {
     struct uapp_top top;        // FIRST: uapp_of() casts back from it
     const struct uapp_desc *desc;
@@ -221,7 +241,21 @@ struct uapp {
     const struct uui_transfers *tb_follow;
     int tb_done_seen;   // the followed list's DONE rows, last pass
     int tb_away;        // finished while not focused (uapp_taskbar_finished())
+    struct uapp_cmds cmds;   // desc.on_command's routing (uapp_cmd.c)
 };
+
+// THE COMMANDS (uapp_cmd.c): every routed path to desc.on_command.
+// The tick a toolbar's tooltip needs when the app has no on_tick: a tip
+// waits half a second, so a tenth is fine-grained enough.
+#define UAPP_TIP_TICK_MS 100
+UAPP_HIDDEN int  uapp_cmd_wants_tick(const struct uapp_desc *desc);
+UAPP_HIDDEN void uapp_cmd_open(struct uapp *a);
+UAPP_HIDDEN void uapp_cmd_commit(struct uapp *a, int code);
+UAPP_HIDDEN int  uapp_cmd_tell(struct uapp *a, int id);
+UAPP_HIDDEN int  uapp_cmd_menu_key(struct uapp *a, int key, unsigned mods);
+UAPP_HIDDEN int  uapp_cmd_key(struct uapp *a, int key, unsigned mods);
+UAPP_HIDDEN int  uapp_cmd_tick(struct uapp *a);
+UAPP_HIDDEN void uapp_cmd_bounds(struct uapp *a);
 
 // Sends the taskbar button's state if it changed, after following the
 // transfers list -- every pass of the loop, painted or not, since a

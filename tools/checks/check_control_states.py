@@ -17,7 +17,9 @@ command is always possible, and that is rarely true.
 
 A BAR DECLARED IN A .ui FILE (userland/libs/ui/uui_builder.h) is counted for
 the program's directory: its `toolbar`/`menubar` lines, plus the C's inits,
-must be matched by the `item_flags` assignments in that directory's C.
+must be matched by the `item_flags` assignments in that directory's C -- or by
+one `.item_flags` in a `uapp_desc` that sets `.on_command`, which uapp gives
+to every bar in the window (ui/uapp.h).
 
 A bar the app builds its rows for later (`uui_menubar_init(&ctx, 0, 0)`, a
 context menu) is not counted.
@@ -45,6 +47,7 @@ ROOT = toolpath.REPO
 INIT_RE = re.compile(r"\buui_(?:toolbar|menubar)_init\s*\(\s*&?[\w\[\].>-]+\s*,\s*([^,)]+)")
 ASSIGN_RE = re.compile(r"(?:\.|->)item_flags\s*=")
 UI_BAR_RE = re.compile(r"^\s*(?:toolbar|menubar)\b", re.M)
+DESC_RE = re.compile(r"struct\s+uapp_desc\s+\w+\s*=\s*\{(.*?)\n\s*\};", re.S)
 
 
 def inits(raw):
@@ -65,7 +68,10 @@ def check_text(rel, raw, problems):
 
 def check_ui(rel, ui_raw, c_raw, problems):
     """A program directory with .ui files: its bars there and in its C, against its C's assignments."""
-    bars = len(UI_BAR_RE.findall(ui_raw)) + len(inits(c_raw))
+    # uapp hands desc.item_flags to every bar in the window for an app with
+    # on_command (ui/uapp.h), so one assignment there covers the .ui's bars.
+    routed = any(".on_command" in d and ASSIGN_RE.search(d) for d in DESC_RE.findall(c_raw))
+    bars = (0 if routed else len(UI_BAR_RE.findall(ui_raw))) + len(inits(c_raw))
     if not bars or "flags-ok:" in c_raw:
         return
     assigned = len(ASSIGN_RE.findall(c_raw))

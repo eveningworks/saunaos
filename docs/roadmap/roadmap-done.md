@@ -743,6 +743,12 @@ them by title.
 - [x] The one-bar widget in `userland/libs/ui/`, from the File Manager's bar; Ctrl+M shows the menu bar again
 - [x] Log Viewer, Image Viewer and Hex Viewer on it
 
+### Simpler C GUI apps
+
+- [x] `on_command` and `item_flags` in `uapp_desc`: buttons, menus, toolbars and ≡ routed by uapp
+- [x] A menu row's `accel=` binds its key -- focused widget first, then the table, then `on_key`
+- [x] Log Viewer on `on_command`, its hand-matched control codes gone
+
 ### Desktop productivity apps
 
 - [x] ~~Real RING-3 filesystem API surface (list/stat/create/delete/seek)~~ done -- every one of those is a syscall now

@@ -79,9 +79,10 @@ struct uui_menu_item {
     // NULL makes this a SEPARATOR. Nothing else about the item is read.
     const char *label;
 
-    // Right-aligned reminder text ("Ctrl-O"). Purely a label: the widget
-    // does not bind it, because the app already handles those keys and a
-    // second binding here would be a second source of truth. On a SUBMENU
+    // Right-aligned reminder text ("Ctrl+O"). The widget does not bind it;
+    // uapp does, for an app with desc.on_command (ui/uapp.h), so the label
+    // and the key are one source of truth -- an older app handles the key
+    // itself and this is only its label. On a SUBMENU
     // it is the branch's current value ("Speed  Auto >"), drawn before the
     // arrow; point it at the app's own buffer to keep it current.
     const char *accel;
@@ -340,6 +341,9 @@ void uui_menubar_open_below(struct uui_menubar *m, const struct uui_menu_item *i
 // the bar shows -- the menu bar never flips itself, because the window
 // has to be laid out again and the choice saved.
 #define UUI_MENU_SHOW_BAR 0x7FFF0001
+// The ≡ button's own code: `command=menu` in a .ui file, a reserved word.
+// uapp opens the folded bar under it for an app with on_command (ui/uapp.h).
+#define UUI_CMD_MENU      0x7FFF0002
 
 void uui_menubar_set_folded(struct uui_menubar *m, int folded);
 void uui_menubar_open_folded(struct uui_menubar *m, int ax, int ay, int aw, int ah);

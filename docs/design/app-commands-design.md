@@ -1,6 +1,18 @@
 # App commands: one callback for every way a command is given
 
-**Status: Planned**
+**Status: Partly built**
+
+**Stage 1 BUILT 2026-12-18** (`userland/libs/ui/uapp_cmd.c`; Log Viewer
+converted, 720 lines to 675; `tools/hostchecks/uitest/appcmd_uitest.c`).
+As built, beyond the plan: Ctrl+M is offered with F10 BEFORE the focused
+widget (it arrives as Enter's 0x0D, which a focused button took), but
+after an open popup and never over one; a row in a greyed submenu is
+greyed from its key too; the ≡'s own accel opens it; a bar
+with no id is given one; a toolbar's tooltip arms a timer for an app with
+no `on_tick`; `Del`, `PgUp` and `PgDn` became `api/keycombo.h` names and
+the older `Ctrl-O` is retried as `Ctrl+O`; a DISABLED command's key is
+swallowed, not passed to `on_key`; and toolbar items' `accel` bind too,
+which settles the second open question below.
 
 A plan to make a C GUI app shorter without making it weaker: every
 button, menu item, toolbar item, ≡ row and keyboard shortcut reaches the

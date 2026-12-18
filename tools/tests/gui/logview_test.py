@@ -13,7 +13,10 @@ WHAT IT CHECKS, and what a broken version would still pass:
     the repeated error reports `seen 2` -- the repeat count, not 1;
   - Only this message keeps the two copies, and Mute hides the `test`
     subsystem's lines -- and writes /home/user/.config/logview.conf, read back with
-    `cat`, so a mute that only lived in memory fails; Unmute takes it out.
+    `cat`, so a mute that only lived in memory fails; Unmute takes it out;
+  - F8 and F7 step between the two errors: the Go menu's accels in
+    logview.ui, bound by uapp (desc.on_command) -- a key that bound
+    nothing leaves the selection where it was.
 
 Geometry and state are the app's own report (`logview: layout ...`,
 `logview: follow ... sel ... seen ...`), never re-derived here.
@@ -40,6 +43,7 @@ APP = "/bin/wm/apps/logview"
 TITLE = "Log Viewer"
 FIXTURE = "/var/log/logview_fixture.log"
 CONF = "/home/user/.config/logview.conf"
+KEY_F7, KEY_F8 = 0xF79D, 0xF79E   # api/keyboard.h
 ERR_RED = (178, 58, 50)       # utheme_severity(UTHEME_SEV_ERROR)
 WARN_AMBER = (160, 92, 0)     # utheme_severity(UTHEME_SEV_WARNING)
 
@@ -203,6 +207,22 @@ def main():
     conf = dbg.send(f"sh cat {CONF}")
     check("Unmute shows them again and forgets it", lay.get("mutes") == 0 and lay.get("shown") == len(LINES)
           and "mute=" not in conf, f"mutes={lay.get('mutes')} shown={lay.get('shown')} conf={conf.strip()[-80:]}")
+
+    # GO > NEXT ERROR IS logview.ui's `accel="F8"`, BOUND BY uapp: the app has
+    # no key code of its own. F7 back to the first error (line 0) from
+    # wherever the steps above left it, then F8 to the second (line 3) and
+    # F7 back -- a key that bound nothing leaves the selection where it was.
+    for _ in range(3):
+        dbg.key(KEY_F7)
+    lay = wait(dbg, lay, lambda l: l.get("sel") == 0)
+    first = lay.get("sel")
+    dbg.key(KEY_F8)
+    lay = wait(dbg, lay, lambda l: l.get("sel") == 3)
+    nxt = lay.get("sel")
+    dbg.key(KEY_F7)
+    lay = wait(dbg, lay, lambda l: l.get("sel") == 0)
+    check("F8 and F7, the Go menu's accels, step between the errors", first == 0 and nxt == 3
+          and lay.get("sel") == 0, f"F7 x3 -> {first}, F8 -> {nxt}, F7 -> {lay.get('sel')}")
     return finish(dbg)
 
 

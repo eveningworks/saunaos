@@ -1,0 +1,279 @@
+// uapp_cmd -- desc.on_command's routing: the one door every button, menu
+// row, toolbar item, ≡ row and keyboard shortcut reaches an app through
+// (ui/uapp.h; docs/design/app-commands-design.md). Win32's WM_COMMAND with
+// an accelerator table, GTK's action state in item_flags, Qt's rule that
+// a focused widget gets the key before a shortcut does.
+//
+// Split from uapp.c by concern: what is found in `widgets` at open, the
+// accelerators bound from the rows' `accel`, and the ≡ menu. uapp.c and
+// uapp_window.c call in at the five points a command can arrive.
+#include "ui/uapp_internal.h"
+#include "ui/uui_menubar.h"
+#include "ui/uui_toolbar.h"
+#include "ui/uui_onebar.h"
+#include "base/ugrow.h"
+#include "keyboard.h"
+#include <stdlib.h>
+
+// --- the widget tree ---------------------------------------------------------
+
+static void walk(struct uui_item *items, int n, void (*fn)(struct uui_item *, void *), void *ctx) {
+    for (int i = 0; i < n; i++) {
+        fn(&items[i], ctx);
+        int k = 0;
+        struct uui_item *sub = items[i].ops && items[i].ops->children
+                             ? items[i].ops->children(items[i].widget, &k) : 0;
+        if (sub) walk(sub, k, fn, ctx);
+    }
+}
+
+static void find_toolbar(struct uui_item *it, void *ctx) {
+    if (it->ops == &uui_toolbar_ops) *(int *)ctx = 1;
+}
+
+int uapp_cmd_wants_tick(const struct uapp_desc *desc) {
+    int found = 0;
+    if (desc->on_command) walk(desc->widgets, desc->widget_count, find_toolbar, &found);
+    return found;
+}
+
+static const char *who(const struct uapp *a) {
+    return a->desc->app_id ? a->desc->app_id : a->desc->title ? a->desc->title : "app";
+}
+
+// --- the accelerators ---------------------------------------------------------
+
+// The compositor takes these before any window hears them, so a binding
+// would be dead -- and File > Exit still SAYS Alt+F4, which is right.
+static int compositor_owns(const struct keycombo *k) {
+    return (k->mods & KEY_MOD_SUPER) ||
+           ((k->mods & KEY_MOD_ALT) && (k->key == KEY_F4 || k->key == '\t'));
+}
+
+// api/keycombo.h's spelling, and the older C menus' "Ctrl-O": a '-' with
+// something after it is read as the '+' it means ("Ctrl--" is Ctrl+-).
+static int parse_accel(const char *text, struct keycombo *out) {
+    if (keycombo_parse(text, out)) return 1;
+    char buf[KEYCOMBO_TEXT_MAX];
+    size_t n = strlen(text);
+    if (n >= sizeof buf || !strchr(text, '-')) return 0;
+    for (size_t i = 0; i <= n; i++) buf[i] = text[i] == '-' && text[i + 1] ? '+' : text[i];
+    return keycombo_parse(buf, out);
+}
+
+static void bind(struct uapp *a, const char *accel, int code, const int *branch, int nbranch,
+                 const struct uui_toolbar *from) {
+    struct uapp_cmds *c = &a->cmds;
+    struct keycombo k;
+    if (!accel || !*accel) return;
+    if (!parse_accel(accel, &k) || !k.key) {
+        ulogf("uapp: %s: accel \"%s\" on command %d binds no key -- api/keycombo.h cannot read it\n",
+              who(a), accel, code);
+        return;
+    }
+    if (compositor_owns(&k)) return;
+    for (int i = 0; i < c->naccel; i++) {
+        if (c->accels[i].combo.key != k.key || c->accels[i].combo.mods != k.mods) continue;
+        if (c->accels[i].code != code)   // the first row to say it keeps it
+            ulogf("uapp: %s: %s is both command %d and %d; %d keeps it\n", who(a), accel,
+                  c->accels[i].code, code, c->accels[i].code);
+        return;
+    }
+    if (!UGROW(c->accels, c->accel_cap, c->naccel + 1)) {
+        ulogf("uapp: %s: out of memory, %s not bound\n", who(a), accel);
+        return;
+    }
+    struct uapp_accel *ac = &c->accels[c->naccel++];
+    ac->combo = k;
+    ac->code = code;
+    ac->nbranch = nbranch;
+    for (int i = 0; i < nbranch; i++) ac->branch[i] = branch[i];
+    ac->from = from;
+}
+
+// A SUBMENU's accel is its current value ("Speed  Auto"), never a key; its
+// code, when it has one, is how item_flags greys the whole branch.
+static void bind_menu(struct uapp *a, const struct uui_menu_item *items, int n, int *branch, int nbranch) {
+    for (int i = 0; i < n; i++) {
+        const struct uui_menu_item *mi = &items[i];
+        if (!mi->label || (mi->style & UUI_MIS_HEADER)) continue;
+        if (!mi->sub) { bind(a, mi->accel, mi->code, branch, nbranch, 0); continue; }
+        if (nbranch >= UUI_MENU_MAX_DEPTH) continue;   // deeper than any menu opens
+        int k = nbranch;
+        if (mi->code) branch[k++] = mi->code;
+        bind_menu(a, mi->sub, mi->sub_count, branch, k);
+    }
+}
+
+static void bind_toolbar(struct uapp *a, const struct uui_toolbar *t) {
+    for (int i = 0; i < t->count; i++) {
+        const struct uui_toolbar_item *ti = &t->items[i];
+        if (ti->icon && !(ti->flags & (UUI_TB_CONTROL | UUI_TB_TEXT))) bind(a, ti->accel, ti->code, 0, 0, t);
+    }
+}
+
+// --- open ----------------------------------------------------------------------
+
+static void collect(struct uui_item *it, void *ctx) {
+    struct uapp_cmds *c = ctx;
+    if (it->ops == &uui_menubar_ops && UGROW(c->menus, c->menu_cap, c->nmenu + 1))
+        c->menus[c->nmenu++] = it;
+    else if (it->ops == &uui_toolbar_ops && UGROW(c->bars, c->bar_cap, c->nbar + 1))
+        c->bars[c->nbar++] = it;
+}
+
+static int has_menu_button(const struct uui_toolbar *t) {
+    for (int i = 0; i < t->count; i++)
+        if (t->items[i].code == UUI_CMD_MENU && t->items[i].icon) return 1;
+    return 0;
+}
+
+void uapp_cmd_open(struct uapp *a) {
+    const struct uapp_desc *d = a->desc;
+    struct uapp_cmds *c = &a->cmds;
+    c->nmenu = c->nbar = c->naccel = 0;
+    c->onebar = 0;
+    if (!d->on_command) return;
+    walk(d->widgets, d->widget_count, collect, c);
+    // THE ROUTER TELLS AN ID, AND 0 IS "UNNAMED", which it never tells: a
+    // bar the app gave no id would take clicks and deliver nothing.
+    static int next_id = 0x7FFE0000;
+    int menu_button = 0;
+    for (int i = 0; i < c->nmenu; i++) {
+        struct uui_menubar *m = c->menus[i]->widget;
+        if (!c->menus[i]->id) c->menus[i]->id = next_id++;
+        if (d->item_flags) m->item_flags = d->item_flags;
+        int branch[UUI_MENU_MAX_DEPTH];
+        bind_menu(a, m->items, m->count, branch, 0);
+    }
+    for (int i = 0; i < c->nbar; i++) {
+        struct uui_toolbar *t = c->bars[i]->widget;
+        if (!c->bars[i]->id) c->bars[i]->id = next_id++;
+        if (d->item_flags) t->item_flags = d->item_flags;
+        bind_toolbar(a, t);
+        menu_button |= has_menu_button(t);
+    }
+    if (menu_button && c->nmenu) {
+        if (d->app_id) {
+            c->onebar = c->menus[0]->widget;
+            uui_onebar_load(c->onebar, d->app_id);
+        } else {
+            ulogf("uapp: BUG: %s has a toolbar menu button and no app_id to keep the menu bar's choice in\n",
+                  who(a));
+        }
+    }
+    uapp_cmd_bounds(a);
+}
+
+// --- delivery --------------------------------------------------------------------
+
+void uapp_cmd_commit(struct uapp *a, int code) {
+    if (a->desc->on_command) a->desc->on_command(a, code);
+    else if (a->desc->on_action) a->desc->on_action(a, code);
+}
+
+static void relayout(struct uapp *a) {
+    if (a->desc->layout) uui_layout_run(a->desc->layout, 0, 0, a->w, a->h);
+}
+
+// `from`: the toolbar whose item it was, which the ≡ menu opens under.
+static void dispatch(struct uapp *a, int code, const struct uui_toolbar *from) {
+    struct uapp_cmds *c = &a->cmds;
+    a->top.dirty = 1;
+    if (code < 0) return;   // a menu opened, closed or moved: drawn, no command
+    if (code == UUI_MENU_SHOW_BAR) {
+        if (c->onebar && uui_onebar_command(c->onebar, a->desc->app_id, code)) relayout(a);
+        return;
+    }
+    if (code == UUI_CMD_MENU) {
+        if (c->onebar && from) uui_onebar_open(c->onebar, from, UUI_CMD_MENU);
+        return;
+    }
+    a->desc->on_command(a, code);
+}
+
+int uapp_cmd_tell(struct uapp *a, int id) {
+    struct uapp_cmds *c = &a->cmds;
+    if (!a->desc->on_command) return 0;
+    for (int i = 0; i < c->nmenu; i++)
+        if (c->menus[i]->id == id) {
+            dispatch(a, uui_menubar_take_code(c->menus[i]->widget), 0);
+            return 1;
+        }
+    for (int i = 0; i < c->nbar; i++)
+        if (c->bars[i]->id == id) {
+            struct uui_toolbar *t = c->bars[i]->widget;
+            dispatch(a, uui_toolbar_take_code(t), t);
+            return 1;
+        }
+    return 0;
+}
+
+// BEFORE THE FOCUSED WIDGET: an open menu takes every key (a focused field
+// would otherwise move its caret on the Left meant for the next title), and
+// Ctrl+M is the bar's own -- it arrives as Enter's 0x0D, which a focused
+// button would take as a press.
+int uapp_cmd_menu_key(struct uapp *a, int key, unsigned mods) {
+    struct uapp_cmds *c = &a->cmds;
+    for (int i = 0; i < c->nmenu; i++) {
+        struct uui_menubar *m = c->menus[i]->widget;
+        int code;
+        if (uui_menubar_is_open(m) && uui_menubar_key(m, key, &code)) {
+            dispatch(a, code, 0);
+            return 1;
+        }
+    }
+    // ANOTHER POPUP IS UP (a drop-down's list, a toolbar's overflow): it was
+    // offered the key first and declined it, and F10 must not open a menu
+    // over it.
+    if (uui_router_overlay_open(&a->top.router)) return 0;
+    if (c->onebar && uui_onebar_key(c->onebar, a->desc->app_id, key, mods)) {
+        relayout(a);
+        return 1;
+    }
+    for (int i = 0; i < c->nmenu; i++) {
+        int code;
+        if (!c->menus[i]->hidden && uui_menubar_key(c->menus[i]->widget, key, &code)) {
+            dispatch(a, code, 0);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int greyed(const struct uapp_desc *d, int code) {
+    return d->item_flags && (d->item_flags(code) & UUI_MI_DISABLED);
+}
+
+// AFTER THE FOCUSED WIDGET, which declined the key.
+int uapp_cmd_key(struct uapp *a, int key, unsigned mods) {
+    const struct uapp_desc *d = a->desc;
+    struct uapp_cmds *c = &a->cmds;
+    if (!d->on_command) return 0;
+    uint8_t m = (uint8_t)(mods & (KEY_MOD_SHIFT | KEY_MOD_CTRL | KEY_MOD_ALT | KEY_MOD_SUPER));
+    for (int i = 0; i < c->naccel; i++) {
+        const struct uapp_accel *ac = &c->accels[i];
+        if (!keycombo_matches(&ac->combo, key, m)) continue;
+        // GREYED IS GREYED FROM THE KEYBOARD TOO -- the row, or a branch it
+        // is in: the key is spent, nothing done.
+        if (greyed(d, ac->code)) return 1;
+        for (int b = 0; b < ac->nbranch; b++)
+            if (greyed(d, ac->branch[b])) return 1;
+        dispatch(a, ac->code, ac->from);   // the ≡'s own key opens it, too
+        return 1;
+    }
+    return 0;
+}
+
+int uapp_cmd_tick(struct uapp *a) {
+    int changed = 0;
+    for (int i = 0; i < a->cmds.nbar; i++) changed |= uui_toolbar_tick(a->cmds.bars[i]->widget);
+    return changed;
+}
+
+// Where an in-window popup may go: the window, as every app set by hand.
+void uapp_cmd_bounds(struct uapp *a) {
+    struct uapp_cmds *c = &a->cmds;
+    for (int i = 0; i < c->nmenu; i++) uui_menubar_set_bounds(c->menus[i]->widget, 0, 0, a->w, a->h);
+    for (int i = 0; i < c->nbar; i++) uui_toolbar_set_bounds(c->bars[i]->widget, 0, 0, a->w, a->h);
+}

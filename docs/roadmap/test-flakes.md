@@ -186,6 +186,7 @@ before writing a rate here, and before believing an old one.
 - [ ] **`remote_test.py`'s two tray checks (`hidden with nobody connected`, `clicking the item opens the flyout`) failed 5 runs in 7** -- details in test-flakes-details.md
 - [ ] **`usertest_run.py` LOSES ONE SPAWNED TEST ABOUT ONE RUN IN TEN: no output, no verdict file, no process in `ps`.** -- details in test-flakes-details.md
 - [ ] **`tools/tests/sweep/install_test.py` fails every check of its `disk` medium, and it LEAKS the guests it starts** -- details in test-flakes-details.md
+- [ ] **`lockless_rw_test`'s TWO-BLOCK RECORDS CHECK SAW ONE READ FAIL (not torn) IN 1 OF 1 PREFLIGHTS** (2026-12-18; 3 of 3 green alone after) -- details in test-flakes-details.md
 
 ## The full parallel `gui_regress` run fails a different tool each time
 

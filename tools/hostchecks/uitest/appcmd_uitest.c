@@ -1,0 +1,211 @@
+// desc.on_command (ui/uapp.h, docs/design/app-commands-design.md): one door
+// for every way a command is given. A small app of its own -- a menu bar, a
+// toolbar with a ≡, a button and a text field -- run headless by uapp
+// (tools/lib/uitest/uitest_app.h), each route driven and the code that
+// reached on_command read back.
+//
+// THE APP IS IN THIS FILE: it defines uitest_app_main itself, so no
+// `uitest-app:` line, and the test reads its widgets' rects straight from
+// the structs (one process, the app parked while the test runs).
+#include <stdio.h>
+#include <string.h>
+
+#include "uitest_app.h"
+#include "ui/uapp.h"
+#include "ui/uui_menubar.h"
+#include "ui/uui_toolbar.h"
+#include "ui/uui_button.h"
+#include "ui/uui_textbox.h"
+#include "ui/uui_dropdown.h"
+#include "ui/uui_layout.h"
+#include "ui/uui_focus.h"
+#include "ui/utheme.h"
+#include "base/ulog.h"
+#include "keyboard.h"
+
+enum { CMD_SAVE = 10, CMD_EXIT, CMD_COPY, CMD_GONE, CMD_NEXT, CMD_FIND, CMD_ACT, CMD_DEL, CMD_RECENT, CMD_ONE };
+
+static const struct uui_menu_item RECENT_M[] = {
+    UUI_MENU("notes.txt", CMD_ONE, "Ctrl+1"),   // enabled itself, in a greyed branch
+};
+static const struct uui_menu_item FILE_M[] = {
+    UUI_MENU("Save", CMD_SAVE, "Ctrl+S"),
+    UUI_SUBMENU_CODE("Recent", RECENT_M, CMD_RECENT),   // always DISABLED
+    UUI_MENU_SEP,
+    UUI_MENU("Exit", CMD_EXIT, "Alt+F4"),
+};
+static const struct uui_menu_item EDIT_M[] = {
+    UUI_MENU("Copy", CMD_COPY, "Ctrl-C"),   // the older C menus' dash
+    UUI_MENU("Gone", CMD_GONE, "Ctrl+G"),   // always DISABLED
+    UUI_MENU("Delete", CMD_DEL, "Del"),
+    UUI_MENU("Next", CMD_NEXT, "F8"),
+};
+static const struct uui_menu_item BAR[] = {
+    UUI_SUBMENU("File", FILE_M),
+    UUI_SUBMENU("Edit", EDIT_M),
+};
+static const struct uui_toolbar_item TB[] = {
+    { "tb-save", "Save", CMD_SAVE, 0, 0, 0, 0 },
+    { "tb-find", "Find", CMD_FIND, 0, 0, "Ctrl+F", 0 },
+    { "tb-menu", "Menu", UUI_CMD_MENU, 0, UUI_TB_END, "Alt+M", 0 },
+};
+
+static struct uui_menubar g_menu;
+static struct uui_toolbar g_tb;
+static struct uui_button g_act;
+static struct uui_textbox g_field;
+static struct uui_dropdown g_pick;
+static const char *const PICKS[] = { "One", "Two", "Three" };
+static struct uui_item g_items[5];
+static struct uui_layout g_root;
+static struct uui_focusable g_ring[2];
+static struct uui_focus g_focus;
+
+static void on_command(struct uapp *a, int code) {
+    (void)a;
+    ulogf("appcmd: command %d\n", code);
+}
+
+static void on_key(struct uapp *a, int key, unsigned mods) {
+    (void)a;
+    ulogf("appcmd: key %d mods %u\n", key, mods);
+}
+
+static unsigned item_flags(int code) { return code == CMD_GONE || code == CMD_RECENT ? UUI_MI_DISABLED : 0; }
+
+int uitest_app_main(int argc, char **argv) {
+    (void)argc; (void)argv;
+    uui_menubar_init(&g_menu, BAR, 2);
+    uui_toolbar_init(&g_tb, TB, 3);
+    uui_button_init(&g_act, 0, 0, 0, 0, "Act", UUI_ROLE(control_bg), UUI_ROLE(text), CMD_ACT);
+    uui_textbox_init(&g_field, "some text");
+    // No ids on the bars: uapp gives them theirs.
+    g_items[0] = (struct uui_item){ .ops = &uui_menubar_ops, .widget = &g_menu, .flags = UUI_FILL_W, .name = "menu" };
+    g_items[1] = (struct uui_item){ .ops = &uui_toolbar_ops, .widget = &g_tb, .flags = UUI_FILL_W, .name = "toolbar" };
+    g_items[2] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_act, .id = 1, .name = "act" };
+    g_items[3] = (struct uui_item){ .ops = &uui_textbox_ops, .widget = &g_field, .flags = UUI_FILL_W,
+                                    .id = 2, .name = "field" };
+    uui_dropdown_init(&g_pick, 0, 0, 0, 0, PICKS, 3);
+    g_items[4] = (struct uui_item){ .ops = &uui_dropdown_ops, .widget = &g_pick, .id = 3, .name = "pick" };
+    g_root = (struct uui_layout){ .dir = UUI_COLUMN, .items = g_items, .count = 5 };
+    g_ring[0] = (struct uui_focusable){ &g_act, &uui_button_ops };
+    g_ring[1] = (struct uui_focusable){ &g_field, &uui_textbox_focus_ops };
+    uui_focus_init(&g_focus, g_ring, 2);
+    struct uapp_desc desc = {
+        .title = "Commands", .app_id = "appcmd", .cells_w = 60, .cells_h = 20,
+        .layout = &g_root, .widgets = g_items, .widget_count = 5, .focus = &g_focus,
+        .on_command = on_command, .item_flags = item_flags, .on_key = on_key,
+    };
+    return uapp_run(&desc);
+}
+
+// The last command logged since `mark`, or -1.
+static int command_since(size_t mark) {
+    char line[96];
+    if (!uitest_log_find(mark, "appcmd: command ", line, sizeof line)) return -1;
+    int code = -1;
+    sscanf(strstr(line, "command ") + 8, "%d", &code);
+    return code;
+}
+
+static int key_heard_since(size_t mark) {
+    char line[96];
+    return uitest_log_find(mark, "appcmd: key ", line, sizeof line);
+}
+
+static int key_command(int key, unsigned mods) {
+    size_t m = uitest_log_mark();
+    uitest_app_key(key, mods);
+    return command_since(m);
+}
+
+static int click_rect(int x, int y, int w, int h) {
+    size_t m = uitest_log_mark();
+    uitest_app_click_at(x + w / 2, y + h / 2);
+    return command_since(m);
+}
+
+int main(void) {
+    uitest_begin("appcmd", "on_command: buttons, menus, toolbars, the ≡ and accel= keys reach one callback");
+    char *argv[] = { "appcmd", NULL };
+    if (!uitest_app_start(1, argv)) return uitest_end();
+    int x, y, w, h;
+
+    // --- every route reaches on_command -------------------------------------
+    utest_check(uitest_app_widget("act", &x, &y, &w, &h) && click_rect(x, y, w, h) == CMD_ACT,
+                "a lone button's click arrives as on_command, with its code");
+
+    utest_check(uui_toolbar_item_rect(&g_tb, 1, &x, &y, &w, &h) && click_rect(x, y, w, h) == CMD_FIND,
+                "a toolbar item's click arrives as on_command (the bar had no id; uapp gave it one)");
+
+    // The bar starts FOLDED (no menubar=on in appcmd.conf): ≡ opens its menus.
+    utest_check(g_menu.folded, "a menu bar with a ≡ beside it starts folded");
+    size_t m = uitest_log_mark();
+    utest_check(uui_toolbar_item_rect(&g_tb, 2, &x, &y, &w, &h), "the ≡ has a rect");
+    uitest_app_click_at(x + w / 2, y + h / 2);
+    utest_check(uui_menubar_depth(&g_menu) > 0 && command_since(m) < 0,
+                "≡ opens the folded menus under it, and on_command never hears UUI_CMD_MENU");
+    uitest_app_key(0x1B, 0);
+    uitest_app_key(0x1B, 0);
+    utest_check(key_command('m', KEY_MOD_ALT) < 0 && uui_menubar_depth(&g_menu) > 0,
+                "the ≡'s own accel (Alt+M) opens it too, never on_command");
+    uitest_app_key(0x1B, 0);
+
+    utest_check(key_command(0x0D, KEY_MOD_CTRL) < 0 && !g_menu.folded,
+                "Ctrl+M shows the menu bar, and no command fires");
+    // (That the choice is SAVED is uui_onebar's, proved by onebar_test in a
+    // guest: the host's stubs keep no person's ~/.config.)
+
+    // F10 opens File, its first row is hot, Enter commits it.
+    m = uitest_log_mark();
+    uitest_app_key(KEY_F10, 0);
+    utest_check(uui_menubar_depth(&g_menu) > 0, "F10 opens the menu bar (offered before the focused widget)");
+    uitest_app_key('\n', 0);
+    uitest_check_int("the menu's Enter commits File > Save to on_command", command_since(m), CMD_SAVE);
+
+    utest_check(uui_menubar_title_rect(&g_menu, 1, &x, &y, &w, &h), "the Edit title has a rect");
+    uitest_app_click_at(x + w / 2, y + h / 2);
+    int rx, ry, rw, rh;
+    utest_check(uui_menubar_item_rect(&g_menu, 0, 3, &rx, &ry, &rw, &rh) && click_rect(rx, ry, rw, rh) == CMD_NEXT,
+                "a menu row's click arrives as on_command");
+
+    // --- the accelerators -----------------------------------------------------
+    uitest_check_int("Ctrl+S, an accel=, fires its command", key_command(0x13, KEY_MOD_CTRL), CMD_SAVE);
+    uitest_check_int("F8 fires Edit > Next", key_command(KEY_F8, 0), CMD_NEXT);
+    uitest_check_int("a toolbar item's accel binds too (Ctrl+F)", key_command(0x06, KEY_MOD_CTRL), CMD_FIND);
+    uitest_check_int("\"Del\" binds the Delete key", key_command(KEY_DELETE, 0), CMD_DEL);
+    uitest_check_int("Ctrl+Shift+S is not Ctrl+S: modifiers match exactly",
+                     key_command(0x13, KEY_MOD_CTRL | KEY_MOD_SHIFT), -1);
+
+    m = uitest_log_mark();
+    uitest_app_key(0x07, KEY_MOD_CTRL);
+    utest_check(command_since(m) < 0 && !key_heard_since(m),
+                "a DISABLED command's key does nothing, and is not passed on to on_key");
+
+    uitest_check_int("a row in a GREYED submenu fires nothing from its key (Ctrl+1)",
+                     key_command('1', KEY_MOD_CTRL), -1);
+
+    // An open drop-down outranks the menu bar's keys.
+    uitest_app_click("pick");
+    uitest_app_key(KEY_F10, 0);
+    utest_check(uui_menubar_depth(&g_menu) == 0, "F10 with a drop-down open does not open the menu bar over it");
+    uitest_app_key(0x1B, 0);
+
+    m = uitest_log_mark();
+    uitest_app_key(KEY_F4, KEY_MOD_ALT);
+    utest_check(command_since(m) < 0 && key_heard_since(m),
+                "Alt+F4 in an accel is not bound -- the compositor's -- and reaches on_key");
+
+    // --- the focused widget first ----------------------------------------------
+    uitest_app_click("act");                  // focus the button
+    uitest_check_int("Ctrl+C with the button focused is Edit > Copy (spelled Ctrl-C)",
+                     key_command(0x03, KEY_MOD_CTRL), CMD_COPY);
+    uitest_app_click("field");                // focus the text field
+    uitest_check_int("Ctrl+C in a focused text field copies there and fires no Edit > Copy",
+                     key_command(0x03, KEY_MOD_CTRL), -1);
+    uitest_check_int("...and Delete edits the field, not Edit > Delete", key_command(KEY_DELETE, 0), -1);
+    uitest_check_int("a key the field declines still reaches the table (F8)", key_command(KEY_F8, 0), CMD_NEXT);
+
+    uitest_app_close();
+    return uitest_end();
+}

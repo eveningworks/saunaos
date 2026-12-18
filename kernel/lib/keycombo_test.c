@@ -49,6 +49,12 @@ KTEST("keycombo", "and FIXED on the way out") {
     KTEST_ASSERT(keycombo_parse("Print Screen", &c));
     KTEST_ASSERT(keycombo_format(&c, buf, sizeof buf));
     KTEST_ASSERT(k_strcmp(buf, "Print Screen") == 0);
+
+    // A menu's short names read in and come back long (uapp's accelerators).
+    KTEST_ASSERT(keycombo_parse("Del", &c) && c.key == KEY_DELETE && c.mods == 0);
+    KTEST_ASSERT(keycombo_parse("Ctrl+PgDn", &c) && c.key == KEY_PAGE_DOWN && c.mods == KEY_MOD_CTRL);
+    KTEST_ASSERT(keycombo_format(&c, buf, sizeof buf));
+    KTEST_ASSERT(k_strcmp(buf, "Ctrl+Page Down") == 0);
 }
 
 KTEST("keycombo", "the round trip is stable for every spelling") {

@@ -30,7 +30,8 @@ extern "C" {
 // pointer STOPS, which no input event announces -- something has to
 // re-evaluate on time passing, and a widget cannot repaint the window.
 // So hover only records when it started, and the app calls
-// uui_toolbar_tick() from its on_tick, repainting when it returns 1.
+// uui_toolbar_tick() from its on_tick, repainting when it returns 1 --
+// or uapp does, for an app with desc.on_command (ui/uapp.h).
 // An app that never ticks simply never shows tooltips; every button
 // still works.
 //
@@ -63,8 +64,8 @@ struct uui_toolbar_item {
     const char *label;
     unsigned flags;   // UUI_TB_*
     // The key that does the same, shown beside the row when the item
-    // has overflowed into the menu ("A", "Ctrl+R"). A label only, as
-    // uui_menu_item's is: the app binds the key.
+    // has overflowed into the menu ("A", "Ctrl+R"). Bound by uapp for an
+    // app with desc.on_command, as uui_menu_item's is; else a label only.
     const char *accel;
     // THE ICON'S COLOUR, drawn as a symbolic icon (ugfx_blit_tinted()):
     // 0 keeps the icon's own ink; a small number is a theme ACTION ROLE

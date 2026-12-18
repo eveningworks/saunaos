@@ -39,6 +39,11 @@ static const struct { uint16_t key; const char *name; } NAMES[] = {
     { '\n',   "Enter" },
     { 0x1B,   "Esc" },
     { 0x08,   "Backspace" },
+    // What menus print, read as the names above; AFTER them, so
+    // keycombo_format() still spells the long ones.
+    { KEY_DELETE,    "Del" },
+    { KEY_PAGE_UP,   "PgUp" },
+    { KEY_PAGE_DOWN, "PgDn" },
 };
 #define NAME_COUNT ((int)(sizeof NAMES / sizeof NAMES[0]))
 

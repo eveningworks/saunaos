@@ -101,6 +101,7 @@ static void flush(struct uapp *a) {
     // the bars inside its rect and none of the rest.
     int rec = !part && layout_log_enabled();
     if (rec) uui_scrollbar_record_begin(a->surface.pixels);
+    uapp_cmd_bounds(a);   // the window's size, before anything opens a popup in it
     top_paint(&a->top, &a->surface, a->desc->layout, a, 0);
     if (rec) thumbs_log();
     if (part) {
@@ -1159,6 +1160,7 @@ static void dispatch(struct uapp *a, const struct win_event *in) {
         // is the entire point: the same callback, without the process
         // being runnable the whole time in between.
         if (d->on_tick && d->on_tick(a)) a->top.dirty = 1;
+        if (uapp_cmd_tick(a)) a->top.dirty = 1;   // the toolbars' tooltips
         // THE SESSION FONT MAY HAVE BEEN REPUBLISHED. Asked here rather
         // than only on WIN_EV_FONT because that event fires when the
         // SETTING changes and fontd rebuilds a moment later -- so the
@@ -1479,7 +1481,7 @@ static void dispatch(struct uapp *a, const struct win_event *in) {
             // and correctly does nothing.
             int code = uui_button_group_release(d->buttons);
             a->top.dirty = 1;
-            if (code >= 0 && d->on_action) d->on_action(a, code);
+            if (code >= 0) uapp_cmd_commit(a, code);
         }
         if (tell) d->on_release(a, ev->a, ev->b, ev->mods);
         break;
@@ -1551,7 +1553,7 @@ static int open_toplevel(struct uapp *a, int first) {
     a->top.slot = a->window;
     a->top.ops = &APP_OPS;
     a->top.focus = desc->focus;
-    a->top.hears = desc->on_widget != 0;
+    a->top.hears = desc->on_widget || desc->on_command;
 
     if (desc->title) uapp_set_title(a, desc->title);
 
@@ -1571,7 +1573,7 @@ static int open_toplevel(struct uapp *a, int first) {
     // at the app's rate, or UAPP_TICK_DEFAULT_MS when it named none. Not
     // without an on_tick, which is the only thing it drives: arming it
     // then would wake the process to do nothing.
-    if (desc->on_tick && !(desc->flags & UAPP_POLL) && !a->tick_local) {
+    if ((desc->on_tick || uapp_cmd_wants_tick(desc)) && !(desc->flags & UAPP_POLL) && !a->tick_local) {
         // A refusal is survivable: uapp_run() then keeps the same time
         // itself (tick_local), so an older server that has never heard
         // of this still gets an app that ticks.
@@ -1587,6 +1589,7 @@ static int open_toplevel(struct uapp *a, int first) {
     // have been created at a different size than was asked for.
     if (desc->layout) uui_layout_run(desc->layout, 0, 0, a->w, a->h);
     uui_router_init(&a->top.router, desc->widgets, desc->widget_count);
+    uapp_cmd_open(a);
 
     a->has_top = 1;
     // A new window knows no taskbar state: what the app set is sent again.
@@ -1646,6 +1649,10 @@ int uapp_open(struct uapp **out, const struct uapp_desc *desc) {
     uui_popup_set_provider(&g_popup_ops, a);
     if (desc->on_tick && !(desc->flags & UAPP_POLL))
         a->tick_ms = desc->tick_ms ? desc->tick_ms : UAPP_TICK_DEFAULT_MS;
+    // A TOOLTIP RIDES A TICK (ui/uui_toolbar.h), and an app with on_command
+    // and no on_tick of its own still has a toolbar's to show.
+    else if (uapp_cmd_wants_tick(desc) && !(desc->flags & UAPP_POLL))
+        a->tick_ms = desc->tick_ms ? desc->tick_ms : UAPP_TIP_TICK_MS;
     if (desc->flags & UAPP_NO_TOPLEVEL) {
         if (desc->on_start) desc->on_start(a);
         *out = a;
@@ -1856,7 +1863,7 @@ int uapp_run(const struct uapp_desc *desc) {
         struct uui_router probe;
         uui_router_init(&probe, desc->widgets, desc->widget_count);
         if (!ids_unique(&probe, desc->title)) return 1;
-        if (!buttons_heard(&probe, desc->on_action != 0, desc->title)) return 1;
+        if (!buttons_heard(&probe, desc->on_action || desc->on_command, desc->title)) return 1;
     }
 
     if (!uapp_open(&a, desc)) return 1;
@@ -1872,10 +1879,11 @@ int uapp_run(const struct uapp_desc *desc) {
                 continue;
             }
             if (desc->on_tick(a)) a->top.dirty = 1;
+            if (uapp_cmd_tick(a)) a->top.dirty = 1;
             if (uapp_pump(a, 0) < 0) break;
             sys_yield();
         }
-    } else if (desc->on_tick && !a->timer_armed) {
+    } else if (a->tick_ms && !a->timer_armed) {
         // THE SERVER DECLINED THE TIMER: the same rate, kept here, in the
         // same blocking wait (uapp_pump() parks no longer than the next
         // tick). Never the polling loop -- that is UAPP_POLL's alone.
@@ -1885,7 +1893,8 @@ int uapp_run(const struct uapp_desc *desc) {
             uint64_t now = sys_monotonic_ns() / 1000000ull;
             if (now >= a->tick_due_ms) {
                 a->tick_due_ms = now + a->tick_ms;
-                if (desc->on_tick(a)) a->top.dirty = 1;
+                if (desc->on_tick && desc->on_tick(a)) a->top.dirty = 1;
+                if (uapp_cmd_tick(a)) a->top.dirty = 1;
             }
             if (uapp_pump(a, -1) < 0) break;
         }

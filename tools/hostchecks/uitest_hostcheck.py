@@ -413,6 +413,57 @@ CONTROLS = [
      "            if (cx >= rx) p = UUI_FB_REMOVE;",
      "            if (0) p = UUI_FB_REMOVE;",
      ["filterbar", "procmon_app"]),
+    # desc.on_command (ui/uapp.h), one route each. A menu bar's and a
+    # toolbar's commit no longer taken to on_command.
+    ("userland/libs/ui/uapp_window.c",
+     "    if (uapp_cmd_tell(a, id)) return;",
+     "",
+     ["appcmd"]),
+    # A lone button's commit to on_action only, which a converted app lacks.
+    ("userland/libs/ui/uapp_window.c",
+     "    if (b) { if (committed) uapp_cmd_commit(a, b->code); return; }",
+     "    if (b) { if (committed && d->on_action) d->on_action(a, b->code); return; }",
+     ["appcmd"]),
+    # An open menu and F10 offered after the focused widget, or not at all.
+    ("userland/libs/ui/uapp_window.c",
+     "    if (t->ops == &APP_OPS && uapp_cmd_menu_key(uapp_of(t), ev->a, ev->mods)) { t->dirty = 1; return; }",
+     "",
+     ["appcmd"]),
+    # The table asked for a key the focused widget already used.
+    ("userland/libs/ui/uapp_window.c",
+     "    if (!t->key_taken && uapp_cmd_key(a, key, mods)) return;",
+     "    if (uapp_cmd_key(a, key, mods)) return;",
+     ["appcmd"]),
+    # A greyed command's key firing it.
+    ("userland/libs/ui/uapp_cmd.c",
+     "        if (greyed(d, ac->code)) return 1;",
+     "",
+     ["appcmd"]),
+    # Alt+F4 bound because a row says it.
+    ("userland/libs/ui/uapp_cmd.c",
+     "    if (compositor_owns(&k)) return;",
+     "    (void)compositor_owns;",
+     ["appcmd"]),
+    # A greyed submenu's row firing from its key.
+    ("userland/libs/ui/uapp_cmd.c",
+     "            if (greyed(d, ac->branch[b])) return 1;",
+     "            (void)b;",
+     ["appcmd"]),
+    # The menu bar's keys ahead of an open drop-down.
+    ("userland/libs/ui/uapp_cmd.c",
+     "    if (uui_router_overlay_open(&a->top.router)) return 0;",
+     "",
+     ["appcmd"]),
+    # An accel delivered straight to on_command: the ≡'s reserved code with it.
+    ("userland/libs/ui/uapp_cmd.c",
+     "        dispatch(a, ac->code, ac->from);",
+     "        d->on_command(a, ac->code);",
+     ["appcmd"]),
+    # "Ctrl-C", the older menus' spelling, left unbound.
+    ("userland/libs/ui/uapp_cmd.c",
+     "buf[i] = text[i] == '-' && text[i + 1] ? '+' : text[i];",
+     "buf[i] = text[i];",
+     ["appcmd"]),
 ]
 
 
