@@ -49,6 +49,8 @@ enum { ID_TOOLBAR = 1, ID_TABS, ID_TREE, ID_FILTER, ID_KEYWORDS, ID_TOPICS, ID_F
 enum { CMD_BACK = 1, CMD_FORWARD, CMD_HOME, CMD_PREV, CMD_NEXT, CMD_PANE, CMD_COPY, CMD_ZOOM_IN, CMD_ZOOM_OUT,
        CMD_HISTORY, CMD_ZOOM_RESET, CMD_HIST_CLEAR, CMD_HIST_MORE,
        CMD_HIST_BASE = 1000 };   // CMD_HIST_BASE + i: the history entry i, from the History list
+// A file's macro button: MB_CODE + its place in g_mb, past any history row's code.
+#define MB_CODE 0x40000000
 enum { TAB_CONTENTS, TAB_INDEX, TAB_FIND };
 
 // --- the open files ----------------------------------------------------------------------------
@@ -155,17 +157,17 @@ static const char *const TAB_NAMES[] = { "Contents", "Index", "Find" };
 static const struct uui_toolbar_item TOOLBAR[] = {
     { "tb-pane",     "Show or hide the contents pane", CMD_PANE, 0, 0, 0, 0 },
     { NULL, NULL, 0, 0, 0, 0, 0 },
-    { "tb-back",     "Back (Alt+Left)",                CMD_BACK, 0, 0, 0, 0 },
-    { "tb-forward",  "Forward (Alt+Right)",            CMD_FORWARD, 0, 0, 0, 0 },
-    { "tb-home",     "Contents topic (Ctrl+Home)",     CMD_HOME, 0, 0, 0, 0 },
+    { "tb-back",     "Back (Alt+Left)",                CMD_BACK, 0, 0, "Alt+Left", 0 },
+    { "tb-forward",  "Forward (Alt+Right)",            CMD_FORWARD, 0, 0, "Alt+Right", 0 },
+    { "tb-home",     "Contents topic (Ctrl+Home)",     CMD_HOME, 0, 0, "Ctrl+Home", 0 },
     { "tb-up",       "Previous topic",                 CMD_PREV, 0, 0, 0, 0 },
     { "tb-down",     "Next topic",                     CMD_NEXT, 0, 0, 0, 0 },
     { "tb-history",  "History",                        CMD_HISTORY, 0, 0, 0, 0 },
     { NULL, NULL, 0, 0, 0, 0, 0 },
-    { "tb-copy",     "Copy the selection, or the topic (Ctrl+C)", CMD_COPY, 0, 0, 0, 0 },
-    { "tb-zoom-in",  "Larger text (Ctrl++)",           CMD_ZOOM_IN, 0, 0, 0, 0 },
-    { "tb-zoom-out", "Smaller text (Ctrl+-)",          CMD_ZOOM_OUT, 0, 0, 0, 0 },
-    { "tb-actual",   "Actual size (Ctrl+0)",           CMD_ZOOM_RESET, 0, 0, 0, 0 },
+    { "tb-copy",     "Copy the selection, or the topic (Ctrl+C)", CMD_COPY, 0, 0, "Ctrl+C", 0 },
+    { "tb-zoom-in",  "Larger text (Ctrl++)",           CMD_ZOOM_IN, 0, 0, "Ctrl++", 0 },
+    { "tb-zoom-out", "Smaller text (Ctrl+-)",          CMD_ZOOM_OUT, 0, 0, "Ctrl+-", 0 },
+    { "tb-actual",   "Actual size (Ctrl+0)",           CMD_ZOOM_RESET, 0, 0, "Ctrl+0", 0 },
 };
 
 static struct uui_item   LEFT[8], RIGHT[1], BODY[2], ITEMS[3];
@@ -490,12 +492,9 @@ static struct uui_menubar g_hmenu;
 static struct uui_menu_item g_hitems[HIST_ROWS + 4];
 static char g_hlabel[HIST_ROWS][112], g_hmore[48];
 
-static unsigned hmenu_flags(int code) {
-    if (code == CMD_HIST_MORE) return UUI_MI_DISABLED;
-    return code == CMD_HIST_BASE + g_hpos ? UUI_MI_CHECKED : 0;
-}
 
 static void open_history(struct uapp *a) {
+    (void)a;
     int n = 0, shown = 0;
     for (int i = g_hn - 1; i >= 0 && shown < HIST_ROWS; i--, shown++) {
         const struct hist *e = &g_hist[i];
@@ -511,7 +510,6 @@ static void open_history(struct uapp *a) {
     }
     g_hitems[n++] = (struct uui_menu_item)UUI_MENU_SEP;
     g_hitems[n++] = (struct uui_menu_item)UUI_MENU("Clear history", CMD_HIST_CLEAR, 0);
-    uui_menubar_set_bounds(&g_hmenu, 0, 0, uapp_width(a), uapp_height(a));
     int x, y, w, h;
     uui_toolbar_item_rect(&g_tb, TB_HISTORY, &x, &y, &w, &h);
     uui_menubar_open_below(&g_hmenu, g_hitems, n, x, y, w, h);
@@ -604,8 +602,14 @@ static void copy_topic(void) {
     set_status(uui_helpview_has_selection(&g_view) ? "Selection copied" : "Topic copied");
 }
 
+static void press_button(struct uapp *a, int code);
+
+// Every command (uapp_desc.on_command): the toolbar, its accel= keys, the
+// History list, the file's macro buttons; the view's right-click menu too.
 static void command(struct uapp *a, int code) {
     const struct uhlp *h = cur_help();
+    if (code >= MB_CODE) { press_button(a, code); return; }
+    if (code >= CMD_HIST_BASE || code == CMD_HIST_CLEAR) { history_pick(code); uapp_redraw(a); return; }
     if (code != CMD_COPY) g_status[0] = 0;
     switch (code) {
     case CMD_BACK: step_history(-1); break;
@@ -626,7 +630,9 @@ static void command(struct uapp *a, int code) {
 
 static unsigned item_flags(int code) {
     const struct uhlp *h = cur_help();
+    if (code >= CMD_HIST_BASE && code < MB_CODE) return code == CMD_HIST_BASE + g_hpos ? UUI_MI_CHECKED : 0;
     switch (code) {
+    case CMD_HIST_MORE: return UUI_MI_DISABLED;
     case CMD_BACK: return g_hpos > 0 ? 0 : UUI_MI_DISABLED;
     case CMD_FORWARD: return g_hpos < g_hn - 1 ? 0 : UUI_MI_DISABLED;
     case CMD_HISTORY: return g_hn > 1 ? 0 : UUI_MI_DISABLED;      // nowhere to go but here
@@ -657,7 +663,6 @@ static int g_nmm, g_mmcap;
 static int g_mfile = -1;                   // the file whose macro is running; -1 is the one shown
 static int g_mui;                          // the widgets exist (set once main has built them)
 
-#define MB_CODE 5000                       // a button's code is MB_CODE + its place in g_mb
 static struct uui_button *g_bw;            // the buttons under the list: those of the file shown
 static struct uui_item *g_bi;
 static struct uui_layout BTN_L;
@@ -880,7 +885,7 @@ static void run_file_macros(int idx) {
 }
 
 // A button of the file's was pressed.
-static void on_action(struct uapp *a, int code) {
+static void press_button(struct uapp *a, int code) {
     if (code < MB_CODE || code - MB_CODE >= g_nmb) return;
     struct mbtn *b = &g_mb[code - MB_CODE];
     char *mac = strdup(b->macro);          // the macro may destroy or change this very button
@@ -897,16 +902,6 @@ static void on_action(struct uapp *a, int code) {
 
 static void on_widget(struct uapp *a, int id, int reason) {
     switch (id) {
-    case ID_HISTMENU: {
-        int code = uui_menubar_take_code(&g_hmenu);
-        if (code >= 0) history_pick(code);
-        break;
-    }
-    case ID_TOOLBAR: {
-        int code = uui_toolbar_take_code(&g_tb);
-        if (code > 0) command(a, code);
-        break;
-    }
     case ID_TABS:
         if (g_seg.selected != g_tab) set_tab(a, g_seg.selected);
         break;
@@ -956,30 +951,13 @@ static void on_widget(struct uapp *a, int id, int reason) {
     uapp_redraw(a);
 }
 
+// The toolbar's accel= keys reach command() through uapp; these are the rest.
 static void on_key(struct uapp *a, int key, unsigned mods) {
-    if (uui_menubar_is_open(&g_hmenu)) {                // the History list, while it is up
-        int code;
-        if (uui_menubar_key(&g_hmenu, key, &code)) {
-            if (code >= 0) history_pick(code);
-            uapp_redraw(a);
-            return;
-        }
-    }
     int text_focus = g_focus.current == 0 || g_focus.current == 1;
-    if (mods & KEY_MOD_ALT) {
-        if (key == KEY_ARROW_LEFT) command(a, CMD_BACK);
-        else if (key == KEY_ARROW_RIGHT) command(a, CMD_FORWARD);
-        else return;
-    } else if ((mods & KEY_MOD_CTRL) && key == KEY_HOME) {
-        command(a, CMD_HOME);
-    } else if ((mods & KEY_MOD_CTRL) && (key == 'c' || key == 0x03)) {
-        command(a, CMD_COPY);
-    } else if ((mods & KEY_MOD_CTRL) && (key == '+' || key == '=')) {
-        command(a, CMD_ZOOM_IN);
-    } else if ((mods & KEY_MOD_CTRL) && key == '-') {
-        command(a, CMD_ZOOM_OUT);
-    } else if ((mods & KEY_MOD_CTRL) && key == '0') {
-        command(a, CMD_ZOOM_RESET);
+    // Ctrl+= and a Shift-typed Ctrl++ too: the accel matches Ctrl alone.
+    if ((mods & KEY_MOD_CTRL) && (key == '=' || key == '+')) {
+        if (!(item_flags(CMD_ZOOM_IN) & UUI_MI_DISABLED)) command(a, CMD_ZOOM_IN);
+        return;
     } else if ((mods & KEY_MOD_CTRL) && (key == 'a' || key == 0x01) && !text_focus) {
         uui_helpview_select_all(&g_view);
     } else if (uui_helpview_popup_open(&g_view) && key == 0x1B) {
@@ -1009,7 +987,6 @@ static void on_key(struct uapp *a, int key, unsigned mods) {
 static void on_draw_over(struct uapp *a, struct uapp_draw *d) {
     (void)d;
     g_bar.panes[2].text = g_status;
-    uui_menubar_set_bounds(&g_hmenu, 0, 0, uapp_width(a), uapp_height(a));
     {   // where the History button is: the toolbar's own report names no button of a strip that fits
         int bx, by, bw, bh;
         if (uui_toolbar_item_rect(&g_tb, TB_HISTORY, &bx, &by, &bw, &bh))
@@ -1026,7 +1003,7 @@ static void on_draw_over(struct uapp *a, struct uapp_draw *d) {
 static int on_tick(struct uapp *a) {
     (void)a;
     reap_popup();
-    return uui_toolbar_tick(&g_tb);
+    return 0;
 }
 
 static void on_size(int *w, int *h) {
@@ -1133,9 +1110,7 @@ int main(int argc, char **argv) {
     }
 
     uui_menubar_init(&g_hmenu, 0, 0);
-    g_hmenu.item_flags = hmenu_flags;
     uui_toolbar_init(&g_tb, TOOLBAR, (int)(sizeof TOOLBAR / sizeof TOOLBAR[0]));
-    g_tb.item_flags = item_flags;
     g_tb.accent_latch = 1;
     uui_segmented_init(&g_seg, TAB_NAMES, 3, TAB_CONTENTS);
     uui_tree_init(&g_tree, 0, 0, 0, 0, g_nodes, 0);
@@ -1206,7 +1181,8 @@ int main(int argc, char **argv) {
         .widgets      = widgets,
         .widget_count = 2,
         .on_widget    = on_widget,
-        .on_action    = on_action,
+        .on_command   = command,
+        .item_flags   = item_flags,
         .on_key       = on_key,
         .on_draw_over = on_draw_over,
         .on_tick      = on_tick,

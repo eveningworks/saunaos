@@ -278,8 +278,10 @@ def main():
     # --- copy, to the clipboard and out through Notepad -------------------------------------------------
     dbg.send(f"sh rm {CLIP}")
     dbg.as_user(f"touch {CLIP}")
-    dbg.key("a", mods="ctrl")
-    dbg.key("c", mods="ctrl")
+    # As a keyboard sends them: Ctrl+A and Ctrl+C arrive as 0x01 and 0x03,
+    # which is all Ctrl+C's accel= matches (api/keycombo.h).
+    dbg.key("0x01")
+    dbg.key("0x03")
     dbg.settle()
     dbg.spawn(f"/bin/wm/apps/notepad {CLIP}", None)
     npw = poll(lambda: next((w for w in dbg.windows() if "hlpclip" in w.get("title", "")), None), 10, 0.3)

@@ -686,6 +686,10 @@ static void open_menu(void) {
     uui_menubar_open_below(&g_ctx, g_menu_items, n, x, y, w, h);
 }
 
+// Every command (uapp_desc.on_command): the two toolbars and the ☰ menu.
+// THE KEYS STAY on_key's: a focused page takes every key, and uapp binds
+// an accel= only for a key no focused widget took -- Ctrl+T would then
+// never open a tab from the page. The ☰ rows are rebuilt at each open, too.
 static void command(int code) {
     struct uui_webview *v = active();
     if (!v) return;
@@ -854,17 +858,13 @@ static void login_answer(int code) {
 
 static void on_widget(struct uapp *a, int id, int reason) {
     (void)reason;
-    int code = 0;
     if (id == ID_DIALOG) {
         int c = uui_dialog_take_code(&g_dialog);
         if (c > 0 && g_login_shown) login_answer(c);
         uapp_redraw(a);
         return;
     }
-    if (id == ID_TOOLS) code = uui_toolbar_take_code(&g_tools);
-    else if (id == ID_TOOLS_R) code = uui_toolbar_take_code(&g_tools_r);
-    else if (id == ID_CTX) code = uui_menubar_take_code(&g_ctx);
-    else if (id == ID_FIND) {
+    if (id == ID_FIND) {
         uui_focus_set(&g_focus, -1);   // a click on the bar gives it the keyboard
         switch (uui_findbar_take(&g_find)) {
         case UUI_FIND_NEXT:  find_run(+1); break;
@@ -915,7 +915,11 @@ static void on_widget(struct uapp *a, int id, int reason) {
     } else if (id == ID_PAGE && g_find_open) {
         uui_textbox_set_active(&g_find.field, 0);   // the page took the keyboard back
     }
-    if (code > 0) command(code);
+    uapp_redraw(a);
+}
+
+static void on_command(struct uapp *a, int code) {
+    command(code);
     uapp_redraw(a);
 }
 
@@ -1000,12 +1004,12 @@ static void on_tab(struct uapp *a, int tab, int action) {
     else if (action == WIN_TAB_NEW) open_tab(HOME_URL);
 }
 
-// Tooltips: the toolbars' hover is timed (uui_toolbar_tick()); and the
-// session, saved once it has been still for a moment.
+// The session, saved once it has been still for a moment (uapp ticks the
+// toolbars' tooltips).
 static int on_tick(struct uapp *a) {
     (void)a;
     if (g_session_dirty && sys_monotonic_ns() - g_session_saved_ns >= SESSION_SAVE_NS) session_save();
-    return uui_toolbar_tick(&g_tools) | uui_toolbar_tick(&g_tools_r);
+    return 0;
 }
 
 static void on_draw_over(struct uapp *a, struct uapp_draw *d) {
@@ -1027,8 +1031,7 @@ static void on_size(int *w, int *h) {
 }
 
 static void on_resize(struct uapp *a, int w, int h) {
-    (void)a;
-    uui_menubar_set_bounds(&g_ctx, 0, 0, w, h);
+    (void)a; (void)w; (void)h;
     if (g_find_open) place_find();
 }
 
@@ -1057,7 +1060,6 @@ static void on_open(struct uapp *a) {
     // The taskbar button shows the downloads, and counts those that
     // finish while the window is away.
     uapp_taskbar_follow(a, &g_dlp.list);
-    uui_menubar_set_bounds(&g_ctx, 0, 0, uapp_width(a), uapp_height(a));
     if (uui_webview_setup(a, POST_WEBVIEW) != 0) ulogf("browser: no page channel\n");
     if (!ns_net_start(a, POST_NET, g_weak)) ulogf("browser: no network -- local pages only\n");
     place_page();
@@ -1106,9 +1108,7 @@ int main(int argc, char **argv) {
     perms_push();   // before the first tab's content process says hello
 
     uui_toolbar_init(&g_tools, TOOLS, (int)(sizeof TOOLS / sizeof TOOLS[0]));
-    g_tools.item_flags = tool_flags;
     uui_toolbar_init(&g_tools_r, TOOLS_R, (int)(sizeof TOOLS_R / sizeof TOOLS_R[0]));
-    g_tools_r.item_flags = tool_flags;
     uui_textbox_init(&g_address, "");
     uui_textbox_set_max(&g_address, WEBVIEW_URL_MAX - 1);   // a URL, not a 127-byte value
     g_address.placeholder = "Type a web address or a path";
@@ -1177,6 +1177,8 @@ int main(int argc, char **argv) {
         .widgets      = g_widgets,
         .widget_count = W_COUNT,
         .on_widget    = on_widget,
+        .on_command   = on_command,
+        .item_flags   = tool_flags,
         .on_key       = on_key,
         .on_tab       = on_tab,
         .on_draw_over = on_draw_over,
