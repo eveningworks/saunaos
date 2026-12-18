@@ -151,6 +151,34 @@ app answers them first:
 
 Depends on stage 1 (the accelerator table and `on_command`).
 
+**Picked 2026-12-18, from mockups over the real Log Viewer:**
+
+- **About is a WINDOW OF ITS OWN** (`uapp_window`, owned by the app,
+  as Windows', KDE's and GNOME's About boxes are): titled "About <Name>",
+  the app's icon at 64 px centred, its name in bold, one line -- the
+  `.ui` file's `about="..."`, else the Start-menu entry's `Comment=` --
+  then "SaunaOS <version>  ·  build <id>" dimmed, and two buttons:
+  **Copy version** (outlined; copies "<Name> -- SaunaOS <version>,
+  build <id>") and **Close** (default).
+- **The shortcut sheet is ONE LIST WITH A FILTER, in a window of its
+  own** (KDE's shortcut page, not `uui_keysheet`'s groups): titled
+  "<Name> -- Keyboard shortcuts", a "Filter shortcuts" field, then a
+  list with Command | Menu | Keys columns -- the row's label, the menu
+  title it lives under, its keys as caps -- every accelerator in the
+  table plus the menu bar's own F10 and Ctrl+M (Menu "Menus"), then
+  Close.
+- **An app overrides a standard command with its OWN WORD**: `std=about`
+  is always the toolkit's About; an app wanting its own writes
+  `command=about` as today (KStandardAction's rule). No "taken" call,
+  no second callback.
+- **All twelve words ship**; only `quit`, `about` and `keys` are carried
+  out by the toolkit.
+- **The proof is Log Viewer AND Hex Viewer**: Log Viewer gains Help >
+  Keyboard shortcuts (F1) and About, File > Exit becomes `std=quit`;
+  Hex Viewer converts to `on_command`, its hand-filled `uui_keysheet`
+  and About text deleted. DOOM keeps its sheet (its keys are the game's,
+  not menu rows).
+
 ### Stage 2 -- `newapp` (proposal 3)
 
 `tools/dev/newapp.py NAME "Title" [--menu] [--in apps|demos]` writes a

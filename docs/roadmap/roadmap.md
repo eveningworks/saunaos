@@ -666,7 +666,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 **Needs:** nothing. Picked 2026-12-18: proposals 1 and 3 of [app-commands-design.md](../design/app-commands-design.md), then standard commands, tests from `newapp` and `uui_document`; designed first, built in a later session.
 
-**Status (2026-12-18; `commands:`):** last shipped: stage 1 -- `on_command`, `item_flags` and bound accels in uapp, Log Viewer converted (see `git log --grep=^commands:`). Next: stage 1b, standard commands (`std=`), its About window and shortcut sheet mocked up first.
+**Status (2026-12-18; `commands:`):** last shipped: stage 1 -- `on_command`, `item_flags` and bound accels in uapp, Log Viewer converted (see `git log --grep=^commands:`). Next: stage 1b, standard commands (`std=`) -- mocked up and picked 2026-12-18 (About in its own window, the shortcut sheet one filtered list, Hex Viewer converted too; the design's stage 1b), build in a fresh session.
 
 - [ ] Standard commands, `std=` in a `.ui`: label, accel and icon; About, Exit and a generated shortcut sheet done by the toolkit
 - [ ] A `newapp.py` generator in `tools/dev/`: a new app's folder, `.ui`, `.c` and Start-menu entry; the tutorial's menu section
