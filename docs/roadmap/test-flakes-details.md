@@ -72,10 +72,6 @@ An entry deleted from the list (fixed, or its cause found) takes its block with 
 
 **`settings_gallery_test`'s "both font settings are galleries, a card per face" FAILED 1 FULL RUN, THEN PASSED 3 OF 3 ALONE** (2026-11-28 at 5b3035a0: the interface gallery lacked `Liberation Sans`, the monospace one had it). The tool fails some check in about one full run a day (`test_history.py galleryset`); cause NOT established. **A second check, 2026-12-01 at 60f4a23b + the `gui watch` change**: the Mouse page's "a card per theme" listed five cards (`Accent` .. `Classic bold`), in a full run; 3 of 3 alone straight after. Cause NOT established.
 
-### THE `etc_config` KTEST "loads, per-key reads and rewrites of a big file free what they allocate" FAILED 1 `ktest_run` IN 6
-
-**THE `etc_config` KTEST "loads, per-key reads and rewrites of a big file free what they allocate" FAILED 1 `ktest_run` IN 6** (2026-11-27, while fixed tables round 4 C was built: the heap grew 8192 bytes over its 40 loads; 5 other full runs and two preflights clean), **AND AGAIN 2026-11-28** at b3dd9f49 (round 4 D's preflight: 102426160 -> 102446656 over 40 loads, 20480 bytes), with the next two full runs clean, **AND AGAIN 2026-11-28 at 36792c5a** (uACPI 4c's second preflight: 102430656 -> 102451152 over 40 loads, 20480 bytes; the first preflight on the same code clean), **AND AGAIN 2026-11-28 at 86bcfb2c** (a commit changing two settings description lines only, no kernel code) -- 8 of about 150 `ktest_run` runs since 2026-11-23 in all (also 2026-11-23 at 97f76a90+, 2026-11-24 at 75a903bd, 2026-11-25 at 04572f22 and at de22df11+). Cause NOT established; `heap_used_bytes()` is machine-wide, so another core's allocation inside the window reads as growth, and round 4 C's allocations (a choice file's buffer, kslots tables) are not ruled out; D touched no kernel allocation but shm's. **The check now counts only its own context's allocations** (`kernel/include/kernel/heap_track.h`, 2026-11-28): across 100+ in-guest runs, with and without diskbench, the test's own count for the loads read 0 while the machine-wide total moved in the same window (+336 bytes once, and by megabytes in the rewrite half), which fits the suspected cause but did not reproduce a +20 KiB miss. Delete this entry once `test_history.py` shows the old rate gone.
-
 ### `fsgen_test`'s `stable again once the write is done` FAILED 1 PREFLIGHT, THEN PASSED 3 OF 3 ALONE
 
 **`fsgen_test`'s `stable again once the write is done` FAILED 1 PREFLIGHT, THEN PASSED 3 OF 3 ALONE** (2026-11-28 at 429f307e, a change to the kernel heap's test accounting only). Its first failure in the local history. The check reads `sys_fs_generation()` -- the whole machine's, which any process's write moves -- twice in a row, so a desktop write between the two would fail it; that is the suspected cause, NOT established.
@@ -534,22 +530,3 @@ clicks the flyout fail; the usb tool's later File Manager Eject (aimed from the 
 then finds no row to act on (`None`). The disc tool's two are the same flyout. Not established:
 whether the tray hides the item on purpose now (a setting, the tray redesign) or the item is lost.
 
-### `ktest_run`'s [etc_config] "loads, per-key reads and rewrites of a big file free what they allocate" FAILED 5 OF 6 FULL SUITES
-
-2026-12-17, preflight at the File Manager one-bar commit (no file under `kernel/` changed since
-7cffac554): `etc_config: this context's heap grew 0 over 40 loads, 67360 over 20 sets (the
-machine's 98179248 -> 98179248, 98179248 -> 98246608)`, then `FAIL: wown <= 10ll * len`. The
-whole suite again with `make test` right after: 1403 passed, 0 failed. The bound is on this
-context's own growth; what else allocated in the window is not established.
-
-Again 2026-12-17 at 773d47e61 (`top` and the tty's timed read; nothing in `etc_config`'s
-path): `this context's heap grew 0 over 40 loads, 67328 over 20 sets`, the same ~66 KiB on the
-SETS both times, and in a second preflight there (67456). The `etc_config` suite alone, five
-times straight after: 21 passed each. **PRE-EXISTING, MEASURED**: the parent, cc3aa7063, built
-clean in a worktree, failed its full suite the same way (67408 over 20 sets) -- though its own
-preflight passed at 21:09 the same day. Only the FULL suite shows it, so something an earlier
-suite leaves behind is the lead.
-
-Again 2026-12-18 at 97508c9c4 (the pipeline core: `/bin` tools, `base/uargs`, `base/uwalk`;
-nothing under `kernel/`): `FAIL: wown <= 10ll * len` at `etc_config_test.c:471` in preflight's
-ktest; `ktest_run.py` alone straight after, 1404 passed, 0 failed.

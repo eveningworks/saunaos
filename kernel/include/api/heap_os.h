@@ -86,4 +86,8 @@ void heap_os_unlock(void);
 // asked to watch (kernel/heap_track.h); ring 3 ignores it.
 void heap_os_charge(int64_t bytes);
 
+// What heap_os_charge() was given for the live block at `ptr` (its whole
+// block, red zones included); 0 for anything else. heap_os_lock() held.
+uint64_t heap_block_bytes_locked(const void *ptr);
+
 #endif

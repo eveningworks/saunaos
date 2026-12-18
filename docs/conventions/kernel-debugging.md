@@ -141,8 +141,10 @@ this the obvious way), not from how much history it accumulated.
   `heap_track_begin()`/`heap_track_end()` give the net bytes
   the calling context took (a scheduler slot, or this core's kernel
   context); a free is charged to whoever frees, so assert "did not
-  grow", and anything the window does through the filesystem is charged
-  its caches too.
+  grow". **A cache or an index that grows on a caller's behalf calls
+  `heap_track_ignore()` on what it keeps** (kmemleak_ignore()'s shape),
+  or its growth reads as the leak of whichever caller ran it dry -- the
+  block cache's did, in etc_config's check.
 
 ## USING A SUBSYSTEM BEFORE ITS init() IS A PANIC, not a soft failure
 

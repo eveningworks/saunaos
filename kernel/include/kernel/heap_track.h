@@ -25,4 +25,12 @@
 void heap_track_begin(void);
 int64_t heap_track_end(void);   // net bytes since begin; stops the watch
 
+// `p`, just allocated by the caller, belongs to a long-lived structure
+// (a cache, an index), not to the caller: take it off the watch, if the
+// caller is the watched context. Linux's kmemleak_ignore(). Without it a
+// cache that grows lazily charges its growth to whichever caller ran it
+// dry, and that caller's leak check fails. Call it from the context that
+// allocated `p`.
+void heap_track_ignore(const void *p);
+
 #endif

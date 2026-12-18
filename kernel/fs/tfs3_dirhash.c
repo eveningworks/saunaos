@@ -12,6 +12,7 @@
 #include "tfs3_internal.h"
 #include "string.h"
 #include "heap.h"
+#include "heap_track.h"
 #include "klimit.h"
 
 #define DH_EMPTY 0xFFFFu
@@ -102,6 +103,7 @@ static int grow_slots(struct t3_state *sbi, struct t3_dirhash *dh) {
     if (!budget_take(sbi, dh, ncharge - dh->charged)) return 0;
     struct t3_dh_slot *tab = slots_new(ncap);
     if (!tab) { __atomic_sub_fetch(&g_dh_charged, ncharge - dh->charged, __ATOMIC_RELAXED); return 0; }
+    heap_track_ignore(tab);
     for (uint32_t i = 0; i < dh->cap; i++)
         if (dh->slot[i].off != DH_EMPTY) slot_put(tab, ncap, dh->slot[i].hash, dh->slot[i].blk, dh->slot[i].off);
     kfree(dh->slot);
@@ -120,6 +122,7 @@ static int grow_room(struct t3_state *sbi, struct t3_dirhash *dh, uint32_t nblk)
     if (!budget_take(sbi, dh, ncharge - dh->charged)) return 0;
     uint16_t *room = kmalloc(ncap * sizeof *room);
     if (!room) { __atomic_sub_fetch(&g_dh_charged, ncharge - dh->charged, __ATOMIC_RELAXED); return 0; }
+    heap_track_ignore(room);
     for (uint32_t i = 0; i < ncap; i++) room[i] = i < dh->nblk ? dh->room[i] : 0;
     kfree(dh->room);
     dh->room = room;
@@ -162,6 +165,10 @@ static struct t3_dirhash *build(struct t3_state *sbi, uint64_t dir_ino, const st
                 kfree(dh);
                 return 0;
             }
+            // The mount's index, not the lookup's that built it.
+            heap_track_ignore(dh);
+            heap_track_ignore(tab);
+            heap_track_ignore(room);
             k_memset(dh, 0, sizeof *dh);
             dh->dir = dir_ino;
             dh->cap = cap;

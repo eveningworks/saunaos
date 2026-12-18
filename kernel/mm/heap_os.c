@@ -95,6 +95,12 @@ void heap_track_begin(void) {
     if (was_on) klog_write("heap_track: a second watch began; the first one's count is lost\n");
 }
 
+void heap_track_ignore(const void *p) {
+    heap_os_lock();
+    heap_os_charge(-(int64_t)heap_block_bytes_locked(p));
+    heap_os_unlock();
+}
+
 int64_t heap_track_end(void) {
     heap_os_lock();
     int64_t n = g_track_bytes;

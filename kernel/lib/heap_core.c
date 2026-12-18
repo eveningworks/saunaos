@@ -588,6 +588,15 @@ uint64_t kmalloc_size(const void *ptr) {
 #endif
 }
 
+uint64_t heap_block_bytes_locked(const void *ptr) {
+    if (!ptr) return 0;
+    const struct heap_block *b = rz_armed(ptr)
+        ? (const struct heap_block *)((const uint8_t *)ptr - HEAP_RZ_SIZE) - 1
+        : (const struct heap_block *)ptr - 1;
+    if (!header_plausible(b) || b->free != HEAP_IN_USE) return 0;
+    return b->size;
+}
+
 static void kfree_locked(void *ptr, uintptr_t ip) {
     (void)ip;
 

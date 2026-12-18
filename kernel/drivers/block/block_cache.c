@@ -21,6 +21,7 @@
 #include "block_cache.h"
 #include "block.h"
 #include "heap.h"
+#include "heap_track.h"
 #include "lockstat.h"
 #include "klog.h"
 #include "kfmt.h"
@@ -258,6 +259,7 @@ static void grow(struct state *s) {
         s->free = i;
     }
     spin_unlock_irqrestore(&g_lock, f);
+    heap_track_ignore(mem);   // the cache's now, not the caller's that ran it dry
 }
 
 // ---- the calls block.c makes -------------------------------------------------
