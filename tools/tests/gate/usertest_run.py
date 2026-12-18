@@ -414,6 +414,10 @@ TESTS = [
     # visit (find -delete, du), the shell's lookup (which), spawning
     # (find -exec, xargs). SPAWNED: it spawns them and waits.
     ("pipecore_test", None, None, None),
+    # /bin/grep's flags against GNU grep 3.11's output: -r and the
+    # globs over a fixture tree, a binary file, a 3 KB line, exit codes.
+    # SPAWNED: it spawns grep and waits.
+    ("grep_test", None, None, None),
     # base/ulru.h, the hash table + LRU list under ugfx's and uglyph's
     # glyph caches: find order, eviction, growth past 256 buckets.
     ("ulru_test", 0, ["all checks passed"], None),

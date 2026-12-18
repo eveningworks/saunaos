@@ -1145,7 +1145,8 @@ subshells with job control,
 expands `$NAME`, `~` and `*.c` globs, and keeps `export`ed variables and
 aliases, reading `~/.toshrc` at start. What a pipeline is made of is
 SaunaOS's own C, with GNU's everyday flags: `sort`, `uniq`, `cut`, `tr`,
-`tee`, `seq`, `head`, `tail`, `wc` and `grep` for text, `find` (tests,
+`tee`, `seq`, `head`, `tail`, `wc` and `grep` (`-r`, `-o`, `-w`,
+`--include`) for text, `find` (tests,
 `-o`, `-exec ... +`, `-delete`), `xargs`, `du`, `basename`, `dirname`,
 `rmdir` and `which` for files, `date` for the clock -- `cut -c` and `tr`
 count UTF-8 characters, not bytes. Adding a program is a

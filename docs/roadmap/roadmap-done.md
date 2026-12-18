@@ -355,6 +355,7 @@ them by title.
 
 - [x] `top`: a live full-screen process view -- what `ps` and `pmon` show once, refreshed in place
 - [x] The pipeline core: `sort`, `uniq`, `cut`, `tr`, `tee`, `xargs`, `find`, `basename`, `dirname`, `rmdir`, `seq`, `date`, `du`, `which`
+- [x] `grep -r`, `-l`, `-o`, `-w`, `-E` -- the everyday flags it lacks; the regex engine is already POSIX ERE-capable
 
 ### SIMD & the FPU
 

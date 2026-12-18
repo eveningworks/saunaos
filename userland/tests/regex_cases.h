@@ -128,6 +128,14 @@ static const struct rx_case RX_CASES[] = {
     { "partition",    "fs: GPT partition table, 1 entries", 0, 1, 8, 17 },
     { "tfs[23]",      "active backend: tfs3",               0, 1, 16, 20 },
     { "LBA [0-9]+",   "active (18872287 sectors at LBA 2048 of ata)", 0, 1, 28, 36 },
+
+    // --- more than nine groups: matched, the tenth not captured ---
+    { "(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)k", "xabcdefghijk", 0, 1, 1, 12 },
+
+    // --- grep -w's wrap: the longest match ending at a word edge --
+    { "(^|[^[:alnum:]_])(x[a-z ]*)([^[:alnum:]_]|$)", "x y_z",   0, 1, 0, 2 },
+    { "(^|[^[:alnum:]_])(@x)([^[:alnum:]_]|$)",       "x@x",     0, 0, -1, -1 },
+    { "(^|[^[:alnum:]_])(foo)([^[:alnum:]_]|$)",      "foox foo", 0, 1, 4, 8 },
 };
 
 #define RX_CASE_COUNT ((int)(sizeof RX_CASES / sizeof RX_CASES[0]))

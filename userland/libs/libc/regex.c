@@ -30,14 +30,15 @@
 #include <ctype.h>
 #include <stdint.h>
 
-// Bounds. A pattern that needs more than this is REFUSED rather than
-// truncated -- a truncated regex silently matches the wrong thing.
-// MAX_PROG bounds both the program and, because a thread list cannot
-// hold two threads at one pc, the simulation's memory.
-#define MAX_PROG   2048
-#define MAX_GROUPS 9      // \1..\9 territory; POSIX requires at least 9
+// Bounds. The program and the classes GROW to fit the pattern; these
+// are ceilings, and a pattern past one is REFUSED (REG_ESPACE) rather
+// than truncated -- a truncated regex silently matches the wrong thing.
+// The program's is what keeps `(a{255}){255}{255}` from duplicating
+// itself into gigabytes, and regexec() allocates per instruction.
+#define MAX_PROG   65536
+#define MAX_GROUPS 9      // captured; POSIX requires at least 9 (later ones match uncaptured)
 #define MAX_SLOTS  (2 * (MAX_GROUPS + 1))
-#define MAX_CLASS  64     // distinct bracket expressions in one pattern
+#define MAX_CLASS  65535  // distinct bracket expressions; an inst's cls is 16 bits
 
 enum {
     I_CHAR,   // match one byte, ch
@@ -59,9 +60,9 @@ struct inst {
 
 struct prog {
     struct inst *code;
-    int len;
+    int len, cap;
     uint8_t (*classes)[32];  // 256-bit bitmaps
-    int nclass;
+    int nclass, class_cap;
     int ngroups;
     int cflags;
 };
@@ -78,8 +79,24 @@ struct parser {
     int icase;
 };
 
+// Room for k more instructions. A `struct inst *` into the program is
+// stale after this: take it after the call.
+static int reserve(struct parser *ps, int k) {
+    struct prog *pr = ps->prog;
+    if (pr->len + k <= pr->cap) return 0;
+    if (pr->len + k > MAX_PROG) { ps->err = REG_ESPACE; return -1; }
+    int cap = pr->cap ? pr->cap : 64;
+    while (cap < pr->len + k) cap *= 2;
+    if (cap > MAX_PROG) cap = MAX_PROG;
+    struct inst *c = realloc(pr->code, (size_t)cap * sizeof *c);
+    if (!c) { ps->err = REG_ESPACE; return -1; }
+    pr->code = c;
+    pr->cap = cap;
+    return 0;
+}
+
 static int emit(struct parser *ps, uint8_t op, uint8_t ch, uint16_t cls) {
-    if (ps->prog->len >= MAX_PROG) { ps->err = REG_ESPACE; return -1; }
+    if (reserve(ps, 1) < 0) return -1;
     int at = ps->prog->len++;
     struct inst *i = &ps->prog->code[at];
     i->op = op; i->ch = ch; i->cls = cls; i->x = 0; i->y = 0;
@@ -89,8 +106,18 @@ static int emit(struct parser *ps, uint8_t op, uint8_t ch, uint16_t cls) {
 static void bit_set(uint8_t *bm, int c) { bm[(c >> 3) & 31] |= (uint8_t)(1 << (c & 7)); }
 static int  bit_get(const uint8_t *bm, int c) { return (bm[(c >> 3) & 31] >> (c & 7)) & 1; }
 
+// A pointer into classes is stale after this, as into the program.
 static int new_class(struct parser *ps) {
-    if (ps->prog->nclass >= MAX_CLASS) { ps->err = REG_ESPACE; return -1; }
+    struct prog *pr = ps->prog;
+    if (pr->nclass >= MAX_CLASS) { ps->err = REG_ESPACE; return -1; }
+    if (pr->nclass == pr->class_cap) {
+        int cap = pr->class_cap ? 2 * pr->class_cap : 8;
+        if (cap > MAX_CLASS) cap = MAX_CLASS;
+        uint8_t (*c)[32] = realloc(pr->classes, (size_t)cap * 32);
+        if (!c) { ps->err = REG_ESPACE; return -1; }
+        pr->classes = c;
+        pr->class_cap = cap;
+    }
     int idx = ps->prog->nclass++;
     memset(ps->prog->classes[idx], 0, 32);
     return idx;
@@ -216,7 +243,8 @@ static int parse_atom(struct parser *ps) {
 
     if (at_group_open(ps)) {
         ps->p += ps->ere ? 1 : 2;
-        if (ps->ngroups >= MAX_GROUPS) { ps->err = REG_ESPACE; return -1; }
+        // A group past MAX_GROUPS is matched but not captured: its slots
+        // are past nslots, and an I_SAVE there is skipped.
         int g = ++ps->ngroups;
         if (emit(ps, I_SAVE, 0, 0) < 0) return -1;
         ps->prog->code[ps->prog->len - 1].x = 2 * g;
@@ -305,7 +333,7 @@ static int parse_atom(struct parser *ps) {
 // famous for.
 static int dup_range(struct parser *ps, int from, int to) {
     int n = to - from;
-    if (ps->prog->len + n > MAX_PROG) { ps->err = REG_ESPACE; return -1; }
+    if (reserve(ps, n) < 0) return -1;
     memcpy(&ps->prog->code[ps->prog->len], &ps->prog->code[from],
            (size_t)n * sizeof(struct inst));
     ps->prog->len += n;
@@ -319,7 +347,7 @@ static int apply_repeat(struct parser *ps, int start, char kind) {
 
     if (kind == '?') {
         // SPLIT over the atom.
-        if (ps->prog->len + 1 > MAX_PROG) { ps->err = REG_ESPACE; return -1; }
+        if (reserve(ps, 1) < 0) return -1;
         memmove(&ps->prog->code[start + 1], &ps->prog->code[start],
                 (size_t)n * sizeof(struct inst));
         ps->prog->len++;
@@ -330,7 +358,7 @@ static int apply_repeat(struct parser *ps, int start, char kind) {
         return 0;
     }
     if (kind == '*') {
-        if (ps->prog->len + 2 > MAX_PROG) { ps->err = REG_ESPACE; return -1; }
+        if (reserve(ps, 2) < 0) return -1;
         memmove(&ps->prog->code[start + 1], &ps->prog->code[start],
                 (size_t)n * sizeof(struct inst));
         ps->prog->len += 2;
@@ -396,14 +424,14 @@ static int apply_interval(struct parser *ps, int start) {
 
     int rc = 0;
     for (int i = 0; i < lo && !rc; i++) {
-        if (ps->prog->len + n > MAX_PROG) { ps->err = REG_ESPACE; rc = -1; break; }
+        if (reserve(ps, n) < 0) { rc = -1; break; }
         memcpy(&ps->prog->code[ps->prog->len], atom, (size_t)n * sizeof(struct inst));
         ps->prog->len += n;
     }
     if (!rc && hi < 0) {
         // {n,} -- one more copy under a star.
         int s = ps->prog->len;
-        if (ps->prog->len + n > MAX_PROG) { ps->err = REG_ESPACE; rc = -1; }
+        if (reserve(ps, n) < 0) { rc = -1; }
         else {
             memcpy(&ps->prog->code[ps->prog->len], atom, (size_t)n * sizeof(struct inst));
             ps->prog->len += n;
@@ -412,7 +440,7 @@ static int apply_interval(struct parser *ps, int start) {
     } else if (!rc) {
         for (int i = lo; i < hi && !rc; i++) {
             int s = ps->prog->len;
-            if (ps->prog->len + n > MAX_PROG) { ps->err = REG_ESPACE; rc = -1; break; }
+            if (reserve(ps, n) < 0) { rc = -1; break; }
             memcpy(&ps->prog->code[ps->prog->len], atom, (size_t)n * sizeof(struct inst));
             ps->prog->len += n;
             rc = apply_repeat(ps, s, '?');
@@ -475,7 +503,7 @@ static int parse_alt(struct parser *ps) {
         ps->p += ps->ere ? 1 : 2;
         int left = ps->prog->len - start;
         // SPLIT before the left arm, JMP after it, then the right arm.
-        if (ps->prog->len + 2 > MAX_PROG) { ps->err = REG_ESPACE; return -1; }
+        if (reserve(ps, 2) < 0) return -1;
         memmove(&ps->prog->code[start + 1], &ps->prog->code[start],
                 (size_t)left * sizeof(struct inst));
         ps->prog->len++;
@@ -619,12 +647,6 @@ int regcomp(regex_t *preg, const char *pattern, int cflags) {
 
     struct prog *pr = calloc(1, sizeof *pr);
     if (!pr) return REG_ESPACE;
-    pr->code = calloc(MAX_PROG, sizeof(struct inst));
-    pr->classes = calloc(MAX_CLASS, 32);
-    if (!pr->code || !pr->classes) {
-        free(pr->code); free(pr->classes); free(pr);
-        return REG_ESPACE;
-    }
     pr->cflags = cflags;
 
     struct parser ps = {
