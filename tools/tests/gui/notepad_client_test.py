@@ -53,6 +53,7 @@ from harness import Results, poll  # noqa: E402
 DEFAULT_SOCK = ".vm.serial"
 SPAWN_PATH = "/bin/wm/apps/notepad"   # spawned directly -- see run()
 SAVE_NAME = "np_test.txt"
+QUESTION = "Notepad"   # the unsaved-changes question's window (ui/uui_document.h)
 
 MARGIN = 8
 SPAWN_TIMEOUT_S = 15.0
@@ -96,29 +97,27 @@ def fileview_selected(dbg, default=-1):
 
 
 def dialog_buttons(dbg):
-    """The unsaved-changes dialog's button rects, content-relative.
+    """The unsaved-changes question's button rects, SCREEN coordinates,
+    Save / Don't save / Cancel -- [] when it is not up.
 
-    Read from the app's OWN layout report (ui/uui_describe.h), not
-    guessed from a font size -- and an empty list is how "the dialog is
-    not up" is told from "it is up somewhere else". Only the latest
-    frame counts, so the log is cut at the frame boundary first: a
-    dialog that has since been dismissed would otherwise still be
-    reported open, the trap tools/tests/gui/menubar_test.py documents.
-    """
-    lines = dbg.logs("notepad: layout", clear=False)
-    last = -1
-    for i, l in enumerate(lines):
-        if "notepad: layout scrollbar" in l:   # leads every frame
-            last = i
-    if last < 0:
+    The question is ui/uui_document.h's, a ui/uui_msgbox.h box in a
+    WINDOW of its own titled "Notepad" (the main window is `... -
+    Notepad`), and its rects are the box's own layout report."""
+    if not dbg.window(QUESTION):
         return []
-    rects = {}
-    for l in lines[last:]:
-        if "notepad: layout ask-save.button " not in l:
-            continue
-        nums = [int(v) for v in l.split("ask-save.button")[1].split()[:5]]
-        rects[nums[0]] = tuple(nums[1:5])
-    return [rects[i] for i in sorted(rects)]
+    rects = [dbg.msgbox_button(QUESTION, label, timeout=4) for label in ("Save", "Don't save", "Cancel")]
+    return [(r["x"], r["y"], r["w"], r["h"]) for r in rects] if all(rects) else []
+
+
+def click_rect(dbg, r):
+    x, y, w, h = r
+    dbg.send(f"gui click {x + w // 2} {y + h // 2}")
+
+
+def np_title(name, dirty=False):
+    """Notepad's title for a document (ui/uui_document.h): its name, a `*`
+    right after it while unsaved, then " - Notepad"."""
+    return f"{name.rsplit('/', 1)[-1]}{'*' if dirty else ''} - Notepad"
 
 
 def last_rect(dbg, what):
@@ -142,14 +141,13 @@ def last_rect(dbg, what):
 
 
 def find_window(dbg, want):
-    """Notepad's title is the file's path with a leading '*' while
-    dirty, so match on the BASENAME rather than the whole string --
-    "np_test.txt" and "/home/user/np_test.txt" are the same file."""
+    """Notepad's window for document `want`, a name or a path, dirty or
+    not (`np_test.txt* - Notepad`) -- or any window titled exactly `want`
+    (the "Save As" chooser)."""
     raw = dbg.json("gui windows --json")
     for w in raw.get("windows", []):
-        t = w.get("title", "").lstrip("*")
-        base = t.rsplit("/", 1)[-1]
-        if base == want or t == want:
+        t = w.get("title", "")
+        if t == want or t in (np_title(want), np_title(want, True)):
             return w
     return None
 
@@ -182,7 +180,7 @@ def run(dbg, qmp, tmp, shot_dir, res):
     deadline = time.time() + SPAWN_TIMEOUT_S
     win = None
     while time.time() < deadline:
-        win = find_window(dbg, "untitled")
+        win = find_window(dbg, "Untitled")
         if win:
             break
     res.check("Notepad runs as a ring-3 process with its own window", win is not None)
@@ -293,24 +291,23 @@ def run(dbg, qmp, tmp, shot_dir, res):
     # not cleared anything. Measured: it failed here with four other
     # guests running and passed 19/19 alone.
     #
-    # New clears g_path, so the title goes back to "untitled" -- an
+    # New opens an untitled tab, so the title goes back to "Untitled" -- an
     # observable the app owns, unlike a sleep.
     deadline = time.time() + 8.0
-    while find_window(dbg, "untitled") is None and time.time() < deadline:
+    while find_window(dbg, "Untitled") is None and time.time() < deadline:
         time.sleep(0.2)
     res.check("New put the window back to `untitled`",
-              find_window(dbg, "untitled") is not None,
+              find_window(dbg, "Untitled") is not None,
               "the title never returned to untitled after Ctrl-N")
 
     # AND IT IS NOT DIRTY, which find_window() cannot tell you: it
-    # strips the leading '*' so that a path matches whether or not the
-    # document has been edited. So the raw title is read here. A fresh
+    # matches a document whether or not it has been edited. So the raw title is read here. A fresh
     # document wrongly marked dirty would make the unsaved-changes
     # dialog fire on every close of an empty editor, and every check in
     # this file would still pass.
     raw = [w.get("title", "") for w in dbg.json("gui windows --json")["windows"]]
     res.check("...and a new document is not marked modified",
-              "untitled" in raw and "*untitled" not in raw,
+              np_title("Untitled") in raw and np_title("Untitled", True) not in raw,
               f"window titles: {raw}")
     cleared = text_pixels(qmp, tmp, "np_cleared.png", box)
     res.check("New clears the editor", cleared != typed)
@@ -499,7 +496,7 @@ def run(dbg, qmp, tmp, shot_dir, res):
     time.sleep(0.6)
     res.check("Esc does NOT close the editor",
               find_window(dbg, SAVE_NAME) is not None
-              or find_window(dbg, "untitled") is not None,
+              or find_window(dbg, "Untitled") is not None,
               "Esc closed the window -- it must be app-local now")
 
     # --- closing a MODIFIED document asks first ----------------------
@@ -523,7 +520,7 @@ def run(dbg, qmp, tmp, shot_dir, res):
     time.sleep(0.8)
     res.check("Alt+F4 on a MODIFIED document does not close it",
               find_window(dbg, SAVE_NAME) is not None
-              or find_window(dbg, "untitled") is not None,
+              or find_window(dbg, "Untitled") is not None,
               "the window went away with unsaved text in it")
 
     # And it is ASKING -- the dialog reports its own buttons, so this is
@@ -534,29 +531,38 @@ def run(dbg, qmp, tmp, shot_dir, res):
     if len(btns) != 3:
         return
 
-    win = find_window(dbg, SAVE_NAME) or find_window(dbg, "untitled")
+    win = find_window(dbg, SAVE_NAME) or find_window(dbg, "Untitled")
     ox, oy = win["content"]["x"], win["content"]["y"]
+    box = dbg.window(QUESTION)
+
+    # CENTRED, EQUAL ROOM EACH SIDE (docs/gui-guidelines.md, "A DIALOG'S
+    # BUTTON ROW IS CENTRED"): a spacer-pushed row left 29 px on the left
+    # and 7 on the right. Screen rects, against the box's content.
+    if box:
+        bc = box["content"]
+        left = btns[0][0] - bc["x"]
+        right = bc["x"] + bc["w"] - (btns[2][0] + btns[2][2])
+        res.check("...its button row is centred: as much room left of Save as right of Cancel",
+                  left > 0 and right > 0 and abs(left - right) <= 2, f"left {left} px, right {right} px")
 
     # --- the modal owns the CURSOR, not the editor underneath ---------
     #
     # The third axis of "modal": the click and the key were refused long
     # before the pointer's SHAPE was, so an I-beam belonging to a text
     # area nobody could reach sat over the dialog. The point sampled is
-    # inside the document and OUTSIDE the dialog box, which is where the
-    # old behaviour was visible and where the fix has to show.
+    # inside the document and OUTSIDE the question's window, which is
+    # where the old behaviour was visible and where the fix has to show.
     #
     # The I-beam is re-checked after Cancel as the CONTROL: without it,
     # an app that had simply stopped asking for the caret at all would
     # pass the first half and mean nothing.
     text_r = last_rect(dbg, "text")
-    box_r = last_rect(dbg, "ask-save")
     cur_pt = None
-    if text_r and box_r:
+    if text_r and box:
         tx, ty, tw, th = text_r
-        bx, by, bw, bh = box_r
         # Above the box if there is room in the document, else below.
-        py = ty + 8 if by - ty > 16 else by + bh + 8
-        cur_pt = (ox + tx + tw // 2, oy + py)
+        py = oy + ty + 8 if box["y"] - (oy + ty) > 16 else box["y"] + box["h"] + 8
+        cur_pt = (ox + tx + tw // 2, py)
 
     # These assert the behaviour, not the mechanism, which is why they
     # survived the toolkit fix being withdrawn: Notepad gates its own
@@ -564,7 +570,7 @@ def run(dbg, qmp, tmp, shot_dir, res):
     # free if the universal version ever lands.
     res.check("Notepad reports the rects the cursor check needs",
               cur_pt is not None,
-              f"text={text_r} ask-save={box_r}")
+              f"text={text_r} question={box}")
     if cur_pt:
         dbg.warp_cursor(qmp, *cur_pt)
         time.sleep(0.4)
@@ -575,15 +581,14 @@ def run(dbg, qmp, tmp, shot_dir, res):
                   f"{DebugConsole.CURSOR_TEXT})")
 
     def press(i):
-        x, y, w, h = btns[i]
-        dbg.send(f"gui click {ox + x + w // 2} {oy + y + h // 2}")
+        click_rect(dbg, btns[i])
         dbg.settle()
         time.sleep(0.6)
 
     press(2)                                  # Cancel
     res.check("Cancel keeps the window and the text",
               find_window(dbg, SAVE_NAME) is not None
-              or find_window(dbg, "untitled") is not None,
+              or find_window(dbg, "Untitled") is not None,
               "Cancel closed the window anyway")
     res.check("...and dismisses the dialog", not dialog_buttons(dbg),
               "the dialog is still reporting buttons after Cancel")
@@ -622,7 +627,7 @@ def run(dbg, qmp, tmp, shot_dir, res):
     time.sleep(0.8)
     res.check("New on a modified document opens a tab, and does not ask",
               not dialog_buttons(dbg) and tabs() == (n0 + 1, n0), f"tabs {tabs()}, had {n0}")
-    res.check("...titled untitled", find_window(dbg, "untitled") is not None)
+    res.check("...titled untitled", find_window(dbg, "Untitled") is not None)
 
     key(dbg, "0x17")                          # Ctrl-W: the clean new tab
     dbg.settle()
@@ -649,7 +654,7 @@ def run(dbg, qmp, tmp, shot_dir, res):
     deadline = time.time() + SPAWN_TIMEOUT_S
     fresh = False
     while time.time() < deadline and not fresh:
-        fresh = find_window(dbg, "untitled") is not None
+        fresh = find_window(dbg, "Untitled") is not None
         time.sleep(0.3)
     res.check("...and a new tab is untitled", fresh,
               "the title did not go back to `untitled`")
@@ -705,7 +710,7 @@ def run(dbg, qmp, tmp, shot_dir, res):
         dbg.settle()
         time.sleep(0.8)
         res.check("...and cancelling the chooser cancels the close too",
-                  find_window(dbg, "untitled") is not None,
+                  find_window(dbg, "Untitled") is not None,
                   "the editor quit with unsaved text after the chooser was "
                   "cancelled")
 
@@ -728,7 +733,7 @@ def run(dbg, qmp, tmp, shot_dir, res):
     deadline = time.time() + SPAWN_TIMEOUT_S
     gone = False
     while time.time() < deadline:
-        if find_window(dbg, SAVE_NAME) is None and find_window(dbg, "untitled") is None:
+        if find_window(dbg, SAVE_NAME) is None and find_window(dbg, "Untitled") is None:
             gone = True
             break
         time.sleep(0.3)
@@ -751,27 +756,27 @@ def history_and_find_checks(dbg, res):
     """
     dbg.send(f"gui spawn {SPAWN_PATH}")
     deadline = time.time() + SPAWN_TIMEOUT_S
-    while time.time() < deadline and find_window(dbg, "untitled") is None:
+    while time.time() < deadline and find_window(dbg, "Untitled") is None:
         time.sleep(0.3)
 
     def title():
         for w in dbg.json("gui windows --json")["windows"]:
-            if w.get("title", "").lstrip("*") == "untitled":
+            if w.get("title", "") in (np_title("Untitled"), np_title("Untitled", True)):
                 return w["title"]
         return None
 
     type_text(dbg, "alpha beta")
     time.sleep(0.3)
-    res.check("typing marks the new document modified", title() == "*untitled", f"{title()}")
+    res.check("typing marks the new document modified", title() == np_title("Untitled", True), f"{title()}")
     key(dbg, "0x1a")                          # Ctrl-Z: "beta"
     key(dbg, "0x1a")                          # Ctrl-Z: "alpha "
     dbg.settle()
     time.sleep(0.3)
-    res.check("undoing everything typed makes it CLEAN again", title() == "untitled", f"{title()}")
+    res.check("undoing everything typed makes it CLEAN again", title() == np_title("Untitled"), f"{title()}")
     key(dbg, "0x19")                          # Ctrl-Y
     dbg.settle()
     time.sleep(0.3)
-    res.check("redo makes it modified again", title() == "*untitled", f"{title()}")
+    res.check("redo makes it modified again", title() == np_title("Untitled", True), f"{title()}")
 
     key(dbg, "0x01")                          # Ctrl-A, then type over it
     type_text(dbg, "one two one three one")
@@ -790,11 +795,8 @@ def history_and_find_checks(dbg, res):
     dbg.settle()
     time.sleep(0.8)
     btns = dialog_buttons(dbg)
-    win = find_window(dbg, "untitled")
-    if len(btns) == 3 and win:
-        x, y, w, h = btns[1]   # content-relative, like every reported rect
-        c = win["content"]
-        dbg.send(f"gui click {c['x'] + x + w // 2} {c['y'] + y + h // 2}")
+    if len(btns) == 3:
+        click_rect(dbg, btns[1])
 
 
 # --- the Markdown preview ---------------------------------------------
@@ -1089,7 +1091,7 @@ def windows_of(dbg, pid):
 def main_window(dbg, pid):
     """The pid's own top-level window -- never another Notepad's."""
     return next((w for w in windows_of(dbg, pid)
-                 if not w.get("title", "").startswith(("Save As", "Open", "Notepad Options"))), None)
+                 if w.get("title", "").endswith(" - Notepad")), None)
 
 
 def spawn_notepad(dbg, arg=""):
@@ -1113,7 +1115,8 @@ def second_close_checks(dbg, res):
     """A WINDOW close while Notepad is asking something.
 
     A tab's prompt -- THE ONE EXCEPTION to "ignored": two dirty tabs, a
-    file then an untitled one, Ctrl-W on the second, then Alt+F4. It used
+    file then an untitled one, Ctrl-W on the second, then the main window's
+    close (Alt+F4 would reach the question's own window). It used
     to walk the close to the FIRST dirty tab (switch_to() before
     ask_discard()'s guard), so Don't Save threw away the file's tab; then,
     once guarded, the close was dropped. Now the close is held and the
@@ -1144,12 +1147,9 @@ def second_close_checks(dbg, res):
 
 
 def _click_ask(dbg, pid, i):
-    w = main_window(dbg, pid)
     btns = dialog_buttons(dbg)
-    if w and len(btns) == 3:
-        x, y, bw, bh = btns[i]
-        c = w["content"]
-        dbg.send(f"gui click {c['x'] + x + bw // 2} {c['y'] + y + bh // 2}")
+    if main_window(dbg, pid) and len(btns) == 3:
+        click_rect(dbg, btns[i])
 
 
 def two_named_dirty_tabs(dbg, res, pids):
@@ -1163,11 +1163,11 @@ def two_named_dirty_tabs(dbg, res, pids):
     def title():
         w = main_window(dbg, pid)
         return w.get("title", "") if w else ""
-    if not poll(lambda: title() == SECOND_CLOSE_FILE, SPAWN_TIMEOUT_S):
+    if not poll(lambda: title() == np_title(SECOND_CLOSE_FILE), SPAWN_TIMEOUT_S):
         res.check("two named tabs: Notepad opens the file", False, f"title {title()!r}")
         return None, title, False
     type_text(dbg, "x")
-    poll(lambda: title() == "*" + SECOND_CLOSE_FILE, 6)
+    poll(lambda: title() == np_title(SECOND_CLOSE_FILE, True), 6)
     key(dbg, "0x0e")                          # Ctrl-N: tab 2
     poll(lambda: tabs_now(dbg) == (2, 1), 6)
     type_text(dbg, "y")
@@ -1177,9 +1177,9 @@ def two_named_dirty_tabs(dbg, res, pids):
     poll(lambda: any(w.get("title") == "Save As" for w in windows_of(dbg, pid)), 8)
     type_text(dbg, SECOND_CLOSE_B)
     key(dbg, ENTER)
-    poll(lambda: title() == SECOND_CLOSE_B, 8)
+    poll(lambda: title() == np_title(SECOND_CLOSE_B), 8)
     type_text(dbg, "z")                       # and dirty again, so closing it asks
-    ready = poll(lambda: title() == "*" + SECOND_CLOSE_B and tabs_now(dbg) == (2, 1), 6)
+    ready = poll(lambda: title() == np_title(SECOND_CLOSE_B, True) and tabs_now(dbg) == (2, 1), 6)
     return pid, title, bool(ready)
 
 
@@ -1194,7 +1194,9 @@ def held_close_cancelled(dbg, res, pids):
         return
     key(dbg, "0x17")                          # Ctrl-W on tab 2: asks
     poll(lambda: len(dialog_buttons(dbg)) == 3, 6)
-    dbg.send("gui key 0xf794 alt")            # held
+    # The MAIN window's close (its taskbar Close): Alt+F4 now goes to the
+    # question's own window, and closing that is its Cancel.
+    dbg.send(f"gui close {main_window(dbg, pid)['z']}")   # held
     held = poll(lambda: held_closes(dbg) >= 1, 6)
     _click_ask(dbg, pid, 2)                   # Cancel: tab and window close given up
     poll(lambda: not dialog_buttons(dbg), 6)
@@ -1219,9 +1221,9 @@ def minimized_prompt_comes_forward(dbg, res, pids):
     forward, and the window comes back with its prompt in front."""
     pid = spawn_notepad(dbg)
     pids.append(pid)
-    poll(lambda: (main_window(dbg, pid) or {}).get("title") == "untitled", SPAWN_TIMEOUT_S)
+    poll(lambda: (main_window(dbg, pid) or {}).get("title") == np_title("Untitled"), SPAWN_TIMEOUT_S)
     type_text(dbg, "x")
-    poll(lambda: (main_window(dbg, pid) or {}).get("title") == "*untitled", 6)
+    poll(lambda: (main_window(dbg, pid) or {}).get("title") == np_title("Untitled", True), 6)
     main = main_window(dbg, pid)
     b = next((b for b in dbg.json("gui taskbar --json")["buttons"]
               if main and b.get("index") == main["z"]), None)
@@ -1273,13 +1275,15 @@ def second_close_tab(dbg, res, pids):
               f"title {title()!r}, tabs {tabs_now(dbg)}, buttons {btns}")
     if not btns:
         return
-    dbg.send("gui key 0xf794 alt")            # Alt+F4 while that prompt is up
+    # The MAIN window's close while that prompt is up (Alt+F4 would go to
+    # the question's own window, whose close is its Cancel).
+    dbg.send(f"gui close {main_window(dbg, pid)['z']}")
     held = poll(lambda: held_closes(dbg) >= 1, 6)
     res.check("...a window close while it asks is held, not acted on",
               bool(held) and tabs_now(dbg) == (2, 1), f"held {held}, tabs {tabs_now(dbg)}")
     _click_ask(dbg, pid, 1)                   # Don't Save
     nxt = poll(lambda: tabs_now(dbg) == (1, 0) and len(dialog_buttons(dbg)) == 3 and
-               title().lstrip("*") == SECOND_CLOSE_FILE, 6)
+               title() in (np_title(SECOND_CLOSE_FILE), np_title(SECOND_CLOSE_FILE, True)), 6)
     res.check("...Don't Save discards the tab asked about, and the close goes on to the file",
               bool(nxt), f"tabs {tabs_now(dbg)}, title {title()!r}, "
               f"buttons {len(dialog_buttons(dbg))}")
@@ -1302,11 +1306,11 @@ def second_close_chooser(dbg, res, pids):
     def title():
         w = main_window(dbg, pid)
         return w.get("title", "") if w else ""
-    if not poll(lambda: title() == "untitled", SPAWN_TIMEOUT_S):
+    if not poll(lambda: title() == np_title("Untitled"), SPAWN_TIMEOUT_S):
         res.check("chooser close: Notepad opens", False, f"title {title()!r}")
         return
     type_text(dbg, "a")
-    poll(lambda: title() == "*untitled", 6)
+    poll(lambda: title() == np_title("Untitled", True), 6)
     key(dbg, "0x0e")
     poll(lambda: tabs_now(dbg) == (2, 1), 6)
     type_text(dbg, "b")

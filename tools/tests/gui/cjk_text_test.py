@@ -77,6 +77,13 @@ def editor_ink(dbg, qmp, title, tmp):
     return sum(1 for v in raw if v < 128), raw
 
 
+def np_title(path):
+    """Notepad's title for a clean document (ui/uui_document.h): the
+    file's name, then " - Notepad"."""
+    return path.rsplit("/", 1)[-1] + " - Notepad"
+
+
+
 def notepad_kib(dbg):
     """The MEM(K) column of the newest Notepad in `ps`, or None."""
     rows = [ln.split() for ln in dbg.send("sh ps").splitlines() if ln.rstrip().endswith("notepad")]
@@ -86,9 +93,9 @@ def notepad_kib(dbg):
 
 def show(dbg, qmp, path, tmp):
     dbg.send(f"gui spawn /bin/wm/apps/notepad {path}")
-    ink, raw = editor_ink(dbg, qmp, path, tmp)
+    ink, raw = editor_ink(dbg, qmp, np_title(path), tmp)
     kib = notepad_kib(dbg)
-    dbg.close_window(path)
+    dbg.close_window(np_title(path))
     return ink, raw, kib
 
 

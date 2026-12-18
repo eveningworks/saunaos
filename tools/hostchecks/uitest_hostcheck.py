@@ -502,6 +502,31 @@ CONTROLS = [
      "    if (!b->d.error[0]) name_about(b);",
      "",
      ["appcmd"]),
+    # The unsaved marker before the name, as Notepad's "*notes.txt" was: not "notes.txt* - Notepad".
+    ("userland/libs/ui/uui_document.c",
+     '    if (asprintf(&t, "%s%s - %s", uui_document_name(g_active), g_active->dirty ? "*" : "",',
+     '    if (asprintf(&t, "%s%s - %s", g_active->dirty ? "*" : "", uui_document_name(g_active),',
+     ["document"]),
+    # Don't save heard as Cancel: the document is never let go, and the window never closes.
+    ("userland/libs/ui/uui_document.c",
+     "    } else if (code == ANSWER_DISCARD) {",
+     "    } else if (code == -ANSWER_DISCARD) {",
+     ["document"]),
+    # Save carried out but the close stopped after it, as Cancel does.
+    ("userland/libs/ui/uui_document.c",
+     "    if (result == UUI_DOC_DONE) settled(d);\n    else stop();",
+     "    stop();",
+     ["document"]),
+    # A failed save treated as a done one: the close goes on and the window closes over unsaved work.
+    ("userland/libs/ui/uui_document.c",
+     "    if (result == UUI_DOC_DONE) settled(d);\n    else stop();",
+     "    settled(d);",
+     ["document"]),
+    # The window's close asking only about the first unsaved document, then closing.
+    ("userland/libs/ui/uui_document.c",
+     "    if (d->desc->closed) d->desc->closed(d);   // may fini `d`\n    step();",
+     "    if (d->desc->closed) d->desc->closed(d);   // may fini `d`\n    end_walk();\n    if (g_app) uapp_quit(g_app, 0);",
+     ["document"]),
 ]
 
 

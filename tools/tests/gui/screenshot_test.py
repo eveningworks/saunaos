@@ -502,7 +502,7 @@ def overlay_checks(dbg, disk, out, qmp, skip):
 
     # --- 7. Window: the target follows the pointer from window to window
     wins = {x["title"]: x for x in dbg.windows()}
-    calc, note = wins.get("Calculator"), next((v for k, v in wins.items() if "untitled" in k), None)
+    calc, note = wins.get("Calculator"), next((v for k, v in wins.items() if "Untitled" in k), None)
     c = open_overlay(dbg)
     if check("PrtSc a third time", c is not None) and calc and note:
         dbg.send("gui key w")

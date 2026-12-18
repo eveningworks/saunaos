@@ -2309,6 +2309,10 @@ themselves. The one that does not is Open, whose chooser can still be
 cancelled -- and clearing the flag there leaves an edited document
 marked clean, so nothing ever asks about it again.
 
+**Since 2026-12-18 the chain is the toolkit's** (`ui/uui_document.h`,
+shared with Paint and Theme Editor), and the question is a message box
+in a window of its own (docs/design/app-commands-design.md, stage 3).
+
 ## The Start menu is two columns with the search at the foot, and the power actions are not behind a folder
 
 **Partly superseded (2026-10-01)** by "The Start menu is Kickoff's whole

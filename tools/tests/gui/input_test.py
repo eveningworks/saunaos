@@ -49,7 +49,7 @@ def main():
     dbg = DebugConsole(args.sock)
     print("input: sequences the window manager times")
     try:
-        note = dbg.spawn("/bin/wm/apps/notepad", "untitled")
+        note = dbg.spawn("/bin/wm/apps/notepad", "Untitled - Notepad")
         counter = dbg.spawn("/bin/wm/demos/counter", "Counter")
         if not res.check("two windows to switch between", note is not None and counter is not None):
             return res.finish("input_test")

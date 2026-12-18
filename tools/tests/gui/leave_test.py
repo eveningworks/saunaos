@@ -149,7 +149,7 @@ def run(dbg, qmp, tmp):
     lv = leave(dbg)
     apps = {x["title"]: x["gone"] for x in lv.get("apps", [])}
     check("Calculator is reported closed", apps.get("Calculator") is True, str(apps))
-    np_ = next((t for t in apps if "untitled" in t), None)
+    np_ = next((t for t in apps if "Untitled" in t), None)
     check("Notepad, with unsaved text, is reported still open", np_ is not None and apps[np_] is False,
           str(apps))
     check("...offering Cancel and Shut down anyway",
@@ -168,7 +168,7 @@ def run(dbg, qmp, tmp):
     press(dbg, "cancel")
     check("Cancel closes the page", leave(dbg).get("phase") == "closed")
     check("...and Notepad is still there to save from",
-          any("untitled" in w["title"] for w in dbg.windows()))
+          any("Untitled" in w["title"] for w in dbg.windows()))
 
     # --- 5. ...anyway acts (dry) -----------------------------------
     dbg.key("0x1b")   # Notepad's own Cancel on its "save changes?" box
@@ -208,7 +208,7 @@ def run(dbg, qmp, tmp):
         dbg.key("0x1b")
 
     for w in dbg.windows():
-        if "untitled" in w["title"]:
+        if "Untitled" in w["title"]:
             dbg.send(f"sh kill {w.get('client_pid', 0)}")
 
     # --- 7. an app with a MODAL DIALOG open is still asked ------------
@@ -217,7 +217,7 @@ def run(dbg, qmp, tmp):
     # Cancel. Whatever Notepad answers, the page must move on: everything
     # closed (the dry shutdown), or "did not close" and "...anyway".
     deadline = time.time() + 6
-    while time.time() < deadline and any("untitled" in w["title"] for w in dbg.windows()):
+    while time.time() < deadline and any("Untitled" in w["title"] for w in dbg.windows()):
         time.sleep(0.3)
     dbg.open_app("Notepad")
     dbg.settle()
@@ -244,7 +244,7 @@ def run(dbg, qmp, tmp):
     if lv.get("phase") not in (None, "closed"):
         press(dbg, "cancel")
     for w in dbg.windows():
-        if w.get("client_pid") and ("untitled" in w["title"] or "Options" in w["title"]):
+        if w.get("client_pid") and ("Untitled" in w["title"] or "Options" in w["title"]):
             dbg.send(f"sh kill {w['client_pid']}")
 
 

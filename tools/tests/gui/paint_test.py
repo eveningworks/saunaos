@@ -176,9 +176,10 @@ class Screen:
 
     def refresh(self):
         self.dbg.settle()
-        # A changed picture's title gains a "*", and a refresh that did not
-        # find the window would silently keep the old offsets.
-        w = self.dbg.window(self.title) or self.dbg.window("*" + self.title)
+        # A changed picture's title gains a "*" after its name ("Untitled* -
+        # Paint"), and a refresh that did not find the window would silently
+        # keep the old offsets.
+        w = self.dbg.window(self.title) or self.dbg.window(self.title.replace(" - Paint", "* - Paint"))
         pic = layout(self.dbg, "canvas.picture")
         self.ok = bool(w and pic)
         if self.ok:
@@ -1116,7 +1117,7 @@ def check_paste(dbg, qmp, res, tmp):
     # A new 256 x 256 picture (Icon), not saving this one.
     dbg.key("0x0e", mods="ctrl")
     dbg.settle()
-    click("ask.button 1")                        # Don't save
+    dbg.msgbox_answer("Paint", "Don't save")     # the document's question, a box of its own
     click("sizes.card 6")
     click("newdlg.button 1")
     scr.refresh()

@@ -130,7 +130,7 @@ def idle_check(dbg, args):
 def notepad_check(dbg, args):
     try:
         with PmonCapture(dbg, process="notepad") as cap:
-            got = dbg.spawn("/bin/wm/apps/notepad", "untitled")
+            got = dbg.spawn("/bin/wm/apps/notepad", "Untitled - Notepad")
             dbg.settle()
     except PmonError as e:
         check("the Notepad capture ran", False, str(e))

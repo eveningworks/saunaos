@@ -101,7 +101,7 @@ class Glass:
         return self.dbg.json("gui menu --json")
 
     def notepads(self):
-        return [w for w in self.dbg.windows() if w["title"] == "untitled" and not w.get("popup")]
+        return [w for w in self.dbg.windows() if w["title"] == "Untitled - Notepad" and not w.get("popup")]
 
     def drag_to(self, w, x, y):
         self.dbg.send(f"gui drag {w['x'] + 150} {w['y'] + 10} {x + 150} {y + 10}")

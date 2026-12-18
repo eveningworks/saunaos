@@ -482,7 +482,7 @@ def main():
                   f"{again}")
             back = None
             while back is None and time.time() < deadline:
-                back = next((x for x in dbg.windows() if "untitled" in x.get("title", "")), None)
+                back = next((x for x in dbg.windows() if "Untitled" in x.get("title", "")), None)
             check("...whose window is back", back is not None)
             # Out of the way of the notes the next check reads.
             if back:

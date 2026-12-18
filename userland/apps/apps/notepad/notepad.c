@@ -16,6 +16,11 @@
 // THE FILE DIALOG IS THE TOOLKIT'S, IN A WINDOW OF ITS OWN
 // (ui/uui_filedialog.h), shared with Image Viewer and Audio Player.
 //
+// EACH TAB IS A ui/uui_document.h DOCUMENT: the title, Open, Save, Save
+// As, "Save changes to notes.txt?" and the window's close asking about
+// each unsaved tab in turn are the toolkit's. This file says when a tab
+// changed (refresh_tabs()) and reads and writes the bytes.
+//
 // WHAT IS STILL DRAWN BY HAND is the document and its two scrollbars:
 // utext has no widget of its own. Everything else is a routed widget.
 #include <stdint.h>
@@ -31,6 +36,8 @@
 #include "base/urecent.h"
 #include "base/uopen.h"
 #include "ui/uui_filedialog.h"
+#include "ui/uui_document.h"
+#include "ui/uui_msgbox.h"
 #include "ui/uui_markdown.h"
 #include "ui/uui_toolbar.h"
 #include "ui/uui_tabs.h"
@@ -124,7 +131,7 @@ struct doc {
     struct uui_undo undo;
     unsigned char *undo_mem;   // NULL when it could not be had: see doc_dirty()
     unsigned saved_rev;        // the fallback's clean point
-    char *path;                // owned, never NULL; "" until saved or opened
+    struct uui_document ud;    // its name, title and questions; ud.user is this doc
     char label[40];            // the tab's text
     int preview;               // the Markdown pane is open beside it
     int crlf;                  // the file came with CRLF line endings
@@ -137,6 +144,8 @@ static int g_ndocs, g_docs_cap;
 static int g_cur;
 
 static struct doc *cur(void) { return g_docs[g_cur]; }
+// "" until saved or opened, never NULL.
+static const char *dpath(const struct doc *d) { return uui_document_path(&d->ud); }
 #define T (&cur()->text)
 
 // DIRTY IS A POSITION IN THE HISTORY (ui/uui_undo.h): undoing back to
@@ -315,33 +324,22 @@ static const struct uui_toolbar_item tb_items[] = {
     { "tb-gear",    "Options",            CMD_OPTIONS,  0, 0,          0,        UTHEME_ACT_VIEW },
 };
 
-// --- the file chooser and the unsaved-changes dialog ------------------
+// --- the file chooser and the close-several-tabs question -------------
 
 // ~20 KB, so file-scope and never a local -- the ring-3 frame budget is
-// 2 KiB.
+// 2 KiB. The documents' (ui/uui_document.h), which opens it.
 static struct uui_filedialog g_fd;
-static int g_dlg_saving;
 
-// EVERY ACTION THAT WOULD THROW A DOCUMENT AWAY ASKS THROUGH ONE PLACE:
-// closing a tab and closing the window. Save / Don't Save / Cancel is
-// what Notepad, gedit and Kate all put up. The answer arrives frames
-// later, so the action is PARKED; `g_after_save` says the chooser is
-// finishing a Save that an ask started.
+// A window of the app's own over this one, taking the input: the chooser
+// or the documents' question.
+static int modal_up(void) { return uui_filedialog_is_open(&g_fd) || uui_msgbox_is_open(); }
+
+// "Close all N tabs?", in the window. The unsaved-changes question is
+// the documents' own box.
 static struct uui_dialog g_ask;
 
-enum { ASK_SAVE = 1, ASK_DISCARD, ASK_CANCEL, ASK_CLOSE_ALL };
-enum { PEND_NONE = 0, PEND_CLOSE, PEND_CLOSE_TAB };
-static int g_pending;
-static int g_session_on_answer;   // a held window close: write the session on the answer (on_close_cb)
+enum { ASK_CANCEL = 1, ASK_CLOSE_ALL };
 static void session_save(void);
-// The pending close is GIVEN UP (Cancel, a failed or cancelled save): a
-// held window close goes with it, or a later close would write the
-// session after removing a tab.
-static void abandon_pending(void) {
-    g_pending = PEND_NONE;
-    g_session_on_answer = 0;
-}
-static int g_after_save;
 static char g_ask_line[96];
 static const char *g_ask_rows[1];
 
@@ -371,23 +369,13 @@ static struct uui_item *item_by_id(struct uui_item *items, int n, int id) {
 
 static void set_status(const char *s) { strlcpy(g_status, s, sizeof g_status); }
 
-// A copy of `path` for the document to take, made BEFORE the load or the
-// write it names: a document that showed one file's text under another's
-// path would save over the wrong file. `*own` stays NULL when `path` IS
-// d->path. 0 (and the status says so) when there is no memory.
-static int doc_path_copy(const struct doc *d, const char *path, char **own) {
-    *own = NULL;
-    if (path == d->path) return 1;
-    *own = strdup(path);
-    if (*own) return 1;
+// The document is `path` from here on. Out of memory leaves it UNNAMED,
+// never under the previous file's name: Save then asks where, rather
+// than writing one file's text over another.
+static void doc_name_as(struct doc *d, const char *path) {
+    if (uui_document_set_path(&d->ud, path)) return;
+    uui_document_set_path(&d->ud, NULL);
     set_status("out of memory");
-    return 0;
-}
-
-static void doc_take_path(struct doc *d, char *own) {
-    if (!own) return;
-    free(d->path);
-    d->path = own;
 }
 
 // **.md OPENS WITH ITS PREVIEW, every other extension as text** -- and
@@ -397,19 +385,6 @@ static int looks_like_markdown(const char *path) {
     return n > 3 && path[n - 3] == '.' &&
            (path[n - 2] == 'm' || path[n - 2] == 'M') &&
            (path[n - 1] == 'd' || path[n - 1] == 'D');
-}
-
-// The title is the path with a dirty marker, and is sent only when it
-// changed -- not a TWP message per keystroke saying the same thing.
-static char g_shown_title[WIN_TEXT_MAX];
-
-static void set_title(struct uapp *a) {
-    char t[WIN_TEXT_MAX];
-    struct doc *d = cur();
-    snprintf(t, sizeof t, "%s%s", doc_dirty(d) ? "*" : "", d->path[0] ? d->path : "untitled");
-    if (strcmp(t, g_shown_title) == 0) return;
-    strlcpy(g_shown_title, t, sizeof g_shown_title);
-    uapp_set_title(a, t);
 }
 
 // Most-recent-first, deduplicated, capped; on every open and save.
@@ -470,6 +445,8 @@ static int preview_for(const char *path) {
     return path && looks_like_markdown(path);
 }
 
+static const struct uui_document_desc g_doc_desc;   // below, with its callbacks
+
 static struct doc *doc_new(void) {
     if (!UGROW(g_docs, g_docs_cap, g_ndocs + 1) ||
         !UGROW(g_tablist, g_tablist_cap, g_ndocs + 1)) {
@@ -480,13 +457,12 @@ static struct doc *doc_new(void) {
     g_tabs.tabs = g_tablist;
     struct doc *d = (struct doc *)calloc(1, sizeof *d);
     if (!d) { set_status("out of memory"); return NULL; }
-    d->path = strdup("");
-    if (!d->path || !doc_reserve(d, 0)) {
-        free(d->path);
+    if (!doc_reserve(d, 0)) {
         free(d);
         set_status("out of memory");
         return NULL;
     }
+    uui_document_init(&d->ud, &g_doc_desc, d);
     utext_init_buf(&d->text, d->buf, d->cap);
     d->text.animate = 1;   // Toykit redraws per frame while a scroll glides
     d->text.gutter = g_linenums;
@@ -505,14 +481,14 @@ static struct doc *doc_new(void) {
 static void doc_free(struct doc *d) {
     free(d->buf);
     free(d->undo_mem);
-    free(d->path);
+    uui_document_fini(&d->ud);
     free(d);
 }
 
 // An empty, unnamed, untouched document: what Open replaces rather than
 // opening a tab beside -- Windows 11 Notepad's rule.
 static int doc_pristine(const struct doc *d) {
-    return !d->path[0] && d->text.count == 0 && !doc_dirty(d);
+    return !dpath(d)[0] && d->text.count == 0 && !doc_dirty(d);
 }
 
 // The tab active before this one: closing a tab goes back to it, as
@@ -556,10 +532,12 @@ static void doc_remove(int i) {
 static void refresh_tabs(void) {
     for (int i = 0; i < g_ndocs; i++) {
         struct doc *d = g_docs[i];
-        strlcpy(d->label, d->path[0] ? k_path_basename(d->path) : "untitled", sizeof d->label);
+        // The toolkit's word for it, as the title's: "Untitled".
+        strlcpy(d->label, uui_document_name(&d->ud), sizeof d->label);
         g_tablist[i].label = d->label;
         g_tablist[i].closable = 1;
         g_tablist[i].modified = doc_dirty(d);
+        uui_document_set_dirty(&d->ud, g_tablist[i].modified);
     }
     g_tabs.count = g_ndocs;
     g_tabs.selected = g_cur;
@@ -578,8 +556,6 @@ static int load_into(struct uapp *a, struct doc *d, const char *path) {
         return 0;
     }
     if (!doc_reserve(d, (int)st.size)) { set_status("out of memory"); return 0; }
-    char *own;
-    if (!doc_path_copy(d, path, &own)) return 0;
 
     uapp_busy_begin(a);   // a whole file with the event loop stopped (ui/uapp.h)
     utext_clear(&d->text);
@@ -587,7 +563,7 @@ static int load_into(struct uapp *a, struct doc *d, const char *path) {
     enum ufile_result r = ufile_read_into(path, d->buf, (size_t)d->cap, &got);
     uapp_busy_end(a);
 
-    if (r != UFILE_OK && r != UFILE_SHORT) { free(own); set_status("open failed"); return 0; }
+    if (r != UFILE_OK && r != UFILE_SHORT) { set_status("open failed"); return 0; }
     d->text.count = (int)got;
     d->text.rev++;   // the bytes arrived behind utext's back; see utext.h
     uui_undo_reset(&d->undo);   // a load, not an edit
@@ -601,9 +577,9 @@ static int load_into(struct uapp *a, struct doc *d, const char *path) {
     utext_sel_clear(&d->text);
     utext_scroll_top(&d->text);   // 0 is the BOTTOM (utext.h)
     d->preview = preview_for(path);
-    doc_take_path(d, own);
+    doc_name_as(d, path);
     doc_mark_clean(d);
-    recent_push(d->path);
+    recent_push(path);
     return 1;
 }
 
@@ -611,7 +587,7 @@ static int load_into(struct uapp *a, struct doc *d, const char *path) {
 // anything else opens a tab beside it.
 static int open_path(struct uapp *a, const char *path) {
     for (int i = 0; i < g_ndocs; i++)
-        if (strcmp(g_docs[i]->path, path) == 0) { switch_to(i); set_status("already open"); return 1; }
+        if (strcmp(dpath(g_docs[i]), path) == 0) { switch_to(i); set_status("already open"); return 1; }
     if (doc_pristine(cur())) return load_into(a, cur(), path);
     if (!doc_new()) return 0;
     int at = g_ndocs - 1;
@@ -680,28 +656,30 @@ static int write_doc(int fd, const struct doc *d) {
     return n == 0 || sys_write(fd, out, (size_t)n) >= 0;
 }
 
-static int save_file(struct uapp *a, struct doc *d, const char *path) {
-    char *own;
-    if (!doc_path_copy(d, path, &own)) return 0;
+// The document's save (ui/uui_document.h): the toolkit names it `path`
+// and says a failure in its message box.
+static int save_file(struct uui_document *ud, const char *path) {
+    struct doc *d = (struct doc *)ud->user;
     tidy_for_save(d);
     int fd = sys_open(path, SYS_O_WRITE | SYS_O_CREAT | SYS_O_TRUNC);
-    if (fd < 0) { free(own); set_status("save failed"); return 0; }
-    uapp_busy_begin(a);
-    if (!write_doc(fd, d)) {
-        sys_close(fd);
-        uapp_busy_end(a);
-        free(own);
-        set_status("write failed");
-        return 0;
+    if (fd < 0) {
+        set_status("save failed");
+        uui_document_set_error(ud, "it could not be opened for writing");
+        return UUI_DOC_FAILED;
     }
+    uapp_busy_begin(g_app);
+    int ok = write_doc(fd, d);
     sys_close(fd);
-    uapp_busy_end(a);
-
-    doc_take_path(d, own);
+    uapp_busy_end(g_app);
+    if (!ok) {
+        set_status("write failed");
+        uui_document_set_error(ud, "writing it failed");
+        return UUI_DOC_FAILED;
+    }
     doc_mark_clean(d);
-    recent_push(d->path);
+    recent_push(path);
     set_status("saved");
-    return 1;
+    return UUI_DOC_DONE;
 }
 
 // --- layout -----------------------------------------------------------
@@ -941,7 +919,7 @@ static void update_indicators(void) {
     char n[16];
     group(n, sizeof n, T->count);
     snprintf(g_chars, sizeof g_chars, "%s character%s", n, T->count == 1 ? "" : "s");
-    strlcpy(g_kind, cur()->path[0] && looks_like_markdown(cur()->path) ? "Markdown" : "Plain text",
+    strlcpy(g_kind, dpath(cur())[0] && looks_like_markdown(dpath(cur())) ? "Markdown" : "Plain text",
             sizeof g_kind);
     strlcpy(g_eol, cur()->crlf ? "Windows (CRLF)" : "Unix (LF)", sizeof g_eol);
     status_panes();
@@ -1223,7 +1201,7 @@ static void draw_document(struct ugfx_surface *s, int focused) {
     text_rect_for(s->w, s->h, &tx, &ty, &tw, &th);
     // The caret shows only with keyboard focus and nothing over the
     // text taking the keys: a modal, an open menu, the find field.
-    int caret = focused && !uui_filedialog_is_open(&g_fd) &&
+    int caret = focused && !modal_up() &&
                 !uui_menubar_is_open(&g_menu) && !uui_menubar_is_open(&g_ctx) &&
                 !(g_find_open && g_find.field.active);
     utext_draw(T, s, tx, ty, tw, th, UTHEME_TEXT, UTHEME_WHITE, UTHEME_SELECTION, caret);
@@ -1301,32 +1279,9 @@ static void reveal_cursor(void) {
     ugfx_set_font(was_doc);
 }
 
-// --- the file chooser -------------------------------------------------
+// --- the documents' callbacks (ui/uui_document.h) -------------------
 
-static void run_pending(struct uapp *a);
 static void open_requested(struct uapp *a, const char *path);
-
-static void dlg_done(void *ctx, const char *path) {
-    struct uapp *a = (struct uapp *)ctx;
-    int after = g_after_save;
-    g_after_save = 0;
-    if (!path) {
-        // A cancelled chooser cancels the CLOSE too: quitting here is
-        // what the ask was put up to prevent.
-        if (after) abandon_pending();
-        set_status("cancelled");
-        uapp_redraw(a);
-        return;
-    }
-    if (g_dlg_saving) {
-        int ok = save_file(a, cur(), path);
-        if (after && ok) run_pending(a);
-        else if (after) abandon_pending();   // the reason is in the status bar
-    } else {
-        open_requested(a, path);
-    }
-    uapp_redraw(a);
-}
 
 // WHAT AN EDITOR CALLS A TEXT FILE is a convention about the NAME, not a
 // probe: any file at all opens in an editor, and "All files" is beside it.
@@ -1340,89 +1295,66 @@ static int keep_text(void *ctx, const char *dir, const struct ulist_entry *e) {
     return dot && uopen_ext_matches(TEXT_EXTS, dot);
 }
 
-// 1 if the chooser is up.
-static int file_dialog(int saving) {
-    if (uui_filedialog_is_open(&g_fd)) return 0;
-    g_dlg_saving = saving;
-    uui_menubar_close(&g_menu);   // a modal owns the input
-
-    struct doc *d = cur();
-    // An untitled document's is NULL -- the dialog's own default, $HOME.
-    char *dir = d->path[0] ? upath_dirname(d->path) : NULL;
-
+static void doc_dialog(struct uui_document *ud, int saving, struct uui_filedialog_opts *o) {
+    (void)ud; (void)saving;
     static const struct uui_filedialog_filter types[] = {
         { "Text files", keep_text, 0, 0 },
         UUI_FILEDIALOG_ALL_FILES,
     };
-    struct uui_filedialog_opts o = {
-        .mode = saving ? UUI_FILEDIALOG_SAVE : UUI_FILEDIALOG_OPEN,
-        .title = saving ? "Save As" : "Open",
-        .start_dir = dir,
-        .initial_name = (saving && d->path[0]) ? k_path_basename(d->path) : "",
-        .filters = types,
-        .filter_count = (int)(sizeof types / sizeof types[0]),
-    };
-    int ok = uui_filedialog_open(g_app, &g_fd, &o, dlg_done, g_app) != NULL;
-    free(dir);   // the dialog keeps its own copy
-    if (!ok) set_status("cannot open the chooser");
-    return ok;
+    o->filters = types;
+    o->filter_count = (int)(sizeof types / sizeof types[0]);
+    uui_menubar_close(&g_menu);   // a modal owns the input
 }
+
+// Open ADDS a tab (or reuses a pristine one, or opens a window).
+static int doc_load(struct uui_document *ud, const char *path) {
+    (void)ud;
+    open_requested(g_app, path);
+    return 1;
+}
+
+static int doc_index(const struct uui_document *ud) {
+    for (int i = 0; i < g_ndocs; i++) if (&g_docs[i]->ud == ud) return i;
+    return -1;
+}
+
+// Asked about: shown first, with nothing of the window's own open over it.
+static void doc_show(struct uui_document *ud) {
+    switch_to(doc_index(ud));
+    uui_menubar_close(&g_menu);
+    uui_menubar_close(&g_ctx);
+    if (g_app) {
+        // HERE as well as in on_motion: Alt+F4 and the X move no pointer, so
+        // a gate that ran only on motion would leave the I-beam showing.
+        uapp_set_cursor(g_app, WIN_CURSOR_DEFAULT);
+        uapp_redraw(g_app);
+    }
+}
+
+// Saved or discarded by a close: the tab goes.
+static void doc_closed(struct uui_document *ud) {
+    doc_remove(doc_index(ud));
+    if (g_app) uapp_redraw(g_app);
+}
+
+static const struct uui_document_desc g_doc_desc = {
+    .app_name = "Notepad",
+    .chooser = &g_fd,
+    .save = save_file,
+    .load = doc_load,
+    .dialog = doc_dialog,
+    .show = doc_show,
+    .closed = doc_closed,
+};
 
 // --- closing: tabs and the window -------------------------------------
 
-static void ask_discard(struct uapp *a, int pending) {
-    if (uui_dialog_is_open(&g_ask)) return;   // already asking; that answer decides
-    g_pending = pending;
-    static const struct uui_dialog_button btns[] = {
-        { "Save", ASK_SAVE, 0 }, { "Don't Save", ASK_DISCARD, 0 }, { "Cancel", ASK_CANCEL, 0 },
-    };
-    snprintf(g_ask_line, sizeof g_ask_line, "Save changes to %s?",
-             cur()->path[0] ? k_path_basename(cur()->path) : "this document");
-    g_ask_rows[0] = g_ask_line;
-    uui_menubar_close(&g_menu);   // a modal owns the input
-    uui_menubar_close(&g_ctx);
-    uui_dialog_set_bounds(&g_ask, 0, 0, uapp_width(a), uapp_height(a));
-    uui_dialog_open(&g_ask, "Unsaved changes", g_ask_rows, 1, btns, 3, 0, ASK_CANCEL);
-    // HERE as well as in on_motion: Alt+F4 and the X move no pointer, so
-    // a gate that ran only on motion would leave the I-beam showing.
-    uapp_set_cursor(a, WIN_CURSOR_DEFAULT);
-    uapp_redraw(a);
-}
-
-// CLOSING THE WINDOW ASKS FOR EACH UNSAVED TAB IN TURN, showing it, and
-// quits once none is left -- Kate's and Windows 11 Notepad's order.
-static void close_all_step(struct uapp *a) {
-    for (int i = 0; i < g_ndocs; i++) {
-        if (!doc_dirty(g_docs[i])) continue;
-        switch_to(i);
-        ask_discard(a, PEND_CLOSE);
-        return;
-    }
-    uapp_quit(a, 0);
-}
-
 static void close_tab(struct uapp *a, int i) {
+    (void)a;
     if (i < 0 || i >= g_ndocs) return;
     switch_to(i);
-    if (!doc_dirty(cur())) { doc_remove(i); return; }
-    ask_discard(a, PEND_CLOSE_TAB);
-}
-
-// The asked-about document is safe to throw away: saved or discarded.
-static void run_pending(struct uapp *a) {
-    int what = g_pending;
-    g_pending = PEND_NONE;
-    switch (what) {
-    case PEND_CLOSE:
-        doc_remove(g_cur);   // a quit is coming; this keeps the walk short
-        if (g_session_on_answer) { g_session_on_answer = 0; session_save(); }
-        close_all_step(a);
-        break;
-    case PEND_CLOSE_TAB:
-        doc_remove(g_cur);
-        break;
-    default: break;
-    }
+    refresh_tabs();   // the dirty flags, as of now
+    uui_document_close(&cur()->ud);
 }
 
 // --- commands ---------------------------------------------------------
@@ -1514,9 +1446,11 @@ static void session_save(void) {
     int fd = paths_create(NOTEPAD_SESSION);
     if (fd < 0) return;
     for (int i = 0; i < g_ndocs; i++)
-        if (g_docs[i]->path[0]) paths_line(fd, g_docs[i]->path);
+        if (dpath(g_docs[i])[0]) paths_line(fd, dpath(g_docs[i]));
     sys_close(fd);
 }
+
+static void session_written(void *ctx) { (void)ctx; session_save(); }
 
 static int session_take(const char *path, void *ctx) {
     open_path((struct uapp *)ctx, path);
@@ -1532,7 +1466,7 @@ static void session_restore(struct uapp *a) {
 // this window holds nothing yet, which Open fills either way.
 static void open_requested(struct uapp *a, const char *path) {
     int already = 0;
-    for (int i = 0; i < g_ndocs; i++) if (strcmp(g_docs[i]->path, path) == 0) already = 1;
+    for (int i = 0; i < g_ndocs; i++) if (strcmp(dpath(g_docs[i]), path) == 0) already = 1;
     if (g_conf.open_window && !already && !doc_pristine(cur())) {
         recent_push(path);
         uapp_spawn(a, "/bin/wm/apps/notepad", path);
@@ -1551,7 +1485,7 @@ static void on_prefs_commit(const struct np_conf *next) {
         doc_apply_conf(d);
         if (g_conf.wrap != was.wrap)
             utext_set_wrap(&d->text, g_conf.wrap ? UTEXT_WRAP_WORD : UTEXT_WRAP_OFF);
-        if (g_conf.preview != was.preview) d->preview = preview_for(d->path[0] ? d->path : 0);
+        if (g_conf.preview != was.preview) d->preview = preview_for(dpath(d)[0] ? dpath(d) : 0);
     }
     if (g_conf.preview_below != was.preview_below) g_split.horizontal = !g_conf.preview_below;
     recent_trim(g_conf.recent_max);
@@ -1586,11 +1520,7 @@ static int must_confirm_close(void) {
     return g_conf.confirm_close && g_ndocs > 1 && !g_close_ok && !any_dirty();
 }
 
-static void begin_close(struct uapp *a) {
-    session_save();
-    if (must_confirm_close()) { ask_close_all(a); return; }
-    close_all_step(a);
-}
+static int on_close_cb(struct uapp *a);
 
 static void do_command(struct uapp *a, int code) {
     // An ACTION is an event a test waits for exactly once, so it is
@@ -1617,17 +1547,18 @@ static void do_command(struct uapp *a, int code) {
         np_prefs_open(a, &g_conf, on_prefs_commit, recent_clear);
         break;
     case CMD_OPEN:
-        file_dialog(0);
+        uui_document_open(&cur()->ud);
         break;
     case CMD_SAVE:
-        if (cur()->path[0]) save_file(a, cur(), cur()->path);
-        else file_dialog(1);
+        refresh_tabs();   // the dirty flags, as of now
+        uui_document_save(&cur()->ud);
         break;
     case CMD_SAVE_AS:
-        file_dialog(1);
+        refresh_tabs();
+        uui_document_save_as(&cur()->ud);
         break;
     case CMD_EXIT:
-        begin_close(a);
+        if (on_close_cb(a)) uapp_quit(a, 0);   // the window's close, as Alt+F4's
         break;
     case CMD_CLOSE_TAB:
         close_tab(a, g_cur);
@@ -1805,7 +1736,7 @@ static void on_draw(struct uapp *a, struct uapp_draw *d) {
     if (g_menu_shown && g_menu.depth == 0) g_menu_shown = 0;
     struct ugfx_surface *s = uapp_surface(d);
     refresh_tabs();
-    set_title(a);
+    uui_document_show(NULL, &cur()->ud);   // the title follows the active tab
     layout_chrome(s->w, s->h);
     if (g_show_status) update_indicators();
     if (g_find_open && (g_find_rev != T->rev || g_find_doc != g_cur)) find_run(0);
@@ -1846,28 +1777,9 @@ static void on_widget(struct uapp *a, int id, int reason) {
         // the dialog parks its code on the release.
         int code = uui_dialog_take_code(&g_ask);
         if (code < 0) break;
-        switch (code) {
-        case ASK_DISCARD:
-            run_pending(a);
-            break;
-        case ASK_SAVE:
-            if (!cur()->path[0]) {
-                // A chooser that never came up must not leave the close
-                // armed for whichever Save As finishes next.
-                g_after_save = file_dialog(1);
-                if (!g_after_save) abandon_pending();
-            }
-            else if (save_file(a, cur(), cur()->path)) run_pending(a);
-            else abandon_pending();   // the failure is in the status bar
-            break;
-        case ASK_CLOSE_ALL:
+        if (code == ASK_CLOSE_ALL) {
             g_close_ok = 1;
-            close_all_step(a);
-            break;
-        case ASK_CANCEL:
-        default:
-            abandon_pending();
-            break;
+            if (uui_document_close_all(a)) uapp_quit(a, 0);
         }
         break;
     }
@@ -2018,7 +1930,7 @@ static int in_editor(struct uapp *a, int x, int y) {
 
 static void on_press(struct uapp *a, int x, int y, unsigned buttons) {
     if (g_press_taken) { g_press_taken = 0; return; }
-    if (uui_filedialog_is_open(&g_fd)) return;   // the modal keeps it
+    if (modal_up()) return;   // the modal keeps it
     if (!in_editor(a, x, y)) return;
 
     if (buttons & 0x2) {
@@ -2065,7 +1977,7 @@ static void on_motion(struct uapp *a, int x, int y, unsigned buttons) {
     // it is a state. Not under a modal (the toolkit walks through an
     // overlay, docs/roadmap/bugs.md), and not over the splitter, whose own
     // resize cursor the toolkit names.
-    if (!uui_filedialog_is_open(&g_fd) && in_editor(a, x, y)) {
+    if (!modal_up() && in_editor(a, x, y)) {
         int over_text = x >= tx && x < tx + tw && y >= ty && y < ty + th &&
                         !uui_menubar_is_open(&g_menu) &&
                         !uui_dialog_is_open(&g_ask) &&
@@ -2122,7 +2034,7 @@ static void on_release(struct uapp *a, int x, int y, unsigned buttons) {
     g_hbar_drag = 0;
     if (g_ctx_armed) {
         g_ctx_armed = 0;
-        if (!uui_filedialog_is_open(&g_fd))
+        if (!modal_up())
             uui_menubar_open_at(&g_ctx, ctx_items,
                                  (int)(sizeof ctx_items / sizeof ctx_items[0]),
                                  g_ctx_x, g_ctx_y);
@@ -2178,35 +2090,27 @@ static void on_open_cb(struct uapp *a) {
     // AFTER the widgets exist: opening writes the status and the title.
     if (g_conf.reopen) session_restore(a);
     if (g_arg_path) open_path(a, g_arg_path);
-    set_title(a);
+    uui_document_set_closing(session_written, NULL);
+    uui_document_show(a, &cur()->ud);
 }
 
-// The X, Alt+F4 and the window menu. Refusing is not returning 1 -- the
-// asks answer frames later and quit through run_pending().
+// The X, Alt+F4, the window menu and File > Exit. The questions are the
+// documents' (ui/uui_document.h), which quit once each unsaved tab is
+// answered. A close while a question is up is refused -- under a TAB's
+// close it becomes the window's, the answer going on to the other tabs.
 //
-// **A CLOSE WHILE A QUESTION IS UP IS IGNORED** (uapp_desc.on_close):
-// close_all_step() would switch_to() the first dirty tab under the open
-// prompt or chooser, and its answer would then discard or save THAT tab.
-// THE ONE EXCEPTION: under a TAB's close (its prompt, or the Save As
-// that prompt opened) the close becomes the window's, so the answer goes
-// on into close_all_step() -- and the session is written THEN, by
-// run_pending(), once that tab is gone: written now, a tab the user just
-// chose to close would reopen next time.
+// THE SESSION IS WRITTEN AS THE CLOSE BEGINS, before the answers remove
+// tabs (session_written(), the documents' closing hook) -- and under a
+// tab's close, once that tab is gone: written earlier, a tab the user
+// just chose to close would reopen next time.
 static int on_close_cb(struct uapp *a) {
+    refresh_tabs();   // the dirty flags, as of now
     if (uapp_question_open(a)) {
-        if (g_pending == PEND_CLOSE_TAB) {
-            g_pending = PEND_CLOSE;
-            g_session_on_answer = 1;
-        }
-        ulogf("notepad: close while asking -- pending %d\n", g_pending);
-        return 0;
+        ulogf("notepad: close while asking -- document %d\n", uui_document_busy());
+        return uui_document_close_all(a);
     }
-    g_session_on_answer = 0;   // written here, for every tab
-    session_save();
-    if (must_confirm_close()) { ask_close_all(a); return 0; }
-    if (!any_dirty()) return 1;
-    close_all_step(a);
-    return 0;
+    if (must_confirm_close()) { session_save(); ask_close_all(a); return 0; }
+    return uui_document_close_all(a);
 }
 
 // SIZED FROM THE FONT: seventy columns of the document's face and
@@ -2236,7 +2140,7 @@ int main(int argc, char **argv) {
     uui_statusbar_init(&g_statusbar);
 
     struct uapp_desc desc = {
-        .title        = "untitled",
+        .title        = "Untitled - Notepad",
         .app_id       = "notepad",
         .on_size      = default_size,
         .x            = 180,

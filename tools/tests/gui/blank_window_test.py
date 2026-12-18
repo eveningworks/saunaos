@@ -135,7 +135,7 @@ def run(dbg, qmp, tmp, res):
 
         # A launcher spawns a process, so the window may take a moment --
         # and its TITLE may not be the app's name (Notepad opens
-        # "untitled"), which is why this waits for any window rather than
+        # "Untitled"), which is why this waits for any window rather than
         # a named one.
         deadline = time.time() + OPEN_TIMEOUT_S
         win = None

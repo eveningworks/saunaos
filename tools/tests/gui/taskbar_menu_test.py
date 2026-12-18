@@ -120,7 +120,7 @@ def close_window(dbg, w):
 
 def run(dbg, res):
     dbg.send("gui spawn /bin/wm/apps/notepad")
-    note = wait_window(dbg, "untitled")
+    note = wait_window(dbg, "Untitled - Notepad")
     res.check("a window to give the taskbar a button", note is not None)
     tb = dbg.taskbar()
 

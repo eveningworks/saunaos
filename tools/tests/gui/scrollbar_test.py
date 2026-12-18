@@ -160,8 +160,7 @@ def thumb_width(im, bar, thumb_y):
 def find_notepad(dbg):
     raw = dbg.json("gui windows --json")
     for w in raw.get("windows", []):
-        t = w.get("title", "").lstrip("*")
-        if t.rsplit("/", 1)[-1] in ("untitled", "notepad"):
+        if w.get("title", "").endswith(" - Notepad"):
             return w
     return None
 

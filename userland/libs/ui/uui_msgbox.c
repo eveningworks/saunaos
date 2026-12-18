@@ -28,11 +28,10 @@ struct mb_button {
     struct uui_button b;
 };
 static struct mb_button *g_b;
-static struct uui_item *g_foot_items;          // the spacer, then each button
+static struct uui_item *g_foot_items;          // each button, the row CENTRED (docs/gui-guidelines.md)
 static struct uui_focusable *g_focusables;
 
 static struct uui_para g_para;
-static struct uui_label g_spacer;
 static struct uui_item g_body_items[2], g_root_items[2];
 static struct uui_layout g_body_l, g_foot_l, g_root_l;
 static struct uui_focus g_focus;
@@ -195,8 +194,6 @@ static void build(void) {
     g_body_l = (struct uui_layout){ .dir = UUI_ROW, .items = g_body_items, .count = nb, .gap = ugfx_px(14) };
 
     int nf = 0, first_focus = 0;
-    uui_label_init(&g_spacer, "");
-    g_foot_items[nf++] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_spacer, .flags = UUI_FILL_W };
     for (int i = 0; i < g_count; i++) {
         struct uui_button *b = &g_b[i].b;
         uui_button_init(b, 0, 0, 0, 0, g_b[i].label, UUI_COLOR_UNSET, UUI_COLOR_UNSET, ID_BUTTON + i);
@@ -210,7 +207,10 @@ static void build(void) {
     g_foot_l = (struct uui_layout){ .dir = UUI_ROW, .items = g_foot_items, .count = nf, .gap = ugfx_px(8) };
 
     g_root_items[0] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_body_l, .flags = UUI_FILL_W | UUI_FILL_H };
-    g_root_items[1] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_foot_l, .flags = UUI_FILL_W };
+    // CENTRED, NO SPACER: a spacer-pushed row came out 29 px from the left
+    // edge and 7 from the right (docs/gui-guidelines.md, "A DIALOG'S
+    // BUTTON ROW IS CENTRED").
+    g_root_items[1] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_foot_l, .flags = UUI_CENTER };
     // A root layout has no "none" margin (<= 0 is the default), so the two
     // bands are one margin round everything and a gap of two between --
     // w_draw() splits the gap.
@@ -222,7 +222,21 @@ static void build(void) {
 
 int uui_msgbox_is_open(void) { return g_win != 0; }
 
+static uui_msgbox_answer_fn g_answer_fn;
+static void *g_answer_ctx;
+
+void uui_msgbox_answer_with(uui_msgbox_answer_fn fn, void *ctx) {
+    g_answer_fn = fn;
+    g_answer_ctx = ctx;
+}
+
 int uui_msgbox_open(struct uapp *a, const struct uui_msgbox *m, uui_msgbox_fn done, void *ctx) {
+    if (g_answer_fn && m) {
+        int code = g_answer_fn(g_answer_ctx, m);
+        ulogf("msgbox: '%s' answered %d by the test\n", m->title ? m->title : "", code);
+        if (done) done(ctx, code);
+        return 1;
+    }
     if (g_win || !a) return 0;
     if (!take(m)) {
         finish(UUI_MSGBOX_CLOSED);   // frees what take() got; `done` is not set yet

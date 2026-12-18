@@ -392,13 +392,15 @@ struct uapp_desc {
     // all, the Leave page), and a single close has already brought a
     // WM-visible modal forward. Start with `if (uapp_question_open(a)) return 0;`
     // -- the answer already showing decides. ONE DELIBERATE EXCEPTION:
-    // Notepad turns a close under a TAB's prompt into the window's, so
-    // that answer carries the close on. Without an on_close the close is
+    // ui/uui_document.h turns a close under ONE document's question (a
+    // Notepad tab's) into the window's, so that answer carries the close
+    // on. A document app's on_close is uui_document_close_all(). Without an on_close the close is
     // ACCEPTED -- unless a uui_dialog is open IN the window, which uapp
-    // refuses for it; a separate chooser window guards no data. A refused
-    // close with a question open in the window asks the compositor to
-    // bring the window forward (WIN_REQ_ACTIVATE_OWN) -- granted only for
-    // a single close, so a batch still raises nothing.
+    // refuses for it; a separate chooser window guards no data. A close
+    // on_close refused with a question open -- in the window, or a window
+    // of its own (ui/uui_document.h's) -- asks the compositor to bring the
+    // window forward (WIN_REQ_ACTIVATE_OWN) -- granted only for a single
+    // close, so a batch still raises nothing.
     int (*on_close)(struct uapp *a);
 
     // Called on a cadence; repaints if it returns 1. The loop BLOCKS

@@ -43,6 +43,32 @@ compile of the GUI tool -- seconds, where a scratch tree's `make` would
 cost a minute. Both variants were generated into the tree once, built,
 and their GUI tools run green in a guest.
 
+**Stage 3 BUILT 2026-12-18** (`ui/uui_document.h`, `userland/libs/ui/uui_document.c`;
+Notepad, Paint and Theme Editor converted; `tools/hostchecks/uitest/document_uitest.c`).
+As built: the app says when a document changed (`uui_document_set_dirty()`)
+and the helper keeps its path, the title and the questions; the window's
+close is `uui_document_close_all()`, `uapp_desc.on_close`'s own signature.
+The question is a `uui_msgbox` box (warning badge) titled by the app, Save
+the default and Cancel on Esc; a failed save is an error box naming the
+reason the app gave (`uui_document_set_error()`). Beyond the plan: a
+`uui_document_settle(doc, then)` for Paint's New and Open (asked first,
+`replaces`); a `no_file` document whose save answers `UUI_DOC_PENDING` and
+finishes in `uui_document_saved()` (Theme Editor's name prompt); a
+`can_save` hook so Save on an opened .gif asks where; a `closing` hook run
+as a window close begins (Notepad's session); and a close that arrives
+under ONE document's question takes it over, as Notepad's tab close did.
+An unnamed document is `Untitled` in every app (`Untitled - Notepad`,
+the helper's default; Notepad's lowercase word went, the maintainer's
+pick). The host test answers the
+boxes through `uui_msgbox_answer_with()`, a test seam: the harness opens
+no dialog window. A refused close now asks to be brought forward for a
+question in a window of its own too (`uapp_close_asked()`), so a minimized
+Notepad closed from the taskbar shows its question. NOT built: a toolkit
+Recent submenu -- `ui/uui_stdcmd.h` has no `recent`, so Notepad's Recent
+menu stays its own (the system's Recent is the chooser's already); and the
+apps' rows stay on their own codes, not `std=open/save/save_as`
+(`uui_document_command()` is there for an app that converts).
+
 A plan to make a C GUI app shorter without making it weaker: every
 button, menu item, toolbar item, ≡ row and keyboard shortcut reaches the
 app as ONE call, `on_command(a, code)`, and a menu item's `accel=` becomes

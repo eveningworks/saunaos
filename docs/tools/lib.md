@@ -319,6 +319,10 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   **`close_window(title)`** asks a window to close as its close button
   does and waits for it to go (False if it refused) -- `gui close` takes
   a z-order index, which callers used to look up by hand.
+  **`msgbox_button(title, label)`** is a `ui/uui_msgbox.h` box's button
+  as a screen rect, from the box's own layout log (a dialog window sends
+  no widget map); `msgbox_answer(title, label)` clicks it and waits for
+  the box to go -- a document app's "Save changes?" (`ui/uui_document.h`).
   `send(cmd)` runs a debug command, `json(cmd)` parses one with
   `--json`, `sh <cmd>` runs a KERNEL-shell command, and `settle()` waits
   for injected input to drain, for the clients it reached to draw it

@@ -187,9 +187,8 @@ static struct {
     int nshown;
     struct uui_textbox filter;
     struct uui_table list;
-    struct uui_label spacer;
     struct uui_button close_b;
-    struct uui_item items[3], foot[2];
+    struct uui_item items[3], foot[1];
     struct uui_layout root, row;
     struct uui_focusable ring[2];
     struct uui_focus focus;
@@ -293,19 +292,18 @@ void uapp_std_keys(struct uapp *a) {
     uui_table_init(&g_keys.list, 0, 0, 0, 0, KEY_COLS, 3, keys_cell, 0);
     g_keys.list.row_h = uui_keysheet_cap_h() + ugfx_px(6);
     keys_refilter();
-    uui_label_init(&g_keys.spacer, "");
     uui_button_init(&g_keys.close_b, 0, 0, 0, 0, "Close", UUI_COLOR_UNSET, UUI_COLOR_UNSET, ID_CLOSE);
     g_keys.close_b.outlined = 1;
     uui_button_set_default(&g_keys.close_b, 1);
-    g_keys.foot[0] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_keys.spacer, .flags = UUI_FILL_W };
-    g_keys.foot[1] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_keys.close_b, .id = ID_CLOSE,
+    // Close CENTRED, as every dialog's button row (docs/gui-guidelines.md).
+    g_keys.foot[0] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_keys.close_b, .id = ID_CLOSE,
                                         .name = "close" };
-    g_keys.row = (struct uui_layout){ .dir = UUI_ROW, .items = g_keys.foot, .count = 2 };
+    g_keys.row = (struct uui_layout){ .dir = UUI_ROW, .items = g_keys.foot, .count = 1 };
     g_keys.items[0] = (struct uui_item){ .ops = &uui_textbox_ops, .widget = &g_keys.filter, .id = ID_FILTER,
                                          .flags = UUI_FILL_W | UUI_CONTROL_H, .name = "filter" };
     g_keys.items[1] = (struct uui_item){ .ops = &uui_table_ops, .widget = &g_keys.list, .id = ID_LIST,
                                          .flags = UUI_FILL_W | UUI_FILL_H, .name = "list" };
-    g_keys.items[2] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_keys.row, .flags = UUI_FILL_W };
+    g_keys.items[2] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_keys.row, .flags = UUI_CENTER };
     g_keys.root = (struct uui_layout){ .dir = UUI_COLUMN, .items = g_keys.items, .count = 3,
                                        .margin = ugfx_px(14), .gap = ugfx_px(12) };
     g_keys.ring[0] = (struct uui_focusable){ &g_keys.filter, &uui_textbox_focus_ops };

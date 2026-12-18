@@ -404,14 +404,14 @@ def check_app_popup_corners(dbg, qmp, res, tmp):
     dbg.send("gui open Notepad")
     w = None
     for _ in range(20):
-        w = dbg.window("untitled")
+        w = dbg.window("Untitled - Notepad")
         if w:
             break
         time.sleep(0.3)
     if not w:
         res.check("app popup: Notepad opened", False)
         return
-    menu = dbg.widgets("untitled").get("menu") or {}
+    menu = dbg.widgets("Untitled - Notepad").get("menu") or {}
     scr = menu.get("screen") or {}
     mx = scr.get("x", w["content"]["x"]) + 16
     my = scr.get("y", w["content"]["y"]) + 8
@@ -437,7 +437,7 @@ def check_app_popup_corners(dbg, qmp, res, tmp):
                   f"corner={corner} edge={edge}")
     dbg.key("0x1b")
     for i, win in enumerate(dbg.windows()):
-        if win["title"] == "untitled":
+        if win["title"] == "Untitled - Notepad":
             dbg.send(f"gui close {i}")
             break
     time.sleep(0.5)
@@ -449,20 +449,20 @@ def notepad_file_menu_h(dbg, qmp):
     dbg.send("gui open Notepad")
     w = None
     for _ in range(20):
-        w = dbg.window("untitled")
+        w = dbg.window("Untitled - Notepad")
         if w:
             break
         time.sleep(0.3)
     if not w:
         return 0
-    menu = dbg.widgets("untitled").get("menu") or {}
+    menu = dbg.widgets("Untitled - Notepad").get("menu") or {}
     scr = menu.get("screen") or {}
     dbg.click(scr.get("x", w["content"]["x"]) + 16, scr.get("y", w["content"]["y"]) + 8)
     dbg.settle()
     h = max([win["h"] for win in dbg.windows() if win.get("popup")] + [0])
     dbg.key("0x1b")
     for i, win in enumerate(dbg.windows()):
-        if win["title"] == "untitled":
+        if win["title"] == "Untitled - Notepad":
             dbg.send(f"gui close {i}")
             break
     time.sleep(0.5)

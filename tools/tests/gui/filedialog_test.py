@@ -221,7 +221,7 @@ def close_all(dbg):
 # --- the checks --------------------------------------------------------
 
 def check_window(dbg, res):
-    owner, dlg = open_chooser(dbg, NOTEPAD, "untitled")
+    owner, dlg = open_chooser(dbg, NOTEPAD, "Untitled - Notepad")
     if not dlg:
         res.check("Ctrl-O opens a dialog WINDOW", False, "no dialog window listed")
         return None, None
@@ -588,7 +588,7 @@ def check_places_hover(dbg, res, qmp):
     the other's.
     """
     # Open once to learn where the strip lands, then close and aim there.
-    owner, dlg = open_chooser(dbg, NOTEPAD, "untitled")
+    owner, dlg = open_chooser(dbg, NOTEPAD, "Untitled - Notepad")
     places = fd_geom(dbg, "places") if dlg else None
     if not dlg or not places:
         res.check("a hover over Places leaves Save As usable", False,
@@ -630,7 +630,7 @@ def check_places_hover(dbg, res, qmp):
 
 
 def check_places_drag(dbg, res, qmp):
-    owner, dlg = open_chooser(dbg, NOTEPAD, "untitled")
+    owner, dlg = open_chooser(dbg, NOTEPAD, "Untitled - Notepad")
     places = fd_geom(dbg, "places") if dlg else None
     rows = place_rows(dbg)
     if not dlg or not places or not rows:
@@ -664,7 +664,7 @@ def check_places_drag(dbg, res, qmp):
 
 
 def check_cancel(dbg, res):
-    owner, dlg = open_chooser(dbg, NOTEPAD, "untitled")
+    owner, dlg = open_chooser(dbg, NOTEPAD, "Untitled - Notepad")
     if not dlg:
         res.check("Escape cancels the chooser", False, "no dialog opened")
         return
@@ -679,7 +679,7 @@ def check_cancel(dbg, res):
 
 
 def check_owner_close(dbg, res):
-    owner, dlg = open_chooser(dbg, NOTEPAD, "untitled")
+    owner, dlg = open_chooser(dbg, NOTEPAD, "Untitled - Notepad")
     if not dlg or not owner:
         res.check("closing the owner takes its dialog with it", False, "no dialog opened")
         return
@@ -742,7 +742,7 @@ def check_manage(dbg, res):
     dbg.as_user(f"mkdir {MANAGE_DIR}")
     dbg.write_lines(f"{MANAGE_DIR}/keep.txt", ["keep"])
     dbg.write_lines(f"{MANAGE_DIR}/gone.txt", ["gone"])
-    owner, dlg = open_chooser(dbg, NOTEPAD, "untitled")
+    owner, dlg = open_chooser(dbg, NOTEPAD, "Untitled - Notepad")
     name = fd_geom(dbg, "name") if dlg else None
     if not dlg or not name:
         res.check("the chooser opens for the file commands", False, f"dlg={dlg is not None}")

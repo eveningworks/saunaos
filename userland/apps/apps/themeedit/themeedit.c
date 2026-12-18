@@ -9,6 +9,10 @@
 // the picker is ui/uui_colourpick.h. A shipped theme is never written
 // over: Save on one is Save as.
 //
+// THE THEME IS A ui/uui_document.h DOCUMENT for its title (`Paper* -
+// Theme Editor`) and the close's "Save changes to Paper?". Not a file:
+// its save is this file's, through the name prompt when it has to ask.
+//
 // THE WINDOW IS themeedit.ui, read at start (ui/uui_builder.h): this file
 // finds the widgets by name and keeps the behaviour.
 #include <stdio.h>
@@ -25,6 +29,7 @@
 #include "ui/uui_themepreview.h"
 #include "ui/uui_colourpick.h"
 #include "ui/uui_nameask.h"
+#include "ui/uui_document.h"
 #include "ui/uui_sbar.h"
 #include "ui/utheme_file.h"
 #include "ui/ugfx.h"
@@ -280,9 +285,15 @@ static void show_page(void) {
 
 // --- loading, saving --------------------------------------------------------
 
+static struct uui_document g_doc;
+static struct uapp *g_app;
+
+// The window's first title is g_title; the document keeps it after.
 static void set_title(struct uapp *a) {
-    snprintf(g_title, sizeof g_title, "%s%s - Theme Editor", g_edit.name, dirty() ? " *" : "");
-    if (a) uapp_set_title(a, g_title);
+    (void)a;
+    snprintf(g_title, sizeof g_title, "%s%s - Theme Editor", g_edit.name, dirty() ? "*" : "");
+    uui_document_set_name(&g_doc, g_edit.name);
+    uui_document_set_dirty(&g_doc, dirty());
 }
 
 static void list_themes(void) {
@@ -360,6 +371,11 @@ static const char *saveas_check(void *ctx, const char *name) {
 }
 
 static int g_apply_after_save;
+// The name prompt is the DOCUMENT'S save (doc_save answered PENDING), so
+// its answer is uui_document_saved()'s. A prompt cancelled tells nobody
+// (ui/uui_nameask.h): the next prompt opened for anything else clears it
+// first, or that one's Save would answer an old close and quit the app.
+static int g_doc_pending;
 
 static void saveas_done(void *ctx, const char *name) {
     struct uapp *a = ctx;
@@ -376,21 +392,50 @@ static void saveas_done(void *ctx, const char *name) {
     g_apply_after_save = 0;
     list_themes();
     set_title(a);
+    // A close waiting on the prompt goes on, or stops (ui/uui_document.h).
+    if (g_doc_pending) {
+        g_doc_pending = 0;
+        uui_document_saved(&g_doc, dirty() ? UUI_DOC_FAILED : UUI_DOC_DONE);
+    }
     uapp_redraw(a);
 }
 
 static void saveas(struct uapp *a) {
     static char suggestion[48];
+    if (g_doc_pending) {   // a document save's prompt was cancelled: nobody waits on it now
+        g_doc_pending = 0;
+        uui_document_saved(&g_doc, UUI_DOC_CANCELLED);
+    }
     snprintf(suggestion, sizeof suggestion, utheme_is_shipped(g_stem) ? "My %s" : "%s copy", g_edit.name);
     uui_nameask_open(&g_ask, a, "Save as new theme", "Name", suggestion, "Save", saveas_check, saveas_done, a);
 }
 
-// Save: a shipped theme is never written over, so the first save of
-// one asks for a name.
+// Save, the document's: a shipped theme is never written over, so the
+// first save of one asks for a name -- and answers later, in saveas_done().
+static int doc_save(struct uui_document *d, const char *path) {
+    (void)d; (void)path;
+    if (!utheme_is_own(g_stem)) {
+        g_apply_after_save = 0;
+        g_doc_pending = 0;   // the helper started this save afresh: an old prompt is not to be cancelled now
+        saveas(g_app);
+        g_doc_pending = 1;
+        return UUI_DOC_PENDING;
+    }
+    int ok = write_to(g_stem);
+    snprintf(g_status, sizeof g_status, ok ? "Saved" : "Could not save");
+    set_title(g_app);
+    return ok ? UUI_DOC_DONE : UUI_DOC_FAILED;
+}
+
+static const struct uui_document_desc DOC_DESC = {
+    .app_name = "Theme Editor",
+    .no_file = 1,
+    .save = doc_save,
+};
+
 static void save(struct uapp *a) {
-    if (!utheme_is_own(g_stem)) { saveas(a); return; }
-    snprintf(g_status, sizeof g_status, write_to(g_stem) ? "Saved" : "Could not save");
-    set_title(a);
+    (void)a;
+    uui_document_save(&g_doc);
 }
 
 static void apply(struct uapp *a) {
@@ -533,7 +578,9 @@ static void on_draw(struct uapp *a, struct uapp_draw *d) {
 }
 
 static void on_open(struct uapp *a) {
+    g_app = a;
     set_title(a);
+    uui_document_show(a, &g_doc);
 }
 
 // What themeedit.ui's names and commands mean here.
@@ -590,6 +637,7 @@ int main(int argc, char **argv) {
     g_tb->item_flags = tb_flags;
     uui_label_set_text(g_status_l, g_status);
 
+    uui_document_init(&g_doc, &DOC_DESC, NULL);
     load(0, stem);
     list_themes();
 
@@ -603,6 +651,7 @@ int main(int argc, char **argv) {
         .on_release = on_release,
         .on_wheel = on_wheel,
         .on_key = on_key,
+        .on_close = uui_document_close_all,   // "Save changes to Paper?"
     };
     if (!uui_builder_window(ui, "main", &desc)) return uui_builder_run_error(ui);
     return uapp_run(&desc);

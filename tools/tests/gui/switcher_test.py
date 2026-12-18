@@ -110,7 +110,7 @@ def main():
         # leaves its windows up, and two Calculators make "which one"
         # ambiguous for every check below.
         # By z-order index: close_window() waits for the TITLE to go, and
-        # four "untitled" Notepads never all go at once.
+        # four "Untitled" Notepads never all go at once.
         for _ in range(16):
             left = dbg.windows()
             if not left:

@@ -101,6 +101,13 @@ def editor_pixels(dbg, qmp, title, tmp):
     return [raw[i:i + 3] for i in range(0, len(raw), 3)]
 
 
+def np_title(path):
+    """Notepad's title for a clean document (ui/uui_document.h): the
+    file's name, then " - Notepad"."""
+    return path.rsplit("/", 1)[-1] + " - Notepad"
+
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])
     port_guard.add_instance_args(ap)
@@ -124,9 +131,9 @@ def main():
         seen = {}
         for path in FILES:
             dbg.send(f"gui spawn /bin/wm/apps/notepad {path}")
-            seen[path] = editor_pixels(dbg, qmp, path, tmp)
+            seen[path] = editor_pixels(dbg, qmp, np_title(path), tmp)
             res.check(f"Notepad shows {path}", seen[path] is not None)
-            dbg.close_window(path)
+            dbg.close_window(np_title(path))
         face = seen["/tmp/emoji_face.txt"] or []
         heart = seen["/tmp/emoji_heart.txt"] or []
         text = seen["/tmp/emoji_text.txt"] or []

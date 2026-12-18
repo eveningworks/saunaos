@@ -223,7 +223,7 @@ def ghost_ms(dbg, label):
     its timing was the poll's as much as the ghost's."""
     tb = dbg.taskbar()
     buttons = tb.get("buttons") if isinstance(tb, dict) else tb
-    b = next((x for x in (buttons or []) if "untitled" in str(x.get("title", ""))), None)
+    b = next((x for x in (buttons or []) if "Untitled" in str(x.get("title", ""))), None)
     if not b:
         return None, 0
     n0 = dbg.state().get("anims_started", 0)
@@ -239,7 +239,7 @@ def ghost_ms(dbg, label):
         # No ghost yet: once the window IS minimized, one that has not
         # started within a moment is not coming (instant).
         if not started:
-            if done_at is None and any(w["title"] == "untitled" and w["state"] == "minimized"
+            if done_at is None and any(w["title"] == "Untitled - Notepad" and w["state"] == "minimized"
                                        for w in dbg.windows()):
                 done_at = time.time()
             if done_at is not None and time.time() - done_at > 0.5:
@@ -248,7 +248,7 @@ def ghost_ms(dbg, label):
     dbg.settle()
     tb = dbg.taskbar()
     buttons = tb.get("buttons") if isinstance(tb, dict) else tb
-    b = next((x for x in (buttons or []) if "untitled" in str(x.get("title", ""))), None)
+    b = next((x for x in (buttons or []) if "Untitled" in str(x.get("title", ""))), None)
     if b:
         dbg.send(f"gui click {b['cx']} {b['cy']}")   # restore, for the next round
         dbg.settle()
@@ -272,9 +272,9 @@ def run_speed(dbg, res):
     # the thing under test.
     dbg.set_setting("desktop.animations", "on")
     dbg.open_app("Notepad")
-    dbg.wait_window("untitled")
+    dbg.wait_window("Untitled - Notepad")
     dbg.settle()
-    if not [w for w in dbg.windows() if w["title"] == "untitled"]:
+    if not [w for w in dbg.windows() if w["title"] == "Untitled - Notepad"]:
         res.check("speed: a window to minimize", False, "Notepad did not open")
         return
 
@@ -346,15 +346,15 @@ def run_effects(dbg, qmp, tmp, res):
     # open, so opening another unconditionally produced a button that
     # could not minimize, reported as "no ghost flies" for every effect
     # while the screen check passed because nothing had changed.
-    extra = [w for w in dbg.windows() if w["title"] == "untitled"]
+    extra = [w for w in dbg.windows() if w["title"] == "Untitled - Notepad"]
     for w in extra[1:]:
         dbg.send(f"sh kill {w['client_pid']}")
-    poll(lambda: len([w for w in dbg.windows() if w["title"] == "untitled"]) <= 1, 10)
+    poll(lambda: len([w for w in dbg.windows() if w["title"] == "Untitled - Notepad"]) <= 1, 10)
     if not extra:
         dbg.open_app("Notepad")
-        dbg.wait_window("untitled")
+        dbg.wait_window("Untitled - Notepad")
     dbg.settle()
-    n = len([w for w in dbg.windows() if w["title"] == "untitled"])
+    n = len([w for w in dbg.windows() if w["title"] == "Untitled - Notepad"])
     res.check("effects: exactly one Notepad window to drive", n == 1,
               f"{n} windows -- the taskbar would group them")
 
@@ -362,7 +362,7 @@ def run_effects(dbg, qmp, tmp, res):
         tb = dbg.taskbar()
         buttons = tb.get("buttons") if isinstance(tb, dict) else tb
         return next((x for x in (buttons or [])
-                     if "untitled" in str(x.get("title", ""))), None)
+                     if "Untitled" in str(x.get("title", ""))), None)
 
     def full_repaint():
         dbg.set_setting("desktop.shadows", "off")
@@ -377,7 +377,7 @@ def run_effects(dbg, qmp, tmp, res):
         other phases and reported 'no ghost' for every effect because
         the window was already down."""
         for _ in range(3):
-            w = next((x for x in dbg.windows() if x["title"] == "untitled"), None)
+            w = next((x for x in dbg.windows() if x["title"] == "Untitled - Notepad"), None)
             if w and w.get("state") == "normal":
                 return True
             b = button()

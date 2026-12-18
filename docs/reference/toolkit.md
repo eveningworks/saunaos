@@ -262,6 +262,7 @@ Private seams of a split module, not for apps: `ttf_internal.h`, `uimg_jpeg_int.
 | `uui_dialog.h` | A MODAL over the app's own window: a title, some lines, and a row of buttons. |
 | `uui_diskplan.h` | uui_diskplan -- what a disk holds NOW and what it will hold AFTER an operation, as two labelled partition maps one above the other: an installer's or a partitioner's before-and-after (Calamares' pa... |
 | `uui_docdialog.h` | uui_docdialog -- A MARKDOWN DOCUMENT IN A WINDOW OF ITS OWN: the text drawn by uui_markdown and scrolled, with Copy (the Markdown, to the clipboard) and Close. |
+| `uui_document.h` | uui_document -- A DOCUMENT APP'S CHORES, DONE ONCE: the title with its `*` while unsaved, Open, Save and Save As through the shared chooser, "Save changes to notes.txt?" before a document is thrown... |
 | `uui_drive.h` | REMOVABLE DRIVES, A ROW EACH -- USB sticks and disc images mounted as CD drives: the stick's icon, its name, what it holds ("32.0 GiB FAT32 \xb7 25.3 GiB free"), then Open and an Eject button at th... |
 | `uui_dropdown.h` | Split out of the single uwidgets.c/.h this used to be, one file per widget -- the same shape as apps/ui/, so a widget's kernel-side and ring-3 versions live at matching paths. |
 | `uui_droprows.h` | A DROPDOWN'S ROWS IN THREE PARTS: the fixed choices, then a few the person added (a custom size, a folder they chose), newest first, then one row that opens a dialog to add another ("Custom...", "C... |

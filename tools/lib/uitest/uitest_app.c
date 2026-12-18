@@ -356,6 +356,14 @@ int uitest_app_close(void) {
     return done ? g.status : -1;
 }
 
+int uitest_app_ask_close(void) {
+    send_event(WIN_EV_CLOSE, 0, 0, 0);
+    uitest_app_settle();
+    if (!uh_coro_done()) return 0;
+    teardown();
+    return 1;
+}
+
 FILE *__real_fopen(const char *path, const char *mode);
 
 void uitest_app_keep(const char *tag) {

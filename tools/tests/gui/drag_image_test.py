@@ -92,7 +92,7 @@ def run(dbg, qmp, res, tmp):
     dbg.write_lines(fm.FILES_CONF, ["panes=1", "tree=0", "left_view=details", "details_pane=0"])
     arrow = arrow_codes()
 
-    note = dbg.spawn(NOTEPAD, "untitled")   # Notepad titles itself by its document
+    note = dbg.spawn(NOTEPAD, "Untitled - Notepad")   # Notepad titles itself by its document
     dbg.key(hex(arrow["right"]), mods="super")
     dbg.settle()
     win = dbg.spawn(f"{fm.SPAWN_PATH} {DIR}", fm.TITLE)
@@ -120,7 +120,7 @@ def run(dbg, qmp, res, tmp):
 
     fx, fy = row_pt(1)     # a.txt (no ".." row)
     sx, sy = row_pt(0)     # sub
-    nw = dbg.window("untitled") or {}
+    nw = dbg.window("Untitled - Notepad") or {}
     nx, ny = nw.get("x", 0) + nw.get("w", 0) // 2, nw.get("y", 0) + nw.get("h", 0) // 2
     fw = dbg.window(fm.TITLE) or {}
 
@@ -164,7 +164,7 @@ def run(dbg, qmp, res, tmp):
 
         # A button not the source's: Notepad's, which a rest raises.
         tbj = dbg.json("gui taskbar --json")
-        btn = next((b for b in tbj.get("buttons", []) if b["title"] == "untitled"), None)
+        btn = next((b for b in tbj.get("buttons", []) if b["title"] == "Untitled - Notepad"), None)
         bx, by = (btn["cx"], btn["cy"]) if btn else (tbj.get("tray_x", scr["w"]) - 30, tb_y + 8)
         glide(dbg, qmp, dx, dy, bx, by)
         st = wait_chip(dbg, "Cannot drop here")
@@ -179,7 +179,7 @@ def run(dbg, qmp, res, tmp):
     desk = dbg.send("sh ls /home/user/Desktop")
     res.check("...and, let go over the taskbar, the file stays where it was",
               "a.txt" in ls and "a.txt" not in desk, f"{DIR}: {ls[-200:]}; Desktop: {desk[-200:]}")
-    dbg.close_window("untitled")
+    dbg.close_window("Untitled - Notepad")
     dbg.close_window(fm.TITLE)
 
 

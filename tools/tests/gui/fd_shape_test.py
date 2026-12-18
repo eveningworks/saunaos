@@ -95,9 +95,9 @@ def goto(dbg, dlg, path):
 
 def open_notepad(dbg, save=False):
     fdt.close_all(dbg)
-    owner, dlg = fdt.open_chooser(dbg, fdt.NOTEPAD, "untitled") if not save else (None, None)
+    owner, dlg = fdt.open_chooser(dbg, fdt.NOTEPAD, "Untitled - Notepad") if not save else (None, None)
     if save:
-        dbg.spawn(fdt.NOTEPAD, title="untitled")
+        dbg.spawn(fdt.NOTEPAD, title="Untitled - Notepad")
         dbg.settle()
         dbg.key(fdt.CTRL_S, mods="ctrl")
         dlg = fdt.wait_dialog(dbg, True)
@@ -241,7 +241,7 @@ def check_cancel(dbg, res):
     dlg = open_notepad(dbg)
     dbg.key(ESC)
     gone = fdt.wait_dialog(dbg, False) is None
-    owner = [w for w in fdt.windows(dbg) if w.get("title") == "untitled"]
+    owner = [w for w in fdt.windows(dbg) if w.get("title") == "Untitled - Notepad"]
     res.check("Esc cancels: the chooser goes, the owner stays", dlg is not None and gone and bool(owner),
               f"dlg={dlg is not None} gone={gone} owner={bool(owner)}")
 

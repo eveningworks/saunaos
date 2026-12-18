@@ -1282,7 +1282,7 @@ def run(dbg, qmp, tmp, res):
     dbg.key(K_ENTER)
     # The window's TITLE is the assertion, not its existence: Notepad
     # titles itself after the file it holds, so a launch that ignored the
-    # path would show "untitled" and pass a "did a window appear" check.
+    # path would show "Untitled" and pass a "did a window appear" check.
     deadline = time.time() + 8.0
     titles = []
     while time.time() < deadline:

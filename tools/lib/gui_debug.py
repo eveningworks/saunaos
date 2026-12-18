@@ -801,6 +801,38 @@ class DebugConsole:
                 return w
         return None
 
+    def msgbox_button(self, title, label, timeout=10.0):
+        """The screen rect {x, y, w, h} of button `label` on the message box
+        titled `title` (ui/uui_msgbox.h -- "Save changes to notes.txt?" from
+        ui/uui_document.h), or None. A dialog window sends no widget map, so
+        the rect is the box's own layout log ("msgbox: layout <label> x y w
+        h", content-relative; a label may hold spaces), its LAST line -- the
+        box is presented, and so laid out, before the wait returns. The APP
+        must have started with `desktop.layout_log` on (a fresh test image
+        has it), or the box logs nothing and this answers None."""
+        win = self.wait_window(title, timeout)
+        if not win:
+            return None
+        c = win["content"]
+        prefix = f"msgbox: layout {label} "
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            lines = [ln for ln in self.logs(prefix, clear=False) if len(ln.split(prefix, 1)[1].split()) >= 4]
+            if lines:
+                x, y, w, h = (int(v) for v in lines[-1].split(prefix, 1)[1].split()[:4])
+                return {"x": c["x"] + x, "y": c["y"] + y, "w": w, "h": h}
+            time.sleep(0.1)   # sleep-ok: polls the guest log for the box's layout, bounded
+        return None
+
+    def msgbox_answer(self, title, label, timeout=10.0):
+        """Click `label` on the message box titled `title` and wait for the
+        box to go. True when it was clicked and went."""
+        r = self.msgbox_button(title, label, timeout)
+        if not r:
+            return False
+        self.click(r["x"] + r["w"] // 2, r["y"] + r["h"] // 2)
+        return self.wait_gone(title, timeout)
+
     def close_window(self, title, timeout=5.0):
         """Ask the window titled `title` to close, the way its close button
         does, and wait until it is gone. True when it went, False when there

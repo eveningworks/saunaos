@@ -181,8 +181,10 @@ VIEW_STATUSBAR = "menu.item 0 6"
 
 def npwin(dbg):
     for w in dbg.json("gui windows --json").get("windows", []):
-        t = w.get("title", "").lstrip("*")
-        if t.rsplit("/", 1)[-1] in ("untitled", "notepad", SAVE_NAME, "/" + SAVE_NAME):
+        # `notes.txt* - Notepad` (ui/uui_document.h): the name, the
+        # unsaved marker, then the app's.
+        t = w.get("title", "")
+        if t.endswith(" - Notepad") and t[:-len(" - Notepad")].rstrip("*") in ("Untitled", SAVE_NAME):
             return w
     return None
 

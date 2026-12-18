@@ -65,8 +65,8 @@ def main():
     try:
         # A window: done only once it has presented.
         pid = spawn_pid(dbg, "/bin/wm/apps/notepad")
-        r = decided(dbg, dbg.json(f"gui wait window --pid {pid} untitled"))
-        w = dbg.window("untitled")
+        r = decided(dbg, dbg.json(f"gui wait window --pid {pid} Untitled - Notepad"))
+        w = dbg.window("Untitled - Notepad")
         res.check("a window wait ends done, the window presented", r.get("state") == "done" and w is not None
                   and w.get("first_frame", {}).get("w", 0) > 0, f"{r} first_frame {w and w.get('first_frame')}")
         if not w:
@@ -81,17 +81,17 @@ def main():
                   f"{r}, {time.time() - t0:.1f} s on the host")
 
         # A widget that never comes: `timeout`, at about the time asked.
-        r = decided(dbg, dbg.json("gui wait widget --ms 800 no-such-widget untitled"))
+        r = decided(dbg, dbg.json("gui wait widget --ms 800 no-such-widget Untitled - Notepad"))
         res.check("a widget that never comes ends `timeout`, not before the time asked",
                   r.get("state") == "timeout" and 800 <= r.get("ms", 0) < 10000, f"{r}")
 
         # A widget that is there.
         # One with a real rect: a closed dialog sits in the map at 0x0, and a
         # widget wait counts only what has a rect (that case is the timeout above).
-        ws = dbg.widgets("untitled")
+        ws = dbg.widgets("Untitled - Notepad")
         names = sorted(k for k, v in ws.items() if v.get("w", 0) > 0 and v.get("h", 0) > 0)
         if res.check("Notepad names its widgets", bool(names), f"{sorted(ws)}"):
-            r = decided(dbg, dbg.json(f"gui wait widget {names[0]} untitled"))
+            r = decided(dbg, dbg.json(f"gui wait widget {names[0]} Untitled - Notepad"))
             res.check("a widget wait ends done for a widget the map has", r.get("state") == "done", f"{r} {names[0]}")
 
         # A sync with a TITLE asks that window's client too. The counter
@@ -101,11 +101,11 @@ def main():
         dbg.warp_cursor(qmp, 4, 4)
         dbg.settle()
         plain = dbg.json("gui sync")
-        titled = dbg.json("gui sync untitled")
+        titled = dbg.json("gui sync Untitled - Notepad")
         res.check("`gui sync TITLE` also asks that window's client",
                   counter is not None and titled.get("clients", 0) == plain.get("clients", 0) + 1,
                   f"untitled {plain}, titled {titled}")
-        res.check("...and settle() completes it", dbg.sync(title="untitled"))
+        res.check("...and settle() completes it", dbg.sync(title="Untitled - Notepad"))
 
         # Settings: done once the compositor has APPLIED what was set -- it
         # re-reads its config on a worker after the registry moves, so the
@@ -124,7 +124,7 @@ def main():
         res.check("...and the helper agrees after an unset", dbg.wait_settings())
 
         # Gone.
-        for title in ("Counter", "untitled"):
+        for title in ("Counter", "Untitled - Notepad"):
             win = dbg.window(title)
             if win:
                 dbg.send(f"gui close {win['z']}")
@@ -132,7 +132,7 @@ def main():
         res.check("a closed window's `gone` wait ends done", r.get("state") == "done"
                   and dbg.window("Counter") is None, f"{r}")
         res.check("an unknown ticket says so", dbg.json("gui waited 999999").get("state") == "unknown")
-        res.check("the harness's wait_gone() agrees", dbg.wait_gone("untitled", 30))
+        res.check("the harness's wait_gone() agrees", dbg.wait_gone("Untitled - Notepad", 30))
     finally:
         dbg.close()
     return res.finish("wait_test")

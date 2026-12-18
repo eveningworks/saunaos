@@ -34,6 +34,7 @@
 #include "ui/uui_colourpick.h"
 #include "ui/uui_dialog.h"
 #include "ui/uui_filedialog.h"
+#include "ui/uui_document.h"
 #include "ui/uui_imagetypes.h"
 #include "ui/uui_infonote.h"
 #include "ui/uui_focus.h"
@@ -81,9 +82,9 @@ enum {
     CMD_COPY, CMD_PASTE, CMD_PASTE_LAYER, CMD_PASTE_FILE,
     CMD_CUT, CMD_SELECT_ALL, CMD_DESELECT, CMD_INVERT, CMD_SEL_DELETE, CMD_CROP,
     CMD_TOOL = 200,   // + enum paint_tool
-    // The unsaved-changes question's answers.
-    ASK_SAVE = 300, ASK_DISCARD, ASK_CANCEL,
-    ASK_RASTERIZE, ASK_KEEP_TEXT,
+    // The in-window questions' answers (the unsaved-changes one is the
+    // document's, ui/uui_document.h).
+    ASK_RASTERIZE = 300, ASK_KEEP_TEXT,
     ASK_EXPAND, ASK_PASTE_KEEP, ASK_PASTE_CANCEL,
     NEW_CREATE = 310, NEW_CANCEL,
 };
@@ -154,22 +155,18 @@ static struct uui_focus g_focus;
 static struct uui_focusable g_ring[10];
 static int g_ring_font;   // where the text bar's font list sits in the ring; the size follows
 
-static char *g_path;                     // owned; NULL for a picture never saved
+// THE PICTURE IS A ui/uui_document.h DOCUMENT: its path, the title,
+// Open, Save, Save As and "Save changes?" are the toolkit's.
+static struct uui_document g_doc;
 static unsigned g_saved_state;           // upixundo_state() at the last save or open
 static int g_panel = 1;                  // the right panel shown
 static int g_edit;                       // the colour the picker edits: 0 or 1
 static int g_slot_down = -1;             // the right button's stroke, while held
-static char g_title[NAME_MAX_LEN + 16];
 static char g_zoom_text[12], g_st_pos[32], g_st_size[32], g_st_note[128];
 static char g_size_text[24];
 static char g_st_tool[32], g_st_sel[64];
 static char g_ask_line[NAME_MAX_LEN + 48];
 static const char *g_ask_rows[3];
-
-// What the unsaved-changes question was asked for: what to do once the
-// picture is saved, or the change let go.
-enum pending { PEND_NONE, PEND_NEW, PEND_OPEN, PEND_QUIT };
-static enum pending g_pending;
 
 static uint32_t g_recent_c[RECENT_MAX];
 static int g_recent_n;
@@ -447,27 +444,24 @@ enum { W_PICK = 3, W_PANEL_FIRST = 3, W_PANEL_LAST = 7, W_TEXTBAR = 9, W_FONTPIC
 
 static int dirty(void) { return upixundo_state(&g_undo) != g_saved_state; }
 
-static const char *doc_name(void) { return g_path ? k_path_basename(g_path) : "Untitled"; }
+// The picture's file, NULL while unnamed.
+static const char *doc_path(void) {
+    const char *p = uui_document_path(&g_doc);
+    return p[0] ? p : NULL;
+}
 
-// The picture's file is `path` from here on (which may BE g_path). Out of
-// memory leaves it UNNAMED, so a later Save asks where rather than
-// writing over the previous file.
+// The picture's file is `path` from here on. Out of memory leaves it
+// UNNAMED, so a later Save asks where rather than writing over the
+// previous file.
 static void set_path(const char *path) {
-    if (path == g_path || upath_set(&g_path, path)) return;
+    if (uui_document_set_path(&g_doc, path)) return;
     ulogf("paint: no memory for the path %s\n", path ? path : "");
-    upath_set(&g_path, 0);
+    uui_document_set_path(&g_doc, 0);
 }
 
-// SENT ONLY WHEN IT CHANGES: paint_changed() runs on every motion of a
-// stroke, and a title is a message to the compositor and a repaint of
-// its bar -- per event, enough to starve the stroke of frames.
-static void set_title(void) {
-    static char sent[sizeof g_title];
-    snprintf(g_title, sizeof g_title, "%s%s - Paint", dirty() ? "*" : "", doc_name());
-    if (!g_app || !strcmp(sent, g_title)) return;
-    snprintf(sent, sizeof sent, "%s", g_title);
-    uapp_set_title(g_app, g_title);
-}
+// The title follows: the document sends it only when it changes --
+// paint_changed() runs on every motion of a stroke.
+static void set_title(void) { uui_document_set_dirty(&g_doc, dirty()); }
 
 static void note(const char *s) { snprintf(g_st_note, sizeof g_st_note, "%s", s); }
 
@@ -754,7 +748,11 @@ static const char *write_format(const char *path) {
 
 static int save_to(const char *path) {
     const char *fmt = write_format(path);
-    if (!fmt) { note("Save as .png, .jpg, .qoi or .ora"); return 0; }
+    if (!fmt) {
+        note("Save as .png, .jpg, .qoi or .ora");
+        uui_document_set_error(&g_doc, "save as .png, .jpg, .qoi or .ora");
+        return 0;
+    }
     int r;
     char err[160] = "";
     if (!strcmp(fmt, "ora")) {
@@ -768,6 +766,7 @@ static int save_to(const char *path) {
     if (r != 0) {
         snprintf(g_st_note, sizeof g_st_note, "Couldn't save %s (%s)", k_path_basename(path), err[0] ? err : "error");
         ulogf("paint: save %s failed: %d %s\n", path, r, err);
+        uui_document_set_error(&g_doc, err[0] ? err : "the picture could not be written");
         return 0;
     }
     set_path(path);
@@ -783,57 +782,60 @@ static int save_to(const char *path) {
     return 1;
 }
 
-// --- choosers and the question ---------------------------------------------------
+// --- the document's callbacks (ui/uui_document.h) ----------------------------
 
-static void run_pending(void);
 static void open_new_dialog(void);
 
 // Where a chooser opens, the caller's to free(); NULL (out of memory) is
 // the dialog's own default.
 static char *start_dir(void) {
-    if (g_path) return upath_dirname(g_path);
+    if (doc_path()) return upath_dirname(doc_path());
     struct sys_stat st;
     const char *pics = udir_path(UDIR_PICTURES);
     return strdup(sys_stat(pics, &st) == 0 ? pics : udir_home());
 }
 
-static void open_chosen(void *ctx, const char *path) {
-    (void)ctx;
-    if (path) load_picture(path);
-    if (g_app) uapp_redraw(g_app);
-}
+static int paint_can_save(const char *path) { return write_format(path) != 0; }
 
-static void open_dialog(void) {
-    if (uui_filedialog_is_open(&g_fd)) return;
-    char *dir = start_dir();
-    struct uui_filedialog_opts o = {
-        .mode = UUI_FILEDIALOG_OPEN, .title = "Open Picture", .start_dir = dir,
-        .filters = uui_imagetypes_open, .filter_count = uui_imagetypes_open_count,
-    };
-    uui_filedialog_open(g_app, &g_fd, &o, open_chosen, 0);
-    free(dir);   // the dialog keeps its own copy
-}
-
-static void save_chosen(void *ctx, const char *path) {
-    (void)ctx;
-    if (!path) { g_pending = PEND_NONE; return; }
-    // A name with no extension this build writes is a PNG -- MS Paint's
-    // default, and the lossless one.
+// A name with no extension this build writes is a PNG -- MS Paint's
+// default, and the lossless one. save_to() names the document.
+static int paint_save(struct uui_document *d, const char *path) {
+    (void)d;
     char *full = NULL;
-    if (asprintf(&full, "%s%s", path, write_format(path) ? "" : ".png") < 0) full = NULL;
-    if (full && save_to(full)) run_pending();
-    else g_pending = PEND_NONE;
-    if (!full) note("Not enough memory to save");
+    if (asprintf(&full, "%s%s", path, write_format(path) ? "" : ".png") < 0) {
+        note("Not enough memory to save");
+        uui_document_set_error(&g_doc, "not enough memory");
+        return UUI_DOC_FAILED;
+    }
+    int ok = save_to(full);
     free(full);
     if (g_app) uapp_redraw(g_app);
+    return ok ? UUI_DOC_DONE : UUI_DOC_FAILED;
 }
 
-static void save_as_dialog(void) {
-    if (uui_filedialog_is_open(&g_fd)) return;
-    char name[NAME_MAX_LEN + 4];   // a name, and the ".png" it may gain
-    char *dir = start_dir();
-    snprintf(name, sizeof name, "%s", g_path ? k_path_basename(g_path) : "Untitled.png");
-    if (g_path && !write_format(g_path)) {
+static int paint_load(struct uui_document *d, const char *path) {
+    (void)d;
+    int ok = load_picture(path);
+    if (g_app) uapp_redraw(g_app);
+    return ok;
+}
+
+// Where a chooser opens, the Save As name and type.
+static void paint_dialog(struct uui_document *d, int saving, struct uui_filedialog_opts *o) {
+    (void)d;
+    static char *dir;   // until the next chooser: the dialog copies it
+    static char name[NAME_MAX_LEN + 4];   // a name, and the ".png" it may gain
+    free(dir);
+    dir = start_dir();
+    o->start_dir = dir;
+    if (!saving) {
+        o->title = "Open Picture";
+        o->filters = uui_imagetypes_open;
+        o->filter_count = uui_imagetypes_open_count;
+        return;
+    }
+    snprintf(name, sizeof name, "%s", doc_path() ? k_path_basename(doc_path()) : "Untitled.png");
+    if (doc_path() && !write_format(doc_path())) {
         // A .bmp or .gif opened here is saved as a PNG beside it.
         char *dot = strrchr(name, '.');
         if (dot) *dot = '\0';
@@ -841,43 +843,26 @@ static void save_as_dialog(void) {
     }
     // SAVE AS TYPE, starting at the picture's own format: picking another
     // row rewrites the name's extension (ui/uui_filedialog.h).
-    struct uui_filedialog_opts o = {
-        .mode = UUI_FILEDIALOG_SAVE, .title = "Save Picture As", .start_dir = dir,
-        .initial_name = name,
-        .filters = uui_imagetypes_save, .filter_count = uui_imagetypes_save_count,
-        .filter_index = uui_imagetypes_save_index(write_format(name)),
-    };
-    uui_filedialog_open(g_app, &g_fd, &o, save_chosen, 0);
-    free(dir);
+    o->title = "Save Picture As";
+    o->initial_name = name;
+    o->filters = uui_imagetypes_save;
+    o->filter_count = uui_imagetypes_save_count;
+    o->filter_index = uui_imagetypes_save_index(write_format(name));
 }
 
-static void do_save(void) {
-    if (g_path && write_format(g_path)) { if (save_to(g_path)) run_pending(); else g_pending = PEND_NONE; }
-    else save_as_dialog();
-}
+static const struct uui_document_desc DOC_DESC = {
+    .app_name = "Paint",
+    .replaces = 1,
+    .chooser = &g_fd,
+    .save = paint_save,
+    .load = paint_load,
+    .can_save = paint_can_save,
+    .dialog = paint_dialog,
+};
 
-static void run_pending(void) {
-    enum pending p = g_pending;
-    g_pending = PEND_NONE;
-    if (p == PEND_NEW) open_new_dialog();
-    else if (p == PEND_OPEN) open_dialog();
-    else if (p == PEND_QUIT) uapp_quit(g_app, 0);
-}
-
-// THE UNSAVED-CHANGES QUESTION, Save / Don't save / Cancel -- Windows'
-// three, the safe one the default.
-static void ask_then(enum pending p) {
-    if (!dirty()) { g_pending = p; run_pending(); return; }
-    static const struct uui_dialog_button btns[] = {
-        { "Save", ASK_SAVE, UUI_DLG_PRIMARY }, { "Don't save", ASK_DISCARD, 0 },
-        { "Cancel", ASK_CANCEL, 0 },
-    };
-    g_pending = p;
-    snprintf(g_ask_line, sizeof g_ask_line, "Do you want to save changes to %s?", doc_name());
-    g_ask_rows[0] = g_ask_line;
-    g_ask_rows[1] = 0;
-    uui_dialog_set_bounds(&g_ask, 0, 0, uapp_width(g_app), uapp_height(g_app));
-    uui_dialog_open(&g_ask, "Paint", g_ask_rows, 1, btns, 3, 0, ASK_CANCEL);
+static void new_then(struct uui_document *d, void *ctx) {
+    (void)d; (void)ctx;
+    open_new_dialog();
 }
 
 void paint_ask_rasterize(void) {
@@ -915,10 +900,6 @@ static void ask_answer(int code) {
         return;
     }
     if (code == ASK_RASTERIZE) { layers_rasterize(layers_active()); return; }
-    if (code == ASK_KEEP_TEXT) return;
-    if (code == ASK_SAVE) do_save();
-    else if (code == ASK_DISCARD) run_pending();
-    else g_pending = PEND_NONE;
 }
 
 static void draw_label(struct ugfx_surface *s, const struct uui_custom *cu) {
@@ -1111,12 +1092,16 @@ static void command(int code) {
         if (g_app) uapp_redraw(g_app);
         return;
     }
+    // THE HISTORY IS THE TRUTH ABOUT "UNSAVED": a step taken anywhere --
+    // a selection's record() too, which says nothing to this file -- moved
+    // it, so the document is told before anything asks it.
+    set_title();
     switch (code) {
-    case CMD_NEW:         ask_then(PEND_NEW); break;
-    case CMD_OPEN:        ask_then(PEND_OPEN); break;
-    case CMD_SAVE:        do_save(); break;
-    case CMD_SAVE_AS:     save_as_dialog(); break;
-    case CMD_EXIT:        ask_then(PEND_QUIT); break;
+    case CMD_NEW:         uui_document_settle(&g_doc, new_then, NULL); break;
+    case CMD_OPEN:        uui_document_open(&g_doc); break;
+    case CMD_SAVE:        uui_document_save(&g_doc); break;
+    case CMD_SAVE_AS:     uui_document_save_as(&g_doc); break;
+    case CMD_EXIT:        if (uui_document_close_all(g_app)) uapp_quit(g_app, 0); break;
     case CMD_UNDO:        undo_redo(0); break;
     case CMD_REDO:        undo_redo(1); break;
     case CMD_ZOOM_IN:     zoom_to(uui_paintcanvas_zoom_step(g_canvas.zoom, 1)); break;
@@ -1454,6 +1439,7 @@ static void colour_box(struct ugfx_surface *s, int i) {
 static void on_draw(struct uapp *a, struct uapp_draw *dr) {
     struct ugfx_surface *s = dr->surface;
     gradient_flush();   // what the motions since the last frame moved
+    set_title();        // the `*` follows any step taken since the last frame
     layout(s->w, s->h);
     status();
     g_recent.selected = -1;
@@ -1463,7 +1449,7 @@ static void on_draw(struct uapp *a, struct uapp_draw *dr) {
     uapp_logf_layout("paint: layout brushset hardness %d density %d eraser %d %d\n", g_soft_hard,
                      g_spray_density, g_erase_size, g_erase_hard);
     uapp_logf_layout("paint: layout image %d %d dirty %d path %s\n", g_layer->w, g_layer->h, dirty(),
-                     g_path ? g_path : "-");
+                     doc_path() ? doc_path() : "-");
     text_log_layout();
     shapes_log_layout(&g_canvas);
     paste_log_layout(&g_canvas);
@@ -1804,26 +1790,28 @@ static void on_key(struct uapp *a, int key, unsigned mods) {
     uapp_redraw(a);
 }
 
-static int on_close(struct uapp *a) {
-    if (uapp_question_open(a)) return 0;
-    if (!dirty()) return 1;
-    ask_then(PEND_QUIT);
-    return 0;
-}
-
 static void default_size(int *w, int *h) {
     *w = ugfx_char_w() * 110;
     *h = ugfx_char_h() * 40;
 }
 
+// The window's close: the document told what the history says first
+// (set_title() above), then asked about.
+static int on_close(struct uapp *a) {
+    set_title();
+    return uui_document_close_all(a);
+}
+
 static void on_open(struct uapp *a) {
     g_app = a;
     set_title();
+    uui_document_show(a, &g_doc);
 }
 
 int main(int argc, char **argv) {
     if (!ugfx_font_init()) return 2;
     upixundo_init(&g_undo, 256u << 20);
+    uui_document_init(&g_doc, &DOC_DESC, NULL);
     uui_paintcanvas_init(&g_canvas, 0);
     g_canvas.on_pointer = canvas_pointer;
     g_canvas.on_resize = canvas_handle_resize;
@@ -1930,7 +1918,7 @@ int main(int argc, char **argv) {
         .on_press     = on_press,
         .on_motion    = on_motion,
         .on_release   = on_release,
-        .on_close     = on_close,
+        .on_close     = on_close,   // "Save changes?" (ui/uui_document.h)
         .on_tick      = on_tick,
         .tick_ms      = IDLE_TICK_MS,
     };

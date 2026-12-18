@@ -754,7 +754,7 @@ def mouse_lock(dbg, qmp, res, tmp):
         dbg.settle()
         res.check("...and a press there is the program's, not a resize of its window",
                   held.get("resizing", 0) < 0, f"resizing {held.get('resizing')}")
-        other = dbg.spawn("/bin/wm/apps/notepad", "untitled")
+        other = dbg.spawn("/bin/wm/apps/notepad", "Untitled - Notepad")
         res.check("another window takes the focus", other is not None and
                   poll(lambda: not (dbg.window(title) or {}).get("focused"), 10), f"window {other}")
         if other:
@@ -780,7 +780,7 @@ def mouse_lock(dbg, qmp, res, tmp):
                       f"focused {focused}, wanted '{text}', {differs(top(), want)[0]} pixels differ")
             locked_motion("...and that click locked the pointer again: motion moves the DOS mouse, the real pointer "
                           "stays put")
-            dbg.close_window("untitled")
+            dbg.close_window("Untitled - Notepad")
         qmp.combo(["ctrl", "f10"])
     finally:
         dbg.as_user(f"rm -f {conf}")

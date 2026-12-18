@@ -915,7 +915,10 @@ void uapp_close_asked(struct uapp *a, int from_wm) {
         ulogf("uapp: close refused -- a question is open\n");
     } else {
         if (d->on_close(a)) { uapp_quit(a, 0); return; }
-        asking = uapp_inwindow_question_open(a);
+        // ANY question counts here, a window of its own too: on_close may
+        // just have opened one over a MINIMIZED window (ui/uui_document.h's
+        // "Save changes?"), which nobody sees until the owner comes back.
+        asking = uapp_question_open(a);
     }
     // A REFUSED close's question has to be SEEN, and the compositor
     // cannot see one drawn in here: ask for THIS window to come

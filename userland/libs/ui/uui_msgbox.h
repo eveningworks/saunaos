@@ -68,6 +68,13 @@ int uui_msgbox_run(struct uapp *a, const struct uui_msgbox *m, int *code);
 
 int uui_msgbox_is_open(void);
 
+// A HEADLESS TEST'S ANSWERS: tools/lib/uitest/ opens no dialog window, so
+// with `fn` set a box is not opened -- `fn` is shown it and answers at
+// once, `done` hearing the code before uui_msgbox_open() returns 1. NULL
+// opens windows again. For tests only.
+typedef int (*uui_msgbox_answer_fn)(void *ctx, const struct uui_msgbox *m);
+void uui_msgbox_answer_with(uui_msgbox_answer_fn fn, void *ctx);
+
 #ifdef __cplusplus
 }
 #endif

@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 13 | 5 |
 | [Storage](#storage) | 95 | 87 |
-| [The GUI](#the-gui) | 261 | 409 |
+| [The GUI](#the-gui) | 261 | 410 |
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 56 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 49 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **693** | **1140** |
+| **Total** | **693** | **1141** |
 <!-- END at-a-glance -->
 
 
@@ -666,11 +666,11 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 **Needs:** nothing. Picked 2026-12-18: proposals 1 and 3 of [app-commands-design.md](../design/app-commands-design.md), then standard commands, tests from `newapp` and `uui_document`; designed first, built in a later session.
 
-**Status (2026-12-18; `commands:`):** last shipped: stage 2 -- `tools/dev/newapp.py`, a new app's files and tests green as generated, its template run by every preflight (see `git log --grep=^commands:`). Next: stage 3, `uui_document` with Notepad first, then Paint and Theme Editor's title and close.
+**Status (2026-12-18; `commands:`):** last shipped: stage 3 -- `ui/uui_document.h`, the title (`notes.txt* - Notepad`), Open/Save/Save As and "Save changes?" per document in a box of its own; Notepad, Paint and Theme Editor converted (see `git log --grep=^commands:`). Next: nothing picked -- a toolkit Recent submenu (`std=recent`) is the plan's one piece left.
 
-- [ ] `uui_document`: dirty title, Open/Save/Save As, ask on close, recent files; Notepad, then Paint (Theme Editor: title and close only)
+- [ ] `uui_document`'s Recent: a `std=recent` submenu the toolkit fills from `base/urecent.h`, Notepad's own Recent menu moved onto it
 
-*6 done -- [roadmap-done.md](roadmap-done.md#simpler-c-gui-apps)*
+*7 done -- [roadmap-done.md](roadmap-done.md#simpler-c-gui-apps)*
 
 ### Updates in Software
 

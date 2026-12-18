@@ -76,7 +76,7 @@ def strip_order(tb):
 
 
 def run(dbg, qmp, tmp, res):
-    dbg.spawn(NOTEPAD, title="untitled")
+    dbg.spawn(NOTEPAD, title="Untitled - Notepad")
     dbg.spawn(CALC, title="Calculator")
     dbg.settle()
     apps = ["notepad", "calculator"]

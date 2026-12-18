@@ -607,7 +607,12 @@ from the default (a sound card, a USB mouse, `--reboot`).
   report a position for any more, so the layout log reports the
   emulator's CURSOR, which is what would be wrong if `\r` or overwrite
   were mishandled.
-- **`notepad_client_test.py`** -- drives the RING-3 Notepad. `--only
+- **`notepad_client_test.py`** -- drives the RING-3 Notepad. Its
+  unsaved-changes question is `ui/uui_document.h`'s, a box in a window of
+  its own titled `Notepad` (the main window is `Untitled - Notepad`),
+  clicked through `DebugConsole.msgbox_button()`; its button row must be
+  CENTRED, the room left of Save and right of Cancel equal within 2 px
+  (red, 30 px against 6, with the old spacer row put back). `--only
   utf8` runs its UTF-8 block: the `/tests/utf8` corpus by pixels, editing
   by the saved bytes, and (step 2) Polish AltGr+a, Romanian AltGr+s and
   Estonian's dead caron then s typed through QMP on their layouts and
@@ -626,7 +631,7 @@ from the default (a sound card, a USB mouse, `--reboot`).
   cursor to 0 and a caret bar is a real pixel difference. Last (or
   alone, `--only second-close`): a window close while Notepad is asking.
   Under a TAB's prompt (its one exception) it is held and the session
-  written -- two dirty tabs, Ctrl-W on the second, Alt+F4, Don't Save:
+  written -- two dirty tabs, Ctrl-W on the second, the main window's close, Don't Save:
   that tab goes and the close goes on to ask about the FILE's tab; under
   a tab's Save As chooser it switches no tab and asks nothing new; with
   Options open and the window minimized, a single close is ignored and

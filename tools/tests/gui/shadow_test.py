@@ -62,7 +62,7 @@ def run(dbg, qmp, tmp, res):
     dbg.settle(1.0)
     dbg.open_app("Calculator")
     dbg.settle(1.5)
-    np_ = dbg.window("untitled")
+    np_ = dbg.window("Untitled - Notepad")
     calc = dbg.window("Calculator")
     res.check("two windows are open", np_ is not None and calc is not None)
     if not (np_ and calc):
@@ -82,7 +82,7 @@ def run(dbg, qmp, tmp, res):
     calc = dbg.window("Calculator")
     dbg.send(f"gui click {calc['x'] + 60} {calc['y'] + 10}")
     dbg.settle(0.8)
-    np_ = dbg.window("untitled")
+    np_ = dbg.window("Untitled - Notepad")
     calc = dbg.window("Calculator")
     res.check("Calculator is focused and Notepad is not",
               calc["focused"] and not np_["focused"],
@@ -159,11 +159,11 @@ def stacked(dbg, qmp, tmp, res, single):
     solid black ring. `single` is one inactive Notepad's luminance at
     2/6/12 px below its edge, from the first phase.
     """
-    first = dbg.window("untitled")
+    first = dbg.window("Untitled - Notepad")
     for _ in range(2):
         dbg.open_app("Notepad")
         dbg.settle(1.5)
-        top = [w for w in dbg.windows() if w["title"] == "untitled" and w["focused"]]
+        top = [w for w in dbg.windows() if w["title"] == "Untitled - Notepad" and w["focused"]]
         if not top:
             res.check("a second Notepad opened, focused", False)
             return
@@ -171,7 +171,7 @@ def stacked(dbg, qmp, tmp, res, single):
         dbg.send(f"gui drag {t['x'] + 200} {t['y'] + 10} "
                  f"{first['x'] + 200} {first['y'] + 10}")
         dbg.settle(0.8)
-    rects = {(w["x"], w["y"], w["w"], w["h"]) for w in dbg.windows() if w["title"] == "untitled"}
+    rects = {(w["x"], w["y"], w["w"], w["h"]) for w in dbg.windows() if w["title"] == "Untitled - Notepad"}
     res.check("three Notepads sit exactly on one rect", len(rects) == 1, f"rects={rects}")
     if len(rects) != 1:
         return
@@ -180,7 +180,7 @@ def stacked(dbg, qmp, tmp, res, single):
     dbg.send(f"gui click {calc['x'] + 60} {calc['y'] + 10}")
     dbg.settle(0.8)
     im = shot(qmp, os.path.join(tmp, "shadow_stacked.png"))
-    w = dbg.window("untitled")
+    w = dbg.window("Untitled - Notepad")
     near = [below(im, w, 0.5, d) for d in (2, 6, 12)]
     res.check("three stacked windows darken no more than one",
               all(abs(a - b) <= 2 for a, b in zip(near, single)),

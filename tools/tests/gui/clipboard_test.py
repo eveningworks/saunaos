@@ -185,7 +185,7 @@ def run(dbg, qmp, tmp, res):
     dbg.send("gui spawn " + NOTEPAD)
     time.sleep(2.0)
     dbg.settle()
-    rect = content_rect(dbg, "untitled")
+    rect = content_rect(dbg, "Untitled - Notepad")
     if not rect:
         res.check(False, "Notepad opened")
         return
@@ -284,7 +284,7 @@ def run(dbg, qmp, tmp, res):
         dbg.send("gui spawn " + NOTEPAD)
         time.sleep(2.5)
         dbg.settle()
-        srect = content_rect(dbg, "untitled")
+        srect = content_rect(dbg, "Untitled - Notepad")
         if not srect:
             res.check(False, "a Notepad opened after the compositor restarted")
         else:
@@ -324,7 +324,7 @@ def run(dbg, qmp, tmp, res):
     dbg.send("gui spawn " + NOTEPAD)
     time.sleep(2.0)
     dbg.settle()
-    nrect = content_rect(dbg, "untitled")
+    nrect = content_rect(dbg, "Untitled - Notepad")
     if not nrect:
         res.check(False, "a third Notepad opened")
         return

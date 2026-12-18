@@ -87,7 +87,7 @@ def keys(dbg, *ks):
 # --- how each window is opened ------------------------------------------------
 
 def open_notepad(dbg, qmp):
-    dbg.spawn("/bin/wm/apps/notepad", "untitled")
+    dbg.spawn("/bin/wm/apps/notepad", "Untitled")
     dbg.settle(1)
     keys(dbg, F10, RIGHT, "o")               # Edit > Options...
 

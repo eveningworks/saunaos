@@ -399,7 +399,7 @@ def run(dbg, qmp, tmp, res):
     # --- 4. the taskbar ----------------------------------------------
     dbg.open_app("Notepad")
     deadline = time.time() + 20
-    while time.time() < deadline and dbg.window("untitled") is None:
+    while time.time() < deadline and dbg.window("Untitled - Notepad") is None:
         time.sleep(0.5)
     time.sleep(1.0)
     tb = dbg.send("gui taskbar --json") or ""
@@ -456,7 +456,7 @@ def run(dbg, qmp, tmp, res):
     # which is the same square wm_render.c blitted into and wm_input.c
     # hit-tests -- so this cannot drift from the compositor the way a
     # re-derived (WM_TITLEBAR_H - 8, centred) would.
-    w = dbg.window("untitled")
+    w = dbg.window("Untitled - Notepad")
     ic = (w or {}).get("icon")
     res.check("the window reports a title-bar icon rect",
               bool(ic) and ic.get("name") == "notepad", f"icon: {ic}")
@@ -540,8 +540,8 @@ def run(dbg, qmp, tmp, res):
         # and the window stays -- the control for the check below.
         dbg.click(ix + isz // 2, iy + isz // 2)
         res.check("a second icon press after the double-click time only closes the menu",
-                  not dbg.ctxmenu().get("open") and dbg.window("untitled") is not None,
-                  f"menu {dbg.ctxmenu().get('open')}, window {bool(dbg.window('untitled'))}")
+                  not dbg.ctxmenu().get("open") and dbg.window("Untitled - Notepad") is not None,
+                  f"menu {dbg.ctxmenu().get('open')}, window {bool(dbg.window('Untitled - Notepad'))}")
 
         # A DOUBLE-CLICK ON THE ICON CLOSES THE WINDOW, as on Windows --
         # through the close handshake, so an empty Notepad simply goes.
@@ -551,7 +551,7 @@ def run(dbg, qmp, tmp, res):
         dbg.settle()
         gone = False
         for _ in range(20):
-            if dbg.window("untitled") is None:
+            if dbg.window("Untitled - Notepad") is None:
                 gone = True
                 break
             time.sleep(0.25)   # sleep-ok: polling the window list, the close is asynchronous

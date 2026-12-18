@@ -105,7 +105,7 @@ def main():
         # leaves its windows up, and two Calculators make "which one"
         # ambiguous for every check below.
         # By z-order index: close_window() waits for the TITLE to go, and
-        # four "untitled" Notepads never all go at once.
+        # four "Untitled" Notepads never all go at once.
         for _ in range(16):
             left = dbg.windows()
             if not left:
@@ -116,9 +116,9 @@ def main():
         for app in ("Task Manager", "Notepad"):
             dbg.open_app(app)
             dbg.settle()
-        poll(lambda: win("Task Manager") and win("untitled"), 20)
+        poll(lambda: win("Task Manager") and win("Untitled - Notepad"), 20)
         dbg.settle()
-        np0 = win("untitled")
+        np0 = win("Untitled - Notepad")
         tm0 = win("Task Manager")
         res.check("Notepad and Task Manager are open", np0 and tm0, str([w["title"] for w in dbg.windows()]))
         if not (np0 and tm0):
@@ -134,20 +134,20 @@ def main():
         st = poll(lambda: (lambda s: s if s.get("assist") else None)(sw()), 3) or sw()
         names = [e["title"] for e in st.get("entries", [])]
         res.check("Snap Assist offers the other windows in the right half",
-                  st.get("assist") == "right" and names == ["untitled"] and st["x"] >= sw_ // 2 - 8,
+                  st.get("assist") == "right" and names == ["Untitled - Notepad"] and st["x"] >= sw_ // 2 - 8,
                   f"switcher: {st}")
         if st.get("entries"):
             e = st["entries"][0]
             dbg.click(e["x"] + e["w"] // 2, e["y"] + e["h"] // 2)
             dbg.settle()
-        np = settled("untitled", lambda w: w["snap"] == "right")
+        np = settled("Untitled - Notepad", lambda w: w["snap"] == "right")
         res.check("a click there puts Notepad in the right half",
                   np.get("snap") == "right" and abs(np["x"] - sw_ // 2) <= 1 and not sw().get("assist"),
                   f"Notepad {np.get('x')},{np.get('y')} {np.get('w')}x{np.get('h')} snap {np.get('snap')!r}")
 
         # --- off its zone at its own width ------------------------------
         dbg.drag(np["x"] + 160, np["y"] + 8, sw_ // 2, work_h // 3, 16)
-        np = settled("untitled", lambda w: w["snap"] == "" and w["w"] == np0["w"])
+        np = settled("Untitled - Notepad", lambda w: w["snap"] == "" and w["w"] == np0["w"])
         res.check("dragged off its half, Notepad is back at its own width",
                   np.get("snap") == "" and np.get("w") == np0["w"] and np.get("h") == np0["h"],
                   f"{np.get('w')}x{np.get('h')} against {np0['w']}x{np0['h']}")
@@ -159,17 +159,17 @@ def main():
             if k == "left":
                 dbg.key("0x1b")      # the left half's Snap Assist: not now
                 dbg.settle()
-            seq.append(settled("untitled", lambda w: True).get("snap"))
+            seq.append(settled("Untitled - Notepad", lambda w: True).get("snap"))
         res.check("Super+Left, Up, Down, Down walk left half -> top quarter -> half -> bottom quarter",
                   seq == ["left", "tl", "left", "bl"], f"zones {seq}")
         super_key("right")
-        np = settled("untitled", lambda w: w["snap"] == "")
+        np = settled("Untitled - Notepad", lambda w: w["snap"] == "")
         res.check("Super+Right from the left side comes back at its own size",
                   np.get("snap") == "" and np.get("w") == np0["w"], f"{np.get('w')} vs {np0['w']}, snap {np.get('snap')!r}")
         super_key("up")
-        np = settled("untitled", lambda w: w["state"] == "maximized")
+        np = settled("Untitled - Notepad", lambda w: w["state"] == "maximized")
         super_key("down")
-        np2 = settled("untitled", lambda w: w["state"] == "normal")
+        np2 = settled("Untitled - Notepad", lambda w: w["state"] == "normal")
         res.check("Super+Up maximizes and Super+Down restores",
                   np.get("state") == "maximized" and np2.get("state") == "normal" and np2.get("w") == np0["w"],
                   f"{np.get('state')} -> {np2.get('state')} at {np2.get('w')}")
@@ -180,36 +180,36 @@ def main():
         dbg.settle()
         super_key("up")         # left -> top-left quarter
         super_key("down")       # -> left half again
-        np = win("untitled")
+        np = win("Untitled - Notepad")
         band = (np["content"]["y"] - np["y"]) // 2
         tx, ty = np["x"] + 200, np["y"] + band
         dbg.click(tx, ty, settle=False)
         dbg.click(tx, ty)       # a double-click on the title maximizes
-        mx = settled("untitled", lambda w: w["state"] == "maximized")
-        np = win("untitled")
+        mx = settled("Untitled - Notepad", lambda w: w["state"] == "maximized")
+        np = win("Untitled - Notepad")
         dbg.click(np["x"] + 200, np["y"] + band, settle=False)
         dbg.click(np["x"] + 200, np["y"] + band)
-        back = settled("untitled", lambda w: w["state"] == "normal")
+        back = settled("Untitled - Notepad", lambda w: w["state"] == "normal")
         res.check("a snapped window maximized and restored lands at its own size, not the half",
                   mx.get("state") == "maximized" and back.get("snap") == "" and back.get("w") == np0["w"],
                   f"{mx.get('state')} -> {back.get('state')} {back.get('w')}x{back.get('h')} snap {back.get('snap')!r}")
 
         # --- the top edge maximizes; a drag down comes off it ------------
-        np = win("untitled")
+        np = win("Untitled - Notepad")
         dbg.drag(np["x"] + 160, np["y"] + band, sw_ // 2, 0, 16)
-        mx = settled("untitled", lambda w: w["state"] == "maximized")
+        mx = settled("Untitled - Notepad", lambda w: w["state"] == "maximized")
         res.check("dragged to the top edge, Notepad maximizes", mx.get("state") == "maximized", str(mx.get("state")))
         dbg.drag(sw_ // 2, band, sw_ // 2, work_h // 2, 16)
-        off = settled("untitled", lambda w: w["state"] == "normal")
+        off = settled("Untitled - Notepad", lambda w: w["state"] == "normal")
         res.check("dragged down off the top, it is back at its own size under the pointer",
                   off.get("state") == "normal" and off.get("w") == np0["w"]
                   and off["x"] < sw_ // 2 < off["x"] + off["w"],
                   f"{off.get('state')} at {off.get('x')} {off.get('w')}x{off.get('h')}")
 
         # --- a corner ---------------------------------------------------
-        np = win("untitled")
+        np = win("Untitled - Notepad")
         dbg.drag(np["x"] + 160, np["y"] + band, sw_ - 1, work_h - 2, 16)
-        np = settled("untitled", lambda w: w["snap"] == "br")
+        np = settled("Untitled - Notepad", lambda w: w["snap"] == "br")
         res.check("dragged into the bottom-right corner, it takes that quarter",
                   np.get("snap") == "br" and abs(np["x"] - sw_ // 2) <= 1 and abs(np["y"] - work_h // 2) <= 1,
                   f"snap {np.get('snap')!r} at {np.get('x')},{np.get('y')}")
@@ -229,10 +229,10 @@ def main():
             res.check("Calculator opens", False)
 
         # --- Snap layouts on Maximize -----------------------------------
-        np = win("untitled")
+        np = win("Untitled - Notepad")
         dbg.click(np["x"] + 200, np["y"] + band)   # focus and raise Notepad
         dbg.settle()
-        np = win("untitled")
+        np = win("Untitled - Notepad")
         maxb = None
         for x in range(np["x"] + np["w"] - 2, np["x"], -2):
             if dbg.probe(x, np["y"] + band).get("region") == "maximize-button":
@@ -262,7 +262,7 @@ def main():
                           f"hot {lit and lit.get('hot')}, pixel {before} -> {after}")
                 dbg.click(mid["x"] + mid["w"] // 2, mid["y"] + mid["h"] // 2)
                 dbg.settle()
-                np = settled("untitled", lambda w: w["snap"] == "2-4,0-6")
+                np = settled("Untitled - Notepad", lambda w: w["snap"] == "2-4,0-6")
                 st = poll(lambda: (lambda s: s if s.get("assist") else None)(sw()), 3) or sw()
                 res.check("a click lays Notepad in the middle third, and Snap Assist offers the left third",
                           np.get("snap") == "2-4,0-6" and st.get("assist") == "0-2,0-6"

@@ -132,15 +132,15 @@ def watch_tour_check(dbg):
     # 1. An app launched, its window dragged, closed: a spawn, a geometry
     #    save at the drag's end and at the close.
     dbg.open_app("Notepad")
-    w = dbg.window("untitled") if wait_for(lambda: dbg.window("untitled")) else None
+    w = dbg.window("Untitled - Notepad") if wait_for(lambda: dbg.window("Untitled - Notepad")) else None
     check("tour: Notepad opened", w is not None)
     if w:
         x, y = w["x"] + 80, w["y"] + 10
         dbg.drag(x, y, x + 90, y + 60, steps=6)
-        moved = dbg.window("untitled")
+        moved = dbg.window("Untitled - Notepad")
         check("tour: its window dragged", moved is not None and moved["x"] != w["x"],
               f"{w['x']} -> {moved and moved['x']}")
-        check("tour: closed", dbg.close_window("untitled"))
+        check("tour: closed", dbg.close_window("Untitled - Notepad"))
     # 2. A file arriving on the desktop: listed (and parsed) on the worker.
     probe = "/home/user/Desktop/zzframeio.txt"
     dbg.as_user(f"printf 'x\\n' > {probe}")

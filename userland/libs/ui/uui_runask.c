@@ -224,6 +224,17 @@ static void describe(void) {
                  g_info.kind == ULAUNCH_SCRIPT ? "script" : "program");
 }
 
+// A ROW OF ONLY BUTTONS IS CENTRED (docs/gui-guidelines.md, "A DIALOG'S
+// BUTTON ROW IS CENTRED"): a leading spacer with nothing before it goes,
+// and the row is placed UUI_CENTER. A split row (Edit at the left) spans
+// the width as it is.
+static unsigned centre_if_only_buttons(void) {
+    if (g_btn_l.count < 1 || g_btn_items[0].widget != &g_spacer) return UUI_FILL_W;
+    memmove(g_btn_items, g_btn_items + 1, sizeof *g_btn_items * (size_t)(g_btn_l.count - 1));
+    g_btn_l.count--;
+    return UUI_CENTER;
+}
+
 static void build(void) {
     describe();
     int ch = ugfx_char_h();
@@ -305,7 +316,8 @@ static void build(void) {
             g_focusables[nf++] = (struct uui_focusable){ &g_always, &uui_checkbox_ops };
         }
         g_root_items[nr++] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_gap, .flags = UUI_FILL_H };
-        g_root_items[nr++] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_btn_l, .flags = UUI_FILL_W };
+        g_root_items[nr++] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_btn_l,
+                                                .flags = centre_if_only_buttons() };
         g_root_l = (struct uui_layout){ .dir = UUI_COLUMN, .items = g_root_items, .count = nr, .margin = 14, .gap = 12 };
         uui_focus_init(&g_focus, g_focusables, nf);
         uui_focus_set(&g_focus, 0);
@@ -340,7 +352,8 @@ static void build(void) {
         g_focusables[nf++] = (struct uui_focusable){ &g_always, &uui_checkbox_ops };
     }
     g_root_items[nr++] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_gap, .flags = UUI_FILL_H };
-    g_root_items[nr++] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_btn_l, .flags = UUI_FILL_W };
+    g_root_items[nr++] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_btn_l,
+                                            .flags = centre_if_only_buttons() };
     g_root_l = (struct uui_layout){ .dir = UUI_COLUMN, .items = g_root_items, .count = nr, .margin = 14, .gap = 12 };
 
     uui_focus_init(&g_focus, g_focusables, nf);

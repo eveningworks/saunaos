@@ -1449,7 +1449,7 @@ did, each closed by a helper:
   matched`), so a settled input proves it; a line from a later callback
   only proves a positive.
 - **A wait that ALWAYS runs to its timeout is a fixed sleep nobody
-  sees**: a title that never matches (`"Notepad"` for `untitled -
+  sees**: a title that never matches (`"Notepad"` for `Untitled -
   Notepad`), a window waited out that the program keeps open, a report
   an idle app never repeats. The test passes on its fallback and pays
   the whole timeout every run; `gui_regress.py --sleep-profile` shows

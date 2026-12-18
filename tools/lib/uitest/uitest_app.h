@@ -61,6 +61,10 @@ void uitest_app_tick(int n);                       // n WIN_EV_TIMER ticks
 // Asks the window to close (WIN_EV_CLOSE, as Alt+F4) and runs the app to
 // the end. The app's exit status, or -1 when it did not exit.
 int  uitest_app_close(void);
+// The same ask, for a close the app may REFUSE (on_close returning 0, a
+// question up): 1 when the app exited (and is torn down), 0 when it is
+// still running and the case goes on.
+int  uitest_app_ask_close(void);
 
 // Writes the presented frame to $UITEST_KEEP/<case>-<tag>.ppm.
 void uitest_app_keep(const char *tag);

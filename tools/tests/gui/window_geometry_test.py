@@ -350,7 +350,7 @@ def run(dbg, qmp, res):
     # Notepad's Open chooser dragged by its title bar.
     note = "/bin/wm/apps/notepad=50,40,600,400"
     set_conf(dbg, note)
-    dbg.spawn("/bin/wm/apps/notepad", "untitled")
+    dbg.spawn("/bin/wm/apps/notepad", "Untitled - Notepad")
     dbg.key("0x0f", mods="ctrl")
     dlg = poll(lambda: next((w for w in reversed(dbg.windows()) if w.get("dialog")), None), 6)
     if dlg:

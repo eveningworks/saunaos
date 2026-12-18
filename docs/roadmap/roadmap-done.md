@@ -751,6 +751,7 @@ them by title.
 - [x] Standard commands, `std=` in a `.ui`: label, accel and icon; About, Exit and a generated shortcut sheet done by the toolkit
 - [x] A `newapp.py` generator in `tools/dev/`: a new app's folder, `.ui`, `.c` and Start-menu entry; the tutorial's menu section
 - [x] `newapp.py` writes the app's tests too: a GUI tool with its `RUNNER` header, and a host app test with `--menu`
+- [x] `uui_document`: dirty title, Open/Save/Save As, ask on close; Notepad, then Paint (Theme Editor: title and close only)
 
 ### Desktop productivity apps
 

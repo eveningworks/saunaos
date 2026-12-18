@@ -67,7 +67,7 @@ DEFAULTS = {"transparency": "off", "transparency.windows": "titlebars",
 
 
 def notepads(dbg):
-    return sorted([w for w in dbg.windows() if w["title"] == "untitled" and not w.get("popup")],
+    return sorted([w for w in dbg.windows() if w["title"] == "Untitled - Notepad" and not w.get("popup")],
                   key=lambda w: w["z"])
 
 

@@ -113,9 +113,9 @@ def main():
     dbg = DebugConsole(args.sock)
     print("Crash report viewer (base/ucrash.c, crashreports' viewer)")
 
-    # A new Notepad's window is titled "untitled": a wait on "Notepad" ran
+    # A new Notepad's window is titled "Untitled": a wait on "Notepad" ran
     # to its whole timeout.
-    dbg.spawn("/bin/wm/apps/notepad", "untitled")
+    dbg.spawn("/bin/wm/apps/notepad", "Untitled - Notepad")
     ps = dbg.send("sh ps") or ""
     pid = next((ln.split()[0] for ln in ps.splitlines() if ln.strip().endswith("notepad")), None)
     if not check("a Notepad is running to crash", pid):

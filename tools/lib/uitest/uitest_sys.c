@@ -148,6 +148,12 @@ int sys_unlink(const char *path) {
     return rc < 0 ? fail(rc) : 0;
 }
 
+// tolibc's open() and unlink(), on the stubs above: glibc's take Linux's
+// O_* values and the HOST's own paths (ABI_UNSAFE in uitest_hostcheck.py).
+// The chooser's file operations reach them (ui/uui_filedialog.h).
+int open(const char *path, int flags, ...) { return sys_open(path, flags); }
+int unlink(const char *path) { return sys_unlink(path); }
+
 int sys_rename(const char *from, const char *to) {
     g_fs_gen++;
     int rc = uh_rename(from, to);
@@ -791,6 +797,7 @@ unsigned geteuid(void) { return uitest_euid >= 0 ? (unsigned)uitest_euid : getui
 
 void sys_spawn_opts_init(struct sys_spawn_opts *o) { memset(o, 0, sizeof *o); }
 int sys_spawn_opts(const char *path, const struct sys_spawn_opts *o) { (void)path; (void)o; return fail(-38); }
+int sys_spawn(const char *path, const char *args, int stdout_fd) { (void)path; (void)args; (void)stdout_fd; return fail(-38); }
 int sys_waitpid(int pid, int *out_code) { (void)pid; (void)out_code; return fail(-10); }   // ECHILD
 
 // The names a decoder shows beside a failure, for the codes a case's events

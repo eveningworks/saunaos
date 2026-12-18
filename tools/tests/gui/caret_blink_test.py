@@ -85,7 +85,7 @@ def run(dbg, qmp, tmp, res):
     dbg.open_app("Notepad")
     dbg.settle()
     time.sleep(0.5)
-    w = dbg.window("untitled")
+    w = dbg.window("Untitled - Notepad")
     if not res.check("Notepad opened", bool(w)):
         return
     c = w["content"]

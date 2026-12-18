@@ -486,7 +486,7 @@ def wait_log(dbg, needle, timeout):
 
 
 def notepads(dbg):
-    return [w for w in dbg.windows() if "untitled" in w.get("title", "")]
+    return [w for w in dbg.windows() if "Untitled" in w.get("title", "")]
 
 
 def check_close_all(dbg, qmp, res):
@@ -540,7 +540,7 @@ def check_close_all(dbg, qmp, res):
     btns = {b["label"]: b for b in nt.get("buttons", [])}
     res.check("the notice says one Notepad window stayed open, and names it",
               nt.get("title") == "1 Notepad window stayed open" and
-              "untitled" in nt.get("sub", "") and "The other 2 closed" in nt.get("sub", ""),
+              "Untitled" in nt.get("sub", "") and "The other 2 closed" in nt.get("sub", ""),
               f"notice {nt}")
     res.check("...offering Show it and Force Quit",
               {"Show it", "Force Quit"} <= set(btns), f"buttons {list(btns)}")
@@ -632,7 +632,7 @@ def check_close_all_join(dbg, qmp, res):
     close_everything(dbg)
     spawn_notepads(dbg, 2)
     qmp.send_text("unsaved")   # the front Notepad, which will refuse
-    dirty = poll(lambda: focused_title(dbg).startswith("*"), 6)
+    dirty = poll(lambda: "* - Notepad" in focused_title(dbg), 6)   # `untitled* - Notepad`
     for _ in range(2):
         spawn_calculator(dbg)
     tb = strip(dbg)
@@ -713,14 +713,15 @@ def check_stayed_sentence(dbg, qmp, res):
         dbg.send(f"sh write {path} hello")
         before = dbg.state()["windows"]
         dbg.send(f"gui spawn {NOTEPAD} {path}")
-        # THIS file's window, focused: the prefix is unique to it.
+        # THIS file's window, focused: the name's prefix is unique to it.
+        base = path.rsplit("/", 1)[-1]
         poll(lambda: dbg.state()["windows"] > before and
-             focused_title(dbg).startswith(path[:12]), 15)
+             focused_title(dbg).startswith(base[:12]), 15)
         dbg.settle()
         qmp.send_text("x")   # dirty: it will ask to save
-        poll(lambda: focused_title(dbg).startswith("*" + path[:12]), 6)
+        poll(lambda: focused_title(dbg).startswith(base + "* - "), 6)
     titles = [w.get("title", "") for w in dbg.windows()]
-    dirty = [p for p in LONG_NAMES if any(t.startswith("*" + p[:12]) for t in titles)]
+    dirty = [p for p in LONG_NAMES if any(t.startswith(p.rsplit("/", 1)[-1] + "* - ") for t in titles)]
     res.check("three long-titled Notepads, each with unsaved text",
               len(dirty) == 3, f"titles {titles}")
     spawn_notepads(dbg, 1)   # the one that closes
@@ -735,7 +736,7 @@ def check_stayed_sentence(dbg, qmp, res):
         dbg.settle()
     # A REPEATED Close all that asks nobody must not push the card back:
     # early in the wait, ask the three that are still open again.
-    poll(lambda: not notepads(dbg), 4)   # the clean one, "untitled", has closed
+    poll(lambda: not notepads(dbg), 4)   # the clean one, "Untitled - Notepad", has closed
     time.sleep(wait_s / 4)   # the gap under test, not a wait for state
     tb = strip(dbg)
     if tb["buttons"]:

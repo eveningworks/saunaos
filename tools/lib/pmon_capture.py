@@ -9,7 +9,7 @@ Occurrences, strace -c, sysdig's topfiles -- one row per process and
 operation (and path, with by_path).
 
     with PmonCapture(dbg, process="notepad", classes="file") as cap:
-        dbg.spawn("/bin/wm/apps/notepad", "untitled")
+        dbg.spawn("/bin/wm/apps/notepad", "Untitled - Notepad")
     rows = cap.rows                      # dicts, most calls first
     total(rows, op="Stat")
 

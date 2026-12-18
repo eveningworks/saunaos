@@ -61,6 +61,13 @@ def read_file(dbg, path):
     return m.group(2) if m and int(m.group(1)) >= 0 else None
 
 
+def np_title(path):
+    """Notepad's title for a clean document (ui/uui_document.h): the
+    file's name, then " - Notepad"."""
+    return path.rsplit("/", 1)[-1] + " - Notepad"
+
+
+
 def typed(dbg, text):
     for ch in text:
         dbg.key("0x20" if ch == " " else ch, settle=False)   # `gui key  ` would send nothing
@@ -91,7 +98,7 @@ def copy_lines(dbg):
 def notepad_part(dbg, qmp, res, tmp):
     res.check(f"{PATH} is written", dbg.write_lines(PATH, ["x"]))
     dbg.send(f"gui spawn /bin/wm/apps/notepad {PATH}")
-    win = dbg.window_settled(PATH)
+    win = dbg.window_settled(np_title(PATH))
     if not res.check("Notepad opens", win is not None):
         return
     copy_lines(dbg)
@@ -170,7 +177,7 @@ def notepad_part(dbg, qmp, res, tmp):
               second is not None and second not in [r["text"] for r in rows(j)],
               f"removed {second!r}, left {[r['text'] for r in rows(j)[:4]]}")
     dbg.key(K_ESC)
-    dbg.close_window(PATH)
+    dbg.close_window(np_title(PATH))
 
 
 def terminal_part(dbg, qmp, res):
