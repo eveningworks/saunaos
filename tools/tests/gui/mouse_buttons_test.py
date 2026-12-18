@@ -212,7 +212,9 @@ def run(dbg, qmp, res):
               any(w == "press" and m & 0x01 for w, m, _ in t), str(t))
 
     # --- 4. what it is FOR: the thumb buttons navigate the File Manager -
-    files = open_app(dbg, FILES_TITLE)
+    # At "/", not the default ~: the home folder is drawn as a page of
+    # tiles, so "row 0" there is empty space under them.
+    files = dbg.spawn("/bin/wm/apps/files /", FILES_TITLE)
     res.check("5a. the File Manager opens", files is not None)
     if not files:
         return

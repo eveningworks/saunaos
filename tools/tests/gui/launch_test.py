@@ -226,7 +226,8 @@ def run(dbg, qmp, res):
     fresh()
     lay = select("hello.sh")
     names = sorted(n.rstrip("/") for n in fm.listing(dbg, DIR))
-    view_row = 1 + names.index("hello.sh") if "hello.sh" in names else None
+    # The list has no ".." row: a name's view row is its index.
+    view_row = names.index("hello.sh") if "hello.sh" in names else None
     m = None
     if lay and view_row is not None and 0 in lay.pane and 0 in lay.rowy:
         px, py, pw, ph = lay.pane[0]
