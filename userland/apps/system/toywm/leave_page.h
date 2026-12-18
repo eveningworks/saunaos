@@ -19,7 +19,7 @@
 // INITCTL_EXIT_SIGN_OUT and init brings the login screen back.
 enum leave_action { LEAVE_RESTART, LEAVE_SHUTDOWN, LEAVE_EXIT, LEAVE_SIGNOUT, LEAVE_ACTIONS,
                     // NOT ON THE PAGE'S CHOICE: asked by a root program
-                    // (WIN_REQ_LEAVE) -- System Update finishing an update.
+                    // (WIN_REQ_LEAVE) -- the Updates page finishing an update.
                     // SOFT is INITCTL_SOFT_RESTART; DESKTOP restarts this
                     // compositor alone (INITCTL_EXIT_RESTART).
                     LEAVE_SOFT_RESTART = LEAVE_ACTIONS, LEAVE_DESKTOP, LEAVE_ALL };

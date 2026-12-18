@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 13 | 5 |
 | [Storage](#storage) | 95 | 87 |
-| [The GUI](#the-gui) | 263 | 411 |
+| [The GUI](#the-gui) | 263 | 413 |
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 56 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 49 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **695** | **1142** |
+| **Total** | **695** | **1144** |
 <!-- END at-a-glance -->
 
 
@@ -678,10 +678,12 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 **Needs:** nothing. Picked 2026-12-18 from mockups (C -- Discover's and GNOME Software's shape; Windows keeps Windows Update in Settings).
 
-**Status (2026-12-18; `software:`):** picked, nothing built. Next: an Updates page in Software -- a hero card (the version, its size, this machine's build, when checked; Files… and Install now), What's new as New/Improved/Fixed rows, server, channel and Verify all files as links under it -- and System Update as an app goes away.
+**Status (2026-12-18; `software:`):** last shipped: the Updates page -- System Update folded into Software as its sidebar's Updates row (a `uui_herocard`, What's new as `uui_notelist` rows from the engine's `struct upd_note`, Files and the log behind Files..., `software --updates`); the System Update app is gone. Next: not picked -- the items below.
 
-- [ ] Software's Updates page, with a count badge in its side list
-- [ ] The update notification and `sysupdate` callers open Software at Updates; the System Update app retires
+- [ ] A notification when an update is waiting, opening Software at Updates -- nothing checks in the background today
+- [ ] `software --updates` with Software already open switches it to Updates -- a single-instance app is raised as it is
+
+*2 done -- [roadmap-done.md](roadmap-done.md#updates-in-software)*
 
 ### Desktop productivity apps
 **Needs:** Runtime + interop (allocator, file I/O), A layout engine for the GUI (layout) and Runtime font loading & text metrics (fonts).

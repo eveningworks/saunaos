@@ -32,7 +32,7 @@ char *retro_sounds(void) {
 // THE FILE: "retro-checks 2 W16SIZE W16SEC W16NSEC DRIVE_C\n", then a record per program,
 // "SIZE SEC NSEC LEN PATH\n" and LEN bytes of w16's answer. An answer is CURRENT while the program's
 // size and modification time are what they were AND it was given by this /bin/w16 for this default
-// drive C: -- a System Update that changes how w16 reads a program changes /bin/w16, and drive C:
+// drive C: -- an update that changes how w16 reads a program changes /bin/w16, and drive C:
 // holds the DLLs a program needs. One that is not current is still the best guess until w16 answers
 // again (retro_cache_peek()). A program's own drive C: is not in the key: changing it asks w16 again
 // (recheck()), and an answer naming DLLs it `needs` is never kept.

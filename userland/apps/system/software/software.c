@@ -49,6 +49,7 @@
 #include "ui/uui_textbox.h"
 #include "ui/uui_tree.h"
 #include "keyboard.h"
+#include "software_internal.h"
 
 enum {
     ID_MENU = 1, ID_SEARCH, ID_GPL, ID_CHECK, ID_CATS, ID_CARDS, ID_PROPS, ID_DETAIL_BTN,
@@ -60,7 +61,7 @@ enum {
 };
 enum { P_NONE = 0, P_REMOVE, P_ADD };
 // The sidebar's fixed rows; a category is CAT_FIRST + its index.
-enum { CAT_ALL = 1, CAT_INSTALLED, CAT_AVAILABLE, CAT_FIRST = 10 };
+enum { CAT_ALL = 1, CAT_INSTALLED, CAT_AVAILABLE, CAT_UPDATES, CAT_FIRST = 10 };
 
 // ---- the model ------------------------------------------------------------------
 
@@ -113,8 +114,8 @@ static void needs_names(int i, char *out, size_t cap) {
             n += (size_t)snprintf(out + n, cap - n, "%s%s", n ? ", " : "", g_set.c[k].name);
 }
 
-// The Web page engine draws Help's and System Update's pages: said
-// before it is removed (the design's warning).
+// The Web page engine draws Help's pages: said before it is removed (the
+// design's warning).
 static int holds_engine(int i) { return ucomponent_owner(&g_set, "/bin/webcontent") == i; }
 
 static int matches(int i, const char *q) {
@@ -143,6 +144,7 @@ static int in_cat(int i, int cat) {
     if (cat == CAT_ALL) return 1;
     if (cat == CAT_INSTALLED) return installed(i);
     if (cat == CAT_AVAILABLE) return !installed(i);
+    if (cat == CAT_UPDATES) return 0;
     int k = cat - CAT_FIRST;
     return k >= 0 && k < g_ncat_keys && !strcmp(g_set.c[i].category, g_cat_keys[k]);
 }
@@ -238,7 +240,7 @@ static struct uui_textbox g_search;
 static struct uui_switch g_gpl;
 static struct uui_button g_check, g_show, g_discard, g_apply, g_detail_btn;
 static struct uui_tree g_cats;
-// Three fixed rows, a heading, and a row per Category= -- which the build
+// Four fixed rows, a heading, and a row per Category= -- which the build
 // holds to components.py's CATEGORIES, nine words: a bound the data has.
 static struct uui_tree_node g_cat_nodes[24];
 static char g_cat_notes[24][12];
@@ -265,10 +267,13 @@ static struct uui_item g_widgets[] = {
     { .ops = &uui_button_ops,    .widget = &g_show,       .id = ID_SHOW_GPL, .name = "showgpl", .hidden = 1 },
     { .ops = &uui_button_ops,    .widget = &g_discard,    .id = ID_DISCARD, .name = "discard", .hidden = 1 },
     { .ops = &uui_button_ops,    .widget = &g_apply,      .id = ID_APPLY,   .name = "apply", .hidden = 1 },
+    // The Updates page, in the cards' place while its row is chosen (software_updates.c).
+    { .ops = &uui_scrollview_ops, .widget = &upd_page_view, .id = UPD_ID_PAGE, .name = "updates", .hidden = 1 },
     { .ops = &uui_statusbar_ops, .widget = &g_sb,         .id = ID_STATUS,  .name = "status" },
     { .ops = &uui_dialog_ops,    .widget = &g_ask,        .id = ID_DIALOG,  .name = "dialog" },
+    { .ops = &uui_dialog_ops,    .widget = &upd_dialog,   .id = UPD_ID_DIALOG, .name = "updatedialog" },
 };
-enum { W_PROPS = 6, W_DETAIL_BTN, W_SHOW, W_DISCARD, W_APPLY };
+enum { W_GPL = 2, W_CARDS = 5, W_PROPS, W_DETAIL_BTN, W_SHOW, W_DISCARD, W_APPLY, W_UPDATES };
 
 static int detail_shown(void) { return g_view == UUI_APPCARD_ROWS; }
 
@@ -292,13 +297,16 @@ static void build_cats(void) {
         count[installed(i) ? 1 : 2]++;
         if (k < 16) per[k]++;
     }
-    static const char *const FIXED[] = { "All", "Installed", "Available" };
-    static const char *const ICON[] = { "cat-all", "cat-system", "sysupdate" };
+    static const char *const FIXED[] = { "All", "Installed", "Available", "Updates" };
+    static const char *const ICON[] = { "cat-all", "cat-system", "sysupdate", "tb-refresh" };
     g_ncat_nodes = 0;
-    for (int f = 0; f < 3; f++) {
-        snprintf(g_cat_notes[g_ncat_nodes], sizeof g_cat_notes[0], "%d", count[f]);
-        g_cat_nodes[g_ncat_nodes] = (struct uui_tree_node){ .label = FIXED[f], .id = CAT_ALL + f,
-                                                            .icon = ICON[f], .note = g_cat_notes[g_ncat_nodes] };
+    for (int f = 0; f < 4; f++) {
+        // Updates' count is a badge, and only while there is one.
+        int n = f < 3 ? count[f] : upd_page_badge();
+        snprintf(g_cat_notes[g_ncat_nodes], sizeof g_cat_notes[0], "%d", n);
+        g_cat_nodes[g_ncat_nodes] = (struct uui_tree_node){ .label = FIXED[f], .id = CAT_ALL + f, .icon = ICON[f],
+                                                            .note = f < 3 || n ? g_cat_notes[g_ncat_nodes] : 0,
+                                                            .note_pill = f == 3 };
         g_ncat_nodes++;
     }
     g_cat_nodes[g_ncat_nodes++] = (struct uui_tree_node){ .label = "Categories", .kind = UUI_TREE_HEADER, .id = 0 };
@@ -421,7 +429,7 @@ static void build_props(void) {
     needed_by(i, names, sizeof names);
     if (holds_engine(i)) {
         size_t n = strlen(names);
-        snprintf(names + n, sizeof names - n, "%sHelp, System Update", n ? ", " : "");
+        snprintf(names + n, sizeof names - n, "%sHelp", n ? ", " : "");
     }
     uui_props_row(&g_props, "Needed by", "%s", names[0] ? names : "Nothing else");
     needs_names(i, names, sizeof names);
@@ -447,7 +455,7 @@ static void build_props(void) {
         (void)w;
         if (dep[0]) uui_props_row(&g_props, "", "Removing it also removes %s.", dep);
         if (holds_engine(i))
-            uui_props_row(&g_props, "", "Help and System Update's notes then show their pages as plain text.");
+            uui_props_row(&g_props, "", "Help then shows its pages as plain text.");
     }
 }
 
@@ -813,7 +821,7 @@ static void about(struct uapp *a) {
 
 static void command(struct uapp *a, int code) {
     switch (code) {
-    case CMD_CHECK:   do_check(); break;
+    case CMD_CHECK:   if (g_cat == CAT_UPDATES) upd_page_check(a); else do_check(); break;
     case CMD_APPLY:   confirm_apply(a); break;
     case CMD_DISCARD: if (!g_job.running) { discard(); rebuild(); } break;
     case CMD_EXIT:    uapp_quit(a, 0); break;
@@ -828,7 +836,7 @@ static void command(struct uapp *a, int code) {
 static unsigned item_flags(int code) {
     switch (code) {
     case CMD_APPLY: case CMD_DISCARD: return g_nqueue && !g_job.running ? 0 : UUI_MI_DISABLED;
-    case CMD_CHECK: return g_job.running ? UUI_MI_DISABLED : 0;
+    case CMD_CHECK: return (g_cat == CAT_UPDATES ? upd_page_busy() : g_job.running) ? UUI_MI_DISABLED : 0;
     case CMD_CARDS: return g_view == UUI_APPCARD_CARDS ? UUI_MI_CHECKED : 0;
     case CMD_LIST:  return g_view == UUI_APPCARD_ROWS ? UUI_MI_CHECKED : 0;
     case CMD_GPL:   return g_show_gpl ? UUI_MI_CHECKED : 0;
@@ -854,6 +862,8 @@ static void layout(int cw, int ch) {
     int kw = ugfx_text_width("Check server") + pad * 4;
     uui_button_set_geometry(&g_check, cw - pad - kw, ry, kw, bh);
     int sw, sh;
+    int updates = g_cat == CAT_UPDATES;
+    g_widgets[W_GPL].hidden = updates;
     uui_switch_natural_size(&g_gpl, &sw, &sh);
     uui_switch_set_geometry(&g_gpl, cw - pad * 3 - kw - sw, mh + (rowh - sh) / 2);
     int sbh = uui_statusbar_height(&g_sb);
@@ -870,6 +880,19 @@ static void layout(int cw, int ch) {
     }
     g_side_w = pad * 16;
     uui_tree_ops.set_geometry(&g_cats, 0, g_body_y, g_side_w, g_body_h);
+    // The Updates page takes the cards' place, and the banner's and the details'.
+    g_widgets[W_UPDATES].hidden = !updates;
+    g_widgets[W_CARDS].hidden = updates;
+    upd_page_show(updates);
+    if (updates) {
+        g_widgets[W_SHOW].hidden = g_widgets[W_PROPS].hidden = g_widgets[W_DETAIL_BTN].hidden = 1;
+        upd_page_layout(g_side_w + 1, g_body_y, cw - g_side_w - 1, g_foot_y - g_body_y);
+        uui_dialog_set_bounds(&g_ask, 0, 0, cw, ch);
+        uui_dialog_set_bounds(&upd_dialog, 0, 0, cw, ch);
+        return;
+    }
+    g_widgets[W_PROPS].hidden = !detail_shown();
+    if (!detail_shown()) g_widgets[W_DETAIL_BTN].hidden = 1;
     // The banner, over the content, while the switch hides something.
     int cx = g_side_w + 1, cwid = cw - cx;
     g_banner_y = 0;
@@ -902,6 +925,7 @@ static void layout(int cw, int ch) {
         }
     }
     uui_dialog_set_bounds(&g_ask, 0, 0, cw, ch);
+    uui_dialog_set_bounds(&upd_dialog, 0, 0, cw, ch);
 }
 
 static void draw_detail_head(struct ugfx_surface *s, int cw) {
@@ -942,14 +966,14 @@ static void on_draw(struct uapp *a, struct uapp_draw *dr) {
     ugfx_fill_rect(s, 0, mh, s->w, g_body_y - mh - 1, UTHEME_CHROME);
     ugfx_fill_rect(s, 0, g_body_y - 1, s->w, 1, UTHEME_SEPARATOR);
     ugfx_fill_rect(s, g_side_w, g_body_y, 1, g_foot_y - g_body_y, UTHEME_SEPARATOR);
-    if (g_banner[0]) {
+    if (g_banner[0] && g_cat != CAT_UPDATES) {
         int bh = lh + pad;
         uint32_t bg = ugfx_blend(UTHEME_WINDOW_BG, utheme_severity(UTHEME_SEV_WARNING), 0x30);
         ugfx_fill_rect(s, g_side_w + 1, g_banner_y, s->w - g_side_w - 1, bh + pad, bg);
         ugfx_draw_string_clipped(s, g_side_w + 1 + pad, g_banner_y + (bh + pad - lh) / 2, g_show.x - g_side_w - pad * 3,
                                  g_banner, UTHEME_TEXT, bg);
     }
-    if (detail_shown()) draw_detail_head(s, s->w);
+    if (detail_shown() && g_cat != CAT_UPDATES) draw_detail_head(s, s->w);
     if (g_nqueue) {
         ugfx_fill_rect(s, 0, g_foot_y, s->w, g_sb.y - g_foot_y, UTHEME_CHROME);
         ugfx_fill_rect(s, 0, g_foot_y, s->w, 1, UTHEME_SEPARATOR);
@@ -971,11 +995,11 @@ static void on_draw(struct uapp *a, struct uapp_draw *dr) {
                          : installed(g_card_comp[n]) ? "installed" : "available");
     // ...and each sidebar row, by its key (nothing in it collapses, so a
     // node's index is its row).
-    static const char *const FIXED_KEY[] = { "all", "installed", "available" };
+    static const char *const FIXED_KEY[] = { "all", "installed", "available", "updates" };
     for (int r = 0; r < g_cats.count; r++) {
         int id = g_cats.nodes[r].id;
         const char *key = id >= CAT_FIRST && id - CAT_FIRST < g_ncat_keys ? g_cat_keys[id - CAT_FIRST]
-                        : id >= CAT_ALL && id <= CAT_AVAILABLE ? FIXED_KEY[id - CAT_ALL] : 0;
+                        : id >= CAT_ALL && id <= CAT_UPDATES ? FIXED_KEY[id - CAT_ALL] : 0;
         if (key)
             uapp_logf_layout("software: layout cats.%s %d %d %d %d\n", key, g_cats.x,
                              g_cats.y + (r - g_cats.top) * uui_tree_row_h(&g_cats), g_cats.w,
@@ -997,8 +1021,8 @@ static void answer(struct uapp *a, int code) {
 }
 
 static void on_widget(struct uapp *a, int id, int reason) {
-    (void)reason;
     g_app = a;
+    if (upd_page_widget(a, id, reason)) { build_cats(); return; }
     int code;
     switch (id) {
     case ID_MENU: if ((code = uui_menubar_take_code(&g_menu)) > 0) command(a, code); break;
@@ -1033,8 +1057,9 @@ static void on_widget(struct uapp *a, int id, int reason) {
 
 static void on_action(struct uapp *a, int code) {
     g_app = a;
+    if (upd_page_action(a, code)) { uapp_redraw(a); return; }
     switch (code) {
-    case ID_CHECK:      do_check(); break;
+    case ID_CHECK:      command(a, CMD_CHECK); break;
     case ID_SHOW_GPL:   set_gpl(1); break;
     case ID_DISCARD:    command(a, CMD_DISCARD); break;
     case ID_APPLY:      confirm_apply(a); break;
@@ -1046,11 +1071,18 @@ static void on_action(struct uapp *a, int code) {
 
 static void on_key(struct uapp *a, int key, unsigned mods) {
     int code;
+    // A dialog is modal: F5 or Ctrl+S behind it would start a check or an
+    // apply under the question (an Updates dialog takes its own keys here).
+    if (uui_dialog_is_open(&g_ask) || uui_dialog_is_open(&upd_dialog)) {
+        if (upd_page_key(a, key, mods)) uapp_redraw(a);
+        return;
+    }
     if (uui_menubar_key(&g_menu, key, &code)) {
         if (code > 0) command(a, code);
         uapp_redraw(a);
         return;
     }
+    if (upd_page_key(a, key, mods)) { uapp_redraw(a); return; }
     if (key == KEY_F5) command(a, CMD_CHECK);
     else if ((mods & KEY_MOD_CTRL) && key == '1') command(a, CMD_CARDS);
     else if ((mods & KEY_MOD_CTRL) && key == '2') command(a, CMD_LIST);
@@ -1061,6 +1093,10 @@ static void on_key(struct uapp *a, int key, unsigned mods) {
 }
 
 static int on_user(struct uapp *a, int a0, int a1) {
+    if (upd_page_user(a, a0, a1)) {
+        build_cats();   // the badge follows the check
+        return 1;
+    }
     switch (a0) {
     case EV_CHECKED:
         g_job.running = 0;
@@ -1093,9 +1129,20 @@ static int on_user(struct uapp *a, int a0, int a1) {
 
 // Redraws while a job's progress moves; nothing is read from disk here.
 static int on_tick(struct uapp *a) {
-    (void)a;
-    return g_job.running;
+    return g_job.running | upd_page_tick(a);
 }
+
+static void on_open(struct uapp *a) {
+    g_app = a;
+    upd_page_open(a);
+}
+
+static void on_draw_over(struct uapp *a, struct uapp_draw *d) {
+    (void)d;
+    upd_page_draw_over(a);
+}
+
+static int on_close(struct uapp *a) { return upd_page_close(a); }
 
 // The GPL switch flipped elsewhere (System Settings, `config`): the
 // settings signal, not a poll. A change during a job is read when it ends.
@@ -1112,12 +1159,16 @@ static void default_size(int *w, int *h) {
 }
 
 int main(int argc, char **argv) {
-    (void)argc;
     // Adding or removing a component writes /bin, /usr and
     // /var/lib/update: run elevated, after the person allows it
-    // (base/upriv.h), as System Update does.
+    // (base/upriv.h), as the Updates page needs.
     if (upriv_elevate_self(argv) < 0) return 1;
     if (!ugfx_font_init()) return 2;
+    // `software --updates` opens at the Updates page: Start's Updates, and
+    // whatever said "an update is waiting".
+    for (int i = 1; i < argc; i++)
+        if (!strcmp(argv[i], "--updates")) g_cat = CAT_UPDATES;
+    upd_page_init();
     struct uui_builder *menus = uui_builder_load("software", MENU_NAMES,
                                                 (int)(sizeof MENU_NAMES / sizeof MENU_NAMES[0]));
     int bar_count;
@@ -1171,8 +1222,11 @@ int main(int argc, char **argv) {
         .widgets      = g_widgets,
         .widget_count = (int)(sizeof g_widgets / sizeof g_widgets[0]),
         .focus        = &g_focus,
-        .tick_ms      = 250,
+        .tick_ms      = 100,
         .on_tick      = on_tick,
+        .on_open      = on_open,
+        .on_draw_over = on_draw_over,
+        .on_close     = on_close,
         .on_setting   = on_setting,
         .on_user      = on_user,
         .on_draw      = on_draw,

@@ -156,7 +156,7 @@ static struct uui_picture_tiles g_wall_tiles;
 #define READY_ROWS 7
 static const char *const READY_LABEL[READY_ROWS] = {
     "Region & formats", "Keyboard", "Time zone", "Appearance", "Computer name", "Network",
-    "System Update",
+    "Update server",
 };
 static char g_ready_text[READY_ROWS][160];
 static struct uui_custom g_ready;
@@ -714,9 +714,9 @@ static void build(void) {
     caption(&c_net, "Wired network");
     uui_label_init(&g_net1, g_net1_text);
     uui_label_init(&g_net2, g_net2_text);
-    caption(&c_server, "System Update server");
+    caption(&c_server, "Update server");
     uui_textbox_init(&g_server, server);
-    hint(&g_server_hint, "Where System Update looks for new versions of SaunaOS.");
+    hint(&g_server_hint, "Where Software's Updates page looks for new versions of SaunaOS.");
     uui_label_init(&g_server_err, "");
     g_server_err.fg = UUI_ROLE(severity[UTHEME_SEV_ERROR]);
     P_NET[0] = item(&uui_label_ops, &c_net, 0, "net_caption", 0);

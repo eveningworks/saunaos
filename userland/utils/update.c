@@ -1,6 +1,6 @@
 // update -- bring this machine up to date from an update server.
 //
-// A FRONT END over userland/common/upd.c, which the System Update window
+// A FRONT END over userland/common/upd.c, which Software's Updates page
 // shares. The engine writes its whole log to /var/log/update.log; this
 // shows a summary and a progress bar, and the log by level with -v, -vv
 // and -vvv (enum upd_log_level). Like apt and dnf it asks before it
@@ -43,7 +43,7 @@ static const struct uargs_prog PROG = {
     .usage = "[-n] [-y] [-v...] [--verify] [--from URL] [--go-back]\n"
              "--server [URL] | --channel [NAME] | --channels | --log",
     .summary = "Bring this machine up to date from its update server: show what is new,\n"
-               "ask, then download and install. The System Update window does the same.",
+               "ask, then download and install. Software's Updates page does the same.",
     .opts = OPTS,
     .notes = "The full log of every run is /var/log/update.log, whatever -v says.\n"
              "Exit status: 0 done or up to date, 1 failed or not installed, 2 bad usage.",
@@ -77,7 +77,7 @@ static void on_progress(void *ctx, const struct upd_plan *p, int idx) {
 
 // A NEWER BOOT LOADER, said and never written: an update replaces files,
 // and GRUB's core is the one write that decides whether the machine boots
-// (base/ubootrefresh.h). System Update offers the same as a button.
+// (base/ubootrefresh.h). Software's Updates page offers the same as a button.
 static void boot_loader_note(void) {
     struct ubootrefresh_offer o;
     ubootrefresh_offer(&o);

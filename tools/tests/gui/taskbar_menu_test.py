@@ -59,7 +59,7 @@ import port_guard                              # noqa: E402
 STRIP_ROWS = ["Task Manager", "-", "Combine buttons", "Button position", "Buttons",
               "Floating panel", "-", "Taskbar settings"]
 START_ROWS = ["Terminal", "File Manager", "-", "Task Manager", "Device Manager",
-              "Log Viewer", "Crash Reports", "Boot Manager", "System Update", "-",
+              "Log Viewer", "Crash Reports", "Boot Manager", "Updates", "-",
               "System Settings", "-", "Leave"]
 
 

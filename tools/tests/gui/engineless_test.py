@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Help and System Update with no Web page engine: their pages drawn as Markdown, not a dead web view.
+"""Help with no Web page engine: its pages drawn as Markdown, not a dead web view.
 
 docs/design/software-design.md, stage 3. The engine (/bin/webcontent, NetSurf) is
-an optional component a machine may remove, and Help and System Update's
-notes show their Markdown through it when it is there. Without it each
-must decide, AT START, to draw the page with uui_markdown -- a web view
-with no engine draws only its "the page stopped" card.
+an optional component a machine may remove, and Help shows its Markdown
+through it when it is there. Without it Help must decide, AT START, to
+draw the page with uui_markdown -- a web view with no engine draws only
+its "the page stopped" card. (Software's release notes draw their own
+rows, uui_notelist, with or without the engine.)
 
 WHAT IT CHECKS, and what a broken version would still pass:
 
@@ -14,7 +15,6 @@ WHAT IT CHECKS, and what a broken version would still pass:
     reports the overview's links the way uui_markdown reports them
     (`help: link kernel ...`, not the content process's `doc.link`), and
     the page is DRAWN -- ink in the doc rect of a settled frame;
-  - System Update says the same of its notes, and its notes rect is drawn;
   - THE CONTROL, in the same run: with the engine put back, a new Help
     says the opposite (`the web page engine`) -- so the line is not a
     constant, and the first half saw a real difference.
@@ -25,7 +25,7 @@ component would need an update server to add it back.
     python3 tools/tests/gui/engineless_test.py --instance 8
 """
 
-RUNNER = {"covers": "Help and System Update draw their Markdown with no Web page engine"}
+RUNNER = {"covers": "Help draws its Markdown with no Web page engine"}
 
 import argparse
 import os
@@ -42,7 +42,6 @@ from harness import Results, poll               # noqa: E402
 
 ENGINE = "/bin/webcontent"
 HELP, HELP_TITLE = "/bin/wm/apps/help", "Help"
-UPD, UPD_TITLE = "/bin/wm/system/sysupdate", "System Update"
 
 
 def ink(qmp, tmp, rect):
@@ -92,11 +91,10 @@ def main():
     if not args.in_gui:
         enter_gui(qmp, args.sock)
     dbg = DebugConsole(args.sock)
-    print("Help and System Update with no Web page engine")
+    print("Help with no Web page engine")
     moved = False
     try:
         close(dbg, HELP_TITLE)
-        close(dbg, UPD_TITLE)
         out = dbg.send(f"sh mv {ENGINE} {ENGINE}.off")
         moved = present(dbg, "webcontent.off")
         res.check("the engine can be moved away", moved and not present(dbg, "webcontent"), out)
@@ -118,18 +116,6 @@ def main():
         res.check("...and the page is drawn", doc is not None and ink(qmp, args.tmp, screen_rect(doc)) > 500)
         close(dbg, HELP_TITLE)
 
-        # --- System Update's notes
-        dbg.logs("sysupdate:", clear=True)
-        win = dbg.spawn(UPD, UPD_TITLE)
-        res.check("System Update opens", win is not None)
-        res.check("System Update says its notes are uui_markdown's",
-                  drawn_by(dbg, "sysupdate:") == "uui_markdown", str(drawn_by(dbg, "sysupdate:", 1)))
-        notes = poll(lambda: dbg.widgets(UPD_TITLE).get("notes"), 10, 0.3)
-        # The check starts on open and writes its first line into the notes.
-        drawn = notes and poll(lambda: ink(qmp, args.tmp, screen_rect(notes)) > 40 or None, 10, 0.5)
-        res.check("...and its notes are drawn", bool(drawn))
-        res.check("...with no webcontent process", not dbg.processes_named("webcontent"))
-        close(dbg, UPD_TITLE)
     finally:
         if moved:
             dbg.send(f"sh mv {ENGINE}.off {ENGINE}")

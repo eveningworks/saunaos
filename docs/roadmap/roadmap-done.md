@@ -754,6 +754,11 @@ them by title.
 - [x] `uui_document`: dirty title, Open/Save/Save As, ask on close; Notepad, then Paint (Theme Editor: title and close only)
 - [x] `uui_document`'s Recent: a `std=recent` submenu the toolkit fills from `base/urecent.h`, Notepad's own Recent menu moved onto it
 
+### Updates in Software
+
+- [x] Software's Updates page, with a count badge in its side list
+- [x] The `sysupdate` callers open Software at Updates; the System Update app retires
+
 ### Desktop productivity apps
 
 - [x] ~~Real RING-3 filesystem API surface (list/stat/create/delete/seek)~~ done -- every one of those is a syscall now

@@ -99,6 +99,10 @@ struct uui_tree_node {
     // with the same colour. Last, for the positional-initialiser reason.
     int swatch_on;
     uint32_t swatch;
+    // `note` drawn as an ACCENT PILL, white on the accent: a count that
+    // asks for attention (Software's "Updates 6"), where a plain note is
+    // only information. Last, for the positional-initialiser reason.
+    int note_pill;
 };
 
 struct uui_ctxmenu_src;   // a node's right-click menu (ui/uui_ctxmenu.h)

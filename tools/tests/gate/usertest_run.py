@@ -94,7 +94,7 @@ VM = toolpath.tool("vm.py")
 TESTS = [
     ("libc_test", 0, None, None),
     # base/ustale.h: a program renamed over while it runs is stale -- what
-    # System Update's Restart needed tab lists (proc_info's exe_ino).
+    # the Updates page's stale section lists (proc_info's exe_ino).
     ("ustale_test", 0, None, None),
     # A setting DECLARED in /usr/share/settings, rather than
     # registered in kernel C (base/usetting_schema.h). It runs here and

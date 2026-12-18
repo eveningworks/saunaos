@@ -13,7 +13,7 @@ the update server tags each manifest line with `component=<id>`.
 
 ```
 Name=Web page engine
-Summary=Draws web pages for the Web Browser, Help and System Update's notes
+Summary=Draws web pages for the Web Browser and Help
 Project=NetSurf
 Category=internet
 License=GPL-2.0-only

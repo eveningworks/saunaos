@@ -1,0 +1,8 @@
+# Updates -- Software's Updates page; see this directory's README.md for the format.
+Name=Updates
+Exec=/bin/wm/system/software --updates
+# Its own: the default (Exec's program) is the Software entry's.
+AppId=updates
+Category=system
+Comment=Install a newer build from the update server
+Icon=sysupdate

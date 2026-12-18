@@ -32,7 +32,7 @@
 static int g_log_fd = -1;
 
 // The run's log, UPD_LOG_PATH: opened afresh by each run, and closed by
-// every way out of one -- a long-running app (System Update, Software)
+// every way out of one -- a long-running app (Software)
 // would otherwise hold it between runs.
 static int mkdir_parents(const char *path);
 static void log_open(void) {
@@ -186,7 +186,7 @@ static int grow_sink(void *ctx, const void *data, size_t len) {
 }
 
 // A server that stops answering fails the run rather than holding it --
-// and the System Update window, which cannot close while a job runs.
+// and Software's Updates page, whose window cannot close while a job runs.
 #define UPD_READ_TIMEOUT_MS 30000u
 
 static void url_for(const struct upd_plan *p, const char *rest, char *out, size_t cap) {
@@ -622,6 +622,40 @@ static int is_sha(const char *s) {
 // tools) and is not shown. The server is unauthenticated, so this is
 // text to SHOW and nothing more; a line it does not understand is
 // skipped and counted. A server with no notes is not an error.
+// A note as a row, in the order read; note_order() then groups them.
+static void note_add(struct upd_note **v, int *n, int *cap, int kind, const char *area,
+                     const char *text) {
+    char *t = strdup(text);
+    if (!t || !UGROW(*v, *cap, *n + 1)) { free(t); return; }
+    struct upd_note *r = &(*v)[(*n)++];
+    r->kind = kind;
+    snprintf(r->area, sizeof r->area, "%s", area);
+    r->text = t;
+}
+
+// The rows in the markdown's order: the kinds, then the areas as first met.
+static void note_order(struct upd_plan *p, struct upd_note *raw, int n) {
+    p->note = malloc(sizeof *p->note * (size_t)(n ? n : 1));
+    if (!p->note) {
+        for (int i = 0; i < n; i++) free(raw[i].text);
+        return;
+    }
+    int k = 0;
+    for (int kind = UPD_NOTE_NEW; kind <= UPD_NOTE_FIXED; kind++)
+        for (int i = 0; i < n; i++)
+            if (raw[i].kind == kind) p->note[k++] = raw[i];
+    for (int i = 0; i < n; i++) {
+        if (raw[i].kind != UPD_NOTE_INTERNAL || !raw[i].text) continue;
+        for (int j = i; j < n; j++)
+            if (raw[j].kind == UPD_NOTE_INTERNAL && raw[j].text && !strcmp(raw[j].area, raw[i].area)) {
+                p->note[k++] = raw[j];
+                if (j != i) raw[j].text = 0;   // taken
+            }
+        raw[i].text = 0;
+    }
+    p->note_count = k;
+}
+
 __attribute__((noinline))   // its request is kilobytes, and upd_check() already holds one
 static void fetch_notes(struct upd_plan *p, const struct upd_hooks *h) {
     static const char *const KIND[] = { "new", "improved", "fixed" };
@@ -654,6 +688,8 @@ static void fetch_notes(struct upd_plan *p, const struct upd_hooks *h) {
     struct growbuf area[AREAS] = { { 0 } };
     int areas = 0;
     int bad = 0;
+    struct upd_note *raw = 0;
+    int nraw = 0, rawcap = 0;
     char *save = 0;
     for (char *l = strtok_r(b.p, "\n", &save); l; l = strtok_r(0, "\n", &save)) {
         size_t len = strlen(l);
@@ -683,6 +719,7 @@ static void fetch_notes(struct upd_plan *p, const struct upd_hooks *h) {
                 break;
             area_n[a]++;
             p->notes_hood++;
+            note_add(&raw, &nraw, &rawcap, UPD_NOTE_INTERNAL, area_name[a], what);
             continue;
         }
         int k = 0;
@@ -692,8 +729,11 @@ static void fetch_notes(struct upd_plan *p, const struct upd_hooks *h) {
             grow_sink(&sect[k], "\n", 1))
             break;
         p->notes_count++;
+        note_add(&raw, &nraw, &rawcap, k, "", text);
     }
     free(b.p);
+    note_order(p, raw, nraw);
+    free(raw);
     if (bad) say(h, "notes: ignored %d line%s this client does not understand", bad,
                  bad == 1 ? "" : "s");
 
@@ -1675,6 +1715,10 @@ void upd_plan_free(struct upd_plan *p) {
     free(p->files);
     free(p->manifest);
     free(p->notes);
+    for (int i = 0; i < p->note_count; i++) free(p->note[i].text);
+    free(p->note);
+    p->note = 0;
+    p->note_count = 0;
     p->manifest = 0;
     p->notes = 0;
     p->files = 0;

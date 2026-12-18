@@ -236,7 +236,7 @@ void startup_init(void) {
     uui_setting_row_init(&g_su_row[0], "Default boot entry",
                          "What starts when nobody picks from the menu.", (struct uui_item){ 0 });
     uui_setting_row_init(&g_su_row[1], "Show the boot menu for",
-                         "At 0 the menu is hidden, and System Update cannot install a kernel.",
+                         "At 0 the menu is hidden, and Updates cannot install a kernel.",
                          (struct uui_item){ 0 });
     uui_setting_row_init(&g_su_row[2], "Next restart",
                          "Boot another entry once; the restart after uses the default.",

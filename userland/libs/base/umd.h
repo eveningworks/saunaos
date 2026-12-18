@@ -160,7 +160,7 @@ int umd_section_find(const char *src, int len, const char *key, int *off);
 // --- as HTML, for a web engine (base/umd_html.c) -----------------------
 //
 // The same blocks and inline rules as umd_render(), written as HTML a
-// page is made of: Help's pages and System Update's What's new, drawn by
+// page is made of: Help's pages, drawn by
 // ui/uui_webview.h. No <html> or stylesheet: the caller wraps it.
 enum {
     UMD_HTML_DETAILS_OPEN,   // a fold's summary as a heading, its body after it

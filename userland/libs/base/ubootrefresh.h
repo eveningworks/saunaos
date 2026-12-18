@@ -3,7 +3,7 @@
 
 // THE BOOT LOADER, REWRITTEN IN PLACE -- `grub-install` on a machine that
 // is already installed -- and whether it is worth doing: what `install
-// --bootloader` runs and what System Update offers.
+// --bootloader` runs and what Software's Updates page offers.
 //
 // An update replaces every file and the kernel but never GRUB's core
 // image, which lives in raw sectors. What that core carries is known only
@@ -66,7 +66,7 @@ const char *ubootrefresh_plan(struct ubootrefresh_plan *p);
 
 // Opt in to the UEFI loader on a disk that boots BIOS/CSM (`install
 // --bootloader --uefi`): what moved the X99 to GOP's larger sizes. Never
-// from System Update's button. 0, or -1 when no loader was staged.
+// from the Updates page's button. 0, or -1 when no loader was staged.
 int ubootrefresh_add_efi(struct ubootrefresh_plan *p);
 
 // Rewrite it: the boot sector and core image (read back before the boot sector is written), the UEFI

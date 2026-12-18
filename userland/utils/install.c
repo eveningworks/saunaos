@@ -70,7 +70,7 @@ static void refuse(const char *why) { printf("install: %s\n", why); }
 static void say(void *ctx, const char *line) { (void)ctx; printf("install: %s\n", line); }
 
 // THE BOOTLOADER, REWRITTEN IN PLACE -- `grub-install` on a machine that
-// is already installed (base/ubootrefresh.h, which System Update runs
+// is already installed (base/ubootrefresh.h, which the Updates page runs
 // too). It exists because an installed machine could not otherwise gain a
 // boot loader it does not already have: the full installer ERASES its
 // target and refuses the disk the machine runs from.

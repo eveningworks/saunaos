@@ -1,5 +1,5 @@
 // base/ustale.h: a program renamed over while it runs is reported, one
-// that is not is not -- the question System Update's "Restart needed" tab
+// that is not is not -- the question the Updates page's stale section
 // asks. A copy of /bin/sleep runs from /var/tmp, and an update's way of
 // replacing it (a new file renamed over the path) is done to it.
 #include "base/utest.h"

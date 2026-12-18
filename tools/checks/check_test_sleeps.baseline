@@ -156,8 +156,8 @@
 22 tools/tests/gui/start_menu_test.py
 5 tools/tests/gui/start_settings_test.py
 9 tools/tests/sweep/stdin_test.py
-1 tools/tests/gui/sysupdate_channels_test.py
-5 tools/tests/gui/sysupdate_test.py
+1 tools/tests/gui/updates_channels_test.py
+1 tools/tests/gui/updates_test.py
 2 tools/tests/gui/tabs_gui_test.py
 19 tools/tests/gui/taskbar_drag_test.py
 3 tools/tests/gui/taskbar_menu_test.py

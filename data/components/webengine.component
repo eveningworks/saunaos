@@ -1,8 +1,8 @@
 # The optional component Web page engine (docs/design/software-design.md): NetSurf,
-# one sandboxed /bin/webcontent per page. Help and System Update show their
-# Markdown through uui_markdown when it is removed.
+# one sandboxed /bin/webcontent per page. Help shows its Markdown through
+# uui_markdown when it is removed.
 Name=Web page engine
-Summary=Draws web pages for the Web Browser, Help and System Update's notes
+Summary=Draws web pages for the Web Browser and Help
 Project=NetSurf
 Category=internet
 License=GPL-2.0-only

@@ -130,7 +130,7 @@ static const struct context_menu_item LEAVE_ROWS[] = {
 // The tools, in groups; an empty id is a separator.
 static const char *const START_TOOLS[] = {
     "terminal", "files", "",
-    "taskmgr", "devmgr", "logview", "crashreports", "bootmgr", "sysupdate", "",
+    "taskmgr", "devmgr", "logview", "crashreports", "bootmgr", "updates", "",
     "settings",
 };
 #define START_TOOL_COUNT ((int)(sizeof START_TOOLS / sizeof START_TOOLS[0]))

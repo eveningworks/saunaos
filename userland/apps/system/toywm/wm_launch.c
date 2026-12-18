@@ -2,7 +2,7 @@
 // (abi/win_proto.h has the contract). THE POLICY IS AN ALLOW-LIST OF TWO, BOTH WAYS -- what the
 // asker IS comes from the kernel, never from what it says: a w16 may start /bin/w16 with "--" and an
 // existing file (a Win16 program starting another, userland/utils/w16/shell16.c); and a ROOT client
-// may start one program, no arguments, as the person at the desktop -- System Update reopening an
+// may start one program, no arguments, as the person at the desktop -- the Updates page reopening an
 // app it restarted, which as root it could not start as them. Any other client, a sandboxed parser
 // of hostile input included, is refused before the path is even looked at. A client asks with pieces of each argument; the last
 // message starts it and is answered with the pid -- ON A LATER FRAME: the file's check and the spawn

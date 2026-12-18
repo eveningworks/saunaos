@@ -5,7 +5,7 @@
 // WebContent process.
 //
 // THE ONE GPL-2.0 BINARY OF THE BROWSER. NetSurf is linked here and
-// nowhere else, so the Web Browser, Help and System Update stay MIT; a
+// nowhere else, so the Web Browser and Help stay MIT; a
 // page that crashes NetSurf costs this process, and the app shows the
 // last frame it had (C3).
 //

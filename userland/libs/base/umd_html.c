@@ -1,5 +1,5 @@
-// umd -- Markdown as HTML, for a page a web engine draws (Help and
-// System Update's What's new, on ui/uui_webview.h). See base/umd.h.
+// umd -- Markdown as HTML, for a page a web engine draws (Help's, on
+// ui/uui_webview.h). See base/umd.h.
 //
 // The SAME line classifier and inline walk as the terminal and widget
 // renderers, so the three cannot disagree about what a line is; this

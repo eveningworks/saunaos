@@ -1,8 +1,8 @@
 #ifndef UPDATE_UPD_H
 #define UPDATE_UPD_H
 
-// The System Update engine: one copy, behind /bin/update and the System
-// Update window (docs/design/update-design.md). A static HTTP server carries a
+// The update engine: one copy, behind /bin/update and Software's Updates
+// page (docs/design/update-design.md). A static HTTP server carries a
 // manifest and the files; this fetches the manifest, compares it with
 // the machine, downloads what differs to `<path>.upd`, verifies each,
 // and then commits -- in place when that is safe, or staged for the
@@ -89,6 +89,15 @@ struct upd_file {
     uint64_t got;                 // bytes of it fetched so far
 };
 
+// One release note, as the server listed it: what a window draws as a
+// row (Software's Updates page), where /bin/update prints `notes`.
+enum upd_note_kind { UPD_NOTE_NEW, UPD_NOTE_IMPROVED, UPD_NOTE_FIXED, UPD_NOTE_INTERNAL };
+struct upd_note {
+    int   kind;                   // enum upd_note_kind
+    char  area[24];               // UPD_NOTE_INTERNAL's area ("Kernel"), else ""
+    char *text;                   // owned by the plan
+};
+
 struct upd_plan {
     char base[UPD_URL_MAX];
     char version[48];             // "# version" in the manifest, or ""
@@ -121,6 +130,10 @@ struct upd_plan {
     int      notes_hood;          // ...and `internal` ones, under the hood
     int      notes_quiet;         // newer commits that are not the OS's (never shown)
     int      notes_since;         // 1: cut at this machine's build; 0: it was not in the list
+    // The same notes as rows: New, then Improved, then Fixed, each newest
+    // first, then the internal ones area by area. NULL with no notes.
+    struct upd_note *note;
+    int      note_count;
 
     // Optional components (docs/design/software-design.md). `skipped`: lines of
     // the ones removed here, left alone.

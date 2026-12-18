@@ -646,11 +646,20 @@ void uui_tree_draw(struct ugfx_surface *s, const struct uui_tree *t) {
         if (nd->note) {
             const struct ugfx_font *was = t->note_font ? ugfx_set_font(t->note_font) : 0;
             int nw = ugfx_text_width(nd->note);
-            if (right - nw >= need) {
-                right -= nw;
-                ugfx_draw_string(s, right, ty, nd->note,
-                                 selected && strong ? sel_fg : muted, row_bg);
-                right -= 6;
+            int px = nd->note_pill ? ugfx_char_w() * 2 / 3 : 0;   // the pill's side padding
+            if (right - nw - px * 2 >= need) {
+                right -= nw + px;
+                if (px) {
+                    int ph = ugfx_char_h() + 2;
+                    uui_fill_round_rect(s, right - px, ry + (rh - ph) / 2, nw + px * 2, ph, UUI_CAPSULE,
+                                        UTHEME_ACCENT);
+                    ugfx_draw_string_clipped(s, right, ty, nw + 1, nd->note, utheme_current()->accent_text,
+                                             UTHEME_ACCENT);
+                } else {
+                    ugfx_draw_string(s, right, ty, nd->note,
+                                     selected && strong ? sel_fg : muted, row_bg);
+                }
+                right -= 6 + px;
             }
             if (was) ugfx_set_font(was);
         }

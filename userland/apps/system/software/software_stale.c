@@ -1,4 +1,4 @@
-// sysupdate_stale.c -- System Update's "Restart needed" tab (sysupdate_stale.h).
+// software_stale.c -- the Updates page's "Still running the old version" rows (software_stale.h).
 //
 // THREE KINDS OF ROW, by who started the program -- read from the
 // process table, never from what a program says about itself:
@@ -10,7 +10,7 @@
 //     the soft restart, since init and the session depend on them.
 // Anything else (a command run in a terminal) is left out: there is no
 // one to restart it for.
-#include "sysupdate_stale.h"
+#include "software_stale.h"
 #include "base/ustale.h"
 #include "base/uappentry.h"
 #include "base/ugrow.h"
@@ -168,7 +168,7 @@ int stale_refresh(struct uapp *a) {
             struct prog t = g_prog[j]; g_prog[j] = g_prog[j - 1]; g_prog[j - 1] = t;
         }
     build_rows();
-    ulogf("sysupdate: %d stale program%s, %d row%s\n", n, n == 1 ? "" : "s", g_nprog,
+    ulogf("updates: %d stale program%s, %d row%s\n", n, n == 1 ? "" : "s", g_nprog,
           g_nprog == 1 ? "" : "s");
     return g_nprog;
 }
@@ -182,13 +182,13 @@ static void restart_app(struct uapp *a, struct prog *p) {
     if (!asked) for (int i = 0; i < p->npid; i++) sys_kill(p->pid[i], SIGTERM);
     p->state = S_CLOSING;
     p->asked_ns = sys_monotonic_ns();
-    ulogf("sysupdate: restarting %s (%d process%s, %d asked)\n", p->path, p->npid,
+    ulogf("updates: restarting %s (%d process%s, %d asked)\n", p->path, p->npid,
           p->npid == 1 ? "" : "es", asked);
 }
 
 static void leave(int (*fn)(void), const char *what) {
-    if (fn() < 0) ulogf("sysupdate: %s refused (%d)\n", what, errno);
-    else ulogf("sysupdate: %s asked\n", what);
+    if (fn() < 0) ulogf("updates: %s refused (%d)\n", what, errno);
+    else ulogf("updates: %s asked\n", what);
 }
 
 static void act(struct uapp *a, struct prog *p) {
@@ -230,14 +230,14 @@ int stale_tick(struct uapp *a) {
         if (left) {
             if (now - p->asked_ns < CLOSE_WAIT_NS) continue;
             p->state = S_REFUSED;
-            ulogf("sysupdate: %s is still open\n", p->path);
+            ulogf("updates: %s is still open\n", p->path);
             build_rows();
             uapp_redraw(a);
             continue;
         }
         char *argv[] = { p->path, 0 };
         int pid = uapp_launch(a, argv);
-        ulogf("sysupdate: %s closed, started again as pid %d\n", p->path, pid);
+        ulogf("updates: %s closed, started again as pid %d\n", p->path, pid);
         p->state = S_IDLE;
         changed = 1;
     }

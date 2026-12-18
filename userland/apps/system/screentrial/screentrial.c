@@ -100,7 +100,7 @@ int main(int argc, char **argv) {
         snprintf(g_text, sizeof g_text,
                  "The screen came up at %s, neither %s nor the fallback " UBOOTMODE_FALLBACK
                  ": the boot loader set no size, or this firmware offers neither. Nothing is "
-                 "greyed. An old boot loader is refreshed in System Update (or install "
+                 "greyed. An old boot loader is refreshed in Software's Updates page (or install "
                  "--bootloader confirm).", now, g_m.tried);
         s.title = g_title;
         s.text = g_text;

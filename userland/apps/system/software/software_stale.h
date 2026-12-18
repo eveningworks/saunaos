@@ -1,10 +1,10 @@
-#ifndef SYSUPDATE_STALE_H
-#define SYSUPDATE_STALE_H
+#ifndef SOFTWARE_STALE_H
+#define SOFTWARE_STALE_H
 
-// System Update's "Restart needed" tab: the programs still running a file
-// an update replaced (base/ustale.h), one row each with its own button --
-// the S2 mockup, 2026-12-15. sysupdate.c owns the tab strip and the main
-// button; this file owns the rows and what their buttons do.
+// The Updates page's "Still running the old version" section: the
+// programs still running a file an update replaced (base/ustale.h), one
+// row each with its own button. software_updates.c owns the section and
+// the card's main button; this file owns the rows and what they do.
 
 #include "ui/uapp.h"
 #include "ui/uui_actionlist.h"

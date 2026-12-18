@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""System Update offers a newer boot loader, asks, and writes it.
+"""Software's Updates page offers a newer boot loader, asks, and writes it.
 
 WHAT IT CHECKS, and what a broken version would still pass:
 
@@ -26,7 +26,7 @@ so the guest ends as it began. `install_test.py --media bootloader`
 proves a disk boots on what this path writes.
 """
 
-RUNNER = {"covers": "System Update's boot-loader offer: bar, confirm, write, record"}
+RUNNER = {"covers": "the Updates page's boot-loader offer: bar, confirm, write, record"}
 
 import argparse
 import os
@@ -41,8 +41,8 @@ from qmp_test import QMPSession                 # noqa: E402
 import port_guard                               # noqa: E402
 from harness import Results, poll               # noqa: E402
 
-APP = "/bin/wm/system/sysupdate"
-TITLE = "System Update"
+APP = "/bin/wm/system/software --updates"
+TITLE = "Software"
 RECORD = "/boot/grub/core.modules"
 STAGED = "/install/core.modules"
 # A record from before videoinfo, by an older GRUB -- short, since the
@@ -55,11 +55,11 @@ check = _res.check
 
 
 def app_lines(dbg, lines):
-    lines.extend(dbg.logs("sysupdate:", clear=True))
+    lines.extend(dbg.logs("updates:", clear=True) + dbg.logs("software: layout", clear=True))
     return lines
 
 
-START = "sysupdate: notes drawn by"   # the first line a new window logs
+START = "updates: page opened"   # the first line a new window logs
 
 
 def wait_line(dbg, lines, pattern, timeout=90):
@@ -111,8 +111,8 @@ def accent_px(im, rect):
 
 def close_app(dbg, lines):
     """Closed once its check has ended: a close DURING a job only cancels
-    it (sysupdate's on_close), and the window stays for the next close."""
-    wait_line(dbg, lines, r"sysupdate: view \d+")
+    it (the page's on_close), and the window stays for the next close."""
+    wait_line(dbg, lines, r"updates: view \d+")
     dbg.close_window(TITLE)
     dbg.wait_gone(TITLE)
 
@@ -125,14 +125,14 @@ def main():
     ap.add_argument("--positive-control", action="store_true",
                     help="plant no older record and still expect the bar")
     args = ap.parse_args()
-    port_guard.resolve_instance(args, "sysupdate_bootloader_test")
+    port_guard.resolve_instance(args, "updates_bootloader_test")
 
     from PIL import Image
     qmp = QMPSession(port=args.qmp_port)
     if not args.in_gui:
         enter_gui(qmp, args.sock)
     dbg = DebugConsole(args.sock)
-    print("System Update: the boot loader (base/ubootrefresh.h)")
+    print("Updates page: the boot loader (base/ubootrefresh.h)")
     # No server is needed: the check fails at once on a closed port, and
     # the offer is computed after any check, failed or not.
     sh(dbg, "update --server http://127.0.0.1:9")
@@ -140,7 +140,7 @@ def main():
     check("a fresh image's record is the staged one", *same_bytes(dbg))
 
     lines = []
-    dbg.logs("sysupdate:", clear=True)
+    dbg.logs("updates:", clear=True)
     if not args.positive_control:
         boot_writable(dbg, True)
         sh(dbg, f"write {RECORD} {OLD}")
@@ -149,7 +149,7 @@ def main():
         planted = sh(dbg, f"cat {RECORD}")
         if not check("an older record is planted", "videoinfo" not in planted and
                      "2.12-1" in planted and "2.16" not in planted, planted.strip()[-300:]):
-            return _res.finish("sysupdate_bootloader_test")
+            return _res.finish("updates_bootloader_test")
 
     dbg.spawn(APP, TITLE)
     m = wait_line(dbg, lines, r"boot loader offer (\w+)(?: pending)? '([^']*)' \((\S+) -> (\S+)\)")
@@ -158,30 +158,30 @@ def main():
           and m.group(3) == "2.12-1", m.group(0) if m else "no offer line")
     # The button is greyed while a check runs; the check's view line is
     # its end (it fails at once on the closed port).
-    wait_line(dbg, lines, r"sysupdate: view \d+")
+    wait_line(dbg, lines, r"updates: view \d+")
     dbg.settle()
     w = dbg.widgets(TITLE)
     bar = w.get("bootbar")
-    shot = os.path.join(args.tmp, f"sysupdate_boot_{os.getpid()}.png")
+    shot = os.path.join(args.tmp, f"updates_boot_{os.getpid()}.png")
     qmp.screenshot(shot)
     im = Image.open(shot).convert("RGB")
     rect = (bar["screen"]["x"], bar["screen"]["y"], bar["w"], bar["h"]) if bar else None
     tint = accent_px(im, rect) if rect and rect[2] > 0 and rect[3] > 0 else 0
     if not check("the bar is drawn, in the accent's tint", tint > 50,
                  f"rect {rect}, {tint} tinted px (sampled)"):
-        return _res.finish("sysupdate_bootloader_test")
+        return _res.finish("updates_bootloader_test")
 
     # Its button, from the bar's own report (uui_infobar's describe op).
     act = None
     for ln in reversed(app_lines(dbg, lines)):
-        mm = re.search(r"sysupdate: layout bootbar\.action (-?\d+) (-?\d+) (\d+) (\d+)", ln)
+        mm = re.search(r"software: layout bootbar\.action (-?\d+) (-?\d+) (\d+) (\d+)", ln)
         if mm:
             x, y, ww, hh = (int(v) for v in mm.groups())
             ox, oy = bar["screen"]["x"] - bar["x"], bar["screen"]["y"] - bar["y"]
             act = (ox + x + ww // 2, oy + y + hh // 2)
             break
     if not check("the bar reports its button", act is not None):
-        return _res.finish("sysupdate_bootloader_test")
+        return _res.finish("updates_bootloader_test")
     dbg.click(*act)
     m = wait_line(dbg, lines, r"boot loader dialog, (\d+) rows", timeout=20)
     check("its button asks first, with what is written", m is not None and int(m.group(1)) >= 4,
@@ -189,13 +189,13 @@ def main():
     dbg.settle()
     dlg = None
     for ln in reversed(app_lines(dbg, lines)):
-        mm = re.search(r"sysupdate: layout dialog\.button 1 (-?\d+) (-?\d+) (\d+) (\d+)", ln)
+        mm = re.search(r"software: layout updatedialog\.button 1 (-?\d+) (-?\d+) (\d+) (\d+)", ln)
         if mm:
             dlg = tuple(int(v) for v in mm.groups())
             break
     if not check("the dialog reports its Update button", dlg is not None):
-        return _res.finish("sysupdate_bootloader_test")
-    d = w["dialog"]
+        return _res.finish("updates_bootloader_test")
+    d = w["updatedialog"]
     ox, oy = d["screen"]["x"] - d["x"], d["screen"]["y"] - d["y"]
     dbg.click(ox + dlg[0] + dlg[2] // 2, oy + dlg[1] + dlg[3] // 2)
     m = wait_line(dbg, lines, r"boot loader (written|NOT written)", timeout=120)
@@ -244,7 +244,7 @@ def main():
     boot_writable(dbg, True)
     sh(dbg, f"cp {STAGED} {RECORD}")
     boot_writable(dbg, False)
-    return _res.finish("sysupdate_bootloader_test")
+    return _res.finish("updates_bootloader_test")
 
 
 if __name__ == "__main__":

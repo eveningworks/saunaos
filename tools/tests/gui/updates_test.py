@@ -1,46 +1,41 @@
 #!/usr/bin/env python3
-"""System Update: it finds what changed, shows the install, and installs it.
+"""Software's Updates page: it finds what changed, shows the install, and installs it.
 
 WHAT IT CHECKS, and what a broken version would still pass:
 
-  - the window opens, checks by itself and lands on "updates available"
-    with the TWO files damaged beforehand -- a window that reported a
-    view and counted nothing would fail on the count;
-  - What's new is the page it opens on, with the notes NEWER than the
-    guest's build counted (a cut in the wrong place changes the count)
-    and DRAWN -- more text rows than the one-line "no notes" placeholder
-    leaves, which `--positive-control` serves instead;
-  - the OS's unseen changes sit behind ONE "Under the hood" link (the
-    page is a web view, stage 5's N2): clicking the link the page
-    reports opens them as a page of their own, drawn, with a Back link
-    that returns to the notes. Without the engine (NOGPL) they sit under
-    one folded row instead: clicking it opens it, and scrolled to the
-    end the row has RISEN with lines of text drawn below it;
-  - the Files tab, clicked at the slot the strip reports, shows the list;
-  - the file list is DRAWN: ink in the table's rect, not only rows
-    reported;
-  - mid-install the overall bar is PART-filled, read from the pixels in
-    its reported rect, and one row is tinted -- the progress the app
-    exists to show. The server is throttled so there is a middle to see;
-    a bar that jumped from empty to full would fail here;
-  - it ends on "installed" and the files are right on disk, read by
-    `sum` against the manifest -- an independent reader, not the app;
-  - the bar ends full, and What's new still shows the notes afterwards;
-  - NOTEPAD WAS RUNNING when the update replaced its file: a "Restart
-    needed" tab comes first with it as the one stale program (a check of
-    the process table that listed everything, or nothing, fails the
-    count), and its Restart closes it and starts it again -- the log says
-    so and its window is back, now current;
+  - `software --updates` opens on the page, checks by itself and lands on
+    "updates available" with the files damaged beforehand -- a page that
+    reported a view and counted nothing would fail on the count -- and
+    the sidebar's Updates row carries that count as its badge;
+  - What's new shows the notes NEWER than the guest's build, counted (a
+    cut in the wrong place changes the count) and DRAWN as rows -- more
+    text than the one-line "no notes" placeholder, which
+    `--positive-control` serves instead;
+  - the OS's unseen changes sit behind ONE folded row, shut; clicking it
+    opens it, and the rows it opened are drawn under it;
+  - Files... opens a dialog whose file list is DRAWN: ink in the table's
+    rect, not only rows reported; it closes again;
+  - mid-install the card's bar is PART-filled, read from the pixels in its
+    reported rect, and in Files... one row is tinted -- the progress the
+    page exists to show. The server is throttled so there is a middle to
+    see; a bar that jumped from empty to full would fail here;
+  - it ends on "installed" and the files are right on disk, read by `sum`
+    against the manifest -- an independent reader, not the app;
+  - NOTEPAD WAS RUNNING when the update replaced its file: the "Still
+    running the old version" section lists it as the one stale program
+    (a check of the process table that listed everything, or nothing,
+    fails the count), and its Restart closes it and starts it again -- the
+    log says so and its window is back -- and the section goes;
   - Verify all files reads every file (update.log says so) and finds them
     as installed, and the Check again after it trusts the stat cache --
-    so neither a plain check behind the button nor a flag that stuck passes.
+    so neither a plain check behind the link nor a flag that stuck passes.
 
 The server is tools/dev/update_server.py's handler in this process, on an
 ephemeral loopback port the guest reaches as 10.0.2.2: nothing leaves
 this machine.
 """
 
-RUNNER = {"covers": "System Update: finds, shows and installs a change, by pixel and by sum"}
+RUNNER = {"covers": "Software's Updates page: finds, shows and installs a change, by pixel and by sum"}
 
 import http.server
 import os
@@ -59,11 +54,11 @@ import port_guard                               # noqa: E402
 import update_server                            # noqa: E402
 from harness import Results  # noqa: E402
 
-APP = "/bin/wm/system/sysupdate"
-TITLE = "System Update"
+APP = "/bin/wm/system/software --updates"
+TITLE = "Software"
 # Not a library (that would wait for a restart) and not the desktop (one
 # that restarted mid-test would find it truncated). Notepad RUNS while it
-# is replaced: what the Restart needed tab is for. A truncate keeps its
+# is replaced: what the page's stale section is for. A truncate keeps its
 # inode; the update's rename over it is what makes it stale.
 NOTEPAD = "/bin/wm/apps/notepad"
 DAMAGE = ("/bin/hello", "/install/kernel.bin", NOTEPAD)
@@ -79,7 +74,7 @@ checks = _res.rows
 
 
 def finish():
-    return _res.finish("sysupdate_test")
+    return _res.finish("updates_test")
 
 
 class Fixture(update_server.Manifest):
@@ -94,7 +89,7 @@ class Fixture(update_server.Manifest):
                           "aaaaaaa1 new Crash Reports lists past crashes.",
                           "aaaaaaa2 -",
                           "aaaaaab1 internal Sound: The sound path is 32 bits wide.",
-                          "aaaaaaa3 fixed Force-quitting System Update could freeze the desktop.",
+                          "aaaaaaa3 fixed Force-quitting Software could freeze the desktop.",
                           "aaaaaab2 internal System: A program that never gives back a "
                           "window buffer gets a warning in the log.",
                           f"{own} -",
@@ -149,9 +144,9 @@ def stall_evidence(qmp, dbg, t0):
 
 
 def views(dbg, seen):
-    for line in dbg.logs("sysupdate:", clear=True):
+    for line in dbg.logs("updates:", clear=True) + dbg.logs("software: layout", clear=True):
         LINES.append(line)
-        m = re.search(r"sysupdate: view (\d+) changed (\d+)", line)
+        m = re.search(r"updates: view (\d+) changed (\d+)", line)
         if m:
             seen.append((int(m.group(1)), int(m.group(2))))
     return seen
@@ -178,23 +173,9 @@ def screen_rect(w, name):
     return r["screen"]["x"], r["screen"]["y"], r["w"], r["h"]
 
 
-def tab_slot(dbg, w, i):
-    """Screen centre of tab `i`, from the strip's own report."""
-    want = f"sysupdate: layout tabs.slot {i} "
-    views(dbg, [])
-    for line in reversed([ln for ln in LINES if want in ln]):
-        p = line.split(want, 1)[1].split()
-        if len(p) >= 4:
-            ox = w["tabs"]["screen"]["x"] - w["tabs"]["x"]
-            oy = w["tabs"]["screen"]["y"] - w["tabs"]["y"]
-            x, y, ww, hh = (int(v) for v in p[:4])
-            return ox + x + ww // 2, oy + y + hh // 2
-    return None
-
-
 def layout_rect(dbg, w, widget, key):
     """Screen rect of a sub-rect `widget` reports (`notes.fold 0 ...`)."""
-    want = f"sysupdate: layout {widget}.{key} "
+    want = f"software: layout {widget}.{key} "
     views(dbg, [])
     for line in reversed([ln for ln in LINES if want in ln]):
         p = line.split(want, 1)[1].split()
@@ -202,41 +183,12 @@ def layout_rect(dbg, w, widget, key):
             ox = w[widget]["screen"]["x"] - w[widget]["x"]
             oy = w[widget]["screen"]["y"] - w[widget]["y"]
             x, y, ww, hh = (int(v) for v in p[:4])
-            return ox + x, oy + y, ww, hh
-    return None
-
-
-def layout_str(dbg, widget, key):
-    want = f"sysupdate: layout {widget}.{key} "
-    views(dbg, [])
-    for line in reversed([ln for ln in LINES if want in ln]):
-        return line.split(want, 1)[1].strip()
-    return None
-
-
-def layout_link(dbg, w, widget, href):
-    """Screen rect of the link to `href` a web view reports, or None: its
-    rects (`notes.link i x y w h`) and addresses (`notes.href.i URL`)."""
-    views(dbg, [])
-    rects, hrefs = {}, {}
-    for ln in LINES:
-        m = re.search(rf"sysupdate: layout {widget}\.link (\d+) (-?\d+) (-?\d+) (\d+) (\d+)$", ln)
-        if m:
-            rects[int(m.group(1))] = tuple(int(v) for v in m.groups()[1:])
-        m = re.search(rf"sysupdate: layout {widget}\.href\.(\d+) (\S+)$", ln)
-        if m:
-            hrefs[int(m.group(1))] = m.group(2)
-    for i, u in hrefs.items():
-        if u == href and i in rects:
-            x, y, ww, hh = rects[i]
-            ox = w[widget]["screen"]["x"] - w[widget]["x"]
-            oy = w[widget]["screen"]["y"] - w[widget]["y"]
             return ox + x, oy + y, ww, hh
     return None
 
 
 def layout_value(dbg, widget, key):
-    want = f"sysupdate: layout {widget}.{key} "
+    want = f"software: layout {widget}.{key} "
     views(dbg, [])
     for line in reversed([ln for ln in LINES if want in ln]):
         try:
@@ -270,11 +222,13 @@ def verify_then_check(dbg, seen):
     -- a flag that stuck would make every later check a verify, and a
     button that ran a plain check would pass the first half alone."""
     for name, want_read in (("verify", True), ("check", False)):
-        b = dbg.widgets(TITLE).get(name)
-        if not check(f"the {name} button is there", b is not None and b["w"] > 0, f"{b}"):
+        w = dbg.widgets(TITLE)
+        r = (layout_rect(dbg, w, "hero", "button 1") if name == "check" else
+             (lambda v: v and (v["screen"]["x"], v["screen"]["y"], v["w"], v["h"]))(w.get("verify")))
+        if not check(f"the {name} control is there", r is not None and r[2] > 0, f"{r}"):
             return
         n = len(views(dbg, seen))
-        dbg.click(b["screen"]["x"] + b["w"] // 2, b["screen"]["y"] + b["h"] // 2)
+        dbg.click(r[0] + r[2] // 2, r[1] + r[3] // 2)
         got = wait_view(dbg, seen, n + 1, timeout=180)
         line = last_compared(dbg)
         if want_read:
@@ -296,7 +250,7 @@ def main():
     ap.add_argument("--positive-control", action="store_true",
                     help="serve NO notes and still expect them drawn")
     args = ap.parse_args()
-    port_guard.resolve_instance(args, "sysupdate_test")
+    port_guard.resolve_instance(args, "updates_test")
 
     why = update_server._stale_reason(os.path.join(os.path.dirname(HERE), "seed", "sync"))
     if why:
@@ -309,7 +263,7 @@ def main():
         if not args.in_gui:
             enter_gui(qmp, args.sock)
         dbg = DebugConsole(args.sock)
-        print("System Update (userland/common/upd.c, uui_progress)")
+        print("Software's Updates page (userland/common/upd.c, uui_herocard, uui_notelist)")
         # Its check starts as it opens, and a guest this new may not have
         # its DHCP lease yet.
         check("the guest has an address", dbg.wait_network())
@@ -319,7 +273,7 @@ def main():
         dbg.settle()
         for path in DAMAGE:
             dbg.send(f"sh truncate -s 100 {path}")
-        dbg.logs("sysupdate:", clear=True)
+        dbg.logs("updates:", clear=True)
 
         seen, notes = [], []
         t0 = time.time()
@@ -331,7 +285,7 @@ def main():
                 notes.append(tuple(int(v) for v in m.groups()))
         check("the notes are cut at the guest's own build",
               notes[-1:] == [NOTES + (1,)], f"notes/hood/quiet/since {notes[-1:]}")
-        if not check("it checks by itself and finds the two damaged files",
+        if not check("it checks by itself and finds the damaged files",
                      first == (V_AVAILABLE, len(DAMAGE)), f"view/changed {first}"):
             if first is None:
                 stall_evidence(qmp, dbg, t0)
@@ -340,110 +294,99 @@ def main():
         from PIL import Image
         dbg.settle()
         w = dbg.widgets(TITLE)
-        shot = os.path.join(args.tmp, f"sysupdate_{os.getpid()}.png")
+        state = next((ln for ln in reversed(dbg.logs("software: state", clear=False)) if "counts" in ln), "")
+        check("the sidebar opened at Updates", " cat 4 " in state, state[-80:])
+        badge = layout_rect(dbg, w, "cats", "updates")
+        check("...whose row is there for the badge", badge is not None, f"{badge}")
+        shot = os.path.join(args.tmp, f"updates_{os.getpid()}.png")
         qmp.screenshot(shot)
         im = Image.open(shot).convert("RGB")
-        notes_rows = text_rows(im, screen_rect(w, "notes"))
-        line_h = w["tabs"]["h"]
+        if badge:
+            bx, by, bw, bh = badge
+            pill = sum(1 for xx in range(bx + bw * 2 // 3, bx + bw, 2)
+                       if (lambda p: p[2] > p[0] + 40 and p[2] > 120)(im.getpixel((xx, by + bh // 2))))
+            check("...carrying the count as an accent badge", pill > 3, f"{pill} accent px")
+        line_h = w["status"]["h"]   # a status bar is one line of text
+        # Hidden, with no notes to show: reported as no rect at all.
+        notes_rows = text_rows(im, screen_rect(w, "notes")) if "notes" in w else 0
         # More than two lines of text: the placeholder is one.
-        check("What's new opens first, and the notes are drawn",
-              notes_rows > 2 * line_h, f"{notes_rows} rows of ink, a line is ~{line_h}")
+        check("What's new shows the notes as rows, drawn", notes_rows > 2 * line_h,
+              f"{notes_rows} rows of ink, a line is ~{line_h}")
 
-        # UNDER THE HOOD. On the web view (stage 5's N2) a link to a
-        # second page; without the engine, uui_markdown's folded row.
-        hood = layout_link(dbg, w, "notes", "app:notes/hood")
-        nx, ny, nw, nh = screen_rect(w, "notes")
-        if hood is not None and hood[1] + hood[3] > ny + nh:
-            # Below the pane's edge: scrolled into view, then asked again.
-            dbg.warp_cursor(qmp, nx + nw // 2, ny + nh // 2)
-            dbg.wheel(-10)
-            for _ in range(20):
-                time.sleep(0.2)
-                hood = layout_link(dbg, w, "notes", "app:notes/hood")
-                if hood and hood[1] + hood[3] <= ny + nh:
-                    break
-        if hood is not None or layout_value(dbg, "notes", "folds_open") is None:
-            if check("the unseen changes are behind one link", hood is not None, f"link {hood}"):
-                dbg.click(hood[0] + hood[2] // 2, hood[1] + hood[3] // 2)
-                url = None
-                for _ in range(30):
-                    url = layout_str(dbg, "notes", "url")
-                    if url == "app:notes/hood":
-                        break
-                    time.sleep(0.2)
+        # UNDER THE HOOD: one folded row, shut; a click opens it.
+        fold = layout_rect(dbg, w, "notes", "fold")
+        opened = layout_value(dbg, "notes", "open")
+        shown = layout_value(dbg, "notes", "shown")
+        if check("the unseen changes are behind one row, shut",
+                 fold is not None and opened == 0 and shown == NOTES[0], f"row {fold}, open {opened}, shown {shown}"):
+            dbg.click(fold[0] + fold[2] // 3, fold[1] + fold[3] // 2)
+            dbg.settle()
+            opened = layout_value(dbg, "notes", "open")
+            shown = layout_value(dbg, "notes", "shown")
+            check("...and clicking it opens it", opened == 1 and shown == NOTES[0] + NOTES[1],
+                  f"open {opened}, shown {shown}")
+            w = dbg.widgets(TITLE)
+            fold = layout_rect(dbg, w, "notes", "fold")
+            nx, ny, nw, nh = screen_rect(w, "notes")
+            qmp.screenshot(shot)
+            im = Image.open(shot).convert("RGB")
+            band = (nx, fold[1] + fold[3], nw, ny + nh - fold[1] - fold[3]) if fold else None
+            ink = text_rows(im, band) if band and band[3] > 0 else 0
+            check("...and what it opened is drawn, under the row", ink >= NOTES[1] * line_h // 2,
+                  f"{ink} rows of ink below the row")
+
+        def files_dialog(settle=True):
+            """Files... opened; its table's rect. Mid-install the app is busy
+            until the install ends, so a settle would wait it out: the
+            dialog's own log line says it is up instead."""
+            r = layout_rect(dbg, dbg.widgets(TITLE), "hero", "button 0")
+            if not check("the card has Files...", r is not None, f"{r}"):
+                return None
+            dbg.logs("updates: files dialog", clear=True)
+            dbg.click(r[0] + r[2] // 2, r[1] + r[3] // 2, settle=settle)
+            if settle:
                 dbg.settle()
-                qmp.screenshot(shot)
-                im = Image.open(shot).convert("RGB")
-                rows = text_rows(im, screen_rect(w, "notes"))
-                back = layout_link(dbg, w, "notes", "app:notes/main")
-                check("...which opens them as a page of their own, drawn, with a way back",
-                      url == "app:notes/hood" and rows > 2 * line_h and back is not None,
-                      f"url {url}, {rows} rows of ink, back {back}")
-                if back:
-                    dbg.click(back[0] + back[2] // 2, back[1] + back[3] // 2)
-                    for _ in range(30):
-                        if (layout_str(dbg, "notes", "url") or "").startswith("app:notes/") and \
-                                layout_link(dbg, w, "notes", "app:notes/hood"):
-                            break
-                        time.sleep(0.2)
-                    check("...and Back returns to the notes",
-                          layout_link(dbg, w, "notes", "app:notes/hood") is not None,
-                          f"url {layout_str(dbg, 'notes', 'url')}")
-        else:
-            fold = layout_rect(dbg, w, "notes", "fold 0")
-            opened = layout_value(dbg, "notes", "folds_open")
-            if check("the unseen changes are behind one row, shut",
-                     fold is not None and opened == 0, f"row {fold}, folds_open {opened}"):
-                dbg.click(fold[0] + fold[2] // 3, fold[1] + fold[3] // 2)
-                dbg.settle()
-                opened = layout_value(dbg, "notes", "folds_open")
-                check("...and clicking it opens it", opened == 1, f"folds_open {opened}")
-                # WHAT IT OPENED IS DRAWN: scrolled to the end, the row rises
-                # (the document is taller than the pane only because it opened)
-                # and the band below it carries lines of text. The pane is
-                # short, so what opens starts below its edge until scrolled.
-                nx, ny, nw, nh = screen_rect(w, "notes")
-                dbg.warp_cursor(qmp, nx + nw // 2, ny + nh // 2)
-                dbg.wheel(-10)
-                dbg.settle()
-                moved = layout_rect(dbg, w, "notes", "fold 0")
-                qmp.screenshot(shot)
-                im = Image.open(shot).convert("RGB")
-                band = ((nx, moved[1] + moved[3], nw - 16, ny + nh - moved[1] - moved[3])
-                        if moved else None)
-                ink = text_rows(im, band) if band and band[3] > 0 else 0
-                check("...and what it opened is drawn, under the row",
-                      moved is not None and moved[1] < fold[1] and ink > 2 * line_h,
-                      f"row {fold} -> {moved}; {ink} rows of ink below it")
-        slot = tab_slot(dbg, w, 1)
-        if not check("the strip reports the Files tab", slot is not None):
+            else:
+                deadline = time.time() + 10
+                while not dbg.logs("updates: files dialog", clear=False) and time.time() < deadline:
+                    time.sleep(0.1)  # sleep-ok: polling the log line the dialog writes as it opens
+                time.sleep(0.3)  # sleep-ok: the frame after the line, while the install keeps the app busy
+            return dbg.widgets(TITLE).get("files")
+
+        t = files_dialog()
+        if not check("Files... opens a dialog with the file list", t is not None and t["w"] > 0, f"{t}"):
             return finish()
-        dbg.click(*slot)
-        dbg.settle()
-        w = dbg.widgets(TITLE)
         qmp.screenshot(shot)
         im = Image.open(shot).convert("RGB")
-        t = w["files"]["screen"]
-        tx, ty, tw, th = t["x"], t["y"], w["files"]["w"], w["files"]["h"]
+        tx, ty, tw, th = t["screen"]["x"], t["screen"]["y"], t["w"], t["h"]
         dark = sum(1 for yy in range(ty, ty + th, 2) for xx in range(tx, tx + tw, 2)
                    if sum(im.getpixel((xx, yy))) < 300)
         check("the file list is drawn", dark > 100, f"{dark} dark px (sampled)")
+        dbg.logs("updates: dialog", clear=True)
+        dbg.key("0x1b")
+        closed = dbg.logs("updates: dialog answered", clear=True)
+        check("...and Escape closes it", any("answered 6" in ln for ln in closed), f"{closed}")
+        main = layout_rect(dbg, dbg.widgets(TITLE), "hero", "button 1")
 
-        x, y = dbg.widget_center("main", TITLE)
-        dbg.click(x, y, settle=False)
-        time.sleep(4.0)
+        dbg.click(main[0] + main[2] // 2, main[1] + main[3] // 2, settle=False)
+        time.sleep(4.0)  # sleep-ok: mid-install is the point -- the server is throttled for it
         qmp.screenshot(shot, stable=False)
         im = Image.open(shot).convert("RGB")
-        b = w["bar"]
-        bar = (b["screen"]["x"], b["screen"]["y"], b["w"], b["h"])
-        mid = accent_fraction(im, bar)
-        check("mid-install the bar is part-filled", 0.02 < mid < 0.98, f"{mid:.2f} filled")
+        bar = layout_rect(dbg, dbg.widgets(TITLE), "hero", "bar")
+        mid = accent_fraction(im, bar) if bar else -1
+        check("mid-install the card's bar is part-filled", 0.02 < mid < 0.98, f"{mid:.2f} filled, bar {bar}")
+        t = files_dialog(settle=False)
         sel = 0
-        for yy in range(ty, ty + th):
-            r, g, bb = im.getpixel((tx + tw // 2, yy))[:3]
-            if (r, g, bb) != (255, 255, 255) and bb > r + 20 and r > 150:
-                sel += 1
-        check("...and the row being fetched is tinted", sel > 4, f"{sel} tinted px rows")
+        if t:
+            qmp.screenshot(shot, stable=False)
+            im = Image.open(shot).convert("RGB")
+            tx, ty, tw, th = t["screen"]["x"], t["screen"]["y"], t["w"], t["h"]
+            for yy in range(ty, ty + th):
+                r, g, bb = im.getpixel((tx + tw // 2, yy))[:3]
+                if (r, g, bb) != (255, 255, 255) and bb > r + 20 and r > 150:
+                    sel += 1
+            dbg.key("0x1b", settle=False)
+        check("...and in Files... the row being fetched is tinted", sel > 4, f"{sel} tinted px rows")
 
         last = wait_view(dbg, seen, 2, timeout=180)
         if not check("it ends on \"installed\", with no restart needed",
@@ -457,49 +400,32 @@ def main():
             m = re.search(r"(\d+) (\d+) " + re.escape(path), out)
             check(f"sum agrees with the manifest for {path}",
                   m and int(m.group(1)) == want.get(path), f"{out.strip()[-80:]}")
-        dbg.settle()
-        qmp.screenshot(shot)
-        im = Image.open(shot).convert("RGB")
-        end = accent_fraction(im, bar)
-        check("the bar ends full", end > 0.98, f"{end:.2f} filled")
         stale = [ln for ln in LINES if "stale program" in ln]
         check("Notepad, replaced while it ran, is the one program to restart",
               bool(stale) and "1 stale program, 1 row" in stale[-1], f"{stale[-1:]}")
+        dbg.settle()
         sw = dbg.widgets(TITLE).get("stale")
-        if check("...on a Restart needed tab, opened first", sw is not None and sw["w"] > 0,
-                 f"{sw}"):
+        if check("...in the page's stale section", sw is not None and sw["w"] > 0, f"{sw}"):
             s = sw["screen"]
-            dbg.logs("sysupdate:", clear=True)
+            dbg.logs("updates:", clear=True)
             # The row's own button, at its right end: one row, so the middle.
             dbg.click(s["x"] + sw["w"] - 30, s["y"] + sw["h"] // 2)
             again = None
             deadline = time.time() + 30
             while again is None and time.time() < deadline:
-                got = dbg.logs("sysupdate:", clear=True)
-                LINES.extend(got)   # the strip's slots move with the tab: tab_slot() reads them
+                got = dbg.logs("updates:", clear=True)
+                LINES.extend(got)
                 again = next((ln for ln in got if "started again as pid" in ln), None)
-            check("...and its Restart closes it and starts it again", again is not None,
-                  f"{again}")
+            check("...and its Restart closes it and starts it again", again is not None, f"{again}")
             back = None
             while back is None and time.time() < deadline:
                 back = next((x for x in dbg.windows() if "Untitled" in x.get("title", "")), None)
             check("...whose window is back", back is not None)
-            # Out of the way of the notes the next check reads.
             if back:
                 dbg.send(f"gui close {back['z']}")
-            LINES.extend(dbg.logs("sysupdate:", clear=True))
-            # Nothing stale now: the tab has gone, and What's new is first again.
-            check("...and the Restart needed tab goes once nothing is stale",
+            LINES.extend(dbg.logs("updates:", clear=True))
+            check("...and the section goes once nothing is stale",
                   any("0 stale programs, 0 rows" in ln for ln in LINES))
-        slot = tab_slot(dbg, w, 0)
-        if slot:
-            dbg.click(*slot)
-            dbg.settle()
-            qmp.screenshot(shot)
-            im = Image.open(shot).convert("RGB")
-            after = text_rows(im, screen_rect(dbg.widgets(TITLE), "notes"))
-            check("...and What's new still shows the notes", after > 2 * line_h,
-                  f"{after} rows of ink")
         verify_then_check(dbg, seen)
         if win:
             wz = next((x for x in dbg.windows() if x.get("title") == TITLE), None)

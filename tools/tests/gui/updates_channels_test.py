@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""System Update's channels: one server address, the server's own list.
+"""Software's Updates page, its channels: one server address, the server's own list.
 
 WHAT IT CHECKS, and what a broken version would still pass:
 
   - an address from before the list (`.../stable`) is SPLIT into the
-    server and its channel when the window checks -- read back from
+    server and its channel when the page checks -- read back from
     /etc/update.conf, not from the window;
   - the check lands on Main ("channel main of 3" in the app's own line),
-    and Change channel... opens a dialog with all three rows -- Dev too,
+    and the channel's Change link opens a dialog with all three rows -- Dev too,
     because this is a -dev build -- DRAWN: the rows' rect changed against
     a screenshot taken before the dialog, with the window's title bar as
     the control that must not;
@@ -18,7 +18,7 @@ WHAT IT CHECKS, and what a broken version would still pass:
   - Go back then installs it, and `sum` reads the older file;
   - each channel row's build has its TIME and a newer/this build/older
     badge against this machine (Release's is older);
-  - Change server... is a dialog: Test finds the server's three channels
+  - the server's Change link opens a dialog: Test finds the server's three channels
     without touching /etc/update.conf, reports an address nothing answers,
     Use refuses an ftp:// address with the dialog left up, and a recent
     row plus Use saves and checks it.
@@ -28,12 +28,12 @@ channels on an ephemeral loopback port the guest reaches as 10.0.2.2:
 nothing leaves this machine. update_test.py covers the same rules
 through /bin/update.
 
-    python3 tools/tests/gui/sysupdate_channels_test.py [--instance N]
+    python3 tools/tests/gui/updates_channels_test.py [--instance N]
 """
 
 RUNNER = {
-    "name": "sysupdch",
-    "covers": "System Update channels: an old address split, the list drawn, going back asked then installed",
+    "name": "updch",
+    "covers": "Updates page channels: an old address split, the list drawn, going back asked then installed",
 }
 
 import argparse
@@ -56,8 +56,8 @@ import update_server                            # noqa: E402
 from harness import Results, poll               # noqa: E402
 from update_test import Older                   # noqa: E402
 
-APP = "/bin/wm/system/sysupdate"
-TITLE = "System Update"
+APP = "/bin/wm/system/software --updates"
+TITLE = "Software"
 V_INSTALLED, V_WAITING = 4, 9
 
 _res = Results()
@@ -84,7 +84,7 @@ LINES = []
 
 
 def logs(dbg):
-    LINES.extend(dbg.logs("sysupdate:", clear=True))
+    LINES.extend(dbg.logs("updates:", clear=True) + dbg.logs("software: layout", clear=True))
     return LINES
 
 
@@ -113,7 +113,7 @@ def layout_rects(dbg, keys, timeout=30):
 
 def layout_rect(dbg, key):
     """Content rect of `key` from the app's own layout lines."""
-    want = f"sysupdate: layout {key} "
+    want = f"software: layout {key} "
     for ln in reversed(logs(dbg)):
         if want in ln:
             p = ln.split(want, 1)[1].split()
@@ -152,16 +152,16 @@ def server_dialog(dbg, qmp, out_dir, base, cx, cy):
     Use save it and check."""
     from PIL import Image
     w = dbg.widgets(TITLE)
-    btn = w.get("change")
-    check("the window has a Change server... button", btn is not None)
+    btn = w.get("changeserver")
+    check("the page has the server's Change link", btn is not None)
     if not btn:
         return
     shut = os.path.join(out_dir, "sysupd_srv_closed.png")
     qmp.screenshot(shut)   # the same boxes with no dialog over them
     mark = len(LINES)
     dbg.click(btn["screen"]["x"] + btn["w"] // 2, btn["screen"]["y"] + btn["h"] // 2)
-    m = wait_for(dbg, r"sysupdate: server dialog, (\d+) rows", mark, timeout=20)
-    check("Change server... opens a dialog listing the recent servers",
+    m = wait_for(dbg, r"updates: server dialog, (\d+) rows", mark, timeout=20)
+    check("the server's Change opens a dialog listing the recent servers",
           m is not None and int(m.group(1)) >= 1, m and m.group(0))
     dbg.settle()
     result, test_b, row0_s = layout_rects(dbg, ("testresult", "test", "servers.row 0"))
@@ -175,7 +175,7 @@ def server_dialog(dbg, qmp, out_dir, base, cx, cy):
     conf0 = dbg.send("sh cat /etc/update.conf")
     mark = len(LINES)
     press(dbg, cx, cy, "test")
-    m = wait_for(dbg, r"sysupdate: test (\S+) rc (-?\d+) channels (\d+)", mark, timeout=30)
+    m = wait_for(dbg, r"updates: test (\S+) rc (-?\d+) channels (\d+)", mark, timeout=30)
     check("Test reaches the server and finds its three channels",
           m is not None and m.group(1) == base and m.group(2) == "1" and m.group(3) == "3", m and m.group(0))
     dbg.settle()
@@ -190,14 +190,14 @@ def server_dialog(dbg, qmp, out_dir, base, cx, cy):
     type_text(dbg, "http://10.0.2.2:9")
     mark = len(LINES)
     press(dbg, cx, cy, "test")
-    m = wait_for(dbg, r"sysupdate: test (\S+) rc (-?\d+)", mark, timeout=60)
+    m = wait_for(dbg, r"updates: test (\S+) rc (-?\d+)", mark, timeout=60)
     check("Test of an address nothing answers says so",
           m is not None and m.group(1) == "http://10.0.2.2:9" and m.group(2) == "-1", m and m.group(0))
 
     type_text(dbg, "ftp://example")
     mark = len(LINES)
-    press(dbg, cx, cy, "dialog.button 1")
-    m = wait_for(dbg, r"sysupdate: server refused", mark, timeout=10)
+    press(dbg, cx, cy, "updatedialog.button 1")
+    m = wait_for(dbg, r"updates: server refused", mark, timeout=10)
     dbg.settle()
     # PIXELS, not the layout log (it repeats nothing unchanged): the result
     # line differs from that box with no dialog up AND from Test's text.
@@ -211,10 +211,10 @@ def server_dialog(dbg, qmp, out_dir, base, cx, cy):
 
     mark = len(LINES)
     press(dbg, cx, cy, "servers.row 0")
-    press(dbg, cx, cy, "dialog.button 1")
-    m = wait_for(dbg, r"sysupdate: server (\S+)$", mark, timeout=10)
+    press(dbg, cx, cy, "updatedialog.button 1")
+    m = wait_for(dbg, r"updates: server (\S+)$", mark, timeout=10)
     check("a recent row and Use save that server", m is not None and m.group(1) == base, m and m.group(0))
-    m = wait_for(dbg, r"sysupdate: view (\d+)", mark, timeout=120)
+    m = wait_for(dbg, r"updates: view (\d+)", mark, timeout=120)
     check("...and check it", m is not None, m and m.group(0))
 
 
@@ -224,14 +224,14 @@ def main():
     ap.add_argument("--in-gui", action="store_true")
     ap.add_argument("--logs", default=None, help="directory for screenshots")
     args = ap.parse_args()
-    port_guard.resolve_instance(args, "sysupdate_channels_test")
+    port_guard.resolve_instance(args, "updates_channels_test")
 
     why = update_server._stale_reason(os.path.join(os.path.dirname(HERE), "seed", "sync"))
     if why:
         check("the staging tree matches the build", False, f"{why} -- run `make iso`")
-        return _res.finish("sysupdate_channels_test")
+        return _res.finish("updates_channels_test")
 
-    tmp = tempfile.mkdtemp(prefix="sysupd-ch-")
+    tmp = tempfile.mkdtemp(prefix="upd-ch-")
     out_dir = args.logs or tmp
     srv = serve(tmp)
     try:
@@ -239,7 +239,7 @@ def main():
         if not args.in_gui:
             enter_gui(qmp, args.sock)
         dbg = DebugConsole(args.sock)
-        print("System Update channels (userland/common/upd.c, uui_choicelist)")
+        print("Updates page channels (userland/common/upd.c, uui_choicelist)")
         base = f"http://10.0.2.2:{srv.server_address[1]}"
         dbg.send(f"sh update --server {base}/stable")
         dbg.send("sh update --channel default")
@@ -254,7 +254,7 @@ def main():
         leased = poll(lambda: re.search(r"inet 10\.0\.2\.\d+", dbg.send("sh netctl") or ""), 60)
         check("the guest has its DHCP address before the check", leased is not None)
         dbg.spawn(APP, TITLE)
-        m = wait_for(dbg, r"sysupdate: channel (\S+) of (\d+), behind (\d)", mark)
+        m = wait_for(dbg, r"updates: channel (\S+) of (\d+), behind (\d)", mark)
         check("the check lands on Main, of the server's three channels",
               m is not None and m.group(1) == "main" and m.group(2) == "3", m and m.group(0))
         conf = dbg.send("sh cat /etc/update.conf")
@@ -272,16 +272,16 @@ def main():
 
         mark = len(LINES)
         btn = w.get("changechannel")
-        check("the window has a Change channel... button", btn is not None)
+        check("the page has the channel's Change link", btn is not None)
         if not btn:
-            return _res.finish("sysupdate_channels_test")
+            return _res.finish("updates_channels_test")
         dbg.click(btn["screen"]["x"] + btn["w"] // 2, btn["screen"]["y"] + btn["h"] // 2)
-        m = wait_for(dbg, r"sysupdate: channel dialog, (\d+) rows", mark, timeout=20)
-        check("Change channel... opens the list, Dev included on a -dev build",
+        m = wait_for(dbg, r"updates: channel dialog, (\d+) rows", mark, timeout=20)
+        check("the channel's Change opens the list, Dev included on a -dev build",
               m is not None and m.group(1) == "3", m and m.group(0))
         rows = {}
         for ln in logs(dbg):
-            r = re.search(r"sysupdate: channel row \d+ (\S+) '([^']*)' (.+)$", ln)
+            r = re.search(r"updates: channel row \d+ (\S+) '([^']*)' (.+)$", ln)
             if r:
                 rows[r.group(1)] = (r.group(2), r.group(3).strip())
         check("each row's build carries its TIME, not the date alone",
@@ -291,11 +291,11 @@ def main():
               rows.get("release", ("", ""))[1] == "older"
               and rows.get("main", ("", ""))[1] in ("newer", "this build"), str(rows))
         dbg.settle()
-        row0, use = layout_rects(dbg, ("channels.row 0", "dialog.button 1"))
+        row0, use = layout_rects(dbg, ("channels.row 0", "updatedialog.button 1"))
         check("...with the rows and the dialog's buttons where the app says",
               row0 is not None and use is not None, f"row0 {row0} use {use}")
         if not (row0 and use):
-            return _res.finish("sysupdate_channels_test")
+            return _res.finish("updates_channels_test")
         shot1 = os.path.join(out_dir, "sysupd_ch_dialog.png")
         qmp.screenshot(shot1)
         a, b = Image.open(shot0).convert("RGB"), Image.open(shot1).convert("RGB")
@@ -310,19 +310,19 @@ def main():
         mark = len(LINES)
         dbg.click(cx + row0[0] + row0[2] // 2, cy + row0[1] + row0[3] // 2)
         dbg.click(cx + use[0] + use[2] // 2, cy + use[1] + use[3] // 2)
-        m = wait_for(dbg, r"sysupdate: (\S+) is behind this machine", mark, timeout=20)
+        m = wait_for(dbg, r"updates: (\S+) is behind this machine", mark, timeout=20)
         check("choosing Release, which is OLDER, asks first", m is not None and m.group(1) == "release",
               m and m.group(0))
         dbg.settle()
         logs(dbg)
         qmp.screenshot(os.path.join(out_dir, "sysupd_ch_behind.png"))
-        wait_btn = layout_rect(dbg, "dialog.button 1")
+        wait_btn = layout_rect(dbg, "updatedialog.button 1")
         if not wait_btn:
             check("...with Wait and Go back to answer", False)
-            return _res.finish("sysupdate_channels_test")
+            return _res.finish("updates_channels_test")
         mark = len(LINES)
         dbg.click(cx + wait_btn[0] + wait_btn[2] // 2, cy + wait_btn[1] + wait_btn[3] // 2)
-        m = wait_for(dbg, r"sysupdate: view (\d+) changed (\d+)", mark)
+        m = wait_for(dbg, r"updates: view (\d+) changed (\d+)", mark)
         check("Wait checks Release and says it is waiting", m is not None and int(m.group(1)) == V_WAITING,
               m and m.group(0))
         check("...leaving the machine's file as it was", summed(dbg, Older.PATH) == before)
@@ -330,12 +330,11 @@ def main():
         dbg.settle()
         qmp.screenshot(os.path.join(out_dir, "sysupd_ch_waiting.png"))
         w = dbg.widgets(TITLE)
-        main_btn = w.get("main")
+        main_btn = layout_rect(dbg, "hero.button 1")
         mark = len(LINES)
         if main_btn:
-            dbg.click(main_btn["screen"]["x"] + main_btn["w"] // 2,
-                      main_btn["screen"]["y"] + main_btn["h"] // 2)
-        m = wait_for(dbg, r"sysupdate: view (\d+) changed (\d+)", mark)
+            dbg.click(cx + main_btn[0] + main_btn[2] // 2, cy + main_btn[1] + main_btn[3] // 2)
+        m = wait_for(dbg, r"updates: view (\d+) changed (\d+)", mark)
         check("Go back installs Release's build", m is not None and int(m.group(1)) == V_INSTALLED,
               m and m.group(0))
         check("...and sum reads the older file",
@@ -349,7 +348,7 @@ def main():
         dbg.send("sh update --channel default")
     finally:
         srv.shutdown()
-    return _res.finish("sysupdate_channels_test")
+    return _res.finish("updates_channels_test")
 
 
 if __name__ == "__main__":

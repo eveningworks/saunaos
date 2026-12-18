@@ -1,5 +1,5 @@
 // A TAB'S CLOSE BOX AND THE MIDDLE BUTTON, in the shared strip (uui_tabs:
-// Terminal, Notepad, Paint, System Update):
+// Terminal, Notepad, Paint, and once System Update):
 //   - the cross is the outline set's, three quarters of a line tall -- not
 //     the half-line hairline diagonal it was ("way too small");
 //   - under the pointer the box lights as a rounded target exactly where it

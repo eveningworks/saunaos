@@ -1835,7 +1835,7 @@ def _hold_setting(c, name, value):
 def _allow_prompts(sock):
     """privd's questions answered Allow for this run (`gui prompt allow`).
 
-    Disks, the Installer, System Update, Boot Manager and others start by
+    Disks, the Installer, Software, Boot Manager and others start by
     asking privd to run them elevated, and the desktop asks the person --
     a test opening one would wait for a click nobody makes. The debug
     console already has the run of the machine, so answering for it gives
