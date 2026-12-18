@@ -54,8 +54,10 @@ are counted into its row; they never have rows of their own.
 
 - Up, Down, PgUp, PgDn, Home, End -- choose a process. The choice
   follows the process when the order changes.
-- `P`, `M`, `T`, `N` -- sort by CPU, memory, CPU time or PID. The sorted
-  column's title is marked.
+- `P`, `M`, `T`, `N` -- sort by CPU, memory, CPU time or PID: the most
+  first, and PID from the lowest. The same key again turns the order
+  round, and so does `R`. The sorted column's title is marked ▼ for
+  descending and ▲ for ascending.
 - `t` -- the tree, on or off.
 - `/` -- find: only processes whose name contains the text (any case).
 - `u` -- only one user's processes; an empty name shows everyone's.

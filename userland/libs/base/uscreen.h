@@ -32,6 +32,7 @@ struct uscreen {
     // the module's own -----------------------------------------------
     struct tty_termios2 saved;
     int restore, had_winch, vtime, refeed, row;
+    int cursor_row, cursor_col;         // uscreen_cursor()'s, -1: hidden
     struct k_sigaction winch_saved;
     struct k_sigaction quit_saved[3];   // SIGINT, SIGTERM, SIGHUP
     int had_quit[3];
@@ -86,6 +87,10 @@ void uscreen_printf(struct uscreen *s, const char *fmt, ...)
 void uscreen_eol(struct uscreen *s, int last_row);
 // Erase below the last row written, and send the frame.
 void uscreen_flush(struct uscreen *s);
+// Show the terminal's own cursor at `row`, `col` (from 0) once this frame
+// is sent -- a text field's caret, which then blinks and takes the shape
+// the terminal is set to. Every frame starts with it hidden.
+void uscreen_cursor(struct uscreen *s, int row, int col);
 
 #ifdef __cplusplus
 }

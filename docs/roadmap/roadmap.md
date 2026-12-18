@@ -270,7 +270,7 @@ Ordered within each track, unordered between them.
 - [ ] A ceiling test for each hot path found, as `tests/settingcost_test` does for one setting -- counted, never timed
 
 ### Command-line tools
-**Status (2026-12-17; `cli:`, `top:`):** last shipped: `top`, over `base/uscreen.h` and the tty's MIN/TIME read (`SYS_TCSETATTR2`). Next: the pipeline core. Each tool is SaunaOS's own C in `userland/utils/` with a `base/uargs.h` table and a `docs/commands/` page, not a port. Elsewhere: `dmesg` filtering (Observability), `ls` paging (papercuts), `/bin` onto stdio (POSIX compatibility).
+**Status (2026-12-18; `cli:`, `top:`):** last shipped: `top` (773d47e61), then its prompts on the real cursor and a reversible sort. Next: the pipeline core. Each tool is SaunaOS's own C in `userland/utils/` with a `base/uargs.h` table and a `docs/commands/` page, not a port. Elsewhere: `dmesg` filtering (Observability), `ls` paging (papercuts), `/bin` onto stdio (POSIX compatibility).
 
 - [ ] The pipeline core: `sort`, `uniq`, `cut`, `tr`, `tee`, `xargs`, `find`, `basename`, `dirname`, `rmdir`, `seq`, `date`, `du`, `which`
 - [ ] Working on the box: `sed` over tolibc's `<regex.h>`, `diff`, `cmp`, `patch` -- gcc and make already run here

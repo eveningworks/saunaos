@@ -89,15 +89,15 @@ KTEST("vga", "box-drawing lines and blocks take the font's C1 slots, drawn not `
     KTEST_ASSERT_EQ(cells[0], '?');
 }
 
-// `top`'s history line is the eighths U+2581..U+2588 and its sort marker
-// U+25BC: each its own slot, so a sparkline on the console is bars of
+// `top`'s history line is the eighths U+2581..U+2588 and its sort markers
+// U+25B2 and U+25BC: each its own slot, so a sparkline on the console is bars of
 // eight heights rather than a row of `?`.
-KTEST("vga", "the eighth blocks and the down triangle take slots of their own") {
+KTEST("vga", "the eighth blocks and the sort triangles take slots of their own") {
     struct kutf8_stream st = { {0}, 0, 0 };
     static const uint32_t CPS[] = { 0x2581, 0x2582, 0x2583, 0x2584, 0x2585, 0x2586, 0x2587,
-                                    0x2588, 0x25BC };
-    int cells[9];
-    for (int i = 0; i < 9; i++) {
+                                    0x2588, 0x25B2, 0x25BC };
+    int cells[10];
+    for (int i = 0; i < 10; i++) {
         char utf8[4] = { (char)(0xE0 | (CPS[i] >> 12)), (char)(0x80 | ((CPS[i] >> 6) & 0x3F)),
                          (char)(0x80 | (CPS[i] & 0x3F)), 0 };
         KTEST_ASSERT_EQ(console_cells(&st, utf8, &cells[i], 1), 1);

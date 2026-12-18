@@ -75,6 +75,9 @@ static uint64_t g_mem_total, g_mem_used;
 static int g_running;
 
 static int g_sort = SORT_CPU, g_tree, g_ascii;
+// The other way round from the column's own order -- which is the most
+// first for CPU, memory and time, and the lowest first for PID.
+static int g_reverse;
 static int g_delay_ms = 1000;
 static int g_sel_pid = -1, g_sel = 0, g_scroll = 0;
 // Until a key chooses a process, the selection is the TOP row, whatever
@@ -219,9 +222,12 @@ static int cmp_rows(const struct row *a, const struct row *b) {
     case SORT_TIME: x = a->cpu_ns; y = b->cpu_ns; break;
     default: break;
     }
-    if (x != y) return x > y ? -1 : 1;   // the most first
-    return a->pid - b->pid;
+    int c = x != y ? (x > y ? -1 : 1) : (a->pid > b->pid) - (a->pid < b->pid);
+    return g_reverse ? -c : c;
 }
+
+// Is the table in descending order now? What the column's marker shows.
+static int sort_descending(void) { return (g_sort != SORT_PID) != g_reverse; }
 
 static int cmp_shown(const void *a, const void *b) {
     return cmp_rows(&g_rows[((const struct shown *)a)->row], &g_rows[((const struct shown *)b)->row]);
@@ -500,20 +506,27 @@ static void put_strip(struct uscreen *s, int cols) {
         case P_END:   snprintf(line, sizeof line, "End %d %s?", pid, name); break;
         default: line[0] = 0; break;
         }
-        uscreen_add(s, line, clip_to(line, cols));
-        at = width_of(line) < cols ? width_of(line) : cols;
-        // The caret: a reverse-video cell where the next character goes.
-        if (g_prompt != P_END && at < cols) { uscreen_puts(s, "\x1b[7m \x1b[27m"); at++; }
         static const char *const END_KEYS[][2] = { { "y", "End" }, { "f", "Force" }, { "Esc", "Cancel" } };
         static const char *const EDIT_KEYS[][2] = { { "Enter", "Apply" }, { "Esc", "Cancel" } };
         const char *const (*keys)[2] = g_prompt == P_END ? END_KEYS : EDIT_KEYS;
         int nkeys = g_prompt == P_END ? 3 : 2;
-        if (at + 3 < cols) { uscreen_puts(s, "   "); at += 3; }
-        for (int i = 0; i < nkeys; i++) {
-            int w = width_of(keys[i][0]) + 2 + 1 + width_of(keys[i][1]) + 2;
-            if (at + w > cols) break;
-            uscreen_printf(s, SGR_CAP " %s " SGR_RESET " %s  ", keys[i][0], keys[i][1]);
-            at += w;
+        // THE KEYS STAY AT THE RIGHT END, whatever is typed: they are
+        // measured first and the text is cut short of them. One column
+        // is kept free -- the last row's last cell scrolls the console.
+        int kw = 0;
+        for (int i = 0; i < nkeys; i++)
+            kw += (i ? 2 : 0) + width_of(keys[i][0]) + 2 + 1 + width_of(keys[i][1]);
+        int room = cols - 1 - kw - 3;
+        if (room < 8) { room = cols - 1; nkeys = 0; }   // too narrow: the text alone
+        int n = clip_to(line, room);
+        uscreen_add(s, line, n);
+        at = width_of(line) < room ? width_of(line) : room;
+        // The caret is the terminal's own cursor, where the next character goes.
+        if (g_prompt != P_END) uscreen_cursor(s, s->rows - 1, at);
+        if (nkeys) {
+            pad(s, at, cols - 1 - kw);
+            for (int i = 0; i < nkeys; i++)
+                uscreen_printf(s, "%s" SGR_CAP " %s " SGR_RESET " %s", i ? "  " : "", keys[i][0], keys[i][1]);
         }
         uscreen_eol(s, 1);
         return;
@@ -625,7 +638,7 @@ static void draw(struct uscreen *s) {
         uscreen_puts(s, c->label);
         uscreen_puts(s, SGR_RESET);
         if (c->left) pad(s, 0, padn);
-        if (sorted) uscreen_puts(s, SGR_ACCENT "▼" SGR_RESET);
+        if (sorted) uscreen_puts(s, sort_descending() ? SGR_ACCENT "▼" SGR_RESET : SGR_ACCENT "▲" SGR_RESET);
         else uscreen_add(s, " ", 1);
     }
     uscreen_puts(s, " " SGR_BOLD "NAME" SGR_RESET);
@@ -670,7 +683,8 @@ static const char HELP[] =
     "\n"
     "  Up, Down, PgUp, PgDn,     choose a process\n"
     "  Home, End\n"
-    "  P  M  T  N                sort by CPU, memory, CPU time, PID\n"
+    "  P  M  T  N                sort by CPU, memory, CPU time, PID --\n"
+    "                            the same key again, or R, reverses it\n"
     "  t                         tree: each process under its parent\n"
     "  /                         find: only processes whose name contains it\n"
     "  u                         only one user's processes (empty: everyone's)\n"
@@ -803,7 +817,16 @@ enum { K_REDRAW, K_QUIT, K_DRAWN, K_IGNORED };
 enum { MOVE_UP, MOVE_DOWN, MOVE_PGUP, MOVE_PGDN, MOVE_HOME, MOVE_END };
 
 static int k_quit(struct keyctx *c, int a) { (void)c; (void)a; return K_QUIT; }
-static int k_sort(struct keyctx *c, int a) { (void)c; g_sort = a; return K_REDRAW; }
+// The sorted column's key again turns the order round, as a click on a
+// sorted column header does in Task Manager; R does it for any, as in procps.
+static int k_sort(struct keyctx *c, int a) {
+    (void)c;
+    if (a == g_sort) g_reverse = !g_reverse;
+    else { g_sort = a; g_reverse = 0; }
+    return K_REDRAW;
+}
+
+static int k_reverse(struct keyctx *c, int a) { (void)c; (void)a; g_reverse = !g_reverse; return K_REDRAW; }
 static int k_tree(struct keyctx *c, int a) { (void)c; (void)a; g_tree = !g_tree; return K_REDRAW; }
 static int k_now(struct keyctx *c, int a) { (void)a; *c->next = 0; return K_REDRAW; }
 
@@ -854,7 +877,7 @@ static int k_move(struct keyctx *c, int a) {
 static const struct { int key; int (*act)(struct keyctx *, int); int arg; } KEYS[] = {
     { 'q', k_quit, 0 }, { 'Q', k_quit, 0 },
     { 'P', k_sort, SORT_CPU }, { 'M', k_sort, SORT_MEM }, { 'T', k_sort, SORT_TIME },
-    { 'N', k_sort, SORT_PID }, { 't', k_tree, 0 },
+    { 'N', k_sort, SORT_PID }, { 'R', k_reverse, 0 }, { 't', k_tree, 0 },
     { '/', k_prompt, P_FIND }, { 'u', k_prompt, P_USER }, { 'd', k_prompt, P_DELAY },
     { 27, k_clear, 0 }, { 'k', k_act, P_END }, { 'r', k_act, P_NICE },
     { ' ', k_now, 0 }, { '?', k_help, 0 },
@@ -908,8 +931,8 @@ static const struct uargs_prog PROG = {
     .usage = "[-b] [-n N] [-d SECS] [-u USER] [-o KEY] [--tree] [--ascii]",
     .summary = "The processes, live: CPU, memory and state, refreshed in place.",
     .opts = OPTS,
-    .notes = "Keys: q quits, P/M/T/N sort, t tree, / find, u user, k end, r priority,\n"
-             "d delay, ? help.\n",
+    .notes = "Keys: q quits, P/M/T/N sort (again, or R, reverses), t tree, / find,\n"
+             "u user, k end, r priority, d delay, ? help.\n",
 };
 
 int main(int argc, char **argv) {

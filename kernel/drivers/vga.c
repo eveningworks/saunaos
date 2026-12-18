@@ -516,7 +516,7 @@ void vga_idle(void) {
 // Arms run from the cell's centre to its edges, so neighbours join.
 enum { ARM_L = 1, ARM_R = 2, ARM_U = 4, ARM_D = 8,
        BOX_FULL = 16, BOX_TOP, BOX_BOTTOM, BOX_LEFT, BOX_RIGHT, BOX_SHADE1, BOX_SHADE2, BOX_SHADE3,
-       BOX_LOWER1, BOX_LOWER7 = BOX_LOWER1 + 6, BOX_TRI_DOWN };   // LOWERn: n eighths, from the bottom
+       BOX_LOWER1, BOX_LOWER7 = BOX_LOWER1 + 6, BOX_TRI_DOWN, BOX_TRI_UP };   // LOWERn: n eighths, from the bottom
 #define BOX_SLOT0 0x80
 static const struct { uint16_t cp; uint8_t shape, cp437; } g_box[] = {
     { 0x2500, ARM_L | ARM_R, 0xC4 },         { 0x2502, ARM_U | ARM_D, 0xB3 },
@@ -535,7 +535,8 @@ static const struct { uint16_t cp; uint8_t shape, cp437; } g_box[] = {
     { 0x2581, BOX_LOWER1, '_' },      { 0x2582, BOX_LOWER1 + 1, '_' },
     { 0x2583, BOX_LOWER1 + 2, 0xDC }, { 0x2585, BOX_LOWER1 + 4, 0xDC },
     { 0x2586, BOX_LOWER1 + 5, 0xDB }, { 0x2587, BOX_LOWER7, 0xDB },
-    { 0x25BC, BOX_TRI_DOWN, 0x1F },   // a sort column's marker
+    { 0x25B2, BOX_TRI_UP, 0x1E },     // a sort column's markers
+    { 0x25BC, BOX_TRI_DOWN, 0x1F },
 };
 #define BOX_COUNT ((int)(sizeof g_box / sizeof g_box[0]))
 _Static_assert(BOX_COUNT <= 0x20, "the box glyphs fit the C1 slots");
@@ -571,10 +572,15 @@ static void cell_draw(int x, int y, char c, uint32_t fg, uint32_t bg) {
     case BOX_BOTTOM: gfx_fill_rect(x, y + h / 2, w, h - h / 2, fg); return;
     case BOX_LEFT:   gfx_fill_rect(x, y, w / 2, h, fg); return;
     case BOX_RIGHT:  gfx_fill_rect(x + w / 2, y, w - w / 2, h, fg); return;
-    case BOX_TRI_DOWN: {
-        // Rows narrowing by a pixel each side until they meet.
+    case BOX_TRI_DOWN:
+    case BOX_TRI_UP: {
+        // Rows narrowing by a pixel each side until they meet -- from the
+        // top down for one, from the bottom up for the other.
         int base = w - 2 * (w / 8), rows = (base + 1) / 2, ty = y + (h - rows) / 2;
-        for (int r = 0; r < rows; r++) gfx_fill_rect(x + w / 8 + r, ty + r, base - 2 * r, 1, fg);
+        for (int r = 0; r < rows; r++) {
+            int row = shape == BOX_TRI_DOWN ? ty + r : ty + rows - 1 - r;
+            gfx_fill_rect(x + w / 8 + r, row, base - 2 * r, 1, fg);
+        }
         return;
     }
     default: break;

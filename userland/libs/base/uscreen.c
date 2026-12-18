@@ -210,6 +210,7 @@ void uscreen_printf(struct uscreen *s, const char *fmt, ...) {
 void uscreen_begin(struct uscreen *s) {
     s->len = 0;
     s->row = 0;
+    s->cursor_row = -1;
     uscreen_puts(s, "\x1b[H");
 }
 
@@ -218,8 +219,15 @@ void uscreen_eol(struct uscreen *s, int last_row) {
     if (!last_row) uscreen_printf(s, "\x1b[%d;1H", ++s->row + 1);
 }
 
+void uscreen_cursor(struct uscreen *s, int row, int col) {
+    s->cursor_row = row;
+    s->cursor_col = col;
+}
+
 void uscreen_flush(struct uscreen *s) {
     uscreen_puts(s, "\x1b[J");
+    if (s->cursor_row >= 0) uscreen_printf(s, "\x1b[%d;%dH\x1b[?25h", s->cursor_row + 1, s->cursor_col + 1);
+    else uscreen_puts(s, "\x1b[?25l");
     for (int off = 0; off < s->len; ) {
         int64_t n = write(1, s->frame + off, (size_t)(s->len - off));
         if (n <= 0) break;
