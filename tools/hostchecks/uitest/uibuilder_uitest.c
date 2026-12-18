@@ -1312,7 +1312,7 @@ static void options(void) {
 static void shipped_options(void) {
     static const struct {
         const char *app;
-        struct uui_builder_name names[20];
+        struct uui_builder_name names[24];
         int nnames;
         const char *widgets[8][2];
         const char *choices[3][3];   // { widget, id, id }
@@ -1325,7 +1325,12 @@ static void shipped_options(void) {
           { { "clear", "button" } }, { { 0 } }, { 0 } },
         { "files", { { 0 } }, 0, { { "scripts", "dropdown" }, { "programs", "dropdown" } },
           { { "scripts", "ask", "edit" }, { "programs", "ask", "run" } }, { 0 } },
-        { "terminal", { { "scheme", 1 }, { "shell", 2 } }, 2, { { "shell", "dropdown" } }, { { 0 } }, { "scheme" } },
+        { "terminal", { { "scheme", 900 }, { "shell", 901 }, { "new_tab", 1 }, { "close_tab", 2 }, { "paste", 3 },
+                        { "copy", 4 }, { "select_all", 5 }, { "rename", 6 }, { "clear_screen", 7 },
+                        { "clear_scrollback", 8 }, { "reset", 9 }, { "intr", 10 }, { "eof", 11 }, { "top", 12 },
+                        { "bottom", 13 }, { "menubar", 14 }, { "next_tab", 15 }, { "prev_tab", 16 },
+                        { "find", 17 }, { "panel", 18 }, { "effect", 19 } }, 21,
+          { { "shell", "dropdown" } }, { { 0 } }, { "scheme" } },
         { "screenshot", { { "key0", 1 }, { "key1", 2 }, { "key2", 3 }, { "delays", 4 }, { "folder", 5 },
                           { "browse", 6 }, { "name", 7 }, { "format", 8 } }, 8,
           { { "key0", "dropdown" }, { "key1", "dropdown" }, { "key2", "dropdown" }, { "delays", "dropdown" },

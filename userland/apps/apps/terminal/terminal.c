@@ -89,6 +89,7 @@
 #include "ui/uui_findbar.h"
 #include "ui/uui_anim.h"
 #include "ui/uui_sbar.h"
+#include "ui/uui_builder.h"   // struct uui_builder_name: terminal.ui's command words
 #include <unistd.h>   // chdir/getcwd, around a new tab's spawn
 #include "keyboard.h"
 #include "kpath.h"    // k_path_basename, a -e tab's name
@@ -205,20 +206,10 @@ static int grow_tabs(void) {
     return 1;
 }
 
-// --- the menu bar -----------------------------------------------------
+// --- the menus: terminal.ui's #bar, #burger and #ctx -------------------
 //
-// **THE EDIT MENU IS PASTE AND ONLY PASTE.** There is a system text
-// clipboard now (media/uclip.h), and pasting into a terminal is typing:
-// the characters go to the pty as bytes, so the shell's own line editor
-// sees them exactly as it would a fast typist. COPY is missing because
-// this terminal has no SELECTION -- the grid can be read but not
-// marked, and a Copy row that could only ever copy nothing would be
-// worse than no row. Selecting text in the grid is a roadmap item.
-//
-// **Ctrl+Shift+V, not Ctrl+V**, because Ctrl+V is a control code the
-// shell may want (and in a full-screen program certainly does). Konsole,
-// GNOME Terminal and Windows Terminal all shift the paste binding for
-// the same reason.
+// **Ctrl+Shift+C/V, not Ctrl+C/V**: those are control codes the shell
+// wants (Konsole, GNOME Terminal and Windows Terminal all shift them).
 //
 // The bar can be hidden, as Konsole's can, because a terminal is the one
 // app where a row of chrome is a row of the product. **F10 brings it
@@ -226,110 +217,41 @@ static int grow_tabs(void) {
 // folds 'M' to 0x0D and the binding would be indistinguishable from
 // Shift+Enter (api/keyboard.h).
 enum {
-    CMD_NEW_TAB = 1, CMD_CLOSE_TAB, CMD_EXIT, CMD_PASTE, CMD_COPY,
+    CMD_NEW_TAB = 1, CMD_CLOSE_TAB, CMD_PASTE, CMD_COPY,
     CMD_SELECT_ALL,
     CMD_RENAME, CMD_CLEAR_SCREEN, CMD_CLEAR_SB, CMD_RESET,
     CMD_INTR, CMD_EOF,
     CMD_TOP, CMD_BOTTOM, CMD_MENUBAR,
     CMD_NEXT_TAB, CMD_PREV_TAB,
-    CMD_PREFS, CMD_FIND, CMD_PANEL, CMD_EFFECT,
+    CMD_FIND, CMD_PANEL, CMD_EFFECT,
     CMD_MENU_BUTTON, CMD_NEWTAB_MENU,   // the bar's two popups
     CMD_SHELL_BASE = 100,               // + an index into /etc/shells
 };
+_Static_assert(CMD_SHELL_BASE < TERM_PANEL_CODE_BASE, "the panel's codes start past the shells'");
 
-static const struct uui_menu_item file_items[] = {
-    UUI_MENU("New Tab",       CMD_NEW_TAB,   "Ctrl+Shift+T"),
-    UUI_MENU("Close Tab",     CMD_CLOSE_TAB, "Ctrl+Shift+W"),
-    UUI_MENU_SEP,
-    UUI_MENU("Exit",          CMD_EXIT,      "Alt+F4"),
-};
-
-static const struct uui_menu_item term_items[] = {
-    UUI_MENU("Rename Tab...", CMD_RENAME,       0),
-    UUI_MENU_SEP,
-    UUI_MENU("Clear Screen",     CMD_CLEAR_SCREEN, 0),
-    UUI_MENU("Clear Scrollback", CMD_CLEAR_SB,     0),
-    UUI_MENU("Reset Terminal",   CMD_RESET,        0),
-    UUI_MENU_SEP,
-    UUI_MENU("Send Interrupt", CMD_INTR, "Ctrl-C"),
-    UUI_MENU("Send EOF",       CMD_EOF,  "Ctrl-D"),
-};
-
-static const struct uui_menu_item edit_items[] = {
-    UUI_MENU("Copy",       CMD_COPY,       "Ctrl+Shift+C"),
-    UUI_MENU("Paste",      CMD_PASTE,      "Ctrl+Shift+V"),
-    UUI_MENU_SEP,
-    UUI_MENU("Select All", CMD_SELECT_ALL, 0),
-    UUI_MENU("Find...",    CMD_FIND,       "Ctrl+Shift+F"),
-    UUI_MENU_SEP,
-    // GNOME Terminal's placement. Konsole calls it Settings > Configure
-    // Konsole and Windows Terminal hangs it off the tab strip; Edit is
-    // the one of the three this menu bar already has.
-    UUI_MENU("Options...", CMD_PREFS, 0),
-};
-
-static const struct uui_menu_item view_items[] = {
-    UUI_MENU("Scroll to Top",    CMD_TOP,    "PgUp"),
-    UUI_MENU("Scroll to Bottom", CMD_BOTTOM, "PgDn"),
-    UUI_MENU_SEP,
-    UUI_MENU("Session Panel",    CMD_PANEL,   "F9"),
-    UUI_MENU("Screen Effect",    CMD_EFFECT,  "Ctrl+Shift+E"),
-    UUI_MENU("Menu Bar",         CMD_MENUBAR, "F10"),
-};
-
-static const struct uui_menu_item tabs_items[] = {
-    UUI_MENU("Next Tab",     CMD_NEXT_TAB, "Ctrl+PgDn"),
-    UUI_MENU("Previous Tab", CMD_PREV_TAB, "Ctrl+PgUp"),
-};
-
-static const struct uui_menu_item menu_bar[] = {
-    UUI_SUBMENU("File",     file_items),
-    UUI_SUBMENU("Edit",     edit_items),
-    UUI_SUBMENU("Terminal", term_items),
-    UUI_SUBMENU("View",     view_items),
-    UUI_SUBMENU("Tabs",     tabs_items),
+// Each command= word in terminal.ui.
+static const struct uui_builder_name NAMES[] = {
+    { "new_tab", CMD_NEW_TAB },     { "close_tab", CMD_CLOSE_TAB },   { "paste", CMD_PASTE },
+    { "copy", CMD_COPY },           { "select_all", CMD_SELECT_ALL }, { "rename", CMD_RENAME },
+    { "clear_screen", CMD_CLEAR_SCREEN }, { "clear_scrollback", CMD_CLEAR_SB }, { "reset", CMD_RESET },
+    { "intr", CMD_INTR },           { "eof", CMD_EOF },               { "top", CMD_TOP },
+    { "bottom", CMD_BOTTOM },       { "menubar", CMD_MENUBAR },       { "next_tab", CMD_NEXT_TAB },
+    { "prev_tab", CMD_PREV_TAB },   { "find", CMD_FIND },             { "panel", CMD_PANEL },
+    { "effect", CMD_EFFECT },
 };
 
 static struct uui_menubar g_menu;
 static int g_menu_shown;
-
-// --- the bar: tabs on the left, these on the right --------------------
-//
 // **THE MENU BAR IS HIDDEN BY DEFAULT AND THE ☰ BUTTON HOLDS ALL OF IT**
 // -- Windows Terminal's and GNOME Console's shape: a terminal's chrome
-// rows are rows taken from the terminal. The ☰ menu is the menu bar's
-// commands flattened, so hiding the bar hides no command; F10 brings the
-// bar back.
-static const struct uui_menu_item term_sub_items[] = {
-    UUI_MENU("Clear Screen",     CMD_CLEAR_SCREEN, 0),
-    UUI_MENU("Clear Scrollback", CMD_CLEAR_SB,     0),
-    UUI_MENU("Reset Terminal",   CMD_RESET,        0),
-    UUI_MENU_SEP,
-    UUI_MENU("Send Interrupt",   CMD_INTR, "Ctrl-C"),
-    UUI_MENU("Send EOF",         CMD_EOF,  "Ctrl-D"),
-    UUI_MENU_SEP,
-    UUI_MENU("Previous Tab",     CMD_PREV_TAB, "Ctrl+PgUp"),
-    UUI_MENU("Next Tab",         CMD_NEXT_TAB, "Ctrl+PgDn"),
-};
-static const struct uui_menu_item burger_items[] = {
-    UUI_MENU_ICON("New Tab",   CMD_NEW_TAB,   "Ctrl+Shift+T", "tb-new",   UTHEME_ACT_CREATE),
-    UUI_MENU("Close Tab",      CMD_CLOSE_TAB, "Ctrl+Shift+W"),
-    UUI_MENU_SEP,
-    UUI_MENU_ICON("Copy",      CMD_COPY,      "Ctrl+Shift+C", "tb-copy",  UTHEME_ACT_EDIT),
-    UUI_MENU_ICON("Paste",     CMD_PASTE,     "Ctrl+Shift+V", "tb-paste", UTHEME_ACT_EDIT),
-    UUI_MENU("Select All",     CMD_SELECT_ALL, 0),
-    UUI_MENU_ICON("Find...",   CMD_FIND,      "Ctrl+Shift+F", "tb-find",  UTHEME_ACT_VIEW),
-    UUI_MENU_SEP,
-    UUI_MENU("Rename Tab...",  CMD_RENAME,    0),
-    UUI_SUBMENU("Terminal",    term_sub_items),
-    UUI_MENU_SEP,
-    UUI_MENU_ICON("Session Panel", CMD_PANEL, "F9",           "tb-pane",  UTHEME_ACT_VIEW),
-    UUI_MENU("Screen Effect",  CMD_EFFECT,    "Ctrl+Shift+E"),
-    UUI_MENU("Menu Bar",       CMD_MENUBAR,   "F10"),
-    UUI_MENU_ICON("Options...", CMD_PREFS,    0,              "tb-gear",  0),
-    UUI_MENU_SEP,
-    UUI_MENU("Exit",           CMD_EXIT,      "Alt+F4"),
-};
+// rows are rows taken from the terminal.
+static const struct uui_menu_item *g_bar_rows, *g_burger_rows, *g_ctx_rows;
+static int g_bar_count, g_burger_count, g_ctx_count;
+// A secondary press on the grid arms the right-click menu; it opens on
+// the release (uapp_context_menu()'s rule).
+static int g_ctx_armed, g_ctx_x, g_ctx_y;
+
+// --- the bar: tabs on the left, these on the right --------------------
 
 // The ▾ beside the "+": a new tab with a named shell. Rebuilt from
 // /etc/shells each time it opens, so an installed shell appears without
@@ -1082,7 +1004,8 @@ static int chrome_moved(void) {
             + 8191 * uui_menubar_depth(&g_ctx)
             + 16381 * g_panel_open
             + 32749 * g_find_open
-            + 65537 * g_strip.w;
+            + 65537 * g_strip.w
+            + 131071 * uapp_context_menu_is_open();
     if (sig == prev) return 0;
     prev = sig;
     return 1;
@@ -1224,11 +1147,6 @@ static void on_draw(struct uapp *a, struct uapp_draw *d) {
     // uui_layout for that would be more machinery than arithmetic.
     int mh = menubar_h();
     uui_menubar_set_geometry(&g_menu, 0, 0, s->w, mh);
-    // The whole content area, so a menu that will not fit below the bar
-    // may flip or slide against the window rather than off it.
-    uui_menubar_set_bounds(&g_menu, 0, 0, s->w, s->h);
-    uui_menubar_set_bounds(&g_ctx, 0, 0, s->w, s->h);
-    uui_toolbar_set_bounds(&g_tb, 0, 0, s->w, s->h);
     uui_dialog_set_bounds(&g_quit_ask, 0, 0, s->w, s->h);
 
     // The bar: the toolbar at its natural width on the right, the strip
@@ -1490,17 +1408,10 @@ static void reap_dead_tabs(void) {
     if (g_ntabs == 0 && g_app) uapp_quit(g_app, 0);
 }
 
-// Ctrl+Shift+<letter>: the letter has ALREADY been folded to a control
-// code by the time it arrives (api/keyboard.h says so plainly), so
-// Ctrl+Shift+T is 0x14 with the SHIFT bit still set -- Shift is the one
-// modifier that does not fold the key away. Matching the control code
-// plus Shift is the only way to spell these here.
-#define CTRL_SHIFT_T 0x14
-#define CTRL_SHIFT_W 0x17
+// Ctrl+Shift+V: the letter has ALREADY been folded to its control code
+// (api/keyboard.h), the SHIFT bit still set. The other keys bind from
+// terminal.ui's accel= rows.
 #define CTRL_SHIFT_V 0x16
-#define CTRL_SHIFT_C 0x03
-#define CTRL_SHIFT_F 0x06
-#define CTRL_SHIFT_E 0x05
 
 // One keystroke-shaped write to the active program, held while it has
 // not yet spoken (ui/uvterm.h). THE MENU SENDS THE SAME BYTE THE KEY
@@ -1598,7 +1509,7 @@ static void open_newtab_menu(void) {
             .code = CMD_SHELL_BASE + i, .icon = "tb-new", .tint = UTHEME_ACT_CREATE };
     }
     g_newtab_items[n++] = (struct uui_menu_item)UUI_MENU_SEP;
-    g_newtab_items[n++] = (struct uui_menu_item)UUI_MENU_ICON("Options...", CMD_PREFS, 0, "tb-gear", 0);
+    g_newtab_items[n++] = (struct uui_menu_item)UUI_MENU_ICON("Options...", UUI_CMD_OPTIONS, 0, "tb-gear", 0);
     int x, y, w, h;
     uui_toolbar_item_rect(&g_tb, TB_NEWTAB, &x, &y, &w, &h);
     uui_menubar_open_below(&g_ctx, g_newtab_items, n, x, y, w, h);
@@ -1608,8 +1519,7 @@ static void open_burger_menu(void) {
     int x, y, w, h;
     uui_toolbar_item_rect(&g_tb, TB_MENU, &x, &y, &w, &h);
     // Under the button; at the window's right end it opens leftwards (uui_menubar.h).
-    uui_menubar_open_below(&g_ctx, burger_items,
-                           (int)(sizeof burger_items / sizeof burger_items[0]), x, y, w, h);
+    uui_menubar_open_below(&g_ctx, g_burger_rows, g_burger_count, x, y, w, h);
 }
 
 // The bar's own commands. Returns 0 for any other code.
@@ -1633,13 +1543,25 @@ static int bar_command(struct uapp *a, int code) {
     return 1;
 }
 
-static void do_command(struct uapp *a, int code) {
+// Every command, from the bar, ☰, ▾, the right-click menu, the panel's
+// buttons and the keys terminal.ui's accel= rows bind (uapp_desc.on_command).
+static void on_command(struct uapp *a, int code) {
     struct session *s = active();
     if (bar_command(a, code)) return;
+    // dispatch-ok: THE SET IS THE APP'S OWN CMD_* LIST, which terminal.ui's
+    // rows and the panel's buttons name: one case per command.
     switch (code) {
+    case TERM_PANEL_CODE_BASE + TERM_PANEL_INTR:
+    case TERM_PANEL_CODE_BASE + TERM_PANEL_EOF:
+        if (s && !s->exited) send_byte(code == TERM_PANEL_CODE_BASE + TERM_PANEL_INTR ? 0x03 : 0x04);
+        break;
+    // SIGKILL, the Task Manager's Force Quit: the shell may be
+    // ignoring everything politer, which is why the button exists.
+    case TERM_PANEL_CODE_BASE + TERM_PANEL_KILL:
+        if (s && !s->exited && s->t.child > 0) sys_kill(s->t.child, SIGKILL);
+        break;
     case CMD_NEW_TAB:   open_tab(); break;
     case CMD_CLOSE_TAB: close_tab(g_strip.selected); break;
-    case CMD_EXIT:      uapp_quit(a, 0); return;
     case CMD_RENAME:    rename_begin(); break;
     case CMD_CLEAR_SCREEN:
         if (s) uvterm_clear_screen(&s->t);
@@ -1672,7 +1594,7 @@ static void do_command(struct uapp *a, int code) {
         ulogf("uterm: effect %s\n", g_effect ? "on" : "off");
         size_changed(uapp_width(a), uapp_height(a));
         break;
-    case CMD_PREFS:
+    case UUI_CMD_OPTIONS:
         uui_menubar_close(&g_menu);   // a modal owns the input
         uui_menubar_close(&g_ctx);
         term_prefs_open(a, &g_conf, on_prefs_commit);
@@ -1682,6 +1604,21 @@ static void do_command(struct uapp *a, int code) {
     default: return;
     }
     uapp_redraw(a);
+}
+
+// A KEY IS THE PROGRAM'S unless it is one of the window's own -- Ctrl+Shift
+// with anything, an F-key the menus name, Ctrl+PgUp/PgDn -- so Ctrl+C
+// reaches the shell as 0x03 though Send Interrupt's row says it, and PgUp
+// pages through the history. Taken first, too, by the rename prompt, a
+// modal, and the paste key (on_key says why).
+static int wants_key(struct uapp *a, int key, unsigned mods) {
+    (void)a;
+    if (modal_up() || g_rename_open) return 1;
+    int ctrl = (mods & KEY_MOD_CTRL) != 0, shift = (mods & KEY_MOD_SHIFT) != 0;
+    if (ctrl && shift) return key == CTRL_SHIFT_V;
+    if (key == KEY_F1 || key == KEY_F9 || key == KEY_F10) return 0;
+    if (ctrl && (key == KEY_PAGE_UP || key == KEY_PAGE_DOWN)) return 0;
+    return 1;
 }
 
 static void on_key(struct uapp *a, int key, unsigned mods) {
@@ -1694,22 +1631,6 @@ static void on_key(struct uapp *a, int key, unsigned mods) {
         uapp_redraw(a);
         return;
     }
-
-    // --- an open menu owns it next ------------------------------------
-    struct uui_menubar *open_menu = uui_menubar_is_open(&g_ctx) ? &g_ctx
-                                  : uui_menubar_is_open(&g_menu) ? &g_menu : 0;
-    if (open_menu) {
-        int code;
-        if (uui_menubar_key(open_menu, key, &code)) {
-            if (code >= 0) do_command(a, code);
-            uapp_redraw(a);
-            return;
-        }
-    }
-
-    if ((mods & KEY_MOD_SHIFT) && key == CTRL_SHIFT_F) { do_command(a, CMD_FIND); return; }
-    if ((mods & KEY_MOD_SHIFT) && key == CTRL_SHIFT_E) { do_command(a, CMD_EFFECT); uapp_redraw(a); return; }
-    if (key == KEY_F9) { do_command(a, CMD_PANEL); return; }
 
     // --- then an open find bar: typing goes to the query, not the shell
     if (g_find_open && uui_findbar_key(&g_find, key, mods)) {
@@ -1725,40 +1646,11 @@ static void on_key(struct uapp *a, int key, unsigned mods) {
         return;
     }
 
-    // F10 REVEALS A HIDDEN BAR AS WELL AS OPENING IT, so hiding the menu
-    // is never a one-way door. It is intercepted rather than sent to the
-    // shell, which is the same trade every app with a menu bar makes.
-    if (key == KEY_F10) {
-        if (!g_menu_shown) { g_menu_shown = 1; size_changed(uapp_width(a), uapp_height(a)); }
-        else { int c = -1; uui_menubar_key(&g_menu, key, &c); }
-        uapp_redraw(a);
-        return;
-    }
-
-    // --- the tab bindings, which are Konsole's ------------------------
-    if ((mods & KEY_MOD_SHIFT) && key == CTRL_SHIFT_T) {
-        if (open_tab()) uapp_redraw(a);
-        return;
-    }
+    // Clipboard history's paste is this key too (uapp_set_paste_key()):
+    // read the clipboard NOW, since its change may not have reached
+    // on_clipboard yet and Paste's row would still be greyed.
     if ((mods & KEY_MOD_SHIFT) && key == CTRL_SHIFT_V) {
         do_paste();
-        uapp_redraw(a);
-        return;
-    }
-    // Ctrl+Shift+C, not Ctrl+C: 0x03 IS the INTR byte, which has to keep
-    // reaching the shell. Konsole and GNOME Terminal make the same
-    // choice for the same reason.
-    if ((mods & KEY_MOD_SHIFT) && key == CTRL_SHIFT_C) {
-        do_copy();
-        return;
-    }
-    if ((mods & KEY_MOD_SHIFT) && key == CTRL_SHIFT_W) {
-        close_tab(g_strip.selected);
-        uapp_redraw(a);
-        return;
-    }
-    if ((mods & KEY_MOD_CTRL) && (key == KEY_PAGE_UP || key == KEY_PAGE_DOWN)) {
-        step_tab(key == KEY_PAGE_DOWN ? +1 : -1);
         uapp_redraw(a);
         return;
     }
@@ -1852,35 +1744,10 @@ static void tab_new(void *ctx) {
     if (g_app) uapp_redraw(g_app);
 }
 
-// The router names a widget to the app; the menu bar's commit is parked
-// in the widget and taken here (ui/uui_menubar.h). Only the menu reports
-// this way -- the strip's own callbacks say what happened directly.
-// The Session panel's buttons, whose codes are TERM_PANEL_*.
-static void on_action(struct uapp *a, int code) {
-    struct session *ps = active();
-    if (!ps || ps->exited) return;
-    switch (code) {
-    case TERM_PANEL_INTR: send_byte(0x03); break;
-    case TERM_PANEL_EOF:  send_byte(0x04); break;
-    // SIGKILL, the Task Manager's Force Quit: the shell may be
-    // ignoring everything politer, which is why the button exists.
-    case TERM_PANEL_KILL: if (ps->t.child > 0) sys_kill(ps->t.child, SIGKILL); break;
-    }
-    uapp_redraw(a);
-}
-
+// The find bar and the close question; menus, ☰ and the bar's buttons
+// reach on_command.
 static void on_widget(struct uapp *a, int id, int reason) {
     (void)reason;
-    if (id == ID_MENU || id == ID_CTX) {
-        int code = uui_menubar_take_code(id == ID_MENU ? &g_menu : &g_ctx);
-        if (code >= 0) do_command(a, code);
-        return;
-    }
-    if (id == ID_TB) {
-        int code = uui_toolbar_take_code(&g_tb);
-        if (code >= 0) do_command(a, code);
-        return;
-    }
     if (id == ID_FIND) {
         struct session *fs = active();
         switch (uui_findbar_take(&g_find)) {
@@ -1964,10 +1831,20 @@ static void on_press(struct uapp *a, int x, int y, unsigned buttons) {
         return;
     }
 
-    // The PRIMARY button only. A secondary click inside the content area
-    // is the client's (docs/conventions/INDEX.md) and this app has no
-    // context menu yet -- it must not clear a selection somebody is
-    // about to reach for.
+    // A SECONDARY PRESS ON THE GRID ARMS THE RIGHT-CLICK MENU, and never
+    // touches the selection: Copy in that menu acts on it.
+    if (WIN_MOUSE_BUTTONS(buttons) & 0x2) {
+        int sbx, sby, sbw, sbh;
+        bar_rect(uapp_width(a), uapp_height(a), &sbx, &sby, &sbw, &sbh);
+        int over_find = g_find_open && uui_hit(g_find.x, g_find.y, g_find.w, g_find.h, x, y);
+        if (y >= chrome_h() && x >= 0 && x < sbx && !over_find) {
+            uui_menubar_close(&g_menu);   // one popup at a time
+            g_ctx_armed = 1;
+            g_ctx_x = x;
+            g_ctx_y = y;
+        }
+        return;
+    }
     if (!(WIN_MOUSE_BUTTONS(buttons) & 0x1)) return;
 
     struct session *ses = active();
@@ -2052,6 +1929,11 @@ static void on_release(struct uapp *a, int x, int y, unsigned buttons) {
     if (modal_up()) return;
     (void)buttons;
     (void)x; (void)y;
+    if (g_ctx_armed) {
+        g_ctx_armed = 0;
+        uapp_context_menu(a, g_ctx_rows, g_ctx_count, g_ctx_x, g_ctx_y);
+        return;
+    }
     if (uui_sbar_release(&g_sb)) uapp_redraw(a);
     struct session *ses = active();
     if (!ses || !ses->t.selecting) return;
@@ -2080,7 +1962,6 @@ static void on_open_cb(struct uapp *a) {
     g_menu_shown = g_conf.menubar;
     uui_dialog_init(&g_quit_ask);
     uui_menubar_init(&g_ctx, 0, 0);
-    g_ctx.item_flags = menu_item_flags;
     uui_findbar_init(&g_find);
     g_find.pill = 1;
     term_panel_init();
@@ -2095,9 +1976,6 @@ static void on_open_cb(struct uapp *a) {
     g_strip.floating  = 1;
 
     clip_refresh();   // the broadcast only fires on a CHANGE, so ask once
-    uui_menubar_init(&g_menu, menu_bar,
-                      (int)(sizeof menu_bar / sizeof menu_bar[0]));
-    g_menu.item_flags = menu_item_flags;
 
     if (!(g_cmd[0] ? open_cmd_tab() : open_tab())) {
         ulog("uterm: could not open a pty or start the shell\n");
@@ -2147,7 +2025,13 @@ int main(int argc, char **argv) {
     // at 120x30 of the configured cell; read in on_open and it opens at
     // the desktop's size and then loses rows to the bigger font.
     term_conf_load(&g_conf);
-    if (!term_prefs_load()) return term_prefs_load_error();
+    if (!term_prefs_load(NAMES, (int)(sizeof NAMES / sizeof NAMES[0]))) return term_prefs_load_error();
+    g_burger_rows = term_prefs_menu("burger", &g_burger_count);
+    g_ctx_rows = term_prefs_menu("ctx", &g_ctx_count);
+    g_bar_rows = term_prefs_menu("bar", &g_bar_count);
+    if (!g_burger_rows || !g_ctx_rows || !g_bar_rows) return term_prefs_load_error();
+    // Before uapp_run(): uapp binds the rows' accel= keys before on_open.
+    uui_menubar_init(&g_menu, g_bar_rows, g_bar_count);
     term_scheme_load(g_conf.scheme, &g_scheme);
     // Before uapp_run() too: default_size() measures the bar and the
     // panel, and runs before on_open.
@@ -2158,7 +2042,6 @@ int main(int argc, char **argv) {
     ucrt_init(&g_crt);
     g_effect = g_conf.effect;
     uui_toolbar_init(&g_tb, tb_items, TB_COUNT);
-    g_tb.item_flags = menu_item_flags;
     g_tb.accent_latch = 1;   // the open panel reads as a latched toggle
     g_tb.bg = UUI_ROLE(window_bg);
     g_tb.border = UUI_ROLE(border);   // continues the strip's baseline
@@ -2187,7 +2070,9 @@ int main(int argc, char **argv) {
         .on_draw = on_draw,
         .on_draw_over = on_draw_over,
         .on_widget = on_widget,
-        .on_action = on_action,
+        .on_command = on_command,
+        .item_flags = menu_item_flags,
+        .wants_key = wants_key,
         .on_press = on_press,
         .on_motion = on_motion,
         .on_release = on_release,

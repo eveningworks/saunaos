@@ -1,9 +1,107 @@
-// The GUI Terminal's Options window over the shared one, ui/uui_prefs.h.
-// Each key= is a setting in ~/.config/terminal.conf -- term_conf.c's table says
+// The GUI Terminal's menus, and its Options window over the shared one,
+// ui/uui_prefs.h. An accel= is the key itself (a std= row is the toolkit's
+// standard command, ui/uui_stdcmd.h); the copy keys are Ctrl+Shift because
+// Ctrl+C is the INTR byte the shell must keep, and a key with Ctrl alone is
+// the program's even where a row names it (terminal.c's wants_key). Each
+// key= is a setting in ~/.config/terminal.conf -- term_conf.c's table says
 // its type and range -- and a choice's value= is spelt as that file spells
 // it. The colour schemes, the shell list and the Screen effect page are
 // the program's. The language: docs/design/ui-files-design.md. Read when the
 // Terminal starts: edit /usr/share/ui/terminal.ui and reopen it.
+menu #bar {
+    menu "File" {
+        item "New Tab" command=new_tab accel="Ctrl+Shift+T"
+        item "Close Tab" command=close_tab accel="Ctrl+Shift+W"
+        separator
+        item std=quit
+    }
+    menu "Edit" {
+        item "Copy" command=copy accel="Ctrl+Shift+C"
+        item "Paste" command=paste accel="Ctrl+Shift+V"
+        separator
+        item "Select All" command=select_all
+        item "Find..." command=find accel="Ctrl+Shift+F"
+        separator
+        // GNOME Terminal's placement; Konsole's is Settings > Configure Konsole.
+        item std=options
+    }
+    menu "Terminal" {
+        item "Rename Tab..." command=rename
+        separator
+        item "Clear Screen" command=clear_screen
+        item "Clear Scrollback" command=clear_scrollback
+        item "Reset Terminal" command=reset
+        separator
+        item "Send Interrupt" command=intr accel="Ctrl+C"
+        item "Send EOF" command=eof accel="Ctrl+D"
+    }
+    menu "View" {
+        // Windows Terminal's keys; PgUp and PgDn page through the history.
+        item "Scroll to Top" command=top accel="Ctrl+Shift+Home"
+        item "Scroll to Bottom" command=bottom accel="Ctrl+Shift+End"
+        separator
+        item "Session Panel" command=panel accel="F9"
+        item "Screen Effect" command=effect accel="Ctrl+Shift+E"
+        item "Menu Bar" command=menubar accel="F10"
+    }
+    menu "Tabs" {
+        item "Next Tab" command=next_tab accel="Ctrl+PgDn"
+        item "Previous Tab" command=prev_tab accel="Ctrl+PgUp"
+    }
+    menu "Help" {
+        item std=keys
+        item std=about
+    }
+}
+
+// The ☰ button's menu: the bar's commands flattened, so hiding the bar
+// hides no command.
+menu #burger {
+    item "New Tab" command=new_tab accel="Ctrl+Shift+T" icon=tb-new role=create
+    item "Close Tab" command=close_tab accel="Ctrl+Shift+W"
+    separator
+    item "Copy" command=copy accel="Ctrl+Shift+C" icon=tb-copy role=edit
+    item "Paste" command=paste accel="Ctrl+Shift+V" icon=tb-paste role=edit
+    item "Select All" command=select_all
+    item "Find..." command=find accel="Ctrl+Shift+F" icon=tb-find role=view
+    separator
+    item "Rename Tab..." command=rename
+    menu "Terminal" {
+        item "Clear Screen" command=clear_screen
+        item "Clear Scrollback" command=clear_scrollback
+        item "Reset Terminal" command=reset
+        separator
+        item "Send Interrupt" command=intr accel="Ctrl+C"
+        item "Send EOF" command=eof accel="Ctrl+D"
+        separator
+        item "Previous Tab" command=prev_tab accel="Ctrl+PgUp"
+        item "Next Tab" command=next_tab accel="Ctrl+PgDn"
+    }
+    separator
+    item "Session Panel" command=panel accel="F9" icon=tb-pane role=view
+    item "Screen Effect" command=effect accel="Ctrl+Shift+E"
+    item "Menu Bar" command=menubar accel="F10"
+    item std=options icon=tb-gear
+    menu "Help" {
+        item std=keys
+        item std=about
+    }
+    separator
+    item std=quit
+}
+
+// The grid's right-click menu: GNOME Terminal's set -- the Edit menu's
+// verbs and Options; the tab and terminal commands stay on ☰.
+menu #ctx {
+    item "Copy" command=copy accel="Ctrl+Shift+C" icon=tb-copy role=edit
+    item "Paste" command=paste accel="Ctrl+Shift+V" icon=tb-paste role=edit
+    separator
+    item "Select All" command=select_all
+    item "Find..." command=find accel="Ctrl+Shift+F" icon=tb-find role=view
+    separator
+    item std=options icon=tb-gear
+}
+
 options #options title="Terminal Options" size=118x36 {
     page "Appearance" icon=tb-wallpaper note="Colours, text and the cursor" {
         // A card per scheme in /etc/terminal/schemes, painted in its own colours.

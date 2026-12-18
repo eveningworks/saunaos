@@ -77,7 +77,7 @@ Result = Results
 # and the menu-bar toggle rather than at the menu that had moved. If you
 # add a title to the Terminal's bar, these move.
 #
-#   0 File   1 Edit   2 Terminal   3 View   4 Tabs
+#   0 File   1 Edit   2 Terminal   3 View   4 Tabs   5 Help
 MENU_TERMINAL = 2
 MENU_VIEW = 3
 
@@ -1084,6 +1084,7 @@ TB_NEWTAB, TB_FIND, TB_PANEL, TB_MENU = 0, 1, 2, 3
 BURGER_NEW_TAB = 0
 BURGER_OPTIONS = 14
 KEY_F9 = "0xf79f"
+KEY_F1 = "0xf79a"
 
 
 def ctx_item(dbg, index):
@@ -1853,6 +1854,129 @@ def check_selection(dbg, qmp, tmp, res):
     dbg.settle()
 
 
+# terminal.ui's #ctx, by row (separators count): the grid's right-click menu.
+RMENU_SELECT_ALL = 3
+RMENU_FIND = 4
+KEY_HOME, KEY_END = 0xF786, 0xF787
+KEYS_TITLE = "Terminal -- Keyboard shortcuts"
+
+
+def rmenu_item(dbg, index):
+    """A row of the right-click menu: `uterm: layout ctxmenu.item 0 <i> x y w h`."""
+    for l in reversed(dbg.logs("uterm: layout ctxmenu.item ", clear=False)):
+        v = [int(n) for n in l.split("uterm: layout ctxmenu.item ")[1].split()[:6]]
+        if v[0] == 0 and v[1] == index:
+            return v[2:]
+    return None
+
+
+def check_commands(dbg, qmp, tmp, res):
+    """The menus on on_command: the grid's right-click menu, keys that bind
+    from terminal.ui's accel= rows, and keys that stay the program's.
+
+    Each check is a STATE the app reports (`find`, `selbytes`, `sbview`,
+    a prompt) and each has the case that would pass against a broken
+    build: a right-click that cleared the selection (k2), a row whose key
+    binds nothing (k5, k8). k7 guards Ctrl+C reaching the shell though a
+    row names it.
+    """
+    win = fresh_terminal(dbg, res, "k")
+    if not win:
+        return
+    fill_scrollback(dbg)
+    chrome = layout_field(dbg, "chrome") or 0
+    rows = layout_field(dbg, "rows") or 24
+    c = win["content"]
+    band = max((c["h"] - chrome) // max(rows, 1), 1)
+    y = c["y"] + chrome + (rows - 3) * band + band // 2
+    dbg.drag_real(qmp, c["x"] + 8, y, c["x"] + 200, y)
+    dbg.settle()
+    sel = layout_field(dbg, "selbytes")
+
+    # --- the right-click menu (terminal.ui's #ctx) ----------------------
+    dbg.logs("uterm: layout ctxmenu.item ", clear=True)
+    dbg.send(f"gui rclick {c['x'] + 60} {y}")
+    dbg.settle()
+    row = rmenu_item(dbg, RMENU_FIND)
+    res.check("k1. a right-click on the grid opens its menu", row is not None)
+    res.check("k2. ...and keeps the selection it would copy",
+              sel and layout_field(dbg, "selbytes") == sel,
+              f"selbytes {sel} -> {layout_field(dbg, 'selbytes')}")
+    if row:
+        dbg.click(*centre(win, row))
+        wait_until(lambda: layout_field(dbg, "find") == 1)
+        dbg.settle()
+        res.check("k3. its Find... opens the find bar", layout_field(dbg, "find") == 1,
+                  f"find {layout_field(dbg, 'find')}")
+        dbg.send("gui key 0x1b")
+        wait_until(lambda: layout_field(dbg, "find") == 0)
+        dbg.settle()
+    dbg.logs("uterm: layout ctxmenu.item ", clear=True)
+    dbg.send(f"gui rclick {c['x'] + 60} {y}")
+    dbg.settle()
+    row = rmenu_item(dbg, RMENU_SELECT_ALL)
+    if row:
+        dbg.click(*centre(win, row))
+        wait_until(lambda: (layout_field(dbg, "selbytes") or 0) > (sel or 0))
+        dbg.settle()
+    res.check("k4. its Select All selects the screen, more than the one row",
+              row is not None and (layout_field(dbg, "selbytes") or 0) > (sel or 0),
+              f"selbytes {sel} -> {layout_field(dbg, 'selbytes')}")
+
+    # --- a row's accel binds: View > Scroll to Top / Bottom ---------------
+    count = layout_field(dbg, "sbcount") or 0
+    dbg.send(f"gui key {KEY_HOME} ctrl shift")
+    wait_until(lambda: layout_field(dbg, "sbview") == count)
+    dbg.settle()
+    at_top = count > 0 and layout_field(dbg, "sbview") == count
+    res.check("k5. Ctrl+Shift+Home (Scroll to Top's row) scrolls to the top", at_top,
+              f"sbview {layout_field(dbg, 'sbview')} of {count}")
+    dbg.send(f"gui key {KEY_END} ctrl shift")
+    wait_until(lambda: layout_field(dbg, "sbview") == 0)
+    dbg.settle()
+    res.check("k6. ...and Ctrl+Shift+End to the bottom", at_top and layout_field(dbg, "sbview") == 0,
+              f"sbview {layout_field(dbg, 'sbview')}")
+
+    # --- a Ctrl key is the program's, though Send Interrupt's row names it
+    start_line(dbg, "sleep 60")
+    n = len(typed_prompts(dbg))
+    key(dbg, "0x03")
+    status = wait_prompt(dbg, n, timeout=15.0)
+    res.check("k7. Ctrl+C still interrupts the program", status is not None,
+              f"prompts {n} -> {len(typed_prompts(dbg))}")
+
+    # --- the Session panel's buttons reach on_command too ----------------
+    dbg.send(f"gui key {KEY_F9}")
+    wait_until(lambda: layout_field(dbg, "panel") == 1)
+    dbg.settle()
+    start_line(dbg, "sleep 60")
+    n = len(typed_prompts(dbg))
+    btn = wait_until(lambda: rect(dbg, "panel-intr"))
+    if btn:
+        dbg.click(*centre(win, btn))
+    status = wait_prompt(dbg, n, timeout=15.0)
+    res.check("k7b. the panel's Interrupt button interrupts it", btn is not None and status is not None,
+              f"button {btn} prompts {n} -> {len(typed_prompts(dbg))}")
+    dbg.send(f"gui key {KEY_F9}")
+    wait_until(lambda: layout_field(dbg, "panel") == 0)
+    dbg.settle()
+
+    # --- Help > Keyboard shortcuts (std=keys), from the rows' accels -----
+    dbg.logs("uapp: keys", clear=True)
+    dbg.send(f"gui key {KEY_F1}")
+    kw = wait_until(lambda: dbg.window(KEYS_TITLE), timeout=6.0)
+    listed = dbg.logs("uapp: keys row", clear=False)
+    want = ['"Find..." "Edit" [Ctrl]+[Shift]+[F]', '"Scroll to Top" "View" [Ctrl]+[Shift]+[Home]']
+    missing = [w for w in want if not any(w in r for r in listed)]
+    res.check("k8. F1 lists the shortcuts, made from terminal.ui's rows", kw is not None and not missing,
+              f"window={bool(kw)} rows={len(listed)} missing={missing}")
+    if kw:
+        dbg.send("gui key 0x1b")
+        dbg.wait_gone(KEYS_TITLE, 5.0)
+    dbg.key("0xf794", mods="alt")   # Alt+F4
+    dbg.settle()
+
+
 def check_resize(dbg, qmp, tmp, res):
     """The prompt stays on the LAST ROW across a resize, both ways.
 
@@ -2282,6 +2406,7 @@ def main():
         check_env(dbg, qmp, res)
         check_scrollbar(dbg, qmp, args.tmp, res)
         check_selection(dbg, qmp, args.tmp, res)
+        check_commands(dbg, qmp, args.tmp, res)
         check_resize(dbg, qmp, args.tmp, res)
         check_bar(dbg, qmp, res)
         check_utf8(dbg, qmp, args.tmp, res)

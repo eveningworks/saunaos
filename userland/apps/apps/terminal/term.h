@@ -138,15 +138,23 @@ struct uapp;
 void term_prefs_open(struct uapp *a, const struct term_conf *c,
                      void (*on_commit)(const struct term_conf *next));
 int  term_prefs_is_open(void);
-// Reads terminal.ui at start: 0 when it is wrong, and then
-// term_prefs_load_error() runs the window saying why (an exit status).
-int  term_prefs_load(void);
+// Reads terminal.ui at start, its menus' command= words from `names`: 0
+// when it is wrong, and then term_prefs_load_error() runs the window
+// saying why (an exit status).
+struct uui_builder_name;
+struct uui_menu_item;
+int  term_prefs_load(const struct uui_builder_name *names, int count);
 int  term_prefs_load_error(void);
+// terminal.ui's `menu #name`, its rows living as long as the program.
+const struct uui_menu_item *term_prefs_menu(const char *name, int *count);
 
 // --- the Session panel (term_panel.c) ---------------------------------
 
 enum { TERM_PANEL_INTR = 0, TERM_PANEL_EOF, TERM_PANEL_KILL, TERM_PANEL_BUTTONS };
 #define TERM_PANEL_ID_BASE 40   // the buttons' widget ids, in that order
+// The buttons' command codes, TERM_PANEL_CODE_BASE + TERM_PANEL_*: they
+// reach on_command with the menus', so they start past terminal.c's.
+#define TERM_PANEL_CODE_BASE 200
 
 struct term_panel_info {
     const char *shell;    // its path

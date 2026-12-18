@@ -564,6 +564,18 @@ from the default (a sound card, a USB mouse, `--reboot`).
   helper's two F10s show the bar and then OPEN a menu, which swallows
   every key after it.
 
+  **Its `k` block is the commands** (terminal.ui's menus on `on_command`):
+  a right-click on the grid opens its menu and keeps the selection,
+  its Find... and Select All act, Ctrl+Shift+Home/End (rows' `accel=`)
+  scroll, Ctrl+C still interrupts `sleep` though a row names it, the
+  Session panel's Interrupt button reaches `on_command`, and F1 lists
+  the rows' keys. Each was seen red: k5/k8 on a build whose bar was
+  built after uapp bound the keys, k1/k4 with the menu never opened, k2
+  with the press clearing the selection, k7b with the button's case
+  gone. `gui key` takes its modifiers SPACE-separated (`ctrl shift`):
+  `ctrl+shift` is refused, and a check after it reads a state that
+  never moved.
+
   **Its TAB checks open their own window**, because `run()` ends by
   closing the first one with Alt+F4 -- three of them passed against
   nothing on the first run, reading STALE log lines from the window that

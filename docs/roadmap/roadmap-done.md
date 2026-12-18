@@ -756,6 +756,7 @@ them by title.
 - [x] `uui_document`'s Recent: a `std=recent` submenu the toolkit fills from `base/urecent.h`, Notepad's own Recent menu moved onto it
 - [x] Context menus through `on_command`: a `uapp_popup_menu(a, items, x, y)` whose pick reaches `on_command`
 - [x] Notepad and Paint onto `on_command` and `std=` rows, their key tables and menu routing gone; then the other apps
+- [x] A right-click menu in the Terminal (Copy, Paste, Select all, Find) -- Konsole's and Windows Terminal's
 
 ### Updates in Software
 

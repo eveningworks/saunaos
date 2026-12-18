@@ -8,6 +8,7 @@
 
 #include <stddef.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "keyboard.h"
@@ -25,8 +26,9 @@
 #include "ui/uui_crtpick.h"
 
 // The Screen effect page's ids start at OPT_LOOKS (UUI_CRTPICK_IDS of them).
-enum { OPT_SCHEME = 1, OPT_SHELL, OPT_LOOKS };
-static const struct uui_builder_name NAMES[] = { { "scheme", OPT_SCHEME }, { "shell", OPT_SHELL } };
+// Past terminal.c's command codes, which share the file's name table.
+enum { OPT_SCHEME = 900, OPT_SHELL, OPT_LOOKS };
+static const struct uui_builder_name OPT_NAMES[] = { { "scheme", OPT_SCHEME }, { "shell", OPT_SHELL } };
 
 static struct uui_builder *g_ui;
 static struct term_conf g_edit;          // what the window shows, until OK
@@ -128,9 +130,15 @@ static void from_controls(void) {
     g_edit.crt = g_crt.look;
 }
 
-int term_prefs_load(void) {
+int term_prefs_load(const struct uui_builder_name *names, int count) {
     static const struct uui_builder_prefs TABLES[] = { { &term_conf_prefs, 0 } };
-    g_ui = uui_builder_load("terminal", NAMES, (int)(sizeof NAMES / sizeof NAMES[0]));
+    enum { NOPT = sizeof OPT_NAMES / sizeof OPT_NAMES[0] };
+    // KEPT: the builder looks names up after the load, too.
+    static struct uui_builder_name *all;
+    if (!(all = malloc((size_t)(count + NOPT) * sizeof *all))) return 0;
+    memcpy(all, names, (size_t)count * sizeof *all);
+    memcpy(all + count, OPT_NAMES, sizeof OPT_NAMES);
+    g_ui = uui_builder_load("terminal", all, count + NOPT);
     g_shell = uui_builder_widget(g_ui, "options", "shell", "dropdown");
     struct uui_item *scheme = uui_builder_item(g_ui, "options", "scheme");
     if (scheme) {
@@ -142,6 +150,10 @@ int term_prefs_load(void) {
 }
 
 int term_prefs_load_error(void) { return uui_builder_run_error(g_ui); }
+
+const struct uui_menu_item *term_prefs_menu(const char *name, int *count) {
+    return uui_builder_menu(g_ui, name, count);
+}
 
 static void effect_rows(const char *name, int page) {
     (void)name;   // the file's one `rows`
