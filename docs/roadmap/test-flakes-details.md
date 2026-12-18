@@ -534,7 +534,7 @@ clicks the flyout fail; the usb tool's later File Manager Eject (aimed from the 
 then finds no row to act on (`None`). The disc tool's two are the same flyout. Not established:
 whether the tray hides the item on purpose now (a setting, the tray redesign) or the item is lost.
 
-### `ktest_run`'s [etc_config] "loads, per-key reads and rewrites of a big file free what they allocate" FAILED 4 OF 5 FULL SUITES
+### `ktest_run`'s [etc_config] "loads, per-key reads and rewrites of a big file free what they allocate" FAILED 5 OF 6 FULL SUITES
 
 2026-12-17, preflight at the File Manager one-bar commit (no file under `kernel/` changed since
 7cffac554): `etc_config: this context's heap grew 0 over 40 loads, 67360 over 20 sets (the
@@ -550,3 +550,6 @@ clean in a worktree, failed its full suite the same way (67408 over 20 sets) -- 
 preflight passed at 21:09 the same day. Only the FULL suite shows it, so something an earlier
 suite leaves behind is the lead.
 
+Again 2026-12-18 at 97508c9c4 (the pipeline core: `/bin` tools, `base/uargs`, `base/uwalk`;
+nothing under `kernel/`): `FAIL: wown <= 10ll * len` at `etc_config_test.c:471` in preflight's
+ktest; `ktest_run.py` alone straight after, 1404 passed, 0 failed.
