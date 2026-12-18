@@ -23,8 +23,8 @@ Budget: about 8 tool calls. Past that, reply with what you have and name
 what you did not trace -- a partial answer beats a long hunt.
 
 Skip `userland/third_party/<port>/upstream/` (vendored third-party code, never the answer unless
-the question is about a port; then `rg` it). Never use `jg`/jevgrep or
-anything that sends code over the network.
+the question is about a port; then `rg` it). Never use anything that sends code over the
+network.
 
 Reply in at most 15 lines, even when the brief asks for more: the answering locations ranked, each as
 `path:start-end` with one line on why, then the key lines quoted only if
