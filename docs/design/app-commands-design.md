@@ -8,8 +8,9 @@ app as ONE call, `on_command(a, code)`, and a menu item's `accel=` becomes
 the shortcut itself instead of a label the app has to match by hand. Then
 a generator writes a new app's files in one go. Asked 2026-12-18 ("is
 there anything we can do to simplify doing GUI apps with C, but it's
-still powerful?"); the maintainer picked proposals 1 and 3, designed
-first and built in a later session.
+still powerful?"); the maintainer picked proposals 1 and 3, then added
+standard commands, tests written by `newapp` and a document helper --
+all designed first and built in a later session.
 
 ## The finding that shapes the plan
 
@@ -112,6 +113,32 @@ DISABLED command's shortcut does nothing; Ctrl+C in a focused text field
 copies and does not fire Edit > Copy; Alt+F4 in an accel is not bound.
 Each with a mutation that turns it red.
 
+### Stage 1b -- standard commands
+
+The commands nearly every app has -- File > Exit, Edit > Copy and
+Select all, Help > About, Help > Keyboard shortcuts, Options... -- are
+declared by hand in each `.ui` with their own label, accel and icon
+(KDE's answer is `KStandardAction`, Qt's `QKeySequence::StandardKey`).
+A menu or toolbar item says `std=quit` (`about`, `keys`, `copy`,
+`select_all`, `find`, `options`, `open`, `save`, `save_as`, `undo`,
+`redo`) and the toolkit fills in the label, the accel and the icon --
+one spelling of "Save as..." and Ctrl+Shift+S across the desktop. Its
+command code is a reserved `UUI_CMD_*`, delivered to `on_command` like
+any other, except for three the toolkit CARRIES OUT itself unless the
+app answers them first:
+
+- **`quit`**: the window's close, through `on_close` as Alt+F4 is;
+- **`about`**: a window built from the app's metadata -- its name and
+  icon from its Start-menu entry, the build from the OS, one line the
+  app's `.ui` gives (`about="..."`). Hex Viewer and Retro Launcher each
+  draw their own today;
+- **`keys`**: a sheet of the window's shortcuts, GENERATED from the
+  accelerator table stage 1 builds -- the menu label beside each key --
+  on `uui_keysheet`, which Hex Viewer and DOOM fill in by hand today.
+  A shortcut and its sheet can then never disagree.
+
+Depends on stage 1 (the accelerator table and `on_command`).
+
 ### Stage 2 -- `newapp` (proposal 3)
 
 `tools/dev/newapp.py NAME "Title" [--menu] [--in apps|demos]` writes a
@@ -121,9 +148,38 @@ File > Exit), `<name>.c` (`main`, the names table, `on_command`,
 `item_flags`), and its Start-menu entry in `data/wm/applications/`. The
 generated app passes the static checks as written (`item_flags` present,
 `check_control_states.py`), and `newapp.py --check` builds one in a
-scratch tree so the template cannot rot. The tutorial
+scratch tree so the template cannot rot. **It writes the app's TESTS
+too**: a GUI tool in `tools/tests/gui/<name>_test.py` with its
+`RUNNER` header (open the app, require a drawn window, read the
+toolkit's layout report -- `check_runners.py` satisfied from the first
+commit), and with `--menu` a host app test on the `uitest_app.c`
+harness (each menu command reaches `on_command`). Both pass as
+generated, so a new app starts green and tested. The tutorial
 (`docs/guides/gui-app-tutorial.md`) gains a menu section on `on_command`
 and points at the generator.
+
+### Stage 3 -- `uui_document`: the document app's chores
+
+Notepad, Paint and Theme Editor each write the same chores around their
+real work: a `*` in the title while unsaved, Open, Save and Save As
+through the file dialog, "Save changes?" when the window closes, and
+(Notepad) recent files. Qt's `windowModified` with `QMainWindow`, KDE's
+`KRecentFilesAction` and macOS's `NSDocument` do them once for every
+document app. A `ui/uui_document.h` helper takes the app's `load(path)`
+and `save(path)` and the window, and owns:
+
+- the title (`notes.txt* - Notepad`) from `uui_document_set_dirty()`;
+- `std=open`, `save`, `save_as` and `recent` from stage 1b, through
+  `uui_filedialog` and `base/urecent.h`;
+- `on_close`: "Save changes to notes.txt?" with Save, Don't save and
+  Cancel on `uui_msgbox`, the close refused until it is answered;
+- a save that fails: the message, the document still dirty.
+
+Notepad converts first, as the proof, then Paint. Theme Editor takes
+only the title and the close question: its documents are named themes,
+saved through a name prompt (`uui_nameask`), not files. The
+test is each app's existing GUI tool, plus a host test of the close
+question's three answers.
 
 ### Later, not picked -- command names without a C table (proposal 2)
 
