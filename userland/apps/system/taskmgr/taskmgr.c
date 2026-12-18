@@ -331,7 +331,6 @@ static struct uui_sidebar g_rail;
 
 // The one context menu, a second uui_menubar with no bar of its own
 // (docs/conventions/INDEX.md). The Processes and Services pages fill it.
-struct uui_menubar g_ctx;
 
 // The menu bar, taskmgr.ui's: File, and View with Refresh now and
 // Update speed -- Windows 10's Task Manager's View menu.
@@ -352,7 +351,7 @@ static const struct uui_builder_name MENU_NAMES[] = {
 // covers whatever is under it.
 static struct uui_item ITEMS[2];        // BODY's: the rail, the page
 static struct uui_layout BODY;
-static struct uui_item TOP_ITEMS[3];    // the bar, BODY, the context menu
+static struct uui_item TOP_ITEMS[2];    // the bar, BODY
 static struct uui_layout LAYOUT;
 
 #define FOCUS_MAX 12
@@ -366,18 +365,6 @@ void tm_focus(void *widget) {
     for (int i = 0; i < g_focus.count; i++)
         if (g_focus.items[i].widget == widget) { uui_focus_set(&g_focus, i); return; }
 }
-
-// A context menu has no key slot of its own (uui_menubar_ops), and the
-// focus ring is offered every key before on_key -- so while a page's menu
-// is open the ring is PARKED, and the arrows and Enter reach the menu
-// through on_key instead of moving the table underneath it.
-int tm_focus_park(void) {
-    int was = g_focus.current;
-    uui_focus_set(&g_focus, -1);
-    return was;
-}
-
-void tm_focus_restore(int index) { uui_focus_set(&g_focus, index); }
 
 void tm_relayout(void) {
     if (g_app) uui_layout_run(&LAYOUT, 0, 0, uapp_width(g_app), uapp_height(g_app));
@@ -682,7 +669,6 @@ int main(void) {
                                                    .icon = g_pages[i].icon, .id = i };
     uui_sidebar_init(&g_rail, 0, 0, 0, 0, g_rail_rows, PAGE_COUNT);
     uui_sidebar_select_id(&g_rail, PAGE_PROCS);
-    uui_menubar_init(&g_ctx, 0, 0);
 
     ITEMS[0] = (struct uui_item){ .ops = &uui_sidebar_ops, .widget = &g_rail,
                                    .id = TM_ID_RAIL, .name = "rail", .flags = UUI_FILL_H };
@@ -696,8 +682,6 @@ int main(void) {
                                        .id = TM_ID_MENU, .name = "menu", .flags = UUI_FILL_W };
     TOP_ITEMS[1] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &BODY,
                                        .flags = UUI_FILL_W | UUI_FILL_H };
-    TOP_ITEMS[2] = (struct uui_item){ .ops = &uui_menubar_ops, .widget = &g_ctx,
-                                       .id = TM_ID_CTX, .name = "ctxmenu" };
     // The bar on the window's edge: no margin, no gap -- 1 hundredth of a
     // line is 0 px, where 0 itself would mean "the default".
     LAYOUT = (struct uui_layout){ .dir = UUI_COLUMN, .items = TOP_ITEMS, .count = 2,
@@ -711,7 +695,7 @@ int main(void) {
         .on_size = on_size,
         .flags = UAPP_RESIZABLE | UAPP_SINGLE_INSTANCE,
         .widgets = TOP_ITEMS,
-        .widget_count = 3,
+        .widget_count = 2,
         .focus = &g_focus,
         .on_draw = on_draw,
         .on_key = on_key,

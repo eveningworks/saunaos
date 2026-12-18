@@ -793,7 +793,9 @@ gui resize W H           the FOCUSED window's CONTENT size, by the configure/ack
                          grip drag is not tracked across frames and lands short
 gui click X Y | gui rclick X Y | gui drag X1 Y1 X2 Y2 [STEPS [HZ]]
 gui key <c|0xNN> [up] [shift|ctrl|alt|altgr|super]   one character or a code: a NAME
-                         (esc, f4) is refused in silence, so DebugConsole.key() raises on one
+                         (esc, f4) is refused in silence, so DebugConsole.key() raises on one;
+                         a control code only Ctrl makes (0x13) gets Ctrl added, as a keyboard
+                         sends it -- an accel= matches modifiers exactly
 gui move X Y             a hover point for ONE frame; `gui warp X Y` PARKS the real pointer
 gui wheel N              wheel notches, + up / - down
 gui input STEP; STEP...  a sequence the WM times in guest time, answered as a ticket

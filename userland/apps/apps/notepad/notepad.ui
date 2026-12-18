@@ -1,8 +1,77 @@
-// Notepad's Options window (Edit > Options...) over the shared one,
-// ui/uui_prefs.h. Each key= is a setting in ~/.config/notepad.conf -- np_conf.c's
+// Notepad's menus, and its Options window (Edit > Options...) over the
+// shared one, ui/uui_prefs.h. An accel= is the key itself; a std= row is
+// the toolkit's standard command (ui/uui_stdcmd.h). Each key= is a setting in ~/.config/notepad.conf -- np_conf.c's
 // table says its type and range -- and a choice's value= is spelt as that
 // file spells it. The language: docs/design/ui-files-design.md. Read when Notepad
 // starts: edit this on the disk (/usr/share/ui/notepad.ui) and reopen it.
+
+// The first seven rows of View are where tools/tests/gui/menubar_test.py
+// finds Go to and Status bar: a new row goes at the end.
+menu #bar {
+    menu "File" {
+        item "New tab" command=new accel="Ctrl+N"
+        item std=open
+        item std=recent
+        separator
+        item std=save
+        item std=save_as
+        separator
+        item "Close tab" command=close_tab accel="Ctrl+W"
+        item std=quit
+    }
+    menu "Edit" {
+        item std=undo
+        item std=redo
+        separator
+        item "Cut" command=cut accel="Ctrl+X"
+        item std=copy
+        item "Paste" command=paste accel="Ctrl+V"
+        separator
+        item std=find
+        item "Find next" command=find_next accel="F3"
+        item "Find previous" command=find_prev accel="Shift+F3"
+        separator
+        item std=select_all
+        // The text keeps Delete (Notepad's wants_key): the row says it.
+        item "Delete selection" command=delete accel="Del"
+        separator
+        item std=options
+    }
+    menu "View" {
+        item "Markdown preview" command=markdown accel="Ctrl+E"
+        separator
+        item "Word wrap" command=wordwrap accel="Alt+Z"
+        separator
+        menu "Go to" {
+            item "Top of file" command=goto_top
+            item "Bottom of file" command=goto_end
+        }
+        separator
+        item "Status bar" command=statusbar
+        item "Line numbers" command=linenums
+        item "Invisible characters" command=showws
+        separator
+        item "Next tab" command=next_tab accel="Ctrl+PgDn"
+        item "Previous tab" command=prev_tab accel="Ctrl+PgUp"
+    }
+    menu "Help" {
+        item std=keys
+        item std=about
+    }
+}
+
+// The text's right-click menu: the Edit menu's verbs, never a different set.
+menu #ctx {
+    item std=undo
+    item std=redo
+    separator
+    item "Cut" command=cut accel="Ctrl+X"
+    item std=copy
+    item "Paste" command=paste accel="Ctrl+V"
+    separator
+    item std=select_all
+    item "Delete" command=delete accel="Del"
+}
 options #options title="Notepad Options" size=100x36 {
     page "Editor" icon=tb-text note="Typing, tabs and long lines" {
         fontsize #font caption="Font size" key=font_size range=8..40 unit=px "Use the desktop's size"

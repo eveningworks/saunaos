@@ -10,24 +10,19 @@
 #include "ui/uui_button.h"
 #include "ui/uui_prefs.h"
 
-enum { OPT_CLEAR = 1 };
-static const struct uui_builder_name NAMES[] = { { "clear", OPT_CLEAR } };
-
 static struct uui_builder *g_ui;
 static struct uui_button *g_clear;
 static struct np_conf g_edit;
 static void (*g_on_commit)(const struct np_conf *next);
 static void (*g_clear_fn)(void);
 
-int np_prefs_load(void) {
+struct uui_builder *np_prefs_load(const struct uui_builder_name *names, int count) {
     static const struct uui_builder_prefs TABLES[] = { { &np_conf_prefs, 0 } };
-    g_ui = uui_builder_load("notepad", NAMES, (int)(sizeof NAMES / sizeof NAMES[0]));
+    g_ui = uui_builder_load("notepad", names, count);
     g_clear = uui_builder_widget(g_ui, "options", "clear", "button");
     uui_builder_options(g_ui, "options", TABLES, 1);
-    return !uui_builder_error(g_ui);
+    return g_ui;
 }
-
-int np_prefs_load_error(void) { return uui_builder_run_error(g_ui); }
 
 static void edit_defaults(void *edit) { np_conf_defaults(edit); }
 
@@ -38,7 +33,7 @@ static void on_ok(void) {
 int np_prefs_is_open(void) { return uui_prefs_is_open(); }
 
 static void on_action(int code) {
-    if (code != OPT_CLEAR) return;
+    if (code != NP_OPT_CLEAR) return;
     if (g_clear_fn) g_clear_fn();
     g_clear->disabled = 1;
 }

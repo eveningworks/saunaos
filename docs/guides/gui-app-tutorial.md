@@ -371,6 +371,13 @@ static unsigned item_flags(int code) {
   and so on (`ui/uui_stdcmd.h`).
 - **`command=menu` on a toolbar item is the ≡** the menu bar folds
   behind; F10 opens it, Ctrl+M shows the bar again.
+- **A right-click menu is a `.ui` `menu #name` too**: read its rows with
+  `uui_builder_menu()` and, on the secondary button's release, call
+  `uapp_context_menu(a, rows, n, x, y)`; its pick arrives at
+  `on_command` like any other.
+- **Content the app draws itself that needs a key a row binds** (a
+  document's Delete, letters typed into a box) says so in
+  `uapp_desc.wants_key`, asked before the accelerators.
 
 `tools/dev/newapp.py NAME "Title" --menu` writes exactly this app, with
 a GUI test and a host test that drive each route.

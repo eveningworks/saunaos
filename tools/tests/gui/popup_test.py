@@ -183,11 +183,17 @@ def run(dbg, qmp, tmp, res):
         calc_z = dbg.window("Calculator")["z"]
         res.check("Notepad is above Calculator with its menu open", np_z > calc_z,
                   f"notepad z {np_z}, calculator z {calc_z}")
-        # A point in Calculator's content that Notepad's popup does not cover.
+        # A point in Calculator's content that Notepad's popup does not cover:
+        # the first such corner, so the View menu's length does not decide it.
         c = dbg.window("Calculator")["content"]
-        tx, ty = c["x"] + c["w"] - 6, c["y"] + c["h"] - 6
-        covered = any(p["x"] <= tx < p["x"] + p["w"] and p["y"] <= ty < p["y"] + p["h"]
-                      for p in popups(dbg))
+        ps_now = popups(dbg)
+
+        def covered_at(x, y):
+            return any(p["x"] <= x < p["x"] + p["w"] and p["y"] <= y < p["y"] + p["h"] for p in ps_now)
+        corners = [(c["x"] + c["w"] - 6, c["y"] + c["h"] - 6), (c["x"] + 6, c["y"] + c["h"] - 6),
+                   (c["x"] + c["w"] - 6, c["y"] + 6), (c["x"] + 6, c["y"] + 6)]
+        tx, ty = next((pt for pt in corners if not covered_at(*pt)), corners[0])
+        covered = covered_at(tx, ty)
         res.check("the press point lands on Calculator, not on the menu", not covered,
                   f"point ({tx},{ty}), popups {popups(dbg)}")
         dbg.click(tx, ty)

@@ -482,6 +482,13 @@ struct uapp_desc {
     void (*on_command)(struct uapp *a, int code);
     // Each command's UUI_MI_* state, asked per draw and before a key fires.
     unsigned (*item_flags)(int code);
+    // A KEY THE APP'S OWN CONTENT WANTS BEFORE THE ACCELERATORS -- Qt's
+    // ShortcutOverride: asked after the focused widget declined it and
+    // before the table above, 1 sending it straight to on_key. For what
+    // uapp cannot see as a focused widget: a document the app draws itself
+    // (Notepad's text keeps Delete, which Edit > Delete's row names) or a
+    // field on the app's own focus ring. NULL: the table always goes first.
+    int (*wants_key)(struct uapp *a, int key, unsigned mods);
     // The About window's one line (a .ui window's `about=`); NULL takes the
     // Start-menu entry's Comment=.
     const char *about;
@@ -780,6 +787,19 @@ void uapp_redraw_rect(struct uapp *a, int x, int y, int w, int h);
 // through src->run; `target_id` hears a change when run() answers 1.
 struct uui_ctxmenu_src;
 void uapp_popup_menu(const struct uui_ctxmenu_src *src, int target_id, int x, int y);
+
+// THE APP'S OWN RIGHT-CLICK MENU: `items` (n rows, which must outlive the
+// menu -- a static table, or a .ui file's) at (x, y) in the main window,
+// greyed and ticked by desc.item_flags, the pick reaching desc.on_command
+// as a menu bar's does -- or on_action in an app without on_command.
+// Win32's TrackPopupMenu, whose pick is the owner's WM_COMMAND. Open it on
+// the secondary RELEASE (uui_menubar_open_at()'s rule); the keys go to it
+// while it is up, and the next right-click closes it and is the app's --
+// a menu there instead, Explorer's and Dolphin's.
+struct uui_menu_item;
+void uapp_context_menu(struct uapp *a, const struct uui_menu_item *items, int n, int x, int y);
+// 1 while that menu (or any widget's own, ui/uui_ctxmenu.h) is open.
+int uapp_context_menu_is_open(void);
 
 // Logs `<prefix>: layout <name> x y w h` for each NAMED item (uui_item
 // .name) with a `bounds` op, then whatever the widget's own `describe`

@@ -34,6 +34,9 @@
 #include "ui/ugfx.h"
 #include "ui/uui.h"
 #include "ui/uui_recent.h"
+#include "ui/uui_builder.h"
+#include "ui/uui_ctxmenu.h"   // uui_ctxmenu_close(): the right-click menu, uapp_context_menu()'s
+#include "ui/uui_edit.h"      // uui_edit_overrides()
 #include "ui/uui_stdcmd.h"
 #include "base/uopen.h"
 #include "ui/uui_filedialog.h"
@@ -71,43 +74,40 @@
 #define ID_TOOLBAR  3
 #define ID_TABS     4
 #define ID_FIND     5
-#define ID_CTX      6
 #define ID_MD       7
 #define ID_ASK      8
 #define ID_SPLIT    9
 
 // --- command codes ----------------------------------------------------
 //
-// One numbering for the menu, the command bar and the keys, so Ctrl-S
-// and File > Save cannot drift apart: all three call do_command(). The
-// first twenty are what tools/tests/gui/menubar_test.py logs; new ones go after.
+// One numbering for the menus, the command bar and the keys -- notepad.ui's
+// command= words (NAMES below) and the toolkit's standard commands, which
+// keep their UUI_CMD_* (ui/uui_stdcmd.h). All of them reach do_command(),
+// uapp_desc.on_command. tools/tests/gui/menubar_test.py logs 13-15.
 #define CMD_NEW        1
-#define CMD_OPEN       2
-#define CMD_SAVE       3
-#define CMD_SAVE_AS    4
-#define CMD_EXIT       5
-// 6-9 were Recent files; it is ui/uui_recent.h's now.
-#define CMD_SELECT_ALL 10
+#define CMD_OPEN       UUI_CMD_OPEN
+#define CMD_SAVE       UUI_CMD_SAVE
+#define CMD_SAVE_AS    UUI_CMD_SAVE_AS
+#define CMD_SELECT_ALL UUI_CMD_SELECT_ALL
 #define CMD_DELETE     11
-#define CMD_GOTO       12 // submenu
 #define CMD_GOTO_TOP   13
 #define CMD_GOTO_END   14
 #define CMD_STATUSBAR  15
 #define CMD_CUT        16
-#define CMD_COPY       17
+#define CMD_COPY       UUI_CMD_COPY
 #define CMD_PASTE      18
 #define CMD_WORDWRAP   19
 #define CMD_MARKDOWN   20
-#define CMD_UNDO       21
-#define CMD_REDO       22
-#define CMD_FIND       23
+#define CMD_UNDO       UUI_CMD_UNDO
+#define CMD_REDO       UUI_CMD_REDO
+#define CMD_FIND       UUI_CMD_FIND
 #define CMD_LINENUMS   24
 #define CMD_CLOSE_TAB  25
 #define CMD_NEXT_TAB   26
 #define CMD_PREV_TAB   27
 #define CMD_FIND_NEXT  28
 #define CMD_FIND_PREV  29
-#define CMD_OPTIONS    30
+#define CMD_OPTIONS    UUI_CMD_OPTIONS
 #define CMD_SHOWWS     31
 
 
@@ -190,11 +190,10 @@ static int g_menu_shown;           // F10 brought a hidden menu bar up
 static struct umonofont g_docfont; // the document's face at the chosen size
 static int g_close_ok;             // "close several tabs" was answered
 
-// File > Recent files: the system's list, this app's files (ui/uui_recent.h).
-static struct uui_recent g_recent;
-
 static struct uui_menubar g_menu;
-static struct uui_menubar g_ctx;   // the context menu -- no bar of its own
+// The text's right-click menu: notepad.ui's #ctx, opened by uapp_context_menu().
+static const struct uui_menu_item *g_ctx_rows;
+static int g_ctx_count;
 static struct uui_toolbar g_tb;
 static struct uui_tabs g_tabs;
 static struct uui_tab *g_tablist;   // g_tabs.tabs: re-aimed when it moves
@@ -217,77 +216,16 @@ static char g_kind[16];
 static char g_eol[16];
 static char g_charinfo[160];   // the character at the caret, while invisibles are shown
 
-// --- the menu tree ----------------------------------------------------
-
-// NOT const: g_recent points the Recent files row at its rows.
-#define FILE_RECENT_ROW 2
-static struct uui_menu_item file_items[] = {
-    UUI_MENU("New tab",      CMD_NEW,       "Ctrl-N"),
-    UUI_MENU("Open...",      CMD_OPEN,      "Ctrl-O"),
-    UUI_MENU("Recent files", UUI_CMD_RECENT, 0),   // uui_recent_attach() fills it
-    UUI_MENU_SEP,
-    UUI_MENU("Save",         CMD_SAVE,      "Ctrl-S"),
-    UUI_MENU("Save As...",   CMD_SAVE_AS,   0),
-    UUI_MENU_SEP,
-    UUI_MENU("Close tab",    CMD_CLOSE_TAB, "Ctrl-W"),
-    UUI_MENU("Exit",         CMD_EXIT,      "Alt+F4"),
-};
-
-static const struct uui_menu_item edit_items[] = {
-    UUI_MENU("Undo",             CMD_UNDO,       "Ctrl-Z"),
-    UUI_MENU("Redo",             CMD_REDO,       "Ctrl-Y"),
-    UUI_MENU_SEP,
-    UUI_MENU("Cut",              CMD_CUT,        "Ctrl-X"),
-    UUI_MENU("Copy",             CMD_COPY,       "Ctrl-C"),
-    UUI_MENU("Paste",            CMD_PASTE,      "Ctrl-V"),
-    UUI_MENU_SEP,
-    UUI_MENU("Find...",          CMD_FIND,       "Ctrl-F"),
-    UUI_MENU("Find next",        CMD_FIND_NEXT,  "F3"),
-    UUI_MENU_SEP,
-    UUI_MENU("Select All",       CMD_SELECT_ALL, "Ctrl-A"),
-    UUI_MENU("Delete Selection", CMD_DELETE,     "Del"),
-    UUI_MENU_SEP,
-    UUI_MENU_ICON("Options...",  CMD_OPTIONS,    0, "tb-gear", 0),
-};
-
-// THE CONTEXT MENU IS THE SAME WIDGET WITH NO BAR, its rows the Edit
-// menu's -- a context menu with a different set of the same verbs is
-// how the two drift apart.
-static const struct uui_menu_item ctx_items[] = {
-    UUI_MENU("Undo",       CMD_UNDO,       "Ctrl-Z"),
-    UUI_MENU("Redo",       CMD_REDO,       "Ctrl-Y"),
-    UUI_MENU_SEP,
-    UUI_MENU("Cut",        CMD_CUT,        "Ctrl-X"),
-    UUI_MENU("Copy",       CMD_COPY,       "Ctrl-C"),
-    UUI_MENU("Paste",      CMD_PASTE,      "Ctrl-V"),
-    UUI_MENU_SEP,
-    UUI_MENU("Select All", CMD_SELECT_ALL, "Ctrl-A"),
-    UUI_MENU("Delete",     CMD_DELETE,     "Del"),
-};
-
-static const struct uui_menu_item goto_items[] = {
-    UUI_MENU("Top of file",    CMD_GOTO_TOP, 0),
-    UUI_MENU("Bottom of file", CMD_GOTO_END, 0),
-};
-
-// The first seven rows are where tools/tests/gui/menubar_test.py finds Go to and
-// Status bar; new rows go at the end.
-static const struct uui_menu_item view_items[] = {
-    UUI_MENU("Markdown preview", CMD_MARKDOWN, "Ctrl-E"),
-    UUI_MENU_SEP,
-    UUI_MENU("Word wrap",  CMD_WORDWRAP, "Alt+Z"),
-    UUI_MENU_SEP,
-    UUI_SUBMENU("Go to", goto_items),
-    UUI_MENU_SEP,
-    UUI_MENU("Status bar", CMD_STATUSBAR, 0),
-    UUI_MENU("Line numbers", CMD_LINENUMS, 0),
-    UUI_MENU("Invisible characters", CMD_SHOWWS, 0),
-};
-
-static const struct uui_menu_item menu_bar[] = {
-    UUI_SUBMENU("File", file_items),
-    UUI_SUBMENU("Edit", edit_items),
-    UUI_SUBMENU("View", view_items),
+// --- the menus --------------------------------------------------------
+//
+// notepad.ui's #bar and #ctx; each command= word is one of these.
+static const struct uui_builder_name NAMES[] = {
+    { "new", CMD_NEW },             { "close_tab", CMD_CLOSE_TAB }, { "cut", CMD_CUT },
+    { "paste", CMD_PASTE },         { "find_next", CMD_FIND_NEXT }, { "find_prev", CMD_FIND_PREV },
+    { "delete", CMD_DELETE },       { "markdown", CMD_MARKDOWN },   { "wordwrap", CMD_WORDWRAP },
+    { "goto_top", CMD_GOTO_TOP },   { "goto_end", CMD_GOTO_END },   { "statusbar", CMD_STATUSBAR },
+    { "linenums", CMD_LINENUMS },   { "showws", CMD_SHOWWS },       { "next_tab", CMD_NEXT_TAB },
+    { "prev_tab", CMD_PREV_TAB },   { "clear", NP_OPT_CLEAR },
 };
 
 // --- the command bar --------------------------------------------------
@@ -343,7 +281,6 @@ static struct uui_item g_widgets[] = {
     { .ops = &uui_markdown_ops,  .widget = &g_md,        .id = ID_MD,      .name = "markdown", .hidden = 1 },
     { .ops = &uui_splitter_ops,  .widget = &g_split,     .id = ID_SPLIT,   .name = "split",    .hidden = 1 },
     { .ops = &uui_findbar_ops,   .widget = &g_find,      .id = ID_FIND,    .name = "find",     .hidden = 1 },
-    { .ops = &uui_menubar_ops,   .widget = &g_ctx,       .id = ID_CTX,     .name = "ctxmenu" },
     // LAST: an overlay is offered every press first.
     { .ops = &uui_dialog_ops,    .widget = &g_ask,       .id = ID_ASK,     .name = "ask-save" },
 };
@@ -375,10 +312,11 @@ static int looks_like_markdown(const char *path) {
            (path[n - 1] == 'd' || path[n - 1] == 'D');
 }
 
+// File > Recent files: the system's list, this app's files -- uapp's, for
+// notepad.ui's std=recent row (ui/uui_recent.h). NULL before the window.
+static struct uui_recent *recent(void) { return uapp_recent(g_app); }
 // Every open and save goes to the top of File > Recent files.
-static void recent_push(const char *path) { uui_recent_add(&g_recent, path); }
-// The menu bar's about_to_show: the list as it is now, read if it changed.
-static void recent_show(int code) { uui_recent_about_to_show(&g_recent, code); }
+static void recent_push(const char *path) { if (recent()) uui_recent_add(recent(), path); }
 
 // --- documents: made, switched, closed --------------------------------
 
@@ -401,7 +339,7 @@ static int preview_for(const char *path) {
     return path && looks_like_markdown(path);
 }
 
-static const struct uui_document_desc g_doc_desc;   // below, with its callbacks
+static struct uui_document_desc g_doc_desc;   // below, with its callbacks
 
 static struct doc *doc_new(void) {
     if (!UGROW(g_docs, g_docs_cap, g_ndocs + 1) ||
@@ -786,7 +724,6 @@ static void layout_chrome(int cw, int ch) {
         uui_findbar_set_geometry(&g_find, ew - scrollbar_w() - 8 - fw, y + 6, fw, fh);
     }
 
-    uui_menubar_set_bounds(&g_ctx, 0, 0, cw, ch);
     uui_dialog_set_bounds(&g_ask, 0, 0, cw, ch);
 }
 
@@ -1066,11 +1003,9 @@ static void find_close(void) {
 // is no "refresh the menu" step anywhere in this app.
 static unsigned menu_item_flags(int code) {
     struct doc *d = cur();
-    unsigned f;
-    if (uui_recent_flags(&g_recent, code, &f)) return f;
     switch (code) {
-    case CMD_SAVE:
-        return doc_dirty(d) ? 0 : UUI_MI_DISABLED;
+    case CMD_SAVE:   // an unnamed document's Save is Save as -- Windows' and Kate's
+        return doc_dirty(d) || !dpath(d)[0] ? 0 : UUI_MI_DISABLED;
     case CMD_UNDO:
         return uui_undo_can_undo(&d->undo) ? 0 : UUI_MI_DISABLED;
     case CMD_REDO:
@@ -1156,7 +1091,7 @@ static void draw_document(struct ugfx_surface *s, int focused) {
     // The caret shows only with keyboard focus and nothing over the
     // text taking the keys: a modal, an open menu, the find field.
     int caret = focused && !modal_up() &&
-                !uui_menubar_is_open(&g_menu) && !uui_menubar_is_open(&g_ctx) &&
+                !uui_menubar_is_open(&g_menu) && !uapp_context_menu_is_open() &&
                 !(g_find_open && g_find.field.active);
     utext_draw(T, s, tx, ty, tw, th, UTHEME_TEXT, UTHEME_WHITE, UTHEME_SELECTION, caret);
     draw_scrollbar(s, tx, ty, tw, th);
@@ -1276,7 +1211,7 @@ static int doc_index(const struct uui_document *ud) {
 static void doc_show(struct uui_document *ud) {
     switch_to(doc_index(ud));
     uui_menubar_close(&g_menu);
-    uui_menubar_close(&g_ctx);
+    uui_ctxmenu_close();
     if (g_app) {
         // HERE as well as in on_motion: Alt+F4 and the X move no pointer, so
         // a gate that ran only on motion would leave the I-beam showing.
@@ -1291,10 +1226,10 @@ static void doc_closed(struct uui_document *ud) {
     if (g_app) uapp_redraw(g_app);
 }
 
-static const struct uui_document_desc g_doc_desc = {
+// Not const: .recent is uapp's list, set once the window exists.
+static struct uui_document_desc g_doc_desc = {
     .app_name = "Notepad",
     .chooser = &g_fd,
-    .recent = &g_recent,
     .save = save_file,
     .load = doc_load,
     .dialog = doc_dialog,
@@ -1360,7 +1295,7 @@ static void paths_line(int fd, const char *path) {
 }
 
 static void recent_clear(void) {
-    uui_recent_clear(&g_recent);
+    if (recent()) uui_recent_clear(recent());
     set_status("recent files cleared");
 }
 
@@ -1414,8 +1349,10 @@ static void on_prefs_commit(const struct np_conf *next) {
     if (g_conf.preview_below != was.preview_below) g_split.horizontal = !g_conf.preview_below;
     // NONE KEPT MEANS NONE KEPT: Notepad's files off the system's list too,
     // or they stay in its jump list and come back with the option.
-    if (g_conf.recent_max == 0 && was.recent_max > 0) uui_recent_clear(&g_recent);
-    uui_recent_set_max(&g_recent, g_conf.recent_max);
+    if (recent()) {
+        if (g_conf.recent_max == 0 && was.recent_max > 0) uui_recent_clear(recent());
+        uui_recent_set_max(recent(), g_conf.recent_max);
+    }
     ulogf("notepad: options applied tab %d wrap %d font %d\n", g_conf.tab_width, g_conf.wrap,
           g_conf.font_size);
     if (g_app) { reveal_cursor(); uapp_redraw(g_app); }
@@ -1432,7 +1369,7 @@ static void ask_close_all(struct uapp *a) {
     snprintf(g_ask_line, sizeof g_ask_line, "Close all %d tabs?", g_ndocs);
     g_ask_rows[0] = g_ask_line;
     uui_menubar_close(&g_menu);
-    uui_menubar_close(&g_ctx);
+    uui_ctxmenu_close();
     uui_dialog_set_bounds(&g_ask, 0, 0, uapp_width(a), uapp_height(a));
     uui_dialog_open(&g_ask, "Close Notepad", g_ask_rows, 1, btns, 2, 0, ASK_CANCEL);
     uapp_set_cursor(a, WIN_CURSOR_DEFAULT);
@@ -1474,9 +1411,6 @@ static void do_command(struct uapp *a, int code) {
     case CMD_SAVE_AS:
         refresh_tabs();
         uui_document_save_as(&cur()->ud);
-        break;
-    case CMD_EXIT:
-        if (on_close_cb(a)) uapp_quit(a, 0);   // the window's close, as Alt+F4's
         break;
     case CMD_CLOSE_TAB:
         close_tab(a, g_cur);
@@ -1564,36 +1498,27 @@ static void do_command(struct uapp *a, int code) {
 
 // --- keys -------------------------------------------------------------
 
-// The accelerators, as a TABLE of command ids -- the same ids the menu
-// and the bar run. Ctrl+letter arrives as its control code.
-static const struct { int key; unsigned mods; int cmd; } g_keys[] = {
-    { 0x0E, 0, CMD_NEW },        { 0x0F, 0, CMD_OPEN },      { 0x13, 0, CMD_SAVE },
-    { 0x17, 0, CMD_CLOSE_TAB },  { 0x01, 0, CMD_SELECT_ALL }, { 0x18, 0, CMD_CUT },
-    { 0x03, 0, CMD_COPY },       { 0x16, 0, CMD_PASTE },     { 0x05, 0, CMD_MARKDOWN },
-    { 0x06, 0, CMD_FIND },       { 0x1A, 0, CMD_UNDO },      { 0x19, 0, CMD_REDO },
-    { 'z', KEY_MOD_ALT, CMD_WORDWRAP },
-    { KEY_PAGE_DOWN, KEY_MOD_CTRL, CMD_NEXT_TAB },
-    { KEY_PAGE_UP,   KEY_MOD_CTRL, CMD_PREV_TAB },
-    { KEY_F3, KEY_MOD_SHIFT, CMD_FIND_PREV },
-    { KEY_F3, 0, CMD_FIND_NEXT },
-    // CUA's clipboard keys, which the shared edit core gives every field.
-    { KEY_INSERT, KEY_MOD_CTRL,  CMD_COPY },
-    { KEY_INSERT, KEY_MOD_SHIFT, CMD_PASTE },
-    { KEY_DELETE, KEY_MOD_SHIFT, CMD_CUT },
-};
+// THE KEYS ARE notepad.ui's accel= (uapp binds them); these are the CUA
+// clipboard keys, the second key of Cut, Copy and Paste, which a row does
+// not name -- KDE lists only the first.
+static int cua_key(struct uapp *a, int key, unsigned mods) {
+    int cmd = key == KEY_INSERT && (mods & KEY_MOD_CTRL)  ? CMD_COPY
+            : key == KEY_INSERT && (mods & KEY_MOD_SHIFT) ? CMD_PASTE
+            : key == KEY_DELETE && (mods & KEY_MOD_SHIFT) ? CMD_CUT : 0;
+    if (!cmd) return 0;
+    if (!(menu_item_flags(cmd) & UUI_MI_DISABLED)) do_command(a, cmd);
+    return 1;
+}
 
-static int accelerator(struct uapp *a, int key, unsigned mods) {
-    for (unsigned i = 0; i < sizeof g_keys / sizeof g_keys[0]; i++) {
-        unsigned want = g_keys[i].mods;
-        if (g_keys[i].key != key) continue;
-        // A modifier the row names must be held; Ctrl on a control code
-        // is implied by the code itself.
-        if (want && (mods & want) != want) continue;
-        if (!want && (mods & (KEY_MOD_ALT | KEY_MOD_SHIFT)) && key >= 0x80) continue;
-        do_command(a, g_keys[i].cmd);
-        return 1;
-    }
-    return 0;
+// Qt's ShortcutOverride (uapp_desc.wants_key): keys the text or the find
+// field takes before notepad.ui's accelerators. The text keeps Delete,
+// which Edit > Delete selection's row names -- bound, it would be greyed
+// with nothing selected and swallow the key; the find field, which uapp
+// does not see as a focused widget, keeps its editing keys.
+static int wants_key(struct uapp *a, int key, unsigned mods) {
+    (void)a;
+    if (g_find_open && g_find.field.active) return uui_edit_overrides(key, mods);
+    return key == KEY_DELETE && !(mods & (KEY_MOD_CTRL | KEY_MOD_SHIFT | KEY_MOD_ALT));
 }
 
 static void editor_key(int key) {
@@ -1666,22 +1591,9 @@ static void on_draw(struct uapp *a, struct uapp_draw *d) {
 
 static void on_widget(struct uapp *a, int id, int reason) {
     if (reason == UUI_REASON_PRESS) g_press_taken = 1;
+    // The menu bar's and the command bar's commits are uapp's to route:
+    // they arrive at do_command(), never here.
     switch (id) {
-    case ID_MENU: {
-        int code = uui_menubar_take_code(&g_menu);   // PARKED in the widget
-        if (code > 0) do_command(a, code);
-        break;
-    }
-    case ID_CTX: {
-        int code = uui_menubar_take_code(&g_ctx);
-        if (code > 0) do_command(a, code);
-        break;
-    }
-    case ID_TOOLBAR: {
-        int code = uui_toolbar_take_code(&g_tb);
-        if (code > 0) do_command(a, code);
-        break;
-    }
     case ID_FIND:
         switch (uui_findbar_take(&g_find)) {
         case UUI_FIND_NEXT:  find_step(+1); break;
@@ -1714,17 +1626,14 @@ static void tab_new(void *ctx)             { (void)ctx; if (g_app) { do_command(
 
 static void on_key(struct uapp *a, int key, unsigned mods) {
     // A HIDDEN MENU BAR comes up for F10 and goes again when its menu
-    // closes (on_draw) -- Windows' and KDE's hidden-menu behaviour.
-    if (key == KEY_F10 && !g_conf.menubar) g_menu_shown = 1;
-    // AN OPEN POPUP TAKES THE KEY, wherever the app thinks it is.
-    int code;
-    if (uui_menubar_key(&g_ctx, key, &code)) {
-        if (code >= 0) do_command(a, code);
-        uapp_redraw(a);
-        return;
-    }
-    if (uui_menubar_key(&g_menu, key, &code)) {
-        if (code >= 0) do_command(a, code);
+    // closes (on_draw) -- Windows' and KDE's hidden-menu behaviour. uapp
+    // offers F10 only to a bar on screen, so it arrives here; once open,
+    // the menu's keys and its pick are uapp's.
+    if (key == KEY_F10 && !mods && !g_conf.menubar) {
+        int code;
+        g_menu_shown = 1;
+        WIDGET(ID_MENU)->hidden = 0;
+        uui_menubar_key(&g_menu, key, &code);
         uapp_redraw(a);
         return;
     }
@@ -1743,7 +1652,7 @@ static void on_key(struct uapp *a, int key, unsigned mods) {
         return;
     }
 
-    if (accelerator(a, key, mods)) {
+    if (cua_key(a, key, mods)) {
         uapp_redraw(a);
         return;
     }
@@ -1852,14 +1761,10 @@ static void on_press(struct uapp *a, int x, int y, unsigned buttons) {
     if (!in_editor(a, x, y)) return;
 
     if (buttons & 0x2) {
-        if (uui_menubar_is_open(&g_ctx)) {
-            uui_menubar_close(&g_ctx);   // a second right-click dismisses
-        } else {
-            uui_menubar_close(&g_menu);  // one popup at a time
-            g_ctx_armed = 1;
-            g_ctx_x = x;
-            g_ctx_y = y;
-        }
+        uui_menubar_close(&g_menu);  // one popup at a time
+        g_ctx_armed = 1;
+        g_ctx_x = x;
+        g_ctx_y = y;
         uapp_redraw(a);
         return;   // NEVER moves the caret: it acts on the selection there
     }
@@ -1952,17 +1857,9 @@ static void on_release(struct uapp *a, int x, int y, unsigned buttons) {
     g_hbar_drag = 0;
     if (g_ctx_armed) {
         g_ctx_armed = 0;
-        if (!modal_up())
-            uui_menubar_open_at(&g_ctx, ctx_items,
-                                 (int)(sizeof ctx_items / sizeof ctx_items[0]),
-                                 g_ctx_x, g_ctx_y);
+        if (!modal_up()) uapp_context_menu(a, g_ctx_rows, g_ctx_count, g_ctx_x, g_ctx_y);
     }
     uapp_redraw(a);
-}
-
-static int on_tick(struct uapp *a) {
-    (void)a;
-    return uui_toolbar_tick(&g_tb);   // the tooltips
 }
 
 // A file named on the command line, opened once the window exists --
@@ -1983,11 +1880,8 @@ static void on_open_cb(struct uapp *a) {
     g_cur = 0;
     set_status("F10 for the menu -- Ctrl-O open, Ctrl-S save, Ctrl-F find");
 
-    uui_recent_init(&g_recent, "Notepad", g_conf.recent_max);
-    uui_recent_attach(&g_recent, &file_items[FILE_RECENT_ROW]);
-
-    uui_menubar_init(&g_ctx, 0, 0);   // no bar of its own: open_at() supplies the rows
-    g_ctx.item_flags = menu_item_flags;
+    if (recent()) uui_recent_set_max(recent(), g_conf.recent_max);
+    g_doc_desc.recent = recent();
     uui_markdown_init(&g_md);
     uui_findbar_init(&g_find);
     g_find.pill = 1;
@@ -2048,13 +1942,15 @@ int main(int argc, char **argv) {
     if (argc > 1 && argv[1][0]) g_arg_path = argv[1];
     np_conf_load(&g_conf);
     g_conf_saved = g_conf;
-    if (!np_prefs_load()) return np_prefs_load_error();
+    // Never freed: the menu rows live in the builder.
+    struct uui_builder *ui = np_prefs_load(NAMES, (int)(sizeof NAMES / sizeof NAMES[0]));
+    int bar_count;
+    const struct uui_menu_item *bar_rows = uui_builder_menu(ui, "bar", &bar_count);
+    g_ctx_rows = uui_builder_menu(ui, "ctx", &g_ctx_count);
+    if (uui_builder_error(ui)) return uui_builder_run_error(ui);
 
-    uui_menubar_init(&g_menu, menu_bar, (int)(sizeof menu_bar / sizeof menu_bar[0]));
-    g_menu.item_flags = menu_item_flags;
-    g_menu.about_to_show = recent_show;
+    uui_menubar_init(&g_menu, bar_rows, bar_count);
     uui_toolbar_init(&g_tb, tb_items, (int)(sizeof tb_items / sizeof tb_items[0]));
-    g_tb.item_flags = menu_item_flags;
     g_tb.accent_latch = 1;
     g_tb.overflow = 1;
     uui_statusbar_init(&g_statusbar);
@@ -2077,12 +1973,14 @@ int main(int argc, char **argv) {
         .on_open      = on_open_cb,
         .on_draw      = on_draw,
         .on_widget    = on_widget,
+        .on_command   = do_command,
+        .item_flags   = menu_item_flags,
+        .wants_key    = wants_key,
         .on_key       = on_key,
         .on_press     = on_press,
         .on_motion    = on_motion,
         .on_release   = on_release,
         .on_wheel     = on_wheel,
-        .on_tick      = on_tick,
         .on_clipboard = on_clipboard_cb,
         .on_close     = on_close_cb,
     };

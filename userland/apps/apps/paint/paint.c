@@ -47,7 +47,9 @@
 #include "ui/uui_statusbar.h"
 #include "ui/uui_swatches.h"
 #include "ui/uui_toolbar.h"
-#include "ui/uui_onebar.h"
+#include "ui/uui_builder.h"
+#include "ui/uui_ctxmenu.h"   // uui_ctxmenu_close(): the right-click menu, uapp_context_menu()'s
+#include "ui/uui_edit.h"      // uui_edit_overrides()
 #include "ui/uui_togglebar.h"
 #include "base/ufile.h"
 #include "query_abi.h"
@@ -66,16 +68,25 @@ enum {
     ID_STATUS, ID_ASK, ID_NEWDLG, ID_NEW_BG, ID_RESIZE, ID_TEXTFILL,
     ID_PTABS, ID_LBAR, ID_LAYERS, ID_LOPACITY,
     ID_SHGAL, ID_SHOUT, ID_SHFILL, ID_SHWIDTH, ID_SHAA,
-    ID_SELKIND, ID_SELMODE, ID_SELTOL, ID_SELACT, ID_CTX,
+    ID_SELKIND, ID_SELMODE, ID_SELTOL, ID_SELACT,
     ID_GFILL, ID_GSHAPE, ID_GMODE, ID_GDITHER,
     ID_PICK = 40,   // .. + UUI_COLOURPICK_IDS
     ID_NEW_SIZE = 50,   // .. + UUI_SIZEPICK_IDS
     ID_FONT = 80,       // .. + UUI_FONTPICK_IDS
 };
+// ONE NUMBERING for paint.ui's command= words (NAMES below), the bars and
+// the keys, all reaching command() as uapp_desc.on_command. The standard
+// ones keep the toolkit's UUI_CMD_* (ui/uui_stdcmd.h): Edit's copy and
+// select are Paint's own, their handlers a table in CMD_COPY's order.
+#define CMD_OPEN    UUI_CMD_OPEN
+#define CMD_SAVE    UUI_CMD_SAVE
+#define CMD_SAVE_AS UUI_CMD_SAVE_AS
+#define CMD_UNDO    UUI_CMD_UNDO
+#define CMD_REDO    UUI_CMD_REDO
+#define CMD_MENU    UUI_CMD_MENU
 enum {
-    CMD_NEW = 100, CMD_OPEN, CMD_SAVE, CMD_SAVE_AS, CMD_EXIT,
-    CMD_UNDO, CMD_REDO,
-    CMD_ZOOM_IN, CMD_ZOOM_OUT, CMD_ZOOM_ACTUAL, CMD_ZOOM_FIT, CMD_PANEL, CMD_MENU,
+    CMD_NEW = 100,
+    CMD_ZOOM_IN, CMD_ZOOM_OUT, CMD_ZOOM_ACTUAL, CMD_ZOOM_FIT, CMD_PANEL,
     CMD_ROT_RIGHT, CMD_ROT_LEFT, CMD_ROT_180, CMD_FLIP_H, CMD_FLIP_V, CMD_RESIZE, CMD_CANVAS,
     CMD_SWAP,
     CMD_LAYER_NEW, CMD_LAYER_DUP, CMD_LAYER_DEL, CMD_LAYER_MERGE, CMD_LAYER_FLATTEN,
@@ -187,98 +198,23 @@ static int g_box_x[2], g_box_s;
 
 // --- the menus and the bars ---------------------------------------------------
 
-static const struct uui_menu_item file_items[] = {
-    UUI_MENU_ICON("New", CMD_NEW, "Ctrl+N", "tb-new", UTHEME_ACT_CREATE),
-    UUI_MENU_ICON("Open...", CMD_OPEN, "Ctrl+O", "tb-open", UTHEME_ACT_NAV),
-    UUI_MENU_SEP,
-    UUI_MENU_ICON("Save", CMD_SAVE, "Ctrl+S", "tb-save", UTHEME_ACT_CREATE),
-    UUI_MENU("Save as...", CMD_SAVE_AS, "Ctrl+Shift+S"),
-    UUI_MENU_SEP,
-    UUI_MENU("Exit", CMD_EXIT, "Alt+F4"),
-};
-static const struct uui_menu_item edit_items[] = {
-    UUI_MENU_ICON("Undo", CMD_UNDO, "Ctrl+Z", "tb-undo", 0),
-    UUI_MENU_ICON("Redo", CMD_REDO, "Ctrl+Y", "tb-redo", 0),
-    UUI_MENU_SEP,
-    UUI_MENU_ICON("Cut", CMD_CUT, "Ctrl+X", "tb-cut", 0),
-    UUI_MENU_ICON("Copy", CMD_COPY, "Ctrl+C", "tb-copy", 0),
-    UUI_MENU_ICON("Paste", CMD_PASTE, "Ctrl+V", "tb-paste", 0),
-    UUI_MENU("Paste into new layer", CMD_PASTE_LAYER, "Ctrl+Shift+V"),
-    UUI_MENU("Paste from file...", CMD_PASTE_FILE, 0),
-    UUI_MENU_SEP,
-    UUI_MENU("Select all", CMD_SELECT_ALL, "Ctrl+A"),
-    UUI_MENU("Deselect", CMD_DESELECT, "Ctrl+D"),
-    UUI_MENU("Invert selection", CMD_INVERT, "Ctrl+I"),
-    UUI_MENU_ICON("Delete selection", CMD_SEL_DELETE, "Del", "tb-delete", UTHEME_ACT_DANGER),
-};
-// THE RIGHT-CLICK MENU of the Select tool (L1): Windows 11 Paint's.
-static const struct uui_menu_item ctx_items[] = {
-    UUI_MENU_ICON("Cut", CMD_CUT, "Ctrl+X", "tb-cut", 0),
-    UUI_MENU_ICON("Copy", CMD_COPY, "Ctrl+C", "tb-copy", 0),
-    UUI_MENU_ICON("Paste", CMD_PASTE, "Ctrl+V", "tb-paste", 0),
-    UUI_MENU_ICON("Delete", CMD_SEL_DELETE, "Del", "tb-delete", UTHEME_ACT_DANGER),
-    UUI_MENU_SEP,
-    UUI_MENU_ICON("Crop to selection", CMD_CROP, "Ctrl+Shift+X", "tb-crop", 0),
-    UUI_MENU("Invert selection", CMD_INVERT, "Ctrl+I"),
-    UUI_MENU("Select all", CMD_SELECT_ALL, "Ctrl+A"),
-    UUI_MENU("Deselect", CMD_DESELECT, "Ctrl+D"),
-};
-static const struct uui_menu_item view_items[] = {
-    UUI_MENU_ICON("Zoom in", CMD_ZOOM_IN, "Ctrl++", "tb-zoom-in", UTHEME_ACT_VIEW),
-    UUI_MENU_ICON("Zoom out", CMD_ZOOM_OUT, "Ctrl+-", "tb-zoom-out", UTHEME_ACT_VIEW),
-    UUI_MENU_ICON("Actual size", CMD_ZOOM_ACTUAL, "Ctrl+0", "tb-actual", UTHEME_ACT_VIEW),
-    UUI_MENU_ICON("Fit to window", CMD_ZOOM_FIT, 0, "tb-fit", UTHEME_ACT_VIEW),
-    UUI_MENU_SEP,
-    UUI_MENU("Side panel", CMD_PANEL, 0),
-};
-static const struct uui_menu_item image_items[] = {
-    UUI_MENU("Resize...", CMD_RESIZE, "Ctrl+R"),
-    UUI_MENU("Canvas size...", CMD_CANVAS, "Ctrl+Shift+R"),
-    UUI_MENU_ICON("Crop to selection", CMD_CROP, "Ctrl+Shift+X", "tb-crop", 0),
-    UUI_MENU_SEP,
-    UUI_MENU_ICON("Rotate right", CMD_ROT_RIGHT, 0, "tb-rotate-right", 0),
-    UUI_MENU_ICON("Rotate left", CMD_ROT_LEFT, 0, "tb-rotate-left", 0),
-    UUI_MENU("Rotate 180\xb0", CMD_ROT_180, 0),   // Latin-1, as every string drawn here
-    UUI_MENU_SEP,
-    UUI_MENU("Flip horizontally", CMD_FLIP_H, 0),
-    UUI_MENU("Flip vertically", CMD_FLIP_V, 0),
-};
-static const struct uui_menu_item layer_items[] = {
-    UUI_MENU_ICON("New layer", CMD_LAYER_NEW, "Ctrl+Shift+N", "tb-plus", UTHEME_ACT_CREATE),
-    UUI_MENU_ICON("Duplicate layer", CMD_LAYER_DUP, "Ctrl+Shift+D", "tb-copy", 0),
-    UUI_MENU_ICON("Delete layer", CMD_LAYER_DEL, 0, "tb-delete", UTHEME_ACT_DANGER),
-    UUI_MENU_SEP,
-    UUI_MENU_ICON("Merge down", CMD_LAYER_MERGE, "Ctrl+E", "tb-merge-down", 0),
-    UUI_MENU("Flatten", CMD_LAYER_FLATTEN, "Ctrl+Shift+F"),
-    UUI_MENU_SEP,
-    UUI_MENU_ICON("Move layer up", CMD_LAYER_UP, 0, "tb-up", 0),
-    UUI_MENU_ICON("Move layer down", CMD_LAYER_DOWN, 0, "tb-down", 0),
-    UUI_MENU_SEP,
-    UUI_MENU_ICON("Rename layer...", CMD_LAYER_RENAME, 0, "tb-rename", UTHEME_ACT_EDIT),
-    UUI_MENU("Hide layer", CMD_LAYER_HIDE, 0),
-};
-static const struct uui_menu_item tool_items[] = {
-    UUI_MENU_ICON("Pencil", CMD_TOOL + TOOL_PENCIL, "P", "tb-pencil", 0),
-    UUI_MENU_ICON("Brush", CMD_TOOL + TOOL_BRUSH, "B", "tb-brush", 0),
-    UUI_MENU_ICON("Eraser", CMD_TOOL + TOOL_ERASER, "E", "tb-eraser", 0),
-    UUI_MENU_ICON("Fill", CMD_TOOL + TOOL_FILL, "F", "tb-fill", 0),
-    UUI_MENU_ICON("Colour picker", CMD_TOOL + TOOL_PICK, "I", "tb-picker", 0),
-    UUI_MENU_ICON("Text", CMD_TOOL + TOOL_TEXT, "T", "tb-text", 0),
-    UUI_MENU_ICON("Shapes", CMD_TOOL + TOOL_SHAPES, "S", "tb-shapes", 0),
-    UUI_MENU_ICON("Select", CMD_TOOL + TOOL_SELECT, "M", "tb-select", 0),
-    UUI_MENU_ICON("Gradient", CMD_TOOL + TOOL_GRADIENT, "G", "tb-gradient", 0),
-};
-static const struct uui_menu_item colour_items[] = {
-    UUI_MENU("Swap the two colours", CMD_SWAP, "X"),
-};
-static const struct uui_menu_item menu_bar[] = {
-    UUI_SUBMENU("File", file_items),
-    UUI_SUBMENU("Edit", edit_items),
-    UUI_SUBMENU("View", view_items),
-    UUI_SUBMENU("Image", image_items),
-    UUI_SUBMENU("Layers", layer_items),
-    UUI_SUBMENU("Tools", tool_items),
-    UUI_SUBMENU("Colours", colour_items),
+// paint.ui's #bar and #ctx; each command= word is one of these.
+static const struct uui_builder_name NAMES[] = {
+    { "new", CMD_NEW },
+    { "cut", CMD_CUT }, { "copy", CMD_COPY }, { "paste", CMD_PASTE }, { "paste_layer", CMD_PASTE_LAYER },
+    { "paste_file", CMD_PASTE_FILE }, { "select_all", CMD_SELECT_ALL }, { "deselect", CMD_DESELECT },
+    { "invert", CMD_INVERT }, { "sel_delete", CMD_SEL_DELETE }, { "crop", CMD_CROP },
+    { "zoom_in", CMD_ZOOM_IN }, { "zoom_out", CMD_ZOOM_OUT }, { "zoom_actual", CMD_ZOOM_ACTUAL },
+    { "zoom_fit", CMD_ZOOM_FIT }, { "panel", CMD_PANEL },
+    { "resize", CMD_RESIZE }, { "canvas", CMD_CANVAS }, { "rot_right", CMD_ROT_RIGHT },
+    { "rot_left", CMD_ROT_LEFT }, { "rot_180", CMD_ROT_180 }, { "flip_h", CMD_FLIP_H }, { "flip_v", CMD_FLIP_V },
+    { "layer_new", CMD_LAYER_NEW }, { "layer_dup", CMD_LAYER_DUP }, { "layer_del", CMD_LAYER_DEL },
+    { "layer_merge", CMD_LAYER_MERGE }, { "layer_flatten", CMD_LAYER_FLATTEN }, { "layer_up", CMD_LAYER_UP },
+    { "layer_down", CMD_LAYER_DOWN }, { "layer_rename", CMD_LAYER_RENAME }, { "layer_hide", CMD_LAYER_HIDE },
+    { "pencil", CMD_TOOL + TOOL_PENCIL }, { "brush", CMD_TOOL + TOOL_BRUSH }, { "eraser", CMD_TOOL + TOOL_ERASER },
+    { "fill", CMD_TOOL + TOOL_FILL }, { "picker", CMD_TOOL + TOOL_PICK }, { "text", CMD_TOOL + TOOL_TEXT },
+    { "shapes", CMD_TOOL + TOOL_SHAPES }, { "select", CMD_TOOL + TOOL_SELECT },
+    { "gradient", CMD_TOOL + TOOL_GRADIENT }, { "swap", CMD_SWAP },
 };
 
 static const struct uui_toolbar_item bar_items[] = {
@@ -297,7 +233,7 @@ static const struct uui_toolbar_item bar_items[] = {
     { "tb-zoom-in",      "Zoom in (Ctrl++)",    CMD_ZOOM_IN,   0, 0, 0, UTHEME_ACT_VIEW },
     { "tb-fit",          "Fit to window",       CMD_ZOOM_FIT,  0, 0, 0, UTHEME_ACT_VIEW },
     { "tb-pane",         "Show or hide the side panel", CMD_PANEL, 0, UUI_TB_END, 0, UTHEME_ACT_VIEW },
-    // One bar: the menus fold behind it (ui/uui_onebar.h); Ctrl+M shows the menu bar.
+    // One bar: the menus fold behind it (uapp does it); Ctrl+M shows the menu bar.
     { "tb-menu",         "Menu",                CMD_MENU,      0, UUI_TB_END, 0, 0 },
 };
 
@@ -355,7 +291,9 @@ static struct uui_togglebar g_selkind;
 static struct uui_segmented g_selmode;
 static struct uui_dropdown g_seltol;
 static struct uui_toolbar g_selact;
-static struct uui_menubar g_ctx;          // the right-click menu: no bar of its own
+// The Select tool's right-click menu: paint.ui's #ctx, opened by uapp_context_menu().
+static const struct uui_menu_item *g_ctx_rows;
+static int g_ctx_count;
 static int g_ctx_armed, g_ctx_x, g_ctx_y;
 static const struct uui_toggle selkind_items[SEL_KIND_COUNT] = {
     { 0, "Rectangle", "sel-rect", 0 }, { 0, "Ellipse", "sel-ellipse", 0 }, { 0, "Lasso", "sel-lasso", 0 },
@@ -434,7 +372,6 @@ static struct uui_item g_widgets[] = {
     { .ops = &uui_togglebar_ops,     .widget = &g_gdither,   .id = ID_GDITHER, .name = "gradientdither", .hidden = 1 },
     // The menu bar after the bars: its popups must be on top of them.
     { .ops = &uui_menubar_ops,       .widget = &g_menu,      .id = ID_MENU,    .name = "menu" },
-    { .ops = &uui_menubar_ops,       .widget = &g_ctx,       .id = ID_CTX,     .name = "ctxmenu" },
     { .ops = &uui_dialog_ops,        .widget = &g_ask,       .id = ID_ASK,     .name = "ask" },
     { .ops = &uui_dialog_ops,        .widget = &g_newdlg,    .id = ID_NEWDLG,  .name = "newdlg" },
     { 0 },   // Resize: paint_resize.c's dialog, set in main()
@@ -633,12 +570,11 @@ void paint_timer(int on) {
 }
 
 // THE TOOLTIPS of every strip and button row (ui/uui_tip.h).
+// The toggle rows' tooltips; the toolbars' are uapp's to tick.
 static int tips_tick(void) {
     int r = 0;
-    struct uui_toolbar *bars[] = { &g_bar, &g_rail, &g_lbar, &g_selact };
     struct uui_togglebar *rows[] = { &g_kinds, &g_shgal, &g_shaa, &g_selkind, &g_textfill, &g_fontpick.style,
                                      &g_gshape, &g_gdither };
-    for (unsigned i = 0; i < sizeof bars / sizeof bars[0]; i++) r |= uui_toolbar_tick(bars[i]);
     for (unsigned i = 0; i < sizeof rows / sizeof rows[0]; i++) r |= uui_togglebar_tick(rows[i]);
     return r;
 }
@@ -1074,8 +1010,6 @@ _Static_assert(sizeof EDIT_CMD / sizeof EDIT_CMD[0] == CMD_CROP - CMD_COPY + 1,
                "one handler per Edit command, in their order");
 
 static void command(int code) {
-    if (uui_onebar_command(&g_menu, "paint", code)) return;
-    if (code == CMD_MENU) { uui_onebar_open(&g_menu, &g_bar, CMD_MENU); return; }
     if (code >= CMD_TOOL && code < CMD_TOOL + TOOL_COUNT) { set_tool(code - CMD_TOOL); return; }
     if (tools_busy()) return;
     // An open text box is put into the picture before anything else acts
@@ -1106,7 +1040,6 @@ static void command(int code) {
     case CMD_OPEN:        uui_document_open(&g_doc); break;
     case CMD_SAVE:        uui_document_save(&g_doc); break;
     case CMD_SAVE_AS:     uui_document_save_as(&g_doc); break;
-    case CMD_EXIT:        if (uui_document_close_all(g_app)) uapp_quit(g_app, 0); break;
     case CMD_UNDO:        undo_redo(0); break;
     case CMD_REDO:        undo_redo(1); break;
     case CMD_ZOOM_IN:     zoom_to(uui_paintcanvas_zoom_step(g_canvas.zoom, 1)); break;
@@ -1133,6 +1066,8 @@ static void command(int code) {
     }
     if (g_app) uapp_redraw(g_app);
 }
+
+static void on_command(struct uapp *a, int code) { (void)a; command(code); }
 
 static unsigned item_flags(int code) {
     if (code >= CMD_TOOL && code < CMD_TOOL + TOOL_COUNT)
@@ -1313,7 +1248,6 @@ static void layout(int cw, int ch) {
         g_selkind.on = 1u << g_sel_kind;
         g_selmode.selected = g_sel_mode;
     }
-    uui_menubar_set_bounds(&g_ctx, 0, 0, cw, ch);
 
     // THE GRADIENT BAR: the tool's, and the bucket's with Solid | Gradient
     // before it -- whose gradient settings show only once it is chosen.
@@ -1538,12 +1472,6 @@ static void on_widget(struct uapp *a, int id, int reason) {
         if (id == ID_SELKIND && (i = uui_togglebar_take(&g_selkind)) >= 0) g_sel_kind = i;
         else if (id == ID_SELMODE && g_selmode.selected >= 0) g_sel_mode = g_selmode.selected;
         else if (id == ID_SELTOL && (i = uui_dropdown_selected(&g_seltol)) >= 0) g_sel_tol = SELTOL[i];
-        else if (id == ID_SELACT && (code = uui_toolbar_take_code(&g_selact)) > 0) command(code);
-        uapp_redraw(a);
-        return;
-    }
-    if (id == ID_CTX) {
-        if ((code = uui_menubar_take_code(&g_ctx)) > 0) command(code);
         uapp_redraw(a);
         return;
     }
@@ -1568,7 +1496,6 @@ static void on_widget(struct uapp *a, int id, int reason) {
     }
     switch (id) {
     case ID_PTABS: break;   // the tab chosen: layout() reads it
-    case ID_LBAR: if ((code = uui_toolbar_take_code(&g_lbar)) > 0) command(code); break;
     case ID_LAYERS: {
         int row, to;
         enum uui_layer_event ev = uui_layerlist_take(&g_layerlist, &row, &to);
@@ -1585,9 +1512,7 @@ static void on_widget(struct uapp *a, int id, int reason) {
         layers_opacity_preview((int)((uui_scale_value(&g_lopacity) * 255 + 50) / 100));
         if (reason != UUI_REASON_PRESS && reason != UUI_REASON_MOTION) layers_opacity_commit();
         break;
-    case ID_MENU: if ((code = uui_menubar_take_code(&g_menu)) > 0) command(code); break;
-    case ID_BAR:  if ((code = uui_toolbar_take_code(&g_bar)) > 0) command(code); break;
-    case ID_RAIL: if ((code = uui_toolbar_take_code(&g_rail)) > 0) command(code); break;
+    // The menus' and the bars' commits are uapp's to route: command(), never here.
     case ID_RECENT:
         if (uui_swatches_take(&g_recent, &rgb)) { g_colour[g_edit] = rgb | 0xFF000000u; sync_pick(); }
         if (text_active()) text_restyle();
@@ -1644,7 +1569,6 @@ static void on_press(struct uapp *a, int x, int y, unsigned buttons) {
         uui_menubar_is_open(&g_menu)) return;
     // THE SELECT TOOL'S RIGHT BUTTON is its menu, opened on the release.
     if ((b & 0x2) && g_tool == TOOL_SELECT && uui_hit(g_canvas.x, g_canvas.y, g_canvas.w, g_canvas.h, x, y)) {
-        if (uui_menubar_is_open(&g_ctx)) { uui_menubar_close(&g_ctx); uapp_redraw(a); return; }
         g_ctx_armed = 1;
         g_ctx_x = x;
         g_ctx_y = y;
@@ -1692,7 +1616,7 @@ static void on_release(struct uapp *a, int x, int y, unsigned buttons) {
     (void)buttons;
     if (g_ctx_armed) {
         g_ctx_armed = 0;
-        uui_menubar_open_at(&g_ctx, ctx_items, (int)(sizeof ctx_items / sizeof ctx_items[0]), g_ctx_x, g_ctx_y);
+        uapp_context_menu(a, g_ctx_rows, g_ctx_count, g_ctx_x, g_ctx_y);
         uapp_redraw(a);
         return;
     }
@@ -1702,6 +1626,20 @@ static void on_release(struct uapp *a, int x, int y, unsigned buttons) {
     uui_paintcanvas_to_picture(&g_canvas, x, y, &px, &py);
     tools_pointer(UUI_PAINT_UP, px, py, 1, 0);
     uapp_redraw(a);
+}
+
+// Qt's ShortcutOverride (uapp_desc.wants_key): keys Paint's own state
+// takes before paint.ui's accelerators -- everything under an in-window
+// dialog; typing in the open text box (a tool's letter is text there) and
+// its clipboard and undo keys; a letter while a field or slider has the
+// keys, which is never a tool -- nor is its Ctrl+D the picture's Deselect.
+static int wants_key(struct uapp *a, int key, unsigned mods) {
+    (void)a;
+    if (uui_dialog_is_open(&g_ask) || uui_dialog_is_open(&g_newdlg) || resize_is_open()) return 1;
+    int typed = uui_key_is_text(key) && !(mods & (KEY_MOD_CTRL | KEY_MOD_ALT));
+    if (g_focus.current >= 0)
+        return typed || uui_edit_overrides(key, mods) || (key == 0x04 && !(mods & KEY_MOD_SHIFT));
+    return text_active() && (typed || uui_edit_overrides(key, mods));
 }
 
 static void on_key(struct uapp *a, int key, unsigned mods) {
@@ -1720,52 +1658,29 @@ static void on_key(struct uapp *a, int key, unsigned mods) {
         uapp_redraw(a);
         return;
     }
-    if (uui_menubar_key(&g_menu, key, &code)) {
-        if (code > 0) command(code);
-        uapp_redraw(a);
-        return;
-    }
-    if (uui_onebar_key(&g_menu, "paint", key, mods)) { uapp_redraw(a); return; }
-    int ctrl = (mods & KEY_MOD_CTRL) != 0, shift = (mods & KEY_MOD_SHIFT) != 0;
-    // AN OPEN TEXT BOX HAS THE KEYS FIRST, Ctrl+A/C/X/V/Z/Y with them;
-    // what it declines (Ctrl+S, a Ctrl+Z with no typing left to undo)
-    // is Paint's, below.
+    // The menus, the one bar and every key a paint.ui row names are uapp's
+    // (accel=); what reaches here is a tool's, a field's, or no row's.
+    // AN OPEN TEXT BOX HAS THE KEYS FIRST, Ctrl+A/C/X/V/Z/Y with them
+    // (wants_key); what it declines is Paint's, below.
     if (text_active() && g_focus.current < 0 && text_key(key, mods)) { uapp_redraw(a); return; }
     if (shapes_active() && shapes_key(key)) { uapp_redraw(a); return; }
     if (paste_active() && paste_key(key)) { uapp_redraw(a); return; }
     if (gradient_active() && gradient_key(key)) { uapp_redraw(a); return; }
-    if (uui_menubar_key(&g_ctx, key, &code)) {
-        if (code > 0) command(code);
-        uapp_redraw(a);
-        return;
-    }
     if (g_focus.current < 0 && select_key(key, mods)) { uapp_redraw(a); return; }
-    // CTRL+I IS TAB'S CODE: only the Ctrl held tells them apart.
-    if (key == 0x09 && ctrl) { command(CMD_INVERT); return; }
-    switch (key) {
-    case 0x0E: command(shift ? CMD_LAYER_NEW : CMD_NEW); return;     // Ctrl+N, Ctrl+Shift+N
-    case 0x0F: command(CMD_OPEN); return;                            // Ctrl+O
-    case 0x13: command(shift ? CMD_SAVE_AS : CMD_SAVE); return;      // Ctrl+S
-    case 0x12: command(shift ? CMD_CANVAS : CMD_RESIZE); return;     // Ctrl+R
-    case 0x1A: command(CMD_UNDO); return;                            // Ctrl+Z
-    case 0x19: command(CMD_REDO); return;                            // Ctrl+Y
-    // THE CLIPBOARD'S AND THE SELECTION'S KEYS are a focused field's own
-    // (the hex value's Ctrl+A, Ctrl+C), never the picture's as well.
-    case 0x03: if (g_focus.current < 0) command(CMD_COPY); return;                            // Ctrl+C
-    case 0x18: if (g_focus.current < 0) command(shift ? CMD_CROP : CMD_CUT); return;          // Ctrl+X
-    case 0x01: if (g_focus.current < 0) command(CMD_SELECT_ALL); return;                      // Ctrl+A
-    case 0x16: if (g_focus.current < 0) command(shift ? CMD_PASTE_LAYER : CMD_PASTE); return; // Ctrl+V
-    case 0x05: command(CMD_LAYER_MERGE); return;                     // Ctrl+E, Photoshop's
-    case 0x04: if (shift) command(CMD_LAYER_DUP); else if (g_focus.current < 0) command(CMD_DESELECT); return;
-    case 0x06: if (shift) { command(CMD_LAYER_FLATTEN); return; } break;   // Ctrl+Shift+F
-    default: break;
-    }
-    if (ctrl) {
-        if (key == '+' || key == '=') command(CMD_ZOOM_IN);
-        else if (key == '-') command(CMD_ZOOM_OUT);
-        else if (key == '0') command(CMD_ZOOM_ACTUAL);
+    // CLAIMED BY wants_key AND DECLINED: Ctrl+Z with no typing left to undo
+    // undoes the picture, as it did before the box opened.
+    if (key == 0x1A || key == 0x19) {
+        int c = key == 0x1A ? CMD_UNDO : CMD_REDO;
+        if (!(item_flags(c) & UUI_MI_DISABLED)) command(c);
         return;
     }
+    // Ctrl++ needs Shift for its + on most layouts, which an accel matches
+    // exactly; Ctrl+= is the same key unshifted.
+    if ((mods & KEY_MOD_CTRL) && (key == '+' || key == '=')) {
+        if (!(item_flags(CMD_ZOOM_IN) & UUI_MI_DISABLED)) command(CMD_ZOOM_IN);
+        return;
+    }
+    if (mods & (KEY_MOD_CTRL | KEY_MOD_ALT)) return;
     // ENTER IN THE TEXT BAR'S SIZE takes the size and gives the keys back
     // to the box.
     if (text_active() && g_focus.current == g_ring_font + 1 && (key == '\r' || key == '\n')) {
@@ -1775,20 +1690,10 @@ static void on_key(struct uapp *a, int key, unsigned mods) {
         uapp_redraw(a);
         return;
     }
-    // LETTERS ARE TOOLS -- unless a field has them (the hex value, the
-    // text bar's size) or a text box is open, which takes them all.
+    // A TOOL'S LETTER is its Tools row's accel=; the brush's size has no
+    // row. Not while a field has the keys.
     if (g_focus.current >= 0) return;
     switch (key) {
-    case 'p': set_tool(TOOL_PENCIL); break;
-    case 'b': set_tool(TOOL_BRUSH); break;
-    case 'e': set_tool(TOOL_ERASER); break;
-    case 'f': set_tool(TOOL_FILL); break;
-    case 'i': set_tool(TOOL_PICK); break;
-    case 't': set_tool(TOOL_TEXT); break;
-    case 's': set_tool(TOOL_SHAPES); break;
-    case 'm': set_tool(TOOL_SELECT); break;
-    case 'g': set_tool(TOOL_GRADIENT); break;
-    case 'x': command(CMD_SWAP); break;
     case '[': step_brush(-1); break;
     case ']': step_brush(1); break;
     default: return;
@@ -1828,14 +1733,16 @@ int main(int argc, char **argv) {
     g_widgets[W_FONTPICK].name = "fontpick";
     uui_togglebar_init(&g_textfill, textfill_items, 1);
     g_textbar_card = (struct uui_custom){ .draw = draw_textbar_card };
-    uui_menubar_init(&g_menu, menu_bar, (int)(sizeof menu_bar / sizeof menu_bar[0]));
-    uui_onebar_load(&g_menu, "paint");
-    g_menu.item_flags = item_flags;
+    // Never freed: the menu rows live in the builder.
+    struct uui_builder *ui = uui_builder_load("paint", NAMES, (int)(sizeof NAMES / sizeof NAMES[0]));
+    int bar_count;
+    const struct uui_menu_item *bar_rows = uui_builder_menu(ui, "bar", &bar_count);
+    g_ctx_rows = uui_builder_menu(ui, "ctx", &g_ctx_count);
+    if (uui_builder_error(ui)) return uui_builder_run_error(ui);
+    uui_menubar_init(&g_menu, bar_rows, bar_count);
     uui_toolbar_init(&g_bar, bar_items, (int)(sizeof bar_items / sizeof bar_items[0]));
-    g_bar.item_flags = item_flags;
     g_bar.overflow = 1;
     uui_toolbar_init(&g_rail, rail_items, (int)(sizeof rail_items / sizeof rail_items[0]));
-    g_rail.item_flags = item_flags;
     g_rail.vertical = 1;
     g_rail.accent_latch = 1;
     uui_colourpick_init(&g_pick, ID_PICK, g_colour[0] & 0xFFFFFF);
@@ -1861,8 +1768,6 @@ int main(int argc, char **argv) {
     // strip edge under it.
     g_selact.bg = UUI_ROLE(field_bg);
     g_selact.edgeless = 1;
-    uui_menubar_init(&g_ctx, 0, 0);   // no bar of its own: open_at() supplies the rows
-    g_ctx.item_flags = item_flags;
     uui_togglebar_init(&g_shgal, shgal_items, SHAPE_COUNT);
     uui_togglebar_init(&g_shaa, shaa_items, 1);
     uui_dropdown_init(&g_shout, 0, 0, 0, 0, SHOUT, 3);
@@ -1874,7 +1779,6 @@ int main(int argc, char **argv) {
     uui_tabs_init(&g_ptabs, g_ptab_list, 2, 0);
     g_ptabs.ground = UTHEME_PANEL_BG;
     uui_toolbar_init(&g_lbar, lbar_items, (int)(sizeof lbar_items / sizeof lbar_items[0]));
-    g_lbar.item_flags = item_flags;
     g_lbar.overflow = 1;   // a narrow panel: what does not fit goes under a More button
     uui_layerlist_init(&g_layerlist);
     uui_scale_init(&g_lopacity, 0, 100, 100);
@@ -1921,6 +1825,9 @@ int main(int argc, char **argv) {
         .on_open      = on_open,
         .on_draw      = on_draw,
         .on_widget    = on_widget,
+        .on_command   = on_command,
+        .item_flags   = item_flags,
+        .wants_key    = wants_key,
         .on_key       = on_key,
         .on_press     = on_press,
         .on_motion    = on_motion,

@@ -222,6 +222,11 @@ int key_parse(const char *s, char *rest, int *out_code, uint8_t *out_mods, int *
             mods |= KEY_MOD_SUPER;
         else return 0; // an unrecognised word is a typo, not a modifier
     }
+    // AS A KEYBOARD SENDS IT: a control code only Ctrl makes (Ctrl+S is
+    // 0x13) arrives with Ctrl held, which an accel= matches exactly
+    // (api/keycombo.h). Backspace, Tab, Enter and Esc are keys of their own.
+    if (code >= 0x01 && code <= 0x1A && code != 0x08 && code != 0x09 && code != 0x0A && code != 0x0D)
+        mods |= KEY_MOD_CTRL;
     *out_code = code;
     *out_mods = mods;
     *out_down = down;

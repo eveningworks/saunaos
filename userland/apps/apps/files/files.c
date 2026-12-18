@@ -30,6 +30,7 @@
 // finding a part of it is quick. `userland/apps/system/toywm/` is arranged the same
 // way and for the same reason.
 #include "apps/apps/files/fm_internal.h"
+#include "ui/uui_ctxmenu.h"   // the right-click menu's source, uapp_popup_menu()
 #include <string.h>
 #include <stdio.h>
 #include <stdarg.h>
@@ -1958,7 +1959,7 @@ static void on_press(struct uapp *a, int x, int y, unsigned buttons) {
 
     if (!(buttons & 0x2) || question_up()) return;
     if (uui_menubar_is_open(&g_ctx)) {
-        uui_menubar_close(&g_ctx);  // a second right-click dismisses
+        uui_menubar_close(&g_ctx);  // a right-click dismisses a bar button's drop-down
         uapp_redraw(a);
         return;
     }
@@ -1989,6 +1990,14 @@ static void on_press(struct uapp *a, int x, int y, unsigned buttons) {
     uapp_redraw(a);
 }
 
+// THE RIGHT-CLICK MENU IS THE TOOLKIT'S (uapp_popup_menu()), its rows
+// g_ctx_built; g_ctx stays the bar buttons' drop-downs.
+static unsigned ctx_flags(void *w, int code) { (void)w; return menu_item_flags(code); }
+static int ctx_run(void *w, int code) {
+    if (!question_up()) do_command(w, code);
+    return 0;   // the command redraws what it changed; no widget is told
+}
+
 static void on_release(struct uapp *a, int x, int y, unsigned buttons) {
     (void)x; (void)y; (void)buttons;
     if (!g_ctx_armed) return;
@@ -2009,7 +2018,8 @@ static void on_release(struct uapp *a, int x, int y, unsigned buttons) {
     }
     g_ctx_on_tree = 0;
     if (!g_ctx_rows) { uapp_redraw(a); return; }
-    uui_menubar_open_at(&g_ctx, g_ctx_built, g_ctx_rows, g_ctx_x, g_ctx_y);
+    struct uui_ctxmenu_src src = { a, g_ctx_built, g_ctx_rows, ctx_flags, ctx_run };
+    uapp_popup_menu(&src, 0, g_ctx_x, g_ctx_y);
     uapp_redraw(a);
 }
 

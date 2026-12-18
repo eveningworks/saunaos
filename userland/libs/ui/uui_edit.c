@@ -287,6 +287,17 @@ static int clamp(int v, int lo, int hi) {
     return v < lo ? lo : (v > hi ? hi : v);
 }
 
+int uui_edit_overrides(int key, unsigned mods) {
+    if (mods & KEY_MOD_ALT) return 0;
+    switch (key) {
+    case 0x01: case 0x03: case 0x16: case 0x18: case 0x19: case 0x1A:   // Ctrl+A C V X Y Z
+        return 1;
+    case KEY_INSERT: return (mods & (KEY_MOD_CTRL | KEY_MOD_SHIFT)) != 0;
+    case KEY_DELETE: return !(mods & KEY_MOD_CTRL);
+    default: return 0;
+    }
+}
+
 int uui_edit_key(struct uui_edit *e, const struct uui_edit_ops *ops, void *text,
                   int key, unsigned mods) {
     // Shift arrives as its own key code, not as a bit -- see below. Ctrl

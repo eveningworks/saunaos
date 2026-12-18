@@ -9,6 +9,7 @@
 #include "base/human.h"
 #include "base/ugrow.h"
 #include "ui/uui_toast.h"
+#include "ui/uui_ctxmenu.h"
 #include "ui/uui_anim.h"
 #include "ui/uui_primitives.h"
 #include "media/icon_cache.h"
@@ -27,6 +28,12 @@
 // The search strip under the bar: 0 while there is no query; a second
 // line for the filter chips when they do not fit beside the switch
 // (layout_all() decides, on_draw() paints what it decided).
+// THE OPEN MENU: a bar button's drop-down (g_ctx), or the right-click one,
+// which is the toolkit's (uapp_popup_menu()).
+static const struct uui_menubar *open_menu(void) {
+    return uui_ctxmenu_is_open() ? uui_ctxmenu_menu() : &g_ctx;
+}
+
 static int strip_line_h(void) { return ugfx_char_h() + 16; }
 static int g_strip_lines = 1;
 static int strip_h(void) { return search_strip_shown() ? strip_line_h() * g_strip_lines : 0; }
@@ -459,8 +466,8 @@ void log_layout(void) {
     // as the pointer crosses an open menu. Without it a hover test's
     // frames are identical, the dedup drops them, and "nothing arrived"
     // reads as a wedge.
-    uapp_logf_layout("files: layout menuhot %d %d\n", g_ctx.depth,
-          g_ctx.depth > 0 ? g_ctx.level[0].hot : -1);
+    const struct uui_menubar *om = open_menu();
+    uapp_logf_layout("files: layout menuhot %d %d\n", om->depth, om->depth > 0 ? om->level[0].hot : -1);
     // The details pane, and the facts it shows: its own report, since
     // nothing else on screen says which file it is describing.
     uapp_logf_layout("files: layout dpane %d %s\n", g_dpane,
@@ -583,8 +590,8 @@ void log_layout(void) {
     // ...and its row count as ONE line: the popup's own per-row lines
     // are what overflow the layout block, and a count is the fact a
     // test wants ("Edit in Notepad is there, or is not").
-    uapp_logf_layout("files: layout ctx %d %d\n", uui_menubar_is_open(&g_ctx),
-                      uui_menubar_is_open(&g_ctx) ? g_ctx_rows : 0);
+    uapp_logf_layout("files: layout ctx %d %d\n", uui_menubar_is_open(open_menu()),
+                      uui_menubar_is_open(open_menu()) ? g_ctx_rows : 0);
     // Whether the conflict dialog is UP. A test that sleeps and then
     // types is a test whose keys go to the listing when the dialog is
     // half a second late -- and Enter on a listing descends.
@@ -603,7 +610,7 @@ void log_layout(void) {
     // LAST UNCONDITIONAL LINE: the tests read a report as whole once it arrives.
     uapp_logf_layout("files: layout dialog %d %d\n",
                       uui_dialog_is_open(&g_dialog), g_dialog.hot);
-    if (uui_menubar_popup_rect(&g_ctx, 0, &x, &y, &w, &h))
+    if (uui_menubar_popup_rect(open_menu(), 0, &x, &y, &w, &h))
         uapp_logf_layout("files: layout ctxbox %d %d %d %d\n", x, y, w, h);
 }
 
@@ -667,7 +674,7 @@ void on_draw_over(struct uapp *a, struct uapp_draw *d) {
     (void)a;
     // Only the undo toast, and NOT while a menu or a dialog is up:
     // anything drawn here sits on top of the router's overlays.
-    if (!g_toast.shown || uui_menubar_is_open(&g_ctx) || uui_dialog_is_open(&g_dialog)) return;
+    if (!g_toast.shown || uui_menubar_is_open(open_menu()) || uui_dialog_is_open(&g_dialog)) return;
     int bx, by, bw, bh;
     toast_box(&bx, &by, &bw, &bh);
     uui_toast_draw(d->surface, &g_toast, bx, by, bw, bh, uui_anim_now_ns());

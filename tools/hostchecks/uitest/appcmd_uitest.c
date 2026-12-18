@@ -76,6 +76,29 @@ static void on_command(struct uapp *a, int code) {
     ulogf("appcmd: command %d\n", code);
 }
 
+// The app's right-click menu: a greyed row, then one that acts.
+static const struct uui_menu_item CTX_M[] = {
+    UUI_MENU("Gone", CMD_GONE, "Ctrl+G"),
+    UUI_MENU("Next", CMD_NEXT, "F8"),
+};
+static int g_ctx_armed;
+static void on_press(struct uapp *a, int x, int y, unsigned buttons) {
+    (void)a; (void)x; (void)y;
+    g_ctx_armed = (buttons & 0x2) != 0;
+}
+static void on_release(struct uapp *a, int x, int y, unsigned buttons) {
+    (void)buttons;
+    if (g_ctx_armed) uapp_context_menu(a, CTX_M, 2, x, y);
+    g_ctx_armed = 0;
+}
+
+// The app's content claims F8 while this is set (Qt's ShortcutOverride).
+static int g_claim_f8;
+static int wants_key(struct uapp *a, int key, unsigned mods) {
+    (void)a; (void)mods;
+    return g_claim_f8 && key == KEY_F8;
+}
+
 static void on_key(struct uapp *a, int key, unsigned mods) {
     (void)a;
     ulogf("appcmd: key %d mods %u\n", key, mods);
@@ -113,6 +136,7 @@ int uitest_app_main(int argc, char **argv) {
         .title = "Commands", .app_id = "appcmd", .cells_w = 60, .cells_h = 20,
         .layout = &g_root, .widgets = g_items, .widget_count = 5, .focus = &g_focus,
         .on_command = on_command, .item_flags = item_flags, .on_key = on_key, .on_close = on_close,
+        .wants_key = wants_key, .on_press = on_press, .on_release = on_release,
         .about = "Tests the commands",
     };
     return uapp_run(&desc);
@@ -291,6 +315,30 @@ int main(void) {
                      key_command(0x03, KEY_MOD_CTRL), -1);
     uitest_check_int("...and Delete edits the field, not Edit > Delete", key_command(KEY_DELETE, 0), -1);
     uitest_check_int("a key the field declines still reaches the table (F8)", key_command(KEY_F8, 0), CMD_NEXT);
+
+    // --- wants_key: the app's own content first ---------------------------------
+    g_claim_f8 = 1;
+    m = uitest_log_mark();
+    uitest_app_key(KEY_F8, 0);
+    utest_check(command_since(m) < 0 && key_heard_since(m),
+                "a key wants_key claims skips the table and reaches on_key (F8, Edit > Next's)");
+    g_claim_f8 = 0;
+    uitest_check_int("...and unclaimed, the same key fires its row again", key_command(KEY_F8, 0), CMD_NEXT);
+
+    // --- uapp_context_menu: the app's right-click menu --------------------------------
+    utest_check(uitest_app_widget("field", &x, &y, &w, &h), "the field has a rect");
+    int cx = w / 2, cy = y + h + 30;   // below every widget: the app's own content
+    uitest_app_rclick_at(cx, cy);
+    utest_check(uapp_context_menu_is_open(), "a right-click's release opens the app's menu there");
+    m = uitest_log_mark();
+    uitest_app_key(KEY_ARROW_DOWN, 0);
+    uitest_app_key('\n', 0);
+    uitest_check_int("its pick, by the keys, reaches on_command (the greyed row skipped)", command_since(m), CMD_NEXT);
+    utest_check(!uapp_context_menu_is_open(), "...and the menu is gone after it");
+    uitest_app_rclick_at(cx, cy);
+    m = uitest_log_mark();
+    uitest_app_key(0x1B, 0);
+    utest_check(!uapp_context_menu_is_open() && command_since(m) < 0, "Esc closes it and commits nothing");
 
     // --- the standard commands uapp carries out ------------------------------------
     m = uitest_log_mark();

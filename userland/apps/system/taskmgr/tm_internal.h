@@ -141,15 +141,11 @@ struct tm_page {
 #define TM_ID_PROCS    100
 #define TM_ID_PERF     200
 #define TM_ID_SVC      300
-#define TM_ID_CTX      400   // the one context menu, shared
 
 // The shell's, for a page: show another page, move the keyboard focus.
 void tm_show_page(struct uapp *a, int index);
 void tm_focus(void *widget);
 void tm_relayout(void);            // lay the window out again, now
-int  tm_focus_park(void);          // no focus stop while a menu is open; returns the old one
-void tm_focus_restore(int index);
-extern struct uui_menubar g_ctx;   // the one context menu, the shell's
 
 void tm_procs_init(struct tm_page *p);
 void tm_procs_size(void);   // pins the details pane; from the shell's size hook

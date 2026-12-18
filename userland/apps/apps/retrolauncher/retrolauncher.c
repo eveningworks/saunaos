@@ -149,7 +149,7 @@ enum { CMD_RUN = 1, CMD_PROPS, CMD_ADD, CMD_REMOVE, CMD_REFRESH, CMD_OPTIONS, CM
        CMD_CAT0 = 2000 /* + a category's index (cats.c): the Category menu */,
        CMD_MOVE0 = 1 << 24 /* + a category's index: the Move to menu */ };
 enum { ID_MENU = 1, ID_TOOLBAR, ID_SIDEBAR, ID_GRID, ID_STATUS, ID_SCALE, ID_VERSION, ID_FRAME,
-       ID_TRACE, ID_RUN, ID_CALLS, ID_METHOD, ID_FONTS, ID_OPT_FONTCARD, ID_DRIVEC, ID_CTX,
+       ID_TRACE, ID_RUN, ID_CALLS, ID_METHOD, ID_FONTS, ID_OPT_FONTCARD, ID_DRIVEC,
        ID_DRV_ADD, ID_DRV_CHANGE, ID_DRV_REMOVE, ID_TABLE, ID_SEARCH,
        ID_FOL_ADD, ID_FOL_CHANGE, ID_FOL_RENAME, ID_FOL_REMOVE, ID_FOL_UP, ID_FOL_DOWN, ID_SOUNDS, ID_SOUND, ID_HELP, ID_COLORS,
        ID_WINBAR, ID_MISSING, ID_RUN_MORE, ID_RUNMENU, ID_INI, ID_DRV_TABLE, ID_DRV_TYPE, ID_DRV_LABEL,
@@ -157,7 +157,6 @@ enum { ID_MENU = 1, ID_TOOLBAR, ID_SIDEBAR, ID_GRID, ID_STATUS, ID_SCALE, ID_VER
        ID_HELPTIP, ID_OPT_FX /* + UUI_CRTPICK_IDS */ };
 
 static struct uui_menubar g_menu;
-static struct uui_menubar g_ctx;             // a folder's right-click menu
 static struct uui_menubar g_runmenu;         // the split Run button's other ways to run
 
 // --- Windows itself on drive C: ----------------------------------------------------
@@ -3676,7 +3675,6 @@ static struct uui_item g_widgets[] = {
     { .ops = &uui_button_ops,    .widget = &g_ini,   .id = ID_INI,     .name = "ini" },
     { .ops = &uui_button_ops,    .widget = &g_addfile, .id = ID_ADDFILE, .name = "add-file", .hidden = 1 },
     { .ops = &uui_statusbar_ops, .widget = &g_sb,    .id = ID_STATUS,  .name = "status" },
-    { .ops = &uui_menubar_ops,   .widget = &g_ctx,   .id = ID_CTX,     .name = "ctxmenu" },
     { .ops = &uui_menubar_ops,   .widget = &g_runmenu, .id = ID_RUNMENU, .name = "runmenu" },
     { .ops = &uui_textbox_ops,   .widget = &g_search, .id = ID_SEARCH, .name = "search" },
     { .ops = &uui_infobar_ops,   .widget = &g_winbar, .id = ID_WINBAR, .hidden = 1, .name = "winbar" },
@@ -3795,6 +3793,10 @@ static void status(void) {
 
 static void on_draw(struct uapp *a, struct uapp_draw *d) {
     struct ugfx_surface *s = d->surface;
+    // THE RIGHT-CLICKED FOLDER IS FORGOTTEN once its menu has gone without a
+    // pick (a pick's command() forgets it itself): later commands act on the
+    // selection again.
+    if (g_ctx_folder >= 0 && !uui_ctxmenu_is_open()) g_ctx_folder = -1;
     status();
     // Laid out on both sides of the panel: before, so a resized window's
     // panel is drawn where it now is, not the last frame's place; after,
@@ -3903,10 +3905,6 @@ static void on_widget(struct uapp *a, int id, int reason) {
     case ID_DRIVEC: drive_c_chosen(); break;
     case ID_CD: cd_chosen(0); break;
     case ID_CD_LETTER: cd_chosen(1); break;
-    case ID_CTX:
-        if ((code = uui_menubar_take_code(&g_ctx)) > 0) command(a, code);
-        else if (!uui_menubar_is_open(&g_ctx)) g_ctx_folder = -1;
-        break;
     case ID_RUNMENU:
         if ((code = uui_menubar_take_code(&g_runmenu)) > 0) command(a, code);
         break;
@@ -4048,28 +4046,48 @@ static void on_focus(struct uapp *a, int focused) {
 }
 
 // A right-click on a folder in the sidebar: its menu, for that folder -- or a category's own: New
-// sub-category..., Rename... (everything in and under it follows), Move to.
+// sub-category..., Rename... (everything in and under it follows), Move to. ARMED on the press and
+// opened on the release (uui_menubar_open_at()'s rule); the menu is the toolkit's
+// (uapp_popup_menu()), its rows and state this app's.
+static int g_ctx_armed = -1, g_ctx_arm_sys, g_ctx_x, g_ctx_y;   // the folder, while armed
+
+static unsigned ctx_flags(void *w, int code) { (void)w; return item_flags(code); }
+static int ctx_run(void *w, int code) {
+    command(w, code);
+    return 0;   // no widget changed: nobody is told
+}
+
 static void on_press(struct uapp *a, int x, int y, unsigned buttons) {
     // A double click on a row of the table runs it (the grid reports its own).
     if ((buttons & 0x1) && g_details && uui_table_double_click(&g_table, x, y) >= 0) {
         command(a, CMD_RUN);
         uapp_redraw(a);
     }
+    g_ctx_armed = -1;
     if (!(buttons & 0x2)) return;
-    if (uui_menubar_is_open(&g_ctx)) {
-        uui_menubar_close(&g_ctx);
-        g_ctx_folder = -1;
-        uapp_redraw(a);
-        return;
-    }
     int row = uui_tree_hit(&g_side, x, y);
     if (row < 0 || row >= g_side.count || g_rows[row].kind == UUI_TREE_HEADER) return;
     int f = id_base(g_rows[row].id);
     if ((f < 0 || f >= g_nfolders) && !is_cat_id(f)) return;   // All, or a CD-ROM drive: no folder of the list
+    g_ctx_armed = f;
+    g_ctx_arm_sys = id_sys(g_rows[row].id);
+    g_ctx_x = x;
+    g_ctx_y = y;
+}
+
+static void on_release(struct uapp *a, int x, int y, unsigned buttons) {
+    (void)x; (void)y; (void)buttons;
+    int f = g_ctx_armed;
+    g_ctx_armed = -1;
+    if (f == -1) return;
     g_ctx_folder = f;
-    g_ctx_sys = id_sys(g_rows[row].id);
-    if (is_cat_id(f)) uui_menubar_open_at(&g_ctx, cat_ctx_items, (int)(sizeof cat_ctx_items / sizeof cat_ctx_items[0]), x, y);
-    else uui_menubar_open_at(&g_ctx, folder_items + FOLDER_CTX_FIRST, FOLDER_CTX_COUNT, x, y);
+    g_ctx_sys = g_ctx_arm_sys;
+    struct uui_ctxmenu_src src = { a, folder_items + FOLDER_CTX_FIRST, FOLDER_CTX_COUNT, ctx_flags, ctx_run };
+    if (is_cat_id(f)) {
+        src.items = cat_ctx_items;
+        src.count = (int)(sizeof cat_ctx_items / sizeof cat_ctx_items[0]);
+    }
+    uapp_popup_menu(&src, 0, g_ctx_x, g_ctx_y);
     uapp_redraw(a);
 }
 
@@ -4304,8 +4322,6 @@ int main(int argc, char **argv) {
     if (!options_load()) return uui_builder_run_error(g_ui);
     uui_menubar_init(&g_menu, menu_bar, (int)(sizeof menu_bar / sizeof menu_bar[0]));
     g_menu.item_flags = item_flags;
-    uui_menubar_init(&g_ctx, 0, 0);
-    g_ctx.item_flags = item_flags;
     uui_menubar_init(&g_runmenu, 0, 0);
     g_runmenu.item_flags = item_flags;
     uui_toolbar_init(&g_tb, tb_items, (int)(sizeof tb_items / sizeof tb_items[0]));
@@ -4396,6 +4412,7 @@ int main(int argc, char **argv) {
         .on_user      = on_user,
         .on_open      = on_open,
         .on_press     = on_press,
+        .on_release   = on_release,
         .on_focus     = on_focus,
         .on_draw      = on_draw,
         .on_widget    = on_widget,

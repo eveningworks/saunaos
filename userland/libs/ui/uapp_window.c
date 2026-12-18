@@ -325,8 +325,11 @@ static void app_tell(struct uapp_top *t, int id, int reason, int committed) {
 }
 static void app_key(struct uapp_top *t, int key, unsigned mods) {
     struct uapp *a = uapp_of(t);
-    // The accelerators, for a key no focused widget used (ui/uapp.h).
-    if (!t->key_taken && uapp_cmd_key(a, key, mods)) return;
+    // The accelerators, for a key no focused widget used and the app's own
+    // content did not claim (ui/uapp.h).
+    if (!t->key_taken && !(a->desc->wants_key && a->desc->wants_key(a, key, mods)) &&
+        uapp_cmd_key(a, key, mods))
+        return;
     if (a->desc->on_key) a->desc->on_key(a, key, mods);
 }
 static void win_tell(struct uapp_top *t, int id, int reason, int committed) {
@@ -417,6 +420,10 @@ static int edit_at(struct uapp_top *t, int x, int y, struct uui_edit_target *tg)
 // Returns 1 when taken, and then the app's on_press/on_release do not
 // hear it -- QLineEdit accepts its contextMenuEvent the same way, so a
 // window's own right-click menu does not open on top of this one.
+// The window whose press or release -- either button's -- is being handled:
+// where uapp_popup_menu() opens a button's drop-down or an app's
+// right-click menu.
+static struct uapp_top *g_clicked;
 static struct uapp_top *g_armed;
 static struct uui_edit_target g_armed_tg;
 static int g_armed_id;
@@ -426,6 +433,7 @@ static int g_armed_ctx;
 static struct uui_ctxmenu_src g_armed_src;
 
 int top_secondary(struct uapp_top *t, int x, int y, int up) {
+    g_clicked = t;   // a right-click's release opens the app's menu here too
     if (!up) {
         g_armed = 0;
         g_armed_ctx = 0;
@@ -542,13 +550,28 @@ void top_key(struct uapp_top *t, const struct win_event *ev) {
 // keyboard focus follows the click -- but not for a press on a popup,
 // which is its owner's: moving focus there closed a dropdown under the
 // press choosing its row.
-// The window whose press or release is being handled: where a button's
-// drop-down opens (uapp_popup_menu()).
-static struct uapp_top *g_clicked;
 
 void uapp_popup_menu(const struct uui_ctxmenu_src *src, int target_id, int x, int y) {
     if (g_clicked) ctx_open(g_clicked, src, target_id, x, y);
 }
+
+// uapp_context_menu(): the app is the "widget", and its pick is a command.
+static unsigned command_flags(void *w, int code) {
+    const struct uapp *a = w;
+    return a->desc->item_flags ? a->desc->item_flags(code) : 0;
+}
+static int command_run(void *w, int code) {
+    uapp_cmd_commit(w, code);
+    return 0;   // no widget changed: nobody is told
+}
+
+void uapp_context_menu(struct uapp *a, const struct uui_menu_item *items, int n, int x, int y) {
+    if (!a || !items || n <= 0) return;
+    struct uui_ctxmenu_src src = { a, items, n, command_flags, command_run };
+    ctx_open(&a->top, &src, 0, x, y);
+}
+
+int uapp_context_menu_is_open(void) { return uui_ctxmenu_is_open(); }
 
 void top_press(struct uapp_top *t, int x, int y, unsigned kmods) {
     g_clicked = t;

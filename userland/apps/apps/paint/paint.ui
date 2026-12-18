@@ -1,0 +1,99 @@
+// Paint's menus: the bar, and #ctx on the Select tool's right-click
+// (Windows 11 Paint's). Read when Paint starts -- edit this on the disk
+// (/usr/share/ui/paint.ui) and reopen it; the language is
+// docs/design/ui-files-design.md. An accel= is the key itself, a std=
+// row the toolkit's standard command (ui/uui_stdcmd.h). Which rows are
+// ticked or greyed is the program's.
+
+menu #bar {
+    menu "File" {
+        item "New" command=new accel="Ctrl+N" icon=tb-new role=create
+        item std=open
+        separator
+        item std=save
+        item std=save_as
+        separator
+        item std=quit
+    }
+    menu "Edit" {
+        item std=undo
+        item std=redo
+        separator
+        item "Cut" command=cut accel="Ctrl+X" icon=tb-cut
+        item "Copy" command=copy accel="Ctrl+C" icon=tb-copy
+        item "Paste" command=paste accel="Ctrl+V" icon=tb-paste
+        item "Paste into new layer" command=paste_layer accel="Ctrl+Shift+V"
+        item "Paste from file..." command=paste_file
+        separator
+        item "Select all" command=select_all accel="Ctrl+A"
+        item "Deselect" command=deselect accel="Ctrl+D"
+        item "Invert selection" command=invert accel="Ctrl+I"
+        item "Delete selection" command=sel_delete accel="Del" icon=tb-delete role=danger
+    }
+    menu "View" {
+        item "Zoom in" command=zoom_in accel="Ctrl++" icon=tb-zoom-in role=view
+        item "Zoom out" command=zoom_out accel="Ctrl+-" icon=tb-zoom-out role=view
+        item "Actual size" command=zoom_actual accel="Ctrl+0" icon=tb-actual role=view
+        item "Fit to window" command=zoom_fit icon=tb-fit role=view
+        separator
+        item "Side panel" command=panel
+    }
+    menu "Image" {
+        item "Resize..." command=resize accel="Ctrl+R"
+        item "Canvas size..." command=canvas accel="Ctrl+Shift+R"
+        item "Crop to selection" command=crop accel="Ctrl+Shift+X" icon=tb-crop
+        separator
+        item "Rotate right" command=rot_right icon=tb-rotate-right
+        item "Rotate left" command=rot_left icon=tb-rotate-left
+        item "Rotate 180°" command=rot_180
+        separator
+        item "Flip horizontally" command=flip_h
+        item "Flip vertically" command=flip_v
+    }
+    menu "Layers" {
+        item "New layer" command=layer_new accel="Ctrl+Shift+N" icon=tb-plus role=create
+        item "Duplicate layer" command=layer_dup accel="Ctrl+Shift+D" icon=tb-copy
+        item "Delete layer" command=layer_del icon=tb-delete role=danger
+        separator
+        item "Merge down" command=layer_merge accel="Ctrl+E" icon=tb-merge-down
+        item "Flatten" command=layer_flatten accel="Ctrl+Shift+F"
+        separator
+        item "Move layer up" command=layer_up icon=tb-up
+        item "Move layer down" command=layer_down icon=tb-down
+        separator
+        item "Rename layer..." command=layer_rename icon=tb-rename role=edit
+        item "Hide layer" command=layer_hide
+    }
+    // A tool's letter is its key, Photoshop's and Paint.NET's: an open text
+    // box or a focused field types it instead (Paint's wants_key).
+    menu "Tools" {
+        item "Pencil" command=pencil accel="P" icon=tb-pencil
+        item "Brush" command=brush accel="B" icon=tb-brush
+        item "Eraser" command=eraser accel="E" icon=tb-eraser
+        item "Fill" command=fill accel="F" icon=tb-fill
+        item "Colour picker" command=picker accel="I" icon=tb-picker
+        item "Text" command=text accel="T" icon=tb-text
+        item "Shapes" command=shapes accel="S" icon=tb-shapes
+        item "Select" command=select accel="M" icon=tb-select
+        item "Gradient" command=gradient accel="G" icon=tb-gradient
+    }
+    menu "Colours" {
+        item "Swap the two colours" command=swap accel="X"
+    }
+    menu "Help" {
+        item std=keys
+        item std=about
+    }
+}
+
+menu #ctx {
+    item "Cut" command=cut accel="Ctrl+X" icon=tb-cut
+    item "Copy" command=copy accel="Ctrl+C" icon=tb-copy
+    item "Paste" command=paste accel="Ctrl+V" icon=tb-paste
+    item "Delete" command=sel_delete accel="Del" icon=tb-delete role=danger
+    separator
+    item "Crop to selection" command=crop accel="Ctrl+Shift+X" icon=tb-crop
+    item "Invert selection" command=invert accel="Ctrl+I"
+    item "Select all" command=select_all accel="Ctrl+A"
+    item "Deselect" command=deselect accel="Ctrl+D"
+}

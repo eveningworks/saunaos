@@ -163,6 +163,13 @@ int uui_edit_redo(struct uui_edit *e, const struct uui_edit_ops *ops, void *text
 int uui_edit_key(struct uui_edit *e, const struct uui_edit_ops *ops, void *text,
                   int key, unsigned mods);
 
+// THE KEYS A FIELD CLAIMS OVER THE APP'S SHORTCUTS -- what QLineEdit
+// answers ShortcutOverride for: the clipboard (Ctrl+C/X/V and the CUA
+// trio), Ctrl+A, Ctrl+Z/Y and Delete. For uapp_desc.wants_key in an app
+// whose field uapp cannot see as a focused widget; a menu row binding one
+// of these would otherwise take it from the field.
+int uui_edit_overrides(int key, unsigned mods);
+
 // --- the system clipboard (media/uclip.h), in ui/uui_edit_clip.c ---------
 //
 // A file of its own so the host checks that compile this core

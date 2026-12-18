@@ -32,6 +32,8 @@ void uui_ctxmenu_open(const struct uui_ctxmenu_src *src, int target_id,
     uui_menubar_open_at(&g_menu, g_src.items, g_src.count, x, y);
 }
 
+const struct uui_menubar *uui_ctxmenu_menu(void) { return &g_menu; }
+
 int uui_ctxmenu_is_open(void) { return g_inited && uui_menubar_is_open(&g_menu); }
 
 void uui_ctxmenu_close(void) { if (g_inited) uui_menubar_close(&g_menu); }

@@ -58,9 +58,12 @@ void np_prefs_open(struct uapp *a, const struct np_conf *c,
                    void (*on_commit)(const struct np_conf *next),
                    void (*on_clear_recent)(void));
 int np_prefs_is_open(void);
-// Reads notepad.ui at start: 0 when it is wrong, and then
-// np_prefs_load_error() runs the window saying why (an exit status).
-int np_prefs_load(void);
-int np_prefs_load_error(void);
+// Reads notepad.ui at start with the menus' command words, `names`, which
+// hold "clear" as NP_OPT_CLEAR: the builder, its error checked by the
+// caller (uui_builder_error(), then uui_builder_run_error()).
+#define NP_OPT_CLEAR 0x100   // Options' Clear list: the window's own code, never a command
+struct uui_builder;
+struct uui_builder_name;
+struct uui_builder *np_prefs_load(const struct uui_builder_name *names, int count);
 
 #endif

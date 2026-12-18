@@ -97,6 +97,36 @@ opened it LAST, so a file Notepad opened and another app opened since
 leaves Notepad's Recent files (and its jump list); keying it on (app,
 path) would list a file twice in the File Manager's `recent:/`.
 
+**Notepad, Paint and the right-click menus BUILT 2026-12-18**
+(`uapp_desc.wants_key`, `uapp_context_menu()`; `appcmd_uitest.c`,
+`paint_test.py`). Picked: the two apps' menus moved into `.ui` files
+(`notepad.ui` beside its Options, a new `paint.ui`), so they gain `std=`
+rows -- "Save as...", "Select all", Help > Keyboard shortcuts and About;
+keys a row does not name became rows where they are commands (Notepad's
+Edit > Find previous, View > Next and Previous tab) and stayed in
+`on_key` where they are a second key (the CUA clipboard trio, Paint's
+Ctrl+= and `[` `]`). THE TRAP THAT SHAPED IT: a bound accel on a greyed
+row SWALLOWS the key, so Notepad's "Delete selection (Del)" would have
+eaten Delete with nothing selected, and Paint's tool letters ("P") would
+have been taken from its text box -- hence `wants_key`, Qt's
+ShortcutOverride: asked after the focused widget and before the table,
+1 sending the key to `on_key`; `uui_edit_overrides()` names the keys a
+field claims (QLineEdit's set). As built, beyond the plan: the name
+`uapp_popup_menu` was already a button's drop-down over a
+`uui_ctxmenu_src`, so the `on_command` shorthand is `uapp_context_menu(a,
+items, n, x, y)` on the same per-process host (`ui/uui_ctxmenu.h`), and
+an app WITHOUT `on_command` -- Files, Retro Launcher, Task Manager -- opens
+its right-click menu with `uapp_popup_menu()` and its own flags and run
+callbacks (their button ids and `CMD_*` share numbers, so `on_action`
+could not carry the pick); a right-click now records the window it is
+in, which that call opens in. Retro Launcher's folder menu moved from
+the press to the release. Notepad's Save stays enabled on an unnamed
+document (Save is Save as there, Windows' and Kate's), which the
+honoured greying made visible. `gui key` now sends a control code only
+Ctrl makes (0x13) with Ctrl held, as a keyboard does, since an accel
+matches modifiers exactly. The Terminal had no right-click menu to move
+(its `g_ctx` is two buttons' drop-downs).
+
 A plan to make a C GUI app shorter without making it weaker: every
 button, menu item, toolbar item, ≡ row and keyboard shortcut reaches the
 app as ONE call, `on_command(a, code)`, and a menu item's `accel=` becomes
@@ -325,7 +355,8 @@ Worth it only if stage 1 leaves the names table as the main chore.
 Answered 2026-12-18, after stage 1:
 
 - **Context menus**: a `uapp_popup_menu(a, items, x, y)` whose commit
-  also goes to `on_command` -- AFTER stage 1b, not in stage 1.
+  also goes to `on_command` -- AFTER stage 1b, not in stage 1. Built as
+  `uapp_context_menu()` (above).
 - **Accels in a toolbar's overflow menu**: settled by stage 1, which
   binds a toolbar item's `accel` alongside the menu rows'.
 - **Two windows of one app** (`uapp_window`): the MAIN WINDOW ONLY for

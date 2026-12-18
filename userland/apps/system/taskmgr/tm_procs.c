@@ -39,6 +39,7 @@
 #include "ui/uui_route.h"
 #include "ui/uui_layout.h"
 #include "ui/uui_table.h"
+#include "ui/uui_ctxmenu.h"   // the right-click menu's source, uapp_popup_menu()
 #include "ui/uui_button.h"
 #include "ui/uui_textbox.h"
 #include "ui/uui_segmented.h"
@@ -723,19 +724,19 @@ static unsigned ctx_flags(int code) {
 }
 
 static int g_ctx_armed, g_ctx_x, g_ctx_y;
-static int g_parked = -2;   // the focus stop parked while the menu is open; -2 = none
 
-// The menu closed (a choice, Esc, a click outside): give the focus back.
-static void menu_closed_check(void) {
-    if (g_parked != -2 && !uui_menubar_is_open(&g_ctx)) {
-        tm_focus_restore(g_parked);
-        g_parked = -2;
-    }
+// THE RIGHT-CLICK MENU IS THE TOOLKIT'S (uapp_popup_menu()): its rows and
+// state are this page's; its keys are uapp's, offered before the focus
+// ring, so the table under it keeps its focus and never sees them.
+static unsigned ctx_src_flags(void *w, int code) { (void)w; return ctx_flags(code); }
+static int ctx_run(void *w, int code) {
+    act(w, code);
+    rebuild_rows();
+    return 0;   // no widget changed: nobody is told
 }
 
 static void on_press(struct uapp *a, int x, int y, unsigned buttons) {
     if (!(buttons & 0x2)) return;
-    if (uui_menubar_is_open(&g_ctx)) { uui_menubar_close(&g_ctx); uapp_redraw(a); return; }
     int r = uui_table_hit(&g_table, x, y);
     if (r < 0) return;   // not over a row: no menu, as on the chrome
     // THE CLICK SELECTS FIRST, Explorer's and Dolphin's rule: a menu
@@ -750,10 +751,9 @@ static void on_release(struct uapp *a, int x, int y, unsigned buttons) {
     (void)x; (void)y; (void)buttons;
     if (!g_ctx_armed) return;
     g_ctx_armed = 0;
-    g_ctx.item_flags = ctx_flags;
-    uui_menubar_open_at(&g_ctx, CTX_ITEMS, (int)(sizeof CTX_ITEMS / sizeof CTX_ITEMS[0]),
-                        g_ctx_x, g_ctx_y);
-    if (g_parked == -2) g_parked = tm_focus_park();
+    struct uui_ctxmenu_src src = { a, CTX_ITEMS, (int)(sizeof CTX_ITEMS / sizeof CTX_ITEMS[0]), ctx_src_flags,
+                                   ctx_run };
+    uapp_popup_menu(&src, 0, g_ctx_x, g_ctx_y);
     uapp_redraw(a);
 }
 
@@ -775,13 +775,8 @@ static void save_columns(void) {
 
 static int on_widget(struct uapp *a, int id, int reason) {
     (void)reason;
-    menu_closed_check();
+    (void)a;
     switch (id) {
-    case TM_ID_CTX: {
-        int code = uui_menubar_take_code(&g_ctx);
-        if (code > 0) { act(a, code); rebuild_rows(); }
-        return 1;
-    }
     case ID_TABLE: {
         // The table reports hover motion too; only a FOLD changes the
         // rows, so only a fold rebuilds them (a rebuild per pointer move
@@ -833,15 +828,6 @@ static int on_action(struct uapp *a, int code) {
 
 static int on_key(struct uapp *a, int key, unsigned mods) {
     (void)a;
-    if (uui_menubar_is_open(&g_ctx)) {
-        int code = -1;
-        if (uui_menubar_key(&g_ctx, key, &code)) {
-            if (code > 0) { act(a, code); rebuild_rows(); }
-            menu_closed_check();
-            return 1;
-        }
-    }
-    menu_closed_check();
     // Ctrl+F: the filter, as in every list that has one.
     if ((mods & KEY_MOD_CTRL) && (key == 'f' || key == 'F')) { tm_focus(&g_search); return 1; }
     return 0;
@@ -849,7 +835,6 @@ static int on_key(struct uapp *a, int key, unsigned mods) {
 
 static void tick(struct uapp *a, int shown) {
     (void)a;
-    menu_closed_check();
     // The tracked process's history runs whether the page shows or not.
     // Through g_proc, NOT g_rows: the rows are rebuilt only while the
     // page shows and exclude what the filter hides.

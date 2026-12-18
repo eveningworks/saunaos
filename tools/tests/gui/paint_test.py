@@ -129,7 +129,7 @@ import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
 import port_guard  # noqa: E402
 from qmp_test import QMPSession  # noqa: E402
 from gui_debug import DebugConsole, enter_gui  # noqa: E402
-from harness import Results  # noqa: E402
+from harness import Results, poll  # noqa: E402
 
 PAINT = "/bin/wm/apps/paint"
 SAVED = "/var/tmp/paint_test.png"
@@ -1384,6 +1384,22 @@ def check_select(dbg, qmp, res, tmp):
     dbg.key(CTRL["z"], mods="ctrl")
     dbg.key(CTRL["z"], mods="ctrl")
     click("selectkind.button 0")
+    # THE RIGHT-CLICK MENU (paint.ui's #ctx, uapp_context_menu()): its
+    # Crop to selection, row 5 after Delete and a separator, reaches the
+    # same command the keys do -- the picture becomes the box.
+    drag(100, 100, 400, 300)
+    dbg.logs("paint: layout ctxmenu.item 0 5 ", clear=True)
+    dbg.rclick(*scr.at(200, 200))
+    dbg.settle()
+    row = poll(lambda: layout(dbg, "ctxmenu.item 0 5"), 4)
+    if row:
+        dbg.click(scr.cx + row[0] + row[2] // 2, scr.cy + row[1] + row[3] // 2)
+        dbg.settle()
+    st = state(dbg)
+    res.check("the Select tool's right-click menu opens, and its Crop to selection crops",
+              row is not None and st.get("w") == 300 and st.get("h") == 200, f"row {row}, {st}")
+    dbg.key(CTRL["z"], mods="ctrl")
+    dbg.settle()
     # Crop to a rectangle.
     drag(100, 100, 400, 300)
     dbg.key(CTRL["x"], mods="ctrl shift")

@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 13 | 5 |
 | [Storage](#storage) | 95 | 87 |
-| [The GUI](#the-gui) | 264 | 414 |
+| [The GUI](#the-gui) | 264 | 416 |
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 56 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 49 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **696** | **1145** |
+| **Total** | **696** | **1147** |
 <!-- END at-a-glance -->
 
 
@@ -667,13 +667,13 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 **Needs:** nothing. Picked 2026-12-18: proposals 1 and 3 of [app-commands-design.md](../design/app-commands-design.md), then standard commands, tests from `newapp` and `uui_document`; designed first, built in a later session.
 
-**Status (2026-12-18; `commands:`):** last shipped: File > Recent files -- `ui/uui_recent.h`, `std=recent` filled from the system's list with the app's own files (icon, name, folder dimmed beside, Clear list), read as a menu opens (`uui_menubar.about_to_show`); Notepad's own list gone (see `git log --grep=^commands:`). Next: nothing picked -- the three below.
+**Status (2026-12-18; `commands:`):** last shipped: Notepad and Paint on `on_command`, their menus in `.ui` files with `std=` rows; `uapp_desc.wants_key` (Qt's ShortcutOverride); `uapp_context_menu()`, and Files', Retro Launcher's and Task Manager's right-click menus on `uapp_popup_menu()`. Next: nothing picked -- the items below.
 
-- [ ] Context menus through `on_command`: a `uapp_popup_menu(a, items, x, y)` whose pick reaches `on_command`
-- [ ] Notepad and Paint onto `on_command` and `std=` rows, their key tables and menu routing gone; then the other apps
+- [ ] The other menu apps onto `on_command` -- Files, Terminal, Retro Launcher, Task Manager and the rest of `grep -l uui_menubar_take_code`
+- [ ] A right-click menu in the Terminal (Copy, Paste, Select all, Find) -- Konsole's and Windows Terminal's
 - [ ] Software's own About (a `uui_dialog` in its window) onto `std=about`
 
-*8 done -- [roadmap-done.md](roadmap-done.md#simpler-c-gui-apps)*
+*10 done -- [roadmap-done.md](roadmap-done.md#simpler-c-gui-apps)*
 
 ### Updates in Software
 

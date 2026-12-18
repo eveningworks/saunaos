@@ -41,6 +41,9 @@ struct uui_item *uui_ctxmenu_item(void);
 void uui_ctxmenu_open(const struct uui_ctxmenu_src *src, int target_id,
                       int x, int y, int bw, int bh);
 int  uui_ctxmenu_is_open(void);
+// The menu itself, to READ (its open depth, hot row, popup rect) -- what an
+// app's layout report says about the menu it opened.
+const struct uui_menubar *uui_ctxmenu_menu(void);
 void uui_ctxmenu_close(void);
 // After the router named UUI_CTXMENU_ID: runs the row a release
 // committed. 1 when the widget changed, with its id in *out_target_id.

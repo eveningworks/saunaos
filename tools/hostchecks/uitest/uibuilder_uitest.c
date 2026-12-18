@@ -1307,17 +1307,22 @@ static void options(void) {
 
 // The five shipped Options files, from where each program reads them:
 // they build, with every name and choice id the program looks up. The
-// binding is each program's own, at its start (its tables are static to it).
+// binding is each program's own, at its start (its tables are static to it)
+// -- Notepad's file holds its menus too, so its names are the menus' words.
 static void shipped_options(void) {
     static const struct {
         const char *app;
-        struct uui_builder_name names[8];
+        struct uui_builder_name names[20];
         int nnames;
         const char *widgets[8][2];
         const char *choices[3][3];   // { widget, id, id }
         const char *apps[4];
     } F[] = {
-        { "notepad", { { "clear", 1 } }, 1, { { "clear", "button" } }, { { 0 } }, { 0 } },
+        { "notepad", { { "clear", 1 }, { "new", 2 }, { "close_tab", 3 }, { "cut", 4 }, { "paste", 5 },
+                       { "find_next", 6 }, { "find_prev", 7 }, { "delete", 8 }, { "markdown", 9 },
+                       { "wordwrap", 10 }, { "goto_top", 11 }, { "goto_end", 12 }, { "statusbar", 13 },
+                       { "linenums", 14 }, { "showws", 15 }, { "next_tab", 16 }, { "prev_tab", 17 } }, 17,
+          { { "clear", "button" } }, { { 0 } }, { 0 } },
         { "files", { { 0 } }, 0, { { "scripts", "dropdown" }, { "programs", "dropdown" } },
           { { "scripts", "ask", "edit" }, { "programs", "ask", "run" } }, { 0 } },
         { "terminal", { { "scheme", 1 }, { "shell", 2 } }, 2, { { "shell", "dropdown" } }, { { 0 } }, { "scheme" } },
