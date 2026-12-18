@@ -30,4 +30,4 @@ nothing more); for each failure the failing log section quoted verbatim
 (up to ~60 lines -- the rest stays in its log path), its log path, and
 test_history's verdict. No speculation about causes unless the
 log states one.
-End with this line: — done by Claude Sonnet 5.5 (saunaos-tests)
+End with this line, naming the model you run as: — done by <model> (saunaos-tests)

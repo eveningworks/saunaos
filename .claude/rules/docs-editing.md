@@ -5,7 +5,7 @@ paths:
 
 # docs/: what each file is, and the rules for editing it
 
-Moved verbatim from the root CLAUDE.md (2026-10-23); it loads only when a matching file is read or edited.
+Loads only when a matching file is read or edited.
 
 | File | What it is |
 |---|---|

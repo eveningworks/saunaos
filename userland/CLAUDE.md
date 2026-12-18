@@ -71,8 +71,8 @@ includes; `docs/conventions/build.md`).
 **Follows `docs/gui-guidelines.md`**, which is binding. Eleven things bite
 most often:
 
-1. **`gfx_draw_string()` does not clip** -- use
-   `gfx_draw_string_clipped()` and `gfx_text_width()` for anything in a
+1. **`ugfx_draw_string()` does not clip** -- use
+   `ugfx_draw_string_clipped()` and `ugfx_text_width()` for anything in a
    fixed box (the identical overlap bug has shipped twice).
 2. **`on_click` fires on button-DOWN despite its name**, so a control
    that commits there can never be cancelled -- arm in `on_press`, act
@@ -81,17 +81,17 @@ most often:
    it.** All three user-facing closes go through one
    `wm_request_close()`, which ASKS a ring-3 client and can be refused
    from `uapp_desc.on_close`. Route a fourth through the same function.
-4. **`gfx_set_clip_rect()` with a non-positive w/h sets an EMPTY clip --
-   nothing draws -- and only `gfx_clear_clip_rect()` removes a clip.**
+4. **`ugfx_set_clip_rect()` with a non-positive w/h sets an EMPTY clip --
+   nothing draws -- and only `ugfx_clear_clip_rect()` removes a clip.**
 5. **Layout is FONT-DERIVED, never in fixed pixels** -- window sizes
-   from `default_size()`, chrome from `gfx_char_h()`, the desktop's
-   column pitch from `gfx_char_w()`. **What must be a fixed pixel (a
+   from `default_size()`, chrome from `ugfx_char_h()`, the desktop's
+   column pitch from `ugfx_char_w()`. **What must be a fixed pixel (a
    gap, a radius) goes through `ugfx_px()`** so `display.scale` reaches
    it; a font-derived one must not, or it scales twice. A hardcoded
    pixel constant in a test tool does not reflow; prefer
    `DebugConsole.menu_row(label)`.
 6. **An app cannot draw outside its own window, and that is enforced.**
-   The explicit opt-out is `gfx_clear_clip_rect()`, lasting only for
+   The explicit opt-out is `ugfx_clear_clip_rect()`, lasting only for
    that paint.
 
 7. **A control that cannot act is GREYED, not offered** -- say it in
@@ -128,7 +128,7 @@ most often:
     theme's icons (`icon_get()`), not glyphs drawn from shapes
     (`docs/conventions/gui-toolkit.md`).
 
-**Interaction states come from `enum ui_state` / `ui_state_bg()`**,
+**Interaction states come from `enum uui_state` / `uui_state_bg()`**,
 which derives hover/pressed from the control's own colour: don't
 hand-pick tints, and don't assume hover means "lighter" -- on this
-near-white theme it has to darken, and `gfx_luminance()` decides.
+near-white theme it has to darken, and `ugfx_luminance()` decides.

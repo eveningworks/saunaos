@@ -5,7 +5,7 @@ paths:
 
 # Editing the Makefile
 
-Moved verbatim from the root CLAUDE.md (2026-10-23); it loads only when a matching file is read or edited.
+Loads only when a matching file is read or edited.
 
 - Makefile traps: **`LIVE` changes the PREREQUISITE as well as the
   command line**; **every definition is DEFERRED (`=`, never `:=`) with

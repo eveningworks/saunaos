@@ -511,6 +511,15 @@ So: **for anything with a visible layout, publish the mockups first and
 ask with them open.** ASCII previews are a fallback, not the question.
 Rationale for each option stays in the chat, never on an artboard.
 
+**They go as PNGs** (2026-12-03: a canvas link did not open for the
+maintainer, the images did): HTML in the real theme laid over a real
+screenshot of a booted copy (`blank_window_test.py --tmp DIR`), the
+icons from `data/icons/`, rendered with `firefox --headless --no-remote
+--profile P --window-size=1280,760 --screenshot=OUT.png file://...`,
+sent with SendUserFile. **Each carries a banner** -- the option's letter
+and name ("B · One bar") and one line of what it is -- and the question's
+labels use the same names (2026-12-17: bare images were hard to answer).
+
 ## Which real system to compare
 
 CLAUDE.md's "SAY WHAT REAL SYSTEMS DO" rule, by area (moved from there,

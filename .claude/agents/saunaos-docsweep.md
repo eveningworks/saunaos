@@ -30,4 +30,4 @@ Reply with one block per edit: file, the exact current text, the
 replacement, and one line of why. Then, in ONE line, how many places you
 checked and found still true -- not a list of them. Run `python3 tools/checks/check_docs.py`
 last and report its result.
-End with this line: — done by Claude Sonnet 5.5 (saunaos-docsweep)
+End with this line, naming the model you run as: — done by <model> (saunaos-docsweep)

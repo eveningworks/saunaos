@@ -5,7 +5,7 @@ paths:
 
 # The skills in this repo
 
-Moved verbatim from the root CLAUDE.md (2026-10-23); it loads only when a matching file is read or edited.
+Loads only when a matching file is read or edited.
 
 **`SKILL.md` is the PLAYBOOK; the accumulated lessons live in
 `references/`** -- `session-testing.md`, `session-diagnosis.md`,

@@ -8,7 +8,7 @@ paths:
 
 # Debugging with GDB
 
-Moved verbatim from the root CLAUDE.md (2026-10-23); it loads only when a matching file is read or edited.
+Loads only when a matching file is read or edited.
 
 `make debug` boots frozen for QEMU's own GDB stub; **the kernel's OWN
 stub (`kdebug=ttySN`, `make run KDEBUG=1`) is the one that works on bare

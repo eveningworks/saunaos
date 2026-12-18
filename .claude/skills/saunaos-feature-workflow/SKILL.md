@@ -51,9 +51,9 @@ reader pays for them). Each long one opens with its list of sections
 2. **Present a few real choices before writing code** (`AskUserQuestion`;
    standing instruction). Choices come from the research -- real forks
    (data layout, where a setting lives, how far to build this session).
-   **Anything visible gets MOCKUPS FIRST** -- a Design canvas in SaunaOS's
-   own palette with real data, published before asking
-   (`questions-that-worked.md`). Ask whether a GUI addition should be a
+   **Anything visible gets MOCKUPS FIRST** -- a named PNG per option in
+   SaunaOS's own palette with real data, sent with SendUserFile before
+   asking (`questions-that-worked.md`). Ask whether a GUI addition should be a
    reusable `userland/libs/ui/` widget. Skip only for an unambiguous one-liner.
    Say what Linux/Windows/Wayland do first (CLAUDE.md).
 

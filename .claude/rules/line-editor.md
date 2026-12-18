@@ -10,7 +10,7 @@ paths:
 
 # The line editor
 
-Moved verbatim from the root CLAUDE.md (2026-12-01); it loads only when a matching file is read or edited.
+Loads only when a matching file is read or edited.
 
 **ONE LINE EDITOR, COMPILED TWICE** (`kernel/lib/klineedit.c`, also in
 `libbase`): `/bin/tosh`, the GUI Terminal and the physical shell share

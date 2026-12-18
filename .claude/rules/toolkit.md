@@ -6,7 +6,7 @@ paths:
 
 # The shared toolkit
 
-Moved verbatim from the root CLAUDE.md (2026-12-01); it loads only when a matching file is read or edited.
+Loads only when a matching file is read or edited.
 
 **Check `kernel/lib/` before hand-rolling a digit loop, a formatter, a
 path join or a rasteriser.** Reachable through `kapi.h`, each with

@@ -10,7 +10,7 @@ paths:
 
 # Testing USB audio
 
-Moved verbatim from the root CLAUDE.md (2026-10-23); it loads only when a matching file is read or edited.
+Loads only when a matching file is read or edited.
 
 - **A USB AUDIO RESULT SAYS WHICH PATH IT EXERCISED, OR IT SAYS
   NOTHING.** A real G6 is UAC2 at high speed (8000 packets/s, rate
