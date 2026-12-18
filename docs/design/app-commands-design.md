@@ -244,6 +244,14 @@ and `save(path)` and the window, and owns:
   Cancel on `uui_msgbox`, the close refused until it is answered;
 - a save that fails: the message, the document still dirty.
 
+**Picked 2026-12-18: ONE `uui_document` PER DOCUMENT**, so Notepad's tabs
+are one each: the window's title follows the active one, and closing the
+window asks about each unsaved document in turn -- Save, Don't save or
+Cancel, Cancel stopping the close -- the chain Notepad writes by hand
+today, moved into the toolkit (Kate's `KTextEditor::Document`, Windows
+11 Notepad). Not one checklist question for all of them, and not one
+document per window with Notepad keeping its own tab chain.
+
 Notepad converts first, as the proof, then Paint. Theme Editor takes
 only the title and the close question: its documents are named themes,
 saved through a name prompt (`uui_nameask`), not files. The
