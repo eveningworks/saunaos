@@ -123,6 +123,9 @@ struct uui_menu_item {
 // never hovered, selected or committed -- the arrows and a letter step
 // over it as over a separator. Its `code` is never asked about.
 #define UUI_MIS_HEADER 0x02
+// THE ACCEL SLOT IS A NOTE, not a key: drawn where a key is, dimmed, and
+// never bound or listed as one (Recent files' folder beside each name).
+#define UUI_MIS_NOTE 0x04
 
 #define UUI_MENU(label_, code_, accel_) { (label_), (accel_), (code_), 0, 0, 0, 0, 0 }
 #define UUI_MENU_ICON(label_, code_, accel_, icon_, tint_) \
@@ -174,6 +177,14 @@ struct uui_menubar {
 
     // Asked per item; NULL means every item is enabled and unticked.
     unsigned (*item_flags)(int code);
+
+    // A title or submenu is ABOUT TO OPEN: called with its row's code
+    // before its rows are read -- Qt's QMenu::aboutToShow, where a menu
+    // filled at run time (ui/uui_recent.h) is brought up to date. It may
+    // repoint a submenu row's `sub` and `sub_count` (in a table it owns,
+    // KEEPING IT A SUBMENU: an open level's rows were measured with it)
+    // and change the flags it will answer -- nothing else of an open level.
+    void (*about_to_show)(int code);
 
     // The code a commit produced, for the ROUTED path only -- see
     // uui_menubar_ops below. -1 when there is nothing waiting.

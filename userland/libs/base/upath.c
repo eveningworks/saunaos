@@ -30,6 +30,19 @@ char *upath_dirname(const char *path) {
     return p;
 }
 
+char *upath_tilde(const char *path) {
+    const char *home = getenv("HOME");
+    size_t hn = home ? strlen(home) : 0;
+    while (hn > 1 && home[hn - 1] == '/') hn--;
+    // Under it: the home itself, or a path going on past a '/'. Root's
+    // home "/" would make every path "~/...", which says nothing.
+    int under = hn > 1 && !strncmp(path, home, hn) && (path[hn] == '\0' || path[hn] == '/');
+    char *p = under ? malloc(strlen(path) - hn + 2) : strdup(path);
+    if (!p) { errno = ENOMEM; return 0; }
+    if (under) { p[0] = '~'; strcpy(p + 1, path + hn); }
+    return p;
+}
+
 int upath_set(char **field, const char *s) {
     char *c = s ? strdup(s) : 0;
     if (s && !c) { errno = ENOMEM; return 0; }

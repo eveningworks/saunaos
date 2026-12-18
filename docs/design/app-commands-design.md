@@ -63,11 +63,39 @@ pick). The host test answers the
 boxes through `uui_msgbox_answer_with()`, a test seam: the harness opens
 no dialog window. A refused close now asks to be brought forward for a
 question in a window of its own too (`uapp_close_asked()`), so a minimized
-Notepad closed from the taskbar shows its question. NOT built: a toolkit
-Recent submenu -- `ui/uui_stdcmd.h` has no `recent`, so Notepad's Recent
-menu stays its own (the system's Recent is the chooser's already); and the
-apps' rows stay on their own codes, not `std=open/save/save_as`
+Notepad closed from the taskbar shows its question. NOT built in stage 3:
+the apps' rows stay on their own codes, not `std=open/save/save_as`
 (`uui_document_command()` is there for an app that converts).
+
+**Recent files BUILT 2026-12-18** (`ui/uui_recent.h`, `userland/libs/ui/uui_recent.c`;
+`tools/hostchecks/uitest/recent_uitest.c`). Picked from mockups over the
+real Notepad: look A -- each row the file's icon and name, its folder
+dimmed where a key would be (`~/Documents`, a long one losing folders from
+the left), a separator, Clear list -- and the SYSTEM list as the store,
+`base/urecent.h` filtered by the app's name (`urecent_list_of()`, the
+filter before the cap), Windows' per-app jump list: the File menu and the
+taskbar's jump list name the same files, and Notepad's own
+`~/.local/state/notepad/recent` is gone. Not KDE's per-app file
+(`KRecentFilesAction` in the app's rc). As built: `item std=recent` is a
+menu row only (a toolbar's is refused); uapp keeps an on_command window's
+list (`uapp_recent()`) and carries out Clear list (`urecent_forget_app()`,
+the other apps' lines kept); a file's row reaches on_command as
+`UUI_CMD_RECENT_0 + i`, which `uui_document_command()` opens as Open's
+choice when `desc.recent` is set. THE APP RECORDS what it opens and saves
+(`uui_recent_add()`, KDE's `addUrl()`): Notepad's `load` answers 1 even
+when the file opens in a window of its own, so only the app knows a load
+worked. The list is READ AS A MENU OPENS -- a new `uui_menubar.about_to_show`,
+Qt's `QMenu::aboutToShow`, called before a title's or submenu's rows are
+read -- re-read only when the list's file changed (one stat; a read takes
+urecent's lock FILE), the rows' files checked as the submenu itself
+opens so a deleted one goes. A row's folder is a `UUI_MIS_NOTE`, never
+bound as a key. Notepad's "Recent files" option still sets how many
+(`uui_recent_set_max()`, 0 records nothing), and its Clear now takes
+Notepad's files off the system list too, as does setting it to 0. THE
+PRICE OF ONE STORE: urecent keeps one line per file under the app that
+opened it LAST, so a file Notepad opened and another app opened since
+leaves Notepad's Recent files (and its jump list); keying it on (app,
+path) would list a file twice in the File Manager's `recent:/`.
 
 A plan to make a C GUI app shorter without making it weaker: every
 button, menu item, toolbar item, ≡ row and keyboard shortcut reaches the
@@ -197,8 +225,10 @@ app answers them first:
 - **`quit`**: the window's close, through `on_close` as Alt+F4 is;
 - **`about`**: a window built from the app's metadata -- its name and
   icon from its Start-menu entry, the build from the OS, one line the
-  app's `.ui` gives (`about="..."`). Hex Viewer and Retro Launcher each
-  draw their own today;
+  app's `.ui` gives (`about="..."`). Hex Viewer drew its own (converted
+  in 1b), and Software still does -- a `uui_dialog` in its window, its
+  Close at the right. Retro Launcher has none: its "About" is a call's
+  section on the calls page (corrected 2026-12-18);
 - **`keys`**: a sheet of the window's shortcuts, GENERATED from the
   accelerator table stage 1 builds -- the menu label beside each key --
   on `uui_keysheet`, which Hex Viewer and DOOM fill in by hand today.

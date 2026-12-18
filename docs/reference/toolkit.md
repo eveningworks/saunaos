@@ -325,6 +325,7 @@ Private seams of a split module, not for apps: `ttf_internal.h`, `uimg_jpeg_int.
 | `uui_progress.h` | A PROGRESS BAR: a track and a fill, determinate or busy. |
 | `uui_props.h` | uui_props -- a page of PROPERTIES: titled sections of key/value rows, one scrolling column. |
 | `uui_radio_list.h` | Split out of the single uwidgets.c/.h this used to be, one file per widget -- the same shape as apps/ui/, so a widget's kernel-side and ring-3 versions live at matching paths. |
+| `uui_recent.h` | uui_recent -- AN APP'S "RECENT FILES" SUBMENU, filled from the system's list (base/urecent.h) with the files THIS APP opened: Windows' per-app jump list read from one Recent store, so the File menu... |
 | `uui_renamer.h` | THE RENAME-MANY DIALOG: a window of its own, over base/urename.h -- a rule (Numbered, Find and replace, Change case), Keep extensions, and a PREVIEW of every old name beside its new one, with the c... |
 | `uui_resizebar.h` | uui_resizebar -- ONE REGION OF A RUN, ITS END DRAGGED: a partition on a small map of its disk, what is used in it hatched, a handle on its end, the free space after it dashed and what lies beyond d... |
 | `uui_route.h` | uui_route -- pointer input, delivered to widgets by the toolkit instead of by every app. |
@@ -357,7 +358,7 @@ Private seams of a split module, not for apps: `ttf_internal.h`, `uimg_jpeg_int.
 | `uui_stackbar.h` | A STACKED BAR WITH A LEGEND: how one whole splits into parts, each a coloured segment and a legend row (swatch, label, value). |
 | `uui_stages.h` | A JOB'S STAGES AND HOW FAR IT HAS GOT: "Stage 2 of 3: ...", a bar, a count under it, and every stage listed -- done, running, or still to come -- each with a line of its own. |
 | `uui_statusbar.h` | uui_statusbar -- the strip along the bottom of an application window, as Windows (the common control, `msctls_statusbar32`) and KDE (KStatusBar / QStatusBar) both have it. |
-| `uui_stdcmd.h` | uui_stdcmd -- THE STANDARD COMMANDS: the twelve nearly every app has, each with ONE label, accelerator and icon across the desktop. |
+| `uui_stdcmd.h` | uui_stdcmd -- THE STANDARD COMMANDS: the thirteen nearly every app has, each with ONE label, accelerator and icon across the desktop. |
 | `uui_steplist.h` | THE STEPS OF A BATCH, numbered, in the order they will run: what is queued (each with a Remove button), and while they run how far each has got -- done, running with a bar, failed, or not run. |
 | `uui_swatches.h` | uui_swatches -- A GRID OF COLOURS TO PICK FROM: a paint program's palette and its recent colours, Windows Paint's colour box and KolourPaint's. |
 | `uui_switch.h` | AN ON/OFF SWITCH -- a sliding knob in a capsule, with the state spelled beside it ("On"/"Off", Windows 11's shape; KDE and GNOME show the knob alone). |

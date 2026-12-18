@@ -425,7 +425,7 @@ CONTROLS = [
     ("userland/libs/ui/uapp_window.c",
      "    if (uapp_cmd_tell(a, id)) return;",
      "",
-     ["appcmd"]),
+     ["appcmd", "recent"]),
     # A lone button's commit to on_action only, which a converted app lacks.
     ("userland/libs/ui/uapp_window.c",
      "    if (b) { if (committed) uapp_cmd_commit(a, b->code); return; }",
@@ -435,7 +435,7 @@ CONTROLS = [
     ("userland/libs/ui/uapp_window.c",
      "    if (t->ops == &APP_OPS && uapp_cmd_menu_key(uapp_of(t), ev->a, ev->mods)) { t->dirty = 1; return; }",
      "",
-     ["appcmd", "newapp"]),
+     ["appcmd", "newapp", "recent"]),
     # The table asked for a key the focused widget already used.
     ("userland/libs/ui/uapp_window.c",
      "    if (!t->key_taken && uapp_cmd_key(a, key, mods)) return;",
@@ -527,6 +527,26 @@ CONTROLS = [
      "    if (d->desc->closed) d->desc->closed(d);   // may fini `d`\n    step();",
      "    if (d->desc->closed) d->desc->closed(d);   // may fini `d`\n    end_walk();\n    if (g_app) uapp_quit(g_app, 0);",
      ["document"]),
+    # Recent files from every app's files, not this app's: the other app's newer ones fill the rows.
+    ("userland/libs/ui/uui_recent.c",
+     "urecent_list_of(r->app, items, r->max)",
+     "urecent_list(items, r->max)",
+     ["recent"]),
+    # The submenu's own check of its files gone: a file deleted since stays listed.
+    ("userland/libs/ui/uui_recent.c",
+     "            gone = sys_stat(r->files[i].path, &st) != 0;",
+     "            gone = 0 && sys_stat(r->files[i].path, &st) != 0;",
+     ["recent"]),
+    # Clear list taking every app's files off the system list.
+    ("userland/libs/base/urecent.c",
+     "        if (!strcmp(all[i].app, app)) { free(all[i].path); continue; }",
+     "        { free(all[i].path); continue; }",
+     ["recent"]),
+    # A home's name as a prefix taken for the home: /home/username shown as ~name.
+    ("userland/libs/base/upath.c",
+     "(path[hn] == '\\0' || path[hn] == '/')",
+     "(1)",
+     ["recent"]),
 ]
 
 

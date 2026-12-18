@@ -11,6 +11,7 @@
 
 #include "ui/uui_document.h"
 #include "ui/uui_msgbox.h"
+#include "ui/uui_recent.h"
 #include "base/upath.h"
 #include "base/ulog.h"
 #include "kpath.h"   // k_path_basename
@@ -389,7 +390,36 @@ int uui_document_open(struct uui_document *d) {
     return 1;
 }
 
+// A Recent row's file, opened as Open's choice is: the helper's own copy,
+// as the open's uui_recent_add() rebuilds the rows -- kept here, not in
+// the settle's ctx, because a Cancel never calls `then` to free it.
+static char *g_recent_path;
+
+static void recent_then(struct uui_document *d, void *ctx) {
+    (void)ctx;
+    char *path = g_recent_path;
+    g_recent_path = NULL;
+    if (path && d->desc->load) d->desc->load(d, path);
+    free(path);
+    if (g_app) uapp_redraw(g_app);
+}
+
+static int recent_command(struct uui_document *d, int code) {
+    struct uui_recent *r = d->desc->recent;
+    if (!r) return 0;
+    if (uui_recent_command(r, code)) return 1;
+    const char *p = uui_recent_path(r, code);
+    if (!p) return 0;
+    free(g_recent_path);
+    if (!(g_recent_path = strdup(p))) return 1;
+    ulogf("document: opening %s from Recent\n", g_recent_path);
+    if (d->desc->replaces) uui_document_settle(d, recent_then, NULL);
+    else recent_then(d, NULL);
+    return 1;
+}
+
 int uui_document_command(struct uui_document *d, int code) {
+    if (recent_command(d, code)) return 1;
     switch (code) {
     case UUI_CMD_OPEN:    uui_document_open(d); return 1;
     case UUI_CMD_SAVE:    uui_document_save(d); return 1;

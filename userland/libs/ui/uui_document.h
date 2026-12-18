@@ -59,6 +59,10 @@ struct uui_document_desc {
     int replaces;
     // The app's chooser (~20 KB, file scope); NULL with no_file.
     struct uui_filedialog *chooser;
+    // Optional: its Recent files (ui/uui_recent.h), whose rows
+    // uui_document_command() opens as Open's choice is -- asked about
+    // first with `replaces`. The app still records what it opens and saves.
+    struct uui_recent *recent;
 
     // Writes the document to `path` (NULL with no_file). A UUI_DOC_*.
     // A save that names the document otherwise (Paint's added ".png")
@@ -113,8 +117,9 @@ const char *uui_document_name(const struct uui_document *d);
 void uui_document_set_error(struct uui_document *d, const char *why);
 
 // THE STANDARD COMMANDS (ui/uui_stdcmd.h): UUI_CMD_OPEN, _SAVE and
-// _SAVE_AS carried out on `d`; 1 when `code` was one of them -- an
-// on_command app's first line.
+// _SAVE_AS carried out on `d`, and with desc->recent a Recent row
+// opened or Clear list; 1 when `code` was one of them -- an on_command
+// app's first line.
 int  uui_document_command(struct uui_document *d, int code);
 int  uui_document_open(struct uui_document *d);
 // A UUI_DOC_*: DONE or FAILED at once, PENDING while a chooser or the

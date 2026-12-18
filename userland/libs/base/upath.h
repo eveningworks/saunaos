@@ -28,6 +28,12 @@ char *upath_join(const char *dir, const char *name);
 // ("/a/b" -> "/a", "x" -> "/"). NULL only when out of memory.
 char *upath_dirname(const char *path);
 
+// `path` as a person reads it: the home folder ($HOME) written `~`
+// ("/home/user/Documents" -> "~/Documents", the home itself "~"), any
+// other path as it is -- a shell's and KDE's way of naming a place.
+// NULL only when out of memory (errno ENOMEM).
+char *upath_tilde(const char *path);
+
 // Replaces the heap string `*field` with a copy of `s` (NULL clears it).
 // 0 out of memory (errno ENOMEM), and `*field` is then left as it was.
 int upath_set(char **field, const char *s);

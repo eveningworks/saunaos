@@ -143,7 +143,8 @@ int urecent_add(const char *path, const char *app) {
     return e;
 }
 
-int urecent_list(struct urecent_item *out, int cap) {
+// Newest first, missing files left out; `app` NULL for every app's.
+static int list_of(const char *app, struct urecent_item *out, int cap) {
     struct urecent_item *all = malloc(URECENT_MAX * sizeof *all);
     if (!all) return 0;
     lock();
@@ -151,12 +152,19 @@ int urecent_list(struct urecent_item *out, int cap) {
     unlock();
     for (int i = n - 1; i >= 0; i--) {
         struct sys_stat st;
-        if (k < cap && sys_stat(all[i].path, &st) == 0) { out[k++] = all[i]; all[i].path = 0; }
-        else free(all[i].path);
+        if (k < cap && (!app || !strcmp(all[i].app, app)) && sys_stat(all[i].path, &st) == 0) {
+            out[k++] = all[i];
+            all[i].path = 0;
+        } else {
+            free(all[i].path);
+        }
     }
     free(all);
     return k;
 }
+
+int urecent_list(struct urecent_item *out, int cap) { return list_of(0, out, cap); }
+int urecent_list_of(const char *app, struct urecent_item *out, int cap) { return app ? list_of(app, out, cap) : 0; }
 
 int urecent_any(void) {
     struct urecent_item one;
@@ -171,6 +179,22 @@ int urecent_forget(const char *path) {
     lock();
     int n = read_all(all, URECENT_MAX), k = drop(all, n, path);
     int e = k == n ? -ENOENT : write_all(all, k);
+    unlock();
+    urecent_list_free(all, k);
+    free(all);
+    return e;
+}
+
+int urecent_forget_app(const char *app) {
+    struct urecent_item *all = malloc(URECENT_MAX * sizeof *all);
+    if (!all) return -ENOMEM;
+    lock();
+    int n = read_all(all, URECENT_MAX), k = 0;
+    for (int i = 0; i < n; i++) {
+        if (!strcmp(all[i].app, app)) { free(all[i].path); continue; }
+        all[k++] = all[i];
+    }
+    int e = k == n ? 0 : write_all(all, k);
     unlock();
     urecent_list_free(all, k);
     free(all);

@@ -1,7 +1,7 @@
 #ifndef NOTEPAD_H
 #define NOTEPAD_H
 
-#include "base/udatadir.h"   // NOTEPAD_RECENT, NOTEPAD_SESSION
+#include "base/udatadir.h"   // NOTEPAD_SESSION
 
 // Notepad's own pieces outside the app file: its options (np_conf.c),
 // their window (np_prefs.c), and the state it keeps between runs.
@@ -10,7 +10,6 @@ struct uapp;
 
 #define NOTEPAD_CONF        "notepad.conf"
 // The person's state (users stage D1c, base/udatadir.h); root's is /var/lib.
-#define NOTEPAD_RECENT      udatadir_state_file("notepad/recent", "/var/lib/notepad/recent")    // one path a line, newest first
 #define NOTEPAD_SESSION     udatadir_state_file("notepad/session", "/var/lib/notepad/session")   // the tabs open at the last exit
 
 #define NP_FONT_MIN    8

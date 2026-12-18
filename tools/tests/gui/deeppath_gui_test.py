@@ -241,7 +241,7 @@ def check_apps(dbg, res):
     dbg.as_user(f"rm -r {AROOT}")
     dbg.tsh("rm -f /var/tmp/deep_*.log /var/tmp/deepapp.sh")
     # Notepad remembered the deep file; a later start must not look for it.
-    dbg.as_user("rm -f /home/user/.local/state/notepad/recent /home/user/.local/state/notepad/session")
+    dbg.as_user("rm -f /home/user/.local/state/notepad/session")
 
 
 def main():

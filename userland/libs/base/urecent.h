@@ -33,6 +33,10 @@ int urecent_add(const char *path, const char *app);
 // The list, NEWEST FIRST, at most `cap`; files that no longer exist are
 // left out (and kept in the file -- an unplugged disk comes back).
 int urecent_list(struct urecent_item *out, int cap);
+// The same, only the files `app` opened -- the jump list's and an app's
+// own Recent menu's question (Windows' per-app jump list). Filtered
+// BEFORE the cap, so a busy other app does not crowd `app` out of it.
+int urecent_list_of(const char *app, struct urecent_item *out, int cap);
 // Frees the paths of `n` items urecent_list() filled (not the array).
 void urecent_list_free(struct urecent_item *items, int n);
 // 1 when the list holds a file that exists.
@@ -41,6 +45,9 @@ int urecent_any(void);
 // Take `path` off the list / empty it. 0, or -errno.
 int urecent_forget(const char *path);
 int urecent_clear(void);
+// Take every file `app` opened off the list (its Recent menu's Clear
+// list); the others' stay. 0, or -errno.
+int urecent_forget_app(const char *app);
 // The folder the list lives in (the person's state folder, root's
 // /var/lib) -- what a view of it watches, since a rewrite renames into it.
 const char *urecent_dir(void);

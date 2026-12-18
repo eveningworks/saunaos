@@ -33,7 +33,8 @@
 #include "kpath.h"   // k_path_basename -- the kernel's, linked into ring 3
 #include "ui/ugfx.h"
 #include "ui/uui.h"
-#include "base/urecent.h"
+#include "ui/uui_recent.h"
+#include "ui/uui_stdcmd.h"
 #include "base/uopen.h"
 #include "ui/uui_filedialog.h"
 #include "ui/uui_document.h"
@@ -85,8 +86,7 @@
 #define CMD_SAVE       3
 #define CMD_SAVE_AS    4
 #define CMD_EXIT       5
-#define CMD_RECENT     6  // the submenu itself -- queried, never committed
-// 7-9 were the three Recent rows; they are CMD_RECENT_0 + i now.
+// 6-9 were Recent files; it is ui/uui_recent.h's now.
 #define CMD_SELECT_ALL 10
 #define CMD_DELETE     11
 #define CMD_GOTO       12 // submenu
@@ -109,7 +109,6 @@
 #define CMD_FIND_PREV  29
 #define CMD_OPTIONS    30
 #define CMD_SHOWWS     31
-#define CMD_RECENT_0   40   // .. + NP_RECENT_MAX - 1
 
 
 static struct uapp *g_app;   // for callbacks that carry no uapp
@@ -191,10 +190,8 @@ static int g_menu_shown;           // F10 brought a hidden menu bar up
 static struct umonofont g_docfont; // the document's face at the chosen size
 static int g_close_ok;             // "close several tabs" was answered
 
-// The Recent list: owned heap paths, NULL past g_recent_count. The menu
-// items' labels point at them, set by recent_sync_menu().
-static char *g_recent[NP_RECENT_MAX];
-static int g_recent_count;
+// File > Recent files: the system's list, this app's files (ui/uui_recent.h).
+static struct uui_recent g_recent;
 
 static struct uui_menubar g_menu;
 static struct uui_menubar g_ctx;   // the context menu -- no bar of its own
@@ -222,21 +219,12 @@ static char g_charinfo[160];   // the character at the caret, while invisibles a
 
 // --- the menu tree ----------------------------------------------------
 
-// NOT const: recent_sync_menu() points each label at its path.
-static struct uui_menu_item recent_items[NP_RECENT_MAX] = {
-    UUI_MENU("(empty)", CMD_RECENT_0 + 0, 0), UUI_MENU("(empty)", CMD_RECENT_0 + 1, 0),
-    UUI_MENU("(empty)", CMD_RECENT_0 + 2, 0), UUI_MENU("(empty)", CMD_RECENT_0 + 3, 0),
-    UUI_MENU("(empty)", CMD_RECENT_0 + 4, 0), UUI_MENU("(empty)", CMD_RECENT_0 + 5, 0),
-    UUI_MENU("(empty)", CMD_RECENT_0 + 6, 0), UUI_MENU("(empty)", CMD_RECENT_0 + 7, 0),
-    UUI_MENU("(empty)", CMD_RECENT_0 + 8, 0), UUI_MENU("(empty)", CMD_RECENT_0 + 9, 0),
-};
-
-// NOT const: the Recent submenu shows as many rows as there are files.
+// NOT const: g_recent points the Recent files row at its rows.
 #define FILE_RECENT_ROW 2
 static struct uui_menu_item file_items[] = {
     UUI_MENU("New tab",      CMD_NEW,       "Ctrl-N"),
     UUI_MENU("Open...",      CMD_OPEN,      "Ctrl-O"),
-    UUI_SUBMENU_CODE("Recent files", recent_items, CMD_RECENT),
+    UUI_MENU("Recent files", UUI_CMD_RECENT, 0),   // uui_recent_attach() fills it
     UUI_MENU_SEP,
     UUI_MENU("Save",         CMD_SAVE,      "Ctrl-S"),
     UUI_MENU("Save As...",   CMD_SAVE_AS,   0),
@@ -387,42 +375,10 @@ static int looks_like_markdown(const char *path) {
            (path[n - 1] == 'd' || path[n - 1] == 'D');
 }
 
-// Most-recent-first, deduplicated, capped; on every open and save.
-static void recent_save(void);
-static void recent_sync_menu(void);
-
-// Drops the rows past `keep`.
-static void recent_trim(int keep) {
-    if (keep < 0) keep = 0;
-    while (g_recent_count > keep) {
-        free(g_recent[--g_recent_count]);
-        g_recent[g_recent_count] = NULL;
-    }
-}
-
-static void recent_push(const char *path) {
-    if (g_conf.recent_max <= 0) return;   // remembering nothing, here or system-wide
-    urecent_add(path, "Notepad");          // the system's Recent too (base/urecent.h)
-    // A path already listed MOVES to the top; only a new one adds a row
-    // (counting it again showed a placeholder row as a recent file).
-    int at = -1;
-    for (int i = 0; i < g_recent_count; i++)
-        if (strcmp(g_recent[i], path) == 0) { at = i; break; }
-    char *top;
-    if (at >= 0) {
-        top = g_recent[at];   // the row itself moves, so `path` may be it
-    } else {
-        top = strdup(path);
-        if (!top) return;
-        if (g_recent_count < NP_RECENT_MAX) at = g_recent_count++;
-        else free(g_recent[at = NP_RECENT_MAX - 1]);   // the oldest goes
-    }
-    for (int i = at; i > 0; i--) g_recent[i] = g_recent[i - 1];
-    g_recent[0] = top;
-    recent_trim(g_conf.recent_max);
-    recent_sync_menu();
-    recent_save();
-}
+// Every open and save goes to the top of File > Recent files.
+static void recent_push(const char *path) { uui_recent_add(&g_recent, path); }
+// The menu bar's about_to_show: the list as it is now, read if it changed.
+static void recent_show(int code) { uui_recent_about_to_show(&g_recent, code); }
 
 // --- documents: made, switched, closed --------------------------------
 
@@ -1110,8 +1066,8 @@ static void find_close(void) {
 // is no "refresh the menu" step anywhere in this app.
 static unsigned menu_item_flags(int code) {
     struct doc *d = cur();
-    if (code >= CMD_RECENT_0 && code < CMD_RECENT_0 + NP_RECENT_MAX)
-        return code - CMD_RECENT_0 < g_recent_count ? 0 : UUI_MI_DISABLED;
+    unsigned f;
+    if (uui_recent_flags(&g_recent, code, &f)) return f;
     switch (code) {
     case CMD_SAVE:
         return doc_dirty(d) ? 0 : UUI_MI_DISABLED;
@@ -1125,8 +1081,6 @@ static unsigned menu_item_flags(int code) {
         return utext_sel_present(T) ? 0 : UUI_MI_DISABLED;
     case CMD_PASTE:
         return g_clip_has_text ? 0 : UUI_MI_DISABLED;
-    case CMD_RECENT:
-        return g_recent_count > 0 ? 0 : UUI_MI_DISABLED;
     case CMD_STATUSBAR:
         return g_show_status ? UUI_MI_CHECKED : 0;
     case CMD_LINENUMS:
@@ -1340,6 +1294,7 @@ static void doc_closed(struct uui_document *ud) {
 static const struct uui_document_desc g_doc_desc = {
     .app_name = "Notepad",
     .chooser = &g_fd,
+    .recent = &g_recent,
     .save = save_file,
     .load = doc_load,
     .dialog = doc_dialog,
@@ -1369,14 +1324,7 @@ static void conf_store(void) {
     g_conf_saved = g_conf;
 }
 
-static void recent_sync_menu(void) {
-    int shown = g_recent_count < 1 ? 1 : g_recent_count;   // one greyed row when empty
-    file_items[FILE_RECENT_ROW].sub_count = shown;
-    for (int i = 0; i < NP_RECENT_MAX; i++)
-        recent_items[i].label = i < g_recent_count ? g_recent[i] : "(empty)";
-}
-
-// A list of paths, one a line: ~/.local/state/notepad/recent and .../session.
+// A list of paths, one a line: ~/.local/state/notepad/session.
 // Each path is handed to `fn` until it answers 0; the file is read whole,
 // at its own size. How many were handed over.
 static int paths_each(const char *file, int (*fn)(const char *path, void *ctx), void *ctx) {
@@ -1411,32 +1359,8 @@ static void paths_line(int fd, const char *path) {
     sys_write(fd, "\n", 1);
 }
 
-static void recent_save(void) {
-    int fd = paths_create(NOTEPAD_RECENT);
-    if (fd < 0) return;
-    for (int i = 0; i < g_recent_count; i++) paths_line(fd, g_recent[i]);
-    sys_close(fd);
-}
-
-static int recent_take(const char *path, void *ctx) {
-    (void)ctx;
-    char *c = strdup(path);
-    if (!c) return 0;
-    g_recent[g_recent_count++] = c;
-    return g_recent_count < NP_RECENT_MAX;
-}
-
-static void recent_load(void) {
-    recent_trim(0);
-    if (g_conf.recent_max > 0) paths_each(NOTEPAD_RECENT, recent_take, NULL);
-    recent_trim(g_conf.recent_max);
-    recent_sync_menu();
-}
-
 static void recent_clear(void) {
-    recent_trim(0);
-    recent_sync_menu();
-    recent_save();
+    uui_recent_clear(&g_recent);
     set_status("recent files cleared");
 }
 
@@ -1488,9 +1412,10 @@ static void on_prefs_commit(const struct np_conf *next) {
         if (g_conf.preview != was.preview) d->preview = preview_for(dpath(d)[0] ? dpath(d) : 0);
     }
     if (g_conf.preview_below != was.preview_below) g_split.horizontal = !g_conf.preview_below;
-    recent_trim(g_conf.recent_max);
-    recent_sync_menu();
-    recent_save();
+    // NONE KEPT MEANS NONE KEPT: Notepad's files off the system's list too,
+    // or they stay in its jump list and come back with the option.
+    if (g_conf.recent_max == 0 && was.recent_max > 0) uui_recent_clear(&g_recent);
+    uui_recent_set_max(&g_recent, g_conf.recent_max);
     ulogf("notepad: options applied tab %d wrap %d font %d\n", g_conf.tab_width, g_conf.wrap,
           g_conf.font_size);
     if (g_app) { reveal_cursor(); uapp_redraw(g_app); }
@@ -1529,16 +1454,9 @@ static void do_command(struct uapp *a, int code) {
     // dispatch-ok: THE SET IS THE APP'S OWN CMD_* LIST, which the menu,
     // the command bar and the key table all name -- the File Manager's
     // do_command() case: entries that are not uniform, one line each.
-    if (code >= CMD_RECENT_0 && code < CMD_RECENT_0 + NP_RECENT_MAX) {
-        int i = code - CMD_RECENT_0;
-        if (i < g_recent_count) {
-            // A COPY: opening calls recent_push(), which rewrites the slot.
-            char *path = strdup(g_recent[i]);
-            if (path) open_requested(a, path);
-            free(path);
-        }
-        return;
-    }
+    // A Recent files row, or its Clear list: the helper opens it as Open's
+    // choice (doc_load), into a tab or a window of its own.
+    if (uui_document_command(&cur()->ud, code)) return;
     switch (code) {
     case CMD_NEW:
         if (doc_new()) { switch_to(g_ndocs - 1); set_status("new tab"); }
@@ -2065,7 +1983,8 @@ static void on_open_cb(struct uapp *a) {
     g_cur = 0;
     set_status("F10 for the menu -- Ctrl-O open, Ctrl-S save, Ctrl-F find");
 
-    recent_load();
+    uui_recent_init(&g_recent, "Notepad", g_conf.recent_max);
+    uui_recent_attach(&g_recent, &file_items[FILE_RECENT_ROW]);
 
     uui_menubar_init(&g_ctx, 0, 0);   // no bar of its own: open_at() supplies the rows
     g_ctx.item_flags = menu_item_flags;
@@ -2133,6 +2052,7 @@ int main(int argc, char **argv) {
 
     uui_menubar_init(&g_menu, menu_bar, (int)(sizeof menu_bar / sizeof menu_bar[0]));
     g_menu.item_flags = menu_item_flags;
+    g_menu.about_to_show = recent_show;
     uui_toolbar_init(&g_tb, tb_items, (int)(sizeof tb_items / sizeof tb_items[0]));
     g_tb.item_flags = menu_item_flags;
     g_tb.accent_latch = 1;

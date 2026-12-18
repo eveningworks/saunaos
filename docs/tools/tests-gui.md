@@ -2631,7 +2631,7 @@ from the default (a sound card, a USB mouse, `--reboot`).
   the options DO: OK writes `~/.config/notepad.conf` (only the keys that
   moved); the status bar going off gives the text its height; Tab types
   spaces to an 8-column stop and Save trims the trailing ones, read back
-  with `cat`; the saved file is ONE entry in `~/.local/state/notepad/recent`;
+  with `cat`; the saved file is ONE `Notepad` entry in the system's `~/.local/state/recent`, and File > Recent files opens on it -- its folder drawn at the row's right, Clear list's row blank there (ink against each row's own ground, so the hovered row's pill is not text);
   closing and reopening Notepad brings the tab back; Preview Always +
   Below puts the Markdown pane under the text. Opens Options by keys
   (F10, Right, `o` -- the unique letter in Edit) and clicks the rows the

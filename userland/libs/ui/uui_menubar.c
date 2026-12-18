@@ -412,6 +412,7 @@ static void open_root(struct uui_menubar *m, int index) {
     if (index < 0 || index >= m->count) return;
 
     const struct uui_menu_item *it = &m->items[index];
+    if (m->about_to_show) m->about_to_show(it->code);   // before `sub` is read
     if (!is_sub(it)) return; // a bare title commits nothing and opens nothing
 
     int tx, ty, tw, th;
@@ -484,6 +485,7 @@ static void open_sub(struct uui_menubar *m, int lvl, int index) {
     if (lvl + 1 >= UUI_MENU_MAX_DEPTH) return;
     struct uui_menu_level *parent = &m->level[lvl];
     const struct uui_menu_item *it = &parent->items[index];
+    if (m->about_to_show) m->about_to_show(it->code);   // before `sub` is read
     if (!is_sub(it)) return;
 
     int ax, ay, aw, ah;
@@ -510,6 +512,7 @@ void uui_menubar_init(struct uui_menubar *m, const struct uui_menu_item *items,
     m->bounds_set = 0;
     m->px = m->py = -1;
     m->item_flags = 0;
+    m->about_to_show = 0;
     m->committed = -1;
     m->folded = 0;
     m->fold_items = 0;

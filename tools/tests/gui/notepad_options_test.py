@@ -8,7 +8,9 @@ the window having drawn:
   * the status bar going off gives the text its height (the text rect grows);
   * Tab types spaces to the next 8-column stop, and Save trims the
     trailing spaces typed -- read back with `cat`, an independent path;
-  * the saved file is kept in /home/user/.local/state/notepad/recent;
+  * the saved file is on the system's recent list under Notepad
+    (base/urecent.h), and File > Recent files shows it: its row's folder
+    is drawn at the right, a separator, then Clear list (ui/uui_recent.h);
   * "Reopen the last tabs": closing the window and opening Notepad again
     brings the file back;
   * the Markdown preview set to Always and Below sits UNDER the text.
@@ -24,6 +26,7 @@ RUNNER = {"name": "npoptions", "covers": "Notepad Options: saved, applied, remem
 
 import argparse
 import sys
+import tempfile
 import time
 
 import os  # noqa: E402
@@ -38,6 +41,8 @@ NOTEPAD = "/bin/wm/apps/notepad"
 CONF = "/home/user/.config/notepad.conf"
 DOC = "/var/tmp/npo.txt"
 F10, RIGHT, TAB, ENTER, CTRL_S = "0xf793", "0xf785", "0x09", "0x0d", "0x13"
+DOWN, ESC = "0xf781", "0x1b"
+RECENT = "/home/user/.local/state/recent"   # base/urecent.h's list
 
 
 def rect(dbg, prefix, key):
@@ -92,7 +97,49 @@ def page(dbg, ow, n):
     dbg.settle(0.5)
 
 
-def run(dbg, res):
+# Text pixels on a row: those far from the row's OWN commonest colour, so a
+# hovered row's pill is ground, not ink.
+def ink(img, x0, x1, y):
+    px = [img.getpixel((x, y))[:3] for x in range(x0, x1)]
+    bg = max(set(px), key=px.count)
+    return sum(1 for p in px if sum(abs(a - b) for a, b in zip(p, bg)) > 60)
+
+
+# FILE > RECENT FILES, DRAWN: F10 opens File on New tab; Open, then Recent
+# files; Right opens it. The newest row is the file just saved, its folder
+# (/var/tmp) drawn at the row's right end, where Clear list's row is blank.
+def check_recent_menu(dbg, qmp, res):
+    from PIL import Image
+    dbg.logs("notepad: layout", clear=True)
+    for k in (F10, DOWN, DOWN, RIGHT):
+        dbg.send(f"gui key {k}")
+        dbg.settle(0.3)
+    rows = []
+    for i in range(16):
+        r = rect(dbg, "notepad", f"menu.item 1 {i}")
+        if not r:
+            break
+        rows.append(r)
+    w = window(dbg, "npo.txt")
+    res.check("File > Recent files opens a submenu: the saved file, a separator, Clear list",
+              len(rows) >= 3 and w is not None, f"{len(rows)} rows")
+    if len(rows) >= 3 and w:
+        c = w["content"]
+        png = os.path.join(tempfile.gettempdir(), "npo_recent.png")
+        qmp.screenshot(png)
+        img = Image.open(png).convert("RGB")
+        first, last = rows[0], rows[-1]
+        y0, y1 = c["y"] + first[1] + first[3] // 2, c["y"] + last[1] + last[3] // 2
+        x0, x1 = c["x"] + first[0] + first[2] * 2 // 3, c["x"] + first[0] + first[2] - 8
+        note, blank = ink(img, x0, x1, y0), ink(img, x0, x1, y1)
+        res.check("...its row shows the folder at the right, where Clear list's row is blank",
+                  note > 3 and blank == 0, f"ink {note} on the file's row, {blank} on Clear list's")
+    for k in (ESC, ESC):
+        dbg.send(f"gui key {k}")
+        dbg.settle(0.3)
+
+
+def run(dbg, res, qmp):
     dbg.send(f"sh rm {CONF}")
     dbg.send(f"sh rm {DOC}")
     dbg.as_user(f"cp /etc/shells {DOC}")
@@ -146,10 +193,11 @@ def run(dbg, res):
     res.check("Tab types spaces to the 8-column stop, and Save trims the trailing ones",
               first == "x       y", f"first line {first!r}")
 
-    recent = dbg.send("sh cat /home/user/.local/state/notepad/recent") or ""
-    res.check("the saved file is kept in Recent across runs", DOC in recent, f"{recent!r}")
-    res.check("...once: opening then saving one file is ONE recent entry",
-              recent.count(DOC) == 1 and "(empty)" not in recent, f"{recent!r}")
+    recent = dbg.send(f"sh cat {RECENT}") or ""
+    res.check("the saved file is on the system's recent list, as Notepad's", f"Notepad\t{DOC}" in recent,
+              f"{recent!r}")
+    res.check("...once: opening then saving one file is ONE recent entry", recent.count(DOC) == 1, f"{recent!r}")
+    check_recent_menu(dbg, qmp, res)
 
     # REOPEN: close the window, open Notepad again, and the tab is back.
     w = window(dbg, "npo.txt")
@@ -204,7 +252,7 @@ def main():
     res = Results()
     print("notepad_options_test: checks")
     try:
-        run(dbg, res)
+        run(dbg, res, qmp)
     finally:
         dbg.close()
         qmp.close()

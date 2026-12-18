@@ -17,6 +17,7 @@ static const struct uui_stdcmd STD[] = {
     { "save_as",    UUI_CMD_SAVE_AS,    "Save as...",         "Ctrl+Shift+S", "tb-save" },
     { "undo",       UUI_CMD_UNDO,       "Undo",               "Ctrl+Z",       "tb-undo" },
     { "redo",       UUI_CMD_REDO,       "Redo",               "Ctrl+Y",       "tb-redo" },
+    { "recent",     UUI_CMD_RECENT,     "Recent files",       0,              0 },
 };
 #define NSTD ((int)(sizeof STD / sizeof STD[0]))
 _Static_assert(NSTD == UUI_CMD_STD_END - UUI_CMD_QUIT, "one row per UUI_CMD_*, in order");
@@ -32,5 +33,5 @@ const struct uui_stdcmd *uui_stdcmd_of(int code) {
 }
 
 const char *uui_stdcmd_words(void) {
-    return "quit, about, keys, copy, select_all, find, options, open, save, save_as, undo, redo";
+    return "quit, about, keys, copy, select_all, find, options, open, save, save_as, undo, redo, recent";
 }

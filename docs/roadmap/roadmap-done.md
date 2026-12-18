@@ -752,6 +752,7 @@ them by title.
 - [x] A `newapp.py` generator in `tools/dev/`: a new app's folder, `.ui`, `.c` and Start-menu entry; the tutorial's menu section
 - [x] `newapp.py` writes the app's tests too: a GUI tool with its `RUNNER` header, and a host app test with `--menu`
 - [x] `uui_document`: dirty title, Open/Save/Save As, ask on close; Notepad, then Paint (Theme Editor: title and close only)
+- [x] `uui_document`'s Recent: a `std=recent` submenu the toolkit fills from `base/urecent.h`, Notepad's own Recent menu moved onto it
 
 ### Desktop productivity apps
 

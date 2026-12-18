@@ -46,6 +46,13 @@ static int read_entry(const struct uapp *a, struct uappentry *e) {
     return uappentry_read(path, e);
 }
 
+void uapp_std_name(const struct uapp *a, char *out, int cap) {
+    struct uappentry e;
+    read_entry(a, &e);
+    snprintf(out, (size_t)cap, "%s", app_name(a, &e));
+    uappentry_free(&e);
+}
+
 enum { ID_COPY = 1, ID_CLOSE, ID_FILTER, ID_LIST };
 
 // --- About -----------------------------------------------------------------------

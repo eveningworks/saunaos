@@ -353,6 +353,8 @@ static int build_toolbar(struct uui_builder *b, struct bwin *w, struct udecl_nod
         int bad = 0;
         const struct uui_stdcmd *std = std_of(b, kn, &bad);
         if (bad) return -1;
+        if (std && std->code == UUI_CMD_RECENT)
+            return udecl_fail(d, kn->line, "std=recent is a menu row: its files are a submenu");
         ti->label = udecl_text(kn);
         ti->icon = udecl_get(&b->d, kn, "icon");
         if (!ti->icon && std) ti->icon = std->icon;

@@ -471,6 +471,14 @@ struct uapp_desc {
     //   build from /etc/os-release); UUI_CMD_KEYS opens the shortcut list,
     //   made from the accelerators above, so a key and its listing cannot
     //   disagree. An app with its own About uses its own code.
+    // - RECENT FILES: a menu row `std=recent` is a submenu uapp keeps
+    //   filled with the files this app opened (ui/uui_recent.h, read as a
+    //   menu opens). A file's row arrives here as UUI_CMD_RECENT_0 + i --
+    //   its path uui_recent_path(uapp_recent(a), code), or
+    //   uui_document_command() opens it -- and Clear list is carried out.
+    //   The app records what it opens and saves: uui_recent_add(). THE
+    //   ROW IS WRITTEN (its `sub` pointed at the files): a C table holding
+    //   one must not be const.
     void (*on_command)(struct uapp *a, int code);
     // Each command's UUI_MI_* state, asked per draw and before a key fires.
     unsigned (*item_flags)(int code);
@@ -827,6 +835,10 @@ void uapp_flush(struct uapp *a);
 // alone -- what uapp's own default refuses on.
 int uapp_question_open(struct uapp *a);
 int uapp_inwindow_question_open(struct uapp *a);
+
+// The Recent files list behind a `std=recent` menu row (uapp_desc's
+// on_command), or NULL when the window has none.
+struct uui_recent *uapp_recent(struct uapp *a);
 
 // The KEY_MOD_* bits held, as of the event being handled -- what a
 // handler with no `mods` of its own asks (a widget's wheel: Ctrl+wheel

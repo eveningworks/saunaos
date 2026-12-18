@@ -11,7 +11,10 @@
 #include "ui/uui_menubar.h"
 #include "ui/uui_toolbar.h"
 #include "ui/uui_onebar.h"
+#include "ui/uui_recent.h"
+#include "ui/uui_stdcmd.h"
 #include "base/ugrow.h"
+#include "base/urecent.h"   // URECENT_APP
 #include "keycombo.h"
 #include "keyboard.h"
 #include <stdlib.h>
@@ -143,7 +146,7 @@ static void bind_menu(struct uapp *a, const struct uui_menu_item *items, int n, 
                       int depth, const char *menu) {
     for (int i = 0; i < n; i++) {
         const struct uui_menu_item *mi = &items[i];
-        if (!mi->label || (mi->style & UUI_MIS_HEADER)) continue;
+        if (!mi->label || (mi->style & (UUI_MIS_HEADER | UUI_MIS_NOTE))) continue;
         if (!mi->sub) { bind(a, mi->accel, mi->code, branch, nbranch, 0, mi->label, menu); continue; }
         if (depth >= UUI_MENU_MAX_DEPTH) continue;   // deeper than any menu opens
         int k = nbranch;
@@ -170,6 +173,45 @@ static void collect(struct uui_item *it, void *ctx) {
         c->bars[c->nbar++] = it;
 }
 
+// --- Recent files ------------------------------------------------------------------
+
+// The window whose list the menu bars' two callbacks below read: the main
+// window's, as the commands are (one uapp per process).
+static struct uapp *g_recent_app;
+
+static unsigned recent_flags(int code) {
+    struct uapp *a = g_recent_app;
+    unsigned f;
+    if (a && a->cmds.recent && uui_recent_flags(a->cmds.recent, code, &f)) return f;
+    return a && a->desc->item_flags ? a->desc->item_flags(code) : 0;
+}
+
+static void recent_show(int code) {
+    if (g_recent_app && g_recent_app->cmds.recent) uui_recent_about_to_show(g_recent_app->cmds.recent, code);
+}
+
+// Every `std=recent` row: a leaf as the builder made it, a submenu from here.
+// The rows are the builder's heap, not the app's const table.
+static int attach_recent(struct uapp *a, const struct uui_menu_item *items, int n, int depth) {
+    int found = 0;
+    for (int i = 0; i < n; i++) {
+        const struct uui_menu_item *mi = &items[i];
+        if (mi->sub && mi->code != UUI_CMD_RECENT && depth < UUI_MENU_MAX_DEPTH)
+            found |= attach_recent(a, mi->sub, mi->sub_count, depth + 1);
+        if (!mi->label || mi->code != UUI_CMD_RECENT) continue;
+        if (!a->cmds.recent) {
+            char name[URECENT_APP];
+            uapp_std_name(a, name, sizeof name);
+            if (!(a->cmds.recent = malloc(sizeof *a->cmds.recent))) return found;
+            uui_recent_init(a->cmds.recent, name, UUI_RECENT_DEFAULT);
+        }
+        found |= uui_recent_attach(a->cmds.recent, (struct uui_menu_item *)mi);
+    }
+    return found;
+}
+
+struct uui_recent *uapp_recent(struct uapp *a) { return a ? a->cmds.recent : 0; }
+
 static int has_menu_button(const struct uui_toolbar *t) {
     for (int i = 0; i < t->count; i++)
         if (t->items[i].code == UUI_CMD_MENU && t->items[i].icon) return 1;
@@ -192,6 +234,11 @@ void uapp_cmd_open(struct uapp *a) {
         struct uui_menubar *m = c->menus[i]->widget;
         if (!c->menus[i]->id) c->menus[i]->id = next_id++;
         if (d->item_flags) m->item_flags = d->item_flags;
+        if (attach_recent(a, m->items, m->count, 0)) {
+            g_recent_app = a;
+            m->item_flags = recent_flags;
+            m->about_to_show = recent_show;
+        }
         int branch[UUI_MENU_MAX_DEPTH];
         bind_menu(a, m->items, m->count, branch, 0, 0, 0);
     }
@@ -232,6 +279,7 @@ static int carry_out(struct uapp *a, int code) {
     case UUI_CMD_QUIT: uapp_close_asked(a, 0); return 1;
     case UUI_CMD_ABOUT: uapp_std_about(a); return 1;
     case UUI_CMD_KEYS: uapp_std_keys(a); return 1;
+    case UUI_CMD_RECENT_CLEAR: return a->cmds.recent && uui_recent_command(a->cmds.recent, code);
     default: return 0;
     }
 }
