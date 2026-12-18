@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 13 | 5 |
 | [Storage](#storage) | 95 | 87 |
-| [The GUI](#the-gui) | 260 | 403 |
+| [The GUI](#the-gui) | 264 | 403 |
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 56 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 49 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **692** | **1134** |
+| **Total** | **696** | **1134** |
 <!-- END at-a-glance -->
 
 
@@ -661,6 +661,17 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] The rest: Disks, Device Manager, Boot Manager, Disk Mark, Config Editor, both players, Paint, Crash Reports, Theme Editor
 
 *2 done -- [roadmap-done.md](roadmap-done.md#one-bar-in-every-app)*
+
+### Simpler C GUI apps
+
+**Needs:** nothing. Picked 2026-12-18: proposals 1 and 3 of [app-commands-design.md](../design/app-commands-design.md), designed first, built in a later session.
+
+**Status (2026-12-18; `commands:`):** designed, nothing built. Next: stage 1, `on_command` and `accel=` bindings in uapp, Log Viewer converted as the proof.
+
+- [ ] `on_command` and `item_flags` in `uapp_desc`: buttons, menus, toolbars and ≡ routed by uapp
+- [ ] A menu row's `accel=` binds its key -- focused widget first, then the table, then `on_key`
+- [ ] Log Viewer on `on_command`, its hand-matched control codes gone
+- [ ] A `newapp.py` generator in `tools/dev/`: a new app's folder, `.ui`, `.c` and Start-menu entry; the tutorial's menu section
 
 ### Updates in Software
 

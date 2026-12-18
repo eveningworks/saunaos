@@ -4,12 +4,13 @@
 
 A staged plan per area: what exists (measured), what is missing, the order to build it in, and often the case against. Read the one for an area before changing it. Each doc's first line says how far it got; its stage headings say which stages.
 
-## Planned (3)
+## Planned (4)
 
 *designed, nothing built*
 
 | Document | About |
 |---|---|
+| [app-commands-design.md](app-commands-design.md) | App commands: one callback for every way a command is given |
 | [linux-port-design.md](linux-port-design.md) | w16, the DOS layer and Retro Launcher on Linux |
 | [netstack-design.md](netstack-design.md) | The network stack in ring 3 |
 | [w16-tasks-design.md](w16-tasks-design.md) | w16: several Windows programs in one w16 -- a shared VDM |

@@ -1,0 +1,141 @@
+# App commands: one callback for every way a command is given
+
+**Status: Planned**
+
+A plan to make a C GUI app shorter without making it weaker: every
+button, menu item, toolbar item, ≡ row and keyboard shortcut reaches the
+app as ONE call, `on_command(a, code)`, and a menu item's `accel=` becomes
+the shortcut itself instead of a label the app has to match by hand. Then
+a generator writes a new app's files in one go. Asked 2026-12-18 ("is
+there anything we can do to simplify doing GUI apps with C, but it's
+still powerful?"); the maintainer picked proposals 1 and 3, designed
+first and built in a later session.
+
+## The finding that shapes the plan
+
+**The STATE half of a command model is already here; the DELIVERY half
+is not.** `item_flags(code)` answers "greyed? ticked?" per draw for the
+menu bar and the toolbar alike (GTK's action-state model,
+`ui/uui_menubar.h`), and `.ui` files declare the menus and bars
+(`ui-files-design.md`). But a command arrives by four different doors:
+
+- a lone button: `on_action(code)`, from uapp;
+- a menu item: `on_widget(id)`, then `uui_menubar_take_code()`; plus
+  `uui_menubar_key()` first in `on_key` for F10 and an open menu's
+  arrows, and `uui_menubar_set_bounds()` on every layout;
+- a toolbar item: `on_widget(id)`, then `uui_toolbar_take_code()`, and
+  `uui_toolbar_tick()` for its tooltip;
+- a shortcut: `on_key`, matching the CONTROL CODE by hand
+  (`case 0x13: /* Ctrl+S */`) -- while the menu row beside it says
+  `accel="Ctrl+S"`, which binds nothing (`uui_menu_item.accel`, "Purely a
+  label"). Two sources of truth for one key, free to drift.
+
+21 apps under `userland/apps/` repeat the menu half by hand (`grep -l
+uui_menubar_take_code`, 2026-12-18), and the one bar (`ui/uui_onebar.h`)
+adds three more calls to each app that has it. Log Viewer's `on_widget`
+and `on_key` open with this routing before they do anything of their own.
+
+## What real systems do
+
+- **Windows**: a menu item, a button and an accelerator all arrive as
+  the same `WM_COMMAND` with the item's numeric id; an ACCELERATOR TABLE
+  (`TranslateAccelerator`) turns keys into those ids before the window
+  procedure sees them.
+- **Qt**: a `QAction` is ONE object put in a menu, a toolbar and a
+  shortcut at once, its enabled/checked state shared; a focused widget
+  that wants the key first says so (`QEvent::ShortcutOverride` -- a line
+  edit keeps Ctrl+C).
+- **GTK 4**: a named `GAction`, activated by menus, buttons and
+  `gtk_application_set_accels_for_action()`; its state is the action's,
+  not the widget's.
+
+**SaunaOS follows Win32's SHAPE -- an int command, which every app here
+already has as its `CMD_*` enum -- with GTK's state model (which it
+has) and Qt's rule that a focused widget gets first refusal on a key.**
+It deliberately has no action OBJECTS: the int is the action, `item_flags`
+is its state, and the menu tree stays const data.
+
+## The plan
+
+### Stage 1 -- `on_command` (proposal 1)
+
+`struct uapp_desc` gains
+
+```c
+// Every commit, by any route: a button, a menu or toolbar row, ≡, a
+// shortcut bound from an accel=. Set it and uapp does the routing.
+void (*on_command)(struct uapp *a, int code);
+// The state of every command, asked per draw and before a shortcut
+// fires -- given to every menu bar and toolbar in `widgets`.
+unsigned (*item_flags)(int code);
+```
+
+With `on_command` set, uapp does what each app does by hand today:
+
+1. **Menus and toolbars in `widgets`** -- found by their ops
+   (`uui_menubar_ops`, `uui_toolbar_ops`): uapp takes their parked code
+   and calls `on_command`; runs `uui_menubar_key()` before the app's
+   `on_key`; sets each bar's bounds to the window on every layout; ticks
+   the toolbar's tooltip; points both at `desc.item_flags`.
+2. **Buttons**: a lone button's commit goes to `on_command` (`on_action`
+   stays for an app that sets only that).
+3. **Shortcuts from `accel=`**: at window creation uapp walks the menu
+   tree and the toolbar items, parses each `accel` with the spelling the
+   desktop's shortcuts already use (the parser behind
+   `shortcut_value_valid()`, `base/ushortcuts.h`; `Ctrl+O` and `Ctrl-O`
+   both appear in the tree), and builds the window's accelerator table.
+   A key is offered in this order: **the focused widget** (a text field
+   keeps Ctrl+C and Home), then **the table** (skipped when `item_flags`
+   says DISABLED -- so `do_command()`'s own "if disabled, return" goes
+   away), then **`on_key`**. A combination the compositor owns (Alt+F4,
+   Super) is never bound -- the row may still SAY it, as File > Exit
+   says Alt+F4.
+4. **The one bar**: the reserved toolbar command `menu` (`command=menu`
+   in a `.ui` file) opens the folded bar under its button, and Ctrl+M,
+   the toggle row and the saved choice are handled with the app's
+   `app_id` -- the `uui_onebar_*` calls leave the apps.
+
+Without `on_command`, nothing changes: every app keeps working as it
+is, and converts when it is next touched (the toolkit's "fix as
+touched" rule).
+
+**The proof**: Log Viewer converted -- its input section from routing to
+a `switch` of what its commands do, and its `case 0x13:` key table gone
+because `logview.ui`'s accels now bind. Its tests (`logview_test.py`,
+`onebar_test.py`) unchanged and green; the line count before and after
+in the commit.
+
+**Tests**: a host app test (`tools/hostchecks/uitest/`, the headless
+`uitest_app.c` harness) of a small app with a menu, a toolbar, a button
+and a text field: each route reaches `on_command` with the right code; a
+DISABLED command's shortcut does nothing; Ctrl+C in a focused text field
+copies and does not fire Edit > Copy; Alt+F4 in an accel is not bound.
+Each with a mutation that turns it red.
+
+### Stage 2 -- `newapp` (proposal 3)
+
+`tools/dev/newapp.py NAME "Title" [--menu] [--in apps|demos]` writes a
+building, launchable app: `userland/apps/<in>/<name>/component.mk`,
+`<name>.ui` (a window, and with `--menu` a menu bar, a toolbar with ≡ and
+File > Exit), `<name>.c` (`main`, the names table, `on_command`,
+`item_flags`), and its Start-menu entry in `data/wm/applications/`. The
+generated app passes the static checks as written (`item_flags` present,
+`check_control_states.py`), and `newapp.py --check` builds one in a
+scratch tree so the template cannot rot. The tutorial
+(`docs/guides/gui-app-tutorial.md`) gains a menu section on `on_command`
+and points at the generator.
+
+### Later, not picked -- command names without a C table (proposal 2)
+
+`.ui` command words numbered at load, the app asking
+`uui_builder_command(b, "save")` once, or a per-name callback table.
+Worth it only if stage 1 leaves the names table as the main chore.
+
+## Open questions for the build session
+
+- **Context menus**: a `uapp_popup_menu(a, items, x, y)` whose commit
+  also goes to `on_command` would finish the set; in stage 1 or after?
+- **Accels in a toolbar's overflow menu** are labels today too; the same
+  table covers them if a toolbar item's `accel` is parsed alongside.
+- **Two windows of one app** (`uapp_window`): one table per window, as
+  Win32's accelerator table is per window.
