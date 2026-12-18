@@ -105,6 +105,8 @@ before writing a rate here, and before believing an old one.
 - [ ] **`duration_test`'s `sleep 0.3` TOOK 3367 ms ONCE, IN A PREFLIGHT ON 2026-10-20** ("exit 0 after 3367 ms" against 300) -- details in test-flakes-details.md
 - [ ] **`sleep_test`'s deadline checks FAIL NOW AND THEN under TCG WHERE THE HOST'S IDLE STATES CANNOT BE HELD** (a Claude Code cloud container: no `/dev/cpu_dma_latency`) -- details in test-flakes-details.md
 - [ ] **`disks_test.py`'s `Escape stops Disks' own pass, and nothing is reported` FAILS EVERY RUN** (2026-12-06, 3 runs in 3 at dd7abfbe+, KVM) -- details in test-flakes-details.md
+- [ ] **`diskmark_test.py`'s six `Choose folder` checks FAIL** (2026-12-18, 1 run at 82ee66ecf and 1 at 6feaffe0a) -- details in test-flakes-details.md
+- [ ] **`disks_resize_test.py`'s `the kernel says why it cannot shrink` FAILS: it expects a refusal shrinking no longer makes** (2026-12-18, since eeba558ee) -- details in test-flakes-details.md
 - [ ] **`paint_test.py` FAILS ONE CHECK IN ABOUT HALF ITS RUNS ALONE UNDER TCG, A DIFFERENT ONE EACH TIME.** -- details in test-flakes-details.md
 - [ ] **THE FULL GUI SUITE FAILS 2-4 TOOLS A RUN AT THE DEFAULT JOBS, A DIFFERENT SET EACH TIME.** -- details in test-flakes-details.md
 - [ ] **`title_text_test`'s "two 300-byte tab labels arrive whole" read two tabs with EMPTY labels** (`got [0, 0] bytes`) -- details in test-flakes-details.md

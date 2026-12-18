@@ -14,14 +14,13 @@ A staged plan per area: what exists (measured), what is missing, the order to bu
 | [netstack-design.md](netstack-design.md) | The network stack in ring 3 |
 | [w16-tasks-design.md](w16-tasks-design.md) | w16: several Windows programs in one w16 -- a shared VDM |
 
-## Partly built (23)
+## Partly built (22)
 
 *some stages built, more planned*
 
 | Document | About |
 |---|---|
 | [aml-design.md](aml-design.md) | AML: a namespace this kernel can walk, staged |
-| [app-commands-design.md](app-commands-design.md) | App commands: one callback for every way a command is given |
 | [arch-portability.md](arch-portability.md) | Architecture portability |
 | [blocking-design.md](blocking-design.md) | Blocking inside the kernel, and the lock that needs it |
 | [dos-design.md](dos-design.md) | DOS: running DOS programs and games on w16's CPU |
@@ -44,12 +43,13 @@ A staged plan per area: what exists (measured), what is missing, the order to bu
 | [w16-design.md](w16-design.md) | w16: running 16-bit Windows programs |
 | [w16-jit-design.md](w16-jit-design.md) | A JIT for w16's 32-bit code, and the executable memory it needs |
 
-## Built (30)
+## Built (31)
 
 *every stage that was going to be built is; the doc is now the record of why*
 
 | Document | About |
 |---|---|
+| [app-commands-design.md](app-commands-design.md) | App commands: one callback for every way a command is given |
 | [browser-design.md](browser-design.md) | A web browser |
 | [cc-design.md](cc-design.md) | A C and C++ compiler that runs on SaunaOS: GCC |
 | [clipboard-design.md](clipboard-design.md) | The clipboard past one page |

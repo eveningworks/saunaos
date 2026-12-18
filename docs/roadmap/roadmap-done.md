@@ -757,6 +757,8 @@ them by title.
 - [x] Context menus through `on_command`: a `uapp_popup_menu(a, items, x, y)` whose pick reaches `on_command`
 - [x] Notepad and Paint onto `on_command` and `std=` rows, their key tables and menu routing gone; then the other apps
 - [x] A right-click menu in the Terminal (Copy, Paste, Select all, Find) -- Konsole's and Windows Terminal's
+- [x] The other menu apps onto `on_command` -- Files, Terminal, Retro Launcher, Task Manager and the rest of `grep -l uui_menubar_take_code`
+- [x] Software's own About (a `uui_dialog` in its window) onto `std=about`
 
 ### Updates in Software
 

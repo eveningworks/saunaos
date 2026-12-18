@@ -1,6 +1,6 @@
 # App commands: one callback for every way a command is given
 
-**Status: Partly built**
+**Status: Built**
 
 **Stage 1 BUILT 2026-12-18** (`userland/libs/ui/uapp_cmd.c`; Log Viewer
 converted, 720 lines to 675; `tools/hostchecks/uitest/appcmd_uitest.c`).
@@ -127,6 +127,28 @@ Ctrl makes (0x13) with Ctrl held, as a keyboard does, since an accel
 matches modifiers exactly. The Terminal had no right-click menu to move
 (its `g_ctx` is two buttons' drop-downs).
 
+**Every other menu app BUILT 2026-12-18** -- the Terminal (with a
+right-click menu, GNOME Terminal's set), Help Viewer, the Browser, the
+File Manager, Retro Launcher and the eleven apps whose menus were already
+`.ui` files; a Help menu with Keyboard shortcuts and About in each that
+has a menu bar, File > Exit as `std=quit`, Software's own About replaced
+by `std=about`. What the conversions found: (1) uapp binds the accels
+BEFORE `on_open`, so a bar filled there binds nothing -- every bar is
+built in `main()`; (2) once `on_command` is set a lone button's commit
+arrives there, so button codes were moved clear of `CMD_*` (the
+Terminal's panel, Disks' Create, Files' and Retro Launcher's buttons);
+(3) a key a FOCUSED widget took skips the table but still reaches
+`on_key`, so where a focused widget eats keys the app's keys stay in
+`on_key` -- the Browser (a focused page takes every key) and the File
+Manager (its menus are popups rebuilt per open, so nothing binds; a
+hidden accelerator bar or a `desc.accels` table would be the next step,
+not picked); (4) a terminal's Ctrl keys are the program's: the
+Terminal's `wants_key` claims all but Ctrl+Shift, F1/F9/F10 and
+Ctrl+PgUp/PgDn; (5) an accel matches modifiers exactly, so the old
+tables' Shift+letter twins (`r` and `R`) no longer fire, and `"Enter"`
+binds 0x0A only. w16's DOS window keeps its menu by hand -- it is the
+emulated machine's.
+
 A plan to make a C GUI app shorter without making it weaker: every
 button, menu item, toolbar item, ≡ row and keyboard shortcut reaches the
 app as ONE call, `on_command(a, code)`, and a menu item's `accel=` becomes
@@ -156,8 +178,8 @@ menu bar and the toolbar alike (GTK's action-state model,
   `accel="Ctrl+S"`, which binds nothing (`uui_menu_item.accel`, "Purely a
   label"). Two sources of truth for one key, free to drift.
 
-21 apps under `userland/apps/` repeat the menu half by hand (`grep -l
-uui_menubar_take_code`, 2026-12-18), and the one bar (`ui/uui_onebar.h`)
+21 apps under `userland/apps/` repeated the menu half by hand (`grep -l
+uui_menubar_take_code`, 2026-12-18, before the conversions), and the one bar (`ui/uui_onebar.h`)
 adds three more calls to each app that has it. Log Viewer's `on_widget`
 and `on_key` open with this routing before they do anything of their own.
 
@@ -256,7 +278,7 @@ app answers them first:
 - **`about`**: a window built from the app's metadata -- its name and
   icon from its Start-menu entry, the build from the OS, one line the
   app's `.ui` gives (`about="..."`). Hex Viewer drew its own (converted
-  in 1b), and Software still does -- a `uui_dialog` in its window, its
+  in 1b), and Software did -- a `uui_dialog` in its window, its
   Close at the right. Retro Launcher has none: its "About" is a call's
   section on the calls page (corrected 2026-12-18);
 - **`keys`**: a sheet of the window's shortcuts, GENERATED from the

@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 13 | 5 |
 | [Storage](#storage) | 95 | 87 |
-| [The GUI](#the-gui) | 263 | 417 |
+| [The GUI](#the-gui) | 264 | 419 |
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 56 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 49 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **695** | **1148** |
+| **Total** | **696** | **1150** |
 <!-- END at-a-glance -->
 
 
@@ -667,12 +667,13 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 **Needs:** nothing. Picked 2026-12-18: proposals 1 and 3 of [app-commands-design.md](../design/app-commands-design.md), then standard commands, tests from `newapp` and `uui_document`; designed first, built in a later session.
 
-**Status (2026-12-18; `commands:`):** last shipped: the Terminal on `on_command` -- menus in `terminal.ui`, a right-click menu on the grid (GNOME Terminal's set), a `wants_key` that leaves Ctrl keys to the program, Help > Keyboard shortcuts and About; before it Notepad and Paint (82ee66ecf). Next: the other menu apps, in progress (picked 2026-12-18: all of them).
+**Status (2026-12-19; `commands:`):** last shipped: every menu app on `on_command` -- the Terminal with a right-click menu, Help Viewer, the Browser, Files, Retro Launcher and eleven more, a Help menu (shortcuts, About) in each, Software's About as `std=about`; before it Notepad and Paint (82ee66ecf). Next: not picked -- the items below.
 
-- [ ] The other menu apps onto `on_command` -- Files, Terminal, Retro Launcher, Task Manager and the rest of `grep -l uui_menubar_take_code`
-- [ ] Software's own About (a `uui_dialog` in its window) onto `std=about`
+- [ ] The File Manager's keys bound from its rows -- its menus are popups, so none binds; Win32's accelerator table (`desc.accels`)
+- [ ] An open in-window `uui_dialog` holds back the accelerators -- today each app's `wants_key` does (Software, Disk Mark)
+- [ ] An accel's Shift twin and Enter's 0x0D -- the old key tables took `r` and `R`, and `"Enter"` binds 0x0A only
 
-*11 done -- [roadmap-done.md](roadmap-done.md#simpler-c-gui-apps)*
+*13 done -- [roadmap-done.md](roadmap-done.md#simpler-c-gui-apps)*
 
 ### Updates in Software
 

@@ -1035,6 +1035,15 @@ bar again -- remembered for each app (`ui/uui_onebar.h`). Device Manager's
 commands (Refresh, Disable or Enable device, Export report) are on that
 bar, as in Windows.
 
+**One way in for every command**: in every app with a menu, a row's
+shortcut is the key itself -- the menu, the toolbar, ≡, the right-click
+menu and the key all run the same command, greyed together -- and
+**Help > Keyboard shortcuts** (F1) lists exactly the keys that work,
+with a filter; **Help > About** names the app and the build, with Copy
+version. The Terminal's grid has a **right-click menu** (Copy, Paste,
+Select All, Find, Options), Ctrl+Shift+Home and End scroll to the top
+and bottom, and its Ctrl keys stay the program's.
+
 **Hex Viewer** shows any file's bytes -- offsets, hex in groups of eight
 and the text beside them, 16 or 32 to a row -- and a disk image of
 gigabytes scrolls, since the file is read a page at a time and never
