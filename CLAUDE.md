@@ -31,7 +31,7 @@ programs written against the SDK (`docs/design/cc-design.md`).
 - **Rules that matter only while a file is open live in `.claude/rules/`**
   (docs editing, the Makefile, GDB, the skills' layout, USB audio, the
   design-doc list, the shared toolkit, drawing, the line editor, the
-  sandbox, writing a QMP test) and load when a matching file is read or edited, as
+  sandbox, writing a QMP test, a shipped `.ui` file) and load when a matching file is read or edited, as
   `userland/`, `kernel/fs/` and `kernel/lib/` have their own CLAUDE.md.
 - **THE CODE WINS OVER A DOC THAT DISAGREES WITH IT.** Believe the code,
   FIX THE DOC in the same change, and say plainly in your response that

@@ -1493,6 +1493,13 @@ class DebugConsole:
         # `gui key` takes ONE character or a number; the WM refuses a name
         # ("esc", "ret", "f4") in silence, and the test went on unpressed.
         k = str(k)
+        # A WHITESPACE OR CONTROL CHARACTER IS LOST ON THE LINE: "\n" ends the
+        # command and " " is trimmed, so `gui key` arrives with no key and the
+        # WM presses nothing, in silence (logview_test's Enter, 2026-12-18).
+        # Its code goes through intact.
+        if len(k) == 1 and (ord(k) <= 0x20 or ord(k) == 0x7F):
+            raise ValueError(f"gui key cannot carry {k!r} as a character -- pass its code "
+                             f"({hex(ord(k))}; Enter is 0x0a, Space 0x20, Esc 0x1b)")
         if len(k) > 1:
             try:
                 int(k, 0)

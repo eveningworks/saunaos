@@ -843,6 +843,15 @@ Shift, so `on_key`'s `mods` parameter is the only thing separating them
 entirely: Ctrl and Alt are already folded into the key itself, so
 `key == 'a' && (mods & KEY_MOD_CTRL)` is never true -- match 0x01.
 
+**A KEY THE UI NAMES WORKS IN EVERY STATE THE UI CAN BE IN** (2026-12-18,
+the maintainer's rule). A menu row's accel, the shortcut list (F1), a
+tooltip's "(Ctrl+O)" -- each is a promise, and it holds with the menu bar
+folded behind ≡, a pane hidden, a window too narrow for its toolbar. F10
+"opens the menu bar" did nothing while the bar was folded until stage 1b
+of `docs/design/app-commands-design.md` (KDE opens the hamburger menu
+then). A test of an advertised key presses it in each state the window
+offers, not only the default one.
+
 ## When feedback is required -- and when it isn't
 
 Feedback is required when the user **did something and the result isn't
@@ -967,6 +976,20 @@ the parts a script can see; the rest is the person writing the app.
   is that the wrong version still looks right on the default face,
   which is monospace -- a call site that multiplies is invisible until
   somebody selects a proportional face, and then its labels overlap.
+- **A DIALOG'S BUTTON ROW IS CENTRED: equal room left and right of it**
+  (2026-12-18, the maintainer's rule) -- a message box, an About box, a
+  question, a list's Close. A row of ONLY buttons is one item laid out
+  `UUI_CENTER` in the dialog's column, never pushed right by a
+  stretching spacer: a spacer row looks right-aligned in code and comes
+  out lopsided once the box is wider or narrower than the row expected
+  (uui_msgbox's Save / Don't save / Cancel sat 29 px from the left edge
+  and 7 px from the right). A SPLIT row -- something at the left (Restore
+  defaults, a note) and the answers at the right -- spans the width, its
+  two ends at the same margin. **Either way, check it by PIXELS**: the
+  gap from the window's left edge to the row's first control and from
+  its last control to the right edge, read from a settled frame, agree
+  within a pixel or two -- a screenshot that "looks fine" at thumbnail
+  size is how the lopsided box shipped.
 - **Budget both axes.** A row sized to exactly `gfx_char_h()` has the
   glyph's own background painting over its border.
 - **One hit-test per control, shared by drawing and input.** The
