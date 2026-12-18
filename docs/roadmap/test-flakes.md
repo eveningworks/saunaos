@@ -124,6 +124,7 @@ before writing a rate here, and before believing an old one.
 - [ ] **`screensaver_test.py`'s `colour=amber draws warm stars` FAILS NOW AND THEN, AND THE STARS IT PHOTOGRAPHS ARE GREY.** -- details in test-flakes-details.md
 - [ ] **`screensaver_test.py`'s `cube: reaches the whole screen` (`never went fullscreen`) FAILED 1 RUN IN 2** on 2026-12-16, 8 guests at once; the other cube checks passed in the same run. -- details in test-flakes-details.md
 - [ ] **`serial_backpressure_test.py` FAILED 2 RUNS IN 12 on the serial-tty tree, both times late in a long sequence of on-demand tools, and 6 in 6 alone.** -- details in test-flakes-details.md
+- [ ] **`tools/tests/gui/launch_test.py`'s `a script's context menu starts with Run in Terminal` FAILED 1 RUN in the 2026-12-18 nightly** (`menu=True asked=False finished=False`) -- details in test-flakes-details.md
 - [ ] **`tools/tests/gui/mouse_buttons_test.py`'s `5b. the pane descends` AND `tools/tests/gui/volume_test.py`'s `...while the device row below it did not change` FAILED ONCE EACH UNDER THE FULL SUITE.** -- details in test-flakes-details.md
 - [ ] **UNDER KASAN, `cwd_test`'s KTEST TIMES OUT (`FAIL: exited`) AND `libc_test` HANGS** (`no exit code`) -- details in test-flakes-details.md
 - [ ] **UNDER KASAN, A tfs3 KTEST READS PAST A GLOBAL: `global-out-of-bounds in k_memcmp`** -- details in test-flakes-details.md
