@@ -297,15 +297,20 @@ program knows.
   (Exit, Alt+F4), `about`, `keys` (Keyboard shortcuts, F1), `copy`
   (Ctrl+C), `select_all` (Ctrl+A), `find` (Find..., Ctrl+F), `options`
   (Options...), `open` (Open..., Ctrl+O), `save` (Ctrl+S), `save_as`
-  (Save as..., Ctrl+Shift+S), `undo` (Ctrl+Z) and `redo` (Ctrl+Y). The
+  (Save as..., Ctrl+Shift+S), `undo` (Ctrl+Z), `redo` (Ctrl+Y) and
+  `recent` (Recent files -- a menu row only). The
   row takes its label and key from the word -- write your own text in
   quotes to relabel it ("Copy line"), but never an `accel=` or a
   `command=` beside it. Three the desktop does itself: `quit` closes the
   window as Alt+F4 does, `about` opens the program's About window (its
   name and icon from its Start-menu entry, the window's `about="..."`
   line or the entry's description, and the build), and `keys` opens a
-  list of every shortcut the menus give, with a filter. On a toolbar
-  item, `std=` brings the icon and the tip too.
+  list of every shortcut the menus give, with a filter. `recent` is a
+  submenu the desktop fills: the files this program opened lately, each
+  with its folder, then Clear list -- the same files its taskbar jump
+  list shows. Choosing one reaches the program as a command it opens
+  the file for. On a toolbar item, `std=` brings the icon and the tip
+  too.
 - **Ticks and greying are the program's.** Whether "Follow new lines" is
   ticked or "Copy line" greyed changes as you work, so the file has no
   setting for it; the program answers each time the menu opens, by the
