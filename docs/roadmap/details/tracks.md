@@ -53,9 +53,6 @@ is small and follows the conventions from its first line.
   front ends only -- `base/uarchive.h` (over `utar.h`, `uzip.h` and
   `uinflate.h`, which deflates both ways) already lists, extracts and
   writes every one of them for the File Manager.
-- [ ] **`grep`'s everyday flags.** `-r`, `-l`, `-o`, `-w`, `-E`: the
-  matcher already does ERE, so this is option handling and a directory
-  walk.
 
 
 ## SIMD & the FPU
