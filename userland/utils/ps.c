@@ -272,13 +272,13 @@ static void print_tree(struct proc_info *procs, int n, int parent, int depth,
 }
 
 static const struct uargs_opt OPTS[] = {
-    { "tree",    't', 0, "show the parent/child structure", &o_tree, 0 },
-    { "ascii",   'A', 0, "draw --tree's lines in ASCII, as pstree -A does", &o_ascii, 0 },
-    { "threads", 'T', 0, "include threads as rows of their own", &o_threads, 0 },
-    { "sched",   'c', 0, "add the scheduling class, realtime priority and nice", &o_sched, 0 },
-    { "sandbox", 's', 0, "add a sandboxed process's promises, and +RIGHT for each right it holds; - for no sandbox", &o_sandbox, 0 },
-    { "delay",   'd', 0, "add the time waited on the disk, on kernel locks and for the CPU", &o_delay, 0 },
-    { "user",    'u', 0, "add the user each process runs as", &o_user, 0 },
+    { "tree",    't', 0, "show the parent/child structure", &o_tree, 0, 0 },
+    { "ascii",   'A', 0, "draw --tree's lines in ASCII, as pstree -A does", &o_ascii, 0, 0 },
+    { "threads", 'T', 0, "include threads as rows of their own", &o_threads, 0, 0 },
+    { "sched",   'c', 0, "add the scheduling class, realtime priority and nice", &o_sched, 0, 0 },
+    { "sandbox", 's', 0, "add a sandboxed process's promises, and +RIGHT for each right it holds; - for no sandbox", &o_sandbox, 0, 0 },
+    { "delay",   'd', 0, "add the time waited on the disk, on kernel locks and for the CPU", &o_delay, 0, 0 },
+    { "user",    'u', 0, "add the user each process runs as", &o_user, 0, 0 },
     { 0 }
 };
 

@@ -41,11 +41,11 @@ static int opt_all, opt_dry, opt_verbose;
 static const char *opt_config;
 
 static const struct uargs_opt OPTS[] = {
-    { "all",     'a', 0, "walk every rule's tree, the `once` ones too", &opt_all, 0 },
-    { "dry-run", 'n', 0, "say what would change; change nothing", &opt_dry, 0 },
-    { "verbose", 'v', 0, "say each file changed", &opt_verbose, 0 },
-    { "config",  'c', "FILE", "read FILE instead of /etc/owners.conf", 0, &opt_config },
-    { 0, 0, 0, 0, 0, 0 },
+    { "all",     'a', 0, "walk every rule's tree, the `once` ones too", &opt_all, 0, 0 },
+    { "dry-run", 'n', 0, "say what would change; change nothing", &opt_dry, 0, 0 },
+    { "verbose", 'v', 0, "say each file changed", &opt_verbose, 0, 0 },
+    { "config",  'c', "FILE", "read FILE instead of /etc/owners.conf", 0, &opt_config, 0 },
+    { 0, 0, 0, 0, 0, 0, 0 },
 };
 
 static const struct uargs_prog PROG = {

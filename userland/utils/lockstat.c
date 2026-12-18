@@ -32,9 +32,9 @@ static int g_entries, g_all;
 static const char *g_interval;
 
 static const struct uargs_opt OPTS[] = {
-    { "interval", 'i', "SECONDS", "count over the next SECONDS instead of since boot", 0, &g_interval },
-    { "entries", 'e', 0, "also who uses the kernel lock: each core, and the entries holding it longest", &g_entries, 0 },
-    { "all", 'a', 0, "with -e, every entry rather than the top 15", &g_all, 0 },
+    { "interval", 'i', "SECONDS", "count over the next SECONDS instead of since boot", 0, &g_interval, 0 },
+    { "entries", 'e', 0, "also who uses the kernel lock: each core, and the entries holding it longest", &g_entries, 0, 0 },
+    { "all", 'a', 0, "with -e, every entry rather than the top 15", &g_all, 0, 0 },
     { 0 },
 };
 

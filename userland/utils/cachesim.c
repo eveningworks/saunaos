@@ -18,8 +18,8 @@ static const char *g_interval;
 static int g_top;
 
 static const struct uargs_opt OPTS[] = {
-    { "interval", 'i', "SECONDS", "count only what is read during the next SECONDS", 0, &g_interval },
-    { "top", 't', 0, "who reads: the heaviest processes and paths, instead of the sizes", &g_top, 0 },
+    { "interval", 'i', "SECONDS", "count only what is read during the next SECONDS", 0, &g_interval, 0 },
+    { "top", 't', 0, "who reads: the heaviest processes and paths, instead of the sizes", &g_top, 0, 0 },
     { 0 }
 };
 

@@ -16,8 +16,8 @@
 static int o_parents;
 
 static const struct uargs_opt OPTS[] = {
-    { "parents", 'p', 0, "make parent folders as needed; a folder already there is no error", &o_parents, 0 },
-    { 0, 0, 0, 0, 0, 0 },
+    { "parents", 'p', 0, "make parent folders as needed; a folder already there is no error", &o_parents, 0, 0 },
+    { 0, 0, 0, 0, 0, 0, 0 },
 };
 
 static const struct uargs_prog PROG = {

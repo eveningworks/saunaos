@@ -21,8 +21,8 @@ static struct udev_prop g_props[UDEV_PROPS_MAX];
 static int g_persist, g_addresses;
 
 static const struct uargs_opt OPTS[] = {
-    { "persist",   'p', 0, "with disable: keep it disabled after a restart", &g_persist, 0 },
-    { "addresses", 'a', 0, "with report: include MAC and IP addresses", &g_addresses, 0 },
+    { "persist",   'p', 0, "with disable: keep it disabled after a restart", &g_persist, 0, 0 },
+    { "addresses", 'a', 0, "with report: include MAC and IP addresses", &g_addresses, 0, 0 },
     { 0 }
 };
 

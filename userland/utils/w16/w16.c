@@ -62,47 +62,47 @@ uint32_t g_w16_dos_cycles;
 static char g_exe[W16_PATH_MAX];         // the program, as an absolute path: its settings' key
 
 static const struct uargs_opt OPTS[] = {
-    { "info", 'i', NULL, "print the program's segments and the functions it imports", &g_info, NULL },
+    { "info", 'i', NULL, "print the program's segments and the functions it imports", &g_info, NULL, 0 },
     { "prompt", 0, NULL, "open a DOS prompt in the folder FILE names (drive C: without one), in a window "
-      "that closes at EXIT", &g_prompt, NULL },
+      "that closes at EXIT", &g_prompt, NULL, 0 },
     { "check", 'c', NULL, "list what the program imports, which of it w16 has, its kind, and the icon; "
-      "several FILEs, each answer after a `checked STATUS LENGTH FILE` line", &g_check, NULL },
+      "several FILEs, each answer after a `checked STATUS LENGTH FILE` line", &g_check, NULL, 0 },
     { "fonts", 'f', NULL, "list Windows 3.11's own fonts found on drive C:, with a sample of each face",
-      &g_fonts, NULL },
+      &g_fonts, NULL, 0 },
     { "sounds", 's', NULL, "list each sound event, the file it plays and whether drive C: has it",
-      &g_sounds, NULL },
+      &g_sounds, NULL, 0 },
     { "trace", 't', "FILE", "log every Windows call the program makes to FILE (Wine's +relay)",
-      NULL, &g_trace_path },
+      NULL, &g_trace_path, 0 },
     { "why", 'w', "CALL", "say what CALL (USER.121) does and how w16 answers it, from the calls page",
-      NULL, &g_why },
+      NULL, &g_why, 0 },
     { "skip-missing", 0, NULL, "answer a call w16 lacks with 0 and run on, naming it on stderr and in the "
       "last-run record -- the program may get further, or go wrong where nothing says why (the `missing` "
-      "setting chooses it for good)", &g_w16_skip_missing, NULL },
+      "setting chooses it for good)", &g_w16_skip_missing, NULL, 0 },
     { "install", 0, "DISKS", "install Windows 3.x onto drive C: from its disks: a folder of their files, "
-      "a folder per disk, or the floppy images", NULL, &g_install },
-    { "dry-run", 'n', NULL, "with --install, say what would go where and change nothing", &g_dry_run, NULL },
+      "a folder per disk, or the floppy images", NULL, &g_install, 0 },
+    { "dry-run", 'n', NULL, "with --install, say what would go where and change nothing", &g_dry_run, NULL, 0 },
     { "replace-ini", 0, NULL, "with --install, make WIN.INI, SYSTEM.INI and CONTROL.INI afresh even "
-      "where drive C: has them", &g_replace_ini, NULL },
+      "where drive C: has them", &g_replace_ini, NULL, 0 },
     { "groups", 'g', NULL, "make Program Manager a group for each of Retro Launcher's folders, on drive C: "
-      "(RL1.GRP...), and take away those of folders no longer in the list", &g_groups, NULL },
+      "(RL1.GRP...), and take away those of folders no longer in the list", &g_groups, NULL, 0 },
     { "no-jit", 0, NULL, "run a program's protected-mode code in the interpreter only, as the `jit` setting "
-      "off does: for a program the translator breaks, and to tell whether it is the translator", &g_no_jit, NULL },
+      "off does: for a program the translator breaks, and to tell whether it is the translator", &g_no_jit, NULL, 0 },
     { "jit-threshold", 0, "N", "translate a block of protected-mode code after N arrivals at it (default 50)",
-      NULL, &g_jit_threshold },
+      NULL, &g_jit_threshold, 0 },
     { "cycles", 0, "N", "a DOS program's speed, over its `dos_speed` setting: `auto` runs real mode at 3000 "
       "instructions an emulated millisecond and a protected-mode (DPMI) program as fast as the machine goes, "
-      "`max` runs everything that fast, a count from 100 to 2000000 runs everything at that", NULL, &g_cycles },
+      "`max` runs everything that fast, a count from 100 to 2000000 runs everything at that", NULL, &g_cycles, 0 },
     { "trace-words", 0, "OFFS", "with --trace, log these words of the program's data segment beside each "
       "message it dispatches: hex offsets, comma-separated (a0c,21e) -- a program's own state, for "
-      "following its logic", NULL, &g_w16_trace_words },
+      "following its logic", NULL, &g_w16_trace_words, 0 },
     { "stats", 0, "FILE", "write where the program's time goes to FILE every few seconds and at its end: "
-      "its own code against each module's calls, MIPS, and what the JIT did", NULL, &g_stats_path },
+      "its own code against each module's calls, MIPS, and what the JIT did", NULL, &g_stats_path, 0 },
     { "keys", 0, "SCRIPT", "type SCRIPT into a DOS program as it runs, from its 100th emulated ms: a key "
       "each 30 ms, \\e Esc and \\r Enter, {wN} N ms of nothing, {until X,Y=RRGGBB} until the picture's "
       "pixel is that colour -- for driving a program from afar (`remote.py launch`); @FILE reads it from FILE",
-      NULL, &g_w16_dos_keys },
+      NULL, &g_w16_dos_keys, 0 },
     { "exit-after", 0, "SECONDS", "close a DOS program's window after SECONDS of its emulated time, as "
-      "Close would: a timed run whose --stats are its last", NULL, &g_exit_after },
+      "Close would: a timed run whose --stats are its last", NULL, &g_exit_after, 0 },
     { 0 },
 };
 

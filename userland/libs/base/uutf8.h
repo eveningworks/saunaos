@@ -19,6 +19,10 @@ static inline uint32_t uutf8_decode(const char *s, int avail, int *len) {
     return kutf8_decode(s, avail, len);
 }
 static inline int uutf8_encode(uint32_t cp, char out[4]) { return kutf8_encode(cp, out); }
+// Case for the scripts a keyboard layout types (kutf8.h says which); any
+// other character comes back unchanged.
+static inline uint32_t uutf8_toupper(uint32_t c) { return kutf8_toupper(c); }
+static inline uint32_t uutf8_tolower(uint32_t c) { return kutf8_tolower(c); }
 
 // Where the character ENDING at byte `i` begins. Through uutf8_decode()
 // rather than kutf8_prev(), so a host check that swaps the decoder for a

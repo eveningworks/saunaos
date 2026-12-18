@@ -14,12 +14,12 @@
 static int o_user, o_group, o_groups, o_name, o_real;
 
 static const struct uargs_opt OPTS[] = {
-    { "user",   'u', 0, "only the effective user id", &o_user, 0 },
-    { "group",  'g', 0, "only the effective group id", &o_group, 0 },
-    { "groups", 'G', 0, "only the group ids, every one", &o_groups, 0 },
-    { "name",   'n', 0, "with -u, -g or -G: the name instead of the number", &o_name, 0 },
-    { "real",   'r', 0, "with -u, -g or -G: the real id instead of the effective one", &o_real, 0 },
-    { 0, 0, 0, 0, 0, 0 },
+    { "user",   'u', 0, "only the effective user id", &o_user, 0, 0 },
+    { "group",  'g', 0, "only the effective group id", &o_group, 0, 0 },
+    { "groups", 'G', 0, "only the group ids, every one", &o_groups, 0, 0 },
+    { "name",   'n', 0, "with -u, -g or -G: the name instead of the number", &o_name, 0, 0 },
+    { "real",   'r', 0, "with -u, -g or -G: the real id instead of the effective one", &o_real, 0, 0 },
+    { 0, 0, 0, 0, 0, 0, 0 },
 };
 
 static const struct uargs_prog PROG = {

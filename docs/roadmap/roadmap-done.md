@@ -354,6 +354,7 @@ them by title.
 ### Command-line tools
 
 - [x] `top`: a live full-screen process view -- what `ps` and `pmon` show once, refreshed in place
+- [x] The pipeline core: `sort`, `uniq`, `cut`, `tr`, `tee`, `xargs`, `find`, `basename`, `dirname`, `rmdir`, `seq`, `date`, `du`, `which`
 
 ### SIMD & the FPU
 

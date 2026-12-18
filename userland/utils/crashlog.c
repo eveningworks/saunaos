@@ -29,7 +29,7 @@
 
 static int g_panics;
 static const struct uargs_opt OPTS[] = {
-    { "panics", 0, 0, "list the boots that panicked, or with BOOT show that one's last kernel lines", &g_panics, 0 },
+    { "panics", 0, 0, "list the boots that panicked, or with BOOT show that one's last kernel lines", &g_panics, 0, 0 },
     { 0 },
 };
 

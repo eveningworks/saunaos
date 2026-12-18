@@ -19,8 +19,8 @@ static const char *g_size;
 static int g_quiet;
 
 static const struct uargs_opt OPTS[] = {
-    { "size", 's', "PX", "the thumbnail's longer side in pixels, 16..256 (default 64)", 0, &g_size },
-    { "quiet", 'q', 0, "print nothing; the exit status says how it went", &g_quiet, 0 },
+    { "size", 's', "PX", "the thumbnail's longer side in pixels, 16..256 (default 64)", 0, &g_size, 0 },
+    { "quiet", 'q', 0, "print nothing; the exit status says how it went", &g_quiet, 0, 0 },
     { 0 }
 };
 

@@ -13,14 +13,14 @@ static const char *g_app = "Shell", *g_icon, *g_urgency = "normal", *g_actions, 
 static int g_transient, g_wait;
 
 static const struct uargs_opt OPTS[] = {
-    { "app",       'a', "NAME",  "who it is from (default Shell): the name its setting has", 0, &g_app },
-    { "icon",      'i', "ICON",  "an icon name, such as drive or tray-bell", 0, &g_icon },
-    { "urgency",   'u', "LEVEL", "low, normal (the default) or critical", 0, &g_urgency },
-    { "actions",   'A', "LIST",  "up to three button labels, comma-separated", 0, &g_actions },
-    { "transient", 't', 0,       "not kept in the history", &g_transient, 0 },
-    { "replace",   'r', "ID",    "update notification ID in place", 0, &g_replace },
-    { "wait",      'w', 0,       "wait for the answer and print it", &g_wait, 0 },
-    { "close",     'c', "ID",    "take notification ID down, and do nothing else", 0, &g_close },
+    { "app",       'a', "NAME",  "who it is from (default Shell): the name its setting has", 0, &g_app, 0 },
+    { "icon",      'i', "ICON",  "an icon name, such as drive or tray-bell", 0, &g_icon, 0 },
+    { "urgency",   'u', "LEVEL", "low, normal (the default) or critical", 0, &g_urgency, 0 },
+    { "actions",   'A', "LIST",  "up to three button labels, comma-separated", 0, &g_actions, 0 },
+    { "transient", 't', 0,       "not kept in the history", &g_transient, 0, 0 },
+    { "replace",   'r', "ID",    "update notification ID in place", 0, &g_replace, 0 },
+    { "wait",      'w', 0,       "wait for the answer and print it", &g_wait, 0, 0 },
+    { "close",     'c', "ID",    "take notification ID down, and do nothing else", 0, &g_close, 0 },
     { 0 },
 };
 

@@ -27,11 +27,11 @@ static const char *f_user, *f_password, *f_domain, *f_timeout;
 static int f_remember;
 
 static const struct uargs_opt OPTS[] = {
-    { "user",     'u', "USER", "sign in as USER (\"guest\" for the guest account; none: anonymous)", 0, &f_user },
-    { "password", 'p', "PW",   "the password; asked for when -u is given without it", 0, &f_password },
-    { "domain",   'W', "DOM",  "the domain or workgroup (default: the server's own)", 0, &f_domain },
-    { "timeout",  't', "SECS", "how long to wait for each answer (default 10)", 0, &f_timeout },
-    { "remember", 'r', 0,      "login: save the password (as a hash) for the next boot", &f_remember, 0 },
+    { "user",     'u', "USER", "sign in as USER (\"guest\" for the guest account; none: anonymous)", 0, &f_user, 0 },
+    { "password", 'p', "PW",   "the password; asked for when -u is given without it", 0, &f_password, 0 },
+    { "domain",   'W', "DOM",  "the domain or workgroup (default: the server's own)", 0, &f_domain, 0 },
+    { "timeout",  't', "SECS", "how long to wait for each answer (default 10)", 0, &f_timeout, 0 },
+    { "remember", 'r', 0,      "login: save the password (as a hash) for the next boot", &f_remember, 0, 0 },
     { 0 },
 };
 

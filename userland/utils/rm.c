@@ -20,8 +20,8 @@ static struct ufileop g_op;
 static int recursive, force;
 
 static const struct uargs_opt OPTS[] = {
-    { "recursive", 'r', 0, "remove a directory and everything in it", &recursive, 0 },
-    { "force",     'f', 0, "a path that does not exist is not an error", &force, 0 },
+    { "recursive", 'r', 0, "remove a directory and everything in it", &recursive, 0, 0 },
+    { "force",     'f', 0, "a path that does not exist is not an error", &force, 0, 0 },
     { 0 }
 };
 

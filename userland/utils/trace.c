@@ -35,8 +35,8 @@
 static const char *g_size, *g_lines;
 
 static const struct uargs_opt OPTS[] = {
-    { "size", 's', "RECORDS", "with start or run: records each core's ring holds (kernel.trace_size)", 0, &g_size },
-    { "lines", 'n', "LINES", "with show: only the newest LINES", 0, &g_lines },
+    { "size", 's', "RECORDS", "with start or run: records each core's ring holds (kernel.trace_size)", 0, &g_size, 0 },
+    { "lines", 'n', "LINES", "with show: only the newest LINES", 0, &g_lines, 0 },
     { 0 },
 };
 

@@ -43,15 +43,15 @@ static const char *f_disk, *f_esp, *f_without;
 static int f_mbr, f_ask_all, f_bootloader, f_only_system, f_uefi;
 
 static const struct uargs_opt OPTS[] = {
-    { "disk", 0, "NAME", "the target, as `lsblk` names it; refuses the one this machine runs from", 0, &f_disk },
-    { "esp", 0, "MIB", "size of the FAT32 /boot partition (default 64)", 0, &f_esp },
-    { "mbr", 0, 0, "an MBR table instead of GPT, for firmware that will not boot a GPT disk", &f_mbr, 0 },
-    { "ask-all", 0, 0, "the new machine's First-boot setup asks every page, not just the unanswered", &f_ask_all, 0 },
+    { "disk", 0, "NAME", "the target, as `lsblk` names it; refuses the one this machine runs from", 0, &f_disk, 0 },
+    { "esp", 0, "MIB", "size of the FAT32 /boot partition (default 64)", 0, &f_esp, 0 },
+    { "mbr", 0, 0, "an MBR table instead of GPT, for firmware that will not boot a GPT disk", &f_mbr, 0, 0 },
+    { "ask-all", 0, 0, "the new machine's First-boot setup asks every page, not just the unanswered", &f_ask_all, 0, 0 },
     { "without", 0, "ID,...", "leave these optional components out, and what needs them (`component list`)", 0,
-      &f_without },
-    { "only-system", 0, 0, "leave every optional component out: the base system alone", &f_only_system, 0 },
-    { "bootloader", 0, 0, "rewrite THIS machine's bootloader in place; no partitioning", &f_bootloader, 0 },
-    { "uefi", 0, 0, "with --bootloader: ADD the UEFI loader to a disk that boots BIOS/CSM, so the firmware may boot it the UEFI way", &f_uefi, 0 },
+      &f_without, 0 },
+    { "only-system", 0, 0, "leave every optional component out: the base system alone", &f_only_system, 0, 0 },
+    { "bootloader", 0, 0, "rewrite THIS machine's bootloader in place; no partitioning", &f_bootloader, 0, 0 },
+    { "uefi", 0, 0, "with --bootloader: ADD the UEFI loader to a disk that boots BIOS/CSM, so the firmware may boot it the UEFI way", &f_uefi, 0, 0 },
     { 0 },
 };
 

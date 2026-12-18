@@ -1319,7 +1319,11 @@ records by hand but the two helpers and `libc`'s `opendir()`:
   `ulistdir_first()` and `ulistdir_any()` are the short looks.
 - **`uwalk`** -- a tree, depth-first, paging each level. Its path and
   page are ALLOCATED: a walk that finishes frees them, and one stopped
-  early needs **`uwalk_end()`** -- every caller ends its walk.
+  early needs **`uwalk_end()`** -- every caller ends its walk. `post`
+  adds a visit as each folder is left (du's totals, find's `-depth`);
+  **a walk whose callback deletes sets `snapshot`**, which reads each
+  folder whole first (fts's shape) -- the paged walk resumes a parent at
+  a d_off that the deletion shifted, and skips an entry.
 - **A loop that deletes or moves while it lists takes ONE SNAPSHOT
   (`ulistdir()`), then acts** -- an index into a live listing shifts
   under every delete, which is what `ufileop`'s old "advance only past

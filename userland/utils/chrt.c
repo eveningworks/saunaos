@@ -28,10 +28,10 @@
 static int g_fifo, g_rr, g_pid, g_listed;
 
 static const struct uargs_opt OPTS[] = {
-    { "fifo",   'f', 0, "ask for SCHED_FIFO", &g_fifo, 0 },
-    { "rr",     'r', 0, "ask for SCHED_RR", &g_rr, 0 },
-    { "pid",    'p', 0, "act on the running process PID instead of starting PROGRAM", &g_pid, 0 },
-    { "listed", 'l', 0, "ask for exactly what the program's listing gives; no PRIO", &g_listed, 0 },
+    { "fifo",   'f', 0, "ask for SCHED_FIFO", &g_fifo, 0, 0 },
+    { "rr",     'r', 0, "ask for SCHED_RR", &g_rr, 0, 0 },
+    { "pid",    'p', 0, "act on the running process PID instead of starting PROGRAM", &g_pid, 0, 0 },
+    { "listed", 'l', 0, "ask for exactly what the program's listing gives; no PRIO", &g_listed, 0, 0 },
     { 0 },
 };
 

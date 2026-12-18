@@ -30,6 +30,10 @@ struct uargs_opt {
     // last" for a pair like ls's -1 and -C.
     int *flag;
     const char **value;    // an option with `arg`: where its value goes
+    // Called with EVERY occurrence's value, in order, for an option that
+    // repeats (sort's -k): `value` keeps only the last. Nonzero refuses
+    // the value as a usage error.
+    int (*each)(const char *value);
 };
 
 struct uargs_cmd {

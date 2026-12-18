@@ -20,7 +20,7 @@ static const char *g_from;
 
 static const struct uargs_opt OPTS[] = {
     { "from", 0, "URL", "with add: fetch from this channel's address, not the one the build came from", 0,
-      &g_from },
+      &g_from, 0 },
     { 0 },
 };
 

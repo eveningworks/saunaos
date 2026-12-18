@@ -401,9 +401,9 @@ static int run_profile(int profile, const char *path, uint64_t total, int first)
 
 static const char *f_size, *f_path, *f_out;
 static const struct uargs_opt OPTS[] = {
-    { "size", 0, "SIZE", "data each profile moves: 16, 512M, 1G (bare = MiB; default 64)", 0, &f_size },
-    { "path", 0, "FILE", "the scratch file, created and removed by the run", 0, &f_path },
-    { "out",  0, "FILE", "write the report to FILE, rewritten whole each time", 0, &f_out },
+    { "size", 0, "SIZE", "data each profile moves: 16, 512M, 1G (bare = MiB; default 64)", 0, &f_size, 0 },
+    { "path", 0, "FILE", "the scratch file, created and removed by the run", 0, &f_path, 0 },
+    { "out",  0, "FILE", "write the report to FILE, rewritten whole each time", 0, &f_out, 0 },
     { 0 },
 };
 

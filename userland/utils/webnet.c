@@ -1061,8 +1061,8 @@ static int f_weak;
 static const char *f_app;
 
 static const struct uargs_opt OPTS[] = {
-    { "app", 0, "PID", "serve the Web Browser with this process id", 0, &f_app },
-    { "weak-entropy", 0, 0, "key TLS even with only timer jitter for randomness", &f_weak, 0 },
+    { "app", 0, "PID", "serve the Web Browser with this process id", 0, &f_app, 0 },
+    { "weak-entropy", 0, 0, "key TLS even with only timer jitter for randomness", &f_weak, 0, 0 },
     { 0 },
 };
 

@@ -916,13 +916,13 @@ static int o_batch, o_tree, o_ascii;
 static const char *o_iter, *o_delay, *o_user, *o_sort;
 
 static const struct uargs_opt OPTS[] = {
-    { "batch",  'b', 0, "print plain frames to standard output instead of a screen", &o_batch, 0 },
-    { "iterations", 'n', "N", "stop after N frames (batch mode prints one by default)", 0, &o_iter },
-    { "delay",  'd', "SECS", "refresh every SECS seconds, 0.1 or more (default 1)", 0, &o_delay },
-    { "user",   'u', "USER", "show only USER's processes", 0, &o_user },
-    { "sort",   'o', "KEY", "sort by cpu, mem, time or pid (default cpu)", 0, &o_sort },
-    { "tree",   't', 0, "show each process under its parent", &o_tree, 0 },
-    { "ascii",  'A', 0, "draw history, bars and the tree in ASCII", &o_ascii, 0 },
+    { "batch",  'b', 0, "print plain frames to standard output instead of a screen", &o_batch, 0, 0 },
+    { "iterations", 'n', "N", "stop after N frames (batch mode prints one by default)", 0, &o_iter, 0 },
+    { "delay",  'd', "SECS", "refresh every SECS seconds, 0.1 or more (default 1)", 0, &o_delay, 0 },
+    { "user",   'u', "USER", "show only USER's processes", 0, &o_user, 0 },
+    { "sort",   'o', "KEY", "sort by cpu, mem, time or pid (default cpu)", 0, &o_sort, 0 },
+    { "tree",   't', 0, "show each process under its parent", &o_tree, 0, 0 },
+    { "ascii",  'A', 0, "draw history, bars and the tree in ASCII", &o_ascii, 0, 0 },
     { 0 }
 };
 

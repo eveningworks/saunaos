@@ -27,9 +27,9 @@ static const char *g_user;
 static int g_desktop;
 
 static const struct uargs_opt OPTS[] = {
-    { "user", 'u', "USER", "the account to run COMMAND as", 0, &g_user },
+    { "user", 'u', "USER", "the account to run COMMAND as", 0, &g_user, 0 },
     { "desktop", 'd', 0, "have the signed-in desktop start COMMAND, as its own launch;\n"
-                         "with -u, only when the desktop is USER's", &g_desktop, 0 },
+                         "with -u, only when the desktop is USER's", &g_desktop, 0, 0 },
     { 0 },
 };
 

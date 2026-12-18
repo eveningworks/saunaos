@@ -30,7 +30,7 @@ static void print_tick(const struct query_cpustate *q) {
 
 
 static const struct uargs_opt OPTS[] = {
-    { "verbose", 'v', 0, "also where each core last ticked and took the kernel lock", &g_verbose, 0 },
+    { "verbose", 'v', 0, "also where each core last ticked and took the kernel lock", &g_verbose, 0, 0 },
     { 0 },
 };
 

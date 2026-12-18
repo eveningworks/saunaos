@@ -442,9 +442,9 @@ static int f_once, f_query;
 static const char *f_port;
 
 static const struct uargs_opt OPTS[] = {
-    { 0, '1', 0,      "sync once and exit, instead of staying resident", &f_once, 0 },
-    { 0, 'q', 0,      "report the offset and change nothing", &f_query, 0 },
-    { 0, 'p', "PORT", "the server's UDP port (default 123)", 0, &f_port },
+    { 0, '1', 0,      "sync once and exit, instead of staying resident", &f_once, 0, 0 },
+    { 0, 'q', 0,      "report the offset and change nothing", &f_query, 0, 0 },
+    { 0, 'p', "PORT", "the server's UDP port (default 123)", 0, &f_port, 0 },
     { 0 },
 };
 

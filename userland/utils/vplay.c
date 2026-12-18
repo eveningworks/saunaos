@@ -21,13 +21,13 @@ static int o_info, o_check, o_bench, o_sync;
 static const char *o_at, *o_frames, *o_save;
 
 static const struct uargs_opt OPTS[] = {
-    { "info",   'i', 0,      "what the file says it is; decodes nothing (the default)", &o_info, 0 },
-    { "check",  'c', 0,      "decode every frame: its time, type and a CRC-32 of its pixels", &o_check, 0 },
-    { "bench",  'b', 0,      "decode as fast as it goes and print frames a second", &o_bench, 0 },
-    { "sync",   's', 0,      "where each white frame and each beep fall, and how far apart", &o_sync, 0 },
-    { "at",     't', "TIME", "start at TIME (90s, 1.5m) -- or the frame --save writes", 0, &o_at },
-    { "frames", 'n', "N",    "stop after N frames", 0, &o_frames },
-    { "save",   'o', "FILE", "write the frame at --at as a picture (.png, .jpg, .qoi)", 0, &o_save },
+    { "info",   'i', 0,      "what the file says it is; decodes nothing (the default)", &o_info, 0, 0 },
+    { "check",  'c', 0,      "decode every frame: its time, type and a CRC-32 of its pixels", &o_check, 0, 0 },
+    { "bench",  'b', 0,      "decode as fast as it goes and print frames a second", &o_bench, 0, 0 },
+    { "sync",   's', 0,      "where each white frame and each beep fall, and how far apart", &o_sync, 0, 0 },
+    { "at",     't', "TIME", "start at TIME (90s, 1.5m) -- or the frame --save writes", 0, &o_at, 0 },
+    { "frames", 'n', "N",    "stop after N frames", 0, &o_frames, 0 },
+    { "save",   'o', "FILE", "write the frame at --at as a picture (.png, .jpg, .qoi)", 0, &o_save, 0 },
     { 0 },
 };
 

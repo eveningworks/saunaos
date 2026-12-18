@@ -30,7 +30,7 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 2 -- memory](#phase-2----memory) | 10 | 29 |
 | [Phase 3 -- the process model](#phase-3----the-process-model) | 22 | 56 |
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 88 |
-| [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 15 | 3 |
+| [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 14 | 4 |
 | [Storage](#storage) | 95 | 87 |
 | [The GUI](#the-gui) | 257 | 401 |
 | [Hardware](#hardware) | 133 | 211 |
@@ -39,7 +39,7 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 49 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **691** | **1130** |
+| **Total** | **690** | **1131** |
 <!-- END at-a-glance -->
 
 
@@ -270,14 +270,13 @@ Ordered within each track, unordered between them.
 - [ ] A ceiling test for each hot path found, as `tests/settingcost_test` does for one setting -- counted, never timed
 
 ### Command-line tools
-**Status (2026-12-18; `cli:`, `top:`):** last shipped: `top` (773d47e61), then its prompts on the real cursor and a reversible sort. Next: the pipeline core. Each tool is SaunaOS's own C in `userland/utils/` with a `base/uargs.h` table and a `docs/commands/` page, not a port. Elsewhere: `dmesg` filtering (Observability), `ls` paging (papercuts), `/bin` onto stdio (POSIX compatibility).
+**Status (2026-12-18; `cli:`, `top:`):** last shipped: the pipeline core, fourteen tools from `sort` to `xargs`, over `uargs`' repeated options and `uwalk`'s post-order and whole-folder walks. Next: not picked -- the items below. Each tool is SaunaOS's own C with a `base/uargs.h` table and a `docs/commands/` page. Elsewhere: `dmesg` filtering (Observability), `ls` paging (papercuts).
 
-- [ ] The pipeline core: `sort`, `uniq`, `cut`, `tr`, `tee`, `xargs`, `find`, `basename`, `dirname`, `rmdir`, `seq`, `date`, `du`, `which`
 - [ ] Working on the box: `sed` over tolibc's `<regex.h>`, `diff`, `cmp`, `patch` -- gcc and make already run here
 - [ ] Archives: `tar`, `gzip`/`gunzip`, `zip`/`unzip` -- commands over `base/uarchive.h`, which already reads and writes all of them
 - [ ] `grep -r`, `-l`, `-o`, `-w`, `-E` -- the everyday flags it lacks; the regex engine is already POSIX ERE-capable
 
-*1 done -- [roadmap-done.md](roadmap-done.md#command-line-tools)*
+*2 done -- [roadmap-done.md](roadmap-done.md#command-line-tools)*
 
 ### SIMD & the FPU
 **Needs:** nothing -- SSE2 is on for ring 3 and FXSAVE carries it across a switch; an AVX2 path needs the XSAVE item first.

@@ -30,7 +30,7 @@
 static int g_no_wait;
 
 static const struct uargs_opt OPTS[] = {
-    { "no-wait", 0, 0, "renew, up: return once netd has the request", &g_no_wait, 0 },
+    { "no-wait", 0, 0, "renew, up: return once netd has the request", &g_no_wait, 0, 0 },
     { 0 },
 };
 

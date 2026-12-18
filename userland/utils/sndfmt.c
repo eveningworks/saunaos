@@ -18,9 +18,9 @@
 static const char *f_rate, *f_allow, *f_bits;
 
 static const struct uargs_opt OPTS[] = {
-    { "rate",  'r', "RATE", "match (follow what plays) or a rate in Hz", 0, &f_rate },
-    { "allow", 'a', "LIST", "the rates match may switch to, in Hz: 44100,48000", 0, &f_allow },
-    { "bits",  'b', "BITS", "auto (the deepest) or a width: 16, 24, 32", 0, &f_bits },
+    { "rate",  'r', "RATE", "match (follow what plays) or a rate in Hz", 0, &f_rate, 0 },
+    { "allow", 'a', "LIST", "the rates match may switch to, in Hz: 44100,48000", 0, &f_allow, 0 },
+    { "bits",  'b', "BITS", "auto (the deepest) or a width: 16, 24, 32", 0, &f_bits, 0 },
     { 0 },
 };
 

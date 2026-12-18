@@ -17,16 +17,16 @@ static const char *g_classes, *g_proc, *g_count, *g_secs, *g_size, *g_outpath;
 static int g_failed, g_summary, g_tsv, g_bypath;
 
 static const struct uargs_opt OPTS[] = {
-    { "class",   'c', "LIST",  "only these classes: file,process,settings,network,ipc", 0, &g_classes },
-    { "process", 'p', "WHO",   "only the process with this pid or name", 0, &g_proc },
-    { "failed",  'f', 0,       "only calls that failed", &g_failed, 0 },
-    { "count",   'n', "N",     "stop after N events", 0, &g_count },
-    { "time",    't', "SECS",  "stop after SECS seconds", 0, &g_secs },
-    { "size",    's', "KIB",   "the ring's size in KiB (default 1024)", 0, &g_size },
-    { "summary", 'S', 0,       "count instead of listing: one row per process and operation", &g_summary, 0 },
-    { "by-path", 0,   0,       "with --summary, a row per path as well", &g_bypath, 0 },
-    { "tsv",     0,   0,       "tab-separated output, for a program to read", &g_tsv, 0 },
-    { "output",  'o', "FILE",  "write to FILE instead of stdout", 0, &g_outpath },
+    { "class",   'c', "LIST",  "only these classes: file,process,settings,network,ipc", 0, &g_classes, 0 },
+    { "process", 'p', "WHO",   "only the process with this pid or name", 0, &g_proc, 0 },
+    { "failed",  'f', 0,       "only calls that failed", &g_failed, 0, 0 },
+    { "count",   'n', "N",     "stop after N events", 0, &g_count, 0 },
+    { "time",    't', "SECS",  "stop after SECS seconds", 0, &g_secs, 0 },
+    { "size",    's', "KIB",   "the ring's size in KiB (default 1024)", 0, &g_size, 0 },
+    { "summary", 'S', 0,       "count instead of listing: one row per process and operation", &g_summary, 0, 0 },
+    { "by-path", 0,   0,       "with --summary, a row per path as well", &g_bypath, 0, 0 },
+    { "tsv",     0,   0,       "tab-separated output, for a program to read", &g_tsv, 0, 0 },
+    { "output",  'o', "FILE",  "write to FILE instead of stdout", 0, &g_outpath, 0 },
     { 0 },
 };
 

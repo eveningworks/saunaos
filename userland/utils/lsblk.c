@@ -29,7 +29,7 @@
 static int g_fs;
 
 static const struct uargs_opt OPTS[] = {
-    { "fs", 'f', 0, "show each device's filesystem and label", &g_fs, 0 },
+    { "fs", 'f', 0, "show each device's filesystem and label", &g_fs, 0, 0 },
     { 0 }
 };
 

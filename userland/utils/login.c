@@ -27,8 +27,8 @@ static int f_seat;
 static const char *f_auto;
 
 static const struct uargs_opt OPTS[] = {
-    { "seat", 0, 0, "the shell holds the seat: this terminal is AT the machine", &f_seat, 0 },
-    { 0, 'f', "ACCOUNT", "sign ACCOUNT in without asking, when it has no password", 0, &f_auto },
+    { "seat", 0, 0, "the shell holds the seat: this terminal is AT the machine", &f_seat, 0, 0 },
+    { 0, 'f', "ACCOUNT", "sign ACCOUNT in without asking, when it has no password", 0, &f_auto, 0 },
     { 0 },
 };
 

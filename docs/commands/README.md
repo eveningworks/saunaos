@@ -81,14 +81,18 @@ a command), and the `gui3`/`nano` aliases.
 
 - [`append`](append.md)
 - [`automountd`](automountd.md)
+- [`basename`](basename.md)
 - [`cat`](cat.md)
 - [`cd`](cd.md)
 - [`chmod`](chmod.md)
 - [`chown`](chown.md)
 - [`cp`](cp.md)
 - [`df`](df.md)
+- [`dirname`](dirname.md)
+- [`du`](du.md)
 - [`edit`](edit.md)
 - [`eject`](eject.md)
+- [`find`](find.md)
 - [`imginfo`](imginfo.md)
 - [`less`](less.md)
 - [`ln`](ln.md)
@@ -101,6 +105,7 @@ a command), and the `gui3`/`nano` aliases.
 - [`pwd`](pwd.md)
 - [`rescue`](rescue.md)
 - [`rm`](rm.md)
+- [`rmdir`](rmdir.md)
 - [`stat`](stat.md)
 - [`sum`](sum.md)
 - [`sync`](sync.md)
@@ -117,6 +122,7 @@ a command), and the `gui3`/`nano` aliases.
 - [`ata`](ata.md)
 - [`cpus`](cpus.md)
 - [`crashlog`](crashlog.md)
+- [`date`](date.md)
 - [`devctl`](devctl.md)
 - [`display`](display.md)
 - [`dmesg`](dmesg.md)
@@ -177,6 +183,8 @@ a command), and the `gui3`/`nano` aliases.
 - [`unalias`](unalias.md)
 - [`unset`](unset.md)
 - [`w16`](w16.md)
+- [`which`](which.md)
+- [`xargs`](xargs.md)
 
 ### Appearance and the console
 
@@ -308,9 +316,15 @@ a command), and the `gui3`/`nano` aliases.
 
 ### Text processing
 
+- [`cut`](cut.md)
 - [`grep`](grep.md)
 - [`head`](head.md)
+- [`seq`](seq.md)
+- [`sort`](sort.md)
 - [`tail`](tail.md)
+- [`tee`](tee.md)
+- [`tr`](tr.md)
+- [`uniq`](uniq.md)
 - [`wc`](wc.md)
 
 ### The desktop

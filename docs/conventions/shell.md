@@ -274,7 +274,11 @@ this the obvious way), not from how much history it accumulated.
   and apt's shape), when none of its commands takes such an argument.
   New and edited commands use it;
   `cmd_usage()` one-liners convert as their program is touched. A
-  repeatable `-v` is a COUNT (`.counted = "v"`), as in ssh and rsync.
+  repeatable `-v` is a COUNT (`.counted = "v"`), as in ssh and rsync; a
+  repeatable option WITH a value (`sort -k`) names an `each` callback,
+  which hears every occurrence where `value` keeps the last. A flag holds
+  the POSITION of its last occurrence, not 1: test it for truth (`!!f`),
+  never compare it with another 0/1.
 
 - **A COMMAND THAT ASKS BEFORE ACTING ASKS THROUGH `base/uask.h`, AND
   `-y` ANSWERS FOR A RUN WITH NO TERMINAL.** apt's and dnf's `[Y/n]`,

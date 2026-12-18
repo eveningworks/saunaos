@@ -18,7 +18,7 @@
 static int ignore;
 
 static const struct uargs_opt OPTS[] = {
-    { "ignore-environment", 'i', 0, "start from an empty environment", &ignore, 0 },
+    { "ignore-environment", 'i', 0, "start from an empty environment", &ignore, 0, 0 },
     { 0 }
 };
 

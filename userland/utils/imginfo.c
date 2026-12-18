@@ -53,10 +53,10 @@ static int g_decode;
 static const char *g_pixel, *g_scale;
 
 static const struct uargs_opt OPTS[] = {
-    { "decode", 'd', 0,     "decode it, and time the read and the decode apart", &g_decode, 0 },
-    { "pixel",  'p', "X,Y", "decode it and print one pixel as RRGGBB", 0, &g_pixel },
+    { "decode", 'd', 0,     "decode it, and time the read and the decode apart", &g_decode, 0, 0 },
+    { "pixel",  'p', "X,Y", "decode it and print one pixel as RRGGBB", 0, &g_pixel, 0 },
     { "scale",  's', "PX",  "decode it, then shrink it to fit PX as a thumbnail is, and time that too",
-      0, &g_scale },
+      0, &g_scale, 0 },
     { 0 }
 };
 

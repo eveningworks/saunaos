@@ -13,8 +13,8 @@
 static int f_delete, f_status;
 
 static const struct uargs_opt OPTS[] = {
-    { "delete", 'd', 0, "remove the password: the account signs in without one", &f_delete, 0 },
-    { "status", 'S', 0, "say whether the account has a password (P) or not (NP)", &f_status, 0 },
+    { "delete", 'd', 0, "remove the password: the account signs in without one", &f_delete, 0, 0 },
+    { "status", 'S', 0, "say whether the account has a password (P) or not (NP)", &f_status, 0, 0 },
     { 0 },
 };
 

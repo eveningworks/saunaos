@@ -46,12 +46,12 @@ static const char *f_cat, *f_color, *f_apropos, *f_search;
 static int f_nopager, f_list;
 
 static const struct uargs_opt OPTS[] = {
-    { "category", 'c', "CAT",  "only pages in CAT (cmd is the one there is)", 0, &f_cat },
-    { "list",     'l', 0,      "list every page with its summary", &f_list, 0 },
-    { "apropos",  'k', "WORD", "search names, titles and summaries", 0, &f_apropos },
-    { "search",   'K', "WORD", "search the full text of every page", 0, &f_search },
-    { "no-pager", 0,   0,      "print straight to the terminal", &f_nopager, 0 },
-    { "color",    0,   "WHEN", "never, always, or auto (colour on a terminal)", 0, &f_color },
+    { "category", 'c', "CAT",  "only pages in CAT (cmd is the one there is)", 0, &f_cat, 0 },
+    { "list",     'l', 0,      "list every page with its summary", &f_list, 0, 0 },
+    { "apropos",  'k', "WORD", "search names, titles and summaries", 0, &f_apropos, 0 },
+    { "search",   'K', "WORD", "search the full text of every page", 0, &f_search, 0 },
+    { "no-pager", 0,   0,      "print straight to the terminal", &f_nopager, 0, 0 },
+    { "color",    0,   "WHEN", "never, always, or auto (colour on a terminal)", 0, &f_color, 0 },
     { 0 },
 };
 

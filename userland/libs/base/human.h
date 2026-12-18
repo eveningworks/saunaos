@@ -17,10 +17,10 @@
 // `ls -h`, it is what its callers expect, and folding it in here would
 // change ls's output to fix a duplication that is not one.
 //
-// INTEGER ONLY, and the tenth comes out of the REMAINDER: there is no
-// floating point in ring 3 (-mno-sse), so `(rem * 10) / 1024` is the
-// one digit after the point. Multiplying before dividing is what keeps
-// it exact -- the other order truncates to zero.
+// INTEGER ONLY, and the tenth comes out of the REMAINDER, so
+// `(rem * 10) / 1024` is the one digit after the point. Multiplying
+// before dividing is what keeps it exact -- the other order truncates
+// to zero.
 //
 // It stops at G deliberately. A T would need the unit table and the
 // loop bound to agree, and this OS's disk is measured in gigabytes; a

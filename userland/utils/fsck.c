@@ -35,7 +35,7 @@
 static int g_repair;
 
 static const struct uargs_opt OPTS[] = {
-    { "repair", 'r', 0, "also fix what can be fixed without guessing", &g_repair, 0 },
+    { "repair", 'r', 0, "also fix what can be fixed without guessing", &g_repair, 0, 0 },
     { 0 }
 };
 

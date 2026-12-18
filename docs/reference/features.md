@@ -1143,7 +1143,12 @@ window agree about what `ESC[4;12H` means. `/bin/tosh`, the shell every
 boot reaches, runs pipelines, `;`/`&&`/`||` lists and `( ... )`
 subshells with job control,
 expands `$NAME`, `~` and `*.c` globs, and keeps `export`ed variables and
-aliases, reading `~/.toshrc` at start. Adding a program is a
+aliases, reading `~/.toshrc` at start. What a pipeline is made of is
+SaunaOS's own C, with GNU's everyday flags: `sort`, `uniq`, `cut`, `tr`,
+`tee`, `seq`, `head`, `tail`, `wc` and `grep` for text, `find` (tests,
+`-o`, `-exec ... +`, `-delete`), `xargs`, `du`, `basename`, `dirname`,
+`rmdir` and `which` for files, `date` for the clock -- `cut -c` and `tr`
+count UTF-8 characters, not bytes. Adding a program is a
 `.c` file with no Makefile edit. Beside that sits **tolibc**
 ([docs/design/libc-design.md](../design/libc-design.md)) — stdio, math, time,
 dirent, setjmp and scanf — which is the one part of this tree that aims

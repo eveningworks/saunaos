@@ -27,10 +27,10 @@ static const char *g_path = UBOOTMENU_CFG;
 static int g_force, g_keep, g_drop;
 
 static const struct uargs_opt OPTS[] = {
-    { "file",  0, "CFG", "edit CFG instead of /boot/grub/grub.cfg", 0, &g_path },
-    { "force", 0, 0,     "save despite a risky problem (never a broken one)", &g_force, 0 },
-    { "keep",  0, 0,     "with try: move the trial's words to its entry", &g_keep, 0 },
-    { "drop",  0, 0,     "with try: remove the trial", &g_drop, 0 },
+    { "file",  0, "CFG", "edit CFG instead of /boot/grub/grub.cfg", 0, &g_path, 0 },
+    { "force", 0, 0,     "save despite a risky problem (never a broken one)", &g_force, 0, 0 },
+    { "keep",  0, 0,     "with try: move the trial's words to its entry", &g_keep, 0, 0 },
+    { "drop",  0, 0,     "with try: remove the trial", &g_drop, 0, 0 },
     { 0 },
 };
 

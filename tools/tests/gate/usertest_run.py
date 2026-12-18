@@ -410,6 +410,10 @@ TESTS = [
     # /bin/head, tail and wc on pipes, against a hand-worked fixture.
     # SPAWNED: it spawns them and waits.
     ("textcmd_test", None, None, None),
+    # The pipeline core (sort ... xargs) on pipes: the walk's post-order
+    # visit (find -delete, du), the shell's lookup (which), spawning
+    # (find -exec, xargs). SPAWNED: it spawns them and waits.
+    ("pipecore_test", None, None, None),
     # base/ulru.h, the hash table + LRU list under ugfx's and uglyph's
     # glyph caches: find order, eviction, growth past 256 buckets.
     ("ulru_test", 0, ["all checks passed"], None),

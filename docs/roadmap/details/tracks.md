@@ -32,10 +32,20 @@ is small and follows the conventions from its first line.
   second or so. Mockup before code -- it is a screen people look at.
   Built 2026-12-17 in the mockup's "C" look, over `base/uscreen.h` (the
   pager's terminal handling, moved out) and `SYS_TCSETATTR2`'s MIN/TIME.
-- [ ] **The pipeline core.** `sort`, `uniq`, `cut`, `tr`, `tee`,
+- [x] **The pipeline core.** `sort`, `uniq`, `cut`, `tr`, `tee`,
   `xargs`, `find`, `basename`, `dirname`, `rmdir`, `seq`, `date`, `du`,
   `which` -- the GNU flags people actually type, not the long tail.
-  `uname` waits on POSIX compatibility's `uname()`.
+  `uname` waits on POSIX compatibility's `uname()`. Built 2026-12-18,
+  picked: all fourteen at once, `find`'s everyday GNU subset (tests,
+  operators, `-exec ... ;`/`+`, `-delete`, `-prune`), `date` read-only.
+  Each was compared against GNU's on the host while written;
+  `/tests/pipecore_test` runs them on the machine. Underneath:
+  `uargs`' per-occurrence `each` callback (sort's repeated `-k`), and
+  `uwalk`'s `post` visit and `snapshot` mode -- a folder read whole
+  before its entries are acted on, because the paged walk resumes at an
+  entry-counting d_off that a deletion shifts. Left out on purpose:
+  `sort -V/-M/-R`, external sorting, `find -regex/-perm/-user`, setting
+  the clock.
 - [ ] **Working on the box.** `sed` over `<regex.h>` (s, d, p, -n, -i,
   -E), `diff` (unified output, Myers), `cmp`, `patch` (unified input) --
   enough to edit and rebuild a program without leaving SaunaOS.

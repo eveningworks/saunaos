@@ -25,16 +25,16 @@ static int o_check, o_verify, o_yes, o_verbose, o_go_back, o_server, o_channel, 
 static const char *o_from;
 
 static const struct uargs_opt OPTS[] = {
-    { "check",    'n', 0,     "show what would change, install nothing", &o_check, 0 },
-    { "verify",   0,   0,     "read every file instead of trusting the stat cache", &o_verify, 0 },
-    { "yes",      'y', 0,     "install without asking (needed with no terminal)", &o_yes, 0 },
-    { "verbose",  'v', 0,     "say more: -v each decision, -vv each file, -vvv each request", &o_verbose, 0 },
-    { "from",     0,   "URL", "use this channel's address for this run only", 0, &o_from },
-    { "go-back",  0,   0,     "install the channel's build even if it is OLDER than this machine's", &o_go_back, 0 },
-    { "server",   0,   0,     "print the update server, or set it: --server URL", &o_server, 0 },
-    { "channel",  0,   0,     "print the channel this machine follows, or set it: --channel NAME", &o_channel, 0 },
-    { "channels", 0,   0,     "list the server's channels", &o_channels, 0 },
-    { "log",      0,   0,     "print the last run's log", &o_log, 0 },
+    { "check",    'n', 0,     "show what would change, install nothing", &o_check, 0, 0 },
+    { "verify",   0,   0,     "read every file instead of trusting the stat cache", &o_verify, 0, 0 },
+    { "yes",      'y', 0,     "install without asking (needed with no terminal)", &o_yes, 0, 0 },
+    { "verbose",  'v', 0,     "say more: -v each decision, -vv each file, -vvv each request", &o_verbose, 0, 0 },
+    { "from",     0,   "URL", "use this channel's address for this run only", 0, &o_from, 0 },
+    { "go-back",  0,   0,     "install the channel's build even if it is OLDER than this machine's", &o_go_back, 0, 0 },
+    { "server",   0,   0,     "print the update server, or set it: --server URL", &o_server, 0, 0 },
+    { "channel",  0,   0,     "print the channel this machine follows, or set it: --channel NAME", &o_channel, 0, 0 },
+    { "channels", 0,   0,     "list the server's channels", &o_channels, 0, 0 },
+    { "log",      0,   0,     "print the last run's log", &o_log, 0, 0 },
     { 0 },
 };
 

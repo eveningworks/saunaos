@@ -968,9 +968,9 @@ static const struct uargs_cmd CMDS[] = {
 };
 
 static const struct uargs_opt OPTS[] = {
-    { "recursive", 'r', 0, "with get: everything under a namespace, not one level", &g_recursive, 0 },
-    { "machine", 0, 0, "the machine's values in /etc, not this person's", &g_machine, 0 },
-    { "non-interactive", 'n', 0, "never ask for administrator rights: a machine setting is refused", &g_noask, 0 },
+    { "recursive", 'r', 0, "with get: everything under a namespace, not one level", &g_recursive, 0, 0 },
+    { "machine", 0, 0, "the machine's values in /etc, not this person's", &g_machine, 0, 0 },
+    { "non-interactive", 'n', 0, "never ask for administrator rights: a machine setting is refused", &g_noask, 0, 0 },
     { 0 },
 };
 

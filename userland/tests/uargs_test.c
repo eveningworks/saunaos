@@ -14,17 +14,17 @@ static int f_one, f_cols, f_force, f_h, n_verbose;
 static const char *v_file, *v_port;
 
 static const struct uargs_opt OPTS[] = {
-    { 0,       '1', 0,      "one", &f_one, 0 },
-    { 0,       'C', 0,      "cols", &f_cols, 0 },
-    { "force", 'f', 0,      "force", &f_force, 0 },
-    { "file",  0,   "CFG",  "file", 0, &v_file },
-    { "port",  'p', "PORT", "port", 0, &v_port },
-    { "verbose", 'v', 0,    "more", &n_verbose, 0 },
+    { 0,       '1', 0,      "one", &f_one, 0, 0 },
+    { 0,       'C', 0,      "cols", &f_cols, 0, 0 },
+    { "force", 'f', 0,      "force", &f_force, 0, 0 },
+    { "file",  0,   "CFG",  "file", 0, &v_file, 0 },
+    { "port",  'p', "PORT", "port", 0, &v_port, 0 },
+    { "verbose", 'v', 0,    "more", &n_verbose, 0, 0 },
     { 0 },
 };
 static const struct uargs_prog PLAIN = { .name = "t", .usage = "[OPTION]... [X]", .opts = OPTS, .counted = "v" };
 
-static const struct uargs_opt HOPTS[] = { { 0, 'h', 0, "human", &f_h, 0 }, { 0 } };
+static const struct uargs_opt HOPTS[] = { { 0, 'h', 0, "human", &f_h, 0, 0 }, { 0 } };
 static const struct uargs_prog HUMAN = { .name = "t", .usage = "[-h]", .opts = HOPTS };
 
 static const struct uargs_cmd CMDS[] = {

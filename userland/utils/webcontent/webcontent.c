@@ -199,12 +199,12 @@ static int sandbox(void) {
 }
 
 static const struct uargs_opt OPTS[] = {
-    { "app", 0, "SERVICE", "the embedding app's channel (wv<pid>)", 0, &f_app },
-    { "net", 0, "SERVICE", "the network process's channel (wn<pid>); none: local pages only", 0, &f_net },
-    { "memory", 0, "MIB", "the most the page may hold (RLIMIT_DATA); default 512", 0, &f_memory },
-    { "scheme", 0, 0, "ask the embedding app for app: pages", &f_scheme, 0 },
+    { "app", 0, "SERVICE", "the embedding app's channel (wv<pid>)", 0, &f_app, 0 },
+    { "net", 0, "SERVICE", "the network process's channel (wn<pid>); none: local pages only", 0, &f_net, 0 },
+    { "memory", 0, "MIB", "the most the page may hold (RLIMIT_DATA); default 512", 0, &f_memory, 0 },
+    { "scheme", 0, 0, "ask the embedding app for app: pages", &f_scheme, 0, 0 },
     { "files", 0, 0, "started for a local page: one leaving for the web gets a fresh process",
-      &f_files, 0 },
+      &f_files, 0, 0 },
     { 0 },
 };
 

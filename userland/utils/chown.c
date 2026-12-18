@@ -18,13 +18,13 @@
 static int o_recursive, o_verbose;
 
 static const struct uargs_opt OPTS[] = {
-    { "recursive", 'R', 0, "change folders and everything in them", &o_recursive, 0 },
-    { "verbose",   'v', 0, "say each file changed", &o_verbose, 0 },
-    { 0, 0, 0, 0, 0, 0 },
+    { "recursive", 'R', 0, "change folders and everything in them", &o_recursive, 0, 0 },
+    { "verbose",   'v', 0, "say each file changed", &o_verbose, 0, 0 },
+    { 0, 0, 0, 0, 0, 0, 0 },
 };
 
 static const struct uargs_prog PROG = {
-    "chown", "[OPTION]... OWNER[:[GROUP]] FILE...\n:GROUP FILE...",
+    "chown", "[OPTION]... OWNER[:[GROUP]] FILE...\n[OPTION]... :GROUP FILE...",
     "Change the owner and/or group of each FILE to OWNER and/or GROUP.\n"
     "OWNER: alone sets the owner's own group. Only root may give a file away.",
     OPTS, 0, 0, 0, 0, 0, 0,

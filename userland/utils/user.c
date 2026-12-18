@@ -20,10 +20,10 @@ static int g_admin, g_password, g_delete;
 static const char *g_full;
 
 static const struct uargs_opt OPTS[] = {
-    { "full-name", 'c', "NAME", "with add: the person's full name, shown at sign-in", 0, &g_full },
-    { "admin", 'a', 0, "with add: an administrator (in wheel), not a standard account", &g_admin, 0 },
-    { "password", 'p', 0, "with add: ask for the new account's password (twice)", &g_password, 0 },
-    { "delete-files", 'r', 0, "with remove: delete the account's home too, not keep it", &g_delete, 0 },
+    { "full-name", 'c', "NAME", "with add: the person's full name, shown at sign-in", 0, &g_full, 0 },
+    { "admin", 'a', 0, "with add: an administrator (in wheel), not a standard account", &g_admin, 0, 0 },
+    { "password", 'p', 0, "with add: ask for the new account's password (twice)", &g_password, 0, 0 },
+    { "delete-files", 'r', 0, "with remove: delete the account's home too, not keep it", &g_delete, 0, 0 },
     { 0 },
 };
 

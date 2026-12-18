@@ -891,9 +891,16 @@ def uargs_table(body):
     block = prog.group(1)
     name = re.search(r'\.name\s*=\s*"([^"]+)"', block)
     usage = re.search(r'\.usage\s*=\s*(.*)', block, re.S)
-    if not name or not usage:
-        return None
-    usage = _literals(usage.group(1)) or ""
+    if name and usage:
+        name, usage = name.group(1), _literals(usage.group(1)) or ""
+    else:
+        # Positional: { "name", "usage" "more usage", ... }
+        pos = re.match(r'\s*"([^"]+)"\s*,(.*)', block, re.S)
+        if not pos:
+            return None
+        name, usage = pos.group(1), _literals(pos.group(2))
+        if usage is None:
+            return None
     longs, shorts, cmds = [], [], []
     opts = re.search(r'struct\s+uargs_opt\s+\w+\[\]\s*=\s*\{(.*?)\n\};', body, re.S)
     if opts:
@@ -905,7 +912,7 @@ def uargs_table(body):
     table = re.search(r'struct\s+uargs_cmd\s+\w+\[\]\s*=\s*\{(.*?)\n\};', body, re.S)
     if table:
         cmds = re.findall(r'\{\s*"([^"]+)"\s*,', table.group(1))
-    return name.group(1), usage.split("\n"), longs, shorts, cmds
+    return name, usage.split("\n"), longs, shorts, cmds
 
 
 def check_command_options_documented(problems):

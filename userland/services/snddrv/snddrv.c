@@ -224,13 +224,13 @@ static const char *o_dev, *o_drv, *o_usb, *o_clock;
 static int o_pci, o_verbose, o_no_rt;
 
 static const struct uargs_opt OPTS[] = {
-    { "device",    'd', "INDEX",   "drive the PCI device at this lspci index", 0, &o_dev },
-    { "driver",    0,   "NAME",    "load only this plugin (hda, ac97, usbaudio)", 0, &o_drv },
-    { "pci",       0,   0,         "only a PCI card; leave USB DACs to the kernel", &o_pci, 0 },
-    { "usb-id",    0,   "VID:PID", "drive this USB DAC (or a decimal xHCI slot)", 0, &o_usb },
-    { "usb-clock", 0,   "ID",      "pin a UAC2 clock entity (a diagnostic)", 0, &o_clock },
-    { "no-rt",     0,   0,         "drop to SCHED_OTHER even if started realtime (a diagnostic)", &o_no_rt, 0 },
-    { "verbose",   'v', 0,         "say which plugins loaded and what was declined", &o_verbose, 0 },
+    { "device",    'd', "INDEX",   "drive the PCI device at this lspci index", 0, &o_dev, 0 },
+    { "driver",    0,   "NAME",    "load only this plugin (hda, ac97, usbaudio)", 0, &o_drv, 0 },
+    { "pci",       0,   0,         "only a PCI card; leave USB DACs to the kernel", &o_pci, 0, 0 },
+    { "usb-id",    0,   "VID:PID", "drive this USB DAC (or a decimal xHCI slot)", 0, &o_usb, 0 },
+    { "usb-clock", 0,   "ID",      "pin a UAC2 clock entity (a diagnostic)", 0, &o_clock, 0 },
+    { "no-rt",     0,   0,         "drop to SCHED_OTHER even if started realtime (a diagnostic)", &o_no_rt, 0, 0 },
+    { "verbose",   'v', 0,         "say which plugins loaded and what was declined", &o_verbose, 0, 0 },
     { 0 }
 };
 

@@ -329,17 +329,17 @@ static int f_one, f_cols, f_long, f_human, f_recurse, f_reverse, f_time, f_size,
 static const char *f_color;
 
 static const struct uargs_opt OPTS[] = {
-    { 0, '1', 0, "one name per line (the default)", &f_one, 0 },
-    { 0, 'C', 0, "names in columns; ignored with -l", &f_cols, 0 },
-    { 0, 'l', 0, "long form: mode, owner, group, size and modification time", &f_long, 0 },
-    { 0, 'h', 0, "sizes as 4.0K, 12M rather than bytes", &f_human, 0 },
-    { 0, 't', 0, "newest first", &f_time, 0 },
-    { 0, 'S', 0, "largest first", &f_size, 0 },
-    { 0, 'r', 0, "reverse the order", &f_reverse, 0 },
-    { 0, 'R', 0, "list subdirectories too", &f_recurse, 0 },
-    { 0, 'a', 0, "accepted and ignored: there are no hidden files", &f_all, 0 },
-    { 0, 'F', 0, "accepted and ignored: a directory always ends in /", &f_classify, 0 },
-    { "color", 0, "WHEN", "never, always, or auto (colour on a terminal)", 0, &f_color },
+    { 0, '1', 0, "one name per line (the default)", &f_one, 0, 0 },
+    { 0, 'C', 0, "names in columns; ignored with -l", &f_cols, 0, 0 },
+    { 0, 'l', 0, "long form: mode, owner, group, size and modification time", &f_long, 0, 0 },
+    { 0, 'h', 0, "sizes as 4.0K, 12M rather than bytes", &f_human, 0, 0 },
+    { 0, 't', 0, "newest first", &f_time, 0, 0 },
+    { 0, 'S', 0, "largest first", &f_size, 0, 0 },
+    { 0, 'r', 0, "reverse the order", &f_reverse, 0, 0 },
+    { 0, 'R', 0, "list subdirectories too", &f_recurse, 0, 0 },
+    { 0, 'a', 0, "accepted and ignored: there are no hidden files", &f_all, 0, 0 },
+    { 0, 'F', 0, "accepted and ignored: a directory always ends in /", &f_classify, 0, 0 },
+    { "color", 0, "WHEN", "never, always, or auto (colour on a terminal)", 0, &f_color, 0 },
     { 0 },
 };
 

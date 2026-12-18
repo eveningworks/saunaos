@@ -29,13 +29,13 @@ static int f_insecure, f_weak, f_server;
 static const char *f_out, *f_max_redirect, *f_post, *f_header;
 
 static const struct uargs_opt OPTS[] = {
-    { "output-document", 'O', "FILE", "write the body to FILE instead of standard output", 0, &f_out },
-    { "no-check-certificate", 'k', 0, "do not verify the server's certificate (https only)", &f_insecure, 0 },
-    { "weak-entropy", 0, 0, "key a TLS connection even from TSC jitter", &f_weak, 0 },
-    { "max-redirect", 0, "N", "follow at most N redirects (default 20; 0 follows none)", 0, &f_max_redirect },
-    { "server-response", 'S', 0, "print the response's status line and headers", &f_server, 0 },
-    { "post-data", 0, "STRING", "send a POST with STRING as its form-encoded body", 0, &f_post },
-    { "header", 0, "LINE", "add the request header LINE (\"Name: value\")", 0, &f_header },
+    { "output-document", 'O', "FILE", "write the body to FILE instead of standard output", 0, &f_out, 0 },
+    { "no-check-certificate", 'k', 0, "do not verify the server's certificate (https only)", &f_insecure, 0, 0 },
+    { "weak-entropy", 0, 0, "key a TLS connection even from TSC jitter", &f_weak, 0, 0 },
+    { "max-redirect", 0, "N", "follow at most N redirects (default 20; 0 follows none)", 0, &f_max_redirect, 0 },
+    { "server-response", 'S', 0, "print the response's status line and headers", &f_server, 0, 0 },
+    { "post-data", 0, "STRING", "send a POST with STRING as its form-encoded body", 0, &f_post, 0 },
+    { "header", 0, "LINE", "add the request header LINE (\"Name: value\")", 0, &f_header, 0 },
     { 0 },
 };
 

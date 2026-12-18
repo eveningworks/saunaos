@@ -34,10 +34,10 @@ static const char *g_out_path, *g_filter;
 static int g_count, g_follow;
 
 static const struct uargs_opt OPTS[] = {
-    { "output",  'o', "FILE", "write the trace to FILE instead of stderr", 0, &g_out_path },
-    { "trace",   'e', "LIST", "only these syscalls: trace=open,read or open,read", 0, &g_filter },
-    { "summary", 'c', 0,      "count calls and errors per syscall, and print only that table", &g_count, 0 },
-    { "follow",  'f', 0,      "trace PROGRAM's children too, each line marked [pid N]", &g_follow, 0 },
+    { "output",  'o', "FILE", "write the trace to FILE instead of stderr", 0, &g_out_path, 0 },
+    { "trace",   'e', "LIST", "only these syscalls: trace=open,read or open,read", 0, &g_filter, 0 },
+    { "summary", 'c', 0,      "count calls and errors per syscall, and print only that table", &g_count, 0, 0 },
+    { "follow",  'f', 0,      "trace PROGRAM's children too, each line marked [pid N]", &g_follow, 0, 0 },
     { 0 },
 };
 
