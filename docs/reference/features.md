@@ -1026,6 +1026,11 @@ ladder of sizes with its files, coverage and licence, and sets it for
 the interface or for terminals. The names are Unicode's own, shipped
 for exactly the characters the fonts map.
 
+**One bar** in Log Viewer, Image Viewer and Hex Viewer: the menus fold
+behind the ≡ at the right end of the command bar, as File, Edit and View
+submenus, and **Ctrl+M** (or ≡ > Show the menu bar) shows the menu bar
+again -- remembered for each app (`ui/uui_onebar.h`).
+
 **Hex Viewer** shows any file's bytes -- offsets, hex in groups of eight
 and the text beside them, 16 or 32 to a row -- and a disk image of
 gigabytes scrolls, since the file is read a page at a time and never
