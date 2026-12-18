@@ -101,6 +101,7 @@
 | `ulru.h` | ulru -- a hash table with a least-recently-used list, INTRUSIVE: the caller's entry embeds a `struct ulru_node`, and the caller keeps the key, the bytes and the budget. |
 | `umd.h` | umd -- rendering Markdown as text for a terminal. |
 | `umemcomp.h` | Where the memory in use is, as four rows that SUM to it: Apps (every process's private bytes, QUERY_PROCMEM), Shared (shm objects, each once), Graphics (RAM held for the screen) and Kernel (the res... |
+| `umode.h` | A chmod MODE -- octal (`755`) or symbolic (`u+x,go-w`, `a=rX`, `g=u`, `+t`) -- applied to a file's mode, and a mode as ls prints it. |
 | `umsexpand.h` | Microsoft's COMPRESS.EXE formats undone -- what EXPAND.EXE and LZEXPAND.DLL did: SZDD (Windows 3.1, MS-DOS 6) and KWAJ (Windows for Workgroups 3.11, MS-DOS 6.2x), the `FILE.EX_` on every setup disk. |
 | `unametpl.h` | A FILE-NAME TEMPLATE: literal text with <tokens> the caller fills -- "shot-<date>-<time>" -> "shot-20261007-142233". |
 | `unavhist.h` | unavhist -- BACK AND FORWARD through the folders a view has shown: the File Manager's panes and the file chooser. |

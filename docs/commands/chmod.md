@@ -6,29 +6,61 @@
 
 ## Synopsis
 
-    chmod <octal-mode> <file> [file...]
+    chmod [OPTION]... MODE[,MODE]... FILE...
+    chmod [OPTION]... OCTAL-MODE FILE...
+    chmod [OPTION]... --reference=RFILE FILE...
 
 ## Options
 
-None. The mode is positional and must be octal.
+- `-R`, `--recursive` -- change folders and everything in them.
+- `-v`, `--verbose` -- say what was done to each file.
+- `-c`, `--changes` -- like -v, but only for files that changed.
+- `-f`, `--silent` -- say nothing about files that could not be changed.
+- `--quiet` -- the same as -f.
+- `--reference` RFILE -- give each FILE RFILE's mode instead of a MODE.
+- `-h`, `--help` -- the options.
 
 ## Description
 
-Changes a file's permission bits. `chmod 755 /bin/thing` makes it
-executable; `chmod 644 notes.txt` does not.
+Changes the permission bits of each FILE, GNU coreutils' way.
 
-**Octal only — there is no `u+x` symbolic form.** That syntax is a small
-parser over the umask, which nothing here needed yet; the octal form says
-exactly what it sets.
+    chmod u+x run.sh
+    chmod -R a+rX share
+    chmod go-w,o+t /srv/drop
+    chmod 644 notes.txt
+
+**MODE is octal** (`755`, one to four digits, or more with leading zeros)
+**or symbolic**: a list of clauses joined by commas, each
+`[ugoa]*` (who: user, group, others, all) then one or more of `+`, `-`
+or `=` with permissions `rwxXst` -- or with one class to copy (`g=u`).
+`X` is execute for a folder, or for a file that already has an execute
+bit, so `a+rX` opens a tree up without making every file runnable. `s` is
+set-user-ID and set-group-ID, `t` the sticky bit. A MODE may start with
+`-` (`chmod -w f`); it is not read as an option.
+
+**A clause with no who (`+x`, `-w`, `=r`) is limited by the umask**, as
+POSIX says: with the usual 022, `chmod +w f` gives write to the owner
+only. Name the class (`a+w`) to change them all.
+
+**A folder keeps its set-user-ID and set-group-ID bits** through an
+octal MODE of four digits or fewer and through `=` that does not name `s`
+-- they decide the owner and group of what is made in it. `g-s`, or five
+octal digits (`00755`), clears them. GNU's rule.
+
+`-R` changes a folder before its contents and neither changes nor follows
+a symlink it finds; `-v` says `mode of 'f' changed from 0644 (rw-r--r--)
+to 0755 (rwxr-xr-x)` or `retained as`, `-c` only the first. A file
+whose mode would not change is not written.
+
+**A MODE that is neither form is REFUSED**, not guessed at -- `chmod 8 f`,
+`chmod u f` and `chmod u+q f` say `invalid mode` and exit 1. Exit status
+is 1 if any file could not be changed, as GNU's.
+
+The grammar is `base/umode.h`, which `mkdir -m` shares.
 
 **Only the file's owner, or root, may change its mode** (`EPERM`
 otherwise, `docs/design/users-design.md`, stage C). A mount point's mode is its
 mount's, in memory until it is unmounted -- what makes `/tmp` 1777.
-
-**A mode that is not one to four octal digits is REFUSED**, not guessed
-at. `chmod 8 f` and `chmod rwx f` both mean the caller expected
-behaviour this does not have, and applying a misread number is worse
-than failing.
 
 **The type bits are ignored.** POSIX says chmod changes permissions, and
 one that could turn a file into a directory would be a corruption

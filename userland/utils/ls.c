@@ -51,6 +51,7 @@
 #include "base/udate.h"
 #include "base/unum.h"
 #include "base/uargs.h"
+#include "base/umode.h"
 #include "base/upath.h"  // upath_join -- the -R queue
 #include <locale.h>
 #include "kpath.h"    // k_path_basename, for a path that names a file
@@ -147,16 +148,10 @@ struct lmeta {
     uint32_t mode, uid, gid;
 };
 
-// `drwsr-xr-x`: the type, then rwx thrice, with setuid/setgid/sticky in
-// the x places (s/S, t/T: upper case when the x under it is not set).
+// `drwsr-xr-x`: the type, then base/umode.h's rwx thrice.
 static void mode_str(char out[11], char type, uint32_t m) {
-    static const char rwx[] = "rwxrwxrwx";
     out[0] = type;
-    for (int i = 0; i < 9; i++) out[1 + i] = (m & (0400u >> i)) ? rwx[i] : '-';
-    if (m & 04000) out[3] = (m & 0100) ? 's' : 'S';
-    if (m & 02000) out[6] = (m & 0010) ? 's' : 'S';
-    if (m & 01000) out[9] = (m & 0001) ? 't' : 'T';
-    out[10] = '\0';
+    umode_string((mode_t)m, out + 1);
 }
 
 // An account's name, or its number when it has none. The last answer is

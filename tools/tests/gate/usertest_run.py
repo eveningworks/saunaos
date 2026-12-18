@@ -418,6 +418,10 @@ TESTS = [
     # globs over a fixture tree, a binary file, a 3 KB line, exit codes.
     # SPAWNED: it spawns grep and waits.
     ("grep_test", None, None, None),
+    # /bin/chmod's octal and symbolic MODEs (base/umode.h), -R, -v/-c,
+    # --reference, and mkdir -m, against GNU coreutils' results.
+    # SPAWNED: it spawns them and waits.
+    ("modecmd_test", None, None, None),
     # base/ulru.h, the hash table + LRU list under ugfx's and uglyph's
     # glyph caches: find order, eviction, growth past 256 buckets.
     ("ulru_test", 0, ["all checks passed"], None),

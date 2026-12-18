@@ -270,7 +270,7 @@ Ordered within each track, unordered between them.
 - [ ] A ceiling test for each hot path found, as `tests/settingcost_test` does for one setting -- counted, never timed
 
 ### Command-line tools
-**Status (2026-12-18; `cli:`, `top:`):** last shipped: grep's everyday flags -- `-r` over `uwalk`, `-l -L -o -w -q -s -H -h`, `-E -F -G`, `-e`, `--include/--exclude`, binary files -- on `uargs`, against GNU grep 3.11. Before it the pipeline core, `sort` to `xargs` (97508c9c4). Next: not picked -- the items below. Elsewhere: `dmesg` filtering (Observability), `ls` paging (papercuts).
+**Status (2026-12-18; `cli:`, `top:`):** last shipped: chmod's symbolic modes (`u+x`, `a=rX`, `g=u`) in a shared `base/umode.h`, with `-R -v -c -f --reference`, and `mkdir -m`; before it grep's everyday flags (44de7a662). Next: not picked -- the items below. Elsewhere: `dmesg` filtering (Observability), `ls` paging (papercuts).
 
 - [ ] Working on the box: `sed` over tolibc's `<regex.h>`, `diff`, `cmp`, `patch` -- gcc and make already run here
 - [ ] Archives: `tar`, `gzip`/`gunzip`, `zip`/`unzip` -- commands over `base/uarchive.h`, which already reads and writes all of them
