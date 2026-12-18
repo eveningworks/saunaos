@@ -201,9 +201,12 @@ Worth it only if stage 1 leaves the names table as the main chore.
 
 ## Open questions for the build session
 
+Answered 2026-12-18, after stage 1:
+
 - **Context menus**: a `uapp_popup_menu(a, items, x, y)` whose commit
-  also goes to `on_command` would finish the set; in stage 1 or after?
-- **Accels in a toolbar's overflow menu** are labels today too; the same
-  table covers them if a toolbar item's `accel` is parsed alongside.
-- **Two windows of one app** (`uapp_window`): one table per window, as
-  Win32's accelerator table is per window.
+  also goes to `on_command` -- AFTER stage 1b, not in stage 1.
+- **Accels in a toolbar's overflow menu**: settled by stage 1, which
+  binds a toolbar item's `accel` alongside the menu rows'.
+- **Two windows of one app** (`uapp_window`): the MAIN WINDOW ONLY for
+  now; a table per window (Win32's shape) when an app with a menu in a
+  second window converts.
