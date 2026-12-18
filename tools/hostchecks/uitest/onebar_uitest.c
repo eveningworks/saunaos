@@ -44,7 +44,12 @@ int main(int argc, char **argv) {
     snprintf(d, sizeof d, "height %d folded, %d shown", uui_menubar_height(&m), shown_h);
     utest_check_detail(uui_menubar_height(&m) == 0 && shown_h > 0, "a folded bar takes no room", d);
     uui_menubar_set_geometry(&m, 0, 0, 640, 0);
-    utest_check(!uui_menubar_title_rect(&m, 0, 0, 0, 0, 0), "a folded bar has no titles to hit");
+    // The caller's garbage in, an EMPTY rect out: a caller that hit-tested
+    // the answer without checking it opened File wherever the stack said.
+    int gx = 10, gy = 10, gw = 1000, gh = 1000;
+    int r = uui_menubar_title_rect(&m, 0, &gx, &gy, &gw, &gh);
+    snprintf(d, sizeof d, "returned %d, rect %d,%d %dx%d", r, gx, gy, gw, gh);
+    utest_check_detail(!r && gw == 0 && gh == 0, "a folded bar has no titles, and says so with an empty rect", d);
     int code;
     utest_check(!uui_menubar_key(&m, KEY_F10, &code) && !uui_menubar_is_open(&m),
                 "F10 opens nothing while the bar is folded");
@@ -65,6 +70,20 @@ int main(int argc, char **argv) {
 
     // Down to the toggle (File, View, the toggle -- the separator skipped), then Right and Left:
     // with titles behind it, a popup used to walk out into them.
+    // The pointer anywhere in the window while ≡ is open: it may open a
+    // submenu from a row, never one of the hidden titles.
+    int bad = 0;
+    for (int y = 0; y < 400 && !bad; y += 3)
+        for (int x = 0; x < 640 && !bad; x += 3) {
+            uitest_motion_at(&win, x, y, 0);
+            if (m.open_root >= 0) bad = 1, snprintf(d, sizeof d, "title %d opened at %d,%d", m.open_root, x, y);
+        }
+    if (!bad) snprintf(d, sizeof d, "no title opened");
+    utest_check_detail(!bad, "the pointer over an open ≡ never opens a hidden title", d);
+    uui_menubar_close(&m);
+    uui_menubar_open_folded(&m, 600, 4, 32, 28);
+    lv = &m.level[0];
+
     for (int i = 0; i < 3; i++) uui_menubar_key(&m, KEY_ARROW_DOWN, &code);
     uui_menubar_key(&m, KEY_ARROW_RIGHT, &code);
     snprintf(d, sizeof d, "depth %d, root %d, row %d", m.depth, m.open_root, m.level[0].hot);

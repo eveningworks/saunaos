@@ -415,7 +415,7 @@ static void open_root(struct uui_menubar *m, int index) {
     if (!is_sub(it)) return; // a bare title commits nothing and opens nothing
 
     int tx, ty, tw, th;
-    uui_menubar_title_rect(m, index, &tx, &ty, &tw, &th);
+    if (!uui_menubar_title_rect(m, index, &tx, &ty, &tw, &th)) { m->open_root = -1; return; }
     open_level(m, 0, it->sub, it->sub_count, tx, ty, tw, th, 0, index);
 }
 
@@ -571,7 +571,14 @@ int uui_menubar_depth(const struct uui_menubar *m) { return m->depth; }
 
 int uui_menubar_title_rect(const struct uui_menubar *m, int index,
                             int *x, int *y, int *w, int *h) {
-    if (index < 0 || index >= m->count || m->folded) return 0;
+    if (index < 0 || index >= m->count || m->folded) {
+        // An empty rect, so a caller that hit-tests it anyway hits nothing.
+        if (x) *x = 0;
+        if (y) *y = 0;
+        if (w) *w = 0;
+        if (h) *h = 0;
+        return 0;
+    }
     int tx = m->x + unit() / 2;
     for (int i = 0; i < index; i++) tx += title_w(&m->items[i]);
     if (x) *x = tx;
@@ -618,7 +625,8 @@ int uui_menubar_item_rect(const struct uui_menubar *m, int level, int index,
 static int title_at(const struct uui_menubar *m, int cx, int cy) {
     for (int i = 0; i < m->count; i++) {
         int x, y, w, h;
-        uui_menubar_title_rect(m, i, &x, &y, &w, &h);
+        // No rect: a folded bar has no titles.
+        if (!uui_menubar_title_rect(m, i, &x, &y, &w, &h)) continue;
         if (uui_hit(x, y, w, h, cx, cy)) return i;
     }
     return -1;
