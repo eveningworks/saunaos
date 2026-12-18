@@ -10,6 +10,21 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   open work above done; `--body` falls back to prose lines, `--all`
   lifts the 25-hit cap. The generated indexes are skipped -- they repeat
   headlines already searched where they live.
+- **`newapp.py`** -- a new C GUI app's files in one go
+  (`docs/design/app-commands-design.md`, stage 2): `newapp.py NAME
+  "Title" [--menu] [--in apps|demos]` writes `userland/apps/<in>/<name>/`
+  (`component.mk`, `<name>.ui` -- a line of text and a button, with
+  `--menu` a menu bar, a toolbar with the one-bar ≡, File > Exit and Help
+  as `std=` rows -- and `<name>.c` with `main`, the names table,
+  `on_command` and `item_flags`), its Start-menu entry, a GUI tool
+  `tools/tests/gui/<name>_test.py` with its `RUNNER` header and its entry
+  in `docs/tools/tests-gui.md`, and with `--menu` a host app test
+  `tools/hostchecks/uitest/<name>_uitest.c`. Everything passes the static
+  checks and both tests pass as generated (measured 2026-12-18 on both
+  variants), so a new app starts green. It refuses to overwrite anything.
+  **The template is tested in every preflight**: `uitest_hostcheck.py`
+  generates it as its `newapp` case (`--check` runs that alone). The
+  tutorial, `docs/guides/gui-app-tutorial.md`, explains what it writes.
 - **`acpi_dump.py`** — pulls an ACPI table out of a running guest (via
   `acpi --dump`) in RANGES and reassembles it, then checks the length the
   table declares and the ACPI checksum, which every table's bytes sum to

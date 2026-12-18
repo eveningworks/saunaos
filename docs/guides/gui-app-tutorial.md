@@ -5,6 +5,11 @@ label, a bar drawn by hand, and two buttons in a row. By the end it
 builds, appears in the Start menu, answers the mouse and the keyboard,
 and tells a test what it did.
 
+**To start an app of your own, let the generator write it**:
+`tools/dev/newapp.py NAME "Title" [--menu]` writes the program's folder,
+its `.ui` window, its C, its Start-menu entry and its tests, all passing
+as generated (section 10). This page explains what those files are.
+
 **The example is real code: `userland/apps/demos/counter/counter.c`.** It is in the
 tree so it has to build, and it is what the snippets below are cut from.
 Read it beside this page; if the two ever disagree, the file is right and
@@ -309,11 +314,68 @@ con.click(x, y)                                 # exact, from the WM's own geome
 
 Then assert on the `counter: count` line, and read PIXELS for anything
 visual (`tools/lib/pixel_probe.py`) -- "it responded" is not "it is drawn".
-A new test tool joins `tools/runners/gui_regress.py`'s list, and
-`docs/guides/testing.md` has the rest, including the ways a GUI test passes
+A new test tool in `tools/tests/gui/` needs a `RUNNER = {"covers": ...}`
+header and an entry in `docs/tools/tests-gui.md`; `tools/runners/gui_regress.py`
+finds it by its folder. `docs/guides/testing.md` has the rest, including the ways a GUI test passes
 without testing anything.
 
-## 10. The same app in C++
+## 10. Menus, toolbars and keys: `on_command`
+
+Counter's two buttons arrive through `on_action`. An app with MENUS
+sets `uapp_desc.on_command` instead, and then every way a command can be
+given -- a button, a menu row, a toolbar item, a key -- arrives there as
+one int (`docs/conventions/gui-toolkit.md`, "AN APP WITH `on_command`
+ROUTES NOTHING BY HAND"). The menus are a `.ui` file's, and a row's
+`accel=` IS its key:
+
+```
+menu #bar {
+    menu "File" {
+        item std=quit
+    }
+    menu "Edit" {
+        item "Start again" command=reset accel="Ctrl+R"
+    }
+    menu "Help" {
+        item std=keys
+        item std=about
+    }
+}
+```
+
+```c
+enum { CMD_HELLO = 1, CMD_RESET };
+static const struct uui_builder_name NAMES[] = { { "hello", CMD_HELLO }, { "reset", CMD_RESET } };
+
+static void on_command(struct uapp *a, int code) {
+    switch (code) {
+    case CMD_HELLO: set_count(a, g_count + 1); break;
+    case CMD_RESET: set_count(a, 0); break;
+    }
+}
+
+// Greyed, not offered: Start again with nothing counted. A greyed
+// command's row, toolbar item AND key do nothing.
+static unsigned item_flags(int code) {
+    return code == CMD_RESET && !g_count ? UUI_MI_DISABLED : 0;
+}
+```
+
+- **There is no `case 0x12:` for Ctrl+R**: uapp read `accel="Ctrl+R"`
+  and bound it. A focused text field still gets its own keys first.
+- **`std=` rows are the desktop's standard commands** -- one label and
+  key everywhere. Exit, Keyboard shortcuts and About never reach
+  `on_command`: uapp closes the window as Alt+F4 does, lists every key
+  the menus bind (F1), and opens an About window from the Start-menu
+  entry. Copy, Open, Save as... and the others arrive as `UUI_CMD_COPY`
+  and so on (`ui/uui_stdcmd.h`).
+- **`command=menu` on a toolbar item is the ≡** the menu bar folds
+  behind; F10 opens it, Ctrl+M shows the bar again.
+
+`tools/dev/newapp.py NAME "Title" --menu` writes exactly this app, with
+a GUI test and a host test that drive each route.
+
+## 11. The same app in C++
 
 With the SDK's cross compiler (`make toolchain EXTRAS=1`), `uixx/app.hpp`
 is a C++ layer over the same toolkit, in gtkmm's shape

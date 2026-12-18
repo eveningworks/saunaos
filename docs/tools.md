@@ -627,6 +627,7 @@ Full entries: [`docs/tools/dev.md`](tools/dev.md).
 - `kdebug_bridge.py` -- Carry GDB to the kernel debugger's NETWORK transport
 - `loc.py` -- how big is this project, honestly
 - `mutate.py` -- A positive control, done safely: break the code on purpose, show the test goes red
+- `newapp.py` -- newapp -- a new C GUI app's files in one go, building, launchable and tested
 - `nightly_gui.sh` -- the GUI suite, once a night, on what was pushed
 - `pmon_watch.py` -- What is the guest busy doing? Every process's file, process, settings,
 - `predates.py` -- Did this failure exist before my changes? Measure it, don't guess

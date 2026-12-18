@@ -139,7 +139,13 @@ the rest in the sweep. Each stays a standalone script with its own
   linked with g++, its argument-less `main` called from a C-linkage shim.
   The toolkit is built with the guest's `-fno-asynchronous-unwind-tables`,
   so a C++ exception unwinding into it terminates here as it does there.
-  A control may edit an APP's source (`APP_OVERRIDE`).
+  A control may edit an APP's source (`APP_OVERRIDE`). **The `newapp`
+  case is GENERATED each run**: `tools/dev/newapp.py`'s `--menu` template
+  written into `build/hostui/newapp/` (its app, its `.ui`, its host test)
+  and checked as a new app must be -- `check_control_states` on it, its
+  GUI tool compiled with a `RUNNER` header -- then run like any case, so
+  the generator's output cannot rot unseen; an `uitest-app:` directory
+  and a `.ui` the tree lacks resolve there.
   `--keep DIR` writes `uitest_keep()` frames as PPMs; names run a subset;
   `--list`. Needs gcc and objdump, and g++ for a C++ app.
 - **`smb_hostcheck.py`** -- the SMB client's protocol

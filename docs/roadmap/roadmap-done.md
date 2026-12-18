@@ -749,6 +749,8 @@ them by title.
 - [x] A menu row's `accel=` binds its key -- focused widget first, then the table, then `on_key`
 - [x] Log Viewer on `on_command`, its hand-matched control codes gone
 - [x] Standard commands, `std=` in a `.ui`: label, accel and icon; About, Exit and a generated shortcut sheet done by the toolkit
+- [x] A `newapp.py` generator in `tools/dev/`: a new app's folder, `.ui`, `.c` and Start-menu entry; the tutorial's menu section
+- [x] `newapp.py` writes the app's tests too: a GUI tool with its `RUNNER` header, and a host app test with `--menu`
 
 ### Desktop productivity apps
 

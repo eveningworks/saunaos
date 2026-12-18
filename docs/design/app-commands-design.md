@@ -29,6 +29,20 @@ list names always works; Esc closes both windows. Hex Viewer's "Moving"
 keys (arrows, Page Up, Tab) are not menu commands and are no longer
 listed -- KDE's shortcut page lists actions only.
 
+**Stage 2 BUILT 2026-12-18** (`tools/dev/newapp.py`). As built: the
+`.ui` file holds the whole window (`uui_builder_window()`), so the C is
+`main`, the names table, `on_command`, `item_flags` and an `on_draw` that
+logs the layout; `--menu` adds File > Exit and Help as `std=` rows and an
+Edit > Start again (Ctrl+R) greyed at nought, so the host test proves a
+greyed key does nothing; the generator also writes the GUI tool's entry
+in `docs/tools/tests-gui.md`, which `check_docs.py` demands. `--check`
+is not a scratch BUILD but the host harness: `uitest_hostcheck.py`
+generates the template into `build/hostui/newapp/` and runs it as its
+`newapp` case in every preflight, after `check_control_states` and a
+compile of the GUI tool -- seconds, where a scratch tree's `make` would
+cost a minute. Both variants were generated into the tree once, built,
+and their GUI tools run green in a guest.
+
 A plan to make a C GUI app shorter without making it weaker: every
 button, menu item, toolbar item, ≡ row and keyboard shortcut reaches the
 app as ONE call, `on_command(a, code)`, and a menu item's `accel=` becomes

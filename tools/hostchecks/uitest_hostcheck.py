@@ -38,6 +38,12 @@ names to go red while the others stay green. `--keep DIR` writes each
 case's uitest_keep() frames there as PPMs. `--list` names the cases;
 positional names run a subset. Needs gcc.
 
+THE `newapp` CASE is not a file here: tools/dev/newapp.py's --menu
+template, generated each run into build/hostui/newapp/ (its app, its .ui
+and its host test) and run like any case, after the static checks a new
+app must pass -- so the generator's output cannot rot unseen. A
+generated app's directory and .ui resolve there when the tree lacks them.
+
 A C++ APP (`uitest-app:` naming a directory of .cpp sources, the uixx
 layer's examples) is built with the host g++ against glibc and libstdc++,
 not tolibc, and linked with g++; its `main()` takes no arguments. Without
@@ -66,6 +72,7 @@ import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
 ROOT = toolpath.REPO
 
 BUILD = os.path.join(ROOT, "build", "hostui")
+NEWAPP = os.path.join(BUILD, "newapp")   # newapp.py's template, generated per run
 HARNESS = os.path.join(ROOT, "tools", "lib", "uitest")
 CASES = os.path.join(ROOT, "tools", "hostchecks", "uitest")
 LIBS = ("base", "net", "media", "ui")
@@ -423,12 +430,12 @@ CONTROLS = [
     ("userland/libs/ui/uapp_window.c",
      "    if (b) { if (committed) uapp_cmd_commit(a, b->code); return; }",
      "    if (b) { if (committed && d->on_action) d->on_action(a, b->code); return; }",
-     ["appcmd"]),
+     ["appcmd", "newapp"]),
     # An open menu and F10 offered after the focused widget, or not at all.
     ("userland/libs/ui/uapp_window.c",
      "    if (t->ops == &APP_OPS && uapp_cmd_menu_key(uapp_of(t), ev->a, ev->mods)) { t->dirty = 1; return; }",
      "",
-     ["appcmd"]),
+     ["appcmd", "newapp"]),
     # The table asked for a key the focused widget already used.
     ("userland/libs/ui/uapp_window.c",
      "    if (!t->key_taken && uapp_cmd_key(a, key, mods)) return;",
@@ -438,7 +445,7 @@ CONTROLS = [
     ("userland/libs/ui/uapp_cmd.c",
      "        if (greyed(d, ac->code)) return 1;",
      "",
-     ["appcmd"]),
+     ["appcmd", "newapp"]),
     # Alt+F4 bound because a row says it.
     ("userland/libs/ui/uapp_cmd.c",
      "    if (compositor_owns(&k)) {\n        list_key(a, &k, code, label, menu);\n        return;\n    }",
@@ -458,7 +465,7 @@ CONTROLS = [
     ("userland/libs/ui/uapp_cmd.c",
      "        dispatch(a, ac->code, ac->from);",
      "        d->on_command(a, ac->code);",
-     ["appcmd"]),
+     ["appcmd", "newapp"]),
     # "Ctrl-C", the older menus' spelling, left unbound.
     ("userland/libs/ui/uapp_cmd.c",
      "buf[i] = text[i] == '-' && text[i + 1] ? '+' : text[i];",
@@ -469,7 +476,7 @@ CONTROLS = [
     ("userland/libs/ui/uapp_cmd.c",
      "    case UUI_CMD_KEYS: uapp_std_keys(a); return 1;",
      "",
-     ["appcmd"]),
+     ["appcmd", "newapp"]),
     # File > Exit swallowed instead of asking on_close.
     ("userland/libs/ui/uapp_cmd.c",
      "    case UUI_CMD_QUIT: uapp_close_asked(a, 0); return 1;",
@@ -484,12 +491,12 @@ CONTROLS = [
     ("userland/libs/ui/uui_builder.c",
      "            mi->accel = std->accel;",
      "",
-     ["appcmd"]),
+     ["appcmd", "newapp"]),
     # F10 doing nothing while the bar is folded behind ≡.
     ("userland/libs/ui/uapp_cmd.c",
      "        uui_onebar_open(c->onebar, c->onebar_tb, UUI_CMD_MENU);\n        a->top.dirty = 1;\n        return 1;",
      "        return 1;",
-     ["appcmd"]),
+     ["appcmd", "newapp"]),
     # std=about's row left as the bare "About".
     ("userland/libs/ui/uui_builder.c",
      "    if (!b->d.error[0]) name_about(b);",
@@ -669,7 +676,8 @@ def build_app(case, bindir, name, override):
     if not m:
         return [], None
     app = m.group(1).rstrip("/")
-    srcs = sorted(glob.glob(os.path.join(ROOT, app, "*.c")) + glob.glob(os.path.join(ROOT, app, "*.cpp")))
+    base = ROOT if os.path.isdir(os.path.join(ROOT, app)) else NEWAPP
+    srcs = sorted(glob.glob(os.path.join(base, app, "*.c")) + glob.glob(os.path.join(base, app, "*.cpp")))
     if not srcs:
         return [], f"`uitest-app: {app}` names no directory with sources"
     out = []
@@ -679,9 +687,9 @@ def build_app(case, bindir, name, override):
         if ext == ".cpp":
             # main() keeps C++ linkage, so it is renamed again and called from
             # a C-linkage shim with uitest_app_main's signature.
-            cmd = [*GXX, *CXX_FLAGS, "-I" + os.path.join(ROOT, app), "-Dmain=uitest_cxx_main"]
+            cmd = [*GXX, *CXX_FLAGS, "-I" + os.path.join(base, app), "-Dmain=uitest_cxx_main"]
         else:
-            cmd = [*GCC, *TOOLKIT_FLAGS, *INC_LIBC, *INC_API, "-I" + os.path.join(ROOT, app),
+            cmd = [*GCC, *TOOLKIT_FLAGS, *INC_LIBC, *INC_API, "-I" + os.path.join(base, app),
                    "-Dmain=uitest_app_main"]
         r = run([*cmd, "-c", "-o", obj, override.get(src, src)])
         if r.returncode:
@@ -762,7 +770,8 @@ def make_root():
     shutil.rmtree(ui, ignore_errors=True)
     os.makedirs(ui)
     for top in ("userland/apps", "userland/services", "userland/utils"):
-        for path in glob.glob(os.path.join(ROOT, top, "**", "*.ui"), recursive=True):
+        for path in (glob.glob(os.path.join(ROOT, top, "**", "*.ui"), recursive=True) +
+                     glob.glob(os.path.join(NEWAPP, top, "**", "*.ui"), recursive=True)):
             dst = os.path.join(ui, os.path.basename(path))
             if not os.path.exists(dst):
                 os.symlink(path, dst)
@@ -827,7 +836,9 @@ def main():
         sys.exit("uitest_host: needs gcc")
     if not os.path.exists(os.path.join(ROOT, "build", "gen", "kconfig.h")):
         sys.exit("uitest_host: build/gen/kconfig.h is missing -- run `make all` once first")
-    all_cases = sorted(glob.glob(os.path.join(CASES, "*_uitest.c")))
+    import newapp   # tools/dev/
+    newapp_case, newapp_problems = newapp.template_case(NEWAPP)
+    all_cases = sorted(glob.glob(os.path.join(CASES, "*_uitest.c")) + [newapp_case])
     names = {os.path.basename(c)[:-len("_uitest.c")]: c for c in all_cases}
     if args.list:
         print("\n".join(names))
@@ -846,6 +857,10 @@ def main():
 
     if not args.positive_control:
         results = run_all(cases, harness, lib, args.jobs, args.keep)
+        if newapp_case in cases and newapp_problems:
+            for p in newapp_problems:
+                print(f"  newapp: FAIL the template fails a static check: {p}")
+            results[newapp.CHECK_NAME] = (False, "\n".join(newapp_problems))
         bad = [n for n, (ok, _) in results.items() if not ok]
         print(f"uitest_host: {len(results) - len(bad)} of {len(results)} cases passed"
               + (f"; FAILED: {', '.join(sorted(bad))}" if bad else ""))
