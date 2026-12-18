@@ -24,6 +24,7 @@
 #include <stdlib.h>
 #include "ui/uui_transfers.h"
 #include "base/urename.h"
+#include "ui/uui_builder.h"   // files.ui's command= words
 
 // The File Manager's own header, shared by the files it is split across
 // and by nothing else.
@@ -106,13 +107,17 @@
 #define ID_COMPARE  25  // the conflict card's two files and its "the rest" box (files.c)
 #define ID_FILTERS  26  // the search strip's filter chips (files.c)
 #define ID_SELBAR   27  // the selection bar over the active pane (files.c)
+// A LONE BUTTON'S CODE is FM_BTN + its router id: it reaches on_command
+// beside the CMD_* below, so it sits past every one of them.
+#define FM_BTN     0x10000
+#define FM_BTN_IDS 64
 
 // The commands, shared by the menu bar, the toolbar, the context menu
 // and the function keys -- one code per act, so those four cannot
 // disagree about what a command does.
 enum {
     CMD_COPY = 1, CMD_MOVE, CMD_MKDIR, CMD_RENAME, CMD_DELETE,
-    CMD_REFRESH, CMD_SWAP, CMD_EXIT,
+    CMD_REFRESH, CMD_SWAP,
     CMD_VIEW_DETAILS, CMD_VIEW_ICONS, CMD_VIEW_PANES, CMD_VIEW_TREE,
     CMD_UP, CMD_OPEN, CMD_PROPERTIES,
     CMD_CLIP_COPY, CMD_CLIP_CUT, CMD_CLIP_PASTE,
@@ -120,12 +125,12 @@ enum {
     CMD_BACK, CMD_FORWARD,
     // The drop-downs and the one bar's menu (they open a menu, they do nothing
     // themselves) and what is in them.
-    CMD_MENU_NEW, CMD_MENU_SORT, CMD_MENU_VIEW, CMD_MENU_MORE,
+    CMD_MENU_MORE,
     CMD_NEW_FILE,
     CMD_SORT_NAME, CMD_SORT_MODIFIED, CMD_SORT_TYPE, CMD_SORT_SIZE,
     CMD_SORT_ASC, CMD_SORT_DESC,
     CMD_VIEW_LARGE, CMD_VIEW_DPANE,
-    CMD_SELECT_ALL, CMD_OPTIONS,
+    CMD_SELECT_ALL,
     // The Recycle Bin (fm_trash.c). DELETE moves to it; DELETE_FOREVER
     // (Shift+Delete, and Delete inside the bin) does not.
     CMD_DELETE_FOREVER, CMD_RESTORE, CMD_RESTORE_ALL, CMD_EMPTY_BIN,
@@ -301,8 +306,11 @@ void options_apply(void);          // to both panes, now
 void options_toggle_hidden(void);  // View > Hidden files: saved, then applied
 void options_toggle_home_page(void);   // View > Home folder as a page: the same
 void options_open(struct uapp *a); // the window
-int options_ui_load(void);         // files.ui at start: 0 when it is wrong,
+// files.ui at start, its command= words `names`: 0 when it is wrong,
+int options_ui_load(const struct uui_builder_name *names, int count);
 int options_ui_error(void);        // and this runs the window saying why
+// A files.ui `menu #name`'s rows; NULL, and the error set, when absent.
+const struct uui_menu_item *options_ui_menu(const char *name, int *count);
 
 // --- the details pane (fm_details.c) --------------------------------------
 int  details_width(int cw);

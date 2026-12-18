@@ -1312,19 +1312,36 @@ static void options(void) {
 static void shipped_options(void) {
     static const struct {
         const char *app;
-        struct uui_builder_name names[24];
+        struct uui_builder_name names[72];
         int nnames;
         const char *widgets[8][2];
         const char *choices[3][3];   // { widget, id, id }
         const char *apps[4];
+        const char *menus[9];        // each `menu #name` the program asks for
     } F[] = {
         { "notepad", { { "clear", 1 }, { "new", 2 }, { "close_tab", 3 }, { "cut", 4 }, { "paste", 5 },
-                       { "find_next", 6 }, { "find_prev", 7 }, { "delete", 8 }, { "markdown", 9 },
-                       { "wordwrap", 10 }, { "goto_top", 11 }, { "goto_end", 12 }, { "statusbar", 13 },
-                       { "linenums", 14 }, { "showws", 15 }, { "next_tab", 16 }, { "prev_tab", 17 } }, 17,
+                     { "find_next", 6 }, { "find_prev", 7 }, { "delete", 8 }, { "markdown", 9 },
+                     { "wordwrap", 10 }, { "goto_top", 11 }, { "goto_end", 12 }, { "statusbar", 13 },
+                     { "linenums", 14 }, { "showws", 15 }, { "next_tab", 16 }, { "prev_tab", 17 } }, 17,
           { { "clear", "button" } }, { { 0 } }, { 0 } },
-        { "files", { { 0 } }, 0, { { "scripts", "dropdown" }, { "programs", "dropdown" } },
-          { { "scripts", "ask", "edit" }, { "programs", "ask", "run" } }, { 0 } },
+        { "files", { { "mkdir", 1 }, { "new_file", 2 }, { "paste", 3 }, { "select_all", 4 }, { "terminal_here", 5 },
+                     { "pin_here", 6 }, { "restore_all", 7 }, { "empty_bin", 8 }, { "recent_clear", 9 },
+                     { "extract_all", 10 }, { "extract_to", 11 }, { "sort_name", 12 }, { "sort_modified", 13 },
+                     { "sort_type", 14 }, { "sort_size", 15 }, { "sort_asc", 16 }, { "sort_desc", 17 },
+                     { "view_large", 18 }, { "view_icons", 19 }, { "view_details", 20 }, { "group_none", 21 },
+                     { "group_name", 22 }, { "group_modified", 23 }, { "group_type", 24 }, { "group_size", 25 },
+                     { "view_homepage", 26 }, { "view_sizes", 27 }, { "view_tree", 28 }, { "view_dpane", 29 },
+                     { "view_panes", 30 }, { "view_hidden", 31 }, { "refresh", 32 }, { "undo", 33 }, { "redo", 34 },
+                     { "new_tab", 35 }, { "close_tab", 36 }, { "copy_other", 37 }, { "move_other", 38 }, { "swap", 39 },
+                     { "mount_image", 40 }, { "compress_zip", 41 }, { "compress_ask", 42 }, { "properties", 43 },
+                     { "cut", 44 }, { "copy", 45 }, { "rename", 46 }, { "delete", 47 }, { "run_terminal", 48 },
+                     { "run", 49 }, { "open", 50 }, { "open_tab", 51 }, { "pin", 52 }, { "unpin", 53 }, { "edit", 54 },
+                     { "edit_paint", 55 }, { "extract_here", 56 }, { "net_signin", 57 }, { "net_disconnect", 58 },
+                     { "net_forget", 59 }, { "recent_folder", 60 }, { "recent_forget", 61 }, { "restore", 62 },
+                     { "delete_forever", 63 } }, 63,
+          { { "scripts", "dropdown" }, { "programs", "dropdown" } },
+          { { "scripts", "ask", "edit" }, { "programs", "ask", "run" } }, { 0 },
+          { "menu_folder", "menu_bin", "menu_recent", "menu_archive", "menu_tail", "ctx", "ctx_recent", "ctx_bin" } },
         { "terminal", { { "scheme", 900 }, { "shell", 901 }, { "new_tab", 1 }, { "close_tab", 2 }, { "paste", 3 },
                         { "copy", 4 }, { "select_all", 5 }, { "rename", 6 }, { "clear_screen", 7 },
                         { "clear_scrollback", 8 }, { "reset", 9 }, { "intr", 10 }, { "eof", 11 }, { "top", 12 },
@@ -1336,23 +1353,32 @@ static void shipped_options(void) {
           { { "key0", "dropdown" }, { "key1", "dropdown" }, { "key2", "dropdown" }, { "delays", "dropdown" },
             { "folder", "label" }, { "format", "segmented" } },
           { { "format", "qoi", "png" } }, { "name" } },
-        { "retrolauncher", { { "fontcard", 1 }, { "sound-table", 2 }, { "drive-type", 3 }, { "drive-label", 4 } }, 4,
+        { "retrolauncher", { { "fontcard", 1 }, { "sound-table", 2 }, { "drive-type", 3 }, { "drive-label", 4 }, { "run", 5 },
+                             { "run_trace", 6 }, { "run_skip", 7 }, { "calls", 8 }, { "prompt", 9 }, { "prog_rename", 10 },
+                             { "refresh", 11 }, { "view_icons", 12 }, { "view_details", 13 }, { "sort_name", 14 },
+                             { "sort_file", 15 }, { "sort_calls", 16 }, { "sort_missing", 17 }, { "sort_standins", 18 },
+                             { "sort_last", 19 }, { "sort_status", 20 }, { "sort_folder", 21 }, { "sort_description", 22 },
+                             { "sort_asc", 23 }, { "sort_desc", 24 }, { "panel", 25 }, { "add", 26 }, { "change", 27 },
+                             { "rename", 28 }, { "category", 29 }, { "up", 30 }, { "down", 31 }, { "remove", 32 },
+                             { "subcat", 33 }, { "move_to", 34 }, { "install", 35 } }, 35,
           { { "drive-type", "segmented" }, { "drive-label", "textbox" }, { "help-note", "label" } },
-          { { "drive-type", "folder", "cd" } }, { "fontcard", "sound-table", "drives", "folder-list" } },
+          { { "drive-type", "folder", "cd" } }, { "fontcard", "sound-table", "drives", "folder-list" },
+          { "bar", "run", "category" } },
     };
     for (unsigned f = 0; f < sizeof F / sizeof F[0]; f++) {
         struct uui_builder *b = uui_builder_load(F[f].app, F[f].names, F[f].nnames);
         for (int i = 0; i < 8 && F[f].widgets[i][0]; i++) uui_builder_widget(b, "options", F[f].widgets[i][0], F[f].widgets[i][1]);
         for (int i = 0; i < 3 && F[f].choices[i][0]; i++)
             for (int k = 1; k < 3; k++) uui_builder_choice(b, "options", F[f].choices[i][0], F[f].choices[i][k]);
+        for (int i = 0; i < 9 && F[f].menus[i]; i++) uui_builder_menu(b, F[f].menus[i], 0);
         int empty = 1;
         for (int i = 0; i < 4 && F[f].apps[i]; i++) {
             struct uui_item *it = uui_builder_item(b, "options", F[f].apps[i]);
             empty &= it && !it->ops;
         }
         const char *e = uui_builder_error(b);
-        utest_checkf(b && !e && empty, "/usr/share/ui/%s.ui's options build with every name and choice id the "
-                     "program asks for (%s)", F[f].app, e ? e : "ok");
+        utest_checkf(b && !e && empty, "/usr/share/ui/%s.ui's options and menus build with every name, choice id "
+                     "and menu the program asks for (%s)", F[f].app, e ? e : "ok");
         uui_builder_free(b);
     }
 }

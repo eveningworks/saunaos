@@ -7,7 +7,7 @@ and how a shown one is drawn.
 3. **It is drawn washed**: of two text files with the same artwork, the
    dot-file's icon box is lighter; the plain one is the control.
 4. **the menu's Show hidden files** takes it away again and writes hidden=off --
-   the row reached by its label, read from files.c.
+   the row reached by its label, read from files.ui.
 5. **The desktop follows**: with hidden=on, a dot-file on ~/Desktop is
    drawn at half strength over the wallpaper -- its brightest ink well
    below the plain file's beside it -- and so is a hidden picture's

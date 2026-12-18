@@ -29,7 +29,7 @@
 // line for the filter chips when they do not fit beside the switch
 // (layout_all() decides, on_draw() paints what it decided).
 // THE OPEN MENU: a bar button's drop-down (g_ctx), or the right-click one,
-// which is the toolkit's (uapp_popup_menu()).
+// which is the toolkit's (uapp_context_menu()).
 static const struct uui_menubar *open_menu(void) {
     return uui_ctxmenu_is_open() ? uui_ctxmenu_menu() : &g_ctx;
 }
@@ -162,7 +162,6 @@ void layout_all(int cw, int ch) {
     // The context menu and the drop-downs have no strip of their own;
     // only their popup bounds matter, and they are the whole window.
     uui_menubar_set_geometry(&g_ctx, 0, 0, 0, 0);
-    uui_menubar_set_bounds(&g_ctx, 0, 0, cw, ch);
     uui_dialog_set_bounds(&g_dialog, 0, 0, cw, ch);
 
     // --- the side column, under the one bar ------------------------------

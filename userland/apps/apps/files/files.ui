@@ -1,8 +1,166 @@
-// The File Manager's Options window (the menu's Options...) over the
-// shared one, ui/uui_prefs.h. Each key= is a setting in ~/.config/files.conf:
-// fm_options.c's own, or the folder options the desktop follows too
-// (base/ufolderopts.c). The language: docs/design/ui-files-design.md. Read when
-// the File Manager starts: edit /usr/share/ui/files.ui and reopen it.
+// The File Manager's menus, and its Options window (the menu's Options...)
+// over the shared one, ui/uui_prefs.h. Each command= word is files.c's
+// NAMES; a std= row is the toolkit's standard command (ui/uui_stdcmd.h).
+// THERE IS NO MENU BAR (Windows 11's Explorer took it away), and uapp
+// binds keys from a menu bar's and a toolbar's rows only: an accel= here
+// is the key's LABEL, and files.c's on_key is the key. Each key= is a
+// setting in ~/.config/files.conf: fm_options.c's own, or the folder
+// options the desktop follows too (base/ufolderopts.c). The language:
+// docs/design/ui-files-design.md. Read when the File Manager starts: edit
+// /usr/share/ui/files.ui and reopen it.
+
+// THE MENU (the one bar's last button) -- GNOME Files' and Finder's shape:
+// what the folder can have done to it first, one of the four heads below
+// by what the pane shows, then #menu_tail. Every row is also on a key or
+// the right-click menu.
+menu #menu_folder {
+    item "New folder" command=mkdir accel="Ctrl+Shift+N" icon=tb-mkdir role=create
+    item "New text file" command=new_file icon=tb-new role=create
+    item "Paste" command=paste accel="Ctrl+V" icon=tb-paste role=edit
+    item "Select all" command=select_all accel="Ctrl+A" icon=tb-check role=edit
+    separator
+    item "Open in Terminal" command=terminal_here icon=tb-terminal
+    // Its text is the program's: Pin, or Unpin when the folder is pinned.
+    item "Pin to Places" command=pin_here icon=tb-pin role=arrange
+}
+// ...in the Recycle Bin, in Recent and inside an archive, the verbs their
+// command bars had (Explorer's bin swaps its bar too).
+menu #menu_bin {
+    item "Restore all" command=restore_all icon=tb-bin-restore role=create
+    item "Empty Recycle Bin" command=empty_bin icon=tb-bin-empty role=danger
+    item "Select all" command=select_all accel="Ctrl+A" icon=tb-check role=edit
+}
+menu #menu_recent {
+    item "Clear list" command=recent_clear icon=tb-close role=danger
+    item "Select all" command=select_all accel="Ctrl+A" icon=tb-check role=edit
+}
+menu #menu_archive {
+    item "Extract all" command=extract_all icon=tb-archive role=create
+    item "Extract to..." command=extract_to icon=tb-archive role=create
+    item "Select all" command=select_all accel="Ctrl+A" icon=tb-check role=edit
+}
+// SHORT, so it fits under the bar in the default window: the view's
+// toggles are View's, the rarer verbs More's.
+menu #menu_tail {
+    separator
+    menu "Sort by" {
+        item "Name" command=sort_name
+        item "Date modified" command=sort_modified
+        item "Type" command=sort_type
+        item "Size" command=sort_size
+        separator
+        item "Ascending" command=sort_asc
+        item "Descending" command=sort_desc
+    }
+    menu "View" {
+        item "Large icons" command=view_large icon=tb-icons role=arrange
+        item "Icons" command=view_icons icon=tb-icons role=arrange
+        item "Details" command=view_details icon=tb-details role=arrange
+        // Bands in the Details view; choosing one from Icons switches to
+        // Details, so the choice is seen rather than stored for later.
+        menu "Group by" {
+            item "None" command=group_none
+            item "Name" command=group_name
+            item "Date modified" command=group_modified
+            item "Type" command=group_type
+            item "Size" command=group_size
+        }
+        separator
+        item "Home folder as a page" command=view_homepage icon=place-home role=view
+        separator
+        item "Folder sizes" command=view_sizes icon=tb-chart role=view
+        item "Folder tree" command=view_tree icon=tb-tree role=view
+        separator
+        item "Details pane" command=view_dpane accel="Alt+Shift+P" icon=tb-pane role=view
+        item "Two panes" command=view_panes icon=tb-panes role=view
+        item "Show hidden files" command=view_hidden accel="Ctrl+H" icon=tb-hide role=view
+    }
+    separator
+    item "Refresh" command=refresh accel="Ctrl+R" icon=tb-refresh role=view
+    // The rarer verbs, each also on a key or the right-click menu.
+    menu "More" {
+        item "Undo" command=undo accel="Ctrl+Z" icon=tb-undo role=edit
+        item "Redo" command=redo accel="Ctrl+Y" icon=tb-redo role=edit
+        separator
+        item "New tab" command=new_tab accel="Ctrl+T" icon=tb-tab role=create
+        item "Close tab" command=close_tab accel="Ctrl+W" icon=tb-close
+        separator
+        item "Copy to other pane" command=copy_other accel="F5" icon=tb-panes role=view
+        item "Move to other pane" command=move_other accel="F6" icon=tb-move role=edit
+        item "Other pane" command=swap accel="Tab" icon=tb-panes role=nav
+        separator
+        // Its text is the program's: the drive letter the image becomes.
+        item "Mount as a CD drive" command=mount_image icon=tb-disc role=nav
+        item "Compress to ZIP" command=compress_zip icon=tb-archive role=create
+        item "Compress..." command=compress_ask icon=tb-archive role=create
+        separator
+        item "Properties" command=properties icon=tb-info
+        separator
+        item "Close" std=quit icon=tb-close
+    }
+    item std=options icon=tb-gear
+}
+
+// THE RIGHT-CLICK MENU inside a pane, Explorer's and Dolphin's order:
+// open first, the verbs, then Properties last. files.c drops the rows
+// that cannot apply to what was clicked (build_ctx_items()), by command.
+menu #ctx {
+    // WINDOWS 11'S COMMAND STRIP: the four verbs every file has, as icons
+    // across the top. A strip is the LEADING run.
+    item "Cut" command=cut accel="Ctrl+X" icon=tb-cut role=edit strip
+    item "Copy" command=copy accel="Ctrl+C" icon=tb-copy role=edit strip
+    item "Rename" command=rename accel="F2" icon=tb-rename role=edit strip
+    item "Delete" command=delete accel="F8" icon=tb-delete role=danger strip
+    // A PROGRAM OR SCRIPT runs rather than opens: these two take Open's
+    // place, Run in Terminal first because it shows what the thing printed.
+    item "Run in Terminal" command=run_terminal accel="Shift+Enter" icon=tb-terminal
+    item "Run" command=run icon=tb-play role=create
+    item "Open" command=open accel="Enter" icon=tb-open role=nav
+    item "Mount as a CD drive" command=mount_image icon=tb-disc role=nav
+    item "Open in new tab" command=open_tab icon=tb-tab role=nav
+    item "Pin to Places" command=pin icon=tb-pin role=arrange
+    item "Unpin from Places" command=unpin icon=tb-pin role=arrange
+    item "Edit in Notepad" command=edit icon=tb-notepad role=edit
+    item "Edit in Paint" command=edit_paint icon=tb-brush role=edit
+    item "Extract here" command=extract_here icon=tb-archive role=create
+    item "Extract to..." command=extract_to icon=tb-archive role=create
+    item "Compress to ZIP" command=compress_zip icon=tb-archive role=create
+    item "Compress..." command=compress_ask icon=tb-archive role=create
+    separator
+    item "Paste" command=paste accel="Ctrl+V" icon=tb-paste role=edit
+    separator
+    item "Copy to other pane" command=copy_other accel="F5" icon=tb-panes role=view
+    item "Move to other pane" command=move_other accel="F6" icon=tb-move role=edit
+    separator
+    item "New folder" command=mkdir accel="F7" icon=tb-mkdir role=create
+    separator
+    item "Properties" command=properties icon=tb-info
+    // Only inside a network share, with the separator before them.
+    separator
+    item "Sign in..." command=net_signin icon=tb-key role=create
+    item "Disconnect" command=net_disconnect icon=tb-plug role=arrange
+    item "Forget this share" command=net_forget icon=tb-close role=danger
+}
+// ...in Recent: a file elsewhere, so nothing moves INTO here.
+menu #ctx_recent {
+    item "Open" command=open accel="Enter" icon=tb-open role=nav
+    item "Open folder" command=recent_folder icon=tb-open role=nav
+    separator
+    item "Copy" command=copy accel="Ctrl+C" icon=tb-copy role=edit
+    item "Remove from list" command=recent_forget accel="Del" icon=tb-close role=danger
+    separator
+    item "Properties" command=properties icon=tb-info
+}
+// ...and in the Recycle Bin.
+menu #ctx_bin {
+    item "Restore" command=restore icon=tb-bin-restore role=create
+    separator
+    item "Copy" command=copy accel="Ctrl+C" icon=tb-copy role=edit
+    item "Delete permanently" command=delete_forever accel="Del" icon=tb-delete role=danger
+    separator
+    item "Properties" command=properties icon=tb-info
+}
+
 options #options title="File Manager Options" size=100x34 {
     page "Opening" icon=tb-open note="Where new windows start and what opening a file does" {
         choice #start caption="Open new windows in" key=start {

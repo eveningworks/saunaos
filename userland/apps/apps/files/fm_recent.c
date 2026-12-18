@@ -123,7 +123,7 @@ int in_recent(const struct uui_fileview *fv) { return uui_fileview_source(fv) ==
 int recent_item_flags(int code, unsigned *out) {
     if (!in_recent(active())) return 0;
     switch (code) {
-    case CMD_UP: case CMD_MENU_NEW: case CMD_MKDIR: case CMD_NEW_FILE:
+    case CMD_UP: case CMD_MKDIR: case CMD_NEW_FILE:
     case CMD_CLIP_CUT: case CMD_CLIP_PASTE: case CMD_RENAME: case CMD_MOVE:
     case CMD_DELETE_FOREVER:
         *out = UUI_MI_DISABLED;

@@ -223,7 +223,7 @@ int in_archive(const struct uui_fileview *fv) {
 int arc_item_flags(int code, unsigned *out) {
     if (!in_archive(active())) return 0;
     switch (code) {
-    case CMD_MENU_NEW: case CMD_MKDIR: case CMD_NEW_FILE: case CMD_CLIP_PASTE:
+    case CMD_MKDIR: case CMD_NEW_FILE: case CMD_CLIP_PASTE:
     case CMD_CLIP_CUT: case CMD_CLIP_COPY: case CMD_RENAME: case CMD_MOVE:
     case CMD_DELETE: case CMD_DELETE_FOREVER: case CMD_EDIT: case CMD_PROPERTIES:
     case CMD_COMPRESS_ZIP: case CMD_COMPRESS_ASK:

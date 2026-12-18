@@ -30,7 +30,7 @@
 // finding a part of it is quick. `userland/apps/system/toywm/` is arranged the same
 // way and for the same reason.
 #include "apps/apps/files/fm_internal.h"
-#include "ui/uui_ctxmenu.h"   // the right-click menu's source, uapp_popup_menu()
+#include "ui/uui_stdcmd.h"   // std=options
 #include <string.h>
 #include <stdio.h>
 #include <stdarg.h>
@@ -224,113 +224,39 @@ int g_addr_edit = -1;
 struct uui_fileview *active(void)  { return &g_pane[g_active]; }
 struct uui_fileview *other(void)   { return &g_pane[!g_active]; }
 
-// THE COMMAND BAR'S DROP-DOWNS. There is no menu bar: Windows 11's
-// Explorer took it away, and what it held is here, in the context menu,
-// or on a key -- and every drop-down row names its key, so the F-keys
-// are still discoverable.
-static const struct uui_menu_item new_items[] = {
-    UUI_MENU_VERB("Folder",    CMD_MKDIR,    "Ctrl+Shift+N", NEW_FOLDER),
-    UUI_MENU_VERB("Text file", CMD_NEW_FILE, 0,              NEW_FILE),
+// THE MENUS ARE files.ui's (menus_load()), each command= word one of these.
+// There is no menu bar: Windows 11's Explorer took it away, and what it
+// held is in the one bar's menu, the right-click menu or on a key.
+static const struct uui_builder_name NAMES[] = {
+    { "mkdir", CMD_MKDIR },               { "new_file", CMD_NEW_FILE },         { "paste", CMD_CLIP_PASTE },
+    { "select_all", CMD_SELECT_ALL },     { "terminal_here", CMD_TERMINAL_HERE }, { "pin_here", CMD_PIN_HERE },
+    { "restore_all", CMD_RESTORE_ALL },   { "empty_bin", CMD_EMPTY_BIN },       { "recent_clear", CMD_RECENT_CLEAR },
+    { "extract_all", CMD_EXTRACT_ALL },   { "extract_to", CMD_EXTRACT_TO },     { "sort_name", CMD_SORT_NAME },
+    { "sort_modified", CMD_SORT_MODIFIED }, { "sort_type", CMD_SORT_TYPE },     { "sort_size", CMD_SORT_SIZE },
+    { "sort_asc", CMD_SORT_ASC },         { "sort_desc", CMD_SORT_DESC },       { "view_large", CMD_VIEW_LARGE },
+    { "view_icons", CMD_VIEW_ICONS },     { "view_details", CMD_VIEW_DETAILS }, { "group_none", CMD_GROUP_NONE },
+    { "group_name", CMD_GROUP_NAME },     { "group_modified", CMD_GROUP_MODIFIED }, { "group_type", CMD_GROUP_TYPE },
+    { "group_size", CMD_GROUP_SIZE },     { "view_homepage", CMD_VIEW_HOMEPAGE }, { "view_sizes", CMD_VIEW_SIZES },
+    { "view_tree", CMD_VIEW_TREE },       { "view_dpane", CMD_VIEW_DPANE },     { "view_panes", CMD_VIEW_PANES },
+    { "view_hidden", CMD_VIEW_HIDDEN },   { "refresh", CMD_REFRESH },           { "undo", CMD_UNDO },
+    { "redo", CMD_REDO },                 { "new_tab", CMD_NEW_TAB },           { "close_tab", CMD_CLOSE_TAB },
+    { "copy_other", CMD_COPY },           { "move_other", CMD_MOVE },           { "swap", CMD_SWAP },
+    { "mount_image", CMD_MOUNT_IMAGE },   { "compress_zip", CMD_COMPRESS_ZIP }, { "compress_ask", CMD_COMPRESS_ASK },
+    { "properties", CMD_PROPERTIES },     { "cut", CMD_CLIP_CUT },              { "copy", CMD_CLIP_COPY },
+    { "rename", CMD_RENAME },             { "delete", CMD_DELETE },             { "run_terminal", CMD_RUN_TERMINAL },
+    { "run", CMD_RUN },                   { "open", CMD_OPEN },                 { "open_tab", CMD_OPEN_TAB },
+    { "pin", CMD_PIN },                   { "unpin", CMD_UNPIN },               { "edit", CMD_EDIT },
+    { "edit_paint", CMD_EDIT_PAINT },     { "extract_here", CMD_EXTRACT_HERE }, { "net_signin", CMD_NET_SIGNIN },
+    { "net_disconnect", CMD_NET_DISCONNECT }, { "net_forget", CMD_NET_FORGET }, { "recent_folder", CMD_RECENT_FOLDER },
+    { "recent_forget", CMD_RECENT_FORGET }, { "restore", CMD_RESTORE },         { "delete_forever", CMD_DELETE_FOREVER },
 };
 
-static const struct uui_menu_item sort_items[] = {
-    UUI_MENU("Name",           CMD_SORT_NAME,     0),
-    UUI_MENU("Date modified",  CMD_SORT_MODIFIED, 0),
-    UUI_MENU("Type",           CMD_SORT_TYPE,     0),
-    UUI_MENU("Size",           CMD_SORT_SIZE,     0),
-    UUI_MENU_SEP,
-    UUI_MENU("Ascending",      CMD_SORT_ASC,      0),
-    UUI_MENU("Descending",     CMD_SORT_DESC,     0),
-};
-
-// Group by: bands in the Details view; choosing one from Icons switches to
-// Details, so the choice is seen rather than stored for later.
-static const struct uui_menu_item group_items[] = {
-    UUI_MENU("None",           CMD_GROUP_NONE,     0),
-    UUI_MENU("Name",           CMD_GROUP_NAME,     0),
-    UUI_MENU("Date modified",  CMD_GROUP_MODIFIED, 0),
-    UUI_MENU("Type",           CMD_GROUP_TYPE,     0),
-    UUI_MENU("Size",           CMD_GROUP_SIZE,     0),
-};
-
-static const struct uui_menu_item view_items[] = {
-    UUI_MENU_ICON("Large icons",  CMD_VIEW_LARGE,   0, "tb-icons",   UTHEME_ACT_ARRANGE),
-    UUI_MENU_ICON("Icons",        CMD_VIEW_ICONS,   0, "tb-icons",   UTHEME_ACT_ARRANGE),
-    UUI_MENU_ICON("Details",      CMD_VIEW_DETAILS, 0, "tb-details", UTHEME_ACT_ARRANGE),
-    UUI_SUBMENU("Group by",       group_items),
-    UUI_MENU_SEP,
-    UUI_MENU_ICON("Home folder as a page", CMD_VIEW_HOMEPAGE, 0, "place-home", UTHEME_ACT_VIEW),
-    UUI_MENU_SEP,
-    UUI_MENU_ICON("Folder sizes", CMD_VIEW_SIZES,   0, "tb-chart",   UTHEME_ACT_VIEW),
-    UUI_MENU_VERB("Folder tree",  CMD_VIEW_TREE,    0, TREE),
-    UUI_MENU_SEP,
-    UUI_MENU_ICON("Details pane",      CMD_VIEW_DPANE,  "Alt+Shift+P", "tb-pane",  UTHEME_ACT_VIEW),
-    UUI_MENU_ICON("Two panes",         CMD_VIEW_PANES,  0,             "tb-panes", UTHEME_ACT_VIEW),
-    UUI_MENU_ICON("Show hidden files", CMD_VIEW_HIDDEN, "Ctrl+H",      "tb-hide",  UTHEME_ACT_VIEW),
-};
-
-// THE MENU'S "More": the rarer verbs, each also on a key or the
-// right-click menu.
-static const struct uui_menu_item more_items[] = {
-    UUI_MENU_VERB("Undo",               CMD_UNDO,       "Ctrl+Z", UNDO),
-    UUI_MENU_VERB("Redo",               CMD_REDO,       "Ctrl+Y", REDO),
-    UUI_MENU_SEP,
-    UUI_MENU_VERB("New tab",            CMD_NEW_TAB,    "Ctrl+T", NEW_TAB),
-    UUI_MENU_VERB("Close tab",          CMD_CLOSE_TAB,  "Ctrl+W", CLOSE),
-    UUI_MENU_SEP,
-    UUI_MENU_VERB("Copy to other pane", CMD_COPY,       "F5",     OTHER_PANE),
-    UUI_MENU_VERB("Move to other pane", CMD_MOVE,       "F6",     MOVE),
-    UUI_MENU_VERB("Other pane",         CMD_SWAP,       "Tab",    SWAP),
-    UUI_MENU_SEP,
-    UUI_MENU_VERB("Mount as a CD drive", CMD_MOUNT_IMAGE, 0,     MOUNT_DISC),
-    UUI_MENU_VERB("Compress to ZIP",    CMD_COMPRESS_ZIP, 0,      COMPRESS),
-    UUI_MENU_VERB("Compress...",        CMD_COMPRESS_ASK, 0,      COMPRESS),
-    UUI_MENU_SEP,
-    UUI_MENU_VERB("Properties",         CMD_PROPERTIES, 0,        PROPERTIES),
-    UUI_MENU_SEP,
-    UUI_MENU_VERB("Close",              CMD_EXIT,       "Alt+F4", CLOSE),
-};
-
-// THE MENU (the one bar's last button) -- GNOME Files' and Finder's shape:
-// EVERYTHING a command bar held, what the folder can have done to it first
-// (one of the four heads below, by what the pane shows), then this tail.
-// Every row is also on a key or the right-click menu.
-static const struct uui_menu_item folder_menu[] = {
-    UUI_MENU_VERB("New folder",       CMD_MKDIR,         "Ctrl+Shift+N", NEW_FOLDER),
-    UUI_MENU_VERB("New text file",    CMD_NEW_FILE,      0,        NEW_FILE),
-    UUI_MENU_VERB("Paste",            CMD_CLIP_PASTE,    "Ctrl+V", PASTE),
-    UUI_MENU_VERB("Select all",       CMD_SELECT_ALL,    "Ctrl+A", SELECT_ALL),
-    UUI_MENU_SEP,
-    UUI_MENU_VERB("Open in Terminal", CMD_TERMINAL_HERE, 0,        TERMINAL),
-    UUI_MENU_VERB("Pin to Places",    CMD_PIN_HERE,      0,        PIN),   // or Unpin: g_pin_label
-};
-// ...in the Recycle Bin, in Recent and inside an archive, the verbs their
-// command bars had (Explorer's bin swaps its bar too).
-static const struct uui_menu_item bin_menu[] = {
-    UUI_MENU_VERB("Restore all",       CMD_RESTORE_ALL, 0,        RESTORE),
-    UUI_MENU_VERB("Empty Recycle Bin", CMD_EMPTY_BIN,   0,        EMPTY_BIN),
-    UUI_MENU_VERB("Select all",        CMD_SELECT_ALL,  "Ctrl+A", SELECT_ALL),
-};
-static const struct uui_menu_item recent_menu[] = {
-    UUI_MENU_VERB("Clear list",        CMD_RECENT_CLEAR, 0,        CLEAR),
-    UUI_MENU_VERB("Select all",        CMD_SELECT_ALL,   "Ctrl+A", SELECT_ALL),
-};
-static const struct uui_menu_item arc_menu[] = {
-    UUI_MENU_VERB("Extract all",       CMD_EXTRACT_ALL, 0,        COMPRESS),
-    UUI_MENU_VERB("Extract to...",     CMD_EXTRACT_TO,  0,        COMPRESS),
-    UUI_MENU_VERB("Select all",        CMD_SELECT_ALL,  "Ctrl+A", SELECT_ALL),
-};
-// SHORT, so it fits under the bar in the default window: the view's
-// toggles are View's, the rarer verbs More's.
-static const struct uui_menu_item menu_tail[] = {
-    UUI_MENU_SEP,
-    UUI_SUBMENU("Sort by",             sort_items),
-    UUI_SUBMENU("View",                view_items),
-    UUI_MENU_SEP,
-    UUI_MENU_VERB("Refresh",           CMD_REFRESH,     "Ctrl+R", REFRESH),
-    UUI_SUBMENU("More",                more_items),
-    UUI_MENU_VERB("Options...",        CMD_OPTIONS,     0,        SETTINGS),
-};
+// A files.ui menu: the builder's rows, which live as long as the app.
+struct fm_menu { const struct uui_menu_item *rows; int n; };
+// The one bar's menu: a head by what the pane shows, then the tail.
+static struct fm_menu g_mfolder, g_mbin, g_mrecent, g_marc, g_mtail;
+// The right-click menus: a pane's, Recent's, the Recycle Bin's.
+static struct fm_menu g_mctx, g_mctx_recent, g_mctx_bin;
 
 // COLOUR-CODED BY WHAT EACH COMMAND DOES (the File Manager design chosen
 // 2026-10-01), through the theme's action roles: moving about and the
@@ -348,11 +274,13 @@ static const struct uui_menu_item menu_tail[] = {
 // command bar held is in the menu, on the right-click menu and on a key,
 // and the selection's verbs float in the selection bar while it lasts.
 static const struct uui_toolbar_item nav_items[] = {
-    { "tb-back",    "Back (Alt+Left)",     CMD_BACK, 0, 0, 0, TINT_NAV },
-    { "tb-forward", "Forward (Alt+Right)", CMD_FORWARD, 0, 0, 0, TINT_NAV },
+    { "tb-back",    "Back (Alt+Left)",     CMD_BACK, 0, 0, "Alt+Left", TINT_NAV },
+    { "tb-forward", "Forward (Alt+Right)", CMD_FORWARD, 0, 0, "Alt+Right", TINT_NAV },
 };
 static const struct uui_toolbar_item top_items[] = {
-    { "tb-find",    "Search (Ctrl+F)",     CMD_SEARCH,       0, 0, "Ctrl+F", TINT_NAV },
+    // NO accel: this button toggles the field, and Ctrl+F (on_key) only
+    // ever puts the keyboard in it, as Explorer's does.
+    { "tb-find",    "Search (Ctrl+F)",     CMD_SEARCH,       0, 0, 0,        TINT_NAV },
     { "tb-icons",   "Icons",               CMD_VIEW_GRID,    0, UUI_TB_PILL, 0, 0 },
     { "tb-details", "Details",             CMD_VIEW_DETAILS, 0, UUI_TB_PILL, 0, 0 },
     { "tb-menu",    "Menu",                CMD_MENU_MORE,    0, 0, 0, 0 },
@@ -384,71 +312,6 @@ static const struct uui_selbar_action arc_actions[] = {
 #define NACT(t) ((int)(sizeof t / sizeof t[0]))
 struct uui_selbar g_selbar;
 
-// THE CONTEXT MENU, on a secondary click inside a pane. A separate
-// uui_menubar with NO bar of its own -- see uui_menubar.h's context-menu
-// note for why that is the arrangement rather than a second widget type.
-// The order is Explorer's and Dolphin's: open first, the verbs, then
-// Properties last with a separator before it.
-static const struct uui_menu_item ctx_items[] = {
-    // WINDOWS 11'S COMMAND STRIP: the four verbs every file has, as icons
-    // across the top (uui_menubar.h). A strip must be the LEADING run.
-    UUI_STRIP_VERB("Cut",    CMD_CLIP_CUT,  "Ctrl+X", CUT),
-    UUI_STRIP_VERB("Copy",   CMD_CLIP_COPY, "Ctrl+C", COPY),
-    UUI_STRIP_VERB("Rename", CMD_RENAME,    "F2",     RENAME),
-    UUI_STRIP_VERB("Delete", CMD_DELETE,    "F8",     DELETE),
-    // A PROGRAM OR SCRIPT runs rather than opens: these two take Open's
-    // place (build_ctx_items), Run in Terminal first because it is the
-    // one that shows what the thing printed.
-    UUI_MENU_VERB("Run in Terminal",   CMD_RUN_TERMINAL, "Shift+Enter", TERMINAL),
-    UUI_MENU_VERB("Run",               CMD_RUN,      0,     RUN),
-    UUI_MENU_VERB("Open",              CMD_OPEN,     "Enter", OPEN),
-    UUI_MENU_VERB("Mount as a CD drive", CMD_MOUNT_IMAGE, 0, MOUNT_DISC), // a disc image (.iso) only
-    UUI_MENU_VERB("Open in new tab",   CMD_OPEN_TAB, 0,     OPEN_TAB),   // dropped for anything but a folder
-    UUI_MENU_VERB("Pin to Places",     CMD_PIN,      0,     PIN),        // a folder not yet pinned
-    UUI_MENU_VERB("Unpin from Places", CMD_UNPIN,    0,     PIN),        // ...and one that is
-    UUI_MENU_VERB("Edit in Notepad",   CMD_EDIT,     0,     NOTEPAD),    // dropped for anything but a text file
-    UUI_MENU_VERB("Edit in Paint",     CMD_EDIT_PAINT, 0,   PAINT),      // ...and this for anything but a picture
-    UUI_MENU_VERB("Extract here",      CMD_EXTRACT_HERE, 0, COMPRESS),   // an archive file only
-    UUI_MENU_VERB("Extract to...",     CMD_EXTRACT_TO,   0, COMPRESS),   // ...or inside one
-    UUI_MENU_VERB("Compress to ZIP",   CMD_COMPRESS_ZIP, 0, COMPRESS),
-    UUI_MENU_VERB("Compress...",       CMD_COMPRESS_ASK, 0, COMPRESS),
-    UUI_MENU_SEP,
-    UUI_MENU_VERB("Paste",       CMD_CLIP_PASTE, "Ctrl+V", PASTE),
-    UUI_MENU_SEP,
-    UUI_MENU_VERB("Copy to other pane", CMD_COPY, "F5", OTHER_PANE),
-    UUI_MENU_VERB("Move to other pane", CMD_MOVE, "F6", MOVE),
-    UUI_MENU_SEP,
-    UUI_MENU_VERB("New folder",  CMD_MKDIR,    "F7", NEW_FOLDER),
-    UUI_MENU_SEP,
-    UUI_MENU_VERB("Properties",  CMD_PROPERTIES, 0, PROPERTIES),
-    // Only inside a network share (fm_network.c).
-    UUI_MENU_SEP,
-    UUI_MENU_VERB("Sign in...",        CMD_NET_SIGNIN,     0, SIGN_IN),
-    UUI_MENU_VERB("Disconnect",        CMD_NET_DISCONNECT, 0, DISCONNECT),
-    UUI_MENU_VERB("Forget this share", CMD_NET_FORGET,     0, FORGET),
-};
-
-// ...and in Recent: a file elsewhere, so nothing moves INTO here.
-static const struct uui_menu_item recent_ctx_items[] = {
-    UUI_MENU_VERB("Open",             CMD_OPEN,          "Enter", OPEN),
-    UUI_MENU_VERB("Open folder",      CMD_RECENT_FOLDER, 0,       OPEN),
-    UUI_MENU_SEP,
-    UUI_MENU_VERB("Copy",             CMD_CLIP_COPY,     "Ctrl+C", COPY),
-    UUI_MENU_VERB("Remove from list", CMD_RECENT_FORGET, "Del",    CLEAR),
-    UUI_MENU_SEP,
-    UUI_MENU_VERB("Properties",       CMD_PROPERTIES,    0,        PROPERTIES),
-};
-
-// ...and inside the Recycle Bin: what a deleted item can have done to it.
-static const struct uui_menu_item bin_ctx_items[] = {
-    UUI_MENU_VERB("Restore",            CMD_RESTORE,        0,        RESTORE),
-    UUI_MENU_SEP,
-    UUI_MENU_VERB("Copy",               CMD_CLIP_COPY,      "Ctrl+C", COPY),
-    UUI_MENU_VERB("Delete permanently", CMD_DELETE_FOREVER, "Del",    DELETE),
-    UUI_MENU_SEP,
-    UUI_MENU_VERB("Properties",         CMD_PROPERTIES,     0,        PROPERTIES),
-};
-
 static void pin_label_stale(void) {
     free(g_pin_for);
     g_pin_for = 0;
@@ -467,7 +330,7 @@ static void pin_selected(int pin) {
     tree_rebuild();
 }
 
-// The context menu as OPENED: ctx_items minus the rows that do not
+// The context menu as OPENED: #ctx minus the rows that do not
 // apply to what was clicked. "Edit in Notepad" is absent -- not greyed
 // -- for a folder or a binary, since a row that can never apply here
 // is noise rather than a hint. Static because the popup keeps the
@@ -475,7 +338,7 @@ static void pin_selected(int pin) {
 static struct uui_menu_item *g_ctx_built;
 static int g_ctx_cap;
 int g_ctx_rows;
-#define CTX_BASE ((int)(sizeof ctx_items / sizeof ctx_items[0]))
+#define CTX_BASE g_mctx.n
 
 // Room for `n` rows in the menu being built; 0 when memory ran out.
 static int ctx_room(int n) {
@@ -546,13 +409,11 @@ static int build_ctx_items(void) {
     free(path);
     if (!ctx_room(CTX_BASE + g_nacts)) return 0;
     if (in_bin(active())) {
-        for (int i = 0; i < (int)(sizeof bin_ctx_items / sizeof bin_ctx_items[0]); i++)
-            g_ctx_built[n++] = bin_ctx_items[i];
+        for (int i = 0; i < g_mctx_bin.n && n < g_ctx_cap; i++) g_ctx_built[n++] = g_mctx_bin.rows[i];
         return n;
     }
     if (in_recent(active())) {
-        for (int i = 0; i < (int)(sizeof recent_ctx_items / sizeof recent_ctx_items[0]); i++)
-            g_ctx_built[n++] = recent_ctx_items[i];
+        for (int i = 0; i < g_mctx_recent.n && n < g_ctx_cap; i++) g_ctx_built[n++] = g_mctx_recent.rows[i];
         return n;
     }
     int runs = !is_dir && selected_launch(0) != ULAUNCH_NONE && selected_launch(0) != ULAUNCH_APP;
@@ -564,12 +425,13 @@ static int build_ctx_items(void) {
     free(disc_path);
     // The opening app's own actions follow the rows that open it.
     int acts_after = disc ? CMD_MOUNT_IMAGE : CMD_OPEN;
-    for (int i = 0; i < (int)(sizeof ctx_items / sizeof ctx_items[0]); i++) {
+    const struct uui_menu_item *ctx_items = g_mctx.rows;
+    for (int i = 0; i < g_mctx.n; i++) {
         int net = ctx_items[i].code == CMD_NET_SIGNIN || ctx_items[i].code == CMD_NET_DISCONNECT ||
                   ctx_items[i].code == CMD_NET_FORGET;
         if (net && !share) continue;
         // The separator before them goes with them.
-        if (!share && !ctx_items[i].label && i + 1 < (int)(sizeof ctx_items / sizeof ctx_items[0]) &&
+        if (!share && !ctx_items[i].label && i + 1 < g_mctx.n &&
             ctx_items[i + 1].code == CMD_NET_SIGNIN) continue;
         if (ctx_items[i].code == CMD_EDIT && !can_edit) continue;
         if (ctx_items[i].code == CMD_EDIT_PAINT && !can_paint) continue;
@@ -1251,25 +1113,54 @@ static void path_navigate(const char *typed) {
 
 // THE MENU as opened: the head for what the pane shows, then the tail,
 // the rows that name something patched -- Pin or Unpin, and More's Mount
-// naming the drive the selected image becomes. Static: the popup keeps
-// the pointers while it is up.
-static struct uui_menu_item g_menu[16 + sizeof menu_tail / sizeof menu_tail[0]];
-static struct uui_menu_item g_menu_more[sizeof more_items / sizeof more_items[0]];
+// naming the drive the selected image becomes. Kept: the popup holds the
+// pointers while it is up.
+static struct uui_menu_item *g_menu, *g_menu_more;
+static int g_menu_cap, g_more_n;
+
+// A submenu holding Mount as a CD drive: copied, so its label can follow.
+static int holds_mount(const struct uui_menu_item *mi) {
+    for (int i = 0; mi->sub && i < mi->sub_count; i++)
+        if (mi->sub[i].code == CMD_MOUNT_IMAGE) return 1;
+    return 0;
+}
+
+// files.ui's menus, at start; 0 when one is missing (the builder says which).
+static int menus_load(void) {
+    static const struct { const char *name; struct fm_menu *m; } MENUS[] = {
+        { "menu_folder", &g_mfolder }, { "menu_bin", &g_mbin }, { "menu_recent", &g_mrecent },
+        { "menu_archive", &g_marc }, { "menu_tail", &g_mtail }, { "ctx", &g_mctx },
+        { "ctx_recent", &g_mctx_recent }, { "ctx_bin", &g_mctx_bin },
+    };
+    for (unsigned i = 0; i < sizeof MENUS / sizeof MENUS[0]; i++)
+        if (!(MENUS[i].m->rows = options_ui_menu(MENUS[i].name, &MENUS[i].m->n))) return 0;
+    int head = g_mfolder.n;
+    if (g_mbin.n > head) head = g_mbin.n;
+    if (g_mrecent.n > head) head = g_mrecent.n;
+    if (g_marc.n > head) head = g_marc.n;
+    g_menu_cap = head + g_mtail.n;
+    for (int i = 0; i < g_mtail.n; i++)
+        if (holds_mount(&g_mtail.rows[i])) g_more_n = g_mtail.rows[i].sub_count;
+    g_menu = calloc((size_t)g_menu_cap, sizeof *g_menu);
+    g_menu_more = calloc((size_t)(g_more_n ? g_more_n : 1), sizeof *g_menu_more);
+    return g_menu && g_menu_more;
+}
+
 static int build_menu(void) {
-    const struct uui_menu_item *head = in_bin(active()) ? bin_menu : in_recent(active()) ? recent_menu
-                                     : in_archive(active()) ? arc_menu : folder_menu;
-    int nh = head == bin_menu ? NACT(bin_menu) : head == recent_menu ? NACT(recent_menu)
-           : head == arc_menu ? NACT(arc_menu) : NACT(folder_menu);
+    const struct fm_menu *head = in_bin(active()) ? &g_mbin : in_recent(active()) ? &g_mrecent
+                               : in_archive(active()) ? &g_marc : &g_mfolder;
     int n = 0;
-    for (int i = 0; i < nh; i++) g_menu[n++] = head[i];
-    for (int i = 0; i < NACT(menu_tail); i++) g_menu[n++] = menu_tail[i];
-    memcpy(g_menu_more, more_items, sizeof g_menu_more);
-    for (int i = 0; i < NACT(more_items); i++)
-        if (g_menu_more[i].code == CMD_MOUNT_IMAGE) g_menu_more[i].label = disc_mount_label();
+    for (int i = 0; i < head->n; i++) g_menu[n++] = head->rows[i];
+    for (int i = 0; i < g_mtail.n; i++) g_menu[n++] = g_mtail.rows[i];
     char rows[400] = "";
     for (int i = 0; i < n; i++) {
         if (g_menu[i].code == CMD_PIN_HERE) g_menu[i].label = g_pin_label;
-        if (g_menu[i].sub == more_items) g_menu[i].sub = g_menu_more;
+        if (holds_mount(&g_menu[i]) && g_menu[i].sub_count == g_more_n) {
+            memcpy(g_menu_more, g_menu[i].sub, sizeof *g_menu_more * (size_t)g_more_n);
+            for (int k = 0; k < g_more_n; k++)
+                if (g_menu_more[k].code == CMD_MOUNT_IMAGE) g_menu_more[k].label = disc_mount_label();
+            g_menu[i].sub = g_menu_more;
+        }
         // What a test picks rows by, as the context menu's (on_release).
         size_t l = strlen(rows);
         snprintf(rows + l, sizeof rows - l, "%s%s", i ? "|" : "", g_menu[i].label ? g_menu[i].label : "-");
@@ -1278,14 +1169,12 @@ static int build_menu(void) {
     return n;
 }
 
-// A drop-down, under the command-bar button that asked for it.
+// A drop-down under the bar button that asked for it: a filter chip's, or
+// the one bar's menu.
 static void open_dropdown(int code) {
     const struct uui_menu_item *items = 0;
     int n = 0;
     switch (code) {
-    case CMD_MENU_NEW:  items = new_items;  n = (int)(sizeof new_items / sizeof new_items[0]); break;
-    case CMD_MENU_SORT: items = sort_items; n = (int)(sizeof sort_items / sizeof sort_items[0]); break;
-    case CMD_MENU_VIEW: items = view_items; n = (int)(sizeof view_items / sizeof view_items[0]); break;
     case CMD_MENU_FKIND: items = fkind_items; n = (int)(sizeof fkind_items / sizeof fkind_items[0]); break;
     case CMD_MENU_FDATE: items = fdate_items; n = (int)(sizeof fdate_items / sizeof fdate_items[0]); break;
     case CMD_MENU_FSIZE: items = fsize_items; n = (int)(sizeof fsize_items / sizeof fsize_items[0]); break;
@@ -1490,7 +1379,7 @@ void do_command(struct uapp *a, int code) {
         else uui_fileview_begin_rename(active());
         break;
     }
-    case CMD_OPTIONS:
+    case UUI_CMD_OPTIONS:
         options_open(a);
         break;
     case CMD_BACK:
@@ -1599,8 +1488,7 @@ void do_command(struct uapp *a, int code) {
         g_dpane = !g_dpane;
         uconf_set(FILES_CONF, "details_pane", g_dpane ? "1" : "0");
         break;
-    case CMD_MENU_FKIND: case CMD_MENU_FDATE: case CMD_MENU_FSIZE:
-    case CMD_MENU_NEW: case CMD_MENU_SORT: case CMD_MENU_VIEW: case CMD_MENU_MORE:
+    case CMD_MENU_FKIND: case CMD_MENU_FDATE: case CMD_MENU_FSIZE: case CMD_MENU_MORE:
         open_dropdown(code);
         break;
     case CMD_NEW_FILE:
@@ -1661,9 +1549,6 @@ void do_command(struct uapp *a, int code) {
         else { tree_rebuild(); tree_select_path(uui_fileview_dir(active())); }
         uconf_set(FILES_CONF, "tree", g_tree_on ? "1" : "0");
         break;
-    case CMD_EXIT:
-        fm_request_quit(a);
-        return;
     default:
         if (!filter_command(code)) return;
         break;
@@ -1699,22 +1584,10 @@ static void on_widget(struct uapp *a, int id, int reason) {
         return;
     }
     if (g_modal != MODAL_NONE) {
-        if (id == ID_CTX) (void)uui_menubar_take_code(&g_ctx);
-        if (id == ID_TOOLBAR) (void)uui_toolbar_take_code(&g_toolbar);
-        if (id == ID_NAV) (void)uui_toolbar_take_code(&g_nav);
         if (id == ID_SELBAR) (void)uui_selbar_take_code(&g_selbar);
-        if (id == ID_FILTERS) (void)uui_toolbar_take_code(&g_filter_bar);
         if (id == ID_OPS) (void)uui_transfers_take(&g_ops, 0);
         if (id == ID_PATH) free(uui_pathbar_take(&g_path));
         if (id == ID_PLACES) free(uui_places_take(&g_places));
-        return;
-    }
-    if (id == ID_TOOLBAR || id == ID_NAV || id == ID_FILTERS) {
-        // The commit is PARKED in the widget (ui/uui_toolbar.h): the
-        // ops release slot can only say "changed", not which item.
-        struct uui_toolbar *tb = id == ID_NAV ? &g_nav : id == ID_FILTERS ? &g_filter_bar : &g_toolbar;
-        int code = uui_toolbar_take_code(tb);
-        if (code >= 0) do_command(a, code);
         return;
     }
     if (id == ID_SELBAR) {   // parked, as a toolbar's is
@@ -1773,12 +1646,6 @@ static void on_widget(struct uapp *a, int id, int reason) {
         // A click in a path strip starts editing it (and makes that
         // pane the active one, as clicking anywhere in a pane does).
         if (reason == UUI_REASON_PRESS) addr_begin_edit(id == ID_ADDR_R);
-        uapp_redraw(a);
-        return;
-    }
-    if (id == ID_CTX) {
-        int code = uui_menubar_take_code(&g_ctx);
-        if (code >= 0) do_command(a, code);
         uapp_redraw(a);
         return;
     }
@@ -1890,23 +1757,32 @@ static int question_up(void) {
     return g_modal != MODAL_NONE || uui_dialog_is_open(&g_dialog);
 }
 
-static void on_action(struct uapp *a, int code) {
+static void on_button(struct uapp *a, int id) {
+    if ((id == ID_DP_OPEN || id == ID_DP_PROPS) && details_button(a, id)) return;
+    if (id == ID_DP_OPEN)  do_command(a, CMD_OPEN);
+    if (id == ID_DP_PROPS) do_command(a, CMD_PROPERTIES);
+    if (id == ID_SEARCH_STOP) search_stop();   // the results stay, and stay this pane's
+    if (id == ID_TOAST_X) undo_toast_hide();
+    if (id == ID_TOAST) undo_toast_action();
+}
+
+// EVERY COMMAND: the bars, the menus, the right-click menu, a bound key and
+// the buttons (FM_BTN + their router id). Nothing acts under a question.
+static void on_command(struct uapp *a, int code) {
     if (question_up()) return;
-    if ((code == ID_DP_OPEN || code == ID_DP_PROPS) && details_button(a, code)) { uapp_redraw(a); return; }
-    if (code == ID_DP_OPEN)  do_command(a, CMD_OPEN);
-    if (code == ID_DP_PROPS) do_command(a, CMD_PROPERTIES);
-    if (code == ID_SEARCH_STOP) {
-        search_stop();   // the results stay, and stay this pane's
-        uapp_redraw(a);
-    }
-    if (code == ID_TOAST_X) {
-        undo_toast_hide();
-        uapp_redraw(a);
-    }
-    if (code == ID_TOAST) {
-        undo_toast_action();
-        uapp_redraw(a);
-    }
+    if (code >= FM_BTN && code < FM_BTN + FM_BTN_IDS) on_button(a, code - FM_BTN);
+    else do_command(a, code);
+    uapp_redraw(a);
+}
+
+// THE APP'S OWN CONTENT HAS THE KEYBOARD -- a question, a name edited in
+// place, the search box, the breadcrumb or an address as text, the left
+// pane: on_key's first branches take every key there, Ctrl+C included,
+// and the toolbars' keys must not.
+static int wants_key(struct uapp *a, int key, unsigned mods) {
+    (void)a; (void)key; (void)mods;
+    return question_up() || uui_fileview_renaming(active()) || g_search_on ||
+           uui_pathbar_is_editing(&g_path) || g_addr_edit >= 0 || g_tree_focus;
 }
 
 // A SECONDARY CLICK ARMS THE CONTEXT MENU. It opens on the release --
@@ -1990,14 +1866,8 @@ static void on_press(struct uapp *a, int x, int y, unsigned buttons) {
     uapp_redraw(a);
 }
 
-// THE RIGHT-CLICK MENU IS THE TOOLKIT'S (uapp_popup_menu()), its rows
+// THE RIGHT-CLICK MENU IS THE TOOLKIT'S (uapp_context_menu()), its rows
 // g_ctx_built; g_ctx stays the bar buttons' drop-downs.
-static unsigned ctx_flags(void *w, int code) { (void)w; return menu_item_flags(code); }
-static int ctx_run(void *w, int code) {
-    if (!question_up()) do_command(w, code);
-    return 0;   // the command redraws what it changed; no widget is told
-}
-
 static void on_release(struct uapp *a, int x, int y, unsigned buttons) {
     (void)x; (void)y; (void)buttons;
     if (!g_ctx_armed) return;
@@ -2018,8 +1888,7 @@ static void on_release(struct uapp *a, int x, int y, unsigned buttons) {
     }
     g_ctx_on_tree = 0;
     if (!g_ctx_rows) { uapp_redraw(a); return; }
-    struct uui_ctxmenu_src src = { a, g_ctx_built, g_ctx_rows, ctx_flags, ctx_run };
-    uapp_popup_menu(&src, 0, g_ctx_x, g_ctx_y);
+    uapp_context_menu(a, g_ctx_built, g_ctx_rows, g_ctx_x, g_ctx_y);
     uapp_redraw(a);
 }
 
@@ -2086,17 +1955,6 @@ static void on_key(struct uapp *a, int key, unsigned mods) {
         uapp_redraw(a);
         return;
     }
-    int code;
-    // AN OPEN POPUP TAKES THE KEY, wherever the app thinks it is
-    // (CLAUDE.md) -- before Esc's cancel and every shortcut below, so an
-    // Esc meant for a context menu opened during a copy closes the menu
-    // rather than stopping the copy. Asked before the bar, which is
-    // closed whenever this one is open.
-    if (uui_menubar_key(&g_ctx, key, &code)) {
-        if (code >= 0) do_command(a, code);
-        else uapp_redraw(a);
-        return;
-    }
     // CTRL+SHIFT+E: THE KEYBOARD INTO THE LEFT PANE, Explorer's key for
     // its navigation pane (Tab is the commander's pane swap, F6 its Move).
     // Arrows and Home/End move there, Enter opens, Esc or Tab come back.
@@ -2126,15 +1984,6 @@ static void on_key(struct uapp *a, int key, unsigned mods) {
     // ALT+SHIFT+P, Windows 11's key for its details pane.
     if ((mods & KEY_MOD_ALT) && (mods & KEY_MOD_SHIFT) && (key == 'P' || key == 'p')) {
         do_command(a, CMD_VIEW_DPANE);
-        uapp_redraw(a);
-        return;
-    }
-    // ALT+LEFT / ALT+RIGHT, the binding Explorer, Dolphin and every
-    // browser use. Tested before the pane's own key handling, where a
-    // bare arrow moves the selection -- the modifier is the whole
-    // difference between "move down the list" and "leave this folder".
-    if ((mods & KEY_MOD_ALT) && (key == KEY_ARROW_LEFT || key == KEY_ARROW_RIGHT)) {
-        do_command(a, key == KEY_ARROW_LEFT ? CMD_BACK : CMD_FORWARD);
         uapp_redraw(a);
         return;
     }
@@ -2284,9 +2133,6 @@ static int on_tick(struct uapp *a) {
         uapp_taskbar_progress(a, st, pm);
     }
     conflict_resume();
-    if (uui_toolbar_tick(&g_toolbar)) changed = 1;
-    if (uui_toolbar_tick(&g_filter_bar)) changed = 1;
-    if (uui_toolbar_tick(&g_nav)) changed = 1;
     if (uui_selbar_tick(&g_selbar)) changed = 1;
     if (note_tick()) changed = 1;
     if (thumb_tick()) changed = 1;
@@ -2817,7 +2663,7 @@ int main(int argc, char **argv) {
     // explicit argument must win: "open the file manager HERE" is a
     // statement about this launch, not a new preference.
     options_load();
-    if (!options_ui_load()) return options_ui_error();
+    if (!options_ui_load(NAMES, NACT(NAMES)) || !menus_load()) return options_ui_error();
     fm_history_load(0, 0);   // empty, not zeroed: a zeroed one held "" as its first place
     fm_history_load(1, 0);
     // FS_PATH_MAX each, the most a saved folder can be (limits.h's
@@ -2838,7 +2684,6 @@ int main(int argc, char **argv) {
                          : (saved_right[0] ? saved_right : "/");
 
     uui_toolbar_init(&g_nav, nav_items, NACT(nav_items));
-    g_nav.item_flags = menu_item_flags;
     g_nav.edgeless = g_nav.round = 1;   // part of the one bar, not a strip of its own
     uui_pathbar_init(&g_path, "System", "drive");
     g_path.capsule = 1;
@@ -2851,9 +2696,8 @@ int main(int argc, char **argv) {
     uui_pathbar_set_scheme(&g_path, "search:/", "Search results", "tb-find");
     uui_pathbar_set_scheme(&g_path, FM_ARC "/", "Archive", "file-archive");
     uui_segmented_init(&g_scope_seg, g_scope_names, 3, 0);
-    uui_button_init(&g_search_stop, 0, 0, 0, 0, "Stop", UUI_ROLE(control_bg), UUI_ROLE(text), ID_SEARCH_STOP);
+    uui_button_init(&g_search_stop, 0, 0, 0, 0, "Stop", UUI_ROLE(control_bg), UUI_ROLE(text), FM_BTN + ID_SEARCH_STOP);
     uui_toolbar_init(&g_filter_bar, filter_items, (int)(sizeof filter_items / sizeof filter_items[0]));
-    g_filter_bar.item_flags = menu_item_flags;
     g_filter_bar.edgeless = 1;
     g_filter_bar.accent_latch = 1;   // a filter in force reads at a glance
     g_filter_bar.overflow = 1;
@@ -2869,14 +2713,12 @@ int main(int argc, char **argv) {
     // The places are the file chooser's (ui/uui_filedialog.c) -- one
     // idea of where Documents is.
     places_build();
-    uui_button_init(&g_dp_open, 0, 0, 0, 0, "Open", UUI_ROLE(control_bg), UUI_ROLE(text), ID_DP_OPEN);
-    uui_button_init(&g_dp_props, 0, 0, 0, 0, "Properties", UUI_ROLE(control_bg), UUI_ROLE(text), ID_DP_PROPS);
+    uui_button_init(&g_dp_open, 0, 0, 0, 0, "Open", UUI_ROLE(control_bg), UUI_ROLE(text), FM_BTN + ID_DP_OPEN);
+    uui_button_init(&g_dp_props, 0, 0, 0, 0, "Properties", UUI_ROLE(control_bg), UUI_ROLE(text), FM_BTN + ID_DP_PROPS);
     // NO ITEMS: a context menu has no bar strip, so Left/Right have no
     // titles to walk out into (ui/uui_menubar.h).
     uui_menubar_init(&g_ctx, 0, 0);
-    g_ctx.item_flags = menu_item_flags;
     uui_toolbar_init(&g_toolbar, top_items, NACT(top_items));
-    g_toolbar.item_flags = menu_item_flags; // ONE state source -- see uui_toolbar.h
     g_toolbar.edgeless = g_toolbar.round = 1;
     g_toolbar.accent_latch = 1;   // the view switch's current half, and search while it is up
     uui_selbar_init(&g_selbar, sel_actions, NACT(sel_actions), CMD_SELECT_NONE);
@@ -2884,9 +2726,9 @@ int main(int argc, char **argv) {
     uui_transfers_init(&g_ops);
     // On the toast's light card: the accent button, and a flat dismiss
     // in the card's own colour, so only its hover shows a face.
-    uui_button_init(&g_toast_btn, 0, 0, 0, 0, "Undo", UUI_ROLE(accent), UUI_ROLE(field_bg), ID_TOAST);
+    uui_button_init(&g_toast_btn, 0, 0, 0, 0, "Undo", UUI_ROLE(accent), UUI_ROLE(field_bg), FM_BTN + ID_TOAST);
     g_toast_btn.outlined = 1;
-    uui_button_init(&g_toast_x, 0, 0, 0, 0, "\xd7", uui_popup_bg(), UUI_ROLE(text), ID_TOAST_X);
+    uui_button_init(&g_toast_x, 0, 0, 0, 0, "\xd7", uui_popup_bg(), UUI_ROLE(text), FM_BTN + ID_TOAST_X);
 
     for (int i = 0; i < 2; i++) {
         uui_fileview_init(&g_pane[i], 0, 0, 100, 100);
@@ -3011,7 +2853,9 @@ int main(int argc, char **argv) {
         .on_draw      = on_draw,
         .on_draw_over = on_draw_over,
         .on_widget    = on_widget,
-        .on_action    = on_action,
+        .on_command   = on_command,
+        .item_flags   = menu_item_flags,   // ONE state source for every bar and menu
+        .wants_key    = wants_key,
         .on_press     = on_press,
         .on_release   = on_release,
         .on_key       = on_key,

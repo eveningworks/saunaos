@@ -165,7 +165,7 @@ def main():
         res.check("...and selects it, so Enter would run it", s and s["selected"] == "dialog.exe", s)
         total = s["total"] if s else 10
         for _ in range(len(q)):
-            dbg.key("\b", settle=False)
+            dbg.key("0x08", settle=False)   # Backspace
         dbg.settle()
         s = poll(lambda: (lambda x: x if x and x["shown"] == total else None)(list_line(dbg, "search")), 6, 0.2)
         res.check("emptying the box brings every program back", s is not None, s)
@@ -230,7 +230,33 @@ def main():
         moved, why = arrows_move(dbg, "programs-table", K_DOWN, K_UP)
         res.check("the Details table takes the arrow keys", moved, why)
 
+        # --- the menus' keys, bound from retrolauncher.ui's accel= rows --------------------------------------
+        # F4 is Details panel's key (the View row's accel= and the toolbar's Panel): a wider, then narrower
+        # table says it reached on_command. Before anything runs: a program's window takes the keyboard.
+        w0 = dbg.widgets(TITLE)["programs-table"]["w"]
+        dbg.key("0xf794")                        # F4
+        w1 = poll(lambda: (lambda w: w if w != w0 else None)(dbg.widgets(TITLE)["programs-table"]["w"]), 6, 0.2)
+        dbg.key("0xf794")
+        w2 = poll(lambda: (lambda w: w if w == w0 else None)(dbg.widgets(TITLE)["programs-table"]["w"]), 6, 0.2)
+        res.check("F4 (View > Details panel's accel=) hides the panel and brings it back",
+                  w1 is not None and w1 > w0 and w2 == w0, f"table width {w0} -> {w1} -> {w2}")
+        # Help > Keyboard shortcuts is the rows' accels, listed: F1 is std=keys's own, and the View row
+        # is listed only if ITS accel= bound.
+        dbg.logs("uapp: keys", clear=True)
+        dbg.key("0xf79a")                        # F1
+        kt = TITLE + " -- Keyboard shortcuts"
+        kw = poll(lambda: dbg.window(kt), 6, 0.2)
+        listed = dbg.logs("uapp: keys row", clear=False)
+        want = ['"Refresh" "Program" [F5]', '"Details panel" "View" [F4]']
+        missing = [k for k in want if not any(k in r for r in listed)]
+        res.check("F1 lists the shortcuts, made from retrolauncher.ui's rows", kw is not None and not missing,
+                  f"window={bool(kw)} rows={len(listed)} missing={missing}")
+        if kw:
+            dbg.key(K_ESC)
+            dbg.wait_gone(kt, 5.0)
+
         # --- a double click runs it ---------------------------------------------------------------------------
+        before = {w["title"] for w in dbg.windows()}
         n = len(dbg.logs("retrolauncher: run ", clear=False))
         tb = dbg.widgets(TITLE)["programs-table"]["screen"]
         y = tb["y"] + hh + rh // 2
@@ -238,6 +264,18 @@ def main():
         dbg.click(tb["x"] + 40, y)
         ran = poll(lambda: len(dbg.logs("retrolauncher: run ", clear=False)) > n, 6, 0.2)
         res.check("a double click on a row runs that program", ran, "no 'retrolauncher: run' line")
+
+        # Enter stays the list's (wants_key) though Program > Run names it. The program the double click
+        # ran has the keyboard, and its window may lie over the row: closed first.
+        new = poll(lambda: [w["title"] for w in dbg.windows() if w["title"] not in before], 10, 0.3) or []
+        for t in new:
+            dbg.close_window(t)
+        tb = dbg.widgets(TITLE)["programs-table"]["screen"]
+        dbg.click(tb["x"] + 40, tb["y"] + hh + rh // 2)
+        n = len(dbg.logs("retrolauncher: run ", clear=False))
+        dbg.key("0x0a")
+        ran = poll(lambda: len(dbg.logs("retrolauncher: run ", clear=False)) > n, 6, 0.2)
+        res.check("Enter in the Details table runs the program", ran, "no 'retrolauncher: run' line")
 
         # --- the choices are kept ------------------------------------------------------------------------------
         conf = dbg.send("sh cat " + CONF)

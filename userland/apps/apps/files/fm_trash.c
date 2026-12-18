@@ -102,7 +102,7 @@ int bin_count(void) { return g_count; }
 int bin_item_flags(int code, unsigned *out) {
     if (!in_bin(active())) return 0;
     switch (code) {
-    case CMD_UP: case CMD_MENU_NEW: case CMD_MKDIR: case CMD_NEW_FILE:
+    case CMD_UP: case CMD_MKDIR: case CMD_NEW_FILE:
     case CMD_CLIP_CUT: case CMD_CLIP_PASTE: case CMD_RENAME: case CMD_EDIT:
     case CMD_MOVE:
         *out = UUI_MI_DISABLED;

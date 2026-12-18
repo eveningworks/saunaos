@@ -299,7 +299,7 @@ const char *search_scope(const char *dir) {
 int search_item_flags(int code, unsigned *out) {
     if (!in_search(active())) return 0;
     switch (code) {
-    case CMD_MENU_NEW: case CMD_MKDIR: case CMD_NEW_FILE: case CMD_CLIP_PASTE:
+    case CMD_MKDIR: case CMD_NEW_FILE: case CMD_CLIP_PASTE:
     case CMD_RENAME: case CMD_MOVE: case CMD_COPY:
     case CMD_UP:                                  // the source has no Up; Esc leaves
     case CMD_COMPRESS_ZIP: case CMD_COMPRESS_ASK: // an archive is made in one folder

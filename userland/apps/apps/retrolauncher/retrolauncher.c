@@ -52,6 +52,7 @@
 #include "ui/uui_listedit.h"
 #include "ui/uui_menubar.h"
 #include "ui/uui_ctxmenu.h"
+#include "ui/uui_stdcmd.h"   // std=options
 #include "base/udrive.h"
 #include "base/uiso.h"
 #include "ui/uui_nameask.h"
@@ -141,7 +142,7 @@ static struct w16_folder *g_folders;         // the folders programs are listed 
 static int g_nfolders;
 static struct uapp *g_app;
 
-enum { CMD_RUN = 1, CMD_PROPS, CMD_ADD, CMD_REMOVE, CMD_REFRESH, CMD_OPTIONS, CMD_EXIT, CMD_CALLS,
+enum { CMD_RUN = 1, CMD_PROPS, CMD_ADD, CMD_REMOVE, CMD_REFRESH, CMD_CALLS,
        CMD_CHANGE, CMD_RENAME, CMD_UP, CMD_DOWN, CMD_VIEW_ICONS, CMD_VIEW_DETAILS,
        CMD_SORT_ASC, CMD_SORT_DESC, CMD_INSTALL, CMD_RUN_TRACE, CMD_RUN_SKIP, CMD_PROMPT,
        CMD_PROG_RENAME, CMD_CATMENU, CMD_CAT_NONE, CMD_CAT_NEW, CMD_SUBCAT, CMD_MOVEMENU, CMD_MOVE_TOP,
@@ -155,6 +156,10 @@ enum { ID_MENU = 1, ID_TOOLBAR, ID_SIDEBAR, ID_GRID, ID_STATUS, ID_SCALE, ID_VER
        ID_WINBAR, ID_MISSING, ID_RUN_MORE, ID_RUNMENU, ID_INI, ID_DRV_TABLE, ID_DRV_TYPE, ID_DRV_LABEL,
        ID_CD, ID_CD_LETTER, ID_ADDFILE, ID_EFFECT, ID_DOS_SPEED, ID_DOS_CPU, ID_DOS_VIDEO, ID_DOS_SOUND, ID_DOS_3D, ID_DOS_MEMORY, ID_DOS_MANAGER, ID_DOS_FULL, ID_DOS_FIT, ID_DOS_LOCK, ID_JIT, ID_DOS_JIT, ID_PROMPT,
        ID_HELPTIP, ID_OPT_FX /* + UUI_CRTPICK_IDS */ };
+// A LONE BUTTON'S CODE is BTN + its router id: on_command hears it beside the
+// CMD_* below, so it sits between them and CMD_CAT0.
+#define BTN 1000
+#define BTN_IDS 200
 
 static struct uui_menubar g_menu;
 static struct uui_menubar g_runmenu;         // the split Run button's other ways to run
@@ -2604,15 +2609,76 @@ static void help_note_set(void) {
     uui_label_set_text(g_help_note, g_help_note_text);
 }
 
+// THE MENUS ARE retrolauncher.ui's (#bar, #run, #category), each command=
+// word one of these; Category and Move to are filled here, one row per
+// category (cat_menu_follow()).
+static const struct uui_builder_name NAMES[] = {
+    { "fontcard", ID_OPT_FONTCARD }, { "sound-table", ID_SOUNDS }, { "drive-type", ID_DRV_TYPE },
+    { "drive-label", ID_DRV_LABEL },
+    { "run", CMD_RUN },               { "run_trace", CMD_RUN_TRACE },     { "run_skip", CMD_RUN_SKIP },
+    { "calls", CMD_CALLS },           { "prompt", CMD_PROMPT },           { "prog_rename", CMD_PROG_RENAME },
+    { "refresh", CMD_REFRESH },       { "view_icons", CMD_VIEW_ICONS },   { "view_details", CMD_VIEW_DETAILS },
+    { "sort_name", CMD_SORT0 + COL_NAME },       { "sort_file", CMD_SORT0 + COL_FILE },
+    { "sort_calls", CMD_SORT0 + COL_CALLS },     { "sort_missing", CMD_SORT0 + COL_MISSING },
+    { "sort_standins", CMD_SORT0 + COL_STANDINS }, { "sort_last", CMD_SORT0 + COL_LAST },
+    { "sort_status", CMD_SORT0 + COL_STATUS },   { "sort_folder", CMD_SORT0 + COL_FOLDER },
+    { "sort_description", CMD_SORT0 + COL_DESC },
+    { "sort_asc", CMD_SORT_ASC },     { "sort_desc", CMD_SORT_DESC },     { "panel", CMD_PROPS },
+    { "add", CMD_ADD },               { "change", CMD_CHANGE },           { "rename", CMD_RENAME },
+    { "category", CMD_CATMENU },      { "up", CMD_UP },                   { "down", CMD_DOWN },
+    { "remove", CMD_REMOVE },         { "subcat", CMD_SUBCAT },           { "move_to", CMD_MOVEMENU },
+    { "install", CMD_INSTALL },
+};
+// The builder's rows, which live as long as the app. WRITTEN: Category and
+// Move to get their submenus (cat_menu_follow()).
+static const struct uui_menu_item *g_bar_rows, *g_run_rows;
+static struct uui_menu_item *g_cat_ctx;
+static int g_bar_n, g_run_n, g_cat_ctx_n;
+// A folder's right-click menu: the Folder menu's rows from Change folder...
+// to Remove from the list (folder_menu_rows()).
+static struct uui_menu_item *g_folder_ctx;
+static int g_folder_ctx_n;
+
+static void folder_menu_rows(void) {
+    for (int i = 0; i < g_bar_n; i++) {
+        struct uui_menu_item *sub = (struct uui_menu_item *)g_bar_rows[i].sub;
+        int first = -1, last = -1;
+        for (int k = 0; sub && k < g_bar_rows[i].sub_count; k++) {
+            if (sub[k].code == CMD_CHANGE && first < 0) first = k;
+            if (sub[k].code == CMD_REMOVE) last = k;
+        }
+        if (first >= 0 && last >= first) {
+            g_folder_ctx = sub + first;
+            g_folder_ctx_n = last - first + 1;
+            return;
+        }
+    }
+}
+
+// Every Category and Move to row, in the bar and the category's menu.
+static void patch_cats(struct uui_menu_item *rows, int n) {
+    for (int i = 0; i < n; i++) {
+        struct uui_menu_item *mi = &rows[i];
+        const struct rcat_menu *r = mi->code == CMD_CATMENU ? &g_cat_menu : mi->code == CMD_MOVEMENU ? &g_move_menu : 0;
+        if (r) {
+            mi->sub = r->items;
+            mi->sub_count = r->items ? r->count : 0;
+        } else if (mi->sub) {
+            patch_cats((struct uui_menu_item *)mi->sub, mi->sub_count);
+        }
+    }
+}
+
+static void cat_menu_follow(void) {
+    build_cat_menu();
+    patch_cats((struct uui_menu_item *)g_bar_rows, g_bar_n);
+    patch_cats(g_cat_ctx, g_cat_ctx_n);
+}
 // retrolauncher.ui's `options #options`, its rows bound to w16prefs.c's
 // table; the font card, the sound table, the two lists and the Screen
 // effect page are the program's. Read at start, so a mistake in it is
 // the error window then.
 static struct uui_builder *g_ui;
-static const struct uui_builder_name OPT_NAMES[] = {
-    { "fontcard", ID_OPT_FONTCARD }, { "sound-table", ID_SOUNDS }, { "drive-type", ID_DRV_TYPE },
-    { "drive-label", ID_DRV_LABEL },
-};
 
 static void give(const char *name, const struct uui_widget_ops *ops, void *widget) {
     struct uui_item *it = uui_builder_item(g_ui, "options", name);
@@ -2624,7 +2690,7 @@ static void give(const char *name, const struct uui_widget_ops *ops, void *widge
 
 static int options_load(void) {
     static const struct uui_builder_prefs TABLES[] = { { &w16_prefs_defaults, 0 } };
-    g_ui = uui_builder_load("retrolauncher", OPT_NAMES, (int)(sizeof OPT_NAMES / sizeof OPT_NAMES[0]));
+    g_ui = uui_builder_load("retrolauncher", NAMES, (int)(sizeof NAMES / sizeof NAMES[0]));
     g_drv_type = uui_builder_widget(g_ui, "options", "drive-type", "segmented");
     g_drv_cd_at = uui_builder_choice(g_ui, "options", "drive-type", "cd");
     uui_builder_choice(g_ui, "options", "drive-type", "folder");
@@ -2635,6 +2701,10 @@ static int options_load(void) {
     give("drives", &uui_listedit_ops, &g_drives);
     give("folder-list", &uui_listedit_ops, &g_ofolders);
     uui_builder_options(g_ui, "options", TABLES, 1);
+    g_bar_rows = uui_builder_menu(g_ui, "bar", &g_bar_n);
+    g_run_rows = uui_builder_menu(g_ui, "run", &g_run_n);
+    g_cat_ctx = (struct uui_menu_item *)uui_builder_menu(g_ui, "category", &g_cat_ctx_n);
+    folder_menu_rows();
     return !uui_builder_error(g_ui);
 }
 
@@ -2930,9 +3000,8 @@ static void command(struct uapp *a, int cmd) {
         free(keep);
         break;
     }
-    case CMD_OPTIONS: open_options(); break;
+    case UUI_CMD_OPTIONS: open_options(); break;
     case CMD_INSTALL: uapp_spawn(a, WININSTALL_BIN, 0); break;
-    case CMD_EXIT:    uapp_quit(a, 0); break;
     default:
         if (cmd >= CMD_SORT0 && cmd < CMD_SORT0 + COL_COUNT) { g_sort = cmd - CMD_SORT0; build_view(); save_state(); log_list("sort"); }
         folder_command(cmd);
@@ -3489,94 +3558,6 @@ static const struct uui_widget_ops g_pscroll_ops = {
 };
 static int g_pscroller;                      // the widget is the panel's state above; this is its handle
 
-static struct uui_menu_item program_items[] = {
-    UUI_MENU("Run", CMD_RUN, "Enter"),
-    UUI_MENU("Run with trace", CMD_RUN_TRACE, 0),
-    UUI_MENU("Run, skipping missing calls", CMD_RUN_SKIP, 0),
-    UUI_MENU("Calls it imports...", CMD_CALLS, 0),
-    UUI_MENU("Open DOS prompt here", CMD_PROMPT, 0),
-    UUI_MENU("Rename...", CMD_PROG_RENAME, 0),
-    UUI_MENU("Refresh", CMD_REFRESH, "F5"),
-    UUI_MENU_SEP,
-    UUI_MENU("Exit", CMD_EXIT, "Alt+F4"),
-};
-// View: how the list shows, and in what order -- a header click in Details sorts by the same columns.
-static struct uui_menu_item sort_items[] = {
-    UUI_MENU("Name", CMD_SORT0 + COL_NAME, 0),
-    UUI_MENU("File name", CMD_SORT0 + COL_FILE, 0),
-    UUI_MENU("Calls", CMD_SORT0 + COL_CALLS, 0),
-    UUI_MENU("Missing calls", CMD_SORT0 + COL_MISSING, 0),
-    UUI_MENU("Stand-ins", CMD_SORT0 + COL_STANDINS, 0),
-    UUI_MENU("Last run", CMD_SORT0 + COL_LAST, 0),
-    UUI_MENU("Status", CMD_SORT0 + COL_STATUS, 0),
-    UUI_MENU("Folder", CMD_SORT0 + COL_FOLDER, 0),
-    UUI_MENU("Description", CMD_SORT0 + COL_DESC, 0),
-    UUI_MENU_SEP,
-    UUI_MENU("Ascending", CMD_SORT_ASC, 0),
-    UUI_MENU("Descending", CMD_SORT_DESC, 0),
-};
-static struct uui_menu_item view_items[] = {
-    UUI_MENU("Icons", CMD_VIEW_ICONS, 0),
-    UUI_MENU("Details", CMD_VIEW_DETAILS, 0),
-    UUI_MENU_SEP,
-    UUI_SUBMENU("Sort by", sort_items),
-    UUI_MENU("Details panel", CMD_PROPS, "F4"),
-};
-// The Folder menu: a folder's commands, then a category's (each greyed for the other kind of row).
-static struct uui_menu_item folder_items[] = {
-    UUI_MENU("Add folder...", CMD_ADD, 0),
-    UUI_MENU_SEP,
-    UUI_MENU("Change folder...", CMD_CHANGE, 0),
-    UUI_MENU("Rename...", CMD_RENAME, 0),
-    { "Category", 0, CMD_CATMENU, 0, 0, 0, 0, 0 },   // its items: build_cat_menu(), set in cat_menu_follow()
-    UUI_MENU_SEP,
-    UUI_MENU("Move up", CMD_UP, 0),
-    UUI_MENU("Move down", CMD_DOWN, 0),
-    UUI_MENU_SEP,
-    UUI_MENU("Remove from the list", CMD_REMOVE, 0),
-    UUI_MENU_SEP,
-    UUI_MENU("New sub-category...", CMD_SUBCAT, 0),
-    { "Move to", 0, CMD_MOVEMENU, 0, 0, 0, 0, 0 },          // a category's: Top level, every category
-};
-#define FOLDER_CTX_FIRST 2                   // a folder's right-click menu: from Change folder... to Remove
-#define FOLDER_CTX_COUNT 8
-// A category's right-click menu.
-static struct uui_menu_item cat_ctx_items[] = {
-    UUI_MENU("New sub-category...", CMD_SUBCAT, 0),
-    UUI_MENU("Rename...", CMD_RENAME, 0),
-    { "Move to", 0, CMD_MOVEMENU, 0, 0, 0, 0, 0 },
-};
-
-static void cat_menu_follow(void) {
-    build_cat_menu();
-    struct uui_menu_item *menus[] = { folder_items, cat_ctx_items };
-    size_t counts[] = { sizeof folder_items / sizeof folder_items[0], sizeof cat_ctx_items / sizeof cat_ctx_items[0] };
-    for (int m = 0; m < 2; m++)
-        for (size_t i = 0; i < counts[m]; i++) {
-            const struct rcat_menu *r = menus[m][i].code == CMD_CATMENU ? &g_cat_menu
-                                      : menus[m][i].code == CMD_MOVEMENU ? &g_move_menu : 0;
-            if (!r) continue;
-            menus[m][i].sub = r->items;
-            menus[m][i].sub_count = r->items ? r->count : 0;
-        }
-}
-// The split Run button's menu: the ways to run, Run first.
-static struct uui_menu_item run_items[] = {
-    UUI_MENU("Run", CMD_RUN, "Enter"),
-    UUI_MENU("Run with trace", CMD_RUN_TRACE, 0),
-    UUI_MENU("Run, skipping missing calls", CMD_RUN_SKIP, 0),
-};
-static struct uui_menu_item tools_items[] = {
-    UUI_MENU("Install Windows 3.x from disks...", CMD_INSTALL, 0),
-    UUI_MENU_SEP,
-    UUI_MENU("Options...", CMD_OPTIONS, 0),
-};
-static const struct uui_menu_item menu_bar[] = {
-    UUI_SUBMENU("Program", program_items),
-    UUI_SUBMENU("View", view_items),
-    UUI_SUBMENU("Folder", folder_items),
-    UUI_SUBMENU("Tools", tools_items),
-};
 static struct uui_toolbar_item tb_items[] = {
     { "tb-play",    "Run the program (Enter)",   CMD_RUN,     "Run",           0, "Enter", UTHEME_ACT_CREATE },
     UUI_TOOLBAR_SEP,
@@ -3587,7 +3568,7 @@ static struct uui_toolbar_item tb_items[] = {
     { "tb-icons",   "Show the programs as icons", CMD_VIEW_ICONS,   0,         0, 0,       UTHEME_ACT_ARRANGE },
     { "tb-details", "Show the programs as a list with details", CMD_VIEW_DETAILS, 0, 0, 0, UTHEME_ACT_ARRANGE },
     UUI_TOOLBAR_SEP,
-    { "tb-gear",    "Options for every program", CMD_OPTIONS, "Options...",    0, 0,       UTHEME_ACT_EDIT },
+    { "tb-gear",    "Options for every program", UUI_CMD_OPTIONS, "Options...", 0, 0,     UTHEME_ACT_EDIT },
 };
 
 static unsigned item_flags(int code) {
@@ -3695,7 +3676,6 @@ static void layout(int cw, int ch) {
     int pad = ugfx_char_w();
     int mh = uui_menubar_height(&g_menu);
     uui_menubar_set_geometry(&g_menu, 0, 0, cw, mh);
-    uui_menubar_set_bounds(&g_menu, 0, 0, cw, ch);
     int th = uui_toolbar_height(&g_tb);
     // The search box sits INSIDE the toolbar's strip, a few pixels off its edges, and takes at most a
     // third of the width: the toolbar overflows into its menu before the box shrinks further.
@@ -3868,8 +3848,6 @@ static void on_widget(struct uapp *a, int id, int reason) {
             return;
         }
     switch (id) {
-    case ID_MENU:    if ((code = uui_menubar_take_code(&g_menu)) > 0) command(a, code); break;
-    case ID_TOOLBAR: if ((code = uui_toolbar_take_code(&g_tb)) > 0) command(a, code); break;
     case ID_SIDEBAR:
         if (reason == UUI_REASON_DROP) { side_dropped(); break; }
         // A thumb drag's every motion lands here too, and the panel reads files: the bar and the wheel choose nothing.
@@ -3905,45 +3883,48 @@ static void on_widget(struct uapp *a, int id, int reason) {
     case ID_DRIVEC: drive_c_chosen(); break;
     case ID_CD: cd_chosen(0); break;
     case ID_CD_LETTER: cd_chosen(1); break;
-    case ID_RUNMENU:
-        if ((code = uui_menubar_take_code(&g_runmenu)) > 0) command(a, code);
-        break;
     default: break;
     }
     uapp_redraw(a);
 }
 
-static void on_action(struct uapp *a, int code) {
-    if (code == ID_RUN) command(a, CMD_RUN);
-    if (code == ID_CALLS) command(a, CMD_CALLS);
-    if (code == ID_PROMPT) command(a, CMD_PROMPT);
-    if (code == ID_INI && cur()) open_ini();
-    if (code == ID_ADDFILE) pick_dll(cur());
+static void on_button(struct uapp *a, int id) {
+    if (id == ID_RUN) command(a, CMD_RUN);
+    if (id == ID_CALLS) command(a, CMD_CALLS);
+    if (id == ID_PROMPT) command(a, CMD_PROMPT);
+    if (id == ID_INI && cur()) open_ini();
+    if (id == ID_ADDFILE) pick_dll(cur());
     // The arrow's menu, opened on its release (as a context menu is) ABOVE Run: the footer is the
     // window's bottom edge, and a menu dropped under it would leave the window. Opened once to learn its
     // height, then where it goes.
-    if (code == ID_RUN_MORE) {
-        int n = (int)(sizeof run_items / sizeof run_items[0]), x, y, w, h;
-        uui_menubar_set_bounds(&g_runmenu, 0, 0, uapp_width(a), uapp_height(a));
-        uui_menubar_open_at(&g_runmenu, run_items, n, g_run.x, g_run.y + g_run.h);
+    if (id == ID_RUN_MORE) {
+        int x, y, w, h;
+        uui_menubar_open_at(&g_runmenu, g_run_rows, g_run_n, g_run.x, g_run.y + g_run.h);
         if (uui_menubar_popup_rect(&g_runmenu, 0, &x, &y, &w, &h))
-            uui_menubar_open_at(&g_runmenu, run_items, n, g_run.x, g_run.y - h);
+            uui_menubar_open_at(&g_runmenu, g_run_rows, g_run_n, g_run.x, g_run.y - h);
     }
-    if (code == ID_INI) fill_panel();
+    if (id == ID_INI) fill_panel();
+}
+
+// Every command: the menus, the toolbar, a bound key, the right-click menu
+// and the footer's buttons (BTN + their router id).
+static void on_command(struct uapp *a, int code) {
+    if (code >= BTN && code < BTN + BTN_IDS) on_button(a, code - BTN);
+    else command(a, code);
     uapp_redraw(a);
+}
+
+// ENTER IS THE LIST'S, never Run's accel: on_key runs the program the
+// search box or the Details list shows, and the sidebar's Enter runs nothing.
+static int wants_key(struct uapp *a, int key, unsigned mods) {
+    (void)a; (void)mods;
+    return key == '\n' || key == '\r';
 }
 
 static void on_key(struct uapp *a, int key, unsigned mods) {
     (void)mods;
-    int code, at = g_focus.current;
-    if (uui_menubar_key(&g_menu, key, &code)) {
-        if (code > 0) command(a, code);
-        uapp_redraw(a);
-        return;
-    }
+    int at = g_focus.current;
     switch (key) {
-    case KEY_F4: command(a, CMD_PROPS); break;
-    case KEY_F5: command(a, CMD_REFRESH); break;
     case 0x06: uui_focus_set(&g_focus, RING_SEARCH); break;                      // Ctrl+F
     case 27:                                                                      // Esc clears the search
         if (at == RING_SEARCH) {
@@ -3984,7 +3965,7 @@ static int on_tick(struct uapp *a) {
         fill_panel();
         uapp_redraw(a);
     }
-    return uui_toolbar_tick(&g_tb) | did;
+    return did;
 }
 
 static void consume_show(void);
@@ -4048,14 +4029,8 @@ static void on_focus(struct uapp *a, int focused) {
 // A right-click on a folder in the sidebar: its menu, for that folder -- or a category's own: New
 // sub-category..., Rename... (everything in and under it follows), Move to. ARMED on the press and
 // opened on the release (uui_menubar_open_at()'s rule); the menu is the toolkit's
-// (uapp_popup_menu()), its rows and state this app's.
+// (uapp_context_menu()), its rows and state this app's.
 static int g_ctx_armed = -1, g_ctx_arm_sys, g_ctx_x, g_ctx_y;   // the folder, while armed
-
-static unsigned ctx_flags(void *w, int code) { (void)w; return item_flags(code); }
-static int ctx_run(void *w, int code) {
-    command(w, code);
-    return 0;   // no widget changed: nobody is told
-}
 
 static void on_press(struct uapp *a, int x, int y, unsigned buttons) {
     // A double click on a row of the table runs it (the grid reports its own).
@@ -4082,12 +4057,8 @@ static void on_release(struct uapp *a, int x, int y, unsigned buttons) {
     if (f == -1) return;
     g_ctx_folder = f;
     g_ctx_sys = g_ctx_arm_sys;
-    struct uui_ctxmenu_src src = { a, folder_items + FOLDER_CTX_FIRST, FOLDER_CTX_COUNT, ctx_flags, ctx_run };
-    if (is_cat_id(f)) {
-        src.items = cat_ctx_items;
-        src.count = (int)(sizeof cat_ctx_items / sizeof cat_ctx_items[0]);
-    }
-    uapp_popup_menu(&src, 0, g_ctx_x, g_ctx_y);
+    if (is_cat_id(f)) uapp_context_menu(a, g_cat_ctx, g_cat_ctx_n, g_ctx_x, g_ctx_y);
+    else uapp_context_menu(a, g_folder_ctx, g_folder_ctx_n, g_ctx_x, g_ctx_y);
     uapp_redraw(a);
 }
 
@@ -4320,12 +4291,10 @@ int main(int argc, char **argv) {
     }
     if (!ugfx_font_init()) return 2;
     if (!options_load()) return uui_builder_run_error(g_ui);
-    uui_menubar_init(&g_menu, menu_bar, (int)(sizeof menu_bar / sizeof menu_bar[0]));
-    g_menu.item_flags = item_flags;
+    // HERE, not in on_open: uapp binds the rows' accel= as the window opens.
+    uui_menubar_init(&g_menu, g_bar_rows, g_bar_n);
     uui_menubar_init(&g_runmenu, 0, 0);
-    g_runmenu.item_flags = item_flags;
     uui_toolbar_init(&g_tb, tb_items, (int)(sizeof tb_items / sizeof tb_items[0]));
-    g_tb.item_flags = item_flags;
     g_tb.overflow = 1;
     uui_tree_init(&g_side, 0, 0, 0, 0, g_rows, 0);
     uui_tree_set_on_toggle(&g_side, cat_toggled, 0);
@@ -4352,7 +4321,7 @@ int main(int argc, char **argv) {
     uui_dropdown_init(&g_dcd, 0, 0, 0, 0, g_cd_items, 1);
     uui_dropdown_init(&g_dcl, 0, 0, 0, 0, g_cdl_items, 1);
     for (int i = 0; i < NDOS; i++) uui_dropdown_init(&g_dos[i], 0, 0, 0, 0, g_dos_items[i], 1);
-    uui_button_init(&g_prompt, 0, 0, 0, 0, "Open DOS prompt here", UUI_COLOR_UNSET, UUI_COLOR_UNSET, ID_PROMPT);
+    uui_button_init(&g_prompt, 0, 0, 0, 0, "Open DOS prompt here", UUI_COLOR_UNSET, UUI_COLOR_UNSET, BTN + ID_PROMPT);
     static const char *const DRV_LABELS[] = { "Add drive...", "Change...", "Remove" };
     static const int DRV_CODES[] = { ID_DRV_ADD, ID_DRV_CHANGE, ID_DRV_REMOVE };
     static const char *const DRV_NAMES[] = { "drive-add", "drive-change", "drive-remove" };
@@ -4368,11 +4337,11 @@ int main(int argc, char **argv) {
                       FOL_NAMES, 6);
     g_ofolders.enabled = folder_enabled;
     retro_sounds_init();
-    uui_button_init(&g_run, 0, 0, 0, 0, "Run", UUI_ROLE(accent), UUI_ROLE(accent_text), ID_RUN);
-    uui_button_init(&g_run_more, 0, 0, 0, 0, "\xe2\x96\xbe", UUI_ROLE(accent), UUI_ROLE(accent_text), ID_RUN_MORE);
-    uui_button_init(&g_ini, 0, 0, 0, 0, "Make one...", UUI_COLOR_UNSET, UUI_COLOR_UNSET, ID_INI);
-    uui_button_init(&g_addfile, 0, 0, 0, 0, "Add file...", UUI_ROLE(accent), UUI_ROLE(accent_text), ID_ADDFILE);
-    uui_button_init(&g_calls, 0, 0, 0, 0, "Calls it imports...", UUI_COLOR_UNSET, UUI_COLOR_UNSET, ID_CALLS);
+    uui_button_init(&g_run, 0, 0, 0, 0, "Run", UUI_ROLE(accent), UUI_ROLE(accent_text), BTN + ID_RUN);
+    uui_button_init(&g_run_more, 0, 0, 0, 0, "\xe2\x96\xbe", UUI_ROLE(accent), UUI_ROLE(accent_text), BTN + ID_RUN_MORE);
+    uui_button_init(&g_ini, 0, 0, 0, 0, "Make one...", UUI_COLOR_UNSET, UUI_COLOR_UNSET, BTN + ID_INI);
+    uui_button_init(&g_addfile, 0, 0, 0, 0, "Add file...", UUI_ROLE(accent), UUI_ROLE(accent_text), BTN + ID_ADDFILE);
+    uui_button_init(&g_calls, 0, 0, 0, 0, "Calls it imports...", UUI_COLOR_UNSET, UUI_COLOR_UNSET, BTN + ID_CALLS);
     uui_stackbar_init(&g_bar, 3);
     uui_sbar_init(&g_psb);
     uui_stackbar_add(&g_bar, "Work", 0);
@@ -4416,8 +4385,10 @@ int main(int argc, char **argv) {
         .on_focus     = on_focus,
         .on_draw      = on_draw,
         .on_widget    = on_widget,
-        .on_action    = on_action,
         .on_key       = on_key,
+        .on_command   = on_command,
+        .item_flags   = item_flags,
+        .wants_key    = wants_key,
         .focus        = &g_focus,
     };
     return uapp_run(&desc);

@@ -1,11 +1,92 @@
-// Retro Launcher's Options window (Options...) over the shared one,
-// ui/uui_prefs.h: what every 16-bit Windows program gets unless its own
-// settings say otherwise. Each key= is a setting in /etc/w16.conf --
+// Retro Launcher's menus, and its Options window (Options...) over the
+// shared one, ui/uui_prefs.h. An accel= is the key itself; a std= row is
+// the toolkit's standard command (ui/uui_stdcmd.h); each command= word is
+// retrolauncher.c's NAMES. Each key= is a setting in /etc/w16.conf --
 // userland/common/w16prefs.c's table says its type -- and a choice's
 // value= is spelt as that file spells it. The font card, the sound table,
 // the drive and folder lists and the Screen effect page are the program's.
 // The language: docs/design/ui-files-design.md. Read when Retro Launcher starts:
 // edit /usr/share/ui/retrolauncher.ui and reopen it.
+menu #bar {
+    menu "Program" {
+        // Enter is the list's and the search box's own key (wants_key):
+        // the row says it.
+        item "Run" command=run accel="Enter"
+        item "Run with trace" command=run_trace
+        item "Run, skipping missing calls" command=run_skip
+        item "Calls it imports..." command=calls
+        item "Open DOS prompt here" command=prompt
+        item "Rename..." command=prog_rename
+        item "Refresh" command=refresh accel="F5"
+        separator
+        item std=quit
+    }
+    // How the list shows, and in what order -- a header click in Details
+    // sorts by the same columns.
+    menu "View" {
+        item "Icons" command=view_icons
+        item "Details" command=view_details
+        separator
+        menu "Sort by" {
+            item "Name" command=sort_name
+            item "File name" command=sort_file
+            item "Calls" command=sort_calls
+            item "Missing calls" command=sort_missing
+            item "Stand-ins" command=sort_standins
+            item "Last run" command=sort_last
+            item "Status" command=sort_status
+            item "Folder" command=sort_folder
+            item "Description" command=sort_description
+            separator
+            item "Ascending" command=sort_asc
+            item "Descending" command=sort_desc
+        }
+        item "Details panel" command=panel accel="F4"
+    }
+    // A folder's commands, then a category's, each greyed for the other
+    // kind of row. A folder's right-click menu is the rows from Change
+    // folder... to Remove from the list. Category and Move to are filled
+    // by the program: one row per category.
+    menu "Folder" {
+        item "Add folder..." command=add
+        separator
+        item "Change folder..." command=change
+        item "Rename..." command=rename
+        item "Category" command=category
+        separator
+        item "Move up" command=up
+        item "Move down" command=down
+        separator
+        item "Remove from the list" command=remove
+        separator
+        item "New sub-category..." command=subcat
+        item "Move to" command=move_to
+    }
+    menu "Tools" {
+        item "Install Windows 3.x from disks..." command=install
+        separator
+        item std=options
+    }
+    menu "Help" {
+        item std=keys
+        item std=about
+    }
+}
+
+// The split Run button's other ways to run, Run first.
+menu #run {
+    item "Run" command=run accel="Enter"
+    item "Run with trace" command=run_trace
+    item "Run, skipping missing calls" command=run_skip
+}
+
+// A category's right-click menu in the sidebar.
+menu #category {
+    item "New sub-category..." command=subcat
+    item "Rename..." command=rename
+    item "Move to" command=move_to
+}
+
 options #options title="Retro Launcher Options" size=118x30 {
     page "General" icon=tb-gear note="What programs are told, what happens when one fails or calls what w16 lacks, and what opening one in the File Manager does." {
         choice #version caption="Windows version" key=version {

@@ -106,22 +106,43 @@ BTN = {
     "menu": ("tb", "tb-menu"),
 }
 STRIP_COUNT = {"nav": 2}
+# files.ui's submenus, by the name the C tables they replaced had.
+_SUBMENU = {"view_items": "View", "more_items": "More", "sort_items": "Sort by", "group_items": "Group by"}
+# A std= row with no text of its own (ui/uui_stdcmd.c's labels).
+_STD_LABEL = {"options": "Options...", "quit": "Exit"}
+
+
 def menu_rows(table):
-    """Each label's row in files.c's `table`, separators counted -- READ
-    FROM THE SOURCE: hand-kept indices went stale twice as the menus grew,
-    and a click on the wrong row read as a dozen unrelated failures."""
+    """Each label's row in a files.ui submenu (`table`: its old C name,
+    _SUBMENU), separators counted -- READ FROM THE SOURCE: hand-kept indices
+    went stale twice as the menus grew, and a click on the wrong row read as
+    a dozen unrelated failures."""
     import re
     src = open(os.path.join(toolpath.TOOLS, "..",
-                            "userland", "apps", "apps", "files", "files.c")).read()
-    body = src.split(f"static const struct uui_menu_item {table}[] = {{", 1)[1].split("};", 1)[0]
-    # Any UUI_MENU* row form: plain, _ICON, _VERB (ui/uui_verbs.h), STRIP_VERB,
-    # and a SUBMENU's own row.
-    rows = re.findall(r'UUI_MENU_SEP|UUI_(?:MENU|MENU_ICON|MENU_VERB|STRIP_VERB|SUBMENU)\(\s*"([^"]*)"', body)
+                            "userland", "apps", "apps", "files", "files.ui")).read().splitlines()
+    head = f'menu "{_SUBMENU[table]}" {{'
+    start = next(i for i, ln in enumerate(src) if ln.strip() == head)
+    rows, depth = [], 1
+    for ln in src[start + 1:]:
+        ln = ln.strip()
+        if not ln or ln.startswith("//"):
+            continue
+        if ln == "}":
+            depth -= 1
+            if depth == 0:
+                break
+            continue
+        if depth == 1:
+            text = re.match(r'\w+\s+"([^"]*)"', ln)
+            std = re.search(r"std=(\w+)", ln)
+            rows.append(text[1] if text else _STD_LABEL.get(std[1], "") if std else "")
+        if ln.endswith("{"):
+            depth += 1
     return {label: i for i, label in enumerate(rows) if label}
 
 
-# THE MENU's rows by label (files.c's folder_menu + menu_tail, and its
-# submenus' tables): a view pick is a (submenu, row) or a top-level label.
+# THE MENU's rows by label (files.ui's #menu_folder + #menu_tail, and its
+# submenus): a view pick is a (submenu, row) or a top-level label.
 _VIEW, _MORE, _SORT = menu_rows("view_items"), menu_rows("more_items"), menu_rows("sort_items")
 VIEW_ROW = {"large": ("View", _VIEW["Large icons"]), "icons": ("View", _VIEW["Icons"]),
             "details": ("View", _VIEW["Details"]), "tree": ("View", _VIEW["Folder tree"]),
@@ -736,7 +757,7 @@ def menu_open(dbg, qmp, win, lay, path, res, what):
     """THE MENU (the one bar's last button) opened, and its submenus down
     `path`: path[0] a top row's LABEL (from the app's `ctxmenu rows` line,
     since what heads the menu follows what the pane shows), each later one
-    a row INDEX in files.c's table for that submenu. Returns (layout, depth,
+    a row INDEX in files.ui's submenu. Returns (layout, depth,
     rect of the last row named) -- the last row is not clicked -- or None
     (a check recorded, the menu dismissed)."""
     if isinstance(path, str):

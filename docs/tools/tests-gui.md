@@ -3608,9 +3608,14 @@ runs first**: a `doom1.wad` with one
   a second reverses, judged from the log line the app writes (first and
   last program with their call counts), not pixels; the selection stays on
   its program through a re-sort and a view switch; the arrow keys move both
-  views; a double click runs; the choices reach the conf and a second launch
-  opens as left. Controls, both seen red with `mutate.py`: Missing compared
-  as Calls, the file-name term of `matches()` removed. In `gui_regress.py`.
+  views; a double click runs, and so does Enter in the table (the list's
+  key, not Run's accel); F4 (Details panel) widens and narrows the table;
+  F1 lists the shortcuts with the View and Program rows' F4 and F5 among
+  them; the choices reach the conf and a second launch opens as left.
+  Controls, all seen red: Missing compared as Calls and the file-name term
+  of `matches()` removed (`mutate.py`), the `accel="F4"` taken off
+  `retrolauncher.ui`'s View row (F1's list; the toolbar's Panel still binds
+  F4). In `gui_regress.py`.
 - **`fm_bigdir_test.py`** -- the File Manager on a folder of 600 files
   (`mkfiles`, from inside the guest): its own `rows` report says all 600
   (the File Manager lists no `..` row), the last file can be chosen and marked (the

@@ -112,11 +112,11 @@ static void acts_of(const char *row, int *at, int needed) {
     for (int i = 0; i < NACTS; i++) at[i] = i < needed ? uui_builder_choice(g_ui, "options", row, ACTS[i].id) : -1;
 }
 
-int options_ui_load(void) {
+int options_ui_load(const struct uui_builder_name *names, int count) {
     static const struct uui_builder_prefs TABLES[] = {
         { &PREFS, 0 }, { &ufolderopts_prefs, offsetof(struct fm_options, folder) },
     };
-    g_ui = uui_builder_load("files", 0, 0);
+    g_ui = uui_builder_load("files", names, count);
     g_scripts = uui_builder_widget(g_ui, "options", "scripts", "dropdown");
     g_programs = uui_builder_widget(g_ui, "options", "programs", "dropdown");
     acts_of("scripts", g_script_at, 4);     // a script may be opened in Notepad,
@@ -126,6 +126,10 @@ int options_ui_load(void) {
 }
 
 int options_ui_error(void) { return uui_builder_run_error(g_ui); }
+
+const struct uui_menu_item *options_ui_menu(const char *name, int *count) {
+    return uui_builder_menu(g_ui, name, count);
+}
 
 static void act_to(struct uui_dropdown *s, const int *at, int act) {
     for (int i = 0; i < NACTS; i++)
