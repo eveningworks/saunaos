@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 13 | 5 |
 | [Storage](#storage) | 95 | 87 |
-| [The GUI](#the-gui) | 262 | 401 |
+| [The GUI](#the-gui) | 260 | 403 |
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 56 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 49 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **694** | **1132** |
+| **Total** | **692** | **1134** |
 <!-- END at-a-glance -->
 
 
@@ -656,11 +656,11 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 **Needs:** nothing. Picked 2026-12-18 from mockups (A, the ≡ menu -- KDE's hamburger shape, the one the File Manager has).
 
-**Status (2026-12-18; `onebar:`):** picked, nothing built. Next: the File Manager's bar as a `userland/libs/ui/` widget -- commands, then ≡ with what the bar does not show, the full menus under MORE, Options and Ctrl+M for the menu bar -- on Log Viewer, Image Viewer and Hex Viewer, looked at on the ASUS before the rest.
+**Status (2026-12-18; `onebar:`):** last shipped: the folded menu bar in `uui_menubar` and `ui/uui_onebar.h`, on Log Viewer, Image Viewer and Hex Viewer. Next: a look on the ASUS, then the other nine apps.
 
-- [ ] The one-bar widget in `userland/libs/ui/`, from the File Manager's bar; Ctrl+M shows the menu bar again
-- [ ] Log Viewer, Image Viewer and Hex Viewer on it
 - [ ] The rest: Disks, Device Manager, Boot Manager, Disk Mark, Config Editor, both players, Paint, Crash Reports, Theme Editor
+
+*2 done -- [roadmap-done.md](roadmap-done.md#one-bar-in-every-app)*
 
 ### Updates in Software
 

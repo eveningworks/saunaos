@@ -271,7 +271,9 @@ widgets, a few KB for Crash Reports.
       QToolBar::addWidget()): placed by the strip two half-lines from a
       button and one from another control, centred at most a button
       high, narrowed before the right-hand group, and routed as the
-      strip's child (`uui_toolbar.controls`). Disk Mark was the one program
+      strip's child (`uui_toolbar.controls`). A hosted control takes
+      `end` as an item does (2026-12-18, Log Viewer's source dropdown
+      beside its ≡). Disk Mark was the one program
       placing widgets over its strip; the other callers of
       `uui_toolbar_item_rect()` log a button's rect or anchor a popup
       under it, which is what it is for.

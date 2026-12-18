@@ -312,6 +312,7 @@ Private seams of a split module, not for apps: `ttf_internal.h`, `uimg_jpeg_int.
 | `uui_netshare.h` | THE TWO NETWORK-SHARE DIALOGS, for any app with a uui_dialog: "Add network share" (an address, a name, open it now) and "Sign in to <server>" (a user, a password, Remember). |
 | `uui_newaccount.h` | uui_newaccount -- the form a NEW ACCOUNT is made from (users D3a): the full name, the account name (made from the full name until the person edits it), Standard or Administrator, and an optional pa... |
 | `uui_newpassword.h` | uui_newpassword -- a NEW password asked twice: two masked fields, each with its label to its left, and a line under them saying what is wrong ("The two passwords differ."). |
+| `uui_onebar.h` | uui_onebar -- an app's half of the menu bar folded into its toolbar's ≡ (ui/uui_menubar.h, "FOLDED"): one row of commands, the menus behind the button at its right end, and Ctrl+M to bring the bar... |
 | `uui_optlist.h` | A scrolling list of OPTIONS, one per row: a checkbox, the option's name, an optional value field edited in place, and a one-line description. |
 | `uui_paintcanvas.h` | uui_paintcanvas -- A PICTURE TO PAINT ON, ZOOMED AND SCROLLED: the view half of a paint program. |
 | `uui_para.h` | uui_para -- A PARAGRAPH A PERSON CAN SELECT AND COPY: read-only text, word-wrapped to its width, with drag, double and triple click, Ctrl+A, Ctrl+C and the shared right-click menu (Copy, Select All... |

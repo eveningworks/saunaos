@@ -178,6 +178,12 @@ struct uui_menubar {
     // uui_menubar_ops below. -1 when there is nothing waiting.
     int committed;
 
+    // FOLDED into a toolbar's ≡ (uui_menubar_open_folded() below): the
+    // strip takes no room, draws nothing and has no titles to hit.
+    int folded;
+    struct uui_menu_item *fold_items;   // the ≡ popup's rows, grown on open
+    int fold_cap;
+
     // Every colour defaults to UUI_COLOR_UNSET and resolves at draw time:
     // the popup's from ui/uui_popup.h's card, so every menu matches.
     uint32_t bar_bg, fg, popup_bg, hot_bg, border, accel_fg, disabled_fg;
@@ -318,6 +324,25 @@ void uui_menubar_open_at(struct uui_menubar *m, const struct uui_menu_item *item
 // SCREEN's edges. Same rules as open_at() otherwise.
 void uui_menubar_open_below(struct uui_menubar *m, const struct uui_menu_item *items,
                             int count, int ax, int ay, int aw, int ah);
+
+// --- FOLDED: the menu bar behind a toolbar's ≡ --------------------------
+//
+// KDE's hamburger menu (KHamburgerMenu): the bar is hidden and its menus
+// open from a button at the toolbar's right end, File, Edit, View as
+// submenus of one popup that ends with "Show the menu bar  Ctrl+M".
+// THE BAR'S OWN INSTANCE OPENS IT, so a command chosen there reaches the
+// app through uui_menubar_take_code() or uui_menubar_key() exactly as
+// from the bar. Left and Right never walk out of it into the hidden
+// titles, and F10 does nothing while folded. ui/uui_onebar.h is the app's
+// half: the saved choice, Ctrl+M, and the button.
+//
+// The "Show the menu bar" row commits UUI_MENU_SHOW_BAR, ticked while
+// the bar shows -- the menu bar never flips itself, because the window
+// has to be laid out again and the choice saved.
+#define UUI_MENU_SHOW_BAR 0x7FFF0001
+
+void uui_menubar_set_folded(struct uui_menubar *m, int folded);
+void uui_menubar_open_folded(struct uui_menubar *m, int ax, int ay, int aw, int ah);
 
 // --- geometry, for tests and for an app that reports its layout --------
 //

@@ -197,7 +197,10 @@ def run(dbg, qmp, tmp, res, data, at):
     gx, gy, gw, gh = grid
     row_h, cw, hex_x, text_x, rows_y = (v.num("grid.row_h"), v.num("grid.cell_w"), v.num("grid.hex_x"),
                                         v.num("grid.text_x"), v.num("grid.rows_y"))
-    status = v.rect("menu")   # the menu bar: the control that must not change
+    # The control that must not change: the ≡ at the toolbar's right end
+    # (the menu bar is folded behind it and takes no room).
+    tb = v.rect("toolbar")
+    status = tb and (tb[0] + tb[2] - 40, tb[1], 40, tb[3])
     park = (cx0 + gx + gw // 2, cy0 + gy + gh + 6)    # the status bar
 
     def shot(name):

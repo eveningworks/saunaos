@@ -245,21 +245,29 @@ def wait_layout(dbg, content, want, timeout=15.0):
 
 
 def open_menu_item(dbg, content, title_index, item_index):
-    """Open menu `title_index` and commit item `item_index`.
+    """Commit item `item_index` of menu `title_index`, through ≡.
 
-    A menu OPENS on press and COMMITS on release -- both go through
-    `gui click`, which is a press and a release at one point, so this is
-    two clicks and not a drag.
+    The menu bar is folded behind the toolbar's last button
+    (ui/uui_onebar.h), whose popup lists the bar's menus as rows: the
+    pointer reaching a row opens its submenu, and the item commits on
+    release. `gui click` is a move, a press and a release at one point.
     """
-    lay, _ = wait_layout(dbg, content, lambda l: l.has("menu.title %d" % title_index))
-    dbg.click(*lay.centre("menu.title %d" % title_index))
+    def buttons(l):
+        return [int(k.split()[1]) for k in l.r if k.startswith("toolbar.button ")]
+    lay, _ = wait_layout(dbg, content, lambda l: buttons(l))
+    dbg.click(*lay.centre("toolbar.button %d" % max(buttons(lay))))
     lay2, _ = wait_layout(dbg, content, lambda l: l.popups() == [0])
-    key = "menu.item 0 %d" % item_index
-    if not lay2.has(key):
+    row = "menu.item 0 %d" % title_index
+    if not lay2.has(row):
         return None
-    dbg.click(*lay2.centre(key))
+    dbg.click(*lay2.centre(row))
+    lay3, _ = wait_layout(dbg, content, lambda l: l.popups() == [0, 1])
+    key = "menu.item 1 %d" % item_index
+    if not lay3.has(key):
+        return None
+    dbg.click(*lay3.centre(key))
     dbg.settle()
-    return lay2
+    return lay3
 
 
 def set_setting(dbg, key, value):

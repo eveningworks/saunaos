@@ -313,11 +313,14 @@ static int build_toolbar(struct uui_builder *b, struct bwin *w, struct udecl_nod
     for (int i = 0; i < n->nkid; i++) {
         struct udecl_node *kn = &n->kid[i];
         if (strcmp(kn->type, "item") && strcmp(kn->type, "separator")) {
+            // `end` joins the right-hand group, as on an item: read before
+            // build_item(), which refuses a word it does not know.
+            unsigned end = udecl_flag(&b->d, kn, "end") ? UUI_TB_END : 0;
             if (build_item(b, w, kn, &controls[k], -1) < 0) return -1;
             // The strip sizes and places what it holds: these would be read and ignored.
             if (controls[k].flags & (UUI_FILL_W | UUI_FILL_H | UUI_CONTROL_H))
                 return udecl_fail(d, kn->line, "the toolbar sizes what it holds: no fill, fill-w, fill-h or height=");
-            items[i] = (struct uui_toolbar_item){ .code = k++, .flags = UUI_TB_CONTROL };
+            items[i] = (struct uui_toolbar_item){ .code = k++, .flags = UUI_TB_CONTROL | end };
             continue;
         }
         if (no_children(b, kn) < 0) return -1;

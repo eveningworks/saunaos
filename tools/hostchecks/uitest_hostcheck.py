@@ -349,6 +349,20 @@ CONTROLS = [
      "        scroll = cap > 0 && h > cap && cap >= 4 * row_height();\n        if (scroll) h = cap;\n        place(",
      "        scroll = 0;\n        place(",
      ["menuscroll"]),
+    # The folded bar (ui/uui_menubar.h, FOLDED): a popup with titles behind
+    # it walking out into them, the toggle never ticked, the bar keeping its row.
+    ("userland/libs/ui/uui_menubar.c",
+     "    if (m->count <= 0 || m->open_root < 0) return;\n    int i = m->open_root;\n",
+     "    if (m->count <= 0) return;\n    int i = m->open_root;\n    if (i < 0) i = 0;\n",
+     ["onebar"]),
+    ("userland/libs/ui/uui_menubar.c",
+     "    if (it->code == UUI_MENU_SHOW_BAR) return m->folded ? 0 : UUI_MI_CHECKED;\n",
+     "",
+     ["onebar"]),
+    ("userland/libs/ui/uui_menubar.c",
+     "    if (out_h) *out_h = m->folded ? 0 : ugfx_char_h() + 7;",
+     "    if (out_h) *out_h = ugfx_char_h() + 7;",
+     ["onebar"]),
     # A submenu's value never measured: the popup no wider for it, "Speed  Pentium >" cut or overdrawn.
     ("userland/libs/ui/uui_menubar.c",
      "        if (it->accel) {                     // a submenu's too",

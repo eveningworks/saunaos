@@ -19,6 +19,7 @@
 #include "ui/uui_loglist.h"
 #include "ui/uui_menubar.h"
 #include "ui/uui_toolbar.h"
+#include "ui/uui_onebar.h"
 #include "ui/uui_statusbar.h"
 #include "ui/uui_segmented.h"
 #include "ui/uui_dropdown.h"
@@ -62,7 +63,7 @@ enum {
 enum {
     CMD_FOLLOW = 100, CMD_COPY, CMD_COPY_ALL, CMD_SAVE, CMD_DETAILS, CMD_TIMELINE, CMD_FIND,
     CMD_CLEAR, CMD_NEXT_ERR, CMD_PREV_ERR, CMD_FIRST, CMD_LAST, CMD_UNMUTE_ALL, CMD_EXIT,
-    CMD_SHOW_ALL, CMD_SHOW_ERR, CMD_SHOW_WARN,
+    CMD_SHOW_ALL, CMD_SHOW_ERR, CMD_SHOW_WARN, CMD_MENU,
 };
 
 static struct ulog_line g_lines[MAX_LINES];
@@ -169,7 +170,7 @@ static const struct uui_builder_name NAMES[] = {
     { "find", CMD_FIND }, { "clear", CMD_CLEAR }, { "unmute_all", CMD_UNMUTE_ALL },
     { "follow", CMD_FOLLOW }, { "details", CMD_DETAILS }, { "timeline", CMD_TIMELINE },
     { "show_all", CMD_SHOW_ALL }, { "show_err", CMD_SHOW_ERR }, { "show_warn", CMD_SHOW_WARN },
-    { "next_err", CMD_NEXT_ERR }, { "prev_err", CMD_PREV_ERR }, { "first", CMD_FIRST }, { "last", CMD_LAST },
+    { "menu_more", CMD_MENU }, { "next_err", CMD_NEXT_ERR }, { "prev_err", CMD_PREV_ERR }, { "first", CMD_FIRST }, { "last", CMD_LAST },
 };
 
 enum { RING_LIST = 0, RING_SEARCH };   // logview.ui's focus= order
@@ -373,7 +374,9 @@ static void clear_filters(void) {
 }
 
 static void command(struct uapp *a, int code) {
+    if (uui_onebar_command(g_menu, "logview", code)) { uapp_redraw(a); return; }
     switch (code) {
+    case CMD_MENU:     uui_onebar_open(g_menu, g_tb, CMD_MENU); uapp_redraw(a); return;
     case CMD_FOLLOW:   uui_loglist_set_follow(g_list, !g_list->follow); update_labels(); break;
     case CMD_COPY:     copy_line(); break;
     case CMD_COPY_ALL: copy_shown(); break;
@@ -587,12 +590,12 @@ static void on_action(struct uapp *a, int code) {
 }
 
 static void on_key(struct uapp *a, int key, unsigned mods) {
-    (void)mods;
     int code;
     if (uui_menubar_key(g_menu, key, &code)) {
         if (code >= 0) command(a, code); else uapp_redraw(a);
         return;
     }
+    if (uui_onebar_key(g_menu, "logview", key, mods)) { uapp_redraw(a); return; }
     switch (key) {
     case 0x13: command(a, CMD_SAVE); return;        // Ctrl+S
     case 0x06: command(a, CMD_FIND); return;        // Ctrl+F
@@ -680,6 +683,7 @@ int main(int argc, char **argv) {
 
     g_menu->item_flags = item_flags;
     g_tb->item_flags = item_flags;
+    uui_onebar_load(g_menu, "logview");
     uui_dropdown_init(g_source, 0, 0, 0, 0, g_src_items, g_nsrc);
     uui_dropdown_set_selected(g_source, g_source_index);
     update_labels();

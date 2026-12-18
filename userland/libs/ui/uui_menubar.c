@@ -5,6 +5,7 @@
 #include "media/icon_cache.h" // row icons, as uui_toolbar draws them
 #include "base/usetting.h"   // desktop.menu_spacing
 #include "keyboard.h" // KEY_* codes, as delivered by WIN_EV_KEY
+#include <stdlib.h> // realloc: the folded popup's rows
 #include <string.h>
 #include <ctype.h> // tolower() -- the toolkit's, over k_tolower
 
@@ -127,7 +128,9 @@ static int item_height(const struct uui_menu_item *it) {
 // The one place item state is asked for. A separator has no code and is
 // never queried; a submenu IS queried, so an app can grey out a branch.
 static unsigned flags_of(const struct uui_menubar *m, const struct uui_menu_item *it) {
-    if (is_sep(it) || is_header(it) || !m->item_flags) return 0;
+    if (is_sep(it) || is_header(it)) return 0;
+    if (it->code == UUI_MENU_SHOW_BAR) return m->folded ? 0 : UUI_MI_CHECKED;
+    if (!m->item_flags) return 0;
     return m->item_flags(it->code);
 }
 
@@ -449,6 +452,33 @@ void uui_menubar_open_below(struct uui_menubar *m, const struct uui_menu_item *i
     open_level(m, 0, items, count, ax, ay, aw, ah, 0, -1);
 }
 
+void uui_menubar_set_folded(struct uui_menubar *m, int folded) {
+    if (m->folded == !!folded) return;
+    uui_menubar_close(m);
+    m->folded = !!folded;
+    m->hot_root = -1;
+}
+
+// The bar's titles are submenu items already, so the ≡ popup is them,
+// a separator and the toggle -- built here, because the tree is const.
+void uui_menubar_open_folded(struct uui_menubar *m, int ax, int ay, int aw, int ah) {
+    int n = m->count + 2;
+    if (n > m->fold_cap) {
+        struct uui_menu_item *g = realloc(m->fold_items, (size_t)n * sizeof *g);
+        if (!g) return;
+        m->fold_items = g;
+        m->fold_cap = n;
+    }
+    for (int i = 0; i < m->count; i++) m->fold_items[i] = m->items[i];
+    static const struct uui_menu_item tail[2] = {
+        UUI_MENU_SEP,
+        UUI_MENU("Show the menu bar", UUI_MENU_SHOW_BAR, "Ctrl+M"),
+    };
+    m->fold_items[m->count] = tail[0];
+    m->fold_items[m->count + 1] = tail[1];
+    uui_menubar_open_below(m, m->fold_items, n, ax, ay, aw, ah);
+}
+
 // Opens level `lvl + 1` from row `index` of level `lvl`.
 static void open_sub(struct uui_menubar *m, int lvl, int index) {
     if (lvl + 1 >= UUI_MENU_MAX_DEPTH) return;
@@ -481,6 +511,9 @@ void uui_menubar_init(struct uui_menubar *m, const struct uui_menu_item *items,
     m->px = m->py = -1;
     m->item_flags = 0;
     m->committed = -1;
+    m->folded = 0;
+    m->fold_items = 0;
+    m->fold_cap = 0;
 
     m->bar_bg      = UUI_COLOR_UNSET;
     m->fg          = UUI_COLOR_UNSET;
@@ -526,7 +559,7 @@ void uui_menubar_natural_size(const struct uui_menubar *m, int *out_w, int *out_
         *out_w = w;
     }
     // +1 for the hairline that separates the strip from the content.
-    if (out_h) *out_h = ugfx_char_h() + 7;
+    if (out_h) *out_h = m->folded ? 0 : ugfx_char_h() + 7;
 }
 
 int uui_menubar_is_open(const struct uui_menubar *m) { return m->depth > 0; }
@@ -538,7 +571,7 @@ int uui_menubar_depth(const struct uui_menubar *m) { return m->depth; }
 
 int uui_menubar_title_rect(const struct uui_menubar *m, int index,
                             int *x, int *y, int *w, int *h) {
-    if (index < 0 || index >= m->count) return 0;
+    if (index < 0 || index >= m->count || m->folded) return 0;
     int tx = m->x + unit() / 2;
     for (int i = 0; i < index; i++) tx += title_w(&m->items[i]);
     if (x) *x = tx;
@@ -658,6 +691,7 @@ static void draw_item_icon(struct ugfx_surface *s, const struct uui_menubar *m,
 }
 
 void uui_menubar_draw(struct ugfx_surface *s, const struct uui_menubar *m) {
+    if (m->folded) return;
     ugfx_fill_rect(s, m->x, m->y, m->w, m->h, m_bar_bg(m));
     ugfx_fill_rect(s, m->x, m->y + m->h - 1, m->w, 1, m_border(m));
 
@@ -959,10 +993,11 @@ static void hot_to_first(struct uui_menubar *m) {
     show_row(lv, lv->hot);
 }
 
+// A popup with no title behind it -- a context menu, a button's, the
+// folded bar's ≡ -- has nowhere to walk to.
 static void move_root(struct uui_menubar *m, int dir) {
-    if (m->count <= 0) return;
+    if (m->count <= 0 || m->open_root < 0) return;
     int i = m->open_root;
-    if (i < 0) i = 0;
     open_root(m, (i + dir + m->count) % m->count);
     hot_to_first(m);
 }
@@ -1025,7 +1060,7 @@ int uui_menubar_key(struct uui_menubar *m, int key, int *out_code) {
     // to stay compatible without anything recording that they had to.
     if (out_code) *out_code = -1;
     if (m->depth <= 0) {
-        if (key == KEY_F10 && m->count > 0) {
+        if (key == KEY_F10 && m->count > 0 && !m->folded) {
             open_root(m, 0);
             hot_to_first(m);
             return 1;

@@ -45,6 +45,7 @@
 #include "ui/uui_filedialog.h"
 #include "ui/uui_thumbstrip.h"
 #include "ui/uui_toolbar.h"
+#include "ui/uui_onebar.h"
 #include "ui/uambient.h"
 #include "ui/uui_transport.h"
 #include "ui/uui_button.h"
@@ -68,7 +69,7 @@ enum {
     CMD_ZOOM_IN, CMD_ZOOM_OUT, CMD_FIT, CMD_ACTUAL,
     CMD_ROT_L, CMD_ROT_R,
     CMD_WALLPAPER, CMD_WALLPAPER_FIT, CMD_WALLPAPER_FILL, CMD_WALLPAPER_NONE,
-    CMD_SLIDESHOW, CMD_PROPS, CMD_COPY,
+    CMD_SLIDESHOW, CMD_PROPS, CMD_COPY, CMD_MENU,
 };
 
 enum { USER_DECODED = 1, USER_THUMB, USER_SHARP };
@@ -686,7 +687,7 @@ static const struct uui_builder_name MENU_NAMES[] = {
     { "open", CMD_OPEN }, { "reload", CMD_RELOAD }, { "exit", CMD_EXIT }, { "copy", CMD_COPY },
     { "prev", CMD_PREV }, { "next", CMD_NEXT }, { "zoom_in", CMD_ZOOM_IN }, { "zoom_out", CMD_ZOOM_OUT },
     { "fit", CMD_FIT }, { "actual", CMD_ACTUAL }, { "rot_l", CMD_ROT_L }, { "rot_r", CMD_ROT_R },
-    { "props", CMD_PROPS }, { "slideshow", CMD_SLIDESHOW }, { "wallpaper_fill", CMD_WALLPAPER_FILL },
+    { "menu_more", CMD_MENU }, { "props", CMD_PROPS }, { "slideshow", CMD_SLIDESHOW }, { "wallpaper_fill", CMD_WALLPAPER_FILL },
     { "wallpaper_fit", CMD_WALLPAPER_FIT }, { "wallpaper_none", CMD_WALLPAPER_NONE },
 };
 
@@ -922,7 +923,9 @@ static void on_draw_over(struct uapp *a, struct uapp_draw *d) {
 // --- input ----------------------------------------------------------------
 
 static void do_command(struct uapp *a, int code) {
+    if (uui_onebar_command(g_menu, "imgview", code)) { uapp_redraw(a); return; }
     switch (code) {
+    case CMD_MENU:     uui_onebar_open(g_menu, g_tb, CMD_MENU); uapp_redraw(a); return;
     case CMD_OPEN:     open_dialog(a); return;
     case CMD_RELOAD: {
         char keep[NAME_MAX_LEN] = "";
@@ -1081,6 +1084,7 @@ static void on_key(struct uapp *a, int key, unsigned mods) {
         else uapp_redraw(a);
         return;
     }
+    if (!g_slide && uui_onebar_key(g_menu, "imgview", key, mods)) { uapp_redraw(a); return; }
     if (key == 0x0F) { do_command(a, CMD_OPEN); return; }   // Ctrl-O, a control code
     if (key == 0x03) { do_command(a, CMD_COPY); return; }   // Ctrl-C
     if (uui_key_is_shortcut(key, mods)) return;
@@ -1207,6 +1211,7 @@ int main(int argc, char **argv) {
     g_tb->item_flags = item_flags;
     g_tb->accent_latch = 1;   // a latched toggle is filled in the accent
     g_tb->overflow = 1;
+    uui_onebar_load(g_menu, "imgview");
 
     g_status->panes[0].text = g_stat_name;
     g_status->panes[0].chars = 18;

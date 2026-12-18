@@ -43,6 +43,7 @@
 #include "ui/utheme.h"
 #include "ui/umonofont.h"
 #include "ui/uui_toolbar.h"
+#include "ui/uui_onebar.h"
 #include "ui/uui_statusbar.h"
 #include "ui/uui_tree.h"
 #include "ui/uui_hexview.h"
@@ -66,7 +67,7 @@ enum {
     CMD_FIND, CMD_FIND_NEXT, CMD_FIND_PREV,
     CMD_GOTO, CMD_GOTO_VALUE, CMD_GO_START, CMD_GO_END,
     CMD_ROW16, CMD_ROW32, CMD_STRUCTURE, CMD_INSPECTOR, CMD_ENDIAN,
-    CMD_KEYS, CMD_ABOUT, CMD_READONLY,
+    CMD_KEYS, CMD_ABOUT, CMD_READONLY, CMD_MENU,
 };
 
 enum { USER_FIND = 1 };
@@ -635,6 +636,8 @@ static const struct uui_toolbar_item tb_items[] = {
     { "tb-tree",   "Structure (Ctrl+1)",             CMD_STRUCTURE, 0, 0, "Ctrl+1", UTHEME_ACT_ARRANGE },
     { "tb-details", "Inspector (Ctrl+2)",            CMD_INSPECTOR, 0, 0, "Ctrl+2", UTHEME_ACT_ARRANGE },
     { 0,           0,                                CMD_READONLY,  "Read-only", UUI_TB_END | UUI_TB_TEXT, 0, 0 },
+    // One bar: the menus fold behind it (ui/uui_onebar.h); Ctrl+M shows the menu bar.
+    { "tb-menu",   "Menu",                           CMD_MENU,      0, 0, 0, 0 },
 };
 
 // ONE STATE SOURCE for the menu's ticks and greying and the bar's latches.
@@ -830,6 +833,8 @@ static void open_find(struct uapp *a) {
 static void do_command(struct uapp *a, int code) {
     uint64_t o;
     if (item_flags(code) & UUI_MI_DISABLED) return;
+    if (uui_onebar_command(&g_menu, "hexview", code)) { uapp_redraw(a); return; }
+    if (code == CMD_MENU) { uui_onebar_open(&g_menu, &g_tb, CMD_MENU); uapp_redraw(a); return; }
     // dispatch-ok: THE SET IS THE APP'S OWN CMD_* LIST, which the menus,
     // the command bar, the grid's menu and the key table all name.
     switch (code) {
@@ -979,6 +984,7 @@ static void on_key(struct uapp *a, int key, unsigned mods) {
         uapp_redraw(a);
         return;
     }
+    if (uui_onebar_key(&g_menu, "hexview", key, mods)) { uapp_redraw(a); return; }
     // The find field has the keys while it is active -- typing, its own
     // Ctrl+C, Enter, Esc -- all but Find's next and previous and Help.
     if (g_find_open && g_find.field.active && key != KEY_F3 && key != KEY_F1 &&
@@ -1068,6 +1074,7 @@ int main(int argc, char **argv) {
     if (uui_builder_error(menus)) return uui_builder_run_error(menus);
     uui_menubar_init(&g_menu, bar_rows, bar_count);
     g_menu.item_flags = item_flags;
+    uui_onebar_load(&g_menu, "hexview");
     uui_toolbar_init(&g_tb, tb_items, (int)(sizeof tb_items / sizeof tb_items[0]));
     g_tb.item_flags = item_flags;
     g_tb.why = why;

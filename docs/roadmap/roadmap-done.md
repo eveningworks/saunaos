@@ -738,6 +738,11 @@ them by title.
 - [x] A tile as a drop target and with a folder's right-click menu on the home page -- a tile IS its folder's row: select, rename, cut, the menu, drag and drop, Ctrl+A, type-ahead
 - [x] F1: the Open/Save dialog (`ui/uui_filedialog.c`) in the File Manager's language -- one bar, the places column
 
+### One bar in every app
+
+- [x] The one-bar widget in `userland/libs/ui/`, from the File Manager's bar; Ctrl+M shows the menu bar again
+- [x] Log Viewer, Image Viewer and Hex Viewer on it
+
 ### Desktop productivity apps
 
 - [x] ~~Real RING-3 filesystem API surface (list/stat/create/delete/seek)~~ done -- every one of those is a syscall now

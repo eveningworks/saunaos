@@ -238,6 +238,7 @@ Full entries: [`docs/tools/tests-gui.md`](tools/tests-gui.md).
 - `notepad_options_test.py` -- Notepad Options: saved, applied, remembered
 - `notify_test.py` -- notifications (userland/apps/system/toywm/wm_notify.h,
 - `occlusion_test.py` -- Visible regions (userland/apps/system/toywm/wm_render.c): a window covered by an
+- `onebar_test.py` -- One bar: an app's menu bar folded behind its toolbar's ≡ (ui/uui_onebar.h), end to end in Log Viewer
 - `osk_test.py` -- the on-screen keyboard (userland/apps/system/toywm/osk.c)
 - `pager_test.py` -- The shared pager: it draws, it turns a page, and it puts the terminal back
 - `paint_test.py` -- Paint, end to end, read back from the PICTURE

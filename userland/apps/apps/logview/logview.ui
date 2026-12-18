@@ -8,20 +8,19 @@
 window #main title="Log Viewer" app-id=logview size=120x36 min=640x400 resizable focus="log search show from source" autofocus {
     column margin=none gap=none {
         menubar #menu menu=bar fill-w
-        row gap=none fill-w {
-            toolbar #toolbar fill-w {
-                item "Follow" icon=tb-play tip="Show new lines as they arrive" command=follow role=nav
-                separator
-                item "Copy" icon=tb-copy tip="Copy the selected line" command=copy role=edit
-                item "Save as..." icon=tb-save tip="Save the lines shown to a file" command=save role=create
-                separator
-                item "Find" icon=tb-find tip="Find in the lines" command=find role=view
-                item "Details" icon=tb-details tip="Show the selected line's details" command=details role=arrange
-                item "Timeline" icon=tb-history tip="Show when the lines were written" command=timeline role=arrange
-            }
-            space size=medium
-            dropdown #source width=22 height=control center
-            space size=medium
+        // One bar: the menus fold behind the ≡ at its right end
+        // (ui/uui_onebar.h); Ctrl+M shows the menu bar above it again.
+        toolbar #toolbar fill-w {
+            item "Follow" icon=tb-play tip="Show new lines as they arrive" command=follow role=nav
+            separator
+            item "Copy" icon=tb-copy tip="Copy the selected line" command=copy role=edit
+            item "Save as..." icon=tb-save tip="Save the lines shown to a file" command=save role=create
+            separator
+            item "Find" icon=tb-find tip="Find in the lines" command=find role=view
+            item "Details" icon=tb-details tip="Show the selected line's details" command=details role=arrange
+            item "Timeline" icon=tb-history tip="Show when the lines were written" command=timeline role=arrange
+            dropdown #source end
+            item icon=tb-menu tip="Menu" command=menu_more
         }
         // The filter band: two pads at the sides, one above and below.
         row #filter margin="medium large" gap=large fill-w {

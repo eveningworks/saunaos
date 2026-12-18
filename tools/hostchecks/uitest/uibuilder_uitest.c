@@ -920,12 +920,13 @@ static void shipped(void) {
 // every title, label, accel and code where it was.
 static void shipped_logview(void) {
     enum { SAVE = 1, EXIT, COPY, COPY_ALL, FIND, CLEAR, UNMUTE_ALL, FOLLOW, DETAILS, TIMELINE,
-           SHOW_ALL, SHOW_ERR, SHOW_WARN, NEXT_ERR, PREV_ERR, FIRST, LAST };
+           SHOW_ALL, SHOW_ERR, SHOW_WARN, NEXT_ERR, PREV_ERR, FIRST, LAST, MENU_MORE };
     static const struct uui_builder_name LV[] = {
         { "save", SAVE }, { "exit", EXIT }, { "copy", COPY }, { "copy_all", COPY_ALL }, { "find", FIND },
         { "clear", CLEAR }, { "unmute_all", UNMUTE_ALL }, { "follow", FOLLOW }, { "details", DETAILS },
         { "timeline", TIMELINE }, { "show_all", SHOW_ALL }, { "show_err", SHOW_ERR }, { "show_warn", SHOW_WARN },
         { "next_err", NEXT_ERR }, { "prev_err", PREV_ERR }, { "first", FIRST }, { "last", LAST },
+        { "menu_more", MENU_MORE },
     };
     static const struct uui_menu_item file[] = {
         UUI_MENU("Save shown lines as...", SAVE, "Ctrl+S"), UUI_MENU_SEP, UUI_MENU("Exit", EXIT, "Alt+F4"),
@@ -1017,7 +1018,7 @@ static void shipped_imgview(void) {
         { "open", 101 }, { "reload", 102 }, { "exit", 103 }, { "copy", 104 }, { "prev", 105 }, { "next", 106 },
         { "zoom_in", 107 }, { "zoom_out", 108 }, { "fit", 109 }, { "actual", 110 }, { "rot_l", 111 },
         { "rot_r", 112 }, { "props", 113 }, { "slideshow", 114 }, { "wallpaper_fill", 115 },
-        { "wallpaper_fit", 116 }, { "wallpaper_none", 117 },
+        { "wallpaper_fit", 116 }, { "wallpaper_none", 117 }, { "menu_more", 118 },
     };
     struct uui_builder *b = uui_builder_load("imgview", IV, (int)(sizeof IV / sizeof IV[0]));
     static const char *const W[][2] = {
