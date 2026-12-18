@@ -35,7 +35,8 @@
 #include "ui/uui_menubar.h"
 #include "ui/uui_builder.h"
 #include "ui/uui_toolbar.h"
-#include "ui/uui_onebar.h"
+#include "ui/uui_stdcmd.h"
+#include "ui/uui_edit.h"     // uui_edit_overrides
 #include "ui/uui_textbox.h"
 #include "ui/uui_tree.h"
 #include "ui/uui_table.h"
@@ -58,14 +59,14 @@
 #define ID_DIALOG  9
 
 enum {
-    CMD_REFRESH = 1, CMD_EXIT, CMD_EDIT, CMD_RESET, CMD_COPY_NAME, CMD_COPY_VALUE, CMD_FIND,
-    CMD_EXPAND, CMD_COLLAPSE, CMD_MENU,
+    CMD_REFRESH = 1, CMD_EDIT, CMD_RESET, CMD_COPY_NAME, CMD_COPY_VALUE, CMD_FIND,
+    CMD_EXPAND, CMD_COLLAPSE,
     CMD_BRANCH_TOGGLE, CMD_BRANCH_EXPAND_UNDER, CMD_BRANCH_COPY,
     DLG_SAVE, DLG_CANCEL,
 };
 
 static const struct uui_builder_name MENU_NAMES[] = {
-    { "refresh", CMD_REFRESH }, { "exit", CMD_EXIT }, { "edit", CMD_EDIT }, { "reset", CMD_RESET },
+    { "refresh", CMD_REFRESH }, { "edit", CMD_EDIT }, { "reset", CMD_RESET },
     { "copy_name", CMD_COPY_NAME }, { "copy_value", CMD_COPY_VALUE }, { "find", CMD_FIND },
     { "expand", CMD_EXPAND }, { "collapse", CMD_COLLAPSE },
 };
@@ -78,7 +79,7 @@ static const struct uui_toolbar_item TB_ITEMS[] = {
     { "tb-copy",   "Copy the name (Ctrl+C)",          CMD_COPY_NAME,  "Copy name",          0, "Ctrl+C", UTHEME_ACT_EDIT },
     // One bar: the menus fold behind it (ui/uui_onebar.h); Ctrl+M shows the
     // menu bar. The find field sits just before it (layout_all()).
-    { "tb-menu",   "Menu",                            CMD_MENU,       0,                    UUI_TB_END, 0, 0 },
+    { "tb-menu",   "Menu",                            UUI_CMD_MENU,   0,                    UUI_TB_END, 0, 0 },
 };
 #define TB_MENU 4
 
@@ -598,7 +599,7 @@ static struct uui_menu_item g_branch_menu[] = {
     UUI_MENU("Copy name", CMD_BRANCH_COPY, 0),
 };
 
-static void do_command(struct uapp *a, int code);
+static void on_command(struct uapp *a, int code);
 
 static unsigned menu_flags(void *w, int code) {
     (void)w;
@@ -613,7 +614,7 @@ static unsigned menu_flags(void *w, int code) {
 
 static int menu_run(void *w, int code) {
     (void)w;
-    if (g_app) do_command(g_app, code);
+    if (g_app) on_command(g_app, code);
     return 0;
 }
 
@@ -656,9 +657,7 @@ static void layout_all(int cw, int ch) {
     int pad = utheme_pad(), chh = ugfx_char_h();
     int per = ugfx_char_advance('n') > 0 ? ugfx_char_advance('n') : 8;
     uui_menubar_set_geometry(&g_menu, 0, 0, cw, mb);
-    uui_menubar_set_bounds(&g_menu, 0, 0, cw, ch);
     uui_toolbar_ops.set_geometry(&g_tb, 0, mb, cw, tb);
-    uui_toolbar_set_bounds(&g_tb, 0, 0, cw, ch);
     int fw = per * 30, fh;
     if (fw > cw / 3) fw = cw / 3;
     uui_textbox_natural_size(&g_find, 0, &fh);
@@ -720,13 +719,12 @@ static void set_all_open(int open) {
 
 static void on_toggle(void *ctx, int id, int expand);
 
-static void do_command(struct uapp *a, int code) {
-    if (uui_onebar_command(&g_menu, "confedit", code)) { uapp_redraw(a); return; }
-    if (code == CMD_MENU) { uui_onebar_open(&g_menu, &g_tb, CMD_MENU); uapp_redraw(a); return; }
+// Every command, by any route -- a menu row, a toolbar item, a right-click
+// menu, an accel= key.
+static void on_command(struct uapp *a, int code) {
     int k = sel_branch();
     switch (code) {
     case CMD_REFRESH:    reload(); snprintf(g_st_note, sizeof g_st_note, "Refreshed"); break;
-    case CMD_EXIT:       uapp_quit(a, 0); return;
     case CMD_EDIT:       edit(); break;
     case CMD_RESET:      reset(); break;
     case CMD_COPY_NAME:  copy(0); break;
@@ -774,18 +772,6 @@ static void on_toggle(void *ctx, int id, int expand) {
 
 static void on_widget(struct uapp *a, int id, int reason) {
     switch (id) {
-    case ID_MENU: {
-        int code = uui_menubar_take_code(&g_menu);
-        if (code > 0) do_command(a, code);
-        else uapp_redraw(a);
-        return;
-    }
-    case ID_TOOLBAR: {
-        int code = uui_toolbar_take_code(&g_tb);
-        if (code > 0) do_command(a, code);
-        else uapp_redraw(a);
-        return;
-    }
     case ID_DIALOG: {
         int code = uui_dialog_take_code(&g_dlg);
         if (code < 0) return;
@@ -813,16 +799,24 @@ static void on_widget(struct uapp *a, int id, int reason) {
 static void on_press(struct uapp *a, int x, int y, unsigned buttons) {
     if (uui_dialog_is_open(&g_dlg)) return;
     if (!(buttons & 0x1)) return;
-    if (uui_table_double_click(&g_table, x, y) >= 0) do_command(a, CMD_EDIT);
+    if (uui_table_double_click(&g_table, x, y) >= 0) on_command(a, CMD_EDIT);
+}
+
+static int find_focused(void) {
+    return g_focus.current >= 0 && g_focus.items[g_focus.current].widget == &g_find;
+}
+
+// Qt's ShortcutOverride (uapp_desc.wants_key): the edit dialog takes every
+// key, and the find field its editing keys and Enter, before confedit.ui's
+// accelerators (Edit value is Enter, Copy name Ctrl+C).
+static int wants_key(struct uapp *a, int key, unsigned mods) {
+    (void)a;
+    if (uui_dialog_is_open(&g_dlg)) return 1;
+    return find_focused() && (key == '\n' || key == '\r' || uui_edit_overrides(key, mods));
 }
 
 static void on_key(struct uapp *a, int key, unsigned mods) {
-    int code;
-    if (uui_menubar_key(&g_menu, key, &code)) {
-        if (code >= 0) do_command(a, code);
-        else uapp_redraw(a);
-        return;
-    }
+    (void)mods;
     if (uui_dialog_is_open(&g_dlg)) {
         uui_dialog_key(&g_dlg, key);
         int c = uui_dialog_take_code(&g_dlg);
@@ -830,24 +824,19 @@ static void on_key(struct uapp *a, int key, unsigned mods) {
         uapp_redraw(a);
         return;
     }
-    if (uui_onebar_key(&g_menu, "confedit", key, mods)) { uapp_redraw(a); return; }
     switch (key) {
-    case 0x06:   do_command(a, CMD_FIND); return;         // Ctrl+F
-    case 0x03:                                             // Ctrl+C: a field copies its own text
-        if (g_focus.current >= 0 && g_focus.items[g_focus.current].widget != &g_find)
-            do_command(a, CMD_COPY_NAME);
-        return;
-    case KEY_F5: do_command(a, CMD_REFRESH); return;
     case '\n': case '\r':
         // Enter in the find field goes to what it found, as about:config's does.
-        if (g_focus.current >= 0 && g_focus.items[g_focus.current].widget == &g_find) {
+        if (find_focused()) {
             for (int i = 0; i < g_focus.count; i++)
                 if (g_focus.items[i].widget == &g_table) uui_focus_set(&g_focus, i);
             uapp_redraw(a);
             return;
         }
-        do_command(a, CMD_EDIT);
+        // On a row the table took the key, so Edit value's accel never saw it.
+        if (!(item_flags(CMD_EDIT) & UUI_MI_DISABLED)) on_command(a, CMD_EDIT);
         return;
+    case 0x03: return;   // Ctrl+C in the find field, which the field copied
     case 0x1B:                                             // Esc empties the find
         if (g_m.find[0]) {
             uui_textbox_set_text(&g_find, "");
@@ -895,10 +884,7 @@ int main(void) {
     const struct uui_menu_item *bar_rows = uui_builder_menu(menus, "bar", &bar_count);
     if (uui_builder_error(menus)) return uui_builder_run_error(menus);
     uui_menubar_init(&g_menu, bar_rows, bar_count);
-    uui_onebar_load(&g_menu, "confedit");
-    g_menu.item_flags = item_flags;
     uui_toolbar_init(&g_tb, TB_ITEMS, (int)(sizeof TB_ITEMS / sizeof TB_ITEMS[0]));
-    g_tb.item_flags = item_flags;
     g_tb.why = why;
     g_tb.overflow = 1;
     uui_textbox_init(&g_find, "");
@@ -936,6 +922,9 @@ int main(void) {
         .on_draw      = on_draw,
         .on_widget    = on_widget,
         .on_press     = on_press,
+        .on_command   = on_command,
+        .item_flags   = item_flags,
+        .wants_key    = wants_key,
         .on_key       = on_key,
         .on_resize    = on_resize,
         .on_setting   = on_setting,

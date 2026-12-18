@@ -997,7 +997,7 @@ static void shipped_diskmark(void) {
         { "menu", 1 }, { "toolbar", 2 }, { "size", 3 }, { "location", 4 }, { "history", 5 }, { "dialog", 7 },
         { "run", 101 }, { "stop", 102 }, { "copy", 103 }, { "show_history", 104 }, { "exit", 105 },
         { "size_16m", 110 }, { "size_64m", 111 }, { "size_256m", 112 }, { "size_512m", 113 }, { "size_1g", 114 },
-        { "custom", 120 }, { "folder", 121 }, { "menu_more", 122 },
+        { "custom", 120 }, { "folder", 121 },
     };
     struct uui_builder *b = uui_builder_load("diskmark", DM, (int)(sizeof DM / sizeof DM[0]));
     static const char *const W[][2] = {
@@ -1012,7 +1012,7 @@ static void shipped_diskmark(void) {
     int n = 0;
     uui_builder_menu(b, "bar", &n);
     const char *e = uui_builder_error(b);
-    utest_checkf(b && !e && n == 3, "/usr/share/ui/diskmark.ui builds its window with every name, page and menu the "
+    utest_checkf(b && !e && n == 4, "/usr/share/ui/diskmark.ui builds its window with every name, page and menu the "
                  "program asks for (%s)", e ? e : "ok");
     uui_builder_free(b);
 }
@@ -1024,7 +1024,7 @@ static void shipped_imgview(void) {
         { "open", 101 }, { "reload", 102 }, { "exit", 103 }, { "copy", 104 }, { "prev", 105 }, { "next", 106 },
         { "zoom_in", 107 }, { "zoom_out", 108 }, { "fit", 109 }, { "actual", 110 }, { "rot_l", 111 },
         { "rot_r", 112 }, { "props", 113 }, { "slideshow", 114 }, { "wallpaper_fill", 115 },
-        { "wallpaper_fit", 116 }, { "wallpaper_none", 117 }, { "menu_more", 118 },
+        { "wallpaper_fit", 116 }, { "wallpaper_none", 117 },
     };
     struct uui_builder *b = uui_builder_load("imgview", IV, (int)(sizeof IV / sizeof IV[0]));
     static const char *const W[][2] = {
@@ -1036,7 +1036,7 @@ static void shipped_imgview(void) {
     int n = 0;
     uui_builder_menu(b, "bar", &n);
     const char *e = uui_builder_error(b);
-    utest_checkf(b && !e && n == 4 && panel && panel->ops == &uui_layout_ops,
+    utest_checkf(b && !e && n == 5 && panel && panel->ops == &uui_layout_ops,
                  "/usr/share/ui/imgview.ui builds its window with every name the program asks for, #panel a "
                  "container (%s)", e ? e : "ok");
     uui_builder_free(b);

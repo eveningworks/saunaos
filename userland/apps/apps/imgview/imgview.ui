@@ -24,7 +24,7 @@ window #main title="Image Viewer" app-id=imgview min=420x300 resizable {
             item "Slideshow" icon=tb-slideshow tip="Slideshow (F11)" command=slideshow role=create
             item icon=tb-info tip="Properties (I)" command=props role=nav end
             // One bar: the menus fold behind ≡ (ui/uui_onebar.h); Ctrl+M shows the menu bar.
-            item icon=tb-menu tip="Menu" command=menu_more
+            item icon=tb-menu tip="Menu" command=menu
         }
         row gap=none fill {
             // The picture, and the folder's thumbnails under it.
@@ -49,14 +49,14 @@ window #main title="Image Viewer" app-id=imgview min=420x300 resizable {
 
 menu #bar {
     menu "File" {
-        item "Open..." command=open accel="Ctrl+O"
+        item std=open
         separator
         item "Reload" command=reload accel="F5"
         separator
-        item "Exit" command=exit accel="Alt+F4"
+        item std=quit
     }
     menu "Edit" {
-        item "Copy" command=copy accel="Ctrl+C"
+        item std=copy
     }
     menu "View" {
         item "Previous" command=prev accel="Left"
@@ -78,5 +78,9 @@ menu #bar {
         item "Set as wallpaper (fit)" command=wallpaper_fit
         separator
         item "No wallpaper" command=wallpaper_none
+    }
+    menu "Help" {
+        item std=keys
+        item std=about
     }
 }

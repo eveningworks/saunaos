@@ -57,7 +57,7 @@
 #include "ui/uui_steplist.h"
 #include "ui/uui_textbox.h"
 #include "ui/uui_toolbar.h"
-#include "ui/uui_onebar.h"
+#include "ui/uui_stdcmd.h"
 #include "keyboard.h"
 
 #define MIB       UDISK_MIB
@@ -92,8 +92,8 @@ enum {
     ID_UNMOUNT,                           // the mounted partition's Note row
 };
 enum {
-    CMD_REFRESH = 1, CMD_NEW, CMD_FORMAT, CMD_CHECK, CMD_MOUNT, CMD_DELETE, CMD_EXIT, CMD_RESIZE,
-    CMD_UNDO, CMD_CLEAR, CMD_APPLY, CMD_MENU,
+    CMD_REFRESH = 1, CMD_NEW, CMD_FORMAT, CMD_CHECK, CMD_MOUNT, CMD_DELETE, CMD_RESIZE,
+    CMD_UNDO = UUI_CMD_UNDO, CMD_CLEAR = 20, CMD_APPLY, CMD_CREATE,
     // dialog answers
     ASK_CANCEL = 100, ASK_FORMAT_TFS3, ASK_FORMAT_FAT, ASK_REPAIR, ASK_OK,
     ASK_STOP, ASK_BUSY, ASK_RESIZE, ASK_APPLY,
@@ -289,7 +289,7 @@ static const char *refusal(int cmd) {
     struct udisk_part *p = cur_part();
     struct udiskop op;
     // Refresh too: reading a volume's usage waits behind the check's lock.
-    if (check_running() && cmd != CMD_EXIT) return job_wait_note();
+    if (check_running()) return job_wait_note();
     switch (cmd) {
     case CMD_UNDO: case CMD_CLEAR: case CMD_APPLY:
         return g_q.count ? 0 : "No changes are waiting";
@@ -341,7 +341,13 @@ static const char *refusal(int cmd) {
 static const char *why_greyed(int code) { return refusal(code); }
 
 static unsigned item_flags(int code) {
-    if (code == CMD_EXIT || code == CMD_MENU || (code == CMD_REFRESH && !check_running())) return 0;
+    if (code == CMD_REFRESH && !check_running()) return 0;
+    // The toolkit's Exit, About and shortcut list, the ≡ and a menu's own
+    // title (code 0), which a running check (refusal()'s first answer)
+    // must not grey.
+    if (code == 0 || code == UUI_CMD_MENU || code == UUI_CMD_QUIT || code == UUI_CMD_ABOUT ||
+        code == UUI_CMD_KEYS)
+        return 0;
     return refusal(code) ? UUI_MI_DISABLED : 0;
 }
 
@@ -1066,14 +1072,18 @@ static void rz_commit(void) {
     queue(&op);
 }
 
+// Every command, by any route -- a menu row, a toolbar item, a button, an
+// accel= key. A refused one is greyed, so only a button brings one here.
 static void command(struct uapp *a, int cmd) {
     struct udisk *d = cur_disk();
     struct udisk_part *p = cur_part();
     char size[24], title[32];
-    if (uui_onebar_command(&g_menu, "disks", cmd)) return;
-    if (cmd == CMD_MENU) { uui_onebar_open(&g_menu, &g_tb, CMD_MENU); return; }
+    if (cmd == CMD_CREATE) {
+        if (!refusal(CMD_NEW)) { do_create(); build_map(); }
+        return;
+    }
     const char *why = refusal(cmd);
-    if (why && cmd != CMD_EXIT && (cmd != CMD_REFRESH || check_running())) { say("%s%s", why, ""); return; }
+    if (why && (cmd != CMD_REFRESH || check_running())) { say("%s%s", why, ""); return; }
     static struct uui_dialog_button btns[3];
     switch (cmd) {
     case CMD_REFRESH: scan(); build_map(); say("Refreshed%s%s", "", ""); break;
@@ -1116,7 +1126,6 @@ static void command(struct uapp *a, int cmd) {
         say("Removed every pending change%s%s", "", "");
         break;
     case CMD_APPLY: confirm_apply(a); break;
-    case CMD_EXIT: uapp_quit(a, 0); break;
     default: break;
     }
     build_map();   // the queue may have changed: the map shows its end state
@@ -1329,7 +1338,7 @@ static void draw_details(struct ugfx_surface *s, int cw) {
 
 // The menus are disks.ui's; each command= word is one of these.
 static const struct uui_builder_name MENU_NAMES[] = {
-    { "refresh", CMD_REFRESH }, { "exit", CMD_EXIT }, { "undo", CMD_UNDO }, { "clear", CMD_CLEAR },
+    { "refresh", CMD_REFRESH }, { "clear", CMD_CLEAR },
     { "apply", CMD_APPLY }, { "new", CMD_NEW }, { "format", CMD_FORMAT }, { "check", CMD_CHECK },
     { "mount", CMD_MOUNT }, { "resize", CMD_RESIZE }, { "delete", CMD_DELETE },
 };
@@ -1344,10 +1353,10 @@ static struct uui_toolbar_item tb_items[] = {   // not const: Mount's label foll
     { "tb-fit",     "Grow or shrink the partition", CMD_RESIZE, "Resize...",     0, 0,     UTHEME_ACT_EDIT },
     { "tb-delete",  "Delete the partition (Del)",  CMD_DELETE,  0,               0, "Del", UTHEME_ACT_DANGER },
     UUI_TOOLBAR_SEP,
-    { "tb-undo",    "Undo the last change (Ctrl+Z)", CMD_UNDO,  "Undo",          0, "Ctrl+Z", UTHEME_ACT_NAV },
+    { "tb-undo",    "Undo the last change (Ctrl+Z)", UUI_CMD_UNDO,  "Undo",          0, "Ctrl+Z", UTHEME_ACT_NAV },
     { "tb-save",    "Apply the pending changes",   CMD_APPLY,   "Apply",         0, 0,     UTHEME_ACT_CREATE },
     // One bar: the menus fold behind it (ui/uui_onebar.h); Ctrl+M shows the menu bar.
-    { "tb-menu",    "Menu",                        CMD_MENU,    0,               UUI_TB_END, 0, 0 },
+    { "tb-menu",    "Menu",                        UUI_CMD_MENU, 0,               UUI_TB_END, 0, 0 },
 };
 #define TB_MOUNT 5
 #define TB_APPLY 10
@@ -1379,7 +1388,6 @@ static void layout(int cw, int ch) {
     int pad = ugfx_char_w(), lh = ugfx_char_h(), bh = lh + pad;
     int mh = uui_menubar_height(&g_menu);
     uui_menubar_set_geometry(&g_menu, 0, 0, cw, mh);
-    uui_menubar_set_bounds(&g_menu, 0, 0, cw, ch);
     int th = uui_toolbar_height(&g_tb);
     uui_toolbar_ops.set_geometry(&g_tb, 0, mh, cw, th);
     int sbh = uui_statusbar_height(&g_sb);
@@ -1523,8 +1531,6 @@ static void selection_changed(void) {
 static void on_widget(struct uapp *a, int id, int reason) {
     int code;
     switch (id) {
-    case ID_MENU:    if ((code = uui_menubar_take_code(&g_menu)) > 0) command(a, code); break;
-    case ID_TOOLBAR: if ((code = uui_toolbar_take_code(&g_tb)) > 0) command(a, code); break;
     case ID_DRIVES:  if (g_drives.selected >= 0) select_drive(g_drives.selected); break;
     case ID_MAP:     selection_changed(); break;
     case ID_PENDING: {
@@ -1555,28 +1561,21 @@ static void on_widget(struct uapp *a, int id, int reason) {
     uapp_redraw(a);
 }
 
-static void on_action(struct uapp *a, int code) {
-    if (code == ID_CREATE && !refusal(CMD_NEW)) { do_create(); build_map(); }
-    if (code == ID_CLEAR) command(a, CMD_CLEAR);
-    if (code == ID_UNMOUNT) command(a, CMD_MOUNT);   // only shown for a mounted one: Mount unmounts it
+static void on_command(struct uapp *a, int code) {
+    command(a, code);
     uapp_redraw(a);
 }
 
+// DELETE SAYS WHY IT CANNOT, rather than doing nothing: a greyed command's
+// accel is swallowed by uapp, so the refused Delete is claimed here first.
+static int wants_key(struct uapp *a, int key, unsigned mods) {
+    (void)a;
+    return key == KEY_DELETE && !(mods & (KEY_MOD_SHIFT | KEY_MOD_CTRL | KEY_MOD_ALT)) && refusal(CMD_DELETE);
+}
+
+// A key the focused widget used or nothing named: disks.ui's accels are uapp's.
 static void on_key(struct uapp *a, int key, unsigned mods) {
-    int code;
-    if (uui_menubar_key(&g_menu, key, &code)) {
-        if (code > 0) command(a, code);
-        uapp_redraw(a);
-        return;
-    }
-    if (uui_onebar_key(&g_menu, "disks", key, mods)) { uapp_redraw(a); return; }
-    switch (key) {
-    case KEY_F5:          command(a, CMD_REFRESH); break;
-    case 0x0E:            command(a, CMD_NEW); break;    // Ctrl+N
-    case 0x1A:            command(a, CMD_UNDO); break;   // Ctrl+Z
-    case KEY_DELETE:      command(a, CMD_DELETE); break;
-    default: break;
-    }
+    if (wants_key(a, key, mods)) command(a, CMD_DELETE);
     uapp_redraw(a);
 }
 
@@ -1609,7 +1608,7 @@ static int on_tick(struct uapp *a) {
         else do_check(a, 0);
         uapp_redraw(a);
     }
-    int r = uui_toolbar_tick(&g_tb) | check_tick(a);
+    int r = check_tick(a);
     if (r) uapp_redraw(a);
     return r;
 }
@@ -1654,10 +1653,7 @@ int main(int argc, char **argv) {
     const struct uui_menu_item *bar_rows = uui_builder_menu(menus, "bar", &bar_count);
     if (uui_builder_error(menus)) return uui_builder_run_error(menus);
     uui_menubar_init(&g_menu, bar_rows, bar_count);
-    uui_onebar_load(&g_menu, "disks");
-    g_menu.item_flags = item_flags;
     uui_toolbar_init(&g_tb, tb_items, (int)(sizeof tb_items / sizeof tb_items[0]));
-    g_tb.item_flags = item_flags;
     g_tb.why = why_greyed;
     g_tb.overflow = 1;    // a narrow window folds the right-hand buttons into a menu
     uui_grid_init(&g_drives, ugfx_char_w() * 16, ugfx_char_h() * 3);
@@ -1668,13 +1664,13 @@ int main(int argc, char **argv) {
     uui_textbox_init(&g_name, "");
     g_name.placeholder = "Name (optional)";
     uui_segmented_init(&g_fs, FS_CHOICES, 3, 0);
-    uui_button_init(&g_create, 0, 0, 0, 0, "Create", UUI_ROLE(accent), UUI_ROLE(accent_text), ID_CREATE);
+    uui_button_init(&g_create, 0, 0, 0, 0, "Create", UUI_ROLE(accent), UUI_ROLE(accent_text), CMD_CREATE);
     uui_dialog_init(&g_ask);
     uui_stages_init(&g_stages);
     uui_steplist_init(&g_pending, UUI_STEPLIST_REMOVE);
     uui_steplist_init(&g_run, UUI_STEPLIST_STATE);
-    uui_button_init(&g_clear, 0, 0, 0, 0, "Clear all", UUI_ROLE(control_bg), UUI_ROLE(text), ID_CLEAR);
-    uui_button_init(&g_unmount, 0, 0, 0, 0, "Unmount", UUI_ROLE(control_bg), UUI_ROLE(text), ID_UNMOUNT);
+    uui_button_init(&g_clear, 0, 0, 0, 0, "Clear all", UUI_ROLE(control_bg), UUI_ROLE(text), CMD_CLEAR);
+    uui_button_init(&g_unmount, 0, 0, 0, 0, "Unmount", UUI_ROLE(control_bg), UUI_ROLE(text), CMD_MOUNT);   // shown for a mounted one: Mount unmounts
     uui_statusbar_init(&g_sb);
     g_sb.count = 4;
     g_sb.panes[0].text = g_note;     g_sb.panes[0].chars = 0;
@@ -1707,7 +1703,9 @@ int main(int argc, char **argv) {
         .on_user      = on_user,
         .on_draw      = on_draw,
         .on_widget    = on_widget,
-        .on_action    = on_action,
+        .on_command   = on_command,
+        .item_flags   = item_flags,
+        .wants_key    = wants_key,
         .on_key       = on_key,
     };
     return uapp_run(&desc);

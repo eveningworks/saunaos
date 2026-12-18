@@ -56,7 +56,8 @@ enum {
     ID_SHOW_GPL, ID_DISCARD, ID_APPLY, ID_STATUS, ID_DIALOG, ID_RUN,
 };
 enum {
-    CMD_CHECK = 1, CMD_APPLY, CMD_DISCARD, CMD_EXIT, CMD_CARDS, CMD_LIST, CMD_GPL, CMD_ABOUT,
+    // A button's code is one of these too: on_command hears both.
+    CMD_CHECK = 1, CMD_APPLY, CMD_DISCARD, CMD_CARDS, CMD_LIST, CMD_GPL, CMD_SHOW_GPL, CMD_DETAIL,
     ASK_CANCEL = 100, ASK_APPLY, ASK_CLOSE,
 };
 enum { P_NONE = 0, P_REMOVE, P_ADD };
@@ -806,31 +807,23 @@ static void set_gpl(int on) {
     rebuild();
 }
 
-static void about(struct uapp *a) {
-    snprintf(g_ask_line[0], sizeof g_ask_line[0], "%s", "Adds and removes the system's optional parts. A removed one "
-             "stays removed through every update, and comes back at this machine's own build.");
-    snprintf(g_ask_line[1], sizeof g_ask_line[1], "%s", "The command line is `component` (doc component).");
-    g_ask_rows[0] = g_ask_line[0];
-    g_ask_rows[1] = g_ask_line[1];
-    static struct uui_dialog_button ok[1];
-    ok[0] = (struct uui_dialog_button){ "Close", ASK_CLOSE, 0 };
-    uui_dialog_set_body(&g_ask, 0, 0, 0);
-    uui_dialog_set_bounds(&g_ask, 0, 0, uapp_width(a), uapp_height(a));
-    uui_dialog_open(&g_ask, "Software", g_ask_rows, 2, ok, 1, 0, ASK_CLOSE);
-}
-
-static void command(struct uapp *a, int code) {
+// Every command, by any route -- a menu row, a button, an accel= key -- and
+// the Updates page's buttons, whose codes start at UPD_PAGE_BASE.
+static void on_command(struct uapp *a, int code) {
+    g_app = a;
+    if (upd_page_action(a, code)) { uapp_redraw(a); return; }
     switch (code) {
     case CMD_CHECK:   if (g_cat == CAT_UPDATES) upd_page_check(a); else do_check(); break;
     case CMD_APPLY:   confirm_apply(a); break;
     case CMD_DISCARD: if (!g_job.running) { discard(); rebuild(); } break;
-    case CMD_EXIT:    uapp_quit(a, 0); break;
     case CMD_CARDS:   set_view(UUI_APPCARD_CARDS); break;
     case CMD_LIST:    set_view(UUI_APPCARD_ROWS); break;
     case CMD_GPL:     set_gpl(!g_show_gpl); break;
-    case CMD_ABOUT:   about(a); break;
+    case CMD_SHOW_GPL: set_gpl(1); break;
+    case CMD_DETAIL: { int i = sel_comp(); if (i >= 0 && !g_job.running) { toggle(i); rebuild(); } break; }
     default: break;
     }
+    uapp_redraw(a);
 }
 
 static unsigned item_flags(int code) {
@@ -845,8 +838,8 @@ static unsigned item_flags(int code) {
 }
 
 static const struct uui_builder_name MENU_NAMES[] = {
-    { "check", CMD_CHECK }, { "apply", CMD_APPLY }, { "discard", CMD_DISCARD }, { "exit", CMD_EXIT },
-    { "cards", CMD_CARDS }, { "list", CMD_LIST }, { "gpl", CMD_GPL }, { "about", CMD_ABOUT },
+    { "check", CMD_CHECK }, { "apply", CMD_APPLY }, { "discard", CMD_DISCARD },
+    { "cards", CMD_CARDS }, { "list", CMD_LIST }, { "gpl", CMD_GPL },
 };
 
 // ---- layout and drawing --------------------------------------------------------------
@@ -855,7 +848,6 @@ static void layout(int cw, int ch) {
     int pad = ugfx_char_w(), lh = ugfx_char_h(), bh = lh + pad;
     int mh = uui_menubar_height(&g_menu);
     uui_menubar_set_geometry(&g_menu, 0, 0, cw, mh);
-    uui_menubar_set_bounds(&g_menu, 0, 0, cw, ch);
     // The command row: search, then the switch and Check server at the right.
     int rowh = bh + pad, ry = mh + (rowh - bh) / 2;
     uui_textbox_set_geometry(&g_search, pad, ry, pad * 36 < cw / 3 ? pad * 36 : cw / 3, bh);
@@ -1025,7 +1017,6 @@ static void on_widget(struct uapp *a, int id, int reason) {
     if (upd_page_widget(a, id, reason)) { build_cats(); return; }
     int code;
     switch (id) {
-    case ID_MENU: if ((code = uui_menubar_take_code(&g_menu)) > 0) command(a, code); break;
     case ID_GPL:  set_gpl(g_gpl.on); break;
     case ID_CATS: {
         int c = uui_tree_selected_id(&g_cats);
@@ -1055,38 +1046,20 @@ static void on_widget(struct uapp *a, int id, int reason) {
     uapp_redraw(a);
 }
 
-static void on_action(struct uapp *a, int code) {
-    g_app = a;
-    if (upd_page_action(a, code)) { uapp_redraw(a); return; }
-    switch (code) {
-    case ID_CHECK:      command(a, CMD_CHECK); break;
-    case ID_SHOW_GPL:   set_gpl(1); break;
-    case ID_DISCARD:    command(a, CMD_DISCARD); break;
-    case ID_APPLY:      confirm_apply(a); break;
-    case ID_DETAIL_BTN: { int i = sel_comp(); if (i >= 0 && !g_job.running) { toggle(i); rebuild(); } break; }
-    default: break;
-    }
-    uapp_redraw(a);
+// A DIALOG IS MODAL: F5 or Ctrl+S behind it would start a check or an apply
+// under the question -- so while one is up every key goes to on_key, and
+// software.ui's accelerators hear none (an Updates dialog takes its own).
+static int wants_key(struct uapp *a, int key, unsigned mods) {
+    (void)a; (void)key; (void)mods;
+    return uui_dialog_is_open(&g_ask) || uui_dialog_is_open(&upd_dialog);
 }
 
 static void on_key(struct uapp *a, int key, unsigned mods) {
-    int code;
-    // A dialog is modal: F5 or Ctrl+S behind it would start a check or an
-    // apply under the question (an Updates dialog takes its own keys here).
     if (uui_dialog_is_open(&g_ask) || uui_dialog_is_open(&upd_dialog)) {
         if (upd_page_key(a, key, mods)) uapp_redraw(a);
         return;
     }
-    if (uui_menubar_key(&g_menu, key, &code)) {
-        if (code > 0) command(a, code);
-        uapp_redraw(a);
-        return;
-    }
     if (upd_page_key(a, key, mods)) { uapp_redraw(a); return; }
-    if (key == KEY_F5) command(a, CMD_CHECK);
-    else if ((mods & KEY_MOD_CTRL) && key == '1') command(a, CMD_CARDS);
-    else if ((mods & KEY_MOD_CTRL) && key == '2') command(a, CMD_LIST);
-    else if (key == 0x13) command(a, CMD_APPLY);    // Ctrl+S
     // A key the search took: the cards follow it.
     if (g_focus.current == 0) { build_cards(); build_props(); }
     uapp_redraw(a);
@@ -1175,20 +1148,19 @@ int main(int argc, char **argv) {
     const struct uui_menu_item *bar_rows = uui_builder_menu(menus, "bar", &bar_count);
     if (uui_builder_error(menus)) return uui_builder_run_error(menus);
     uui_menubar_init(&g_menu, bar_rows, bar_count);
-    g_menu.item_flags = item_flags;
     g_app = 0;
     uui_textbox_init(&g_search, "");
     g_search.placeholder = "Search apps";
     uui_switch_init(&g_gpl, 1);
     g_gpl.on_text = g_gpl.off_text = "Show GPL-licensed apps";
-    uui_button_init(&g_check, 0, 0, 0, 0, "Check server", UUI_COLOR_UNSET, UUI_ROLE(text), ID_CHECK);
+    uui_button_init(&g_check, 0, 0, 0, 0, "Check server", UUI_COLOR_UNSET, UUI_ROLE(text), CMD_CHECK);
     g_check.outlined = 1;
-    uui_button_init(&g_show, 0, 0, 0, 0, "Show them", UUI_COLOR_UNSET, UUI_ROLE(text), ID_SHOW_GPL);
+    uui_button_init(&g_show, 0, 0, 0, 0, "Show them", UUI_COLOR_UNSET, UUI_ROLE(text), CMD_SHOW_GPL);
     g_show.outlined = 1;
-    uui_button_init(&g_discard, 0, 0, 0, 0, "Discard", UUI_COLOR_UNSET, UUI_ROLE(text), ID_DISCARD);
+    uui_button_init(&g_discard, 0, 0, 0, 0, "Discard", UUI_COLOR_UNSET, UUI_ROLE(text), CMD_DISCARD);
     g_discard.outlined = 1;
-    uui_button_init(&g_apply, 0, 0, 0, 0, "Apply changes", UUI_ROLE(accent), UUI_ROLE(accent_text), ID_APPLY);
-    uui_button_init(&g_detail_btn, 0, 0, 0, 0, "Remove", UUI_COLOR_UNSET, UUI_ROLE(text), ID_DETAIL_BTN);
+    uui_button_init(&g_apply, 0, 0, 0, 0, "Apply changes", UUI_ROLE(accent), UUI_ROLE(accent_text), CMD_APPLY);
+    uui_button_init(&g_detail_btn, 0, 0, 0, 0, "Remove", UUI_COLOR_UNSET, UUI_ROLE(text), CMD_DETAIL);
     g_detail_btn.outlined = 1;
     uui_tree_init(&g_cats, 0, 0, 0, 0, 0, 0);
     g_cats.sel_style = UUI_SEL_ROUNDED;
@@ -1231,8 +1203,13 @@ int main(int argc, char **argv) {
         .on_user      = on_user,
         .on_draw      = on_draw,
         .on_widget    = on_widget,
-        .on_action    = on_action,
+        .on_command   = on_command,
+        .item_flags   = item_flags,
+        .wants_key    = wants_key,
         .on_key       = on_key,
+        // The About window's line: Start's Comment= says only what it is for.
+        .about        = "Adds and removes the system's optional parts. A removed one stays removed through "
+                        "every update, and comes back at this machine's own build.",
     };
     return uapp_run(&desc);
 }

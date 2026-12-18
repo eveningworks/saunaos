@@ -9,15 +9,15 @@ menu #bar {
     menu "File" {
         item "Capture events" command=capture accel="Ctrl+E"
         separator
-        item "Options..." command=options
+        item std=options
         separator
-        item "Exit" command=exit accel="Alt+F4"
+        item std=quit
     }
     menu "Edit" {
-        item "Copy" command=copy accel="Ctrl+C"
+        item std=copy
         item "Copy shown events" command=copy_all
         separator
-        item "Find..." command=find accel="Ctrl+F"
+        item std=find
         item "Find next" command=find_next accel="F3"
         item "Find previous" command=find_prev accel="Shift+F3"
         separator
@@ -33,6 +33,10 @@ menu #bar {
     menu "View" {
         item "Autoscroll" command=autoscroll
         item "Properties" command=properties
+    }
+    menu "Help" {
+        item std=keys
+        item std=about
     }
 }
 

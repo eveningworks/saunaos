@@ -25,6 +25,8 @@
 #include "ui/uui_builder.h"
 #include "ui/uui_menubar.h"
 #include "ui/uui_toolbar.h"
+#include "ui/uui_stdcmd.h"
+#include "ui/uui_edit.h"      // uui_edit_overrides
 #include "ui/uui_chips.h"
 #include "ui/uui_filterbar.h"
 #include "ui/uui_findbar.h"
@@ -51,15 +53,16 @@
 enum { ID_MENU = 1, ID_TOOLBAR, ID_CHIPS, ID_FILTERS, ID_FIND, ID_TABLE, ID_PROPS, ID_STATUS };
 
 enum {
-    CMD_CAPTURE = 1, CMD_OPTIONS, CMD_EXIT, CMD_COPY, CMD_COPY_ALL, CMD_FIND, CMD_FIND_NEXT,
+    CMD_CAPTURE = 1, CMD_COPY_ALL, CMD_FIND_NEXT,
     CMD_FIND_PREV, CMD_CLEAR, CMD_ADD_FILTER, CMD_INCLUDE_PROC, CMD_EXCLUDE_PROC, CMD_CLEAR_FILTERS,
     CMD_AUTOSCROLL, CMD_PROPS,
     CMD_INCLUDE, CMD_EXCLUDE, CMD_COPY_CELL,   // the row menu's, about the cell under it
 };
+// procmon.ui's std= rows.
+enum { CMD_OPTIONS = UUI_CMD_OPTIONS, CMD_COPY = UUI_CMD_COPY, CMD_FIND = UUI_CMD_FIND };
 
 static const struct uui_builder_name NAMES[] = {
-    { "capture", CMD_CAPTURE }, { "options", CMD_OPTIONS }, { "exit", CMD_EXIT },
-    { "copy", CMD_COPY }, { "copy_all", CMD_COPY_ALL }, { "find", CMD_FIND },
+    { "capture", CMD_CAPTURE }, { "copy_all", CMD_COPY_ALL },
     { "find_next", CMD_FIND_NEXT }, { "find_prev", CMD_FIND_PREV }, { "clear", CMD_CLEAR },
     { "add_filter", CMD_ADD_FILTER }, { "include_process", CMD_INCLUDE_PROC },
     { "exclude_process", CMD_EXCLUDE_PROC }, { "clear_filters", CMD_CLEAR_FILTERS },
@@ -292,12 +295,12 @@ static void menu_labels(void) {
 }
 
 static unsigned item_flags(int code);
-static void do_command(struct uapp *a, int code);
+static void on_command(struct uapp *a, int code);
 
 static unsigned row_menu_flags(void *w, int code) { (void)w; return item_flags(code); }
 static int row_menu_run(void *w, int code) {
     (void)w;
-    if (g_app) do_command(g_app, code);
+    if (g_app) on_command(g_app, code);
     return 0;
 }
 
@@ -491,13 +494,14 @@ static void options_done(const struct pm_conf *next) {
     if (g_app) uapp_redraw(g_app);
 }
 
-static void do_command(struct uapp *a, int code) {
+// Every command, by any route -- a menu row, a toolbar item, the row menu,
+// an accel= key.
+static void on_command(struct uapp *a, int code) {
     char name[96];
     const struct pmon_rec *r = sel_rec();
     switch (code) {
     case CMD_CAPTURE:       set_capture(!g_capturing); break;
     case CMD_OPTIONS:       pm_conf_open(a, &g_conf, options_done); break;
-    case CMD_EXIT:          uapp_quit(a, 0); return;
     case CMD_COPY:          copy_selected(); break;
     case CMD_COPY_ALL:      copy_all(); break;
     case CMD_FIND:          open_find(); break;
@@ -536,9 +540,7 @@ static void layout_all(int cw, int ch) {
     int pad = utheme_pad();
     int per = ugfx_char_advance('n') > 0 ? ugfx_char_advance('n') : 8;
     uui_menubar_set_geometry(&g_menu, 0, 0, cw, mb);
-    uui_menubar_set_bounds(&g_menu, 0, 0, cw, ch);
     uui_toolbar_ops.set_geometry(&g_tb, 0, mb, cw, tb);
-    uui_toolbar_set_bounds(&g_tb, 0, 0, cw, ch);
 
     // THE BAND: the chips, then the filter pills beside them while they
     // have a third of the width, else under them -- each as tall as it
@@ -635,25 +637,13 @@ static int drain(void) {
 
 static int on_tick(struct uapp *a) {
     (void)a;
-    int redraw = uui_toolbar_tick(&g_tb);
-    if (g_capturing && drain()) redraw = 1;
-    return redraw;
+    return g_capturing && drain();
 }
 
 // --- input ----------------------------------------------------------------------------------
 
 static void on_widget(struct uapp *a, int id, int reason) {
     switch (id) {
-    case ID_MENU: {
-        int code = uui_menubar_take_code(&g_menu);
-        if (code > 0) do_command(a, code);
-        break;
-    }
-    case ID_TOOLBAR: {
-        int code = uui_toolbar_take_code(&g_tb);
-        if (code > 0) do_command(a, code);
-        break;
-    }
     case ID_CHIPS:
         if (g_chips.selected >= 0 && g_chips.selected < CHIPS && CHIP_CLASS[g_chips.selected] != g_pm_class) {
             g_pm_class = CHIP_CLASS[g_chips.selected];
@@ -700,7 +690,7 @@ static void on_press(struct uapp *a, int x, int y, unsigned buttons) {
     if (g_find_open && !uui_hit(g_find.x, g_find.y, g_find.w, g_find.h, x, y))
         uui_textbox_set_active(&g_find.field, 0);
     if (!(buttons & 0x1)) return;
-    if (uui_table_double_click(&g_table, x, y) >= 0 && !g_show_props) do_command(a, CMD_PROPS);
+    if (uui_table_double_click(&g_table, x, y) >= 0 && !g_show_props) on_command(a, CMD_PROPS);
 }
 
 static void on_motion(struct uapp *a, int x, int y, unsigned buttons) {
@@ -708,33 +698,21 @@ static void on_motion(struct uapp *a, int x, int y, unsigned buttons) {
     g_ptr_x = x;
 }
 
-// The keys are a table of the commands the menus run. A Ctrl+letter is its
-// control code with KEY_MOD_CTRL (Ctrl+E is 0x05), so `mods` match exactly.
-#define K KEY_MOD_CTRL
-static const struct { int key; unsigned mods; int cmd; } KEYS[] = {
-    { 0x05, K, CMD_CAPTURE }, { 0x03, K, CMD_COPY }, { 0x06, K, CMD_FIND },
-    { KEY_F3, 0, CMD_FIND_NEXT }, { KEY_F3, KEY_MOD_SHIFT, CMD_FIND_PREV },
-};
-#undef K
+// Qt's ShortcutOverride (uapp_desc.wants_key): the find field, which uapp
+// does not see as a focused widget, keeps its own Ctrl+C and Ctrl+V over
+// procmon.ui's accelerators.
+static int wants_key(struct uapp *a, int key, unsigned mods) {
+    (void)a;
+    return find_has_keys() && uui_edit_overrides(key, mods);
+}
 
 static void on_key(struct uapp *a, int key, unsigned mods) {
-    int code;
-    if (uui_menubar_key(&g_menu, key, &code)) {
-        if (code > 0) do_command(a, code);
-        uapp_redraw(a);
-        return;
-    }
-    // The find field has the keys while it is active -- its own Ctrl+C and
-    // Ctrl+V among them -- all but Find next and previous.
+    // The find field has the keys while it is active -- all but F3 and
+    // Shift+F3, Find next and previous, which are accels.
     if (find_has_keys() && key != KEY_F3 && uui_findbar_key(&g_find, key, mods)) {
         on_widget(a, ID_FIND, UUI_REASON_KEY);
         return;
     }
-    for (unsigned k = 0; k < sizeof KEYS / sizeof KEYS[0]; k++)
-        if (KEYS[k].key == key && KEYS[k].mods == (mods & (KEY_MOD_SHIFT | KEY_MOD_CTRL))) {
-            do_command(a, KEYS[k].cmd);
-            return;
-        }
     // Tab from the find field moved into the ring: the field lets go.
     if (g_focus.current >= 0) uui_textbox_set_active(&g_find.field, 0);
     // The focus ring moved the table's selection; the pane follows it.
@@ -786,9 +764,7 @@ int main(int argc, char **argv) {
     pm_view_init();
 
     uui_menubar_init(&g_menu, bar, bar_count);
-    g_menu.item_flags = item_flags;
     uui_toolbar_init(&g_tb, TB_ITEMS, (int)(sizeof TB_ITEMS / sizeof TB_ITEMS[0]));
-    g_tb.item_flags = item_flags;
     g_tb.why = why;
     g_tb.overflow = 1;
     uui_chips_init(&g_chips, CHIP_LABELS, g_chip_counts, CHIPS, 0);
@@ -825,6 +801,9 @@ int main(int argc, char **argv) {
         .on_widget    = on_widget,
         .on_press     = on_press,
         .on_motion    = on_motion,
+        .on_command   = on_command,
+        .item_flags   = item_flags,
+        .wants_key    = wants_key,
         .on_key       = on_key,
         .on_tick      = on_tick,
         .on_close     = on_close,

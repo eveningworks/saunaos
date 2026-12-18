@@ -7,7 +7,7 @@ menu #bar {
     menu "File" {
         item "Refresh" command=refresh accel="F5"
         separator
-        item "Exit" command=exit accel="Alt+F4"
+        item std=quit
     }
     menu "Edit" {
         item "Edit value..." command=edit accel="Enter"
@@ -21,5 +21,9 @@ menu #bar {
     menu "View" {
         item "Expand all" command=expand
         item "Collapse all" command=collapse
+    }
+    menu "Help" {
+        item std=keys
+        item std=about
     }
 }

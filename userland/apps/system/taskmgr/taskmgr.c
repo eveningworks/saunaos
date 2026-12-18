@@ -335,10 +335,10 @@ static struct uui_sidebar g_rail;
 // The menu bar, taskmgr.ui's: File, and View with Refresh now and
 // Update speed -- Windows 10's Task Manager's View menu.
 static struct uui_menubar g_menu;
-enum { CMD_EXIT = 1, CMD_REFRESH, CMD_SPEED,      // CMD_SPEED + TM_SPEED_*
+enum { CMD_REFRESH = 1, CMD_SPEED,                // CMD_SPEED + TM_SPEED_*
        CMD_SHOW = CMD_SPEED + TM_SPEEDS };            // CMD_SHOW + TM_SHOW_*
 static const struct uui_builder_name MENU_NAMES[] = {
-    { "exit", CMD_EXIT }, { "refresh", CMD_REFRESH },
+    { "refresh", CMD_REFRESH },
     { "speed_high", CMD_SPEED + TM_SPEED_HIGH }, { "speed_normal", CMD_SPEED + TM_SPEED_NORMAL },
     { "speed_low", CMD_SPEED + TM_SPEED_LOW }, { "speed_paused", CMD_SPEED + TM_SPEED_PAUSED },
     { "show_all", CMD_SHOW + TM_SHOW_ALL }, { "show_mine", CMD_SHOW + TM_SHOW_MINE },
@@ -479,11 +479,17 @@ static unsigned menu_flags(int code) {
         return code - CMD_SPEED == g_speed ? UUI_MI_CHECKED : 0;
     if (code >= CMD_SHOW && code < CMD_SHOW + TM_SHOWS)
         return code - CMD_SHOW == tm_procs_show() ? UUI_MI_CHECKED : 0;
-    return 0;   // Exit and Refresh now always act (Refresh now samples even Paused)
+    return 0;   // Refresh now always acts, even Paused
 }
 
-static void command(struct uapp *a, int code) {
-    if (code == CMD_EXIT) { uapp_quit(a, 0); return; }
+// Every command, by any route: a menu row, an accel= key, or a page's
+// button -- whose codes are its TM_ID_* range, past the menu's.
+static void on_command(struct uapp *a, int code) {
+    const struct tm_page *p = &g_pages[g_page];
+    if (code >= TM_ID_PROCS) {
+        if (p->action && p->action(a, code)) uapp_redraw(a);
+        return;
+    }
     if (code == CMD_REFRESH) { refresh_now(a); return; }
     if (code >= CMD_SPEED && code < CMD_SPEED + TM_SPEEDS) set_speed(a, code - CMD_SPEED, 1);
     if (code >= CMD_SHOW && code < CMD_SHOW + TM_SHOWS) {
@@ -518,12 +524,6 @@ void tm_show_page(struct uapp *a, int index) {
 }
 
 static void on_widget(struct uapp *a, int id, int reason) {
-    if (id == TM_ID_MENU) {
-        int code = uui_menubar_take_code(&g_menu);   // parked in the widget
-        if (code > 0) command(a, code);
-        uapp_redraw(a);
-        return;
-    }
     if (id == TM_ID_RAIL) {
         int want = uui_sidebar_selected_id(&g_rail);
         if (want != g_page) select_page(a, want);
@@ -534,19 +534,8 @@ static void on_widget(struct uapp *a, int id, int reason) {
     if (p->widget && p->widget(a, id, reason)) uapp_redraw(a);
 }
 
-static void on_action(struct uapp *a, int code) {
-    const struct tm_page *p = &g_pages[g_page];
-    if (p->action && p->action(a, code)) uapp_redraw(a);
-}
-
+// taskmgr.ui's accels are uapp's; the rest is the page's.
 static void on_key(struct uapp *a, int key, unsigned mods) {
-    int code;
-    if (uui_menubar_key(&g_menu, key, &code)) {   // F10, and the bar's keys while open
-        if (code > 0) command(a, code);
-        uapp_redraw(a);
-        return;
-    }
-    if (key == KEY_F5) { refresh_now(a); return; }
     const struct tm_page *p = &g_pages[g_page];
     if (p->key && p->key(a, key, mods)) uapp_redraw(a);
 }
@@ -600,7 +589,6 @@ static void on_suspend(struct uapp *a, int suspended) {
 // leaves the table too narrow drops the details pane in the same frame.
 static void on_draw(struct uapp *a, struct uapp_draw *d) {
     (void)d;
-    uui_menubar_set_bounds(&g_menu, 0, 0, uapp_width(a), uapp_height(a));   // an in-window popup's room
     if (g_page == PAGE_PROCS && tm_procs_fit())
         uui_layout_run(&LAYOUT, 0, 0, uapp_width(a), uapp_height(a));
     uapp_log_layout(a, "taskmgr");
@@ -656,7 +644,6 @@ int main(void) {
     const struct uui_menu_item *bar_rows = uui_builder_menu(menus, "bar", &bar_count);
     if (uui_builder_error(menus)) return uui_builder_run_error(menus);
     uui_menubar_init(&g_menu, bar_rows, bar_count);
-    g_menu.item_flags = menu_flags;
     load_speed();   // before the pages: their charts take its interval
     load_apps();
     tm_procs_init(&g_pages[PAGE_PROCS]);
@@ -702,7 +689,8 @@ int main(void) {
         .on_press = on_press,
         .on_release = on_release,
         .on_widget = on_widget,
-        .on_action = on_action,
+        .on_command = on_command,
+        .item_flags = menu_flags,
         .on_open = on_open,
         .on_tick = on_tick,
         .on_setting = on_setting,

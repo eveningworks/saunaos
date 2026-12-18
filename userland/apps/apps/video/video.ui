@@ -5,13 +5,13 @@
 
 menu #bar {
     menu "File" {
-        item "Open..." command=open accel="Ctrl+O"
+        item std=open
         item "Reload" command=reload accel="F3"
         separator
         item "Save frame" command=save_frame accel="Ctrl+S"
         item "Properties" command=props accel="I"
         separator
-        item "Exit" command=exit accel="Alt+F4"
+        item std=quit
     }
     menu "Playback" {
         item "Play / Pause" command=play accel="Space"
@@ -31,5 +31,9 @@ menu #bar {
     menu "View" {
         item "Playlist" command=playlist accel="Ctrl+L"
         item "Full screen" command=full accel="F11"
+    }
+    menu "Help" {
+        item std=keys
+        item std=about
     }
 }

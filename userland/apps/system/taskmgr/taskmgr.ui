@@ -5,7 +5,7 @@
 
 menu #bar {
     menu "File" {
-        item "Exit" command=exit accel="Alt+F4"
+        item std=quit
     }
     menu "View" {
         item "Refresh now" command=refresh accel="F5"
@@ -21,5 +21,9 @@ menu #bar {
             item "My processes" command=show_mine
             item "System processes" command=show_system
         }
+    }
+    menu "Help" {
+        item std=keys
+        item std=about
     }
 }

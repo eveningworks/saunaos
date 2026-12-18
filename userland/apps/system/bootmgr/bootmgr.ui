@@ -5,12 +5,12 @@
 
 menu #bar {
     menu "File" {
-        item "Save" command=save accel="Ctrl+S"
+        item std=save
         item "Save anyway" command=save_anyway
         item "Revert changes" command=revert
         item "Undo last save" command=undo
         separator
-        item "Exit" command=exit accel="Alt+F4"
+        item std=quit
     }
     menu "Entry" {
         item "Copy entry" command=copy
@@ -24,5 +24,9 @@ menu #bar {
     menu "View" {
         item "Entries" command=entries
         item "The file as text" command=text
+    }
+    menu "Help" {
+        item std=keys
+        item std=about
     }
 }

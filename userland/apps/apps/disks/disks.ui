@@ -7,10 +7,10 @@ menu #bar {
     menu "File" {
         item "Refresh" command=refresh accel="F5"
         separator
-        item "Exit" command=exit accel="Alt+F4"
+        item std=quit
     }
     menu "Edit" {
-        item "Undo" command=undo accel="Ctrl+Z"
+        item std=undo
         item "Clear all changes" command=clear
         separator
         item "Apply changes..." command=apply
@@ -23,5 +23,9 @@ menu #bar {
         item "Resize..." command=resize
         separator
         item "Delete..." command=delete accel="Del"
+    }
+    menu "Help" {
+        item std=keys
+        item std=about
     }
 }

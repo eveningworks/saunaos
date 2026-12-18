@@ -39,7 +39,7 @@
 #include "ui/uui_props.h"
 #include "ui/uui_button.h"
 #include "ui/uui_toolbar.h"
-#include "ui/uui_onebar.h"
+#include "ui/uui_stdcmd.h"
 #include "ui/uui_checkbox.h"
 #include "ui/uui_dropdown.h"
 #include "ui/uui_statusbar.h"
@@ -76,8 +76,8 @@
 #define SLOT_NET 3
 
 enum {
-    CMD_REFRESH = 1, CMD_EXIT, CMD_BY_TYPE, CMD_BY_CONN, CMD_EXPAND, CMD_COLLAPSE,
-    CMD_TOGGLE, CMD_COPY, CMD_EXPORT, CMD_FIND, CMD_LOAD, CMD_UNLOAD, CMD_MENU,
+    CMD_REFRESH = 1, CMD_BY_TYPE, CMD_BY_CONN, CMD_EXPAND, CMD_COLLAPSE,
+    CMD_TOGGLE, CMD_COPY, CMD_EXPORT, CMD_FIND, CMD_LOAD, CMD_UNLOAD,
     ASK_DISABLE, ASK_UNLOAD, ASK_CANCEL,
 };
 
@@ -119,7 +119,7 @@ static struct uui_toolbar_item g_tb_items[] = {
     { "tb-power",   "Disable or enable the device",     CMD_TOGGLE,  "Disable device",   0, 0,        UTHEME_ACT_DANGER },
     UUI_TOOLBAR_SEP,
     { "tb-save",    "Save a hardware report (Ctrl+E)",  CMD_EXPORT,  "Export report...", 0, "Ctrl+E", UTHEME_ACT_CREATE },
-    { "tb-menu",    "Menu",                             CMD_MENU,    0,                  UUI_TB_END, 0, 0 },
+    { "tb-menu",    "Menu",                             UUI_CMD_MENU, 0,                  UUI_TB_END, 0, 0 },
 };
 #define TB_TOGGLE 2
 static struct uui_checkbox g_keep;
@@ -169,7 +169,7 @@ static int g_px, g_py, g_pw, g_ph, g_head_h;
 
 // The menus are devmgr.ui's; each command= word is one of these.
 static const struct uui_builder_name MENU_NAMES[] = {
-    { "refresh", CMD_REFRESH }, { "copy", CMD_COPY }, { "export", CMD_EXPORT }, { "exit", CMD_EXIT },
+    { "refresh", CMD_REFRESH }, { "copy", CMD_COPY }, { "export", CMD_EXPORT },
     { "by_type", CMD_BY_TYPE }, { "by_conn", CMD_BY_CONN }, { "find", CMD_FIND }, { "expand", CMD_EXPAND },
     { "collapse", CMD_COLLAPSE }, { "toggle", CMD_TOGGLE }, { "load", CMD_LOAD }, { "unload", CMD_UNLOAD },
 };
@@ -812,9 +812,7 @@ static void layout_all(int cw, int ch) {
     int top = mb + tb, bottom = ch - sb;
 
     uui_menubar_set_geometry(&g_menu, 0, 0, cw, mb);
-    uui_menubar_set_bounds(&g_menu, 0, 0, cw, ch);
     uui_toolbar_ops.set_geometry(&g_tb, 0, mb, cw, tb);
-    uui_toolbar_set_bounds(&g_tb, 0, 0, cw, ch);
     uui_statusbar_set_geometry(&g_status, 0, bottom, cw, sb);
 
     int per = ugfx_char_advance('n');
@@ -1010,12 +1008,17 @@ static unsigned item_flags(int code) {
     }
 }
 
-static void do_command(struct uapp *a, int code) {
-    if (uui_onebar_command(&g_menu, "devmgr", code)) { uapp_redraw(a); return; }
+// Every command, by any route -- a menu row, a toolbar item, a button (the
+// driver's, a network adapter's Reset), an accel= key.
+static void on_command(struct uapp *a, int code) {
+    if (uui_netadapter_on_action(&g_net, code)) {
+        uapp_logf_layout("devmgr: netadapter %s reset: %s\n", g_net.d.name, g_net.note);
+        build_props(selected());
+        uapp_redraw(a);
+        return;
+    }
     switch (code) {
-    case CMD_MENU:     uui_onebar_open(&g_menu, &g_tb, CMD_MENU); uapp_redraw(a); return;
     case CMD_REFRESH:  relist(); g_sig = signature(); set_note("refreshed"); break;
-    case CMD_EXIT:     uapp_quit(a, 0); return;
     case CMD_BY_TYPE:  set_view(a, 0); return;
     case CMD_BY_CONN:  set_view(a, 1); return;
     case CMD_EXPAND:   uui_tree_expand_all(&g_tree); break;
@@ -1037,19 +1040,6 @@ static void do_command(struct uapp *a, int code) {
     }
     update_controls();
     uapp_redraw(a);
-}
-
-static void on_action(struct uapp *a, int code) {
-    if (uui_netadapter_on_action(&g_net, code)) {
-        uapp_logf_layout("devmgr: netadapter %s reset: %s\n", g_net.d.name, g_net.note);
-        build_props(selected());
-        uapp_redraw(a);
-        return;
-    }
-    switch (code) {
-    case ID_LOAD:    do_command(a, CMD_LOAD); return;
-    case ID_UNLOAD:  do_command(a, CMD_UNLOAD); return;
-    }
 }
 
 static void on_widget(struct uapp *a, int id, int reason) {
@@ -1078,18 +1068,6 @@ static void on_widget(struct uapp *a, int id, int reason) {
         return;
     }
     switch (id) {
-    case ID_MENU: {
-        int code = uui_menubar_take_code(&g_menu);   // parked in the widget
-        if (code > 0) do_command(a, code);
-        else uapp_redraw(a);
-        return;
-    }
-    case ID_TOOLBAR: {
-        int code = uui_toolbar_take_code(&g_tb);
-        if (code > 0) do_command(a, code);
-        else uapp_redraw(a);
-        return;
-    }
     case ID_ASK: {
         int code = uui_dialog_take_code(&g_ask);     // -1 on every press
         if (code < 0) return;
@@ -1135,28 +1113,15 @@ static void on_widget(struct uapp *a, int id, int reason) {
     uapp_redraw(a);
 }
 
-// Ctrl+letter arrives as its control code (as in Notepad).
+// devmgr.ui's accels are uapp's; what reaches here is a key the ring used
+// or nothing named.
 static void on_key(struct uapp *a, int key, unsigned mods) {
-    int code;
-    if (uui_menubar_key(&g_menu, key, &code)) {
-        if (code >= 0) do_command(a, code);
-        else uapp_redraw(a);
+    (void)mods;
+    if (key == 0x1B && filter_text()[0]) {   // Esc empties the filter
+        uui_textbox_set_text(&g_filter, "");
+        filter_changed();
+        uapp_redraw(a);
         return;
-    }
-    if (uui_onebar_key(&g_menu, "devmgr", key, mods)) { uapp_redraw(a); return; }
-    switch (key) {
-    case 0x06:   do_command(a, CMD_FIND); return;    // Ctrl+F
-    case 0x03:   do_command(a, CMD_COPY); return;    // Ctrl+C
-    case 0x05:   do_command(a, CMD_EXPORT); return;  // Ctrl+E
-    case KEY_F5: do_command(a, CMD_REFRESH); return;
-    case 0x1B:                                        // Esc empties the filter
-        if (filter_text()[0]) {
-            uui_textbox_set_text(&g_filter, "");
-            filter_changed();
-            uapp_redraw(a);
-            return;
-        }
-        break;
     }
     // The ring already moved the tree's selection; the pane follows it.
     update_controls();
@@ -1165,13 +1130,12 @@ static void on_key(struct uapp *a, int key, unsigned mods) {
 
 static int on_tick(struct uapp *a) {
     (void)a;
-    // Every 100 ms for the toolbar's tooltip; the devices every 2 s.
+    // The devices every 2 s (the toolbar's tooltip is uapp's).
     static int n;
-    int r = uui_toolbar_tick(&g_tb);
-    if (++n < 20) return r;
+    if (++n < 20) return 0;
     n = 0;
     unsigned s = signature();
-    if (s == g_sig) return r;
+    if (s == g_sig) return 0;
     g_sig = s;
     relist();
     return 1;
@@ -1205,10 +1169,7 @@ int main(void) {
     const struct uui_menu_item *bar_rows = uui_builder_menu(menus, "bar", &bar_count);
     if (uui_builder_error(menus)) return uui_builder_run_error(menus);
     uui_menubar_init(&g_menu, bar_rows, bar_count);
-    uui_onebar_load(&g_menu, "devmgr");
-    g_menu.item_flags = item_flags;
     uui_toolbar_init(&g_tb, g_tb_items, (int)(sizeof g_tb_items / sizeof g_tb_items[0]));
-    g_tb.item_flags = item_flags;
     g_tb.overflow = 1;
     uui_segmented_init(&g_view, VIEWS, 2, 0);
     uui_textbox_init(&g_filter, "");
@@ -1217,8 +1178,8 @@ int main(void) {
     g_tree.sel_style = UUI_SEL_STRONG;
     uui_splitter_init(&g_split, 1, 430);
     uui_props_init(&g_props);
-    uui_button_init(&g_load, 0, 0, 0, 0, "Load driver", UUI_ROLE(control_bg), UUI_ROLE(text), ID_LOAD);
-    uui_button_init(&g_unload, 0, 0, 0, 0, "Unload driver", UUI_ROLE(control_bg), UUI_ROLE(text), ID_UNLOAD);
+    uui_button_init(&g_load, 0, 0, 0, 0, "Load driver", UUI_ROLE(control_bg), UUI_ROLE(text), CMD_LOAD);
+    uui_button_init(&g_unload, 0, 0, 0, 0, "Unload driver", UUI_ROLE(control_bg), UUI_ROLE(text), CMD_UNLOAD);
     uui_dropdown_init(&g_mods, 0, 0, 0, 0, g_mod_items, 0);
     // The mockup's look: outlined buttons, and the selected device in
     // the accent -- both opt-in styles of the toolkit.
@@ -1256,7 +1217,8 @@ int main(void) {
         .on_open      = on_open,
         .on_draw      = on_draw,
         .on_widget    = on_widget,
-        .on_action    = on_action,
+        .on_command   = on_command,
+        .item_flags   = item_flags,
         .on_key       = on_key,
         .on_resize    = on_resize,
         .on_tick      = on_tick,

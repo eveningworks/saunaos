@@ -9,7 +9,7 @@ menu #bar {
         item "Copy details" command=copy accel="Ctrl+C"
         item "Export hardware report..." command=export accel="Ctrl+E"
         separator
-        item "Exit" command=exit accel="Alt+F4"
+        item std=quit
     }
     menu "View" {
         item "Devices by type" command=by_type
@@ -23,5 +23,9 @@ menu #bar {
         item "Disable or enable device" command=toggle
         item "Load driver" command=load
         item "Unload driver" command=unload
+    }
+    menu "Help" {
+        item std=keys
+        item std=about
     }
 }

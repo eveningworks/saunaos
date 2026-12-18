@@ -41,7 +41,7 @@
 #include "ui/uui_medialist.h"
 #include "ui/uui_scale.h"
 #include "ui/uui_toolbar.h"
-#include "ui/uui_onebar.h"
+#include "ui/uui_stdcmd.h"
 #include "ui/uui_transport.h"
 #include "ui/uui_primitives.h"
 #include "ui/uui_toast.h"
@@ -64,10 +64,10 @@
 enum { ID_MENU = 1, ID_TOOLBAR, ID_VIDEO, ID_LIST, ID_POS, ID_VOL, ID_TRANSPORT, ID_PILL };
 
 enum {
-    CMD_OPEN = 1, CMD_RELOAD, CMD_EXIT,
+    CMD_RELOAD = 1,
     CMD_PLAY, CMD_STOP, CMD_PREV, CMD_NEXT, CMD_BACK, CMD_FWD, CMD_LOOP,
     CMD_SLOWER, CMD_FASTER, CMD_NORMAL, CMD_SPEED,
-    CMD_SAVE_FRAME, CMD_PROPS, CMD_PLAYLIST, CMD_FULL, CMD_MENU,
+    CMD_SAVE_FRAME, CMD_PROPS, CMD_PLAYLIST, CMD_FULL,
 };
 
 enum { POST_THUMB = 1, POST_PREVIEW };
@@ -184,15 +184,15 @@ static void preview_ask(int ms) {
 
 // The menus are video.ui's; each command= word is one of these.
 static const struct uui_builder_name MENU_NAMES[] = {
-    { "open", CMD_OPEN }, { "reload", CMD_RELOAD }, { "save_frame", CMD_SAVE_FRAME }, { "props", CMD_PROPS },
-    { "exit", CMD_EXIT }, { "play", CMD_PLAY }, { "stop", CMD_STOP }, { "back", CMD_BACK }, { "fwd", CMD_FWD },
+    { "reload", CMD_RELOAD }, { "save_frame", CMD_SAVE_FRAME }, { "props", CMD_PROPS },
+    { "play", CMD_PLAY }, { "stop", CMD_STOP }, { "back", CMD_BACK }, { "fwd", CMD_FWD },
     { "prev", CMD_PREV }, { "next", CMD_NEXT }, { "slower", CMD_SLOWER }, { "faster", CMD_FASTER },
     { "normal", CMD_NORMAL }, { "loop", CMD_LOOP }, { "playlist", CMD_PLAYLIST }, { "full", CMD_FULL },
 };
 
 // COLOUR-CODED BY WHAT EACH COMMAND DOES (the theme's action roles).
 static const struct uui_toolbar_item tb_items[] = {
-    { "tb-open",       "Open (Ctrl+O)",           CMD_OPEN,       "Open", 0, 0, UTHEME_ACT_NAV },
+    { "tb-open",       "Open (Ctrl+O)",           UUI_CMD_OPEN,   "Open", 0, 0, UTHEME_ACT_NAV },
     UUI_TOOLBAR_SEP,
     { "tb-back",       "Previous video (P)",      CMD_PREV,       0, 0, 0, UTHEME_ACT_NAV },
     { "tb-forward",    "Next video (N)",          CMD_NEXT,       0, 0, 0, UTHEME_ACT_NAV },
@@ -205,7 +205,7 @@ static const struct uui_toolbar_item tb_items[] = {
     { "tb-playlist",   "Playlist (Ctrl+L)",       CMD_PLAYLIST,   "Playlist", UUI_TB_END, 0, UTHEME_ACT_VIEW },
     { "tb-fullscreen", "Full screen (F11)",       CMD_FULL,       0, UUI_TB_END, 0, UTHEME_ACT_VIEW },
     // One bar: the menus fold behind it (ui/uui_onebar.h); Ctrl+M shows the menu bar.
-    { "tb-menu",       "Menu",                    CMD_MENU,       0, UUI_TB_END, 0, 0 },
+    { "tb-menu",       "Menu",                    UUI_CMD_MENU,   0, UUI_TB_END, 0, 0 },
 };
 
 static unsigned item_flags(int code) {
@@ -220,17 +220,6 @@ static unsigned item_flags(int code) {
     }
 }
 
-// THE KEYS ARE A TABLE of the commands the menu and the bar run -- the
-// letters are VLC's and mpv's (n, p, s, l, f, [, ], =).
-static const struct { int key, cmd; } KEYS[] = {
-    { ' ', CMD_PLAY },  { 's', CMD_STOP },  { 'S', CMD_STOP },
-    { 'p', CMD_PREV },  { 'P', CMD_PREV },  { 'n', CMD_NEXT },  { 'N', CMD_NEXT },
-    { KEY_ARROW_LEFT, CMD_BACK }, { KEY_ARROW_RIGHT, CMD_FWD },
-    { 'l', CMD_LOOP },  { 'L', CMD_LOOP },  { '[', CMD_SLOWER }, { ']', CMD_FASTER }, { '=', CMD_NORMAL },
-    { 'i', CMD_PROPS }, { 'I', CMD_PROPS }, { 'f', CMD_FULL }, { 'F', CMD_FULL },
-    { KEY_F11, CMD_FULL }, { KEY_F3, CMD_RELOAD },
-    { 0x0F, CMD_OPEN }, { 0x0C, CMD_PLAYLIST }, { 0x13, CMD_SAVE_FRAME },   // Ctrl+O, Ctrl+L, Ctrl+S
-};
 
 // The full-screen bar's ground: a pane of dark glass under the controls.
 // An item of its own, placed BEFORE them, so the router paints it over
@@ -599,7 +588,6 @@ static void layout_all(int cw, int ch) {
     int pw = g_panel ? pad * 36 : 0;
     if (pw > cw * 2 / 5) pw = cw * 2 / 5;
     uui_menubar_set_geometry(&g_menu, 0, 0, cw, mb);
-    uui_menubar_set_bounds(&g_menu, 0, 0, cw, ch);
     uui_toolbar_ops.set_geometry(&g_tb, 0, mb, cw, tb);
     uui_statusbar_set_geometry(&g_status, 0, ch - sb, cw, sb);
 
@@ -756,18 +744,17 @@ static void on_draw_over(struct uapp *a, struct uapp_draw *d) {
 
 // --- input ---------------------------------------------------------------------
 
-static void do_command(struct uapp *a, int code) {
-    if (uui_onebar_command(&g_menu, "video", code)) { uapp_redraw(a); return; }
+// Every command, by any route -- a menu row, a toolbar item, the
+// transport, an accel= key (video.ui's letters are VLC's and mpv's).
+static void on_command(struct uapp *a, int code) {
     switch (code) {
-    case CMD_MENU:   uui_onebar_open(&g_menu, &g_tb, CMD_MENU); uapp_redraw(a); return;
-    case CMD_OPEN:   open_dialog(a); return;
+    case UUI_CMD_OPEN: open_dialog(a); return;
     case CMD_RELOAD: {
         char keep[ULIST_NAME_MAX] = "";
         if (g_cur >= 0) strlcpy(keep, g_items[g_cur].name, sizeof keep);
         open_folder(g_dir, keep);
         break;
     }
-    case CMD_EXIT:   uapp_quit(a, 0); return;
     case CMD_PLAY:   toggle_play(); break;
     case CMD_STOP:
         if (g_play) { uvid_play_seek(g_play, 0); uvid_play_set_paused(g_play, 1); uapp_set_tick(a, 250); }
@@ -804,23 +791,11 @@ static void do_command(struct uapp *a, int code) {
 
 static void on_widget(struct uapp *a, int id, int reason) {
     switch (id) {
-    case ID_MENU: {
-        int code = uui_menubar_take_code(&g_menu);
-        if (code > 0) do_command(a, code);
-        else uapp_redraw(a);
-        return;
-    }
-    case ID_TOOLBAR: {
-        int code = uui_toolbar_take_code(&g_tb);
-        if (code > 0) do_command(a, code);
-        else uapp_redraw(a);
-        return;
-    }
     case ID_TRANSPORT:
         switch (uui_transport_take(&g_tp)) {
-        case UUI_TRANSPORT_PREV: do_command(a, CMD_PREV); break;
-        case UUI_TRANSPORT_PLAY: do_command(a, CMD_PLAY); break;
-        case UUI_TRANSPORT_NEXT: do_command(a, CMD_NEXT); break;
+        case UUI_TRANSPORT_PREV: on_command(a, CMD_PREV); break;
+        case UUI_TRANSPORT_PLAY: on_command(a, CMD_PLAY); break;
+        case UUI_TRANSPORT_NEXT: on_command(a, CMD_NEXT); break;
         default: uapp_redraw(a); break;
         }
         return;
@@ -828,8 +803,8 @@ static void on_widget(struct uapp *a, int id, int reason) {
         // A click pauses, a double-click goes full screen -- and undoes
         // the pause its first click made, as Windows Media Player does.
         switch (uui_video_take(&g_vid)) {
-        case UUI_VIDEO_CLICK:  do_command(a, CMD_PLAY); break;
-        case UUI_VIDEO_DOUBLE: do_command(a, CMD_PLAY); do_command(a, CMD_FULL); break;
+        case UUI_VIDEO_CLICK:  on_command(a, CMD_PLAY); break;
+        case UUI_VIDEO_DOUBLE: on_command(a, CMD_PLAY); on_command(a, CMD_FULL); break;
         default: break;
         }
         return;
@@ -883,18 +858,11 @@ static void on_motion(struct uapp *a, int x, int y, unsigned buttons) {
     }
 }
 
+// What reaches here is a key no video.ui row names; F is mpv's full screen.
 static void on_key(struct uapp *a, int key, unsigned mods) {
-    int code;
-    if (!g_full && uui_menubar_key(&g_menu, key, &code)) {
-        if (code >= 0) do_command(a, code);
-        else uapp_redraw(a);
-        return;
-    }
-    if (!g_full && uui_onebar_key(&g_menu, "video", key, mods)) { uapp_redraw(a); return; }
-    if (key == 27 && g_full) { do_command(a, CMD_FULL); return; }   // Esc leaves full screen
-    for (unsigned k = 0; k < sizeof KEYS / sizeof KEYS[0]; k++)
-        if (KEYS[k].key == key) { do_command(a, KEYS[k].cmd); return; }
+    if (key == 27 && g_full) { on_command(a, CMD_FULL); return; }   // Esc leaves full screen
     if (uui_key_is_shortcut(key, mods)) return;
+    if (key == 'f' || key == 'F') { on_command(a, CMD_FULL); return; }
     if (key == '+' || key == '-') {
         uui_scale_key(&g_vol, key == '+' ? KEY_ARROW_RIGHT : KEY_ARROW_LEFT);
         usnd_set_volume((int)uui_scale_value(&g_vol));
@@ -910,7 +878,7 @@ static void on_key(struct uapp *a, int key, unsigned mods) {
 }
 
 static int on_tick(struct uapp *a) {
-    int redraw = uui_toolbar_tick(&g_tb);
+    int redraw = 0;
     if (g_play) {
         if (uvid_play_tick(g_play)) redraw = 1;
         // The stage takes its colours from the first frame of each video.
@@ -1001,10 +969,7 @@ int main(int argc, char **argv) {
     const struct uui_menu_item *bar_rows = uui_builder_menu(menus, "bar", &bar_count);
     if (uui_builder_error(menus)) return uui_builder_run_error(menus);
     uui_menubar_init(&g_menu, bar_rows, bar_count);
-    uui_onebar_load(&g_menu, "video");
-    g_menu.item_flags = item_flags;
     uui_toolbar_init(&g_tb, tb_items, (int)(sizeof tb_items / sizeof tb_items[0]));
-    g_tb.item_flags = item_flags;
     g_tb.accent_latch = 1;
 
     uui_statusbar_init(&g_status);
@@ -1047,6 +1012,8 @@ int main(int argc, char **argv) {
         .on_draw      = on_draw,
         .on_draw_over = on_draw_over,
         .on_widget    = on_widget,
+        .on_command   = on_command,
+        .item_flags   = item_flags,
         .on_key       = on_key,
         .on_motion    = on_motion,
         .on_tick      = on_tick,

@@ -29,7 +29,6 @@
 #include "ui/uui_meter.h"
 #include "ui/uui_chart.h"
 #include "ui/uui_toolbar.h"
-#include "ui/uui_onebar.h"
 #include "ui/uui_segmented.h"
 #include "ui/uui_table.h"
 #include "ui/uui_dialog.h"
@@ -292,8 +291,6 @@ static void location_load(void) {
 
 // --- widgets ----------------------------------------------------------
 
-#define ID_MENU    1
-#define ID_TOOLBAR 2
 #define ID_SIZE    3
 #define ID_VOL     4
 #define ID_HIST    5
@@ -305,11 +302,9 @@ static void location_load(void) {
 #define CMD_STOP    2
 #define CMD_COPY    3
 #define CMD_HISTORY 4
-#define CMD_EXIT    5
 #define CMD_SIZE_0  10   // ..14, the presets
 #define CMD_CUSTOM  20
 #define CMD_FOLDER  21
-#define CMD_MENU    22
 #define DLG_OK      1
 #define DLG_CANCEL  2
 
@@ -334,12 +329,12 @@ static int g_show_hist;
 
 // diskmark.ui's names: each widget's #name is its id, each command= word a command.
 static const struct uui_builder_name MENU_NAMES[] = {
-    { "menu", ID_MENU }, { "toolbar", ID_TOOLBAR }, { "size", ID_SIZE }, { "location", ID_VOL },
+    { "size", ID_SIZE }, { "location", ID_VOL },
     { "history", ID_HIST }, { "dialog", ID_DIALOG },
-    { "copy", CMD_COPY }, { "exit", CMD_EXIT }, { "run", CMD_RUN }, { "stop", CMD_STOP },
+    { "copy", CMD_COPY }, { "run", CMD_RUN }, { "stop", CMD_STOP },
     { "size_16m", CMD_SIZE_0 }, { "size_64m", CMD_SIZE_0 + 1 }, { "size_256m", CMD_SIZE_0 + 2 },
     { "size_512m", CMD_SIZE_0 + 3 }, { "size_1g", CMD_SIZE_0 + 4 }, { "custom", CMD_CUSTOM },
-    { "folder", CMD_FOLDER }, { "show_history", CMD_HISTORY }, { "menu_more", CMD_MENU },
+    { "folder", CMD_FOLDER }, { "show_history", CMD_HISTORY },
 };
 
 // --- the size -----------------------------------------------------------
@@ -899,17 +894,13 @@ static unsigned item_flags(int code) {
     }
 }
 
-static int on_close(struct uapp *a);
-
-static void do_command(struct uapp *a, int code) {
-    if (uui_onebar_command(g_menu, "diskmark", code)) { uapp_redraw(a); return; }
+// Every command, by any route -- a menu row, a toolbar item, an accel= key.
+static void on_command(struct uapp *a, int code) {
     switch (code) {
-    case CMD_MENU:    uui_onebar_open(g_menu, g_tb, CMD_MENU); break;
     case CMD_RUN:     begin_run(a); break;
     case CMD_STOP:    stop_run(a); break;
     case CMD_COPY:    copy_results(); break;
     case CMD_HISTORY: g_show_hist = !g_show_hist; if (g_show_hist) history_load(); break;
-    case CMD_EXIT:    on_close(a); uapp_quit(a, 0); break;
     case CMD_CUSTOM:  open_custom(a); break;
     case CMD_FOLDER:  open_chooser(a); break;
     default:
@@ -928,12 +919,10 @@ static int pad(void) { return ugfx_char_h() * 3 / 4; }
 static int card_min_w(void) { return 17 * ugfx_char_advance('n'); }
 
 // diskmark.ui places everything; what is left here is what the file
-// cannot say -- the popups' room, four cards in a row or two by two, the
+// cannot say -- four cards in a row or two by two, the
 // chart or the history -- then the layout again (uapp lays out only at
 // open and on a resize), so a toggle lands before anything is drawn.
 static void layout(int cw, int ch) {
-    uui_menubar_set_bounds(g_menu, 0, 0, cw, ch);
-    uui_toolbar_set_bounds(g_tb, 0, 0, cw, ch);
     uui_dialog_set_bounds(g_dlg, 0, 0, cw, ch);
     // A FIXED floor, not the natural width -- that moves with the number
     // on a card, and the cards would reflow as a run filled them in.
@@ -990,8 +979,7 @@ static void on_draw(struct uapp *a, struct uapp_draw *d) {
 }
 
 static int on_tick(struct uapp *a) {
-    int redraw = uui_toolbar_tick(g_tb);
-    if (g_pid <= 0) return redraw;
+    if (g_pid <= 0) return 0;
     if (g_state == ST_RUNNING) drain_output();
 
     // POLLED WHATEVER THE STATE: a failed or stopped child still has to
@@ -1024,13 +1012,7 @@ static int on_tick(struct uapp *a) {
 }
 
 static void on_widget(struct uapp *a, int id, int reason) {
-    if (id == ID_MENU) {
-        int code = uui_menubar_take_code(g_menu);
-        if (code > 0) do_command(a, code);
-    } else if (id == ID_TOOLBAR) {
-        int code = uui_toolbar_take_code(g_tb);
-        if (code > 0) do_command(a, code);
-    } else if (id == ID_SIZE) {
+    if (id == ID_SIZE) {
         int i, kind = uui_droprows_picked(&g_sizes, &i);
         if (g_size->open || kind == UUI_DROPROW_NONE) {
             // still choosing
@@ -1071,23 +1053,17 @@ static void on_widget(struct uapp *a, int id, int reason) {
     uapp_redraw(a);
 }
 
-static void on_key(struct uapp *a, int key, unsigned mods) {
-    int code;
-    if (uui_dialog_is_open(g_dlg)) return;   // a shortcut must not run past the modal
-    if (uui_menubar_key(g_menu, key, &code)) {
-        if (code >= 0) do_command(a, code);
-        uapp_redraw(a);
-        return;
-    }
-    if (uui_onebar_key(g_menu, "diskmark", key, mods)) { uapp_redraw(a); return; }
-    switch (key) {
-    case KEY_F5: do_command(a, CMD_RUN); break;
-    case KEY_F9: do_command(a, CMD_HISTORY); break;
-    case 0x1B:   do_command(a, CMD_STOP); break;   // Esc stops a run; it closes nothing
-    case 0x03:   do_command(a, CMD_COPY); break;   // Ctrl-C
-    default: break;
-    }
+// A SHORTCUT MUST NOT RUN PAST THE MODAL: the dialog takes every plain key,
+// but a Ctrl one goes round it to the accelerators -- so it is claimed here
+// and goes to an on_key this app does not have. Esc stops a run
+// (diskmark.ui); it closes nothing.
+// key-routing-ok: the size field is the Custom size dialog's, which takes
+// every key while it is open (an overlay), so no ring or on_key is needed.
+static int wants_key(struct uapp *a, int key, unsigned mods) {
+    (void)a; (void)key; (void)mods;
+    return uui_dialog_is_open(g_dlg);
 }
+
 
 static int on_close(struct uapp *a) {
     (void)a;
@@ -1162,9 +1138,6 @@ int main(void) {
     g_chart_page = uui_builder_page(g_ui, "main", "bottom", "chart");
     g_hist_page = uui_builder_page(g_ui, "main", "bottom", "history");
     if (uui_builder_error(g_ui)) return uui_builder_run_error(g_ui);
-    uui_onebar_load(g_menu, "diskmark");
-    g_menu->item_flags = item_flags;
-    g_tb->item_flags = item_flags;
     g_tb->accent_latch = 1;
     // 16 MiB by default: an emulated disk makes 64 MiB a multi-minute run.
     uprefs_load(&PREFS, &g_prefs);
@@ -1212,7 +1185,9 @@ int main(void) {
         .on_open      = on_open,
         .on_draw      = on_draw,
         .on_widget    = on_widget,
-        .on_key       = on_key,
+        .on_command   = on_command,
+        .item_flags   = item_flags,
+        .wants_key    = wants_key,
         .on_close     = on_close,
     };
     if (!uui_builder_window(g_ui, "main", &desc)) return uui_builder_run_error(g_ui);

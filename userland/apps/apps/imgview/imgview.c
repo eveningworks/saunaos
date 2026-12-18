@@ -45,7 +45,7 @@
 #include "ui/uui_filedialog.h"
 #include "ui/uui_thumbstrip.h"
 #include "ui/uui_toolbar.h"
-#include "ui/uui_onebar.h"
+#include "ui/uui_stdcmd.h"
 #include "ui/uambient.h"
 #include "ui/uui_transport.h"
 #include "ui/uui_button.h"
@@ -61,15 +61,15 @@
 #define WALLPAPER_DIR "/usr/share/wallpapers"
 #define DEFAULT_DIR WALLPAPER_DIR
 
-enum { ID_MENU = 1, ID_TOOLBAR, ID_STRIP, ID_IMAGE, ID_WP_FILL, ID_WP_FIT, ID_SLIDE_TP };
+enum { ID_STRIP = 1, ID_IMAGE, ID_WP_FILL, ID_WP_FIT, ID_SLIDE_TP };
 
 enum {
-    CMD_OPEN = 1, CMD_RELOAD, CMD_EXIT,
+    CMD_RELOAD = 1,
     CMD_PREV, CMD_NEXT,
     CMD_ZOOM_IN, CMD_ZOOM_OUT, CMD_FIT, CMD_ACTUAL,
     CMD_ROT_L, CMD_ROT_R,
     CMD_WALLPAPER, CMD_WALLPAPER_FIT, CMD_WALLPAPER_FILL, CMD_WALLPAPER_NONE,
-    CMD_SLIDESHOW, CMD_PROPS, CMD_COPY, CMD_MENU,
+    CMD_SLIDESHOW, CMD_PROPS,
 };
 
 enum { USER_DECODED = 1, USER_THUMB, USER_SHARP };
@@ -682,12 +682,12 @@ static void set_wallpaper(struct uapp *a, const char *mode) {
 // The menus are imgview.ui's; each command= word is one of these.
 // imgview.ui's names: each widget's #name is its id, each command= word a command.
 static const struct uui_builder_name MENU_NAMES[] = {
-    { "menu", ID_MENU }, { "toolbar", ID_TOOLBAR }, { "strip", ID_STRIP }, { "image", ID_IMAGE },
+    { "strip", ID_STRIP }, { "image", ID_IMAGE },
     { "slide", ID_SLIDE_TP }, { "wallpaper", CMD_WALLPAPER },
-    { "open", CMD_OPEN }, { "reload", CMD_RELOAD }, { "exit", CMD_EXIT }, { "copy", CMD_COPY },
+    { "reload", CMD_RELOAD },
     { "prev", CMD_PREV }, { "next", CMD_NEXT }, { "zoom_in", CMD_ZOOM_IN }, { "zoom_out", CMD_ZOOM_OUT },
     { "fit", CMD_FIT }, { "actual", CMD_ACTUAL }, { "rot_l", CMD_ROT_L }, { "rot_r", CMD_ROT_R },
-    { "menu_more", CMD_MENU }, { "props", CMD_PROPS }, { "slideshow", CMD_SLIDESHOW }, { "wallpaper_fill", CMD_WALLPAPER_FILL },
+    { "props", CMD_PROPS }, { "slideshow", CMD_SLIDESHOW }, { "wallpaper_fill", CMD_WALLPAPER_FILL },
     { "wallpaper_fit", CMD_WALLPAPER_FIT }, { "wallpaper_none", CMD_WALLPAPER_NONE },
 };
 
@@ -709,8 +709,9 @@ static unsigned item_flags(int code) {
     switch (code) {
     case CMD_FIT:   return g_view->zoom == 0 ? UUI_MI_CHECKED : 0;
     case CMD_PROPS: return g_props ? UUI_MI_CHECKED : 0;
-    case CMD_PREV:  return g_cur > 0 ? 0 : UUI_MI_DISABLED;
-    case CMD_NEXT:  return g_cur >= 0 && g_cur < g_count - 1 ? 0 : UUI_MI_DISABLED;
+    // A slideshow loops, so its ends step on (the arrows are accels).
+    case CMD_PREV:  return g_cur > 0 || (g_slide && g_count) ? 0 : UUI_MI_DISABLED;
+    case CMD_NEXT:  return (g_cur >= 0 && g_cur < g_count - 1) || (g_slide && g_count) ? 0 : UUI_MI_DISABLED;
     case CMD_WALLPAPER: case CMD_WALLPAPER_FIT: case CMD_WALLPAPER_FILL:
         return g_cur >= 0 && strcmp(g_dir, WALLPAPER_DIR) == 0 ? 0 : UUI_MI_DISABLED;
     default:        return 0;
@@ -745,13 +746,11 @@ static void step(struct uapp *a, int dir) {
 // --- layout and drawing ------------------------------------------------
 
 // imgview.ui places everything; what is left here is what the file cannot
-// say -- the popups' room, the panel's width (19 lines, at most half the
+// say -- the panel's width (19 lines, at most half the
 // window), the wallpaper buttons' height -- then the layout again (uapp
 // lays out only at open and on a resize), and where the stage and the
 // panel ended up. A slideshow has hidden everything but the picture.
 static void layout_all(int cw, int ch) {
-    uui_menubar_set_bounds(g_menu, 0, 0, cw, ch);
-    uui_toolbar_set_bounds(g_tb, 0, 0, cw, ch);
     int pw = ugfx_char_h() * 19;
     if (pw > cw / 2) pw = cw / 2;
     g_panel_item->main_size = pw;
@@ -922,11 +921,11 @@ static void on_draw_over(struct uapp *a, struct uapp_draw *d) {
 
 // --- input ----------------------------------------------------------------
 
-static void do_command(struct uapp *a, int code) {
-    if (uui_onebar_command(g_menu, "imgview", code)) { uapp_redraw(a); return; }
+// Every command, by any route -- a menu row, a toolbar item, a wallpaper
+// button, an accel= key.
+static void on_command(struct uapp *a, int code) {
     switch (code) {
-    case CMD_MENU:     uui_onebar_open(g_menu, g_tb, CMD_MENU); uapp_redraw(a); return;
-    case CMD_OPEN:     open_dialog(a); return;
+    case UUI_CMD_OPEN: open_dialog(a); return;
     case CMD_RELOAD: {
         char keep[NAME_MAX_LEN] = "";
         if (g_cur >= 0) strlcpy(keep, g_entries[g_cur].name, sizeof keep);
@@ -935,7 +934,6 @@ static void do_command(struct uapp *a, int code) {
         show_index(a, i >= 0 ? i : 0);
         break;
     }
-    case CMD_EXIT:     uapp_quit(a, 0); return;
     case CMD_PREV:     step(a, -1); break;
     case CMD_NEXT:     step(a, +1); break;
     case CMD_ZOOM_IN:  zoom_step(+1, -1, -1); break;
@@ -953,7 +951,7 @@ static void do_command(struct uapp *a, int code) {
     case CMD_WALLPAPER_FIT:  set_wallpaper(a, "fit");  return;
     case CMD_WALLPAPER_NONE: set_wallpaper(a, NULL);   return;
     case CMD_SLIDESHOW: slideshow(a, !g_slide); break;
-    case CMD_COPY:
+    case UUI_CMD_COPY:
         // THE PICTURE AS SHOWN, turned if it is: Windows Photos' Copy.
         if (!g_have_img) break;
         snprintf(g_stat_note, sizeof g_stat_note, "%s",
@@ -970,24 +968,9 @@ static void do_command(struct uapp *a, int code) {
     uapp_redraw(a);
 }
 
-// The wallpaper buttons: their codes are the menu's commands.
-static void on_action(struct uapp *a, int code) { do_command(a, code); }
-
 static void on_widget(struct uapp *a, int id, int reason) {
     (void)reason;
     switch (id) {
-    case ID_MENU: {
-        int code = uui_menubar_take_code(g_menu);   // PARKED in the widget
-        if (code > 0) do_command(a, code);
-        else uapp_redraw(a);
-        return;
-    }
-    case ID_TOOLBAR: {
-        int code = uui_toolbar_take_code(g_tb);
-        if (code > 0) do_command(a, code);
-        else uapp_redraw(a);
-        return;
-    }
     case ID_STRIP: {
         int i = uui_thumbstrip_take(g_strip);
         if (i >= 0 && i != g_cur) show_index(a, i);
@@ -1077,35 +1060,25 @@ static void on_wheel(struct uapp *a, int notches) {
     uapp_redraw(a);
 }
 
+// imgview.ui's accels are bound by uapp, their modifiers EXACTLY; what
+// reaches here is a key no row names -- Up and Down, '=', and a '+' typed
+// with Shift.
 static void on_key(struct uapp *a, int key, unsigned mods) {
-    int code;
-    if (!g_slide && uui_menubar_key(g_menu, key, &code)) {
-        if (code >= 0) do_command(a, code);
-        else uapp_redraw(a);
-        return;
-    }
-    if (!g_slide && uui_onebar_key(g_menu, "imgview", key, mods)) { uapp_redraw(a); return; }
-    if (key == 0x0F) { do_command(a, CMD_OPEN); return; }   // Ctrl-O, a control code
-    if (key == 0x03) { do_command(a, CMD_COPY); return; }   // Ctrl-C
     if (uui_key_is_shortcut(key, mods)) return;
-    // THE KEYS ARE A TABLE: every one is "this key runs that command",
-    // the same commands the menu and the bar run.
     static const struct { int key, cmd; } keys[] = {
-        { KEY_ARROW_LEFT, CMD_PREV },  { KEY_ARROW_UP, CMD_PREV },
-        { KEY_ARROW_RIGHT, CMD_NEXT }, { KEY_ARROW_DOWN, CMD_NEXT },
-        { KEY_F5, CMD_RELOAD },        { KEY_F11, CMD_SLIDESHOW },
-        { '+', CMD_ZOOM_IN }, { '=', CMD_ZOOM_IN }, { '-', CMD_ZOOM_OUT },
-        { '0', CMD_FIT },     { '1', CMD_ACTUAL },
-        { 'r', CMD_ROT_R },   { 'R', CMD_ROT_R },  { 'l', CMD_ROT_L }, { 'L', CMD_ROT_L },
-        { 'i', CMD_PROPS },   { 'I', CMD_PROPS },
+        { KEY_ARROW_UP, CMD_PREV }, { KEY_ARROW_DOWN, CMD_NEXT },
+        { '+', CMD_ZOOM_IN }, { '=', CMD_ZOOM_IN },
     };
     for (unsigned k = 0; k < sizeof keys / sizeof keys[0]; k++)
-        if (keys[k].key == key) { do_command(a, keys[k].cmd); return; }
+        if (keys[k].key == key) {
+            if (!(item_flags(keys[k].cmd) & UUI_MI_DISABLED)) on_command(a, keys[k].cmd);
+            return;
+        }
     if ((key == KEY_HOME || key == KEY_END) && g_count) {
         show_index(a, key == KEY_HOME ? 0 : g_count - 1);
         uapp_redraw(a);
     } else if (key == 27 && g_slide) {           // Esc leaves the slideshow
-        do_command(a, CMD_SLIDESHOW);
+        on_command(a, CMD_SLIDESHOW);
     } else if (key == ' ' && g_slide) {          // Space pauses it
         g_paused = !g_paused;
         g_slide_t0 = sys_monotonic_ns() / 1000000ull;
@@ -1116,7 +1089,7 @@ static void on_key(struct uapp *a, int key, unsigned mods) {
 static int on_tick(struct uapp *a) {
     uthumb_tick();
     sharp_tick(a);
-    int redraw = uui_toolbar_tick(g_tb);
+    int redraw = 0;
     // A few ms of slack: the timer's deadline is kept in nanoseconds and
     // this in milliseconds, and a tick that lands a hair early must not
     // cost a whole frame.
@@ -1207,11 +1180,8 @@ int main(int argc, char **argv) {
         ulogf("imgview: #panel in imgview.ui must be a row, column or grid\n");
         return 1;
     }
-    g_menu->item_flags = item_flags;
-    g_tb->item_flags = item_flags;
     g_tb->accent_latch = 1;   // a latched toggle is filled in the accent
     g_tb->overflow = 1;
-    uui_onebar_load(g_menu, "imgview");
 
     g_status->panes[0].text = g_stat_name;
     g_status->panes[0].chars = 18;
@@ -1239,7 +1209,8 @@ int main(int argc, char **argv) {
         .on_draw      = on_draw,
         .on_draw_over = on_draw_over,
         .on_widget    = on_widget,
-        .on_action    = on_action,
+        .on_command   = on_command,
+        .item_flags   = item_flags,
         .on_key       = on_key,
         .on_press     = on_press,
         .on_motion    = on_motion,

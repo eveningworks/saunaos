@@ -27,7 +27,7 @@
 #include "ui/uui_menubar.h"
 #include "ui/uui_builder.h"
 #include "ui/uui_toolbar.h"
-#include "ui/uui_onebar.h"
+#include "ui/uui_stdcmd.h"
 #include "ui/uui_segmented.h"
 #include "ui/uui_tree.h"
 #include "ui/uui_spinbox.h"
@@ -48,10 +48,11 @@ enum {
 };
 
 enum {
-    CMD_SAVE = 1, CMD_REVERT, CMD_UNDO, CMD_EXIT, CMD_COPY, CMD_REMOVE, CMD_DEFAULT,
-    CMD_TRY, CMD_KEEP, CMD_DROP, CMD_ENTRIES, CMD_TEXT, CMD_SAVE_ANYWAY, CMD_MENU,
+    CMD_REVERT = 1, CMD_UNDO, CMD_COPY, CMD_REMOVE, CMD_DEFAULT,
+    CMD_TRY, CMD_KEEP, CMD_DROP, CMD_ENTRIES, CMD_TEXT, CMD_SAVE_ANYWAY,
     ASK_REMOVE, ASK_TRY_NOW, ASK_TRY_LATER, ASK_SAVE_ANYWAY, ASK_KEEP, ASK_DROP, ASK_CANCEL,
     ASK_CLOSE_SAVE, ASK_CLOSE_DISCARD,
+    CMD_SAVE = UUI_CMD_SAVE,   // bootmgr.ui's std=save
 };
 
 #define ROWS_MAX   64
@@ -90,8 +91,8 @@ static char g_st_entries[24], g_st_menu[24], g_st_state[96];
 
 // The menus are bootmgr.ui's; each command= word is one of these.
 static const struct uui_builder_name MENU_NAMES[] = {
-    { "save", CMD_SAVE }, { "save_anyway", CMD_SAVE_ANYWAY }, { "revert", CMD_REVERT }, { "undo", CMD_UNDO },
-    { "exit", CMD_EXIT }, { "copy", CMD_COPY }, { "remove", CMD_REMOVE }, { "default", CMD_DEFAULT },
+    { "save_anyway", CMD_SAVE_ANYWAY }, { "revert", CMD_REVERT }, { "undo", CMD_UNDO },
+    { "copy", CMD_COPY }, { "remove", CMD_REMOVE }, { "default", CMD_DEFAULT },
     { "try", CMD_TRY }, { "keep", CMD_KEEP }, { "drop", CMD_DROP }, { "entries", CMD_ENTRIES },
     { "text", CMD_TEXT },
 };
@@ -105,7 +106,7 @@ static const struct uui_toolbar_item tb_items[] = {
     UUI_TOOLBAR_SEP,
     { "tb-undo",    "Put back the file as it was before the last save", CMD_UNDO, "Undo save", 0, 0, UTHEME_ACT_VIEW },
     // One bar: the menus fold behind it (ui/uui_onebar.h); Ctrl+M shows the menu bar.
-    { "tb-menu",    "Menu",                                 CMD_MENU,    0,              UUI_TB_END, 0, 0 },
+    { "tb-menu",    "Menu",                                 UUI_CMD_MENU, 0,              UUI_TB_END, 0, 0 },
 };
 
 // The dialog LAST: an open one is on top, and the router asks the last
@@ -562,16 +563,15 @@ static void trial_end(int keep) {
 
 // --- commands --------------------------------------------------------------
 
-static void do_command(struct uapp *a, int code) {
-    if (uui_onebar_command(&g_menu, "bootmgr", code)) { uapp_redraw(a); return; }
-    if (code == CMD_MENU) { uui_onebar_open(&g_menu, &g_tb, CMD_MENU); uapp_redraw(a); return; }
-    if (code != CMD_TEXT && code != CMD_ENTRIES && code != CMD_EXIT) sync_title();
+// Every command, by any route -- a menu row, a toolbar item, Save and
+// Revert, an accel= key.
+static void on_command(struct uapp *a, int code) {
+    if (code != CMD_TEXT && code != CMD_ENTRIES) sync_title();
     switch (code) {
     case CMD_SAVE:        do_save(0); break;
     case CMD_SAVE_ANYWAY: do_save(1); break;
     case CMD_REVERT:      revert(); break;
     case CMD_UNDO:        undo_save(); break;
-    case CMD_EXIT:        if (!uapp_question_open(a) && ask_close(a)) uapp_quit(a, 0); return;
     case CMD_ENTRIES:     set_mode(0); break;
     case CMD_TEXT:        set_mode(1); break;
     case CMD_COPY: {
@@ -644,12 +644,10 @@ static void layout_all(int cw, int ch) {
     int pad = utheme_pad(), bt = utheme_control_h(), lh = ugfx_char_h();
     int mb = uui_menubar_height(&g_menu), tb = uui_toolbar_height(&g_tb), sb = uui_statusbar_height(&g_status);
     uui_menubar_set_geometry(&g_menu, 0, 0, cw, mb);
-    uui_menubar_set_bounds(&g_menu, 0, 0, cw, ch);
     uui_segmented_set_geometry(&g_view, 0, 0);
     int segw = g_view.w;
     uui_segmented_set_geometry(&g_view, cw - pad - segw, mb + (tb - g_view.h) / 2);
     uui_toolbar_ops.set_geometry(&g_tb, 0, mb, cw - segw - 2 * pad, tb);
-    uui_toolbar_set_bounds(&g_tb, 0, 0, cw, ch);
     g_top = mb + tb;
     g_bottom = ch - sb;
     uui_statusbar_set_geometry(&g_status, 0, g_bottom, cw, sb);
@@ -798,16 +796,6 @@ static void on_widget(struct uapp *a, int id, int reason) {
             uapp_redraw(a);
         }
         return;
-    case ID_MENU: {
-        int code = uui_menubar_take_code(&g_menu);
-        if (code > 0) do_command(a, code); else uapp_redraw(a);
-        return;
-    }
-    case ID_TB: {
-        int code = uui_toolbar_take_code(&g_tb);
-        if (code > 0) do_command(a, code);
-        return;
-    }
     case ID_ASK: {
         int code = uui_dialog_take_code(&g_ask);
         if (code < 0) return;
@@ -835,7 +823,7 @@ static void on_widget(struct uapp *a, int id, int reason) {
         return;
     }
     case ID_VIEW:
-        do_command(a, g_view.selected ? CMD_TEXT : CMD_ENTRIES);
+        on_command(a, g_view.selected ? CMD_TEXT : CMD_ENTRIES);
         return;
     case ID_TREE: {
         int id2 = uui_tree_selected_id(&g_tree);
@@ -873,11 +861,6 @@ static void on_widget(struct uapp *a, int id, int reason) {
     uapp_redraw(a);
 }
 
-static void on_action(struct uapp *a, int code) {
-    if (code == ID_SAVE) do_command(a, CMD_SAVE);
-    else if (code == ID_REVERT) do_command(a, CMD_REVERT);
-}
-
 static void text_key(int key, unsigned mods) {
     if (key == KEY_PAGE_UP)   { utext_scroll(&g_text.tb, 5);  return; }
     if (key == KEY_PAGE_DOWN) { utext_scroll(&g_text.tb, -5); return; }
@@ -886,13 +869,6 @@ static void text_key(int key, unsigned mods) {
 }
 
 static void on_key(struct uapp *a, int key, unsigned mods) {
-    int code;
-    if (uui_menubar_key(&g_menu, key, &code)) {
-        if (code >= 0) do_command(a, code); else uapp_redraw(a);
-        return;
-    }
-    if (uui_onebar_key(&g_menu, "bootmgr", key, mods)) { uapp_redraw(a); return; }
-    if (key == 0x13) { do_command(a, CMD_SAVE); return; }        // Ctrl+S
     if (g_text_mode) {
         if (!uui_dialog_is_open(&g_ask)) {
             text_key(key, mods);
@@ -907,11 +883,6 @@ static void on_key(struct uapp *a, int key, unsigned mods) {
     drain_words();       // a commit by focus leaving reaches no on_widget
     update_status();
     uapp_redraw(a);
-}
-
-static int on_tick(struct uapp *a) {
-    (void)a;
-    return uui_toolbar_tick(&g_tb);
 }
 
 static int on_close(struct uapp *a) {
@@ -954,10 +925,7 @@ int main(int argc, char **argv) {
     const struct uui_menu_item *bar_rows = uui_builder_menu(menus, "bar", &bar_count);
     if (uui_builder_error(menus)) return uui_builder_run_error(menus);
     uui_menubar_init(&g_menu, bar_rows, bar_count);
-    uui_onebar_load(&g_menu, "bootmgr");
-    g_menu.item_flags = item_flags;
     uui_toolbar_init(&g_tb, tb_items, (int)(sizeof tb_items / sizeof tb_items[0]));
-    g_tb.item_flags = item_flags;
     uui_segmented_init(&g_view, VIEWS, 2, 0);
     uui_tree_init(&g_tree, 0, 0, 0, 0, g_nodes, 0);
     g_tree.sel_style = UUI_SEL_ROUNDED;
@@ -972,8 +940,8 @@ int main(int argc, char **argv) {
     g_text.show_caret = 1;
     g_text.editable = 1;   // its keys are text_key()'s; the menu edits too
     utext_set_wrap(&g_text.tb, UTEXT_WRAP_OFF);
-    uui_button_init(&g_save, 0, 0, 0, 0, "Save", UUI_ROLE(accent), UUI_ROLE(accent_text), ID_SAVE);
-    uui_button_init(&g_revert, 0, 0, 0, 0, "Revert", UUI_ROLE(control_bg), UUI_ROLE(text), ID_REVERT);
+    uui_button_init(&g_save, 0, 0, 0, 0, "Save", UUI_ROLE(accent), UUI_ROLE(accent_text), CMD_SAVE);
+    uui_button_init(&g_revert, 0, 0, 0, 0, "Revert", UUI_ROLE(control_bg), UUI_ROLE(text), CMD_REVERT);
     g_revert.outlined = 1;
     uui_dialog_init(&g_ask);
     set_hidden(ID_TEXT, 1);
@@ -1004,12 +972,11 @@ int main(int argc, char **argv) {
         .on_open      = on_open,
         .on_draw      = on_draw,
         .on_widget    = on_widget,
-        .on_action    = on_action,
+        .on_command   = on_command,
+        .item_flags   = item_flags,
         .on_key       = on_key,
         .on_resize    = on_resize,
-        .on_tick      = on_tick,
         .on_close     = on_close,
-        .tick_ms      = 100,
     };
     return uapp_run(&desc);
 }

@@ -32,7 +32,7 @@
 #include "ui/uui_scale.h"
 #include "ui/uui_table.h"
 #include "ui/uui_toolbar.h"
-#include "ui/uui_onebar.h"
+#include "ui/uui_stdcmd.h"
 #include "ui/uui_transport.h"
 #include "ui/uui_primitives.h"
 #include "ui/uapp.h"
@@ -47,9 +47,9 @@
 enum { ID_MENU = 1, ID_TOOLBAR, ID_LIST, ID_POS, ID_VOL, ID_TRANSPORT };
 
 enum {
-    CMD_OPEN = 1, CMD_RELOAD, CMD_EXIT,
+    CMD_RELOAD = 1,
     CMD_PLAY, CMD_STOP, CMD_PREV, CMD_NEXT, CMD_SHUFFLE, CMD_REPEAT,
-    CMD_PLAYLIST, CMD_VIZ, CMD_FULL, CMD_MENU,
+    CMD_PLAYLIST, CMD_VIZ, CMD_FULL,
 };
 
 static struct uapp *g_app;
@@ -79,21 +79,21 @@ static int g_title_y, g_sub_y, g_spec_y, g_spec_h, g_time_y;
 
 // The menus are player.ui's; each command= word is one of these.
 static const struct uui_builder_name MENU_NAMES[] = {
-    { "open", CMD_OPEN }, { "reload", CMD_RELOAD }, { "exit", CMD_EXIT }, { "play", CMD_PLAY },
+    { "reload", CMD_RELOAD }, { "play", CMD_PLAY },
     { "stop", CMD_STOP }, { "prev", CMD_PREV }, { "next", CMD_NEXT }, { "shuffle", CMD_SHUFFLE },
     { "repeat", CMD_REPEAT }, { "playlist", CMD_PLAYLIST }, { "viz", CMD_VIZ }, { "full", CMD_FULL },
 };
 
 // COLOUR-CODED BY WHAT EACH COMMAND DOES (the theme's action roles).
 static const struct uui_toolbar_item tb_items[] = {
-    { "tb-open",       "Open (Ctrl+O)",       CMD_OPEN,     "Open", 0, 0, UTHEME_ACT_NAV },
+    { "tb-open",       "Open (Ctrl+O)",       UUI_CMD_OPEN, "Open", 0, 0, UTHEME_ACT_NAV },
     UUI_TOOLBAR_SEP,
     { "tb-shuffle",    "Shuffle (R)",         CMD_SHUFFLE,  0, 0, 0, UTHEME_ACT_ARRANGE },
     { "tb-repeat",     "Repeat (L)",          CMD_REPEAT,   0, 0, 0, UTHEME_ACT_ARRANGE },
     { "tb-playlist",   "Playlist (Ctrl+L)",   CMD_PLAYLIST, "Playlist", UUI_TB_END, 0, UTHEME_ACT_VIEW },
     { "tb-fullscreen", "Full screen (F11)",   CMD_FULL,     0, UUI_TB_END, 0, UTHEME_ACT_VIEW },
     // One bar: the menus fold behind it (ui/uui_onebar.h); Ctrl+M shows the menu bar.
-    { "tb-menu",       "Menu",                CMD_MENU,     0, UUI_TB_END, 0, 0 },
+    { "tb-menu",       "Menu",                UUI_CMD_MENU, 0, UUI_TB_END, 0, 0 },
 };
 
 // ONE STATE SOURCE for the menu's ticks and the bar's latches.
@@ -108,16 +108,6 @@ static unsigned item_flags(int code) {
     default:           return 0;
     }
 }
-
-// THE KEYS ARE A TABLE of the commands the menu and the bar run --
-// letters are VLC's (n, p, s, r, l, v).
-static const struct { int key, cmd; } KEYS[] = {
-    { ' ', CMD_PLAY },  { 's', CMD_STOP },  { 'S', CMD_STOP },
-    { 'p', CMD_PREV },  { 'P', CMD_PREV },  { 'n', CMD_NEXT },  { 'N', CMD_NEXT },
-    { 'r', CMD_SHUFFLE }, { 'R', CMD_SHUFFLE }, { 'l', CMD_REPEAT }, { 'L', CMD_REPEAT },
-    { 'v', CMD_VIZ },   { 'V', CMD_VIZ },   { KEY_F11, CMD_FULL }, { KEY_F3, CMD_RELOAD },
-    { 0x0F, CMD_OPEN }, { 0x0C, CMD_PLAYLIST },      // Ctrl+O, Ctrl+L: control codes
-};
 
 // The routed widgets. `.name` is what the layout log reports each as.
 static struct uui_item g_widgets[] = {
@@ -318,7 +308,6 @@ static void layout_all(int cw, int ch) {
 
     if (!g_full) {
         uui_menubar_set_geometry(&g_menu, 0, 0, cw, mb);
-        uui_menubar_set_bounds(&g_menu, 0, 0, cw, ch);
         uui_toolbar_ops.set_geometry(&g_tb, 0, mb, cw, tb);
         uui_statusbar_set_geometry(&g_status, 0, ch - sb, cw, sb);
     }
@@ -466,18 +455,17 @@ static void apply_volume(struct uapp *a) {
     uapp_redraw(a);
 }
 
-static void do_command(struct uapp *a, int code) {
-    if (uui_onebar_command(&g_menu, "player", code)) { uapp_redraw(a); return; }
+// Every command, by any route -- a menu row, a toolbar item, the
+// transport, an accel= key (player.ui's letters are VLC's).
+static void on_command(struct uapp *a, int code) {
     switch (code) {
-    case CMD_MENU:   uui_onebar_open(&g_menu, &g_tb, CMD_MENU); uapp_redraw(a); return;
-    case CMD_OPEN:   open_dialog(a); return;
+    case UUI_CMD_OPEN: open_dialog(a); return;
     case CMD_RELOAD: {
         char keep[ULIST_NAME_MAX] = "";
         if (g_cur >= 0) strlcpy(keep, g_tracks[g_cur].name, sizeof keep);
         load_folder(g_dir, keep);
         break;
     }
-    case CMD_EXIT:   uapp_quit(a, 0); return;
     case CMD_PLAY:   toggle_play(); break;
     case CMD_STOP:
         usnd_stop();
@@ -517,23 +505,11 @@ static void do_command(struct uapp *a, int code) {
 
 static void on_widget(struct uapp *a, int id, int reason) {
     switch (id) {
-    case ID_MENU: {
-        int code = uui_menubar_take_code(&g_menu);   // PARKED in the widget
-        if (code > 0) do_command(a, code);
-        else uapp_redraw(a);
-        return;
-    }
-    case ID_TOOLBAR: {
-        int code = uui_toolbar_take_code(&g_tb);
-        if (code > 0) do_command(a, code);
-        else uapp_redraw(a);
-        return;
-    }
     case ID_TRANSPORT:
         switch (uui_transport_take(&g_tp)) {
-        case UUI_TRANSPORT_PREV: do_command(a, CMD_PREV); break;
-        case UUI_TRANSPORT_PLAY: do_command(a, CMD_PLAY); break;
-        case UUI_TRANSPORT_NEXT: do_command(a, CMD_NEXT); break;
+        case UUI_TRANSPORT_PREV: on_command(a, CMD_PREV); break;
+        case UUI_TRANSPORT_PLAY: on_command(a, CMD_PLAY); break;
+        case UUI_TRANSPORT_NEXT: on_command(a, CMD_NEXT); break;
         default: uapp_redraw(a); break;
         }
         return;
@@ -559,17 +535,9 @@ static void on_widget(struct uapp *a, int id, int reason) {
     }
 }
 
+// What reaches here is a key no player.ui row names.
 static void on_key(struct uapp *a, int key, unsigned mods) {
-    int code;
-    if (!g_full && uui_menubar_key(&g_menu, key, &code)) {
-        if (code >= 0) do_command(a, code);
-        else uapp_redraw(a);
-        return;
-    }
-    if (!g_full && uui_onebar_key(&g_menu, "player", key, mods)) { uapp_redraw(a); return; }
-    if (key == 27 && g_full) { do_command(a, CMD_FULL); return; }   // Esc leaves full screen
-    for (unsigned k = 0; k < sizeof KEYS / sizeof KEYS[0]; k++)
-        if (KEYS[k].key == key) { do_command(a, KEYS[k].cmd); return; }
+    if (key == 27 && g_full) { on_command(a, CMD_FULL); return; }   // Esc leaves full screen
     if (uui_key_is_shortcut(key, mods)) return;
     // Volume and seeking go TO THE SCALES: the widget owns what a step is.
     if (key == '+' || key == '=') { uui_scale_key(&g_vol, KEY_ARROW_RIGHT); apply_volume(a); return; }
@@ -588,7 +556,7 @@ static void on_key(struct uapp *a, int key, unsigned mods) {
 
 static int on_tick(struct uapp *a) {
     (void)a;
-    int redraw = uui_toolbar_tick(&g_tb);
+    int redraw = 0;
     int playing = usnd_playing();
     // THE NEXT TRACK PLAYS when one ends on its own -- not after Stop,
     // and not past the end without Repeat.
@@ -655,10 +623,7 @@ int main(int argc, char **argv) {
     const struct uui_menu_item *bar_rows = uui_builder_menu(menus, "bar", &bar_count);
     if (uui_builder_error(menus)) return uui_builder_run_error(menus);
     uui_menubar_init(&g_menu, bar_rows, bar_count);
-    uui_onebar_load(&g_menu, "player");
-    g_menu.item_flags = item_flags;
     uui_toolbar_init(&g_tb, tb_items, (int)(sizeof tb_items / sizeof tb_items[0]));
-    g_tb.item_flags = item_flags;
     g_tb.accent_latch = 1;   // a latched toggle is filled in the accent
 
     uui_statusbar_init(&g_status);
@@ -694,6 +659,8 @@ int main(int argc, char **argv) {
         .on_size      = on_size,
         .on_draw      = on_draw,
         .on_widget    = on_widget,
+        .on_command   = on_command,
+        .item_flags   = item_flags,
         .on_key       = on_key,
         .on_tick      = on_tick,
         .on_resize    = on_resize,
