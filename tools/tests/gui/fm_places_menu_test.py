@@ -80,7 +80,12 @@ def run(dbg, qmp, res, positive_control):
     res.check("the File Manager opens", win is not None, "no window")
     if not win:
         return
-    lay = fm.wait_layout(dbg, win, lambda l: l.dir.get(0) == "/home/user" and l.treebox and l.treerow) \
+    # Tall enough that the column's last row (/tmp, under three headings and
+    # eleven places) is on screen: the checks click rows they can see.
+    dbg.send("gui resize 960 640")
+    win = dbg.window(fm.TITLE) or win
+    lay = fm.wait_layout(dbg, win, lambda l: l.dir.get(0) == "/home/user" and l.treebox
+                         and "/tmp" in l.treerow.values()) \
         or fm.layout_now(dbg, win)
     # Neither answered: no layout line at all. A check, not an AttributeError
     # three frames later (2026-11-21, once in a full run).

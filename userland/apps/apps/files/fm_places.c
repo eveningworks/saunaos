@@ -480,13 +480,14 @@ static int places_can_drag(void *ctx, int nid) {
 }
 
 // The gap after `after`, before `before` (-1 at an end): beside a row of
-// the dragged row's own group -- files: of the Places list.
+// the dragged row's own group -- files: of the Places list. The top of
+// the list is the gap under its "Places" heading.
 static int places_can_insert(void *ctx, int from, int after, int before) {
     (void)ctx;
     int g = from >= 0 ? group_of(from) : G_LIST;
     if (g == G_NONE) return 0;
     if (before >= 0 && group_of(before) == g)
-        return after < 0 || group_of(after) == g || g != G_LIST;
+        return after < 0 || tree_place_of(after) == TREE_HEADER || group_of(after) == g || g != G_LIST;
     return after >= 0 && group_of(after) == g;
 }
 

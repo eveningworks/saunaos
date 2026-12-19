@@ -135,8 +135,8 @@ struct uui_filedialog {
     // draws them (ui/uui_places.h). place_of[] is a node's places row, -1 a caption.
     struct uui_places places;
     struct uui_tree tree;
-    struct uui_tree_node nodes[UUI_PLACES_MAX + 2];
-    int place_of[UUI_PLACES_MAX + 2];
+    struct uui_tree_node nodes[UUI_PLACES_MAX + 3];   // + a caption per group
+    int place_of[UUI_PLACES_MAX + 3];
     char notes[UUI_PLACES_MAX][24];
     int node_n;
     struct uui_label name_label;

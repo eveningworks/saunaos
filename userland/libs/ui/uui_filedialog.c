@@ -97,21 +97,22 @@ static void add_place(struct uui_filedialog *fd, const char *label, const char *
     uui_places_add(&fd->places, label, icon, path);
 }
 
-// The column's rows from fd->places: the places, "Drives" over the
+// The column's rows from fd->places: "Places" over the places, "Drives" over the
 // volumes a person keeps files on, "Network" over the shares -- the File
 // Manager's column without its folder tree (ui/uui_places.h).
 static void build_nodes(struct uui_filedialog *fd) {
     const struct uui_places *p = &fd->places;
     int n = 0, cap = (int)(sizeof fd->nodes / sizeof fd->nodes[0]);
-    int drives = 0, network = 0;   // each caption once, over the first row it heads
+    int places = 0, drives = 0, network = 0;   // each caption once, over the first row it heads
     for (int i = 0; i < p->count && n < cap; i++) {
         const struct uui_place *r = &p->row[i];
         if (r->device && uui_places_system_drive(r)) continue;
-        int *done = i >= p->network ? &network : i >= p->places ? &drives : 0;
-        if (done && !*done && n + 1 < cap) {
+        int *done = i >= p->network ? &network : i >= p->places ? &drives : &places;
+        if (!*done && n + 1 < cap) {
             *done = 1;
             fd->place_of[n] = -1;
-            fd->nodes[n] = (struct uui_tree_node){ .label = i >= p->network ? "Network" : "Drives",
+            fd->nodes[n] = (struct uui_tree_node){ .label = i >= p->network ? "Network"
+                                                          : i >= p->places ? "Drives" : "Places",
                                                    .kind = UUI_TREE_HEADER, .id = n };
             n++;
         }

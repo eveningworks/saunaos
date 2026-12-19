@@ -1,7 +1,8 @@
 // The navigation tree: the whole left pane, Windows 11 Explorer's shape
-// (chosen from mockups, 2026-10-01) -- the places, a "Drives"
-// heading, then each mounted volume as a root whose folders open under
-// it. A LAZY uui_tree over the set of directories the user has expanded.
+// (chosen from mockups, 2026-10-01) -- a "Places" heading over the
+// places, a "Drives" heading, then each mounted volume as a root whose
+// folders open under it. A LAZY uui_tree over the set of directories the
+// user has expanded.
 //
 // One of the File Manager's units -- see fm_internal.h for what is
 // where and why these share their state directly.
@@ -165,10 +166,16 @@ static int hidden_drive(const struct uui_place *r) {
 // tree on -- off, they are plain rows and nothing opens.
 static int tree_build_head(void) {
     int n = 0;
-    // Every place, three headings, the trailing Network and its Add row.
-    if (!tree_reserve(g_places.count + 5)) return 0;
+    // Every place, a heading per group (Places, Drives, Network), the Add row.
+    if (!tree_reserve(g_places.count + 6)) return 0;
     for (int i = 0; i < g_places.count; i++) {
         const struct uui_place *r = &g_places.row[i];
+        if (i == 0 && g_places.places > 0) {
+            if (!set_row_path(n, "")) return n;
+            g_tree_place[n] = TREE_HEADER;
+            g_tree_nodes[n] = (struct uui_tree_node){ .label = "Places", .kind = UUI_TREE_HEADER };
+            n++;
+        }
         if (i == g_places.places) {
             if (!set_row_path(n, "")) return n;
             g_tree_place[n] = TREE_HEADER;
