@@ -138,6 +138,16 @@ void wm_attention_launched(int pid);
 int wm_attention_lit(uint64_t since_ns, uint64_t now);
 int wm_attention_wait_ms(void);   // -1 with nothing flashing
 void wm_attention_step(void);     // redraws the strip at each flash edge
+// The settings: desktop.taskbar.attention, _.colour, _.show and
+// desktop.windows.focus_stealing (wm_taskbar.c reads them).
+enum wm_attn_look { WM_ATTN_FLASH, WM_ATTN_STAY, WM_ATTN_KEEP, WM_ATTN_OFF };
+enum wm_attn_colour { WM_ATTN_AMBER, WM_ATTN_ACCENT, WM_ATTN_RED };
+enum wm_focus_steal { WM_STEAL_NORMAL, WM_STEAL_OFF, WM_STEAL_STRICT };
+void wm_attention_configure(enum wm_attn_look look, enum wm_attn_colour colour, int reveal,
+                            enum wm_focus_steal level);
+enum wm_attn_colour wm_attention_colour(void);
+// A mark brings a hidden taskbar out: one is set, it is drawn, and the setting says so.
+int wm_attention_reveals(void);
 
 // Minimize, and restore to what the window was before -- maximized
 // stays maximized. Every minimize and restore goes through these two;

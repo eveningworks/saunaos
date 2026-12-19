@@ -4647,6 +4647,17 @@ takes. A dialog is a window like any other here, so a background app's
 dialog opens behind and lights its owner's button with no toolkit change.
 Raising an existing window (`WIN_REQ_ACTIVATE`, `_OWN`) is not gated yet.
 
+**Its settings are KWin's levels cut to three** (KWin has None, Low,
+Medium, High, Extreme): Off is the old behaviour, Normal the rule above,
+and Strict SPENDS a token on the first window it admits -- Wayland's
+single-use activation token -- so a launch earns one window the focus and
+a launcher's later windows ask like anyone's; the focused process's own
+windows and descendants still come forward, since those follow a click or
+a typed command. The look (flash then stay, stay lit, keep flashing, off)
+and the colour are the taskbar's, beside it; Off lights nothing and brings
+no hidden strip out, and with it prevention admits every window, since
+nothing would show the user one held back.
+
 ## A taskbar button's right-click is a jump list in KDE's shape, its Tasks from the desktop entry
 
 **What real systems do.** Windows 11 replaced the taskbar button's window

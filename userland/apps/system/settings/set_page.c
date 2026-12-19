@@ -168,6 +168,7 @@ void set_slot_enabled(struct slot *sl, int idx) {
     sl->sw.disabled     = off;
     sl->seg.disabled    = off;
     sl->gallery.disabled = off;
+    sl->dots.disabled   = off;
     sl->scale.disabled  = off;
     sl->row.disabled    = off;
 }
@@ -226,10 +227,13 @@ static int pick_kind(struct slot *sl, int idx) {
     if (g_widget[idx] == SETTING_ABI_WIDGET_SLIDER)   return CTRL_SLIDER;
     if (g_widget[idx] == SETTING_ABI_WIDGET_GALLERY)  return CTRL_GALLERY;
     if (g_widget[idx] == SETTING_ABI_WIDGET_SEGMENTED) return CTRL_SEGMENTED;
+    if (g_widget[idx] == SETTING_ABI_WIDGET_COLOURS)  return CTRL_COLOURS;
     if (sl->on_idx >= 0)   return CTRL_SWITCH;
     if (fits_segmented(sl)) return CTRL_SEGMENTED;
     return sl->choice_count >= CHOICES_DROPDOWN_MIN ? CTRL_COMBO : CTRL_RADIO;
 }
+
+static void dots_attach(struct slot *sl, int idx);
 
 void load_slot(struct slot *sl, int idx) {
     sl->setting = idx;
@@ -361,7 +365,31 @@ void load_slot(struct slot *sl, int idx) {
     uui_switch_init(&sl->sw, sl->on_idx >= 0 && sl->staged == sl->on_idx);
     uui_gallery_init(&sl->gallery, sl->choice_ptr, sl->choice_count, sl->staged);
     if (sl->kind == CTRL_GALLERY) preview_attach(sl, idx);
+    if (sl->kind == CTRL_COLOURS) dots_attach(sl, idx);
     set_slot_enabled(sl, idx);
+}
+
+// Widget=colours: each choice's dot from `Colour.<value>=` -- RRGGBB, or
+// `accent` for the theme's; grey when the file names none.
+static void dots_attach(struct slot *sl, int idx) {
+    if (!UGROW(sl->dot_rgb, sl->dot_cap, sl->choice_count > 0 ? sl->choice_count : 1)) {
+        sl->kind = CTRL_SEGMENTED;   // the names alone, rather than no control
+        return;
+    }
+    const char *name = g_name[idx];
+    size_t nl = strlen(g_ns[idx]);
+    if (nl && !strncmp(name, g_ns[idx], nl) && name[nl] == '.') name += nl + 1;
+    for (int c = 0; c < sl->choice_count; c++) {
+        char key[SETTING_ABI_VALUE_MAX + 8], word[16];
+        snprintf(key, sizeof key, "%s%s", SETTING_TEXT_KEY_COLOUR, sl->choice_raw[c]);
+        uint32_t rgb = UTHEME_OUTLINE;
+        if (uschema_text_word(g_ns[idx], name, key, word, sizeof word)) {
+            if (!strcmp(word, "accent")) rgb = UTHEME_ACCENT;
+            else rgb = (uint32_t)strtoul(word, 0, 16) & 0xFFFFFF;
+        }
+        sl->dot_rgb[c] = rgb;
+    }
+    uui_colourdots_init(&sl->dots, sl->choice_ptr, sl->dot_rgb, sl->choice_count, sl->staged);
 }
 
 // A slider's readout: the number and its unit, "60 min", "0 = off" left
@@ -818,6 +846,7 @@ static struct uui_item slot_control(struct slot *sl, int i, struct uui_focusable
     case CTRL_SPIN:      it.ops = &uui_spinbox_ops;     it.widget = &sl->spin;   break;
     case CTRL_SWITCH:    it.ops = &uui_switch_ops;      it.widget = &sl->sw;     break;
     case CTRL_SEGMENTED: it.ops = &uui_segmented_ops;   it.widget = &sl->seg;    break;
+    case CTRL_COLOURS:   it.ops = &uui_colourdots_ops;  it.widget = &sl->dots;   break;
     // Cards across the card's whole width, under its text.
     case CTRL_GALLERY:   it.ops = &uui_gallery_ops;     it.widget = &sl->gallery;
                          it.flags = UUI_FILL_W; break;
@@ -1132,6 +1161,7 @@ int control_changed(int slot_index) {
     case CTRL_SWITCH:    sl->staged = sl->sw.on ? sl->on_idx : 1 - sl->on_idx; break;
     case CTRL_SEGMENTED: sl->staged = sl->seg.selected; break;
     case CTRL_GALLERY:   sl->staged = sl->gallery.selected; break;
+    case CTRL_COLOURS:   sl->staged = sl->dots.selected; break;
     default:             sl->staged = sl->radio.selected; break;
     }
     sl->row.changed = sl->setting >= 0 && sl->staged != sl->baseline;
@@ -1209,6 +1239,7 @@ const char *slot_kind_name(const struct slot *sl) {
     case CTRL_SWITCH:    return "switch";
     case CTRL_SEGMENTED: return "segmented";
     case CTRL_GALLERY:   return "gallery";
+    case CTRL_COLOURS:   return "colours";
     case CTRL_SCALE:     return "scale";
     default:             return "radio";
     }
@@ -1225,6 +1256,7 @@ int slot_disabled(const struct slot *sl) {
     case CTRL_SWITCH:    return sl->sw.disabled;
     case CTRL_SEGMENTED: return sl->seg.disabled;
     case CTRL_GALLERY:   return sl->gallery.disabled;
+    case CTRL_COLOURS:   return sl->dots.disabled;
     case CTRL_SCALE:     return sl->scale.disabled;
     default:             return sl->radio.disabled;
     }

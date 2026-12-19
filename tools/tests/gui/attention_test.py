@@ -23,6 +23,12 @@ desktop launch, so each may take the focus); Beta is opened last.
     spawn` takes the focus as before (the control).
   * the Terminal's bell: `dash -c "sleep 4; printf '\\a'"` typed at its
     shell, then another window focused, marks the Terminal's button.
+  * the settings: Stay lit is lit at once and never unlit; Off keeps the
+    request and lights nothing; Red draws the lit button red; with Bring
+    up a hidden taskbar off a request leaves the strip hidden; with focus
+    stealing prevention off the orphan's window takes the focus; and
+    Settings shows the looks as a gallery, the colour as dots and the
+    reveal as a switch.
 
     python3 tools/lib/vm.py --disk <copy> start
     python3 tools/tests/gui/attention_test.py
@@ -35,7 +41,9 @@ auto-hide one and the prevention one's mark; may_take_focus() returning 1
 reddens "kept from the focus" alone; wm_attention_lit() returning 1 reddens
 "it flashes" alone; dropping wm_attention_any() from wants_shown() reddens
 the auto-hide checks alone; the Terminal not calling
-uapp_request_attention() reddens the bell check alone.
+uapp_request_attention() reddens the bell check alone; wm_attention_configure()
+ignoring its arguments reddens the five setting checks and leaves the
+Settings rows green.
 
 It leaves every taskbar setting UNSET and the shipped pins on the way out.
 """
@@ -65,7 +73,10 @@ TERMINAL = "/bin/wm/apps/uterm"
 FLASH_S = 3.0          # wm_attention.c: three flashes of 2 x 500 ms
 SETTINGS = ("taskbar.buttons", "taskbar.align", "taskbar.float", "start.position", "taskbar.theme",
             "taskbar.height", "taskbar.combine", "taskbar.peek", "taskbar.visibility",
-            "taskbar.position")
+            "taskbar.position", "taskbar.attention", "taskbar.attention.colour",
+            "taskbar.attention.show", "windows.focus_stealing")
+SETTINGS_APP = "/bin/wm/system/settings"
+CONTROL_RE = re.compile(r"settings: control \d+ (\S+) (-?\d+) (-?\d+) (-?\d+) (-?\d+) rows (\d+) kind (\w+)")
 
 
 def rgb(v):
@@ -251,6 +262,86 @@ def main():
         res.check("a bell in the Terminal while another window is focused marks its button",
                   term is not None and tb_term is not None and focused_title(dbg) == "Delta",
                   f"terminal {term and term['title']}, focused {focused_title(dbg)}")
+
+        # --- the settings ------------------------------------------------
+        print("the settings")
+        a_b = lambda: button(taskbar(dbg), "Alpha")
+
+        def ask_again(look):
+            """Alpha asks afresh under `look`, Delta in front: focus Delta, set, ask."""
+            d = button(taskbar(dbg), "Delta")
+            if d:
+                dbg.click(d["cx"], d["cy"])
+            dbg.send(f"sh config set desktop.taskbar.attention {look}")
+            dbg.settle()
+            alpha.cmd("a")
+            return wait_button(dbg, "Alpha", lambda b: b.get("attention"))
+
+        ask_again("stay")
+        seen = set()
+        t1 = time.time()
+        while time.time() - t1 < 1.6:
+            seen.add(bool((a_b() or {}).get("lit")))
+        res.check("Stay lit: lit at once and never unlit", seen == {True}, f"lit states seen {seen}")
+        dbg.click(a_b()["cx"], a_b()["cy"])
+
+        ask_again("off")
+        b = a_b() or {}
+        res.check("Off: the request is kept but nothing is lit", b.get("attention") is True and not b.get("lit"),
+                  f"{b.get('attention')}, lit {b.get('lit')}")
+        dbg.click(b["cx"], b["cy"])
+
+        dbg.send("sh config set desktop.taskbar.attention.colour red")
+        ask_again("stay")
+        dbg.settle()
+        a = a_b()
+        c = shot("red").getpixel((a["x"] + a["w"] - 6, a["cy"] - 10))
+        res.check("the colour setting: Red draws the lit button red, not amber",
+                  c[0] - c[1] > 25 and c[0] - c[2] > 25 and abs(c[1] - c[2]) < 25, f"{c}")
+        dbg.click(a["cx"], a["cy"])
+        dbg.send("sh config unset desktop.taskbar.attention.colour")
+
+        dbg.send("sh config set desktop.taskbar.attention.show off")
+        dbg.warp_cursor(qmp, sw // 2, sh // 3)
+        dbg.send("sh config set desktop.taskbar.visibility autohide")
+        harness.poll(lambda: (lambda t: t if t.get("band", {}).get("y") == sh - 2 else None)(taskbar(dbg)), 8)
+        beta.cmd("a")
+        wait_button(dbg, "Beta", lambda b: b.get("attention"))
+        time.sleep(0.8)   # sleep-ok: proving a NON-event -- the strip had its chance to come out
+        tb = taskbar(dbg)
+        res.check("Bring up a hidden taskbar off: a request leaves it hidden",
+                  tb.get("band", {}).get("y") == sh - 2, f"band {tb.get('band')}")
+        for k in ("taskbar.visibility", "taskbar.attention.show", "taskbar.attention"):
+            dbg.send(f"sh config unset desktop.{k}")
+
+        dbg.send("sh config set desktop.windows.focus_stealing off")
+        dbg.settle()
+        dbg.send(f"tsh {CLIENT} Epsilon </dev/null >/dev/null 2>&1 &")
+        e = dbg.wait_window("Epsilon", 15)
+        res.check("focus stealing prevention off: the orphan's window takes the focus",
+                  e is not None and focused_title(dbg) == "Epsilon", f"focused {focused_title(dbg)}")
+        if e:
+            dbg.send(f"gui kill {e['client_pid']}")
+        dbg.send("sh config unset desktop.windows.focus_stealing")
+
+        # What Settings draws for them: a gallery, the dots, a switch, a dropdown.
+        dbg.logs("settings: control")   # what an earlier page said is not this one's
+        dbg.send(f"gui spawn {SETTINGS_APP} desktop.taskbar.attention")
+        kinds = {}
+
+        def page_kinds():
+            for line in dbg.logs("settings: control"):
+                m = CONTROL_RE.search(line)
+                if m:
+                    kinds[m.group(1)] = m.group(7)
+            return kinds if "desktop.taskbar.attention.show" in kinds else None
+        harness.poll(page_kinds, 20)
+        res.check("Settings' Attention rows: the looks a gallery, the colour as dots, the switch",
+                  kinds.get("desktop.taskbar.attention") == "gallery"
+                  and kinds.get("desktop.taskbar.attention.colour") == "colours"
+                  and kinds.get("desktop.taskbar.attention.show") == "switch",
+                  f"{ {k: v for k, v in kinds.items() if 'attention' in k} }")
+        dbg.close_window("System Settings")
 
         for c in (alpha, beta, delta):
             c.cmd("q")

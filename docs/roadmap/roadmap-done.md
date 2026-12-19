@@ -705,6 +705,7 @@ them by title.
 - [x] Auto-hide the taskbar, and a taskbar on the top or a side edge -- KDE's panels go on any edge; Windows 11 kept auto-hide only
 - [x] A wide side taskbar with labelled buttons -- Windows 10's and KDE's wide vertical panels
 - [x] An auto-hidden taskbar shows itself when a window asks for attention -- Windows' flashing button
+- [x] Attention settings: an Attention section on the Taskbar page, focus stealing's level, the Terminal's Bell
 
 ### Accessibility
 

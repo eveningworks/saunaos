@@ -409,6 +409,23 @@ void taskbar_poll_config(void) {
     setting_get("desktop.taskbar.visibility", &msg);
     enum taskbar_visibility vis = k_strcmp(msg.value, "autohide") == 0 ? TASKBAR_VIS_AUTOHIDE :
                                   k_strcmp(msg.value, "dodge") == 0    ? TASKBAR_VIS_DODGE : TASKBAR_VIS_SHOW;
+    // ATTENTION (wm_attention.c): the look, its colour, whether a mark
+    // brings the strip out, and how new windows earn the focus.
+    {
+        setting_get("desktop.taskbar.attention", &msg);
+        enum wm_attn_look look = k_strcmp(msg.value, "stay") == 0 ? WM_ATTN_STAY :
+                                 k_strcmp(msg.value, "keep") == 0 ? WM_ATTN_KEEP :
+                                 k_strcmp(msg.value, "off") == 0  ? WM_ATTN_OFF : WM_ATTN_FLASH;
+        setting_get("desktop.taskbar.attention.colour", &msg);
+        enum wm_attn_colour colour = k_strcmp(msg.value, "accent") == 0 ? WM_ATTN_ACCENT :
+                                     k_strcmp(msg.value, "red") == 0    ? WM_ATTN_RED : WM_ATTN_AMBER;
+        setting_get("desktop.taskbar.attention.show", &msg);
+        int reveal = k_strcmp(msg.value, "off") != 0;
+        setting_get("desktop.windows.focus_stealing", &msg);
+        enum wm_focus_steal level = k_strcmp(msg.value, "off") == 0    ? WM_STEAL_OFF :
+                                    k_strcmp(msg.value, "strict") == 0 ? WM_STEAL_STRICT : WM_STEAL_NORMAL;
+        wm_attention_configure(look, colour, reveal, level);
+    }
     setting_get("desktop.taskbar.peek", &msg);
     wm_peek_set_mode(k_strcmp(msg.value, "off") == 0 ? WM_PEEK_OFF :
                      k_strcmp(msg.value, "highlight") == 0 ? WM_PEEK_HIGHLIGHT :

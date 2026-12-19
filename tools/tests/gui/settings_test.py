@@ -167,7 +167,7 @@ def _since(mark, pattern):
 
 
 CONTROL_RE = (r"settings: control (\d+) (\S+) (-?\d+) (-?\d+) (-?\d+) (-?\d+) "
-               r"rows (\d+) kind (radio|combo|slider|spin|text|keycap|switch|segmented|gallery|scale)")
+               r"rows (\d+) kind (radio|combo|slider|spin|text|keycap|switch|segmented|gallery|colours|scale)")
 
 
 def slots(dbg, mark):

@@ -72,7 +72,7 @@ static int wants_shown(void) {
     if (wm_top_covers_screen()) return 0;
     if (start_menu_open || wm_overlay_tray_card_open() || taskbar_numbers()) return 1;
     if (taskbar_band_hit(wm_ptr_x, wm_ptr_y)) return 1;
-    if (wm_attention_any()) return 1;   // until the asking window is focused
+    if (wm_attention_reveals()) return 1;   // until the asking window is focused
     if (g_vis == TASKBAR_VIS_DODGE && !window_over_band()) return 1;
     return 0;
 }

@@ -4,6 +4,10 @@ Each entry of [bugs.md](bugs.md) longer than a line, in full, under a heading th
 title -- the list stays one line an entry (`check_docs.py` caps it), the evidence lives here.
 An entry deleted from the list (fixed, or its cause found) takes its block with it.
 
+### A STACKED SEGMENTED ROW IN AN OPTIONS PAGE RUNS PAST ITS CARD'S RIGHT PADDING
+
+Seen 2026-12-19 while adding the Terminal's Bell (`terminal.ui`, Options > Shell and tabs) with the labels "Taskbar, when not looking", "Taskbar and a flash of the window" and "Off": the row stacked under its caption, and the segmented control, each segment as wide as the widest label (`snug` off), ran to x 1008 in a card whose inner edge is x 993 (a 971 px window at 1280x720). Shorter labels were shipped instead; the layout itself still lets a stacked control be wider than the card's inner width. Not yet traced to `uui_prefs` or `uui_setting_row`.
+
 ### THE DEBUG CONSOLE'S `spawn` CAN HANG THE MACHINE WHILE PROCESSES QUEUE ON THE ROOT MOUNT'S LOCK
 
 **THE DEBUG CONSOLE'S `spawn` CAN HANG THE MACHINE WHILE PROCESSES QUEUE ON THE ROOT MOUNT'S LOCK** (2026-11-30, once in three such loads, KVM four vCPUs, the lock-free path off): the kernel context spins in `kmutex_lock()` holding the kernel lock, and the mount's lock is handed to a parked waiter that needs the kernel lock to run. Not run on HEAD. 2026-12-06: the console went silent again on ONE vCPU under eight root `fsck -r /` loops (1 in 1, cause not established). Repro in `docs/roadmap/roadmap-details.md`.

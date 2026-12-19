@@ -1617,10 +1617,15 @@ static void draw_tb_pill(struct ugfx_surface *s, int x, int y, int w, int h, int
     draw_tb_pill_ink(s, x, y, w, h, focused ? 16 : 6, focused ? p->accent : p->running);
 }
 
-// A BUTTON ASKING FOR ATTENTION (wm_attention.c): amber, the strip's
-// "needs you" ink -- paused progress's, deeper on a light strip.
+// A BUTTON ASKING FOR ATTENTION (wm_attention.c), in its setting's ink:
+// amber by default -- paused progress's -- deeper on a light strip.
 static uint32_t tb_attention_ink(void) {
-    return taskbar_dark() ? ugfx_rgb(0xE8, 0xB4, 0x5A) : ugfx_rgb(0xA0, 0x5C, 0x00);
+    int dark = taskbar_dark();
+    switch (wm_attention_colour()) {
+    case WM_ATTN_ACCENT: return taskbar_palette()->accent;
+    case WM_ATTN_RED:    return dark ? ugfx_rgb(0xEC, 0x7B, 0x70) : ugfx_rgb(0xB2, 0x3A, 0x32);
+    default:             return dark ? ugfx_rgb(0xE8, 0xB4, 0x5A) : ugfx_rgb(0xA0, 0x5C, 0x00);
+    }
 }
 #define TB_ATTENTION_FILL 97   // of 255: the ink over the strip, a lit button's ground
 

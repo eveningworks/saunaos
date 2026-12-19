@@ -914,6 +914,38 @@ static void tbvis_tile(struct ugfx_surface *s, int i, int x, int y, int w, int h
     ugfx_fill_rect(s, x, y + h - bar, w, bar - r, MINI_TASKBAR);
 }
 
+// desktop.taskbar.attention: one window button on the strip, lit as the
+// WM lights it (wm_render.c) in the staged colour -- dots over it for the
+// flashing, three for a few, six for for good; Off a plain button.
+static uint32_t attention_ink(void) {
+    char c[SETTING_ABI_VALUE_MAX];
+    page_value("desktop.taskbar.attention.colour", c, sizeof c);
+    if (!strcmp(c, "accent")) return UTHEME_ACCENT;
+    if (!strcmp(c, "red")) return ugfx_rgb(0xEC, 0x7B, 0x70);
+    return ugfx_rgb(0xE8, 0xB4, 0x5A);
+}
+
+static void tbattn_tile(struct ugfx_surface *s, int i, int x, int y, int w, int h, void *ctx) {
+    const char *v = choice_word(ctx, i);
+    int ch = ugfx_char_h(), bar = ch * 2;
+    if (bar > h / 2) bar = h / 2;
+    int top = mini_tb_strip(s, x, y, w, h, bar);
+    uint32_t ink = attention_ink();
+    int bw = ugfx_text_width("Notepad") + ch * 2 + ch / 2, bx = x + (w - bw) / 2, by = top + 2, bh = bar - 4;
+    int off = !strcmp(v, "off"), keep = !strcmp(v, "keep");
+    if (!off) uui_fill_round_rect(s, bx, by, bw, bh, ch / 4, ugfx_blend(MINI_TASKBAR, ink, keep ? 150 : 97));
+    const struct uimg *im = icon_get("notepad", ch);
+    if (im) ugfx_blit_alpha(s, bx + ch / 2, by + (bh - im->h) / 2, im->w, im->h, im->px, im->w);
+    uint32_t ground = off ? MINI_TASKBAR : ugfx_blend(MINI_TASKBAR, ink, keep ? 150 : 97);
+    ugfx_draw_string_clipped(s, bx + ch * 2, by + (bh - ch) / 2, bw - ch * 2, "Notepad", 0xFFFFFF, ground);
+    if (off) ugfx_fill_rect(s, bx + bw / 2 - ch / 2, by + bh - 2, ch, 2, ugfx_rgb(0x8A, 0x8F, 0x99));
+    else ugfx_fill_rect(s, bx + ch / 3, by + bh - 2, bw - 2 * (ch / 3), 2, ink);
+    // THE FLASHING, as marks over the button: a few, or for good.
+    int dots = !strcmp(v, "flash") ? 3 : keep ? 6 : 0, d = ugfx_px(4), gap = ugfx_px(3);
+    for (int k = 0; k < dots; k++)
+        uui_fill_round_rect(s, bx + bw - (dots - k) * (d + gap), by - d - gap, d, d, UUI_CAPSULE, ink);
+}
+
 // desktop.start.button: text, the mark, or both.
 static void startbutton_tile(struct ugfx_surface *s, int i, int x, int y, int w, int h, void *ctx) {
     struct mini_tb t = { .btn = MINI_TWO, .n = 2, .active = 1 };
@@ -1132,6 +1164,7 @@ static const struct {
     { "tbcombine", tbcombine_tile },
     { "tbedge", tbedge_tile },
     { "tbvis", tbvis_tile },
+    { "tbattn", tbattn_tile },
     { "startbutton", startbutton_tile },
     { "startpos", startpos_tile },
     { "startlist", startlist_tile },

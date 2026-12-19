@@ -33,6 +33,7 @@
 #include "ui/uui_switch.h"
 #include "ui/uui_segmented.h"
 #include "ui/uui_gallery.h"
+#include "ui/uui_colourdots.h"
 #include "ui/uui_setting_row.h"
 #include "ui/uui_link.h"
 #include "ui/uui_section.h"
@@ -88,7 +89,7 @@ extern int g_cap;
 
 // struct slot's `kind`.
 enum { CTRL_RADIO = 0, CTRL_COMBO, CTRL_SLIDER, CTRL_SPIN, CTRL_TEXT,
-       CTRL_KEYCAP, CTRL_SWITCH, CTRL_SEGMENTED, CTRL_GALLERY, CTRL_SCALE };
+       CTRL_KEYCAP, CTRL_SWITCH, CTRL_SEGMENTED, CTRL_GALLERY, CTRL_SCALE, CTRL_COLOURS };
 
 // A NUMBER gets a slider with its value beside it (CTRL_SCALE) when its
 // range is at most this many steps -- a drag can still land on each one;
@@ -169,6 +170,9 @@ struct slot {
     struct uui_switch     sw;       // a two-valued state (onoff pairs)
     struct uui_segmented  seg;      // a few short names, side by side
     struct uui_gallery    gallery;  // Widget=gallery: a card per choice, Preview= paints it
+    struct uui_colourdots dots;     // Widget=colours: a dot per choice, Colour.<value>= its colour
+    uint32_t *dot_rgb;              // ... grown with the choices
+    int dot_cap;
     // CTRL_SCALE: an INT on a small range, a slider and the value
     // beside it -- the row's control is `scale_row`, the two in a row.
     struct uui_scale      scale;

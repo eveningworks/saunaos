@@ -362,8 +362,8 @@ this the obvious way), not from how much history it accumulated.
   an on/off pair (on/off, yes/no, true/false, enabled/disabled, 1/0), a
   `uui_segmented` for two to four names that fit side by side, a
   `uui_radio_list` inside the card for a few long ones, a dropdown from
-  `CHOICES_DROPDOWN_MIN` up. `Widget=dropdown`, `Widget=slider` and
-  `Widget=gallery` in `/usr/share/settings` still win; `Widget=radio` now
+  `CHOICES_DROPDOWN_MIN` up. `Widget=dropdown`, `Widget=slider`,
+  `Widget=gallery`, `Widget=segmented` and `Widget=colours` in `/usr/share/settings` still win; `Widget=radio` now
   means the same as `auto`. A number is a spinbox, a string a field, a key combination a
   capture control, as before.
 

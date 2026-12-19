@@ -25,8 +25,28 @@
 
 // A launch's token lasts this long: what a slow program needs to open its
 // first window under TCG, and short enough that a daemon the desktop
-// started at login cannot take the focus an hour later.
+// started at login cannot take the focus an hour later. Strict: the same
+// life, but a token is spent by the first window it admits.
 #define ADMIT_LAUNCH_MS 30000
+
+static enum wm_attn_look g_look = WM_ATTN_FLASH;
+static enum wm_attn_colour g_colour = WM_ATTN_AMBER;
+static int g_reveal = 1;
+static enum wm_focus_steal g_level = WM_STEAL_NORMAL;
+
+void wm_attention_configure(enum wm_attn_look look, enum wm_attn_colour colour, int reveal,
+                            enum wm_focus_steal level) {
+    if (look != g_look || colour != g_colour) {
+        taskbar_damage();
+        WM_REDRAW();
+    }
+    g_look = look;
+    g_colour = colour;
+    g_reveal = reveal;
+    g_level = level;
+}
+
+enum wm_attn_colour wm_attention_colour(void) { return g_colour; }
 #define ANCESTRY_MAX 16   // a ppid chain longer than this is not followed
 
 struct token { int pid; uint64_t ns; };
@@ -46,10 +66,14 @@ void wm_attention_launched(int pid) {
     g_tok[g_ntok++] = (struct token){ pid, now };
 }
 
+// STRICT SPENDS IT: one launch earns one window the focus, xdg-activation's
+// single-use token, so a launcher's later windows ask like anyone's.
 static int has_token(int pid, uint64_t now) {
-    for (int i = 0; i < g_ntok; i++)
-        if (g_tok[i].pid == pid && now - g_tok[i].ns < (uint64_t)ADMIT_LAUNCH_MS * 1000000ull)
-            return 1;
+    for (int i = 0; i < g_ntok; i++) {
+        if (g_tok[i].pid != pid || now - g_tok[i].ns >= (uint64_t)ADMIT_LAUNCH_MS * 1000000ull) continue;
+        if (g_level == WM_STEAL_STRICT) g_tok[i] = g_tok[--g_ntok];
+        return 1;
+    }
     return 0;
 }
 
@@ -62,8 +86,9 @@ static int ppid_of(int pid) {
 
 // The rule above, for a window of `pid` opening while `focus_pid` (0 for
 // a window of the compositor's own) has the focus.
+// WITH THE LOOK OFF, NOTHING WOULD SAY a window was kept back, so none is.
 static int may_take_focus(int pid, int focus_pid) {
-    if (!focus_pid || pid == focus_pid) return 1;
+    if (g_level == WM_STEAL_OFF || g_look == WM_ATTN_OFF || !focus_pid || pid == focus_pid) return 1;
     uint64_t now = now_ns();
     int p = pid;
     for (int depth = 0; depth < ANCESTRY_MAX && p > 0; depth++) {
@@ -119,6 +144,8 @@ int wm_attention_any(void) {
     return 0;
 }
 
+int wm_attention_reveals(void) { return g_reveal && g_look != WM_ATTN_OFF && wm_attention_any(); }
+
 // The focused toplevel among windows[0 .. below-1] -- wm_focus_index()'s
 // rule, for the stack as it was before windows[below] arrived.
 static int focus_below(int below) {
@@ -149,14 +176,21 @@ int wm_focus_admit(int idx) {
 
 // ---- the flashing ---------------------------------------------------
 
-// Three flashes, then lit for good -- Windows' ForegroundFlashCount.
+// Three flashes, then lit for good -- Windows' ForegroundFlashCount; the
+// look setting may make it lit at once, flashing for good, or never.
 #define FLASH_HALF_MS 500
 #define FLASH_COUNT   3
 #define FLASH_MS      (FLASH_HALF_MS * 2 * FLASH_COUNT)
 
+// How long a mark flashes: 0 none, UINT64_MAX for good.
+static uint64_t flash_ms(void) {
+    return g_look == WM_ATTN_FLASH ? FLASH_MS : g_look == WM_ATTN_KEEP ? UINT64_MAX : 0;
+}
+
 int wm_attention_lit(uint64_t since_ns, uint64_t now) {
+    if (g_look == WM_ATTN_OFF) return 0;
     uint64_t ms = now > since_ns ? (now - since_ns) / 1000000ull : 0;
-    if (ms >= FLASH_MS) return 1;
+    if (ms >= flash_ms()) return 1;
     return (ms / FLASH_HALF_MS) % 2 == 0;
 }
 
@@ -168,7 +202,7 @@ int wm_attention_wait_ms(void) {
     for (int i = 0; i < window_count; i++) {
         if (!windows[i]->attention) continue;
         uint64_t ms = (now - windows[i]->attention_ns) / 1000000ull;
-        if (ms >= FLASH_MS) continue;
+        if (ms >= flash_ms()) continue;
         int left = (int)(FLASH_HALF_MS - ms % FLASH_HALF_MS);
         if (best < 0 || left < best) best = left;
     }
@@ -183,7 +217,7 @@ void wm_attention_step(void) {
         // A half-period boundary crossed since the last redraw, while flashing.
         uint64_t a = g_step_ns > t0 ? (g_step_ns - t0) / 1000000ull : 0;
         uint64_t b = (now - t0) / 1000000ull;
-        if (a >= FLASH_MS) continue;
+        if (a >= flash_ms()) continue;
         if (a / FLASH_HALF_MS != b / FLASH_HALF_MS) {
             taskbar_damage();
             WM_REDRAW();

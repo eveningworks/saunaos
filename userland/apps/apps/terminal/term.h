@@ -61,6 +61,10 @@ int term_scheme_list(char (**names)[TERM_NAME_MAX], int *ncap,
 
 enum term_cursor_shape { TERM_CURSOR_BLOCK = 0, TERM_CURSOR_UNDER, TERM_CURSOR_BAR };
 
+// What a program's bell (BEL) does: light the taskbar button while you
+// look elsewhere; that and a flash round the grid; nothing.
+enum term_bell { TERM_BELL_TASKBAR = 0, TERM_BELL_FLASH, TERM_BELL_OFF };
+
 // Where a new tab's shell starts: the home directory, or wherever the
 // selected tab's shell last said it was (its OSC title).
 enum term_newtab_dir { TERM_NEWTAB_HERE = 0, TERM_NEWTAB_HOME };
@@ -87,6 +91,7 @@ struct term_conf {
     int scroll_on_output;
     int confirm_close;    // ask before closing a window with more than one tab
     int effect;           // a new window opens with the screen effect on
+    int bell;             // enum term_bell
     struct ucrt_look crt; // what the screen effect looks like, on or off
 };
 

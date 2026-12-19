@@ -549,6 +549,11 @@ static void session_default_title(struct session *s, char *dst) {
 // arrived. A title that moved is said on its OWN line, and only when it
 // changed: a test asserts on the text rather than a tab label's pixels,
 // and it is not in the layout line because a title may hold spaces.
+// THE VISUAL BELL: a frame round the grid in the text's colour, for
+// VBELL_MS from the bell -- Windows Terminal's "window" bell style.
+#define VBELL_MS 150
+static uint64_t g_vbell_ns;   // 0: none showing
+
 static int drain(struct session *s) {
     int got = uvterm_drain(&s->t);
     if (s->t.title_moved) {
@@ -570,9 +575,14 @@ static int drain(struct session *s) {
         s->t.bell_rang = 0;
         if (now - said_ns >= 1000000000ull) {
             said_ns = now;
-            ulogf("uterm: tab %d bell\n", s->index);
+            ulogf("uterm: tab %d bell (%s)\n", s->index,
+                  g_conf.bell == TERM_BELL_OFF ? "off" : g_conf.bell == TERM_BELL_FLASH ? "flash" : "taskbar");
         }
-        uapp_request_attention(g_app);
+        if (g_conf.bell != TERM_BELL_OFF) uapp_request_attention(g_app);
+        if (g_conf.bell == TERM_BELL_FLASH && s == active()) {
+            g_vbell_ns = now;
+            uapp_redraw(g_app);
+        }
     }
     return got;
 }
@@ -984,6 +994,19 @@ static void draw(struct ugfx_surface *s, int focused) {
     draw_hits(s, ses, top);
     uvterm_draw_caret(&ses->t, s, g_margin, top + g_margin, &look);
     draw_effect(s, top, gr);
+    if (g_vbell_ns) {
+        if (sys_monotonic_ns() - g_vbell_ns < VBELL_MS * 1000000ull) {
+            int b = ugfx_px(3), gh = s->h - top;
+            uint32_t ink = VGA_RGB[VT_FG];
+            ugfx_fill_rect(s, 0, top, gr, b, ink);
+            ugfx_fill_rect(s, 0, top + gh - b, gr, b, ink);
+            ugfx_fill_rect(s, 0, top, b, gh, ink);
+            ugfx_fill_rect(s, gr - b, top, b, gh, ink);
+            uui_anim_request();   // a frame again, to take it away
+        } else {
+            g_vbell_ns = 0;
+        }
+    }
     // After the effect: the scrollbar is the window's, not the tube's.
     draw_scrollbar(s, ses);
     ugfx_set_font(was_font);

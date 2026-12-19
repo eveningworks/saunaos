@@ -1805,8 +1805,11 @@ from the default (a sound card, a USB mouse, `--reboot`).
   hide delay until the asking window is focused; a tbclient started by an
   orphaned `tsh ... &` opens below the focused window, marked, while a
   `gui spawn` one takes the focus; a bell typed at the Terminal's shell,
-  another window focused, marks the Terminal. Its positive controls are
-  in its docstring. In `gui_regress.py`.
+  another window focused, marks the Terminal. Then the settings: Stay lit
+  never unlit, Off lighting nothing, Red drawn red, the reveal switch off
+  leaving the strip hidden, prevention off letting the orphan in, and
+  Settings' Attention rows as a gallery, `colours` dots and a switch. Its
+  positive controls are in its docstring. In `gui_regress.py`.
 - **`taskbar_style_test.py`** -- the taskbar's independent layout
   settings (`desktop.taskbar.buttons`, `_align`, `desktop.start.position`,
   `desktop.taskbar.float`) and its two themes, each checked in the WM's

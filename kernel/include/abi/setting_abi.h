@@ -73,6 +73,10 @@ enum setting_result {
 // The choices side by side as one segmented control, however many --
 // steps of one quantity (100% .. 200%) read as a row, never a list.
 #define SETTING_ABI_WIDGET_SEGMENTED 5
+// A few named COLOURS, one chosen: a round dot per choice with its name
+// (ui/uui_colourdots.h). Each choice's colour is the text file's
+// `Colour.<value>=` -- RRGGBB, or `accent` for the theme's.
+#define SETTING_ABI_WIDGET_COLOURS  6
 
 // `sflags` above.
 //

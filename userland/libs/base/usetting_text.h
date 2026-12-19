@@ -63,6 +63,7 @@
 #define SETTING_TEXT_KEY_HIDDEN   "Hidden"
 #define SETTING_TEXT_KEY_ORDER    "Order"
 #define SETTING_TEXT_KEY_PREVIEW  "Preview"
+#define SETTING_TEXT_KEY_COLOUR   "Colour."   // + a choice's value: Widget=colours' dot
 #define SETTING_TEXT_KEY_SECTION  "Section"   // System Settings' card groups
 #define SETTING_TEXT_KEY_SORT     "Sort"
 #define SETTING_TEXT_KEY_LABEL    "Label"

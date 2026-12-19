@@ -203,6 +203,7 @@ static const char *const CURSOR_WORDS[] = { "block", "underline", "bar" };
 
 static const char *const NEWTAB_WORDS[] = { "here", "home" };    // enum term_newtab_dir
 static const char *const ONEXIT_WORDS[] = { "close", "keep" };
+static const char *const BELL_WORDS[] = { "taskbar", "flash", "off" };   // enum term_bell
 
 static int scheme_ok(const char *v) { return v[0] != '\0'; }
 static int shell_ok(const char *v) { return v[0] == '/'; }
@@ -229,6 +230,7 @@ static const struct upref KEYS[] = {
     UPREF_BOOL_KEY("copy_on_select",   C, copy_on_select,   1),
     UPREF_BOOL_KEY("scroll_on_output", C, scroll_on_output, 1),
     UPREF_BOOL_KEY("confirm_close",    C, confirm_close,    1),
+    UPREF_WORD_KEY("bell",             C, bell,             BELL_WORDS, 3, TERM_BELL_TASKBAR),
     UCRT_PREF_KEYS(C, effect, crt),
 };
 #undef C

@@ -132,6 +132,11 @@ options #options title="Terminal Options" size=118x36 {
             item "Keep it open" value=keep
         }
         check #confirm "Ask before closing several tabs" key=confirm_close
+        choice #bell caption="Bell" desc="A program's bell (Ctrl-G) lights the taskbar button while you look elsewhere" key=bell {
+            item "Taskbar" value=taskbar
+            item "Taskbar and a flash" value=flash
+            item "Off" value=off
+        }
     }
     page "Scrolling and mouse" icon=tb-pointer note="History, the scroll bar and selecting" {
         number #scrollback caption="Scrollback" desc="Lines kept above the screen" key=scrollback step=100 unit=lines
