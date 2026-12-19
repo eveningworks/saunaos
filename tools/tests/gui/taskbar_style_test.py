@@ -74,6 +74,13 @@ def rgb(v):
     return ((v >> 16) & 255, (v >> 8) & 255, v & 255)
 
 
+def labelled(b):
+    """A button's label is its window's title, or a non-empty head of it
+    cut with ".." where the title does not fit ("Untitled - Notep..")."""
+    lab, title = b["label"], b["title"]
+    return lab == title or (lab.endswith("..") and len(lab) > 2 and title.startswith(lab[:-2]))
+
+
 def taskbar(dbg):
     return dbg.json("gui taskbar --json")
 
@@ -151,7 +158,7 @@ def main():
                   st.get("mark") is not None and st["x"] == 0, f"start: {st}")
         btns = tb["buttons"]
         res.check("the window buttons are labelled with their titles",
-                  len(btns) >= 2 and all(b["label"] == b["title"] for b in btns),
+                  len(btns) >= 2 and all(labelled(b) for b in btns),
                   f"{[(b['title'], b['label']) for b in btns]}")
         corner = pixel(qmp, tmp, "classic", 2, tb["y"] + tb["h"] // 2)
         res.check("the screen's bottom-left corner is the strip",
@@ -313,7 +320,7 @@ def main():
         left = btns[0]["x"] if btns else 0
         right = max(b["x"] + b["w"] for b in btns) if btns else 0
         res.check("labelled buttons can be centred too",
-                  btns and all(b["label"] == b["title"] for b in btns)
+                  btns and all(labelled(b) for b in btns)
                   and abs((left + right) / 2 - sw / 2) <= 3,
                   f"buttons {left}..{right} on {sw}, labels {[b['label'] for b in btns]}")
         set_and_wait(dbg, "desktop.taskbar.align", None, lambda t: t.get("align_center") is False)

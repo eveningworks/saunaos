@@ -1264,6 +1264,18 @@ static void options(void) {
     utest_check(!uui_builder_options_open(b, "o", &d, 0, 0, 0), "an options not yet bound does not open");
     uui_builder_free(b);
 
+    // An options block's title is not whose About it is: the Terminal's
+    // Help said "About Terminal Options" when its window was still C.
+    static const char ABOUT_MENU[] = "menu #m {\n    item std=about\n}\n";
+    char src[sizeof OPTS + sizeof ABOUT_MENU];
+    snprintf(src, sizeof src, "%s%s", OPTS, ABOUT_MENU);
+    b = uui_builder_parse("o.ui", src, strlen(src), ONAMES, 2);
+    int n = 0;
+    const struct uui_menu_item *m = uui_builder_menu(b, "m", &n);
+    utest_checkf(m && n == 1 && m[0].label && !strstr(m[0].label, "Options"),
+                 "an options block does not name the About row (%s)", m && n ? m[0].label : "no menu");
+    uui_builder_free(b);
+
     opt_rejects("key=wrap", "key=wrapp", "no setting key=wrapp", "a key the tables lack");
     opt_rejects("check #thumbs \"Thumbnails\" key=thumbs", "check #thumbs \"Thumbnails\" key=tab",
                 "is a number setting", "a check over a number setting");

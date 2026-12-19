@@ -1461,9 +1461,10 @@ int uui_builder_options_open(struct uui_builder *b, const char *options, struct 
 }
 
 // std=about's row says WHOSE About, "About Log Viewer", as every desktop's
-// does: the first window's title, else the Start-menu entry's Name= (a
-// program whose window is still C), else the bare "About". After the
-// build, as a window below a menu may be what titles it.
+// does: the first window's title (an options block is not one), else the
+// Start-menu entry's Name= (a program whose window is still C), else the
+// bare "About". After the build, as a window below a menu may be what
+// titles it.
 static void name_about_rows(struct uui_builder *b, struct uui_menu_item *rows, int n, const char *name) {
     const char *bare = uui_stdcmd_of(UUI_CMD_ABOUT)->label;
     for (int i = 0; i < n; i++) {
@@ -1481,7 +1482,8 @@ static void name_about_rows(struct uui_builder *b, struct uui_menu_item *rows, i
 static void name_about(struct uui_builder *b) {
     const char *name = 0;
     struct uappentry e = { 0 };
-    for (int i = 0; i < b->nwin && !name; i++) name = b->win[i].title;
+    for (int i = 0; i < b->nwin && !name; i++)
+        if (!b->win[i].opts) name = b->win[i].title;   // "Terminal Options" is not whose About
     if (!name && b->app) {
         size_t len = sizeof UAPPENTRY_DIR "/" ".desktop" + strlen(b->app);
         char *path = malloc(len);
