@@ -19,6 +19,13 @@ still runs all of them, which is what the other three items are for.
   settings, dos16_window, crashview: ~31 % of tool time. Start from a
   `gui_regress.py --sleep-profile` run, replace fixed waits with waits on
   what is asserted. The slowest one is also the run's floor.
+  **Profiled 2026-12-19** (today's slowest fifteen, `-k` each): 791 of
+  1,680 s asleep on the main thread, nearly all of it polling on real
+  guest work; the guessed waits found went (see the status line). Left
+  are three that wait on GUEST time with nothing to ask: hover_sweep's
+  0.7 s past the tooltip delay per app (~27 s), the screensaver's 1.5 s
+  for debris to land, w16's `settle(6.0)` past a program's 4 s timer.
+  Each needs the guest to say so (a tooltip-armed flag in `gui state`).
 - **A quick tier** -- ~25 tools chosen to cover the toolkit, the WM and the
   main apps, run on every change; the full suite at a release and
   overnight. A RUNNER header key (`tier`) rather than a list kept apart.

@@ -144,15 +144,18 @@ def run(dbg, qmp, tmp, res):
             if ws:
                 win = ws[-1]      # topmost
                 break
-            time.sleep(0.3)
+            time.sleep(0.05)
 
         if win is None:
             res.check(f"{name} opened a window", False,
                       f"no window within {OPEN_TIMEOUT_S}s")
             continue
 
+        # A new window takes the focus, so settle() syncs ITS client: its
+        # first frame is presented when this returns -- no 0.5 s pause.
+        # Not wait_window(): the title read above may be the placeholder
+        # ("Client") the app renames, and that wait runs to its timeout.
         dbg.settle()
-        time.sleep(0.5)           # let the client present its first frame
         n = content_colours(qmp, tmp, win, name.replace(" ", "_"))
         res.check(f"{name} draws something", n >= MIN_COLOURS,
                   f"only {n} distinct colour(s) in its content area -- "

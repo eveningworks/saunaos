@@ -7,7 +7,7 @@
 1 tools/tests/sweep/audio_rate_test.py
 8 tools/tests/sweep/audio_test.py
 3 tools/tests/gui/bad_present_test.py
-3 tools/tests/gui/blank_window_test.py
+2 tools/tests/gui/blank_window_test.py
 1 tools/tests/sweep/boot_entry_test.py
 1 tools/tests/gate/boot_smoke_test.py
 2 tools/tests/sweep/boot_splash_test.py
@@ -124,7 +124,7 @@
 4 tools/tests/gui/popup_test.py
 1 tools/tests/sweep/poweroff_test.py
 5 tools/tests/gui/properties_test.py
-15 tools/lib/qmp_test.py
+14 tools/lib/qmp_test.py
 1 tools/tests/gui/recent_gui_test.py
 2 tools/tests/gate/remote_hang_test.py
 5 tools/tests/sweep/remote_test.py
@@ -142,7 +142,7 @@
 3 tools/tests/gui/search_gui_test.py
 2 tools/tests/sweep/sector4k_test.py
 3 tools/tests/sweep/serial_backpressure_test.py
-15 tools/tests/gui/settings_gallery_test.py
+14 tools/tests/gui/settings_gallery_test.py
 38 tools/tests/gui/settings_test.py
 1 tools/tests/gui/shortcut_test.py
 2 tools/tests/sweep/shutdown_sync_test.py

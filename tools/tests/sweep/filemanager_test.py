@@ -673,6 +673,7 @@ def wait_layout(dbg, win, pred, timeout=12.0, grace=1.0):
     """
     deadline = time.time() + timeout
     quiet_since = time.time()
+    gap = 0.02     # doubling to 0.2: a layout usually lands within a frame
     while time.time() < deadline:
         if _collect(dbg):
             quiet_since = time.time()
@@ -683,7 +684,8 @@ def wait_layout(dbg, win, pred, timeout=12.0, grace=1.0):
               and time.time() - quiet_since >= grace
               and pred(_live(dbg, win, _LAST_LAYOUT))):
             return _LAST_LAYOUT
-        time.sleep(0.2)
+        time.sleep(gap)
+        gap = min(gap * 2, 0.2)
     return None
 
 

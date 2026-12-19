@@ -141,14 +141,19 @@ class Results:
 def poll(fn, timeout, step=0.2):
     """fn() until it answers truthy or `timeout` seconds pass; its last
     answer either way. Poll on what the caller then ASSERTS, never on
-    something weaker (CLAUDE.md: a weaker exit condition is a flake)."""
+    something weaker (CLAUDE.md: a weaker exit condition is a flake).
+    The gap starts at 20 ms and doubles up to `step`: most conditions
+    come true within a frame or two, and a flat 0.2 s overshot each by
+    ~0.1 s on average (`--sleep-profile`)."""
     import time
     deadline = time.time() + timeout
+    gap = min(0.02, step)
     while True:
         v = fn()
         if v or time.time() >= deadline:
             return v
-        time.sleep(step)
+        time.sleep(gap)
+        gap = min(gap * 2, step)
 
 
 def copy_disk(src, dst, cwd=None):

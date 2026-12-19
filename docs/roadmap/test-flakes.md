@@ -155,6 +155,7 @@ before writing a rate here, and before believing an old one.
 - [ ] **`uitest_hostcheck.py --positive-control` FAILED 2 OF 2 RUNS on an UNCOVERED case** (2026-12-13) -- details in test-flakes-details.md
 - [ ] **`dos16_window_test`'s "Run with HIMEM only runs it again under HIMEM only" FAILED 1 OF 126 RUNS** (2026-12-13, 5d0119329) -- details in test-flakes-details.md
 - [ ] **`dos16_window_test`'s JIT CHECKMARK CHECK FAILED 1 OF 2 RUNS: THE LOG NEVER SAID THE CODE WAS DROPPED** (2026-12-13; 147/147 on a rebuild after; cause NOT established) -- details in test-flakes-details.md
+- [ ] **`w16_gui_test`'s "the toolbar reports its Options button" FAILED 1 OF 4 RUNS: `gui resize 1200 380` LEFT RETRO LAUNCHER 666 PX TALL** (2026-12-19 at 6ccccfc96; 3/3 after; cause NOT established) -- details in test-flakes-details.md
 - [ ] **`pins_gui_test`'s TWO UNPIN CHECKS FAILED TOGETHER ONCE IN A FULL `gui_regress.py`** (2026-12-04 at f22c9b6c: the menu opened, the pin stayed; 3/3 alone) -- details in test-flakes-details.md
 - [ ] **`sleep_test`'s "a 200ms sleep is not wildly long" failed once inside a full `preflight.sh`** (2026-12-01, 6c5ad8d4 plus the `sa_mask` change, which this test does not reach) -- details in test-flakes-details.md
 - [ ] **`[fs]`'s "a nowait read answers from the disk cache..." FAILED 1 `ktest_run`** (2026-12-03 at aa225067, docs-only over w16; first 2026-12-02 beside three guests) -- details in test-flakes-details.md; `retry: ktest_run: a nowait read answers from the disk cache, and declines on a miss without the disk`

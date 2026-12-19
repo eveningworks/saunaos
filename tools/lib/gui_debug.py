@@ -873,7 +873,10 @@ class DebugConsole:
         """window(title) once its rect has stopped changing, or None. A NEW
         window may be moved and asked to shrink right after it opens (the
         WM fits it into the work area, wm_geometry_fit()), so a rect read
-        at once can be one the window is about to leave."""
+        at once can be one the window is about to leave. The fit is made
+        as the window is created, its resize queued to the client ahead of
+        any sync, so a settle() on the window between two reads covers it
+        (and an open animation) -- no fixed gap."""
         deadline = time.time() + timeout
         last = None
         while time.time() < deadline:
@@ -882,7 +885,10 @@ class DebugConsole:
             if w and rect == last:
                 return w
             last = rect
-            time.sleep(0.4)
+            if w:
+                self.settle(title=title)
+            else:
+                time.sleep(0.05)
         return self.window(title)
 
     def processes(self):

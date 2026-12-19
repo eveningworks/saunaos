@@ -372,7 +372,8 @@ def open_page(dbg, key, want, keys):
     for w in dbg.windows():
         if w["title"] == "System Settings":
             dbg.send(f"gui close {w['z']}")
-            dbg.settle(1.0)
+            dbg.wait_gone("System Settings")
+            dbg.settle()
     dbg.logs()
     win = dbg.spawn(f"/bin/wm/system/settings {key}", "System Settings")
     got = {}
@@ -397,7 +398,10 @@ def scroll_to(dbg, qmp, win, key, label):
     dbg.wheel(-12)
     cards, prev = {}, None
     for _ in range(30):
-        time.sleep(0.3)
+        # A glide is an animation, which keeps the app from answering a
+        # sync idle (uui_anim_pending()), so settle() waits it out; the
+        # report is logged before the sync is answered.
+        dbg.settle()
         cards = gallery_cards(dbg.logs(clear=False), key)
         if label in cards and cards == prev:
             break

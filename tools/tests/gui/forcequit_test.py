@@ -215,9 +215,11 @@ def run(dbg, qmp, tmp, res):
     res.check("...and is not marked as not responding",
               not marked(dbg, CLIENT_TITLE))
 
-    # Tidy up: it has been asked twice now, so a third ask closes it.
-    dbg.send(ALT_F4)
-    dbg.settle()
+    # Tidy up: winclient accepts the THIRD close and has been asked once,
+    # so two more asks. One more left it open and this loop ran its 6 s out.
+    for _ in range(2):
+        dbg.send(ALT_F4)
+        dbg.settle()
     for _ in range(40):
         if not has_window(dbg, CLIENT_TITLE):
             break

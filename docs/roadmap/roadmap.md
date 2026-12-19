@@ -516,7 +516,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 ### A faster GUI suite
 **Needs:** nothing. 173 tools, ~7,100 tool-seconds, ~920 s on 8 guests (2026-12-08) -- bounded by the total, so less work, not more guests. The maintainer took all four (2026-12-08).
-**Status (2026-12-19; `suite:`):** last shipped: a settled screenshot asks the compositor (`gui fb`'s `presents`, `age_ms`) and usually takes one dump, 0.18-0.22 -> 0.03-0.10 s a shot; devmgr waits on `devctl` instead of fixed pauses; before it System Update's stat cache. Next: not picked -- the items below.
+**Status (2026-12-19; `suite:`):** last shipped: the slowest tools' guessed waits -- `window_settled()` and Settings' glide wait on `settle()`, `poll()` backs off from 20 ms, forcequit's wait that always timed out; of 15 tools Settings gallery 80 -> 51 s, blank windows 81 -> 64 s; before it a settled screenshot in one dump. Next: not picked -- the items below.
 
 - [ ] The fifteen slowest tools (~31 % of tool time) without their fixed waits -- `--sleep-profile` first
 - [ ] A quick tier of ~25 tools for every change, the full suite at a release and overnight -- Chromium's commit queue and CI

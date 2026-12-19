@@ -95,7 +95,7 @@ def wait_for(dbg, pattern, since, timeout=120):
             m = re.search(pattern, ln)
             if m:
                 return m
-        time.sleep(0.4)
+        time.sleep(0.1)
     return None
 
 
