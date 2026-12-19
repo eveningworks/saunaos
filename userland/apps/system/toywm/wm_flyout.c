@@ -1,6 +1,7 @@
 // The tray flyout card -- see wm_flyout.h.
 #include "wm_internal.h"
 #include "wm_flyout.h"
+#include "wm_taskbar.h"   // taskbar_edge()
 #include "wm_overlay.h"   // wm_popup_place()
 #include "wm_glass.h"
 #include "wm_shadow.h"
@@ -12,8 +13,14 @@
 
 int wm_flyout_column_w(void) { return ugfx_char_w() * 32; }
 
+// The corner of the dock area at the tray's end of the strip: the
+// right on a row, the foot on a column, on the strip's side.
 void wm_flyout_dock(int w, int h, int *x, int *y) {
-    wm_popup_place(screen_w - w, screen_h - taskbar_h - h, w, h, x, y);
+    struct urect a;
+    wm_dock_area(&a);
+    enum taskbar_edge e = taskbar_edge();
+    wm_popup_place(e == TASKBAR_EDGE_LEFT ? a.x : a.x + a.w - w,
+                   e == TASKBAR_EDGE_TOP ? a.y : a.y + a.h - h, w, h, x, y);
 }
 
 void wm_flyout_metrics(struct wm_flyout_metrics *m) {

@@ -3,6 +3,7 @@
 // an overlay; docs/decisions.md for the shape. The history's data and
 // requests are clip_history.c's; its layout, keys and drawing are here.
 #include "wm_internal.h"
+#include "wm_taskbar.h"   // taskbar_band_hit()
 #include "wm_overlay.h"
 #include "wm_flyout.h"
 #include "wm_debug.h"
@@ -93,13 +94,17 @@ static void geometry(struct ep_geom *g) {
     if (g_caret_ok) {
         x = g_cx - g->pad - g->cell / 2;
         y = g_cy + g_ch + g->small;
-        if (y + g->h > screen_h - taskbar_h - WM_POPUP_MARGIN) y = g_cy - g->small - g->h;
+        struct urect pb;
+        wm_popup_bounds(&pb);
+        if (y + g->h > pb.y + pb.h) y = g_cy - g->small - g->h;
     } else if (g_win_ok) {
         x = g_wx + (g_ww - g->w) / 2;
         y = g_wy + g_wh / 2 + (g_wh / 2 - g->h) / 2;
     } else {
-        x = (screen_w - g->w) / 2;
-        y = (screen_h - taskbar_h - g->h) / 2;
+        struct urect a;
+        wm_dock_area(&a);
+        x = a.x + (a.w - g->w) / 2;
+        y = a.y + (a.h - g->h) / 2;
     }
     wm_popup_place(x, y, g->w, g->h, &g->x, &g->y);
 
@@ -392,7 +397,7 @@ int emoji_picker_handle_click(int mx, int my) {
     if (!uui_hit(g.x, g.y, g.w, g.h, mx, my)) {
         emoji_picker_close();
         // A click on the TASKBAR is still the taskbar's.
-        return my < screen_h - taskbar_h;
+        return !taskbar_band_hit(mx, my);
     }
     int t = tab_at(&g, mx, my);
     if (t >= 0) { set_tab(t); return 1; }

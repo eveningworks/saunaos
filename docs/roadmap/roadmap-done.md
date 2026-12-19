@@ -702,6 +702,7 @@ them by title.
 - [x] A grouped button's jump list: its Tasks and Recent Files beside the list of its windows -- Windows' combined button
 - [x] Clipboard history: Super+V lists recent copies to paste from -- Windows' Win+V, KDE's Klipper
 - [x] Pin a file to its app's jump list, and remove one with Delete -- Windows' Pinned section
+- [x] Auto-hide the taskbar, and a taskbar on the top or a side edge -- KDE's panels go on any edge; Windows 11 kept auto-hide only
 
 ### Accessibility
 

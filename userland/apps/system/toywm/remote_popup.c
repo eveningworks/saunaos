@@ -1,6 +1,7 @@
 // See remote_popup.h. A read-only tray flyout over QUERY_REMOTELOG.
 #include "base/ugrow.h"
 #include "wm_internal.h"
+#include "wm_taskbar.h"   // taskbar_band_hit()
 #include "wm_spawn.h"   // starts programs off the frame
 #include "remote_popup.h"
 #include "wm_shadow.h"
@@ -227,7 +228,7 @@ void remote_geometry(struct remote_geom *g) {
 
     int tx = 0, ty = 0, tw = 0, th = 0;
     if (!tray_item_rect(g_tray_id, &tx, &ty, &tw, &th)) {
-        tx = screen_w - ugfx_px(32); ty = screen_h - taskbar_h; tw = ugfx_px(16); th = taskbar_h;
+        tray_fallback_rect(&tx, &ty, &tw, &th);
     }
     int x, y;
     wm_flyout_dock(w, h, &x, &y);
@@ -327,7 +328,7 @@ int remote_handle_click(int mx, int my) {
     remote_close();
     // A click on the TASKBAR is still the taskbar's -- dismissing must
     // not swallow the window button underneath.
-    return my < screen_h - taskbar_h;
+    return !taskbar_band_hit(mx, my);
 }
 
 int remote_hover_at(int mx, int my) {

@@ -155,8 +155,10 @@ int wm_geometry_restore(int idx) {
     // `video=` boot flag, a runtime mode switch -- and a window wider
     // than the screen has a title bar whose buttons are off the right
     // edge, i.e. one that cannot be closed with the mouse.
-    int max_w = screen_w;
-    int max_h = screen_h - taskbar_h;
+    struct urect wa;
+    wm_workarea(&wa);
+    int max_w = wa.w;
+    int max_h = wa.h;
     if (w > max_w) w = max_w;
     if (h > max_h) h = max_h;
     if (w < 1 || h < 1) return 0;
@@ -268,14 +270,15 @@ void wm_geometry_fit(int idx) {
     struct window *win = windows[idx];
     if (win->popup || win->fullscreen) return;    // its client places it
 
-    int work_w = screen_w, work_h = screen_h - taskbar_h;
-    int w = win->w < work_w ? win->w : work_w;
-    int h = win->h < work_h ? win->h : work_h;
+    struct urect wa;
+    wm_workarea(&wa);
+    int w = win->w < wa.w ? win->w : wa.w;
+    int h = win->h < wa.h ? win->h : wa.h;
     int x = win->x, y = win->y;
-    if (x > work_w - w) x = work_w - w;
-    if (y > work_h - h) y = work_h - h;
-    if (x < 0) x = 0;
-    if (y < 0) y = 0;
+    if (x > wa.x + wa.w - w) x = wa.x + wa.w - w;
+    if (y > wa.y + wa.h - h) y = wa.y + wa.h - h;
+    if (x < wa.x) x = wa.x;
+    if (y < wa.y) y = wa.y;
     win->x = x; win->y = y;
     if (w == win->w && h == win->h) return;
 
@@ -287,4 +290,13 @@ void wm_geometry_fit(int idx) {
     } else {
         win->w = w; win->h = h;
     }
+}
+
+void wm_geometry_maximize(struct window *w) {
+    struct urect wa;
+    wm_workarea(&wa);
+    w->x = wa.x; w->y = wa.y;
+    if (wm_client_is_client_window(w))
+        wm_client_send_resize(w, wa.w - wm_chrome_w(w), wa.h - wm_chrome_h(w));
+    else { w->w = wa.w; w->h = wa.h; }
 }

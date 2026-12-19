@@ -66,7 +66,9 @@ static void geometry(struct sl_geom *g) {
     g->pad = 12; g->gap = 10;
     g->tw = ugfx_char_w() * 11;
     if (g->tw < 72) g->tw = 72;
-    g->th = g->tw * (screen_h - taskbar_h) / (screen_w > 0 ? screen_w : 1);
+    struct urect wa;
+    wm_workarea(&wa);
+    g->th = g->tw * wa.h / (wa.w > 0 ? wa.w : 1);
     g->w = 2 * g->pad + COLS * g->tw + (COLS - 1) * g->gap;
     g->h = 2 * g->pad + 2 * g->th + g->gap;
     int ax = screen_w / 2, ay = 0;

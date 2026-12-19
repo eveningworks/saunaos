@@ -16,6 +16,7 @@
 #include "wm_tooltip.h"
 #include "start_menu.h"   // start_menu_open
 #include "wm_peek.h"
+#include "wm_overlay.h"   // wm_popup_place()
 #include "wm_dnd.h"
 #include "wm_rawin.h"  // Shift at a press
 #include "base/utween.h"
@@ -69,7 +70,7 @@ static enum start_button_mode g_start_mode = START_BUTTON_BOTH;
 enum start_button_mode taskbar_start_mode(void) { return g_start_mode; }
 
 int start_icon_size(void) {
-    if (g_start_mode == START_BUTTON_TEXT) return 0;
+    if (g_start_mode == START_BUTTON_TEXT && !taskbar_vertical()) return 0;   // a column has no room for the word
     return taskbar_icon_size();
 }
 
@@ -87,6 +88,8 @@ static int g_bar_h = TASKBAR_H_DEFAULT;
 static int g_deflated;   // a floating panel filling its band, see below
 
 enum taskbar_buttons taskbar_buttons(void) { return g_buttons; }
+// A column has no room for a label: its buttons are icons, whatever the setting.
+int taskbar_icons_only(void) { return g_buttons == TASKBAR_BUTTONS_ICONS || taskbar_vertical(); }
 enum taskbar_combine taskbar_combine(void) { return g_combine; }
 int taskbar_align_centered(void) { return g_align_center; }
 int taskbar_dark(void) { return g_dark; }
@@ -133,26 +136,118 @@ const struct taskbar_palette *taskbar_palette(void) {
     return p;
 }
 
+static enum taskbar_edge g_edge = TASKBAR_EDGE_BOTTOM;
+enum taskbar_edge taskbar_edge(void) { return g_edge; }
+int taskbar_vertical(void) { return g_edge == TASKBAR_EDGE_LEFT || g_edge == TASKBAR_EDGE_RIGHT; }
+
+void taskbar_band(struct urect *r) {
+    int t = taskbar_thick, o = taskbar_slide();   // slid off its edge while auto-hidden
+    switch (g_edge) {
+    case TASKBAR_EDGE_TOP:   r->x = 0; r->y = -o; r->w = screen_w; r->h = t; break;
+    case TASKBAR_EDGE_LEFT:  r->x = -o; r->y = 0; r->w = t; r->h = screen_h; break;
+    case TASKBAR_EDGE_RIGHT: r->x = screen_w - t + o; r->y = 0; r->w = t; r->h = screen_h; break;
+    default:                 r->x = 0; r->y = screen_h - t + o; r->w = screen_w; r->h = t; break;
+    }
+}
+
+int taskbar_band_hit(int mx, int my) {
+    struct urect r;
+    taskbar_band(&r);
+    return uui_hit(r.x, r.y, r.w, r.h, mx, my);
+}
+
+// The band's slice from `pos` for `len` along the strip -- where a
+// button at that place is hit (a button's x and w are ALONG the strip:
+// screen x on a row, screen y on a column).
+static int slice_hit(int pos, int len, int mx, int my) {
+    struct urect r;
+    taskbar_band(&r);
+    if (taskbar_vertical()) return uui_hit(r.x, pos, r.w, len, mx, my);
+    return uui_hit(pos, r.y, len, r.h, mx, my);
+}
+
+void taskbar_slice_rect(int pos, int len, int *x, int *y, int *w, int *h) {
+    struct urect r;
+    taskbar_band(&r);
+    if (taskbar_vertical()) { *x = r.x; *y = pos; *w = r.w; *h = len; }
+    else                    { *x = pos; *y = r.y; *w = len; *h = r.h; }
+}
+
+// The pointer's place ALONG the strip, which a button's x is measured in.
+static int along(int mx, int my) { return taskbar_vertical() ? my : mx; }
+
+void taskbar_menu_anchor(int pos, int *x, int *y) {
+    struct urect r;
+    taskbar_band(&r);
+    switch (g_edge) {
+    case TASKBAR_EDGE_TOP:   *x = pos; *y = r.y + r.h; break;
+    case TASKBAR_EDGE_LEFT:  *x = r.x + r.w; *y = pos; break;
+    case TASKBAR_EDGE_RIGHT: *x = r.x; *y = pos; break;
+    default:                 *x = pos; *y = r.y; break;
+    }
+}
+
+// The screen less `t` pixels on the strip's edge.
+static void screen_less(int t, struct urect *r) {
+    r->x = 0; r->y = 0; r->w = screen_w; r->h = screen_h;
+    switch (g_edge) {
+    case TASKBAR_EDGE_TOP:   r->y = t; r->h -= t; break;
+    case TASKBAR_EDGE_LEFT:  r->x = t; r->w -= t; break;
+    case TASKBAR_EDGE_RIGHT: r->w -= t; break;
+    default:                 r->h -= t; break;
+    }
+}
+
+void wm_workarea(struct urect *r) { screen_less(taskbar_reserved(), r); }
+void wm_dock_area(struct urect *r) { screen_less(taskbar_thick, r); }
+
+void wm_damage_workarea(void) {
+    struct urect r;
+    wm_workarea(&r);
+    wm_damage_rect(r.x, r.y, r.w, r.h);
+}
+
+void taskbar_popup_place(int pos, int len, int w, int h, int lift, int *x, int *y) {
+    struct urect a;
+    wm_dock_area(&a);
+    int cx = pos + len / 2 - w / 2, cy = pos + len / 2 - h / 2;
+    switch (g_edge) {
+    case TASKBAR_EDGE_TOP:   wm_popup_place(cx, a.y + lift, w, h, x, y); break;
+    case TASKBAR_EDGE_LEFT:  wm_popup_place(a.x + lift, cy, w, h, x, y); break;
+    case TASKBAR_EDGE_RIGHT: wm_popup_place(a.x + a.w - lift - w, cy, w, h, x, y); break;
+    default:                 wm_popup_place(cx, a.y + a.h - lift - h, w, h, x, y); break;
+    }
+}
+
 void taskbar_geom(struct taskbar_geom *g) {
-    int band_y = screen_h - taskbar_h;
+    struct urect band;
+    taskbar_band(&band);
+    int vert = taskbar_vertical();
+    g->px = band.x; g->py = band.y; g->pw = band.w; g->ph = band.h;
+    g->radius = 0;
     if (taskbar_floating()) {
-        g->px = TASKBAR_FLOAT_GAP;
-        g->pw = screen_w - 2 * TASKBAR_FLOAT_GAP;
-        g->py = band_y;
-        g->ph = g_bar_h;
+        // Off every screen edge by the gap: the band already holds the
+        // gap on its own edge, so the panel is the bar's thickness at
+        // the band's inner side.
+        int gap = TASKBAR_FLOAT_GAP;
+        if (vert) {
+            g->py = gap; g->ph = screen_h - 2 * gap; g->pw = g_bar_h;
+            if (g_edge == TASKBAR_EDGE_LEFT) g->px = band.x + gap;
+        } else {
+            g->px = gap; g->pw = screen_w - 2 * gap; g->ph = g_bar_h;
+            if (g_edge == TASKBAR_EDGE_TOP) g->py = band.y + gap;
+        }
         // Plasma's proportion -- half the line height -- the radius
         // this desktop's windows already use.
         g->radius = ugfx_char_h() / 2;
-    } else {
-        g->px = 0; g->pw = screen_w;
-        g->py = band_y; g->ph = taskbar_h;
-        g->radius = 0;
     }
-    if (g->radius > g->ph / 2) g->radius = g->ph / 2;
+    int across = vert ? g->pw : g->ph;
+    if (g->radius > across / 2) g->radius = across / 2;
     int inset = g_bar_h / 12;             // 4 at the 48px default
     if (inset < 2) inset = 2;
-    g->btn_h = g_bar_h - 2 * inset;
+    g->btn_h = g->btn_w = g_bar_h - 2 * inset;
     g->btn_y = g->py + (g->ph - g->btn_h) / 2;
+    g->btn_x = g->px + (g->pw - g->btn_w) / 2;
     // Nested corners stay concentric: the panel's radius less the inset.
     g->btn_r = g->radius > inset ? g->radius - inset : 4;
 }
@@ -172,8 +267,10 @@ static int g_busy_recheck;
 static void damage_strip(void) {
     g_busy_recheck = 1;   // a busy sweep's buttons may have moved or changed
     int m = wm_shadow_margin();
+    struct urect r;
+    taskbar_band(&r);
     WM_REDRAW();
-    wm_damage_rect(0, screen_h - taskbar_h - m, screen_w, taskbar_h + m);
+    wm_damage_rect(r.x - m, r.y - m, r.w + 2 * m, r.h + 2 * m);
 }
 
 void taskbar_damage(void) { damage_strip(); }
@@ -251,6 +348,13 @@ void taskbar_poll_config(void) {
     enum taskbar_combine combine =
         k_strcmp(msg.value, "always") == 0 ? TASKBAR_COMBINE_ALWAYS :
         k_strcmp(msg.value, "never") == 0  ? TASKBAR_COMBINE_NEVER : TASKBAR_COMBINE_FULL;
+    setting_get("desktop.taskbar.position", &msg);
+    enum taskbar_edge edge = k_strcmp(msg.value, "top") == 0   ? TASKBAR_EDGE_TOP :
+                             k_strcmp(msg.value, "left") == 0  ? TASKBAR_EDGE_LEFT :
+                             k_strcmp(msg.value, "right") == 0 ? TASKBAR_EDGE_RIGHT : TASKBAR_EDGE_BOTTOM;
+    setting_get("desktop.taskbar.visibility", &msg);
+    enum taskbar_visibility vis = k_strcmp(msg.value, "autohide") == 0 ? TASKBAR_VIS_AUTOHIDE :
+                                  k_strcmp(msg.value, "dodge") == 0    ? TASKBAR_VIS_DODGE : TASKBAR_VIS_SHOW;
     setting_get("desktop.taskbar.peek", &msg);
     wm_peek_set_mode(k_strcmp(msg.value, "off") == 0 ? WM_PEEK_OFF :
                      k_strcmp(msg.value, "highlight") == 0 ? WM_PEEK_HIGHLIGHT :
@@ -270,9 +374,19 @@ void taskbar_poll_config(void) {
     // float change can move the work area as a height change does.
     g_bar_h = read_height();
     int h = g_bar_h + (g_float ? TASKBAR_FLOAT_GAP : 0);
-    if (h != taskbar_h) {
-        taskbar_h = h;
+    // THE EDGE AND THE MODE MOVE THE WORK AREA as the thickness does: the
+    // icon grid, maximized windows and the clamps are re-derived by the
+    // same walk. The strip is damaged where it was and where it goes.
+    if (h != taskbar_thick || edge != g_edge || vis != taskbar_visibility()) {
+        damage_strip();
+        int was_vert = taskbar_vertical();
+        taskbar_thick = h;
+        g_edge = edge;
+        taskbar_set_visibility(vis);
+        taskbar_autohide_rescale();
+        if (was_vert != taskbar_vertical()) tray_update_clock();   // a column drops the seconds
         wm_layout_changed();
+        damage_strip();
     } else if (look_changed) {
         damage_strip();
     }
@@ -447,7 +561,7 @@ int taskbar_icon_size(void) {
     // for a bigger icon. Half of it beside a label (24 in the 48px
     // default, Windows 11's size); two thirds when the icon IS the
     // button, since 24 read as "really small" on a 1080p laptop panel.
-    int s = g_buttons == TASKBAR_BUTTONS_ICONS ? g_bar_h * 2 / 3 : g_bar_h / 2;
+    int s = taskbar_icons_only() ? g_bar_h * 2 / 3 : g_bar_h / 2;
     // Capped: the masters are 64px and a thick strip would otherwise
     // ask for an upscaled icon.
     if (s > TASKBAR_ICON_MAX) s = TASKBAR_ICON_MAX;
@@ -501,22 +615,25 @@ int taskbar_button_rect_for(int idx, int *x, int *y, int *w, int *h) {
     static struct taskbar_button *b;
     static int cap;
     int n = taskbar_layout_grown(&b, &cap);
-    struct taskbar_geom g;
-    taskbar_geom(&g);
-    *y = g.btn_y; *h = g.btn_h;
     // Its own button, its group's -- not another window of its app that
     // happens to have a button of its own (`never`, or room to spare).
     for (int k = 0; k < n; k++) {
         if (b[k].first < 0) continue;   // a pin with no window
         if (b[k].first != idx && !((b[k].count > 1 || unlisted(idx)) && same_app(b[k].first, idx)))
             continue;
-        *x = b[k].x; *w = b[k].w;
+        taskbar_button_box(&b[k], b[k].x, x, y, w, h);
         return 1;
     }
     // Hidden: the overflow button stands for it.
     if (idx >= 0 && idx < window_count)
         for (int k = 0; k < g_hidden_n; k++)
-            if (g_hidden_seq[k] == windows[idx]->open_seq) return taskbar_overflow(x, w) > 0;
+            if (g_hidden_seq[k] == windows[idx]->open_seq) {
+                int ox, ow;
+                if (taskbar_overflow(&ox, &ow) <= 0) return 0;
+                struct taskbar_button fake = { .w = ow };
+                taskbar_button_box(&fake, ox, x, y, w, h);
+                return 1;
+            }
     return 0;
 }
 
@@ -615,15 +732,23 @@ static void fill_button(struct taskbar_button *b, int starter, int first, int me
 
 int taskbar_pin_size(void) { return ugfx_char_h(); }
 
+void taskbar_button_box(const struct taskbar_button *b, int pos, int *x, int *y, int *w, int *h) {
+    struct taskbar_geom g;
+    taskbar_geom(&g);
+    if (taskbar_vertical()) { *x = g.btn_x; *y = pos; *w = g.btn_w; *h = b->w; }
+    else                    { *x = pos; *y = g.btn_y; *w = b->w; *h = g.btn_h; }
+}
+
 int taskbar_pin_rect(const struct taskbar_button *b, int x, int *px, int *py, int *size) {
     if (!b->above) return 0;
     struct taskbar_geom g;
     taskbar_geom(&g);
-    if (g_buttons == TASKBAR_BUTTONS_ICONS) {
-        int isz = taskbar_icon_size();
+    if (taskbar_icons_only()) {
+        int bx, by, bw, bh, isz = taskbar_icon_size();
+        taskbar_button_box(b, x, &bx, &by, &bw, &bh);
         *size = isz / 2;
-        *px = x + (b->w - isz) / 2 - *size / 3;
-        *py = g.btn_y + (g.btn_h - isz) / 2 - *size / 3;
+        *px = bx + (bw - isz) / 2 - *size / 3;
+        *py = by + (bh - isz) / 2 - *size / 3;
     } else {
         *size = taskbar_pin_size();
         *px = x + b->w - TB_PAD - *size;
@@ -640,7 +765,7 @@ int taskbar_pill_h(void) {
 int taskbar_badge_rect(const struct taskbar_button *b, int x,
                        int *bx, int *by, int *bw, int *bh, char *num, int cap) {
     int app = b->first >= 0 && b->app_badge > 0;
-    int icons = g_buttons == TASKBAR_BUTTONS_ICONS;
+    int icons = taskbar_icons_only();
     if (cap < 3 || !(app || (icons && b->count >= 2))) return 0;
     badge_text(app ? b->app_badge : b->count, num, cap);
     badge_size(num, bw, bh);
@@ -659,11 +784,13 @@ int taskbar_badge_rect(const struct taskbar_button *b, int x,
     // where Windows and every phone put a count -- and kept inside the
     // button, whose rect is what gets damaged.
     int isz = taskbar_icon_size();
-    int ir = x + (b->w + isz) / 2, it = g.btn_y + (g.btn_h - isz) / 2;
+    int ox, oy, ow, oh;
+    taskbar_button_box(b, x, &ox, &oy, &ow, &oh);
+    int ir = ox + (ow + isz) / 2, it = oy + (oh - isz) / 2;
     *bx = ir - *bw / 2 - 1;
     *by = it + 3 - *bh / 2;
-    if (*bx + *bw > x + b->w - 1) *bx = x + b->w - 1 - *bw;
-    if (*by < g.btn_y + 1) *by = g.btn_y + 1;
+    if (*bx + *bw > ox + ow - 1) *bx = ox + ow - 1 - *bw;
+    if (*by < oy + 1) *by = oy + 1;
     return app ? 2 : 1;
 }
 
@@ -673,12 +800,13 @@ int taskbar_progress_rect(const struct taskbar_button *b, int x,
     struct taskbar_geom g;
     taskbar_geom(&g);
     *ph = taskbar_pill_h();
-    if (g_buttons == TASKBAR_BUTTONS_ICONS) {
+    if (taskbar_icons_only()) {
         // The icon's width, on the pill's own row.
-        int isz = taskbar_icon_size();
+        int bx, by, bw, bh, isz = taskbar_icon_size();
+        taskbar_button_box(b, x, &bx, &by, &bw, &bh);
         *pw = isz;
-        *px = x + (b->w - isz) / 2;
-        *py = g.btn_y + g.btn_h - *ph - 2;
+        *px = bx + (bw - isz) / 2;
+        *py = by + bh - *ph - 2;
     } else {
         // The focus underline's span, at the button's foot.
         *px = x + 8;
@@ -946,16 +1074,19 @@ int taskbar_layout(struct taskbar_button *out, int max) {
     stamp_unopened();
     struct taskbar_geom g;
     taskbar_geom(&g);
-    int icons = g_buttons == TASKBAR_BUTTONS_ICONS;
+    int icons = taskbar_icons_only();
+    // ALONG THE STRIP from here on: x on a row, y on a column.
+    int vert = taskbar_vertical();
+    int mid = (vert ? screen_h : screen_w) / 2;
     int sw = start_btn_w();
-    int lo = g.px + 4, hi = tray_left() - 8;
+    int lo = (vert ? g.py : g.px) + 4, hi = tray_left() - 8;
     int with_group = g_start_center;
 
     if (!g_start_center) {
         g_start_x = lo;
         lo += sw + TB_GAP;
     } else {
-        g_start_x = screen_w / 2 - sw / 2;   // alone until there are buttons
+        g_start_x = mid - sw / 2;   // alone until there are buttons
     }
     int avail = hi - lo - (with_group ? sw + TB_GAP : 0);
 
@@ -964,7 +1095,9 @@ int taskbar_layout(struct taskbar_button *out, int max) {
     int npo = 0;   // pins with no window: each an icon-wide button of its own
     for (int k = 0; k < g_npins; k++) npo += !g_pin_running[k];
     if (!out || max <= 0 || (listed <= 0 && npo <= 0) || avail <= 0) { g_hidden = listed; return 0; }
-    int pw = g.btn_h + 8;                      // a pin is its icon, as an icon button is
+    // An icon button: the icon and a margin on a row, a square on a column.
+    int icon_len = vert ? g.btn_w : g.btn_h + 8;
+    int pw = icon_len;                         // a pin is its icon, as an icon button is
     if (npo > max) npo = max;
     int pins_w = npo * (pw + TB_GAP);
     avail -= pins_w;
@@ -979,7 +1112,7 @@ int taskbar_layout(struct taskbar_button *out, int max) {
     int may_group = g_combine == TASKBAR_COMBINE_FULL;
     int n = grouped ? group_count() : listed, w;
     if (icons) {
-        w = g.btn_h + 8;                       // 48 at the default: the icon is the button
+        w = icon_len;                          // 48 at the default: the icon is the button
         if (may_group && n * (w + TB_GAP) - TB_GAP > avail) { n = group_count(); grouped = 1; }
     } else {
         int natural = win_btn_w(), floor_w = btn_floor();
@@ -1031,7 +1164,7 @@ int taskbar_layout(struct taskbar_button *out, int max) {
     int group = row + (with_group ? sw + (row > 0 ? TB_GAP : 0) : 0);
     int x = lo;
     if (g_align_center || with_group) {
-        x = screen_w / 2 - group / 2;
+        x = mid - group / 2;
         if (x + group > hi) x = hi - group;
         if (x < lo) x = lo;
     }
@@ -1092,8 +1225,8 @@ void taskbar_start_rect(int *x, int *y, int *w, int *h) {
     taskbar_layout_grown(&b, &cap);    // places g_start_x
     struct taskbar_geom g;
     taskbar_geom(&g);
-    *x = g_start_x; *y = g.btn_y;
-    *w = start_btn_w(); *h = g.btn_h;
+    if (taskbar_vertical()) { *x = g.btn_x; *y = g_start_x; *w = g.btn_w; *h = start_btn_w(); }
+    else                    { *x = g_start_x; *y = g.btn_y; *w = start_btn_w(); *h = g.btn_h; }
 }
 
 void taskbar_start_hit_rect(int *x, int *y, int *w, int *h) {
@@ -1103,9 +1236,10 @@ void taskbar_start_hit_rect(int *x, int *y, int *w, int *h) {
     taskbar_geom(&g);
     // The screen's corner is the Start button whenever nothing sits
     // between them -- Windows' rule since 95.
-    if (sx <= g.px + 4) { sw += sx; sx = 0; }
-    *x = sx; *w = sw;
-    *y = screen_h - taskbar_h; *h = taskbar_h;
+    int vert = taskbar_vertical();
+    int pos = vert ? sy : sx, len = vert ? sh : sw;
+    if (pos <= (vert ? g.py : g.px) + 4) { len += pos; pos = 0; }
+    taskbar_slice_rect(pos, len, x, y, w, h);
 }
 
 // ---- hover -----------------------------------------------------------
@@ -1123,7 +1257,7 @@ void taskbar_update_hover(int mx, int my, uint8_t buttons) {
     const char *tip = 0;
     int tx = 0, tw = 0;
     int peek_wins[8], peek_n = 0, peek_x = 0, peek_w = 0;
-    int band = my >= screen_h - taskbar_h && my < screen_h && !wm_top_covers_screen();
+    int band = taskbar_band_hit(mx, my) && !wm_top_covers_screen();
     if (band) {
         int sx, sy, sw, sh;
         taskbar_start_hit_rect(&sx, &sy, &sw, &sh);
@@ -1135,14 +1269,14 @@ void taskbar_update_hover(int mx, int my, uint8_t buttons) {
             static char ovf_tip[32];
             int n = taskbar_layout_grown(&b, &cap);
             int ox, ow, hidden = taskbar_overflow(&ox, &ow);
-            if (hidden && uui_hit(ox, screen_h - taskbar_h, ow, taskbar_h, mx, my)) {
+            if (hidden && slice_hit(ox, ow, mx, my)) {
                 want = TASKBAR_HOVER_OVERFLOW;
                 k_snprintf(ovf_tip, sizeof ovf_tip, "%d more window%s", hidden, hidden == 1 ? "" : "s");
                 tip = ovf_tip; tx = ox; tw = ow;
                 n = 0;
             }
             for (int k = 0; k < n; k++) {
-                if (!uui_hit(b[k].x, screen_h - taskbar_h, b[k].w, taskbar_h, mx, my))
+                if (!slice_hit(b[k].x, b[k].w, mx, my))
                     continue;
                 if (b[k].first < 0) {
                     // A PIN: its app's name, and nothing to peek at.
@@ -1166,12 +1300,12 @@ void taskbar_update_hover(int mx, int my, uint8_t buttons) {
                 // Otherwise the title, only where the button does not
                 // already say it -- Explorer's rule. A grouped button's
                 // list is one click away.
-                if (!peek_n && (g_buttons == TASKBAR_BUTTONS_ICONS || b[k].elided) &&
+                if (!peek_n && (taskbar_icons_only() || b[k].elided) &&
                     b[k].count == 1)
                     { tip = windows[b[k].first]->title; tx = b[k].x; tw = b[k].w; }
                 // An app's count took the group's corner: the group's
                 // count is said here instead.
-                else if (!peek_n && g_buttons == TASKBAR_BUTTONS_ICONS && b[k].count > 1 &&
+                else if (!peek_n && taskbar_icons_only() && b[k].count > 1 &&
                          b[k].app_badge > 0) {
                     static char group_tip[64];
                     k_snprintf(group_tip, sizeof group_tip, "%s, %d windows", b[k].label, b[k].count);
@@ -1185,7 +1319,8 @@ void taskbar_update_hover(int mx, int my, uint8_t buttons) {
     if (tip && !start_menu_open) {
         struct taskbar_geom g;
         taskbar_geom(&g);
-        wm_tooltip_track(tip, tx, g.btn_y, tw, g.btn_h);
+        if (taskbar_vertical()) wm_tooltip_track(tip, g.btn_x, tx, g.btn_w, tw);
+        else                    wm_tooltip_track(tip, tx, g.btn_y, tw, g.btn_h);
         g_tip_ours = 1;
     } else if (g_tip_ours) {
         wm_tooltip_cancel();
@@ -1303,7 +1438,9 @@ static void open_group_menu(const struct taskbar_button *b) {
                                                   .ctx = &g_group_seq, .icon = "tb-close-all",
                                                   .tint = UTHEME_ACT_DANGER };
     }
-    context_menu_open_at(b->x, screen_h - taskbar_h, rows, n);
+    int ax, ay;
+    taskbar_menu_anchor(b->x, &ax, &ay);
+    context_menu_open_at(ax, ay, rows, n);
 }
 
 // The windows behind the overflow button, in strip order.
@@ -1324,7 +1461,9 @@ static void open_overflow_menu(void) {
                                                     .icon = wm_window_icon_name(i) };
         n++;
     }
-    if (n) context_menu_open_at(ox, screen_h - taskbar_h, g_ovf.rows, n);
+    int ax, ay;
+    taskbar_menu_anchor(ox, &ax, &ay);
+    if (n) context_menu_open_at(ax, ay, g_ovf.rows, n);
 }
 
 // Acting on one window: raise it, recover it, or minimize it. Unchanged
@@ -1423,8 +1562,10 @@ int taskbar_number_rect(const struct taskbar_button *b, int index, int x,
     struct taskbar_geom g;
     taskbar_geom(&g);
     int isz = taskbar_icon_size();
-    int icons = taskbar_buttons() == TASKBAR_BUTTONS_ICONS || b->first < 0;
-    int ix = icons ? x + (b->w - isz) / 2 : x + TB_PAD;
+    int icons = taskbar_icons_only() || b->first < 0;
+    int ox, oy, ow, oh;
+    taskbar_button_box(b, x, &ox, &oy, &ow, &oh);
+    int ix = icons ? ox + (ow - isz) / 2 : ox + TB_PAD;
     // In the caption face the digit is drawn in, and INSIDE the icon's
     // top-right corner: past it, it covers a labelled button's title.
     const struct ugfx_font *was = ugfx_set_font(ugfx_font_caption());
@@ -1432,7 +1573,7 @@ int taskbar_number_rect(const struct taskbar_button *b, int index, int x,
     ugfx_set_font(was);
     *bw = *bh;
     *bx = ix + isz - *bw;
-    *by = g.btn_y + 1;
+    *by = oy + 1;
     return 1;
 }
 
@@ -1442,9 +1583,8 @@ int taskbar_handle_click(int mx, int my) {
     static struct taskbar_button *btns;
     static int cap;
     int n = taskbar_layout_grown(&btns, &cap);
-    int ty = screen_h - taskbar_h;
     int ox, ow;
-    if (taskbar_overflow(&ox, &ow) && uui_hit(ox, ty, ow, taskbar_h, mx, my)) {
+    if (taskbar_overflow(&ox, &ow) && slice_hit(ox, ow, mx, my)) {
         if (g_tip_ours) { wm_tooltip_cancel(); g_tip_ours = 0; }
         wm_peek_close();
         g_ovf_armed = 1;
@@ -1452,15 +1592,16 @@ int taskbar_handle_click(int mx, int my) {
         return 1;
     }
     for (int b = 0; b < n; b++) {
-        if (!uui_hit(btns[b].x, ty, btns[b].w, taskbar_h, mx, my)) continue;
+        if (!slice_hit(btns[b].x, btns[b].w, mx, my)) continue;
         if (g_tip_ours) { wm_tooltip_cancel(); g_tip_ours = 0; }
         wm_peek_close();
         g_drag.armed = 1;
         g_drag.dragging = 0;
         g_drag.key = btns[b].key;
-        g_drag.press_x = g_drag.mx = mx;
+        g_drag.press_x = mx;
         g_drag.press_y = my;
-        g_drag.grab_dx = mx - btns[b].x;
+        g_drag.mx = along(mx, my);
+        g_drag.grab_dx = g_drag.mx - btns[b].x;
         g_drag.shift = (wm_rawin_pointer_mods() & KEY_MOD_SHIFT) != 0;
         damage_strip();
         return 1;
@@ -1469,12 +1610,12 @@ int taskbar_handle_click(int mx, int my) {
 }
 
 int taskbar_handle_middle_click(int mx, int my) {
-    if (my < screen_h - taskbar_h || my >= screen_h || wm_top_covers_screen()) return 0;
+    if (!taskbar_band_hit(mx, my) || wm_top_covers_screen()) return 0;
     static struct taskbar_button *btns;
     static int cap;
     int n = taskbar_layout_grown(&btns, &cap);
     for (int b = 0; b < n; b++) {
-        if (!uui_hit(btns[b].x, screen_h - taskbar_h, btns[b].w, taskbar_h, mx, my)) continue;
+        if (!slice_hit(btns[b].x, btns[b].w, mx, my)) continue;
         if (g_tip_ours) { wm_tooltip_cancel(); g_tip_ours = 0; }
         wm_peek_close();
         button_new_window(&btns[b]);
@@ -1570,14 +1711,14 @@ void taskbar_update_press(int mx, int my, uint8_t buttons) {
     // as Windows and KDE do, so the drop can land in it. Once per rest.
     static uint32_t dnd_key;
     static uint64_t dnd_since;
-    if (wm_dnd_active() && down && my >= screen_h - taskbar_h && !wm_top_covers_screen()) {
+    if (wm_dnd_active() && down && taskbar_band_hit(mx, my) && !wm_top_covers_screen()) {
         static struct taskbar_button *b;
         static int cap;
         int n = taskbar_layout_grown(&b, &cap);
         uint32_t key = 0;
         int first = -1;
         for (int k = 0; k < n; k++)
-            if (uui_hit(b[k].x, screen_h - taskbar_h, b[k].w, taskbar_h, mx, my))
+            if (slice_hit(b[k].x, b[k].w, mx, my))
                 { key = b[k].key; first = b[k].first; }
         uint64_t now = sys_monotonic_ns();
         if (key != dnd_key) { dnd_key = key; dnd_since = key ? now | 1 : 0; }
@@ -1592,14 +1733,14 @@ void taskbar_update_press(int mx, int my, uint8_t buttons) {
     if (g_ovf_armed && !down) {
         g_ovf_armed = 0;
         int ox, ow;
-        if (taskbar_overflow(&ox, &ow) && uui_hit(ox, screen_h - taskbar_h, ow, taskbar_h, mx, my))
+        if (taskbar_overflow(&ox, &ow) && slice_hit(ox, ow, mx, my))
             open_overflow_menu();
         damage_strip();
     }
     if (!g_drag.armed) return;
     if (down) {
-        if (mx == g_drag.mx && g_drag.dragging) return;
-        g_drag.mx = mx;
+        if (along(mx, my) == g_drag.mx && g_drag.dragging) return;
+        g_drag.mx = along(mx, my);
         int dx = mx - g_drag.press_x, dy = my - g_drag.press_y;
         if (!g_drag.dragging && (dx > TB_DRAG_START || dx < -TB_DRAG_START ||
                                  dy > TB_DRAG_START || dy < -TB_DRAG_START))
@@ -1618,7 +1759,7 @@ void taskbar_update_press(int mx, int my, uint8_t buttons) {
         int n = taskbar_layout_grown(&b, &cap);
         for (int k = 0; k < n; k++) {
             if (b[k].key != g_drag.key) continue;
-            if (!uui_hit(b[k].x, screen_h - taskbar_h, b[k].w, taskbar_h, mx, my)) break;
+            if (!slice_hit(b[k].x, b[k].w, mx, my)) break;
             if (!g_drag.shift || !button_new_window(&b[k])) button_act(&b[k]);
             break;
         }
@@ -1744,23 +1885,24 @@ int taskbar_handle_right_click(int mx, int my) {
     static struct taskbar_button *btns;
     static int cap;
     int n = taskbar_layout_grown(&btns, &cap);
-    int ty = screen_h - taskbar_h;
     int ox, ow;
-    if (taskbar_overflow(&ox, &ow) && uui_hit(ox, ty, ow, taskbar_h, mx, my)) {
+    if (taskbar_overflow(&ox, &ow) && slice_hit(ox, ow, mx, my)) {
         open_overflow_menu();
         return 1;
     }
     for (int b = 0; b < n; b++) {
-        if (!uui_hit(btns[b].x, ty, btns[b].w, taskbar_h, mx, my)) continue;
+        if (!slice_hit(btns[b].x, btns[b].w, mx, my)) continue;
+        int ax, ay;
+        taskbar_menu_anchor(btns[b].x, &ax, &ay);
         if (btns[b].pin_app) {
             // A PIN WITH NO WINDOW: its jump list, which starts it or
             // takes the pin away in place of a window's rows.
-            taskbar_jumplist_open(btns[b].pin_app, -1, btns[b].x, ty);
+            taskbar_jumplist_open(btns[b].pin_app, -1, ax, ay);
         } else if (btns[b].count > 1) {
             // A group of an app with an entry: its jump list, the windows
             // left to the left click's list (open_group_menu()).
             const struct gui_app *app = wm_window_entry(btns[b].first);
-            if (app && app->app_id) taskbar_jumplist_open_group(app, btns[b].first, btns[b].x, ty);
+            if (app && app->app_id) taskbar_jumplist_open_group(app, btns[b].first, ax, ay);
             else open_group_menu(&btns[b]);
         } else {
             // The app's jump list, the window's own menu under More --
@@ -1778,7 +1920,7 @@ int taskbar_handle_right_click(int mx, int my) {
         taskbar_menu_open_start(mx, my);
         return 1;
     }
-    if (mx >= tray_left()) return 0;
+    if (along(mx, my) >= tray_left()) return 0;
     taskbar_menu_open_strip(mx, my);
     return 1;
 }

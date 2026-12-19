@@ -1,5 +1,6 @@
 // See layout_popup.h. The tray's keyboard-layout item and its switcher.
 #include "wm_internal.h"
+#include "wm_taskbar.h"   // taskbar_band_hit()
 #include "wm_spawn.h"   // starts programs off the frame
 #include "layout_popup.h"
 #include "wm_flyout.h"
@@ -175,7 +176,7 @@ static void geometry(struct layout_geom *g) {
 
     int tx = 0, ty = 0, tw = 0, th = 0;
     if (!tray_item_rect(g_tray_id, &tx, &ty, &tw, &th)) {
-        tx = screen_w - ugfx_px(32); ty = screen_h - taskbar_h; tw = ugfx_px(16); th = taskbar_h;
+        tray_fallback_rect(&tx, &ty, &tw, &th);
     }
     int x, y;
     wm_flyout_dock(w, h, &x, &y);
@@ -327,7 +328,7 @@ int layout_handle_click(int mx, int my) {
     if (uui_hit(g.x, g.y, g.w, g.h, mx, my)) return 1;   // inert, but ours
     layout_close();
     // A click on the TASKBAR is still the taskbar's.
-    return my < screen_h - taskbar_h;
+    return !taskbar_band_hit(mx, my);
 }
 
 int layout_hover_at(int mx, int my) {

@@ -315,12 +315,15 @@ const char *wm_overlay_parent(void);
 
 // Places a popup of (w, h) whose preferred top-left is (want_x,
 // want_y) -- a tray flyout's right edge on its item, a context menu at
-// the pointer -- inside the usable screen: WM_POPUP_MARGIN from the
-// left and right edges and from the taskbar, never above the top.
+// the pointer -- inside wm_popup_bounds(): the dock area (wm_internal.h),
+// WM_POPUP_MARGIN in from the taskbar and the screen's other edges bar
+// its top, where a popup may touch.
 // One rule for the four popups that each clamped by hand. Adopting it
 // moved the calendar and a taskbar-anchored context menu up 4 px (their
 // gap was 0), and the tray flyouts' right-edge clamp in by 4 (it was 8).
 #define WM_POPUP_MARGIN ugfx_px(4)
 void wm_popup_place(int want_x, int want_y, int w, int h, int *out_x, int *out_y);
+struct urect;
+void wm_popup_bounds(struct urect *r);
 
 #endif

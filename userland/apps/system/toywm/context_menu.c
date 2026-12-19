@@ -151,9 +151,9 @@ void context_menu_open_at(int x, int y, const struct context_menu_item *items, i
     // the widget's own flip/slide/clamp -- so a menu opened near the
     // taskbar or an edge stays whole, and one with no room below the
     // pointer flips above it as Windows' and KDE's do.
-    uui_menubar_set_bounds(&g_menu, WM_POPUP_MARGIN, 0,
-                           screen_w - 2 * WM_POPUP_MARGIN,
-                           screen_h - taskbar_h - WM_POPUP_MARGIN);
+    struct urect pb;
+    wm_popup_bounds(&pb);
+    uui_menubar_set_bounds(&g_menu, pb.x, pb.y, pb.w, pb.h);
     uui_menubar_open_at(&g_menu, g_items, n, x, y);
 
     wm_overlay_close_others("context");

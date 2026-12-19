@@ -869,6 +869,51 @@ static void tbcombine_tile(struct ugfx_surface *s, int i, int x, int y, int w, i
     mini_tb_draw(s, x, mini_tb_strip(s, x, y2, w, half, bar), w, bar, &t);
 }
 
+// desktop.taskbar.position: the strip on that edge -- Start first, two
+// apps after it; a column's icons stacked from the top.
+static void tbedge_tile(struct ugfx_surface *s, int i, int x, int y, int w, int h, void *ctx) {
+    const char *e = choice_word(ctx, i);
+    int r = ugfx_char_h() / 3, bar = ugfx_char_h() * 3 / 2;
+    if (bar > h / 3) bar = h / 3;
+    int vert = !strcmp(e, "left") || !strcmp(e, "right");
+    uui_fill_round_rect(s, x, y, w, h, r, desktop_colour());
+    int sx = x, sy = y, sw = w, sh = h;
+    if (!strcmp(e, "top"))        sh = bar;
+    else if (!strcmp(e, "left"))  sw = bar;
+    else if (!strcmp(e, "right")) { sx = x + w - bar; sw = bar; }
+    else                          { sy = y + h - bar; sh = bar; }
+    uui_fill_round_rect(s, sx, sy, sw, sh, r, MINI_TASKBAR);
+    static const char *const ICONS[] = { "start", "files", "notepad" };
+    int ip = bar - bar / 3, step = bar;
+    for (int k = 0; k < 3; k++) {
+        const struct uimg *im = icon_get(ICONS[k], ip);
+        if (!im) continue;
+        int ix = vert ? sx + (bar - ip) / 2 : sx + bar / 4 + k * step;
+        int iy = vert ? sy + bar / 4 + k * step : sy + (bar - ip) / 2;
+        ugfx_blit_alpha(s, ix, iy, im->w, im->h, im->px, im->w);
+    }
+}
+
+// desktop.taskbar.visibility: a window and the strip. Always visible, the
+// window stops at it; Auto-hide, the window runs to the edge over a
+// sliver; Dodge windows, a window clear of it and the strip there.
+static void tbvis_tile(struct ugfx_surface *s, int i, int x, int y, int w, int h, void *ctx) {
+    const char *v = choice_word(ctx, i);
+    int r = ugfx_char_h() / 3, bar = ugfx_char_h() * 3 / 2;
+    if (bar > h / 3) bar = h / 3;
+    uui_fill_round_rect(s, x, y, w, h, r, desktop_colour());
+    int m = ugfx_char_h() / 2;
+    if (!strcmp(v, "autohide")) {
+        mini_window(s, x + m, y + m, w - 2 * m, h - m - 2, MW_FOCUSED);
+        ugfx_fill_rect(s, x + r, y + h - 2, w - 2 * r, 2, MINI_TASKBAR);
+        return;
+    }
+    if (!strcmp(v, "dodge")) mini_window(s, x + w / 4, y + m, w / 2, (h - bar) / 2, MW_FOCUSED);
+    else                     mini_window(s, x + m, y + m, w - 2 * m, h - bar - m, MW_FOCUSED);
+    uui_fill_round_rect(s, x, y + h - bar, w, bar, r, MINI_TASKBAR);
+    ugfx_fill_rect(s, x, y + h - bar, w, bar - r, MINI_TASKBAR);
+}
+
 // desktop.start.button: text, the mark, or both.
 static void startbutton_tile(struct ugfx_surface *s, int i, int x, int y, int w, int h, void *ctx) {
     struct mini_tb t = { .btn = MINI_TWO, .n = 2, .active = 1 };
@@ -1085,6 +1130,8 @@ static const struct {
     { "tbbuttons", tbbuttons_tile },
     { "tbalign", tbalign_tile },
     { "tbcombine", tbcombine_tile },
+    { "tbedge", tbedge_tile },
+    { "tbvis", tbvis_tile },
     { "startbutton", startbutton_tile },
     { "startpos", startpos_tile },
     { "startlist", startlist_tile },

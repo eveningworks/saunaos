@@ -64,8 +64,7 @@ static void card_rect(int *x, int *y, int *w, int *h) {
     int n = g_n ? g_n : 1;
     *w = 2 * PEEK_PAD + n * box_w() + (n - 1) * PEEK_GAP;
     *h = 8 + header_h() + 8 + box_h() + PEEK_PAD;
-    wm_popup_place(g_btn_x + g_btn_w / 2 - *w / 2,
-                   screen_h - taskbar_h - PEEK_LIFT - *h, *w, *h, x, y);
+    taskbar_popup_place(g_btn_x, g_btn_w, *w, *h, PEEK_LIFT, x, y);
 }
 
 static void entry_rects(int k, int *ex, int *hy, int *ty, int *close_x) {
@@ -94,7 +93,7 @@ static void set_highlight(uint32_t seq) {
     if (seq == g_highlight_seq) return;
     g_highlight_seq = seq;
     // The whole desktop above the strip dims or undims.
-    wm_damage_rect(0, 0, screen_w, screen_h - taskbar_h);
+    wm_damage_workarea();
     WM_REDRAW();
 }
 

@@ -11,7 +11,7 @@
 // a line height, and a formula gave 36 on one side and 40 on the other.
 // 48 is Windows 11's; KDE's is 44.
 //
-// This is the BAR's thickness. `taskbar_h` (wm_internal.h) is the BAND
+// This is the BAR's thickness. `taskbar_thick` (wm_internal.h) is the BAND
 // the strip reserves, which is the bar plus TASKBAR_FLOAT_GAP while
 // `desktop.taskbar.float` is on -- see struct taskbar_geom.
 #define TASKBAR_H_MIN  24
@@ -42,11 +42,11 @@
 // end of the row, a count that opens a list of them (Windows 11's
 // overflow flyout), rather than being drawn off-screen, which is the
 // failure this file exists to end. A second row is the
-// obvious next step and is deliberately not taken -- `taskbar_h` is a
-// constant that the desktop icon area, the Start menu's anchor, the
-// context-menu clamp and every damage rect all derive from -- and now
-// a SETTING, `desktop.taskbar.height`, adopted through
-// taskbar_poll_config() and relaid through wm_layout_changed().
+// obvious next step and is deliberately not taken -- the band's
+// thickness is what the work area, the Start menu's anchor, the
+// context-menu clamp and every damage rect derive from, a SETTING
+// (`desktop.taskbar.height`) adopted through taskbar_poll_config() and
+// relaid through wm_layout_changed().
 //
 // GROUPING KEY: `struct window.app_id` -- the client's own name for what
 // its window IS ("notepad"), which is why every uapp now sets one. A
@@ -54,6 +54,7 @@
 // merged with an unrelated window that also said nothing.
 
 #include "wm.h"
+#include "base/uregion.h"   // struct urect: the band
 
 // One button on the strip. `first` is the index into windows[] of the
 // group's frontmost member -- the one a plain click acts on -- and
@@ -204,6 +205,13 @@ enum taskbar_buttons {
     TASKBAR_BUTTONS_ICONS,     // the icon alone, larger; the title is the tooltip's
 };
 enum taskbar_buttons taskbar_buttons(void);
+// What the strip DRAWS: icons alone when the setting says so or the strip
+// is a column (taskbar_vertical()). Ask this, not taskbar_buttons().
+int taskbar_icons_only(void);
+// A button's box on screen when it is at `pos` along the strip (its own
+// x, or taskbar_draw_x() while it glides).
+struct taskbar_button;
+void taskbar_button_box(const struct taskbar_button *b, int pos, int *x, int *y, int *w, int *h);
 int taskbar_align_centered(void);
 int taskbar_start_centered(void);  // the Start MENU opens centred when this is
 int taskbar_float_on(void);
@@ -224,19 +232,78 @@ int taskbar_dark(void);
 // How far a floating panel stands off the screen's edges.
 #define TASKBAR_FLOAT_GAP ugfx_px(8)
 
-// WHERE THE STRIP IS DRAWN, inside the band `taskbar_h` reserves.
+// WHICH SCREEN EDGE THE STRIP IS ON: `desktop.taskbar.position`. KDE's
+// panels go on any edge; Windows 11 took the choice away again. On a side
+// edge the strip is a COLUMN -- buttons are icons only, stacked, the tray
+// and clock at its foot -- and taskbar_vertical() says so.
+enum taskbar_edge {
+    TASKBAR_EDGE_BOTTOM,   // the DEFAULT
+    TASKBAR_EDGE_TOP,
+    TASKBAR_EDGE_LEFT,
+    TASKBAR_EDGE_RIGHT,
+};
+enum taskbar_edge taskbar_edge(void);
+int taskbar_vertical(void);
+
+// WHETHER THE STRIP STAYS: `desktop.taskbar.visibility`, KDE's three
+// modes (Windows has only the first two). Both hiding modes RESERVE
+// NOTHING -- a maximized window fills the screen, as on both systems --
+// and slide the band off its edge, leaving a sliver that reveals it.
+enum taskbar_visibility {
+    TASKBAR_VIS_SHOW,       // always there -- the DEFAULT
+    TASKBAR_VIS_AUTOHIDE,   // hidden unless the pointer, Super, a popup or a flash wants it
+    TASKBAR_VIS_DODGE,      // ... and also shown while no window overlaps its band
+};
+enum taskbar_visibility taskbar_visibility(void);
+// What the strip takes out of the work area: taskbar_thick, or 0.
+int taskbar_reserved(void);
+// How far the band is slid off its edge right now: 0 shown, up to all
+// but a sliver while auto-hidden (wm_taskbar_hide.c).
+int taskbar_slide(void);
+int taskbar_sliding(void);   // a slide is in flight: a frame still to come
+void taskbar_set_visibility(enum taskbar_visibility v);
+// Once a frame: whether the strip should be on screen, and the slide's
+// next step; and when the WM must wake for either.
+void taskbar_autohide_poll(void);
+void taskbar_autohide_step(void);
+int taskbar_autohide_wait_ms(void);
+void taskbar_autohide_rescale(void);
+
+// THE BAND: the strip's rectangle on screen this frame -- `taskbar_thick`
+// across, the whole screen along. While auto-hidden it slides off its
+// edge, so it can lie partly off-screen. Every hit test of the strip is
+// against the band (taskbar_band_hit()), never the drawn panel.
+void taskbar_band(struct urect *r);
+int taskbar_band_hit(int mx, int my);
+// The band's slice from `pos` for `len` ALONG the strip, as a screen
+// rectangle. A button's x and w (struct taskbar_button) are along the
+// strip: screen x on a row, screen y on a column.
+void taskbar_slice_rect(int pos, int len, int *x, int *y, int *w, int *h);
+// Where a menu for the thing at `pos` along the strip opens from: the
+// band's inner edge there, so the menu opens away from the screen edge.
+void taskbar_menu_anchor(int pos, int *x, int *y);
+// Places a (w, h) popup for the thing at `pos` for `len` along the strip:
+// centred on it, `lift` pixels off the strip, clamped by wm_popup_place().
+void taskbar_popup_place(int pos, int len, int w, int h, int lift, int *x, int *y);
+
+// WHERE THE STRIP IS DRAWN, inside the band.
 //
-// **THE BAND NEVER CHANGES WITH THE PANEL'S SHAPE**: everything
-// derived from `screen_h - taskbar_h` (the work area, maximized
-// windows, every popup's clamp) stays put while a floating panel
-// deflates to fill the band -- which it does whenever a window is
+// **THE BAND NEVER CHANGES WITH THE PANEL'S SHAPE**: the work area,
+// maximized windows and every popup's clamp stay put while a floating
+// panel deflates to fill the band -- which it does whenever a window is
 // maximized, as Plasma 6's does. And every HIT test uses the band, not
-// the panel, so the screen's bottom edge still hits the button above
-// it (Fitts's law; the gap under a floating panel is not the desktop).
+// the panel, so the screen's edge still hits the button beside it
+// (Fitts's law; the gap beyond a floating panel is not the desktop).
+//
+// The panel is (px, py, pw, ph). A button's box ACROSS the strip is
+// btn_y/btn_h on a horizontal strip and btn_x/btn_w on a vertical one
+// (`btn_x`/`btn_w` then; `btn_y`/`btn_h` still name the across-extent
+// for code that reads it as a thickness -- see taskbar_geom()).
 struct taskbar_geom {
     int px, py, pw, ph;   // the panel
     int radius;           // its corners; 0 when it fills the band
-    int btn_y, btn_h;     // every button's box, vertically
+    int btn_y, btn_h;     // every button's box across the strip: y/h on a row
+    int btn_x, btn_w;     // ... and x/w on a column
     int btn_r;            // and its corners
 };
 void taskbar_geom(struct taskbar_geom *g);

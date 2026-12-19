@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 13 | 5 |
 | [Storage](#storage) | 95 | 87 |
-| [The GUI](#the-gui) | 263 | 420 |
+| [The GUI](#the-gui) | 265 | 421 |
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 56 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 49 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **695** | **1151** |
+| **Total** | **697** | **1152** |
 <!-- END at-a-glance -->
 
 
@@ -597,14 +597,16 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 **Needs:** nothing. Collected 2026-12-15 against Windows 11 and KDE; not yet picked. Lock in Start, virtual desktops and Night light are already listed (Users and privilege; Desktop visual polish).
 
-**Status (2026-12-19; `tray:`, `start:`, `taskbar:`, `clipboard:`):** last shipped: pinned files in a jump list -- a Pinned section, a pin button on the hovered row (a new menu row button), Pin/Unpin in a file's right-click, Delete; pins a flag in urecent's file; before it clipboard history (cc3aa7063). Next: not picked -- the items below.
+**Status (2026-12-19; `tray:`, `start:`, `taskbar:`, `clipboard:`):** last shipped: the taskbar on any edge, with Auto-hide and Dodge windows -- `desktop.taskbar.position` and `.visibility`, a work area and a dock area in place of `screen_h - taskbar_h`, a column of icons on a side edge; before it pinned files in a jump list (6dc50f35f). Next: not picked -- the items below.
 
-- [ ] Auto-hide the taskbar, and a taskbar on the top or a side edge -- KDE's panels go on any edge; Windows 11 kept auto-hide only
+- [ ] A wide side taskbar with labelled buttons -- Windows 10's and KDE's wide vertical panels
+- [ ] An auto-hidden taskbar shows itself when a window asks for attention -- Windows' flashing button
+- [ ] The genie and squash minimize effects toward a taskbar on the top or a side -- they fall back to scale there
 - [ ] Desktop widgets: a clock, a note, a system monitor on the wallpaper -- KDE's plasmoids; Windows 11's Widgets board is the other shape
 - [ ] Apps survive a desktop restart: the next compositor adopts the windows -- KWin with Qt 6 (picked for later, 2026-12-15)
 - [ ] Taskbar, Start and tray as their own process, restartable alone -- plasmashell (picked for later, 2026-12-15)
 
-*13 done -- [roadmap-done.md](roadmap-done.md#taskbar-and-desktop-shell)*
+*14 done -- [roadmap-done.md](roadmap-done.md#taskbar-and-desktop-shell)*
 
 ### Accessibility
 

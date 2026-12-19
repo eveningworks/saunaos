@@ -291,6 +291,7 @@ Full entries: [`docs/tools/tests-gui.md`](tools/tests-gui.md).
 - `sync_test.py` -- `gui sync` and settle(): after a click and settle(), the frame the click caused is ALREADY on the screen
 - `tabs_gui_test.py` -- Tabs in the File Manager's title bar: drawn by the compositor
 - `taskbar_drag_test.py` -- dragging taskbar buttons to reorder
+- `taskbar_edge_test.py` -- the taskbar on each screen edge,
 - `taskbar_menu_test.py` -- the taskbar's empty-strip menu and the Start button's
 - `taskbar_peek_test.py` -- the taskbar's window preview
 - `taskbar_progress_test.py` -- an app's progress and count

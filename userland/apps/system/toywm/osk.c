@@ -97,18 +97,21 @@ static void osk_geometry(struct osk_geom *g) {
     g->pad = ch / 2 + 2;
     g->row_h = ch * 2 + 6;
     g->bar_h = ch + 14;
-    g->w = g_docked ? screen_w : (ch * 56 < screen_w - 24 ? ch * 56 : screen_w - 24);
+    // Docked along the dock area's foot, floating inside it.
+    struct urect a;
+    wm_dock_area(&a);
+    g->w = g_docked ? a.w : (ch * 56 < a.w - 24 ? ch * 56 : a.w - 24);
     g->h = g->bar_h + OSK_ROWS * g->row_h + g->pad;
     if (g_docked) {
-        g->x = 0;
-        g->y = screen_h - taskbar_h - g->h;
+        g->x = a.x;
+        g->y = a.y + a.h - g->h;
     } else {
         int x = g_float_x, y = g_float_y;
-        if (!g_placed) { x = (screen_w - g->w) / 2; y = screen_h - taskbar_h - 12 - g->h; }
-        if (x > screen_w - g->w) x = screen_w - g->w;
-        if (y > screen_h - taskbar_h - g->h) y = screen_h - taskbar_h - g->h;
-        if (x < 0) x = 0;
-        if (y < 0) y = 0;
+        if (!g_placed) { x = a.x + (a.w - g->w) / 2; y = a.y + a.h - 12 - g->h; }
+        if (x > a.x + a.w - g->w) x = a.x + a.w - g->w;
+        if (y > a.y + a.h - g->h) y = a.y + a.h - g->h;
+        if (x < a.x) x = a.x;
+        if (y < a.y) y = a.y;
         g->x = x; g->y = y;
     }
     g->kx = g->x + g->pad;
@@ -289,10 +292,12 @@ void osk_update_press(int mx, int my, uint8_t buttons) {
         // CLAMPED AS IT IS STORED, so the bar stays under the pointer at
         // the edges instead of the stored place running off the screen.
         int x = mx - g_drag_dx, y = my - g_drag_dy;
-        if (x > screen_w - g.w) x = screen_w - g.w;
-        if (y > screen_h - taskbar_h - g.h) y = screen_h - taskbar_h - g.h;
-        g_float_x = x < 0 ? 0 : x;
-        g_float_y = y < 0 ? 0 : y;
+        struct urect a;
+        wm_dock_area(&a);
+        if (x > a.x + a.w - g.w) x = a.x + a.w - g.w;
+        if (y > a.y + a.h - g.h) y = a.y + a.h - g.h;
+        g_float_x = x < a.x ? a.x : x;
+        g_float_y = y < a.y ? a.y : y;
         g_placed = 1;
         osk_damage();
         return;

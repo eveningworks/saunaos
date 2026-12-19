@@ -1,6 +1,7 @@
 // See brightness_popup.h. Everything but the `unavailable` sentence is
 // tray_slider_popup.c's.
 #include "wm_internal.h"
+#include "wm_taskbar.h"   // taskbar_band_hit()
 #include <stdlib.h>   // free
 #include <string.h>   // strdup
 #include "wm_conf.h"   // wm_setting_set(): written behind
@@ -230,7 +231,7 @@ int brightness_handle_click(int mx, int my) {
     brightness_open = g_popup.open;
     if (what == TRAY_SLIDER_CLICK_NONE) return 0;
     if (what == TRAY_SLIDER_CLICK_DISMISSED)
-        return my < screen_h - taskbar_h;   // a taskbar click falls through
+        return !taskbar_band_hit(mx, my);   // a taskbar click falls through
     if (what == TRAY_SLIDER_CLICK_INSIDE) {
         struct brightness_geom g;
         geometry(&s, &g);

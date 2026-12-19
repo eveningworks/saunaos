@@ -1,6 +1,7 @@
 // Quick Settings -- see wm_quick.h.
 #include "wm_quick.h"
 #include "wm_internal.h"
+#include "wm_taskbar.h"   // taskbar_band_hit()
 #include "wm_spawn.h"   // starts programs off the frame
 #include "wm_overlay.h"
 #include "wm_flyout.h"
@@ -312,7 +313,7 @@ static void geometry(struct qs_geom *g) {
     int tiles_h = g->rows ? g->rows * g->tile_h + (g->rows - 1) * g->gap + m.vpad : 0;
     g->h = m.vpad + g->head_h + m.vpad + tiles_h + g->nsl * g->row_h + m.vpad;
     if (!tray_item_rect(g_tray, &g->gx, &g->gy, &g->gw, &g->gh)) {
-        g->gx = screen_w - 160; g->gy = screen_h - taskbar_h; g->gw = 96; g->gh = taskbar_h;
+        tray_fallback_rect(&g->gx, &g->gy, &g->gw, &g->gh);
     }
     wm_flyout_dock(g->w, g->h, &g->x, &g->y);
     g->head_y = g->y + m.vpad;
@@ -673,7 +674,7 @@ int wm_quick_click(int mx, int my) {
         edit_geometry(&e);
         if (!uui_hit(e.x, e.y, e.w, e.h, mx, my)) {
             wm_quick_close();
-            return my < screen_h - taskbar_h;
+            return !taskbar_band_hit(mx, my);
         }
         int h = edit_hit(&e, mx, my);
         if (h == HOVER_EBACK) { set_edit(0); return 1; }
@@ -709,7 +710,7 @@ int wm_quick_click(int mx, int my) {
     }
     if (!uui_hit(g.x, g.y, g.w, g.h, mx, my)) {
         wm_quick_close();
-        return my < screen_h - taskbar_h;   // a click on the taskbar is still the taskbar's
+        return !taskbar_band_hit(mx, my);   // a click on the taskbar is still the taskbar's
     }
     int h = hit_at(&g, mx, my);
     if (h >= 11 && h < 11 + WM_QUICK_TILES) {

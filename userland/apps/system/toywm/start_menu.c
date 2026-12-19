@@ -508,19 +508,28 @@ static void layout(struct sm_layout *L) {
     L->w = L->side_w + 1 + L->pane_w;
     L->h = L->head_h + L->main_h + L->foot_h;
     // Over the Start button, wherever the style put it -- clamped to the
-    // screen, so a centred button's menu cannot hang off the right edge.
+    // dock area, so a centred button's menu cannot hang off an edge; and
+    // FLOATING, a gap off the strip as Windows 11's Start is.
     {
         int sx, sy, sw, sh;
         taskbar_start_rect(&sx, &sy, &sw, &sh);
-        L->x = sx;
-        // Centred Start, centred menu -- Windows 11's.
-        if (taskbar_start_centered())
-            L->x = screen_w / 2 - L->w / 2;
-        if (L->x + L->w > screen_w - sm_gap()) L->x = screen_w - sm_gap() - L->w;
-        if (L->x < sm_gap()) L->x = sm_gap();
+        struct urect a;
+        wm_dock_area(&a);
+        int gap = sm_gap();
+        enum taskbar_edge e = taskbar_edge();
+        if (taskbar_vertical()) {
+            L->y = taskbar_start_centered() ? a.y + (a.h - L->h) / 2 : sy;
+            if (L->y + L->h > a.y + a.h - gap) L->y = a.y + a.h - gap - L->h;
+            if (L->y < a.y + gap) L->y = a.y + gap;
+            L->x = e == TASKBAR_EDGE_LEFT ? a.x + gap : a.x + a.w - gap - L->w;
+        } else {
+            // Centred Start, centred menu -- Windows 11's.
+            L->x = taskbar_start_centered() ? a.x + a.w / 2 - L->w / 2 : sx;
+            if (L->x + L->w > a.x + a.w - gap) L->x = a.x + a.w - gap - L->w;
+            if (L->x < a.x + gap) L->x = a.x + gap;
+            L->y = e == TASKBAR_EDGE_TOP ? a.y + gap : a.y + a.h - L->h - gap;
+        }
     }
-    // FLOATING, a gap above the strip as Windows 11's Start is.
-    L->y = (screen_h - taskbar_h) - L->h - sm_gap();
     L->main_y = L->y + L->head_h;
     L->pane_x = L->x + L->side_w + 1;
 }

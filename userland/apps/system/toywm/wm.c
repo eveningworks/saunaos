@@ -186,7 +186,7 @@ struct window *wm_ref_get(struct wm_ref r) {
 }
 
 int screen_w, screen_h;
-int taskbar_h;
+int taskbar_thick;
 
 // Title-bar minimize/maximize/close button state -- see
 // wm_internal.h's comment on title_btn_armed_win for the full
@@ -398,7 +398,7 @@ void wm_focus_sync(void) {
     // click asked for a full-screen frame (wm_redraw.c found those).
     if (old >= 0) wm_damage_window_rect(windows[old]->x, windows[old]->y, windows[old]->w, windows[old]->h);
     if (f >= 0) wm_damage_window_rect(windows[f]->x, windows[f]->y, windows[f]->w, windows[f]->h);
-    wm_damage_rect(0, screen_h - taskbar_h, screen_w, taskbar_h);
+    taskbar_damage();
     WM_REDRAW();
     // AN INHIBITOR DIES WITH ITS WINDOW'S FOCUS (abi/win_proto.h).
     wm_shortcut_focus_changed(f);
@@ -515,7 +515,7 @@ void bring_to_front(int idx) {
     struct window *prev_front = windows[window_count - 1];
     wm_damage_window_rect(prev_front->x, prev_front->y, prev_front->w, prev_front->h);
     wm_damage_window_rect(windows[idx]->x, windows[idx]->y, windows[idx]->w, windows[idx]->h);
-    wm_damage_rect(0, screen_h - taskbar_h, screen_w, taskbar_h);
+    taskbar_damage();
 
     struct window *tmp = windows[idx];
     for (int i = idx; i < window_count - 1; i++) windows[i] = windows[i + 1];
@@ -811,7 +811,7 @@ void close_window(int idx) {
     if (windows[idx]->state != WIN_MINIMIZED) {
         wm_damage_window_rect(windows[idx]->x, windows[idx]->y, windows[idx]->w, windows[idx]->h);
     }
-    wm_damage_rect(0, screen_h - taskbar_h, screen_w, taskbar_h);
+    taskbar_damage();
 
     // Closing the FRONTMOST window hands focus to the one below it, and
     // that window's title bar changes (focused blue vs. unfocused gray,
@@ -911,7 +911,7 @@ static void install_desktop_entries(void) {
         wm_logf("wm: desktop reload took %u ms (read %u ms on the worker, layout %u ms)\n",
                 build_ms + layout_ms, build_ms, layout_ms);
     }
-    wm_damage_rect(0, 0, screen_w, screen_h - taskbar_h);
+    wm_damage_workarea();
     WM_REDRAW();
 }
 
@@ -1004,7 +1004,7 @@ void wm_screen_changed(void) {
 }
 
 // The usable area moved -- a new screen size, or a new taskbar height
-// (wm_taskbar.c). Everything derived from `screen_h - taskbar_h` is
+// (wm_taskbar.c). Everything derived from the work area is
 // re-derived here: the icon grid's rows, each maximized window's size,
 // every other window's clamp, and the overlays, which are simply closed
 // since they re-clamp on their next open.
@@ -1038,13 +1038,15 @@ static void windows_rescale(int was, int now) {
         wm_window_heading_size(w, &cw, &chh);
         cw = RS(cw) - wm_chrome_w(w);
         chh = RS(chh) - wm_chrome_h(w);
-        if (cw > screen_w - wm_chrome_w(w)) cw = screen_w - wm_chrome_w(w);
-        if (chh > screen_h - taskbar_h - wm_chrome_h(w)) chh = screen_h - taskbar_h - wm_chrome_h(w);
+        struct urect wa;
+        wm_workarea(&wa);
+        if (cw > wa.w - wm_chrome_w(w)) cw = wa.w - wm_chrome_w(w);
+        if (chh > wa.h - wm_chrome_h(w)) chh = wa.h - wm_chrome_h(w);
         wm_damage_window_rect(w->x, w->y, w->w, w->h);
-        // ...and moves up and left as far as it must to stay on screen.
+        // ...and moves up and left as far as it must to stay in the work area.
         int tw = cw + wm_chrome_w(w), th = chh + wm_chrome_h(w);
-        if (w->x + tw > screen_w) w->x = screen_w - tw > 0 ? screen_w - tw : 0;
-        if (w->y + th > screen_h - taskbar_h) w->y = screen_h - taskbar_h - th > 0 ? screen_h - taskbar_h - th : 0;
+        if (w->x + tw > wa.x + wa.w) w->x = wa.x + wa.w - tw > wa.x ? wa.x + wa.w - tw : wa.x;
+        if (w->y + th > wa.y + wa.h) w->y = wa.y + wa.h - th > wa.y ? wa.y + wa.h - th : wa.y;
         if (wm_client_is_client_window(w)) wm_client_send_resize(w, cw, chh);
         else { w->w = cw + wm_chrome_w(w); w->h = chh + wm_chrome_h(w); }
     }
@@ -1073,22 +1075,20 @@ void wm_layout_changed(void) {
         }
         if (w->snap && w->state != WIN_MINIMIZED) continue;   // wm_snap_relayout(), below
         if (wm_window_maximized(w)) {
-            w->x = 0; w->y = 0;
-            if (is_client)
-                wm_client_send_resize(w, screen_w - wm_chrome_w(w),
-                                      screen_h - taskbar_h - wm_chrome_h(w));
-            else { w->w = screen_w; w->h = screen_h - taskbar_h; }
+            wm_geometry_maximize(w);
             continue;
         }
         // The drag clamp's rule: keep a grip's worth of the title bar on
         // screen and the whole bar clear of the taskbar.
+        struct urect wa;
+        wm_workarea(&wa);
         int keep = ugfx_char_w() * 8;
         if (keep > w->w) keep = w->w;
-        if (w->x > screen_w - keep) w->x = screen_w - keep;
-        if (w->x < keep - w->w) w->x = keep - w->w;
-        int max_y = screen_h - taskbar_h - WM_TITLEBAR_H;
+        if (w->x > wa.x + wa.w - keep) w->x = wa.x + wa.w - keep;
+        if (w->x < wa.x + keep - w->w) w->x = wa.x + keep - w->w;
+        int max_y = wa.y + wa.h - WM_TITLEBAR_H;
         if (w->y > max_y) w->y = max_y;
-        if (w->y < 0) w->y = 0;
+        if (w->y < wa.y) w->y = wa.y;
     }
     wm_snap_relayout();   // a zone is a share of the work area, which moved
     wm_render_reset();
@@ -1305,7 +1305,7 @@ void wm_run(void) {
     screen_h = g_wm_screen.back.h;
     // The configured height, if any, arrives on the first
     // taskbar_poll_config() before the first frame.
-    taskbar_h = taskbar_default_h();
+    taskbar_thick = taskbar_default_h();
 
     // Registers the two cursor settings and loads the configured theme.
     // Before the first frame, so the pointer is themed from the moment
@@ -1466,6 +1466,8 @@ void wm_run(void) {
                 if (nw >= 0 && (uint32_t)nw < wait_ms) wait_ms = (uint32_t)nw;
                 int bw = taskbar_busy_wait_ms();   // a window busy with no fraction
                 if (bw >= 0 && (uint32_t)bw < wait_ms) wait_ms = (uint32_t)bw;
+                int hw = taskbar_autohide_wait_ms();   // an auto-hiding strip's delay or slide
+                if (hw >= 0 && (uint32_t)hw < wait_ms) wait_ms = (uint32_t)hw;
             }
             // A moving tray icon (the network asking), and the open
             // network card's busy bar.
@@ -1535,6 +1537,7 @@ void wm_run(void) {
         wm_anim_step();   // advance the ghosts; damages, sets redraw_pending
         taskbar_glide_step();   // the same, for the taskbar's buttons
         taskbar_busy_step();    // and a busy button's sweep
+        taskbar_autohide_step(); // and an auto-hiding strip's slide
 
         // Picks up a cursor theme or size changed from Control Panel or
         // by editing /etc/saunaos.conf. One generation compare per frame
@@ -1581,6 +1584,7 @@ void wm_run(void) {
         // decode that the cache then keeps.
         wmwd_phase("startbutton");
         taskbar_poll_config();
+        taskbar_autohide_poll(); // after the mode it reads, before the frame it moves
         calendar_poll_config(); // the locale's first weekday
         wm_shadow_poll_config(); // `desktop.shadows`, same poll
         wm_glass_poll_config();  // `desktop.transparency*`, same poll
@@ -2261,7 +2265,7 @@ void wm_run(void) {
         // A taskbar button still gliding into its slot is a frame still
         // to come, as an app's animation is (uapp's idle()).
         wm_debug_sync_frame(redraw_pending || overlay_close_frame() || uworker_pending() || wm_spawn_pending() ||
-                            taskbar_glide_wait_ms() >= 0);
+                            taskbar_glide_wait_ms() >= 0 || taskbar_sliding());
         wm_debug_waits_frame();
 
         // THE DESKTOP IS USABLE AT ITS FIRST COMPOSITED FRAME, and that

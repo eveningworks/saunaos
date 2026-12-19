@@ -653,18 +653,20 @@ static int card_h_of(int i) {
 }
 static int gap(void)    { return pad(); }
 
-// A REMOTE REQUEST STANDS AT THE TOP RIGHT, apart from the stack above
-// the taskbar: it is a question with a deadline, and it must not sit
+// A REMOTE REQUEST STANDS AT THE TOP RIGHT, apart from the stack at the
+// bottom right (both inside the dock area, whichever edge the strip is on): it is a question with a deadline, and it must not sit
 // under the tray flyout that shows the session it would open.
 static void card_rect(int i, int *x, int *y, int *w, int *h) {
+    struct urect a;
+    wm_dock_area(&a);
     *w = card_w(); *h = card_h_of(i);
-    *x = screen_w - *w - gap();
+    *x = a.x + a.w - *w - gap();
     int remote = g_n[i].kind == KIND_REMOTE;
     int before = 0;   // the cards of the same stack nearer its edge (newer)
     for (int k = 0; k < i; k++)
         if ((g_n[k].kind == KIND_REMOTE) == remote) before += card_h_of(k) + gap();
-    if (remote) *y = gap() + before;
-    else        *y = screen_h - taskbar_h - gap() - before - *h;
+    if (remote) *y = a.y + gap() + before;
+    else        *y = a.y + a.h - gap() - before - *h;
 }
 
 static const char *remote_label(int b) {

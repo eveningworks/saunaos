@@ -1,6 +1,7 @@
 // See drives_popup.h. The tray's USB drives item and its flyout.
 #include <stdlib.h>
 #include "wm_internal.h"
+#include "wm_taskbar.h"   // taskbar_band_hit()
 #include "wm_spawn.h"   // starts programs off the frame
 #include "drives_popup.h"
 #include "crash_notice.h"
@@ -400,7 +401,7 @@ void drives_geometry(struct drives_geom *g) {
 
     int tx = 0, ty = 0, tw = 0, th = 0;
     if (!tray_item_rect(g_tray_id, &tx, &ty, &tw, &th)) {
-        tx = screen_w - ugfx_px(32); ty = screen_h - taskbar_h; tw = ugfx_px(16); th = taskbar_h;
+        tray_fallback_rect(&tx, &ty, &tw, &th);
     }
     int x, y;
     wm_flyout_dock(w, h, &x, &y);
@@ -515,7 +516,7 @@ int drives_handle_click(int mx, int my) {
         // is still the taskbar's.
         int itself = g_auto_until != 0;
         drives_close();
-        return !itself && my < screen_h - taskbar_h;
+        return !itself && !taskbar_band_hit(mx, my);
     }
     g_auto_until = 0;        // touched: it stays until closed
     // A ROW'S BUTTON ACTS ON THE PRESS, as every overlay here does -- the

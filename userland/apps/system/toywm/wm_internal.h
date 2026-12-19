@@ -5,6 +5,7 @@
 #include "gui_apps.h"
 #include "win_proto.h" // WIN_EV_*/struct win_event -- client windows, see wm_client.c
 #include "ui/ugfx.h"   // the screen surface every drawing call targets
+#include "base/uregion.h"   // struct urect: wm_workarea(), wm_dock_area()
 #include <stdint.h>
 
 // --- the screen ------------------------------------------------------
@@ -233,7 +234,23 @@ int  wm_render_cursor_erase(struct ugfx_surface *dst, int ox, int oy);
 int  wm_render_cursor_image(uint32_t *px, int cap, int *w, int *h, int *hx, int *hy);
 
 extern int screen_w, screen_h;
-extern int taskbar_h;
+// The taskbar band's THICKNESS -- across the strip, whichever edge it is
+// on (wm_taskbar.c owns it). Never subtract it from a screen edge by
+// hand: the strip may be on any edge and may reserve nothing.
+extern int taskbar_thick;
+
+// WHERE THINGS GO, in two rectangles (wm_taskbar.c), the shape of X11's
+// _NET_WORKAREA and a layer-shell panel's exclusive zone:
+//  - wm_workarea(): the screen less what the taskbar RESERVES -- where a
+//    window maximizes, snaps and is clamped, and the icon grid lies.
+//    All of the screen while the strip auto-hides or dodges windows.
+//  - wm_dock_area(): the screen less the strip's BAND, reserved or not --
+//    where a popup docks and is clamped, so the Start menu opened over an
+//    auto-hidden strip still clears it.
+void wm_workarea(struct urect *r);
+void wm_dock_area(struct urect *r);
+// Damages the work area: the desktop and every window, not the strip.
+void wm_damage_workarea(void);
 
 // The Start menu popup itself (open/closed state, hover/flash, the app
 // list + system actions) now lives in its own start_menu.h/.c -- see

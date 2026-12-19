@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include "base/unum.h"
 #include "wm_internal.h"
+#include "wm_taskbar.h"   // taskbar_band_hit()
 #include "wm_spawn.h"   // starts programs off the frame
 #include "network_popup.h"
 #include "wm_flyout.h"
@@ -454,7 +455,7 @@ void network_geometry(struct network_geom *g) {
 
     int tx = 0, ty = 0, tw = 0, th = 0;
     if (!tray_item_rect(g_tray_id, &tx, &ty, &tw, &th)) {
-        tx = screen_w - ugfx_px(32); ty = screen_h - taskbar_h; tw = ugfx_px(16); th = taskbar_h;
+        tray_fallback_rect(&tx, &ty, &tw, &th);
     }
     int x, y;
     wm_flyout_dock(w, h, &x, &y);
@@ -604,7 +605,7 @@ int network_handle_click(int mx, int my) {
     if (!uui_hit(g.x, g.y, g.w, g.h, mx, my)) {
         network_close();
         // A click on the TASKBAR still belongs to the taskbar.
-        return my < screen_h - taskbar_h;
+        return !taskbar_band_hit(mx, my);
     }
     if (g.sw_w && uui_hit(g.sw_x - 4, g.sw_y - 4, g.sw_w + 8, g.sw_h + 8, mx, my)) {
         network_toggle();

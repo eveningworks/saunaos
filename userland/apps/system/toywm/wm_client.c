@@ -359,13 +359,15 @@ static void adopt_content_size(struct window *win, int w, int h) {
 // not one the person had put partly off the screen.
 static void keep_in_work_area(int idx, int ox, int oy, int ow, int oh) {
     struct window *win = windows[idx];
-    int wa_h = screen_h - taskbar_h;
+    struct urect wa;
+    wm_workarea(&wa);
+    int wa_r = wa.x + wa.w, wa_b = wa.y + wa.h;
     if (!window_has_chrome(win) || win->state != WIN_NORMAL || win->fullscreen || win->snap ||
         wm_ref_is(resizing, win) || wm_ref_is(resize_asked, win))
         return;
-    if (ox < 0 || oy < 0 || ox + ow > screen_w || oy + oh > wa_h) return;
-    if (win->x + win->w > screen_w) win->x = screen_w - win->w > 0 ? screen_w - win->w : 0;
-    if (win->y + win->h > wa_h) win->y = wa_h - win->h > 0 ? wa_h - win->h : 0;
+    if (ox < wa.x || oy < wa.y || ox + ow > wa_r || oy + oh > wa_b) return;
+    if (win->x + win->w > wa_r) win->x = wa_r - win->w > wa.x ? wa_r - win->w : wa.x;
+    if (win->y + win->h > wa_b) win->y = wa_b - win->h > wa.y ? wa_b - win->h : wa.y;
 }
 
 static const char *identity_path(int identity);   // below, with the identity table
@@ -449,7 +451,7 @@ static int on_window_created(int pid, uint32_t id,
     // wm_geometry.c.
     if (!wm_geometry_restore(window_count - 1)) wm_geometry_fit(window_count - 1);
     WM_REDRAW();
-    wm_damage_rect(0, screen_h - taskbar_h, screen_w, taskbar_h); // the strip re-ranks; its button waits for its first frame
+    taskbar_damage(); // the strip re-ranks; its button waits for its first frame
 
     wm_logf("wm: client pid %d opened window %u (%dx%d)\n", pid, id, w, h);
     return 1;
@@ -461,7 +463,7 @@ static int on_window_created(int pid, uint32_t id,
 // this process knows where the parent is and where the taskbar is. Flip
 // to the other side of the anchor when the preferred side does not fit,
 // slide along the other axis, clamp last -- the arithmetic
-// ui/uui_menubar.c resolves against a window, against the WORK AREA. The
+// ui/uui_menubar.c resolves against a window, against the DOCK AREA. The
 // right and bottom edges keep WM_POPUP_MARGIN like every WM popup
 // (wm_popup_place()); the left and top do not, so a menu dropping from a
 // title flush against the screen edge is not nudged off its title.
@@ -470,22 +472,24 @@ static void place_popup(const struct window *parent, const struct win_popup_pos 
     int ax = window_content_x(parent) + p->ax;
     int ay = window_content_y(parent) + p->ay;
     int aw = p->aw, ah = p->ah;
-    int x1 = screen_w - WM_POPUP_MARGIN;
-    int y1 = screen_h - taskbar_h - WM_POPUP_MARGIN;
+    struct urect pb, da;
+    wm_popup_bounds(&pb);
+    wm_dock_area(&da);
+    int x0 = da.x, y0 = da.y, x1 = pb.x + pb.w, y1 = pb.y + pb.h;
     int x, y;
     if (p->gravity == WIN_POPUP_RIGHT) {
         x = ax + aw;
         y = ay;
-        if (x + w > x1 && ax - w >= 0) x = ax - w;   // flip left
+        if (x + w > x1 && ax - w >= x0) x = ax - w;   // flip left
     } else {
         x = ax;
         y = ay + ah;
-        if (y + h > y1 && ay - h >= 0) y = ay - h;   // flip above
+        if (y + h > y1 && ay - h >= y0) y = ay - h;  // flip above
     }
     if (x + w > x1) x = x1 - w;                      // slide
-    if (x < 0) x = 0;                                // clamp
+    if (x < x0) x = x0;                              // clamp
     if (y + h > y1) y = y1 - h;
-    if (y < 0) y = 0;
+    if (y < y0) y = y0;
     *out_x = x;
     *out_y = y;
 }
@@ -572,17 +576,18 @@ static int on_dialog_created(int pid, uint32_t id, uint32_t owner_id,
     // and centring on a narrower owner then clamps it hard against a
     // screen edge. Centre it on the work area instead, which is what it
     // would have looked like anyway.
-    int wa_h = screen_h - taskbar_h;
+    struct urect wa;
+    wm_workarea(&wa);
     win->x = owner && win->w <= window_content_w(owner)
                  ? window_content_x(owner) + (window_content_w(owner) - win->w) / 2
-                 : (screen_w - win->w) / 2;
+                 : wa.x + (wa.w - win->w) / 2;
     win->y = owner && win->h <= window_content_h(owner)
                  ? window_content_y(owner) + (window_content_h(owner) - win->h) / 2
-                 : (wa_h - win->h) / 2;
-    if (win->x + win->w > screen_w) win->x = screen_w - win->w;
-    if (win->y + win->h > wa_h) win->y = wa_h - win->h;
-    if (win->x < 0) win->x = 0;
-    if (win->y < 0) win->y = 0;
+                 : wa.y + (wa.h - win->h) / 2;
+    if (win->x + win->w > wa.x + wa.w) win->x = wa.x + wa.w - win->w;
+    if (win->y + win->h > wa.y + wa.h) win->y = wa.y + wa.h - win->h;
+    if (win->x < wa.x) win->x = wa.x;
+    if (win->y < wa.y) win->y = wa.y;
     win->state = WIN_NORMAL;
     win->open = 1;
     win->client_pid = pid;
@@ -880,7 +885,7 @@ static void on_window_present(int pid, uint32_t id, int front, uint32_t gen,
     // cannot damage its way over its neighbours.
     if (first) {
         wm_damage_window_rect(win->x, win->y, win->w, win->h);
-        wm_damage_rect(0, screen_h - taskbar_h, screen_w, taskbar_h);   // its button, now
+        taskbar_damage();   // its button, now
     } else if (dmg && (dmg->flags & WIN_DAMAGE_LIST) && !win->client_damage_all) {
         int cx = window_content_x(win), cy = window_content_y(win);
         int cw = window_content_w(win), ch = window_content_h(win);
@@ -1056,7 +1061,7 @@ static void on_window_title(int pid, uint32_t id, const char *title) {
     // just after it opens, so this was the common path, not an edge.
     // Found by `gui damage verify on` once the client-content noise
     // stopped drowning it out (docs/decisions.md).
-    wm_damage_rect(0, screen_h - taskbar_h, screen_w, taskbar_h);
+    taskbar_damage();
     WM_REDRAW();
 }
 
@@ -1099,11 +1104,12 @@ static void on_window_hints(int pid, uint32_t id, unsigned flags, int min_w, int
     // the person has seen it.
     if ((flags & WIN_HINT_CENTRED) && !windows[idx]->first_w) {
         struct window *w = windows[idx];
-        int wa_h = screen_h - taskbar_h;
-        w->x = (screen_w - w->w) / 2;
-        w->y = (wa_h - w->h) / 2;
-        if (w->x < 0) w->x = 0;
-        if (w->y < 0) w->y = 0;
+        struct urect wa;
+        wm_workarea(&wa);
+        w->x = wa.x + (wa.w - w->w) / 2;
+        w->y = wa.y + (wa.h - w->h) / 2;
+        if (w->x < wa.x) w->x = wa.x;
+        if (w->y < wa.y) w->y = wa.y;
     }
 
     // The resize grip appears or disappears with this, so the chrome
@@ -1846,7 +1852,9 @@ static void req_work_area(int from, struct wmchan_msg *m) {
     struct wmchan_msg r;
     k_memset(&r, 0, sizeof r);
     r.type = WIN_REQ_WORK_AREA;
-    r.a = screen_h - taskbar_h - WM_POPUP_MARGIN;
+    struct urect pb;
+    wm_popup_bounds(&pb);
+    r.a = pb.h;
     uchan_server_reply(&g_chan, from, &r, sizeof r);
 }
 

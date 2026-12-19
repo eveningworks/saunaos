@@ -81,12 +81,14 @@ int start_btn_w(void) {
     const struct uimg *ico = start_mark(&size);
     int label_w = ugfx_text_width(START_LABEL);
     if (!ico) return label_w + 2 * TB_PAD;
+    struct taskbar_geom g;
+    taskbar_geom(&g);
+    // On a column, the mark alone and a square: its length is the column's width.
+    if (taskbar_vertical()) return g.btn_w;
     if (taskbar_start_mode() == START_BUTTON_ICON) {
         // A SQUARE, near enough -- as tall as the strip's buttons, so an
         // icon-only Start reads as a button rather than as a picture
         // floating on the strip.
-        struct taskbar_geom g;
-        taskbar_geom(&g);
         return size + 16 > g.btn_h ? size + 16 : g.btn_h;
     }
     return TB_PAD + size + TB_ICON_GAP + label_w + TB_PAD;
@@ -105,7 +107,8 @@ const struct uimg *start_icon(int *out_x, int *out_y, int *out_size) {
     // CENTRED when it is alone in the button, left-aligned when a word
     // follows it -- which is what makes `icon` read as a square button
     // and `both` read as a labelled one.
-    *out_x = (taskbar_start_mode() == START_BUTTON_ICON) ? x + (w - size) / 2 : x + TB_PAD;
+    *out_x = (taskbar_start_mode() == START_BUTTON_ICON || taskbar_vertical())
+           ? x + (w - size) / 2 : x + TB_PAD;
     *out_y = y + (h - size) / 2;
     *out_size = size;
     return ico;
@@ -785,7 +788,7 @@ static enum wm_cursor_kind client_cursor_at(int mx, int my) {
     if (wm_overlay_text_at(mx, my)) return WM_CURSOR_TEXT;
     if (start_menu_open || wm_login_open) return WM_CURSOR_NORMAL;
     if (context_menu_open || calendar_open || wm_overlay_modal_open()) return WM_CURSOR_NORMAL;
-    if (my >= screen_h - taskbar_h) return WM_CURSOR_NORMAL;
+    if (taskbar_band_hit(mx, my)) return WM_CURSOR_NORMAL;
 
     const int *order = wm_stacking(0);
     for (int k = window_count - 1; k >= 0; k--) {
@@ -1606,7 +1609,7 @@ static void draw_taskbar(void) {
     const struct taskbar_palette *p = taskbar_palette();
     struct taskbar_geom g;
     taskbar_geom(&g);
-    int icons = taskbar_buttons() == TASKBAR_BUTTONS_ICONS;
+    int icons = taskbar_icons_only();
     int light = !taskbar_dark();
     int hover = taskbar_hover();
 
@@ -1626,7 +1629,13 @@ static void draw_taskbar(void) {
     } else {
         wm_glass_paint(WM_GLASS_TASKBAR, g.px, g.py, g.pw, g.ph, 0, p->bar);
         wm_shadow_cover(g.px, g.py, g.pw, g.ph);
-        ugfx_fill_rect(s, g.px, g.py, g.pw, 1, p->edge);
+        // The hairline on the strip's INNER edge, facing the desktop.
+        switch (taskbar_edge()) {
+        case TASKBAR_EDGE_TOP:   ugfx_fill_rect(s, g.px, g.py + g.ph - 1, g.pw, 1, p->edge); break;
+        case TASKBAR_EDGE_LEFT:  ugfx_fill_rect(s, g.px + g.pw - 1, g.py, 1, g.ph, p->edge); break;
+        case TASKBAR_EDGE_RIGHT: ugfx_fill_rect(s, g.px, g.py, 1, g.ph, p->edge); break;
+        default:                 ugfx_fill_rect(s, g.px, g.py, g.pw, 1, p->edge); break;
+        }
     }
 
     // START. Lit while its menu is up, hovered otherwise.
@@ -1644,7 +1653,7 @@ static void draw_taskbar(void) {
         if (m) {
             // SYMBOLIC, like the tray: the mark takes the strip's ink.
             ugfx_blit_tinted(s, mx, my, m->w, m->h, m->px, m->w, p->text);
-            if (taskbar_start_mode() == START_BUTTON_BOTH) {
+            if (taskbar_start_mode() == START_BUTTON_BOTH && !taskbar_vertical()) {
                 int lx = mx + msz + TB_ICON_GAP;
                 ugfx_draw_string_clipped(s, lx, ty, sx + sw - TB_PAD - lx, START_LABEL, p->text,
                                          wm_glass_ink_bg(WM_GLASS_TASKBAR, bg, p->bar));
@@ -1674,7 +1683,9 @@ static void draw_taskbar(void) {
         int focused = !pin_only && i == wm_focus_index() && !minimized;
         int hovered = pin_only ? hover == TASKBAR_HOVER_PIN((int)(tb->pin_app - gui_app_registry))
                                : hover == i;
-        int x = taskbar_draw_x(tb), y = g.btn_y, w = tb->w, h = g.btn_h;
+        int x, y, w, h;
+        taskbar_button_box(tb, taskbar_draw_x(tb), &x, &y, &w, &h);
+        int pos = taskbar_draw_x(tb);   // along the strip, what the sub-rects take
 
         uint32_t bg = p->bar, edge = p->focus_edge;
         int ringed = 0;
@@ -1724,20 +1735,24 @@ static void draw_taskbar(void) {
             if (pin_only) continue;
             uint32_t under = wm_glass_ink_bg(WM_GLASS_TASKBAR, bg, p->bar);
             // A WINDOW'S PROGRESS takes the pill's place (Windows 11).
-            if (!draw_tb_progress(s, tb, x, under, p)) {
-                int ph = taskbar_pill_h();
-                int py = y + h - ph - 2;
-                if (focused)
-                    uui_fill_round_rect(s, x + (w - 16) / 2, py, 16, ph, UUI_CAPSULE, p->accent);
+            if (!draw_tb_progress(s, tb, pos, under, p)) {
+                int ph = taskbar_pill_h(), len = focused ? 16 : 6;
+                uint32_t c = focused ? p->accent : p->running;
+                // On a column the pill stands on the screen-edge side, as
+                // Windows 10's vertical taskbar's line does.
+                if (taskbar_edge() == TASKBAR_EDGE_LEFT)
+                    uui_fill_round_rect(s, x + 1, y + (h - len) / 2, ph, len, UUI_CAPSULE, c);
+                else if (taskbar_edge() == TASKBAR_EDGE_RIGHT)
+                    uui_fill_round_rect(s, x + w - ph - 1, y + (h - len) / 2, ph, len, UUI_CAPSULE, c);
                 else
-                    uui_fill_round_rect(s, x + (w - 6) / 2, py, 6, ph, UUI_CAPSULE, p->running);
+                    uui_fill_round_rect(s, x + (w - len) / 2, y + h - ph - 2, len, ph, UUI_CAPSULE, c);
             }
             // THE PIN, on the icon's top-left corner -- the count has the other.
             int pin_x, pin_y, psz;
-            if (taskbar_pin_rect(tb, x, &pin_x, &pin_y, &psz)) draw_tb_pin(s, pin_x, pin_y, psz);
+            if (taskbar_pin_rect(tb, pos, &pin_x, &pin_y, &psz)) draw_tb_pin(s, pin_x, pin_y, psz);
             // THE COUNT BADGE: the group's, or the app's own (which wins).
             // It steps aside while Super's numbers take its corner.
-            if (!taskbar_numbers()) draw_tb_badge(s, tb, x, under, p);
+            if (!taskbar_numbers()) draw_tb_badge(s, tb, pos, under, p);
             continue;
         }
 
@@ -1798,7 +1813,11 @@ static void draw_taskbar(void) {
     // Lit while its list is open, as a button is while its window is.
     int ox, ow, hidden = taskbar_overflow(&ox, &ow);
     if (hidden) {
-        int y = g.btn_y, h = g.btn_h;
+        int bx, y, bw, h;
+        taskbar_slice_rect(ox, ow, &bx, &y, &bw, &h);
+        if (taskbar_vertical()) { bx = g.btn_x; bw = g.btn_w; }
+        else                    { y = g.btn_y; h = g.btn_h; }
+        ox = bx; ow = bw;   // its box on screen, from here on
         uint32_t bg = p->bar;
         if (taskbar_overflow_armed()) bg = uui_state_bg(p->bar, UUI_STATE_PRESSED);
         else if (taskbar_overflow_menu_open()) bg = p->focus;
@@ -1991,7 +2010,7 @@ static void compute_window_damage(void) {
             // geometry or z-order changed. Only actually matters when
             // i == window_count - 1, but damaging the strip either way
             // is cheap and simpler than special-casing which index.
-            wm_damage_rect(0, screen_h - taskbar_h, screen_w, taskbar_h);
+            taskbar_damage();
         } else if (visible_now && (w->x != w->last_x || w->y != w->last_y ||
                                     w->w != w->last_w || w->h != w->last_h)) {
             int ux0 = w->x < w->last_x ? w->x : w->last_x;
@@ -2416,8 +2435,10 @@ static void render_scene(int mx, int my, int has_damage) {
     for (int k = 0; k < window_count && !under_page; k++)
         if (g_order[k] != lifted) draw_one_window(g_order[k], focus, covered, has_damage, 0);
     if (lifted >= 0) {
-        for (int y = 0; y < screen_h - taskbar_h; y++)
-            ugfx_blend_hspan(wm_surface(), 0, y, screen_w, ugfx_rgb(8, 8, 12), 0, 150);
+        struct urect da;   // the desktop beside the strip
+        wm_dock_area(&da);
+        for (int y = da.y; y < da.y + da.h; y++)
+            ugfx_blend_hspan(wm_surface(), da.x, y, da.w, ugfx_rgb(8, 8, 12), 0, 150);
         draw_one_window(lifted, focus, covered, has_damage, 1);
     }
 

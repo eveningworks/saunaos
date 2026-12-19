@@ -138,10 +138,14 @@ void tray_update_press(int mx, int my, uint8_t buttons);
 // and tools/tests/gui/tray_press_test.py asserts on it.
 int tray_pressed_item(void);
 
-// The x the leftmost tray item starts at -- the right edge of the strip
+// The x the leftmost tray item starts at -- ALONG the strip, so the y of
+// the topmost on a column: the end of the strip
 // the window buttons get. See the definition for why it re-walks the
 // items rather than caching a width.
 int tray_left(void);
+// Where a tray popup anchors when its item cannot be found: a small
+// slice near the strip's far end. Never a guessed screen corner.
+void tray_fallback_rect(int *x, int *y, int *w, int *h);
 
 // The pixel size a tray item's picture is drawn at (the start-up warm).
 int wm_tray_icon_size(void);

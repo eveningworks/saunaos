@@ -3,6 +3,7 @@
 // tray_slider_popup.c's; what is here is only the volume's own -- mute,
 // the device rows, and the speaker icon that follows the level.
 #include "wm_internal.h"
+#include "wm_taskbar.h"   // taskbar_band_hit()
 #include "wm_conf.h"   // wm_setting_set(): written behind
 #include "wm_spawn.h"   // starts programs off the frame
 #include "wm_overlay.h"
@@ -469,7 +470,7 @@ int volume_handle_click(int mx, int my) {
         // button acts on the same click that closed this -- and so a
         // second click on our own tray item closes rather than
         // reopening. Anything else is swallowed, as for any open menu.
-        return my < screen_h - taskbar_h;
+        return !taskbar_band_hit(mx, my);
     case TRAY_SLIDER_CLICK_ICON:
         // MUTE IS A LEVEL OF ZERO, not a separate flag: the registry
         // holds one number and a second piece of state would have to

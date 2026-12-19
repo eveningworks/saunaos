@@ -282,10 +282,17 @@ compositor multiplies the final frame, which is a per-pixel cost to
 measure first. A colour temperature, a schedule (fixed times, or sunset
 from the timezone's city), and a tray toggle.
 
-### Auto-hide the taskbar, and a taskbar on the top or a side edge -- KDE's panels go on any edge; Windows 11 kept auto-hide only
+### A wide side taskbar with labelled buttons -- Windows 10's and KDE's wide vertical panels
 
-Put on the roadmap 2026-12-15. KDE's panels sit on any edge, auto-hide, or let windows cover them; Windows 10 had all four edges, Windows 11 is bottom only but kept auto-hide. Auto-hide changes the work area (maximize and snap) and needs an edge hot zone that survives a fullscreen app. A side edge also needs a vertical button layout.
+Put on the roadmap 2026-12-19, left out of the edge track. A column today is icons only whatever `desktop.taskbar.buttons` says (`taskbar_icons_only()`). Windows 10 and Plasma both label a vertical panel's buttons once it is made wide; that needs the column's width as its own setting (`desktop.taskbar.height` is the thickness) and a label layout along a column.
 
+### An auto-hidden taskbar shows itself when a window asks for attention -- Windows' flashing button
+
+Put on the roadmap 2026-12-19. Windows brings an auto-hidden taskbar up while a button flashes; SaunaOS has no attention request yet (`FlashWindowEx`, `xdg-activation`'s demands-attention), so `wants_shown()` in `wm_taskbar_hide.c` has nothing to read.
+
+### The genie and squash minimize effects toward a taskbar on the top or a side -- they fall back to scale there
+
+Put on the roadmap 2026-12-19 with the edge track. `ugfx_blit_genie()` pours a window DOWN into a button below it, and squash collapses onto the strip's top edge; with the strip elsewhere both would fold into one row short of the button, so `effect_for_edge()` (`wm_anim.c`) picks scale instead. KWin's Magic Lamp bends toward any edge: the genie's band would run along the strip's axis.
 ### Desktop widgets: a clock, a note, a system monitor on the wallpaper -- KDE's plasmoids; Windows 11's Widgets board is the other shape
 
 Put on the roadmap 2026-12-15. KDE puts plasmoids on the desktop itself, each a small app placed and resized there; Windows 11 instead opens a separate Widgets board (Win+W). The KDE shape fits SaunaOS better, as ring-3 clients the compositor keeps below every window. A large track: placement, persistence and a widget API.

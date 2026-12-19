@@ -1913,7 +1913,7 @@ real scanout hardware does. Do not write a pixel assertion for one.
   GNOME exposes nothing). **The default is a CONSTANT, not a font
   formula**: the registry answers from ring 0 and the strip is drawn in
   ring 3, and the two tiers' fonts do not share a line height -- a
-  formula gave 36 on one side and 40 on the other. **`taskbar_h` is no
+  formula gave 36 on one side and 40 on the other. **The band is no
   longer `WM_TITLEBAR_H`**: a panel and a title bar are separate
   measurements on every desktop, and the title bar stays font-derived.
   The WM adopts a change on `taskbar_poll_config()`'s generation poll
@@ -1921,9 +1921,10 @@ real scanout hardware does. Do not write a pixel assertion for one.
   `wm_screen_changed()` already made (icon grid, maximized windows, the
   clamp, the overlays), factored out so a height change and a mode
   change cannot re-derive the usable area differently. **It is the
-  BAR's thickness; `taskbar_h` is the BAND**, which is the bar plus
+  BAR's thickness; `taskbar_thick` is the BAND**, which is the bar plus
   `TASKBAR_FLOAT_GAP` while the panel floats -- size things from
-  `taskbar_bar_h()`, reserve space with `taskbar_h`. A button's icon is
+  `taskbar_bar_h()`, place things with `wm_workarea()`/`wm_dock_area()`
+  (gui-desktop.md, "THE TASKBAR IS ON ANY EDGE"). A button's icon is
   half the bar (24 at the default, Windows 11's) and a tray icon two
   thirds of it (32), CAPPED at `TASKBAR_ICON_MAX` and that plus 4,
   because the masters are 64px and a 96px strip would otherwise

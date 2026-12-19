@@ -340,7 +340,10 @@ each surface choosing its own kind. A client only marks where its glass is; the 
 as KDE's blur protocol has it. Off by default; Settings > Appearance >
 Transparency.
 
-**The taskbar** lists windows in the order they opened, drag to
+**The taskbar** sits on any screen edge -- bottom, top, left or right, a
+column of icons on a side -- and can auto-hide or dodge windows,
+returning when the pointer reaches its edge (Settings > Desktop >
+Taskbar > Position). It lists windows in the order they opened, drag to
 reorder, labelled or icon-only, left or centred, floating or not. Windows
 of one app combine into one counted button always, only when the strip
 is full (the default) or never (Settings > Desktop > Taskbar > Combine

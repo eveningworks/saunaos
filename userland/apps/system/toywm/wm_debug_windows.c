@@ -280,7 +280,7 @@ static void cmd_probe(struct dbg_out *o, int px, int py, int json) {
     else if (leave_page_open)  overlay = "leave-page";
     else if (context_menu_open) overlay = "context-menu";
     else if (start_menu_open)  overlay = "start-menu";
-    else if (py >= screen_h - taskbar_h) overlay = "taskbar";
+    else if (taskbar_band_hit(px, py)) overlay = "taskbar";
 
     if (json) {
         // THE MASK AND THE SHAPE, because "resize-edge" cannot tell a
@@ -438,7 +438,7 @@ void cmd_state(struct dbg_out *o, int json) {
 
     if (json) {
         dbg_out_printf(o, "{\"screen\":{\"w\":%d,\"h\":%d},\"taskbar_h\":%d,",
-                     screen_w, screen_h, taskbar_h);
+                     screen_w, screen_h, taskbar_thick);
         // The frontmost window, named by its client's pid, so "which
         // window is on top" can be asked WITHOUT pulling the whole
         // window list -- which is capped at WIN_DEBUG_REPLY_MAX and
@@ -588,7 +588,7 @@ void cmd_state(struct dbg_out *o, int json) {
         return;
     }
 
-    dbg_out_printf(o, "screen %dx%d, taskbar %dpx\r\n", screen_w, screen_h, taskbar_h);
+    dbg_out_printf(o, "screen %dx%d, taskbar %dpx\r\n", screen_w, screen_h, taskbar_thick);
     dbg_out_printf(o, "cursor (%d,%d) buttons=0x%x shape=%d\r\n", cx, cy,
                  (unsigned)buttons, (int)wm_cursor_kind_at(cx, cy));
     dbg_out_printf(o, "overlays: topmost=%s\r\n",

@@ -41,6 +41,12 @@ void wm_geometry_apply_state(int idx);
 // their client places them.
 void wm_geometry_fit(int idx);
 
+// Puts a maximized window on the work area (wm_internal.h): its origin,
+// and its size -- a REQUEST to a client, as every resize is. The state
+// is the caller's to set.
+struct window;
+void wm_geometry_maximize(struct window *w);
+
 // Records this window's geometry. From close_window() BEFORE the slot
 // is shifted out of the array, and wherever a move, resize or state
 // change ends.

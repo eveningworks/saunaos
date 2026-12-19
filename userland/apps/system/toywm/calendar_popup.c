@@ -1,5 +1,6 @@
 // See calendar_popup.h for what this is and why the panel owns it.
 #include "wm_internal.h"
+#include "wm_taskbar.h"   // taskbar_band_hit()
 #include "wm_spawn.h"   // starts programs off the frame
 #include <time.h>
 #include <langinfo.h>
@@ -530,5 +531,5 @@ int calendar_handle_click(int mx, int my) {
     int cx, cy, cw, ch;
     if (tray_clock_rect(&cx, &cy, &cw, &ch) && uui_hit(cx, cy, cw, ch, mx, my))
         return 1;
-    return my >= screen_h - taskbar_h ? 0 : 1;
+    return !taskbar_band_hit(mx, my);
 }

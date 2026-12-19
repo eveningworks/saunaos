@@ -12,12 +12,13 @@
 static int nib(uint16_t z, int k) { return (z >> (4 * k)) & 0xF; }
 
 void wm_snap_zone_rect(uint16_t zone, int *x, int *y, int *w, int *h) {
-    int wa_h = screen_h - taskbar_h;
+    struct urect wa;
+    wm_workarea(&wa);
     // Each edge from its own sixth, so two zones that meet share a pixel
     // column exactly -- rounding a width instead leaves a one-pixel gap.
-    int x0 = nib(zone, 0) * screen_w / 6, x1 = nib(zone, 1) * screen_w / 6;
-    int y0 = nib(zone, 2) * wa_h / 6,     y1 = nib(zone, 3) * wa_h / 6;
-    *x = x0; *y = y0; *w = x1 - x0; *h = y1 - y0;
+    int x0 = nib(zone, 0) * wa.w / 6, x1 = nib(zone, 1) * wa.w / 6;
+    int y0 = nib(zone, 2) * wa.h / 6, y1 = nib(zone, 3) * wa.h / 6;
+    *x = wa.x + x0; *y = wa.y + y0; *w = x1 - x0; *h = y1 - y0;
 }
 
 static int zone_ok(uint16_t z) {
@@ -147,19 +148,23 @@ static uint16_t g_preview;
 // corners a fifth of the work area's height (and an eighth of the width
 // along the top) -- about where Windows and KWin put theirs.
 uint16_t wm_snap_zone_at(int mx, int my) {
+    // At the WORK AREA's edges: a pointer over a side or top strip is
+    // past the edge, and so in its band.
     int band = 4;
-    int wa_h = screen_h - taskbar_h;
-    if (my >= wa_h) return 0;
-    int corner_h = wa_h / 5, corner_w = screen_w / 8;
-    int at_l = mx < band, at_r = mx >= screen_w - band, at_t = my < band;
+    struct urect wa;
+    wm_workarea(&wa);
+    int wa_r = wa.x + wa.w, wa_b = wa.y + wa.h;
+    if (my >= wa_b) return 0;
+    int corner_h = wa.h / 5, corner_w = wa.w / 8;
+    int at_l = mx < wa.x + band, at_r = mx >= wa_r - band, at_t = my < wa.y + band;
     if (at_l || at_r) {
-        if (my < corner_h)        return at_l ? WM_SNAP_TL : WM_SNAP_TR;
-        if (my >= wa_h - corner_h) return at_l ? WM_SNAP_BL : WM_SNAP_BR;
+        if (my < wa.y + corner_h)  return at_l ? WM_SNAP_TL : WM_SNAP_TR;
+        if (my >= wa_b - corner_h) return at_l ? WM_SNAP_BL : WM_SNAP_BR;
         return at_l ? WM_SNAP_LEFT : WM_SNAP_RIGHT;
     }
     if (at_t) {
-        if (mx < corner_w)             return WM_SNAP_TL;
-        if (mx >= screen_w - corner_w) return WM_SNAP_TR;
+        if (mx < wa.x + corner_w) return WM_SNAP_TL;
+        if (mx >= wa_r - corner_w) return WM_SNAP_TR;
         return WM_SNAP_MAXIMIZE;
     }
     return 0;
@@ -169,7 +174,11 @@ uint16_t wm_snap_zone_at(int mx, int my) {
 // a few pixels, so it reads as a target rather than as a window.
 static int preview_rect(uint16_t z, int *x, int *y, int *w, int *h) {
     if (!z) return 0;
-    if (z == WM_SNAP_MAXIMIZE) { *x = 0; *y = 0; *w = screen_w; *h = screen_h - taskbar_h; }
+    if (z == WM_SNAP_MAXIMIZE) {
+        struct urect wa;
+        wm_workarea(&wa);
+        *x = wa.x; *y = wa.y; *w = wa.w; *h = wa.h;
+    }
     else wm_snap_zone_rect(z, x, y, w, h);
     int in = 6;
     *x += in; *y += in; *w -= 2 * in; *h -= 2 * in;

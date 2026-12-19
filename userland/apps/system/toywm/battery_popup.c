@@ -203,7 +203,7 @@ void battery_geometry(struct battery_geom *g) {
 
     int tx = 0, ty = 0, tw = 0, th = 0;
     if (!tray_item_rect(g_tray_id, &tx, &ty, &tw, &th)) {
-        tx = screen_w - ugfx_px(32); ty = screen_h - taskbar_h; tw = ugfx_px(16); th = taskbar_h;
+        tray_fallback_rect(&tx, &ty, &tw, &th);
     }
     int x, y;
     wm_flyout_dock(w, h, &x, &y);
@@ -277,7 +277,7 @@ int battery_handle_click(int mx, int my) {
         return 1;   // the rest is ours, and inert
     }
     battery_close();
-    return my < screen_h - taskbar_h;   // a click on the taskbar is still the taskbar's
+    return !taskbar_band_hit(mx, my);   // a click on the taskbar is still the taskbar's
 }
 
 int battery_hover_at(int mx, int my) {

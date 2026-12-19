@@ -576,7 +576,15 @@ static const char *progress_name(int st) {
 }
 
 void cmd_taskbar(struct dbg_out *o, int json) {
-    int bar_y = screen_h - taskbar_h;
+    // A thing's centre is the middle of its slice of the band, whichever
+    // edge the strip is on: what a test clicks.
+    struct urect band;
+    taskbar_band(&band);
+    int bar_y = band.y;
+    static const char *const edge_names[] = { "bottom", "top", "left", "right" };
+    static const char *const vis_names[] = { "show", "autohide", "dodge" };
+#define CX(pos, len) (taskbar_vertical() ? band.x + band.w / 2 : (pos) + (len) / 2)
+#define CY(pos, len) (taskbar_vertical() ? (pos) + (len) / 2 : band.y + band.h / 2)
     int ssx, ssy, ssw, ssh;
     taskbar_start_hit_rect(&ssx, &ssy, &ssw, &ssh);
     struct taskbar_geom g;
@@ -607,16 +615,21 @@ void cmd_taskbar(struct dbg_out *o, int json) {
         // Start is leftmost); `panel` is where the strip is drawn, and
         // `edge`/`bar` are its colours as 0xRRGGBB for a pixel check.
         dbg_out_printf(o, "{\"y\":%d,\"h\":%d,\"buttons_kind\":\"%s\",\"align_center\":%s,"
-                     "\"theme\":\"%s\",\"float\":%s,\"start_center\":%s,\"floating\":%s,",
-                     bar_y, taskbar_h, button_names[taskbar_buttons()],
+                     "\"theme\":\"%s\",\"float\":%s,\"start_center\":%s,\"floating\":%s,"
+                     "\"position\":\"%s\",\"visibility\":\"%s\",\"vertical\":%s,"
+                     "\"band\":{\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d},\"reserved\":%d,",
+                     bar_y, taskbar_thick, button_names[taskbar_buttons()],
                      taskbar_align_centered() ? "true" : "false",
                      taskbar_dark() ? "dark" : "light",
                      taskbar_float_on() ? "true" : "false",
                      taskbar_start_centered() ? "true" : "false",
-                     taskbar_floating() ? "true" : "false");
+                     taskbar_floating() ? "true" : "false",
+                     edge_names[taskbar_edge()], vis_names[taskbar_visibility()],
+                     taskbar_vertical() ? "true" : "false",
+                     band.x, band.y, band.w, band.h, taskbar_reserved());
         dbg_out_printf(o, "\"panel\":{\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,\"r\":%d},"
-                     "\"btn_y\":%d,\"btn_h\":%d,\"bar\":%u,\"edge\":%u,\"ink\":%u,\"hover\":%d,",
-                     g.px, g.py, g.pw, g.ph, g.radius, g.btn_y, g.btn_h,
+                     "\"btn_x\":%d,\"btn_w\":%d,\"btn_y\":%d,\"btn_h\":%d,\"bar\":%u,\"edge\":%u,\"ink\":%u,\"hover\":%d,",
+                     g.px, g.py, g.pw, g.ph, g.radius, g.btn_x, g.btn_w, g.btn_y, g.btn_h,
                      (unsigned)pal->bar_rgb, (unsigned)pal->edge_rgb,
                      (unsigned)pal->text_rgb, taskbar_hover());
         {
@@ -634,8 +647,8 @@ void cmd_taskbar(struct dbg_out *o, int json) {
             if (oc)
                 dbg_out_printf(o, "\"combine\":\"%s\",\"overflow\":{\"x\":%d,\"w\":%d,\"cx\":%d,"
                                "\"cy\":%d,\"count\":%d,\"open\":%s},",
-                               combine_names[taskbar_combine()], ox, ow, ox + ow / 2,
-                               bar_y + taskbar_h / 2, oc,
+                               combine_names[taskbar_combine()], ox, ow, CX(ox, ow),
+                               CY(ox, ow), oc,
                                taskbar_overflow_menu_open() ? "true" : "false");
             else
                 dbg_out_printf(o, "\"combine\":\"%s\",\"overflow\":null,",
@@ -665,7 +678,7 @@ void cmd_taskbar(struct dbg_out *o, int json) {
                      "\"cx\":%d,\"cy\":%d,\"mark\":%s},\"tray_x\":%d,"
                      "\"tray_pressed\":%d,\"hidden\":%d,\"buttons\":[",
                      ssx, ssy, ssw, ssh,
-                     ssx + ssw / 2, bar_y + taskbar_h / 2, start_mark_buf,
+                     ssx + ssw / 2, ssy + ssh / 2, start_mark_buf,
                      tray_left(), tray_pressed_item(), taskbar_hidden());
         dbg_out_reserve(o, 48); // room for the ending -- see cmd_windows()
         int listed = 0;
@@ -709,7 +722,7 @@ void cmd_taskbar(struct dbg_out *o, int json) {
                          btns[i].elided ? "true" : "false", (unsigned)btns[i].key,
                          btns[i].dragging ? "true" : "false",
                          btns[i].x, btns[i].w, btns[i].count,
-                         btns[i].x + btns[i].w / 2, bar_y + taskbar_h / 2);
+                         CX(btns[i].x, btns[i].w), CY(btns[i].x, btns[i].w));
             dbg_out_printf(o, "\"pin\":%s,", pin);
             dbg_out_printf(o, "\"progress\":%s,", prog);
             dbg_out_printf(o, "\"badge\":%s}", badge);
@@ -738,14 +751,15 @@ void cmd_taskbar(struct dbg_out *o, int json) {
                                "\"key\":%u,\"x\":%d,\"w\":%d,\"cx\":%d,\"cy\":%d}",
                                k ? "," : "", id, btns[at].first >= 0 ? "true" : "false", btns[at].label,
                                (unsigned)btns[at].key, btns[at].x, btns[at].w,
-                               btns[at].x + btns[at].w / 2, bar_y + taskbar_h / 2);
+                               CX(btns[at].x, btns[at].w), CY(btns[at].x, btns[at].w));
         }
         dbg_out_printf(o, "]}\r\n");
         return;
     }
 
-    dbg_out_printf(o, "taskbar: y=%d h=%d tray_x=%d tray_pressed=%d hidden=%d\r\n",
-                 bar_y, taskbar_h, tray_left(), tray_pressed_item(), taskbar_hidden());
+    dbg_out_printf(o, "taskbar: %s %s y=%d thick=%d tray_x=%d tray_pressed=%d hidden=%d\r\n",
+                 edge_names[taskbar_edge()], vis_names[taskbar_visibility()],
+                 bar_y, taskbar_thick, tray_left(), tray_pressed_item(), taskbar_hidden());
     dbg_out_printf(o, "  buttons=%s align=%s start=%s theme=%s floating=%d panel=(%d,%d %dx%d)\r\n",
                    button_names[taskbar_buttons()],
                    taskbar_align_centered() ? "center" : "left",
@@ -754,7 +768,7 @@ void cmd_taskbar(struct dbg_out *o, int json) {
                    taskbar_floating(), g.px, g.py, g.pw, g.ph);
     dbg_out_write(o, "  start   x="); col_int(o, ssx, 6);
     dbg_out_write(o, "w="); col_int(o, ssw, 6);
-    dbg_out_printf(o, "centre=(%d,%d)\r\n", ssx + ssw / 2, bar_y + taskbar_h / 2);
+    dbg_out_printf(o, "centre=(%d,%d)\r\n", ssx + ssw / 2, ssy + ssh / 2);
     for (int i = 0; i < nb; i++) {
         if (btns[i].first < 0) dbg_out_write(o, "  pin     ");
         else { dbg_out_write(o, "  win "); col_int(o, btns[i].first, 4); }
@@ -762,12 +776,14 @@ void cmd_taskbar(struct dbg_out *o, int json) {
         dbg_out_write(o, "w="); col_int(o, btns[i].w, 6);
         dbg_out_write(o, "n="); col_int(o, btns[i].count, 4);
         dbg_out_printf(o, "centre=(%d,%d)  %s",
-                     btns[i].x + btns[i].w / 2, bar_y + taskbar_h / 2, btns[i].label);
+                     CX(btns[i].x, btns[i].w), CY(btns[i].x, btns[i].w), btns[i].label);
         if (btns[i].progress)
             dbg_out_printf(o, "  [%s %d]", progress_name(btns[i].progress), btns[i].permille);
         if (btns[i].app_badge) dbg_out_printf(o, "  [badge %d]", btns[i].app_badge);
         dbg_out_write(o, "\r\n");
     }
+#undef CX
+#undef CY
 }
 
 int run_pins(struct dbg_out *o, char *p) {

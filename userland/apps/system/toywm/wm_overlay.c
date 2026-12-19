@@ -513,13 +513,21 @@ void wm_overlay_close_others(const char *keep) {
     }
 }
 
+void wm_popup_bounds(struct urect *r) {
+    wm_dock_area(r);
+    int top = r->y > 0 ? WM_POPUP_MARGIN : 0;   // the screen's own top edge keeps none
+    r->x += WM_POPUP_MARGIN; r->w -= 2 * WM_POPUP_MARGIN;
+    r->y += top; r->h -= top + WM_POPUP_MARGIN;
+}
+
 void wm_popup_place(int want_x, int want_y, int w, int h, int *out_x, int *out_y) {
+    struct urect b;
+    wm_popup_bounds(&b);
     int x = want_x, y = want_y;
-    if (x + w > screen_w - WM_POPUP_MARGIN) x = screen_w - WM_POPUP_MARGIN - w;
-    if (x < WM_POPUP_MARGIN) x = WM_POPUP_MARGIN;
-    if (y + h > screen_h - taskbar_h - WM_POPUP_MARGIN)
-        y = screen_h - taskbar_h - WM_POPUP_MARGIN - h;
-    if (y < 0) y = 0;
+    if (x + w > b.x + b.w) x = b.x + b.w - w;
+    if (x < b.x) x = b.x;
+    if (y + h > b.y + b.h) y = b.y + b.h - h;
+    if (y < b.y) y = b.y;
     *out_x = x;
     *out_y = y;
 }

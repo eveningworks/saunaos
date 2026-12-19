@@ -87,7 +87,9 @@ static void cells_for(struct sw_geom *g, int bw, int room_w) {
 // Snap Assist's card FILLS its zone, a few pixels in, with the grid
 // centred on it.
 static void geometry(struct sw_geom *g) {
-    int rx = 0, ry = 0, rw = screen_w * 9 / 10, rh = (screen_h - taskbar_h) * 9 / 10;
+    struct urect wa;
+    wm_dock_area(&wa);
+    int rx = 0, ry = 0, rw = wa.w * 9 / 10, rh = wa.h * 9 / 10;
     if (g_assist) {
         wm_snap_zone_rect(g_zone, &rx, &ry, &rw, &rh);
         rx += 6; ry += 6; rw -= 12; rh -= 12;
@@ -107,9 +109,9 @@ static void geometry(struct sw_geom *g) {
         g->grid_y = ry + (rh - grid_h) / 2;
         return;
     }
-    g->x = (screen_w - g->w) / 2;
-    g->y = (screen_h - taskbar_h - g->h) / 2;
-    if (g->y < 0) g->y = 0;
+    g->x = wa.x + (wa.w - g->w) / 2;
+    g->y = wa.y + (wa.h - g->h) / 2;
+    if (g->y < wa.y) g->y = wa.y;
     g->grid_y = g->y + CARD_PAD;
 }
 

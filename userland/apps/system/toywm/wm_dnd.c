@@ -30,6 +30,7 @@
 // wl_data_offer.accept), from the desktop's own label, or from this
 // file for a title bar and the desktop's background.
 #include "wm_internal.h"
+#include "wm_taskbar.h"   // taskbar_band_hit()
 #include <string.h>
 #include <stdlib.h>
 #include "base/uworker.h"
@@ -187,8 +188,7 @@ void wm_dnd_end(int pid) {
 #define SOURCE  (-2)
 #define TASKBAR (-3)
 static int over_strip(int mx, int my) {
-    (void)mx;
-    return my >= screen_h - taskbar_h && my < screen_h && !wm_top_covers_screen();
+    return taskbar_band_hit(mx, my) && !wm_top_covers_screen();
 }
 
 static int target_under(int mx, int my) {

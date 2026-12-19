@@ -255,8 +255,10 @@ static int icon_col_w(void) {
     return w < icon_px() + 8 ? icon_px() + 8 : w;
 }
 
-static int usable_h(void) { return (screen_h - taskbar_h) - DESKTOP_ICON_START_Y; }
-static int usable_w(void) { return screen_w - 2 * DESKTOP_ICON_X; }
+// The grid lies in the work area: beside the strip on whichever edge.
+static struct urect workarea(void) { struct urect r; wm_workarea(&r); return r; }
+static int usable_h(void) { return workarea().h - DESKTOP_ICON_START_Y; }
+static int usable_w(void) { return workarea().w - 2 * DESKTOP_ICON_X; }
 
 // Rows that fit above the taskbar at the current size -- what the
 // default layout wraps at, what a drop is clamped to, and what a reflow
@@ -274,8 +276,9 @@ static int rows_that_fit(void) {
 // the column (cell_pad()) and at the top of the row.
 static struct icon_grid current_grid(void) {
     struct icon_grid g;
-    g.origin_x = DESKTOP_ICON_X;
-    g.origin_y = DESKTOP_ICON_START_Y;
+    struct urect wa = workarea();
+    g.origin_x = wa.x + DESKTOP_ICON_X;
+    g.origin_y = wa.y + DESKTOP_ICON_START_Y;
     g.cols = usable_w() / icon_col_w();
     if (g.cols < 1) g.cols = 1;
     g.cell_w = usable_w() / g.cols;
@@ -1177,15 +1180,17 @@ void desktop_draw_icons(void) {
         int line_h = ugfx_char_h() + 2;
         // Bottom line sits one line above the taskbar; the block grows
         // UPWARDS, so adding a third line later moves nothing.
-        int base_y = (screen_h - taskbar_h) - line_h - 8;
+        struct urect wa = workarea();
+        int base_y = wa.y + wa.h - line_h - 8;
+        int right = wa.x + wa.w;
         int widest = ugfx_text_width(lines[0]) > ugfx_text_width(lines[1])
                    ? ugfx_text_width(lines[0]) : ugfx_text_width(lines[1]);
-        int skip = !meets_clip(screen_w - widest - 16, base_y - line_h - 4, widest + 16, 2 * line_h + 8);
+        int skip = !meets_clip(right - widest - 16, base_y - line_h - 4, widest + 16, 2 * line_h + 8);
         for (int i = 0; i < 2 && !skip; i++) {
             int w = ugfx_text_width(lines[i]);
             // Each line right-aligned on its own width, so the two stay
             // flush to the same edge whatever the font or the strings.
-            ugfx_draw_string_clipped_shadowed(wm_surface(), screen_w - w - 12,
+            ugfx_draw_string_clipped_shadowed(wm_surface(), right - w - 12,
                                               base_y - (1 - i) * line_h,
                                               w, lines[i], fg);
         }
@@ -1232,7 +1237,7 @@ static void entries_reset(void) {
     // to "a frame with no damage is a full repaint" lost whenever the
     // clock damaged its strip in the same frame: new icons went undrawn
     // and old ones stayed where they had been.
-    wm_damage_rect(0, 0, screen_w, screen_h - taskbar_h);
+    wm_damage_workarea();
     WM_REDRAW();
 }
 
@@ -1545,14 +1550,14 @@ void desktop_update_drag(int mx, int my, uint8_t buttons) {
             // means their own rects need repainting whenever the set
             // changes -- the band's own rect does not cover them.
             if (rb_selected_count(&sel) != before) {
-                wm_damage_rect(0, 0, screen_w, screen_h - taskbar_h);
+                wm_damage_workarea();
             }
             WM_REDRAW();
             return;
         }
         rb_end(&sel);
         damage_band();          // erase the outline
-        wm_damage_rect(0, 0, screen_w, screen_h - taskbar_h);
+        wm_damage_workarea();
         WM_REDRAW();
         return;
     }
@@ -1586,7 +1591,7 @@ void desktop_update_drag(int mx, int my, uint8_t buttons) {
             // The group is spread across the desktop, not one strip;
             // repaint the whole icon area. Cheap at this scale (a handful
             // of icons) and always correct.
-            wm_damage_rect(0, 0, screen_w, screen_h - taskbar_h);
+            wm_damage_workarea();
         } else {
             int top = (old_py < drag_py ? old_py : drag_py) - DESKTOP_DRAG_DAMAGE_MARGIN;
             int bottom = (old_py > drag_py ? old_py : drag_py) + g.cell_h;
@@ -1602,7 +1607,7 @@ void desktop_update_drag(int mx, int my, uint8_t buttons) {
     // app, the Recycle Bin): the icon goes back to its cell -- the drag
     // was not a rearrangement. The folder re-lists on its next poll.
     if (wm_dnd_took_drop() || (drag_moved && drop_desktop_drag())) {
-        wm_damage_rect(0, 0, screen_w, screen_h - taskbar_h);
+        wm_damage_workarea();
         icon_drag_end(&drag);
         group_drag = 0;
         WM_REDRAW();
@@ -1648,7 +1653,7 @@ void desktop_update_drag(int mx, int my, uint8_t buttons) {
                 save_position(i);
             }
         }
-        wm_damage_rect(0, 0, screen_w, screen_h - taskbar_h);
+        wm_damage_workarea();
         icon_drag_end(&drag);
         group_drag = 0;
         if (g_auto_arrange) positions_loaded = 0;
@@ -1677,7 +1682,7 @@ void desktop_update_drag(int mx, int my, uint8_t buttons) {
     icon_drag_end(&drag);
     if (g_auto_arrange) {   // back into its place in the order
         positions_loaded = 0;
-        wm_damage_rect(0, 0, screen_w, screen_h - taskbar_h);
+        wm_damage_workarea();
     }
     WM_REDRAW();
     single_click_open(open_now);
@@ -2446,7 +2451,7 @@ static void end_rename(int commit) {
     }
     // Asked AFTER the rename: the worker runs them in that order.
     desktop_entries_changed();
-    wm_damage_rect(0, 0, screen_w, screen_h - taskbar_h);
+    wm_damage_workarea();
 }
 
 // A left click anywhere while a caption is being edited: on the field it

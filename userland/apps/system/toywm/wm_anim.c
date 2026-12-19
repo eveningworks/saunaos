@@ -306,9 +306,11 @@ static void scaled_rect(const struct window *w, int pct, int *x, int *y, int *rw
 
 static void button_rect(int idx, int *x, int *y, int *w, int *h) {
     if (taskbar_button_rect_for(idx, x, y, w, h)) return;
-    // No button (the taskbar is hidden or full): the bottom centre.
-    *w = 64; *h = taskbar_h > 0 ? taskbar_h : 32;
-    *x = screen_w / 2 - 32; *y = screen_h - *h;
+    // No button (the taskbar is hidden or full): the strip's middle.
+    struct urect b;
+    taskbar_band(&b);
+    *w = 64; *h = taskbar_thick > 0 ? taskbar_thick : 32;
+    *x = b.x + b.w / 2 - *w / 2; *y = b.y + b.h / 2 - *h / 2;
 }
 
 // The from/to rects for a MINIMIZE, by effect. RESTORE is the same
@@ -330,6 +332,17 @@ static void shatter_grid_of(struct anim *a) {
     default:            a->cols = 6;  a->rows = 4;  break;
     }
     a->motion = (unsigned char)g_shatter_motion;
+}
+
+// GENIE AND SQUASH POUR DOWN onto a strip below the window; with the
+// strip on another edge the button is above or beside it, and both
+// collapse into a row that never reaches it. They fall back to SCALE
+// there (a sideways genie is roadmapped).
+static int effect_for_edge(void) {
+    if ((g_effect == EFFECT_GENIE || g_effect == EFFECT_SQUASH) &&
+        taskbar_edge() != TASKBAR_EDGE_BOTTOM)
+        return EFFECT_SCALE;
+    return g_effect;
 }
 
 static void minimize_rects(const struct window *w, int bx, int by, int bw, int bh,
@@ -392,9 +405,9 @@ void wm_anim_minimize(int idx) {
     if (!snapshot(a, idx)) return;
     a->fx = w->x; a->fy = w->y; a->fw = w->w; a->fh = w->h;
     button_rect(idx, &a->bx, &a->by, &a->bw, &a->bh);
-    a->effect = (unsigned char)g_effect;
+    a->effect = (unsigned char)effect_for_edge();
     shatter_grid_of(a);
-    minimize_rects(w, a->bx, a->by, a->bw, a->bh, g_effect,
+    minimize_rects(w, a->bx, a->by, a->bw, a->bh, a->effect,
                    &a->tx, &a->ty, &a->tw_, &a->th, &a->a0, &a->a1);
     start(a, MINIMIZE, 0, 0);   // the live window is minimized: not drawn anyway
 }
@@ -409,10 +422,10 @@ void wm_anim_restore(int idx) {
     // from its minimize reads as two unrelated animations rather than
     // one thing going and coming back.
     button_rect(idx, &a->bx, &a->by, &a->bw, &a->bh);
-    a->effect = (unsigned char)g_effect;
+    a->effect = (unsigned char)effect_for_edge();
     shatter_grid_of(a);
     int a0, a1;
-    minimize_rects(w, a->bx, a->by, a->bw, a->bh, g_effect,
+    minimize_rects(w, a->bx, a->by, a->bw, a->bh, a->effect,
                    &a->fx, &a->fy, &a->fw, &a->fh, &a0, &a1);
     a->tx = w->x; a->ty = w->y; a->tw_ = w->w; a->th = w->h;
     a->a0 = a1; a->a1 = a0;        // the minimize's alphas, backwards

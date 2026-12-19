@@ -368,7 +368,7 @@ void wm_handle_left_click(int mx, int my) {
         }
     }
 
-    if (my >= screen_h - taskbar_h && !wm_top_covers_screen()) {
+    if (taskbar_band_hit(mx, my) && !wm_top_covers_screen()) {
         int sx, sy, sw, sh;
         taskbar_start_hit_rect(&sx, &sy, &sw, &sh);
         if (uui_hit(sx, sy, sw, sh, mx, my)) {
@@ -692,14 +692,8 @@ static void wm_toggle_maximize(int i) {
             wm_window_heading_size(windows[i], &windows[i]->saved_w, &windows[i]->saved_h);
         }
         windows[i]->snap = 0;
-        windows[i]->x = 0; windows[i]->y = 0;
         windows[i]->state = WIN_MAXIMIZED;
-        if (is_client) {
-            wm_client_send_resize(windows[i], screen_w - wm_chrome_w(windows[i]),
-                                   screen_h - taskbar_h - wm_chrome_h(windows[i]));
-        } else {
-            windows[i]->w = screen_w; windows[i]->h = screen_h - taskbar_h;
-        }
+        wm_geometry_maximize(windows[i]);
     }
     wm_geometry_save(windows[i]);
     WM_REDRAW();
@@ -752,11 +746,7 @@ void wm_set_fullscreen(int i, int on, int asked) {
         w->fullscreen = 0;
         if (w->fs_prev == WIN_MAXIMIZED) {
             w->state = WIN_MAXIMIZED;
-            w->x = 0; w->y = 0;
-            if (is_client)
-                wm_client_send_resize(w, screen_w - wm_chrome_w(w),
-                                      screen_h - taskbar_h - wm_chrome_h(w));
-            else { w->w = screen_w; w->h = screen_h - taskbar_h; }
+            wm_geometry_maximize(w);
         } else {
             w->state = WIN_NORMAL;
             w->x = w->saved_x; w->y = w->saved_y;
@@ -953,7 +943,7 @@ void wm_handle_thumb_button(int mx, int my, unsigned btn) {
     // The strip is drawn over any window reaching under it, so it takes
     // the press first, as wm_handle_left_click() lets it.
     if (btn == WIN_MOUSE_BTN_MIDDLE ? taskbar_handle_middle_click(mx, my)
-                                    : my >= screen_h - taskbar_h && !wm_top_covers_screen())
+                                    : taskbar_band_hit(mx, my) && !wm_top_covers_screen())
         return;
     if (btn == WIN_MOUSE_BTN_MIDDLE && wm_title_tab_middle_press(mx, my)) return;
     const int *zorder = wm_stacking(0);
@@ -1069,7 +1059,7 @@ void wm_handle_right_click(int mx, int my) {
         }
     }
 
-    if (my >= screen_h - taskbar_h && !wm_top_covers_screen()) {
+    if (taskbar_band_hit(mx, my) && !wm_top_covers_screen()) {
         taskbar_handle_right_click(mx, my);
         return; // a button's window menu, the Start button's tools, or the strip's options
     }
@@ -1156,14 +1146,16 @@ int wm_ensure_reachable(int idx) {
     int keep = ugfx_char_w() * 8;
     if (keep > w->w) keep = w->w;
 
-    int min_x = keep - w->w;
-    int max_x = screen_w - keep;
-    int max_y = screen_h - taskbar_h - WM_TITLEBAR_H; // clear of the taskbar
+    struct urect wa;   // the title bar stays clear of the taskbar, on any edge
+    wm_workarea(&wa);
+    int min_x = wa.x + keep - w->w;
+    int max_x = wa.x + wa.w - keep;
+    int max_y = wa.y + wa.h - WM_TITLEBAR_H;
 
     int nx = w->x, ny = w->y;
     if (nx < min_x) nx = min_x;
     if (nx > max_x) nx = max_x;
-    if (ny < 0) ny = 0;
+    if (ny < wa.y) ny = wa.y;
     if (ny > max_y) ny = max_y;
 
     if (nx == w->x && ny == w->y) return 0; // already reachable, leave it
@@ -1362,9 +1354,13 @@ void wm_update_drag_resize(int mx, int my, uint8_t buttons) {
             int max_x = screen_w - keep;         // mostly off the RIGHT
             int max_y = screen_h - WM_TITLEBAR_H; // down BEHIND the taskbar
 
+            // ...but never UNDER a strip on the top edge: a title bar
+            // there could not be grabbed again.
+            struct urect wa;
+            wm_workarea(&wa);
             if (nx < min_x) nx = min_x;
             if (nx > max_x) nx = max_x;
-            if (ny < 0) ny = 0;
+            if (ny < wa.y) ny = wa.y;
             if (ny > max_y) ny = max_y;
 
             // CLAMPED FIRST, whichever is shown. An outline that
@@ -1434,7 +1430,9 @@ void wm_update_drag_resize(int mx, int my, uint8_t buttons) {
             if (resize_edges & WM_EDGE_BOTTOM) {
                 newh = resize_start_h + dy;
                 if (newh < min_h) newh = min_h;
-                if (w->y + newh > screen_h - taskbar_h) newh = screen_h - taskbar_h - w->y;
+                struct urect wa;
+                wm_workarea(&wa);
+                if (w->y + newh > wa.y + wa.h) newh = wa.y + wa.h - w->y;
             }
             if (resize_edges & WM_EDGE_TOP) {
                 int bottom = resize_start_y + resize_start_h;
@@ -1443,7 +1441,9 @@ void wm_update_drag_resize(int mx, int my, uint8_t buttons) {
                 // title-bar drag above enforces, and for the same
                 // reason: a title bar the pointer cannot reach cannot
                 // recover itself.
-                if (newy < 0) newy = 0;
+                struct urect wa;
+                wm_workarea(&wa);
+                if (newy < wa.y) newy = wa.y;
                 if (bottom - newy < min_h) newy = bottom - min_h;
                 newh = bottom - newy;
             }
@@ -1658,7 +1658,7 @@ struct wm_ref content_hover_win;
 // light an icon through a window.
 int wm_point_on_desktop(int mx, int my) {
     if (wm_overlay_under(mx, my)) return 0;
-    if (my >= screen_h - taskbar_h) return 0;
+    if (taskbar_band_hit(mx, my) && !wm_top_covers_screen()) return 0;
     const int *zorder = wm_stacking(0);
     for (int z = window_count - 1; z >= 0; z--) {
         int i = zorder[z];

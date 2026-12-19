@@ -15,7 +15,7 @@
 #include "wm_tray.h"
 #include "calendar_popup.h"   // its clock card ticks with the tray's
 #include "base/usetting.h"
-#include "wm_taskbar.h"     // taskbar_h
+#include "wm_taskbar.h"     // the band, along the strip
 #include "media/icon_cache.h"
 #include "kapi.h"
 #include "wm_glass.h"
@@ -113,7 +113,7 @@ static void tray_damage(void) {
     WM_REDRAW();
     // Before the main loop exists there is nothing to scope, and
     // damaging here would narrow the first frame -- see above.
-    if (tray_ready) wm_damage_rect(0, screen_h - taskbar_h, screen_w, taskbar_h);
+    if (tray_ready) taskbar_damage();
 }
 
 static void tray_copy_text(char *dst, const char *src) {
@@ -384,7 +384,8 @@ void tray_update_clock(void) {
     sys_gettime(&t);   // UTC; udate_format() localises
     udate_format(clock_date, sizeof clock_date, &t, UDATE_DATE);
     char buf[TRAY_TEXT_MAX];
-    udate_format(buf, sizeof buf, &t, UDATE_TIME | (clock_seconds() ? UDATE_SECONDS : 0));
+    // A column has no room for the seconds (item_len()).
+    udate_format(buf, sizeof buf, &t, UDATE_TIME | (clock_seconds() && !taskbar_vertical() ? UDATE_SECONDS : 0));
     tray_set_text(clock_tray_id, buf);
     // The calendar's clock card ticks with this one, from its own read.
     calendar_clock_tick();
@@ -441,6 +442,60 @@ void tray_set_clock_mark(int mark) {
 }
 int tray_clock_mark(void) { return clock_mark; }
 
+// ON A COLUMN the clock is stacked lines, centred, that must FIT the
+// column's width -- a clipped "15:0" says nothing. The time in the UI
+// face; else in the caption face, as Windows 10's narrow vertical
+// taskbar shrinks it; else the hours over the minutes. The date follows
+// in the same face only if it fits whole.
+struct col_clock {
+    const struct ugfx_font *font;   // NULL: the face already set
+    int n;                          // lines of time: 1 or 2
+    char line[2][TRAY_TEXT_MAX];
+    int date;                       // the date fits, under the time
+    int line_h;
+};
+
+static void col_clock_layout(const char *t, struct col_clock *c) {
+    struct taskbar_geom g;
+    taskbar_geom(&g);
+    int w = g.btn_w;
+    c->font = 0;
+    c->n = 1;
+    k_strlcpy(c->line[0], t, sizeof c->line[0]);
+    const struct ugfx_font *was = 0;
+    if (ugfx_text_width(t) > w) {
+        c->font = ugfx_font_caption();
+        was = ugfx_set_font(c->font);
+        if (ugfx_text_width(t) > w) {
+            // At the first separator: "15:05" is "15" over "05".
+            int k = 0;
+            while (t[k] && t[k] >= '0' && t[k] <= '9') k++;
+            if (t[k] && k > 0) {
+                c->n = 2;
+                k_strlcpy(c->line[0], t, (size_t)k + 1 < sizeof c->line[0] ? (size_t)k + 1 : sizeof c->line[0]);
+                k_strlcpy(c->line[1], t + k + 1, sizeof c->line[1]);
+            }
+        }
+    }
+    c->line_h = ugfx_char_h();
+    c->date = clock_date[0] && ugfx_text_width(clock_date) <= w;
+    if (c->font) ugfx_set_font(was);
+}
+
+// An item's length ALONG the strip: its width on a row; on a column,
+// its icons stacked, or its text lines.
+static int item_width(int i);
+static int item_len(int i) {
+    if (!taskbar_vertical()) return item_width(i);
+    if (tray_items[i].nshown) return group_width(i);
+    if (tray_items[i].icon) return tray_icon_size();
+    int ch = ugfx_char_h();
+    if (i != clock_tray_id) return ch;
+    struct col_clock c;
+    col_clock_layout(tray_items[i].text, &c);
+    return (clock_mark ? ch + TRAY_PAD : 0) + c.line_h * (c.n + c.date);
+}
+
 static int item_width(int i) {
     if (tray_items[i].nshown) return group_width(i);
     if (tray_items[i].icon) return tray_icon_size();
@@ -460,7 +515,8 @@ static int item_width(int i) {
 // the clock (docs/roadmap/bugs.md, fixed). `want` is the item whose rect the
 // caller is after, or -1 for "just tell me where the strip ends";
 // `visit` (nullable) is called for every active item in draw order.
-// Returns the leftmost x the tray occupies.
+// Returns the leftmost x the tray occupies -- along the strip, so the
+// topmost y on a column; `x` and `w` below are along it too.
 // THE SHOW-DESKTOP STRIP, Windows 11's sliver past the clock: the
 // panel's last few pixels, so the screen's corner is the target.
 static int showdesk_w(void) { return ugfx_px(10); }
@@ -468,26 +524,37 @@ static int showdesk_w(void) { return ugfx_px(10); }
 int tray_showdesk_rect(int *x, int *y, int *w, int *h) {
     struct taskbar_geom g;
     taskbar_geom(&g);
-    *w = showdesk_w();
-    *x = g.px + g.pw - *w;
-    *y = g.py;
-    *h = g.ph;
+    if (taskbar_vertical()) {
+        *h = showdesk_w();
+        *x = g.px; *w = g.pw;
+        *y = g.py + g.ph - *h;
+    } else {
+        *w = showdesk_w();
+        *x = g.px + g.pw - *w;
+        *y = g.py; *h = g.ph;
+    }
     return 1;
 }
 
 // The strip's HIT rect: past the panel to the screen's corner too, as
-// the Start button's reaches the left edge.
+// the Start button's reaches the screen's edge.
 static int showdesk_hit(int mx, int my) {
     int x, y, w, h;
     tray_showdesk_rect(&x, &y, &w, &h);
-    return uui_hit(x, screen_h - taskbar_h, screen_w - x, taskbar_h, mx, my);
+    int vert = taskbar_vertical();
+    int pos = vert ? y : x, end = vert ? screen_h : screen_w;
+    int sx, sy, sw, sh;
+    taskbar_slice_rect(pos, end - pos, &sx, &sy, &sw, &sh);
+    return uui_hit(sx, sy, sw, sh, mx, my);
 }
 
 static int tray_walk(int want, int *out_x, int *out_w,
                      void (*visit)(int id, int x, int w, void *ctx), void *ctx) {
     struct taskbar_geom g;
     taskbar_geom(&g);
-    int cx = g.px + g.pw - showdesk_w() - 4 - TRAY_PAD;   // the last box clear of the strip
+    // ALONG THE STRIP, from its far end: x on a row, y on a column.
+    int end = taskbar_vertical() ? g.py + g.ph : g.px + g.pw;
+    int cx = end - showdesk_w() - 4 - TRAY_PAD;   // the last box clear of the strip
     int left = cx;
     // THE CLOCK IS ALWAYS RIGHTMOST, whatever slot it holds. It used to
     // be leftmost by accident -- it takes slot 0 and the walk runs from
@@ -500,7 +567,7 @@ static int tray_walk(int want, int *out_x, int *out_w,
         if (!tray_items[i].active || tray_items[i].hidden || tray_items[i].absorbed) continue;
         if ((pass == 0) != (i == clock_tray_id)) continue;
         // Measured, never strlen * char_w: the face is proportional now.
-        int text_w = item_width(i);
+        int text_w = item_len(i);
         cx -= text_w;
         // The item's BOX, not its text: the ground draw_tray() paints
         // runs TRAY_PAD either side of the content, and a click landing
@@ -535,7 +602,9 @@ static void tray_at_visit(int id, int x, int w, void *vctx) {
     // The item's BOX, the same 4px-either-side padding draw_tray()
     // fills and tray_item_rect() reports -- asked of the one walk, so a
     // press cannot light up an item a click would miss.
-    if (uui_hit(x - TRAY_PAD, screen_h - taskbar_h, w + 2 * TRAY_PAD, taskbar_h, c->mx, c->my))
+    int bx, by, bw, bh;
+    taskbar_slice_rect(x - TRAY_PAD, w + 2 * TRAY_PAD, &bx, &by, &bw, &bh);
+    if (uui_hit(bx, by, bw, bh, c->mx, c->my))
         c->id = id;
 }
 
@@ -576,6 +645,23 @@ int tray_showdesk_hovered(void) { return showdesk_hovered; }
 int tray_showdesk_at(int mx, int my) { return showdesk_hit(mx, my); }
 
 
+// An along-the-strip extent as the band's screen rectangle, into the
+// nullable outputs.
+static int slice_out(int pos, int len, int *out_x, int *out_y, int *out_w, int *out_h) {
+    int x, y, w, h;
+    taskbar_slice_rect(pos, len, &x, &y, &w, &h);
+    if (out_x) *out_x = x;
+    if (out_y) *out_y = y;
+    if (out_w) *out_w = w;
+    if (out_h) *out_h = h;
+    return 1;
+}
+
+void tray_fallback_rect(int *x, int *y, int *w, int *h) {
+    int end = taskbar_vertical() ? screen_h : screen_w;
+    slice_out(end - ugfx_px(32), ugfx_px(16), x, y, w, h);
+}
+
 // The clock's own box, for the two callers that need to know where it
 // is rather than what it says: wm_input.c hit-tests a click against it,
 // and calendar_popup.c anchors its panel to it. Both ask the walk above
@@ -590,11 +676,7 @@ int tray_item_rect(int tray_id, int *out_x, int *out_y, int *out_w, int *out_h) 
     int x = 0, w = 0;
     tray_walk(tray_id, &x, &w, 0, 0);
     if (w <= 0) return 0;
-    if (out_x) *out_x = x;
-    if (out_y) *out_y = screen_h - taskbar_h;
-    if (out_w) *out_w = w;
-    if (out_h) *out_h = taskbar_h;
-    return 1;
+    return slice_out(x, w, out_x, out_y, out_w, out_h);
 }
 
 int tray_clock_rect(int *out_x, int *out_y, int *out_w, int *out_h) {
@@ -602,11 +684,7 @@ int tray_clock_rect(int *out_x, int *out_y, int *out_w, int *out_h) {
     int x = 0, w = 0;
     tray_walk(clock_tray_id, &x, &w, 0, 0);
     if (w <= 0) return 0;
-    if (out_x) *out_x = x;
-    if (out_y) *out_y = screen_h - taskbar_h;
-    if (out_w) *out_w = w;
-    if (out_h) *out_h = taskbar_h;
-    return 1;
+    return slice_out(x, w, out_x, out_y, out_w, out_h);
 }
 
 struct tray_draw_ctx {
@@ -614,34 +692,46 @@ struct tray_draw_ctx {
     const struct taskbar_palette *p;
 };
 
-static void tray_draw_item(int id, int x, int w, void *vctx) {
+// `pos` and `len` are ALONG the strip (tray_walk()). The item's box is
+// the button band across it; an icon sits at `pos`, centred across.
+static void tray_draw_item(int id, int pos, int len, void *vctx) {
     struct tray_draw_ctx *c = (struct tray_draw_ctx *)vctx;
     const struct taskbar_geom *g = c->g;
     const struct taskbar_palette *p = c->p;
+    int vert = taskbar_vertical();
+    // The box across the strip: btn_y/btn_h on a row, btn_x/btn_w on a column.
+    int bx = vert ? g->btn_x : pos - TRAY_PAD, by = vert ? pos - TRAY_PAD : g->btn_y;
+    int bw = vert ? g->btn_w : len + 2 * TRAY_PAD, bh = vert ? len + 2 * TRAY_PAD : g->btn_h;
+    int across = vert ? g->btn_w : g->btn_h;
     uint32_t bg = p->bar;
     // Derived from the strip's own colour, never a picked tint
     // (uui_state_bg()), as the window buttons' hover is.
     if (id == tray_pressed)      bg = uui_state_bg(p->bar, UUI_STATE_PRESSED);
     else if (id == tray_hovered) bg = p->hover;
     if (bg != p->bar)
-        uui_fill_round_rect(wm_surface(), x - TRAY_PAD, g->btn_y, w + 2 * TRAY_PAD,
-                            g->btn_h, g->btn_r, bg);
+        uui_fill_round_rect(wm_surface(), bx, by, bw, bh, g->btn_r, bg);
     if (tray_items[id].nshown) {
-        // ONE BUTTON, its members' icons in a row, each as it is now.
-        int ix = x, sz = tray_icon_size();
+        // ONE BUTTON, its members' icons in a row (a column on a column),
+        // each as it is now.
+        int at = pos, sz = tray_icon_size();
         for (int k = 0; k < tray_items[id].nshown; k++) {
             int m = tray_items[id].shown[k];
             if (m < 0 || m >= tray_cap || !tray_items[m].active || tray_items[m].hidden) continue;
             const struct uimg *ico = icon_get(tray_icon_now(m), sz);
-            if (ico) ugfx_blit_tinted(wm_surface(), ix, g->btn_y + (g->btn_h - ico->h) / 2,
+            if (ico) ugfx_blit_tinted(wm_surface(), vert ? g->btn_x + (g->btn_w - ico->w) / 2 : at,
+                                      vert ? at : g->btn_y + (g->btn_h - ico->h) / 2,
                                       ico->w, ico->h, ico->px, ico->w,
                                       tray_items[m].ink ? tray_items[m].ink : p->text);
-            ix += sz + TRAY_PAD;
+            at += sz + TRAY_PAD;
         }
         return;
     }
     if (tray_items[id].icon) {
-        const struct uimg *ico = icon_get(tray_icon_now(id), w);
+        int sz = len;   // an icon item is as long as its icon, either way
+        const struct uimg *ico = icon_get(tray_icon_now(id), sz);
+        // The icon's square: at `pos` along, centred across.
+        int ix = vert ? g->btn_x + (g->btn_w - sz) / 2 : pos;
+        int iy = vert ? pos : g->btn_y + (g->btn_h - sz) / 2;
         // No letter-tile fallback here, unlike an app icon: a tray item
         // with no file draws NOTHING rather than a lone initial, which
         // would read as a control the panel invented.
@@ -652,14 +742,14 @@ static void tray_draw_item(int id, int x, int w, void *vctx) {
         // app-registered icon would have to say it is not symbolic.
         uint32_t ink = tray_items[id].ink ? tray_items[id].ink : p->text;
         if (tray_items[id].accent) {
-            int sq = g->btn_h * 3 / 4;
-            uui_fill_round_rect(wm_surface(), x + (w - sq) / 2, g->btn_y + (g->btn_h - sq) / 2,
+            int sq = across * 3 / 4;
+            uui_fill_round_rect(wm_surface(), ix + (sz - sq) / 2, iy + (sz - sq) / 2,
                                 sq, sq, g->btn_r, uui_state_bg(UTHEME_ACCENT, id == tray_hovered
                                                                ? UUI_STATE_HOVER : UUI_STATE_REST));
             ink = UTHEME_ACCENT_TEXT;
         }
         if (ico)
-            ugfx_blit_tinted(wm_surface(), x, g->btn_y + (g->btn_h - ico->h) / 2,
+            ugfx_blit_tinted(wm_surface(), ix + (sz - ico->w) / 2, iy + (sz - ico->h) / 2,
                              ico->w, ico->h, ico->px, ico->w, ink);
         if (tray_items[id].badge > 0) {
             // Over the icon's top-right corner: the count, "9+" past nine.
@@ -669,8 +759,8 @@ static void tray_draw_item(int id, int x, int w, void *vctx) {
             const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
             int tw = ugfx_text_width(num), dh = ugfx_char_h() * 3 / 4 + 2;
             int dw = tw + 6 > dh ? tw + 6 : dh;
-            int dx = x + w - dw / 2 - 1, dy = g->btn_y + (g->btn_h - w) / 2 - dh / 3;
-            if (dy < g->btn_y) dy = g->btn_y;
+            int dx = ix + sz - dw / 2 - 1, dy = iy - dh / 3;
+            if (dy < by) dy = by;
             uui_fill_round_rect(wm_surface(), dx, dy, dw, dh, dh / 2, p->accent);
             ugfx_draw_string(wm_surface(), dx + (dw - tw) / 2, dy + (dh - ugfx_char_h()) / 2, num,
                              taskbar_dark() ? ugfx_rgb(20, 20, 20) : UTHEME_ACCENT_TEXT, UGFX_TRANSPARENT);
@@ -683,6 +773,40 @@ static void tray_draw_item(int id, int x, int w, void *vctx) {
     // lit item would otherwise punch the strip's colour back through
     // its own ground. On glass, an unlit item's text blends against it.
     bg = wm_glass_ink_bg(WM_GLASS_TASKBAR, bg, p->bar);
+    if (vert) {
+        // A COLUMN: the mark, the time and (if it fits) the date, each
+        // centred on its own line, clipped to the column.
+        int y = pos;
+        if (id == clock_tray_id && clock_mark) {
+            int cx = g->btn_x + g->btn_w / 2, cy = y + ch / 2;
+            if (clock_mark == TRAY_CLOCK_DND) {
+                const struct uimg *ico = icon_get("tray-bell-dnd", ch);
+                if (ico) ugfx_blit_tinted(wm_surface(), cx - ico->w / 2, cy - ico->h / 2, ico->w, ico->h, ico->px, ico->w, p->text);
+            } else {
+                int d = ch / 3 > 4 ? ch / 3 : 4;
+                uui_fill_round_rect(wm_surface(), cx - d / 2, cy - d / 2, d, d, UUI_CAPSULE, p->accent);
+            }
+            y += ch + TRAY_PAD;
+        }
+        struct col_clock c;
+        if (id == clock_tray_id) {
+            col_clock_layout(tray_items[id].text, &c);
+        } else {
+            c.font = 0; c.n = 1; c.date = 0; c.line_h = ch;
+            k_strlcpy(c.line[0], tray_items[id].text, sizeof c.line[0]);
+        }
+        const struct ugfx_font *was = c.font ? ugfx_set_font(c.font) : 0;
+        for (int k = 0; k < c.n + c.date; k++) {
+            const char *t = k < c.n ? c.line[k] : clock_date;
+            int tw = ugfx_text_width(t);
+            int tx = tw < g->btn_w ? g->btn_x + (g->btn_w - tw) / 2 : g->btn_x;
+            ugfx_draw_string_clipped(wm_surface(), tx, y + k * c.line_h, g->btn_x + g->btn_w - tx, t,
+                                     k < c.n ? p->text : p->dim, bg);
+        }
+        if (c.font) ugfx_set_font(was);
+        return;
+    }
+    int x = pos, w = len;
     if (id == clock_tray_id && clock_mark) {
         int my = g->btn_y + g->btn_h / 2;
         if (clock_mark == TRAY_CLOCK_DND) {
@@ -713,10 +837,17 @@ static void tray_draw_item(int id, int x, int w, void *vctx) {
 void draw_tray(const struct taskbar_geom *g, const struct taskbar_palette *p) {
     struct tray_draw_ctx ctx = { g, p };
     tray_walk(-1, 0, 0, tray_draw_item, &ctx);
-    // THE STRIP: a hairline at its left edge, lit while the pointer is on it.
+    // THE STRIP: a hairline at its inner end, lit while the pointer is on it.
     int x, y, w, h;
     tray_showdesk_rect(&x, &y, &w, &h);
-    if (showdesk_hovered)
-        ugfx_fill_rect(wm_surface(), x + 1, g->btn_y, w - 1 - (g->radius ? 2 : 0), g->btn_h, p->hover);
-    ugfx_fill_rect(wm_surface(), x, g->btn_y + g->btn_h / 4, 1, g->btn_h / 2, p->edge);
+    int cut = g->radius ? 2 : 0;
+    if (taskbar_vertical()) {
+        if (showdesk_hovered)
+            ugfx_fill_rect(wm_surface(), g->btn_x, y + 1, g->btn_w, h - 1 - cut, p->hover);
+        ugfx_fill_rect(wm_surface(), g->btn_x + g->btn_w / 4, y, g->btn_w / 2, 1, p->edge);
+    } else {
+        if (showdesk_hovered)
+            ugfx_fill_rect(wm_surface(), x + 1, g->btn_y, w - 1 - cut, g->btn_h, p->hover);
+        ugfx_fill_rect(wm_surface(), x, g->btn_y + g->btn_h / 4, 1, g->btn_h / 2, p->edge);
+    }
 }
