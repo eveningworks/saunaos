@@ -14,7 +14,8 @@
 #   1. make clean && make all -- full rebuild from scratch, no stale .o
 #      files hiding a real error.
 #   2. make iso -- confirms the ISO actually assembles.
-#   2a, 2c and 2d run SIDE BY SIDE (the host lane: no guest is up yet); 2b after them.
+#   2a, 2c, 2d and 2e run SIDE BY SIDE (the host lane: no guest is up yet);
+#   2b and 2f after them.
 #   2a. make all NOGPL=1 into build/nogpl -- a build with no GPL code in
 #       it, failing if ANY object was compiled from a GPL-only port
 #       (the Makefile's PORT_LICENSE_* block says which). "It builds" is
@@ -27,7 +28,12 @@
 #       is cheap and structural, so it runs here rather than nowhere.
 #   2c. tools/runners/hostchecks.py --gate -- the host checks whose RUNNER
 #       header says `gate`, in parallel.
-#   2d. every tools/tests/gate/ test that boots nothing, found by folder.
+#   2d. every tools/tests/gate/ test that boots nothing, found by folder
+#       -- bar one whose RUNNER header says `quiet` (2f).
+#   2e. test_history.py and flake_retry.py --selftest, and genttf.py
+#       --check (the generated font header matches its generator).
+#   2f. each `quiet` gate test ALONE, after the lane: its timing margins
+#       are too tight to share the machine.
 #   3. 3a and 3c on three guests SIDE BY SIDE, each on its own disk copy, then 3b alone:
 #   3a. tools/tests/gate/boot_smoke_test.py -- confirms the built ISO boots cleanly.
 #   3b. tools/tests/gate/ktest_run.py -- runs the in-kernel test suite and fails
