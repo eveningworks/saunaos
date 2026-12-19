@@ -473,7 +473,11 @@ The files are already on the real checkout: commit with plain `git`,
 and push verified work. **Commit locally, then gate, then push and
 PUBLISH** (2026-12-03): preflight on the commit builds with its id, so
 `update_server.py --publish` takes it as it is; a red gate is an
-`--amend` before anything is pushed. A pass from before the commit --
+`--amend` before anything is pushed, **and the gate after it is
+`preflight.sh --skip-clean`** (standing instruction, 2026-12-19): the
+first run's clean build stands and the fix rebuilds what it touched --
+a clean one again only when the fix changed a CFLAGS or the Makefile's
+flags, which are not dependency-tracked. A pass from before the commit --
 or before a docs-only commit after it -- is published with `--publish
 --restamp`, not a second preflight.
 
