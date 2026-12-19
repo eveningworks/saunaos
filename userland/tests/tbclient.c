@@ -1,4 +1,5 @@
-// A window whose taskbar button a test drives, for taskbar_progress_test:
+// A window whose taskbar button a test drives, for taskbar_progress_test
+// and attention_test:
 // `tbclient [title]`. Every 100 ms it reads /tmp/tbclient.<pid>.cmd, and
 // does each line whose SERIAL is past the last one done -- the file is
 // root's, APPENDED to by the debug console, and this client may not
@@ -6,6 +7,7 @@
 //   SERIAL p STATE PERMILLE   uapp_taskbar_progress() (a WIN_PROGRESS_*)
 //   SERIAL b N                uapp_taskbar_badge()
 //   SERIAL f                  uapp_taskbar_finished()
+//   SERIAL a                  uapp_request_attention()
 //   SERIAL q                  quit
 // and prints "tbclient: did <line>" once the line is done.
 #include <stdio.h>
@@ -30,6 +32,7 @@ static void run_line(struct uapp *a, char *line) {
     if (sscanf(c, "p %d %d", &x, &y) == 2) uapp_taskbar_progress(a, x, y);
     else if (sscanf(c, "b %d", &x) == 1) uapp_taskbar_badge(a, x);
     else if (c[0] == 'f') uapp_taskbar_finished(a);
+    else if (c[0] == 'a') uapp_request_attention(a);
     else if (c[0] == 'q') uapp_quit(a, 0);
     else { printf("tbclient: unknown %s\n", line); return; }
     printf("tbclient: did %s\n", line);

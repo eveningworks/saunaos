@@ -259,6 +259,7 @@ static void putc_raw(struct uvterm *t, uint32_t c) {
         }
         return;
     }
+    if (c == 0x07) { t->bell_rang = 1; return; }   // BEL outside an OSC (which it ends)
     // Anything else unprintable is dropped: the C0 controls, and the C1
     // ones a UTF-8 stream can name (U+0080-U+009F).
     if (c < 32 || (c >= 0x80 && c < 0xA0)) return;

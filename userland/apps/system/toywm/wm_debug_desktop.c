@@ -732,6 +732,10 @@ void cmd_taskbar(struct dbg_out *o, int json) {
                          CX(btns[i].x, btns[i].w), CY(btns[i].x, btns[i].w));
             dbg_out_printf(o, "\"pin\":%s,", pin);
             dbg_out_printf(o, "\"progress\":%s,", prog);
+            // Attention: asked, and drawn lit at this instant (it flashes).
+            dbg_out_printf(o, "\"attention\":%s,\"lit\":%s,", btns[i].attention ? "true" : "false",
+                           btns[i].attention && wm_attention_lit(btns[i].attention_ns, sys_monotonic_ns())
+                               ? "true" : "false");
             dbg_out_printf(o, "\"badge\":%s}", badge);
             if (o->overflow) { dbg_out_rollback(o, mark); break; }
             listed++;
@@ -787,6 +791,7 @@ void cmd_taskbar(struct dbg_out *o, int json) {
         if (btns[i].progress)
             dbg_out_printf(o, "  [%s %d]", progress_name(btns[i].progress), btns[i].permille);
         if (btns[i].app_badge) dbg_out_printf(o, "  [badge %d]", btns[i].app_badge);
+        if (btns[i].attention) dbg_out_write(o, "  [attention]");
         dbg_out_write(o, "\r\n");
     }
 #undef CX

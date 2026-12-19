@@ -762,12 +762,18 @@ static void fill_button(struct taskbar_button *b, int starter, int first, int me
     b->progress = WIN_PROGRESS_NONE;
     b->permille = 0;
     b->app_badge = 0;
+    b->attention = 0;
+    b->attention_ns = 0;
     int fractions = 0, busy = 0;
     long sum = 0;
     for (int j = 0; j < window_count; j++) {
         if (!(j == first || (members > 1 && !unlisted(j) && same_app(first, j)))) continue;
         const struct window *wj = windows[j];
         if (wj->above) b->above = 1;
+        if (wj->attention) {
+            b->attention = 1;
+            if (wj->attention_ns > b->attention_ns) b->attention_ns = wj->attention_ns;
+        }
         b->app_badge += wj->tb_badge;
         if (wj->tb_progress == WIN_PROGRESS_BUSY) busy = 1;
         else if (wj->tb_progress != WIN_PROGRESS_NONE) {

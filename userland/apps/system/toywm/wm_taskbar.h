@@ -93,6 +93,10 @@ struct taskbar_button {
     // window it stands for: the worst state (error, paused, normal, then
     // busy), the mean per mille of those with a fraction, the counts summed.
     int progress, permille, app_badge;
+    // A WINDOW IT STANDS FOR ASKS FOR ATTENTION (wm_attention.c): from
+    // when the newest such mark was set, which the flashing counts from.
+    int attention;
+    uint64_t attention_ns;
 };
 
 // The Always on Top pin's size on a labelled button, which the label

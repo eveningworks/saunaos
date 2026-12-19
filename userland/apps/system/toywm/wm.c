@@ -387,6 +387,7 @@ static uint32_t g_focus_told;
 void wm_focus_sync(void) {
     int f = wm_focus_index();
     if (f >= 0 && !windows[f]->open_seq) windows[f]->open_seq = wm_next_open_seq();
+    wm_attention_focused(f);
     uint32_t seq = f >= 0 ? windows[f]->open_seq : 0;
     if (seq == g_focus_told) return;
     int old = wm_window_by_seq(g_focus_told);
@@ -625,6 +626,7 @@ int wm_launched_pid(int slot) {
 int wm_launched_max(void) { return g_launched_cap; }
 
 void wm_track_launched(int pid) {
+    wm_attention_launched(pid);
     if (!launched_ready()) return;
     for (int i = 0; i < g_launched_cap; i++) {
         if (g_launched[i] == 0) { g_launched[i] = pid; return; }
@@ -1468,6 +1470,8 @@ void wm_run(void) {
                 if (bw >= 0 && (uint32_t)bw < wait_ms) wait_ms = (uint32_t)bw;
                 int hw = taskbar_autohide_wait_ms();   // an auto-hiding strip's delay or slide
                 if (hw >= 0 && (uint32_t)hw < wait_ms) wait_ms = (uint32_t)hw;
+                int aw = wm_attention_wait_ms();   // a button flashing for attention
+                if (aw >= 0 && (uint32_t)aw < wait_ms) wait_ms = (uint32_t)aw;
             }
             // A moving tray icon (the network asking), and the open
             // network card's busy bar.
@@ -1538,6 +1542,7 @@ void wm_run(void) {
         taskbar_glide_step();   // the same, for the taskbar's buttons
         taskbar_busy_step();    // and a busy button's sweep
         taskbar_autohide_step(); // and an auto-hiding strip's slide
+        wm_attention_step();     // and a button flashing for attention
 
         // Picks up a cursor theme or size changed from Control Panel or
         // by editing /etc/saunaos.conf. One generation compare per frame

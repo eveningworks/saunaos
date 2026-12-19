@@ -355,7 +355,14 @@ the running pill sits, amber when paused, red on an error, a sweep while
 the size is unknown -- as File Manager's copies, the Web Browser's
 downloads and Software's Updates page do, and a count of what finished while the
 window was in the background; Windows' taskbar progress and KDE's job
-badges. **A middle-click or Shift+click on a button opens a new window**
+badges. **A window that wants you lights its button**: it flashes amber
+three times, then stays amber until the window is focused, and an
+auto-hidden taskbar comes out until then -- an app asks
+(`uapp_request_attention()`; the Terminal on a bell while you look
+elsewhere), and a new window from an app you are not using does not take
+the keyboard but opens behind the one you are typing in, its button lit
+(focus stealing prevention; a window the desktop launched, or one the
+focused app started, still comes forward). **A middle-click or Shift+click on a button opens a new window**
 of its app (a single-instance app comes forward instead). **A right-click
 on a button opens its app's jump list**, KDE's task-manager shape: the
 app's Tasks (Notepad, Terminal and the Web Browser's New window, System

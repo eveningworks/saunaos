@@ -282,9 +282,17 @@ compositor multiplies the final frame, which is a per-pixel cost to
 measure first. A colour temperature, a schedule (fixed times, or sunset
 from the timezone's city), and a tray toggle.
 
-### An auto-hidden taskbar shows itself when a window asks for attention -- Windows' flashing button
+### Attention settings: an Attention section on the Taskbar page, focus stealing's level, the Terminal's Bell
 
-Put on the roadmap 2026-12-19. Windows brings an auto-hidden taskbar up while a button flashes; SaunaOS has no attention request yet (`FlashWindowEx`, `xdg-activation`'s demands-attention), so `wants_shown()` in `wm_taskbar_hide.c` has nothing to read.
+Picked 2026-12-19 from mockups (layout A). On Settings > Desktop > Taskbar, an Attention section: "When a window asks for attention" as a gallery (Flash, then stay; Stay lit, no flashing; Keep flashing; Off), a Colour row of swatches (Amber, Accent, Red -- a small reusable uui widget), and "Bring up a hidden taskbar" as a switch. Settings > Appearance > Windows: Focus stealing prevention, Off / Normal / Strict (KWin's levels, cut to three; Strict admits only a fresh launch and the focused process's own windows). The Terminal's preferences: Bell -- taskbar when not looking, taskbar and a flash of the window, off (Windows Terminal's `bellStyle`).
+
+### Focus stealing prevention for a raise -- `WIN_REQ_ACTIVATE` and `_OWN` still bring a background app's window forward
+
+Put on the roadmap 2026-12-19 with the attention work. `wm_focus_admit()` decides only for a NEW window; a background process raising one it already has goes straight through `raise_window_at()`. Windows refuses `SetForegroundWindow` by the same rule as a new window; the same check would apply, with a single-instance app's second launch (which holds a token) still allowed.
+
+### A bell in a background Terminal tab marks the tab -- Konsole's bell icon; today only an unfocused window's button lights
+
+Put on the roadmap 2026-12-19. `uvterm` sets `bell_rang` per session, and the Terminal asks for attention only while its window is unfocused; Konsole shows a bell on a background tab, which `uui_tabs` has no mark for yet.
 
 ### The genie and squash minimize effects toward a taskbar on the top or a side -- they fall back to scale there
 

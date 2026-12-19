@@ -254,6 +254,7 @@ struct uapp {
     const struct uui_transfers *tb_follow;
     int tb_done_seen;   // the followed list's DONE rows, last pass
     int tb_away;        // finished while not focused (uapp_taskbar_finished())
+    int attn_asked;     // attention asked since it was last in front: asked once per absence
     struct uapp_cmds cmds;   // desc.on_command's routing (uapp_cmd.c)
 };
 

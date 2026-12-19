@@ -136,6 +136,7 @@ Full entries: [`docs/tools/tests-gui.md`](tools/tests-gui.md).
 - `above_test.py` -- Always on Top: stacked over the rest, focus unchanged
 - `animation_test.py` -- Window animations (userland/apps/system/toywm/wm_anim.c) and `desktop.animations`
 - `archive_gui_test.py` -- Archives in the File Manager: a .zip and a .tar.gz as folders, and
+- `attention_test.py` -- a window asking for attention
 - `bad_present_test.py` -- a refused buffer replacement keeps the
 - `blank_window_test.py` -- no app opens a blank window
 - `bootmgr_test.py` -- The Boot Manager and System Settings > Boot menu edit the real grub.cfg

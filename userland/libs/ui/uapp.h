@@ -967,6 +967,11 @@ void uapp_taskbar_finished(struct uapp *a);
 // of the loop, so the app keeps them current, minimized or not.
 struct uui_transfers;
 void uapp_taskbar_follow(struct uapp *a, const struct uui_transfers *t);
+// THE APP WANTS THE USER (abi/win_proto.h's WIN_REQ_ATTENTION) -- Win32's
+// FlashWindowEx: while none of its windows has the focus, its taskbar
+// button flashes and stays lit, and a hidden taskbar comes out, until the
+// user brings it forward. Nothing when it is already in front.
+void uapp_request_attention(struct uapp *a);
 
 // The toolkit's channel to the compositor, for a library that needs one
 // and must not open a second (the compositor serves one connection per

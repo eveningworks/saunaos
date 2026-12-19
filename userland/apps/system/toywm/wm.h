@@ -100,6 +100,11 @@ struct window {
     // Its taskbar button's progress and count (WIN_REQ_TASKBAR_PROGRESS,
     // _BADGE): a WIN_PROGRESS_*, per mille, and the count, 0 for none.
     int tb_progress, tb_permille, tb_badge;
+    // It asks for attention (WIN_REQ_ATTENTION, or kept from the focus by
+    // wm_focus_admit()): its button lights from `attention_ns` (a frame
+    // time) until it is focused. An owned dialog marks its owner instead.
+    int attention;
+    uint64_t attention_ns;
     // The client draws its own frame (WIN_HINT_NO_DECOR): no title bar,
     // border or rounded corners from toywm, and no resize band of its own.
     int no_decor;

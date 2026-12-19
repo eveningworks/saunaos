@@ -117,6 +117,8 @@ struct uvterm {
     unsigned prompts;
     int status;
     int prompt_moved;
+    // THE BELL (BEL, Ctrl-G): `bell_rang` set on each, the host's to clear.
+    int bell_rang;
     // TYPE-AHEAD IS HELD UNTIL THE PROGRAM FIRST SPEAKS: a pty starts
     // echoing and tosh only turns that off once loaded, so keys typed
     // meanwhile were echoed twice. Released on the first output, or by the

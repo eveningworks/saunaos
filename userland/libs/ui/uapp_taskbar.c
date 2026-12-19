@@ -3,6 +3,7 @@
 // the app or followed from a uui_transfers list. See ui/uapp.h.
 #include "ui/uapp_internal.h"
 #include "ui/uui_transfers.h"
+#include "base/ulog.h"
 
 void uapp_taskbar_progress(struct uapp *a, int state, int per_mille) {
     if (!a) return;
@@ -29,6 +30,14 @@ static int in_front(const struct uapp *a) {
 
 void uapp_taskbar_finished(struct uapp *a) {
     if (a && !in_front(a)) a->tb_away++;
+}
+
+// ONCE PER ABSENCE: the mark lasts until the app is in front again, so a
+// bell loop must not send a request per bell and fill the channel.
+void uapp_request_attention(struct uapp *a) {
+    if (!a || !a->has_top || !a->running || in_front(a) || a->attn_asked) return;
+    if (wmchan_send(WIN_REQ_ATTENTION, a->window, 1, 0, 0, 0)) a->attn_asked = 1;
+    else ulogf("uapp: the attention request was not sent\n");
 }
 
 void uapp_taskbar_follow(struct uapp *a, const struct uui_transfers *t) {
@@ -79,7 +88,7 @@ void uapp_taskbar_sync(struct uapp *a) {
             a->tb_sent_permille = a->tb_permille;
         }
     }
-    if (in_front(a)) a->tb_away = 0;
+    if (in_front(a)) a->tb_away = a->attn_asked = 0;
     int badge = a->tb_badge + a->tb_away;
     if (badge != a->tb_sent_badge &&
         wmchan_send(WIN_REQ_TASKBAR_BADGE, a->window, badge, 0, 0, 0))

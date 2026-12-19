@@ -439,17 +439,19 @@ static int on_window_created(int pid, uint32_t id,
     // broken one on screen.
     wm_window_set_title(win, "Client");
 
-    // A new window steals focus; wm_focus_sync() tells both clients.
+    // A new window takes the focus unless wm_focus_admit() keeps it below;
+    // wm_focus_sync() tells both clients.
 
     windows[window_count]->open_seq = wm_next_open_seq();
     window_count++;
-    wm_focus_created(window_count - 1);
+    int idx = wm_focus_admit(window_count - 1);
+    wm_focus_created(idx);
     // AFTER window_count++ (restoring addresses windows by index) and
     // after app_id is set, which is what the saved geometry is keyed
     // on. A client's SIZE cannot simply be assigned -- it owns its
     // buffer -- so this may send it a resize to ask for one; see
     // wm_geometry.c.
-    if (!wm_geometry_restore(window_count - 1)) wm_geometry_fit(window_count - 1);
+    if (!wm_geometry_restore(idx)) wm_geometry_fit(idx);
     WM_REDRAW();
     taskbar_damage(); // the strip re-ranks; its button waits for its first frame
 
@@ -618,7 +620,7 @@ static int on_dialog_created(int pid, uint32_t id, uint32_t owner_id,
 
     windows[window_count]->open_seq = wm_next_open_seq();
     window_count++;
-    wm_focus_created(window_count - 1);
+    wm_focus_created(wm_focus_admit(window_count - 1));
     WM_REDRAW();
     wm_logf("wm: client pid %d opened dialog %u (%dx%d) of %u\n", pid, id, w, h, owner_id);
     return 1;
@@ -1936,6 +1938,11 @@ static void req_taskbar_badge(int from, struct wmchan_msg *m) {
     taskbar_damage();
 }
 
+static void req_attention(int from, struct wmchan_msg *m) {
+    int i = find_client_window(from, m->window);
+    if (i >= 0) wm_attention_set(i, m->a != 0);
+}
+
 static void req_pong(int from, struct wmchan_msg *m) {
     on_window_pong(from, m->window, (uint32_t)m->a);
 }
@@ -2037,6 +2044,7 @@ static void (*const wm_req_table[])(int, struct wmchan_msg *) = {
     [WIN_REQ_CARET_RECT] = req_caret_rect,
     [WIN_REQ_TASKBAR_PROGRESS] = req_taskbar_progress,
     [WIN_REQ_TASKBAR_BADGE] = req_taskbar_badge,
+    [WIN_REQ_ATTENTION] = req_attention,
     [WIN_REQ_PONG] = req_pong,
     [WIN_REQ_SYNC_DONE] = req_sync_done,
     [WIN_REQ_CLOSE_PID] = req_close_pid,

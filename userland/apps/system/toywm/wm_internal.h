@@ -121,6 +121,24 @@ void wm_focus_sync(void);
 // windows[idx] was just created: sync, and tell it if it is NOT focused.
 void wm_focus_created(int idx);
 
+// ATTENTION AND FOCUS STEALING PREVENTION (wm_attention.c).
+// windows[idx], just appended, may take the focus or is moved below the
+// focused window and marked: returns its index now.
+int wm_focus_admit(int idx);
+// Mark or clear windows[idx] (an owned dialog marks its owner); a window
+// in front is not marked.
+void wm_attention_set(int idx, int on);
+// windows[f] has the focus: its mark, and its owner's, end.
+void wm_attention_focused(int f);
+int wm_attention_any(void);
+// A process the desktop just launched: its windows (and its children's)
+// may take the focus for a while.
+void wm_attention_launched(int pid);
+// Whether a mark set at `since_ns` is drawn lit at `now`: flashing, then lit.
+int wm_attention_lit(uint64_t since_ns, uint64_t now);
+int wm_attention_wait_ms(void);   // -1 with nothing flashing
+void wm_attention_step(void);     // redraws the strip at each flash edge
+
 // Minimize, and restore to what the window was before -- maximized
 // stays maximized. Every minimize and restore goes through these two;
 // a bare `state = WIN_NORMAL` forgets a maximized window's state.

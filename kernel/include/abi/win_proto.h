@@ -1729,6 +1729,14 @@ struct win_popup_pos {
 // `window`: which; a: the count, 0 for none (9+ is drawn past 9). It
 // takes the corner a group's window count uses. Not answered.
 #define WIN_REQ_TASKBAR_BADGE    61
+// A WINDOW ASKS FOR ATTENTION -- Win32's FlashWindowEx, X11's urgency
+// hint, xdg-activation's demands-attention. `window`: which; a: 1 to ask,
+// 0 to withdraw. Its taskbar button lights (an owned dialog lights its
+// owner's), and an auto-hidden taskbar comes out, until the window gets
+// the focus, which ends it; a window that has the focus is not marked.
+// The compositor marks a new window itself when it does not let it take
+// the focus (focus stealing prevention). Not answered.
+#define WIN_REQ_ATTENTION        62
 
 // The object the compositor copies INTO: the client creates it, grants
 // it (SYS_SHM_GRANT), and fills in the name from its own pid. A format

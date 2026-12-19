@@ -1602,10 +1602,8 @@ static void tb_fade(int x, int y, int w, int h, uint32_t ground) {
 // for the focused one -- Windows 11's running indicator. On a column it
 // stands on the screen-edge side, as Windows 10's vertical taskbar's
 // line does.
-static void draw_tb_pill(struct ugfx_surface *s, int x, int y, int w, int h, int focused,
-                         const struct taskbar_palette *p) {
-    int ph = taskbar_pill_h(), len = focused ? 16 : 6;
-    uint32_t c = focused ? p->accent : p->running;
+static void draw_tb_pill_ink(struct ugfx_surface *s, int x, int y, int w, int h, int len, uint32_t c) {
+    int ph = taskbar_pill_h();
     if (taskbar_edge() == TASKBAR_EDGE_LEFT)
         uui_fill_round_rect(s, x + 1, y + (h - len) / 2, ph, len, UUI_CAPSULE, c);
     else if (taskbar_edge() == TASKBAR_EDGE_RIGHT)
@@ -1613,6 +1611,18 @@ static void draw_tb_pill(struct ugfx_surface *s, int x, int y, int w, int h, int
     else
         uui_fill_round_rect(s, x + (w - len) / 2, y + h - ph - 2, len, ph, UUI_CAPSULE, c);
 }
+
+static void draw_tb_pill(struct ugfx_surface *s, int x, int y, int w, int h, int focused,
+                         const struct taskbar_palette *p) {
+    draw_tb_pill_ink(s, x, y, w, h, focused ? 16 : 6, focused ? p->accent : p->running);
+}
+
+// A BUTTON ASKING FOR ATTENTION (wm_attention.c): amber, the strip's
+// "needs you" ink -- paused progress's, deeper on a light strip.
+static uint32_t tb_attention_ink(void) {
+    return taskbar_dark() ? ugfx_rgb(0xE8, 0xB4, 0x5A) : ugfx_rgb(0xA0, 0x5C, 0x00);
+}
+#define TB_ATTENTION_FILL 97   // of 255: the ink over the strip, a lit button's ground
 
 // ALWAYS ON TOP's mark on a taskbar button: the pushpin, in amber -- a
 // deeper one on a light strip, where the mockup's would wash out.
@@ -1713,6 +1723,8 @@ static void draw_taskbar(void) {
 
         uint32_t bg = p->bar, edge = p->focus_edge;
         int ringed = 0;
+        // LIT FOR ATTENTION: flashing, then lit until its window is focused.
+        int lit = !pin_only && tb->attention && wm_attention_lit(tb->attention_ns, wm_frame_ns());
         if (tb->dragging) {
             // LIFTED: a raised ground and a popup's shadow, as the mockup
             // drew it -- the one button not sitting in the row.
@@ -1724,6 +1736,8 @@ static void draw_taskbar(void) {
             // PRESSED, not yet a drag. (A press dragged off its button
             // has already become a drag, so no hover test is needed.)
             bg = uui_state_bg(focused ? p->focus : p->bar, UUI_STATE_PRESSED);
+        } else if (lit) {
+            bg = ugfx_blend(p->bar, tb_attention_ink(), hovered ? TB_ATTENTION_FILL + 30 : TB_ATTENTION_FILL);
         } else if (focused && taskbar_float_on() && !icons) {
             // An accent-tinted frame rather than a grey fill, so the
             // one lit button on a panel reads from across the room.
@@ -1756,8 +1770,10 @@ static void draw_taskbar(void) {
             // badge instead. A pin with no window has none: nothing runs.
             if (pin_only) continue;
             uint32_t under = wm_glass_ink_bg(WM_GLASS_TASKBAR, bg, p->bar);
-            // A WINDOW'S PROGRESS takes the pill's place (Windows 11).
-            if (!draw_tb_progress(s, tb, pos, under, p)) draw_tb_pill(s, x, y, w, h, focused, p);
+            // A WINDOW'S PROGRESS takes the pill's place (Windows 11);
+            // attention takes both.
+            if (lit) draw_tb_pill_ink(s, x, y, w, h, 16, tb_attention_ink());
+            else if (!draw_tb_progress(s, tb, pos, under, p)) draw_tb_pill(s, x, y, w, h, focused, p);
             // THE PIN, on the icon's top-left corner -- the count has the other.
             int pin_x, pin_y, psz;
             if (taskbar_pin_rect(tb, pos, &pin_x, &pin_y, &psz)) draw_tb_pin(s, pin_x, pin_y, psz);
@@ -1797,7 +1813,12 @@ static void draw_taskbar(void) {
         // Windows 10's underline, inset from the corners; a floating
         // panel's focused button has its tinted frame instead. A row on
         // a column has the icon column's pill on the screen-edge side.
-        // A window's progress takes the underline's place.
+        // A window's progress takes the underline's place; attention takes both.
+        if (lit) {
+            if (rows) draw_tb_pill_ink(s, x, y, w, h, 16, tb_attention_ink());
+            else ugfx_fill_rect(s, x + 8, y + h - 2, w - 16, 2, tb_attention_ink());
+            continue;
+        }
         if (draw_tb_progress(s, tb, pos, wm_glass_ink_bg(WM_GLASS_TASKBAR, bg, p->bar), p) || pin_only)
             continue;
         if (rows) draw_tb_pill(s, x, y, w, h, focused, p);

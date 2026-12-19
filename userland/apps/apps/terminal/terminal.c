@@ -561,6 +561,19 @@ static int drain(struct session *s) {
         s->t.prompt_moved = 0;
         ulogf("uterm: tab %d prompt %u status %d\n", s->index, s->t.prompts, s->t.status);
     }
+    // THE BELL, heard while you look elsewhere: the button asks for you
+    // (uapp does nothing when the Terminal is in front).
+    // Said at most once a second: `printf '\a'` in a loop must not flood the log.
+    if (s->t.bell_rang) {
+        static uint64_t said_ns;
+        uint64_t now = sys_monotonic_ns();
+        s->t.bell_rang = 0;
+        if (now - said_ns >= 1000000000ull) {
+            said_ns = now;
+            ulogf("uterm: tab %d bell\n", s->index);
+        }
+        uapp_request_attention(g_app);
+    }
     return got;
 }
 
