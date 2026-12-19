@@ -703,6 +703,7 @@ them by title.
 - [x] Clipboard history: Super+V lists recent copies to paste from -- Windows' Win+V, KDE's Klipper
 - [x] Pin a file to its app's jump list, and remove one with Delete -- Windows' Pinned section
 - [x] Auto-hide the taskbar, and a taskbar on the top or a side edge -- KDE's panels go on any edge; Windows 11 kept auto-hide only
+- [x] A wide side taskbar with labelled buttons -- Windows 10's and KDE's wide vertical panels
 
 ### Accessibility
 

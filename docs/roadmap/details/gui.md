@@ -282,10 +282,6 @@ compositor multiplies the final frame, which is a per-pixel cost to
 measure first. A colour temperature, a schedule (fixed times, or sunset
 from the timezone's city), and a tray toggle.
 
-### A wide side taskbar with labelled buttons -- Windows 10's and KDE's wide vertical panels
-
-Put on the roadmap 2026-12-19, left out of the edge track. A column today is icons only whatever `desktop.taskbar.buttons` says (`taskbar_icons_only()`). Windows 10 and Plasma both label a vertical panel's buttons once it is made wide; that needs the column's width as its own setting (`desktop.taskbar.height` is the thickness) and a label layout along a column.
-
 ### An auto-hidden taskbar shows itself when a window asks for attention -- Windows' flashing button
 
 Put on the roadmap 2026-12-19. Windows brings an auto-hidden taskbar up while a button flashes; SaunaOS has no attention request yet (`FlashWindowEx`, `xdg-activation`'s demands-attention), so `wants_shown()` in `wm_taskbar_hide.c` has nothing to read.

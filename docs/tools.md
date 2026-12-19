@@ -296,6 +296,7 @@ Full entries: [`docs/tools/tests-gui.md`](tools/tests-gui.md).
 - `taskbar_peek_test.py` -- the taskbar's window preview
 - `taskbar_progress_test.py` -- an app's progress and count
 - `taskbar_style_test.py` -- the taskbar's independent layout
+- `taskbar_wide_test.py` -- a wide side taskbar: labelled
 - `taskmgr_test.py` -- Drive the ring-3 Task Manager: its three pages, the table, and its verbs
 - `theme_test.py` -- themes (userland/libs/ui/utheme_file.h), the
 - `thumbcache_test.py` -- The File Manager's thumbnail RATE, and the disk cache under it

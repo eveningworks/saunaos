@@ -19,6 +19,15 @@
 #define TASKBAR_H_STEP 2
 #define TASKBAR_H_DEFAULT 48
 
+// A SIDE strip's width, `desktop.taskbar.width` -- its own setting, so a
+// column keeps its width when the strip moves to a row and back (the
+// height above is a row's thickness, and a column's ROW length). The same
+// twin rule: desktop.conf's [taskbar.width] carries these bounds. The
+// default is the height's, so a column starts as the icon column.
+#define TASKBAR_W_MIN  32
+#define TASKBAR_W_MAX  480
+#define TASKBAR_W_DEFAULT 48
+
 // The taskbar strip's LAYOUT, computed in one place and read by both
 // wm_render.c (drawing the buttons) and wm_input.c (hit-testing them).
 //
@@ -206,8 +215,27 @@ enum taskbar_buttons {
 };
 enum taskbar_buttons taskbar_buttons(void);
 // What the strip DRAWS: icons alone when the setting says so or the strip
-// is a column (taskbar_vertical()). Ask this, not taskbar_buttons().
+// is a column too narrow for a label. Ask this, not taskbar_buttons().
 int taskbar_icons_only(void);
+// A WIDE COLUMN: a side strip with room across it for an icon and a few
+// characters -- the tray then packs its icons side by side and the clock
+// keeps its seconds. Geometry alone; `desktop.taskbar.buttons` does not
+// enter into it.
+int taskbar_wide_column(void);
+// THE ROWS LAYOUT: a wide column with labelled buttons -- every button,
+// a pin with no window too, is a row of icon and name (Windows 10's and
+// Plasma's wide side panels). A button's `w` is then its ROW's length
+// along the column, and its label is fitted to the column's width.
+int taskbar_rows(void);
+// The column's width this frame, scaled: `desktop.taskbar.width`, or the
+// live width while its edge is dragged (wm_taskbar_resize.c).
+int taskbar_col_w(void);
+// The narrowest column that is wide (taskbar_wide_column()), scaled.
+int taskbar_wide_min(void);
+// The width a drag of the edge sets, scaled, live; `pending` once it is
+// written, which holds it until the write has taken. 0 says the write has
+// taken (or was refused): the next poll reads the setting again.
+void taskbar_col_w_set(int w, int pending);
 // A button's box on screen when it is at `pos` along the strip (its own
 // x, or taskbar_draw_x() while it glides).
 struct taskbar_button;
@@ -234,8 +262,9 @@ int taskbar_dark(void);
 
 // WHICH SCREEN EDGE THE STRIP IS ON: `desktop.taskbar.position`. KDE's
 // panels go on any edge; Windows 11 took the choice away again. On a side
-// edge the strip is a COLUMN -- buttons are icons only, stacked, the tray
-// and clock at its foot -- and taskbar_vertical() says so.
+// edge the strip is a COLUMN -- buttons stacked, the tray and clock at its
+// foot; icons only until it is widened (taskbar_rows()) -- and
+// taskbar_vertical() says so.
 enum taskbar_edge {
     TASKBAR_EDGE_BOTTOM,   // the DEFAULT
     TASKBAR_EDGE_TOP,
@@ -299,6 +328,10 @@ void taskbar_popup_place(int pos, int len, int w, int h, int lift, int *x, int *
 // btn_y/btn_h on a horizontal strip and btn_x/btn_w on a vertical one
 // (`btn_x`/`btn_w` then; `btn_y`/`btn_h` still name the across-extent
 // for code that reads it as a thickness -- see taskbar_geom()).
+//
+// On a COLUMN `btn_h` is a button's length ALONG it (the row's height,
+// from `desktop.taskbar.height`), while `btn_w` is its width across,
+// from the column's: the two differ once the column is widened.
 struct taskbar_geom {
     int px, py, pw, ph;   // the panel
     int radius;           // its corners; 0 when it fills the band
@@ -462,5 +495,17 @@ int taskbar_handle_right_click(int mx, int my);
 // the strip at all -- the strip is chrome, and no window beneath it
 // hears the press.
 int taskbar_handle_middle_click(int mx, int my);
+
+// DRAG THE COLUMN'S INNER EDGE to resize it -- Windows 10's unlocked
+// taskbar, Plasma's panel edge. Only a side strip that is shown and
+// reserved; the few pixels inside its band at the desktop side are the
+// handle (the horizontal resize pointer there). The width follows the
+// pointer live, snapping to the icon column below the wide minimum; the
+// release writes `desktop.taskbar.width` and relays the work area once.
+// wm_taskbar_resize.c.
+int taskbar_resize_zone(int mx, int my);
+int taskbar_resize_begin(int mx, int my);              // 1: the press is the edge's
+void taskbar_resize_update(int mx, int my, uint8_t buttons);   // every tick, from wm.c
+int taskbar_resizing(void);
 
 #endif

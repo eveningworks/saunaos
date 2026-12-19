@@ -341,7 +341,8 @@ as KDE's blur protocol has it. Off by default; Settings > Appearance >
 Transparency.
 
 **The taskbar** sits on any screen edge -- bottom, top, left or right, a
-column of icons on a side -- and can auto-hide or dodge windows,
+column of icons on a side, or of labelled rows once it is widened (Taskbar
+> Width, or drag its inner edge) -- and can auto-hide or dodge windows,
 returning when the pointer reaches its edge (Settings > Desktop >
 Taskbar > Position). It lists windows in the order they opened, drag to
 reorder, labelled or icon-only, left or centred, floating or not. Windows

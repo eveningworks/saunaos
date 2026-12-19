@@ -450,18 +450,29 @@ this the obvious way), not from how much history it accumulated.
   `taskbar_slice_rect()` and `taskbar_button_box()` turn them into
   screen boxes, `taskbar_menu_anchor()` and `taskbar_popup_place()`
   open a menu or card on the band's inner side. **On a side edge the
-  strip is a column and its buttons are icons whatever
-  `desktop.taskbar.buttons` says** -- ask `taskbar_icons_only()`, not
-  `taskbar_buttons()`; the Start button is the mark alone and the clock
-  drops its seconds and, if it does not fit, its date. **Auto-hide is
+  strip is a column `desktop.taskbar.width` wide, its own setting** (a
+  row's thickness, `.height`, is a column's ROW length -- `btn_h` along,
+  `btn_w` across). Narrower than `taskbar_wide_min()` its buttons are
+  icons whatever `desktop.taskbar.buttons` says, the Start button is the
+  mark alone and the clock drops its seconds and, if it does not fit,
+  its date; wider (`taskbar_wide_column()`) the tray packs its icons
+  across a row, the clock keeps its seconds and adds the weekday, and
+  labelled buttons become ROWS of icon and name, a pin with no window
+  too (`taskbar_rows()`). Ask `taskbar_icons_only()`, not
+  `taskbar_buttons()`. **Dragging the column's inner edge is
+  `wm_taskbar_resize.c`**: the band follows the pointer, snapping to the
+  icon column below the wide minimum, and the WORK AREA moves once, on
+  release, when the width is written -- never per motion, or every
+  maximized window is refitted on each. **Auto-hide is
   `wm_taskbar_hide.c`**: the band slides off to a 2 px sliver
   (`taskbar_slide()`), so the pointer at the screen's edge is in it;
   Start, a tray card and Super's numbers reveal it, any open overlay
   holds it, a fullscreen window keeps it away, and it hides 400 ms after
   the last reason ends. `gui taskbar --json` reports `position`,
-  `visibility`, `band` and `reserved`;
-  `tools/tests/gui/taskbar_edge_test.py` checks each edge drawn, hit
-  and maximized onto, and both hiding modes.
+  `visibility`, `band`, `reserved`, `col_w`, `wide`, `rows` and
+  `resizing`; `tools/tests/gui/taskbar_edge_test.py` checks each edge
+  drawn, hit and maximized onto, and both hiding modes, and
+  `taskbar_wide_test.py` the rows, the packed tray and the drag.
 - **A TERMINAL IS `ui/uvterm.h` -- the GUI Terminal hosts one per tab
   and never touches a grid itself.** Each terminal owns its grid,
   scrollback, alternate screen, parser, pty, reader thread and

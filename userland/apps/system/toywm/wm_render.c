@@ -77,14 +77,15 @@ static const struct uimg *start_mark(int *out_size) {
 // docs/conventions/INDEX.md's first GUI rule). The old form was wrong the
 // day runtime fonts landed and merely looked right on a monospace one.
 int start_btn_w(void) {
+    struct taskbar_geom g;
+    taskbar_geom(&g);
+    // On a column, a row's length, as every button there has -- the word
+    // alone too, which a wide column shows.
+    if (taskbar_vertical()) return g.btn_h;
     int size = 0;
     const struct uimg *ico = start_mark(&size);
     int label_w = ugfx_text_width(START_LABEL);
     if (!ico) return label_w + 2 * TB_PAD;
-    struct taskbar_geom g;
-    taskbar_geom(&g);
-    // On a column, the mark alone and a square: its length is the column's width.
-    if (taskbar_vertical()) return g.btn_w;
     if (taskbar_start_mode() == START_BUTTON_ICON) {
         // A SQUARE, near enough -- as tall as the strip's buttons, so an
         // icon-only Start reads as a button rather than as a picture
@@ -107,7 +108,9 @@ const struct uimg *start_icon(int *out_x, int *out_y, int *out_size) {
     // CENTRED when it is alone in the button, left-aligned when a word
     // follows it -- which is what makes `icon` read as a square button
     // and `both` read as a labelled one.
-    *out_x = (taskbar_start_mode() == START_BUTTON_ICON || taskbar_vertical())
+    // In the rows layout it lines up with the buttons' icons below it.
+    *out_x = taskbar_rows() ? x + TB_PAD
+           : (taskbar_start_mode() == START_BUTTON_ICON || taskbar_vertical())
            ? x + (w - size) / 2 : x + TB_PAD;
     *out_y = y + (h - size) / 2;
     *out_size = size;
@@ -848,6 +851,9 @@ static enum wm_cursor_kind resolve_cursor_kind(int mx, int my) {
     // zone reaches into, where no edge may show (Wayland's locked pointer).
     if (wm_ptrlock_in_force()) return client_cursor_at(mx, my);
 
+    // A side taskbar's resize handle, and its drag wherever the pointer goes.
+    if (taskbar_resizing() || (!wm_overlay_under(mx, my) && taskbar_resize_zone(mx, my)))
+        return WM_CURSOR_H;
     // An edge UNDER an overlay is not hovered: the Start menu over a
     // window's border showed that border's resize arrow.
     int edges = 0;
@@ -1592,6 +1598,22 @@ static void tb_fade(int x, int y, int w, int h, uint32_t ground) {
         ugfx_blend_hspan(wm_surface(), x, y + r, w, ground, 0, 128);
 }
 
+// THE PILL: short and grey for an open window, long and in the accent
+// for the focused one -- Windows 11's running indicator. On a column it
+// stands on the screen-edge side, as Windows 10's vertical taskbar's
+// line does.
+static void draw_tb_pill(struct ugfx_surface *s, int x, int y, int w, int h, int focused,
+                         const struct taskbar_palette *p) {
+    int ph = taskbar_pill_h(), len = focused ? 16 : 6;
+    uint32_t c = focused ? p->accent : p->running;
+    if (taskbar_edge() == TASKBAR_EDGE_LEFT)
+        uui_fill_round_rect(s, x + 1, y + (h - len) / 2, ph, len, UUI_CAPSULE, c);
+    else if (taskbar_edge() == TASKBAR_EDGE_RIGHT)
+        uui_fill_round_rect(s, x + w - ph - 1, y + (h - len) / 2, ph, len, UUI_CAPSULE, c);
+    else
+        uui_fill_round_rect(s, x + (w - len) / 2, y + h - ph - 2, len, ph, UUI_CAPSULE, c);
+}
+
 // ALWAYS ON TOP's mark on a taskbar button: the pushpin, in amber -- a
 // deeper one on a light strip, where the mockup's would wash out.
 static void draw_tb_pin(struct ugfx_surface *s, int x, int y, int size) {
@@ -1610,6 +1632,7 @@ static void draw_taskbar(void) {
     struct taskbar_geom g;
     taskbar_geom(&g);
     int icons = taskbar_icons_only();
+    int rows = taskbar_rows();
     int light = !taskbar_dark();
     int hover = taskbar_hover();
 
@@ -1653,14 +1676,15 @@ static void draw_taskbar(void) {
         if (m) {
             // SYMBOLIC, like the tray: the mark takes the strip's ink.
             ugfx_blit_tinted(s, mx, my, m->w, m->h, m->px, m->w, p->text);
-            if (taskbar_start_mode() == START_BUTTON_BOTH && !taskbar_vertical()) {
+            if (taskbar_start_mode() == START_BUTTON_BOTH && (!taskbar_vertical() || taskbar_rows())) {
                 int lx = mx + msz + TB_ICON_GAP;
                 ugfx_draw_string_clipped(s, lx, ty, sx + sw - TB_PAD - lx, START_LABEL, p->text,
                                          wm_glass_ink_bg(WM_GLASS_TASKBAR, bg, p->bar));
             }
         } else {
             int lw = ugfx_text_width(START_LABEL);
-            ugfx_draw_string_clipped(s, sx + (sw - lw) / 2, ty, sw, START_LABEL, p->text,
+            int lx = taskbar_rows() ? sx + TB_PAD : sx + (sw - lw) / 2;
+            ugfx_draw_string_clipped(s, lx, ty, sx + sw - lx, START_LABEL, p->text,
                                      wm_glass_ink_bg(WM_GLASS_TASKBAR, bg, p->bar));
         }
     }
@@ -1717,7 +1741,7 @@ static void draw_taskbar(void) {
         const struct uimg *ico = tb->icon ? icon_get(tb->icon, isz) : NULL;
         int ty = y + (h - ugfx_char_h()) / 2;
 
-        if (icons || pin_only) {
+        if (icons || (pin_only && !rows)) {
             // Icon-only; the title is the tooltip's (wm_taskbar.c).
             if (ico) {
                 ugfx_blit_alpha(s, x + (w - ico->w) / 2, y + (h - ico->h) / 2,
@@ -1728,25 +1752,12 @@ static void draw_taskbar(void) {
                 ugfx_draw_string_clipped(s, x + (w - lw) / 2, ty, w, two, p->text,
                                          wm_glass_ink_bg(WM_GLASS_TASKBAR, bg, p->bar));
             }
-            // THE PILL: short and grey for an open window, long and in
-            // the accent for the focused one -- Windows 11's running
-            // indicator. A group says how many in its badge instead.
-            // A pin with no window has none: nothing is running.
+            // THE PILL (draw_tb_pill()). A group says how many in its
+            // badge instead. A pin with no window has none: nothing runs.
             if (pin_only) continue;
             uint32_t under = wm_glass_ink_bg(WM_GLASS_TASKBAR, bg, p->bar);
             // A WINDOW'S PROGRESS takes the pill's place (Windows 11).
-            if (!draw_tb_progress(s, tb, pos, under, p)) {
-                int ph = taskbar_pill_h(), len = focused ? 16 : 6;
-                uint32_t c = focused ? p->accent : p->running;
-                // On a column the pill stands on the screen-edge side, as
-                // Windows 10's vertical taskbar's line does.
-                if (taskbar_edge() == TASKBAR_EDGE_LEFT)
-                    uui_fill_round_rect(s, x + 1, y + (h - len) / 2, ph, len, UUI_CAPSULE, c);
-                else if (taskbar_edge() == TASKBAR_EDGE_RIGHT)
-                    uui_fill_round_rect(s, x + w - ph - 1, y + (h - len) / 2, ph, len, UUI_CAPSULE, c);
-                else
-                    uui_fill_round_rect(s, x + (w - len) / 2, y + h - ph - 2, len, ph, UUI_CAPSULE, c);
-            }
+            if (!draw_tb_progress(s, tb, pos, under, p)) draw_tb_pill(s, x, y, w, h, focused, p);
             // THE PIN, on the icon's top-left corner -- the count has the other.
             int pin_x, pin_y, psz;
             if (taskbar_pin_rect(tb, pos, &pin_x, &pin_y, &psz)) draw_tb_pin(s, pin_x, pin_y, psz);
@@ -1766,7 +1777,7 @@ static void draw_taskbar(void) {
         }
         int rx = x + w - TB_PAD;   // the label's right edge
         int px, py, psz;
-        if (taskbar_pin_rect(tb, x, &px, &py, &psz)) {
+        if (taskbar_pin_rect(tb, pos, &px, &py, &psz)) {
             // THE PIN at the right end, in the room the layout left it.
             draw_tb_pin(s, px, py, psz);
             rx = px - TB_ICON_GAP;
@@ -1775,8 +1786,8 @@ static void draw_taskbar(void) {
             // AN APP'S COUNT left of the pin, in the room the layout left it.
             char num[4];
             int bx, by, bw, bh;
-            if (taskbar_badge_rect(tb, x, &bx, &by, &bw, &bh, num, sizeof num)) {
-                draw_tb_badge(s, tb, x, wm_glass_ink_bg(WM_GLASS_TASKBAR, bg, p->bar), p);
+            if (taskbar_badge_rect(tb, pos, &bx, &by, &bw, &bh, num, sizeof num)) {
+                draw_tb_badge(s, tb, pos, wm_glass_ink_bg(WM_GLASS_TASKBAR, bg, p->bar), p);
                 rx = bx - TB_ICON_GAP;
             }
         }
@@ -1784,10 +1795,13 @@ static void draw_taskbar(void) {
                                  minimized ? p->dim : p->text,
                                  wm_glass_ink_bg(WM_GLASS_TASKBAR, bg, p->bar));
         // Windows 10's underline, inset from the corners; a floating
-        // panel's focused button has its tinted frame instead.
+        // panel's focused button has its tinted frame instead. A row on
+        // a column has the icon column's pill on the screen-edge side.
         // A window's progress takes the underline's place.
-        if (!draw_tb_progress(s, tb, x, wm_glass_ink_bg(WM_GLASS_TASKBAR, bg, p->bar), p) &&
-            focused && !taskbar_float_on())
+        if (draw_tb_progress(s, tb, pos, wm_glass_ink_bg(WM_GLASS_TASKBAR, bg, p->bar), p) || pin_only)
+            continue;
+        if (rows) draw_tb_pill(s, x, y, w, h, focused, p);
+        else if (focused && !taskbar_float_on())
             ugfx_fill_rect(s, x + 8, y + h - 2, w - 16, 2, p->accent);
     }
 

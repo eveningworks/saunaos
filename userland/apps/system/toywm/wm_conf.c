@@ -156,13 +156,15 @@ static void set_done(void *ctx) {
     else if (j->rc == SETTING_INVALID) wm_logf("wm: %s=%s refused\n", j->name, j->value);
     free(j->name); free(j->value); free(j);
 }
-void wm_setting_set(const char *name, const char *value, void (*done)(int rc, void *ctx), void *ctx) {
+int wm_setting_set(const char *name, const char *value, void (*done)(int rc, void *ctx), void *ctx) {
     struct set_job *j = calloc(1, sizeof *j);
     if (j) { j->name = strdup(name); j->value = strdup(value); j->done = done; j->ctx = ctx; }
     if (!j || !j->name || !j->value || !uworker_call(set_run, set_done, j)) {
         wm_logf("wm: no memory to set %s\n", name);
         if (j) { free(j->name); free(j->value); free(j); }
+        return 0;
     }
+    return 1;
 }
 
 int wm_conf_set(const char *path, const char *key, const char *value) {

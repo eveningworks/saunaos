@@ -105,7 +105,6 @@ list below. The list is GENERATED; the text above it is hand-written.
 - Cursor themes as one file per shape holding every scale -- Xcursor's and Windows `.cur`'s shape -- [details/gui.md](details/gui.md)
 - Virtual desktops -- Windows 11's Task View, KDE's; a window belongs to one, the taskbar shows the current one's -- [details/gui.md](details/gui.md)
 - Night light: a warm tint on a schedule -- KDE's Night Color; the Intel pipe's gamma table, the compositor elsewhere -- [details/gui.md](details/gui.md)
-- A wide side taskbar with labelled buttons -- Windows 10's and KDE's wide vertical panels -- [details/gui.md](details/gui.md)
 - An auto-hidden taskbar shows itself when a window asks for attention -- Windows' flashing button -- [details/gui.md](details/gui.md)
 - The genie and squash minimize effects toward a taskbar on the top or a side -- they fall back to scale there -- [details/gui.md](details/gui.md)
 - Desktop widgets: a clock, a note, a system monitor on the wallpaper -- KDE's plasmoids; Windows 11's Widgets board is the other shape -- [details/gui.md](details/gui.md)

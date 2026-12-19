@@ -70,7 +70,8 @@ static enum start_button_mode g_start_mode = START_BUTTON_BOTH;
 enum start_button_mode taskbar_start_mode(void) { return g_start_mode; }
 
 int start_icon_size(void) {
-    if (g_start_mode == START_BUTTON_TEXT && !taskbar_vertical()) return 0;   // a column has no room for the word
+    // A narrow column has no room for the word, so it keeps the mark.
+    if (g_start_mode == START_BUTTON_TEXT && (!taskbar_vertical() || taskbar_rows())) return 0;
     return taskbar_icon_size();
 }
 
@@ -85,11 +86,32 @@ static int g_align_center;
 static int g_start_center;
 static int g_dark = 1;
 static int g_bar_h = TASKBAR_H_DEFAULT;
+static int g_col_w = TASKBAR_W_DEFAULT;   // `desktop.taskbar.width`, scaled
+static int g_col_live;                    // a dragged or just-written width; 0 = none
+static int g_col_pending;                 // g_col_live is written, not yet taken
 static int g_deflated;   // a floating panel filling its band, see below
+static int g_config_primed;   // taskbar_poll_config() has read the settings once
 
 enum taskbar_buttons taskbar_buttons(void) { return g_buttons; }
-// A column has no room for a label: its buttons are icons, whatever the setting.
-int taskbar_icons_only(void) { return g_buttons == TASKBAR_BUTTONS_ICONS || taskbar_vertical(); }
+int taskbar_col_w(void) { return g_col_live ? g_col_live : g_col_w; }
+
+// The narrowest WIDE column: a labelled row's padding, its icon, and room
+// for a few characters of the name -- less than that and a label would
+// be an icon and a letter. Measured from the row's own metrics, so it
+// moves with the height (the icon) and the font.
+int taskbar_wide_min(void) {
+    int inset = g_bar_h / 12 < 2 ? 2 : g_bar_h / 12;
+    int per = ugfx_char_advance('n');
+    if (per <= 0) per = ugfx_char_w();
+    return 2 * inset + 2 * TB_PAD + g_bar_h / 2 + TB_ICON_GAP + 6 * per;
+}
+
+int taskbar_wide_column(void) { return taskbar_vertical() && taskbar_col_w() >= taskbar_wide_min(); }
+int taskbar_rows(void) { return g_buttons == TASKBAR_BUTTONS_LABELLED && taskbar_wide_column(); }
+// A narrow column has no room for a label: its buttons are icons, whatever the setting.
+int taskbar_icons_only(void) {
+    return g_buttons == TASKBAR_BUTTONS_ICONS || (taskbar_vertical() && !taskbar_rows());
+}
 enum taskbar_combine taskbar_combine(void) { return g_combine; }
 int taskbar_align_centered(void) { return g_align_center; }
 int taskbar_dark(void) { return g_dark; }
@@ -231,7 +253,7 @@ void taskbar_geom(struct taskbar_geom *g) {
         // the band's inner side.
         int gap = TASKBAR_FLOAT_GAP;
         if (vert) {
-            g->py = gap; g->ph = screen_h - 2 * gap; g->pw = g_bar_h;
+            g->py = gap; g->ph = screen_h - 2 * gap; g->pw = taskbar_col_w();
             if (g_edge == TASKBAR_EDGE_LEFT) g->px = band.x + gap;
         } else {
             g->px = gap; g->pw = screen_w - 2 * gap; g->ph = g_bar_h;
@@ -245,7 +267,10 @@ void taskbar_geom(struct taskbar_geom *g) {
     if (g->radius > across / 2) g->radius = across / 2;
     int inset = g_bar_h / 12;             // 4 at the 48px default
     if (inset < 2) inset = 2;
+    // A row's buttons are as long along a column as they are thick
+    // across a row; the column's width is its own (struct taskbar_geom).
     g->btn_h = g->btn_w = g_bar_h - 2 * inset;
+    if (vert) g->btn_w = g->pw - 2 * inset;
     g->btn_y = g->py + (g->ph - g->btn_h) / 2;
     g->btn_x = g->px + (g->pw - g->btn_w) / 2;
     // Nested corners stay concentric: the panel's radius less the inset.
@@ -275,6 +300,18 @@ static void damage_strip(void) {
 
 void taskbar_damage(void) { damage_strip(); }
 
+void taskbar_col_w_set(int w, int pending) {
+    g_col_pending = pending;
+    // 0: the write has taken, or not -- the next poll reads the setting
+    // and lets the live width go, relaying only if the two differ.
+    if (!w) { g_config_primed = 0; return; }
+    if (w == g_col_live) return;
+    damage_strip();   // where it was
+    g_col_live = w;
+    if (taskbar_vertical()) taskbar_thick = taskbar_col_w() + (g_float ? TASKBAR_FLOAT_GAP : 0);
+    damage_strip();
+}
+
 // **THROUGH usetting_get(), NOT sys_setting().** These settings are
 // DECLARED by files in /usr/share/settings rather than registered in the
 // kernel, so the syscall does not know them -- it answers for the
@@ -298,7 +335,17 @@ static int read_height(void) {
     return ugfx_px((int)v);   // the setting is the height at 100%
 }
 
-static int g_config_primed;
+// `desktop.taskbar.width`, the same way: clamped, then scaled.
+static int read_width(void) {
+    struct setting_msg msg;
+    setting_get("desktop.taskbar.width", &msg);
+    int64_t v;
+    if (!msg.value[0] || !k_parse_i64(msg.value, &v)) v = TASKBAR_W_DEFAULT;
+    if (v < TASKBAR_W_MIN) v = TASKBAR_W_MIN;
+    if (v > TASKBAR_W_MAX) v = TASKBAR_W_MAX;
+    return ugfx_px((int)v);
+}
+
 
 // The scale moved (fontd's beacon, after the config write the poll
 // already saw): the height and every gap are re-read now.
@@ -373,18 +420,23 @@ void taskbar_poll_config(void) {
     // The BAND grows by the float gap while the panel floats, so a
     // float change can move the work area as a height change does.
     g_bar_h = read_height();
-    int h = g_bar_h + (g_float ? TASKBAR_FLOAT_GAP : 0);
+    g_col_w = read_width();
+    // A drag's width stands until its write has taken (taskbar_col_w_set()).
+    if (g_col_live && !g_col_pending && !taskbar_resizing()) g_col_live = 0;
+    int across = edge == TASKBAR_EDGE_LEFT || edge == TASKBAR_EDGE_RIGHT ? taskbar_col_w() : g_bar_h;
+    int h = across + (g_float ? TASKBAR_FLOAT_GAP : 0);
     // THE EDGE AND THE MODE MOVE THE WORK AREA as the thickness does: the
     // icon grid, maximized windows and the clamps are re-derived by the
     // same walk. The strip is damaged where it was and where it goes.
     if (h != taskbar_thick || edge != g_edge || vis != taskbar_visibility()) {
         damage_strip();
-        int was_vert = taskbar_vertical();
+        int was_narrow = taskbar_vertical() && !taskbar_wide_column();
         taskbar_thick = h;
         g_edge = edge;
         taskbar_set_visibility(vis);
         taskbar_autohide_rescale();
-        if (was_vert != taskbar_vertical()) tray_update_clock();   // a column drops the seconds
+        // A narrow column drops the seconds.
+        if (was_narrow != (taskbar_vertical() && !taskbar_wide_column())) tray_update_clock();
         wm_layout_changed();
         damage_strip();
     } else if (look_changed) {
@@ -565,6 +617,12 @@ int taskbar_icon_size(void) {
     // Capped: the masters are 64px and a thick strip would otherwise
     // ask for an upscaled icon.
     if (s > TASKBAR_ICON_MAX) s = TASKBAR_ICON_MAX;
+    // ... and by a column narrower than the row is tall.
+    if (taskbar_vertical()) {
+        struct taskbar_geom g;
+        taskbar_geom(&g);
+        if (s > g.btn_w - 4) s = g.btn_w - 4;
+    }
     return s < 8 ? 0 : s;
 }
 
@@ -666,10 +724,12 @@ static void badge_size(const char *num, int *bw, int *bh) {
 }
 
 // The label and icon for button `slot`, standing for `members` windows
-// from `first`, `w` pixels wide. `labelled` is 0 for an icon-only
-// button, whose label is kept whole for the tooltip and the debug report.
+// from `first`, `w` pixels long along the strip. `label_w` is the box the
+// label is fitted to -- `w` on a row, the column's button width in the
+// rows layout -- and 0 for an icon-only button, whose label is kept whole
+// for the tooltip and the debug report.
 static void fill_button(struct taskbar_button *b, int starter, int first, int members,
-                        int x, int w, int labelled) {
+                        int x, int w, int label_w) {
     b->key = windows[starter]->open_seq;
     b->dragging = 0;
     b->x = x;
@@ -710,7 +770,7 @@ static void fill_button(struct taskbar_button *b, int starter, int first, int me
     }
     if (fractions) b->permille = (int)(sum / fractions);
     else if (busy) b->progress = WIN_PROGRESS_BUSY;
-    if (!labelled) {
+    if (!label_w) {
         b->elided = 0;
         k_strlcpy(b->label, name, sizeof b->label);
         return;
@@ -718,8 +778,8 @@ static void fill_button(struct taskbar_button *b, int starter, int first, int me
     // The label gets what the ICON does not take. Reserved from the
     // same taskbar_icon_size() the renderer blits with, so the two
     // cannot disagree about where the text starts.
-    int label_w = w - (b->icon ? taskbar_icon_size() + TB_ICON_GAP : 0) -
-                  (b->above ? taskbar_pin_size() + TB_ICON_GAP : 0);
+    label_w -= (b->icon ? taskbar_icon_size() + TB_ICON_GAP : 0) +
+               (b->above ? taskbar_pin_size() + TB_ICON_GAP : 0);
     if (b->app_badge > 0) {
         char num[4];
         int bw, bh;
@@ -741,18 +801,17 @@ void taskbar_button_box(const struct taskbar_button *b, int pos, int *x, int *y,
 
 int taskbar_pin_rect(const struct taskbar_button *b, int x, int *px, int *py, int *size) {
     if (!b->above) return 0;
-    struct taskbar_geom g;
-    taskbar_geom(&g);
+    int bx, by, bw, bh;
+    taskbar_button_box(b, x, &bx, &by, &bw, &bh);
     if (taskbar_icons_only()) {
-        int bx, by, bw, bh, isz = taskbar_icon_size();
-        taskbar_button_box(b, x, &bx, &by, &bw, &bh);
+        int isz = taskbar_icon_size();
         *size = isz / 2;
         *px = bx + (bw - isz) / 2 - *size / 3;
         *py = by + (bh - isz) / 2 - *size / 3;
     } else {
         *size = taskbar_pin_size();
-        *px = x + b->w - TB_PAD - *size;
-        *py = g.btn_y + (g.btn_h - *size) / 2;
+        *px = bx + bw - TB_PAD - *size;
+        *py = by + (bh - *size) / 2;
     }
     return 1;
 }
@@ -769,15 +828,15 @@ int taskbar_badge_rect(const struct taskbar_button *b, int x,
     if (cap < 3 || !(app || (icons && b->count >= 2))) return 0;
     badge_text(app ? b->app_badge : b->count, num, cap);
     badge_size(num, bw, bh);
-    struct taskbar_geom g;
-    taskbar_geom(&g);
     if (!icons) {
         // A LABELLED button's count sits at its right end, left of the
         // pin when there is one -- the room fill_button() kept for it.
-        int px, py, psz, right = x + b->w - TB_PAD;
+        int ox, oy, ow, oh;
+        taskbar_button_box(b, x, &ox, &oy, &ow, &oh);
+        int px, py, psz, right = ox + ow - TB_PAD;
         if (taskbar_pin_rect(b, x, &px, &py, &psz)) right = px - TB_ICON_GAP;
         *bx = right - *bw;
-        *by = g.btn_y + (g.btn_h - *bh) / 2;
+        *by = oy + (oh - *bh) / 2;
         return 2;
     }
     // CENTRED ON THE ICON'S TOP-RIGHT CORNER, a little in from it --
@@ -797,21 +856,20 @@ int taskbar_badge_rect(const struct taskbar_button *b, int x,
 int taskbar_progress_rect(const struct taskbar_button *b, int x,
                           int *px, int *py, int *pw, int *ph) {
     if (b->first < 0 || b->progress == WIN_PROGRESS_NONE) return 0;
-    struct taskbar_geom g;
-    taskbar_geom(&g);
     *ph = taskbar_pill_h();
+    int bx, by, bw, bh;
+    taskbar_button_box(b, x, &bx, &by, &bw, &bh);
     if (taskbar_icons_only()) {
         // The icon's width, on the pill's own row.
-        int bx, by, bw, bh, isz = taskbar_icon_size();
-        taskbar_button_box(b, x, &bx, &by, &bw, &bh);
+        int isz = taskbar_icon_size();
         *pw = isz;
         *px = bx + (bw - isz) / 2;
         *py = by + bh - *ph - 2;
     } else {
         // The focus underline's span, at the button's foot.
-        *px = x + 8;
-        *pw = b->w - 16;
-        *py = g.btn_y + g.btn_h - *ph - 1;
+        *px = bx + 8;
+        *pw = bw - 16;
+        *py = by + bh - *ph - 1;
     }
     return *pw > 0;
 }
@@ -1035,7 +1093,9 @@ static uint32_t pin_key(const struct gui_app *a) {
     return 0xF0000000u | (uint32_t)(a - gui_app_registry);
 }
 
-static void fill_pin(struct taskbar_button *b, const struct gui_app *a, int x, int w) {
+// `label_w` as fill_button()'s: in the rows layout a pin shows its app's
+// name too, fitted beside its icon; elsewhere it is the icon alone.
+static void fill_pin(struct taskbar_button *b, const struct gui_app *a, int x, int w, int label_w) {
     k_memset(b, 0, sizeof *b);
     b->key = pin_key(a);
     b->x = x;
@@ -1045,7 +1105,10 @@ static void fill_pin(struct taskbar_button *b, const struct gui_app *a, int x, i
     b->icon = a->icon_name;
     b->pin_app = a;
     b->pinned = 1;
-    k_strlcpy(b->label, a->name ? a->name : "", sizeof b->label);
+    const char *name = a->name ? a->name : "";
+    if (!label_w) { k_strlcpy(b->label, name, sizeof b->label); return; }
+    label_w -= b->icon ? taskbar_icon_size() + TB_ICON_GAP : 0;
+    b->elided = make_label(b->label, (int)sizeof b->label, name, label_w, 1);
 }
 
 int taskbar_layout_grown(struct taskbar_button **b, int *cap) {
@@ -1095,9 +1158,14 @@ int taskbar_layout(struct taskbar_button *out, int max) {
     int npo = 0;   // pins with no window: each an icon-wide button of its own
     for (int k = 0; k < g_npins; k++) npo += !g_pin_running[k];
     if (!out || max <= 0 || (listed <= 0 && npo <= 0) || avail <= 0) { g_hidden = listed; return 0; }
-    // An icon button: the icon and a margin on a row, a square on a column.
-    int icon_len = vert ? g.btn_w : g.btn_h + 8;
+    // An icon button: the icon and a margin on a row, a row's height on a
+    // column -- which is every button's length in the rows layout.
+    int rows = taskbar_rows();
+    int icon_len = vert ? g.btn_h : g.btn_h + 8;
     int pw = icon_len;                         // a pin is its icon, as an icon button is
+    // What a label is fitted to: the button's own width on a row (below),
+    // the column's in the rows layout.
+    int label_box = rows ? g.btn_w : 0;
     if (npo > max) npo = max;
     int pins_w = npo * (pw + TB_GAP);
     avail -= pins_w;
@@ -1111,7 +1179,9 @@ int taskbar_layout(struct taskbar_button *out, int max) {
     int grouped = g_combine == TASKBAR_COMBINE_ALWAYS;
     int may_group = g_combine == TASKBAR_COMBINE_FULL;
     int n = grouped ? group_count() : listed, w;
-    if (icons) {
+    if (icons || rows) {
+        // A ROW never shrinks either: the column is long and its rows
+        // fixed, so pressure groups, then overflows.
         w = icon_len;                          // 48 at the default: the icon is the button
         if (may_group && n * (w + TB_GAP) - TB_GAP > avail) { n = group_count(); grouped = 1; }
     } else {
@@ -1179,7 +1249,7 @@ int taskbar_layout(struct taskbar_button *out, int max) {
     for (int k = -1; k < g_npins; k++) {
         if (k >= 0 && !g_pin_running[k]) {
             if (count < max) {
-                fill_pin(&out[count++], g_pin_app[k], cx, pw);
+                fill_pin(&out[count++], g_pin_app[k], cx, pw, label_box);
                 cx += pw + TB_GAP;
             }
             continue;
@@ -1190,7 +1260,8 @@ int taskbar_layout(struct taskbar_button *out, int max) {
             if (g_pin_of[i] != k || unlisted(i) || (grouped && !starts_group(i))) continue;
             int members = grouped ? group_size(i) : 1;
             if (wins >= n || count >= max) { g_hidden += members; note_hidden(i, grouped); continue; }
-            fill_button(&out[count], i, grouped ? group_front(i) : i, members, cx, w, !icons);
+            fill_button(&out[count], i, grouped ? group_front(i) : i, members, cx, w,
+                        icons ? 0 : rows ? label_box : w);
             out[count].pinned = 1;
             count++; wins++;
             cx += w + TB_GAP;
@@ -1206,7 +1277,8 @@ int taskbar_layout(struct taskbar_button *out, int max) {
             note_hidden(i, grouped);
             continue;
         }
-        fill_button(&out[count], i, grouped ? group_front(i) : i, members, cx, w, !icons);
+        fill_button(&out[count], i, grouped ? group_front(i) : i, members, cx, w,
+                        icons ? 0 : rows ? label_box : w);
         count++; wins++;
         cx += w + TB_GAP;
     }
@@ -1225,7 +1297,7 @@ void taskbar_start_rect(int *x, int *y, int *w, int *h) {
     taskbar_layout_grown(&b, &cap);    // places g_start_x
     struct taskbar_geom g;
     taskbar_geom(&g);
-    if (taskbar_vertical()) { *x = g.btn_x; *y = g_start_x; *w = g.btn_w; *h = start_btn_w(); }
+    if (taskbar_vertical()) { *x = g.btn_x; *y = g_start_x; *w = g.btn_w; *h = start_btn_w(); }   // its length along
     else                    { *x = g_start_x; *y = g.btn_y; *w = start_btn_w(); *h = g.btn_h; }
 }
 
@@ -1281,7 +1353,11 @@ void taskbar_update_hover(int mx, int my, uint8_t buttons) {
                 if (b[k].first < 0) {
                     // A PIN: its app's name, and nothing to peek at.
                     want = TASKBAR_HOVER_PIN((int)(b[k].pin_app - gui_app_registry));
-                    tip = b[k].label; tx = b[k].x; tw = b[k].w;
+                    // A row already says the name, unless it was cut short.
+                    if (!taskbar_rows() || b[k].elided) {
+                        tip = b[k].pin_app->name ? b[k].pin_app->name : b[k].label;
+                        tx = b[k].x; tw = b[k].w;
+                    }
                     break;
                 }
                 want = b[k].first;
@@ -1559,10 +1635,8 @@ int taskbar_numbers_wait_ms(void) {
 int taskbar_number_rect(const struct taskbar_button *b, int index, int x,
                         int *bx, int *by, int *bw, int *bh) {
     if (!g_numbers || index < 0 || index >= 9 || b->dragging) return 0;
-    struct taskbar_geom g;
-    taskbar_geom(&g);
     int isz = taskbar_icon_size();
-    int icons = taskbar_icons_only() || b->first < 0;
+    int icons = taskbar_icons_only() || (b->first < 0 && !taskbar_rows());
     int ox, oy, ow, oh;
     taskbar_button_box(b, x, &ox, &oy, &ow, &oh);
     int ix = icons ? ox + (ow - isz) / 2 : ox + TB_PAD;

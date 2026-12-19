@@ -368,6 +368,8 @@ void wm_handle_left_click(int mx, int my) {
         }
     }
 
+    // A side strip's inner edge is its resize handle, before its buttons.
+    if (taskbar_resize_begin(mx, my)) return;
     if (taskbar_band_hit(mx, my) && !wm_top_covers_screen()) {
         int sx, sy, sw, sh;
         taskbar_start_hit_rect(&sx, &sy, &sw, &sh);

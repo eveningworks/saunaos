@@ -627,6 +627,11 @@ void cmd_taskbar(struct dbg_out *o, int json) {
                      edge_names[taskbar_edge()], vis_names[taskbar_visibility()],
                      taskbar_vertical() ? "true" : "false",
                      band.x, band.y, band.w, band.h, taskbar_reserved());
+        // A side strip's width, whether it is wide (packed tray, seconds)
+        // and whether its buttons are labelled rows.
+        dbg_out_printf(o, "\"col_w\":%d,\"wide_min\":%d,\"wide\":%s,\"rows\":%s,\"resizing\":%s,",
+                       taskbar_col_w(), taskbar_wide_min(), taskbar_wide_column() ? "true" : "false",
+                       taskbar_rows() ? "true" : "false", taskbar_resizing() ? "true" : "false");
         dbg_out_printf(o, "\"panel\":{\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,\"r\":%d},"
                      "\"btn_x\":%d,\"btn_w\":%d,\"btn_y\":%d,\"btn_h\":%d,\"bar\":%u,\"edge\":%u,\"ink\":%u,\"hover\":%d,",
                      g.px, g.py, g.pw, g.ph, g.radius, g.btn_x, g.btn_w, g.btn_y, g.btn_h,

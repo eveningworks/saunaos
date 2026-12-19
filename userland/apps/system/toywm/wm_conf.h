@@ -50,7 +50,8 @@ int wm_conf_unset(const char *path, const char *key);
 // rewritten, or the kernel asked to write one). `done(rc, ctx)` runs on the
 // frame with usetting_set()'s answer once it has taken, and may be NULL;
 // `name` and `value` are copied. A refusal with no `done` is logged.
-void wm_setting_set(const char *name, const char *value, void (*done)(int rc, void *ctx), void *ctx);
+// Returns 0 when it could not be queued -- and then `done` never runs.
+int wm_setting_set(const char *name, const char *value, void (*done)(int rc, void *ctx), void *ctx);
 
 // Each frame: hands queued writes to the worker. wm_conf_drain() waits, at
 // an exit (not a frame), until the worker has done everything asked of it,

@@ -1859,6 +1859,7 @@ void wm_run(void) {
         // The strip's own press: a click on release, or a drag to reorder;
         // and a cross-window drag resting on a button (wm_taskbar.h).
         taskbar_update_press(mx, my, buttons);
+        taskbar_resize_update(mx, my, buttons);   // a side strip's edge being dragged
 
         // Content hover, on the same only-when-the-mouse-moved cheap
         // path as the title-bar hover above. It also has to run once
