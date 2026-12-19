@@ -494,6 +494,7 @@ Full entries: [`docs/tools/hostchecks.md`](tools/hostchecks.md).
 - `midi_hostcheck.py` -- Check the MIDI codec and SoundFont synth on the HOST, against FluidSynth
 - `ora_hostcheck.py` -- Check lib/uora (OpenRaster) against Python's zipfile, ElementTree and Pillow, on the HOST
 - `otl_hostcheck.py` -- GPOS pair kerning and GSUB ligatures in ttf.c, against the font's own data, on the HOST
+- `quiet_screenshot_hostcheck.py` -- A settled screenshot asks the compositor as well as comparing dumps,
 - `regex_hostcheck.py` -- tolibc's regex against glibc's, on the HOST
 - `retro_dos_hostcheck.py` -- Check Retro Launcher's words for a DOS program's last run (apps/apps/retrolauncher/dos.c), on the HOST
 - `settings_harness_hostcheck.py` -- settings_test.py's own wait and geometry logic, on the host, no guest

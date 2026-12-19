@@ -139,6 +139,14 @@ OPEN_WAIT_S = 5.0     # open_app(): how long a launched app may take to map
 SETTLE_TIMEOUT_S = 15.0  # give up rather than hang if the queue never empties
 PROVIDER_WAIT_S = 30.0  # json(): how long a `gui` provider not yet registered (the WM starting) is waited for
 WAIT_POLL_S = 0.05      # how often wait() asks after its ticket
+# A command that only READS -- it moves nothing on the screen, so it does
+# not end what a `gui sync` promised (qmp_test.GuestClock). Anything else
+# counts as acting; a wrong "acts" costs a screenshot 0.15 s, a wrong
+# "reads" a screenshot taken before its frame.
+_READS = re.compile(
+    r"gui (state|windows|widgets|probe|menu|ctxmenu|dialog|tooltip|taskbar|peek|switcher|"
+    r"snaplayout|dnd|notify|quick|emoji|icons|calendar|volume|battery|thermal|remote|drives|"
+    r"fb|apps|sync|wait|waited)( |$)")
 SYNC_TIMEOUT_S = 3.0  # a client that never answers `gui sync` (not uapp) is waited out, then SETTLE_S
 
 
@@ -157,6 +165,7 @@ class DebugConsole:
     _mark = _prev_mark = _consumed = 0
     _all_log = ()
     _lock = threading.Lock()
+    _clock = None   # qmp_test.GuestClock, when the socket names its slot
 
     def __new__(cls, *args, **kwargs):
         if cls is DebugConsole and os.environ.get("SAUNAOS_REMOTE_HOST"):
@@ -224,6 +233,16 @@ class DebugConsole:
         self._sync()
         import failure_bundle
         failure_bundle.register_console(self)
+        m = re.fullmatch(r"\.vm(?:\.(\d+))?\.serial", os.path.basename(sock_path))
+        if m:
+            import qmp_test
+            self._clock = qmp_test.guest_clock(port_guard.instance_qmp(m.group(1) or 0))
+            me = weakref.ref(self)
+
+            def query():
+                c = me()
+                return c.frame_clock() if c is not None and not c._closing else None
+            self._clock.query = query
 
     def _read_to_prompt(self, timeout=None):
         buf = ""
@@ -341,6 +360,8 @@ class DebugConsole:
     def _send(self, command, timeout=None):
         if self._stale:
             self._resync()
+        if self._clock is not None and not _READS.match(command):
+            self._clock.act()
         with self._lock:
             self._prev_mark, self._mark = self._mark, len(self._all_log)
         self._s.sendall((command + "\n").encode())
@@ -684,10 +705,13 @@ class DebugConsole:
         deadline = time.time() + timeout
         while time.time() < deadline:
             try:
-                done = int(self.state().get("sync", {}).get("done", 0))
+                sy = self.state().get("sync", {})
+                done = int(sy.get("done", 0))
             except (ValueError, KeyError, TypeError, AttributeError):
                 return False
             if done == serial:
+                if self._clock is not None and "presents" in sy:
+                    self._clock.synced_presents = sy["presents"]
                 return True
             time.sleep(0.01)
         return False
@@ -999,6 +1023,26 @@ class DebugConsole:
 
     def state(self):
         return self.json("gui state --json")
+
+    def frame_clock(self):
+        """`gui fb --json` -- presents, age_ms, lease -- or None. UNSEEN by
+        events(): the log marks are put back, so a screenshot between an
+        action and events() does not eat what the action logged."""
+        with self._lock:
+            marks = self._prev_mark, self._mark
+        try:
+            text = self._send("gui fb --json", timeout=2.0)
+        except OSError:
+            return None
+        finally:
+            with self._lock:
+                self._prev_mark, self._mark = marks
+        for line in reversed(text.splitlines()):
+            try:
+                return _json.loads(line)
+            except ValueError:
+                continue
+        return None
 
     def desktop_up(self):
         """True once `gui state --json` names a screen -- the WM answers it

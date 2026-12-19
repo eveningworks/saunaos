@@ -695,6 +695,16 @@ the rest in the sweep. Each stays a standalone script with its own
   short ending the ring-3 part while QMP still runs, `off` being off.
   `--positive-control` sends the commands with no deadline, which the
   fake guest refuses; red.
+- **`quiet_screenshot_hostcheck.py`** -- `QMPSession.screenshot()`'s
+  settled dump against a fake guest and clock: after a `gui sync` with
+  nothing presented since, one dump and no wait; a click whose frame
+  lands after the call is the frame kept; an act after a sync ends what it
+  promised; a present during the dump is not kept on the compositor's
+  word; with a lease or no console two equal dumps decide; presents that
+  change no pixel settle on the pixels; a screen that never stops gives up
+  within its budget; `gui_debug._READS` tells a read from an act.
+  `--positive-control` makes `GuestClock.act()` a no-op, so the frame
+  before the click is kept; red.
 - **`fsdeps_cache_hostcheck.py`** -- gui_regress's input cache hashes what
   a tool read, not when or where it was made: a stamped file gzipped at two
   times or with two commit ids hashes the same (`/install/kernel.bin` is the

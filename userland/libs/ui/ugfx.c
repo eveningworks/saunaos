@@ -1750,6 +1750,7 @@ void ugfx_screen_present(struct ugfx_screen *sc) {
         sc->back_index = next;
     }
     sc->presents++;
+    sc->presented_ns = sys_monotonic_ns();
     // This frame's OWN damage is what the other buffers will lack, not
     // the union just copied.
     int r = (int)(this_seq % UGFX_DAMAGE_RING);

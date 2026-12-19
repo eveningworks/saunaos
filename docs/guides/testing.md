@@ -739,7 +739,8 @@ gui simd [off|sse2|auto] which pixel loops the compositor runs (ui/ugfx_pix.h);
                          every tier draws the same bytes, so time `gui
                          compositor` with each in one boot. Programs started
                          after it inherit the choice
-gui fb [--json]          the framebuffer grant: scanouts, back index, flips
+gui fb [--json]          the framebuffer grant: scanouts, back index, flips;
+                         --json adds age_ms, since the last present (-1: none)
 gui layout [--json]      the keyboard-layout tray item: the list, the active one,
                          the Super+Space pick, and where to click (each row's
                          `top`, which Back must end above)
@@ -1316,10 +1317,17 @@ The gotchas it already gets right, for when you need to know why:
   is worth reshaping rather than documenting.
 - **Screenshots:** `screendump` writes a `.ppm`; `QMPSession.screenshot()`
   converts to `.png` via Pillow in one call so it's ready for the Read
-  tool. **It is SETTLED by default** -- dumped until two consecutive
-  dumps are byte-identical, at most `tries` times -- because a capture
-  landing mid-paint fails a comparison with nothing wrong with it, and
-  that was the top cause of intermittent GUI failures here. A tool
+  tool. **It is SETTLED by default** -- because a capture landing
+  mid-paint fails a comparison with nothing wrong with it, and that was
+  the top cause of intermittent GUI failures here. A dump is kept when it
+  equals one taken 0.15 s before, or -- with a `DebugConsole` on the guest,
+  which is asked `gui fb --json`'s `presents` and `age_ms` -- when a `gui
+  sync` answered with nothing presented since, or no frame has presented
+  for 0.15 s counted from no earlier than the test's last act, and
+  `presents` did not move during the dump. The second usually settles on
+  the first dump. A console command counts as an act unless
+  `gui_debug._READS` names it a read (`quiet_screenshot_hostcheck.py`);
+  after `tries * interval` the last dump is kept as it is. A tool
   photographing motion on purpose (Doom, the shapes demo, the idle
   watcher) passes `stable=False`. It hands QEMU an ABSOLUTE path on purpose --
   QEMU resolves `screendump`'s filename against its own working

@@ -268,6 +268,30 @@ _VIRTIO_STATUS_REFUSED = (
     "(docs/guides/testing.md); `info virtio-queue-status <path> <queue>` is safe")
 
 
+# WHAT A SETTLED SCREENSHOT MAY TRUST INSTEAD OF TWO DUMPS, one per guest
+# by QMP port, shared by its QMPSession and DebugConsole (gui_debug.py sets
+# `query`, an ask of `gui fb --json`). `acted` is when the test last did
+# something that may change the screen -- QMP input, a console command that
+# is not a read; `synced_presents` the compositor's present count when a
+# `gui sync` answered with nothing acted since, None otherwise.
+class GuestClock:
+    def __init__(self):
+        self.acted = time.monotonic()
+        self.synced_presents = None
+        self.query = None
+
+    def act(self):
+        self.acted = time.monotonic()
+        self.synced_presents = None
+
+
+_CLOCKS = {}
+
+
+def guest_clock(port):
+    return _CLOCKS.setdefault(int(port), GuestClock())
+
+
 class QMPSession:
     """A connected, capabilities-negotiated QMP socket with mouse/keyboard/
     screenshot helpers layered on top. One instance per QEMU process.
@@ -278,6 +302,8 @@ class QMPSession:
     # the laptop's own screenshot program and `guictl`, and REFUSES, by
     # name, the handful of calls that need an emulator (the monitor, a
     # held button). Subclassed so `isinstance(x, QMPSession)` stays true.
+    _clock = None   # a GuestClock; RemoteScreen, built without __init__, has none
+
     def __new__(cls, *args, **kwargs):
         if cls is QMPSession and os.environ.get("SAUNAOS_REMOTE_HOST"):
             from remote_gui import RemoteScreen
@@ -298,6 +324,7 @@ class QMPSession:
             raise RuntimeError(f"could not connect to QMP at {host}:{port}: {last_err}")
 
         self._buf = b""
+        self._clock = guest_clock(port)
         self._recv_json()  # greeting
         self._cmd({"execute": "qmp_capabilities"})
         self.pos = list(cursor_start)  # tracked client-side -- see module docstring
@@ -352,6 +379,9 @@ class QMPSession:
     def _cmd(self, obj):
         if obj.get("execute") == "x-query-virtio-status":
             raise ValueError(_VIRTIO_STATUS_REFUSED)
+        ex = obj.get("execute", "")
+        if ex != "screendump" and not ex.startswith("query-") and self._clock:
+            self._clock.act()
         self._sock.sendall((json.dumps(obj) + "\n").encode())
         # SKIP ASYNCHRONOUS EVENTS: QEMU interleaves them ({"event":
         # "RESET"} after a guest reboot, SHUTDOWN, POWERDOWN) with the
@@ -558,6 +588,8 @@ class QMPSession:
             {"type": "btn", "data": {"down": True, "button": button}}]}}
         up = {"execute": "input-send-event", "arguments": {"events": [
             {"type": "btn", "data": {"down": False, "button": button}}]}}
+        if self._clock:
+            self._clock.act()
         self._sock.sendall((json.dumps(down) + "\n" + json.dumps(up) + "\n").encode())
         self._recv_json()
         self._recv_json()
@@ -614,7 +646,9 @@ class QMPSession:
         that landed mid-paint (see stable_pixels() for why that matters).
         After `tries` the last dump is returned as-is, so a screen that
         genuinely animates costs at most tries * interval and does not
-        hang. Pass `stable=False` to photograph motion -- a running
+        hang. With a DebugConsole on the guest the compositor is asked
+        too, and one dump usually does (_settled_dump()). Pass
+        `stable=False` to photograph motion -- a running
         demo, a game, the idle watcher measuring the clock -- where a
         settled frame is the wrong question; `settle` is the post-dump
         sleep on that raw path only.
@@ -634,15 +668,7 @@ class QMPSession:
             self._cmd({"execute": "screendump", "arguments": {"filename": ppm_path}})
             time.sleep(settle)
         else:
-            prev = None
-            for _ in range(tries):
-                self._cmd({"execute": "screendump", "arguments": {"filename": ppm_path}})
-                with open(ppm_path, "rb") as f:
-                    cur = f.read()
-                if cur == prev:
-                    break
-                prev = cur
-                time.sleep(interval)
+            self._settled_dump(ppm_path, tries, interval)
         try:
             from PIL import Image
         except ImportError as e:
@@ -659,6 +685,54 @@ class QMPSession:
             except OSError:
                 pass
         return png_path
+
+    def _settled_dump(self, ppm_path, tries, interval):
+        """Screendumps until one is of a settled frame; True when one was,
+        False when `tries * interval` ran out (the last dump stays).
+
+        Settled, by either of two kinds of evidence:
+          * PIXELS: the dump equals one taken at least `interval` before.
+          * THE COMPOSITOR, when a DebugConsole answers `gui fb --json`:
+            a `gui sync` answered since the test last acted and nothing
+            has presented since -- the frame the sync promised -- or no
+            present for `interval`, counted from no earlier than the
+            test's last act; and the same `presents` either side of the
+            dump, so no present tore it. THE TRAP is "no earlier": a quiet
+            screen a click has not reached yet is not settled.
+        The second usually settles on the first dump; the first still
+        settles a screen that presents without changing a pixel."""
+        clk = self._clock
+        ask = clk.query if clk is not None else None
+        deadline = time.monotonic() + tries * interval
+        prev = prev_t = None
+        while True:
+            a = ask() if ask else None
+            if a is not None and (a.get("lease") or a.get("age_ms", -1) < 0 or "presents" not in a):
+                a = None
+            if a is None:
+                ask = None   # no answer, a lease: the pixels decide from here
+            owed = interval
+            if a is not None:
+                n = a["presents"]
+                quiet = (interval if clk.synced_presents == n
+                         else min(a["age_ms"] / 1000.0, time.monotonic() - clk.acted))
+                owed = max(0.0, interval - quiet)
+            t = time.monotonic()
+            self._cmd({"execute": "screendump", "arguments": {"filename": ppm_path}})
+            if a is not None and owed == 0:
+                b = ask()
+                if b and b.get("presents") == n:
+                    return True
+            with open(ppm_path, "rb") as f:
+                cur = f.read()
+            if cur == prev and t - prev_t >= interval - 0.001:
+                return True
+            if cur != prev:
+                prev, prev_t = cur, t
+            if time.monotonic() >= deadline:
+                return False
+            # sleep-ok: the quiet time still owed, measured -- or the old interval
+            time.sleep(min(interval, owed) if owed > 0 else interval)
 
     def stable_pixels(self, png_path, box=None, tries=12, settle=0.15):
         """The screen's pixels, once the frame has STOPPED CHANGING.

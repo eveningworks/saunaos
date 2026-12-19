@@ -895,6 +895,10 @@ struct ugfx_screen {
     int dmg_w[UGFX_DAMAGE_RING], dmg_h[UGFX_DAMAGE_RING];
     // For `gui fb`: how many presents, and how many changed the index.
     uint32_t presents, flips;
+    // sys_monotonic_ns() at the last present that wrote pixels, 0 before
+    // one: how long the display has shown the same frame (`gui fb`'s
+    // age_ms, which a test's settled screenshot trusts instead of two dumps).
+    uint64_t presented_ns;
     uint64_t presented_px;    // pixels the presents copied to the display, all told
     // The back buffer's capacity in pixels: sbrk only grows, so a smaller
     // mode keeps the larger allocation and a larger one extends it.

@@ -127,7 +127,7 @@ def window(dbg):
 def click(dbg, win, x, y):
     c = win["content"]
     dbg.send("gui click %d %d" % (c["x"] + x, c["y"] + y))
-    dbg.settle(0.5)
+    dbg.settle()   # the sync waits for a Disable's devctl work too (uapp_run_then)
 
 
 RAW = {}   # id -> the last `devctl` line read for it, for a failure's detail
@@ -147,6 +147,16 @@ def devices(dbg):
             if m:
                 out[m.group(1)] = (m.group(2).strip(), m.group(3), m.group(4))
     return out
+
+
+def wait_device(dbg, dev_id, ok, timeout=6.0):
+    """devices()'s row for `dev_id` once `ok(row)` holds, or the last one
+    read. Each pass is a `sh devctl`, so the loop paces itself."""
+    deadline = time.time() + timeout
+    row = devices(dbg).get(dev_id, ("", "", ""))
+    while not ok(row) and time.time() < deadline:
+        row = devices(dbg).get(dev_id, ("", "", ""))
+    return row
 
 
 def select_device(dbg, win, dev_id):
@@ -333,8 +343,7 @@ def main():
     lay = wait_layout(dbg, lambda l: l.get("ask", (0, 0, 0, 0))[2] > 0 and "ask.button0" in l)
     ax, ay, aw, ah = lay.get("ask.button0", (0, 0, 0, 0))
     click(dbg, win, ax + aw // 2, ay + ah // 2)
-    time.sleep(1.0)
-    after = devices(dbg).get(nic, ("", "", ""))
+    after = wait_device(dbg, nic, lambda r: r[1] == "-" and r[2] == "disabled")
     check("the dialog's Disable unbinds the card (devctl agrees)",
           after[1] == "-" and after[2] == "disabled", f"{nic}: {after}")
     lay = wait_layout(dbg, lambda l: l.get("selected") == nic)
@@ -342,8 +351,7 @@ def main():
 
     # Enable: no question, and the driver comes back.
     click(dbg, win, bx + bw // 2, by + bh // 2)
-    time.sleep(1.5)
-    back = devices(dbg).get(nic, ("", "", ""))
+    back = wait_device(dbg, nic, lambda r: r[1] == nic_driver and r[2] == "ok")
     check("Enable binds the same driver again, without asking",
           back[1] == nic_driver and back[2] == "ok", f"{nic}: {back} (wanted {nic_driver})")
 
@@ -407,7 +415,7 @@ def filter_and_copy(dbg, win, nic, nic_driver):
     lay = layout(dbg)
     full = lay.get("tree.visible", 0)
     dbg.send("gui key 0x06")          # Ctrl+F
-    dbg.settle(0.5)
+    dbg.settle()
     for ch in nic_driver:
         dbg.send(f"gui key {ch}")
         dbg.settle(0.2)
@@ -466,8 +474,7 @@ def unload_and_load(dbg, win, nic):
     lay = wait_layout(dbg, lambda l: l.get("ask", (0, 0, 0, 0))[2] > 0 and "ask.button0" in l)
     ax, ay, aw, ah = lay.get("ask.button0", (0, 0, 0, 0))
     click(dbg, win, ax + aw // 2, ay + ah // 2)
-    time.sleep(1.5)
-    gone = devices(dbg).get(nic, ("", "", ""))
+    gone = wait_device(dbg, nic, lambda r: r[1] == "-" and r[2] == "no-driver")
     check("Unload asks, then the card has no driver (devctl agrees)",
           gone[1] == "-" and gone[2] == "no-driver", f"{nic}: {gone}")
     lay = reveal(dbg, win, "load", 1)
@@ -477,8 +484,7 @@ def unload_and_load(dbg, win, nic):
                  f"driver mode {lay.get('pane.driver')} load {lay.get('load')}"):
         return
     click(dbg, win, lx + lw // 2, ly + lh // 2)
-    time.sleep(1.5)
-    back = devices(dbg).get(nic, ("", "", ""))
+    back = wait_device(dbg, nic, lambda r: r[1] == driver and r[2] == "ok")
     check("Load driver binds the card again (devctl agrees)",
           back[1] == driver and back[2] == "ok", f"{nic}: {back} (wanted {driver})")
 
@@ -518,7 +524,7 @@ def overlay_hover(dbg, qmp, win, lay, tmp):
     check("a desktop menu over the tree takes the pointer: no row lights under it",
           not seen["rows"], f"rows {seen['rows'][:4]} changed beside the menu")
     dbg.send("gui key 0x1b")
-    dbg.settle(0.5)
+    dbg.settle()
 
 
 def finish():

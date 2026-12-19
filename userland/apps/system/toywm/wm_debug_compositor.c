@@ -186,8 +186,16 @@ int run_compositor(struct dbg_out *o, char *p) {
 void cmd_fb(struct dbg_out *o, int json) {
     const struct ugfx_screen *s = &g_wm_screen;
     if (json) {
-        dbg_out_printf(o, "{\"buffers\":%d,\"back\":%d,\"presents\":%u,\"flips\":%u,\"lease\":%d}\r\n",
-                     s->buffers, s->back_index, s->presents, s->flips, wm_scanout_lessee());
+        // age_ms: since the last present, -1 before one. ANSWERED BETWEEN
+        // FRAMES -- this loop both presents and serves the console -- so
+        // two asks with the same `presents` bracket a moment the display
+        // held one whole frame (QMPSession.screenshot()'s quiet path).
+        // A lessee's own presents are not counted: `lease` says so.
+        long long age = s->presented_ns
+            ? (long long)((sys_monotonic_ns() - s->presented_ns) / 1000000ull) : -1;
+        dbg_out_printf(o, "{\"buffers\":%d,\"back\":%d,\"presents\":%u,\"flips\":%u,"
+                          "\"lease\":%d,\"age_ms\":%lld}\r\n",
+                     s->buffers, s->back_index, s->presents, s->flips, wm_scanout_lessee(), age);
         return;
     }
     dbg_out_printf(o, "fb: %d scanout%s, back=%d, presents=%u flips=%u lease=%d\r\n",

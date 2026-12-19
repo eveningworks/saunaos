@@ -531,8 +531,11 @@ void cmd_state(struct dbg_out *o, int json) {
         }
         dbg_out_printf(o, "],\"anim_last_pieces\":%d,\"anim_last_seq\":%u,",
                        wm_anim_last_pieces(), wm_anim_last_seq());
-        // `gui sync`'s last serial and the last one complete.
-        dbg_out_printf(o, "\"sync\":{\"serial\":%u,\"done\":%u},", g_sync_serial, g_sync_done);
+        // `gui sync`'s last serial and the last one complete, and the
+        // present count beside them: the frame a sync promised is still
+        // the one shown while `gui fb`'s presents has not moved on.
+        dbg_out_printf(o, "\"sync\":{\"serial\":%u,\"done\":%u,\"presents\":%u},",
+                       g_sync_serial, g_sync_done, g_wm_screen.presents);
         // Where each ghost is this frame, so a test can watch one move
         // instead of racing a screenshot against 150 ms.
         dbg_out_printf(o, "\"anim_rects\":[");
