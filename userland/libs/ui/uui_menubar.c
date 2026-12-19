@@ -99,6 +99,9 @@ static int sep_height(void) { return 2 * air() + 1; }
 static int strip_btn_w(void) { return unit() * 5; }
 static int strip_height(void) { return row_height() + air(); }
 
+// A row button: square, a little inside the row's pill.
+static int row_btn_side(void) { return row_height() - air(); }
+
 static int is_sep(const struct uui_menu_item *it) { return it->label == 0; }
 static int is_header(const struct uui_menu_item *it) {
     return it->label && (it->style & UUI_MIS_HEADER);
@@ -151,7 +154,7 @@ static int title_w(const struct uui_menu_item *it) {
 // classic symptom of two copies of this arithmetic.
 static void level_size(const struct uui_menu_item *items, int count,
                         int *out_w, int *out_h) {
-    int widest = 0, widest_accel = 0;
+    int widest = 0, widest_accel = 0, buttons = 0;
     int ns = strip_count(items, count);
     // The 1px border and the card's air, top and bottom.
     int h = 2 + 2 * air() + (ns ? strip_height() : 0);
@@ -167,6 +170,7 @@ static void level_size(const struct uui_menu_item *items, int count,
             ugfx_set_font(was);
         }
         if (lw > widest) widest = lw;
+        if (it->btn_icon) buttons = 1;
         if (it->accel) {                     // a submenu's too: its current value, before the arrow
             int aw = ugfx_text_width(it->accel);
             if (aw > widest_accel) widest_accel = aw;
@@ -177,6 +181,7 @@ static void level_size(const struct uui_menu_item *items, int count,
     // submenu, so labels line up between sibling menus.
     int w = 2 + 2 * air() + 2 * row_pad() + gutter() + widest + arrow_col();
     if (widest_accel) w += accel_gap() + widest_accel;
+    if (buttons) w += row_btn_side() + unit();   // a label never runs under it
     int sw = 2 + 2 * air() + ns * strip_btn_w() + (ns > 0 ? (ns - 1) * air() : 0);
     if (w < sw) w = sw;
     if (w < unit() * 16) w = unit() * 16; // Windows' and Plasma's floor: a card, not a tag
@@ -263,6 +268,27 @@ static void strip_rect(int i, int *x, int *y, int *w, int *h) {
     *y = 1 + air() + (strip_height() - row_height()) / 2;
     *w = strip_btn_w();
     *h = row_height();
+}
+
+// Row `index`'s button relative to the popup's top-left; 0 when it has
+// none or is scrolled out. ONE rect for drawing, hover and the click.
+static int row_btn_rect(const struct uui_menu_level *lv, int index, int *x, int *y, int *w, int *h) {
+    if (index < 0 || index >= lv->count || !lv->items[index].btn_icon ||
+        index < strip_count(lv->items, lv->count))
+        return 0;
+    int off = row_offset(lv, index);
+    if (off < 0) return 0;
+    int side = row_btn_side();
+    *x = lv->w - 1 - air() - air() / 2 - side;
+    *y = off + (row_height() - side) / 2;
+    *w = *h = side;
+    return 1;
+}
+
+// Is (dx, dy), relative to the level, on its hot row's button?
+static int on_row_btn(const struct uui_menu_level *lv, int dx, int dy) {
+    int x, y, w, h;
+    return row_btn_rect(lv, lv->hot, &x, &y, &w, &h) && uui_hit(x, y, w, h, dx, dy);
 }
 
 // Which SELECTABLE item a point falls on, or -1. Separators and the gaps
@@ -628,6 +654,25 @@ int uui_menubar_item_rect(const struct uui_menubar *m, int level, int index,
     return 1;
 }
 
+int uui_menubar_row_button_rect(const struct uui_menubar *m, int level, int index,
+                                int *x, int *y, int *w, int *h) {
+    if (level < 0 || level >= m->depth) return 0;
+    const struct uui_menu_level *lv = &m->level[level];
+    int bx, by, bw, bh;
+    if (!row_btn_rect(lv, index, &bx, &by, &bw, &bh)) return 0;
+    if (x) *x = lv->x + bx;
+    if (y) *y = lv->y + by;
+    if (w) *w = bw;
+    if (h) *h = bh;
+    return 1;
+}
+
+int uui_menubar_button_hot(const struct uui_menubar *m, int level) {
+    if (level < 0 || level >= m->depth) return 0;
+    const struct uui_menu_level *lv = &m->level[level];
+    return on_row_btn(lv, m->px - lv->x, m->py - lv->y);
+}
+
 static int title_at(const struct uui_menubar *m, int cx, int cy) {
     for (int i = 0; i < m->count; i++) {
         int x, y, w, h;
@@ -751,6 +796,31 @@ static void draw_strip_tip(struct ugfx_surface *s, const struct uui_menubar *m,
                                      m_accel_fg(m), bg);
 }
 
+// The hot row's button, and its name under it while the pointer is on
+// it (above, when the card ends first) -- drawn last, over the rows.
+static void draw_row_btn(struct ugfx_surface *s, const struct uui_menubar *m,
+                         const struct uui_menu_level *lv, int lx, int ly) {
+    int bx, by, bw, bh;
+    if (lv->hot < 0 || !row_btn_rect(lv, lv->hot, &bx, &by, &bw, &bh)) return;
+    const struct uui_menu_item *it = &lv->items[lv->hot];
+    if (!enabled(m, it)) return;
+    int hot = on_row_btn(lv, m->px - lv->x, m->py - lv->y);
+    bx += lx; by += ly;
+    if (hot) uui_fill_round_rect(s, bx, by, bw, bh, pill_r(), ugfx_blend(m_hot_bg(m), m_fg(m), 28));
+    struct uui_menu_item ico = { .icon = it->btn_icon };
+    draw_item_icon(s, m, &ico, bx + (bw - icon_px()) / 2, by + (bh - icon_px()) / 2, 0);
+    if (!hot || !it->btn_tip) return;
+    int tw = ugfx_text_width(it->btn_tip);
+    int w = tw + 2 * unit(), h = ugfx_char_h() + 2 * air();
+    int x = bx + bw - w, y = by + bh + air();
+    if (y + h > ly + lv->h - 2) y = by - air() - h;
+    if (x < lx + 2) x = lx + 2;
+    uui_fill_round_rect(s, x, y, w, h, pill_r(), UTHEME_OUTLINE);
+    uui_fill_round_rect(s, x + 1, y + 1, w - 2, h - 2, pill_r() - 1, UTHEME_WHITE);
+    ugfx_draw_string_clipped(s, x + unit(), y + (h - ugfx_char_h()) / 2, tw, it->btn_tip, m_fg(m),
+                             UTHEME_WHITE);
+}
+
 // One level, with its origin moved by (-ox, -oy): 0,0 when it is drawn
 // into the window it hit-tests in, the level's own x/y when it is drawn
 // into its popup surface, whose top-left IS the level's.
@@ -837,6 +907,7 @@ static void draw_level_at(struct ugfx_surface *s, const struct uui_menubar *m,
         int label_x = gx + gutter();
         int right = px + pw - row_pad() - arrow_col();
         int avail = right - label_x;
+        if (it->btn_icon) avail -= row_btn_side() + unit();
 
         if (is_sub(it)) {
             draw_chevron(s, right + arrow_col() / 2, y + h / 2, fg);
@@ -857,6 +928,7 @@ static void draw_level_at(struct ugfx_surface *s, const struct uui_menubar *m,
     }
 
     if (lv->hot >= 0 && lv->hot < ns) draw_strip_tip(s, m, lv, lx, ly);
+    draw_row_btn(s, m, lv, lx, ly);
 }
 
 static void draw_level(struct ugfx_surface *s, const struct uui_menubar *m,
@@ -915,6 +987,8 @@ int uui_menubar_press(struct uui_menubar *m, int cx, int cy) {
 
 int uui_menubar_motion(struct uui_menubar *m, int cx, int cy) {
     int changed = 0;
+    int was_btn[UUI_MENU_MAX_DEPTH];
+    for (int l = 0; l < m->depth; l++) was_btn[l] = uui_menubar_button_hot(m, l);
     m->px = cx;
     m->py = cy;
 
@@ -936,6 +1010,7 @@ int uui_menubar_motion(struct uui_menubar *m, int cx, int cy) {
 
         int idx = row_at(lv, cx - lv->x, cy - lv->y);
         if (idx != lv->hot) { lv->hot = idx; changed = 1; }
+        if (uui_menubar_button_hot(m, l) != was_btn[l]) changed = 1;   // onto or off its button
 
         int want = l + 1;
         if (idx >= 0 && is_sub(&lv->items[idx]) && enabled(m, &lv->items[idx])) {
@@ -989,7 +1064,9 @@ int uui_menubar_release(struct uui_menubar *m, int cx, int cy) {
         const struct uui_menu_item *it = &lv->items[idx];
         if (!enabled(m, it) || is_sub(it)) return -1;
 
-        int code = it->code;
+        int bx, by, bw, bh;
+        int code = row_btn_rect(lv, idx, &bx, &by, &bw, &bh) &&
+                   uui_hit(bx, by, bw, bh, cx - lv->x, cy - lv->y) ? it->btn_code : it->code;
         uui_menubar_close(m);
         return code;
     }

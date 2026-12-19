@@ -8,7 +8,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-struct list { struct urecent_item *items; int n; };
+// The history, newest first, and the pins, in pin order.
+struct list { struct urecent_item *items, *pins; int n, npins; };
 // The list the frame reads, and the one the worker fills: the worker
 // owns g_next from submit to take, and only the take swaps them.
 static struct list g_have, g_next;
@@ -28,7 +29,9 @@ static int g_force, g_read_force, g_discard;
 
 static void list_free(struct list *l) {
     urecent_list_free(l->items, l->n);
+    urecent_list_free(l->pins, l->npins);
     free(l->items);
+    free(l->pins);
     *l = (struct list){ 0 };
 }
 
@@ -44,6 +47,8 @@ static void read_run(struct uworker_job *j) {
     if (!g_changed) return;
     g_next.items = malloc(sizeof *g_next.items * URECENT_MAX);
     g_next.n = g_next.items ? urecent_list(g_next.items, URECENT_MAX) : 0;
+    g_next.pins = malloc(sizeof *g_next.pins * URECENT_MAX);
+    g_next.npins = g_next.pins ? urecent_pinned_of(0, g_next.pins, URECENT_MAX) : 0;
 }
 
 void wm_recent_poll(void) {
@@ -76,6 +81,13 @@ int wm_recent_of(const char *app, const char **paths, int cap) {
     return n;
 }
 
+int wm_recent_pinned_of(const char *app, const char **paths, int cap) {
+    int n = 0;
+    for (int i = 0; i < g_have.npins && n < cap; i++)
+        if (!k_strcmp(g_have.pins[i].app, app)) paths[n++] = g_have.pins[i].path;
+    return n;
+}
+
 // One-off jobs: their argument is theirs to free, so no frame half is owed.
 static void forget_run(void *ctx) {
     urecent_forget(ctx);
@@ -98,13 +110,49 @@ void wm_recent_forget(const char *path) {
     if (copy && !uworker_call(forget_run, 0, copy)) free(copy);
 }
 
-struct add { char *path; char app[URECENT_APP]; };
+struct add { char *path; char app[URECENT_APP]; int pin; };
 
 static void add_run(void *ctx) {
     struct add *a = ctx;
     urecent_add(a->path, a->app);
     free(a->path);
     free(a);
+}
+
+static void pin_run(void *ctx) {
+    struct add *a = ctx;
+    urecent_pin(a->path, a->app, a->pin > 0);
+    free(a->path);
+    free(a);
+}
+
+void wm_recent_pin(const char *path, const char *app, int on) {
+    struct add *a = calloc(1, sizeof *a);
+    if (!a || !(a->path = strdup(path))) { free(a); return; }
+    k_strlcpy(a->app, app, sizeof a->app);
+    a->pin = on ? 1 : -1;
+    if (uworker_busy(&g_read)) g_discard = 1;   // its answer is from before the pin
+    // Here at once, so the list reopened this frame shows it.
+    int at = -1;
+    for (int i = 0; i < g_have.npins && at < 0; i++)
+        if (!k_strcmp(g_have.pins[i].path, path) && !k_strcmp(g_have.pins[i].app, a->app)) at = i;
+    if (!on && at >= 0) {
+        free(g_have.pins[at].path);
+        memmove(&g_have.pins[at], &g_have.pins[at + 1], sizeof *g_have.pins * (size_t)(g_have.npins - at - 1));
+        g_have.npins--;
+    } else if (on && at < 0) {
+        struct urecent_item *grown = realloc(g_have.pins, sizeof *grown * (size_t)(g_have.npins + 1));
+        char *copy = strdup(path);
+        if (grown) g_have.pins = grown;
+        if (grown && copy) {
+            g_have.pins[g_have.npins] = (struct urecent_item){ .path = copy, .pinned = 1 };
+            k_strlcpy(g_have.pins[g_have.npins].app, a->app, URECENT_APP);
+            g_have.npins++;
+        } else {
+            free(copy);
+        }
+    }
+    if (!uworker_call(pin_run, 0, a)) { free(a->path); free(a); }
 }
 
 void wm_recent_add(const char *path, const char *app) {

@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 13 | 5 |
 | [Storage](#storage) | 95 | 87 |
-| [The GUI](#the-gui) | 264 | 419 |
+| [The GUI](#the-gui) | 263 | 420 |
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 56 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 49 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **696** | **1150** |
+| **Total** | **695** | **1151** |
 <!-- END at-a-glance -->
 
 
@@ -597,15 +597,14 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 **Needs:** nothing. Collected 2026-12-15 against Windows 11 and KDE; not yet picked. Lock in Start, virtual desktops and Night light are already listed (Users and privilege; Desktop visual polish).
 
-**Status (2026-12-17; `tray:`, `start:`, `taskbar:`, `clipboard:`):** last shipped: clipboard history -- Super+V opens the emoji panel on a Clipboard tab, clipboardd keeps the last 25 copies and the pinned ones, a pick is pasted through the app's own paste key (`WIN_EV_PASTE`); before it the grouped button's jump list (e09b540bd). Next: not picked -- the items below.
+**Status (2026-12-19; `tray:`, `start:`, `taskbar:`, `clipboard:`):** last shipped: pinned files in a jump list -- a Pinned section, a pin button on the hovered row (a new menu row button), Pin/Unpin in a file's right-click, Delete; pins a flag in urecent's file; before it clipboard history (cc3aa7063). Next: not picked -- the items below.
 
-- [ ] Pin a file to its app's jump list, and remove one with Delete -- Windows' Pinned section
 - [ ] Auto-hide the taskbar, and a taskbar on the top or a side edge -- KDE's panels go on any edge; Windows 11 kept auto-hide only
 - [ ] Desktop widgets: a clock, a note, a system monitor on the wallpaper -- KDE's plasmoids; Windows 11's Widgets board is the other shape
 - [ ] Apps survive a desktop restart: the next compositor adopts the windows -- KWin with Qt 6 (picked for later, 2026-12-15)
 - [ ] Taskbar, Start and tray as their own process, restartable alone -- plasmashell (picked for later, 2026-12-15)
 
-*12 done -- [roadmap-done.md](roadmap-done.md#taskbar-and-desktop-shell)*
+*13 done -- [roadmap-done.md](roadmap-done.md#taskbar-and-desktop-shell)*
 
 ### Accessibility
 

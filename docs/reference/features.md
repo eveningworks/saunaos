@@ -355,9 +355,11 @@ of its app (a single-instance app comes forward instead). **A right-click
 on a button opens its app's jump list**, KDE's task-manager shape: the
 app's Tasks (Notepad, Terminal and the Web Browser's New window, System
 Settings' Display, Sound and Network, the File Manager's Recent and
-Recycle Bin), the five files it opened last under Recent Files -- a
-file's own right-click offers Open, Open file location and Remove from
-this list -- then Pin, the window's controls under More, and Close; a pin
+Recycle Bin), the files pinned to the list under Pinned, the five files
+it opened last under Recent Files -- a file row's pin button (shown on
+hover) pins or unpins it, Delete removes or unpins the highlighted one,
+and a file's own right-click offers Open, Open file location, Pin to (or
+Unpin from) this list and Remove from this list -- then Pin, the window's controls under More, and Close; a pin
 with no window lists the app in place of More, and a grouped button's
 ends in Close all N windows, its windows staying the left click's list. A file dragged
 onto a button and held there for a moment brings that window forward

@@ -10,8 +10,13 @@
 // -- ends in "Close all N windows" instead, and its windows stay the left
 // click's list, as on Windows' combined button (picked 2026-12-16).
 //
-// A recent file's own right-click opens Open / Open file location /
-// Remove from this list in place of the list, as Windows' jump list does.
+// PINNED FILES head the files under their own caption, all of them, in
+// the order they were pinned; a pinned file is not listed again under
+// Recent (Windows' Pinned section; base/urecent.h keeps the pin). A file
+// row's button pins or unpins it and Delete removes or unpins it, both
+// reopening the list in place. A file's own right-click opens Open /
+// Open file location / Pin to (Unpin from) this list / Remove from this
+// list in place of the list, as Windows' jump list does.
 
 struct gui_app;
 

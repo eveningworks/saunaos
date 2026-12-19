@@ -1534,6 +1534,18 @@ def icon_tb_pin():
     return im
 
 
+def icon_tb_unpin():
+    # The pushpin struck through: "Unpin from this list" (a jump list's
+    # pinned row), Explorer's unpin glyph.
+    im, d = _tb()
+    d.polygon([(36, 6), (58, 28), (50, 32), (40, 42), (40, 50), (14, 24), (22, 24), (32, 14)],
+              fill=TB_INK)
+    d.line([24, 40, 8, 56], fill=TB_INK, width=6)
+    d.line([6, 6, 58, 58], fill=(0, 0, 0, 0), width=12)
+    d.line([8, 8, 56, 56], fill=TB_INK, width=5)
+    return im
+
+
 def icon_tb_power():
     # The IEC power symbol: a ring open at the top, a bar through the gap.
     im, d = _tb()
@@ -1867,6 +1879,7 @@ ICONS = {
     "tb-close": icon_tb_close,
     "tb-close-all": icon_tb_close_all,
     "tb-pin": icon_tb_pin,
+    "tb-unpin": icon_tb_unpin,
     "tb-power": icon_tb_power,
     "tb-lock": icon_tb_lock,
     "tb-star": icon_tb_star,

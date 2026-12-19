@@ -64,6 +64,16 @@ struct context_menu_item {
     // closing it -- a jump list's file opens its own small menu there, as
     // Windows' does. (x, y) is the pointer. NULL: the click dismisses.
     void (*on_secondary)(void *ctx, int x, int y);
+    // A ROW BUTTON (ui/uui_menubar.h's btn_icon): `button_icon` at the
+    // row's right end while it is hot, named `button_tip`; a click on it
+    // runs on_button instead of on_select. The jump list's pin.
+    const char *button_icon;
+    const char *button_tip;
+    void (*on_button)(void *ctx);
+    // DELETE on this row while it is highlighted runs this, and the menu
+    // stays up (the callback may reopen it with its rows changed). NULL:
+    // Delete does nothing here.
+    void (*on_delete)(void *ctx);
 };
 
 // Whether a context menu is currently open -- read by wm_render.c (draw
@@ -113,6 +123,8 @@ int context_menu_handle_click(int mx, int my);
 // A right-click while the menu is up: runs the row's on_secondary and
 // returns 1, or 0 -- not on such a row, and the caller dismisses as usual.
 int context_menu_secondary(int mx, int my);
+// Row `index`'s button at `level`, for `gui ctxmenu`: 1 when it has one.
+int context_menu_row_button(int level, int index, int *x, int *y, int *w, int *h);
 // Whether row `index` at `level` is a section caption -- for `gui ctxmenu`.
 int context_menu_row_header(int level, int index);
 // The overlay's key op: arrows, Enter, Esc and letters, as uui_menubar_key().

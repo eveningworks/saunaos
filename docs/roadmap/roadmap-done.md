@@ -701,6 +701,7 @@ them by title.
 - [x] Jump lists: a taskbar button's menu lists the app's recent files and its own actions -- Windows' Jump Lists, KDE's Recent Files
 - [x] A grouped button's jump list: its Tasks and Recent Files beside the list of its windows -- Windows' combined button
 - [x] Clipboard history: Super+V lists recent copies to paste from -- Windows' Win+V, KDE's Klipper
+- [x] Pin a file to its app's jump list, and remove one with Delete -- Windows' Pinned section
 
 ### Accessibility
 

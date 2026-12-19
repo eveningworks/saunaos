@@ -13,6 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <errno.h>
 
 #include "uitest_app.h"
 #include "ui/uapp.h"
@@ -81,6 +82,91 @@ static void seed(const char *const *lines, int n) {
 }
 
 static void touch(const char *path) { uitest_file(path, "x\n"); }
+
+// --- pins (a jump list's Pinned section) ---------------------------------------
+
+static int has(const struct urecent_item *it, int n, const char *path) {
+    for (int i = 0; i < n; i++)
+        if (!strcmp(it[i].path, path)) return 1;
+    return 0;
+}
+
+// How many of `app`'s files are pinned / in its history, and whether `path` is.
+static int pinned_n(const char *app, const char *path, int *found) {
+    struct urecent_item it[8];
+    int n = urecent_pinned_of(app, it, 8);
+    if (found) *found = has(it, n, path);
+    urecent_list_free(it, n);
+    return n;
+}
+static int history_has(const char *app, const char *path) {
+    struct urecent_item it[URECENT_MAX];
+    int n = urecent_list_of(app, it, URECENT_MAX), f = has(it, n, path);
+    urecent_list_free(it, n);
+    return f;
+}
+
+// What a broken version would still pass: a pin dropped by Clear list, by
+// a hundred newer files or by another app opening the file; a pin-only
+// line shown as history; an unpinned line left behind with no history.
+static void pins(void) {
+    const char *a = "/home/user/Documents/pin-a.txt", *b = "/home/user/Documents/pin-b.txt";
+    touch(a);
+    touch(b);
+    urecent_add(a, APP);
+    utest_check(urecent_pin(a, APP, 1) == 0 && urecent_pin(b, APP, 1) == 0,
+                "a file in the app's history pins, and so does one it never opened");
+    struct urecent_item it[8];
+    int n = urecent_pinned_of(APP, it, 8);
+    utest_check(n == 2 && !strcmp(it[0].path, a) && !strcmp(it[1].path, b), "pinned files list in pin order");
+    urecent_list_free(it, n);
+    utest_check(history_has(APP, a) && !history_has(APP, b), "a pin with no history is not listed as recent");
+    char text[16384];
+    uitest_read_file(urecent_file(), text, sizeof text);
+    utest_check(strstr(text, "\n0p") || !strncmp(text, "0p", 2), "...and is written as `0p<when>`");
+
+    urecent_forget_app(APP);
+    int fa = 0, fb = 0;
+    pinned_n(APP, a, &fa);
+    pinned_n(APP, b, &fb);
+    utest_check(fa && fb && !history_has(APP, a), "Clear list takes the history and keeps the pins");
+
+    char other[64];
+    for (int i = 0; i < URECENT_MAX + 20; i++) {
+        snprintf(other, sizeof other, "/home/user/Pictures/f%d.png", i);
+        urecent_add(other, "Image Viewer");
+    }
+    utest_check(pinned_n(APP, a, &fa) == 2 && fa, "a hundred newer files do not age a pin out");
+
+    urecent_add(a, "Image Viewer");
+    pinned_n(APP, a, &fa);
+    utest_check(fa && history_has("Image Viewer", a) && !history_has(APP, a),
+                "another app opening a pinned file takes its history; the pin stays");
+    urecent_add(a, APP);
+    pinned_n(APP, a, &fa);
+    utest_check(fa && history_has(APP, a) && !history_has("Image Viewer", a),
+                "opened again in its own app it is recent there and still pinned");
+    urecent_forget(a);
+    pinned_n(APP, a, &fa);
+    utest_check(fa && !history_has(APP, a), "Remove from this list keeps the pin");
+
+    utest_check(urecent_pin(b, APP, 0) == 0, "unpinning succeeds");
+    uitest_read_file(urecent_file(), text, sizeof text);
+    utest_check(!strstr(text, b), "an unpinned file with no history leaves the file");
+    utest_check(urecent_pin(b, APP, 0) == -ENOENT, "unpinning what is not pinned says so");
+
+    // A pinned file deleted since: unpinned at the next add, since its row
+    // is never shown -- unless its folder is gone too (an unplugged disk).
+    const char *c = "/home/user/Documents/pin-c.txt", *away = "/media/stick/pin-d.txt";
+    touch(c);
+    urecent_pin(c, APP, 1);
+    urecent_pin(away, APP, 1);
+    unlink(c);
+    urecent_add(a, APP);
+    uitest_read_file(urecent_file(), text, sizeof text);
+    utest_check(!strstr(text, c), "a pinned file deleted from its folder is dropped at the next add");
+    utest_check(strstr(text, away) != NULL, "...one whose folder is gone too keeps its pin");
+}
 
 // --- the menu ------------------------------------------------------------------
 
@@ -228,6 +314,7 @@ int main(void) {
     utest_check(lv && lv->count == 4 && !strcmp(lv->items[0].label, "todo.txt"),
                 "recorded again, the list shows them; set_max() caps the rows");
 
+    pins();
     uitest_app_key(0x1B, 0);
     uitest_app_key(0x1B, 0);
     uitest_app_close();

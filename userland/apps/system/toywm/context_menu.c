@@ -34,6 +34,9 @@ static const struct context_menu_item **g_src;
 static int g_items_cap, g_subs_cap, g_src_cap;
 static int g_ncodes, g_subn;
 
+// A row button's code is its row's plus this, so one g_src serves both.
+#define BUTTON_CODE 0x10000
+
 static int add_code(const struct context_menu_item *it) {
     if (g_ncodes >= g_src_cap) return -1;
     g_src[g_ncodes] = it;
@@ -58,6 +61,11 @@ static void translate_row(const struct context_menu_item *s, struct uui_menu_ite
     d->icon = s->icon;
     d->tint = s->tint;
     d->style = (s->strip ? UUI_MIS_STRIP : 0) | (s->header ? UUI_MIS_HEADER : 0);
+    if (s->button_icon && s->on_button && d->code >= 0) {
+        d->btn_icon = s->button_icon;
+        d->btn_tip = s->button_tip;
+        d->btn_code = d->code + BUTTON_CODE;
+    }
     if (!s->sub || s->sub_count <= 0 || depth <= 0 || g_subn >= g_subs_cap) return;
     int k = s->sub_count;
     if (g_subn + k > g_subs_cap) k = g_subs_cap - g_subn;
@@ -81,6 +89,15 @@ static int build(const struct context_menu_item *src, int count) {
     int n = count > g_items_cap ? g_items_cap : count;
     for (int i = 0; i < n; i++) translate_row(&src[i], &g_items[i], 2);
     return n;
+}
+
+// Runs what a commit of `code` asked for: a row, or its button.
+static void run_code(int code) {
+    int button = code >= BUTTON_CODE;
+    if (button) code -= BUTTON_CODE;
+    if (code < 0 || code >= g_ncodes || !g_src[code]) return;
+    void (*fn)(void *) = button ? g_src[code]->on_button : g_src[code]->on_select;
+    if (fn) fn(g_src[code]->ctx);
 }
 
 // The widget asks per item rather than reading a flag off the tree, so
@@ -221,6 +238,9 @@ int context_menu_row_disabled(int level, int index) {
     if (index < 0 || index >= lv->count || !lv->items[index].label) return 0;
     return (item_flags(lv->items[index].code) & UUI_MI_DISABLED) != 0;
 }
+int context_menu_row_button(int level, int index, int *x, int *y, int *w, int *h) {
+    return context_menu_open && uui_menubar_row_button_rect(&g_menu, level, index, x, y, w, h);
+}
 int context_menu_row_header(int level, int index) {
     if (!context_menu_open || level >= uui_menubar_depth(&g_menu)) return 0;
     const struct uui_menu_level *lv = &g_menu.level[level];
@@ -281,7 +301,9 @@ int context_menu_hover_at(int mx, int my) {
 
     // The token: any two rows must differ, the same row must repeat.
     for (int l = uui_menubar_depth(&g_menu) - 1; l >= 0; l--)
-        if (g_menu.level[l].hot >= 0) return (l + 1) * 1000 + g_menu.level[l].hot + 1;
+        if (g_menu.level[l].hot >= 0)
+            return (l + 1) * 100000 + (uui_menubar_button_hot(&g_menu, l) ? 50000 : 0) +
+                   g_menu.level[l].hot + 1;
     return 0;
 }
 
@@ -295,8 +317,7 @@ int context_menu_handle_click(int mx, int my) {
     context_menu_damage();
     uui_menubar_press(&g_menu, mx, my);
     int code = uui_menubar_release(&g_menu, mx, my);
-    if (code >= 0 && code < g_ncodes && g_src[code] && g_src[code]->on_select)
-        g_src[code]->on_select(g_src[code]->ctx);
+    run_code(code);   // may reopen the menu (a jump list's pin)
 
     // Unlike start_menu.c's brief post-click flash, this closes as soon
     // as the widget does -- a right-click menu is a short-lived popup by
@@ -350,10 +371,19 @@ int context_menu_key(int key, uint8_t mods) {
     (void)mods;
     if (!context_menu_open) return 0;
     context_menu_damage();
+    // Delete on a highlighted row that takes it: the row's, and the menu
+    // stays up for the callback to reopen as it likes.
+    int d = uui_menubar_depth(&g_menu) - 1;
+    if (key == KEY_DELETE && d >= 0) {
+        const struct uui_menu_level *lv = &g_menu.level[d];
+        int c = lv->hot >= 0 && lv->hot < lv->count && lv->items[lv->hot].label ? lv->items[lv->hot].code : -1;
+        if (c >= 0 && c < g_ncodes && g_src[c] && g_src[c]->on_delete) g_src[c]->on_delete(g_src[c]->ctx);
+        WM_REDRAW();
+        return 1;
+    }
     int code;
     uui_menubar_key(&g_menu, key, &code);
-    if (code >= 0 && code < g_ncodes && g_src[code] && g_src[code]->on_select)
-        g_src[code]->on_select(g_src[code]->ctx);
+    run_code(code);
     context_menu_open = uui_menubar_is_open(&g_menu);
     if (!context_menu_open) wm_overlay_set_parent(0);
     context_menu_damage();

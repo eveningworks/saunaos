@@ -24,6 +24,15 @@ More, and Close. This seeds the recent list and drives it:
      menu, with no jump list rows.
   9. A listed file deleted since leaves the list once the pointer has
      reached a button (wm_recent_refresh()).
+ 11. A file row has a button at its right end, drawn while the row is
+     hovered (ink in the button's box, none in the resting row's).
+ 12. Its button pins the file: the list stays up with it under "Pinned",
+     above "Recent Files" and not repeated there; its line in the recent
+     file is `<when>p<pinned>` (base/urecent.h).
+ 13. A pinned file's right-click: Open / Open file location / Unpin.
+ 14. Delete on a highlighted recent file removes it; the list stays up.
+ 15. A pinned row's button unpins it, back under Recent.
+ 16. "Pin to this list" from the right-click pins; Delete then unpins.
  10. A collapsed button (`desktop.taskbar.combine` always): its
      right-click is the same Tasks and files, Pin, then "Close all N
      windows", no window rows, and that row closes them; the control,
@@ -46,6 +55,11 @@ POSITIVE CONTROLS, run when this was written:
     the row's right-click then lands on what is under the menu), the
     rest stay green.
 
+  * (2026-12-19, pins) the row button never drawn (draw_row_btn()
+    returning at once) -> check 11's ink goes red; a pin that does not
+    reopen the list (pin_file_here() without reopen()) -> 12 goes red;
+    Delete ignored by context_menu_key() -> 14 and the last check red.
+
 CAVEAT
 ------
 Injected input enters below the PS/2 driver (tools/lib/gui_debug.py), so a
@@ -54,14 +68,18 @@ clean run says nothing about the real mouse path.
 
 RUNNER = {
     "name": "jumplist",
-    "covers": "a taskbar button's jump list: Tasks, Recent Files, Remove, More, a pin's",
+    "covers": "a taskbar button's jump list: Tasks, Recent Files, Remove, pinned files, More, a pin's",
 }
 
 
 import argparse
 import os
+import re
 import sys
+import tempfile
 import time
+
+from PIL import Image
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../lib"))
 import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
@@ -129,7 +147,7 @@ def seed(dbg):
     return dbg.write_lines(RECENT, lines)
 
 
-def run(dbg, res):
+def run(dbg, res, qmp):
     res.check("the recent list was seeded", seed(dbg), RECENT)
     dbg.spawn(f"/bin/wm/apps/notepad {DOCS}/note1.txt", title=None)
     b = poll(lambda: button_for(dbg, lambda b: "note1" in b.get("title", "")), timeout=15)
@@ -184,7 +202,8 @@ def run(dbg, res):
         dbg.rclick(r["cx"], r["cy"])
         fm = dbg.ctxmenu()
         res.check("5. a file's right-click: its own menu",
-                  labels(fm) == ["Open", "Open file location", "-", "Remove from this list"], labels(fm))
+                  labels(fm) == ["Open", "Open file location", "-", "Pin to this list", "Remove from this list"],
+                  labels(fm))
         rm = row(fm, "Remove from this list")
         if have(res, "...Remove takes it off the list, and the next moves up", rm, fm):
             dbg.click(rm["cx"], rm["cy"])
@@ -232,6 +251,8 @@ def run(dbg, res):
         res.check("9. a deleted file leaves the list", row(m, "note7.txt") is None and
                   row(m, "Recent Files") is not None, labels(m))
 
+    if b:
+        run_pins(dbg, res, qmp, b)
     dbg.key("0x1b")
     t = [w for w in dbg.windows() if "note1.txt" in w["title"]]
     if t:
@@ -243,6 +264,133 @@ def run(dbg, res):
                   got)
     dbg.key("0x1b")
     run_group(dbg, res)
+
+
+KEY_DELETE, KEY_ARROW_DOWN, KEY_HOME = "0xf788", "0xf781", "0xf786"   # keyboard.h
+
+
+def section(m, caption):
+    """The file rows under `caption` ("Pinned", "Recent Files"), in order."""
+    got = labels(m)
+    if caption not in got:
+        return []
+    out = []
+    for r in m["rows"][got.index(caption) + 1:]:
+        if r.get("header") or r["label"] == "-":
+            break
+        out.append(r["label"])
+    return out
+
+
+def recent_text(dbg):
+    return dbg.send(f"sh cat {RECENT}") or ""
+
+
+def pinned_line(text, name):
+    """The recent file's line for Notepad's `name`, and whether it is pinned."""
+    for ln in text.splitlines():
+        if ln.endswith("/" + name) and "Notepad\t" in ln:
+            return ln, bool(re.match(r"^\d+p\d+ ", ln))
+    return None, False
+
+
+def press_on(dbg, m, label):
+    """Highlights row `label` from the keyboard: Home, then Down, which
+    steps over captions and rules. The pointer must be off the menu (a
+    hovered row is the highlight too)."""
+    order = [r["label"] for r in m["rows"] if not r.get("header") and r["label"] != "-"]
+    dbg.key(KEY_HOME)
+    for _ in range(order.index(label)):
+        dbg.key(KEY_ARROW_DOWN)
+
+
+def ink(png, box):
+    """Dark pixels in `box` -- a drawn glyph's, against the menu's light ground."""
+    im = Image.open(png).convert("L")
+    x, y, w, h = box
+    return sum(1 for yy in range(y, y + h) for xx in range(x, x + w) if im.getpixel((xx, yy)) < 110)
+
+
+def run_pins(dbg, res, qmp, b):
+    """11-16. Pinning a file to the list: the row's button, the file's
+    right-click, Delete -- and what the recent file says after each."""
+    m = open_menu(dbg, b["cx"], b["cy"])
+    recent = section(m, "Recent Files")
+    if not have(res, "11. the hovered file row draws its pin button", recent and row(m, recent[1]), m):
+        return
+    first, target = row(m, recent[0]), row(m, recent[1])
+    bt = target.get("button")
+    res.check("11. a file row has a button at its right end",
+              bool(bt) and bt["x"] > target["x"] + target["w"] // 2, target)
+    if not bt:
+        return
+    with tempfile.TemporaryDirectory() as tmp:
+        rest, hot = dbg.hover_frames(qmp, tmp, (first["x"] + 40, first["cy"]), (target["x"] + 40, target["cy"]))
+        box = (bt["x"], bt["y"], bt["w"], bt["h"])
+        above = (first["button"]["x"], first["button"]["y"], first["button"]["w"], first["button"]["h"])
+        res.check("11. the hovered file row draws its pin button, the resting one none",
+                  ink(hot, box) > 20 and ink(rest, box) == 0 and ink(hot, above) == 0 and ink(rest, above) > 20,
+                  f"target {ink(rest, box)} -> {ink(hot, box)}, the row above {ink(rest, above)} -> {ink(hot, above)}")
+    name = target["label"]
+    dbg.click(bt["cx"], bt["cy"])
+    m = dbg.ctxmenu()
+    res.check("12. its button pins it: the list stays up with the file under Pinned, not Recent",
+              m.get("open") and section(m, "Pinned") == [name] and name not in section(m, "Recent Files")
+              and labels(m).index("Pinned") < labels(m).index("Recent Files"), labels(m))
+    res.check("...and Recent still shows the others", set(recent) - {name} <= set(section(m, "Recent Files")),
+              section(m, "Recent Files"))
+    ln = poll(lambda: (lambda t: pinned_line(t, name)[0] if pinned_line(t, name)[1] else None)(recent_text(dbg)),
+              timeout=10)
+    res.check("...and its line in the recent file is pinned (`<when>p<pinned>`)", ln is not None,
+              recent_text(dbg))
+
+    r = row(m, name)
+    if have(res, "13. a pinned file's right-click: Open, location, Unpin", r, m):
+        dbg.rclick(r["cx"], r["cy"])
+        fm = dbg.ctxmenu()
+        res.check("13. a pinned file's right-click: Open, location, Unpin",
+                  labels(fm) == ["Open", "Open file location", "-", "Unpin from this list"], labels(fm))
+
+    # Delete on a highlighted recent row: off the list, which stays up.
+    dbg.warp_cursor(qmp, 1000, 150)   # off the menu: only the keyboard highlights
+    m = open_menu(dbg, b["cx"], b["cy"])
+    gone = section(m, "Recent Files")[-1]
+    press_on(dbg, m, gone)
+    dbg.key(KEY_DELETE)
+    m = dbg.ctxmenu()
+    res.check("14. Delete on a highlighted recent file takes it off; the list stays up",
+              m.get("open") and gone not in labels(m) and section(m, "Pinned") == [name], labels(m))
+    txt = poll(lambda: (lambda t: t if not pinned_line(t, gone)[0] else None)(recent_text(dbg)), timeout=10)
+    res.check("...and off the recent file", txt is not None, recent_text(dbg))
+
+    # The pinned row's button unpins it: back under Recent (it has history).
+    r = row(m, name)
+    if have(res, "15. a pinned row's button unpins it, back under Recent", r and r.get("button"), m):
+        dbg.click(r["button"]["cx"], r["button"]["cy"])
+        m = dbg.ctxmenu()
+        res.check("15. a pinned row's button unpins it, back under Recent",
+                  m.get("open") and "Pinned" not in labels(m) and name in section(m, "Recent Files"), labels(m))
+        ln = poll(lambda: (lambda t: t if pinned_line(t, name)[0] and not pinned_line(t, name)[1] else None)(
+            recent_text(dbg)), timeout=10)
+        res.check("...and its line is plain history again", ln is not None, recent_text(dbg))
+
+    # Pin from the file's right-click, then Delete on the pinned row unpins.
+    m = open_menu(dbg, b["cx"], b["cy"])
+    other = section(m, "Recent Files")[0]
+    r = row(m, other)
+    dbg.rclick(r["cx"], r["cy"])
+    pin = row(dbg.ctxmenu(), "Pin to this list")
+    if have(res, "16. Pin to this list from the right-click pins it", pin, dbg.ctxmenu()):
+        dbg.click(pin["cx"], pin["cy"])
+        m = poll(lambda: (lambda m: m if section(m, "Pinned") == [other] else None)(open_menu(dbg, b["cx"], b["cy"])),
+                 timeout=10) or dbg.ctxmenu()
+        res.check("16. Pin to this list from the right-click pins it", section(m, "Pinned") == [other], labels(m))
+        press_on(dbg, m, other)
+        dbg.key(KEY_DELETE)
+        m = dbg.ctxmenu()
+        res.check("...and Delete on the pinned row unpins it", m.get("open") and "Pinned" not in labels(m) and
+                  other in section(m, "Recent Files"), labels(m))
+    dbg.key("0x1b")
 
 
 def file_rows(m):
@@ -310,7 +458,7 @@ def main():
     res = Results()
     print("jumplist_test: checks")
     try:
-        run(dbg, res)
+        run(dbg, res, qmp)
     finally:
         dbg.close()
     print(f"\njumplist_test: {len(res.passes)} passed, {len(res.fails)} failed")

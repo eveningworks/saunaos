@@ -83,7 +83,9 @@ static int read_all(struct urecent_item *out, int cap) {
             n--;
         }
         struct urecent_item *it = &out[n++];
-        it->when = strtoll(line, 0, 10);
+        char *end;
+        it->when = strtoll(line, &end, 10);
+        it->pinned = *end == 'p' ? strtoll(end + 1, 0, 10) : 0;
         strlcpy(it->app, sp + 1, sizeof it->app);
         it->path = path;
     }
@@ -96,7 +98,10 @@ static int write_all(const struct urecent_item *in, int n) {
     if (!names()) return -ENOMEM;
     FILE *f = fopen(TMP_FILE, "w");
     if (!f) return -errno;
-    for (int i = 0; i < n; i++) fprintf(f, "%lld %s\t%s\n", in[i].when, in[i].app, in[i].path);
+    for (int i = 0; i < n; i++) {
+        if (in[i].pinned) fprintf(f, "%lldp%lld %s\t%s\n", in[i].when, in[i].pinned, in[i].app, in[i].path);
+        else fprintf(f, "%lld %s\t%s\n", in[i].when, in[i].app, in[i].path);
+    }
     if (fclose(f) != 0) { unlink(TMP_FILE); return -EIO; }
     // A rename does not replace a file here, so the old list goes first:
     // a crash between the two leaves the new one under TMP_FILE.
@@ -104,15 +109,69 @@ static int write_all(const struct urecent_item *in, int n) {
     return sys_rename(TMP_FILE, URECENT_FILE) == 0 ? 0 : -EIO;
 }
 
-// Drop `path` from the list, keeping the order. The new count.
-static int drop(struct urecent_item *all, int n, const char *path) {
+// Forget the HISTORY of every line `match` picks: a pinned line keeps
+// its pin with no history (its epoch 0), any other goes. Keeps the order;
+// the new count, and *changed whether anything was touched.
+static int forget_where(struct urecent_item *all, int n, int (*match)(const struct urecent_item *, const void *),
+                        const void *arg, int *changed) {
     int k = 0;
     for (int i = 0; i < n; i++) {
-        if (!strcmp(all[i].path, path)) { free(all[i].path); continue; }
+        if (match(&all[i], arg)) {
+            if (!all[i].pinned) { free(all[i].path); *changed = 1; continue; }
+            if (all[i].when) { all[i].when = 0; *changed = 1; }
+        }
         if (k != i) all[k] = all[i];
         k++;
     }
     return k;
+}
+static int is_path(const struct urecent_item *it, const void *path) { return !strcmp(it->path, path); }
+static int is_app(const struct urecent_item *it, const void *app) { return !strcmp(it->app, app); }
+static int any_line(const struct urecent_item *it, const void *arg) { (void)it; (void)arg; return 1; }
+
+// Room for one more line: past URECENT_MAX the oldest UNPINNED line goes
+// (the oldest line at all once every one is pinned). The new count.
+static int make_room(struct urecent_item *all, int n) {
+    while (n >= URECENT_MAX) {
+        int i = 0;
+        while (i < n && all[i].pinned) i++;
+        if (i == n) i = 0;
+        free(all[i].path);
+        memmove(&all[i], &all[i + 1], (size_t)(n - i - 1) * sizeof *all);
+        n--;
+    }
+    return n;
+}
+
+// A PINNED FILE DELETED SINCE is unpinned (a line with no history goes):
+// its row is never listed, so nothing else could unpin it, and a pin is
+// never aged out. One whose FOLDER is gone too keeps its pin -- an
+// unplugged disk comes back, as a missing file's history does. The new
+// count.
+static int prune_pins(struct urecent_item *all, int n) {
+    int k = 0;
+    for (int i = 0; i < n; i++) {
+        struct sys_stat st;
+        if (all[i].pinned && sys_stat(all[i].path, &st) != 0) {
+            char *dir = strdup(all[i].path);
+            char *slash = dir ? strrchr(dir, '/') : 0;
+            if (slash) *(slash == dir ? slash + 1 : slash) = '\0';
+            if (slash && sys_stat(dir, &st) == 0) all[i].pinned = 0;
+            free(dir);
+            if (!all[i].pinned && !all[i].when) { free(all[i].path); continue; }
+        }
+        if (k != i) all[k] = all[i];
+        k++;
+    }
+    return k;
+}
+
+// The app's name is one field of a tab-separated line.
+static void set_app(struct urecent_item *it, const char *app) {
+    int k = 0;
+    for (const char *s = app && app[0] ? app : "?"; *s && k < URECENT_APP - 1; s++)
+        it->app[k++] = (*s == '\t' || *s == '\n') ? ' ' : *s;
+    it->app[k] = '\0';
 }
 
 int urecent_add(const char *path, const char *app) {
@@ -120,23 +179,60 @@ int urecent_add(const char *path, const char *app) {
     struct urecent_item *all = malloc((URECENT_MAX + 1) * sizeof *all);
     char *copy = strdup(path);
     if (!all || !copy) { free(all); free(copy); return -ENOMEM; }
+    struct urecent_item it = { .when = (long long)time(0), .path = copy };
+    set_app(&it, app);
     lock();
-    int n = drop(all, read_all(all, URECENT_MAX), path);
-    if (n >= URECENT_MAX) {   // the oldest go
-        int over = n - URECENT_MAX + 1;
-        urecent_list_free(all, over);
-        memmove(all, all + over, (URECENT_MAX - 1) * sizeof *all);
-        n = URECENT_MAX - 1;
+    int n = read_all(all, URECENT_MAX), k = 0;
+    // The file's history moves to this app: its own pinned line comes
+    // along (to the end, pin kept), another app's keeps only its pin.
+    for (int i = 0; i < n; i++) {
+        if (!strcmp(all[i].path, path)) {
+            if (all[i].pinned && !strcmp(all[i].app, it.app)) { it.pinned = all[i].pinned; free(all[i].path); continue; }
+            if (!all[i].pinned) { free(all[i].path); continue; }
+            all[i].when = 0;
+        }
+        all[k++] = all[i];
     }
-    struct urecent_item *it = &all[n++];
-    it->when = (long long)time(0);
-    // The app's name is one field of a tab-separated line.
-    int k = 0;
-    for (const char *s = app && app[0] ? app : "?"; *s && k < URECENT_APP - 1; s++)
-        it->app[k++] = (*s == '\t' || *s == '\n') ? ' ' : *s;
-    it->app[k] = '\0';
-    it->path = copy;
+    n = make_room(all, prune_pins(all, k));
+    all[n++] = it;
     int e = write_all(all, n);
+    unlock();
+    urecent_list_free(all, n);
+    free(all);
+    return e;
+}
+
+int urecent_pin(const char *path, const char *app, int on) {
+    if (!path || path[0] != '/' || strchr(path, '\n')) return -EINVAL;
+    struct urecent_item *all = malloc((URECENT_MAX + 1) * sizeof *all);
+    if (!all) return -ENOMEM;
+    struct urecent_item it = { 0 };
+    set_app(&it, app);
+    lock();
+    int n = prune_pins(all, read_all(all, URECENT_MAX)), at = -1, e = 0;
+    for (int i = 0; i < n && at < 0; i++)
+        if (!strcmp(all[i].path, path) && !strcmp(all[i].app, it.app)) at = i;
+    if (on && at >= 0) {
+        if (!all[at].pinned) all[at].pinned = (long long)time(0);
+    } else if (on) {   // a pin with no history in this app
+        it.pinned = (long long)time(0);
+        if ((it.path = strdup(path))) {
+            n = make_room(all, n);
+            all[n++] = it;
+        } else {
+            e = -ENOMEM;
+        }
+    } else if (at >= 0 && all[at].pinned) {
+        all[at].pinned = 0;
+        if (!all[at].when) {
+            free(all[at].path);
+            memmove(&all[at], &all[at + 1], (size_t)(n - at - 1) * sizeof *all);
+            n--;
+        }
+    } else {
+        e = -ENOENT;
+    }
+    if (!e) e = write_all(all, n);
     unlock();
     urecent_list_free(all, n);
     free(all);
@@ -152,8 +248,30 @@ static int list_of(const char *app, struct urecent_item *out, int cap) {
     unlock();
     for (int i = n - 1; i >= 0; i--) {
         struct sys_stat st;
-        if (k < cap && (!app || !strcmp(all[i].app, app)) && sys_stat(all[i].path, &st) == 0) {
+        if (k < cap && all[i].when && (!app || !strcmp(all[i].app, app)) && sys_stat(all[i].path, &st) == 0) {
             out[k++] = all[i];
+            all[i].path = 0;
+        } else {
+            free(all[i].path);
+        }
+    }
+    free(all);
+    return k;
+}
+
+int urecent_pinned_of(const char *app, struct urecent_item *out, int cap) {
+    struct urecent_item *all = malloc(URECENT_MAX * sizeof *all);
+    if (!all) return 0;
+    lock();
+    int n = read_all(all, URECENT_MAX), k = 0;
+    unlock();
+    for (int i = 0; i < n; i++) {
+        struct sys_stat st;
+        if (k < cap && all[i].pinned && (!app || !strcmp(all[i].app, app)) && sys_stat(all[i].path, &st) == 0) {
+            // In pin order: an insertion, the file order breaking a tie.
+            int j = k++;
+            while (j > 0 && out[j - 1].pinned > all[i].pinned) { out[j] = out[j - 1]; j--; }
+            out[j] = all[i];
             all[i].path = 0;
         } else {
             free(all[i].path);
@@ -173,40 +291,22 @@ int urecent_any(void) {
     return n > 0;
 }
 
-int urecent_forget(const char *path) {
+// Forget the history `match` picks (see PINNED in urecent.h).
+static int forget(int (*match)(const struct urecent_item *, const void *), const void *arg, int missing) {
     struct urecent_item *all = malloc(URECENT_MAX * sizeof *all);
     if (!all) return -ENOMEM;
     lock();
-    int n = read_all(all, URECENT_MAX), k = drop(all, n, path);
-    int e = k == n ? -ENOENT : write_all(all, k);
+    int changed = 0, n = forget_where(all, read_all(all, URECENT_MAX), match, arg, &changed);
+    int e = changed ? write_all(all, n) : missing;
     unlock();
-    urecent_list_free(all, k);
+    urecent_list_free(all, n);
     free(all);
     return e;
 }
 
-int urecent_forget_app(const char *app) {
-    struct urecent_item *all = malloc(URECENT_MAX * sizeof *all);
-    if (!all) return -ENOMEM;
-    lock();
-    int n = read_all(all, URECENT_MAX), k = 0;
-    for (int i = 0; i < n; i++) {
-        if (!strcmp(all[i].app, app)) { free(all[i].path); continue; }
-        all[k++] = all[i];
-    }
-    int e = k == n ? 0 : write_all(all, k);
-    unlock();
-    urecent_list_free(all, k);
-    free(all);
-    return e;
-}
-
-int urecent_clear(void) {
-    lock();
-    int e = write_all(0, 0);
-    unlock();
-    return e;
-}
+int urecent_forget(const char *path) { return path ? forget(is_path, path, -ENOENT) : -EINVAL; }
+int urecent_forget_app(const char *app) { return app ? forget(is_app, app, 0) : -EINVAL; }
+int urecent_clear(void) { return forget(any_line, 0, 0); }
 
 void urecent_app_of_exec(const char *exec, char *out, int cap) {
     struct uappentry e;

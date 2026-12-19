@@ -282,10 +282,6 @@ compositor multiplies the final frame, which is a per-pixel cost to
 measure first. A colour temperature, a schedule (fixed times, or sunset
 from the timezone's city), and a tray toggle.
 
-### Pin a file to its app's jump list, and remove one with Delete -- Windows' Pinned section
-
-Put on the roadmap 2026-12-16, left by the jump list. Windows keeps a Pinned section above Recent, from a pin glyph on the hovered row; it needs a per-app pinned store beside `urecent`. Delete on a highlighted file row would remove it as the row's right-click menu does.
-
 ### Auto-hide the taskbar, and a taskbar on the top or a side edge -- KDE's panels go on any edge; Windows 11 kept auto-hide only
 
 Put on the roadmap 2026-12-15. KDE's panels sit on any edge, auto-hide, or let windows cover them; Windows 10 had all four edges, Windows 11 is bottom only but kept auto-hide. Auto-hide changes the work area (maximize and snap) and needs an edge hot zone that survives a fullscreen app. A side edge also needs a vertical button layout.

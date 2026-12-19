@@ -4656,8 +4656,23 @@ pointer reaches a taskbar button, ahead of the right-click that shows it
 
 **Remove is a file row's own right-click** (Open / Open file location /
 Remove from this list), Windows' shape, through a per-row
-`on_secondary` on the WM's context menu. Pinning a file to the list,
-Windows' Pinned section, is on the roadmap rather than built.
+`on_secondary` on the WM's context menu.
+
+**Pinned files are Windows' Pinned section, kept as a flag on urecent's
+own line** (picked from two mockups 2026-12-19): a pin button on the
+hovered row (the toolkit's row button, `btn_icon` on `uui_menu_item`),
+Pin to / Unpin from this list in the file's right-click, and Delete on
+the highlighted row. KDE's task manager has no file pins; Windows keeps
+the pinned and recent entries of an app in one per-app destination file,
+and that is the shape taken: `<epoch>p<pinned> <app>\t<path>` in
+`~/.local/state/recent`, so one file, one lock and the watch the
+compositor already has. A file of its own was declined -- a second lock,
+cache and watch for a handful of lines. What the flag changes is what
+forgetting means: a pinned line is never aged out, and Remove or Clear
+list takes only its HISTORY (the epoch becomes 0) -- otherwise clearing
+an app's recent files would silently unpin, which Windows does not do.
+A file pinned in one app and opened in another has a line for each, so
+the one-line-per-file rule holds for history only.
 
 **A collapsed button's right-click is the same jump list, ending in
 "Close all N windows"** (picked from three mockups the same day), as on

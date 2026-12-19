@@ -151,11 +151,18 @@ void cmd_ctxmenu(struct dbg_out *o, int json) {
             // The label escaped: a jump list's row is a file's name.
             dbg_out_write(o, i ? ",{\"label\":\"" : "{\"label\":\"");
             dbg_out_jstr(o, context_menu_row_label(i));
-            dbg_out_printf(o, "\",\"x\":%d,\"y\":%d,\"w\":%d,\"cx\":%d,\"cy\":%d,\"disabled\":%s,\"checked\":%s,\"header\":%s,\"shown\":%s}",
+            dbg_out_printf(o, "\",\"x\":%d,\"y\":%d,\"w\":%d,\"cx\":%d,\"cy\":%d,\"disabled\":%s,\"checked\":%s,\"header\":%s,\"shown\":%s",
                          rx, ry, rw, rx + rw / 2,
                          ry + rh / 2, context_menu_row_disabled(0, i) ? "true" : "false",
                          context_menu_row_checked(0, i) ? "true" : "false",
                          context_menu_row_header(0, i) ? "true" : "false", shown ? "true" : "false");
+            // Its row button (a jump list's pin), where a click on it lands.
+            int bx, by, bw, bh;
+            if (context_menu_row_button(0, i, &bx, &by, &bw, &bh)) {
+                dbg_out_printf(o, ",\"button\":{\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,\"cx\":%d,\"cy\":%d}",
+                               bx, by, bw, bh, bx + bw / 2, by + bh / 2);
+            }
+            dbg_out_write(o, "}");
         }
         dbg_out_write(o, "]");
         // The open SUBMENU, if any, in the same shape.

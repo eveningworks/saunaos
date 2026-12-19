@@ -2379,7 +2379,7 @@ static void menu_values(void) {
         m[2] = (struct uui_menu_item)UUI_MENU_SEP;
         m[3] = (struct uui_menu_item)UUI_MENU("Recent", c + DRIVE_RECENT, 0);
         for (int i = 0; i < nf; i++) m[4 + i] = (struct uui_menu_item)UUI_MENU(g_fold_drv.recent[i], c + DRIVE_PICK + i, 0);
-        m_drives[n++] = (struct uui_menu_item){ g_fold_row[k], "Folder", c + DRIVE_ROW, m, nf ? 4 + nf : 2, "tb-open", 0, 0 };
+        m_drives[n++] = (struct uui_menu_item){ g_fold_row[k], "Folder", c + DRIVE_ROW, m, nf ? 4 + nf : 2, "tb-open", 0, 0, 0, 0, 0 };
     }
     for (int k = 0; k < DRV_N; k++) {
         struct drv *d = &g_drv[k];
@@ -2388,7 +2388,7 @@ static void menu_values(void) {
             m_disc[k][4 + i] = (struct uui_menu_item)UUI_MENU(d->recent_name[i], CMD_OF(k, DRIVE_PICK + i), 0);
         m_drives[n++] = (struct uui_menu_item){ d->row, k == DRV_CD ? "CD" : "Floppy", CMD_OF(k, DRIVE_ROW), m_disc[k],
                                                 d->nrecent ? 4 + d->nrecent : 2,   // Recent's heading only over discs
-                                                k == DRV_CD ? "tb-disc" : "tb-drive", 0, 0 };
+                                                k == DRV_CD ? "tb-disc" : "tb-drive", 0, 0, 0, 0, 0 };
     }
     m_drives[n++] = (struct uui_menu_item)UUI_MENU_SEP;
     m_drives[n++] = (struct uui_menu_item)UUI_MENU("Mount a folder...", CMD_MOUNT, 0);

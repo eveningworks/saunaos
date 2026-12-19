@@ -641,6 +641,12 @@ taskbar's are all `uui_menubar`, so they are one design -- Windows 11's
 - **A command strip** (`UUI_MIS_STRIP`) across the top for a file's
   verbs -- Cut, Copy, Rename, Delete as icon buttons -- names the hovered
   button in a tip under it, because an icon alone is not a label.
+- **A row button** (`btn_icon` on `uui_menu_item`, Windows' jump-list
+  pin) sits at the row's right end and is drawn only while the row is
+  hovered, its name in a tip under it; the level is widened for it, so a
+  label never runs under it. The mouse alone reaches it, so the same
+  command is also somewhere a key gets to (the jump list: the row's
+  right-click menu, and Delete).
 
 **A BUTTON'S MENU opens under the button, and at a window's right end it
 opens LEFTWARDS**, its right edge on the button's right edge (Windows 11's

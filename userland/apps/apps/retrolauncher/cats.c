@@ -286,7 +286,7 @@ static void list_into(struct mb *b, struct uui_menu_item *out, int *k, int p, in
             sub[sk++] = (struct uui_menu_item)UUI_MENU(rcat_leaf(g_cats[c]), b->code0 + c, 0);
             sub[sk++] = (struct uui_menu_item)UUI_MENU_SEP;
             list_into(b, sub, &sk, c, room - 1);
-            out[(*k)++] = (struct uui_menu_item){ rcat_leaf(g_cats[c]), 0, b->code0 + c, sub, sk, 0, 0, 0 };
+            out[(*k)++] = (struct uui_menu_item){ rcat_leaf(g_cats[c]), 0, b->code0 + c, sub, sk, 0, 0, 0, 0, 0, 0 };
         } else {
             out[(*k)++] = (struct uui_menu_item)UUI_MENU(rcat_leaf(g_cats[c]), b->code0 + c, 0);
             flat_below(b, out, k, c, p);

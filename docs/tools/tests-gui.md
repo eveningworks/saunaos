@@ -1625,7 +1625,7 @@ from the default (a sound card, a USB mouse, `--reboot`).
   popup's compositor-cut corner. **It establishes an empty clipboard by
   spending a cut**: the clipboard outlives a run, and a second run on
   the same guest inherited the first one's copy. In `gui_regress.py`.
-- **`jumplist_test.py`** -- a taskbar button's jump list (22 checks), on
+- **`jumplist_test.py`** -- a taskbar button's jump list (34 checks), on
   a recent list it seeds (seven Notepad files, a newer Paint one and one
   that no longer exists): the rows in order with the caption a HEADER
   row (`gui ctxmenu` reports `header`), More holding the window's
@@ -1638,7 +1638,14 @@ from the default (a sound card, a USB mouse, `--reboot`).
   bar's flat menu as the control, and a collapsed button's (`combine`
   always): the same Tasks and files, Pin, Close all N windows and no
   window rows, its Close all closing them, its left click still the
-  window list. Check 0 is that `gui sync` answers within 2 s
+  window list; and pinned files (11-16): a file row's button at its
+  right end (`gui ctxmenu` reports `button`), drawn on the hovered row
+  only (dark pixels in its box, read from `hover_frames()`), pinning the
+  file under a "Pinned" caption above Recent with the list left up, its
+  line `<when>p<pinned>` in the recent file, the pinned file's
+  right-click (Unpin), Delete on a highlighted recent file removing it,
+  the pinned row's button unpinning, and Pin to this list then Delete.
+  Check 0 is that `gui sync` answers within 2 s
   after the list changed: a cache that re-read on its own lock file's
   event never idled. Positive controls: `wm_recent_of()` answering 0
   reddens 1, 3, 4 and 5; the read without its stat reddens 0 (91 s

@@ -440,7 +440,7 @@ CONTROLS = [
     ("userland/libs/ui/uapp_window.c",
      "    if (uapp_cmd_tell(a, id)) return;",
      "",
-     ["appcmd", "recent"]),
+     ["appcmd", "confedit_app", "procmon_app", "recent"]),
     # A lone button's commit to on_action only, which a converted app lacks.
     ("userland/libs/ui/uapp_window.c",
      "    if (b) { if (committed) uapp_cmd_commit(a, b->code); return; }",
@@ -453,8 +453,8 @@ CONTROLS = [
      ["appcmd", "newapp", "recent"]),
     # The table asked for a key the focused widget already used.
     ("userland/libs/ui/uapp_window.c",
-     "    if (!t->key_taken && uapp_cmd_key(a, key, mods)) return;",
-     "    if (uapp_cmd_key(a, key, mods)) return;",
+     "    if (!t->key_taken && !(a->desc->wants_key && a->desc->wants_key(a, key, mods)) &&",
+     "    if (!(a->desc->wants_key && a->desc->wants_key(a, key, mods)) &&",
      ["appcmd"]),
     # A greyed command's key firing it.
     ("userland/libs/ui/uapp_cmd.c",
@@ -506,7 +506,7 @@ CONTROLS = [
     ("userland/libs/ui/uui_builder.c",
      "            mi->accel = std->accel;",
      "",
-     ["appcmd", "newapp"]),
+     ["appcmd", "newapp", "uibuilder"]),
     # F10 doing nothing while the bar is folded behind ≡.
     ("userland/libs/ui/uapp_cmd.c",
      "        uui_onebar_open(c->onebar, c->onebar_tb, UUI_CMD_MENU);\n        a->top.dirty = 1;\n        return 1;",
@@ -516,7 +516,7 @@ CONTROLS = [
     ("userland/libs/ui/uui_builder.c",
      "    if (!b->d.error[0]) name_about(b);",
      "",
-     ["appcmd"]),
+     ["appcmd", "uibuilder"]),
     # The unsaved marker before the name, as Notepad's "*notes.txt" was: not "notes.txt* - Notepad".
     ("userland/libs/ui/uui_document.c",
      '    if (asprintf(&t, "%s%s - %s", uui_document_name(g_active), g_active->dirty ? "*" : "",',
@@ -554,9 +554,34 @@ CONTROLS = [
      ["recent"]),
     # Clear list taking every app's files off the system list.
     ("userland/libs/base/urecent.c",
-     "        if (!strcmp(all[i].app, app)) { free(all[i].path); continue; }",
-     "        { free(all[i].path); continue; }",
+     "forget(is_app, app, 0)",
+     "forget(any_line, app, 0)",
      ["recent"]),
+    # Forgetting history dropping a pinned line too: Clear list loses the pins.
+    ("userland/libs/base/urecent.c",
+     "            if (!all[i].pinned) { free(all[i].path); *changed = 1; continue; }",
+     "            if (1) { free(all[i].path); *changed = 1; continue; }",
+     ["recent"]),
+    # A full list ageing out its oldest line pinned or not: newer files push a pin out.
+    ("userland/libs/base/urecent.c",
+     "        while (i < n && all[i].pinned) i++;",
+     "        while (0 && i < n && all[i].pinned) i++;",
+     ["recent"]),
+    # A deleted pinned file kept for ever: nothing could unpin it.
+    ("userland/libs/base/urecent.c",
+     "            if (slash && sys_stat(dir, &st) == 0) all[i].pinned = 0;",
+     "            if (0 && slash && sys_stat(dir, &st) == 0) all[i].pinned = 0;",
+     ["recent"]),
+    # A click on a row's button committing the row: the jump list's pin opens the file.
+    ("userland/libs/ui/uui_menubar.c",
+     "uui_hit(bx, by, bw, bh, cx - lv->x, cy - lv->y) ? it->btn_code : it->code;",
+     "0 ? it->btn_code : it->code;",
+     ["menubutton"]),
+    # No room kept for a row's button: a long label runs under it.
+    ("userland/libs/ui/uui_menubar.c",
+     "    if (buttons) w += row_btn_side() + unit();",
+     "    if (0) w += row_btn_side() + unit();",
+     ["menubutton"]),
     # A home's name as a prefix taken for the home: /home/username shown as ~name.
     ("userland/libs/base/upath.c",
      "(path[hn] == '\\0' || path[hn] == '/')",
