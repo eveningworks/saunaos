@@ -342,7 +342,8 @@ Transparency.
 
 **The taskbar** sits on any screen edge -- bottom, top, left or right, a
 column of icons on a side, or of labelled rows once it is widened (Taskbar
-> Width, or drag its inner edge) -- and can auto-hide or dodge windows,
+> Width) -- and, with Lock the taskbar off (its right-click menu), its
+inner edge drags to make it taller or wider; it can auto-hide or dodge windows,
 returning when the pointer reaches its edge (Settings > Desktop >
 Taskbar > Position). It lists windows in the order they opened, drag to
 reorder, labelled or icon-only, left or centred, floating or not. Windows

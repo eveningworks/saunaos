@@ -597,7 +597,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 **Needs:** nothing. Collected 2026-12-15 against Windows 11 and KDE; not yet picked. Lock in Start, virtual desktops and Night light are already listed (Users and privilege; Desktop visual polish).
 
-**Status (2026-12-19; `tray:`, `start:`, `taskbar:`, `clipboard:`):** last shipped: a wide side taskbar -- `desktop.taskbar.width`, labelled rows (pins named too) once wide, the tray packed across, the inner edge dragged to resize; before it the taskbar on any edge with Auto-hide and Dodge windows (6196d85ff). Next: not picked -- the items below.
+**Status (2026-12-19; `tray:`, `start:`, `taskbar:`, `clipboard:`):** last shipped: Lock the taskbar (`desktop.taskbar.locked`, on by default) and the top and bottom bar's edge dragged to change its height; before it a wide side taskbar -- `desktop.taskbar.width`, labelled rows once wide, the edge dragged (2af4efb8c). Next: not picked -- the items below.
 
 - [ ] An auto-hidden taskbar shows itself when a window asks for attention -- Windows' flashing button
 - [ ] The genie and squash minimize effects toward a taskbar on the top or a side -- they fall back to scale there

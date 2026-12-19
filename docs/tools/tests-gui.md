@@ -1662,7 +1662,7 @@ from the default (a sound card, a USB mouse, `--reboot`).
   window's menu, which is the control a strip handler that swallowed the
   buttons would fail; a Combine choice as a ROUND TRIP -- the setting
   written, the taskbar adopting it, the reopened submenu's tick moved --
-  then put back; Floating panel both ways; the Start button's rows and
+  then put back; Floating panel and Lock the taskbar both ways; the Start button's rows and
   Leave >; a tool row opening Task Manager; Leave > Shut down opening
   the Leave page dry and Esc backing out. Positive controls: the strip
   handler returning early reddens every menu check and leaves the two
@@ -1842,16 +1842,19 @@ from the default (a sound card, a USB mouse, `--reboot`).
   the Notepad button and a File Manager pin labelled, their names drawn
   as INK left of the column's middle and none there with
   `desktop.taskbar.buttons` = icons at the same width, the tray group laid
-  across one row and opening Quick Settings on a click. The resize pointer
-  at the inner edge and not beside it; a real-pointer drag
+  across one row and opening Quick Settings on a click. LOCKED by default:
+  no resize pointer at the edge and a drag of it changing nothing; then
+  unlocked, the resize pointer at the inner edge and not beside it; a real-pointer drag
   (`warp_cursor()` with the button held) following the pointer while a
   maximized Notepad keeps its place, then the release writing the width
   and refitting the window; a drag below the wide minimum snapping to the
-  icon column; the right edge's handle. **One Notepad only**: a second
+  icon column; the right edge's handle; at the bottom, the vertical
+  pointer on the band's top edge and a drag up writing the height. **One Notepad only**: a second
   shares the title and `dbg.window()` follows the wrong one. Positive
   control: `taskbar_rows()` answering 0 reddens the rows and ink checks,
   no tray packing the packed-row check, `wm_layout_changed()` per motion
-  the "keeps its place" check. Unsets what it set. In `gui_regress.py`.
+  the "keeps its place" check, `taskbar_resize_zone()` ignoring the lock
+  the lock check. Unsets what it set. In `gui_regress.py`.
 - **`quick_test.py`** -- Quick Settings (`userland/apps/system/toywm/wm_quick.h`)
   against `gui quick --json`: the tray's group button opens five capsule
   toggles, Do not disturb not among them; the network capsule, on, is drawn

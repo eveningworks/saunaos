@@ -232,10 +232,11 @@ int taskbar_rows(void);
 int taskbar_col_w(void);
 // The narrowest column that is wide (taskbar_wide_column()), scaled.
 int taskbar_wide_min(void);
-// The width a drag of the edge sets, scaled, live; `pending` once it is
-// written, which holds it until the write has taken. 0 says the write has
-// taken (or was refused): the next poll reads the setting again.
-void taskbar_col_w_set(int w, int pending);
+// The thickness a drag of the edge sets, scaled, live -- a column's width
+// or a row's height, by the edge; `pending` once it is written, which
+// holds it until the write has taken. 0 says the write has taken (or was
+// refused): the next poll reads the setting again.
+void taskbar_thick_set(int t, int pending);
 // A button's box on screen when it is at `pos` along the strip (its own
 // x, or taskbar_draw_x() while it glides).
 struct taskbar_button;
@@ -243,6 +244,10 @@ void taskbar_button_box(const struct taskbar_button *b, int pos, int *x, int *y,
 int taskbar_align_centered(void);
 int taskbar_start_centered(void);  // the Start MENU opens centred when this is
 int taskbar_float_on(void);
+// `desktop.taskbar.locked`, on by default as Windows' "Lock the taskbar"
+// is: the strip's edge does not resize (taskbar_resize_zone() is 0).
+// Dragging buttons to reorder them is not locked, as it is not there.
+int taskbar_locked(void);
 
 // The strip's colours -- `desktop.taskbar.theme` (dark | light), apart
 // from the window theme because Windows and KDE both let the panel be
@@ -496,12 +501,13 @@ int taskbar_handle_right_click(int mx, int my);
 // hears the press.
 int taskbar_handle_middle_click(int mx, int my);
 
-// DRAG THE COLUMN'S INNER EDGE to resize it -- Windows 10's unlocked
-// taskbar, Plasma's panel edge. Only a side strip that is shown and
-// reserved; the few pixels inside its band at the desktop side are the
-// handle (the horizontal resize pointer there). The width follows the
-// pointer live, snapping to the icon column below the wide minimum; the
-// release writes `desktop.taskbar.width` and relays the work area once.
+// DRAG THE STRIP'S INNER EDGE to resize it -- Windows 10's unlocked
+// taskbar, Plasma's panel edge. Only an UNLOCKED strip that is shown; the
+// gap inside its band at the desktop side is the handle (a resize pointer
+// there). A column's width follows the pointer, snapping to the icon
+// column below the wide minimum, and a row's height within
+// [TASKBAR_H_MIN, TASKBAR_H_MAX]; the release writes
+// `desktop.taskbar.width` or `.height` and relays the work area once.
 // wm_taskbar_resize.c.
 int taskbar_resize_zone(int mx, int my);
 int taskbar_resize_begin(int mx, int my);              // 1: the press is the edge's

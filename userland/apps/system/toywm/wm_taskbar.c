@@ -82,18 +82,20 @@ int taskbar_default_h(void) { return TASKBAR_H_DEFAULT; }
 static enum taskbar_buttons g_buttons = TASKBAR_BUTTONS_LABELLED;
 static enum taskbar_combine g_combine = TASKBAR_COMBINE_FULL;
 static int g_float;
+static int g_locked = 1;   // `desktop.taskbar.locked`: the edge does not resize
 static int g_align_center;
 static int g_start_center;
 static int g_dark = 1;
 static int g_bar_h = TASKBAR_H_DEFAULT;
 static int g_col_w = TASKBAR_W_DEFAULT;   // `desktop.taskbar.width`, scaled
-static int g_col_live;                    // a dragged or just-written width; 0 = none
-static int g_col_pending;                 // g_col_live is written, not yet taken
+// A DRAGGED THICKNESS (wm_taskbar_resize.c), or one just written and not
+// yet read back: a column's width when `g_live_vert`, else a row's height.
+static int g_live, g_live_vert, g_live_pending;
 static int g_deflated;   // a floating panel filling its band, see below
 static int g_config_primed;   // taskbar_poll_config() has read the settings once
 
 enum taskbar_buttons taskbar_buttons(void) { return g_buttons; }
-int taskbar_col_w(void) { return g_col_live ? g_col_live : g_col_w; }
+int taskbar_col_w(void) { return g_live && g_live_vert ? g_live : g_col_w; }
 
 // The narrowest WIDE column: a labelled row's padding, its icon, and room
 // for a few characters of the name -- less than that and a label would
@@ -117,6 +119,7 @@ int taskbar_align_centered(void) { return g_align_center; }
 int taskbar_dark(void) { return g_dark; }
 int taskbar_bar_h(void) { return g_bar_h; }
 int taskbar_float_on(void) { return g_float; }
+int taskbar_locked(void) { return g_locked; }
 int taskbar_start_centered(void) { return g_start_center; }
 int taskbar_floating(void) { return g_float && !g_deflated; }
 
@@ -300,15 +303,17 @@ static void damage_strip(void) {
 
 void taskbar_damage(void) { damage_strip(); }
 
-void taskbar_col_w_set(int w, int pending) {
-    g_col_pending = pending;
+void taskbar_thick_set(int t, int pending) {
+    g_live_pending = pending;
     // 0: the write has taken, or not -- the next poll reads the setting
-    // and lets the live width go, relaying only if the two differ.
-    if (!w) { g_config_primed = 0; return; }
-    if (w == g_col_live) return;
+    // and lets the live value go, relaying only if the two differ.
+    if (!t) { g_config_primed = 0; return; }
+    if (t == g_live && g_live_vert == taskbar_vertical()) return;
     damage_strip();   // where it was
-    g_col_live = w;
-    if (taskbar_vertical()) taskbar_thick = taskbar_col_w() + (g_float ? TASKBAR_FLOAT_GAP : 0);
+    g_live = t;
+    g_live_vert = taskbar_vertical();
+    if (!g_live_vert) g_bar_h = t;   // a row's height is the bar's, which everything reads
+    taskbar_thick = t + (g_float ? TASKBAR_FLOAT_GAP : 0);
     damage_strip();
 }
 
@@ -386,6 +391,8 @@ void taskbar_poll_config(void) {
     int ac = k_strcmp(msg.value, "center") == 0;
     setting_get("desktop.taskbar.float", &msg);
     int fl = k_strcmp(msg.value, "on") == 0;
+    setting_get("desktop.taskbar.locked", &msg);
+    g_locked = k_strcmp(msg.value, "off") != 0;   // locked unless it says otherwise, as Default= does
     setting_get("desktop.start.position", &msg);
     int sc = k_strcmp(msg.value, "center") == 0;
     setting_get("desktop.taskbar.theme", &msg);
@@ -421,8 +428,9 @@ void taskbar_poll_config(void) {
     // float change can move the work area as a height change does.
     g_bar_h = read_height();
     g_col_w = read_width();
-    // A drag's width stands until its write has taken (taskbar_col_w_set()).
-    if (g_col_live && !g_col_pending && !taskbar_resizing()) g_col_live = 0;
+    // A drag's thickness stands until its write has taken (taskbar_thick_set()).
+    if (g_live && !g_live_pending && !taskbar_resizing()) g_live = 0;
+    if (g_live && !g_live_vert) g_bar_h = g_live;
     int across = edge == TASKBAR_EDGE_LEFT || edge == TASKBAR_EDGE_RIGHT ? taskbar_col_w() : g_bar_h;
     int h = across + (g_float ? TASKBAR_FLOAT_GAP : 0);
     // THE EDGE AND THE MODE MOVE THE WORK AREA as the thickness does: the

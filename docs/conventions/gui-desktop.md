@@ -459,20 +459,23 @@ this the obvious way), not from how much history it accumulated.
   across a row, the clock keeps its seconds and adds the weekday, and
   labelled buttons become ROWS of icon and name, a pin with no window
   too (`taskbar_rows()`). Ask `taskbar_icons_only()`, not
-  `taskbar_buttons()`. **Dragging the column's inner edge is
-  `wm_taskbar_resize.c`**: the band follows the pointer, snapping to the
-  icon column below the wide minimum, and the WORK AREA moves once, on
-  release, when the width is written -- never per motion, or every
-  maximized window is refitted on each. **Auto-hide is
+  `taskbar_buttons()`. **Dragging the strip's inner edge is
+  `wm_taskbar_resize.c`, and only while `desktop.taskbar.locked` is off**
+  (on by default, Windows' "Lock the taskbar"; reordering buttons is not
+  locked): a column's width snaps to the icon column below the wide
+  minimum, a row's height is free within the height's bounds, the band
+  follows the pointer (`taskbar_thick_set()`), and the WORK AREA moves
+  once, on release, when `.width` or `.height` is written -- never per
+  motion, or every maximized window is refitted on each. **Auto-hide is
   `wm_taskbar_hide.c`**: the band slides off to a 2 px sliver
   (`taskbar_slide()`), so the pointer at the screen's edge is in it;
   Start, a tray card and Super's numbers reveal it, any open overlay
   holds it, a fullscreen window keeps it away, and it hides 400 ms after
   the last reason ends. `gui taskbar --json` reports `position`,
-  `visibility`, `band`, `reserved`, `col_w`, `wide`, `rows` and
-  `resizing`; `tools/tests/gui/taskbar_edge_test.py` checks each edge
+  `visibility`, `band`, `reserved`, `col_w`, `bar_h`, `wide`, `rows`,
+  `resizing` and `locked`; `tools/tests/gui/taskbar_edge_test.py` checks each edge
   drawn, hit and maximized onto, and both hiding modes, and
-  `taskbar_wide_test.py` the rows, the packed tray and the drag.
+  `taskbar_wide_test.py` the rows, the packed tray, the lock and the drag.
 - **A TERMINAL IS `ui/uvterm.h` -- the GUI Terminal hosts one per tab
   and never touches a grid itself.** Each terminal owns its grid,
   scrollback, alternate screen, parser, pty, reader thread and

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """tools/tests/gui/taskbar_wide_test.py -- a wide side taskbar: labelled
-rows, a packed tray, and its inner edge dragged to resize it.
+rows, a packed tray, and its inner edge dragged to resize it, on a side
+and at the bottom, once unlocked.
 
 WHAT THIS IS
 ------------
@@ -17,12 +18,16 @@ packs its icons side by side. Dragging the strip's inner edge resizes it
   * TRAY: the volume and network items share a row in a wide column and
     stack in the narrow one; a click on the volume item's reported centre
     opens its flyout.
-  * THE HANDLE: the resize pointer at the band's inner edge, not on the
-    buttons beside it, on both side edges.
+  * THE LOCK: `desktop.taskbar.locked` is on by default, and then the
+    edge shows no resize pointer and a drag of it changes nothing.
+  * THE HANDLE: unlocked, the resize pointer at the band's inner edge, not
+    on the buttons beside it, on both side edges.
   * THE DRAG: the width follows the pointer while held, but a maximized
     window keeps its place until the release -- the work area moves ONCE
     -- then fills the new work area; the width is written to the setting;
     a drag below the wide minimum snaps back to the icon column.
+  * THE BOTTOM EDGE: the vertical resize pointer on the band's top edge,
+    and a drag up writes `desktop.taskbar.height`.
 
     python3 tools/lib/vm.py --disk <copy> start
     python3 tools/tests/gui/taskbar_wide_test.py
@@ -32,13 +37,14 @@ POSITIVE CONTROL
 ----------------
 taskbar_rows() answering 0 turns the ink checks red; tray_walk() never
 packing turns the shared-row check red; wm_layout_changed() called on
-every motion of the drag turns "keeps its place until the release" red.
+every motion of the drag turns "keeps its place until the release" red;
+taskbar_resize_zone() ignoring taskbar_locked() turns the lock checks red.
 
 It leaves every setting it touched UNSET on the way out.
 """
 
 RUNNER = {
-    "covers": "a wide side taskbar: labelled rows, the packed tray, dragging its edge to resize",
+    "covers": "a wide side taskbar: labelled rows, the packed tray, the lock, dragging its edge to resize",
 }
 
 
@@ -56,9 +62,9 @@ import port_guard                               # noqa: E402
 from harness import Results  # noqa: E402
 
 SETTINGS = ("taskbar.position", "taskbar.width", "taskbar.buttons", "taskbar.visibility",
-            "taskbar.float", "taskbar.height")
+            "taskbar.float", "taskbar.height", "taskbar.locked")
 NOTEPAD = "Untitled - Notepad"
-CURSOR_NORMAL, CURSOR_H = 0, 1
+CURSOR_NORMAL, CURSOR_H, CURSOR_V = 0, 1, 2
 WIDE = 220
 
 
@@ -192,8 +198,28 @@ def main():
         dbg.click(sw - 40, sh // 2)   # a click away closes it
         wait_for(lambda: dbg.json("gui quick --json"), lambda q: not q["open"])
 
-        # --- the handle ----------------------------------------------
+        # --- the lock ------------------------------------------------
         hx = WIDE - 2
+
+        def drag(x0, y0, x1, y1, steps=4):
+            dbg.warp_cursor(qmp, x0, y0)
+            qmp.mouse_down()
+            dbg.settle()
+            for i in range(1, steps + 1):
+                dbg.warp_cursor(qmp, x0 + (x1 - x0) * i // steps, y0 + (y1 - y0) * i // steps)
+            qmp.mouse_up()
+            dbg.settle()
+
+        locked_cursor = dbg.probe(hx, sh // 2).get("cursor")
+        drag(hx, sh // 2, hx + 60, sh // 2)
+        tl = taskbar(dbg)
+        res.check("locked by default: no resize pointer at the edge, and a drag of it changes nothing",
+                  tl["locked"] and locked_cursor == CURSOR_NORMAL and tl["col_w"] == WIDE,
+                  f"locked {tl['locked']} cursor {locked_cursor} col_w {tl['col_w']}")
+        dbg.warp_cursor(qmp, sw - 40, sh // 2)
+        set_setting(dbg, "desktop.taskbar.locked", "off", lambda t: not t.get("locked"))
+
+        # --- the handle ----------------------------------------------
         res.check("the resize pointer at the inner edge, not on the buttons beside it",
                   dbg.probe(hx, sh // 2).get("cursor") == CURSOR_H
                   and dbg.probe(WIDE - 12, sh // 2).get("cursor") == CURSOR_NORMAL,
@@ -260,6 +286,18 @@ def main():
                   tb["rows"] and dbg.probe(bx + 1, sh // 2).get("cursor") == CURSOR_H
                   and dbg.probe(bx + 12, sh // 2).get("cursor") == CURSOR_NORMAL,
                   f"rows {tb['rows']} band {tb['band']} edge {dbg.probe(bx + 1, sh // 2).get('cursor')}")
+
+        # --- the bottom edge: the height ------------------------------
+        tb = set_setting(dbg, "desktop.taskbar.position", None, lambda t: t.get("position") == "bottom")
+        h0, by = tb["band"]["h"], tb["band"]["y"]
+        edge_cursor = dbg.probe(sw // 2 + 200, by + 1).get("cursor")
+        drag(sw // 2 + 200, by + 1, sw // 2 + 200, by - 19)
+        tb = wait_for(lambda: taskbar(dbg), lambda t: not t["resizing"] and t["band"]["h"] == h0 + 20)
+        stored = (dbg.send("sh config get desktop.taskbar.height") or "").strip().splitlines()
+        res.check("at the bottom the band's top edge resizes it: a drag up writes the height",
+                  edge_cursor == CURSOR_V and tb["band"]["h"] == h0 + 20 and tb["bar_h"] == h0 + 20
+                  and any(l.strip() == str(h0 + 20) for l in stored),
+                  f"cursor {edge_cursor} band {tb['band']} bar_h {tb['bar_h']} stored {stored}")
 
         for k in SETTINGS:
             dbg.send(f"sh config unset desktop.{k}")

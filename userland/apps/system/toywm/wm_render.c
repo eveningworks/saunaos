@@ -851,9 +851,9 @@ static enum wm_cursor_kind resolve_cursor_kind(int mx, int my) {
     // zone reaches into, where no edge may show (Wayland's locked pointer).
     if (wm_ptrlock_in_force()) return client_cursor_at(mx, my);
 
-    // A side taskbar's resize handle, and its drag wherever the pointer goes.
+    // The taskbar's resize handle, and its drag wherever the pointer goes.
     if (taskbar_resizing() || (!wm_overlay_under(mx, my) && taskbar_resize_zone(mx, my)))
-        return WM_CURSOR_H;
+        return taskbar_vertical() ? WM_CURSOR_H : WM_CURSOR_V;
     // An edge UNDER an overlay is not hovered: the Start menu over a
     // window's border showed that border's resize arrow.
     int edges = 0;

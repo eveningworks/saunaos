@@ -55,6 +55,8 @@ static const struct choice BUTTONS[] = {
 };
 static const struct choice FLOAT_ON  = { "desktop.taskbar.float", "on" };
 static const struct choice FLOAT_OFF = { "desktop.taskbar.float", "off" };
+static const struct choice LOCK_ON  = { "desktop.taskbar.locked", "on" };
+static const struct choice LOCK_OFF = { "desktop.taskbar.locked", "off" };
 
 static void open_taskbar_settings(void *ctx) {
     (void)ctx;
@@ -66,7 +68,7 @@ static void open_taskbar_settings(void *ctx) {
 static struct context_menu_item g_combine_rows[3];
 static struct context_menu_item g_align_rows[2];
 static struct context_menu_item g_buttons_rows[2];
-static struct context_menu_item g_strip_rows[8];
+static struct context_menu_item g_strip_rows[9];
 
 void taskbar_menu_open_strip(int mx, int my) {
     enum taskbar_combine cb = taskbar_combine();
@@ -107,6 +109,9 @@ void taskbar_menu_open_strip(int mx, int my) {
     int fl = taskbar_float_on();
     it[n++] = (struct context_menu_item){ .label = "Floating panel", .on_select = set_choice,
                                           .ctx = (void *)(fl ? &FLOAT_OFF : &FLOAT_ON), .checked = fl };
+    int lk = taskbar_locked();
+    it[n++] = (struct context_menu_item){ .label = "Lock the taskbar", .on_select = set_choice,
+                                          .ctx = (void *)(lk ? &LOCK_OFF : &LOCK_ON), .checked = lk };
     it[n++] = (struct context_menu_item){ .separator = 1 };
     it[n++] = (struct context_menu_item){ .label = "Taskbar settings", .on_select = open_taskbar_settings,
                                           .icon = "tb-gear" };

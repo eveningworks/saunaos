@@ -16,7 +16,7 @@ WM's own geometry (`gui taskbar --json`, `gui ctxmenu --json`).
   2. A choice is a ROUND TRIP: Combine buttons > Always writes the
      setting, the taskbar adopts it, and the reopened submenu has moved
      its tick -- then it is put back.
-  3. Floating panel toggles the panel both ways.
+  3. Floating panel and Lock the taskbar toggle both ways.
   4. The Start button's rows, in order, Leave > its three actions.
   5. A tool row launches: Task Manager opens a window.
   6. Leave > Shut down opens the Leave page on Shut down (dry run, so
@@ -57,7 +57,7 @@ from harness import Results, poll                    # noqa: E402
 import port_guard                              # noqa: E402
 
 STRIP_ROWS = ["Task Manager", "-", "Combine buttons", "Button position", "Buttons",
-              "Floating panel", "-", "Taskbar settings"]
+              "Floating panel", "Lock the taskbar", "-", "Taskbar settings"]
 START_ROWS = ["Terminal", "File Manager", "-", "Task Manager", "Device Manager",
               "Log Viewer", "Crash Reports", "Boot Manager", "Updates", "-",
               "System Settings", "-", "Leave"]
@@ -178,26 +178,27 @@ def run(dbg, res):
     close_menu(dbg)
     dbg.send(f"sh config set desktop.taskbar.combine {before or 'full'}")
 
-    # --- 3. the floating panel toggle -----------------------------------
-    was = dbg.taskbar().get("float")
-    for step in range(2):
-        tb = dbg.taskbar()
-        sx, sy = empty_strip_point(tb)
-        dbg.rclick(sx, sy)
-        m = dbg.ctxmenu()
-        r = row(m, "Floating panel")
-        if r:
-            dbg.send(f"gui click {r['cx']} {r['cy']}")
-            dbg.settle()
-        now = None
-        for _ in range(20):
-            now = dbg.taskbar().get("float")
-            if now == (not was if step == 0 else was):
-                break
-            time.sleep(0.2)
-        res.check(f"Floating panel toggles the panel ({'on' if not was else 'off'} and back)"
-                  if step == 0 else "...and back", now == (not was if step == 0 else was),
-                  f"float={now} was={was}")
+    # --- 3. the toggles: floating panel, lock --------------------------
+    for label, key in (("Floating panel", "float"), ("Lock the taskbar", "locked")):
+        was = dbg.taskbar().get(key)
+        for step in range(2):
+            tb = dbg.taskbar()
+            sx, sy = empty_strip_point(tb)
+            dbg.rclick(sx, sy)
+            m = dbg.ctxmenu()
+            r = row(m, label)
+            if r:
+                dbg.send(f"gui click {r['cx']} {r['cy']}")
+                dbg.settle()
+            now = None
+            for _ in range(20):
+                now = dbg.taskbar().get(key)
+                if now == (not was if step == 0 else was):
+                    break
+                time.sleep(0.2)   # sleep-ok: polling the taskbar's report, as before
+            res.check(f"{label} toggles ({'on' if not was else 'off'} and back)"
+                      if step == 0 else f"{label}: ...and back", now == (not was if step == 0 else was),
+                      f"{key}={now} was={was}")
 
     # --- 4. the Start button --------------------------------------------
     tb = dbg.taskbar()
