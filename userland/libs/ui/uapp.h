@@ -430,6 +430,11 @@ struct uapp_desc {
     // `action` an action's index, WIN_NOTIFY_CLICKED or WIN_NOTIFY_CLOSED.
     void (*on_notify)(struct uapp *a, uint32_t id, int action);
 
+    // AN EVENT THE TOOLKIT DOES NOT ANSWER, for a program with a role of
+    // its own -- the desklet host's WIN_EV_DESKLET_ADD. Nonzero redraws.
+    // NULL ignores them, as every app always has.
+    int (*on_event)(struct uapp *a, const struct win_event *ev);
+
     // THE WINDOW WENT OUT OF SIGHT (1) or came back (0): minimized, or
     // the desktop behind a text VT (WIN_EV_SUSPENDED, Wayland's
     // `suspended`). For an app that ANIMATES -- stop the frames, keep
@@ -623,6 +628,11 @@ struct uapp_window_desc {
     // `buttons` the ones still down) -- other buttons are on_button's.
     // NULL for a widget dialog, which is most.
     void (*on_draw)(struct uapp_window *w, struct uapp_draw *d);
+    // After its widgets and anything the toolkit draws in it (an open
+    // menu's own widget) -- uapp_desc.on_draw_over's rule: the last word on
+    // every pixel. The desklet host's ARGB is made here, so a pixel the
+    // toolkit wrote cannot reach the screen as a transparent hole.
+    void (*on_draw_over)(struct uapp_window *w, struct uapp_draw *d);
     void (*on_press)(struct uapp_window *w, int x, int y, unsigned buttons);
     void (*on_motion)(struct uapp_window *w, int x, int y, unsigned buttons);
     void (*on_release)(struct uapp_window *w, int x, int y, unsigned buttons);
@@ -700,6 +710,14 @@ int uapp_window_resize(struct uapp_window *w, int width, int height);
 void uapp_window_move_start(struct uapp_window *w, unsigned edges);
 // Places it -- UAPP_WIN_PLACED's offset, from now on (Windows' MoveWindow on a popup).
 void uapp_window_place(struct uapp_window *w, int x, int y);
+// A DESKLET (abi/win_proto.h's WIN_REQ_DESKLET): a widget on the desktop at
+// screen (x, y), its pixels ARGB -- granted to the desklet host alone. Call
+// it straight after uapp_window_open(), before the first frame, and again
+// to move it. `flags`: WIN_DESKLET_*.
+void uapp_window_desklet(struct uapp_window *w, int x, int y, unsigned flags);
+// The desklet host's edit mode, asked of the compositor (WIN_REQ_DESKLET_EDIT):
+// 1 on, 0 off. Heard back as WIN_EV_DESKLET_EDIT, through uapp_desc.on_event.
+void uapp_desklet_edit(int on);
 // Brought forward with the focus -- granted only while this program has the focus (one of its
 // windows is the focused one), so it moves the focus among its own windows and never steals it.
 // One-way: nothing says whether it was granted. uapp_activate() is the main window's.

@@ -1,0 +1,10 @@
+# The optional component Note widget: a desklet (docs/design/desklets-design.md) --
+# its plugin and its manifest. Removed, the desktop's Add widget menu no
+# longer lists it, and one already placed is hidden until it is added back.
+Name=Note widget
+Summary=A few lines kept in sight on the desktop
+Category=utility
+License=MIT
+Icon=tb-notepad
+Needs=
+Paths=/lib/desklets/note.so /usr/share/desklets/note.desklet

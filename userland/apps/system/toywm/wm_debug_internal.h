@@ -114,6 +114,7 @@ int run_watchdog(struct dbg_out *o, char *p);
 int run_frameio(struct dbg_out *o, char *p);
 int run_idle(struct dbg_out *o, char *p);
 int run_background(struct dbg_out *o, char *p);
+int run_desklets(struct dbg_out *o, char *p);
 int run_pingtimeout(struct dbg_out *o, char *p);
 int run_pinginterval(struct dbg_out *o, char *p);
 int run_evline(struct dbg_out *o, char *p);

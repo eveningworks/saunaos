@@ -160,7 +160,7 @@
 1 tools/tests/gui/updates_test.py
 2 tools/tests/gui/tabs_gui_test.py
 19 tools/tests/gui/taskbar_drag_test.py
-3 tools/tests/gui/taskbar_menu_test.py
+2 tools/tests/gui/taskbar_menu_test.py
 15 tools/tests/gui/taskbar_peek_test.py
 6 tools/tests/gui/taskbar_style_test.py
 16 tools/tests/sweep/taskbar_test.py

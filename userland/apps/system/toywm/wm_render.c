@@ -2245,7 +2245,7 @@ static struct wm_cull_stats g_cull;              // reported (wm_internal.h)
 // squares.
 static int window_opaque_rects(int j, int focus, struct urect out[3]) {
     const struct window *w = windows[j];
-    if (w->popup || w->fullscreen || wm_glass_window_alpha(j, focus) < 255) return 0;
+    if (w->popup || w->fullscreen || w->desklet || wm_glass_window_alpha(j, focus) < 255) return 0;
     int top = w->y;
     if (wm_glass_titlebars() && window_has_chrome(w)) top = w->y + 1 + WM_TITLEBAR_H;
     int r = corner_radius(w);
@@ -2274,6 +2274,13 @@ static void subtract_occluders(struct uregion *g, int below, int focus, int cove
 // THE WINDOW'S PIXELS, under whatever clip is set: shadow, chrome,
 // content, grip and corners. draw_one_window() decides where.
 static void paint_window(int i, int focus, int has_damage) {
+    if (windows[i]->desklet) {
+        // ARGB over the scene, blurred beneath when it asked -- the scene's
+        // pixels, so composited under the scene clip (wm_glass.h).
+        (void)has_damage;
+        wm_glass_draw_desklet(windows[i]);
+        return;
+    }
     if (windows[i]->popup || windows[i]->fullscreen) {
         // NO CHROME, NO CORNERS, NO GRIP.
         // A menu's small shadow, under it (wm_shadow.h); a fullscreen

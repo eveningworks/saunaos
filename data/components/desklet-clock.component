@@ -1,0 +1,10 @@
+# The optional component Clock widget: a desklet (docs/design/desklets-design.md) --
+# its plugin and its manifest. Removed, the desktop's Add widget menu no
+# longer lists it, and one already placed is hidden until it is added back.
+Name=Clock widget
+Summary=The time and the date on the desktop
+Category=utility
+License=MIT
+Icon=tb-timer
+Needs=
+Paths=/lib/desklets/clock.so /usr/share/desklets/clock.desklet

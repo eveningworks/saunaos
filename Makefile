@@ -423,6 +423,8 @@ $(BUILD)/userland/libs/rt/tls.o: USERLAND_CFLAGS += -fasynchronous-unwind-tables
 #           command of several files is a directory, as a service is
 #           (utils/w16/, utils/webcontent/)
 #   drivers/  ring-3 drivers: drivers/snd/<chip>.c -> /lib/snd/<chip>.so
+#   desklets/ the desktop's widgets: desklets/<id>.c -> /lib/desklets/<id>.so,
+#           dlopen'd by /bin/wm/system/desklets (ui/udesklet.h)
 #   common/   code several programs link that is no one program's part
 #           (w16prefs, upd) -- named in each one's EXTRA, not an archive
 #   tests/  single-mechanism diagnostics -> seeded to /tests
@@ -1802,6 +1804,11 @@ DYNLIBS = $(BUILD)/lib/libhello.so $(BUILD)/lib/libplug.so $(BUILD)/lib/libhash.
 # snddrv.c. Discovered like every other source in this tree.
 SND_PLUGIN_SRCS = $(shell find userland/drivers/snd -name '*.c' 2>/dev/null | sort)
 SND_PLUGINS = $(patsubst userland/drivers/snd/%.c,$(BUILD)/lib/snd/%.so,$(SND_PLUGIN_SRCS))
+# /lib/desklets/<id>.so -- one widget for the desktop each, dlopen'd by the
+# desklet host; its manifest is data/usr/share/desklets/<id>.desklet. The
+# same discovery: a new desklet is a file here and a manifest there.
+DESKLET_SRCS = $(shell find userland/desklets -name '*.c' 2>/dev/null | sort)
+DESKLET_PLUGINS = $(patsubst userland/desklets/%.c,$(BUILD)/lib/desklets/%.so,$(DESKLET_SRCS))
 
 # `all` IS DECLARED AT THE TOP so that it stays the default goal, but
 # five of its prerequisites are defined hundreds of lines BELOW it --
@@ -1821,7 +1828,7 @@ SND_PLUGINS = $(patsubst userland/drivers/snd/%.c,$(BUILD)/lib/snd/%.so,$(SND_PL
 # at most one of them carries a recipe, so this line COMPLETES the rule
 # at the top rather than replacing it. Keep it below every variable it
 # names.
-all: $(LDSO) $(DYNLIBS) $(SND_PLUGINS) $(LIBC_SO) $(TOOLKIT_SO)
+all: $(LDSO) $(DYNLIBS) $(SND_PLUGINS) $(DESKLET_PLUGINS) $(LIBC_SO) $(TOOLKIT_SO)
 
 # THE SDK -- what a program for SaunaOS is built against: the headers,
 # the static archives, the runtime objects and the linker scripts
@@ -1913,6 +1920,12 @@ $(BUILD)/lib/snd/usbaudio.so: $(BUILD)/userland-pic/drivers/snd/usbaudio.o $(BUI
 $(BUILD)/lib/snd/%.so: $(BUILD)/userland-pic/drivers/snd/%.o $(LIBC_SO)
 	@mkdir -p $(dir $@)
 	$(LD) -shared --hash-style=sysv -z max-page-size=4096 -soname $*.so -o $@ $< $(LIBC_SO)
+
+# A desklet calls the toolkit, already loaded in its host: the same four
+# under --as-needed a program links.
+$(BUILD)/lib/desklets/%.so: $(BUILD)/userland-pic/desklets/%.o $(TOOLKIT_SO) $(LIBC_SO)
+	@mkdir -p $(dir $@)
+	$(SO_LINK) -soname $*.so -o $@ $< --as-needed $(TOOLKIT_SO) $(LIBC_SO)
 
 $(BUILD)/userland/dynlib/%.o: USERLAND_CFLAGS := $(subst -fpie,-fpic,$(USERLAND_CFLAGS))
 
@@ -2457,7 +2470,7 @@ $(DISK_IMG):
 # holds the registry and the reasoning.
 EXTRAS ?=
 LICENSE ?=
-seed: $(DISK_IMG) $(USERLAND_ELVES) $(KERNEL) $(LDSO) $(DYNLIBS) $(SND_PLUGINS) $(LIBC_SO) $(TOOLKIT_SO) $(MODULE_KOS) $(MODULE_ALIAS) $(BUILD)/conf.mk $(KERNEL_MEDIA) $(SDK_STAMP)
+seed: $(DISK_IMG) $(USERLAND_ELVES) $(KERNEL) $(LDSO) $(DYNLIBS) $(SND_PLUGINS) $(DESKLET_PLUGINS) $(LIBC_SO) $(TOOLKIT_SO) $(MODULE_KOS) $(MODULE_ALIAS) $(BUILD)/conf.mk $(KERNEL_MEDIA) $(SDK_STAMP)
 	$(if $(filter 1,$(EXTRAS)),SAUNAOS_LICENSE=$(LICENSE) python3 tools/fetch/fetch_extras.py,@true)
 	# WHILE THIS EXISTS seed/sync IS HALF WRITTEN, and update_server.py's
 	# /dev channel refuses rather than serve it. A failed seed leaves it
@@ -2479,6 +2492,10 @@ seed: $(DISK_IMG) $(USERLAND_ELVES) $(KERNEL) $(LDSO) $(DYNLIBS) $(SND_PLUGINS) 
 	# nothing else changes.
 	mkdir -p $(SEED_DIR)/sync/lib/snd
 	cp $(SND_PLUGINS) $(SEED_DIR)/sync/lib/snd/
+	# The desktop's widgets, one .so each (ui/udesklet.h); the host lists
+	# /usr/share/desklets and loads what a manifest names.
+	mkdir -p $(SEED_DIR)/sync/lib/desklets
+	cp $(DESKLET_PLUGINS) $(SEED_DIR)/sync/lib/desklets/
 	# The loadable modules and their alias table (docs/design/modules-design.md).
 	mkdir -p $(SEED_DIR)/sync/lib/modules
 	cp $(MODULE_KOS) $(MODULE_ALIAS) $(SEED_DIR)/sync/lib/modules/
@@ -2667,6 +2684,9 @@ seed: $(DISK_IMG) $(USERLAND_ELVES) $(KERNEL) $(LDSO) $(DYNLIBS) $(SND_PLUGINS) 
 	cp data/usr/share/terminal/*.scheme $(SEED_DIR)/sync/usr/share/terminal/
 	# Desktop themes -- one .theme per look (userland/libs/ui/utheme_file.h,
 	# docs/design/theme-design.md); /etc/themes holds the ones made here.
+	# Each desklet's manifest (base/udesklet_file.h), beside its /lib/desklets/ plugin.
+	mkdir -p $(SEED_DIR)/sync/usr/share/desklets
+	cp data/usr/share/desklets/*.desklet $(SEED_DIR)/sync/usr/share/desklets/
 	mkdir -p $(SEED_DIR)/sync/usr/share/themes $(SEED_DIR)/sync/etc/themes
 	cp data/usr/share/themes/*.theme $(SEED_DIR)/sync/usr/share/themes/
 	# Cursor themes -- one directory per theme, one file per shape (see

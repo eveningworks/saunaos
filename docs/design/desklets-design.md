@@ -1,0 +1,215 @@
+# Desklets: widgets on the desktop
+
+**Status: Built**
+
+A clock, a note and a system monitor on the wallpaper, each placed,
+resized and configured by the person, each a plugin that Software can
+add and remove. The person-facing word is **Widgets** (KDE's, Windows');
+the code says **desklet** (Cinnamon's word for the same thing), because
+"widget" already means a toolkit control everywhere in this tree
+(`uui_*`, `WIN_REQ_WIDGET`, `gui widgets`).
+
+The picks this follows are the maintainer's (2026-12-19, from PNG
+mockups): one host process; `.so` plugins with a `.desklet` file, each
+a Software component; a settings dialog per desklet built from its
+declared rows (S1); three looks -- Glass cards, On the wallpaper, Light
+cards -- as a global default each desklet may override; added from the
+desktop's right-click menu; the clock, the note and the monitor, with
+placement saved, in the first build.
+
+## What real systems do
+
+- **KDE Plasma**: a plasmoid is a QML package (`metadata.json` beside
+  its code, in `/usr/share/plasma/plasmoids/<id>/`), or a C++ KPlugin
+  `.so`, loaded INTO `plasmashell` -- one process for the panel, the
+  desktop and every widget. Placement and each applet's options are one
+  file, `plasma-org.kde.plasma.desktop-appletsrc`. Configure... opens a
+  dialog the shell builds from the applet's `main.xml` schema; Plasma 6
+  gives each applet a Background choice (standard, translucent, none).
+  On Wayland the desktop is a layer-shell surface on the background
+  layer.
+- **Windows 7 gadgets**: HTML gadgets hosted together in `sidebar.exe`,
+  free on the desktop. **Windows 11** moved them to a separate Widgets
+  board (Win+W) of Adaptive Cards served by provider apps -- not on the
+  desktop at all.
+- **wlroots desktops**: conky and eww are each their own client, a
+  `zwlr_layer_shell_v1` surface on the bottom layer; the compositor
+  knows nothing of widgets.
+- **KDE's blur protocol** (`org_kde_kwin_blur`, now
+  `ext-background-effect`): the client draws translucent ARGB and names
+  the region the compositor blurs beneath it.
+
+**SaunaOS follows plasmashell's process shape and layer-shell's surface
+shape**: one host, `/bin/wm/system/desklets`, loads every plugin, and each
+desklet is a surface of that host in a layer of its own beneath every
+window. It differs from KDE in two places. A plugin is C against the
+toolkit, not a script, because a `.so` is what this system already
+loads (`/lib/snd/`, `docs/design/dynlink-design.md` stage 4). And the
+look is a global default with a per-desklet override, which neither KDE
+nor Windows has.
+
+## Desklets ARE windows (unlike the background client)
+
+`wm_background.h` keeps the live wallpaper OUT of `windows[]`, because
+it takes no input and every walker of the list would have to skip it.
+A desklet takes input -- the note is typed into, every desklet is
+dragged and right-clicked, its menu is a popup anchored in it -- and
+focus, hit testing, popups, the cursor shape, tooltips and damage all
+come with a row in `windows[]`. So a desklet is a window with
+`desklet = 1`, the shape KWin gives a layer-shell surface (a window
+with a layer), and the cost is paid once: every place that lists
+windows for the PERSON skips it. That list, audited in stage 1:
+
+- the taskbar strip, Alt+Tab, the window menu, keyboard move and size
+- Show desktop and minimize-all, Peek, Snap and the snap layouts
+- Close all and the Leave page's "still running" list
+- attention, focus stealing prevention, the placement cascade, saved
+  geometry, the open and close animations
+- "a window covers the screen" (a desklet never pauses the wallpaper)
+- the focus after a window closes: it falls to the DESKTOP, never to a
+  desklet -- a desklet has the keyboard only after a press in it.
+
+Stacking: `wm_stacking()`'s layers become desklets, normal, Always on
+Top, fullscreen, popups. A desklet is above the desktop's icons and
+below every window, and raising one only reorders desklets.
+
+## The protocol
+
+- **`WIN_REQ_DESKLET`**: `window`, one of the caller's toplevels; a, b:
+  its screen position; c: `WIN_DESKLET_BLUR`. Makes the window a
+  desklet (before its first frame, or the taskbar button flashes) and,
+  sent again, moves it or changes the blur. **Granted only to the
+  process this compositor spawned from `/bin/wm/system/desklets`**
+  (`wm_pid_exec_is()`, as `/bin/remoted` is checked); from anyone else
+  it is ignored and logged. No reply; the compositor clamps the
+  position to the screen.
+- **A desklet's pixels are ARGB, straight alpha, 255 opaque.** A pixel
+  with alpha 0 shows the scene as it is; any other pixel is laid over
+  the scene -- over the scene BLURRED, when the desklet asked for blur.
+  So a Glass card's rounded corners (alpha 0) show the wallpaper sharp,
+  and its body the frosted glass.
+- **`WIN_EV_DESKLET_ADD`**, compositor to the host (window 0): a, b:
+  where the desktop was right-clicked; `mods`: the FNV-1a hash of the
+  desklet type's id. The desktop's menu lists `/usr/share/desklets/`;
+  the host finds the type with that hash, so a list read at different
+  moments cannot pick the wrong one.
+
+The host moves a desklet itself -- its own drag, re-sending
+`WIN_REQ_DESKLET` per motion -- because it owns the saved position and
+the snap; the compositor never runs a desklet's drag.
+
+## The host and its plugins
+
+```
+/bin/wm/system/desklets              the host: spawned and restarted by toywm (wm_desklets.c)
+/lib/desklets/<id>.so         one plugin per type, dlopen'd on first use
+/usr/share/desklets/<id>.desklet   its name, icon, size and settings rows
+~/.config/desklets.conf       what is on the desktop, where, and each one's options
+```
+
+A `.desklet` file is the plugin's manifest -- read without loading the
+code, by the host's Add menu, by the desktop and by Software:
+
+```
+[Desklet]
+Name=Clock
+Comment=The time and date
+Icon=clock
+Library=/lib/desklets/clock.so
+Size=320x128
+MinSize=200x96
+
+[Setting seconds]
+Label=Show seconds
+Type=switch
+Default=on
+```
+
+**The plugin ABI** (`ui/udesklet.h`): the plugin exports one table,
+`desklet_plugin`, with an ABI version; `create(ctx)`, `destroy`,
+`draw(ctx, surface, w, h, look)`, `tick` (the host's timer, at the rate
+the plugin asked), the pointer and keys, and `setting_changed`. The host
+gives it its size, its settings by name, a file of its own under
+`~/.local/share/desklets/<instance>/` (the note's text), and a redraw
+request. The plugin draws with ugfx and uui as any app does -- it is
+linked against the toolkit's `.so`s, already loaded in the host -- and
+knows nothing of windows, placement, looks' grounds or settings windows.
+
+**The looks are the host's.** It paints the ground -- the glass tint,
+the light card, or nothing -- and hands the plugin the look, so its ink
+reads on it (white on glass and wallpaper, the theme's text on light;
+On the wallpaper adds a shadow). The ARGB comes from the TWO-GROUND
+TRICK: the desklet is drawn twice, onto black and onto white, and
+`alpha = 255 - (white - black)` per pixel. Every ugfx call that blends
+works unchanged, with no alpha-aware drawing anywhere in the toolkit.
+
+**The hover strip** (move, resize, settings, remove) and the right-click
+menu (Settings..., Remove, and the Add submenu again) are the host's,
+the same for every plugin. Settings... opens a dialog in the shared
+Options look (`ui/uui_prefs.h`), built from the `[Setting ...]` rows,
+with the Look row first (Default, Glass, Wallpaper, Light).
+
+**The global look** is `desktop.desklets.look` (glass | wallpaper |
+light), a declared setting with a row on Settings > Desktop.
+
+**Software**: each type is a component
+(`data/components/desklet-<id>.component`) owning its `.so` and its
+`.desklet`; Remove deletes both. A placed desklet whose type has gone (or
+whose plugin fails) is not shown but KEPT in the saved file, its number
+never reused, so it comes back when its type does.
+
+## Stages
+
+1. **The layer**: `WIN_REQ_DESKLET`, the stacking layer, the audit
+   above, ARGB and blur compositing, the host spawned and restarted
+   (three failures, then wait for a settings change -- the background
+   client's rule).
+2. **The host and the clock**: `udesklet.h`, the `.desklet` reader,
+   `desklets.conf`, the looks, the hover strip with move, resize and
+   remove.
+3. **Settings**: the dialog from the declared rows, the global look on
+   Settings > Desktop.
+4. **Adding**: the desktop's Add widget submenu and `WIN_EV_DESKLET_ADD`.
+5. **The note and the monitor**, the components, the tests.
+
+## What was built (2026-12-19)
+
+All five stages, in one change. Where it departed from the plan above:
+the global look's row is a Widgets group on Settings > Desktop
+(`desktop.desklets.look`); the settings dialog is `uui_prefs` with no
+sidebar, which a one-page Options window now never has; and two toolkit
+fixes came with it -- an app with no main window (`UAPP_NO_TOPLEVEL`) now
+hears `WIN_EV_SETTING` and `WIN_EV_FONT`, which reach it only through its
+other windows, and `uapp_desc.on_event` hands a program an event the
+toolkit does not answer. The decisions entry is "Desklets are windows in
+a layer of their own" in `docs/decisions/gui-compositor.md`.
+
+**Added in testing on the ASUS (2026-12-19):**
+
+- **Edit mode**, KDE Plasma 6's: desklets show their strips and move only
+  while it is on -- the compositor's state (`WIN_EV_DESKLET_EDIT`, the
+  desktop's Edit widgets row, Esc, Add widget turning it on), ended by the
+  strip's Done (`WIN_REQ_DESKLET_EDIT`). Off at start, so nothing on the
+  desktop moves by accident.
+- **Undo for a removal**: a notice ("Note removed", Undo) instead of the
+  folder deleted at once -- a typed "r" picks Remove from the open menu by
+  its first letter; Remove is also last in the menu, set apart. The host
+  keeps the desklet's number, options and folder until the notice goes, and
+  deletes at start a folder no saved desklet owns.
+- **A desklet draws in `on_draw_over`**, after anything the toolkit draws
+  into its window: a toolkit pixel carries alpha 0 in an ARGB buffer, and
+  one left behind by a closed menu showed as a hole in the card on every
+  other frame.
+- **The wheel over a desklet is its own**, focused or not
+  (`wm_desklets_wheel()`); every other window still hears it only when
+  focused.
+- The Note is a `uui_textview` (scrollbar, wheel, the I-beam through the
+  plugin's `cursor_at`), its bar drawn slim over the toolkit's.
+
+## What it does not do
+
+- No widget board, and no third-party repository: a plugin is a
+  component of the one build, as everything Software offers is.
+- A plugin is trusted: it runs in the host's address space, as a
+  plasmoid runs in plasmashell's. A crash takes the host and every
+  desklet with it, and the compositor restarts the host.

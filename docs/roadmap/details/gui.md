@@ -293,9 +293,45 @@ Put on the roadmap 2026-12-19. `uvterm` sets `bell_rang` per session, and the Te
 ### The genie and squash minimize effects toward a taskbar on the top or a side -- they fall back to scale there
 
 Put on the roadmap 2026-12-19 with the edge track. `ugfx_blit_genie()` pours a window DOWN into a button below it, and squash collapses onto the strip's top edge; with the strip elsewhere both would fold into one row short of the button, so `effect_for_edge()` (`wm_anim.c`) picks scale instead. KWin's Magic Lamp bends toward any edge: the genie's band would run along the strip's axis.
-### Desktop widgets: a clock, a note, a system monitor on the wallpaper -- KDE's plasmoids; Windows 11's Widgets board is the other shape
+### More desklets: a weather and a calendar desklet
 
-Put on the roadmap 2026-12-15. KDE puts plasmoids on the desktop itself, each a small app placed and resized there; Windows 11 instead opens a separate Widgets board (Win+W). The KDE shape fits SaunaOS better, as ring-3 clients the compositor keeps below every window. A large track: placement, persistence and a widget API.
+Put on the roadmap 2026-12-19 with the first three desklets (`docs/design/desklets-design.md`). A weather desklet needs a forecast source reached over the network, which no part of SaunaOS fetches yet; a calendar desklet is the tray calendar's month (calendar_popup.c) as a plugin. Also: `desklets_test.py` finds the strip's buttons from the host's geometry at the screen's scale, because a desklet reports no widget map (`WIN_REQ_WIDGET`) -- a map would let it ask.
+
+### A Network desklet -- each card's traffic over the last minute, its address and link
+
+Put on the roadmap 2026-12-19 at the maintainer's request. The tray's network flyout and Task Manager's network page already read the counters it graphs.
+
+### The System desklet's processor graph per core -- a setting, as Task Manager's Logical processors
+
+Put on the roadmap 2026-12-19 at the maintainer's request. QUERY_CORELOAD already answers per core (sysmon.c sums them); a `cores=total|each` choice row in sysmon.desklet, each core a small graph in a grid as `top`'s strip.
+
+### A Disk usage desklet -- how full each mounted volume is, not only the root
+
+Put on the roadmap 2026-12-19 at the maintainer's request. QUERY_FSINFO lists every mount (`df`'s source); the System desklet shows `/` alone.
+
+### A Disk activity desklet -- reads and writes per second, each disk
+
+Put on the roadmap 2026-12-19 at the maintainer's request. Needs per-device byte counters read without waking a disk -- check what Task Manager's disk page queries before adding one.
+
+### Tabs in the Note desklet -- several notes in one card
+
+Put on the roadmap 2026-12-19 at the maintainer's request. Each tab its own `note-<k>.txt` in the desklet's folder; the tabs along the card's top, drawn by the plugin (the toolkit's tab strip is a window's).
+
+### The Note desklet's text menu -- Cut, Copy, Paste, Select all on a right-click over the text
+
+Put on the roadmap 2026-12-19 at the maintainer's request. The toolkit's shared edit menu (ui/uui_editmenu.h) is what every text field offers; over the text the Note would open it, and the desklet's own menu (Settings, Edit widgets, Add widget, Remove) stays on the card's margin -- or the two merge, the edit rows first.
+
+### The Note desklet's colours -- a sticky-note yellow and others, its own ground beside the looks
+
+Put on the roadmap 2026-12-19 at the maintainer's request (the first mockups' option B drew one). A `colour=` choice row in note.desklet -- yellow, green, pink, blue, or the look's -- the plugin asking the host for a ground of its own (an ABI field), with dark ink on it in every look.
+
+### An analog face for the Clock desklet -- a setting beside the digital one
+
+Put on the roadmap 2026-12-19 at the maintainer's request. A `face=digital|analog` choice row in clock.desklet; the hands drawn anti-aliased through uui_canvas, the seconds hand following the Show seconds switch.
+
+### The wheel scrolls the window under the pointer, focused or not -- Windows 10's and KDE's rule
+
+Put on the roadmap 2026-12-19. toywm sends the wheel to the focused window (wm.c's key loop), the older Windows rule; Windows 10 ("Scroll inactive windows when I hover over them", on by default) and KDE send it to the window under the pointer. Desklets already take the wheel under the pointer (`wm_desklets_wheel()`), because a widget on the desktop is rarely focused.
 
 ### Accessibility
 

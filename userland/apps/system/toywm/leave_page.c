@@ -74,7 +74,7 @@ static const char *const THEN[LEAVE_ALL] = {
 // --- the apps ------------------------------------------------------------
 
 static int listed(const struct window *w) {
-    return wm_client_is_client_window(w) && !w->popup && !w->dialog;
+    return wm_client_is_client_window(w) && !w->popup && !w->dialog && !w->desklet;
 }
 
 static int remaining(void) { return close_batch_remaining(&g_apps); }

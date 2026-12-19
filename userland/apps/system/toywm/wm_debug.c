@@ -233,6 +233,7 @@ static const struct dbg_cmd DEBUG_CMDS[] = {
     RUN("idle", "[start|stop|screenoff]", "the idle clock, the screensaver and the screen, as JSON",
         run_idle),
     RUN("background", "", "the background client (a live wallpaper), as one JSON line", run_background),
+    RUN("desklets", "", "the desklet host and each desklet, as one JSON line", run_desklets),
     RUN("watch", "X Y W H | ID | off ID|all", "a rect of the composed frame, recorded at each change:\n"
                                               "X Y W H arms one; ID: its frames and changes, as JSON", run_watch),
 

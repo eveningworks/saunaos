@@ -128,7 +128,7 @@ static void show_page(int page) {
 // whose natural height is a few rows by design. `*min_w` gets the widest
 // page's own width: under it a row would be cut, where height only scrolls.
 static void fit_pages(int *w, int *h, int *min_w) {
-    int side = ugfx_char_advance('n') * 22 + 2, bw = 0, bh = 0;
+    int side = g_d.page_count > 1 ? ugfx_char_advance('n') * 22 + 2 : 2, bw = 0, bh = 0;
     uui_layout_natural_size(&g_button_l, &bw, &bh);
     for (int p = 0; p < g_d.page_count; p++) {
         show_page(p);
@@ -572,7 +572,11 @@ int uui_prefs_open(struct uapp *a) {
     g_page_sv.bg = UUI_ROLE(panel_bg);   // one grey under sidebar and cards, as System Settings
     g_body_items[1] = (struct uui_item){ .ops = &uui_scrollview_ops, .widget = &g_page_sv,
                                          .flags = UUI_FILL_W | UUI_FILL_H, .name = "page" };
-    g_body_l = (struct uui_layout){ .dir = UUI_ROW, .items = g_body_items, .count = 2, .margin = 1 };
+    // ONE PAGE HAS NO SIDEBAR -- nothing to choose between (KDE's one-page
+    // Configure dialogs): the page alone, and the ring starts after it.
+    int one = g_d.page_count == 1;
+    g_body_l = (struct uui_layout){ .dir = UUI_ROW, .items = g_body_items + one, .count = 2 - one,
+                                    .margin = 1 };
     g_button_items[0] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_defaults,
                                            .id = ID_DEFAULTS, .name = "defaults" };
     g_button_items[1] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_spacer,
@@ -589,11 +593,12 @@ int uui_prefs_open(struct uapp *a) {
                                          .flags = UUI_FILL_W };
     g_root_l = (struct uui_layout){ .dir = UUI_COLUMN, .items = g_root_items, .count = 2,
                                     .margin = 1, .gap = 1 };
-    uui_focus_init(&g_focus, g_focusables, g_nfocus);
+    uui_focus_init(&g_focus, g_focusables + one, g_nfocus - one);
     for (int k = 0; k < g_nfocus; k++)
         g_focus_page[k] = k >= 3 ? &g_page_items[2 + g_row[g_focus_row[k]].section] : 0;
-    g_focus.page = g_focus_page;
-    uui_focus_set(&g_focus, 0);
+    g_focus.page = g_focus_page + one;
+    // The sidebar first, as KDE's; with none, the first row's control.
+    uui_focus_set(&g_focus, one && g_nfocus > 3 ? 3 - one : 0);
 
     int w = g_d.w > 0 ? g_d.w : ugfx_char_advance('n') * 96;
     int h = g_d.h > 0 ? g_d.h : ugfx_char_h() * 30;

@@ -358,6 +358,11 @@ extern struct wm_ref content_pressed;
 // nothing could ever release, and a chord's left button would never come
 // up. Meaningless while content_pressed is -1.
 extern int content_pressed_btn;
+// Where that press went down, in screen pixels: a drag the client hands
+// over (WIN_REQ_MOVE_START) is measured from HERE, as xdg_toplevel.move
+// is from its press -- the pointer has travelled since by the time the
+// request arrives, and the window trailed it by that much.
+extern int content_press_x, content_press_y;
 
 // Title-bar minimize/maximize/close buttons: Windows/KDE-style delayed
 // commit. Mouse-down on one of these ARMS it (title_btn_armed_win/kind)

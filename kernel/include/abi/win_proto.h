@@ -1738,6 +1738,44 @@ struct win_popup_pos {
 // the focus (focus stealing prevention). Not answered.
 #define WIN_REQ_ATTENTION        62
 
+// --- desklets (docs/design/desklets-design.md) --------------------------
+//
+// A DESKLET IS A WIDGET ON THE DESKTOP -- a clock, a note -- drawn by the
+// desklet host, /bin/wm/system/desklets: a toplevel in a layer of its own over
+// the desktop's icons and beneath every window, with no frame, shadow,
+// taskbar button or Alt+Tab entry, placed by its client (wlr-layer-shell's
+// bottom layer; KDE's plasmashell). `window`: one of the caller's
+// toplevels; a, b: its screen position; c: WIN_DESKLET_*. Sent before its
+// first frame -- or its button flashes on the taskbar -- and again to move
+// it or change c. ONLY THE PROCESS THE COMPOSITOR SPAWNED FROM
+// /bin/wm/system/desklets IS GRANTED IT; anyone else's is logged and ignored.
+// The position is kept on the screen. Not answered. A desklet the person
+// DRAGS is moved by the compositor (WIN_REQ_MOVE_START, as any window
+// drawing its own frame is), which then tells its client where it landed:
+// WIN_EV_DIALOG_PLACED, a, b its screen position.
+//
+// A DESKLET'S PIXELS ARE ARGB, straight alpha, 255 opaque: alpha 0 shows
+// the scene beneath as it is, anything else is laid over it -- over it
+// BLURRED with WIN_DESKLET_BLUR (KDE's blur protocol: the client draws
+// the tint, the compositor owns the effect).
+#define WIN_REQ_DESKLET 63
+#define WIN_DESKLET_BLUR 0x1u
+// The compositor to the desklet host, window 0: add a desklet of the type
+// whose id hashes to `mods` (FNV-1a, 32 bits: base/udesklet_file.h's
+// udesklet_type_hash()), its corner at screen (a, b) -- the desktop's
+// Add widget menu, which lists /usr/share/desklets. A hash rather than a
+// position in that list, so a list read at two moments cannot pick the
+// wrong type.
+#define WIN_EV_DESKLET_ADD 54
+// EDIT MODE -- KDE Plasma 6's: the desklets move, resize and show their
+// strips only while it is on, so nothing on the desktop moves by
+// accident. The compositor owns it (the desktop's Edit widgets row, Esc,
+// adding a widget); the host is told (window 0, a: 1 on, 0 off) whenever
+// it changes and when it starts, and may end it -- its strips' Done --
+// with WIN_REQ_DESKLET_EDIT, a: 0 or 1, granted to the host alone.
+#define WIN_EV_DESKLET_EDIT 55
+#define WIN_REQ_DESKLET_EDIT 64
+
 // The object the compositor copies INTO: the client creates it, grants
 // it (SYS_SHM_GRANT), and fills in the name from its own pid. A format
 // rather than a function for the reason WIN_BUF_NAME_FMT gives -- the

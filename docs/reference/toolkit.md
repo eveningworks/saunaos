@@ -55,6 +55,7 @@
 | `udclick.h` | udclick -- the double-click time: how soon a second click must follow the first to count as a double click. |
 | `udecl.h` | udecl -- a small DECLARATIVE TREE file: one node per line, a block of children in braces. |
 | `udes.h` | DES (FIPS 46-3), one 64-bit block at a time -- for the protocols that still require it, which here means VNC's password check (RFB 7.2.2). |
+| `udesklet_file.h` | A DESKLET TYPE'S MANIFEST: /usr/share/desklets/<id>.desklet -- a widget for the desktop described without loading its code, read by the desklet host, the desktop's Add widget menu and Software alik... |
 | `udevice.h` | THE MACHINE'S DEVICES, as one list -- what /bin/devctl prints and the Device Manager shows. |
 | `udiag.h` | A client of the diagnostic registry (abi/diag_abi.h): one command line to a provider by NAME -- `gui` is the desktop, `snd` soundd -- and its whole reply. |
 | `udirs.h` | THE PERSONAL FOLDERS -- Desktop, Documents, Music, Pictures, Videos, Downloads and Screenshots -- asked for BY NAME, never by path: XDG's user-dirs (`xdg-user-dir MUSIC`) and Windows' Known Folders. |
@@ -215,6 +216,7 @@ Private seams of a split module, not for apps: `ttf_internal.h`, `uimg_jpeg_int.
 | `uambient.h` | A STAGE TINTED BY A PICTURE (YouTube's "ambient mode"): the colours a picture's surroundings take from it, and the radial ground painted in them. |
 | `uapp.h` | uapp -- Toykit's application layer: describe your app, supply callbacks, and let the library own the window handshake and the event loop. |
 | `ucrt.h` | A CRT SCREEN EFFECT, as CPU passes over one rect of a surface: phosphor glow, scanlines, a phosphor mask, a vignette, flicker, static noise, and a curved tube in a bezel. |
+| `udesklet.h` | THE DESKLET PLUGIN ABI: what /lib/desklets/<id>.so exports and what the desklet host, /bin/wm/system/desklets, gives it (docs/design/desklets-design.md). |
 | `ugfx.h` | ugfx -- the userland drawing runtime for ring-3 window clients. |
 | `ugfx_glyph.h` | ugfx's glyph cache for characters past the session atlas (U+0100 and up): rasterized from the font's own .ttf, then the fallback list's faces (base/ufontfallback.h), then an outlined box, per proce... |
 | `ugfx_pix.h` | ugfx_pix -- the pixel loops under ugfx's glass and blending, one table per CPU tier (C, SSE2), chosen ONCE (pixman's implementation chain). |

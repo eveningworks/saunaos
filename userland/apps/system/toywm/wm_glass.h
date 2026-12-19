@@ -59,6 +59,12 @@ uint32_t wm_glass_ink_bg(enum wm_glass_surface surf, uint32_t bg, uint32_t groun
 // A WIN_POPUP_GLASS client's content, in place of wm_client_draw().
 void wm_glass_draw_client(const struct window *w);
 
+// A DESKLET's ARGB content (wm_desklets.h): alpha 0 shows the scene as it
+// is; any other pixel is laid over it -- over it FROSTED when the desklet
+// asked for blur, whatever the transparency settings say (the desklet's
+// look chose glass, not the desktop's). Its rect is a frosted rect then.
+void wm_glass_draw_desklet(const struct window *w);
+
 // Glass title bars (`desktop.transparency.windows=titlebars`).
 int wm_glass_titlebars(void);
 

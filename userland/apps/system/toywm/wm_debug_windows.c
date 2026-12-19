@@ -124,7 +124,8 @@ void cmd_windows(struct dbg_out *o, int json) {
             // -- the array index above is ACTIVATION order (wm_stacking()).
             const int *zpos;
             wm_stacking(&zpos);
-            dbg_out_printf(o, "\"above\":%s,\"stack\":%d,", w->above ? "true" : "false", zpos[i]);
+            dbg_out_printf(o, "\"above\":%s,\"desklet\":%s,\"stack\":%d,", w->above ? "true" : "false",
+                           w->desklet ? "true" : "false", zpos[i]);
             dbg_out_printf(o, "\"buf\":{\"front\":%d,\"gen\":%u},",
                          w->client_front, w->client_gen[w->client_front]);
             dbg_out_printf(o, "\"first_frame\":{\"w\":%d,\"h\":%d},", w->first_w, w->first_h);

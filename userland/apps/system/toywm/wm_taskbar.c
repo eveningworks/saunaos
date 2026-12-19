@@ -533,8 +533,11 @@ static int same_app(int a, int b) {
 // answer (uapp) otherwise put a button in the strip for the length of the
 // hold, under the screensaver that was about to cover it.
 // An unowned dialog is listed: it is its program's only window (WIN_DIALOG_NO_OWNER).
+// A desklet is never one of the person's windows (wm_desklets.h): this is
+// also what keeps it out of Alt+Tab and Show desktop.
 static int strip_window(int i) {
-    return !windows[i]->popup && (!windows[i]->dialog || windows[i]->dialog_owner == WIN_DIALOG_NO_OWNER);
+    return !windows[i]->popup && !windows[i]->desklet &&
+           (!windows[i]->dialog || windows[i]->dialog_owner == WIN_DIALOG_NO_OWNER);
 }
 static int shown_now(int i) {
     if (!wm_client_is_client_window(windows[i])) return 1;

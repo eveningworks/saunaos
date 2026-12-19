@@ -1,0 +1,14 @@
+# The Note desklet (userland/desklets/note.c; base/udesklet_file.h has the format).
+# Its text is kept in ~/.local/share/desklets/<n>/note.txt.
+[Desklet]
+Name=Note
+Comment=A few lines to keep in sight
+Icon=tb-notepad
+Library=/lib/desklets/note.so
+Size=260x180
+MinSize=160x100
+
+[Setting scrollbar]
+Label=Show the scrollbar
+Type=switch
+Default=on

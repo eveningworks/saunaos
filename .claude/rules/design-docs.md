@@ -20,6 +20,7 @@ this list says only when to read which.
 - `browser-design.md` -- before NetSurf, `uui_webview` or HTTP/1.1 work in `libhttp`.
 - `cc-design.md` -- before compiler, SDK or C++ work, and before believing the roadmap's "out of scope" line covers it.
 - `clipboard-design.md` -- before `uclip`, `clipboardd` or the drag slot.
+- `desklets-design.md` -- before `wm_desklets.c`, `WIN_REQ_DESKLET`, the desklet host, `ui/udesklet.h` or a desklet plugin.
 - `dos-design.md` -- before MZ, real mode in `cpu16`, a DOS interrupt or device, the VGA, the DOS shell, a snapshot, or DOS in Retro Launcher; its as-built sections are in `docs/design/dos-design/` by topic.
 - `dynlink-design.md` -- before the dynamic linker or a shared library's loading.
 - `errno-design.md` -- before a new error code or a syscall's failure path.

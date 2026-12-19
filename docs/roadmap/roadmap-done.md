@@ -706,6 +706,7 @@ them by title.
 - [x] A wide side taskbar with labelled buttons -- Windows 10's and KDE's wide vertical panels
 - [x] An auto-hidden taskbar shows itself when a window asks for attention -- Windows' flashing button
 - [x] Attention settings: an Attention section on the Taskbar page, focus stealing's level, the Terminal's Bell
+- [x] Desktop widgets: a clock, a note, a system monitor on the wallpaper -- KDE's plasmoids; Windows 11's Widgets board is the other shape
 
 ### Accessibility
 

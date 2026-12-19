@@ -1,0 +1,10 @@
+# The optional component System widget: a desklet (docs/design/desklets-design.md) --
+# its plugin and its manifest. Removed, the desktop's Add widget menu no
+# longer lists it, and one already placed is hidden until it is added back.
+Name=System widget
+Summary=Processor, memory and disk on the desktop
+Category=utility
+License=MIT
+Icon=tb-chart
+Needs=
+Paths=/lib/desklets/sysmon.so /usr/share/desklets/sysmon.desklet

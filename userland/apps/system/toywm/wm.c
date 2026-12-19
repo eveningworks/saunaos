@@ -34,6 +34,7 @@
 #include "ui/uui_menubar.h"   // uui_menubar_icon_px(): the menus' icons warmed at start
 #include "base/uworker.h"
 #include "wm_background.h"
+#include "wm_desklets.h"
 #include "wm_dnd.h"
 #include "wm_geometry.h"
 #include "wm_debug.h"
@@ -282,6 +283,9 @@ int wm_focus_index(void) {
         if (windows[i]->state == WIN_MINIMIZED || windows[i]->popup) continue;
         if (hidden && wm_client_is_client_window(windows[i]) && windows[i]->client_pid == hidden)
             continue;
+        // A DESKLET HAS THE KEYBOARD ONLY AFTER A PRESS IN IT: otherwise the
+        // focus falls past it, as it falls to the desktop on KDE.
+        if (windows[i]->desklet && !windows[i]->desklet_focus) continue;
         return i;
     }
     return -1;
@@ -302,12 +306,15 @@ static int dialog_owner_index(int i) {
 // layer does: a fullscreen screenshot overlay or video would otherwise
 // sit under a pinned clock. Focus on one of its dialogs counts.
 // `o` is a dialog's owner (dialog_owner_index()), -1 for anything else.
+// DESKLETS ARE THE BOTTOM LAYER (wm_desklets.h): over the desktop's
+// icons, under every window, whichever was pressed last.
 static int layer_of(int i, int o, int focus, int focus_owner) {
     const struct window *w = windows[i];
-    if (w->popup) return 3;
+    if (w->popup) return 4;
+    if (w->desklet) return 0;
     if (w->dialog && o >= 0) i = o, w = windows[o];
-    if (w->fullscreen && (i == focus || i == focus_owner)) return 2;
-    return w->above ? 1 : 0;
+    if (w->fullscreen && (i == focus || i == focus_owner)) return 3;
+    return w->above ? 2 : 1;
 }
 
 // AN OWNED DIALOG IS STACKED OVER ITS OWNER, whichever of them was raised last: each one is drawn,
@@ -323,7 +330,7 @@ const int *wm_stacking(const int **pos) {
     for (int i = 0; i < window_count; i++) g_own[i] = windows[i]->dialog ? dialog_owner_index(i) : -1;
     for (int i = 0; i < window_count; i++) g_lay[i] = layer_of(i, g_own[i], focus, focus_owner);
     int n = 0;
-    for (int layer = 0; layer < 4; layer++)
+    for (int layer = 0; layer < 5; layer++)
         for (int i = 0; i < window_count; i++) {
             if (g_lay[i] != layer) continue;
             if (g_own[i] >= 0 && g_lay[g_own[i]] == layer) continue;   // drawn with its owner
@@ -337,7 +344,7 @@ const int *wm_stacking(const int **pos) {
 }
 
 void wm_set_above(int idx, int above) {
-    if (idx < 0 || idx >= window_count || windows[idx]->popup) return;
+    if (idx < 0 || idx >= window_count || windows[idx]->popup || windows[idx]->desklet) return;
     above = !!above;
     if (windows[idx]->above == above) return;
     windows[idx]->above = above;
@@ -386,6 +393,10 @@ static uint32_t g_focus_told;
 
 void wm_focus_sync(void) {
     int f = wm_focus_index();
+    // A WINDOW HAS THE FOCUS: no desklet keeps a claim on it, or closing
+    // that window would hand the keyboard back to a clock (wm_desklets.h).
+    if (f >= 0 && !windows[f]->desklet)
+        for (int i = 0; i < window_count; i++) windows[i]->desklet_focus = 0;
     if (f >= 0 && !windows[f]->open_seq) windows[f]->open_seq = wm_next_open_seq();
     wm_attention_focused(f);
     uint32_t seq = f >= 0 ? windows[f]->open_seq : 0;
@@ -490,6 +501,7 @@ static void wm_window_closing(int idx) {
 }
 
 void bring_to_front(int idx) {
+    if (idx >= 0 && idx < window_count && windows[idx]->desklet) windows[idx]->desklet_focus = 1;
     if (idx == window_count - 1) { wm_focus_sync(); return; }
 
     // A real reorder -- this window's own footprint is now drawn on
@@ -1003,6 +1015,7 @@ void wm_screen_changed(void) {
     wm_logf("wm: screen changed -- %dx%d, %d scanout(s)\n", screen_w, screen_h,
             g_wm_screen.buffers);
     wm_bg_screen_changed();
+    wm_desklets_screen_changed();
 }
 
 // The usable area moved -- a new screen size, or a new taskbar height
@@ -1582,6 +1595,7 @@ void wm_run(void) {
         desktop_poll_config();
         wm_icons_config_poll();   // a new menu or tray size: its icons warmed again
         wm_bg_poll();   // the live background follows the picture's settings
+        wm_desklets_poll();   // the desklet host, started and kept running
 
         // The Start button's appearance, on the same counter. Its own
         // phase for the watchdog's sake but not because it is slow --
@@ -1925,6 +1939,7 @@ void wm_run(void) {
         // (wm_overlay.h). Before the focused window, or a Start menu
         // taller than its pane would scroll whatever is behind it.
         if (wheel != 0 && wm_overlay_wheel(mx, my, wheel)) wheel = 0;
+        if (wheel != 0 && wm_desklets_wheel(mx, my, wheel)) wheel = 0;   // the desklet under the pointer
 
         // EVERY QUEUED KEY, not one a frame: a burst (a paste, a held key
         // under a slow frame) otherwise outran the frame rate and the ring
@@ -2119,7 +2134,7 @@ void wm_run(void) {
                     else if (key == 'n' || key == 'N') { if (!cal) calendar_open_now(); }
                     else wm_show_desktop_toggle();
                     WM_REDRAW();
-                } else if ((key == 't' || key == 'T' || key == 0x14) && f >= 0 &&
+                } else if ((key == 't' || key == 'T' || key == 0x14) && f >= 0 && !windows[f]->desklet &&
                            (key_mods & KEY_MOD_CTRL) && (key_mods & KEY_MOD_SUPER) &&
                            !(key_mods & KEY_MOD_ALT) && !wm_shortcut_inhibited(f)) {
                     // CTRL+SUPER+T: Always on Top for the focused window --
@@ -2127,7 +2142,7 @@ void wm_run(void) {
                     // too: the state is the compositor's, not the frame's.
                     wm_set_above(f, !windows[f]->above);
                 } else if ((key == KEY_ARROW_LEFT || key == KEY_ARROW_RIGHT ||
-                            key == KEY_ARROW_UP || key == KEY_ARROW_DOWN) && f >= 0 &&
+                            key == KEY_ARROW_UP || key == KEY_ARROW_DOWN) && f >= 0 && !windows[f]->desklet &&
                            (key_mods & KEY_MOD_SUPER) &&
                            !(key_mods & (KEY_MOD_CTRL | KEY_MOD_ALT | KEY_MOD_SHIFT)) &&
                            !wm_overlay_modal_open() && !wm_shortcut_inhibited(f) &&
@@ -2135,7 +2150,7 @@ void wm_run(void) {
                     // SUPER+ARROWS snap the focused window -- Windows' keys
                     // (wm_snap.h). f may be renumbered after this.
                     WM_REDRAW();
-                } else if ((key == 'z' || key == 'Z') && f >= 0 && (key_mods & KEY_MOD_SUPER) &&
+                } else if ((key == 'z' || key == 'Z') && f >= 0 && !windows[f]->desklet && (key_mods & KEY_MOD_SUPER) &&
                            !(key_mods & (KEY_MOD_CTRL | KEY_MOD_ALT | KEY_MOD_SHIFT)) &&
                            !wm_overlay_modal_open() && !wm_shortcut_inhibited(f) &&
                            wm_snaplayout_open_for(f)) {
@@ -2170,7 +2185,15 @@ void wm_run(void) {
                     // be moved (maximized, fixed-size) hears the key too.
                     WM_REDRAW();
                 } else if (key == KEY_F4 && (key_mods & KEY_MOD_ALT) && f >= 0) {
-                    wm_request_close(f); // may shift windows[] -- f is dead after this
+                    // A DESKLET IS REMOVED FROM ITS OWN MENU, never by Alt+F4: the
+                    // key is swallowed, as it is on KDE's desktop.
+                    if (!windows[f]->desklet)
+                        wm_request_close(f); // may shift windows[] -- f is dead after this
+                    WM_REDRAW();
+                } else if (key == 0x1B && key_down && wm_desklets_editing() && (f < 0 || windows[f]->desklet)) {
+                    // ESC ENDS EDIT MODE where the desktop or a desklet has
+                    // the keys (wm_desklets.h) -- not where a window has them.
+                    wm_desklets_set_edit(0);
                     WM_REDRAW();
                 } else if (kt >= 0 && key != -1 && wm_client_is_client_window(windows[kt])) {
                     wm_client_send_key(windows[kt], key, key_mods);

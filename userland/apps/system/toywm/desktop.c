@@ -49,6 +49,8 @@
 #include <errno.h>
 #include "base/ulistdir.h"   // the desktop folder, however many files
 #include "base/uargbatch.h"  // a long path list split across spawns
+#include "base/udesklet_file.h"  // Add widget's types
+#include "wm_desklets.h"
 
 // THE ICON SIZE IS A SETTING (`desktop.icon_size`, small|medium|large ->
 // 32/48/64 px), read on the same generation poll as the wallpaper; the
@@ -2658,6 +2660,51 @@ static int can_paste(void) {
     return can;
 }
 
+// ADD WIDGET >: the installed desklet types (wm_desklets.h), each row's
+// label and icon COPIED and its type named by hash -- the list it came from is
+// replaced on a later frame while the menu may still be up.
+static struct context_menu_item *g_add_rows;
+static char **g_add_labels, **g_add_icons;
+static int g_add_n, g_add_cap;
+static int g_add_x, g_add_y;   // where the desktop was right-clicked
+
+static void menu_edit_desklets(void *ctx) {
+    (void)ctx;
+    wm_desklets_set_edit(!wm_desklets_editing());
+}
+
+static void menu_add_desklet(void *ctx) {
+    wm_desklets_add((uint32_t)(uintptr_t)ctx, g_add_x, g_add_y);
+}
+
+static int build_add_menu(void) {
+    for (int i = 0; i < g_add_n; i++) { free(g_add_labels[i]); free(g_add_icons[i]); }
+    g_add_n = 0;
+    const struct udesklet_type *t;
+    int n = wm_desklets_types(&t);
+    if (n > g_add_cap) {
+        struct context_menu_item *r = realloc(g_add_rows, (size_t)n * sizeof *r);
+        if (r) g_add_rows = r;
+        char **l = realloc(g_add_labels, (size_t)n * sizeof *l);
+        if (l) g_add_labels = l;
+        char **ic = realloc(g_add_icons, (size_t)n * sizeof *ic);
+        if (ic) g_add_icons = ic;
+        if (!r || !l || !ic) return 0;
+        g_add_cap = n;
+    }
+    for (int i = 0; i < n; i++) {
+        char *label = strdup(t[i].name), *icon = t[i].icon ? strdup(t[i].icon) : 0;
+        if (!label) { free(icon); break; }
+        g_add_labels[g_add_n] = label;
+        g_add_icons[g_add_n] = icon;
+        g_add_rows[g_add_n++] = (struct context_menu_item){
+            .label = label, .on_select = menu_add_desklet,
+            .ctx = (void *)(uintptr_t)udesklet_type_hash(t[i].id),
+            .icon = icon, .tint = UTHEME_ACT_CREATE };
+    }
+    return g_add_n;
+}
+
 void desktop_handle_right_click(int mx, int my) {
     static struct context_menu_item cats[DESKTOP_OPEN_CATS];
     static struct context_menu_item apps[DESKTOP_OPEN_APPS];
@@ -2737,6 +2784,15 @@ void desktop_handle_right_click(int mx, int my) {
     items[k++] = (struct context_menu_item){ .separator = 1 };
     items[k++] = (struct context_menu_item){ .label = "New", .sub = news, .sub_count = 2,
                                              .icon = UUI_VI_NEW_FILE, .tint = UUI_VT_NEW_FILE };
+    // A WIDGET LANDS WHERE THE DESKTOP WAS RIGHT-CLICKED, its card's corner there.
+    g_add_x = mx;
+    g_add_y = my;
+    int nadd = build_add_menu();
+    items[k++] = (struct context_menu_item){ .label = "Add widget", .sub = g_add_rows, .sub_count = nadd,
+                                             .icon = "tb-plus", .tint = UTHEME_ACT_CREATE,
+                                             .disabled = nadd == 0 };
+    items[k++] = (struct context_menu_item){ .label = "Edit widgets", .on_select = menu_edit_desklets,
+                                             .checked = wm_desklets_editing() };
     items[k++] = (struct context_menu_item){ .label = "Paste", .on_select = menu_paste,
                                              .icon = UUI_VI_PASTE, .tint = UUI_VT_PASTE,
                                              .accel = "Ctrl+V", .disabled = !can_paste() };

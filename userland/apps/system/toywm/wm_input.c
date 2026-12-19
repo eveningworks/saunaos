@@ -5,6 +5,7 @@
 #include "wm_internal.h"
 #include "wm_ptrlock.h"
 #include "wm_setup_hold.h"
+#include "wm_desklets.h" // a desktop press takes the keyboard from a desklet
 #include "wm_shadow.h"
 #include "wm_anim.h"   // wm_damage_window_rect(): a window's rect plus its shadow
 #include "start_menu.h"
@@ -541,6 +542,7 @@ void wm_handle_left_click(int mx, int my) {
     }
     // Nothing else claimed it -- the click landed on the desktop
     // background (or one of its icons). See desktop.h.
+    wm_desklets_unfocus();
     desktop_handle_click(mx, my);
 }
 
@@ -971,12 +973,15 @@ void wm_handle_thumb_button(int mx, int my, unsigned btn) {
 // there. A press still recorded on ANOTHER window is one whose buttons all
 // came up in this same sample, its release not yet handled: it ends now,
 // or that window never hears its MOUSE_UP.
+int content_press_x, content_press_y;
+
 void wm_press_arm(int fi, unsigned bit, int mx, int my) {
     struct window *o = wm_ref_get(content_pressed);
     if (o && o != windows[fi]) {
         wm_client_send_mouse(o, WIN_EV_MOUSE_UP, mx, my, 0);
         o = 0;
     }
+    if (!o) { content_press_x = mx; content_press_y = my; }
     content_pressed_btn = o ? (content_pressed_btn | (int)bit) : (int)bit;
     content_pressed = wm_ref_of(windows[fi]);
 }
@@ -1364,11 +1369,19 @@ void wm_update_drag_resize(int mx, int my, uint8_t buttons) {
             if (nx > max_x) nx = max_x;
             if (ny < wa.y) ny = wa.y;
             if (ny > max_y) ny = max_y;
+            // A DESKLET STAYS WHOLLY ON THE SCREEN: it has no title bar to
+            // fetch it back by, and the desktop is all it is drawn on.
+            if (w->desklet) {
+                if (nx > screen_w - w->w) nx = screen_w - w->w;
+                if (ny > screen_h - w->h) ny = screen_h - w->h;
+                if (nx < 0) nx = 0;
+                if (ny < 0) ny = 0;
+            }
 
             // CLAMPED FIRST, whichever is shown. An outline that
             // wandered somewhere the window may not go would be lying
             // about where the window will land.
-            if (move_outline_mode) {
+            if (move_outline_mode && !w->desklet) {
                 drag_outline_set(w, nx, ny, w->w, w->h);
             } else if (nx != w->x || ny != w->y) {
                 // Only a real move: this runs every pass while the title
@@ -1393,7 +1406,8 @@ void wm_update_drag_resize(int mx, int my, uint8_t buttons) {
             }
             int was = wm_ref_idx(dragging);
             dragging = WM_REF_NONE;
-            if (zone == WM_SNAP_MAXIMIZE) wm_set_maximized(was, 1);
+            if (windows[was]->desklet) wm_desklet_moved(was);   // its host saves where it is
+            else if (zone == WM_SNAP_MAXIMIZE) wm_set_maximized(was, 1);
             else if (zone) wm_snap_window_assisted(was, zone);
             else wm_geometry_save(windows[was]);   // a snap or maximize saves itself
         }

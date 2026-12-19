@@ -1,0 +1,18 @@
+# The System desklet (userland/desklets/sysmon.c; base/udesklet_file.h has the format).
+[Desklet]
+Name=System
+Comment=Processor, memory and disk at a glance
+Icon=tb-chart
+Library=/lib/desklets/sysmon.so
+Size=320x190
+MinSize=220x120
+
+[Setting memory]
+Label=Show memory
+Type=switch
+Default=on
+
+[Setting disk]
+Label=Show disk
+Type=switch
+Default=on

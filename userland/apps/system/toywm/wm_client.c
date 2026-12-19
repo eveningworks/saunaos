@@ -34,6 +34,7 @@
 #include "wm_ptrlock.h"
 #include "base/usaver.h"
 #include "wm_background.h"
+#include "wm_desklets.h"
 #include "wm_idle.h"
 #include "wm_dnd.h"
 #include "diag_abi.h"
@@ -1081,6 +1082,10 @@ static void on_window_hints(int pid, uint32_t id, unsigned flags, int min_w, int
     windows[idx]->fullscreen_ok = (flags & WIN_HINT_FULLSCREEN) ? 1 : 0;
     windows[idx]->min_w = min_w;
     windows[idx]->min_h = min_h;
+    // A DESKLET IS PLACED BY ITS CLIENT ALONE (WIN_REQ_DESKLET): hints that
+    // arrive after it -- the toolkit's CENTRED for an unowned window --
+    // must not move it, or it jumps from where it was added.
+    if (windows[idx]->desklet) { windows[idx]->no_shadow = 1; return; }
     // A restored maximized/snapped state waits for this (wm_geometry.h).
     if (!windows[idx]->first_w) wm_geometry_apply_state(idx);
     else windows[idx]->geom_state = 0;
@@ -1943,6 +1948,22 @@ static void req_attention(int from, struct wmchan_msg *m) {
     if (i >= 0) wm_attention_set(i, m->a != 0);
 }
 
+// Only the desklet host's toplevels (wm_desklets.h).
+static void req_desklet(int from, struct wmchan_msg *m) {
+    int i = find_client_window(from, m->window);
+    if (i < 0) return;
+    if (!wm_desklets_is_host(from)) {
+        static int told;   // one line per boot: a client retrying must not flood the log
+        if (!told++) wm_logf("wm: pid %d asked for a desklet and is not the host -- ignored\n", from);
+        return;
+    }
+    wm_desklet_request(i, m->a, m->b, (unsigned)m->c);
+}
+
+static void req_desklet_edit(int from, struct wmchan_msg *m) {
+    if (wm_desklets_is_host(from)) wm_desklets_set_edit(m->a != 0);
+}
+
 static void req_pong(int from, struct wmchan_msg *m) {
     on_window_pong(from, m->window, (uint32_t)m->a);
 }
@@ -1974,7 +1995,8 @@ static void req_move_start(int from, struct wmchan_msg *m) {
     wm_client_send_mouse(windows[idx], WIN_EV_MOUSE_UP, wm_ptr_x, wm_ptr_y, 0);
     content_pressed = WM_REF_NONE;
     unsigned edges = (unsigned)m->a & (WIN_EDGE_LEFT | WIN_EDGE_RIGHT | WIN_EDGE_TOP | WIN_EDGE_BOTTOM);
-    if (!edges) wm_begin_move(idx, wm_ptr_x, wm_ptr_y);
+    // FROM THE PRESS (wm_internal.h): the next motion catches the window up.
+    if (!edges) wm_begin_move(idx, content_press_x, content_press_y);
     else if (windows[idx]->resizable && windows[idx]->state != WIN_MAXIMIZED)
         wm_begin_resize(idx, (int)edges, wm_ptr_x, wm_ptr_y);
 }
@@ -2045,6 +2067,8 @@ static void (*const wm_req_table[])(int, struct wmchan_msg *) = {
     [WIN_REQ_TASKBAR_PROGRESS] = req_taskbar_progress,
     [WIN_REQ_TASKBAR_BADGE] = req_taskbar_badge,
     [WIN_REQ_ATTENTION] = req_attention,
+    [WIN_REQ_DESKLET] = req_desklet,
+    [WIN_REQ_DESKLET_EDIT] = req_desklet_edit,
     [WIN_REQ_PONG] = req_pong,
     [WIN_REQ_SYNC_DONE] = req_sync_done,
     [WIN_REQ_CLOSE_PID] = req_close_pid,
@@ -2073,6 +2097,7 @@ void wm_client_chan_pump(void) {
     int n = uchan_server_scan(&g_chan, gone, WM_CHAN_GONE_MAX);
     for (int i = 0; i < n; i++) {
         wm_bg_client_gone(gone[i]);
+        wm_desklets_client_gone(gone[i]);
         wm_screenshot_client_gone(gone[i]);   // its screen-sharing slot
         wm_cursor_img_client_gone(gone[i]);
         wm_launch_forget(gone[i]);            // a launch it was half way through sending

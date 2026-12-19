@@ -97,7 +97,7 @@ void wm_geometry_save(const struct window *win) { save_sized(win, 0, 0); }
 void wm_geometry_save_size(const struct window *win, int w, int h) { save_sized(win, w, h); }
 
 static void save_sized(const struct window *win, int want_w, int want_h) {
-    if (win->popup || g_restoring || win->geom_forgot) return; // a popup is placed by its client every time
+    if (win->popup || win->desklet || g_restoring || win->geom_forgot) return; // placed by its client every time
     const char *key = geom_key(win);
     if (!key || !remembers(key)) return;
 

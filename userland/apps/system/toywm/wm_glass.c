@@ -351,6 +351,44 @@ void wm_glass_draw_client(const struct window *w) {
     wm_stage(was);
 }
 
+void wm_glass_draw_desklet(const struct window *w) {
+    int was = wm_stage(WMS_GLASS);
+    struct ugfx_surface *s = wm_surface();
+    int x0 = window_content_x(w), y0 = window_content_y(w);
+    int x = x0, y = y0, cw = w->client_w, ch = w->client_h;
+    if (!w->client_buf || !clipped(&x, &y, &cw, &ch)) { wm_stage(was); return; }
+    // THE BLUR IS OF THE WHOLE RECT, cached by what is under it, and only
+    // into the scene: a ghost or a thumbnail has nothing beneath to blur.
+    const uint32_t *bd = 0;
+    if (w->desklet_blur && s == &g_wm_screen.back) {
+        uint32_t *b = screen_buf(&g_blur);
+        if (b) {
+            int same;
+            struct blur_entry *e = entry_for(s, x0, y0, w->client_w, w->client_h, &same);
+            int bx = x0, by = y0, bw = w->client_w, bh = w->client_h;
+            if (e || clipped(&bx, &by, &bw, &bh)) {
+                if (e) frosted(s, e, same, x0, y0, w->client_w, w->client_h, b);
+                else frosted(s, 0, 0, bx, by, bw, bh, b);
+                bd = b;
+            }
+        }
+    }
+    size_t stride = (size_t)s->w;
+    for (int j = y; j < y + ch; j++) {
+        const uint32_t *src = w->client_buf + (size_t)(j - y0) * (size_t)w->client_w + (x - x0);
+        uint32_t *dst = s->pixels + (size_t)j * stride + x;
+        const uint32_t *under = bd ? bd + (size_t)j * stride + x : dst;
+        for (int i = 0; i < cw; i++) {
+            uint32_t p = src[i];
+            uint8_t a = (uint8_t)(p >> 24);
+            if (!a) continue;
+            dst[i] = a == 255 ? (p & 0xFFFFFFu) : ugfx_blend(under[i], p & 0xFFFFFFu, a);
+        }
+    }
+    ugfx_mark_dirty_rect(s, x, y, cw, ch);
+    wm_stage(was);
+}
+
 int wm_glass_titlebars(void) {
     return g_on && g_windows == GW_TITLEBARS && g_alpha[WM_GLASS_WINDOW] < 255;
 }
@@ -438,8 +476,12 @@ static int frosted_on(enum wm_glass_surface surf) {
 }
 
 int wm_glass_frosted_rects(struct wm_glass_rect *out, int max) {
-    if (!g_on) return 0;
     int n = 0;
+    // A BLURRED DESKLET whether or not the desktop's glass is on.
+    for (int i = 0; i < window_count; i++)
+        if (windows[i]->desklet && windows[i]->desklet_blur && windows[i]->state != WIN_MINIMIZED)
+            n = add(out, n, max, windows[i]->x, windows[i]->y, windows[i]->w, windows[i]->h);
+    if (!g_on) return n;
     int focus = wm_focus_index();
     if (frosted_on(WM_GLASS_TASKBAR) && !wm_top_covers_screen()) {
         struct taskbar_geom g;

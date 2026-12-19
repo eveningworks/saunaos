@@ -43,7 +43,7 @@ A staged plan per area: what exists (measured), what is missing, the order to bu
 | [w16-design.md](w16-design.md) | w16: running 16-bit Windows programs |
 | [w16-jit-design.md](w16-jit-design.md) | A JIT for w16's 32-bit code, and the executable memory it needs |
 
-## Built (31)
+## Built (32)
 
 *every stage that was going to be built is; the doc is now the record of why*
 
@@ -53,6 +53,7 @@ A staged plan per area: what exists (measured), what is missing, the order to bu
 | [browser-design.md](browser-design.md) | A web browser |
 | [cc-design.md](cc-design.md) | A C and C++ compiler that runs on SaunaOS: GCC |
 | [clipboard-design.md](clipboard-design.md) | The clipboard past one page |
+| [desklets-design.md](desklets-design.md) | Desklets: widgets on the desktop |
 | [dynlink-design.md](dynlink-design.md) | Dynamic linking for SaunaOS |
 | [errno-design.md](errno-design.md) | Error codes: giving a failed syscall a reason |
 | [filemanager-design.md](filemanager-design.md) | A file manager, and the directory listing four things already draw |

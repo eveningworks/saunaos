@@ -374,6 +374,7 @@ static void minimize_rects(const struct window *w, int bx, int by, int bw, int b
 }
 
 void wm_anim_open(int idx) {
+    if (idx >= 0 && idx < window_count && windows[idx]->desklet) return;   // part of the desktop
     if (!anim_wanted() || idx < 0 || idx >= window_count) return;
     struct window *w = windows[idx];
     if (w->popup || w->fullscreen) return;
@@ -386,6 +387,7 @@ void wm_anim_open(int idx) {
 }
 
 void wm_anim_close(int idx) {
+    if (idx >= 0 && idx < window_count && windows[idx]->desklet) return;
     if (!anim_wanted() || idx < 0 || idx >= window_count) return;
     struct window *w = windows[idx];
     if (w->popup || w->fullscreen || w->state == WIN_MINIMIZED) return;

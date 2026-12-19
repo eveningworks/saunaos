@@ -340,6 +340,24 @@ each surface choosing its own kind. A client only marks where its glass is; the 
 as KDE's blur protocol has it. Off by default; Settings > Appearance >
 Transparency.
 
+**Widgets on the desktop** -- a Clock, a Note and a System monitor
+(processor over the last minute, memory, the disk), KDE's desktop widgets
+in shape: right-click the desktop > Add widget, and the widget lands where
+you clicked, above the icons and under every window, never on the taskbar
+or in Alt+Tab. Nothing moves by accident: right-click the desktop > Edit
+widgets (or add one) and every widget shows its strip -- move, resize,
+settings, remove, Done -- and a widget that takes no clicks (the clock)
+is also dragged by itself; Done or Esc ends it. A removed widget comes back
+with the Undo on its notice, text and all. The Note scrolls by wheel or its
+slim scrollbar, which its settings can hide. Each draws in one of three looks, Glass (a frosted card),
+On the wallpaper (no card, a shadow under the text) or Light (a light card
+in the apps' theme): Settings > Desktop > Widgets chooses for all of them,
+and a widget's own settings (from its strip or right-click) may choose
+another, beside its own options -- the clock's 24-hour time, seconds and
+date. Where they are is kept in `~/.config/desklets.conf`; the Note's text
+in `~/.local/share/desklets/`. Each widget is a plugin
+(`/lib/desklets/`) that Software can remove and add back.
+
 **The taskbar** sits on any screen edge -- bottom, top, left or right, a
 column of icons on a side, or of labelled rows once it is widened (Taskbar
 > Width) -- and, with Lock the taskbar off (its right-click menu), its

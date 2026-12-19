@@ -1226,6 +1226,23 @@ def icon_tb_move():
     return p.done()
 
 
+def icon_tb_drag():
+    # Four arrows out from the middle -- move it anywhere: KDE's
+    # transform-move, Windows' move cursor. The desklet strip's handle.
+    p = _Pen()
+    for (x1, y1) in ((12, 2.5), (12, 21.5), (2.5, 12), (21.5, 12)):
+        _arrow(p, 12, 12, x1, y1, head=4)
+    return p.done()
+
+
+def icon_tb_resize():
+    # A two-headed diagonal arrow -- the corner's resize cursor.
+    p = _Pen()
+    _arrow(p, 12, 12, 20.5, 20.5, head=5)
+    _arrow(p, 12, 12, 3.5, 3.5, head=5)
+    return p.done()
+
+
 def icon_tb_mkdir():
     # A folder with a plus in it -- freedesktop's folder-new.
     im, d = _tb()
@@ -1931,6 +1948,8 @@ ICONS = {
     "tb-tree": icon_tb_tree,
     "tb-copy": icon_tb_copy,
     "tb-move": icon_tb_move,
+    "tb-drag": icon_tb_drag,
+    "tb-resize": icon_tb_resize,
     "tb-mkdir": icon_tb_mkdir,
     "tb-archive": icon_tb_archive,
     "tb-pencil": icon_tb_pencil,

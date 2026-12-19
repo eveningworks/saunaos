@@ -47,6 +47,10 @@ void top_paint(struct uapp_top *t, struct ugfx_surface *s, struct uui_layout *la
         struct uapp_draw d = { s, UTHEME_TEXT, UTHEME_PANEL_BG };
         a->desc->on_draw_over(a, &d);
     }
+    if (dlg && dlg->desc.on_draw_over) {
+        struct uapp_draw d = { s, UTHEME_TEXT, UTHEME_PANEL_BG };
+        dlg->desc.on_draw_over(dlg, &d);
+    }
     caret_report(t, s);
 }
 
@@ -180,6 +184,15 @@ void uapp_window_place(struct uapp_window *w, int x, int y) {
     w->desc.place_x = x;
     w->desc.place_y = y;
     wmchan_send(WIN_REQ_DIALOG_PLACE, (uint32_t)w->top.slot, x, y, 0, 0);
+}
+
+void uapp_window_desklet(struct uapp_window *w, int x, int y, unsigned flags) {
+    if (!w || !w->top.slot) return;
+    wmchan_send(WIN_REQ_DESKLET, (uint32_t)w->top.slot, x, y, (int)flags, 0);
+}
+
+void uapp_desklet_edit(int on) {
+    wmchan_send(WIN_REQ_DESKLET_EDIT, 0, on ? 1 : 0, 0, 0, 0);
 }
 
 unsigned uapp_window_popup_begin(struct uapp_window *w) {

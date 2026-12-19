@@ -1012,7 +1012,12 @@ static void dispatch(struct uapp *a, const struct win_event *in) {
 
     struct win_event copy = *in;
     const struct win_event *ev = in;
-    if (in->window != a->window) {
+    // PROCESS-WIDE NEWS -- a setting, the font -- is sent to EVERY window,
+    // so an app with no main window (UAPP_NO_TOPLEVEL: the desklet host)
+    // hears it only through its others: handled here as the main window's
+    // would be, or nobody in the process would ever hear it.
+    int process_wide = (in->type == WIN_EV_SETTING || in->type == WIN_EV_FONT) && !uapp_has_toplevel(a);
+    if (in->window != a->window && !process_wide) {
         // A DIALOG WINDOW IS ITS OWN TOPLEVEL, so its event is handled
         // in its own coordinates and goes no further -- the translation
         // below is a POPUP's, and applying it here would move a press
@@ -1498,6 +1503,7 @@ static void dispatch(struct uapp *a, const struct win_event *in) {
         // An event type this build does not know about. Ignoring it is
         // the whole point: TWS can start sending something new without
         // every app being edited.
+        if (d->on_event && d->on_event(a, ev)) a->top.dirty = 1;
         break;
     }
 }

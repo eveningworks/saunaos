@@ -1,0 +1,24 @@
+# The Clock desklet (userland/desklets/clock.c; base/udesklet_file.h has the format).
+[Desklet]
+Name=Clock
+Comment=The time and the date
+Icon=tb-timer
+Library=/lib/desklets/clock.so
+Size=320x128
+MinSize=180x88
+
+[Setting 24h]
+Label=24-hour clock
+Type=switch
+Default=on
+
+[Setting seconds]
+Label=Show seconds
+Type=switch
+Default=on
+
+[Setting date]
+Label=Date
+Type=choice
+Choices=long:Long;short:Short;off:None
+Default=long
