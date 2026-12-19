@@ -4,10 +4,10 @@ One entry per tool in `tools/tests/gate/`: what it does, why it exists, and the 
 encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` finds a tool.
 
 Run by `tools/runners/preflight.sh`, every gate: the boot-free ones by a
-loop over this folder, then `boot_smoke_test`, `ktest_run` and
-`usertest_run` (as two `--shard`s) side by side on three guests, each on
-its own copy of `disk.img` and its own ports -- so no `/tests` program
-may rely on one run before it -- and then `ktest_run` ALONE: beside the
+loop over this folder, then `boot_smoke_test` and `usertest_run` (as
+three `--shard`s) side by side on four guests, each on its own copy of
+`disk.img` and its own ports -- so no `/tests` program may rely on one
+run before it -- and then `ktest_run` ALONE: beside the
 other guests the kernel suite's machine-wide checks went red far more
 often (`docs/roadmap/test-flakes.md`). A new test here is in the gate the moment
 it is saved.
@@ -61,9 +61,17 @@ it is saved.
   judged per file and by the second instance's SHARED vs private
   bytes -- and more) as one
   pass/fail table, asserting BOTH an
-  exit code and required output. In `preflight.sh`, as two shards
-  (`--shard 0/2 --instance 2`, `--shard 1/2 --instance 3`: every Nth
-  selected test from the Ith, GoogleTest's sharding) on guests of their own. **It runs `ls /lib`
+  exit code and required output. In `preflight.sh`, as three shards
+  (`--shard I/3 --plan FILE`, slots 2 to 4) on guests of their own,
+  **dealt by each test's measured time**: every run records each test's
+  seconds in the local test history (`test_history.py --times
+  usertest_run`), and a shard plan deals the slowest first to the
+  lightest shard -- the median of the last ten passing runs, 1.5 s for a
+  test never timed. GoogleTest's every-Nth deal left the five slowest
+  (lockless, samepage, passwd, toshsubshell, lockless_rw: ~110 s) mostly
+  in one shard, 146 s against 104. `--write-plan N FILE` writes the plan
+  ONCE for shards started together, which a test added since refuses
+  rather than leaving it in no shard. **It runs `ls /lib`
   first and stops at once, with the kernel log's loader lines, when the
   guest cannot start a dynamic program** -- otherwise every test waits
   out its 90 s verdict deadline, three hours of silence (a7d276b7). Its

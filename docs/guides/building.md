@@ -273,10 +273,10 @@ python3 tools/runners/gui_regress.py    # every GUI test tool as one table
 ```
 
 The gate is a clean build and `make iso`, then side by side the `NOGPL=1`
-build, the static checks (`tools/runners/checks.py`), the host checks and
-the gate tests that boot nothing, then three guests -- the boot smoke
-test, the in-kernel suite and the ring-3 `/tests` -- and a `git status`
-summary. Its header comment in `tools/runners/preflight.sh` is the list.
+build, the host checks and the gate tests that boot nothing, then the
+static checks (`tools/runners/checks.py`), then four guests at once --
+the boot smoke test and the ring-3 `/tests` in three shards -- then the
+in-kernel suite alone, and a `git status` summary. Its header comment in `tools/runners/preflight.sh` is the list.
 
 Writing a test is a `KTEST()` block in a `*_test.c` next to the code it
 exercises. It registers itself through a linker section — no registry,

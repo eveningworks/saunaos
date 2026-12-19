@@ -54,7 +54,7 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   `tools/checks/`, `check_deps.py` and `check_layout.py` among them) +
   `genttf.py --check` + `runners/hostchecks.py --gate` + every
   boot-free test in `tools/tests/gate/` (found by folder) +
-  `boot_smoke_test.py` + `usertest_run.py` (two shards) SIDE BY SIDE on
+  `boot_smoke_test.py` + `usertest_run.py` (three shards, dealt by measured time) SIDE BY SIDE on
   their own disk copies, then `ktest_run.py` alone on a quiet host (the
   kernel suite's machine-wide checks went red beside other guests). The
   steps between the ISO and the guests that boot nothing -- the NOGPL

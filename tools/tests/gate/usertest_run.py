@@ -33,7 +33,8 @@ Usage:
     python3 tools/tests/gate/usertest_run.py -k libc         # only matching tests
     python3 tools/tests/gate/usertest_run.py --list          # what's in it, and what isn't
     python3 tools/tests/gate/usertest_run.py --instance 2    # alongside another VM
-    python3 tools/tests/gate/usertest_run.py --shard 0/2 --instance 2   # half the tests
+    python3 tools/tests/gate/usertest_run.py --shard 0/2 --instance 2   # half the tests, by time
+    python3 tools/tests/gate/usertest_run.py --write-plan 3 plan.json   # what preflight shards by
 
 Works against a COPY of disk.img by default (several of these write
 files), so it never disturbs an image the user has a QEMU open on.
@@ -49,6 +50,7 @@ RUNNER = {"covers": "ring-3 /tests diagnostics"}
 
 
 import argparse
+import json
 import os
 import re
 import subprocess
@@ -61,6 +63,7 @@ import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
 from vm import parse_framed   # noqa: E402
 from harness import copy_disk  # noqa: E402
 from host_latency import shallow_idle  # noqa: E402
+import test_history  # noqa: E402
 
 REPO = toolpath.REPO
 VM = toolpath.tool("vm.py")
@@ -983,6 +986,40 @@ def run_one(args, name, spawned=False):
     return (m.group(1) if m else None), out
 
 
+# Each test's seconds this run, for test_history (`--times usertest_run`)
+# and for the next run's shards.
+_TIMES = {}
+_FAILED = []
+DEFAULT_COST_S = 1.5   # a test with no recorded time yet
+
+
+def costs(names, last=10):
+    """Each test's median seconds over the last `last` PASSING runs that ran
+    it (test_history), DEFAULT_COST_S for one never timed. A failed run's
+    times are left out: a test at its verdict deadline is not its cost."""
+    seen = {}
+    rows = [r for r in test_history.load() if r.get("tool") == "usertest_run"
+            and r.get("verdict") == "PASS" and r.get("timings")]
+    for r in reversed(rows):
+        for k, v in r["timings"].items():
+            if k in names and len(seen.setdefault(k, [])) < last:
+                seen[k].append(v)
+    return {n: sorted(seen[n])[len(seen[n]) // 2] if seen.get(n) else DEFAULT_COST_S for n in names}
+
+
+def plan(names, n):
+    """`names` dealt into `n` shards by measured time: the longest first,
+    each to the shard with the least so far (LPT, which GoogleTest's own
+    round robin is not). Deterministic for one history."""
+    cost = costs(set(names))
+    shards, load = [[] for _ in range(n)], [0.0] * n
+    for name in sorted(names, key=lambda x: (-cost[x], x)):
+        i = min(range(n), key=lambda j: (load[j], j))
+        shards[i].append(name)
+        load[i] += cost[name]
+    return shards, load
+
+
 def run_all(args, selected, tmp):
     """Boots the guest and runs `selected`; None when it would not start."""
     try:
@@ -1016,7 +1053,9 @@ def run_all(args, selected, tmp):
                 want = [f"{name}: all checks passed"]
             if forbid is None:
                 forbid = ["FAIL"]
+            t0 = time.time()
             code, out = run_one(args, name, spawned)
+            _TIMES[name] = time.time() - t0
             problems = []
             if spawned:
                 pass  # judged by its printed verdict alone
@@ -1106,9 +1145,16 @@ def main():
     ap.add_argument("-k", metavar="SUBSTR", default="",
                     help="only tests whose name contains SUBSTR")
     ap.add_argument("--shard", default=None, metavar="I/N",
-                    help="run every Nth selected test from the Ith (0-based) on a guest of its own -- "
-                         "GoogleTest's GTEST_SHARD_INDEX/TOTAL_SHARDS; preflight runs two at once. "
+                    help="run the Ith (0-based) of N shards on a guest of its own -- GoogleTest's "
+                         "GTEST_SHARD_INDEX/TOTAL_SHARDS, but dealt by each test's measured time "
+                         "(test_history), so the shards end together; preflight runs three at once. "
                          "So no test may rely on one before it: each shard boots a fresh image")
+    ap.add_argument("--plan", default=None, metavar="FILE",
+                    help="with --shard: take the shards from FILE (--write-plan) rather than "
+                         "from the history now -- what several shards started at once must share, "
+                         "or a test could land in two or none")
+    ap.add_argument("--write-plan", nargs=2, default=None, metavar=("N", "FILE"),
+                    help="write the N-shard plan for the selected tests to FILE and exit")
     ap.add_argument("--list", action="store_true",
                     help="print what is run and what is deliberately not")
     args = ap.parse_args()
@@ -1132,13 +1178,32 @@ def main():
         except ValueError:
             print(f"usertest_run: --shard takes I/N with 0 <= I < N, not {args.shard!r}")
             return 2
-        selected = selected[i::n]
+        names = [t[0] for t in selected]
+        if args.plan:
+            with open(args.plan) as f:
+                shards = json.load(f)["shards"]
+            # The plan must cover exactly what this run selects: a test added since would be
+            # in no shard, silently.
+            planned = [x for sh in shards for x in sh]
+            if len(shards) != n or sorted(planned) != sorted(names):
+                print(f"usertest_run: {args.plan} is not a {n}-shard plan of these tests -- write it again")
+                return 2
+        else:
+            shards, _ = plan(names, n)
+        mine = set(shards[i])
+        selected = [t for t in selected if t[0] in mine]
         if not selected:
             print(f"usertest_run: shard {i}/{n} has no tests")
             return 2
     if not selected:
         print(f"usertest_run: no test matches -k {args.k!r}")
         return 2
+    if args.write_plan:
+        shards, load = plan([t[0] for t in selected], int(args.write_plan[0]))
+        with open(args.write_plan[1], "w") as f:
+            json.dump({"shards": shards, "seconds": [round(x, 1) for x in load]}, f)
+        print("usertest_run: plan " + ", ".join(f"{len(sh)} tests ~{x:.0f}s" for sh, x in zip(shards, load)))
+        return 0
 
     tmp = None
     if not args.disk:
@@ -1169,6 +1234,7 @@ def main():
     for name, problems, out in results:
         if problems:
             failed += 1
+            _FAILED.append(name)
             print(f"  FAIL  {name:<18} {'; '.join(problems)}")
             # The test's OWN lines first, all of them: a self-checking
             # binary says which phase failed, and that line is usually
@@ -1203,5 +1269,18 @@ def main():
     return 1 if failed else 0
 
 
+def recorded():
+    """main(), recorded in the local test history with each test's time --
+    what the next run's shards are dealt by."""
+    started = time.time()
+    with test_history.capture() as printed:
+        rc = main()
+    if _TIMES:
+        test_history.record("usertest_run", "PASS" if rc == 0 else "FAIL", rc=rc,
+                            duration=time.time() - started, timings=_TIMES, failures=_FAILED,
+                            log_text="".join(printed))
+    return rc
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(recorded())

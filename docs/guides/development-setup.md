@@ -23,6 +23,11 @@ sudo pacman -S --needed base-devel nasm grub xorriso mtools qemu-full edk2-ovmf 
 # docs/tools.md explains what for. ccache is the one worth having first,
 # because the gate starts with `make clean` every time (2.37s -> 0.40s).
 sudo pacman -S --needed ccache bear ruff shellcheck github-cli python-pillow docker
+# ...and give it room: the gate builds the tree twice (the NOGPL lane
+# with other flags), the nightly worktree and build/hostui add more, and
+# at ccache's default 5 GiB it evicts what the next gate needs (its
+# NOGPL lane 59 s -> 91 s, 2026-12-19).
+ccache -M 20G
 
 # Optional: `make toolchain EXTRAS=1`, the x86_64-saunaos cross GCC
 # (docs/design/cc-design.md). GCC links the HOST's GMP, MPFR and MPC rather than
