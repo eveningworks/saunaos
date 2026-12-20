@@ -2152,8 +2152,10 @@ void wm_client_chan_pump(void) {
         wm_screenshot_client_gone(gone[i]);   // its screen-sharing slot
         wm_cursor_img_client_gone(gone[i]);
         wm_launch_forget(gone[i]);            // a launch it was half way through sending
+        // An owner takes its dialogs and popups with it, so window_count may
+        // fall by MORE than one a round: `w` is checked against it each time.
         for (int w = window_count - 1; w >= 0; w--)
-            if (windows[w]->client_pid == gone[i])
+            if (w < window_count && windows[w]->client_pid == gone[i])
                 on_window_destroyed(gone[i], windows[w]->client_win);
     }
     wm_screenshot_clip_watch();   // a screen sharer hears of a new copy
