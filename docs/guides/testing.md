@@ -515,8 +515,8 @@ remote objects. Nothing a tool asks for is emulator-specific: `gui menu
 same `gui` vocabulary reached from a program.
 
 **What hardware cannot do is REFUSED BY NAME, not faked.** A tool that
-needs the QEMU monitor (`hmp()`), a held button (`mouse_down()`,
-`key_down()`) or relative motion with no target (`move_rel()`) raises
+needs the QEMU monitor (`hmp()`), a held key (`key_down()`) or relative
+motion with no target (`move_rel()`) raises
 `RemoteUnsupported`, and the runner reports that tool as **N/A with the
 reason** rather than as a failure -- "this check needs an emulator" and
 "the desktop is broken" are different answers.

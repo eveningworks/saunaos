@@ -597,7 +597,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 **Needs:** nothing. Collected 2026-12-15 against Windows 11 and KDE; not yet picked. Lock in Start, virtual desktops and Night light are already listed (Users and privilege; Desktop visual polish).
 
-**Status (2026-12-20; `tray:`, `start:`, `taskbar:`, `clipboard:`, `desklets:`):** last shipped: desklets snap into line with each other and the screen edges, with guide lines; before it a dragged desklet reaches every edge, its strip hidden for the drag. Next: unpicked -- a desklet redraws only the part that changed is the open saving.
+**Status (2026-12-20; `tray:`, `start:`, `taskbar:`, `clipboard:`, `desklets:`):** last shipped: a desklet opens in its place, no longer in the middle of the screen first; before it desklets snap into line with each other and the screen edges, with guide lines, and a dragged one reaches every edge. Next: unpicked -- a desklet redraws only the part that changed is the open saving.
 
 - [ ] Focus stealing prevention for a raise -- `WIN_REQ_ACTIVATE` and `_OWN` still bring a background app's window forward
 - [ ] A bell in a background Terminal tab marks the tab -- Konsole's bell icon; today only an unfocused window's button lights

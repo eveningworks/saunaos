@@ -175,6 +175,8 @@ struct uapp_window *uapp_window_open(struct uapp *a, const struct uapp_window_de
     // Before the first frame, so it is never seen where the compositor would have centred it.
     if (desc->flags & UAPP_WIN_PLACED)
         wmchan_send(WIN_REQ_DIALOG_PLACE, (uint32_t)slot, desc->place_x, desc->place_y, 0, 0);
+    if (desc->desklet) uapp_window_desklet(d, desc->desklet);
+    d->desc.desklet = 0;   // the caller's, gone once this returns
     d->top.dirty = 1;
     dlg_flush(d);
     return d;
@@ -188,18 +190,17 @@ void uapp_window_place(struct uapp_window *w, int x, int y) {
     wmchan_send(WIN_REQ_DIALOG_PLACE, (uint32_t)w->top.slot, x, y, 0, 0);
 }
 
-void uapp_window_desklet(struct uapp_window *w, int x, int y, const struct win_desklet_card *card,
-                         unsigned flags) {
+void uapp_window_desklet(struct uapp_window *w, const struct uapp_desklet *p) {
     if (!w || !w->top.slot || !wmchan()) return;
     w->desklet = 1;
     struct wmchan_msg m;
     memset(&m, 0, sizeof m);
     m.type = WIN_REQ_DESKLET;
     m.window = (uint32_t)w->top.slot;
-    m.a = x;
-    m.b = y;
-    m.c = (int)flags;
-    m.card = *card;
+    m.a = p->x;
+    m.b = p->y;
+    m.c = (int)p->flags;
+    m.card = p->card;
     uchan_send_wait(&g_wmchan, &m, sizeof m, WMCHAN_SEND_WAIT_MS);
 }
 

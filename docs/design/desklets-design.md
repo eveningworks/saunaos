@@ -302,6 +302,11 @@ wallpaper and a screensaver are background by their directories.
   it is a STATE, owed and sent again when the inbox was full
   (`WM_PEND_PLACED`). In edit mode it also comes when the taskbar moves or the
   screen changes size, the card moved or not: the strip's side may have gone.
+- **A desklet is one from its first frame** (`uapp_window_desc.desklet`).
+  Opening a window shows its first frame, so a request sent after the open
+  came too late: the desklet was seen opening as an ordinary window in the
+  middle of the screen, animation and all, then jumping to its place. In edit
+  mode it opens with its strip. `gui desklets` says `late` of one that was not.
 - **Out of sight is asked of the part ON the screen**
   (`wm_desklet_covered()`): no window can cover a shadow that hangs off it, and
   a card flush with an edge would have gone on drawing under a maximized one.

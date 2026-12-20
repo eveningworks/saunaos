@@ -335,6 +335,7 @@ struct window {
     // Its CARD in the window -- what is kept on the screen -- and the place
     // owed to its next frame (WIN_DESKLET_WITH_FRAME) while `card_owed`.
     uint8_t card_owed, owed_lines;
+    uint8_t desklet_late;   // it had a frame on screen before it was a desklet: seen as a window
     int card_x, card_y, card_w, card_h;
     int owed_x, owed_y, owed_cx, owed_cy, owed_cw, owed_ch;
     // SNAPPED into a share of the work area (wm_snap.h's packed zone), 0

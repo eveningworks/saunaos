@@ -568,12 +568,22 @@ struct uapp_window;
 // No shadow round it (WIN_HINT_NO_SHADOW): w16's 3.1 windows over its main one.
 #define UAPP_WIN_NO_SHADOW 0x10
 
+struct uapp_desklet {
+    int x, y;
+    struct win_desklet_card card;
+    unsigned flags;
+};
+
 struct uapp_window_desc {
     const char *title;
     int w, h;              // CONTENT size; derive it from the font
     unsigned flags;        // UAPP_WIN_*
     int min_w, min_h;      // UAPP_WIN_RESIZABLE's floor; 0 is the size it opens at
     int place_x, place_y;  // UAPP_WIN_PLACED's offset
+    // A DESKLET FROM ITS FIRST FRAME (uapp_window_desklet()'s arguments): the
+    // open shows that frame, and a window made a desklet after it has been
+    // seen opening in the middle of the screen. Read during the open only.
+    const struct uapp_desklet *desklet;
     // The window this one belongs to: NULL for the app's main window (none
     // in a UAPP_NO_TOPLEVEL app: unowned, with a taskbar button of its
     // own). Else a window of such an app -- an SDL program's message box
@@ -718,13 +728,10 @@ void uapp_window_move_start(struct uapp_window *w, unsigned edges);
 void uapp_window_place(struct uapp_window *w, int x, int y);
 // A DESKLET (abi/win_proto.h's WIN_REQ_DESKLET): a widget on the desktop,
 // its pixels ARGB -- granted to the desklet host alone. `card` is where its
-// card is in the window and (x, y) where that card goes on the screen. Call
-// it straight after uapp_window_open(), before the first frame, and again
-// to move it. `flags`: WIN_DESKLET_*. A frame equal to the one on screen is
-// not presented.
-struct win_desklet_card;
-void uapp_window_desklet(struct uapp_window *w, int x, int y, const struct win_desklet_card *card,
-                         unsigned flags);
+// card is in the window and (x, y) where that card goes on the screen. Opened
+// as one by its desc's `desklet`; this moves it. `flags`: WIN_DESKLET_*. A
+// frame equal to the one on screen is not presented.
+void uapp_window_desklet(struct uapp_window *w, const struct uapp_desklet *p);
 // The part of the screen clear of the taskbar (WIN_REQ_WORK_AREA), the whole
 // screen when the compositor cannot be asked: what a maximized window fills,
 // or with `popup` where a popup is placed -- a margin inside it, and clear of

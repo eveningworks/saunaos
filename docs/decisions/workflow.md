@@ -227,8 +227,7 @@ chokepoint every tool passes through, the same argument
 Each object prints one line naming the machine, because the failure this
 trades against is a reader believing the wrong machine was measured.
 
-**Why refusals are by name.** `hmp()`, `mouse_down()`, `key_down()` and
-`move_rel()` raise `RemoteUnsupported` with the reason instead of
+**Why refusals are by name.** `hmp()`, `key_down()` and `move_rel()` raise `RemoteUnsupported` with the reason instead of
 degrading. The runner reports such a tool as N/A, not FAIL: a suite that
 conflates "this check needs an emulator" with "the desktop is broken"
 teaches its reader to ignore red, which is the one thing a test tier

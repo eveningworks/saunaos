@@ -180,6 +180,8 @@ def lifetime(dbg, qmp, res):
     dbg.send(f"sh kill -9 {pid}")
     back = wait_for(lambda: host(dbg) not in (0, pid) and desklets(dbg), 20.0)
     res.check("killed, the host comes back with its desklet", bool(back), f"{dbg.json('gui desklets')}")
+    res.check("...in its place from its first frame, as at a sign-in",
+              bool(back) and not any(d["late"] for d in desklets(dbg)), f"{desklets(dbg)}")
     if not back:
         return
 
@@ -288,8 +290,9 @@ def run(dbg, qmp, res, tmp):
     d = new[0]
     base_w = CLOCK_W + 2 * MARGIN   # its window with no strip
     # ADDING ENTERS EDIT MODE (KDE 6's): the strip is up, on the side with
-    # room -- its window grows for it a moment after it first shows.
-    d = wait_for(lambda: next((x for x in desklets(dbg) if x["win"] == d["win"] and x["w"] > base_w), None), 5.0) or d
+    # room. LISTED BEFORE ITS FIRST FRAME, which the picture below needs.
+    d = wait_for(lambda: next((x for x in desklets(dbg) if x["win"] == d["win"] and x["w"] > base_w and x["present"]),
+                              None), 5.0) or d
     res.check("adding enters edit mode: its strip is up", d["w"] == base_w + STRIP, f"desklet={d}")
     card = lambda x: tuple(x["card"][:2])   # noqa: E731
     cx0, cy0 = card(d)

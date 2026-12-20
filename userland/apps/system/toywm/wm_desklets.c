@@ -359,6 +359,7 @@ void wm_desklet_request(int idx, int x, int y, unsigned flags, const struct win_
         // focus keeps it. A create kept from the focus lit an attention
         // mark the desklet must not keep (wm_attention.c).
         wm_attention_set(idx, 0);
+        w->desklet_late = w->client_seq[w->client_front] != 0;
         w->desklet = 1;
         w->desklet_focus = 0;
         w->dialog = 0;
@@ -447,10 +448,10 @@ int wm_desklets_describe(char *out, int cap) {
         if (!w->desklet) continue;
         n += snprintf(out + n, (size_t)(cap - n),
                       "%s{\"win\":%u,\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,\"card\":[%d,%d,%d,%d],\"blur\":%d,\"focus\":%d,"
-                      "\"suspended\":%d,\"present\":%u}",
+                      "\"suspended\":%d,\"late\":%d,\"present\":%u}",
                       first ? "" : ",", w->client_win, w->x, w->y, w->w, w->h, w->x + w->card_x,
                       w->y + w->card_y, w->card_w, w->card_h, w->desklet_blur,
-                      w->desklet_focus, w->ev_suspended, w->client_seq[w->client_front]);
+                      w->desklet_focus, w->ev_suspended, w->desklet_late, w->client_seq[w->client_front]);
         first = 0;
     }
     if (n < cap) n += snprintf(out + n, (size_t)(cap - n), "],\"guides\":[");

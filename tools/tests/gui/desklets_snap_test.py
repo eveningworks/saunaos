@@ -82,6 +82,9 @@ def run(dbg, qmp, res, tmp):
     if not res.check("a System, a Clock and a Note are added", bool(sysm and clock and note), f"{desklets(dbg)}"):
         return
 
+    res.check("each was a desklet from its first frame, never a window in the middle of the screen",
+              not any(d["late"] for d in desklets(dbg)), f"{desklets(dbg)}")
+
     def get(win):
         return next(d for d in desklets(dbg) if d["win"] == win)
 

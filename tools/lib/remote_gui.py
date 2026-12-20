@@ -36,11 +36,10 @@ QEMU itself:
 
   * `hmp()` -- the monitor. The one oracle a guest cannot fake, and
     there is no monitor in front of real hardware.
-  * `mouse_down()` / `mouse_up()` / `key_down()` / `key_up()` -- a HELD
-    button or key. The compositor's injection queue has no press
-    without its release (wm_debug_drive.c's gui click is one indivisible
-    move-press-hold-release), so holding cannot be expressed. Use
-    `drag()`, which the WM does implement as one gesture.
+  * `key_down()` / `key_up()` -- a HELD key: `gui key` sends a press and
+    its release together. (A held BUTTON works: `mouse_down()` is `gui
+    hold`, the left button down at the real pointer until `mouse_up()` or
+    30 s.)
   * `move_rel()` -- relative motion with no absolute target. `goto()`
     works, because the kernel can warp.
 

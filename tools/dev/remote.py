@@ -521,7 +521,9 @@ def do_update(host, port, url, reboot, wait, timeout):
     if stalled:
         return 1
     if not any("restart to finish" in ln.lower() for ln in tail):
-        return 0 if any("up to date" in ln.lower() or "nothing to" in ln.lower() for ln in tail) else 1
+        # "Updated to X." with nothing about a restart: done, and none needed.
+        done = ("up to date", "nothing to", "updated to")
+        return 0 if any(w in ln.lower() for ln in tail for w in done) else 1
     if not reboot:
         return 0
     rc = do_reboot(host, port, None, False, wait, timeout)

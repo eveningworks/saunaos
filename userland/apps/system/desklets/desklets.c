@@ -339,6 +339,11 @@ static void layout(struct dk *k, int *ww, int *wh) {
     *wh = b - t + 2 * m;
 }
 
+static struct uapp_desklet place_of(const struct dk *k) {
+    return (struct uapp_desklet){ k->x, k->y, { k->card_x, k->card_y, k->cw, k->ch },
+                                  dk_look(k) == UDESKLET_GLASS ? WIN_DESKLET_BLUR : 0 };
+}
+
 void dk_place(struct dk *k) {
     if (!k->win) return;
     int ox = k->card_x, oy = k->card_y, ww, wh;
@@ -351,11 +356,10 @@ void dk_place(struct dk *k) {
     }
     int resized = ww != k->win_w || wh != k->win_h, shifted = ox != k->card_x || oy != k->card_y;
     if (resized) uapp_window_resize(k->win, ww, wh);
-    struct win_desklet_card card = { k->card_x, k->card_y, k->cw, k->ch };
-    uapp_window_desklet(k->win, k->x, k->y, &card,
-                        (dk_look(k) == UDESKLET_GLASS ? WIN_DESKLET_BLUR : 0) |
-                        (shifted || resized ? WIN_DESKLET_WITH_FRAME : 0) |
-                        (k->guides ? WIN_DESKLET_GUIDES : 0));
+    struct uapp_desklet p = place_of(k);
+    if (shifted || resized) p.flags |= WIN_DESKLET_WITH_FRAME;
+    if (k->guides) p.flags |= WIN_DESKLET_GUIDES;
+    uapp_window_desklet(k->win, &p);
     k->win_x = k->x - k->card_x; k->win_y = k->y - k->card_y; k->win_w = ww; k->win_h = wh;
     // A NEW SIZE IS DRAWN EVEN OUT OF SIGHT: the compositor takes the size from
     // the frame, so one kept owed could never come into view. So is a shift,
@@ -378,12 +382,17 @@ static void on_draw(struct uapp_window *w, struct uapp_draw *d) {
 }
 
 static int open_window(struct dk *k) {
+    k->strip = g_edit;   // in edit mode it opens with its strip
     layout(k, &k->win_w, &k->win_h);
+    k->win_x = k->x - k->card_x;
+    k->win_y = k->y - k->card_y;
+    struct uapp_desklet p = place_of(k);
     k->win = uapp_window_open(g_app, &(struct uapp_window_desc){
         .title = k->type->name,
         .w = k->win_w, .h = k->win_h,
         .flags = UAPP_WIN_NO_DECOR | UAPP_WIN_NO_SHADOW,
         .state = k,
+        .desklet = &p,
         // LAST, after anything the toolkit draws into the window (uapp.h).
         .on_draw_over = on_draw,
         .on_press = dk_on_press,
@@ -397,10 +406,7 @@ static int open_window(struct dk *k) {
         .on_placed = dk_on_placed,
         .on_suspend = on_suspend,
     });
-    if (!k->win) return 0;
-    k->win_w = k->win_h = 0;   // dk_place() sends both
-    dk_place(k);
-    return 1;
+    return k->win != 0;
 }
 
 static void dk_free(struct dk *k) {
@@ -448,7 +454,6 @@ static struct dk *make(const struct udesklet_type *t, int n, int x, int y, int w
     g_dk[g_ndk++] = k;
     arm_tick();   // what create() asked for, before the list held it
     if (!open_window(k)) fprintf(stderr, "desklets: no window for desklet %d\n", n);
-    else if (g_edit) dk_show_strip(k, 1);
     return k;
 }
 
