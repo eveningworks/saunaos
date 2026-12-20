@@ -479,6 +479,7 @@ Full entries: [`docs/tools/hostchecks.md`](tools/hostchecks.md).
 - `cpu16_hostcheck.py` -- Check w16's 16-bit CPU interpreter against the real CPU, and its JIT against the interpreter
 - `cxx_headers_hostcheck.py` -- Every header the SDK ships outside libc -- the toolkit's base/ net/
 - `des_hostcheck.py` -- Check userland/libs/base/udes.c against OpenSSL's DES, on the HOST
+- `desklet_draw_hostcheck.py` -- A desklet's frame drawn from its last one is, byte for byte, the frame drawn from nothing
 - `divti3_hostcheck.py` -- Check tolibc's 128-bit division helpers against Python bignums, on the HOST
 - `dos16_hostcheck.py` -- Check w16's DOS machine headless: real mode, the MZ loader, DOS's calls and the text screen
 - `ec_hostcheck.py` -- The embedded controller's byte protocol against a simulated EC, on the host

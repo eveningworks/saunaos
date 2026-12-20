@@ -637,6 +637,14 @@ the rest in the sweep. Each stays a standalone script with its own
   rather than turned into a plausible-looking layout. The refusals
   matter most: a refusal sends the driver back to the boot protocol,
   and a plausible-looking layout is the one that gets used.
+- **`desklet_draw_hostcheck.py`** -- the desklet host's `dk_draw.c`, which
+  works out again only the rect where a desklet's content changed, with the
+  host gcc under ASan and UBSan over stand-ins for the toolkit: after each
+  seeded step (content, look, outline, scale, size, strip, hover) the frame
+  must be byte for byte the one a new desklet draws, and a content-only step
+  must not paint the ground again. Prints a hash of every frame, so two
+  versions of the file can be compared. `--positive-control
+  reach|black|outline|strip|ground`, each must fail. Needs only gcc.
 - **`uregion_hostcheck.py`** -- compiles `userland/libs/base/uregion.c`, the
   rect-list region the compositor clips each window to once the opaque
   windows above it are subtracted, with the host gcc, and replays every

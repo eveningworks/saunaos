@@ -252,7 +252,28 @@ Measured on the ASUS at 125 %, a Clock with seconds, a Note and a System,
 60 s each: wholly covered the host went from 1.70 s of processor time to
 0.00 and toywm from 0.13 to 0.05; in sight nothing changed (1.68 and
 1.73 s), the clock's seconds and System's graph being real changes.
-Redrawing only the part that changed is what would lower that.
+Redrawing only the part that changed, below, is what lowered that.
+
+**Only the part that changed is worked out again (2026-12-20)**, in
+`dk_draw.c`, for every plugin and with none of them declaring a rect: a
+forgotten one would leave the ghost of a clock's hand.
+
+- The plugin draws all of its content each frame, onto both grounds; the
+  ground and its shadow are painted once and kept.
+- The content is compared with the last frame's on BOTH grounds -- black
+  ink changes nothing on the black one -- and the alpha is redone in the
+  rect that differs. On the wallpaper look that rect is wider by the ink
+  shadow's reach.
+- The host keeps the finished frame and copies it whole into the back
+  buffer, so a present that was dropped leaves nothing stale: the toolkit
+  still measures the damage against what is on screen.
+- A frame with the edit strip, or over another ground (a look, a size, a
+  scale, the theme's outline), is drawn whole.
+
+Measured on the ASUS, a digital Clock with seconds, an empty Note and a
+System in sight, 60 s each: the host 0.91 s of processor time before and
+0.09 after, toywm 0.37 and 0.28. `desklet_draw_hostcheck.py` holds a
+partial frame to a whole one, byte for byte.
 
 A desklet reaching under the taskbar counts as in sight, as it does when a
 frame is culled.

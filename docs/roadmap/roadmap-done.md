@@ -714,6 +714,7 @@ them by title.
 - [x] A dragged desklet reaches every screen edge -- its strip hides for the drag
 - [x] Desklets snap into line with each other and the screen edges, with guide lines
 - [x] Focus stealing prevention for a raise -- `WIN_REQ_ACTIVATE` and `_OWN` still bring a background app's window forward
+- [x] A desklet redraws only the part that changed -- the clock's second hand, not its card
 
 ### Accessibility
 

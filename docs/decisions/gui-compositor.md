@@ -4913,7 +4913,8 @@ blends INTO a surface and keeps no alpha, and teaching every primitive
 (glyphs, rounded rects, glass tints) to write coverage would touch the
 whole toolkit for one caller; drawing twice costs a second pass over a
 few hundred thousand pixels when a desklet changes -- a clock, once a
-second. The blur beneath is the compositor's (`WIN_DESKLET_BLUR`, KDE's
+second; since 2026-12-20 the alpha is worked out only where the two
+drawings differ from the last frame's. The blur beneath is the compositor's (`WIN_DESKLET_BLUR`, KDE's
 blur protocol): the client draws the tint, alpha 0 shows the wallpaper
 sharp, so a card's rounded corners do not show a blurred square. **The
 pass runs in `on_draw_over`**, last: a pixel the toolkit writes into the

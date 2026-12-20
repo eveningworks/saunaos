@@ -25,6 +25,8 @@ enum { DK_BTN_MOVE, DK_BTN_RESIZE, DK_BTN_SETTINGS, DK_BTN_REMOVE, DK_BTN_DONE, 
 // What a held press is doing.
 enum { DK_DRAG_NONE, DK_DRAG_MOVE, DK_DRAG_RESIZE, DK_DRAG_PLUGIN };
 
+#define DK_GROUND_KEY 14   // how many values dk_draw() describes a ground by
+
 struct dk {
     int n;                                // its number: `[desklet N]` and its data folder
     const struct udesklet_type *type;
@@ -49,8 +51,12 @@ struct dk {
     int win_x, win_y, win_w, win_h;       // the window as last asked for
     int cursor;                           // the WIN_CURSOR_* last asked for
     int hover_in;                         // the plugin was last told the pointer is on it
-    // The two grounds the frame is drawn on (dk_draw.c), and the content's.
-    struct ugfx_surface gb, gw, cb, cw_;
+    // dk_draw.c's: the frame on its two grounds, the ground alone under the
+    // content on each, and the finished ARGB. `kept`: they hold the last
+    // frame, over the ground `ground_of` describes.
+    struct ugfx_surface gb, gw, kb, kw, out;
+    int kept;
+    int32_t ground_of[DK_GROUND_KEY];
     char *setting_buf;                    // host.setting()'s answer
     char *data_dir;
 };
