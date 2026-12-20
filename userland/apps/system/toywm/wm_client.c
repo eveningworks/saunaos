@@ -38,6 +38,7 @@
 #include "wm_background.h"
 #include "wm_desklets.h"
 #include "wm_shell.h"
+#include "wm_cards.h"
 #include "wm_idle.h"
 #include "wm_dnd.h"
 #include "diag_abi.h"
@@ -644,6 +645,10 @@ static int on_dialog_created(int pid, uint32_t id, uint32_t owner_id,
         wm_shell_adopt(window_count++);
         return 1;
     }
+    if (flags & WIN_DIALOG_SHELL_CARD) {
+        wm_cards_adopt(window_count++);
+        return 1;
+    }
 
     // The owner is losing focus to it (wm_focus_sync() says so), and its
     // title bar shows it. An unowned dialog can be the FIRST window (an
@@ -801,7 +806,8 @@ void wm_client_popups_dismiss(int owner) {
         if (i >= window_count) continue;
         struct window *w = windows[i];
         if (!w->popup || w->client_pid != owner) continue;
-        if (w->shell) { wm_shell_start_close(); continue; }   // hidden, never destroyed
+        if (w->shell == WM_SHELL_START) { wm_shell_start_close(); continue; }   // hidden, never destroyed
+        if (w->shell == WM_SHELL_CARDS) { wm_cards_close(); continue; }
         // Through the TOPLEVEL's bookkeeping: this row is about to go,
         // and a dismissal the inbox had no room for must still arrive.
         // A client with no toplevel (the desklet host, the shell) has no slot
@@ -873,7 +879,8 @@ static void on_window_present(int pid, uint32_t id, int front, uint32_t gen,
     // map_buf() on why the size is checked by mapping it.
     if (!map_buf(win, front, gen, w, h)) { win->client_damage_all = 1; return; }
     if (win->desklet) wm_desklet_presented(idx);   // a place owed to this frame
-    if (win->shell) idx = wm_shell_presented(idx, w, h);   // shown by it, and on top
+    if (win->shell == WM_SHELL_START) idx = wm_shell_presented(idx, w, h);   // shown by it, and on top
+    else if (win->shell == WM_SHELL_CARDS) idx = wm_cards_presented(idx, w, h);
     // THE FIRST FRAME IS ALSO WHAT LISTS ITS TASKBAR BUTTON (shown_now()
     // in wm_taskbar.c), so the strip is damaged with it. Without this the
     // button was composed but never PRESENTED -- a page flip copies only
@@ -1944,7 +1951,8 @@ static void req_dialog(int from, struct wmchan_msg *m) {
     r.type = WIN_REQ_DIALOG;
     r.a = -1;
     int flags = (int)WIN_DIALOG_FLAGS(m->c);
-    if ((flags & WIN_DIALOG_SHELL) && !from_shell(from)) flags &= ~WIN_DIALOG_SHELL;
+    if ((flags & (WIN_DIALOG_SHELL | WIN_DIALOG_SHELL_CARD)) && !from_shell(from))
+        flags &= ~(WIN_DIALOG_SHELL | WIN_DIALOG_SHELL_CARD);
     if (find_client_window(from, m->window) < 0 &&
         on_dialog_created(from, m->window, WIN_DIALOG_OWNER(m->c), m->a, m->b,
                           flags, m->text))
@@ -2049,6 +2057,10 @@ static void req_shell_row(int from, struct wmchan_msg *m) {
 
 static void req_shell_act(int from, struct wmchan_msg *m) {
     if (from_shell(from)) wm_shell_act(m->a);
+}
+
+static void req_shell_card(int from, struct wmchan_msg *m) {
+    if (from_shell(from)) wm_cards_request(m->a, (uint32_t)m->b, m->c);
 }
 
 static void req_shell_settings(int from, struct wmchan_msg *m) {
@@ -2184,6 +2196,7 @@ static void (*const wm_req_table[])(int, struct wmchan_msg *) = {
     [WIN_REQ_SHELL_ROW] = req_shell_row,
     [WIN_REQ_SHELL_ACT] = req_shell_act,
     [WIN_REQ_SHELL_SETTINGS] = req_shell_settings,
+    [WIN_REQ_SHELL_CARD] = req_shell_card,
     [WIN_REQ_PONG] = req_pong,
     [WIN_REQ_SYNC_DONE] = req_sync_done,
     [WIN_REQ_CLOSE_PID] = req_close_pid,

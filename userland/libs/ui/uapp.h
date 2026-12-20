@@ -678,10 +678,10 @@ struct uapp_window_desc {
     // meanwhile is still presented.
     void (*on_suspend)(struct uapp_window *w, int suspended);
 
-    // THE START MENU'S WINDOW (WIN_DIALOG_SHELL), granted to the desktop
-    // shell alone: hidden as it opens, shown by the compositor with the frame
-    // after uapp_shell_start_ready(). Last, so a program built before it keeps
-    // its layout.
+    // THE START MENU'S WINDOW (1, WIN_DIALOG_SHELL) OR THE TRAY CARDS' (2,
+    // WIN_DIALOG_SHELL_CARD), granted to the desktop shell alone: hidden as it
+    // opens, shown by the compositor with the frame after its READY. Last, so
+    // a program built before it keeps its layout.
     int shell;
 };
 
@@ -755,6 +755,11 @@ void uapp_desklet_idle(int adds);
 struct win_shell_ground;
 void uapp_shell_start_ready(struct uapp_window *w, uint32_t serial, const struct win_shell_ground *g);
 void uapp_shell_start_done(uint32_t serial);
+// ...and to WIN_EV_SHELL_CARD, for its cards' surface (`shell` 2): READY with
+// the card it shows, so the frame after it is the opening's; DONE; SHOWS, it
+// turned to another card (a page of Quick Settings).
+void uapp_shell_card_ready(struct uapp_window *w, uint32_t serial, int card);
+void uapp_shell_card(int what, uint32_t serial, int card);
 // What its rows and buttons ask of the compositor (WIN_REQ_SHELL_*): `what`
 // is WIN_SHELL_*, `app` gui_app_hash(), the rect the row's in the window.
 void uapp_shell_row(int what, uint32_t app, int name, int x, int y, int w, int h);

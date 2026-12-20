@@ -1703,7 +1703,7 @@ void wm_update_content_hover(int mx, int my, uint8_t buttons) {
             if (w->state == WIN_MINIMIZED) continue;
             if (!uui_hit(w->x, w->y, w->w, w->h, mx, my)) continue;
             if (owner && w->client_pid != owner) break;
-            if (w->shell && context_menu_open) break;   // Start under its own row's menu
+            if (w->shell == WM_SHELL_START && context_menu_open) break;   // Start under its own row's menu
             // Over this window, but the title bar isn't app content -- and a
             // window without toywm's frame has none: its top rows are the
             // client's (w16's 3.1 caption and resize border).

@@ -29,6 +29,13 @@ opens it with `gui shell open` and asserts what lies between the two:
   * a STRANGER asking for the surface is refused and logged, and gets an
     ordinary window.
 
+The tray's cards are its second surface (stage 3a), and the same is asserted
+of them: Super+A shows Quick Settings, drawn where `gui shell` says, over the
+window there; the keys are the card's; a press outside ends it, swallowed;
+killed with a card up, the card goes and the shell comes back; an opening it
+died on is owed to the next shell; a stranger asking for the cards' surface
+is refused.
+
 Positive controls, each run once when this was written (2026-12-20):
   * wm_shell_key_target() answering -1 reddens what is typed reaching the shell
     and not the window under it, Esc, and what follows from Start staying up;
@@ -39,7 +46,7 @@ Positive controls, each run once when this was written (2026-12-20):
     python3 tools/tests/gui/deskshell_test.py [--instance N] [--in-gui]
 """
 
-RUNNER = {"covers": "the desktop shell: run from sign-in, Start's surface, its keys and grab, crash, hang, a stranger refused"}
+RUNNER = {"covers": "the desktop shell: run from sign-in, Start's and the tray cards' surfaces, their keys and grab, crash, hang, a stranger refused"}
 
 import argparse
 import os
@@ -357,6 +364,109 @@ def run(dbg, qmp, res, tmp):
               str([w["title"] for w in dbg.windows()]))
 
 
+def cards(dbg):
+    return shell(dbg)["cards"]
+
+
+def cards_are(dbg, state, timeout=10.0):
+    return bool(poll(lambda: cards(dbg) == state, timeout))
+
+
+def super_a(dbg):
+    dbg.key("a", mods="super")
+
+
+def run_cards(dbg, qmp, res, tmp):
+    """The tray's cards: the shell's second surface."""
+    s = ready(dbg)
+    if not res.check("the shell is there for the cards", bool(s), str(shell(dbg))):
+        return
+    # Quick Settings' group again (the speaker's check above took it apart):
+    # Super+A opens it only as a group, as before.
+    dbg.send("sh config set desktop.tray.quick on")
+    poll(lambda: (dbg.json("gui quick --json").get("button") or [0, 0, 0])[2] > 0, 10.0)
+    win = dbg.window(UNDER_TITLE)
+    if not res.check("a window to open a card over", win is not None, "no winclient"):
+        return
+    dbg.send("gui warp 2 2")
+    dbg.settle()
+    super_a(dbg)
+    cards_are(dbg, "up")
+    x, y, w, h = shell(dbg)["card_rect"]
+    super_a(dbg)
+    cards_are(dbg, "down")
+    # HALF UNDER THE CARD: what it covers shows it is on top, and the rest is
+    # where a press outside lands.
+    dbg.drag(win["x"] + win["w"] // 2, win["y"] + 8, x - win["w"] // 2 + 60, y + 40)
+    c = dbg.window(UNDER_TITLE)["content"]
+    res.check("...half under where the card goes", c["x"] < x and c["x"] + c["w"] > x + 40,
+              f"window {c}, card {[x, y, w, h]}")
+    dbg.settle()
+    sc = dbg.state()["screen"]
+    before = crop(qmp, tmp, "cbefore", (0, 0, sc["w"], sc["h"]))
+    super_a(dbg)
+    res.check("Super+A shows Quick Settings", cards_are(dbg, "up") and shell(dbg)["shows"] == "quick",
+              str(shell(dbg)))
+    dbg.settle()
+    rect = shell(dbg)["card_rect"]
+    res.check("...where it said it would be", rect == [x, y, w, h], f"{[x, y, w, h]} -> {rect}")
+    after = crop(qmp, tmp, "cafter", (0, 0, sc["w"], sc["h"]))
+    box = (x, y, x + w, y + h)
+    share = share_changed(before.crop(box), after.crop(box))
+    res.check("...and is drawn", share > 0.9, f"{share:.0%} of the card's box changed")
+    on_win = (x + 6, c["y"] + c["h"] // 2)
+    res.check("...over the window", after.getpixel(on_win) != before.getpixel(on_win),
+              f"{before.getpixel(on_win)} -> {after.getpixel(on_win)}")
+    res.check("the window under it keeps the focus", focused(dbg) == UNDER_TITLE, str(focused(dbg)))
+    dbg.logs("winclient: key")
+    dbg.key("b")
+    heard = dbg.logs("winclient: keydown")
+    res.check("...and hears none of the keys, which are the card's", heard == [], str(heard))
+
+    cx, cy = (c["x"] + x) // 2, c["y"] + c["h"] // 2   # the window, clear of the card
+    pixel = after.getpixel((cx, cy))
+    dbg.click(cx, cy)
+    res.check("a press outside ends it", cards_are(dbg, "down"), str(shell(dbg)))
+    dbg.settle()
+    still = crop(qmp, tmp, "cdismissed", (cx, cy, 1, 1)).getpixel((0, 0))
+    gone = crop(qmp, tmp, "cgone", (x, y, w, h))
+    share = share_changed(before.crop(box), gone)
+    res.check("...and the card is gone from the screen", share == 0, f"{share:.1%} of its box differs")
+    res.check("...the press swallowed", still == pixel, f"{pixel} -> {still}")
+    dbg.click(cx, cy)
+    dbg.settle()
+    now = crop(qmp, tmp, "ccontrol", (cx, cy, 1, 1)).getpixel((0, 0))
+    res.check("...where the same press again is heard (the control)", now != still, f"{still} -> {now}")
+
+    # --- the shell dies with a card up
+    pid = shell(dbg)["host"]
+    super_a(dbg)
+    cards_are(dbg, "up")
+    dbg.send(f"gui kill {pid}")
+    res.check("killed with a card showing, the card goes", cards_are(dbg, "down"), str(shell(dbg)))
+    s = ready(dbg, not_pid=pid)
+    res.check("...and the shell comes back", bool(s), str(shell(dbg)))
+    if not s:
+        return
+    pid = s["host"]
+    dbg.send(f"sh kill -STOP {pid}")
+    super_a(dbg)
+    poll(lambda: cards(dbg) == "opening", 5.0)
+    dbg.send(f"gui kill {pid}")
+    res.check("a card the shell died on is owed to the next one",
+              cards_are(dbg, "up", 20.0) and shell(dbg)["shows"] == "quick", str(shell(dbg)))
+    dbg.key(ESC)
+    cards_are(dbg, "down")
+
+    # --- a stranger
+    dbg.focus_window(UNDER_TITLE)
+    dbg.logs("is not the shell -- ignored")
+    dbg.key("%")
+    res.check("...and its window is an ordinary one, refused the cards' surface",
+              dbg.wait_window("Not the shell's cards", 10.0) is not None and cards(dbg) == "down",
+              str([w["title"] for w in dbg.windows()]))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     port_guard.add_instance_args(ap)
@@ -372,6 +482,7 @@ def main():
     try:
         with tempfile.TemporaryDirectory() as tmp:
             run(dbg, qmp, res, tmp)
+            run_cards(dbg, qmp, res, tmp)
     finally:
         dbg.close()
         qmp.close()

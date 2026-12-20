@@ -304,8 +304,9 @@ struct window {
     int popup_glass;   // WIN_POPUP_GLASS: its marked pixels show wm_glass.c's glass
     int popup_control; // WIN_POPUP_CONTROL: a dropdown's list, cut at the Controls radius
     uint32_t popup_parent;
-    // THE SHELL'S START MENU (wm_shell.h): a popup with no parent, hidden
-    // rather than destroyed, its `popup_grab` set only while it shows.
+    // THE SHELL'S START MENU OR ITS CARDS (wm_shell.h): a popup with no
+    // parent, hidden rather than destroyed, its `popup_grab` set only while
+    // it shows. WM_SHELL_START or WM_SHELL_CARDS; 0 for any other window.
     int shell;
 
     // A DIALOG WINDOW (abi/win_proto.h's WIN_REQ_DIALOG): a second

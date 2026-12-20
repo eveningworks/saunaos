@@ -719,6 +719,7 @@ them by title.
 - [x] ~~The wheel scrolls the window under the pointer, focused or not -- Windows 10's and KDE's rule~~ DONE 2026-12-20
 - [x] Apps survive a desktop restart: each opens its windows again on the next compositor -- KWin with Qt 6 (2026-12-20)
 - [x] Start and its search in a process of their own, `deskshell` -- stage 1 of `docs/design/deskshell-design.md`, timed on the ASUS
+- [x] The tray's cards into `deskshell` -- stage 3a of `docs/design/deskshell-design.md`, timed on the ASUS
 
 ### Accessibility
 

@@ -150,6 +150,11 @@ _READS = re.compile(
 SYNC_TIMEOUT_S = 3.0  # a client that never answers `gui sync` (not uapp) is waited out, then SETTLE_S
 
 
+
+# The tray's cards: the desktop shell's to lay out, the compositor's to place
+# (DebugConsole.card()).
+CARD_REPORTS = ("quick", "network", "volume", "brightness", "battery", "layout", "remote", "drives")
+
 class DebugConsole:
     # POINTED AT THE LAPTOP WHEN `SAUNAOS_REMOTE_HOST` NAMES ONE, which
     # `gui_regress.py --host` sets for its children. The remote object is
@@ -436,6 +441,33 @@ class DebugConsole:
         malformed output."""
         if command == "gui menu --json":
             return self.menu()   # the shell's to answer, not the WM's
+        m = re.fullmatch(r"gui (%s) --json" % "|".join(CARD_REPORTS), command)
+        if m:
+            return self.card(m.group(1))
+        return self._json(command)
+
+    def card(self, name):
+        """A tray card's report, on the SCREEN, as `gui NAME --json` gave it
+        when the compositor drew the cards.
+
+        Two programs know half each (toywm's wm_cards.h): the desktop shell
+        lays the card out in its window and answers `diag start cards NAME`
+        in screen coordinates; the compositor answers whether it is up, where
+        its tray icon is and the facts behind the icon. The compositor's word
+        wins where both speak -- what is closed there is gone from the screen."""
+        for _ in range(20):
+            t = self._json(f"gui {name} --json")
+            try:
+                s = self._json(f"diag start cards {name}")
+            except ValueError:
+                return t   # no shell (the greeter): the compositor's half alone
+            if s.get("open") == t.get("open"):
+                break   # else one of them is a message behind the other
+            time.sleep(0.05)
+        s.update(t)
+        return s
+
+    def _json(self, command):
         last_error = None
         # THE WM NOT UP YET IS NOT AN ANSWER: a tool that starts while the
         # desktop is (re)starting gets `no provider named gui` from the

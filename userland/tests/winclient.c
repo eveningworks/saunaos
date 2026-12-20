@@ -160,6 +160,11 @@ static void on_key(struct uapp *a, int key, unsigned mods) {
         uapp_window_open(a, &(struct uapp_window_desc){ .title = "Not the shell", .w = 200, .h = 80, .shell = 1 });
         return;
     }
+    // '%' asks for the tray cards' surface, the shell's alone as Start's is.
+    if (key == '%') {
+        uapp_window_open(a, &(struct uapp_window_desc){ .title = "Not the shell's cards", .w = 200, .h = 80, .shell = 2 });
+        return;
+    }
     if (key == 'q') uapp_quit(a, 0); // Esc no longer closes -- Alt+F4 does
     else next_color(a);
 }

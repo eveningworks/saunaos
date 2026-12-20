@@ -6,7 +6,7 @@
 #include "wm_switcher.h"
 #include "wm_snaplayout.h"
 #include "wm_notify.h"
-#include "wm_quick.h"
+#include "wm_cards.h"
 #include "wm_overlay.h"
 #include "ui/uui_caret.h"
 #include "wm_log.h"   // overlay transitions, under damage verification
@@ -14,12 +14,6 @@
 #include "kapi.h"
 #include "context_menu.h"
 #include "calendar_popup.h"
-#include "volume_popup.h"
-#include "brightness_popup.h"
-#include "network_popup.h"
-#include "remote_popup.h"
-#include "drives_popup.h"
-#include "battery_popup.h"
 #include "layout_popup.h"
 #include "confirm_dialog.h"
 #include "leave_page.h"
@@ -49,12 +43,10 @@ static int start_click(int mx, int my) {
 static int start_covers(int mx, int my) { (void)mx; (void)my; return 0; }
 static int open_context(void) { return context_menu_open; }
 static int open_calendar(void){ return calendar_open; }
-static int open_volume(void)  { return volume_open; }
-static int open_brightness(void) { return brightness_open; }
-static int open_network(void) { return network_open; }
-static int open_remote(void)  { return remote_open; }
-static int open_drives(void)  { return drives_open; }
-static int open_battery(void) { return battery_open; }
+// THE TRAY'S CARDS ARE THE SHELL'S WINDOW (wm_cards.h): its row opens one
+// from its icon and ends it on a press outside, as Start's does.
+static void cards_draw(int mx, int my) { (void)mx; (void)my; }
+static int cards_covers(int mx, int my) { (void)mx; (void)my; return 0; }
 static int open_layout(void)  { return layout_open && !wm_login_open; }
 // THE SAME LIST OVER THE LOGIN SCREEN (its Keyboard button, Super+Space),
 // in a row above "login" so it draws over it and hears its keys first.
@@ -145,22 +137,11 @@ static const struct wm_overlay g_overlays[] = {
       0, 0, 0, 0, 0, 0, wm_shell_start_close, 0, start_covers, 0, 0, 0, 0 },
     { "calendar", open_calendar, calendar_draw,    calendar_handle_click,
       calendar_hover_at,         calendar_damage,         calendar_rect, 0, 0, calendar_key, calendar_close, 0, 0, 0, 0, 0, 0 },
-    // Quick Settings (wm_quick.h): AHEAD OF its members' rows, so the
-    // group button's click is its own, and it draws Back over their card.
-    { "quick",    wm_quick_is_open, wm_quick_draw, wm_quick_click,
-      wm_quick_hover_at,         wm_quick_damage,         wm_quick_rect, wm_quick_update_press, 0, wm_quick_key, wm_quick_close, 0, 0, 0, 0, 0, 0 },
-    { "volume",   open_volume,   volume_draw,      volume_handle_click,
-      volume_hover_at,           volume_damage,           volume_rect, volume_update_press, 0, 0, volume_close, volume_opened, 0, 0, 0, 0, 0 },
-    { "brightness", open_brightness, brightness_draw, brightness_handle_click,
-      brightness_hover_at,       brightness_damage,       brightness_rect, brightness_update_press, 0, 0, brightness_close, 0, 0, 0, 0, 0, 0 },
-    { "network",  open_network,  network_draw,     network_handle_click,
-      network_hover_at,          network_damage,          network_rect, 0, 0, 0, network_close, 0, 0, 0, 0, 0, 0 },
-    { "remote",   open_remote,   remote_draw,      remote_handle_click,
-      remote_hover_at,           remote_damage,           remote_rect, 0, 0, 0, remote_close, 0, 0, 0, 0, 0, 0 },
-    { "drives",   open_drives,   drives_draw,      drives_handle_click,
-      drives_hover_at,           drives_damage,           drives_rect, 0, 0, 0, drives_close, 0, 0, 0, 0, 0, 0 },
-    { "battery",  open_battery,  battery_draw,     battery_handle_click,
-      battery_hover_at,          battery_damage,          battery_rect, 0, 0, 0, battery_close, 0, 0, 0, 0, 0, 0 },
+    // The tray's cards (wm_cards.h): a card's icon opens it, a press
+    // outside ends it -- before the closed rows below, each of which
+    // opens from its own icon.
+    { "cards",    wm_cards_up,   cards_draw,       wm_cards_click,
+      0, 0, 0, 0, 0, 0, wm_cards_close, 0, cards_covers, 0, 0, 0, 0 },
     { "layout",   open_layout,   layout_draw,      layout_handle_click,
       layout_hover_at,           layout_damage,           layout_rect, 0, 0, layout_key, layout_close, 0, 0, 0, 0, 0, 0 },
     // The emoji picker (emoji_picker.h): a light-dismiss card at the caret,
@@ -263,8 +244,7 @@ int wm_overlay_any_open(void) {
 const char *wm_overlay_parent(void) { return g_parent; }
 
 int wm_overlay_tray_card_open(void) {
-    static const char *const CARDS[] = { "quick", "network", "volume", "brightness", "layout",
-                                         "remote", "battery", "drives", "calendar" };
+    static const char *const CARDS[] = { "cards", "layout", "calendar" };
     for (int i = 0; i < OVERLAY_COUNT; i++)
         for (unsigned c = 0; c < sizeof CARDS / sizeof CARDS[0]; c++)
             if (!k_strcmp(g_overlays[i].name, CARDS[c]) && g_overlays[i].is_open()) return 1;

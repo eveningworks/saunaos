@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 13 | 5 |
 | [Storage](#storage) | 95 | 87 |
-| [The GUI](#the-gui) | 270 | 437 |
+| [The GUI](#the-gui) | 270 | 438 |
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 56 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 49 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **702** | **1168** |
+| **Total** | **702** | **1169** |
 <!-- END at-a-glance -->
 
 
@@ -597,7 +597,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 **Needs:** nothing. Collected 2026-12-15 against Windows 11 and KDE; not yet picked. Lock in Start, virtual desktops and Night light are already listed (Users and privilege; Desktop visual polish).
 
-**Status (2026-12-20; `tray:`, `start:`, `taskbar:`, `clipboard:`, `desklets:`, `focus:`, `deskshell:`):** last shipped: the Start menu and its search in a process of their own, `deskshell`, timed on the ASUS. Next: the tray's cards and the notifications, stage 3 of `docs/design/deskshell-design.md` (picked 2026-12-20).
+**Status (2026-12-21; `tray:`, `start:`, `taskbar:`, `clipboard:`, `desklets:`, `focus:`, `deskshell:`):** last shipped: the tray's cards -- Quick Settings and the seven others -- in the desktop shell, timed on the ASUS (stage 3a of `docs/design/deskshell-design.md`). Next: the calendar and the notifications (stage 3b), or stop; not picked.
 
 - [ ] The genie and squash minimize effects toward a taskbar on the top or a side -- they fall back to scale there
 - [ ] More desklets: a weather and a calendar desklet
@@ -608,10 +608,10 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] Tabs in the Note desklet -- several notes in one card
 - [ ] The Note desklet's text menu -- Cut, Copy, Paste, Select all on a right-click over the text
 - [ ] The Note desklet's colours -- a sticky-note yellow and others, its own ground beside the looks
-- [ ] The tray's cards and the notifications into `deskshell` -- stage 3 of `docs/design/deskshell-design.md`
+- [ ] The calendar, its notifications and the pop-ups into `deskshell` -- stage 3b of `docs/design/deskshell-design.md`, not picked
 - [ ] The taskbar with its tray icons, then the desktop's icons, into `deskshell` -- its stages 4 and 5, not picked
 
-*30 done -- [roadmap-done.md](roadmap-done.md#taskbar-and-desktop-shell)*
+*31 done -- [roadmap-done.md](roadmap-done.md#taskbar-and-desktop-shell)*
 
 ### Accessibility
 

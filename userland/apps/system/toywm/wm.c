@@ -37,6 +37,7 @@
 #include "wm_background.h"
 #include "wm_desklets.h"
 #include "wm_shell.h"
+#include "wm_cards.h"
 #include "wm_dnd.h"
 #include "wm_geometry.h"
 #include "wm_debug.h"
@@ -377,6 +378,7 @@ static int popup_of(int p, int focus) {
 // the grab (a tooltip) takes no input at all (abi/win_proto.h).
 int wm_key_target(int focus) {
     int shell = wm_shell_key_target();   // Start's, whatever has the focus under it
+    if (shell < 0) shell = wm_cards_key_target();   // ...or a tray card's
     if (shell >= 0) return shell;
     if (focus < 0) return -1;
     for (int i = window_count - 1; i > focus; i--)
@@ -1513,8 +1515,6 @@ void wm_run(void) {
             {
                 int tw = tray_wait_ms();
                 if (tw >= 0 && (uint32_t)tw < wait_ms) wait_ms = (uint32_t)tw;
-                int nw = network_wait_ms();
-                if (nw >= 0 && (uint32_t)nw < wait_ms) wait_ms = (uint32_t)nw;
             }
             // A field's caret blinks: wake for its next flip.
             {
@@ -1641,6 +1641,7 @@ void wm_run(void) {
             wm_quick_poll();         // desktop.tray.quick
             wm_setup_hold_poll();
         }
+        layout_poll();           // the layout list, or the active one -- the login screen's too
         leave_page_poll();       // the apps asked to close: gone yet?
         close_all_poll();        // ...and a Close all's
         if (!wm_greeter) wm_priv_poll();   // privd's questions, as the Authentication Required dialog
@@ -1914,7 +1915,6 @@ void wm_run(void) {
 
         tray_animate();
         taskbar_numbers_poll();
-        network_animate();
 
         static uint64_t last_second = (uint64_t)-1;
         uint64_t ticks = sys_ticks();
@@ -1929,7 +1929,6 @@ void wm_run(void) {
             if (!wm_greeter) battery_poll();   // the charge, and the low notice
             wm_lid_poll();        // the lid shut or opened: desktop.lid
             if (!wm_greeter) wm_thermal_poll();   // running hot, too hot
-            layout_poll();        // the layout list, or the active one, changed
             // A CADENCE, not a generation compare, and network_popup.c
             // says why: there is no netdev generation in the ABI, and
             // the read is a memcpy out of a kernel table with no I/O.
@@ -2152,10 +2151,10 @@ void wm_run(void) {
                     // on any wins; and like a click, they close an open
                     // popup first -- read before that, so a second press
                     // closes its own card rather than reopening it.
-                    int qs = wm_quick_is_open(), cal = calendar_open;
+                    int qs = wm_cards_asked() == WIN_CARD_QUICK, cal = calendar_open;
                     wm_overlay_close_others(0);
                     if (key >= '1' && key <= '9') taskbar_activate_nth(key - '1');
-                    else if (key == 'a' || key == 'A') { if (!qs) wm_quick_open(); }
+                    else if (key == 'a' || key == 'A') { if (!qs && wm_quick_grouped()) wm_cards_open(WIN_CARD_QUICK, 0); }
                     else if (key == 'n' || key == 'N') { if (!cal) calendar_open_now(); }
                     else wm_show_desktop_toggle();
                     WM_REDRAW();

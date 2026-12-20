@@ -19,6 +19,8 @@
 #include "wm_snaplayout.h"
 #include "wm_notify.h"
 #include "wm_quick.h"
+#include "wm_cards.h"
+#include "wm_tray.h"
 #include "context_menu.h"
 #include "confirm_dialog.h"
 #include "wm_login.h"
@@ -396,53 +398,14 @@ void cmd_notify(struct dbg_out *o, int json) {
 
 // Quick Settings: the card or the page in its place, the group button,
 // Back, and each tile and slider where it is drawn.
+// Quick Settings: the card is the shell's (`diag cards quick`, wm_cards.h);
+// this is whether it is up and where its button is.
 void cmd_quick(struct dbg_out *o, int json) {
-    static struct wm_quick_info q;   // static: off the dispatcher's frame
-    wm_quick_state(&q);
-    if (!json) {
-        dbg_out_printf(o, "quick: %s%s%s\r\n", q.open ? "open" : "closed",
-                       q.page ? ", page " : "", q.page ? q.page_name : "");
-        return;
-    }
-    dbg_out_printf(o, "{\"open\":%s,\"page\":\"%s\",\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,"
-                      "\"button\":[%d,%d,%d,%d],\"back\":[%d,%d,%d],\"battery\":[%d,%d,%d,%d],",
-                   q.open ? "true" : "false", q.page_name, q.x, q.y, q.w, q.h, q.bx, q.by, q.bw, q.bh,
-                   q.back_x, q.back_y, q.back_s, q.bat_x, q.bat_y, q.bat_w, q.bat_h);
-    // The header's round buttons, by name: [x, y, w, h].
-    static const char *const BTN[WM_QUICK_BUTTONS] = { "edit", "screenshot", "settings", "lock", "power" };
-    for (int b = 0; b < WM_QUICK_BUTTONS; b++)
-        dbg_out_printf(o, "\"%s\":[%d,%d,%d,%d],", BTN[b], q.btn[b].x, q.btn[b].y, q.btn[b].s, q.btn[b].s);
-    dbg_out_write(o, "\"tiles\":[");
-    for (int t = 0; t < WM_QUICK_TILES; t++) {
-        const struct wm_quick_tile_info *ti = &q.tile[t];
-        dbg_out_printf(o, "%s{\"name\":\"%s\",\"status\":\"", t ? "," : "", ti->name);
-        dbg_out_jstr(o, ti->status);
-        dbg_out_printf(o, "\",\"on\":%s,\"disabled\":%s,\"hidden\":%s,\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,"
-                          "\"cx\":%d,\"cw\":%d}", ti->on ? "true" : "false",
-                       ti->disabled ? "true" : "false", ti->hidden ? "true" : "false",
-                       ti->x, ti->y, ti->w, ti->h, ti->cx, ti->cw);
-    }
-    // The person's order, and the edit page's rows in it.
-    dbg_out_printf(o, "],\"editing\":%s,\"order\":[", q.editing ? "true" : "false");
-    for (int i = 0; i < WM_QUICK_TILES; i++)
-        dbg_out_printf(o, "%s\"%s%s\"", i ? "," : "", q.order_hidden[i] ? "-" : "", q.order[i]);
-    dbg_out_printf(o, "],\"editor\":{\"back\":[%d,%d,%d],\"reset\":[%d,%d,%d,%d],\"sel\":%d,\"held\":%d,"
-                      "\"slide_ms\":%d,\"rows\":[",
-                   q.eback[0], q.eback[1], q.eback[2], q.ereset[0], q.ereset[1], q.ereset[2], q.ereset[3], q.esel,
-                   q.eheld, q.eslide_ms);
-    for (int i = 0; i < WM_QUICK_TILES; i++)
-        dbg_out_printf(o, "%s{\"row\":[%d,%d,%d,%d],\"switch\":[%d,%d,%d,%d],\"drawn\":%d}", i ? "," : "",
-                       q.erow[i][0], q.erow[i][1], q.erow[i][2], q.erow[i][3],
-                       q.esw[i][0], q.esw[i][1], q.esw[i][2], q.esw[i][3], q.edrawn[i]);
-    dbg_out_write(o, "]},\"sliders\":[");
-    for (int k = 0; k < 2; k++) {
-        const struct wm_quick_slider_info *si = &q.slider[k];
-        dbg_out_printf(o, "%s{\"name\":\"%s\",\"shown\":%s,\"level\":%d,\"min\":%d,\"max\":%d,"
-                          "\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,\"chevron\":[%d,%d,%d]}",
-                       k ? "," : "", si->name, si->shown ? "true" : "false", si->level, si->min, si->max,
-                       si->x, si->y, si->w, si->h, si->cx, si->cy, si->cs);
-    }
-    dbg_out_write(o, "]}\r\n");
+    int open = wm_cards_open_as(WIN_CARD_QUICK);
+    int id = wm_quick_tray_id(), x = 0, y = 0, w = 0, h = 0;
+    if (id >= 0) tray_item_rect(id, &x, &y, &w, &h);
+    if (!json) { dbg_out_printf(o, "quick: %s\r\n", open ? "open" : "closed"); return; }
+    dbg_out_printf(o, "{\"open\":%s,\"button\":[%d,%d,%d,%d]}\r\n", open ? "true" : "false", x, y, w, h);
 }
 
 // Snap layouts: the card, which zone is lit, and each zone's rect on it.

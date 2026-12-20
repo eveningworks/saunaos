@@ -2311,7 +2311,7 @@ static void paint_window(int i, int focus, int has_damage) {
                 corner_radius(windows[i]), WM_SHADOW_POPUP);
             corners_save(windows[i]);
         }
-        if (windows[i]->shell) {
+        if (windows[i]->shell == WM_SHELL_START) {
             wm_shell_draw(windows[i]);   // its ground is Start's own glass
         } else if (windows[i]->popup_glass) {
             // Glass is the SCENE's pixels under it, so it is composited

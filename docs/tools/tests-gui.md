@@ -1881,7 +1881,7 @@ from the default (a sound card, a USB mouse, `--reboot`).
   no tray packing the packed-row check, `wm_layout_changed()` per motion
   the "keeps its place" check, `taskbar_resize_zone()` ignoring the lock
   the lock check. Unsets what it set. In `gui_regress.py`.
-- **`quick_test.py`** -- Quick Settings (`userland/apps/system/toywm/wm_quick.h`)
+- **`quick_test.py`** -- Quick Settings (`userland/apps/system/deskshell/quick.h`)
   against `gui quick --json`: the tray's group button opens five capsule
   toggles, Do not disturb not among them; the network capsule, on, is drawn
   in the accent (a pixel); Transparency turns `desktop.transparency` on

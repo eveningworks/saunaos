@@ -1324,6 +1324,7 @@ struct win_popup_pos {
                            // REPLIES a = the granted slot, or -1.
 #define WIN_DIALOG_MODAL 0x01 // the owner takes no input while this is up
 #define WIN_DIALOG_SHELL 0x02 // the Start menu's surface (below, the desktop shell): its shell alone
+#define WIN_DIALOG_SHELL_CARD 0x04 // the tray cards' surface (below): its shell alone
 #define WIN_DIALOG_NO_OWNER 0xFFFFu // the owner field of an unowned dialog
 #define WIN_DIALOG_C(owner, flags) ((int32_t)(((uint32_t)(owner) & 0xFFFFu) | \
                                               ((uint32_t)(flags) << 16)))
@@ -1863,6 +1864,51 @@ struct win_shell_row {
 #define WIN_EV_SHELL_NEWS     58
 #define WIN_SHELL_NEWS_APPS 1   // the application entries: read them again
 #define WIN_SHELL_NEWS_PIN  2   // `mods`: an app's hash; b: 1 pinned now, 0 not
+#define WIN_SHELL_NEWS_OSK  3   // b: the on-screen keyboard is up (1) or not (0)
+// The footer's and the cards' other asks, beside WIN_REQ_SHELL_ACT's four:
+#define WIN_SHELL_SCREENSHOT 5   // Screenshot
+#define WIN_SHELL_OSK        6   // the on-screen keyboard, up or down
+#define WIN_SHELL_TASKMGR    7   // Task Manager
+#define WIN_SHELL_DISKS      8   // Disks
+// ...and WIN_REQ_SHELL_SETTINGS's third: Files on the folder named.
+#define WIN_SHELL_FILES   3
+
+// --- the tray's cards (docs/design/deskshell-design.md, stage 3) ---------
+//
+// QUICK SETTINGS AND THE CARDS OVER THE TRAY are the shell's second surface,
+// an unowned dialog created with WIN_DIALOG_SHELL_CARD: hidden until an
+// opening, then on top with the pointer and the keys, as Start is. The tray's
+// icons stay the compositor's; a click on one opens its card here.
+//
+// The compositor to the shell, window 0: a: the card to show (WIN_CARD_*), or
+// 0 when it is over (a press outside, Esc, a second click, another popup);
+// b: the opening's serial; mods: WIN_CARD_F_*. The shell answers with
+// WIN_REQ_SHELL_CARD READY and presents, and THE FRAME AFTER READY is shown,
+// docked at the tray's end of the strip -- placed again whenever its size
+// changes. The shell never learns where, but for its reports:
+#define WIN_EV_SHELL_CARD     59
+#define WIN_CARD_QUICK      1
+#define WIN_CARD_NETWORK    2
+#define WIN_CARD_VOLUME     3
+#define WIN_CARD_BRIGHTNESS 4
+#define WIN_CARD_BATTERY    5
+#define WIN_CARD_LAYOUT     6
+#define WIN_CARD_REMOTE     7
+#define WIN_CARD_DRIVES     8
+#define WIN_CARD_COUNT      9
+#define WIN_CARD_F_ITSELF   0x1   // nobody asked: a stick arrived (it closes itself when left alone)
+// a, b: the corner a card is docked at; mods: which way from it a card
+// grows (WIN_CARD_GROWS_*; neither is up and to the left, a bottom taskbar's).
+// A card w x h is at the corner less w (less h) on a side it does not grow
+// to. Sent when it changes; only the shell's reports (`diag`) read it.
+#define WIN_EV_SHELL_PLACED   60
+#define WIN_CARD_GROWS_RIGHT 0x1   // a taskbar on the left
+#define WIN_CARD_GROWS_DOWN  0x2   // a taskbar at the top
+// The shell's half: a: WIN_SHELL_READY, WIN_SHELL_DONE or WIN_SHELL_SHOWS
+// (Quick Settings turned to one of its pages: the click that closes it is on
+// that card's icon too); b: the serial it answers; c: the card it shows now.
+#define WIN_REQ_SHELL_CARD    72
+#define WIN_SHELL_SHOWS 3
 
 // --- the launch token (base/uactivation.h) -------------------------------
 //

@@ -9,6 +9,8 @@
 #include "wm_glass.h"
 #include "wm_spawn.h"
 #include "wm_tooltip.h"
+#include "wm_cards.h"
+#include "osk.h"
 #include "leave_page.h"
 #include "wm_overlay.h"
 #include "wm_shadow.h"    // wm_damage_window_rect()
@@ -42,17 +44,19 @@ static uint64_t g_deadline;       // ticks
 #define OPEN_TICKS 500            // 5 s
 
 int wm_shell_is_host(int pid) { return wm_helper_is(&g_host, pid); }
+int wm_shell_host_pid(void) { return g_host.pid; }
+void wm_shell_want(void) { wm_helper_ask_again(&g_host); }
 int wm_shell_start_up(void) { return g_start != DOWN; }
 
 static int surface_idx(void) {
     for (int i = 0; i < window_count; i++)
-        if (windows[i]->shell && windows[i]->client_pid == g_host.pid) return i;
+        if (windows[i]->shell == WM_SHELL_START && windows[i]->client_pid == g_host.pid) return i;
     return -1;
 }
 
 // HIDDEN IS AT THE BOTTOM of windows[], as a desklet is: the last entry is
 // taken all over for the window in front (bring_to_front()).
-static void hide(int idx) {
+void wm_shell_hide(int idx) {
     struct window *w = windows[idx];
     w->state = WIN_MINIMIZED;
     w->popup_grab = 0;
@@ -165,7 +169,7 @@ void wm_shell_start_close(void) {
         if (i >= 0) {
             struct window *w = windows[i];
             wm_damage_window_rect(w->x, w->y, w->w, w->h);
-            hide(i);
+            wm_shell_hide(i);
         }
         wm_client_popups_dismiss(g_host.pid);
     }
@@ -188,7 +192,7 @@ int wm_shell_key_target(void) {
 
 void wm_shell_adopt(int idx) {
     struct window *w = windows[idx];
-    w->shell = 1;
+    w->shell = WM_SHELL_START;
     w->popup = 1;
     w->popup_parent = WIN_DIALOG_NO_OWNER;
     w->dialog = 0;
@@ -197,7 +201,7 @@ void wm_shell_adopt(int idx) {
     w->h = w->client_h;
     wm_keep_never(w->client_pid);   // the next desktop starts a shell of its own
     wm_logf("wm: pid %d's window %u is the Start menu's\n", w->client_pid, w->client_win);
-    hide(idx);
+    wm_shell_hide(idx);
     tell();
 }
 
@@ -210,6 +214,8 @@ void wm_shell_request(int what, uint32_t serial, const struct win_shell_ground *
 // Start is up, or has the keys already: a name typed at once, and Enter, are
 // all heard before the first frame.
 static int asked(void) { return g_start == UP || (g_start == OPENING && g_told); }
+// ...or a card is up: its buttons ask for the same things.
+static int may_ask(void) { return asked() || wm_cards_up(); }
 
 void wm_shell_row(int what, const struct win_shell_row *row, int name) {
     if (what == WIN_SHELL_UNTIP) { wm_tooltip_cancel(); return; }
@@ -224,12 +230,19 @@ void wm_shell_row(int what, const struct win_shell_row *row, int name) {
         wm_tooltip_track(name ? app->name : app->comment, w->x + row->x, w->y + row->y, row->w, row->h);
 }
 
+// EACH CLOSES WHAT ASKED FIRST: a screenshot must not hold the card, nor the
+// lock screen or the Leave page cover it. The keyboard's tile does not.
 void wm_shell_act(int what) {
-    if (!asked()) return;
+    if (!may_ask()) return;
+    if (what == WIN_SHELL_OSK) { osk_toggle(); return; }   // a tile: the card stays
+    wm_cards_close();
     if (what == WIN_SHELL_LOCK) { if (!wm_greeter && !wm_login_open) wm_login_show(WM_LOGIN_LOCK); }
     else if (what == WIN_SHELL_EXIT) leave_page_show(LEAVE_EXIT);
     else if (what == WIN_SHELL_RESTART) leave_page_show(LEAVE_RESTART);
     else if (what == WIN_SHELL_SHUTDOWN) leave_page_show(LEAVE_SHUTDOWN);
+    else if (what == WIN_SHELL_SCREENSHOT) wm_spawn("/bin/wm/apps/screenshot", "", 0, 0);
+    else if (what == WIN_SHELL_TASKMGR) wm_spawn("/bin/wm/system/taskmgr", "", 0, 0);
+    else if (what == WIN_SHELL_DISKS) wm_spawn("/bin/wm/apps/disks", 0, 0, 0);
 }
 
 #define SETTINGS_APP "/bin/wm/system/settings"
@@ -243,8 +256,10 @@ void wm_shell_settings(int what, const char *piece, int last) {
     len += n;
     if (!last) return;
     len = 0;
-    if (!asked()) return;
+    if (!may_ask()) return;
+    wm_cards_close();
     if (what == WIN_SHELL_SETTING) wm_spawn(SETTINGS_APP, text, 0, 0);
+    if (what == WIN_SHELL_FILES && text[0] == '/') wm_spawn("/bin/wm/apps/files", text, 0, 0);
     if (what == WIN_SHELL_FIND) {
         char *argv[] = { (char *)SETTINGS_APP, (char *)"--find", text, 0 };
         wm_spawn_argv(argv, 0, 0, 0);
@@ -295,6 +310,7 @@ void wm_shell_client_gone(int pid) {
     // next one: the person pressed Start and has seen nothing yet.
     if (g_start == UP) { g_start = DOWN; damage_button(); }
     g_told = g_ready = g_close_owed = g_apps_owed = 0;   // the next one reads the entries as it starts
+    wm_cards_client_gone(pid);
     wm_helper_gone(&g_host, pid);
 }
 
@@ -307,6 +323,7 @@ void wm_shell_poll(void) {
         wm_shell_start_close();
     }
     tell();
+    wm_cards_poll();
 }
 
 int wm_shell_describe(char *out, int cap) {
@@ -319,8 +336,11 @@ int wm_shell_describe(char *out, int cap) {
     else if (w) place(w->client_w, w->client_h, &x, &y);
     int n = snprintf(out, (size_t)cap,
                      "{\"host\":%d,\"failures\":%d,\"start\":\"%s\",\"serial\":%u,\"surface\":%d,"
-                     "\"rect\":[%d,%d,%d,%d]}",
+                     "\"rect\":[%d,%d,%d,%d],",
                      g_host.pid, g_host.failures, NAME[g_start], g_serial, w ? (int)w->client_win : -1,
                      x, y, w ? w->client_w : 0, w ? w->client_h : 0);
-    return n < cap ? n : cap - 1;
+    if (n >= cap - 2) return cap - 1;
+    n += wm_cards_describe(out + n, cap - n - 1);
+    if (n < cap - 1) { out[n++] = '}'; out[n] = 0; }
+    return n;
 }

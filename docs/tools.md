@@ -658,6 +658,7 @@ Full entries: [`docs/tools/dev.md`](tools/dev.md).
 Full entries: [`docs/tools/bench.md`](tools/bench.md).
 
 - `boot_rate.py` -- Reboot a bare-metal machine N times and count how often something appears
+- `card_latency.py` -- how long the tray's cards take to answer, in the guest's own time
 - `cpu16_bench.py` -- How fast w16's CPU runs 32-bit code, on the host: MIPS on a fixed workload
 - `fm_paint_bench.py` -- what the File Manager's frames cost
 - `host_latency.py` -- Holds this HOST's CPUs out of their deep idle states while a guest's

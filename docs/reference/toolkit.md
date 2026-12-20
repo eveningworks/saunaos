@@ -174,6 +174,7 @@ Private seams of a split module, not for apps: `tosh_internal.h`, `ubinmap_inter
 | `unetctl.h` | The control protocol between /bin/netctl (and the desktop's network flyout) and /bin/netd, over uchan -- the initctl shape (base/uinitctl.h). |
 | `unetlink.h` | unetlink -- a network card's ADAPTER settings (the rates it offers, Energy Efficient Ethernet, pause frames, interrupt moderation): the words /etc/net.conf spells them in, the labels a person reads... |
 | `unetmount.h` | Saved network shares: one file per share in the PERSON's own $XDG_CONFIG_HOME/mounts.d (~/.config/mounts.d, the folder 0700 and each file 0600), mounted at /net/<file name> by /bin/smbfsd for the a... |
+| `unetview.h` | "Am I online?" as the desktop shows it: the one wired card that matters, read from QUERY_NETDEV, with what netd says it is doing about it -- the tray's icon (toywm) and the network card (the deskto... |
 | `uremote.h` | The remote desktop, from any program: /etc/remote.conf (what /bin/remoted serves and who may connect), the sessions open now, and the two things anyone may do to one -- end it, or make it view only. |
 | `uresolv.h` | Turning a name into an address: DNS over UDP, in ring 3. |
 | `usiteperm.h` | usiteperm -- PER-SITE PERMISSIONS: for a host and a kind ("javascript"), Allow or Block, or nothing kept and the global setting decides -- Chrome's content-settings exceptions, Firefox's permission... |

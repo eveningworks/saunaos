@@ -103,16 +103,16 @@
   - THE TASKBAR'S THICKNESS IS A REGISTERED SETTING: `desktop.taskbar.height`, in PIXELS AT 100%, 24..96, default 48
   - THE START BUTTON'S APPEARANCE IS A REGISTERED SETTING: `desktop.start.button` = `text` | `icon` | `both`
   - AN OVERLAY IS A ROW IN A TABLE, AND THE TABLE DRIVES DRAWING, CLICKS AND HOVER -- `userland/apps/system/toywm/wm_overlay.h`
-  - BOTH TRAY FLYOUTS ARE ONE FILE: `userland/apps/system/toywm/tray_slider_popup.c`
-  - THE TRAY HAS A VOLUME FLYOUT, AND THE PANEL OWNS IT TOO -- `userland/apps/system/toywm/volume_popup.c`
+  - BOTH SLIDER CARDS ARE ONE FILE: `userland/apps/system/deskshell/slider_card.c`
+  - THE TRAY HAS A VOLUME CARD, AND THE DESKTOP SHELL DRAWS IT -- `userland/apps/system/deskshell/volume_card.c`
   - THE SCREEN CAN CHANGE MODE AT RUNTIME, `screen_set_mode()` IS THE ONE PLACE THAT DOES IT, AND THE GRANT NEVER SHRINKS
   - A MODE SMALLER THAN THE PANEL IS PLACED BY `system.scaling`, A SETTING ON EVERY MACHINE, AND THE FITTER'S SIZE REGISTER IS THE ARMING WRITE
   - A PRESENT FLIPS ON A DISPLAY WITH THREE SCANOUTS, THE FLIP NEVER WAITS, AND THE COMPOSITOR REPAINTS BY BUFFER AGE
   - A TRAY ITEM'S VISIBILITY IS A SETTING, `desktop.tray_<item>` = `auto` | `always` | `never`, AND `auto` ASKS THE HARDWARE
-  - THE TRAY HAS A NETWORK ITEM, IT READS `QUERY_NETDEV` AND netd's PHASES, AND ITS ACTIONS ARE `netctl`'s -- `userland/apps/system/toywm/network_popup.c`
+  - THE TRAY HAS A NETWORK ITEM, IT READS `QUERY_NETDEV` AND netd's PHASES, AND ITS ACTIONS ARE netd's -- `userland/libs/net/unetview.h`
   - A TRAY ICON MOVES ONLY WHILE SOMETHING IS UNDER WAY, AND STOPS BY ITSELF -- `tray_set_anim()` in `userland/apps/system/toywm/wm_tray.h`
   - THE TRAY SAYS WHEN SOMEBODY IS ON THIS MACHINE OVER THE NETWORK, AND THE KERNEL DERIVES THAT -- `userland/apps/system/toywm/remote_popup.c`
-  - THE TRAY HAS A BRIGHTNESS FLYOUT, HIDDEN BY DEFAULT WHERE THERE IS NO BACKLIGHT -- `userland/apps/system/toywm/brightness_popup.c`
+  - THE TRAY HAS A BRIGHTNESS CARD, HIDDEN BY DEFAULT WHERE THERE IS NO BACKLIGHT -- `userland/apps/system/toywm/brightness_popup.c`
   - THE CLOCK IS ALWAYS THE RIGHTMOST TRAY ITEM, whatever slot it holds
   - `uui_menubar_key()` ALWAYS WRITES `*out_code`, AND -1 IS THE ONLY "NOTHING COMMITTED" VALUE
   - SHARE THE PART THAT DOES NOT DIFFER, NOT A LOOP WHOSE DIFFERENCES BECOME CALLBACKS
@@ -2045,12 +2045,13 @@ real scanout hardware does. Do not write a pixel assertion for one.
   top. Adopting it moved the calendar and a taskbar-anchored context
   menu up 4 px (their gap was 0) and pulled the tray flyouts' right
   edge in by 4 (it was 8).
-- **BOTH TRAY FLYOUTS ARE ONE FILE: `userland/apps/system/toywm/tray_slider_popup.c`.**
-  A tray flyout that is a slider over a registered setting -- a panel
-  anchored above its tray item, a `uui_scale` with an icon cell left and
-  a "NN%" caption right, the debounced write, the drag, the wheel, and
-  the overlay row's open/close/damage -- is written once, and
-  `volume_popup.c` and `brightness_popup.c` sit on it. They were the
+- **BOTH SLIDER CARDS ARE ONE FILE: `userland/apps/system/deskshell/slider_card.c`.**
+  A tray card that is a slider over a registered setting -- a
+  `uui_scale` with an icon cell left and a "NN%" caption right, the
+  debounced write, the drag, the wheel over the card, and the card's
+  open/close/damage -- is written once, and `volume_card.c` and
+  `brightness_card.c` sit on it (the icon's level and its wheel are
+  toywm's `tray_slider_popup.c`, the same debounce). They were the
   same file twice: the same 250 ms debounce, the same `update_press`
   drag, the same wheel scoping, the same geometry-is-the-one-answer
   rule, each fixed separately or not at all. Two things to know. **The
@@ -2060,14 +2061,14 @@ real scanout hardware does. Do not write a pixel assertion for one.
   `*_geometry()`. And **the shared half owes the write, not the
   owner**: `tray_slider_set_level()` takes a `commit_now` flag for the
   paths that must not wait out the debounce (a release, a mute).
-- **THE TRAY HAS A VOLUME FLYOUT, AND THE PANEL OWNS IT TOO --
-  `userland/apps/system/toywm/volume_popup.c`.** A speaker icon left of the clock opens
-  a panel with a level slider, a mute toggle and the output devices;
-  the WHEEL over the icon moves the level by 5 without opening
-  anything. That is Windows 11's flyout, Plasma's audio applet and
-  GNOME's quick settings, wheel included. The slider row, the debounce
-  and the drag are `tray_slider_popup.c`'s, shared with the brightness
-  flyout; what follows is what this file still owns or still decides.
+- **THE TRAY HAS A VOLUME CARD, AND THE DESKTOP SHELL DRAWS IT --
+  `userland/apps/system/deskshell/volume_card.c`.** A speaker icon left of the clock
+  (toywm's `volume_popup.c`) opens a card with a level slider, a mute
+  toggle and the output devices; the WHEEL over the icon moves the level
+  by 5 without opening anything. That is Windows 11's flyout, Plasma's
+  audio applet and GNOME's quick settings, wheel included. The slider
+  row, the debounce and the drag are `slider_card.c`'s, shared with the
+  brightness card; what follows is what this file still owns or decides.
   Six things to know.
   **It knows nothing about audio**: it reads and writes `system.volume`
   and `system.audio_device` over `SYS_SETTING`, and its device rows ARE
@@ -2199,10 +2200,13 @@ real scanout hardware does. Do not write a pixel assertion for one.
   sun is not in the tray at all -- and a setting left behind changes the
   taskbar geometry every later tool measures.
 - **THE TRAY HAS A NETWORK ITEM, IT READS `QUERY_NETDEV` AND netd's
-  PHASES, AND ITS ACTIONS ARE `netctl`'s -- `userland/apps/system/toywm/network_popup.c`.**
-  A state-shaped icon left of the speaker opens a card: interface,
-  address, netmask, gateway, link, traffic; its switch and Renew run
-  `/bin/netctl` as a child, and it writes nothing itself. Windows 11, GNOME and Plasma all
+  PHASES, AND ITS ACTIONS ARE netd's -- `userland/libs/net/unetview.h`.**
+  A state-shaped icon left of the speaker (toywm's `network_popup.c`)
+  opens a card (the desktop shell's `network_card.c`): interface,
+  address, netmask, gateway, link, traffic; its switch and Renew are
+  asked of netd over its channel (`net/unetctl.h`), which answers
+  "accepted" at once, and it writes nothing itself. Both read the card
+  through `net/unetview.h`, so the icon and the card cannot disagree. Windows 11, GNOME and Plasma all
   keep the address one CLICK away rather than in the strip, and the
   panel width is the taskbar's. Four things to know.
   **`link_known` IS THREE-VALUED AND A DRIVER THAT CANNOT ANSWER IS NOT
@@ -2237,6 +2241,8 @@ real scanout hardware does. Do not write a pixel assertion for one.
   the animation.
 - **THE TRAY SAYS WHEN SOMEBODY IS ON THIS MACHINE OVER THE NETWORK, AND
   THE KERNEL DERIVES THAT -- `userland/apps/system/toywm/remote_popup.c`.**
+  (Its card, the sessions with their buttons, is the desktop shell's
+  `remote_card.c`.)
   `desktop.tray.remote` = `auto` | `always` | `never`, where `auto` means
   "while a remote session is open": krfb's shape, and the reason the item
   exists at all is that the owner must never have to guess whether
@@ -2254,11 +2260,12 @@ real scanout hardware does. Do not write a pixel assertion for one.
   command line as typed (a builtin spawns nothing) and which file a
   transfer moved -- and the kernel decides whether to keep the record,
   stamping the SESSION's peer rather than the caller's claim.
-- **THE TRAY HAS A BRIGHTNESS FLYOUT, HIDDEN BY DEFAULT WHERE THERE IS
+- **THE TRAY HAS A BRIGHTNESS CARD, HIDDEN BY DEFAULT WHERE THERE IS
   NO BACKLIGHT -- `userland/apps/system/toywm/brightness_popup.c`.** A sun icon left
-  of the speaker opens one slider; the wheel over the icon steps it by
-  5. It is the volume flyout's twin -- literally, since both are
-  `tray_slider_popup.c` now: the same debounced write, the same
+  of the speaker opens one slider (the desktop shell's
+  `brightness_card.c`); the wheel over the icon steps it by
+  5. It is the volume card's twin -- literally, since both are
+  `slider_card.c` now: the same debounced write, the same
   `update_press` drag, the same one geometry function behind drawing,
   hit-testing and `gui brightness --json` -- and it talks to nothing
   but `system.brightness` over `SYS_SETTING`. Three things to know.

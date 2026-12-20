@@ -22,6 +22,18 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   prints what it translated and where blocks stopped: 829 MIPS, 100% of
   the instructions translated (2026-11-15). `--rev` stages the JIT only
   where that revision has it.
+- **`card_latency.py`** -- how long the tray's cards take to answer, as
+  `start_latency.py` times Start (and on its functions): Super+A opening
+  Quick Settings, its Volume arrow turning to the page, Back, Super+A
+  closing it, Super+N opening and closing the clock's card -- from the
+  compositor taking the input to the composed frame that shows the answer.
+  A press is made where the real pointer already is (warped there before
+  the watch is armed), so lighting the arrow is not timed as the answer;
+  the clock's card is watched over its month grid only, as the clock ticks.
+  `--drag` drags Quick Settings' volume slider end to end in a quarter of a
+  second and counts the pictures of it, and puts the volume back. The bar is
+  in `docs/design/deskshell-design.md`. `--host` for a real machine with
+  nobody at it, `--json FILE` for every sample. A measurement, so in no runner.
 - **`start_latency.py`** -- how long the Start menu takes to answer a key:
   from the compositor taking the key to the composed frame that shows the
   answer, timed in the guest (`gui watch`'s `in_us`), for opening, the next

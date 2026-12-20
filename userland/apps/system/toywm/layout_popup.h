@@ -1,9 +1,10 @@
 #ifndef WM_LAYOUT_POPUP_H
 #define WM_LAYOUT_POPUP_H
 
-// THE TRAY'S KEYBOARD-LAYOUT ITEM: the active layout's code ("FI"), a
-// flyout listing the layouts to switch to, and the Super+Space switcher
-// that is the same flyout driven from the keyboard.
+// THE TRAY'S KEYBOARD-LAYOUT ITEM: the active layout's code ("FI"), the
+// Super+Space switcher, and the sign-in screen's list. The card a click on
+// the item opens is the desktop shell's (wm_cards.h), drawn as this
+// switcher is.
 //
 // HIDDEN WITH ONE LAYOUT, as Windows and KDE hide theirs: an indicator
 // for a choice that does not exist is noise. The list and the active

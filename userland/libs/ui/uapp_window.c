@@ -121,7 +121,8 @@ int dlg_create(struct uapp_window *d, int slot, int timeout_ms) {
     m.a = SURF(slot).w;
     m.b = SURF(slot).h;
     m.c = WIN_DIALOG_C(d->owner_slot, ((d->desc.flags & UAPP_WIN_MODAL) ? WIN_DIALOG_MODAL : 0) |
-                                          (d->desc.shell ? WIN_DIALOG_SHELL : 0));
+                                          (d->desc.shell == 1 ? WIN_DIALOG_SHELL : 0) |
+                                          (d->desc.shell == 2 ? WIN_DIALOG_SHELL_CARD : 0));
     strlcpy(m.text, d->title ? d->title : "Dialog", sizeof m.text);
     return wmchan() && uchan_call(&g_wmchan, &m, sizeof m, &r, sizeof r, timeout_ms) == 0 && r.a >= 0;
 }
@@ -243,6 +244,16 @@ void uapp_shell_start_ready(struct uapp_window *w, uint32_t serial, const struct
 
 void uapp_shell_start_done(uint32_t serial) {
     wmchan_send(WIN_REQ_SHELL_START, 0, WIN_SHELL_DONE, (int)serial, 0, 0);
+}
+
+void uapp_shell_card_ready(struct uapp_window *w, uint32_t serial, int card) {
+    if (!w || !w->top.slot) return;
+    wmchan_send(WIN_REQ_SHELL_CARD, (uint32_t)w->top.slot, WIN_SHELL_READY, (int)serial, card, 0);
+    w->top.dirty = 1;   // the frame after it
+}
+
+void uapp_shell_card(int what, uint32_t serial, int card) {
+    wmchan_send(WIN_REQ_SHELL_CARD, 0, what, (int)serial, card, 0);
 }
 
 void uapp_shell_row(int what, uint32_t app, int name, int x, int y, int w, int h) {

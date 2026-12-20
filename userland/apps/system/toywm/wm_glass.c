@@ -8,11 +8,7 @@
 #include "desktop.h"
 #include "wm_shell.h"
 #include "ui/uui_popup.h"
-#include "network_popup.h"
 #include "layout_popup.h"
-#include "drives_popup.h"
-#include "volume_popup.h"
-#include "brightness_popup.h"
 #include "context_menu.h"
 #include "wm_taskbar.h"
 #include "wm_conf.h"
@@ -21,7 +17,6 @@
 #include "wm_switcher.h"
 #include "wm_snaplayout.h"
 #include "wm_notify.h"
-#include "wm_quick.h"
 #include "ui/uui_popup.h"
 #include "ui/uui_primitives.h"
 #include <stdlib.h>
@@ -353,7 +348,7 @@ void wm_glass_draw_client(const struct window *w) {
 }
 
 int wm_glass_popup(const struct window *w) {
-    return w->shell ? wm_glass_on(WM_GLASS_START) : w->popup_glass && wm_glass_on(WM_GLASS_MENU);
+    return w->shell == WM_SHELL_START ? wm_glass_on(WM_GLASS_START) : w->popup_glass && wm_glass_on(WM_GLASS_MENU);
 }
 
 void wm_glass_draw_shell(const struct window *w, const struct win_shell_ground *g) {
@@ -530,18 +525,10 @@ int wm_glass_frosted_rects(struct wm_glass_rect *out, int max) {
         n = add(out, n, max, x, y, w, h);
     // THE TRAY FLYOUTS are cards on the menus' glass (wm_flyout.h).
     if (frosted_on(WM_GLASS_MENU)) {
-        if (network_open && network_rect(&x, &y, &w, &h)) n = add(out, n, max, x, y, w, h);
-        if (volume_open && volume_rect(&x, &y, &w, &h)) n = add(out, n, max, x, y, w, h);
-        if (brightness_open && brightness_rect(&x, &y, &w, &h)) n = add(out, n, max, x, y, w, h);
+        // (The shell's cards are a popup with the menus' glass: below.)
         if (layout_open && layout_rect(&x, &y, &w, &h)) n = add(out, n, max, x, y, w, h);
-        if (drives_open && drives_rect(&x, &y, &w, &h)) n = add(out, n, max, x, y, w, h);
         if (wm_switcher_rect(&x, &y, &w, &h)) n = add(out, n, max, x, y, w, h);
         if (wm_snaplayout_rect(&x, &y, &w, &h)) n = add(out, n, max, x, y, w, h);
-        {
-            struct wm_quick_info q;
-            wm_quick_state(&q);
-            if (q.w) n = add(out, n, max, q.x, q.y, q.w, q.h);
-        }
         // The panel's right-click menu, each open level (a menu is glass
         // through uui_popup's painter).
         for (int l = 0; context_menu_level_rect(l, &x, &y, &w, &h); l++)

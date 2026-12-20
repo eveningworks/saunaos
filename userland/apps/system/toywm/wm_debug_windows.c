@@ -2,6 +2,7 @@
 // list, a client's named controls, what is at a point, `gui sync`'s round
 // trip and `gui state`. See wm_debug.c for the layout.
 #include "wm_debug_internal.h"
+#include "wm_cards.h"
 #include "wm_anim.h"
 #include "wm_taskbar.h"
 #include "wm_overlay.h"
@@ -447,7 +448,25 @@ static const char *overlay_label(int i) {
     if (k_strcmp(nm, "start") == 0) return "start_menu";
     if (k_strcmp(nm, "context") == 0) return "context_menu";
     if (k_strcmp(nm, "confirm") == 0) return "confirm_dialog";
+    if (k_strcmp(nm, "cards") == 0 && wm_cards_shows()) return wm_cards_name(wm_cards_shows());
     return nm;
+}
+
+// THE TRAY'S CARDS BY NAME, as when each was a row of the overlay table: the
+// desktop shell draws them now (wm_cards.h), and tools ask `quick=` and
+// `network=`. The keyboard layout's row is still the switcher's too.
+static int overlay_open(int i) {
+    int open = wm_overlay_is_open(i);
+    if (!k_strcmp(wm_overlay_name(i), "layout")) open |= wm_cards_open_as(WIN_CARD_LAYOUT);
+    return open;
+}
+
+static void cards_by_name(struct dbg_out *o, int json) {
+    for (int c = 1; c < WIN_CARD_COUNT; c++) {
+        if (c == WIN_CARD_LAYOUT) continue;
+        if (json) dbg_out_printf(o, ",\"%s\":%s", wm_cards_name(c), wm_cards_open_as(c) ? "true" : "false");
+        else dbg_out_printf(o, " %s=%d", wm_cards_name(c), wm_cards_open_as(c));
+    }
 }
 
 // Everything else the WM is holding: which overlays are up, where the
@@ -491,7 +510,8 @@ void cmd_state(struct dbg_out *o, int json) {
         dbg_out_write(o, "\"overlays\":{");
         for (int i = 0; i < wm_overlay_count(); i++)
             dbg_out_printf(o, "%s\"%s\":%s", i ? "," : "", overlay_label(i),
-                         wm_overlay_is_open(i) ? "true" : "false");
+                         overlay_open(i) ? "true" : "false");
+        cards_by_name(o, 1);
         dbg_out_write(o, "},");
         int det[4], reo[4];
         const char *nt = crash_notice_describe(det, reo);
@@ -617,11 +637,13 @@ void cmd_state(struct dbg_out *o, int json) {
     dbg_out_printf(o, "screen %dx%d, taskbar %dpx\r\n", screen_w, screen_h, taskbar_thick);
     dbg_out_printf(o, "cursor (%d,%d) buttons=0x%x shape=%d\r\n", cx, cy,
                  (unsigned)buttons, (int)wm_cursor_kind_at(cx, cy));
-    dbg_out_printf(o, "overlays: topmost=%s\r\n",
-                 wm_overlay_topmost() ? wm_overlay_topmost() : "none");
+    const char *top = wm_overlay_topmost();
+    if (top && !k_strcmp(top, "cards") && wm_cards_shows()) top = wm_cards_name(wm_cards_shows());
+    dbg_out_printf(o, "overlays: topmost=%s\r\n", top ? top : "none");
     dbg_out_write(o, "overlays:");
     for (int i = 0; i < wm_overlay_count(); i++)
-        dbg_out_printf(o, " %s=%d", overlay_label(i), wm_overlay_is_open(i));
+        dbg_out_printf(o, " %s=%d", overlay_label(i), overlay_open(i));
+    cards_by_name(o, 0);
     dbg_out_write(o, "\r\n");
     dbg_out_printf(o, "dragging=%d resizing=%d content_pressed=%d redraw_pending=%d\r\n",
                  wm_debug_nth(wm_ref_idx(dragging)), wm_debug_nth(wm_ref_idx(resizing)),

@@ -575,7 +575,7 @@ struct net_card {
 };
 
 static void net_card(struct net_card *c) {
-    struct network_view v;
+    struct unetview v;
     network_view(&v);
     network_headline(c->title, sizeof c->title, c->sub, sizeof c->sub, 0);
     c->rows = 0;

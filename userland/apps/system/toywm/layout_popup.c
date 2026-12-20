@@ -302,18 +302,10 @@ int layout_handle_click(int mx, int my) {
         if (r >= 0) { layout_close(); switch_to(r); }
         return 1;
     }
-    if (!layout_open) {
-        if (tray_is_hidden(g_tray_id)) return 0;
-        if (uui_hit(g.tray_x, g.tray_y, g.tray_w, g.tray_h, mx, my)) {
-            open_now(0);
-            return 1;
-        }
-        return 0;
-    }
-    if (uui_hit(g.tray_x, g.tray_y, g.tray_w, g.tray_h, mx, my)) {
-        layout_close();      // a second click on the item closes it
-        return 1;
-    }
+    // In the session the list a click opens is the desktop shell's card
+    // (wm_cards.h); this one is Super+Space's, and its icon's click is the
+    // cards' to answer.
+    if (!layout_open) return 0;
     if (uui_hit(g.btn_x, g.btn_y, g.btn_w, g.btn_h, mx, my)) {
         layout_close();
         wm_spawn("/bin/wm/system/settings", SET_LIST, 0, 0);   // reaped by the poll

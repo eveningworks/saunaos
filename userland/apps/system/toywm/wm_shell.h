@@ -19,6 +19,18 @@
 
 #define WM_SHELL_HOST "/bin/wm/system/deskshell"
 
+// What a window of the shell's is (wm.h's `shell`): Start, or the tray's
+// cards (wm_cards.h).
+#define WM_SHELL_START 1
+#define WM_SHELL_CARDS 2
+
+// The shell's pid, 0 while it is not running; it is wanted now (started
+// again at once, however often it has died); one of its surfaces hidden, at
+// the bottom of windows[] (renumbers windows[]).
+int  wm_shell_host_pid(void);
+void wm_shell_want(void);
+void wm_shell_hide(int idx);
+
 // Once per frame: the shell started or restarted, an opening it has not
 // heard of sent to it, and one it never answered given up.
 void wm_shell_poll(void);
@@ -47,7 +59,8 @@ void wm_shell_adopt(int idx);
 // `g` the ground READY comes with.
 struct win_shell_ground;
 void wm_shell_request(int what, uint32_t serial, const struct win_shell_ground *g);
-// WIN_REQ_SHELL_ROW, _ACT and _SETTINGS, honoured only while Start shows.
+// WIN_REQ_SHELL_ROW, honoured only while Start shows; _ACT and _SETTINGS
+// while Start or a card does.
 struct win_shell_row;
 void wm_shell_row(int what, const struct win_shell_row *row, int name);
 void wm_shell_act(int what);

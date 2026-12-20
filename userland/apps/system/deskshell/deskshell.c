@@ -10,6 +10,7 @@
 #include "deskshell_internal.h"
 #include "start_menu.h"
 #include "start_search.h"
+#include "cards.h"
 #include "base/uappreg.h"
 #include "base/usetting.h"
 #include "base/ustartstore.h"
@@ -97,7 +98,8 @@ static int g_ticking;
 // A TICK ALREADY DUE SOONER STAYS: this runs on every motion, and a deadline
 // counted anew from each would never come while the pointer moves.
 static void rearm(void) {
-    int ms = start_menu_next_ms();
+    int ms = start_menu_next_ms(), cm = cards_next_ms();
+    if (cm >= 0 && (ms < 0 || cm < ms)) ms = cm;
     if (ms < 0) {
         if (g_ticking) uapp_set_tick(g_app, NO_TICK_MS);
         g_ticking = 0;
@@ -116,6 +118,7 @@ static int on_tick(struct uapp *a) {
     g_due = 0;
     if (g_held) start_menu_update_press(g_mx, g_my, (uint8_t)g_held);
     start_menu_update();
+    cards_tick();
     rearm();
     return 0;
 }
@@ -235,6 +238,10 @@ static void opened(uint32_t serial) {
 static int on_event(struct uapp *a, const struct win_event *ev) {
     (void)a;
     if (!g_win) return 0;
+    if (cards_event(ev)) {
+        rearm();
+        return 0;
+    }
     if (ev->type == WIN_EV_SHELL_START && ev->a) {
         opened((uint32_t)ev->b);
     } else if (ev->type == WIN_EV_SHELL_START) {
@@ -254,6 +261,7 @@ static int on_event(struct uapp *a, const struct win_event *ev) {
 
 static void on_setting(struct uapp *a) {
     (void)a;
+    cards_setting_changed();
     if (!start_menu_open) prepare();   // the list's style, the scale, the font
 }
 
@@ -270,6 +278,7 @@ static void on_start(struct uapp *a) {
     });
     if (!g_win) { fprintf(stderr, "deskshell: no window for Start\n"); uapp_quit(a, 1); return; }
     start_search_warm();
+    cards_start(a);
     uapp_serve_diag("start", report_answer);
 }
 

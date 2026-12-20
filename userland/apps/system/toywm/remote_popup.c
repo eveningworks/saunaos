@@ -1,52 +1,24 @@
-// See remote_popup.h. A read-only tray flyout over QUERY_REMOTELOG.
+// See remote_popup.h. The tray's remote-desktop item: who is on this machine
+// and what they did; its card is the desktop shell's.
 #include "base/ugrow.h"
 #include "wm_internal.h"
-#include "wm_taskbar.h"   // taskbar_band_hit()
-#include "wm_spawn.h"   // starts programs off the frame
 #include "remote_popup.h"
-#include "wm_shadow.h"
 #include "wm_tray.h"
-#include "wm_overlay.h"
-#include "wm_flyout.h"
-#include "ui/uui.h"
-#include "ui/utheme.h"
+#include "wm_cards.h"
 #include "kapi.h"
 #include "rt/sys.h"
 #include "wm_conf.h"   // wm_setting_generation()
-#include "ui/uui_actionlist.h"
-#include "net/uremote.h"   // the live sessions, and the two things done to one
-#include "base/ulog.h"
-#include "base/upriv.h"
-#include "signal_abi.h"
-#include "wm_priv.h"
-
-int remote_open = 0;
+#include "net/uremote.h"   // the live sessions
 
 
-// A session is root's process, so from the desktop's account the signal
-// is privd's `remote` seat action (net/uremote.h's uremote_disconnect()
-// does the same through a channel of its own) -- sent on the AGENT's
-// channel: a second privd channel from this process would replace the
-// agent's, and every prompt after it would find no one to ask.
-static void session_signal(int pid, int sig) {
-    if (sys_kill(pid, sig) == 0) return;
-    char p[16], g[8];
-    k_snprintf(p, sizeof p, "%d", pid);
-    k_snprintf(g, sizeof g, "%d", sig);
-    const char *args[] = { p, g, 0 };
-    if (wm_priv_seat_action(UPRIV_ACT_REMOTE, args) < 0)
-        ulogf("wm: remote session %d: not signalled -- privd is not running\n", pid);
-}
+
 static int g_tray_id = -1;
-static int g_hover;
 static uint32_t g_seen_generation;
 
 // The sessions open now, as action rows: the person at the screen can
 // end one, and make a remote desktop view only.
 static struct query_remotesess *g_live;   // grown to the sessions open
-static int g_nlive, g_desktop, g_live_cap, g_rows_cap;
-static struct uui_actionlist_row *g_live_rows;
-static struct uui_actionlist g_list;
+static int g_nlive, g_desktop, g_live_cap;
 
 // What the last poll saw. Kept rather than re-read per draw so the
 // panel, its width and `gui remote --json` cannot disagree -- the
@@ -100,25 +72,8 @@ static void read_records(void) {
     g_last_seq = g_row_count ? g_rows[g_row_count - 1].seq : 0;
 
     g_nlive = uremote_sessions(&g_live, &g_live_cap);
-    if (!UGROW(g_live_rows, g_rows_cap, g_nlive > 0 ? g_nlive : 1)) g_nlive = 0;
     g_desktop = 0;
-    for (int i = 0; i < g_nlive; i++) {
-        struct uui_actionlist_row *r = &g_live_rows[i];
-        k_memset(r, 0, sizeof *r);
-        char ip[20], what[QUERY_REMOTESESS_STATUS_MAX];
-        fmt_ip(ip, sizeof ip, g_live[i].remote_ip);
-        uremote_describe(&g_live[i], what, sizeof what);
-        int desk = uremote_is_desktop(&g_live[i]);
-        g_desktop |= desk;
-        k_snprintf(r->title, sizeof r->title, "%s", ip);
-        k_snprintf(r->sub, sizeof r->sub, "%s", what);
-        if (desk) r->btn[0] = k_strstr(what, "view only") ? "Full control" : "View only";
-        r->btn[1] = "Disconnect";
-        r->primary = 1;
-    }
-    if (!g_list.rows) uui_actionlist_init(&g_list, g_live_rows, 0, 0);
-    g_list.rows = g_live_rows;   // a grow may move them
-    g_list.count = g_nlive;
+    for (int i = 0; i < g_nlive; i++) g_desktop |= uremote_is_desktop(&g_live[i]);
 }
 
 void remote_poll(void) {
@@ -145,9 +100,8 @@ void remote_poll(void) {
         g_seen_generation = gen;
         tray_set_hidden(g_tray_id, !tray_want_shown("remote", present));
     }
-    static int live_was = -1;
-    if ((g_last_seq != before || g_nlive != live_was) && remote_open) remote_damage();
-    live_was = g_nlive;
+    (void)before;
+    if (wm_cards_shows() == WIN_CARD_REMOTE && tray_is_hidden(g_tray_id)) wm_cards_close();
 }
 
 void remote_tray_init(void) {
@@ -158,6 +112,7 @@ void remote_tray_init(void) {
 }
 
 int remote_tray_hidden(void) { return tray_is_hidden(g_tray_id); }
+int remote_tray_id(void) { return g_tray_id; }
 int remote_session_count(void) { return g_sessions; }
 void remote_peer(char *out, unsigned cap) { fmt_ip(out, cap, g_peer); }
 int remote_row_count(void) { return g_row_count; }
@@ -186,195 +141,4 @@ void remote_row_text(int i, char *out, unsigned cap) {
     const char *kw = kind_word(g_rows[i].kind);
     if (kw[0]) k_snprintf(out, cap, "%s %s", kw, g_rows[i].text);
     else       k_strlcpy(out, g_rows[i].text, cap);
-}
-
-// --- geometry ---------------------------------------------------------
-
-// With sessions open the records make room for them: the newest few.
-#define REMOTE_ROWS_WITH_LIVE 5
-
-void remote_geometry(struct remote_geom *g) {
-    k_memset(g, 0, sizeof *g);
-
-    int ch = ugfx_char_h();
-    int pad = ch / 2 + 2;
-    int row_h = ch + 2;
-    struct wm_flyout_metrics m;
-    wm_flyout_metrics(&m);
-
-    int log_rows = g_row_count;
-    if (g_nlive && log_rows > REMOTE_ROWS_WITH_LIVE) log_rows = REMOTE_ROWS_WITH_LIVE;
-    // The header, the live sessions, then a row per record (or a line
-    // when there are none -- an empty panel that says nothing reads as
-    // broken), then the link to the settings.
-    char buf[QUERY_REMOTELOG_TEXT_MAX + 16];
-    int text_w = 0;
-    for (int i = g_row_count - log_rows; i < g_row_count; i++) {
-        remote_row_text(i, buf, sizeof buf);
-        int tw = ugfx_text_width(buf);
-        if (tw > text_w) text_w = tw;
-    }
-    int w = pad + text_w + pad;
-    int min_w = g_nlive ? ugfx_char_w() * 44 + pad * 2 : wm_flyout_column_w();
-    if (w < min_w) w = min_w;
-    int max_w = screen_w - pad * 2;
-    if (w > max_w) w = max_w;
-    int lw, lh = 0;
-    if (g_nlive) uui_actionlist_ops.natural_size(&g_list, &lw, &lh);
-    // The header every flyout has -- Quick Settings puts Back over its
-    // badge -- then the sessions, the records and the link.
-    int h = m.hero_h + 1 + pad / 2 + lh + (g_nlive ? pad / 2 : 0) +
-            (log_rows ? log_rows : 1) * row_h + pad / 2 + row_h + pad;
-
-    int tx = 0, ty = 0, tw = 0, th = 0;
-    if (!tray_item_rect(g_tray_id, &tx, &ty, &tw, &th)) {
-        tray_fallback_rect(&tx, &ty, &tw, &th);
-    }
-    int x, y;
-    wm_flyout_dock(w, h, &x, &y);
-
-    g->x = x; g->y = y; g->w = w; g->h = h;
-    g->tray_x = tx; g->tray_y = ty; g->tray_w = tw; g->tray_h = th;
-    g->pad = pad; g->row_h = row_h;
-    g->hero_h = m.hero_h;
-    g->list_y = y + m.hero_h + 1 + pad / 2;
-    g->list_h = lh;
-    g->log_y = g->list_y + lh + (g_nlive ? pad / 2 : 0);
-    g->log_rows = log_rows;
-    g->link_y = g->log_y + (log_rows ? log_rows : 1) * row_h + pad / 2;
-    // The list draws itself at its geometry: it is placed where the
-    // flyout puts it, inset by the padding the rows already carry.
-    uui_actionlist_ops.set_geometry(&g_list, x, g->list_y, w, lh);
-}
-
-int remote_live_button(int row, int btn, int r[4]) {
-    struct remote_geom g;
-    remote_geometry(&g);
-    return uui_actionlist_button_rect(&g_list, row, btn, &r[0], &r[1], &r[2], &r[3]);
-}
-
-// --- state ------------------------------------------------------------
-
-int remote_rect(int *x, int *y, int *w, int *h) {
-    struct remote_geom g;
-    remote_geometry(&g);
-    *x = g.x; *y = g.y; *w = g.w; *h = g.h;
-    return 1;
-}
-
-// The rules -- the shadow, and the rect it last occupied -- are
-// the core's now (wm_overlay.h).
-void remote_damage(void) { wm_overlay_damage("remote"); }
-
-static void remote_open_now(void) {
-    wm_overlay_close_others("remote");
-    read_records();          // never open on a stale list
-    remote_open = 1;
-    g_hover = 0;
-    remote_damage();
-}
-
-void remote_open_page(void) { remote_open_now(); }
-
-void remote_close(void) {
-    if (!remote_open) return;
-    remote_open = 0;   // where it was drawn is damaged by the core (wm_overlay.h)
-    g_hover = 0;
-}
-
-// --- input ------------------------------------------------------------
-
-int remote_handle_click(int mx, int my) {
-    struct remote_geom g;
-    remote_geometry(&g);
-
-    if (!remote_open) {
-        if (tray_is_hidden(g_tray_id)) return 0;
-        if (uui_hit(g.tray_x, g.tray_y, g.tray_w, g.tray_h, mx, my)) {
-            remote_open_now();
-            return 1;
-        }
-        return 0;
-    }
-    if (uui_hit(g.tray_x, g.tray_y, g.tray_w, g.tray_h, mx, my)) {
-        remote_close();      // a second click on the icon closes it
-        return 1;
-    }
-    if (uui_hit(g.x, g.y, g.w, g.h, mx, my)) {
-        // A ROW'S BUTTON ACTS ON THE PRESS, as every overlay here does --
-        // the compositor hands an overlay one click, not a press and a
-        // release.
-        if (uui_actionlist_press(&g_list, mx, my) && uui_actionlist_release(&g_list, mx, my) == 2) {
-            int r = g_list.fired_row, b = g_list.fired_btn;
-            g_list.fired_row = -1;
-            if (r >= 0 && r < g_nlive) {
-                int pid = (int)g_live[r].pid;
-                session_signal(pid, b == 1 ? SIGTERM
-                               : !k_strstr(g_live_rows[r].sub, "view only") ? SIGUSR1 : SIGUSR2);
-                ulogf("wm: remote session %d: %s\n", pid, b == 1 ? "disconnect" : "view only toggled");
-            }
-            read_records();
-            remote_damage();
-            return 1;
-        }
-        if (my >= g.link_y && my < g.link_y + g.row_h) {
-            // System Settings, opened on this page.
-            remote_close();
-            wm_spawn("/bin/wm/system/settings", "remotedesktop", 0, 0);
-            return 1;
-        }
-        return 1;   // the rest is ours, and inert
-    }
-    remote_close();
-    // A click on the TASKBAR is still the taskbar's -- dismissing must
-    // not swallow the window button underneath.
-    return !taskbar_band_hit(mx, my);
-}
-
-int remote_hover_at(int mx, int my) {
-    struct remote_geom g;
-    remote_geometry(&g);
-    if (tray_is_hidden(g_tray_id)) return 0;
-    g_hover = uui_hit(g.tray_x, g.tray_y, g.tray_w, g.tray_h, mx, my);
-    if (remote_open && uui_actionlist_hover(&g_list, mx, my)) remote_damage();
-    return g_hover;
-}
-
-// --- drawing ----------------------------------------------------------
-
-void remote_draw(int mx, int my) {
-    (void)mx; (void)my;
-    struct remote_geom g;
-    remote_geometry(&g);
-
-    uint32_t bg = wm_flyout_ground(), border = UTHEME_BORDER, fg = UTHEME_TEXT;
-    wm_flyout_card(g.x, g.y, g.w, g.h, 0);
-
-    char head[64], ip[20];
-    fmt_ip(ip, sizeof ip, g_nlive ? (uint32_t)g_live[0].remote_ip : g_peer);
-    if (g_nlive > 1)      k_snprintf(head, sizeof head, "%d remote sessions", g_nlive);
-    else if (g_nlive)     k_snprintf(head, sizeof head, "Remote session from %s", ip);
-    else if (g_sessions)  k_snprintf(head, sizeof head, "Remote session from %s", ip);
-    else                  k_strlcpy(head, "No remote session", sizeof head);
-    wm_flyout_hero(g.x, g.y, g.w - g.pad, g_nlive ? UTHEME_ACCENT : ugfx_blend(utheme_current()->text_muted, UTHEME_WHITE, 80),
-                   "tray-remote", "Remote desktop", head);
-    wm_flyout_rule(g.x, g.y + g.hero_h, g.w);
-    if (g_nlive) {
-        uui_actionlist_draw(wm_surface(), &g_list, bg);
-        ugfx_fill_rect(wm_surface(), g.x + g.pad, g.log_y - g.pad / 4, g.w - g.pad * 2, 1, border);
-    }
-
-    if (!g_row_count) {
-        ugfx_draw_string_clipped(wm_surface(), g.x + g.pad, g.log_y,
-                                 g.w - g.pad * 2, "nothing recorded", border, bg);
-    }
-    char buf[QUERY_REMOTELOG_TEXT_MAX + 16];
-    for (int k = 0; k < g.log_rows; k++) {
-        remote_row_text(g_row_count - g.log_rows + k, buf, sizeof buf);
-        ugfx_draw_string_clipped(wm_surface(), g.x + g.pad, g.log_y + k * g.row_h,
-                                 g.w - g.pad * 2, buf, fg, bg);
-    }
-    ugfx_fill_rect(wm_surface(), g.x + g.pad, g.link_y - g.pad / 4, g.w - g.pad * 2, 1, border);
-    ugfx_draw_string_clipped(wm_surface(), g.x + g.pad, g.link_y + 1, g.w - g.pad * 2,
-                             "Remote Desktop settings", UTHEME_ACCENT, bg);
 }

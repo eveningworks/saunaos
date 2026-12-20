@@ -1,12 +1,12 @@
-# The desktop shell as its own process: Start first
+# The desktop shell as its own process: Start, then the tray's cards
 
 **Status: Partly built**
 
-The Start menu, the tray, the taskbar and the desktop's icons are drawn by
+The Start menu, the tray, the taskbar and the desktop's icons were drawn by
 the compositor, in its process and on its frame. This is the plan for moving
 them into one program beside it, `/bin/wm/system/deskshell`, a part at a time.
-Start and its search go first, alone; whether the rest follows is decided on
-what Start costs on real hardware (picked 2026-12-20).
+Start and its search went first, alone, and were timed on real hardware; the
+tray's cards followed (stage 3a, 2026-12-20).
 
 ## What real systems do
 
@@ -238,6 +238,117 @@ that a stranger's request is refused; the picture compared with today's, glass
 on and off; a hover over Start lighting nothing under it; and a scrollbar drag
 timed with the work per motion counted.
 
+## The tray's cards (stage 3a)
+
+**Quick Settings and the network, volume, brightness, battery, keyboard
+layout, remote desktop and drives cards are the shell's second surface**
+(`cards.c`), created with `WIN_DIALOG_SHELL_CARD`: a popup with no parent,
+hidden between openings, as Start's is. toywm keeps the tray's icons and
+decides when a card opens, where it goes and when it ends (`wm_cards.c`).
+
+**What real systems do.** Windows 11's tray icons are Explorer's and its
+cards another process's, and each reads the audio and network state for
+itself; plasmashell draws icons and cards both. SaunaOS splits as Windows
+does for now, because the icons are drawn on the strip and the strip stays
+toywm's until stage 4: **each process reads the state itself**, the card
+only while it is up, so an idle desktop does no more work than before.
+
+- **The card code moved nearly as it was.** Its `wm_flyout_dock()` answers
+  (0, 0) in the shell, so every rect a card works out is in its window, and
+  toywm docks the window at the tray's end of the strip, again whenever its
+  size changes -- a page of Quick Settings is another size at the same corner.
+  The rest of what a card asked of the compositor is answered in
+  `card_wm.h`.
+- **The cards are a small table** (`cards.c`), as they were rows of toywm's
+  overlay table: Quick Settings first, so its Back is clicked before the page
+  under it and drawn over it; the window is as big as the card on top.
+- **Glass is the menus'**: the card is drawn square with its ground marked
+  (`UUI_POPUP_GLASS_PX`), and the compositor rounds it, shadows it and shows
+  the menus' glass through the marks, as for any client's menu.
+- **The shell starts nothing.** What a card's buttons start -- System
+  Settings on a page, Files on a drive, Task Manager, Disks, Screenshot --
+  and Lock, the Leave page and the on-screen keyboard are asked of toywm
+  (`WIN_REQ_SHELL_ACT`, `_SETTINGS`), which closes the card as it acts. The
+  network's switch and Renew are asked of netd over its channel, and a
+  per-app volume or a remote session's signal of privd, as toywm did.
+- **The state is read twice, from one place.** The network through
+  `net/unetview.h`, the battery through `base/upower.h`, the rest from
+  settings; the traffic graph starts when the card opens, as Plasma's
+  applet's does, rather than the shell waking once a second for ever.
+- **toywm keeps** the icons and their wheel (volume, brightness), the
+  drives' and battery's notices, the drive card's opening on an arrival
+  (the shell closes it when it is left alone, since it sees the pointer),
+  the Super+Space switcher and the sign-in screen's layout list, and its own
+  copy of the flyout look for the calendar, which moves with the
+  notifications (stage 3b).
+- **The reports**: `gui NAME --json` is the compositor's half (open, the
+  icon, the facts behind it); `diag start cards NAME` the shell's, in screen
+  coordinates -- the card's geometry is worked out from the window's place
+  while it answers. `DebugConsole.card()` puts them together, so the tools
+  calling `gui quick --json` did not change.
+
+### The protocol
+
+| Message | Direction | Carries |
+|---|---|---|
+| `WIN_REQ_DIALOG` with `WIN_DIALOG_SHELL_CARD` | to toywm | creates the cards' surface |
+| `WIN_EV_SHELL_CARD` | to the shell | the card to show (`WIN_CARD_*`) or 0 when it is over, the serial, `WIN_CARD_F_ITSELF` |
+| `WIN_REQ_SHELL_CARD` | to toywm | READY (the next frame is it), DONE, or SHOWS (turned to another card), the serial, the card |
+| `WIN_EV_SHELL_PLACED` | to the shell | where the window was put, for its reports |
+| `WIN_EV_SHELL_NEWS` `OSK` | to the shell | the on-screen keyboard went up or down |
+| `WIN_REQ_SHELL_ACT` | to toywm | also Screenshot, Task Manager, Disks, the on-screen keyboard |
+| `WIN_REQ_SHELL_SETTINGS` `FILES` | to toywm | Files on a folder |
+
+### What was measured first (2026-12-20)
+
+On the ASUS at 1920x1080, scale 100 %, with `tools/bench/card_latency.py`:
+from the compositor taking the input to the composed frame that shows the
+answer, 20 of each, medians with the worst in brackets.
+
+| Gesture | Pacing off | Transparency on, pacing off | As shipped |
+|---|---|---|---|
+| Super+A opens Quick Settings | 3.0 (3.2) ms | 3.0 (3.2) ms | 14.0 (18.2) ms |
+| Its Volume arrow, the page | 2.8 (3.9) ms | 3.8 (4.0) ms | 21.5 (34.5) ms |
+| The page's Back | 4.4 (4.5) ms | 3.8 (4.5) ms | 21.7 (34.9) ms |
+| Super+A closes it | 1.6 (1.6) ms | 1.6 (1.6) ms | 10.7 (17.4) ms |
+| Super+N opens the clock's card | 2.8 (3.1) ms | 2.8 (3.0) ms | 11.2 (17.8) ms |
+| Super+N closes it | 1.7 (1.8) ms | 1.7 (1.8) ms | 10.5 (16.5) ms |
+
+A drag of the volume slider end to end in a quarter of a second showed 62
+pictures with pacing off and 16 as shipped (`--drag`).
+
+**The bar for stage 3a**, the same tool on the same machine, as Start's was:
+pacing off, every opening and page under 12 ms at the median and no first
+frame later than a 60 Hz refresh; as shipped, no median more than one refresh
+above today's; `settled` equal to `first`; a slider drag shows as many
+pictures as today's. Missing it goes back to the maintainer.
+
+### What it costs, measured (2026-12-20)
+
+The same tool and machine after the move, medians with the worst in brackets:
+
+| Gesture | Pacing off, before | after | As shipped, before | after |
+|---|---|---|---|---|
+| Super+A opens Quick Settings | 3.0 (3.2) ms | 9.8 (11.0) ms | 14.0 (18.2) ms | 10.9 (20.3) ms |
+| Its Volume arrow, the page | 2.8 (3.9) ms | 7.6 (9.5) ms | 21.5 (34.5) ms | 10.6 (23.8) ms |
+| The page's Back | 4.4 (4.5) ms | 7.5 (8.1) ms | 21.7 (34.9) ms | 14.6 (22.6) ms |
+| Super+A closes it | 1.6 (1.6) ms | 2.3 (2.5) ms | 10.7 (17.4) ms | 9.4 (17.7) ms |
+| Super+N, the clock's card (still toywm's) | 2.8 (3.1) ms | 2.8 (3.0) ms | 11.2 (17.8) ms | 13.1 (17.0) ms |
+
+**The bar is met**: no first frame past a refresh with pacing off, every median
+as shipped at or under today's but the calendar's, which did not move, and a
+drag of the volume slider shows 16 pictures as shipped, as it did, and 62 with
+pacing off, as it did. With transparency on, pacing off, the numbers are
+within 0.4 ms of these.
+
+**The page's `settled` is later than its `first`, and it is not the card.**
+Quick Settings with the brightness slider is taller than the volume page, so
+turning to the page uncovers a strip of the desktop -- on the ASUS, a System
+desklet. A desklet wholly covered by a window stops drawing (desklets-design),
+and the card is a window now where it was an overlay: uncovered, the desklet
+draws itself again with fresh figures 0.1 to 0.6 s later. The card's own answer
+is one frame; caught by screenshots inside the guest, 2026-12-20.
+
 ## Stages
 
 1. **Start and search.** In this order, each building and passing on its own:
@@ -251,7 +362,10 @@ timed with the work per motion counted.
       the same change: two Starts would drift.
    5. **BUILT 2026-12-20.** The tests, then the measurement above on the ASUS.
 2. **Decide.** Stage 1 met its bar, and stage 3 is picked (2026-12-20).
-3. **The cards over the strip, and the notifications** (next): Quick Settings,
+3. **The cards over the strip, and the notifications.** Built in two halves:
+   3a, the cards (**BUILT 2026-12-20**, above); 3b, the calendar with its
+   notification list and the pop-ups in the corner, which move together
+   (the list is the pop-ups' history). Picked 2026-12-20: Quick Settings,
    the volume, brightness, network, battery, drives, keyboard layout and remote
    cards, the calendar with its notification list, and the pop-ups in the
    corner. THE TRAY'S ICONS AND THE CLOCK STAY with the strip until stage 4: they

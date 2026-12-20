@@ -49,7 +49,7 @@ HERE = toolpath.TOOLS
 REPO = os.path.dirname(HERE)
 
 import port_guard                      # noqa: E402
-from gui_debug import DebugConsole      # noqa: E402
+from gui_debug import DebugConsole, separate_tray_icons      # noqa: E402
 from qmp_test import QMPSession         # noqa: E402
 from harness import copy_disk  # noqa: E402
 
@@ -75,9 +75,8 @@ class Result:
 
 
 def vol(dbg):
-    out = dbg.send("gui volume --json") or ""
-    m = re.search(r"\{.*\}", out, re.S)
-    return json.loads(m.group(0)) if m else {}
+    # Both halves: the card is the desktop shell's, its icon the compositor's.
+    return dbg.card("volume")
 
 
 def play_and_catch(dbg, tries=10):
@@ -134,6 +133,7 @@ def main():
         dbg.settle()
         time.sleep(1.0)
         dbg.send(f"sh rm {CONFIG}")     # a previous run's value is not a fixture
+        separate_tray_icons(dbg)        # else the speaker is inside Quick Settings' button
 
         qmp = QMPSession(port=port_guard.instance_qmp(n))
         ref_png = os.path.join(tmp, "wallpaper.png")
