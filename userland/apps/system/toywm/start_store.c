@@ -2,7 +2,7 @@
 #include "start_store.h"
 #include "wm_conf.h"
 #include "wm_log.h"
-#include "gui_apps.h"
+#include "base/uappreg.h"
 #include "kapi.h"
 #include <stdlib.h>
 #include <string.h>

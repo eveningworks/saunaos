@@ -2385,7 +2385,7 @@ $(KERNEL): $(ASM_OBJECTS) $(C_OBJECTS) $(KRELOCS_O) $(KRELOCS_C) $(KSYMS_O) $(KS
 # directory, same basename, e.g. build/apps/notepad.d next to
 # build/apps/notepad.o) -- each one is a make fragment listing that .o's
 # full header dependency chain, so changing a shared header like
-# widgets.h or gui_apps.h now correctly rebuilds every .o that includes
+# widgets.h or uappreg.h now correctly rebuilds every .o that includes
 # it, not just the ones whose own .c file changed. This is what used to
 # require "always make clean && make all before testing a GUI change"
 # (see CLAUDE.md) -- a stale .o compiled against an old struct layout

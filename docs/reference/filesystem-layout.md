@@ -261,7 +261,7 @@ mechanism arrives with its first real caller.
 Notepad, Terminal (`uterm`) and Shapes spent most of the ring-3
 migration in `/tests`, purely because that is where the first client
 landed. They moved once the Start menu learned to launch them
-(`gui_apps.h`'s `exec_path`): a program offered in the Start menu is
+(`base/uappreg.h`'s `exec_path`): a program offered in the Start menu is
 user-facing by definition, which is the exact thing `/tests` says it
 does not hold. The mechanism tests that stayed -- `winclient`,
 `uiclient`, `pipe_test`, `spin_test` and friends -- are still precisely

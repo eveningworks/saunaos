@@ -11,7 +11,7 @@
 // is 0, and asks again later for a change that came in meanwhile.
 
 #include <stdint.h>
-#include "gui_apps.h"
+#include "base/uappreg.h"
 #include "media/icon_cache.h"
 
 // Ask for a reload. `force`: build even when the directory's fingerprint

@@ -4,7 +4,7 @@
 #include <string.h>
 #include <stdio.h>
 #include "start_menu.h"   // wm_system_actions[], start_menu_refresh()
-#include "gui_apps.h"
+#include "base/uappreg.h"
 #include "wm_conf.h"      // wm_setting_generation()
 #include "wm_spawn.h"
 #include "wm_log.h"

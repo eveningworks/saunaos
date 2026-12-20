@@ -3,7 +3,7 @@
 #include "wm_geometry.h"
 #include "wm_internal.h"
 #include "wm_conf.h"
-#include "gui_apps.h"
+#include "base/uappreg.h"
 #include "wm_snap.h"
 #include "base/usetting.h"
 #include "string.h"

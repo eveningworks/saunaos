@@ -4,7 +4,7 @@
 #include "wm_debug.h"
 #include "wm_debug_internal.h"
 #include "clip_history.h"
-#include "gui_apps.h"
+#include "base/uappreg.h"
 #include "base/udate.h"
 #include "base/ulog.h"
 #include "media/uclip.h"

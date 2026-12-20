@@ -19,6 +19,7 @@
 | `uaccount.h` | Starting a program AS AN ACCOUNT: its uid, primary group and every group /etc/group names it in, with HOME, USER, LOGNAME and SHELL from its passwd line and XDG's four base directories under that H... |
 | `uactivation.h` | uactivation -- handing the right to take the keyboard to the program this one starts, when this one exits first: xdg-activation's token, in the environment under its name. |
 | `uappentry.h` | The desktop's application entries -- /usr/wm/applications/*.desktop -- read one, walk them, or find the one that launches a given program. |
+| `uappreg.h` | THE APPLICATION REGISTRY: every .desktop entry in /usr/wm/applications at once, sorted into the Start menu's folders, with the surfaces each appears on and its tasks -- what a desktop shell is buil... |
 | `uarchive.h` | AN ARCHIVE, WHICHEVER KIND IT IS -- .zip (base/uzip.h), .tar, .tar.gz or .tgz, and a lone .gz (base/utar.h) -- listed, a member taken out, or a new one made from files and folders. |
 | `uargbatch.h` | A LONG ARGUMENT LIST SPLIT ACROSS AS MANY SPAWNS AS IT NEEDS -- xargs' job against ARG_MAX, here against SPAWN_ARGS_MAX: a spawn's whole argv and environment, every string's NUL included, fit in th... |
 | `uargs.h` | A /bin program's arguments from a DECLARED TABLE: one table is both what the parser accepts and what -h/--help prints, so the help cannot list an option the program does not take (clap's, argparse'... |

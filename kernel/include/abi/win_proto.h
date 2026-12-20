@@ -747,7 +747,7 @@ struct win_event {
                            //
                            // SINGLE INSTANCE, and the reason it is the
                            // CLIENT that decides: a launcher launches
-                           // (see apps/gui_apps.h's exec_path), because
+                           // (see base/uappreg.h's exec_path), because
                            // the desktop cannot know whether a second
                            // copy of a program is meaningful -- two
                            // Notepads editing two files are useful and
@@ -1891,7 +1891,7 @@ struct win_shot {
 //
 // An id is an opaque token, not a path or a display name: it names which
 // app of the program the window is. The compositor keys on the program's
-// spawn PATH plus this id (userland/apps/system/toywm/gui_apps.h's wm_app_key()), so
+// spawn PATH plus this id (userland/libs/base/uappreg.h's wm_app_key()), so
 // two programs can never collide on an id; the price, a moved binary
 // forgetting its remembered size, is docs/decisions.md's.
 #define WIN_APP_ID_LEN WIN_TITLE_LEN

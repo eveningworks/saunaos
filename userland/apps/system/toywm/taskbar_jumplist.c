@@ -2,7 +2,7 @@
 #include "taskbar_jumplist.h"
 #include "wm_internal.h"
 #include "context_menu.h"
-#include "gui_apps.h"
+#include "base/uappreg.h"
 #include "wm_recent.h"
 #include "wm_spawn.h"
 #include "wm_taskbar.h"

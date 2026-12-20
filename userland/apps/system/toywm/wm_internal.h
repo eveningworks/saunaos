@@ -2,7 +2,7 @@
 #define WM_INTERNAL_H
 
 #include "wm.h"
-#include "gui_apps.h"
+#include "base/uappreg.h"
 #include "win_proto.h" // WIN_EV_*/struct win_event -- client windows, see wm_client.c
 #include "ui/ugfx.h"   // the screen surface every drawing call targets
 #include "base/uregion.h"   // struct urect: wm_workarea(), wm_dock_area()
@@ -826,7 +826,7 @@ const struct wm_cursor_img *wm_render_client_cursor(void);
 // uses to decide whether a click starts a resize, factored out so
 // wm_render.c can ask the identical question each frame to pick a
 // cursor (hovering, not clicking). Skips minimized/maximized windows
-// and any app with resizable == 0 (see gui_apps.h), same as the click
+// and any app with resizable == 0 (see uappreg.h), same as the click
 // handler. Returns the window index, or -1 if the point isn't over a
 // resize zone of any window; on a hit, *out_edges is a WM_EDGE_* mask,
 // two bits set at a corner. Defined in wm_input.c.

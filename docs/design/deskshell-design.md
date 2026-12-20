@@ -101,9 +101,8 @@ ASKS for every change: launch this entry, pin it, add it to the desktop. It
 reads the files again when they change. When the taskbar and the desktop move,
 the store and the launching move with them, and toywm stops reading them.
 
-**The application list is built by both for now**, from one source: the
-parsing half of `gui_apps.c` moves to `libbase`, since a desktop-entry
-database names no widget and no window.
+**The application list is built by both for now**, from one source:
+`base/uappreg.h`, since a desktop-entry database names no widget and no window.
 
 **Search** goes with Start whole: `start_search.c` and its settings index.
 
@@ -194,7 +193,8 @@ timed with the work per motion counted.
 1. **Start and search.** In this order, each building and passing on its own:
    1. **BUILT 2026-12-20.** `gui watch` stamps a change with the time since the
       last injected input (`in_us`), and `start_latency.py` times Start by it.
-   2. The application list's parsing into `libbase`, toywm on it.
+   2. **BUILT 2026-12-20.** The application list into `libbase`
+      (`base/uappreg.h`, toywm's `gui_apps.c` before), toywm on it.
    3. The host, the surface and the messages, with a plain card.
    4. Start and search moved over, the old ones deleted in the same change:
       two Starts would drift.

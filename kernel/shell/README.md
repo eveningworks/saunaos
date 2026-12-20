@@ -116,7 +116,7 @@ Where each thing lives now:
 | was | is |
 |---|---|
 | `apps/wm/*` (event loop, chrome, compositing, the `gui` debug commands) | `userland/apps/system/toywm/*`, built as `/bin/wm/system/toywm` |
-| `apps/gui_apps.c` (the app registry) | `userland/apps/system/toywm/gui_apps.c`, still reading `/usr/wm/applications/*.desktop` |
+| `apps/gui_apps.c` (the app registry) | `userland/libs/base/uappreg.c`, still reading `/usr/wm/applications/*.desktop` |
 | `apps/ui/*` (buttons, primitives, focus ring, scrollbar, textbox, radio list, icon grid) | `userland/libs/ui/uui_*` -- Toykit, which is what a client programs against |
 | `apps/ui/ui_scrollback.*` and `apps/editor.*` (the `edit` command) | `/bin/edit`, over `userland/libs/ui/utext.c` -- the model Notepad already used |
 | the GUI apps themselves | `userland/apps/{system,apps,demos}/` |

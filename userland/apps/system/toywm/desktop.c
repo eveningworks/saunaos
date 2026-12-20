@@ -411,7 +411,7 @@ static void reload_run(struct uworker_job *j) {
     }
     // THE GPL SWITCH (software.show_gpl): a launcher whose program lies in
     // a GPL-licensed optional component is not listed while it is off --
-    // the Start menu's rule (gui_apps.c), for a launcher copied out here.
+    // the Start menu's rule (uappreg.c), for a launcher copied out here.
     static struct ucomponent_view view;   // the worker's alone
     ucomponent_view_load(&view);
     if (view.hiding) {

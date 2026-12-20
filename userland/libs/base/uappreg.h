@@ -1,10 +1,24 @@
-#ifndef GUI_APPS_H
-#define GUI_APPS_H
+#ifndef ULIB_UAPPREG_H
+#define ULIB_UAPPREG_H
 
 #include <stdint.h> // gui_apps_dir_fingerprint()
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// THE APPLICATION REGISTRY: every .desktop entry in /usr/wm/applications
+// at once, sorted into the Start menu's folders, with the surfaces each
+// appears on and its tasks -- what a desktop shell is built from. To read
+// ONE entry, or find the one that runs a program, base/uappentry.h.
+//
+// ONE REGISTRY PER PROCESS, its pointers good until the next install.
+
+// The word its log lines start with, "wm" unless set: tests read toywm's.
+void gui_apps_log_as(const char *who);
+
 // ONE APPLICATION ENTRY, from a `.desktop` file in /usr/wm/applications/
-// (gui_apps.c). Every entry is a LAUNCHER: opening it spawns `exec_path`,
+// (uappreg.c). Every entry is a LAUNCHER: opening it spawns `exec_path`,
 // and the program builds its own window over the windowing protocol
 // (abi/win_proto.h, wm_client.c). The WM runs no app code in-process.
 // One of an entry's TASKS -- a `[Desktop Action <id>]` whose Exec= takes
@@ -98,7 +112,7 @@ struct gui_app {
 };
 
 // The registry, BUILT AT STARTUP from /usr/wm/applications/ -- see
-// gui_apps.c's top comment and data/wm/applications/README.md. Adding an
+// uappreg.c's top comment and data/wm/applications/README.md. Adding an
 // app to the desktop is dropping a file there.
 //
 // NO CAP, on the count or on any string: the array and each entry's
@@ -244,7 +258,11 @@ int gui_apps_view_stale(void);
 // "Could anything in the entry directory have changed?" -- one directory
 // listing, no file reads, so it is cheap enough to ask on every
 // filesystem change. Equal values mean nothing worth reloading; see
-// gui_apps.c for the one edit it cannot see (a size-preserving one).
+// uappreg.c for the one edit it cannot see (a size-preserving one).
 uint64_t gui_apps_dir_fingerprint(void);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

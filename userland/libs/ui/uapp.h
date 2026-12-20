@@ -91,7 +91,7 @@ struct uui_focus;   // ui/uui_focus.h -- desc.focus is a pointer, so a
 // normally and registers the id.
 //
 // The DECISION is here, in the app, on purpose. A launcher launches
-// (apps/gui_apps.h's exec_path), because the desktop cannot know
+// (base/uappreg.h's exec_path), because the desktop cannot know
 // whether a second copy is meaningful -- two Notepads editing two files
 // are useful and two Task Managers are not. An app that leaves this
 // unset behaves exactly as every app did before it existed.

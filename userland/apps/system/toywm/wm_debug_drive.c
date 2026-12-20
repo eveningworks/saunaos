@@ -2,7 +2,7 @@
 // what runs, and inject the pointer, keys and wheel. See wm_debug.c for
 // the layout.
 #include "wm_debug_internal.h"
-#include "gui_apps.h"
+#include "base/uappreg.h"
 #include "wm_priv.h"
 
 // ---------------------------------------------------------------------

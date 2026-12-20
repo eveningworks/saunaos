@@ -5,7 +5,7 @@
 
 // Per-application window geometry, remembered across launches.
 //
-// KEYED BY THE PROGRAM'S PATH, `app_key` (gui_apps.h's wm_app_key()):
+// KEYED BY THE PROGRAM'S PATH, `app_key` (uappreg.h's wm_app_key()):
 // the spawn path, plus ":<app_id>" for one app of a host running several.
 // Not the identity int -- interned per boot in launch order, so
 // "identity 3" is a different app tomorrow -- and no longer the declared

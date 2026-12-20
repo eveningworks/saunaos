@@ -1,7 +1,7 @@
 // See close_batch.h: the tracker, then the WM's one Close-all batch.
 #include "close_batch.h"
 #include "crash_notice.h"
-#include "gui_apps.h"
+#include "base/uappreg.h"
 #include "wm_internal.h"
 #include "wm_log.h"
 #include "kapi.h"

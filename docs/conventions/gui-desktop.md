@@ -581,7 +581,7 @@ this the obvious way), not from how much history it accumulated.
 
 - **The Start menu is built from FILES**, one `.desktop`-style entry
   per app in `/usr/wm/applications/` (source of truth:
-  `data/wm/applications/`, format documented in its README). `gui_apps.c`
+  `data/wm/applications/`, format documented in its README). `base/uappreg.c`
   scans that directory at desktop startup, so **adding an app is
   dropping a file there**, not editing a table -- and it is picked up
   LIVE, no restart: the WM watches `fs_generation()` and re-reads the
@@ -711,7 +711,7 @@ this the obvious way), not from how much history it accumulated.
   only while it is empty.
 
 - **A Start-menu entry launches a RING-3 program**, named by `exec_path`
-  on the registry entry (`apps/gui_apps.h`): `open_app()` spawns it and
+  on the registry entry (`base/uappreg.h`): `open_app()` spawns it and
   the process makes its own window through the windowing protocol. Two
   consequences before adding one: a launcher always SPAWNS (it never
   focuses an existing window -- the WM can't enforce single-instance on

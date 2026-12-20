@@ -27,7 +27,7 @@
 #include "base/ugrow.h"
 #include "wm_log.h"
 #include "start_store.h"  // the pinned apps
-#include "gui_apps.h"
+#include "base/uappreg.h"
 
 #define TB_GAP ugfx_px(4)
 

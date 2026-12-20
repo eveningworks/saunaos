@@ -4,7 +4,7 @@
 #include "wm_spawn.h"   // starts programs off the frame
 #include "taskbar_menu.h"
 #include "context_menu.h"
-#include "gui_apps.h"
+#include "base/uappreg.h"
 #include "leave_page.h"
 #include "wm_taskbar.h"
 #include "base/usetting.h"

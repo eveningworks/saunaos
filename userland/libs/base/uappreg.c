@@ -1,15 +1,31 @@
-#include "gui_apps.h"
-#include "kapi.h"
+// The application registry -- see uappreg.h.
+#include "base/uappreg.h"
+#include "string.h"
+#include "kfmt.h"
+#include "kpath.h"   // k_path_basename, for AppId's default
 #include "etc_config.h"
 #include "rt/sys.h"
 #include "base/ulistdir.h"
-#include "wm_log.h"
 #include "base/uconf.h"
-#include "wm_conf.h"
-#include "kpath.h"   // k_path_basename, for AppId's default
 #include "base/ucomponent.h"   // the GPL switch: which entries are hidden
+#include <stdarg.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>   // strcspn: Exec='s program word
+
+static const char *g_who = "wm";
+void gui_apps_log_as(const char *who) { g_who = who; }
+
+static void say(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+static void say(const char *fmt, ...) {
+    char line[256];   // cut, never grown: a diagnostic
+    int n = snprintf(line, sizeof line, "%s: ", g_who);
+    va_list ap;
+    va_start(ap, fmt);
+    if (n > 0 && n < (int)sizeof line) vsnprintf(line + n, sizeof line - (size_t)n, fmt, ap);
+    va_end(ap);
+    sys_eprint(line);
+}
 
 // The Start menu and the desktop icons are built from DATA ON DISK --
 // one file per app in /usr/wm/applications/, scanned at desktop startup.
@@ -40,7 +56,7 @@
 
 #define DESKTOP_DIR "/usr/wm/applications"
 
-// The live registry, rebuilt whole by gui_apps_load() (gui_apps.h).
+// The live registry, rebuilt whole by gui_apps_load() (uappreg.h).
 // Each entry's strings are its own gui_app_entry's, kept beside it.
 struct gui_app *gui_app_registry;
 int gui_app_registry_count;
@@ -136,12 +152,12 @@ static unsigned parse_show_in(const struct etc_config_buf *cfg, const char *file
         } else if (len == 9 && k_strncmp(word, "startmenu", 9) == 0) {
             bits |= GUI_SHOW_STARTMENU;
         } else {
-            wm_logf("wm: %s has an unknown ShowIn word -- ignored\n", file);
+            say("%s has an unknown ShowIn word -- ignored\n", file);
         }
     }
 
     if (!bits) {
-        wm_logf("wm: %s names no valid ShowIn surface -- showing on both\n", file);
+        say("%s names no valid ShowIn surface -- showing on both\n", file);
         return GUI_SHOW_ALL;
     }
     return bits;
@@ -162,7 +178,7 @@ static int vals_reserve(struct vals *v, uint32_t file_size) {
     if (want > 0xFFFFFFFFull) return 0;
     char *g = realloc(v->p, (size_t)want);
     if (!g) {
-        wm_logf("wm: out of memory reading a %u-byte desktop entry\n", (unsigned)file_size);
+        say("out of memory reading a %u-byte desktop entry\n", (unsigned)file_size);
         return 0;
     }
     v->p = g;
@@ -209,8 +225,6 @@ static int read_entry_with(struct vals *v, const char *path, struct gui_app_entr
     // ONE read, many questions: etc_config_get() re-reads the whole file
     // per key, and a reload runs on every filesystem change.
     struct etc_config_buf cfg;
-    // NOT wm_conf_load(): this runs on the worker too (gui_apps_build()), and
-    // the queued writes that one overlays are the frame's to free.
     if (!uconf_load(path, &cfg)) return 0;
     int ok = vals_reserve(v, cfg.size) && read_entry(v, &cfg, path, e);
     etc_config_buf_free(&cfg);
@@ -234,7 +248,7 @@ static int read_entry(struct vals *v, const struct etc_config_buf *cfg, const ch
     // Every app is a ring-3 binary now; the retired `builtin:` form is
     // refused LOUDLY rather than shown as a row that does nothing.
     if (k_strncmp(v->p + exec, "builtin:", 8) == 0) {
-        wm_logf("wm: %s uses the retired builtin: form -- ignored\n", file);
+        say("%s uses the retired builtin: form -- ignored\n", file);
         return 0;
     }
     int cat = val(v, cfg, "Category");
@@ -252,7 +266,7 @@ static int read_entry(struct vals *v, const struct etc_config_buf *cfg, const ch
     e->glyph = v->p[icon];
     if (v->p[icon] && !v->p[icon + 1]) icon = put(v, "");
     // AppId defaults to the basename of Exec's PROGRAM, which is right
-    // everywhere but Shapes -- see gui_apps.h on why the entry gets to
+    // everywhere but Shapes -- see uappreg.h on why the entry gets to
     // say. Never the flags: a pin list is space-separated.
     int appid = val(v, cfg, "AppId");
     if (appid < 0 && (appid = put(v, v->p + exec)) >= 0) {
@@ -397,7 +411,7 @@ int gui_apps_build(struct gui_apps_set *s) {
     // per reload; the files stay and the command line still runs them.
     struct ucomponent_view *view = calloc(1, sizeof *view);
     if (!view) {
-        wm_logf("wm: no memory to reload " DESKTOP_DIR "\n");
+        say("no memory to reload " DESKTOP_DIR "\n");
         return -1;
     }
     ucomponent_view_load(view);
@@ -408,7 +422,7 @@ int gui_apps_build(struct gui_apps_set *s) {
     struct gui_app *apps = n > 0 ? malloc(sizeof *apps * (size_t)n) : 0;
     if (n > 0 && (!entries || !apps)) {
         // Out of memory: the registry that is already there stays.
-        wm_logf("wm: no memory to reload " DESKTOP_DIR "\n");
+        say("no memory to reload " DESKTOP_DIR "\n");
         free(entries);
         free(apps);
         free(ents);
@@ -431,7 +445,7 @@ int gui_apps_build(struct gui_apps_set *s) {
         }
         uint64_t d = sys_ticks() - t;
         if (d * 10 >= 100)
-            wm_logf("wm: entry %s took %u ms\n", ents[i].name, (uint32_t)(d * 10));
+            say("entry %s took %u ms\n", ents[i].name, (uint32_t)(d * 10));
     }
     free(v.p);
     free(ents);
@@ -492,15 +506,15 @@ void gui_apps_install(struct gui_apps_set *s) {
     int count = s->count, hid = s->hid;
     k_memset(s, 0, sizeof *s);
 
-    if (hid) wm_logf("wm: GPL-licensed apps hidden (software.show_gpl=off)\n");
+    if (hid) say("GPL-licensed apps hidden (software.show_gpl=off)\n");
     if (count == 0) {
         // No entries: a disk without /usr/wm, or a RAM-only boot with
         // nothing seeded. Say so -- an empty Start menu with no
         // explanation looks like the desktop is broken, and this is the
         // one message that distinguishes "no apps installed" from it.
-        sys_eprint("wm: no desktop entries in " DESKTOP_DIR " -- Start menu is empty\n");
+        say("no desktop entries in " DESKTOP_DIR " -- Start menu is empty\n");
     } else {
-        wm_logf("wm: %d desktop entries from " DESKTOP_DIR "\n", count);
+        say("%d desktop entries from " DESKTOP_DIR "\n", count);
     }
 }
 
@@ -509,7 +523,7 @@ void gui_apps_load(void) {
     if (gui_apps_build(&s) == 0) gui_apps_install(&s);
 }
 
-// --- per-surface views of the registry (see gui_apps.h) ---------------
+// --- per-surface views of the registry (see uappreg.h) ---------------
 //
 // A linear scan per call, which is the right trade at this size: the
 // registry holds a dozen entries, the callers are a menu draw and a hit
@@ -538,7 +552,7 @@ struct gui_app *gui_app_visible_at(unsigned surface, int n) {
     return 0; // out of range: a no-op, never a clamp onto the last entry
 }
 
-// --- the category view (see gui_apps.h) -------------------------------
+// --- the category view (see uappreg.h) -------------------------------
 
 // The distinct categories among the entries `surface` shows: how many,
 // and the `want`th in *out (want -1: count only). The registry is

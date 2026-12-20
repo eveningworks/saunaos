@@ -1359,7 +1359,7 @@ void wm_run(void) {
 
     // Build the app list from /usr/wm/applications/ before anything draws a
     // menu or an icon. Data on disk, not a compiled-in table -- see
-    // apps/gui_apps.c.
+    // apps/uappreg.c.
     if (!wm_greeter) gui_apps_load();
     // AFTER the registry: the store asks it which apps exist, so their
     // history can be found by id (start_store.c).

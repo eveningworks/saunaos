@@ -16,7 +16,7 @@
 #include "crash_notice.h"
 #include "wm_notify.h"
 #include "wm_flash.h"
-#include "gui_apps.h"
+#include "base/uappreg.h"
 #include "media/icon_cache.h"
 #include "ui/uui.h"
 #include "ui/uui_label.h"   // uui_label_wrap_next() -- the sentence wraps

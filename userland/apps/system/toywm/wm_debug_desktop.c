@@ -24,7 +24,7 @@
 #include "confirm_dialog.h"
 #include "wm_login.h"
 #include "leave_page.h"
-#include "gui_apps.h"
+#include "base/uappreg.h"
 #include "wm_showdesk.h"
 
 static const char *menu_kind_name(int kind) {

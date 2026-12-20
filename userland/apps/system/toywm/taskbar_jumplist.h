@@ -3,7 +3,7 @@
 
 // A TASKBAR BUTTON'S JUMP LIST -- its right-click menu, KDE Plasma's
 // task manager shape (picked 2026-12-16, docs/decisions.md): the app's
-// TASKS (its entry's file-less desktop actions, gui_apps.h), its RECENT
+// TASKS (its entry's file-less desktop actions, uappreg.h), its RECENT
 // FILES (the newest five it opened, wm_recent.h), Pin, then for a window
 // its controls under More and Close. A pin with no window offers the app
 // itself in place of the window's rows. A COLLAPSED button's -- a group's
