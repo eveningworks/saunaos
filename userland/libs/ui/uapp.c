@@ -1906,12 +1906,15 @@ int uapp_run(const struct uapp_desc *desc) {
         a->tick_due_ms = sys_monotonic_ns() / 1000000ull + a->tick_ms;
         while (a->running) {
             uint64_t now = sys_monotonic_ns() / 1000000ull;
-            if (now >= a->tick_due_ms) {
+            int ticked = now >= a->tick_due_ms;
+            if (ticked) {
                 a->tick_due_ms = now + a->tick_ms;
                 if (desc->on_tick && desc->on_tick(a)) a->top.dirty = 1;
                 if (uapp_cmd_tick(a)) a->top.dirty = 1;
             }
-            if (uapp_pump(a, -1) < 0) break;
+            // PAINTED BEFORE THE NEXT PARK: uapp_pump() waits first and
+            // paints after, so what a tick drew came out at the next one.
+            if (uapp_pump(a, ticked ? 0 : -1) < 0) break;
         }
     } else {
         while (uapp_pump(a, -1) >= 0) { }

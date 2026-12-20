@@ -2712,7 +2712,9 @@ from the default (a sound card, a USB mouse, `--reboot`).
   desktop takes it back; the desktop's Edit widgets brings the strip back;
   its gear opens the settings, where the Station face greys the 24-hour
   switch alone, then draws a white dial, the date beside it and a red second
-  hand that moves, and fills the card once it is resized square;
+  hand that moves and, looked at in eight different seconds on the raw
+  screen, points at the guest's own, and fills the card once it is resized
+  square;
   its remove button takes the desklet off. And that it is IDLE when nobody
   can see a change, by `gui desklets`' `present` (its last frame's number):
   half under Notepad it goes on drawing, under Notepad maximized it is
@@ -2725,14 +2727,15 @@ from the default (a sound card, a USB mouse, `--reboot`).
   the host returns with its desklet; gone once the notice has run out, or at
   once under Do Not Disturb, and not restarted; and an add that CROSSES its
   going is kept, the host SIGSTOPped while its notice runs out and a Clock is
-  added. The strip is found by the
+  added. The clock it sets and NTP are put back. The strip is found by the
   host's geometry at the screen's scale (`gui state`'s `scale`); it runs on
   the bare-metal ASUS too (`gui_regress.py --host`). Its control: `strip_window()` left
   listing desklets -- "it has no taskbar button" goes red;
   `wm_client_update_suspended()` without the covered desklet reddens the
   four quiet seconds, `next_due()` without the wall clock the minute;
   `tell_host()` without its count of adds loses even the first add,
-  `unanswered()` emptied leaves the host running after the notice, and
+  `uapp_run()` parking before it paints a tick leaves the second hand behind
+  every other second, `unanswered()` emptied leaves the host running after the notice, and
   `classify()` without `is_desktops_own()` the Task Manager check. In
   `gui_regress.py`.
 - **`kbdmove_test.py`** -- a window moved and sized from the keyboard

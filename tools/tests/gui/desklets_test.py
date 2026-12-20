@@ -19,8 +19,9 @@ Clock), the way a person does, then asserts:
   * the desktop's Edit widgets brings the strip back;
   * the strip's gear opens the settings, where the Station face greys the
     24-hour row and not the seconds' one; OK then draws a white dial with
-    the date beside it, a red second hand that MOVES, and the dial follows
-    the card when the strip's resize makes it square;
+    the date beside it, a red second hand that MOVES and points at the
+    guest's own second, and the dial follows the card when the strip's
+    resize makes it square;
   * IDLE WHEN NOBODY CAN SEE A CHANGE, by the frames it presents (`present`
     in `gui desklets`): partly covered by Notepad it goes on ticking (the
     control); wholly covered, by Notepad maximized, not one frame comes in
@@ -52,10 +53,13 @@ desklet.
 RUNNER = {"covers": "desklets: Add widget menu, layer below windows, focus, edit mode, drag, remove, the host only while there is one"}
 
 import argparse
+import math
 import os
 import re
 import sys
 import tempfile
+import time
+from datetime import datetime, timedelta
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../lib"))
 import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
@@ -466,6 +470,26 @@ def minute(dbg, qmp, res, me, strip_btn):
     dbg.click(ok[0] + ok[2] // 2, ok[1] + ok[3] // 2)
     wait_for(lambda: dbg.window("Clock settings") is None, 5.0)
     dbg.warp_cursor(qmp, *dbg_park(dbg))
+    # PUT BACK AFTER: this runs on a person's own machine too (--host).
+    ntp = re.search(r"\b(on|off)\b", dbg.tsh("config get system.ntp") or "")
+    now = re.search(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d", dbg.tsh('date "+%Y-%m-%d %H:%M:%S"') or "")
+    t0 = time.monotonic()
+    try:
+        set_clock_checks(dbg, res, me)
+    finally:
+        if now:
+            back = datetime.strptime(now.group(0), "%Y-%m-%d %H:%M:%S") + timedelta(seconds=time.monotonic() - t0)
+            dbg.send(f'sh time -s "{back:%Y-%m-%d %H:%M:%S}"')
+        if ntp:
+            dbg.send(f"sh config set system.ntp {ntp.group(1)}")
+        after = dbg.tsh('date "+%Y-%m-%d %H:%M"') or ""
+        res.check("the clock and its NTP setting are put back",
+                  bool(now and ntp) and f"{back:%Y-%m-%d %H:}" in after
+                  and ntp.group(1) in (dbg.tsh("config get system.ntp") or "").split(),
+                  f"was {now and now.group(0)}, now {after.strip()}, ntp {ntp and ntp.group(1)}")
+
+
+def set_clock_checks(dbg, res, me):
     dbg.send("sh config set system.ntp off")
     p0 = me()["present"]
     dbg.send('sh time -s "2026-12-20 10:20:48"')
@@ -510,6 +534,41 @@ def share(im, pred):
 def red_at(im):
     px_ = im.load()
     return frozenset((x, y) for y in range(im.height) for x in range(im.width) if is_red(px_[x, y]))
+
+
+def hand_second(im):
+    """The second Station's red hand points at: its tip is the far red."""
+    c = (im.width - 1) / 2.0
+    reds = sorted(((x - c) ** 2 + (y - c) ** 2, x, y) for x, y in red_at(im))
+    far = reds[-max(1, len(reds) // 5):]
+    dx = sum(p[1] for p in far) / len(far) - c
+    dy = sum(p[2] for p in far) / len(far) - c
+    return round(math.degrees(math.atan2(dx, -dy)) / 6) % 60
+
+
+def on_time(dbg, qmp, res, tmp, box):
+    """The second SHOWN is the guest's own, each time it is looked at.
+
+    THE RAW SCREEN AND NOTHING ASKED OF THE HOST: a settled screenshot or a
+    `gui sync` wakes it, and a paint left for its next wake comes out then.
+    """
+    from PIL import Image
+    x, y, side = box
+    seen, last = [], None
+    for i in range(8):
+        # A SECOND NOT LOOKED AT YET: eight looks inside one prove nothing.
+        wait_for(lambda: guest_time(dbg)[6:8] != last, 5.0)
+        before = int(guest_time(dbg)[6:8])
+        path = f"{tmp}/second{i}.png"
+        qmp.screenshot(path, stable=False, settle=0)
+        after = int(guest_time(dbg)[6:8])
+        shown = hand_second(Image.open(path).convert("RGB").crop((x, y, x + side, y + side)))
+        seen.append((before, shown, after))
+        last = f"{after:02d}"
+    # ONE MAY FALL on the turn itself, the frame not yet out.
+    good = sum(1 for b, s, a in seen if (s - b) % 60 <= (a - b) % 60)
+    res.check("the second hand shows the second it is", good >= 7 and len({b for b, _, _ in seen}) >= 7,
+              f"(before, shown, after) {seen}")
 
 
 def faces(dbg, qmp, res, tmp, me, card, strip_btn, sc):
@@ -557,6 +616,8 @@ def faces(dbg, qmp, res, tmp, me, card, strip_btn, sc):
     first = red_at(im)
     moved = wait_for(lambda: (lambda n: n and n != first)(red_at(dial("dial2", side))), 10.0)
     res.check("the red second hand is drawn and moves", bool(first) and bool(moved), f"{len(first)} red pixels")
+
+    on_time(dbg, qmp, res, tmp, (x + pad, y + pad, side))
 
     # THE DIAL FOLLOWS THE CARD: 320x128 dragged to 180x180.
     want = px(180, sc)

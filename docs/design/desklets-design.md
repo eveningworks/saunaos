@@ -239,6 +239,11 @@ toolkit's and the compositor's work, so a plugin gets it without code.
   and is drawn once a minute, on the minute. It still looks every five
   seconds whether the clock was set, and a settings change (the time zone)
   ticks the slow ones at once.
+- **What a tick draws is painted before the next park**: `uapp_pump()` waits
+  first and paints after, so for a program keeping its own tick (no
+  toplevel) `uapp_run()` pumps once without waiting. Before, a second came
+  out only at the next tick unless something else woke the host, and the
+  clock was seen to hold one and then jump two.
 - **A frame equal to the one on screen is not presented**
   (`surf_unchanged()`, desklets only).
 

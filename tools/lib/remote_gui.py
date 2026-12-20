@@ -59,13 +59,14 @@ tier like `qemu_matrix.py`, never a gate.
 import atexit
 import os
 import re
+import shlex
 import socket
 import sys
 import time
 
 import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
 import remote  # noqa: E402
-from gui_debug import DebugConsole  # noqa: E402
+from gui_debug import DebugConsole, _as_desktop_config  # noqa: E402
 from qmp_test import QMPSession  # noqa: E402
 
 DEFAULT_TELNET_PORT = remote.DEFAULT_TELNET_PORT
@@ -217,9 +218,25 @@ class RemoteConsole(DebugConsole):
             return "guictl help"
         if command.startswith("sh "):
             return command[3:]
+        if command.startswith("tsh "):
+            return f"/bin/sh -c {shlex.quote(command[4:])}"
+        if command.startswith("as "):
+            _, who, line = command.split(" ", 2)
+            return f"runuser -u {who} /bin/sh -c {shlex.quote(line)}"
         return command
 
     def send(self, command, timeout=None):
+        # THE SESSION IS ROOT'S, and root's setting is the machine's, under the
+        # person's own: `sh config` is the desktop's account's, as on a VM.
+        rewritten = _as_desktop_config(command)
+        if rewritten != command:
+            out = self._send(rewritten, timeout)
+            if "is this computer's setting" not in out:
+                return out
+            command = "sh config --machine " + command[len("sh config "):]
+        return self._send(command, timeout)
+
+    def _send(self, command, timeout=None):
         lines = self._sess.run(self._translate(command), timeout or self.timeout)
         out = "\n".join(lines).strip("\n")
         self.log_lines.extend(ln for ln in out.splitlines() if ln.strip())
