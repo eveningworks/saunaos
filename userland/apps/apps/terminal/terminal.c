@@ -177,6 +177,7 @@ struct session {
     // on_exit says -- its output is the reason the window exists -- and
     // Enter runs it again. session_start() clears it; mark_cmd() sets it.
     int is_cmd;
+    int belled;                 // its bell rang while another tab was selected
 };
 
 static struct session **g_slot; // g_cap of them, grown by grow_tabs()
@@ -554,6 +555,8 @@ static void session_default_title(struct session *s, char *dst) {
 #define VBELL_MS 150
 static uint64_t g_vbell_ns;   // 0: none showing
 
+static void tabs_refresh(void);
+
 static int drain(struct session *s) {
     int got = uvterm_drain(&s->t);
     if (s->t.title_moved) {
@@ -578,7 +581,15 @@ static int drain(struct session *s) {
             ulogf("uterm: tab %d bell (%s)\n", s->index,
                   g_conf.bell == TERM_BELL_OFF ? "off" : g_conf.bell == TERM_BELL_FLASH ? "flash" : "taskbar");
         }
-        if (g_conf.bell != TERM_BELL_OFF) uapp_request_attention(g_app);
+        if (g_conf.bell != TERM_BELL_OFF) {
+            uapp_request_attention(g_app);
+            // WHICH TAB: the window in front or not, as Konsole marks it.
+            if (s != active() && !s->belled) {
+                s->belled = 1;
+                tabs_refresh();
+                uapp_redraw(g_app);
+            }
+        }
         if (g_conf.bell == TERM_BELL_FLASH && s == active()) {
             g_vbell_ns = now;
             uapp_redraw(g_app);
@@ -630,6 +641,13 @@ static void tabs_refresh(void) {
     if (sel >= n) sel = n - 1;
     if (sel < 0) sel = 0;
     g_strip.selected = sel;
+
+    // The selected tab is being looked at, however it came to be selected.
+    for (int i = 0; i < n; i++) {
+        struct session *s = g_slot[g_tab_slot[i]];
+        if (i == sel) s->belled = 0;
+        g_tablabels[i].bell = s->belled;
+    }
 }
 
 // `shell` NULL means the configured one; `dir` NULL leaves it in this
@@ -646,6 +664,7 @@ static int session_start(int slot, const char *shell, const char *dir) {
     s->index = slot;
     s->exited = 0;
     s->is_cmd = 0;
+    s->belled = 0;
     s->t.app = g_app;
     s->t.post_id = slot;
     s->t.scroll_on_output = g_conf.scroll_on_output;
@@ -1026,6 +1045,12 @@ static int order_sig(void) {
     return v;
 }
 
+static int bells_sig(void) {
+    int v = 0;
+    for (int i = 0; i < g_ntabs; i++) v = v * 3 + g_tablabels[i].bell;
+    return v;
+}
+
 // Has anything the rect lines below describe moved since the last
 // frame? A signature rather than a comparison of the text: the values
 // are small integers and this runs on every draw.
@@ -1041,7 +1066,8 @@ static int chrome_moved(void) {
             + 16381 * g_panel_open
             + 32749 * g_find_open
             + 65537 * g_strip.w
-            + 131071 * uapp_context_menu_is_open();
+            + 131071 * uapp_context_menu_is_open()
+            + 262147 * bells_sig();
     if (sig == prev) return 0;
     prev = sig;
     return 1;
@@ -1765,6 +1791,7 @@ static void tab_selected(void *ctx, int index) {
     (void)ctx; (void)index;
     // Each tab keeps its OWN selection (ui/uvterm.h), as Konsole's do.
     if (g_find_open) find_run(active(), 0);
+    tabs_refresh();   // its bell is answered
     if (g_app) uapp_redraw(g_app);
 }
 

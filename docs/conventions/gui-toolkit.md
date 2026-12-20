@@ -1411,6 +1411,13 @@ baking it into a label, because a label is not owned and a shell
 rewrites its own asynchronously. The number goes FIRST and the label
 takes what is left, so a long title clips and the number never does.
 
+**A BACKGROUND TAB THAT ASKS FOR YOU WEARS AN AMBER BELL**
+(`uui_tab.bell`) before its number and title, Konsole's mark; the tab
+grows by its width and keeps its close box. The caller sets the flag and
+clears it when the tab is selected -- by ANY way, so the Terminal does it
+in `tabs_refresh()`, which also runs when closing a neighbour selects it.
+Not `modified`'s dot: that means unsaved.
+
 Filling the selected tab with the PAGE's own colour instead -- Windows
 Terminal's and Konsole's merged tab -- was built and rejected: against
 near-white chrome a terminal's black page makes the selected tab a black

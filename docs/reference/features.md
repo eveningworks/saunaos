@@ -396,7 +396,10 @@ Attention picks the look (flash then stay, stay lit, keep flashing, off),
 its colour (amber, the accent or red) and whether a hidden taskbar comes
 out; Appearance > Windows sets focus stealing prevention Off, Normal or
 Strict; the Terminal's Bell (Options > Shell and tabs) lights the button,
-also flashes the window, or does nothing. **A middle-click or Shift+click on a button opens a new window**
+also flashes the window, or does nothing, and a bell in a tab you are not
+looking at puts an amber bell on that tab until you select it. **The wheel
+scrolls the window under the pointer**, focused or not, and neither raises
+nor focuses it. **A middle-click or Shift+click on a button opens a new window**
 of its app (a single-instance app comes forward instead). **A right-click
 on a button opens its app's jump list**, KDE's task-manager shape: the
 app's Tasks (Notepad, Terminal and the Web Browser's New window, System

@@ -132,7 +132,7 @@ options #options title="Terminal Options" size=118x36 {
             item "Keep it open" value=keep
         }
         check #confirm "Ask before closing several tabs" key=confirm_close
-        choice #bell caption="Bell" desc="A program's bell (Ctrl-G) lights the taskbar button while you look elsewhere" key=bell {
+        choice #bell caption="Bell" desc="A program's bell (Ctrl-G) marks its tab and lights the taskbar button while you look elsewhere" key=bell {
             item "Taskbar" value=taskbar
             item "Taskbar and a flash" value=flash
             item "Off" value=off

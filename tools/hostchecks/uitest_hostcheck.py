@@ -185,6 +185,11 @@ CONTROLS = [
      "    .middle       = ops_middle,\n",
      "",
      ["tabs_close"]),
+    # A bell drawn without room of its own: the title starts under it.
+    ("userland/libs/ui/uui_tabs.c",
+     "        tx += BELL_W;\n",
+     "",
+     ["tabs_bell"]),
     # A recent row's hover damaging only its band: the hairline above it is left drawn.
     ("userland/libs/ui/uui_sectionpage.c",
      "        *y -= 1;\n        *ph = g->row_h + 1;",

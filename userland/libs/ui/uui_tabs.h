@@ -69,6 +69,10 @@ struct uui_tab {
     // Unsaved: a dot in the close box's place until the pointer is on
     // the tab, which shows the close box again (Windows 11 Notepad's).
     int modified;
+    // Something in it asks for you: an amber bell before the title, as
+    // Konsole marks a background tab whose program rang. The caller sets
+    // it and clears it when the tab is selected.
+    int bell;
 };
 
 struct uui_tabs {

@@ -200,7 +200,7 @@ static char g_log_buf[32768];
 static int *g_rows;                 // plan index per table row, grown to the plan
 static int g_row_count, g_row_cap;
 static char g_files_label[24] = "Files";
-static struct uui_tab g_tab_list[2] = { { g_files_label, 0, 0 }, { "Log", 0, 0 } };
+static struct uui_tab g_tab_list[2] = { { .label = g_files_label }, { .label = "Log" } };
 static struct uui_tabs g_tabs;
 static struct uui_item g_files_items[] = {
     { .ops = &uui_tabs_ops,     .widget = &g_tabs, .id = ID_TABS, .name = "filetabs", .flags = UUI_FILL_W },

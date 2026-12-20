@@ -29,7 +29,7 @@ enum { ANS_OK = 400, ANS_CANCEL };
 #define MAX_PCT 1000
 
 static struct uui_dialog g_dlg;
-static struct uui_tab g_tab_list[2] = { { "Resize picture", 0, 0 }, { "Canvas size", 0, 0 } };
+static struct uui_tab g_tab_list[2] = { { .label = "Resize picture" }, { .label = "Canvas size" } };
 static struct uui_tabs g_tabs;
 static const char *const BY[] = { "Percent", "Pixels" };
 static struct uui_segmented g_by;

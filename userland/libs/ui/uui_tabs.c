@@ -16,6 +16,8 @@
 #define TAB_MAX_W   (ugfx_char_w() * 24)   // Windows Terminal caps a tab about here
 #define CLOSE_W     (uui_tab_close_size())
 #define NEW_W       (ugfx_char_w() * 3)
+#define BELL_SZ     (ugfx_char_h() * 7 / 8)
+#define BELL_W      (BELL_SZ + ugfx_px(3))   // the bell and its gap to the title
 
 // The selected tab's top corners. A third of the line height reads as a
 // deliberate curve at every font size the desktop offers; below three
@@ -83,6 +85,7 @@ static int natural_w(const struct uui_tabs *t, int i) {
     number_prefix(t, i, pre, sizeof pre);
     int w = 2 * TAB_PAD_X + ugfx_text_width(pre) + ugfx_text_width(t->tabs[i].label);
     if (t->tabs[i].closable) w += CLOSE_W + TAB_PAD_X;
+    if (t->tabs[i].bell) w += BELL_W;
     if (w > TAB_MAX_W) w = TAB_MAX_W;
     if (w < TAB_MIN_W) w = TAB_MIN_W;
     return w;
@@ -138,6 +141,17 @@ static int close_rect(const struct uui_tabs *t, int index,
     if (y) *y = ty + (th - CLOSE_W) / 2;
     if (w) *w = CLOSE_W;
     if (h) *h = CLOSE_W;
+    return 1;
+}
+
+// Where tab `index`'s bell sits, for drawing and describing alike. 0 when
+// it has none, or its share of a crowded strip has no room for one.
+static int bell_rect(const struct uui_tabs *t, int index, int *x, int *y, int *w, int *h) {
+    int tx, ty, tw, th;
+    if (!uui_tabs_rect(t, index, &tx, &ty, &tw, &th) || !t->tabs[index].bell || tw < TAB_MIN_W) return 0;
+    *x = tx + TAB_PAD_X;
+    *y = ty + (th - BELL_SZ) / 2;
+    *w = *h = BELL_SZ;
     return 1;
 }
 
@@ -306,6 +320,18 @@ static void draw_one(struct ugfx_surface *s, const struct uui_tabs *t, int i) {
     int has_close = close_rect(t, i, &bx, &by, &bw, &bh);
     int text_w = w - 2 * TAB_PAD_X - (has_close ? CLOSE_W + TAB_PAD_X : 0);
     int tx = x + TAB_PAD_X, ty = y + (h - ugfx_char_h()) / 2 + 1;
+
+    int lx, ly, lw, lh;
+    if (bell_rect(t, i, &lx, &ly, &lw, &lh)) {
+        const struct uimg *ic = icon_get("tray-bell", lw);
+        // Amber that reads on the tab's own ground, light or dark.
+        int dark = ((ground >> 16) & 0xFF) + ((ground >> 8) & 0xFF) + (ground & 0xFF) < 3 * 128;
+        uint32_t amber = dark ? ugfx_rgb(0xE8, 0xB4, 0x5A) : ugfx_rgb(0xA0, 0x5C, 0x00);
+        if (ic) ugfx_blit_tinted(s, lx, ly, ic->w, ic->h, ic->px, ic->w, amber);
+        else    uui_fill_round_rect(s, lx + lw / 4, ly + lh / 4, lw / 2, lh / 2, UUI_CAPSULE, amber);
+        tx += BELL_W;
+        text_w -= BELL_W;
+    }
 
     // The number goes first and the label gets what is left -- so a long
     // title clips and the number, which is the part that tells the tabs
@@ -478,6 +504,8 @@ static void ops_describe(const void *w, const struct uui_describe *d) {
         uui_describe_rect_i(d, "slot", i, x, y, wd, h);
     for (int i = 0; i < t->count; i++)
         if (close_rect(t, i, &x, &y, &wd, &h)) uui_describe_rect_i(d, "close", i, x, y, wd, h);
+    for (int i = 0; i < t->count; i++)
+        if (bell_rect(t, i, &x, &y, &wd, &h)) uui_describe_rect_i(d, "bell", i, x, y, wd, h);
     if (uui_tabs_new_rect(t, &x, &y, &wd, &h))
         uui_describe_rect(d, "new", x, y, wd, h);
     uui_describe_int(d, "selected", t->selected);

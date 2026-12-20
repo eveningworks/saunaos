@@ -61,8 +61,8 @@ int term_scheme_list(char (**names)[TERM_NAME_MAX], int *ncap,
 
 enum term_cursor_shape { TERM_CURSOR_BLOCK = 0, TERM_CURSOR_UNDER, TERM_CURSOR_BAR };
 
-// What a program's bell (BEL) does: light the taskbar button while you
-// look elsewhere; that and a flash round the grid; nothing.
+// What a program's bell (BEL) does: mark its tab and light the taskbar
+// button while you look elsewhere; that and a flash round the grid; nothing.
 enum term_bell { TERM_BELL_TASKBAR = 0, TERM_BELL_FLASH, TERM_BELL_OFF };
 
 // Where a new tab's shell starts: the home directory, or wherever the

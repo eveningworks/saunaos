@@ -23,6 +23,8 @@ desktop launch, so each may take the focus); Beta is opened last.
     spawn` takes the focus as before (the control).
   * the Terminal's bell: `dash -c "sleep 4; printf '\\a'"` typed at its
     shell, then another window focused, marks the Terminal's button.
+  * the same bell in a tab that is not the selected one, the Terminal in
+    front: that tab wears an amber bell until it is selected.
   * the settings: Stay lit is lit at once and never unlit; Off keeps the
     request and lights nothing; Red draws the lit button red; with Bring
     up a hidden taskbar off a request leaves the strip hidden; with focus
@@ -50,7 +52,7 @@ It leaves every taskbar setting UNSET and the shipped pins on the way out.
 
 RUNNER = {
     "covers": "a window asking for attention: its taskbar button flashing then lit, a hidden "
-              "taskbar coming out, focus stealing prevention, the Terminal's bell",
+              "taskbar coming out, focus stealing prevention, the Terminal's bell, in the taskbar and on its tab",
 }
 
 import argparse
@@ -124,6 +126,51 @@ def focused_title(dbg):
 def amber(c, bar):
     """Lit: warmer than the strip -- red over blue by a margin the strip's grey has not."""
     return c[0] - c[2] > 30 and c != bar
+
+
+def tab_part(dbg, part, index=None):
+    """(x, y, w, h) on the screen of a part of the Terminal's tab strip, as its newest layout said."""
+    w = dbg.window("Terminal")
+    want = rf"uterm: layout tabs\.{part} " + (f"{index} " if index is not None else "") + r"(-?\d+) (-?\d+) (\d+) (\d+)$"
+    hits = [m for m in (re.search(want, ln.strip()) for ln in dbg.logs("uterm: layout tabs.", clear=False)) if m]
+    if not hits or not w:
+        return None
+    x, y, ww, h = (int(v) for v in hits[-1].groups())
+    return w["content"]["x"] + x, w["content"]["y"] + y, ww, h
+
+
+def check_tab_bell(dbg, qmp, shot, res):
+    """A bell in a tab that is not the selected one marks THAT tab, until it is selected."""
+    print("the Terminal's tab bell")
+    dbg.focus_window("Terminal")
+    dbg.settle()
+    for ch in "dash -c \"sleep 4; printf '\\a'\"":
+        dbg.send(f"gui key {ch if ch.isalnum() else hex(ord(ch))}")
+    dbg.send("gui key 0x0d")
+    new = harness.poll(lambda: tab_part(dbg, "new"), 10)
+    if new:
+        dbg.click(new[0] + new[2] // 2, new[1] + new[3] // 2)
+    scr = dbg.state()["screen"]
+    dbg.warp_cursor(qmp, scr["w"] // 2, scr["h"] // 2)   # off the strip, whose widths freeze under it
+    bell = harness.poll(lambda: tab_part(dbg, "bell", 0), 15)
+    res.check("a bell in a background tab, the window in front, marks that tab",
+              bell is not None and tab_part(dbg, "bell", 1) is None and focused_title(dbg) == "Terminal",
+              f"bell {bell}, focused {focused_title(dbg)}")
+    if not bell:
+        return
+
+    def ambers(name):
+        x, y, w, h = bell
+        box = shot(name).crop((x, y, x + w, y + h)).tobytes()
+        return sum(box[i] - box[i + 2] > 60 for i in range(0, len(box), 3))
+    n = ambers("tabbell")
+    res.check("...drawn as an amber bell", n > bell[2] * bell[3] // 5, f"{n} amber px in {bell[2]}x{bell[3]}")
+    slot = tab_part(dbg, "slot", 0)
+    dbg.click(slot[0] + slot[2] // 2, slot[1] + slot[3] // 2)
+    dbg.warp_cursor(qmp, scr["w"] // 2, scr["h"] // 2)
+    dbg.settle()
+    n = ambers("tabbell_gone")
+    res.check("selecting the tab takes the bell away", n == 0, f"{n} amber px left")
 
 
 def main():
@@ -262,6 +309,9 @@ def main():
         res.check("a bell in the Terminal while another window is focused marks its button",
                   term is not None and tb_term is not None and focused_title(dbg) == "Delta",
                   f"terminal {term and term['title']}, focused {focused_title(dbg)}")
+
+        if term:
+            check_tab_bell(dbg, qmp, shot, res)
 
         # --- the settings ------------------------------------------------
         print("the settings")

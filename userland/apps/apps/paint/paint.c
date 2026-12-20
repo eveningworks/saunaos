@@ -264,7 +264,7 @@ static const struct uui_toggle textfill_items[] = {
 
 // THE PANEL'S TWO TABS (L2 from the mockups): the colours and the
 // brush, or the layers -- Krita's dockers, folded into one panel.
-static struct uui_tab g_ptab_list[] = { { "Colours & brush", 0, 0 }, { "Layers", 0, 0 } };
+static struct uui_tab g_ptab_list[] = { { .label = "Colours & brush" }, { .label = "Layers" } };
 static struct uui_tabs g_ptabs;
 static struct uui_toolbar g_lbar;
 static struct uui_layerlist g_layerlist;
