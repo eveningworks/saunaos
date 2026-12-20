@@ -21,6 +21,12 @@ Clock), the way a person does, then asserts:
     24-hour row and not the seconds' one; OK then draws a white dial with
     the date beside it, a red second hand that MOVES, and the dial follows
     the card when the strip's resize makes it square;
+  * IDLE WHEN NOBODY CAN SEE A CHANGE, by the frames it presents (`present`
+    in `gui desklets`): partly covered by Notepad it goes on ticking (the
+    control); wholly covered, by Notepad maximized, not one frame comes in
+    four seconds of the tray clock; uncovered, they come again. With its
+    seconds off it draws once when the clock is set, then not until the
+    minute turns, and then once;
   * the strip's remove button takes the desklet off the desktop.
 
 What a broken version would still pass: nothing of the stacking or the
@@ -40,6 +46,7 @@ RUNNER = {"covers": "desklets: Add widget menu, layer below windows, focus, edit
 
 import argparse
 import os
+import re
 import sys
 import tempfile
 
@@ -219,6 +226,7 @@ def run(dbg, qmp, res, tmp):
     dbg.click(*dbg_park(dbg))
     res.check("a press on the desktop takes the keyboard back",
               not (me() or {}).get("focus"), f"desklets={desklets(dbg)}")
+    covered(dbg, res, me, lambda: next((w for w in dbg.windows() if is_np(w)), None))
     z = next((w["z"] for w in dbg.windows() if is_np(w)), None)
     if z is not None:
         dbg.send(f"gui close {z}")
@@ -239,9 +247,88 @@ def run(dbg, qmp, res, tmp):
         return
     left = editing["x"] + STRIP == still["x"]   # the side with room, chosen again
     sized = faces(dbg, qmp, res, tmp, me, card, strip_btn, sc)
+    if sized:
+        minute(dbg, qmp, res, me, strip_btn)
     dbg.click(*strip_btn(sized or me(), 3))
     gone = wait_for(lambda: me() is None, 5.0)
     res.check("the strip's remove button takes it off the desktop", gone, f"desklets={desklets(dbg)}")
+
+
+def frames_in(dbg, me, ticks):
+    """Frames the desklet presented while the tray clock ticked `ticks` times."""
+    first, c0 = me()["present"], dbg.clock_ticks()
+    if not wait_for(lambda: dbg.clock_ticks() >= c0 + ticks, 10.0 + ticks):
+        return None
+    return first, me()["present"]
+
+
+def covered(dbg, res, me, np):
+    """Notepad over a part of it, then over all of it, then off it again."""
+    # ITS RIGHT EDGE AT THE CARD'S MIDDLE, by its title bar.
+    w, d = np(), me()
+    tx, ty = w["x"] + w["w"] // 2, w["y"] + 8
+    dbg.drag(tx, ty, tx + d["x"] + d["w"] // 2 - (w["x"] + w["w"]), ty, steps=12)
+    over = wait_for(lambda: (lambda n: d["x"] < n["x"] + n["w"] < d["x"] + d["w"] and n)(np()), 5.0)
+    if not res.check("Notepad is dragged over half of it",
+                     bool(over) and over["y"] < d["y"] + d["h"] and over["y"] + over["h"] > d["y"],
+                     f"notepad={np()} desklet={d}"):
+        return
+    p0 = me()["present"]
+    res.check("partly covered, the clock goes on drawing",
+              bool(wait_for(lambda: me()["present"] != p0, 5.0)) and not me()["suspended"], f"desklet={me()}")
+
+    def title_menu(label):
+        w = np()
+        dbg.rclick(w["x"] + w["w"] // 2, w["y"] + 8)
+        row = wait_for(lambda: dbg.ctxmenu_row(label), 5.0)
+        if row:
+            dbg.click(*row)
+        return bool(row)
+
+    if not res.check("Notepad is maximized over it",
+                     title_menu("Maximize") and bool(wait_for(lambda: np()["state"] == "maximized", 5.0)),
+                     f"notepad={np()}"):
+        return
+    hidden = wait_for(lambda: me()["suspended"], 5.0)
+    res.check("wholly covered, the desklet is told it is out of sight", bool(hidden), f"desklet={me()}")
+    dbg.wait_clock_tick(3.0)   # a frame on its way as it was told
+    got = frames_in(dbg, me, 4)
+    res.check("...and draws nothing for four seconds", bool(got) and got[0] == got[1], f"first, last={got}")
+    p0 = me()["present"]
+    title_menu("Restore")
+    res.check("uncovered, it draws again",
+              bool(wait_for(lambda: not me()["suspended"] and me()["present"] != p0, 5.0)),
+              f"present {p0} before, desklet={me()}")
+
+
+def minute(dbg, qmp, res, me, strip_btn):
+    """The seconds switched off, and the clock set just before a minute."""
+    dbg.click(*strip_btn(me(), 2))
+    secs = wait_for(lambda: dbg.window("Clock settings") and dialog_rect(dbg, "seconds"), 10.0)
+    ok = dialog_rect(dbg, "ok")
+    if not res.check("the settings open again", bool(secs and ok), f"seconds={secs} ok={ok}"):
+        return
+    dbg.click(secs[0] + secs[2] // 2, secs[1] + secs[3] // 2)
+    dbg.click(ok[0] + ok[2] // 2, ok[1] + ok[3] // 2)
+    wait_for(lambda: dbg.window("Clock settings") is None, 5.0)
+    dbg.warp_cursor(qmp, *dbg_park(dbg))
+    dbg.send("sh config set system.ntp off")
+    p0 = me()["present"]
+    dbg.send('sh time -s "2026-12-20 10:20:48"')
+    res.check("a clock that is set is drawn within seconds, not at the next minute",
+              bool(wait_for(lambda: me()["present"] != p0, 8.0)), f"desklet={me()} at {guest_time(dbg)}")
+    p1 = me()["present"]
+    turned = wait_for(lambda: me()["present"] != p1, 20.0)
+    at = guest_time(dbg)
+    res.check("with no seconds shown the next frame is the minute's turn",
+              bool(turned) and at[:5] == "10:21" and int(at[6:8]) <= 3, f"present {p1} -> {me()['present']} at {at}")
+    got = frames_in(dbg, me, 4)
+    res.check("...and the only one", bool(got) and got[0] == got[1], f"first, last={got}")
+
+
+def guest_time(dbg):
+    m = re.search(r"\b\d\d:\d\d:\d\d\b", dbg.tsh("date +%H:%M:%S") or "")
+    return m.group(0) if m else "00:00:00"
 
 
 def dialog_rect(dbg, name):

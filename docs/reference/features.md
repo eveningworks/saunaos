@@ -359,7 +359,9 @@ and date. The clock shows digits or one of three analog faces: Minimal
 beside the dial on a wide card, under it on a tall one, and not at all on a
 square one. Where they are is kept in `~/.config/desklets.conf`; the Note's text
 in `~/.local/share/desklets/`. Each widget is a plugin
-(`/lib/desklets/`) that Software can remove and add back.
+(`/lib/desklets/`) that Software can remove and add back. A widget wholly
+behind windows uses no processor time to draw, and a clock without seconds
+wakes once a minute.
 
 **The taskbar** sits on any screen edge -- bottom, top, left or right, a
 column of icons on a side, or of labelled rows once it is widened (Taskbar

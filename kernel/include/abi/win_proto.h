@@ -226,8 +226,8 @@
 // (WIN_EV_VT) -- so drawing it is wasted: stop what only animates, keep
 // what collects data. A STATE, sent on a change, the latest one again
 // if the inbox was full. xdg_toplevel's `suspended` state (xdg-shell
-// v6). A window under other windows is NOT suspended. Every window
-// starts awake.
+// v6). A window under other windows is NOT suspended -- except a DESKLET
+// (WIN_REQ_DESKLET) wholly covered by them. Every window starts awake.
 #define WIN_EV_SUSPENDED 52
 // `window`: the focused toplevel. PASTE NOW: clipboard history (Super+V)
 // has just put the chosen entry on the clipboard, and asks the window to

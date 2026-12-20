@@ -218,6 +218,35 @@ the card has room (beside, under, or nowhere on a square). The second hand
 ticks: a sweep would redraw twice over, many times a second, for as long as
 the desktop is in sight.
 
+**Idle when nobody can see a change (2026-12-20):** the host's, the
+toolkit's and the compositor's work, so a plugin gets it without code.
+
+- **Wholly covered, a desklet is not drawn.** The compositor asks after
+  each frame whether any of it was left on screen (`wm_desklet_covered()`,
+  the walk that culls a covered window) and says so with
+  `WIN_EV_SUSPENDED`; the host keeps the redraw owed until some of it
+  shows. A NEW SIZE is drawn all the same: the compositor takes a window's
+  size from its frame, so an owed one could never come into view. Ordinary
+  windows are not told -- every `on_suspend` user would have to be looked
+  at. `tick()` goes on, so System's graph has no gap.
+- **The host sleeps until the next tick** (`arm_tick()`), where it woke
+  four times a second to look. A tick falls on the wall clock's whole
+  multiple of its interval, so the clock without seconds asks for 60000
+  and is drawn once a minute, on the minute. It still looks every five
+  seconds whether the clock was set, and a settings change (the time zone)
+  ticks the slow ones at once.
+- **A frame equal to the one on screen is not presented**
+  (`surf_unchanged()`, desklets only).
+
+Measured on the ASUS at 125 %, a Clock with seconds, a Note and a System,
+60 s each: wholly covered the host went from 1.70 s of processor time to
+0.00 and toywm from 0.13 to 0.05; in sight nothing changed (1.68 and
+1.73 s), the clock's seconds and System's graph being real changes.
+Redrawing only the part that changed is what would lower that.
+
+A desklet reaching under the taskbar counts as in sight, as it does when a
+frame is culled.
+
 ## What it does not do
 
 - No widget board, and no third-party repository: a plugin is a

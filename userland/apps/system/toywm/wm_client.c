@@ -2555,7 +2555,7 @@ void wm_client_update_suspended(void) {
     for (int i = 0; i < window_count; i++) {
         struct window *win = windows[i];
         if (!win->open || win->popup || !wm_client_is_client_window(win)) continue;
-        int s = wm_vt_hidden || win->state == WIN_MINIMIZED;
+        int s = wm_vt_hidden || win->state == WIN_MINIMIZED || (win->desklet && wm_desklet_covered(i));
         if (s == win->ev_suspended) continue;
         win->ev_suspended = s;   // owed until sent: the flush sends the latest
         struct win_event ev = {0};

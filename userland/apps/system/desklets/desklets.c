@@ -33,11 +33,15 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 #include <sys/stat.h>
 
 #define STATE_ETC     "/etc/desklets.conf"
-#define TICK_MS       250   // the host's clock: each desklet's own rate rounds up to it
+// THE HOST SLEEPS UNTIL THE NEXT TICK ANY DESKLET ASKED FOR (arm_tick()).
+#define TICK_SLACK_MS 5         // ticks this close share one wakeup
+#define STEP_LOOK_MS  5000      // the longest sleep while a tick is due: a set clock is noticed
+#define TICK_NONE_MS  3600000   // no desklet ticks
 
 struct dk **g_dk;
 int g_ndk;
@@ -133,7 +137,53 @@ void dk_apply_look(struct dk *k) {
 static struct dk *dk_of_d(struct udesklet *d) { return (struct dk *)d->host_priv; }
 
 void dk_redraw(struct dk *k) {
-    if (k->win) uapp_window_redraw(k->win);
+    if (!k->win) return;
+    if (uapp_window_suspended(k->win)) k->owed = 1;
+    else uapp_window_redraw(k->win);
+}
+
+static void on_suspend(struct uapp_window *w, int suspended) {
+    struct dk *k = dk_of(w);
+    if (!k || suspended || !k->owed) return;
+    k->owed = 0;
+    uapp_window_redraw(w);
+}
+
+// --- the ticks --------------------------------------------------------------
+
+static int64_t wall_ns(void) {
+    struct timespec ts;
+    if (clock_gettime(CLOCK_REALTIME, &ts)) return 0;
+    return (int64_t)ts.tv_sec * 1000000000 + ts.tv_nsec;
+}
+
+// The wall clock's next whole multiple of `ms`, in monotonic ms. Rounded UP
+// and the monotonic clock read last, so a tick never comes before the second
+// it is for -- a clock read then would still say the old one.
+static uint64_t next_due(unsigned ms) {
+    uint64_t step = ms * 1000000ull, left = step - (uint64_t)wall_ns() % step;
+    return (sys_monotonic_ns() + left + 999999) / 1000000;
+}
+
+// The app's timer, set for the first tick due -- and those just after it.
+static void arm_tick(void) {
+    uint64_t now = now_ms(), first = 0, at = 0;
+    for (int i = 0; i < g_ndk; i++)
+        if (g_dk[i]->tick_ms && (!first || g_dk[i]->tick_due < first)) first = g_dk[i]->tick_due;
+    for (int i = 0; i < g_ndk; i++)
+        if (g_dk[i]->tick_ms && g_dk[i]->tick_due <= first + TICK_SLACK_MS && g_dk[i]->tick_due > at)
+            at = g_dk[i]->tick_due;
+    uint64_t in = !first ? TICK_NONE_MS : at > now ? at - now : 1;
+    if (first && in > STEP_LOOK_MS) in = STEP_LOOK_MS;
+    uapp_set_tick(g_app, (unsigned)in);
+}
+
+// The clock was set, or a setting changed (the time zone may be it): a
+// desklet that ticks once a minute is not left showing the old time for one.
+static void slow_ticks_now(void) {
+    for (int i = 0; i < g_ndk; i++)
+        if (g_dk[i]->tick_ms > 1000) g_dk[i]->tick_due = now_ms();
+    arm_tick();
 }
 
 static void host_redraw(struct udesklet *d) { dk_redraw(dk_of_d(d)); }
@@ -158,8 +208,10 @@ static int host_setting_on(struct udesklet *d, const char *key) {
 
 static void host_set_tick(struct udesklet *d, unsigned ms) {
     struct dk *k = dk_of_d(d);
+    if (ms == k->tick_ms) return;
     k->tick_ms = ms;
-    k->tick_due = ms ? now_ms() + ms : 0;
+    k->tick_due = ms ? next_due(ms) : 0;
+    arm_tick();
 }
 
 static const char *host_data_dir(struct udesklet *d) {
@@ -267,10 +319,14 @@ void dk_place(struct dk *k) {
     int wh = (k->strip && dk_strip_h() > k->ch ? dk_strip_h() : k->ch) + 2 * m;
     int ww = k->cw + 2 * m + s;
     if (!k->win) return;
-    if (ww != k->win_w || wh != k->win_h) uapp_window_resize(k->win, ww, wh);
+    int resized = ww != k->win_w || wh != k->win_h;
+    if (resized) uapp_window_resize(k->win, ww, wh);
     uapp_window_desklet(k->win, wx, wy, dk_look(k) == UDESKLET_GLASS ? WIN_DESKLET_BLUR : 0);
     k->win_x = wx; k->win_y = wy; k->win_w = ww; k->win_h = wh;
-    dk_redraw(k);
+    // A NEW SIZE IS DRAWN EVEN OUT OF SIGHT: the compositor takes the size from
+    // the frame, so one kept owed could never come into view.
+    if (resized) uapp_window_redraw(k->win);
+    else dk_redraw(k);
 }
 
 void dk_set_size(struct dk *k, int cw, int ch) {
@@ -306,6 +362,7 @@ static int open_window(struct dk *k) {
         .on_wheel = dk_on_wheel,
         .on_focus = dk_on_focus,
         .on_placed = dk_on_placed,
+        .on_suspend = on_suspend,
     });
     if (!k->win) return 0;
     k->win_w = k->win_h = 0;   // dk_place() sends both
@@ -356,6 +413,7 @@ static struct dk *make(const struct udesklet_type *t, int n, int x, int y, int w
         return 0;
     }
     g_dk[g_ndk++] = k;
+    arm_tick();   // what create() asked for, before the list held it
     if (!open_window(k)) fprintf(stderr, "desklets: no window for desklet %d\n", n);
     else if (g_edit) dk_show_strip(k, 1);
     return k;
@@ -514,14 +572,18 @@ static void read_global_look(void) {
 
 static int on_tick(struct uapp *a) {
     (void)a;
+    static int64_t was;
+    int64_t off = wall_ns() - (int64_t)sys_monotonic_ns();
+    if (was && (off - was > 500000000 || was - off > 500000000)) slow_ticks_now();
+    was = off;
     uint64_t now = now_ms();
     for (int i = 0; i < g_ndk; i++) {
         struct dk *k = g_dk[i];
-        if (!k->tick_ms || now < k->tick_due || !k->plugin->tick) continue;
-        k->tick_due += k->tick_ms;
-        if (k->tick_due <= now) k->tick_due = now + k->tick_ms;   // slept through some
-        k->plugin->tick(&k->d);
+        if (!k->tick_ms || now < k->tick_due) continue;
+        k->tick_due = next_due(k->tick_ms);
+        if (k->plugin->tick) k->plugin->tick(&k->d);
     }
+    arm_tick();
     return 0;
 }
 
@@ -574,6 +636,7 @@ static int on_event(struct uapp *a, const struct win_event *ev) {
 static void on_setting(struct uapp *a) {
     (void)a;
     read_global_look();
+    slow_ticks_now();
 }
 
 // A FOLDER NO SAVED DESKLET OWNS was a removal's whose notice outlived the
@@ -606,7 +669,7 @@ int main(void) {
     return uapp_run(&(struct uapp_desc){
         .title = "Desklets",
         .flags = UAPP_NO_TOPLEVEL,
-        .tick_ms = TICK_MS,
+        .tick_ms = TICK_NONE_MS,   // until a desklet asks (arm_tick())
         .on_start = on_start,
         .on_tick = on_tick,
         .on_event = on_event,

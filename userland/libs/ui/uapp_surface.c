@@ -263,6 +263,15 @@ static void present_damage(const struct uapp_surf *s, int shown, struct win_dama
     }
 }
 
+// Is the frame just drawn the one already on screen? Never for a first
+// frame: presenting it is what maps the window.
+int surf_unchanged(const struct uapp_surf *s) {
+    int b = s->back, f = s->front;
+    if (b < 0 || b == f || !s->busy_seq[f] || !s->px[b] || !s->px[f]) return 0;
+    if (s->px_w[f] != s->w || s->px_h[f] != s->h || s->px_w[b] != s->w || s->px_h[b] != s->h) return 0;
+    return !memcmp(s->px[b], s->px[f], (size_t)s->w * (size_t)s->h * 4);
+}
+
 // **THE FRAME NAMES ITSELF.** A present says which buffer holds the
 // finished pixels, which OBJECT is behind it, and how big it is -- so
 // the compositor adopts the geometry of what it is about to show and

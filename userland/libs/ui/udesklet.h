@@ -39,15 +39,20 @@ struct udesklet;
 
 // What the host does for a plugin. Every pointer is set.
 struct udesklet_host {
-    // Draw again soon -- after the plugin's own state changed.
+    // Draw again soon -- after the plugin's own state changed. While no part
+    // of the desklet can be seen the host keeps it owed, and draws it once
+    // some does: a plugin asks as if it were always in sight.
     void (*redraw)(struct udesklet *d);
     // A setting's value as text: the saved one, else its declared Default.
     // "" for a key the manifest does not declare. Valid until the next call.
     const char *(*setting)(struct udesklet *d, const char *key);
     // 1 for a switch that is "on".
     int (*setting_on)(struct udesklet *d, const char *key);
-    // tick() every `ms`, 0 for never. Paced by the compositor's timer, so it
-    // stops while the desktop cannot be seen.
+    // tick() every `ms`, 0 for never -- ON the wall clock's whole multiples of
+    // it, so 60000 is the turn of the minute, not a minute from now. A slow
+    // tick (over a second) also comes when the clock or a setting is changed.
+    // It goes on while the desklet is out of sight: what collects data keeps
+    // collecting. The host sleeps between ticks, so ask for no more than shows.
     void (*set_tick)(struct udesklet *d, unsigned ms);
     // A directory of this desklet's own -- ~/.local/share/desklets/<n> --
     // made on the first ask: where a note keeps its text. NULL when it

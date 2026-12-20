@@ -29,9 +29,7 @@ static void read_settings(struct udesklet *d) {
     c->face = !strcmp(face, "minimal")  ? UCLOCKFACE_MINIMAL
             : !strcmp(face, "numerals") ? UCLOCKFACE_NUMERALS
             : !strcmp(face, "station")  ? UCLOCKFACE_STATION : -1;
-    // A tick a second shows the seconds; a minute's worth of them is
-    // still a tick a second, or the minute would turn late.
-    d->host->set_tick(d, 1000);
+    d->host->set_tick(d, c->seconds ? 1000 : 60000);
 }
 
 static int create(struct udesklet *d) {

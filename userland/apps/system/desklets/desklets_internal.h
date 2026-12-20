@@ -36,6 +36,7 @@ struct dk {
     int nkv;
     unsigned tick_ms;
     uint64_t tick_due;                    // ms, monotonic; 0 = none
+    int owed;                             // a redraw asked for while out of sight
     // The strip: shown while the pointer is over the desklet, on the side
     // with room (`strip_left`), its window grown to hold it.
     int strip, strip_left, hover_btn, pressed_btn;
@@ -78,7 +79,7 @@ void dk_set_size(struct dk *k, int cw, int ch);   // the card's new size, the pl
 void dk_remove(struct dk *k);
 struct dk *dk_add(const struct udesklet_type *t, int x, int y);
 struct dk *dk_of(struct uapp_window *w);
-void dk_redraw(struct dk *k);
+void dk_redraw(struct dk *k);              // now, or owed until any of it can be seen
 // The ink colours for the look, into d.
 void dk_apply_look(struct dk *k);
 

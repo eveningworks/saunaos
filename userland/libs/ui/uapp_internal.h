@@ -293,6 +293,8 @@ struct uapp_window {
     int fullscreen;         // uapp_window_set_fullscreen(): its resize proposals adopted whatever the flags
     int windowed_w, windowed_h;   // a FIXED window's size before fullscreen, given back after; 0 = none
     int focused;            // per its own WIN_EV_FOCUS: the app is in front (uapp_taskbar.c)
+    int suspended;          // per its own WIN_EV_SUSPENDED
+    int desklet;            // uapp_window_desklet() was called: an equal frame is not presented
 };
 
 // --- uapp.c ----------------------------------------------------------------
@@ -351,6 +353,7 @@ UAPP_HIDDEN struct ugfx_surface *surf_back(struct uapp_surf *s);
 // is no frame of this size to copy.
 UAPP_HIDDEN int surf_seed_back(struct uapp_surf *s, int x, int y, int w, int h);
 UAPP_HIDDEN int  surf_present(struct uapp_surf *s);
+UAPP_HIDDEN int  surf_unchanged(const struct uapp_surf *s);
 UAPP_HIDDEN void present_popups(uint32_t parent);
 UAPP_HIDDEN void popup_close(void *ctx, int id);
 UAPP_HIDDEN void popup_dismissed(int id);

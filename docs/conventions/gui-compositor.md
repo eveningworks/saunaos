@@ -3810,10 +3810,14 @@ frame is DIRECT in `wm_watch.c` and starts no config refresh.
   minimized or the desktop goes behind a text VT, and a = 0 when it can
   be seen again** -- xdg_toplevel's `suspended` state. A state, sent on a
   change (`wm_client_update_suspended()` after every minimize, restore
-  and VT switch), the latest re-sent when the inbox was full. A window
-  under other windows is not suspended.
+  and VT switch, and after every composed frame), the latest re-sent when
+  the inbox was full. A window under other windows is not suspended,
+  **except a DESKLET wholly covered by them** (`wm_desklet_covered()`).
 - **uapp keeps it (`uapp_suspended()`) and calls `on_suspend`**; an app
-  that animates stops its frames there and keeps collecting data.
+  that animates stops its frames there and keeps collecting data. A
+  secondary window has its own (`uapp_window_desc.on_suspend`,
+  `uapp_window_suspended()`). **A frame of a NEW SIZE is drawn even
+  then**: the compositor takes the size from the frame.
 
 ## A "FILE SAVED" CARD IS THE COMPOSITOR'S: `uapp_notice()` / `WIN_REQ_NOTICE`
 

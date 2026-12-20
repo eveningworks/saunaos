@@ -662,6 +662,11 @@ struct uapp_window_desc {
     // and Qt's QPushButton::setDefault. A focused button keeps its own Enter.
     // One of `widgets`; NULL for a window with no single answer.
     const struct uui_button *default_button;
+
+    // Out of sight (1) or back (0): uapp_desc.on_suspend's rule, for this
+    // window. The toolkit draws nothing on its own for it; what is drawn
+    // meanwhile is still presented.
+    void (*on_suspend)(struct uapp_window *w, int suspended);
 };
 
 // Opens it. `desc` is COPIED, so it may be a compound literal; the
@@ -678,6 +683,7 @@ int uapp_has_toplevel(const struct uapp *a);
 void uapp_window_close(struct uapp_window *w);
 int  uapp_window_is_open(const struct uapp_window *w);
 void uapp_window_redraw(struct uapp_window *w);
+int  uapp_window_suspended(const struct uapp_window *w);   // per its on_suspend
 void *uapp_window_state(struct uapp_window *w);
 struct uapp *uapp_window_app(struct uapp_window *w);
 int uapp_window_width(const struct uapp_window *w);
@@ -713,7 +719,8 @@ void uapp_window_place(struct uapp_window *w, int x, int y);
 // A DESKLET (abi/win_proto.h's WIN_REQ_DESKLET): a widget on the desktop at
 // screen (x, y), its pixels ARGB -- granted to the desklet host alone. Call
 // it straight after uapp_window_open(), before the first frame, and again
-// to move it. `flags`: WIN_DESKLET_*.
+// to move it. `flags`: WIN_DESKLET_*. A frame equal to the one on screen is
+// not presented.
 void uapp_window_desklet(struct uapp_window *w, int x, int y, unsigned flags);
 // The desklet host's edit mode, asked of the compositor (WIN_REQ_DESKLET_EDIT):
 // 1 on, 0 off. Heard back as WIN_EV_DESKLET_EDIT, through uapp_desc.on_event.

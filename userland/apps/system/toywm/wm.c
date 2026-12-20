@@ -2271,6 +2271,7 @@ void wm_run(void) {
             g_last_frame_ns = frame_now;
             wm_render_frame(mx, my);
             vb_frame_shown(frame_now, sys_monotonic_ns());
+            wm_client_update_suspended();   // what this frame covered or uncovered
             rendered = 1;
             wm_maximize_frame_done();
         } else if (cursor_moved || g_cursor_owed) {

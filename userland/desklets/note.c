@@ -32,6 +32,13 @@ struct note {
 static uint64_t now_ms(void) { return sys_monotonic_ns() / 1000000ull; }
 static void thin_bar(struct note *n, int w, int h);
 
+// A tick only while there is something to do at one: a caret to blink, or
+// typed text not yet in its file.
+static void pace(struct udesklet *d) {
+    const struct note *n = d->state;
+    d->host->set_tick(d, d->focused || n->dirty ? BLINK_MS : 0);
+}
+
 // UTEXT PLACES EVERY GLYPH ON A MONOSPACE GRID (utext.c's top), so the
 // mono face is selected around every call that measures outside the view
 // -- the view selects it itself for its own drawing.
@@ -98,7 +105,7 @@ static int create(struct udesklet *d) {
     n->tv.editable = 1;
     read_settings(d);
     load(d);
-    d->host->set_tick(d, BLINK_MS);
+    pace(d);
     return 1;
 }
 
@@ -161,6 +168,7 @@ static void edited(struct udesklet *d) {
     n->dirty = 1;
     n->typed_at = now_ms();
     n->caret = 1;   // a caret that moved is shown at once
+    pace(d);
     const struct ugfx_font *was = ugfx_set_font(ugfx_font_mono(0));
     utext_reveal_cursor(&n->tv.tb, uui_textview_text_w(&n->tv), n->tv.h);
     ugfx_set_font(was);
@@ -221,7 +229,7 @@ static int cursor_at(struct udesklet *d, int x, int y) {
 
 static void tick(struct udesklet *d) {
     struct note *n = d->state;
-    if (n->dirty && now_ms() - n->typed_at >= SAVE_AFTER_MS) save(d);
+    if (n->dirty && now_ms() - n->typed_at >= SAVE_AFTER_MS) { save(d); pace(d); }
     if (!d->focused) return;
     n->caret = !n->caret;
     d->host->redraw(d);
@@ -231,6 +239,7 @@ static void focus(struct udesklet *d, int focused) {
     struct note *n = d->state;
     n->caret = focused;
     if (!focused && n->dirty) save(d);
+    pace(d);
 }
 
 const struct udesklet_plugin desklet_plugin = {

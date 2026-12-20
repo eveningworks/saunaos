@@ -247,9 +247,10 @@ int wm_desklets_describe(char *out, int cap) {
         const struct window *w = windows[i];
         if (!w->desklet) continue;
         n += snprintf(out + n, (size_t)(cap - n),
-                      "%s{\"win\":%u,\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,\"blur\":%d,\"focus\":%d}",
+                      "%s{\"win\":%u,\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,\"blur\":%d,\"focus\":%d,"
+                      "\"suspended\":%d,\"present\":%u}",
                       first ? "" : ",", w->client_win, w->x, w->y, w->w, w->h, w->desklet_blur,
-                      w->desklet_focus);
+                      w->desklet_focus, w->ev_suspended, w->client_seq[w->client_front]);
         first = 0;
     }
     if (n < cap) n += snprintf(out + n, (size_t)(cap - n), "]}");

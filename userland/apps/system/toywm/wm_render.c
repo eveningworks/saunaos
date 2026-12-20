@@ -2271,6 +2271,22 @@ static void subtract_occluders(struct uregion *g, int below, int focus, int cove
     }
 }
 
+// Is desklet i wholly out of sight -- under windows, the Leave page or the
+// lock screen? Asked after a frame, by the walk the frame was culled with,
+// so a desklet showing through glass or past a rounded corner is not.
+int wm_desklet_covered(int i) {
+    if (leave_page_covers() || wm_login_covers()) return 1;
+    if (wm_peek_highlight_index() >= 0) return 0;   // nothing is culled then
+    g_order = wm_stacking(&g_order_pos);
+    g_cover = cover_index();
+    if (g_cover >= 0 && g_order_pos[i] < g_order_pos[g_cover]) return 1;
+    const struct window *w = windows[i];
+    struct uregion vis;
+    uregion_init_rect(&vis, w->x, w->y, w->w, w->h);
+    subtract_occluders(&vis, i, wm_focus_index(), g_cover >= 0);
+    return uregion_is_empty(&vis);
+}
+
 // THE WINDOW'S PIXELS, under whatever clip is set: shadow, chrome,
 // content, grip and corners. draw_one_window() decides where.
 static void paint_window(int i, int focus, int has_damage) {

@@ -104,7 +104,9 @@ void dlg_flush(struct uapp_window *w) {
     }
     top_paint(&w->top, &s->surface, w->desc.layout, 0, w);
     layout_log_flush(1);
-    surf_present(s);
+    // A DESKLET ONLY: any other window's present may be the answer a resize
+    // waits for, equal or not.
+    if (!w->desklet || !surf_unchanged(s)) surf_present(s);
     present_popups((uint32_t)w->top.slot);
 }
 
@@ -188,6 +190,7 @@ void uapp_window_place(struct uapp_window *w, int x, int y) {
 
 void uapp_window_desklet(struct uapp_window *w, int x, int y, unsigned flags) {
     if (!w || !w->top.slot) return;
+    w->desklet = 1;
     wmchan_send(WIN_REQ_DESKLET, (uint32_t)w->top.slot, x, y, (int)flags, 0);
 }
 
@@ -218,6 +221,7 @@ void uapp_window_close(struct uapp_window *w) {
 
 int   uapp_window_is_open(const struct uapp_window *w) { return w && w->top.slot != 0; }
 void  uapp_window_redraw(struct uapp_window *w)  { if (w && w->top.slot) w->top.dirty = 1; }
+int   uapp_window_suspended(const struct uapp_window *w) { return w && w->suspended; }
 void *uapp_window_state(struct uapp_window *w)   { return w ? w->desc.state : 0; }
 struct uapp *uapp_window_app(struct uapp_window *w) { return w ? w->app : 0; }
 int uapp_window_width(const struct uapp_window *w)  { return w && w->top.slot ? SURF(w->top.slot).w : 0; }
@@ -748,6 +752,11 @@ void dlg_dispatch(struct uapp_window *w, const struct win_event *ev) {
     case WIN_EV_FOCUS:
         w->focused = ev->a != 0;
         if (d->on_focus) d->on_focus(w, ev->a != 0);
+        return;
+    case WIN_EV_SUSPENDED:
+        if (w->suspended == (ev->a != 0)) return;
+        w->suspended = ev->a != 0;
+        if (d->on_suspend) d->on_suspend(w, w->suspended);
         return;
     case WIN_EV_DIALOG_PLACED:
         w->desc.place_x = ev->a;

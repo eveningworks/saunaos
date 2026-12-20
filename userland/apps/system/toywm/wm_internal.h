@@ -962,9 +962,9 @@ void wm_client_send_close(struct window *win);
 // Tell a client its window gained (1) or lost (0) keyboard focus.
 void wm_client_send_focus(struct window *win, int focused);
 // After anything that can hide or show a window -- a minimize, a
-// restore, a VT switch: tells each client window whose WIN_EV_SUSPENDED
-// state changed (minimized, or every window while another VT has the
-// screen).
+// restore, a VT switch, a composed frame: tells each client window whose
+// WIN_EV_SUSPENDED state changed (minimized, a desklet wholly covered, or
+// every window while another VT has the screen).
 void wm_client_update_suspended(void);
 
 // THE POPUP GRAB (abi/win_proto.h's WIN_REQ_POPUP). `owner` is the pid
@@ -1014,6 +1014,7 @@ void wm_scanout_client_presented(int pid);   // an ex-lessee's pages may come of
 // nothing under it -- wallpaper, taskbar, other windows -- is drawn or
 // clickable (wm_render.c).
 int  wm_top_covers_screen(void);
+int  wm_desklet_covered(int i);   // windows[i], a desklet, has no pixel on screen
 
 // wm_watchdog.c -- the slow-frame watchdog. Times one loop iteration by
 // phase and logs anything over the threshold. Read that file's top

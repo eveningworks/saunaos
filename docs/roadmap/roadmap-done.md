@@ -708,6 +708,7 @@ them by title.
 - [x] Attention settings: an Attention section on the Taskbar page, focus stealing's level, the Terminal's Bell
 - [x] Desktop widgets: a clock, a note, a system monitor on the wallpaper -- KDE's plasmoids; Windows 11's Widgets board is the other shape
 - [x] ~~An analog face for the Clock desklet -- a setting beside the digital one~~ DONE 2026-12-20 -- Minimal, Numerals and Station, the date placed by the card's shape
+- [x] Desklets idle when nobody can see a change -- the host's work, not each plugin's
 
 ### Accessibility
 
