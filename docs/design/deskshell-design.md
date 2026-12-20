@@ -1,6 +1,6 @@
 # The desktop shell as its own process: Start first
 
-**Status: Planned**
+**Status: Partly built**
 
 The Start menu, the tray, the taskbar and the desktop's icons are drawn by
 the compositor, in its process and on its frame. This is the plan for moving
@@ -52,29 +52,37 @@ buffers. It is also the shape the desklet host already has.
 
 ## What was measured first (2026-12-20)
 
-On the ASUS at 1920x1080, scale 100 %, transparency off, an empty desktop with
-one desklet, ten of each. "Slowest frame" is the longest single frame between
-the key and 350 ms after it, which is the one that draws the card:
+On the ASUS at 1920x1080, scale 100 %, transparency off, with
+`tools/bench/start_latency.py`: from the compositor taking the key to the
+composed frame that shows the answer, 20 of each. `gui pacing off` draws at
+once; as shipped, a frame waits for the display's refresh.
 
-| Gesture | Slowest frame, median | Worst of ten |
-|---|---|---|
-| Super opens Start | 8.4 ms | 8.9 ms |
-| Right arrow, the next folder | 8.7 ms | 9.3 ms |
-| Super closes it | 4.7 ms | 8.7 ms |
+| Gesture | Pacing off, median | worst | As shipped, median | worst |
+|---|---|---|---|---|
+| Super opens Start | 5.9 ms | 7.0 ms | 18.1 ms | 27.6 ms |
+| Right arrow, the next folder | 5.7 ms | 6.5 ms | 11.8 ms | 47.5 ms |
+| Super closes it | 1.2 ms | 4.7 ms | 9.1 ms | 16.1 ms |
 
-Start appears in the frame that handles the key, so that frame IS the time to
-open it, less the display's own refresh. The compositor's ping to a client
-averaged 1.0 ms there and back, with a worst case of 124 ms since it started.
+- **With pacing off it is the work**, steady to a millisecond, and the number to
+  compare two builds by. As shipped most of the time is the wait for the
+  refresh, anywhere from none to more than one.
+- **Four folder changes of the 20 took 43 to 48 ms** as shipped, and none did
+  with pacing off. Not explained.
+- The compositor's ping to a client averaged 1.0 ms there and back.
 
 Starting a small GUI program (Calculator) from nothing to its first frame took
 19 to 24 ms, six runs, timed inside the guest. The shell will take longer: it
 also reads every application entry and decodes their icons. Not measured.
 
-**The bar for stage 1**, measured the same way on the same machine: from the
-key to the composed frame holding the card, the median under one 60 Hz refresh
-(16.7 ms), for opening and for a folder change; and a scrollbar drag that
-composes as many frames a second as today's. Missing it stops the track and
-goes back to the maintainer, not on to stage 2.
+**The bar for stage 1**, the same tool on the same machine:
+
+- pacing off: opening and the next folder under 12 ms at the median, twice
+  today's work, and no sample over a 60 Hz refresh (16.7 ms);
+- as shipped: neither median more than one refresh above today's;
+- `settled` equal to `first`: no empty card that fills in later;
+- a scrollbar drag composes as many frames a second as today's.
+
+Missing it stops the track and goes back to the maintainer, not on to stage 2.
 
 ## Who owns what
 
@@ -184,8 +192,8 @@ timed with the work per motion counted.
 ## Stages
 
 1. **Start and search.** In this order, each building and passing on its own:
-   1. `gui watch` stamps a change with the time since the last input, so the
-      time from a key to its picture is one number; today's is recorded.
+   1. **BUILT 2026-12-20.** `gui watch` stamps a change with the time since the
+      last injected input (`in_us`), and `start_latency.py` times Start by it.
    2. The application list's parsing into `libbase`, toywm on it.
    3. The host, the surface and the messages, with a plain card.
    4. Start and search moved over, the old ones deleted in the same change:

@@ -20,7 +20,11 @@
 // something that moves would pass that in seconds and arrive truncated.
 #define WATCH_RECENT 32
 
-struct change { uint32_t frame; uint32_t ms; uint64_t hash; };
+// `in_us`: from the last injected event the loop took to this frame being
+// composed, -1 when there has been none since the watch was armed. FROM THE
+// LAST EVENT, so to time a key, hold it (`key C; wait MS; keyup C`): a tap's
+// release is an event of its own, taken before a client has drawn its answer.
+struct change { uint32_t frame; uint32_t ms; uint64_t hash; long long in_us; };
 
 struct watch {
     int id, x, y, w, h;
@@ -52,9 +56,11 @@ static uint64_t hash_rect(const struct ugfx_surface *s, int x, int y, int w, int
 }
 
 static void record(struct watch *wt, uint32_t frame, uint64_t now_ns, uint64_t h) {
+    uint64_t in = wm_debug_input_taken_ns();
     wt->last = h;
     wt->recent[wt->changes++ % WATCH_RECENT] =
-        (struct change){ frame, (uint32_t)((now_ns - wt->armed_ns) / 1000000), h };
+        (struct change){ frame, (uint32_t)((now_ns - wt->armed_ns) / 1000000), h,
+                         in > wt->armed_ns && in <= now_ns ? (long long)((now_ns - in) / 1000) : -1 };
 }
 
 void wm_debug_frame_watch(uint32_t frame) {
@@ -92,8 +98,8 @@ static void report(struct dbg_out *o, const struct watch *wt) {
     uint32_t first = wt->changes > WATCH_RECENT ? wt->changes - WATCH_RECENT : 0;
     for (uint32_t k = first; k < wt->changes; k++) {
         const struct change *c = &wt->recent[k % WATCH_RECENT];
-        dbg_out_printf(o, "%s{\"f\":%u,\"ms\":%u,\"h\":\"%016llx\"}", k > first ? "," : "",
-                       c->frame - wt->armed_frame, c->ms, (unsigned long long)c->hash);
+        dbg_out_printf(o, "%s{\"f\":%u,\"ms\":%u,\"in_us\":%lld,\"h\":\"%016llx\"}", k > first ? "," : "",
+                       c->frame - wt->armed_frame, c->ms, c->in_us, (unsigned long long)c->hash);
     }
     dbg_out_write(o, "]}\r\n");
 }

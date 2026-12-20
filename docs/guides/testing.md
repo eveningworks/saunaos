@@ -812,8 +812,10 @@ gui latency [reset] | frames [reset] | pacing [on|vblank|refresh|off] | present 
 gui idle [start|stop|screenoff] | background   the idle clock and saver; the live-wallpaper client
 gui desklets             the desklet host's pid and each desklet's rect, its card's, blur, focus, whether it is out of sight and its last frame's number, and the guide lines shown, as JSON
 gui watch X Y W H | ID | off ID|all   a rect of the COMPOSED frame, hashed after every
-                         frame that drew into it, a change recorded with its frame
-                         and time -- `DebugConsole.pictures()`, for a test about motion
+                         frame that drew into it, a change recorded with its frame,
+                         its time and `in_us`, the microseconds since the loop took the
+                         last injected event -- `DebugConsole.pictures()`, for a test
+                         about motion; `start_latency.py`, for one about speed
 gui pinginterval [<ticks>] how often every client is asked -- a TEST LEVER
 gui help                 every subcommand, grouped -- the same table that dispatches them
 ```

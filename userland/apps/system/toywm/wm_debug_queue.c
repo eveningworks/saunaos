@@ -127,6 +127,12 @@ void cmd_hold(int on) { g_hold_until = on ? sys_ticks() + HOLD_TICKS : 0; }
 
 uint8_t wm_debug_held_buttons(void) { return g_hold_until && sys_ticks() < g_hold_until ? 0x1 : 0; }
 
+// When the loop last TOOK an injected event from a queue: what `gui watch`
+// measures a change from. Not a held button's re-delivery, which is no input.
+static uint64_t g_taken_ns;
+
+uint64_t wm_debug_input_taken_ns(void) { return g_taken_ns; }
+
 int wm_debug_next_input(int *out_x, int *out_y, uint8_t *out_buttons) {
     seq_feed();
     if (g_inject_head == g_inject_tail)
@@ -135,6 +141,7 @@ int wm_debug_next_input(int *out_x, int *out_y, uint8_t *out_buttons) {
     *out_y = g_inject[g_inject_head].y;
     *out_buttons = g_inject[g_inject_head].buttons;
     g_inject_head = (g_inject_head + 1) % INJECT_MAX;
+    g_taken_ns = sys_monotonic_ns();
     return 1;
 }
 
@@ -161,6 +168,7 @@ int wm_debug_next_wheel(void) {
     if (g_wheel_head == g_wheel_tail) return 0;
     int d = g_wheel[g_wheel_head];
     g_wheel_head = (g_wheel_head + 1) % KEY_INJECT_MAX;
+    g_taken_ns = sys_monotonic_ns();
     return d;
 }
 
@@ -177,6 +185,7 @@ int wm_debug_next_key_full(uint8_t *out_mods, int *out_down) {
     if (out_mods) *out_mods = g_key_mods[g_keys_head];
     if (out_down) *out_down = g_key_down[g_keys_head];
     g_keys_head = (g_keys_head + 1) % KEY_INJECT_MAX;
+    g_taken_ns = sys_monotonic_ns();
     return k;
 }
 

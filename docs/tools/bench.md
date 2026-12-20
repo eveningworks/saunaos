@@ -22,6 +22,16 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   prints what it translated and where blocks stopped: 829 MIPS, 100% of
   the instructions translated (2026-11-15). `--rev` stages the JIT only
   where that revision has it.
+- **`start_latency.py`** -- how long the Start menu takes to answer a key:
+  from the compositor taking the key to the composed frame that shows the
+  answer, timed in the guest (`gui watch`'s `in_us`), for opening, the next
+  folder and closing. Works the same whether the compositor or a client draws
+  the menu, which is what it is for (`docs/design/deskshell-design.md` has the
+  bar). `first` is the first changed frame and `settled` the last, so a card
+  shown empty and filled in later does not pass for a quick one. It refuses
+  when anything moves under the card with no key pressed, or when Start is
+  already open. `--host` for a real machine with nobody at it, `--json FILE`
+  for every sample. A measurement, so in no runner.
 - **`wfw_bench.py`** -- how long REAL WORK under Windows for Workgroups
   3.11 takes the DOS layer, ON THE HOST: WinTach 1.0 (1992: a word
   processor's, CAD program's, spreadsheet's and paint program's drawing

@@ -144,6 +144,9 @@ extern int wm_debug_foreign;
 int wm_debug_work_pending(void);
 
 int wm_debug_next_input(int *out_x, int *out_y, uint8_t *out_buttons);
+// When the loop last took an injected event (monotonic ns, 0 before one):
+// `gui watch` gives a change's time from it.
+uint64_t wm_debug_input_taken_ns(void);
 uint8_t wm_debug_held_buttons(void);   // `gui hold`: over the real mouse's
 // When a paced `gui drag` next moves the pointer, on the monotonic
 // clock, or 0 -- the frame loop waits no longer than that.

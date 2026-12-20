@@ -661,6 +661,7 @@ Full entries: [`docs/tools/bench.md`](tools/bench.md).
 - `fm_paint_bench.py` -- what the File Manager's frames cost
 - `host_latency.py` -- Holds this HOST's CPUs out of their deep idle states while a guest's
 - `idle_cpu.py` -- how much CPU does SaunaOS burn doing NOTHING?
+- `start_latency.py` -- how long the Start menu takes to answer a key, in the guest's own time
 - `sys_bench.py` -- What a system call, a context switch and a read or write cost, on one build
 - `timer_bench.py` -- Measure what a timer configuration costs and buys, on one booted build
 - `vblank_pacing.py` -- Whether toywm's frames land on the vblank, measured on a machine whose
