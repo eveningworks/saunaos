@@ -721,6 +721,7 @@ gui dialog [--json]      the open confirm dialog's message and button CENTRES
 gui prompt [allow|deny|ask]  privd's questions answered unseen, or shown (toywm's wm_priv.h); enter_gui() sets allow
 gui leave [--json]       the Leave page: phase, focus, every control's centre,
                          and the apps it asked to close
+gui leave run desktop    Restart desktop, as Software asks for it
 gui leave dry on|off     make its final action a `leave: would ...` log line
 gui compositor [--json]  the registered compositor pid, queue depth, drops,
                          the client ping round trip, and WHAT A FRAME COST --

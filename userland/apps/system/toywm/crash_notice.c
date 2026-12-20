@@ -550,10 +550,15 @@ void crash_notice_piece(int pid, int a, int kind, unsigned flags, const char *te
 void crash_notice_init(void) {
     struct query_crash c, last;
     int have = 0;
+    uint64_t desk[2] = { 0, 0 };   // when a desktop last crashed, and the time before
     // g_seen covers every record, quiet ones too; the "desktop restarted"
     // question is asked of the newest crash a person would have seen.
     for (int i = 0; sys_query_record(QUERY_CRASH, i, &c, sizeof c) > 0; i++) {
         if (c.seq > g_seen) g_seen = c.seq;
+        if (k_strcmp(basename_of(c.program), "toywm") == 0) {
+            if (c.uptime_ns > desk[0]) { desk[1] = desk[0]; desk[0] = c.uptime_ns; }
+            else if (c.uptime_ns > desk[1]) desk[1] = c.uptime_ns;
+        }
         if (!(c.flags & QUERY_CRASH_QUIET)) { last = c; have = 1; }
     }
     if (!have) return;
@@ -566,7 +571,11 @@ void crash_notice_init(void) {
     k_strlcpy(n.title, "The desktop restarted after a problem", sizeof n.title);
     char why[64];
     cause(last.fault, why, sizeof why);
-    snprintf(n.sub, sizeof n.sub, "%s Windows that were open have closed.", why);
+    // Apps do not come back to a desktop that crashed twice in a minute
+    // (ui/uapp_reattach.c), which is RECENT_NS too.
+    int twice = desk[1] && desk[0] - desk[1] < RECENT_NS;
+    snprintf(n.sub, sizeof n.sub, twice ? "%s It happened twice, so open apps were closed."
+                                        : "%s Your apps are still open.", why);
     k_strlcpy(n.icon, "crashreports", sizeof n.icon);
     k_strlcpy(n.report, last.report, sizeof n.report);
     k_strlcpy(n.app, "Crash Reports", sizeof n.app);

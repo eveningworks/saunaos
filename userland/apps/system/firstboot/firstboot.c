@@ -550,6 +550,12 @@ static void on_open(struct uapp *a) {
     on_enter(uui_wizard_step(&g_wz));
 }
 
+// ASKED AGAIN WITH THE FOCUS: the compositor drops it on a focus loss, and
+// a desktop that restarted under the wizard never heard the first.
+static void on_focus(struct uapp *a, int focused) {
+    if (focused) uapp_inhibit_shortcuts(a, 1);
+}
+
 static void wall_tile(struct ugfx_surface *s, int i, int x, int y, int w, int h, void *ctx) {
     (void)ctx;
     uui_picture_tile(s, &g_wall_tiles, i, i >= 0 && i < g_wall.count ? g_wall.value[i] : 0,
@@ -810,6 +816,7 @@ int main(int argc, char **argv) {
         .flags        = UAPP_RESIZABLE | UAPP_SINGLE_INSTANCE,
         .tick_ms      = 1000,
         .on_open      = on_open,
+        .on_focus     = on_focus,
         .on_widget    = on_widget,
         .on_action    = on_action,
         .on_key       = on_key,

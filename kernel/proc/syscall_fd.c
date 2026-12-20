@@ -14,6 +14,7 @@
 // defines -- file_fd_ops in kernel/fs/, a pipe's in pipe.c, a socket's
 // in kernel/net/, a terminal's in kernel/tty/.
 #include "flock.h"   // a close, an exit and an exec reach the process's file locks
+#include "shm.h"       // whose a shared object is
 #include "syscalls.h"
 #include "cred.h"     // a pipe's owner in SYS_STATX
 #include "syscall_abi.h"
@@ -1110,6 +1111,10 @@ int fstat_fill(uint64_t pml4, int fd, struct sys_stat *out, uint32_t *uid, uint3
         struct cred *cr = cred_current();
         *uid = cred_euid(cr);
         *gid = cred_egid(cr);
+        // A shared-memory object's is its CREATOR's, as Linux's shm_open()
+        // file's is: how a client knows whose server it has found
+        // (base/uchan.c), in a sandbox that may ask nothing else.
+        if (f->ops == &shm_fd_ops) *uid = shm_creator_uid(f->shm.idx);
     }
     fd_put(di);
     return 0;

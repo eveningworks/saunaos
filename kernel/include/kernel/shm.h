@@ -43,6 +43,8 @@ void shm_unlink_named(const char *name);
 // before adopting an object a client named: a client must not be able
 // to hand over somebody else's memory to be mapped to the compositor.
 int shm_creator(int idx);
+// ...and the account it was running as then.
+uint32_t shm_creator_uid(int idx);
 
 // Its name into `out` (SHM_NAME_MAX), "" for a nameless or free one -- the
 // monitor ring's, naming what a descriptor holds.

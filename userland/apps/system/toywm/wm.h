@@ -55,6 +55,11 @@ struct window {
     // then renumbered from the same counter, so a window opened later
     // still lands at the end.
     uint32_t task_rank;
+    // It was open on the last desktop and came back (wm_keep.h): placed
+    // already, so nothing centres, restores or animates it. `keep_z` is its
+    // place in that stack, 0 for a window opened on this one.
+    int kept;
+    uint32_t keep_z;
     // Its last close was a SINGLE one (wm_request_close()), not a batch's:
     // with close_asked_tick, what WIN_REQ_ACTIVATE_OWN is granted on --
     // a single close within the last few seconds, once.

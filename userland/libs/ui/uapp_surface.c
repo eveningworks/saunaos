@@ -443,9 +443,8 @@ void popup_dismissed(int id) {
 // A pointer image of this client's own (abi/win_proto.h, WIN_REQ_CURSOR_IMAGE):
 // written into a fresh object, handed to the compositor, and unlinked once its
 // reply says the pixels were copied -- so nothing stays in the kernel's table.
-int uapp_cursor_image(struct uapp *a, int id, int w, int h, int hot_x, int hot_y,
-                      const uint32_t *argb, const uint8_t *invert) {
-    (void)a;
+static int cursor_image_send(int id, int w, int h, int hot_x, int hot_y,
+                             const uint32_t *argb, const uint8_t *invert) {
     if (id < 0 || id >= WIN_CURSOR_IMAGE_IDS || w < 1 || h < 1 ||
         w > WIN_CURSOR_IMAGE_MAX || h > WIN_CURSOR_IMAGE_MAX ||
         hot_x < 0 || hot_y < 0 || hot_x >= w || hot_y >= h) return -1;
@@ -471,4 +470,41 @@ int uapp_cursor_image(struct uapp *a, int id, int w, int h, int hot_x, int hot_y
     sys_munmap(p, bytes);
     sys_shm_unlink(nm);
     return r == 0 ? 0 : -1;
+}
+
+// EVERY IMAGE DEFINED, kept to define again on the next desktop: the app
+// made each once and may not have its pixels any more. Grown to the ids used.
+struct cursor_image { int w, h, hot_x, hot_y; uint32_t *argb; uint8_t *invert; };
+static struct cursor_image *g_cimg;
+static int g_ncimg, g_cimg_cap;
+
+static void cursor_image_keep(int id, int w, int h, int hot_x, int hot_y,
+                              const uint32_t *argb, const uint8_t *invert) {
+    if (!UGROW(g_cimg, g_cimg_cap, id + 1)) return;
+    while (g_ncimg <= id) memset(&g_cimg[g_ncimg++], 0, sizeof *g_cimg);
+    size_t n = (size_t)w * (size_t)h;
+    uint32_t *px = malloc(n * 4);
+    uint8_t *inv = invert ? malloc(n) : 0;
+    if (!px || (invert && !inv)) { free(px); free(inv); return; }
+    memcpy(px, argb, n * 4);
+    if (inv) memcpy(inv, invert, n);
+    struct cursor_image *c = &g_cimg[id];
+    free(c->argb);
+    free(c->invert);
+    *c = (struct cursor_image){ w, h, hot_x, hot_y, px, inv };
+}
+
+int uapp_cursor_image(struct uapp *a, int id, int w, int h, int hot_x, int hot_y,
+                      const uint32_t *argb, const uint8_t *invert) {
+    (void)a;
+    int r = cursor_image_send(id, w, h, hot_x, hot_y, argb, invert);
+    if (r == 0) cursor_image_keep(id, w, h, hot_x, hot_y, argb, invert);
+    return r;
+}
+
+void cursor_images_again(void) {
+    for (int i = 0; i < g_ncimg; i++)
+        if (g_cimg[i].argb)
+            cursor_image_send(i, g_cimg[i].w, g_cimg[i].h, g_cimg[i].hot_x, g_cimg[i].hot_y,
+                              g_cimg[i].argb, g_cimg[i].invert);
 }

@@ -9,6 +9,7 @@
 //   uapp_window.c   ONE TOPLEVEL: the input routing and painting the main
 //                   window and a dialog window share, and dialog windows
 //   uapp_surface.c  a surface's buffers, presenting them, popup surfaces
+//   uapp_reattach.c  the windows again, on the desktop after a crash
 //   uapp_log.c      the layout log and the widget map `gui probe` reads
 //
 // EVERYTHING DECLARED HERE IS HIDDEN: it crosses files inside libui and
@@ -256,6 +257,7 @@ struct uapp {
     int tb_away;        // finished while not focused (uapp_taskbar_finished())
     int attn_asked;     // attention asked since it was last in front: asked once per absence
     struct uapp_cmds cmds;   // desc.on_command's routing (uapp_cmd.c)
+    char *title;        // as last set, to say again to the next desktop. OWNED
 };
 
 // THE COMMANDS (uapp_cmd.c): every routed path to desc.on_command.
@@ -295,6 +297,8 @@ struct uapp_window {
     int focused;            // per its own WIN_EV_FOCUS: the app is in front (uapp_taskbar.c)
     int suspended;          // per its own WIN_EV_SUSPENDED
     int desklet;            // uapp_window_desklet() was called: an equal frame is not presented
+    uint32_t owner_slot;    // the window it was opened over, or WIN_DIALOG_NO_OWNER
+    char *title;            // as last set, to say again to the next desktop. OWNED
 };
 
 // --- uapp.c ----------------------------------------------------------------
@@ -314,6 +318,23 @@ UAPP_HIDDEN int  wmchan_call_ms(uint32_t type, uint32_t window, int aa, int bb, 
 UAPP_HIDDEN int  wmchan_send_damage(uint32_t type, uint32_t window, int aa, int bb, int cc,
                                     const char *text, const struct win_damage *dmg);
 UAPP_HIDDEN void clamp_to_screen(int *w, int *h);
+// What the compositor is told of the toplevel after its create: title,
+// behaviour, tick, tabs.
+UAPP_HIDDEN void uapp_declare(struct uapp *a);
+UAPP_HIDDEN void uapp_dispatch(struct uapp *a, const struct win_event *ev);
+// No button is held, no drag or sync is under way: the compositor that
+// would have ended them is gone.
+UAPP_HIDDEN void uapp_input_forget(struct uapp *a);
+// `*to` becomes a copy of `s`; unchanged when there is no memory for one.
+UAPP_HIDDEN void text_keep(char **to, const char *s);
+
+// --- uapp_reattach.c ---------------------------------------------------------
+// The compositor is gone: waits for the next and opens every window on it
+// again. 0 when none came, or this app is not to follow (it is then closed).
+UAPP_HIDDEN int  uapp_reattach(struct uapp *a);
+// The close made up for a desktop that did not come back was sent. Cleared
+// by one that does after all: the next loss is asked about again.
+UAPP_HIDDEN extern int g_gone_asked;
 // A WIN_REQ_CURSOR argument the compositor knows: a shape, or an image id.
 static inline int cursor_valid(int cursor) {
     return (cursor >= 0 && cursor < WIN_CURSOR_COUNT) ||
@@ -358,10 +379,14 @@ UAPP_HIDDEN int  surf_unchanged(const struct uapp_surf *s);
 UAPP_HIDDEN void present_popups(uint32_t parent);
 UAPP_HIDDEN void popup_close(void *ctx, int id);
 UAPP_HIDDEN void popup_dismissed(int id);
+UAPP_HIDDEN void cursor_images_again(void);   // every uapp_cursor_image(), to a new compositor
 
 // --- uapp_window.c -----------------------------------------------------------
 UAPP_HIDDEN struct uapp_window *dlg_for(uint32_t slot);
 UAPP_HIDDEN void dlg_flush(struct uapp_window *w);
+// Asks for the dialog's window in slot_of its surface, then tells what it is.
+UAPP_HIDDEN int  dlg_create(struct uapp_window *w, int slot, int timeout_ms);
+UAPP_HIDDEN void dlg_declare(struct uapp_window *w, int slot);
 UAPP_HIDDEN void dlg_dispatch(struct uapp_window *w, const struct win_event *ev);
 UAPP_HIDDEN void top_paint(struct uapp_top *t, struct ugfx_surface *s, struct uui_layout *layout,
                            struct uapp *a, struct uapp_window *dlg);
@@ -383,6 +408,7 @@ UAPP_HIDDEN int  layout_log_enabled(void);
 UAPP_HIDDEN void layout_log_flush(int src);
 UAPP_HIDDEN void log_items(const char *prefix, struct uui_item *items, int count);
 UAPP_HIDDEN void wmap_sync(struct uapp *a);
+UAPP_HIDDEN void wmap_forget(void);   // nothing is sent yet: a new compositor
 // What a drag cost, and where the thumbs are: a test's evidence, logged only
 // under desktop.layout_log (tools/tests/gui/drag_sweep_test.py reads both).
 // WHAT THE FRAMES COST, cumulative per process (flush() adds each): how

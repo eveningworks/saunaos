@@ -100,6 +100,8 @@ int sys_stat(const char *path, struct sys_stat *out) {
 }
 
 int sys_fstat(int fd, struct sys_stat *out) {
+    // A shared-memory object's answers, as the kernel's does: no size, no times.
+    if (shm_close(fd)) { memset(out, 0, sizeof *out); return 0; }
     struct uh_stat h;
     int rc = uh_fstat(fd, &h);
     if (rc < 0) return fail(rc);

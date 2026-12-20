@@ -325,6 +325,8 @@ static void wmap_items(struct uui_item *items, int count) {
     }
 }
 
+void wmap_forget(void) { g_wmap_sent_n = -1; }
+
 // Walk, compare, and report only a change. Called from the draw path.
 void wmap_sync(struct uapp *a) {
     const struct uapp_desc *d = a->desc;

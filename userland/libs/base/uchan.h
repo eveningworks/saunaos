@@ -79,6 +79,7 @@ struct uchan_client {
     struct uchan_ring   *ring;
     char                 ring_name[32];
     uint32_t             alive_shm;   // uchange_shm() when last found alive, 0 none
+    uint32_t             server_uid;  // the account the server ran as when found
 };
 
 // --- server ----------------------------------------------------------
@@ -138,6 +139,10 @@ void uchan_server_wait(struct uchan_server *s, int timeout_ms);
 
 void uchan_server_close(struct uchan_server *s);
 
+// Connection `conn`'s UCHAN_KEEP_BYTES for the next server
+// (base/uchan_page.h), or NULL for no such connection.
+void *uchan_server_keep(const struct uchan_server *s, int conn);
+
 // --- server -> client: the inbox -------------------------------------
 //
 // The other direction, on the same ring. Asynchronous like a send:
@@ -193,6 +198,16 @@ int uchan_call(struct uchan_client *c, const void *msg, unsigned long len,
                void *reply, unsigned long reply_cap, int timeout_ms);
 
 void uchan_client_close(struct uchan_client *c);
+
+// THE SERVER DIED AND ANOTHER HAS TAKEN ITS NAME: the same ring, emptied
+// both ways and granted to the new one. 0, or -1 while there is no new
+// server (ask again). The ring keeps its address and its memory, so another
+// thread may kick it throughout and `keep` is there for the new server.
+// Only once uchan_client_server_alive() has said the old one is gone.
+int uchan_client_reopen(struct uchan_client *c);
+
+// The ring's `keep` bytes (base/uchan_page.h), NULL with no ring.
+void *uchan_client_keep(const struct uchan_client *c);
 
 // The next inbox message, at most `cap` bytes into `out`. 1 if one was
 // copied, 0 when the inbox is empty.

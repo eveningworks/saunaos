@@ -9,6 +9,7 @@
 #include "leave_page.h"
 #include "close_batch.h"
 #include "wm_internal.h"
+#include "wm_keep.h"
 #include "wm_overlay.h"
 #include "wm_log.h"
 #include "context_menu.h"
@@ -153,7 +154,12 @@ static void begin(int action) {
     g_note[0] = 0;
     int all = 0;
     for (int i = 0; i < window_count; i++)
-        if (listed(windows[i])) { all++; close_batch_add(&g_apps, i); }
+        // RESTARTING THE DESKTOP CLOSES NOBODY who comes back to the next
+        // one (wm_keep.h); a program that cannot is asked, as ever.
+        if (listed(windows[i]) && !(action == LEAVE_DESKTOP && wm_keep_returns(windows[i]->client_pid))) {
+            all++;
+            close_batch_add(&g_apps, i);
+        }
     // AN APP IT DID NOT RECORD WOULD LOSE ITS WORK UNASKED: out of memory
     // for one more is a refusal, not a shorter list.
     if (g_apps.n < all) {

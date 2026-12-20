@@ -99,6 +99,46 @@ struct wmchan_msg {
     };
 };
 
+// --- WHAT A DESKTOP LEAVES FOR THE NEXT ONE ---------------------------
+//
+// An app stays open when the desktop restarts: it waits for the next one
+// and opens its windows on it again (ui/uapp_reattach.c, as Qt's Wayland
+// clients do with KWin). The app knows what is IN a window; where the
+// window WAS only the compositor did, so it keeps that here, in the ring's
+// `keep` bytes -- memory of the app's, which a crash does not take.
+//
+// **THE READER DOES NOT TRUST IT** (toywm's wm_keep.c): an app can write
+// what it likes here, and what it can get by it is its own window moved.
+
+// One window's place, at index = its slot.
+struct wmchan_place {
+    uint8_t  used;            // the window is open
+    uint8_t  state, fs_prev, min_prev;   // toywm's enum window_state
+    uint8_t  above, fullscreen, no_decor, _pad;
+    uint16_t snap, _pad2;     // wm_snap.h's packed zone
+    uint32_t z;               // its place in the stack, the lowest 1
+    uint32_t open_seq, task_rank;        // its order on the taskbar
+    int32_t  x, y;            // the frame's corner; its size is the app's
+    int32_t  saved_x, saved_y, saved_w, saved_h;   // ...and what it restores to
+};
+
+#define WMCHAN_PLACES 64      // windows past it open where a new one would
+
+// How the desktop went. A crash writes nothing, so nothing is a crash.
+#define WMCHAN_FATE_NONE    0
+#define WMCHAN_FATE_RESTART 1   // it left to start again: wait for it
+#define WMCHAN_FATE_GONE    2   // do not wait: the session is ending, or
+                                // this is a program the desktop starts itself
+                                // (a screensaver), which the next starts anew
+
+struct wmchan_keep {
+    uint32_t returns;         // the APP's: its toolkit can come back (1)
+    uint32_t fate;            // WMCHAN_FATE_*
+    struct wmchan_place place[WMCHAN_PLACES];
+};
+_Static_assert(sizeof(struct wmchan_keep) <= UCHAN_KEEP_BYTES,
+               "what a desktop leaves must fit the ring's keep bytes");
+
 _Static_assert(sizeof(struct win_damage) <= WIN_TITLE_LEN,
                "a present's damage rides the text field and must fit it");
 

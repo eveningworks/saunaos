@@ -44,6 +44,7 @@
 #define UCHAN_NAME_MAX   24           // a service name, inside SHM_NAME_MAX
 #define UCHAN_IN_BYTES   32           // one INBOX message (server -> client)
 #define UCHAN_IN_SLOTS   64
+#define UCHAN_KEEP_BYTES 3200         // what a server leaves for its successor
 
 // The server's beacon page.
 struct uchan_beacon {
@@ -106,6 +107,20 @@ struct uchan_ring {
     volatile uint32_t in_wake;
     volatile uint32_t in_dropped;  // messages the server could not fit
     uint8_t  in_slot[UCHAN_IN_SLOTS][UCHAN_IN_BYTES];
+
+    // --- WHAT THE SERVER LEAVES FOR THE NEXT ONE ---------------------
+    //
+    // The ring is the CLIENT'S memory, so it outlives a server that
+    // crashes; what is written here is what its successor finds when the
+    // client comes to it (uchan_client_reopen()). The layout is the
+    // protocol's (base/uwmchan.h's struct wmchan_keep). To the successor it
+    // is a client's word: copied out once and checked, never trusted.
+    uint8_t  keep[UCHAN_KEEP_BYTES] __attribute__((aligned(8)));
 };
+
+// Two pages, as the ring was before `keep`: a program linked with an older
+// uchan made an object just as long, so either end can map the other's.
+_Static_assert(sizeof(struct uchan_ring) > 4096 && sizeof(struct uchan_ring) <= 8192,
+               "a ring is two pages, whichever library made it");
 
 #endif

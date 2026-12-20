@@ -1604,8 +1604,8 @@ struct sys_stat {
 };
 
 // SYS_STATX's record: SYS_STAT's, then who owns it. A file on a
-// filesystem without owners reports its mount's; a pipe or a terminal,
-// the caller's own ids.
+// filesystem without owners reports its mount's; a shared-memory object,
+// the uid that created it; a pipe or a terminal, the caller's own ids.
 struct sys_statx {
     struct sys_stat st;
     uint32_t uid, gid;

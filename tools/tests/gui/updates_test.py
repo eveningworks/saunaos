@@ -26,6 +26,9 @@ WHAT IT CHECKS, and what a broken version would still pass:
     (a check of the process table that listed everything, or nothing,
     fails the count), and its Restart closes it and starts it again -- the
     log says so and its window is back -- and the section goes;
+  - the desktop and Notepad both replaced while they run: one press of Restart
+    all restarts the desktop, and Notepad after it, though Notepad stays open
+    across the desktop's restart and is by then init's child;
   - Verify all files reads every file (update.log says so) and finds them
     as installed, and the Check again after it trusts the stat cache --
     so neither a plain check behind the link nor a flag that stuck passes.
@@ -52,7 +55,7 @@ from gui_debug import DebugConsole, enter_gui   # noqa: E402
 from qmp_test import QMPSession                 # noqa: E402
 import port_guard                               # noqa: E402
 import update_server                            # noqa: E402
-from harness import Results  # noqa: E402
+from harness import Results, poll  # noqa: E402
 
 APP = "/bin/wm/system/software --updates"
 TITLE = "Software"
@@ -241,6 +244,53 @@ def verify_then_check(dbg, seen):
                   f"view {got}: {line!r}")
 
 
+TOYWM = "/bin/wm/system/toywm"
+
+
+def restart_all(dbg, seen):
+    """The desktop AND an app replaced while both run, one press of Restart
+    all. The app outlives its desktop (ui/uapp_reattach.c), so it is still the
+    old version then -- and init's child, no longer the desktop's: it must be
+    restarted after it, by a page that was itself open across the restart."""
+    def pid_of(name):
+        return next((p["pid"] for p in dbg.processes_named(name)), None)
+    dbg.send(f"gui spawn {NOTEPAD}")
+    poll(lambda: any("Untitled" in w.get("title", "") for w in dbg.windows()), 20)
+    for path in (TOYWM, NOTEPAD):      # a new inode behind the name, as an update's rename
+        dbg.send(f"sh cp {path} {path}.new")
+        dbg.send(f"sh chmod 755 {path}.new")
+        dbg.send(f"sh mv {path}.new {path}")
+    old = {n: pid_of(n) for n in ("toywm", "notepad", "software")}
+    r = layout_rect(dbg, dbg.widgets(TITLE), "hero", "button 1")
+    n = len(views(dbg, seen))
+    LINES.extend(dbg.logs("updates:", clear=True))
+    mark = len(LINES)
+    dbg.click(r[0] + r[2] // 2, r[1] + r[3] // 2)     # Check again: the page looks
+    wait_view(dbg, seen, n + 1, timeout=180)
+    LINES.extend(dbg.logs("updates:", clear=True))
+    if not check("the desktop and Notepad, both replaced, are two rows",
+                 any("2 stale programs, 2 rows" in ln for ln in LINES[mark:]), f"{LINES[mark:][-4:]}"):
+        return
+    dbg.settle()
+    r = layout_rect(dbg, dbg.widgets(TITLE), "hero", "button 1")
+    mark = len(LINES)
+    dbg.click(r[0] + r[2] // 2, r[1] + r[3] // 2, settle=False)     # Restart all
+
+    def done():
+        LINES.extend(dbg.logs("updates:", clear=True))
+        return any("started again as pid" in ln for ln in LINES[mark:])
+    ok = poll(done, 60, 0.5)
+    got = [ln for ln in LINES[mark:] if "restart" in ln or "started again" in ln]
+    now = {n: pid_of(n) for n in old}
+    check("Restart all restarts the desktop, then the app that outlived it",
+          bool(ok) and any("after the desktop (1 asked)" in ln for ln in got)
+          and now["toywm"] not in (None, old["toywm"]) and now["notepad"] != old["notepad"], f"{old} -> {now}: {got}")
+    check("...and this window stayed open across it", now["software"] == old["software"], f"{old} -> {now}")
+    check("...with nothing left to restart",
+          bool(poll(lambda: done() and any("0 stale programs, 0 rows" in ln for ln in LINES[mark:]), 20)),
+          f"{LINES[-3:]}")
+
+
 def main():
     import argparse
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -427,6 +477,7 @@ def main():
             check("...and the section goes once nothing is stale",
                   any("0 stale programs, 0 rows" in ln for ln in LINES))
         verify_then_check(dbg, seen)
+        restart_all(dbg, seen)
         if win:
             wz = next((x for x in dbg.windows() if x.get("title") == TITLE), None)
             if wz:

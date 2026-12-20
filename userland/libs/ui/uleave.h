@@ -18,7 +18,8 @@ int uleave_restart(void);
 // The same Leave page, then a SOFT restart: everything above the kernel
 // (INITCTL_SOFT_RESTART), which puts an update staged for the boot in.
 int uleave_soft_restart(void);
-// The same, then only the desktop restarts, in the same session.
+// Only the desktop restarts, in the same session, and open apps stay: one
+// that cannot come back (an old toolkit) is asked to close first.
 int uleave_restart_desktop(void);
 
 #ifdef __cplusplus

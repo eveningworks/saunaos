@@ -3,9 +3,10 @@
 // THREE KINDS OF ROW, by who started the program -- read from the
 // process table, never from what a program says about itself:
 //   the desktop (toywm itself): Restart desktop, a Leave page action --
-//     every app is asked to close, then the compositor alone restarts;
+//     the compositor alone restarts, and open apps stay open;
 //   an app the desktop started: Restart -- asked to close as its X button
-//     would ask, then started again by the compositor, as the person;
+//     would ask, then started again by the compositor, as the person. One
+//     that outlived its desktop is init's child: known by its desktop entry;
 //   a service init started: one row for them all, Restart programs --
 //     the soft restart, since init and the session depend on them.
 // Anything else (a command run in a terminal) is left out: there is no
@@ -40,6 +41,7 @@ struct prog {
     int *pid;               // its processes: two windows of an app may be two
     int npid, pid_cap;
     unsigned long long asked_ns;   // S_CLOSING: when
+    int owed;               // to be restarted once the desktop has (stale_restart_all())
 };
 
 struct uui_actionlist g_stale_list;
@@ -51,6 +53,15 @@ static struct ustale *g_stale;
 static int g_stale_cap;
 static char g_services[96];      // the services row's line: their names
 static unsigned long long g_polled;
+static unsigned long long g_owed_until;   // the apps' restart is given up on then
+#define OWED_NS 60000000000ULL
+
+static int has_entry(const char *path) {
+    struct uappentry e;
+    if (!uappentry_find_exec(path, &e)) return 0;
+    uappentry_free(&e);
+    return 1;
+}
 
 static int path_of(int pid, char *out, size_t cap) {
     struct query_procpath r;
@@ -101,7 +112,7 @@ static void build_rows(void) {
         r->primary = -1;
         if (p->kind == K_DESKTOP) {
             snprintf(r->title, sizeof r->title, "The desktop");
-            snprintf(r->sub, sizeof r->sub, "Taskbar, Start menu and window frames -- your apps close");
+            snprintf(r->sub, sizeof r->sub, "Taskbar, Start menu and window frames -- your apps stay open");
             r->icon = "cat-desktop";
             r->btn[1] = "Restart desktop";
         } else if (p->kind == K_SERVICES) {
@@ -136,7 +147,7 @@ int stale_refresh(struct uapp *a) {
         int live = 0;
         for (int k = 0; k < g_prog[i].npid; k++) live += alive(g_prog[i].pid[k]);
         // Closing: the tick reopens it. Refused and closed since by hand: gone.
-        if (g_prog[i].state == S_CLOSING || (g_prog[i].state == S_REFUSED && live))
+        if (g_prog[i].state == S_CLOSING || ((g_prog[i].state == S_REFUSED || g_prog[i].owed) && live))
             g_prog[kept++] = g_prog[i];
         else free(g_prog[i].pid);
     }
@@ -150,7 +161,7 @@ int stale_refresh(struct uapp *a) {
         struct prog *p = 0;
         if (!strcmp(s->path, DESKTOP_PATH)) {
             p = prog_for(K_DESKTOP, s->path);
-        } else if (!strcmp(parent, DESKTOP_PATH)) {
+        } else if (!strcmp(parent, DESKTOP_PATH) || (!strcmp(parent, INIT_PATH) && has_entry(s->path))) {
             p = prog_for(K_APP, s->path);
         } else if (!strcmp(parent, INIT_PATH) && s->pgid == s->ppid) {
             // A SERVICE runs in init's group; an orphan init adopted (a job
@@ -186,9 +197,11 @@ static void restart_app(struct uapp *a, struct prog *p) {
           p->npid == 1 ? "" : "es", asked);
 }
 
-static void leave(int (*fn)(void), const char *what) {
-    if (fn() < 0) ulogf("updates: %s refused (%d)\n", what, errno);
+static int leave(int (*fn)(void), const char *what) {
+    int ok = fn() >= 0;
+    if (!ok) ulogf("updates: %s refused (%d)\n", what, errno);
     else ulogf("updates: %s asked\n", what);
+    return ok;
 }
 
 static void act(struct uapp *a, struct prog *p) {
@@ -205,22 +218,54 @@ void stale_fired(struct uapp *a) {
     build_rows();
 }
 
+// EVERYTHING: the services' soft restart takes the rest with it. The desktop
+// restarts FIRST and the apps after it -- an app started again just before
+// would be opening its window as the desktop goes, and find none.
 void stale_restart_all(struct uapp *a) {
-    for (int k = K_SERVICES; k >= K_DESKTOP; k--)
-        for (int i = 0; i < g_nprog; i++)
-            if ((int)g_prog[i].kind == k && k != K_APP) { act(a, &g_prog[i]); return; }
+    for (int i = 0; i < g_nprog; i++)
+        if (g_prog[i].kind == K_SERVICES) { act(a, &g_prog[i]); return; }
+    for (int i = 0; i < g_nprog; i++) {
+        if (g_prog[i].kind != K_DESKTOP) continue;
+        int ok = leave(uleave_restart_desktop, "desktop restart");
+        g_owed_until = sys_monotonic_ns() + OWED_NS;
+        for (int k = 0; k < g_nprog; k++) g_prog[k].owed = ok && g_prog[k].kind == K_APP;
+        return;
+    }
     for (int i = 0; i < g_nprog; i++)
         if (g_prog[i].state != S_CLOSING) restart_app(a, &g_prog[i]);
     build_rows();
 }
 
+// The apps owed a restart, each asked once its window is on the new desktop.
+// ASKED AND NEVER KILLED: one with no window yet is on its way back, and may
+// have something to save.
+static void ask_owed(struct uapp *a, unsigned long long now) {
+    for (int i = 0; i < g_nprog; i++)
+        for (int k = 0; g_prog[i].kind == K_DESKTOP && k < g_prog[i].npid; k++)
+            if (alive(g_prog[i].pid[k])) return;   // the old one is still here
+    for (int i = 0; i < g_nprog; i++) {
+        struct prog *p = &g_prog[i];
+        if (!p->owed) continue;
+        int asked = 0;
+        for (int k = 0; k < p->npid; k++) asked += uapp_request_close_pid(a, p->pid[k]) > 0;
+        if (!asked) continue;
+        p->owed = 0;
+        p->state = S_CLOSING;
+        p->asked_ns = now;
+        ulogf("updates: restarting %s after the desktop (%d asked)\n", p->path, asked);
+    }
+}
+
 int stale_tick(struct uapp *a) {
-    int closing = 0;
-    for (int i = 0; i < g_nprog; i++) closing |= g_prog[i].state == S_CLOSING;
-    if (!closing) return 0;
+    int closing = 0, owed = 0;
+    for (int i = 0; i < g_nprog; i++) closing |= g_prog[i].state == S_CLOSING, owed |= g_prog[i].owed;
+    if (!closing && !owed) return 0;
     unsigned long long now = sys_monotonic_ns();
     if (now - g_polled < POLL_NS) return 1;
     g_polled = now;
+    if (owed && now > g_owed_until)
+        for (int i = 0; i < g_nprog; i++) g_prog[i].owed = 0;
+    else if (owed) ask_owed(a, now);
     int changed = 0;
     for (int i = 0; i < g_nprog; i++) {
         struct prog *p = &g_prog[i];

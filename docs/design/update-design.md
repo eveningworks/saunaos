@@ -340,9 +340,10 @@ app the desktop started is asked to close and started again by the
 compositor as the person (`WIN_REQ_LAUNCH`, a root client's case); the
 desktop itself restarts alone (`WIN_LEAVE_DESKTOP`, toywm exits with
 `INITCTL_EXIT_RESTART` and init starts it again at once); stale services
-are one row whose button is the soft restart. What it does NOT do yet --
-replace a library live, as Linux does by keeping a mapped inode alive, and
-keep apps open across a desktop restart -- is on the roadmap.
+are one row whose button is the soft restart. Apps stay open across a
+desktop restart since 2026-12-20 (`ui/uapp_reattach.c`). What it does NOT do
+yet -- replace a library live, as Linux does by keeping a mapped inode
+alive -- is on the roadmap.
 
 ## The window becomes a page of Software (2026-12-18)
 

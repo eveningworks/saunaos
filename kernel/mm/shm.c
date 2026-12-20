@@ -259,6 +259,14 @@ int shm_creator(int idx) {
     return c;
 }
 
+uint32_t shm_creator_uid(int idx) {
+    tlock();
+    struct shm_object *o = obj(idx);
+    uint32_t uid = o && o->refs ? o->uid : 0;
+    tunlock();
+    return uid;
+}
+
 void shm_name_copy(int idx, char *out) {
     tlock();
     struct shm_object *o = obj(idx);
@@ -551,7 +559,13 @@ int sys_shm_grant(struct syscall_ctx *c) {
     else {
         struct shm_object *o = obj(idx);
         ret = 0;
-        int have = 0;
+        // A DEAD HOLDER'S GRANT GOES FIRST: an app's ring outlives the
+        // desktops it was granted to (uchan_client_reopen()), and their
+        // pids must neither fill the list nor open it once reused.
+        int have = 0, kept = 0;
+        for (int g = 0; g < o->ngrants; g++)
+            if (scheduler_pid_alive(o->granted[g])) o->granted[kept++] = o->granted[g];
+        o->ngrants = kept;
         for (int g = 0; g < o->ngrants; g++) have |= o->granted[g] == target;
         if (!have && o->ngrants >= SHM_GRANTS_MAX) ret = -ENOSPC;
         else if (!have) o->granted[o->ngrants++] = target;

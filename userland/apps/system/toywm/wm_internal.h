@@ -89,6 +89,8 @@ int win_btn_w(void);
 // is created. windows[] is z-order and changes on every raise; the
 // taskbar lists by this instead, so a click cannot move its button.
 uint32_t wm_next_open_seq(void);
+// The next number handed out is past `seq`, which a kept window has (wm_keep.c).
+void wm_open_seq_past(uint32_t seq);
 // The window stamped `seq`, as an index into windows[] NOW, or -1. The
 // way to hold a window across a frame: an index is reused by the next
 // close_window(), which compacts the array.
@@ -950,6 +952,15 @@ void wm_client_font_changed(void);
 
 void wm_client_init(void);
 void wm_client_shutdown(void);
+
+// What this desktop leaves in `pid`'s ring for the next (wm_keep.h); NULL
+// for a process with none. `_at`: the i-th client's, 0 past the last.
+struct wmchan_keep;
+struct wmchan_keep *wm_client_keep(int pid);
+int wm_client_keep_at(int i, struct wmchan_keep **out);
+
+// The window's size from its content's, with the frame it has now.
+void wm_client_content_size(struct window *win, int w, int h);
 
 // 1 once this window has a ring-3 client's pixel buffer to show.
 int wm_client_is_client_window(const struct window *win);

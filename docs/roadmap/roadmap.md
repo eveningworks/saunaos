@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 13 | 5 |
 | [Storage](#storage) | 95 | 87 |
-| [The GUI](#the-gui) | 270 | 435 |
+| [The GUI](#the-gui) | 269 | 436 |
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 56 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 49 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **702** | **1166** |
+| **Total** | **701** | **1167** |
 <!-- END at-a-glance -->
 
 
@@ -597,7 +597,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 **Needs:** nothing. Collected 2026-12-15 against Windows 11 and KDE; not yet picked. Lock in Start, virtual desktops and Night light are already listed (Users and privilege; Desktop visual polish).
 
-**Status (2026-12-20; `tray:`, `start:`, `taskbar:`, `clipboard:`, `desklets:`, `focus:`):** last shipped: the wheel scrolls the window under the pointer, and a bell in a background Terminal tab marks that tab; before it a desklet works out only the part that changed, a tenth of the host's processor time on the ASUS. Next: not picked -- the items below.
+**Status (2026-12-20; `tray:`, `start:`, `taskbar:`, `clipboard:`, `desklets:`, `focus:`):** last shipped: open apps stay open, where they were, when the desktop crashes or restarts; before it the wheel scrolls the window under the pointer, and a bell in a background Terminal tab marks that tab. Next: not picked -- the items below.
 
 - [ ] The genie and squash minimize effects toward a taskbar on the top or a side -- they fall back to scale there
 - [ ] More desklets: a weather and a calendar desklet
@@ -608,10 +608,9 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] Tabs in the Note desklet -- several notes in one card
 - [ ] The Note desklet's text menu -- Cut, Copy, Paste, Select all on a right-click over the text
 - [ ] The Note desklet's colours -- a sticky-note yellow and others, its own ground beside the looks
-- [ ] Apps survive a desktop restart: the next compositor adopts the windows -- KWin with Qt 6 (picked for later, 2026-12-15)
 - [ ] Taskbar, Start and tray as their own process, restartable alone -- plasmashell (picked for later, 2026-12-15)
 
-*28 done -- [roadmap-done.md](roadmap-done.md#taskbar-and-desktop-shell)*
+*29 done -- [roadmap-done.md](roadmap-done.md#taskbar-and-desktop-shell)*
 
 ### Accessibility
 

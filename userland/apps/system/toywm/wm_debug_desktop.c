@@ -265,6 +265,13 @@ int run_leave(struct dbg_out *o, char *p) {
         dbg_out_printf(o, "leave: shown, %s focused\r\n", A[a]);
         return 1;
     }
+    // `gui leave run desktop`: Restart desktop, as Software asks for it.
+    if (arg && k_strcmp(arg, "run") == 0) {
+        char *v = next_tok(&p);
+        if (!v || k_strcmp(v, "desktop") != 0) { dbg_out_write(o, "usage: gui leave run desktop\r\n"); return 1; }
+        dbg_out_printf(o, "leave: %s\r\n", leave_page_run(LEAVE_DESKTOP) < 0 ? "refused" : "restarting the desktop");
+        return 1;
+    }
     if (arg && k_strcmp(arg, "dry") == 0) {
         char *v = next_tok(&p);
         leave_page_set_dry_run(v && k_strcmp(v, "on") == 0);

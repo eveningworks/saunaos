@@ -11,6 +11,7 @@
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <sys/stat.h>
 
 #define RING_BYTES ((uint64_t)sizeof(struct uchan_ring))
 
@@ -294,6 +295,11 @@ void uchan_server_wait(struct uchan_server *s, int timeout_ms) {
     sys_futex_wait(&s->beacon->wake, seen, timeout_ms);
 }
 
+void *uchan_server_keep(const struct uchan_server *s, int conn) {
+    int i = ring_index(s, conn);
+    return i < 0 ? 0 : s->c[i].ring->keep;
+}
+
 int uchan_server_room(struct uchan_server *s, int conn) {
     int i = ring_index(s, conn);
     if (i < 0) return 0;
@@ -339,25 +345,29 @@ int uchan_client_open(struct uchan_client *c, const char *name) {
     return uchan_client_open_from(c, name, 0);
 }
 
+// `name`'s beacon, mapped, if the process it names made it (and is `pid`,
+// when that is asked); NULL otherwise. `*uid`: the account that made it, the
+// KERNEL'S word -- the page is public, and any client can write in it.
+static struct uchan_beacon *find_server(const char *name, int pid, uint32_t *uid) {
+    struct uchan_beacon *b = pid > 0 ? map_from(name, sizeof *b, pid) : map_object(name, sizeof *b, 0);
+    if (!b) return 0;                       // no server (or not that one)
+    if (b->magic == UCHAN_MAGIC && b->server_pid > 0 && (pid <= 0 || b->server_pid == pid)) {
+        int fd = sys_shm_open_from(name, b->server_pid);
+        struct stat st;
+        int known = fd >= 0 && fstat(fd, &st) == 0;
+        if (fd >= 0) sys_close(fd);
+        if (known) { *uid = st.st_uid; return b; }
+    }
+    unmap(b, sizeof *b);
+    return 0;
+}
+
 int uchan_client_open_from(struct uchan_client *c, const char *name, int pid) {
     memset(c, 0, sizeof *c);
     if (!name || !*name || strlen(name) >= UCHAN_NAME_MAX || strchr(name, '.')) return -1;
 
-    c->beacon = pid > 0 ? map_from(name, sizeof(struct uchan_beacon), pid)
-                        : map_object(name, sizeof(struct uchan_beacon), 0);
-    if (!c->beacon) return -1;              // no server (or not that one)
-    int vouched = 0;
-    if (c->beacon->magic == UCHAN_MAGIC && c->beacon->server_pid > 0 &&
-        (pid <= 0 || c->beacon->server_pid == pid)) {
-        int fd = sys_shm_open_from(name, c->beacon->server_pid);
-        vouched = fd >= 0;
-        if (fd >= 0) sys_close(fd);
-    }
-    if (!vouched) {
-        unmap(c->beacon, sizeof(struct uchan_beacon));
-        c->beacon = 0;
-        return -1;
-    }
+    c->beacon = find_server(name, pid, &c->server_uid);
+    if (!c->beacon) return -1;
 
     // THE PROCESS'S FIRST RING IS "<name>.<pid>", a further one
     // "<name>.<pid>.<n>" -- each claimed EXCLUSIVELY, so a second channel
@@ -436,6 +446,41 @@ int uchan_call(struct uchan_client *c, const void *msg, unsigned long len,
     return 0;
 }
 
+// The service `c` is a client of, out of its ring's name. 0 if it has none.
+static int service_of(const struct uchan_client *c, char *out, unsigned long cap) {
+    const char *dot = strchr(c->ring_name, '.');
+    unsigned long n = dot ? (unsigned long)(dot - c->ring_name) : 0;
+    if (!n || n >= cap) return 0;
+    memcpy(out, c->ring_name, n);
+    out[n] = '\0';
+    return 1;
+}
+
+int uchan_client_reopen(struct uchan_client *c) {
+    char name[UCHAN_NAME_MAX];
+    if (!c->ring || !service_of(c, name, sizeof name)) return -1;
+    uint32_t uid;
+    struct uchan_beacon *b = find_server(name, 0, &uid);
+    if (!b) return -1;
+    // THE ACCOUNT THE OLD ONE RAN AS, or nobody: after a sign-out the name
+    // is the login screen's, then another person's desktop, and a window is
+    // not theirs to have.
+    if (uid != c->server_uid) { unmap(b, sizeof *b); return -1; }
+    // EMPTIED BEFORE THE GRANT, which is what lets the new server look:
+    // what the old one never read was said to it, and its last events are
+    // about windows the new one does not have.
+    c->ring->head = c->ring->tail;
+    c->ring->in_tail = c->ring->in_head;
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    if (sys_shm_grant(c->ring_name, b->server_pid) < 0) { unmap(b, sizeof *b); return -1; }
+    unmap(c->beacon, sizeof *c->beacon);
+    c->beacon = b;
+    c->alive_shm = 0;
+    return 0;
+}
+
+void *uchan_client_keep(const struct uchan_client *c) { return c->ring ? c->ring->keep : 0; }
+
 void uchan_client_close(struct uchan_client *c) {
     if (c->ring) {
         sys_shm_unlink(c->ring_name);
@@ -492,11 +537,7 @@ int uchan_client_server_alive(struct uchan_client *c) {
     // afresh and its pid compared. A successor compositor has a new
     // pid, and a ring granted to the old one is nothing to it.
     char name[UCHAN_NAME_MAX];
-    const char *dot = strchr(c->ring_name, '.');
-    unsigned long n = dot ? (unsigned long)(dot - c->ring_name) : 0;
-    if (!n || n >= sizeof name) return 0;
-    memcpy(name, c->ring_name, n);
-    name[n] = '\0';
+    if (!service_of(c, name, sizeof name)) return 0;
     struct uchan_beacon *b = map_object(name, sizeof *b, 0);
     if (!b) return 0;
     int alive = b->magic == UCHAN_MAGIC && b->server_pid == c->beacon->server_pid;

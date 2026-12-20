@@ -385,6 +385,9 @@ int wmchan(void) {
     g_wmchan_state = uchan_client_open(&g_wmchan, WMCHAN_SERVICE) == 0 ? 1 : -1;
     // FIRST on the ring, so it is spent before the window it is for.
     if (g_wmchan_state > 0) uactivation_redeem(&g_wmchan);
+    // ITS WINDOWS SURVIVE THE DESKTOP, so a desktop that restarts need not
+    // ask this program to close (toywm's wm_keep_returns()).
+    if (g_wmchan_state > 0) ((struct wmchan_keep *)uchan_client_keep(&g_wmchan))->returns = 1;
     return g_wmchan_state > 0;
 }
 
@@ -661,20 +664,36 @@ void uapp_display_name(const struct uapp *a, char *out, int cap) {
     if (got) uappentry_free(&e);
 }
 
+void text_keep(char **to, const char *s) {
+    char *n = strdup(s ? s : "");
+    if (!n) return;
+    free(*to);
+    *to = n;
+}
+
 static int g_tab_icon[WIN_TABS_MAX];
+static char *g_tab_label[WIN_TABS_MAX];   // as last set, for uapp_declare()
+static int g_ntabs, g_tab_active;
 
 void uapp_set_tab_icons(struct uapp *a, const int *icons, int n) {
     (void)a;
     for (int i = 0; i < WIN_TABS_MAX; i++) g_tab_icon[i] = icons && i < n ? icons[i] : 0;
 }
 
+static int send_tabs(struct uapp *a) {
+    int ok = wmchan_send(WIN_REQ_TABS, a->window, g_ntabs, g_tab_active, 0, 0);
+    for (int i = 0; i < g_ntabs && ok; i++)
+        ok = wmchan_send_text(WIN_REQ_TAB, a->window, i, g_tab_icon[i], g_tab_label[i] ? g_tab_label[i] : "");
+    return ok;
+}
+
 int uapp_set_tabs(struct uapp *a, const char *const *labels, int n, int active) {
     if (n < 0) n = 0;
     if (n > WIN_TABS_MAX) n = WIN_TABS_MAX;
-    int ok = wmchan_send(WIN_REQ_TABS, a->window, n, active, 0, 0);
-    for (int i = 0; i < n && ok; i++)
-        ok = wmchan_send_text(WIN_REQ_TAB, a->window, i, g_tab_icon[i], labels[i]);
-    return ok;
+    for (int i = 0; i < n; i++) text_keep(&g_tab_label[i], labels[i]);
+    g_ntabs = n;
+    g_tab_active = active;
+    return send_tabs(a);
 }
 
 int uapp_set_title(struct uapp *a, const char *title) {
@@ -685,6 +704,7 @@ int uapp_set_title(struct uapp *a, const char *title) {
     // THE CHANNEL IS THE ONLY PATH NOW. The kernel used to take this
     // request, store the string and tell the compositor to read it back;
     // it stores nothing of the sort any more.
+    text_keep(&a->title, title);
     return wmchan_send_text(WIN_REQ_TITLE, a->window, 0, 0, title);
 }
 
@@ -1514,6 +1534,17 @@ static void dispatch(struct uapp *a, const struct win_event *in) {
     }
 }
 
+void uapp_dispatch(struct uapp *a, const struct win_event *ev) { dispatch(a, ev); }
+
+void uapp_input_forget(struct uapp *a) {
+    g_btn_held = g_btn_released = 0;
+    g_sync_owed = 0;
+    a->press_heard = 0;
+    a->drag_exported = 0;
+    a->top.router.ghost_elsewhere = 0;
+    a->fb_sent = 0;
+}
+
 // --- lifecycle --------------------------------------------------------
 
 
@@ -1537,6 +1568,35 @@ static int activate_existing(const struct uapp_desc *desc) {
     // app exit without ever drawing; a false "no" opens a second
     // window, which the user can see and close.
     return wmchan_call(WIN_REQ_ACTIVATE, 0, 0, 0, 0, desc->app_id, 0) == 1;
+}
+
+void uapp_declare(struct uapp *a) {
+    const struct uapp_desc *desc = a->desc;
+    if (a->title) wmchan_send_text(WIN_REQ_TITLE, a->window, 0, 0, a->title);
+
+    // Declare behaviour. Sent unconditionally, including when the app
+    // asked for nothing: "fixed size, no minimum" is a statement, and
+    // leaving TWS to assume it would be the inference this protocol
+    // deliberately avoids.
+    _Static_assert(UAPP_RESIZABLE == WIN_HINT_RESIZABLE && UAPP_SCANOUT == WIN_HINT_SCANOUT &&
+                   UAPP_NO_DECOR == WIN_HINT_NO_DECOR && UAPP_CENTRED == WIN_HINT_CENTRED &&
+                   UAPP_FULLSCREEN == WIN_HINT_FULLSCREEN,
+                   "uapp's flags are sent to TWS as its hints");
+    wmchan_send(WIN_REQ_HINTS, a->window,
+                (int)((desc->flags & ~(UAPP_POLL | UAPP_NO_TOPLEVEL | UAPP_EVERY_RELEASE | UAPP_NO_SETLOCALE)) | (desc->on_phys_key ? WIN_HINT_PHYS_KEYS : 0)),
+                desc->min_w, desc->min_h, 0);
+
+    // Arm the repeating timer for every on_tick that does not poll --
+    // at the app's rate, or UAPP_TICK_DEFAULT_MS when it named none. Not
+    // without an on_tick, which is the only thing it drives: arming it
+    // then would wake the process to do nothing.
+    if ((desc->on_tick || uapp_cmd_wants_tick(desc)) && !(desc->flags & UAPP_POLL) && !a->tick_local) {
+        // A refusal is survivable: uapp_run() then keeps the same time
+        // itself (tick_local), so an older server that has never heard
+        // of this still gets an app that ticks.
+        a->timer_armed = wmchan_send(WIN_REQ_TIMER, a->window, (int)a->tick_ms, 0, 0, 0);
+    }
+    if (g_ntabs) send_tabs(a);
 }
 
 // The toplevel: sized, created, titled, hinted, ticked and laid out. `first`: opened by uapp_run()
@@ -1574,30 +1634,8 @@ static int open_toplevel(struct uapp *a, int first) {
     a->top.focus = desc->focus;
     a->top.hears = desc->on_widget || desc->on_command;
 
-    if (desc->title) uapp_set_title(a, desc->title);
-
-    // Declare behaviour. Sent unconditionally, including when the app
-    // asked for nothing: "fixed size, no minimum" is a statement, and
-    // leaving TWS to assume it would be the inference this protocol
-    // deliberately avoids.
-    _Static_assert(UAPP_RESIZABLE == WIN_HINT_RESIZABLE && UAPP_SCANOUT == WIN_HINT_SCANOUT &&
-                   UAPP_NO_DECOR == WIN_HINT_NO_DECOR && UAPP_CENTRED == WIN_HINT_CENTRED &&
-                   UAPP_FULLSCREEN == WIN_HINT_FULLSCREEN,
-                   "uapp's flags are sent to TWS as its hints");
-    wmchan_send(WIN_REQ_HINTS, a->window,
-                (int)((desc->flags & ~(UAPP_POLL | UAPP_NO_TOPLEVEL | UAPP_EVERY_RELEASE | UAPP_NO_SETLOCALE)) | (desc->on_phys_key ? WIN_HINT_PHYS_KEYS : 0)),
-                desc->min_w, desc->min_h, 0);
-
-    // Arm the repeating timer for every on_tick that does not poll --
-    // at the app's rate, or UAPP_TICK_DEFAULT_MS when it named none. Not
-    // without an on_tick, which is the only thing it drives: arming it
-    // then would wake the process to do nothing.
-    if ((desc->on_tick || uapp_cmd_wants_tick(desc)) && !(desc->flags & UAPP_POLL) && !a->tick_local) {
-        // A refusal is survivable: uapp_run() then keeps the same time
-        // itself (tick_local), so an older server that has never heard
-        // of this still gets an app that ticks.
-        a->timer_armed = wmchan_send(WIN_REQ_TIMER, a->window, (int)a->tick_ms, 0, 0, 0);
-    }
+    if (desc->title) text_keep(&a->title, desc->title);
+    uapp_declare(a);
     // THE BACK BUFFER, never buffer 0: the compositor shows that one
     // from the create on, so painting it reads as a window that opens
     // and draws nothing (surf_back() skips the busy front).
@@ -1721,10 +1759,14 @@ static int next_event(struct win_event *ev) {
 // ONCE -- ASKED, not destroyed, the same courtesy the desktop extends
 // when it is alive; an app that refuses lingers with no window, which is
 // a leak and not a fault, and is what it asked for. 1 when that quit it.
+//
+// FIRST THE NEXT DESKTOP IS WAITED FOR (uapp_reattach.c), and the windows
+// go on there; -1 then says a frame is owed.
+int g_gone_asked;
 static int compositor_gone(struct uapp *a) {
-    static int asked;
-    if (asked || uchan_client_server_alive(&g_wmchan)) return 0;
-    asked = 1;
+    if (g_gone_asked || uchan_client_server_alive(&g_wmchan)) return 0;
+    if (uapp_reattach(a)) return a->running ? -1 : 1;
+    g_gone_asked = 1;
     ulog("uapp: the compositor is gone -- asked to close\n");
     struct win_event ev;
     memset(&ev, 0, sizeof ev);
@@ -1748,7 +1790,9 @@ int uapp_pump(struct uapp *a, int timeout_ms) {
     uint64_t now_ms = sys_monotonic_ns() / 1000000ull;
     if (now_ms - checked_ms >= UAPP_WAIT_MS) {
         checked_ms = now_ms;
-        if (compositor_gone(a)) return -1;
+        int gone = compositor_gone(a);
+        if (gone > 0) return -1;
+        if (gone < 0) timeout_ms = 0;
     }
     if (timeout_ms != 0) {
         // A bounded wait (the step API's) ends at its deadline as a tick
@@ -1797,7 +1841,9 @@ int uapp_pump(struct uapp *a, int timeout_ms) {
             if (wait == left) break;       // the caller's deadline
             if (wait == caret) continue;   // the flip, not a silent server
             // Nothing arrived in a whole wait: is anyone still there to send?
-            if (compositor_gone(a)) return -1;
+            int gone = compositor_gone(a);
+            if (gone > 0) return -1;
+            if (gone < 0) break;
         }
     }
     // Drain everything queued, blocking or not: one wake often carries

@@ -127,6 +127,16 @@ static int idle_main(void) {
     return 0;
 }
 
+// That server, running as account `uid`.
+static int spawn_server_as(unsigned uid) {
+    struct sys_spawn_opts o;
+    sys_spawn_opts_init(&o);
+    o.args = "server";
+    o.flags |= SPAWN_CREDS;
+    o.uid = o.gid = uid;
+    return sys_spawn_opts("/tests/chan_test", &o);
+}
+
 int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "child")) return child_main();
     if (argc > 1 && !strcmp(argv[1], "idle")) return idle_main();
@@ -357,6 +367,32 @@ int main(int argc, char **argv) {
         utest_check(!uchan_client_server_alive(&to), "...and dead the moment it is reaped");
         uchan_client_close(&to);
     }
+
+    // THE NEXT SERVER OF THE NAME: the same ring goes to it, and only to one
+    // of the old one's account -- whatever its beacon page says.
+    int got[3] = { -1, -1, -1 };
+    static const unsigned who[3] = { 1000, 1001, 1000 };
+    struct uchan_ring *ring = 0;
+    memset(&to, 0, sizeof to);
+    for (int k = 0; k < 3; k++) {
+        srv = spawn_server_as(who[k]);
+        struct uchan_client probe;   // up, as another client sees it
+        for (up = 0; srv > 0 && !up; sys_sleep_ms(10)) {
+            up = uchan_client_open(&probe, SERVICE "srv") == 0;
+            if (up) uchan_client_close(&probe);
+            else if (sys_waitpid_nohang(srv, &code) == srv) break;
+        }
+        if (!up) break;
+        got[k] = k ? uchan_client_reopen(&to) : uchan_client_open(&to, SERVICE "srv");
+        if (!k) ring = to.ring;
+        else if (k == 2) got[k] |= !uchan_client_server_alive(&to) || to.ring != ring;
+        sys_kill(srv, SIGKILL);
+        sys_waitpid(srv, &code);
+    }
+    utest_checkf(got[0] == 0 && got[1] == -1, "a dead server's client does not go to another account's (%d, %d)",
+                 got[0], got[1]);
+    utest_checkf(got[2] == 0, "...and goes to its own account's next, with the ring it had (%d)", got[2]);
+    uchan_client_close(&to);
 
     uchan_server_close(&s);
     return utest_end();

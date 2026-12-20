@@ -113,8 +113,42 @@ void dlg_flush(struct uapp_window *w) {
 int ids_unique(const struct uui_router *r, const char *who);   // below
 int buttons_heard(const struct uui_router *r, int has_on_action, const char *who);
 
+int dlg_create(struct uapp_window *d, int slot, int timeout_ms) {
+    struct wmchan_msg m, r;
+    memset(&m, 0, sizeof m);
+    m.type = WIN_REQ_DIALOG;
+    m.window = (uint32_t)slot;
+    m.a = SURF(slot).w;
+    m.b = SURF(slot).h;
+    m.c = WIN_DIALOG_C(d->owner_slot, (d->desc.flags & UAPP_WIN_MODAL) ? WIN_DIALOG_MODAL : 0);
+    strlcpy(m.text, d->title ? d->title : "Dialog", sizeof m.text);
+    return wmchan() && uchan_call(&g_wmchan, &m, sizeof m, &r, sizeof r, timeout_ms) == 0 && r.a >= 0;
+}
+
+void dlg_declare(struct uapp_window *d, int slot) {
+    const struct uapp_window_desc *desc = &d->desc;
+    // The create carried what one message holds; the rest follows.
+    if (d->title && strlen(d->title) > WIN_TITLE_LEN - 1)
+        wmchan_send_text(WIN_REQ_TITLE, (uint32_t)slot, 0, 0, d->title);
+    // ONE hints message: it states every flag, so two would undo each other.
+    if ((desc->flags & (UAPP_WIN_NO_DECOR | UAPP_WIN_RESIZABLE | UAPP_WIN_NO_SHADOW)) || desc->on_phys_key) {
+        int resizable = (desc->flags & UAPP_WIN_RESIZABLE) != 0;
+        wmchan_send(WIN_REQ_HINTS, (uint32_t)slot,
+                    ((desc->flags & UAPP_WIN_NO_DECOR) ? WIN_HINT_NO_DECOR : 0) |
+                    ((desc->flags & UAPP_WIN_NO_SHADOW) ? WIN_HINT_NO_SHADOW : 0) |
+                    (resizable ? WIN_HINT_RESIZABLE : 0) | (desc->on_phys_key ? WIN_HINT_PHYS_KEYS : 0),
+                    resizable ? desc->min_w : 0, resizable ? desc->min_h : 0, 0);
+    }
+    // Before the first frame, so it is never seen where the compositor would have centred it.
+    if (desc->flags & UAPP_WIN_PLACED)
+        wmchan_send(WIN_REQ_DIALOG_PLACE, (uint32_t)slot, desc->place_x, desc->place_y, 0, 0);
+}
+
 struct uapp_window *uapp_window_open(struct uapp *a, const struct uapp_window_desc *desc) {
     if (!a || !desc || desc->w <= 0 || desc->h <= 0 || comp_pid() <= 0) return 0;
+    // A QUESTION ASKED AS THE DESKTOP WENT is opened on the next one, not
+    // lost: the loop has not noticed yet.
+    if (!uchan_client_server_alive(&g_wmchan) && !uapp_reattach(a)) return 0;
     int w = desc->w, h = desc->h;
     clamp_to_screen(&w, &h);
     int slot = uapp_slot_free();
@@ -123,33 +157,22 @@ struct uapp_window *uapp_window_open(struct uapp *a, const struct uapp_window_de
     if (!bufs_create(s, w, h)) return 0;
 
     struct uapp_window *d = &DLG(slot);
+    free(d->title);
     memset(d, 0, sizeof *d);
     d->desc = *desc;
-
-    struct wmchan_msg m, r;
-    memset(&m, 0, sizeof m);
-    m.type = WIN_REQ_DIALOG;
-    m.window = (uint32_t)slot;
-    m.a = w;
-    m.b = h;
-    uint32_t owner = desc->owner ? (uint32_t)desc->owner->top.slot
-                   : a->has_top ? a->window : WIN_DIALOG_NO_OWNER;
-    if (desc->owner && !desc->owner->top.slot) owner = WIN_DIALOG_NO_OWNER;   // closed meanwhile
-    m.c = WIN_DIALOG_C(owner, (desc->flags & UAPP_WIN_MODAL) ? WIN_DIALOG_MODAL : 0);
-    const char *title = desc->title ? desc->title : "Dialog";
-    strlcpy(m.text, title, sizeof m.text);
-    if (!wmchan() ||
-        uchan_call(&g_wmchan, &m, sizeof m, &r, sizeof r, UAPP_CALL_TIMEOUT_MS) < 0 ||
-        r.a < 0) {
+    text_keep(&d->title, desc->title ? desc->title : "Dialog");
+    if (d->desc.min_w <= 0) d->desc.min_w = w;   // no smaller than it opens
+    if (d->desc.min_h <= 0) d->desc.min_h = h;
+    d->owner_slot = desc->owner ? (uint32_t)desc->owner->top.slot
+                  : a->has_top ? a->window : WIN_DIALOG_NO_OWNER;
+    if (desc->owner && !desc->owner->top.slot) d->owner_slot = WIN_DIALOG_NO_OWNER;   // closed meanwhile
+    if (!dlg_create(d, slot, UAPP_CALL_TIMEOUT_MS)) {
         bufs_release(s);
         d->top.slot = 0;
         return 0;
     }
 
     d->top.slot = slot;
-    // The create carried what one message holds; the rest follows.
-    if (strlen(title) > sizeof m.text - 1)
-        wmchan_send_text(WIN_REQ_TITLE, (uint32_t)slot, 0, 0, title);
     d->top.ops = &WIN_OPS;
     d->top.focus = desc->focus;
     d->top.hears = desc->on_widget != 0;
@@ -162,19 +185,7 @@ struct uapp_window *uapp_window_open(struct uapp *a, const struct uapp_window_de
             !buttons_heard(&d->top.router, desc->on_action != 0, desc->title))
             d->top.router.count = 0;
     }
-    // ONE hints message: it states every flag, so two would undo each other.
-    if ((desc->flags & (UAPP_WIN_NO_DECOR | UAPP_WIN_RESIZABLE | UAPP_WIN_NO_SHADOW)) || desc->on_phys_key) {
-        int resizable = (desc->flags & UAPP_WIN_RESIZABLE) != 0;
-        wmchan_send(WIN_REQ_HINTS, (uint32_t)slot,
-                    ((desc->flags & UAPP_WIN_NO_DECOR) ? WIN_HINT_NO_DECOR : 0) |
-                    ((desc->flags & UAPP_WIN_NO_SHADOW) ? WIN_HINT_NO_SHADOW : 0) |
-                    (resizable ? WIN_HINT_RESIZABLE : 0) | (desc->on_phys_key ? WIN_HINT_PHYS_KEYS : 0),
-                    resizable ? (desc->min_w > 0 ? desc->min_w : w) : 0,
-                    resizable ? (desc->min_h > 0 ? desc->min_h : h) : 0, 0);
-    }
-    // Before the first frame, so it is never seen where the compositor would have centred it.
-    if (desc->flags & UAPP_WIN_PLACED)
-        wmchan_send(WIN_REQ_DIALOG_PLACE, (uint32_t)slot, desc->place_x, desc->place_y, 0, 0);
+    dlg_declare(d, slot);
     if (desc->desklet) uapp_window_desklet(d, desc->desklet);
     d->desc.desklet = 0;   // the caller's, gone once this returns
     d->top.dirty = 1;
@@ -243,6 +254,7 @@ int uapp_window_height(const struct uapp_window *w) { return w && w->top.slot ? 
 
 void uapp_window_set_title(struct uapp_window *w, const char *title) {
     if (!w || !w->top.slot || !title) return;
+    text_keep(&w->title, title);
     wmchan_send_text(WIN_REQ_TITLE, (uint32_t)w->top.slot, 0, 0, title);
 }
 

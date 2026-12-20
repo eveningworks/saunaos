@@ -19,6 +19,8 @@
 #include <string.h>   // memcpy: a long title's pieces
 #include "wm_kbdmove.h"
 #include "wm_internal.h"
+#include "wm_keep.h"
+#include "base/uinitctl.h"   // INITCTL_EXIT_RESTART
 #include "wm_login.h"
 #include "leave_page.h"   // WIN_REQ_LEAVE
 #include <errno.h>
@@ -369,6 +371,8 @@ static void adopt_content_size(struct window *win, int w, int h) {
     win->h = window_has_chrome(win) ? h + WM_TITLEBAR_H + 2 : h;
 }
 
+void wm_client_content_size(struct window *win, int w, int h) { adopt_content_size(win, w, h); }
+
 // A window its CLIENT grew stays inside the work area if it was all inside it before -- Mutter's
 // constrain_fully_onscreen -- moved up and left just enough. Not the person's own resize drag, a
 // maximized, snapped or fullscreen window, nor one without chrome (a popup its parent placed); and
@@ -458,16 +462,19 @@ static int on_window_created(int pid, uint32_t id,
     // A new window takes the focus unless wm_focus_admit() keeps it below;
     // wm_focus_sync() tells both clients.
 
-    windows[window_count]->open_seq = wm_next_open_seq();
+    // OPEN ON THE LAST DESKTOP: back to its own place and depth, and no new
+    // window to be kept from the focus.
+    int kept = wm_keep_restore(win, w, h);
+    if (!win->open_seq) win->open_seq = wm_next_open_seq();
     window_count++;
-    int idx = wm_focus_admit(window_count - 1);
+    int idx = kept ? wm_keep_restack(window_count - 1) : wm_focus_admit(window_count - 1);
     wm_focus_created(idx);
     // AFTER window_count++ (restoring addresses windows by index) and
     // after app_id is set, which is what the saved geometry is keyed
     // on. A client's SIZE cannot simply be assigned -- it owns its
     // buffer -- so this may send it a resize to ask for one; see
     // wm_geometry.c.
-    if (!wm_geometry_restore(idx)) wm_geometry_fit(idx);
+    if (!kept && !wm_geometry_restore(idx)) wm_geometry_fit(idx);
     WM_REDRAW();
     taskbar_damage(); // the strip re-ranks; its button waits for its first frame
 
@@ -634,9 +641,10 @@ static int on_dialog_created(int pid, uint32_t id, uint32_t owner_id,
         wm_damage_window_rect(losing->x, losing->y, losing->w, losing->h);
     }
 
-    windows[window_count]->open_seq = wm_next_open_seq();
+    int kept = wm_keep_restore(win, w, h);   // as on_window_created()
+    if (!win->open_seq) win->open_seq = wm_next_open_seq();
     window_count++;
-    wm_focus_created(wm_focus_admit(window_count - 1));
+    wm_focus_created(kept ? wm_keep_restack(window_count - 1) : wm_focus_admit(window_count - 1));
     WM_REDRAW();
     wm_logf("wm: client pid %d opened dialog %u (%dx%d) of %u\n", pid, id, w, h, owner_id);
     return 1;
@@ -883,7 +891,7 @@ static void on_window_present(int pid, uint32_t id, int front, uint32_t gen,
         wm_damage_window_rect(win->x, win->y, win->w, win->h);
         win->client_damage_all = 0;   // the whole window, just now
         wm_maximize_presented(idx);
-        if (first) wm_anim_open(idx);
+        if (first && !win->kept) wm_anim_open(idx);
         WM_REDRAW();
         // An interactive resize sends its next proposal now: one FRAME
         // in flight at a time, so the client's real repaint sets the
@@ -929,7 +937,7 @@ static void on_window_present(int pid, uint32_t id, int front, uint32_t gen,
                         window_content_w(win), window_content_h(win));
     }
     win->client_damage_all = 0;
-    if (first) wm_anim_open(idx);
+    if (first && !win->kept) wm_anim_open(idx);
     // MEASURED, NOT ASSUMED: with no damage box after the calls above, a
     // frame would be a full repaint for nothing this present put there --
     // so it is counted, and no frame is asked for.
@@ -1014,6 +1022,7 @@ static void on_window_destroyed(int pid, uint32_t id) {
     int idx = find_client_window(pid, id);
     if (idx < 0) return;
     wm_anim_close(idx);   // the ghost snapshots the buffers BEFORE they are unmapped below
+    wm_keep_forget(pid, id);
 
     // AN OWNER TAKES ITS DIALOGS WITH IT. The owner is re-found each
     // time round: close_window() renumbers windows[], so an index held
@@ -1021,6 +1030,7 @@ static void on_window_destroyed(int pid, uint32_t id) {
     for (;;) {
         int d = wm_dialog_of(idx, -1);
         if (d < 0) break;
+        wm_keep_forget(pid, windows[d]->client_win);
         unmap_client_window(windows[d]);
         windows[d]->client_pid = 0;
         close_window(d);
@@ -1120,12 +1130,12 @@ static void on_window_hints(int pid, uint32_t id, unsigned flags, int min_w, int
         // BEFORE ITS FIRST FRAME the saved geometry was restored at create,
         // for a frame toywm was going to draw; restore it again for this
         // one, or a client-framed window drifts by the chrome each launch.
-        if (!w->first_w) wm_geometry_restore(idx);
+        if (!w->first_w && !w->kept) wm_geometry_restore(idx);
     }
 
     // Centred before the first frame only: after it, the window is where
     // the person has seen it.
-    if ((flags & WIN_HINT_CENTRED) && !windows[idx]->first_w) {
+    if ((flags & WIN_HINT_CENTRED) && !windows[idx]->first_w && !windows[idx]->kept) {
         struct window *w = windows[idx];
         struct urect wa;
         wm_workarea(&wa);
@@ -1516,6 +1526,14 @@ void wm_client_chan_open(void) {
 
 int wm_client_chan_ready(void) { return g_chan.beacon != 0; }
 
+struct wmchan_keep *wm_client_keep(int pid) { return uchan_server_keep(&g_chan, pid); }
+
+int wm_client_keep_at(int i, struct wmchan_keep **out) {
+    if (i < 0 || i >= g_chan.count) return 0;
+    *out = (struct wmchan_keep *)g_chan.c[i].ring->keep;
+    return 1;
+}
+
 void wm_client_chan_wait(int timeout_ms) {
     // **ZERO MEANS DO NOT PARK, AND THE TWO CALLS BELOW DISAGREE ABOUT
     // THAT.** sys_wait_ready(0) returns at once; sys_futex_wait(w, v, 0)
@@ -1826,7 +1844,7 @@ static void req_create(int from, struct wmchan_msg *m) {
     r.a = -1;
     int bg_ok = 0;
     if (wm_bg_create(from, m->window, m->a, m->b, &bg_ok)) {   // wm_background.h
-        if (bg_ok) r.a = (int)m->window;
+        if (bg_ok) { r.a = (int)m->window; wm_keep_never(from); }
         uchan_server_reply(&g_chan, from, &r, sizeof r);
         return;
     }
@@ -1837,7 +1855,7 @@ static void req_create(int from, struct wmchan_msg *m) {
         // A SAVER IS A SAVER WHOEVER STARTED IT (wm_idle.h), so
         // the Test button and a shell prompt get the same
         // dismiss-on-input the idle clock's own does.
-        if (wm_pid_is_screensaver(from)) wm_idle_adopt_saver(from);
+        if (wm_pid_is_screensaver(from)) { wm_idle_adopt_saver(from); wm_keep_never(from); }
     }
     uchan_server_reply(&g_chan, from, &r, sizeof r);
 }
@@ -1985,6 +2003,7 @@ static void req_desklet(int from, struct wmchan_msg *m) {
         if (!told++) wm_logf("wm: pid %d asked for a desklet and is not the host -- ignored\n", from);
         return;
     }
+    wm_keep_never(from);   // the next desktop starts a host of its own
     wm_desklet_request(i, m->a, m->b, (unsigned)m->c, &m->card);
 }
 
@@ -2423,6 +2442,7 @@ void wm_client_init(void) {
 }
 
 void wm_client_shutdown(void) {
+    wm_keep_leaving(wm_exit_code == INITCTL_EXIT_RESTART);
     // Released on the way out so a client request made after the desktop
     // has exited is refused, rather than dispatched into a window list
     // nobody is drawing. Dropping the role also revokes the framebuffer

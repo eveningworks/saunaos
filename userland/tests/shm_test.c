@@ -119,6 +119,18 @@ int main(void) {
         utest_check(ok, "the child's reply came back through the same frames");
     }
 
+    // A GRANT TO A PROCESS THAT IS GONE MAKES ROOM: an app's ring is granted
+    // to one desktop after another (base/uchan.h's uchan_client_reopen()),
+    // more of them than the kernel keeps grants for.
+    int granted = 0, holders = 6;
+    for (int i = 0; i < holders; i++) {
+        int h = sys_spawn("/bin/true", "", -1), code;
+        if (h <= 0) break;
+        granted += sys_shm_grant("t-shm", h) == 0;
+        sys_waitpid(h, &code);
+    }
+    utest_checkf(granted == holders, "granted to %d processes one after another (%d)", holders, granted);
+
     // --- lifetime -------------------------------------------------------
     utest_check(sys_shm_unlink("t-shm") == 0, "unlinked it");
     utest_check(sys_shm_open("t-shm", 0, 0) < 0 && sys_errno() == ENOENT,

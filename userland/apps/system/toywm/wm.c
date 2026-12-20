@@ -21,6 +21,7 @@
 #include <stdlib.h>   // free: the client widget map; realloc: the window table
 #include <string.h>   // a window's title, copied to fit
 #include "wm_internal.h"
+#include "wm_keep.h"
 #include "wm_spawn.h"   // launches start off the frame
 #include <stdio.h>      // asprintf
 #include "base/ulog.h"   // ulogf: a line is one write
@@ -1022,10 +1023,9 @@ void wm_screen_changed(void) {
 // re-derived here: the icon grid's rows, each maximized window's size,
 // every other window's clamp, and the overlays, which are simply closed
 // since they re-clamp on their next open.
-uint32_t wm_next_open_seq(void) {
-    static uint32_t seq;
-    return ++seq;
-}
+static uint32_t g_open_seq;
+uint32_t wm_next_open_seq(void) { return ++g_open_seq; }
+void wm_open_seq_past(uint32_t seq) { if (seq > g_open_seq) g_open_seq = seq; }
 
 int wm_window_by_seq(uint32_t seq) {
     if (!seq) return -1;
@@ -2255,6 +2255,8 @@ void wm_run(void) {
         // with the other polls and never fired once).
         wm_overlay_poll_geometry();
         wm_focus_sync();   // a minimize, a restore or a new window this frame
+
+        if (redraw_pending) wm_keep_sync();   // whatever moved asked for a frame
 
         wmwd_phase("render");
         int rendered = 0;

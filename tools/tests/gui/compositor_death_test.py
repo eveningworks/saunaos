@@ -101,7 +101,7 @@ import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
 from gui_debug import DebugConsole, enter_gui          # noqa: E402
 from qmp_test import QMPSession             # noqa: E402
 import port_guard  # noqa: E402
-from harness import Results  # noqa: E402
+from harness import Results, poll  # noqa: E402
 
 DEFAULT_SOCK = ".vm.serial"
 COMP = "/tests/screenclient"
@@ -206,10 +206,19 @@ def run_ring3(dbg, desktop_pid):
     # would cascade into every app dying with it. THE CLIENT NOTICES,
     # the kernel does not announce (stage 8): a client parked on its
     # ring waits out one interval, finds the beacon's pid gone, and asks
-    # its own app -- so the line is the client's, up to half a second
-    # after the kill, and winclient's refusal is the other half of it.
-    time.sleep(1.5)
-    after += "\n" + "\n".join(dbg.logs())
+    # its own app -- so the line is the client's, and winclient's refusal
+    # is the other half of it.
+    # AND ONLY ONCE NO OTHER DESKTOP HAS COME for as long as the kernel holds
+    # the last frame (ui/uapp_reattach.c): one that does is
+    # desktop_restart_test's subject. Both clients have to have heard.
+    heard = []
+
+    def both_heard():
+        heard.extend(dbg.logs())
+        return any("close refused" in l for l in heard) and any("sdlwin: close requested" in l for l in heard)
+    poll(both_heard, 40)
+    after += "\n" + "\n".join(heard)
+    poll(lambda: "sdlwin_test" not in dbg.send("sh kstack slots"), 10)
     check("client windows are ASKED to close",
           "asked to close" in after or "close refused" in after,
           next((l for l in after.split("\n") if "asked to close" in l or "close refused" in l), "no line"))
