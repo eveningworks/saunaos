@@ -25,6 +25,9 @@
 // uconf_load()'s contract, unchanged: the document is allocated at the
 // file's size, FREED with etc_config_buf_free() on every path, and a
 // file over ETC_CONFIG_FILE_MAX is refused rather than truncated.
+//
+// **THE FRAME'S THREAD ALONE**, with wm_conf_get(): both walk the queued
+// writes, which the frame frees. A job on the worker calls uconf_load().
 int wm_conf_load(const char *path, struct etc_config_buf *buf);
 
 // One key from a file. Prefer wm_conf_load() + etc_config_buf_get()

@@ -4,6 +4,7 @@
 #include "rt/sys.h"
 #include "base/ulistdir.h"
 #include "wm_log.h"
+#include "base/uconf.h"
 #include "wm_conf.h"
 #include "kpath.h"   // k_path_basename, for AppId's default
 #include "base/ucomponent.h"   // the GPL switch: which entries are hidden
@@ -208,7 +209,9 @@ static int read_entry_with(struct vals *v, const char *path, struct gui_app_entr
     // ONE read, many questions: etc_config_get() re-reads the whole file
     // per key, and a reload runs on every filesystem change.
     struct etc_config_buf cfg;
-    if (!wm_conf_load(path, &cfg)) return 0;
+    // NOT wm_conf_load(): this runs on the worker too (gui_apps_build()), and
+    // the queued writes that one overlays are the frame's to free.
+    if (!uconf_load(path, &cfg)) return 0;
     int ok = vals_reserve(v, cfg.size) && read_entry(v, &cfg, path, e);
     etc_config_buf_free(&cfg);
     return ok;
