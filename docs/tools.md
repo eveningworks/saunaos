@@ -321,6 +321,7 @@ Full entries: [`docs/tools/tests-gui.md`](tools/tests-gui.md).
 - `w16_gui_test.py` -- w16 running Win16 programs in toywm (docs/design/w16-design.md), checked by pixel
 - `wait_test.py` -- `gui wait` / `gui waited` and `gui sync TITLE`: conditions the window manager decides
 - `wallpaper_mode_test.py` -- `desktop.wallpaper.mode`: does fit differ from fill, and is the
+- `wheel_target_test.py` -- the wheel goes to the window under the pointer
 - `winclient_test.py` -- Drive the ring-3 client window (userland/tests/winclient.c) and assert on it
 - `window_geometry_test.py` -- windows come back where you left them
 - `window_identity_test.py` -- a held window stays the SAME window

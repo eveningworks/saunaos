@@ -1745,6 +1745,28 @@ void wm_update_content_hover(int mx, int my, uint8_t buttons) {
     wm_client_send_mouse(w, WIN_EV_MOUSE_MOVE, mx, my, 0);
 }
 
+// The same walk as the hover above, so a notch lands in the window whose
+// controls light up and the client's pointer position is already there.
+int wm_wheel_target(int mx, int my) {
+    if (wm_ref_get(content_pressed)) return wm_ref_idx(content_pressed);
+    if (wm_ptrlock_in_force() || wm_client_popup_owner()) {
+        int kt = wm_key_target(wm_focus_index());
+        return kt >= 0 && wm_client_is_client_window(windows[kt]) ? kt : -1;
+    }
+    if (wm_overlay_under(mx, my)) return -1;
+    if (taskbar_band_hit(mx, my) && !wm_top_covers_screen()) return -1;
+    const int *zorder = wm_stacking(0);
+    for (int z = window_count - 1; z >= 0; z--) {
+        int i = zorder[z];
+        const struct window *w = windows[i];
+        if (w->state == WIN_MINIMIZED || w->popup) continue;   // only a tooltip is up: it takes no input
+        if (!uui_hit(w->x, w->y, w->w, w->h, mx, my)) continue;
+        if (window_has_chrome(w) && my < w->y + WM_TITLEBAR_H) return -1;
+        return wm_dialog_blocker(i) < 0 && wm_client_is_client_window(w) ? i : -1;
+    }
+    return -1;
+}
+
 // Recomputes title_hover_win/kind from the live mouse position -- see
 // wm_internal.h's comment on title_hover_win. A no-op while a button's
 // armed (the press visual owns the drawing then, not hover).

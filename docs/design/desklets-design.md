@@ -207,9 +207,8 @@ a layer of their own" in `docs/decisions/gui-compositor.md`.
   into its window: a toolkit pixel carries alpha 0 in an ARGB buffer, and
   one left behind by a closed menu showed as a hole in the card on every
   other frame.
-- **The wheel over a desklet is its own**, focused or not
-  (`wm_desklets_wheel()`); every other window still hears it only when
-  focused.
+- **The wheel over a desklet is its own**, focused or not, as it is for
+  every window (`wm_wheel_target()`).
 - The Note is a `uui_textview` (scrollbar, wheel, the I-beam through the
   plugin's `cursor_at`), its bar drawn slim over the toolkit's.
 

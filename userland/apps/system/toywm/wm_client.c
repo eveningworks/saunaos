@@ -2621,9 +2621,7 @@ void wm_client_update_suspended(void) {
     }
 }
 
-// Wheel notches, to the focused client. Same focus rule as keys: who
-// receives it is the WM's decision and does not change because the
-// recipient is a process rather than a callback.
+// Wheel notches, to the window wm_wheel_target() chose.
 void wm_client_send_wheel(struct window *win, int notches) {
     if (!wm_client_is_client_window(win)) return;
     struct win_event ev = {0};

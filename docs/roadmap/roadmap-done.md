@@ -715,6 +715,8 @@ them by title.
 - [x] Desklets snap into line with each other and the screen edges, with guide lines
 - [x] Focus stealing prevention for a raise -- `WIN_REQ_ACTIVATE` and `_OWN` still bring a background app's window forward
 - [x] A desklet redraws only the part that changed -- the clock's second hand, not its card
+- [x] ~~A bell in a background Terminal tab marks the tab -- Konsole's bell icon; today only an unfocused window's button lights~~ DONE 2026-12-20
+- [x] ~~The wheel scrolls the window under the pointer, focused or not -- Windows 10's and KDE's rule~~ DONE 2026-12-20
 
 ### Accessibility
 

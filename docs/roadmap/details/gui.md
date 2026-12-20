@@ -282,10 +282,6 @@ compositor multiplies the final frame, which is a per-pixel cost to
 measure first. A colour temperature, a schedule (fixed times, or sunset
 from the timezone's city), and a tray toggle.
 
-### A bell in a background Terminal tab marks the tab -- Konsole's bell icon; today only an unfocused window's button lights
-
-Put on the roadmap 2026-12-19. `uvterm` sets `bell_rang` per session, and the Terminal asks for attention only while its window is unfocused; Konsole shows a bell on a background tab, which `uui_tabs` has no mark for yet.
-
 ### The genie and squash minimize effects toward a taskbar on the top or a side -- they fall back to scale there
 
 Put on the roadmap 2026-12-19 with the edge track. `ugfx_blit_genie()` pours a window DOWN into a button below it, and squash collapses onto the strip's top edge; with the strip elsewhere both would fold into one row short of the button, so `effect_for_edge()` (`wm_anim.c`) picks scale instead. KWin's Magic Lamp bends toward any edge: the genie's band would run along the strip's axis.
@@ -320,10 +316,6 @@ Put on the roadmap 2026-12-19 at the maintainer's request. The toolkit's shared 
 ### The Note desklet's colours -- a sticky-note yellow and others, its own ground beside the looks
 
 Put on the roadmap 2026-12-19 at the maintainer's request (the first mockups' option B drew one). A `colour=` choice row in note.desklet -- yellow, green, pink, blue, or the look's -- the plugin asking the host for a ground of its own (an ABI field), with dark ink on it in every look.
-
-### The wheel scrolls the window under the pointer, focused or not -- Windows 10's and KDE's rule
-
-Put on the roadmap 2026-12-19. toywm sends the wheel to the focused window (wm.c's key loop), the older Windows rule; Windows 10 ("Scroll inactive windows when I hover over them", on by default) and KDE send it to the window under the pointer. Desklets already take the wheel under the pointer (`wm_desklets_wheel()`), because a widget on the desktop is rarely focused.
 
 ### Accessibility
 

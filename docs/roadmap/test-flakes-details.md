@@ -4,6 +4,10 @@ Each entry of [test-flakes.md](test-flakes.md) longer than a line, in full, unde
 title -- the list stays one line an entry (`check_docs.py` caps it), the evidence lives here.
 An entry deleted from the list (fixed, or its cause found) takes its block with it.
 
+### `sdl_stage3_test`'s "SDL_OpenURL accepts an http: URL" FAILED 1 OF 2 RUNS, THE BROWSER'S SPAWN SAYING "no such file"
+
+**`sdl_stage3_test`'s "SDL_OpenURL accepts an http: URL" FAILED 1 OF 2 RUNS, THE BROWSER'S SPAWN SAYING "no such file".** 2026-12-20, in a whole `gui_regress.py` run with 8 guests at once: `The Web Browser did not start for http://127.0.0.1:9/: no such file or directory`, and no browser process. The `file:` URL before it had opened Notepad, and `browser_test` passed on the same build. Green with 5 guests on the next build, and in every nightly run before. `uopen_url()` spawns `/bin/wm/apps/browser` directly, so either the spawn really answered ENOENT or `sys_errno()` was an older call's. Cause not established.
+
 ### `screensaver_test`'s "cube damage on: the debris piles along the bottom" FAILED 1 OF 10 RUNS, BY 9 PIXELS
 
 **`screensaver_test`'s "cube damage on: the debris piles along the bottom" FAILED 1 OF 10 RUNS, BY 9 PIXELS** -- 2026-12-20: 1847 of 9280 pixels differed where the check wants more than a fifth (1856), in one of ten runs looked at, with eight guests up. The debris is random, and the check reads it once, at the moment the cube has refolded. Whether the pile is sometimes that small or was read too early is not established.

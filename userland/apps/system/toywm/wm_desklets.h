@@ -65,11 +65,6 @@ int wm_desklets_editing(void);
 int wm_desklets_any(void);
 void wm_desklets_set_edit(int on);
 
-// THE WHEEL OVER A DESKLET IS ITS, focused or not -- the rest of the
-// desktop sends the wheel to the focused window, and a widget on the
-// desktop is rarely that. 1 when a desklet under (mx, my) took it.
-int wm_desklets_wheel(int mx, int my, int wheel);
-
 // A press on the desktop: no desklet keeps the keyboard.
 void wm_desklets_unfocus(void);
 

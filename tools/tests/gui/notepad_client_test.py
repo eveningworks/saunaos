@@ -401,6 +401,9 @@ def run(dbg, qmp, tmp, shot_dir, res):
     # only works if the wheel works, i.e. it assumed what it was testing.
     # Wheeling DOWN always lands at the bottom whatever the state, so
     # that is the fixed point to measure from.
+    # The wheel goes to the window under the REAL pointer: park it there,
+    # and again after the drag below.
+    dbg.warp_cursor(qmp, (box[0] + box[2]) // 2, (box[1] + box[3]) // 2)
     for _ in range(6):
         dbg.send("gui wheel -9")
     dbg.settle()
@@ -445,6 +448,7 @@ def run(dbg, qmp, tmp, shot_dir, res):
     # The stepper arrows (UUI_SCROLLBAR_ARROWS -- Notepad is the flag's
     # first caller). Clicking one steps a line; paired so that "the top
     # arrow did something" cannot pass by the view simply drifting.
+    dbg.warp_cursor(qmp, (box[0] + box[2]) // 2, (box[1] + box[3]) // 2)
     for _ in range(6):
         dbg.send("gui wheel -9")
     dbg.settle()

@@ -1934,20 +1934,25 @@ void wm_run(void) {
         // THE TRAY TAKES THE WHEEL FIRST, and only over its own item or
         // its open panel -- which is where KDE, GNOME and Windows all
         // put volume-by-wheel. Anywhere else it falls through to the
-        // focused window, so a scrollable app is unaffected.
+        // window under the pointer, so a scrollable app is unaffected.
         if (wm_overlay_modal_open()) wheel = 0;   // nothing under a modal scrolls
         if (wheel != 0 && volume_handle_wheel(mx, my, wheel)) wheel = 0;
         if (wheel != 0 && brightness_handle_wheel(mx, my, wheel)) wheel = 0;
         // ...and then any open overlay that scrolls, over its own rect
-        // (wm_overlay.h). Before the focused window, or a Start menu
-        // taller than its pane would scroll whatever is behind it.
+        // (wm_overlay.h). Before the windows, or a Start menu taller
+        // than its pane would scroll whatever is behind it.
         if (wheel != 0 && wm_overlay_wheel(mx, my, wheel)) wheel = 0;
-        if (wheel != 0 && wm_desklets_wheel(mx, my, wheel)) wheel = 0;   // the desklet under the pointer
+        if (wheel != 0) {
+            wm_focus_sync();   // the target may be the focused window's popup
+            int wt = wm_wheel_target(mx, my);
+            // No damage here: a client that scrolls presents a frame of its own.
+            if (wt >= 0) wm_client_send_wheel(windows[wt], wheel);
+        }
 
         // EVERY QUEUED KEY, not one a frame: a burst (a paste, a held key
         // under a slow frame) otherwise outran the frame rate and the ring
         // dropped what it could not hold. Bounded, so a flood still lets
-        // the frame finish; the wheel is handled on the first pass only.
+        // the frame finish.
         int any_key = 0;
         for (int keys_seen = 0; keys_seen < WM_KEYS_PER_FRAME; keys_seen++) {
             uint8_t key_mods = 0;
@@ -1963,7 +1968,7 @@ void wm_run(void) {
                 else key_down = 1;   // nothing injected: leave the default alone
             }
 
-            if (key != -1 || wheel != 0) {
+            if (key != -1) {
                 // Before routing: a client must hear it is focused before
                 // its first key, and the inhibitor must not outlive focus.
                 wm_focus_sync();
@@ -2206,11 +2211,7 @@ void wm_run(void) {
                     // and its icons take Ctrl+C/X/V and Delete.
                     if (desktop_handle_key(key, key_mods)) WM_REDRAW();
                 }
-                if (f >= 0 && wheel != 0) {
-                    if (wm_client_is_client_window(windows[kt]))
-                        wm_client_send_wheel(windows[kt], wheel);
-                }
-                // Typing/scrolling is the single most common redraw
+                // Typing is the single most common redraw
                 // trigger this loop sees besides mouse movement -- worth
                 // reporting precisely rather than falling back to a full
                 // repaint for every keystroke.
@@ -2219,7 +2220,6 @@ void wm_run(void) {
             }
 
             if (key != -1) any_key = 1;
-            wheel = 0;
             if (key == -1 || !wm_rawin_has_key()) break;
         }
 

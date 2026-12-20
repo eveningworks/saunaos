@@ -886,6 +886,12 @@ void wm_title_tab_middle_update(int mx, int my, uint8_t buttons);
 // drawing then, exactly as wm_update_title_hover() steps aside for
 // title_btn_armed_win.
 void wm_update_content_hover(int mx, int my, uint8_t buttons);
+// The window a wheel notch at (mx, my) goes to, an index or -1: the one
+// UNDER THE POINTER, focused or not -- Windows 10's and KDE's rule, and
+// what Wayland's pointer focus gives. Three exceptions: a press in
+// progress keeps the wheel with its window, a locked pointer and an open
+// client menu keep it with the focused one.
+int wm_wheel_target(int mx, int my);
 int wm_point_on_desktop(int mx, int my);  // nothing on top of the desktop there
 
 // Recomputes title_hover_win/kind from the live mouse position -- a

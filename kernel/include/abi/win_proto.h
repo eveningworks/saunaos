@@ -118,13 +118,8 @@
 #define WIN_RESIZE_FULLSCREEN 0x2u
 #define WIN_EV_WHEEL      8 // a: notches, + = up/away, - = down/toward.
                             // mods: KEY_MOD_* held (Ctrl+wheel zooms).
-                            //
-                            // A client had no way to receive scrolling
-                            // at all before this: kernel-space apps got
-                            // gui_app::on_wheel and clients got nothing,
-                            // so Notepad drew a scrollbar it could never
-                            // move and the wheel did nothing in any
-                            // ring-3 window.
+                            // Sent to the window UNDER THE POINTER, which
+                            // may not have the focus and gets none by it.
 // A TEST'S ROUND TRIP: a: a serial the client echoes in WIN_REQ_SYNC_DONE
 // once every event queued before it is handled AND the frame they caused
 // has been presented -- Wayland's wl_display.sync, carried to the client

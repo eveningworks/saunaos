@@ -409,19 +409,6 @@ int wm_desklets_any(void) {
     return 0;
 }
 
-int wm_desklets_wheel(int mx, int my, int wheel) {
-    const int *z = wm_stacking(0);
-    for (int k = window_count - 1; k >= 0; k--) {
-        const struct window *w = windows[z[k]];
-        if (w->state == WIN_MINIMIZED) continue;
-        if (mx < w->x || my < w->y || mx >= w->x + w->w || my >= w->y + w->h) continue;
-        if (!w->desklet) return 0;   // a window over it has the point
-        wm_client_send_wheel(windows[z[k]], wheel);
-        return 1;
-    }
-    return 0;
-}
-
 void wm_desklets_unfocus(void) {
     int any = 0;
     for (int i = 0; i < window_count; i++)

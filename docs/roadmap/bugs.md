@@ -134,7 +134,6 @@ it has exonerated one this session and convicted another.
 - [ ] **`dos16_hostcheck.py --positive-control`: 10 OF ITS CONTROLS CANNOT GO RED** (5 find no code to break, 5 stay green; PRE-EXISTING, measured 2026-12-13 to 2026-12-15) -- details in bugs-details.md
 - [ ] **A DOS WINDOW THAT OPENS UNDER THE POINTER LEAVES A POINTER-SIZED PATCH OF ITS OLD PIXELS WHERE THE POINTER WAS** -- details in bugs-details.md
 - [ ] **w16: THE WINDOWS TUTORIAL'S PAGES 33-37 SHOW WRITE'S OPEN DIALOG WITH A DIMMED CAPTION; 3.11 SHOWS IT LIT** (since the review round after 215423d6, measured 2026-11-16 with `wb_walk.py`: ~10,000 pixels a page, every one the dialog's caption and frame) -- details in bugs-details.md
-- [ ] **A PRESS IN A WINDOW'S CONTENT RAISES IT ABOVE ITS OWN NON-MODAL DIALOGS** -- details in bugs-details.md
 - [ ] **UNDER OVMF ON i440fx, THE PIIX IDE DISK'S FIRST DMA READ NEVER COMPLETES** -- details in bugs-details.md
 - [ ] **`usb_test.py`'s `replugging the NIC does not leak frames` FAILS: free frames drop by 2 on the first unplug and 2 on the third, then hold** (`[507478, 507476, 507476, 507474, 507474, 507474]` -- 4 against the check's allowance of 2) -- details in bugs-details.md
 - [ ] **A FRESH BOOT SOMETIMES STARTS TWO COMPOSITORS: the second revokes the first's framebuffer and the first page-faults on it** (`win_surface: revoked the framebuffer from pid 19`, then `RING-3 CRASH: Page fault` in toywm and a crash report) -- details in bugs-details.md

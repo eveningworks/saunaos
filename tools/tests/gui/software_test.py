@@ -307,9 +307,10 @@ def main():
                 i = app.cards().get(cid, (None,))[0]
                 r = app.rect("cards.button", i) if i is not None else None
                 grid = app.rect("cards")
-                if not r or not grid:
+                if i is None or not grid:
                     return False
-                if r[1] + r[3] <= grid[1] + grid[3]:
+                # No rect at all: the card is wholly out of view.
+                if r and r[1] + r[3] <= grid[1] + grid[3]:
                     click_rect(dbg, win, r)
                     return True
                 c = win["content"]
