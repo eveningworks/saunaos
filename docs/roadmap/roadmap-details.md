@@ -100,6 +100,8 @@ list below. The list is GENERATED; the text above it is hand-written.
 
 ## The GUI -- [details/gui.md](details/gui.md)
 
+- The desklet host runs only while there is a desklet -- [details/gui.md](details/gui.md)
+- Task Manager lists the desklet host under Background processes, by a readable name -- [details/gui.md](details/gui.md)
 - A faster GUI suite -- [details/gui.md](details/gui.md)
 - Desktop visual polish -- [details/gui.md](details/gui.md)
 - Cursor themes as one file per shape holding every scale -- Xcursor's and Windows `.cur`'s shape -- [details/gui.md](details/gui.md)

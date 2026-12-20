@@ -229,8 +229,9 @@ toolkit's and the compositor's work, so a plugin gets it without code.
   size from its frame, so an owed one could never come into view. Ordinary
   windows are not told -- every `on_suspend` user would have to be looked
   at. `tick()` goes on, so System's graph has no gap.
-- **The host sleeps until the next tick** (`arm_tick()`), where it woke
-  four times a second to look. A tick falls on the wall clock's whole
+- **The host's timer is set for the next tick** (`arm_tick()`), where it
+  looked four times a second; the toolkit still wakes every app twice a
+  second to see that the compositor lives (`UAPP_WAIT_MS`). A tick falls on the wall clock's whole
   multiple of its interval, so the clock without seconds asks for 60000
   and is drawn once a minute, on the minute. It still looks every five
   seconds whether the clock was set, and a settings change (the time zone)
