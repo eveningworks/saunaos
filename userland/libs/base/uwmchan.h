@@ -94,6 +94,7 @@ struct wmchan_msg {
         struct win_popup_pos pos;   // POPUP's positioner
         struct win_shot shot;       // SCREENSHOT's rect, in and out
         struct win_damage damage;   // PRESENT's changed rects
+        struct win_desklet_card card;   // DESKLET's card in its window
     };
 };
 

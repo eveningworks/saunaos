@@ -364,10 +364,14 @@ void wm_glass_draw_desklet(const struct window *w) {
         uint32_t *b = screen_buf(&g_blur);
         if (b) {
             int same;
-            struct blur_entry *e = entry_for(s, x0, y0, w->client_w, w->client_h, &same);
-            int bx = x0, by = y0, bw = w->client_w, bh = w->client_h;
+            // THE PART ON THE SCREEN: a shadow's margin hangs off it.
+            int vx = x0 > 0 ? x0 : 0, vy = y0 > 0 ? y0 : 0;
+            int vw = (x0 + w->client_w < s->w ? x0 + w->client_w : s->w) - vx;
+            int vh = (y0 + w->client_h < s->h ? y0 + w->client_h : s->h) - vy;
+            struct blur_entry *e = entry_for(s, vx, vy, vw, vh, &same);
+            int bx = vx, by = vy, bw = vw, bh = vh;
             if (e || clipped(&bx, &by, &bw, &bh)) {
-                if (e) frosted(s, e, same, x0, y0, w->client_w, w->client_h, b);
+                if (e) frosted(s, e, same, vx, vy, vw, vh, b);
                 else frosted(s, 0, 0, bx, by, bw, bh, b);
                 bd = b;
             }

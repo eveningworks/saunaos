@@ -1015,7 +1015,6 @@ void wm_screen_changed(void) {
     wm_logf("wm: screen changed -- %dx%d, %d scanout(s)\n", screen_w, screen_h,
             g_wm_screen.buffers);
     wm_bg_screen_changed();
-    wm_desklets_screen_changed();
 }
 
 // The usable area moved -- a new screen size, or a new taskbar height
@@ -1079,8 +1078,10 @@ void wm_layout_changed(void) {
 
     wm_overlay_close_others(0);
 
+    wm_desklets_layout_changed();
     for (int i = 0; i < window_count; i++) {
         struct window *w = windows[i];
+        if (w->desklet) continue;   // just above: no title bar to keep
         int is_client = w->client_pid > 0;
         if (w->fullscreen) {
             w->x = 0; w->y = 0;
@@ -1687,6 +1688,8 @@ void wm_run(void) {
             uint8_t ib;
             if (wm_debug_next_input(&ix, &iy, &ib)) {
                 mx = ix; my = iy; buttons = ib;
+            } else {
+                buttons |= wm_debug_held_buttons();
             }
         }
         int mouse_moved = (mx != prev_mx || my != prev_my);

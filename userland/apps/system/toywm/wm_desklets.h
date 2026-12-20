@@ -30,12 +30,22 @@ int wm_desklets_is_host(int pid);
 
 // WIN_REQ_DESKLET for windows[idx], from its client: makes it a desklet
 // the first time -- out of the focus, to the bottom of the activation
-// order -- and places it, kept on the screen. Renumbers windows[].
-void wm_desklet_request(int idx, int x, int y, unsigned flags);
+// order -- and places its CARD at (x, y), kept on the screen. Renumbers
+// windows[].
+struct win_desklet_card;
+void wm_desklet_request(int idx, int x, int y, unsigned flags, const struct win_desklet_card *card);
+// windows[idx], a desklet, has a new frame: a place owed to it is taken.
+void wm_desklet_presented(int idx);
 
 // The person dragged windows[idx] (WIN_REQ_MOVE_START): its host is told
-// where it landed, WIN_EV_DIALOG_PLACED with its screen position.
+// where it landed, WIN_EV_DIALOG_PLACED with its card's screen position.
 void wm_desklet_moved(int idx);
+
+// w's drag (wm_update_drag_resize()): the WINDOW position that puts its card
+// where a pointer at (mx, my) holds it, snapped into line with the others
+// unless Alt is held (base/usnap.h), all of the card on the screen.
+struct window;
+void wm_desklet_drag(const struct window *w, int mx, int my, int *x, int *y);
 
 // The desktop's Add widget menu: WIN_EV_DESKLET_ADD to the host, OWED until
 // one can be sent it -- the first add is what starts the host.
@@ -63,8 +73,13 @@ int wm_desklets_wheel(int mx, int my, int wheel);
 // A press on the desktop: no desklet keeps the keyboard.
 void wm_desklets_unfocus(void);
 
-// The screen changed size: every desklet is brought back onto it.
-void wm_desklets_screen_changed(void);
+// The guide lines of a move or resize in progress: over the windows, under
+// the taskbar (wm_render.c).
+void wm_desklets_draw_lines(void);
+
+// The screen changed size, or the taskbar's place: every desklet is brought
+// back onto it.
+void wm_desklets_layout_changed(void);
 
 // For `gui desklets`: the host and each desklet, as one JSON object.
 int wm_desklets_describe(char *out, int cap);

@@ -391,19 +391,29 @@ static struct ugfx_surface *popup_surface(void *ctx, int id) {
     return sf;
 }
 
-// The compositor's work area (WIN_REQ_WORK_AREA): it places a popup
-// inside it, so a menu taller would run under the taskbar. The screen
-// when it cannot be asked.
-static int popup_max_h(void *ctx) {
-    (void)ctx;
-    int w = 1, h = 1 << 30;
-    clamp_to_screen(&w, &h);
+void uapp_work_area(int popup, int *x, int *y, int *w, int *h) {
+    *x = *y = 0;
+    *w = *h = 1 << 30;
+    clamp_to_screen(w, h);
     struct wmchan_msg m, r;
     memset(&m, 0, sizeof m);
     m.type = WIN_REQ_WORK_AREA;
-    if (wmchan() && uchan_call(&g_wmchan, &m, sizeof m, &r, sizeof r, UAPP_CALL_TIMEOUT_MS) >= 0 &&
-        r.a > 0 && r.a < h)
-        h = r.a;
+    m.a = !popup;
+    if (!wmchan() || uchan_call(&g_wmchan, &m, sizeof m, &r, sizeof r, UAPP_CALL_TIMEOUT_MS) < 0 ||
+        r.pos.aw <= 0 || r.pos.ah <= 0)
+        return;
+    *x = r.pos.ax;
+    *y = r.pos.ay;
+    *w = r.pos.aw;
+    *h = r.pos.ah;
+}
+
+// The compositor places a popup inside its work area, so a menu taller
+// would run under the taskbar.
+static int popup_max_h(void *ctx) {
+    (void)ctx;
+    int x, y, w, h;
+    uapp_work_area(1, &x, &y, &w, &h);
     return h;
 }
 

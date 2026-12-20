@@ -4890,7 +4890,9 @@ requests and the events cross, and the desklet shakes behind the pointer.
 `WIN_REQ_MOVE_START` hands the drag to the compositor, as for any
 self-framed window, and `WIN_EV_DIALOG_PLACED` tells the host where it
 landed so it can save it. A resize keeps the card's corner still, so the
-host's own coordinates do not drift and it runs there.
+host's own coordinates do not drift and it runs there. Both snap by one
+function (`base/usnap.h`, 2026-12-20), which is why it is arithmetic on rects
+and not either program's.
 
 **One host process, plugins as `.so` files**, plasmashell's shape rather
 than conky's process per widget: three desklets are three windows of one

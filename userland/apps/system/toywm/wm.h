@@ -332,6 +332,11 @@ struct window {
     // `desklet_focus`: pressed since the desktop last was, so it may hold
     // the keyboard -- wm_focus_index() passes over one without it.
     uint8_t desklet, desklet_blur, desklet_focus;
+    // Its CARD in the window -- what is kept on the screen -- and the place
+    // owed to its next frame (WIN_DESKLET_WITH_FRAME) while `card_owed`.
+    uint8_t card_owed, owed_lines;
+    int card_x, card_y, card_w, card_h;
+    int owed_x, owed_y, owed_cx, owed_cy, owed_cw, owed_ch;
     // SNAPPED into a share of the work area (wm_snap.h's packed zone), 0
     // when not; saved_* then holds the rect to go back to.
     uint16_t snap;

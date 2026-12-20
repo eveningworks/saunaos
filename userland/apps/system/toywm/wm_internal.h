@@ -299,6 +299,7 @@ extern int wm_greeter;
 
 extern struct wm_ref dragging; // the window being moved by its title bar
 extern int drag_off_x, drag_off_y;
+extern int drag_press_x, drag_press_y;   // where that drag's press was
 
 extern struct wm_ref resizing; // the window being resized by an edge
 extern int resize_edges;   // WM_EDGE_* mask, the edges this drag moves
@@ -992,6 +993,7 @@ void wm_client_popups_dismiss(int owner);
 
 // Deliver wheel notches to a client (WIN_EV_WHEEL).
 void wm_client_send_wheel(struct window *win, int notches);
+void wm_client_send_desklet_placed(struct window *win);   // where its card is, owed if it must be
 
 // Propose a content size to a client (WIN_EV_RESIZE). A proposal, not a
 // command -- see wm_client.c and abi/win_proto.h.

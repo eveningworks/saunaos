@@ -711,6 +711,8 @@ them by title.
 - [x] Desklets idle when nobody can see a change -- the host's work, not each plugin's
 - [x] The desklet host runs only while there is a desklet
 - [x] Task Manager lists the desklet host under Background processes, by a readable name
+- [x] A dragged desklet reaches every screen edge -- its strip hides for the drag
+- [x] Desklets snap into line with each other and the screen edges, with guide lines
 
 ### Accessibility
 

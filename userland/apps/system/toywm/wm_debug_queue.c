@@ -116,6 +116,17 @@ int cmd_drag_paced(int x0, int y0, int x1, int y1, int steps, int hz) {
     return 1;
 }
 
+// `gui hold 1`: THE LEFT BUTTON DOWN OVER THE REAL POINTER until `gui hold 0`
+// -- a press a test can look at half way, where hardware has no emulator to
+// hold one (`gui warp` moves it). Let go by itself after HOLD_TICKS: a test
+// that died would leave a person's machine with a button stuck.
+#define HOLD_TICKS 3000   // 30 s
+static uint64_t g_hold_until;
+
+void cmd_hold(int on) { g_hold_until = on ? sys_ticks() + HOLD_TICKS : 0; }
+
+uint8_t wm_debug_held_buttons(void) { return g_hold_until && sys_ticks() < g_hold_until ? 0x1 : 0; }
+
 int wm_debug_next_input(int *out_x, int *out_y, uint8_t *out_buttons) {
     seq_feed();
     if (g_inject_head == g_inject_tail)

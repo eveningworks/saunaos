@@ -398,7 +398,6 @@ int uapp_has_desktop(void) { return comp_pid() > 0; }
 // Sends one request over the channel. Returns 1 if it went, 0 if there
 // is no compositor channel or its ring is full.
 // The payload rides the text union: a string, or a present's damage.
-#define WMCHAN_SEND_WAIT_MS 500
 
 int wmchan_send_damage(uint32_t type, uint32_t window, int aa, int bb, int cc,
                               const char *text, const struct win_damage *dmg) {

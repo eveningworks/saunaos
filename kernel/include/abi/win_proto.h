@@ -1504,7 +1504,9 @@ struct win_popup_pos {
 // THE TALLEST POPUP THE COMPOSITOR WILL PLACE whole: the work area's
 // height, the screen less the taskbar's band and the margin it keeps --
 // what a menu taller than that scrolls within (ui/uui_menubar.h).
-// ANSWERED: a = that height in pixels.
+// ANSWERED: a = that height in pixels; `pos`'s ax, ay, aw, ah = the whole
+// rect on the screen. ASKED WITH a = 1, the rect a maximized window fills:
+// no margin, and all of the screen under a taskbar that hides itself.
 #define WIN_REQ_WORK_AREA     58
 #define WIN_WIDGET_WH(w, h) (int32_t)(((w) << 16) | ((h) & 0xffff))
 #define WIN_WIDGET_W(c)     (int)(((uint32_t)(c) >> 16) & 0xffff)
@@ -1746,14 +1748,19 @@ struct win_popup_pos {
 // the desktop's icons and beneath every window, with no frame, shadow,
 // taskbar button or Alt+Tab entry, placed by its client (wlr-layer-shell's
 // bottom layer; KDE's plasmashell). `window`: one of the caller's
-// toplevels; a, b: its screen position; c: WIN_DESKLET_*. Sent before its
-// first frame -- or its button flashes on the taskbar -- and again to move
-// it or change c. ONLY THE PROCESS THE COMPOSITOR SPAWNED FROM
-// /bin/wm/system/desklets IS GRANTED IT; anyone else's is logged and ignored.
-// The position is kept on the screen. Not answered. A desklet the person
-// DRAGS is moved by the compositor (WIN_REQ_MOVE_START, as any window
-// drawing its own frame is), which then tells its client where it landed:
-// WIN_EV_DIALOG_PLACED, a, b its screen position.
+// toplevels; c: WIN_DESKLET_*. Sent before its first frame -- or its button
+// flashes on the taskbar -- and again to move it or change c. ONLY THE
+// PROCESS THE COMPOSITOR SPAWNED FROM /bin/wm/system/desklets IS GRANTED IT;
+// anyone else's is logged and ignored. Not answered.
+//
+// POSITIONS ARE THE CARD'S, not the window's: the window is bigger, with the
+// card's shadow and edit mode's buttons round it. `card` (base/uwmchan.h):
+// where the card is in the window; a, b: where the card goes on the screen.
+// The card is kept on the screen, and the rest may hang off it (xdg-shell's
+// set_window_geometry). A desklet the person DRAGS is moved by the
+// compositor (WIN_REQ_MOVE_START, as any window drawing its own frame is),
+// which tells its client where the card landed -- WIN_EV_DIALOG_PLACED, a, b
+// -- when the drag ends, and at once when the request came too late for one.
 //
 // A DESKLET'S PIXELS ARE ARGB, straight alpha, 255 opaque: alpha 0 shows
 // the scene beneath as it is, anything else is laid over it -- over it
@@ -1761,6 +1768,17 @@ struct win_popup_pos {
 // the tint, the compositor owns the effect).
 #define WIN_REQ_DESKLET 63
 #define WIN_DESKLET_BLUR 0x1u
+// Take effect with the window's NEXT FRAME (wl_surface.commit): the card has
+// moved inside the window, and a place taken before the pixels that match it
+// would show the card beside itself for a frame. The client must present one.
+#define WIN_DESKLET_WITH_FRAME 0x2u
+// Guide lines shown where the card now lines up with another, until it is
+// placed without this: for the client's own resize. The compositor shows them
+// for the drag it runs unasked.
+#define WIN_DESKLET_GUIDES 0x4u
+struct win_desklet_card {
+    int32_t x, y, w, h;
+};
 // The compositor to the desklet host, window 0: add a desklet of the type
 // whose id hashes to `mods` (FNV-1a, 32 bits: base/udesklet_file.h's
 // udesklet_type_hash()), its corner at screen (a, b) -- the desktop's

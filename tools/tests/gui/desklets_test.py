@@ -291,11 +291,10 @@ def run(dbg, qmp, res, tmp):
     # room -- its window grows for it a moment after it first shows.
     d = wait_for(lambda: next((x for x in desklets(dbg) if x["win"] == d["win"] and x["w"] > base_w), None), 5.0) or d
     res.check("adding enters edit mode: its strip is up", d["w"] == base_w + STRIP, f"desklet={d}")
-    left = d["x"] + MARGIN + STRIP == AT[0]
-    card = lambda x: (x["x"] + MARGIN + (STRIP if left else 0), x["y"] + MARGIN)   # noqa: E731
+    card = lambda x: tuple(x["card"][:2])   # noqa: E731
     cx0, cy0 = card(d)
     res.check("its card's corner is where the desktop was right-clicked",
-              abs(cx0 - AT[0]) <= 2 and abs(cy0 - AT[1]) <= 2, f"desklet={d} left={left}")
+              abs(cx0 - AT[0]) <= 2 and abs(cy0 - AT[1]) <= 2, f"desklet={d}")
     dbg.warp_cursor(qmp, *dbg_park(dbg))   # the pointer out of the crop
     drawn = crop(qmp, tmp, "drawn", crop_box)
     share = changed_share(empty, drawn)
@@ -311,9 +310,10 @@ def run(dbg, qmp, res, tmp):
 
     def strip_btn(x, b):
         """Centre of strip button b (move, resize, settings, remove, done)."""
-        cx, cy = card(x)
+        # THE WINDOW IS THE CARD AND THE STRIP with a margin round both.
+        left = x["card"][0] - x["x"] > MARGIN
         bx = x["x"] + MARGIN if left else x["x"] + x["w"] - MARGIN - BTN
-        return bx + BTN // 2, cy + b * (BTN + GAP) + BTN // 2
+        return bx + BTN // 2, x["y"] + MARGIN + b * (BTN + GAP) + BTN // 2
 
     # THE DRAG, in edit mode: by the card, which a clock takes no press in.
     x0, y0 = cx0 + 30, cy0 + 30
@@ -326,6 +326,9 @@ def run(dbg, qmp, res, tmp):
     res.check("in edit mode a drag of the card moves it by the drag",
               bool(moved) and abs(moved["x"] - d["x"] - 80) <= 3 and abs(moved["y"] - d["y"] - 60) <= 3,
               f"before={d} after={moved}")
+    if not moved:
+        return
+    moved = edges(dbg, qmp, res, tmp, me, strip_btn)
     if not moved:
         return
 
@@ -401,7 +404,6 @@ def run(dbg, qmp, res, tmp):
     res.check("Edit widgets brings the strip back", bool(editing), f"desklets={desklets(dbg)}")
     if not editing:
         return
-    left = editing["x"] + STRIP == still["x"]   # the side with room, chosen again
     sized = faces(dbg, qmp, res, tmp, me, card, strip_btn, sc)
     if sized:
         minute(dbg, qmp, res, me, strip_btn)
@@ -410,6 +412,56 @@ def run(dbg, qmp, res, tmp):
     res.check("the strip's remove button takes it off the desktop", gone, f"desklets={desklets(dbg)}")
     if gone and not before:
         lifetime(dbg, qmp, res)
+
+
+def edges(dbg, qmp, res, tmp, me, strip_btn):
+    """The card dragged by the strip's Move button against each edge of the
+    screen and into a corner, then back. The desklet as it is left, or None."""
+    s = dbg.state()["screen"]
+    sw, sh, home = s["w"], s["h"], me()["card"]
+
+    def done_px(name):
+        """Done's face, where the strip is in the window, off its icon."""
+        x, y = strip_btn(me(), 4)
+        x -= BTN // 2 - 4
+        return crop(qmp, tmp, name, (x, y, x + 1, y + 1)).getpixel((0, 0))
+
+    accent = done_px("accent")
+    spots = (("right", (sw - 1, 300), lambda c: c[0] + c[2] == sw),
+             ("left", (0, 300), lambda c: c[0] == 0),
+             ("bottom", (500, sh - 1), lambda c: c[1] + c[3] == sh),
+             ("top", (500, 0), lambda c: c[1] == 0),
+             ("bottom right corner", (sw - 1, sh - 1), lambda c: (c[0] + c[2], c[1] + c[3]) == (sw, sh)))
+    for name, (tx, ty), there in spots:
+        c0, (bx, by) = me()["card"], strip_btn(me(), 0)
+        dbg.warp_cursor(qmp, bx, by)
+        qmp.mouse_down()
+        wait_for(lambda: dbg.state().get("dragging", -1) >= 0, 5.0)
+        hx, hy = (bx + tx) // 2, (by + ty) // 2
+        dbg.warp_cursor(qmp, hx, hy)
+        at = wait_for(lambda: (lambda c: abs(c[0] - c0[0] - hx + bx) <= 1 and c)(me()["card"]), 5.0)
+        hidden = done_px("held")
+        res.check(f"dragged to the {name}, the card keeps its place under the pointer, its strip hidden",
+                  bool(at) and hidden != accent, f"from {c0} by {(hx - bx, hy - by)}: {me()['card']}, Done {hidden} was {accent}")
+        dbg.warp_cursor(qmp, tx, ty)
+        res.check(f"...and reaches the {name}", bool(wait_for(lambda: there(me()["card"]), 5.0)), f"{me()} on {sw}x{sh}")
+        end = me()["card"]
+        qmp.mouse_up()
+        seen = [me()["card"] for _ in range(12)]   # the strip coming back meanwhile
+        back = wait_for(lambda: done_px("back") == accent, 5.0)
+        res.check("...let go, it stays there and its strip comes back", bool(back) and all(c == end for c in seen),
+                  f"reached {end}, then {seen}, Done {done_px('back')}")
+        pts = [strip_btn(me(), b) for b in range(5)]
+        regions = [(lambda q: (q.get("region"), q.get("overlay")))(dbg.probe(*p)) for p in pts]
+        res.check("...with every button on the screen, clear of the taskbar",
+                  all(BTN // 2 <= x <= sw - BTN // 2 and BTN // 2 <= y for x, y in pts) and
+                  all(r == ("content", "none") for r in regions), f"{pts} over {regions}")
+    c = me()["card"]
+    dbg.warp_cursor(qmp, c[0] + 40, c[1] + 30)
+    qmp.drag(c[0] + 40, c[1] + 30, home[0] + 40, home[1] + 30)
+    ok = wait_for(lambda: all(abs(a - b) <= 3 for a, b in zip(me()["card"], home)) and me(), 5.0)
+    res.check("dragged back by its card", bool(ok), f"from {c} to {home}: {me()}")
+    return ok or None
 
 
 def frames_in(dbg, me, ticks):
@@ -523,7 +575,9 @@ def is_white(p):
 
 
 def is_red(p):
-    return p[0] > 170 and p[1] < 110 and p[2] < 110
+    # BY HUE, NOT BY SHADE: a hand dead level or upright lies across two rows
+    # of pixels, half red each, and reads pink on the dial and dark on a tick.
+    return p[0] - max(p[1], p[2]) > 50
 
 
 def share(im, pred):
@@ -558,15 +612,20 @@ def on_time(dbg, qmp, res, tmp, box):
     for i in range(8):
         # A SECOND NOT LOOKED AT YET: eight looks inside one prove nothing.
         wait_for(lambda: guest_time(dbg)[6:8] != last, 5.0)
-        before = int(guest_time(dbg)[6:8])
+        # SOME TIME IN THAT SECOND: the first look falls as it turns, its frame
+        # not yet out. A frame left for the next tick never shows in its own.
         path = f"{tmp}/second{i}.png"
-        qmp.screenshot(path, stable=False, settle=0)
-        after = int(guest_time(dbg)[6:8])
-        shown = hand_second(Image.open(path).convert("RGB").crop((x, y, x + side, y + side)))
+        before = int(guest_time(dbg)[6:8])
+        while True:
+            qmp.screenshot(path, stable=False, settle=0)
+            after = int(guest_time(dbg)[6:8])
+            shown = hand_second(Image.open(path).convert("RGB").crop((x, y, x + side, y + side)))
+            if shown == before or after != before:
+                break
         seen.append((before, shown, after))
         last = f"{after:02d}"
-    # ONE MAY FALL on the turn itself, the frame not yet out.
-    good = sum(1 for b, s, a in seen if (s - b) % 60 <= (a - b) % 60)
+    # ONE MAY BE MISSED: a second all but over when it was first looked at.
+    good = sum(1 for b, s, a in seen if s == b)
     res.check("the second hand shows the second it is", good >= 7 and len({b for b, _, _ in seen}) >= 7,
               f"(before, shown, after) {seen}")
 

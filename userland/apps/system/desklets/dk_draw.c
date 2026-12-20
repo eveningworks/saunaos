@@ -22,19 +22,21 @@ static const char *const BTN_ICON[DK_BTN_COUNT] = { "tb-drag", "tb-resize", "tb-
                                                      "tb-check" };
 
 void dk_card_rect(const struct dk *k, int *x, int *y, int *w, int *h) {
-    *x = dk_margin() + (k->strip && k->strip_left ? dk_strip_w() : 0);
-    *y = dk_margin();
+    *x = k->card_x;
+    *y = k->card_y;
     *w = k->cw;
     *h = k->ch;
 }
 
+int dk_strip_shown(const struct dk *k) {
+    return k->strip && k->drag != DK_DRAG_MOVE && k->drag != DK_DRAG_RESIZE;
+}
+
 int dk_btn_rect(const struct dk *k, int b, int *x, int *y, int *w, int *h) {
-    if (!k->strip || b < 0 || b >= DK_BTN_COUNT) return 0;
-    int cx, cy, cw, ch;
-    dk_card_rect(k, &cx, &cy, &cw, &ch);
+    if (!dk_strip_shown(k) || b < 0 || b >= DK_BTN_COUNT) return 0;
     int s = dk_btn(), gap = ugfx_px(6);
-    *x = k->strip_left ? dk_margin() : cx + cw + (dk_strip_w() - s);
-    *y = cy + b * (s + gap);
+    *x = k->strip_x;
+    *y = k->strip_y + b * (s + gap);
     *w = *h = s;
     return 1;
 }

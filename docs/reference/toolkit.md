@@ -136,6 +136,7 @@
 | `usetting_text.h` | The human-facing text for a setting: its description, and a display name per choice. |
 | `usetting_tree.h` | THE WHOLE DOTTED TREE: every setting in the merged registry and every scalar kernel fact, by qualified name, in one sorted list -- what `config get <branch>` walks and the Configuration Editor shows. |
 | `ushortcuts.h` | The desktop's global keyboard shortcuts. |
+| `usnap.h` | A CARD DRAGGED ON THE DESKTOP: where it goes for where the pointer is. |
 | `ustageline.h` | A long job's STAGE LINE on a terminal, redrawn in place over the last one -- "fsck: stage 2 of 3, compare the allocation maps: 18 of 28 groups (64%)", e2fsck -C's shape -- from the kernel's progres... |
 | `ustale.h` | WHICH RUNNING PROGRAMS RUN A FILE THAT HAS SINCE BEEN REPLACED -- an update renamed a new copy over it while it ran, so it is still the old version until it restarts. |
 | `utags.h` | utags -- what a sound file says about itself: title, artist, album, and an embedded picture. |

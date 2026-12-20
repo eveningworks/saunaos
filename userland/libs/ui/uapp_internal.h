@@ -301,6 +301,7 @@ struct uapp_window {
 UAPP_HIDDEN extern struct uapp g_app;
 UAPP_HIDDEN extern struct uchan_client g_wmchan;
 UAPP_HIDDEN int  wmchan(void);
+#define WMCHAN_SEND_WAIT_MS 500
 UAPP_HIDDEN int  comp_pid(void);
 UAPP_HIDDEN int  wmchan_send(uint32_t type, uint32_t window, int aa, int bb, int cc, const char *text);
 // A title or tab label of any length up to WIN_TEXT_MAX: one message when

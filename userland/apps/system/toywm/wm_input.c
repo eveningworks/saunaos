@@ -292,7 +292,7 @@ void wm_begin_resize(int ri, int edges, int mx, int my) {
 // share of its width -- as on Windows and KWin; a press that does not
 // move only raises it.
 static int drag_unsnap;
-static int drag_press_x, drag_press_y;
+int drag_press_x, drag_press_y;
 #define UNSNAP_SLOP 4
 
 // A move of window i begins, the pointer at mx,my: a press on its title
@@ -1365,17 +1365,13 @@ void wm_update_drag_resize(int mx, int my, uint8_t buttons) {
             // there could not be grabbed again.
             struct urect wa;
             wm_workarea(&wa);
-            if (nx < min_x) nx = min_x;
-            if (nx > max_x) nx = max_x;
-            if (ny < wa.y) ny = wa.y;
-            if (ny > max_y) ny = max_y;
-            // A DESKLET STAYS WHOLLY ON THE SCREEN: it has no title bar to
-            // fetch it back by, and the desktop is all it is drawn on.
             if (w->desklet) {
-                if (nx > screen_w - w->w) nx = screen_w - w->w;
-                if (ny > screen_h - w->h) ny = screen_h - w->h;
-                if (nx < 0) nx = 0;
-                if (ny < 0) ny = 0;
+                wm_desklet_drag(w, mx, my, &nx, &ny);   // no title bar to fetch it back by: all on the screen
+            } else {
+                if (nx < min_x) nx = min_x;
+                if (nx > max_x) nx = max_x;
+                if (ny < wa.y) ny = wa.y;
+                if (ny > max_y) ny = max_y;
             }
 
             // CLAMPED FIRST, whichever is shown. An outline that

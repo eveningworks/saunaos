@@ -561,6 +561,8 @@ TESTS = [
     # lib/rubberband: the desktop's and the File Manager's drag selection.
     # A KTEST until the module left the kernel, its bodies unchanged.
     ("rubberband_test", 0, None, None),
+    # lib/usnap: where a desklet dragged on the desktop goes.
+    ("usnap_test", 0, None, None),
     # lib/uargbatch: a long argument list split across spawns, each with the
     # environment within SPAWN_ARGS_MAX -- the desktop's Delete over a large
     # selection.

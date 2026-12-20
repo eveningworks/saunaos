@@ -551,11 +551,17 @@ class RemoteScreen(QMPSession):
         self._no("hmp()", "there is no QEMU monitor in front of a real machine")
 
     def mouse_down(self, button="left"):
-        self._no("mouse_down()", "the compositor's injection queue has no press "
-                                 "without its release -- use drag()")
+        """Held at the real pointer, which goto() moves (`gui hold`)."""
+        if button != "left":
+            self._no(f"mouse_down({button!r})", "`gui hold` holds the left button alone")
+        if "held" not in (self._console.send("gui hold 1") or ""):
+            self._no("mouse_down()", "this machine's compositor has no `gui hold` -- "
+                                     "update it to a build that has one")
+        self._console.settle()
 
     def mouse_up(self, button="left"):
-        self._no("mouse_up()", "see mouse_down()")
+        self._console.send("gui hold 0")
+        self._console.settle()
 
     def key_down(self, qcode):
         self._no("key_down()", "a HELD key cannot be expressed through `guictl key`; "

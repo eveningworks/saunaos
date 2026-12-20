@@ -378,6 +378,17 @@ int run_warp(struct dbg_out *o, char *p) {
     return 1;
 }
 
+int run_hold(struct dbg_out *o, char *p) {
+    int on;
+    if (!parse_int(next_tok(&p), &on)) {
+        dbg_out_write(o, "usage: gui hold 1|0\r\n");
+        return 1;
+    }
+    cmd_hold(on);
+    dbg_out_write(o, on ? "gui: left button held\r\n" : "gui: left button let go\r\n");
+    return 1;
+}
+
 int run_rclick(struct dbg_out *o, char *p) {
     int x, y;
     if (!parse_int(next_tok(&p), &x) || !parse_int(next_tok(&p), &y)) {

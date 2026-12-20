@@ -37,11 +37,15 @@ struct dk {
     unsigned tick_ms;
     uint64_t tick_due;                    // ms, monotonic; 0 = none
     int owed;                             // a redraw asked for while out of sight
-    // The strip: shown while the pointer is over the desklet, on the side
-    // with room (`strip_left`), its window grown to hold it.
-    int strip, strip_left, hover_btn, pressed_btn;
-    int drag, drag_px, drag_py;           // the press, in SCREEN pixels
-    int drag_x0, drag_y0, drag_w0, drag_h0;
+    // The strip: in edit mode, beside the card where there is room, its
+    // window grown to hold it. HIDDEN FOR A DRAG by not being drawn
+    // (dk_strip_shown()): the window keeps its shape, so nothing under the
+    // pointer moves, and dk_place() lays it out again when the drag ends.
+    int strip, hover_btn, pressed_btn;
+    int card_x, card_y, strip_x, strip_y; // the card's and the strip's corners in the window
+    int drag, drag_px, drag_py;           // DK_DRAG_*; the press, in SCREEN pixels
+    int drag_w0, drag_h0;
+    int guides;                           // a resize that snaps: its guide lines shown
     int win_x, win_y, win_w, win_h;       // the window as last asked for
     int cursor;                           // the WIN_CURSOR_* last asked for
     int hover_in;                         // the plugin was last told the pointer is on it
@@ -88,6 +92,7 @@ void dk_draw(struct dk *k, struct ugfx_surface *s);
 void dk_draw_free(struct dk *k);
 // The card's rect and a strip button's, in WINDOW coordinates.
 void dk_card_rect(const struct dk *k, int *x, int *y, int *w, int *h);
+int dk_strip_shown(const struct dk *k);
 int dk_btn_rect(const struct dk *k, int b, int *x, int *y, int *w, int *h);
 
 // --- dk_input.c -----------------------------------------------------------
@@ -102,7 +107,7 @@ void dk_on_wheel(struct uapp_window *w, int notches);
 void dk_on_focus(struct uapp_window *w, int focused);
 void dk_on_placed(struct uapp_window *w, int x, int y);
 void dk_on_command(struct uapp *a, int code);
-void dk_show_strip(struct dk *k, int on);   // on the side with room
+void dk_show_strip(struct dk *k, int on);
 
 // --- dk_settings.c --------------------------------------------------------
 void dk_settings_open(struct dk *k);

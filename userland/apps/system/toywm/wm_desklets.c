@@ -5,9 +5,11 @@
 #include "wm_shadow.h"   // wm_damage_window_rect()
 #include "wm_spawn.h"    // the host starts off the frame
 #include "wm_log.h"
+#include "wm_rawin.h"    // is Alt held
 #include "wm_watch.h"          // the filesystem's change counter
 #include "base/udesklet_file.h"
 #include "base/ugrow.h"
+#include "base/usnap.h"
 #include "base/uworker.h"
 #include "rt/sys.h"
 #include "kapi.h"
@@ -18,6 +20,7 @@ static int g_pid;               // the host we spawned, or 0
 static int g_edit;              // edit mode (wm_desklets.h)
 static int g_edit_told;         // the running host has heard g_edit
 static void tell_edit(void);
+static void lines_sweep(void);
 static int g_verified;          // g_pid's spawn path checked: 1 ours, -1 not
 static int g_starting;
 static int g_failures;          // quick deaths in a row
@@ -160,6 +163,7 @@ void wm_desklets_idle(int from, int adds) {
 void wm_desklets_poll(void) {
     // NOT IN THE GREETER: the sign-in screen has no desktop to put them on.
     if (wm_greeter) return;
+    lines_sweep();
     poll_types();
     tell_host();
     if (g_pid || g_starting || g_failures >= FAILURES_MAX) return;
@@ -223,22 +227,133 @@ void wm_desklets_set_edit(int on) {
     tell_edit();
 }
 
-// Its whole rect kept on the screen; one bigger than the screen keeps its corner.
-static void clamp_onscreen(struct window *w) {
-    if (w->x > screen_w - w->w) w->x = screen_w - w->w;
-    if (w->y > screen_h - w->h) w->y = screen_h - w->h;
-    if (w->x < 0) w->x = 0;
-    if (w->y < 0) w->y = 0;
+// ITS CARD is kept on the screen, its shadow and edit mode's buttons hanging
+// off if they must; a card bigger than the screen keeps its corner. Never
+// under a bar on the TOP edge, as a window's title bar never is.
+static void keep(const struct window *w, int *x, int *y) {
+    struct urect wa;
+    wm_workarea(&wa);
+    int cx = *x + w->card_x, cy = *y + w->card_y;
+    if (cx > screen_w - w->card_w) cx = screen_w - w->card_w;
+    if (cy > screen_h - w->card_h) cy = screen_h - w->card_h;
+    if (cx < 0) cx = 0;
+    if (cy < wa.y) cy = wa.y;
+    *x = cx - w->card_x;
+    *y = cy - w->card_y;
 }
 
-void wm_desklet_request(int idx, int x, int y, unsigned flags) {
+// --- snapping and its guide lines (base/usnap.h) ------------------------------
+
+static struct urect g_line[USNAP_LINES];
+static int g_nline;
+static struct wm_ref g_line_win;   // the desklet they are for
+static struct urect *g_card;       // every other card, for the question being asked
+static int g_cardcap;
+
+static struct usnap others(const struct window *w) {
+    struct usnap s = { 0, 0, { 0, 0, 0, 0 }, ugfx_px(16), ugfx_px(8) };
+    wm_workarea(&s.area);
+    for (int i = 0; i < window_count; i++) {
+        const struct window *o = windows[i];
+        if (!o->desklet || o == w || !UGROW(g_card, g_cardcap, s.n + 1)) continue;
+        g_card[s.n++] = (struct urect){ o->x + o->card_x, o->y + o->card_y, o->card_w, o->card_h };
+    }
+    s.other = g_card;
+    return s;
+}
+
+static void lines_damage(void) {
+    for (int i = 0; i < g_nline; i++) wm_damage_rect(g_line[i].x, g_line[i].y, g_line[i].w, g_line[i].h);
+    if (g_nline) WM_REDRAW();
+}
+
+static void lines_show(const struct window *w, const struct urect *l, int n) {
+    if (n == g_nline && (!n || !memcmp(l, g_line, (size_t)n * sizeof *l))) return;
+    lines_damage();   // where they were
+    if (n) memcpy(g_line, l, (size_t)n * sizeof *l);
+    g_nline = n;
+    g_line_win = wm_ref_of(w);
+    lines_damage();   // and are
+}
+
+// Their desklet went mid-drag: so do they.
+static void lines_sweep(void) {
+    if (g_nline && !wm_ref_get(g_line_win)) lines_show(0, 0, 0);
+}
+
+// Those of w's card at (cx, cy).
+static void lines_for(const struct window *w, int cx, int cy, int sized) {
+    struct usnap s = others(w);
+    struct urect r = { cx, cy, w->card_w, w->card_h }, l[USNAP_LINES];
+    lines_show(w, l, usnap_lines(&s, &r, ugfx_px(1), ugfx_px(10), sized, l));
+}
+
+void wm_desklets_draw_lines(void) {
+    for (int i = 0; i < g_nline; i++)
+        ugfx_fill_rect(wm_surface(), g_line[i].x, g_line[i].y, g_line[i].w, g_line[i].h, UTHEME_ACCENT);
+}
+
+void wm_desklet_drag(const struct window *w, int mx, int my, int *x, int *y) {
+    *x = usnap_reach(mx, drag_press_x, drag_off_x - w->card_x, w->card_w, 0, screen_w) - w->card_x;
+    *y = usnap_reach(my, drag_press_y, drag_off_y - w->card_y, w->card_h, 0, screen_h) - w->card_y;
+    // A PRESS THAT HARDLY MOVED is a click, and pulls nothing into line.
+    int slop = ugfx_px(4), dx = mx - drag_press_x, dy = my - drag_press_y;
+    int snap = !(wm_rawin_mods_now() & KEY_MOD_ALT) && dx * dx + dy * dy >= slop * slop;
+    if (snap) {
+        struct usnap s = others(w);
+        struct urect r = { *x + w->card_x, *y + w->card_y, w->card_w, w->card_h };
+        usnap_move(&s, &r);
+        *x = r.x - w->card_x;
+        *y = r.y - w->card_y;
+    }
+    keep(w, x, y);
+    if (snap) lines_for(w, *x + w->card_x, *y + w->card_y, 0);
+    else lines_show(w, 0, 0);
+}
+
+// The owed place taken: the card at (owed_x, owed_y), unless a drag has it,
+// which keeps it under the pointer whatever the host says.
+static void take_place(int idx) {
+    struct window *w = windows[idx];
+    int ox = w->x, oy = w->y, dragged = wm_ref_is(dragging, w);
+    int x = dragged ? w->x + w->card_x : w->owed_x, y = dragged ? w->y + w->card_y : w->owed_y;
+    w->card_owed = 0;
+    w->card_x = w->owed_cx;
+    w->card_y = w->owed_cy;
+    w->card_w = w->owed_cw;
+    w->card_h = w->owed_ch;
+    w->x = x - w->card_x;
+    w->y = y - w->card_y;
+    if (dragged) {
+        drag_off_x += ox - w->x;
+        drag_off_y += oy - w->y;
+    } else {
+        int wx = w->x, wy = w->y;
+        keep(w, &w->x, &w->y);
+        // MOVED ONTO THE SCREEN: its host is told, or it saves where it is not.
+        if (w->x != wx || w->y != wy) wm_desklet_moved(idx);
+    }
+    if (!dragged) {
+        if (w->owed_lines) lines_for(w, w->x + w->card_x, w->y + w->card_y, 1);
+        else if (wm_ref_is(g_line_win, w)) lines_show(w, 0, 0);
+    }
+    wm_damage_window_rect(ox, oy, w->w, w->h);
+    wm_damage_window_rect(w->x, w->y, w->w, w->h);
+    WM_REDRAW();
+}
+
+void wm_desklet_presented(int idx) {
+    if (windows[idx]->card_owed) take_place(idx);
+}
+
+void wm_desklet_request(int idx, int x, int y, unsigned flags, const struct win_desklet_card *card) {
     struct window *w = windows[idx];
     // A toplevel, or the unowned dialog a client with no main window opens
     // (the host is one: ui/uapp.h's UAPP_NO_TOPLEVEL).
     if (w->popup || (w->dialog && w->dialog_owner != WIN_DIALOG_NO_OWNER)) return;
-    int ox = w->x, oy = w->y, ow = w->w, oh = w->h;
     int first = !w->desklet;
     if (first) {
+        wm_damage_window_rect(w->x, w->y, w->w, w->h);
         // OUT OF EVERYTHING A WINDOW IS: no frame, shadow or state, and
         // the bottom of the activation order, so the window that had the
         // focus keeps it. A create kept from the focus lit an attention
@@ -261,26 +376,22 @@ void wm_desklet_request(int idx, int x, int y, unsigned flags) {
         wm_logf("wm: pid %d's window %u is a desklet\n", w->client_pid, w->client_win);
     }
     w->desklet_blur = (flags & WIN_DESKLET_BLUR) ? 1 : 0;
-    w->x = x;
-    w->y = y;
-    clamp_onscreen(w);
-    // MOVED ONTO THE SCREEN: its host is told, or it saves where it is not.
-    if (w->x != x || w->y != y) wm_desklet_moved(first ? 0 : idx);   // renumbered above
-    wm_damage_window_rect(ox, oy, ow, oh);
-    wm_damage_window_rect(w->x, w->y, w->w, w->h);
+    w->owed_x = x;
+    w->owed_y = y;
+    w->owed_cx = card->x;
+    w->owed_cy = card->y;
+    w->owed_cw = card->w > 0 ? card->w : w->w;
+    w->owed_ch = card->h > 0 ? card->h : w->h;
+    // ONE ALREADY OWED is replaced, and still waits for its frame.
+    w->card_owed |= (flags & WIN_DESKLET_WITH_FRAME) != 0;
+    w->owed_lines = (flags & WIN_DESKLET_GUIDES) != 0;
+    if (first || !w->card_owed) take_place(first ? 0 : idx);   // renumbered above
     if (first) wm_focus_sync();
-    WM_REDRAW();
 }
 
 void wm_desklet_moved(int idx) {
-    const struct window *w = windows[idx];
-    struct win_event ev;
-    k_memset(&ev, 0, sizeof ev);
-    ev.type = WIN_EV_DIALOG_PLACED;
-    ev.window = w->client_win;
-    ev.a = w->x;
-    ev.b = w->y;
-    wm_client_push_event(w->client_pid, &ev);
+    if (wm_ref_is(g_line_win, windows[idx])) lines_show(windows[idx], 0, 0);   // the drag is over
+    wm_client_send_desklet_placed(windows[idx]);
 }
 
 void wm_desklets_add(uint32_t type_hash, int x, int y) {
@@ -317,13 +428,14 @@ void wm_desklets_unfocus(void) {
     if (any) wm_focus_sync();
 }
 
-void wm_desklets_screen_changed(void) {
+void wm_desklets_layout_changed(void) {
     for (int i = 0; i < window_count; i++) {
         struct window *w = windows[i];
-        if (!w->desklet) continue;
+        if (!w->desklet || wm_ref_is(dragging, w)) continue;   // a drag's own end tells its host
         int ox = w->x, oy = w->y;
-        clamp_onscreen(w);
-        if (w->x != ox || w->y != oy) wm_desklet_moved(i);
+        keep(w, &w->x, &w->y);
+        // IN EDIT MODE TOLD EITHER WAY: the side its strip is on may have gone.
+        if (g_edit || w->x != ox || w->y != oy) wm_desklet_moved(i);
     }
 }
 
@@ -334,12 +446,17 @@ int wm_desklets_describe(char *out, int cap) {
         const struct window *w = windows[i];
         if (!w->desklet) continue;
         n += snprintf(out + n, (size_t)(cap - n),
-                      "%s{\"win\":%u,\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,\"blur\":%d,\"focus\":%d,"
+                      "%s{\"win\":%u,\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,\"card\":[%d,%d,%d,%d],\"blur\":%d,\"focus\":%d,"
                       "\"suspended\":%d,\"present\":%u}",
-                      first ? "" : ",", w->client_win, w->x, w->y, w->w, w->h, w->desklet_blur,
+                      first ? "" : ",", w->client_win, w->x, w->y, w->w, w->h, w->x + w->card_x,
+                      w->y + w->card_y, w->card_w, w->card_h, w->desklet_blur,
                       w->desklet_focus, w->ev_suspended, w->client_seq[w->client_front]);
         first = 0;
     }
+    if (n < cap) n += snprintf(out + n, (size_t)(cap - n), "],\"guides\":[");
+    for (int i = 0; i < g_nline && n < cap; i++)
+        n += snprintf(out + n, (size_t)(cap - n), "%s[%d,%d,%d,%d]", i ? "," : "", g_line[i].x, g_line[i].y,
+                      g_line[i].w, g_line[i].h);
     if (n < cap) n += snprintf(out + n, (size_t)(cap - n), "]}");
     return n < cap ? n : cap - 1;
 }

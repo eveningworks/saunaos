@@ -29,6 +29,7 @@
 #include "rt/sys.h"   // sys_monotonic_ns(), for the frame timer below
 #include "wm_taskbar.h"
 #include "wm_peek.h"
+#include "wm_desklets.h"   // the guide lines
 #include "wm_snap.h"
 #include "wm_shadow.h"
 #include "wm_glass.h"
@@ -2283,6 +2284,7 @@ int wm_desklet_covered(int i) {
     const struct window *w = windows[i];
     struct uregion vis;
     uregion_init_rect(&vis, w->x, w->y, w->w, w->h);
+    uregion_intersect_rect(&vis, 0, 0, screen_w, screen_h);   // its shadow may hang off
     subtract_occluders(&vis, i, wm_focus_index(), g_cover >= 0);
     return uregion_is_empty(&vis);
 }
@@ -2507,7 +2509,10 @@ static void render_scene(int mx, int my, int has_damage) {
 
     // The snap target a drag or Snap layouts points at: over the windows,
     // under the taskbar and every overlay (wm_snap.h).
-    if (!under_page) wm_snap_preview_draw();
+    if (!under_page) {
+        wm_snap_preview_draw();
+        wm_desklets_draw_lines();
+    }
 
     int st = wm_stage(WMS_TASKBAR);
     g_taskbar_drawn = !covered && !under_page;

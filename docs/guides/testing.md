@@ -798,6 +798,8 @@ gui key <c|0xNN> [up] [shift|ctrl|alt|altgr|super]   one character or a code: a 
                          a control code only Ctrl makes (0x13) gets Ctrl added, as a keyboard
                          sends it -- an accel= matches modifiers exactly
 gui move X Y             a hover point for ONE frame; `gui warp X Y` PARKS the real pointer
+gui hold 1|0             the left button down at the real pointer, so a drag can be looked at
+                         half way (`gui warp` moves it); let go by itself after 30 s
 gui wheel N              wheel notches, + up / - down
 gui input STEP; STEP...  a sequence the WM times in guest time, answered as a ticket
 gui sync [TITLE]         the clients the input reached answer once it is presented
@@ -807,7 +809,7 @@ gui tooltip | peek | login | osk [key CAP] | emoji | icons   the desktop's other
 gui calendar | volume | brightness | network | drives        the tray's other flyouts
 gui latency [reset] | frames [reset] | pacing [on|vblank|refresh|off] | present [full|hold on|off]
 gui idle [start|stop|screenoff] | background   the idle clock and saver; the live-wallpaper client
-gui desklets             the desklet host's pid and each desklet's rect, blur, focus, whether it is out of sight and its last frame's number, as JSON
+gui desklets             the desklet host's pid and each desklet's rect, its card's, blur, focus, whether it is out of sight and its last frame's number, and the guide lines shown, as JSON
 gui watch X Y W H | ID | off ID|all   a rect of the COMPOSED frame, hashed after every
                          frame that drew into it, a change recorded with its frame
                          and time -- `DebugConsole.pictures()`, for a test about motion

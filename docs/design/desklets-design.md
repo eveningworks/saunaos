@@ -75,14 +75,15 @@ below every window, and raising one only reorders desklets.
 
 ## The protocol
 
-- **`WIN_REQ_DESKLET`**: `window`, one of the caller's toplevels; a, b:
-  its screen position; c: `WIN_DESKLET_BLUR`. Makes the window a
+- **`WIN_REQ_DESKLET`**: `window`, one of the caller's toplevels; `card`:
+  where its card is in the window; a, b: where that card goes on the
+  screen; c: `WIN_DESKLET_*`. Makes the window a
   desklet (before its first frame, or the taskbar button flashes) and,
   sent again, moves it or changes the blur. **Granted only to the
   process this compositor spawned from `/bin/wm/system/desklets`**
   (`wm_pid_exec_is()`, as `/bin/remoted` is checked); from anyone else
-  it is ignored and logged. No reply; the compositor clamps the
-  position to the screen.
+  it is ignored and logged. No reply; the compositor keeps the
+  CARD on the screen.
 - **A desklet's pixels are ARGB, straight alpha, 255 opaque.** A pixel
   with alpha 0 shows the scene as it is; any other pixel is laid over
   the scene -- over the scene BLURRED, when the desklet asked for blur.
@@ -281,6 +282,44 @@ removal's Undo notice:
 Task Manager lists it under Background processes as "Desktop widgets": its
 desktop entry says `Background=1` (`data/wm/applications/README.md`). A live
 wallpaper and a screensaver are background by their directories.
+
+**Every screen edge, and snapping (2026-12-20):**
+
+- **Positions are the CARD's, on both sides of the protocol.** The window is
+  bigger -- the shadow's margin, edit mode's strip -- and toywm used to keep
+  all of it on the screen, so a card stopped some 48 px short. It is told
+  where the card is in the window (xdg-shell's `set_window_geometry`) and
+  keeps that on the screen; the rest hangs off.
+- **The strip hides for a drag by not being drawn.** The window keeps its
+  shape, so nothing changes size or place under a held pointer. Let go, the
+  host lays it out again: right of the card, left where the right has no
+  room, raised where the taskbar is in the way. The card's place IN the
+  window changes then, so the new place waits for the frame it belongs to
+  (`WIN_DESKLET_WITH_FRAME`, `wl_surface.commit`'s rule), or the card would
+  be seen beside itself for one.
+- **A move always ends with `WIN_EV_DIALOG_PLACED`**, also when the request
+  came after the button was up: the host waits for it to show the strip. So
+  it is a STATE, owed and sent again when the inbox was full
+  (`WM_PEND_PLACED`). In edit mode it also comes when the taskbar moves or the
+  screen changes size, the card moved or not: the strip's side may have gone.
+- **Out of sight is asked of the part ON the screen**
+  (`wm_desklet_covered()`): no window can cover a shadow that hangs off it, and
+  a card flush with an edge would have gone on drawing under a maximized one.
+- **The Move button is beside the card**, so a pointer at the screen's edge
+  would leave the card short of it: over the last stretch the card catches
+  up (`usnap_reach()`).
+- **One rule snaps both** (`base/usnap.h`, pure arithmetic): toywm runs the
+  move with it and the host the resize. Within 8 px: the other cards' edges
+  and centres, like to like; 16 px inside the work area; a gap as wide as one
+  already between two others, or the same on both sides. A resize has no
+  centres, and another card's width or height too. Nearest first. Alt held, or
+  a press that has moved under 4 px, is free.
+- **toywm draws the guide lines**, for its own move and, asked with
+  `WIN_DESKLET_GUIDES`, for the host's resize: thin accent lines along what the
+  cards share, from the first to the last in line (the maintainer's pick of three
+  mockups, over lines across the whole desktop and marks in the gaps). A gap
+  and a margin share no edge, so they have none; a matched width or height
+  has a line along both cards.
 
 ## What it does not do
 

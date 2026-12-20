@@ -1,7 +1,7 @@
 // One desklet's pointer and keys -- see desklets_internal.h.
 //
 // THE STRIP comes with EDIT MODE (g_edit): on every desklet at once, its
-// window grown by the strip on the side with room, and gone with it --
+// window grown by the strip where there is room, and gone with it --
 // outside edit mode a desklet neither moves nor shows one, so nothing on
 // the desktop is moved by accident (KDE Plasma 6's shape). Its buttons arm
 // on press and act on release, except Move and Resize, which are drags. A MOVE IS THE COMPOSITOR'S
@@ -9,6 +9,8 @@
 // pointer coordinates move with it. It answers where it landed
 // (on_placed). A RESIZE is run here -- the card's corner does not move.
 #include "desklets_internal.h"
+#include "base/ugrow.h"
+#include "base/usnap.h"
 #include "ui/uapp.h"
 #include "ui/uui.h"
 #include "ui/uui_ctxmenu.h"
@@ -47,14 +49,18 @@ static int btn_at(const struct dk *k, int x, int y) {
 
 void dk_show_strip(struct dk *k, int on) {
     if (k->strip == on) return;
-    if (on) {
-        int sw, sh;
-        dk_screen(&sw, &sh);
-        k->strip_left = k->x + k->cw + dk_margin() + dk_strip_w() > sw;
-    }
     k->strip = on;
     k->hover_btn = -1;
     dk_place(k);
+}
+
+// A MOVE: the strip hidden from here until the compositor says where the
+// card landed (dk_on_placed()), which it always does.
+static void move_start(struct dk *k) {
+    k->drag = DK_DRAG_MOVE;
+    k->hover_btn = k->pressed_btn = -1;
+    uapp_window_move_start(k->win, 0);
+    dk_redraw(k);
 }
 
 // The card's inside, where the plugin's (0, 0) is.
@@ -65,21 +71,51 @@ static void content_origin(const struct dk *k, int *ox, int *oy) {
     *oy = y + dk_pad();
 }
 
+// The resize snapped, by the rule the compositor moves them with.
+static struct urect g_area;   // asked for as the resize starts
+
+static void snap_size(const struct dk *k, int *w, int *h) {
+    static struct urect *card;
+    static int cap;
+    struct usnap s = { 0, 0, g_area, ugfx_px(16), ugfx_px(8) };
+    for (int i = 0; i < g_ndk; i++) {
+        const struct dk *o = g_dk[i];
+        if (o == k || !o->win || !UGROW(card, cap, s.n + 1)) continue;
+        card[s.n++] = (struct urect){ o->x, o->y, o->cw, o->ch };
+    }
+    s.other = card;
+    struct urect r = { k->x, k->y, *w, *h };
+    usnap_size(&s, &r);
+    *w = r.w;
+    *h = r.h;
+}
+
 void dk_on_motion(struct uapp_window *w, int x, int y, unsigned buttons) {
     struct dk *k = dk_of(w);
     if (!k) return;
     if (k->drag == DK_DRAG_RESIZE && (buttons & 0x1)) {
         int sx = k->win_x + x, sy = k->win_y + y;   // the corner stays: these do not drift
         int nw = k->drag_w0 + (sx - k->drag_px), nh = k->drag_h0 + (sy - k->drag_py);
+        int was = k->guides;
+        // Alt: free. So is a press that has hardly moved, as a move's is
+        // (toywm's wm_desklet_drag()).
+        int slop = ugfx_px(4), dx = sx - k->drag_px, dy = sy - k->drag_py;
+        k->guides = !(uapp_keyboard_mods() & KEY_MOD_ALT) && dx * dx + dy * dy >= slop * slop;
+        if (k->guides) snap_size(k, &nw, &nh);
         int minw = ugfx_px(k->type->min_w), minh = ugfx_px(k->type->min_h);
         int scw, sch;
         dk_screen(&scw, &sch);
         // THE SCREEN FIRST, THEN THE FLOOR: a card at the edge keeps its MinSize.
+        // Nor wider than leaves its margin and strip on it: a window's
+        // buffer is never bigger than the screen.
         if (k->x + nw > scw) nw = scw - k->x;
         if (k->y + nh > sch) nh = sch - k->y;
+        if (nw > scw - 2 * dk_margin() - dk_strip_w()) nw = scw - 2 * dk_margin() - dk_strip_w();
+        if (nh > sch - 2 * dk_margin()) nh = sch - 2 * dk_margin();
         if (nw < minw) nw = minw;
         if (nh < minh) nh = minh;
         if (nw != k->cw || nh != k->ch) dk_set_size(k, nw, nh);
+        else if (was != k->guides) dk_place(k);
         return;
     }
     if (k->drag == DK_DRAG_PLUGIN) {
@@ -107,7 +143,6 @@ void dk_on_motion(struct uapp_window *w, int x, int y, unsigned buttons) {
         k->plugin->motion(&k->d, inside ? x - ox : -1, inside ? y - oy : -1, 0);
         k->hover_in = inside;
     }
-    if (!k->strip) return;
     int b = btn_at(k, x, y);
     if (b != k->hover_btn) { k->hover_btn = b; dk_redraw(k); }
 }
@@ -125,17 +160,18 @@ void dk_on_press(struct uapp_window *w, int x, int y, unsigned buttons) {
     if (!k) return;
     int b = btn_at(k, x, y);
     if (b == DK_BTN_MOVE) {
-        uapp_window_move_start(w, 0);
+        move_start(k);
         return;
     }
     if (b == DK_BTN_RESIZE) {
         k->drag = DK_DRAG_RESIZE;
+        uapp_work_area(0, &g_area.x, &g_area.y, &g_area.w, &g_area.h);
         k->drag_px = k->win_x + x;
         k->drag_py = k->win_y + y;
         k->drag_w0 = k->cw;
         k->drag_h0 = k->ch;
-        k->pressed_btn = b;
-        dk_redraw(k);
+        k->hover_btn = -1;
+        dk_redraw(k);   // the strip hidden
         return;
     }
     if (b >= 0) { k->pressed_btn = b; dk_redraw(k); return; }
@@ -151,16 +187,22 @@ void dk_on_press(struct uapp_window *w, int x, int y, unsigned buttons) {
     }
     // A DESKLET THAT TAKES NO PRESS IS DRAGGED BY ITS CARD in edit mode, as
     // by its handle; outside it, the press does nothing.
-    if (g_edit) uapp_window_move_start(w, 0);
+    if (g_edit) move_start(k);
 }
 
 void dk_on_release(struct uapp_window *w, int x, int y, unsigned buttons) {
     struct dk *k = dk_of(w);
     if (!k) return;
     int drag = k->drag, pressed = k->pressed_btn;
+    if (drag == DK_DRAG_MOVE) return;   // the compositor's now: dk_on_placed() ends it
     k->drag = DK_DRAG_NONE;
     k->pressed_btn = -1;
-    if (drag == DK_DRAG_RESIZE) { dk_save(); dk_redraw(k); return; }
+    if (drag == DK_DRAG_RESIZE) {
+        k->guides = 0;
+        dk_save();
+        dk_place(k);
+        return;
+    }
     if (drag == DK_DRAG_PLUGIN) {
         int ox, oy;
         content_origin(k, &ox, &oy);
@@ -271,11 +313,12 @@ void dk_on_focus(struct uapp_window *w, int focused) {
 void dk_on_placed(struct uapp_window *w, int x, int y) {
     struct dk *k = dk_of(w);
     if (!k) return;
-    int cx, cy, cw, ch;
-    dk_card_rect(k, &cx, &cy, &cw, &ch);
-    k->win_x = x;
-    k->win_y = y;
-    k->x = x + cx;
-    k->y = y + cy;
+    int dragged = k->drag == DK_DRAG_MOVE;
+    if (dragged) k->drag = DK_DRAG_NONE;
+    k->x = x;
+    k->y = y;
+    k->win_x = x - k->card_x;
+    k->win_y = y - k->card_y;
+    if (dragged || k->strip) dk_place(k);   // the strip back, where there is room
     dk_save();
 }

@@ -312,20 +312,55 @@ static void content_size(struct dk *k) {
     if (k->d.h < 1) k->d.h = 1;
 }
 
+// The window round the card: its margin, and the strip beside it -- on the
+// right, or on the left when the right has no room, or over a card as wide
+// as the screen; level with the card's top, or as far up as it must be for
+// every button to clear the taskbar.
+static void layout(struct dk *k, int *ww, int *wh) {
+    int m = dk_margin(), l = 0, t = 0, r = k->cw, b = k->ch, sx = 0, sy = 0;
+    if (k->strip) {
+        int ax, ay, aw, ah, btn = dk_btn(), gap = dk_strip_w() - btn;
+        uapp_work_area(1, &ax, &ay, &aw, &ah);
+        sx = k->cw + gap;
+        if (k->x + sx + btn > ax + aw) sx = -gap - btn;
+        if (k->x + sx < ax) sx = ax + aw - btn - k->x;
+        if (k->y + dk_strip_h() > ay + ah) sy = ay + ah - dk_strip_h() - k->y;
+        if (k->y + sy < ay) sy = ay - k->y;
+        if (sx < l) l = sx;
+        if (sy < t) t = sy;
+        if (sx + btn > r) r = sx + btn;
+        if (sy + dk_strip_h() > b) b = sy + dk_strip_h();
+    }
+    k->card_x = m - l;
+    k->card_y = m - t;
+    k->strip_x = k->card_x + sx;
+    k->strip_y = k->card_y + sy;
+    *ww = r - l + 2 * m;
+    *wh = b - t + 2 * m;
+}
+
 void dk_place(struct dk *k) {
-    int m = dk_margin(), s = k->strip ? dk_strip_w() : 0;
-    int wx = k->x - m - (k->strip && k->strip_left ? s : 0), wy = k->y - m;
-    // TALL ENOUGH FOR THE STRIP beside a short card.
-    int wh = (k->strip && dk_strip_h() > k->ch ? dk_strip_h() : k->ch) + 2 * m;
-    int ww = k->cw + 2 * m + s;
     if (!k->win) return;
-    int resized = ww != k->win_w || wh != k->win_h;
+    int ox = k->card_x, oy = k->card_y, ww, wh;
+    if (k->drag == DK_DRAG_MOVE || k->drag == DK_DRAG_RESIZE) {
+        // THE CARD STAYS WHERE IT IS IN THE WINDOW under a held pointer.
+        ww = k->card_x + k->cw + dk_margin();
+        wh = k->card_y + k->ch + dk_margin();
+    } else {
+        layout(k, &ww, &wh);
+    }
+    int resized = ww != k->win_w || wh != k->win_h, shifted = ox != k->card_x || oy != k->card_y;
     if (resized) uapp_window_resize(k->win, ww, wh);
-    uapp_window_desklet(k->win, wx, wy, dk_look(k) == UDESKLET_GLASS ? WIN_DESKLET_BLUR : 0);
-    k->win_x = wx; k->win_y = wy; k->win_w = ww; k->win_h = wh;
+    struct win_desklet_card card = { k->card_x, k->card_y, k->cw, k->ch };
+    uapp_window_desklet(k->win, k->x, k->y, &card,
+                        (dk_look(k) == UDESKLET_GLASS ? WIN_DESKLET_BLUR : 0) |
+                        (shifted || resized ? WIN_DESKLET_WITH_FRAME : 0) |
+                        (k->guides ? WIN_DESKLET_GUIDES : 0));
+    k->win_x = k->x - k->card_x; k->win_y = k->y - k->card_y; k->win_w = ww; k->win_h = wh;
     // A NEW SIZE IS DRAWN EVEN OUT OF SIGHT: the compositor takes the size from
-    // the frame, so one kept owed could never come into view.
-    if (resized) uapp_window_redraw(k->win);
+    // the frame, so one kept owed could never come into view. So is a shift,
+    // whose place waits for it.
+    if (resized || shifted) uapp_window_redraw(k->win);
     else dk_redraw(k);
 }
 
@@ -343,9 +378,7 @@ static void on_draw(struct uapp_window *w, struct uapp_draw *d) {
 }
 
 static int open_window(struct dk *k) {
-    int m = dk_margin();
-    k->win_w = k->cw + 2 * m;
-    k->win_h = k->ch + 2 * m;
+    layout(k, &k->win_w, &k->win_h);
     k->win = uapp_window_open(g_app, &(struct uapp_window_desc){
         .title = k->type->name,
         .w = k->win_w, .h = k->win_h,

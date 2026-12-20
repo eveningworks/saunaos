@@ -716,12 +716,20 @@ int uapp_window_resize(struct uapp_window *w, int width, int height);
 void uapp_window_move_start(struct uapp_window *w, unsigned edges);
 // Places it -- UAPP_WIN_PLACED's offset, from now on (Windows' MoveWindow on a popup).
 void uapp_window_place(struct uapp_window *w, int x, int y);
-// A DESKLET (abi/win_proto.h's WIN_REQ_DESKLET): a widget on the desktop at
-// screen (x, y), its pixels ARGB -- granted to the desklet host alone. Call
+// A DESKLET (abi/win_proto.h's WIN_REQ_DESKLET): a widget on the desktop,
+// its pixels ARGB -- granted to the desklet host alone. `card` is where its
+// card is in the window and (x, y) where that card goes on the screen. Call
 // it straight after uapp_window_open(), before the first frame, and again
 // to move it. `flags`: WIN_DESKLET_*. A frame equal to the one on screen is
 // not presented.
-void uapp_window_desklet(struct uapp_window *w, int x, int y, unsigned flags);
+struct win_desklet_card;
+void uapp_window_desklet(struct uapp_window *w, int x, int y, const struct win_desklet_card *card,
+                         unsigned flags);
+// The part of the screen clear of the taskbar (WIN_REQ_WORK_AREA), the whole
+// screen when the compositor cannot be asked: what a maximized window fills,
+// or with `popup` where a popup is placed -- a margin inside it, and clear of
+// a taskbar that hides itself too. A round trip: not once a frame.
+void uapp_work_area(int popup, int *x, int *y, int *w, int *h);
 // The desklet host's edit mode, asked of the compositor (WIN_REQ_DESKLET_EDIT):
 // 1 on, 0 off. Heard back as WIN_EV_DESKLET_EDIT, through uapp_desc.on_event.
 void uapp_desklet_edit(int on);

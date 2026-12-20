@@ -347,7 +347,11 @@ you clicked, above the icons and under every window, never on the taskbar
 or in Alt+Tab. Nothing moves by accident: right-click the desktop > Edit
 widgets (or add one) and every widget shows its strip -- move, resize,
 settings, remove, Done -- and a widget that takes no clicks (the clock)
-is also dragged by itself; Done or Esc ends it. A removed widget comes back
+is also dragged by itself; Done or Esc ends it. The strip is out of the way
+while a widget is dragged, so it reaches every edge of the screen. Near another widget it
+clicks into line -- edges, centres, the same gap, an even margin at the
+screen's edges, and, resized, the other's width or height -- with a thin blue
+line along what they share; Alt held, it moves freely. A removed widget comes back
 with the Undo on its notice, text and all. The Note scrolls by wheel or its
 slim scrollbar, which its settings can hide. Each draws in one of three looks, Glass (a frosted card),
 On the wallpaper (no card, a shadow under the text) or Light (a light card

@@ -231,6 +231,7 @@ enum {
     WM_PEND_SCREEN = 1 << 4,
     WM_PEND_SETTING = 1 << 5,
     WM_PEND_SUSPEND = 1 << 6,
+    WM_PEND_PLACED = 1 << 7,   // a desklet's card, where it now is
 };
 
 static int send_state(struct window *win, const struct win_event *ev, uint32_t bit) {
@@ -241,6 +242,19 @@ static int send_state(struct window *win, const struct win_event *ev, uint32_t b
     win->ev_pending |= bit;
     return 0;
 }
+
+// A DESKLET'S PLACE IS A STATE: its host waits for a drag's end to show the
+// strip again, so one that found the inbox full is sent when there is room.
+static int send_placed(struct window *win) {
+    struct win_event ev = {0};
+    ev.type = WIN_EV_DIALOG_PLACED;
+    ev.window = win->client_win;
+    ev.a = win->x + win->card_x;
+    ev.b = win->y + win->card_y;
+    return send_state(win, &ev, WM_PEND_PLACED);
+}
+
+void wm_client_send_desklet_placed(struct window *win) { send_placed(win); }
 
 static void send_popup_done(struct window *toplevel, uint32_t slot) {
     struct win_event ev = {0};
@@ -296,6 +310,7 @@ void wm_client_flush_pending(void) {
             ev.type = WIN_EV_SUSPENDED; ev.a = win->ev_suspended; ev.b = 0;
             if (!send_state(win, &ev, WM_PEND_SUSPEND)) continue;
         }
+        if ((win->ev_pending & WM_PEND_PLACED) && !send_placed(win)) continue;
         for (uint32_t slot = 1; slot < 32 && win->ev_popup_done; slot++)
             if (win->ev_popup_done & (1u << slot)) send_popup_done(win, slot);
         for (int b = 0; b < WIN_CLIENT_BUFS && win->ev_release; b++)
@@ -833,6 +848,7 @@ static void on_window_present(int pid, uint32_t id, int front, uint32_t gen,
     // A failed open leaves the last good frame on screen -- see
     // map_buf() on why the size is checked by mapping it.
     if (!map_buf(win, front, gen, w, h)) { win->client_damage_all = 1; return; }
+    if (win->desklet) wm_desklet_presented(idx);   // a place owed to this frame
     // THE FIRST FRAME IS ALSO WHAT LISTS ITS TASKBAR BUTTON (shown_now()
     // in wm_taskbar.c), so the strip is damaged with it. Without this the
     // button was composed but never PRESENTED -- a page flip copies only
@@ -1855,13 +1871,17 @@ static void req_popup(int from, struct wmchan_msg *m) {
 
 // The bound place_popup() fits a popup into, as a height from the top.
 static void req_work_area(int from, struct wmchan_msg *m) {
-    (void)m;
     struct wmchan_msg r;
     k_memset(&r, 0, sizeof r);
     r.type = WIN_REQ_WORK_AREA;
     struct urect pb;
-    wm_popup_bounds(&pb);
+    if (m->a) wm_workarea(&pb);
+    else wm_popup_bounds(&pb);
     r.a = pb.h;
+    r.pos.ax = pb.x;
+    r.pos.ay = pb.y;
+    r.pos.aw = pb.w;
+    r.pos.ah = pb.h;
     uchan_server_reply(&g_chan, from, &r, sizeof r);
 }
 
@@ -1957,7 +1977,7 @@ static void req_desklet(int from, struct wmchan_msg *m) {
         if (!told++) wm_logf("wm: pid %d asked for a desklet and is not the host -- ignored\n", from);
         return;
     }
-    wm_desklet_request(i, m->a, m->b, (unsigned)m->c);
+    wm_desklet_request(i, m->a, m->b, (unsigned)m->c, &m->card);
 }
 
 static void req_desklet_edit(int from, struct wmchan_msg *m) {
@@ -1989,8 +2009,14 @@ static void req_move_start(int from, struct wmchan_msg *m) {
         if (idx == wm_focus_index() && !windows[idx]->popup) wm_kbdmove_start(idx, (m->a & WIN_KBD_SIZE) != 0);
         return;
     }
-    if (idx < 0 || !windows[idx]->no_decor || windows[idx]->popup || !(wm_ptr_buttons & 0x1)) return;
-    if (!wm_ref_is(content_pressed, windows[idx])) return;
+    if (idx < 0) return;
+    if (!windows[idx]->no_decor || windows[idx]->popup || !(wm_ptr_buttons & 0x1) ||
+        !wm_ref_is(content_pressed, windows[idx])) {
+        // TOO LATE, the button already up: a desklet's host has hidden its
+        // buttons for the drag and waits to hear where it ended.
+        if (windows[idx]->desklet) wm_desklet_moved(idx);
+        return;
+    }
     // The drag is toywm's now: the client hears its press END here (0:
     // nothing still held, every button of it), as a Wayland client hears
     // wl_pointer.leave, or it stays pressed.

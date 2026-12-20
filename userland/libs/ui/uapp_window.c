@@ -188,10 +188,19 @@ void uapp_window_place(struct uapp_window *w, int x, int y) {
     wmchan_send(WIN_REQ_DIALOG_PLACE, (uint32_t)w->top.slot, x, y, 0, 0);
 }
 
-void uapp_window_desklet(struct uapp_window *w, int x, int y, unsigned flags) {
-    if (!w || !w->top.slot) return;
+void uapp_window_desklet(struct uapp_window *w, int x, int y, const struct win_desklet_card *card,
+                         unsigned flags) {
+    if (!w || !w->top.slot || !wmchan()) return;
     w->desklet = 1;
-    wmchan_send(WIN_REQ_DESKLET, (uint32_t)w->top.slot, x, y, (int)flags, 0);
+    struct wmchan_msg m;
+    memset(&m, 0, sizeof m);
+    m.type = WIN_REQ_DESKLET;
+    m.window = (uint32_t)w->top.slot;
+    m.a = x;
+    m.b = y;
+    m.c = (int)flags;
+    m.card = *card;
+    uchan_send_wait(&g_wmchan, &m, sizeof m, WMCHAN_SEND_WAIT_MS);
 }
 
 void uapp_desklet_edit(int on) {
