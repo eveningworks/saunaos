@@ -212,7 +212,10 @@ class RemoteConsole(DebugConsole):
         /bin programs on both machines.
         """
         if command.startswith("gui "):
-            return "guictl " + command[4:]
+            # ONE QUOTED ARGUMENT: the machine's shell reads this line, and
+            # an unquoted `;` ended the command -- `gui input key C; wait 30;
+            # keyup C` pressed and never let go. guictl passes it on whole.
+            return "guictl " + shlex.quote(command[4:])
         if command == "gui":
             return "guictl help"
         if command.startswith("sh "):
