@@ -6,6 +6,20 @@ go here too -- except its w16, DOS and Retro Launcher subsections, which are
 [gui-retro.md](gui-retro.md). [roadmap-details.md](../roadmap-details.md) is the
 index over this folder.
 
+### Desklets idle when nobody can see a change -- the host's work, not each plugin's
+
+Picked by the maintainer 2026-12-20 for a session of its own, with one condition: universal, so a desklet's own code has as little of it as possible. Seen on the ASUS: covered wholly by Task Manager, desklets still use the processor. Measured there at 39be0a8a4 with a Clock, a Note and a System: the host took 0.65 s in about 22 s (3% of a core), toywm 0.18 s; whether they were covered at that moment was not checked, and the code does the same either way. Measure covered and uncovered, before and after, on the ASUS.
+
+**1. No drawing while wholly covered.** Three gaps today: `wm_client_update_suspended()` (`wm_client.c`) says suspended only for a minimized window or a hidden VT, and `win_proto.h` says a window under others is NOT; `uapp.c` drops `WIN_EV_SUSPENDED` for any window but the main one, and the host has only secondary windows; the host never asks. The compositor already works out what is covered (`subtract_occluders()` in `wm_render.c`). So: the compositor sends it to a covered DESKLET, the toolkit delivers it per window, and the HOST keeps a redraw owed instead of drawing, drawn when any part shows again. `tick()` still runs, so System's graph has no gap. No plugin changes. Whether ordinary windows get it too is a wider question: every `on_suspend` user would have to be looked at. `udesklet.h` already claims `set_tick()` stops while the desktop cannot be seen; it does not.
+
+**2. No frame that changes nothing.** The clock ticks every second with its seconds off, only so the minute is not late. Let the host line ticks up with the wall clock (a 60000 ms tick comes ON the minute): the clock then asks for 1000 or 60000, its one changed line. Every plugin gets the rest free: the host compares the finished ARGB frame with the last one and does not present an equal one, which saves the compositor's blur and copy but not the drawing.
+
+**3. Sleep until the next tick.** The host wakes every 250 ms (`TICK_MS`) to look at its clocks. Wake at the earliest `tick_due` instead, or not at all with none; lined-up ticks (2) make the one-second desklets share a wakeup.
+
+**Not in it:** redrawing only the part that changed (the second hand) -- the most to gain while visible, and the easiest to get wrong. Decide after measuring 1-3.
+
+**Tests:** a covered desklet's frame count stands still and moves again once uncovered, with a partly covered one as the control; a clock without seconds draws once a minute and on the minute; the host's wakeups counted with `pmon`.
+
 ### A faster GUI suite
 
 Measured 2026-12-08: 173 tools, ~7,100 tool-seconds, ~920 s at 8 guests;
