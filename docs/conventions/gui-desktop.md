@@ -1010,9 +1010,8 @@ folder is re-listed on the same generation poll as the wallpaper, and
 a change re-derives the grid (positions are saved under
 `file:<filename>`, so a launcher keeps its cell whatever its `Name=`).
 A plain file opens by its association, through `wm_spawn_open()` --
-never by spawning `/bin/open`, which exits at once and leaves an orphan
-whose window focus stealing prevention keeps back -- and a directory in
-the File Manager.
+never by spawning `/bin/open`, a second process for the same answer --
+and a directory in the File Manager.
 
 **THE COMPOSITOR DOES NO FILE WORK.** Copy and Cut put the selected
 files' paths on the system clipboard (`media/uclip.h`, the File

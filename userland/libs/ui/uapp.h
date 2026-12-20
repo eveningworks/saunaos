@@ -942,6 +942,11 @@ void uapp_quit(struct uapp *a, int status);
 // launch, because only it knows what it was trying to start.
 int uapp_spawn(struct uapp *a, const char *path, const char *arg);
 
+// Call right before starting a program and QUITTING: the new one may then
+// take the keyboard though its parent is gone (base/uactivation.h). Not for
+// an app that stays open, whose children may already.
+void uapp_hand_over(void);
+
 // Opens a URL -- base/uopen.h's uopen_url(): http(s) in the Web Browser,
 // file: in the file's own opener -- and has `a` reap what it started.
 // The pid, or negative for a scheme nothing opens or a failed spawn.

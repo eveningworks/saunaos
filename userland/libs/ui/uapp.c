@@ -3,6 +3,7 @@
 #include "ui/uui_scrollbar.h"   // the thumbs a whole frame drew, for a test
 #include "base/uutf8.h"   // a title cut between characters
 #include "base/uopen.h"   // uapp_open_url()
+#include "base/uactivation.h"
 #include "rt/ulock.h"
 #include "base/uworker.h"   // uworker_pending(): a job in flight is not idle
 #include "base/urace.h"     // a worker's post held back, for tests
@@ -382,6 +383,8 @@ static void loop_kick(void) { uchan_client_kick(&g_wmchan); }
 int wmchan(void) {
     if (g_wmchan_state) return g_wmchan_state > 0;
     g_wmchan_state = uchan_client_open(&g_wmchan, WMCHAN_SERVICE) == 0 ? 1 : -1;
+    // FIRST on the ring, so it is spent before the window it is for.
+    if (g_wmchan_state > 0) uactivation_redeem(&g_wmchan);
     return g_wmchan_state > 0;
 }
 
@@ -760,6 +763,10 @@ int uapp_spawn(struct uapp *a, const char *path, const char *arg) {
     int pid = sys_spawn_argv(path, argv);
     if (pid > 0) uapp_track_child(a, pid);
     return pid;
+}
+
+void uapp_hand_over(void) {
+    if (wmchan()) uactivation_export(&g_wmchan);
 }
 
 // A program the compositor starts for this one (WIN_REQ_LAUNCH): each argument in pieces, the last

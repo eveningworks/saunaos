@@ -15,7 +15,10 @@ File Manager's double-click uses (`userland/libs/base/uopen.c`): the user's
 choice in `~/.config/mimeapps.conf` first, then whichever `.desktop` entry
 declares the extension in its `Handles=` list. A directory opens in the
 File Manager. The handler is spawned and not waited for, so `open`
-returns at once and prints nothing on success.
+returns at once and prints nothing on success. Typed in a Terminal that has
+the keyboard, the new window comes up in front with the keyboard; from a
+shell without it (a telnet session, a background job) it opens behind and
+lights its taskbar button.
 
 **A share address opens the share.** `open smb://nas/media` (or
 `//nas/media`, quoted `\\nas\media`) opens the folder in the File

@@ -255,10 +255,11 @@ static void command(struct uapp *a, int code) {
     case CMD_COPY:   if (r) { summary(r, text, sizeof text); uclip_set_text(text, (int)strlen(text)); } break;
     case CMD_REOPEN:
         if (!r || !r->can_reopen) break;
+        uapp_hand_over();
         uapp_spawn(a, r->program, 0);
         uapp_quit(a, 0);
         return;
-    case CMD_ALL:    uapp_spawn(a, "/bin/wm/apps/crashreports", 0); uapp_quit(a, 0); return;
+    case CMD_ALL:    uapp_hand_over(); uapp_spawn(a, "/bin/wm/apps/crashreports", 0); uapp_quit(a, 0); return;
     case CMD_CLOSE:  uapp_quit(a, 0); return;
     case CMD_DELETE:
         if (r && !g_dialog) {

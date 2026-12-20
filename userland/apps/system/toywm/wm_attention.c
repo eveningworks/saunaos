@@ -16,10 +16,15 @@
 // process the desktop launched in the last ADMIT_LAUNCH_MS, or one it
 // started -- the activation token every desktop launch hands out
 // (wm_attention_launched()). Everything else asks instead: an orphan too,
-// whose ppid is 0 and so names nobody.
+// whose parent is init and so names nobody -- unless the program that
+// started it asked for a token to pass on (base/uactivation.h), as `open`
+// and runask do, which exit at once. Raising a window that is already open
+// is the same question (wm_may_take_focus()).
+#include <string.h>
 #include "wm_internal.h"
 #include "wm_taskbar.h"
 #include "wm_log.h"
+#include "wm_spawn.h"
 #include "base/ugrow.h"
 #include "rt/sys.h"
 
@@ -77,6 +82,47 @@ static int has_token(int pid, uint64_t now) {
     return 0;
 }
 
+// A LAUNCHER'S TOKEN, not yet redeemed: redeeming turns it into a launch
+// like the desktop's own.
+struct grant { char token[WIN_ACTIVATION_TOKEN_LEN]; uint64_t ns; };
+static struct grant *g_grant;
+static int g_ngrant, g_grant_cap;
+
+static void expire_grants(uint64_t now) {
+    int w = 0;
+    for (int i = 0; i < g_ngrant; i++)
+        if (now - g_grant[i].ns < (uint64_t)ADMIT_LAUNCH_MS * 1000000ull) g_grant[w++] = g_grant[i];
+    g_ngrant = w;
+}
+
+int wm_activation_grant(int pid, char token[WIN_ACTIVATION_TOKEN_LEN]) {
+    uint64_t now = now_ns();
+    uint8_t raw[(WIN_ACTIVATION_TOKEN_LEN - 1) / 2];
+    expire_grants(now);
+    if (!wm_may_take_focus(pid) || sys_getrandom(raw, sizeof raw) != (int)sizeof raw ||
+        !UGROW(g_grant, g_grant_cap, g_ngrant + 1))
+        return 0;
+    for (unsigned i = 0; i < sizeof raw; i++) {
+        token[2 * i] = "0123456789abcdef"[raw[i] >> 4];
+        token[2 * i + 1] = "0123456789abcdef"[raw[i] & 15];
+    }
+    token[WIN_ACTIVATION_TOKEN_LEN - 1] = '\0';
+    struct grant *g = &g_grant[g_ngrant++];
+    memcpy(g->token, token, sizeof g->token);
+    g->ns = now;
+    return 1;
+}
+
+void wm_activation_redeem(int pid, const char *token) {
+    expire_grants(now_ns());
+    for (int i = 0; i < g_ngrant; i++) {
+        if (strcmp(g_grant[i].token, token) != 0) continue;
+        g_grant[i] = g_grant[--g_ngrant];
+        wm_attention_launched(pid);
+        return;
+    }
+}
+
 static int ppid_of(int pid) {
     struct proc_info p;
     for (int i = 0; sys_proc_info(i, &p) == 0; i++)
@@ -93,10 +139,20 @@ static int may_take_focus(int pid, int focus_pid) {
     int p = pid;
     for (int depth = 0; depth < ANCESTRY_MAX && p > 0; depth++) {
         if (p == focus_pid || has_token(p, now)) return 1;
-        p = ppid_of(p);   // 0 past the top: the kernel, or a parent that died
+        int up = ppid_of(p);   // an orphan's is init, whose own is 0
+        // THE DESKTOP'S OWN CHILD, its pid still with the spawn thread: a
+        // single-instance app asks before wm_spawn_poll() has seen it.
+        if (up == sys_getpid() && wm_spawn_pending()) return 1;
+        p = up;
     }
     return 0;
 }
+
+static int pid_of_window(int i) {
+    return i >= 0 && wm_client_is_client_window(windows[i]) ? windows[i]->client_pid : 0;
+}
+
+int wm_may_take_focus(int pid) { return may_take_focus(pid, pid_of_window(wm_focus_index())); }
 
 // The window an owned dialog belongs to, else the window itself: a
 // dialog has no button, so its owner's lights.
@@ -163,7 +219,7 @@ int wm_focus_admit(int idx) {
     if (idx < 0 || idx >= window_count) return idx;
     int f = focus_below(idx);
     if (f < 0) return idx;
-    int focus_pid = wm_client_is_client_window(windows[f]) ? windows[f]->client_pid : 0;
+    int focus_pid = pid_of_window(f);
     if (may_take_focus(windows[idx]->client_pid, focus_pid)) return idx;
     // JUST BELOW THE FOCUSED WINDOW, whose popups stay above it too.
     struct window *w = windows[idx];

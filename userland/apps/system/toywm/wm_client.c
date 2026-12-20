@@ -1277,7 +1277,9 @@ static int identity_for_pid(int pid);   // below, with the identity table
 // itself would make every single-instance app refuse its own first
 // window.
 //
-// Returns 1 if a twin was found and raised, 0 if nobody is there. The
+// Returns 1 if a twin was found, 0 if nobody is there. It is raised, or --
+// for an asker that may not take the focus (wm_attention.c) -- its button
+// lights; either way it is the one window the app has. The
 // caller reads a 1 as "you are the second copy, exit quietly", so a
 // wrong 1 is an app that never appears -- which is why an unknown
 // identity (-1) matches nothing rather than everything.
@@ -1292,6 +1294,11 @@ static int activate_twin_of(int asking_pid, const char *app_id) {
         if (windows[i]->client_pid == asking_pid) continue;
         if (windows[i]->app_identity != self) continue;
         if (k_strcmp(windows[i]->app_key, key) != 0) continue;
+        if (!wm_may_take_focus(asking_pid)) {
+            wm_logf("wm: pid %d's window not raised for pid %d\n", windows[i]->client_pid, asking_pid);
+            wm_attention_set(i, 1);
+            return 1;
+        }
         if (!raise_window_at(i)) continue;
         wm_logf("wm: raised the existing window of pid %d for pid %d\n",
                 windows[i]->client_pid, asking_pid);
@@ -1303,7 +1310,8 @@ static int activate_twin_of(int asking_pid, const char *app_id) {
 // WIN_REQ_ACTIVATE_OWN: one of the client's own windows brought forward. Granted in answer to a
 // SINGLE close sent within ACTIVATE_OWN_TICKS, once (a refused close's question; never for a batch's
 // close, wm.h's close_single) -- or while the client HAS THE FOCUS, moving it among its own windows
-// as Windows' SetForegroundWindow lets the foreground process. Never from a client in the background.
+// as Windows' SetForegroundWindow lets the foreground process. From a client in the background it
+// lights the window's button instead, as there.
 #define ACTIVATE_OWN_TICKS (5 * USER_HZ)
 static int activate_own(int pid, uint32_t win) {
     int i = find_client_window(pid, win);
@@ -1312,7 +1320,7 @@ static int activate_own(int pid, uint32_t win) {
     int focused = f >= 0 && wm_client_is_client_window(windows[f]) && windows[f]->client_pid == pid;
     int answer = windows[i]->close_single && windows[i]->close_asked_tick &&
                  sys_ticks() - windows[i]->close_asked_tick <= ACTIVATE_OWN_TICKS;
-    if (!answer && !focused) return 0;
+    if (!answer && !focused) { wm_attention_set(i, 1); return 0; }
     if (answer) windows[i]->close_single = 0;   // once per close
     if (f == i) return 1;
     wm_bring_forward(i);
@@ -2055,6 +2063,18 @@ static void req_activate(int from, struct wmchan_msg *m) {
     uchan_server_reply(&g_chan, from, &r, sizeof r);
 }
 
+// Always answered: the asker is about to exit and waits for it.
+static void req_activation_token(int from, struct wmchan_msg *m) {
+    struct wmchan_msg r;
+    (void)m;
+    k_memset(&r, 0, sizeof r);
+    r.type = WIN_REQ_ACTIVATION_TOKEN;
+    r.a = wm_activation_grant(from, r.text);
+    uchan_server_reply(&g_chan, from, &r, sizeof r);
+}
+
+static void req_activation_redeem(int from, struct wmchan_msg *m) { wm_activation_redeem(from, m->text); }
+
 // One row per request, indexed by type; a hole is a type this build
 // does not know.
 static void (*const wm_req_table[])(int, struct wmchan_msg *) = {
@@ -2103,6 +2123,8 @@ static void (*const wm_req_table[])(int, struct wmchan_msg *) = {
     [WIN_REQ_CLOSE_PID] = req_close_pid,
     [WIN_REQ_ACTIVATE_OWN] = req_activate_own,
     [WIN_REQ_ACTIVATE] = req_activate,
+    [WIN_REQ_ACTIVATION_TOKEN] = req_activation_token,
+    [WIN_REQ_ACTIVATION_REDEEM] = req_activation_redeem,
 };
 
 // Drains everything queued. Called AFTER the event queue is pumped --

@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 13 | 5 |
 | [Storage](#storage) | 95 | 87 |
-| [The GUI](#the-gui) | 274 | 431 |
+| [The GUI](#the-gui) | 273 | 432 |
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 56 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 49 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **706** | **1162** |
+| **Total** | **705** | **1163** |
 <!-- END at-a-glance -->
 
 
@@ -597,9 +597,8 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 **Needs:** nothing. Collected 2026-12-15 against Windows 11 and KDE; not yet picked. Lock in Start, virtual desktops and Night light are already listed (Users and privilege; Desktop visual polish).
 
-**Status (2026-12-20; `tray:`, `start:`, `taskbar:`, `clipboard:`, `desklets:`):** last shipped: a desklet opens in its place, no longer in the middle of the screen first; before it desklets snap into line with each other and the screen edges, with guide lines, and a dragged one reaches every edge. Next: unpicked -- a desklet redraws only the part that changed is the open saving.
+**Status (2026-12-20; `tray:`, `start:`, `taskbar:`, `clipboard:`, `desklets:`, `focus:`):** last shipped: a launch token -- `open FILE` in a Terminal and Run in the script card come up in front, and a background app no longer raises a window it has; before it a desklet opens in its place. Next: unpicked -- a desklet redraws only the part that changed is the open saving.
 
-- [ ] Focus stealing prevention for a raise -- `WIN_REQ_ACTIVATE` and `_OWN` still bring a background app's window forward
 - [ ] A bell in a background Terminal tab marks the tab -- Konsole's bell icon; today only an unfocused window's button lights
 - [ ] The genie and squash minimize effects toward a taskbar on the top or a side -- they fall back to scale there
 - [ ] A desklet redraws only the part that changed -- the clock's second hand, not its card
@@ -615,7 +614,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] Apps survive a desktop restart: the next compositor adopts the windows -- KWin with Qt 6 (picked for later, 2026-12-15)
 - [ ] Taskbar, Start and tray as their own process, restartable alone -- plasmashell (picked for later, 2026-12-15)
 
-*24 done -- [roadmap-done.md](roadmap-done.md#taskbar-and-desktop-shell)*
+*25 done -- [roadmap-done.md](roadmap-done.md#taskbar-and-desktop-shell)*
 
 ### Accessibility
 

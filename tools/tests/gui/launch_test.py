@@ -21,6 +21,15 @@ file, the Terminal logs the exit status, the mode is read back with
    preview; Esc cancels.
 9. **`open` on an app** starts it at once -- no card.
 10. **`open` on a script** asks through the runask program's window.
+11. **Run in Terminal from that window** opens the Terminal IN FRONT: the
+    card exits as it starts it, handing its focus on (base/uactivation.h).
+12. **`open FILE` typed in a Terminal** opens Notepad in front of it, with
+    the keyboard; the same from the debug console, which has no focus to
+    hand on, opens it behind.
+
+POSITIVE CONTROL: wm_activation_grant() returning 0 reddens 11 and 12's
+first check alone; granting without wm_may_take_focus() reddens 12's
+refusal alone.
 """
 
 RUNNER = {"covers": "Running programs/scripts: the card, Terminal -e, Always, x bit, menu, open"}
@@ -313,7 +322,49 @@ def run(dbg, qmp, res):
         dbg.key(K_ESC)
         res.check("...and Esc cancels", w is not None and rect("terminal") and gone("Run hello.sh?") and
                   not marked(2.0), f"card={w is not None}")
+
+        # 11. The card again, and Run in Terminal: runask exits as it starts it.
+        dbg.click(cx, cy, settle=False)
+        dbg.click(cx, cy)
+        w = card("hello.sh")
+        term = rect("terminal")
+        if w and term:
+            click(w, term)
+        done = finished(ONDESK)
+        t = poll(lambda: next((x for x in dbg.windows() if x.get("app_id") == "terminal" and x.get("focused")), None), 10)
+        res.check("Run in Terminal on the card opens the Terminal in front", bool(done and t),
+                  f"finished={done} windows={[(x['title'], x.get('focused')) for x in dbg.windows()]}")
+        close_terminal()
     dbg.close_window("Calculator")
+
+    # 12. `open FILE`, typed in a Terminal. Plain text: a script's copy is
+    # still a script, and opens the card.
+    note = "lt-open.txt - Notepad"
+
+    def notepad_front(want):
+        poll(lambda: dbg.window(note), 15)
+        dbg.settle()
+        np = dbg.window(note)
+        return np is not None and bool(np.get("focused")) == want, \
+            f"windows={[(x['title'], x.get('focused')) for x in dbg.windows()]}"
+    dbg.tsh("echo hello > /var/tmp/lt-open.txt; chmod 644 /var/tmp/lt-open.txt")
+    dbg.send("gui spawn /bin/wm/apps/uterm")
+    dbg.wait_window("Terminal", 15)
+    dbg.settle()
+    for ch in "open /var/tmp/lt-open.txt":
+        dbg.send(f"gui key {ch if ch.isalnum() else hex(ord(ch))}")
+    dbg.send("gui key 0x0d")
+    ok, why = notepad_front(True)
+    res.check("`open FILE` typed in a Terminal opens it in front, with the keyboard", ok, why)
+    dbg.close_window(note)
+    res.check("...and closes again", dbg.wait_gone(note), str([x["title"] for x in dbg.windows()]))
+    dbg.focus_window("Terminal")
+    sh("open /var/tmp/lt-open.txt")
+    ok, why = notepad_front(False)
+    res.check("...and from a shell that has no focus to hand on, behind", ok, why)
+    dbg.close_window(note)
+    close_terminal()
+    sh("rm /var/tmp/lt-open.txt")
     sh(f"rm {ONDESK}")
 
     sh(f"rm -r {DIR}")

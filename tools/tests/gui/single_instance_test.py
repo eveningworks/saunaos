@@ -27,6 +27,10 @@ correct answer there, and a change that made ACTIVATE match too eagerly
 (an empty id matching every window that never set one, say) reddens
 exactly that check while leaving 1 and 2 green.
 
+A background launch (the debug console's shell) must NOT raise it: its
+button lights. activate_twin_of() without its wm_may_take_focus() check
+reddens that alone.
+
 HOW "IT WAS RAISED" IS ASSERTED
 -------------------------------
 `gui windows --json` reports z-order bottom to top, so the LAST entry is
@@ -57,6 +61,7 @@ import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
 from gui_debug import DebugConsole, enter_gui          # noqa: E402
 from qmp_test import QMPSession             # noqa: E402
 import port_guard  # noqa: E402
+import harness  # noqa: E402
 from harness import Results  # noqa: E402
 
 DEFAULT_SOCK = ".vm.serial"
@@ -146,6 +151,19 @@ def main():
           f"top pid {top[-1].get('client_pid') if top else '-'}, "
           f"original {original_pid}")
     check("...and still only one of it", len(windows(dbg, "Task Manager")) == 1)
+
+    # --- 3b. ...but not for a launch nobody at the desktop made -------
+    # The debug console's shell is not the desktop's: the second copy still
+    # gives way, and the window it would have raised asks instead.
+    bury = dbg.focus_window("UI Demo")
+    dbg.tsh(f"{TASKMGR} </dev/null >/dev/null 2>&1")
+    lit = harness.poll(lambda: next((b for b in dbg.taskbar()["buttons"]
+                                     if b["title"] == "Task Manager" and b.get("attention")), None), 10)
+    top = windows(dbg)
+    check("a background launch does not raise it, its button lights",
+          bury and lit is not None and top[-1]["title"] == "UI Demo",
+          f"top {top[-1]['title'] if top else '-'}, lit {lit is not None}")
+    check("...and opens no second window", len(windows(dbg, "Task Manager")) == 1)
 
     # --- 4. the control: an app that did NOT opt in ------------------
     # UI Demo is already open once from the burying step above.

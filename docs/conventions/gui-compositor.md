@@ -652,7 +652,8 @@ this the obvious way), not from how much history it accumulated.
   -- only for a single close it sent that window in the last few
   seconds, once, or while the client already has the focus (moving it
   among its own windows: `uapp_window_activate()`, w16's ShowWindow and
-  SetActiveWindow), so no client in the background raises itself. The CLIENT ignores the
+  SetActiveWindow), so no client in the background raises itself; its
+  button lights instead. The CLIENT ignores the
   close: an app that asks on close starts `on_close` with `if
   (uapp_question_open(a)) return 0;` (a modal window of its own, or an
   open `uui_dialog` anywhere in its widgets or layout). An app with no

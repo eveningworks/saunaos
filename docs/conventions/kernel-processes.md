@@ -98,7 +98,7 @@ this the obvious way), not from how much history it accumulated.
   Stage 0 of `docs/design/init-design.md`. Four things to know. **ppid 0 means
   the KERNEL spawned it** (`scheduler_current_pid()` is 0 in kernel
   context), which is every process started by `spawn`, `gui` or a
-  KTEST. **A dying process's children are reparented to 0 rather than
+  KTEST. **A dying process's children become init's (0 before init runs) rather than
   left naming it**, and that is correctness rather than tidiness: pids
   are reused once they wrap (`SCHED_PID_MAX`), so a stale ppid makes
   the orphan look like a child of whatever process gets that pid next,

@@ -567,7 +567,7 @@ static void on_action(struct uapp *a, int code) {
         break;
     }
     case ID_STOP: stop_install(); break;
-    case ID_LAUNCHER: uapp_spawn(a, LAUNCHER_BIN, 0); quit(); break;
+    case ID_LAUNCHER: uapp_hand_over(); uapp_spawn(a, LAUNCHER_BIN, 0); quit(); break;
     default: uui_wizard_action(g_wz, code); break;
     }
     uapp_redraw(a);

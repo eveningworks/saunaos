@@ -27,7 +27,8 @@
 //              or -1. The one request that must round-trip, because the
 //              client cannot name its buffers until it has a slot --
 //              except it already did, which is why it PROPOSES one.
-//   ACTIVATE   no inputs. REPLIES 1 (a twin was raised) or 0.
+//   ACTIVATE   no inputs. REPLIES 1 (a twin is open) or 0.
+//   ACTIVATION_TOKEN  no inputs. REPLIES 1 and the token in `text`, or 0.
 //   PRESENT    a = WIN_PRESENT_B(buf, gen), b = WIN_PRESENT_SIZE(w, h);
 //              `damage` = what changed (struct win_damage; zeroed: all).
 //   DESTROY    window.

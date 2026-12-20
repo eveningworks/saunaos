@@ -390,7 +390,8 @@ auto-hidden taskbar comes out until then -- an app asks
 elsewhere), and a new window from an app you are not using does not take
 the keyboard but opens behind the one you are typing in, its button lit
 (focus stealing prevention; a window the desktop launched, or one the
-focused app started, still comes forward). Settings > Desktop > Taskbar >
+focused app started -- `open FILE` in a Terminal included -- still comes
+forward, and an app already open is raised by the same rule). Settings > Desktop > Taskbar >
 Attention picks the look (flash then stay, stay lit, keep flashing, off),
 its colour (amber, the accent or red) and whether a hidden taskbar comes
 out; Appearance > Windows sets focus stealing prevention Off, Normal or

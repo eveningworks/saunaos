@@ -1134,7 +1134,10 @@ from the default (a sound card, a USB mouse, `--reboot`).
   Shift+Enter, the context menu's first row, a file without an execute
   bit, an ELF program, an app (no card), and a script double-clicked on
   the desktop with the Calculator in front, whose card must have the
-  KEYBOARD (it opened behind while the desktop went through `/bin/open`). **Each
+  KEYBOARD (it opened behind while the desktop went through `/bin/open`).
+  Then the launchers that EXIT (`base/uactivation.h`): Run in Terminal from
+  that card, and `open FILE` typed in a Terminal, must come up in front, and
+  the same `open` from the debug console behind. **Each
   act is proved by its EFFECT** -- the script touches a marker, uterm
   logs `<path> finished, status 0`, `stat` reads the mode -- never by
   the card having closed. Two traps it encodes: **a layout block is
@@ -3017,9 +3020,9 @@ from the default (a sound card, a USB mouse, `--reboot`).
   checks use** -- a suite that only clicks cannot see a dead keyboard.
 - **`single_instance_test.py`** -- one copy of an app, and relaunching
   it raising the copy that exists (`WIN_REQ_ACTIVATE`,
-  `UAPP_SINGLE_INSTANCE`; 12 checks, the last ones that a side window of
-  the SAME program -- Retro Launcher's calls window -- is not taken for
-  it). Run it after touching TWP's create
+  `UAPP_SINGLE_INSTANCE`), a background launch lighting its button instead,
+  and a side window of the SAME program -- Retro Launcher's calls window --
+  not taken for it. Run it after touching TWP's create
   path, `wm_client.c`'s window list or `uapp_run()`'s startup. Two of
   its checks are worth copying: the multi-instance CONTROL (UI Demo
   declares no app id, so two windows is the right answer there, and an

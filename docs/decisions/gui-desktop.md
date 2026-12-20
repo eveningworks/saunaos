@@ -4642,10 +4642,29 @@ process or any descendant is admitted. Also admitted: anything while
 nothing is focused, the focused process's own windows, and anything the
 focused process started at any depth (a Terminal's `notepad`) -- Windows'
 "started by the foreground process" rule, walked up `ppid`. An orphan's
-`ppid` is 0 and names nobody, so a double-forked daemon asks rather than
-takes. A dialog is a window like any other here, so a background app's
+parent is init, which names nobody, so a double-forked daemon asks rather
+than takes. A dialog is a window like any other here, so a background app's
 dialog opens behind and lights its owner's button with no toolkit change.
-Raising an existing window (`WIN_REQ_ACTIVATE`, `_OWN`) is not gated yet.
+Raising an existing window (`WIN_REQ_ACTIVATE`, `_OWN`) is the same
+question with the same answer (2026-12-20): a single-instance app's second
+copy still gives way, but a background launch lights the window's button
+instead of raising it.
+
+**A launcher that exits passes a token on** (2026-12-20). `open FILE` in a
+Terminal and Run in runask's card start a program and are gone before its
+window opens, so the walk up `ppid` ends at init and the window opened
+behind. `base/uactivation.h` is xdg-activation's shape in two messages:
+the launcher, while it may still take the focus itself, asks for a
+single-use token (`WIN_REQ_ACTIVATION_TOKEN`), leaves it in
+`XDG_ACTIVATION_TOKEN`, and libui redeems it before the first window,
+which makes the new process a launch like the desktop's own. Declined: the
+terminal session as a fallback for an orphan (Windows' rule, whose console
+shares its foreground right with every attached process) -- it needs no
+protocol, but lets anything left running in a tab take the keyboard.
+Declined too: a token for EVERY launch, as GTK and Qt ask for. A launcher
+that stays is found by `ppid` already, and only while it still has the
+focus; a token would let its slow child take the keyboard after the person
+had moved on.
 
 **Its settings are KWin's levels cut to three** (KWin has None, Low,
 Medium, High, Extreme): Off is the old behaviour, Normal the rule above,

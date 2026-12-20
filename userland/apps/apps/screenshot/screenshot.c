@@ -439,6 +439,7 @@ static void after_save(const char *path, int w, int h) {
         if (g_conf.flash) uapp_notice(g_app, WIN_NOTICE_SCREENSHOT, WIN_NOTICE_F_NO_CARD | WIN_NOTICE_F_FLASH, path);
         char args[SHOT_PATH_MAX + 32];
         snprintf(args, sizeof args, "--save-as --move %s", path);
+        uapp_hand_over();
         sys_spawn(SELF_PATH, args, -1);
         return;
     }
@@ -452,6 +453,7 @@ static void after_save(const char *path, int w, int h) {
     if (!g_conf.card) flags |= WIN_NOTICE_F_NO_CARD;
     if (g_conf.flash) flags |= WIN_NOTICE_F_FLASH;
     if (g_conf.card || g_conf.flash) uapp_notice(g_app, WIN_NOTICE_SCREENSHOT, flags, path);
+    if (g_conf.open) uapp_hand_over();
     if (g_conf.open && uopen_spawn(path) < 0) ulogf("screenshot: nothing opens %s\n", path);
 }
 
@@ -484,6 +486,7 @@ static void shutter(struct uapp *a) {
         char args[48];
         snprintf(args, sizeof args, "--delay %d --mode %s", g_conf.delay, MODE_NAME[g_mode]);
         prefs_save();
+        uapp_hand_over();
         sys_spawn(SELF_PATH, args, -1);
         uapp_quit(a, 0);
         return;

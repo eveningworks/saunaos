@@ -49,7 +49,8 @@ void uui_runask_app_desc(struct uapp_desc *d, const char *path, const struct ula
 // policy is its app's to keep (ulaunch.h), so it asks this.
 int uui_runask_always(void);
 
-// Spawns `act` on `path` and tracks the child on `a` (uapp_track_child).
+// Spawns `act` on `path` and tracks the child on `a` (uapp_track_child);
+// NULL for a program that exits next, which hands its focus on.
 // The pid, or negative.
 int uui_runask_start(struct uapp *a, const char *path, int kind, int act);
 

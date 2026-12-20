@@ -716,7 +716,9 @@ struct win_event {
                            // "Is a window of MY app already open?" If
                            // one is, raise it (un-minimizing it if
                            // needed), give it focus, and return 1.
-                           // Return 0 if not. (Raising ONE OF MY OWN
+                           // Return 0 if not. A caller that may not take
+                           // the focus still gets 1, and the window's
+                           // button lights instead. (Raising ONE OF MY OWN
                            // windows is WIN_REQ_ACTIVATE_OWN, below.)
                            //
                            // **THE PROGRAM IS NOT THE CALLER'S TO NAME.**
@@ -1102,7 +1104,7 @@ struct win_cursor_image {
                            // THE FOCUS: it moves the focus among its own
                            // windows (w16's ShowWindow, SetActiveWindow).
                            // A client in the background cannot raise
-                           // itself.
+                           // itself: its button lights instead.
 
 #define WIN_REQ_TIMER      14 // `window`: which one; a: the repeat
                            // interval in MILLISECONDS, or 0 to cancel.
@@ -1802,6 +1804,20 @@ struct win_desklet_card {
 // host's.
 #define WIN_REQ_DESKLET_IDLE 65
 #define WIN_EV_DESKLET_QUIT 56
+
+// --- the launch token (base/uactivation.h) -------------------------------
+//
+// xdg-activation-v1 in two messages: a program about to start another and
+// EXIT asks for a token, which the one it starts redeems before its first
+// window, and so may take the focus.
+//
+// ACTIVATION_TOKEN REPLIES a = 1 with the token in `text`, or a = 0: the
+// asker could not take the focus itself, so it has nothing to hand over.
+// ACTIVATION_REDEEM: `text` is the token. Single use, and short-lived; one
+// the compositor does not know is ignored. Not answered.
+#define WIN_REQ_ACTIVATION_TOKEN  66
+#define WIN_REQ_ACTIVATION_REDEEM 67
+#define WIN_ACTIVATION_TOKEN_LEN  31   // 120 random bits in hex, and the NUL
 
 // The object the compositor copies INTO: the client creates it, grants
 // it (SYS_SHM_GRANT), and fills in the name from its own pid. A format

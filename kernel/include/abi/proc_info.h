@@ -90,9 +90,9 @@ struct proc_info {
     uint64_t mem_bytes;   // user memory currently mapped into it
     int32_t  exit_code;   // meaningful only in PROC_STATE_ZOMBIE
     // Who spawned this process. 0 means "the kernel did" -- the shell's
-    // `spawn`, `gui`, or a KTEST -- and is also what a process's
-    // children are set to when it dies, so a ppid never names a slot
-    // that has since been handed to somebody else.
+    // `spawn`, `gui`, or a KTEST. A dying process's children become
+    // init's (0 before init runs), so a ppid never names a slot that has
+    // since been handed to somebody else.
     //
     // Took `reserved`'s place rather than growing the struct: it was
     // only ever written as 0 and never read, and this keeps the 8-byte

@@ -4,6 +4,7 @@
 // for the user's override file, which is what makes ~/.config/mimeapps.conf
 // editable without an editor.
 #include "base/uopen.h"
+#include "base/uactivation.h"
 #include "base/uconf.h"
 #include "net/unetmount.h"
 #include "base/cmd.h"
@@ -68,6 +69,7 @@ int main(int argc, char **argv) {
         }
         what = target;
     }
+    uactivation_export(0);   // this exits before the app's window is up
     if (uopen_spawn(what) < 0) {
         fprintf(stderr, "open: nothing opens %s\n", what);
         return 1;

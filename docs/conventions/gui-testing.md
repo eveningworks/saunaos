@@ -257,7 +257,7 @@ several times more rows than fit (that check needed 120 folders; 40 failed this 
   Focus stealing prevention (toywm's `wm_attention.c`) lets a new window take the focus only from the focused
 process, one it started, or a process the desktop launched in the last 30 seconds -- and every desktop launch,
 `gui spawn` among them, goes through `wm_track_launched()`, which hands out that token. A `sh`/`tsh ... &` from the
-debug console is the kernel's child, or an orphan once its shell exits, so its window opens just below the focused
+debug console is the kernel's child, or init's once its shell exits, so its window opens just below the focused
 one with its button lit (`wm: pid N's window kept from the focus` in the log), and keys typed at it go to the window
 in front. `attention_test.py` uses exactly that as its refused case; `desktop.windows.focus_stealing off` turns the
 rule off for a test that must.

@@ -437,6 +437,7 @@ void uui_runask_app_desc(struct uapp_desc *d, const char *path, const struct ula
 int uui_runask_start(struct uapp *a, const char *path, int kind, int act) {
     char *argv[5];
     if (!ulaunch_argv(path, kind, act, argv)) return -1;
+    if (!a) uapp_hand_over();
     int pid = sys_spawn_argv(argv[0], argv);
     if (pid > 0 && a) uapp_track_child(a, pid);
     return pid;

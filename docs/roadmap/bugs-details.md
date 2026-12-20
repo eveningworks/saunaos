@@ -4,10 +4,6 @@ Each entry of [bugs.md](bugs.md) longer than a line, in full, under a heading th
 title -- the list stays one line an entry (`check_docs.py` caps it), the evidence lives here.
 An entry deleted from the list (fixed, or its cause found) takes its block with it.
 
-### `open FILE` TYPED IN A TERMINAL OPENS THE FILE'S WINDOW BEHIND THE TERMINAL, WITHOUT THE KEYBOARD
-
-**`open FILE` TYPED IN A TERMINAL OPENS THE FILE'S WINDOW BEHIND THE TERMINAL, WITHOUT THE KEYBOARD** -- 2026-12-20, 1 try in 1 on a fresh QEMU image, and by the rule every time since 08ce05f08: `open /var/tmp/t.txt` in a focused Terminal opened Notepad just below it, `wm: pid 52's window kept from the focus (pid 48 has it)`. `/bin/open` exits as soon as it has started the program, so the program's `ppid` is 0 and `may_take_focus()` (`wm_attention.c`) cannot walk from it to the Terminal. The desktop's own double click had the same fault and starts the program itself now (`wm_spawn_open()`); a shell cannot, since `open` must give the prompt back. What would carry it: the process group or session the orphan still shares with the Terminal's shell (`proc_info` has `pgid`, not the session), or a token in the environment, as xdg-activation's `XDG_ACTIVATION_TOKEN`.
-
 ### A STACKED SEGMENTED ROW IN AN OPTIONS PAGE RUNS PAST ITS CARD'S RIGHT PADDING
 
 Seen 2026-12-19 while adding the Terminal's Bell (`terminal.ui`, Options > Shell and tabs) with the labels "Taskbar, when not looking", "Taskbar and a flash of the window" and "Off": the row stacked under its caption, and the segmented control, each segment as wide as the widest label (`snug` off), ran to x 1008 in a card whose inner edge is x 993 (a 971 px window at 1280x720). Shorter labels were shipped instead; the layout itself still lets a stacked control be wider than the card's inner width. Not yet traced to `uui_prefs` or `uui_setting_row`.

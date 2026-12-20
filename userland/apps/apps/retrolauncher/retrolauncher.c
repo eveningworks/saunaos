@@ -4150,6 +4150,7 @@ static void run_from_elsewhere(const char *path, int skip) {
     for (int i = 0; i < g_nprog && !on_cd; i++)
         on_cd = is_drive_id(g_prog[i].folder) && !strcmp(g_prog[i].path, path);
     if (g_def.add_folder && !on_cd) remember_folder(path);
+    uapp_hand_over();
     char *args[] = { "w16", skip ? "--skip-missing" : (char *)path, skip ? (char *)path : 0, 0 };
     sys_spawn_argv(W16_BIN, args);
 }
@@ -4196,10 +4197,11 @@ static void card_done(void *ctx, const char *path, int kind, int act) {
         }
     }
     if (act == ULAUNCH_RUN || act == ULAUNCH_RUN_ALT) run_from_elsewhere(path, act == ULAUNCH_RUN_ALT);
-    else if (act == ULAUNCH_SIDE1) show_calls(path);
+    else if (act == ULAUNCH_SIDE1) { uapp_hand_over(); show_calls(path); }
     else if (act == ULAUNCH_SIDE2) {
         request_show(path);
         char *args[] = { "retrolauncher", 0 };
+        uapp_hand_over();
         sys_spawn_argv("/bin/wm/apps/retrolauncher", args);
     }
 }
@@ -4216,6 +4218,7 @@ static int open_from_elsewhere(const char *path) {
     int missing = p.imports - p.has;
     if (p.dos) {                                 // nothing to warn of, and no folder for the Windows grid
         char *args[] = { "w16", (char *)path, 0 };
+        uapp_hand_over();
         if (sys_spawn_argv(W16_BIN, args) >= 0) return 0;
         fprintf(stderr, "retrolauncher: cannot start %s for %s\n", W16_BIN, path);
         return 1;

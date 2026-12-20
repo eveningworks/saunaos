@@ -134,6 +134,13 @@ int wm_attention_any(void);
 // A process the desktop just launched: its windows (and its children's)
 // may take the focus for a while.
 void wm_attention_launched(int pid);
+// May `pid` have the keyboard now: wm_focus_admit()'s rule, for a window
+// already open.
+int wm_may_take_focus(int pid);
+// A launcher's token to pass on, refused (0) to a process that may not take
+// the focus itself; and the one it started spending it (WIN_REQ_ACTIVATION_*).
+int wm_activation_grant(int pid, char token[WIN_ACTIVATION_TOKEN_LEN]);
+void wm_activation_redeem(int pid, const char *token);
 // Whether a mark set at `since_ns` is drawn lit at `now`: flashing, then lit.
 int wm_attention_lit(uint64_t since_ns, uint64_t now);
 int wm_attention_wait_ms(void);   // -1 with nothing flashing

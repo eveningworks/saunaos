@@ -282,10 +282,6 @@ compositor multiplies the final frame, which is a per-pixel cost to
 measure first. A colour temperature, a schedule (fixed times, or sunset
 from the timezone's city), and a tray toggle.
 
-### Focus stealing prevention for a raise -- `WIN_REQ_ACTIVATE` and `_OWN` still bring a background app's window forward
-
-Put on the roadmap 2026-12-19 with the attention work. `wm_focus_admit()` decides only for a NEW window; a background process raising one it already has goes straight through `raise_window_at()`. Windows refuses `SetForegroundWindow` by the same rule as a new window; the same check would apply, with a single-instance app's second launch (which holds a token) still allowed.
-
 ### A bell in a background Terminal tab marks the tab -- Konsole's bell icon; today only an unfocused window's button lights
 
 Put on the roadmap 2026-12-19. `uvterm` sets `bell_rang` per session, and the Terminal asks for attention only while its window is unfocused; Konsole shows a bell on a background tab, which `uui_tabs` has no mark for yet.
