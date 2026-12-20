@@ -41,6 +41,7 @@
 #include "wm_idle.h"
 #include "wm_dnd.h"
 #include "diag_abi.h"
+#include "base/udiag.h"
 #include "base/uchan.h"
 #include "base/upeer.h"
 #include "base/uwmchan.h"
@@ -2039,7 +2040,20 @@ static void req_desklet_edit(int from, struct wmchan_msg *m) {
 static void req_desklet_idle(int from, struct wmchan_msg *m) { wm_desklets_idle(from, m->a); }
 
 static void req_shell_start(int from, struct wmchan_msg *m) {
-    if (from_shell(from)) wm_shell_request(m->a, (uint32_t)m->b);
+    if (from_shell(from)) wm_shell_request(m->a, (uint32_t)m->b, &m->ground);
+}
+
+static void req_shell_row(int from, struct wmchan_msg *m) {
+    if (from_shell(from)) wm_shell_row(m->a, &m->row, m->b);
+}
+
+static void req_shell_act(int from, struct wmchan_msg *m) {
+    if (from_shell(from)) wm_shell_act(m->a);
+}
+
+static void req_shell_settings(int from, struct wmchan_msg *m) {
+    m->text[sizeof m->text - 1] = '\0';
+    if (from_shell(from)) wm_shell_settings(m->a, m->text, m->b);
 }
 
 static void req_pong(int from, struct wmchan_msg *m) {
@@ -2167,6 +2181,9 @@ static void (*const wm_req_table[])(int, struct wmchan_msg *) = {
     [WIN_REQ_DESKLET_EDIT] = req_desklet_edit,
     [WIN_REQ_DESKLET_IDLE] = req_desklet_idle,
     [WIN_REQ_SHELL_START] = req_shell_start,
+    [WIN_REQ_SHELL_ROW] = req_shell_row,
+    [WIN_REQ_SHELL_ACT] = req_shell_act,
+    [WIN_REQ_SHELL_SETTINGS] = req_shell_settings,
     [WIN_REQ_PONG] = req_pong,
     [WIN_REQ_SYNC_DONE] = req_sync_done,
     [WIN_REQ_CLOSE_PID] = req_close_pid,
@@ -2348,58 +2365,16 @@ static int map_buf(struct window *win, int b, uint32_t gen, int w, int h) {
 // the first poll rather than at startup, so it survives the kernel
 // forgetting it (a provider is dropped when its pid dies, and a
 // restarted desktop is a new pid).
-void wm_client_poll_debug(void) {
-    static int claimed;
-    if (!claimed) {
-        struct diag_msg c;
-        k_memset(&c, 0, sizeof c);
-        c.type = DIAG_CLAIM;
-        k_strlcpy(c.name, "gui", DIAG_NAME_LEN);
-        claimed = sys_diag(&c) == 1;
-        if (!claimed) return;
-    }
-
-    struct diag_msg q;
-    k_memset(&q, 0, sizeof q);
-    q.type = DIAG_TAKE;
-    if (sys_diag(&q) != 1) return; // nothing waiting
-
-    static char reply[DIAG_REPLY_MAX];
-    wm_debug_unprivileged = (q.flags & DIAG_F_UNPRIVILEGED) != 0;
-    wm_debug_foreign = q.uid != 0 && q.uid != (uint32_t)geteuid();
-    int n = wm_client_debug_command(q.text, reply, sizeof reply);
+static int answer_debug(const struct diag_msg *ask, char *out, int cap) {
+    wm_debug_unprivileged = (ask->flags & DIAG_F_UNPRIVILEGED) != 0;
+    wm_debug_foreign = ask->uid != 0 && ask->uid != (uint32_t)geteuid();
+    int n = wm_client_debug_command(ask->text, out, cap);
     wm_debug_unprivileged = 0;
     wm_debug_foreign = 0;
-
-    struct diag_msg r;
-    if (n < 0) {
-        // Unrecognised, which a caller must be able to tell from a
-        // command that legitimately printed nothing.
-        k_memset(&r, 0, sizeof r);
-        r.type = DIAG_REPLY;
-        r.flags = DIAG_F_UNKNOWN;
-        r.len = 0;
-        sys_diag(&r);
-        return;
-    }
-
-    // Chunked: one message carries DIAG_CHUNK bytes and a `gui windows
-    // --json` is routinely longer. DIAG_F_MORE on every piece but the
-    // last, which is what releases the waiting caller.
-    int sent = 0;
-    do {
-        int piece = n - sent;
-        if (piece > DIAG_CHUNK) piece = DIAG_CHUNK;
-        k_memset(&r, 0, sizeof r);
-        r.type = DIAG_REPLY;
-        for (int i = 0; i < piece; i++) r.text[i] = reply[sent + i];
-        r.text[piece] = '\0';
-        r.len = (uint32_t)piece;
-        sent += piece;
-        if (sent < n) r.flags = DIAG_F_MORE;
-        sys_diag(&r);
-    } while (sent < n);
+    return n;
 }
+
+void wm_client_poll_debug(void) { udiag_serve("gui", answer_debug); }
 
 int wm_client_handle_event(const struct win_event *ev) {
     if (!ev) return 0;

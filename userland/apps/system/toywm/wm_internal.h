@@ -868,6 +868,8 @@ int wm_ensure_reachable(int idx);
 // button or empty taskbar space shows nothing (no real action to offer
 // there yet). Defined in wm_input.c.
 void wm_handle_right_click(int mx, int my);
+struct gui_app;
+void wm_start_row_menu(struct gui_app *app, int mx, int my);   // Start's right-click menu for a row
 // The middle and thumb buttons' PRESS, delivered to the client under
 // the pointer and to nothing else -- see the definition. Their release
 // ends the press it armed (wm_update_drag_resize()).

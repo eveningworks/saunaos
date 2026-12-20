@@ -14,7 +14,7 @@
 #include "rt/sys.h"
 #include "wm_conf.h"   // struct setting_msg, SETTING_OP_*
 #include "wm_tooltip.h"
-#include "start_menu.h"   // start_menu_open
+#include "wm_shell.h"
 #include "wm_peek.h"
 #include "wm_overlay.h"   // wm_popup_place()
 #include "wm_dnd.h"
@@ -26,7 +26,7 @@
 #include "taskbar_menu.h"  // the strip's and the Start button's menus
 #include "base/ugrow.h"
 #include "wm_log.h"
-#include "start_store.h"  // the pinned apps
+#include "base/ustartstore.h"  // the pinned apps
 #include "base/uappreg.h"
 
 #define TB_GAP ugfx_px(4)
@@ -1086,7 +1086,7 @@ static void glide_reserve(int n);
 
 // --- the pins ------------------------------------------------------------
 //
-// THE PINNED APPS LEAD THE STRIP, in their own order (start_store.h's
+// THE PINNED APPS LEAD THE STRIP, in their own order (ustartstore.h's
 // `taskbar` list), and a running one's windows stand IN its place --
 // Windows 11's taskbar. Resolved each layout, as everything here is:
 // `g_pin_app[k]` the k-th pin's entry, `g_pin_of[i]` window i's pin or -1.
@@ -1427,7 +1427,7 @@ void taskbar_update_hover(int mx, int my, uint8_t buttons) {
         }
     }
     wm_peek_hover(peek_wins, peek_n, peek_x, peek_w, mx, my);
-    if (tip && !start_menu_open) {
+    if (tip && !wm_shell_start_up()) {
         struct taskbar_geom g;
         taskbar_geom(&g);
         if (taskbar_vertical()) wm_tooltip_track(tip, g.btn_x, tx, g.btn_w, tw);

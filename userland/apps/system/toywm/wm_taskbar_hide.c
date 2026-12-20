@@ -13,7 +13,7 @@
 #include "wm_internal.h"
 #include "wm_taskbar.h"
 #include "wm_overlay.h"   // wm_overlay_takes_pointer(), wm_overlay_tray_card_open()
-#include "start_menu.h"   // start_menu_open
+#include "wm_shell.h"
 #include "wm_anim.h"      // WM_ANIM_FRAME_MS, wm_anim_enabled()
 #include "base/utween.h"
 
@@ -70,7 +70,7 @@ static int window_over_band(void) {
 // while hidden -- does; a fullscreen window keeps it away.
 static int wants_shown(void) {
     if (wm_top_covers_screen()) return 0;
-    if (start_menu_open || wm_overlay_tray_card_open() || taskbar_numbers()) return 1;
+    if (wm_shell_start_up() || wm_overlay_tray_card_open() || taskbar_numbers()) return 1;
     if (taskbar_band_hit(wm_ptr_x, wm_ptr_y)) return 1;
     if (wm_attention_reveals()) return 1;   // until the asking window is focused
     if (g_vis == TASKBAR_VIS_DODGE && !window_over_band()) return 1;

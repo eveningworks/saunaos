@@ -10,8 +10,7 @@
 #include "wm_apps_worker.h"   // wm_icons_warmed()
 #include "wm_tray.h"
 #include "osk.h"
-#include "start_menu.h"
-#include "start_store.h"
+#include "base/ustartstore.h"
 #include "wm_tooltip.h"
 #include "wm_peek.h"
 #include "wm_switcher.h"
@@ -27,106 +26,11 @@
 #include "base/uappreg.h"
 #include "wm_showdesk.h"
 
-static const char *menu_kind_name(int kind) {
-    switch (kind) {
-    case START_ROW_CATEGORY: return "category";
-    case START_ROW_ACTION:   return "action";
-    case START_ROW_APP:      return "app";
-    case START_ROW_DESC:     return "desc";
-    case START_ROW_SETTINGS: return "settings";
-    case START_ROW_HEADER:   return "header";
-    case START_ROW_SETTING:  return "setting";
-    case START_ROW_SUM:      return "sum";
-    case START_ROW_MORE:     return "more";
-    default:                 return "search";
-    }
-}
-
-// Start menu rows, as the kernel computes them -- the numbers
-// tools/lib/gui_flow.py used to hardcode.
-// The Start menu's rows, as the WM itself computes them. Reports what
-// the menu currently DRAWS -- the sidebar's folders and actions, the
-// open folder's apps (or the search results), and the search field --
-// plus an `apps` list of every entry with the folder it lives in, so a
-// test can find which folder to click without knowing the layout.
+// The Start menu is the shell's, and so is the answer.
 void cmd_menu(struct dbg_out *o, int json) {
-    int mx, my, mw, mh, item_h;
-    start_menu_geometry(&mx, &my, &mw, &mh, &item_h);
-    int total = start_menu_row_count();
-
-    if (json) {
-        int first = 0, listed = 0;
-        start_menu_scroll_state(&first, &listed);
-        dbg_out_printf(o, "{\"open\":%s,\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,"
-                          "\"item_h\":%d,\"category\":\"%s\",\"query\":\"%s\","
-                          "\"scroll\":%d,\"listed\":%d,\"description\":\"%s\",\"rows\":[",
-                     start_menu_open ? "true" : "false", mx, my, mw, mh, item_h,
-                     start_menu_category(), start_menu_query(),
-                     first, listed, start_menu_description());
-        int sbx, sby, sbw, sbh, sbty, sbth, sbwide;
-        if (start_menu_scrollbar(&sbx, &sby, &sbw, &sbh, &sbty, &sbth, &sbwide))
-            // cx/cy like every row: a tool walking the rows moves to each.
-            dbg_out_printf(o, "{\"label\":\"\",\"kind\":\"scrollbar\",\"x\":%d,\"y\":%d,\"w\":%d,"
-                              "\"h\":%d,\"cx\":%d,\"cy\":%d,\"thumb_y\":%d,\"thumb_h\":%d,"
-                              "\"wide\":%s,\"grow\":%d}%s",
-                           sbx, sby, sbw, sbh, sbx + sbw / 2, sby + sbh / 2, sbty, sbth,
-                           sbwide ? "true" : "false",
-                           start_menu_scrollbar_grow(),
-                           total ? "," : "");
-        for (int i = 0; i < total; i++) {
-            const char *label; int kind, x, y, w, h, sel;
-            if (!start_menu_row_info(i, &label, &kind, &x, &y, &w, &h, &sel)) break;
-            dbg_out_printf(o, "%s{\"label\":\"%s\",\"kind\":\"%s\",\"x\":%d,\"y\":%d,"
-                              "\"w\":%d,\"h\":%d,\"cx\":%d,\"cy\":%d,\"selected\":%s",
-                         i ? "," : "", label, menu_kind_name(kind), x, y, w, h,
-                         x + w / 2, y + h / 2, sel ? "true" : "false");
-            // The icon box comes from the menu itself -- a test that
-            // re-derived it from the row went on sampling the old
-            // offsets when they moved, and reported a wrong icon.
-            int ix, iy, isz;
-            if (start_menu_row_icon(i, &ix, &iy, &isz))
-                dbg_out_printf(o, ",\"icon\":{\"x\":%d,\"y\":%d,\"sz\":%d}", ix, iy, isz);
-            dbg_out_write(o, "}");
-        }
-        dbg_out_write(o, "],\"apps\":[");
-        int apps = gui_app_visible_count(GUI_SHOW_STARTMENU);
-        for (int i = 0; i < apps; i++) {
-            const struct gui_app *a = gui_app_visible_at(GUI_SHOW_STARTMENU, i);
-            dbg_out_printf(o, "%s{\"label\":\"%s\",\"cat\":\"%s\",\"id\":\"%s\","
-                              "\"pinned\":%s,\"runs\":%u}",
-                         i ? "," : "", a->name, gui_app_cat_label_for(a->category),
-                         a->app_id ? a->app_id : "",
-                         start_store_is_pinned(a->app_id) ? "true" : "false",
-                         start_store_launch_count(a->app_id));
-        }
-        dbg_out_write(o, "],\"recent_shown\":[");
-        const char *rs;
-        for (int i = 0; (rs = start_menu_recent_shown(i)); i++)
-            dbg_out_printf(o, "%s\"%s\"", i ? "," : "", rs);
-        dbg_out_write(o, "]}\r\n");
-        return;
-    }
-
-    dbg_out_printf(o, "start menu: %s, x=%d y=%d w=%d h=%d item_h=%d rows=%d\r\n",
-                 start_menu_open ? "open" : "closed", mx, my, mw, mh, item_h, total);
-    {
-        int first = 0, listed = 0;
-        start_menu_scroll_state(&first, &listed);
-        dbg_out_printf(o, "  folder: %s   query: \"%s\"   rows %d..%d of %d\r\n",
-                     start_menu_category(), start_menu_query(),
-                     first, first + (listed ? 1 : 0), listed);
-        dbg_out_printf(o, "  says: %s\r\n", start_menu_description());
-    }
-    for (int i = 0; i < total; i++) {
-        const char *label; int kind, x, y, w, h, sel;
-        if (!start_menu_row_info(i, &label, &kind, &x, &y, &w, &h, &sel)) break;
-        // centre=(x,y), the same shape `gui taskbar` prints -- the rows
-        // are two columns now, so a centre that is only a Y is not a
-        // point you can click.
-        dbg_out_printf(o, "  row %2d centre=(%d,%d) %s %-8s %s\r\n",
-                     i, x + w / 2, y + h / 2, sel ? "*" : " ",
-                     menu_kind_name(kind), label);
-    }
+    (void)json;
+    dbg_out_write(o, "the Start menu answers for itself: `diag start menu` (guictl -p start menu), in its\r\n"
+                     "window's coordinates, and `gui shell` says where that is\r\n");
 }
 
 // The open right-click menu's rows, in the same shape cmd_menu(o, ) reports
@@ -375,9 +279,9 @@ void cmd_tooltip(struct dbg_out *o, int json) {
     int x = 0, y = 0, w = 0, h = 0;
     int up = wm_tooltip_state(&text, &x, &y, &w, &h);
     if (json) {
-        dbg_out_printf(o, "{\"open\":%s,\"text\":\"%s\",\"x\":%d,\"y\":%d,"
-                          "\"w\":%d,\"h\":%d}\r\n",
-                     up ? "true" : "false", up ? text : "", x, y, w, h);
+        dbg_out_printf(o, "{\"open\":%s,\"text\":\"", up ? "true" : "false");
+        dbg_out_jstr(o, up ? text : "");   // an app's description: C:\> has a backslash
+        dbg_out_printf(o, "\",\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d}\r\n", x, y, w, h);
         return;
     }
     if (!up) { dbg_out_write(o, "tooltip: none\r\n"); return; }

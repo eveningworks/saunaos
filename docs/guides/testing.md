@@ -712,8 +712,10 @@ gui probe X Y [--json]   which window/region is at a point, and what overlay wou
                          -- plus the CLIENT'S OWN NAME for the widget there, when it reports one
 gui widgets [title]      that client's named controls, content-relative and in screen coords
 gui click X Y [BUTTON]   BUTTON is 1-5: left, right, middle, side, extra (NOT X11's numbering)
-gui menu | gui taskbar    row + button geometry, as the kernel computes it
-gui ctxmenu [--json]     the OPEN right-click menu's rows, same shape as `menu`
+gui taskbar              the buttons' geometry, as the compositor computes it
+diag start menu          the Start menu's rows, from the desktop shell, as JSON in its
+                         window's coordinates; `DebugConsole.menu()` has them on the screen
+gui ctxmenu [--json]     the OPEN right-click menu's rows, same shape as Start's
 gui state [--json]       overlays, cursor, armed drag/resize/press, damage rect
 gui damage [verify on|off]  the damage rect; verify catches missed damage
 gui open <App>           open a window directly -- no Start-menu clicking

@@ -814,6 +814,13 @@ void ugfx_blur_scratch_free(struct ugfx_blur_scratch *sc);
 // The surface's own pixels in the rect laid at `alpha` OVER `backdrop`
 // (a surface-sized buffer, as above) -- a see-through window over what
 // was beneath it. Honours the clip.
+// AN ARGB PICTURE FROM TWO ORDINARY ONES: the same thing drawn onto black and
+// onto white, `n` pixels of each, into straight alpha, 255 opaque. What shows
+// its ground fully differs by 255, an opaque pixel not at all, so every blend
+// ugfx and uui do -- a letter's edge, a rounded corner -- comes out right with
+// no alpha-aware drawing anywhere. `out` may be neither source.
+void ugfx_unmix(uint32_t *out, const uint32_t *on_black, const uint32_t *on_white, size_t n);
+
 void ugfx_fade_over(struct ugfx_surface *s, int x, int y, int w, int h,
                     const uint32_t *backdrop, uint8_t alpha);
 

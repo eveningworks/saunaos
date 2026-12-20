@@ -144,7 +144,7 @@ WAIT_POLL_S = 0.05      # how often wait() asks after its ticket
 # counts as acting; a wrong "acts" costs a screenshot 0.15 s, a wrong
 # "reads" a screenshot taken before its frame.
 _READS = re.compile(
-    r"gui (state|windows|widgets|probe|menu|ctxmenu|dialog|tooltip|taskbar|peek|switcher|"
+    r"diag start menu$|gui shell$|gui (state|windows|widgets|probe|menu|ctxmenu|dialog|tooltip|taskbar|peek|switcher|"
     r"snaplayout|dnd|notify|quick|emoji|icons|calendar|volume|battery|thermal|remote|drives|"
     r"fb|apps|sync|wait|waited)( |$)")
 SYNC_TIMEOUT_S = 3.0  # a client that never answers `gui sync` (not uapp) is waited out, then SETTLE_S
@@ -434,6 +434,8 @@ class DebugConsole:
         property of the answer. Re-asking rather than trying to unpick
         the fragment keeps this from silently "repairing" genuinely
         malformed output."""
+        if command == "gui menu --json":
+            return self.menu()   # the shell's to answer, not the WM's
         last_error = None
         # THE WM NOT UP YET IS NOT AN ANSWER: a tool that starts while the
         # desktop is (re)starting gets `no provider named gui` from the
@@ -441,7 +443,7 @@ class DebugConsole:
         # PROVIDER_WAIT_S -- a desktop that never comes back still fails.
         text = self.send(command)
         deadline = time.time() + PROVIDER_WAIT_S
-        while ("no provider named `gui'" in text or "gui did not answer" in text) and time.time() < deadline:
+        while re.search(r"no provider named `|(gui|diag: \w+) did not answer", text) and time.time() < deadline:
             time.sleep(0.25)
             text = self.send(command)
         for attempt in range(RETRIES_ON_SPLICED_JSON):
@@ -1003,7 +1005,26 @@ class DebugConsole:
         return w["screen"]["x"] + w["w"] // 2, w["screen"]["y"] + w["h"] // 2
 
     def menu(self):
-        return self.json("gui menu --json")
+        """The Start menu's geometry, rows and apps, on the SCREEN.
+
+        Two programs know half each: the desktop shell lays the menu out in
+        its own window (`diag start menu`), and the compositor has that window
+        somewhere, or would put it there (`gui shell`). `open` is the
+        compositor's word: what is closed there is gone from the screen,
+        whether or not the shell has heard yet."""
+        for _ in range(20):
+            s = self.json("gui shell")
+            m = self.json("diag start menu")
+            up = s["start"] == "up"
+            if m["open"] == up or s["start"] == "opening":
+                break   # else one of them is a message behind the other
+        m["open"] = up
+        ox, oy = s["rect"][:2]
+        for r in [m] + m["rows"] + [r["icon"] for r in m["rows"] if "icon" in r]:
+            for k, o in (("x", ox), ("cx", ox), ("y", oy), ("cy", oy), ("thumb_y", oy)):
+                if k in r:
+                    r[k] += o
+        return m
 
     def ctxmenu(self):
         """The open right-click menu's geometry and rows, or open=False.

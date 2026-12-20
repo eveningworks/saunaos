@@ -171,7 +171,7 @@ static const struct dbg_cmd DEBUG_CMDS[] = {
         run_prompt),
 
     GROUP("The desktop's menus and overlays:"),
-    REPORT("menu", "[--json]", "start menu row geometry, as the kernel computes it", cmd_menu),
+    REPORT("menu", "", "where to ask for the Start menu's rows", cmd_menu),
     REPORT("ctxmenu", "[--json]", "the open right-click menu's rows, same shape as `menu`", cmd_ctxmenu),
     REPORT("dialog", "[--json]", "the open confirm dialog's message and button centres", cmd_dialog),
     REPORT("tooltip", "[--json]", "what the hover tooltip says, and where", cmd_tooltip),

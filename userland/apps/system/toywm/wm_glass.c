@@ -6,7 +6,8 @@
 #include "wm_glass.h"
 #include "wm_shadow.h"
 #include "desktop.h"
-#include "start_menu.h"
+#include "wm_shell.h"
+#include "ui/uui_popup.h"
 #include "network_popup.h"
 #include "layout_popup.h"
 #include "drives_popup.h"
@@ -351,6 +352,38 @@ void wm_glass_draw_client(const struct window *w) {
     wm_stage(was);
 }
 
+int wm_glass_popup(const struct window *w) {
+    return w->shell ? wm_glass_on(WM_GLASS_START) : w->popup_glass && wm_glass_on(WM_GLASS_MENU);
+}
+
+void wm_glass_draw_shell(const struct window *w, const struct win_shell_ground *g) {
+    int was = wm_stage(WMS_GLASS);
+    struct ugfx_surface *s = wm_surface();
+    int x0 = window_content_x(w), y0 = window_content_y(w);
+    if (!g->argb && !wm_glass_on(WM_GLASS_START)) {
+        ugfx_blit_glass(s, x0, y0, w->client_w, w->client_h, w->client_buf, w->client_w, 0, 255);
+        wm_stage(was);
+        return;
+    }
+    struct wm_glass_band band = { x0 + g->x, y0 + g->y, g->w, g->h, g->band, (uint8_t)g->alpha };
+    wm_glass_paint_band(WM_GLASS_START, x0, y0, w->client_w, w->client_h, uui_popup_radius(), g->tint,
+                        g->w > 0 && g->h > 0 ? &band : 0);
+    int x = x0, y = y0, cw = w->client_w, ch = w->client_h;
+    if (w->client_buf && clipped(&x, &y, &cw, &ch)) {
+        for (int j = y; j < y + ch; j++) {
+            const uint32_t *src = w->client_buf + (size_t)(j - y0) * (size_t)w->client_w + (x - x0);
+            uint32_t *dst = s->pixels + (size_t)j * (size_t)s->w + x;
+            for (int i = 0; i < cw; i++) {
+                uint32_t p = src[i];
+                uint8_t a = g->argb ? (uint8_t)(p >> 24) : p & WIN_GLASS_PX ? 0 : 255;
+                if (a) dst[i] = a == 255 ? p & 0xFFFFFFu : ugfx_blend(dst[i], p & 0xFFFFFFu, a);
+            }
+        }
+        ugfx_mark_dirty_rect(s, x, y, cw, ch);
+    }
+    wm_stage(was);
+}
+
 void wm_glass_draw_desklet(const struct window *w) {
     int was = wm_stage(WMS_GLASS);
     struct ugfx_surface *s = wm_surface();
@@ -493,7 +526,7 @@ int wm_glass_frosted_rects(struct wm_glass_rect *out, int max) {
         n = add(out, n, max, g.px, g.py, g.pw, g.ph);
     }
     int x, y, w, h;
-    if (frosted_on(WM_GLASS_START) && start_menu_open && start_menu_rect(&x, &y, &w, &h))
+    if (frosted_on(WM_GLASS_START) && wm_shell_start_rect(&x, &y, &w, &h))
         n = add(out, n, max, x, y, w, h);
     // THE TRAY FLYOUTS are cards on the menus' glass (wm_flyout.h).
     if (frosted_on(WM_GLASS_MENU)) {

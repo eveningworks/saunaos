@@ -1,5 +1,5 @@
-#ifndef TOYWM_START_SEARCH_H
-#define TOYWM_START_SEARCH_H
+#ifndef DESKSHELL_START_SEARCH_H
+#define DESKSHELL_START_SEARCH_H
 // WHAT A START SEARCH FINDS, grouped as Windows 11's Start search groups
 // it: a Best match, then the other Apps (the footer's actions among them),
 // then the first few Settings -- settings and their pages, from
@@ -19,7 +19,7 @@ struct gui_app;
 enum ss_kind {
     SS_HEADER,    // "Best match", "Apps", "Settings": not a control
     SS_APP,
-    SS_ACTION,    // one of wm_system_actions[]
+    SS_ACTION,    // one of start_actions[]
     SS_SETTING,   // a setting or a settings page
     SS_SUM,       // the answer
     SS_MORE,      // "Show all N in System Settings"

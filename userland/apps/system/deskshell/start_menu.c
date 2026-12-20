@@ -1,32 +1,35 @@
 // See start_menu.h.
 #include "start_menu.h"
+#include "start_search.h"
+#include "deskshell_internal.h"
 #include <stdlib.h>
 #include <string.h>
+#include "base/uappreg.h"
+#include "base/usetting.h"
+#include "base/ustartstore.h"
 #include "base/utween.h"
-#include "ui/uui_caret.h"
-#include "ui/uui_textbox.h"
-#include "wm_anim.h"
-#include "ui/uui_popup.h"
-#include "wm_shadow.h"
-#include "start_store.h"
-#include "wm_tooltip.h"
-#include "wm_overlay.h"
 #include "media/icon_cache.h"
-#include "wm_internal.h"
-#include "wm_glass.h"
-#include "wm_taskbar.h"   // taskbar_start_rect()
-#include "context_menu.h"
-#include "leave_page.h"
-#include "wm_login.h"     // Lock
-#include "start_search.h"
 #include "ui/uui.h"
 #include "ui/utheme.h"
-#include "kapi.h"
+#include "ui/uui_anim.h"
+#include "ui/uui_caret.h"
+#include "ui/uui_popup.h"
+#include "ui/uui_textbox.h"
+#include "win_proto.h"
+#include "string.h"
+#include "kfmt.h"
 #include "keyboard.h"   // KEY_ARROW_* / KEY_MOD_*
+#include "version.h"
 #include "rt/sys.h"
-#include "base/usetting.h"
 
 int start_menu_open = 0;
+
+static void redraw(void) { shell_redraw(); }
+
+// What a folder holds may have changed: a pin, a launch, another file.
+// measure()'s answers are kept until this moves.
+static unsigned g_epoch;
+void start_menu_changed(void) { g_epoch++; redraw(); }
 
 // THE MENU'S SETTINGS, the Desktop > Start page (data/usr/share/settings/
 // desktop.conf's [start.*]), read through usetting_get() so an unset key is its
@@ -54,19 +57,9 @@ static void read_settings(void) {
                 : setting_is("desktop.start.opens", "all") ? SM_OPENS_ALL
                 : setting_is("desktop.start.opens", "last") ? SM_OPENS_LAST : SM_OPENS_FAVOURITES;
     g_cfg.hover = setting_is("desktop.start.hover", "on");
-    start_menu_recent_on();   // off: forgets, so Recent is not a folder
+    start_store_recent_on();   // off: forgets, so Recent is not a folder
     g_cfg.power = setting_is("desktop.start.power", "restart") ? SM_POWER_RESTART
                 : setting_is("desktop.start.power", "shutdown") ? SM_POWER_SHUTDOWN : SM_POWER_ALL;
-}
-
-// RECENT IS ON unless the setting says off -- and OFF FORGETS: the
-// launches already recorded go too, as Windows' "Show recently opened
-// items" clears its list. Asked fresh, because a launch from a desktop
-// icon records without the menu ever having opened.
-int start_menu_recent_on(void) {
-    if (!setting_is("desktop.start.recent", "off")) return 1;
-    start_store_forget_launches();
-    return 0;
 }
 
 // System actions shown under a divider at the foot of the sidebar --
@@ -75,42 +68,39 @@ int start_menu_recent_on(void) {
 // old hardcoded "Esc always exits the window manager" shortcut: it's
 // discoverable now instead of a hidden key.
 //
-// THE LAST THREE OPEN THE LEAVE PAGE (leave_page.h), with the chosen one
+// THE LAST THREE OPEN THE LEAVE PAGE (toywm's leave_page.h), with the chosen one
 // focused: it asks every app to close before acting, offers the other
 // two, and holds "Restart into" -- KDE's Leave screen. Lock is Super+L's
-// lock screen; nothing closes. Super+L's guards too: the greeter has no
-// session to lock.
-static void action_lock(void) {
-    if (!wm_greeter && !wm_login_open) wm_login_show(WM_LOGIN_LOCK);
-}
-static void action_exit_to_shell(void) { leave_page_show(LEAVE_EXIT); }
-static void action_shutdown(void)      { leave_page_show(LEAVE_SHUTDOWN); }
-static void action_restart(void)       { leave_page_show(LEAVE_RESTART); }
+// lock screen; nothing closes. All four are the compositor's to do.
+static void action_lock(void)          { uapp_shell_act(WIN_SHELL_LOCK); }
+static void action_exit_to_shell(void) { uapp_shell_act(WIN_SHELL_EXIT); }
+static void action_shutdown(void)      { uapp_shell_act(WIN_SHELL_SHUTDOWN); }
+static void action_restart(void)       { uapp_shell_act(WIN_SHELL_RESTART); }
 
-const struct start_action wm_system_actions[] = {
+const struct start_action start_actions[] = {
     { "Lock", action_lock, "tb-lock" },
     { "Exit to shell", action_exit_to_shell, NULL },
     { "Restart", action_restart, NULL },
     { "Shutdown", action_shutdown, "tb-power" },
 };
-const int wm_system_action_count = sizeof(wm_system_actions) / sizeof(wm_system_actions[0]);
+const int start_action_count = sizeof(start_actions) / sizeof(start_actions[0]);
 
 // THE ACTIONS THE MENU OFFERS -- the footer's buttons and what search
-// finds -- are a TAIL of wm_system_actions[] (desktop.start.power):
+// finds -- are a TAIL of start_actions[] (desktop.start.power):
 // all four, Restart and Shutdown, or Shutdown alone. Slot `i` of the
 // footer is action foot_action(i).
 static int foot_count(void) {
     return g_cfg.power == SM_POWER_SHUTDOWN ? 1 : g_cfg.power == SM_POWER_RESTART ? 2
-                                                : wm_system_action_count;
+                                                : start_action_count;
 }
 
 // The glyph a footer button with this label carries, NULL for none.
 static const char *action_icon(const char *label) {
-    for (int i = 0; i < wm_system_action_count; i++)
-        if (!k_strcmp(wm_system_actions[i].label, label)) return wm_system_actions[i].icon;
+    for (int i = 0; i < start_action_count; i++)
+        if (!k_strcmp(start_actions[i].label, label)) return start_actions[i].icon;
     return NULL;
 }
-static int foot_action(int slot) { return slot + wm_system_action_count - foot_count(); }
+static int foot_action(int slot) { return slot + start_action_count - foot_count(); }
 
 // --- state ------------------------------------------------------------
 
@@ -180,7 +170,7 @@ static uint64_t sb_next;          // when that repeat fires next, in ticks
 // SB_GROW_MS at normal speed, back only after the pointer has been gone
 // SB_LINGER_MS -- Windows 11's and GNOME's overlay bars wait, so a hand
 // drifting off the bar does not snatch it away. Both go through
-// desktop.animation_speed (wm_anim_ms()); "instant" lands at once.
+// desktop.animation_speed (uui_anim_ms()); "instant" lands at once.
 #define SB_FULL      256
 #define SB_GROW_MS   150
 #define SB_LINGER_MS 400
@@ -379,8 +369,6 @@ static struct gui_app *folder_app_at(int f, int n) {
 
 // --- layout -----------------------------------------------------------
 
-// The gap between the card and the strip, and the screen's edge.
-static int sm_gap(void) { return ugfx_char_h() / 2 + 2; }
 // A row pill's radius and its inset from the column -- the card's.
 static int sm_pill_inset(void) { return ugfx_char_h() / 3; }
 
@@ -405,10 +393,32 @@ struct sm_layout {
 // The footer's button in slot `i`: its width, from its label
 // plus its glyph.
 static int sm_action_w(int i) {
-    const struct start_action *a = &wm_system_actions[foot_action(i)];
+    const struct start_action *a = &start_actions[foot_action(i)];
     int w = ugfx_text_width(a->label) + 2 * ugfx_char_h();
     if (a->icon) w += ugfx_char_h() + 9;
     return w;
+}
+
+// EVERY APP IS MEASURED, and every folder counted, for a size that changes only
+// with what is listed: kept, since every draw, hover and hit test asks for it.
+static struct { uint32_t apps, font; unsigned epoch; int valid, side, app, biggest; } g_m;
+
+static void measure(int cats) {
+    uint32_t apps = gui_apps_generation(), font = ugfx_font_generation();
+    if (g_m.valid && g_m.apps == apps && g_m.font == font && g_m.epoch == g_epoch) return;
+    g_m.apps = apps; g_m.font = font; g_m.epoch = g_epoch; g_m.valid = 1;
+    g_m.side = g_m.app = g_m.biggest = 0;
+    for (int i = 0; i < cats; i++) {
+        int n = ugfx_text_width(folder_label_at(i));
+        if (n > g_m.side) g_m.side = n;
+        for (n = 0; folder_app_at(i, n);) n++;
+        if (n > g_m.biggest) g_m.biggest = n;
+    }
+    int shown = gui_app_visible_count(GUI_SHOW_STARTMENU);
+    for (int i = 0; i < shown; i++) {
+        int n = ugfx_text_width(gui_app_visible_at(GUI_SHOW_STARTMENU, i)->name);
+        if (n > g_m.app) g_m.app = n;
+    }
 }
 
 static void layout(struct sm_layout *L) {
@@ -424,11 +434,8 @@ static void layout(struct sm_layout *L) {
     L->foot_h = ch * 3 + 9;
     L->btn = ch * 2 + 8;
 
-    int side_label = 0;
-    for (int i = 0; i < L->cats; i++) {
-        int n = ugfx_text_width(folder_label_at(i));
-        if (n > side_label) side_label = n;
-    }
+    measure(L->cats);
+    int side_label = g_m.side;
     // The folder icon's column, on the same terms as the app column's:
     // booked whether or not every folder has artwork, so a missing icon
     // file cannot move the labels.
@@ -444,12 +451,7 @@ static void layout(struct sm_layout *L) {
     // EVERY app rather than the open folder's, so switching folders
     // never moves the menu's edge. The Comment= line is elided, so it
     // is not measured.
-    int app_label = 0;
-    int apps = gui_app_visible_count(GUI_SHOW_STARTMENU);
-    for (int i = 0; i < apps; i++) {
-        int n = ugfx_text_width(gui_app_visible_at(GUI_SHOW_STARTMENU, i)->name);
-        if (n > app_label) app_label = n;
-    }
+    int app_label = g_m.app;
     // COMPACT FITS ITS NAMES: a one-line row has no description to
     // book room for, so the column is as wide as the widest name (and
     // the footer below sets the real floor). Detailed and Grid keep the
@@ -484,12 +486,7 @@ static void layout(struct sm_layout *L) {
         L->cell_w = inner / L->cols;
     }
     int side_h = L->cats * L->item_h;
-    int biggest = 0;
-    for (int i = 0; i < L->cats; i++) {
-        int n = 0;
-        while (folder_app_at(i, n)) n++;
-        if (n > biggest) biggest = n;
-    }
+    int biggest = g_m.biggest;
     int list_h = (biggest + L->cols - 1) / L->cols * L->app_h;
     if (list_h > SM_MAX_ROWS * det_h) list_h = SM_MAX_ROWS * det_h;
     int content_h = side_h > list_h ? side_h : list_h;
@@ -507,29 +504,7 @@ static void layout(struct sm_layout *L) {
 
     L->w = L->side_w + 1 + L->pane_w;
     L->h = L->head_h + L->main_h + L->foot_h;
-    // Over the Start button, wherever the style put it -- clamped to the
-    // dock area, so a centred button's menu cannot hang off an edge; and
-    // FLOATING, a gap off the strip as Windows 11's Start is.
-    {
-        int sx, sy, sw, sh;
-        taskbar_start_rect(&sx, &sy, &sw, &sh);
-        struct urect a;
-        wm_dock_area(&a);
-        int gap = sm_gap();
-        enum taskbar_edge e = taskbar_edge();
-        if (taskbar_vertical()) {
-            L->y = taskbar_start_centered() ? a.y + (a.h - L->h) / 2 : sy;
-            if (L->y + L->h > a.y + a.h - gap) L->y = a.y + a.h - gap - L->h;
-            if (L->y < a.y + gap) L->y = a.y + gap;
-            L->x = e == TASKBAR_EDGE_LEFT ? a.x + gap : a.x + a.w - gap - L->w;
-        } else {
-            // Centred Start, centred menu -- Windows 11's.
-            L->x = taskbar_start_centered() ? a.x + a.w / 2 - L->w / 2 : sx;
-            if (L->x + L->w > a.x + a.w - gap) L->x = a.x + a.w - gap - L->w;
-            if (L->x < a.x + gap) L->x = a.x + gap;
-            L->y = e == TASKBAR_EDGE_TOP ? a.y + gap : a.y + a.h - L->h - gap;
-        }
-    }
+    L->x = L->y = 0;   // the window is the card; the compositor places it
     L->main_y = L->y + L->head_h;
     L->pane_x = L->x + L->side_w + 1;
 }
@@ -591,7 +566,7 @@ static int sb_max_first(const struct sm_layout *L) {
 
 static int sb_offset(const struct sm_layout *L) { return sb_max_first(L) - scroll; }
 
-static unsigned long long sb_now(void) { return wm_frame_ns(); }
+static unsigned long long sb_now(void) { return uui_anim_now_ns(); }
 
 // Head for wide (1) or thin (0). Widening starts now; thinning is
 // scheduled, and a return before it fires cancels it.
@@ -599,9 +574,9 @@ static void sb_set_wide(int want) {
     unsigned long long now = sb_now();
     if (want) {
         sb_collapse_ns = 0;
-        if (!sb_want) utween_retarget(&sb_tw, SB_FULL, wm_anim_ms(SB_GROW_MS), now);
+        if (!sb_want) utween_retarget(&sb_tw, SB_FULL, uui_anim_ms(SB_GROW_MS), now);
     } else if (sb_want && !sb_collapse_ns) {
-        unsigned linger = wm_anim_ms(SB_LINGER_MS);
+        unsigned linger = uui_anim_ms(SB_LINGER_MS);
         sb_collapse_ns = now + (unsigned long long)linger * 1000000ull + 1;
     }
     if (want) sb_want = 1;
@@ -620,8 +595,7 @@ static void sb_scroll_to(const struct sm_layout *L, int first) {
     if (first < 0) first = 0;
     if (first == scroll) return;
     scroll = first;
-    start_menu_damage();
-    WM_REDRAW();
+    redraw();
 }
 
 void start_menu_geometry(int *out_x, int *out_y, int *out_w, int *out_h,
@@ -635,34 +609,12 @@ void start_menu_geometry(int *out_x, int *out_y, int *out_w, int *out_h,
     if (out_item_h) *out_item_h = L.item_h;
 }
 
-int start_menu_rect(int *x, int *y, int *w, int *h) {
-    struct sm_layout L;
-    layout(&L);
-    *x = L.x; *y = L.y; *w = L.w; *h = L.h;
-    return 1;
-}
-
-void start_menu_damage(void) { wm_overlay_damage("start"); }
-
-// The Start BUTTON is drawn lit while the menu is up (wm_render.c's
-// draw_taskbar), so opening and closing change it too. With no window
-// to change focus and damage the strip for it, the button kept its lit
-// look after a dismiss -- damage_sweep.py found it the first time it
-// ran on an empty desktop. The button alone, and only on open and
-// close: start_menu_damage() runs on every hover change, and a whole
-// strip repaint per hover made every Start-menu frame heavier.
-static void damage_start_button(void) {
-    int x, y, w, h;
-    taskbar_start_hit_rect(&x, &y, &w, &h);
-    wm_damage_rect(x, y, w, h);
-}
-
 // --- what the app column holds ----------------------------------------
 
 // THE SEARCH'S ROWS are start_search.c's, built once per query; the
 // footer's actions it may offer are the ones the footer shows.
 static const struct ss_item *result_at(int n) {
-    start_search_update(query, wm_system_action_count - foot_count());
+    start_search_update(query, start_action_count - foot_count());
     return start_search_at(n);
 }
 
@@ -790,8 +742,7 @@ int start_menu_wheel(int mx, int my, int notches) {
     scroll -= notches;
     if (scroll > total - L.pane_rows) scroll = total - L.pane_rows;
     if (scroll < 0) scroll = 0;
-    start_menu_damage();
-    WM_REDRAW();
+    redraw();
     return 1;
 }
 
@@ -821,7 +772,7 @@ static int row_rect(const struct sm_layout *L, int apps, int n, const char **lab
     } else if (n < L->cats + acts) {
         // THE FOOTER'S BUTTONS, right-aligned in the actions' own order.
         int i = n - L->cats;
-        lb = wm_system_actions[foot_action(i)].label;
+        lb = start_actions[foot_action(i)].label;
         k = START_ROW_ACTION;
         int total = 0;
         for (int j = 0; j < acts; j++) total += sm_action_w(j) + 4;
@@ -839,7 +790,7 @@ static int row_rect(const struct sm_layout *L, int apps, int n, const char **lab
         struct gui_app *a; int act;
         int item = scroll * L->cols + i;
         pane_row(item, &a, &act);
-        lb = a ? a->name : (act >= 0 ? wm_system_actions[act].label : "");
+        lb = a ? a->name : (act >= 0 ? start_actions[act].label : "");
         k = START_ROW_APP;
         const struct ss_item *it = query_len ? result_at(item) : 0;
         if (it) {
@@ -977,42 +928,42 @@ struct gui_app *start_menu_app_at(int mx, int my) {
 // WHAT THE POINTER IS RESTING ON, handed to the tooltip every frame.
 // Told rather than asked, because the menu is the only thing that knows
 // which row is which -- and saying the same thing twice is free
-// (wm_tooltip_track() compares before it re-arms).
+// (shell_tip() sends a change alone).
 static void track_tooltip(const struct sm_layout *L, int n) {
     int apps = pane_visible(L, 0);
     int acts = foot_count();
     if (n < L->cats + acts || n >= L->cats + acts + apps) {
-        wm_tooltip_cancel();
+        shell_tip(0, 0, 0, 0, 0, 0);
         return;
     }
     struct gui_app *a = 0; int act;
     pane_row(item_at(L, n - L->cats - acts), &a, &act);
     int x, y, w, h;
-    if (!a || !row_rect(L, apps, n, 0, 0, &x, &y, &w, &h, 0)) { wm_tooltip_cancel(); return; }
+    if (!a || !row_rect(L, apps, n, 0, 0, &x, &y, &w, &h, 0)) { shell_tip(0, 0, 0, 0, 0, 0); return; }
     // A GRID CELL that cut its name says the name -- the one thing a
     // cell exists to show.
     if (L->cols > 1 && ugfx_text_width(a->name) > w - 12) {
-        wm_tooltip_track(a->name, x, y, w, h);
+        shell_tip(a, 1, x, y, w, h);
         return;
     }
-    if (!a->comment || !a->comment[0]) { wm_tooltip_cancel(); return; }
+    if (!a->comment || !a->comment[0]) { shell_tip(0, 0, 0, 0, 0, 0); return; }
     // A DETAILED row: ONLY WHEN THE ROW CUT IT -- its second line already
     // says what the app is, and a tooltip repeating it covers the next
     // row. Compact rows and grid cells show no description at all.
     if (g_cfg.list == SM_LIST_DETAILED) {
         int room = w - 2 * sm_pill_inset() - 10 - (12 + SM_ICON_SZ(L->app_h) + 12);
-        if (ugfx_text_width(a->comment) <= room) { wm_tooltip_cancel(); return; }
+        if (ugfx_text_width(a->comment) <= room) { shell_tip(0, 0, 0, 0, 0, 0); return; }
     }
-    wm_tooltip_track(a->comment, x, y, w, h);
+    shell_tip(a, 0, x, y, w, h);
 }
 
 int start_menu_hover_at(int mx, int my) {
-    if (!start_menu_open) { hover_token = 0; wm_tooltip_cancel(); return 0; }
+    if (!start_menu_open) { hover_token = 0; shell_tip(0, 0, 0, 0, 0, 0); return 0; }
     struct sm_layout L;
     layout(&L);
     int bx, by, bw, bh;
     if (sb_rect(&L, &bx, &by, &bw, &bh) && uui_hit(bx, by, bw, bh, mx, my)) {
-        wm_tooltip_cancel();
+        shell_tip(0, 0, 0, 0, 0, 0);
         hover_token = TOK_SCROLLBAR;
         sb_set_wide(1);
         return hover_token;
@@ -1038,11 +989,12 @@ int start_menu_hover_at(int mx, int my) {
 // A pin or unpin that keeps the open folder the SAME folder. sel_cat is
 // an index, and Favourites appearing or going shifts every index after
 // it -- the pane would swap to another folder under the pointer.
-void start_menu_toggle_pin(const char *app_id) {
+void start_menu_set_pin(const char *app_id, int pinned) {
     enum folder_kind k = folder_kind_at(sel_cat);
     int cat = sel_cat - pseudo_count();          // FOLDER_CAT's offset
-    if (start_store_is_pinned(app_id)) start_store_unpin(app_id);
-    else start_store_pin(app_id);
+    if (pinned) start_store_pin(app_id);
+    else start_store_unpin(app_id);
+    g_epoch++;
     if (k == FOLDER_CAT) {
         sel_cat = pseudo_count() + cat;
     } else {
@@ -1054,8 +1006,7 @@ void start_menu_toggle_pin(const char *app_id) {
         sel_row = -1;                            // a different list now
         scroll = 0;
     }
-    start_menu_damage();
-    WM_REDRAW();
+    redraw();
 }
 
 // --- open / close -----------------------------------------------------
@@ -1091,8 +1042,8 @@ static int opening_folder(void) {
     return f < 0 ? 0 : f;
 }
 
-void start_menu_open_now(void) {
-    wm_overlay_close_others("start");
+void start_menu_opened(void) {
+    g_epoch++;
     read_settings();
     start_search_warm();   // the settings a search finds, read off the frame
     start_menu_open = 1;
@@ -1113,11 +1064,10 @@ void start_menu_open_now(void) {
     uui_caret_reset();
     query[0] = '\0';
     query_len = 0;
-    start_menu_damage();
-    damage_start_button();
+    redraw();
 }
 
-void start_menu_close(void) {
+void start_menu_closed(void) {
     uui_textbox_set_active(&g_search, 0);
     g_search_drag = 0;
     sb_drag = sb_page = 0;
@@ -1126,7 +1076,7 @@ void start_menu_close(void) {
     utween_start(&sb_tw, 0, 0, 0, sb_now());   // a menu opens with the bar thin
 
     if (!start_menu_open) return;
-    wm_tooltip_cancel();   // it describes a row that is about to not exist
+    shell_tip(0, 0, 0, 0, 0, 0);   // it describes a row that is about to not exist
     free(g_last_folder);
     g_last_folder = folder_label_at(sel_cat) ? strdup(folder_label_at(sel_cat)) : 0;
     hover_cat = -1;
@@ -1136,10 +1086,10 @@ void start_menu_close(void) {
                                (ra = recent_at(g_recent_shown_n)); g_recent_shown_n++)
         if (!(g_recent_shown[g_recent_shown_n] = strdup(ra->name))) break;
     start_menu_open = 0;
+    g_epoch++;   // Recent is live again
     flash_row = -1;
     hover_token = 0;
-    damage_start_button();   // the menu's own rect is the core's (wm_overlay.h)
-    WM_REDRAW();
+    redraw();
 }
 
 // --- drawing ----------------------------------------------------------
@@ -1147,8 +1097,8 @@ void start_menu_close(void) {
 // A magnifier, drawn rather than blitted: it is three primitives and an
 // icon file would be a fourth thing to seed for a glyph this small.
 static void draw_magnifier(int cx, int cy, int r, uint32_t c) {
-    ugfx_draw_circle(wm_surface(), cx, cy, r, c, GEOM_AA);
-    ugfx_draw_line(wm_surface(), cx + r - 1, cy + r - 1,
+    ugfx_draw_circle(shell_surface(), cx, cy, r, c, GEOM_AA);
+    ugfx_draw_line(shell_surface(), cx + r - 1, cy + r - 1,
                    cx + r + r / 2, cy + r + r / 2, c, GEOM_AA);
 }
 
@@ -1179,16 +1129,12 @@ static void draw_result(struct ugfx_surface *s, const struct sm_layout *L,
     ugfx_draw_string_elided(s, text_x, top + ch + 4, right - text_x, note, note_fg, ink_bg);
 }
 
-void start_menu_draw(int mx, int my) {
-    if (!start_menu_open) return;
+void start_menu_draw(int clear, uint32_t ground) {
     struct sm_layout L;
     layout(&L);
-    struct ugfx_surface *s = wm_surface();
-    int r = uui_popup_radius();
+    struct ugfx_surface *s = shell_surface();
     int pr = sm_pill_inset();
     int ch = ugfx_char_h();
-    (wm_glass_on(WM_GLASS_START) ? wm_shadow_draw_hollow : wm_shadow_draw)(
-        L.x, L.y, L.w, L.h, r, WM_SHADOW_POPUP);
 
     // THE TOOLKIT'S CARD (ui/uui_popup.h): the header, the rail and the
     // footer on a step of chrome, the app column on the card's lighter
@@ -1208,23 +1154,16 @@ void start_menu_draw(int mx, int my) {
     uint32_t flash_fg = UTHEME_WHITE;
     uint32_t rule = ugfx_blend(edge, pane_bg, 96);
 
-    // TRACKED, not derived: see hover_token. (mx, my) still arrive so
-    // the signature matches the other overlays.
-    (void)mx; (void)my;
-
-    // ON GLASS (wm_glass.h) the card is one pane of it, the app column a
-    // lighter wash over the same glass, and resting text blends into it.
-    int glass = wm_glass_on(WM_GLASS_START);
-    if (glass) {
-        struct wm_glass_band pane = { L.pane_x, L.main_y, L.x + L.w - 1 - L.pane_x, L.main_h,
-                                      pane_bg, 128 };
-        wm_glass_paint_band(WM_GLASS_START, L.x, L.y, L.w, L.h, r, bg, &pane);
-        uui_glass_round_rect(s, L.x, L.y, L.w, L.h, r, edge, 0, 255);
+    // SQUARE, its corners the compositor's to round. The ground is the
+    // compositor's too when it is glass (start_menu_ground()): left `clear`,
+    // or MARKED, when text can only blend its edges against the tint.
+    if (clear) {
+        ugfx_fill_rect(s, 0, 0, L.w, L.h, ground);
     } else {
-        uui_fill_round_rect(s, L.x, L.y, L.w, L.h, r, edge);
-        uui_fill_round_rect(s, L.x + 1, L.y + 1, L.w - 2, L.h - 2, r - 1, bg);
-        ugfx_fill_rect(s, L.pane_x, L.main_y, L.x + L.w - 1 - L.pane_x, L.main_h, pane_bg);
+        ugfx_fill_rect(s, 0, 0, L.w, L.h, bg | WIN_GLASS_PX);
+        ugfx_fill_rect(s, L.pane_x, L.main_y, L.w - 1 - L.pane_x, L.main_h, pane_bg | WIN_GLASS_PX);
     }
+    ugfx_draw_rect(s, 0, 0, L.w, L.h, edge);
     ugfx_fill_rect(s, L.x + 1, L.main_y, L.w - 2, 1, rule);
     ugfx_fill_rect(s, L.x + 1, L.main_y + L.main_h - 1, L.w - 2, 1, rule);
     ugfx_fill_rect(s, L.x + L.side_w, L.main_y, 1, L.main_h, rule);
@@ -1232,7 +1171,7 @@ void start_menu_draw(int mx, int my) {
         // The version, quiet, where Kickoff puts the user's name.
         int fy = L.main_y + L.main_h;
         ugfx_draw_string_clipped(s, L.x + ch, fy + (L.foot_h - ch) / 2, L.w / 3,
-                                 "SaunaOS " SAUNAOS_VERSION, dim, glass ? UGFX_TRANSPARENT : bg);
+                                 "SaunaOS " SAUNAOS_VERSION, dim, clear ? UGFX_TRANSPARENT : bg);
     }
 
     int apps = pane_visible(&L, 0);
@@ -1263,7 +1202,7 @@ void start_menu_draw(int mx, int my) {
             // edge, so the row above it reads as the gap between sections.
             int tx = x + pr + 12;
             ugfx_draw_string_elided(s, tx, y + h - ch - 4, x + w - pr - tx, label, dim,
-                                    glass ? UGFX_TRANSPARENT : pane_bg);
+                                    clear ? UGFX_TRANSPARENT : pane_bg);
             continue;
         }
 
@@ -1296,7 +1235,7 @@ void start_menu_draw(int mx, int my) {
             row_bg = on_pane ? pane_hover : side_hover;
             uui_fill_round_rect(s, px, y, pw, h, pr, row_bg);
         }
-        uint32_t ink_bg = glass && (row_bg == bg || row_bg == pane_bg) ? UGFX_TRANSPARENT : row_bg;
+        uint32_t ink_bg = clear && (row_bg == bg || row_bg == pane_bg) ? UGFX_TRANSPARENT : row_bg;
 
         if (kind == START_ROW_SETTINGS) {
             const struct uimg *ico = icon_get("tb-gear", ch + 3);
@@ -1390,12 +1329,49 @@ void start_menu_draw(int mx, int my) {
     }
 }
 
+// The ground start_menu_draw() marks, for the compositor to paint as glass.
+void start_menu_ground(struct win_shell_ground *g) {
+    struct sm_layout L;
+    layout(&L);
+    uint32_t pane = uui_popup_bg();
+    *g = (struct win_shell_ground){ L.pane_x, L.main_y, L.w - 1 - L.pane_x, L.main_h,
+                                    ugfx_blend(pane, UTHEME_CHROME, 128), pane, 128, 0 };
+}
+
+// Every picture an opening can show, decoded before it: an icon met first in
+// a frame is that frame's wait.
+void start_menu_warm(void) {
+    struct sm_layout L;
+    read_settings();
+    layout(&L);
+    int ch = ugfx_char_h(), found = ch * 2 + 14;   // a search's row (layout())
+    for (int i = 0; i < gui_app_visible_count(GUI_SHOW_STARTMENU); i++) {
+        const char *icon = gui_app_visible_at(GUI_SHOW_STARTMENU, i)->icon_name;
+        icon_get(icon, L.cols > 1 ? sm_grid_icon() : SM_ICON_SZ(L.app_h));
+        icon_get(icon, SM_ICON_SZ(found));
+    }
+    for (int i = 0; i < L.cats; i++) {
+        icon_get(folder_icon_at(i), SM_FOLDER_SZ(L.item_h));
+        icon_get(folder_icon_at(i), SM_ICON_SZ(found));   // a setting's, by its category
+    }
+    for (int i = 0; i < start_action_count; i++)
+        if (start_actions[i].icon) icon_get(start_actions[i].icon, ch + 3);
+    icon_get("tb-gear", ch + 3);
+}
+
 // --- acting on a row ---------------------------------------------------
+
+// The compositor runs it, records it and gives it the focus; this process's
+// copy of the history hears of it here.
+static void launch(const struct gui_app *a) {
+    uapp_shell_row(WIN_SHELL_OPEN, gui_app_hash(a->app_id), 0, 0, 0, 0, 0);
+    if (start_store_recent_on()) start_store_record_launch(a->app_id);
+}
 
 static void flash(int row) {
     flash_row = row;
     flash_until = sys_ticks() + START_MENU_FLASH_TICKS;
-    start_menu_damage();
+    redraw();
 }
 
 // Runs whatever row `n` is. Returns 1 when the menu should flash and
@@ -1410,28 +1386,27 @@ static int activate(int n) {
         sel_row = -1;
         scroll = 0;
         search_clear();
-        start_menu_damage();
-        WM_REDRAW();
+        redraw();
         return 0;
     }
     if (n < L.cats + acts) {
-        wm_system_actions[foot_action(n - L.cats)].on_select();
+        start_actions[foot_action(n - L.cats)].on_select();
         return 1;   // the Leave page replaces Start
     }
     if (n < L.cats + acts + pane_visible(&L, 0)) {
         struct gui_app *a; int act;
         int item = item_at(&L, n - L.cats - acts);
         pane_row(item, &a, &act);
-        if (a) open_app(a);
-        else if (act >= 0) wm_system_actions[act].on_select();
+        if (a) launch(a);
+        else if (act >= 0) start_actions[act].on_select();
         else return query_len && start_search_open(result_at(item), query);
-        return !context_menu_open;
+        return 1;
     }
     if (n == L.cats + acts + pane_visible(&L, 0) + 2) {
         // The header's settings button: System Settings, by its app id.
         for (int i = 0; i < gui_app_registry_count; i++)
             if (gui_app_registry[i].app_id && !k_strcmp(gui_app_registry[i].app_id, "settings")) {
-                open_app(&gui_app_registry[i]);
+                launch(&gui_app_registry[i]);
                 return 1;
             }
         return 0;
@@ -1465,8 +1440,7 @@ int start_menu_handle_click(int mx, int my) {
             }
             hover_token = TOK_SCROLLBAR;
             sb_set_wide(1);
-            start_menu_damage();
-            WM_REDRAW();
+            redraw();
             return 1;
         }
     }
@@ -1480,8 +1454,7 @@ int start_menu_handle_click(int mx, int my) {
         uui_textbox_ops.press(&g_search, mx, my, 0);
         uui_caret_reset();
         g_search_drag = 1;
-        start_menu_damage();
-        WM_REDRAW();
+        redraw();
         return 1;
     }
 
@@ -1489,14 +1462,14 @@ int start_menu_handle_click(int mx, int my) {
     if (n < 0) {
         // Clicked elsewhere while the menu was open (the desktop, a
         // window) -- no row was selected, so there's nothing to flash.
-        start_menu_close();
+        shell_close();
     } else if (activate(n)) {
         // The row's action already ran -- only closing is deferred, so
         // the click gets a brief visible flash instead of vanishing in
         // the same frame it landed. start_menu_update() closes it.
         flash(n);
     }
-    WM_REDRAW();
+    redraw();
     return 1;
 }
 
@@ -1520,7 +1493,7 @@ static void search_clear(void) {
 static void query_changed(void) {
     sel_row = step_selectable(0, 1);
     scroll = 0;             // a new list is read from its top
-    start_menu_damage();
+    redraw();
 }
 
 // THE SELECTION STAYS where the arrows put it when it still takes one --
@@ -1531,8 +1504,7 @@ void start_menu_refresh(void) {
         int to = sel_row > 0 ? step_selectable(sel_row, -1) : -1;
         sel_row = to >= 0 ? to : step_selectable(0, 1);
     }
-    start_menu_damage();
-    WM_REDRAW();
+    redraw();
 }
 
 // KEEP THE SELECTION ON SCREEN. The arrows move a LIST index and the
@@ -1558,9 +1530,9 @@ int start_menu_key(int key, uint8_t mods) {
         const struct ss_item *on = query_len && sel_row >= 0 ? result_at(sel_row) : 0;
         if ((key == '\n' || key == '\r') && on && on->kind == SS_SUM) {
             struct gui_app *c = gui_app_by_id(GUI_SHOW_STARTMENU, "calculator");
-            if (c) open_app(c);
-            start_menu_close();
-            WM_REDRAW();
+            if (c) launch(c);
+            shell_close();
+            redraw();
             return 1;
         }
         int k = key >= 'A' && key <= 'Z' ? key + 32 : key;
@@ -1570,8 +1542,7 @@ int start_menu_key(int key, uint8_t mods) {
             uui_textbox_key_mods(&g_search, key, mods);
             uui_caret_reset();
             if (search_sync()) query_changed();
-            start_menu_damage();
-            WM_REDRAW();
+            redraw();
             return 1;
         }
     }
@@ -1587,9 +1558,9 @@ int start_menu_key(int key, uint8_t mods) {
         if (query_len) {
             search_clear();
             query_changed();
-            WM_REDRAW();
+            redraw();
         } else {
-            start_menu_close();
+            shell_close();
         }
         return 1;
     case '\n':
@@ -1604,7 +1575,7 @@ int start_menu_key(int key, uint8_t mods) {
             if (row < 0) return 1;   // nothing here takes Enter
             int n = L.cats + foot_count() + (row - first);
             if (activate(n)) flash(n);
-            WM_REDRAW();
+            redraw();
         }
         return 1;
     case KEY_ARROW_DOWN:
@@ -1618,8 +1589,7 @@ int start_menu_key(int key, uint8_t mods) {
             sel_row = to >= 0 ? to : step_selectable(0, 1);
         }
         scroll_to_selection(&L);
-        start_menu_damage();
-        WM_REDRAW();
+        redraw();
         return 1;
     case KEY_ARROW_UP:
         // A grid's top line goes back to NO selection, where Left and
@@ -1630,8 +1600,7 @@ int start_menu_key(int key, uint8_t mods) {
             sel_row = to >= 0 ? to : step_selectable(rows - 1, -1);
         }
         scroll_to_selection(&L);
-        start_menu_damage();
-        WM_REDRAW();
+        redraw();
         return 1;
     // A PAGE IS THE PANE, which is what makes Page Down land where the
     // eye already is rather than at some fixed count of rows.
@@ -1649,8 +1618,7 @@ int start_menu_key(int key, uint8_t mods) {
             sel_row = to >= 0 ? to : step_selectable(sel_row, -dir);
         }
         scroll_to_selection(&L);
-        start_menu_damage();
-        WM_REDRAW();
+        redraw();
         return 1;
     }
     case KEY_HOME:
@@ -1658,8 +1626,7 @@ int start_menu_key(int key, uint8_t mods) {
         if (query_len) break;   // the caret's, while there is text
         if (rows > 0) sel_row = (key == KEY_HOME) ? 0 : rows - 1;
         scroll_to_selection(&L);
-        start_menu_damage();
-        WM_REDRAW();
+        redraw();
         return 1;
     case KEY_ARROW_LEFT:
     case KEY_ARROW_RIGHT:
@@ -1674,8 +1641,7 @@ int start_menu_key(int key, uint8_t mods) {
             int to = sel_row + (key == KEY_ARROW_RIGHT ? 1 : -1);
             if (to >= 0 && to < rows) sel_row = to;
             scroll_to_selection(&L);
-            start_menu_damage();
-            WM_REDRAW();
+            redraw();
             return 1;
         }
         if (L.cats > 0) {
@@ -1684,8 +1650,7 @@ int start_menu_key(int key, uint8_t mods) {
             if (sel_cat >= L.cats) sel_cat = 0;
             sel_row = -1;
             scroll = 0;   // a different folder is read from its top
-            start_menu_damage();
-            WM_REDRAW();
+            redraw();
         }
         return 1;
     default:
@@ -1698,8 +1663,7 @@ int start_menu_key(int key, uint8_t mods) {
     if (!uui_textbox_key_mods(&g_search, key, mods)) return 0;
     uui_caret_reset();
     if (search_sync()) query_changed();
-    start_menu_damage();
-    WM_REDRAW();
+    redraw();
     return 1;
 }
 
@@ -1714,11 +1678,14 @@ void start_menu_update(void) {
     if (start_menu_open && sb_collapse_ns && sb_now() >= sb_collapse_ns) {
         sb_collapse_ns = 0;
         sb_want = 0;
-        utween_retarget(&sb_tw, 0, wm_anim_ms(SB_GROW_MS), sb_now());
+        utween_retarget(&sb_tw, 0, uui_anim_ms(SB_GROW_MS), sb_now());
     }
+    // READ HERE, not only where the bar is drawn: a tween ends by being read
+    // past its end, and a folder that fits has no bar -- Start then redrew as
+    // fast as it could for as long as it was open.
     if (start_menu_animating()) {
-        start_menu_damage();
-        WM_REDRAW();
+        redraw();
+        sb_amount();
     }
 
     if (flash_row < 0) return;
@@ -1729,7 +1696,7 @@ void start_menu_update(void) {
         // and forgotten in the others -- measured: a launch left the
         // hover TOOLTIP on screen over a menu that had gone.
         flash_row = -1;
-        start_menu_close();
+        shell_close();
     }
 }
 
@@ -1740,8 +1707,7 @@ void start_menu_update_press(int mx, int my, uint8_t buttons) {
     if (start_menu_open && g_search_drag) {
         if (!(buttons & 0x1)) { g_search_drag = 0; return; }
         uui_textbox_ops.motion(&g_search, mx, my, buttons);
-        start_menu_damage();
-        WM_REDRAW();
+        redraw();
         return;
     }
     if (!start_menu_open || (!sb_drag && !sb_page)) return;
@@ -1752,8 +1718,7 @@ void start_menu_update_press(int mx, int my, uint8_t buttons) {
         sb_drag = 0;
         sb_page = 0;
         if (!uui_hit(bx, by, bw, bh, mx, my)) { hover_token = 0; sb_set_wide(0); }
-        start_menu_damage();
-        WM_REDRAW();
+        redraw();
         return;
     }
     int total = pane_lines(&L);
@@ -1783,17 +1748,18 @@ int start_menu_scrollbar(int *x, int *y, int *w, int *h, int *thumb_y, int *thum
 
 int start_menu_scrollbar_grow(void) { return start_menu_open ? sb_amount() : 0; }
 
-// The caret's blink: milliseconds until it next flips, -1 when nothing
-// blinks. A 0 is "repaint now", answered once per phase -- so the WM
-// asks once per wait, and this repaints on it.
-int start_menu_wait_ms(void) {
+// Milliseconds until something here happens with no event to say so -- a
+// flash ends, a rested-on folder opens, the bar's tween or its repeat -- or -1.
+int start_menu_next_ms(void) {
     if (!start_menu_open) return -1;
-    int w = uui_caret_wait_ms();
-    if (w == 0) { start_menu_damage(); WM_REDRAW(); }
-    if (hover_cat >= 0) {   // and for a hovered folder's dwell
-        uint64_t now = sys_monotonic_ns();
-        int d = hover_cat_ns > now ? (int)((hover_cat_ns - now + 999999) / 1000000) : 0;
-        if (w < 0 || d < w) w = d;
-    }
+    int w = -1;
+    uint64_t ns = sys_monotonic_ns(), t = sys_ticks();
+#define SOONER(ms) do { int m_ = (int)(ms); if (w < 0 || m_ < w) w = m_ < 1 ? 1 : m_; } while (0)
+    if (hover_cat >= 0) SOONER(hover_cat_ns > ns ? (hover_cat_ns - ns + 999999) / 1000000 : 1);
+    if (flash_row >= 0) SOONER(flash_until > t ? (flash_until - t) * 10 : 1);
+    if (utween_active(&sb_tw)) SOONER(UUI_ANIM_FRAME_MS);
+    else if (sb_collapse_ns) SOONER(sb_collapse_ns > ns ? (sb_collapse_ns - ns + 999999) / 1000000 : 1);
+    if (sb_page) SOONER(sb_next > t ? (sb_next - t) * 10 : 1);
+#undef SOONER
     return w;
 }

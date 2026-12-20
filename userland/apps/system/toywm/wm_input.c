@@ -9,8 +9,7 @@
 #include "wm_desklets.h" // a desktop press takes the keyboard from a desklet
 #include "wm_shadow.h"
 #include "wm_anim.h"   // wm_damage_window_rect(): a window's rect plus its shadow
-#include "start_menu.h"
-#include "start_store.h"
+#include "base/ustartstore.h"
 #include "context_menu.h"
 #include "taskbar_jumplist.h"
 #include "calendar_popup.h"
@@ -377,7 +376,7 @@ void wm_handle_left_click(int mx, int my) {
         int sx, sy, sw, sh;
         taskbar_start_hit_rect(&sx, &sy, &sw, &sh);
         if (uui_hit(sx, sy, sw, sh, mx, my)) {
-            start_menu_open_now();   // closes the other popups itself
+            wm_shell_start_open();   // closes the other popups itself
             WM_REDRAW();
             return;
         }
@@ -785,7 +784,7 @@ static void ctx_size_window(void *ctx) {
 // desktop" deliberately does not: it is a non-launching verb, and
 // Windows leaves Start up after one so you can do another.
 static void ctx_open_app(void *ctx) {
-    start_menu_close();
+    wm_shell_start_close();
     open_app((const struct gui_app *)ctx);
 }
 static void ctx_add_to_desktop(void *ctx) { desktop_add_launcher((const struct gui_app *)ctx); }
@@ -928,7 +927,10 @@ void wm_window_menu_forget(int idx) {
 static void ctx_toggle_pin(void *ctx) {
     const struct gui_app *app = (const struct gui_app *)ctx;
     if (!app || !app->app_id) return;
-    start_menu_toggle_pin(app->app_id);
+    int on = !start_store_is_pinned(app->app_id);
+    if (on) start_store_pin(app->app_id);
+    else start_store_unpin(app->app_id);
+    wm_shell_pin_changed(app->app_id, on);
 }
 
 // A THUMB BUTTON GOES STRAIGHT TO THE CLIENT UNDER THE POINTER, and
@@ -1011,6 +1013,28 @@ unsigned wm_press_join(int mx, int my, unsigned downs, uint8_t buttons) {
     return downs;
 }
 
+// THE START MENU STAYS UP UNDER ITS OWN ROW'S MENU, as on Windows: naming it
+// the popup's parent is what stops context_menu_open_at()'s close_others()
+// taking it down. A row that LAUNCHES still dismisses it (ctx_open_app),
+// because opening a window is what closes Start everywhere else.
+void wm_start_row_menu(struct gui_app *app, int mx, int my) {
+    static struct context_menu_item item[4];
+    wm_overlay_set_parent("start");
+    item[0] = (struct context_menu_item){ .label = "Open", .on_select = ctx_open_app, .ctx = app,
+                                          .icon = "tb-open", .tint = UTHEME_ACT_NAV };
+    // PIN IS A TOGGLE WITH TWO NAMES, not a checkmark: the row says what the
+    // click will DO, which is how Windows and KDE both word this. A ticked
+    // "Pinned" would need a second click to discover what it means.
+    item[1] = (struct context_menu_item){
+        .label = start_store_is_pinned(app->app_id) ? "Unpin from Start" : "Pin to Start",
+        .on_select = ctx_toggle_pin, .ctx = app, .icon = "tb-pin" };
+    item[2] = (struct context_menu_item){ .label = taskbar_pin_label(app), .on_select = taskbar_pin_toggle,
+                                          .ctx = app, .icon = "tb-pin" };
+    item[3] = (struct context_menu_item){ .label = "Add to desktop", .on_select = ctx_add_to_desktop,
+                                          .ctx = app, .icon = "tb-desktop-add", .tint = UTHEME_ACT_CREATE };
+    context_menu_open_at(mx, my, item, 4);
+}
+
 void wm_handle_right_click(int mx, int my) {
     if (wm_setup_hold_active()) return;
     // The emoji picker's own: a cell's skin tones, not a dismissal.
@@ -1020,49 +1044,13 @@ void wm_handle_right_click(int mx, int my) {
     // A right-click always resolves to at most one popup -- close
     // whatever's already open before deciding what (if anything) the
     // new click should show, so right-clicks never stack menus.
-    if (start_menu_open) {
-        // Which app, asked of start_menu.c -- this used to re-derive the
-        // row formula, and its copy counted gui_app_registry_count rows
-        // where the menu draws only the ones that show in it.
-        struct gui_app *app = start_menu_app_at(mx, my);
-        // THE START MENU STAYS UP UNDER ITS OWN ROW'S MENU, as on
-        // Windows: naming it the popup's parent is what stops
-        // context_menu_open_at()'s close_others() taking it down. A row
-        // that LAUNCHES still dismisses it (ctx_open_app), because
-        // opening a window is what closes Start everywhere else.
-        if (!app) { start_menu_close(); return; }
-        wm_overlay_set_parent("start");
-        {
-            static struct context_menu_item item[4];
-            item[0] = (struct context_menu_item){ .label = "Open", .on_select = ctx_open_app,
-                                                  .ctx = app, .icon = "tb-open",
-                                                  .tint = UTHEME_ACT_NAV };
-            // PIN IS A TOGGLE WITH TWO NAMES, not a checkmark: the row
-            // says what the click will DO, which is how Windows and
-            // KDE both word this ("Pin to Start" / "Unpin from
-            // Start"). A ticked "Pinned" would need a second click to
-            // discover what it means.
-            item[1] = (struct context_menu_item){
-                .label = start_store_is_pinned(app->app_id) ? "Unpin from Start" : "Pin to Start",
-                .on_select = ctx_toggle_pin, .ctx = app, .icon = "tb-pin" };
-            item[2] = (struct context_menu_item){ .label = taskbar_pin_label(app),
-                                                  .on_select = taskbar_pin_toggle, .ctx = app,
-                                                  .icon = "tb-pin" };
-            item[3] = (struct context_menu_item){ .label = "Add to desktop",
-                                                  .on_select = ctx_add_to_desktop, .ctx = app,
-                                                  .icon = "tb-desktop-add", .tint = UTHEME_ACT_CREATE };
-            context_menu_open_at(mx, my, item, 4);
-        }
-        return;
-    }
-
     if (wm_shell_press()) return;
     // A right-click anywhere dismisses a popup, as a menu does -- but the
     // shell's Start, a window, only from outside it: asked before it closes.
     {
         int owner = wm_client_popup_owner();
         int in = owner ? wm_client_popup_route(owner, mx, my) : 0;
-        wm_overlay_close_others(in && wm_shell_start_up() ? WM_SHELL_START : 0);
+        wm_overlay_close_others(in && wm_shell_start_up() ? "start" : 0);
         // And a client's popup, by the same rule as the primary button --
         // see wm_handle_left_click().
         if (owner && !in) {
@@ -1714,6 +1702,7 @@ void wm_update_content_hover(int mx, int my, uint8_t buttons) {
             if (w->state == WIN_MINIMIZED) continue;
             if (!uui_hit(w->x, w->y, w->w, w->h, mx, my)) continue;
             if (owner && w->client_pid != owner) break;
+            if (w->shell && context_menu_open) break;   // Start under its own row's menu
             // Over this window, but the title bar isn't app content -- and a
             // window without toywm's frame has none: its top rows are the
             // client's (w16's 3.1 caption and resize border).

@@ -37,6 +37,7 @@ Usage:
     python3 tools/bench/start_latency.py --host 192.0.2.10   # a real machine, nobody at it
     python3 tools/bench/start_latency.py --instance 3        # a VM that is up
     python3 tools/bench/start_latency.py --host ... --json out.json
+    python3 tools/bench/start_latency.py --host ... --drag   # the scrollbar, dragged fast
 """
 
 import argparse
@@ -55,6 +56,7 @@ KEY_SUPER, KEY_RIGHT = "0xF795", "0xF785"   # kernel/include/api/keyboard.h
 QUIET_MS = 300          # before the key: the command that asked for it is over by then
 HOLD_MS = 400            # the key's answer is drawn while it is held, and settles well inside this
 REFRESH_US = 16667       # 60 Hz
+DRAG_STEPS, DRAG_HZ = 60, 240   # a quarter of a second: 15 refreshes
 
 
 class Refused(Exception):
@@ -163,6 +165,40 @@ def samples(dbg, rect, n):
     return rows
 
 
+def drags(dbg, n):
+    """A fast drag of the scrollbar's thumb from end to end, n times: how many
+    different pictures of the list were composed. The list scrolls by whole
+    rows, so `positions` is the most there are; what counts is how many a drag
+    quicker than the display can show still got."""
+    got = []
+    dbg.send("gui warp 2 2")
+    dbg.input(super_key())
+    try:
+        if not card(dbg)[0]:
+            raise Refused("Super does not open Start")
+        x, y = dbg.menu_row("All Apps")
+        dbg.click(x, y)
+        for i in range(n):
+            m = dbg.menu()
+            bar = next((r for r in m["rows"] if r["kind"] == "scrollbar"), None)
+            apps = [r for r in m["rows"] if r["kind"] == "app"]
+            if not bar:
+                raise Refused("All Apps has no scrollbar: too few apps to drag through")
+            # The icons' column, clear of the pointer on the bar.
+            wid = dbg.watch(apps[0]["x"], apps[0]["y"], apps[0]["w"] // 3, bar["h"])
+            mid = bar["thumb_y"] + bar["thumb_h"] // 2
+            to = bar["y"] + bar["h"] - 2 if m["scroll"] == 0 else bar["y"] + 2
+            dbg.send(f"gui drag {bar['cx']} {mid} {bar['cx']} {to} {DRAG_STEPS} {DRAG_HZ}")
+            time.sleep(DRAG_STEPS / DRAG_HZ + 0.4)   # sleep-ok: as play(), nothing is asked meanwhile
+            dbg.settle()
+            rec = dbg.watched(wid, off=True)
+            got.append({"pictures": rec["changes"] - 1, "positions": m["listed"] - len(apps)})
+    finally:
+        if card(dbg)[0]:
+            dbg.input(super_key())
+    return got
+
+
 def report(rows):
     print(f"{'gesture':8} {'n':>3} {'first ms':>18} {'settled ms':>18} {'frames':>7}   over a 60 Hz refresh")
     print(f"{'':8} {'':>3} {'median':>10} {'worst':>7} {'median':>10} {'worst':>7} {'median':>7}")
@@ -181,6 +217,7 @@ def main():
     port_guard.add_instance_args(ap)
     ap.add_argument("--host", help="a real machine's address, over the remote console")
     ap.add_argument("-n", type=int, default=20, help="samples of each gesture (default 20)")
+    ap.add_argument("--drag", action="store_true", help="a fast drag of the scrollbar instead: the pictures it showed")
     ap.add_argument("--json", metavar="FILE", help="write every sample there")
     args = ap.parse_args()
     if args.host:
@@ -190,11 +227,16 @@ def main():
     from gui_debug import DebugConsole
     with DebugConsole(args.sock) as dbg:
         try:
-            rows = measure(dbg, args.n)
+            rows = drags(dbg, args.n) if args.drag else measure(dbg, args.n)
         except Refused as e:
             print(f"start_latency: refused -- {e}", file=sys.stderr)
             return 2
-    report(rows)
+    if args.drag:
+        p = [r["pictures"] for r in rows]
+        print(f"drag: {statistics.median(p):.0f} pictures at the median of {len(p)} ({min(p)} to {max(p)}), "
+              f"{rows[0]['positions']} positions in {DRAG_STEPS / DRAG_HZ:.2f} s")
+    else:
+        report(rows)
     if args.json:
         with open(args.json, "w") as f:
             json.dump(rows, f, indent=1)

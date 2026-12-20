@@ -1,13 +1,23 @@
-// See start_store.h.
-#include "start_store.h"
-#include "wm_conf.h"
-#include "wm_log.h"
+// The Start menu's pins and history -- see ustartstore.h.
+#include "base/ustartstore.h"
 #include "base/uappreg.h"
-#include "kapi.h"
+#include "base/uconf.h"
+#include "base/usetting.h"
+#include "string.h"
+#include "kfmt.h"
+#include "rt/sys.h"
 #include <stdlib.h>
 #include <string.h>
 
 #define START_CONF "start-menu.conf"
+
+static struct start_store_io g_io = { uconf_load, 0, 0 };
+void start_store_use(const struct start_store_io *io) { g_io = *io; }
+
+static long long g_gen = -1;   // the file's generation as loaded
+int start_store_stale(void) { return uconf_generation(START_CONF) != g_gen; }
+
+static int put(const char *key, const char *value) { return !g_io.set || g_io.set(START_CONF, key, value); }
 
 // One row per app the machine has launched, as many as there are, each
 // id its own allocation. An id not in the registry any more stays in the
@@ -139,7 +149,8 @@ void start_store_load(void) {
     // ONE read, many questions -- etc_config_get() re-reads the whole
     // document per key, and this file has a row per app.
     struct etc_config_buf cfg;
-    if (!wm_conf_load(START_CONF, &cfg)) { tb_defaults(); return; }   // no file yet: a first boot
+    g_gen = uconf_generation(START_CONF);   // before the read: a write during it reads as stale
+    if (!g_io.load(START_CONF, &cfg)) { tb_defaults(); return; }   // no file yet: a first boot
 
     char *raw = malloc(cfg.size + 1);   // a value is never longer than its file
     if (raw && etc_config_buf_get(&cfg, "pinned", raw, cfg.size + 1)) parse_pins(raw);
@@ -152,7 +163,7 @@ void start_store_load(void) {
     // ASKED PER INSTALLED APP, because the config parser answers for a
     // key and does not enumerate them. What that costs is history for
     // an app that is not installed RIGHT NOW: it stays in the file --
-    // wm_conf_set() preserves every line it was not asked about -- and
+    // uconf_set() preserves every line it was not asked about -- and
     // comes back with the app, it is simply not in memory meanwhile.
     // Which is the correct behaviour anyway: the menu can only list
     // apps that exist.
@@ -172,7 +183,7 @@ static void write_list(const char *key, char **ids, int n) {
     size_t cap = 1;
     for (int i = 0; i < n; i++) cap += k_strlen(ids[i]) + 1;
     char *list = malloc(cap);
-    if (!list) { wm_logf("wm: no memory to write %s\n", START_CONF); return; }
+    if (!list) { sys_eprint("start: no memory to write " START_CONF "\n"); return; }
     size_t used = 0;
     for (int i = 0; i < n; i++) {
         if (used) list[used++] = ' ';
@@ -181,8 +192,7 @@ static void write_list(const char *key, char **ids, int n) {
         used += l;
     }
     list[used] = '\0';
-    if (!wm_conf_set(START_CONF, key, list))
-        wm_logf("wm: could not write %s\n", START_CONF);
+    if (!put(key, list)) sys_eprint("start: could not write " START_CONF "\n");
     free(list);
 }
 
@@ -295,8 +305,7 @@ void start_store_record_launch(const char *app_id) {
 
     char *key = run_key(r->id), value[32];
     k_snprintf(value, sizeof value, "%u %u", r->count, r->seq);
-    if (!key || !wm_conf_set(START_CONF, key, value))
-        wm_logf("wm: could not record %s in %s\n", r->id, START_CONF);
+    if (!key || !put(key, value)) sys_eprint("start: could not record a launch in " START_CONF "\n");
     free(key);
 }
 
@@ -317,10 +326,17 @@ void start_store_forget_launches(void) {
     if (!g_run_count) return;
     for (int i = 0; i < g_run_count; i++) {
         char *key = run_key(g_runs[i].id);
-        if (key) wm_conf_unset(START_CONF, key);
+        if (key && g_io.unset) g_io.unset(START_CONF, key);
         free(key);
         free(g_runs[i].id);
     }
     g_run_count = 0;
     g_seq = 0;
+}
+
+int start_store_recent_on(void) {
+    char v[16];
+    if (!usetting_get("desktop.start.recent", v, sizeof v) || k_strcmp(v, "off")) return 1;
+    start_store_forget_launches();
+    return 0;
 }

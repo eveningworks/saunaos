@@ -3,19 +3,16 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
-#include "start_menu.h"   // wm_system_actions[], start_menu_refresh()
+#include "start_menu.h"   // start_actions[], start_menu_refresh()
+#include "deskshell_internal.h"
 #include "base/uappreg.h"
-#include "wm_conf.h"      // wm_setting_generation()
-#include "wm_spawn.h"
-#include "wm_log.h"
-#include "kapi.h"
+#include "base/uchange.h"
+#include "win_proto.h"
 #include "base/uexpr.h"
 #include "base/usetting_index.h"
-#include "base/uworker.h"
 #include "media/uclip.h"
 
 #define SETTINGS_SHOWN 5   // the Settings section's rows before "Show all N in System Settings"
-#define SETTINGS_APP "/bin/wm/system/settings"
 
 static char lower(char c) { return (c >= 'A' && c <= 'Z') ? (char)(c + 32) : c; }
 
@@ -46,40 +43,41 @@ int start_search_score(const char *name, const char *q) {
 
 static struct usetting_index g_ix;      // the frame thread's
 static uint32_t g_ix_gen;               // moves each time one is installed
-static uint32_t g_ix_at = (uint32_t)-1; // wm_setting_generation() it was read at
+static uint32_t g_ix_at = (uint32_t)-1; // uchange_settings() it was read at
 static int g_ix_loading;
 
 struct ix_job { struct usetting_index ix; uint32_t at; int rc; };
 
-static void ix_run(void *ctx) {
+static int ix_run(void *ctx) {
     struct ix_job *j = ctx;
-    j->rc = usetting_index_load(&j->ix);
+    return j->rc = usetting_index_load(&j->ix);
 }
 
-static void ix_done(void *ctx) {
+static void ix_done(struct uapp *a, int rc, int err, void *ctx) {
     struct ix_job *j = ctx;
+    (void)a; (void)rc; (void)err;
     g_ix_loading = 0;
     usetting_index_free(&g_ix);
     g_ix = j->ix;
     g_ix_gen++;
     // A FAILED READ IS KEPT FOR WHAT IT HOLDS AND READ AGAIN at the next
     // open, rather than standing for that generation for good.
-    if (j->rc < 0) wm_logf("start: the settings index loaded %d entries, then failed\n", j->ix.count);
+    if (j->rc < 0) fprintf(stderr, "deskshell: the settings index loaded %d entries, then failed\n", j->ix.count);
     g_ix_at = j->rc < 0 ? (uint32_t)-1 : j->at;
     free(j);
     start_menu_refresh();
 }
 
-// Keyed on wm_setting_generation(), which a VALUE change moves too: the
+// Keyed on uchange_settings(), which a VALUE change moves too: the
 // re-read is the worker's, and the old index answers until it is in.
 void start_search_warm(void) {
-    uint32_t at = wm_setting_generation();
+    uint32_t at = uchange_settings();
     if (g_ix_loading || at == g_ix_at) return;
     struct ix_job *j = calloc(1, sizeof *j);
     if (!j) return;
     j->at = at;
     g_ix_loading = 1;
-    if (!uworker_call(ix_run, ix_done, j)) {
+    if (uapp_run_then(shell_app(), ix_run, j, ix_done)) {
         g_ix_loading = 0;
         free(j);
     }
@@ -131,16 +129,16 @@ static int build(const char *q, int act_lo) {
     // own order, which is alphabetical within a folder.
     int apps = gui_app_visible_count(GUI_SHOW_STARTMENU);
     int na = 0;
-    if (!grow((void **)&g_apps, &g_apps_cap, apps + wm_system_action_count, sizeof *g_apps)) return 0;
+    if (!grow((void **)&g_apps, &g_apps_cap, apps + start_action_count, sizeof *g_apps)) return 0;
     for (int tier = 0; tier < START_SEARCH_NONE; tier++) {
         for (int i = 0; i < apps; i++) {
             struct gui_app *a = gui_app_visible_at(GUI_SHOW_STARTMENU, i);
             if (start_search_score(a->name, q) == tier)
                 g_apps[na++] = (struct scored){ { SS_APP, a, -1, a->name }, tier };
         }
-        for (int i = act_lo; i < wm_system_action_count; i++)
-            if (start_search_score(wm_system_actions[i].label, q) == tier)
-                g_apps[na++] = (struct scored){ { SS_ACTION, 0, i, wm_system_actions[i].label }, tier };
+        for (int i = act_lo; i < start_action_count; i++)
+            if (start_search_score(start_actions[i].label, q) == tier)
+                g_apps[na++] = (struct scored){ { SS_ACTION, 0, i, start_actions[i].label }, tier };
     }
     int ns = 0;
     if (!grow((void **)&g_sets, &g_sets_cap, g_ix.count, sizeof *g_sets)) return 0;
@@ -254,12 +252,11 @@ int start_search_open(const struct ss_item *it, const char *query) {
         return g_answer[0] && uclip_set_text(g_answer, (int)strlen(g_answer)) > 0;
     }
     if (it->kind == SS_MORE) {
-        char *argv[] = { (char *)SETTINGS_APP, (char *)"--find", (char *)query, 0 };
-        wm_spawn_argv(argv, 0, 0, 0);
+        uapp_shell_settings(WIN_SHELL_FIND, query);
         return 1;
     }
     const struct usetting_index_entry *e = entry_of(it);
     if (!e) return 0;
-    wm_spawn(SETTINGS_APP, e->name, 0, 0);
+    uapp_shell_settings(WIN_SHELL_SETTING, e->name);
     return 1;
 }

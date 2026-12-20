@@ -6,7 +6,7 @@
 #include "wm_taskbar.h"
 #include "wm_overlay.h"
 #include "crash_notice.h"
-#include "start_menu.h"
+#include "wm_shell.h"
 #include "wm_snap.h"
 #include "context_menu.h"
 #include "confirm_dialog.h"
@@ -304,7 +304,7 @@ static void cmd_probe(struct dbg_out *o, int px, int py, int json) {
     if (confirm_dialog_open)   overlay = "confirm-dialog";
     else if (leave_page_open)  overlay = "leave-page";
     else if (context_menu_open) overlay = "context-menu";
-    else if (start_menu_open)  overlay = "start-menu";
+    else if (wm_shell_start_up() && wm_shell_over(px, py)) overlay = "start-menu";
     else if (taskbar_band_hit(px, py)) overlay = "taskbar";
 
     if (json) {

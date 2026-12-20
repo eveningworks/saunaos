@@ -224,14 +224,51 @@ void uapp_desklet_idle(int adds) {
     wmchan_send(WIN_REQ_DESKLET_IDLE, 0, adds, 0, 0, 0);
 }
 
-void uapp_shell_start_ready(struct uapp_window *w, uint32_t serial) {
+static void shell_send(struct wmchan_msg *m) {
+    if (wmchan()) uchan_send_wait(&g_wmchan, m, sizeof *m, WMCHAN_SEND_WAIT_MS);
+}
+
+void uapp_shell_start_ready(struct uapp_window *w, uint32_t serial, const struct win_shell_ground *g) {
     if (!w || !w->top.slot) return;
-    wmchan_send(WIN_REQ_SHELL_START, (uint32_t)w->top.slot, WIN_SHELL_READY, (int)serial, 0, 0);
+    struct wmchan_msg m;
+    memset(&m, 0, sizeof m);
+    m.type = WIN_REQ_SHELL_START;
+    m.window = (uint32_t)w->top.slot;
+    m.a = WIN_SHELL_READY;
+    m.b = (int32_t)serial;
+    m.ground = *g;
+    shell_send(&m);
     w->top.dirty = 1;   // the frame after it
 }
 
 void uapp_shell_start_done(uint32_t serial) {
     wmchan_send(WIN_REQ_SHELL_START, 0, WIN_SHELL_DONE, (int)serial, 0, 0);
+}
+
+void uapp_shell_row(int what, uint32_t app, int name, int x, int y, int w, int h) {
+    struct wmchan_msg m;
+    memset(&m, 0, sizeof m);
+    m.type = WIN_REQ_SHELL_ROW;
+    m.a = what;
+    m.b = name;
+    m.row = (struct win_shell_row){ x, y, w, h, app };
+    shell_send(&m);
+}
+
+void uapp_shell_act(int what) { wmchan_send(WIN_REQ_SHELL_ACT, 0, what, 0, 0, 0); }
+
+void uapp_shell_settings(int what, const char *text) {
+    size_t n = strlen(text), at = 0;
+    do {
+        struct wmchan_msg m;
+        memset(&m, 0, sizeof m);
+        m.type = WIN_REQ_SHELL_SETTINGS;
+        m.a = what;
+        strlcpy(m.text, text + at, sizeof m.text);
+        at += strlen(m.text);
+        m.b = at >= n;
+        shell_send(&m);
+    } while (at < n);
 }
 
 unsigned uapp_window_popup_begin(struct uapp_window *w) {

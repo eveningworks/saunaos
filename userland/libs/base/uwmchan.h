@@ -96,6 +96,8 @@ struct wmchan_msg {
         struct win_shot shot;       // SCREENSHOT's rect, in and out
         struct win_damage damage;   // PRESENT's changed rects
         struct win_desklet_card card;   // DESKLET's card in its window
+        struct win_shell_ground ground; // SHELL_START's READY
+        struct win_shell_row row;       // SHELL_ROW's
     };
 };
 

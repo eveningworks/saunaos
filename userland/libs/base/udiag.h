@@ -26,6 +26,14 @@ extern "C" {
 // different command.
 int udiag_ask(const char *name, const char *line, char **reply);
 
+// THE OTHER END: this process answers as `name` (one name a process). Call it
+// whenever the loop wakes -- a question bumps the process's wakeword -- and it
+// claims the name once, takes a pending question and sends what `answer`
+// writes: its length, or -1 for a command it does not know. 1 when it
+// answered one. The question is `ask->text`; `flags` and `uid` say who asked.
+struct diag_msg;
+int udiag_serve(const char *name, int (*answer)(const struct diag_msg *ask, char *out, int cap));
+
 #ifdef __cplusplus
 }
 #endif

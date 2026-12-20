@@ -7,7 +7,7 @@
 #include "desktop.h"
 #include "desktop_internal.h"
 #include "base/usetting.h" // the MERGED registry: these settings are declared, not registered
-#include "start_store.h"
+#include "base/ustartstore.h"
 #include "wm_internal.h"
 #include "wm_spawn.h"   // the desktop's verbs start off the frame
 #include "context_menu.h"

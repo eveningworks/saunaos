@@ -66,3 +66,35 @@ done:
     *reply = out;
     return UDIAG_OK;
 }
+
+int udiag_serve(const char *name, int (*answer)(const struct diag_msg *ask, char *out, int cap)) {
+    static int claimed;
+    static char *reply;
+    struct diag_msg m;
+    if (!claimed) {
+        memset(&m, 0, sizeof m);
+        m.type = DIAG_CLAIM;
+        strlcpy(m.name, name, sizeof m.name);
+        claimed = diag(&m) == 1;
+        if (!claimed) return 0;
+    }
+    memset(&m, 0, sizeof m);
+    m.type = DIAG_TAKE;
+    if (diag(&m) != 1) return 0;   // the common case, and the whole cost
+    if (!reply) reply = malloc(DIAG_REPLY_MAX);
+    int n = reply ? answer(&m, reply, DIAG_REPLY_MAX) : 0, sent = 0;
+    do {   // DIAG_F_MORE on every piece but the last, which releases the asker
+        int piece = n - sent > DIAG_CHUNK ? DIAG_CHUNK : n - sent;
+        memset(&m, 0, sizeof m);
+        m.type = DIAG_REPLY;
+        if (n < 0) m.flags = DIAG_F_UNKNOWN;   // not the same as an empty answer
+        if (piece > 0) {
+            memcpy(m.text, reply + sent, (size_t)piece);
+            m.len = (uint32_t)piece;
+            sent += piece;
+        }
+        if (sent < n) m.flags = DIAG_F_MORE;
+        diag(&m);
+    } while (sent < n);
+    return 1;
+}

@@ -13,7 +13,6 @@
 #include "wm_idle.h"
 #include "wm_dnd.h"
 #include "wm_rawin.h"
-#include "start_menu.h"
 #include "context_menu.h"
 #include "calendar_popup.h"
 #include "ui/uui_popup.h"
@@ -29,6 +28,7 @@
 #include "rt/sys.h"   // sys_monotonic_ns(), for the frame timer below
 #include "wm_taskbar.h"
 #include "wm_peek.h"
+#include "wm_shell.h"
 #include "wm_desklets.h"   // the guide lines
 #include "wm_snap.h"
 #include "wm_shadow.h"
@@ -790,7 +790,7 @@ static enum wm_cursor_kind client_cursor_at(int mx, int my) {
     // screen's and the Authentication Required dialog's password: the
     // I-beam, as over any field in a window (wm_overlay.h's `text_at`).
     if (wm_overlay_text_at(mx, my)) return WM_CURSOR_TEXT;
-    if (start_menu_open || wm_login_open) return WM_CURSOR_NORMAL;
+    if (wm_login_open) return WM_CURSOR_NORMAL;
     if (context_menu_open || calendar_open || wm_overlay_modal_open()) return WM_CURSOR_NORMAL;
     if (taskbar_band_hit(mx, my)) return WM_CURSOR_NORMAL;
 
@@ -1682,10 +1682,10 @@ static void draw_taskbar(void) {
         int sx, sy, sw, sh;
         taskbar_start_rect(&sx, &sy, &sw, &sh);
         uint32_t bg = p->bar;
-        if (start_menu_open) bg = p->focus;
+        if (wm_shell_start_up()) bg = p->focus;
         else if (hover == TASKBAR_HOVER_START) bg = p->hover;
         if (bg != p->bar)
-            tb_ground(sx, sy, sw, sh, g.btn_r, bg, light && start_menu_open, p->focus_edge);
+            tb_ground(sx, sy, sw, sh, g.btn_r, bg, light && wm_shell_start_up(), p->focus_edge);
         int ty = sy + (sh - ugfx_char_h()) / 2;
         int mx, my, msz;
         const struct uimg *m = start_icon(&mx, &my, &msz);
@@ -2305,13 +2305,15 @@ static void paint_window(int i, int focus, int has_damage) {
         // window has nothing beside it to shadow.
         if (windows[i]->popup && !windows[i]->no_decor) {
             // Under GLASS the body is see-through: nothing shaded beneath it.
-            (windows[i]->popup_glass && wm_glass_on(WM_GLASS_MENU) ? wm_shadow_draw_hollow
+            (wm_glass_popup(windows[i]) ? wm_shadow_draw_hollow
                                                                     : wm_shadow_draw)(
                 windows[i]->x, windows[i]->y, windows[i]->w, windows[i]->h,
                 corner_radius(windows[i]), WM_SHADOW_POPUP);
             corners_save(windows[i]);
         }
-        if (windows[i]->popup_glass) {
+        if (windows[i]->shell) {
+            wm_shell_draw(windows[i]);   // its ground is Start's own glass
+        } else if (windows[i]->popup_glass) {
             // Glass is the SCENE's pixels under it, so it is composited
             // under the scene clip, not the content clip.
             wm_glass_draw_client(windows[i]);

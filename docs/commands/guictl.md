@@ -7,7 +7,7 @@
 ## Synopsis
 
 ```
-guictl <command> [args...]   (try `guictl help`)
+guictl [-p PROVIDER] <command> [args...]   (try `guictl help`)
 ```
 
 ## Description
@@ -21,7 +21,9 @@ It is one front end onto the **diagnostic registry**: the compositor
 registers as the provider named `gui`, and `diag <name> <cmd>` at the
 serial console reaches that or any other registered service. `guictl`
 names `gui` for you, so it stays the shortest way to ask the window
-manager something.
+manager something. **`-p PROVIDER`** asks another by its name: the Start
+menu is the desktop shell's, and `guictl -p start menu` prints its rows as
+JSON, in its window's coordinates (`guictl shell` says where that is).
 
 That is the whole reason it exists. The bare-metal test laptop has no
 COM port in use, so until now `gui state` could only be typed at a

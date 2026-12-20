@@ -1,6 +1,7 @@
 // See ui/uapp.h for what this is and why.
 #include "ui/uapp_internal.h"
 #include "ui/uui_scrollbar.h"   // the thumbs a whole frame drew, for a test
+#include "base/udiag.h"
 #include "base/uutf8.h"   // a title cut between characters
 #include "base/uopen.h"   // uapp_open_url()
 #include "base/uactivation.h"
@@ -1778,11 +1779,23 @@ static int compositor_gone(struct uapp *a) {
     return !a->running;
 }
 
+static const char *g_diag_name;
+static int (*g_diag_answer)(const struct diag_msg *ask, char *out, int cap);
+
+void uapp_serve_diag(const char *name, int (*answer)(const struct diag_msg *ask, char *out, int cap)) {
+    g_diag_name = name;
+    g_diag_answer = answer;
+    udiag_serve(name, answer);   // claimed now
+}
+
 int uapp_pump(struct uapp *a, int timeout_ms) {
     struct win_event ev;
     static uint32_t dropped_seen;
 
     if (!a->running) return -1;
+    // HERE TOO, not only after a park: a program kept busy never parks, and
+    // is the one most worth asking.
+    if (g_diag_name) udiag_serve(g_diag_name, g_diag_answer);
     // ONCE A PARK'S LENGTH APART, whatever the timeout: a program that
     // polls, or waits less than a park (a game's 16 ms frame), never sits
     // through the silent wait whose end checks below.
@@ -1835,6 +1848,7 @@ int uapp_pump(struct uapp *a, int timeout_ms) {
                 if (tick < wait) wait = tick;
             }
             uchan_client_wait(&g_wmchan, wait);
+            if (g_diag_name) udiag_serve(g_diag_name, g_diag_answer);
             if (uchan_client_pending(&g_wmchan) || g_post_head != g_post_tail) break;
             if (animating) break;
             if (wait == tick) break;       // a tick is due

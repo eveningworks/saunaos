@@ -216,6 +216,9 @@ class RemoteConsole(DebugConsole):
             # an unquoted `;` ended the command -- `gui input key C; wait 30;
             # keyup C` pressed and never let go. guictl passes it on whole.
             return "guictl " + shlex.quote(command[4:])
+        if command.startswith("diag "):
+            _, who, line = command.split(" ", 2)
+            return f"guictl -p {shlex.quote(who)} {shlex.quote(line)}"
         if command == "gui":
             return "guictl help"
         if command.startswith("sh "):

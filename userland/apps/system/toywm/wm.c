@@ -41,8 +41,7 @@
 #include "wm_geometry.h"
 #include "wm_debug.h"
 #include "win_role.h"
-#include "start_menu.h"
-#include "start_store.h"
+#include "base/ustartstore.h"
 #include "wm_tooltip.h"
 #include "context_menu.h"
 #include "calendar_popup.h"
@@ -590,7 +589,7 @@ void open_app_line(const struct gui_app *app, const char *line, const char *path
     // menu's Open count too. A "recent" list that disagreed with what
     // you just did would not be worth keeping.
     if (!app) return;
-    if (start_menu_recent_on()) start_store_record_launch(app->app_id);
+    if (start_store_recent_on()) start_store_record_launch(app->app_id);
 
     if (!line) return;
     // Exec= is a command line (`scummvm --games`), not a path.
@@ -910,12 +909,11 @@ void close_window(int idx) {
 // A finished reload goes in only when nothing points into the registry.
 static void install_desktop_entries(void) {
     // Never mid-interaction. The selection, the armed click and the drag
-    // are all REGISTRY INDICES, and an install renumbers them; an open
-    // Start menu would have its rows move under the cursor between press
-    // and release. Deferring costs nothing -- the result waits.
+    // are all REGISTRY INDICES, and an install renumbers them. Deferring
+    // costs nothing -- the result waits.
     // A context menu draws its rows' labels from the entries (a jump
     // list's Tasks, the desktop's Open >): the install frees them.
-    if (start_menu_open || context_menu_open || desktop_drag_active()) return;
+    if (context_menu_open || desktop_drag_active()) return;
 
     struct gui_apps_set set;
     struct icon_batch icons;
@@ -928,6 +926,7 @@ static void install_desktop_entries(void) {
     // own); the read itself ran on the worker. Timed in two halves
     // because a slow one is worth a line naming WHICH.
     desktop_entries_changed();
+    wm_shell_apps_changed();   // the shell reads them for itself
     uint32_t layout_ms = (uint32_t)((sys_monotonic_ns() - t0) / 1000000u);
     if (build_ms + layout_ms >= 100) {
         wm_logf("wm: desktop reload took %u ms (read %u ms on the worker, layout %u ms)\n",
@@ -1384,6 +1383,7 @@ void wm_run(void) {
     if (!wm_greeter) gui_apps_load();
     // AFTER the registry: the store asks it which apps exist, so their
     // history can be found by id (start_store.c).
+    start_store_use(&(struct start_store_io){ wm_conf_load, wm_conf_set, wm_conf_unset });
     if (!wm_greeter) start_store_load();
 
     window_count = 0;
@@ -1490,7 +1490,7 @@ void wm_run(void) {
             }
             // A ghost in flight wants a frame every WM_ANIM_FRAME_MS, not
             // the idle park (wm_anim.h).
-            if ((wm_anim_active() || start_menu_animating()) && wait_ms > WM_ANIM_FRAME_MS)
+            if (wm_anim_active() && wait_ms > WM_ANIM_FRAME_MS)
                 wait_ms = WM_ANIM_FRAME_MS;
             {
                 int fw = wm_flash_wait_ms();
@@ -1516,10 +1516,10 @@ void wm_run(void) {
                 int nw = network_wait_ms();
                 if (nw >= 0 && (uint32_t)nw < wait_ms) wait_ms = (uint32_t)nw;
             }
-            // The search field's caret blinks: wake for its next flip.
+            // A field's caret blinks: wake for its next flip.
             {
-                int cw = start_menu_wait_ms();
-                if (cw >= 0 && (uint32_t)cw < wait_ms) wait_ms = (uint32_t)cw;
+                int tip = wm_tooltip_wait_ms();   // a tooltip's delay
+                if (tip >= 0 && (uint32_t)tip < wait_ms) wait_ms = (uint32_t)tip;
                 int ew = emoji_picker_wait_ms();
                 if (ew >= 0 && (uint32_t)ew < wait_ms) wait_ms = (uint32_t)ew;
                 int ow = wm_overlay_caret_wait_ms();   // the login screen's, a dialog's
@@ -1857,12 +1857,7 @@ void wm_run(void) {
         // fixing the same symptom on the volume flyout.
         if (mouse_moved && wm_overlay_hover(mx, my, buttons)) WM_REDRAW();
 
-        // Closes the Start menu once a just-clicked row's brief flash
-        // has shown long enough -- independent of clicks/movement, so
-        // it still fires even if the mouse hasn't moved since the
-        // click. See start_menu.c's own comment on this.
-        start_menu_update();
-        // The hover delay, on the same tick as the menu's click flash.
+        // The hover delay.
         wm_tooltip_update();
 
         // Title-bar button hover/press feedback -- hover only matters
@@ -2054,9 +2049,8 @@ void wm_run(void) {
                         WM_REDRAW();
                     } else if (!g_super_used && !wm_overlay_modal_open() &&
                                !wm_shortcut_inhibited(f)) {
-                        if (start_menu_open) start_menu_close();
-                        else if (wm_shell_start_up()) wm_shell_start_close();
-                        else start_menu_open_now();
+                        if (wm_shell_start_up()) wm_shell_start_close();
+                        else wm_shell_start_open();
                         WM_REDRAW();
                     }
                 } else if (key == KEY_ALT && !key_down && wm_switcher_active()) {

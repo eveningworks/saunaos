@@ -143,6 +143,23 @@ void ugfx_blit_glass(struct ugfx_surface *s, int x, int y, int w, int h,
     ugfx_mark_dirty_rect(s, x0, y0, x1 - x0, y1 - y0);
 }
 
+void ugfx_unmix(uint32_t *out, const uint32_t *on_black, const uint32_t *on_white, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        uint32_t b = on_black[i] & 0xFFFFFF, w = on_white[i] & 0xFFFFFF;
+        if (b == w) { out[i] = 0xFF000000u | b; continue; }
+        // GREEN for the alpha, any channel would do: they were blended alike.
+        int a = 255 - ((int)((w >> 8) & 0xFF) - (int)((b >> 8) & 0xFF));
+        if (a <= 0) { out[i] = 0; continue; }
+        if (a > 255) a = 255;
+        uint32_t c = 0;   // black holds the colour times its alpha
+        for (int sh = 0; sh < 24; sh += 8) {
+            uint32_t v = (((b >> sh) & 0xFF) * 255u + (uint32_t)a / 2) / (uint32_t)a;
+            c |= (v > 255 ? 255 : v) << sh;
+        }
+        out[i] = (uint32_t)a << 24 | c;
+    }
+}
+
 void ugfx_fade_over(struct ugfx_surface *s, int x, int y, int w, int h,
                     const uint32_t *backdrop, uint8_t alpha) {
     if (!s || !s->pixels || !backdrop || w <= 0 || h <= 0) return;

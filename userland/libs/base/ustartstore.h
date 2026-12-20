@@ -1,5 +1,5 @@
-#ifndef START_STORE_H
-#define START_STORE_H
+#ifndef ULIB_USTARTSTORE_H
+#define ULIB_USTARTSTORE_H
 
 // THE START MENU'S OWN STATE: what is pinned, and what has been
 // launched. One file, `~/.config/start-menu.conf`, keyed by APP ID.
@@ -29,6 +29,33 @@
 // has.
 
 #include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// READ BY TWO PROCESSES, WRITTEN BY ONE. The shell lists what is pinned and
+// recent; the compositor, which also launches from the desktop and the
+// taskbar and keeps the taskbar's pins here, writes. uconf_set() rewrites the
+// whole file, so a second writer would put back the first one's old values.
+// The writer says how it writes; with none, a change is this process's memory
+// alone and the next load reads what the writer made of it.
+struct etc_config_buf;
+struct start_store_io {
+    int (*load)(const char *path, struct etc_config_buf *buf);
+    int (*set)(const char *path, const char *key, const char *value);
+    int (*unset)(const char *path, const char *key);
+};
+void start_store_use(const struct start_store_io *io);
+
+// Has the file moved since it was loaded?
+int start_store_stale(void);
+
+// `desktop.start.recent`, on unless it says off -- and OFF FORGETS: the
+// launches already recorded go too, as Windows' "Show recently opened items"
+// clears its list. Asked fresh, because a launch from a desktop icon records
+// without the menu ever having opened.
+int start_store_recent_on(void);
 
 // Reads the file. Called once as the desktop starts; safe to call
 // again, which is what a caller does after something else may have
@@ -85,5 +112,9 @@ uint32_t start_store_last_seq(const char *app_id);
 // Recent is empty. Pins are untouched. Free when there is nothing to
 // forget.
 void start_store_forget_launches(void);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

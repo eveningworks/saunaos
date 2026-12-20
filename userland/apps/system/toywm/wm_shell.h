@@ -18,9 +18,6 @@
 // shell decides how big it is and draws it.
 
 #define WM_SHELL_HOST "/bin/wm/system/deskshell"
-// Start's name to wm_overlay_close_others(): not the table's "start", which is
-// the compositor's own menu until the shell's replaces it.
-#define WM_SHELL_START "shell start"
 
 // Once per frame: the shell started or restarted, an opening it has not
 // heard of sent to it, and one it never answered given up.
@@ -46,8 +43,24 @@ int  wm_shell_press(void);
 // windows[idx], just created by the shell with WIN_DIALOG_SHELL, is Start's:
 // hidden from the start. Renumbers windows[].
 void wm_shell_adopt(int idx);
-// WIN_REQ_SHELL_START: `what` is WIN_SHELL_*, `serial` the opening it answers.
-void wm_shell_request(int what, uint32_t serial);
+// WIN_REQ_SHELL_START: `what` is WIN_SHELL_*, `serial` the opening it answers,
+// `g` the ground READY comes with.
+struct win_shell_ground;
+void wm_shell_request(int what, uint32_t serial, const struct win_shell_ground *g);
+// WIN_REQ_SHELL_ROW, _ACT and _SETTINGS, honoured only while Start shows.
+struct win_shell_row;
+void wm_shell_row(int what, const struct win_shell_row *row, int name);
+void wm_shell_act(int what);
+void wm_shell_settings(int what, const char *piece, int last);
+// What it lists has changed, for it to read again or put right.
+void wm_shell_apps_changed(void);
+void wm_shell_pin_changed(const char *app_id, int pinned);
+
+// Start's rect while it shows, 1; its content, drawn; is the point on it.
+struct window;
+int  wm_shell_start_rect(int *x, int *y, int *w, int *h);
+void wm_shell_draw(const struct window *w);
+int  wm_shell_over(int x, int y);
 // windows[idx], Start's, has a frame of w x h: shown with it if it is the one
 // waited for. Returns the window's index, which that changes.
 int  wm_shell_presented(int idx, int w, int h);

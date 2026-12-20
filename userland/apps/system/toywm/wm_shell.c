@@ -6,9 +6,17 @@
 #include "wm_keep.h"
 #include "wm_log.h"
 #include "wm_login.h"
+#include "wm_glass.h"
+#include "wm_spawn.h"
+#include "wm_tooltip.h"
+#include "leave_page.h"
 #include "wm_overlay.h"
 #include "wm_shadow.h"    // wm_damage_window_rect()
 #include "wm_taskbar.h"
+#include "base/uappreg.h"
+#include "base/ugrow.h"
+#include "base/ustartstore.h"
+#include "ui/uui_primitives.h"
 #include "rt/sys.h"
 #include "kapi.h"
 #include <stdio.h>
@@ -59,6 +67,18 @@ static void damage_button(void) {
     WM_REDRAW();
 }
 
+static struct win_shell_ground g_ground;
+
+static int tell_news(int what, int32_t b, uint32_t app) {
+    struct win_event ev;
+    k_memset(&ev, 0, sizeof ev);
+    ev.type = WIN_EV_SHELL_NEWS;
+    ev.a = what;
+    ev.b = b;
+    ev.mods = app;
+    return g_host.pid && wm_client_push_event(g_host.pid, &ev);
+}
+
 static int push(int open) {
     struct win_event ev;
     k_memset(&ev, 0, sizeof ev);
@@ -72,7 +92,10 @@ static int push(int open) {
 static struct { int key; uint8_t mods; } g_early[32];   // typed before there was a surface
 static int g_nearly;
 
+static int g_apps_owed;
+
 static void tell(void) {
+    if (g_apps_owed && surface_idx() >= 0 && tell_news(WIN_SHELL_NEWS_APPS, 0, 0)) g_apps_owed = 0;
     if (g_close_owed && push(0)) g_close_owed = 0;
     if (g_close_owed || g_start != OPENING || g_told || surface_idx() < 0) return;
     g_told = push(1);
@@ -121,7 +144,8 @@ static void place(int w, int h, int *x, int *y) {
 
 void wm_shell_start_open(void) {
     if (g_start != DOWN || wm_greeter || wm_login_open || wm_overlay_modal_open()) return;
-    wm_overlay_close_others(WM_SHELL_START);
+    wm_overlay_close_others("start");
+    start_store_recent_on();   // off: the file forgets too, and only this process writes it
     g_start = OPENING;
     if (++g_serial == 0) g_serial = 1;
     g_told = g_ready = g_nearly = 0;
@@ -136,6 +160,7 @@ void wm_shell_start_close(void) {
     int was_up = g_start == UP;
     g_start = DOWN;   // first: dismissing its menu below comes back here
     if (was_up) {
+        wm_tooltip_cancel();
         int i = surface_idx();
         if (i >= 0) {
             struct window *w = windows[i];
@@ -176,11 +201,77 @@ void wm_shell_adopt(int idx) {
     tell();
 }
 
-void wm_shell_request(int what, uint32_t serial) {
+void wm_shell_request(int what, uint32_t serial, const struct win_shell_ground *g) {
     if (serial != g_serial || g_start == DOWN) return;   // of an opening already over
-    if (what == WIN_SHELL_READY) g_ready = g_start == OPENING;
+    if (what == WIN_SHELL_READY) { g_ready = g_start == OPENING; g_ground = *g; }
     else if (what == WIN_SHELL_DONE) wm_shell_start_close();
 }
+
+// Start is up, or has the keys already: a name typed at once, and Enter, are
+// all heard before the first frame.
+static int asked(void) { return g_start == UP || (g_start == OPENING && g_told); }
+
+void wm_shell_row(int what, const struct win_shell_row *row, int name) {
+    if (what == WIN_SHELL_UNTIP) { wm_tooltip_cancel(); return; }
+    struct gui_app *app = asked() ? gui_app_by_hash(row->app) : 0;
+    int i = surface_idx();
+    if (!app || i < 0) return;
+    const struct window *w = windows[i];
+    if (what == WIN_SHELL_OPEN) open_app(app);
+    else if (g_start != UP) return;   // the others are about a row on the screen
+    else if (what == WIN_SHELL_MENU) wm_start_row_menu(app, wm_ptr_x, wm_ptr_y);
+    else if (what == WIN_SHELL_TIP)
+        wm_tooltip_track(name ? app->name : app->comment, w->x + row->x, w->y + row->y, row->w, row->h);
+}
+
+void wm_shell_act(int what) {
+    if (!asked()) return;
+    if (what == WIN_SHELL_LOCK) { if (!wm_greeter && !wm_login_open) wm_login_show(WM_LOGIN_LOCK); }
+    else if (what == WIN_SHELL_EXIT) leave_page_show(LEAVE_EXIT);
+    else if (what == WIN_SHELL_RESTART) leave_page_show(LEAVE_RESTART);
+    else if (what == WIN_SHELL_SHUTDOWN) leave_page_show(LEAVE_SHUTDOWN);
+}
+
+#define SETTINGS_APP "/bin/wm/system/settings"
+
+void wm_shell_settings(int what, const char *piece, int last) {
+    static char *text;
+    static int len, cap;
+    int n = (int)k_strlen(piece);
+    if (!UGROW(text, cap, len + n + 1)) { len = 0; return; }
+    k_memcpy(text + len, piece, (size_t)n + 1);
+    len += n;
+    if (!last) return;
+    len = 0;
+    if (!asked()) return;
+    if (what == WIN_SHELL_SETTING) wm_spawn(SETTINGS_APP, text, 0, 0);
+    if (what == WIN_SHELL_FIND) {
+        char *argv[] = { (char *)SETTINGS_APP, (char *)"--find", text, 0 };
+        wm_spawn_argv(argv, 0, 0, 0);
+    }
+}
+
+void wm_shell_apps_changed(void) { g_apps_owed = 1; tell(); }
+
+// Not owed: one the shell's inbox had no room for is in the file it reads at
+// the next opening.
+void wm_shell_pin_changed(const char *app_id, int pinned) {
+    tell_news(WIN_SHELL_NEWS_PIN, pinned, gui_app_hash(app_id));
+}
+
+int wm_shell_start_rect(int *x, int *y, int *w, int *h) {
+    int i = g_start == UP ? surface_idx() : -1;
+    if (i < 0) return 0;
+    *x = windows[i]->x; *y = windows[i]->y; *w = windows[i]->w; *h = windows[i]->h;
+    return 1;
+}
+
+int wm_shell_over(int px, int py) {
+    int x, y, w, h;
+    return wm_shell_start_rect(&x, &y, &w, &h) && uui_hit(x, y, w, h, px, py);
+}
+
+void wm_shell_draw(const struct window *w) { wm_glass_draw_shell(w, &g_ground); }
 
 int wm_shell_presented(int idx, int cw, int ch) {
     if (g_start != OPENING || !g_ready) return idx;
@@ -203,7 +294,7 @@ void wm_shell_client_gone(int pid) {
     // ITS MENU GOES WITH IT, but an opening it had not shown is owed to the
     // next one: the person pressed Start and has seen nothing yet.
     if (g_start == UP) { g_start = DOWN; damage_button(); }
-    g_told = g_ready = g_close_owed = 0;
+    g_told = g_ready = g_close_owed = g_apps_owed = 0;   // the next one reads the entries as it starts
     wm_helper_gone(&g_host, pid);
 }
 
@@ -222,10 +313,14 @@ int wm_shell_describe(char *out, int cap) {
     static const char *const NAME[] = { "down", "opening", "up" };
     int i = surface_idx();
     const struct window *w = i >= 0 ? windows[i] : 0;
+    // Hidden, the rect is where the next opening would be, as big as it is now.
+    int x = 0, y = 0;
+    if (w && g_start == UP) x = w->x, y = w->y;
+    else if (w) place(w->client_w, w->client_h, &x, &y);
     int n = snprintf(out, (size_t)cap,
                      "{\"host\":%d,\"failures\":%d,\"start\":\"%s\",\"serial\":%u,\"surface\":%d,"
                      "\"rect\":[%d,%d,%d,%d]}",
                      g_host.pid, g_host.failures, NAME[g_start], g_serial, w ? (int)w->client_win : -1,
-                     w ? w->x : 0, w ? w->y : 0, w ? w->w : 0, w ? w->h : 0);
+                     x, y, w ? w->client_w : 0, w ? w->client_h : 0);
     return n < cap ? n : cap - 1;
 }

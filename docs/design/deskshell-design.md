@@ -84,6 +84,28 @@ also reads every application entry and decodes their icons. Not measured.
 
 Missing it stops the track and goes back to the maintainer, not on to stage 2.
 
+## What it costs, measured (2026-12-20)
+
+The same tool and machine, 20 of each, medians with the worst in brackets:
+
+| Gesture | Pacing off, before | after | As shipped, before | after |
+|---|---|---|---|---|
+| Super opens Start | 5.9 (7.0) ms | 10.1 (10.9) ms | 18.1 (27.6) ms | 19.1 (21.4) ms |
+| Right arrow, the next folder | 5.7 (6.5) ms | 9.8 (10.3) ms | 11.8 (47.5) ms | 15.8 (32.4) ms |
+| Super closes it | 1.2 (4.7) ms | 5.0 (5.9) ms | 9.1 (16.1) ms | 17.8 (23.6) ms |
+
+**The bar is met.** `settled` equals `first` throughout, and a drag of the
+scrollbar from end to end in a quarter of a second shows 13 pictures of the
+list where it showed 10 (`start_latency.py --drag`).
+
+**With transparency on it is close to the edge**, and the bar did not cover it:
+pacing off, opening takes 15.0 ms where it took 7.7, the next folder 13.1 where
+it took 8.1. The shell draws the menu twice for its alpha, and toywm blends it.
+
+**Start no longer draws while nothing moves.** Opened on a folder too short for a
+scrollbar, the old one redrew for as long as it was open: the bar's tween ended
+only by being read, and only drawing the bar read it.
+
 ## Who owns what
 
 **toywm stays the one writer of `start-menu.conf`, and the one launcher.**
@@ -97,9 +119,16 @@ Missing it stops the track and goes back to the maintainer, not on to stage 2.
   the focus (`wm_attention_launched()`) with no launch token needed.
 
 So the shell READS the application entries, the settings and the store, and
-ASKS for every change: launch this entry, pin it, add it to the desktop. It
-reads the files again when they change. When the taskbar and the desktop move,
-the store and the launching move with them, and toywm stops reading them.
+ASKS for every change. It is told when the entries change or an app is pinned
+(`WIN_EV_SHELL_NEWS`), and looks at the store's file again at each opening. When
+the taskbar and the desktop move, the store and the launching move with them,
+and toywm stops reading them. The store's one reader is `base/ustartstore.h`,
+which the writer gives its way of writing.
+
+**A row's right-click menu and its tooltip are toywm's own**, for now: the shell
+says which app and where, and toywm opens the menu the taskbar's buttons use or
+shows the tooltip after its delay. Both look and behave as they did, the menu's
+four rows are all things toywm does, and it is two messages instead of five.
 
 **The application list is built by both for now**, from one source:
 `base/uappreg.h`, since a desktop-entry database names no widget and no window.
@@ -147,11 +176,12 @@ counted where a new window's place is stepped from the last.
 - **toywm's own shortcuts are matched before the key is sent**, where today the
   menu is offered it first and gives it back: a key cannot be given back across
   a process.
-- **Glass**: the pixel mark client menus use (`WIN_GLASS_PX`), read with
-  Start's own opacity and style rather than the menus'. The mark carries a
-  tint, so the app column's lighter band is a second tint.
-- **The row's right-click menu** is the toolkit's, a popup anchored in Start's
-  window.
+- **Glass**: the ground stays toywm's to paint, as Start's own glass with the
+  app column's lighter band, and the shell's pixels go over it. Its card arrives
+  with READY (`struct win_shell_ground`). With transparency on the shell draws
+  the menu twice, on black and on white, for true alpha (`ugfx_unmix()`, the
+  desklets' way): marked pixels alone left a light halo round every letter. With
+  it off the menu is drawn once and nothing is blended.
 
 ## The protocol
 
@@ -162,15 +192,14 @@ All of it is refused, and logged once, from any process but the shell.
 | `WIN_REQ_DIALOG` with `WIN_DIALOG_SHELL` | to toywm | creates Start's surface |
 | `WIN_EV_SHELL_START` | to the shell | open or over, and the opening's serial |
 | `WIN_REQ_SHELL_START` | to toywm | READY (the next frame is it) or DONE (close it), and the serial |
-| launch | to toywm | an app id; toywm's own entry is what runs (step 4) |
-| pin, unpin | to toywm | an app id, and Start or the taskbar (step 4) |
-| add to desktop | to toywm | an app id (step 4) |
-| action | to toywm | lock, exit, restart, shut down: the Leave page opens (step 4) |
+| `WIN_REQ_SHELL_ROW` | to toywm | OPEN, MENU, TIP or UNTIP, the app and its row's rect |
+| `WIN_REQ_SHELL_ACT` | to toywm | lock, exit, restart, shut down: the Leave page opens |
+| `WIN_REQ_SHELL_SETTINGS` | to toywm | a setting to show, or a query for System Settings' find box |
+| `WIN_EV_SHELL_NEWS` | to the shell | the entries changed, or an app was pinned or unpinned |
 
-**A launch names an APP ID, never a command line.** toywm starts its own entry
-for that id, so the shell cannot ask for a program no entry names. The two rows
-that are not apps -- a setting, and "Show all in System Settings" -- carry an
-argument, so they are two actions of their own.
+**A launch names an APP, by a hash of its id, never a command line.** toywm
+starts its own entry for it, so the shell cannot ask for a program no entry
+names. All of it is honoured only while Start shows.
 
 ## When it runs
 
@@ -185,7 +214,7 @@ it. The price is its memory with Start closed: the two buffers alone are about
 - **Start pressed while it is down is owed**, as an added desklet is, and opens
   when it has connected.
 - It is restarted after a death. Three within ten seconds of starting stop it
-  until the next press, and the crash notice says so.
+  until the next press; only the log says so.
 - **Restart, Shut down and Lock do not need it**: the Leave page, the lock
   screen, Super+L and the Start button's right-click menu stay in toywm.
 - No shell in the greeter: the sign-in screen has no Start.
@@ -194,11 +223,15 @@ it. The price is its memory with Start closed: the two buffers alone are about
 
 ## Testing
 
-`gui menu --json` is what the Start tests read, from the code that lays the
-menu out -- which will be another process. The shell claims a name of its own
-in the diagnostic registry, as soundd has `snd`, and answers the same JSON, so
-`DebugConsole.menu()` changes and the tools calling it do not. `gui sync`
-already waits for the clients that input went to; it has to count the shell.
+The rows are the shell's to tell: it answers `diag start menu` in its window's
+coordinates (`report.c`, `uapp_serve_diag()`), and `gui shell` says where toywm
+has that window. `DebugConsole.menu()` puts the two together, so the tools
+calling it did not change. On a real machine it is `guictl -p start menu`.
+
+The move was held to 48 pictures of the menu before and after: three list
+styles, transparency on and off, opened, searched, hovered, selected, scrolled.
+Every row is where it was. With transparency off what differs is the shadow, by
+at most 4 steps of 255, and some forty pixels on the corners.
 
 Each stage also needs: the crash and the owed press driven for real; a check
 that a stranger's request is refused; the picture compared with today's, glass
@@ -214,12 +247,27 @@ timed with the work per motion counted.
       (`base/uappreg.h`, toywm's `gui_apps.c` before), toywm on it.
    3. **BUILT 2026-12-20.** The host, the surface and the messages, with a plain
       card only `gui shell open` shows (`wm_shell.c`, `deskshell_test.py`).
-   4. Start and search moved over, the old ones deleted in the same change:
-      two Starts would drift.
-   5. The tests, then the measurement above on the ASUS.
-2. **Decide.** The tray and the notifications next, if stage 1 met its bar.
-3. **The tray, Quick Settings, the flyouts, notifications.** No window list.
-4. **The taskbar.** The window list as events (each window's title, app, state,
+   4. **BUILT 2026-12-20.** Start and search moved over, the old ones deleted in
+      the same change: two Starts would drift.
+   5. **BUILT 2026-12-20.** The tests, then the measurement above on the ASUS.
+2. **Decide.** Stage 1 met its bar, and stage 3 is picked (2026-12-20).
+3. **The cards over the strip, and the notifications** (next): Quick Settings,
+   the volume, brightness, network, battery, drives, keyboard layout and remote
+   cards, the calendar with its notification list, and the pop-ups in the
+   corner. THE TRAY'S ICONS AND THE CLOCK STAY with the strip until stage 4: they
+   are drawn on it, and two programs drawing one strip is worse than either
+   alone. A click on one asks the shell to open its card. Known before starting:
+   - `wm_quick.c`, `wm_flyout.c`, `tray_slider_popup.c`, the `*_popup.c` cards,
+     `wm_notify.c` and `crash_notice.c`. The cards read no window list;
+     `wm_notify.c` looks a sender's icon up in it, and `crash_notice.c` looks for
+     the Installer and force-quits what Leave could not close.
+   - A card is placed by its icon, where Start has one place, and Quick Settings
+     opens the others as pages. Sliders are dragged, which Start's bar is too.
+   - The corner's pop-ups are PASSIVE: no grab, no keys, and up beside anything.
+     Start's surface is neither, so they need a kind of their own.
+   - The sign-in screen has no shell, and shows the keyboard layouts' list.
+   - Set the bar first, and time today's cards on the ASUS before moving them.
+4. **The taskbar**, its tray and clock with it. The window list as events (each window's title, app, state,
    progress, badge and attention), requests to activate, minimize, close and
    reorder, a reserved edge, and the peek thumbnails -- which the compositor
    should go on drawing, from a rect the shell names.

@@ -37,7 +37,7 @@
 - A GRID'S KEYS ARE TWO-LEVEL
 - TEXT THAT DOES NOT FIT IS MARKED, NOT JUST CUT
 - THE PANEL HAS A TOOLTIP, AND IT TAKES NO INPUT
-- AND EVERY PATH THAT CLOSES THE START MENU GOES THROUGH `start_menu_close()`
+- AND EVERY PATH THAT CLOSES THE START MENU GOES THROUGH THE COMPOSITOR
 - SEARCH RANKS: exact, then prefix, then substring
 - TYPING GOES TO THE SEARCH FIELD WHENEVER THE MENU IS OPEN
 - A Start-menu entry launches a RING-3 program
@@ -555,7 +555,7 @@ this the obvious way), not from how much history it accumulated.
 
 - **THE PINS LEAD THE STRIP, A RUNNING PIN'S WINDOWS STAND IN ITS
   PLACE, AND A DRAG STAYS ON ITS OWN SIDE.** `taskbar_layout()` resolves
-  `start_store.h`'s `taskbar` list against the registry each layout
+  `ustartstore.h`'s `taskbar` list against the registry each layout
   (`resolve_pins()`): a pin with no window is an icon-wide button with
   `first == -1` and `pin_app` set -- so every reader of a button's
   `first` (hit rects, hover, the renderer, `gui taskbar`) checks it --
@@ -624,7 +624,7 @@ this the obvious way), not from how much history it accumulated.
   All Apps or the last folder used instead.
 
 - **WHAT IS PINNED AND WHAT HAS BEEN LAUNCHED IS KEYED BY APP ID**, in
-  `~/.config/start-menu.conf` (`userland/apps/system/toywm/start_store.h`). Not by name and
+  `~/.config/start-menu.conf` (`userland/libs/base/ustartstore.h`). Not by name and
   not by row: both move -- a rename, and every reload's re-sort -- and
   the desktop's Name-keyed icon positions already pay that price. A
   launch is recorded in `open_app()`, the ONE place a launcher starts
@@ -655,9 +655,9 @@ this the obvious way), not from how much history it accumulated.
   nothing re-lays-out under the pointer. Every list style keeps the
   DETAILED height cap, and Detailed and Grid its width; COMPACT fits its
   names, so its card narrows to what the footer's buttons need. `start_power` offers a TAIL of
-  `wm_system_actions[]` -- `foot_count()`/`foot_action()` -- to the
+  `start_actions[]` -- `foot_count()`/`foot_action()` -- to the
   footer AND to search. `start_recent=off` FORGETS: launches are
-  unrecorded and the stored ones removed (`start_menu_recent_on()`,
+  unrecorded and the stored ones removed (`start_store_recent_on()`,
   asked by `open_app()` before it records). Hover opens a folder after a
   150 ms DWELL, so a hand crossing the rail does not switch folders.
 
@@ -686,11 +686,12 @@ this the obvious way), not from how much history it accumulated.
   widget version for a ring-3 app and cannot be reused: the panel has no
   widget tree and no surfaces of its own.
 
-- **AND EVERY PATH THAT CLOSES THE START MENU GOES THROUGH
-  `start_menu_close()`.** Three did it by clearing the flag inline, so
-  the one thing a close has to tidy was done in one of them and
-  forgotten in the others -- measured: a launch left the tooltip on
-  screen over a menu that had gone.
+- **AND EVERY PATH THAT CLOSES THE START MENU GOES THROUGH THE
+  COMPOSITOR**: the shell asks (`shell_close()`), toywm hides it
+  (`wm_shell_start_close()`) and says so, and `start_menu_closed()` tidies.
+  Three paths once cleared the flag inline, so the one thing a close has to
+  tidy was done in one of them and forgotten in the others -- measured: a
+  launch left the tooltip on screen over a menu that had gone.
 
 - **SEARCH RANKS: exact, then prefix, then substring**, ties keeping the
   list's own order. "te" offers Terminal before Crash Test, which is

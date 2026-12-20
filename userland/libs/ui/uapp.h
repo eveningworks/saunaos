@@ -752,8 +752,20 @@ void uapp_desklet_idle(int adds);
 // The shell's two answers to WIN_EV_SHELL_START (through uapp_desc.on_event),
 // for opening `serial`: the menu is laid out in `w` and the frame this asks
 // for is the one to show; and the menu is done with, close it.
-void uapp_shell_start_ready(struct uapp_window *w, uint32_t serial);
+struct win_shell_ground;
+void uapp_shell_start_ready(struct uapp_window *w, uint32_t serial, const struct win_shell_ground *g);
 void uapp_shell_start_done(uint32_t serial);
+// What its rows and buttons ask of the compositor (WIN_REQ_SHELL_*): `what`
+// is WIN_SHELL_*, `app` gui_app_hash(), the rect the row's in the window.
+void uapp_shell_row(int what, uint32_t app, int name, int x, int y, int w, int h);
+void uapp_shell_act(int what);
+void uapp_shell_settings(int what, const char *text);
+
+// ANSWER A DIAGNOSTIC as `name` (base/udiag.h's udiag_serve(), asked each
+// time this program's loop wakes), for state only this program has -- what
+// its tests read. `answer` runs on the main thread.
+struct diag_msg;
+void uapp_serve_diag(const char *name, int (*answer)(const struct diag_msg *ask, char *out, int cap));
 // Brought forward with the focus -- granted only while this program has the focus (one of its
 // windows is the focused one), so it moves the focus among its own windows and never steals it.
 // One-way: nothing says whether it was granted. uapp_activate() is the main window's.

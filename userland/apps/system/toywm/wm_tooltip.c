@@ -75,6 +75,12 @@ static void measure(int *out_w, int *out_h, int *out_lines) {
     *out_h = lines * ugfx_char_h() + 8;
 }
 
+int wm_tooltip_wait_ms(void) {
+    if (!tip_text[0] || wm_tooltip_open) return -1;
+    uint64_t rested = sys_ticks() - hot_since;
+    return rested >= UUI_TOOLTIP_DELAY_TICKS ? 0 : (int)(UUI_TOOLTIP_DELAY_TICKS - rested) * 10;
+}
+
 void wm_tooltip_update(void) {
     if (!tip_text[0] || wm_tooltip_open) return;
     if (sys_ticks() - hot_since < UUI_TOOLTIP_DELAY_TICKS) return;

@@ -948,8 +948,8 @@ from the default (a sound card, a USB mouse, `--reboot`).
   touching `wm_client.c`'s popup path, `uapp_surface.c`'s surface table or
   `uui_menubar.c`'s open/close paths.
 - **`start_menu_test.py`** -- the Start menu's FOLDERS, search field and
-  keyboard (`userland/apps/system/toywm/start_menu.c`, and `wm_overlay.h`'s `key` op
-  that makes typing into an overlay possible at all). 23 checks: the
+  keyboard (`userland/apps/system/deskshell/start_menu.c`, the desktop shell's;
+  `deskshell_test.py` has what lies between it and the compositor). 23 checks: the
   menu reports two columns with the app rows starting right of the
   sidebar, clicking a folder shows exactly that folder's apps (compared
   against `gui menu --json`'s own app-to-folder list, with the selection
@@ -998,8 +998,8 @@ from the default (a sound card, a USB mouse, `--reboot`).
   flash after the click, so reading the rows after it raced that close
   (red with `open=False` under a loaded suite). Removing the freeze
   reddens exactly that check. Run it after
-  touching `start_menu.c`, `start_store.c`, `wm_tooltip.c`, the overlay
-  table or a `.desktop` `Category=`.
+  touching `start_menu.c`, `ustartstore.c`, `wm_shell.c`, `wm_tooltip.c`
+  or a `.desktop` `Category=`.
   Its SETTINGS AND SUMS half (`start_search.c`): "screen" lists a Best
   match, a Settings heading over settings and pages (the Screen page,
   none twice) and "Show all N in System Settings", which opens Settings
@@ -1943,7 +1943,7 @@ from the default (a sound card, a USB mouse, `--reboot`).
   checks; `wm_scale_changed()` doing nothing reddens the window's growth
   and its round trip. In `gui_regress.py`.
 - **`pins_test.py`** -- pinned taskbar apps (`wm_taskbar.h`,
-  `start_store.h`'s `taskbar` list) against `gui taskbar --json`'s
+  `ustartstore.h`'s `taskbar` list) against `gui taskbar --json`'s
   `pins`: the shipped pins stand in order as icon-wide buttons, each
   icon drawn (a pixel off the strip's colour); a click on a pin starts
   the app and its window's button stands at the pin's x, flagged
@@ -2734,8 +2734,9 @@ from the default (a sound card, a USB mouse, `--reboot`).
   Start menu is moving to (`docs/design/deskshell-design.md`), opened with `gui
   shell open`: run from sign-in, shown where today's Start goes and over the
   windows there, the keys its own while the window under it keeps the focus, a
-  press outside swallowed (the same press again is the control), Esc and another
-  popup ending it. Killed, it comes back and an opening asked for meanwhile is
+  press outside swallowed (the same press again is the control), Esc, Super and
+  another popup ending it, a row's own menu opening over it, and next to no
+  processor used while it is open and left alone. Killed, it comes back and an opening asked for meanwhile is
   owed; stopped, the opening is given up and the keys go back. `/tests/winclient`
   is the window under it and, with `$`, the stranger whose request is refused.
 - **`desklets_test.py`** -- desklets, the widgets on the desktop

@@ -18,21 +18,15 @@
 // TYPING GOES TO THE SEARCH FIELD WHENEVER THE MENU IS OPEN. There is
 // no focus to move: the field is the only thing here that takes text,
 // which is what Windows and KDE both do (start typing, results appear).
-// The keys arrive through wm_overlay.h's `key` op -- an overlay owns
-// the keyboard while it is up, as an xdg_popup's grab does.
+// The keys are this window's while Start is up (toywm's wm_shell.h).
 //
-// This is NOT an independent module with a clean boundary -- it still
-// reaches into wm_internal.h for screen_h/taskbar_h/redraw_pending/
-// gui_app_registry/open_app(), same as wm_input.c and wm_render.c
-// already do. It's the same single-threaded window manager, split by
-// concern one level further, same reasoning as wm.c's own top comment
-// for why wm_input.c/wm_render.c share state through wm_internal.h
-// instead of hiding it behind accessors.
+// EVERYTHING IS IN THE WINDOW'S COORDINATES: the card is the window, and the
+// compositor puts it over the Start button (docs/design/deskshell-design.md).
 
 // `icon` is the footer button's glyph (an icon name), NULL for none.
 struct start_action { const char *label; void (*on_select)(void); const char *icon; };
-extern const struct start_action wm_system_actions[];
-extern const int wm_system_action_count;
+extern const struct start_action start_actions[];
+extern const int start_action_count;
 
 // Whether the popup is currently open -- read by wm_render.c (draw or
 // not) and wm_input.c (route a click here first while open, and to
@@ -98,8 +92,7 @@ const char *start_menu_description(void);
 // a row index and a screen position stop being the same number.
 void start_menu_scroll_state(int *out_first, int *out_total);
 
-// The overlay registry's wheel op -- notches over the app column scroll
-// it. Returns 1 when it consumed them.
+// Wheel notches at (mx, my): 1 when they were over the menu.
 int start_menu_wheel(int mx, int my, int notches);
 
 // The typed query ("" when none) and the selected folder's label --
@@ -107,88 +100,49 @@ int start_menu_wheel(int mx, int my, int notches);
 const char *start_menu_query(void);
 const char *start_menu_category(void);
 
-// The nth Recent name as the menu showed it when it last closed, or
-// NULL past the end -- what was on screen, not what the next open shows.
+// The nth Recent name as the menu showed it when it last closed, or NULL past
+// the end -- what `diag start` prints so a test can see that Recent did not
+// reorder under the pointer as a launch from the menu recorded itself.
 const char *start_menu_recent_shown(int n);
 
-// The app under (mx, my), or NULL -- for the right-click menu, which
-// offers "Open"/"Add to desktop" on an app row and dismisses the menu
-// anywhere else.
+// The app whose row (mx, my) is on, or NULL.
 struct gui_app *start_menu_app_at(int mx, int my);
 
-// Opens it, closing every other dismissable overlay (wm_overlay.h).
-// Named with the `_now` suffix so it doesn't collide with the
-// `start_menu_open` state variable above. Opening RESETS the folder to
-// the first one and clears the query: a menu that reopens where you
-// left it makes the same click do different things on different days.
-void start_menu_open_now(void);
-// Closes it with no action -- the overlay table's close op. Safe to
-// call when it is already closed.
-void start_menu_close(void);
+// The compositor opened it, and closed it. shell_close() asks for the latter.
+void start_menu_opened(void);
+void start_menu_closed(void);
 
-// Pins or unpins `app_id`, keeping the open folder the same folder.
-void start_menu_toggle_pin(const char *app_id);
+// An app pinned or unpinned, by the compositor's own menu: the open folder
+// stays the same folder.
+void start_menu_set_pin(const char *app_id, int pinned);
+// The apps, the pins or the history were read again.
+void start_menu_changed(void);
+// Decodes every icon an opening can show, at the sizes it shows them.
+void start_menu_warm(void);
 
-// Draws the popup at its fixed taskbar-anchored position, using the
-// live mouse position for hover -- a no-op if start_menu_open is 0.
-void start_menu_draw(int mx, int my);
+// With `clear`, over `ground`, which is left showing wherever the card's own
+// ground is (ugfx_unmix() wants it on black and on white); else on the card's
+// own ground, marked as glass.
+void start_menu_draw(int clear, uint32_t ground);
+struct win_shell_ground;
+void start_menu_ground(struct win_shell_ground *g);
 
-// The overlay registry's hover op (wm_overlay.h): which control the
-// pointer is over, as an opaque token, adopted as it is reported. The
-// core compares it against the last one and calls start_menu_damage().
+// The pointer moved to (mx, my), (-1, -1) for off it: the hovered control.
 int start_menu_hover_at(int mx, int my);
-
-// Damages the rect the menu occupies, whether or not it is open --
-// which is what makes "the rows it just vacated" declarable by the code
-// that closes it.
-void start_menu_damage(void);
-
-// The search's results moved under the menu (the settings index arrived):
-// selected afresh and redrawn when it is open.
+// The settings index arrived: an open search is laid out again.
 void start_menu_refresh(void);
-// Where it is, for wm_overlay.h's automatic damage. 0 when it has
-// no rect to report.
-int start_menu_rect(int *x, int *y, int *w, int *h);
 
-// Handles a left-click at (mx, my) while the popup is open -- selects a
-// folder, launches an app, runs a system action, or closes the popup if
-// the click landed outside it. Returns 1 if the popup was open (whether
-// or not the click hit a row) so wm_input.c knows to stop there instead
-// of falling through to its own ordinary click handling; 0 if the popup
-// wasn't open at all.
-int start_menu_handle_click(int mx, int my);
-
-// The overlay registry's key op. Printable characters go to the search
-// field, arrows move the folder (left/right) and the highlighted result
-// (up/down), Enter launches it, Esc clears the query and then closes.
-// Returns 1 when the key was consumed. A key held with Ctrl/Alt/Super
-// is NEVER consumed -- a global shortcut must not be shadowed by a menu
-// that happens to be open.
+int start_menu_handle_click(int mx, int my);   // a press of the left button
+void start_menu_update_press(int mx, int my, uint8_t buttons);   // ...and while it is held
 int start_menu_key(int key, uint8_t mods);
-
-// Advances the post-click flash and closes the popup once it's shown
-// long enough -- call unconditionally every wm_run() tick. A no-op
-// whenever nothing's flashing.
+// What is due by itself, and when the next such thing is (-1: nothing).
 void start_menu_update(void);
-// The overlay registry's press op: the scrollbar's thumb drag and its
-// held groove click, every tick while the button is down.
-void start_menu_update_press(int mx, int my, uint8_t buttons);
-// The app column's scrollbar: its rect, the thumb's (y, h), and whether
-// it is drawn wide (pointer on it, or a drag). 0 when the column fits.
-int start_menu_scrollbar(int *x, int *y, int *w, int *h, int *thumb_y, int *thumb_h, int *wide);
-// How far it has widened, 0 (thin) .. 256 (full) -- the tween's value now.
-int start_menu_scrollbar_grow(void);
-// A widening or a pending shrink in flight: the WM wants a frame soon.
-int start_menu_animating(void);
-// Is (mx, my) on the search field's text? The I-beam shows there.
-int start_menu_text_at(int mx, int my);
-// The caret's blink and a hovered folder's dwell: ms until the next is due,
-// -1 when neither (a 0 for the caret is answered once per flip).
-int start_menu_wait_ms(void);
+int start_menu_next_ms(void);
 
-// Whether launches are recorded for the Recent folder
-// (desktop.start.recent). Off also FORGETS what was recorded; open_app()
-// asks before every record.
-int start_menu_recent_on(void);
+// The scrollbar, 0 when the folder fits; `wide` is where it is heading.
+int start_menu_scrollbar(int *x, int *y, int *w, int *h, int *thumb_y, int *thumb_h, int *wide);
+int start_menu_scrollbar_grow(void);
+// Over the search field's text: the I-beam.
+int start_menu_text_at(int mx, int my);
 
 #endif

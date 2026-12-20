@@ -12,7 +12,6 @@
 #include "wm_log.h"   // overlay transitions, under damage verification
 #include "wm_shadow.h"   // wm_damage_window_rect: the rect PLUS its shadow
 #include "kapi.h"
-#include "start_menu.h"
 #include "context_menu.h"
 #include "calendar_popup.h"
 #include "volume_popup.h"
@@ -37,7 +36,17 @@
 // drawing genuinely does not depend on where the pointer is.
 static void draw_confirm(int mx, int my)     { (void)mx; (void)my; confirm_dialog_draw(); }
 
-static int open_start(void)   { return start_menu_open; }
+// START IS THE SHELL'S WINDOW (wm_shell.h), drawn, hit and typed into as one.
+// Its row is for the rest: it is a popup that is up, and others close it.
+static int open_start(void)   { return wm_shell_start_up(); }
+static void start_draw(int mx, int my) { (void)mx; (void)my; }
+// Before the closed tray popups are asked, each of which opens from its icon.
+static int start_click(int mx, int my) {
+    if (!wm_shell_start_up() || wm_shell_over(mx, my)) return 0;   // the window's own
+    wm_shell_start_close();
+    return 1;
+}
+static int start_covers(int mx, int my) { (void)mx; (void)my; return 0; }
 static int open_context(void) { return context_menu_open; }
 static int open_calendar(void){ return calendar_open; }
 static int open_volume(void)  { return volume_open; }
@@ -132,8 +141,8 @@ static const struct wm_overlay g_overlays[] = {
     { "leave",    open_leave,    leave_page_draw,  leave_page_handle_click,
       leave_page_hover_at,       leave_page_damage,       0 /* the whole screen */, leave_page_update_press, 0, leave_page_key, 0, 0, 0, 0, 1,
       WM_OVERLAY_REPAINT_WHILE_OPEN, 0 },
-    { "start",    open_start,    start_menu_draw,  start_menu_handle_click,
-      start_menu_hover_at,       start_menu_damage,       start_menu_rect, start_menu_update_press, start_menu_wheel, start_menu_key, start_menu_close, 0, 0, 0, 0, 0, start_menu_text_at },
+    { "start",    open_start,    start_draw,       start_click,
+      0, 0, 0, 0, 0, 0, wm_shell_start_close, 0, start_covers, 0, 0, 0, 0 },
     { "calendar", open_calendar, calendar_draw,    calendar_handle_click,
       calendar_hover_at,         calendar_damage,         calendar_rect, 0, 0, calendar_key, calendar_close, 0, 0, 0, 0, 0, 0 },
     // Quick Settings (wm_quick.h): AHEAD OF its members' rows, so the
@@ -505,8 +514,6 @@ const char *wm_overlay_topmost(void) {
 }
 
 void wm_overlay_close_others(const char *keep) {
-    // The shell's Start is a window, not a row of the table, and no less a popup.
-    if (!keep || k_strcmp(keep, WM_SHELL_START)) wm_shell_start_close();
     for (int i = 0; i < OVERLAY_COUNT; i++) {
         const struct wm_overlay *o = &g_overlays[i];
         if (!o->close) continue;

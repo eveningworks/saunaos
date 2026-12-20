@@ -84,7 +84,7 @@ struct taskbar_button {
     int dragging;        // this button is under the pointer in a drag; x follows it
     int above;           // a window it stands for is Always on Top: the pin
     char label[32];
-    // A PINNED APP THAT IS NOT RUNNING (start_store.h's taskbar list):
+    // A PINNED APP THAT IS NOT RUNNING (ustartstore.h's taskbar list):
     // `first` is -1 and `count` 0, the button is its icon alone, and a
     // click launches it. NULL on a window's button.
     const struct gui_app *pin_app;
@@ -477,7 +477,7 @@ int taskbar_overflow_armed(void);   // pressed, not yet released
 // close (close_batch.h).
 int taskbar_app_windows(int idx);
 
-// PINNED APPS (start_store.h's `taskbar` list): the menu row's label for
+// PINNED APPS (ustartstore.h's `taskbar` list): the menu row's label for
 // `app` -- "Pin to taskbar" or "Unpin from taskbar", what the click will
 // do -- and the toggle itself, which repaints the strip.
 struct gui_app;

@@ -31,9 +31,13 @@
 #include <string.h>
 #include <unistd.h>
 
-#define USAGE "guictl <command> [args...]   (try `guictl help`)"
+#define USAGE "guictl [-p PROVIDER] <command> [args...]   (try `guictl help`)"
 
 int main(int argc, char **argv) {
+    // Another program that answers questions about itself: the desktop shell
+    // is `start` (userland/apps/system/deskshell/report.c).
+    const char *who = "gui";
+    if (argc > 2 && !strcmp(argv[1], "-p")) { who = argv[2]; argv += 2; argc -= 2; }
     if (argc < 2) {
         cmd_usage(USAGE);
         return 1;
@@ -56,7 +60,7 @@ int main(int argc, char **argv) {
     // manager's front end; `diag` at the serial console reaches any of
     // them by name (abi/diag_abi.h).
     char *reply;
-    switch (udiag_ask("gui", line, &reply)) {
+    switch (udiag_ask(who, line, &reply)) {
     case UDIAG_OK:      break;
     case UDIAG_BUSY:    sys_print("guictl: busy -- another diagnostic is in flight\n"); return 1;
     case UDIAG_NONE:    sys_print("guictl: no window manager is running\n"); return 1;

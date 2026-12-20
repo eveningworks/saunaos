@@ -59,6 +59,13 @@ uint32_t wm_glass_ink_bg(enum wm_glass_surface surf, uint32_t bg, uint32_t groun
 // A WIN_POPUP_GLASS client's content, in place of wm_client_draw().
 void wm_glass_draw_client(const struct window *w);
 
+// Is this popup see-through now: a menu marked as glass, or Start?
+int wm_glass_popup(const struct window *w);
+// START's content: its ground as Start's glass (`g`, abi/win_proto.h), and the
+// client's other pixels over it. Not glass: that ground in its plain colours.
+struct win_shell_ground;
+void wm_glass_draw_shell(const struct window *w, const struct win_shell_ground *g);
+
 // A DESKLET's ARGB content (wm_desklets.h): alpha 0 shows the scene as it
 // is; any other pixel is laid over it -- over it FROSTED when the desklet
 // asked for blur, whatever the transparency settings say (the desklet's

@@ -587,6 +587,18 @@ struct gui_app *gui_app_by_id(unsigned surface, const char *app_id) {
     return 0;
 }
 
+uint32_t gui_app_hash(const char *app_id) {
+    uint32_t h = 2166136261u;
+    for (const unsigned char *p = (const unsigned char *)app_id; *p; p++) h = (h ^ *p) * 16777619u;
+    return h;
+}
+
+struct gui_app *gui_app_by_hash(uint32_t hash) {
+    for (int i = 0; i < gui_app_registry_count; i++)
+        if (gui_app_registry[i].app_id && gui_app_hash(gui_app_registry[i].app_id) == hash) return &gui_app_registry[i];
+    return 0;
+}
+
 int gui_app_cat_count(unsigned surface) {
     return cat_list(surface, 0, -1);
 }

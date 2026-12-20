@@ -204,6 +204,10 @@ struct gui_app *gui_app_cat_at(unsigned surface, const char *key, int n);
 // PERSISTED must key on -- a name can be edited and a position moves
 // on every reload (see start_store.h).
 struct gui_app *gui_app_by_id(unsigned surface, const char *app_id);
+// An AppId as a number (FNV-1a, 32 bits), for a message with no room for the
+// id itself, and the entry it names -- on any surface.
+uint32_t gui_app_hash(const char *app_id);
+struct gui_app *gui_app_by_hash(uint32_t hash);
 
 // THE KEY A WINDOW'S REMEMBERED STATE AND ITS ENTRY ARE MATCHED BY: the
 // program's PATH (QUERY_PROCPATH for a window, Exec for an entry), plus

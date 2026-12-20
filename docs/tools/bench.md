@@ -30,8 +30,10 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   bar). `first` is the first changed frame and `settled` the last, so a card
   shown empty and filled in later does not pass for a quick one. It refuses
   when anything moves under the card with no key pressed, or when Start is
-  already open. `--host` for a real machine with nobody at it, `--json FILE`
-  for every sample. A measurement, so in no runner.
+  already open. `--drag` drags the scrollbar's thumb from end to end
+  faster than the display can show instead, and counts the pictures of the list
+  that were composed. `--host` for a real machine with nobody at it, `--json
+  FILE` for every sample. A measurement, so in no runner.
 - **`wfw_bench.py`** -- how long REAL WORK under Windows for Workgroups
   3.11 takes the DOS layer, ON THE HOST: WinTach 1.0 (1992: a word
   processor's, CAD program's, spreadsheet's and paint program's drawing

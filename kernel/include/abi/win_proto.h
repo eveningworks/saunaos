@@ -1824,6 +1824,45 @@ struct win_desklet_card {
 #define WIN_REQ_SHELL_START   68
 #define WIN_SHELL_READY 1   // the next frame is this opening's
 #define WIN_SHELL_DONE  2   // close it: a row was run, or Esc
+// ITS GROUND, with READY (`ground`, base/uwmchan.h). A pixel of Start marked
+// WIN_GLASS_PX is its ground: transparency on, the compositor paints that
+// part -- Start's own glass, tinted `tint`, with `band` laid over the rect at
+// `alpha` -- and the client's other pixels over it. Off, the mark's own colour.
+// With `argb` nothing is marked: the pixels are straight ARGB over that ground,
+// so a letter's edge blends with the glass itself and not with its tint.
+struct win_shell_ground {
+    int32_t  x, y, w, h;      // the band, in the window
+    uint32_t tint, band, alpha;
+    uint32_t argb;
+};
+// ABOUT AN APP'S ROW (`row`): a: WIN_SHELL_*; b: for TIP, 1 for the app's name
+// and 0 for its description. The APP IS A HASH of its AppId (base/uappreg.h's
+// gui_app_hash()), so what runs is the compositor's own entry and never a
+// command line of the sender's; `row` is the rect in the window.
+#define WIN_REQ_SHELL_ROW     69
+#define WIN_SHELL_OPEN  1   // run it
+#define WIN_SHELL_MENU  2   // its right-click menu, at the pointer
+#define WIN_SHELL_TIP   3   // the pointer rests on it: a tooltip, after the delay
+#define WIN_SHELL_UNTIP 4   // it does not
+struct win_shell_row {
+    int32_t  x, y, w, h;
+    uint32_t app;
+};
+// What the footer's buttons ask for. a:
+#define WIN_REQ_SHELL_ACT     70
+#define WIN_SHELL_LOCK     1
+#define WIN_SHELL_EXIT     2   // these three open the Leave page on it
+#define WIN_SHELL_RESTART  3
+#define WIN_SHELL_SHUTDOWN 4
+// System Settings. a: WIN_SHELL_SETTING on the setting or page named, or _FIND
+// with that in its find box; `text`, a piece of it, b: 1 on the last.
+#define WIN_REQ_SHELL_SETTINGS 71
+#define WIN_SHELL_SETTING 1
+#define WIN_SHELL_FIND    2
+// The compositor to the shell, window 0: what it lists has changed. a:
+#define WIN_EV_SHELL_NEWS     58
+#define WIN_SHELL_NEWS_APPS 1   // the application entries: read them again
+#define WIN_SHELL_NEWS_PIN  2   // `mods`: an app's hash; b: 1 pinned now, 0 not
 
 // --- the launch token (base/uactivation.h) -------------------------------
 //

@@ -41,6 +41,9 @@ void wm_tooltip_track(const char *text, int x, int y, int w, int h);
 // Advance the delay and show or hide. Call once per wm_run() tick, like
 // start_menu_update(); a no-op when nothing is being tracked.
 void wm_tooltip_update(void);
+// Milliseconds until the one being waited for is due, -1 for none: the loop
+// sleeps no longer than that.
+int wm_tooltip_wait_ms(void);
 
 // Hide it now, and forget what was being tracked -- for a caller whose
 // surface is going away (the Start menu closing) rather than for the

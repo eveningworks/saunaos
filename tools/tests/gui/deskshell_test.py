@@ -1,23 +1,25 @@
 #!/usr/bin/env python3
 """tools/tests/gui/deskshell_test.py -- the desktop shell's process and Start's surface.
 
-The Start menu is moving into /bin/wm/system/deskshell
-(docs/design/deskshell-design.md): the compositor runs it from sign-in, says
-when Start opens and ends, and places its window; the shell draws it. Opens it
-with `gui shell open` and asserts:
+The Start menu is /bin/wm/system/deskshell's (docs/design/deskshell-design.md):
+the compositor runs it from sign-in, says when Start opens and ends, and places
+its window; the shell draws it. start_menu_test.py has the menu itself; this
+opens it with `gui shell open` and asserts what lies between the two:
 
   * the shell RUNS from sign-in, its surface made and hidden;
-  * an opening shows the card WHERE TODAY'S START GOES (`gui menu`'s own left
-    and bottom edges, worked out by other code), drawn, over the
-    window there, and not on the taskbar;
+  * an opening shows the card over the Start button, where `gui shell` said it
+    would, drawn, over the window there, and not on the taskbar;
   * the window under it KEEPS THE FOCUS and hears none of the keys, which
     reach the shell;
   * a press outside ends it and is SWALLOWED: the client under the press hears
     nothing. The control is the same press again, which it does hear;
-  * a right press on the card leaves it up and opens no menu under it; one
-    outside ends it and opens none either;
-  * Esc ends it, and Super, and another popup opening; while the compositor's
-    own Start is still there, opening either closes the other;
+  * opened on a folder with no scrollbar and left alone, it uses next to no
+    processor;
+  * a right press on a row opens that row's menu with Start left up, nothing of
+    Start lighting up behind it, and Esc then closes the menu alone; one outside
+    ends Start and opens no menu; a press on the speaker opens no volume card;
+  * a name and Enter typed before its first frame run what they name;
+  * Esc ends it, and Super, and another popup opening;
   * KILLED with Start showing, the card goes and the shell comes back; an
     opening it died on is OWED and shown by the next one; the third quick death
     leaves it alone until Start is asked for again, and what is typed before it
@@ -41,13 +43,15 @@ RUNNER = {"covers": "the desktop shell: run from sign-in, Start's surface, its k
 
 import argparse
 import os
+import re
 import sys
 import tempfile
+import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../lib"))
 import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
 import port_guard  # noqa: E402
-from gui_debug import DebugConsole, enter_gui  # noqa: E402
+from gui_debug import DebugConsole, enter_gui, separate_tray_icons  # noqa: E402
 from harness import Results, poll  # noqa: E402
 from qmp_test import QMPSession  # noqa: E402
 
@@ -95,8 +99,20 @@ def focused(dbg):
 
 
 def typed(dbg, want):
-    """The shell logged that it has `want`."""
-    return bool(poll(lambda: dbg.logs(f"deskshell: typed '{want}'"), 5.0))
+    """The search field holds `want`."""
+    return bool(poll(lambda: dbg.menu()["query"] == want, 5.0))
+
+
+def cpu_s(dbg):
+    """The shell's processor time so far, in seconds."""
+    line = next(l for l in dbg.send("sh ps").splitlines() if l.split()[-1:] == ["deskshell"])
+    return float(re.search(r"\s(\d+\.\d+)\s", line).group(1))
+
+
+def close(dbg):
+    """Closed whatever is typed in it: the first Esc only empties the field."""
+    dbg.send("gui shell close")
+    return is_(dbg, "down")
 
 
 def run(dbg, qmp, res, tmp):
@@ -116,8 +132,7 @@ def run(dbg, qmp, res, tmp):
     # shows it is on top, and the rest is where a press outside it lands.
     open_start(dbg)
     x, y, w, h = shell(dbg)["rect"]
-    dbg.key(ESC)
-    is_(dbg, "down")
+    close(dbg)
     dbg.drag(win["x"] + win["w"] // 2, win["y"] + 8, x + w, y + 60)
     win = dbg.window(UNDER_TITLE)
     c = win["content"]
@@ -125,22 +140,24 @@ def run(dbg, qmp, res, tmp):
               f"window {c}, card {[x, y, w, h]}")
 
     # --- shown, and where
-    menu = dbg.json("gui menu --json")
     dbg.send("gui warp 2 2")
     dbg.settle()
-    sx, sbottom = menu["x"], menu["y"] + menu["h"]
+    button = dbg.json("gui taskbar --json")["start"]
+    closed = shell(dbg)["rect"]
     sc = dbg.state()["screen"]
     before = crop(qmp, tmp, "before", (0, 0, sc["w"], sc["h"]))
     res.check("an opening shows", open_start(dbg), str(shell(dbg)))
     dbg.settle()
     x, y, w, h = rect = shell(dbg)["rect"]
-    res.check("...at today's Start's left and bottom edges", (x, y + h) == (sx, sbottom),
-              f"card {rect}, today's left {sx} bottom {sbottom}")
+    gap = button["y"] - (y + h)
+    res.check("...over the Start button, a gap off the strip", abs(x - button["x"]) <= 12 and 4 <= gap <= 24,
+              f"card {rect}, button {button}")
+    res.check("...where `gui shell` said it would be", rect == closed, f"{closed} -> {rect}")
     after = crop(qmp, tmp, "after", (0, 0, sc["w"], sc["h"]))
     box = (x, y, x + w, y + h)
     share = share_changed(before.crop(box), after.crop(box))
     res.check("...and is drawn", share > 0.9, f"{share:.0%} of the card's box changed")
-    on_win, bare = (x + w - 10, c["y"] + c["h"] // 2), (x + 10, y + h - 10)
+    on_win, bare = (x + w - 3, c["y"] + c["h"] // 2), (x + w - 3, y + h - 100)   # the app column's ground, both
     res.check("...over the window", after.getpixel(on_win) == after.getpixel(bare) != before.getpixel(on_win),
               f"{before.getpixel(on_win)} -> {after.getpixel(on_win)}, the card {after.getpixel(bare)}")
     tb = dbg.json("gui taskbar --json")
@@ -152,7 +169,7 @@ def run(dbg, qmp, res, tmp):
     dbg.logs("winclient: key")
     dbg.key("a")
     dbg.key("b")
-    res.check("what is typed reaches the shell", typed(dbg, "ab"), str(dbg.logs("deskshell:", clear=False)[-3:]))
+    res.check("what is typed reaches the shell", typed(dbg, "ab"), dbg.menu()["query"])
     heard = dbg.logs("winclient: keydown")
     res.check("...and not the window under it", heard == [], str(heard))
 
@@ -172,30 +189,86 @@ def run(dbg, qmp, res, tmp):
     now = crop(qmp, tmp, "control", (cx, cy, 1, 1)).getpixel((0, 0))
     res.check("...where the same press again is heard (the control)", now != still, f"{still} -> {now}")
 
-    # A right press: inside, it is the card's; outside, it ends it like a left one.
+    # OPEN AND IDLE COSTS NOTHING, opened ON a folder too short for a scrollbar:
+    # the bar's tween was read only where the bar is drawn, so it never ended
+    # and Start redrew as fast as it could. Recent, with one app in it; opened
+    # on a folder that scrolls, the tween ends and there is nothing to see.
+    dbg.open_app("Calculator")
+    dbg.wait_window("Calculator", 15.0)
+    dbg.close_window("Calculator")
+    dbg.set_setting("desktop.start.opens", "recent")
     open_start(dbg)
-    dbg.rclick(x + w - 10, c["y"] + c["h"] // 2)
+    m = dbg.menu()
+    res.check("Start opens on a folder that fits", m["category"] == "Recent" and
+              not any(r["kind"] == "scrollbar" for r in m["rows"]), f"{m['category']} {m['listed']} rows")
+    dbg.settle()
+    was = cpu_s(dbg)
+    time.sleep(3)   # sleep-ok: the time IS what is measured; load only makes the shell's share smaller
+    used = cpu_s(dbg) - was
+    res.check("...and left alone it uses next to no processor", used < 0.2, f"{used:.2f} s of 3 s")   # 0.57 and up before
+    close(dbg)
+    dbg.set_setting("desktop.start.opens", "favourites")
+    dbg.focus_window(UNDER_TITLE)
+
+    # A right press: on a row, the row's own menu, Start left up under it; on
+    # the window beside it, the end of Start and nothing else.
+    open_start(dbg)
+    r = next(r for r in dbg.menu()["rows"] if r["kind"] == "app")
+    dbg.rclick(r["cx"], r["cy"])
+    rows = [q["label"] for q in dbg.ctxmenu().get("rows", [])]
+    res.check("a right press on a row opens the row's menu, and Start stays up under it",
+              shell(dbg)["start"] == "up" and rows[:2] == ["Open", "Pin to Start"], f"{shell(dbg)} rows={rows}")
+    dbg.key(ESC)
+    res.check("...and Esc closes the menu alone", shell(dbg)["start"] == "up" and not dbg.ctxmenu().get("open"),
+              f"{shell(dbg)} menu={dbg.ctxmenu().get('open')}")
+    dbg.rclick(cx, cy)
     menu = dbg.ctxmenu().get("open")
-    res.check("a right press on the card leaves it up, and opens nothing under it",
-              shell(dbg)["start"] == "up" and not menu, f"{shell(dbg)} menu={menu}")
-    dbg.rclick(sc["w"] - 80, 200)
-    menu = dbg.ctxmenu().get("open")
-    res.check("...and one outside ends it, swallowed", is_(dbg, "down") and not menu, f"{shell(dbg)} menu={menu}")
+    res.check("a right press outside ends it, swallowed", is_(dbg, "down") and not menu, f"{shell(dbg)} menu={menu}")
+
+    # NOTHING OF START LIGHTS UP BEHIND THE ROW'S MENU: the folder under the
+    # pointer, seen away from the pointer's own picture.
+    open_start(dbg)
+    rows = dbg.menu()["rows"]
+    r = next(r for r in rows if r["kind"] == "app")
+    f = next(r for r in rows if r["label"] == "Development")
+    spot = (f["x"] + f["w"] - 40, f["y"] + 8, 24, f["h"] - 16)
+    dbg.rclick(r["cx"] + 60, r["cy"])
+    dbg.send("gui warp 2 2")
+    plain = crop(qmp, tmp, "behind", spot)
+    dbg.warp_cursor(qmp, f["x"] + 40, f["cy"])
+    over = crop(qmp, tmp, "behind_over", spot)
+    res.check("a row behind the row's menu does not light up", share_changed(plain, over) == 0 and
+              dbg.ctxmenu().get("open"), f"{share_changed(plain, over):.0%} of it changed")
+    dbg.key(ESC)
+    lit = bool(poll(lambda: share_changed(plain, crop(qmp, tmp, "behind_lit", spot)) > 0.5, 5.0))
+    res.check("...and does once the menu is gone (the control)", lit, "it never lit")
+    dbg.send("gui warp 2 2")
+    close(dbg)
+
+    # A PRESS ON A TRAY ICON is a press outside: it ends Start and opens nothing.
+    separate_tray_icons(dbg)   # else the speaker is inside the Quick Settings pill
+    icon = dbg.json("gui volume --json")["tray"]
+    open_start(dbg)
+    dbg.click(icon["cx"], icon["cy"])
+    v = dbg.json("gui volume --json")
+    res.check("a press on the speaker ends Start and opens no volume card", is_(dbg, "down") and not v["open"],
+              f"{shell(dbg)} volume open={v['open']}")
+    dbg.click(icon["cx"], icon["cy"])
+    v = dbg.json("gui volume --json")
+    res.check("...where the same press again opens it (the control)", v["open"], f"icon {icon}")
+    dbg.key(ESC)
+    if dbg.json("gui volume --json")["open"]:
+        dbg.click(icon["cx"], icon["cy"])
 
     open_start(dbg)
     dbg.key(ESC)
     res.check("Esc ends it", is_(dbg, "down"), str(shell(dbg)))
-    # SUPER, and one Start at a time while there are two.
     open_start(dbg)
     dbg.input("key 0xF795; wait 30; keyup 0xF795")
-    res.check("Super ends it, and opens no other", is_(dbg, "down") and not dbg.json("gui menu --json")["open"],
-              str(shell(dbg)))
+    res.check("Super ends it", is_(dbg, "down"), str(shell(dbg)))
     dbg.input("key 0xF795; wait 30; keyup 0xF795")
-    was = dbg.json("gui menu --json")["open"]
-    open_start(dbg)
-    res.check("opening it closes the compositor's own", was and not dbg.json("gui menu --json")["open"], f"was open: {was}")
-    dbg.key(ESC)
-    is_(dbg, "down")
+    res.check("...and opens it", is_(dbg, "up"), str(shell(dbg)))
+    close(dbg)
     open_start(dbg)
     dbg.send("gui key n super")   # Super+N: the notifications card
     res.check("another popup opening ends it", is_(dbg, "down") and dbg.state().get("overlay") != "none",
@@ -217,8 +290,7 @@ def run(dbg, qmp, res, tmp):
     poll(lambda: shell(dbg)["start"] == "opening", 5.0)
     dbg.send(f"gui kill {pid}")
     res.check("an opening the shell died on is owed to the next one", is_(dbg, "up", 20.0), str(shell(dbg)))
-    dbg.key(ESC)
-    is_(dbg, "down")
+    close(dbg)
     # THE THIRD QUICK DEATH is the last it is started after by itself. Killed as
     # soon as each is there, however many that takes: the first one's death, long
     # after sign-in, may not have counted.
@@ -230,16 +302,14 @@ def run(dbg, qmp, res, tmp):
         poll(lambda: shell(dbg)["host"] != s["host"], 5.0)
     s = shell(dbg)
     res.check("dying three times at once, it is left alone", s["failures"] >= 3 and not s["host"], str(s))
-    dbg.logs("deskshell: typed")
     dbg.logs("winclient: key")
     dbg.send("gui shell open")
     dbg.key("c", settle=False)   # nothing is there to type into yet
     res.check("...until Start is asked for, which is owed and shows", is_(dbg, "up", 20.0), str(shell(dbg)))
-    res.check("what was typed meanwhile is typed into it", typed(dbg, "c"), str(dbg.logs("deskshell:", clear=False)[-3:]))
+    res.check("what was typed meanwhile is typed into it", typed(dbg, "c"), dbg.menu()["query"])
     heard = dbg.logs("winclient: keydown")
     res.check("...and not into the window under it", heard == [], str(heard))
-    dbg.key(ESC)
-    is_(dbg, "down")
+    close(dbg)
 
     # --- the shell hangs
     pid = ready(dbg)["host"]
@@ -263,8 +333,21 @@ def run(dbg, qmp, res, tmp):
     res.check("...the keys the window's again", bool(heard), str(heard))
     dbg.send(f"sh kill -CONT {pid}")
     res.check("let go on, it shows the next one", open_start(dbg), str(shell(dbg)))
-    dbg.key(ESC)
-    is_(dbg, "down")
+    close(dbg)
+
+    # ENTER BEFORE THE FIRST FRAME: the shell held still while it is all typed,
+    # so that it hears the opening, the name and Enter in one go.
+    close(dbg)
+    pid = shell(dbg)["host"]
+    dbg.send(f"sh kill -STOP {pid}")
+    dbg.input("key 0xF795; keyup 0xF795; tap c; tap a; tap l; tap c; tap 0xA")
+    res.check("a name and Enter typed at an opening not shown yet", shell(dbg)["start"] == "opening", str(shell(dbg)))
+    dbg.send(f"sh kill -CONT {pid}")
+    res.check("...run what they name", dbg.wait_window("Calculator", 10.0) is not None,
+              str([w["title"] for w in dbg.windows()]))
+    res.check("...and Start closes", is_(dbg, "down"), str(shell(dbg)))
+    dbg.close_window("Calculator")
+    dbg.focus_window(UNDER_TITLE)
 
     # --- a stranger
     dbg.key("$")
