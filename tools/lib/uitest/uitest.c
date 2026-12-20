@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "uitest.h"
+#include "base/udclick.h"
 #include "ui/utheme.h"
 #include "ui/uui_anim.h"
 
@@ -163,6 +164,7 @@ int uitest_press_at(struct uitest_win *win, int x, int y) {
     win->mouse_x = x;
     win->mouse_y = y;
     int changed = 0;
+    udclick_note_press();   // as uapp does
     int id = uui_router_press(&win->router, x, y, 0, &changed);
     if (win->focus) uui_focus_click(win->focus, x, y);
     return note(win, id, changed);

@@ -339,6 +339,7 @@ void wm_drag_cancel(int x, int y, int w, int h) {
 }
 
 void wm_handle_left_click(int mx, int my) {
+    udclick_note_press();   // the overlays' fields count clicks too
     if (wm_setup_hold_active()) return;   // nothing is shown to click (wm_setup_hold.h)
     // EVERY OVERLAY FIRST, most modal first, from the table in
     // wm_overlay.h -- a modal dialog takes a click before a menu does,

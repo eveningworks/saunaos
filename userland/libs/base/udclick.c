@@ -32,7 +32,31 @@ uint64_t udclick_ns(void)    { return (uint64_t)udclick_ms() * 1000000ull; }
 
 void udclick_reload(void) { g_ms = 0; }
 
+static unsigned g_presses;   // noted so far; 0 when this program does not
+
+// The press each run last counted. A FEW RUNS MAY COUNT ONE PRESS (a widget's
+// and its window's), so it is kept per run -- beside the struct and not in it,
+// which programs built against this library have inside their own.
+static struct { const struct udclick_run *r; unsigned at; } g_counted[16];
+
+void udclick_note_press(void) { if (!++g_presses) g_presses = 1; }
+
+// 1 when the press before this one was `r`'s too, or nobody is counting.
+static int unbroken(const struct udclick_run *r) {
+    if (!g_presses) return 1;
+    int slot = 0;
+    for (int i = 0; i < 16; i++) {
+        if (g_counted[i].r == r) { slot = i; break; }
+        if (g_presses - g_counted[i].at > g_presses - g_counted[slot].at) slot = i;   // else the oldest
+    }
+    int ok = g_counted[slot].r == r && g_presses - g_counted[slot].at <= 1;
+    g_counted[slot].r = r;
+    g_counted[slot].at = g_presses;
+    return ok;
+}
+
 int udclick_count(struct udclick_run *r, int x, int y) {
+    if (!unbroken(r)) r->n = 0;
     uint64_t now = sys_monotonic_ns();
     int dx = x - r->x, dy = y - r->y;
     int near = dx <= UDCLICK_SLOP && -dx <= UDCLICK_SLOP && dy <= UDCLICK_SLOP && -dy <= UDCLICK_SLOP;

@@ -150,6 +150,11 @@ LIBC_OWN = ["userland/libs/libc/stat.c", "userland/libs/libc/time.c", "userland/
 # Each control: (source, before, after, cases that must go red). The edit
 # is applied to a COPY; the checked-in file is never touched.
 CONTROLS = [
+    # A run of clicks not ended by a press elsewhere: field, button, field is a double click.
+    ("userland/libs/base/udclick.c",
+     "    if (!unbroken(r)) r->n = 0;\n",
+     "",
+     ["newpassword"]),
     # The grid not moved down under a page over it: the first files drawn under the tiles.
     ("userland/libs/ui/uui_fileview.c",
      "    g.origin_y = fv->table.y + ic_pad() - ic_eff_scroll(fv) + ic_head_h(fv);",

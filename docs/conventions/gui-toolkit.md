@@ -1997,7 +1997,11 @@ single click rounds to**: `utext_char_at_point()`,
 `ugfx_text_char_at_x()`. The rounding one hands the right half of a
 letter, a tab or an emoji to the character AFTER it, so a double click
 on the last letter of a word selected the space beyond it, and past a
-wrapped row's end it took the next row's first word. A drag after a
+wrapped row's end it took the next row's first word. **A press anywhere else ends
+the run** (`udclick_note_press()`, called by `uapp` and the compositor for
+every press): a widget hears only its own, so field, button, field inside
+400 ms was a double click to the field and the next letter replaced its
+text. A drag after a
 double or triple click leaves the selection alone; extending it word by
 word is not built.
 

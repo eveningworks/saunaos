@@ -83,6 +83,21 @@ int main(int argc, char **argv) {
     red = error_pixels(&win);
     utest_checkf(red == 0, "...and the message is gone (%d px)", red);
 
+    // Set pressed too early, then back to the field, all inside the double-click
+    // time: what is typed next goes after the text, not over it.
+    uitest_click(&win, "newpw_confirm");
+    uitest_advance_ms(-1000 + 50);
+    uitest_click_at(&win, W - 2, H - 2);
+    uitest_advance_ms(-1000 + 50);
+    uitest_click(&win, "newpw_confirm");
+    type(&win, "s");
+    utest_checkf(!strcmp(uui_textbox_text(&g_np.confirm), "saunas"),
+                 "a click elsewhere between two on the field: no double click (\"%s\")", uui_textbox_text(&g_np.confirm));
+    uitest_double_click_in(&win, "newpw_confirm", 10, 10);
+    type(&win, "x");
+    utest_checkf(!strcmp(uui_textbox_text(&g_np.confirm), "x"),
+                 "...and two on it in a row still take it whole (\"%s\")", uui_textbox_text(&g_np.confirm));
+
     uui_newpassword_clear(&g_np);
     utest_check(uui_newpassword_state(&g_np) == UUI_NEWPW_EMPTY, "clear empties both");
 

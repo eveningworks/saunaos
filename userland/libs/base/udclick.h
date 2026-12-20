@@ -41,6 +41,13 @@ struct udclick_run {
 };
 int udclick_count(struct udclick_run *r, int x, int y);
 
+// A PRESS ANYWHERE ELSE ENDS THE RUN, and a widget hears only its own: a click
+// in a field, one on a button and one in the field again was a double click to
+// the field, and the next letter replaced all it held. The program says so for
+// every press, before any widget hears it (uapp and the compositor do); in one
+// that never does, time and place decide alone.
+void udclick_note_press(void);
+
 #ifdef __cplusplus
 }
 #endif

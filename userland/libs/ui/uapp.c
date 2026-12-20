@@ -987,6 +987,7 @@ static void dispatch(struct uapp *a, const struct win_event *in) {
     // Typing or clicking shows the caret solid and restarts its blink,
     // whichever window or widget the event is for (ui/uui_caret.h).
     if (in->type == WIN_EV_KEY || in->type == WIN_EV_MOUSE_DOWN) uui_caret_reset();
+    if (in->type == WIN_EV_MOUSE_DOWN) udclick_note_press();
 
     // Not for a popup slot already closed: its release was owed and
     // dispatched (owed_release()), and this one is dropped below.
