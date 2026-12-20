@@ -116,7 +116,6 @@ list below. The list is GENERATED; the text above it is hand-written.
 - Tabs in the Note desklet -- several notes in one card -- [details/gui.md](details/gui.md)
 - The Note desklet's text menu -- Cut, Copy, Paste, Select all on a right-click over the text -- [details/gui.md](details/gui.md)
 - The Note desklet's colours -- a sticky-note yellow and others, its own ground beside the looks -- [details/gui.md](details/gui.md)
-- An analog face for the Clock desklet -- a setting beside the digital one -- [details/gui.md](details/gui.md)
 - The wheel scrolls the window under the pointer, focused or not -- Windows 10's and KDE's rule -- [details/gui.md](details/gui.md)
 - Accessibility -- [details/gui.md](details/gui.md)
 - A layout engine for the GUI -- [details/gui.md](details/gui.md)

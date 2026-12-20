@@ -1002,6 +1002,8 @@ the rest in the sweep. Each stays a standalone script with its own
   grew every shape by half a sample, a systematic +8 per edge pixel that
   looked like this file's error. `--positive-control` rounds the alphas
   to 0/255 (an aliased fill) and must go red. In `ondemand_sweep.py`.
+  The sub-pixel `ugfx_fill_polygon_fx()` and `ugfx_fill_annulus_fx()` (a
+  clock's hands and ring) are held to the same oracle.
 - **`ugfx_pix_hostcheck.py`** -- compiles `userland/libs/ui/ugfx_pix.c` (the
   C reference), `ugfx_pix_sse2.c` and `ugfx_blur.c` with the host gcc
   and requires every SIMD op to produce the SAME BYTES as C: mix and

@@ -16,8 +16,12 @@ Clock), the way a person does, then asserts:
     raises it among desklets only: Notepad stays over it;
   * the press gives it the keyboard (`focus` in `gui desklets`), and a
     press on the empty desktop takes it back;
-  * the desktop's Edit widgets brings the strip back, and its remove
-    button takes the desklet off the desktop.
+  * the desktop's Edit widgets brings the strip back;
+  * the strip's gear opens the settings, where the Station face greys the
+    24-hour row and not the seconds' one; OK then draws a white dial with
+    the date beside it, a red second hand that MOVES, and the dial follows
+    the card when the strip's resize makes it square;
+  * the strip's remove button takes the desklet off the desktop.
 
 What a broken version would still pass: nothing of the stacking or the
 taskbar -- a desklet left an ordinary window is listed on the strip,
@@ -146,7 +150,7 @@ def run(dbg, qmp, res, tmp):
     def strip_btn(x, b):
         """Centre of strip button b (move, resize, settings, remove, done)."""
         cx, cy = card(x)
-        bx = x["x"] + MARGIN if left else cx + CLOCK_W + (STRIP - BTN)
+        bx = x["x"] + MARGIN if left else x["x"] + x["w"] - MARGIN - BTN
         return bx + BTN // 2, cy + b * (BTN + GAP) + BTN // 2
 
     # THE DRAG, in edit mode: by the card, which a clock takes no press in.
@@ -234,9 +238,99 @@ def run(dbg, qmp, res, tmp):
     if not editing:
         return
     left = editing["x"] + STRIP == still["x"]   # the side with room, chosen again
-    dbg.click(*strip_btn(editing, 3))
+    sized = faces(dbg, qmp, res, tmp, me, card, strip_btn, sc)
+    dbg.click(*strip_btn(sized or me(), 3))
     gone = wait_for(lambda: me() is None, 5.0)
     res.check("the strip's remove button takes it off the desktop", gone, f"desklets={desklets(dbg)}")
+
+
+def dialog_rect(dbg, name):
+    """The settings dialog's control `name`, on the screen, or None."""
+    w = dbg.window("Clock settings")
+    for line in reversed(dbg.logs(f"desklet-settings: layout {name} ", clear=False)):
+        x, y, cw, ch = (int(v) for v in line.split(f"layout {name} ", 1)[1].split()[:4])
+        return (w["content"]["x"] + x, w["content"]["y"] + y, cw, ch) if w else None
+    return None
+
+
+def is_white(p):
+    return min(p) >= 245
+
+
+def is_red(p):
+    return p[0] > 170 and p[1] < 110 and p[2] < 110
+
+
+def share(im, pred):
+    px_ = im.load()
+    return sum(1 for y in range(im.height) for x in range(im.width) if pred(px_[x, y])) / float(im.width * im.height)
+
+
+def red_at(im):
+    px_ = im.load()
+    return frozenset((x, y) for y in range(im.height) for x in range(im.width) if is_red(px_[x, y]))
+
+
+def faces(dbg, qmp, res, tmp, me, card, strip_btn, sc):
+    """The analog faces, through the settings dialog. The desklet as it is
+    left (resized square), or None when a step could not be taken."""
+    dbg.click(*strip_btn(me(), 2))
+    face = wait_for(lambda: dialog_rect(dbg, "face"), 10.0)
+    h24, secs, ok = (dialog_rect(dbg, n) for n in ("24h", "seconds", "ok"))
+    res.check("the strip's gear opens the settings, with a Face row", bool(face and h24 and secs and ok),
+              f"face={face} 24h={h24} seconds={secs} ok={ok}")
+    if not (face and h24 and secs and ok):
+        return None
+
+    def rows(name):
+        return [crop(qmp, tmp, f"{name}{i}", (r[0], r[1], r[0] + r[2], r[1] + r[3])) for i, r in enumerate((h24, secs))]
+
+    before = rows("digital")
+    dbg.click(face[0] + face[2] - px(14, sc), face[1] + face[3] // 2)   # the last segment
+    dbg.settle()
+    after = rows("station")
+    res.check("a dial greys the 24-hour switch", changed_share(before[0], after[0]) > 0.1,
+              f"{changed_share(before[0], after[0]):.0%} changed")
+    res.check("...and leaves Show seconds as it was", changed_share(before[1], after[1]) == 0,
+              f"{changed_share(before[1], after[1]):.0%} changed")
+    dbg.click(ok[0] + ok[2] // 2, ok[1] + ok[3] // 2)
+    wait_for(lambda: dbg.window("Clock settings") is None, 5.0)
+    dbg.warp_cursor(qmp, *dbg_park(dbg))
+
+    pad = px(14, sc)
+
+    def dial(name, side):
+        x, y = card(me())
+        return crop(qmp, tmp, name, (x + pad, y + pad, x + pad + side, y + pad + side))
+
+    side = px(128, sc) - 2 * pad                           # clock.desklet's Size=
+    im = wait_for(lambda: (lambda i: share(i, is_white) > 0.4 and i)(dial("dial", side)), 10.0) or dial("dial", side)
+    white = share(im, is_white)
+    res.check("Station draws its white dial at the card's left", white > 0.4, f"{white:.0%} white")
+    res.check("...round: the square's corners are not white",
+              not any(is_white(im.getpixel(c)) for c in ((1, 1), (side - 2, 1), (1, side - 2), (side - 2, side - 2))))
+    x, y = card(me())
+    text = crop(qmp, tmp, "date", (x + pad + side + px(8, sc), y + pad, x + CLOCK_W - pad, y + pad + side))
+    res.check("...and the date beside it", share(text, lambda p: min(p) > 200) > 0.01,
+              f"{share(text, lambda p: min(p) > 200):.1%} bright")
+    first = red_at(im)
+    moved = wait_for(lambda: (lambda n: n and n != first)(red_at(dial("dial2", side))), 10.0)
+    res.check("the red second hand is drawn and moves", bool(first) and bool(moved), f"{len(first)} red pixels")
+
+    # THE DIAL FOLLOWS THE CARD: 320x128 dragged to 180x180.
+    want = px(180, sc)
+    rx, ry = strip_btn(me(), 1)
+    dbg.warp_cursor(qmp, rx, ry)
+    qmp.drag(rx, ry, rx + want - CLOCK_W, ry + want - px(128, sc))
+    sq = wait_for(lambda: abs(me()["w"] - 2 * MARGIN - STRIP - want) <= 3 and me(), 5.0)
+    res.check("the strip's resize makes the card square", bool(sq), f"desklet={me()}")
+    if not sq:
+        return None
+    dbg.warp_cursor(qmp, *dbg_park(dbg))
+    big = want - 2 * pad
+    im = wait_for(lambda: (lambda i: share(i, is_white) > 0.4 and i)(dial("square", big)), 10.0) or dial("square", big)
+    res.check("...and the dial fills it", share(im, is_white) > 0.4, f"{share(im, is_white):.0%} white")
+    return me()
 
 
 def dbg_park(dbg):

@@ -325,10 +325,6 @@ Put on the roadmap 2026-12-19 at the maintainer's request. The toolkit's shared 
 
 Put on the roadmap 2026-12-19 at the maintainer's request (the first mockups' option B drew one). A `colour=` choice row in note.desklet -- yellow, green, pink, blue, or the look's -- the plugin asking the host for a ground of its own (an ABI field), with dark ink on it in every look.
 
-### An analog face for the Clock desklet -- a setting beside the digital one
-
-Put on the roadmap 2026-12-19 at the maintainer's request. A `face=digital|analog` choice row in clock.desklet; the hands drawn anti-aliased through uui_canvas, the seconds hand following the Show seconds switch.
-
 ### The wheel scrolls the window under the pointer, focused or not -- Windows 10's and KDE's rule
 
 Put on the roadmap 2026-12-19. toywm sends the wheel to the focused window (wm.c's key loop), the older Windows rule; Windows 10 ("Scroll inactive windows when I hover over them", on by default) and KDE send it to the window under the pointer. Desklets already take the wheel under the pointer (`wm_desklets_wheel()`), because a widget on the desktop is rarely focused.

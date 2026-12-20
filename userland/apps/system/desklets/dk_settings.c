@@ -50,6 +50,24 @@ static void put_defaults(void *edit) {
         v[1 + i] = value_index(&g_k->type->settings[i], g_k->type->settings[i].def);
 }
 
+// Each Requires= row greyed or not, by what the rows say now.
+static void apply_requires(void) {
+    const struct udesklet_type *t = g_k ? g_k->type : 0;
+    for (int i = 0; t && i < t->n_settings; i++) {
+        if (!t->settings[i].req_key) continue;
+        const struct udesklet_setting *on = udesklet_setting_find(t, t->settings[i].req_key);
+        if (!on) continue;
+        int j = (int)(on - t->settings);
+        int now = uui_prefs_current((size_t)(1 + j) * sizeof *g_vals, g_vals[1 + j]);
+        uui_prefs_enable((size_t)(1 + i) * sizeof *g_vals, now == value_index(on, t->settings[i].req_value));
+    }
+}
+
+static void on_widget(int id, int reason) {
+    (void)id; (void)reason;
+    apply_requires();
+}
+
 static void free_tables(void) {
     for (int i = 0; g_labels && i < g_nlabels; i++) free(g_labels[i]);
     free(g_labels);
@@ -110,6 +128,8 @@ void dk_settings_open(struct dk *k) {
         .h = ugfx_char_h() * 30,
         .log_prefix = "desklet-settings",
         .on_ok = on_ok,
+        .on_defaults = apply_requires,
+        .on_widget = on_widget,
         .notes = note,
         .edit = g_vals,
         .edit_defaults = put_defaults,
@@ -132,6 +152,7 @@ void dk_settings_open(struct dk *k) {
         uui_prefs_choice(0, s->label, g_labels[i], 0, s->n_choices, field, s->key);
     }
     if (!uui_prefs_open(g_app)) g_k = 0;
+    else apply_requires();
 }
 
 void dk_settings_forget(struct dk *k) {

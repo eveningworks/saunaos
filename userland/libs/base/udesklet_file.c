@@ -58,6 +58,7 @@ static int parse_choices(const char *v, struct udesklet_setting *s) {
 
 static void setting_free(struct udesklet_setting *s) {
     free(s->key); free(s->label); free(s->def);
+    free(s->req_key); free(s->req_value);
     for (int i = 0; i < s->n_choices; i++) { free(s->choices[i].value); free(s->choices[i].label); }
     free(s->choices);
 }
@@ -97,6 +98,10 @@ int udesklet_type_load(const char *path, const char *id, struct udesklet_type *t
         s->key = strdup(sec + 8);
         s->label = dup_in(&b, sec, "Label");
         s->def = dup_in(&b, sec, "Default");
+        s->req_key = dup_in(&b, sec, "Requires");
+        char *eq = s->req_key ? strchr(s->req_key, '=') : 0;
+        if (eq) { *eq = '\0'; s->req_value = strdup(eq + 1); }
+        if (!s->req_value) { free(s->req_key); s->req_key = 0; }   // malformed: no condition
         int good = s->key && s->label && type;
         if (good && !strcmp(type, "switch")) {
             s->type = UDESKLET_SET_SWITCH;

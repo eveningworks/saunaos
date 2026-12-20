@@ -2,7 +2,8 @@
 """Check ugfx's anti-aliased fills against Pillow, on the HOST.
 
 WHAT IS UNDER TEST. userland/libs/ui/ugfx_fill.c: ugfx_fill_circle(),
-_ellipse() and _polygon(), which blend their edge pixels by coverage for
+_ellipse() and _polygon(), and the sub-pixel _polygon_fx() and
+_annulus_fx(), which blend their edge pixels by coverage for
 every caller. This compiles the REAL file with the host gcc, with a stub
 ugfx_blend_pixel() that records the alpha each pixel was given, and
 compares that coverage map against an INDEPENDENT rasteriser: Pillow
@@ -51,6 +52,7 @@ HARNESS = r"""
 #include <stdlib.h>
 #include <string.h>
 #include "ui/ugfx.h"
+#include "fixed.h"
 
 #define W %(W)d
 #define H %(H)d
@@ -79,6 +81,17 @@ int main(int argc, char **argv) {
         } else if (!strcmp(kind, "ellipse")) {
             int cx, cy, rx, ry; scanf("%%d %%d %%d %%d", &cx, &cy, &rx, &ry);
             ugfx_fill_ellipse(&s, cx, cy, rx, ry, 0);
+        } else if (!strcmp(kind, "annulus_fx")) {
+            double cx, cy, ro, ri; scanf("%%lf %%lf %%lf %%lf", &cx, &cy, &ro, &ri);
+            ugfx_fill_annulus_fx(&s, (fx_t)(cx * FX_ONE), (fx_t)(cy * FX_ONE), (fx_t)(ro * FX_ONE),
+                                 (fx_t)(ri * FX_ONE), 0);
+        } else if (!strcmp(kind, "polygon_fx")) {
+            int n; fx_t xs[64], ys[64]; scanf("%%d", &n);
+            for (int i = 0; i < n; i++) {
+                double x, y; scanf("%%lf %%lf", &x, &y);
+                xs[i] = (fx_t)(x * FX_ONE); ys[i] = (fx_t)(y * FX_ONE);
+            }
+            ugfx_fill_polygon_fx(&s, xs, ys, n, 0);
         } else {
             int n, xs[64], ys[64]; scanf("%%d", &n);
             for (int i = 0; i < n; i++) scanf("%%d %%d", &xs[i], &ys[i]);
@@ -99,6 +112,10 @@ SHAPES = [
     ("polygon", [(10, 10), (80, 30), (20, 85)]),           # a triangle, all slopes
     ("polygon", [(48, 6), (90, 48), (48, 90), (6, 48)]),    # a diamond
     ("polygon", [(20, 70), (48, 20), (76, 70)]),            # a play glyph's shape, upright
+    # Between pixels: a clock's thin hand, its dial ring and its hub.
+    ("polygon_fx", [(20.3, 80.6), (71.4, 14.2), (72.9, 15.35), (21.8, 81.75)]),
+    ("annulus_fx", (47.5, 47.5, 40.25, 37.6)),
+    ("annulus_fx", (30.3, 50.7, 5.4, 0)),
 ]
 
 
@@ -124,7 +141,12 @@ def oracle(kind, args):
     k = 64
     im = Image.new("L", (W * k, H * k), 0)
     d = ImageDraw.Draw(im)
-    if kind in ("circle", "ellipse"):
+    if kind == "annulus_fx":
+        cx, cy = (args[0] + 0.5) * k, (args[1] + 0.5) * k
+        for r, v in ((args[2] * k, 255), (args[3] * k, 0)):
+            if r:
+                d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=v)
+    elif kind in ("circle", "ellipse"):
         cx, cy = (args[0] + 0.5) * k, (args[1] + 0.5) * k
         rx = (args[2] + 0.5) * k
         ry = (args[3 if kind == "ellipse" else 2] + 0.5) * k
@@ -136,8 +158,8 @@ def oracle(kind, args):
 
 
 def stdin_for(kind, args):
-    if kind == "polygon":
-        return "polygon %d %s\n" % (len(args), " ".join("%d %d" % p for p in args))
+    if kind.startswith("polygon"):
+        return "%s %d %s\n" % (kind, len(args), " ".join("%s %s" % p for p in args))
     return "%s %s\n" % (kind, " ".join(str(a) for a in args))
 
 

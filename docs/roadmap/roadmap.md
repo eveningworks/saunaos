@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 13 | 5 |
 | [Storage](#storage) | 95 | 87 |
-| [The GUI](#the-gui) | 274 | 425 |
+| [The GUI](#the-gui) | 273 | 426 |
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 56 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 49 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **706** | **1156** |
+| **Total** | **705** | **1157** |
 <!-- END at-a-glance -->
 
 
@@ -597,7 +597,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 **Needs:** nothing. Collected 2026-12-15 against Windows 11 and KDE; not yet picked. Lock in Start, virtual desktops and Night light are already listed (Users and privilege; Desktop visual polish).
 
-**Status (2026-12-19; `tray:`, `start:`, `taskbar:`, `clipboard:`, `desklets:`):** last shipped: desklets -- a Clock, a Note and a System monitor on the desktop in a compositor layer, `.so` plugins in one host, three looks, edit mode, Undo for a removal (`docs/design/desklets-design.md`); before it the attention settings. Next: not picked -- the items below.
+**Status (2026-12-20; `tray:`, `start:`, `taskbar:`, `clipboard:`, `desklets:`):** last shipped: the Clock desklet's analog faces -- Minimal, Numerals, Station; before it the desklets themselves (`docs/design/desklets-design.md`) and the attention settings. Next: not picked -- the items below.
 
 - [ ] Focus stealing prevention for a raise -- `WIN_REQ_ACTIVATE` and `_OWN` still bring a background app's window forward
 - [ ] A bell in a background Terminal tab marks the tab -- Konsole's bell icon; today only an unfocused window's button lights
@@ -610,12 +610,11 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] Tabs in the Note desklet -- several notes in one card
 - [ ] The Note desklet's text menu -- Cut, Copy, Paste, Select all on a right-click over the text
 - [ ] The Note desklet's colours -- a sticky-note yellow and others, its own ground beside the looks
-- [ ] An analog face for the Clock desklet -- a setting beside the digital one
 - [ ] The wheel scrolls the window under the pointer, focused or not -- Windows 10's and KDE's rule
 - [ ] Apps survive a desktop restart: the next compositor adopts the windows -- KWin with Qt 6 (picked for later, 2026-12-15)
 - [ ] Taskbar, Start and tray as their own process, restartable alone -- plasmashell (picked for later, 2026-12-15)
 
-*18 done -- [roadmap-done.md](roadmap-done.md#taskbar-and-desktop-shell)*
+*19 done -- [roadmap-done.md](roadmap-done.md#taskbar-and-desktop-shell)*
 
 ### Accessibility
 

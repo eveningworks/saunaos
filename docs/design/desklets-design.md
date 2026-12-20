@@ -125,6 +125,9 @@ Type=switch
 Default=on
 ```
 
+`Requires=face=digital` in a setting's section greys its row unless that
+other setting has that value (the clock's 24-hour time under a dial).
+
 **The plugin ABI** (`ui/udesklet.h`): the plugin exports one table,
 `desklet_plugin`, with an ABI version; `create(ctx)`, `destroy`,
 `draw(ctx, surface, w, h, look)`, `tick` (the host's timer, at the rate
@@ -205,6 +208,15 @@ a layer of their own" in `docs/decisions/gui-compositor.md`.
   focused.
 - The Note is a `uui_textview` (scrollbar, wheel, the I-beam through the
   plugin's `cursor_at`), its bar drawn slim over the toolkit's.
+
+**The clock's analog faces (2026-12-20):** a Face setting on the one Clock,
+where KDE has a second plasmoid -- switching keeps the card's place, size and
+options. `ui/uclockface.h` paints Minimal, Numerals and Station at any size,
+on `ugfx_fill_polygon_fx()` and `ugfx_fill_annulus_fx()`, whose points lie
+between pixels so that a hand keeps its width as it turns. The date goes where
+the card has room (beside, under, or nowhere on a square). The second hand
+ticks: a sweep would redraw twice over, many times a second, for as long as
+the desktop is in sight.
 
 ## What it does not do
 

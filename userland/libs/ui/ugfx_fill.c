@@ -147,20 +147,65 @@ static int poly_spans(const void *shape, int64_t y, int64_t *xs, int max) {
     return n & ~1;
 }
 
+// One polygon whose vertices are already in p, in 1/256 px.
+static void fill_poly(struct ugfx_surface *s, const struct polygon *p, uint32_t color) {
+    int64_t x0 = INT64_MAX, y0 = INT64_MAX, x1 = INT64_MIN, y1 = INT64_MIN;
+    for (int i = 0; i < p->n; i++) {
+        if (p->x[i] < x0) x0 = p->x[i];
+        if (p->x[i] > x1) x1 = p->x[i];
+        if (p->y[i] < y0) y0 = p->y[i];
+        if (p->y[i] > y1) y1 = p->y[i];
+    }
+    fill(s, x0, y0, x1, y1, poly_spans, p, color);
+}
+
+static struct polygon g_poly;                  // 4 KiB: not a ring-3 frame's worth
+
 void ugfx_fill_polygon(struct ugfx_surface *s, const int *xs, const int *ys,
                        int count, uint32_t color) {
-    static struct polygon p;                   // 4 KiB: not a ring-3 frame's worth
     if (count < 3) return;
     if (count > POLY_MAX) count = POLY_MAX;
-    int64_t x0 = INT64_MAX, y0 = INT64_MAX, x1 = INT64_MIN, y1 = INT64_MIN;
     for (int i = 0; i < count; i++) {
-        p.x[i] = (int64_t)xs[i] * 256 + 128;
-        p.y[i] = (int64_t)ys[i] * 256 + 128;
-        if (p.x[i] < x0) x0 = p.x[i];
-        if (p.x[i] > x1) x1 = p.x[i];
-        if (p.y[i] < y0) y0 = p.y[i];
-        if (p.y[i] > y1) y1 = p.y[i];
+        g_poly.x[i] = (int64_t)xs[i] * 256 + 128;
+        g_poly.y[i] = (int64_t)ys[i] * 256 + 128;
     }
-    p.n = count;
-    fill(s, x0, y0, x1, y1, poly_spans, &p, color);
+    g_poly.n = count;
+    fill_poly(s, &g_poly, color);
+}
+
+// --- the same two shapes placed between pixels (fixed.h) --------------
+
+static int64_t sub256(fx_t v) { return fdiv(v, FX_ONE / 256); }
+
+void ugfx_fill_polygon_fx(struct ugfx_surface *s, const fx_t *xs, const fx_t *ys,
+                          int count, uint32_t color) {
+    if (count < 3) return;
+    if (count > POLY_MAX) count = POLY_MAX;
+    for (int i = 0; i < count; i++) {
+        g_poly.x[i] = sub256(xs[i]) + 128;
+        g_poly.y[i] = sub256(ys[i]) + 128;
+    }
+    g_poly.n = count;
+    fill_poly(s, &g_poly, color);
+}
+
+struct annulus { struct ellipse out, in; };
+
+static int annulus_spans(const void *shape, int64_t y, int64_t *xs, int max) {
+    const struct annulus *a = shape;
+    int64_t hole[2];
+    if (max < 4 || !ellipse_spans(&a->out, y, xs, max)) return 0;
+    if (a->in.rx <= 0 || !ellipse_spans(&a->in, y, hole, 2)) return 2;
+    xs[3] = xs[1];
+    xs[1] = hole[0];
+    xs[2] = hole[1];
+    return 4;
+}
+
+void ugfx_fill_annulus_fx(struct ugfx_surface *s, fx_t cx, fx_t cy, fx_t r_outer, fx_t r_inner,
+                          uint32_t color) {
+    int64_t x = sub256(cx) + 128, y = sub256(cy) + 128, ro = sub256(r_outer), ri = sub256(r_inner);
+    if (ro <= 0 || ri >= ro) return;
+    struct annulus a = { { x, y, ro, ro }, { x, y, ri, ri } };
+    fill(s, x - ro, y - ro, x + ro, y + ro, annulus_spans, &a, color);
 }

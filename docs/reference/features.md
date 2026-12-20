@@ -353,8 +353,11 @@ slim scrollbar, which its settings can hide. Each draws in one of three looks, G
 On the wallpaper (no card, a shadow under the text) or Light (a light card
 in the apps' theme): Settings > Desktop > Widgets chooses for all of them,
 and a widget's own settings (from its strip or right-click) may choose
-another, beside its own options -- the clock's 24-hour time, seconds and
-date. Where they are is kept in `~/.config/desklets.conf`; the Note's text
+another, beside its own options -- the clock's face, 24-hour time, seconds
+and date. The clock shows digits or one of three analog faces: Minimal
+(ticks alone), Numerals (1 to 12) or Station (a white dial); the date stands
+beside the dial on a wide card, under it on a tall one, and not at all on a
+square one. Where they are is kept in `~/.config/desklets.conf`; the Note's text
 in `~/.local/share/desklets/`. Each widget is a plugin
 (`/lib/desklets/`) that Software can remove and add back.
 

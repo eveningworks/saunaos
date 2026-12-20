@@ -2709,8 +2709,11 @@ from the default (a sound card, a USB mouse, `--reboot`).
   `gui drag` outruns); Done ends edit mode and a drag then moves nothing;
   Notepad stacks over it and still does after the desklet is pressed; the
   press gives it the keyboard (`gui desklets`' `focus`) and a press on the
-  desktop takes it back; the desktop's Edit widgets brings the strip back
-  and its remove button takes the desklet off. The strip is found by the
+  desktop takes it back; the desktop's Edit widgets brings the strip back;
+  its gear opens the settings, where the Station face greys the 24-hour
+  switch alone, then draws a white dial, the date beside it and a red second
+  hand that moves, and fills the card once it is resized square;
+  its remove button takes the desklet off. The strip is found by the
   host's geometry at the screen's scale (`gui state`'s `scale`); it runs on
   the bare-metal ASUS too (`gui_regress.py --host`). Its control: `strip_window()` left
   listing desklets -- "it has no taskbar button" goes red. In

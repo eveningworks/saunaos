@@ -7,10 +7,17 @@ Library=/lib/desklets/clock.so
 Size=320x128
 MinSize=180x88
 
+[Setting face]
+Label=Face
+Type=choice
+Choices=digital:Digital;minimal:Minimal;numerals:Numerals;station:Station
+Default=digital
+
 [Setting 24h]
 Label=24-hour clock
 Type=switch
 Default=on
+Requires=face=digital
 
 [Setting seconds]
 Label=Show seconds

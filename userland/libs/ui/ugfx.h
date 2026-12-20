@@ -737,6 +737,15 @@ void ugfx_fill_ellipse(struct ugfx_surface *s, int cx, int cy, int rx, int ry,
                         uint32_t color);
 void ugfx_fill_polygon(struct ugfx_surface *s, const int *xs, const int *ys,
                         int count, uint32_t color);
+// The same fill with its vertices BETWEEN pixels (fixed.h): for a shape
+// that turns, whose corners rounded to whole pixels make it wobble -- a
+// clock's hands. An integer is still a pixel's centre.
+void ugfx_fill_polygon_fx(struct ugfx_surface *s, const fx_t *xs, const fx_t *ys,
+                          int count, uint32_t color);
+// A disc, or a ring when r_inner > 0, placed the same way. THE RADII ARE
+// EXACT: unlike ugfx_fill_circle(), nothing is added to them.
+void ugfx_fill_annulus_fx(struct ugfx_surface *s, fx_t cx, fx_t cy, fx_t r_outer, fx_t r_inner,
+                          uint32_t color);
 
 // A filled annulus sector -- what a ring gauge is made of. Angles are
 // TURNS (fixed.h), turn 0 at 3 o'clock, positive going clockwise on

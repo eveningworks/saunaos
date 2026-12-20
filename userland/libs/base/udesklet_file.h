@@ -19,6 +19,7 @@
 //   Type=switch             switch | choice
 //   Default=on              on|off for a switch; a choice's value
 //   Choices=long:Long;short:Short;off:Off    value:label, a choice's only
+//   Requires=face=digital   optional: greyed unless that setting has that value
 //
 // The id is the file's stem. A manifest with no Name or Library is
 // REFUSED, not guessed at; a setting with an unknown Type is skipped.
@@ -42,6 +43,7 @@ struct udesklet_setting {
     int type;                          // enum udesklet_setting_type
     struct udesklet_choice *choices;   // a choice's, n_choices of them
     int n_choices;
+    char *req_key, *req_value;         // Requires=, or both NULL
 };
 
 struct udesklet_type {

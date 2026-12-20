@@ -215,6 +215,7 @@ Private seams of a split module, not for apps: `ttf_internal.h`, `uimg_jpeg_int.
 |---|---|
 | `uambient.h` | A STAGE TINTED BY A PICTURE (YouTube's "ambient mode"): the colours a picture's surroundings take from it, and the radial ground painted in them. |
 | `uapp.h` | uapp -- Toykit's application layer: describe your app, supply callbacks, and let the library own the window handshake and the event loop. |
+| `uclockface.h` | AN ANALOG CLOCK'S FACE, painted at any size: the dial, its ticks or numerals and the hands. |
 | `ucrt.h` | A CRT SCREEN EFFECT, as CPU passes over one rect of a surface: phosphor glow, scanlines, a phosphor mask, a vignette, flicker, static noise, and a curved tube in a bezel. |
 | `udesklet.h` | THE DESKLET PLUGIN ABI: what /lib/desklets/<id>.so exports and what the desklet host, /bin/wm/system/desklets, gives it (docs/design/desklets-design.md). |
 | `ugfx.h` | ugfx -- the userland drawing runtime for ring-3 window clients. |
