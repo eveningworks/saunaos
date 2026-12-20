@@ -256,7 +256,7 @@ def main():
             dbg.wait_gone(kt, 5.0)
 
         # --- a double click runs it ---------------------------------------------------------------------------
-        before = {w["title"] for w in dbg.windows()}
+        before = {w["client_pid"] for w in dbg.windows()}
         n = len(dbg.logs("retrolauncher: run ", clear=False))
         tb = dbg.widgets(TITLE)["programs-table"]["screen"]
         y = tb["y"] + hh + rh // 2
@@ -267,9 +267,16 @@ def main():
 
         # Enter stays the list's (wants_key) though Program > Run names it. The program the double click
         # ran has the keyboard, and its window may lie over the row: closed first.
-        new = poll(lambda: [w["title"] for w in dbg.windows() if w["title"] not in before], 10, 0.3) or []
-        for t in new:
-            dbg.close_window(t)
+        # ENDED, not asked to close: busydraw takes no message for 8 seconds, which is what it is for.
+        seen = []
+
+        def shut():
+            new = [w for w in dbg.windows() if w["client_pid"] not in before]
+            seen.extend(new)
+            if new:
+                dbg.send(f"gui kill {new[-1]['client_pid']}")
+            return bool(seen) and not new
+        res.check("...and its window goes with it", poll(shut, 15, 0.5), f"windows={[w['title'] for w in dbg.windows()]}")
         tb = dbg.widgets(TITLE)["programs-table"]["screen"]
         dbg.click(tb["x"] + 40, tb["y"] + hh + rh // 2)
         n = len(dbg.logs("retrolauncher: run ", clear=False))

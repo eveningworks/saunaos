@@ -869,6 +869,23 @@ class DebugConsole:
         self.send(f"gui close {w['z']}")
         return self.wait_gone(title, timeout)
 
+    def focus_window(self, title, timeout=5.0):
+        """Give the window titled `title` the keyboard by its taskbar button,
+        as a person does. FOR A WINDOW NO DESKTOP LAUNCH OPENED -- a shell's
+        -- which focus stealing prevention leaves behind the one in front,
+        where a test's keys still go. True once it has the focus."""
+        from harness import poll
+        def focused():
+            return bool((self.window(title) or {}).get("focused"))
+        if focused():
+            return True
+        # Waited for: a window is called "Client" until its program names it.
+        b = poll(lambda: next((b for b in self.taskbar()["buttons"] if b.get("title") == title), None), timeout)
+        if not b:
+            return False
+        self.click(b["cx"], b["cy"])
+        return bool(poll(focused, timeout))
+
     def window_settled(self, title, timeout=8.0):
         """window(title) once its rect has stopped changing, or None. A NEW
         window may be moved and asked to shrink right after it opens (the

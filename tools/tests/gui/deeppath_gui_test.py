@@ -217,6 +217,8 @@ def check_apps(dbg, res):
 
     # Paint saves BACK by the whole path: Ctrl+S on a picture it opened.
     if start("paint", "bands.png", f"paint: opened {ADEEP}/bands.png"):
+        res.check("Paint, a shell's window, takes the keyboard by its button",
+                  dbg.focus_window("bands.png - Paint"), str(dbg.taskbar()["buttons"])[:300])
         dbg.key(K_CTRL_S, mods="ctrl")
         ok, why = logged(dbg, "paint", f"paint: saved {ADEEP}/bands.png as png")
         res.check("Paint saves to it by its whole path", ok, why)
@@ -229,6 +231,7 @@ def check_apps(dbg, res):
               str([w.get("title") for w in dbg.windows()]))
     if win:
         dbg.settle()
+        dbg.focus_window(win["title"])
         dbg.key("0x5a")                    # Z, at the start of the text
         dbg.key(K_CTRL_S, mods="ctrl")
         saved = poll(lambda: "Zhello" in run_deep(dbg, "cat $d/note.txt"), 20)

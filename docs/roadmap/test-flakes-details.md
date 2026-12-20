@@ -4,6 +4,10 @@ Each entry of [test-flakes.md](test-flakes.md) longer than a line, in full, unde
 title -- the list stays one line an entry (`check_docs.py` caps it), the evidence lives here.
 An entry deleted from the list (fixed, or its cause found) takes its block with it.
 
+### `screensaver_test`'s "cube damage on: the debris piles along the bottom" FAILED 1 OF 10 RUNS, BY 9 PIXELS
+
+**`screensaver_test`'s "cube damage on: the debris piles along the bottom" FAILED 1 OF 10 RUNS, BY 9 PIXELS** -- 2026-12-20: 1847 of 9280 pixels differed where the check wants more than a fifth (1856), in one of ten runs looked at, with eight guests up. The debris is random, and the check reads it once, at the moment the cube has refolded. Whether the pile is sometimes that small or was read too early is not established.
+
 ### `ktest_run` STALLED INSIDE `[tty]`'s "dash runs a background job, foregrounds it, and survives Ctrl-C", 3 TIMES IN ~640 RUNS
 
 **`ktest_run` STALLED INSIDE `[tty]`'s "dash runs a background job, foregrounds it, and survives Ctrl-C", 3 TIMES IN ~640 RUNS**: no verdict within 120 s, the last line the test's name -- 2026-11-19 at 9ec7741f, 2026-11-22 at 96dd6494, 2026-11-24 at 2891ff8f+, each at an unrelated commit. The kernel side polls with a 12 s budget, so a stall past 120 s is not the test running long. Cause NOT established. Not the `dash` left spinning after a full `ktest` (seen 2026-10-24 at d0900a1b): that was libc's `kill()` refusing pid <= 0, so dash's `killpg(0, SIGTTIN)` start-up loop spun, fixed 2026-12-16; `dashjobs_test` and `dashedit_test` now kill their shell on every way out.

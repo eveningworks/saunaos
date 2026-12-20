@@ -42,6 +42,7 @@ import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
 import port_guard                                      # noqa: E402
 from qmp_test import QMPSession                        # noqa: E402
 from gui_debug import DebugConsole, enter_gui, pin_wallpaper          # noqa: E402
+from harness import poll                               # noqa: E402
 
 SAVER_DIR = "/bin/wm/savers"
 checks = []
@@ -629,10 +630,20 @@ def every_saver(dbg, qmp, args):
             wait_pid(dbg, False)
             continue
         path = f"{args.logs}/saver_{name}.png"
-        qmp.screenshot(path)
-        im = Image.open(path).convert("RGB")
-        px = list(im.crop((0, 0, im.size[0], im.size[1])).getdata())
-        distinct = len(set(px))
+
+        def look():
+            qmp.screenshot(path)
+            im = Image.open(path).convert("RGB")
+            px = list(im.getdata())
+            bg = max(set(px), key=px.count)
+            return len(set(px)), sum(1 for p in px if p != bg)
+
+        # A SAVER MAY START NEARLY EMPTY -- the matrix's columns begin to
+        # fall at random over its first seconds -- so it is looked at until
+        # it has drawn, and judged by the last look. `blank` gets one.
+        distinct, ink = look()
+        if name != "blank" and ink < 200:
+            distinct, ink = poll(lambda: (lambda r: r if r[1] >= 200 else None)(look()), 10.0) or (distinct, ink)
         # NOT A COLOUR COUNT. Two of these are flat-shaded by design --
         # a tinted icon on black is two colours, a lit octahedron is
         # four -- so a threshold picked from the starfield's thirty-odd
@@ -640,8 +651,6 @@ def every_saver(dbg, qmp, args):
         # saver but `blank` must do is cover some of the screen with
         # something other than its background, and `blank` must do the
         # opposite.
-        bg = max(set(px), key=px.count)
-        ink = sum(1 for p in px if p != bg)
         # AN ABSOLUTE PIXEL COUNT, not a percentage: a starfield is a few
         # hundred points on nine hundred thousand pixels, which rounds to
         # nothing as a fraction and is plainly a drawn screen.

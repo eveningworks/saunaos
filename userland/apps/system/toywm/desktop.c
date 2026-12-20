@@ -1695,7 +1695,7 @@ void desktop_update_drag(int mx, int my, uint8_t buttons) {
 // THE DESKTOP DOES NO FILE WORK ITSELF. A copy or a move is `/bin/cp -r`
 // or `/bin/mv` spawned with an argv, a delete is `/bin/trash put` (to the
 // Recycle Bin; Shift+Delete is `/bin/rm -r`, for good), an open
-// is `/bin/open` -- the compositor must not block on a file operation,
+// is wm_spawn_open()'s thread -- the compositor must not block on a file operation,
 // and those programs already exist (docs/conventions/INDEX.md, "long
 // work belongs in a child process"). Only mkdir is a syscall, because
 // it is one.
@@ -1773,9 +1773,7 @@ static void item_activate(int i) {
         char *const argv[] = { "/bin/wm/apps/files", path, path, 0 };
         desktop_spawn_argv(argv);
     } else {
-        // A file opens by its association (`/bin/open`, mimeapps.conf).
-        char *const argv[] = { "/bin/open", path, 0 };
-        desktop_spawn_argv(argv);
+        wm_spawn_open(path, 0, 0);   // by its association (mimeapps.conf)
     }
     free(path);
 }

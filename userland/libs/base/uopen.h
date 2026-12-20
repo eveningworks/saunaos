@@ -61,7 +61,7 @@ char *uopen_resolve(const char *path);
 // --- the decision a double-click makes -----------------------------------
 //
 // ONE ANSWER to "what happens when this is opened", which the File
-// Manager, the desktop (through /bin/open) and `open` all act on, so the
+// Manager, the desktop and `open` all act on, so the
 // three cannot drift: a program or script is RUN (base/ulaunch.h) -- an
 // app at once, the rest by the user's policy, asking when there is none
 // or it cannot run as it is; a folder opens in the File Manager; anything

@@ -1127,11 +1127,13 @@ from the default (a sound card, a USB mouse, `--reboot`).
   taken out: 0 of 5 opened.
 - **`launch_test.py`** -- running programs and scripts (`base/ulaunch.h`,
   `ui/uui_runask.h`, `/bin/wm/system/runask`, Terminal's `-e`) from the
-  File Manager and through `/bin/open`: the "Run hello.sh?" card and
+  File Manager, the shell's `open` and the desktop: the "Run hello.sh?" card and
   each of its answers, the Terminal held open with the exit status and
   closed by Ctrl+D, "Always do this" kept in `~/.config/mimeapps.conf`,
   Shift+Enter, the context menu's first row, a file without an execute
-  bit, an ELF program, an app (no card) and `open` on a script. **Each
+  bit, an ELF program, an app (no card), and a script double-clicked on
+  the desktop with the Calculator in front, whose card must have the
+  KEYBOARD (it opened behind while the desktop went through `/bin/open`). **Each
   act is proved by its EFFECT** -- the script touches a marker, uterm
   logs `<path> finished, status 0`, `stat` reads the mode -- never by
   the card having closed. Two traps it encodes: **a layout block is
@@ -1139,9 +1141,7 @@ from the default (a sound card, a USB mouse, `--reboot`).
   and the rects are read from the LAST block rather than after a clear;
   and **a card a failed step left open takes the next step's Enter**
   (its default button is Run in Terminal), which once turned a broken
-  Shift+Enter green -- every step closes stray cards first. `/bin/open`
-  is started with `gui spawn`, not `sh`: from `sh` runask's stderr, and
-  so its layout report, is the shell's. Its positive controls drop the
+  Shift+Enter green -- every step closes stray cards first. Its positive controls drop the
   Always save and the Shift+Enter handler: each reddens its own check
   and only that one.
 - **`pins_gui_test.py`** -- Pin to Places (`base/upins.h`) through the

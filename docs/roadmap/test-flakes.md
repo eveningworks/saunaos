@@ -31,6 +31,7 @@ marker leaves with the entry when its cause is found.
 <tool>` lists every run of a tool and when it last failed -- ask it
 before writing a rate here, and before believing an old one.
 
+- [ ] **`screensaver_test`'s "cube damage on: the debris piles along the bottom" FAILED 1 OF 10 RUNS, BY 9 PIXELS** (2026-12-20) -- details in test-flakes-details.md
 - [ ] **`ktest_run` STALLED INSIDE `[tty]`'s "dash runs a background job, foregrounds it, and survives Ctrl-C", 3 TIMES IN ~640 RUNS** (2026-11-19, 2026-11-22, 2026-11-24; cause NOT established) -- details in test-flakes-details.md
 - [ ] **`browser_test` FAILED 7 OF 31 `--repeat` RUNS ON 2026-12-11, A DIFFERENT CHECK ALMOST EVERY TIME** -- details in test-flakes-details.md
 - [ ] **`w16_gui_test` (14 CHECKS) AND `dos16_window_test` (2) RED IN ONE FULL `gui_regress.py` RUN, THEN GREEN ALONE** (2026-12-13 at 351fb9a65, the JIT's per-selector `desc_gen` and PUSHA/POPA) -- details in test-flakes-details.md

@@ -24,6 +24,12 @@ void wm_spawn_argv_file(char *const *argv, char *const *env, int file_arg, wm_sp
 // kernel as sys_spawn()'s is (quotes and escapes included).
 void wm_spawn(const char *path, const char *arg, wm_spawn_done done, void *ctx);
 
+// The program that opens `path` (base/uopen.h's uopen_spawn(), whose
+// decision reads the file). NOT /bin/open: it exits at once, what it
+// started is an orphan, and an orphan's window is kept from the focus
+// (wm_attention.c).
+void wm_spawn_open(const char *path, wm_spawn_done done, void *ctx);
+
 // Each frame: hands finished spawns to their `done`.
 void wm_spawn_poll(void);
 // Spawns asked for and not yet handed back -- what `gui sync` waits on too.

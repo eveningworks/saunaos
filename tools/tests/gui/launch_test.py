@@ -36,10 +36,11 @@ import filemanager_test as fm
 from gui_debug import DebugConsole, enter_gui          # noqa: E402
 from qmp_test import QMPSession                        # noqa: E402
 import port_guard  # noqa: E402
-from harness import Results  # noqa: E402
+from harness import poll, Results  # noqa: E402
 
 DIR = "/home/user/lt"
 SCRIPT = f"{DIR}/hello.sh"
+ONDESK = "/home/user/Desktop/hello.sh"
 NOX = f"{DIR}/nox.sh"
 PROG = f"{DIR}/uptime"
 MARK = f"{DIR}/ran"
@@ -276,20 +277,44 @@ def run(dbg, qmp, res):
     asked = window("Run calculator?", timeout=1.0) is not None
     res.check("`open` on an app starts it at once", calc is not None and not asked,
               f"calculator={calc is not None} asked={asked}")
-    if calc:
-        dbg.key("0xf794", mods="alt")   # Alt+F4
-        gone("Calculator")
+    # Not Alt+F4: a shell's window is left behind the one in front, which
+    # would be what closed.
+    dbg.close_window("Calculator")
 
-    # 10. `open` on a script: the runask program. Started by the
-    # compositor, as the desktop's double-click starts it -- from `sh`
-    # its stderr, and so its layout report, would be the shell's.
+    # 10. A script on the DESKTOP, double-clicked with another window in
+    # front: runask's own window, and it takes the keyboard -- the desktop
+    # launched it, so focus stealing prevention must not hold it back.
     fresh()
-    dbg.send(f"gui spawn /bin/open {SCRIPT}")
-    w = card("hello.sh")
-    dbg.key(K_ESC)
-    res.check("`open` on a script asks through runask's own window, and Esc cancels",
-              w is not None and rect("terminal") and gone("Run hello.sh?") and not marked(2.0),
-              f"card={w is not None}")
+    dbg.close_window(fm.TITLE)
+    sh(f"cp {SCRIPT} {ONDESK}")
+    sh(f"chmod 755 {ONDESK}")
+
+    def icon():
+        return next((i for i in dbg.json("gui icons --json").get("icons", [])
+                     if "hello.sh" in (i.get("name") or i.get("label") or "")), None)
+    ic = poll(icon, 15)
+    res.check("the script is on the desktop", ic is not None, str(dbg.json("gui icons --json"))[:400])
+    dbg.open_app("Calculator")
+    calc = dbg.window_settled("Calculator")
+    if ic and calc:
+        dbg.drag(calc["x"] + 60, calc["y"] + 10, 900, 200, steps=6)   # off the icons
+        before = dbg.window("Calculator")
+        cx = ic.get("cx", ic["x"] + ic.get("w", 64) // 2)
+        cy = ic.get("cy", ic["y"] + ic.get("h", 48) // 2)
+        res.check("...in sight, with the Calculator in front",
+                  bool(before and before.get("focused")) and dbg.probe(cx, cy).get("region") == "desktop",
+                  f"calculator={before and before.get('focused')} at={dbg.probe(cx, cy)}")
+        dbg.click(cx, cy, settle=False)
+        dbg.click(cx, cy)
+        w = card("hello.sh")
+        front = dbg.window("Run hello.sh?") or {}
+        res.check("a double click on it asks, in front and with the keyboard", bool(front.get("focused")),
+                  f"card={w is not None} focused={front.get('focused')}")
+        dbg.key(K_ESC)
+        res.check("...and Esc cancels", w is not None and rect("terminal") and gone("Run hello.sh?") and
+                  not marked(2.0), f"card={w is not None}")
+    dbg.close_window("Calculator")
+    sh(f"rm {ONDESK}")
 
     sh(f"rm -r {DIR}")
     sh(f"cp {SAVED} {MIME}")

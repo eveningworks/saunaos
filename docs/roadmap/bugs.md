@@ -67,6 +67,7 @@ it has exonerated one this session and convicted another.
 
 
 - [ ] **UNDER `PROFILE=debug` THE FULL KTEST SUITE HUNG IN `[smp]` ON THE KERNEL LOCK WITH NO HOLDER RECORDED** (2026-11-22, 1 run in 1; `ktest smp` alone 7 in 7; cause NOT established) -- details in bugs-details.md
+- [ ] **`open FILE` TYPED IN A TERMINAL OPENS THE FILE'S WINDOW BEHIND THE TERMINAL, WITHOUT THE KEYBOARD** (2026-12-20, every time) -- details in bugs-details.md
 ## Intermittent -- a rate, not a verdict
 - [ ] **A BOOT DOUBLE-FAULTS IN KERNEL CONTEXT JUST AFTER `init` STARTS `firstboot`: A PAGE FAULT ON A FILE MAPPING TAKEN WITH NO PROCESS (pid 0), THEN RIP 0 AND RSP 0.** -- details in bugs-details.md
 - [ ] **ONE BOOT IN WHICH NO DYNAMIC PROGRAM COULD START: EVERY SYMBOL LOOKUP IN LIBC AND LIBBASE FAILED FROM THE FIRST ONE.** -- details in bugs-details.md

@@ -16,6 +16,7 @@
 #include <pthread.h>
 #include "rt/sys.h"
 #include "wm_log.h"   // wm_logf
+#include "base/uopen.h"
 
 extern char **environ;
 
@@ -25,6 +26,7 @@ struct req {
     char **argv;              // one block: the pointers, then the strings; or
     char *path, *args;        // ...sys_spawn()'s path and argument string
     char *const *env;
+    int open;                 // `path` is a file to open, not a program
     int file_arg;             // > 0: argv[file_arg] must be a regular file
     wm_spawn_done done;
     void *ctx;
@@ -37,6 +39,7 @@ static pthread_cond_t g_cond = PTHREAD_COND_INITIALIZER;
 static int g_started, g_waiting;   // the thread is up; requests not yet run
 
 static void run(struct req *r) {
+    if (r->open) { r->pid = uopen_spawn(r->path); return; }
     if (r->file_arg > 0) {
         struct stat st;
         if (stat(r->argv[r->file_arg], &st) != 0) { r->pid = -ENOENT; return; }
@@ -156,6 +159,18 @@ void wm_spawn(const char *path, const char *arg, wm_spawn_done done, void *ctx) 
         if (done) done(-1, ctx);
         return;
     }
+    enqueue(r, done, ctx);
+}
+
+void wm_spawn_open(const char *path, wm_spawn_done done, void *ctx) {
+    struct req *r = calloc(1, sizeof *r);
+    if (!r || !(r->path = strdup(path))) {
+        free(r);
+        wm_logf("wm: no memory to open %s\n", path);
+        if (done) done(-1, ctx);
+        return;
+    }
+    r->open = 1;
     enqueue(r, done, ctx);
 }
 
