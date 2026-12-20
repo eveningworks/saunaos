@@ -171,23 +171,28 @@ static void software_sums(void) {
     static struct uinstall_software sw;
     uint32_t whole_f = 0, in_f = 0, out_f = 0;
     uint64_t whole_b = 0, in_b = 0, out_b = 0, left = 0;
-    int ok = uinstall_measure(0, &whole_f, &whole_b) == 0 && uinstall_software_load_dir(&sw, SW_DEFS) == 0 &&
-             uinstall_measure(&sw, &in_f, &in_b) == 0;
-    int f = ix(&sw, "uitfnt");
-    // Files, not bytes, across two walks: a log grows between them.
-    utest_checkf(ok && f >= 0 && in_f == whole_f,
-                 "with nothing left out the copy is the whole root (%u of %u files)", in_f, whole_f);
-    if (f >= 0) {
+    int ok = uinstall_software_load_dir(&sw, SW_DEFS) == 0, f = ix(&sw, "uitfnt"), sums = 0, tries = 0;
+    uint32_t again_f = 0;
+    uint64_t again_b = 0;
+    // THE ROOT IS LIVE: the desktop's recent.lock comes and goes just after
+    // boot, and a walk that meets it counts one file more. So the walks are
+    // taken again until they agree; a wrong count never does. Files, not
+    // bytes, across walks: a log grows between them.
+    while (ok && f >= 0 && tries < 5) {
+        tries++;
+        uinstall_software_choose(&sw, f, 1);
+        ok = uinstall_measure(0, &whole_f, &whole_b) == 0 && uinstall_measure(&sw, &in_f, &in_b) == 0;
         uinstall_software_choose(&sw, f, 0);
         uinstall_software_totals(&sw, &out_f, &out_b, &left);
-        utest_checkf(sw.files[f] > 0 && out_f + sw.files[f] == in_f && out_b + left == in_b &&
-                     left == sw.bytes[f], "leaving a component out takes exactly its files off (%u - %u = %u)",
-                     in_f, sw.files[f], out_f);
-        uint32_t again_f = 0;
-        uint64_t again_b = 0;
-        uinstall_measure(&sw, &again_f, &again_b);
-        utest_check(again_f == out_f, "...and a new measure says the same");
+        sums = sw.files[f] > 0 && out_f + sw.files[f] == in_f && out_b + left == in_b && left == sw.bytes[f];
+        ok = ok && uinstall_measure(&sw, &again_f, &again_b) == 0;
+        if (in_f == whole_f && again_f == out_f) break;
     }
+    utest_checkf(ok && f >= 0 && in_f == whole_f,
+                 "with nothing left out the copy is the whole root (%u of %u files, try %d)", in_f, whole_f, tries);
+    utest_checkf(sums, "leaving a component out takes exactly its files off (%u - %u = %u)", in_f,
+                 f >= 0 ? sw.files[f] : 0, out_f);
+    utest_check(ok && again_f == out_f, "...and a new measure says the same");
     uinstall_software_free(&sw);
     remove(SW_DEFS "/uitfnt.component");
     rmdir(SW_DEFS);
