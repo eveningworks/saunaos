@@ -22,6 +22,28 @@
 
 #include "base/utest.h"
 
+static void nothing(void) {}
+static void open_to_read(void) {
+    int fd = sys_open("/tests/fsgen_test", 0);
+    if (fd >= 0) sys_close(fd);
+}
+static void write_a_file(void) {
+    int fd = sys_open(utest_path(TMP_VOLATILE, "fsgen.ctl"), SYS_O_WRITE | SYS_O_CREAT | SYS_O_TRUNC);
+    if (fd >= 0) { sys_write(fd, "x", 1); sys_close(fd); }
+}
+
+// THE COUNTER IS THE WHOLE DISK'S, and the log daemon and the desktop write
+// when they please: one of theirs between two reads is not `op`'s doing. So
+// `op` is tried again, and a counter that `op` itself moves never stands still.
+static int stands_still_across(void (*op)(void)) {
+    for (int i = 0; i < 50; i++) {
+        unsigned long long g = sys_fs_generation();
+        op();
+        if (sys_fs_generation() == g) return 1;
+    }
+    return 0;
+}
+
 int main(void) {
     utest_begin("fsgen_test", "SYS_FS_GENERATION", 0);
 
@@ -31,16 +53,16 @@ int main(void) {
     // The control. Two reads with nothing in between must agree -- a
     // clock, a tick count or a read-side increment all fail here and
     // pass every other check in this file.
-    utest_check(sys_fs_generation() == g0, "stable across two reads");
+    utest_check(stands_still_across(nothing), "stable across two reads");
 
     // A read is not a mutation either: opening and closing a file that
     // already exists must not move it.
-    int fd = sys_open("/tests/fsgen_test", 0);
-    if (fd >= 0) sys_close(fd);
-    utest_check(sys_fs_generation() == g0, "stable across a read-only open");
+    utest_check(stands_still_across(open_to_read), "stable across a read-only open");
+    utest_check(!stands_still_across(write_a_file), "...and never across a write, however often tried");
+    sys_unlink(utest_path(TMP_VOLATILE, "fsgen.ctl"));
 
     // --- a real mutation ------------------------------------------
-    fd = sys_open(utest_path(TMP_VOLATILE, "fsgen.tmp"), SYS_O_WRITE | SYS_O_CREAT | SYS_O_TRUNC);
+    int fd = sys_open(utest_path(TMP_VOLATILE, "fsgen.tmp"), SYS_O_WRITE | SYS_O_CREAT | SYS_O_TRUNC);
     utest_check(fd >= 0, "created a file to mutate with");
     if (fd >= 0) {
         const char *msg = "generation";
@@ -51,7 +73,7 @@ int main(void) {
     unsigned long long g1 = sys_fs_generation();
     utest_check(g1 != g0, "moved after a write");
     utest_check(g1 > g0, "only ever increases");
-    utest_check(sys_fs_generation() == g1, "stable again once the write is done");
+    utest_check(stands_still_across(nothing), "stable again once the write is done");
 
     // Deleting is a mutation too, and it also cleans up after this run
     // -- usertest_run.py works against a copy, but `run fsgen_test` by

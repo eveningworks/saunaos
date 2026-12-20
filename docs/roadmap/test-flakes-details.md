@@ -76,10 +76,6 @@ An entry deleted from the list (fixed, or its cause found) takes its block with 
 
 **`settings_gallery_test`'s "both font settings are galleries, a card per face" FAILED 1 FULL RUN, THEN PASSED 3 OF 3 ALONE** (2026-11-28 at 5b3035a0: the interface gallery lacked `Liberation Sans`, the monospace one had it). The tool fails some check in about one full run a day (`test_history.py galleryset`); cause NOT established. **A second check, 2026-12-01 at 60f4a23b + the `gui watch` change**: the Mouse page's "a card per theme" listed five cards (`Accent` .. `Classic bold`), in a full run; 3 of 3 alone straight after. Cause NOT established.
 
-### `fsgen_test`'s `stable again once the write is done` FAILED 1 PREFLIGHT, THEN PASSED 3 OF 3 ALONE
-
-**`fsgen_test`'s `stable again once the write is done` FAILED 1 PREFLIGHT, THEN PASSED 3 OF 3 ALONE** (2026-11-28 at 429f307e, a change to the kernel heap's test accounting only). Its first failure in the local history. The check reads `sys_fs_generation()` -- the whole machine's, which any process's write moves -- twice in a row, so a desktop write between the two would fail it; that is the suspected cause, NOT established.
-
 ### THE QEMU MATRIX AT c26d5ba7 FAILED THREE CELLS ONCE EACH, 1 RUN IN 2
 
 **THE QEMU MATRIX AT c26d5ba7 FAILED THREE CELLS ONCE EACH, 1 RUN IN 2** (2026-11-22 night, `qemu_matrix.py`): QEMU 6.2's KTEST suite failed one test and QEMU 8.2's gave no verdict within 120 s (its normal run is 93 s), both green on a re-run; QEMU 7.2's ring-3 suite could not spawn `/tests/fscheck_test` (`no such file or directory`) from a copy of the image 6.2 and 8.2 ran it from, green on a re-run. Which KTEST failed is NOT known: the ring-3 run overwrote its log (fixed -- the logs are named by suite now). Causes NOT established; 8.2's missing verdict was likely `ktest_run`'s 120 s deadline, which the suite (106-113 s on 6.2/7.2/8.2 at 11a5b1ca) outgrew -- the matrix passes its own deadline since 4721934d.
@@ -207,10 +203,6 @@ An entry deleted from the list (fixed, or its cause found) takes its block with 
 ### `input_test.py`'s `a 400 ms hold is a hold` FAILS ABOUT 2 RUNS IN 25
 
 **`input_test.py`'s `a 400 ms hold is a hold` FAILS ABOUT 2 RUNS IN 25** (`test_history.py`: e2636486 2026-11-05 and 8488ad23+ 2026-11-12, both in a full `gui_regress.py`): the report read `last_ms: 399` -- a hold measured a millisecond short of the bound it is held to. 3 in 3 alone afterwards. Not established whether the injected hold is short or the measurement rounds down The same shape on 2026-11-14 in `window_identity_test`: a held press on Calculator's title started no drag, once in 3 runs (the full suite; 2 of 2 alone). **Re-measured 2026-11-22 night at a2f67623, three full `gui_regress.py` runs: `input_test` 1 in 3, `window_identity_test` 0 in 3; `test_history.py`: last failed 2026-11-22, 1 passing runs since.** **Again 2026-12-12 at 445c67929 (a Voodoo-only change), `last_ms: 399`, in a full `gui_regress.py`; passed alone straight after; `test_history.py --flaky 7`: 3 in 33.**
-
-### `fsgen_test` FAILED `stable across a read-only open` TWICE, EACH TIME IN A FULL PREFLIGHT AND NEVER ALONE
-
-**`fsgen_test` FAILED `stable across a read-only open` TWICE, EACH TIME IN A FULL PREFLIGHT AND NEVER ALONE** (2026-11-11, the controlling-terminal build: then five passes alone; 2026-12-03 at 8b1c3e1d, a change to w16's DOS layer only: then three passes alone): the filesystem generation moved across an open that writes nothing. Like the entry above it reads the whole machine's generation, so another process's write between the two reads would do it -- suspected, NOT established. Not measured at an earlier commit
 
 ### `usertest_run.py`'s `midi_test` HUNG IN 1 FULL-SUITE RUN IN 2 on 2026-11-04
 
