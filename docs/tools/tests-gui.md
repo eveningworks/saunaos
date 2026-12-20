@@ -2293,7 +2293,11 @@ from the default (a sound card, a USB mouse, `--reboot`).
   focus, taskbar order and pixels, and a key still heard; after the last the
   apps are closed, and the card says which of the two it was. **Not calling
   `wm_keep_sync()` must lose the places, and `uapp_reattach()` returning 0
-  the processes.** In `gui_regress.py`.
+  the processes.** **On a fast machine the apps are back BEFORE the new
+  desktop's first frame, which QEMU never shows, under KVM either**: the
+  stack was wrong there alone. After a change to `wm_keep.c` run it on the
+  hardware too (`gui_regress.py --host IP -k deskrestart`), or with a sleep
+  after `wm_client_chan_open()`. In `gui_regress.py`.
 - **`compositor_death_test.py`** -- the compositor death path (the ring-3 GUI milestone's
   R7, 10 checks). Killing the compositor must not panic the kernel, and
   must not take the desktop with it. Two things it encodes. **The

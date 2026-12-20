@@ -16,7 +16,7 @@ static int kept(const struct window *w) {
     return wm_client_is_client_window(w) && !w->popup && !w->desklet;
 }
 
-static uint64_t g_began_ns;   // this desktop's first frame
+static uint64_t g_began_ns;   // this desktop's first frame, or the first window back if sooner
 
 void wm_keep_sync(void) {
     if (!g_began_ns) g_began_ns = sys_monotonic_ns();
@@ -112,7 +112,13 @@ int wm_keep_restore(struct window *win, int w, int h) {
 // one a little more. A window that claims a place later is let in like any
 // new one, or the claim would be a way past focus stealing prevention.
 #define BACK_MS 30000
-static int starting(void) { return sys_monotonic_ns() - g_began_ns < BACK_MS * 1000000ull; }
+// THE FIRST BACK MAY BE BEFORE THE FIRST FRAME, on a fast machine: that starts
+// the clock too, or they were all let in as new, the first of them on top.
+static int starting(void) {
+    uint64_t now = sys_monotonic_ns();
+    if (!g_began_ns) g_began_ns = now;
+    return now - g_began_ns < BACK_MS * 1000000ull;
+}
 
 int wm_keep_restack(int idx) {
     // UNDER the first window that was over it, and under every one opened
