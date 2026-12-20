@@ -29,6 +29,7 @@ int uappentry_copy(struct uappentry *dst, const struct uappentry *src) {
         *to[k] = m;
         m += len[k] + 1;
     }
+    dst->background = src->background;
     return 1;
 }
 
@@ -39,6 +40,8 @@ int uappentry_read(const char *path, struct uappentry *out) {
     static const char *const KEYS[5] = { "Exec", "Name", "Icon", "Category", "Comment" };
     int ok = uconf_load(path, &cfg);
     for (int k = 0; ok && k < 5; k++) v[k] = uconf_buf_dup_in_or_top(&cfg, UOPEN_ENTRY_SECTION, KEYS[k]);
+    char bg[8];
+    out->background = ok && etc_config_buf_get_in_or_top(&cfg, UOPEN_ENTRY_SECTION, "Background", bg, sizeof bg) && bg[0] == '1';
     etc_config_buf_free(&cfg);
     char *sp = v[0] ? strchr(v[0], ' ') : 0;
     if (sp) *sp = '\0';

@@ -118,6 +118,20 @@ static void release(struct notice *n) {
     n->seq = 0;
 }
 
+// A client's card gone UNANSWERED with no history row to answer it later (a
+// transient's): its sender hears it closed, or waits for ever. One with a
+// row still may be answered there.
+static void unanswered(const struct notice *n) {
+    if (n->kind == KIND_APP && !n->hist) wm_notify_answer(n->pid, n->cid, WIN_NOTIFY_CLOSED);
+}
+
+// The oldest card pushed out by newer ones: what it owns goes with it.
+static void push_out_last(void) {
+    struct notice *n = &g_n[--g_count];
+    unanswered(n);
+    release(n);
+}
+
 // Records it in the history and puts the card up -- unless Do Not Disturb
 // or the app's own setting holds it (wm_notify_note()). 1 when it is up,
 // as g_n[0].
@@ -135,26 +149,25 @@ static int push(const struct notice *in) {
     };
     if (!wm_notify_note(&note, &n->hist)) {
         // HELD: the history has it; what the card would have owned goes.
+        unanswered(n);
         release(n);
         return 0;
     }
-    // The oldest falls off a full stack: what it owns goes with it.
-    if (g_count == MAX_NOTICES) release(&g_n[MAX_NOTICES - 1]);
+    if (g_count == MAX_NOTICES) push_out_last();
     for (int i = MAX_NOTICES - 1; i > 0; i--) g_n[i] = g_n[i - 1];
     g_n[0] = *n;
     g_n[0].shown_at = sys_monotonic_ns();
     g_n[0].until = g_n[0].shown_at + (n->kind == KIND_REMOTE ? ASK_NS : SHOW_NS);
     // CRITICAL STAYS until answered, as freedesktop's critical does.
     if (n->urgency == WIN_NOTIFY_URGENCY_CRITICAL && n->kind != KIND_REMOTE) g_n[0].until = UINT64_MAX;
-    if (g_count < MAX_NOTICES) g_count++;
+    g_count++;
     // THE STACK FITS THE SCREEN: picture cards are tall, and one off the
     // top would have its buttons out of reach. The oldest goes.
     for (;;) {
         int x, y, w, h;
         card_rect(g_count - 1, &x, &y, &w, &h);
         if (y >= 0 || g_count <= 1) break;
-        release(&g_n[g_count - 1]);
-        g_count--;
+        push_out_last();
     }
     crash_notice_open = 1;
     crash_notice_damage();
@@ -163,6 +176,10 @@ static int push(const struct notice *in) {
 
 static void drop(int i) {
     crash_notice_damage();
+    // THE HOVER GOES WITH ITS CARD: left on the slot, the next card there
+    // would never run out until the pointer moved.
+    if (g_hover_card == i) g_hover_card = -1;
+    else if (g_hover_card > i) g_hover_card--;
     release(&g_n[i]);
     for (int j = i; j < g_count - 1; j++) g_n[j] = g_n[j + 1];
     g_count--;
@@ -612,8 +629,10 @@ void crash_notice_poll(void) {
         }
         if ((now >= g_n[i].until && g_hover_card != i) ||
             (g_n[i].kind == KIND_STAYED && !stayed_open(&g_n[i])) ||   // saved and closed meanwhile
-            (g_n[i].live && installer_open()))
+            (g_n[i].live && installer_open())) {
+            unanswered(&g_n[i]);
             drop(i);
+        }
     }
     if (now < g_next_poll) return;
     g_next_poll = now + POLL_NS;

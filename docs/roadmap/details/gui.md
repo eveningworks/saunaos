@@ -6,27 +6,6 @@ go here too -- except its w16, DOS and Retro Launcher subsections, which are
 [gui-retro.md](gui-retro.md). [roadmap-details.md](../roadmap-details.md) is the
 index over this folder.
 
-### The desklet host runs only while there is a desklet
-
-Picked by the maintainer 2026-12-20, for a session of its own. Today `wm_desklets_poll()` starts `/bin/wm/system/desklets` at every sign-in and restarts it whenever it exits, without asking whether a desklet is saved. It held 6.5 MB on the ASUS with three desklets; EMPTY WAS NOT MEASURED -- measure it first, and after. An empty host still wakes twice a second for the toolkit's liveness check (`UAPP_WAIT_MS`).
-
-**Wanted:** toywm starts it at sign-in only when `~/.config/desklets.conf` has a `[desklet N]` section, else at the first Add widget; it exits once the last desklet is gone.
-
-Known before starting, from the code:
-
-- **An add must survive the host not being there.** `wm_desklets_add()` gives up when `g_pid` is 0, and a new host cannot be sent to until it has connected -- `tell_edit()` is already retried for that. Keep the add owed the same way, for a host that is exiting as the add arrives too.
-- **The last removal's Undo notice keeps it alive** (`g_removed`): the folder is deleted, or the desklet put back, when the notice goes. An open settings dialog does as well.
-- **A normal exit is not a crash.** `wm_desklets_client_gone()` hears only the pid, restarts, and counts a death within ten seconds as a failure -- three and it stops for good.
-- **The saved file is read on the worker**, never on the compositor's frame (`frameio_test.py`).
-- **A saved desklet whose type is missing** (`g_orph`) is not shown: a host left with only those exits too, and must leave the file as it is.
-- Removing the last one in edit mode leaves edit mode.
-
-**Tests:** no host on an empty desktop; Add widget starts it and the widget lands where clicked; the last removal ends it only after its notice, and Undo before that brings the desklet back; a killed host with a desklet saved is still restarted.
-
-### Task Manager lists the desklet host under Background processes, by a readable name
-
-Picked with the item above. Task Manager's `classify()` (`apps/system/taskmgr/taskmgr.c`) calls everything started by the desktop an app, and toywm starts the host, so it stands under Apps as `desklets`. It has no taskbar button and no desktop entry: it belongs under Background processes, as "Desktop widgets" or the like. Look at what else toywm starts that is no app (a live wallpaper, a screensaver) before choosing a rule -- one for the kind, not a name compared in `classify()`.
-
 ### A faster GUI suite
 
 Measured 2026-12-08: 173 tools, ~7,100 tool-seconds, ~920 s at 8 guests;

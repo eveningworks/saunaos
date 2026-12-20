@@ -1964,6 +1964,8 @@ static void req_desklet_edit(int from, struct wmchan_msg *m) {
     if (wm_desklets_is_host(from)) wm_desklets_set_edit(m->a != 0);
 }
 
+static void req_desklet_idle(int from, struct wmchan_msg *m) { wm_desklets_idle(from, m->a); }
+
 static void req_pong(int from, struct wmchan_msg *m) {
     on_window_pong(from, m->window, (uint32_t)m->a);
 }
@@ -2069,6 +2071,7 @@ static void (*const wm_req_table[])(int, struct wmchan_msg *) = {
     [WIN_REQ_ATTENTION] = req_attention,
     [WIN_REQ_DESKLET] = req_desklet,
     [WIN_REQ_DESKLET_EDIT] = req_desklet_edit,
+    [WIN_REQ_DESKLET_IDLE] = req_desklet_idle,
     [WIN_REQ_PONG] = req_pong,
     [WIN_REQ_SYNC_DONE] = req_sync_done,
     [WIN_REQ_CLOSE_PID] = req_close_pid,

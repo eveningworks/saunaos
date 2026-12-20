@@ -1,9 +1,9 @@
 // THE DESKLET HOST: /bin/wm/system/desklets, the widgets on the desktop
-// (docs/design/desklets-design.md). Spawned and restarted by toywm
-// (wm_desklets.c), which grants its windows the desklet layer and no one
-// else's. One process for every desklet, plasmashell's shape: a plugin is
-// /lib/desklets/<id>.so (ui/udesklet.h), described by
-// /usr/share/desklets/<id>.desklet (base/udesklet_file.h).
+// (docs/design/desklets-design.md). Spawned by toywm (wm_desklets.c) while
+// there is a desklet, and restarted if it dies; toywm grants its windows the
+// desklet layer and no one else's. One process for every desklet,
+// plasmashell's shape: a plugin is /lib/desklets/<id>.so (ui/udesklet.h),
+// described by /usr/share/desklets/<id>.desklet (base/udesklet_file.h).
 //
 // THE SAVED FILE is the person's half of /etc/desklets.conf (base/uconf.h:
 // ~/.config/desklets.conf; root's is /etc's own), KDE's appletsrc: what is
@@ -37,7 +37,6 @@
 #include <unistd.h>
 #include <sys/stat.h>
 
-#define STATE_ETC     "/etc/desklets.conf"
 // THE HOST SLEEPS UNTIL THE NEXT TICK ANY DESKLET ASKED FOR (arm_tick()).
 #define TICK_SLACK_MS 5         // ticks this close share one wakeup
 #define STEP_LOOK_MS  5000      // the longest sleep while a tick is due: a set clock is noticed
@@ -69,6 +68,7 @@ static struct removed {
     uint32_t note;   // the notice's id
 } *g_removed;
 static int g_nremoved, g_removedcap;
+static int g_adds;                                 // WIN_EV_DESKLET_ADDs handled
 static char g_global_look[16] = "glass";           // desktop.desklets.look
 
 int dk_margin(void) { return ugfx_px(10); }
@@ -235,7 +235,7 @@ static const struct udesklet_host g_host = {
 
 static const char *state_path(void) {
     static char p[UCONF_USER_PATH_MAX];
-    if (!p[0] && uconf_user_path(STATE_ETC, p, sizeof p) != 1) snprintf(p, sizeof p, "%s", STATE_ETC);
+    if (!p[0] && uconf_user_path(UDESKLET_CONF, p, sizeof p) != 1) snprintf(p, sizeof p, "%s", UDESKLET_CONF);
     return p;
 }
 
@@ -432,6 +432,12 @@ struct dk *dk_add(const struct udesklet_type *t, int x, int y) {
     return k;
 }
 
+// NOTHING LEFT TO RUN FOR: said to the compositor, which lets this process
+// go (WIN_REQ_DESKLET_IDLE). An orphan is not shown, and stays in the file.
+static void idle_check(void) {
+    if (!g_ndk && !g_nremoved) uapp_desklet_idle(g_adds);
+}
+
 // A desklet's own folder, and everything in it, deleted.
 static void delete_data(int n) {
     char rel[64];
@@ -479,6 +485,8 @@ void dk_remove(struct dk *k) {
     }
     dk_free(k);
     dk_save();
+    if (!g_ndk && g_edit) uapp_desklet_edit(0);   // no strip left to say Done on
+    idle_check();
 }
 
 // The answer to a removal's notice: Undo puts the desklet back; the notice
@@ -500,6 +508,7 @@ static void on_notify(struct uapp *a, uint32_t id, int action) {
         for (int j = 0; j < r.nkv; j++) { free(r.kv[j].key); free(r.kv[j].val); }
         free(r.kv);
         delete_data(r.n);
+        idle_check();
         return;
     }
 }
@@ -607,29 +616,35 @@ static const struct udesklet_type *adopt_type(uint32_t hash) {
     return t;
 }
 
+static void add_by_hash(uint32_t hash, int x, int y) {
+    for (int i = 0; i < g_ntypes; i++)
+        if (udesklet_type_hash(g_types[i].id) == hash) {
+            dk_add(&g_types[i], x, y);
+            return;
+        }
+    for (int i = 0; i < g_nlate; i++)
+        if (udesklet_type_hash(g_late[i]->id) == hash) {
+            dk_add(g_late[i], x, y);
+            return;
+        }
+    const struct udesklet_type *t = adopt_type(hash);
+    if (t) dk_add(t, x, y);
+    else fprintf(stderr, "desklets: no type with hash %08x\n", (unsigned)hash);
+}
+
 // WIN_EV_DESKLET_ADD: the desktop's Add widget menu. WIN_EV_DESKLET_EDIT:
-// edit mode came or went.
+// edit mode came or went. WIN_EV_DESKLET_QUIT: idle_check()'s answer.
 static int on_event(struct uapp *a, const struct win_event *ev) {
-    (void)a;
     if (ev->type == WIN_EV_DESKLET_EDIT) {
         g_edit = ev->a != 0;
         for (int i = 0; i < g_ndk; i++) dk_show_strip(g_dk[i], g_edit);
         return 0;
     }
+    if (ev->type == WIN_EV_DESKLET_QUIT) uapp_quit(a, 0);
     if (ev->type != WIN_EV_DESKLET_ADD) return 0;
-    for (int i = 0; i < g_ntypes; i++)
-        if (udesklet_type_hash(g_types[i].id) == ev->mods) {
-            dk_add(&g_types[i], ev->a, ev->b);
-            return 0;
-        }
-    for (int i = 0; i < g_nlate; i++)
-        if (udesklet_type_hash(g_late[i]->id) == ev->mods) {
-            dk_add(g_late[i], ev->a, ev->b);
-            return 0;
-        }
-    const struct udesklet_type *t = adopt_type(ev->mods);
-    if (t) dk_add(t, ev->a, ev->b);
-    else fprintf(stderr, "desklets: no type with hash %08x\n", (unsigned)ev->mods);
+    add_by_hash(ev->mods, ev->a, ev->b);
+    g_adds++;
+    idle_check();   // it may not have loaded
     return 0;
 }
 
@@ -662,6 +677,7 @@ static void on_start(struct uapp *a) {
     read_global_look();
     load_state();
     sweep_folders();
+    idle_check();   // started for an add, or nothing saved would load
 }
 
 int main(void) {

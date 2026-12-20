@@ -31,6 +31,9 @@ extern "C" {
 
 #define UDESKLET_DIR    "/usr/share/desklets"
 #define UDESKLET_SUFFIX ".desklet"
+// What is on the desktop: the person's half of this (base/uconf.h), a
+// `[desklet N]` section each, written by the host.
+#define UDESKLET_CONF   "/etc/desklets.conf"
 
 enum udesklet_setting_type { UDESKLET_SET_SWITCH, UDESKLET_SET_CHOICE };
 
@@ -69,6 +72,9 @@ const struct udesklet_type *udesklet_type_find(const struct udesklet_type *t, in
 // A setting of `t` by key, or NULL.
 const struct udesklet_setting *udesklet_setting_find(const struct udesklet_type *t,
                                                      const char *key);
+
+// 1 when UDESKLET_CONF holds a desklet, its type installed or not.
+int udesklet_any_saved(void);
 
 // FNV-1a over the id, 32 bits: what WIN_EV_DESKLET_ADD names a type by.
 uint32_t udesklet_type_hash(const char *id);

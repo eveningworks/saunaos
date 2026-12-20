@@ -743,7 +743,9 @@ this the obvious way), not from how much history it accumulated.
   setting, and says whether the card may show. `push()` returning 0 is a
   real outcome: a caller that mutates `g_n[0]` after it must check it. An
   answered or dismissed card forgets its history row; a timed-out one
-  keeps it. A program sends through `ui/unotify.h` (`WIN_REQ_NOTIFY`),
+  keeps it, and one with NO row (a transient) answers its sender
+  `WIN_NOTIFY_CLOSED`, timed out or never shown -- a sender waiting for its
+  Undo would wait for ever. A program sends through `ui/unotify.h` (`WIN_REQ_NOTIFY`),
   never `WIN_REQ_NOTICE`, which stays for the file and remote cards.
   `tools/tests/gui/notify_test.py`.
 

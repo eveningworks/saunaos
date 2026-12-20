@@ -18,7 +18,8 @@
 - `-A`, `--actions LIST` -- up to three button labels, comma-separated.
 - `-t`, `--transient` -- not kept in the history.
 - `-r`, `--replace ID` -- update notification ID in place.
-- `-w`, `--wait` -- wait for the answer and print it.
+- `-w`, `--wait` -- wait for the answer and print it. With `-t`, a
+  notification that runs out, or is not shown, is answered as closed.
 - `-c`, `--close ID` -- take notification ID down, and do nothing else.
 - `-h`, `--help` -- print the usage and exit.
 

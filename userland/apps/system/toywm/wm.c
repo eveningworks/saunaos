@@ -1595,7 +1595,7 @@ void wm_run(void) {
         desktop_poll_config();
         wm_icons_config_poll();   // a new menu or tray size: its icons warmed again
         wm_bg_poll();   // the live background follows the picture's settings
-        wm_desklets_poll();   // the desklet host, started and kept running
+        wm_desklets_poll();   // the desklet host, running while there is a desklet
 
         // The Start button's appearance, on the same counter. Its own
         // phase for the watchdog's sake but not because it is slow --

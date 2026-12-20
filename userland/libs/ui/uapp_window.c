@@ -198,6 +198,10 @@ void uapp_desklet_edit(int on) {
     wmchan_send(WIN_REQ_DESKLET_EDIT, 0, on ? 1 : 0, 0, 0, 0);
 }
 
+void uapp_desklet_idle(int adds) {
+    wmchan_send(WIN_REQ_DESKLET_IDLE, 0, adds, 0, 0, 0);
+}
+
 unsigned uapp_window_popup_begin(struct uapp_window *w) {
     unsigned prev = g_popup_parent;
     if (w && w->top.slot) g_popup_parent = (uint32_t)w->top.slot;

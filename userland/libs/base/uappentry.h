@@ -27,6 +27,7 @@ struct uappentry {
     char *icon;       // Icon=, or ""
     char *category;   // Category=, or ""
     char *comment;    // Comment=, or "": the one line an About window says
+    int background;   // Background=1: the desktop's own helper, not an app
 };
 void uappentry_free(struct uappentry *e);
 // A copy with its own allocation, for a walk's `fn` that keeps one.

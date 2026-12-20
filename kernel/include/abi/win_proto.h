@@ -133,9 +133,10 @@
 #define WIN_EV_SYNC      46
 // A NOTIFICATION'S ANSWER (WIN_REQ_NOTIFY): a: its id; b: the action
 // pressed, 0..WIN_NOTIFY_ACTIONS-1, or WIN_NOTIFY_CLICKED (the card's
-// body or its history row) or WIN_NOTIFY_CLOSED (dismissed, timed out
-// into the history never counts). freedesktop's ActionInvoked and
-// NotificationClosed, one event.
+// body or its history row) or WIN_NOTIFY_CLOSED (dismissed; timing out into
+// the history is no answer, but one with no row there -- a transient -- is
+// closed when its card goes, or at once when none is shown). freedesktop's
+// ActionInvoked and NotificationClosed, one event.
 #define WIN_EV_NOTIFY    47
 #define WIN_NOTIFY_CLICKED (-1)
 #define WIN_NOTIFY_CLOSED  (-2)
@@ -1775,6 +1776,14 @@ struct win_popup_pos {
 // with WIN_REQ_DESKLET_EDIT, a: 0 or 1, granted to the host alone.
 #define WIN_EV_DESKLET_EDIT 55
 #define WIN_REQ_DESKLET_EDIT 64
+// THE HOST RUNS ONLY WHILE THERE IS A DESKLET. With none left, and no
+// removal's Undo still open, it says so: a: how many WIN_EV_DESKLET_ADDs it
+// has handled. The compositor answers with WIN_EV_DESKLET_QUIT, on which it
+// exits, ONLY if that is every add it sent -- one that crossed the request
+// keeps the host -- and sends no add after it: a later one is the next
+// host's.
+#define WIN_REQ_DESKLET_IDLE 65
+#define WIN_EV_DESKLET_QUIT 56
 
 // The object the compositor copies INTO: the client creates it, grants
 // it (SYS_SHM_GRANT), and fills in the name from its own pid. A format

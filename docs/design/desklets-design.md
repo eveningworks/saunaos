@@ -94,6 +94,9 @@ below every window, and raising one only reorders desklets.
   the host finds the type with that hash, so a list read at different
   moments cannot pick the wrong one.
 
+- **`WIN_REQ_DESKLET_IDLE`** and **`WIN_EV_DESKLET_QUIT`**: the host has no
+  desklet left, after that many adds; and leave to exit.
+
 The host moves a desklet itself -- its own drag, re-sending
 `WIN_REQ_DESKLET` per motion -- because it owns the saved position and
 the snap; the compositor never runs a desklet's drag.
@@ -101,7 +104,7 @@ the snap; the compositor never runs a desklet's drag.
 ## The host and its plugins
 
 ```
-/bin/wm/system/desklets              the host: spawned and restarted by toywm (wm_desklets.c)
+/bin/wm/system/desklets              the host: run by toywm while there is a desklet (wm_desklets.c)
 /lib/desklets/<id>.so         one plugin per type, dlopen'd on first use
 /usr/share/desklets/<id>.desklet   its name, icon, size and settings rows
 ~/.config/desklets.conf       what is on the desktop, where, and each one's options
@@ -247,6 +250,32 @@ Redrawing only the part that changed is what would lower that.
 
 A desklet reaching under the taskbar counts as in sight, as it does when a
 frame is culled.
+
+**The host runs only while there is a desklet (2026-12-20)**, or held
+1.3 MB (QEMU) and two wakeups a second with nothing to show. toywm starts
+it when `desklets.conf` holds a `[desklet N]` (`udesklet_any_saved()`, on
+the worker) or at the first Add widget, and lets it go after the last
+removal's Undo notice:
+
+- **An add is owed until it can be sent** (`g_owed`): the host may not have
+  connected yet, or may be on its way out.
+- **The host asks to go, and toywm decides.** `WIN_REQ_DESKLET_IDLE`
+  carries how many adds the host has handled; toywm answers
+  `WIN_EV_DESKLET_QUIT` only when that is every add it sent. A host that
+  simply exited would lose an add that crossed its last look at the inbox.
+- **So an exit is either granted or a crash.** After a crash the file is
+  read again: a host that died with nothing saved is not restarted.
+- **A host with only desklets whose type is missing** goes too, and leaves
+  the file alone.
+- **A notice that times out answers its sender** when it has no history
+  row (`crash_notice.c`'s `unanswered()`); before, a transient one never
+  did, and the host would have waited for its Undo for ever.
+- Removing the last desklet ends edit mode, and Edit widgets is greyed
+  while there is none.
+
+Task Manager lists it under Background processes as "Desktop widgets": its
+desktop entry says `Background=1` (`data/wm/applications/README.md`). A live
+wallpaper and a screensaver are background by their directories.
 
 ## What it does not do
 

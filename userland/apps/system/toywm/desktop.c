@@ -2790,7 +2790,8 @@ void desktop_handle_right_click(int mx, int my) {
                                              .icon = "tb-plus", .tint = UTHEME_ACT_CREATE,
                                              .disabled = nadd == 0 };
     items[k++] = (struct context_menu_item){ .label = "Edit widgets", .on_select = menu_edit_desklets,
-                                             .checked = wm_desklets_editing() };
+                                             .checked = wm_desklets_editing(),
+                                             .disabled = !wm_desklets_any() };
     items[k++] = (struct context_menu_item){ .label = "Paste", .on_select = menu_paste,
                                              .icon = UUI_VI_PASTE, .tint = UUI_VT_PASTE,
                                              .accel = "Ctrl+V", .disabled = !can_paste() };

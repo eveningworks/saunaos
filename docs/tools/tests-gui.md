@@ -2718,12 +2718,22 @@ from the default (a sound card, a USB mouse, `--reboot`).
   half under Notepad it goes on drawing, under Notepad maximized it is
   `suspended` and draws nothing in four ticks of the tray clock, restored
   it draws again; with its seconds off, `time -s` is drawn within seconds,
-  the next frame comes as the minute turns, and no other. The strip is found by the
+  the next frame comes as the minute turns, and no other. And THE HOST'S
+  LIFE: none before the first add (Edit widgets greyed); "Desktop widgets"
+  among Task Manager's background processes (its `taskmgr: background` line);
+  the last removal ends edit mode, its Undo brings the desklet back; killed,
+  the host returns with its desklet; gone once the notice has run out, or at
+  once under Do Not Disturb, and not restarted; and an add that CROSSES its
+  going is kept, the host SIGSTOPped while its notice runs out and a Clock is
+  added. The strip is found by the
   host's geometry at the screen's scale (`gui state`'s `scale`); it runs on
   the bare-metal ASUS too (`gui_regress.py --host`). Its control: `strip_window()` left
   listing desklets -- "it has no taskbar button" goes red;
   `wm_client_update_suspended()` without the covered desklet reddens the
-  four quiet seconds, `next_due()` without the wall clock the minute. In
+  four quiet seconds, `next_due()` without the wall clock the minute;
+  `tell_host()` without its count of adds loses even the first add,
+  `unanswered()` emptied leaves the host running after the notice, and
+  `classify()` without `is_desktops_own()` the Task Manager check. In
   `gui_regress.py`.
 - **`kbdmove_test.py`** -- a window moved and sized from the keyboard
   (`wm_kbdmove.c`), by where it lands: Notepad's window menu has Move

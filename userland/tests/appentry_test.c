@@ -76,6 +76,16 @@ int main(void) {
                  "a sectioned entry reads, and Exec= keeps only its program (exec '%s')", hit ? e.exec : "");
     if (hit) uappentry_free(&e);
 
+    // The desktop's own helper, by its shipped entry; an app's has no Background=.
+    struct uappentry copy;
+    hit = uappentry_find_exec("/bin/wm/system/desklets", &e);
+    utest_check(hit && e.background && uappentry_copy(&copy, &e) && copy.background,
+                "the desklet host's entry is a background program's, and so is its copy");
+    if (hit) { uappentry_free(&e); uappentry_free(&copy); }
+    hit = uappentry_find_exec("/bin/wm/apps/notepad", &e);
+    utest_check(hit && !e.background, "...and Notepad's is not");
+    if (hit) uappentry_free(&e);
+
     write_file("/tmp/ae_noname.desktop", "Exec=/bin/y\n");
     hit = uappentry_read("/tmp/ae_noname.desktop", &e);
     utest_checkf(hit && !strcmp(e.name, "ae_noname"), "no Name= falls back to the stem ('%s')", hit ? e.name : "");

@@ -36,6 +36,8 @@
 #include "base/uconf.h"
 #include "base/uopen.h"
 #include "base/uappentry.h"
+#include "base/usaver.h"      // SCREENSAVER_DIR
+#include "ui/ulivewall.h"     // LIVEWALL_DIR
 #include "base/ugrow.h"
 #include "etc_config.h"
 #include "kpath.h"
@@ -149,6 +151,15 @@ static unsigned long long prev_cpu(int pid) {
     return 0;   // new since the last tick: all its time is this tick's
 }
 
+// A PART OF THE DESKTOP THAT RUNS AS A PROGRAM OF ITS OWN, not an app the
+// person opened: an entry says so (Background=1, the desklet host's), and a
+// live wallpaper or a screensaver is one by where it lives.
+static int is_desktops_own(const struct tm_proc *p) {
+    if (p->app >= 0) return g_apps[p->app].e.background;
+    return !strncmp(p->path, LIVEWALL_DIR "/", sizeof LIVEWALL_DIR) ||
+           !strncmp(p->path, SCREENSAVER_DIR "/", sizeof SCREENSAVER_DIR);
+}
+
 static void classify(void) {
     g_desktop_pid = 0;
     for (int i = 0; i < g_nproc; i++)
@@ -162,6 +173,7 @@ static void classify(void) {
         struct tm_proc *p = &g_proc[i];
         if (p->pid == 1 || p->ppid == 0) { p->group = TM_GROUP_SYSTEM; continue; }
         p->group = TM_GROUP_BACKGROUND;
+        if (is_desktops_own(p)) continue;
         if (p->app >= 0) { p->group = TM_GROUP_APPS; continue; }
         // Started by an app, or by the desktop: an app's too. Bounded,
         // since a parent chain is data from the kernel, not a promise.
@@ -170,6 +182,7 @@ static void classify(void) {
             if (x == g_desktop_pid) { p->group = TM_GROUP_APPS; break; }
             int r = tm_proc_row(x);
             if (r < 0) break;
+            if (is_desktops_own(&g_proc[r])) break;
             if (g_proc[r].app >= 0) { p->group = TM_GROUP_APPS; break; }
             x = g_proc[r].ppid;
         }

@@ -4,8 +4,9 @@
 #include <stdint.h>
 
 // DESKLETS: widgets on the desktop (docs/design/desklets-design.md). The
-// HOST, /bin/wm/system/desklets, is spawned once the desktop is up and
-// restarted when it dies; its toplevels may become desklets
+// HOST, /bin/wm/system/desklets, runs only while there is a desklet --
+// spawned for a saved one or the first Add widget, let go when the last is
+// gone -- and is restarted when it dies; its toplevels may become desklets
 // (WIN_REQ_DESKLET) and nobody else's may.
 //
 // **A DESKLET IS A WINDOW** (wm.h's `desklet`), unlike the background
@@ -16,8 +17,11 @@
 
 #define WM_DESKLETS_HOST "/bin/wm/system/desklets"
 
-// Once per frame: starts the host, or restarts one that died.
+// Once per frame: starts the host when there is a desklet to show, or
+// restarts one that died.
 void wm_desklets_poll(void);
+// WIN_REQ_DESKLET_IDLE: the host has none left, after `adds` adds.
+void wm_desklets_idle(int from, int adds);
 void wm_desklets_client_gone(int pid);
 
 // Is `pid` the host this compositor spawned? Asked of the kernel once
@@ -33,9 +37,9 @@ void wm_desklet_request(int idx, int x, int y, unsigned flags);
 // where it landed, WIN_EV_DIALOG_PLACED with its screen position.
 void wm_desklet_moved(int idx);
 
-// The desktop's Add widget menu: WIN_EV_DESKLET_ADD to the host. 0 when
-// none is running.
-int wm_desklets_add(uint32_t type_hash, int x, int y);
+// The desktop's Add widget menu: WIN_EV_DESKLET_ADD to the host, OWED until
+// one can be sent it -- the first add is what starts the host.
+void wm_desklets_add(uint32_t type_hash, int x, int y);
 
 // The installed types (/usr/share/desklets), for the desktop's Add widget
 // menu: read on the worker when the filesystem moves, so the menu never
@@ -47,6 +51,8 @@ int wm_desklets_types(const struct udesklet_type **out);
 // show their strips only while it is on. Off at start. Setting it tells
 // the host; the desktop's Edit widgets row, Esc and Add widget set it.
 int wm_desklets_editing(void);
+// Is there a desklet to edit?
+int wm_desklets_any(void);
 void wm_desklets_set_edit(int on);
 
 // THE WHEEL OVER A DESKLET IS ITS, focused or not -- the rest of the

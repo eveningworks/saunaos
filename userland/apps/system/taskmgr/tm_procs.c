@@ -531,6 +531,10 @@ static void report_order(int force) {
     ulogf("taskmgr: sort col %d dir %d view %s\n", g_table.sort_col, g_table.sort_dir,
           VIEW_NAMES[g_view]);
     ulogf("taskmgr: order %s\n", order);
+    // What the desktop started that is no app (taskmgr.c's classify()).
+    for (int i = 0; i < g_nproc; i++)
+        if (g_proc[i].ppid == g_desktop_pid && g_proc[i].group == TM_GROUP_BACKGROUND)
+            ulogf("taskmgr: background %d %s\n", g_proc[i].pid, g_proc[i].title);
 }
 
 // The hovered process, recorded when the table reports a hover CHANGE.

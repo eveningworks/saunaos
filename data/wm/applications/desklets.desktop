@@ -1,0 +1,11 @@
+# The desklet host -- see this directory's README.md for the format.
+# Nothing a person starts: the desktop runs it while there is a widget
+# (userland/apps/system/toywm/wm_desklets.c). The entry names it in Task
+# Manager.
+Name=Desktop widgets
+Exec=/bin/wm/system/desklets
+Category=system
+Comment=The widgets on the desktop
+Icon=cat-desktop
+NoDisplay=1
+Background=1

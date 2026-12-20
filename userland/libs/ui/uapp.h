@@ -725,6 +725,9 @@ void uapp_window_desklet(struct uapp_window *w, int x, int y, unsigned flags);
 // The desklet host's edit mode, asked of the compositor (WIN_REQ_DESKLET_EDIT):
 // 1 on, 0 off. Heard back as WIN_EV_DESKLET_EDIT, through uapp_desc.on_event.
 void uapp_desklet_edit(int on);
+// The desklet host has no desklet left, having handled `adds` adds
+// (WIN_REQ_DESKLET_IDLE). Answered, or not, with WIN_EV_DESKLET_QUIT.
+void uapp_desklet_idle(int adds);
 // Brought forward with the focus -- granted only while this program has the focus (one of its
 // windows is the focused one), so it moves the focus among its own windows and never steals it.
 // One-way: nothing says whether it was granted. uapp_activate() is the main window's.

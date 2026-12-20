@@ -361,7 +361,8 @@ square one. Where they are is kept in `~/.config/desklets.conf`; the Note's text
 in `~/.local/share/desklets/`. Each widget is a plugin
 (`/lib/desklets/`) that Software can remove and add back. A widget wholly
 behind windows uses no processor time to draw, and a clock without seconds
-is drawn once a minute.
+is drawn once a minute. The program that draws them runs only while there is
+one -- "Desktop widgets" among Task Manager's background processes.
 
 **The taskbar** sits on any screen edge -- bottom, top, left or right, a
 column of icons on a side, or of labelled rows once it is widened (Taskbar

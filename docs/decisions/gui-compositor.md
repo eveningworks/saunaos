@@ -4897,7 +4897,8 @@ than conky's process per widget: three desklets are three windows of one
 ~1 MB process, and a plugin draws with the toolkit the host has already
 loaded. A plugin crash takes every desklet with it; the compositor
 restarts the host (three quick deaths and it stops), as plasmashell is
-restarted.
+restarted. With no desklet there is no host (2026-12-20): toywm starts it on
+demand and grants its exit, where plasmashell runs for the panel anyway.
 
 **Edit mode, not always-movable**: the maintainer, testing on the ASUS,
 dragged desklets by accident; KDE Plasma 6 moved from a Lock Widgets

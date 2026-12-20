@@ -174,6 +174,22 @@ const struct udesklet_setting *udesklet_setting_find(const struct udesklet_type 
     return 0;
 }
 
+int udesklet_any_saved(void) {
+    char *path = malloc(UCONF_USER_PATH_MAX);
+    if (!path) return 0;
+    if (uconf_user_path(UDESKLET_CONF, path, UCONF_USER_PATH_MAX) != 1) strcpy(path, UDESKLET_CONF);
+    struct etc_config_buf b = { 0 };
+    int any = 0, ns = uconf_load(path, &b) ? etc_config_section_count(&b) : 0;
+    for (int i = 0; i < ns && !any; i++) {
+        char sec[ETC_CONFIG_SECTION_MAX];
+        any = etc_config_section_name(&b, i, sec, sizeof sec) && !strncmp(sec, "desklet ", 8) &&
+              atoi(sec + 8) > 0;
+    }
+    etc_config_buf_free(&b);
+    free(path);
+    return any;
+}
+
 uint32_t udesklet_type_hash(const char *id) {
     uint32_t h = 2166136261u;
     for (const unsigned char *p = (const unsigned char *)id; *p; p++) h = (h ^ *p) * 16777619u;

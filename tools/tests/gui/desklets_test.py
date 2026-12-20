@@ -27,7 +27,14 @@ Clock), the way a person does, then asserts:
     four seconds of the tray clock; uncovered, they come again. With its
     seconds off it draws once when the clock is set, then not until the
     minute turns, and then once;
-  * the strip's remove button takes the desklet off the desktop.
+  * the strip's remove button takes the desklet off the desktop;
+  * THE HOST RUNS ONLY WHILE THERE IS A DESKLET: not before the first add
+    (and Edit widgets is greyed), then as "Desktop widgets" among Task
+    Manager's background processes; killed, it comes back with its desklet.
+    The last one removed ends edit mode; the host stays for the Undo, which
+    puts the desklet back, and goes once the notice does. AN ADD THAT
+    CROSSES ITS GOING IS NOT LOST: the host stopped while its notice
+    runs out and a widget is added, then let run. Last, an add starts it anew.
 
 What a broken version would still pass: nothing of the stacking or the
 taskbar -- a desklet left an ordinary window is listed on the strip,
@@ -42,7 +49,7 @@ desklet.
     python3 tools/tests/gui/desklets_test.py [--instance N] [--in-gui] [--keep DIR]
 """
 
-RUNNER = {"covers": "desklets: Add widget menu, layer below windows, focus, edit mode, drag, remove"}
+RUNNER = {"covers": "desklets: Add widget menu, layer below windows, focus, edit mode, drag, remove, the host only while there is one"}
 
 import argparse
 import os
@@ -81,6 +88,146 @@ def changed_share(a, b):
     w, h = a.size
     diff = sum(1 for y in range(h) for x in range(w) if pa[x, y] != pb[x, y])
     return diff / float(w * h)
+
+
+def host(dbg):
+    return dbg.json("gui desklets").get("host")
+
+
+def hosts(dbg):
+    return [p["pid"] for p in dbg.processes_named("desklets")]
+
+
+def menu_item(dbg, label, at=None):
+    """The desktop menu's row `label`, the menu left open."""
+    dbg.rclick(*(at or dbg_park(dbg)))
+    return next((r for r in dbg.ctxmenu().get("rows", []) if r.get("label") == label), {})
+
+
+def none_yet(dbg, res):
+    dbg.settle()
+    res.check("with no desklet there is no host", host(dbg) == 0 and hosts(dbg) == [],
+              f"host={host(dbg)} running={hosts(dbg)}")
+    row = menu_item(dbg, "Edit widgets", AT)
+    res.check("...and Edit widgets is greyed", row.get("disabled") is True, f"row={row}")
+    dbg.key(0x1b)
+
+
+def in_taskmgr(dbg, res):
+    pid = host(dbg)
+    dbg.spawn("/bin/wm/system/taskmgr", "Task Manager")
+    want = f"taskmgr: background {pid} Desktop widgets"
+    seen = []
+    ok = wait_for(lambda: seen.extend(dbg.logs("taskmgr: background")) or any(want in x for x in seen), 15.0)
+    res.check("Task Manager has it among the background processes, as Desktop widgets", bool(ok),
+              f"host={pid} logged={seen[-4:]}")
+    w = dbg.window("Task Manager")
+    if w:
+        dbg.send(f"gui close {w['z']}")
+        wait_for(lambda: dbg.window("Task Manager") is None, 10.0)
+
+
+def notice(dbg, title="Clock removed"):
+    n = dbg.state().get("notice") or {}
+    return n if n.get("title") == title else None
+
+
+def notice_gone(dbg):
+    """The Undo notice left to run out, the pointer nowhere near it."""
+    return bool(wait_for(lambda: notice(dbg) is None, 40.0))
+
+
+def add_again(dbg):
+    """Add widget > Clock, the submenu's row clicked."""
+    row = menu_item(dbg, "Add widget", AT)
+    dbg.send(f"gui warp {dbg.ctxmenu()['x'] + 20} {row['cy']}")
+    sub = wait_for(lambda: (lambda m: m.get("sub") if (m.get("sub") or {}).get("rows") else None)(dbg.ctxmenu()), 5.0)
+    clock = next(r for r in sub["rows"] if r["label"] == "Clock")
+    dbg.click(sub["x"] + 20, clock["cy"])
+
+
+def remove_by_menu(dbg):
+    d = desklets(dbg)[0]
+    dbg.rclick(d["x"] + d["w"] // 2, d["y"] + d["h"] // 2)
+    # THE HOST'S OWN POPUP, not the desktop's menu: its row by its letter.
+    up = wait_for(lambda: any(w.get("popup") for w in dbg.windows()), 5.0)
+    if up:
+        dbg.settle()
+        dbg.key(ord("r"))
+    return bool(up) and bool(wait_for(lambda: desklets(dbg) == [], 5.0))
+
+
+def lifetime(dbg, qmp, res):
+    """From the last desklet's removal on, its notice still up."""
+    dbg.warp_cursor(qmp, AT[0], 60)   # a notice under the pointer never runs out
+    pid = host(dbg)
+    res.check("removing the last one ends edit mode", bool(wait_for(
+        lambda: not menu_checked(dbg), 5.0)))
+    n = wait_for(lambda: notice(dbg), 10.0) or {}
+    undo = next((b for b in n.get("buttons", []) if b["label"] == "Undo"), None)
+    res.check("the host stays while the removal can be undone", bool(undo) and pid and hosts(dbg) == [pid],
+              f"host={pid} running={hosts(dbg)} notice={n}")
+    if not undo:
+        return
+    dbg.click(undo["x"] + undo["w"] // 2, undo["y"] + undo["h"] // 2)
+    res.check("Undo puts it back, by the same host",
+              bool(wait_for(lambda: len(desklets(dbg)) == 1, 5.0)) and host(dbg) == pid, f"{desklets(dbg)}")
+
+    dbg.send(f"sh kill -9 {pid}")
+    back = wait_for(lambda: host(dbg) not in (0, pid) and desklets(dbg), 20.0)
+    res.check("killed, the host comes back with its desklet", bool(back), f"{dbg.json('gui desklets')}")
+    if not back:
+        return
+
+    pid = host(dbg)
+    if not res.check("the desklet's own menu removes it", remove_by_menu(dbg), f"{desklets(dbg)}"):
+        return
+    wait_for(lambda: notice(dbg), 10.0)
+    # THE CROSSING: stopped, the host has both the notice's end and the add
+    # waiting, in that order, so it says it is idle having handled neither add.
+    dbg.send(f"sh kill -STOP {pid}")
+    closed = notice_gone(dbg)
+    add_again(dbg)
+    dbg.send(f"sh kill -CONT {pid}")
+    res.check("an add that crosses the host's going is kept",
+              bool(closed) and bool(wait_for(lambda: len(desklets(dbg)) == 1, 15.0)),
+              f"closed={closed} {dbg.json('gui desklets')}")
+    dbg.settle()
+    res.check("...by the same host, which was not let go", host(dbg) == pid and len(desklets(dbg)) == 1,
+              f"was {pid}: {dbg.json('gui desklets')}")
+
+    pid = host(dbg)
+    if not res.check("it is removed again", remove_by_menu(dbg), f"{desklets(dbg)}"):
+        return
+    wait_for(lambda: notice(dbg), 10.0)
+    notice_gone(dbg)
+    gone = wait_for(lambda: host(dbg) == 0 and hosts(dbg) == [], 15.0)
+    res.check("the notice gone, so is the host", bool(gone), f"host={host(dbg)} running={hosts(dbg)}")
+    folders = dbg.send("sh ls /home/user/.local/share/desklets") or ""
+    res.check("...leaving no folder of a removed desklet", not re.search(r"^\s*\d+/?\s*$", folders, re.M), folders)
+    # LONGER THAN A RESTART WOULD TAKE (wm_desklets.c's RETRY_TICKS, 2 s).
+    c0 = dbg.clock_ticks()
+    wait_for(lambda: dbg.clock_ticks() >= c0 + 4, 20.0)
+    res.check("...and it is not started again", host(dbg) == 0 and hosts(dbg) == [], f"running={hosts(dbg)}")
+    add_again(dbg)
+    res.check("an add starts it anew", bool(wait_for(lambda: host(dbg) and len(desklets(dbg)) == 1, 15.0)),
+              f"{dbg.json('gui desklets')}")
+    # UNDER DO NOT DISTURB no notice is shown, so there is no Undo to wait for:
+    # its answer comes before the sender even has its id.
+    dbg.settle()
+    dbg.send("sh config set desktop.notifications.dnd on")
+    quiet = wait_for(lambda: dbg.json("gui notify --json").get("dnd"), 10.0)
+    ok = bool(quiet) and remove_by_menu(dbg)
+    gone = ok and wait_for(lambda: host(dbg) == 0 and hosts(dbg) == [], 8.0)
+    res.check("removed under Do Not Disturb, the host goes at once", bool(gone),
+              f"dnd={quiet} removed={ok} host={host(dbg)} notice={notice(dbg)}")
+    dbg.send("sh config set desktop.notifications.dnd off")
+
+
+def menu_checked(dbg):
+    row = menu_item(dbg, "Edit widgets")
+    dbg.key(0x1b)
+    return bool(row.get("checked"))
 
 
 def add_clock(dbg, res):
@@ -126,6 +273,8 @@ def run(dbg, qmp, res, tmp):
     before = {d["win"] for d in desklets(dbg)}
     crop_box = (AT[0] + 4, AT[1] + 4, AT[0] + 200, AT[1] + 80)
     empty = crop(qmp, tmp, "empty", crop_box)
+    if not before:   # a disk with a desklet on it has a host
+        none_yet(dbg, res)
     if not add_clock(dbg, res):
         return
     new = wait_for(lambda: [d for d in desklets(dbg) if d["win"] not in before])
@@ -134,7 +283,9 @@ def run(dbg, qmp, res, tmp):
         return
     d = new[0]
     base_w = CLOCK_W + 2 * MARGIN   # its window with no strip
-    # ADDING ENTERS EDIT MODE (KDE 6's): the strip is up, on the side with room.
+    # ADDING ENTERS EDIT MODE (KDE 6's): the strip is up, on the side with
+    # room -- its window grows for it a moment after it first shows.
+    d = wait_for(lambda: next((x for x in desklets(dbg) if x["win"] == d["win"] and x["w"] > base_w), None), 5.0) or d
     res.check("adding enters edit mode: its strip is up", d["w"] == base_w + STRIP, f"desklet={d}")
     left = d["x"] + MARGIN + STRIP == AT[0]
     card = lambda x: (x["x"] + MARGIN + (STRIP if left else 0), x["y"] + MARGIN)   # noqa: E731
@@ -226,6 +377,7 @@ def run(dbg, qmp, res, tmp):
     dbg.click(*dbg_park(dbg))
     res.check("a press on the desktop takes the keyboard back",
               not (me() or {}).get("focus"), f"desklets={desklets(dbg)}")
+    in_taskmgr(dbg, res)
     covered(dbg, res, me, lambda: next((w for w in dbg.windows() if is_np(w)), None))
     z = next((w["z"] for w in dbg.windows() if is_np(w)), None)
     if z is not None:
@@ -252,6 +404,8 @@ def run(dbg, qmp, res, tmp):
     dbg.click(*strip_btn(sized or me(), 3))
     gone = wait_for(lambda: me() is None, 5.0)
     res.check("the strip's remove button takes it off the desktop", gone, f"desklets={desklets(dbg)}")
+    if gone and not before:
+        lifetime(dbg, qmp, res)
 
 
 def frames_in(dbg, me, ticks):

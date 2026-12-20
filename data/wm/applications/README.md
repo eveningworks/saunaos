@@ -34,6 +34,9 @@ or the D-Bus activation none of which exist here.
     X-Details  a command whose lines the File Manager shows about such
                a file (see below)
     NoDisplay  1 to keep it out of the menu and off the desktop
+    Background 1 for a part of the desktop that runs as a program of its
+               own: Task Manager lists it, under this Name, among the
+               background processes rather than the apps
     ShowIn     which surfaces this appears on (see below)
     TryExec    a file the entry needs on the image (see below)
 
