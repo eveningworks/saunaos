@@ -6,6 +6,26 @@ go here too -- except its w16, DOS and Retro Launcher subsections, which are
 [gui-retro.md](gui-retro.md). [roadmap-details.md](../roadmap-details.md) is the
 index over this folder.
 
+### A dragged desklet reaches every screen edge -- its strip hides for the drag
+
+Reported by the maintainer 2026-12-20: in edit mode a desklet cannot be dragged to the right edge. `dk_show_strip()` picks the strip's side (`strip_left`) only as the strip appears, and toywm keeps the WHOLE window on the screen (`clamp_onscreen()` and the drag in `wm_input.c`), the strip and the shadow's margin with it: the card stops about 48 px short.
+
+**Picked:** the strip hides as a drag starts and comes back on release, on the side with room. The card, not the window, is what is kept on the screen.
+
+Known before starting, from the code: the move is toywm's (`WIN_REQ_MOVE_START`) and the resize the host's (`dk_on_motion()`); the host hears of a move only at its end (`WIN_EV_DIALOG_PLACED`, `dk_on_placed()`). Hiding the strip resizes the window under a held drag, so the card must not jump, above all with the strip on the LEFT. toywm does not know the card's rect inside the window; it has to be told.
+
+### Desklets snap into line with each other and the screen edges, with guide lines
+
+Picked by the maintainer 2026-12-20, after the item above:
+
+- **To:** the other desklets' edges and centres, the same gap as between neighbours, and an even margin at the screen edges (the work area's, so not under the taskbar). Free placement everywhere else; no grid.
+- **Feel:** within about 8 px (`ugfx_px()`) the card clicks into place and a thin accent-blue guide line shows what it lined up with. Alt held: free.
+- **Resize too:** to the others' edges, and to a neighbour's width or height.
+
+The move is toywm's and the resize the host's, so the rule belongs in one shared, host-tested module both call (pure arithmetic on rects), and the guides are toywm's to draw. All of it is on CARDS, not windows. Mock up the guides as PNGs before coding.
+
+**Tests:** each kind of snap on a real QMP drag, Alt leaving it free, the guide's pixels there during the drag and gone after; the drag timed with many steps, on the ASUS too.
+
 ### A faster GUI suite
 
 Measured 2026-12-08: 173 tools, ~7,100 tool-seconds, ~920 s at 8 guests;

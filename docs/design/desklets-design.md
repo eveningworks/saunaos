@@ -97,9 +97,9 @@ below every window, and raising one only reorders desklets.
 - **`WIN_REQ_DESKLET_IDLE`** and **`WIN_EV_DESKLET_QUIT`**: the host has no
   desklet left, after that many adds; and leave to exit.
 
-The host moves a desklet itself -- its own drag, re-sending
-`WIN_REQ_DESKLET` per motion -- because it owns the saved position and
-the snap; the compositor never runs a desklet's drag.
+The compositor runs a desklet's move (`WIN_REQ_MOVE_START`) and tells the
+host where it landed (`WIN_EV_DIALOG_PLACED`), which saves it; the host
+runs its resize.
 
 ## The host and its plugins
 
