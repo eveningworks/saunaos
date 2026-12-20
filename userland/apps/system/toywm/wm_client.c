@@ -37,6 +37,7 @@
 #include "base/usaver.h"
 #include "wm_background.h"
 #include "wm_desklets.h"
+#include "wm_shell.h"
 #include "wm_idle.h"
 #include "wm_dnd.h"
 #include "diag_abi.h"
@@ -326,7 +327,8 @@ void wm_client_flush_pending(void) {
 static void broadcast_state(uint32_t type, int32_t a, int32_t b, uint32_t bit) {
     for (int i = 0; i < window_count; i++) {
         struct window *win = windows[i];
-        if (!wm_client_is_client_window(win) || win->popup) continue;
+        // Start is a popup with no toplevel to hear it for it.
+        if (!wm_client_is_client_window(win) || (win->popup && !win->shell)) continue;
         struct win_event ev = {0};
         ev.type = type;
         ev.window = win->client_win;
@@ -418,7 +420,10 @@ static int on_window_created(int pid, uint32_t id,
 
     // A client asking for (0,0) gets the same cascade an app window
     // would, rather than every client stacking exactly on the origin.
-    int cascade = (window_count % 5) * 24;
+    // Start's surface is always there and never seen: not a window to step past.
+    int seen = 0;
+    for (int i = 0; i < window_count; i++) seen += !windows[i]->shell;
+    int cascade = (seen % 5) * 24;
     win->x = (x > 0) ? x : 60 + cascade;
     win->y = (y > 0) ? y : 40 + cascade;
     adopt_content_size(win, w, h);
@@ -563,7 +568,7 @@ static int on_popup_created(int pid, uint32_t id, uint32_t parent_id, int w, int
     win->client_last_my = INT32_MIN;
     wm_window_set_title(win, "Popup");
 
-    windows[window_count]->open_seq = wm_next_open_seq();
+    windows[window_count]->open_seq = wm_open_seq_for(pid);
     window_count++;
     WM_REDRAW();  // compute_window_damage() sees a new rect
     return 1;
@@ -632,6 +637,12 @@ static int on_dialog_created(int pid, uint32_t id, uint32_t owner_id,
     win->client_last_mx = INT32_MIN;
     win->client_last_my = INT32_MIN;
     wm_window_set_title(win, (title && title[0]) ? title : "Dialog");
+    // START'S SURFACE IS NEVER AN ORDINARY WINDOW, not for a message: it would
+    // take the focus and a number some app is coming back for.
+    if (flags & WIN_DIALOG_SHELL) {
+        wm_shell_adopt(window_count++);
+        return 1;
+    }
 
     // The owner is losing focus to it (wm_focus_sync() says so), and its
     // title bar shows it. An unowned dialog can be the FIRST window (an
@@ -642,7 +653,7 @@ static int on_dialog_created(int pid, uint32_t id, uint32_t owner_id,
     }
 
     int kept = wm_keep_restore(win, w, h);   // as on_window_created()
-    if (!win->open_seq) win->open_seq = wm_next_open_seq();
+    if (!win->open_seq) win->open_seq = wm_open_seq_for(pid);
     window_count++;
     wm_focus_created(kept ? wm_keep_restack(window_count - 1) : wm_focus_admit(window_count - 1));
     WM_REDRAW();
@@ -789,9 +800,13 @@ void wm_client_popups_dismiss(int owner) {
         if (i >= window_count) continue;
         struct window *w = windows[i];
         if (!w->popup || w->client_pid != owner) continue;
+        if (w->shell) { wm_shell_start_close(); continue; }   // hidden, never destroyed
         // Through the TOPLEVEL's bookkeeping: this row is about to go,
         // and a dismissal the inbox had no room for must still arrive.
+        // A client with no toplevel (the desklet host, the shell) has no slot
+        // 0: its popup's parent stands in.
         int top = find_client_window(owner, 0);
+        if (top < 0) top = find_client_window(owner, w->popup_parent);
         if (top >= 0) send_popup_done(windows[top], w->client_win);
         unmap_client_window(w);
         w->client_pid = 0;
@@ -857,6 +872,7 @@ static void on_window_present(int pid, uint32_t id, int front, uint32_t gen,
     // map_buf() on why the size is checked by mapping it.
     if (!map_buf(win, front, gen, w, h)) { win->client_damage_all = 1; return; }
     if (win->desklet) wm_desklet_presented(idx);   // a place owed to this frame
+    if (win->shell) idx = wm_shell_presented(idx, w, h);   // shown by it, and on top
     // THE FIRST FRAME IS ALSO WHAT LISTS ITS TASKBAR BUTTON (shown_now()
     // in wm_taskbar.c), so the strip is damaged with it. Without this the
     // button was composed but never PRESENTED -- a page flip copies only
@@ -1911,6 +1927,13 @@ static void req_work_area(int from, struct wmchan_msg *m) {
     uchan_server_reply(&g_chan, from, &r, sizeof r);
 }
 
+static int from_shell(int from) {
+    if (wm_shell_is_host(from)) return 1;
+    static int told;   // one line per boot, as req_desklet()'s
+    if (!told++) wm_logf("wm: pid %d asked for the shell's surface and is not the shell -- ignored\n", from);
+    return 0;
+}
+
 static void req_dialog(int from, struct wmchan_msg *m) {
     // Answers, as CREATE and POPUP do: the client has already
     // made this slot's buffers and needs to know whether to
@@ -1919,9 +1942,11 @@ static void req_dialog(int from, struct wmchan_msg *m) {
     k_memset(&r, 0, sizeof r);
     r.type = WIN_REQ_DIALOG;
     r.a = -1;
+    int flags = (int)WIN_DIALOG_FLAGS(m->c);
+    if ((flags & WIN_DIALOG_SHELL) && !from_shell(from)) flags &= ~WIN_DIALOG_SHELL;
     if (find_client_window(from, m->window) < 0 &&
         on_dialog_created(from, m->window, WIN_DIALOG_OWNER(m->c), m->a, m->b,
-                          (int)WIN_DIALOG_FLAGS(m->c), m->text))
+                          flags, m->text))
         r.a = (int)m->window;
     uchan_server_reply(&g_chan, from, &r, sizeof r);
 }
@@ -2012,6 +2037,10 @@ static void req_desklet_edit(int from, struct wmchan_msg *m) {
 }
 
 static void req_desklet_idle(int from, struct wmchan_msg *m) { wm_desklets_idle(from, m->a); }
+
+static void req_shell_start(int from, struct wmchan_msg *m) {
+    if (from_shell(from)) wm_shell_request(m->a, (uint32_t)m->b);
+}
 
 static void req_pong(int from, struct wmchan_msg *m) {
     on_window_pong(from, m->window, (uint32_t)m->a);
@@ -2137,6 +2166,7 @@ static void (*const wm_req_table[])(int, struct wmchan_msg *) = {
     [WIN_REQ_DESKLET] = req_desklet,
     [WIN_REQ_DESKLET_EDIT] = req_desklet_edit,
     [WIN_REQ_DESKLET_IDLE] = req_desklet_idle,
+    [WIN_REQ_SHELL_START] = req_shell_start,
     [WIN_REQ_PONG] = req_pong,
     [WIN_REQ_SYNC_DONE] = req_sync_done,
     [WIN_REQ_CLOSE_PID] = req_close_pid,
@@ -2168,6 +2198,7 @@ void wm_client_chan_pump(void) {
     for (int i = 0; i < n; i++) {
         wm_bg_client_gone(gone[i]);
         wm_desklets_client_gone(gone[i]);
+        wm_shell_client_gone(gone[i]);
         wm_screenshot_client_gone(gone[i]);   // its screen-sharing slot
         wm_cursor_img_client_gone(gone[i]);
         wm_launch_forget(gone[i]);            // a launch it was half way through sending

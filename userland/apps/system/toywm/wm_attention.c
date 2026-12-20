@@ -123,7 +123,7 @@ void wm_activation_redeem(int pid, const char *token) {
     }
 }
 
-static int ppid_of(int pid) {
+int wm_ppid_of(int pid) {
     struct proc_info p;
     for (int i = 0; sys_proc_info(i, &p) == 0; i++)
         if (p.pid == pid) return p.ppid;
@@ -139,7 +139,7 @@ static int may_take_focus(int pid, int focus_pid) {
     int p = pid;
     for (int depth = 0; depth < ANCESTRY_MAX && p > 0; depth++) {
         if (p == focus_pid || has_token(p, now)) return 1;
-        int up = ppid_of(p);   // an orphan's is init, whose own is 0
+        int up = wm_ppid_of(p);   // an orphan's is init, whose own is 0
         // THE DESKTOP'S OWN CHILD, its pid still with the spawn thread: a
         // single-instance app asks before wm_spawn_poll() has seen it.
         if (up == sys_getpid() && wm_spawn_pending()) return 1;

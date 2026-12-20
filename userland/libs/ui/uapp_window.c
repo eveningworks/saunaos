@@ -120,7 +120,8 @@ int dlg_create(struct uapp_window *d, int slot, int timeout_ms) {
     m.window = (uint32_t)slot;
     m.a = SURF(slot).w;
     m.b = SURF(slot).h;
-    m.c = WIN_DIALOG_C(d->owner_slot, (d->desc.flags & UAPP_WIN_MODAL) ? WIN_DIALOG_MODAL : 0);
+    m.c = WIN_DIALOG_C(d->owner_slot, ((d->desc.flags & UAPP_WIN_MODAL) ? WIN_DIALOG_MODAL : 0) |
+                                          (d->desc.shell ? WIN_DIALOG_SHELL : 0));
     strlcpy(m.text, d->title ? d->title : "Dialog", sizeof m.text);
     return wmchan() && uchan_call(&g_wmchan, &m, sizeof m, &r, sizeof r, timeout_ms) == 0 && r.a >= 0;
 }
@@ -221,6 +222,16 @@ void uapp_desklet_edit(int on) {
 
 void uapp_desklet_idle(int adds) {
     wmchan_send(WIN_REQ_DESKLET_IDLE, 0, adds, 0, 0, 0);
+}
+
+void uapp_shell_start_ready(struct uapp_window *w, uint32_t serial) {
+    if (!w || !w->top.slot) return;
+    wmchan_send(WIN_REQ_SHELL_START, (uint32_t)w->top.slot, WIN_SHELL_READY, (int)serial, 0, 0);
+    w->top.dirty = 1;   // the frame after it
+}
+
+void uapp_shell_start_done(uint32_t serial) {
+    wmchan_send(WIN_REQ_SHELL_START, 0, WIN_SHELL_DONE, (int)serial, 0, 0);
 }
 
 unsigned uapp_window_popup_begin(struct uapp_window *w) {

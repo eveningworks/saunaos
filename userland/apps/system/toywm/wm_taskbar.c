@@ -570,9 +570,10 @@ static int next_in_order(uint32_t *rank) {
 // arrives unstamped is stamped here rather than lost.
 static void stamp_unopened(void) {
     for (int j = 0; j < window_count; j++) {
-        if (!windows[j]->open_seq) windows[j]->open_seq = wm_next_open_seq();
+        if (windows[j]->shell) continue;   // never on the strip
+        if (!windows[j]->open_seq) windows[j]->open_seq = wm_open_seq_for(windows[j]->client_pid);
         // A new window joins at the END of the strip.
-        if (!windows[j]->task_rank) windows[j]->task_rank = wm_next_open_seq();
+        if (!windows[j]->task_rank) windows[j]->task_rank = wm_open_seq_for(windows[j]->client_pid);
     }
 }
 

@@ -67,7 +67,7 @@ static int near(int32_t v) { return v > -32768 && v < 32768; }
 // open_seq, so one already taken -- by an app that lied, or a window
 // opened since -- is not given twice. 0 asks for the next.
 static uint32_t own_seq(uint32_t seq) {
-    if (!seq || seq > 0x3fffffffu) return 0;
+    if (!seq || seq > WM_SEQ_APPS_MAX) return 0;
     for (int i = 0; i < window_count; i++)
         if (windows[i]->open_seq == seq || windows[i]->task_rank == seq) return 0;
     wm_open_seq_past(seq);
@@ -105,6 +105,9 @@ int wm_keep_restore(struct window *win, int w, int h) {
     }
     win->open_seq = own_seq(p.open_seq);
     win->task_rank = p.task_rank == win->open_seq ? win->open_seq : own_seq(p.task_rank);
+    if ((p.open_seq && !win->open_seq) || (p.task_rank && !win->task_rank))
+        wm_logf("wm: pid %d window %u came back to find its number taken (%u, %u)\n", win->client_pid,
+                win->client_win, p.open_seq, p.task_rank);
     return 1;
 }
 
@@ -127,7 +130,8 @@ int wm_keep_restack(int idx) {
     int early = starting();
     int to = early ? idx : wm_focus_admit(idx);
     for (int i = 0; early && i < idx; i++)
-        if (!windows[i]->desklet && (!windows[i]->keep_z || windows[i]->keep_z > w->keep_z)) { to = i; break; }
+        if (!windows[i]->desklet && !windows[i]->shell &&   // neither has a place among the windows
+            (!windows[i]->keep_z || windows[i]->keep_z > w->keep_z)) { to = i; break; }
     for (int i = idx; early && i > to; i--) windows[i] = windows[i - 1];
     windows[to] = w;
 

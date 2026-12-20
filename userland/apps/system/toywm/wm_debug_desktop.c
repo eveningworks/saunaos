@@ -645,7 +645,9 @@ void cmd_taskbar(struct dbg_out *o, int json) {
                      "\"btn_x\":%d,\"btn_w\":%d,\"btn_y\":%d,\"btn_h\":%d,\"bar\":%u,\"edge\":%u,\"ink\":%u,\"hover\":%d,",
                      g.px, g.py, g.pw, g.ph, g.radius, g.btn_x, g.btn_w, g.btn_y, g.btn_h,
                      (unsigned)pal->bar_rgb, (unsigned)pal->edge_rgb,
-                     (unsigned)pal->text_rgb, taskbar_hover());
+                     (unsigned)pal->text_rgb,
+                     // a window's number, or Start's or a pin's own value
+                     taskbar_hover() < window_count ? wm_debug_nth(taskbar_hover()) : taskbar_hover());
         {
             int armed = 0, dragging = 0;
             taskbar_drag_state(&armed, &dragging);
@@ -730,7 +732,7 @@ void cmd_taskbar(struct dbg_out *o, int json) {
             dbg_out_printf(o, "%s{\"index\":%d,\"title\":\"%s\",\"app_id\":\"%s\",\"pinned\":%s,"
                          "\"label\":\"%s\",\"elided\":%s,\"key\":%u,\"dragging\":%s,"
                          "\"x\":%d,\"w\":%d,\"count\":%d,\"cx\":%d,\"cy\":%d,",
-                         listed ? "," : "", btns[i].first, windows[btns[i].first]->title,
+                         listed ? "," : "", wm_debug_nth(btns[i].first), windows[btns[i].first]->title,
                          windows[btns[i].first]->app_id, btns[i].pinned ? "true" : "false",
                          btns[i].label,
                          btns[i].elided ? "true" : "false", (unsigned)btns[i].key,

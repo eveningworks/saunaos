@@ -5,6 +5,7 @@
 #include "wm_internal.h"
 #include "wm_ptrlock.h"
 #include "wm_setup_hold.h"
+#include "wm_shell.h"
 #include "wm_desklets.h" // a desktop press takes the keyboard from a desklet
 #include "wm_shadow.h"
 #include "wm_anim.h"   // wm_damage_window_rect(): a window's rect plus its shadow
@@ -349,6 +350,7 @@ void wm_handle_left_click(int mx, int my) {
     // and the tray hit-test never runs.
     if (sysmenu_double_click(mx, my)) return;
     if (wm_overlay_click(mx, my)) return;
+    if (wm_shell_press()) return;
 
     // A desktop caption being edited: its field takes the click, and any
     // other click commits it first and then does its own job.
@@ -1054,13 +1056,16 @@ void wm_handle_right_click(int mx, int my) {
         return;
     }
 
-    wm_overlay_close_others(0); // a right-click anywhere dismisses a popup, as a menu does
-
-    // And a client's popup, by the same rule as the primary button --
-    // see wm_handle_left_click().
+    if (wm_shell_press()) return;
+    // A right-click anywhere dismisses a popup, as a menu does -- but the
+    // shell's Start, a window, only from outside it: asked before it closes.
     {
         int owner = wm_client_popup_owner();
-        if (owner && wm_client_popup_route(owner, mx, my) == 0) {
+        int in = owner ? wm_client_popup_route(owner, mx, my) : 0;
+        wm_overlay_close_others(in && wm_shell_start_up() ? WM_SHELL_START : 0);
+        // And a client's popup, by the same rule as the primary button --
+        // see wm_handle_left_click().
+        if (owner && !in) {
             wm_client_popups_dismiss(owner);
             return;
         }

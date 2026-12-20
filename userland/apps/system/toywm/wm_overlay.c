@@ -1,5 +1,6 @@
 // See wm_overlay.h for what this is and why the table drives three
 // verbs rather than one.
+#include "wm_shell.h"
 #include "wm_internal.h"
 #include "wm_peek.h"
 #include "wm_switcher.h"
@@ -504,6 +505,8 @@ const char *wm_overlay_topmost(void) {
 }
 
 void wm_overlay_close_others(const char *keep) {
+    // The shell's Start is a window, not a row of the table, and no less a popup.
+    if (!keep || k_strcmp(keep, WM_SHELL_START)) wm_shell_start_close();
     for (int i = 0; i < OVERLAY_COUNT; i++) {
         const struct wm_overlay *o = &g_overlays[i];
         if (!o->close) continue;

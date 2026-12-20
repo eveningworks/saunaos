@@ -677,6 +677,12 @@ struct uapp_window_desc {
     // window. The toolkit draws nothing on its own for it; what is drawn
     // meanwhile is still presented.
     void (*on_suspend)(struct uapp_window *w, int suspended);
+
+    // THE START MENU'S WINDOW (WIN_DIALOG_SHELL), granted to the desktop
+    // shell alone: hidden as it opens, shown by the compositor with the frame
+    // after uapp_shell_start_ready(). Last, so a program built before it keeps
+    // its layout.
+    int shell;
 };
 
 // Opens it. `desc` is COPIED, so it may be a compound literal; the
@@ -743,6 +749,11 @@ void uapp_desklet_edit(int on);
 // The desklet host has no desklet left, having handled `adds` adds
 // (WIN_REQ_DESKLET_IDLE). Answered, or not, with WIN_EV_DESKLET_QUIT.
 void uapp_desklet_idle(int adds);
+// The shell's two answers to WIN_EV_SHELL_START (through uapp_desc.on_event),
+// for opening `serial`: the menu is laid out in `w` and the frame this asks
+// for is the one to show; and the menu is done with, close it.
+void uapp_shell_start_ready(struct uapp_window *w, uint32_t serial);
+void uapp_shell_start_done(uint32_t serial);
 // Brought forward with the focus -- granted only while this program has the focus (one of its
 // windows is the focused one), so it moves the focus among its own windows and never steals it.
 // One-way: nothing says whether it was granted. uapp_activate() is the main window's.

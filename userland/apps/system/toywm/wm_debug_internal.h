@@ -117,6 +117,10 @@ int run_frameio(struct dbg_out *o, char *p);
 int run_idle(struct dbg_out *o, char *p);
 int run_background(struct dbg_out *o, char *p);
 int run_desklets(struct dbg_out *o, char *p);
+int run_shell(struct dbg_out *o, char *p);
+// windows[] index <-> the number `gui windows` gives that window.
+int wm_debug_nth(int i);
+int wm_debug_from_nth(int n);
 int run_pingtimeout(struct dbg_out *o, char *p);
 int run_pinginterval(struct dbg_out *o, char *p);
 int run_evline(struct dbg_out *o, char *p);

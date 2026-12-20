@@ -8,6 +8,7 @@
 #include "wm_idle.h"
 #include "wm_background.h"
 #include "wm_desklets.h"
+#include "wm_shell.h"
 #include "desktop.h"   // desktop_wallpaper_shown() -- `gui frameio`
 #include "base/uclock.h"  // gui latency: what resolution the numbers have
 #include <stdlib.h> // setenv() -- `gui simd`
@@ -486,6 +487,16 @@ int run_idle(struct dbg_out *o, char *p) {
 }
 
 // THE BACKGROUND CLIENT (wm_background.h), as one JSON line.
+int run_shell(struct dbg_out *o, char *p) {
+    char *a = next_tok(&p);
+    if (a && !k_strcmp(a, "open")) wm_shell_start_open();
+    else if (a && !k_strcmp(a, "close")) wm_shell_start_close();
+    char buf[256];
+    wm_shell_describe(buf, sizeof buf);
+    dbg_out_printf(o, "%s\r\n", buf);
+    return 1;
+}
+
 int run_desklets(struct dbg_out *o, char *p) {
     (void)p;
     char *buf = malloc(8192);

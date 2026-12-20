@@ -597,7 +597,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 **Needs:** nothing. Collected 2026-12-15 against Windows 11 and KDE; not yet picked. Lock in Start, virtual desktops and Night light are already listed (Users and privilege; Desktop visual polish).
 
-**Status (2026-12-20; `tray:`, `start:`, `taskbar:`, `clipboard:`, `desklets:`, `focus:`, `deskshell:`):** last shipped: open apps stay open, where they were, when the desktop crashes or restarts. Next: Start in its own process, stage 1 of `docs/design/deskshell-design.md` (picked 2026-12-20).
+**Status (2026-12-20; `tray:`, `start:`, `taskbar:`, `clipboard:`, `desklets:`, `focus:`, `deskshell:`):** last shipped: open apps stay open, where they were, when the desktop crashes or restarts. Next: Start itself into `deskshell`, step 4 of stage 1 in `docs/design/deskshell-design.md`.
 
 - [ ] The genie and squash minimize effects toward a taskbar on the top or a side -- they fall back to scale there
 - [ ] More desklets: a weather and a calendar desklet

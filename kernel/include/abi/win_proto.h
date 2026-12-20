@@ -1323,6 +1323,7 @@ struct win_popup_pos {
                            // title takes the fourth.
                            // REPLIES a = the granted slot, or -1.
 #define WIN_DIALOG_MODAL 0x01 // the owner takes no input while this is up
+#define WIN_DIALOG_SHELL 0x02 // the Start menu's surface (below, the desktop shell): its shell alone
 #define WIN_DIALOG_NO_OWNER 0xFFFFu // the owner field of an unowned dialog
 #define WIN_DIALOG_C(owner, flags) ((int32_t)(((uint32_t)(owner) & 0xFFFFu) | \
                                               ((uint32_t)(flags) << 16)))
@@ -1799,6 +1800,30 @@ struct win_desklet_card {
 // host's.
 #define WIN_REQ_DESKLET_IDLE 65
 #define WIN_EV_DESKLET_QUIT 56
+
+// --- the desktop shell (docs/design/deskshell-design.md) ------------------
+//
+// THE START MENU IS A WINDOW OF /bin/wm/system/deskshell, which the
+// compositor runs from sign-in (KDE's plasmashell). ONLY THAT PROCESS, as
+// the compositor spawned it, is granted these; anyone else's is logged and
+// ignored. None is answered.
+//
+// ITS SURFACE IS AN UNOWNED DIALOG CREATED WITH WIN_DIALOG_SHELL: no frame,
+// hidden until an opening, then on top with the pointer and the keys until it
+// ends -- a popup with no parent. A flag of the create and not a request after
+// it, so that it is at no moment an ordinary window.
+//
+// The compositor to the shell, window 0: Start is asked for (a: 1) or is over
+// (a: 0 -- a press outside, Super, another popup). b: the opening's serial.
+// On 1 the shell lays its window out, says READY and presents: THE FRAME
+// AFTER READY is the one shown, and nothing is before it. The compositor
+// places it; the shell never learns where.
+#define WIN_EV_SHELL_START    57
+// The shell's half: a: WIN_SHELL_*, b: the serial it answers. One of an
+// opening that is already over is ignored.
+#define WIN_REQ_SHELL_START   68
+#define WIN_SHELL_READY 1   // the next frame is this opening's
+#define WIN_SHELL_DONE  2   // close it: a row was run, or Esc
 
 // --- the launch token (base/uactivation.h) -------------------------------
 //

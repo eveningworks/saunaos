@@ -22,15 +22,37 @@ static const char *state_name(enum window_state s) {
     }
 }
 
+// Start's surface between openings is no window to anyone but its shell:
+// `gui shell` is where to ask after it.
+static int shell_hidden(const struct window *w) { return w->shell && w->state == WIN_MINIMIZED; }
+
+// A WINDOW'S NUMBER HERE IS ITS PLACE IN `gui windows`, printed and taken:
+// a tool indexes that list with it, and windows[] has an entry the list
+// leaves out.
+int wm_debug_nth(int i) {
+    int n = 0;
+    for (int k = 0; k < i && k < window_count; k++) n += !shell_hidden(windows[k]);
+    return i < 0 ? i : n;
+}
+
+int wm_debug_from_nth(int n) {
+    for (int i = 0; n >= 0 && i < window_count; i++)
+        if (!shell_hidden(windows[i]) && n-- == 0) return i;
+    return -1;
+}
+
+static int listed_count(void) { return wm_debug_nth(window_count); }
+
 // windows[] is stored back-to-front: index 0 is the bottom of the
 // z-order, window_count-1 the top (and therefore the focused one -- see
 // wm.c's bring_to_front()). Reported explicitly rather than left for
 // the reader to know.
 void cmd_windows(struct dbg_out *o, int json) {
+    int count = listed_count();
     if (json) {
         dbg_out_write(o, "{\"count\":");
-        dbg_out_printf(o, "%d,\"focused\":%d,\"windows\":[", window_count,
-                     wm_focus_index());
+        dbg_out_printf(o, "%d,\"focused\":%d,\"windows\":[", count,
+                     wm_debug_nth(wm_focus_index()));
         // Enough for `],"listed":NNN,"truncated":true}` whatever happens
         // in the loop -- see dbg_out_reserve(). `count` above is the real
         // total, so a caller can always tell how much it is missing.
@@ -38,9 +60,10 @@ void cmd_windows(struct dbg_out *o, int json) {
         int listed = 0;
         for (int i = 0; i < window_count; i++) {
             if (o->overflow) break;
+            if (shell_hidden(windows[i])) continue;
             int mark = dbg_out_mark(o);
             const struct window *w = windows[i];
-            dbg_out_printf(o, "%s{\"z\":%d,\"title\":\"", i ? "," : "", i);
+            dbg_out_printf(o, "%s{\"z\":%d,\"title\":\"", listed ? "," : "", listed);
             dbg_out_jstr(o, w->title);
             dbg_out_printf(o, "\",\"app_id\":\"%s\",", w->app_id);
             dbg_out_printf(o, "\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,",
@@ -153,13 +176,14 @@ void cmd_windows(struct dbg_out *o, int json) {
     }
 
     dbg_out_printf(o, "%d window(s), activation order, the focused one last; "
-                 "\"on top\" ones are stacked above the rest\r\n", window_count);
-    if (window_count == 0) return;
+                 "\"on top\" ones are stacked above the rest\r\n", count);
+    if (count == 0) return;
     dbg_out_write(o, "  z  title           x    y    w    h  | content x/y/w/h    state\r\n");
     for (int i = 0; i < window_count; i++) {
         const struct window *w = windows[i];
+        if (shell_hidden(w)) continue;
         dbg_out_write(o, "  ");
-        col_int(o, i, 3);
+        col_int(o, wm_debug_nth(i), 3);
         col_str(o, w->title, 16);
         col_int(o, w->x, 5); col_int(o, w->y, 5); col_int(o, w->w, 5); col_int(o, w->h, 5);
         dbg_out_write(o, "| ");
@@ -214,7 +238,7 @@ static void cmd_widgets(struct dbg_out *o, const char *title, int json) {
     int ox = window_content_x(w), oy = window_content_y(w);
 
     if (json) {
-        dbg_out_printf(o, "{\"window\":%d,\"title\":\"", hit);
+        dbg_out_printf(o, "{\"window\":%d,\"title\":\"", wm_debug_nth(hit));
         dbg_out_jstr(o, w->title);
         dbg_out_printf(o, "\",\"content\":{\"x\":%d,\"y\":%d},\"widgets\":[", ox, oy);
         for (int i = 0; i < w->widget_count; i++) {
@@ -289,7 +313,7 @@ static void cmd_probe(struct dbg_out *o, int px, int py, int json) {
         // question when a corner is reported too eagerly.
         int pedges = 0;
         (void)wm_find_resize_zone(px, py, &pedges);
-        dbg_out_printf(o, "{\"x\":%d,\"y\":%d,\"window\":%d,\"title\":\"", px, py, hit);
+        dbg_out_printf(o, "{\"x\":%d,\"y\":%d,\"window\":%d,\"title\":\"", px, py, wm_debug_nth(hit));
         dbg_out_jstr(o, hit >= 0 ? windows[hit]->title : "");
         dbg_out_printf(o, "\",\"region\":\"%s\",\"overlay\":\"%s\","
                      "\"edges\":%d,\"cursor\":%d", region, overlay,
@@ -450,7 +474,7 @@ void cmd_state(struct dbg_out *o, int json) {
         // republishing is not the desktop having caught up.
         dbg_out_printf(o, "\"font_gen\":%u,", (unsigned)ugfx_font_generation());
         dbg_out_printf(o, "\"windows\":%d,\"front_pid\":%d,",
-                     window_count,
+                     listed_count(),
                      wm_focus_index() >= 0 ? windows[wm_focus_index()]->client_pid : -1);
         // `shape` is the resolved WM_CURSOR_* (wm_internal.h), which is
         // how a test checks what a client asked for without having to
@@ -494,7 +518,8 @@ void cmd_state(struct dbg_out *o, int json) {
             dbg_out_write(o, "]},");
         }
         dbg_out_printf(o, "\"dragging\":%d,\"resizing\":%d,\"content_pressed\":%d,",
-                     wm_ref_idx(dragging), wm_ref_idx(resizing), wm_ref_idx(content_pressed));
+                     wm_debug_nth(wm_ref_idx(dragging)), wm_debug_nth(wm_ref_idx(resizing)),
+                     wm_debug_nth(wm_ref_idx(content_pressed)));
         // Resize proposals sent since boot -- see wm.c. One per drag
         // would mean the window only resizes on release.
         dbg_out_printf(o, "\"resizes_asked\":%u,", resize_asks);
@@ -599,7 +624,8 @@ void cmd_state(struct dbg_out *o, int json) {
         dbg_out_printf(o, " %s=%d", overlay_label(i), wm_overlay_is_open(i));
     dbg_out_write(o, "\r\n");
     dbg_out_printf(o, "dragging=%d resizing=%d content_pressed=%d redraw_pending=%d\r\n",
-                 wm_ref_idx(dragging), wm_ref_idx(resizing), wm_ref_idx(content_pressed), redraw_pending);
+                 wm_debug_nth(wm_ref_idx(dragging)), wm_debug_nth(wm_ref_idx(resizing)),
+                     wm_debug_nth(wm_ref_idx(content_pressed)), redraw_pending);
     dbg_out_printf(o, "resize proposals sent: %u\r\n", resize_asks);
     dbg_out_printf(o, "last resize lag: %ums\r\n", resize_lag_ms);
     dbg_out_printf(o, "last drag showed: resize=%s move=%s\r\n",

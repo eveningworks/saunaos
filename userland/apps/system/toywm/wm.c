@@ -36,6 +36,7 @@
 #include "base/uworker.h"
 #include "wm_background.h"
 #include "wm_desklets.h"
+#include "wm_shell.h"
 #include "wm_dnd.h"
 #include "wm_geometry.h"
 #include "wm_debug.h"
@@ -376,6 +377,8 @@ static int popup_of(int p, int focus) {
 // the popup keyboard focus -- else the window itself. A popup without
 // the grab (a tooltip) takes no input at all (abi/win_proto.h).
 int wm_key_target(int focus) {
+    int shell = wm_shell_key_target();   // Start's, whatever has the focus under it
+    if (shell >= 0) return shell;
     if (focus < 0) return -1;
     for (int i = window_count - 1; i > focus; i--)
         if (windows[i]->popup && windows[i]->popup_grab && windows[i]->state != WIN_MINIMIZED &&
@@ -666,6 +669,10 @@ static void wm_reap_launched(void) {
         // which is what the flag buys; looping on it would restore the
         // bug exactly.
         if (sys_waitpid_nohang(g_launched[i], &code) != SYS_RETRY) {
+            // A helper that died before it connected has no ring whose going
+            // says so (wm_client_chan_pump()); both ignore any other pid.
+            wm_desklets_client_gone(g_launched[i]);
+            wm_shell_client_gone(g_launched[i]);
             g_launched[i] = 0; // reaped (or already gone) -- slot is free again
         }
     }
@@ -979,6 +986,15 @@ static void poll_desktop_entries(void) {
 
 // ---- main loop ----
 
+// A press nobody above claimed, to windows[kt] -- or to Start while it opens,
+// kept for it when it has no surface to send to yet. 1 when somebody took it.
+static int key_to_window(int kt, int key, uint8_t mods) {
+    if (wm_shell_key(key, mods)) return 1;
+    if (kt < 0 || !wm_client_is_client_window(windows[kt])) return 0;
+    wm_client_send_key(windows[kt], key, mods);
+    return 1;
+}
+
 int wm_vt_hidden;
 
 void wm_vt_shown(int on) {
@@ -1026,6 +1042,11 @@ void wm_screen_changed(void) {
 static uint32_t g_open_seq;
 uint32_t wm_next_open_seq(void) { return ++g_open_seq; }
 void wm_open_seq_past(uint32_t seq) { if (seq > g_open_seq) g_open_seq = seq; }
+
+uint32_t wm_open_seq_for(int pid) {
+    static uint32_t own = WM_SEQ_APPS_MAX;
+    return wm_shell_is_host(pid) || wm_desklets_is_host(pid) ? ++own : wm_next_open_seq();
+}
 
 int wm_window_by_seq(uint32_t seq) {
     if (!seq) return -1;
@@ -1597,6 +1618,7 @@ void wm_run(void) {
         wm_icons_config_poll();   // a new menu or tray size: its icons warmed again
         wm_bg_poll();   // the live background follows the picture's settings
         wm_desklets_poll();   // the desklet host, running while there is a desklet
+        wm_shell_poll();      // the Start menu's process
 
         // The Start button's appearance, on the same counter. Its own
         // phase for the watchdog's sake but not because it is slow --
@@ -2033,6 +2055,7 @@ void wm_run(void) {
                     } else if (!g_super_used && !wm_overlay_modal_open() &&
                                !wm_shortcut_inhibited(f)) {
                         if (start_menu_open) start_menu_close();
+                        else if (wm_shell_start_up()) wm_shell_start_close();
                         else start_menu_open_now();
                         WM_REDRAW();
                     }
@@ -2198,13 +2221,13 @@ void wm_run(void) {
                     if (!windows[f]->desklet)
                         wm_request_close(f); // may shift windows[] -- f is dead after this
                     WM_REDRAW();
-                } else if (key == 0x1B && key_down && wm_desklets_editing() && (f < 0 || windows[f]->desklet)) {
+                } else if (key == 0x1B && key_down && wm_desklets_editing() && !wm_shell_start_up() &&
+                           (f < 0 || windows[f]->desklet)) {
                     // ESC ENDS EDIT MODE where the desktop or a desklet has
                     // the keys (wm_desklets.h) -- not where a window has them.
                     wm_desklets_set_edit(0);
                     WM_REDRAW();
-                } else if (kt >= 0 && key != -1 && wm_client_is_client_window(windows[kt])) {
-                    wm_client_send_key(windows[kt], key, key_mods);
+                } else if (key != -1 && key_to_window(kt, key, key_mods)) {
                     WM_REDRAW();
                 } else if (f < 0 && key != -1 && !wm_overlay_modal_open()) {
                     // No window has the focus: the DESKTOP is the focus,

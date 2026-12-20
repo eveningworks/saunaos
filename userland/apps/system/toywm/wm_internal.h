@@ -91,6 +91,12 @@ int win_btn_w(void);
 uint32_t wm_next_open_seq(void);
 // The next number handed out is past `seq`, which a kept window has (wm_keep.c).
 void wm_open_seq_past(uint32_t seq);
+// A window of `pid`'s. THE DESKTOP'S OWN HELPERS (wm_helper.h) NUMBER THEIRS
+// ABOVE WM_SEQ_APPS_MAX: they are there before the apps are back after a
+// restart, and one that took a low number had some app lose its place on the
+// taskbar. Never renumber a window instead: struct wm_ref finds it by this.
+#define WM_SEQ_APPS_MAX 0x3fffffffu
+uint32_t wm_open_seq_for(int pid);
 // The window stamped `seq`, as an index into windows[] NOW, or -1. The
 // way to hold a window across a frame: an index is reused by the next
 // close_window(), which compacts the array.
@@ -130,6 +136,7 @@ int wm_focus_admit(int idx);
 // Mark or clear windows[idx] (an owned dialog marks its owner); a window
 // in front is not marked.
 void wm_attention_set(int idx, int on);
+int wm_ppid_of(int pid);   // -1 for a pid that is gone
 // windows[f] has the focus: its mark, and its owner's, end.
 void wm_attention_focused(int f);
 int wm_attention_any(void);

@@ -108,47 +108,64 @@ the store and the launching move with them, and toywm stops reading them.
 
 ## The surface
 
-**Start is a window with `shell = WM_SHELL_START`**, as a desklet is a window
-with `desklet = 1`: hit testing, damage, popups, tooltips and the cursor shape
-come with a row in `windows[]`. Everything that lists windows for the PERSON
-skips it; `desklets-design.md` has the audited list, and the test is one helper
-for both kinds, so a new lister cannot skip one and show the other. It stacks
-where popups do.
+**Start is a POPUP WITH NO PARENT** (`popup` and `shell` in `struct window`).
+A client's menu already has what Start needs -- no chrome, on top, the
+pointer's grab, a press outside that ends it and is swallowed, round corners, a
+shadow, and no place on the taskbar, in Alt+Tab, in the saved geometry or in
+what is kept over a desktop restart. The plan was a layer of its own, as
+desklets have; that would have meant auditing every list of windows again. Two
+things differ from a menu:
+
+- **It is hidden, not destroyed** (`WIN_MINIMIZED`), so an opening waits for a
+  frame and not for a window and its buffers.
+- **The keyboard is its own from the press on**, before its first frame, so
+  what is typed while it opens is typed into it. The window under it keeps the
+  focus and its active title bar.
+
+**Hidden, it is at the bottom of `windows[]`**, since the last entry is taken
+all over for the window in front; it is not in `gui windows`, and it is not
+counted where a new window's place is stepped from the last.
 
 - **Granted to one process**: the one toywm spawned from that path
-  (`wm_pid_exec_is()`), as the desklet host is checked.
-- **toywm says when and where.** Opening is an event carrying the Start
-  button's rect, the dock area, the edge and whether Start is centred; the
-  shell lays itself out and answers with a place and its first frame together
-  (`WIN_DESKLET_WITH_FRAME`'s rule). Nothing is shown before that frame.
-- **toywm says when it ends.** A press outside, Super, or another popup opening
-  closes it there and then, and the shell is told. A shell that has hung cannot
-  keep its menu on the screen.
-- **The keyboard is Start's while it is up**, layer-shell's "exclusive". The
-  window under it keeps its active title bar, as now. toywm's own shortcuts are
-  matched BEFORE the key is sent, where today the menu is offered it first and
-  gives it back: a key cannot be given back across a process.
+  (`wm_helper.h`, which the desklet host is on too) -- known by being toywm's
+  child running that program, since it can ask before its spawn has reported its
+  pid, and was then refused for good.
+- **It is Start's from its create**, not by a request after it. Made an ordinary
+  window first, it took the focus for a moment.
+- **The desktop's helpers number their windows in a range of their own**
+  (`wm_open_seq_for()`). A window's number is its place on the taskbar and what
+  `struct wm_ref` finds it by, and an app keeps its own over a desktop restart:
+  a helper that had connected first had taken some app's.
+- **The compositor places it**, as it places every popup: the shell decides how
+  big it is and never learns where the taskbar is.
+- **Nothing is shown before the frame that answers.** An opening has a serial;
+  the shell says READY for it and presents, and that frame shows it. An answer
+  to an opening already over shows nothing.
+- **toywm says when it ends**: a press outside, Super, another popup. A shell
+  that has hung cannot keep its menu up, and one that does not answer an
+  opening in 5 s has it given up.
+- **toywm's own shortcuts are matched before the key is sent**, where today the
+  menu is offered it first and gives it back: a key cannot be given back across
+  a process.
 - **Glass**: the pixel mark client menus use (`WIN_GLASS_PX`), read with
   Start's own opacity and style rather than the menus'. The mark carries a
   tint, so the app column's lighter band is a second tint.
 - **The row's right-click menu** is the toolkit's, a popup anchored in Start's
-  window. Today's is the compositor's, kept up by naming Start its parent.
+  window.
 
 ## The protocol
 
-Numbers are given when it is built. All of it is refused, and logged once, from
-any process but the shell.
+All of it is refused, and logged once, from any process but the shell.
 
 | Message | Direction | Carries |
 |---|---|---|
-| start open | to the shell | the button's rect, dock area, edge, centred |
-| start closed | to the shell | why: outside, toggled, replaced |
-| start card | to toywm | its window, where the card goes; shown with the next frame |
-| start done | to toywm | close it: a row was run, or Esc |
-| launch | to toywm | an app id; toywm's own entry is what runs |
-| pin, unpin | to toywm | an app id, and Start or the taskbar |
-| add to desktop | to toywm | an app id |
-| action | to toywm | lock, exit, restart, shut down: the Leave page opens |
+| `WIN_REQ_DIALOG` with `WIN_DIALOG_SHELL` | to toywm | creates Start's surface |
+| `WIN_EV_SHELL_START` | to the shell | open or over, and the opening's serial |
+| `WIN_REQ_SHELL_START` | to toywm | READY (the next frame is it) or DONE (close it), and the serial |
+| launch | to toywm | an app id; toywm's own entry is what runs (step 4) |
+| pin, unpin | to toywm | an app id, and Start or the taskbar (step 4) |
+| add to desktop | to toywm | an app id (step 4) |
+| action | to toywm | lock, exit, restart, shut down: the Leave page opens (step 4) |
 
 **A launch names an APP ID, never a command line.** toywm starts its own entry
 for that id, so the shell cannot ask for a program no entry names. The two rows
@@ -195,7 +212,8 @@ timed with the work per motion counted.
       last injected input (`in_us`), and `start_latency.py` times Start by it.
    2. **BUILT 2026-12-20.** The application list into `libbase`
       (`base/uappreg.h`, toywm's `gui_apps.c` before), toywm on it.
-   3. The host, the surface and the messages, with a plain card.
+   3. **BUILT 2026-12-20.** The host, the surface and the messages, with a plain
+      card only `gui shell open` shows (`wm_shell.c`, `deskshell_test.py`).
    4. Start and search moved over, the old ones deleted in the same change:
       two Starts would drift.
    5. The tests, then the measurement above on the ASUS.

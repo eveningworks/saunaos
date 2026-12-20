@@ -153,6 +153,13 @@ static void on_key(struct uapp *a, int key, unsigned mods) {
             sys_eprint("winclient: pthread_create FAILED\n");
         return;
     }
+    // '$' ASKS FOR THE START MENU'S SURFACE, which is the desktop shell's
+    // alone: the compositor must ignore it and leave an ordinary window
+    // (deskshell_test.py).
+    if (key == '$') {
+        uapp_window_open(a, &(struct uapp_window_desc){ .title = "Not the shell", .w = 200, .h = 80, .shell = 1 });
+        return;
+    }
     if (key == 'q') uapp_quit(a, 0); // Esc no longer closes -- Alt+F4 does
     else next_color(a);
 }

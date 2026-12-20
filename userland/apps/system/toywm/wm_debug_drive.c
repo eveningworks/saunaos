@@ -89,6 +89,7 @@ static void cmd_kill(struct dbg_out *o, int pid) {
 }
 
 static void cmd_close(struct dbg_out *o, int index) {
+    index = wm_debug_from_nth(index);   // as `gui windows` numbers them
     if (index < 0 || index >= window_count) {
         dbg_out_printf(o, "gui: no window %d (see `gui windows`)\r\n", index);
         return;
