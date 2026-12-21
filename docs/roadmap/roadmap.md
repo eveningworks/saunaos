@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 13 | 5 |
 | [Storage](#storage) | 95 | 87 |
-| [The GUI](#the-gui) | 269 | 439 |
+| [The GUI](#the-gui) | 269 | 440 |
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 56 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 49 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **701** | **1170** |
+| **Total** | **701** | **1171** |
 <!-- END at-a-glance -->
 
 
@@ -597,7 +597,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 **Needs:** nothing. Collected 2026-12-15 against Windows 11 and KDE; not yet picked. Lock in Start, virtual desktops and Night light are already listed (Users and privilege; Desktop visual polish).
 
-**Status (2026-12-21; `tray:`, `start:`, `taskbar:`, `clipboard:`, `desklets:`, `focus:`, `deskshell:`):** last shipped: the taskbar's buttons, pins and Start button drawn and laid out by the desktop shell, toywm's deleted and the switch gone (stage 4, step 4, `deskshell-design.md`). Next: step 5, the tray's icons, the clock and the show-desktop strip moved over.
+**Status (2026-12-21; `tray:`, `start:`, `taskbar:`, `clipboard:`, `desklets:`, `focus:`, `deskshell:`):** last shipped: the tray's icons, the clock and the show-desktop strip worked out, drawn and hit by the desktop shell, toywm keeping their rects and what a press does (stage 4, step 5, `deskshell-design.md`). Next: step 6, the tests, then the measurement on the ASUS.
 
 - [ ] The genie and squash minimize effects toward a taskbar on the top or a side -- they fall back to scale there
 - [ ] More desklets: a weather and a calendar desklet
@@ -608,9 +608,9 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] Tabs in the Note desklet -- several notes in one card
 - [ ] The Note desklet's text menu -- Cut, Copy, Paste, Select all on a right-click over the text
 - [ ] The Note desklet's colours -- a sticky-note yellow and others, its own ground beside the looks
-- [ ] The tray's icons, the clock and the show-desktop strip (stage 4, step 5), then the desktop's icons (stage 5), into `deskshell`
+- [ ] The desktop's icons into `deskshell` (stage 5), after stage 4's tests and measurement
 
-*32 done -- [roadmap-done.md](roadmap-done.md#taskbar-and-desktop-shell)*
+*33 done -- [roadmap-done.md](roadmap-done.md#taskbar-and-desktop-shell)*
 
 ### Accessibility
 

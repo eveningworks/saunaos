@@ -1,11 +1,13 @@
 // `diag start cards NAME` (cards.c): each card's report as toywm's `gui NAME
 // --json` gave it while the card was drawn there, in SCREEN coordinates --
 // cards_report() has every geometry worked out from the window's place.
-// What the compositor still knows (whether the card is up, its tray icon,
-// the facts behind the icon) is its own `gui NAME`, and DebugConsole.json()
-// puts the two together.
+// What the compositor still knows (whether the card is up, where its tray
+// icon is, the facts it reads itself) is its own `gui NAME`, and
+// DebugConsole.json() puts the two together. What an icon SHOWS is the
+// tray's (tray.c): the battery's glyph and ink, the clock's mark.
 #include "cards.h"
 #include "card_wm.h"
+#include "tray.h"
 #include "quick.h"
 #include "network_card.h"
 #include "volume_card.h"
@@ -202,9 +204,9 @@ static void cmd_battery(struct dbg_out *o) {
     struct battery_geom g;
     battery_geometry(&g);
     dbg_out_printf(o, "{\"open\":%s,\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,\"bar\":[%d,%d,%d,%d],"
-                      "\"settings\":[%d,%d,%d,%d]}\r\n",
+                      "\"settings\":[%d,%d,%d,%d],\"icon\":\"%s\",\"ink\":%u}\r\n",
                    battery_open ? "true" : "false", g.x, g.y, g.w, g.h, g.bar_x, g.bar_y, g.bar_w, g.bar_h,
-                   g.set_x, g.btn_y, g.set_w, g.btn_h);
+                   g.set_x, g.btn_y, g.set_w, g.btn_h, tray_battery_icon(), (unsigned)tray_battery_ink());
 }
 
 static void cmd_remote(struct dbg_out *o) {
@@ -316,10 +318,10 @@ static void cmd_notify(struct dbg_out *o) {
     calendar_geometry(&g);
     int n = notify_panel_state(g.nf_x, g.nf_y, g.nf_w, g.nf_h, g.link_h, calendar_open, &p, r, 64);
     int open = calendar_open;
-    dbg_out_printf(o, "{\"open\":%s,\"dnd\":%s,\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,"
+    dbg_out_printf(o, "{\"open\":%s,\"mark\":%d,\"dnd\":%s,\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,"
                       "\"switch\":[%d,%d,%d,%d],\"chevron\":[%d,%d,%d,%d],\"clear\":[%d,%d,%d,%d],"
                       "\"menu\":[%d,%d,%d,%d],\"rows\":[",
-                   open ? "true" : "false", p.dnd ? "true" : "false", open ? g.nf_x : 0, open ? g.nf_y : 0,
+                   open ? "true" : "false", tray_mark(), p.dnd ? "true" : "false", open ? g.nf_x : 0, open ? g.nf_y : 0,
                    open ? g.nf_w : 0, open ? g.nf_h : 0, p.sw[0], p.sw[1], p.sw[2], p.sw[3], p.chev[0], p.chev[1],
                    p.chev[2], p.chev[3], p.clear[0], p.clear[1], p.clear[2], p.clear[3], p.menu[0], p.menu[1],
                    p.menu[2], p.menu[3]);

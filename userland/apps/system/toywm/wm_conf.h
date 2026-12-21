@@ -78,5 +78,8 @@ void wm_conf_drain(void (*polls)(void));
 // fails, so a failure re-reads rather than silently keeping stale
 // values.
 uint32_t wm_setting_generation(void);
+// Re-reads the timezone and the region when the settings registry has moved:
+// once a second, from wm.c (a compare while nothing moved).
+void wm_locale_sync(void);
 
 #endif

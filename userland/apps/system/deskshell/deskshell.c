@@ -108,6 +108,9 @@ static void rearm(void) {
     if (cm >= 0 && (ms < 0 || cm < ms)) ms = cm;
     if (tm >= 0 && (ms < 0 || tm < ms)) ms = tm;
     if (bm >= 0 && (ms < 0 || bm < ms)) ms = bm;
+    // DUE NOW IS 1 ms: uapp_set_tick() ignores a 0, and a deadline recorded as
+    // armed with no tick behind it would stop every later one.
+    if (ms == 0) ms = 1;
     if (ms < 0) {
         if (g_ticking) uapp_set_tick(g_app, NO_TICK_MS);
         g_ticking = 0;

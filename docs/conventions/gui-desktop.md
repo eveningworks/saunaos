@@ -20,7 +20,7 @@
 - THE TASKBAR IS ON ANY EDGE, SO NOTHING SUBTRACTS IT FROM A SCREEN EDGE BY HAND -- `wm_workarea()` FOR WINDOWS, `wm_dock_area()` FOR POPUPS, `taskbar_band_hit()` FOR "ON THE STRIP"
 - A TERMINAL IS `ui/uvterm.h` -- the GUI Terminal hosts one per tab and never touches a grid itself
 - TASKBAR PEEK IS AN OVERLAY THAT HOLDS WINDOWS BY `open_seq`
-- A FLYOUT ABSORBED INTO QUICK SETTINGS ANCHORS ON THE GROUP, AND QUICK SETTINGS TAKES THE GROUP'S CLICK FIRST
+- A FLYOUT ABSORBED INTO QUICK SETTINGS ANCHORS ON THE GROUP, AND QUICK SETTINGS TAKES THE GROUP'S CLICK
 - A TRAY CARD PLACES ITSELF WITH `wm_flyout_dock()` AND SIZES FROM `wm_flyout_column_w()`, NEVER FROM ITS ICON
 - THE TOASTS STEP ASIDE FOR AN OPEN TRAY CARD, AND HOLD THEIR TIME
 - A CAPSULE'S BODY AND ITS CHEVRON ARE TWO TARGETS WITH TWO WASHES
@@ -507,21 +507,21 @@ this the obvious way), not from how much history it accumulated.
   thumbnail to black. `gui peek --json`; `tools/tests/gui/taskbar_peek_test.py`.
 
 - **A FLYOUT ABSORBED INTO QUICK SETTINGS ANCHORS ON THE GROUP, AND
-  QUICK SETTINGS TAKES THE GROUP'S CLICK FIRST.** `tray_register_group()`
-  (`userland/apps/system/toywm/wm_tray.h`) makes network, volume and brightness one
-  button; an absorbed item is not drawn and its `tray_item_rect()` is
-  the GROUP's, so a click on it is the group's. That same rect means every member's
-  click-to-open would fire on the group: `wm_cards.c`'s `tray_card_at()`
-  asks the group FIRST. In the desktop shell a new member exports an
+  QUICK SETTINGS TAKES THE GROUP'S CLICK.** The desktop shell's tray
+  (`userland/apps/system/deskshell/tray.c`) makes network, volume,
+  brightness and battery one button, the layout and the keyboard folded
+  in; an absorbed item is not drawn, and the rect it sends toywm is the
+  GROUP's, so whatever anchors to it opens over the group. A press there
+  is the group's item, `WIN_CARD_QUICK`, never a member's. In the desktop shell a new member exports an
   open-as-page and whatever its tile does (`network_toggle()`,
   `volume_slider()`), never a second copy of its card. A page that
   closes itself ends Quick Settings (`wm_quick_is_open()` in
   `deskshell/quick.c` follows it).
-  `desktop.tray.quick off` ungroups them (`tray_group_set()`); **a tool
-  testing one of those flyouts calls `gui_debug.separate_tray_icons()`**,
-  or its click on "the tray icon" opens Quick Settings instead -- and a
-  hit test on the group uses `tray_item_rect()`'s answer, never a
-  fallback rect, which would sit over the icons it gave back.
+  `desktop.tray.quick off` ungroups them; **a tool testing one of those
+  flyouts calls `gui_debug.separate_tray_icons()`**, or its click on
+  "the tray icon" opens Quick Settings instead -- and a test clicks the
+  item's `tray` rect as the shell sent it, never a fallback rect, which
+  would sit over the icons it gave back.
   `tools/tests/gui/quick_test.py`.
 
 - **A TRAY CARD PLACES ITSELF WITH `wm_flyout_dock()` AND SIZES FROM
@@ -529,8 +529,8 @@ this the obvious way), not from how much history it accumulated.
   Settings, each page, the clock's card, drives -- docks to the
   screen's right edge above the taskbar at Quick Settings' width, so one
   opened after another lines up (Windows 11's rule, `docs/decisions/gui-desktop.md`).
-  A card whose content needs more takes `max(content, column)`; an icon's
-  `tray_item_rect()` stays for hit-testing the icon, not for placing.
+  A card whose content needs more takes `max(content, column)`; an
+  item's rect is for hitting it, not for placing.
   The desktop shell's cards are laid out from (0, 0) -- its
   `wm_flyout_dock()` answers the window's origin -- and toywm docks the
   window (`wm_cards.c`) whenever its size changes. A NEW card drawn by

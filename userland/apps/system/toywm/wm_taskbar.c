@@ -388,13 +388,10 @@ void taskbar_poll_config(void) {
     // same walk. The strip is damaged where it was and where it goes.
     if (h != taskbar_thick || edge != g_edge || vis != taskbar_visibility()) {
         damage_strip();
-        int was_narrow = taskbar_vertical() && !taskbar_wide_column();
         taskbar_thick = h;
         g_edge = edge;
         taskbar_set_visibility(vis);
         taskbar_autohide_rescale();
-        // A narrow column drops the seconds.
-        if (was_narrow != (taskbar_vertical() && !taskbar_wide_column())) tray_update_clock();
         wm_layout_changed();
         damage_strip();
     } else if (look_changed) {

@@ -1,8 +1,9 @@
 // The strip's surface: what toywm tells, the pointer over it, what its
 // buttons ask, and its reports -- see bar.h. The layout and the drawing are
-// taskbar_layout.c's and taskbar_draw.c's.
+// taskbar_layout.c's and taskbar_draw.c's, the tray's tray.c's.
 #include "bar.h"
 #include "taskbar.h"
+#include "tray.h"
 #include "winlist.h"
 #include "deskshell_internal.h"
 #include "base/uappreg.h"
@@ -29,9 +30,11 @@ int tb_start_up;
 // The pointer as last heard, for the report: a test asks whether it got here.
 static struct { const char *ev; int x, y; unsigned buttons; } g_last = { "none", -1, -1, 0 };
 static unsigned g_motions, g_presses, g_clicks;
-// What a slide costs (deskshell_test): WIN_EV_SHELL_BAR heard, frames asked for.
-static unsigned g_heard_bar, g_redraws;
+// What a slide costs (deskshell_test): WIN_EV_SHELL_BAR heard, frames asked
+// for, and of those the tray's own (its clock turning, its facts moving).
+static unsigned g_heard_bar, g_redraws, g_tray_redraws;
 static int g_px = -1, g_py = -1;   // the pointer in the band, -1 off it
+static int g_held;                 // the left button went down on the strip and is not up yet
 
 static int drawn(void) { return tb_told.ok && (tb_told.mods & WIN_BAR_DRAWN); }
 
@@ -249,7 +252,7 @@ static int in_slice(int pos, int len, int x, int y) {
 // a title only where the button does not already say it).
 static void update_hover(void) {
     int want = -1;
-    if (g_px >= 0 && tb_told.strip_ok && tb_along(g_px, g_py) < tb_told.tray) {
+    if (g_px >= 0 && tb_told.strip_ok && tb_along(g_px, g_py) < tray_left()) {
         int sx, sy, sw, sh;
         tb_start_hit(&sx, &sy, &sw, &sh);
         int ox, ow, hidden = tb_overflow(&ox, &ow);
@@ -378,6 +381,7 @@ static void on_motion(struct uapp_window *w, int x, int y, unsigned buttons) {
     g_motions++;
     g_px = x;
     g_py = y;
+    if (!(tb_drag.armed && (buttons & 0x1)) && tray_motion(x, y, buttons)) redraw();
     if (tb_drag.armed && (buttons & 0x1)) {
         int along = tb_along(x, y);
         if (along == tb_drag.mx && tb_drag.dragging) return;
@@ -399,6 +403,7 @@ static void on_leave(struct uapp_window *w) {
     (void)w;
     heard("leave", -1, -1, 0);
     g_px = g_py = -1;
+    if (tray_motion(-1, -1, 0)) redraw();
     if (!tb_drag.armed) update_hover();
 }
 
@@ -410,8 +415,18 @@ static void on_press(struct uapp_window *w, int x, int y, unsigned buttons) {
     g_presses++;
     g_px = x;
     g_py = y;
+    g_held = 1;
     relayout();
-    if (!tb_told.strip_ok || tb_along(x, y) >= tb_told.tray) return;
+    // THE TRAY'S END: an item, the clock or the show-desktop strip asks the
+    // compositor at once, and is drawn pressed while held.
+    if (tray_press(x, y)) {
+        say_peek(0, 0, 0, 0, 1);
+        say_tip(0, 0, 0, 0, 0);
+        update_hover();
+        redraw();
+        return;
+    }
+    if (!tb_told.strip_ok) return;
     int sx, sy, sw, sh;
     tb_start_hit(&sx, &sy, &sw, &sh);
     if (x >= sx && y >= sy && x < sx + sw && y < sy + sh) {
@@ -449,6 +464,8 @@ static void on_release(struct uapp_window *w, int x, int y, unsigned buttons) {
     heard("release", x, y, buttons);
     g_px = x;
     g_py = y;
+    g_held = 0;
+    if (tray_release() | tray_motion(x, y, 0)) redraw();   // and its hover, now the button is up
     if (tb_ovf_armed) {
         tb_ovf_armed = 0;
         int ox, ow;
@@ -486,7 +503,8 @@ static void on_release(struct uapp_window *w, int x, int y, unsigned buttons) {
 static void on_button(struct uapp_window *w, int x, int y, unsigned buttons, int up) {
     (void)w;
     heard(up ? "button-up" : "button", x, y, buttons);
-    if (up || !tb_told.strip_ok || tb_along(x, y) >= tb_told.tray) return;
+    // The tray takes no right or middle press: its items act on a left one.
+    if (up || !tb_told.strip_ok || tb_along(x, y) >= tray_left()) return;
     g_presses++;
     relayout();
     int ox, ow, bx, by, bw, bh;
@@ -528,9 +546,14 @@ static void on_button(struct uapp_window *w, int x, int y, unsigned buttons, int
     }
 }
 
+// Over the speaker or the sun, a notch steps its level; elsewhere on the strip
+// it does nothing.
 static void on_wheel(struct uapp_window *w, int notches) {
     (void)w;
     heard("wheel", g_last.x, g_last.y, (unsigned)notches);
+    if (!tray_wheel(g_px, g_py, notches)) return;
+    if (tray_refresh()) bar_tray_changed();   // the speaker's glyph follows the level
+    shell_rearm();                            // the debounced write's tick
 }
 
 // --- the drawing -------------------------------------------------------------------------
@@ -588,19 +611,29 @@ static void on_draw(struct uapp_window *w, struct uapp_draw *d) {
     tb_glide_frame_done();   // once a frame, whichever pass saw it glide
     ugfx_mark_dirty_rect(to, 0, 0, to->w, to->h);
     send_rects();
+    tray_send_rects();
     // Sent as the frame goes, so toywm takes the two in one pass.
     send_owed_click();
 }
 
 // --- what toywm says ---------------------------------------------------------------------
 
-// The next frame a flash or a busy sweep wants, in ms; -1 none. A strip
-// toywm does not draw (a fullscreen window over it) waits for its next word.
+// A HELD BUTTON KEEPS WHAT IT HAD, as on_motion() keeps it: a layout moved
+// under a press or a drag (the clock turning, a window's title) re-hovers nothing.
+static void hover_unless_held(void) {
+    if (!g_held && !tb_drag.armed && !tb_ovf_armed) update_hover();
+}
+
+// The next frame a flash or a busy sweep wants, in ms, or the tray's tick
+// (its facts and clock each second, the network's frames); -1 none. A strip
+// toywm does not draw (a fullscreen window over it) waits for its next word,
+// but for the tray's facts: a card hangs from them.
 static int g_tick_wanted;   // the last bar_next_ms() asked for a tick
 
 int bar_next_ms(void) {
     g_tick_wanted = 0;
-    if (!drawn()) return -1;
+    int tray = tray_next_ms();
+    if (!drawn()) return tray;
     uint64_t now = sys_monotonic_ns();
     int best = -1;
     for (int k = 0; k < g_nb; k++) {
@@ -613,13 +646,26 @@ int bar_next_ms(void) {
         if (ms >= 0 && (best < 0 || ms < best)) best = ms;
     }
     g_tick_wanted = best >= 0;
-    return best;
+    return tray >= 0 && (best < 0 || tray < best) ? tray : best;
 }
 
 // THE TICK ASKED FOR IS DRAWN, whatever comes after it: the flash's last edge
 // asks for none after it, and is the one that leaves the button lit for good.
+// The tray's is drawn when it changed something.
 void bar_tick(void) {
+    if (tray_tick() && drawn()) {
+        g_tray_redraws++;
+        bar_tray_changed();
+        return;
+    }
     if (g_tick_wanted) redraw();
+}
+
+// The tray's width may have moved, and the buttons' room with it.
+void bar_tray_changed(void) {
+    relayout();
+    hover_unless_held();
+    redraw();
 }
 
 static void act_nth(int n) {
@@ -640,9 +686,9 @@ int bar_event(const struct win_event *ev) {
     if (ev->type == WIN_EV_SHELL_STRIP) {
         tb_told.bar_h = (int)((uint32_t)ev->a & 0xFFFF);
         tb_told.col_w = (int)((uint32_t)ev->a >> 16);
-        tb_told.tray = ev->b;
         tb_told.strip = ev->mods;
         tb_told.strip_ok = 1;
+        tray_refresh();   // the clock's seconds follow a narrow column
         bar_list_changed();
         return 1;
     }
@@ -666,7 +712,7 @@ int bar_event(const struct win_event *ev) {
 
 void bar_list_changed(void) {
     relayout();
-    update_hover();
+    hover_unless_held();
     redraw();
 }
 
@@ -682,11 +728,15 @@ void bar_setting_changed(void) {
     static uint32_t accent;
     int changed = tb_conf_read() || accent != UTHEME_ACCENT;
     accent = UTHEME_ACCENT;
+    tray_setting_changed();
+    int tray = tray_refresh();
     if (changed) bar_list_changed();
+    else if (tray) { g_tray_redraws++; bar_tray_changed(); }
 }
 
 void bar_start(struct uapp *a) {
     tb_conf_read();
+    tray_start();
     g_win = uapp_window_open(a, &(struct uapp_window_desc){
         .title = "Taskbar", .w = 1, .h = 1, .shell = 4, .on_draw = on_draw,
         .on_press = on_press, .on_release = on_release, .on_motion = on_motion, .on_leave = on_leave,
@@ -733,14 +783,14 @@ int bar_report(char *out, int cap) {
         "\"insets\":[%d,%d,%d,%d],\"size\":[%d,%d],\"strip\":{\"told\":%s,\"bar_h\":%d,\"col_w\":%d,\"tray\":%d,"
         "\"glass\":%s},\"hover\":%d,"
         "\"last\":{\"ev\":\"%s\",\"x\":%d,\"y\":%d,\"buttons\":%u},\"motions\":%u,\"presses\":%u,\"clicks\":%u,"
-        "\"heard\":%u,\"redraws\":%u}\r\n",
+        "\"heard\":%u,\"redraws\":%u,\"tray_redraws\":%u}\r\n",
         tb_told.ok ? "true" : "false", tb_told.w, tb_told.h, tb_told.x, tb_told.y, EDGE[tb_edge()],
         tb_told.mods & WIN_BAR_OUT ? "true" : "false", drawn() ? "true" : "false", WIN_BAR_INSET(tb_told.mods, 0),
         WIN_BAR_INSET(tb_told.mods, 1), WIN_BAR_INSET(tb_told.mods, 2), WIN_BAR_INSET(tb_told.mods, 3),
         g_win ? uapp_window_width(g_win) : 0, g_win ? uapp_window_height(g_win) : 0,
-        tb_told.strip_ok ? "true" : "false", tb_told.bar_h, tb_told.col_w, tb_told.tray,
+        tb_told.strip_ok ? "true" : "false", tb_told.bar_h, tb_told.col_w, tray_left(),
         tb_told.strip & WIN_STRIP_GLASS ? "true" : "false", tb_hover, g_last.ev, g_last.x, g_last.y,
-        g_last.buttons, g_motions, g_presses, g_clicks, g_heard_bar, g_redraws);
+        g_last.buttons, g_motions, g_presses, g_clicks, g_heard_bar, g_redraws, g_tray_redraws);
     return g_len;
 }
 
@@ -766,12 +816,16 @@ int bar_taskbar_report(char *out, int cap) {
     // What it was laid out by, for the reader to see it is the compositor's
     // strip as it is now (DebugConsole.taskbar()).
     put("{\"told\":%s,\"serial\":%u,\"band\":{\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d},\"position\":\"%s\","
-        "\"tray_x\":%d,\"conf\":{\"buttons_kind\":\"%s\",\"align_center\":%s,\"start_center\":%s,"
+        "\"conf\":{\"buttons_kind\":\"%s\",\"align_center\":%s,\"start_center\":%s,"
         "\"theme\":\"%s\",\"combine\":\"%s\"},",
         tb_told.ok && tb_told.strip_ok ? "true" : "false", l->serial, tb_told.x, tb_told.y, tb_told.w, tb_told.h,
-        EDGE[tb_edge()], tb_told.tray, tb_conf.icons ? "icons" : "labelled",
+        EDGE[tb_edge()], tb_conf.icons ? "icons" : "labelled",
         tb_conf.align_center ? "true" : "false", tb_conf.start_center ? "true" : "false",
         tb_conf.dark ? "dark" : "light", COMBINE[tb_conf.combine]);
+    // THE TRAY: where it starts, what is pressed, the show-desktop strip, the
+    // rects toywm was sent (and keeps), the clock and what each icon shows.
+    if (g_len < g_cap_out - 1) g_len += tray_report(g_out + g_len, g_cap_out - g_len, tb_told.x, tb_told.y);
+    put(",");
     put("\"pin_ids\":[");
     for (int k = 0; k < start_store_tb_count(); k++) {
         put("%s\"", k ? "," : "");

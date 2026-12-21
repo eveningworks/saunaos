@@ -26,7 +26,7 @@
 ## Description
 
 Puts up a notification: a card above the tray that times out into the
-history behind the tray's bell. Prints its id. The shape is freedesktop's
+history in the clock's card, the clock marked with a dot while it is unread. Prints its id. The shape is freedesktop's
 `notify-send`, through the same API every program uses
 (`userland/libs/ui/unotify.h`, `WIN_REQ_NOTIFY`).
 
@@ -34,7 +34,7 @@ With `--wait`, prints the label of the action taken, `clicked` for a
 click on the card or its history row, or `closed` when it was dismissed;
 the exit status is 0 for an action or a click, 1 for closed.
 
-**Do Not Disturb** (the bell's switch, or Settings > Desktop >
+**Do Not Disturb** (the switch in the clock's card, or Settings > Desktop >
 Notifications) keeps a notification out of sight -- it goes straight to
 the history -- unless it is `critical`, which shows anyway and stays
 until answered. An app turned off in Settings shows nothing and is not

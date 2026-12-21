@@ -391,28 +391,6 @@ int window_content_y(const struct window *win);
 int window_content_w(const struct window *win);
 int window_content_h(const struct window *win);
 
-// --- taskbar notification area (tray) ---
-//
-// A small right-to-left strip of text items in the taskbar, next to
-// the clock (which is itself tray item 0 -- see wm_tray.c). An app
-// registers an item once, then sets its text whenever it changes --
-// push-only, nothing polls -- and unregisters it when it goes.
-#define TRAY_TEXT_MAX 16
-
-// Registers a new tray item with the given initial text (truncated to
-// TRAY_TEXT_MAX - 1 chars). Returns a handle to pass to
-// tray_set_text()/tray_unregister(), or -1 if memory for a new slot ran
-// out (the tray grows; it logs).
-int tray_register(const char *initial_text);
-
-// Updates a tray item's text in place (truncated to TRAY_TEXT_MAX - 1
-// chars) -- damages just the taskbar strip and asks for a redraw. A
-// no-op on an invalid/unregistered id.
-void tray_set_text(int tray_id, const char *text);
-
-// Releases a tray item. A no-op on an invalid/already-unregistered id.
-void tray_unregister(int tray_id);
-
 // The window manager's entry point -- this is what gui_main() calls.
 // Runs until the user presses Esc, then returns.
 void wm_run(void);

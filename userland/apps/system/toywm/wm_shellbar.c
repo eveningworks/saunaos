@@ -43,9 +43,7 @@ static int surface_idx(void) {
 // The pointer's place ALONG the strip, which a button's x is measured in.
 static int along(int mx, int my) { return taskbar_vertical() ? my : mx; }
 
-int wm_shellbar_at(int mx, int my) {
-    return taskbar_band_hit(mx, my) && !wm_top_covers_screen() && along(mx, my) < tray_left();
-}
+int wm_shellbar_at(int mx, int my) { return taskbar_band_hit(mx, my) && !wm_top_covers_screen(); }
 
 // ON THE BAND, wherever it is this instant: a slide moves it every frame.
 static void place(struct window *w) {
@@ -95,6 +93,7 @@ void wm_shellbar_adopt(int idx) {
     wm_logf("wm: pid %d's window %u is the strip's\n", w->client_pid, w->client_win);
     wm_shell_hide(idx);
     g_told_ok = g_strip_ok = 0;
+    wm_tray_forget();   // until it says where its items are
     g_pins_owed = 1;   // it read the store as it started; a change since is told
     wm_shellbar_poll();
 }
@@ -145,8 +144,7 @@ static void tell_strip(void) {
     struct urect r;
     taskbar_band(&r);
     int32_t a = (int32_t)((uint32_t)(taskbar_bar_h() & 0xFFFF) | ((uint32_t)(taskbar_col_w() & 0xFFFF) << 16));
-    // Along the band: a row's band starts at x 0, a column's at y 0.
-    int32_t b = tray_left();
+    int32_t b = 0;
     uint32_t mods = (taskbar_float_on() ? WIN_STRIP_FLOAT : 0) | (wm_glass_on(WM_GLASS_TASKBAR) ? WIN_STRIP_GLASS : 0) |
                     (taskbar_numbers() ? WIN_STRIP_NUMBERS : 0) |
                     (taskbar_overflow_menu_open() ? WIN_STRIP_OVERFLOW : 0) |
@@ -482,6 +480,12 @@ void wm_shellbar_request(int what, uint32_t b, int c, const struct win_shell_rec
         else wm_shell_start_open();   // closes the other popups itself
         WM_REDRAW();
         return;
+    case WIN_SHELL_WIN_TRAY:
+        wm_tray_press(b);
+        return;
+    case WIN_SHELL_WIN_TRAY_RECTS:
+        wm_tray_rect(b, c, r);
+        return;
     default:
         return;
     }
@@ -494,6 +498,7 @@ void wm_shellbar_client_gone(int pid) {
     g_start_ok = 0;
     g_tip.kind = 0;
     g_peek.seq = 0;
+    wm_tray_forget();
     taskbar_damage();   // the ground alone, now
 }
 
@@ -506,10 +511,12 @@ int wm_shellbar_describe(char *out, int cap) {
     taskbar_band(&r);
     int n = snprintf(out, (size_t)cap,
                      "\"bar\":{\"surface\":%d,\"shown\":%s,\"rect\":[%d,%d,%d,%d],"
-                     "\"band\":[%d,%d,%d,%d],\"told\":%s,\"tray\":%d}",
+                     "\"band\":[%d,%d,%d,%d],\"told\":%s,\"tray\":%d,\"tray_rects\":[",
                      w ? (int)w->client_win : -1,
                      t >= 0 && wm_taskbar_drawn() ? "true" : "false", w ? w->x : 0, w ? w->y : 0,
                      w ? w->client_w : 0, w ? w->client_h : 0, r.x, r.y, r.w, r.h,
                      g_told_ok ? "true" : "false", tray_left());
+    if (n < cap) n += wm_tray_describe(out + n, cap - n);
+    if (n < cap) n += snprintf(out + n, (size_t)(cap - n), "]}");
     return n < cap ? n : cap - 1;
 }

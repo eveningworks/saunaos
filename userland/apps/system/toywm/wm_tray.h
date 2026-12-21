@@ -2,158 +2,52 @@
 #define WM_TRAY_H
 
 #include <stdint.h>
-#include "wm_taskbar.h"   // struct taskbar_geom, struct taskbar_palette
 
-// What the WM compares a tray item's visibility setting against
-// (`desktop.tray.brightness` and its neighbours). `auto` is the only
-// one that consults the hardware. The three are the declaration files'
-// `Choices=` spelled for the code that reads them.
+// THE TRAY IS THE DESKTOP SHELL'S (docs/design/deskshell-design.md, "The tray
+// (step 5)"): its icons, the clock and the show-desktop strip are worked out,
+// laid out, drawn and hit by deskshell's tray.c on the strip's surface. What
+// stays here is toywm's half: what a press on one does (WIN_SHELL_WIN_TRAY --
+// a card opened or closed, the on-screen keyboard, show desktop), and WHERE
+// EACH ONE IS, as the shell last laid it out (WIN_SHELL_WIN_TRAY_RECTS): the
+// cards, the on-screen keyboard and the layout switcher anchor to an item,
+// and `gui` reports it. Kept in the band's coordinates, so a slide moves them.
+//
+// With no shell there is no tray (picked: empty ground), and no rect: a
+// caller falls back (tray_fallback_rect()).
+struct win_shell_rect;
+
+// What toywm compares an item's visibility setting against
+// (`desktop.tray.usb` and its neighbours), for what it still decides itself:
+// a stick's card opening on its own only where its item shows.
 #define TRAY_SHOW_AUTO   "auto"
 #define TRAY_SHOW_ALWAYS "always"
 #define TRAY_SHOW_NEVER  "never"
-
-// The taskbar's notification area: a small right-to-left strip of
-// text items, drawn just left of (and including) the clock. Same
-// "factored out once it grew a concern of its own" reasoning as
-// start_menu.c -- this used to just be draw_clock_area(), a single
-// hardcoded function in wm_render.c. Now the clock is itself the
-// first tray item (registered by tray_init() below, refreshed once a
-// second by tray_update_clock()), and any other GUI app can register
-// its own item the same way via wm.h's tray_register()/tray_set_text()/
-// tray_unregister() -- see that header for the public, app-facing half
-// of this API. This header is the WM-internal half: the setup/draw
-// hooks wm.c and wm_render.c call directly, same "not a real module
-// boundary, just organized by concern" spirit as start_menu.h.
-
-// Registers an ICON item -- the panel's own, not an app's (wm.h offers
-// text items only). `icon` is an icon NAME kept by the caller, so it
-// must be a string literal or other static storage. Returns a handle,
-// or -1 when the tray is full.
-int tray_register_icon(const char *icon);
-
-// A GROUP: one button drawing the `shown` items' icons side by side --
-// Windows 11's network, volume and battery cluster for Quick Settings.
-// Every member (`shown` and `silent`, which the group absorbs without
-// drawing) stops being drawn on its own, and its tray_item_rect() is the
-// group's, so a flyout anchored to its item opens over the group. Its
-// own click-to-open goes unused: the group's owner takes the click
-// first. Returns the group's id, or -1.
-int tray_register_group(const int *shown, int nshown, const int *silent, int nsilent);
-// Groups or ungroups them again: off, the members are their own items and
-// the group is hidden -- `desktop.tray.quick`.
-void tray_group_set(int id, int on);
-
-// Should the item named by `desktop.tray_<key>` be shown, given whether
-// its hardware is there? The item owner still calls tray_set_hidden();
-// this only resolves the policy, so both tray items answer it the same
-// way and a third needs no new code.
 int tray_want_shown(const char *key, int hardware_present);
+// `desktop.tray.quick`: the four items are one button, Quick Settings' (Super+A).
+int tray_quick_grouped(void);
 
-// Takes an item out of the strip WITHOUT freeing its slot, so its
-// neighbours keep their order when it comes back (see the struct's
-// note). Cheap enough to call every frame -- a no-op when unchanged.
-void tray_set_hidden(int tray_id, int hidden);
-int  tray_is_hidden(int tray_id);
+// From the shell alone (wm_shellbar.c): a rect of the set being sent, `key` a
+// WIN_TRAY_* and `c` WIN_RECT_FIRST on the first; a press on an item.
+void wm_tray_rect(uint32_t key, int c, const struct win_shell_rect *r);
+void wm_tray_press(uint32_t key);
+// The shell went, or a new one came: no tray until it says.
+void wm_tray_forget(void);
 
-// Swaps an icon item's picture -- the volume item's speaker changing
-// with the level. A no-op when the name is unchanged, so this may be
-// called every frame without repainting the taskbar.
-void tray_set_icon(int tray_id, const char *icon);
-
-// An icon item that MOVES: `frames` (icon names) shown in turn, one
-// every `frame_ms`, and `still` standing in for them with
-// `desktop.animations = off`. All static storage, like an icon name.
-// Only the item's own box is redrawn, and only when its frame changes.
-struct tray_anim {
-    const char *const *frames;
-    int count, frame_ms;
-    const char *still;
-};
-
-// Starts `a` on an icon item, or stops it (NULL) and shows its icon
-// again. A no-op when unchanged; tray_set_icon() also stops it.
-void tray_set_anim(int tray_id, const struct tray_anim *a);
-// The icon an item is showing now: its animation's frame, or its icon.
-const char *tray_icon_now(int tray_id);
-// Once per loop iteration: moves animated items on a frame, damaging
-// only those that changed.
-void tray_animate(void);
-// Milliseconds to the next frame of any animated item; -1 when none moves.
-int tray_wait_ms(void);
-
-// Lights an icon item -- an accent square behind it -- or puts it out.
-// A no-op when unchanged.
-void tray_set_accent(int tray_id, int on);
-// Draws an icon item in its own ink instead of the panel's (0: the
-// panel's again) -- a low battery's amber. A no-op when unchanged.
-void tray_set_ink(int tray_id, uint32_t ink);
-// A count over an icon item's top-right corner (0: none) -- the bell's
-// unread notifications, as a Windows or KDE tray badge.
-void tray_set_badge(int tray_id, int count);
-
-// Any item's box in the taskbar strip, from the SAME right-to-left walk
-// that draws it -- so a click cannot be told a different position from
-// the one the item was drawn at. 0 when there is no such item.
-int tray_item_rect(int tray_id, int *out_x, int *out_y, int *out_w, int *out_h);
-
-// Registers the built-in clock as tray item 0 -- call once from
-// wm_run()'s setup, before entering the main loop.
-void tray_init(void);
-
-// Refreshes the clock's tray text from the current local time -- call
-// once per wm_run() tick, exactly where the old once-a-second
-// last_second check used to call draw_clock_area()'s own rtc_read_local().
-void tray_update_clock(void);
-// Re-reads the timezone and the region when the settings registry has
-// moved.
-void wm_locale_sync(void);
-
-// Draws every active tray item right-to-left from the panel's right
-// edge, in the strip's palette -- called from draw_taskbar() with the
-// geometry and colours it drew the panel with.
-void draw_tray(const struct taskbar_geom *g, const struct taskbar_palette *p);
-
-// The clock's own box in the taskbar strip -- 0 when no clock is
-// registered (which cannot happen after tray_init(), but a caller
-// should not have to know that). Comes from the SAME right-to-left walk
-// draw_tray() uses, so a click cannot be told a different position from
-// the one the clock was drawn at: a left click on it opens the clock's
-// card (wm_cards.c).
-int tray_clock_rect(int *out_x, int *out_y, int *out_w, int *out_h);
-// The CLOCK'S MARK, left of the time: what the bell's badge said before the
-// clock's card took the notifications in -- GNOME's dot beside its clock.
-enum { TRAY_CLOCK_NONE, TRAY_CLOCK_UNREAD, TRAY_CLOCK_DND };
-void tray_set_clock_mark(int mark);
-int  tray_clock_mark(void);
-
-// Live press tracking for the strip, called once per wm_run() tick with
-// the cursor and the raw button mask. A tray item has no hover state at
-// all and lights up only while held -- see the definition for why, and
-// for the arm/disarm rule. Nothing latches: a popup opened by the press
-// does not keep its item lit.
-void tray_update_press(int mx, int my, uint8_t buttons);
-
-// Which item is drawn pressed right now, or -1. `gui state` reports it
-// and tools/tests/gui/tray_press_test.py asserts on it.
-int tray_pressed_item(void);
-
-// The x the leftmost tray item starts at -- ALONG the strip, so the y of
-// the topmost on a column: the end of the strip
-// the window buttons get. See the definition for why it re-walks the
-// items rather than caching a width.
+// An item's box on the SCREEN (WIN_TRAY_*; a card's by WIN_CARD_*): 0 when the
+// shell drew it not at all -- hidden, or no shell. One folded into Quick
+// Settings' button has the button's.
+int tray_key_rect(int key, int *x, int *y, int *w, int *h);
+int tray_clock_rect(int *x, int *y, int *w, int *h);
+int tray_showdesk_rect(int *x, int *y, int *w, int *h);
+// The card whose item is at (mx, my), 0 for none.
+int tray_card_at(int mx, int my);
+// Where the tray starts ALONG the strip, on the screen; the band's end with none.
 int tray_left(void);
-// Where a tray popup anchors when its item cannot be found: a small
-// slice near the strip's far end. Never a guessed screen corner.
+// Where a tray popup anchors when its item cannot be found: a small slice near
+// the strip's far end. Never a guessed screen corner.
 void tray_fallback_rect(int *x, int *y, int *w, int *h);
 
-// The pixel size a tray item's picture is drawn at (the start-up warm).
-int wm_tray_icon_size(void);
-
-// The show-desktop strip at the tray's far end (wm_showdesk.h): its drawn
-// box, whether (mx, my) hits it -- the hit reaching the screen's corner --
-// and whether the pointer rests on it.
-int tray_showdesk_rect(int *x, int *y, int *w, int *h);
-int tray_showdesk_at(int mx, int my);
-int tray_showdesk_hovered(void);
+// `gui shell`'s "tray": each rect kept, [key, x, y, w, h] in the band, as JSON.
+int wm_tray_describe(char *out, int cap);
 
 #endif

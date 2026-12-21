@@ -61,14 +61,14 @@ void wm_notify_close_request(int pid, uint32_t id);
 void wm_notify_answer(int pid, uint32_t id, int action);
 
 int  wm_notify_dnd(void);              // in force now
-void wm_notify_tray_init(void);
-void wm_notify_poll(void);             // per frame: settings, DND's end, the badge
+void wm_notify_init(void);
+void wm_notify_poll(void);             // per frame: settings, DND's end, the shell told
 
 // THE CLOCK CARD'S LEFT COLUMN is the desktop shell's to draw (its
 // notify_panel.c): this publishes the history for it (base/unotifyview.h) and
 // answers its WIN_REQ_SHELL_NOTIFY (WIN_SHELL_NOTE_*). The bell is gone from
-// the tray: the clock carries the mark (tray_set_clock_mark()), a dot for
-// unread, the bell-slash while Do not disturb is on.
+// the tray: the shell's clock carries the mark, a dot for unread, the
+// bell-slash while Do not disturb is on -- told of every change.
 void wm_notify_panel_opened(void);   // the card opened: every row seen
 void wm_notify_shell_request(int what, uint32_t arg);
 // The shell is about to be told to open the clock's card: the history is

@@ -254,7 +254,7 @@ Full entries: [`docs/tools/tests-gui.md`](tools/tests-gui.md).
 - `privd_prompt_test.py` -- the Authentication Required prompt
 - `procmon_test.py` -- Process Monitor (/bin/wm/system/procmon) on the real desktop: it elevates, captures what a process the test
 - `properties_test.py` -- Properties: the facts it shows, the sections it opens, and the edits it makes
-- `quick_test.py` -- Quick Settings (userland/apps/system/toywm/wm_quick.h): the
+- `quick_test.py` -- Quick Settings (userland/apps/system/deskshell/quick.c, its button tray.c's): the
 - `recent_gui_test.py` -- Recent in the File Manager (base/urecent.h, fm_recent.c), checked
 - `remote_apply_test.py` -- remote desktop is asked for once per Apply (users D3b2a)
 - `rename_gui_test.py` -- Rename many in the File Manager (base/urename.h, ui/uui_renamer.h),

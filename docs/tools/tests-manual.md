@@ -26,11 +26,13 @@ Run by nothing: each tool's `RUNNER` header carries a `manual` reason.
   (`--instance N --out DIR`). `--compare BEFORE AFTER` says per look how many
   pixels differ and by how much, writes a diff picture of each, and fails a
   look whose layout moved (Start, each button's place, label and count, each
-  pin's) or whose pixels differ past `--tol` (8 steps of 255) in more than
-  `--max-px` (200). Made for the taskbar's move into the desktop shell (two
-  builds' guests side by side; vm.py from each worktree); `--positive-control`
-  compares every BEFORE picture with itself moved a pixel, which must fail
-  each look.
+  pin's, where the tray starts and the clock's box) or whose pixels differ
+  past `--tol` (8 steps of 255) in more than `--max-px` (200). The tray is
+  compared but for the clock's box, which shows the time each was taken
+  (`--no-tray` leaves the whole tray's end out). Made for the taskbar's move
+  into the desktop shell (two builds' guests side by side; vm.py from each
+  worktree); `--positive-control` compares every BEFORE picture with itself
+  moved a pixel, which must fail each look.
 - **`dos_ref.py PROG.asm|PROG.COM ...`** -- any DOS programs on the
   maintainer's MS-DOS 6.22 reference VM (local only; a skip line
   without it), booted with HIMEM alone as its CONFIG.SYS has it: each
@@ -165,14 +167,11 @@ Run by nothing: each tool's `RUNNER` header carries a `manual` reason.
   reported a border colour against wallpaper, which is a different
   investigation entirely. Turn them back on afterwards.
 
-  **AND IT LOGS TWO THINGS THAT ONLY APPEAR WHILE IT IS ON**: an
-  overlay opening or closing (`wm: overlay <name> opened`), because an
-  overlay that transitions BETWEEN the two render passes makes them
-  disagree about a whole panel for an innocent reason; and a tray
-  popup's anchor lookup falling back (`tray_item_rect(N) FAILED`),
-  because that silently moves the panel somewhere else. Both are gated
-  on verification so a tooltip's ordinary hover traffic does not drown
-  the log.
+  **AND IT LOGS WHAT ONLY APPEARS WHILE IT IS ON**: an overlay opening or
+  closing (`wm: overlay <name> opened`), because an overlay that
+  transitions BETWEEN the two render passes makes them disagree about a
+  whole panel for an innocent reason. Gated on verification so a
+  tooltip's ordinary hover traffic does not drown the log.
 
   **Read the two counts in its summary.** A *violation* is a real missed
   damage declaration and fails the run; a *report the WM declared void*

@@ -1,5 +1,5 @@
-// See network_card.h: the network card, over net/unetview.h as the
-// compositor's tray icon is. Its switch and Renew are netd's, asked over
+// See network_card.h: the network card, over net/unetview.h, which the
+// tray's icon is drawn from too (tray.c). Its switch and Renew are netd's, asked over
 // its channel (net/unetctl.h); Copy address is the clipboard's, Details...
 // is Task Manager, the gear System Settings' Network pages.
 #include "card_wm.h"
@@ -180,7 +180,7 @@ void network_geometry(struct network_geom *g) {
     if (rows) h += m.vpad + m.cap_h + rows * m.row_h + m.vpad;
     h += m.foot_h;
 
-    int tx = 0, ty = 0, tw = 0, th = 0;   // the tray item is the compositor's
+    int tx = 0, ty = 0, tw = 0, th = 0;   // a card needs no rect of its tray item (card_wm.h)
     int x, y;
     wm_flyout_dock(w, h, &x, &y);
 

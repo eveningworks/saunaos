@@ -260,6 +260,7 @@ void drives_card_init(void) {
 }
 
 int drives_count(void) { return g_nrows; }
+int drives_present(void) { return g_n > 0; }
 const char *drives_row_title(int i) { return i >= 0 && i < g_nrows ? g_rows[i].title : ""; }
 const char *drives_row_sub(int i) { return i >= 0 && i < g_nrows ? g_rows[i].sub : ""; }
 const char *drives_row_point(int i) {
@@ -289,7 +290,7 @@ void drives_geometry(struct drives_geom *g) {
     if (w > max_w) w = max_w;
     int h = m.hero_h + 1 + m.vpad / 2 + lh + m.vpad / 2 + m.foot_h;
 
-    int tx = 0, ty = 0, tw = 0, th = 0;   // the tray item is the compositor's
+    int tx = 0, ty = 0, tw = 0, th = 0;   // a card needs no rect of its tray item (card_wm.h)
     int x, y;
     wm_flyout_dock(w, h, &x, &y);
 

@@ -1,5 +1,5 @@
 // See battery_card.h: the battery card, read from base/upower.h as the
-// compositor's tray item is.
+// tray's item is (tray.c).
 #include "card_wm.h"
 #include "battery_card.h"
 #include "flyout.h"
@@ -17,7 +17,7 @@ static uint32_t g_ink;              // the icon's own ink; 0 the panel's
 // --- the facts ------------------------------------------------------------
 
 // The tray's icon in tenths, and amber or red when it runs down: the card
-// says it as the icon does (toywm's battery_popup.c).
+// says it as the icon does (tray.c, which inks it for the strip's theme).
 static void choose_icon(void) {
     if (g_p.percent < 0) { g_ink = 0; return; }
     int pct = g_p.percent;
@@ -63,6 +63,7 @@ void battery_card_init(void) { refresh(); }
 int battery_present(void) { return g_p.batteries > 0 && g_p.percent >= 0 && tray_want_shown("battery", 1); }
 void battery_summary(char *out, unsigned cap) { upower_summary(&g_p, out, cap); }
 const char *battery_icon(void) { return g_icon; }
+const struct upower *battery_power(void) { return &g_p; }
 
 // --- geometry ---------------------------------------------------------
 
@@ -141,7 +142,7 @@ void battery_geometry(struct battery_geom *g) {
     if (rows) h += m.vpad + m.cap_h + rows * m.row_h + m.vpad;
     h += m.foot_h;
 
-    int tx = 0, ty = 0, tw = 0, th = 0;   // the tray item is the compositor's
+    int tx = 0, ty = 0, tw = 0, th = 0;   // a card needs no rect of its tray item (card_wm.h)
     int x, y;
     wm_flyout_dock(w, h, &x, &y);
     g->x = x; g->y = y; g->w = w; g->h = h;

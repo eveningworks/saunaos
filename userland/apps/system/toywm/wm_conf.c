@@ -7,6 +7,10 @@
 #include "base/uworker.h"   // writes, behind
 #include "base/usetting.h"  // wm_setting_set()
 #include "wm_log.h"   // wm_logf
+#include "wm_internal.h"   // WM_REDRAW()
+#include "kapi.h"
+#include <time.h>
+#include <locale.h>
 
 // THE FILE HALF MOVED TO base/uconf.h when it got a second caller (the
 // File Manager's ~/.config/files.conf). These three stay as the WM's own
@@ -185,3 +189,52 @@ int wm_conf_unset(const char *path, const char *key) {
 
 // wm_setting_generation() is in wm_watch.c: it is published with the
 // topics, a config refresh after the change.
+
+// The compositor is not a uapp, so it follows the zone and the region itself
+// whenever the settings registry moves -- one compare per call, the shape
+// cursor_theme_poll() uses. libc caches both, so without this a date toywm
+// writes would keep the old zone and spelling until the desktop restarted.
+//
+// BOTH ARE READ ON THE WORKER: libc reads its databases with stdio. The
+// region becomes a newlocale() there and THIS thread's uselocale() here,
+// so the frame never sees a half-built one. tzset() has no such object:
+// it runs on the worker only when the zone's VALUE changed, and a date
+// drawn during it may show the old offset for that one frame.
+struct locale_job { locale_t loc; int zone; };
+static void locale_run(void *ctx) {
+    struct locale_job *j = ctx;
+    if (j->zone) tzset();
+    j->loc = newlocale(LC_ALL_MASK, "", 0);
+}
+static void locale_done(void *ctx) {
+    struct locale_job *j = ctx;
+    if (j->loc) {
+        locale_t was = uselocale(j->loc);
+        if (was != LC_GLOBAL_LOCALE) freelocale(was);
+    }
+    free(j);
+    WM_REDRAW();   // anything dated, in its new spelling
+}
+
+void wm_locale_sync(void) {
+    static uint32_t seen_gen;
+    static int primed;
+    static char seen_zone[SETTING_ABI_VALUE_MAX];
+    uint32_t gen = wm_setting_generation();
+    if (primed && gen == seen_gen) return;
+    seen_gen = gen;
+    // The zone's value -- through usetting, whose kernel snapshot answers
+    // this thread (the kernel's own getter reads the zone's file).
+    char z[SETTING_ABI_VALUE_MAX];
+    int zone = usetting_get("system.timezone", z, sizeof z) && k_strcmp(z, seen_zone) != 0;
+    if (zone) k_strlcpy(seen_zone, z, sizeof seen_zone);
+    if (!primed) {   // at start, before the first frame: here
+        primed = 1;
+        tzset();
+        setlocale(LC_ALL, "");
+        return;
+    }
+    struct locale_job *j = calloc(1, sizeof *j);
+    if (j) j->zone = zone;
+    if (!j || !uworker_call(locale_run, locale_done, j)) free(j);
+}

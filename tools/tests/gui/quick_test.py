@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""tools/tests/gui/quick_test.py -- Quick Settings (userland/apps/system/toywm/wm_quick.h): the
+"""tools/tests/gui/quick_test.py -- Quick Settings (userland/apps/system/deskshell/quick.c, its button tray.c's): the
 tray's network-volume-brightness button opens the capsule toggles, each
 acts through its owner and says its state in words, a chevron opens that
 owner's flyout as a page with Back, the header's Settings and Power open

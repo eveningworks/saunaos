@@ -4,10 +4,10 @@
 // The drives card: each stick plugged in, with its volumes under it when it
 // has several, each disc image mounted as a CD drive, Open and Eject on each
 // row (ui/uui_drive.h), Eject all and Disks. Ejecting is automountd's
-// (base/udrive.h); a refusal is a notice. The compositor keeps the tray's
-// item and opens this card itself when a stick plugged in while the desktop
-// runs is mounted -- and a card that opened itself closes again here, when
-// it is left alone.
+// (base/udrive.h); a refusal is a notice. The tray's item is drawn from this
+// list (tray.c); the compositor opens this card itself when a stick plugged
+// in while the desktop runs is mounted -- and a card that opened itself
+// closes again here, when it is left alone.
 
 struct drives_geom {
     int x, y, w, h;                  // the card
@@ -33,6 +33,7 @@ int  drives_rect(int *x, int *y, int *w, int *h);
 void drives_close(void);
 
 int  drives_count(void);
+int  drives_present(void);       // a stick or a disc image is in: the tray shows its item
 const char *drives_row_title(int i);
 const char *drives_row_sub(int i);
 const char *drives_row_point(int i);

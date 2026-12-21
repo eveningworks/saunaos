@@ -2,6 +2,7 @@
 // toywm's wm_taskbar.c and wm_render.c, a window's windows[] index become its
 // row in the published view (winlist.h).
 #include "taskbar.h"
+#include "tray.h"
 #include "winlist.h"
 #include "base/uappreg.h"
 #include "base/ustartstore.h"
@@ -96,7 +97,7 @@ static int insets(void) {
            WIN_BAR_INSET(tb_told.mods, 3);
 }
 int tb_floating(void) { return insets() != 0; }
-// toywm's answer (WIN_STRIP_WIDE): its tray packs by the same width.
+// toywm's answer (WIN_STRIP_WIDE): the tray packs by the same width (tray.c).
 static int wide_column(void) { return tb_vertical() && (tb_told.strip & WIN_STRIP_WIDE); }
 int tb_rows(void) { return !tb_conf.icons && wide_column(); }
 // A narrow column has no room for a label: its buttons are icons, whatever the setting.
@@ -528,7 +529,7 @@ int tb_layout(struct tb_button **bp, int *capp) {
     int vert = tb_vertical();
     int mid = (vert ? tb_told.h : tb_told.w) / 2;
     int sw = start_btn_w();
-    int lo = (vert ? g.py : g.px) + 4, hi = tb_told.tray - 8;
+    int lo = (vert ? g.py : g.px) + 4, hi = tray_left() - 8;
     int with_group = tb_conf.start_center;
     // Start is placed first and takes its room out of the strip; the buttons
     // are sized for what is left, then placed by alignment. A centred Start

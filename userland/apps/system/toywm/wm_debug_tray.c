@@ -1,12 +1,9 @@
-// The `gui` reports on the TRAY'S ITEMS and their cards: the clock's card,
-// volume, brightness, network, keyboard layout, battery and lid, the hot notices, remote sessions and USB drives. See wm_debug.c for the
-// layout.
+// The `gui` reports on the TRAY'S ITEMS and their cards, toywm's half: the
+// clock's card, volume, brightness, network, keyboard layout, battery and lid,
+// the hot notices, remote sessions and USB drives. See wm_debug.c for the layout.
 #include "wm_debug_internal.h"
 #include "wm_tray.h"
-#include "volume_popup.h"
-#include "brightness_popup.h"
 #include "network_popup.h"
-#include "remote_popup.h"
 #include "battery_popup.h"
 #include "wm_lid.h"
 #include "wm_thermal.h"
@@ -36,43 +33,49 @@ void cmd_calendar(struct dbg_out *o, int json) {
         dbg_out_printf(o, "  clock x=%d y=%d w=%d h=%d centre=(%d,%d)\r\n", cx, cy, cw, ch, cx + cw / 2, cy + ch / 2);
 }
 
-// THE CARDS ARE THE DESKTOP SHELL'S (wm_cards.h): these answer what the
-// compositor still knows -- whether the card is up, where its icon is, the
-// facts behind the icon. The card's own geometry is `diag cards NAME`,
-// answered by the shell in screen coordinates, and DebugConsole.json()
-// puts the two together, so a test asks one question.
-static void tray_json(struct dbg_out *o, int tray_id) {
+// THE CARDS AND THE TRAY ARE THE DESKTOP SHELL'S (wm_cards.h, wm_tray.h):
+// these answer what the compositor still knows -- whether the card is up,
+// where its item is as the shell sent it (`tray`; `tray_hidden` when it drew
+// none), the facts toywm reads itself. The card's own geometry and what the
+// shell reads are `diag start cards NAME`, in screen coordinates, and
+// DebugConsole.json() puts the two together, so a test asks one question.
+static void tray_json(struct dbg_out *o, int key) {
     int x = 0, y = 0, w = 0, h = 0;
-    if (tray_id >= 0 && !tray_is_hidden(tray_id)) tray_item_rect(tray_id, &x, &y, &w, &h);
-    dbg_out_printf(o, "\"tray\":{\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,\"cx\":%d,\"cy\":%d}", x, y, w, h,
-                   x + w / 2, y + h / 2);
+    int shown = tray_key_rect(key, &x, &y, &w, &h);
+    dbg_out_printf(o, "\"tray_hidden\":%s,\"tray\":{\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,\"cx\":%d,\"cy\":%d}",
+                   shown ? "false" : "true", x, y, w, h, x + w / 2, y + h / 2);
+}
+
+static int tray_shown(int key) {
+    int x, y, w, h;
+    return tray_key_rect(key, &x, &y, &w, &h);
 }
 
 static const char *jbool(int v) { return v ? "true" : "false"; }
 
+// The level and the mute are the shell's (`diag start cards volume`).
 void cmd_volume(struct dbg_out *o, int json) {
     int open = wm_cards_open_as(WIN_CARD_VOLUME);
     if (!json) {
-        dbg_out_printf(o, "volume: %s  level=%d\r\n", open ? "open" : "closed", volume_level());
+        dbg_out_printf(o, "volume: %s  %s\r\n", open ? "open" : "closed",
+                       tray_shown(WIN_CARD_VOLUME) ? "tray shown" : "tray hidden");
         return;
     }
-    dbg_out_printf(o, "{\"open\":%s,\"level\":%d,\"muted\":%s,", jbool(open), volume_level(),
-                   jbool(volume_level() == 0));
-    tray_json(o, volume_tray_id());
+    dbg_out_printf(o, "{\"open\":%s,", jbool(open));
+    tray_json(o, WIN_CARD_VOLUME);
     dbg_out_write(o, "}\r\n");
 }
 
+// The level and whether it can be set are the shell's (`diag start cards brightness`).
 void cmd_brightness(struct dbg_out *o, int json) {
     int open = wm_cards_open_as(WIN_CARD_BRIGHTNESS);
-    const char *why = brightness_unavailable_text();
     if (!json) {
-        dbg_out_printf(o, "brightness: %s  level=%d  %s  %s\r\n", open ? "open" : "closed", brightness_level(),
-                       why[0] ? why : "available", brightness_tray_hidden() ? "tray hidden" : "tray shown");
+        dbg_out_printf(o, "brightness: %s  %s\r\n", open ? "open" : "closed",
+                       tray_shown(WIN_CARD_BRIGHTNESS) ? "tray shown" : "tray hidden");
         return;
     }
-    dbg_out_printf(o, "{\"open\":%s,\"level\":%d,\"available\":%s,\"unavailable\":\"%s\",\"tray_hidden\":%s,",
-                   jbool(open), brightness_level(), jbool(!why[0]), why, jbool(brightness_tray_hidden()));
-    tray_json(o, brightness_tray_id());
+    dbg_out_printf(o, "{\"open\":%s,", jbool(open));
+    tray_json(o, WIN_CARD_BRIGHTNESS);
     dbg_out_write(o, "}\r\n");
 }
 
@@ -84,8 +87,7 @@ void cmd_network(struct dbg_out *o, int json) {
     network_view(&v);
     int open = wm_cards_open_as(WIN_CARD_NETWORK);
     if (json) {
-        dbg_out_printf(o, "{\"open\":%s,\"tray_hidden\":%s,\"devices\":%d,", jbool(open),
-                       jbool(network_tray_hidden()), v.device_count);
+        dbg_out_printf(o, "{\"open\":%s,\"devices\":%d,", jbool(open), v.device_count);
         dbg_out_printf(o, "\"have_device\":%s,\"connected\":%s,\"link_local\":%s,", jbool(v.have_device),
                        jbool(v.connected), jbool(v.link_local));
         dbg_out_printf(o, "\"link_known\":%s,\"link_up\":%s,\"link_bps\":%llu,", jbool(v.link_known),
@@ -97,7 +99,7 @@ void cmd_network(struct dbg_out *o, int json) {
         dbg_out_printf(o, "\"asking\":%s,\"connecting\":%s,\"asking_ms\":%llu,", jbool(v.asking),
                        jbool(v.connecting), v.asking_ms);
         dbg_out_printf(o, "\"cable_out\":%s,\"negotiating\":%s,", jbool(v.cable_out), jbool(v.negotiating));
-        tray_json(o, network_tray_id());
+        tray_json(o, WIN_CARD_NETWORK);
         dbg_out_write(o, "}\r\n");
         return;
     }
@@ -162,14 +164,15 @@ void cmd_battery(struct dbg_out *o, int json) {
                            lid_acted, lid_last[0] ? lid_last : "none");
         return;
     }
-    dbg_out_printf(o, "{\"open\":%s,\"tray_hidden\":%s,\"batteries\":%d,\"percent\":%d,"
+    // The icon and its ink are the shell's (`diag start cards battery`).
+    dbg_out_printf(o, "{\"open\":%s,\"batteries\":%d,\"percent\":%d,"
                       "\"charging\":%s,\"discharging\":%s,\"plugged\":%s,\"seconds\":%lld,"
-                      "\"warned\":%s,\"ink\":%u,\"icon\":\"%s\",\"summary\":\"%s\",",
-                   jbool(open), jbool(battery_tray_hidden()), d.batteries, d.percent, jbool(d.charging),
-                   jbool(d.discharging), jbool(d.plugged), d.seconds, jbool(d.warned), d.ink, battery_icon(), sum);
+                      "\"warned\":%s,\"summary\":\"%s\",",
+                   jbool(open), d.batteries, d.percent, jbool(d.charging),
+                   jbool(d.discharging), jbool(d.plugged), d.seconds, jbool(d.warned), sum);
     dbg_out_printf(o, "\"lid\":{\"present\":%s,\"open\":%s,\"acted\":%d,\"last\":\"%s\"},", jbool(lid_present),
                    jbool(lid_open), lid_acted, lid_last);
-    tray_json(o, battery_tray_id());
+    tray_json(o, WIN_CARD_BATTERY);
     dbg_out_write(o, "}\r\n");
 }
 
@@ -192,32 +195,17 @@ void cmd_thermal(struct dbg_out *o, int json) {
                    d.too_hot_notice ? "true" : "false", d.enabled ? "true" : "false");
 }
 
+// The sessions, the records and the accent are the shell's (`diag start cards remote`).
 void cmd_remote(struct dbg_out *o, int json) {
-    char peer[20];
-    remote_peer(peer, sizeof peer);
-    int rows = remote_row_count(), open = wm_cards_open_as(WIN_CARD_REMOTE);
+    int open = wm_cards_open_as(WIN_CARD_REMOTE);
     if (json) {
-        dbg_out_printf(o, "{\"open\":%s,\"tray_hidden\":%s,\"sessions\":%d,\"peer\":\"%s\",\"rows\":[",
-                       jbool(open), jbool(remote_tray_hidden()), remote_session_count(), peer);
-        for (int i = 0; i < rows; i++) {
-            char buf[160];
-            remote_row_text(i, buf, sizeof buf);
-            dbg_out_printf(o, "%s\"", i ? "," : "");
-            dbg_out_jstr(o, buf);
-            dbg_out_write(o, "\"");
-        }
-        dbg_out_printf(o, "],\"accent\":%s,", jbool(remote_desktop_live()));
-        tray_json(o, remote_tray_id());
+        dbg_out_printf(o, "{\"open\":%s,", jbool(open));
+        tray_json(o, WIN_CARD_REMOTE);
         dbg_out_write(o, "}\r\n");
         return;
     }
-    dbg_out_printf(o, "remote: %s  %s  %d session(s) from %s\r\n", open ? "open" : "closed",
-                   remote_tray_hidden() ? "tray hidden" : "tray shown", remote_session_count(), peer);
-    for (int i = 0; i < rows; i++) {
-        char buf[160];
-        remote_row_text(i, buf, sizeof buf);
-        dbg_out_printf(o, "  %s\r\n", buf);
-    }
+    dbg_out_printf(o, "remote: %s  %s\r\n", open ? "open" : "closed",
+                   tray_shown(WIN_CARD_REMOTE) ? "tray shown" : "tray hidden");
 }
 
 void cmd_drives(struct dbg_out *o, int json) {
@@ -225,9 +213,8 @@ void cmd_drives(struct dbg_out *o, int json) {
     if (json) {
         // The rows and their count are the card's (`diag start cards drives`):
         // this list is read on its own clock and may be a poll behind.
-        dbg_out_printf(o, "{\"open\":%s,\"self_opens\":%u,\"tray_hidden\":%s,", jbool(open),
-                       drives_self_opens(), jbool(drives_tray_hidden()));
-        tray_json(o, drives_tray_id());
+        dbg_out_printf(o, "{\"open\":%s,\"self_opens\":%u,", jbool(open), drives_self_opens());
+        tray_json(o, WIN_CARD_DRIVES);
         dbg_out_write(o, "}\r\n");
         return;
     }

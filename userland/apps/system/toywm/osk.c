@@ -19,7 +19,6 @@
 
 int osk_open = 0;
 
-static int g_tray_id = -1;
 
 // The armed sticky modifiers (KEY_MOD_*), and the keycap the pointer is
 // holding down. A modifier is armed by a click and consumed by the next
@@ -219,8 +218,7 @@ void osk_report(struct osk_report *r) {
     r->dock_cx = g.dock_x + g.dock_w / 2;  r->dock_cy = g.btn_y + g.btn_h / 2;
     r->close_cx = g.close_x + g.close_w / 2; r->close_cy = g.btn_y + g.btn_h / 2;
     r->tray_x = r->tray_y = r->tray_w = r->tray_h = 0;
-    if (g_tray_id >= 0)
-        tray_item_rect(g_tray_id, &r->tray_x, &r->tray_y, &r->tray_w, &r->tray_h);
+    tray_key_rect(WIN_TRAY_OSK, &r->tray_x, &r->tray_y, &r->tray_w, &r->tray_h);
 }
 
 int osk_key_box(const char *cap, int *x, int *y, int *w, int *h) {
@@ -265,12 +263,7 @@ static void osk_open_panel(void) {
     osk_damage();
 }
 
-int  osk_tray_id(void) { return g_tray_id; }
 void osk_toggle(void) { if (osk_open) osk_close_panel(); else osk_open_panel(); }
-
-void osk_init(void) {
-    g_tray_id = tray_register_icon("tray-keyboard");
-}
 
 int osk_hover_at(int mx, int my) {
     struct osk_geom g;
@@ -310,16 +303,7 @@ void osk_update_press(int mx, int my, uint8_t buttons) {
 }
 
 int osk_handle_click(int mx, int my) {
-    // The tray item toggles it, and is answered whether or not the
-    // panel is up -- wm_overlay_click() calls every row's handler, which
-    // is what lets a closed overlay open itself.
-    int tx, ty, tw, th;
-    if (g_tray_id >= 0 && tray_item_rect(g_tray_id, &tx, &ty, &tw, &th) &&
-        uui_hit(tx, ty, tw, th, mx, my)) {
-        if (osk_open) osk_close_panel();
-        else          osk_open_panel();
-        return 1;
-    }
+    // Its tray item is the shell's to hit (WIN_SHELL_WIN_TRAY, osk_toggle()).
     if (!osk_open) return 0;
 
     struct osk_geom g;

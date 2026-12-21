@@ -24,17 +24,16 @@
 // keyboard-interactivity none): motion, presses, the wheel and the leave over
 // the band reach the shell as over any client's window, but a press raises
 // and activates nothing. A popup's grab, the overlays and a side strip's
-// inner-edge resize handle are asked first. THE TRAY'S END IS TOYWM'S: from
-// tray_left() on, the tray, the clock and the show-desktop strip are drawn
-// and hit here, over the ground the shell leaves (its pixels there are alpha
-// 0), and the shell is told where that starts.
+// inner-edge resize handle are asked first. THE WHOLE BAND IS THE SHELL'S
+// (step 5): the tray, the clock and the show-desktop strip are drawn and hit
+// there too, and a press on one is asked of toywm (wm_tray.h).
 //
 // **WITH NO SHELL THE STRIP IS ITS GROUND** (picked: Windows' strip is gone
-// while explorer.exe restarts, and Plasma's while plasmashell does) -- and the
-// tray, which is toywm's.
+// while explorer.exe restarts, and Plasma's while plasmashell does), the tray
+// with the rest.
 
-// Over the shell's part of the strip at (mx, my): on the band, before the
-// tray, and no fullscreen window covering the strip.
+// Over the shell's strip at (mx, my): on the band, and no fullscreen window
+// covering it.
 int  wm_shellbar_at(int mx, int my);
 // windows[] index of the surface, placed on the band, when it has a frame of
 // the band's size to show; -1 for none (the ground alone).
@@ -50,16 +49,17 @@ void wm_shellbar_press(int mx, int my, unsigned bit);
 void wm_shellbar_adopt(int idx);
 int  wm_shellbar_presented(int idx, int w, int h);
 
-// Once a frame: where the band is, the strip's metrics, the tray's start, the
-// numbers, the pins changed -- each told to the shell when it changes, OWED
-// until its inbox takes it.
+// Once a frame: where the band is, the strip's metrics, the numbers, the pins
+// changed -- each told to the shell when it changes, OWED until its inbox
+// takes it.
 void wm_shellbar_poll(void);
 // From draw_taskbar(), after the ground: the shell's pixels over it.
 void wm_shellbar_draw(void);
 void wm_shellbar_client_gone(int pid);
 
 // What the strip's buttons ask (WIN_REQ_SHELL_WIN's RECTS, LAUNCH, ORDER,
-// PIN_ORDER, MENU, TIP, UNTIP, PEEK, START), from the shell alone.
+// PIN_ORDER, MENU, TIP, UNTIP, PEEK, START) and its tray (TRAY, TRAY_RECTS),
+// from the shell alone.
 struct win_shell_rect;
 void wm_shellbar_request(int what, uint32_t b, int c, const struct win_shell_rect *r);
 
@@ -81,7 +81,8 @@ void wm_shellbar_dnd(int mx, int my, uint8_t buttons);
 void wm_shellbar_nth(int n);
 void wm_shellbar_pins_changed(void);
 
-// `gui shell`'s "bar": the surface, its rect and whether it shows; and the
+// `gui shell`'s "bar": the surface, its rect, whether it shows, where the tray
+// starts and the tray's rects as the shell sent them; and the
 // rects as JSON pairs for `gui shell`'s "win" (wm_winview.c). `gui taskbar`'s
 // toywm half: each listed window's open_seq and `gui windows` number.
 int  wm_shellbar_describe(char *out, int cap);

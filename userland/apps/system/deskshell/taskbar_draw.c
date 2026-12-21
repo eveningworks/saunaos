@@ -1,7 +1,9 @@
 // The strip's buttons, pins and Start button, drawn -- see taskbar.h. Moved
 // from toywm's draw_taskbar() pixel for pixel: the ground under them is
-// still toywm's, and what is drawn here goes over it as ARGB.
+// still toywm's, and what is drawn here goes over it as ARGB. The tray last
+// (tray.c), as toywm drew it over the buttons' end.
 #include "taskbar.h"
+#include "tray.h"
 #include "winlist.h"
 #include "base/uappreg.h"
 #include "media/icon_cache.h"
@@ -314,9 +316,10 @@ void tb_draw(struct ugfx_surface *s, uint64_t now) {
     struct tb_geom g;
     tb_geom(&g);
     int light = !tb_conf.dark;
-    // Nothing past the tray's start: the compositor's tray is drawn there.
-    if (tb_vertical()) ugfx_set_clip_rect(s, 0, 0, s->w, tb_told.tray > 0 ? tb_told.tray : 0);
-    else               ugfx_set_clip_rect(s, 0, 0, tb_told.tray > 0 ? tb_told.tray : 0, s->h);
+    // Nothing of the buttons past the tray's start: the tray is drawn there.
+    int tray = tray_left();
+    if (tb_vertical()) ugfx_set_clip_rect(s, 0, 0, s->w, tray > 0 ? tray : 0);
+    else               ugfx_set_clip_rect(s, 0, 0, tray > 0 ? tray : 0, s->h);
     draw_start(s, &g, p, light);
     static struct tb_button *b;
     static int cap;
@@ -341,4 +344,5 @@ void tb_draw(struct ugfx_surface *s, uint64_t now) {
     }
     draw_overflow(s, &g, p, light);
     ugfx_clear_clip_rect(s);
+    tray_draw(s);
 }

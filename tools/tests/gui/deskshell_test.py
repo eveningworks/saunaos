@@ -66,8 +66,14 @@ strip, which is neither raised nor focused, and the window in front keeps its
 title bar; a click on a button activates its window, which the button then
 marks; Start's grab comes first; a fullscreen window covers it; on the left
 edge it is the band there; a slide away is told a few times, not per frame;
-the shell kept down leaves the ground alone across the strip up to the tray,
-which is toywm's and stays, and the next one brings the strip back.
+the shell kept down leaves the ground alone across the whole strip, the tray
+with it, and the next one brings the strip back.
+
+And the tray (step 5), the shell's too: the rects it sent are the ones toywm
+keeps, item for item; a click on the clock is the shell's press, hit by it,
+and opens the calendar card, a second one shuts it; a click on the
+show-desktop strip minimizes every window the strip lists, and a second puts
+them back.
 
 Positive controls, each run once when this was written (2026-12-20):
   * wm_shell_key_target() answering -1 reddens what is typed reaching the shell
@@ -84,11 +90,13 @@ Positive controls, each run once when this was written (2026-12-20):
     every WIN_REQ_SHELL_WIN doing nothing reddens each window-list check but
     the order; rows in the stack's order, with from_shell() answering 1 for
     anyone, reddens the order and the stranger's minimize.
+  * (2026-12-21) WIN_SHELL_WIN_TRAY's show-desktop ask ignored reddens the
+    strip's two checks, and nothing else.
 
     python3 tools/tests/gui/deskshell_test.py [--instance N] [--in-gui]
 """
 
-RUNNER = {"covers": "the desktop shell: run from sign-in, Start's and the tray cards' surfaces, their keys and grab, crash, hang, a stranger refused; the clock's card and the history it does not own; the pop-ups' passive surfaces; the window list and its requests; the strip's surface, its ground and its pointer"}
+RUNNER = {"covers": "the desktop shell: run from sign-in, Start's and the tray cards' surfaces, their keys and grab, crash, hang, a stranger refused; the clock's card and the history it does not own; the pop-ups' passive surfaces; the window list and its requests; the strip's surface, its ground and its pointer; the tray's rects, the clock's and the show-desktop strip's presses"}
 
 import argparse
 import os
@@ -910,6 +918,66 @@ def kill_until_down(dbg):
     return False
 
 
+# win_proto.h's WIN_TRAY_* keys: a card's item is keyed by its card.
+WIN_TRAY_ALL, WIN_CARD_CALENDAR, WIN_TRAY_SHOWDESK = 0, 9, 11
+
+
+def tray_rects_kept(dbg):
+    """toywm's copy of the tray's rects, on the screen: {key: [x, y, w, h]}."""
+    b = bar(dbg)
+    bx, by = b["band"][0], b["band"][1]
+    return {k: [bx + x, by + y, w, h] for k, x, y, w, h in b.get("tray_rects", [])}
+
+
+def tray_rects_sent(dbg):
+    """The shell's tray, as it laid it out and sent it: {key: [x, y, w, h]}."""
+    return {e["key"]: [e["x"], e["y"], e["w"], e["h"]] for e in dbg.taskbar().get("tray", [])}
+
+
+def listed_states(dbg):
+    return {t: state_of(dbg, t) for t in listed_titles(dbg)}
+
+
+def tray_checks(dbg, qmp, res, tmp):
+    """The tray (step 5): the shell's rects kept by toywm; the clock and the
+    show-desktop strip hit by the shell, what they do done by toywm."""
+    dbg.send("gui warp 2 2")
+    dbg.settle()
+    kept = poll(lambda: tray_rects_sent(dbg) and tray_rects_sent(dbg) == tray_rects_kept(dbg), 5.0)
+    sent, held = tray_rects_sent(dbg), tray_rects_kept(dbg)
+    res.check("the tray's rects toywm keeps are the ones the shell laid out, the clock and the strip among them",
+              bool(kept) and WIN_CARD_CALENDAR in sent and WIN_TRAY_SHOWDESK in sent and WIN_TRAY_ALL in sent,
+              f"shell {sent}, toywm {held}")
+    # --- the clock: the shell's press, its hit, toywm's card
+    clock = dbg.json("gui calendar --json").get("clock") or {}
+    p0 = presses(dbg)
+    if clock.get("w"):
+        dbg.click(clock["cx"], clock["cy"])
+    up = cards_are(dbg, "up") and shell(dbg)["shows"] == "calendar"
+    res.check("a click on the clock is the shell's press, and opens the calendar card",
+              up and presses(dbg) == p0 + 1 and dbg.taskbar()["tray_pressed"] == -1,
+              f"clock {clock}, cards {shell(dbg)}, presses {p0} -> {presses(dbg)}")
+    if clock.get("w"):
+        dbg.click(clock["cx"], clock["cy"])
+    res.check("...and a second click on it shuts the card", cards_are(dbg, "down"), str(shell(dbg)))
+    # --- the show-desktop strip: every listed window down, then back
+    before = listed_states(dbg)
+    sd = dbg.taskbar().get("show_desktop") or {}
+    if sd.get("w"):
+        dbg.click(sd["cx"], sd["cy"])
+    downed = poll(lambda: before and all(v == "minimized" for v in listed_states(dbg).values()) and
+                  dbg.taskbar()["show_desktop"].get("active"), 10.0)
+    res.check("a click on the show-desktop strip minimizes every window the strip lists",
+              bool(downed), f"strip {sd}, before {before}, after {listed_states(dbg)}")
+    if sd.get("w"):
+        dbg.click(sd["cx"], sd["cy"])
+    back = poll(lambda: listed_states(dbg) == before and not dbg.taskbar()["show_desktop"].get("active"), 10.0)
+    res.check("...and a second click puts them back as they were", bool(downed) and bool(back),
+              f"before {before}, after {listed_states(dbg)}")
+    dbg.send("gui warp 2 2")
+    dbg.settle()
+
+
 def run_bar(dbg, qmp, res, tmp):
     """The strip (stage 4, step 4): the shell's buttons over toywm's ground,
     taking the pointer, never the focus. PUT BACK HOWEVER IT ENDS: a check
@@ -1100,34 +1168,43 @@ def bar_checks(dbg, qmp, res, tmp):
                [bar_report(dbg)[k] for k in ("x", "y", "w", "h")] == band_of(dbg), 10.0)
     dbg.settle()
     r1 = bar_report(dbg)
-    heard, redraws = r1["heard"] - r0["heard"], r1["redraws"] - r0["redraws"]
+    # The tray's own frames are not the slide's: its clock turns each second.
+    heard = r1["heard"] - r0["heard"]
+    redraws = (r1["redraws"] - r0["redraws"]) - (r1.get("tray_redraws", 0) - r0.get("tray_redraws", 0))
     res.check("a slide away is told to the shell a few times, not once a frame, and redrawn at most as often",
-              bool(hid) and heard <= 3 and redraws <= heard, f"hidden {bool(hid)}, heard {heard}, redrawn {redraws}")
+              bool(hid) and heard <= 3 and redraws <= heard,
+              f"hidden {bool(hid)}, heard {heard}, redrawn {redraws} besides the tray's")
     dbg.send("sh config unset desktop.taskbar.visibility")
     poll(lambda: dbg.taskbar().get("visibility") == "show" and bar_report(dbg)["out"], 10.0)
     dbg.settle()
 
-    # --- the shell down: the ground alone up to the tray, which is toywm's;
-    # back: the strip back
+    tray_checks(dbg, qmp, res, tmp)
+
+    # --- the shell down: the ground alone, the tray with it; back: the strip back
     tb = dbg.taskbar()
     cb = bar_button(dbg, CALC)
+    clock = dbg.json("gui calendar --json").get("clock") or {}
     down = kill_until_down(dbg)
     if down:
         dbg.settle()
         path = os.path.join(tmp, "down.png")
         qmp.screenshot(path)
         img = Image.open(path).convert("RGB")
-        row = [img.getpixel((x, gy)) for x in range(band[0], tb["tray_x"] - 8)]
+        row = [img.getpixel((x, gy)) for x in range(band[0], band[0] + band[2])]
         other = sorted({p for p in row if p != rgb(tb["bar"])})
-        tray = [img.getpixel((x, gy)) for x in range(tb["tray_x"], band[0] + band[2])]
         was = focused(dbg)
         dbg.click(cb["cx"], cb["cy"])
         dbg.settle()
-        res.check("the shell down, the strip is the ground alone up to the tray -- and takes the press",
+        res.check("the shell down, the strip is the ground alone, the tray too -- and takes the press",
                   not bar(dbg)["shown"] and not other and focused(dbg) == was,
                   f"{bar(dbg)} {len(other)} colours not the ground's {other[:4]}, focused {was} -> {focused(dbg)}")
-        res.check("...and the tray is still drawn, toywm's", any(p != rgb(tb["bar"]) for p in tray),
-                  f"{len(set(tray))} colours past the tray's start")
+        if clock.get("w"):
+            dbg.click(clock["cx"], clock["cy"])
+            dbg.settle()
+        res.check("...and toywm keeps no tray: no clock rect, and a press where it was opens nothing",
+                  not dbg.json("gui calendar --json").get("clock", {}) and bool(clock.get("w")) and
+                  cards(dbg) == "down", f"clock was {clock}, now {dbg.json('gui calendar --json').get('clock')}, "
+                  f"cards {cards(dbg)}")
     else:
         res.check("the shell can be kept down", False, str(shell(dbg)))
     dbg.send("gui shell open")

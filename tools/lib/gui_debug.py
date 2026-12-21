@@ -457,14 +457,17 @@ class DebugConsole:
         lays the card out in its window and answers `diag start cards NAME`
         in screen coordinates; the compositor answers whether it is up, where
         its tray icon is and the facts behind the icon. The compositor's word
-        wins where both speak -- what is closed there is gone from the screen."""
+        wins where both speak -- what is closed there is gone from the screen.
+        The clock's mark is the shell's, from the history toywm tells it of:
+        asked again until it says what toywm's unread and Do not disturb do."""
         for _ in range(20):
             t = self._json(f"gui {name} --json")
             try:
                 s = self._json(f"diag start cards {name}")
             except ValueError:
                 return t   # no shell (the greeter): the compositor's half alone
-            if s.get("open") == t.get("open"):
+            mark = 2 if t.get("dnd") else 1 if t.get("unread") else 0
+            if s.get("open") == t.get("open") and (name != "notify" or s.get("mark") == mark):
                 break   # else one of them is a message behind the other
             time.sleep(0.05)
         s.update(t)
@@ -1101,7 +1104,8 @@ class DebugConsole:
     # start taskbar`, already on the screen), and its value with no shell.
     TASKBAR_SHELL_KEYS = {"start": None, "buttons": [], "pins": [], "overflow": None, "hover": -1,
                           "armed": False, "dragging": False, "gliding": False, "glide_frames": 0,
-                          "numbers": [], "hidden": 0, "listed": 0, "truncated": False}
+                          "numbers": [], "hidden": 0, "listed": 0, "truncated": False,
+                          "tray_pressed": -1, "tray": [], "clock": None, "items": []}
     # What both halves say: the shell's must be the compositor's strip as it is
     # NOW, or one of them is a message behind the other.
     TASKBAR_AGREE = ("band", "position", "tray_x", "serial", "pin_ids")
@@ -1113,9 +1117,12 @@ class DebugConsole:
 
         Two programs know half each (docs/design/deskshell-design.md, "The
         taskbar (stage 4)"): toywm keeps the band, the panel, the settings,
-        the tray's end and the show-desktop strip (`gui taskbar --json`); the
-        desktop shell lays out and draws Start, the buttons, the pins and the
-        overflow button (`diag start taskbar`, screen coordinates). A button's
+        and the tray's start and the show-desktop strip as the shell sent them
+        (`gui taskbar --json`); the desktop shell lays out and draws Start,
+        the buttons, the pins, the overflow button and the tray (`diag start
+        taskbar`, screen coordinates): `tray_pressed`, the show-desktop
+        strip's `hover`, each item's rect (`tray`), the `clock` and what each
+        icon shows (`items`). A button's
         `index` and the `hover` are `gui windows` numbers, which toywm's `nth`
         maps from the window's open_seq. Asked again until both describe the
         same strip -- the band, the edge, the tray's start, the settings, the
@@ -1148,6 +1155,10 @@ class DebugConsole:
             m["hover"] = nth.get(s["hover_seq"], -1)
         if m["overflow"]:
             m["overflow"]["open"] = bool(t.get("overflow_open"))   # the list is toywm's menu
+        # The strip's hover is the shell's; whether the desktop shows by it toywm's.
+        sd = dict(t.get("show_desktop") or {})
+        sd["hover"] = bool(((s or {}).get("show_desktop") or {}).get("hover"))
+        m["show_desktop"] = sd
         return m
 
     def state(self):
@@ -2038,7 +2049,7 @@ def separate_tray_icons(dbg):
     volume, brightness, the layout code and the on-screen keyboard as
     their OWN tray items, each opening its own flyout on a click.
 
-    Quick Settings (userland/apps/system/toywm/wm_quick.h) groups them behind one button
+    Quick Settings (userland/apps/system/deskshell/tray.c) groups them behind one button
     by default, and a click there opens Quick Settings, not the flyout a
     tool about that flyout means to test; tools/tests/gui/quick_test.py covers the
     grouped path. Waits until the group is gone from the strip."""

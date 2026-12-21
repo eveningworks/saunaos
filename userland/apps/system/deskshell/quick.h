@@ -10,8 +10,7 @@
 // row per toggle, dragged into order, switched to show or hide, kept per
 // person in `desktop.tray.quick.tiles`. GNOME 43's and Plasma 6's shape,
 // picked from mockups 2026-12-15; Do not disturb lives with the
-// notifications, not here. Its button on the strip is the compositor's
-// (toywm's wm_quick.c).
+// notifications, not here. Its button on the strip is the tray's (tray.c).
 //
 // A TILE'S CHEVRON OPENS ITS CARD AS A PAGE: the card's own code, in this
 // card's place, with Quick Settings still up as its parent drawing Back

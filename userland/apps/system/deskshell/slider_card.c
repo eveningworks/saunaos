@@ -48,7 +48,7 @@ void tray_slider_geometry(struct tray_slider_popup *p, int want_w, int extra_h,
     if (want_w > w) w = want_w;
     int h = m.hero_h + 1 + m.vpad + row_h + m.vpad + extra_h + foot_h;
 
-    int tx = 0, ty = 0, tw = 0, th = 0;   // the tray item is the compositor's
+    int tx = 0, ty = 0, tw = 0, th = 0;   // a card needs no rect of its tray item (card_wm.h)
     int x, y;
     wm_flyout_dock(w, h, &x, &y);
 

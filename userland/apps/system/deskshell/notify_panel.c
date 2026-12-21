@@ -100,6 +100,14 @@ void notify_panel_opened(void) {
 
 void notify_panel_closed(void) { g_hover = -1; g_menu = 0; }
 
+void notify_panel_counts(int open, int *unread, int *dnd) {
+    if (!open) read_view();   // an open card's copy was read at the news
+    int n = 0;
+    for (uint32_t k = 0; k < g_v.count; k++) n += g_v.r[k].unread != 0;
+    *unread = n;
+    *dnd = (int)g_v.dnd;
+}
+
 void notify_panel_changed(void) {
     read_view();
     damage();

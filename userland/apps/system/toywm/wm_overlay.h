@@ -160,7 +160,7 @@ struct wm_overlay {
     //
     // THE ALTERNATIVE THAT DOES NOT WORK is refreshing where the
     // overlay opens itself. There is more than one such place -- a
-    // tray popup opens inside tray_slider_click(), not in its own
+    // tray popup opened inside its slider's click, not in its own
     // *_open_now() -- so that is a thing to get right per open path,
     // and the first attempt at this fix picked the path the mouse
     // never takes. The core knows the transition; no overlay should

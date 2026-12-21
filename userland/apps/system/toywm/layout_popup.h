@@ -1,13 +1,11 @@
 #ifndef WM_LAYOUT_POPUP_H
 #define WM_LAYOUT_POPUP_H
 
-// THE TRAY'S KEYBOARD-LAYOUT ITEM: the active layout's code ("FI"), the
-// Super+Space switcher, and the sign-in screen's list. The card a click on
-// the item opens is the desktop shell's (wm_cards.h), drawn as this
-// switcher is.
-//
-// HIDDEN WITH ONE LAYOUT, as Windows and KDE hide theirs: an indicator
-// for a choice that does not exist is noise. The list and the active
+// THE KEYBOARD LAYOUTS: the Super+Space switcher and the sign-in screen's
+// list. The tray's item -- the active layout's code ("FI"), hidden with one
+// layout -- and the card a press on it opens are the desktop shell's
+// (deskshell's tray.c, wm_cards.h); the switcher anchors to the item's rect
+// as the shell sent it (wm_tray.h). The list and the active
 // layout are kernel settings (system.keyboard.layouts / _layout); this
 // switches by SETTING the active one, which loads it and is never
 // persisted -- a boot starts with the list's first.
@@ -21,7 +19,7 @@
 
 extern int layout_open;
 
-void layout_tray_init(void);
+void layout_init(void);
 void layout_poll(void);
 void layout_draw(int mx, int my);
 int  layout_handle_click(int mx, int my);
@@ -46,10 +44,8 @@ int  layout_active(void);
 int  layout_pick(void);
 const char *layout_code(int i);
 const char *layout_name(int i);   // "English (US)": the code when the names file has none
-int  layout_tray_hidden(void);
-// Quick Settings (wm_quick.h): the tray item it absorbs, the list as its
-// page, and the tile's click -- the next layout.
-int  layout_tray_id(void);
+int  layout_tray_hidden(void);   // the shell drew no item for it (wm_tray.h)
+// The list as a page, and the next layout.
 void layout_open_page(void);
 void layout_next(void);
 // Centres, in screen coordinates, of the tray item, row `i` and the

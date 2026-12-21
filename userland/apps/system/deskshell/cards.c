@@ -1,10 +1,10 @@
 // THE TRAY'S CARDS, the shell's second window (docs/design/deskshell-design.md,
 // stage 3): Quick Settings, the network, volume, brightness, battery, keyboard
 // layout, remote desktop and drives cards, and the clock's -- the calendar
-// with the notifications, whose history toywm keeps. toywm keeps their icons
-// and says which card to show and when it is over (wm_cards.c); this runs
-// them, and answers what they asked of the compositor when they were drawn
-// there (card_wm.h).
+// with the notifications, whose history toywm keeps. Their icons are the
+// tray's (tray.c); toywm says which card to show and when it is over
+// (wm_cards.c); this runs them, and answers what they asked of the compositor
+// when they were drawn there (card_wm.h).
 //
 // THE CARDS ARE A SMALL TABLE, as they were rows of toywm's overlay table:
 // Quick Settings FIRST, so its Back is clicked before the page under it and
@@ -14,6 +14,8 @@
 #include "cards.h"
 #include "card_wm.h"
 #include "deskshell_internal.h"
+#include "tray.h"
+#include "bar.h"
 #include "quick.h"
 #include "network_card.h"
 #include "volume_card.h"
@@ -89,6 +91,7 @@ static struct ugfx_surface *g_surface;   // during a draw
 static uint32_t g_serial;                // the opening shown, 0 for none
 static unsigned g_flags;
 static int g_shows;                      // the card on top, as the compositor was told
+static int g_asked;                      // the card the opening was for
 static int g_cx, g_cy, g_grow;           // the corner cards dock at (WIN_EV_SHELL_PLACED)
 static int g_report;                     // a report is being answered: geometry on the screen
 static uint32_t g_gen = 1;               // moves with every setting changed
@@ -111,6 +114,8 @@ int cards_screen_w(void) {
     return w;
 }
 int cards_itself(void) { return (g_flags & WIN_CARD_F_ITSELF) != 0; }
+int cards_shows(void) { return g_serial ? g_shows : 0; }
+int cards_asked(void) { return g_serial ? g_asked : 0; }
 void cards_report_origin(int w, int h, int *x, int *y) {
     *x = *y = 0;
     if (!g_report) return;
@@ -164,13 +169,15 @@ void cards_notice(const char *title, const char *sub, const char *icon) {
     unotify_send(&n);
 }
 
-// ASKED ON EVERY HOVER (Quick Settings' geometry), so the setting is read once
-// per settings generation: a read is the registry's, and may be a file's.
+// ASKED ON EVERY HOVER (Quick Settings' geometry) and by the tray each second,
+// so the setting is read once per settings generation: a read is the
+// registry's, and may be a file's.
+#define SHOWN_KEYS 8
 int tray_want_shown(const char *key, int hardware_present) {
-    static struct { char key[16]; int answer; uint32_t gen; } seen[4];
+    static struct { char key[16]; int answer; uint32_t gen; } seen[SHOWN_KEYS];
     int k = 0;
-    while (k < 4 && seen[k].key[0] && strcmp(seen[k].key, key)) k++;
-    if (k == 4) k = 0;   // more keys than cards ask for: the first slot is reused
+    while (k < SHOWN_KEYS && seen[k].key[0] && strcmp(seen[k].key, key)) k++;
+    if (k == SHOWN_KEYS) k = 0;   // more keys than the tray asks for: the first slot is reused
     if (strcmp(seen[k].key, key) || seen[k].gen != g_gen) {
         char name[SETTING_ABI_QUALIFIED_MAX], value[SETTING_ABI_VALUE_MAX];
         snprintf(name, sizeof name, "desktop.tray.%s", key);
@@ -372,16 +379,14 @@ static void on_wheel(struct uapp_window *w, int notches) {
 
 // --- what the compositor says -------------------------------------------------
 
-static uint64_t g_next_second;
-
 static void open_card(int id, uint32_t serial, unsigned flags) {
     close_all();
     g_serial = serial;
     g_flags = flags;
     g_shows = id;
+    g_asked = id;
     for (int i = 0; i < NCARDS; i++)
         if (CARDS[i].id == id) CARDS[i].open();
-    g_next_second = 0;
     if (!any_open()) { shell_cards_done(); return; }
     dirty = 1;
     sync();
@@ -401,6 +406,7 @@ int cards_event(const struct win_event *ev) {
     if (ev->type == WIN_EV_SHELL_PLACED) { g_cx = ev->a; g_cy = ev->b; g_grow = (int)ev->mods; return 1; }
     if (ev->type == WIN_EV_SHELL_NEWS && ev->a == WIN_SHELL_NEWS_NOTIFY) {
         if (calendar_open) notify_panel_changed();
+        if (tray_notify_changed()) bar_tray_changed();   // the clock's mark
         sync();
         return 1;
     }
@@ -420,7 +426,8 @@ void cards_setting_changed(void) {
 
 // WHAT THE CARDS WAIT FOR BY THEMSELVES, while one is up: a slider's
 // debounced write (also just after it closed), the rows of Quick Settings'
-// editor sliding, the network's busy bar, and once a second what they show.
+// editor sliding, the network's busy bar. Once a second the facts are read
+// again by the tray (tray_tick()), which the cards draw from too.
 int cards_next_ms(void) {
     struct tray_slider_popup *s[2] = { volume_slider(), brightness_slider() };
     int pending = s[0]->pending || s[1]->pending || s[0]->writing || s[1]->writing;
@@ -440,14 +447,6 @@ void cards_tick(void) {
     wm_quick_poll();
     layout_poll();
     if (calendar_open) calendar_clock_tick();   // drawn again when the second turns
-    uint64_t now = sys_monotonic_ns();
-    if (now >= g_next_second) {
-        g_next_second = now + 1000000000ull;
-        if (network_open || wm_quick_is_open()) network_poll();
-        battery_poll();
-        remote_poll();
-        drives_poll();
-    }
     sync();
 }
 

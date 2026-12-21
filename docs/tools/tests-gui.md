@@ -2745,8 +2745,14 @@ from the default (a sound card, a USB mouse, `--reboot`).
   nobody's (Notepad put under the strip is not raised by a press there), a
   click activating and the button marking it, Start's grab first, a
   fullscreen window covering it, a slide told a few times, the ground alone
-  up to toywm's tray while the shell is kept down, and the strip back with
-  the next shell. And the buttons' rects the shell sends, kept by toywm.
+  across the whole strip, the tray too, while the shell is kept down (and no
+  clock rect, a press there opening nothing), and the strip back with the
+  next shell. And the buttons' rects the shell sends, kept by toywm. And the
+  tray (stage 4, step 5): the rects toywm keeps are the ones the shell laid
+  out, a click on the clock is the shell's press and opens the calendar card
+  (a second shuts it), and the show-desktop strip minimizes every window the
+  strip lists and a second click puts them back. Its control: the
+  show-desktop ask ignored reddens the strip's two checks.
 - **`desklets_test.py`** -- desklets, the widgets on the desktop
   (`docs/design/desklets-design.md`). Adds a Clock through the desktop's
   Add widget menu (retrying while the WM's worker has not read the types

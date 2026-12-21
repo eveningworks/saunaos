@@ -1947,6 +1947,24 @@ struct win_shell_toast {
 #define WIN_PEEK_CLOSE 0x2   // shut at once (a press), not after the grace
 // A press on the Start button: Start opens, or closes when it is up.
 #define WIN_SHELL_WIN_START     14
+// THE TRAY (step 5): the shell draws its items, the clock and the show-desktop
+// strip from facts it reads itself; what a press on one does is the
+// compositor's. A press on an item, b: WIN_TRAY_* -- a card's item opens its
+// card, or closes it when that card (or a page it turned to) is the one up;
+// the on-screen keyboard's toggles it; the show-desktop strip shows the
+// desktop, or puts the windows back.
+#define WIN_SHELL_WIN_TRAY      15
+// Where each item is (`rect`, in the band, as RECTS' are), sent in the tray's
+// order whenever its layout moves one: b: WIN_TRAY_*; c: WIN_RECT_FIRST starts a
+// set. An item the set leaves out is not shown; one folded into Quick Settings'
+// button has the button's rect. What the compositor anchors to an item -- a
+// card, the on-screen keyboard, the layout switcher -- and what it reports.
+#define WIN_SHELL_WIN_TRAY_RECTS 16
+#define WIN_TRAY_ALL      0    // the tray's whole box, from its start to the strip's end
+// 1 .. WIN_CARD_COUNT - 1: the item of that card (WIN_CARD_CALENDAR's is the clock)
+#define WIN_TRAY_OSK      10   // the on-screen keyboard's
+#define WIN_TRAY_SHOWDESK 11   // the show-desktop strip, as drawn (a press reaches the screen's corner)
+#define WIN_TRAY_KEYS     12
 struct win_shell_rect {
     int32_t x, y, w, h;
 };
@@ -1956,8 +1974,8 @@ struct win_shell_rect {
 // strip's ground under it. Its pixels are ARGB over that ground,
 // alpha 0 the ground's (the shell draws twice, on black and on white,
 // ugfx_unmix()). It TAKES THE POINTER, NEVER THE FOCUS: motion, presses, the
-// wheel and the leave over it -- up to where the tray starts -- come as to any
-// window, but a press raises nothing and the window in front keeps its title
+// wheel and the leave over it -- the whole band, the tray's end too -- come as
+// to any window, but a press raises nothing and the window in front keeps its title
 // bar lit (layer-shell's keyboard-interactivity none).
 //
 // The compositor to the shell, window 0, sent when any of it changes:
@@ -1976,16 +1994,14 @@ struct win_shell_rect {
      (((uint32_t)(r) & 0x7Fu) << 18) | (((uint32_t)(b) & 0x7Fu) << 25))
 // THE COMPOSITOR'S HALF OF WHAT THE STRIP SHOWS, window 0, sent when any of it
 // changes: a: the bar's thickness | the side strip's width << 16 (scaled, a
-// drag's while its edge is dragged); b: where the tray starts along the strip,
-// in the band -- the tray, the clock and the show-desktop strip are the
-// compositor's, drawn over the ground past it, and the shell draws nothing
-// there; mods: WIN_STRIP_*.
+// drag's while its edge is dragged); b: 0; mods: WIN_STRIP_*. The whole band is
+// the shell's, the tray, the clock and the show-desktop strip with it (step 5).
 #define WIN_EV_SHELL_STRIP    62
 #define WIN_STRIP_FLOAT    0x1   // `desktop.taskbar.float` is on (the band holds its gap)
 #define WIN_STRIP_GLASS    0x2   // the ground is glass: letters are drawn over nothing
 #define WIN_STRIP_NUMBERS  0x4   // Super is held: Super+1..9's numbers on the buttons
 #define WIN_STRIP_OVERFLOW 0x8   // the overflow button's list is up: lit
-#define WIN_STRIP_WIDE     0x10  // a side strip wide enough for labelled rows (and the tray's packed row)
+#define WIN_STRIP_WIDE     0x10  // a side strip wide enough for labelled rows (and the tray's packed rows)
 // Super+N, window 0: b, N - 1. The shell does what a click on its Nth button
 // does (pins counted).
 #define WIN_EV_SHELL_NTH      63

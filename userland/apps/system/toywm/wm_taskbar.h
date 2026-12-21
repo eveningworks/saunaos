@@ -37,14 +37,11 @@
 // it reserves, which windows it lists and which belong to one app, what a
 // click on a button does to a window, the lists a group's or the overflow
 // button's click opens, the pins' store, and the numbers' timer while Super
-// is held. The tray, the clock and the show-desktop strip are toywm's too
-// (wm_tray.h), past tray_left().
+// is held. The tray, the clock and the show-desktop strip are the shell's too
+// (step 5); what toywm keeps of them is wm_tray.h.
 
 #include "wm.h"
 #include "base/uregion.h"   // struct urect: the band
-
-// The icon size a tray item is capped near: the 64 px masters stay sharp to 200%.
-#define TASKBAR_ICON_MAX ugfx_px(32)
 
 // The strip's height with `desktop.taskbar.height` unset -- the
 // declaration's twin above, NOT a font formula: the

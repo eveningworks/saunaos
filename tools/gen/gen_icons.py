@@ -1095,8 +1095,8 @@ def icon_tray_keyboard():
 
 # The tray's battery item: the charge as the FILL, in tenths, and a bolt
 # when it charges. Shape only, like every tray glyph (they are blitted
-# tinted); the amber and red of a low charge are the panel's ink for the
-# item (tray_set_ink()), not the file's.
+# tinted); the amber and red of a low charge are the strip's ink for the
+# item (deskshell's tray.c), not the file's.
 def _icon_tray_battery(tenths, charging):
     def draw():
         im, d = _tb()

@@ -16,7 +16,6 @@
 #include "context_menu.h"
 #include "ui/uui_popup.h"
 #include "ui/uui_anim.h"     // the frame's pinned instant (wm_frame_ns())
-#include "volume_popup.h"
 #include "wm_overlay.h"
 #include "wm_debug.h"   // wm_debug_frame_watch() -- `gui watch`
 #include "confirm_dialog.h"
@@ -1469,7 +1468,7 @@ static void tb_ground(int x, int y, int w, int h, int r, uint32_t fill,
 }
 
 // The strip's ground, for whatever combination of the taskbar settings is
-// set (wm_taskbar.h's taskbar_geom()), the shell's buttons over it, then the tray.
+// set (wm_taskbar.h's taskbar_geom()), the shell's strip over it.
 static void draw_taskbar(void) {
     struct ugfx_surface *s = wm_surface();
     const struct taskbar_palette *p = taskbar_palette();
@@ -1501,11 +1500,9 @@ static void draw_taskbar(void) {
         }
     }
 
-    // THE BUTTONS, THE PINS AND START ARE THE SHELL'S (wm_shellbar.h): its
-    // pixels over this ground -- with no shell, the ground alone. Then the
-    // tray, the clock and the show-desktop strip, ours, over the end it leaves.
+    // THE STRIP IS THE SHELL'S (wm_shellbar.h), its tray too: its pixels
+    // over this ground -- with no shell, the ground alone.
     wm_shellbar_draw();
-    draw_tray(&g, p);
 }
 
 // The content rectangles of every visible CLIENT window -- the pixels
@@ -2446,7 +2443,7 @@ static void render_frame(int mx, int my) {
     if (overlay_full) damage_reset();
     // Only when something else already reported damage: with no damage
     // the frame is a full repaint anyway, and adding a rect here would
-    // narrow it -- the same trap tray_init() hit (see wm_tray.c).
+    // narrow it -- the trap a damage from before the first frame falls in.
     if (damage_x1 > damage_x0) damage_cursor(mx, my);
 
     // Clip this pass to the accumulated damage region, if any was

@@ -4,9 +4,10 @@
 // THE TASKBAR'S BUTTONS, PINS AND START BUTTON (docs/design/deskshell-design.md,
 // "The taskbar (stage 4)"), laid out (taskbar_layout.c) and drawn
 // (taskbar_draw.c) on the strip's surface (bar.c), which takes the pointer
-// over them. Moved from toywm's wm_taskbar.c and wm_render.c whole, the
-// pixels included: toywm keeps the band, the ground under the surface, the
-// work area, the tray's end, and everything a button's click does to a window.
+// over them; the tray at its far end is tray.c's. Moved from toywm's
+// wm_taskbar.c and wm_render.c whole, the pixels included: toywm keeps the
+// band, the ground under the surface, the work area, and everything a
+// button's click does to a window.
 //
 // EVERYTHING HERE IS IN THE BAND'S COORDINATES, its corner 0,0. A button's x
 // and w are ALONG the strip (x on a row, y on a column), and along the strip a
@@ -48,7 +49,6 @@ struct tb_told {
     uint32_t mods;           // the edge, WIN_BAR_*, the panel's insets
     int strip_ok;            // WIN_EV_SHELL_STRIP heard
     int bar_h, col_w;        // the bar's thickness, the side strip's width (scaled)
-    int tray;                // where the tray starts along the strip
     uint32_t strip;          // WIN_STRIP_*
 };
 extern struct tb_told tb_told;

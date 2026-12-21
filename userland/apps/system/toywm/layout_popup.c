@@ -1,4 +1,4 @@
-// See layout_popup.h. The tray's keyboard-layout item and its switcher.
+// See layout_popup.h. The keyboard layouts' switcher and the sign-in list.
 #include "wm_internal.h"
 #include "wm_taskbar.h"   // taskbar_band_hit()
 #include "wm_spawn.h"   // starts programs off the frame
@@ -27,7 +27,6 @@
 
 int layout_open = 0;
 
-static int g_tray_id = -1;
 static void open_now(int switching);
 static void switch_to(int i);
 static uint32_t g_seen_generation;
@@ -40,7 +39,6 @@ static char g_codes[LAYOUT_MAX][16];
 static char g_names[LAYOUT_MAX][SETTING_ABI_VALUE_MAX];
 static int g_n;
 static int g_active = -1;
-static char g_tray_text[16];
 
 // The flyout's two modes: a click opened it (rows act on a click), or
 // Super+Space did (the pick follows Space, Super's release commits).
@@ -73,24 +71,11 @@ static void read_state(void) {
         }
         p = *e ? e + 1 : e;
     }
-    // The tray says the ACTIVE one, upper-case as a keycap would.
-    const char *code = g_active >= 0 ? g_codes[g_active] : cur;
-    unsigned i = 0;
-    for (; code[i] && i + 1 < sizeof g_tray_text; i++)
-        g_tray_text[i] = (char)(code[i] >= 'a' && code[i] <= 'z' ? code[i] - 32 : code[i]);
-    g_tray_text[i] = 0;
 }
 
-static void apply_visibility(void) {
-    tray_set_text(g_tray_id, g_tray_text);
-    tray_set_hidden(g_tray_id, !tray_want_shown("layout", g_n > 1));
-}
-
-void layout_tray_init(void) {
+void layout_init(void) {
     read_state();
-    g_tray_id = tray_register(g_tray_text);
     g_seen_generation = wm_setting_generation();
-    apply_visibility();
 }
 
 // A switch from anywhere -- this flyout, Settings, `config set` -- moves
@@ -101,7 +86,6 @@ void layout_poll(void) {
     g_seen_generation = gen;
     int was = g_n;
     read_state();
-    apply_visibility();
     // Closed when the layouts DROP to one -- its tray item has just gone --
     // not on every change while there is one: Quick Settings' Keyboard
     // chevron opens this list on purpose then, and an unrelated setting
@@ -110,8 +94,10 @@ void layout_poll(void) {
     if (layout_open) layout_damage();
 }
 
-int layout_tray_hidden(void) { return tray_is_hidden(g_tray_id); }
-int layout_tray_id(void) { return g_tray_id; }
+int layout_tray_hidden(void) {
+    int x, y, w, h;
+    return !tray_key_rect(WIN_CARD_LAYOUT, &x, &y, &w, &h);
+}
 // Quick Settings: the list as its page, and the tile's next layout.
 void layout_open_page(void) { open_now(0); }
 void layout_next(void) { if (g_n > 1) { int a = g_active < 0 ? 0 : g_active; switch_to((a + 1) % g_n); } }
@@ -175,9 +161,7 @@ static void geometry(struct layout_geom *g) {
     int h = m.hero_h + 1 + m.vpad + g_n * m.row_h + m.vpad + m.foot_h;
 
     int tx = 0, ty = 0, tw = 0, th = 0;
-    if (!tray_item_rect(g_tray_id, &tx, &ty, &tw, &th)) {
-        tray_fallback_rect(&tx, &ty, &tw, &th);
-    }
+    if (!tray_key_rect(WIN_CARD_LAYOUT, &tx, &ty, &tw, &th)) tray_fallback_rect(&tx, &ty, &tw, &th);
     int x, y;
     wm_flyout_dock(w, h, &x, &y);
     g->x = x; g->y = y; g->w = w; g->h = h;
@@ -202,7 +186,7 @@ int layout_tray_center(int *x, int *y) {
     struct layout_geom g;
     geometry(&g);
     *x = g.tray_x + g.tray_w / 2; *y = g.tray_y + g.tray_h / 2;
-    return !tray_is_hidden(g_tray_id);
+    return !layout_tray_hidden();
 }
 
 int layout_row_center(int i, int *x, int *y) {
@@ -246,17 +230,15 @@ void layout_close(void) {
 static void layout_written(int rc, void *ctx) {
     (void)rc; (void)ctx;
     read_state();
-    apply_visibility();
 }
 
 static void switch_to(int i) {
     if (i < 0 || i >= g_n || i == g_active) return;
-    // Shown now; the registry read back once the write (on the worker,
-    // wm_conf.h) has taken -- the tray never shows the old code meanwhile.
+    // Picked now; the registry read back once the write (on the worker,
+    // wm_conf.h) has taken, which is when the tray's code changes.
     g_active = i;
     wm_setting_set(SET_ACTIVE, g_codes[i], layout_written, 0);
     wm_logf("layout: switched to %s\n", g_codes[i]);
-    apply_visibility();
 }
 
 // --- the switcher ---------------------------------------------------------

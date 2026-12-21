@@ -16,6 +16,9 @@ int  notify_panel_w(void);
 void notify_panel_opened(void);   // the history read again, hover and menu cleared
 void notify_panel_closed(void);
 void notify_panel_changed(void);  // WIN_SHELL_NEWS_NOTIFY: read it again
+// The clock's mark (tray.c): unread rows and Do not disturb -- the history read
+// again, unless the card is `open` and read it at the news.
+void notify_panel_counts(int open, int *unread, int *dnd);
 void notify_panel_draw(int x, int y, int w, int h, int foot_h);
 // 1 when the press was the column's (or dismissed its menu).
 int  notify_panel_click(int x, int y, int w, int h, int foot_h, int mx, int my);

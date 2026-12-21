@@ -3,8 +3,8 @@
 
 // THE REMOTE-ACTIVITY CARD: the sessions open now, with their buttons, and
 // the last things remote sessions did. The tray's indicator -- shown while
-// somebody is on this machine, the point of the item -- is the compositor's
-// (toywm's remote_popup.c).
+// somebody is on this machine, the point of the item -- is the tray's
+// (tray.c), from what this reads.
 //
 // The records come from QUERY_REMOTELOG and the live sessions from
 // QUERY_REMOTESESS, both the kernel's (kernel/include/kernel/remote_log.h).

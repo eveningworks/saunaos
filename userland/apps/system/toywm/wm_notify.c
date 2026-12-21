@@ -136,16 +136,14 @@ static int unread_count(void) {
     return n;
 }
 
-// The clock's mark: the bell-slash while Do not disturb is on, a dot for
-// unread. Under Do not disturb the slash wins even with unread rows --
-// GNOME's top bar does the same: the person asked not to be told.
-//
-// EVERY CHANGE TO THE STORE COMES THROUGH HERE: the mark, then the history
-// published again for the desktop shell (base/unotifyview.h), which is told
-// while the clock's card is up -- it reads the view itself when the card opens.
+// EVERY CHANGE TO THE STORE COMES THROUGH HERE: the history published again
+// for the desktop shell (base/unotifyview.h), and the shell TOLD, whether or
+// not the clock's card is up -- its clock carries the mark, a dot for unread,
+// the bell-slash while Do not disturb is on (deskshell's tray.c).
 static struct notify_view *g_view;
 static int g_view_failed;
 static int g_view_for = -1;   // the shell's pid the object was made (and granted) for; 0 none
+static int g_news_owed;       // WIN_SHELL_NEWS_NOTIFY not taken yet: told again next frame
 
 static void fill(void);
 
@@ -164,6 +162,19 @@ static void own_view(void) {
     g_view_for = host;
     if (host && !notify_view_grant(host)) wm_logf("notify: the history was not granted to the shell (pid %d)\n", host);
     fill();
+    g_news_owed = 1;   // a new shell reads it for its clock's mark
+}
+
+// OWED, NOT DROPPED: a shell whose inbox is not there yet is told next frame.
+static void tell_news(void) {
+    int pid = wm_shell_host_pid();
+    if (!g_news_owed || !pid || !g_view) return;
+    struct win_event ev;
+    k_memset(&ev, 0, sizeof ev);
+    ev.type = WIN_EV_SHELL_NEWS;
+    ev.a = WIN_SHELL_NEWS_NOTIFY;
+    ev.b = (int32_t)g_view->serial;
+    if (wm_client_push_event(pid, &ev)) g_news_owed = 0;
 }
 
 void wm_notify_shell_ready(void) { own_view(); }
@@ -172,15 +183,8 @@ static void publish(void) {
     own_view();
     if (!g_view) return;
     fill();
-    int pid = wm_shell_host_pid();
-    if (pid && card_up()) {
-        struct win_event ev;
-        k_memset(&ev, 0, sizeof ev);
-        ev.type = WIN_EV_SHELL_NEWS;
-        ev.a = WIN_SHELL_NEWS_NOTIFY;
-        ev.b = (int32_t)g_view->serial;
-        wm_client_push_event(pid, &ev);
-    }
+    g_news_owed = 1;
+    tell_news();
 }
 
 static void fill(void) {
@@ -221,10 +225,7 @@ void wm_notify_toasts_changed(void) {
     wm_client_push_event(pid, &ev);
 }
 
-static void changed(void) {
-    tray_set_clock_mark(g_dnd ? TRAY_CLOCK_DND : unread_count() ? TRAY_CLOCK_UNREAD : TRAY_CLOCK_NONE);
-    publish();
-}
+static void changed(void) { publish(); }
 
 
 
@@ -387,9 +388,9 @@ void wm_notify_close_request(int pid, uint32_t id) {
     crash_notice_drop_client(pid, id);
 }
 
-// --- the tray item and its poll ------------------------------------------
+// --- the start and the poll ------------------------------------------------
 
-void wm_notify_tray_init(void) {
+void wm_notify_init(void) {
     read_settings();
     g_seen_gen = wm_setting_generation();
     changed();
@@ -397,6 +398,7 @@ void wm_notify_tray_init(void) {
 
 void wm_notify_poll(void) {
     own_view();   // a shell come or gone: its own object
+    tell_news();
     uint32_t gen = wm_setting_generation();
     if (gen != g_seen_gen) {
         g_seen_gen = gen;

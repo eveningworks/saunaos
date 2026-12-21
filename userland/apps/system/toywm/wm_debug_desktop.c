@@ -21,7 +21,6 @@
 #include "wm_dnd.h"
 #include "wm_snaplayout.h"
 #include "wm_notify.h"
-#include "wm_quick.h"
 #include "wm_cards.h"
 #include "wm_tray.h"
 #include "context_menu.h"
@@ -371,17 +370,17 @@ void cmd_dnd(struct dbg_out *o, int json) {
                    count, icon, chip, pid);
 }
 
-// Notifications, the compositor's half: unread, Do Not Disturb, the clock's
-// mark, whether the clock's card is up and where the clock is. The rows and
-// the card's controls are the desktop shell's (`diag start cards notify`),
-// and DebugConsole.json() puts the two together.
+// Notifications, the compositor's half: unread, Do Not Disturb, whether the
+// clock's card is up and where the clock is. The rows, the card's controls and
+// the clock's mark are the desktop shell's (`diag start cards notify`), and
+// DebugConsole.json() puts the two together.
 void cmd_notify(struct dbg_out *o, int json) {
     int unread, dnd, open, btn[4];
     int n = wm_notify_state(&unread, &dnd, &open, btn);
     if (json) {
-        dbg_out_printf(o, "{\"open\":%s,\"unread\":%d,\"dnd\":%s,\"mark\":%d,\"kept\":%d,"
+        dbg_out_printf(o, "{\"open\":%s,\"unread\":%d,\"dnd\":%s,\"kept\":%d,"
                           "\"button\":[%d,%d,%d,%d]}\r\n",
-                       open ? "true" : "false", unread, dnd ? "true" : "false", tray_clock_mark(), n,
+                       open ? "true" : "false", unread, dnd ? "true" : "false", n,
                        btn[0], btn[1], btn[2], btn[3]);
         return;
     }
@@ -389,14 +388,12 @@ void cmd_notify(struct dbg_out *o, int json) {
                    dnd ? "on" : "off", open ? "open" : "closed");
 }
 
-// Quick Settings: the card or the page in its place, the group button,
-// Back, and each tile and slider where it is drawn.
-// Quick Settings: the card is the shell's (`diag cards quick`, wm_cards.h);
-// this is whether it is up and where its button is.
+// Quick Settings: the card is the shell's (`diag start cards quick`,
+// wm_cards.h); this is whether it is up and where its button is.
 void cmd_quick(struct dbg_out *o, int json) {
     int open = wm_cards_open_as(WIN_CARD_QUICK);
-    int id = wm_quick_tray_id(), x = 0, y = 0, w = 0, h = 0;
-    if (id >= 0) tray_item_rect(id, &x, &y, &w, &h);
+    int x = 0, y = 0, w = 0, h = 0;
+    tray_key_rect(WIN_CARD_QUICK, &x, &y, &w, &h);
     if (!json) { dbg_out_printf(o, "quick: %s\r\n", open ? "open" : "closed"); return; }
     dbg_out_printf(o, "{\"open\":%s,\"button\":[%d,%d,%d,%d]}\r\n", open ? "true" : "false", x, y, w, h);
 }
@@ -422,11 +419,12 @@ void cmd_snaplayout(struct dbg_out *o, int json) {
     dbg_out_printf(o, "snaplayout: open at %d,%d %dx%d, %d zones, hot %d\r\n", x, y, w, h, n, hot);
 }
 
-// THE TASKBAR, toywm's half: the band, the panel, the settings, the tray's
-// end and the show-desktop strip. The buttons, the pins, Start, the overflow
-// button, the hover, a drag and the numbers are the desktop shell's (`diag
-// start taskbar`, in screen coordinates), and DebugConsole.taskbar() puts the
-// two together under the keys this one report used to carry. `serial` is the
+// THE TASKBAR, toywm's half: the band, the panel, the settings, where the
+// shell said the tray starts and the show-desktop strip is. The buttons, the
+// pins, Start, the overflow button, the tray, the hover, a drag and the numbers
+// are the desktop shell's (`diag start taskbar`, in screen coordinates), and
+// DebugConsole.taskbar() puts the two together under the keys this one report
+// used to carry. `serial` is the
 // window view's, which the shell's half names when it has read it; `nth` each
 // listed window's open_seq and its `gui windows` number.
 void cmd_taskbar(struct dbg_out *o, int json) {
@@ -440,14 +438,14 @@ void cmd_taskbar(struct dbg_out *o, int json) {
     taskbar_geom(&g);
     const struct taskbar_palette *pal = taskbar_palette();
     if (!json) {
-        dbg_out_printf(o, "taskbar: %s %s y=%d thick=%d tray_x=%d tray_pressed=%d\r\n",
+        dbg_out_printf(o, "taskbar: %s %s y=%d thick=%d tray_x=%d\r\n",
                        edge_names[taskbar_edge()], vis_names[taskbar_visibility()], band.y, taskbar_thick,
-                       tray_left(), tray_pressed_item());
+                       tray_left());
         dbg_out_printf(o, "  buttons=%s align=%s start=%s theme=%s floating=%d panel=(%d,%d %dx%d)\r\n",
                        button_names[taskbar_buttons()], taskbar_align_centered() ? "center" : "left",
                        taskbar_start_centered() ? "center" : "left", taskbar_dark() ? "dark" : "light",
                        taskbar_floating(), g.px, g.py, g.pw, g.ph);
-        dbg_out_write(o, "  the buttons are the desktop shell's: diag start taskbar\r\n");
+        dbg_out_write(o, "  the buttons and the tray are the desktop shell's: diag start taskbar\r\n");
         return;
     }
     dbg_out_printf(o, "{\"y\":%d,\"h\":%d,\"buttons_kind\":\"%s\",\"align_center\":%s,"
@@ -472,15 +470,18 @@ void cmd_taskbar(struct dbg_out *o, int json) {
                       "\"btn_x\":%d,\"btn_w\":%d,\"btn_y\":%d,\"btn_h\":%d,\"bar\":%u,\"edge\":%u,\"ink\":%u,",
                    g.px, g.py, g.pw, g.ph, g.radius, g.btn_x, g.btn_w, g.btn_y, g.btn_h,
                    (unsigned)pal->bar_rgb, (unsigned)pal->edge_rgb, (unsigned)pal->text_rgb);
-    int dx, dy, dw, dh;
+    // THE SHOW-DESKTOP STRIP as the shell sent it, and whether the desktop is
+    // shown by it -- its hover is the shell's half.
+    int dx = 0, dy = 0, dw = 0, dh = 0;
     tray_showdesk_rect(&dx, &dy, &dw, &dh);
     dbg_out_printf(o, "\"show_desktop\":{\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,"
-                      "\"cx\":%d,\"cy\":%d,\"hover\":%s,\"active\":%s},",
-                   dx, dy, dw, dh, dx + dw / 2, dy + dh / 2, tray_showdesk_hovered() ? "true" : "false",
-                   wm_show_desktop_active() ? "true" : "false");
-    dbg_out_printf(o, "\"tray_x\":%d,\"tray_pressed\":%d,\"overflow_open\":%s,\"super_numbers\":%s,"
+                      "\"cx\":%d,\"cy\":%d,\"active\":%s},",
+                   dx, dy, dw, dh, dx + dw / 2, dy + dh / 2, wm_show_desktop_active() ? "true" : "false");
+    // `tray_x` is where the tray starts as the shell last sent it, which its
+    // half must name too.
+    dbg_out_printf(o, "\"tray_x\":%d,\"overflow_open\":%s,\"super_numbers\":%s,"
                       "\"shell\":%d,\"shown\":%s,\"serial\":%u,\"nth\":[",
-                   tray_left(), tray_pressed_item(), taskbar_overflow_menu_open() ? "true" : "false",
+                   tray_left(), taskbar_overflow_menu_open() ? "true" : "false",
                    taskbar_numbers() ? "true" : "false", wm_shell_host_pid(),
                    wm_shellbar_target() >= 0 && wm_taskbar_drawn() ? "true" : "false", wm_winview_serial());
     int k = 0;

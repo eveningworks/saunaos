@@ -7,8 +7,8 @@
 // The network card: the adapter's state in the header with its switch, the
 // traffic since the card opened, the details (address, gateway, DNS, lease,
 // adapter, MAC), and Copy address, Renew, Details... and the gear. Read
-// through net/unetview.h, as the compositor's tray icon is (toywm's
-// network_popup.c), so the two cannot disagree; the switch and Renew are
+// through net/unetview.h, and the tray's icon from this reading (tray.c),
+// so the two cannot disagree; the switch and Renew are
 // netd's (net/unetctl.h), answered "accepted" and seen in the next poll.
 
 extern int network_open;

@@ -131,7 +131,7 @@ int uui_keymap_key(const struct uui_keymap *k, int i, struct uui_keymap_key *out
 
 // THE ONE WALK: drawing and hit-testing both place a key here, so a
 // click cannot be told a different box from the one the cap was painted
-// at (the rule wm_tray.c's tray_item_rect() follows).
+// at (the rule deskshell's tray.c walk follows).
 int uui_keymap_key_rect(const struct uui_keymap *k, int i, int *x, int *y, int *w, int *h) {
     int row, col, n;
     const struct row *rows = rows_of(k, &n);

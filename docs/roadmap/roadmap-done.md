@@ -721,6 +721,7 @@ them by title.
 - [x] Start and its search in a process of their own, `deskshell` -- stage 1 of `docs/design/deskshell-design.md`, timed on the ASUS
 - [x] The tray's cards into `deskshell` -- stage 3a of `docs/design/deskshell-design.md`, timed on the ASUS
 - [x] The notification pop-ups into `deskshell`, on a passive surface -- stage 3b's second half, `deskshell-design.md`
+- [x] The tray's icons, the clock and the show-desktop strip into `deskshell` (stage 4, step 5)
 
 ### Accessibility
 

@@ -4,7 +4,7 @@
 // The brightness card: one slider for the panel backlight, and the panel's
 // scaling where it has any. A slider_card.h instance -- it talks to nothing
 // but the registered `system.brightness` and `system.scaling` settings. The
-// sun and its wheel are the compositor's (toywm's brightness_popup.c).
+// sun and its wheel are the tray's (tray.c), on this card's level.
 //
 // A DISPLAY WITH NO BACKLIGHT STILL HAS THE CARD. The setting is
 // registered on every machine and answers `unavailable` with a sentence

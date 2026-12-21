@@ -45,14 +45,11 @@
 #include "base/ustartstore.h"
 #include "wm_tooltip.h"
 #include "context_menu.h"
-#include "volume_popup.h"
-#include "brightness_popup.h"
 #include "crash_notice.h"
 #include "wm_setup_hold.h"
 #include "wm_flash.h"
 #include "close_batch.h"
 #include "network_popup.h"
-#include "remote_popup.h"
 #include "drives_popup.h"
 #include "battery_popup.h"
 #include "wm_lid.h"
@@ -62,7 +59,6 @@
 #include "wm_snap.h"
 #include "wm_snaplayout.h"
 #include "wm_notify.h"
-#include "wm_quick.h"
 #include "wm_overlay.h"
 #include "osk.h"
 #include "emoji_picker.h"
@@ -1416,19 +1412,14 @@ void wm_run(void) {
         // greeter draws one overlay over a wallpaper (wm_login.h).
         wm_login_show(WM_LOGIN_GREETER);
     } else {
-        tray_init();
-        layout_tray_init();   // the active layout's code, left of the keyboard icon
-        wm_notify_tray_init(); // notifications and Do Not Disturb: the clock's mark
-        osk_init();   // its tray item, beside the clock's
-        volume_tray_init();   // the tray's second item, after the clock takes slot 0
-        brightness_tray_init();
+        // THE TRAY IS THE DESKTOP SHELL'S (wm_tray.h): what is read here is
+        // what toywm still does with the facts behind it.
+        layout_init();         // the layouts, for Super+Space's switcher
+        wm_notify_init();      // notifications and Do Not Disturb
         crash_notice_init();   // after the app list: a notice names the app
         wm_setup_hold_begin();  // First-boot setup on its way: no desktop until it is up
-        network_tray_init();  // furthest right of the non-clock items
-        remote_tray_init();   // hidden unless somebody is connected
-        drives_tray_init();   // hidden unless a USB stick is plugged in
-        battery_tray_init();  // hidden unless a battery is in
-        wm_quick_init();      // LAST: it groups network, volume and brightness
+        drives_init();         // the sticks already in are not news
+        battery_init();        // the low notice, not news at sign-in
     }
 
     // Announced once per run of this loop. Reset here rather than
@@ -1507,12 +1498,6 @@ void wm_run(void) {
                 if (nw >= 0 && (uint32_t)nw < wait_ms) wait_ms = (uint32_t)nw;
                 int hw = taskbar_autohide_wait_ms();   // an auto-hiding strip's delay or slide
                 if (hw >= 0 && (uint32_t)hw < wait_ms) wait_ms = (uint32_t)hw;
-            }
-            // A moving tray icon (the network asking), and the open
-            // network card's busy bar.
-            {
-                int tw = tray_wait_ms();
-                if (tw >= 0 && (uint32_t)tw < wait_ms) wait_ms = (uint32_t)tw;
             }
             // A field's caret blinks: wake for its next flip.
             {
@@ -1628,11 +1613,8 @@ void wm_run(void) {
         // The tray's and the notices' state: none of it is set up in the
         // greeter (wm_run()'s start), and polling it there faults.
         if (!wm_greeter) {
-            volume_poll_config();   // the level and the device list, and the debounced write
-            brightness_poll_config();
             crash_notice_poll();
             wm_notify_poll();        // Do Not Disturb's settings, and its end
-            wm_quick_poll();         // desktop.tray.quick
             wm_setup_hold_poll();
         }
         layout_poll();           // the layout list, or the active one -- the login screen's too
@@ -1881,10 +1863,6 @@ void wm_run(void) {
         // rather than for these two.
         wm_overlay_press(mx, my, buttons);
 
-        // The tray's own press feedback, every tick for the same reason
-        // the overlays' is: the pill has to go out when the button is
-        // released or dragged off, and neither is a button-down edge.
-        tray_update_press(mx, my, buttons);
         // A cross-window drag resting on a button raises its window (wm_shellbar.h).
         wm_shellbar_dnd(mx, my, buttons);
         taskbar_resize_update(mx, my, buttons);   // a side strip's edge being dragged
@@ -1901,7 +1879,6 @@ void wm_run(void) {
         desktop_update_drag(mx, my, buttons); // desktop icon drag, if one's in progress -- see desktop.h
         if (mouse_moved) desktop_update_hover(mx, my, !(buttons & 0x1) && wm_point_on_desktop(mx, my));
 
-        tray_animate();
         taskbar_numbers_poll();
 
         static uint64_t last_second = (uint64_t)-1;
@@ -1909,10 +1886,8 @@ void wm_run(void) {
         uint64_t this_second = ticks / 100;
         if (this_second != last_second) {
             last_second = this_second;
-            tray_update_clock(); // also sets redraw_pending + damages the taskbar strip
+            wm_locale_sync();     // the zone and the region, when a setting moved
             g_clock_ticks++;
-            volume_tray_update(); // the speaker icon follows the level
-            remote_poll();        // who is on this machine, and what they did
             drives_poll();        // USB sticks: arrived, ejected, pulled
             if (!wm_greeter) battery_poll();   // the charge, and the low notice
             wm_lid_poll();        // the lid shut or opened: desktop.lid
@@ -1920,7 +1895,7 @@ void wm_run(void) {
             // A CADENCE, not a generation compare, and network_popup.c
             // says why: there is no netdev generation in the ABI, and
             // the read is a memcpy out of a kernel table with no I/O.
-            network_poll();
+            network_poll();       // the sign-in screen's network button
         }
 
         // Esc used to always exit the window manager here -- replaced by
@@ -1935,14 +1910,10 @@ void wm_run(void) {
                                                         // the injected key below
         int wheel_seen = wheel != 0;   // for the idle clock, before anything takes it
 
-        // THE TRAY TAKES THE WHEEL FIRST, and only over its own item or
-        // its open panel -- which is where KDE, GNOME and Windows all
-        // put volume-by-wheel. Anywhere else it falls through to the
-        // window under the pointer, so a scrollable app is unaffected.
+        // The tray's volume-by-wheel is the shell's, over its item on the
+        // strip (wm_wheel_target()).
         if (wm_overlay_modal_open()) wheel = 0;   // nothing under a modal scrolls
-        if (wheel != 0 && volume_handle_wheel(mx, my, wheel)) wheel = 0;
-        if (wheel != 0 && brightness_handle_wheel(mx, my, wheel)) wheel = 0;
-        // ...and then any open overlay that scrolls, over its own rect
+        // Any open overlay that scrolls, over its own rect
         // (wm_overlay.h). Before the windows, or a Start menu taller
         // than its pane would scroll whatever is behind it.
         if (wheel != 0 && wm_overlay_wheel(mx, my, wheel)) wheel = 0;
@@ -2142,7 +2113,7 @@ void wm_run(void) {
                     int qs = wm_cards_asked() == WIN_CARD_QUICK, cal = wm_cards_asked() == WIN_CARD_CALENDAR;
                     wm_overlay_close_others(0);
                     if (key >= '1' && key <= '9') taskbar_activate_nth(key - '1');
-                    else if (key == 'a' || key == 'A') { if (!qs && wm_quick_grouped()) wm_cards_open(WIN_CARD_QUICK, 0); }
+                    else if (key == 'a' || key == 'A') { if (!qs && tray_quick_grouped()) wm_cards_open(WIN_CARD_QUICK, 0); }
                     else if (key == 'n' || key == 'N') { if (!cal) wm_cards_open(WIN_CARD_CALENDAR, 0); }
                     else wm_show_desktop_toggle();
                     WM_REDRAW();
@@ -2325,7 +2296,7 @@ void wm_run(void) {
             announced_ready = 1;
             sys_notify_ready();
             wm_iowatch_start();
-            wm_icons_warm(wm_tray_icon_size(), uui_menubar_icon_px());
+            wm_icons_warm(0, uui_menubar_icon_px());   // the tray's icons are the shell's
         }
 
         wmwd_frame_end();

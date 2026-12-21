@@ -111,13 +111,13 @@
   - A PRESENT FLIPS ON A DISPLAY WITH THREE SCANOUTS, THE FLIP NEVER WAITS, AND THE COMPOSITOR REPAINTS BY BUFFER AGE
   - A TRAY ITEM'S VISIBILITY IS A SETTING, `desktop.tray_<item>` = `auto` | `always` | `never`, AND `auto` ASKS THE HARDWARE
   - THE TRAY HAS A NETWORK ITEM, IT READS `QUERY_NETDEV` AND netd's PHASES, AND ITS ACTIONS ARE netd's -- `userland/libs/net/unetview.h`
-  - A TRAY ICON MOVES ONLY WHILE SOMETHING IS UNDER WAY, AND STOPS BY ITSELF -- `tray_set_anim()` in `userland/apps/system/toywm/wm_tray.h`
-  - THE TRAY SAYS WHEN SOMEBODY IS ON THIS MACHINE OVER THE NETWORK, AND THE KERNEL DERIVES THAT -- `userland/apps/system/toywm/remote_popup.c`
-  - THE TRAY HAS A BRIGHTNESS CARD, HIDDEN BY DEFAULT WHERE THERE IS NO BACKLIGHT -- `userland/apps/system/toywm/brightness_popup.c`
-  - THE CLOCK IS ALWAYS THE RIGHTMOST TRAY ITEM, whatever slot it holds
+  - A TRAY ICON MOVES ONLY WHILE SOMETHING IS UNDER WAY, AND STOPS BY ITSELF -- the network's frames in `userland/apps/system/deskshell/tray.c`
+  - THE TRAY SAYS WHEN SOMEBODY IS ON THIS MACHINE OVER THE NETWORK, AND THE KERNEL DERIVES THAT -- `userland/apps/system/deskshell/remote_card.c`
+  - THE TRAY HAS A BRIGHTNESS CARD, HIDDEN BY DEFAULT WHERE THERE IS NO BACKLIGHT -- `userland/apps/system/deskshell/brightness_card.c`
+  - THE CLOCK IS ALWAYS THE RIGHTMOST TRAY ITEM, whatever its place in the table
   - `uui_menubar_key()` ALWAYS WRITES `*out_code`, AND -1 IS THE ONLY "NOTHING COMMITTED" VALUE
   - SHARE THE PART THAT DOES NOT DIFFER, NOT A LOOP WHOSE DIFFERENCES BECOME CALLBACKS
-  - A TRAY ITEM HAS NO HOVER STATE, AND LIGHTS UP ONLY WHILE IT IS HELD
+  - A TRAY ITEM LIGHTS ON HOVER AND DARKER WHILE IT IS HELD, AND NOTHING LATCHES
   - THE ROUNDED RECT IS `uui_fill_round_rect()`, ONE RASTERISER
   - ugfx's FILLS ARE ANTI-ALIASED, AND A MESH MUST NOT USE THEM
   - A MEDIA TRANSPORT IS `uui_transport`
@@ -1124,8 +1124,8 @@ this the obvious way), not from how much history it accumulated.
   loop/input/render split (`wm.c`/`wm_input.c`/`wm_render.c`, sharing
   state through `wm_internal.h`'s `extern`s) plus the pieces that grew
   their own files as they appeared: `desktop.c`, `start_menu.c`,
-  `context_menu.c`, `confirm_dialog.c`, `wm_tray.c`,
-  `cursor_theme.c`, `wm_client.c`. Split by concern for readability --
+  `context_menu.c`, `confirm_dialog.c`, `wm_tray.c` (what it keeps of
+  the shell's tray), `cursor_theme.c`, `wm_client.c`. Split by concern for readability --
   it's still one tightly-coupled event loop, not decoupled components.
 
 - **THERE IS ONE KIND OF WINDOW SERVER, AND `win_server_any()` IS HOW
@@ -2062,8 +2062,8 @@ real scanout hardware does. Do not write a pixel assertion for one.
   `uui_scale` with an icon cell left and a "NN%" caption right, the
   debounced write, the drag, the wheel over the card, and the card's
   open/close/damage -- is written once, and `volume_card.c` and
-  `brightness_card.c` sit on it (the icon's level and its wheel are
-  toywm's `tray_slider_popup.c`, the same debounce). They were the
+  `brightness_card.c` sit on it (the tray's icon reads the same level,
+  and its wheel steps it through the same debounce: deskshell's `tray.c`). They were the
   same file twice: the same 250 ms debounce, the same `update_press`
   drag, the same wheel scoping, the same geometry-is-the-one-answer
   rule, each fixed separately or not at all. Two things to know. **The
@@ -2075,7 +2075,7 @@ real scanout hardware does. Do not write a pixel assertion for one.
   paths that must not wait out the debounce (a release, a mute).
 - **THE TRAY HAS A VOLUME CARD, AND THE DESKTOP SHELL DRAWS IT --
   `userland/apps/system/deskshell/volume_card.c`.** A speaker icon left of the clock
-  (toywm's `volume_popup.c`) opens a card with a level slider, a mute
+  (the shell's `tray.c`) opens a card with a level slider, a mute
   toggle and the output devices; the WHEEL over the icon moves the level
   by 5 without opening anything. That is Windows 11's flyout, Plasma's
   audio applet and GNOME's quick settings, wheel included. The slider
@@ -2195,25 +2195,26 @@ real scanout hardware does. Do not write a pixel assertion for one.
   see. On `-vga std` and vmsvga the count is 1 and nothing changes.
 - **A TRAY ITEM'S VISIBILITY IS A SETTING, `desktop.tray_<item>` =
   `auto` | `always` | `never`, AND `auto` ASKS THE HARDWARE.**
-  `tray_want_shown(key, hardware_present)` in `userland/apps/system/toywm/wm_tray.c`
-  is the one place that policy is resolved, so a new tray item needs no
-  new code for it -- that is Windows 11's Taskbar > System tray icons
-  and Plasma's per-item panel control. Three things bite.
-  **HIDING KEEPS THE SLOT** (`tray_set_hidden()`, never
-  `tray_unregister()`): a slot index IS the item's left-to-right
-  position, so freeing it lets an item that comes back reorder its
-  neighbours. **RESOLVE IT ON THE SETTINGS GENERATION, NEVER PER
-  FRAME** -- `tray_want_shown()` is a `sys_setting()` GET whose kernel
-  getter reads `/etc/desktop.conf`, so a per-frame call is a whole-file
-  disk read at frame rate; hang it off the owner's existing generation
-  poll. And **A GUI TOOL THAT DRIVES A HARDWARE-GATED ITEM MUST PIN IT
+  `tray_want_shown(key, hardware_present)` resolves it -- the desktop
+  shell's in `userland/apps/system/deskshell/cards.c`, which its tray
+  (`tray.c`) and cards ask, and toywm's in `wm_tray.c` for the one thing
+  it still decides (a stick's card opening itself) -- so a new tray item
+  needs no new code for it; that is Windows 11's Taskbar > System tray
+  icons and Plasma's per-item panel control. Three things bite.
+  **HIDING KEEPS THE PLACE**: the items are one table in a fixed order
+  (`tray.c`), and a hidden one is skipped by the walk, so an item that
+  comes back lands where it was rather than reordering its neighbours.
+  **RESOLVE IT ON THE SETTINGS GENERATION, NEVER PER
+  FRAME** -- `tray_want_shown()` is a settings read that may be a
+  file's, so the shell's caches each key's answer per settings
+  generation and toywm asks it only on an arrival. And **A GUI TOOL THAT DRIVES A HARDWARE-GATED ITEM MUST PIN IT
   TO `always`** and put the setting back afterwards: every tool here
   runs under QEMU, where no adapter has a backlight, so on `auto` the
   sun is not in the tray at all -- and a setting left behind changes the
   taskbar geometry every later tool measures.
 - **THE TRAY HAS A NETWORK ITEM, IT READS `QUERY_NETDEV` AND netd's
   PHASES, AND ITS ACTIONS ARE netd's -- `userland/libs/net/unetview.h`.**
-  A state-shaped icon left of the speaker (toywm's `network_popup.c`)
+  A state-shaped icon left of the speaker (the desktop shell's `tray.c`)
   opens a card (the desktop shell's `network_card.c`): interface,
   address, netmask, gateway, link, traffic; its switch and Renew are
   asked of netd over its channel (`net/unetctl.h`), which answers
@@ -2232,29 +2233,29 @@ real scanout hardware does. Do not write a pixel assertion for one.
   NOT KNOWN TO BE DOWN AND AN ADDRESS netd IS NOT STILL ASKING
   ABOUT** -- a card keeps its address with the cable out ("Cable
   unplugged") and through a switch-on ("Connecting"). The icon moves
-  only for the first 30 s of asking (`tray_set_anim()`). **THE DEVICE IS POLLED ON A CADENCE, THE
+  only for the first 30 s of asking (`tray.c`'s frames). **THE DEVICE IS POLLED ON A CADENCE, THE
   VISIBILITY ON THE SETTINGS GENERATION**, and the two cannot share a
   clock: there is no netdev generation in the ABI (the read is a
-  memcpy with no I/O, so a 1 Hz read is affordable), while
-  `tray_want_shown()` reads `/etc/desktop.conf` and must not. And
+  memcpy with no I/O, so a 1 Hz read is affordable -- the shell's tray
+  reads it each second), while `tray_want_shown()` may read a file and
+  must not. And
   **STATE IS CARRIED BY SHAPE, NEVER COLOUR** -- a tray icon is blitted
   TINTED to the panel's ink, so a red "disconnected" does not exist;
   there is one icon file per state.
 - **A TRAY ICON MOVES ONLY WHILE SOMETHING IS UNDER WAY, AND STOPS BY
-  ITSELF -- `tray_set_anim()` in `userland/apps/system/toywm/wm_tray.h`.** An item is
-  given frames (icon names, like any icon), an interval and a STILL
-  frame for `desktop.animations = off`; only the item's own box is
-  redrawn, and only when its frame changes, so a moving icon costs a
-  few small repaints a second rather than the strip. The OWNER bounds
-  it: the network item moves for the first 30 s of asking and then
+  ITSELF -- the network's frames in `userland/apps/system/deskshell/tray.c`.** An item
+  is given frames (icon names, like any icon), an interval and a STILL
+  frame for `desktop.animations = off`; the strip is drawn again only
+  when its frame changes, and the shell's tick asks for a frame only
+  while one moves. The OWNER bounds it: the network item moves for the first 30 s of asking and then
   stills, because an icon animating for an hour says "busy" about a
   machine that has given up -- Windows' "Identifying" ends the same
   way. A new moving item names its bound in the same place it starts
   the animation.
 - **THE TRAY SAYS WHEN SOMEBODY IS ON THIS MACHINE OVER THE NETWORK, AND
-  THE KERNEL DERIVES THAT -- `userland/apps/system/toywm/remote_popup.c`.**
-  (Its card, the sessions with their buttons, is the desktop shell's
-  `remote_card.c`.)
+  THE KERNEL DERIVES THAT -- `userland/apps/system/deskshell/remote_card.c`.**
+  (It reads the sessions; the item is the shell's `tray.c`, lit in the
+  accent while one sees the desktop.)
   `desktop.tray.remote` = `auto` | `always` | `never`, where `auto` means
   "while a remote session is open": krfb's shape, and the reason the item
   exists at all is that the owner must never have to guess whether
@@ -2273,16 +2274,15 @@ real scanout hardware does. Do not write a pixel assertion for one.
   transfer moved -- and the kernel decides whether to keep the record,
   stamping the SESSION's peer rather than the caller's claim.
 - **THE TRAY HAS A BRIGHTNESS CARD, HIDDEN BY DEFAULT WHERE THERE IS
-  NO BACKLIGHT -- `userland/apps/system/toywm/brightness_popup.c`.** A sun icon left
-  of the speaker opens one slider (the desktop shell's
-  `brightness_card.c`); the wheel over the icon steps it by
-  5. It is the volume card's twin -- literally, since both are
+  NO BACKLIGHT -- `userland/apps/system/deskshell/brightness_card.c`.** A sun icon
+  left of the speaker (the shell's `tray.c`) opens one slider; the wheel
+  over the icon steps it by 5. It is the volume card's twin -- literally, since both are
   `slider_card.c` now: the same debounced write, the same
   `update_press` drag, the same one geometry function behind drawing,
   hit-testing and `gui brightness --json` -- and it talks to nothing
   but `system.brightness` over `SYS_SETTING`. Three things to know.
-  **It is REGISTERED whether or not the display has a backlight and
-  then hidden in its slot**, so `desktop.tray.brightness = always`
+  **It is in the tray's table whether or not the display has a
+  backlight, hidden in its place**, so `desktop.tray.brightness = always`
   brings it back on a machine that has none -- which is how
   `brightness_test.py` covers the flyout in QEMU at all. When it IS
   shown without a backlight the panel shows the registry's
@@ -2295,17 +2295,17 @@ real scanout hardware does. Do not write a pixel assertion for one.
   consumed over the icon even then**: the notch was aimed at this
   control, and letting it fall through to a window would scroll
   something the user was not looking at.
-- **THE CLOCK IS ALWAYS THE RIGHTMOST TRAY ITEM, whatever slot it
-  holds.** It takes slot 0 and the strip is walked from the highest slot
-  down, so before this the first item registered after it landed between
-  the clock and the screen edge -- the one position no desktop puts a
-  tray icon in. **A tray item may be an ICON now**
-  (`tray_register_icon()`), sized from `wm_tray_icon_size()` and drawn
-  from the same right-to-left walk; an icon with no file draws NOTHING
-  rather than the letter tile an app icon falls back to, which would
-  read as a control the panel invented. `tray_item_rect()` gives any
-  item's box from that same walk, so a click cannot be told a different
-  position from the one it was drawn at.
+- **THE CLOCK IS ALWAYS THE RIGHTMOST TRAY ITEM, whatever its place in
+  the table.** It is the first and the strip is walked from the last
+  down, so before this the item after it landed between the clock and
+  the screen edge -- the one position no desktop puts a tray icon in.
+  **An icon item is sized from the bar** (deskshell's `tray.c`,
+  `icon_size()`) and drawn from the same right-to-left walk; an icon
+  with no file draws NOTHING rather than the letter tile an app icon
+  falls back to, which would read as a control the panel invented. The
+  drawing, the hit test and the rects sent to toywm all ask that one
+  walk, so a click cannot be told a different position from the one it
+  was drawn at.
 - **`uui_menubar_key()` ALWAYS WRITES `*out_code`, AND -1 IS THE ONLY
   "NOTHING COMMITTED" VALUE** -- the same one `uui_menubar_release()`
   returns, so the mouse path and the keyboard path mean the same thing by
@@ -2328,21 +2328,21 @@ real scanout hardware does. Do not write a pixel assertion for one.
   same media-browser shape while differing in decode-versus-play. Total
   duplication is small enough that neither pays: 71 duplicated lines
   across 27 GUI files, 75 across 88 `/bin` programs.
-- **A TRAY ITEM HAS NO HOVER STATE, AND LIGHTS UP ONLY WHILE IT IS
-  HELD.** The item's box gets a rounded fill in `uui_state_bg(panel,
-  UUI_STATE_PRESSED)` for exactly as long as the left button is down on
-  it: nothing on hover, and nothing latched afterwards -- a popup the
-  press opened does NOT keep its item lit. That is the macOS menu-bar
-  rule, not Windows 11's or Plasma's, both of which also highlight on
-  hover; `docs/decisions.md` has why. Three mechanical things.
-  `tray_update_press()` runs every wm_run() tick, not on the button-down
-  edge, because the pill has to go out on a release or a drag off the
-  item and neither is an edge. It asks the SAME right-to-left walk that
-  draws the strip (`tray_walk()`), so a press cannot light an item a
-  click would miss. And a TEXT item's glyph cells are painted opaque, so
-  the pressed clock's `ugfx_draw_string_clipped()` must be given the
-  PILL's colour as its background, or it punches the strip's colour back
-  through its own fill.
+- **A TRAY ITEM LIGHTS ON HOVER AND DARKER WHILE IT IS HELD, AND NOTHING
+  LATCHES.** The item's box gets a rounded fill, the strip's hover
+  colour under the pointer and `uui_state_bg(panel, UUI_STATE_PRESSED)`
+  for exactly as long as the left button is down on it -- Windows 11's
+  and Plasma's rule, and the strip's own buttons'; a card the press
+  opened does NOT keep its item lit. (It was press-only, the macOS
+  menu-bar rule, until the taskbar redesign.) Three mechanical things.
+  The shell's `tray_motion()` follows every motion with the button held
+  as well as up, because the pill has to go out on a release or a drag
+  off the item and neither is a press. It asks the SAME right-to-left
+  walk that draws the strip (`walk()` in deskshell's `tray.c`), so a
+  press cannot light an item a click would miss. And a TEXT item's glyph
+  cells are painted opaque, so the pressed clock's
+  `ugfx_draw_string_clipped()` must be given the PILL's colour as its
+  background, or it punches the strip's colour back through its own fill.
 - **THE ROUNDED RECT IS `uui_fill_round_rect()`, ONE RASTERISER**
   (`userland/libs/ui/uui_primitives.h`), and **its arcs BLEND against what is
   already on the surface** -- so the caller must have painted under the
@@ -2407,12 +2407,12 @@ real scanout hardware does. Do not write a pixel assertion for one.
   that closed the popup (Windows and Plasma both), while a click on the
   desktop or a window is swallowed like any menu's. The clock itself is
   the third case, swallowed, which is what makes the second click a
-  toggle rather than a reopen. **Its rect comes from
-  `tray_clock_rect()`** (`wm_tray.h`), the same right-to-left walk that
-  DRAWS the tray, because an app-registered tray item moves the clock
+  toggle rather than a reopen. **It is hit by the walk that DRAWS the
+  tray** (deskshell's `tray.c`), because another item moves the clock
   and a hit-test phrased as "the right end of the strip" would then open
-  the popup from the wrong control (toywm's `wm_cards.c` asks it; the
-  card is the desktop shell's, `docs/design/deskshell-design.md`). And
+  the popup from the wrong control; the shell asks toywm's `wm_cards.c`
+  to toggle the card (`WIN_SHELL_WIN_TRAY`,
+  `docs/design/deskshell-design.md`). And
   **`calendar_geometry()` is the one answer** the drawing, the
   hit-testing and the card's report (`gui calendar --json`) all ask -- the rule `gui taskbar` was rewritten for after reporting
   centres eight pixels off the real ones. A CLOSED popup reports TODAY's
@@ -2424,16 +2424,18 @@ real scanout hardware does. Do not write a pixel assertion for one.
   fold the region and its `locale.week.start`/`locale.week.numbers`
   overrides together (`userland/libs/libc/locale.c`); it never reads a
   setting itself. The WM is not a uapp, so **`wm_locale_sync()`
-  (`wm_tray.c`) is what re-runs `tzset()` and `setlocale()`** when the
-  settings generation moves -- the tray clock calls it each second. A
+  (`wm_conf.c`) is what re-runs `tzset()` and `setlocale()`** when the
+  settings generation moves -- its once-a-second poll calls it; the
+  desktop shell, whose tray draws the clock, is a uapp and follows them
+  itself. A
   week number belongs to the row's MONDAY (its second column on a Sunday
   week), ISO 8601's rule. **A tool that changes either setting must set
   it back.**
 
 - **THE POPUP'S CLOCK CARD TICKS WITH THE TRAY CLOCK, AND ITS LINK OPENS
-  SETTINGS BY A SETTING'S NAME.** The card shows seconds, so
-  `tray_update_clock()` damages the open popup each second -- which is
-  also why `calendar_test.py` compares the panel BELOW the card. "Date &
+  SETTINGS BY A SETTING'S NAME.** The card shows seconds, so its
+  `calendar_clock_tick()` draws the open card again each second -- which
+  is also why `calendar_test.py` compares the panel BELOW the card. "Date &
   time settings..." spawns `settings system.timezone`: System Settings
   opens on whichever page carries that setting, so a renamed page keeps
   the link.

@@ -1,40 +1,21 @@
-// See network_popup.h. The tray's network icon over net/unetview.h; the
-// card is the desktop shell's.
+// See network_popup.h. The network's state over net/unetview.h, for the
+// sign-in screen and `gui network`; the icon and the card are the shell's.
 #include "wm_internal.h"
 #include "network_popup.h"
 #include "wm_tray.h"
-#include "wm_conf.h"   // wm_setting_generation()
 #include "wm_login.h"  // wm_login_damage()
 #include "ui/utheme.h"
 #include "kapi.h"
 
-static int g_tray_id = -1;
-static const char *g_icon = "tray-network-off";
 static struct unetview g_view;
 static struct unetview_watch g_watch;
-static uint32_t g_seen_generation;
 // THE CARD SHOWN STAYS SHOWN WHEN IT IS SWITCHED OFF, here as in the shell's
 // card: pinned while it is up, so the read keeps it once it goes down
 // (unetview_read() lets go of a pin that is up again, or gone).
 static char g_pin[NET_ABI_NAME_MAX];
 
-// CONNECTING: the limited glyph's links drawing in, then held -- the change
-// it is waiting for, drawn as it happens. Frame 0 and the last three ARE the
-// limited and connected icons; gen_icons.py draws the four between and the
-// dotted still.
-static const char *const CONNECTING_FRAMES[] = {
-    "tray-network-limited", "tray-network-connecting-1", "tray-network-connecting-2",
-    "tray-network-connecting-3", "tray-network-connecting-4",
-    "tray-network", "tray-network", "tray-network",
-};
-static const struct tray_anim CONNECTING = {
-    CONNECTING_FRAMES, sizeof CONNECTING_FRAMES / sizeof CONNECTING_FRAMES[0], 150,
-    "tray-network-connecting",
-};
-
-// TWO CLOCKS: the device on a once-a-second cadence (a memcpy out of a live
-// kernel table), visibility on the SETTINGS GENERATION, because
-// tray_want_shown() reads /etc/desktop.conf.
+// A CADENCE, once a second: there is no netdev generation in the ABI, and the
+// read is a memcpy out of a live kernel table.
 void network_poll(void) {
     struct unetview now;
     if (g_view.have_device && !g_view.admin_down) k_strlcpy(g_pin, g_view.name, sizeof g_pin);
@@ -47,28 +28,14 @@ void network_poll(void) {
                   now.negotiating != g_view.negotiating || k_strcmp(now.ip, g_view.ip) != 0 ||
                   k_strcmp(now.name, g_view.name) != 0;
     g_view = now;
-    uint32_t gen = wm_setting_generation();
-    if (gen != g_seen_generation || changed) {
-        g_seen_generation = gen;
-        tray_set_hidden(g_tray_id, !tray_want_shown("network", g_view.have_device));
-    }
-    if (changed) {
-        g_icon = unetview_icon(&g_view);
-        tray_set_icon(g_tray_id, g_icon);
-        if (g_view.connecting) tray_set_anim(g_tray_id, &CONNECTING);
-        wm_login_damage();   // its network button and card say the same
-    }
+    if (changed) wm_login_damage();   // its network button and card say the same
 }
 
 void network_view(struct unetview *v) { *v = g_view; }
-int network_tray_hidden(void) { return tray_is_hidden(g_tray_id); }
-int network_tray_id(void) { return g_tray_id; }
 
-void network_tray_init(void) {
-    unetview_read(&g_watch, &g_view, 0, 0, 0);
-    g_icon = unetview_icon(&g_view);
-    g_tray_id = tray_register_icon(g_icon);
-    tray_set_hidden(g_tray_id, !tray_want_shown("network", g_view.have_device));
+int network_tray_hidden(void) {
+    int x, y, w, h;
+    return !tray_key_rect(WIN_CARD_NETWORK, &x, &y, &w, &h);
 }
 
 void network_headline(char *title, unsigned tcap, char *sub, unsigned scap, uint32_t *badge) {
@@ -79,7 +46,6 @@ void network_headline(char *title, unsigned tcap, char *sub, unsigned scap, uint
                                     : ugfx_blend(utheme_current()->text_muted, UTHEME_WHITE, 80);
 }
 
-const char *network_icon(void) {
-    if (!g_view.connecting) return unetview_icon(&g_view);
-    return g_tray_id >= 0 ? tray_icon_now(g_tray_id) : CONNECTING.still;
-}
+// The sign-in screen's: still while connecting -- the screen is not redrawn
+// for the tray's frames, which are the shell's.
+const char *network_icon(void) { return g_view.connecting ? "tray-network-connecting" : unetview_icon(&g_view); }

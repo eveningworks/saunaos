@@ -10,15 +10,8 @@
 #include "wm_shadow.h"   // wm_damage_window_rect()
 #include "wm_taskbar.h"  // taskbar_band_hit()
 #include "wm_tray.h"
-#include "wm_quick.h"
+#include "wm_shellbar.h"
 #include "wm_notify.h"   // the clock's card: its rows seen as it opens
-#include "network_popup.h"
-#include "volume_popup.h"
-#include "brightness_popup.h"
-#include "battery_popup.h"
-#include "layout_popup.h"
-#include "remote_popup.h"
-#include "drives_popup.h"
 #include "osk.h"
 #include "ui/uui_primitives.h"
 #include "rt/sys.h"
@@ -164,44 +157,36 @@ int wm_cards_over(int mx, int my) {
     return wm_cards_rect(&x, &y, &w, &h) && uui_hit(x, y, w, h, mx, my);
 }
 
-// The card whose tray icon is at (mx, my), 0 for none. The group first: with
-// Quick Settings on, its members are drawn inside its button.
-static int tray_card_at(int mx, int my) {
-    static const struct { int card; int (*id)(void); } ITEMS[] = {
-        { WIN_CARD_QUICK, wm_quick_tray_id }, { WIN_CARD_NETWORK, network_tray_id },
-        { WIN_CARD_VOLUME, volume_tray_id }, { WIN_CARD_BRIGHTNESS, brightness_tray_id },
-        { WIN_CARD_BATTERY, battery_tray_id }, { WIN_CARD_LAYOUT, layout_tray_id },
-        { WIN_CARD_REMOTE, remote_tray_id }, { WIN_CARD_DRIVES, drives_tray_id },
-    };
-    for (unsigned k = 0; k < sizeof ITEMS / sizeof ITEMS[0]; k++) {
-        int id = ITEMS[k].id(), x, y, w, h;
-        if (id < 0 || tray_is_hidden(id) || !tray_item_rect(id, &x, &y, &w, &h)) continue;
-        if (uui_hit(x, y, w, h, mx, my)) return ITEMS[k].card;
-    }
-    // THE CLOCK, by the tray's own rect: an app's tray item moves it left.
-    int x, y, w, h;
-    if (tray_clock_rect(&x, &y, &w, &h) && uui_hit(x, y, w, h, mx, my)) return WIN_CARD_CALENDAR;
-    return 0;
+// A PRESS ON A CARD'S ITEM IS THE STRIP'S, whatever is up: the shell hits it
+// and asks (wm_cards_tray()). Handed to the strip's surface here, before a
+// popup's grab or this card's press-outside could take it -- closed here, the
+// shell's ask would open it again; a client's menu up would swallow it.
+static int to_strip(int mx, int my) {
+    if (!tray_card_at(mx, my) || !wm_shellbar_at(mx, my) || wm_shellbar_target() < 0) return 0;
+    int owner = wm_client_popup_owner();
+    if (owner && owner != wm_shell_host_pid()) wm_client_popups_dismiss(owner);
+    wm_shellbar_press(mx, my, 0x1);
+    return 1;
 }
 
 int wm_cards_click(int mx, int my) {
     if (wm_login_open || wm_greeter) return 0;
-    int on = tray_card_at(mx, my);
-    if (g_state == DOWN) {
-        if (!on) return 0;
-        wm_cards_open(on, 0);
-        return 1;
-    }
-    if (wm_cards_over(mx, my)) return 0;   // the window's own
-    // A SECOND CLICK ON ITS ICON CLOSES IT, the icon of the page it turned to
-    // as well as the one that opened it; another card's icon opens that one.
-    if (on && (on == g_asked || on == g_shows)) { wm_cards_close(); return 1; }
-    if (on) { wm_cards_open(on, 0); return 1; }
+    if (g_state != DOWN && wm_cards_over(mx, my)) return 0;   // the window's own
+    if (to_strip(mx, my)) return 1;
+    if (g_state == DOWN) return 0;
     // A card that OPENED ITSELF never takes the click that closes it; a click
     // on the TASKBAR is still the taskbar's.
     int itself = (g_flags & WIN_CARD_F_ITSELF) != 0;
     wm_cards_close();
     return !itself && !taskbar_band_hit(mx, my);
+}
+
+// A SECOND PRESS ON ITS ITEM CLOSES IT, the item of the page it turned to as
+// well as the one that opened it; another card's item opens that one.
+void wm_cards_tray(int card) {
+    if (wm_login_open || wm_greeter) return;
+    if (g_state != DOWN && (card == g_asked || card == g_shows)) wm_cards_close();
+    else wm_cards_open(card, 0);
 }
 
 void wm_cards_adopt(int idx) {

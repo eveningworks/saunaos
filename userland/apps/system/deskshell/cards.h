@@ -11,6 +11,9 @@ int  cards_next_ms(void);                  // -1 when nothing is waited for
 void cards_tick(void);
 // `diag start cards NAME`, in screen coordinates; -1 for no such card.
 int  cards_report(const char *name, char *out, int cap);
+// The card on top and the one the opening was for (WIN_CARD_*), 0 with none up.
+int  cards_shows(void);
+int  cards_asked(void);
 // A w x h card's origin: (0, 0) in the window, or where the compositor docks
 // it while a report is answered.
 void cards_report_origin(int w, int h, int *x, int *y);

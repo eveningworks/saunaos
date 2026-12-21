@@ -7,8 +7,8 @@
 //
 // **A CARD'S GEOMETRY IS ITS WINDOW'S**: wm_flyout_dock() answers (0, 0), so
 // every rect a card works out is in the window, and the compositor docks the
-// window at the tray's end of the strip. Its tray icon is the compositor's:
-// a card has no tray rect here, and a card is opened by being told to.
+// window at the tray's end of the strip. A card needs no rect of its item
+// (the tray's, tray.c): it is opened by being told to.
 #include <stdint.h>
 #include "ui/ugfx.h"
 #include "ui/uui.h"
@@ -62,14 +62,14 @@ extern int osk_open;                  // as WIN_EV_SHELL_NEWS last said
 void cards_notice(const char *title, const char *sub, const char *icon);
 
 int  cards_screen_w(void);
-// What the compositor's tray_want_shown() answers: `desktop.tray.KEY`'s
-// always or never, else whether the hardware is there.
+// `desktop.tray.KEY`'s always or never, else whether the hardware is there:
+// whether the tray shows an item (cards.c, once per settings generation).
 int  tray_want_shown(const char *key, int hardware_present);
 int  cards_itself(void);              // the card opened itself (WIN_CARD_F_ITSELF)
 // The card is done with: a pick made, Esc. The compositor ends it.
 void shell_cards_done(void);
 
-// No tray here: a card was opened by the compositor, on its icon.
+// No item's rect here: a card was opened by the compositor, on the tray's ask.
 static inline int taskbar_band_hit(int x, int y) { (void)x; (void)y; return 0; }
 static inline int tray_item_rect(int id, int *x, int *y, int *w, int *h) {
     (void)id; *x = *y = *w = *h = 0; return 0;

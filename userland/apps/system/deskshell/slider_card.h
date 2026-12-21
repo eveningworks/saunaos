@@ -79,8 +79,8 @@ struct tray_slider_geom {
     int below_y;                        // where the owner's rows start
 };
 
-// Reads the setting once. (`icon` is unused here: the tray item is the
-// compositor's, toywm's tray_slider_popup.h.)
+// Reads the setting once. (`icon` is unused here: the tray's item is
+// tray.c's, which reads this level.)
 void tray_slider_init(struct tray_slider_popup *p, const char *icon);
 
 // Computes the panel: at least `want_w` wide (the owner's widest

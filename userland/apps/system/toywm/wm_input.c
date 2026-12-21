@@ -13,14 +13,10 @@
 #include "base/ustartstore.h"
 #include "context_menu.h"
 #include "taskbar_jumplist.h"
-#include "volume_popup.h"
-#include "brightness_popup.h"
 #include "wm_overlay.h"
 #include "emoji_picker.h"
 #include "wm_taskbar.h"
-#include "wm_tray.h"
 #include "wm_cards.h"
-#include "wm_showdesk.h"
 #include "confirm_dialog.h"
 #include "desktop.h"
 #include "ui/uui.h"
@@ -375,25 +371,11 @@ void wm_handle_left_click(int mx, int my) {
 
     // A side strip's inner edge is its resize handle, before its buttons.
     if (taskbar_resize_begin(mx, my)) return;
-    // THE STRIP IS THE SHELL'S (wm_shellbar.h): a press on its buttons' part
-    // is its surface's, and nothing is raised or focused by it.
+    // THE STRIP IS THE SHELL'S (wm_shellbar.h), its tray too: a press on it is
+    // its surface's, and nothing is raised or focused by it -- with no shell,
+    // the ground takes it.
     if (wm_shellbar_at(mx, my)) {
         wm_shellbar_press(mx, my, 0x1);
-        return;
-    }
-    // THE TRAY'S END IS OURS: the show-desktop strip, and the clock, which
-    // opens its card by the tray's own rect (wm_tray.h) -- an app's tray item
-    // moves the clock left. The cards' row opens it first (wm_cards_click());
-    // this is for a press it did not take. The tray's items act on release
-    // (tray_update_press()).
-    if (taskbar_band_hit(mx, my) && !wm_top_covers_screen()) {
-        if (tray_showdesk_at(mx, my)) {
-            wm_show_desktop_toggle();
-            return;
-        }
-        int cx, cy, cw, ch;
-        if (tray_clock_rect(&cx, &cy, &cw, &ch) && uui_hit(cx, cy, cw, ch, mx, my))
-            wm_cards_open(WIN_CARD_CALENDAR, 0);
         return;
     }
 
@@ -942,9 +924,8 @@ static void ctx_toggle_pin(void *ctx) {
 // partial release when another button is still held there.
 void wm_handle_thumb_button(int mx, int my, unsigned btn) {
     // The strip is drawn over any window reaching under it, so it takes
-    // the press first, as wm_handle_left_click() lets it: its buttons' part
-    // is the shell's (a middle press opens a new window there), and the
-    // tray's end hears nothing.
+    // the press first, as wm_handle_left_click() lets it: it is the shell's
+    // (a middle press opens a new window there; the tray hears nothing).
     if (wm_shellbar_at(mx, my)) {
         wm_shellbar_press(mx, my, btn);
         return;
@@ -1060,7 +1041,6 @@ void wm_handle_right_click(int mx, int my) {
         wm_shellbar_press(mx, my, 0x2);
         return;
     }
-    // The tray takes no right click: its items act on a left one.
     if (taskbar_band_hit(mx, my) && !wm_top_covers_screen()) return;
 
     const int *zorder = wm_stacking(0);
@@ -1747,6 +1727,10 @@ void wm_update_content_hover(int mx, int my, uint8_t buttons) {
 // controls light up and the client's pointer position is already there.
 int wm_wheel_target(int mx, int my) {
     if (wm_ref_get(content_pressed)) return wm_ref_idx(content_pressed);
+    // A CARD UP IS THE SHELL'S GRAB, and its strip is the shell's too: a notch
+    // over the speaker steps the volume with its card open, as it did when
+    // the compositor drew the tray.
+    if (wm_cards_up() && wm_shellbar_at(mx, my)) return wm_shellbar_target();
     if (wm_ptrlock_in_force() || wm_client_popup_owner()) {
         int kt = wm_key_target(wm_focus_index());
         return kt >= 0 && wm_client_is_client_window(windows[kt]) ? kt : -1;

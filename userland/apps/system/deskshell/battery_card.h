@@ -3,8 +3,9 @@
 
 // The battery card: the charge and what it is doing in the header, a charge
 // bar (the icon's own amber or red when low), the details, and Power
-// settings. Read from base/upower.h, as the compositor's tray item is; the
-// low notice and the icon are the compositor's (toywm's battery_popup.c).
+// settings. Read from base/upower.h; the tray's icon is drawn from the same
+// reading (tray.c), and the low notice is the compositor's (toywm's
+// battery_popup.c).
 
 struct battery_geom {
     int x, y, w, h;                    // the card
@@ -20,10 +21,12 @@ struct battery_geom {
 extern int battery_open;
 
 void battery_card_init(void);
-void battery_poll(void);              // while a card is up
+void battery_poll(void);              // once a second (tray.c): a closed card on a change
 int  battery_present(void);           // a battery is in: Quick Settings' header shows it
 void battery_summary(char *out, unsigned cap);
-const char *battery_icon(void);       // the icon now, for the header
+const char *battery_icon(void);       // the icon now, for the header and the tray
+struct upower;
+const struct upower *battery_power(void);   // the reading, for the tray's icon
 
 void battery_geometry(struct battery_geom *g);
 void battery_draw(int mx, int my);

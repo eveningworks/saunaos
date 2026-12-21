@@ -23,8 +23,10 @@ EACH PICTURE IS THE BAND'S RECT and a margin round it, from a frame taken
 once the scene's settings read back, no button glides and the layout holds
 still, the pointer parked over the desktop. The margin is compared only for
 the floating scene, whose shadow is in it -- elsewhere it holds whatever
-window opened beside the strip -- and the tray's end is left out, its clock
-being the time each was taken.
+window opened beside the strip. The tray is compared too (the desktop
+shell's step 5 moved it), but for the clock's box, which is the time each was
+taken; where the tray starts and the clock's box are part of the layout.
+`--no-tray` leaves the whole tray's end out, as the buttons' move did.
 `--compare` writes a
 diff picture per scene (differing pixels white) beside the report, and
 fails a scene whose layout -- Start's rect, each button's x, w, label and
@@ -205,9 +207,11 @@ def capture(args):
             box = (box[0], box[1], min(box[2], img.width), min(box[3], img.height))
             img.crop(box).save(os.path.join(args.out, f"{name}.png"))
             os.remove(path)
+            clock = dbg.json("gui calendar --json").get("clock") or {}
             with open(os.path.join(args.out, f"{name}.json"), "w") as f:
                 json.dump({"box": box, "band": [b["x"], b["y"], b["w"], b["h"]],
                            "layout": layout_of(tb), "tray_x": tb.get("tray_x", 0),
+                           "clock": [clock.get(k, 0) for k in ("x", "y", "w", "h")],
                            "vertical": bool(tb.get("vertical"))}, f, indent=1)
             print(f"strip_pictures: {name}: {box}, {len(tb.get('buttons', []))} buttons", flush=True)
             for p in extra_pids:
@@ -256,14 +260,26 @@ def compare(args):
         if args.positive_control:
             b = ImageChops.offset(a, 1, 0)
         ja = json.load(open(os.path.join(a_dir, f"{name}.json")))
-        la, lb = ja["layout"], json.load(open(os.path.join(b_dir, f"{name}.json")))["layout"]
-        # THE TRAY'S END IS LEFT OUT: its clock is the time the picture was
-        # taken, which no two runs share.
+        jb = json.load(open(os.path.join(b_dir, f"{name}.json")))
+        la, lb = dict(ja["layout"]), dict(jb["layout"])
+        if not args.no_tray:
+            # Where the tray starts, and the clock's box: the tray's layout.
+            for k in ("tray_x", "clock"):
+                la[k], lb[k] = ja.get(k), jb.get(k)
         tray = ja.get("tray_x", 0) - (ja["box"][1] if ja.get("vertical") else ja["box"][0])
-        if tray > 0:
+        if args.no_tray and tray > 0:
             cut = (0, tray, a.width, a.height) if ja.get("vertical") else (tray, 0, a.width, a.height)
             b = b.copy()
             b.paste(a.crop(cut), cut[:2])
+        elif not args.positive_control:
+            # THE CLOCK'S BOX IS LEFT OUT: it is the time the picture was
+            # taken, which no two runs share.
+            b = b.copy()
+            for c in (ja.get("clock"), jb.get("clock")):
+                if c and c[2] > 0:
+                    cut = (c[0] - ja["box"][0], c[1] - ja["box"][1], c[0] - ja["box"][0] + c[2],
+                           c[1] - ja["box"][1] + c[3])
+                    b.paste(a.crop(cut), cut[:2])
         if a.size != b.size:
             print(f"  FAIL  {name}: sizes {a.size} vs {b.size}")
             bad += 1
@@ -298,6 +314,7 @@ def main():
     ap.add_argument("--out", help="take the pictures into this directory")
     ap.add_argument("--compare", nargs=2, metavar=("BEFORE", "AFTER"), help="compare two directories of pictures")
     ap.add_argument("--tol", type=int, default=8, help="steps of 255 a pixel may differ by (default 8)")
+    ap.add_argument("--no-tray", action="store_true", help="leave the tray's end out of the compare")
     ap.add_argument("--max-px", type=int, default=200, help="pixels past --tol a scene may have (default 200)")
     ap.add_argument("--positive-control", action="store_true",
                     help="--compare each BEFORE picture with itself moved a pixel: every scene must fail")

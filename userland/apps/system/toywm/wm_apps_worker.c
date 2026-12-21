@@ -107,14 +107,14 @@ void wm_icons_poll(void) {
     uworker_submit(&g_icons.job);
 }
 
-// ---- the tray's and the menus' pictures, decoded before they are first shown
+// ---- the menus' pictures, decoded before they are first shown
 //
-// A tray item changes picture with its state (connecting, a battery level),
-// and a picture first shown as its placeholder flickers -- as does a
-// menu's row the first time the menu opens after boot, and a menu row
-// may carry any icon: a verb's (tb-*), an app's, a window's, a file
-// type's. So the tray-* set is decoded on the worker at start at the
-// tray's size, and EVERY other icon at a menu row's, installed whole.
+// A picture first shown as its placeholder flickers -- a menu's row the
+// first time the menu opens after boot, and a menu row may carry any icon:
+// a verb's (tb-*), an app's, a window's, a file type's. So EVERY icon is
+// decoded on the worker at start at a menu row's size, installed whole. The
+// tray-* set has a size of its own (`tray`), 0 now that the tray is the
+// desktop shell's to draw: skipped.
 static struct { struct uworker_job job; struct icon_batch b; int tray, menu; uint32_t ms; } g_tray;
 static int g_warmed;
 int wm_icons_warmed(void) { return g_warmed; }
@@ -152,7 +152,7 @@ void wm_icons_config_poll(void) {
     static uint64_t seen;
     uint64_t gen = wm_watch_config_gen();
     if (!g_warmed || gen == seen) return;
-    int tray = wm_tray_icon_size(), menu = uui_menubar_icon_px();
+    int tray = 0, menu = uui_menubar_icon_px();   // the tray's are the shell's
     if ((tray == g_tray.tray && menu == g_tray.menu) || wm_icons_warm(tray, menu)) seen = gen;
 }
 

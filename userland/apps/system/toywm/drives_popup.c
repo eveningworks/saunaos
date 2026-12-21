@@ -1,6 +1,6 @@
-// See drives_popup.h. The tray's USB drives item: what arrived, was ejected
-// or pulled, told in a notice, and the card opened on an arrival; the card
-// itself is the desktop shell's.
+// See drives_popup.h. The USB drives: what arrived, was ejected or pulled,
+// told in a notice, and the card opened on an arrival; the item and the card
+// are the desktop shell's.
 #include <stdlib.h>
 #include "wm_internal.h"
 #include "drives_popup.h"
@@ -12,13 +12,8 @@
 #include "kapi.h"
 #include "rt/sys.h"
 #include "query_abi.h"
-#include "wm_conf.h"   // wm_setting_generation()
 #include "base/udrive.h"
 #include "base/uworker.h"   // the list, read off the frame
-
-static int g_tray_id = -1;
-static uint32_t g_seen_generation;
-static int g_last_present = -1;
 
 // What the last poll read: the volumes, allocated to fit and replaced whole.
 static struct udrive *g_v;
@@ -188,29 +183,19 @@ void drives_poll(void) {
     g_arrived = 0;
     ask_list(seq != g_event_seq);
 
-    int present = g_n > 0;
-    uint32_t gen = wm_setting_generation();
-    if (gen != g_seen_generation || present != g_last_present) {
-        g_seen_generation = gen;
-        g_last_present = present;
-        tray_set_hidden(g_tray_id, !tray_want_shown("usb", present));
-    }
-    // The card goes with its icon: the last stick ejected leaves nothing for
-    // it to hang from.
-    if (wm_cards_shows() == WIN_CARD_DRIVES && tray_is_hidden(g_tray_id)) wm_cards_close();
-
     // OPENS ITSELF on an arrival, unless a menu or dialog is up -- the person
-    // is in the middle of something, and the icon is there. The shell closes
-    // it again when it is left alone.
-    if (arrived && !tray_is_hidden(g_tray_id) && !wm_overlay_any_open() && !wm_overlay_modal_open()) {
+    // is in the middle of something, and the item is there. Asked of the
+    // setting here, not of the shell's rects: the item it draws for this
+    // stick may be a second behind. The shell closes the card again when it
+    // is left alone, and when the last stick goes with its item.
+    if (arrived && tray_want_shown("usb", g_n > 0) && !wm_overlay_any_open() && !wm_overlay_modal_open()) {
         wm_cards_open(WIN_CARD_DRIVES, WIN_CARD_F_ITSELF);
         g_self_opens++;
         ulogf("wm: drives: opened itself\n");
     }
 }
 
-void drives_tray_init(void) {
-    g_tray_id = tray_register_icon("tray-usb");
+void drives_init(void) {
     // The events, the volumes and the disks already here at startup are not
     // news -- nor a volume of one mounted after it (g_plugged).
     struct query_devevent e;
@@ -219,10 +204,10 @@ void drives_tray_init(void) {
     struct udrive *v;   // at start, before the first frame: read here
     int n = udrive_list(&v);
     apply_list(v, n);
-    g_last_present = g_n > 0;
-    tray_set_hidden(g_tray_id, !tray_want_shown("usb", g_last_present));
 }
 
-int drives_tray_hidden(void) { return tray_is_hidden(g_tray_id); }
-int drives_tray_id(void) { return g_tray_id; }
+int drives_tray_hidden(void) {
+    int x, y, w, h;
+    return !tray_key_rect(WIN_CARD_DRIVES, &x, &y, &w, &h);
+}
 unsigned drives_self_opens(void) { return g_self_opens; }

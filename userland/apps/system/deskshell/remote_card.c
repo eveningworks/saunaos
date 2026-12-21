@@ -1,5 +1,5 @@
 // See remote_card.h: who is on this machine and what they did, as a card
-// and Quick Settings' page. The tray's item is the compositor's.
+// and Quick Settings' page. The tray's item is tray.c's, from what this reads.
 #include "card_wm.h"
 #include "remote_card.h"
 #include "flyout.h"
@@ -182,7 +182,7 @@ void remote_geometry(struct remote_geom *g) {
     int h = m.hero_h + 1 + pad / 2 + lh + (g_nlive ? pad / 2 : 0) +
             (log_rows ? log_rows : 1) * row_h + pad / 2 + row_h + pad;
 
-    int tx = 0, ty = 0, tw = 0, th = 0;   // the tray item is the compositor's
+    int tx = 0, ty = 0, tw = 0, th = 0;   // a card needs no rect of its tray item (card_wm.h)
     int x, y;
     wm_flyout_dock(w, h, &x, &y);
 

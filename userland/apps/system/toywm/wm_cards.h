@@ -6,8 +6,8 @@
 // THE TRAY'S CARDS ARE THE DESKTOP SHELL'S (docs/design/deskshell-design.md,
 // stage 3): Quick Settings and the network, volume, brightness, battery,
 // keyboard layout, remote desktop and drives cards are drawn by
-// /bin/wm/system/deskshell in its second surface. The tray's icons stay here,
-// and so does when a card opens, where it goes and when it ends.
+// /bin/wm/system/deskshell in its second surface, and so are the tray's
+// icons (step 5). When a card opens, where it goes and when it ends stay here.
 //
 // **THE SURFACE IS A POPUP WITH NO PARENT, hidden between openings** (wm.h's
 // `shell` == WM_SHELL_CARDS), as Start's is, with the menus' glass
@@ -29,9 +29,13 @@ void wm_cards_close(void);
 // Super+A: Quick Settings, or closed if it is what is up.
 void wm_cards_toggle(int card);
 
-// The overlay row's click (wm_overlay.c): a card's icon opens it or closes
-// it, a press outside an open card ends it. 1 when the press is taken.
+// The overlay row's click (wm_overlay.c): a press on a card's item goes to
+// the strip's surface whatever is up, a press outside an open card ends it.
+// 1 when the press is taken.
 int  wm_cards_click(int mx, int my);
+// The shell's ask (WIN_SHELL_WIN_TRAY): a press on `card`'s item opens it, or
+// closes it when it is the one up.
+void wm_cards_tray(int card);
 // The card under (mx, my) is on the screen: its window's own.
 int  wm_cards_over(int mx, int my);
 int  wm_cards_rect(int *x, int *y, int *w, int *h);

@@ -712,7 +712,7 @@ gui probe X Y [--json]   which window/region is at a point, and what overlay wou
                          -- plus the CLIENT'S OWN NAME for the widget there, when it reports one
 gui widgets [title]      that client's named controls, content-relative and in screen coords
 gui click X Y [BUTTON]   BUTTON is 1-5: left, right, middle, side, extra (NOT X11's numbering)
-gui taskbar              the buttons' geometry, as the compositor computes it
+gui taskbar              the strip, toywm's half (`gui taskbar --json` below)
 diag start menu          the Start menu's rows, from the desktop shell, as JSON in its
                          window's coordinates; `DebugConsole.menu()` has them on the screen
 gui ctxmenu [--json]     the OPEN right-click menu's rows, same shape as Start's
@@ -744,14 +744,15 @@ gui simd [off|sse2|auto] which pixel loops the compositor runs (ui/ugfx_pix.h);
                          after it inherit the choice
 gui fb [--json]          the framebuffer grant: scanouts, back index, flips;
                          --json adds age_ms, since the last present (-1: none)
-gui layout [--json]      the keyboard-layout tray item: the list, the active one,
-                         the Super+Space pick, and where to click (each row's
-                         `top`, which Back must end above)
-gui remote [--json]      the remote-desktop tray item: sessions, and the page's
-                         rect and `list_y` (its first row)
-gui battery [--json]     the battery tray item and its card: the charge, state,
-                         time left, icon and ink, the low notice, the bar's rect;
-                         and the lid -- open, closes acted on, the last action
+gui layout [--json]      the keyboard layouts: the list, the active one, the
+                         Super+Space pick, where to click (each row's `top`,
+                         which Back must end above), the tray item as the shell sent it
+gui remote [--json]      the remote-desktop tray item: where the shell drew it;
+                         the sessions, the page's rect and `list_y` (its first row)
+                         are the shell's half
+gui battery [--json]     the battery: the charge, state, time left, the low notice,
+                         the lid -- open, closes acted on, the last action; the
+                         icon and ink and the bar's rect are the shell's half
 gui thermal [--json]     the hot notices: the zone nearest its critical trip (its
                          reading and trips, mC), slowing, and which notice is up
 gui switcher [--json]    Alt+Tab and Snap Assist: the pick, whether the card has
@@ -814,24 +815,28 @@ gui wait ... | gui waited TICKET   a condition the compositor decides, as a tick
 gui close N | gui apps   close window N politely; the app registry
 gui tooltip | peek | login | osk [key CAP] | emoji | icons   the desktop's other surfaces
 gui calendar | volume | brightness | network | drives        the tray's other cards: the
-                         compositor's half (up, the icon); DebugConsole.json() adds
-                         the shell's `diag start cards NAME`, the card in screen
-                         coordinates
+                         compositor's half (up, the item's rect as the shell sent it,
+                         `tray_hidden` when it drew none); DebugConsole.json() adds the
+                         shell's `diag start cards NAME`, the card in screen
+                         coordinates and what the icon shows
 gui latency [reset] | frames [reset] | pacing [on|vblank|refresh|off] | present [full|hold on|off]
 gui idle [start|stop|screenoff] | background   the idle clock and saver; the live-wallpaper client
 gui shell [open|close]   the desktop shell's pid and its Start: down, opening or up, its rect, as JSON;
                          `win`, the window list published to it (generation, serial, rows) and
                          the buttons' rects it sent (Start's box as seq 0); `bar`, the strip's
-                         surface: its rect, whether it shows, where the tray starts
-gui taskbar [--json]     the strip, toywm's half: the band, the panel, the settings, the tray's
-                         end, the show-desktop strip, each listed window's open_seq and `gui
-                         windows` number (`nth`); DebugConsole.taskbar() adds the shell's half
-                         under the keys this report carried when toywm drew the whole strip
+                         surface: its rect, whether it shows, where the tray starts, and
+                         `tray_rects`, the tray's rects as it sent them ([key, x, y, w, h], in the band)
+gui taskbar [--json]     the strip, toywm's half: the band, the panel, the settings, where the
+                         tray starts and the show-desktop strip as the shell sent them, each
+                         listed window's open_seq and `gui windows` number (`nth`);
+                         DebugConsole.taskbar() adds the shell's half under the keys this
+                         report carried when toywm drew the whole strip
 diag start taskbar       the strip as the shell laid it out: Start, the buttons, the pins, the
-                         overflow button, the hover, a drag, Super's numbers, in screen
-                         coordinates, as JSON
+                         overflow button, the hover, a drag, Super's numbers, the tray (`tray_x`,
+                         `tray_pressed`, `show_desktop`, each item's rect, the clock, what each
+                         icon shows), in screen coordinates, as JSON
 diag start bar           the strip's surface as the shell has it: what it was told (size, place,
-                         edge, insets, the bar's thickness, the tray's start, glass), the last
+                         edge, insets, the bar's thickness, glass), where its tray starts, the last
                          pointer event it heard and its press, click and redraw counts, as JSON
 diag start windows       that window list as the shell last read it (base/uwinview.h), as JSON
 diag start win OP SEQ    the shell asks OP (click, activate, minimize, close, close_app) of

@@ -8,7 +8,8 @@ them into one program beside it, `/bin/wm/system/deskshell`, a part at a time.
 Start and its search went first, alone, and were timed on real hardware; the
 tray's cards followed (stage 3a, 2026-12-20), then the clock's card with the
 notification history and the pop-ups in the corner (stage 3b, 2026-12-21), then
-the taskbar's buttons, pins and Start button (stage 4, step 4, 2026-12-21).
+the taskbar's buttons, pins and Start button (stage 4, step 4, 2026-12-21) and
+its tray, clock and show-desktop strip (step 5, 2026-12-21).
 
 ## What real systems do
 
@@ -525,10 +526,11 @@ strip THE strip from sign-in (`wm_shellbar.c`, the shell's `bar.c`).
   strip's own drawing puts its pixels over the ground, and the strip's
   input paths route the pointer to it. That is the strip's layer exactly,
   with no list of windows to audit again.
-- **Up to the tray** (step 4): the pointer goes to the surface only before
-  `tray_left()`; the tray, the clock and the show-desktop strip past it are
-  toywm's, drawn over the ground the shell leaves there (alpha 0) and hit by
-  toywm, until step 5.
+- **The whole band** (step 5): the pointer goes to the surface wherever it is
+  on the band, the tray, the clock and the show-desktop strip included --
+  the five places `wm_input.c` tests `taskbar_band_hit()` route it there, and
+  the tray's end has no case of its own. Step 4 stopped at `tray_left()`,
+  past which toywm drew and hit the tray over the ground the shell left.
 - **Told, not asked** (`WIN_EV_SHELL_BAR`): the band's size and its place on
   the screen, the edge, whether it is out or slid away by auto-hide, whether
   toywm shows it, and the floating panel's insets in it, sent whenever one
@@ -604,12 +606,15 @@ Every rect is in the band, its corner 0,0, so a slide moves none of them.
 | TIP, UNTIP | a tooltip after toywm's delay over a rect: a window's title, a group's name and count, a pin's app, the overflow's count -- the first two not while the peek shows those windows |
 | PEEK | the thumbnails of a button's windows from its rect, toywm drawing them after its delay; `WIN_PEEK_CLOSE` shuts it at once (a press) |
 | START | a press on the Start button: Start opens, or closes |
+| TRAY | a press on a tray item (step 5), b a `WIN_TRAY_*`: a card's item opens its card or closes it when it is the one up, the keyboard's toggles it, the show-desktop strip shows the desktop or puts it back |
+| TRAY_RECTS | each item's rect (step 5), b its `WIN_TRAY_*`, sent in the tray's order when the layout moves one, `WIN_RECT_FIRST` starting a set: the tray's whole box (`WIN_TRAY_ALL`), each item shown -- one folded into Quick Settings' button has the button's -- and the show-desktop strip. What the cards, the on-screen keyboard and the layout switcher anchor to, and what `gui` reports |
 
 **toywm tells the shell, besides the band** (`WIN_EV_SHELL_STRIP`): the bar's
-thickness and a side strip's width (a drag's while the edge is dragged),
-where the tray starts, and `WIN_STRIP_*` -- the float setting, glass, the
-numbers while Super is held, the overflow list up (its button lit), a wide
-side strip (toywm's tray packs by the same answer). The pins changed is a
+thickness and a side strip's width (a drag's while the edge is dragged), and
+`WIN_STRIP_*` -- the float setting, glass, the numbers while Super is held,
+the overflow list up (its button lit), a wide side strip (the tray packs by
+the same answer). Where the tray starts was told too until step 5 made the
+tray the shell's. The pins changed is a
 NEWS (`WIN_SHELL_NEWS_TBPINS`), sent once toywm's write of the file has landed
 (`wm_conf_writing()`): the shell reads the store again. **Super+number** is
 `WIN_EV_SHELL_NTH`: the shell does what a click on its Nth button does.
@@ -631,7 +636,7 @@ button's lift and the others' glide. toywm's copies are gone.
 bar, a floating panel's shadow), the work area, auto-hide and the inner
 edge's resize, which windows the strip lists and which are one app's, what a
 click does to a window, the menus, the tooltip and the peek, the pins' store
-and its writes, Super's timer, and the tray's end. `gui taskbar` is its half;
+and its writes, Super's timer, and (until step 5) the tray's end. `gui taskbar` is its half;
 `diag start taskbar` the shell's; `DebugConsole.taskbar()` merges them under
 the old keys.
 
@@ -644,14 +649,96 @@ the old keys.
 - **`gui sync` asks the strip's surface too, when the pointer is on it**:
   a click there shows on the strip, which is another process now. Not
   always: a shell a test has stopped held every sync to its timeout.
-- **With no shell the strip is its ground and the tray** (picked: empty
-  ground). Super+number then does nothing; the Start button's tools menu is
+- **With no shell the strip is its ground** (picked: empty ground) -- and
+  since step 5 the tray with it. Super+number then does nothing; the Start button's tools menu is
   out of reach with it (Super+L and the Leave page are not).
 - **A dragged button's shadow is the shell's own**, a soft one drawn into
   its surface: toywm's shadow is the compositor's to cast, and the design
   accepts the difference.
 - **Held to the pictures**: `tools/tests/manual/strip_pictures.py`, twelve
   looks of the strip on the build before and after.
+
+### The tray (step 5)
+
+**BUILT 2026-12-21.** The tray's icons, the clock and the show-desktop strip
+are the shell's (`tray.c`): laid out by toywm's right-to-left walk, moved
+whole -- the clock rightmost, the items from the last registered leftwards,
+a wide side strip's icons packed into rows, Quick Settings' button with its
+members drawn in it -- drawn on the strip's surface after the buttons, in
+both of glass's passes, and hit by the shell. The hover and the pressed
+grounds, the accent square, the battery's ink, the clock's lines and its
+mark: the same pixels (`strip_pictures.py`, which compares the tray now, but
+for the clock's box). toywm's `wm_tray.c` drawing, layout and item store and
+the icon code of its `*_popup.c` files went in the same change, and the files
+it left empty with them: `volume_popup.c`, `brightness_popup.c`,
+`remote_popup.c`, `tray_slider_popup.c`, `wm_quick.c`.
+
+**THE SHELL COMPUTES EACH ICON** (picked 2026-12-21), from facts it reads
+itself -- the shape of Windows' explorer and Plasma's plasmashell, which work
+out their own system icons while the window manager knows nothing of them.
+The cards already read most of them, so the tray reads theirs:
+
+- the battery's glyph in tenths and its bolt (`battery_card.c`'s reading of
+  `base/upower.h`), amber or red when low, deeper on a light strip;
+- the network's state (`net/unetview.h`, `network_card.c`), and while netd
+  asks for an address its connecting frames, every 150 ms, still with
+  animations off;
+- the speaker by the volume's level, the sun where there is a backlight, both
+  from the cards' sliders; a wheel notch over either steps that level, the
+  card's debounced write -- over Quick Settings' button, the volume, as it did;
+- the drives' item while a stick or an image is in, the remote one while
+  somebody is connected, lit in the accent while one sees the desktop;
+- the active layout's code, upper-cased, hidden with fewer than two;
+- the on-screen keyboard's, and Quick Settings' grouping
+  (`desktop.tray.quick`), each item's `desktop.tray.*`;
+- the clock's time, date and a wide column's weekday in the locale, and its
+  mark from the notification history (`base/unotifyview.h`: unread rows, Do
+  not disturb). toywm tells the shell of every change to the history now, not
+  only with the clock's card up (`WIN_SHELL_NEWS_NOTIFY`, owed until taken).
+
+**What a press does stays toywm's** (`WIN_SHELL_WIN_TRAY`, on the press, as
+it acted): a card's item asks `wm_cards.c`, which still owns when a card is up
+-- the second press on the open card's item closes it, another item opens its
+own; the keyboard's toggles it; the strip calls `wm_show_desktop_toggle()`,
+as Super+D does. Two presses toywm routes itself:
+
+- **A press on a card's item with a card up, or a client's menu, goes to the
+  strip first** (`wm_cards_click()`, by its copy of the rects below): the
+  card's press-outside would close it and the shell's ask open it again, and a
+  menu's grab would swallow it.
+- **The wheel with a card up**: the card's grab takes it, but over the strip
+  it goes to the strip, so the speaker still steps the volume.
+
+**The rects go back** (`WIN_SHELL_WIN_TRAY_RECTS`) after a frame that moved
+one, band-relative as the buttons' are, and toywm keeps a copy: the cards dock
+by it, the on-screen keyboard and the layout switcher anchor to their items,
+and `gui` reports from it (`tray` and `tray_hidden` in each card's report, the
+clock's rect, `tray_x` and the show-desktop strip in `gui taskbar`). Before
+the first set, and with no shell, there are none: the switcher falls back
+(`tray_fallback_rect()`), the cards dock at the strip's end as before.
+
+**What toywm keeps**: the battery low notice, the drives' notices and a
+stick's card opening itself -- asked of `desktop.tray.usb` itself, since the
+item for that stick may be a frame behind -- the network's state for the
+sign-in screen, Super+Space's switcher and the sign-in screen's list, the
+on-screen keyboard, Super+D and Super+A, and the notification history.
+
+- **The card goes with its item**: the shell ends a battery, remote or drives
+  card as its item goes, and Quick Settings as it is ungrouped -- on the
+  change, not while the item is hidden: a stick's card opens itself as the
+  stick arrives, and the list its item is drawn from may be a poll behind.
+- **Its ticks**: the facts with no generation to wait on -- the network, the
+  remote sessions, the drives -- each second, as toywm read them, the clock
+  set at the same tick; the network's frames only while it connects. toywm's
+  once-a-second clock and its animation wake-ups went with the drawing.
+- `WIN_EV_SHELL_STRIP` no longer says where the tray starts (`b` is 0).
+- The bell's count badge had had no caller since the clock took the
+  notifications (stage 3b), and did not move.
+- **Its report** is `diag start taskbar`'s `tray_x`, `tray_pressed`,
+  `show_desktop`, `tray` (each rect as sent), `clock` and `items` (what each
+  icon shows); `diag start cards battery` adds the glyph and ink, `notify` the
+  mark. `DebugConsole.taskbar()` and `.card()` merge them under the keys
+  toywm's `gui` reports carried.
 
 ### The bar
 
@@ -748,7 +835,9 @@ before them:
    4. **BUILT 2026-12-21.** The buttons, the pins and the Start button moved
       over, toywm's deleted in the same change; the switch gone
       (`deskshell_test.py`, `strip_pictures.py`).
-   5. The tray's icons, the clock and the show-desktop strip moved over.
+   5. **BUILT 2026-12-21.** The tray's icons, the clock and the show-desktop
+      strip moved over, the shell computing each icon; toywm's deleted in the
+      same change (`deskshell_test.py`, `strip_pictures.py`).
    6. The tests, then the measurement on the ASUS.
 5. **The desktop's icons**, and with them the store and the launching.
 
