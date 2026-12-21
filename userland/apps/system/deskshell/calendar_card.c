@@ -1,21 +1,11 @@
-// See calendar_popup.h for what this is and why the panel owns it.
-#include "wm_internal.h"
-#include "wm_taskbar.h"   // taskbar_band_hit()
-#include "wm_spawn.h"   // starts programs off the frame
+// See calendar_card.h for what this is and why the panel owns it.
+#include "card_wm.h"
 #include <time.h>
 #include <langinfo.h>
 #include "base/udate.h"
-#include "ui/uui_primitives.h"
-#include "calendar_popup.h"
-#include "wm_shadow.h"
-#include "wm_tray.h"
-#include "wm_overlay.h"
-#include "wm_flyout.h"
-#include "wm_notify.h"
-#include "ui/uui.h"
-#include "ui/utheme.h"
-#include "kapi.h"
-#include "rt/sys.h"
+#include "calendar_card.h"
+#include "flyout.h"
+#include "notify_panel.h"
 #include "caltime.h"      // cal_days_in_month/_days_from_civil -- shared with ring 0
 
 int calendar_open = 0;
@@ -142,7 +132,7 @@ void calendar_geometry(struct calendar_geom *g) {
     int grid_w = week_w + 7 * g->cell_w;
     int text_w = ugfx_text_width("Wednesday 30 September 2026") + 4 * pad;
     g->cal_w = (grid_w > text_w ? grid_w : text_w) + 2 * pad;
-    g->nf_w = wm_notify_panel_w();
+    g->nf_w = notify_panel_w();
     g->w = g->nf_w + g->cal_w;
 
     g->card_h = card_h_px();
@@ -229,23 +219,24 @@ static void go_today(void) {
 }
 
 void calendar_clock_tick(void) {
+    struct rtc_time was = g_card_now;
     g_card_now_ok = sys_gettime(&g_card_now) == 0;
-    if (calendar_open) calendar_damage();
+    if (calendar_open && (was.second != g_card_now.second || was.minute != g_card_now.minute)) calendar_damage();
 }
 
 void calendar_open_now(void) {
+    calendar_poll_config();   // the locale's week, which nothing told a new shell
     go_today();
-    wm_overlay_close_others("calendar");   // the popups are mutually exclusive
+    wm_overlay_close_others("calendar");   // the cards are mutually exclusive
     calendar_open = 1;
-    wm_notify_panel_opened();
-    // Its own rect, not a full frame (wm_render.c repaints only damage).
+    notify_panel_opened();
     calendar_clock_tick();
 }
 
 void calendar_close(void) {
     if (!calendar_open) return;
     calendar_open = 0;
-    wm_notify_panel_closed();   // where it was drawn is damaged by the core (wm_overlay.h)
+    notify_panel_closed();
     WM_REDRAW();
 }
 
@@ -258,8 +249,8 @@ static void page_month(int delta) {
 
 void calendar_poll_config(void) {
     // The locale's answer, which already folds the region and its
-    // override together (userland/libs/libc/locale.c). A pointer read: the
-    // tray clock's wm_locale_sync() is what re-reads the locale.
+    // override together (userland/libs/libc/locale.c). A pointer read: uapp
+    // re-reads the locale on every setting changed (WIN_EV_SETTING).
     // glibc's numbering, 1 Sunday .. 7 Saturday, turned Monday-based.
     int want = (nl_langinfo(_NL_TIME_FIRST_WEEKDAY)[0] + 5) % 7;
     if (want == week_first) return;
@@ -280,19 +271,16 @@ static void draw_centred(int x, int y, int w, const char *s, uint32_t fg, uint32
     ugfx_draw_string_clipped(wm_surface(), tx, y, x + w - tx, s, fg, bg);
 }
 
-// The registry's two ops (wm_overlay.h). The calendar used to force a
-// FULL-SCREEN repaint on every mouse move while it was open -- the
-// arrangement the Start menu was rewritten out of, measured at 60 ms a
-// move on a 1280x720 TCG guest -- because its `<`/`>` hover was derived
-// from the live pointer inside the draw and nothing tracked it. This is
-// the three steps docs/roadmap/roadmap.md asked for.
+// THE HOVERED TOKEN, compared by the card table (cards.c), which draws the
+// card again when it moves: the `<`/`>` hover is never read from the live
+// pointer inside the draw.
 int calendar_hover_at(int mx, int my) {
     if (!calendar_open) return 0;
     struct calendar_geom g;
     calendar_geometry(&g);
     // The panel first: while its durations menu is open, it takes every hover.
-    int n = wm_notify_panel_hover(g.nf_x, g.nf_y, g.nf_w, g.nf_h, g.link_h, mx, my);
-    if (n || wm_notify_panel_menu_open()) return 100 + n;
+    int n = notify_panel_hover(g.nf_x, g.nf_y, g.nf_w, g.nf_h, g.link_h, mx, my);
+    if (n || notify_panel_menu_open()) return 100 + n;
     if (uui_hit(g.prev_x, g.prev_y, g.prev_w, g.prev_h, mx, my)) return 1;
     if (uui_hit(g.next_x, g.next_y, g.next_w, g.next_h, mx, my)) return 2;
     if (uui_hit(g.title_x, g.title_y, g.title_w, g.title_h, mx, my)) return 3;
@@ -307,8 +295,6 @@ int calendar_rect(int *x, int *y, int *w, int *h) {
     return 1;
 }
 
-// The rules -- the shadow, and the rect it last occupied -- are
-// the core's now (wm_overlay.h).
 void calendar_damage(void) { wm_overlay_damage("calendar"); }
 
 // A chevron pointing left (dir < 0) or right, centred in a box -- the
@@ -364,7 +350,7 @@ static void draw_card(const struct calendar_geom *g) {
 
 void calendar_draw(int mx, int my) {
     if (!calendar_open) return;
-    if (wm_notify_panel_menu_open()) mx = my = -1;   // a click here would only dismiss it
+    if (notify_panel_menu_open()) mx = my = -1;   // a click here would only dismiss it
 
     struct calendar_geom g;
     calendar_geometry(&g);
@@ -380,9 +366,10 @@ void calendar_draw(int mx, int my) {
     uint32_t hover_bg = uui_state_bg(bg, UUI_STATE_HOVER);
     int radius = ugfx_char_h() / 2;
 
-    wm_shadow_draw(g.x, g.y, g.w, g.h, radius, WM_SHADOW_POPUP);
-    uui_fill_round_rect(s, g.x, g.y, g.w, g.h, radius, UTHEME_OUTLINE);
-    uui_fill_round_rect(s, g.x + 1, g.y + 1, g.w - 2, g.h - 2, radius - 1, bg);
+    // SQUARE AND OPAQUE: the compositor rounds the window, carries the edge
+    // round the arc and shadows it, as for every card (flyout.c).
+    ugfx_fill_rect(s, g.x, g.y, g.w, g.h, bg);
+    ugfx_draw_rect(s, g.x, g.y, g.w, g.h, UTHEME_OUTLINE);
 
     draw_card(&g);
     ugfx_fill_rect(s, g.cal_x, g.y + cal_pad(), 1, g.link_y - g.y - cal_pad(), UTHEME_SEPARATOR);
@@ -463,15 +450,13 @@ void calendar_draw(int mx, int my) {
     ugfx_fill_rect(s, g.cal_x - radius, g.link_y, radius, g.link_h - 1, UTHEME_CHROME);
     ugfx_fill_rect(s, g.cal_x, g.link_y, 1, g.link_h - 1, UTHEME_SEPARATOR);
     // Last, so its durations menu draws over the rows beneath it.
-    wm_notify_panel_draw(g.nf_x, g.nf_y, g.nf_w, g.nf_h, g.link_h);
+    notify_panel_draw(g.nf_x, g.nf_y, g.nf_w, g.nf_h, g.link_h);
 }
 
 int calendar_key(int key, uint8_t mods) {
     (void)mods;
     if (!calendar_open) return 0;
-    if (wm_notify_panel_key(key)) return 1;
-    if (key == 0x1B) { calendar_close(); return 1; }
-    return 0;
+    return notify_panel_key(key);   // else Esc ends the card (cards.c)
 }
 
 int calendar_handle_click(int mx, int my) {
@@ -483,9 +468,7 @@ int calendar_handle_click(int mx, int my) {
     // The notifications' column first: its durations menu takes any click
     // while it is open (dismissing only), and closes the card for a row or
     // its link.
-    int nr = wm_notify_panel_click(g.nf_x, g.nf_y, g.nf_w, g.nf_h, g.link_h, mx, my);
-    if (nr == 2) { calendar_close(); return 1; }
-    if (nr) return 1;
+    if (notify_panel_click(g.nf_x, g.nf_y, g.nf_w, g.nf_h, g.link_h, mx, my)) return 1;
 
     // Paging acts on the button-DOWN edge, which is what `on_click`
     // means here (docs/gui-guidelines.md). Deliberate rather than
@@ -501,35 +484,15 @@ int calendar_handle_click(int mx, int my) {
         return 1;
     }
     // The link opens System Settings on the page that carries the
-    // timezone -- named by its SETTING, which a renamed page keeps.
+    // timezone -- named by its SETTING, which a renamed page keeps. The
+    // compositor ends the card as it acts.
     if (uui_hit(g.link_x, g.link_y, g.link_w, g.link_h, mx, my)) {
-        calendar_close();
-        wm_spawn("/bin/wm/system/settings", "system.timezone", 0, 0);   // reaped by the poll
+        wm_spawn("/bin/wm/system/settings", "system.timezone", 0, 0);
         return 1;
     }
-    // A click anywhere else inside the panel is swallowed, not passed
-    // through: the days are not controls (see the header), and letting
-    // a click fall to whatever is underneath would raise a window the
-    // popup is covering.
-    if (uui_hit(g.x, g.y, g.w, g.h, mx, my)) return 1;
-
-    // Outside the panel. What happens to the click itself depends on
-    // WHERE, and the three cases are what every real panel does:
-    //
-    //   - the CLOCK: swallowed, which is what makes a second click on
-    //     it close the popup rather than reopen it (wm_input.c asks us
-    //     first, so its tray hit-test never runs);
-    //   - anywhere else on the TASKBAR: dismissed and PASSED THROUGH,
-    //     so the Start button and the window buttons act on the click
-    //     that dismissed the popup. Windows and Plasma both behave this
-    //     way -- a panel button that needs two clicks because something
-    //     else was open reads as a dropped click;
-    //   - anywhere else: dismissed and swallowed, the ordinary
-    //     click-outside-a-menu grab, so dismissing a popup cannot also
-    //     raise a window or launch a desktop icon.
-    calendar_close();
-    int cx, cy, cw, ch;
-    if (tray_clock_rect(&cx, &cy, &cw, &ch) && uui_hit(cx, cy, cw, ch, mx, my))
-        return 1;
-    return !taskbar_band_hit(mx, my);
+    // A click anywhere else inside the panel is swallowed: the days are not
+    // controls (see the header). One outside it is the compositor's to answer
+    // (wm_cards.c): the clock's closes the card, another taskbar button's
+    // acts on the same click.
+    return 1;
 }

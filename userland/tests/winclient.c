@@ -23,6 +23,7 @@
 #include "rt/sys.h"
 #include "ui/uapp.h"
 #include <stdio.h>
+#include <string.h>
 #include <pthread.h>
 
 #define WIN_W 320
@@ -120,7 +121,31 @@ static void *poster(void *arg) {
     return NULL;
 }
 
+// `--clear-notify` ASKS FOR THE NOTIFICATION HISTORY TO BE CLEARED, the
+// desktop shell's ask alone, once CLEAR_GO exists -- the test makes it with
+// the clock's card up, which the ask needs (deskshell_test.py). An argument
+// and a file, not a key: the card takes the keys.
+#define POST_CLEAR 43
+#define CLEAR_GO "/tmp/winclient.clear"
+static void *clear_later(void *arg) {
+    (void)arg;
+    for (int i = 0; i < 600; i++, sys_sleep_ms(100)) {   // a minute at most
+        FILE *f = fopen(CLEAR_GO, "r");
+        if (!f) continue;
+        fclose(f);
+        uapp_post(g_app, POST_CLEAR, 0);
+        return NULL;
+    }
+    sys_eprint("winclient: " CLEAR_GO " never came\n");
+    return NULL;
+}
+
 static int on_user(struct uapp *a, int a0, int a1) {
+    if (a0 == POST_CLEAR) {
+        uapp_shell_notify(WIN_SHELL_NOTE_CLEAR, 0);
+        sys_eprint("winclient: asked for the notifications to be cleared\n");
+        return 1;
+    }
     char line[96];
     snprintf(line, sizeof line, "winclient: on_user a0=%d from_tid=%d on_tid=%d\n",
              a0, a1, sys_gettid());
@@ -221,9 +246,20 @@ static void on_press(struct uapp *a, int x, int y, unsigned buttons) {
     next_color(a);
 }
 
-int main(void) {
+static void start_clear(struct uapp *a) {
+    g_app = a;
+    pthread_t t;
+    pthread_attr_t at;
+    pthread_attr_init(&at);
+    pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
+    if (pthread_create(&t, &at, clear_later, NULL) != 0) sys_eprint("winclient: pthread_create FAILED\n");
+}
+
+int main(int argc, char **argv) {
+    int clear = argc > 1 && !strcmp(argv[1], "--clear-notify");
     struct uapp_desc desc = {
-        .title   = "Ring 3 Client",
+        .title   = clear ? "Clear asker" : "Ring 3 Client",
+        .on_open = clear ? start_clear : 0,
         // Opting in is one field. Everything behind it -- answering
         // TWS's proposal, reallocating the buffer, rebuilding the
         // surface, repainting -- is uapp's (ui/uapp.h). This client

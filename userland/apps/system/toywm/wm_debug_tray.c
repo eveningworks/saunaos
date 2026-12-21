@@ -1,10 +1,8 @@
-// The `gui` reports on the TRAY'S ITEMS and their cards: the clock's
-// calendar, volume, brightness, network, keyboard layout, battery and lid,
-// the hot notices, remote sessions and USB drives. See wm_debug.c for the
+// The `gui` reports on the TRAY'S ITEMS and their cards: the clock's card,
+// volume, brightness, network, keyboard layout, battery and lid, the hot notices, remote sessions and USB drives. See wm_debug.c for the
 // layout.
 #include "wm_debug_internal.h"
 #include "wm_tray.h"
-#include "calendar_popup.h"
 #include "volume_popup.h"
 #include "brightness_popup.h"
 #include "network_popup.h"
@@ -16,76 +14,26 @@
 #include "wm_cards.h"
 #include "layout_popup.h"
 
-// The tray clock's calendar popup: the panel's rect, its `<`/`>`
-// centres, and the grid -- from the SAME calendar_geometry() the
-// drawing and the hit-testing use, so a test clicking a reported centre
-// clicks what was drawn there (the rule cmd_taskbar() in wm_debug_desktop.c was
-// rewritten for).
-//
-// `today` is reported beside the viewed month because the highlighted
-// cell is a function of both, and a test that carried its own clock
-// would be asserting against the HOST's date rather than the guest's --
-// which differ whenever the guest's RTC or `timezone` says so.
+// The clock's card, the compositor's half: whether it is up and where the
+// clock is. The calendar is the desktop shell's to lay out (`diag start cards
+// calendar`, with today and the viewed month), and DebugConsole.json() puts
+// the two together.
 void cmd_calendar(struct dbg_out *o, int json) {
-    struct calendar_geom g;
-    calendar_geometry(&g);
-    int ty, tm, td;
-    calendar_today(&ty, &tm, &td);
+    int open = wm_cards_open_as(WIN_CARD_CALENDAR);
     int cx = 0, cy = 0, cw = 0, ch = 0;
     int have_clock = tray_clock_rect(&cx, &cy, &cw, &ch);
-
     if (json) {
-        dbg_out_printf(o, "{\"open\":%s,\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,",
-                     calendar_open ? "true" : "false", g.x, g.y, g.w, g.h);
-        dbg_out_printf(o, "\"header_h\":%d,\"cell_w\":%d,\"cell_h\":%d,"
-                     "\"grid_x\":%d,\"grid_y\":%d,",
-                     g.header_h, g.cell_w, g.cell_h, g.grid_x, g.grid_y);
-        dbg_out_printf(o, "\"prev\":{\"cx\":%d,\"cy\":%d},\"next\":{\"cx\":%d,\"cy\":%d},"
-                     "\"title\":{\"cx\":%d,\"cy\":%d,\"text\":\"%s %d\"},",
-                     g.prev_x + g.prev_w / 2, g.prev_y + g.prev_h / 2,
-                     g.next_x + g.next_w / 2, g.next_y + g.next_h / 2,
-                     g.title_x + g.title_w / 2, g.title_y + g.title_h / 2,
-                     calendar_month_name(g.view_month), g.view_year);
-        dbg_out_printf(o, "\"view\":{\"year\":%d,\"month\":%d,\"days\":%d,\"first_col\":%d},",
-                     g.view_year, g.view_month, g.days, g.first_col);
-        dbg_out_printf(o, "\"today\":{\"year\":%d,\"month\":%d,\"day\":%d,"
-                     "\"col\":%d,\"row\":%d},",
-                     ty, tm, td, g.today_col, g.today_row);
-        dbg_out_printf(o, "\"week_numbers\":%s,\"week_x\":%d,\"week_w\":%d,",
-                     g.week_numbers ? "true" : "false", g.week_x, g.week_w);
-        dbg_out_printf(o, "\"card\":{\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d},"
-                     "\"link\":{\"cx\":%d,\"cy\":%d},",
-                     g.card_x, g.card_y, g.card_w, g.card_h,
-                     g.link_x + g.link_w / 2, g.link_y + g.link_h / 2);
-        dbg_out_printf(o, "\"week_start\":\"%s\",\"clock\":",
-                     calendar_week_day_name(g.week_first));
+        dbg_out_printf(o, "{\"open\":%s,\"clock\":", open ? "true" : "false");
         if (have_clock)
             dbg_out_printf(o, "{\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,\"cx\":%d,\"cy\":%d}}\r\n",
-                         cx, cy, cw, ch, cx + cw / 2, cy + ch / 2);
+                           cx, cy, cw, ch, cx + cw / 2, cy + ch / 2);
         else
             dbg_out_write(o, "null}\r\n");
         return;
     }
-
-    dbg_out_printf(o, "calendar: %s  %s %d  x=%d y=%d w=%d h=%d\r\n",
-                 calendar_open ? "open" : "closed",
-                 calendar_month_name(g.view_month), g.view_year,
-                 g.x, g.y, g.w, g.h);
-    dbg_out_printf(o, "  grid  x=%d y=%d cell=%dx%d first_col=%d days=%d week_start=%s\r\n",
-                 g.grid_x, g.grid_y, g.cell_w, g.cell_h, g.first_col, g.days,
-                 calendar_week_day_name(g.week_first));
-    dbg_out_printf(o, "  today %d-%d-%d  cell col=%d row=%d\r\n",
-                 ty, tm, td, g.today_col, g.today_row);
-    dbg_out_printf(o, "  card x=%d y=%d w=%d h=%d  week_numbers=%d  link=(%d,%d)\r\n",
-                 g.card_x, g.card_y, g.card_w, g.card_h, g.week_numbers,
-                 g.link_x + g.link_w / 2, g.link_y + g.link_h / 2);
-    dbg_out_printf(o, "  prev=(%d,%d) next=(%d,%d) title=(%d,%d)\r\n",
-                 g.prev_x + g.prev_w / 2, g.prev_y + g.prev_h / 2,
-                 g.next_x + g.next_w / 2, g.next_y + g.next_h / 2,
-                 g.title_x + g.title_w / 2, g.title_y + g.title_h / 2);
+    dbg_out_printf(o, "calendar: %s\r\n", open ? "open" : "closed");
     if (have_clock)
-        dbg_out_printf(o, "  clock x=%d y=%d w=%d h=%d centre=(%d,%d)\r\n",
-                     cx, cy, cw, ch, cx + cw / 2, cy + ch / 2);
+        dbg_out_printf(o, "  clock x=%d y=%d w=%d h=%d centre=(%d,%d)\r\n", cx, cy, cw, ch, cx + cw / 2, cy + ch / 2);
 }
 
 // THE CARDS ARE THE DESKTOP SHELL'S (wm_cards.h): these answer what the

@@ -105,7 +105,7 @@ void tray_init(void);
 // last_second check used to call draw_clock_area()'s own rtc_read_local().
 void tray_update_clock(void);
 // Re-reads the timezone and the region when the settings registry has
-// moved (the calendar asks too, for the week's first day).
+// moved.
 void wm_locale_sync(void);
 
 // Draws every active tray item right-to-left from the panel's right
@@ -117,9 +117,8 @@ void draw_tray(const struct taskbar_geom *g, const struct taskbar_palette *p);
 // registered (which cannot happen after tray_init(), but a caller
 // should not have to know that). Comes from the SAME right-to-left walk
 // draw_tray() uses, so a click cannot be told a different position from
-// the one the clock was drawn at. Two callers: wm_input.c hit-tests a
-// left click against it to open the calendar, calendar_popup.c anchors
-// its panel to it.
+// the one the clock was drawn at: a left click on it opens the clock's
+// card (wm_cards.c).
 int tray_clock_rect(int *out_x, int *out_y, int *out_w, int *out_h);
 // The CLOCK'S MARK, left of the time: what the bell's badge said before the
 // clock's card took the notifications in -- GNOME's dot beside its clock.

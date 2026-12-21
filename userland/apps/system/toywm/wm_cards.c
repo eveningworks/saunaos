@@ -11,6 +11,7 @@
 #include "wm_taskbar.h"  // taskbar_band_hit()
 #include "wm_tray.h"
 #include "wm_quick.h"
+#include "wm_notify.h"   // the clock's card: its rows seen as it opens
 #include "network_popup.h"
 #include "volume_popup.h"
 #include "brightness_popup.h"
@@ -25,7 +26,7 @@
 #include <stdio.h>
 
 static const char *const NAMES[WIN_CARD_COUNT] = {
-    "", "quick", "network", "volume", "brightness", "battery", "layout", "remote", "drives",
+    "", "quick", "network", "volume", "brightness", "battery", "layout", "remote", "drives", "calendar",
 };
 
 const char *wm_cards_name(int card) { return card > 0 && card < WIN_CARD_COUNT ? NAMES[card] : ""; }
@@ -84,6 +85,7 @@ static void tell(void) {
     news_osk();
     if (g_close_owed && push(0)) g_close_owed = 0;
     if (g_close_owed || g_state != OPENING || g_told || surface_idx() < 0) return;
+    if (g_asked == WIN_CARD_CALENDAR) wm_notify_shell_ready();   // granted before it reads
     g_told = push(g_asked);
 }
 
@@ -120,6 +122,7 @@ void wm_cards_open(int card, unsigned flags) {
     if (++g_serial == 0) g_serial = 1;
     g_told = g_ready = 0;
     g_deadline = sys_ticks() + OPEN_TICKS;
+    if (card == WIN_CARD_CALENDAR) wm_notify_panel_opened();
     wm_shell_want();
     tell();
 }
@@ -175,6 +178,9 @@ static int tray_card_at(int mx, int my) {
         if (id < 0 || tray_is_hidden(id) || !tray_item_rect(id, &x, &y, &w, &h)) continue;
         if (uui_hit(x, y, w, h, mx, my)) return ITEMS[k].card;
     }
+    // THE CLOCK, by the tray's own rect: an app's tray item moves it left.
+    int x, y, w, h;
+    if (tray_clock_rect(&x, &y, &w, &h) && uui_hit(x, y, w, h, mx, my)) return WIN_CARD_CALENDAR;
     return 0;
 }
 

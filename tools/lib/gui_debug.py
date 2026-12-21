@@ -153,7 +153,8 @@ SYNC_TIMEOUT_S = 3.0  # a client that never answers `gui sync` (not uapp) is wai
 
 # The tray's cards: the desktop shell's to lay out, the compositor's to place
 # (DebugConsole.card()).
-CARD_REPORTS = ("quick", "network", "volume", "brightness", "battery", "layout", "remote", "drives")
+CARD_REPORTS = ("quick", "network", "volume", "brightness", "battery", "layout", "remote", "drives",
+                "calendar", "notify")
 
 class DebugConsole:
     # POINTED AT THE LAPTOP WHEN `SAUNAOS_REMOTE_HOST` NAMES ONE, which

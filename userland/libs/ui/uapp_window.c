@@ -267,6 +267,7 @@ void uapp_shell_row(int what, uint32_t app, int name, int x, int y, int w, int h
 }
 
 void uapp_shell_act(int what) { wmchan_send(WIN_REQ_SHELL_ACT, 0, what, 0, 0, 0); }
+void uapp_shell_notify(int what, uint32_t arg) { wmchan_send(WIN_REQ_SHELL_NOTIFY, 0, what, (int)arg, 0, 0); }
 
 void uapp_shell_settings(int what, const char *text) {
     size_t n = strlen(text), at = 0;

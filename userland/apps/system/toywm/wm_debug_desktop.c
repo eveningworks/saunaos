@@ -368,32 +368,22 @@ void cmd_dnd(struct dbg_out *o, int json) {
                    count, icon, chip, pid);
 }
 
-// Notifications: the history newest first, the badge, Do Not Disturb, and
-// the bell's flyout -- its rect, the switch, Clear all, each drawn row.
+// Notifications, the compositor's half: unread, Do Not Disturb, the clock's
+// mark, whether the clock's card is up and where the clock is. The rows and
+// the card's controls are the desktop shell's (`diag start cards notify`),
+// and DebugConsole.json() puts the two together.
 void cmd_notify(struct dbg_out *o, int json) {
-    static struct wm_notify_row_info r[64];   // static: off the dispatcher's frame
-    int unread, dnd, open, x, y, w, h, sw[4], chev[4], clr[4], btn[4], menu[4];
-    int n = wm_notify_state(&unread, &dnd, &open, &x, &y, &w, &h, sw, chev, clr, btn, menu, r, 64);
+    int unread, dnd, open, btn[4];
+    int n = wm_notify_state(&unread, &dnd, &open, btn);
     if (json) {
-        dbg_out_printf(o, "{\"open\":%s,\"unread\":%d,\"dnd\":%s,\"mark\":%d,\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,"
-                          "\"switch\":[%d,%d,%d,%d],\"chevron\":[%d,%d,%d,%d],\"clear\":[%d,%d,%d,%d],"
-                          "\"button\":[%d,%d,%d,%d],\"menu\":[%d,%d,%d,%d],\"rows\":[",
-                       open ? "true" : "false", unread, dnd ? "true" : "false", tray_clock_mark(), x, y, w, h,
-                       sw[0], sw[1], sw[2], sw[3], chev[0], chev[1], chev[2], chev[3],
-                       clr[0], clr[1], clr[2], clr[3], btn[0], btn[1], btn[2], btn[3],
-                       menu[0], menu[1], menu[2], menu[3]);
-        for (int i = 0; i < n; i++)
-            dbg_out_printf(o, "%s{\"id\":%u,\"app\":\"%s\",\"title\":\"%s\",\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,"
-                              "\"close\":[%d,%d,%d]}",
-                           i ? "," : "", r[i].id, r[i].app, r[i].title, r[i].x, r[i].y, r[i].w, r[i].h,
-                           r[i].cx, r[i].cy, r[i].cs);
-        dbg_out_write(o, "]}\r\n");
+        dbg_out_printf(o, "{\"open\":%s,\"unread\":%d,\"dnd\":%s,\"mark\":%d,\"kept\":%d,"
+                          "\"button\":[%d,%d,%d,%d]}\r\n",
+                       open ? "true" : "false", unread, dnd ? "true" : "false", tray_clock_mark(), n,
+                       btn[0], btn[1], btn[2], btn[3]);
         return;
     }
-    dbg_out_printf(o, "notify: %d kept, %d unread, do not disturb %s, flyout %s\r\n", n, unread,
+    dbg_out_printf(o, "notify: %d kept, %d unread, do not disturb %s, card %s\r\n", n, unread,
                    dnd ? "on" : "off", open ? "open" : "closed");
-    for (int i = 0; i < n; i++)
-        dbg_out_printf(o, "  %u %s: %s\r\n", r[i].id, r[i].app, r[i].title);
 }
 
 // Quick Settings: the card or the page in its place, the group button,

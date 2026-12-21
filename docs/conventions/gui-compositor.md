@@ -122,7 +122,7 @@
   - A MEDIA TRANSPORT IS `uui_transport`
   - A DATE OR A NUMBER SHOWN TO A PERSON GOES THROUGH `base/udate.h` OR `base/unum.h`, never a hand-written `%04u-%02u` or `%u.%u`
   - A SYSTEM SETTINGS PAGE'S EXTRAS ARE FOUND BY THE SETTING IT CARRIES
-  - THE TRAY CLOCK OPENS A CALENDAR, AND THE PANEL OWNS IT -- `userland/apps/system/toywm/calendar_popup.c`, not an app
+  - THE TRAY CLOCK OPENS A CALENDAR, AND THE PANEL OWNS IT -- the desktop shell's `calendar_card.c`, not an app
   - THE CALENDAR'S WEEK -- ITS FIRST DAY AND ITS NUMBERS -- IS THE LOCALE'S
   - THE POPUP'S CLOCK CARD TICKS WITH THE TRAY CLOCK, AND ITS LINK OPENS SETTINGS BY A SETTING'S NAME
   - AN ICON IS A NAME, IT IS CACHED, AND IT IS COMPOSITED
@@ -2380,7 +2380,7 @@ real scanout hardware does. Do not write a pixel assertion for one.
   `timedatectl set-time` refuses.
 
 - **THE TRAY CLOCK OPENS A CALENDAR, AND THE PANEL OWNS IT --
-  `userland/apps/system/toywm/calendar_popup.c`, not an app.** Clicking the clock opens
+  the desktop shell's `calendar_card.c`, not an app.** Clicking the clock opens
   a month grid anchored above it, today in the theme's ACCENT, `<` / `>`
   to page months, the title to snap back to today; clicking the clock
   again closes it. That is where Windows 11, GNOME Shell, Plasma's
@@ -2399,9 +2399,10 @@ real scanout hardware does. Do not write a pixel assertion for one.
   `tray_clock_rect()`** (`wm_tray.h`), the same right-to-left walk that
   DRAWS the tray, because an app-registered tray item moves the clock
   and a hit-test phrased as "the right end of the strip" would then open
-  the popup from the wrong control. And **`calendar_geometry()` is the
-  one answer** the drawing, the hit-testing and `gui calendar --json`
-  all ask -- the rule `gui taskbar` was rewritten for after reporting
+  the popup from the wrong control (toywm's `wm_cards.c` asks it; the
+  card is the desktop shell's, `docs/design/deskshell-design.md`). And
+  **`calendar_geometry()` is the one answer** the drawing, the
+  hit-testing and the card's report (`gui calendar --json`) all ask -- the rule `gui taskbar` was rewritten for after reporting
   centres eight pixels off the real ones. A CLOSED popup reports TODAY's
   month, because that is what opening it now would show.
 

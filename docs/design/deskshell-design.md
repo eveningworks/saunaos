@@ -1,4 +1,4 @@
-# The desktop shell as its own process: Start, then the tray's cards
+# The desktop shell as its own process: Start, then the tray's cards and the clock's
 
 **Status: Partly built**
 
@@ -6,7 +6,8 @@ The Start menu, the tray, the taskbar and the desktop's icons were drawn by
 the compositor, in its process and on its frame. This is the plan for moving
 them into one program beside it, `/bin/wm/system/deskshell`, a part at a time.
 Start and its search went first, alone, and were timed on real hardware; the
-tray's cards followed (stage 3a, 2026-12-20).
+tray's cards followed (stage 3a, 2026-12-20), then the clock's card with the
+notification history (stage 3b's first half, 2026-12-21).
 
 ## What real systems do
 
@@ -279,8 +280,8 @@ only while it is up, so an idle desktop does no more work than before.
   drives' and battery's notices, the drive card's opening on an arrival
   (the shell closes it when it is left alone, since it sees the pointer),
   the Super+Space switcher and the sign-in screen's layout list, and its own
-  copy of the flyout look for the calendar, which moves with the
-  notifications (stage 3b).
+  copy of the flyout look for what it still draws -- the layout switcher,
+  the emoji picker, snap layouts.
 - **The reports**: `gui NAME --json` is the compositor's half (open, the
   icon, the facts behind it); `diag start cards NAME` the shell's, in screen
   coordinates -- the card's geometry is worked out from the window's place
@@ -349,6 +350,46 @@ and the card is a window now where it was an overlay: uncovered, the desklet
 draws itself again with fresh figures 0.1 to 0.6 s later. The card's own answer
 is one frame; caught by screenshots inside the guest, 2026-12-20.
 
+## The clock's card (stage 3b, first half)
+
+**The calendar and the notification list are the cards' ninth row**
+(`calendar_card.c`, `notify_panel.c`, `WIN_CARD_CALENDAR`): opened by Super+N
+or a click on the clock, which toywm hit-tests by `tray_clock_rect()`, ended as
+the others are. The code moved nearly as it was; the card is drawn square and
+opaque, and the compositor rounds and shadows it. Its durations menu, drawn
+inside the card, keeps its hairline and has no shadow.
+
+**What real systems do.** Windows keeps notifications in a service
+(wpnservice, the notification platform) and the shell's flyout only shows
+them; plasmashell IS the freedesktop notification server, so its history dies
+with it unless written down. **SaunaOS follows Windows** (picked 2026-12-21):
+
+- **toywm keeps the store** -- the rows, Do not disturb, each app's setting,
+  whether a card may show, and what a row does when clicked (a file opened, a
+  report, the sender answered). The pop-ups' callbacks stay C functions on the
+  compositor's thread, and the eleven places that post one did not change.
+- **It publishes a copy** after every change (`base/unotifyview.h`): a private
+  shared object, `wmnotify/<pid>`, granted to the shell alone and opened from
+  the compositor's pid, under a seqlock -- the clipboard history's shape
+  (`base/uclip_page.h`). Private, not the account's: notifications are what
+  other programs said to the person. The shell reads it when the card opens and
+  when toywm says it changed (`WIN_SHELL_NEWS_NOTIFY`, sent only while the card
+  is up), and the report reads it fresh.
+- **Every change is ASKED** (`WIN_REQ_SHELL_NOTIFY`: open a row, its x, Clear
+  all, Do not disturb, its durations), honoured from the shell only and only
+  while the clock's card is up. A row's x shows it gone when the copy says so,
+  one round trip later, never before.
+- **The history outlives the shell**: killed with the card up, the card goes
+  and the next shell shows the same rows.
+- **The clock ticks in the shell**: its time is read at each of the table's
+  ticks (every 100 ms while a card is up) and drawn when the second turns. The
+  week's first day is read again on every setting changed, as uapp re-reads the
+  locale.
+- **The reports**: `gui calendar --json` and `gui notify --json` are toywm's
+  halves (up, the clock's rect, unread, Do not disturb, the mark); `diag start
+  cards calendar` and `diag start cards notify` the shell's, and
+  `DebugConsole.json()` puts them together.
+
 ## Stages
 
 1. **Start and search.** In this order, each building and passing on its own:
@@ -364,8 +405,10 @@ is one frame; caught by screenshots inside the guest, 2026-12-20.
 2. **Decide.** Stage 1 met its bar, and stage 3 is picked (2026-12-20).
 3. **The cards over the strip, and the notifications.** Built in two halves:
    3a, the cards (**BUILT 2026-12-20**, above); 3b, the calendar with its
-   notification list and the pop-ups in the corner, which move together
-   (the list is the pop-ups' history). Picked 2026-12-20: Quick Settings,
+   notification list and the pop-ups in the corner. 3b is two commits
+   (picked 2026-12-21), the store staying toywm's: the clock's card
+   (**BUILT 2026-12-21**, above), then the pop-ups on a passive surface of
+   their own. Picked 2026-12-20: Quick Settings,
    the volume, brightness, network, battery, drives, keyboard layout and remote
    cards, the calendar with its notification list, and the pop-ups in the
    corner. THE TRAY'S ICONS AND THE CLOCK STAY with the strip until stage 4: they

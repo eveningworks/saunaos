@@ -1,7 +1,7 @@
 #ifndef WM_NOTIFY_H
 #define WM_NOTIFY_H
 
-// NOTIFICATIONS: the history in the clock's card, Do Not Disturb, each
+// NOTIFICATIONS: the history the clock's card shows, Do Not Disturb, each
 // app's own setting, and the server half of WIN_REQ_NOTIFY. The TOAST is
 // crash_notice.c's card -- every card it puts up, from a crash to a
 // client's notification, comes through wm_notify_note() first, which
@@ -64,35 +64,21 @@ int  wm_notify_dnd(void);              // in force now
 void wm_notify_tray_init(void);
 void wm_notify_poll(void);             // per frame: settings, DND's end, the badge
 
-// THE CLOCK CARD'S LEFT COLUMN: calendar_popup.c owns the card (an
-// overlay) and hands this the column's rect and its foot band's height.
-// The history newest first with Clear all, Do not disturb as a capsule
-// (ui/uui_capsule.h) whose chevron opens the durations, and the link to
-// Settings. The bell is gone from the tray: the clock carries the mark
-// (tray_set_clock_mark()), a dot for unread, the bell-slash while on.
-int  wm_notify_panel_w(void);
+// THE CLOCK CARD'S LEFT COLUMN is the desktop shell's to draw (its
+// notify_panel.c): this publishes the history for it (base/unotifyview.h) and
+// answers its WIN_REQ_SHELL_NOTIFY (WIN_SHELL_NOTE_*). The bell is gone from
+// the tray: the clock carries the mark (tray_set_clock_mark()), a dot for
+// unread, the bell-slash while Do not disturb is on.
 void wm_notify_panel_opened(void);   // the card opened: every row seen
-void wm_notify_panel_closed(void);
-void wm_notify_panel_draw(int x, int y, int w, int h, int foot_h);
-// 0 not ours, 1 handled, 2 handled and the card should close (a row
-// opened what it was about, the Settings link).
-int  wm_notify_panel_click(int x, int y, int w, int h, int foot_h, int mx, int my);
-int  wm_notify_panel_hover(int x, int y, int w, int h, int foot_h, int mx, int my);
-int  wm_notify_panel_key(int key);   // Esc closes the durations menu first
-int  wm_notify_panel_menu_open(void);   // the calendar's controls light for nothing meanwhile
-void wm_notify_damage(void);         // the card's
+void wm_notify_shell_request(int what, uint32_t arg);
+// The shell is about to be told to open the clock's card: the history is
+// its to read by then (wm_cards.c).
+void wm_notify_shell_ready(void);
 
-// For `gui notify --json`: the history newest first, unread, DND, and the
-// panel's rows, Do not disturb's body and chevron, Clear all, the clock
-// that opens it, and the durations menu (its first row; three of them).
-struct wm_notify_row_info {
-    uint32_t id;
-    const char *app, *title, *body;
-    int x, y, w, h;
-    int cx, cy, cs;          // the row's x, drawn while it is hovered
-};
-int wm_notify_state(int *unread, int *dnd, int *open, int *rx, int *ry, int *rw, int *rh,
-                    int sw[4], int chev[4], int clear[4], int button[4], int menu[4],
-                    struct wm_notify_row_info *out, int max);
+// For `gui notify --json`, the compositor's half: unread, Do not disturb,
+// whether the card is up, and the clock that opens it. The rows and the
+// card's controls are the shell's (`diag start cards notify`). Returns how
+// many rows are kept.
+int wm_notify_state(int *unread, int *dnd, int *open, int button[4]);
 
 #endif // WM_NOTIFY_H

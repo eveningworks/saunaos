@@ -45,7 +45,6 @@
 #include "base/ustartstore.h"
 #include "wm_tooltip.h"
 #include "context_menu.h"
-#include "calendar_popup.h"
 #include "volume_popup.h"
 #include "brightness_popup.h"
 #include "crash_notice.h"
@@ -1627,7 +1626,6 @@ void wm_run(void) {
         wmwd_phase("startbutton");
         taskbar_poll_config();
         taskbar_autohide_poll(); // after the mode it reads, before the frame it moves
-        calendar_poll_config(); // the locale's first weekday
         wm_shadow_poll_config(); // `desktop.shadows`, same poll
         wm_glass_poll_config();  // `desktop.transparency*`, same poll
         wm_anim_poll_config();   // `desktop.animations`, same poll
@@ -1837,10 +1835,6 @@ void wm_run(void) {
         // closed. It tracks its hovered row now and damages only its own
         // rect when that row changes, so a move within one row costs
         // nothing at all.
-        //
-        // The calendar still forces one -- it derives its `<`/`>` hover
-        // the old way, and doing to it what was done to the menu is the
-        // same three steps (docs/roadmap/roadmap.md).
         // EVERY OVERLAY'S HOVER, from one table (wm_overlay.h). This
         // used to name three of the six popups here and two more forty
         // lines down, each with its own idea of when to damage -- and
@@ -2151,11 +2145,11 @@ void wm_run(void) {
                     // on any wins; and like a click, they close an open
                     // popup first -- read before that, so a second press
                     // closes its own card rather than reopening it.
-                    int qs = wm_cards_asked() == WIN_CARD_QUICK, cal = calendar_open;
+                    int qs = wm_cards_asked() == WIN_CARD_QUICK, cal = wm_cards_asked() == WIN_CARD_CALENDAR;
                     wm_overlay_close_others(0);
                     if (key >= '1' && key <= '9') taskbar_activate_nth(key - '1');
                     else if (key == 'a' || key == 'A') { if (!qs && wm_quick_grouped()) wm_cards_open(WIN_CARD_QUICK, 0); }
-                    else if (key == 'n' || key == 'N') { if (!cal) calendar_open_now(); }
+                    else if (key == 'n' || key == 'N') { if (!cal) wm_cards_open(WIN_CARD_CALENDAR, 0); }
                     else wm_show_desktop_toggle();
                     WM_REDRAW();
                 } else if ((key == 't' || key == 'T' || key == 0x14) && f >= 0 && !windows[f]->desklet &&

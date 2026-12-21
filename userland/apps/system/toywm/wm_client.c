@@ -2063,6 +2063,10 @@ static void req_shell_card(int from, struct wmchan_msg *m) {
     if (from_shell(from)) wm_cards_request(m->a, (uint32_t)m->b, m->c);
 }
 
+static void req_shell_notify(int from, struct wmchan_msg *m) {
+    if (from_shell(from)) wm_notify_shell_request(m->a, (uint32_t)m->b);
+}
+
 static void req_shell_settings(int from, struct wmchan_msg *m) {
     m->text[sizeof m->text - 1] = '\0';
     if (from_shell(from)) wm_shell_settings(m->a, m->text, m->b);
@@ -2197,6 +2201,7 @@ static void (*const wm_req_table[])(int, struct wmchan_msg *) = {
     [WIN_REQ_SHELL_ACT] = req_shell_act,
     [WIN_REQ_SHELL_SETTINGS] = req_shell_settings,
     [WIN_REQ_SHELL_CARD] = req_shell_card,
+    [WIN_REQ_SHELL_NOTIFY] = req_shell_notify,
     [WIN_REQ_PONG] = req_pong,
     [WIN_REQ_SYNC_DONE] = req_sync_done,
     [WIN_REQ_CLOSE_PID] = req_close_pid,

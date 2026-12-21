@@ -13,7 +13,6 @@
 #include "wm_shadow.h"   // wm_damage_window_rect: the rect PLUS its shadow
 #include "kapi.h"
 #include "context_menu.h"
-#include "calendar_popup.h"
 #include "layout_popup.h"
 #include "confirm_dialog.h"
 #include "leave_page.h"
@@ -42,7 +41,6 @@ static int start_click(int mx, int my) {
 }
 static int start_covers(int mx, int my) { (void)mx; (void)my; return 0; }
 static int open_context(void) { return context_menu_open; }
-static int open_calendar(void){ return calendar_open; }
 // THE TRAY'S CARDS ARE THE SHELL'S WINDOW (wm_cards.h): its row opens one
 // from its icon and ends it on a press outside, as Start's does.
 static void cards_draw(int mx, int my) { (void)mx; (void)my; }
@@ -135,8 +133,6 @@ static const struct wm_overlay g_overlays[] = {
       WM_OVERLAY_REPAINT_WHILE_OPEN, 0 },
     { "start",    open_start,    start_draw,       start_click,
       0, 0, 0, 0, 0, 0, wm_shell_start_close, 0, start_covers, 0, 0, 0, 0 },
-    { "calendar", open_calendar, calendar_draw,    calendar_handle_click,
-      calendar_hover_at,         calendar_damage,         calendar_rect, 0, 0, calendar_key, calendar_close, 0, 0, 0, 0, 0, 0 },
     // The tray's cards (wm_cards.h): a card's icon opens it, a press
     // outside ends it -- before the closed rows below, each of which
     // opens from its own icon.
@@ -244,7 +240,7 @@ int wm_overlay_any_open(void) {
 const char *wm_overlay_parent(void) { return g_parent; }
 
 int wm_overlay_tray_card_open(void) {
-    static const char *const CARDS[] = { "cards", "layout", "calendar" };
+    static const char *const CARDS[] = { "cards", "layout" };
     for (int i = 0; i < OVERLAY_COUNT; i++)
         for (unsigned c = 0; c < sizeof CARDS / sizeof CARDS[0]; c++)
             if (!k_strcmp(g_overlays[i].name, CARDS[c]) && g_overlays[i].is_open()) return 1;

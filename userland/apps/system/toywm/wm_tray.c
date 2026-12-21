@@ -13,7 +13,6 @@
 #include "wm_conf.h"   // wm_setting_generation()
 #include "rt/sys.h"
 #include "wm_tray.h"
-#include "calendar_popup.h"   // its clock card ticks with the tray's
 #include "base/usetting.h"
 #include "wm_taskbar.h"     // the band, along the strip
 #include "media/icon_cache.h"
@@ -397,8 +396,6 @@ void tray_update_clock(void) {
     int narrow = taskbar_vertical() && !taskbar_wide_column();
     udate_format(buf, sizeof buf, &t, UDATE_TIME | (clock_seconds() && !narrow ? UDATE_SECONDS : 0));
     tray_set_text(clock_tray_id, buf);
-    // The calendar's clock card ticks with this one, from its own read.
-    calendar_clock_tick();
 }
 
 // The tray's icons run LARGER than a taskbar button's, because a tray
@@ -750,8 +747,8 @@ void tray_fallback_rect(int *x, int *y, int *w, int *h) {
 }
 
 // The clock's own box, for the two callers that need to know where it
-// is rather than what it says: wm_input.c hit-tests a click against it,
-// and calendar_popup.c anchors its panel to it. Both ask the walk above
+// is rather than what it says: wm_input.c and wm_cards.c hit-test a click
+// against it to open the clock's card. Both ask the walk above
 // rather than re-deriving "the leftmost item, probably" -- the clock is
 // item 0 and therefore leftmost TODAY, and an app registering a tray
 // item does not change where the clock is drawn but would change any

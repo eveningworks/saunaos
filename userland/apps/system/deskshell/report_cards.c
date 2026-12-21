@@ -14,6 +14,8 @@
 #include "layout_card.h"
 #include "remote_card.h"
 #include "drives_card.h"
+#include "calendar_card.h"
+#include "notify_panel.h"
 #include "ui/uui_drive.h"
 #include <stdarg.h>
 #include <stdio.h>
@@ -273,11 +275,71 @@ static void cmd_drives(struct dbg_out *o) {
                    g.tray_x + g.tray_w / 2, g.tray_y + g.tray_h / 2);
 }
 
+// The clock's card: the calendar's rect, its `<`/`>` centres and the grid,
+// from the SAME calendar_geometry() the drawing and the hit-testing use.
+// `today` beside the viewed month: the highlighted cell is a function of both,
+// and a test carrying its own clock would assert the HOST's date. Where the
+// clock is, is the compositor's half.
+static void cmd_calendar(struct dbg_out *o) {
+    struct calendar_geom g;
+    calendar_geometry(&g);
+    int ty, tm, td;
+    calendar_today(&ty, &tm, &td);
+    dbg_out_printf(o, "{\"open\":%s,\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,",
+                   calendar_open ? "true" : "false", g.x, g.y, g.w, g.h);
+    dbg_out_printf(o, "\"header_h\":%d,\"cell_w\":%d,\"cell_h\":%d,\"grid_x\":%d,\"grid_y\":%d,",
+                   g.header_h, g.cell_w, g.cell_h, g.grid_x, g.grid_y);
+    dbg_out_printf(o, "\"prev\":{\"cx\":%d,\"cy\":%d},\"next\":{\"cx\":%d,\"cy\":%d},"
+                      "\"title\":{\"cx\":%d,\"cy\":%d,\"text\":\"%s %d\"},",
+                   g.prev_x + g.prev_w / 2, g.prev_y + g.prev_h / 2, g.next_x + g.next_w / 2,
+                   g.next_y + g.next_h / 2, g.title_x + g.title_w / 2, g.title_y + g.title_h / 2,
+                   calendar_month_name(g.view_month), g.view_year);
+    dbg_out_printf(o, "\"view\":{\"year\":%d,\"month\":%d,\"days\":%d,\"first_col\":%d},",
+                   g.view_year, g.view_month, g.days, g.first_col);
+    dbg_out_printf(o, "\"today\":{\"year\":%d,\"month\":%d,\"day\":%d,\"col\":%d,\"row\":%d},",
+                   ty, tm, td, g.today_col, g.today_row);
+    dbg_out_printf(o, "\"week_numbers\":%s,\"week_x\":%d,\"week_w\":%d,",
+                   g.week_numbers ? "true" : "false", g.week_x, g.week_w);
+    dbg_out_printf(o, "\"card\":{\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d},\"link\":{\"cx\":%d,\"cy\":%d},",
+                   g.card_x, g.card_y, g.card_w, g.card_h, g.link_x + g.link_w / 2, g.link_y + g.link_h / 2);
+    dbg_out_printf(o, "\"week_start\":\"%s\"}\r\n", calendar_week_day_name(g.week_first));
+}
+
+// The clock card's notifications: the column while the card is up, Do not
+// disturb's body and chevron, Clear all, the durations menu, and the history
+// newest first, each row where it is drawn. Unread, Do not disturb and the
+// clock are the compositor's half.
+static void cmd_notify(struct dbg_out *o) {
+    static struct notify_panel_row_info r[64];   // static: off the dispatcher's frame
+    struct notify_panel_info p;
+    struct calendar_geom g;
+    calendar_geometry(&g);
+    int n = notify_panel_state(g.nf_x, g.nf_y, g.nf_w, g.nf_h, g.link_h, calendar_open, &p, r, 64);
+    int open = calendar_open;
+    dbg_out_printf(o, "{\"open\":%s,\"dnd\":%s,\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,"
+                      "\"switch\":[%d,%d,%d,%d],\"chevron\":[%d,%d,%d,%d],\"clear\":[%d,%d,%d,%d],"
+                      "\"menu\":[%d,%d,%d,%d],\"rows\":[",
+                   open ? "true" : "false", p.dnd ? "true" : "false", open ? g.nf_x : 0, open ? g.nf_y : 0,
+                   open ? g.nf_w : 0, open ? g.nf_h : 0, p.sw[0], p.sw[1], p.sw[2], p.sw[3], p.chev[0], p.chev[1],
+                   p.chev[2], p.chev[3], p.clear[0], p.clear[1], p.clear[2], p.clear[3], p.menu[0], p.menu[1],
+                   p.menu[2], p.menu[3]);
+    for (int i = 0; i < n; i++) {
+        dbg_out_printf(o, "%s{\"id\":%u,\"app\":\"", i ? "," : "", r[i].id);
+        dbg_out_jstr(o, r[i].app);
+        dbg_out_write(o, "\",\"title\":\"");
+        dbg_out_jstr(o, r[i].title);
+        dbg_out_printf(o, "\",\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,\"close\":[%d,%d,%d]}",
+                       r[i].x, r[i].y, r[i].w, r[i].h, r[i].cx, r[i].cy, r[i].cs);
+    }
+    dbg_out_write(o, "]}\r\n");
+}
+
 int report_card(const char *name, char *out, int cap) {
     static const struct { const char *name; void (*fn)(struct dbg_out *); } R[] = {
         { "quick", cmd_quick }, { "volume", cmd_volume }, { "brightness", cmd_brightness },
         { "network", cmd_network }, { "layout", cmd_layout }, { "battery", cmd_battery },
-        { "remote", cmd_remote }, { "drives", cmd_drives },
+        { "remote", cmd_remote }, { "drives", cmd_drives }, { "calendar", cmd_calendar },
+        { "notify", cmd_notify },
     };
     struct dbg_out o = { out, 0, cap };
     out[0] = 0;

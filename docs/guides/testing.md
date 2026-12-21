@@ -770,11 +770,13 @@ gui quick [--json]       Quick Settings: the card or the page in its place, the
                          person's `order` ("-" hidden), `editing`, and the
                          edit page as `editor` (Back, Reset, each row and
                          its switch)
-gui notify [--json]      notifications: the history newest first (each row's rect
-                         and x while the clock's card is open), unread, Do Not
+gui notify [--json]      notifications, the compositor's half: unread, Do Not
                          Disturb, the clock's mark (0 none, 1 unread, 2 DND),
-                         and the capsule's body and chevron, Clear all, the
-                         clock and the durations menu (its first row) rects
+                         rows kept, the clock's rect. DebugConsole.json() adds
+                         the desktop shell's `diag start cards notify`: the
+                         history newest first (each row's rect and x while the
+                         clock's card is up), the capsule's body and chevron,
+                         Clear all and the durations menu (its first row)
 gui spawn PATH [args]    run a ring-3 binary directly -- no Terminal in the loop
 gui watchdog [<ms>|off]  slow-frame threshold, plus how often it fired and
                          what frame work waited on (disk, lock, the CPU)
@@ -809,7 +811,10 @@ gui sync [TITLE]         the clients the input reached answer once it is present
 gui wait ... | gui waited TICKET   a condition the compositor decides, as a ticket
 gui close N | gui apps   close window N politely; the app registry
 gui tooltip | peek | login | osk [key CAP] | emoji | icons   the desktop's other surfaces
-gui calendar | volume | brightness | network | drives        the tray's other flyouts
+gui calendar | volume | brightness | network | drives        the tray's other cards: the
+                         compositor's half (up, the icon); DebugConsole.json() adds
+                         the shell's `diag start cards NAME`, the card in screen
+                         coordinates
 gui latency [reset] | frames [reset] | pacing [on|vblank|refresh|off] | present [full|hold on|off]
 gui idle [start|stop|screenoff] | background   the idle clock and saver; the live-wallpaper client
 gui shell [open|close]   the desktop shell's pid and its Start: down, opening or up, its rect, as JSON

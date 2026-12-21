@@ -12,13 +12,13 @@
 #include "base/ustartstore.h"
 #include "context_menu.h"
 #include "taskbar_jumplist.h"
-#include "calendar_popup.h"
 #include "volume_popup.h"
 #include "brightness_popup.h"
 #include "wm_overlay.h"
 #include "emoji_picker.h"
 #include "wm_taskbar.h"
 #include "wm_tray.h"
+#include "wm_cards.h"
 #include "wm_showdesk.h"
 #include "confirm_dialog.h"
 #include "desktop.h"
@@ -385,16 +385,14 @@ void wm_handle_left_click(int mx, int my) {
             wm_show_desktop_toggle();
             return;
         }
-        // THE CLOCK OPENS THE CALENDAR, and the rect comes from the tray
-        // itself (wm_tray.h) rather than from "the right end of the
-        // strip" -- an app-registered tray item moves the clock left,
-        // and a hit-test phrased as a screen edge would then open the
-        // popup from the wrong control.
+        // THE CLOCK OPENS ITS CARD, by the tray's own rect (wm_tray.h): an
+        // app's tray item moves the clock left. The cards' row opens it first
+        // (wm_cards_click()); this is for a press it did not take.
         {
             int cx, cy, cw, ch;
             if (tray_clock_rect(&cx, &cy, &cw, &ch) &&
                 uui_hit(cx, cy, cw, ch, mx, my)) {
-                calendar_open_now();
+                wm_cards_open(WIN_CARD_CALENDAR, 0);
                 return;
             }
         }

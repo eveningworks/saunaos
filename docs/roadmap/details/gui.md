@@ -287,7 +287,7 @@ from the timezone's city), and a tray toggle.
 Put on the roadmap 2026-12-19 with the edge track. `ugfx_blit_genie()` pours a window DOWN into a button below it, and squash collapses onto the strip's top edge; with the strip elsewhere both would fold into one row short of the button, so `effect_for_edge()` (`wm_anim.c`) picks scale instead. KWin's Magic Lamp bends toward any edge: the genie's band would run along the strip's axis.
 ### More desklets: a weather and a calendar desklet
 
-Put on the roadmap 2026-12-19 with the first three desklets (`docs/design/desklets-design.md`). A weather desklet needs a forecast source reached over the network, which no part of SaunaOS fetches yet; a calendar desklet is the tray calendar's month (calendar_popup.c) as a plugin. Also: `desklets_test.py` finds the strip's buttons from the host's geometry at the screen's scale, because a desklet reports no widget map (`WIN_REQ_WIDGET`) -- a map would let it ask.
+Put on the roadmap 2026-12-19 with the first three desklets (`docs/design/desklets-design.md`). A weather desklet needs a forecast source reached over the network, which no part of SaunaOS fetches yet; a calendar desklet is the tray calendar's month (the desktop shell's calendar_card.c) as a plugin. Also: `desklets_test.py` finds the strip's buttons from the host's geometry at the screen's scale, because a desklet reports no widget map (`WIN_REQ_WIDGET`) -- a map would let it ask.
 
 ### A Network desklet -- each card's traffic over the last minute, its address and link
 
@@ -496,7 +496,8 @@ and Doom (which needed it to read a WAD's lump directory) runs on it.
 Desktop calendar: DONE 2026-08-24. A popup panel above the taskbar,
 opened by clicking the tray clock, showing a month grid with today in
 the accent, `<`/`>` paging and a title that snaps back to today
-(`userland/apps/system/toywm/calendar_popup.c`). Days are not clickable -- there are no
+(`userland/apps/system/toywm/calendar_popup.c`, the desktop shell's
+`calendar_card.c` since 2026-12-21) <!-- path-ok: history -->. Days are not clickable -- there are no
 events to select one for. The week's first column is the locale's
 (`locale.week.start`, else the region's). Redesigned 2026-10-01 from
 mockups: a clock card (time, long date, zone) on top, the neighbouring

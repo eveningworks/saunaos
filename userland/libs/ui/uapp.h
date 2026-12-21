@@ -765,6 +765,9 @@ void uapp_shell_card(int what, uint32_t serial, int card);
 void uapp_shell_row(int what, uint32_t app, int name, int x, int y, int w, int h);
 void uapp_shell_act(int what);
 void uapp_shell_settings(int what, const char *text);
+// A change to the notifications the compositor keeps (WIN_REQ_SHELL_NOTIFY):
+// `what` is WIN_SHELL_NOTE_*, `arg` a row's id or the switch.
+void uapp_shell_notify(int what, uint32_t arg);
 
 // ANSWER A DIAGNOSTIC as `name` (base/udiag.h's udiag_serve(), asked each
 // time this program's loop wakes), for state only this program has -- what

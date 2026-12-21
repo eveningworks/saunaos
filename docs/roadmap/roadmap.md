@@ -597,7 +597,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 **Needs:** nothing. Collected 2026-12-15 against Windows 11 and KDE; not yet picked. Lock in Start, virtual desktops and Night light are already listed (Users and privilege; Desktop visual polish).
 
-**Status (2026-12-21; `tray:`, `start:`, `taskbar:`, `clipboard:`, `desklets:`, `focus:`, `deskshell:`):** last shipped: the tray's cards -- Quick Settings and the seven others -- in the desktop shell, timed on the ASUS (stage 3a of `docs/design/deskshell-design.md`). Next: the calendar and the notifications (stage 3b), or stop; not picked.
+**Status (2026-12-21; `tray:`, `start:`, `taskbar:`, `clipboard:`, `desklets:`, `focus:`, `deskshell:`):** last shipped: the clock's card -- the calendar and the notification list -- in the desktop shell, the history kept by toywm and published to it (stage 3b's first half of `docs/design/deskshell-design.md`). Next: the pop-ups in the corner on a passive surface (3b's second half), picked.
 
 - [ ] The genie and squash minimize effects toward a taskbar on the top or a side -- they fall back to scale there
 - [ ] More desklets: a weather and a calendar desklet
@@ -608,7 +608,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] Tabs in the Note desklet -- several notes in one card
 - [ ] The Note desklet's text menu -- Cut, Copy, Paste, Select all on a right-click over the text
 - [ ] The Note desklet's colours -- a sticky-note yellow and others, its own ground beside the looks
-- [ ] The calendar, its notifications and the pop-ups into `deskshell` -- stage 3b of `docs/design/deskshell-design.md`, not picked
+- [ ] The notification pop-ups into `deskshell`, on a passive surface -- stage 3b's second half, `deskshell-design.md`
 - [ ] The taskbar with its tray icons, then the desktop's icons, into `deskshell` -- its stages 4 and 5, not picked
 
 *31 done -- [roadmap-done.md](roadmap-done.md#taskbar-and-desktop-shell)*

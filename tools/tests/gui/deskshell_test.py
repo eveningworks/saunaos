@@ -36,17 +36,23 @@ killed with a card up, the card goes and the shell comes back; an opening it
 died on is owed to the next shell; a stranger asking for the cards' surface
 is refused.
 
+And the clock's card, the calendar with the notifications: Super+N shows it,
+drawn where `gui calendar` says, its rows the history the compositor keeps --
+which outlives a shell killed with the card up; a stranger's ask to clear it,
+made with the card up, is refused, where the shell's own Clear all clears it.
+
 Positive controls, each run once when this was written (2026-12-20):
   * wm_shell_key_target() answering -1 reddens what is typed reaching the shell
     and not the window under it, Esc, and what follows from Start staying up;
   * wm_shell_client_gone() dropping an opening reddens the one the shell died
     on, and nothing else;
-  * from_shell() answering 1 for anyone reddens the stranger's refusal.
+  * from_shell() answering 1 for anyone reddens the stranger's refusal --
+    of the cards' surface, and (2026-12-21) of the history's clearing.
 
     python3 tools/tests/gui/deskshell_test.py [--instance N] [--in-gui]
 """
 
-RUNNER = {"covers": "the desktop shell: run from sign-in, Start's and the tray cards' surfaces, their keys and grab, crash, hang, a stranger refused"}
+RUNNER = {"covers": "the desktop shell: run from sign-in, Start's and the tray cards' surfaces, their keys and grab, crash, hang, a stranger refused; the clock's card and the history it does not own"}
 
 import argparse
 import os
@@ -467,6 +473,72 @@ def run_cards(dbg, qmp, res, tmp):
               str([w["title"] for w in dbg.windows()]))
 
 
+def titles(dbg):
+    return [row["title"] for row in dbg.json("gui notify --json").get("rows", [])]
+
+
+def run_calendar(dbg, qmp, res, tmp):
+    """The clock's card: the calendar and the notifications, whose history the
+    compositor keeps -- it outlives the shell, and only the shell may change it."""
+    s = ready(dbg)
+    if not res.check("the shell is there for the clock's card", bool(s), str(shell(dbg))):
+        return
+    dbg.send("sh config set desktop.notifications.dnd off")
+    dbg.send("sh spawn /bin/tosh -c notify -a Probe Kept Across")
+    res.check("a notification is kept in the history", bool(poll(lambda: "Kept" in titles(dbg), 30.0)),
+              str(titles(dbg)))
+    dbg.settle()
+    sc = dbg.state()["screen"]
+    before = crop(qmp, tmp, "kbefore", (0, 0, sc["w"], sc["h"]))
+    dbg.key("n", mods="super")
+    up = cards_are(dbg, "up") and shell(dbg)["shows"] == "calendar"
+    res.check("Super+N shows the clock's card", up, str(shell(dbg)))
+    dbg.settle()
+    cal = dbg.json("gui calendar --json")
+    x, y, w, h = shell(dbg)["card_rect"]
+    res.check("...where the calendar says it is", [cal.get(k) for k in ("x", "y", "w", "h")] == [x, y, w, h],
+              f"calendar {cal}, card {[x, y, w, h]}")
+    after = crop(qmp, tmp, "kafter", (0, 0, sc["w"], sc["h"]))
+    share = share_changed(before.crop((x, y, x + w, y + h)), after.crop((x, y, x + w, y + h)))
+    res.check("...and is drawn", share > 0.9, f"{share:.0%} of the card's box changed")
+    nf = dbg.json("gui notify --json")
+    row = next((r for r in nf.get("rows", []) if r["title"] == "Kept"), None)
+    res.check("...its row drawn in the card", bool(row) and row["w"] > 0 and x <= row["x"] < x + w,
+              f"row {row}, card {[x, y, w, h]}")
+    res.check("...and seen: nothing unread with the card up", nf.get("unread") == 0, str(nf))
+
+    # --- the shell dies with it up: the card goes, the history does not
+    pid = shell(dbg)["host"]
+    dbg.send(f"gui kill {pid}")
+    res.check("killed with the clock's card up, the card goes", cards_are(dbg, "down"), str(shell(dbg)))
+
+    # --- a stranger asks for it cleared, with the card up: refused. The card
+    # is asked for again at once, which brings a shell back however often it
+    # died (the earlier kills may have used up its quick restarts).
+    dbg.logs("winclient: asked for the notifications")
+    dbg.send("sh rm /tmp/winclient.clear")
+    dbg.send(f"gui spawn {UNDER} --clear-notify")   # it asks once the file is there
+    dbg.wait_window("Clear asker", 10.0)
+    dbg.key("n", mods="super")
+    s = ready(dbg, not_pid=pid)
+    res.check("...the next Super+N brings a shell back", bool(s) and cards_are(dbg, "up"), str(shell(dbg)))
+    res.check("...and the history is still there, the compositor's", "Kept" in titles(dbg), str(titles(dbg)))
+    dbg.send("sh touch /tmp/winclient.clear")   # the card is up: now
+    asked = poll(lambda: dbg.logs("winclient: asked for the notifications"), 10.0)
+    dbg.settle()
+    res.check("a stranger's ask to clear the history, with the card up, is refused",
+              bool(asked) and cards(dbg) == "up" and "Kept" in titles(dbg),
+              f"asked={bool(asked)} cards={cards(dbg)} rows={titles(dbg)}")
+    # The control: the shell's own Clear all does clear it.
+    nf = dbg.json("gui notify --json")
+    cx, cy, cw, ch = nf["clear"]
+    dbg.click(cx + cw // 2, cy + ch // 2)
+    res.check("...where the shell's own Clear all clears it (the control)",
+              bool(poll(lambda: titles(dbg) == [], 10.0)), str(titles(dbg)))
+    dbg.key(ESC)
+    res.check("Esc ends the clock's card", cards_are(dbg, "down"), str(shell(dbg)))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     port_guard.add_instance_args(ap)
@@ -483,6 +555,7 @@ def main():
         with tempfile.TemporaryDirectory() as tmp:
             run(dbg, qmp, res, tmp)
             run_cards(dbg, qmp, res, tmp)
+            run_calendar(dbg, qmp, res, tmp)
     finally:
         dbg.close()
         qmp.close()

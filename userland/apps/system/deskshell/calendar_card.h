@@ -1,16 +1,13 @@
-#ifndef CALENDAR_POPUP_H
-#define CALENDAR_POPUP_H
+#ifndef DESKSHELL_CALENDAR_CARD_H
+#define DESKSHELL_CALENDAR_CARD_H
 
 #include <stdint.h>
 
-// The taskbar's calendar: a month grid in a panel docked above the
-// clock, opened by clicking the clock and dismissed by clicking
-// anywhere outside it. THE CARD IS TWO COLUMNS: the notifications
-// (wm_notify.h's panel) on the left, the calendar on the right --
-// GNOME's date menu, picked from mockups 2026-12-15. Same peer-file pattern as start_menu.h and
-// context_menu.h -- state, drawing and hit-testing for one popup,
-// sharing the window manager's globals through wm_internal.h rather
-// than being an independently-reasoned module.
+// The clock's card: a month grid docked above the clock, a row of the
+// tray's cards (cards.c) that the compositor opens on a click on the clock
+// and ends on a press outside it (toywm's wm_cards.c). THE CARD IS TWO
+// COLUMNS: the notifications (notify_panel.h) on the left, the calendar on
+// the right -- GNOME's date menu, picked from mockups 2026-12-15.
 //
 // WHY THE PANEL OWNS IT RATHER THAN AN APP. Windows 11, GNOME Shell,
 // KDE Plasma's digital-clock applet and XFCE's clock plugin all put the
@@ -28,60 +25,45 @@
 // broken control.
 //
 // The week's first column is the locale's first weekday
-// (`locale.week.start`, else the region's), polled the same way the
-// taskbar polls `desktop.start.button`.
+// (`locale.week.start`, else the region's), read again when a setting
+// changes.
 
-// Whether the popup is currently open -- read by wm_render.c (draw or
-// not, and to force the full-screen overlay repaint) and wm_input.c.
 extern int calendar_open;
 
-// Opens the popup at TODAY's month, closing the Start and context menus
-// -- the three are mutually exclusive, as on every desktop. Called from
-// wm_input.c when the click lands on the tray clock.
+// The card table's row (cards.c): opened at TODAY's month when the
+// compositor says so, closed with no action (safe when already closed).
 void calendar_open_now(void);
-
-// Closes it with no action. Safe to call when it is already closed.
 void calendar_close(void);
 
-// Adopts the locale's first weekday -- called once per frame from wm.c
-// beside taskbar_poll_config(). The idle cost is one compare; the tray
-// clock's wm_locale_sync() is what notices a change of region.
+// Adopts the locale's first weekday: at each opening, and when a setting
+// changed while it is up.
 void calendar_poll_config(void);
 
-// Draws the panel, using the live cursor for the `<`/`>` hover -- a
-// no-op when closed, same "caller may still check, this just draws"
-// contract as start_menu_draw()/context_menu_draw().
-// The overlay registry's hover and damage ops -- see wm_overlay.h.
-// These are what retired this popup's full-screen repaint per mouse
-// move: 1 = `<`, 2 = `>`, 3 = the title, 0 = none.
+// The hovered token -- 1 `<`, 2 `>`, 3 the title, 4 the link, 100+ the
+// notifications' column, 0 none -- compared by the table, which draws the
+// card again when it moves.
 int calendar_hover_at(int mx, int my);
 void calendar_damage(void);
-// The clock card's second: once per compositor tick, with the tray clock.
-// The card draws the time read HERE, never the RTC at draw time.
+// The card's clock, read at each of the table's ticks while it is up
+// (cards_tick()) and drawn again when its second turns. The card draws the
+// time read HERE, never the RTC at draw time.
 void calendar_clock_tick(void);
-// Where it is, for wm_overlay.h's automatic damage. 0 when it has
-// no rect to report.
 int calendar_rect(int *x, int *y, int *w, int *h);
 
 void calendar_draw(int mx, int my);
 
-// Handles a left click at (mx, my) while the popup is open: pages the
-// month, snaps back to today, or closes when the click lands outside.
-// Returns 1 when wm_input.c should stop there, 0 when it should carry
-// on with its ordinary handling -- which is not simply "was it open".
-// A dismissing click on the TASKBAR falls through, so the Start button
-// acts on the same click that closed the popup (see the .c file for the
-// three cases); a dismissing click anywhere else is swallowed, as it is
-// for any open menu.
+// A press inside the card: pages the month, snaps back to today, opens a
+// link, or goes to the notifications' column. Always 1: a press outside is
+// the compositor's to answer.
 int calendar_handle_click(int mx, int my);
-// Esc closes the notifications' durations menu first, then the card.
+// Esc closes the notifications' durations menu; 0 lets it end the card.
 int calendar_key(int key, uint8_t mods);
 
-// The popup's live geometry, for the debug console (`gui calendar`) and
+// The card's live geometry, for its report (`diag start cards calendar`) and
 // therefore for tests -- the SAME numbers drawing and hit-testing use,
 // so a test cannot be told a different position from the one a click
 // would land on (the lesson `gui taskbar` was rewritten for). Valid
-// whether or not the popup is open, which is what lets a test read the
+// whether or not the card is open, which is what lets a test read the
 // clock's own rect and the panel's expected position before opening it.
 struct calendar_geom {
     int x, y, w, h;            // the panel
@@ -105,7 +87,7 @@ struct calendar_geom {
 };
 void calendar_geometry(struct calendar_geom *out);
 
-// Today's date, as the popup sees it (local time, per the `timezone`
+// Today's date, as the card sees it (local time, per the `timezone`
 // setting). Reported by the debug console so a test can compute which
 // cell must be highlighted without a second clock of its own.
 void calendar_today(int *out_year, int *out_month, int *out_day);

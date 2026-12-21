@@ -1,6 +1,7 @@
 // THE TRAY'S CARDS, the shell's second window (docs/design/deskshell-design.md,
-// stage 3): Quick Settings and the network, volume, brightness, battery,
-// keyboard layout, remote desktop and drives cards. toywm keeps their icons
+// stage 3): Quick Settings, the network, volume, brightness, battery, keyboard
+// layout, remote desktop and drives cards, and the clock's -- the calendar
+// with the notifications, whose history toywm keeps. toywm keeps their icons
 // and says which card to show and when it is over (wm_cards.c); this runs
 // them, and answers what they asked of the compositor when they were drawn
 // there (card_wm.h).
@@ -21,6 +22,8 @@
 #include "layout_card.h"
 #include "remote_card.h"
 #include "drives_card.h"
+#include "calendar_card.h"
+#include "notify_panel.h"
 #include "slider_card.h"
 #include "flyout.h"
 #include "ui/uui_popup.h"
@@ -56,6 +59,7 @@ static int battery_up(void)      { return battery_open; }
 static int layout_up(void)       { return layout_open; }
 static int remote_up(void)       { return remote_open; }
 static int drives_up(void)       { return drives_open; }
+static int calendar_up(void)     { return calendar_open; }
 
 static const struct card CARDS[] = {
     { "quick", WIN_CARD_QUICK, quick_open, quick_show, wm_quick_close, wm_quick_draw, wm_quick_click,
@@ -75,6 +79,8 @@ static const struct card CARDS[] = {
       battery_handle_click, battery_hover_at, battery_rect, 0, 0, 0 },
     { "layout", WIN_CARD_LAYOUT, layout_up, layout_open_page, layout_close, layout_draw, layout_handle_click,
       layout_hover_at, layout_rect, 0, layout_key, 0 },
+    { "calendar", WIN_CARD_CALENDAR, calendar_up, calendar_open_now, calendar_close, calendar_draw,
+      calendar_handle_click, calendar_hover_at, calendar_rect, 0, calendar_key, 0 },
 };
 #define NCARDS ((int)(sizeof CARDS / sizeof CARDS[0]))
 
@@ -393,6 +399,11 @@ int cards_event(const struct win_event *ev) {
         return 1;
     }
     if (ev->type == WIN_EV_SHELL_PLACED) { g_cx = ev->a; g_cy = ev->b; g_grow = (int)ev->mods; return 1; }
+    if (ev->type == WIN_EV_SHELL_NEWS && ev->a == WIN_SHELL_NEWS_NOTIFY) {
+        if (calendar_open) notify_panel_changed();
+        sync();
+        return 1;
+    }
     if (ev->type == WIN_EV_SHELL_NEWS && ev->a == WIN_SHELL_NEWS_OSK) {
         osk_open = ev->b;
         if (g_serial) wm_quick_damage();
@@ -402,7 +413,10 @@ int cards_event(const struct win_event *ev) {
     return 0;
 }
 
-void cards_setting_changed(void) { g_gen++; }
+void cards_setting_changed(void) {
+    g_gen++;
+    calendar_poll_config();
+}
 
 // WHAT THE CARDS WAIT FOR BY THEMSELVES, while one is up: a slider's
 // debounced write (also just after it closed), the rows of Quick Settings'
@@ -425,6 +439,7 @@ void cards_tick(void) {
     if (!g_serial) return;
     wm_quick_poll();
     layout_poll();
+    if (calendar_open) calendar_clock_tick();   // drawn again when the second turns
     uint64_t now = sys_monotonic_ns();
     if (now >= g_next_second) {
         g_next_second = now + 1000000000ull;

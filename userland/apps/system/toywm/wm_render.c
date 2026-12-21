@@ -14,7 +14,6 @@
 #include "wm_dnd.h"
 #include "wm_rawin.h"
 #include "context_menu.h"
-#include "calendar_popup.h"
 #include "ui/uui_popup.h"
 #include "ui/uui_anim.h"     // the frame's pinned instant (wm_frame_ns())
 #include "volume_popup.h"
@@ -791,7 +790,7 @@ static enum wm_cursor_kind client_cursor_at(int mx, int my) {
     // I-beam, as over any field in a window (wm_overlay.h's `text_at`).
     if (wm_overlay_text_at(mx, my)) return WM_CURSOR_TEXT;
     if (wm_login_open) return WM_CURSOR_NORMAL;
-    if (context_menu_open || calendar_open || wm_overlay_modal_open()) return WM_CURSOR_NORMAL;
+    if (context_menu_open || wm_overlay_modal_open()) return WM_CURSOR_NORMAL;
     if (taskbar_band_hit(mx, my)) return WM_CURSOR_NORMAL;
 
     const int *order = wm_stacking(0);

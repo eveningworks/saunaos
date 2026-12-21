@@ -1865,6 +1865,8 @@ struct win_shell_row {
 #define WIN_SHELL_NEWS_APPS 1   // the application entries: read them again
 #define WIN_SHELL_NEWS_PIN  2   // `mods`: an app's hash; b: 1 pinned now, 0 not
 #define WIN_SHELL_NEWS_OSK  3   // b: the on-screen keyboard is up (1) or not (0)
+#define WIN_SHELL_NEWS_NOTIFY 4 // the notification history changed: read it again
+                                // (base/unotifyview.h); b: its serial
 // The footer's and the cards' other asks, beside WIN_REQ_SHELL_ACT's four:
 #define WIN_SHELL_SCREENSHOT 5   // Screenshot
 #define WIN_SHELL_OSK        6   // the on-screen keyboard, up or down
@@ -1895,7 +1897,8 @@ struct win_shell_row {
 #define WIN_CARD_LAYOUT     6
 #define WIN_CARD_REMOTE     7
 #define WIN_CARD_DRIVES     8
-#define WIN_CARD_COUNT      9
+#define WIN_CARD_CALENDAR   9   // the clock's: the calendar and the notifications
+#define WIN_CARD_COUNT      10
 #define WIN_CARD_F_ITSELF   0x1   // nobody asked: a stick arrived (it closes itself when left alone)
 // a, b: the corner a card is docked at; mods: which way from it a card
 // grows (WIN_CARD_GROWS_*; neither is up and to the left, a bottom taskbar's).
@@ -1909,6 +1912,17 @@ struct win_shell_row {
 // that card's icon too); b: the serial it answers; c: the card it shows now.
 #define WIN_REQ_SHELL_CARD    72
 #define WIN_SHELL_SHOWS 3
+// THE NOTIFICATIONS ARE THE COMPOSITOR'S: it keeps the history and publishes
+// it (base/unotifyview.h), and the clock's card asks for each change. a:
+// WIN_SHELL_NOTE_*, b: a row's id (OPEN, FORGET) or the switch (DND: 1 on, 0
+// off; DND_FOR: 0 an hour, 1 four, 2 until turned off -- and on). Honoured
+// only while that card is up. OPEN does what the row is about and ends it.
+#define WIN_REQ_SHELL_NOTIFY  73
+#define WIN_SHELL_NOTE_OPEN    1
+#define WIN_SHELL_NOTE_FORGET  2   // its x: gone, and a client's told CLOSED
+#define WIN_SHELL_NOTE_CLEAR   3   // Clear all
+#define WIN_SHELL_NOTE_DND     4
+#define WIN_SHELL_NOTE_DND_FOR 5
 
 // --- the launch token (base/uactivation.h) -------------------------------
 //

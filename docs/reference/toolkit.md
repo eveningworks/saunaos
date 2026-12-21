@@ -108,6 +108,7 @@
 | `umsexpand.h` | Microsoft's COMPRESS.EXE formats undone -- what EXPAND.EXE and LZEXPAND.DLL did: SZDD (Windows 3.1, MS-DOS 6) and KWAJ (Windows for Workgroups 3.11, MS-DOS 6.2x), the `FILE.EX_` on every setup disk. |
 | `unametpl.h` | A FILE-NAME TEMPLATE: literal text with <tokens> the caller fills -- "shot-<date>-<time>" -> "shot-20261007-142233". |
 | `unavhist.h` | unavhist -- BACK AND FORWARD through the folders a view has shown: the File Manager's panes and the file chooser. |
+| `unotifyview.h` | THE NOTIFICATION HISTORY AS THE COMPOSITOR PUBLISHES IT, for the desktop shell to draw (docs/design/deskshell-design.md, stage 3b). |
 | `unum.h` | A number written the way the LC_NUMERIC locale writes it: format it the C way ("1234567.89", "12.5%", "1.2 MiB") and pass the string through unum_localize(), which swaps in the decimal mark and, wi... |
 | `uopen.h` | uopen -- which program opens this file? |
 | `uosrelease.h` | uosrelease.h -- which build of SaunaOS this machine runs: /etc/os-release, os-release(5)'s shape. |
