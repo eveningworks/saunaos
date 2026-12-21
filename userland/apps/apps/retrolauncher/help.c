@@ -25,6 +25,8 @@ static const struct { const char *caption, *text; } HELP[] = {
                              "as it fits; Whole steps keeps every pixel the same size, so it stays sharp." },
     { "Mouse", "Seamless lets the pointer move freely in and out of the picture. Locked keeps it inside, for "
                "games that steer with the mouse; Ctrl+F10 frees it." },
+    { "Reduce flicker", "Keeps things from blinking in games that erase and redraw them in view, such as Sopwith. "
+                        "The picture comes a moment later. Auto turns it on when a game is seen doing that." },
     // Both kinds of program.
     { "Scale", "How much the picture is enlarged in its window. Auto picks a size that fits your screen." },
     { "Scaled by", "How enlarged pixels look. Sharp keeps edges crisp, Pixels shows exact squares, Smooth "

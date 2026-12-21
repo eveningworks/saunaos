@@ -730,6 +730,65 @@ int dos16_screen_same(const struct dos16_screen *a, const struct dos16_screen *b
     return n == dos16_screen_bytes(b) && !memcmp(a, b, n);
 }
 
+static void steady_drop(struct dos16_steady *k) {
+    free(k->shown);
+    free(k->gone);
+    *k = (struct dos16_steady){ .found = k->found };
+}
+
+void dos16_steady_free(struct dos16_steady *k) {
+    steady_drop(k);
+    k->found = 0;
+}
+
+// COUNTED FROM WHEN THE SHOWN VALUE WENT, NOT FROM WHEN THE NEW ONE SETTLED: a pixel that changes at
+// every retrace (a scrolling picture) never settles, and would stand still for ever.
+#define STEADY(shown, now) do { \
+        for (size_t i = 0; i < n; i++) { \
+            int same = (shown)[i] == (now)[i], g = same ? 0 : k->gone[i] + 1; \
+            back += same && k->gone[i]; \
+            went += g == 1; \
+            if (g == DOS16_STEADY_HOLD) (shown)[i] = (now)[i], g = 0; \
+            k->gone[i] = (uint8_t)g; \
+        } \
+    } while (0)
+
+int dos16_steady(struct dos16_steady *k, struct dos16_screen *s, enum dos16_steady_mode mode) {
+    size_t n = (size_t)s->w * s->h, px = s->gfx == 2 ? sizeof *s->rgb : sizeof *s->idx;
+    int on = mode == DOS16_STEADY_ON || (mode == DOS16_STEADY_AUTO && k->found);
+    if (!s->gfx || !n || mode == DOS16_STEADY_OFF || (!on && (s->gfx == 2 || n > DOS16_STEADY_AUTO_MAX))) {
+        steady_drop(k);
+        return 0;
+    }
+    if (!k->shown || k->gfx != s->gfx || k->w != s->w || k->h != s->h) {
+        steady_drop(k);
+        k->shown = malloc(n * px);
+        k->gone = calloc(n, 1);
+        if (!k->shown || !k->gone) {
+            steady_drop(k);
+            return 0;
+        }
+        k->gfx = s->gfx, k->w = s->w, k->h = s->h;
+        memcpy(k->shown, s->idx, n * px);
+        return 0;
+    }
+    uint32_t went = 0, back = 0;
+    if (s->gfx == 2) STEADY((uint32_t *)k->shown, s->rgb);
+    else STEADY((uint8_t *)k->shown, s->idx);
+    if (on) {
+        memcpy(s->idx, k->shown, n * px);
+        return 0;
+    }
+    k->went += went, k->back += back;
+    k->back_pics += back * 2000ull >= n;
+    if (++k->pics < DOS16_STEADY_PICS) return 0;
+    k->found = k->went * 50ull >= n && k->back_pics >= DOS16_STEADY_PICS / 8 && k->back * 8ull >= k->went * 7ull;
+    k->pics = k->back_pics = 0;
+    k->went = k->back = 0;
+    return k->found;
+}
+#undef STEADY
+
 void dos16_row_text(const struct dos16_screen *s, int r, char *out, unsigned cap) {
     unsigned n = 0;
     for (int col = 0; col < s->cols && n + 1 < cap; col++) out[n++] = (char)s->cells[(r * s->cols + col) * 2];

@@ -164,6 +164,10 @@ assembled at seed time into /usr/share/w16/dos), so nothing foreign is involved.
    pointer as soon as it is over the picture -- relative motion adds up on its top row, the real pointer
    stays put; Ctrl+F10 frees it, and a click on the picture locks it again.
 
+24. **Reduce flicker** (`reduce_flicker`, dos16.c's dos16_steady()): blinkbox.com, whose box is gone for 2
+   retraces of every 6, opened on Auto -- found, `dos_steady=on` kept, the box in every screendump; View >
+   Reduce flicker > Off is kept and the box blinks; On holds it again.
+
 `--only CASE ...` runs some cases alone. Every check above reads the picture below the menu bar, at its
 rect from the bar's own reported height.
 
@@ -184,7 +188,7 @@ RUNNER = {"name": "dos16_window",
                           "screen effect live, Alt and F10 still the program's), free resizing (4:3 on black, a "
                           "size kept across modes, maximize, View > Size), snapshots (Ctrl+F5, the Ctrl+F6 "
                           "overlay, going back to an earlier mode and running on, Delete, a restored machine "
-                          "running on with no input), Machine > Translate code (JIT) live and kept, the Drives menu (a live disc swap by Ctrl+F4, Eject, Recent), the floppy "
+                          "running on with no input), Machine > Translate code (JIT) live and kept, View > Reduce flicker (Auto finding a program, Off, On), the Drives menu (a live disc swap by Ctrl+F4, Eject, Recent), the floppy "
                           "drive A: (read, written, swapped, unmounted with the window) and the "
                           "keycap sheet of the window's keys"}
 
@@ -2105,8 +2109,68 @@ def jit_switch(dbg, qmp, res, tmp):
         dbg.as_user(f"rm -f {conf}")
 
 
+def reduce_flicker(dbg, qmp, res, tmp):
+    """blinkbox.com's box, gone for 2 retraces of every 6: View > Reduce flicker on Auto finds the program out,
+    keeps dos_steady=on and shows the box in every screendump; Off lets it blink again; On holds it."""
+    from PIL import Image
+    prog, title = "blinkbox.com", "BLINKBOX.COM - DOS"
+    conf = CONF.format(prog)
+    path = os.path.join(tmp, "dos16_steady.png")
+    SHOTS = 20                                         # a blinking box is in all of them once in 3000 runs
+
+    def lacking(n, enough):                            # screendumps (never settled: it blinks) without the box
+        p, gone = pic(dbg, title), 0
+        x, y = p["x"] + p["w"] // 2, p["y"] + (p["h"] - status_h(dbg)) // 2
+        for _ in range(n):
+            qmp.screenshot(path, stable=False)
+            with Image.open(path) as im:
+                gone += min(im.convert("RGB").getpixel((x, y))) < 200
+            if gone >= enough:
+                break
+        return gone
+
+    def kept(word):
+        return poll(lambda: f"dos_steady={word}" in dbg.as_user(f"cat {conf}"), 10)
+
+    def choose(row):                                   # View > Reduce flicker > row (Auto, On, Off)
+        menu_click(dbg, title, "menu.title 1")
+        poll(lambda: "menu.item 0 2" in layout(dbg), 6)
+        menu_click(dbg, title, "menu.item 0 2")
+        poll(lambda: f"menu.item 1 {row}" in layout(dbg), 6)
+        menu_click(dbg, title, f"menu.item 1 {row}")
+        dbg.warp_cursor(qmp, 5, 5)
+        poll(lambda: "menu.popup 0" not in layout(dbg), 6)
+
+    try:
+        status_h(dbg)                                  # measured first: it opens a window of its own
+        dbg.as_user(f"printf 'scale=1\\n' > {conf}")
+        LOG.clear()
+        dbg.logs("w16-dos: layout ", clear=True)
+        win = dbg.spawn(f"/bin/w16 {DIR}/{prog} f", title)
+        res.check(f"{prog} opens", win is not None, "no window")
+        if not win:
+            return
+        found = kept("on")
+        n = lacking(SHOTS, 1)
+        res.check("Reduce flicker on Auto finds a program blinking what it draws: dos_steady=on kept, the box in every "
+                  "screendump", found and n == 0, f"kept {found}, {n} without the box: {dbg.as_user(f'cat {conf}')!r}")
+        choose(2)
+        off = kept("off")
+        n = lacking(SHOTS * 3, 1)
+        res.check("View > Reduce flicker > Off is kept, and the box blinks", off and n > 0,
+                  f"kept {off}, {n} without the box")
+        choose(1)
+        on = kept("on")
+        n = lacking(SHOTS, 1)
+        res.check("...and On holds it again", on and n == 0, f"kept {on}, {n} without the box")
+    finally:
+        dbg.close_window(title)
+        poll(lambda: dbg.window(title) is None, 10)
+        dbg.as_user(f"rm -f {conf}")
+
+
 CASES = ["hello", "typing", "prompt", "from_files", "graphics", "svga", "dpmi", "mouse", "mouse_lock", "mouse_ps2", "fullscreen",
-         "himem_offer", "himem_prompt", "menu_resize", "snapshots", "snapshot_runs_on", "drives_keys", "drives_folders", "drives_floppy", "frame_rate", "cd_music", "jit_switch"]
+         "himem_offer", "himem_prompt", "menu_resize", "snapshots", "snapshot_runs_on", "drives_keys", "drives_folders", "drives_floppy", "frame_rate", "cd_music", "jit_switch", "reduce_flicker"]
 
 
 def main():
@@ -2188,6 +2252,8 @@ def main():
             drives_floppy(dbg, qmp, res, args.tmp)
         if "jit_switch" in want:
             jit_switch(dbg, qmp, res, args.tmp)
+        if "reduce_flicker" in want:
+            reduce_flicker(dbg, qmp, res, args.tmp)
         if "frame_rate" in want:
             frame_rate(dbg, qmp, res, args.tmp)
         if "cd_music" in want:

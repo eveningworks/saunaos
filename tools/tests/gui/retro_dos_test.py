@@ -14,8 +14,8 @@ and a WFWSYS.CFG beside the WIN.COM: Windows for Workgroups itself):
     defaults are drive C: above its folder, HIMEM only and the Tseng ET4000 (`layout dos-name`);
   - the .BAS tile is drawn with QBasic's blue screen (pixels, in the grid; a broken icon choice draws none);
   - a DOS program's Speed set in the panel lands in ITS settings file as `dos_speed=286`, nothing else's, its
-    Processor set to 386 as `dos_cpu=386`, its Translate code set to Off as `jit=off` and its Mouse set to Locked
-    as `dos_lock=on`;
+    Processor set to 386 as `dos_cpu=386`, its Translate code set to Off as `jit=off`, its Mouse set to Locked
+    as `dos_lock=on` and, scrolled to, its Reduce flicker set to Off as `dos_steady=off`;
   - Run starts it in a DOS window, and back in the launcher the panel says what the run used (`layout dos` line:
     "Text" for a program that set no graphics mode) and the footer that it ran;
   - every setting has its ? (`layout help` lines), a click on one opens its bubble (pixels under it, the ? lit), a
@@ -284,6 +284,22 @@ def main():
     dbg.key(K_ENTER)
     conf = poll(lambda: (lambda t: t if "dos_lock=" in t else None)(dbg.send("sh cat " + key)), 6, 0.3) or ""
     res.check("Mouse: Locked chosen in the panel is HELLO.COM's own dos_lock=on", "dos_lock=on" in conf, conf.strip())
+    dbg.warp_cursor(qmp, lx, ly)                     # the wheel goes where the real pointer is
+    for _ in range(10):                              # the row under Mouse: below what the panel shows at first
+        if "dos-steady" in dbg.widgets(TITLE):
+            break
+        qmp.wheel("down")
+        dbg.settle()
+    fx, fy = dbg.widget_center("dos-steady", TITLE)
+    dbg.click(fx, fy)
+    for _ in range(3):                               # Default, Auto, On, Off
+        dbg.key(K_DOWN)
+    dbg.key(K_ENTER)
+    conf = poll(lambda: (lambda t: t if "dos_steady=" in t else None)(dbg.send("sh cat " + key)), 6, 0.3) or ""
+    res.check("Reduce flicker: Off chosen in the panel is HELLO.COM's own dos_steady=off", "dos_steady=off" in conf, conf.strip())
+    dbg.warp_cursor(qmp, lx, ly)
+    qmp.wheel("up", 20)                              # the panel as it opened, for the checks below
+    dbg.settle()
     others = dbg.send(f"sh ls {PROG_DIR}")
     res.check("...and no other program's file was written", others.count(".conf") == 1, others.strip())
     help_tips(dbg, qmp, res)

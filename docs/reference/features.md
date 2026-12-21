@@ -747,7 +747,7 @@ FAT16 floppy image the program can WRITE (when the person may write the file), i
 the image's sectors, Ctrl+F4 changing the floppy first; at a DOS prompt the same menu changes
 the **folder drives** -- C:'s folder and every MOUNTed one (Change folder..., Remove, the last five
 folders, Mount a folder...), DOSBox-X's Drive menu; Help's **Keys in this window** draws
-the window's keys as keycaps (`ui/uui_shortcuts.h`); the status bar gives a graphics mode's frames a second beside the speed, and View > Frame rate (Ctrl+F11) puts the pictures a second, the speed and a 20-second graph over the picture's corner (`ui/uui_fpsmeter.h`). The window **sizes freely** and maximizes, the picture fitted at its shape on black;
+the window's keys as keycaps (`ui/uui_shortcuts.h`); View > Reduce flicker steadies a game that erases and redraws in view (Sopwith), found out by itself; the status bar gives a graphics mode's frames a second beside the speed, and View > Frame rate (Ctrl+F11) puts the pictures a second, the speed and a 20-second graph over the picture's corner (`ui/uui_fpsmeter.h`). The window **sizes freely** and maximizes, the picture fitted at its shape on black;
 a size the person chose stays across mode changes
 -- EDIT's menus open with a click; the wheel reaches a program that
 asks for CuteMouse's WheelAPI. **Sound**: a Sound Blaster 16 at

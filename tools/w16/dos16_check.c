@@ -30,6 +30,8 @@
 //                                  (a text screen's too), and with --every N one each N ms before it,
 //                                  taken at the retrace after, as the window takes its pictures
 //                                  (graphics only; one a retrace at most), frame after frame in F.
+//                                  --steady on|auto shows them through the window's Reduce flicker
+//                                  (--every 1, every retrace's), saying when auto turned it on.
 //                                  C: is DIR (the program's folder), its current folder the program's.
 //                                  --mouse "MS at X Y W H;MS move DX DY;MS btn B;MS wheel N" gives the
 //                                  mouse its input at emulated millisecond MS (mouse16_at/_move/
@@ -440,6 +442,8 @@ static void real_cases(void) {
 // --every's picture is taken at the retrace after its millisecond, as the window takes its own
 // (dos16_want_picture()), into g_frame; `now` takes the screen as it is instead.
 static struct dos16_screen g_frame;
+static struct dos16_steady g_steady;                 // --steady: --every's pictures through the window's Reduce flicker
+static int g_steady_mode = DOS16_STEADY_OFF;
 
 static void append_frame(const char *ppm, int first, int now) {
     static uint32_t px[DOS16_GFX_MAX];
@@ -532,6 +536,8 @@ static int run_file(int argc, char **argv) {
             snprintf(g_w16_floppy_image, sizeof g_w16_floppy_image, "%s", argv[++i]);
         else if (!strcmp(argv[i], "--ppm") && i + 1 < argc) ppm = argv[++i];   // the picture, to look at
         else if (!strcmp(argv[i], "--every") && i + 1 < argc) every = (unsigned)atoi(argv[++i]);   // a picture each MS too
+        else if (!strcmp(argv[i], "--steady") && i + 1 < argc)   // ...as Reduce flicker shows them (with --every 1)
+            g_steady_mode = !strcmp(argv[++i], "on") ? DOS16_STEADY_ON : DOS16_STEADY_AUTO;
         else if (!strcmp(argv[i], "--mouse") && i + 1 < argc) mouse = argv[++i];
         else if (!strcmp(argv[i], "--cell") && i + 1 < argc) cells = argv[++i];
         else if (!strcmp(argv[i], "--wav") && i + 1 < argc) wav = argv[++i];   // what it sounded like
@@ -684,7 +690,10 @@ static int run_file(int argc, char **argv) {
         idle += still;
         if (dos16_max_speed(&g_d)) g_d.cycles = DOS16_CYCLES_MAX_FIXED;   // no wall clock to pace to
         if (wf && st == DOS16_RUNNING) fwrite(g_d.audio.frame, sizeof g_d.audio.frame, 1, wf);
-        if (dos16_picture_taken(&g_d)) append_frame(ppm, 0, 0), asked = 0;
+        if (dos16_picture_taken(&g_d)) {
+            if (dos16_steady(&g_steady, &g_frame, (enum dos16_steady_mode)g_steady_mode)) printf("steady from %u ms\n", ms);
+            append_frame(ppm, 0, 0), asked = 0;
+        }
     }
     if (asked) append_frame(ppm, 0, 1);               // the run ended before the asked picture's retrace
     char stuck[64];
@@ -936,7 +945,7 @@ int main(int argc, char **argv) {
     if (argc >= 3 && !strcmp(argv[1], "run")) return run_file(argc, argv);
     if (argc == 3 && !strcmp(argv[1], "render")) return render(argv[2]);
     if (argc == 5 && !strcmp(argv[1], "fuzz")) return fuzz(argv[2], atoi(argv[3]), (unsigned)atoi(argv[4]));
-    fprintf(stderr, "usage: dos16_check real | voodoo | mz FILE | run FILE [TAIL] [--keys T] [--at MS] [--ms MAX] [--c DIR] [--ppm F [--every MS]] | "
+    fprintf(stderr, "usage: dos16_check real | voodoo | mz FILE | run FILE [TAIL] [--keys T] [--at MS] [--ms MAX] [--c DIR] [--ppm F [--every MS [--steady on|auto]]] | "
                     "render OUT | fuzz FILE N SEED\n");
     return 2;
 }

@@ -110,8 +110,8 @@
 #define LEAD_MS 40
 #define INQ 64
 
-enum { POST_ENDED = 1, POST_SNAP, POST_SNAP_DONE, POST_EXIT };
-enum { IN_KEY, IN_AT, IN_MOVE, IN_BTN, IN_WHEEL, IN_SPEED, IN_JIT };
+enum { POST_ENDED = 1, POST_SNAP, POST_SNAP_DONE, POST_EXIT, POST_STEADY };
+enum { IN_KEY, IN_AT, IN_MOVE, IN_BTN, IN_WHEEL, IN_SPEED, IN_JIT, IN_STEADY };
 enum { ID_AGAIN = 1, ID_CLOSE = 2, ID_OFFER = 3, ID_MENU = 4, ID_SNAPS, ID_SNAP_RESTORE, ID_SNAP_DELETE,
        ID_SNAP_BACK };
 #define NITEMS 8
@@ -123,7 +123,7 @@ enum {
     CMD_DISC_NEXT, CMD_FPS, CMD_JIT,
     // A drive's rows: CMD_DRIVE + DRV_* * CMD_DRIVE_STEP + one of these, or DRIVE_PICK + a Recent row.
     CMD_DRIVE = 160,
-    CMD_SIZE = 200, CMD_FX = 220, CMD_FIT = 240, CMD_SPEED = 260, CMD_SOUND = 280, CMD_MEM = 300, CMD_MGR = 320,
+    CMD_SIZE = 200, CMD_FX = 220, CMD_FIT = 240, CMD_STEADY = 250, CMD_SPEED = 260, CMD_SOUND = 280, CMD_MEM = 300, CMD_MGR = 320,
     CMD_3D = 340, CMD_VIDEO = 350, CMD_END = 360,
     CMD_MOUNT = 370,
     // A folder drive's rows (fold_*): CMD_FOLD + its letter - 'C' * CMD_DRIVE_STEP + a DRIVE_* (EJECT: Remove).
@@ -270,6 +270,9 @@ static struct {
     int fps_on;
     struct uui_fpsmeter fps;
     uint64_t fps_ms, fps_wall;    // the emulated ms and the wall clock at the last half second: the speed line
+    // REDUCE FLICKER (View; dos16_steady()), the CPU thread's: the setting it was told, and its pictures.
+    int steady_mode;
+    struct dos16_steady steady;
 } g = { .lock = PTHREAD_MUTEX_INITIALIZER, .wake = PTHREAD_COND_INITIALIZER };
 
 static void pointer_shape(struct uapp *a);
@@ -503,6 +506,10 @@ static void *cpu_main(void *arg) {
             else if (e->kind == IN_MOVE) mouse16_move(&g.d, e->a, e->b);
             else if (e->kind == IN_WHEEL) mouse16_wheel(&g.d, e->a);
             else if (e->kind == IN_SPEED) g.d.speed = (uint8_t)e->a, g.d.speed_cycles = (uint32_t)e->b;
+            else if (e->kind == IN_STEADY) {
+                g.steady_mode = e->a;
+                if (e->a == W16_STEADY_AUTO) dos16_steady_free(&g.steady);   // looked for afresh
+            }
             else if (e->kind == IN_JIT) {              // off: the translated code goes now; on: the next ms makes it
                 g.d.no_jit = !e->a;
                 if (!e->a) jit16_free(&g.d.cpu);
@@ -571,6 +578,10 @@ static void *cpu_main(void *arg) {
         // shot in a 32-bit SVGA mode the window thread need not wait behind.
         w16_stats_enter(W16_STATS_SCREEN);
         if (shot && (card || st != DOS16_RUNNING)) dos16_snapshot(&g.d, &s);   // else the retrace's, in `s` already
+        // Reduce flicker, on the retraces' pictures: not the 3D card's, nor the program's last.
+        if (at_retrace && shot && !card && st == DOS16_RUNNING &&
+            dos16_steady(&g.steady, &s, (enum dos16_steady_mode)g.steady_mode))
+            uapp_post(g.a, POST_STEADY, (int)g.runs);
         int changed = shot && !dos16_screen_same(&s, &g.shot);
         w16_stats_leave();
         pthread_mutex_lock(&g.lock);
@@ -643,9 +654,14 @@ static void own_settings(void) {
     g.d.jit_threshold = g_w16_jit_threshold;
     g.d.speed = g_w16_dos_speed;
     g.d.speed_cycles = g_w16_dos_cycles;
+    _Static_assert((int)W16_STEADY_AUTO == (int)DOS16_STEADY_AUTO && (int)W16_STEADY_ON == (int)DOS16_STEADY_ON &&
+                   (int)W16_STEADY_OFF == (int)DOS16_STEADY_OFF, "the setting's words are the filter's modes");
+    g.steady_mode = g_w16_prefs.dos_steady;
+    dos16_steady_free(&g.steady);                     // the thread is not running
 }
 
 static int launch(void);
+static void choose_steady(int k);
 
 // A fresh machine with the program loaded, and its thread started. 0, or -1 with g.stop saying why.
 static int start(void) {
@@ -1439,6 +1455,10 @@ static int on_user(struct uapp *a, int code, int arg) {
     if (code == POST_EXIT) {                           // --exit-after's time: as Close
         close_window(a);
         return 1;
+    }
+    if (code == POST_STEADY) {                         // Auto found it blinking what it draws
+        if (arg == (int)g.runs && g_w16_prefs.dos_steady == W16_STEADY_AUTO) choose_steady(W16_STEADY_ON);
+        return 0;
     }
     if (code != POST_ENDED || arg != (int)g.runs) return 0;   // an earlier run's end, posted before a restart
     set_locked(a, 0);
@@ -2299,9 +2319,11 @@ static struct uui_menu_item m_size[NSIZES] = {
 // Customise), as w16.c's control menu has it -- Custom: menu_values() sets the count.
 static struct uui_menu_item m_fx[2 + UCRT_PRESET_COUNT];
 static struct uui_menu_item m_fit[W16_FIT_COUNT];
+static struct uui_menu_item m_steady[W16_STEADY_COUNT];
 static struct uui_menu_item m_view[] = {
     UUI_SUBMENU("Size", m_size),
     UUI_SUBMENU("Screen effect", m_fx),
+    UUI_SUBMENU("Reduce flicker", m_steady),
     UUI_MENU_SEP,
     UUI_MENU("Full screen", CMD_FULL, "Alt+Enter"),
     UUI_SUBMENU("Full screen picture", m_fit),
@@ -2408,6 +2430,7 @@ static void menu_init(void) {
     fx_names[W16_FX_CUSTOM] = "Custom";
     list_items(m_fx, fx_names, 2 + UCRT_PRESET_COUNT, CMD_FX);
     list_items(m_fit, w16_dos_fit_names, W16_FIT_COUNT, CMD_FIT);
+    list_items(m_steady, w16_dos_steady_names, W16_STEADY_COUNT, CMD_STEADY);
     list_items(m_speed, w16_dos_speed_names, W16_DOS_SPEED_COUNT, CMD_SPEED);
     list_items(m_sound, w16_dos_sound_names, W16_DOS_SOUND_COUNT, CMD_SOUND);
     list_items(m_mem, w16_dos_mem_names, W16_DOS_MEM_COUNT, CMD_MEM);
@@ -2467,7 +2490,8 @@ static unsigned item_flags(int code) {
     else if (code >= CMD_FX && code < CMD_FIT) {
         int k = code - CMD_FX, lit = p->effect && ucrt_look_on(&p->crt), pr = ucrt_preset_of(&p->crt);
         on = k == 0 ? !lit : (unsigned)k == W16_FX_CUSTOM ? lit && pr < 0 : lit && pr == k - 1;
-    } else if (code >= CMD_FIT && code < CMD_SPEED) on = p->dos_fit == code - CMD_FIT;
+    } else if (code >= CMD_FIT && code < CMD_STEADY) on = p->dos_fit == code - CMD_FIT;
+    else if (code >= CMD_STEADY && code < CMD_SPEED) on = p->dos_steady == code - CMD_STEADY;
     else if (code >= CMD_SPEED && code < CMD_SOUND) on = p->dos_speed == code - CMD_SPEED;
     else if (code >= CMD_SOUND && code < CMD_MEM) on = p->dos_sound == code - CMD_SOUND;
     else if (code >= CMD_MEM && code < CMD_MGR) on = p->dos_memory == code - CMD_MEM;
@@ -2500,6 +2524,16 @@ static void choose_speed(int k) {
     w16_dos_speed_from(k);
     if (g.cpu_on) to_machine(IN_SPEED, g_w16_dos_speed, (int)g_w16_dos_cycles, 0, 0);
     fprintf(stderr, "w16: %s: speed %s\n", g.dos_path, w16_dos_speed_short[k]);
+}
+
+// View > Reduce flicker, and Auto's finding (POST_STEADY): On is kept, so the next start is steady from its
+// first picture.
+static void choose_steady(int k) {
+    g_w16_prefs.dos_steady = k;
+    keep(W16K_DOS_STEADY, k);
+    if (g.cpu_on) to_machine(IN_STEADY, k, 0, 0, 0);
+    menu_values();
+    fprintf(stderr, "w16: %s: reduce flicker %s\n", g.dos_path, w16_prefs_word(W16K_DOS_STEADY, k));
 }
 
 // Machine > Translate code (JIT). Off at once: the thread drops the translated code between milliseconds and
@@ -2614,7 +2648,8 @@ static void act(struct uapp *a, int code) {
         g_w16_prefs.dos_fit = code - CMD_FIT;
         keep(W16K_DOS_FIT, g_w16_prefs.dos_fit);
         place(uapp_width(a), uapp_height(a));
-    } else if (code >= CMD_SPEED && code < CMD_SPEED + W16_DOS_SPEED_COUNT) choose_speed(code - CMD_SPEED);
+    } else if (code >= CMD_STEADY && code < CMD_STEADY + W16_STEADY_COUNT) choose_steady(code - CMD_STEADY);
+    else if (code >= CMD_SPEED && code < CMD_SPEED + W16_DOS_SPEED_COUNT) choose_speed(code - CMD_SPEED);
     else next_run_choose(code);
     menu_values();
     uapp_redraw(a);

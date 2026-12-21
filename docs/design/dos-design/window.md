@@ -714,3 +714,26 @@ program's control menu.
   pixels, off live with the CPU thread's "code dropped", on live again,
   each kept as `jit=`; a window started with it off waits for reopening.
   `retro_dos_test.py` sets the panel's row and reads `jit=off` back.
+
+## Reduce flicker as built (2026-12-21)
+
+The maintainer's report from the ASUS: Sopwith's plane and hangars blink, "same as Dangerous Dave". It
+is not the same. Dave was drawn whole by every retrace and the window's picture was taken between
+(63cc006ef); Sopwith erases EVERY object and then draws every object, and at an 8088's speed video
+memory is without them for up to 30 ms of every 108 -- longer than a frame, so a monitor would show the
+gap too, however the picture is taken. The pick: a setting per program; then "default on in some games
+that probably need it", which Auto answers without a list of games.
+
+- **The filter** (`dos16.c`'s `dos16_steady()`, on the CPU thread's retrace pictures, graphics modes
+  only): a pixel keeps the value it showed until that has been gone `DOS16_STEADY_HOLD` (3) retraces
+  running. Sopwith: 84 of 292 pictures lacked something, then none.
+- **Auto** (`dos_steady`, the default) counts, a second at a time, how much of what vanished came back
+  unchanged within those retraces, and turns the filter on at 7/8 -- figures and the reasoning in
+  `docs/decisions/gui-w16.md`. The finding is kept as the program's own `dos_steady=on`, so its next
+  start is steady from the first picture and the menu says so; Off is never overruled.
+- **Where**: View > Reduce flicker (Auto, On, Off), Retro Launcher's row under Mouse, and
+  `dos16_check run ... --every 1 --steady on|auto`.
+- **Known limit**: while the picture scrolls, the scrolling hides the signature (Sopwith in flight scores
+  0.2, as DOOM does), so Auto waits for a second with the view still.
+- **Tests**: `samples/dos/blinkbox.asm`, a box gone for 2 retraces of 6 over a line that changes at every
+  one (`dos16_hostcheck.py`'s `steady`, five controls; `dos16_window_test.py`'s `reduce_flicker`).

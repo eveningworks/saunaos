@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 13 | 5 |
 | [Storage](#storage) | 95 | 87 |
-| [The GUI](#the-gui) | 269 | 440 |
+| [The GUI](#the-gui) | 270 | 440 |
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 56 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 49 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **701** | **1171** |
+| **Total** | **702** | **1171** |
 <!-- END at-a-glance -->
 
 
@@ -842,9 +842,10 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 ### Running DOS programs (the DOS layer)
 **Needs:** nothing -- `docs/design/dos-design.md`'s choices are made (2026-12-02) and stages 0, 1, 1b and 2 and the mouse are built (2026-12-03), stage 3's sound, stage 4's DPMI host, stage 5's launcher and VESA (2026-12-04), stage 6's real-mode JIT (2026-12-06), a program's own protected mode -- unreal mode and the raw switch (2026-12-07): our own layer on w16's CPU, inside `w16`.
-**Status (2026-12-21; `dos:`):** last shipped: a real-mode file read or write whose buffer crosses a 64K segment's end moves whole, as DOS's does -- Zork I plays (`dosfs16.c`'s `w16_file_rw()`, `filetest.asm`). Next: WfW's far transfers' own work (picked: each far site remembers CS's entry), then a DOS VM's own mouse, a full Global EMM Import, the Voodoo with Screamer 2.
+**Status (2026-12-21; `dos:`):** last shipped: View > Reduce flicker, which finds out by itself a game that blinks what it draws (Sopwith; `dos16.c`'s `dos16_steady()`, `blinkbox.asm`). Next: WfW's far transfers' own work (picked: each far site remembers CS's entry), then a DOS VM's own mouse, a full Global EMM Import, the Voodoo with Screamer 2.
 
 - [ ] The DOS Sound Blaster lacks the MPU-401's intelligent mode, MIDI input, E2h's DMA identification and the ASP; recording gives silence
+- [ ] `dos16_hostcheck.py --positive-control`: 14 of its 397 controls do not go red (2026-12-21), seven for code that moved
 - [ ] No VCPI server: a DOS program that wants VCPI under EMM386 is refused (the raw and XMS switches run under HIMEM alone)
 - [ ] A DOS program's own protected mode has no task switches: a task gate, a TSS as a far target or IRET with NT stops it
 - [ ] DOS: VCPI clients (DOS/4GW) under the real EMM386 -- untried; and its upper memory for DOS=UMB and LOADHIGH

@@ -630,6 +630,30 @@ struct dos16_screen {
 size_t dos16_screen_bytes(const struct dos16_screen *s);
 void dos16_screen_copy(struct dos16_screen *dst, const struct dos16_screen *src);
 int dos16_screen_same(const struct dos16_screen *a, const struct dos16_screen *b);
+// REDUCE FLICKER (the window's `dos_steady`): `s`, the picture of one retrace, made the one to show -- a
+// pixel keeps the value it showed until that has been gone DOS16_STEADY_HOLD retraces running, so what a
+// program erases and draws again sooner never leaves. Graphics alone; a new mode or size starts over, and
+// without memory `s` is left as it is. Every retrace's picture goes through it, in order.
+//
+// AUTO LEAVES THE PICTURE ALONE UNTIL THE PROGRAM IS SEEN DOING THAT: over DOS16_STEADY_PICS pictures,
+// 7/8 of the pixels that went came back as they were (Sopwith 0.9 and up; DOOM, Keen 4 and the rest at
+// their own speed 0.3 at most -- docs/decisions/gui-w16.md). Then it is on until dos16_steady_free().
+#define DOS16_STEADY_HOLD 3
+#define DOS16_STEADY_PICS 70                    // a second
+#define DOS16_STEADY_AUTO_MAX (640u * 350u)     // no program of a larger mode draws in the open so
+enum dos16_steady_mode { DOS16_STEADY_AUTO, DOS16_STEADY_ON, DOS16_STEADY_OFF };
+struct dos16_steady {
+    void *shown;                // the picture as last shown, w * h of idx or rgb; NULL none yet
+    uint8_t *gone;              // retraces running each pixel's shown value has been missing
+    uint8_t gfx;
+    uint8_t found;              // Auto's: the program does it
+    uint16_t w, h;
+    uint16_t pics, back_pics;   // this second's pictures, and those a visible share of the screen came back in
+    uint32_t went, back;        // ...and its pixels: gone from what was shown, and come back in time
+};
+// 1 when Auto has just found the program doing it, else 0.
+int dos16_steady(struct dos16_steady *k, struct dos16_screen *s, enum dos16_steady_mode mode);
+void dos16_steady_free(struct dos16_steady *k);
 
 // Reserve the arena (once) and build a powered-on machine: the IVT with a stub
 // per vector, the BDA, mode 3's empty screen, and one free memory block -- an SB16,

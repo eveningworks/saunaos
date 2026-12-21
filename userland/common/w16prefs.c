@@ -33,6 +33,7 @@ static const char *const DOS_SPEED_WORDS[] = { "auto", "8088", "286", "386sx", "
 static const char *const DOS_SOUND_WORDS[] = { "sb16", "sbpro2", "sb2", "adlib", "speaker" };
 static const char *const DOS_MEM_WORDS[] = { "4", "8", "16", "32", "64" };
 static const char *const DOS_FIT_WORDS[] = { "fit", "whole" };
+static const char *const DOS_STEADY_WORDS[] = { "auto", "on", "off" };
 static const char *const DOS_MGR_WORDS[] = { "emm386", "noems", "himem", "nodpmi" };
 static const char *const DOS_CPU_WORDS[] = { "386", "486" };
 static const char *const DOS_3D_WORDS[] = { "none", "voodoo" };
@@ -54,6 +55,7 @@ const char *const w16_dos_mgr_names[W16_DOS_MGR_COUNT] = { "EMM386: EMS, V86 mod
                                                            "HIMEM only: real mode", "HIMEM, no DPMI host" };
 const char *const w16_dos_mgr_short[W16_DOS_MGR_COUNT] = { "EMM386", "EMM386 NOEMS", "HIMEM only", "HIMEM, no DPMI" };
 const char *const w16_dos_fit_names[W16_FIT_COUNT] = { "Fit the screen", "Whole steps" };
+const char *const w16_dos_steady_names[W16_STEADY_COUNT] = { "Auto", "On", "Off" };
 const char *const w16_dos_cpu_names[W16_DOS_CPU_COUNT] = { "386", "486" };
 const char *const w16_dos_3d_names[W16_DOS_3D_COUNT] = { "None", "3dfx Voodoo Graphics" };
 const char *const w16_dos_video_names[W16_DOS_VIDEO_COUNT] = { "VGA + VESA BIOS", "Tseng ET4000" };
@@ -125,6 +127,8 @@ const struct upref w16_prefs_keys[] = {
     [W16K_DOS_3D] = UPREF_WORD_KEY("dos_3d", struct w16_prefs, dos_3d, DOS_3D_WORDS, W16_DOS_3D_COUNT, W16_3D_NONE),
     [W16K_DOS_VIDEO] = UPREF_WORD_KEY("dos_video", struct w16_prefs, dos_video, DOS_VIDEO_WORDS, W16_DOS_VIDEO_COUNT,
                                       W16_VIDEO_VGA),
+    [W16K_DOS_STEADY] = UPREF_WORD_KEY("dos_steady", struct w16_prefs, dos_steady, DOS_STEADY_WORDS, W16_STEADY_COUNT,
+                                       W16_STEADY_AUTO),
     [W16K_FLOPPY] = UPREF_TEXT_KEY("floppy", struct w16_prefs, floppy, "", is_abs_path),
     [W16K_EFFECT] = UCRT_PREF_KEYS(struct w16_prefs, effect, crt),
     [W16K_PROGRAM_END] =

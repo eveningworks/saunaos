@@ -3482,8 +3482,10 @@ runs first**: a `doom1.wad` with one
   and `dos_fps=off` -- red with the readout undrawn. Then Machine > Translate code (JIT) (`jit_switch`):
   its checkmark by pixels, a click turning the JIT off live (the CPU thread's "its code dropped" line,
   `jit=off` kept, the checkmark gone), a second click on again live (`jit=on`); a window started with
-  `jit=off` keeps `jit=on` for when it is reopened without turning it on live. `--only CASE ...` runs
-  cases alone.
+  `jit=off` keeps `jit=on` for when it is reopened without turning it on live. Then View > Reduce flicker
+  (`reduce_flicker`): blinkbox.com's box, gone for 2 retraces of every 6, is found by Auto
+  (`dos_steady=on` kept) and in every one of 20 screendumps; Off is kept and lets it blink, the check's
+  own control; On holds it again. `--only CASE ...` runs cases alone.
 - **`w16_gui_test.py`** -- w16 running the project's own samples in
   toywm, by pixel. `gdi.exe` puts a string-table string, a bitmap
   resource three ways (SetDIBitsToDevice; a memory DC and BitBlt SRCCOPY;
@@ -3728,7 +3730,8 @@ runs first**: a `doom1.wad` with one
   defaults; the .BAS tile is
   drawn in QBasic's blue (pixels); Speed chosen in the panel reaches that
   program's own file as `dos_speed=286` and no other, Processor: 386 as
-  `dos_cpu=386`, Translate code: Off as `jit=off`, Mouse: Locked as `dos_lock=on`; every setting
+  `dos_cpu=386`, Translate code: Off as `jit=off`, Mouse: Locked as `dos_lock=on`, Reduce flicker (scrolled
+  to): Off as `dos_steady=off`; every setting
   has its ? (`layout help` lines), a click on Memory manager's opens its
   bubble (pixels under it, the ? lit), a press on the bubble over the
   Opens dropdown changes nothing, and a press elsewhere, Esc or a second
