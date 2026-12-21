@@ -382,7 +382,7 @@ this the obvious way), not from how much history it accumulated.
   of them -- `desktop.taskbar.combine` (`always` | `full`, the default |
   `never`) moves that point, Windows 11's "Combine taskbar buttons".
   Anything that still will not fit goes behind an OVERFLOW button at the
-  end of the row (`taskbar_overflow()`, counted by `taskbar_hidden()`),
+  end of the row (`tb_overflow()`, counted by `tb_hidden()`, both in the desktop shell's `taskbar_layout.c`),
   whose list raises any of them; never drawn off-screen. Grouping is by
   `struct window.app_identity` (see above), which reaches the compositor
   through `WIN_REQ_WINDOW_APPID`, asked once at create because
@@ -452,7 +452,7 @@ this the obvious way), not from how much history it accumulated.
   auto-hidden strip still clears it. `taskbar_thick` is the band's
   thickness ACROSS the strip. **A button's `x`/`w` and every tray
   position are ALONG the strip** (screen y on a column):
-  `taskbar_slice_rect()` and `taskbar_button_box()` turn them into
+  `taskbar_slice_rect()` (toywm) and the shell's `tb_button_box()` turn them into
   screen boxes, `taskbar_menu_anchor()` and `taskbar_popup_place()`
   open a menu or card on the band's inner side. **On a side edge the
   strip is a column `desktop.taskbar.width` wide, its own setting** (a

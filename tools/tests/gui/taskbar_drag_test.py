@@ -29,7 +29,7 @@ WHAT THIS ASSERTS THAT "THE ORDER CHANGED" WOULD NOT
     python3 tools/tests/gui/taskbar_drag_test.py
     echo $?
 
-POSITIVE CONTROL, both run: with apply_drag() not called, the three
+POSITIVE CONTROL, both run: with tb_apply_drag() not called, the three
 mid-drag checks, the committed order and both glide checks go red
 (nothing moves, so nothing glides); with the glide's retarget replaced
 by a jump, "the drop glides" goes red and nothing else. Leaves animations unset

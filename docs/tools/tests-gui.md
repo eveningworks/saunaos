@@ -1942,7 +1942,7 @@ from the default (a sound card, a USB mouse, `--reboot`).
   once): `read_height()` without `ugfx_px()` reddens the 150% taskbar
   checks; `wm_scale_changed()` doing nothing reddens the window's growth
   and its round trip. In `gui_regress.py`.
-- **`pins_test.py`** -- pinned taskbar apps (`wm_taskbar.h`,
+- **`pins_test.py`** -- pinned taskbar apps (the desktop shell's `taskbar_layout.c`,
   `ustartstore.h`'s `taskbar` list) against `gui taskbar --json`'s
   `pins`: the shipped pins stand in order as icon-wide buttons, each
   icon drawn (a pixel off the strip's colour); a click on a pin starts
@@ -1955,7 +1955,7 @@ from the default (a sound card, a USB mouse, `--reboot`).
   gives the pin back in its place. Starts from an empty desktop and the
   shipped pins (`gui pins set`), and puts them back. Positive controls:
   `resolve_pins()` never marking a pin running reddens the two
-  "in its place" checks; `apply_drag()` without its side clamp reddens
+  "in its place" checks; `tb_apply_drag()` without its side clamp reddens
   "... while held" alone. In `gui_regress.py`.
 - **`notify_test.py`** -- notifications (`userland/apps/system/toywm/wm_notify.h`,
   `ui/unotify.h`, `/bin/notify`) against `gui notify --json` and `gui
@@ -2034,7 +2034,7 @@ from the default (a sound card, a USB mouse, `--reboot`).
   Manager's each open one more window of that app (Shift is held and the
   WM settled before the click: QEMU's PS/2 keyboard can deliver it after
   a press sent just behind it). Positive controls, all run: without
-  `apply_drag()` six checks go red; with the glide made a jump, exactly
+  `tb_apply_drag()` six checks go red; with the glide made a jump, exactly
   the glide check does; on a WM without the new-window paths, exactly
   the two new-window checks. In `gui_regress.py`.
 - **`brightness_test.py`** -- the taskbar's brightness flyout, driven

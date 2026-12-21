@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""tools/tests/gui/pins_test.py -- pinned taskbar apps (userland/apps/system/toywm/wm_taskbar.h,
+"""tools/tests/gui/pins_test.py -- pinned taskbar apps (userland/apps/system/deskshell/taskbar_layout.c,
 start_store.h's `taskbar` list): a pin is its icon until the app runs,
 then the app's window button stands in its place; unpinned windows come
 after the pins; the menus pin and unpin; a drag reorders the pins and
@@ -22,7 +22,7 @@ WHAT THIS ASSERTS THAT "THE ICON IS THERE" WOULD NOT
 
 POSITIVE CONTROL: resolve_pins() never marking a pin running (the pin
 and its window both shown) reddens "the window stands in its pin's
-place" and "its window now a pinned button"; apply_drag() without its
+place" and "its window now a pinned button"; tb_apply_drag() without its
 side clamp reddens "... while held" alone -- the drop hides it, since
 the next layout puts the window back. Leaves the shipped pins.
 """

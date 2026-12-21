@@ -2300,7 +2300,7 @@ real scanout hardware does. Do not write a pixel assertion for one.
   down, so before this the first item registered after it landed between
   the clock and the screen edge -- the one position no desktop puts a
   tray icon in. **A tray item may be an ICON now**
-  (`tray_register_icon()`), sized from `taskbar_icon_size()` and drawn
+  (`tray_register_icon()`), sized from `wm_tray_icon_size()` and drawn
   from the same right-to-left walk; an icon with no file draws NOTHING
   rather than the letter tile an app icon falls back to, which would
   read as a control the panel invented. `tray_item_rect()` gives any
@@ -2468,7 +2468,7 @@ real scanout hardware does. Do not write a pixel assertion for one.
   the shell's own indicator; an app-registered icon would have to say it
   is NOT symbolic, since a colourful logo tinted flat is worse than a
   dark one. **A tray icon is also sized by `tray_icon_size()`, not by
-  `taskbar_icon_size()`** -- a tray icon IS the item, where a taskbar
+  the shell's `tb_icon_size()`** -- a tray icon IS the item, where a taskbar
   button's sits beside a label inside the button's padding, so the two
   want different sizes off the same font-derived height.
 

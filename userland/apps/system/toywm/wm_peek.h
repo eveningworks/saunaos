@@ -30,7 +30,8 @@ enum wm_peek_mode wm_peek_mode(void);
 // anything else.
 int wm_peek_can_show(int idx);
 
-// Called by taskbar_update_hover() once per frame. `wins`/`n` are the
+// Called by wm_shellbar.c when the shell reports the button under the
+// pointer (WIN_SHELL_WIN_PEEK). `wins`/`n` are the
 // windows[] indices the hovered button stands for (n == 0: the pointer
 // is on no window button); bx/bw the button's x and width.
 void wm_peek_hover(const int *wins, int n, int bx, int bw, int mx, int my);

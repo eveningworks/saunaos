@@ -608,7 +608,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] Tabs in the Note desklet -- several notes in one card
 - [ ] The Note desklet's text menu -- Cut, Copy, Paste, Select all on a right-click over the text
 - [ ] The Note desklet's colours -- a sticky-note yellow and others, its own ground beside the looks
-- [ ] The taskbar with its tray icons, then the desktop's icons, into `deskshell` -- its stages 4 and 5, not picked
+- [ ] The tray's icons, the clock and the show-desktop strip (stage 4, step 5), then the desktop's icons (stage 5), into `deskshell`
 
 *32 done -- [roadmap-done.md](roadmap-done.md#taskbar-and-desktop-shell)*
 

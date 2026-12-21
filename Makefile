@@ -3279,7 +3279,7 @@ live-iso: version $(KERNEL) $(USERLAND_ELVES) seed $(LIVE_IMG) $(BUILD)/.compres
 #   make run VGA=virtio             just the GPU -- the virtio-gpu driver
 #   make run VGA=vmware             the adapter with a hardware cursor
 #   make run INPUT=virtio           just input: virtio keyboard/mouse/tablet
-#   make run AUDIO=1                PC speaker wired to PulseAudio
+#   make run AUDIO=0                no sound card (the AC'97 is on by default, on a probed backend)
 #   make run WINDOW=full            full-screen, so a monitor-sized guest fits
 #   make run WINDOW=fit             a resizable window the guest is scaled into
 #   make run NOGRAPHIC=1            serial only, no window (over SSH)

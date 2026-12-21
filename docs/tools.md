@@ -248,7 +248,7 @@ Full entries: [`docs/tools/tests-gui.md`](tools/tests-gui.md).
 - `pager_test.py` -- The shared pager: it draws, it turns a page, and it puts the terminal back
 - `paint_test.py` -- Paint, end to end, read back from the PICTURE
 - `pins_gui_test.py` -- Pin to Places in the File Manager (base/upins.h): a folder's context
-- `pins_test.py` -- pinned taskbar apps (userland/apps/system/toywm/wm_taskbar.h,
+- `pins_test.py` -- pinned taskbar apps (userland/apps/system/deskshell/taskbar_layout.c,
 - `player_test.py` -- the Audio Player, on a machine with NO SOUND
 - `popup_test.py` -- a menu leaves its window: popup surfaces
 - `privd_prompt_test.py` -- the Authentication Required prompt
