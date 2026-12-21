@@ -227,6 +227,10 @@ look fine.
   number the rows; a test must not assume what it is testing. Ask what a
   broken version would still pass -- and park the pointer outside a
   compared box: its sprite alone makes two frames differ.
+- **A test asserts the mechanism, not a time limit** (standing rule,
+  2026-12-21): where code can be changed to SHOW which event ended a wait,
+  it is -- unless that makes SaunaOS slower or less secure
+  (`docs/conventions/build.md`).
 - **A positive control can turn nothing red because the test's DATA
   never reached the code under test** -- suspect the fixture before the
   harness, and ask what input actually reaches the branch.
