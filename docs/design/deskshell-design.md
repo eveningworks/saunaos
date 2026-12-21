@@ -390,6 +390,27 @@ with it unless written down. **SaunaOS follows Windows** (picked 2026-12-21):
   cards calendar` and `diag start cards notify` the shell's, and
   `DebugConsole.json()` puts them together.
 
+### What it costs, measured (2026-12-21)
+
+On the ASUS at 1920x1080, scale 100 %, `tools/bench/card_latency.py`, 20 of
+each, medians with the worst in brackets; "before" is the clock's card still
+toywm's, measured after stage 3a.
+
+| Gesture | Pacing off, before | after | As shipped, before | after |
+|---|---|---|---|---|
+| Super+N opens the clock's card | 2.8 (3.0) ms | 10.3 (11.0) ms | 13.1 (17.0) ms | 14.3 (34.5) ms |
+| Super+N closes it | 1.7 (1.8) ms | 2.4 (2.5) ms | 10.5 (16.5) ms | 7.9 (17.6) ms |
+
+**The bar is 3a's, and it is met**: with pacing off no first frame is past a
+refresh and the opening is under 12 ms at the median; as shipped no median is
+more than a refresh above before. The crossing to another process costs about
+7.5 ms with pacing off, as Quick Settings' did (3.0 to 9.8 ms); as shipped,
+pacing's own wait hides most of it.
+
+Inside the card the picture is the old one but for its 64 corner pixels, with
+transparency on and off, compared against the build before (the clock's own
+digits masked); the shadow round it is the menus' now, at most 17 of 255 off.
+
 ## Stages
 
 1. **Start and search.** In this order, each building and passing on its own:
