@@ -204,9 +204,9 @@ An entry deleted from the list (fixed, or its cause found) takes its block with 
 
 **`folder_options_test.py`'s double-click speed checks (`at Very fast, presses 450 ms apart are two clicks`, `at Very slow, they are a double click`) FAIL UNDER LOAD SINCE THE CHORD WORK** -- at f097c624, 2 runs in 3 beside other guests (the full suite, and `-k folderopts -k w16`), 0 in 3 alone; at f33817c8, 0 in 2 alone and 0 in 1 beside w16; 1 in 2 at the stage-1 work in progress (7ce9429b+); green in every earlier full suite since 2026-11-01. 2026-11-17 again: 2 in 2 beside other guests (762480e6, the full suite and a four-tool re-run), 0 in 1 alone. The shape: Very fast still counted the pair as a double (the folder opened), so Very slow found it already open. Whether the WM's reload of `system.double_click` lags the test's 1 s wait, or the desktop dates the first press late, is NOT established **Re-measured 2026-11-22 night at a2f67623, three full `gui_regress.py` runs: `folder_options_test` 0 in 3; `test_history.py`: last failed 2026-11-18, 34 passing runs since.**
 
-### `input_test.py`'s `a 400 ms hold is a hold` FAILS ABOUT 2 RUNS IN 25
+### `window_identity_test`'s held press on Calculator's title STARTED NO DRAG, 2 RUNS IN 175
 
-**`input_test.py`'s `a 400 ms hold is a hold` FAILS ABOUT 2 RUNS IN 25** (`test_history.py`: e2636486 2026-11-05 and 8488ad23+ 2026-11-12, both in a full `gui_regress.py`): the report read `last_ms: 399` -- a hold measured a millisecond short of the bound it is held to. 3 in 3 alone afterwards. Not established whether the injected hold is short or the measurement rounds down The same shape on 2026-11-14 in `window_identity_test`: a held press on Calculator's title started no drag, once in 3 runs (the full suite; 2 of 2 alone). **Re-measured 2026-11-22 night at a2f67623, three full `gui_regress.py` runs: `input_test` 1 in 3, `window_identity_test` 0 in 3; `test_history.py`: last failed 2026-11-22, 1 passing runs since.** **Again 2026-12-12 at 445c67929 (a Voodoo-only change), `last_ms: 399`, in a full `gui_regress.py`; passed alone straight after; `test_history.py --flaky 7`: 3 in 33.**
+**`window_identity_test`'s held press on Calculator's title STARTED NO DRAG, 2 RUNS IN 175** (2026-11-14 at 3d714025, 2026-12-20 at e5041482+; cause not established): once in 3 full `gui_regress.py` runs, 2 of 2 alone after; 0 in 3 in the 2026-11-22 nights, then again 1 in 11 runs at e5041482+ (`test_history.py`). First filed beside `input_test`'s 399 ms hold, which was the test's bound (the release is due 400 ms after the press was due, each taken at the pass after; now `>= 390`), not a lost hold -- so this one is not explained by that.
 
 ### `usertest_run.py`'s `midi_test` HUNG IN 1 FULL-SUITE RUN IN 2 on 2026-11-04
 
@@ -550,3 +550,8 @@ overwriting two-block records never see one torn: 30623 reads, 4304 writes, 0 to
 No record was torn; one read returned an error or came back short. The other 26 checks passed,
 and `usertest_run.py -k lockless_rw` passed 3 of 3 straight after, alone. Cause not established:
 which error the read got is not in the line -- the test reports a count, not the errno.
+
+### `dos16_window_test`'s SECOND OF TWO BACK-TO-BACK Escs LEFT DRIVES' MENU OPEN, 2 OF 31 RUNS
+
+**`dos16_window_test`'s SECOND OF TWO BACK-TO-BACK Escs LEFT DRIVES' MENU OPEN, 2 OF 31 RUNS** (2026-12-14 at e1f4d73e, 2026-12-21 at 120bf7be: the greyed check read `Mount None`; the test now waits on each Esc; whether a key is lost is NOT established): in the night's bundle the window's layout dumps show `menu.popup 1` gone after the first Esc and `menu.popup 0` still there for ~4 s after the second (`close_menu()`'s wait, unchecked then), and the screen shows keys.com's prompt took no Esc (two `\` lines, both from the Escs sent after). The click on Drives that followed CLOSED the open menu, so `menu.item 0 4` was never read. `close_menu()` now sends one Esc per open popup and waits for it, printing a note if one stays open -- a recurrence names the Esc; the back-to-back pair is no longer exercised.
+

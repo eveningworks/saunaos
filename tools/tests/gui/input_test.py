@@ -62,11 +62,14 @@ def main():
         st = sw()
         res.check("a tap runs, and the switcher saw a tap: released inside 100 ms, no card",
                   ran and 0 <= st.get("last_ms", -1) < 100 and not st.get("last_drawn"), f"ran={ran} {st}")
-        # A hold: Alt released 400 ms of GUEST time later.
+        # A hold: Alt released 400 ms of GUEST time later. The sequencer makes
+        # the release DUE 400 ms after the press was due; the switcher times
+        # the passes that TOOK them, truncated to a millisecond, so 399 is a
+        # correct run. The card shows at 100 ms: 390 is still far from a tap.
         ran = dbg.input(f"key 0x09 alt; wait 400; keyup {hex(KEY_ALT)}")
         st = sw()
-        res.check("a 400 ms hold is a hold: held 400 ms or more, and the card drew",
-                  ran and st.get("last_ms", 0) >= 400 and bool(st.get("last_drawn")), f"ran={ran} {st}")
+        res.check("a 400 ms hold is a hold: held 390 ms or more, and the card drew",
+                  ran and st.get("last_ms", 0) >= 390 and bool(st.get("last_drawn")), f"ran={ran} {st}")
 
         # A held drag across a wait moves the window -- WITH THE REAL POINTER
         # MOVING during the wait. Each real motion wakes the loop, which

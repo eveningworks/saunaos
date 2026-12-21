@@ -66,6 +66,10 @@ result=FAILED
 # hand, in this checkout's gitignored toolchain/ -- borrowed, so the image under test
 # carries what this checkout's does.
 ports=(TOOLCHAIN="$REPO/toolchain/local" SCUMMVM_STAGE="$REPO/toolchain/scummvm")
+# seed/sync and seed/once keep what was deleted from data/ and the build (a
+# retired app's binary and Start entry ran on, stale, for three nights): the seed
+# step copies all of them again on every make, so wiping them rebuilds nothing.
+rm -rf "$TREE/seed/sync" "$TREE/seed/once"
 if (cd "$TREE" && make -s "${ports[@]}" iso >> "$out" 2>&1); then
     rm -rf "$logs"
     full=""

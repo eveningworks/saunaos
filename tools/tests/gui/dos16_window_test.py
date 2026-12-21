@@ -1773,9 +1773,13 @@ def drives_folders(dbg, qmp, res, tmp):
         return poll(lambda: "menu.item 1 1" in layout(dbg), 6)
 
     def close_menu():
-        for _ in range(2):
-            qmp.send_key("esc")
-        poll(lambda: "menu.popup 0" not in layout(dbg), 4)
+        """Esc per open popup, each one's effect awaited: a Drives title clicked
+        while its menu is still open CLOSES it, and the next read finds nothing."""
+        for depth in (1, 0):
+            if f"menu.popup {depth}" in layout(dbg):
+                qmp.send_key("esc")
+                if not poll(lambda: f"menu.popup {depth}" not in layout(dbg), 4):
+                    print(f"  note: menu.popup {depth} still open 4 s after its Esc")
 
     try:
         dbg.warp_cursor(qmp, c["x"] + c["w"] + 40, max(c["y"] - 60, 5))

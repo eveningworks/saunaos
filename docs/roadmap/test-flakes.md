@@ -90,7 +90,7 @@ before writing a rate here, and before believing an old one.
 - [ ] **`w16_gui_test`'s `Delta > Shorten deletes two titles and DrawMenuBar gives one row back` [MenuWrap] FAILED 3 OF 32 RUNS WITH EIGHT w16 GUESTS SIDE BY SIDE** (2026-12-14, two `--repeat 16 -j 8` runs; 1 of 239 recorded runs before; cause NOT established) -- details in test-flakes-details.md
 - [ ] **`paint_test.py`'s `a 48-step drag of a gradient's end lands within a second` FAILED 1 RUN IN 2 at 464c4212** (2026-11-17, `gui_regress.py` with eight other tools) -- details in test-flakes-details.md
 - [ ] **`folder_options_test.py`'s double-click speed checks (`at Very fast, presses 450 ms apart are two clicks`, `at Very slow, they are a double click`) FAIL UNDER LOAD SINCE THE CHORD WORK** -- details in test-flakes-details.md
-- [ ] **`input_test.py`'s `a 400 ms hold is a hold` FAILS ABOUT 2 RUNS IN 25** (`test_history.py`: e2636486 2026-11-05 and 8488ad23+ 2026-11-12, both in a full `gui_regress.py`) -- details in test-flakes-details.md
+- [ ] **`window_identity_test`'s held press on Calculator's title STARTED NO DRAG, 2 RUNS IN 175** (2026-11-14 at 3d714025, 2026-12-20 at e5041482+; cause not established) -- details in test-flakes-details.md
 - [ ] **`usertest_run.py`'s `midi_test` HUNG IN 1 FULL-SUITE RUN IN 2 on 2026-11-04** (no exit code, nothing printed after its banner) -- details in test-flakes-details.md
 - [ ] **`audio_test.py --card hda` FAILS A TIMING CHECK NOW AND THEN, A DIFFERENT ONE EACH TIME** (2 in 5 on 2026-11-02, 1 in 2 on 2026-11-17, worse beside other guests; 48/48 alone) -- details in test-flakes-details.md
 - [ ] **`software_test` FAILED ONCE: "The server no longer has this machine's build (2a8baa22) -- update first"** -- details in test-flakes-details.md
@@ -154,6 +154,7 @@ before writing a rate here, and before believing an old one.
 
 - [ ] **`uitest_hostcheck.py --positive-control` FAILED 2 OF 2 RUNS on an UNCOVERED case** (2026-12-13) -- details in test-flakes-details.md
 - [ ] **`dos16_window_test`'s "Run with HIMEM only runs it again under HIMEM only" FAILED 1 OF 126 RUNS** (2026-12-13, 5d0119329) -- details in test-flakes-details.md
+- [ ] **`dos16_window_test`'s SECOND OF TWO BACK-TO-BACK Escs LEFT DRIVES' MENU OPEN, 2 OF 31 RUNS** (2026-12-14 at e1f4d73e, 2026-12-21 at 120bf7be: the greyed check read `Mount None`; the test now waits on each Esc; whether a key is lost is NOT established) -- details in test-flakes-details.md
 - [ ] **`dos16_window_test`'s JIT CHECKMARK CHECK FAILED 1 OF 2 RUNS: THE LOG NEVER SAID THE CODE WAS DROPPED** (2026-12-13; 147/147 on a rebuild after; cause NOT established) -- details in test-flakes-details.md
 - [ ] **`w16_gui_test`'s "the toolbar reports its Options button" FAILED 1 OF 4 RUNS: `gui resize 1200 380` LEFT RETRO LAUNCHER 666 PX TALL** (2026-12-19 at 6ccccfc96; 3/3 after; cause NOT established) -- details in test-flakes-details.md
 - [ ] **`pins_gui_test`'s TWO UNPIN CHECKS FAILED TOGETHER ONCE IN A FULL `gui_regress.py`** (2026-12-04 at f22c9b6c: the menu opened, the pin stayed; 3/3 alone) -- details in test-flakes-details.md
