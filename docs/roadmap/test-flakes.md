@@ -99,7 +99,6 @@ before writing a rate here, and before believing an old one.
 - [ ] **`network_tray_test.py`'s `...and the tray icon MOVES: several different pictures` FAILED ONCE with three guests in parallel** (2 pictures) -- details in test-flakes-details.md
 - [ ] **`browser_test.py`'s sign-in drawing check: 2 full parallel runs in 3 on 2026-10-29** (428c773c and 596f2234; see its entry above).
 - [ ] **Two tick-timed KTESTs FAILED TOGETHER ONCE, in a preflight in a Claude Code cloud container** (`a transmit ring that never drains is given up on...`, `a ring-3 process blocks in SYS_WAIT_EVENT...`) -- details in test-flakes-details.md
-- [ ] **The clockevent KTEST `an idle deadline wakes on time, not on a tick` FAILS NOW AND THEN in a Claude Code cloud container** (`late[n / 2] < TICK_NS / 4`; TCG, no KVM, a shared host) -- details in test-flakes-details.md
 - [ ] **`w16_gui_test.py`'s `` `w16 --why USER.31` prints IsIconic's section`` FAILED 2 OF 6 RUNS ON 2026-10-21**, alone, after the Clock work (which touched neither `--why` nor the call pages it reads); its output was not kept. Cause NOT established
 - [ ] **`tracefollow_test`'s `the child reaped, the ring still has 0 writer(s) left` FAILED ONCE, IN A PREFLIGHT ON 2026-10-21** -- details in test-flakes-details.md
 - [ ] **`duration_test`'s `sleep 0.3` TOOK 3367 ms ONCE, IN A PREFLIGHT ON 2026-10-20** ("exit 0 after 3367 ms" against 300) -- details in test-flakes-details.md

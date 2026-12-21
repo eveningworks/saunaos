@@ -118,35 +118,50 @@ KTEST("clockevent", "the idle helper stops the tick") {
     KTEST_ASSERT(got < periodic / 4);
 }
 
-// A DEADLINE ASKED FOR BY IDLE WORK IS KEPT, and kept precisely: each
-// one sits half a tick past a tick boundary, where a periodic tick
-// would be half a tick late every time.
+// A DEADLINE ASKED FOR BY IDLE WORK IS KEPT: the interrupt that ends the
+// wait is the one armed for it (`idle_wakes`), where a periodic tick
+// would end it half a tick late -- each deadline sits half a tick past a
+// boundary. Asserted by what the device was armed for, never by how late
+// the wake came: under TCG that is the host's latency as much as the
+// kernel's (the convention "A TEST ASSERTS THE MECHANISM, NOT A TIME LIMIT").
 KTEST("clockevent", "an idle deadline wakes on time, not on a tick") {
     struct clockevent_stats st;
     clockevent_get_stats(&st);
     if (!st.nohz) KTEST_SKIP("the idle keeps its tick");
 
     uint64_t late[9];
-    int n = 0;
-    for (int i = 0; i < 9; i++) {
+    int n = 0, kept = 0;
+    for (int attempt = 0; attempt < 18 && n < 9; attempt++) {
+        struct clockevent_stats a, b;
+        clockevent_get_stats(&a);
         uint64_t now = clocksource_now_ns();
         uint64_t deadline = now - now % TICK_NS + 3 * TICK_NS + TICK_NS / 2;
         uint64_t t;
+        int halted = 0;
         while ((t = clocksource_now_ns()) < deadline) {
             clockevent_idle_wake_by(deadline);
             scheduler_idle_halt();
+            halted = 1;
         }
+        // A host that overran the deadline before the first halt gave no
+        // evidence either way.
+        if (!halted) continue;
+        clockevent_get_stats(&b);
+        if (b.idle_wakes > a.idle_wakes) kept++;
         late[n++] = t - deadline;
     }
+    KTEST_ASSERT(n >= 5);
     for (int i = 1; i < n; i++)
         for (int j = i; j > 0 && late[j - 1] > late[j]; j--) {
             uint64_t x = late[j]; late[j] = late[j - 1]; late[j - 1] = x;
         }
-    // Logged when it passes too: the margin is what tells a slow host
-    // from a regression.
-    klog_printf("ktest: idle deadline median %lu us late, worst %lu us\n",
+    // The lateness is LOGGED, not asserted: the margin is what tells a slow
+    // host from a regression when someone looks.
+    klog_printf("ktest: idle deadline kept %d of %d, median %lu us late, worst %lu us\n", kept, n,
                 (unsigned long)(late[n / 2] / 1000), (unsigned long)(late[n - 1] / 1000));
-    KTEST_ASSERT(late[n / 2] < TICK_NS / 4);
+    // A majority, as the median was: a process waking mid-wait restarts the
+    // tick for as long as it runs, which is correct and not this.
+    KTEST_ASSERT(2 * kept > n);
 }
 
 // coarse_ticks() RUNS WITH INTERRUPTS OFF where the clocksource does -- the

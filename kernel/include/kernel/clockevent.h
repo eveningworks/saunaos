@@ -120,6 +120,11 @@ struct clockevent_stats {
     uint64_t ticks;        // of those, periodic ticks
     uint64_t idle_stops;   // times the idle loop stopped the tick
     uint64_t stopped_ns;   // total time spent stopped
+    // Of `events`, those that came while the device was armed for an idle
+    // wake (clockevent_idle_wake_by()) -- what shows the idle deadline was
+    // kept rather than met by a tick, whatever the host's latency. Not in
+    // the clock query: a KTEST's.
+    uint64_t idle_wakes;
 };
 void clockevent_get_stats(struct clockevent_stats *out);
 

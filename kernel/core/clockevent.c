@@ -29,7 +29,10 @@ static uint64_t g_next_tick_ns;  // when the next periodic tick is due
 static uint64_t g_idle_wake_ns;  // idle pollers' earliest ask, 0 = none
 static uint64_t g_stopped_at_ns;
 
-static uint64_t g_events, g_ticks, g_idle_stops, g_stopped_ns;
+static uint64_t g_events, g_ticks, g_idle_stops, g_stopped_ns, g_idle_wakes;
+// Whether the one-shot is armed for an idle wake: the interrupt it raises
+// is counted as one (g_idle_wakes), the evidence the deadline was kept.
+static int g_armed_idle;
 
 static uint64_t next_boundary(uint64_t now) {
     return now - now % TICK_NS + TICK_NS;
@@ -52,6 +55,7 @@ void clockevent_tick(uint64_t *regs) {
         return;
     }
 
+    if (g_armed_idle) g_idle_wakes++;
     uint64_t now = clocksource_now_ns();
     if (!g_stopped && now >= g_next_tick_ns) {
         g_ticks++;
@@ -100,6 +104,9 @@ void clockevent_reprogram(void) {
     // next event, 17,066 interrupts in 165 ms.
     if (g_idle_wake_ns && g_idle_wake_ns <= now) g_idle_wake_ns = 0;
     if (g_stopped && g_idle_wake_ns && g_idle_wake_ns < next) next = g_idle_wake_ns;
+    // From what is ARMED, not from the choice above: an idle wake counted
+    // only when the device will actually fire for it.
+    g_armed_idle = g_idle_wake_ns && next == g_idle_wake_ns;
 
     g_ce->set_oneshot(next > now ? next - now : 0);
     __atomic_store_n(&g_armed_ns, next > now ? next : now, __ATOMIC_SEQ_CST);
@@ -143,6 +150,7 @@ void clockevent_idle_halt(void) {
         } else if (scheduler_any_ready()) {
             // Idle with a process ready: hand over NOW, not at the next
             // tick. scheduler_timer_event() sees the idle flag and rotates.
+            g_armed_idle = 0;
             g_ce->set_oneshot(0);
             goto halt;
         }
@@ -208,6 +216,7 @@ void clockevent_get_stats(struct clockevent_stats *out) {
     out->events = g_events;
     out->ticks = g_ticks;
     out->idle_stops = g_idle_stops;
+    out->idle_wakes = g_idle_wakes;
     out->stopped_ns = g_stopped_ns
         + (g_stopped ? clocksource_now_ns() - g_stopped_at_ns : 0);
     if (flags & (1ull << 9)) __asm__ volatile ("sti" ::: "memory");
