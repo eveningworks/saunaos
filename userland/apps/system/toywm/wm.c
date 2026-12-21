@@ -311,6 +311,7 @@ static int dialog_owner_index(int i) {
 // icons, under every window, whichever was pressed last.
 static int layer_of(int i, int o, int focus, int focus_owner) {
     const struct window *w = windows[i];
+    if (w->shell == WM_SHELL_TOAST) return 5;   // over the menus, as the compositor's own card was
     if (w->popup) return 4;
     if (w->desklet) return 0;
     if (w->dialog && o >= 0) i = o, w = windows[o];
@@ -331,7 +332,7 @@ const int *wm_stacking(const int **pos) {
     for (int i = 0; i < window_count; i++) g_own[i] = windows[i]->dialog ? dialog_owner_index(i) : -1;
     for (int i = 0; i < window_count; i++) g_lay[i] = layer_of(i, g_own[i], focus, focus_owner);
     int n = 0;
-    for (int layer = 0; layer < 5; layer++)
+    for (int layer = 0; layer < 6; layer++)
         for (int i = 0; i < window_count; i++) {
             if (g_lay[i] != layer) continue;
             if (g_own[i] >= 0 && g_lay[g_own[i]] == layer) continue;   // drawn with its owner

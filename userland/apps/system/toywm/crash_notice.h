@@ -15,7 +15,9 @@
 // Details opens /bin/wm/apps/crashreports on the report.
 //
 // A PASSIVE overlay (wm_overlay.h): it takes clicks on its cards and
-// nothing else, and does not count as "a menu is open".
+// nothing else, and does not count as "a menu is open". The cards are
+// DRAWN by the desktop shell, each on a surface of its own (wm_toasts.h),
+// from what this publishes; the overlay row hit-tests them and acts.
 
 extern int crash_notice_open;
 
@@ -25,11 +27,30 @@ void crash_notice_init(void);
 // From the frame loop; throttled inside to twice a second.
 void crash_notice_poll(void);
 
-void crash_notice_draw(int mx, int my);
 int  crash_notice_handle_click(int mx, int my);
 int  crash_notice_hover_at(int mx, int my);
+// On a card -- not the gap between two, nor the column between the remote
+// request at the top and the stack at the bottom, which the rect spans.
+int  crash_notice_contains(int mx, int my);
+// The cards changed (or a hover, or the time left): published again and the
+// shell told (wm_notify_toasts_changed()).
 void crash_notice_damage(void);
 int  crash_notice_rect(int *x, int *y, int *w, int *h);
+
+// FOR THE SHELL'S SURFACES (wm_toasts.c): the cards up now, newest first --
+// how many, card i's id and whether it is a remote request, which stands
+// apart; the index of card `id` (-1 when gone); every surface put where its
+// card goes, the oldest dropped while the stack does not fit; a surface of
+// the shell's arrived, so it is told.
+int  crash_notice_count(void);
+uint32_t crash_notice_id_at(int i, int *remote);
+int  crash_notice_index(uint32_t id);
+void crash_notice_restack(void);
+void crash_notice_shell_ready(void);
+void crash_notice_drawn(uint32_t id);   // the shell's first frame of it is on the screen
+// For wm_notify.c's publishing: up to `max` cards as the shell draws them.
+struct notify_view_toast;
+int  crash_notice_fill_view(struct notify_view_toast *out, int max);
 // For `gui state`: the newest card's title, and its Details and Reopen
 // rects as {x, y, w, h} (w 0 when the card has no such button).
 const char *crash_notice_describe(int details[4], int reopen[4]);

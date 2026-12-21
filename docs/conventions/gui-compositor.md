@@ -750,8 +750,9 @@ this the obvious way), not from how much history it accumulated.
   (`wm_snap_relayout()`). `tools/tests/gui/snap_test.py`.
 
 - **EVERY CARD IN THE CORNER IS A NOTIFICATION, AND GOES THROUGH
-  `wm_notify_note()` FIRST.** `userland/apps/system/toywm/crash_notice.c` draws the
-  cards; a new kind sets `app`, `urgency` and `transient` on its `struct
+  `wm_notify_note()` FIRST.** `userland/apps/system/toywm/crash_notice.c` keeps the
+  cards (the desktop shell draws them, from what it publishes:
+  `wm_toasts.h`, `ui/utoast.h`); a new kind sets `app`, `urgency` and `transient` on its `struct
   notice` and lets `push()` ask `wm_notify_note()` (`wm_notify.h`), which
   keeps it in the clock card's history, applies Do Not Disturb and the app's own
   setting, and says whether the card may show. `push()` returning 0 is a

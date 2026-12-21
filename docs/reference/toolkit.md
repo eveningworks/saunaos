@@ -232,13 +232,14 @@ Private seams of a split module, not for apps: `ttf_internal.h`, `uimg_jpeg_int.
 | `uleave.h` | The desktop's Leave page, asked for by a ROOT program: its Restart run for the person at the desktop, every app asked to close first and the restart stopped if one says no (WIN_REQ_LEAVE) -- logind... |
 | `ulivewall.h` | LIVE WALLPAPERS: the effects, their options, and a wallpaper program's whole main(). |
 | `umonofont.h` | umonofont -- the desktop's MONOSPACE face at a size an app chooses, or the session's own when it chooses none: what a terminal grid or a text document draws in. |
-| `unotify.h` | Notifications: one call for any program, a window or none -- the compositor draws the toast, keeps the history behind the tray's bell, and applies Do Not Disturb and each app's own setting (WIN_REQ... |
+| `unotify.h` | Notifications: one call for any program, a window or none -- the compositor keeps it in the history the clock's card shows, applies Do Not Disturb and each app's own setting, and the desktop shell... |
 | `upile.h` | DEBRIS THAT FALLS, BOUNCES AND PILES UP at the bottom of a picture -- the Desktop cube's chips (apps/savers/cube/cube.c), and anything else that sheds bits onto a floor. |
 | `usolid.h` | A textured solid -- a cube, a pyramid or a ball -- that folds up out of one flat face, tumbles, and bounces around a screen. |
 | `utext.h` | utext -- a wrapped, scrollable, editable text buffer with a cursor and a selection. |
 | `utextflow.h` | utextflow -- PLAIN TEXT IN LINES, PROPORTIONALLY: where each line of a string breaks at a pixel width, where character `index` is drawn, and which index a point is nearest. |
 | `utheme.h` | The ring-3 toolkit's THEME: a PALETTE (colour roles, Qt's QPalette / GTK's named colours) and METRICS (font-derived sizes and spacing, Qt's QStyle). |
 | `utheme_file.h` | Theme FILES: reading, writing and applying the `.theme` files a `desktop.theme` setting names (docs/design/theme-design.md). |
+| `utoast.h` | A POP-UP IN THE CORNER, drawn from its description (base/unotifyview.h's struct notify_view_toast): the desktop shell draws each on a surface of its own and toywm measures with the same rules -- a... |
 | `uui.h` | Toykit -- the ring-3 GUI toolkit -- and the umbrella include for its widgets. |
 | `uui_actionlist.h` | ROWS OF THINGS, EACH WITH ITS OWN BUTTONS: a title, a dim line under it, and up to two buttons at the right of the row -- "Disconnect" on a remote session, "Remove" on a trusted address. |
 | `uui_anchor.h` | uui_anchor -- WHICH CORNER, EDGE OR MIDDLE: a 3 x 3 grid of cells, one chosen -- Paint.NET's and Photoshop's Canvas Size anchor, and what a wallpaper or a watermark placement asks. |

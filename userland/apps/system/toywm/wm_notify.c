@@ -201,7 +201,24 @@ static void fill(void) {
         k_strlcpy(o->body, r->body, sizeof o->body);
     }
     g_view->count = (uint32_t)n;
+    g_view->ntoasts = (uint32_t)crash_notice_fill_view(g_view->t, NOTIFY_VIEW_TOASTS);
     notify_view_commit(g_view);
+}
+
+// THE POP-UPS' CHANGES ARE ALWAYS TOLD: the shell draws them whether or not
+// the clock's card is up.
+void wm_notify_toasts_changed(void) {
+    own_view();
+    if (!g_view) return;
+    fill();
+    int pid = wm_shell_host_pid();
+    if (!pid) return;
+    struct win_event ev;
+    k_memset(&ev, 0, sizeof ev);
+    ev.type = WIN_EV_SHELL_NEWS;
+    ev.a = WIN_SHELL_NEWS_TOASTS;
+    ev.b = (int32_t)g_view->serial;
+    wm_client_push_event(pid, &ev);
 }
 
 static void changed(void) {

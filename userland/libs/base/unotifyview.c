@@ -63,6 +63,13 @@ int notify_view_read(int writer, struct notify_view *out) {
     sys_munmap((void *)v, VIEW_BYTES);
     if (!ok) { memset(out, 0, sizeof *out); return 0; }
     out->dnd_for[sizeof out->dnd_for - 1] = 0;
+    if (out->ntoasts > NOTIFY_VIEW_TOASTS) out->ntoasts = NOTIFY_VIEW_TOASTS;
+    for (uint32_t i = 0; i < out->ntoasts; i++) {
+        struct notify_view_toast *t = &out->t[i];
+        t->icon[sizeof t->icon - 1] = t->title[sizeof t->title - 1] = t->body[sizeof t->body - 1] = 0;
+        t->path[sizeof t->path - 1] = 0;
+        for (int b = 0; b < 4; b++) t->button[b][sizeof t->button[b] - 1] = 0;
+    }
     for (uint32_t i = 0; i < out->count; i++) {
         struct notify_view_row *r = &out->r[i];
         r->app[sizeof r->app - 1] = r->icon[sizeof r->icon - 1] = 0;

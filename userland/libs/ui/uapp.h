@@ -678,10 +678,11 @@ struct uapp_window_desc {
     // meanwhile is still presented.
     void (*on_suspend)(struct uapp_window *w, int suspended);
 
-    // THE START MENU'S WINDOW (1, WIN_DIALOG_SHELL) OR THE TRAY CARDS' (2,
-    // WIN_DIALOG_SHELL_CARD), granted to the desktop shell alone: hidden as it
-    // opens, shown by the compositor with the frame after its READY. Last, so
-    // a program built before it keeps its layout.
+    // THE START MENU'S WINDOW (1, WIN_DIALOG_SHELL), THE TRAY CARDS' (2,
+    // WIN_DIALOG_SHELL_CARD) OR A POP-UP'S (3, WIN_DIALOG_SHELL_TOAST), granted
+    // to the desktop shell alone: hidden as it opens, shown by the compositor
+    // with the frame after its READY (a pop-up's: after uapp_shell_toast()).
+    // Last, so a program built before it keeps its layout.
     int shell;
 };
 
@@ -760,6 +761,10 @@ void uapp_shell_start_done(uint32_t serial);
 // turned to another card (a page of Quick Settings).
 void uapp_shell_card_ready(struct uapp_window *w, uint32_t serial, int card);
 void uapp_shell_card(int what, uint32_t serial, int card);
+// ...and for a pop-up's surface (`shell` 3): the frame after this shows card
+// `id` of the published view (0: none, hidden now), with its close box r[0]
+// and buttons r[1..4] in the surface, w 0 for none.
+void uapp_shell_toast(struct uapp_window *w, uint32_t id, const int r[5][4]);
 // What its rows and buttons ask of the compositor (WIN_REQ_SHELL_*): `what`
 // is WIN_SHELL_*, `app` gui_app_hash(), the rect the row's in the window.
 void uapp_shell_row(int what, uint32_t app, int name, int x, int y, int w, int h);

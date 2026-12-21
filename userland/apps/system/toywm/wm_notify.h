@@ -74,6 +74,9 @@ void wm_notify_shell_request(int what, uint32_t arg);
 // The shell is about to be told to open the clock's card: the history is
 // its to read by then (wm_cards.c).
 void wm_notify_shell_ready(void);
+// The pop-ups in the corner changed (crash_notice.c): published with the
+// history, and the shell told whatever is open.
+void wm_notify_toasts_changed(void);
 
 // For `gui notify --json`, the compositor's half: unread, Do not disturb,
 // whether the card is up, and the clock that opens it. The rows and the

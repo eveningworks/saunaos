@@ -98,6 +98,7 @@ struct wmchan_msg {
         struct win_desklet_card card;   // DESKLET's card in its window
         struct win_shell_ground ground; // SHELL_START's READY
         struct win_shell_row row;       // SHELL_ROW's
+        struct win_shell_toast toast;   // SHELL_TOAST's buttons
     };
 };
 
@@ -148,6 +149,8 @@ _Static_assert(sizeof(struct win_popup_pos) <= WIN_TITLE_LEN,
                "the positioner rides the text field and must fit it");
 _Static_assert(sizeof(struct win_shot) <= WIN_TITLE_LEN,
                "a screenshot rect rides the text field and must fit it");
+_Static_assert(sizeof(struct win_shell_toast) <= WIN_TITLE_LEN,
+               "a pop-up's buttons ride the text field and must fit it");
 
 _Static_assert(sizeof(struct wmchan_msg) <= UCHAN_SLOT_BYTES,
                "a wmchan message must fit one channel slot");

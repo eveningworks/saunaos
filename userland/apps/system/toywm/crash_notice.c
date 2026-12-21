@@ -1,6 +1,12 @@
 // See crash_notice.h.
 //
-// FOUR KINDS OF CARD share the timing and the drawing: a crash (polled
+// THE STORE OF THE POP-UPS, NOT THEIR PICTURE: the desktop shell draws each
+// card on a surface of its own (wm_toasts.h) from what is published here
+// (crash_notice_fill_view(), base/unotifyview.h), and this keeps when each
+// goes, what its buttons do and the clicks, hit-tested with the rects the
+// shell sent.
+//
+// FOUR KINDS OF CARD share the timing: a crash (polled
 // from the kernel), a FILE a client made (WIN_REQ_NOTICE, a screenshot so
 // far), which carries a thumbnail and Open / Copy / Folder, the windows a
 // Close all left open, and a REMOTE DESKTOP REQUEST. The compositor acts
@@ -12,16 +18,16 @@
 #include "base/uworker.h"   // a screenshot card's picture, decoded off the frame
 #include "wm_spawn.h"   // starts programs off the frame
 #include "wm_overlay.h"
-#include "wm_shadow.h"
+#include "wm_toasts.h"
+#include "wm_shell.h"     // wm_shell_want(): a question brings the shell back
 #include "crash_notice.h"
 #include "wm_notify.h"
 #include "wm_flash.h"
 #include "base/uappreg.h"
 #include "media/icon_cache.h"
 #include "ui/uui.h"
-#include "ui/uui_label.h"   // uui_label_wrap_next() -- the sentence wraps
-#include "ui/utheme.h"
-#include "ui/uui_popup.h"   // uui_popup_bg(): the flyouts' card
+#include "ui/utoast.h"      // what a card measures: the shell draws it with the same
+#include "base/unotifyview.h"
 #include "query_abi.h"
 #include "kapi.h"
 #include "rt/sys.h"   // sys_query_record(), sys_spawn(), sys_monotonic_ns()
@@ -58,6 +64,7 @@ enum { KIND_CRASH = 0, KIND_SHOT, KIND_STAYED, KIND_REMOTE, KIND_ACTION, KIND_AP
 
 struct notice {
     int kind;
+    uint32_t id;                  // the published card's: the shell's surface names it
     char title[WIN_NOTIFY_TITLE_MAX];
     char sub[WIN_NOTIFY_BODY_MAX];
     char icon[32];
@@ -76,14 +83,14 @@ struct notice {
     char program[QUERY_CRASH_PROGRAM_MAX];
     int can_reopen;
     char path[PATH_MAX_NOTICE];   // a file notice's file
-    struct uimg thumb;            // ...and its picture, scaled to the card; owned
+    int thumb_w, thumb_h;         // ...and its picture's size in the card, 0 for none
     uint32_t *seq;                // a close-all's windows, by open_seq; owned
     int nwin;
+    int drawn;                    // the shell has shown it: `gui state` describes it from then
     int pid;                      // a remote request's asker: the answer goes there
     int always;                   // ...and its box
     int no_always;                // ...which this request does not offer
     char peer[16];
-    int shown_left;               // the countdown's second as last drawn
     char action[24];              // an action card's one button ("Undo")
     void (*act)(void);            // ...and what it does
     int own;                      // news with its own button: never replaced by an Undo, nor replaces one
@@ -98,6 +105,7 @@ static uint32_t g_seen;                  // the newest crash seq already told
 static uint64_t g_next_poll;
 static int g_hover = -1;                 // the button under the pointer: card * BTNS + button
 static int g_hover_card = -1;            // the card under it, which does not expire
+static uint32_t g_next_id = 1;
 
 static const struct gui_app *app_by_exec(const char *exec) {
     for (int i = 0; i < gui_app_visible_count(GUI_SHOW_ALL); i++) {
@@ -109,11 +117,8 @@ static const struct gui_app *app_by_exec(const char *exec) {
     return 0;
 }
 
-static void card_rect(int i, int *x, int *y, int *w, int *h);
-
 // What a card owns, given back.
 static void release(struct notice *n) {
-    uimg_free(&n->thumb);
     free(n->seq);
     n->seq = 0;
 }
@@ -127,6 +132,7 @@ static void unanswered(const struct notice *n) {
 
 // The oldest card pushed out by newer ones: what it owns goes with it.
 static void push_out_last(void) {
+    if (g_hover_card == g_count - 1) g_hover_card = g_hover = -1;
     struct notice *n = &g_n[--g_count];
     unanswered(n);
     release(n);
@@ -155,35 +161,60 @@ static int push(const struct notice *in) {
     }
     if (g_count == MAX_NOTICES) push_out_last();
     for (int i = MAX_NOTICES - 1; i > 0; i--) g_n[i] = g_n[i - 1];
+    // THE HOVER MOVES WITH ITS CARD, one place older.
+    if (g_hover_card >= 0) g_hover_card++;
+    if (g_hover >= 0) g_hover += BTNS;
     g_n[0] = *n;
+    g_n[0].id = g_next_id++;
+    if (!g_n[0].id) g_n[0].id = g_next_id++;   // 0 names no card
     g_n[0].shown_at = sys_monotonic_ns();
     g_n[0].until = g_n[0].shown_at + (n->kind == KIND_REMOTE ? ASK_NS : SHOW_NS);
     // CRITICAL STAYS until answered, as freedesktop's critical does.
     if (n->urgency == WIN_NOTIFY_URGENCY_CRITICAL && n->kind != KIND_REMOTE) g_n[0].until = UINT64_MAX;
     g_count++;
-    // THE STACK FITS THE SCREEN: picture cards are tall, and one off the
-    // top would have its buttons out of reach. The oldest goes.
-    for (;;) {
-        int x, y, w, h;
-        card_rect(g_count - 1, &x, &y, &w, &h);
-        if (y >= 0 || g_count <= 1) break;
-        push_out_last();
-    }
     crash_notice_open = 1;
+    // A QUESTION MUST BE SEEN: a shell given up after quick deaths is asked
+    // back for one. Not for every card -- a crashing shell's own crash card
+    // would bring it back to crash again, for ever.
+    if (n->urgency == WIN_NOTIFY_URGENCY_CRITICAL && !wm_shell_host_pid()) wm_shell_want();
     crash_notice_damage();
     return 1;
 }
 
 static void drop(int i) {
-    crash_notice_damage();
     // THE HOVER GOES WITH ITS CARD: left on the slot, the next card there
     // would never run out until the pointer moved.
     if (g_hover_card == i) g_hover_card = -1;
     else if (g_hover_card > i) g_hover_card--;
+    g_hover = -1;
     release(&g_n[i]);
     for (int j = i; j < g_count - 1; j++) g_n[j] = g_n[j + 1];
     g_count--;
     crash_notice_open = g_count > 0;
+    crash_notice_damage();
+    crash_notice_restack();   // its surface hidden now, not when the shell has heard
+}
+
+// THE STACK FITS THE SCREEN: picture cards are tall, and one off the top
+// would have its buttons out of reach. The oldest goes.
+void crash_notice_restack(void) {
+    while (wm_toasts_restack() && g_count > 1) {
+        push_out_last();
+        crash_notice_open = g_count > 0;
+        crash_notice_damage();
+    }
+}
+
+int crash_notice_count(void) { return g_count; }
+
+uint32_t crash_notice_id_at(int i, int *remote) {
+    *remote = i >= 0 && i < g_count && g_n[i].kind == KIND_REMOTE;
+    return i >= 0 && i < g_count ? g_n[i].id : 0;
+}
+
+int crash_notice_index(uint32_t id) {
+    for (int i = 0; id && i < g_count; i++) if (g_n[i].id == id) return i;
+    return -1;
 }
 
 static const char *basename_of(const char *p) {
@@ -402,20 +433,21 @@ static int fit_path(const char *p) {
 
 #define THUMB_SOURCE_MAX (64u * 1024 * 1024)   // a larger file gets a card without a picture
 
+// THE PICTURE'S SIZE, from its header: the shell decodes it, fitted to this.
 struct shot_job { struct notice n; int copied, tw; char dims[24]; };
 static void shot_run(void *ctx) {
     struct shot_job *j = ctx;
-    struct uimg full;
-    k_memset(&full, 0, sizeof full);
+    struct uimg_info in;
     struct sys_stat st;
-    if (sys_stat(j->n.path, &st) != 0 || st.size > THUMB_SOURCE_MAX || uimg_load(j->n.path, &full) != 0) return;
+    if (sys_stat(j->n.path, &st) != 0 || st.size > THUMB_SOURCE_MAX || uimg_load_info(j->n.path, &in) != 0 ||
+        in.w <= 0 || in.h <= 0)
+        return;
     int tw = j->tw;
-    int th = tw * full.h / (full.w > 0 ? full.w : 1);
+    int th = tw * in.h / in.w;
     int maxh = tw * 9 / 16;
-    if (th > maxh) { th = maxh; tw = th * full.w / (full.h > 0 ? full.h : 1); }
-    if (tw > 0 && th > 0) uimg_scale(&full, tw, th, &j->n.thumb);
-    snprintf(j->dims, sizeof j->dims, ", %d x %d", full.w, full.h);
-    uimg_free(&full);
+    if (th > maxh) { th = maxh; tw = th * in.w / in.h; }
+    if (tw > 0 && th > 0) { j->n.thumb_w = tw; j->n.thumb_h = th; }
+    snprintf(j->dims, sizeof j->dims, ", %d x %d", in.w, in.h);
 }
 static void shot_done(void *ctx) {
     struct shot_job *j = ctx;
@@ -443,14 +475,13 @@ static void tell_file(int kind, unsigned flags, const char *path) {
     k_strlcpy(n.icon, "screenshot", sizeof n.icon);
     k_strlcpy(n.app, "Screenshot", sizeof n.app);
     n.urgency = WIN_NOTIFY_URGENCY_NORMAL;
-    // THE PICTURE, fitted to the card once, ON THE WORKER (a decode of a
-    // file on disk): the card goes up when it is ready. A full-size frame
-    // is never kept, and a file that will not decode is a card without one.
+    // THE PICTURE'S SIZE, ON THE WORKER (a file on disk): the card goes up
+    // when it is known, and a file that will not read is a card without one.
     struct shot_job *j = calloc(1, sizeof *j);
     if (!j) { snprintf(n.sub, sizeof n.sub, "%s", basename_of(path)); push(&n); return; }
     j->n = n;
     j->copied = (flags & WIN_NOTICE_F_COPIED) != 0;
-    j->tw = ugfx_char_advance('n') * 44 - 2 * (ugfx_char_h() * 2 / 3);   // the font is the frame's
+    j->tw = utoast_picture_w();   // the font is the frame's
     if (!uworker_call(shot_run, shot_done, j)) { shot_done(j); }
 }
 
@@ -596,7 +627,7 @@ void crash_notice_init(void) {
     push(&n);
 }
 
-static uint64_t g_last_poll, g_line_drawn;
+static uint64_t g_last_poll;
 
 // THE TOASTS STEP ASIDE FOR AN OPEN TRAY CARD, which docks where they
 // stack: not drawn, not hit, and their time held, so none runs out
@@ -612,9 +643,8 @@ static int g_was_covered;
 int crash_notice_covered(void) { return g_count && covered(); }
 
 int crash_notice_wait_ms(void) {
-    if (covered()) return -1;   // nothing drawn: no line to move
     for (int i = 0; i < g_count; i++)
-        if (g_n[i].until != UINT64_MAX && g_n[i].kind != KIND_REMOTE) return 100;
+        if (g_n[i].until != UINT64_MAX) return 100;   // a card to run out, covered or not
     return -1;
 }
 
@@ -630,23 +660,23 @@ void crash_notice_poll(void) {
         g_n[g_hover_card].shown_at += dt;
     }
     int cov = covered();
-    if (cov != g_was_covered) { g_was_covered = cov; g_hover_card = -1; crash_notice_damage(); }
+    if (cov != g_was_covered) {
+        // STEPPED ASIDE OR BACK: the surfaces hidden or shown, and the time
+        // left published again, which the shell counts down from.
+        g_was_covered = cov;
+        g_hover_card = -1;
+        g_hover = -1;
+        crash_notice_damage();
+        crash_notice_restack();
+    }
     for (int i = 0; cov && i < g_count; i++)
         if (g_n[i].until != UINT64_MAX) { g_n[i].until += dt; g_n[i].shown_at += dt; }
-    if (crash_notice_wait_ms() >= 0 && now - g_line_drawn >= 100000000ull) {
-        g_line_drawn = now;
-        crash_notice_damage();   // the timeout lines move
-    }
     for (int i = g_count - 1; i >= 0; i--) {
         if (g_n[i].kind == KIND_REMOTE) {
             // NOT KEPT BY HOVERING, unlike the others: the asker's own
             // wait ends a little after this, and the answer must be ours.
             if (now >= g_n[i].until) { answer(&g_n[i], WIN_REMOTE_DENY, 0); drop(i); }
             else if (now >= g_next_poll && !asker_alive(g_n[i].pid)) drop(i);
-            else if ((int)((g_n[i].until - now) / 1000000000ull) != g_n[i].shown_left) {
-                g_n[i].shown_left = (int)((g_n[i].until - now) / 1000000000ull);
-                crash_notice_damage();   // the countdown, once a second
-            }
             continue;
         }
         if ((now >= g_n[i].until && g_hover_card != i) ||
@@ -666,49 +696,9 @@ void crash_notice_poll(void) {
     }
 }
 
-// --- geometry ------------------------------------------------------------
+// --- what the shell draws ---------------------------------------------------
 
-static int pad(void)    { return ugfx_char_h() * 2 / 3; }
-static int card_w(void) { return ugfx_char_advance('n') * 44; }
-static int icon_sz(void) { return ugfx_char_h() * 2; }
-// The sentence's width beside the icon: crash_notice_draw() wraps it in this.
-static int sentence_w(void) { return card_w() - 3 * pad() - icon_sz(); }
-
-int crash_notice_sub_fits(const char *sub) {
-    char line[sizeof g_n[0].sub];
-    if (!sub || k_strlen(sub) >= sizeof line) return 0;
-    const char *rest = uui_label_wrap_next(sub, sentence_w(), line, sizeof line);
-    return !rest || !*rest || ugfx_text_width(rest) <= sentence_w();
-}
-// A title line and up to two of sentence, then the buttons -- and a
-// file's thumbnail above all of it.
-static int card_h_of(int i) {
-    int h = 2 * pad() + 3 * ugfx_char_h() + ugfx_char_h() / 2 + utheme_control_h() + pad();
-    if (g_n[i].kind == KIND_SHOT) {
-        h -= ugfx_char_h();                      // one line of sentence is enough
-        if (g_n[i].thumb.px) h += g_n[i].thumb.h + pad();
-    }
-    if (g_n[i].kind == KIND_REMOTE && !g_n[i].no_always)
-        h += ugfx_char_h() + pad() / 2;   // the "Always allow" box
-    return h;
-}
-static int gap(void)    { return pad(); }
-
-// A REMOTE REQUEST STANDS AT THE TOP RIGHT, apart from the stack at the
-// bottom right (both inside the dock area, whichever edge the strip is on): it is a question with a deadline, and it must not sit
-// under the tray flyout that shows the session it would open.
-static void card_rect(int i, int *x, int *y, int *w, int *h) {
-    struct urect a;
-    wm_dock_area(&a);
-    *w = card_w(); *h = card_h_of(i);
-    *x = a.x + a.w - *w - gap();
-    int remote = g_n[i].kind == KIND_REMOTE;
-    int before = 0;   // the cards of the same stack nearer its edge (newer)
-    for (int k = 0; k < i; k++)
-        if ((g_n[k].kind == KIND_REMOTE) == remote) before += card_h_of(k) + gap();
-    if (remote) *y = a.y + gap() + before;
-    else        *y = a.y + a.h - gap() - before - *h;
-}
+int crash_notice_sub_fits(const char *sub) { return utoast_sub_fits(sub); }
 
 static const char *remote_label(int b) {
     return b == BTN_DENY ? "Deny" : b == BTN_VIEW ? "View only" : "Allow";
@@ -720,108 +710,96 @@ static const char *shot_label(int b) {
     return b == BTN_A ? "Open" : b == BTN_B ? "Copy" : b == BTN_C ? "Folder" : "Save as...";
 }
 
-static int button_rect(int i, int b, int *x, int *y, int *w, int *h) {
-    int cx, cy, cw, chh;
-    card_rect(i, &cx, &cy, &cw, &chh);
-    const struct notice *n = &g_n[i];
-    if (b == BTN_CLOSE) {
-        if (n->kind == KIND_REMOTE) return 0;   // a countdown stands there; Deny is the close
-        *w = *h = ugfx_char_h() + 4;
-        *x = cx + cw - *w - pad() / 2; *y = cy + pad() / 2;
-        return 1;
-    }
-    *h = utheme_control_h();
-    *y = cy + chh - pad() - *h;
-    if (n->kind == KIND_REMOTE) {
+// Button b (BTN_A..BTN_D) of card n: its words and its look; NULL for none.
+static const char *label_of(const struct notice *n, int b, unsigned *style) {
+    *style = 0;
+    switch (n->kind) {
+    case KIND_REMOTE:
         if (b == BTN_ALWAYS) {
             if (n->no_always) return 0;
-            // The whole line is the box's target, as a checkbox's label is.
-            *x = cx + pad();
-            *w = cw - 2 * pad();
-            *h = ugfx_char_h() + 4;
-            *y = cy + chh - pad() - utheme_control_h() - pad() / 2 - *h;
-            return 1;
+            *style = NOTIFY_TOAST_BOX | (n->always ? NOTIFY_TOAST_ON : 0);
+            return "Always allow";
         }
-        // Right-aligned, Allow outermost and filled: Deny, View only, Allow.
-        int right = cx + cw - pad();
-        for (int k = BTN_ALLOW; k >= BTN_DENY; k--) {
-            int bw = ugfx_text_width(remote_label(k)) + 2 * ugfx_char_w();
-            if (k == b) { *w = bw; *x = right - bw; return 1; }
-            right -= bw + pad() / 2;
+        if (b == BTN_ALLOW) *style = NOTIFY_TOAST_PRIMARY;
+        return remote_label(b);
+    case KIND_SHOT:
+        if (b == BTN_A) *style = NOTIFY_TOAST_PRIMARY;
+        return shot_label(b);
+    case KIND_STAYED:
+        if (b > BTN_FORCE) return 0;
+        if (b == BTN_FORCE) *style = NOTIFY_TOAST_DANGER;
+        return stayed_label(b);
+    case KIND_ACTION:
+        *style = NOTIFY_TOAST_PRIMARY;
+        return b == BTN_A && n->action[0] ? n->action : 0;
+    case KIND_APP:
+        if (b == BTN_A) *style = NOTIFY_TOAST_PRIMARY;
+        return b - BTN_A < n->nact ? n->act_label[b - BTN_A] : 0;
+    default:   // a crash: Details with a report, Reopen for a desktop app
+        if (b == BTN_DETAILS) return n->report[0] ? "Details" : 0;
+        *style = NOTIFY_TOAST_PRIMARY;
+        return b == BTN_REOPEN && n->can_reopen ? "Reopen" : 0;
+    }
+}
+
+int crash_notice_fill_view(struct notify_view_toast *out, int max) {
+    int64_t now = (int64_t)sys_monotonic_ns();
+    int cov = covered(), k = 0;
+    for (int i = 0; i < g_count && k < max; i++, k++) {
+        const struct notice *n = &g_n[i];
+        struct notify_view_toast *t = &out[k];
+        k_memset(t, 0, sizeof *t);
+        t->id = n->id;
+        if (n->kind == KIND_SHOT) t->flags |= NOTIFY_TOAST_PICTURE;
+        if (n->kind == KIND_REMOTE) t->flags |= NOTIFY_TOAST_COUNTDOWN;
+        else if (n->until != UINT64_MAX && n->until > n->shown_at) t->flags |= NOTIFY_TOAST_TIMED;
+        if (n->kind != KIND_REMOTE && (cov || g_hover_card == i)) t->flags |= NOTIFY_TOAST_HELD;
+        t->hot = g_hover >= 0 && g_hover / BTNS == i ? g_hover % BTNS : -1;
+        t->thumb_w = n->thumb_w;
+        t->thumb_h = n->thumb_h;
+        t->shown_at = (int64_t)n->shown_at;
+        t->at_ns = now;
+        if (n->until != UINT64_MAX) {
+            t->left_ns = (int64_t)n->until > now ? (int64_t)n->until - now : 0;
+            t->all_ns = (int64_t)(n->until - n->shown_at);
         }
-        return 0;
-    }
-    if (n->kind == KIND_SHOT) {
-        // Left to right under the picture: Open (the primary), Copy,
-        // Folder, Save as.
-        int bx = cx + pad();
-        for (int k = BTN_A; k <= b; k++) {
-            *w = ugfx_text_width(shot_label(k)) + 2 * ugfx_char_w();
-            if (k == b) { *x = bx; return 1; }
-            bx += *w + pad() / 2;
+        k_strlcpy(t->icon, n->icon, sizeof t->icon);
+        k_strlcpy(t->title, n->title, sizeof t->title);
+        k_strlcpy(t->body, n->sub, sizeof t->body);
+        for (int b = BTN_A; b <= BTN_D; b++) {
+            unsigned style;
+            const char *l = label_of(n, b, &style);
+            if (!l) continue;
+            if (style & NOTIFY_TOAST_BOX) snprintf(t->button[b - BTN_A], sizeof t->button[0], "%s %s", l, n->peer);
+            else k_strlcpy(t->button[b - BTN_A], l, sizeof t->button[0]);
+            t->style[b - BTN_A] = (uint8_t)style;
         }
-        return 0;
+        if (n->kind == KIND_SHOT) k_strlcpy(t->path, n->path, sizeof t->path);
     }
-    if (n->kind == KIND_APP) {
-        // Its own labels, left to right in the order sent, right-aligned.
-        int k = b - BTN_A;
-        if (k < 0 || k >= n->nact) return 0;
-        int right = cx + cw - pad();
-        for (int j = n->nact - 1; j >= 0; j--) {
-            int bw = ugfx_text_width(n->act_label[j]) + 2 * ugfx_char_w();
-            if (j == k) { *w = bw; *x = right - bw; return 1; }
-            right -= bw + pad() / 2;
-        }
-        return 0;
-    }
-    if (b == BTN_C || b == BTN_D) return 0;
-    int right = cx + cw - pad();
-    if (n->kind == KIND_ACTION) {
-        if (b != BTN_A || !n->action[0]) return 0;
-        *w = ugfx_text_width(n->action) + 2 * ugfx_char_w();
-        *x = right - *w;
-        return 1;
-    }
-    if (n->kind == KIND_STAYED) {
-        // Right-aligned, Force Quit last: Show it, then the one that loses work.
-        int fw = ugfx_text_width(stayed_label(BTN_FORCE)) + 2 * ugfx_char_w();
-        int sw = ugfx_text_width(stayed_label(BTN_SHOW)) + 2 * ugfx_char_w();
-        *w = b == BTN_FORCE ? fw : sw;
-        *x = b == BTN_FORCE ? right - fw : right - fw - pad() / 2 - sw;
-        return 1;
-    }
-    int bw = ugfx_text_width("Details") + 2 * ugfx_char_w();
-    int rw = ugfx_text_width("Reopen") + 2 * ugfx_char_w();
-    if (b == BTN_REOPEN) {
-        if (!n->can_reopen) return 0;
-        *w = rw; *x = right - rw;
-        return 1;
-    }
-    if (!n->report[0]) return 0;
-    *w = bw; *x = right - (n->can_reopen ? rw + pad() / 2 : 0) - bw;
+    return k;
+}
+
+// --- geometry: the shell's, as it sent it with each frame ----------------------
+
+static void card_rect(int i, int *x, int *y, int *w, int *h) {
+    if (!wm_toasts_rect(g_n[i].id, x, y, w, h)) *x = *y = *w = *h = 0;
+}
+
+static int button_rect(int i, int b, int *x, int *y, int *w, int *h) {
+    int r[4];
+    if (!wm_toasts_button(g_n[i].id, b, r)) return 0;
+    *x = r[0]; *y = r[1]; *w = r[2]; *h = r[3];
     return 1;
 }
 
-int crash_notice_rect(int *x, int *y, int *w, int *h) {
-    if (!g_count) return 0;
-    int x0, y0, ww, hh, x1, y1;
-    card_rect(0, &x0, &y1, &ww, &hh);
-    y1 += hh;
-    card_rect(g_count - 1, &x1, &y0, &ww, &hh);
-    int m = wm_shadow_margin();
-    *x = x0 - m; *y = y0 - m; *w = ww + 2 * m; *h = y1 - y0 + 2 * m;
-    return 1;
-}
+int crash_notice_rect(int *x, int *y, int *w, int *h) { return g_count && wm_toasts_union(x, y, w, h); }
 
 const char *crash_notice_button(int b, int r[4]) {
     if (!g_count || b < BTN_A || b > BTN_D) return 0;
-    if (!button_rect(0, b, &r[0], &r[1], &r[2], &r[3])) return 0;
-    if (g_n[0].kind == KIND_SHOT) return shot_label(b);
-    if (g_n[0].kind == KIND_STAYED) return stayed_label(b);
-    if (g_n[0].kind == KIND_REMOTE) return b == BTN_ALWAYS ? "Always allow" : remote_label(b);
-    if (g_n[0].kind == KIND_ACTION) return g_n[0].action;
-    if (g_n[0].kind == KIND_APP) return b - BTN_A < g_n[0].nact ? g_n[0].act_label[b - BTN_A] : 0;
-    return b == BTN_DETAILS ? "Details" : "Reopen";
+    unsigned style;
+    const char *l = label_of(&g_n[0], b, &style);
+    if (!l || !button_rect(0, b, &r[0], &r[1], &r[2], &r[3])) return 0;
+    return l;
 }
 
 int crash_notice_close_rect(int r[4]) {
@@ -831,8 +809,15 @@ int crash_notice_close_rect(int r[4]) {
 const char *crash_notice_path(void) { return g_count && g_n[0].kind == KIND_SHOT ? g_n[0].path : 0; }
 const char *crash_notice_sub(void)  { return g_count ? g_n[0].sub : 0; }
 
+void crash_notice_drawn(uint32_t id) {
+    int i = crash_notice_index(id);
+    if (i >= 0) g_n[i].drawn = 1;
+}
+
+// NOT BEFORE ITS FIRST FRAME: its rects are the shell's, and a test that saw
+// the title would read them as zeros.
 const char *crash_notice_describe(int details[4], int reopen[4]) {
-    if (!g_count) return 0;
+    if (!g_count || !g_n[0].drawn) return 0;
     if (g_n[0].kind != KIND_CRASH) {   // only a crash has Details and Reopen
         for (int i = 0; i < 4; i++) details[i] = reopen[i] = 0;
         return g_n[0].title;
@@ -845,7 +830,14 @@ const char *crash_notice_describe(int details[4], int reopen[4]) {
     return g_n[0].title;
 }
 
-void crash_notice_damage(void) { wm_overlay_damage("notice"); }
+// EVERY CHANGE IS PUBLISHED, and the shell told: there is nothing of the
+// compositor's own to repaint.
+void crash_notice_damage(void) { wm_notify_toasts_changed(); }
+
+void crash_notice_shell_ready(void) {
+    crash_notice_damage();
+    crash_notice_restack();
+}
 
 // --- input -----------------------------------------------------------------
 
@@ -866,10 +858,17 @@ static int token_at(int mx, int my) {
     return -1;
 }
 
+int crash_notice_contains(int mx, int my) { return token_at(mx, my) >= 0; }
+
 int crash_notice_hover_at(int mx, int my) {
     int t = token_at(mx, my);
-    g_hover = t >= 0 && t < CARD_TOKEN ? t : -1;
-    g_hover_card = t < 0 ? -1 : t >= CARD_TOKEN ? t - CARD_TOKEN : t / BTNS;
+    int hover = t >= 0 && t < CARD_TOKEN ? t : -1;
+    int card = t < 0 ? -1 : t >= CARD_TOKEN ? t - CARD_TOKEN : t / BTNS;
+    if (hover != g_hover || card != g_hover_card) {
+        g_hover = hover;
+        g_hover_card = card;
+        crash_notice_damage();   // the shell lights the button, and holds the line
+    }
     return t + 1;   // the core compares it, and 0 means "nothing"
 }
 
@@ -911,8 +910,7 @@ int crash_notice_handle_click(int mx, int my) {
         return 1;
     }
     struct notice n = g_n[i];
-    n.thumb.px = 0;   // drop() frees the card's picture; this copy must not
-    g_n[i].seq = 0;   // ...and the window list moves to the copy, freed below
+    g_n[i].seq = 0;   // the window list moves to the copy, freed below
     drop(i);
     if (n.kind == KIND_ACTION) {
         if (b == BTN_A && n.act) n.act();
@@ -973,148 +971,4 @@ int crash_notice_handle_click(int mx, int my) {
         wm_spawn(n.program, 0, 0, 0);
     }
     return 1;
-}
-
-// --- drawing -----------------------------------------------------------
-
-// A LINK-STYLE ACTION (the T2 toast): the label in the accent -- bold for
-// the one the card is about, the danger colour for what loses work -- on
-// a hover wash. KDE's notification actions, not a row of raised buttons.
-static void link_button(struct ugfx_surface *s, int x, int y, int w, int h, const char *label,
-                        int primary, int danger, int hot, uint32_t ground) {
-    if (hot) uui_fill_round_rect(s, x, y, w, h, h / 4, uui_state_bg(ground, UUI_STATE_HOVER));
-    uint32_t ink = danger ? utheme_action(UTHEME_ACT_DANGER) : utheme_action(UTHEME_ACT_NAV);
-    const struct ugfx_font *was = primary ? ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD)) : 0;
-    int tw = ugfx_text_width(label);
-    ugfx_draw_string_clipped(s, x + (w - tw) / 2, y + (h - ugfx_char_h()) / 2, w, label, ink,
-                             hot ? uui_state_bg(ground, UUI_STATE_HOVER) : ground);
-    if (was) ugfx_set_font(was);
-}
-
-void crash_notice_draw(int mx, int my) {
-    (void)mx; (void)my;
-    if (covered()) return;
-    struct ugfx_surface *s = wm_surface();
-    for (int i = 0; i < g_count; i++) {
-        const struct notice *n = &g_n[i];
-        int x, y, w, h;
-        card_rect(i, &x, &y, &w, &h);
-        int r = ugfx_char_h() / 2;
-        // THE FLYOUTS' CARD (the T2 compact toast): the popup ground and
-        // its hairline, so a toast and the bell's history read as one.
-        uint32_t ground = uui_popup_bg();
-        wm_shadow_draw(x, y, w, h, r, WM_SHADOW_POPUP);
-        uui_fill_round_rect(s, x, y, w, h, r, uui_popup_border());
-        uui_fill_round_rect(s, x + 1, y + 1, w - 2, h - 2, r - 1, ground);
-        int top = y;
-        if (n->kind == KIND_SHOT && n->thumb.px) {
-            // The picture, centred, on a hairline frame.
-            int px = x + (w - n->thumb.w) / 2, py = y + pad() + ugfx_char_h() + 4;
-            ugfx_draw_rect(s, px - 1, py - 1, n->thumb.w + 2, n->thumb.h + 2, UTHEME_OUTLINE);
-            ugfx_blit(s, px, py, n->thumb.w, n->thumb.h, n->thumb.px, n->thumb.w);
-            top = py + n->thumb.h + pad() - pad();
-        }
-        int isz = icon_sz();
-        int tx, tw;
-        if (n->kind == KIND_SHOT) {
-            // The title rides ABOVE the picture, the file under it.
-            tx = x + pad();
-            tw = x + w - pad() - (ugfx_char_h() + 4) - tx;
-        } else {
-            const struct uimg *ico = icon_get(n->icon, isz);
-            if (ico) ugfx_blit_alpha(s, x + pad(), y + pad(), ico->w, ico->h, ico->px, ico->w);
-            tx = x + pad() + isz + pad();
-            tw = x + w - pad() - (ugfx_char_h() + 4) - tx;
-        }
-        // THE TIME beside the title -- "now", "2 min" -- where a remote
-        // request's countdown stands instead.
-        if (n->kind != KIND_REMOTE) {
-            uint64_t age = (wm_frame_ns() - n->shown_at) / 1000000000ull;
-            char when[16];
-            if (age < 60) k_strlcpy(when, "now", sizeof when);
-            else snprintf(when, sizeof when, "%d min", (int)(age / 60));
-            int ww = ugfx_text_width(when);
-            ugfx_draw_string(s, tx + tw - ww, y + pad(), when, uui_state_bg(UTHEME_TEXT, UUI_STATE_DISABLED), ground);
-            tw -= ww + pad() / 2;
-        }
-        const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-        ugfx_draw_string_elided(s, tx, y + pad(), tw, n->title, UTHEME_TEXT, ground);
-        ugfx_set_font(was);
-        if (n->kind == KIND_REMOTE) {
-            // THE TIME LEFT, where the close box would be: unanswered
-            // means denied, and the person should see when.
-            uint64_t now = wm_frame_ns();
-            int left = now >= n->until ? 0 : (int)((n->until - now + 999999999ull) / 1000000000ull);
-            char cd[8];
-            snprintf(cd, sizeof cd, "0:%02d", left);
-            int cw = ugfx_text_width(cd);
-            ugfx_draw_string(s, x + w - pad() - cw, y + pad(),
-                             cd, uui_state_bg(UTHEME_TEXT, UUI_STATE_DISABLED), ground);
-        }
-        // The sentence WRAPS, two lines at most; the second elides.
-        const char *rest = n->sub;
-        int sw = x + w - pad() - tx, sy = y + pad() + ugfx_char_h() + ugfx_char_h() / 3;
-        if (n->kind == KIND_SHOT) sy = (n->thumb.px ? top + pad() : sy);
-        uint32_t dim = uui_state_bg(UTHEME_TEXT, UUI_STATE_DISABLED);
-        for (int line = 0; line < (n->kind == KIND_SHOT ? 1 : 2) && rest && *rest;
-             line++, sy += ugfx_char_h()) {
-            char buf[sizeof n->sub];
-            const char *next = line == 0 ? uui_label_wrap_next(rest, sw, buf, sizeof buf) : 0;
-            ugfx_draw_string_elided(s, tx, sy, sw, line == 0 ? buf : rest, dim, ground);
-            rest = next;
-        }
-        for (int b = 0; b < BTNS; b++) {
-            int bx, by, bw, bh;
-            if (!button_rect(i, b, &bx, &by, &bw, &bh)) continue;
-            int hot = g_hover == i * BTNS + b;
-            if (b == BTN_CLOSE) {
-                if (hot) uui_fill_round_rect(s, bx, by, bw, bh, bh / 4,
-                                             uui_state_bg(ground, UUI_STATE_HOVER));
-                int cx = bx + bw / 2, cy = by + bh / 2, k = bh / 5;
-                ugfx_draw_line(s, cx - k, cy - k, cx + k, cy + k, UTHEME_TEXT, GEOM_AA);
-                ugfx_draw_line(s, cx + k, cy - k, cx - k, cy + k, UTHEME_TEXT, GEOM_AA);
-                continue;
-            }
-            if (n->kind == KIND_REMOTE) {
-                if (b == BTN_ALWAYS) {
-                    int box = ugfx_char_h() - 2, bx0 = bx, by0 = by + (bh - box) / 2;
-                    uui_fill_round_rect(s, bx0, by0, box, box, 3,
-                                        n->always ? UTHEME_ACCENT : UTHEME_OUTLINE);
-                    if (!n->always)
-                        uui_fill_round_rect(s, bx0 + 1, by0 + 1, box - 2, box - 2, 2, ground);
-                    else {   // the tick
-                        ugfx_draw_line(s, bx0 + box / 4, by0 + box / 2, bx0 + box / 2 - 1,
-                                       by0 + box * 3 / 4, UTHEME_ACCENT_TEXT, GEOM_AA);
-                        ugfx_draw_line(s, bx0 + box / 2 - 1, by0 + box * 3 / 4, bx0 + box * 3 / 4 + 1,
-                                       by0 + box / 4, UTHEME_ACCENT_TEXT, GEOM_AA);
-                    }
-                    char line[48];
-                    snprintf(line, sizeof line, "Always allow %s", n->peer);
-                    ugfx_draw_string_clipped(s, bx0 + box + pad() / 2, by + (bh - ugfx_char_h()) / 2,
-                                             bw - box - pad() / 2, line,
-                                             hot ? UTHEME_ACCENT : UTHEME_TEXT, ground);
-                    continue;
-                }
-                link_button(s, bx, by, bw, bh, remote_label(b), b == BTN_ALLOW, 0, hot, ground);
-                continue;
-            }
-            int shot = n->kind == KIND_SHOT, stayed = n->kind == KIND_STAYED;
-            int action = n->kind == KIND_ACTION, app = n->kind == KIND_APP;
-            int primary = shot || action || app ? b == BTN_A : !stayed && b == BTN_REOPEN;
-            int danger = stayed && b == BTN_FORCE;
-            const char *label = app ? n->act_label[b - BTN_A] : action ? n->action
-                              : shot ? shot_label(b) : stayed ? stayed_label(b)
-                              : b == BTN_REOPEN ? "Reopen" : "Details";
-            link_button(s, bx, by, bw, bh, label, primary, danger, hot, ground);
-        }
-        // THE TIMEOUT LINE (T2): what is left of the card's time, along its
-        // foot. A card that stays until answered has none; hovering holds it.
-        if (n->until != UINT64_MAX && n->kind != KIND_REMOTE && n->until > n->shown_at) {
-            uint64_t now = wm_frame_ns();
-            uint64_t left = now >= n->until ? 0 : n->until - now, all = n->until - n->shown_at;
-            int lw = (int)((uint64_t)(w - 2 * r) * left / all);
-            ugfx_fill_rect(s, x + r, y + h - 4, w - 2 * r, 2, uui_popup_border());
-            if (lw > 0) ugfx_fill_rect(s, x + r, y + h - 4, lw, 2, UTHEME_ACCENT);
-        }
-    }
 }

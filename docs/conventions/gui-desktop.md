@@ -535,10 +535,11 @@ this the obvious way), not from how much history it accumulated.
 
 - **THE TOASTS STEP ASIDE FOR AN OPEN TRAY CARD, AND HOLD THEIR TIME.**
   `crash_notice.c`'s `covered()`: while `wm_overlay_tray_card_open()`, a
-  toast is neither drawn nor hit, and its `until` moves with the clock so
-  it is still up when the card closes -- unless a card is a question
-  (`KIND_REMOTE`, `KIND_STAYED`), and then all stay. Its rect is still
-  reported, so the damage when the card closes covers it.
+  toast's surface is hidden and not hit (`wm_toasts_restack()`), and its
+  `until` moves with the clock so it is still up when the card closes --
+  unless a card is a question (`KIND_REMOTE`, `KIND_STAYED`), and then all
+  stay. Its time left is published again as it steps back, since the shell
+  counts the line down from the last value it read.
   `quick_test.py` checks both, by pixel and by `gui state`'s `notice`.
 
 - **A CAPSULE'S BODY AND ITS CHEVRON ARE TWO TARGETS WITH TWO WASHES.**

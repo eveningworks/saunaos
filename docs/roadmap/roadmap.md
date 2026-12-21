@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 13 | 5 |
 | [Storage](#storage) | 95 | 87 |
-| [The GUI](#the-gui) | 270 | 438 |
+| [The GUI](#the-gui) | 269 | 439 |
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 56 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 49 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **702** | **1169** |
+| **Total** | **701** | **1170** |
 <!-- END at-a-glance -->
 
 
@@ -597,7 +597,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 **Needs:** nothing. Collected 2026-12-15 against Windows 11 and KDE; not yet picked. Lock in Start, virtual desktops and Night light are already listed (Users and privilege; Desktop visual polish).
 
-**Status (2026-12-21; `tray:`, `start:`, `taskbar:`, `clipboard:`, `desklets:`, `focus:`, `deskshell:`):** last shipped: the clock's card -- the calendar and the notification list -- in the desktop shell, the history kept by toywm and published to it (stage 3b's first half of `docs/design/deskshell-design.md`). Next: the pop-ups in the corner on a passive surface (3b's second half), picked.
+**Status (2026-12-21; `tray:`, `start:`, `taskbar:`, `clipboard:`, `desklets:`, `focus:`, `deskshell:`):** last shipped: the pop-ups in the corner on passive surfaces of the desktop shell's, one per card, the cards and their clicks staying toywm's (stage 3b's second half, `deskshell-design.md`). Next: not picked -- the taskbar into the shell (stage 4), or the items below.
 
 - [ ] The genie and squash minimize effects toward a taskbar on the top or a side -- they fall back to scale there
 - [ ] More desklets: a weather and a calendar desklet
@@ -608,10 +608,9 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] Tabs in the Note desklet -- several notes in one card
 - [ ] The Note desklet's text menu -- Cut, Copy, Paste, Select all on a right-click over the text
 - [ ] The Note desklet's colours -- a sticky-note yellow and others, its own ground beside the looks
-- [ ] The notification pop-ups into `deskshell`, on a passive surface -- stage 3b's second half, `deskshell-design.md`
 - [ ] The taskbar with its tray icons, then the desktop's icons, into `deskshell` -- its stages 4 and 5, not picked
 
-*31 done -- [roadmap-done.md](roadmap-done.md#taskbar-and-desktop-shell)*
+*32 done -- [roadmap-done.md](roadmap-done.md#taskbar-and-desktop-shell)*
 
 ### Accessibility
 

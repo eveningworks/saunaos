@@ -1,4 +1,4 @@
-# The desktop shell as its own process: Start, then the tray's cards and the clock's
+# The desktop shell as its own process: Start, the tray's cards and the clock's, the pop-ups
 
 **Status: Partly built**
 
@@ -7,7 +7,7 @@ the compositor, in its process and on its frame. This is the plan for moving
 them into one program beside it, `/bin/wm/system/deskshell`, a part at a time.
 Start and its search went first, alone, and were timed on real hardware; the
 tray's cards followed (stage 3a, 2026-12-20), then the clock's card with the
-notification history (stage 3b's first half, 2026-12-21).
+notification history and the pop-ups in the corner (stage 3b, 2026-12-21).
 
 ## What real systems do
 
@@ -196,7 +196,9 @@ All of it is refused, and logged once, from any process but the shell.
 | `WIN_REQ_SHELL_ROW` | to toywm | OPEN, MENU, TIP or UNTIP, the app and its row's rect |
 | `WIN_REQ_SHELL_ACT` | to toywm | lock, exit, restart, shut down: the Leave page opens |
 | `WIN_REQ_SHELL_SETTINGS` | to toywm | a setting to show, or a query for System Settings' find box |
-| `WIN_EV_SHELL_NEWS` | to the shell | the entries changed, or an app was pinned or unpinned |
+| `WIN_EV_SHELL_NEWS` | to the shell | the entries changed, an app was pinned or unpinned, or the pop-ups changed |
+| `WIN_REQ_DIALOG` with `WIN_DIALOG_SHELL_TOAST` | to toywm | creates a pop-up's surface (three) |
+| `WIN_REQ_SHELL_TOAST` | to toywm | the card a pop-up's next frame shows (0: hidden), its close box and buttons |
 
 **A launch names an APP, by a hash of its id, never a command line.** toywm
 starts its own entry for it, so the shell cannot ask for a program no entry
@@ -411,6 +413,72 @@ Inside the card the picture is the old one but for its 64 corner pixels, with
 transparency on and off, compared against the build before (the clock's own
 digits masked); the shadow round it is the menus' now, at most 17 of 255 off.
 
+## The pop-ups in the corner (stage 3b, second half)
+
+**What real systems do.** Plasma gives each notification pop-up a window of
+its own; mako draws every notification of a wlroots desktop on one
+layer-shell surface. **SaunaOS follows Plasma** (picked 2026-12-21): the
+compositor rounds, shadows and stacks each card, a gap between two is a real
+gap, and a card's surface is the thing its timer is held by.
+
+- **The store stays toywm's**, as the clock's card left it: `crash_notice.c`
+  keeps the cards, their time, what each button does and every click.
+  It publishes each card as it is to be DRAWN -- its words, its buttons'
+  labels and looks, its time left, which button is lit -- in the history's
+  object (`struct notify_view_toast`, `base/unotifyview.h`), never what a
+  button does. A picture card's picture is measured from the file's header
+  there and decoded by the shell, off its loop.
+- **Three surfaces, made at the shell's start and hidden between cards**
+  (`WIN_DIALOG_SHELL_TOAST`, `toasts.c`). The shell names the card the next
+  frame of one shows, with its close box and buttons (`WIN_REQ_SHELL_TOAST`),
+  and toywm shows that frame, stacked where the card goes (`wm_toasts.c`). A
+  card dropped from the store is hidden at once, before the shell has heard.
+- **PASSIVE: input stays the compositor's.** A surface is a popup with no
+  parent and no grab, so the pointer and the keys go past it as past a
+  tooltip, and it is never focused or raised. toywm hit-tests the cards with
+  the rects the shell sent and acts, as it did when it drew them; the shell
+  learns of a hover from the view. **Wayland differs** -- a layer-shell
+  surface gets its own pointer -- and SaunaOS does not follow it here: that
+  would have needed a surface that takes the pointer but never the focus, a
+  new rule in every place input is routed, for a card with five buttons. A
+  lit button costs a round trip, under a frame.
+- **Drawn the same, by one library** (`ui/utoast.h`): the shell draws a card
+  with it, and toywm measures with it whether a sentence fits and how wide a
+  picture is fitted, so the two cannot disagree.
+- **Over the menus** (`layer_of()`), as the compositor's own card was drawn,
+  in no `gui windows` and on no taskbar; `gui state`'s `notice` describes them
+  as before.
+- **The cards outlive the shell**: killed with one up, it goes, and the next
+  shell shows it. A shell given up after three quick deaths is not asked back
+  by a card -- a crashing shell would post its own crash card and loop -- so
+  the cards wait for the next press of Start.
+
+Inside each card the picture is the old one, compared against the build
+before for six cards (an info card, a client's with three actions and a
+wrapped sentence, a button and a close box lit, one that stays, a
+screenshot's): the corners differ, as the clock's card's did (the popups'
+radius, at most 59 of 255), and the shadow by at most 4 of 255. The old build
+left a close box lit on a card that came up where the last one was closed;
+this one does not.
+
+### What it costs, measured (2026-12-21)
+
+On the ASUS at 1920x1080, scale 100 %, `tools/bench/card_latency.py --toasts`,
+20 of each, medians with the worst in brackets; "before" is the compositor
+drawing them, measured on the commit that added the bench.
+
+| Gesture | Pacing off, before | after | As shipped, before | after |
+|---|---|---|---|---|
+| `gui toast` shows a pop-up | 0.8 (0.8) ms | 4.1 (5.4) ms | 42.1 (49.1) ms | 28.1 (46.2) ms |
+| its close box shuts it | 0.6 (0.8) ms | 1.0 (1.2) ms | 25.8 (32.8) ms | 22.1 (31.9) ms |
+
+**The bar is 3a's, and it is met**: with pacing off no first frame is past a
+refresh and a pop-up shows in under 12 ms; as shipped neither median is above
+before. The crossing to the shell costs about 3 ms; a close costs almost
+nothing more, since the compositor hides the surface itself. As shipped, both
+were slower than a card's opening before the move too -- pacing's wait, not the
+drawing, which takes under a millisecond -- and are not explained further.
+
 ## Stages
 
 1. **Start and search.** In this order, each building and passing on its own:
@@ -429,7 +497,7 @@ digits masked); the shadow round it is the menus' now, at most 17 of 255 off.
    notification list and the pop-ups in the corner. 3b is two commits
    (picked 2026-12-21), the store staying toywm's: the clock's card
    (**BUILT 2026-12-21**, above), then the pop-ups on a passive surface of
-   their own. Picked 2026-12-20: Quick Settings,
+   their own (**BUILT 2026-12-21**, above). Picked 2026-12-20: Quick Settings,
    the volume, brightness, network, battery, drives, keyboard layout and remote
    cards, the calendar with its notification list, and the pop-ups in the
    corner. THE TRAY'S ICONS AND THE CLOCK STAY with the strip until stage 4: they

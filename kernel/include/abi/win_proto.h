@@ -1325,6 +1325,7 @@ struct win_popup_pos {
 #define WIN_DIALOG_MODAL 0x01 // the owner takes no input while this is up
 #define WIN_DIALOG_SHELL 0x02 // the Start menu's surface (below, the desktop shell): its shell alone
 #define WIN_DIALOG_SHELL_CARD 0x04 // the tray cards' surface (below): its shell alone
+#define WIN_DIALOG_SHELL_TOAST 0x08 // a pop-up's surface in the corner (below): its shell alone
 #define WIN_DIALOG_NO_OWNER 0xFFFFu // the owner field of an unowned dialog
 #define WIN_DIALOG_C(owner, flags) ((int32_t)(((uint32_t)(owner) & 0xFFFFu) | \
                                               ((uint32_t)(flags) << 16)))
@@ -1866,6 +1867,7 @@ struct win_shell_row {
 #define WIN_SHELL_NEWS_PIN  2   // `mods`: an app's hash; b: 1 pinned now, 0 not
 #define WIN_SHELL_NEWS_OSK  3   // b: the on-screen keyboard is up (1) or not (0)
 #define WIN_SHELL_NEWS_NOTIFY 4 // the notification history changed: read it again
+#define WIN_SHELL_NEWS_TOASTS 5 // the pop-ups in the corner changed: read them again
                                 // (base/unotifyview.h); b: its serial
 // The footer's and the cards' other asks, beside WIN_REQ_SHELL_ACT's four:
 #define WIN_SHELL_SCREENSHOT 5   // Screenshot
@@ -1923,6 +1925,19 @@ struct win_shell_row {
 #define WIN_SHELL_NOTE_CLEAR   3   // Clear all
 #define WIN_SHELL_NOTE_DND     4
 #define WIN_SHELL_NOTE_DND_FOR 5
+// THE POP-UPS IN THE CORNER are the compositor's too -- which are up, their
+// time, what each button does, and the clicks, hit-tested by it -- and the
+// shell draws each on a surface of its own: an unowned dialog created with
+// WIN_DIALOG_SHELL_TOAST, PASSIVE (no grab, no keys, never focused, input
+// routed past it), hidden until it shows a card. Before a frame of one, the
+// shell names the card it is (`window`; a: the card's id from the published
+// view, 0 to hide it; b, c: its close box as x | y << 16 and w | h << 16,
+// w 0 for none; `toast`: its four buttons, w 0 for none -- all in the
+// surface). The compositor shows THE FRAME AFTER, stacked in the corner.
+#define WIN_REQ_SHELL_TOAST   74
+struct win_shell_toast {
+    uint16_t r[4][4];   // x, y, w, h of each button
+};
 
 // --- the launch token (base/uactivation.h) -------------------------------
 //

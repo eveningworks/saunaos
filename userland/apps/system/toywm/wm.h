@@ -306,8 +306,13 @@ struct window {
     uint32_t popup_parent;
     // THE SHELL'S START MENU OR ITS CARDS (wm_shell.h): a popup with no
     // parent, hidden rather than destroyed, its `popup_grab` set only while
-    // it shows. WM_SHELL_START or WM_SHELL_CARDS; 0 for any other window.
+    // it shows. WM_SHELL_START, _CARDS or _TOAST; 0 for any other window.
     int shell;
+    // A POP-UP'S SURFACE (WM_SHELL_TOAST, wm_toasts.h): the card its frame on
+    // the screen shows and its close box and buttons, and what the shell
+    // named for its next frame -- the two differ until that frame arrives.
+    uint32_t toast_id, toast_next;
+    int16_t toast_btn[5][4], toast_btn_next[5][4];
 
     // A DIALOG WINDOW (abi/win_proto.h's WIN_REQ_DIALOG): a second
     // toplevel of the same client, WITH chrome, owned by one of its

@@ -41,6 +41,13 @@ drawn where `gui calendar` says, its rows the history the compositor keeps --
 which outlives a shell killed with the card up; a stranger's ask to clear it,
 made with the card up, is refused, where the shell's own Clear all clears it.
 
+And the pop-ups in the corner, each on a passive surface of the shell's
+(stage 3b's second half): one posted is drawn where `gui state`'s notice says,
+the focused window KEEPS THE FOCUS -- and keeps it through a press on the
+card; it is in no `gui windows`; a button under the pointer lights up; its
+close box takes it off the screen at once; the shell KILLED with one up, it
+goes, and comes back with the next shell, the card being the compositor's.
+
 Positive controls, each run once when this was written (2026-12-20):
   * wm_shell_key_target() answering -1 reddens what is typed reaching the shell
     and not the window under it, Esc, and what follows from Start staying up;
@@ -48,11 +55,15 @@ Positive controls, each run once when this was written (2026-12-20):
     on, and nothing else;
   * from_shell() answering 1 for anyone reddens the stranger's refusal --
     of the cards' surface, and (2026-12-21) of the history's clearing.
+  * (2026-12-21) the next shell never told of the cards up -- its
+    toasts_start() not reading the view, wm_toasts_adopt() not publishing it
+    -- reddens the pop-up coming back with it, and nothing else. Either alone
+    stays green: the view is published again whenever the shell's pid moves.
 
     python3 tools/tests/gui/deskshell_test.py [--instance N] [--in-gui]
 """
 
-RUNNER = {"covers": "the desktop shell: run from sign-in, Start's and the tray cards' surfaces, their keys and grab, crash, hang, a stranger refused; the clock's card and the history it does not own"}
+RUNNER = {"covers": "the desktop shell: run from sign-in, Start's and the tray cards' surfaces, their keys and grab, crash, hang, a stranger refused; the clock's card and the history it does not own; the pop-ups' passive surfaces"}
 
 import argparse
 import os
@@ -539,6 +550,98 @@ def run_calendar(dbg, qmp, res, tmp):
     res.check("Esc ends the clock's card", cards_are(dbg, "down"), str(shell(dbg)))
 
 
+def notice(dbg):
+    return dbg.state().get("notice") or {}
+
+
+def notice_up(dbg, title, timeout=10.0):
+    return poll(lambda: (lambda n: n if n.get("title") == title and n["rect"][2] else None)(notice(dbg)), timeout)
+
+
+def dismiss_all(dbg):
+    """Every pop-up closed, so the one posted next is alone in the corner."""
+    for _ in range(8):
+        n = notice(dbg)
+        if not n or not n["rect"][2]:
+            return
+        c = n["close"] if n["close"][2] else [n["buttons"][0][k] for k in ("x", "y", "w", "h")]
+        dbg.click(c[0] + c[2] // 2, c[1] + c[3] // 2)
+        dbg.settle()
+
+
+def run_toasts(dbg, qmp, res, tmp):
+    """The pop-ups in the corner: the compositor's cards, drawn by the shell on
+    surfaces that take no input of their own."""
+    s = ready(dbg)
+    if not res.check("the shell is there for the pop-ups", bool(s), str(shell(dbg))):
+        return
+    dbg.send("sh config set desktop.notifications.dnd off")
+    dismiss_all(dbg)
+    dbg.send("gui warp 2 2")
+    dbg.settle()
+    was = focused(dbg)
+    sc = dbg.state()["screen"]
+    before = crop(qmp, tmp, "tbefore", (0, 0, sc["w"], sc["h"]))
+    dbg.send("sh spawn /bin/tosh -c notify -a Probe -A Yes,No Corner Drawn-by-the-shell")
+    n = notice_up(dbg, "Corner")
+    if not res.check("a pop-up posted shows", bool(n), str(notice(dbg))):
+        return
+    dbg.settle()
+    x, y, w, h = n["rect"]
+    after = crop(qmp, tmp, "tafter", (0, 0, sc["w"], sc["h"]))
+    share = share_changed(before.crop((x, y, x + w, y + h)), after.crop((x, y, x + w, y + h)))
+    res.check("...and is drawn where `gui state` says", share > 0.5, f"{share:.0%} of its box changed")
+    res.check("...is no window in `gui windows`", "Pop-up" not in [v["title"] for v in dbg.windows()],
+              str([v["title"] for v in dbg.windows()]))
+    res.check("...and the focused window keeps the focus", bool(was) and focused(dbg) == was,
+              f"{was} -> {focused(dbg)}")
+    cx, cy, cw, ch = n["close"]
+    b = n["buttons"][1]
+    box = (b["x"], b["y"], b["w"], b["h"])
+    plain = crop(qmp, tmp, "tplain", box)
+    dbg.send(f"gui warp {b['x'] + 3} {b['y'] + 3}")
+    lit = poll(lambda: share_changed(plain, crop(qmp, tmp, "tlit", box)) > 0.2, 5.0)
+    res.check("a button under the pointer lights up", bool(lit), "it never lit")
+    dbg.send("gui warp 2 2")
+    dbg.click(cx + cw // 2, cy + ch // 2)
+    gone = poll(lambda: not notice(dbg), 5.0)
+    dbg.settle()
+    back = crop(qmp, tmp, "tgone", (x, y, w, h))
+    res.check("its close box takes it off the screen", bool(gone) and
+              share_changed(before.crop((x, y, x + w, y + h)), back) < 0.02, str(notice(dbg)))
+    # A press on a card's body -- one with no default action, which a
+    # client's card has: a passive surface is never focused or raised.
+    dbg.send("gui toast Pressed")
+    n = notice_up(dbg, "Pressed")
+    if n:
+        c = n["close"]
+        dbg.click(n["rect"][0] + n["rect"][2] // 2, c[1] + c[3] // 2)
+        dbg.settle()
+    res.check("...and through a press on a card", bool(n) and focused(dbg) == was and
+              notice(dbg).get("title") == "Pressed", f"{was} -> {focused(dbg)}, {notice(dbg).get('title')}")
+    dismiss_all(dbg)
+
+    # --- the shell dies with one up: it goes, and comes back with the next
+    dbg.send("gui toast Outlives the shell")
+    n = notice_up(dbg, "Outlives the shell")
+    pid = shell(dbg)["host"]
+    dbg.send(f"gui kill {pid}")
+    down = poll(lambda: not notice(dbg).get("rect", [0, 0, 0, 0])[2], 5.0)
+    res.check("killed with a pop-up up, the pop-up goes", bool(n) and bool(down), str(notice(dbg)))
+    # Its quick restarts may be used up by the kills before: Start asks again.
+    s = ready(dbg, not_pid=pid, timeout=5.0)
+    if not s:
+        dbg.send("gui shell open")
+        s = ready(dbg, not_pid=pid)
+        close(dbg)
+    up = notice_up(dbg, "Outlives the shell", 15.0)
+    res.check("...and comes back with the next shell, the compositor's card", bool(s) and bool(up),
+              f"{shell(dbg)} {notice(dbg)}")
+    if up:
+        c = up["close"]
+        dbg.click(c[0] + c[2] // 2, c[1] + c[3] // 2)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     port_guard.add_instance_args(ap)
@@ -556,6 +659,7 @@ def main():
             run(dbg, qmp, res, tmp)
             run_cards(dbg, qmp, res, tmp)
             run_calendar(dbg, qmp, res, tmp)
+            run_toasts(dbg, qmp, res, tmp)
     finally:
         dbg.close()
         qmp.close()

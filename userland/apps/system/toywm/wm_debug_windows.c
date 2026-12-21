@@ -24,8 +24,11 @@ static const char *state_name(enum window_state s) {
 }
 
 // Start's surface between openings is no window to anyone but its shell:
-// `gui shell` is where to ask after it.
-static int shell_hidden(const struct window *w) { return w->shell && w->state == WIN_MINIMIZED; }
+// `gui shell` is where to ask after it. A pop-up's never is: it is the
+// `notice` of `gui state`, as it was when the compositor drew it.
+static int shell_hidden(const struct window *w) {
+    return w->shell == WM_SHELL_TOAST || (w->shell && w->state == WIN_MINIMIZED);
+}
 
 // A WINDOW'S NUMBER HERE IS ITS PLACE IN `gui windows`, printed and taken:
 // a tool indexes that list with it, and windows[] has an entry the list

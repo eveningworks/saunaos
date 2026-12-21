@@ -39,6 +39,7 @@
 #include "wm_desklets.h"
 #include "wm_shell.h"
 #include "wm_cards.h"
+#include "wm_toasts.h"
 #include "wm_idle.h"
 #include "wm_dnd.h"
 #include "diag_abi.h"
@@ -649,6 +650,10 @@ static int on_dialog_created(int pid, uint32_t id, uint32_t owner_id,
         wm_cards_adopt(window_count++);
         return 1;
     }
+    if (flags & WIN_DIALOG_SHELL_TOAST) {
+        wm_toasts_adopt(window_count++);
+        return 1;
+    }
 
     // The owner is losing focus to it (wm_focus_sync() says so), and its
     // title bar shows it. An unowned dialog can be the FIRST window (an
@@ -808,6 +813,7 @@ void wm_client_popups_dismiss(int owner) {
         if (!w->popup || w->client_pid != owner) continue;
         if (w->shell == WM_SHELL_START) { wm_shell_start_close(); continue; }   // hidden, never destroyed
         if (w->shell == WM_SHELL_CARDS) { wm_cards_close(); continue; }
+        if (w->shell == WM_SHELL_TOAST) continue;   // passive: never dismissed
         // Through the TOPLEVEL's bookkeeping: this row is about to go,
         // and a dismissal the inbox had no room for must still arrive.
         // A client with no toplevel (the desklet host, the shell) has no slot
@@ -881,6 +887,7 @@ static void on_window_present(int pid, uint32_t id, int front, uint32_t gen,
     if (win->desklet) wm_desklet_presented(idx);   // a place owed to this frame
     if (win->shell == WM_SHELL_START) idx = wm_shell_presented(idx, w, h);   // shown by it, and on top
     else if (win->shell == WM_SHELL_CARDS) idx = wm_cards_presented(idx, w, h);
+    else if (win->shell == WM_SHELL_TOAST) idx = wm_toasts_presented(idx, w, h);
     // THE FIRST FRAME IS ALSO WHAT LISTS ITS TASKBAR BUTTON (shown_now()
     // in wm_taskbar.c), so the strip is damaged with it. Without this the
     // button was composed but never PRESENTED -- a page flip copies only
@@ -1951,8 +1958,8 @@ static void req_dialog(int from, struct wmchan_msg *m) {
     r.type = WIN_REQ_DIALOG;
     r.a = -1;
     int flags = (int)WIN_DIALOG_FLAGS(m->c);
-    if ((flags & (WIN_DIALOG_SHELL | WIN_DIALOG_SHELL_CARD)) && !from_shell(from))
-        flags &= ~(WIN_DIALOG_SHELL | WIN_DIALOG_SHELL_CARD);
+    const int shell_kinds = WIN_DIALOG_SHELL | WIN_DIALOG_SHELL_CARD | WIN_DIALOG_SHELL_TOAST;
+    if ((flags & shell_kinds) && !from_shell(from)) flags &= ~shell_kinds;
     if (find_client_window(from, m->window) < 0 &&
         on_dialog_created(from, m->window, WIN_DIALOG_OWNER(m->c), m->a, m->b,
                           flags, m->text))
@@ -2061,6 +2068,11 @@ static void req_shell_act(int from, struct wmchan_msg *m) {
 
 static void req_shell_card(int from, struct wmchan_msg *m) {
     if (from_shell(from)) wm_cards_request(m->a, (uint32_t)m->b, m->c);
+}
+
+static void req_shell_toast(int from, struct wmchan_msg *m) {
+    int i = from_shell(from) ? find_client_window(from, m->window) : -1;
+    if (i >= 0) wm_toasts_request(i, (uint32_t)m->a, m->b, m->c, &m->toast);
 }
 
 static void req_shell_notify(int from, struct wmchan_msg *m) {
@@ -2202,6 +2214,7 @@ static void (*const wm_req_table[])(int, struct wmchan_msg *) = {
     [WIN_REQ_SHELL_SETTINGS] = req_shell_settings,
     [WIN_REQ_SHELL_CARD] = req_shell_card,
     [WIN_REQ_SHELL_NOTIFY] = req_shell_notify,
+    [WIN_REQ_SHELL_TOAST] = req_shell_toast,
     [WIN_REQ_PONG] = req_pong,
     [WIN_REQ_SYNC_DONE] = req_sync_done,
     [WIN_REQ_CLOSE_PID] = req_close_pid,

@@ -2,9 +2,9 @@
 #define ULIB_UNOTIFY_H
 
 // Notifications: one call for any program, a window or none -- the
-// compositor draws the toast, keeps the history behind the tray's bell,
-// and applies Do Not Disturb and each app's own setting (WIN_REQ_NOTIFY,
-// abi/win_proto.h). freedesktop's org.freedesktop.Notifications in shape:
+// compositor keeps it in the history the clock's card shows, applies Do
+// Not Disturb and each app's own setting, and the desktop shell draws its
+// pop-up (WIN_REQ_NOTIFY, abi/win_proto.h). freedesktop's org.freedesktop.Notifications in shape:
 // an app name, an icon, a title and body, up to three actions, an
 // urgency, and an id the answer comes back with.
 

@@ -720,6 +720,7 @@ them by title.
 - [x] Apps survive a desktop restart: each opens its windows again on the next compositor -- KWin with Qt 6 (2026-12-20)
 - [x] Start and its search in a process of their own, `deskshell` -- stage 1 of `docs/design/deskshell-design.md`, timed on the ASUS
 - [x] The tray's cards into `deskshell` -- stage 3a of `docs/design/deskshell-design.md`, timed on the ASUS
+- [x] The notification pop-ups into `deskshell`, on a passive surface -- stage 3b's second half, `deskshell-design.md`
 
 ### Accessibility
 

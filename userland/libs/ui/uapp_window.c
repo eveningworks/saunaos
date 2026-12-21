@@ -122,7 +122,8 @@ int dlg_create(struct uapp_window *d, int slot, int timeout_ms) {
     m.b = SURF(slot).h;
     m.c = WIN_DIALOG_C(d->owner_slot, ((d->desc.flags & UAPP_WIN_MODAL) ? WIN_DIALOG_MODAL : 0) |
                                           (d->desc.shell == 1 ? WIN_DIALOG_SHELL : 0) |
-                                          (d->desc.shell == 2 ? WIN_DIALOG_SHELL_CARD : 0));
+                                          (d->desc.shell == 2 ? WIN_DIALOG_SHELL_CARD : 0) |
+                                          (d->desc.shell == 3 ? WIN_DIALOG_SHELL_TOAST : 0));
     strlcpy(m.text, d->title ? d->title : "Dialog", sizeof m.text);
     return wmchan() && uchan_call(&g_wmchan, &m, sizeof m, &r, sizeof r, timeout_ms) == 0 && r.a >= 0;
 }
@@ -264,6 +265,21 @@ void uapp_shell_row(int what, uint32_t app, int name, int x, int y, int w, int h
     m.b = name;
     m.row = (struct win_shell_row){ x, y, w, h, app };
     shell_send(&m);
+}
+
+void uapp_shell_toast(struct uapp_window *w, uint32_t id, const int r[5][4]) {
+    if (!w || !w->top.slot) return;
+    struct wmchan_msg m;
+    memset(&m, 0, sizeof m);
+    m.type = WIN_REQ_SHELL_TOAST;
+    m.window = (uint32_t)w->top.slot;
+    m.a = (int32_t)id;
+    m.b = (int32_t)(((uint32_t)r[0][0] & 0xFFFFu) | ((uint32_t)r[0][1] << 16));
+    m.c = (int32_t)(((uint32_t)r[0][2] & 0xFFFFu) | ((uint32_t)r[0][3] << 16));
+    for (int k = 0; k < 4; k++)
+        for (int j = 0; j < 4; j++) m.toast.r[k][j] = (uint16_t)r[k + 1][j];
+    shell_send(&m);
+    if (id) w->top.dirty = 1;   // the frame after it
 }
 
 void uapp_shell_act(int what) { wmchan_send(WIN_REQ_SHELL_ACT, 0, what, 0, 0, 0); }

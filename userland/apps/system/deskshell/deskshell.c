@@ -1,5 +1,6 @@
-// THE DESKTOP SHELL: /bin/wm/system/deskshell, the Start menu in a process of
-// its own (docs/design/deskshell-design.md). Run by toywm from sign-in
+// THE DESKTOP SHELL: /bin/wm/system/deskshell, the Start menu, the tray's
+// cards and the pop-ups in the corner in a process of their own
+// (docs/design/deskshell-design.md). Run by toywm from sign-in
 // (wm_shell.c), which says when Start opens and when it is over, and puts its
 // window where it goes; start_menu.c lays the menu out and draws it, and what
 // only the compositor may do -- run an app, its right-click menu, the Leave
@@ -11,6 +12,7 @@
 #include "start_menu.h"
 #include "start_search.h"
 #include "cards.h"
+#include "toasts.h"
 #include "base/uappreg.h"
 #include "base/usetting.h"
 #include "base/ustartstore.h"
@@ -98,8 +100,9 @@ static int g_ticking;
 // A TICK ALREADY DUE SOONER STAYS: this runs on every motion, and a deadline
 // counted anew from each would never come while the pointer moves.
 static void rearm(void) {
-    int ms = start_menu_next_ms(), cm = cards_next_ms();
+    int ms = start_menu_next_ms(), cm = cards_next_ms(), tm = toasts_next_ms();
     if (cm >= 0 && (ms < 0 || cm < ms)) ms = cm;
+    if (tm >= 0 && (ms < 0 || tm < ms)) ms = tm;
     if (ms < 0) {
         if (g_ticking) uapp_set_tick(g_app, NO_TICK_MS);
         g_ticking = 0;
@@ -119,6 +122,7 @@ static int on_tick(struct uapp *a) {
     if (g_held) start_menu_update_press(g_mx, g_my, (uint8_t)g_held);
     start_menu_update();
     cards_tick();
+    toasts_tick();
     rearm();
     return 0;
 }
@@ -238,7 +242,7 @@ static void opened(uint32_t serial) {
 static int on_event(struct uapp *a, const struct win_event *ev) {
     (void)a;
     if (!g_win) return 0;
-    if (cards_event(ev)) {
+    if (cards_event(ev) || toasts_event(ev)) {
         rearm();
         return 0;
     }
@@ -262,6 +266,7 @@ static int on_event(struct uapp *a, const struct win_event *ev) {
 static void on_setting(struct uapp *a) {
     (void)a;
     cards_setting_changed();
+    toasts_setting_changed();
     if (!start_menu_open) prepare();   // the list's style, the scale, the font
 }
 
@@ -279,6 +284,7 @@ static void on_start(struct uapp *a) {
     if (!g_win) { fprintf(stderr, "deskshell: no window for Start\n"); uapp_quit(a, 1); return; }
     start_search_warm();
     cards_start(a);
+    toasts_start(a);
     uapp_serve_diag("start", report_answer);
 }
 

@@ -61,6 +61,7 @@ static int open_login(void) { return wm_login_open; }
 static int open_osk(void)     { return osk_open; }
 static int open_emoji(void)   { return emoji_picker_open; }
 static int open_notice(void)  { return crash_notice_open; }
+static void draw_none(int mx, int my) { (void)mx; (void)my; }   // drawn by its client
 
 // MOST MODAL FIRST. This order is the click priority -- a modal dialog
 // takes a click before a menu does -- and drawing walks it BACKWARDS,
@@ -145,10 +146,12 @@ static const struct wm_overlay g_overlays[] = {
     { "emoji",    open_emoji,    emoji_picker_draw, emoji_picker_handle_click,
       emoji_picker_hover_at,     emoji_picker_damage,     emoji_picker_rect, emoji_picker_update_press,
       emoji_picker_wheel, emoji_picker_key, emoji_picker_close, 0, 0, 0, 0, 0, 0 },
-    // Under every menu (drawn before them), above the windows: a crash
-    // notice in the corner. Passive -- see wm_overlay.h.
-    { "notice",   open_notice,   crash_notice_draw, crash_notice_handle_click,
-      crash_notice_hover_at,     crash_notice_damage,     crash_notice_rect, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0 },
+    // The pop-ups in the corner, which the desktop shell draws on surfaces
+    // of their own (wm_toasts.h): this row hit-tests them. Passive -- see
+    // wm_overlay.h.
+    { "notice",   open_notice,   draw_none,         crash_notice_handle_click,
+      crash_notice_hover_at,     crash_notice_damage,     crash_notice_rect, 0, 0, 0, 0, 0,
+      crash_notice_contains, 1, 0, 0, 0 },
     // LAST, so it is the least modal: a menu overlapping the keyboard
     // takes the click and paints on top. No `close` op -- a keyboard
     // must survive the click that puts the caret where it is typing.
