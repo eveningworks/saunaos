@@ -479,6 +479,93 @@ nothing more, since the compositor hides the surface itself. As shipped, both
 were slower than a card's opening before the move too -- pacing's wait, not the
 drawing, which takes under a millisecond -- and are not explained further.
 
+## The taskbar (stage 4)
+
+**Picked 2026-12-21**: an ACTIVE surface, the window list as a SHARED VIEW,
+and EMPTY GROUND while the shell is down.
+
+**What real systems do.** Plasma's panel is a layer-shell surface of
+plasmashell's; KWin sends it the pointer like any client's, and the task
+manager learns of windows over `org_kde_plasma_window_management` and asks
+for a change by the window's handle. wlroots bars do the same over
+`wlr-foreign-toplevel-management` -- a handle per window, an event per field,
+`done` closing a batch, and `set_rectangle` telling the compositor where the
+window's button is, for the minimize animation. Explorer draws Windows'
+taskbar and learns of windows from shell hooks. **SaunaOS follows Plasma for
+the surface and differs for the list**: one object the compositor rewrites,
+as the notification history is (`base/unotifyview.h`), because a restarted
+shell then reads the whole list at once and nothing has to be replayed to it.
+
+### The surface
+
+- **One surface, the strip's band**, made at the shell's start
+  (`WIN_DIALOG_SHELL_BAR`) and toywm's to place and size: the edge, the
+  thickness, a side strip's width, the floating panel's inset, all from the
+  settings toywm already reads for the work area. The shell hears its size
+  and edge (`WIN_EV_SHELL_BAR`) and lays the strip out in it.
+- **It takes the pointer, never the focus.** Motion, presses and the wheel
+  over it go to the shell, as over any client's window, but a press there
+  raises nothing and activates nothing: the window in front keeps its
+  active title bar. A popup's grab still comes first. **That is the new
+  rule in the input paths** -- the five places `wm_input.c` tests
+  `taskbar_band_hit()` -- and the one 3b's pop-ups were kept passive to avoid.
+- **Its layer is the strip's**: over windows, under menus and the shell's
+  other surfaces, covered by a fullscreen window. In no `gui windows`, on no
+  taskbar, not in Alt+Tab or the saved geometry.
+- **The ground stays toywm's**, as Start's does: the glass or plain bar, the
+  floating panel's corners and shadow; the shell's pixels go over it. With no
+  shell that is what is there (picked: empty ground, as Windows' and Plasma's
+  strip is gone while explorer.exe or plasmashell restarts).
+- **Auto-hide and Dodge windows stay toywm's**: it decides when the strip is
+  out and slides the surface; the shell draws the same pixels wherever it is.
+  The work area and the reserved edge are toywm's from the settings.
+- **The inner edge's resize stays toywm's** -- a few pixels at a side strip's
+  edge, before the surface gets the pointer, as a window's frame is.
+
+### The window view
+
+`base/uwinview.h`, an object of toywm's granted to the shell alone, a seqlock
+with a `serial` that moves on every change, as `unotifyview.h` is:
+
+- **A row per window the strip lists** (`taskbar_lists_window()`'s rule,
+  which stays toywm's), in open order: its `open_seq` -- the number a request
+  names, kept over a desktop restart -- title, app id and app key, state
+  (focused, minimized, always on top), progress and its permille, badge,
+  attention and when it began, and the owning program's path for the icon.
+- **Grouping, order and the overflow are the shell's**: it groups by the app
+  key as `same_app()` does today, keeps the order a drag made, and decides
+  what does not fit.
+- **Sized to the windows**: a list longer than the object is published in a
+  new, larger one, named with a generation the NEWS carries.
+
+### The requests
+
+All refused, and logged once, from any process but the shell; a window is
+named by its `open_seq`, so a request for a window gone since is a no-op.
+
+| Request | Does |
+|---|---|
+| CLICK | today's click on a button: activate it, or minimize it if it is in front; a group cycles |
+| ACTIVATE, MINIMIZE, CLOSE, CLOSE_APP | as named; CLOSE_APP is Close all windows |
+| LAUNCH | a pin's app, by its hash, as Start's OPEN |
+| PIN_ORDER | the pins' order after a drag; toywm writes `start-menu.conf` |
+| MENU | a button's menu or jump list, or the strip's, anchored at a rect (toywm's menus) |
+| TIP, UNTIP | a tooltip after toywm's delay, at a rect |
+| PEEK | the thumbnails of a button's windows, from its rect (toywm draws them) |
+| RECTS | every window's button rect: the minimize animation's target, a drag-and-drop's hover |
+| START, CARD, SHOWDESK | Start, a tray card or Show desktop, as a press on them does today |
+
+**Super+number and the badges Super shows** are toywm's keys and the shell's
+order: toywm sends the press and the hold (`WIN_EV_SHELL_BAR`), the shell
+draws the numbers and asks ACTIVATE for the Nth.
+
+### The bar
+
+Today's strip timed on the ASUS first (step 1, below); held to 3a's bar:
+with pacing off, a click answers in under 12 ms at the median and no first
+frame is past a refresh; as shipped no median above today's; a drag of a
+button shows no fewer pictures. Missing it goes back to the maintainer.
+
 ## Stages
 
 1. **Start and search.** In this order, each building and passing on its own:
@@ -513,10 +600,17 @@ drawing, which takes under a millisecond -- and are not explained further.
      Start's surface is neither, so they need a kind of their own.
    - The sign-in screen has no shell, and shows the keyboard layouts' list.
    - Set the bar first, and time today's cards on the ASUS before moving them.
-4. **The taskbar**, its tray and clock with it. The window list as events (each window's title, app, state,
-   progress, badge and attention), requests to activate, minimize, close and
-   reorder, a reserved edge, and the peek thumbnails -- which the compositor
-   should go on drawing, from a rect the shell names.
+4. **The taskbar**, its tray and clock with it (picked 2026-12-21, above),
+   in steps that each build and pass on their own:
+   1. The bench, and today's strip timed on the ASUS (`taskbar_latency.py`).
+   2. The window view and the requests, toywm answering them; the strip
+      still toywm's, so nothing on the screen changes.
+   3. The strip's surface: the kind, its ground, its place, the pointer
+      routed to it; drawn by the shell only when asked (`gui shell bar`).
+   4. The buttons, the pins and the Start button moved over, toywm's deleted
+      in the same change.
+   5. The tray's icons, the clock and the show-desktop strip moved over.
+   6. The tests, then the measurement on the ASUS.
 5. **The desktop's icons**, and with them the store and the launching.
 
 ## What it does not do
