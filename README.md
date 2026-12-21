@@ -128,9 +128,14 @@ make run
 
 The desktop comes up on its own. *Exit to shell* in the Start menu drops
 to a prompt; `help` lists the commands and `doc <command>` reads a page.
-`make run KVM=1` is much faster where `/dev/kvm` exists, and
-`make run KCMDLINE="video=1600x900"` picks the screen size. Inside another VM
-(VirtualBox, VMware), `make run INPUT=virtio` keeps the pointer in step.
+
+Useful additions to `make run`, combined as you like:
+
+- `KVM=1` — much faster, where `/dev/kvm` exists
+- `AUDIO=1` — a sound card; without it there is no sound at all
+- `KCMDLINE="video=1600x900"` — the screen size
+- `INPUT=virtio` — keeps the pointer in step when QEMU itself runs inside
+  another VM (VirtualBox, VMware)
 
 **[docs/guides/building.md](docs/guides/building.md)** has the rest — every `make run`
 flag, `build.conf`, real hardware, testing a change and troubleshooting.
