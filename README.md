@@ -133,6 +133,10 @@ Useful additions to `make run`, combined as you like:
 
 - `KVM=1` — much faster, where `/dev/kvm` exists
 - `AUDIO=1` — a sound card; without it there is no sound at all
+- `EXTRAS=1` — downloads the optional, differently-licensed extras after
+  showing each licence: the Doom shareware data, Mozilla's CA roots for
+  HTTPS, a soundfont, a film, and the sources the optional toolchain and
+  ScummVM build from (`LICENSE=agree` skips the questions)
 - `KCMDLINE="video=1600x900"` — the screen size
 - `INPUT=virtio` — keeps the pointer in step when QEMU itself runs inside
   another VM (VirtualBox, VMware)
