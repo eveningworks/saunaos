@@ -132,6 +132,7 @@ uint8_t wm_debug_held_buttons(void) { return g_hold_until && sys_ticks() < g_hol
 static uint64_t g_taken_ns;
 
 uint64_t wm_debug_input_taken_ns(void) { return g_taken_ns; }
+void wm_debug_mark_input(void) { g_taken_ns = sys_monotonic_ns(); }
 
 int wm_debug_next_input(int *out_x, int *out_y, uint8_t *out_buttons) {
     seq_feed();

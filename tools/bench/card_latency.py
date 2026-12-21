@@ -17,18 +17,24 @@ N of each:
 `--drag` drags Quick Settings' volume slider end to end instead and counts the
 pictures of it; the volume is put back.
 
+`--toasts` times the pop-ups in the corner instead:
+  toast      `gui toast`      -> the card on the screen (the post counts as the input)
+  toast-x    its close box    -> the desktop where it was
+
 TRAPS, beside start_latency.py's:
   * THE CLOCK CARD TICKS, so only its month grid is watched.
   * A PRESS IS MADE WHERE THE REAL POINTER ALREADY IS, warped there before the
     watch is armed: moving onto the arrow lights it, and that is a change too.
   * `back` and `shut` are watched over the rect BOTH cards cover, or the taller
     one's going would not be seen.
+  * A POP-UP'S TIMEOUT LINE MOVES EVERY FRAME, so only its title row is watched.
 
 Usage:
     python3 tools/bench/card_latency.py --host 192.0.2.10   # a real machine, nobody at it
     python3 tools/bench/card_latency.py --instance 3        # a VM that is up
     python3 tools/bench/card_latency.py --host ... --json out.json
     python3 tools/bench/card_latency.py --host ... --drag
+    python3 tools/bench/card_latency.py --host ... --toasts
 """
 
 import argparse
@@ -150,6 +156,66 @@ def measure(dbg, n):
         tidy(dbg, m)
 
 
+def notice(dbg):
+    return dbg.json("gui state --json").get("notice")
+
+
+def toast_rect(dbg):
+    """The newest pop-up's title row, shadow and all, and its close box's centre."""
+    n = notice(dbg)
+    x, y, w, _ = n["rect"]
+    cx, cy, cw, ch = n["close"]
+    return (x, y, w, cy + ch + 2 - y), (cx + cw // 2, cy + ch // 2)
+
+
+def posted(dbg, rect):
+    wid = dbg.watch(*rect)
+    try:
+        dbg.send("gui toast Timing a pop-up")
+        time.sleep(HOLD_MS / 1000)   # sleep-ok: nothing is asked of the loop being timed
+    finally:
+        rec = dbg.watched(wid, off=True)
+    got = [c["in_us"] for c in rec["recent"] if 0 <= c["in_us"] < HOLD_MS * 1000]
+    n = notice(dbg)
+    if not n or n["title"] != "Timing a pop-up":
+        raise Refused(f"`gui toast` showed nothing (Do not disturb?): {n!r}")
+    if not got:
+        raise Refused("toast: the picture never changed")
+    return {"first": min(got), "settled": max(got), "frames": len(got)}
+
+
+def toasts(dbg, n):
+    m = re.search(r"cursor \((\d+),(\d+)\)", dbg.send("gui state"))
+    if notice(dbg):
+        raise Refused("a pop-up is already up: somebody is using this machine")
+    park(dbg)
+    try:
+        dbg.send("gui toast Timing a pop-up")
+        dbg.settle()
+        rect, close = toast_rect(dbg)
+        dbg.send(f"gui warp {close[0]} {close[1]}")
+        dbg.settle()
+        play(dbg, pressed(*close))
+        if notice(dbg):
+            raise Refused("its close box does not close it")
+        rows = {"toast": [], "toast-x": []}
+        for _ in range(n):
+            park(dbg)
+            rows["toast"].append(posted(dbg, rect))
+            dbg.send(f"gui warp {close[0]} {close[1]}")
+            dbg.settle()
+            rows["toast-x"].append(answer(dbg, "toast-x", rect, pressed(*close),
+                                          lambda d: "up" if notice(d) else "gone", "gone"))
+        return rows
+    finally:
+        while notice(dbg):
+            r = notice(dbg)["close"]
+            dbg.click(r[0] + r[2] // 2, r[1] + r[3] // 2)
+            dbg.settle()
+        if m:
+            dbg.send(f"gui warp {m.group(1)} {m.group(2)}")
+
+
 def tidy(dbg, m):
     if quick(dbg)["open"]:
         dbg.input(held(QUICK))
@@ -195,6 +261,7 @@ def main():
     ap.add_argument("--host", help="a real machine's address, over the remote console")
     ap.add_argument("-n", type=int, default=20, help="samples of each gesture (default 20)")
     ap.add_argument("--drag", action="store_true", help="the volume slider, dragged fast: the pictures it showed")
+    ap.add_argument("--toasts", action="store_true", help="the pop-ups in the corner: posted, then closed")
     ap.add_argument("--json", metavar="FILE", help="write every sample there")
     args = ap.parse_args()
     if args.host:
@@ -204,7 +271,8 @@ def main():
     from gui_debug import DebugConsole
     with DebugConsole(args.sock) as dbg:
         try:
-            rows = drags(dbg, args.n) if args.drag else measure(dbg, args.n)
+            rows = (drags(dbg, args.n) if args.drag else toasts(dbg, args.n) if args.toasts
+                    else measure(dbg, args.n))
         except Refused as e:
             print(f"card_latency: refused -- {e}", file=sys.stderr)
             return 2

@@ -806,6 +806,8 @@ gui move X Y             a hover point for ONE frame; `gui warp X Y` PARKS the r
 gui hold 1|0             the left button down at the real pointer, so a drag can be looked at
                          half way (`gui warp` moves it); let go by itself after 30 s
 gui wheel N              wheel notches, + up / - down
+gui toast TITLE          a pop-up in the corner, not kept; it counts as the input `gui watch`
+                         times from (`card_latency.py --toasts`)
 gui input STEP; STEP...  a sequence the WM times in guest time, answered as a ticket
 gui sync [TITLE]         the clients the input reached answer once it is presented
 gui wait ... | gui waited TICKET   a condition the compositor decides, as a ticket

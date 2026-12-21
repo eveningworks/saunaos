@@ -31,7 +31,10 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   the watch is armed), so lighting the arrow is not timed as the answer;
   the clock's card is watched over its month grid only, as the clock ticks.
   `--drag` drags Quick Settings' volume slider end to end in a quarter of a
-  second and counts the pictures of it, and puts the volume back. The bar is
+  second and counts the pictures of it, and puts the volume back. `--toasts`
+  times the pop-ups in the corner instead: `gui toast` posting one (the post
+  counts as the input) and its close box shutting it, watched over the title
+  row, as the timeout line under it moves every frame. The bar is
   in `docs/design/deskshell-design.md`. `--host` for a real machine with
   nobody at it, `--json FILE` for every sample. A measurement, so in no runner.
 - **`start_latency.py`** -- how long the Start menu takes to answer a key:

@@ -63,6 +63,7 @@ int run_resize(struct dbg_out *o, char *p);
 int run_move(struct dbg_out *o, char *p);
 int run_warp(struct dbg_out *o, char *p);
 int run_hold(struct dbg_out *o, char *p);
+int run_toast(struct dbg_out *o, char *p);
 void cmd_hold(int on);
 int run_click(struct dbg_out *o, char *p);
 int run_rclick(struct dbg_out *o, char *p);

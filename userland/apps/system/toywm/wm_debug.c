@@ -157,6 +157,7 @@ static const struct dbg_cmd DEBUG_CMDS[] = {
     RUN("move", "X Y", "move the cursor, nothing held (for hover)", run_move),
     RUN("warp", "X Y", "PARK the real pointer there (a hover that survives)", run_warp),
     RUN("hold", "1|0", "the left button down where the real pointer is, until 0", run_hold),
+    RUN("toast", "TITLE", "a pop-up in the corner, not kept: what `gui watch` times from", run_toast),
     RUN("click", "X Y [BUTTON]", "synthetic press+release at a point\n"
                                  "BUTTON 1-5; 4 and 5 are the thumb buttons", run_click),
     RUN("rclick", "X Y", "right-click, which is what opens a context menu", run_rclick),

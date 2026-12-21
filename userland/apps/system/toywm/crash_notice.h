@@ -54,6 +54,10 @@ void crash_notice_info_from(const char *app, const char *title, const char *sub,
 // by one -- "Running hot" with Task Manager on it.
 void crash_notice_info_act(const char *app, const char *title, const char *sub, const char *icon,
                            const char *button, void (*act)(void));
+// `gui toast`: an info card from "Shell", not kept in the history.
+void crash_notice_test(const char *title);
+// The newest card's close box as {x, y, w, h}; 0 when it has none.
+int crash_notice_close_rect(int r[4]);
 // Takes down an info card (crash_notice_info_from/_act's) by its title --
 // news that stopped being true, or that the person turned off.
 void crash_notice_drop_info(const char *title);

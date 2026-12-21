@@ -4,6 +4,7 @@
 #include "wm_debug_internal.h"
 #include "base/uappreg.h"
 #include "wm_priv.h"
+#include "crash_notice.h"   // gui toast
 
 // ---------------------------------------------------------------------
 // Driving
@@ -387,6 +388,18 @@ int run_hold(struct dbg_out *o, char *p) {
     }
     cmd_hold(on);
     dbg_out_write(o, on ? "gui: left button held\r\n" : "gui: left button let go\r\n");
+    return 1;
+}
+
+int run_toast(struct dbg_out *o, char *p) {
+    while (*p == ' ') p++;
+    if (!*p) {
+        dbg_out_write(o, "usage: gui toast TITLE\r\n");
+        return 1;
+    }
+    wm_debug_mark_input();
+    crash_notice_test(p);
+    dbg_out_write(o, "gui: toast posted\r\n");
     return 1;
 }
 

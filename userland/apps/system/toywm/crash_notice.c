@@ -316,6 +316,19 @@ void crash_notice_info_from(const char *app, const char *title, const char *sub,
     info_card(app, title, sub, icon, button, stays, 0);
 }
 
+void crash_notice_test(const char *title) {
+    struct notice c;
+    k_memset(&c, 0, sizeof c);
+    c.kind = KIND_ACTION;
+    k_strlcpy(c.title, title, sizeof c.title);
+    k_strlcpy(c.sub, "Posted by gui toast", sizeof c.sub);
+    k_strlcpy(c.icon, "tray-bell", sizeof c.icon);
+    k_strlcpy(c.app, "Shell", sizeof c.app);
+    c.urgency = WIN_NOTIFY_URGENCY_NORMAL;
+    c.transient = 1;
+    push(&c);
+}
+
 void crash_notice_info_act(const char *app, const char *title, const char *sub, const char *icon,
                            const char *button, void (*act)(void)) {
     info_card(app, title, sub, icon, button, 0, act);
@@ -809,6 +822,10 @@ const char *crash_notice_button(int b, int r[4]) {
     if (g_n[0].kind == KIND_ACTION) return g_n[0].action;
     if (g_n[0].kind == KIND_APP) return b - BTN_A < g_n[0].nact ? g_n[0].act_label[b - BTN_A] : 0;
     return b == BTN_DETAILS ? "Details" : "Reopen";
+}
+
+int crash_notice_close_rect(int r[4]) {
+    return g_count && button_rect(0, BTN_CLOSE, &r[0], &r[1], &r[2], &r[3]);
 }
 
 const char *crash_notice_path(void) { return g_count && g_n[0].kind == KIND_SHOT ? g_n[0].path : 0; }

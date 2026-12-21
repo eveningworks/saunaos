@@ -523,9 +523,12 @@ void cmd_state(struct dbg_out *o, int json) {
             const char *ns = crash_notice_sub();
             int rx = 0, ry = 0, rw = 0, rh = 0;
             crash_notice_rect(&rx, &ry, &rw, &rh);
+            int cl[4] = { 0, 0, 0, 0 };
+            crash_notice_close_rect(cl);
             dbg_out_printf(o, "\"path\":\"%s\",\"sub\":\"%s\",\"covered\":%s,\"rect\":[%d,%d,%d,%d],"
-                              "\"buttons\":[", np ? np : "", ns ? ns : "",
-                           crash_notice_covered() ? "true" : "false", rx, ry, rw, rh);
+                              "\"close\":[%d,%d,%d,%d],\"buttons\":[", np ? np : "", ns ? ns : "",
+                           crash_notice_covered() ? "true" : "false", rx, ry, rw, rh,
+                           cl[0], cl[1], cl[2], cl[3]);
             int first = 1;
             for (int b = 1; b <= 4; b++) {
                 int r[4];
