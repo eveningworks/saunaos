@@ -27,8 +27,9 @@
 //                                  the picture's pixel X,Y is (is no longer) that colour, {at X,Y} puts
 //                                  the pointer there and {bN} sets its buttons, so a script waits on the
 //                                  screen it needs instead of a guessed time. --ppm F the last picture
-//                                  (a text screen's too), and with --every N one each N ms before it
-//                                  (graphics only), frame after frame in F.
+//                                  (a text screen's too), and with --every N one each N ms before it,
+//                                  taken at the retrace after, as the window takes its pictures
+//                                  (graphics only; one a retrace at most), frame after frame in F.
 //                                  C: is DIR (the program's folder), its current folder the program's.
 //                                  --mouse "MS at X Y W H;MS move DX DY;MS btn B;MS wheel N" gives the
 //                                  mouse its input at emulated millisecond MS (mouse16_at/_move/
@@ -436,16 +437,20 @@ static void real_cases(void) {
 
 // The machine's picture as the window would draw it, one PPM replacing the file (first) or after what it
 // holds; a text mode writes none (the run's last text screen is written by run() itself).
-static void append_frame(const char *ppm, int first) {
-    static struct dos16_screen s;
+// --every's picture is taken at the retrace after its millisecond, as the window takes its own
+// (dos16_want_picture()), into g_frame; `now` takes the screen as it is instead.
+static struct dos16_screen g_frame;
+
+static void append_frame(const char *ppm, int first, int now) {
     static uint32_t px[DOS16_GFX_MAX];
-    dos16_snapshot(&g_d, &s);
-    if (!s.gfx) return;
-    vga16_render_gfx(&s, px);
+    const struct dos16_screen *s = &g_frame;
+    if (now) dos16_snapshot(&g_d, &g_frame);
+    if (!s->gfx) return;
+    vga16_render_gfx(s, px);
     FILE *f = fopen(ppm, first ? "wb" : "ab");
     if (!f) return;
-    fprintf(f, "P6\n%u %u\n255\n", s.w, s.h);
-    for (unsigned i = 0; i < (unsigned)s.w * s.h; i++) {
+    fprintf(f, "P6\n%u %u\n255\n", s->w, s->h);
+    for (unsigned i = 0; i < (unsigned)s->w * s->h; i++) {
         uint8_t rgb[3] = { (uint8_t)(px[i] >> 16), (uint8_t)(px[i] >> 8), (uint8_t)px[i] };
         fwrite(rgb, 1, 3, f);
     }
@@ -639,6 +644,7 @@ static int run_file(int argc, char **argv) {
     }
     enum dos16_state st = DOS16_RUNNING;
     uint64_t idle = 0;
+    int asked = 0;                                    // --every's picture asked and not yet taken
     if (every && ppm) {                               // emptied now: the first pictures may be text
         FILE *f = fopen(ppm, "wb");
         if (f) fclose(f);
@@ -673,12 +679,14 @@ static int run_file(int argc, char **argv) {
             p++;
         }
         uint32_t still;
+        if (every && ppm && (ms + 1) % every == 0) dos16_want_picture(&g_d, &g_frame), asked = 1;
         st = dos16_run_ms(&g_d, &still);
         idle += still;
         if (dos16_max_speed(&g_d)) g_d.cycles = DOS16_CYCLES_MAX_FIXED;   // no wall clock to pace to
         if (wf && st == DOS16_RUNNING) fwrite(g_d.audio.frame, sizeof g_d.audio.frame, 1, wf);
-        if (every && ppm && (ms + 1) % every == 0) append_frame(ppm, 0);
+        if (dos16_picture_taken(&g_d)) append_frame(ppm, 0, 0), asked = 0;
     }
+    if (asked) append_frame(ppm, 0, 1);               // the run ended before the asked picture's retrace
     char stuck[64];
     if (dos16_keys_stuck(script, stuck, sizeof stuck)) printf("%s\n", stuck);   // stopped there: said, not a silent short run
     dos16_keys_free(script);
@@ -774,7 +782,7 @@ static int run_file(int argc, char **argv) {
         static uint32_t px[DOS16_GFX_MAX];
         vga16_render_gfx(&s, px);
         printf("gfx %s %ux%u %u\n", s.card, s.w, s.h, s.colours);
-        if (ppm) append_frame(ppm, !every);
+        if (ppm) append_frame(ppm, !every, 1);
         for (const char *p = probe; *p;) {
             unsigned x, y;
             if (sscanf(p, "%u,%u", &x, &y) != 2) break;

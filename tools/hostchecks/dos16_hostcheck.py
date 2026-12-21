@@ -69,6 +69,9 @@ What it asserts:
     stored to and loaded from in hot loops -- the same sum interpreted, and translated each access
     called out from inside the block (window_callout()) -- and gpmjit.asm's 32-bit loop, whose CLI and
     STI in the program's own protected mode a block does itself, called out not once
+  - THE PICTURE A MONITOR SHOWED (pc16.c's dos16_want_picture()): tools/w16/dos/midframe.asm erases a box
+    200 lines into each frame and draws it 64 lines later, Dangerous Dave's sprite's way; --every's
+    pictures, taken at the retrace as the window's are, never lack it
   - TEXT AT A000 (vgacard16.c's is_text_at_a000()): tools/w16/dos/oddeven.asm, mode 3's cells read
     through odd/even's view at A000 with 07h and 06h in the graphics controller's register 6, as
     WIN386's VDD saves a DOS window's text, and one written there found at B800
@@ -301,7 +304,8 @@ SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"
            "tools/w16/dos/voodoo.asm", "tools/w16/dos/tmpfile.asm", "tools/w16/dos/devloop.asm",
            "tools/w16/dos/bmove.asm", "tools/w16/dos/devtest.asm", "tools/w16/dos/devchain.asm",
            "tools/w16/dos/dosint.asm", "tools/w16/dos/loadhi.asm", "tools/w16/dos/ps2aux.asm",
-           "tools/w16/dos/emmwin.asm", "tools/w16/dos/dosvm.asm", "tools/w16/dos/oddeven.asm"]
+           "tools/w16/dos/emmwin.asm", "tools/w16/dos/dosvm.asm", "tools/w16/dos/oddeven.asm",
+           "tools/w16/dos/midframe.asm"]
 
 BLASTER = "BLASTER=A220 I7 D1 H5 P330 T6"           # the first environment's, where the Sound Blaster is
 SF2 = os.path.join(ROOT, "data/usr/share/soundfonts/toy-gm.sf2")   # the bank MIDI plays with
@@ -776,6 +780,8 @@ CONTROLS = [
      "tmpfile"),
     ("5Ah adds no '\\'", "dos16.c", "    if (!sep) *tail++ = '\\\\';\n", "", "tmpfile"),
     ("5Ah tries a taken name again", "dos16.c", "tries < 1000; tries++, t++)", "tries < 1000; tries++)", "tmpfile"),
+    ("a picture is taken when asked, not at the retrace", "pc16.c", "    d->pic_due = retrace_start(pc16_now_ns(d));",
+     "    d->pic_due = pc16_now_ns(d);", "midframe"),
     ("a CD-ROM drive takes a file made", "dosfs16.c", "return !e && creating && w16_drive_is_cd(f[0]) ? E_ACCESS : e;",
      "return e;", "cdro"),
     ("a CD-ROM drive's file opens to write", "dosfs16.c", "    if (writes && w16_dos_writable(dos)) return -E_ACCESS;\n",
@@ -1607,6 +1613,21 @@ def latch_checks(exe, path):
         else:
             print(f"  ok  latch {tail or '-'}: {what}")
     return fails
+
+
+def midframe_checks(exe, path, tmp):
+    """midframe.asm's box, erased and drawn again mid-frame: in every --every picture once it is up."""
+    ppm = os.path.join(tmp, "midframe.ppm")
+    out = subprocess.run([exe, "run", path, "--ms", "2600", "--every", "15", "--ppm", ppm],
+                         capture_output=True, text=True, errors="replace").stdout
+    frames = read_ppms(ppm) if os.path.exists(ppm) else []
+    at = (100 * 320 + 160) * 3                       # the box's middle, white (colour 15)
+    missing = [i for i, (w, px) in enumerate(frames) if i >= 20 and px[at:at + 3] != b"\xff\xff\xff"]
+    if "ended 0" not in out.splitlines() or len(frames) < 150 or missing:
+        return [("midframe", f"midframe: {len(frames)} pictures, {len(missing)} of them from the 20th on without the "
+                             f"box (first {missing[:4]}) -- a picture taken mid-frame, not at the retrace")]
+    print(f"  ok  midframe: {len(frames)} pictures at the retrace, the box erased and drawn mid-frame in every one")
+    return []
 
 
 def gfx_checks(exe, path):
@@ -3256,6 +3277,7 @@ def sections(msdos=True):
             ("pixels", is_("pixels"), sec_pixels),
             ("gfx", lambda k: k.startswith("gfx"), _listed(lambda e, f, t: gfx_checks(e, f["gfxtest"]))),
             ("latch", is_("latch"), _listed(lambda e, f, t: latch_checks(e, f["latchtest"]))),
+            ("midframe", is_("midframe"), _listed(lambda e, f, t: midframe_checks(e, f["midframe"], t))),
             ("fonts", is_("fonts"), _listed(lambda e, f, t: font_checks(e, f["fonttest"]))),
             ("vbe", lambda k: k.startswith(("vbe", "lfb")),
              _listed(lambda e, f, t: vbe_checks(e, f["vbetest"], f["vbelfb"]))),

@@ -489,6 +489,9 @@ struct dos16 {
     struct pc16_pit pit[3];
     struct pc16_kbc kbc;
     uint64_t beep_end_ns;       // the BIOS's beep (pc16_beep) turns the speaker off then; 0 none
+    struct dos16_screen *pic_to;   // dos16_want_picture()'s: taken into it at pic_due; NULL none asked
+    uint64_t pic_due;
+    uint8_t pic_ready;          // taken, and not yet collected (dos16_picture_taken())
     uint8_t cmos_index;
     struct vga16 vga;
     struct vbe16 vbe;
@@ -681,6 +684,14 @@ int dos16_parse_speed(const char *s, uint8_t *speed, uint32_t *cycles);
 // pc16.c: one emulated millisecond -- d->cycles instructions, the PIT's and the keyboard's interrupts
 // delivered between them. *idle (may be NULL) is how many of them the machine spent halted.
 enum dos16_state dos16_run_ms(struct dos16 *d, uint32_t *idle);
+// THE PICTURE A MONITOR SHOWED: dos16_snapshot() into `s` at the next vertical retrace's start, inside
+// dos16_run_ms(), not between milliseconds. A VGA scans each line as the beam passes, so a program that
+// erases a sprite and draws it again mid-frame is never seen without it; a copy of the whole screen at
+// an arbitrary instant is, a frame in every few (Dangerous Dave's walk). At the retrace the frame is
+// whole. A second ask before the first is taken keeps the first's `s`.
+void dos16_want_picture(struct dos16 *d, struct dos16_screen *s);
+// 1 once, when the asked picture was taken since the last call.
+int dos16_picture_taken(struct dos16 *d);
 // A translated wait loop's time passes idle (cpu16.h's wait_skip), unless this is set before
 // dos16_init(): dos16_check's --no-wait-skip, the comparison and the control.
 extern int dos16_no_wait_skip;

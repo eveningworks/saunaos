@@ -577,6 +577,35 @@ static uint64_t next_due(const struct dos16 *d) {
     return due;
 }
 
+// The next vertical retrace's start at or after `ns`: where port 3DAh's bit 3 rises.
+static uint64_t retrace_start(uint64_t ns) {
+    uint64_t f = ns % DOS16_FRAME_NS, at = DOS16_FRAME_NS - DOS16_VRETRACE_NS;
+    return ns - f + at + (f > at ? DOS16_FRAME_NS : 0);
+}
+
+void dos16_want_picture(struct dos16 *d, struct dos16_screen *s) {
+    if (d->pic_to) return;
+    d->pic_to = s;
+    d->pic_due = retrace_start(pc16_now_ns(d));
+}
+
+int dos16_picture_taken(struct dos16 *d) {
+    int r = d->pic_ready;
+    d->pic_ready = 0;
+    return r;
+}
+
+// The asked picture, once emulated time has reached its retrace: between slices, where the CPU's
+// state and video memory are whole. A due more than a frame ahead is a clock that went back (a
+// snapshot restored): taken now rather than after the time it already ran.
+static void picture_due(struct dos16 *d) {
+    uint64_t now = pc16_now_ns(d);
+    if (!d->pic_to || (now < d->pic_due && d->pic_due - now <= DOS16_FRAME_NS)) return;
+    dos16_snapshot(d, d->pic_to);
+    d->pic_to = 0;
+    d->pic_ready = 1;
+}
+
 uint64_t dos16_next_event_ms(const struct dos16 *d) {
     uint64_t due = next_due(d);
     uint64_t ms = due == UINT64_MAX ? UINT64_MAX : due / 1000000ull;
@@ -684,6 +713,7 @@ enum dos16_state dos16_run_ms(struct dos16 *d, uint32_t *idle) {
     }
     d->pos = 0;
     while (d->pos < d->cycles) {
+        picture_due(d);
         pit_update(d);
         sb16_advance(d, pc16_now_ns(d));             // a block that ended raises its interrupt now
         beep_update(d);
@@ -695,6 +725,9 @@ enum dos16_state dos16_run_ms(struct dos16 *d, uint32_t *idle) {
             if (c->fault) break;
         }
         uint32_t next = pos_at(d, next_due(d));
+        // A slice ends at the asked picture's retrace too, but it is no event: dos16_next_event_ms(), which
+        // a window sleeps to, leaves it out -- an idle machine's memory holds still until its next event.
+        if (d->pic_to && pos_at(d, d->pic_due) < next) next = pos_at(d, d->pic_due);
         if (next <= d->pos) next = d->pos + 1;
         if (d->halted) {
             if (!(c->flags & F_IF)) {
@@ -730,7 +763,10 @@ enum dos16_state dos16_run_ms(struct dos16 *d, uint32_t *idle) {
         audio16_end_ms(d);
         d->ms++;
     }
-    if (d->state != DOS16_RUNNING) dos16_release(d);
+    if (d->state != DOS16_RUNNING) {
+        dos16_release(d);
+        d->pic_to = 0;                               // no retrace comes: the caller takes its picture now
+    }
     if (idle) *idle = still + (uint32_t)(d->stall_steps - stall0);
     return d->state;
 }

@@ -520,7 +520,11 @@ static void *cpu_main(void *arg) {
         uint64_t t_run = mono_ns(), bus0 = g.d.bus_steps, card0 = g.d.stall_steps, card_ns0 = g.d.stall_ns;
         uint16_t at_cs = g.d.cpu.sreg[S_CS];
         uint32_t at_ip = g.d.cpu.ip;
+        // The picture at each retrace, as a monitor shows it (dos16_want_picture()); the 3D card's has
+        // its own swap and is taken between milliseconds, below.
+        if (!voodoo16_showing(&g.d)) dos16_want_picture(&g.d, &s);
         enum dos16_state st = dos16_run_ms(&g.d, &idle);
+        int at_retrace = dos16_picture_taken(&g.d);
         uint64_t spent = mono_ns() - t_run;
         g_w16_stats_ms_hist[spent <= 1000000 ? 0 : spent <= 5000000 ? 1 : spent <= 20000000 ? 2 : spent <= 100000000 ? 3 : 4]++;
         if (spent > g_w16_stats_ms_max_ns) {
@@ -543,8 +547,9 @@ static void *cpu_main(void *arg) {
             w16_stats_leave();
         }
         if (st != DOS16_RUNNING) vga16_settle(&g.d), voodoo16_settle(&g.d);   // its last picture: no retrace comes after
-        int shot = st != DOS16_RUNNING || g.d.ms % SHOT_MS == 0;
-        if (shot && voodoo16_showing(&g.d)) {   // the 3D card's picture: taken only when it may have changed
+        int card = voodoo16_showing(&g.d);
+        int shot = st != DOS16_RUNNING || (card ? g.d.ms % SHOT_MS == 0 : at_retrace);
+        if (shot && card) {   // the 3D card's picture: taken only when it may have changed
             struct voodoo16_counts vc;
             voodoo16_counts(&g.d, &vc);
             if (g.card_shot && vc.picture_gen == g.card_gen && st == DOS16_RUNNING) shot = 0;
@@ -565,7 +570,7 @@ static void *cpu_main(void *arg) {
         // g.shot is written by this thread alone, so it is compared without the lock: up to 5 MB a
         // shot in a 32-bit SVGA mode the window thread need not wait behind.
         w16_stats_enter(W16_STATS_SCREEN);
-        if (shot) dos16_snapshot(&g.d, &s);
+        if (shot && (card || st != DOS16_RUNNING)) dos16_snapshot(&g.d, &s);   // else the retrace's, in `s` already
         int changed = shot && !dos16_screen_same(&s, &g.shot);
         w16_stats_leave();
         pthread_mutex_lock(&g.lock);
@@ -1087,8 +1092,8 @@ static void fps_toggle(struct uapp *a) {
 
 // Each second: the speed the status bar shows, emulated time against the wall clock's, at most 100%
 // (a lead over the wall clock is waited out), and the pictures that changed in it -- the frame rate as
-// shown, a copy each SHOT_MS at most. A second in which nothing ran or the clock jumped -- a pause, a
-// snapshot restored, a restart -- shows neither.
+// shown, one a retrace at most (dos16_want_picture()). A second in which nothing ran or the clock
+// jumped -- a pause, a snapshot restored, a restart -- shows neither.
 static void speed_tick(struct uapp *a) {
     uint64_t now = mono_ns();
     if (g.speed_wall && now - g.speed_wall < 1000000000ull) return;

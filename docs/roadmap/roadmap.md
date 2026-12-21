@@ -842,7 +842,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 ### Running DOS programs (the DOS layer)
 **Needs:** nothing -- `docs/design/dos-design.md`'s choices are made (2026-12-02) and stages 0, 1, 1b and 2 and the mouse are built (2026-12-03), stage 3's sound, stage 4's DPMI host, stage 5's launcher and VESA (2026-12-04), stage 6's real-mode JIT (2026-12-06), a program's own protected mode -- unreal mode and the raw switch (2026-12-07): our own layer on w16's CPU, inside `w16`.
-**Status (2026-12-15; `dos:`):** last shipped: a far transfer's next block by its site -- a 16-bit block's far CALL, JMP or RETF goes into its last target, no jump cache (`jit16.c`, THE FAR SITE); WinTach under WfW 6.89 s to 6.53 s. Next, not yet picked: WfW's far transfers' own work (now ~20% of the host's time), a DOS VM's own mouse, a full Global EMM Import, the Voodoo with Screamer 2.
+**Status (2026-12-21; `dos:`):** last shipped: the window's picture taken at the vertical retrace, not every 10 ms wherever the frame was -- Dangerous Dave no longer flickers walking (`pc16.c`'s `dos16_want_picture()`, `midframe.asm`). Next: WfW's far transfers' own work (picked: each far site remembers CS's entry), then a DOS VM's own mouse, a full Global EMM Import, the Voodoo with Screamer 2.
 
 - [ ] The DOS Sound Blaster lacks the MPU-401's intelligent mode, MIDI input, E2h's DMA identification and the ASP; recording gives silence
 - [ ] No VCPI server: a DOS program that wants VCPI under EMM386 is refused (the raw and XMS switches run under HIMEM alone)
