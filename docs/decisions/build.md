@@ -788,7 +788,7 @@ server", "the ring-3 widgets". They are now:
 | Name | What | Where | Analogy |
 |---|---|---|---|
 | **TWP** -- Toy Window Protocol | the client<->server message contract | `kernel/include/abi/win_proto.h` | Wayland, the X11 protocol |
-| **TWS** -- Toy Window Server | the compositor implementing it | `kernel/proc/win_server.c` + `userland/apps/system/toywm/wm_client.c` | Mutter, Weston, Xorg |
+| **TWS** -- Toy Window Server | the compositor implementing it | `userland/apps/system/toywm/wm_client.c`, ring 3; ring 0 keeps the compositor role (`kernel/proc/win_role.c`) | Mutter, Weston, Xorg |
 | **Toykit** | the client toolkit an app programs against | `userland/libs/ui/` | GTK, Qt, Win32 |
 
 **Why three and not one.** The protocol is deliberately meant to outlive

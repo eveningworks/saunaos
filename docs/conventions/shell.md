@@ -164,7 +164,7 @@ this the obvious way), not from how much history it accumulated.
   have caught it and a substring did not**.
 - **RING 0's BLOCKING KEYBOARD READERS ARE SUSPENDED WHILE A COMPOSITOR
   HOLDS THE ROLE** (`keyboard_suspend_blocking()`, set from the one
-  place in `win_server.c` the role changes). With init starting the
+  place in `win_role.c` the role changes). With init starting the
   desktop, the physical shell sits at a prompt BEHIND it and both were
   draining the same key ring -- so a key typed at the desktop could be
   executed by an invisible shell. The non-blocking `keyboard_try_getchar*`

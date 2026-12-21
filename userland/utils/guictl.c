@@ -21,7 +21,7 @@
 // THE CHANNEL IS ONE SLOT, so this can be refused. The serial console
 // and this program are two clients of one reply buffer; the kernel
 // hands the second one -EBUSY rather than letting it read the first
-// one's bytes (kernel/proc/win_server.c). That is a real answer, not a
+// one's bytes (kernel/core/diag.c). That is a real answer, not a
 // failure to try again around.
 #include "base/cmd.h"
 #include "base/udiag.h"

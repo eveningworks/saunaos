@@ -327,7 +327,7 @@ int keyboard_getchar_mods(uint8_t *out_mods);
 // theorised. Before this, `gui` blocked the shell inside its own
 // spawn-and-wait loop, so the question could not arise.
 //
-// Set from ONE place -- win_server.c, wherever the compositor role
+// Set from ONE place -- win_role.c, wherever the compositor role
 // changes -- so registering, deregistering, a kill and a fault are the
 // same path. THE TRAP: a compositor that registers and then never draws
 // leaves a console that is both blank and deaf, which looks exactly like

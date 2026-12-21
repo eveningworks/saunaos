@@ -936,10 +936,7 @@ uint64_t wm_frame_ns(void);
 int wm_cursor_shape_changed(int mx, int my);
 
 // wm_client.c -- the WM acting as the window server for ring-3 clients.
-// Registers/unregisters itself with kernel/proc/win_server.c around
-// wm_run(), so a client request outside GUI mode is refused rather than
-// dispatched into a desktop that isn't running.
-// Claims the compositor role, which gates the framebuffer grant and raw
+// Claims the compositor role (kernel/proc/win_role.c), which gates the framebuffer grant and raw
 // input delivery. Returns 1 on success, 0 if refused -- another process
 // may already hold it. See wm_client.c.
 int wm_claim_compositor(void);

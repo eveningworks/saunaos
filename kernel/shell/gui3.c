@@ -10,7 +10,7 @@
 // `kill <pid>`), or faulting -- this
 // returns and the caller redraws the text console. The kernel has
 // already revoked the framebuffer grant and asked any client windows to
-// close by then (kernel/proc/win_server.c's compositor_gone()).
+// close by then (kernel/proc/win_role.c's compositor_gone()).
 //
 // The file is still named gui3.c because the command it used to
 // implement was `gui3`, kept while the ring-0 desktop existed beside
@@ -28,7 +28,7 @@ void gui3_main(void) {
     // THE ROLE IS SINGLE. Since init started supervising the desktop
     // (docs/design/init-design.md stage 2) a `graphical` boot already has one,
     // and a second toywm would come up, be refused the compositor role
-    // by win_server.c, and exit -- silently, from the user's side, which
+    // by win_role.c, and exit -- silently, from the user's side, which
     // is the exact shape of bug this repo keeps writing up. Ask first.
     //
     // This is not a lock and does not need to be: the only caller is a
@@ -70,7 +70,7 @@ void gui3_main(void) {
 
     // The console is restored by the kernel when the compositor role is
     // dropped -- cleanly, by a kill, or by a fault, all one path (R7,
-    // win_server.c's compositor_gone()). Nothing to do here but report,
+    // win_role.c's compositor_gone()). Nothing to do here but report,
     // which is the point: a desktop that died is survivable, and the
     // shell it returns to is the kernel's doing rather than the WM's.
     klog_printf("gui3: ring-3 desktop exited (code %d)\n", code);

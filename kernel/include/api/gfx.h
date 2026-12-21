@@ -226,8 +226,7 @@ void gfx_fill_rect(int x, int y, int w, int h, uint32_t color);
 // source's row stride in PIXELS (not bytes), so a caller can blit a
 // sub-rectangle out of a wider buffer. Goes through gfx_put_pixel(), so
 // it honours the clip rect and damage tracking like every other
-// primitive here. Used to composite a ring-3 client's window buffer --
-// see kernel/proc/win_server.c.
+// primitive here.
 void gfx_blit(int x, int y, int w, int h, const uint32_t *src, int src_pitch_px);
 void gfx_draw_rect(int x, int y, int w, int h, uint32_t color);
 

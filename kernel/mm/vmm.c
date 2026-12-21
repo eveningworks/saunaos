@@ -248,8 +248,8 @@ static int map_user(uint64_t pml4_phys, uint64_t vaddr, uint64_t paddr,
 
     uint64_t *pt = table_at(pt_phys);
     // Only count a page that was not already mapped here. A remap of the
-    // same address (win_server.c does exactly that on a window resize)
-    // replaces one frame with another and must not count twice.
+    // same address replaces one frame with another and must not count
+    // twice.
     uint64_t irq = irq_save();   // the test and the store, and the count
     int was_present = held_frame(pt[pt_index]);
     if (fresh && was_present) { irq_restore(irq); return VMM_MAP_EXISTS; }
@@ -324,7 +324,7 @@ int vmm_map_user_borrowed(uint64_t pml4_phys, uint64_t vaddr, uint64_t paddr,
 // use-after-free the CPU will happily service: a client window's buffer
 // is freed when the window is destroyed, and without this the client
 // would keep a writable mapping onto frames that had been handed to
-// somebody else (see kernel/proc/win_server.c).
+// somebody else.
 //
 // Returns 1 if a mapping was removed, 0 if nothing was mapped there --
 // which is not an error, just nothing to do.

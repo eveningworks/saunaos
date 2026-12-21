@@ -1071,7 +1071,7 @@ void vga_resume(void) {
     g_fg->sb.view = 0;
     vc_redraw(g_fg);
     // FORCED, so this does not depend on the caller having already
-    // cleared the compositor registration. It has (win_server.c's
+    // cleared the compositor registration. It has (win_role.c's
     // compositor_gone() runs after), but a repaint whose whole point is
     // "the desktop is gone, show the console" must not be silently
     // skippable by a future reordering. NOT vga_present_force(), whose

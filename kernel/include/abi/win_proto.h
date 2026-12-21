@@ -3,34 +3,26 @@
 
 #include <stdint.h>
 
-// **TWP -- the Toy Window Protocol.** This file IS the protocol: the
-// kernel<->client contract for "something happened to your window" and
-// for everything a client can ask of its window. Shared by the kernel's
-// dispatcher and by ring-3 clients, same as syscall_abi.h.
+// **TWP -- the Toy Window Protocol.** This file IS the protocol: every
+// message between a client and the compositor, and what the compositor
+// and its clients ask of the kernel. Shared by ring 0 and ring 3, as
+// syscall_abi.h is.
 //
-// Named because it is the piece meant to outlive its implementation.
-// TWS (the Toy Window Server, kernel/proc/win_server.c +
-// userland/apps/system/toywm/wm_client.c) is one implementation of it and is scheduled to
-// become a ring-3 process; Toykit (userland/libs/ui/) is the client library
-// apps use instead of speaking it by hand. A protocol you can name is
-// one you can version -- see docs/decisions.md.
+// TWS, the Toy Window Server, is its implementation: toywm, a ring-3
+// process (userland/apps/system/toywm/wm_client.c). Toykit
+// (userland/libs/ui/) is the client library apps use instead of speaking
+// it by hand. A protocol with a name is one that can be versioned
+// (docs/decisions.md, "The GUI stack has names: TWP, TWS and Toykit").
 //
-// This is deliberately a MESSAGE FORMAT, not a set of syscall
-// signatures, and that distinction is the whole architectural bet (see
-// docs/roadmap/roadmap.md's Milestone 41). The chosen shape is "kernel
-// compositor now, userspace display server later": the modularity worth
-// having comes from clients and the window server only ever talking
-// through defined messages, never by calling into each other. Get that
-// right and moving the server out of the kernel later is a transport
-// swap; get it wrong -- by letting the syscall signature BE the
-// protocol -- and every call site has to be rewritten instead.
-//
-// So: what a message says lives here and is expected to outlive how it
-// is carried -- and it did. A client's events used to be carried by
-// SYS_WAIT_EVENT copying one struct at a time; they ride a shared-memory
-// ring the client maps once now (base/uwmchan.h), and nothing in this
-// header changed for it. The kernel's own queue (SYS_WAIT_EVENT) serves
-// the compositor alone: raw input and the kernel's notices to it.
+// **A MESSAGE FORMAT, NOT A SET OF SYSCALL SIGNATURES**: what a message
+// says outlives how it is carried. The compositor began in ring 0 and
+// moved to ring 3 with no message changing its meaning. A client's
+// requests and events ride its own shared-memory channel to toywm
+// (base/uwmchan.h), and the kernel holds no window. SYS_WIN_REQUEST
+// carries only what ring 0 alone can answer -- the compositor ROLE
+// (kernel/proc/win_role.c), the framebuffer grant and its lease, the
+// hardware pointer, the font every client maps -- and SYS_WAIT_EVENT is
+// the compositor's own queue of raw input and the kernel's notices.
 
 #define WIN_EV_NONE       0
 #define WIN_EV_KEY        1 // a: key code (api/keyboard.h), mods: KEY_MOD_*
@@ -834,28 +826,11 @@ struct win_event {
 // and maps it wherever its own mmap puts it, so there is nothing to ask
 // the kernel for -- and no kernel-held mapping to revoke, which is what
 // retired the poison page with it. Retired 2026-09-08.
-#define WIN_REQ_BUFFER 27  // `window`: which one; a: which BUFFER (0 or
-                           // 1); b, c: its new width and height.
-                           //
-                           // **THE CLIENT REPLACED THAT BUFFER'S
-                           // OBJECT** -- unlinked the old one and made a
-                           // new one under the same name -- and this is
-                           // what makes the server re-adopt it. The name
-                           // identifies the SLOT; the object in it is
-                           // what changes, which is why the server
-                           // cannot notice on its own.
-                           //
-                           // The server used to grow the stale buffer
-                           // itself at present time. It cannot: the
-                           // memory is the client's, and only the client
-                           // can replace an object it created.
-                           //
-                           // A buffer is replaced BEFORE it is drawn
-                           // into, never while it is the front one --
-                           // the front still holds the last finished
-                           // frame, and taking it away is the window of
-                           // black the configure/ack handshake exists to
-                           // avoid.
+// **27 IS RETIRED, NOT FREE.** It was WIN_REQ_BUFFER: a client telling
+// the server it had replaced one of its two buffers' objects at a new
+// size, so the server would map the new one. A present carries its own
+// geometry now (req_present() in toywm's wm_client.c), so there is no
+// second record of a buffer's size to keep in step.
 // **26 IS RETIRED, NOT FREE.** It was WIN_REQ_UNMAP_WINDOW, the release
 // half of the pair above: the compositor's mapping held the frames of a
 // destroyed window alive, so it had to tell the kernel when it was done
@@ -881,42 +856,12 @@ struct win_event {
 // already handed it. Retired 2026-09-08. A number reused here would
 // land an old client's request on a different message, which is the
 // same reason abi/syscall_abi.h keeps its own holes.
-#define WIN_REQ_WINDOW_APPID 23 // Read one client window's IDENTITY.
-                           //   a      = owning pid (in)
-                           //   window = its window id (in)
-                           // and on return:
-                           //   a      = the application identity, an
-                           //            opaque number that is equal for
-                           //            two windows of the same PROGRAM
-                           //            and different otherwise; -1 for
-                           //            a window whose owner has no
-                           //            identity, which matches nothing
-                           //   text   = the app id the client declared,
-                           //            a DISPLAY NAME with no
-                           //            correctness role
-                           //
-                           // The identity is the owning process's spawn
-                           // path, interned by the kernel -- see
-                           // win_server.c. A number rather than the path
-                           // because `text` is WIN_TITLE_LEN and a path
-                           // is FS_PATH_MAX, so shipping the path would
-                           // truncate it and two long paths sharing a
-                           // prefix would collide silently.
-                           //
-                           // A SECOND request rather than a second field
-                           // on WIN_REQ_WINDOW_INFO because that message
-                           // carries exactly one `text`, and the title
-                           // and the app id are both WIN_TITLE_LEN --
-                           // so they do not both fit and widening the
-                           // struct would cost every WIN_REQ_PRESENT on
-                           // the hot path (see struct win_request_msg).
-                           //
-                           // Asked ONCE, when the window is created:
-                           // neither an identity nor an app id ever
-                           // changes, unlike the title.
-                           //
-                           // Compositor only, and same -1-means-gone
-                           // contract as WIN_REQ_WINDOW_INFO.
+// **23 IS RETIRED, NOT FREE.** It was WIN_REQ_WINDOW_APPID: a window's
+// application identity and app id, read back from the kernel by the
+// compositor. The app id comes with the create now, and toywm interns the
+// identity itself from the owner's spawn path, which only the kernel can
+// say (identity_for_pid() in wm_client.c), so no program can name its way
+// onto another's windows.
 // FULLSCREEN, a window state beside maximized: the content area is the
 // whole screen, no chrome, no taskbar, restored by the same request
 // with a = 0 (or by the window closing). The compositor decides what

@@ -468,7 +468,7 @@ struct sched_process {
     // directories can share one.
     //
     // This is what the window server keys a window's application
-    // identity on (see win_server.c's create_window). The alternative
+    // identity on (toywm's identity_for_pid(), wm_client.c). The alternative
     // was to trust a string each app declares about itself, and that
     // cannot be made safe: two apps declaring the same one silently
     // raise each other's windows, and no runtime check can tell that

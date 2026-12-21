@@ -7,8 +7,8 @@
 // 4a, the capability a ring-3 window manager needs: the real
 // framebuffer, mapped into ONE process, gated on the compositor role.
 //
-// Its own file rather than more of win_server.c on purpose: that file
-// owns the compositor role and the event queue, this owns one
+// Its own file rather than more of win_role.c on purpose: that file
+// owns the compositor role, this owns one
 // screen-sized mapping and the publish that follows a write to it. This
 // is the file that gains a second implementation if the framebuffer ever
 // stops being a single linear range.
@@ -16,7 +16,7 @@
 // The invariant the whole thing rests on: **a grant belongs to the
 // ROLE, not to the process.** Whoever is the registered compositor may
 // hold it; the moment that changes -- deregistration, a kill, a fault --
-// win_surface_revoke() runs and the mapping is gone. win_server.c calls
+// win_surface_revoke() runs and the mapping is gone. win_role.c calls
 // it from the one place the role is cleared, so there is no second
 // bookkeeping to disagree with.
 
@@ -27,9 +27,8 @@
 // Returns 1 on success, 0 if there is no framebuffer or a mapping
 // failed -- in which case nothing is left mapped.
 //
-// Does NOT check who is asking: win_server.c owns the compositor role
-// and gates the request on it, exactly as it gates the per-window
-// compositor mappings. Keeping the access control in one place is why
+// Does NOT check who is asking: win_role.c owns the compositor role
+// and gates the request on it. Keeping the access control in one place is why
 // this file has no idea what a compositor is.
 // `out_count` and `out_back`: how many scanouts were mapped, and which
 // one the holder should draw into first -- see WIN_REQ_FB_MAP.

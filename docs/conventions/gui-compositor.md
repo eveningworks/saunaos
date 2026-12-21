@@ -1192,9 +1192,10 @@ owner's size on it (w16's second top-level windows opened at their main
 window's size on every run but the first) and a drag-end save wrote its
 rect over the owner's line (eb86db77).
 
-**`app_identity` is a per-boot spawn-order index** (`win_server.c`), so
-it is not a persistence key however much it looks like one -- "identity
-3" is a different app after a reboot. `app_id` is the app's own stable
+**`app_identity` is an index toywm interns as it meets each program**
+(`intern_identity()`, `wm_client.c`), so it is not a persistence key
+however much it looks like one -- "identity 3" is a different app after
+a desktop restart. `app_id` is the app's own stable
 string.
 
 **Saving belongs where a change ENDS, never per frame** -- five call

@@ -3,12 +3,12 @@
 // protocol it serves is TWP (abi/win_proto.h); the client library on
 // the other side is Toykit (userland/libs/ui/).
 //
-// The split with kernel/proc/win_server.c is described in that file's
-// header -- it owns the memory (ids, buffers, mappings, teardown),
-// this owns the presentation (a slot in windows[], chrome, geometry,
-// z-order, input routing). Everything crossing between them is a typed
-// message from abi/win_proto.h, which is what makes the server movable
-// to ring 3 later (docs/roadmap/roadmap.md's Milestone 41).
+// The kernel holds no window (abi/win_proto.h's top comment): a client's
+// windows are this file's whole -- their ids, buffers and teardown as
+// well as their slot in windows[], chrome, geometry, z-order and input
+// routing. Everything a client says is a typed message from
+// abi/win_proto.h, which is what let the server move from ring 0 to
+// ring 3 with no message changing its meaning.
 //
 // Why this is a separate file rather than more of wm.c: it's a distinct
 // concern with its own external contract, exactly the split that
@@ -454,8 +454,8 @@ static int on_window_created(int pid, uint32_t id,
     // identity", which groups with nothing.
     win->app_identity = app_identity;
 
-    // Already truncated by win_server.c, and "" when the client named
-    // nothing. A DISPLAY name only.
+    // As the create message carried it (`text`), and "" when the client
+    // named nothing. A DISPLAY name only.
     if (app_id) {
         int i = 0;
         for (; app_id[i] && i < WIN_APP_ID_MAX - 1; i++) win->app_id[i] = app_id[i];

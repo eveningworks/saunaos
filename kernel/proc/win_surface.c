@@ -1,9 +1,9 @@
 // The registered compositor's framebuffer grant. See win_surface.h for
-// what this file is and why it is not part of win_server.c.
+// what this file is and why it is not part of win_role.c.
 //
 // There is exactly one grant at a time, so the state is three globals
 // rather than a table -- and that is not a shortcut to be revisited
-// later: the compositor ROLE is single by definition (win_server.c's
+// later: the compositor ROLE is single by definition (win_role.c's
 // g_comp_pid), so a table here could only ever hold one row, and a
 // second row would mean two processes writing the same screen.
 
@@ -31,8 +31,7 @@ static int      g_back;        // the one the holder was told to draw into
 // at the OLD geometry (it is a process, preempted wherever it was), so
 // the grant never shrinks: every slot up to g_span_count is kept mapped
 // up to g_span_pages, the tail past the real buffers pointing at one
-// writable scratch frame that absorbs stale stores. Same rule as
-// win_server.c's comp_span for a client window.
+// writable scratch frame that absorbs stale stores.
 static int      g_span_count;
 static uint64_t g_span_pages;
 static uint64_t g_scratch;     // the frame a padded page points at
