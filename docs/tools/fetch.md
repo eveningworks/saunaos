@@ -5,8 +5,12 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
 
 - **`fetch_extras.py`** -- the registry of optional, differently-licensed
   material, and the licence acceptance in front of it. `make iso
-  EXTRAS=1` runs it; nothing else does, so an ordinary build reaches no
-  network and an ordinary image carries nothing but ours.
+  EXTRAS=1` runs it for every extra an image carries, `EXTRAS=doom,video`
+  with `--only` for each name (`--list` names them); nothing else does,
+  so an ordinary build reaches no network and an ordinary image carries
+  nothing but ours. A licence answered *no* leaves that extra out and
+  the build goes on, said in one line; one nobody could answer (no
+  terminal, no `LICENSE=agree`) fails it.
   **Every fetcher downloads through its `urlopen()`**, which names itself
   (`USER_AGENT`): Python's default agent is refused by Cloudflare-fronted
   hosts, and `download.blender.org` answered the video fetch 403 until it

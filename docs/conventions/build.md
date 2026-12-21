@@ -598,8 +598,9 @@ this the obvious way), not from how much history it accumulated.
   main. A release-profile staging is still not the one preflight tested
   (preflight needs the debug console), so the preflight stamp refuses it
   without `--force`; that is the stamp working, not a bug.
-  `NOGPL` is a bool option too, so it is tested `$(filter 1,...)` like
-  `EXTRAS`.
+  `NOGPL` is a bool option too, so it is tested `$(filter 1,...)`.
+  `EXTRAS` takes extra names as well as 1, so it is tested through
+  `EXTRAS_LIST` and `$(call extra_on,NAME)`, never `$(filter 1,...)`.
 
   **It is a generated file, not a `$(shell)`**: `$(shell)` collapses
   newlines to spaces, which would split `KCMDLINE ?= video=1920x1080

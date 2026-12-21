@@ -344,6 +344,9 @@ def _wrap(text, width):
     return out
 
 
+# True: fetch it. False: the person said no, so it is LEFT OUT and the build
+# goes on. None: nobody could be asked (no terminal, no LICENSE=agree) -- a
+# refusal, which fails the build rather than ship an image quietly short.
 def agreed(e, accepted, auto):
     if e.key() in accepted:
         return True
@@ -361,7 +364,7 @@ def agreed(e, accepted, auto):
               f"LICENSE=agree if you accept\n  the licence above, or run "
               f"`python3 tools/fetch/fetch_extras.py --only {e.name}`\n  once on "
               f"a terminal to record it.", file=sys.stderr)
-        return False
+        return None
     try:
         reply = input("\n    Accept this licence and fetch it? [y/N] ")
     except (EOFError, KeyboardInterrupt):
@@ -405,19 +408,22 @@ def main():
                                  epilog=__doc__)
     ap.add_argument("--list", action="store_true",
                     help="show every extra and whether it is present")
-    ap.add_argument("--only", metavar="NAME", help="just this one")
+    ap.add_argument("--only", metavar="NAME", action="append",
+                    help="just this one; give it again for more")
     ap.add_argument("--agree", action="store_true",
                     help="accept every licence without asking (what "
                          "LICENSE=agree passes)")
     args = ap.parse_args()
 
     auto = args.agree or os.environ.get("SAUNAOS_LICENSE", "") == "agree"
-    chosen = [e for e in EXTRAS
-              if (e.name == args.only if args.only else e.in_image)]
-    if args.only and not chosen:
-        print(f"fetch_extras: no extra named '{args.only}' -- "
+    known = {e.name for e in EXTRAS}
+    unknown = [n for n in (args.only or []) if n not in known]
+    if unknown:
+        print(f"fetch_extras: no extra named {', '.join(repr(n) for n in unknown)} -- "
               f"try --list", file=sys.stderr)
         return 2
+    chosen = [e for e in EXTRAS
+              if (e.name in args.only if args.only else e.in_image)]
 
     if args.list:
         for e in EXTRAS:
@@ -427,14 +433,18 @@ def main():
         return 0
 
     accepted = load_accepted()
-    fetched, refused = [], []
+    fetched, refused, declined = [], [], []
     for e in chosen:
         if e.present():
             print(f"fetch_extras: {e.name} is already at {', '.join(e.dests())}")
             fetched.append(e)
             continue
-        if not agreed(e, accepted, auto):
+        answer = agreed(e, accepted, auto)
+        if answer is None:
             refused.append(e)
+            continue
+        if not answer:
+            declined.append(e)
             continue
         accepted.add(e.key())
         save_accepted(accepted)
@@ -451,6 +461,9 @@ def main():
     # toolchain, by --only) leaves it exactly as it was.
     if any(e.in_image for e in chosen):
         stamp_manifest([e for e in fetched if e.in_image])
+    if declined:
+        print(f"fetch_extras: left out, its licence declined: "
+              f"{', '.join(e.name for e in declined)}")
     if refused:
         return 1
     return 0

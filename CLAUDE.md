@@ -327,10 +327,11 @@ variables and what each hides (`VIRTIO=1`, a derived `BOOT`,
   but **a rule's PREREQUISITE list expands when the rule is READ**, so a
   variable defined further down is empty there: `.claude/rules/makefile.md`,
   which loads with `Makefile`.
-- **`EXTRAS=1` is the only thing that makes a build reach the network,
-  and an EXTRAS image is not yours to publish.** It fetches
-  differently-licensed material after showing its licence
-  (`LICENSE=agree` for CI; no terminal = refused).
+- **`EXTRAS=1` (or names, `EXTRAS=doom`) is the only thing that makes a
+  build reach the network, and an EXTRAS image is not yours to
+  publish.** It fetches differently-licensed material after showing its
+  licence (`LICENSE=agree` for CI; a *no* leaves that one out; no
+  terminal = refused).
 - **`make all` without `make iso` leaves the whole suite testing the
   PREVIOUS build**, as a clean PASS; `tools/lib/iso_guard.py` refuses that.
 - **Every automated test runs TCG, so a green suite says nothing about
