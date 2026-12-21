@@ -827,7 +827,8 @@ help:
 	@echo "   Which driver actually claimed the display: type lsdev at the serial"
 	@echo "   debug console. lspci only says the device is on the bus."
 	@echo ""
-	@echo "   make run AUDIO=1|hda|usb|both PC speaker + a sound card (AUDIODEV=alsa etc.)"
+	@echo "   make run AUDIO=hda|usb|both|0 the sound card (default 1, the AC'97; 0 = none);"
+	@echo "                             the host backend is probed (AUDIODEV=alsa etc. names one)"
 	@echo "   make run AUDIO=1 MIC=1           ...and let the guest record (default: no host microphone)"
 	@echo "   make run WINDOW=full      start full-screen -- no decorations, so a guest"
 	@echo "                             mode as big as the monitor is pixel-exact AND fits"
@@ -3488,10 +3489,29 @@ QEMU_NET = $(if $(filter none,$(NET_KIND)),-nic none,\
 
 # QEMU has had no default audio backend since 5.x, and -machine
 # pcspk-audiodev is what routes the emulated i8254 speaker to it.
-# Without both, `beep` runs correctly and is simply silent. `pa` is what
-# this was confirmed with; AUDIODEV= overrides it for an alsa/coreaudio
-# host (`qemu-system-x86_64 -audiodev help` lists them).
-AUDIODEV ?= pa
+# Without both, `beep` runs correctly and is simply silent.
+#
+# THE BACKEND IS PROBED, because naming one QEMU cannot open is not
+# silence but a QEMU that refuses to start: `pa` with no PulseAudio
+# server behind it exits 1 (measured, QEMU 11.1). So a backend is taken
+# only when QEMU lists it (`-audiodev help`, which loads modules) AND its
+# server is there -- the pulse or pipewire socket, a /dev/snd card --
+# PulseAudio first, as what this was confirmed with. None found: the run
+# is silent and says so. AUDIODEV= names one and skips the probe.
+# A PROBED `pa` IS GIVEN THE SOCKET IT WAS FOUND BY: left to find the
+# server itself, libpulse inside QEMU failed where `pactl` reached it
+# ("could not stat pidfile", exit 1, QEMU 11.1), and with `server=` it
+# plays.
+AUDIODEV ?=
+AUDIO_RUNDIR = $(or $(XDG_RUNTIME_DIR),/run/user/$(shell id -u))
+AUDIO_DRIVERS = $(shell qemu-system-x86_64 -audiodev help 2>/dev/null)
+AUDIODEV_FOUND = $(firstword \
+  $(if $(and $(filter pa,$(AUDIO_DRIVERS)),$(or $(PULSE_SERVER),$(wildcard $(AUDIO_RUNDIR)/pulse/native))),pa) \
+  $(if $(and $(filter pipewire,$(AUDIO_DRIVERS)),$(wildcard $(AUDIO_RUNDIR)/pipewire-0)),pipewire) \
+  $(if $(and $(filter alsa,$(AUDIO_DRIVERS)),$(wildcard /dev/snd/controlC*)),alsa) \
+  $(if $(filter coreaudio,$(AUDIO_DRIVERS)),coreaudio))
+AUDIO_BACKEND = $(or $(AUDIODEV),$(AUDIODEV_FOUND))
+AUDIO_BACKEND_OPTS = $(if $(and $(if $(AUDIODEV),,probed),$(filter pa,$(AUDIO_BACKEND)),$(if $(PULSE_SERVER),,local)),$(COMMA)server=$(AUDIO_RUNDIR)/pulse/native)
 
 # THE GUEST HEARS NO MICROPHONE unless asked: `in.voices=0` on the audiodev
 # stops QEMU opening a capture stream, and with PulseAudio/PipeWire an open
@@ -3504,7 +3524,12 @@ MIC ?=
 # A NAME rather than a boolean, for the reason DISK/VGA/INPUT are:
 # `AUDIO=usb` and `AUDIO=hda` are the others. `AUDIO=1` still means the AC'97, so
 # every existing invocation is unchanged.
-AUDIO_KIND = $(if $(filter usb both hda,$(AUDIO)),$(AUDIO),$(if $(AUDIO),ac97,none))
+#
+# ON BY DEFAULT (the AC'97): a first `make run` should have sound. `AUDIO=0`
+# turns it off; no backend found turns it off too (above).
+AUDIO ?= 1
+AUDIO_OFF = $(filter 0 no off none,$(AUDIO))
+AUDIO_KIND = $(if $(or $(AUDIO_OFF),$(if $(AUDIO_BACKEND),,silent)),none,$(if $(filter usb both hda,$(AUDIO)),$(AUDIO),$(if $(AUDIO),ac97,none)))
 # USB audio needs a controller. Derived rather than made the caller's
 # problem -- and skipped when USB= already attached one, since a second
 # `-device qemu-xhci,id=xhci` is a duplicate-id error, not a second bus.
@@ -3514,7 +3539,7 @@ AUDIO_KIND = $(if $(filter usb both hda,$(AUDIO)),$(AUDIO),$(if $(AUDIO),ac97,no
 # Without it the controller is attached twice and QEMU refuses the
 # duplicate id.
 AUDIO_XHCI = $(strip $(if $(filter usb both,$(AUDIO_KIND)),$(if $(filter xhci xhci+mouse xhci+hub xhci+two,$(USB_KIND)),,yes),))
-QEMU_AUDIO = $(if $(filter-out none,$(AUDIO_KIND)),               -audiodev $(AUDIODEV)$(COMMA)id=snd0$(if $(MIC),,$(COMMA)in.voices=0) -machine pcspk-audiodev=snd0                $(if $(AUDIO_XHCI),-device qemu-xhci$(COMMA)id=xhci,)               $(if $(filter ac97 both,$(AUDIO_KIND)),                 -device AC97$(COMMA)audiodev=snd0,)               $(if $(filter usb both,$(AUDIO_KIND)),                 -device usb-audio$(COMMA)id=usbaud$(COMMA)bus=xhci.0$(COMMA)audiodev=snd0,)               $(if $(filter hda,$(AUDIO_KIND)),                 -device ich9-intel-hda$(COMMA)id=hda -device hda-output$(COMMA)bus=hda.0$(COMMA)audiodev=snd0,),)
+QEMU_AUDIO = $(if $(filter-out none,$(AUDIO_KIND)),               -audiodev $(AUDIO_BACKEND)$(AUDIO_BACKEND_OPTS)$(COMMA)id=snd0$(if $(MIC),,$(COMMA)in.voices=0) -machine pcspk-audiodev=snd0                $(if $(AUDIO_XHCI),-device qemu-xhci$(COMMA)id=xhci,)               $(if $(filter ac97 both,$(AUDIO_KIND)),                 -device AC97$(COMMA)audiodev=snd0,)               $(if $(filter usb both,$(AUDIO_KIND)),                 -device usb-audio$(COMMA)id=usbaud$(COMMA)bus=xhci.0$(COMMA)audiodev=snd0,)               $(if $(filter hda,$(AUDIO_KIND)),                 -device ich9-intel-hda$(COMMA)id=hda -device hda-output$(COMMA)bus=hda.0$(COMMA)audiodev=snd0,),)
 
 QEMU_EXTRA =
 
@@ -3567,6 +3592,7 @@ QEMU_RUN = qemu-system-x86_64 $(QEMU_UEFI) $(QEMU_BOOT) $(QEMU_ACCEL) $(QEMU_DIS
 
 run: $(RUN_PREREQ)
 	$(if $(and $(TODISK),$(LIVE)),$(error TODISK is for the disk image; LIVE=1 boots the live ISO, which is published and must not carry those files),@:)
+	$(if $(and $(AUDIO),$(if $(AUDIO_OFF),,on),$(if $(AUDIO_BACKEND),,none)),@echo "make run: no host audio backend answers (pa, pipewire, alsa) -- running without sound; AUDIODEV=NAME names one",@:)
 	$(QEMU_RUN)
 
 # WHAT EACH AXIS IS FOR, since the targets that used to carry this are
@@ -3644,14 +3670,9 @@ run: $(RUN_PREREQ)
 #   get SLOWER. Any throughput figure in the git history should say
 #   which of the two it came from; they are not comparable.
 #
-# AUDIO=1 -- a PulseAudio backend wired to the PC speaker
-#   (kernel/drivers/speaker.c's `beep`). QEMU has had no default audio
-#   backend since 5.x and -machine pcspk-audiodev=<id> is what routes
-#   the emulated i8254 speaker to it; without both, `beep` runs
-#   correctly (the PIT/port-0x61 programming completes fine) and is
-#   simply silent. `pa` is what this was confirmed with -- set
-#   AUDIODEV=alsa/coreaudio for a host that has something else
-#   (`qemu-system-x86_64 -audiodev help` lists them).
+# AUDIO (default 1; 0 for none) -- the AC'97 and the PC speaker
+#   (kernel/drivers/speaker.c's `beep`) on a host backend probed at run
+#   time (QEMU_AUDIO's comment); AUDIODEV= names one.
 #
 # MENU=1 -- GRUB's menu, with 5 seconds to choose. It rebuilds the ISO,
 #   because the timeout is baked into grub.cfg at ISO build time.

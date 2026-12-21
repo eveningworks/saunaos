@@ -132,7 +132,8 @@ to a prompt; `help` lists the commands and `doc <command>` reads a page.
 Useful additions to `make run`, combined as you like:
 
 - `KVM=1` — much faster, where `/dev/kvm` exists
-- `AUDIO=1` — a sound card; without it there is no sound at all
+- `AUDIO=0` — no sound card; sound is on by default, through PulseAudio,
+  PipeWire or ALSA, whichever answers
 - `EXTRAS=1` — downloads the optional, differently-licensed extras after
   showing each licence: the Doom shareware data, Mozilla's CA roots for
   HTTPS, a soundfont, a film, and the sources the optional toolchain and

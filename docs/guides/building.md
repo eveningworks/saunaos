@@ -98,11 +98,11 @@ make run DISK=nvme      #    an NVMe SSD
 make run VGA=virtio     #    the virtio-gpu driver
 make run VGA=vmware     #    the adapter with a hardware cursor
 make run INPUT=virtio   #    virtio keyboard, mouse and tablet
-make run AUDIO=1        # an AC97 -- needed for any sound at all
+make run AUDIO=0        # no sound card (the AC97 is on by default, on a probed host backend)
 make run AUDIO=hda      # ...or an Intel HD Audio controller with an output codec
 make run AUDIO=usb      # ...or a USB audio card, on an xHCI controller
 make run AUDIO=both     #    both, so the device picker has something to pick
-make run AUDIO=1 MIC=1  # ...and let the guest record: by default QEMU opens NO host microphone (in.voices=0)
+make run MIC=1          # ...and let the guest record: by default QEMU opens NO host microphone (in.voices=0)
 make run KCMDLINE="video=1600x900"   # the screen size, 640x480 to 3840x2160
 make run WINDOW=full    # full-screen, pixel-exact, no decorations
 make run WINDOW=fit     # a resizable window the guest is SCALED into
