@@ -646,6 +646,7 @@ Full entries: [`docs/tools/dev.md`](tools/dev.md).
 - `remote.py` -- Drive a SaunaOS machine over the network: run commands, move files
 - `samba_server.py` -- A throwaway Samba server in Docker, for testing the SMB client
 - `serial_capture.py` -- read a running VM's serial console RAW
+- `setup_machine.sh` -- setup_machine.sh -- make another machine a SaunaOS development box like
 - `trace_view.py` -- A kernel event trace dump (`trace dump FILE`) as Chrome Trace Event JSON
 - `tree_move.py` -- Move source paths and rewrite every reference to them, from a mapping table
 - `ui_push.py` -- Send an edited window file (.ui) to a running guest and restart its program

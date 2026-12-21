@@ -115,6 +115,22 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   exception, and at `Crash_Cur_VM`/`Fatal_Error_Handler` the crashed
   context and its callers -- how WIN386 halting at Exit Windows was
   traced to VSHARE.386 (7d85717ea).
+- **`setup_machine.sh`** -- another machine made a development box like
+  this one: `development-setup.md`'s steps plus what no clone carries.
+  `push <ssh-target> [--assets DIR] [--dry-run]`, run HERE, copies the
+  files `.git/info/exclude` hides (`local_info.txt`; never a directory --
+  worktrees and trail's index are state), the checkout's
+  `.claude/settings.local.json`, and the user-level Claude Code setup --
+  `~/.claude/settings.json`, helpers, skills, plugins and a local plugin
+  folder, and this checkout's MEMORY, renamed for the target's path, its
+  home paths rewritten -- then runs `setup` there. `setup [--verify]`,
+  run ON the machine: packages, a GitHub key, the clone (over HTTPS,
+  pushing by ssh), the per-repository identity, and the account's global
+  one when it has none (a dedicated account). Anything that needs a
+  password is listed as left to do, never prompted for, so `push` runs
+  unattended. The memory is a ONE-TIME copy; a second `push` overwrites
+  the target's. Machine roles stay where they are: the nightly timer and
+  the update server are not installed by it.
 - **`samba_server.py`** -- a throwaway Samba in Docker for the SMB tools
   below: shares `media` (a user, `reader`), `public` (guest) and `sealed`
   (encryption required) with deterministic files -- a 3 MiB binary, a

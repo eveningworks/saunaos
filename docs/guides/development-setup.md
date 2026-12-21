@@ -13,7 +13,9 @@ title.
 Everything that matters is in the repository — the build, the tools in
 `tools/`, and the docs — so a clone plus the packages above builds and
 tests. Three things are **not** in the clone, and one of them fails
-silently.
+silently. **`tools/dev/setup_machine.sh` does the steps below**, from
+this machine over ssh (`push`) or on the new one (`setup`); what needs a
+password it lists rather than asks.
 
 ```bash
 # 1. Packages (Arch/CachyOS; see the table above for other distributions)
@@ -116,10 +118,14 @@ authenticating and only need it to push.
   Copy the WHOLE folder: its scripts are local-only too. With only the
   install disks it can be rebuilt (the same section, "Rebuilding the
   reference").
-- **Nothing of a Claude session's memory travels** (`~/.claude/` is per
-  machine), so work left open is written in the docs: `docs/roadmap/roadmap.md`'s
-  **NEXT** and its `docs/roadmap/roadmap-details.md` entry say where a feature
-  stopped and which choice is still the maintainer's to make.
+- **Claude Code's user-level setup and its memory** (`~/.claude/` is per
+  machine): `tools/dev/setup_machine.sh push <target>` copies them with
+  `local_info.txt` (the folder above with `--assets DIR`) and runs these
+  steps there (`docs/tools/dev.md`).
+  The memory is a one-time copy, so work left open is still written in
+  the docs: `docs/roadmap/roadmap.md`'s **NEXT** and its
+  `docs/roadmap/roadmap-details.md` entry say where a feature stopped and
+  which choice is still the maintainer's to make.
 
 `scripts/compare/w16vm.py` finds the checkout as a sibling folder named
 `toy-os` or `saunaos`; another name is one line at its top.
