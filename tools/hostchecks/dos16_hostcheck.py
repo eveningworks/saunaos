@@ -437,6 +437,8 @@ CONTROLS = [
      "    if (parent) memcpy(c->desc, p->table_was, CPU16_MAX_DESC * sizeof *c->desc);",
      "    if (parent) memset(c->desc, 0, CPU16_MAX_DESC * sizeof *c->desc);", "nestdpmi"),
     ("71h leaves AX as it was", "dos16.c", "    d->cpu.r[R_AX].w &= 0xFF00;\n", "", "filetest"),
+    ("a real-mode buffer stops at its segment's end", "dosfs16.c",
+     "if (c->real && off + n > 0x10000u && sel", "if (0 && sel", "filetest"),
     ("5Bh replaces a file that exists", "dosfs16.c", "unsigned act = ext ? c->r[R_DX].w : 0x10,",
      "unsigned act = ext ? c->r[R_DX].w : 0x12,", "filetest"),
     ("6Ch says opened whatever it did", "dosfs16.c", "if (ext) c->r[R_CX].w = !exists ? 2 : how == 2 ? 3 : 1;",

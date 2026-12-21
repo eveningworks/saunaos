@@ -13,7 +13,8 @@
 ; find takes '/' between folders, and NUL with a drive and an extension (C:\NUL.TXT) opens the device,
 ; which IOCTL says is one and which takes a write. 02h and 09h write to standard output: with
 ; handle 1 made a file's (45h, 46h), their characters are that file's, not the screen's -- as an
-; installer quietens the UNPACK it runs with NUL there. Prints "FILES OK" and ends
+; installer quietens the UNPACK it runs with NUL there. A write and a read whose buffer crosses a
+; segment's end move every byte, the part past it in the next 64K. Prints "FILES OK" and ends
 ; with 0, or names the step that failed and ends with 1. Runs in a folder of
 ; its own (the host check gives it one as C:).
         bits 16
@@ -420,6 +421,63 @@
         mov dx, outname
         int 21h
 
+        ; A buffer across a segment's end: 100h bytes at (CS+1000h):FF80, the last 80h of them
+        ; in the next 64K. DOS writes and reads them all, straight on in memory (Align_Buffer).
+        ; ES:0 is the same memory by its own paragraph, to fill and compare it.
+        mov ax, cs
+        add ax, 1FF8h
+        mov es, ax
+        xor di, di
+        xor al, al
+        mov cx, 100h
+.fill:  stosb                           ; 0, 1, ... FFh
+        inc al
+        loop .fill
+        mov ah, 3Ch
+        xor cx, cx
+        mov dx, wrapname
+        int 21h
+        mov dx, s_wrap
+        jc bad
+        mov [h], ax
+        call wrapio_write
+        mov dx, s_wrap
+        jc bad
+        cmp ax, 100h
+        jne bad
+        mov ah, 3Eh
+        mov bx, [h]
+        int 21h
+        xor di, di                      ; cleared, so the read must bring every byte back
+        xor al, al
+        mov cx, 100h
+        rep stosb
+        mov ax, 3D00h
+        mov dx, wrapname
+        int 21h
+        mov dx, s_wrap
+        jc bad
+        mov [h], ax
+        call wrapio_read
+        mov dx, s_wrap
+        jc bad
+        cmp ax, 100h
+        jne bad
+        mov ah, 3Eh
+        mov bx, [h]
+        int 21h
+        xor di, di
+        xor al, al
+        mov cx, 100h
+.check: cmp [es:di], al
+        jne bad
+        inc di
+        inc al
+        loop .check
+        mov ah, 41h
+        mov dx, wrapname
+        int 21h
+
         mov dx, s_ok
         mov ah, 09h
         int 21h
@@ -429,6 +487,23 @@ bad:    mov ah, 09h
         int 21h
         mov ax, 4C01h
         int 21h
+
+; 40h or 3Fh on [h], 100h bytes at (CS+1000h):FF80; DS back as it was, CF and AX DOS's.
+wrapio_write:
+        mov ah, 40h
+        jmp wrapio
+wrapio_read:
+        mov ah, 3Fh
+wrapio: mov bx, [h]
+        push ds
+        mov cx, cs
+        add cx, 1000h
+        mov ds, cx
+        mov cx, 100h
+        mov dx, 0FF80h
+        int 21h
+        pop ds
+        ret
 
 name     db "TEST.TXT", 0
 padded   db "TEST.TXT   ", 0
@@ -458,6 +533,8 @@ slashed  db "SUB/NEW.TXT", 0
 nulname  db "C:\NUL.TXT", 0
 outname  db "STDOUT.TXT", 0
 xy       db "XY$"
+wrapname db "WRAP.BIN", 0
+s_wrap   db "FILES: a buffer across a segment's end moves whole", 13, 10, "$"
 s_stdout db "FILES: 02h and 09h write to standard output", 13, 10, "$"
 s_nul    db "FILES: C:\NUL.TXT opens the NUL device", 13, 10, "$"
 s_lfn    db "FILES: 71A0h answers no long names", 13, 10, "$"

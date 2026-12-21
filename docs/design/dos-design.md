@@ -242,6 +242,7 @@ at the end of its topic's file, with its line here.
 - The application sweep as built (2026-12-10) -- [dos-design/sweeps.md](dos-design/sweeps.md)
 - Retro Launcher's categories as built (2026-12-10) -- [dos-design/window.md](dos-design/window.md)
 - Game sweep 3 (2026-12-11) -- [dos-design/sweeps.md](dos-design/sweeps.md)
+- The early-80s sweep (2026-12-21) -- [dos-design/sweeps.md](dos-design/sweeps.md)
 - The 3D card, and a machine with no DPMI host (2026-12-11) -- [dos-design/window.md](dos-design/window.md)
 - Windows 3.11's own enhanced mode: the plan, and stage 1 as built (2026-12-12) -- [dos-design/win311.md](dos-design/win311.md)
 - Stage 2 as built: paging, device drivers and the real EMM386 (2026-12-12) -- [dos-design/win311.md](dos-design/win311.md)

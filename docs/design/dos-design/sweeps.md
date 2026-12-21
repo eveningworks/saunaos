@@ -264,3 +264,31 @@ Local-only fixtures from eXoDOS, as sweeps 1 and 2.
   game's folder, `cd=` its .cue) the movies and title run at 100% of
   real time, and so does its 3D demo: 70 s of it took 59.5 s to run (30
   pictures a second, ~350 MIPS, 98% translated).
+
+## The early-80s sweep (2026-12-21)
+
+Twelve titles of 1980-86, each driven headless to playing (`dos16_check
+run ... --cycles 300 --keys --ppm`), eXoDOS's DOS versions (a booter has
+no DOS under it and does not run -- roadmap): Alley Cat, Digger, Frogger,
+Jumpman, Karateka, Lode Runner, Pango, Paratrooper, Rogue, Sopwith,
+Tetris (AcademySoft's) and Zork I. CGA's four colours, 40-column text and
+the PC speaker throughout; local-only fixtures, as the sweeps before.
+Not yet run on the ASUS.
+
+- **Zork I: a buffer across a segment's end.** Infocom's 1987
+  interpreter loads its story in 7E00h-byte reads, one of them at
+  0C26:FC00. `w16_file_rw()` gave a real-mode buffer the rule made for
+  Windows 3.1's protected mode -- the bytes past the 64K dropped, the
+  whole count returned -- so 31 KB of the story were missing and the
+  first command that needed them ended in "Fatal error: Undefined
+  operation". DOS moves DS:DX to paragraph + offset 0-15 before a read
+  or a write (4.0's `Align_Buffer`, `HANDLE.ASM`), so the transfer runs
+  straight on. A short count is no answer: the interpreter calls that
+  "Preload read failed".
+- **The other eleven: nothing.** Four looked stuck at a prompt and were
+  not: the script's key came before the prompt was up (Paratrooper's
+  title takes ~10 s to draw at 300 cycles; Alley Cat's title eats a
+  key). Take a frame a second (`--every`) before blaming the keyboard,
+  and `{until}` a pixel of the prompt.
+- **Their speed is an 8088's**: `dos_speed=8088` (300) in the program's
+  preferences, or `--cycles 300`.

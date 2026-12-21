@@ -401,11 +401,18 @@ long w16_file_rw(struct cpu16 *c, unsigned h, uint32_t far, unsigned n, int writ
     if (fd < 0) return -1;
     if (writing && n == 0)                       // DOS: a write of nothing ends the file here
         return truncate(f->host, f->pos) != 0 ? -1 : 0;
-    // A BUFFER THAT STARTS IN ITS BLOCK BUT RUNS PAST ITS END STILL MOVES ALL n BYTES, as 3.1's DOS
-    // call did (WinBench's disk test): past the block a write sends zeros and a read's bytes are
-    // dropped. One that starts outside its block faults.
+    // A PROTECTED-MODE BUFFER THAT STARTS IN ITS BLOCK BUT RUNS PAST ITS END STILL MOVES ALL n BYTES,
+    // as 3.1's DOS call did (WinBench's disk test): past the block a write sends zeros and a read's
+    // bytes are dropped. One that starts outside its block faults.
     uint16_t sel = (uint16_t)(far >> 16), off = (uint16_t)far;
+    // A REAL-MODE ONE RUNS ON PAST ITS SEGMENT'S 64K: DOS moves DS:DX to paragraph + offset 0-15
+    // first (4.0's Align_Buffer), so 0C26:FC00 for 7E00h bytes fills straight on -- Zork I's
+    // interpreter loads its story so. Only one that crosses, and never past FFFFh: a buffer in the
+    // HMA (FFFF:0010) would wrap onto the interrupt table. What still does not fit is not moved, and
+    // the count says so (DOS's SETUP).
+    if (c->real && off + n > 0x10000u && sel + (off >> 4) <= 0xFFFF) { sel = (uint16_t)(sel + (off >> 4)); off &= 0xF; }
     uint32_t room = n ? cpu16_room(c, sel, off, !writing) : 0, in = n < room ? n : room;
+    if (c->real && in) n = in;
     uint8_t *p = n ? cpu16_ptr(c, sel, off, in ? in : n, !writing) : 0;
     if (n && !p) return -2;                      // the fault is set
     if (lseek(fd, f->pos, SEEK_SET) < 0) return -1;
