@@ -179,7 +179,7 @@ push() {
     if [ -n "$assets" ]; then
         echo "== assets: $assets"
         local adest=${assets/#$HOME\//$rhome/}
-        "${rs[@]}" --info=progress2 "${assets%/}/" "$target:$adest/"
+        "${rs[@]}" --sparse --info=progress2 "${assets%/}/" "$target:$adest/"
     fi
 
     if [ $claude = 1 ]; then
