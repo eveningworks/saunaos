@@ -566,6 +566,24 @@ with pacing off, a click answers in under 12 ms at the median and no first
 frame is past a refresh; as shipped no median above today's; a drag of a
 button shows no fewer pictures. Missing it goes back to the maintainer.
 
+### What was measured first (2026-12-21)
+
+On the ASUS at 1920x1080, scale 100 %, with `tools/bench/taskbar_latency.py`,
+20 of each, medians with the worst in brackets, toywm drawing the strip:
+
+| Gesture | Pacing off, first | settled | As shipped, first | settled |
+|---|---|---|---|---|
+| a click activates the window behind | 2.4 (2.7) ms | 7.2 (7.7) ms | 11.7 (19.9) ms | 15.6 (34.8) ms |
+| a click minimizes the one in front | 0.6 (0.6) ms | 247.9 (252.2) ms | 14.2 (21.5) ms | 245.0 (266.7) ms |
+| a click restores it | 0.6 (0.6) ms | 77.1 (94.2) ms | 11.4 (17.9) ms | 90.3 (115.2) ms |
+
+- **A minimize's and a restore's `settled` is the window's animation**
+  crossing its button, not the strip; `first` is the button.
+- **A drag of one button over the other and back in a quarter of a second
+  showed 58 pictures of the pair**, every one of ten (pacing off).
+- An activation's `first` is later than a minimize's because the window's
+  raise is composed with it.
+
 ## Stages
 
 1. **Start and search.** In this order, each building and passing on its own:

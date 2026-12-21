@@ -37,6 +37,16 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   row, as the timeout line under it moves every frame. The bar is
   in `docs/design/deskshell-design.md`. `--host` for a real machine with
   nobody at it, `--json FILE` for every sample. A measurement, so in no runner.
+- **`taskbar_latency.py`** -- how long the taskbar's window buttons take to
+  answer, as `start_latency.py` times Start (and on its functions): it opens
+  Calculator and Counter, then times a click activating the window behind,
+  minimizing the one in front and restoring it, watched over the far half of
+  the button the pointer is not on, and closes them. Hover is not timed: an
+  injected move lasts one pass of the loop. A minimize's `settled` is the
+  window's animation crossing its button, so `first` is the number. `--drag`
+  drags one button over the other and back in a quarter of a second and
+  counts the pictures of the pair. A bottom strip only. The bar is
+  `docs/design/deskshell-design.md`'s.
 - **`start_latency.py`** -- how long the Start menu takes to answer a key:
   from the compositor taking the key to the composed frame that shows the
   answer, timed in the guest (`gui watch`'s `in_us`), for opening, the next

@@ -597,7 +597,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 **Needs:** nothing. Collected 2026-12-15 against Windows 11 and KDE; not yet picked. Lock in Start, virtual desktops and Night light are already listed (Users and privilege; Desktop visual polish).
 
-**Status (2026-12-21; `tray:`, `start:`, `taskbar:`, `clipboard:`, `desklets:`, `focus:`, `deskshell:`):** last shipped: the pop-ups in the corner on passive surfaces of the desktop shell's, one per card, the cards and their clicks staying toywm's (stage 3b's second half, `deskshell-design.md`). Next: not picked -- the taskbar into the shell (stage 4), or the items below.
+**Status (2026-12-21; `tray:`, `start:`, `taskbar:`, `clipboard:`, `desklets:`, `focus:`, `deskshell:`):** last shipped: the taskbar's buttons timed on the ASUS as toywm draws them (`taskbar_latency.py`), the first of stage 4's six steps, planned in `deskshell-design.md`; before it the pop-ups in the corner. Next: stage 4's step 2, the window view and the requests.
 
 - [ ] The genie and squash minimize effects toward a taskbar on the top or a side -- they fall back to scale there
 - [ ] More desklets: a weather and a calendar desklet
