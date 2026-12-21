@@ -103,6 +103,7 @@ make run AUDIO=hda      # ...or an Intel HD Audio controller with an output code
 make run AUDIO=usb      # ...or a USB audio card, on an xHCI controller
 make run AUDIO=both     #    both, so the device picker has something to pick
 make run AUDIO=1 MIC=1  # ...and let the guest record: by default QEMU opens NO host microphone (in.voices=0)
+make run KCMDLINE="video=1600x900"   # the screen size, 640x480 to 3840x2160
 make run WINDOW=full    # full-screen, pixel-exact, no decorations
 make run WINDOW=fit     # a resizable window the guest is SCALED into
 make run NOGRAPHIC=1    # serial console only -- use this over SSH
@@ -134,7 +135,12 @@ mode, and alone blurs the font), `LIVE=1`, `UEFI=1` (OVMF on q35), `BOOT=cd|disk
   kernel.
 - **Boot flags bake into the media**: `make iso KCMDLINE="video=1920x1080
   nokaslr"`; every word is in `docs/reference/boot-flags.md`. **`video=` only does
-  something on a MODESETTING driver.**
+  something on a MODESETTING driver** (the default `VGA=std` is one).
+- **The screen size** is `video=WxH`: for one run `make run
+  KCMDLINE="video=1600x900"`; for every build `option cmdline =
+  video=1600x900` in `build.local.conf` (not `build.conf`, which every
+  test boots with); or System Settings > Display > Resolution once it is
+  up, which an installed disk keeps.
 - **A CFLAGS change is not dependency-tracked** -- `make clean` after one;
   source discovery is recursive, so a new directory needs no Makefile edit.
 - **`strace <binary>`** beats temporary `klog_write()` calls (`-e`

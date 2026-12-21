@@ -128,7 +128,8 @@ make run
 
 The desktop comes up on its own. *Exit to shell* in the Start menu drops
 to a prompt; `help` lists the commands and `doc <command>` reads a page.
-`make run KVM=1` is much faster where `/dev/kvm` exists. Inside another VM
+`make run KVM=1` is much faster where `/dev/kvm` exists, and
+`make run KCMDLINE="video=1600x900"` picks the screen size. Inside another VM
 (VirtualBox, VMware), `make run INPUT=virtio` keeps the pointer in step.
 
 **[docs/guides/building.md](docs/guides/building.md)** has the rest — every `make run`
