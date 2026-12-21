@@ -17,6 +17,20 @@ Run by nothing: each tool's `RUNNER` header carries a `manual` reason.
   different certificate as `--ca` must FAIL ("hasn't got a known
   issuer"), and did. Needs Docker and, the first time, deb.debian.org;
   in no runner (`ondemand_sweep.py`'s exclusions).
+- **`strip_pictures.py`** -- the taskbar's pictures in twelve looks
+  (bottom, top, left, right, a wide side strip, icons only, centred, light,
+  transparency, floating, a group of three, an overflow), each with the same
+  four `/tests/tbclient` windows -- a progress bar, a count badge, one asking
+  for attention, one focused -- and the shipped pins, taken from a SETTLED
+  frame with the pointer parked off the strip, on a guest that is up
+  (`--instance N --out DIR`). `--compare BEFORE AFTER` says per look how many
+  pixels differ and by how much, writes a diff picture of each, and fails a
+  look whose layout moved (Start, each button's place, label and count, each
+  pin's) or whose pixels differ past `--tol` (8 steps of 255) in more than
+  `--max-px` (200). Made for the taskbar's move into the desktop shell (two
+  builds' guests side by side; vm.py from each worktree); `--positive-control`
+  compares every BEFORE picture with itself moved a pixel, which must fail
+  each look.
 - **`dos_ref.py PROG.asm|PROG.COM ...`** -- any DOS programs on the
   maintainer's MS-DOS 6.22 reference VM (local only; a skip line
   without it), booted with HIMEM alone as its CONFIG.SYS has it: each
