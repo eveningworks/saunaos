@@ -682,8 +682,8 @@ struct uapp_window_desc {
     // WIN_DIALOG_SHELL_CARD), A POP-UP'S (3, WIN_DIALOG_SHELL_TOAST) OR THE
     // TASKBAR'S (4, WIN_DIALOG_SHELL_BAR), granted to the desktop shell alone:
     // hidden as it opens, shown by the compositor with the frame after its
-    // READY (a pop-up's: after uapp_shell_toast(); the taskbar's: while the
-    // compositor hands it the strip, WIN_EV_SHELL_BAR).
+    // READY (a pop-up's: after uapp_shell_toast(); the taskbar's: from its
+    // first frame of the band's size, WIN_EV_SHELL_BAR).
     // Last, so a program built before it keeps its layout.
     int shell;
 };
@@ -781,6 +781,9 @@ void uapp_shell_win(int what, uint32_t seq);
 // ...and where its button is: `first` on the first of a set, which drops
 // the set before.
 void uapp_shell_win_rect(uint32_t seq, int first, int x, int y, int w, int h);
+// ANY OF ITS ASKS, whole: `what` WIN_SHELL_WIN_*, `b` and `c` as that names
+// them, the rect in the strip's band.
+void uapp_shell_win_ask(int what, uint32_t b, int c, int x, int y, int w, int h);
 
 // ANSWER A DIAGNOSTIC as `name` (base/udiag.h's udiag_serve(), asked each
 // time this program's loop wakes), for state only this program has -- what

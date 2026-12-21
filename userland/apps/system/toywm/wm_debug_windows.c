@@ -8,6 +8,7 @@
 #include "wm_overlay.h"
 #include "crash_notice.h"
 #include "wm_shell.h"
+#include "wm_shellbar.h"
 #include "wm_snap.h"
 #include "context_menu.h"
 #include "confirm_dialog.h"
@@ -386,15 +387,18 @@ int run_probe(struct dbg_out *o, char *p) {
 // wl_display.sync, extended to the client's present. One sync at a time:
 // a new serial forgets the old one.
 static uint32_t g_sync_serial, g_sync_done;
-static int g_sync_pid[3], g_sync_answered[3], g_sync_n;
+static int g_sync_pid[4], g_sync_answered[4], g_sync_n;
 
 // The focused window and the one under the pointer -- where the last input
 // went -- and, given a TITLE, that window too: a test about a window that
-// is neither (just opened, behind another) was never waited for.
+// is neither (just opened, behind another) was never waited for. And THE
+// STRIP'S SURFACE under the pointer, which the walk of the stack passes (it is
+// never in it, wm_shellbar.h) -- only there: asked always, a shell a test has
+// stopped held every sync to its timeout, and a card owed past its deadline.
 static void cmd_sync(struct dbg_out *o, const char *title) {
     if (++g_sync_serial == 0) g_sync_serial = 1;
     g_sync_n = 0;
-    const struct window *ask[3] = { 0, 0, 0 };
+    const struct window *ask[4] = { 0, 0, 0, 0 };
     int f = wm_focus_index();
     if (f >= 0) ask[0] = windows[f];
     int cx, cy;
@@ -409,7 +413,9 @@ static void cmd_sync(struct dbg_out *o, const char *title) {
     }
     for (int i = window_count - 1; title && title[0] && i >= 0; i--)
         if (k_strcmp(windows[i]->title, title) == 0) { ask[2] = windows[i]; break; }
-    for (int k = 0; k < 3; k++) {
+    int bar = wm_shellbar_at(cx, cy) ? wm_shellbar_target() : -1;
+    if (bar >= 0) ask[3] = windows[bar];
+    for (int k = 0; k < 4; k++) {
         int dup = 0;
         for (int j = 0; ask[k] && j < g_sync_n; j++) dup |= g_sync_pid[j] == ask[k]->client_pid;
         if (!ask[k] || dup) continue;

@@ -597,7 +597,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 **Needs:** nothing. Collected 2026-12-15 against Windows 11 and KDE; not yet picked. Lock in Start, virtual desktops and Night light are already listed (Users and privilege; Desktop visual polish).
 
-**Status (2026-12-21; `tray:`, `start:`, `taskbar:`, `clipboard:`, `desklets:`, `focus:`, `deskshell:`):** last shipped: the strip's surface, on the band over toywm's ground, taking the pointer and never the focus, behind `gui shell bar on` (stage 4, step 3, `deskshell-design.md`). Next: step 4, the buttons, pins and Start moved over.
+**Status (2026-12-21; `tray:`, `start:`, `taskbar:`, `clipboard:`, `desklets:`, `focus:`, `deskshell:`):** last shipped: the taskbar's buttons, pins and Start button drawn and laid out by the desktop shell, toywm's deleted and the switch gone (stage 4, step 4, `deskshell-design.md`). Next: step 5, the tray's icons, the clock and the show-desktop strip moved over.
 
 - [ ] The genie and squash minimize effects toward a taskbar on the top or a side -- they fall back to scale there
 - [ ] More desklets: a weather and a calendar desklet

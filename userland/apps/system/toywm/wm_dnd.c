@@ -182,7 +182,7 @@ void wm_dnd_end(int pid) {
 // the first version folded both into -1 and moved a file dropped
 // inside its own pane onto the desktop.
 // A FOURTH, the TASKBAR, which takes nothing (Windows 11's rule): its
-// buttons raise their windows for a drop to land in (taskbar_update_press()).
+// buttons raise their windows for a drop to land in (wm_shellbar_dnd()).
 // It was NOWHERE once, and a file let go over a button moved to the Desktop.
 #define NOWHERE (-1)
 #define SOURCE  (-2)

@@ -48,6 +48,13 @@ struct win_view_row {
     int32_t  permille;
     int32_t  badge;        // its count, 0 for none
     uint32_t rank;         // its place on the strip (`task_rank`): rows come in this order
+    // Its place in the stack among the rows, 0 the bottom: a group's button acts
+    // on its member in front.
+    uint32_t z;
+    // WHICH APP IT IS, as the strip groups (toywm's taskbar_same_app()): two
+    // rows of one value are windows of one program -- by the identity the kernel
+    // gave its process, else by its pid. Never 0.
+    uint32_t group;
     uint64_t attention_ns; // monotonic ns the ask began; 0 without ATTENTION
     char title[WIN_TEXT_MAX];
     char app_id[WIN_APP_ID_LEN];
@@ -59,7 +66,7 @@ struct win_view {
     uint32_t magic;
     uint32_t seq;          // the seqlock
     uint32_t serial;       // bumped on every change
-    uint32_t count;        // rows in `r`, in OPEN order
+    uint32_t count;        // rows in `r`, in the strip's order (`rank`)
     uint32_t cap;          // rows the object holds; fixed when it is made
     uint32_t gen;          // the generation its name carries
     uint64_t bytes;        // the object's size, whole pages; fixed too

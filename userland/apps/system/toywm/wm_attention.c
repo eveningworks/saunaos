@@ -231,54 +231,7 @@ int wm_focus_admit(int idx) {
 }
 
 // ---- the flashing ---------------------------------------------------
-
-// Three flashes, then lit for good -- Windows' ForegroundFlashCount; the
-// look setting may make it lit at once, flashing for good, or never.
-#define FLASH_HALF_MS 500
-#define FLASH_COUNT   3
-#define FLASH_MS      (FLASH_HALF_MS * 2 * FLASH_COUNT)
-
-// How long a mark flashes: 0 none, UINT64_MAX for good.
-static uint64_t flash_ms(void) {
-    return g_look == WM_ATTN_FLASH ? FLASH_MS : g_look == WM_ATTN_KEEP ? UINT64_MAX : 0;
-}
-
-int wm_attention_lit(uint64_t since_ns, uint64_t now) {
-    if (g_look == WM_ATTN_OFF) return 0;
-    uint64_t ms = now > since_ns ? (now - since_ns) / 1000000ull : 0;
-    if (ms >= flash_ms()) return 1;
-    return (ms / FLASH_HALF_MS) % 2 == 0;
-}
-
-static uint64_t g_step_ns;   // the last step that redrew for a flash
-
-int wm_attention_wait_ms(void) {
-    uint64_t now = now_ns();
-    int best = -1;
-    for (int i = 0; i < window_count; i++) {
-        if (!windows[i]->attention) continue;
-        uint64_t ms = (now - windows[i]->attention_ns) / 1000000ull;
-        if (ms >= flash_ms()) continue;
-        int left = (int)(FLASH_HALF_MS - ms % FLASH_HALF_MS);
-        if (best < 0 || left < best) best = left;
-    }
-    return best;
-}
-
-void wm_attention_step(void) {
-    uint64_t now = now_ns();
-    for (int i = 0; i < window_count; i++) {
-        if (!windows[i]->attention) continue;
-        uint64_t t0 = windows[i]->attention_ns;
-        // A half-period boundary crossed since the last redraw, while flashing.
-        uint64_t a = g_step_ns > t0 ? (g_step_ns - t0) / 1000000ull : 0;
-        uint64_t b = (now - t0) / 1000000ull;
-        if (a >= flash_ms()) continue;
-        if (a / FLASH_HALF_MS != b / FLASH_HALF_MS) {
-            taskbar_damage();
-            WM_REDRAW();
-            break;
-        }
-    }
-    g_step_ns = now;
-}
+//
+// The strip is the desktop shell's, which flashes a button by the same
+// settings (deskshell's taskbar*.c): toywm keeps the marks, and the look
+// for the focus rule above and an auto-hidden strip's reveal.

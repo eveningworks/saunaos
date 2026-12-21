@@ -4,6 +4,7 @@
 #include "wm_anim.h"
 #include "wm_shadow.h"
 #include "wm_taskbar.h"
+#include "wm_shellbar.h"
 #include "wm_log.h"   // the anim-end gap says so when it fires
 #include "wm_conf.h"
 #include "base/uconf.h"
@@ -305,8 +306,8 @@ static void scaled_rect(const struct window *w, int pct, int *x, int *y, int *rw
 }
 
 static void button_rect(int idx, int *x, int *y, int *w, int *h) {
-    if (taskbar_button_rect_for(idx, x, y, w, h)) return;
-    // No button (the taskbar is hidden or full): the strip's middle.
+    if (wm_shellbar_button_rect(idx, x, y, w, h)) return;
+    // No button (no shell, or none laid out for it yet): the strip's middle.
     struct urect b;
     taskbar_band(&b);
     *w = 64; *h = taskbar_thick > 0 ? taskbar_thick : 32;

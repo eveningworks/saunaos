@@ -12,6 +12,34 @@ static struct win_view_list g_list;
 
 const struct win_view_list *winlist(void) { return &g_list; }
 
+// The ranks given out from past the highest, in the order asked; every row not
+// named after them, in its order -- toywm's taskbar_order_button()'s rule.
+void winlist_order(const uint32_t *starters, const uint8_t *grouped, int n) {
+    uint32_t next = 1;
+    for (int i = 0; i < g_list.count; i++)
+        if (g_list.r[i].rank >= next) next = g_list.r[i].rank + 1;
+    uint32_t first = next;
+    for (int k = 0; k < n; k++) {
+        int s = -1;
+        for (int i = 0; i < g_list.count && s < 0; i++)
+            if (g_list.r[i].open_seq == starters[k]) s = i;
+        if (s < 0) continue;
+        uint32_t group = g_list.r[s].group;
+        for (int i = 0; i < g_list.count; i++)   // in their order: the rows are in rank order
+            if (i == s || (grouped[k] && g_list.r[i].group == group && g_list.r[i].rank < first))
+                g_list.r[i].rank = next++;
+    }
+    for (int i = 0; i < g_list.count; i++)
+        if (g_list.r[i].rank < first) g_list.r[i].rank = next++;
+    // Insertion sort by rank: a strip's worth of rows.
+    for (int i = 1; i < g_list.count; i++) {
+        struct win_view_row r = g_list.r[i];
+        int j = i;
+        for (; j > 0 && g_list.r[j - 1].rank > r.rank; j--) g_list.r[j] = g_list.r[j - 1];
+        g_list.r[j] = r;
+    }
+}
+
 // The shell is the compositor's child (toywm's wm_shell.c starts it).
 int winlist_event(const struct win_event *ev) {
     if (ev->type != WIN_EV_SHELL_NEWS || ev->a != WIN_SHELL_NEWS_WINDOWS) return 0;

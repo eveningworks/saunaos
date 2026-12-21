@@ -6,7 +6,7 @@ button raising its window (userland/apps/system/toywm/wm_taskbar.h).
 WHAT THIS ASSERTS THAT "THE ORDER CHANGED" WOULD NOT
 ---------------------------------------------------
 * MID-DRAG, the layout the WM reports (`gui taskbar --json`, from the
-  same taskbar_layout() that draws and hit-tests) has the dragged button
+  same tb_layout() that draws and hit-tests) has the dragged button
   under the pointer and the one it passed already in its old slot --
   and the dragged button is DRAWN lifted there, a pixel off the strip's
   colour where only the strip would otherwise be.

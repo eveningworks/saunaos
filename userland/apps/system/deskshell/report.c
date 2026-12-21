@@ -97,11 +97,13 @@ static void menu(void) {
 }
 
 // `diag start menu`, `diag start cards NAME` (cards.c), `diag start
-// windows` and `diag start win ...` (winlist.c), and `diag start bar` (bar.c).
+// windows` and `diag start win ...` (winlist.c), and `diag start bar` and
+// `diag start taskbar` (bar.c).
 int report_answer(const struct diag_msg *ask, char *out, int cap) {
     if (!strncmp(ask->text, "cards ", 6)) return cards_report(ask->text + 6, out, cap);
     if (!strcmp(ask->text, "windows")) return winlist_report(out, cap);
     if (!strcmp(ask->text, "bar")) return bar_report(out, cap);
+    if (!strcmp(ask->text, "taskbar")) return bar_taskbar_report(out, cap);
     if (!strncmp(ask->text, "win ", 4)) return winlist_lever(ask->text + 4, out, cap);
     if (strcmp(ask->text, "menu")) return -1;
     g_out = out;

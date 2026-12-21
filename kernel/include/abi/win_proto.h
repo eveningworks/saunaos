@@ -1818,6 +1818,7 @@ struct win_shell_row {
 #define WIN_SHELL_NEWS_WINDOWS 6 // the window list changed, or is new to this shell:
                                  // read it again (base/uwinview.h); b: its serial,
                                  // mods: the object's generation, which names it
+#define WIN_SHELL_NEWS_TBPINS 7 // the taskbar's pins changed (ustartstore.h): read them again
 // The footer's and the cards' other asks, beside WIN_REQ_SHELL_ACT's four:
 #define WIN_SHELL_SCREENSHOT 5   // Screenshot
 #define WIN_SHELL_OSK        6   // the on-screen keyboard, up or down
@@ -1901,22 +1902,63 @@ struct win_shell_toast {
 #define WIN_SHELL_WIN_CLOSE     4   // asked, as its close box asks
 #define WIN_SHELL_WIN_CLOSE_APP 5   // Close all windows of its app
 // Where its button is (`rect`, in the strip's band, its corner 0,0): what a
-// minimize flies to. c: 1 on the first of a set, which drops the one before;
-// a window the set leaves out has none.
+// minimize flies to, and what a drag-and-drop resting there raises. Sent in
+// the strip's order whenever the layout moves one. c: WIN_RECT_*; a window
+// the set leaves out has none.
 #define WIN_SHELL_WIN_RECTS     6
+#define WIN_RECT_FIRST  0x1   // the first of a set, which drops the one before
+#define WIN_RECT_HIDDEN 0x2   // behind the overflow button: the rect is that button's
+#define WIN_RECT_START  0x4   // b 0: the Start button's box, where Start opens from
+// THE REST OF THE STRIP'S ASKS (the shell draws the strip, the compositor
+// does what its buttons do). Every rect is in the band, as RECTS' are.
+// A new window of an app: b its hash (a pin, as Start's OPEN), or with c 1
+// window b's app (a middle click, as Shift+click).
+#define WIN_SHELL_WIN_LAUNCH    7
+// THE ORDER A DRAG MADE, one message a button in the strip's new order, c:
+// WIN_ORDER_*. ORDER: b the window a button starts with (its lowest rank);
+// PIN_ORDER: b a pin's app hash. The compositor ranks them on LAST.
+#define WIN_SHELL_WIN_ORDER     8
+#define WIN_SHELL_WIN_PIN_ORDER 9
+#define WIN_ORDER_FIRST 0x1
+#define WIN_ORDER_LAST  0x2
+#define WIN_ORDER_GROUP 0x4   // the button stands for every window of b's app
+// A MENU of the compositor's, c: WIN_BAR_MENU_*; b the window, the pin's app
+// hash or 0; `rect` the button's, or the pointer (w, h 0) for one opened there.
+#define WIN_SHELL_WIN_MENU      10
+#define WIN_BAR_MENU_LIST     1   // a group's left click: its windows (Shift: a new one)
+#define WIN_BAR_MENU_WINDOW   2   // a window's right click: its jump list
+#define WIN_BAR_MENU_GROUP    3   // a group's right click: its app's jump list
+#define WIN_BAR_MENU_PIN      4   // a pin's (b its hash) right click
+#define WIN_BAR_MENU_OVERFLOW 5   // the windows behind the overflow button (RECTS' HIDDEN)
+#define WIN_BAR_MENU_START    6   // the Start button's right click: the tools
+#define WIN_BAR_MENU_STRIP    7   // the empty strip's right click: the taskbar's options
+// A TOOLTIP after the compositor's delay, over `rect`: c: WIN_BAR_TIP_* | a
+// count << 8. TITLE and GROUP are not shown while the peek shows b's windows.
+#define WIN_SHELL_WIN_TIP       11
+#define WIN_SHELL_WIN_UNTIP     12
+#define WIN_BAR_TIP_TITLE    1   // window b's title
+#define WIN_BAR_TIP_GROUP    2   // window b's app's name, and the count of its windows
+#define WIN_BAR_TIP_PIN      3   // the app of hash b's name
+#define WIN_BAR_TIP_OVERFLOW 4   // the count of windows behind the overflow button
+// THE PEEK, the thumbnails of a button's windows from `rect`: b the button's
+// window (0: none now), c: WIN_PEEK_*. The compositor draws it, after its delay.
+#define WIN_SHELL_WIN_PEEK      13
+#define WIN_PEEK_GROUP 0x1   // every window of b's app
+#define WIN_PEEK_CLOSE 0x2   // shut at once (a press), not after the grace
+// A press on the Start button: Start opens, or closes when it is up.
+#define WIN_SHELL_WIN_START     14
 struct win_shell_rect {
     int32_t x, y, w, h;
 };
 // THE STRIP'S SURFACE, an unowned dialog created with WIN_DIALOG_SHELL_BAR at
 // the shell's start: the compositor places it on the strip's band and sizes
 // nothing -- the shell resizes it to what it is told here -- and paints the
-// strip's ground under it, so a pixel marked WIN_GLASS_PX is the ground's and
-// every other one is drawn over it. It TAKES THE POINTER, NEVER THE FOCUS:
-// motion, presses, the wheel and the leave over it come as to any window, but
-// a press raises nothing and the window in front keeps its title bar lit
-// (layer-shell's keyboard-interactivity none). Shown only while the
-// compositor hands the strip to the shell (`gui shell bar on`, a test lever
-// in this step).
+// strip's ground under it. Its pixels are ARGB over that ground,
+// alpha 0 the ground's (the shell draws twice, on black and on white,
+// ugfx_unmix()). It TAKES THE POINTER, NEVER THE FOCUS: motion, presses, the
+// wheel and the leave over it -- up to where the tray starts -- come as to any
+// window, but a press raises nothing and the window in front keeps its title
+// bar lit (layer-shell's keyboard-interactivity none).
 //
 // The compositor to the shell, window 0, sent when any of it changes:
 // a: the band's size, w | h << 16; b: its top-left on the screen, x | y << 16
@@ -1932,6 +1974,21 @@ struct win_shell_rect {
 #define WIN_BAR_INSETS(l, t, r, b) \
     ((((uint32_t)(l) & 0x7Fu) << 4) | (((uint32_t)(t) & 0x7Fu) << 11) | \
      (((uint32_t)(r) & 0x7Fu) << 18) | (((uint32_t)(b) & 0x7Fu) << 25))
+// THE COMPOSITOR'S HALF OF WHAT THE STRIP SHOWS, window 0, sent when any of it
+// changes: a: the bar's thickness | the side strip's width << 16 (scaled, a
+// drag's while its edge is dragged); b: where the tray starts along the strip,
+// in the band -- the tray, the clock and the show-desktop strip are the
+// compositor's, drawn over the ground past it, and the shell draws nothing
+// there; mods: WIN_STRIP_*.
+#define WIN_EV_SHELL_STRIP    62
+#define WIN_STRIP_FLOAT    0x1   // `desktop.taskbar.float` is on (the band holds its gap)
+#define WIN_STRIP_GLASS    0x2   // the ground is glass: letters are drawn over nothing
+#define WIN_STRIP_NUMBERS  0x4   // Super is held: Super+1..9's numbers on the buttons
+#define WIN_STRIP_OVERFLOW 0x8   // the overflow button's list is up: lit
+#define WIN_STRIP_WIDE     0x10  // a side strip wide enough for labelled rows (and the tray's packed row)
+// Super+N, window 0: b, N - 1. The shell does what a click on its Nth button
+// does (pins counted).
+#define WIN_EV_SHELL_NTH      63
 
 // --- the launch token (base/uactivation.h) -------------------------------
 //

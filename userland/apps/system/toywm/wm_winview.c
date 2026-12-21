@@ -4,6 +4,7 @@
 
 #include "wm_internal.h"
 #include "wm_shell.h"
+#include "wm_shellbar.h"
 #include "wm_taskbar.h"
 #include "wm_log.h"
 #include "base/uwinview.h"
@@ -24,11 +25,6 @@ static struct win_view_row *g_rows;   // the frame's rows, built before they are
 static int g_rows_cap;
 static int *g_order;                  // windows[] indices, in open order
 static int g_order_cap;
-
-// What the shell sent of the buttons: unused but by `gui shell` until the
-// strip is the shell's (the minimize animation's target).
-static struct { uint32_t seq; struct win_shell_rect r; } *g_rects;
-static int g_nrects, g_rects_cap;
 
 void wm_winview_dirty(void) { g_dirty = 1; }
 
@@ -59,6 +55,11 @@ static int build(void) {
         k_memset(r, 0, sizeof *r);   // the padding too: rows are compared whole
         r->open_seq = w->open_seq;
         r->rank = w->task_rank;
+        // Among the rows, not windows[]: a menu or a tooltip opening moves no row.
+        for (int j = 0; j < i; j++) r->z += (uint32_t)taskbar_lists_window(j);
+        // taskbar_same_app()'s rule as a value: the identity, else the pid.
+        r->group = w->app_identity >= 0 ? (uint32_t)w->app_identity + 1u
+                 : w->client_pid ? 0x80000000u | (uint32_t)w->client_pid : 0xC0000000u | w->open_seq;
         r->flags = (i == f ? WIN_VIEW_FOCUSED : 0) | (w->state == WIN_MINIMIZED ? WIN_VIEW_MINIMIZED : 0) |
                    (w->above ? WIN_VIEW_ABOVE : 0) | (w->attention ? WIN_VIEW_ATTENTION : 0);
         r->progress = w->tb_progress;
@@ -124,15 +125,15 @@ void wm_winview_frame(void) {
         win_view_release(g_view);
         g_view = 0;
         g_for = host;
-        g_nrects = 0;
         g_owed = 0;
         g_dirty = 1;
     }
     if (!host) return;
-    if (g_dirty) {
-        g_dirty = 0;
-        publish();
-    }
+    // REBUILT EVERY FRAME, written only when a row differs: the strip is the
+    // shell's, and a change no caller marked (a raise, the focus moving) would
+    // otherwise leave it showing the old one. A few rows, compared whole.
+    g_dirty = 0;
+    publish();
     if (!g_owed || !g_view) return;
     struct win_event ev;
     k_memset(&ev, 0, sizeof ev);
@@ -143,40 +144,25 @@ void wm_winview_frame(void) {
     if (wm_client_push_event(host, &ev)) g_owed = 0;   // no ring yet, or a full inbox: next frame
 }
 
-static void keep_rect(uint32_t seq, int first, const struct win_shell_rect *r) {
-    if (first) g_nrects = 0;
-    for (int k = 0; k < g_nrects; k++)
-        if (g_rects[k].seq == seq) { g_rects[k].r = *r; return; }
-    if (!UGROW(g_rects, g_rects_cap, g_nrects + 1)) {
-        wm_logf("winview: out of memory for a button's rect\n");
-        return;
-    }
-    g_rects[g_nrects].seq = seq;
-    g_rects[g_nrects++].r = *r;
-}
-
-void wm_winview_request(int what, uint32_t seq, int first, const struct win_shell_rect *r) {
-    if (what == WIN_SHELL_WIN_RECTS) { keep_rect(seq, first, r); return; }
+void wm_winview_request(int what, uint32_t seq, int c, const struct win_shell_rect *r) {
     // ONLY A WINDOW THE STRIP LISTS: the shell cannot reach a menu, a desklet
     // or another of its own surfaces by guessing a number.
     int i = wm_window_by_seq(seq);
-    if (!taskbar_lists_window(i)) return;
     switch (what) {
-    case WIN_SHELL_WIN_CLICK:     taskbar_activate(i); break;
-    case WIN_SHELL_WIN_ACTIVATE:  wm_bring_forward(i); break;
-    case WIN_SHELL_WIN_MINIMIZE:  wm_window_minimize(i); break;
-    case WIN_SHELL_WIN_CLOSE:     wm_request_close(i); break;
-    case WIN_SHELL_WIN_CLOSE_APP: taskbar_close_app(i); break;
-    default: break;
+    case WIN_SHELL_WIN_ACTIVATE:  if (taskbar_lists_window(i)) wm_bring_forward(i); break;
+    case WIN_SHELL_WIN_MINIMIZE:  if (taskbar_lists_window(i)) wm_window_minimize(i); break;
+    case WIN_SHELL_WIN_CLOSE:     if (taskbar_lists_window(i)) wm_request_close(i); break;
+    case WIN_SHELL_WIN_CLOSE_APP: if (taskbar_lists_window(i)) taskbar_close_app(i); break;
+    default: wm_shellbar_request(what, seq, c, r); break;   // the strip's own asks
     }
 }
 
 int wm_winview_describe(char *out, int cap) {
     int n = snprintf(out, (size_t)cap, "\"win\":{\"gen\":%u,\"serial\":%u,\"rows\":%u,\"rects\":[",
                      g_view ? g_view->gen : 0, g_view ? g_view->serial : 0, g_view ? g_view->count : 0);
-    for (int k = 0; k < g_nrects && n < cap; k++)
-        n += snprintf(out + n, (size_t)(cap - n), "%s[%u,%d,%d,%d,%d]", k ? "," : "", g_rects[k].seq,
-                      g_rects[k].r.x, g_rects[k].r.y, g_rects[k].r.w, g_rects[k].r.h);
+    if (n < cap) n += wm_shellbar_rects_describe(out + n, cap - n);
     if (n < cap) n += snprintf(out + n, (size_t)(cap - n), "]}");
     return n < cap ? n : cap - 1;
 }
+
+uint32_t wm_winview_serial(void) { return g_view ? g_view->serial : 0; }

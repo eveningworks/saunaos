@@ -73,6 +73,7 @@
 #include "desktop.h"
 #include "wm_tray.h"
 #include "wm_taskbar.h"
+#include "wm_shellbar.h"
 #include "wm_showdesk.h"
 #include "wm_shortcut.h"
 
@@ -1502,16 +1503,10 @@ void wm_run(void) {
                 if (fw >= 0 && (uint32_t)fw < wait_ms) wait_ms = (uint32_t)fw;
             }
             {
-                int gw = taskbar_glide_wait_ms();
-                if (gw >= 0 && (uint32_t)gw < wait_ms) wait_ms = (uint32_t)gw;
                 int nw = taskbar_numbers_wait_ms();
                 if (nw >= 0 && (uint32_t)nw < wait_ms) wait_ms = (uint32_t)nw;
-                int bw = taskbar_busy_wait_ms();   // a window busy with no fraction
-                if (bw >= 0 && (uint32_t)bw < wait_ms) wait_ms = (uint32_t)bw;
                 int hw = taskbar_autohide_wait_ms();   // an auto-hiding strip's delay or slide
                 if (hw >= 0 && (uint32_t)hw < wait_ms) wait_ms = (uint32_t)hw;
-                int aw = wm_attention_wait_ms();   // a button flashing for attention
-                if (aw >= 0 && (uint32_t)aw < wait_ms) wait_ms = (uint32_t)aw;
             }
             // A moving tray icon (the network asking), and the open
             // network card's busy bar.
@@ -1577,10 +1572,7 @@ void wm_run(void) {
 
         wmwd_phase("anim");
         wm_anim_step();   // advance the ghosts; damages, sets redraw_pending
-        taskbar_glide_step();   // the same, for the taskbar's buttons
-        taskbar_busy_step();    // and a busy button's sweep
         taskbar_autohide_step(); // and an auto-hiding strip's slide
-        wm_attention_step();     // and a button flashing for attention
 
         // Picks up a cursor theme or size changed from Control Panel or
         // by editing /etc/saunaos.conf. One generation compare per frame
@@ -1866,11 +1858,10 @@ void wm_run(void) {
         // it also needs to react to the button being released even if
         // the mouse hasn't moved since.
         if (mouse_moved) wm_update_title_hover(mx, my);
-        // The strip's own hover, and its tooltip for a title the button
-        // does not show (wm_taskbar.h). EVERY FRAME, not on motion: a
-        // click raises a window and reorders windows[], so the answer
-        // changes under a still pointer. Damages only when it changes.
-        taskbar_update_hover(mx, my, buttons);
+        // The tooltip and the peek the shell's strip asked for, shown while
+        // the pointer is on it (wm_shellbar.h). EVERY FRAME, not on motion:
+        // their delays run under a still pointer.
+        wm_shellbar_hover(mx, my, buttons);
         // Resting on a Maximize button opens Snap layouts (wm_snaplayout.h).
         wm_snaplayout_poll(mx, my, buttons);
         wm_update_title_btn_press(mx, my, buttons);
@@ -1894,9 +1885,8 @@ void wm_run(void) {
         // the overlays' is: the pill has to go out when the button is
         // released or dragged off, and neither is a button-down edge.
         tray_update_press(mx, my, buttons);
-        // The strip's own press: a click on release, or a drag to reorder;
-        // and a cross-window drag resting on a button (wm_taskbar.h).
-        taskbar_update_press(mx, my, buttons);
+        // A cross-window drag resting on a button raises its window (wm_shellbar.h).
+        wm_shellbar_dnd(mx, my, buttons);
         taskbar_resize_update(mx, my, buttons);   // a side strip's edge being dragged
 
         // Content hover, on the same only-when-the-mouse-moved cheap
@@ -2311,11 +2301,12 @@ void wm_run(void) {
             }
         }
         if (!rendered && (redraw_pending || overlay_close_frame())) g_frames_paced++;
-        // A job still on the worker (a refresh, a decode) is owed as well.
-        // A taskbar button still gliding into its slot is a frame still
-        // to come, as an app's animation is (uapp's idle()).
+        // A job still on the worker (a refresh, a decode) is owed as well,
+        // and the strip's slide. A BUTTON'S GLIDE IS THE SHELL'S: `gui sync`
+        // waits for it only with the pointer on the strip (cmd_sync), so a
+        // test that needs it over polls the taskbar report's `gliding`.
         wm_debug_sync_frame(redraw_pending || overlay_close_frame() || uworker_pending() || wm_spawn_pending() ||
-                            taskbar_glide_wait_ms() >= 0 || taskbar_sliding());
+                            taskbar_sliding());
         wm_debug_waits_frame();
 
         // THE DESKTOP IS USABLE AT ITS FIRST COMPOSITED FRAME, and that

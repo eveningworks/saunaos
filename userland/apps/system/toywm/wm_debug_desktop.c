@@ -6,6 +6,9 @@
 #include "wm_debug_internal.h"
 #include "desktop.h"   // desktop_icon_geometry -- `gui icons`
 #include "wm_taskbar.h"
+#include "wm_shell.h"
+#include "wm_winview.h"
+#include "wm_shellbar.h"
 #include "media/icon_cache.h"
 #include "wm_apps_worker.h"   // wm_icons_warmed()
 #include "wm_tray.h"
@@ -419,249 +422,75 @@ void cmd_snaplayout(struct dbg_out *o, int json) {
     dbg_out_printf(o, "snaplayout: open at %d,%d %dx%d, %d zones, hot %d\r\n", x, y, w, h, n, hot);
 }
 
-// Taskbar: the Start button and one button per open window, with the
-// rects wm_render.c actually draws and wm_input.c actually hit-tests.
-// The strip's live layout, from the SAME taskbar_layout() that draws it
-// and hit-tests it (wm_taskbar.h).
-//
-// This used to be a fourth, independent walk of the windows -- and it
-// was already wrong: it placed button 0 at `sw + 4` where the real one
-// sat at `4 + sw + 8`, so every centre this reported, and every test
-// click aimed at one, was 8 pixels left of the button. A report a test
-// trusts has to come from the code under test, not from a copy of it.
-//
-// `count` is how many windows a button stands for (>1 = a collapsed
-// group) and `hidden` is how many windows did not fit on the strip at
-// all -- which is the number a test asserts is zero.
-// WIN_PROGRESS_*'s names, as `gui taskbar` reports them.
-static const char *progress_name(int st) {
-    static const char *const names[] = { "none", "normal", "paused", "error", "busy" };
-    return st >= 0 && st < (int)(sizeof names / sizeof names[0]) ? names[st] : "?";
-}
-
+// THE TASKBAR, toywm's half: the band, the panel, the settings, the tray's
+// end and the show-desktop strip. The buttons, the pins, Start, the overflow
+// button, the hover, a drag and the numbers are the desktop shell's (`diag
+// start taskbar`, in screen coordinates), and DebugConsole.taskbar() puts the
+// two together under the keys this one report used to carry. `serial` is the
+// window view's, which the shell's half names when it has read it; `nth` each
+// listed window's open_seq and its `gui windows` number.
 void cmd_taskbar(struct dbg_out *o, int json) {
-    // A thing's centre is the middle of its slice of the band, whichever
-    // edge the strip is on: what a test clicks.
     struct urect band;
     taskbar_band(&band);
-    int bar_y = band.y;
     static const char *const edge_names[] = { "bottom", "top", "left", "right" };
     static const char *const vis_names[] = { "show", "autohide", "dodge" };
-#define CX(pos, len) (taskbar_vertical() ? band.x + band.w / 2 : (pos) + (len) / 2)
-#define CY(pos, len) (taskbar_vertical() ? (pos) + (len) / 2 : band.y + band.h / 2)
-    int ssx, ssy, ssw, ssh;
-    taskbar_start_hit_rect(&ssx, &ssy, &ssw, &ssh);
+    static const char *const button_names[] = { "labelled", "icons" };
+    static const char *const combine_names[] = { "full", "always", "never" };
     struct taskbar_geom g;
     taskbar_geom(&g);
     const struct taskbar_palette *pal = taskbar_palette();
-    static const char *const button_names[] = { "labelled", "icons" };
-    char start_mark_buf[48];
-    static struct taskbar_button *btns;
-    static int btns_cap;
-    int nb = taskbar_layout_grown(&btns, &btns_cap);
-
-    if (json) {
-        // The MARK's own rect goes in beside the button's, from the same
-        // start_icon() draw_taskbar() blits with -- null in `text` mode
-        // and when the artwork is missing, which is exactly when the
-        // button falls back to the word. A test reads this rather than
-        // re-deriving a centred position and drifting from it.
-        {
-            int mx, my, msz;
-            if (start_icon(&mx, &my, &msz)) {
-                k_snprintf(start_mark_buf, sizeof start_mark_buf,
-                           "{\"x\":%d,\"y\":%d,\"size\":%d}", mx, my, msz);
-            } else {
-                k_strlcpy(start_mark_buf, "null", sizeof start_mark_buf);
-            }
-        }
-        // `start` is the HIT rect (the band's height, and from x=0 when
-        // Start is leftmost); `panel` is where the strip is drawn, and
-        // `edge`/`bar` are its colours as 0xRRGGBB for a pixel check.
-        dbg_out_printf(o, "{\"y\":%d,\"h\":%d,\"buttons_kind\":\"%s\",\"align_center\":%s,"
-                     "\"theme\":\"%s\",\"float\":%s,\"start_center\":%s,\"floating\":%s,"
-                     "\"position\":\"%s\",\"visibility\":\"%s\",\"vertical\":%s,"
-                     "\"band\":{\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d},\"reserved\":%d,",
-                     bar_y, taskbar_thick, button_names[taskbar_buttons()],
-                     taskbar_align_centered() ? "true" : "false",
-                     taskbar_dark() ? "dark" : "light",
-                     taskbar_float_on() ? "true" : "false",
-                     taskbar_start_centered() ? "true" : "false",
-                     taskbar_floating() ? "true" : "false",
-                     edge_names[taskbar_edge()], vis_names[taskbar_visibility()],
-                     taskbar_vertical() ? "true" : "false",
-                     band.x, band.y, band.w, band.h, taskbar_reserved());
-        // A side strip's width, whether it is wide (packed tray, seconds)
-        // and whether its buttons are labelled rows.
-        dbg_out_printf(o, "\"col_w\":%d,\"bar_h\":%d,\"wide_min\":%d,\"wide\":%s,\"rows\":%s,"
-                       "\"resizing\":%s,\"locked\":%s,",
-                       taskbar_col_w(), taskbar_bar_h(), taskbar_wide_min(), taskbar_wide_column() ? "true" : "false",
-                       taskbar_rows() ? "true" : "false", taskbar_resizing() ? "true" : "false",
-                       taskbar_locked() ? "true" : "false");
-        dbg_out_printf(o, "\"panel\":{\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,\"r\":%d},"
-                     "\"btn_x\":%d,\"btn_w\":%d,\"btn_y\":%d,\"btn_h\":%d,\"bar\":%u,\"edge\":%u,\"ink\":%u,\"hover\":%d,",
-                     g.px, g.py, g.pw, g.ph, g.radius, g.btn_x, g.btn_w, g.btn_y, g.btn_h,
-                     (unsigned)pal->bar_rgb, (unsigned)pal->edge_rgb,
-                     (unsigned)pal->text_rgb,
-                     // a window's number, or Start's or a pin's own value
-                     taskbar_hover() < window_count ? wm_debug_nth(taskbar_hover()) : taskbar_hover());
-        {
-            int armed = 0, dragging = 0;
-            taskbar_drag_state(&armed, &dragging);
-            dbg_out_printf(o, "\"armed\":%s,\"dragging\":%s,\"gliding\":%s,\"glide_frames\":%u,",
-                           armed ? "true" : "false", dragging ? "true" : "false",
-                           taskbar_gliding() ? "true" : "false",
-                           (unsigned)taskbar_glide_frames());
-        }
-        {
-            // The overflow button, or null while nothing is hidden.
-            static const char *const combine_names[] = { "full", "always", "never" };
-            int ox, ow, oc = taskbar_overflow(&ox, &ow);
-            if (oc)
-                dbg_out_printf(o, "\"combine\":\"%s\",\"overflow\":{\"x\":%d,\"w\":%d,\"cx\":%d,"
-                               "\"cy\":%d,\"count\":%d,\"open\":%s},",
-                               combine_names[taskbar_combine()], ox, ow, CX(ox, ow),
-                               CY(ox, ow), oc,
-                               taskbar_overflow_menu_open() ? "true" : "false");
-            else
-                dbg_out_printf(o, "\"combine\":\"%s\",\"overflow\":null,",
-                               combine_names[taskbar_combine()]);
-        }
-        {
-            // The show-desktop strip, and the numbers Super shows on the
-            // buttons (strip order, pins counted), each where it is drawn.
-            int dx, dy, dw, dh;
-            tray_showdesk_rect(&dx, &dy, &dw, &dh);
-            dbg_out_printf(o, "\"show_desktop\":{\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,"
-                              "\"cx\":%d,\"cy\":%d,\"hover\":%s,\"active\":%s},\"numbers\":[",
-                           dx, dy, dw, dh, dx + dw / 2, dy + dh / 2,
-                           tray_showdesk_hovered() ? "true" : "false",
-                           wm_show_desktop_active() ? "true" : "false");
-            int shown = 0;
-            for (int i = 0; i < nb; i++) {
-                int bx, by, bw, bh;
-                if (!taskbar_number_rect(&btns[i], i, taskbar_draw_x(&btns[i]), &bx, &by, &bw, &bh))
-                    continue;
-                dbg_out_printf(o, "%s{\"n\":%d,\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d}",
-                               shown++ ? "," : "", i + 1, bx, by, bw, bh);
-            }
-            dbg_out_write(o, "],");
-        }
-        dbg_out_printf(o, "\"start\":{\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,"
-                     "\"cx\":%d,\"cy\":%d,\"mark\":%s},\"tray_x\":%d,"
-                     "\"tray_pressed\":%d,\"hidden\":%d,\"buttons\":[",
-                     ssx, ssy, ssw, ssh,
-                     ssx + ssw / 2, ssy + ssh / 2, start_mark_buf,
-                     tray_left(), tray_pressed_item(), taskbar_hidden());
-        dbg_out_reserve(o, 48); // room for the ending -- see cmd_windows()
-        int listed = 0;
-        for (int i = 0; i < nb; i++) {
-            if (o->overflow) break;
-            if (btns[i].first < 0) continue;   // a pin with no window: in `pins` below
-            int mark = dbg_out_mark(o);
-            // The group count's badge where the button is DRAWN, or null.
-            char badge[96], num[4];
-            int bx, by, bw, bh;
-            int bk = taskbar_badge_rect(&btns[i], taskbar_draw_x(&btns[i]), &bx, &by, &bw, &bh,
-                                        num, sizeof num);
-            if (bk)
-                k_snprintf(badge, sizeof badge,
-                           "{\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,\"text\":\"%s\",\"app\":%s}",
-                           bx, by, bw, bh, num, bk == 2 ? "true" : "false");
-            else
-                k_strlcpy(badge, "null", sizeof badge);
-            // The app's progress bar where it is drawn, or null.
-            char prog[112];
-            int qx, qy, qw, qh;
-            if (taskbar_progress_rect(&btns[i], taskbar_draw_x(&btns[i]), &qx, &qy, &qw, &qh))
-                k_snprintf(prog, sizeof prog,
-                           "{\"state\":\"%s\",\"permille\":%d,\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d}",
-                           progress_name(btns[i].progress), btns[i].permille, qx, qy, qw, qh);
-            else
-                k_strlcpy(prog, "null", sizeof prog);
-            // Always on Top's pin where it is drawn, or null.
-            char pin[64];
-            int px, py, psz;
-            if (taskbar_pin_rect(&btns[i], taskbar_draw_x(&btns[i]), &px, &py, &psz))
-                k_snprintf(pin, sizeof pin, "{\"x\":%d,\"y\":%d,\"size\":%d}", px, py, psz);
-            else
-                k_strlcpy(pin, "null", sizeof pin);
-            dbg_out_printf(o, "%s{\"index\":%d,\"title\":\"%s\",\"app_id\":\"%s\",\"pinned\":%s,"
-                         "\"label\":\"%s\",\"elided\":%s,\"key\":%u,\"dragging\":%s,"
-                         "\"x\":%d,\"w\":%d,\"count\":%d,\"cx\":%d,\"cy\":%d,",
-                         listed ? "," : "", wm_debug_nth(btns[i].first), windows[btns[i].first]->title,
-                         windows[btns[i].first]->app_id, btns[i].pinned ? "true" : "false",
-                         btns[i].label,
-                         btns[i].elided ? "true" : "false", (unsigned)btns[i].key,
-                         btns[i].dragging ? "true" : "false",
-                         btns[i].x, btns[i].w, btns[i].count,
-                         CX(btns[i].x, btns[i].w), CY(btns[i].x, btns[i].w));
-            dbg_out_printf(o, "\"pin\":%s,", pin);
-            dbg_out_printf(o, "\"progress\":%s,", prog);
-            // Attention: asked, and drawn lit at this instant (it flashes).
-            dbg_out_printf(o, "\"attention\":%s,\"lit\":%s,", btns[i].attention ? "true" : "false",
-                           btns[i].attention && wm_attention_lit(btns[i].attention_ns, sys_monotonic_ns())
-                               ? "true" : "false");
-            dbg_out_printf(o, "\"badge\":%s}", badge);
-            if (o->overflow) { dbg_out_rollback(o, mark); break; }
-            listed++;
-        }
-        int cut = o->overflow;
-        o->overflow = 0;
-        dbg_out_reserve(o, 0);
-        // THE PINS, in their order: where each one's button is -- its own
-        // while the app has no window, its first window's while it runs.
-        dbg_out_printf(o, "],\"listed\":%d,\"truncated\":%s,\"pins\":[",
-                     listed, cut ? "true" : "false");
-        for (int k = 0; k < start_store_tb_count(); k++) {
-            const char *id = start_store_tb_at(k);
-            int at = -1;
-            for (int i = 0; at < 0 && i < nb; i++) {
-                const struct gui_app *a = btns[i].pin_app ? btns[i].pin_app
-                                                          : (btns[i].pinned ? wm_window_entry(btns[i].first) : 0);
-                if (a && a->app_id && !k_strcmp(a->app_id, id)) at = i;
-            }
-            if (at < 0)
-                dbg_out_printf(o, "%s{\"app_id\":\"%s\",\"shown\":false}", k ? "," : "", id);
-            else
-                dbg_out_printf(o, "%s{\"app_id\":\"%s\",\"shown\":true,\"running\":%s,\"label\":\"%s\","
-                               "\"key\":%u,\"x\":%d,\"w\":%d,\"cx\":%d,\"cy\":%d}",
-                               k ? "," : "", id, btns[at].first >= 0 ? "true" : "false", btns[at].label,
-                               (unsigned)btns[at].key, btns[at].x, btns[at].w,
-                               CX(btns[at].x, btns[at].w), CY(btns[at].x, btns[at].w));
-        }
-        dbg_out_printf(o, "]}\r\n");
+    if (!json) {
+        dbg_out_printf(o, "taskbar: %s %s y=%d thick=%d tray_x=%d tray_pressed=%d\r\n",
+                       edge_names[taskbar_edge()], vis_names[taskbar_visibility()], band.y, taskbar_thick,
+                       tray_left(), tray_pressed_item());
+        dbg_out_printf(o, "  buttons=%s align=%s start=%s theme=%s floating=%d panel=(%d,%d %dx%d)\r\n",
+                       button_names[taskbar_buttons()], taskbar_align_centered() ? "center" : "left",
+                       taskbar_start_centered() ? "center" : "left", taskbar_dark() ? "dark" : "light",
+                       taskbar_floating(), g.px, g.py, g.pw, g.ph);
+        dbg_out_write(o, "  the buttons are the desktop shell's: diag start taskbar\r\n");
         return;
     }
-
-    dbg_out_printf(o, "taskbar: %s %s y=%d thick=%d tray_x=%d tray_pressed=%d hidden=%d\r\n",
-                 edge_names[taskbar_edge()], vis_names[taskbar_visibility()],
-                 bar_y, taskbar_thick, tray_left(), tray_pressed_item(), taskbar_hidden());
-    dbg_out_printf(o, "  buttons=%s align=%s start=%s theme=%s floating=%d panel=(%d,%d %dx%d)\r\n",
-                   button_names[taskbar_buttons()],
-                   taskbar_align_centered() ? "center" : "left",
-                   taskbar_start_centered() ? "center" : "left",
-                   taskbar_dark() ? "dark" : "light",
-                   taskbar_floating(), g.px, g.py, g.pw, g.ph);
-    dbg_out_write(o, "  start   x="); col_int(o, ssx, 6);
-    dbg_out_write(o, "w="); col_int(o, ssw, 6);
-    dbg_out_printf(o, "centre=(%d,%d)\r\n", ssx + ssw / 2, ssy + ssh / 2);
-    for (int i = 0; i < nb; i++) {
-        if (btns[i].first < 0) dbg_out_write(o, "  pin     ");
-        else { dbg_out_write(o, "  win "); col_int(o, btns[i].first, 4); }
-        dbg_out_write(o, "x="); col_int(o, btns[i].x, 6);
-        dbg_out_write(o, "w="); col_int(o, btns[i].w, 6);
-        dbg_out_write(o, "n="); col_int(o, btns[i].count, 4);
-        dbg_out_printf(o, "centre=(%d,%d)  %s",
-                     CX(btns[i].x, btns[i].w), CY(btns[i].x, btns[i].w), btns[i].label);
-        if (btns[i].progress)
-            dbg_out_printf(o, "  [%s %d]", progress_name(btns[i].progress), btns[i].permille);
-        if (btns[i].app_badge) dbg_out_printf(o, "  [badge %d]", btns[i].app_badge);
-        if (btns[i].attention) dbg_out_write(o, "  [attention]");
-        dbg_out_write(o, "\r\n");
-    }
-#undef CX
-#undef CY
+    dbg_out_printf(o, "{\"y\":%d,\"h\":%d,\"buttons_kind\":\"%s\",\"align_center\":%s,"
+                      "\"theme\":\"%s\",\"float\":%s,\"start_center\":%s,\"floating\":%s,"
+                      "\"position\":\"%s\",\"visibility\":\"%s\",\"vertical\":%s,"
+                      "\"band\":{\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d},\"reserved\":%d,",
+                   band.y, taskbar_thick, button_names[taskbar_buttons()],
+                   taskbar_align_centered() ? "true" : "false", taskbar_dark() ? "dark" : "light",
+                   taskbar_float_on() ? "true" : "false", taskbar_start_centered() ? "true" : "false",
+                   taskbar_floating() ? "true" : "false", edge_names[taskbar_edge()],
+                   vis_names[taskbar_visibility()], taskbar_vertical() ? "true" : "false",
+                   band.x, band.y, band.w, band.h, taskbar_reserved());
+    // A side strip's width, whether it is wide (packed tray, seconds)
+    // and whether its buttons are labelled rows.
+    dbg_out_printf(o, "\"col_w\":%d,\"bar_h\":%d,\"wide_min\":%d,\"wide\":%s,\"rows\":%s,"
+                      "\"resizing\":%s,\"locked\":%s,\"combine\":\"%s\",",
+                   taskbar_col_w(), taskbar_bar_h(), taskbar_wide_min(), taskbar_wide_column() ? "true" : "false",
+                   taskbar_rows() ? "true" : "false", taskbar_resizing() ? "true" : "false",
+                   taskbar_locked() ? "true" : "false", combine_names[taskbar_combine()]);
+    // `edge`/`bar`/`ink` are the strip's colours as 0xRRGGBB, for a pixel check.
+    dbg_out_printf(o, "\"panel\":{\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,\"r\":%d},"
+                      "\"btn_x\":%d,\"btn_w\":%d,\"btn_y\":%d,\"btn_h\":%d,\"bar\":%u,\"edge\":%u,\"ink\":%u,",
+                   g.px, g.py, g.pw, g.ph, g.radius, g.btn_x, g.btn_w, g.btn_y, g.btn_h,
+                   (unsigned)pal->bar_rgb, (unsigned)pal->edge_rgb, (unsigned)pal->text_rgb);
+    int dx, dy, dw, dh;
+    tray_showdesk_rect(&dx, &dy, &dw, &dh);
+    dbg_out_printf(o, "\"show_desktop\":{\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,"
+                      "\"cx\":%d,\"cy\":%d,\"hover\":%s,\"active\":%s},",
+                   dx, dy, dw, dh, dx + dw / 2, dy + dh / 2, tray_showdesk_hovered() ? "true" : "false",
+                   wm_show_desktop_active() ? "true" : "false");
+    dbg_out_printf(o, "\"tray_x\":%d,\"tray_pressed\":%d,\"overflow_open\":%s,\"super_numbers\":%s,"
+                      "\"shell\":%d,\"shown\":%s,\"serial\":%u,\"nth\":[",
+                   tray_left(), tray_pressed_item(), taskbar_overflow_menu_open() ? "true" : "false",
+                   taskbar_numbers() ? "true" : "false", wm_shell_host_pid(),
+                   wm_shellbar_target() >= 0 && wm_taskbar_drawn() ? "true" : "false", wm_winview_serial());
+    int k = 0;
+    for (int i = 0; i < window_count; i++)
+        if (taskbar_lists_window(i))
+            dbg_out_printf(o, "%s[%u,%d]", k++ ? "," : "", windows[i]->open_seq, wm_debug_nth(i));
+    // The pins as the store has them, which the shell's half must show too.
+    dbg_out_write(o, "],\"pin_ids\":[");
+    for (k = 0; k < start_store_tb_count(); k++) dbg_out_printf(o, "%s\"%s\"", k ? "," : "", start_store_tb_at(k));
+    dbg_out_write(o, "]}\r\n");
 }
 
 int run_pins(struct dbg_out *o, char *p) {

@@ -11,6 +11,7 @@ struct uapp *shell_app(void);
 struct ugfx_surface *shell_surface(void);   // during a draw
 void shell_redraw(void);
 void shell_close(void);                      // Start is done with
+void shell_rearm(void);                      // the next tick anything waits for, asked again
 // The pointer rests on this app's row (NULL: on none): its name or its
 // description as a tooltip. Sent when it changes, so it may be said each time.
 void shell_tip(const struct gui_app *a, int name, int x, int y, int w, int h);

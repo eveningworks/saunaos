@@ -7,7 +7,8 @@ the compositor, in its process and on its frame. This is the plan for moving
 them into one program beside it, `/bin/wm/system/deskshell`, a part at a time.
 Start and its search went first, alone, and were timed on real hardware; the
 tray's cards followed (stage 3a, 2026-12-20), then the clock's card with the
-notification history and the pop-ups in the corner (stage 3b, 2026-12-21).
+notification history and the pop-ups in the corner (stage 3b, 2026-12-21), then
+the taskbar's buttons, pins and Start button (stage 4, step 4, 2026-12-21).
 
 ## What real systems do
 
@@ -501,12 +502,9 @@ shell then reads the whole list at once and nothing has to be replayed to it.
 
 ### The surface
 
-**BUILT 2026-12-21 (step 3)**, behind a switch: `gui shell bar on|off`, off
-by default, hands the strip to the shell, which draws a PLAIN placeholder --
-a flat button per window with its title, lit under the pointer, the focused
-one marked, a click asking CLICK -- until step 4 moves the real buttons.
-Off, nothing on the screen or in the input changes (`wm_shellbar.c`, the
-shell's `bar.c`).
+**BUILT 2026-12-21 (step 3)**, behind a switch (`gui shell bar on|off`) with
+a placeholder strip; **the switch went with step 4**, which made the shell's
+strip THE strip from sign-in (`wm_shellbar.c`, the shell's `bar.c`).
 
 - **One surface, the strip's band**, made at the shell's start
   (`WIN_DIALOG_SHELL_BAR`) and toywm's to place and size: the edge, the
@@ -527,14 +525,23 @@ shell's `bar.c`).
   strip's own drawing puts its pixels over the ground, and the strip's
   input paths route the pointer to it. That is the strip's layer exactly,
   with no list of windows to audit again.
+- **Up to the tray** (step 4): the pointer goes to the surface only before
+  `tray_left()`; the tray, the clock and the show-desktop strip past it are
+  toywm's, drawn over the ground the shell leaves there (alpha 0) and hit by
+  toywm, until step 5.
 - **Told, not asked** (`WIN_EV_SHELL_BAR`): the band's size and its place on
   the screen, the edge, whether it is out or slid away by auto-hide, whether
   toywm shows it, and the floating panel's insets in it, sent whenever one
   changes. The shell resizes its surface to the band; a frame of another size
   is not shown, so a strip moved to another edge shows its ground until the
   shell's answer comes.
-- **The ground is marked** as Start's is: a pixel with `WIN_GLASS_PX` set is
-  the ground's, every other one drawn opaque over it.
+- **Its pixels are ARGB over the ground** (step 4): the shell draws the strip
+  twice, on black and on white, and `ugfx_unmix()` gives each pixel its
+  alpha, as Start's glass does -- alpha 0 is the ground's. Step 3's marked
+  pixels (`WIN_GLASS_PX`) left a halo round every letter on glass. Drawn
+  twice with transparency off too, where the letters blend with the bar's
+  colour and come out opaque: one path, and no frame drawn for the old mode
+  while a transparency change is on its way.
 - **The ground stays toywm's**, as Start's does: the glass or plain bar, the
   floating panel's corners and shadow; the shell's pixels go over it. With no
   shell that is what is there (picked: empty ground, as Windows' and Plasma's
@@ -556,41 +563,88 @@ with a `serial` that moves on every change, as `unotifyview.h` is:
   names, kept over a desktop restart -- title, app id and app key, state
   (focused, minimized, always on top), progress and its permille, badge,
   attention and when it began, and the owning program's path for the icon.
-- **Grouping, order and the overflow are the shell's**: it groups by the app
-  key as `same_app()` does today, keeps the order a drag made, and decides
-  what does not fit.
+  Step 4 added its place in the stack among the rows (`z`: a group's button
+  acts on its member in front) and its `group`.
+- **Grouping, order and the overflow are the shell's**: it groups by `group`
+  -- toywm's `taskbar_same_app()` as a value: the kernel's identity of the
+  owning program, else its pid; not the app key -- keeps the order a drag
+  made, and decides what does not fit.
 - **Sized to the windows**: a list longer than the object is published in a
   new, larger one, named with a generation the NEWS carries
   (`WIN_SHELL_NEWS_WINDOWS`: its serial, and the generation in `mods`).
-- **Written once a frame, and only when a row differs** (`wm_winview.c`):
-  whatever changes one marks the view -- the strip's damage does, so every
-  change the strip shows does -- and the frame rebuilds the rows and compares
-  them with what the shell holds. A new shell gets a new object, and is
-  always told: it reads nothing before that NEWS, which names the object.
+- **Rebuilt every frame, written only when a row differs** (`wm_winview.c`):
+  step 2 rebuilt it when a caller marked a change, and a raise or the focus
+  moving marked none -- harmless while toywm drew the strip, a stale button
+  once the shell did. A new shell gets a new object, and is always told: it
+  reads nothing before that NEWS, which names the object.
 
 ### The requests
 
 All refused, and logged once, from any process but the shell; a window is
 named by its `open_seq`, so a request for a window gone since -- or one the
-strip does not list -- is a no-op. The first six are `WIN_REQ_SHELL_WIN`'s
-(`WIN_SHELL_WIN_*`, built in step 2); the rest come with the steps that
-need them.
+strip does not list -- is a no-op. All are `WIN_REQ_SHELL_WIN`'s
+(`WIN_SHELL_WIN_*`): the first six built in step 2, the rest in step 4.
+Every rect is in the band, its corner 0,0, so a slide moves none of them.
 
 | Request | Does |
 |---|---|
-| CLICK | today's click on a window's button (`taskbar_activate()`, the strip's own): activate it, or minimize it if it is in front. A group's button is the shell's to turn into a window |
+| CLICK | the click on a window's button (`taskbar_activate()`): activate it, or minimize it if it is in front. With Shift down at the press, a new window of its app instead |
 | ACTIVATE, MINIMIZE, CLOSE, CLOSE_APP | as named; CLOSE_APP is Close all windows |
-| LAUNCH | a pin's app, by its hash, as Start's OPEN |
-| PIN_ORDER | the pins' order after a drag; toywm writes `start-menu.conf` |
-| MENU | a button's menu or jump list, or the strip's, anchored at a rect (toywm's menus) |
-| TIP, UNTIP | a tooltip after toywm's delay, at a rect |
-| PEEK | the thumbnails of a button's windows, from its rect (toywm draws them) |
-| RECTS | every window's button rect, in the strip's band, one per message, the first of a set dropping the last: the minimize animation's target, a drag-and-drop's hover (kept, and in `gui shell`, until step 3 reads them) |
-| START, CARD, SHOWDESK | Start, a tray card or Show desktop, as a press on them does today |
+| RECTS | a button's rect per window, in the strip's order, sent when a layout moves one: `WIN_RECT_FIRST` starts a set, `WIN_RECT_START` is the Start button's box (where Start opens from), `WIN_RECT_HIDDEN` a window behind the overflow button, with that button's rect. The minimize's target, a drag-and-drop's hover raise, Start's place and the overflow list's windows |
+| LAUNCH | a pin's app by its hash, as Start's OPEN; or (c 1) a new window of window b's app -- a middle click |
+| ORDER, PIN_ORDER | the order a drag made, one message a button (`WIN_ORDER_FIRST`, `_LAST`, `_GROUP`): the windows' ranks, and the pins' in `start-menu.conf` |
+| MENU | one of toywm's menus at a button's rect or the pointer: a group's window list (its left click), a window's, a group's or a pin's jump list, the overflow button's list, Start's tools, the strip's options (`WIN_BAR_MENU_*`) |
+| TIP, UNTIP | a tooltip after toywm's delay over a rect: a window's title, a group's name and count, a pin's app, the overflow's count -- the first two not while the peek shows those windows |
+| PEEK | the thumbnails of a button's windows from its rect, toywm drawing them after its delay; `WIN_PEEK_CLOSE` shuts it at once (a press) |
+| START | a press on the Start button: Start opens, or closes |
 
-**Super+number and the badges Super shows** are toywm's keys and the shell's
-order: toywm sends the press and the hold (`WIN_EV_SHELL_BAR`), the shell
-draws the numbers and asks ACTIVATE for the Nth.
+**toywm tells the shell, besides the band** (`WIN_EV_SHELL_STRIP`): the bar's
+thickness and a side strip's width (a drag's while the edge is dragged),
+where the tray starts, and `WIN_STRIP_*` -- the float setting, glass, the
+numbers while Super is held, the overflow list up (its button lit), a wide
+side strip (toywm's tray packs by the same answer). The pins changed is a
+NEWS (`WIN_SHELL_NEWS_TBPINS`), sent once toywm's write of the file has landed
+(`wm_conf_writing()`): the shell reads the store again. **Super+number** is
+`WIN_EV_SHELL_NTH`: the shell does what a click on its Nth button does.
+
+### The buttons (step 4)
+
+**BUILT 2026-12-21.** The buttons, the pins and the Start button are the
+shell's, laid out (`taskbar_layout.c`) and drawn (`taskbar_draw.c`) on the
+strip's surface (`bar.c`), moved from toywm's `wm_taskbar.c` and
+`wm_render.c` whole -- the one layout for every combination of the settings,
+the labels fitted, the floor width and grouping, the overflow button, the
+pins leading the strip, a centred Start, every edge and the wide side strip's
+rows; the pills, the focus and minimized looks, hover and press, the badges,
+the progress bar and its busy sweep, the attention flash, the Always on Top
+pin, Super's numbers, Start's three looks and its lit state, a dragged
+button's lift and the others' glide. toywm's copies are gone.
+
+**What toywm keeps**: the band and the panel in it, the ground (glass or the
+bar, a floating panel's shadow), the work area, auto-hide and the inner
+edge's resize, which windows the strip lists and which are one app's, what a
+click does to a window, the menus, the tooltip and the peek, the pins' store
+and its writes, Super's timer, and the tray's end. `gui taskbar` is its half;
+`diag start taskbar` the shell's; `DebugConsole.taskbar()` merges them under
+the old keys.
+
+- **A drop is taken at once in the shell's own copy** (`winlist_order()`,
+  the store's order in memory), so the row does not glide back to where it
+  was while toywm ranks the windows and writes the file.
+- **The shell's half of a report must be this frame's**: it names the view's
+  serial, the band, the edge, the tray's start, its settings and the pins'
+  order, and the merge asks again until they are toywm's.
+- **`gui sync` asks the strip's surface too, when the pointer is on it**:
+  a click there shows on the strip, which is another process now. Not
+  always: a shell a test has stopped held every sync to its timeout.
+- **With no shell the strip is its ground and the tray** (picked: empty
+  ground). Super+number then does nothing; the Start button's tools menu is
+  out of reach with it (Super+L and the Leave page are not).
+- **A dragged button's shadow is the shell's own**, a soft one drawn into
+  its surface: toywm's shadow is the compositor's to cast, and the design
+  accepts the difference.
+- **Held to the pictures**: `tools/tests/manual/strip_pictures.py`, twelve
+  looks of the strip on the build before and after.
 
 ### The bar
 
@@ -660,8 +714,9 @@ On the ASUS at 1920x1080, scale 100 %, with `tools/bench/taskbar_latency.py`,
    3. **BUILT 2026-12-21.** The strip's surface: the kind, its ground, its
       place, the pointer routed to it; drawn by the shell only when asked
       (`gui shell bar`, `deskshell_test.py`).
-   4. The buttons, the pins and the Start button moved over, toywm's deleted
-      in the same change.
+   4. **BUILT 2026-12-21.** The buttons, the pins and the Start button moved
+      over, toywm's deleted in the same change; the switch gone
+      (`deskshell_test.py`, `strip_pictures.py`).
    5. The tray's icons, the clock and the show-desktop strip moved over.
    6. The tests, then the measurement on the ASUS.
 5. **The desktop's icons**, and with them the store and the launching.

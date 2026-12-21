@@ -287,15 +287,19 @@ void uapp_shell_act(int what) { wmchan_send(WIN_REQ_SHELL_ACT, 0, what, 0, 0, 0)
 void uapp_shell_notify(int what, uint32_t arg) { wmchan_send(WIN_REQ_SHELL_NOTIFY, 0, what, (int)arg, 0, 0); }
 void uapp_shell_win(int what, uint32_t seq) { wmchan_send(WIN_REQ_SHELL_WIN, 0, what, (int)seq, 0, 0); }
 
-void uapp_shell_win_rect(uint32_t seq, int first, int x, int y, int w, int h) {
+void uapp_shell_win_ask(int what, uint32_t b, int c, int x, int y, int w, int h) {
     struct wmchan_msg m;
     memset(&m, 0, sizeof m);
     m.type = WIN_REQ_SHELL_WIN;
-    m.a = WIN_SHELL_WIN_RECTS;
-    m.b = (int32_t)seq;
-    m.c = first != 0;
+    m.a = what;
+    m.b = (int32_t)b;
+    m.c = c;
     m.rect = (struct win_shell_rect){ x, y, w, h };
     shell_send(&m);
+}
+
+void uapp_shell_win_rect(uint32_t seq, int first, int x, int y, int w, int h) {
+    uapp_shell_win_ask(WIN_SHELL_WIN_RECTS, seq, first ? WIN_RECT_FIRST : 0, x, y, w, h);
 }
 
 void uapp_shell_settings(int what, const char *text) {

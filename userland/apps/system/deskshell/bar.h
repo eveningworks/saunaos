@@ -5,22 +5,31 @@
 
 // THE STRIP'S SURFACE (docs/design/deskshell-design.md, "The taskbar (stage
 // 4)"): made at start, placed and sized by toywm on the strip's band
-// (WIN_EV_SHELL_BAR), which paints the ground under it. It takes the pointer
-// and never the focus. Drawn only while toywm hands the strip over (`gui shell
-// bar on`, a test lever in this step), and then as a PLAIN placeholder: a flat
-// button per window the list holds, its title, lit under the pointer, the
-// focused one marked; a click asks for that window's CLICK. The icons, the
-// pins, Start and the tray come with the steps that move them.
+// (WIN_EV_SHELL_BAR), which paints the ground under it and keeps the tray's end
+// (WIN_EV_SHELL_STRIP says where it starts). It takes the pointer and never
+// the focus. The buttons, the pins and the Start button on it are
+// taskbar_layout.c's and taskbar_draw.c's; this is the surface, the pointer
+// over it, the press and the drag, and what is asked of toywm for them.
 
 void bar_start(struct uapp *a);
-// WIN_EV_SHELL_BAR; 1 when the event was its.
+// WIN_EV_SHELL_BAR, WIN_EV_SHELL_STRIP, WIN_EV_SHELL_NTH and the pins' news;
+// 1 when the event was one of them.
 int  bar_event(const struct win_event *ev);
-// The window list was read again (winlist.h).
+// The window list was read again (winlist.h), or the applications were.
 void bar_list_changed(void);
 void bar_setting_changed(void);
+// Start's menu is up (1) or not: its button is lit.
+void bar_start_lit(int on);
+// The next frame a flash or a busy sweep wants (ms, -1 none), and the tick.
+int  bar_next_ms(void);
+void bar_tick(void);
 
-// `diag start bar`: its size, edge and place, the last pointer event it
-// heard, and the buttons it drew, in SCREEN coordinates (its place added).
+// `diag start bar`: its size, edge and place, what it was told, and the last
+// pointer event it heard. `diag start taskbar`: the strip as laid out --
+// Start, the buttons, the pins, the overflow button, the hover, a drag, the
+// numbers -- in SCREEN coordinates, under the keys `gui taskbar --json` used
+// to carry (DebugConsole.taskbar() adds toywm's half).
 int  bar_report(char *out, int cap);
+int  bar_taskbar_report(char *out, int cap);
 
 #endif

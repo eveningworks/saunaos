@@ -2739,12 +2739,14 @@ from the default (a sound card, a USB mouse, `--reboot`).
   processor used while it is open and left alone. Killed, it comes back and an opening asked for meanwhile is
   owed; stopped, the opening is given up and the keys go back. `/tests/winclient`
   is the window under it and, with `$`, the stranger whose request is refused.
-  And the strip's surface (`gui shell bar on`): its rect the band's on the
-  bottom and the left edge, toywm's ground under the shell's button, the
-  pointer the shell's and the focus nobody's (Notepad put under the strip is
-  not raised by a press there), a click activating, Start's grab first, a
-  fullscreen window covering it, the ground alone while the shell is kept
-  down, and `gui taskbar` unchanged once it is off.
+  And the strip, the shell's from sign-in: its rect the band's on the bottom
+  and the left edge, toywm's ground and hairline where the shell drew nothing
+  and its focused button over them, the pointer the shell's and the focus
+  nobody's (Notepad put under the strip is not raised by a press there), a
+  click activating and the button marking it, Start's grab first, a
+  fullscreen window covering it, a slide told a few times, the ground alone
+  up to toywm's tray while the shell is kept down, and the strip back with
+  the next shell. And the buttons' rects the shell sends, kept by toywm.
 - **`desklets_test.py`** -- desklets, the widgets on the desktop
   (`docs/design/desklets-design.md`). Adds a Clock through the desktop's
   Add widget menu (retrying while the WM's worker has not read the types

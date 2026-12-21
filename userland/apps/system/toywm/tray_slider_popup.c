@@ -1,6 +1,5 @@
 // See tray_slider_popup.h for what this is and why the write is debounced.
 #include "wm_internal.h"
-#include "wm_shellbar.h"
 #include "tray_slider_popup.h"
 #include "wm_tray.h"
 #include "ui/uui_primitives.h"   // uui_hit
@@ -82,8 +81,7 @@ void tray_slider_poll(struct tray_slider_popup *p) {
 
 int tray_slider_wheel(struct tray_slider_popup *p, int mx, int my, int notches) {
     int x, y, w, h;
-    if (!notches || wm_shellbar_on() || tray_is_hidden(p->tray_id) || !tray_item_rect(p->tray_id, &x, &y, &w, &h))
-        return 0;   // the strip handed to the shell has no tray of ours
+    if (!notches || tray_is_hidden(p->tray_id) || !tray_item_rect(p->tray_id, &x, &y, &w, &h)) return 0;
     if (!uui_hit(x, y, w, h, mx, my)) return 0;
     tray_slider_set_level(p, p->level + notches * p->step, 0);
     return 1;   // consumed even when unavailable: the notch was aimed here

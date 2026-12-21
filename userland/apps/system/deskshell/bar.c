@@ -1,11 +1,19 @@
-// See bar.h.
+// The strip's surface: what toywm tells, the pointer over it, what its
+// buttons ask, and its reports -- see bar.h. The layout and the drawing are
+// taskbar_layout.c's and taskbar_draw.c's.
 #include "bar.h"
+#include "taskbar.h"
 #include "winlist.h"
-#include "base/usetting.h"
+#include "deskshell_internal.h"
+#include "base/uappreg.h"
+#include "base/ustartstore.h"
+#include "base/ugrow.h"
+#include "base/utween.h"
 #include "ui/ugfx.h"
+#include "ui/uui_anim.h"
 #include "ui/utheme.h"
-#include "ui/uui_primitives.h"
 #include "win_proto.h"
+#include "rt/sys.h"
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -13,98 +21,327 @@
 
 static struct uapp_window *g_win;
 
-// What toywm said (WIN_EV_SHELL_BAR): the band's size and place, its edge,
-// WIN_BAR_* and the panel's insets. Nothing is drawn before it is told.
-static int g_told, g_w, g_h, g_x, g_y;
-static uint32_t g_mods;
+struct tb_drag tb_drag;
+int tb_hover = -1;
+int tb_ovf_armed;
+int tb_start_up;
 
 // The pointer as last heard, for the report: a test asks whether it got here.
 static struct { const char *ev; int x, y; unsigned buttons; } g_last = { "none", -1, -1, 0 };
 static unsigned g_motions, g_presses, g_clicks;
-static int g_hover = -1, g_pressed = -1;
-static uint32_t g_pressed_seq;   // its window: the list may change before the release
-
-struct btn { int x, y, w, h; uint32_t seq; int focused; char title[WIN_TEXT_MAX]; };
-static struct btn *g_btn;
-static int g_nbtn, g_cap;
 // What a slide costs (deskshell_test): WIN_EV_SHELL_BAR heard, frames asked for.
 static unsigned g_heard_bar, g_redraws;
+static int g_px = -1, g_py = -1;   // the pointer in the band, -1 off it
 
-static int g_dark = 1;
-
-static int drawn(void) { return g_told && (g_mods & WIN_BAR_DRAWN); }
-static int vertical(void) { int e = WIN_BAR_EDGE(g_mods); return e == 2 || e == 3; }
-
-// ONE BUTTON A WINDOW, in the list's order (the strip's), inside the panel:
-// along a row at a title's width, shrinking to fit, or down a column a line
-// pair apart. What does not fit is not drawn (the overflow is step 4's).
-static void layout(void) {
-    const struct win_view_list *l = winlist();
-    g_nbtn = 0;
-    if (l->count > g_cap) {
-        struct btn *b = realloc(g_btn, (size_t)l->count * sizeof *b);
-        if (!b) return;
-        g_btn = b;
-        g_cap = l->count;
-    }
-    int px = WIN_BAR_INSET(g_mods, 0), py = WIN_BAR_INSET(g_mods, 1);
-    int pw = g_w - px - WIN_BAR_INSET(g_mods, 2), ph = g_h - py - WIN_BAR_INSET(g_mods, 3);
-    int pad = ugfx_px(4), gap = ugfx_px(4);
-    int vert = vertical();
-    int len = vert ? ugfx_char_h() * 2 : ugfx_char_w() * 20;
-    if (!vert && l->count > 0) {
-        int fit = (pw - 2 * pad - (l->count - 1) * gap) / l->count;
-        if (fit < len) len = fit < ugfx_char_w() * 3 ? ugfx_char_w() * 3 : fit;
-    }
-    int at = vert ? py + pad : px + pad, end = vert ? py + ph - pad : px + pw - pad;
-    for (int i = 0; i < l->count && at + len <= end; i++, at += len + gap) {
-        struct btn *b = &g_btn[g_nbtn++];
-        if (vert) { b->x = px + pad; b->y = at; b->w = pw - 2 * pad; b->h = len; }
-        else      { b->x = at; b->y = py + pad; b->w = len; b->h = ph - 2 * pad; }
-        b->seq = l->r[i].open_seq;
-        b->focused = (l->r[i].flags & WIN_VIEW_FOCUSED) != 0;
-        snprintf(b->title, sizeof b->title, "%s", l->r[i].title);
-    }
-}
-
-static int hit(int x, int y) {
-    for (int i = 0; i < g_nbtn; i++) {
-        const struct btn *b = &g_btn[i];
-        if (x >= b->x && y >= b->y && x < b->x + b->w && y < b->y + b->h) return i;
-    }
-    return -1;
-}
+static int drawn(void) { return tb_told.ok && (tb_told.mods & WIN_BAR_DRAWN); }
 
 static void redraw(void) {
-    if (g_win && drawn()) {
-        g_redraws++;
-        uapp_window_redraw(g_win);
-    }
+    if (!g_win || !tb_told.ok) return;
+    g_redraws++;
+    uapp_window_redraw(g_win);
 }
 
-// FLAT, a shade off the strip's own ground: a placeholder, not the strip's look.
-static uint32_t base_ink(void) { return g_dark ? ugfx_rgb(0x2C, 0x2C, 0x33) : ugfx_rgb(0xDC, 0xDC, 0xE2); }
-static uint32_t text_ink(void) { return g_dark ? ugfx_rgb(0xE6, 0xE6, 0xE6) : ugfx_rgb(0x14, 0x14, 0x14); }
-static uint32_t focus_ink(void) { return ugfx_blend(base_ink(), text_ink(), 40); }
+// --- the glide ------------------------------------------------------------------
+//
+// A button whose slot changes GLIDES there over a short tween (`desktop.
+// animations` off: at once), one frame per UUI_ANIM_FRAME_MS. AN EVICTING
+// CACHE, one entry per button: a button not seen takes the least recently
+// asked entry; grown to the most buttons a layout placed, so none on screen
+// evicts another's tween.
+#define TB_GLIDE_MS 150
 
-static void on_draw(struct uapp_window *w, struct uapp_draw *d) {
-    (void)w;
-    struct ugfx_surface *s = d->surface;
-    ugfx_fill_rect(s, 0, 0, s->w, s->h, WIN_GLASS_PX);   // the ground is toywm's
-    layout();
-    uint32_t base = base_ink(), text = text_ink();
-    int pad = ugfx_px(6), mark = ugfx_px(2);
-    for (int i = 0; i < g_nbtn; i++) {
-        const struct btn *b = &g_btn[i];
-        enum uui_state st = i == g_pressed && i == g_hover ? UUI_STATE_PRESSED
-                          : i == g_hover && g_pressed < 0 ? UUI_STATE_HOVER : UUI_STATE_REST;
-        uint32_t bg = uui_state_bg(b->focused ? focus_ink() : base, st);
-        ugfx_fill_rect(s, b->x, b->y, b->w, b->h, bg);
-        if (b->focused) ugfx_fill_rect(s, b->x, b->y + b->h - mark, b->w, mark, UTHEME_ACCENT);
-        ugfx_draw_string_clipped(s, b->x + pad, b->y + (b->h - ugfx_char_h()) / 2, b->w - 2 * pad, b->title,
-                                 text, bg);
-    }
+static struct glide {
+    uint32_t key;
+    int target;
+    struct utween tw;
+    uint64_t used;
+} *g_glide;
+static int g_glide_cap;
+static uint64_t g_frame;
+static int g_gliding, g_gliding_prev;
+static uint32_t g_glide_frames;   // frames that drew a glide, ever -- a test's counter
+
+static void glide_reserve(int n) {
+    int had = g_glide_cap;
+    if (!UGROW(g_glide, g_glide_cap, n)) return;   // the cache just evicts more
+    for (int k = had; k < g_glide_cap; k++) g_glide[k] = (struct glide){ 0 };
 }
+
+int tb_gliding(void) { return g_gliding_prev; }
+uint32_t tb_glide_frames(void) { return g_glide_frames; }
+
+int tb_draw_x(const struct tb_button *b, uint64_t now) {
+    if (g_glide_cap <= 0) glide_reserve(1);
+    if (g_glide_cap <= 0) return b->x;   // out of memory: no glide
+    struct glide *e = 0, *oldest = &g_glide[0];
+    for (int k = 0; k < g_glide_cap; k++) {
+        if (g_glide[k].key == b->key) { e = &g_glide[k]; break; }
+        if (g_glide[k].used < oldest->used) oldest = &g_glide[k];
+    }
+    if (!e) {
+        // A button seen for the first time APPEARS where it belongs.
+        e = oldest;
+        e->key = b->key;
+        e->target = b->x;
+        utween_start(&e->tw, b->x, b->x, 0, now);
+    }
+    e->used = ++g_frame;
+    if (b->dragging || !tb_conf.anim) {
+        // Under the pointer: exactly where it is, recorded as the resting
+        // value, so the drop glides FROM here into its slot.
+        e->target = b->x;
+        utween_start(&e->tw, b->x, b->x, 0, now);
+        return b->x;
+    }
+    if (b->x != e->target) {
+        e->target = b->x;
+        utween_retarget(&e->tw, b->x, TB_GLIDE_MS, now);
+    }
+    int x = utween_value(&e->tw, now);
+    if (utween_active(&e->tw)) g_gliding = 1;
+    return x;
+}
+
+void tb_glide_frame_done(void) {
+    g_gliding_prev = g_gliding;
+    if (g_gliding) {
+        g_glide_frames++;
+        uui_anim_request();   // the next frame of it
+    }
+    g_gliding = 0;
+}
+
+// --- the drag ------------------------------------------------------------------------
+//
+// THE LIVE REORDER: the dragged button leaves its slot and follows the
+// pointer, clamped to the row; the slot it is nearest is where it would land,
+// and the others close up around it. THE WIDTHS DIFFER -- a pin is its icon, a
+// window's button its label too -- so a slot's x is the sum of the buttons
+// before it. A DRAG STAYS ON ITS OWN SIDE: pinned buttons among the pins, the
+// rest after them (KDE's "Keep launchers separate").
+#define TB_DRAG_START 4   // px before a press becomes a drag: Windows' SM_CXDRAG
+
+void tb_apply_drag(struct tb_button *out, int count) {
+    int d = -1, npinned = 0;
+    for (int k = 0; k < count; k++) {
+        if (out[k].key == tb_drag.key) d = k;
+        npinned += out[k].pinned;
+    }
+    if (d < 0 || count < 2) return;
+    int lo = out[d].pinned ? 0 : npinned, hi = out[d].pinned ? npinned - 1 : count - 1;
+    int x0 = out[0].x;
+    struct tb_button moved = out[d];
+    for (int k = d; k < count - 1; k++) out[k] = out[k + 1];   // out of the row
+    int t = lo, best = 0x7fffffff, vis = tb_drag.mx - tb_drag.grab_dx, vlo = x0, vhi = x0;
+    for (int c = 0, x = x0; c <= hi; c++) {
+        if (c == lo) vlo = x;
+        if (c == hi) vhi = x;
+        if (c < count - 1) x += out[c].w + TB_GAP;
+    }
+    if (vis < vlo) vis = vlo;
+    if (vis > vhi) vis = vhi;
+    for (int c = 0, x = x0; c <= hi; c++) {
+        int dist = x > vis ? x - vis : vis - x;
+        if (c >= lo && dist < best) { best = dist; t = c; }
+        if (c < count - 1) x += out[c].w + TB_GAP;
+    }
+    for (int k = count - 1; k > t; k--) out[k] = out[k - 1];
+    out[t] = moved;
+    for (int k = 0, x = x0; k < count; k++) { out[k].x = x; x += out[k].w + TB_GAP; }
+    out[t].x = vis;
+    out[t].dragging = 1;
+}
+
+// --- what is asked of the compositor -----------------------------------------------
+
+static struct tb_button *g_b;
+static int g_bcap, g_nb;
+
+static void relayout(void) { g_nb = tb_layout(&g_b, &g_bcap); glide_reserve(g_nb); }
+
+static uint32_t seq_of(const struct tb_button *b) {
+    const struct win_view_list *l = winlist();
+    return b->first >= 0 && b->first < l->count ? l->r[b->first].open_seq : 0;
+}
+
+static void slice_of(const struct tb_button *b, int *x, int *y, int *w, int *h) { tb_slice(b->x, b->w, x, y, w, h); }
+
+// THE BUTTONS' RECTS, sent when a layout moves one: the minimize animation's
+// target and a drag-and-drop's hover, in the strip's order -- Start's first,
+// a group's every window, the hidden ones with the overflow button's.
+struct sent_rect { uint32_t seq; int c; int x, y, w, h; };
+static struct sent_rect *g_sent, *g_now;
+static int g_nsent, g_sent_cap, g_now_cap;
+
+static void add_rect(int *n, uint32_t seq, int c, int x, int y, int w, int h) {
+    if (!UGROW(g_now, g_now_cap, *n + 1)) return;
+    g_now[(*n)++] = (struct sent_rect){ seq, c, x, y, w, h };
+}
+
+static void send_rects(void) {
+    if (tb_drag.dragging || !tb_told.strip_ok) return;   // the drop sends the set
+    const struct win_view_list *l = winlist();
+    int n = 0, x, y, w, h;
+    tb_start_box(&x, &y, &w, &h);
+    add_rect(&n, 0, WIN_RECT_START, x, y, w, h);
+    for (int k = 0; k < g_nb; k++) {
+        const struct tb_button *b = &g_b[k];
+        if (b->first < 0) continue;
+        tb_button_box(b, b->x, &x, &y, &w, &h);
+        for (int j = 0; j < l->count; j++)
+            if (j == b->first || (b->count > 1 && l->r[j].group == l->r[b->first].group))
+                add_rect(&n, l->r[j].open_seq, 0, x, y, w, h);
+    }
+    const uint32_t *hidden;
+    int nh = tb_hidden(&hidden), ox, ow;
+    if (nh && tb_overflow(&ox, &ow)) {
+        struct tb_button fake = { .w = ow };
+        tb_button_box(&fake, ox, &x, &y, &w, &h);
+        for (int k = 0; k < nh; k++) add_rect(&n, hidden[k], WIN_RECT_HIDDEN, x, y, w, h);
+    }
+    if (n == g_nsent && !memcmp(g_now, g_sent, (size_t)n * sizeof *g_now)) return;
+    for (int k = 0; k < n; k++)
+        uapp_shell_win_ask(WIN_SHELL_WIN_RECTS, g_now[k].seq, g_now[k].c | (k ? 0 : WIN_RECT_FIRST), g_now[k].x,
+                           g_now[k].y, g_now[k].w, g_now[k].h);
+    if (!UGROW(g_sent, g_sent_cap, n)) { g_nsent = 0; return; }
+    memcpy(g_sent, g_now, (size_t)n * sizeof *g_now);
+    g_nsent = n;
+}
+
+// THE TOOLTIP AND THE PEEK, said when what the pointer is on changes.
+static struct { int what, c; uint32_t b; int x, y, w, h; } g_tip_sent, g_peek_sent;
+
+static void say_tip(int kind, uint32_t b, int count, int pos, int len) {
+    struct tb_geom g;
+    tb_geom(&g);
+    int x = pos, y = g.btn_y, w = len, h = g.btn_h;
+    if (tb_vertical()) { x = g.btn_x; y = pos; w = g.btn_w; h = len; }
+    int what = kind ? WIN_SHELL_WIN_TIP : WIN_SHELL_WIN_UNTIP, c = kind | count << 8;
+    if (!kind) { b = 0; c = 0; x = y = w = h = 0; }
+    if (what == g_tip_sent.what && b == g_tip_sent.b && c == g_tip_sent.c && x == g_tip_sent.x &&
+        y == g_tip_sent.y && w == g_tip_sent.w && h == g_tip_sent.h)
+        return;
+    g_tip_sent.what = what; g_tip_sent.b = b; g_tip_sent.c = c;
+    g_tip_sent.x = x; g_tip_sent.y = y; g_tip_sent.w = w; g_tip_sent.h = h;
+    uapp_shell_win_ask(what, b, c, x, y, w, h);
+}
+
+static void say_peek(uint32_t seq, int group, int pos, int len, int close) {
+    int x, y, w, h;
+    tb_slice(pos, len, &x, &y, &w, &h);
+    if (!seq) x = y = w = h = 0;
+    int c = (group ? WIN_PEEK_GROUP : 0) | (close ? WIN_PEEK_CLOSE : 0);
+    if (!close && seq == g_peek_sent.b && c == g_peek_sent.c && x == g_peek_sent.x && y == g_peek_sent.y &&
+        w == g_peek_sent.w && h == g_peek_sent.h)
+        return;
+    g_peek_sent.b = seq; g_peek_sent.c = c & ~WIN_PEEK_CLOSE;
+    g_peek_sent.x = x; g_peek_sent.y = y; g_peek_sent.w = w; g_peek_sent.h = h;
+    uapp_shell_win_ask(WIN_SHELL_WIN_PEEK, seq, c, x, y, w, h);
+}
+
+static int in_slice(int pos, int len, int x, int y) {
+    int sx, sy, sw, sh;
+    tb_slice(pos, len, &sx, &sy, &sw, &sh);
+    return x >= sx && y >= sy && x < sx + sw && y < sy + sh;
+}
+
+// What the pointer is over, and the tooltip or peek it wants (Explorer's rule:
+// a title only where the button does not already say it).
+static void update_hover(void) {
+    int want = -1;
+    if (g_px >= 0 && tb_told.strip_ok && tb_along(g_px, g_py) < tb_told.tray) {
+        int sx, sy, sw, sh;
+        tb_start_hit(&sx, &sy, &sw, &sh);
+        int ox, ow, hidden = tb_overflow(&ox, &ow);
+        if (g_px >= sx && g_py >= sy && g_px < sx + sw && g_py < sy + sh) {
+            want = TB_HOVER_START;
+            say_peek(0, 0, 0, 0, 0);
+            say_tip(0, 0, 0, 0, 0);
+        } else if (hidden && in_slice(ox, ow, g_px, g_py)) {
+            want = TB_HOVER_OVERFLOW;
+            say_peek(0, 0, 0, 0, 0);
+            say_tip(WIN_BAR_TIP_OVERFLOW, (uint32_t)hidden, 0, ox, ow);
+        } else {
+            int k = 0;
+            for (; k < g_nb && !in_slice(g_b[k].x, g_b[k].w, g_px, g_py); k++) {}
+            const struct tb_button *b = k < g_nb ? &g_b[k] : 0;
+            if (b && b->first < 0) {
+                want = TB_HOVER_PIN((int)(b->pin_app - gui_app_registry));
+                say_peek(0, 0, 0, 0, 0);
+                // A row already says the name, unless it was cut short.
+                if (!tb_rows() || b->elided)
+                    say_tip(WIN_BAR_TIP_PIN, gui_app_hash(b->pin_app->app_id), 0, b->x, b->w);
+                else
+                    say_tip(0, 0, 0, 0, 0);
+            } else if (b) {
+                want = b->first;
+                say_peek(seq_of(b), b->count > 1, b->x, b->w, 0);
+                if ((tb_icons_only() || b->elided) && b->count == 1)
+                    say_tip(WIN_BAR_TIP_TITLE, seq_of(b), 0, b->x, b->w);
+                else if (tb_icons_only() && b->count > 1 && b->app_badge > 0)
+                    say_tip(WIN_BAR_TIP_GROUP, seq_of(b), b->count, b->x, b->w);
+                else
+                    say_tip(0, 0, 0, 0, 0);
+            }
+        }
+    }
+    if (want == -1) {
+        say_peek(0, 0, 0, 0, 0);
+        say_tip(0, 0, 0, 0, 0);
+    }
+    if (want == tb_hover) return;
+    tb_hover = want;
+    redraw();
+}
+
+// What a click on a button does: a pin starts its app, a group lists its
+// windows, a window comes forward (or goes, when it has the focus).
+static void button_act(const struct tb_button *b) {
+    int x, y, w, h;
+    slice_of(b, &x, &y, &w, &h);
+    if (b->pin_app) uapp_shell_win_ask(WIN_SHELL_WIN_LAUNCH, gui_app_hash(b->pin_app->app_id), 0, x, y, w, h);
+    else if (b->count > 1) uapp_shell_win_ask(WIN_SHELL_WIN_MENU, seq_of(b), WIN_BAR_MENU_LIST, x, y, w, h);
+    else uapp_shell_win(WIN_SHELL_WIN_CLICK, seq_of(b));
+    g_clicks++;
+}
+
+// THE DROP: the row as tb_apply_drag() left it becomes the order -- the pins'
+// in the store, the windows' ranks -- asked of the compositor, and taken here
+// at once so the row does not glide back to where it was until it answers.
+static void commit_order(void) {
+    relayout();
+    static const char **ids;
+    static int ids_cap;
+    int m = 0;
+    if (UGROW(ids, ids_cap, g_nb + 1)) {
+        for (int k = 0; k < g_nb; k++) {
+            if (!g_b[k].pinned) continue;
+            const struct gui_app *a = g_b[k].pin_app ? g_b[k].pin_app : tb_entry_of(g_b[k].first);
+            if (!a || !a->app_id) continue;
+            int dup = 0;
+            for (int j = 0; j < m; j++) dup |= !strcmp(ids[j], a->app_id);
+            if (!dup) ids[m++] = a->app_id;
+        }
+    }
+    for (int j = 0; j < m; j++)
+        uapp_shell_win_ask(WIN_SHELL_WIN_PIN_ORDER, gui_app_hash(ids[j]),
+                           (j ? 0 : WIN_ORDER_FIRST) | (j == m - 1 ? WIN_ORDER_LAST : 0), 0, 0, 0, 0);
+    if (m) start_store_tb_reorder(ids, m);   // this process's copy; toywm writes the file
+    static uint32_t *seqs;
+    static uint8_t *grouped;
+    static int scap, gcap;
+    int n = 0;
+    if (UGROW(seqs, scap, g_nb + 1) && UGROW(grouped, gcap, g_nb + 1))
+        for (int k = 0; k < g_nb; k++)
+            if (g_b[k].first >= 0) { seqs[n] = g_b[k].key; grouped[n++] = g_b[k].count > 1; }
+    for (int k = 0; k < n; k++)
+        uapp_shell_win_ask(WIN_SHELL_WIN_ORDER, seqs[k],
+                           (grouped[k] ? WIN_ORDER_GROUP : 0) | (k ? 0 : WIN_ORDER_FIRST) |
+                           (k == n - 1 ? WIN_ORDER_LAST : 0), 0, 0, 0, 0);
+    winlist_order(seqs, grouped, n);
+}
+
+// --- the pointer -----------------------------------------------------------------------
 
 static void heard(const char *ev, int x, int y, unsigned buttons) {
     g_last.ev = ev;
@@ -117,42 +354,156 @@ static void on_motion(struct uapp_window *w, int x, int y, unsigned buttons) {
     (void)w;
     heard("motion", x, y, buttons);
     g_motions++;
-    int now = hit(x, y);
-    if (now != g_hover) { g_hover = now; redraw(); }
+    g_px = x;
+    g_py = y;
+    if (tb_drag.armed && (buttons & 0x1)) {
+        int along = tb_along(x, y);
+        if (along == tb_drag.mx && tb_drag.dragging) return;
+        tb_drag.mx = along;
+        int dx = x - tb_drag.press_x, dy = y - tb_drag.press_y;
+        if (!tb_drag.dragging && (dx > TB_DRAG_START || dx < -TB_DRAG_START || dy > TB_DRAG_START ||
+                                  dy < -TB_DRAG_START))
+            tb_drag.dragging = 1;
+        if (tb_drag.dragging) { relayout(); redraw(); }
+        return;
+    }
+    // A held button keeps what it had -- the rule every overlay follows.
+    if (buttons & 0x1) return;
+    update_hover();
+    shell_rearm();
 }
 
 static void on_leave(struct uapp_window *w) {
     (void)w;
     heard("leave", -1, -1, 0);
-    if (g_hover >= 0) { g_hover = -1; redraw(); }
+    g_px = g_py = -1;
+    if (!tb_drag.armed) update_hover();
 }
 
-// ARMED ON THE PRESS, ACTED ON THE RELEASE over the same button.
+// THE PRESS ONLY ARMS a button: whether it was a click or the start of a drag
+// is decided by what the pointer does next. Start acts at once.
 static void on_press(struct uapp_window *w, int x, int y, unsigned buttons) {
     (void)w;
     heard("press", x, y, buttons);
     g_presses++;
-    g_hover = g_pressed = hit(x, y);
-    g_pressed_seq = g_pressed >= 0 ? g_btn[g_pressed].seq : 0;
-    redraw();
+    g_px = x;
+    g_py = y;
+    relayout();
+    if (!tb_told.strip_ok || tb_along(x, y) >= tb_told.tray) return;
+    int sx, sy, sw, sh;
+    tb_start_hit(&sx, &sy, &sw, &sh);
+    if (x >= sx && y >= sy && x < sx + sw && y < sy + sh) {
+        uapp_shell_win(WIN_SHELL_WIN_START, 0);
+        return;
+    }
+    int ox, ow;
+    if (tb_overflow(&ox, &ow) && in_slice(ox, ow, x, y)) {
+        say_peek(0, 0, 0, 0, 1);
+        say_tip(0, 0, 0, 0, 0);
+        tb_ovf_armed = 1;
+        redraw();
+        return;
+    }
+    for (int k = 0; k < g_nb; k++) {
+        if (!in_slice(g_b[k].x, g_b[k].w, x, y)) continue;
+        say_peek(0, 0, 0, 0, 1);
+        say_tip(0, 0, 0, 0, 0);
+        tb_drag.armed = 1;
+        tb_drag.dragging = 0;
+        tb_drag.key = g_b[k].key;
+        tb_drag.press_x = x;
+        tb_drag.press_y = y;
+        tb_drag.mx = tb_along(x, y);
+        tb_drag.grab_dx = tb_drag.mx - g_b[k].x;
+        redraw();
+        return;
+    }
 }
 
+// THE RELEASE. A drag commits its order; a press that never became one is a
+// click -- if it was released on the button it went down on.
 static void on_release(struct uapp_window *w, int x, int y, unsigned buttons) {
     (void)w;
     heard("release", x, y, buttons);
-    int on = hit(x, y);
-    if (g_pressed >= 0 && on >= 0 && g_btn[on].seq == g_pressed_seq) {
-        uapp_shell_win(WIN_SHELL_WIN_CLICK, g_pressed_seq);
-        g_clicks++;
+    g_px = x;
+    g_py = y;
+    if (tb_ovf_armed) {
+        tb_ovf_armed = 0;
+        int ox, ow;
+        relayout();
+        if (tb_overflow(&ox, &ow) && in_slice(ox, ow, x, y)) {
+            int bx, by, bw, bh;
+            tb_slice(ox, ow, &bx, &by, &bw, &bh);
+            uapp_shell_win_ask(WIN_SHELL_WIN_MENU, 0, WIN_BAR_MENU_OVERFLOW, bx, by, bw, bh);
+        }
+        redraw();
     }
-    g_pressed = -1;
-    g_hover = on;
-    redraw();
+    if (tb_drag.armed) {
+        if (tb_drag.dragging) {
+            commit_order();
+        } else {
+            relayout();
+            for (int k = 0; k < g_nb; k++) {
+                if (g_b[k].key != tb_drag.key) continue;
+                if (in_slice(g_b[k].x, g_b[k].w, x, y)) button_act(&g_b[k]);
+                break;
+            }
+        }
+        tb_drag.armed = tb_drag.dragging = 0;
+        relayout();
+        send_rects();
+        redraw();
+    }
+    update_hover();
+    shell_rearm();
 }
 
+// A right press: a button's jump list, a group's, a pin's, the overflow
+// button's list, Start's tools, or the strip's options. A middle press: a
+// button's app opens a NEW window, as Shift+click does (Windows and KDE both).
 static void on_button(struct uapp_window *w, int x, int y, unsigned buttons, int up) {
     (void)w;
     heard(up ? "button-up" : "button", x, y, buttons);
+    if (up || !tb_told.strip_ok || tb_along(x, y) >= tb_told.tray) return;
+    g_presses++;
+    relayout();
+    int ox, ow, bx, by, bw, bh;
+    if (buttons & WIN_MOUSE_BTN_SECONDARY) {
+        if (tb_overflow(&ox, &ow) && in_slice(ox, ow, x, y)) {
+            tb_slice(ox, ow, &bx, &by, &bw, &bh);
+            uapp_shell_win_ask(WIN_SHELL_WIN_MENU, 0, WIN_BAR_MENU_OVERFLOW, bx, by, bw, bh);
+            return;
+        }
+        for (int k = 0; k < g_nb; k++) {
+            const struct tb_button *b = &g_b[k];
+            if (!in_slice(b->x, b->w, x, y)) continue;
+            slice_of(b, &bx, &by, &bw, &bh);
+            if (b->pin_app)
+                uapp_shell_win_ask(WIN_SHELL_WIN_MENU, gui_app_hash(b->pin_app->app_id), WIN_BAR_MENU_PIN, bx, by,
+                                   bw, bh);
+            else if (b->count > 1)
+                uapp_shell_win_ask(WIN_SHELL_WIN_MENU, seq_of(b), WIN_BAR_MENU_GROUP, bx, by, bw, bh);
+            else
+                uapp_shell_win_ask(WIN_SHELL_WIN_MENU, seq_of(b), WIN_BAR_MENU_WINDOW, x, y, 0, 0);
+            return;
+        }
+        int sx, sy, sw, sh;
+        tb_start_hit(&sx, &sy, &sw, &sh);
+        int start = x >= sx && y >= sy && x < sx + sw && y < sy + sh;
+        uapp_shell_win_ask(WIN_SHELL_WIN_MENU, 0, start ? WIN_BAR_MENU_START : WIN_BAR_MENU_STRIP, x, y, 0, 0);
+        return;
+    }
+    if (buttons & WIN_MOUSE_BTN_MIDDLE) {
+        for (int k = 0; k < g_nb; k++) {
+            const struct tb_button *b = &g_b[k];
+            if (!in_slice(b->x, b->w, x, y)) continue;
+            say_peek(0, 0, 0, 0, 1);
+            say_tip(0, 0, 0, 0, 0);
+            if (b->pin_app) uapp_shell_win_ask(WIN_SHELL_WIN_LAUNCH, gui_app_hash(b->pin_app->app_id), 0, 0, 0, 0, 0);
+            else uapp_shell_win_ask(WIN_SHELL_WIN_LAUNCH, seq_of(b), 1, 0, 0, 0, 0);
+            return;
+        }
+    }
 }
 
 static void on_wheel(struct uapp_window *w, int notches) {
@@ -160,43 +511,146 @@ static void on_wheel(struct uapp_window *w, int notches) {
     heard("wheel", g_last.x, g_last.y, (unsigned)notches);
 }
 
+// --- the drawing -------------------------------------------------------------------------
+//
+// DRAWN TWICE, onto black and onto white, for true alpha (ugfx_unmix()), the
+// ground being toywm's: what nothing is drawn on comes out alpha 0, a letter's
+// edge over glass part of the letter. The two are kept, so a frame makes nothing.
+static uint32_t *g_on[2];
+static size_t g_on_n;
+
+static int room(size_t n) {
+    for (int k = 0; k < 2 && n > g_on_n; k++) {
+        uint32_t *p = realloc(g_on[k], n * 4);
+        if (!p) return 0;
+        g_on[k] = p;
+    }
+    if (n > g_on_n) g_on_n = n;
+    return 1;
+}
+
+static void on_draw(struct uapp_window *w, struct uapp_draw *d) {
+    (void)w;
+    struct ugfx_surface *to = d->surface;
+    size_t n = (size_t)to->w * (size_t)to->h;
+    relayout();
+    if (!room(n)) {   // out of memory: the ground alone, this frame
+        memset(to->pixels, 0, n * 4);
+        ugfx_mark_dirty_rect(to, 0, 0, to->w, to->h);
+        return;
+    }
+    // ONE INSTANT for both: a sweep drawn further along in the second would
+    // come out as neither.
+    uint64_t now = sys_monotonic_ns();
+    uui_anim_frame_begin(now);
+    for (int k = 0; k < 2; k++) {
+        uint32_t ground = k ? 0xFFFFFFu : 0;
+        for (size_t i = 0; i < n; i++) g_on[k][i] = ground;
+        struct ugfx_surface s = ugfx_surface_for_pixels(g_on[k], to->w, to->h);
+        tb_draw(&s, now);
+    }
+    uui_anim_frame_end();
+    tb_glide_frame_done();   // once a frame, whichever pass saw it glide
+    ugfx_unmix(to->pixels, g_on[0], g_on[1], n);
+    ugfx_mark_dirty_rect(to, 0, 0, to->w, to->h);
+    send_rects();
+}
+
+// --- what toywm says ---------------------------------------------------------------------
+
+// The next frame a flash or a busy sweep wants, in ms; -1 none. A strip
+// toywm does not draw (a fullscreen window over it) waits for its next word.
+static int g_tick_wanted;   // the last bar_next_ms() asked for a tick
+
+int bar_next_ms(void) {
+    g_tick_wanted = 0;
+    if (!drawn()) return -1;
+    uint64_t now = sys_monotonic_ns();
+    int best = -1;
+    for (int k = 0; k < g_nb; k++) {
+        int ms = -1;
+        if (g_b[k].progress == WIN_PROGRESS_BUSY && g_b[k].first >= 0) ms = 50;
+        if (g_b[k].attention && g_b[k].first >= 0) {
+            int a = tb_attention_next_ms(g_b[k].attention_ns, now);
+            if (a >= 0 && (ms < 0 || a < ms)) ms = a;
+        }
+        if (ms >= 0 && (best < 0 || ms < best)) best = ms;
+    }
+    g_tick_wanted = best >= 0;
+    return best;
+}
+
+// THE TICK ASKED FOR IS DRAWN, whatever comes after it: the flash's last edge
+// asks for none after it, and is the one that leaves the button lit for good.
+void bar_tick(void) {
+    if (g_tick_wanted) redraw();
+}
+
+static void act_nth(int n) {
+    relayout();
+    if (n >= 0 && n < g_nb) button_act(&g_b[n]);
+}
+
 int bar_event(const struct win_event *ev) {
+    if (ev->type == WIN_EV_SHELL_NTH) {
+        act_nth(ev->b);
+        return 1;
+    }
+    if (ev->type == WIN_EV_SHELL_NEWS && ev->a == WIN_SHELL_NEWS_TBPINS) {
+        start_store_load();
+        bar_list_changed();
+        return 1;
+    }
+    if (ev->type == WIN_EV_SHELL_STRIP) {
+        tb_told.bar_h = (int)((uint32_t)ev->a & 0xFFFF);
+        tb_told.col_w = (int)((uint32_t)ev->a >> 16);
+        tb_told.tray = ev->b;
+        tb_told.strip = ev->mods;
+        tb_told.strip_ok = 1;
+        bar_list_changed();
+        return 1;
+    }
     if (ev->type != WIN_EV_SHELL_BAR) return 0;
     g_heard_bar++;
-    g_w = (int)((uint32_t)ev->a & 0xFFFF);
-    g_h = (int)((uint32_t)ev->a >> 16);
-    g_x = (int16_t)((uint32_t)ev->b & 0xFFFF);
-    g_y = (int16_t)((uint32_t)ev->b >> 16);
+    int w = (int)((uint32_t)ev->a & 0xFFFF), h = (int)((uint32_t)ev->a >> 16);
+    tb_told.x = (int16_t)((uint32_t)ev->b & 0xFFFF);
+    tb_told.y = (int16_t)((uint32_t)ev->b >> 16);
     // ONLY MOVED (a slide's end) is nothing to draw: the place is for the reports.
-    int same = g_told && ev->mods == g_mods && g_win && g_w == uapp_window_width(g_win) &&
-               g_h == uapp_window_height(g_win);
-    g_mods = ev->mods;
-    g_told = 1;
-    if (same || !g_win || g_w <= 0 || g_h <= 0) return 1;
-    if (g_w != uapp_window_width(g_win) || g_h != uapp_window_height(g_win)) uapp_window_resize(g_win, g_w, g_h);
-    redraw();   // its size, edge or insets: laid out again
+    int same = tb_told.ok && ev->mods == tb_told.mods && w == tb_told.w && h == tb_told.h && g_win &&
+               w == uapp_window_width(g_win) && h == uapp_window_height(g_win);
+    tb_told.w = w;
+    tb_told.h = h;
+    tb_told.mods = ev->mods;
+    tb_told.ok = 1;
+    if (same || !g_win || w <= 0 || h <= 0) return 1;
+    if (w != uapp_window_width(g_win) || h != uapp_window_height(g_win)) uapp_window_resize(g_win, w, h);
+    bar_list_changed();   // its size, edge or insets: laid out again
     return 1;
 }
 
 void bar_list_changed(void) {
+    relayout();
+    update_hover();
     redraw();
 }
 
-static void read_theme(void) {
-    char v[16];
-    g_dark = !(usetting_get("desktop.taskbar.theme", v, sizeof v) && !strcmp(v, "light"));
+void bar_start_lit(int on) {
+    if (tb_start_up == !!on) return;
+    tb_start_up = !!on;
+    redraw();
 }
 
-// EVERY SETTING'S NEWS LANDS HERE, several times for one change: only the
-// strip's theme is drawn from, so only a change of it redraws.
+// EVERY SETTING'S NEWS LANDS HERE, several times for one change: only one the
+// strip draws from redraws it.
 void bar_setting_changed(void) {
-    int was = g_dark;
-    read_theme();
-    if (g_dark != was) redraw();
+    static uint32_t accent;
+    int changed = tb_conf_read() || accent != UTHEME_ACCENT;
+    accent = UTHEME_ACCENT;
+    if (changed) bar_list_changed();
 }
 
 void bar_start(struct uapp *a) {
-    read_theme();
+    tb_conf_read();
     g_win = uapp_window_open(a, &(struct uapp_window_desc){
         .title = "Taskbar", .w = 1, .h = 1, .shell = 4, .on_draw = on_draw,
         .on_press = on_press, .on_release = on_release, .on_motion = on_motion, .on_leave = on_leave,
@@ -205,7 +659,7 @@ void bar_start(struct uapp *a) {
     if (!g_win) fprintf(stderr, "deskshell: no window for the taskbar\n");
 }
 
-// --- `diag start bar` ------------------------------------------------------------
+// --- the reports ---------------------------------------------------------------------------
 
 static char *g_out;
 static int g_len, g_cap_out;
@@ -229,31 +683,156 @@ static void put_str(const char *s) {
     g_out[g_len] = 0;
 }
 
-int bar_report(char *out, int cap) {
-    static const char *const EDGE[] = { "bottom", "top", "left", "right" };
+static void begin(char *out, int cap) {
     g_out = out;
     g_cap_out = cap;
     g_len = 0;
-    if (g_told) layout();   // as the next frame would draw it
+}
+
+static const char *const EDGE[] = { "bottom", "top", "left", "right" };
+
+int bar_report(char *out, int cap) {
+    begin(out, cap);
     put("{\"told\":%s,\"w\":%d,\"h\":%d,\"x\":%d,\"y\":%d,\"edge\":\"%s\",\"out\":%s,\"drawn\":%s,"
-        "\"insets\":[%d,%d,%d,%d],\"size\":[%d,%d],\"hover\":%d,\"pressed\":%d,"
+        "\"insets\":[%d,%d,%d,%d],\"size\":[%d,%d],\"strip\":{\"told\":%s,\"bar_h\":%d,\"col_w\":%d,\"tray\":%d,"
+        "\"glass\":%s},\"hover\":%d,"
         "\"last\":{\"ev\":\"%s\",\"x\":%d,\"y\":%d,\"buttons\":%u},\"motions\":%u,\"presses\":%u,\"clicks\":%u,"
-        "\"heard\":%u,\"redraws\":%u,"
-        "\"ink\":{\"button\":%u,\"focus\":%u,\"text\":%u},\"buttons\":[",
-        g_told ? "true" : "false", g_w, g_h, g_x, g_y, EDGE[WIN_BAR_EDGE(g_mods)],
-        g_mods & WIN_BAR_OUT ? "true" : "false", drawn() ? "true" : "false", WIN_BAR_INSET(g_mods, 0),
-        WIN_BAR_INSET(g_mods, 1), WIN_BAR_INSET(g_mods, 2), WIN_BAR_INSET(g_mods, 3),
-        g_win ? uapp_window_width(g_win) : 0, g_win ? uapp_window_height(g_win) : 0, g_hover, g_pressed,
-        g_last.ev, g_last.x, g_last.y, g_last.buttons, g_motions, g_presses, g_clicks, g_heard_bar, g_redraws,
-        base_ink() & 0xFFFFFFu,
-        focus_ink() & 0xFFFFFFu, text_ink() & 0xFFFFFFu);
-    for (int i = 0; i < g_nbtn; i++) {
-        const struct btn *b = &g_btn[i];
-        int x = g_x + b->x, y = g_y + b->y;
-        put("%s{\"seq\":%u,\"title\":\"", i ? "," : "", b->seq);
-        put_str(b->title);
-        put("\",\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,\"cx\":%d,\"cy\":%d,\"focused\":%s}", x, y, b->w, b->h,
-            x + b->w / 2, y + b->h / 2, b->focused ? "true" : "false");
+        "\"heard\":%u,\"redraws\":%u}\r\n",
+        tb_told.ok ? "true" : "false", tb_told.w, tb_told.h, tb_told.x, tb_told.y, EDGE[tb_edge()],
+        tb_told.mods & WIN_BAR_OUT ? "true" : "false", drawn() ? "true" : "false", WIN_BAR_INSET(tb_told.mods, 0),
+        WIN_BAR_INSET(tb_told.mods, 1), WIN_BAR_INSET(tb_told.mods, 2), WIN_BAR_INSET(tb_told.mods, 3),
+        g_win ? uapp_window_width(g_win) : 0, g_win ? uapp_window_height(g_win) : 0,
+        tb_told.strip_ok ? "true" : "false", tb_told.bar_h, tb_told.col_w, tb_told.tray,
+        tb_told.strip & WIN_STRIP_GLASS ? "true" : "false", tb_hover, g_last.ev, g_last.x, g_last.y,
+        g_last.buttons, g_motions, g_presses, g_clicks, g_heard_bar, g_redraws);
+    return g_len;
+}
+
+static const char *progress_name(int st) {
+    static const char *const names[] = { "none", "normal", "paused", "error", "busy" };
+    return st >= 0 && st < (int)(sizeof names / sizeof names[0]) ? names[st] : "?";
+}
+
+// IN SCREEN COORDINATES: along the strip the band's are the screen's; across
+// it the band's place is added. A thing's centre is the middle of its slice of
+// the band, whichever edge the strip is on: what a test clicks.
+#define CX(pos, len) (tb_vertical() ? tb_told.x + tb_told.w / 2 : (pos) + (len) / 2)
+#define CY(pos, len) (tb_vertical() ? (pos) + (len) / 2 : tb_told.y + tb_told.h / 2)
+#define SX(v) (tb_told.x + (v))
+#define SY(v) (tb_told.y + (v))
+
+int bar_taskbar_report(char *out, int cap) {
+    begin(out, cap);
+    relayout();
+    const struct win_view_list *l = winlist();
+    uint64_t now = sys_monotonic_ns();
+    static const char *const COMBINE[] = { "full", "always", "never" };
+    // What it was laid out by, for the reader to see it is the compositor's
+    // strip as it is now (DebugConsole.taskbar()).
+    put("{\"told\":%s,\"serial\":%u,\"band\":{\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d},\"position\":\"%s\","
+        "\"tray_x\":%d,\"conf\":{\"buttons_kind\":\"%s\",\"align_center\":%s,\"start_center\":%s,"
+        "\"theme\":\"%s\",\"combine\":\"%s\"},",
+        tb_told.ok && tb_told.strip_ok ? "true" : "false", l->serial, tb_told.x, tb_told.y, tb_told.w, tb_told.h,
+        EDGE[tb_edge()], tb_told.tray, tb_conf.icons ? "icons" : "labelled",
+        tb_conf.align_center ? "true" : "false", tb_conf.start_center ? "true" : "false",
+        tb_conf.dark ? "dark" : "light", COMBINE[tb_conf.combine]);
+    put("\"pin_ids\":[");
+    for (int k = 0; k < start_store_tb_count(); k++) {
+        put("%s\"", k ? "," : "");
+        put_str(start_store_tb_at(k));
+        put("\"");
+    }
+    put("],");
+    int sx, sy, sw, sh, mx, my, msz;
+    tb_start_hit(&sx, &sy, &sw, &sh);
+    // `start` is the HIT rect (the band's height, and from the corner when
+    // Start is first); `mark` the drawn mark's, null for the word.
+    put("\"start\":{\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,\"cx\":%d,\"cy\":%d,\"mark\":", SX(sx), SY(sy), sw, sh,
+        SX(sx) + sw / 2, SY(sy) + sh / 2);
+    if (tb_start_icon(&mx, &my, &msz)) put("{\"x\":%d,\"y\":%d,\"size\":%d}},", SX(mx), SY(my), msz);
+    else put("null},");
+    const char *hover_seq = "0";
+    char hs[16];
+    if (tb_hover >= 0 && tb_hover < l->count) {
+        snprintf(hs, sizeof hs, "%u", l->r[tb_hover].open_seq);
+        hover_seq = hs;
+    }
+    // A window's hover is its open_seq (`hover_seq`), which the reader turns
+    // into its `gui windows` number; Start's, the overflow's and a pin's are
+    // the tokens below -1.
+    put("\"hover\":%d,\"hover_seq\":%s,\"armed\":%s,\"dragging\":%s,\"gliding\":%s,\"glide_frames\":%u,",
+        tb_hover >= 0 ? 0 : tb_hover, hover_seq, tb_drag.armed ? "true" : "false",
+        tb_drag.dragging ? "true" : "false", tb_gliding() ? "true" : "false", (unsigned)tb_glide_frames());
+    int ox, ow, oc = tb_overflow(&ox, &ow);
+    if (oc)
+        put("\"overflow\":{\"x\":%d,\"w\":%d,\"cx\":%d,\"cy\":%d,\"count\":%d,\"open\":%s},", ox, ow, CX(ox, ow),
+            CY(ox, ow), oc, tb_told.strip & WIN_STRIP_OVERFLOW ? "true" : "false");
+    else
+        put("\"overflow\":null,");
+    // The numbers Super shows on the buttons (strip order, pins counted).
+    put("\"numbers\":[");
+    for (int i = 0, shown = 0; i < g_nb; i++) {
+        int bx, by, bw, bh;
+        if (!tb_number_rect(&g_b[i], i, tb_draw_x(&g_b[i], now), &bx, &by, &bw, &bh)) continue;
+        put("%s{\"n\":%d,\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d}", shown++ ? "," : "", i + 1, SX(bx), SY(by), bw, bh);
+    }
+    const uint32_t *hseq;
+    put("],\"hidden\":%d,\"buttons\":[", tb_hidden(&hseq));
+    int listed = 0, cut = 0;
+    for (int i = 0; i < g_nb; i++) {
+        const struct tb_button *b = &g_b[i];
+        if (b->first < 0) continue;   // a pin with no window: in `pins` below
+        if (g_len > g_cap_out - 2048) { cut = 1; break; }   // room for the pins and the ending
+        const struct win_view_row *r = &l->r[b->first];
+        int pos = tb_draw_x(b, now);
+        put("%s{\"seq\":%u,\"title\":\"", listed ? "," : "", r->open_seq);
+        put_str(r->title);
+        put("\",\"app_id\":\"");
+        put_str(r->app_id);
+        put("\",\"pinned\":%s,\"label\":\"", b->pinned ? "true" : "false");
+        put_str(b->label);
+        put("\",\"elided\":%s,\"key\":%u,\"dragging\":%s,\"x\":%d,\"w\":%d,\"count\":%d,\"cx\":%d,\"cy\":%d,",
+            b->elided ? "true" : "false", (unsigned)b->key, b->dragging ? "true" : "false", b->x, b->w, b->count,
+            CX(b->x, b->w), CY(b->x, b->w));
+        int px, py, psz;
+        if (tb_pin_rect(b, pos, &px, &py, &psz)) put("\"pin\":{\"x\":%d,\"y\":%d,\"size\":%d},", SX(px), SY(py), psz);
+        else put("\"pin\":null,");
+        int qx, qy, qw, qh;
+        if (tb_progress_rect(b, pos, &qx, &qy, &qw, &qh))
+            put("\"progress\":{\"state\":\"%s\",\"permille\":%d,\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d},",
+                progress_name(b->progress), b->permille, SX(qx), SY(qy), qw, qh);
+        else
+            put("\"progress\":null,");
+        // Attention: asked, and drawn lit at this instant (it flashes).
+        put("\"attention\":%s,\"lit\":%s,", b->attention ? "true" : "false",
+            b->attention && tb_attention_lit(b->attention_ns, now) ? "true" : "false");
+        char num[4];
+        int bx, by, bw, bh;
+        int bk = tb_badge_rect(b, pos, &bx, &by, &bw, &bh, num, sizeof num);
+        if (bk)
+            put("\"badge\":{\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,\"text\":\"%s\",\"app\":%s}}", SX(bx), SY(by), bw, bh,
+                num, bk == 2 ? "true" : "false");
+        else
+            put("\"badge\":null}");
+        listed++;
+    }
+    put("],\"listed\":%d,\"truncated\":%s,\"pins\":[", listed, cut ? "true" : "false");
+    // THE PINS, in their order: where each one's button is -- its own while
+    // the app has no window, its first window's while it runs.
+    for (int k = 0; k < start_store_tb_count(); k++) {
+        const char *id = start_store_tb_at(k);
+        int at = -1;
+        for (int i = 0; at < 0 && i < g_nb; i++) {
+            const struct gui_app *a = g_b[i].pin_app ? g_b[i].pin_app : g_b[i].pinned ? tb_entry_of(g_b[i].first) : 0;
+            if (a && a->app_id && !strcmp(a->app_id, id)) at = i;
+        }
+        put("%s{\"app_id\":\"", k ? "," : "");
+        put_str(id);
+        if (at < 0) { put("\",\"shown\":false}"); continue; }
+        put("\",\"shown\":true,\"running\":%s,\"label\":\"", g_b[at].first >= 0 ? "true" : "false");
+        put_str(g_b[at].label);
+        put("\",\"key\":%u,\"x\":%d,\"w\":%d,\"cx\":%d,\"cy\":%d}", (unsigned)g_b[at].key, g_b[at].x, g_b[at].w,
+            CX(g_b[at].x, g_b[at].w), CY(g_b[at].x, g_b[at].w));
     }
     put("]}\r\n");
     return g_len;

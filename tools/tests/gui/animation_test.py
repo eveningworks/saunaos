@@ -30,7 +30,6 @@ RUNNER = {
 
 import argparse
 import os
-import re
 import sys
 import tempfile
 import time
@@ -492,9 +491,7 @@ def run_glide_pacing(dbg, qmp, res):
             return
 
         def glides():
-            t = dbg.send("gui taskbar --json") or ""
-            m = re.findall(r'"glide_frames":(\d+)', t)
-            return int(m[0]) if m else -1
+            return dbg.taskbar().get("glide_frames", -1)
 
         times = {"on": [], "off": []}
         glided = 0
@@ -514,7 +511,7 @@ def run_glide_pacing(dbg, qmp, res):
                 if m["n"] != n0:
                     break
             # The glide finished before the next toggle.
-            poll(lambda: '"gliding":false' in (dbg.send("gui taskbar --json") or ""), 5, step=0.05)
+            poll(lambda: dbg.taskbar().get("gliding") is False, 5, step=0.05)
             if setting == "on" and glides() > g0:
                 glided += 1
             times[setting].append(m["present"] if m and m["n"] != n0 else None)

@@ -14,6 +14,10 @@ struct win_event;
 // WIN_SHELL_NEWS_WINDOWS; 1 when the event was its.
 int winlist_event(const struct win_event *ev);
 const struct win_view_list *winlist(void);
+// A drop on the strip, taken into this copy until toywm's next list says the
+// same: the buttons starting with `starters` in this order (a group's every
+// row with `grouped`), then every other row.
+void winlist_order(const uint32_t *starters, const uint8_t *grouped, int n);
 
 // `diag start windows`: the list as last read, as JSON. `diag start win OP
 // SEQ`, a test's lever: asks WIN_REQ_SHELL_WIN's OP (click, activate,

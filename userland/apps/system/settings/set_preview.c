@@ -729,8 +729,8 @@ static int mini_label(const struct mini_btn *b, char *buf, int cap) {
     return ugfx_text_width(buf);
 }
 
-// The strip's Start button and window buttons, laid out as wm_taskbar.c's
-// taskbar_layout() does: labelled buttons shrink before they overflow, and
+// The strip's Start button and window buttons, laid out as the desktop
+// shell's tb_layout() does (deskshell/taskbar_layout.c): labelled buttons shrink before they overflow, and
 // a centred Start leads the centred group.
 static void mini_tb_draw(struct ugfx_surface *s, int x, int y, int w, int bar, const struct mini_tb *t) {
     int ch = ugfx_char_h(), pad = ch / 4, ip = bar - ch / 2 - pad, gap = pad;

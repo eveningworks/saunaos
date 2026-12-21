@@ -386,9 +386,9 @@ void wm_glass_draw_shell(const struct window *w, const struct win_shell_ground *
     wm_stage(was);
 }
 
-void wm_glass_draw_marked(const struct window *w) {
+void wm_glass_draw_over(const struct window *w) {
     int was = wm_stage(WMS_GLASS);
-    over_ground(w, 0);
+    over_ground(w, 1);
     wm_stage(was);
 }
 

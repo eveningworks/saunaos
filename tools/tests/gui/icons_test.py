@@ -402,25 +402,16 @@ def run(dbg, qmp, tmp, res):
     while time.time() < deadline and dbg.window("Untitled - Notepad") is None:
         time.sleep(0.5)
     time.sleep(1.0)
-    tb = dbg.send("gui taskbar --json") or ""
+    # The compositor's half and the desktop shell's buttons, merged
+    # (DebugConsole.taskbar()).
+    try:
+        tbj = dbg.taskbar()
+    except ValueError:
+        tbj = {}
+    tb = str(tbj)
     im3 = shot(qmp, tmp, "icons-taskbar.png")
     p3 = im3.load()
-    # THE LAST {...}, not the whole reply: the kernel talks on the same
-    # channel, so a log line can land in front of the JSON. Parsing the
-    # buffer whole turned a run where icons were deliberately missing
-    # into "no taskbar button", which is a harness failure wearing a
-    # feature failure's clothes.
-    import json as _json
-    btns = []
-    tbj = {}
-    start = tb.rfind("{\"y\"")
-    if start < 0:
-        start = tb.rfind("{")
-    try:
-        tbj = _json.loads(tb[start:]) if start >= 0 else {}
-        btns = tbj.get("buttons", [])
-    except ValueError:
-        pass
+    btns = tbj.get("buttons", [])
     res.check("the taskbar reports a button for the open window", len(btns) >= 1,
               f"taskbar json: {tb[:160]}")
     state = dbg.send("gui state") or ""
@@ -572,21 +563,9 @@ def run(dbg, qmp, tmp, res):
     # a screenshot of the button and have the window buttons sitting on
     # top of it.
     def taskbar_json():
-        """`gui taskbar --json`, or None.
-
-        THE LAST {...}, not the whole reply -- the kernel talks on this
-        channel too, so a log line can land in front of the JSON. Same
-        rule the taskbar section above already had to learn.
-        """
-        import json as _j
-        tb = dbg.send("gui taskbar --json") or ""
-        st = tb.rfind('{"y"')
-        if st < 0:
-            st = tb.rfind("{")
-        if st < 0:
-            return None
+        """The taskbar's report (DebugConsole.taskbar()), or None."""
         try:
-            return _j.loads(tb[st:])
+            return dbg.taskbar()
         except ValueError:
             return None
 

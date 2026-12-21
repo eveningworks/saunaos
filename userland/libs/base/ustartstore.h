@@ -40,6 +40,9 @@ extern "C" {
 // whole file, so a second writer would put back the first one's old values.
 // The writer says how it writes; with none, a change is this process's memory
 // alone and the next load reads what the writer made of it.
+// The file's name, in the person's config directory (base/uconf.h).
+#define START_STORE_FILE "start-menu.conf"
+
 struct etc_config_buf;
 struct start_store_io {
     int (*load)(const char *path, struct etc_config_buf *buf);

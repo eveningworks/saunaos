@@ -67,8 +67,8 @@ struct win_shell_ground;
 void wm_glass_draw_shell(const struct window *w, const struct win_shell_ground *g);
 
 // THE STRIP'S SURFACE (wm_shellbar.h) over the strip's ground, just painted:
-// a pixel marked WIN_GLASS_PX is the ground's, any other is drawn opaque.
-void wm_glass_draw_marked(const struct window *w);
+// its pixels are straight ARGB, alpha 0 the ground's.
+void wm_glass_draw_over(const struct window *w);
 
 // A DESKLET's ARGB content (wm_desklets.h): alpha 0 shows the scene as it
 // is; any other pixel is laid over it -- over it FROSTED when the desklet

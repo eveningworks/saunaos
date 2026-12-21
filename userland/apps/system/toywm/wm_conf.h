@@ -48,6 +48,9 @@ int wm_conf_set(const char *path, const char *key, const char *value);
 
 // Removes a key, written behind the same way; 1 once queued.
 int wm_conf_unset(const char *path, const char *key);
+// A write to `path` is queued or on the worker: another process reading the
+// file now reads it without that write (the desktop shell's pins).
+int wm_conf_writing(const char *path);
 
 // A SETTING written on the worker, the same way (usetting_set(): a file
 // rewritten, or the kernel asked to write one). `done(rc, ctx)` runs on the

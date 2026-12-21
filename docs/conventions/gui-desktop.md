@@ -369,10 +369,10 @@ this the obvious way), not from how much history it accumulated.
   capture control, as before.
 
 - **The TASKBAR'S LAYOUT IS ONE FUNCTION, and past a floor it groups by
-  app.** `taskbar_layout()` (`userland/apps/system/toywm/wm_taskbar.c`) decides which
-  buttons exist, how wide they are and what each stands for; the
-  renderer, both hit-tests in `wm_input.c` and the debug console all
-  read it. **Do not reintroduce a width constant** -- `win_btn_w()` was
+  app.** `tb_layout()` (the desktop shell's `taskbar_layout.c`, toywm's
+  `wm_taskbar.c` until stage 4 moved it) decides which buttons exist, how
+  wide they are and what each stands for; the drawing, the hit tests and
+  `diag start taskbar` all read it. **Do not reintroduce a width constant** -- `win_btn_w()` was
   one, three places walked the list with it, and buttons ran off the
   screen edge and under the clock because no single place could shrink
   them. The fourth walk, in the debug console, had already drifted eight
@@ -395,14 +395,15 @@ this the obvious way), not from how much history it accumulated.
   `icons`, `desktop.taskbar.align` and `desktop.start.position` (shown
   on the Desktop > Start page) = `left` | `center`, `desktop.taskbar.float` = `off` | `on` -- Plasma's shape,
   where each is its own control -- and `desktop.taskbar.theme` = `dark` |
-  `light` picks `taskbar_palette()`. ONE `taskbar_layout()` places every
+  `light` picks the palette (`tb_palette()`, toywm's `taskbar_palette()` for the
+  ground: the same values). ONE `tb_layout()` places every
   combination: Start first, taking its room out of the strip, then the
   buttons sized for what is left and placed by alignment; a centred
   Start over left-aligned buttons sits alone in the middle.
-  `draw_taskbar()` branches once per indicator. **Hit-test against the BAND,
+  `tb_draw()` branches once per indicator. **Hit-test against the BAND,
   draw inside the PANEL**: the screen's bottom edge hits the button
   above it (Fitts), the Start button owns the corner when it is
-  leftmost (`taskbar_start_hit_rect()`), and the gap under a floating
+  leftmost (`tb_start_hit()`), and the gap under a floating
   panel is the strip's, not the desktop's. **A floating panel DEFLATES
   while any window is maximized** -- `taskbar_thick` never moves with the
   panel's shape. **The strip lists and groups by `struct
@@ -410,19 +411,22 @@ this the obvious way), not from how much history it accumulated.
   changes on every click; `open_seq` is a window's IDENTITY (peek, a
   button's `key`), `task_rank` its PLACE. **A press on a button only
   ARMS it**: the click acts on release, and 4px of movement first makes
-  it a drag, which `taskbar_layout()` itself turns into the live row
-  (`apply_drag()`) and the release commits into ranks. Buttons are
-  DRAWN at `taskbar_draw_x()` (a glide) and HIT at their layout x.
+  it a drag, which `tb_layout()` itself turns into the live row
+  (`tb_apply_drag()`) and the release commits into ranks (toywm's, asked
+  with ORDER). Buttons are DRAWN at `tb_draw_x()` (a glide) and HIT at
+  their layout x.
   **A GROUP SAYS HOW MANY**: a labelled one in its label, under the
   app's registry name ("Notepad (3)", never the app id); an icons-only
   one in a count badge on the icon's top-right corner
-  (`taskbar_badge_rect()`, drawn in the strip's ink with the caption
+  (`tb_badge_rect()`, drawn in the strip's ink with the caption
   font), because the running pill under the icon is taken by the focus.
-  `gui taskbar --json` reports all of it;
+  `DebugConsole.taskbar()` reports all of it (`gui taskbar --json` and
+  `diag start taskbar`, merged);
   `tools/tests/gui/taskbar_style_test.py` checks each where it is drawn.
 
 - **EVERY PART OF THE TASKBAR ANSWERS A RIGHT-CLICK, EXCEPT THE TRAY**
-  (`taskbar_handle_right_click()`). A window button opens that window's
+  (deskshell's `bar.c`, `on_button()`, asking toywm's menus with MENU). A
+  window button opens that window's
   menu (a group, its list); the Start button its tools menu -- the
   system programs by AppId, then Leave > through the Leave page, which
   is Windows' Win+X shape; the empty strip Task Manager, the taskbar's
@@ -560,18 +564,18 @@ this the obvious way), not from how much history it accumulated.
   `quick_test.py` checks Back ends above the first row.
 
 - **THE PINS LEAD THE STRIP, A RUNNING PIN'S WINDOWS STAND IN ITS
-  PLACE, AND A DRAG STAYS ON ITS OWN SIDE.** `taskbar_layout()` resolves
+  PLACE, AND A DRAG STAYS ON ITS OWN SIDE.** `tb_layout()` resolves
   `ustartstore.h`'s `taskbar` list against the registry each layout
   (`resolve_pins()`): a pin with no window is an icon-wide button with
   `first == -1` and `pin_app` set -- so every reader of a button's
   `first` (hit rects, hover, the renderer, `gui taskbar`) checks it --
   and a running one's windows are emitted in its slot, flagged `pinned`.
-  Unpinned windows follow in `task_rank` order. `apply_drag()` keeps a
+  Unpinned windows follow in `task_rank` order. `tb_apply_drag()` keeps a
   pinned button among the pins and the rest after them (KDE's "Keep
   launchers separate"), because the next layout would move it back; a
-  drop writes the pins' order (`start_store_tb_reorder()`). A pin's
-  hover token is `TASKBAR_HOVER_PIN(registry index)`. `gui taskbar
-  --json` lists window buttons in `buttons` and every pin in `pins`;
+  drop asks toywm to write the pins' order (PIN_ORDER,
+  `start_store_tb_reorder()`). A pin's hover token is `TB_HOVER_PIN(registry
+  index)`. `DebugConsole.taskbar()` lists window buttons in `buttons` and every pin in `pins`;
   `gui pins set` sets them for a test. `tools/tests/gui/pins_test.py`.
 
 - **`Exec=builtin:` is GONE, and ring 0 contains no applications.**

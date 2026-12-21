@@ -7,7 +7,8 @@ WHAT THIS IS
 The reported bug was a screenshot of thirteen windows with the last
 taskbar button clipped by the right edge and running under the clock
 (docs/roadmap/bugs.md, fixed). The strip's layout is one function now --
-`taskbar_layout()` in userland/apps/system/toywm/wm_taskbar.c -- and this drives it past
+`tb_layout()` in the desktop shell's userland/apps/system/deskshell/taskbar_layout.c
+(toywm's taskbar_layout() until stage 4 moved it) -- and this drives it past
 every threshold it has: natural width, shrink-to-fit, the floor, and
 grouping by application.
 
@@ -17,7 +18,8 @@ grouping by application.
 
 WHY IT ASSERTS ON JSON AND NOT ON PIXELS
 ----------------------------------------
-`gui taskbar --json` comes from the SAME taskbar_layout() that draws the
+`gui taskbar --json` (merged with the shell's half, DebugConsole.taskbar())
+comes from the SAME tb_layout() that draws the
 buttons and that hit-tests them -- that is the whole point of the file it
 lives in. Before this change the debug console was a fourth, independent
 walk of the window list, and it was already wrong: it placed button 0 at

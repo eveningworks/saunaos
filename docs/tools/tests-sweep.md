@@ -737,9 +737,9 @@ precondition from `tools/lib/preconditions.py`; missing is a SKIP),
   never reached the code under test" trap exactly.
 - **`taskbar_test.py`** -- opens Notepad until the taskbar overflows,
   and asserts the strip never reaches the tray. Checks against
-  `gui taskbar --json`, which comes from the SAME `taskbar_layout()`
-  that draws the buttons and hit-tests them (`userland/apps/system/toywm/wm_taskbar.c`)
-  -- before that fix the debug console was a fourth, independent walk of
+  `DebugConsole.taskbar()`, which comes from the SAME `tb_layout()`
+  that draws the buttons and hit-tests them (the desktop shell's
+  `userland/apps/system/deskshell/taskbar_layout.c`) -- before that fix the debug console was a fourth, independent walk of
   the window list and was already eight pixels wrong, so every test
   click aimed at a reported button centre missed it. Drives every
   threshold the layout has: natural width, shrink-to-fit, the floor, and

@@ -821,16 +821,21 @@ gui latency [reset] | frames [reset] | pacing [on|vblank|refresh|off] | present 
 gui idle [start|stop|screenoff] | background   the idle clock and saver; the live-wallpaper client
 gui shell [open|close]   the desktop shell's pid and its Start: down, opening or up, its rect, as JSON;
                          `win`, the window list published to it (generation, serial, rows) and
-                         the buttons' rects it sent; `bar`, the strip's surface: the switch,
-                         its rect, whether it shows
-gui shell bar on|off     hand the strip to the shell, which draws a placeholder over toywm's
-                         ground and takes the pointer on it -- a TEST LEVER, off by default
-diag start bar           the strip as the shell has it: what it was told (size, place, edge,
-                         insets), the last pointer event it heard, and the buttons it drew
-                         in screen coordinates, as JSON
+                         the buttons' rects it sent (Start's box as seq 0); `bar`, the strip's
+                         surface: its rect, whether it shows, where the tray starts
+gui taskbar [--json]     the strip, toywm's half: the band, the panel, the settings, the tray's
+                         end, the show-desktop strip, each listed window's open_seq and `gui
+                         windows` number (`nth`); DebugConsole.taskbar() adds the shell's half
+                         under the keys this report carried when toywm drew the whole strip
+diag start taskbar       the strip as the shell laid it out: Start, the buttons, the pins, the
+                         overflow button, the hover, a drag, Super's numbers, in screen
+                         coordinates, as JSON
+diag start bar           the strip's surface as the shell has it: what it was told (size, place,
+                         edge, insets, the bar's thickness, the tray's start, glass), the last
+                         pointer event it heard and its press, click and redraw counts, as JSON
 diag start windows       that window list as the shell last read it (base/uwinview.h), as JSON
 diag start win OP SEQ    the shell asks OP (click, activate, minimize, close, close_app) of
-                         window SEQ (its open_seq) -- a TEST LEVER; `win rects` sends made-up rects
+                         window SEQ (its open_seq) -- a TEST LEVER
 gui desklets             the desklet host's pid and each desklet's rect, its card's, blur, focus, whether it is out of sight and its last frame's number, and the guide lines shown, as JSON
 gui watch X Y W H | ID | off ID|all   a rect of the COMPOSED frame, hashed after every
                          frame that drew into it, a change recorded with its frame,

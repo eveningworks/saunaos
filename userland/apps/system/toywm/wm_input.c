@@ -375,41 +375,25 @@ void wm_handle_left_click(int mx, int my) {
 
     // A side strip's inner edge is its resize handle, before its buttons.
     if (taskbar_resize_begin(mx, my)) return;
-    // THE STRIP HANDED TO THE SHELL (wm_shellbar.h): the press is its surface's,
-    // and nothing is raised or focused by it.
+    // THE STRIP IS THE SHELL'S (wm_shellbar.h): a press on its buttons' part
+    // is its surface's, and nothing is raised or focused by it.
     if (wm_shellbar_at(mx, my)) {
         wm_shellbar_press(mx, my, 0x1);
         return;
     }
+    // THE TRAY'S END IS OURS: the show-desktop strip, and the clock, which
+    // opens its card by the tray's own rect (wm_tray.h) -- an app's tray item
+    // moves the clock left. The cards' row opens it first (wm_cards_click());
+    // this is for a press it did not take. The tray's items act on release
+    // (tray_update_press()).
     if (taskbar_band_hit(mx, my) && !wm_top_covers_screen()) {
-        int sx, sy, sw, sh;
-        taskbar_start_hit_rect(&sx, &sy, &sw, &sh);
-        if (uui_hit(sx, sy, sw, sh, mx, my)) {
-            wm_shell_start_open();   // closes the other popups itself
-            WM_REDRAW();
-            return;
-        }
         if (tray_showdesk_at(mx, my)) {
             wm_show_desktop_toggle();
             return;
         }
-        // THE CLOCK OPENS ITS CARD, by the tray's own rect (wm_tray.h): an
-        // app's tray item moves the clock left. The cards' row opens it first
-        // (wm_cards_click()); this is for a press it did not take.
-        {
-            int cx, cy, cw, ch;
-            if (tray_clock_rect(&cx, &cy, &cw, &ch) &&
-                uui_hit(cx, cy, cw, ch, mx, my)) {
-                wm_cards_open(WIN_CARD_CALENDAR, 0);
-                return;
-            }
-        }
-        // The window buttons, their layout and what a click on one does
-        // all live in wm_taskbar.c -- this used to walk the windows with
-        // a fixed button width, as did the right-click path below and
-        // draw_taskbar(), and three walks of one strip is how buttons
-        // came to be drawn where nothing would hit-test them.
-        taskbar_handle_click(mx, my);
+        int cx, cy, cw, ch;
+        if (tray_clock_rect(&cx, &cy, &cw, &ch) && uui_hit(cx, cy, cw, ch, mx, my))
+            wm_cards_open(WIN_CARD_CALENDAR, 0);
         return;
     }
 
@@ -958,15 +942,14 @@ static void ctx_toggle_pin(void *ctx) {
 // partial release when another button is still held there.
 void wm_handle_thumb_button(int mx, int my, unsigned btn) {
     // The strip is drawn over any window reaching under it, so it takes
-    // the press first, as wm_handle_left_click() lets it -- the shell's, when
-    // the strip is.
+    // the press first, as wm_handle_left_click() lets it: its buttons' part
+    // is the shell's (a middle press opens a new window there), and the
+    // tray's end hears nothing.
     if (wm_shellbar_at(mx, my)) {
         wm_shellbar_press(mx, my, btn);
         return;
     }
-    if (btn == WIN_MOUSE_BTN_MIDDLE ? taskbar_handle_middle_click(mx, my)
-                                    : taskbar_band_hit(mx, my) && !wm_top_covers_screen())
-        return;
+    if (taskbar_band_hit(mx, my) && !wm_top_covers_screen()) return;
     if (btn == WIN_MOUSE_BTN_MIDDLE && wm_title_tab_middle_press(mx, my)) return;
     const int *zorder = wm_stacking(0);
     for (int z = window_count - 1; z >= 0; z--) {
@@ -1077,10 +1060,8 @@ void wm_handle_right_click(int mx, int my) {
         wm_shellbar_press(mx, my, 0x2);
         return;
     }
-    if (taskbar_band_hit(mx, my) && !wm_top_covers_screen()) {
-        taskbar_handle_right_click(mx, my);
-        return; // a button's window menu, the Start button's tools, or the strip's options
-    }
+    // The tray takes no right click: its items act on a left one.
+    if (taskbar_band_hit(mx, my) && !wm_top_covers_screen()) return;
 
     const int *zorder = wm_stacking(0);
     for (int z = window_count - 1; z >= 0; z--) {

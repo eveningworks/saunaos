@@ -9,7 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define START_CONF "start-menu.conf"
+#define START_CONF START_STORE_FILE
 
 static struct start_store_io g_io = { uconf_load, 0, 0 };
 void start_store_use(const struct start_store_io *io) { g_io = *io; }

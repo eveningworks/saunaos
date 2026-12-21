@@ -442,6 +442,8 @@ class DebugConsole:
         malformed output."""
         if command == "gui menu --json":
             return self.menu()   # the shell's to answer, not the WM's
+        if command == "gui taskbar --json":
+            return self.taskbar()   # the buttons are the shell's
         m = re.fullmatch(r"gui (%s) --json" % "|".join(CARD_REPORTS), command)
         if m:
             return self.card(m.group(1))
@@ -1095,8 +1097,58 @@ class DebugConsole:
                 return (sub["x"] + sub["w"] // 2, r["cy"])
         return None
 
-    def taskbar(self):
-        return self.json("gui taskbar --json")
+    # What the desktop shell's half of `gui taskbar --json` carries (`diag
+    # start taskbar`, already on the screen), and its value with no shell.
+    TASKBAR_SHELL_KEYS = {"start": None, "buttons": [], "pins": [], "overflow": None, "hover": -1,
+                          "armed": False, "dragging": False, "gliding": False, "glide_frames": 0,
+                          "numbers": [], "hidden": 0, "listed": 0, "truncated": False}
+    # What both halves say: the shell's must be the compositor's strip as it is
+    # NOW, or one of them is a message behind the other.
+    TASKBAR_AGREE = ("band", "position", "tray_x", "serial", "pin_ids")
+    TASKBAR_CONF = ("buttons_kind", "align_center", "start_center", "theme", "combine")
+
+    def taskbar(self, timeout=3.0):
+        """The taskbar's report, on the SCREEN, under the keys `gui taskbar
+        --json` carried when the compositor drew the whole strip.
+
+        Two programs know half each (docs/design/deskshell-design.md, "The
+        taskbar (stage 4)"): toywm keeps the band, the panel, the settings,
+        the tray's end and the show-desktop strip (`gui taskbar --json`); the
+        desktop shell lays out and draws Start, the buttons, the pins and the
+        overflow button (`diag start taskbar`, screen coordinates). A button's
+        `index` and the `hover` are `gui windows` numbers, which toywm's `nth`
+        maps from the window's open_seq. Asked again until both describe the
+        same strip -- the band, the edge, the tray's start, the settings, the
+        window list's serial and the pins' order -- so a setting or a window just changed is
+        not read half old; past `timeout` the last pair is merged as it is."""
+        deadline = time.time() + timeout
+        while True:
+            t = self._json("gui taskbar --json")
+            s = None
+            if t.get("shell"):
+                try:
+                    s = self._json("diag start taskbar")
+                except ValueError:
+                    s = None   # the shell is restarting
+            if s is None or (s.get("told") and all(s.get(k) == t.get(k) for k in self.TASKBAR_AGREE) and
+                             all(s.get("conf", {}).get(k) == t.get(k) for k in self.TASKBAR_CONF)):
+                break
+            if time.time() >= deadline:
+                break
+            time.sleep(0.05)
+        m = dict(t)
+        if "nth" not in t:
+            return m   # a build whose compositor drew the whole strip
+        nth = {seq: n for seq, n in t["nth"]}
+        for k, empty in self.TASKBAR_SHELL_KEYS.items():
+            m[k] = s.get(k, empty) if s else (list(empty) if isinstance(empty, list) else empty)
+        for b in m["buttons"]:
+            b["index"] = nth.get(b.get("seq"), -1)
+        if s and s.get("hover_seq"):
+            m["hover"] = nth.get(s["hover_seq"], -1)
+        if m["overflow"]:
+            m["overflow"]["open"] = bool(t.get("overflow_open"))   # the list is toywm's menu
+        return m
 
     def state(self):
         return self.json("gui state --json")

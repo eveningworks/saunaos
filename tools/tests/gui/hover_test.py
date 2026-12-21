@@ -36,7 +36,6 @@ RUNNER = {"covers": "a hover change REPAINTS, not just damages"}
 
 import argparse
 import os
-import re
 import sys
 
 
@@ -79,13 +78,12 @@ def main():
 
     print("hover_test: a hover change repaints, it does not just damage")
 
-    # The Start button, from the WM's own geometry rather than a guess.
-    tb = raw("gui taskbar")
-    m = re.search(r"start\s+x=\d+\s+w=\d+\s+centre=\((\d+),(\d+)\)", tb)
-    if not m:
-        print("hover_test: could not find the start button:", tb[:200])
+    # The Start button, from the strip's own geometry rather than a guess.
+    st = dbg.taskbar().get("start")
+    if not st:
+        print("hover_test: could not find the start button:", str(dbg.taskbar())[:200])
         return 1
-    sx, sy = int(m.group(1)), int(m.group(2))
+    sx, sy = st["cx"], st["cy"]
 
     raw(f"gui click {sx} {sy}")
     dbg.settle()   # a queued click is consumed on the WM's next frame, not on ours

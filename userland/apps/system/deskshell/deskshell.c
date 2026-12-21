@@ -1,6 +1,6 @@
 // THE DESKTOP SHELL: /bin/wm/system/deskshell, the Start menu, the tray's
-// cards, the pop-ups in the corner and the taskbar's surface (bar.c) in a
-// process of their own
+// cards, the pop-ups in the corner and the taskbar's buttons (bar.c,
+// taskbar*.c) in a process of their own
 // (docs/design/deskshell-design.md). Run by toywm from sign-in
 // (wm_shell.c), which says when Start opens and when it is over, and puts its
 // window where it goes; start_menu.c lays the menu out and draws it, and what
@@ -74,6 +74,7 @@ static void install_apps(void) {
     gui_apps_install(&g_set);
     start_store_load();                 // an app that just arrived has history to find
     prepare();
+    bar_list_changed();                 // a pin's entry, a window's icon
 }
 
 static int read_apps(void *arg) { return gui_apps_build(arg); }
@@ -103,9 +104,10 @@ static int g_ticking;
 // A TICK ALREADY DUE SOONER STAYS: this runs on every motion, and a deadline
 // counted anew from each would never come while the pointer moves.
 static void rearm(void) {
-    int ms = start_menu_next_ms(), cm = cards_next_ms(), tm = toasts_next_ms();
+    int ms = start_menu_next_ms(), cm = cards_next_ms(), tm = toasts_next_ms(), bm = bar_next_ms();
     if (cm >= 0 && (ms < 0 || cm < ms)) ms = cm;
     if (tm >= 0 && (ms < 0 || tm < ms)) ms = tm;
+    if (bm >= 0 && (ms < 0 || bm < ms)) ms = bm;
     if (ms < 0) {
         if (g_ticking) uapp_set_tick(g_app, NO_TICK_MS);
         g_ticking = 0;
@@ -126,9 +128,12 @@ static int on_tick(struct uapp *a) {
     start_menu_update();
     cards_tick();
     toasts_tick();
+    bar_tick();
     rearm();
     return 0;
 }
+
+void shell_rearm(void) { rearm(); }
 
 // --- the window ---------------------------------------------------------------
 
@@ -232,6 +237,7 @@ static void opened(uint32_t serial) {
     g_held = 0;
     if (start_store_stale()) start_store_load();   // pinned or launched elsewhere
     start_menu_opened();
+    bar_start_lit(1);
     fit();
     char v[8];
     g_clear = usetting_get("desktop.transparency", v, sizeof v) && !strcmp(v, "on") &&
@@ -256,6 +262,7 @@ static int on_event(struct uapp *a, const struct win_event *ev) {
         g_serial = 0;
         g_held = 0;
         start_menu_closed();
+        bar_start_lit(0);
         install_apps();
     } else if (ev->type == WIN_EV_SHELL_NEWS && ev->a == WIN_SHELL_NEWS_APPS) {
         reload_apps();

@@ -19,9 +19,12 @@ windows, one with a progress bar, one with a count badge, one asking for
 attention (left long enough to stop flashing), one plain and focused --
 three of one app, so `always` groups them -- and the shipped pins.
 
-EACH PICTURE IS THE BAND'S RECT (and a floating panel's shadow margin) from
-a SETTLED frame, the pointer parked over the desktop; the tray's end is
-left out of the comparison, its clock being the time each was taken.
+EACH PICTURE IS THE BAND'S RECT and a margin round it, from a frame taken
+once the scene's settings read back, no button glides and the layout holds
+still, the pointer parked over the desktop. The margin is compared only for
+the floating scene, whose shadow is in it -- elsewhere it holds whatever
+window opened beside the strip -- and the tray's end is left out, its clock
+being the time each was taken.
 `--compare` writes a
 diff picture per scene (differing pixels white) beside the report, and
 fails a scene whose layout -- Start's rect, each button's x, w, label and
@@ -78,14 +81,58 @@ def windows_setup(dbg, extra=0, names=("Alpha", "Beta", "Gamma", "Delta")):
     """The four windows, each with what it shows; `extra` plain ones more."""
     dbg.prompt_policy("allow")
     pids = {}
-    for t in list(names) + [f"Extra {k}" for k in range(extra)]:
-        if dbg.window(t):
+    for t in list(names) + [f"Extra-{k}" for k in range(extra)]:
+        # ONE LEFT BY AN EARLIER RUN IS KEPT, with its pid: a window with no
+        # pid here would get none of its state and outlive the run.
+        w = dbg.window(t)
+        if w:
+            pids[t] = w.get("client_pid") or 0
+            if not pids[t]:
+                raise SystemExit(f"strip_pictures: {t} is open with no pid to drive it")
             continue
         out = dbg.send(f"gui spawn {CLIENT} {t}") or ""
         pid = int(out.split("as pid ")[1].split()[0]) if "as pid " in out else 0
-        dbg.wait_window(t, 15, pid=pid)
+        if not pid or not dbg.wait_window(t, 15, pid=pid):
+            raise SystemExit(f"strip_pictures: {t} did not open ({out.strip()!r})")
         pids[t] = pid
     return pids
+
+
+# What each scene's setting reads back as in the merged report, so a picture
+# is taken only once the strip shows THAT scene: the settings reach toywm and
+# the shell on their own time, and settle() waits for neither.
+ECHO = {
+    "taskbar.position": ("position", lambda v: v),
+    "taskbar.buttons": ("buttons_kind", lambda v: v),
+    "taskbar.align": ("align_center", lambda v: v == "center"),
+    "start.position": ("start_center", lambda v: v == "center"),
+    "taskbar.theme": ("theme", lambda v: v),
+    "taskbar.combine": ("combine", lambda v: v),
+    "taskbar.float": ("float", lambda v: v == "on"),
+}
+
+
+def shown(dbg, base, settings, prev):
+    """The merged report once it is the scene's and still: every echoed setting
+    as set, no glide, and the layout the same two reads running. None until."""
+    tb = dbg.taskbar()
+    want = dict(base)
+    want.update({ECHO[k][0]: ECHO[k][1](v) for k, v in settings.items() if k in ECHO})
+    if any(tb.get(k) != v for k, v in want.items()) or tb.get("gliding"):
+        prev[0] = None
+        return None
+    lay = layout_of(tb)
+    same = lay == prev[0]
+    prev[0] = lay
+    return tb if same else None
+
+
+def state_shown(dbg):
+    """Alpha's progress, Beta's badge and Gamma's attention on the strip: the
+    client applies them on its own tick."""
+    bs = {b["title"]: b for b in dbg.taskbar().get("buttons", [])}
+    return (bs.get("Alpha", {}).get("progress") and bs.get("Beta", {}).get("badge")
+            and bs.get("Gamma", {}).get("attention"))
 
 
 def cmd(dbg, pid, serial, line):
@@ -119,7 +166,18 @@ def capture(args):
         dbg.send("sh config set desktop.taskbar.attention stay")   # lit, not flashing
         cmd(dbg, pids.get("Gamma"), 1, "a")
         dbg.focus_window("Delta")
+        if not poll(lambda: state_shown(dbg), 15):
+            raise SystemExit("strip_pictures: the progress, badge and attention never reached the strip")
         dbg.settle()
+        # What an unset setting reads back as: the first scene sets nothing.
+        for k in SETTINGS:
+            if k != "taskbar.attention":
+                dbg.send(f"sh config unset desktop.{k}")
+        base_prev = [None]
+        tb0 = poll(lambda: shown(dbg, {}, {}, base_prev), 15)
+        if not tb0:
+            raise SystemExit("strip_pictures: the strip never settled with every setting unset")
+        base = {v[0]: tb0.get(v[0]) for v in ECHO.values()}
         extra_pids = []
         for name, settings, extra in SCENES:
             for k in SETTINGS:
@@ -130,12 +188,14 @@ def capture(args):
             if extra:
                 extra_pids = list(windows_setup(dbg, extra).values())
                 dbg.focus_window("Delta")
-            want = settings.get("taskbar.position", "bottom")
-            poll(lambda: dbg.taskbar().get("position") == want, 10)
             dbg.warp_cursor(qmp, 640, 300)   # the desktop, off every strip
             dbg.settle()
-            # SETTLED, so a button's glide into its new slot is over too.
-            tb = dbg.taskbar()
+            # SHOWN: the scene's settings read back, no glide, the layout still.
+            prev = [None]
+            tb = poll(lambda: shown(dbg, base, settings, prev), 15)
+            if not tb:
+                raise SystemExit(f"strip_pictures: {name}: the strip never showed the scene "
+                                 f"({ {k: dbg.taskbar().get(k) for k in base} })")
             path = os.path.join(args.out, f"{name}.full.png")
             qmp.screenshot(path)
             b = tb["band"]
@@ -146,13 +206,14 @@ def capture(args):
             img.crop(box).save(os.path.join(args.out, f"{name}.png"))
             os.remove(path)
             with open(os.path.join(args.out, f"{name}.json"), "w") as f:
-                json.dump({"box": box, "layout": layout_of(tb), "tray_x": tb.get("tray_x", 0),
+                json.dump({"box": box, "band": [b["x"], b["y"], b["w"], b["h"]],
+                           "layout": layout_of(tb), "tray_x": tb.get("tray_x", 0),
                            "vertical": bool(tb.get("vertical"))}, f, indent=1)
             print(f"strip_pictures: {name}: {box}, {len(tb.get('buttons', []))} buttons", flush=True)
             for p in extra_pids:
                 dbg.send(f"gui kill {p}")
             for k in range(extra):
-                dbg.wait_gone(f"Extra {k}")
+                dbg.wait_gone(f"Extra-{k}")
             extra_pids = []
         for k in SETTINGS:
             dbg.send(f"sh config unset desktop.{k}")
@@ -185,7 +246,7 @@ def compare(args):
     from PIL import Image, ImageChops
     a_dir, b_dir = args.compare
     bad = 0
-    for name, _, _ in SCENES:
+    for name, settings, _ in SCENES:
         pa, pb = os.path.join(a_dir, f"{name}.png"), os.path.join(b_dir, f"{name}.png")
         if not (os.path.exists(pa) and os.path.exists(pb)):
             print(f"  MISSING  {name}")
@@ -207,6 +268,13 @@ def compare(args):
             print(f"  FAIL  {name}: sizes {a.size} vs {b.size}")
             bad += 1
             continue
+        # THE MARGIN ONLY WHERE THE STRIP DRAWS IN IT: a floating strip's
+        # shadow. Elsewhere it holds whatever window opened next to the strip,
+        # which no two runs place alike.
+        if settings.get("taskbar.float") != "on":
+            x, y, w, h = ja["band"]
+            band = (x - ja["box"][0], y - ja["box"][1], x - ja["box"][0] + w, y - ja["box"][1] + h)
+            a, b = a.crop(band), b.crop(band)
         n_any, n_tol, worst, mask = diff(a, b, args.tol)
         mask.save(os.path.join(b_dir, f"{name}.diff.png"))
         same_layout = la == lb

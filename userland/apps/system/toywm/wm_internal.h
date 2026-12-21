@@ -76,14 +76,7 @@ void wm_render_window_into(struct ugfx_surface *dst, struct window *ghost, int f
 // runtime-selectable. Used by both wm_input.c (hit-testing these exact
 // regions) and wm_render.c (drawing them), which is why they live here
 // instead of being static in just one of those files.
-#define START_LABEL "Start"
-// The Start button's mark, when `desktop.start.button` asks for one --
-// a NAME under /usr/share/icons like any other icon, not a path.
-#define START_ICON  "start"
-#define WIN_LABEL_MAX_CHARS 14 // how many chars of a window's title a labelled taskbar button budgets for
-
-int start_btn_w(void);
-int win_btn_w(void);
+#define WIN_LABEL_MAX_CHARS 14 // how many chars of a window's title a menu row of the strip's lists holds
 
 // A new window's place in OPEN order, stamped into `open_seq` where it
 // is created. windows[] is z-order and changes on every raise; the
@@ -152,10 +145,6 @@ int wm_may_take_focus(int pid);
 // the focus itself; and the one it started spending it (WIN_REQ_ACTIVATION_*).
 int wm_activation_grant(int pid, char token[WIN_ACTIVATION_TOKEN_LEN]);
 void wm_activation_redeem(int pid, const char *token);
-// Whether a mark set at `since_ns` is drawn lit at `now`: flashing, then lit.
-int wm_attention_lit(uint64_t since_ns, uint64_t now);
-int wm_attention_wait_ms(void);   // -1 with nothing flashing
-void wm_attention_step(void);     // redraws the strip at each flash edge
 // The settings: desktop.taskbar.attention, _.colour, _.show and
 // desktop.windows.focus_stealing (wm_taskbar.c reads them).
 enum wm_attn_look { WM_ATTN_FLASH, WM_ATTN_STAY, WM_ATTN_KEEP, WM_ATTN_OFF };
@@ -782,11 +771,6 @@ const struct uimg *title_icon(int idx, int *out_x, int *out_y, int *out_size);
 const char *wm_window_icon_name(int idx);
 const char *wm_window_icon_name_of(const struct window *w); // by app_id, no index
 const char *wm_window_app_name_of(const struct window *w);  // "Notepad", or NULL
-
-// The Start button's mark and its rect, or NULL when the button shows
-// the word instead (`text` mode, or artwork missing from the disk).
-// Same drawn-and-reported-are-one-answer rule as title_icon() above.
-const struct uimg *start_icon(int *out_x, int *out_y, int *out_size);
 
 // Which resize cursor (if any) to show -- WM_CURSOR_H/V are the
 // straight-edge cases (one edge alone), and the two DIAG kinds are the

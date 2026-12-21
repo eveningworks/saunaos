@@ -46,8 +46,9 @@ open, the shell's list holds both with the titles the strip lists, in open
 order and not the stack's; a title changed, the focus and a minimize show up;
 the shell's asks, each from a state the strip set up --
 activate, minimize, click either way, close, close every window of an app --
-act, and a stranger's minimize is refused; the buttons' rects it sends are
-kept; a shell killed, the next is given the list.
+act, and a stranger's minimize is refused; the buttons' rects it sends --
+where its layout put them -- are kept; a shell killed, the next is given
+the list.
 
 And the pop-ups in the corner, each on a passive surface of the shell's
 (stage 3b's second half): one posted is drawn where `gui state`'s notice says,
@@ -56,16 +57,17 @@ card; it is in no `gui windows`; a button under the pointer lights up; its
 close box takes it off the screen at once; the shell KILLED with one up, it
 goes, and comes back with the next shell, the card being the compositor's.
 
-And the strip's surface (stage 4, step 3), with `gui shell bar on`: it is
-made off and shows nothing until then; on, its rect is the band's, toywm's
-ground and hairline show where the shell drew nothing and the shell's button
-over it; motion, the wheel and the leave reach the shell; a press off its
-buttons is the shell's even over a window reaching under the strip, which is
-neither raised nor focused, and the window in front keeps its title bar; a
-click on a button activates its window, which the button then marks; Start's
-grab comes first; a fullscreen window covers it; on the left edge it is the
-band there; the shell kept down leaves the ground alone across the strip,
-and the next one brings the strip back; off, `gui taskbar` is as it was.
+And the strip (stage 4, step 4), the shell's from sign-in: its surface's rect
+is the band's and the shell is told the same; toywm's ground and hairline
+show where the shell drew nothing, and the shell's focused button over it;
+motion, the wheel and the leave reach the shell, which lights the button; a
+press off its buttons is the shell's even over a window reaching under the
+strip, which is neither raised nor focused, and the window in front keeps its
+title bar; a click on a button activates its window, which the button then
+marks; Start's grab comes first; a fullscreen window covers it; on the left
+edge it is the band there; a slide away is told a few times, not per frame;
+the shell kept down leaves the ground alone across the strip up to the tray,
+which is toywm's and stays, and the next one brings the strip back.
 
 Positive controls, each run once when this was written (2026-12-20):
   * wm_shell_key_target() answering -1 reddens what is typed reaching the shell
@@ -797,12 +799,17 @@ def run_windows(dbg, qmp, res, tmp):
     res.check("a stranger's ask to minimize a window is refused", bool(asked) and state_of(dbg, CALC) == "normal",
               f"asked={bool(asked)} state={state_of(dbg, CALC)} focused={focused(dbg)}")
 
-    # --- RECTS: kept for the steps to come, and reported
-    dbg.send("diag start win rects")
-    rows = view(dbg)["windows"]
-    want = [[r["seq"], 100 * i, 0, 100, 40] for i, r in enumerate(rows)]
-    res.check("the buttons' rects are kept", bool(want) and bool(poll(lambda: shell(dbg)["win"]["rects"] == want, 10.0)),
-              f"{shell(dbg)['win']} != {want}")
+    # --- RECTS: the shell says where each button is, and toywm keeps it (the
+    # minimize's target); Start's box first, as seq 0
+    def rects_kept():
+        tb = dbg.taskbar()
+        band = tb["band"]
+        got = {r[0]: r[1:] for r in shell(dbg)["win"]["rects"]}
+        want = {b["seq"]: [b["x"] - band["x"], tb["btn_y"] - band["y"], b["w"], tb["btn_h"]]
+                for b in tb["buttons"] if b["count"] == 1}
+        return bool(want) and 0 in got and all(got.get(k) == v for k, v in want.items())
+    res.check("the shell sends each button's rect, and toywm keeps them", bool(poll(rects_kept, 10.0)),
+              f"{shell(dbg)['win']['rects']} vs {[(b['seq'], b['x'], b['w']) for b in dbg.taskbar()['buttons']]}")
 
     # --- the shell dies: the next one is given the list
     pid = shell(dbg)["host"]
@@ -835,17 +842,17 @@ FS_TITLE = "Fullscreen Client"   # /tests/fsclient's
 
 
 def bar(dbg):
-    """toywm's half: the switch, the surface, its rect, whether it shows."""
+    """toywm's half: the surface, its rect, whether it shows, the tray's start."""
     return shell(dbg)["bar"]
 
 
 BAR_NONE = {"told": False, "drawn": False, "x": 0, "y": 0, "w": 0, "h": 0, "edge": "", "hover": -1,
-            "presses": -1, "clicks": -1, "last": {"ev": "none", "x": -1, "y": -1},
-            "ink": {"button": -1, "focus": -1, "text": -1}, "buttons": []}
+            "presses": -1, "clicks": -1, "last": {"ev": "none", "x": -1, "y": -1}, "heard": 0, "redraws": 0,
+            "out": False}
 
 
 def bar_report(dbg):
-    """The shell's half: what it was told, heard and drew (screen coordinates);
+    """The shell's surface: what it was told and heard (`diag start bar`);
     BAR_NONE while there is no shell to ask."""
     try:
         return dbg.json("diag start bar")
@@ -854,7 +861,13 @@ def bar_report(dbg):
 
 
 def bar_button(dbg, title):
-    return next((b for b in bar_report(dbg)["buttons"] if b["title"] == title), None)
+    """A window's button on the strip, on the screen (DebugConsole.taskbar())."""
+    return next((b for b in dbg.taskbar()["buttons"] if b["title"] == title), None)
+
+
+def btn_box(tb, b):
+    """Button `b`'s box on the screen, on a row."""
+    return b["x"], tb["btn_y"], b["w"], tb["btn_h"]
 
 
 def rgb(v):
@@ -877,14 +890,8 @@ def presses(dbg):
     return bar_report(dbg)["presses"]
 
 
-def ink_of(rep, b):
-    """The colour button `b` is drawn in at rest, from the shell's report."""
-    return rgb(rep["ink"]["focus" if b["focused"] else "button"])
-
-
 def bar_focus(dbg, title):
-    """The window forward and focused by the shell's ask: toywm's buttons,
-    which DebugConsole.focus_window() clicks, are not on the strip now."""
+    """The window forward and focused by the shell's ask."""
     win(dbg, "activate", title)
     return bool(poll(lambda: focused(dbg) == title, 10.0))
 
@@ -904,17 +911,19 @@ def kill_until_down(dbg):
 
 
 def run_bar(dbg, qmp, res, tmp):
-    """The strip's surface (stage 4, step 3): `gui shell bar on` hands the
-    strip to the shell, which draws a plain button per window over toywm's
-    ground and takes the pointer, never the focus. PUT BACK HOWEVER IT ENDS:
-    a check that returns early must not leave the next tool a strip with the
-    switch on, on the left, or windows it did not open."""
+    """The strip (stage 4, step 4): the shell's buttons over toywm's ground,
+    taking the pointer, never the focus. PUT BACK HOWEVER IT ENDS: a check
+    that returns early must not leave the next tool a strip on the left, or
+    windows it did not open."""
     try:
         bar_checks(dbg, qmp, res, tmp)
     finally:
-        dbg.send("gui shell bar off")
         dbg.send("sh config unset desktop.taskbar.position")
         dbg.send("sh config unset desktop.taskbar.visibility")
+        if not shell(dbg)["host"]:
+            dbg.send("gui shell open")
+            if ready(dbg):
+                close(dbg)
         for t in (CALC, NOTEPAD, FS_TITLE):
             w = dbg.window(t)
             if w:
@@ -930,23 +939,15 @@ def bar_checks(dbg, qmp, res, tmp):
         close(dbg)
     if not res.check("the shell is there for the strip", bool(s), str(shell(dbg))):
         return
-    res.check("its strip's surface is made, off by default", s["bar"]["surface"] >= 0 and not s["bar"]["switch"]
-              and not s["bar"]["shown"], str(s["bar"]))
     dbg.spawn("/bin/wm/apps/calculator", CALC)
     dbg.spawn("/bin/wm/apps/notepad", NOTEPAD)
     dbg.send("gui warp 2 2")
     dbg.settle()
-    before = dbg.taskbar()
-    tb_before = {k: before[k] for k in ("band", "panel", "start", "tray_x", "listed")}
-    tb_before["buttons"] = [(b["title"], b["x"], b["w"]) for b in before["buttons"]]
-
-    dbg.send("gui shell bar on")
-    titles = lambda: sorted(b["title"] for b in bar_report(dbg)["buttons"])  # noqa: E731
+    titles = lambda: sorted(b["title"] for b in dbg.taskbar()["buttons"])  # noqa: E731
     shown = poll(lambda: bar(dbg)["shown"] and bar_report(dbg)["drawn"] and titles() == listed_titles(dbg) and
                  CALC in titles() and NOTEPAD in titles(), 10.0)
-    if not res.check("ON, the surface shows, a button for each window the strip lists", bool(shown),
+    if not res.check("the shell's strip shows, a button for each window the strip lists", bool(shown),
                      f"{bar(dbg)} {titles()} vs {listed_titles(dbg)}"):
-        dbg.send("gui shell bar off")
         return
     dbg.settle()
     band = band_of(dbg)
@@ -957,12 +958,12 @@ def bar_checks(dbg, qmp, res, tmp):
               f"band {band}")
 
     # --- toywm's ground under it, the shell's pixels over it
-    tb = dbg.taskbar()
-    last = max(b["x"] + b["w"] for b in rep["buttons"])
-    gx, gy = (last + band[0] + band[2]) // 2, band[1] + band[3] // 2
     bar_focus(dbg, NOTEPAD)
     dbg.settle()
-    calc_b = bar_button(dbg, CALC)
+    tb = dbg.taskbar()
+    last = max(b["x"] + b["w"] for b in tb["buttons"])
+    gx, gy = (last + tb["tray_x"]) // 2, band[1] + band[3] // 2
+    nb = bar_button(dbg, NOTEPAD)
     from PIL import Image
     path = os.path.join(tmp, "bar.png")
     qmp.screenshot(path)
@@ -970,30 +971,31 @@ def bar_checks(dbg, qmp, res, tmp):
     res.check("...toywm's ground where the shell drew none: the bar, and its hairline",
               img.getpixel((gx, gy)) == rgb(tb["bar"]) and img.getpixel((gx, band[1])) == rgb(tb["edge"]),
               f"{img.getpixel((gx, gy))} vs {rgb(tb['bar'])}, {img.getpixel((gx, band[1]))} vs {rgb(tb['edge'])}")
-    res.check("...and the shell's button over it",
-              bool(calc_b) and img.getpixel((calc_b["x"] + 2, calc_b["y"] + 2)) == ink_of(bar_report(dbg), calc_b),
-              f"{calc_b and img.getpixel((calc_b['x'] + 2, calc_b['y'] + 2))} vs {calc_b and ink_of(bar_report(dbg), calc_b)}")
+    nx, ny, _, _ = btn_box(tb, nb)
+    res.check("...and the shell's focused button over it",
+              bool(nb) and img.getpixel((nx + 4, ny + 4)) != rgb(tb["bar"]),
+              f"{img.getpixel((nx + 4, ny + 4))} vs the bar {rgb(tb['bar'])}")
 
     # --- hover and motion are the shell's
+    calc_b = bar_button(dbg, CALC)
     dbg.send(f"gui warp {calc_b['cx']} {calc_b['cy']}")
-    lit = poll(lambda: bar_report(dbg)["hover"] >= 0 and
-               bar_report(dbg)["buttons"][bar_report(dbg)["hover"]]["title"] == CALC, 5.0)
+    lit = poll(lambda: dbg.taskbar()["hover"] == calc_b["index"], 5.0)
     last_ev = bar_report(dbg)["last"]
     res.check("motion over it reaches the shell, in its own coordinates, and lights the button",
               bool(lit) and last_ev["ev"] == "motion" and last_ev["x"] == calc_b["cx"] - band[0] and
-              last_ev["y"] == calc_b["cy"] - band[1], str(last_ev))
+              last_ev["y"] == calc_b["cy"] - band[1], f"{last_ev}, hover {dbg.taskbar()['hover']}")
     dbg.send("gui wheel -1")
     res.check("...and the wheel", bool(poll(lambda: bar_report(dbg)["last"]["ev"] == "wheel", 5.0)),
               str(bar_report(dbg)["last"]))
     dbg.send("gui warp 2 2")
     res.check("...and the leave", bool(poll(lambda: bar_report(dbg)["last"]["ev"] == "leave" and
-                                             bar_report(dbg)["hover"] == -1, 5.0)), str(bar_report(dbg)["last"]))
+                                             dbg.taskbar()["hover"] == -1, 5.0)), str(bar_report(dbg)["last"]))
 
     # --- a press off the buttons: the shell's, and no window's. Notepad is
     # put under the strip there, so a press that went past the shell would land
     # in it and raise it over the focused Calculator.
     n = dbg.window(NOTEPAD)
-    px_ = min(band[0] + band[2] - 40, max(last + 40, gx))
+    px_ = gx
     tx, ty = n["x"] + n["w"] // 2, n["y"] + 10
     dbg.send(f"gui drag {tx} {ty} {px_} {band[1] - 80} 8")
     dbg.settle()
@@ -1023,8 +1025,18 @@ def bar_checks(dbg, qmp, res, tmp):
     dbg.click(nb["cx"], nb["cy"])
     res.check("a click on a button activates its window", bool(poll(lambda: focused(dbg) == NOTEPAD, 10.0)) and
               bar_report(dbg)["clicks"] == c0 + 1, f"focused {focused(dbg)}")
-    res.check("...and the button marks it", bool(poll(lambda: (bar_button(dbg, NOTEPAD) or {}).get("focused"), 5.0)),
-              str(bar_report(dbg)["buttons"]))
+    # THE POINTER OFF THE STRIP FIRST: a hovered button is lit too, so with it
+    # still on the button a broken focus mark would pass. Calculator's button,
+    # neither focused nor hovered, is the control: it must be the bar's colour.
+    dbg.warp_cursor(qmp, 2, 2)
+    def marked():
+        tb = dbg.taskbar()
+        x, y, _, _ = btn_box(tb, bar_button(dbg, NOTEPAD))
+        cx, cy, _, _ = btn_box(tb, bar_button(dbg, CALC))
+        return (pixel(qmp, tmp, x + 4, y + 4) != rgb(tb["bar"]) and
+                pixel(qmp, tmp, cx + 4, cy + 4) == rgb(tb["bar"]))
+    res.check("...and the button marks it, the other button not", bool(poll(marked, 5.0)),
+              str(bar_button(dbg, NOTEPAD)))
 
     # --- a popup's grab comes first: Start up, a press on a button ends it
     if open_start(dbg):
@@ -1050,18 +1062,17 @@ def bar_checks(dbg, qmp, res, tmp):
               f"menu={bool(menu)}, presses {p0} -> {presses(dbg)}, focused {focused(dbg)}")
 
     # --- a fullscreen window covers it (/tests/fsclient asks for it at once)
+    tb = dbg.taskbar()
+    cb = bar_button(dbg, CALC)
     fsw = dbg.spawn("/tests/fsclient", FS_TITLE)
     fs = poll(lambda: (dbg.window(FS_TITLE) or {}).get("state") == "fullscreen", 10.0)
     if fs:
         dbg.settle()
         p0 = presses(dbg)
-        cb = bar_button(dbg, CALC)
-        under_fs = pixel(qmp, tmp, cb["x"] + 2, cb["y"] + 2)
         dbg.click(cb["cx"], cb["cy"])
         dbg.settle()
-        res.check("a fullscreen window covers it: not shown, not drawn, no press",
-                  not bar(dbg)["shown"] and under_fs != rgb(rep["ink"]["button"]) and presses(dbg) == p0,
-                  f"{bar(dbg)} pixel {under_fs}, presses {p0} -> {presses(dbg)}")
+        res.check("a fullscreen window covers it: not shown, no press",
+                  not bar(dbg)["shown"] and presses(dbg) == p0, f"{bar(dbg)}, presses {p0} -> {presses(dbg)}")
     else:
         res.check("a fullscreen client opens", False, str(dbg.window(FS_TITLE)))
     if fsw or dbg.window(FS_TITLE):
@@ -1096,7 +1107,9 @@ def bar_checks(dbg, qmp, res, tmp):
     poll(lambda: dbg.taskbar().get("visibility") == "show" and bar_report(dbg)["out"], 10.0)
     dbg.settle()
 
-    # --- the shell down: the ground alone; back: the strip back
+    # --- the shell down: the ground alone up to the tray, which is toywm's;
+    # back: the strip back
+    tb = dbg.taskbar()
     cb = bar_button(dbg, CALC)
     down = kill_until_down(dbg)
     if down:
@@ -1104,14 +1117,17 @@ def bar_checks(dbg, qmp, res, tmp):
         path = os.path.join(tmp, "down.png")
         qmp.screenshot(path)
         img = Image.open(path).convert("RGB")
-        row = [img.getpixel((x, gy)) for x in range(band[0], band[0] + band[2])]
+        row = [img.getpixel((x, gy)) for x in range(band[0], tb["tray_x"] - 8)]
         other = sorted({p for p in row if p != rgb(tb["bar"])})
+        tray = [img.getpixel((x, gy)) for x in range(tb["tray_x"], band[0] + band[2])]
         was = focused(dbg)
         dbg.click(cb["cx"], cb["cy"])
         dbg.settle()
-        res.check("the shell down, the strip is the ground alone -- across it -- and takes the press",
+        res.check("the shell down, the strip is the ground alone up to the tray -- and takes the press",
                   not bar(dbg)["shown"] and not other and focused(dbg) == was,
                   f"{bar(dbg)} {len(other)} colours not the ground's {other[:4]}, focused {was} -> {focused(dbg)}")
+        res.check("...and the tray is still drawn, toywm's", any(p != rgb(tb["bar"]) for p in tray),
+                  f"{len(set(tray))} colours past the tray's start")
     else:
         res.check("the shell can be kept down", False, str(shell(dbg)))
     dbg.send("gui shell open")
@@ -1119,20 +1135,7 @@ def bar_checks(dbg, qmp, res, tmp):
     close(dbg)
     back = poll(lambda: bar(dbg)["shown"] and bar_button(dbg, CALC), 15.0)
     dbg.settle()
-    cb = bar_button(dbg, CALC) or cb
-    at = pixel(qmp, tmp, cb["x"] + 2, cb["y"] + 2)
-    res.check("...and the next shell brings the strip back", bool(s) and bool(back) and
-              at == ink_of(bar_report(dbg), cb), f"{bar(dbg)} pixel {at}")
-
-    # --- OFF: the strip is toywm's as it was
-    dbg.send("gui shell bar off")
-    dbg.send("gui warp 2 2")
-    dbg.settle()
-    after = dbg.taskbar()
-    tb_after = {k: after[k] for k in ("band", "panel", "start", "tray_x", "listed")}
-    tb_after["buttons"] = [(b["title"], b["x"], b["w"]) for b in after["buttons"]]
-    res.check("OFF, the strip is toywm's again, laid out as before", not bar(dbg)["shown"] and tb_after == tb_before,
-              f"{tb_before} -> {tb_after}")
+    res.check("...and the next shell brings the strip back", bool(s) and bool(back), str(bar(dbg)))
     for t in (CALC, NOTEPAD):
         w = dbg.window(t)
         if w:

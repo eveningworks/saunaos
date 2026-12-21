@@ -72,6 +72,14 @@ static int queue(const char *path, const char *key, const char *value) {
     return 1;
 }
 
+static int names(const struct pending *p, const char *path) {
+    for (; p; p = p->next)
+        if (!strcmp(p->path, path)) return 1;
+    return 0;
+}
+
+int wm_conf_writing(const char *path) { return names(g_queued, path) || names(g_job.batch, path); }
+
 void wm_conf_poll(void) {
     if (uworker_take(&g_job.job)) { free_list(g_job.batch); g_job.batch = 0; }
     if (!g_queued || uworker_busy(&g_job.job)) return;
