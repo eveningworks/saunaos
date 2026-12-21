@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 13 | 5 |
 | [Storage](#storage) | 95 | 87 |
-| [The GUI](#the-gui) | 270 | 440 |
+| [The GUI](#the-gui) | 272 | 440 |
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 56 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 49 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **702** | **1171** |
+| **Total** | **704** | **1171** |
 <!-- END at-a-glance -->
 
 
@@ -710,7 +710,9 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] Open a `.log` from the File Manager in the Log Viewer -- Notepad claims `.log` today, and two `Handles` claims have no rule
 - [ ] Resizable columns in the Log Viewer -- `uui_loglist` is its own list, not `uui_table`
 - [ ] Tag the failures logged at info (`usb: port N: enumeration GAVE UP` and kin) with a level, so Errors finds them
-- [ ] Scientific mode for Calculator
+- [ ] Calculator redesign, step 1: an expression engine on `uexpr` (with %), the sum above its answer, a History panel on the right
+- [ ] Calculator redesign, step 2: a Basic / Scientific switch, the scientific keys
+- [ ] Calculator redesign, step 3: Programmer mode (hex, binary, bit operations)
 - [ ] The hardware report's own dialog: a preview, and what to include -- Export is a plain Save today
 - [ ] Device Manager's network card links to Settings > Network, and a device's Events open the Log Viewer at that device's lines
 - [ ] Device Manager's sound card shows the speaker Test card under its Format panel -- `uui_sndtest`, as Settings > Sound > Output has it
