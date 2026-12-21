@@ -144,7 +144,7 @@ WAIT_POLL_S = 0.05      # how often wait() asks after its ticket
 # counts as acting; a wrong "acts" costs a screenshot 0.15 s, a wrong
 # "reads" a screenshot taken before its frame.
 _READS = re.compile(
-    r"diag start menu$|gui shell$|gui (state|windows|widgets|probe|menu|ctxmenu|dialog|tooltip|taskbar|peek|switcher|"
+    r"diag start (menu|windows)$|gui shell$|gui (state|windows|widgets|probe|menu|ctxmenu|dialog|tooltip|taskbar|peek|switcher|"
     r"snaplayout|dnd|notify|quick|emoji|icons|calendar|volume|battery|thermal|remote|drives|"
     r"fb|apps|sync|wait|waited)( |$)")
 SYNC_TIMEOUT_S = 3.0  # a client that never answers `gui sync` (not uapp) is waited out, then SETTLE_S

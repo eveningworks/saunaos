@@ -41,6 +41,14 @@ drawn where `gui calendar` says, its rows the history the compositor keeps --
 which outlives a shell killed with the card up; a stranger's ask to clear it,
 made with the card up, is refused, where the shell's own Clear all clears it.
 
+And the window list the taskbar is to be drawn from (stage 4): two apps
+open, the shell's list holds both with the titles the strip lists, in open
+order and not the stack's; a title changed, the focus and a minimize show up;
+the shell's asks, each from a state the strip set up --
+activate, minimize, click either way, close, close every window of an app --
+act, and a stranger's minimize is refused; the buttons' rects it sends are
+kept; a shell killed, the next is given the list.
+
 And the pop-ups in the corner, each on a passive surface of the shell's
 (stage 3b's second half): one posted is drawn where `gui state`'s notice says,
 the focused window KEEPS THE FOCUS -- and keeps it through a press on the
@@ -59,11 +67,15 @@ Positive controls, each run once when this was written (2026-12-20):
     toasts_start() not reading the view, wm_toasts_adopt() not publishing it
     -- reddens the pop-up coming back with it, and nothing else. Either alone
     stays green: the view is published again whenever the shell's pid moves.
+  * (2026-12-21) the window list never written past the first shell's and
+    every WIN_REQ_SHELL_WIN doing nothing reddens each window-list check but
+    the order; rows in the stack's order, with from_shell() answering 1 for
+    anyone, reddens the order and the stranger's minimize.
 
     python3 tools/tests/gui/deskshell_test.py [--instance N] [--in-gui]
 """
 
-RUNNER = {"covers": "the desktop shell: run from sign-in, Start's and the tray cards' surfaces, their keys and grab, crash, hang, a stranger refused; the clock's card and the history it does not own; the pop-ups' passive surfaces"}
+RUNNER = {"covers": "the desktop shell: run from sign-in, Start's and the tray cards' surfaces, their keys and grab, crash, hang, a stranger refused; the clock's card and the history it does not own; the pop-ups' passive surfaces; the window list and its requests"}
 
 import argparse
 import os
@@ -642,6 +654,172 @@ def run_toasts(dbg, qmp, res, tmp):
         dbg.click(c[0] + c[2] // 2, c[1] + c[3] // 2)
 
 
+NOTEPAD, CALC = "Untitled - Notepad", "Calculator"
+
+
+def view(dbg):
+    return dbg.json("diag start windows")
+
+
+def view_row(dbg, title):
+    return next((r for r in view(dbg)["windows"] if r["title"] == title), None)
+
+
+def listed_titles(dbg):
+    """What the strip lists, from `gui windows`: no menu, no owned dialog."""
+    return sorted(w["title"] for w in dbg.windows() if not w["popup"] and (not w["dialog"] or w["owner"] == 0xFFFF))
+
+
+def win(dbg, op, title):
+    """The shell's WIN_REQ_SHELL_WIN `op` on the window titled `title`."""
+    r = view_row(dbg, title)
+    if r:
+        dbg.send(f"diag start win {op} {r['seq']}")
+    return r
+
+
+def state_of(dbg, title):
+    return (dbg.window(title) or {}).get("state")
+
+
+def strip_put(dbg, title, minimized):
+    """The window in front, or minimized, by today's strip: a click on its
+    button brings it back, and a click on the one in front minimizes it."""
+    dbg.focus_window(title)
+    if minimized:
+        b = next((b for b in dbg.taskbar()["buttons"] if b["title"] == title), None)
+        if b:
+            dbg.click(b["cx"], b["cy"])
+        poll(lambda: state_of(dbg, title) == "minimized", 10.0)
+
+
+def run_windows(dbg, qmp, res, tmp):
+    """The window list toywm publishes for the taskbar the shell is to draw
+    (stage 4), and what the shell may ask of a window. Nothing on the screen
+    is the shell's yet."""
+    s = ready(dbg, timeout=5.0)
+    if not s:   # its quick restarts may be used up by the kills before
+        dbg.send("gui shell open")
+        s = ready(dbg)
+        close(dbg)
+    if not res.check("the shell is there for the window list", bool(s), str(shell(dbg))):
+        return
+    calc = dbg.spawn("/bin/wm/apps/calculator", CALC)
+    note = dbg.spawn("/bin/wm/apps/notepad", NOTEPAD)
+    if not res.check("two apps open", bool(calc) and bool(note), str(listed_titles(dbg))):
+        return
+
+    def same(*want):
+        v = sorted(r["title"] for r in view(dbg)["windows"])
+        return v if v == listed_titles(dbg) and all(t in v for t in want) else None
+    res.check("the shell's list holds both, its titles those the strip lists",
+              bool(poll(lambda: same(CALC, NOTEPAD), 10.0)), f"view {sorted(r['title'] for r in view(dbg)['windows'])}, "
+              f"windows {listed_titles(dbg)}")
+    r = view_row(dbg, CALC)
+    res.check("...each with its app id and its program", bool(r) and r["app_id"] == dbg.window(CALC)["app_id"] and
+              r["path"].endswith("/calculator") and r["app_key"].startswith(r["path"]), str(r))
+
+    # --- a title, the focus and a minimize show up
+    dbg.focus_window(NOTEPAD)
+    dbg.key("x")
+    dirty = "Untitled* - Notepad"
+    res.check("a title changed shows up", bool(poll(lambda: view_row(dbg, dirty), 10.0)),
+              str([r["title"] for r in view(dbg)["windows"]]))
+    res.check("...and the focused window is the one marked",
+              [r["title"] for r in view(dbg)["windows"] if r["focused"]] == [dirty], str(view(dbg)["windows"]))
+    strip_put(dbg, CALC, minimized=True)
+    res.check("a minimize on the strip shows up",
+              bool(poll(lambda: (view_row(dbg, CALC) or {}).get("minimized"), 10.0)), str(view_row(dbg, CALC)))
+
+    # --- the shell's asks, each from a state the strip set up
+    win(dbg, "activate", CALC)
+    res.check("ACTIVATE brings it back, focused", bool(poll(lambda: focused(dbg) == CALC, 10.0)) and
+              state_of(dbg, CALC) != "minimized", f"{focused(dbg)}, {state_of(dbg, CALC)}")
+    # In the STRIP's order, which a drag changes -- not the stack's, nor the
+    # order they opened: the left of the two is dragged past the other.
+    poll(lambda: (view_row(dbg, CALC) or {}).get("focused"), 10.0)
+    pair = sorted((b for b in dbg.taskbar()["buttons"] if b["title"] in (CALC, dirty)), key=lambda b: b["x"])
+    if len(pair) == 2:
+        a, b = pair
+        dbg.send(f"gui drag {a['cx']} {a['cy']} {b['cx'] + b['w'] // 4} {a['cy']} 30 120")
+        dbg.settle()
+        dbg.send("gui warp 2 2")
+    opened = sorted((r for r in view(dbg)["windows"] if r["title"] in (CALC, dirty)), key=lambda r: r["seq"])
+    poll(lambda: [r["title"] for r in view(dbg)["windows"] if r["title"] in (CALC, dirty)]
+         != [r["title"] for r in opened], 10.0)
+    rows = view(dbg)["windows"]
+    ranks = [r["rank"] for r in rows]
+    strip = [b["title"] for b in dbg.taskbar()["buttons"] if b["title"] in (CALC, dirty)]
+    mine = [r["title"] for r in rows if r["title"] in (CALC, dirty)]
+    res.check("...the list in the strip's order, not the stack's",
+              ranks == sorted(ranks) and len(set(ranks)) == len(ranks) and mine == strip
+              and mine != [r["title"] for r in opened],
+              f"ranks {ranks}, the view {mine}, the strip {strip}")
+    strip_put(dbg, CALC, minimized=False)
+    win(dbg, "minimize", CALC)
+    res.check("MINIMIZE minimizes it", bool(poll(lambda: state_of(dbg, CALC) == "minimized", 10.0)),
+              str(state_of(dbg, CALC)))
+    strip_put(dbg, CALC, minimized=True)
+    win(dbg, "click", CALC)
+    res.check("CLICK on a minimized one brings it forward", bool(poll(lambda: focused(dbg) == CALC, 10.0)),
+              f"{focused(dbg)}, {state_of(dbg, CALC)}")
+    strip_put(dbg, CALC, minimized=False)
+    win(dbg, "click", CALC)
+    res.check("...and on the one in front minimizes it",
+              bool(poll(lambda: state_of(dbg, CALC) == "minimized", 10.0)), str(state_of(dbg, CALC)))
+    strip_put(dbg, CALC, minimized=False)
+
+    # --- a stranger asks for it minimized: refused
+    # The calendar's winclient, which has no dialogs to take the keys (the first
+    # has two), brought forward by the shell: the strip groups the winclients,
+    # and a click on a group opens its list.
+    if not dbg.window("Clear asker"):
+        dbg.spawn(f"{UNDER} --clear-notify", "Clear asker")
+    win(dbg, "activate", "Clear asker")
+    poll(lambda: focused(dbg) == "Clear asker", 10.0)
+    seq = (view_row(dbg, CALC) or {}).get("seq", 0)
+    dbg.send(f"sh tosh -c echo {seq} > /tmp/winclient.win")   # `sh` alone does not redirect
+    dbg.logs("winclient: asked for window")
+    dbg.key("&")
+    asked = poll(lambda: dbg.logs("winclient: asked for window"), 10.0)
+    dbg.settle()
+    res.check("a stranger's ask to minimize a window is refused", bool(asked) and state_of(dbg, CALC) == "normal",
+              f"asked={bool(asked)} state={state_of(dbg, CALC)} focused={focused(dbg)}")
+
+    # --- RECTS: kept for the steps to come, and reported
+    dbg.send("diag start win rects")
+    rows = view(dbg)["windows"]
+    want = [[r["seq"], 100 * i, 0, 100, 40] for i, r in enumerate(rows)]
+    res.check("the buttons' rects are kept", bool(want) and bool(poll(lambda: shell(dbg)["win"]["rects"] == want, 10.0)),
+              f"{shell(dbg)['win']} != {want}")
+
+    # --- the shell dies: the next one is given the list
+    pid = shell(dbg)["host"]
+    dbg.send(f"gui kill {pid}")
+    s = ready(dbg, not_pid=pid, timeout=5.0)
+    if not s:
+        dbg.send("gui shell open")
+        s = ready(dbg, not_pid=pid)
+        close(dbg)
+    res.check("...the next shell is given the list", bool(s) and bool(poll(lambda: same(CALC, dirty), 10.0)),
+              str([r["title"] for r in view(dbg)["windows"]]))
+
+    # --- CLOSE, and CLOSE_APP with two of an app
+    win(dbg, "close", CALC)
+    res.check("CLOSE closes it", dbg.wait_gone(CALC), str(listed_titles(dbg)))
+    dbg.spawn("/bin/wm/apps/calculator", CALC)
+    dbg.spawn("/bin/wm/apps/calculator", None)
+    poll(lambda: listed_titles(dbg).count(CALC) == 2, 10.0)
+    poll(lambda: [r["title"] for r in view(dbg)["windows"]].count(CALC) == 2, 10.0)
+    win(dbg, "close_app", CALC)
+    res.check("CLOSE_APP closes every window of its app", dbg.wait_gone(CALC) and listed_titles(dbg).count(CALC) == 0,
+              str(listed_titles(dbg)))
+    n = dbg.window(dirty)
+    if n:
+        dbg.send(f"gui kill {n['client_pid']}")   # unsaved: a close would ask
+        dbg.wait_gone(dirty)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     port_guard.add_instance_args(ap)
@@ -660,6 +838,7 @@ def main():
             run_cards(dbg, qmp, res, tmp)
             run_calendar(dbg, qmp, res, tmp)
             run_toasts(dbg, qmp, res, tmp)
+            run_windows(dbg, qmp, res, tmp)
     finally:
         dbg.close()
         qmp.close()

@@ -30,6 +30,7 @@
 #include "wm_snap.h"
 #include "wm_geometry.h"
 #include "wm_kbdmove.h"
+#include "wm_winview.h"
 #include "kapi.h"
 
 // How long a window may take to BE the size that was asked for before
@@ -581,6 +582,7 @@ void wm_window_minimize(int i) {
     wm_anim_minimize(i);
     windows[i]->min_prev = windows[i]->state;
     windows[i]->state = WIN_MINIMIZED;
+    wm_winview_dirty();
     wm_client_update_suspended();
     WM_REDRAW();
 }
@@ -589,6 +591,7 @@ void wm_window_unminimize(int i) {
     if (windows[i]->state != WIN_MINIMIZED) return;
     wm_anim_restore(i);
     windows[i]->state = windows[i]->min_prev == WIN_MAXIMIZED ? WIN_MAXIMIZED : WIN_NORMAL;
+    wm_winview_dirty();
     wm_client_update_suspended();
     WM_REDRAW();
 }

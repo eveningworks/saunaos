@@ -100,6 +100,7 @@ static int switcher_app_key(int key) {
 #include "wm_rawin.h"
 #include "wm_ptrlock.h"
 #include "wm_kbdmove.h"
+#include "wm_winview.h"   // the shell's window list: a row changed
 
 struct window **windows = NULL;
 int window_count = 0;
@@ -350,6 +351,7 @@ void wm_set_above(int idx, int above) {
     above = !!above;
     if (windows[idx]->above == above) return;
     windows[idx]->above = above;
+    wm_winview_dirty();
     wm_logf("wm: '%s' %s always on top\n", windows[idx]->title, above ? "now" : "no longer");
     // Its whole footprint changes depth, and so does every window it
     // overlaps -- a full repaint is the honest damage for a rare event.
@@ -798,6 +800,7 @@ void wm_window_set_title(struct window *w, const char *s) {
     if (!p) { if (!w->title) w->title = g_no_text; return; }
     text_free(w->title);
     w->title = p;
+    wm_winview_dirty();
 }
 
 void wm_window_set_tab(struct window *w, int i, const char *s) {
@@ -2268,6 +2271,7 @@ void wm_run(void) {
         wm_focus_sync();   // a minimize, a restore or a new window this frame
 
         if (redraw_pending) wm_keep_sync();   // whatever moved asked for a frame
+        wm_winview_frame();   // the shell's window list, when a row changed
 
         wmwd_phase("render");
         int rendered = 0;

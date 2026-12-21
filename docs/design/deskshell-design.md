@@ -528,7 +528,8 @@ shell then reads the whole list at once and nothing has to be replayed to it.
 with a `serial` that moves on every change, as `unotifyview.h` is:
 
 - **A row per window the strip lists** (`taskbar_lists_window()`'s rule,
-  which stays toywm's), in open order: its `open_seq` -- the number a request
+  which stays toywm's), in the strip's order (`task_rank`, which a drag
+  changes, and which each row carries): its `open_seq` -- the number a request
   names, kept over a desktop restart -- title, app id and app key, state
   (focused, minimized, always on top), progress and its permille, badge,
   attention and when it began, and the owning program's path for the icon.
@@ -536,23 +537,32 @@ with a `serial` that moves on every change, as `unotifyview.h` is:
   key as `same_app()` does today, keeps the order a drag made, and decides
   what does not fit.
 - **Sized to the windows**: a list longer than the object is published in a
-  new, larger one, named with a generation the NEWS carries.
+  new, larger one, named with a generation the NEWS carries
+  (`WIN_SHELL_NEWS_WINDOWS`: its serial, and the generation in `mods`).
+- **Written once a frame, and only when a row differs** (`wm_winview.c`):
+  whatever changes one marks the view -- the strip's damage does, so every
+  change the strip shows does -- and the frame rebuilds the rows and compares
+  them with what the shell holds. A new shell gets a new object, and is
+  always told: it reads nothing before that NEWS, which names the object.
 
 ### The requests
 
 All refused, and logged once, from any process but the shell; a window is
-named by its `open_seq`, so a request for a window gone since is a no-op.
+named by its `open_seq`, so a request for a window gone since -- or one the
+strip does not list -- is a no-op. The first six are `WIN_REQ_SHELL_WIN`'s
+(`WIN_SHELL_WIN_*`, built in step 2); the rest come with the steps that
+need them.
 
 | Request | Does |
 |---|---|
-| CLICK | today's click on a button: activate it, or minimize it if it is in front; a group cycles |
+| CLICK | today's click on a window's button (`taskbar_activate()`, the strip's own): activate it, or minimize it if it is in front. A group's button is the shell's to turn into a window |
 | ACTIVATE, MINIMIZE, CLOSE, CLOSE_APP | as named; CLOSE_APP is Close all windows |
 | LAUNCH | a pin's app, by its hash, as Start's OPEN |
 | PIN_ORDER | the pins' order after a drag; toywm writes `start-menu.conf` |
 | MENU | a button's menu or jump list, or the strip's, anchored at a rect (toywm's menus) |
 | TIP, UNTIP | a tooltip after toywm's delay, at a rect |
 | PEEK | the thumbnails of a button's windows, from its rect (toywm draws them) |
-| RECTS | every window's button rect: the minimize animation's target, a drag-and-drop's hover |
+| RECTS | every window's button rect, in the strip's band, one per message, the first of a set dropping the last: the minimize animation's target, a drag-and-drop's hover (kept, and in `gui shell`, until step 3 reads them) |
 | START, CARD, SHOWDESK | Start, a tray card or Show desktop, as a press on them does today |
 
 **Super+number and the badges Super shows** are toywm's keys and the shell's
@@ -621,8 +631,9 @@ On the ASUS at 1920x1080, scale 100 %, with `tools/bench/taskbar_latency.py`,
 4. **The taskbar**, its tray and clock with it (picked 2026-12-21, above),
    in steps that each build and pass on their own:
    1. The bench, and today's strip timed on the ASUS (`taskbar_latency.py`).
-   2. The window view and the requests, toywm answering them; the strip
-      still toywm's, so nothing on the screen changes.
+   2. **BUILT 2026-12-21.** The window view and the requests, toywm
+      answering them; the strip still toywm's, so nothing on the screen
+      changes (`deskshell_test.py`, `uwinview_hostcheck.py`).
    3. The strip's surface: the kind, its ground, its place, the pointer
       routed to it; drawn by the shell only when asked (`gui shell bar`).
    4. The buttons, the pins and the Start button moved over, toywm's deleted

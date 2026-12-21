@@ -15,6 +15,7 @@
 #include "wm_overlay.h"
 #include "wm_shadow.h"    // wm_damage_window_rect()
 #include "wm_taskbar.h"
+#include "wm_winview.h"
 #include "base/uappreg.h"
 #include "base/ugrow.h"
 #include "base/ustartstore.h"
@@ -341,6 +342,10 @@ int wm_shell_describe(char *out, int cap) {
                      x, y, w ? w->client_w : 0, w ? w->client_h : 0);
     if (n >= cap - 2) return cap - 1;
     n += wm_cards_describe(out + n, cap - n - 1);
+    if (n < cap - 2) {
+        out[n++] = ',';
+        n += wm_winview_describe(out + n, cap - n - 1);
+    }
     if (n < cap - 1) { out[n++] = '}'; out[n] = 0; }
     return n;
 }

@@ -491,7 +491,7 @@ int run_shell(struct dbg_out *o, char *p) {
     char *a = next_tok(&p);
     if (a && !k_strcmp(a, "open")) wm_shell_start_open();
     else if (a && !k_strcmp(a, "close")) wm_shell_start_close();
-    char buf[256];
+    static char buf[4096];   // the buttons' rects ride it (wm_winview.c)
     wm_shell_describe(buf, sizeof buf);
     dbg_out_printf(o, "%s\r\n", buf);
     return 1;

@@ -544,6 +544,7 @@ Full entries: [`docs/tools/hostchecks.md`](tools/hostchecks.md).
 - `uvid_hostcheck.py` -- Check userland/libs/media/uvid*.c (MPEG-1 video, the program stream) and
 - `uwallpaper_hostcheck.py` -- Check userland/libs/base/uwallpaper.c -- which of a wallpaper's sizes a
 - `uwinsetup_hostcheck.py` -- Check base/uwinsetup.c -- Windows 3.x installed from its disks
+- `uwinview_hostcheck.py` -- Check userland/libs/base/uwinview.c -- the window list toywm publishes for
 - `uwmf_draw_hostcheck.py` -- Check userland/libs/ui/uwmf_draw.c (a metafile played into a box) on the HOST, against stub drawing calls
 - `uwmf_hostcheck.py` -- Check lib/uwmf's metafile decoder against an independent writer, and against hostile files
 - `w16_hostcheck.py` -- Check w16's NE parser against a second reader, and against hostile files

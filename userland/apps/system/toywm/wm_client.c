@@ -40,6 +40,7 @@
 #include "wm_shell.h"
 #include "wm_cards.h"
 #include "wm_toasts.h"
+#include "wm_winview.h"
 #include "wm_idle.h"
 #include "wm_dnd.h"
 #include "diag_abi.h"
@@ -1473,6 +1474,8 @@ static const char *identity_path(int identity) {
     return identity >= 0 && identity < g_ident_count ? g_ident_path[identity] : "";
 }
 
+const char *wm_identity_path(int identity) { return identity_path(identity); }
+
 static int intern_identity(const char *path) {
     if (!path || !path[0]) return -1;
     for (int i = 0; i < g_ident_count; i++)
@@ -2075,6 +2078,10 @@ static void req_shell_toast(int from, struct wmchan_msg *m) {
     if (i >= 0) wm_toasts_request(i, (uint32_t)m->a, m->b, m->c, &m->toast);
 }
 
+static void req_shell_win(int from, struct wmchan_msg *m) {
+    if (from_shell(from)) wm_winview_request(m->a, (uint32_t)m->b, m->c, &m->rect);
+}
+
 static void req_shell_notify(int from, struct wmchan_msg *m) {
     if (from_shell(from)) wm_notify_shell_request(m->a, (uint32_t)m->b);
 }
@@ -2215,6 +2222,7 @@ static void (*const wm_req_table[])(int, struct wmchan_msg *) = {
     [WIN_REQ_SHELL_CARD] = req_shell_card,
     [WIN_REQ_SHELL_NOTIFY] = req_shell_notify,
     [WIN_REQ_SHELL_TOAST] = req_shell_toast,
+    [WIN_REQ_SHELL_WIN] = req_shell_win,
     [WIN_REQ_PONG] = req_pong,
     [WIN_REQ_SYNC_DONE] = req_sync_done,
     [WIN_REQ_CLOSE_PID] = req_close_pid,

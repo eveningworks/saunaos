@@ -13,6 +13,7 @@
 #include "start_search.h"
 #include "cards.h"
 #include "toasts.h"
+#include "winlist.h"
 #include "base/uappreg.h"
 #include "base/usetting.h"
 #include "base/ustartstore.h"
@@ -242,7 +243,7 @@ static void opened(uint32_t serial) {
 static int on_event(struct uapp *a, const struct win_event *ev) {
     (void)a;
     if (!g_win) return 0;
-    if (cards_event(ev) || toasts_event(ev)) {
+    if (cards_event(ev) || toasts_event(ev) || winlist_event(ev)) {
         rearm();
         return 0;
     }

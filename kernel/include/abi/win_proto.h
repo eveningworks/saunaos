@@ -1869,6 +1869,9 @@ struct win_shell_row {
 #define WIN_SHELL_NEWS_NOTIFY 4 // the notification history changed: read it again
 #define WIN_SHELL_NEWS_TOASTS 5 // the pop-ups in the corner changed: read them again
                                 // (base/unotifyview.h); b: its serial
+#define WIN_SHELL_NEWS_WINDOWS 6 // the window list changed, or is new to this shell:
+                                 // read it again (base/uwinview.h); b: its serial,
+                                 // mods: the object's generation, which names it
 // The footer's and the cards' other asks, beside WIN_REQ_SHELL_ACT's four:
 #define WIN_SHELL_SCREENSHOT 5   // Screenshot
 #define WIN_SHELL_OSK        6   // the on-screen keyboard, up or down
@@ -1937,6 +1940,26 @@ struct win_shell_row {
 #define WIN_REQ_SHELL_TOAST   74
 struct win_shell_toast {
     uint16_t r[4][4];   // x, y, w, h of each button
+};
+
+// --- the taskbar (docs/design/deskshell-design.md, stage 4) --------------
+//
+// THE WINDOW LIST IS THE COMPOSITOR'S: it keeps the windows and which the
+// strip lists, publishes them (base/uwinview.h, WIN_SHELL_NEWS_WINDOWS), and
+// does what the shell asks of one. a: WIN_SHELL_WIN_*; b: the window's
+// open_seq, which names it -- one gone since is a no-op.
+#define WIN_REQ_SHELL_WIN     75
+#define WIN_SHELL_WIN_CLICK     1   // a click on its button: in front it minimizes, else it comes forward
+#define WIN_SHELL_WIN_ACTIVATE  2   // forward and focused, minimized or not
+#define WIN_SHELL_WIN_MINIMIZE  3
+#define WIN_SHELL_WIN_CLOSE     4   // asked, as its close box asks
+#define WIN_SHELL_WIN_CLOSE_APP 5   // Close all windows of its app
+// Where its button is (`rect`, in the strip's band, its corner 0,0): what a
+// minimize flies to. c: 1 on the first of a set, which drops the one before;
+// a window the set leaves out has none.
+#define WIN_SHELL_WIN_RECTS     6
+struct win_shell_rect {
+    int32_t x, y, w, h;
 };
 
 // --- the launch token (base/uactivation.h) -------------------------------

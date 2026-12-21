@@ -407,6 +407,14 @@ the rest in the sweep. Each stays a standalone script with its own
   with no positive size is never picked; and no folder or a stem with a
   slash answers none. Its positive control -- a pick that ignores the shape --
   fails five screens. In `hostchecks.py` and `ondemand_sweep.py`.
+- **`uwinview_hostcheck.py`** -- `base/uwinview.h`, the window list toywm
+  publishes for the desktop shell's taskbar, its shared-memory calls over
+  POSIX shm: rows read back as written; a longer list goes into the next
+  generation, the old one released reads no more and a failed read leaves
+  the reader's copy as it was; a view mid-rewrite is never read, and is once
+  it commits; a count past the object's rows is refused and a title with no
+  end terminated. Its positive control -- a reader that ignores an odd `seq`
+  -- fails the mid-rewrite check. Needs only gcc. In `hostchecks.py`.
 - **`winfnt_hostcheck.py FOLDER|FILE...`** -- `lib/winfnt`, the reader of
   Windows' bitmap fonts (.FON/.FNT) that w16 draws a program's text with,
   against FreeType's own winfnt driver compiled on the host: every raster

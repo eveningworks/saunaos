@@ -101,6 +101,8 @@ uint32_t wm_open_seq_for(int pid);
 // way to hold a window across a frame: an index is reused by the next
 // close_window(), which compacts the array.
 int wm_window_by_seq(uint32_t seq);
+// The program path a window's `app_identity` was interned from; "" for none.
+const char *wm_identity_path(int identity);
 
 
 // The window menu (Minimize/Restore, Maximize, Fullscreen, Close) for

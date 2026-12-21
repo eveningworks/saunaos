@@ -819,7 +819,12 @@ gui calendar | volume | brightness | network | drives        the tray's other ca
                          coordinates
 gui latency [reset] | frames [reset] | pacing [on|vblank|refresh|off] | present [full|hold on|off]
 gui idle [start|stop|screenoff] | background   the idle clock and saver; the live-wallpaper client
-gui shell [open|close]   the desktop shell's pid and its Start: down, opening or up, its rect, as JSON
+gui shell [open|close]   the desktop shell's pid and its Start: down, opening or up, its rect, as JSON;
+                         `win`, the window list published to it (generation, serial, rows) and
+                         the buttons' rects it sent
+diag start windows       that window list as the shell last read it (base/uwinview.h), as JSON
+diag start win OP SEQ    the shell asks OP (click, activate, minimize, close, close_app) of
+                         window SEQ (its open_seq) -- a TEST LEVER; `win rects` sends made-up rects
 gui desklets             the desklet host's pid and each desklet's rect, its card's, blur, focus, whether it is out of sight and its last frame's number, and the guide lines shown, as JSON
 gui watch X Y W H | ID | off ID|all   a rect of the COMPOSED frame, hashed after every
                          frame that drew into it, a change recorded with its frame,

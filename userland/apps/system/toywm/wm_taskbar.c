@@ -28,6 +28,7 @@
 #include "wm_log.h"
 #include "base/ustartstore.h"  // the pinned apps
 #include "base/uappreg.h"
+#include "wm_winview.h"
 
 #define TB_GAP ugfx_px(4)
 
@@ -294,6 +295,7 @@ static int want_deflated(void) {
 static int g_busy_recheck;
 static void damage_strip(void) {
     g_busy_recheck = 1;   // a busy sweep's buttons may have moved or changed
+    wm_winview_dirty();   // whatever the strip shows, the shell's list shows
     int m = wm_shadow_margin();
     struct urect r;
     taskbar_band(&r);
@@ -1800,17 +1802,6 @@ static void commit_order(void) {
         if (strip_window(i)) windows[i]->task_rank = wm_next_open_seq();
 }
 
-// Raise without the toggle a click has: a drag-over wants the window IN
-// FRONT, and minimizing it because it happened to be focused would be
-// the opposite of what the drop needs.
-static void bring_forward(int i) {
-    if (i < 0 || i >= window_count) return;
-    wm_window_unminimize(i);
-    wm_ensure_reachable(i);
-    raise_with_dialogs(i);
-    WM_REDRAW();
-}
-
 #define TB_DND_RAISE_MS 600   // a drag resting this long on a button raises its window
 
 void taskbar_update_press(int mx, int my, uint8_t buttons) {
@@ -1832,7 +1823,8 @@ void taskbar_update_press(int mx, int my, uint8_t buttons) {
         uint64_t now = sys_monotonic_ns();
         if (key != dnd_key) { dnd_key = key; dnd_since = key ? now | 1 : 0; }
         else if (key && dnd_since && now - dnd_since >= (uint64_t)TB_DND_RAISE_MS * 1000000ull) {
-            bring_forward(first);
+            // Raised without a click's toggle: the drop wants it IN FRONT.
+            wm_bring_forward(first);
             dnd_since = 0;
         }
     } else {
