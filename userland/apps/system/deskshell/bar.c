@@ -174,6 +174,7 @@ static void slice_of(const struct tb_button *b, int *x, int *y, int *w, int *h) 
 // a group's every window, the hidden ones with the overflow button's.
 struct sent_rect { uint32_t seq; int c; int x, y, w, h; };
 static struct sent_rect *g_sent, *g_now;
+static unsigned g_drag_rects;   // sent with a drag under way: none should be
 static int g_nsent, g_sent_cap, g_now_cap;
 
 static void add_rect(int *n, uint32_t seq, int c, int x, int y, int w, int h) {
@@ -203,6 +204,7 @@ static void send_rects(void) {
         for (int k = 0; k < nh; k++) add_rect(&n, hidden[k], WIN_RECT_HIDDEN, x, y, w, h);
     }
     if (n == g_nsent && !memcmp(g_now, g_sent, (size_t)n * sizeof *g_now)) return;
+    if (tb_drag.dragging) g_drag_rects += (unsigned)n;
     for (int k = 0; k < n; k++)
         uapp_shell_win_ask(WIN_SHELL_WIN_RECTS, g_now[k].seq, g_now[k].c | (k ? 0 : WIN_RECT_FIRST), g_now[k].x,
                            g_now[k].y, g_now[k].w, g_now[k].h);
@@ -783,14 +785,14 @@ int bar_report(char *out, int cap) {
         "\"insets\":[%d,%d,%d,%d],\"size\":[%d,%d],\"strip\":{\"told\":%s,\"bar_h\":%d,\"col_w\":%d,\"tray\":%d,"
         "\"glass\":%s},\"hover\":%d,"
         "\"last\":{\"ev\":\"%s\",\"x\":%d,\"y\":%d,\"buttons\":%u},\"motions\":%u,\"presses\":%u,\"clicks\":%u,"
-        "\"heard\":%u,\"redraws\":%u,\"tray_redraws\":%u}\r\n",
+        "\"heard\":%u,\"redraws\":%u,\"tray_redraws\":%u,\"drag_rects\":%u}\r\n",
         tb_told.ok ? "true" : "false", tb_told.w, tb_told.h, tb_told.x, tb_told.y, EDGE[tb_edge()],
         tb_told.mods & WIN_BAR_OUT ? "true" : "false", drawn() ? "true" : "false", WIN_BAR_INSET(tb_told.mods, 0),
         WIN_BAR_INSET(tb_told.mods, 1), WIN_BAR_INSET(tb_told.mods, 2), WIN_BAR_INSET(tb_told.mods, 3),
         g_win ? uapp_window_width(g_win) : 0, g_win ? uapp_window_height(g_win) : 0,
         tb_told.strip_ok ? "true" : "false", tb_told.bar_h, tb_told.col_w, tray_left(),
         tb_told.strip & WIN_STRIP_GLASS ? "true" : "false", tb_hover, g_last.ev, g_last.x, g_last.y,
-        g_last.buttons, g_motions, g_presses, g_clicks, g_heard_bar, g_redraws, g_tray_redraws);
+        g_last.buttons, g_motions, g_presses, g_clicks, g_heard_bar, g_redraws, g_tray_redraws, g_drag_rects);
     return g_len;
 }
 

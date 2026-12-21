@@ -597,7 +597,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 **Needs:** nothing. Collected 2026-12-15 against Windows 11 and KDE; not yet picked. Lock in Start, virtual desktops and Night light are already listed (Users and privilege; Desktop visual polish).
 
-**Status (2026-12-21; `tray:`, `start:`, `taskbar:`, `clipboard:`, `desklets:`, `focus:`, `deskshell:`):** last shipped: the tray's icons, the clock and the show-desktop strip worked out, drawn and hit by the desktop shell, toywm keeping their rects and what a press does (stage 4, step 5, `deskshell-design.md`). Next: step 6, the tests, then the measurement on the ASUS.
+**Status (2026-12-21; `tray:`, `start:`, `taskbar:`, `clipboard:`, `desklets:`, `focus:`, `deskshell:`):** last shipped: the taskbar's move into the desktop shell done (stage 4, step 6, `deskshell-design.md`) -- the strip tested with the shell killed or stopped under a press or a drag, and timed on the ASUS, the bar met. Next: not picked -- the desktop's icons (stage 5), or the items below.
 
 - [ ] The genie and squash minimize effects toward a taskbar on the top or a side -- they fall back to scale there
 - [ ] More desklets: a weather and a calendar desklet
@@ -608,7 +608,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] Tabs in the Note desklet -- several notes in one card
 - [ ] The Note desklet's text menu -- Cut, Copy, Paste, Select all on a right-click over the text
 - [ ] The Note desklet's colours -- a sticky-note yellow and others, its own ground beside the looks
-- [ ] The desktop's icons into `deskshell` (stage 5), after stage 4's tests and measurement
+- [ ] The desktop's icons into `deskshell` (stage 5)
 
 *33 done -- [roadmap-done.md](roadmap-done.md#taskbar-and-desktop-shell)*
 

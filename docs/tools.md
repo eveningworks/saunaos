@@ -300,6 +300,7 @@ Full entries: [`docs/tools/tests-gui.md`](tools/tests-gui.md).
 - `taskbar_menu_test.py` -- the taskbar's empty-strip menu and the Start button's
 - `taskbar_peek_test.py` -- the taskbar's window preview
 - `taskbar_progress_test.py` -- an app's progress and count
+- `taskbar_shell_test.py` -- the taskbar's gestures when the shell drawing it dies or hangs under them
 - `taskbar_style_test.py` -- the taskbar's independent layout
 - `taskbar_wide_test.py` -- a wide side taskbar: labelled
 - `taskmgr_test.py` -- Drive the ring-3 Task Manager: its three pages, the table, and its verbs

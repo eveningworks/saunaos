@@ -9,7 +9,8 @@ Start and its search went first, alone, and were timed on real hardware; the
 tray's cards followed (stage 3a, 2026-12-20), then the clock's card with the
 notification history and the pop-ups in the corner (stage 3b, 2026-12-21), then
 the taskbar's buttons, pins and Start button (stage 4, step 4, 2026-12-21) and
-its tray, clock and show-desktop strip (step 5, 2026-12-21).
+its tray, clock and show-desktop strip (step 5, 2026-12-21), tested and timed
+(step 6, 2026-12-21). The desktop's icons (stage 5) are what is left.
 
 ## What real systems do
 
@@ -789,6 +790,34 @@ before them:
   15 a 60 Hz screen shows in that time. Not explained; shipped as it is
   (maintainer, 2026-12-21).
 
+**The row of first frames above says nothing about the shell's strip** (found
+in step 6). The bench sent a click as one step, and once the strip was the
+shell's its frame for the pressed look came just after the release and was
+counted: `first` read 0.1 ms. The bench holds the button 100 ms now and counts
+only what the release brought. An activate's `settled` was the answer all
+along, and stands.
+
+**With the tray the shell's too** (step 6), the same machine, pacing off, 12
+of each button's gesture and 20 of the clock's; "step 4" is `961b0ec38`, the
+tray still toywm's:
+
+| Pacing off, first | step 4 | step 5 |
+|---|---|---|
+| a click activates the window behind | 6.6 (7.2) ms | 6.4 (7.1) ms |
+| a click minimizes the one in front | 6.0 (6.6) ms | 5.9 (6.4) ms |
+| a click restores it | 5.7 (6.1) ms | 5.7 (6.0) ms |
+| a click on the clock opens the calendar | 4.6 (4.8) ms | 4.5 (4.8) ms |
+| ...and shuts it | 2.4 (2.7) ms | 2.6 (2.9) ms |
+
+- **The bar is met**: every answer under 12 ms, none past a refresh, and as
+  shipped the clock's card is up in 8.8 (14.4) ms and gone in 5.9 (11.1).
+- **The press's trip through the shell costs nothing that shows**: a click on
+  the clock went to toywm alone in step 4, and goes to the shell and back now.
+- **A drag shows 52 (49-53) pictures**, as after step 4.
+- **Idle, the clock ticking and three desklets up, the desktop uses half**:
+  over two minutes toywm 0.23-0.26 s of processor in step 4, toywm 0.10 and
+  the shell 0.02 in step 5.
+
 ## Stages
 
 1. **Start and search.** In this order, each building and passing on its own:
@@ -838,7 +867,9 @@ before them:
    5. **BUILT 2026-12-21.** The tray's icons, the clock and the show-desktop
       strip moved over, the shell computing each icon; toywm's deleted in the
       same change (`deskshell_test.py`, `strip_pictures.py`).
-   6. The tests, then the measurement on the ASUS.
+   6. **BUILT 2026-12-21.** The tests (`taskbar_shell_test.py`: the shell
+      killed or stopped under a press and a drag), then the measurement above
+      on the ASUS.
 5. **The desktop's icons**, and with them the store and the launching.
 
 ## What it does not do

@@ -41,11 +41,14 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   answer, as `start_latency.py` times Start (and on its functions): it opens
   Calculator and Counter, then times a click activating the window behind,
   minimizing the one in front and restoring it, watched over the far half of
-  the button the pointer is not on, and closes them. Hover is not timed: an
+  the button the pointer is not on, and closes them. The button is
+  held 100 ms and only what its release brought is counted: the pressed look is
+  a frame of the shell's own. Hover is not timed: an
   injected move lasts one pass of the loop. A minimize's `settled` is the
   window's animation crossing its button, so `first` is the number. `--drag`
   drags one button over the other and back in a quarter of a second and
-  counts the pictures of the pair. A bottom strip only. The bar is
+  counts the pictures of the pair. `--tray` clicks the clock instead, open
+  and shut, watched over the calendar's grid. A bottom strip only. The bar is
   `docs/design/deskshell-design.md`'s.
 - **`start_latency.py`** -- how long the Start menu takes to answer a key:
   from the compositor taking the key to the composed frame that shows the
