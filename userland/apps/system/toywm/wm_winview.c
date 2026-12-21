@@ -155,6 +155,13 @@ void wm_winview_request(int what, uint32_t seq, int c, const struct win_shell_re
     case WIN_SHELL_WIN_CLOSE_APP: if (taskbar_lists_window(i)) taskbar_close_app(i); break;
     default: wm_shellbar_request(what, seq, c, r); break;   // the strip's own asks
     }
+    // TOLD AGAIN WHETHER IT CHANGED OR NOT: the shell draws a click's answer
+    // before asking (deskshell's bar.c), and an ask that did nothing -- a
+    // window that would not come forward -- must put its truth back.
+    if (what == WIN_SHELL_WIN_CLICK) {
+        g_dirty = 1;
+        g_owed = 1;
+    }
 }
 
 int wm_winview_describe(char *out, int cap) {

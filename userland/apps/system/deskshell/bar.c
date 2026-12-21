@@ -294,6 +294,19 @@ static void update_hover(void) {
     redraw();
 }
 
+static uint32_t g_click_owed;   // a click drawn, to be asked with its frame
+
+static void send_owed_click(void) {
+    if (!g_click_owed) return;
+    uapp_shell_win(WIN_SHELL_WIN_CLICK, g_click_owed);
+    g_click_owed = 0;
+}
+
+// A strip not drawn has no frame to carry it: asked at once.
+static void send_owed_click_unless_drawn(void) {
+    if (!g_win || !drawn()) send_owed_click();
+}
+
 // What a click on a button does: a pin starts its app, a group lists its
 // windows, a window comes forward (or goes, when it has the focus).
 static void button_act(const struct tb_button *b) {
@@ -301,7 +314,16 @@ static void button_act(const struct tb_button *b) {
     slice_of(b, &x, &y, &w, &h);
     if (b->pin_app) uapp_shell_win_ask(WIN_SHELL_WIN_LAUNCH, gui_app_hash(b->pin_app->app_id), 0, x, y, w, h);
     else if (b->count > 1) uapp_shell_win_ask(WIN_SHELL_WIN_MENU, seq_of(b), WIN_BAR_MENU_LIST, x, y, w, h);
-    else uapp_shell_win(WIN_SHELL_WIN_CLICK, seq_of(b));
+    else {
+        // THE ANSWER IS DRAWN FIRST, and the click goes with that frame
+        // (on_draw()): asked first, toywm raised the window in one frame and
+        // the button changed a refresh later. Windows' taskbar answers at
+        // once the same way.
+        winlist_predict_click(seq_of(b));
+        g_click_owed = seq_of(b);
+        redraw();
+        send_owed_click_unless_drawn();
+    }
     g_clicks++;
 }
 
@@ -534,26 +556,40 @@ static void on_draw(struct uapp_window *w, struct uapp_draw *d) {
     struct ugfx_surface *to = d->surface;
     size_t n = (size_t)to->w * (size_t)to->h;
     relayout();
-    if (!room(n)) {   // out of memory: the ground alone, this frame
+    if ((tb_told.strip & WIN_STRIP_GLASS) && !room(n)) {   // out of memory: the ground alone
         memset(to->pixels, 0, n * 4);
         ugfx_mark_dirty_rect(to, 0, 0, to->w, to->h);
+        send_owed_click();
         return;
     }
     // ONE INSTANT for both: a sweep drawn further along in the second would
     // come out as neither.
     uint64_t now = sys_monotonic_ns();
     uui_anim_frame_begin(now);
-    for (int k = 0; k < 2; k++) {
-        uint32_t ground = k ? 0xFFFFFFu : 0;
-        for (size_t i = 0; i < n; i++) g_on[k][i] = ground;
-        struct ugfx_surface s = ugfx_surface_for_pixels(g_on[k], to->w, to->h);
-        tb_draw(&s, now);
+    if (tb_told.strip & WIN_STRIP_GLASS) {
+        for (int k = 0; k < 2; k++) {
+            uint32_t ground = k ? 0xFFFFFFu : 0;
+            for (size_t i = 0; i < n; i++) g_on[k][i] = ground;
+            struct ugfx_surface s = ugfx_surface_for_pixels(g_on[k], to->w, to->h);
+            tb_draw(&s, now);
+        }
+        ugfx_unmix(to->pixels, g_on[0], g_on[1], n);
+    } else {
+        // WITHOUT GLASS THE GROUND IS ONE COLOUR, so one pass on it: what is
+        // still that colour is left to toywm's ground (alpha 0), the rest is
+        // opaque, a letter's edge already blended with the colour it is over.
+        uint32_t ground = tb_palette()->bar;
+        uint32_t *px = to->pixels;
+        for (size_t i = 0; i < n; i++) px[i] = ground;
+        tb_draw(to, now);
+        for (size_t i = 0; i < n; i++) px[i] = px[i] == ground ? 0 : px[i] | 0xFF000000u;
     }
     uui_anim_frame_end();
     tb_glide_frame_done();   // once a frame, whichever pass saw it glide
-    ugfx_unmix(to->pixels, g_on[0], g_on[1], n);
     ugfx_mark_dirty_rect(to, 0, 0, to->w, to->h);
     send_rects();
+    // Sent as the frame goes, so toywm takes the two in one pass.
+    send_owed_click();
 }
 
 // --- what toywm says ---------------------------------------------------------------------

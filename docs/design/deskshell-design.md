@@ -535,13 +535,20 @@ strip THE strip from sign-in (`wm_shellbar.c`, the shell's `bar.c`).
   changes. The shell resizes its surface to the band; a frame of another size
   is not shown, so a strip moved to another edge shows its ground until the
   shell's answer comes.
-- **Its pixels are ARGB over the ground** (step 4): the shell draws the strip
-  twice, on black and on white, and `ugfx_unmix()` gives each pixel its
-  alpha, as Start's glass does -- alpha 0 is the ground's. Step 3's marked
-  pixels (`WIN_GLASS_PX`) left a halo round every letter on glass. Drawn
-  twice with transparency off too, where the letters blend with the bar's
-  colour and come out opaque: one path, and no frame drawn for the old mode
-  while a transparency change is on its way.
+- **Its pixels are ARGB over the ground** (step 4): with glass the shell
+  draws the strip twice, on black and on white, and `ugfx_unmix()` gives
+  each pixel its alpha, as Start's glass does -- alpha 0 is the ground's.
+  Step 3's marked pixels (`WIN_GLASS_PX`) left a halo round every letter on
+  glass. **Without glass it is drawn once**, on the bar's colour: what is
+  still that colour is alpha 0, the rest opaque -- the same pictures, to 2
+  steps of 255 (`strip_pictures.py`), for half the drawing.
+- **A click's answer is drawn before it is asked** (step 4): the shell marks
+  the window focused, or minimized if it was in front, and sends the click
+  as that frame goes, so toywm composes the raise and the button in one
+  frame -- asked first, the button changed a refresh after the window.
+  Windows' taskbar answers at once the same way. toywm sends the list after
+  every click, changed or not, so an ask that did nothing puts the truth
+  back.
 - **The ground stays toywm's**, as Start's does: the glass or plain bar, the
   floating panel's corners and shadow; the shell's pixels go over it. With no
   shell that is what is there (picked: empty ground, as Windows' and Plasma's
@@ -670,6 +677,30 @@ On the ASUS at 1920x1080, scale 100 %, with `tools/bench/taskbar_latency.py`,
   showed 58 pictures of the pair**, every one of ten (pacing off).
 - An activation's `first` is later than a minimize's because the window's
   raise is composed with it.
+
+### What it costs, measured (2026-12-21)
+
+The same tool and machine, the shell drawing the strip, with the two changes
+above (one pass without glass, a click's answer drawn first); "as built" is
+before them:
+
+| Pacing off | toywm | as built | optimised |
+|---|---|---|---|
+| a click activates, settled | 7.2 (7.7) ms | 7.9 (8.9) ms | 6.2 (6.5) ms |
+| first frames past a refresh, all three gestures | 0 of 60 | 0 of 60 | 0 of 60 |
+| a drag's pictures in a quarter second | 58 | 50 | 52 (49-53) |
+
+- **The work is met and bettered**: a click is under the 12 ms bar and
+  faster than toywm's own strip.
+- **As shipped, 20 samples cannot tell two builds apart**: two runs of the
+  optimised build gave activate, minimize and restore medians of 15.6, 10.9,
+  10.8 ms and then 7.7, 18.2, 9.6 ms -- each click lands somewhere in the
+  refresh. toywm's 11.7, 14.2, 11.4 ms are inside that spread. The bar's
+  as-shipped half needs many more samples to mean anything; pacing off is
+  the comparison.
+- **A drag shows 52 pictures where toywm's showed 58**, both far past the
+  15 a 60 Hz screen shows in that time. Not explained; shipped as it is
+  (maintainer, 2026-12-21).
 
 ## Stages
 

@@ -40,6 +40,20 @@ void winlist_order(const uint32_t *starters, const uint8_t *grouped, int n) {
     }
 }
 
+void winlist_predict_click(uint32_t seq) {
+    int k = -1;
+    for (int i = 0; i < g_list.count; i++)
+        if (g_list.r[i].open_seq == seq) k = i;
+    if (k < 0) return;
+    struct win_view_row *r = &g_list.r[k];
+    if ((r->flags & WIN_VIEW_FOCUSED) && !(r->flags & WIN_VIEW_MINIMIZED)) {
+        r->flags = (r->flags & ~WIN_VIEW_FOCUSED) | WIN_VIEW_MINIMIZED;
+        return;
+    }
+    for (int i = 0; i < g_list.count; i++) g_list.r[i].flags &= ~WIN_VIEW_FOCUSED;
+    r->flags = (r->flags & ~WIN_VIEW_MINIMIZED) | WIN_VIEW_FOCUSED;
+}
+
 // The shell is the compositor's child (toywm's wm_shell.c starts it).
 int winlist_event(const struct win_event *ev) {
     if (ev->type != WIN_EV_SHELL_NEWS || ev->a != WIN_SHELL_NEWS_WINDOWS) return 0;
