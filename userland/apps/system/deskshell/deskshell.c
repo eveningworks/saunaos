@@ -1,5 +1,6 @@
 // THE DESKTOP SHELL: /bin/wm/system/deskshell, the Start menu, the tray's
-// cards and the pop-ups in the corner in a process of their own
+// cards, the pop-ups in the corner and the taskbar's surface (bar.c) in a
+// process of their own
 // (docs/design/deskshell-design.md). Run by toywm from sign-in
 // (wm_shell.c), which says when Start opens and when it is over, and puts its
 // window where it goes; start_menu.c lays the menu out and draws it, and what
@@ -14,6 +15,7 @@
 #include "cards.h"
 #include "toasts.h"
 #include "winlist.h"
+#include "bar.h"
 #include "base/uappreg.h"
 #include "base/usetting.h"
 #include "base/ustartstore.h"
@@ -243,7 +245,8 @@ static void opened(uint32_t serial) {
 static int on_event(struct uapp *a, const struct win_event *ev) {
     (void)a;
     if (!g_win) return 0;
-    if (cards_event(ev) || toasts_event(ev) || winlist_event(ev)) {
+    if (winlist_event(ev)) bar_list_changed();
+    else if (cards_event(ev) || toasts_event(ev) || bar_event(ev)) {
         rearm();
         return 0;
     }
@@ -268,6 +271,7 @@ static void on_setting(struct uapp *a) {
     (void)a;
     cards_setting_changed();
     toasts_setting_changed();
+    bar_setting_changed();
     if (!start_menu_open) prepare();   // the list's style, the scale, the font
 }
 
@@ -286,6 +290,7 @@ static void on_start(struct uapp *a) {
     start_search_warm();
     cards_start(a);
     toasts_start(a);
+    bar_start(a);
     uapp_serve_diag("start", report_answer);
 }
 

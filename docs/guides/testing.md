@@ -821,7 +821,13 @@ gui latency [reset] | frames [reset] | pacing [on|vblank|refresh|off] | present 
 gui idle [start|stop|screenoff] | background   the idle clock and saver; the live-wallpaper client
 gui shell [open|close]   the desktop shell's pid and its Start: down, opening or up, its rect, as JSON;
                          `win`, the window list published to it (generation, serial, rows) and
-                         the buttons' rects it sent
+                         the buttons' rects it sent; `bar`, the strip's surface: the switch,
+                         its rect, whether it shows
+gui shell bar on|off     hand the strip to the shell, which draws a placeholder over toywm's
+                         ground and takes the pointer on it -- a TEST LEVER, off by default
+diag start bar           the strip as the shell has it: what it was told (size, place, edge,
+                         insets), the last pointer event it heard, and the buttons it drew
+                         in screen coordinates, as JSON
 diag start windows       that window list as the shell last read it (base/uwinview.h), as JSON
 diag start win OP SEQ    the shell asks OP (click, activate, minimize, close, close_app) of
                          window SEQ (its open_seq) -- a TEST LEVER; `win rects` sends made-up rects

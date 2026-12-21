@@ -123,7 +123,8 @@ int dlg_create(struct uapp_window *d, int slot, int timeout_ms) {
     m.c = WIN_DIALOG_C(d->owner_slot, ((d->desc.flags & UAPP_WIN_MODAL) ? WIN_DIALOG_MODAL : 0) |
                                           (d->desc.shell == 1 ? WIN_DIALOG_SHELL : 0) |
                                           (d->desc.shell == 2 ? WIN_DIALOG_SHELL_CARD : 0) |
-                                          (d->desc.shell == 3 ? WIN_DIALOG_SHELL_TOAST : 0));
+                                          (d->desc.shell == 3 ? WIN_DIALOG_SHELL_TOAST : 0) |
+                                          (d->desc.shell == 4 ? WIN_DIALOG_SHELL_BAR : 0));
     strlcpy(m.text, d->title ? d->title : "Dialog", sizeof m.text);
     return wmchan() && uchan_call(&g_wmchan, &m, sizeof m, &r, sizeof r, timeout_ms) == 0 && r.a >= 0;
 }

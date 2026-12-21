@@ -351,6 +351,25 @@ int wm_glass_popup(const struct window *w) {
     return w->shell == WM_SHELL_START ? wm_glass_on(WM_GLASS_START) : w->popup_glass && wm_glass_on(WM_GLASS_MENU);
 }
 
+// The client's pixels over a ground already painted: straight ARGB with
+// `argb`, else a pixel marked WIN_GLASS_PX is the ground's and the rest opaque.
+static void over_ground(const struct window *w, int argb) {
+    struct ugfx_surface *s = wm_surface();
+    int x0 = window_content_x(w), y0 = window_content_y(w);
+    int x = x0, y = y0, cw = w->client_w, ch = w->client_h;
+    if (!w->client_buf || !clipped(&x, &y, &cw, &ch)) return;
+    for (int j = y; j < y + ch; j++) {
+        const uint32_t *src = w->client_buf + (size_t)(j - y0) * (size_t)w->client_w + (x - x0);
+        uint32_t *dst = s->pixels + (size_t)j * (size_t)s->w + x;
+        for (int i = 0; i < cw; i++) {
+            uint32_t p = src[i];
+            uint8_t a = argb ? (uint8_t)(p >> 24) : p & WIN_GLASS_PX ? 0 : 255;
+            if (a) dst[i] = a == 255 ? p & 0xFFFFFFu : ugfx_blend(dst[i], p & 0xFFFFFFu, a);
+        }
+    }
+    ugfx_mark_dirty_rect(s, x, y, cw, ch);
+}
+
 void wm_glass_draw_shell(const struct window *w, const struct win_shell_ground *g) {
     int was = wm_stage(WMS_GLASS);
     struct ugfx_surface *s = wm_surface();
@@ -363,19 +382,13 @@ void wm_glass_draw_shell(const struct window *w, const struct win_shell_ground *
     struct wm_glass_band band = { x0 + g->x, y0 + g->y, g->w, g->h, g->band, (uint8_t)g->alpha };
     wm_glass_paint_band(WM_GLASS_START, x0, y0, w->client_w, w->client_h, uui_popup_radius(), g->tint,
                         g->w > 0 && g->h > 0 ? &band : 0);
-    int x = x0, y = y0, cw = w->client_w, ch = w->client_h;
-    if (w->client_buf && clipped(&x, &y, &cw, &ch)) {
-        for (int j = y; j < y + ch; j++) {
-            const uint32_t *src = w->client_buf + (size_t)(j - y0) * (size_t)w->client_w + (x - x0);
-            uint32_t *dst = s->pixels + (size_t)j * (size_t)s->w + x;
-            for (int i = 0; i < cw; i++) {
-                uint32_t p = src[i];
-                uint8_t a = g->argb ? (uint8_t)(p >> 24) : p & WIN_GLASS_PX ? 0 : 255;
-                if (a) dst[i] = a == 255 ? p & 0xFFFFFFu : ugfx_blend(dst[i], p & 0xFFFFFFu, a);
-            }
-        }
-        ugfx_mark_dirty_rect(s, x, y, cw, ch);
-    }
+    over_ground(w, g->argb);
+    wm_stage(was);
+}
+
+void wm_glass_draw_marked(const struct window *w) {
+    int was = wm_stage(WMS_GLASS);
+    over_ground(w, 0);
     wm_stage(was);
 }
 

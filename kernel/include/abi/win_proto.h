@@ -1271,6 +1271,7 @@ struct win_popup_pos {
 #define WIN_DIALOG_SHELL 0x02 // the Start menu's surface (below, the desktop shell): its shell alone
 #define WIN_DIALOG_SHELL_CARD 0x04 // the tray cards' surface (below): its shell alone
 #define WIN_DIALOG_SHELL_TOAST 0x08 // a pop-up's surface in the corner (below): its shell alone
+#define WIN_DIALOG_SHELL_BAR 0x10 // the taskbar's surface (below): its shell alone
 #define WIN_DIALOG_NO_OWNER 0xFFFFu // the owner field of an unowned dialog
 #define WIN_DIALOG_C(owner, flags) ((int32_t)(((uint32_t)(owner) & 0xFFFFu) | \
                                               ((uint32_t)(flags) << 16)))
@@ -1906,6 +1907,31 @@ struct win_shell_toast {
 struct win_shell_rect {
     int32_t x, y, w, h;
 };
+// THE STRIP'S SURFACE, an unowned dialog created with WIN_DIALOG_SHELL_BAR at
+// the shell's start: the compositor places it on the strip's band and sizes
+// nothing -- the shell resizes it to what it is told here -- and paints the
+// strip's ground under it, so a pixel marked WIN_GLASS_PX is the ground's and
+// every other one is drawn over it. It TAKES THE POINTER, NEVER THE FOCUS:
+// motion, presses, the wheel and the leave over it come as to any window, but
+// a press raises nothing and the window in front keeps its title bar lit
+// (layer-shell's keyboard-interactivity none). Shown only while the
+// compositor hands the strip to the shell (`gui shell bar on`, a test lever
+// in this step).
+//
+// The compositor to the shell, window 0, sent when any of it changes:
+// a: the band's size, w | h << 16; b: its top-left on the screen, x | y << 16
+// (each an int16_t: a strip slid off its edge lies partly off the screen);
+// mods: the edge, WIN_BAR_* and the panel's insets in the band.
+#define WIN_EV_SHELL_BAR      61
+#define WIN_BAR_EDGE(m)       ((int)((m) & 0x3u))   // 0 bottom, 1 top, 2 left, 3 right
+#define WIN_BAR_OUT           0x4u   // the strip is out, not slid away by auto-hide
+#define WIN_BAR_DRAWN         0x8u   // the compositor shows this surface: draw it
+// The floating panel's inset from the band's left, top, right and bottom edge
+// (k 0..3), a gap the shell draws nothing in; 0 when the panel fills it.
+#define WIN_BAR_INSET(m, k)   ((int)(((m) >> (4 + 7 * (k))) & 0x7Fu))
+#define WIN_BAR_INSETS(l, t, r, b) \
+    ((((uint32_t)(l) & 0x7Fu) << 4) | (((uint32_t)(t) & 0x7Fu) << 11) | \
+     (((uint32_t)(r) & 0x7Fu) << 18) | (((uint32_t)(b) & 0x7Fu) << 25))
 
 // --- the launch token (base/uactivation.h) -------------------------------
 //

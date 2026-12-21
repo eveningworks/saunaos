@@ -2,6 +2,7 @@
 // what it does and why it is one file rather than three walks.
 #include "wm_watch.h" // taskbar_poll_config()'s change counter
 #include "wm_internal.h"
+#include "wm_shellbar.h"
 #include "wm_taskbar.h"
 #include "base/usetting.h" // the MERGED registry -- see setting_get()
 #include "wm_anim.h"
@@ -1366,7 +1367,7 @@ void taskbar_update_hover(int mx, int my, uint8_t buttons) {
     const char *tip = 0;
     int tx = 0, tw = 0;
     int peek_wins[8], peek_n = 0, peek_x = 0, peek_w = 0;
-    int band = taskbar_band_hit(mx, my) && !wm_top_covers_screen();
+    int band = taskbar_band_hit(mx, my) && !wm_top_covers_screen() && !wm_shellbar_on();
     if (band) {
         int sx, sy, sw, sh;
         taskbar_start_hit_rect(&sx, &sy, &sw, &sh);
@@ -1811,7 +1812,7 @@ void taskbar_update_press(int mx, int my, uint8_t buttons) {
     // as Windows and KDE do, so the drop can land in it. Once per rest.
     static uint32_t dnd_key;
     static uint64_t dnd_since;
-    if (wm_dnd_active() && down && taskbar_band_hit(mx, my) && !wm_top_covers_screen()) {
+    if (wm_dnd_active() && down && taskbar_band_hit(mx, my) && !wm_top_covers_screen() && !wm_shellbar_on()) {
         static struct taskbar_button *b;
         static int cap;
         int n = taskbar_layout_grown(&b, &cap);

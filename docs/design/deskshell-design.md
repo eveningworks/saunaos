@@ -199,6 +199,9 @@ All of it is refused, and logged once, from any process but the shell.
 | `WIN_EV_SHELL_NEWS` | to the shell | the entries changed, an app was pinned or unpinned, or the pop-ups changed |
 | `WIN_REQ_DIALOG` with `WIN_DIALOG_SHELL_TOAST` | to toywm | creates a pop-up's surface (three) |
 | `WIN_REQ_SHELL_TOAST` | to toywm | the card a pop-up's next frame shows (0: hidden), its close box and buttons |
+| `WIN_REQ_DIALOG` with `WIN_DIALOG_SHELL_BAR` | to toywm | creates the strip's surface |
+| `WIN_EV_SHELL_BAR` | to the shell | the band's size and place, its edge, out or slid away, drawn or not, the panel's insets |
+| `WIN_REQ_SHELL_WIN` | to toywm | an ask of one window the strip lists (stage 4, below) |
 
 **A launch names an APP, by a hash of its id, never a command line.** toywm
 starts its own entry for it, so the shell cannot ask for a program no entry
@@ -498,6 +501,13 @@ shell then reads the whole list at once and nothing has to be replayed to it.
 
 ### The surface
 
+**BUILT 2026-12-21 (step 3)**, behind a switch: `gui shell bar on|off`, off
+by default, hands the strip to the shell, which draws a PLAIN placeholder --
+a flat button per window with its title, lit under the pointer, the focused
+one marked, a click asking CLICK -- until step 4 moves the real buttons.
+Off, nothing on the screen or in the input changes (`wm_shellbar.c`, the
+shell's `bar.c`).
+
 - **One surface, the strip's band**, made at the shell's start
   (`WIN_DIALOG_SHELL_BAR`) and toywm's to place and size: the edge, the
   thickness, a side strip's width, the floating panel's inset, all from the
@@ -511,7 +521,20 @@ shell then reads the whole list at once and nothing has to be replayed to it.
   `taskbar_band_hit()` -- and the one 3b's pop-ups were kept passive to avoid.
 - **Its layer is the strip's**: over windows, under menus and the shell's
   other surfaces, covered by a fullscreen window. In no `gui windows`, on no
-  taskbar, not in Alt+Tab or the saved geometry.
+  taskbar, not in Alt+Tab or the saved geometry. **As built it is never in
+  the stack**: kept at the bottom of `windows[]`, minimized, as Start's
+  surface is while hidden, so every walk of the windows passes it; the
+  strip's own drawing puts its pixels over the ground, and the strip's
+  input paths route the pointer to it. That is the strip's layer exactly,
+  with no list of windows to audit again.
+- **Told, not asked** (`WIN_EV_SHELL_BAR`): the band's size and its place on
+  the screen, the edge, whether it is out or slid away by auto-hide, whether
+  toywm shows it, and the floating panel's insets in it, sent whenever one
+  changes. The shell resizes its surface to the band; a frame of another size
+  is not shown, so a strip moved to another edge shows its ground until the
+  shell's answer comes.
+- **The ground is marked** as Start's is: a pixel with `WIN_GLASS_PX` set is
+  the ground's, every other one drawn opaque over it.
 - **The ground stays toywm's**, as Start's does: the glass or plain bar, the
   floating panel's corners and shadow; the shell's pixels go over it. With no
   shell that is what is there (picked: empty ground, as Windows' and Plasma's
@@ -634,8 +657,9 @@ On the ASUS at 1920x1080, scale 100 %, with `tools/bench/taskbar_latency.py`,
    2. **BUILT 2026-12-21.** The window view and the requests, toywm
       answering them; the strip still toywm's, so nothing on the screen
       changes (`deskshell_test.py`, `uwinview_hostcheck.py`).
-   3. The strip's surface: the kind, its ground, its place, the pointer
-      routed to it; drawn by the shell only when asked (`gui shell bar`).
+   3. **BUILT 2026-12-21.** The strip's surface: the kind, its ground, its
+      place, the pointer routed to it; drawn by the shell only when asked
+      (`gui shell bar`, `deskshell_test.py`).
    4. The buttons, the pins and the Start button moved over, toywm's deleted
       in the same change.
    5. The tray's icons, the clock and the show-desktop strip moved over.

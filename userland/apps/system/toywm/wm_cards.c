@@ -2,6 +2,7 @@
 #include "wm_cards.h"
 
 #include "wm_internal.h"
+#include "wm_shellbar.h"
 #include "wm_shell.h"
 #include "wm_flyout.h"   // wm_flyout_dock(): where every tray card goes
 #include "wm_log.h"
@@ -167,6 +168,7 @@ int wm_cards_over(int mx, int my) {
 // The card whose tray icon is at (mx, my), 0 for none. The group first: with
 // Quick Settings on, its members are drawn inside its button.
 static int tray_card_at(int mx, int my) {
+    if (wm_shellbar_on()) return 0;   // the strip is the shell's: no icon of ours there
     static const struct { int card; int (*id)(void); } ITEMS[] = {
         { WIN_CARD_QUICK, wm_quick_tray_id }, { WIN_CARD_NETWORK, network_tray_id },
         { WIN_CARD_VOLUME, volume_tray_id }, { WIN_CARD_BRIGHTNESS, brightness_tray_id },

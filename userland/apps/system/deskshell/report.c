@@ -8,6 +8,7 @@
 #include "start_menu.h"
 #include "cards.h"
 #include "winlist.h"
+#include "bar.h"
 #include "base/uappreg.h"
 #include "base/ustartstore.h"
 #include "diag_abi.h"
@@ -95,11 +96,12 @@ static void menu(void) {
     put("]}\r\n");
 }
 
-// `diag start menu`, `diag start cards NAME` (cards.c), and `diag start
-// windows` and `diag start win ...` (winlist.c).
+// `diag start menu`, `diag start cards NAME` (cards.c), `diag start
+// windows` and `diag start win ...` (winlist.c), and `diag start bar` (bar.c).
 int report_answer(const struct diag_msg *ask, char *out, int cap) {
     if (!strncmp(ask->text, "cards ", 6)) return cards_report(ask->text + 6, out, cap);
     if (!strcmp(ask->text, "windows")) return winlist_report(out, cap);
+    if (!strcmp(ask->text, "bar")) return bar_report(out, cap);
     if (!strncmp(ask->text, "win ", 4)) return winlist_lever(ask->text + 4, out, cap);
     if (strcmp(ask->text, "menu")) return -1;
     g_out = out;

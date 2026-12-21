@@ -306,7 +306,8 @@ struct window {
     uint32_t popup_parent;
     // THE SHELL'S START MENU OR ITS CARDS (wm_shell.h): a popup with no
     // parent, hidden rather than destroyed, its `popup_grab` set only while
-    // it shows. WM_SHELL_START, _CARDS or _TOAST; 0 for any other window.
+    // it shows. WM_SHELL_START, _CARDS, _TOAST or _BAR (the strip's, which
+    // stays hidden: the strip draws it, wm_shellbar.h); 0 for any other window.
     int shell;
     // A POP-UP'S SURFACE (WM_SHELL_TOAST, wm_toasts.h): the card its frame on
     // the screen shows and its close box and buttons, and what the shell

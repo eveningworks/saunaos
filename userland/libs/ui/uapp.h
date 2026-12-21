@@ -679,9 +679,11 @@ struct uapp_window_desc {
     void (*on_suspend)(struct uapp_window *w, int suspended);
 
     // THE START MENU'S WINDOW (1, WIN_DIALOG_SHELL), THE TRAY CARDS' (2,
-    // WIN_DIALOG_SHELL_CARD) OR A POP-UP'S (3, WIN_DIALOG_SHELL_TOAST), granted
-    // to the desktop shell alone: hidden as it opens, shown by the compositor
-    // with the frame after its READY (a pop-up's: after uapp_shell_toast()).
+    // WIN_DIALOG_SHELL_CARD), A POP-UP'S (3, WIN_DIALOG_SHELL_TOAST) OR THE
+    // TASKBAR'S (4, WIN_DIALOG_SHELL_BAR), granted to the desktop shell alone:
+    // hidden as it opens, shown by the compositor with the frame after its
+    // READY (a pop-up's: after uapp_shell_toast(); the taskbar's: while the
+    // compositor hands it the strip, WIN_EV_SHELL_BAR).
     // Last, so a program built before it keeps its layout.
     int shell;
 };

@@ -6,6 +6,7 @@
 // register later get whatever slot is free, not necessarily in order,
 // so `active` is what actually matters, not slot index continuity.
 #include "wm_internal.h"
+#include "wm_shellbar.h"
 #include "base/uworker.h"   // the zone and region, read off the frame
 #include <time.h>
 #include <locale.h>
@@ -558,6 +559,7 @@ int tray_showdesk_rect(int *x, int *y, int *w, int *h) {
 // The strip's HIT rect: past the panel to the screen's corner too, as
 // the Start button's reaches the screen's edge.
 static int showdesk_hit(int mx, int my) {
+    if (wm_shellbar_on()) return 0;
     int x, y, w, h;
     tray_showdesk_rect(&x, &y, &w, &h);
     int vert = taskbar_vertical();
@@ -678,7 +680,9 @@ static void tray_at_visit(int id, int x, int w, int a, int alen, void *vctx) {
         c->id = id;
 }
 
+// THE STRIP HANDED TO THE SHELL has none of ours under the pointer.
 static int tray_item_at(int mx, int my) {
+    if (wm_shellbar_on()) return -1;
     struct tray_at_ctx c = { mx, my, -1 };
     tray_walk(0, tray_at_visit, &c);
     return c.id;

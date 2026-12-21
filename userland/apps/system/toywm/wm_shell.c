@@ -16,6 +16,7 @@
 #include "wm_shadow.h"    // wm_damage_window_rect()
 #include "wm_taskbar.h"
 #include "wm_winview.h"
+#include "wm_shellbar.h"
 #include "base/uappreg.h"
 #include "base/ugrow.h"
 #include "base/ustartstore.h"
@@ -312,6 +313,7 @@ void wm_shell_client_gone(int pid) {
     if (g_start == UP) { g_start = DOWN; damage_button(); }
     g_told = g_ready = g_close_owed = g_apps_owed = 0;   // the next one reads the entries as it starts
     wm_cards_client_gone(pid);
+    wm_shellbar_client_gone(pid);
     wm_helper_gone(&g_host, pid);
 }
 
@@ -325,6 +327,7 @@ void wm_shell_poll(void) {
     }
     tell();
     wm_cards_poll();
+    wm_shellbar_poll();
 }
 
 int wm_shell_describe(char *out, int cap) {
@@ -345,6 +348,10 @@ int wm_shell_describe(char *out, int cap) {
     if (n < cap - 2) {
         out[n++] = ',';
         n += wm_winview_describe(out + n, cap - n - 1);
+    }
+    if (n < cap - 2) {
+        out[n++] = ',';
+        n += wm_shellbar_describe(out + n, cap - n - 1);
     }
     if (n < cap - 1) { out[n++] = '}'; out[n] = 0; }
     return n;

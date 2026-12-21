@@ -6,6 +6,7 @@
 #include "wm_ptrlock.h"
 #include "wm_setup_hold.h"
 #include "wm_shell.h"
+#include "wm_shellbar.h"
 #include "wm_desklets.h" // a desktop press takes the keyboard from a desklet
 #include "wm_shadow.h"
 #include "wm_anim.h"   // wm_damage_window_rect(): a window's rect plus its shadow
@@ -374,6 +375,12 @@ void wm_handle_left_click(int mx, int my) {
 
     // A side strip's inner edge is its resize handle, before its buttons.
     if (taskbar_resize_begin(mx, my)) return;
+    // THE STRIP HANDED TO THE SHELL (wm_shellbar.h): the press is its surface's,
+    // and nothing is raised or focused by it.
+    if (wm_shellbar_at(mx, my)) {
+        wm_shellbar_press(mx, my, 0x1);
+        return;
+    }
     if (taskbar_band_hit(mx, my) && !wm_top_covers_screen()) {
         int sx, sy, sw, sh;
         taskbar_start_hit_rect(&sx, &sy, &sw, &sh);
@@ -951,7 +958,12 @@ static void ctx_toggle_pin(void *ctx) {
 // partial release when another button is still held there.
 void wm_handle_thumb_button(int mx, int my, unsigned btn) {
     // The strip is drawn over any window reaching under it, so it takes
-    // the press first, as wm_handle_left_click() lets it.
+    // the press first, as wm_handle_left_click() lets it -- the shell's, when
+    // the strip is.
+    if (wm_shellbar_at(mx, my)) {
+        wm_shellbar_press(mx, my, btn);
+        return;
+    }
     if (btn == WIN_MOUSE_BTN_MIDDLE ? taskbar_handle_middle_click(mx, my)
                                     : taskbar_band_hit(mx, my) && !wm_top_covers_screen())
         return;
@@ -1061,6 +1073,10 @@ void wm_handle_right_click(int mx, int my) {
         }
     }
 
+    if (wm_shellbar_at(mx, my)) {
+        wm_shellbar_press(mx, my, 0x2);
+        return;
+    }
     if (taskbar_band_hit(mx, my) && !wm_top_covers_screen()) {
         taskbar_handle_right_click(mx, my);
         return; // a button's window menu, the Start button's tools, or the strip's options
@@ -1697,8 +1713,13 @@ void wm_update_content_hover(int mx, int my, uint8_t buttons) {
         // surfaces (the grab, abi/win_proto.h): sliding along its menu
         // bar still switches menus, but nothing else lights up.
         int owner = wm_client_popup_owner();
+        // THE STRIP THE SHELL'S: over it, its surface is hovered -- or, with no
+        // shell, nothing is -- and no window reaching under it.
+        int on_bar = wm_shellbar_at(mx, my);
+        int bar = on_bar ? wm_shellbar_target() : -1;
+        if (bar >= 0 && (!owner || windows[bar]->client_pid == owner)) now = bar;
         const int *zorder = wm_stacking(0);
-        for (int z = window_count - 1; z >= 0; z--) {
+        for (int z = on_bar ? -1 : window_count - 1; z >= 0; z--) {
             int i = zorder[z];
             struct window *w = windows[i];
             if (w->state == WIN_MINIMIZED) continue;
@@ -1750,6 +1771,7 @@ int wm_wheel_target(int mx, int my) {
         return kt >= 0 && wm_client_is_client_window(windows[kt]) ? kt : -1;
     }
     if (wm_overlay_under(mx, my)) return -1;
+    if (wm_shellbar_at(mx, my)) return wm_shellbar_target();
     if (taskbar_band_hit(mx, my) && !wm_top_covers_screen()) return -1;
     const int *zorder = wm_stacking(0);
     for (int z = window_count - 1; z >= 0; z--) {

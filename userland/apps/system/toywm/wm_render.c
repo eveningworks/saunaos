@@ -28,6 +28,7 @@
 #include "wm_taskbar.h"
 #include "wm_peek.h"
 #include "wm_shell.h"
+#include "wm_shellbar.h"
 #include "wm_desklets.h"   // the guide lines
 #include "wm_snap.h"
 #include "wm_shadow.h"
@@ -767,6 +768,34 @@ static void draw_cursor(int x, int y, enum wm_cursor_kind kind) {
     }
 }
 
+// The shape a client named for its window: the I-beam over its text, its own
+// image, a resize arrow over its splitter.
+static enum wm_cursor_kind named_cursor(const struct window *w) {
+    if (w->client_cursor >= WIN_CURSOR_IMAGE_BASE) {
+        g_client_img = wm_cursor_img_find(w->client_pid, w->client_cursor - WIN_CURSOR_IMAGE_BASE);
+        return g_client_img ? WM_CURSOR_CLIENT : WM_CURSOR_NORMAL;
+    }
+    switch (w->client_cursor) {
+    case WIN_CURSOR_TEXT:     return WM_CURSOR_TEXT;
+    case WIN_CURSOR_WAIT:     return WM_CURSOR_WAIT;
+    // The theme's own resize shapes, which the frame already draws
+    // for its edges -- a client with a splitter in it asks for the
+    // same one rather than for a second drawing of the same idea.
+    case WIN_CURSOR_RESIZE_H: return WM_CURSOR_H;
+    case WIN_CURSOR_RESIZE_V: return WM_CURSOR_V;
+    case WIN_CURSOR_RESIZE_NWSE: return WM_CURSOR_DIAG;
+    case WIN_CURSOR_RESIZE_NESW: return WM_CURSOR_DIAG2;
+    case WIN_CURSOR_HAND:     return WM_CURSOR_HAND;
+    case WIN_CURSOR_MOVE:     return WM_CURSOR_MOVE;
+    case WIN_CURSOR_NOT_ALLOWED: return WM_CURSOR_NOT_ALLOWED;
+    case WIN_CURSOR_CROSSHAIR: return WM_CURSOR_CROSSHAIR;
+    case WIN_CURSOR_GRAB:     return WM_CURSOR_GRAB;
+    case WIN_CURSOR_GRABBING: return WM_CURSOR_GRABBING;
+    case WIN_CURSOR_NONE:     return WM_CURSOR_NONE;
+    default:                  return WM_CURSOR_NORMAL;
+    }
+}
+
 // Which cursor shape to show at (mx, my) right now -- shared by the full
 // frame path and the cursor-only-moved path below, so hovering a resize
 // edge shows the right cursor either way. While actively dragging a
@@ -791,6 +820,12 @@ static enum wm_cursor_kind client_cursor_at(int mx, int my) {
     if (wm_overlay_text_at(mx, my)) return WM_CURSOR_TEXT;
     if (wm_login_open) return WM_CURSOR_NORMAL;
     if (context_menu_open || wm_overlay_modal_open()) return WM_CURSOR_NORMAL;
+    // The strip handed to the shell shows the shape its surface named.
+    if (wm_shellbar_at(mx, my)) {
+        int b = wm_shellbar_target();
+        if (b < 0) return WM_CURSOR_NORMAL;
+        return windows[b]->not_responding ? WM_CURSOR_WAIT : named_cursor(windows[b]);
+    }
     if (taskbar_band_hit(mx, my)) return WM_CURSOR_NORMAL;
 
     const int *order = wm_stacking(0);
@@ -813,30 +848,7 @@ static enum wm_cursor_kind client_cursor_at(int mx, int my) {
         // stale (Paintbrush's hourglass, set just before its Font dialog):
         // the arrow, as Windows gives a disabled window.
         if (wm_dialog_blocker(i) >= 0) return WM_CURSOR_NORMAL;
-        if (w->client_cursor >= WIN_CURSOR_IMAGE_BASE) {
-            g_client_img = wm_cursor_img_find(w->client_pid, w->client_cursor - WIN_CURSOR_IMAGE_BASE);
-            return g_client_img ? WM_CURSOR_CLIENT : WM_CURSOR_NORMAL;
-        }
-        switch (w->client_cursor) {
-        case WIN_CURSOR_TEXT:     return WM_CURSOR_TEXT;
-        case WIN_CURSOR_WAIT:     return WM_CURSOR_WAIT;
-        // The theme's own resize shapes, which the frame already draws
-        // for its edges -- a client with a splitter in it asks for the
-        // same one rather than for a second drawing of the same idea.
-        case WIN_CURSOR_RESIZE_H: return WM_CURSOR_H;
-        case WIN_CURSOR_RESIZE_V: return WM_CURSOR_V;
-        case WIN_CURSOR_RESIZE_NWSE: return WM_CURSOR_DIAG;
-        case WIN_CURSOR_RESIZE_NESW: return WM_CURSOR_DIAG2;
-        case WIN_CURSOR_HAND:     return WM_CURSOR_HAND;
-        case WIN_CURSOR_MOVE:     return WM_CURSOR_MOVE;
-        case WIN_CURSOR_NOT_ALLOWED: return WM_CURSOR_NOT_ALLOWED;
-        case WIN_CURSOR_CROSSHAIR: return WM_CURSOR_CROSSHAIR;
-        case WIN_CURSOR_GRAB:     return WM_CURSOR_GRAB;
-        case WIN_CURSOR_GRABBING: return WM_CURSOR_GRABBING;
-        case WIN_CURSOR_NONE:     return WM_CURSOR_NONE;
-        default: break;
-        }
-        break;
+        return named_cursor(w);
     }
     return WM_CURSOR_NORMAL;
 }
@@ -1674,6 +1686,13 @@ static void draw_taskbar(void) {
         case TASKBAR_EDGE_RIGHT: ugfx_fill_rect(s, g.px, g.py, 1, g.ph, p->edge); break;
         default:                 ugfx_fill_rect(s, g.px, g.py, g.pw, 1, p->edge); break;
         }
+    }
+
+    // THE STRIP HANDED TO THE SHELL (wm_shellbar.h): its pixels over this
+    // ground, and nothing of ours -- with no shell, the ground alone.
+    if (wm_shellbar_on()) {
+        wm_shellbar_draw();
+        return;
     }
 
     // START. Lit while its menu is up, hovered otherwise.
