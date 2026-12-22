@@ -122,7 +122,7 @@ def resizing(dbg, narrow, wide, res):
 def scientific(dbg, calc, res):
     """Ctrl+2 and back in a window larger than its least: the pad's keys stay as large. In
     the guest because the functions are SaunaOS's own libm, which the host tests do not run."""
-    dbg.send("gui resize 420 460")
+    dbg.send("gui resize 460 460")
     dbg.window_settled(TITLE)
     dbg.settle()
     win, small = dbg.window(TITLE), key_size(dbg)
@@ -147,6 +147,46 @@ def scientific(dbg, calc, res):
     res.check("Ctrl+1 gives the window back its size", (after["w"], after["h"]) == (win["w"], win["h"]),
               f"{after['w']}x{after['h']}")
     calc.type("c")
+
+
+def programmer(dbg, calc, res):
+    """Ctrl+3: on the screen whole, a base and a bit clicked, a word through clipboardd."""
+    win = dbg.window(TITLE)
+    dbg.key("0x33", mods="ctrl")
+    big = dbg.window(TITLE)
+    screen_h = dbg.state()["screen"]["h"]
+    res.check("Ctrl+3 opens Programmer, taller, its last keys on the screen",
+              big["h"] > win["h"] and dbg.widget_center("equals", TITLE)[1] < screen_h - 40,
+              f"{win['w']}x{win['h']} -> {big['w']}x{big['h']} at {big['y']}")
+    calc.type("c")
+    word = dbg.widgets(TITLE)["word"]
+    x, y = dbg.widget_center("word", TITLE)
+    top = y - word["h"] // 2
+    dbg.click(x, top + 10)   # HEX
+    dbg.key("0x1b")
+    calc.type("ffff0000")
+    calc.click("not")
+    calc.type("=")
+    res.check("ffff0000 NOT, in hex", (calc.text, calc.sum) == ("FFFF FFFF 0000 FFFF", "NOT FFFF0000 ="),
+              f"{calc.text!r} under {calc.sum!r}")
+    dbg.key("0x03", mods="ctrl")
+    dbg.key("0x1b")
+    dbg.key("0x16", mods="ctrl")
+    calc.read()
+    res.check("...copied as digits, and pasted", calc.text == "FFFF FFFF 0000 FFFF", repr(calc.text))
+    dbg.key("0x1b")
+    dbg.click(x + word["w"] // 2 - 5, y + word["h"] // 2 - 24)   # bit 0, at the right end of the low line
+    calc.read()
+    res.check("a click on the last bit is 1", calc.text == "1", repr(calc.text))
+    calc.click("size", "size", "size")
+    calc.type("+ff=")
+    res.check("1 + FF in 8 bits is 0", (calc.text, calc.sum) == ("0", "1 + FF ="), f"{calc.text!r} under {calc.sum!r}")
+    calc.click("size")
+    dbg.key("0x1b")
+    dbg.key("0x31", mods="ctrl")
+    after = dbg.window(TITLE)
+    res.check("Ctrl+1 gives the window back its size again", (after["w"], after["h"]) == (win["w"], win["h"]),
+              f"{after['w']}x{after['h']}")
 
 
 def run(dbg, qmp, tmp, res):
@@ -204,6 +244,7 @@ def run(dbg, qmp, tmp, res):
     res.check("the bin empties it", calc.history == 0, f"{calc.history} sums")
     dbg.key(CTRL_H, mods="ctrl")   # the panel shut again, for whatever runs next
     scientific(dbg, calc, res)
+    programmer(dbg, calc, res)
     dbg.send("gui resize 50 50")   # its least again, which the maximize below restores to
     dbg.window_settled(TITLE)
     dbg.tsh(f"rm -f {HISTORY}")

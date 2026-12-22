@@ -58,6 +58,10 @@ int calc_input(struct calc *c, int key);
 // A number typed whole: a random one.
 void calc_number(struct calc *c, double v);
 
+// The one number on show: an answer, or a number typed and nothing else. 0 for
+// a sum not worked out, or an error.
+int calc_lone_number(const struct calc *c, double *out);
+
 // The unit of sin, cos and tan. A sum already worked out is worked out again:
 // its answer stands under the new unit's name.
 void calc_set_angle(struct calc *c, enum uexpr_angle angle);

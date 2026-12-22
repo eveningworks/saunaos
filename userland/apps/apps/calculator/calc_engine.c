@@ -324,6 +324,14 @@ void calc_number(struct calc *c, double v) {
     if (v < 0) put(c, ')');
 }
 
+int calc_lone_number(const struct calc *c, double *out) {
+    *out = c->value;
+    if (c->done) return c->result == UEXPR_OK;
+    const char *s = c->expr + (c->expr[0] == '-');
+    if (s[0] == UEXPR_ANS ? s[1] != 0 : s[strspn(s, "0123456789.E")] != 0) return 0;
+    return uexpr_calc(c->expr, &c->ans, c->angle, out) == UEXPR_OK;
+}
+
 static void answer(struct calc *c) {
     if (!c->have_last) return;
     if (c->done && c->result == UEXPR_OK) { carry_on(c); return; }

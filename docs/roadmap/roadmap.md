@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 13 | 5 |
 | [Storage](#storage) | 95 | 87 |
-| [The GUI](#the-gui) | 270 | 443 |
+| [The GUI](#the-gui) | 269 | 444 |
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 56 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 49 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **702** | **1174** |
+| **Total** | **701** | **1175** |
 <!-- END at-a-glance -->
 
 
@@ -693,7 +693,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 ### Desktop productivity apps
 **Needs:** Runtime + interop (allocator, file I/O), A layout engine for the GUI (layout) and Runtime font loading & text metrics (fonts).
-**Status (2026-12-22; `calc:`):** last shipped: the Calculator redesign's step 2 -- Scientific, twenty keys beside the same pad (2nd, degrees and radians, Ans), and answers with a power of ten. Next: step 3, Programmer mode.
+**Status (2026-12-22; `calc:`):** last shipped: the Calculator redesign's step 3 -- Programmer, whole numbers of 8 to 64 bits in hex, decimal and octal with bits to click (`calc_prog.h`, `ui/uui_wordview.h`); before it Scientific. The redesign is done. Next: not picked -- the items below.
 
 - [ ] An automated check for Shift+click's range -- aiming a click at a chosen list row is not reliable yet (`filemanager_test.py`'s `aim`)
 - [ ] Add a place from the file chooser itself -- it shows the File Manager's pins and Scratch; KDE and Windows let you add one
@@ -711,7 +711,6 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] Open a `.log` from the File Manager in the Log Viewer -- Notepad claims `.log` today, and two `Handles` claims have no rule
 - [ ] Resizable columns in the Log Viewer -- `uui_loglist` is its own list, not `uui_table`
 - [ ] Tag the failures logged at info (`usb: port N: enumeration GAVE UP` and kin) with a level, so Errors finds them
-- [ ] Calculator redesign, step 3: Programmer mode (hex, binary, bit operations)
 - [ ] The hardware report's own dialog: a preview, and what to include -- Export is a plain Save today
 - [ ] Device Manager's network card links to Settings > Network, and a device's Events open the Log Viewer at that device's lines
 - [ ] Device Manager's sound card shows the speaker Test card under its Format panel -- `uui_sndtest`, as Settings > Sound > Output has it
@@ -730,7 +729,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] The Terminal's selection is DROPPED when the text scrolls under it, rather than following it
 - [ ] Dragging a Terminal selection past the edge scrolls only while the pointer MOVES -- autoscroll needs a tick this window has not got
 
-*44 done -- [roadmap-done.md](roadmap-done.md#desktop-productivity-apps)*
+*45 done -- [roadmap-done.md](roadmap-done.md#desktop-productivity-apps)*
 
 ### A web browser
 **Needs:** nothing for stages 0-1. `docs/design/browser-design.md` stages it; NetSurf at a pinned master commit, chosen 2026-10-12.

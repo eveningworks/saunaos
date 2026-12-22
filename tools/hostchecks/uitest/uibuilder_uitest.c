@@ -891,11 +891,17 @@ static void shipped(void) {
         { "second", 0x10A }, { "angle", 0x10B }, { "open", '(' }, { "close", ')' }, { "sin", 0x85 }, { "cos", 0x86 },
         { "tan", 0x87 }, { "pi", 0x8B }, { "ln", 0x83 }, { "log", 0x84 }, { "factorial", '!' }, { "euler", 0x8C },
         { "square", 0x8D }, { "root", 0x80 }, { "power", '^' }, { "inverse", 0x8F }, { "abs", 0x82 },
-        { "exponent", 'E' }, { "random", 0x10C }, { "answer", '@' }, { "mode", 0x10E },
+        { "exponent", 'E' }, { "random", 0x10C }, { "answer", '@' },
+        { "size", 0x200 }, { "signed", 0x201 }, { "bit_open", 0x202 }, { "bit_close", 0x203 }, { "and", 0x204 }, { "or", 0x205 },
+        { "xor", 0x206 }, { "not", 0x207 }, { "lsh", 0x208 }, { "rsh", 0x209 }, { "rol", 0x20A }, { "ror", 0x20B },
+        { "hex_d", 0x20C }, { "hex_e", 0x20D }, { "hex_f", 0x20E }, { "swap", 0x20F }, { "hex_a", 0x210 }, { "hex_b", 0x211 },
+        { "hex_c", 0x212 }, { "bit_answer", 0x213 }, { "mode", 0x10E },
+        { "programmer", 0x220 }, { "hex", 0x221 }, { "dec", 0x222 }, { "oct", 0x223 }, { "bits64", 0x224 }, { "bits32", 0x225 },
+        { "bits16", 0x226 }, { "bits8", 0x227 },
         { "basic", 0x106 }, { "scientific", 0x107 }, { "degrees", 0x108 }, { "radians", 0x109 },
         { "history", 0x100 }, { "copy", 0x102 }, { "paste", 0x103 }, { "copy_answer", 0x104 }, { "copy_sum", 0x105 },
     };
-    enum { CA_BUTTONS = 41 };   // the rest are commands of its menus alone
+    enum { CA_BUTTONS = 61 };   // the rest are commands of its menus alone
     b = uui_builder_load("calculator", CA, (int)(sizeof CA / sizeof CA[0]));
     uui_builder_widget(b, "main", "display", "custom");
     for (unsigned i = 0; i < CA_BUTTONS; i++) uui_builder_widget(b, "main", CA[i].name, "button");

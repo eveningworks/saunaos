@@ -411,6 +411,25 @@ CONTROLS = [
      "    if (at != operand_start(c, c->len)) bracket(c, at);\n",
      "",
      ["calc_engine"]),
+    # >> of a signed word filling with zeros, and C's precedence with AND no tighter than OR.
+    ("userland/apps/apps/calculator/calc_prog.c",
+     "        return t.is_unsigned ? a >> b : (uint64_t)(sa >> b);",
+     "        return low >> b;",
+     ["calc_prog"]),
+    ("userland/apps/apps/calculator/calc_prog.c",
+     '{ PROG_AND, 2, " AND ", "&" }',
+     '{ PROG_AND, 0, " AND ", "&" }',
+     ["calc_prog"]),
+    # A number carried to another mode though nothing was typed: 2.5 looked at in Programmer comes back 2.
+    ("userland/apps/apps/calculator/calculator.c",
+     "    if (same) return;\n",
+     "",
+     ["calculator_app"]),
+    # A bit past the word taking a click.
+    ("userland/libs/ui/uui_wordview.c",
+     "(!v->blank && cell - BIT0 < v->type.bits)",
+     "!v->blank",
+     ["wordview", "calculator_app"]),
     # ...and a window sized from its layout measured with the bar still up: its height left empty at the foot.
     ("userland/libs/ui/uapp.c",
      "        uapp_cmd_open(a);\n        cmds = 1;\n",

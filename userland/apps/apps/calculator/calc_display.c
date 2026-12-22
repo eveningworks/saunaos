@@ -39,29 +39,39 @@ static const struct ugfx_font *face(int which) {
 const struct ugfx_font *calc_key_font(void) { return face(FACE_KEY); }
 
 void calc_display_measure(struct uui_custom *w) {
-    w->w = 34 * ugfx_char_advance('n');
+    w->w = 34 * ugfx_char_advance('n');   // the least: the keys under it are wider
     w->h = line_h() * 7 / 2 + ugfx_px(24);
 }
 
-void calc_display_update(const struct calc *c) {
+// What is being typed: `text`, taken.
+static void show_typing(char *text) {
     free(g_sum);
     free(g_text);
-    g_sum = g_text = NULL;
-    g_error = c->done && c->result != UEXPR_OK;
-    if (!c->done) {
-        g_text = calc_show(c->len ? c->expr : "0", &c->ans, 1);
-        return;
-    }
-    char *sum = calc_show(c->expr, &c->ans, 0);
+    g_sum = NULL;
+    g_text = text;
+    g_error = 0;
+}
+
+// `sum`, taken, over its answer or the reason there is none.
+static void show_answer(char *sum, enum uexpr_result result, const char *value) {
+    show_typing(strdup(result == UEXPR_OK ? value : calc_why(result)));
+    g_error = result != UEXPR_OK;
     if (sum && asprintf(&g_sum, "%s =", sum) < 0) g_sum = NULL;
     free(sum);
-    if (g_error) {
-        g_text = strdup(calc_why(c->result));
-    } else {
-        char v[CALC_SHOW_MAX];
-        calc_show_value(c->value, v);
-        g_text = strdup(v);
-    }
+}
+
+void calc_display_update(const struct calc *c) {
+    char v[CALC_SHOW_MAX];
+    calc_show_value(c->value, v);
+    if (c->done) show_answer(calc_show(c->expr, &c->ans, 0), c->result, v);
+    else show_typing(calc_show(c->len ? c->expr : "0", &c->ans, 1));
+}
+
+void calc_display_update_prog(const struct calc_prog *p) {
+    char v[PROG_SHOW_MAX];
+    calc_prog_show_value(p->value, p->mode, v);
+    if (p->done) show_answer(calc_prog_show(p, 0), p->result, v);
+    else show_typing(p->len ? calc_prog_show(p, 1) : strdup("0"));
 }
 
 void calc_display_note(const char *note) { g_note = note; }

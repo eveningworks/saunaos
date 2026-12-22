@@ -115,10 +115,16 @@ the rest in the sweep. Each stays a standalone script with its own
   next run), since the cases run in parallel over one root; the file
   generation moves on every write, so a cache keyed on it (uconf) sees a
   file the app wrote. Cases: `calculator_app` (its keys, then the History
-  panel, Scientific, its file and a sum longer than the display), `calc_engine` (the
+  panel, Scientific, Programmer, its file and a sum longer than the display), `calc_engine` (the
   Calculator's sum with no window: what each key leaves, the scientific
   ones too, then 400 000
-  random keys, none of which may make a sum that is not one),
+  random keys, none of which may make a sum that is not one), `calc_prog`
+  (Programmer mode's sum: sums written once in C, pasted as text and worked
+  out by gcc too; 200 000 random ones in every word size against a second
+  evaluator; the history file's line; 400 000 random keys, each `=` read
+  back to the same answer),
+  `wordview` (the word in three bases and 64 bits: what a click or Space
+  asks for, and `uword_format()` against C's printf),
   `mines_app`, `confedit_app` (the Configuration Editor over a declared
   registry: From for each of its four answers, an edit read back from BOTH
   files' bytes, a refused value keeping the dialog, Reset, both panes

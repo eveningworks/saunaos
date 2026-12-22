@@ -570,7 +570,14 @@ to copy it. Ctrl+C copies the answer and Ctrl+V types a sum. An answer from
 or the switch; Ctrl+1 is Basic) opens twenty keys beside the same pad:
 sin, cos and tan in degrees or radians, ln, log, roots, powers, `n!`, π, e,
 EE, rand and Ans, with 2nd for the inverses. The letters are Windows'
-Calculator's: `s` `o` `t` `n` `l` `p` `q` `@` `r`.
+Calculator's: `s` `o` `t` `n` `l` `p` `q` `@` `r`. **Programmer** (Ctrl+3)
+counts in whole numbers of 64, 32, 16 or 8 bits, signed or not, with C's
+precedence and wrapping: AND, OR, XOR, NOT, shifts, rotates, `mod` and Swap
+(the bytes the other way round), typed as C writes them (`&` `|` `^` `~` `<`
+`>`). The number shows in hex, decimal and octal at once -- click one, or
+press F5, F6 or F7, to type in it -- and as its bits, a click on one turning
+it. Paste takes C's numbers (`0xFFFFF000UL & ~0xfff`), and a number on show
+goes along from one mode to the next.
 
 **Windows reopen where they were**: each app's size and position, and
 whether it was maximized or snapped, are kept in `~/.config/windows.conf`,

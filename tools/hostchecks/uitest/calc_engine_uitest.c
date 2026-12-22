@@ -222,7 +222,8 @@ int main(void) {
     #define STATE "/home/user/.local/state/calculator/"
     static struct calc_history h;
     uitest_file(STATE "history/in-the-way", "");
-    int r1 = calc_history_add(&h, "1+1", 2, 0), r2 = calc_history_add(&h, "2+2", 4, 0);
+    int r1 = calc_history_add(&h, &(struct calc_hist_item){ .expr = "1+1", .value = 2 });
+    int r2 = calc_history_add(&h, &(struct calc_hist_item){ .expr = "2+2", .value = 4 });
     utest_checkf(r1 < 0 && r2 < 0 && h.count == 2 && !calc_history_load(&h) && h.count == 2,
                  "two sums that cannot be saved are both kept (%d, %d; %d sums)", r1, r2, h.count);
 

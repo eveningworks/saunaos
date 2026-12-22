@@ -4,7 +4,7 @@
 //
 // A key's #name is what joins it to the sum (calculator.c's NAMES), so the
 // pad may be rearranged or relabelled freely; the operators' tint and the
-// point key's label (the locale's decimal mark) come from the C.
+// point key's label (the locale's decimal mark) come from the C. Programmer relabels C and % too.
 window #main title="Calculator" app-id=calculator resizable {
     column margin=none gap=none {
         menubar #menu menu=bar fill-w
@@ -15,17 +15,20 @@ window #main title="Calculator" app-id=calculator resizable {
                     segmented #mode {
                         item "Basic" id=basic
                         item "Scientific" id=scientific
+                        item "Programmer" id=programmer
                     }
                     item icon=tb-history tip="History" command=history end
                     item icon=tb-menu tip="Menu" command=menu
                 }
                 // The sum and its answer, drawn by the app at a size from the font.
                 custom #display fill-w
+                // Programmer's: the number in hex, decimal and octal, and its bits.
+                app #word fill-w
                 // As tall as this at the least; a larger window is larger keys.
                 row margin=none gap=medium height=15 fill {
                     // Shown in Scientific; the window is as much wider while it is.
                     // 2nd gives some of these another name and job (calculator.c's SECOND).
-                    grid #functions cols=4 gap=6 width=28 fill {
+                    grid #functions cols=4 gap=6 width=31 fill {
                         button "2nd" #second
                         button "Deg" #angle
                         button "(" #open
@@ -47,8 +50,31 @@ window #main title="Calculator" app-id=calculator resizable {
                         button "rand" #random
                         button "Ans" #answer
                     }
+                    // Programmer's, in the same place and as wide.
+                    grid #bit_keys cols=4 gap=6 width=31 fill {
+                        button "64-bit" #size
+                        button "Signed" #signed
+                        button "(" #bit_open
+                        button ")" #bit_close
+                        button "AND" #and
+                        button "OR" #or
+                        button "XOR" #xor
+                        button "NOT" #not
+                        button "<<" #lsh
+                        button ">>" #rsh
+                        button "RoL" #rol
+                        button "RoR" #ror
+                        button "D" #hex_d outlined
+                        button "E" #hex_e outlined
+                        button "F" #hex_f outlined
+                        button "Swap" #swap
+                        button "A" #hex_a outlined
+                        button "B" #hex_b outlined
+                        button "C" #hex_c outlined
+                        button "Ans" #bit_answer
+                    }
                     // As wide as the bar above needs, or Basic's keys would be the wider ones.
-                    grid cols=4 gap=6 width=34 fill {
+                    grid cols=4 gap=6 width=45 fill {
                         button "C" #clear
                         button "Backspace" #backspace icon=tb-backspace
                         button "%" #percent
@@ -97,9 +123,23 @@ menu #bar {
     menu "View" {
         item "Basic" command=basic accel="Ctrl+1"
         item "Scientific" command=scientific accel="Ctrl+2"
+        item "Programmer" command=programmer accel="Ctrl+3"
         separator
         item "Degrees" command=degrees
         item "Radians" command=radians
+        separator
+        menu "Base" {
+            item "Hex" command=hex accel="F5"
+            item "Decimal" command=dec accel="F6"
+            item "Octal" command=oct accel="F7"
+        }
+        menu "Word size" {
+            item "64 bits" command=bits64
+            item "32 bits" command=bits32
+            item "16 bits" command=bits16
+            item "8 bits" command=bits8
+        }
+        item "Signed" command=signed
         separator
         item "History" command=history accel="Ctrl+H"
         separator

@@ -832,6 +832,7 @@ them by title.
 - [x] Calculator redesign, step 1: an expression engine on `uexpr` (with %), the sum above its answer, a History panel on the right
 - [x] Calculator redesign, step 2: a Basic / Scientific switch, the scientific keys, powers that are not whole
 - [x] An exponent in the Calculator's answers: 1 ÷ 10^11 shows 0, and 10^15 "Too large to show"
+- [x] Calculator redesign, step 3: Programmer mode (hex, binary, bit operations)
 
 ### A web browser
 

@@ -4521,7 +4521,8 @@ Three things about it worth keeping:
 
 ## The Calculator's sum is text, and its history is one file every window rewrites
 
-Built 2026-12-22, step 1 of the redesign (mockup C, Desk). The engine
+Built 2026-12-22, step 1 of the redesign (mockup C, Desk); Programmer mode,
+at the end here, is the one whose sum is not text. The engine
 before it was a pocket calculator's: an accumulator, a pending operator and
 fixed-point numbers of four decimals, because ring 0 had no floating point.
 
@@ -4538,7 +4539,7 @@ decimals of 1 ÷ 3 times 3 is 0.9999999999.
 
 **`%` is a percent of the sum so far after + or −, a hundredth elsewhere** --
 Windows', iOS' and Google's reading -- where it was a remainder before. A
-remainder is a programmer's key and comes back with step 3.
+remainder is a programmer's key: Programmer's `mod`.
 
 **One history for every window** (picked over one per window, which is
 Windows'): each change reads the file, changes it and replaces it whole
@@ -4576,6 +4577,29 @@ sin 180° is 0 and tan 90° has no answer.
 again, so an answer never stands under the other unit's name; the history
 keeps ` rad` with a sum whose angles were in radians, shows it, and using that
 sum again brings the unit back.
+
+**Programmer's sum is TOKENS, not text** (step 3, `calc_prog.h`), in an
+engine of its own. A hex digit is a letter, so the text would mean another
+thing in another base; and a double holds 53 bits. A number is its 64-bit
+value, so a base or a word size is a way to READ the sum: the size key goes
+64, 32, 16, 8 and round again, and must not have cut anything on the way.
+
+**It is C's arithmetic**: C's precedence, wrapping, `>>` by the sign of the word -- so no key for a logical
+shift, which Unsigned gives. What C leaves undefined has an answer, since a
+key press is no place for undefined behaviour. NOT and Swap take what was
+last typed, or what comes when nothing was: both orders are how people
+press them.
+
+**HEX, DEC and OCT are rows and binary is 64 cells** (mockup B, over four
+rows as Windows has and over a compact display): a mask is looked at by its
+bits. The view is a toolkit widget, `ui/uui_wordview.h`, that asks and does
+not change: the caller knows what the word is of.
+
+**One history, each sum marked with how it was read** (`hex`, `dec 8-bit
+unsigned`), and using one brings its mode back -- the angle unit's rule
+again. The number on show goes along between Programmer and the other two,
+but only when something was pressed since the last switch: 2.5 looked at in
+hex and left is still 2.5.
 
 ## Calculator's engine is shared source compiled twice, not copied
 

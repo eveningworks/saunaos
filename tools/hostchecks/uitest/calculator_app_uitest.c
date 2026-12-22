@@ -153,6 +153,197 @@ static int box(const char *name, int *w) {
     return x;
 }
 
+// A click on the n-th name of the switch.
+static void mode_click(int n) {
+    static const char *const NAMES[] = { "Basic", "Scientific", "Programmer" };
+    int x, y, w, h;
+    if (!uitest_app_widget("mode", &x, &y, &w, &h)) return;
+    for (int i = 0; i < n; i++) x += ugfx_text_width(NAMES[i]) + 2 * ugfx_char_w();
+    uitest_app_click_at(x + ugfx_char_w() * 3, y + h / 2);
+}
+
+// The word view's cells, as ui/uui_wordview.c lays them out: row 0-2, or bit n.
+static void click_base(int row) {
+    int x, y, w, h;
+    uitest_app_widget("word", &x, &y, &w, &h);
+    uitest_app_click_at(x + w / 2, y + row * (ugfx_char_h() + ugfx_px(6)) + ugfx_char_h() / 2);
+}
+
+static void bit_at(int bit, int *cx, int *cy) {
+    int x, y, w, h, gap = ugfx_px(8), col = 31 - bit % 32, room;
+    uitest_app_widget("word", &x, &y, &w, &h);
+    room = w - 7 * gap;
+    *cx = x + (2 * col + 1) * room / 64 + col / 4 * gap;
+    *cy = y + 3 * (ugfx_char_h() + ugfx_px(6)) + gap + (bit < 32) * (h - 3 * (ugfx_char_h() + ugfx_px(6)) - gap) / 2 + ugfx_char_h() / 2;
+}
+
+static void click_bit(int bit) {
+    int x, y;
+    bit_at(bit, &x, &y);
+    uitest_app_click_at(x, y);
+}
+
+// Programmer: the bases, the word, the bits, the keys that change their name
+// and its sums in the one History.
+static void programmer_part(void) {
+    int narrow = uitest_app_w(), high = uitest_app_h(), seven, w;
+    box("seven", &seven);
+    uitest_app_key(27, 0);
+    uitest_app_key('2', KEY_MOD_CTRL);
+    int sci = uitest_app_w();
+    uitest_app_key('1', KEY_MOD_CTRL);
+    uitest_app_type("2400.75\n");
+    uitest_app_key('3', KEY_MOD_CTRL);
+    utest_checkf(uitest_app_w() == sci && uitest_app_h() > high, "Ctrl+3 opens it as wide as Scientific, and taller (%dx%d)",
+                 uitest_app_w(), uitest_app_h());
+    int wide_seven;
+    box("seven", &wide_seven);
+    utest_checkf(abs(wide_seven - seven) <= 1 && box("and", &w) > 0 && !uitest_app_has_widget("sin"),
+                 "...its keys where Scientific's were, the pad the same");
+    shows("the answer comes along, less its fraction,", "2400", "2400 =");
+    uitest_app_keep("programmer");
+    click_base(0);
+    shows("a click on HEX", "960", "960 =");
+    uitest_app_type("caf<4\n");
+    shows("caf < 4 Enter: c is a digit", "CAF0", "CAF << 4 =");
+    uitest_app_click("clear");
+    uitest_app_type("a0");
+    uitest_app_click("or");
+    uitest_app_click("hex_f");
+    uitest_app_click("equals");
+    shows("a0 OR F by mouse", "AF", "A0 OR F =");
+    uitest_app_type("%10\n");
+    shows("% is mod", "F", "AF mod 10 =");
+    uitest_app_click("point");
+    uitest_app_type(".");
+    shows("the point does nothing", "F", "AF mod 10 =");
+    uitest_app_click("backspace");
+    uitest_app_click("backspace");
+    shows("Backspace, twice", "AF mod 1", "");
+
+    // The bits: the number being typed, and the answer.
+    uitest_app_type("\x1b");
+    click_bit(63);
+    click_bit(4);
+    shows("bits 63 and 4", "8000 0000 0000 0010", "");
+    uitest_app_keep("bits");
+    int x, y, x2, y2;
+    bit_at(0, &x, &y);
+    bit_at(9, &x2, &y2);
+    uitest_app_press_at(x, y);
+    uitest_app_move_to(x2, y2, 1);
+    uitest_app_release_at(x2, y2);
+    shows("a press on a bit dragged to another", "8000 0000 0000 0010", "");
+    click_bit(63);
+    uitest_app_type("+1\n");
+    shows("bit 63 again, +1 Enter: the Enter is the sum's", "11", "10 + 1 =");
+
+    // The word: a smaller one reads the same sum, and its high bits are dead.
+    uitest_app_type("cffff\n");   // C is no clear, so this is CFFFF
+    uitest_app_click("size");
+    uitest_app_click("size");
+    click_base(1);
+    shows("CFFFF in 16 bits, decimal", "\xE2\x88\x92" "1", "\xE2\x88\x92" "1 =");
+    uitest_app_click("signed");
+    shows("...unsigned", "65535", "65535 =");
+    uint32_t at = 0;
+    bit_at(20, &x, &y);
+    at = uitest_app_pixel(x - 5, y);
+    uitest_app_move_to(x, y, 0);
+    utest_check(uitest_app_pixel(x - 5, y) == at, "a bit past the word does not light under the pointer");
+    click_bit(20);
+    shows("...nor turn", "65535", "65535 =");
+    uitest_app_type("\x1b" "12ab");
+    shows("a and b in decimal", "12", "");
+    uitest_app_click("hex_a");
+    shows("...nor their greyed keys", "12", "");
+    uitest_app_keep("greyed");
+    uitest_app_key(KEY_F7, 0);
+    uitest_app_type("\x1b" "178");
+    shows("F7, 178: no 8 in octal", "17", "");
+    uitest_app_type("+1\n");
+
+    // One History for all: a Programmer sum brings back its base and word.
+    static char file[4096];
+    uitest_read_file(HISTORY, file, sizeof file);
+    utest_checkf(!strncmp(file, "0xF+0x1\t0000000000000010 oct16u\n", 32), "its sum is saved with how it was read (%.40s)", file);
+    uitest_app_key('1', KEY_MOD_CTRL);
+    utest_checkf(uitest_app_w() == narrow && uitest_app_h() == high, "Ctrl+1 gives the window back its size (%dx%d of %dx%d)",
+                 uitest_app_w(), uitest_app_h(), narrow, high);
+    shows("...and has the answer, in decimal", "16", "16 =");
+    uitest_app_type("9.5*2\n");
+    uitest_app_type("1.5\n");
+    uitest_app_key(8, KEY_MOD_CTRL);
+    click_row(1);
+    shows("the Programmer sum clicked in Basic", "20", "17 + 1 =");
+    utest_check(uitest_app_has_widget("and"), "...opens Programmer");
+    uitest_app_keep("history_programmer");
+    click_row(0);
+    shows("Basic's clicked there", "19", "9.5 \xC3\x97 2 =");
+    utest_check(!uitest_app_has_widget("and"), "...opens Basic");
+    uitest_app_key(8, KEY_MOD_CTRL);
+
+    // Looking and coming back changes neither; a number too large for the word widens it.
+    uitest_app_type("\x1b" "1.5+");
+    uitest_app_key('3', KEY_MOD_CTRL);
+    shows("a sum not worked out stays behind", "20", "17 + 1 =");
+    uitest_app_key('1', KEY_MOD_CTRL);
+    shows("...and is there again", "1.5 + ", "");
+    uitest_app_type("\x1b" "2.5\n");
+    uitest_app_key('3', KEY_MOD_CTRL);
+    uitest_app_key('1', KEY_MOD_CTRL);
+    shows("2.5 looked at in Programmer keeps its half", "2.5", "2.5 =");
+    // ...nor do keys that do nothing there, or a word tried and put back.
+    uitest_app_key('3', KEY_MOD_CTRL);
+    uitest_app_type(".z=");
+    for (int i = 0; i < 4; i++) uitest_app_click("size");
+    uitest_app_key('1', KEY_MOD_CTRL);
+    shows("...and after keys that change nothing", "2.5", "2.5 =");
+    // But a word that changes the number is a change, and one bracket is not a number.
+    uitest_app_type("300\n");
+    uitest_app_key('3', KEY_MOD_CTRL);
+    for (int i = 0; i < 2; i++) uitest_app_click("size");   // from 16 bits, by 8, to 64
+    for (int i = 0; i < 3; i++) uitest_app_click("size");
+    uitest_app_key(KEY_F6, 0);
+    shows("300 in 8 bits", "44", "44 =");
+    uitest_app_key('1', KEY_MOD_CTRL);
+    shows("...is 44 in Basic", "44", "44 =");
+    uitest_app_type("\x1b" "1.5+");
+    uitest_app_key('3', KEY_MOD_CTRL);
+    uitest_app_type("\x1b(");
+    uitest_app_key('1', KEY_MOD_CTRL);
+    shows("a lone bracket in Programmer leaves Basic's sum", "1.5 + ", "");
+    uitest_app_type("\x1b" "70000\n");
+    uitest_app_key('3', KEY_MOD_CTRL);
+    uitest_app_key(KEY_F6, 0);
+    shows("70000 in an 8-bit word makes it 64", "70000", "70000 =");
+
+    // The keyboard on the word: Tab to it, down over the rows to the top bit, Space.
+    uitest_app_type("\x1b");
+    uitest_app_key('\t', 0);
+    for (int i = 0; i < 3; i++) uitest_app_key(KEY_ARROW_DOWN, 0);
+    uitest_app_key(KEY_END, 0);
+    uitest_app_key(KEY_ARROW_LEFT, 0);
+    uitest_app_key(' ', 0);
+    uitest_app_keep("focus");
+    shows("Tab, Down, End, Left, Space turns bit 1", "2", "");
+    uitest_app_type("+3\n");
+    shows("...and the pad's keys still type", "5", "2 + 3 =");
+
+    int eh, ey;
+    uitest_app_widget("equals", &x, &ey, &w, &eh);
+    utest_checkf(ey + eh <= uitest_app_h(), "the pad ends inside the window (%d of %d)", ey + eh, uitest_app_h());
+    uitest_app_type("\x1b" "5/0\n");
+    shows("5/0", "Cannot divide by zero", "5 \xC3\xB7 0 =");
+    uitest_app_keep("error");
+    click_bit(3);
+    shows("...a bit clicked over it", "Cannot divide by zero", "5 \xC3\xB7 0 =");
+    uitest_app_type("\x1b");
+    uitest_app_key(KEY_F6, 0);
+    uitest_app_key('1', KEY_MOD_CTRL);
+    uitest_app_type("\x1b");
+}
+
 // Scientific: more keys beside the same pad, 2nd, the angle unit, the letters.
 static void scientific_part(void) {
     int narrow = uitest_app_w(), high = uitest_app_h(), seven, wide_seven, w;
@@ -233,15 +424,13 @@ static void scientific_part(void) {
     box("seven", &back);
     utest_checkf(uitest_app_w() == narrow && uitest_app_h() == high && back == seven && !uitest_app_has_widget("sin"),
                  "Ctrl+1 shuts it, the window as it was (%d of %d)", uitest_app_w(), narrow);
-    int mx, my, mw, mh;
-    utest_check(uitest_app_widget("mode", &mx, &my, &mw, &mh), "the switch is on the bar");
-    uitest_app_click_at(mx + mw * 3 / 4, my + mh / 2);
+    mode_click(1);
     utest_check(uitest_app_has_widget("sin"), "a click on Scientific in it opens the keys");
     uitest_app_key(27, 0);
     uitest_app_click("sin");
     uitest_app_type("0\n");
     shows("sin after Basic and back", "0", "sin(0) =");
-    uitest_app_click_at(mx + mw / 4, my + mh / 2);
+    mode_click(0);
     utest_check(uitest_app_w() == narrow, "...and one on Basic shuts them");
 
     // A window so wide that Scientific's share of it is past the largest there is.
@@ -352,6 +541,7 @@ int main(void) {
     uitest_app_keep("final");
     history_part();
     scientific_part();
+    programmer_part();
     bar_part();
     long_sums();
     int status = uitest_app_close();

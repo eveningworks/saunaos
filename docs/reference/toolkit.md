@@ -161,6 +161,7 @@
 | `uwinsetup.h` | Windows 3.x installed from its own disks into w16's drive C: -- what its Setup did in Express mode on a VGA PC with a PS/2 mouse, file for file: SETUP.INF says which disk holds each file and whethe... |
 | `uwinview.h` | THE WINDOW LIST AS THE COMPOSITOR PUBLISHES IT, for the desktop shell's taskbar (docs/design/deskshell-design.md, stage 4). |
 | `uwmchan.h` | TWP over a channel: a client's request reaching the compositor DIRECTLY instead of through the kernel. |
+| `uword.h` | A MACHINE WORD of 8, 16, 32 or 64 bits, signed or not, read as a C integer of that size and written in hex, decimal or octal -- what the Calculator's Programmer mode counts in and ui/uui_wordview.h... |
 | `uworker.h` | A background thread for a program's blocking work: one per process, started on the first submit, running JOBS one at a time in the order they were asked for -- GIO's g_task_run_in_thread shape, wit... |
 | `uzip.h` | Reading ONE member out of a .zip archive into a file or memory, and writing a new archive -- PKWARE's APPNOTE, the subset every archiver writes: stored (method 0) and deflated (method 8) members, n... |
 
@@ -398,6 +399,7 @@ Private seams of a split module, not for apps: `ttf_internal.h`, `uimg_jpeg_int.
 | `uui_webview.h` | A WEB PAGE IN A WIDGET, drawn by another process: each view starts its own /bin/webcontent (NetSurf), which paints the page into shared memory this widget copies from, and hears the person's input... |
 | `uui_widget.h` | uui_widget_ops -- the ONE table a widget exports to be handled generically: laid out, drawn, hit-tested, focused. |
 | `uui_wizard.h` | uui_wizard -- a whole window of steps: a RAIL listing them on the left, the current step's page on the right under "STEP 2 OF 7" and its title, Back and Next in a bar along the bottom, and an optio... |
+| `uui_wordview.h` | uui_wordview -- A MACHINE WORD, READ EVERY WAY AT ONCE: a row each for hex, decimal and octal, one of them chosen, and under them the word's 64 bits, each a cell that a click turns over -- Windows'... |
 | `uvterm.h` | uvterm -- ONE TERMINAL: a pty and the program on it, the reader thread that drains it, the ANSI parser, the grid, its scrollback and alternate screen, the cursor, a selection, and drawing all of th... |
 | `uwmf_draw.h` | uwmf_draw -- plays a 16-bit Windows metafile (media/uwmf.h decodes it) into a box of a ugfx surface: the metafile's window (SetWindowOrg/Ext) is mapped onto the box, MM_ANISOTROPIC's way, so the pi... |
 
