@@ -2181,7 +2181,8 @@ report is ON only after `enter_gui()`").
   PURPOSE**, through `config set kernel.crash gp-fault` on a disk COPY
   whose GRUB line gains `faultinject` (`install_grub.add_boot_word()`),
   so it needs `vm.py --reboot` and lives in the sweep. It checks that a
-  cold boot recovers nothing, that the countdown restarts after ~10 s
+  cold boot recovers nothing, that the console takes the screen from a
+  desktop showing another buffer, that the countdown restarts after ~10 s
   rather than at once, that the dead boot's log ends with the crash
   announcement and the `#GP` report, that `crashlog --panics` lists the
   boot and prints it, and that a cleared record is not

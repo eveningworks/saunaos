@@ -32,6 +32,12 @@ WHAT IT ASSERTS, AND THE ORACLE
    cells are the person's, ~/.config/desktop.conf), and back at the boot mode
    it is where it was dragged. The drag is undone at the end.
 
+6. THE SCREEN FLIPS WHERE THREE BUFFERS FIT: `gui fb` counts three and a
+   flip per present at the boot mode, one at a TARGET too large for the
+   adapter's 16 MiB, and three again after it. With one, every frame is
+   copied into the picture being shown, and a refresh in the middle of it
+   shows half of each (the Calculator's Basic/Scientific "blink").
+
 The setting is restored at the end, and its /etc value with it: a
 stored resolution is applied at the next boot, so a tool that left one
 behind would change the machine for every later boot.
@@ -87,6 +93,21 @@ def set_res(dbg, w, h):
     return reply
 
 
+def flips(dbg, name):
+    """How many buffers `gui fb` counts is how many fit, and presents flip or do not with it."""
+    w, h = screen(dbg)
+    want = 3 if 3 * w * h * 4 <= 16 << 20 else 1
+    a = dbg.json("gui fb --json")
+    dbg.send("gui present full on")    # each asks for a frame
+    dbg.settle()
+    dbg.send("gui present full off")
+    b = poll(lambda: (lambda f: f if f["presents"] > a["presents"] else None)(dbg.json("gui fb --json")), 10) or a
+    shown, flipped = b["presents"] - a["presents"], b["flips"] - a["flips"]
+    check(f"{name}: {want} buffer(s) at {w}x{h}, and {'every' if want == 3 else 'no'} present flips",
+          b["buffers"] == want and shown > 0 and flipped == (shown if want == 3 else 0),
+          f"{b['buffers']} buffers, {flipped} flips in {shown} presents")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     port_guard.add_instance_args(ap)   # --instance N, or the legacy --sock/--qmp-port
@@ -109,6 +130,7 @@ def main():
     dev0 = shot_size(qmp, shot("mode_before.png"))
     check("the device and the desktop agree on the boot mode", dev0 == orig,
           f"device {dev0} desktop {orig}")
+    flips(dbg, "at boot")
     # A boot already at the target (a stored resolution from an earlier,
     # interrupted run) tests the other direction instead of skipping.
     target = TARGET if orig != TARGET else (1280, 720)
@@ -185,6 +207,7 @@ def run(dbg, qmp, shot, orig, TARGET):
     now = screen(dbg)
     check(f"the device shows {TARGET[0]}x{TARGET[1]}", dev1 == TARGET, f"device {dev1}")
     check("...and the desktop believes the same", now == TARGET, f"desktop {now}")
+    flips(dbg, "after the change")
     stored = (dbg.send("sh config get resolution") or "").strip().splitlines()
     stored = next((ln.strip() for ln in stored if "x" in ln), "")
     check("...and the setting reads back through the hardware",

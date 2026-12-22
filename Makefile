@@ -3385,6 +3385,9 @@ QEMU_FULLSCREEN = $(if $(NOGRAPHIC),,$(if $(filter full,$(WINDOW)),-full-screen,
 # and meaningful thing to ask for.
 DISK_KIND  = $(if $(DISK),$(DISK),$(if $(VIRTIO),virtio,ide))
 QEMU_VGA   = $(if $(VGA),$(VGA),$(if $(VIRTIO),virtio,std))
+# std's 16 MiB holds three buffers -- what a frame needs to be flipped to
+# rather than copied in view (bochs.c) -- only up to 1440x900.
+QEMU_VGAMEM = $(if $(filter std,$(QEMU_VGA)),-global VGA.vgamem_mb=64)
 INPUT_KIND = $(if $(INPUT),$(INPUT),$(if $(VIRTIO),virtio,ps2))
 
 # The disk. `DISK=virtio` also removes the IDE controller entirely, and
@@ -3595,7 +3598,7 @@ QEMU_UEFI = $(if $(UEFI),-machine q35 $(or $(shell python3 tools/build/ovmf.py -
 
 QEMU_RUN = qemu-system-x86_64 $(QEMU_UEFI) $(QEMU_BOOT) $(QEMU_ACCEL) $(QEMU_DISK) \
 	  $(QEMU_INPUT) $(QEMU_USB) \
-	  -serial stdio -vga $(QEMU_VGA) -display $(QEMU_DISPLAY) $(QEMU_FULLSCREEN) -m $(MEM) -smp $(CPUS) \
+	  -serial stdio -vga $(QEMU_VGA) $(QEMU_VGAMEM) -display $(QEMU_DISPLAY) $(QEMU_FULLSCREEN) -m $(MEM) -smp $(CPUS) \
 	  $(QEMU_AUDIO) $(QEMU_NET) $(QEMU_BALLOON) $(QEMU_KDEBUG) $(QEMU_EXTRA)
 
 run: $(RUN_PREREQ)

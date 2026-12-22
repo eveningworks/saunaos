@@ -2131,7 +2131,9 @@ from the default (a sound card, a USB mouse, `--reboot`).
   Then the Start menu must paint at the new size, a maximized Notepad
   must fill the new screen with its pixels in the corner outside the
   old mode, an unlisted mode must be refused with the screen untouched,
-  and the boot mode must come back. It restores the setting, because a
+  and the boot mode must come back. **And the screen flips where three
+  buffers fit**: every present at the boot mode, none at 1600x900 in the
+  adapter's 16 MiB. It restores the setting, because a
   stored resolution is applied at the next boot. In `gui_regress.py`.
 - **`live_wallpaper_test.py`** -- live wallpapers: the background client
   (`userland/apps/system/toywm/wm_background.c`), read through `gui background`, a JSON

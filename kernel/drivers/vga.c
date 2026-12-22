@@ -455,6 +455,9 @@ static void present_forced(void) {
 
 void vga_present_force(void) {
     if (!fb_mode) return;
+    // The console draws into buffer 0; a desktop that flips may be showing
+    // another, and would look frozen with the panic behind it.
+    display_flip(0);
     // A PANIC IS PRINTED ON VT1, so a text VT on screen gives way to it.
     // Allocates nothing, so it is safe here; vt.c's state is left as it
     // was, since the machine is stopping.

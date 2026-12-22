@@ -65,6 +65,7 @@ DRIVER_DECLARE("bochs", "display", "Bochs/QEMU stdvga, modesetting");
 #define VBOX_VENDOR 0x80ee
 #define VBOX_DEVICE 0xbeef
 
+static struct display_driver bochs_driver;   // its caps gain FLIP per mode
 static struct display_surface g_surface;
 static uint64_t g_fb;      // BAR0, the linear framebuffer
 static const struct pci_device *g_pci;
@@ -117,6 +118,73 @@ static int find_adapter(void) {
     }
     return 1;
 }
+
+// --- three scanouts and the flip -----------------------------------------
+//
+// The same video memory further down, shown by moving Y_OFFSET (bochs-drm's
+// page flip): the adapter reads the offset when it next refreshes, so a
+// frame drawn into a buffer it is not showing is never seen half copied.
+#define SCANOUTS 3
+static uint32_t g_step;    // rows from one buffer to the next; 0 = no flip
+static int g_front, g_was; // shown now, and before that
+
+static int show_row(uint32_t row) {
+    dispi_write(DISPI_INDEX_Y_OFFSET, (uint16_t)row);
+    return dispi_read(DISPI_INDEX_Y_OFFSET) == row;
+}
+
+// For the mode in g_surface: FLIP when three of it fit. The console's
+// buffer is 0, so that is what is shown afterwards either way.
+static void setup_scanouts(void) {
+    bochs_driver.caps &= ~DISPLAY_CAP_FLIP;
+    g_step = 0;
+    g_front = g_was = 0;
+    // Off, the registers are only memory: they would read back anything.
+    if (!g_surface.pitch || !(dispi_read(DISPI_INDEX_ENABLE) & DISPI_ENABLED)) return;
+    // Each buffer starts on a PAGE, for the compositor's mapping of it.
+    uint32_t step = g_surface.height;
+    while (step * g_surface.pitch % 4096) step++;
+    uint32_t last = (SCANOUTS - 1) * step;
+    uint64_t need = (uint64_t)(last + g_surface.height) * g_surface.pitch;
+    uint64_t have = (uint64_t)dispi_read(DISPI_INDEX_VIDEO_MEMORY_64K) * 65536ull;
+    if (need > have || last > 0xFFFF) {
+        klog_printf("bochs: one scanout -- three need %uKB and the adapter has %uKB\n",
+                     (uint32_t)(need / 1024), (uint32_t)(have / 1024));
+        return;
+    }
+    // An adapter that cannot go there puts the offset back to 0 itself.
+    int moved = show_row(last);
+    if (!show_row(0) || !moved) {
+        klog_write("bochs: one scanout -- the adapter does not move its start row\n");
+        return;
+    }
+    g_step = step;
+    for (int b = 1; b < SCANOUTS; b++)
+        paging_set_write_combining(g_surface.addr + (uint64_t)b * step * g_surface.pitch,
+                                   (uint64_t)g_surface.pitch * g_surface.height);
+    bochs_driver.caps |= DISPLAY_CAP_FLIP;
+}
+
+static int bochs_drv_scanout_count(void) { return g_step ? SCANOUTS : 1; }
+
+static void bochs_drv_scanout_at(int index, struct display_surface *out) {
+    *out = g_surface;
+    if (index > 0 && index < bochs_drv_scanout_count())
+        out->addr += (uint64_t)index * g_step * g_surface.pitch;
+}
+
+static int bochs_drv_flip(int index) {
+    if (index < 0 || index >= bochs_drv_scanout_count()) return 0;
+    if (index == g_front) return 1;
+    if (!show_row((uint32_t)index * g_step)) return 0;
+    g_was = g_front;
+    g_front = index;
+    return 1;
+}
+
+// THE ONE BEFORE, not the one asked for: nothing says when the adapter last
+// read the offset, so until the next flip the old buffer may still be read.
+static int bochs_drv_scanout_live(void) { return g_was; }
 
 // Programs one mode, or refuses it WITHOUT disturbing the current one.
 //
@@ -195,6 +263,7 @@ static int bochs_try_mode(uint32_t w, uint32_t h) {
     g_surface.height = h;
     g_surface.bpp = 32;
     g_active = 1;
+    setup_scanouts();
     return 1;
 }
 
@@ -290,6 +359,7 @@ static int bochs_drv_probe(void) {
     if (grub.width && grub.addr == g_fb && grub.bpp == 32) {
         g_surface = grub;
         g_active = 1;
+        setup_scanouts();
         klog_printf("bochs: adopting GRUB's %ux%u -- modeset available\n",
                      grub.width, grub.height);
         return 1;
@@ -316,10 +386,11 @@ static int bochs_drv_read_edid(uint8_t *out, int cap) {
 }
 
 // No flush (the adapter scans continuously, like vesafb), no cursor, no
-// acceleration. MODESET: a mode can change after boot now that
-// screen_set_mode() (kernel/core/screen.c) re-plumbs gfx, the console
-// and the compositor's grant around the driver's set_mode.
-static const struct display_driver bochs_driver = {
+// acceleration. FLIP comes and goes with the mode (setup_scanouts()).
+// MODESET: a mode can change after boot now that screen_set_mode()
+// (kernel/core/screen.c) re-plumbs gfx, the console and the compositor's
+// grant around the driver's set_mode.
+static struct display_driver bochs_driver = {
     .name = "bochs",
     .probe = bochs_drv_probe,
     .get_surface = bochs_drv_get_surface,
@@ -327,6 +398,10 @@ static const struct display_driver bochs_driver = {
     .mode_count = bochs_drv_mode_count,
     .mode_at = bochs_drv_mode_at,
     .set_mode = bochs_drv_set_mode,
+    .scanout_count = bochs_drv_scanout_count,
+    .scanout_at = bochs_drv_scanout_at,
+    .flip = bochs_drv_flip,
+    .scanout_live = bochs_drv_scanout_live,
     .read_edid = bochs_drv_read_edid,
 };
 

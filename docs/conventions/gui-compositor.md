@@ -2192,7 +2192,13 @@ real scanout hardware does. Do not write a pixel assertion for one.
   fb --json` reports buffers, the back index and how many presents
   flipped** -- a display reporting three buffers whose index never
   changes is a flip that is not happening, which no screenshot can
-  see. On `-vga std` and vmsvga the count is 1 and nothing changes.
+  see. **`-vga std` flips too, where three buffers of the mode fit its
+  video memory** (`bochs.c`, by moving `Y_OFFSET`, as Linux's bochs driver
+  does): up to 1440x900 in QEMU's default 16 MiB, and `make run` gives it
+  64. Elsewhere, and on vmsvga, the count is 1 and a frame is COPIED INTO
+  THE PICTURE BEING SHOWN, so a refresh in the middle shows half of each
+  frame: a large change "blinks" now and then. **A PANIC FLIPS BACK TO
+  BUFFER 0 ITSELF** (`vga_present_force()`), as nobody revokes the grant.
 - **A TRAY ITEM'S VISIBILITY IS A SETTING, `desktop.tray_<item>` =
   `auto` | `always` | `never`, AND `auto` ASKS THE HARDWARE.**
   `tray_want_shown(key, hardware_present)` resolves it -- the desktop

@@ -63,6 +63,7 @@ RUNNER = [
 
 
 import argparse
+import json
 import os
 import re
 import shutil
@@ -137,15 +138,37 @@ def run(inst, disk, log, res, cold, kind="gp-fault", cpus=0, trace=False):
         armed = g("trace start switch,syscall,irq")
         res.check("the kernel event trace arms", "trace: recording" in armed, armed[-300:])
 
+    # A DESKTOP SHOWING A BUFFER THE CONSOLE DOES NOT DRAW INTO (0; the back
+    # one is the next round): the panic has to flip to its own, or the desktop
+    # looks frozen for the whole countdown.
+    # HELD before it is read, or the clock's next frame moves it on.
+    fb = {}
+    end = time.time() + 60
+    while time.time() < end:
+        g("--raw", "gui present hold on")
+        m = re.search(r"\{\"buffers\".*?\}", g("--raw", "gui fb --json"))
+        fb = json.loads(m.group(0)) if m else {}
+        if fb.get("presents") and (fb["buffers"] == 1 or fb["back"] != 1):
+            break
+        g("--raw", "gui present hold off")
+        g("--raw", "gui present full on")   # another frame
+        g("--raw", "gui present full off")
+    res.check("the desktop is up, showing a buffer that is not the console's",
+              fb.get("buffers", 0) > 1 and fb.get("back") != 1, str(fb))
+
     boots_before = serial(log).count(BOOT_MARK)
     # IN THE BACKGROUND: a panicked guest never answers, so waiting on the
     # exec would start the countdown's clock a whole timeout late.
     trigger = subprocess.Popen(
         VM + ["--instance", str(inst), "exec", f"config set kernel.crash {kind}"],
         cwd=REPO, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    t_panic = None
+    t_panic, png = None, log + ".panic.png"
     if wait_serial(log, lambda s: PANIC_MARK in s, 30):
         t_panic = time.time()
+        # NOW, in the countdown: the trigger below is waited for past the restart.
+        time.sleep(1.5)   # sleep-ok: the countdown presents once a second, and the machine answers nothing
+        said = vm(inst, disk, log, "shot", png)
+        shot_after = time.time() - t_panic
     try:
         trigger.wait(timeout=30)
     except subprocess.TimeoutExpired:
@@ -154,6 +177,13 @@ def run(inst, disk, log, res, cold, kind="gp-fault", cpus=0, trace=False):
               serial(log)[-600:])
     if t_panic is None:
         return
+    # By its ground: a command from the serial console has the kernel's text
+    # sent there, so the words are not on the screen in this test.
+    from PIL import Image
+    im = Image.open(png).convert("L") if os.path.exists(png) else None
+    ground = max(im.histogram()) / (im.width * im.height) if im else 0
+    res.check("the console is on the screen, not the dead desktop", ground > 0.6 and shot_after < 9,
+              f"{ground:.0%} of it one colour, {shot_after:.1f} s into the countdown; {said.strip()[-200:]}")
     if kind.startswith("ap-"):
         tail = serial(log)
         tail = tail[tail.rfind(f'deliberately triggering "{kind}"'):]

@@ -895,7 +895,7 @@ taskbar button's jump list keeps under More. And note `gui key` takes modifier w
 is Alt+F4, which is the only way to close a window from a test now that
 Esc doesn't.
 
-**A FLIP-CAPABLE DISPLAY HAS A BUG CLASS NO TEST HERE CAN SEE, AND
+**A FLIP-CAPABLE DISPLAY HAS A BUG CLASS A SCREENSHOT CANNOT SEE, AND
 `gui present full on` IS THE LEVER FOR IT.** When the display flips
 between several buffers, the buffer being painted is two or three frames
 stale, so a damage-limited paint must ALSO repaint everything that
@@ -903,9 +903,10 @@ changed since that buffer was last touched -- the buffer-age union in
 `ugfx_screen_present()`, over a 4-entry damage ring. Two things make it
 invisible here:
 
-- **It never runs in QEMU.** The path is gated on `buffers > 1`, and
-  every machine the suite runs on reports ONE scanout and no flip
-  (`lsdisplay`). The bare-metal ASUS reports THREE, with flip.
+- **It runs only where the display flips** (`buffers > 1`; `lsdisplay`):
+  virtio-gpu, the bare-metal ASUS, and `-vga std` in a mode three buffers
+  of which fit its video memory -- the suite's boot mode does. A QMP
+  screendump there is of the buffer being shown, so a stale one IS in it.
 - **An ordinary screenshot cannot show it, and TAKING one repairs it.**
   `wm_screenshot.c` copies the compositor's BACK buffer -- which is
   always complete -- having first called `wm_render_frame()`, and it

@@ -1185,7 +1185,9 @@ fit gives a live display scanning past the end of its own memory -- a
 torn or black screen with nothing logged anywhere. So the driver reads
 `DISPI_INDEX_VIDEO_MEMORY_64K` and refuses the candidate, which puts it
 on the next ladder rung instead of on a broken screen. `-device
-VGA,vgamem_mb=64` is the host-side answer for a 4K guest.
+VGA,vgamem_mb=64` is the host-side answer for a 4K guest, and what `make run`
+passes. The same register decides whether the mode can FLIP, which takes
+three buffers of it (`setup_scanouts()`).
 
 Two smaller things, both the same shape as `vmsvga`'s: every check
 happens BEFORE the first register write of the mode-set sequence, because
