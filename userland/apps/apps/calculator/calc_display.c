@@ -17,6 +17,7 @@ static struct face { struct ugfx_font f; void *arena; int px, ok; } g_face[FACES
 
 static char *g_sum, *g_text;   // the two lines, or NULL (memory out)
 static int g_error;            // g_text is a sentence, not a number
+static const char *g_note;
 
 // From the SESSION's height: asked while one of these is selected,
 // ugfx_char_h() would scale the scale.
@@ -38,7 +39,7 @@ static const struct ugfx_font *face(int which) {
 const struct ugfx_font *calc_key_font(void) { return face(FACE_KEY); }
 
 void calc_display_measure(struct uui_custom *w) {
-    w->w = 32 * ugfx_char_advance('n');
+    w->w = 34 * ugfx_char_advance('n');
     w->h = line_h() * 7 / 2 + ugfx_px(24);
 }
 
@@ -62,6 +63,8 @@ void calc_display_update(const struct calc *c) {
         g_text = strdup(v);
     }
 }
+
+void calc_display_note(const char *note) { g_note = note; }
 
 const char *calc_display_sum(void)  { return g_sum ? g_sum : ""; }
 const char *calc_display_text(void) { return g_text ? g_text : ""; }
@@ -89,9 +92,13 @@ void calc_display_draw(struct ugfx_surface *s, const struct uui_custom *c) {
     if (room <= 0) return;
 
     const char *sum = calc_display_sum(), *text = calc_display_text();
-    int sw = ugfx_text_width(sum), sy = c->y + ugfx_px(8);
-    if (sw <= room) ugfx_draw_string(s, x + room - sw, sy, sum, t->text_muted, UGFX_TRANSPARENT);
-    else ugfx_draw_string_elided(s, x, sy, room, sum, t->text_muted, UGFX_TRANSPARENT);
+    int sw = ugfx_text_width(sum), sy = c->y + ugfx_px(8), nw = 0;
+    if (g_note) {
+        ugfx_draw_string_elided(s, x, sy, room, g_note, t->text_muted, UGFX_TRANSPARENT);
+        nw = ugfx_text_width(g_note) + px;
+    }
+    if (sw <= room - nw) ugfx_draw_string(s, x + room - sw, sy, sum, t->text_muted, UGFX_TRANSPARENT);
+    else if (room > nw) ugfx_draw_string_elided(s, x + nw, sy, room - nw, sum, t->text_muted, UGFX_TRANSPARENT);
 
     uint32_t ink = g_error ? utheme_severity(UTHEME_SEV_ERROR) : t->text;
     const struct ugfx_font *was = ugfx_font_current();

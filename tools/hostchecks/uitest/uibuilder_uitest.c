@@ -888,9 +888,14 @@ static void shipped(void) {
         { "four", '4' }, { "five", '5' }, { "six", '6' }, { "minus", '-' },
         { "one", '1' }, { "two", '2' }, { "three", '3' }, { "plus", '+' },
         { "sign", 's' }, { "zero", '0' }, { "point", '.' }, { "equals", '=' }, { "clear_history", 0x101 },
+        { "second", 0x10A }, { "angle", 0x10B }, { "open", '(' }, { "close", ')' }, { "sin", 0x85 }, { "cos", 0x86 },
+        { "tan", 0x87 }, { "pi", 0x8B }, { "ln", 0x83 }, { "log", 0x84 }, { "factorial", '!' }, { "euler", 0x8C },
+        { "square", 0x8D }, { "root", 0x80 }, { "power", '^' }, { "inverse", 0x8F }, { "abs", 0x82 },
+        { "exponent", 'E' }, { "random", 0x10C }, { "answer", '@' }, { "mode", 0x10E },
+        { "basic", 0x106 }, { "scientific", 0x107 }, { "degrees", 0x108 }, { "radians", 0x109 },
         { "history", 0x100 }, { "copy", 0x102 }, { "paste", 0x103 }, { "copy_answer", 0x104 }, { "copy_sum", 0x105 },
     };
-    enum { CA_BUTTONS = 21 };   // the rest are commands of its menus alone
+    enum { CA_BUTTONS = 41 };   // the rest are commands of its menus alone
     b = uui_builder_load("calculator", CA, (int)(sizeof CA / sizeof CA[0]));
     uui_builder_widget(b, "main", "display", "custom");
     for (unsigned i = 0; i < CA_BUTTONS; i++) uui_builder_widget(b, "main", CA[i].name, "button");

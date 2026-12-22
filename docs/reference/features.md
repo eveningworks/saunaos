@@ -565,7 +565,12 @@ its answer, in the locale's digits; a larger window is larger keys. An answer ca
 (1 ÷ 3, then × 3, is 1). The History panel (Ctrl+H) keeps the last 100
 sums, shared by every open Calculator and kept across restarts in
 `~/.local/state/calculator/history`; click one to use it again, right-click
-to copy it. Ctrl+C copies the answer and Ctrl+V types a sum.
+to copy it. Ctrl+C copies the answer and Ctrl+V types a sum. An answer from
+10¹⁵ up or under 10⁻⁶ is shown with its power of ten. **Scientific** (Ctrl+2,
+or the switch; Ctrl+1 is Basic) opens twenty keys beside the same pad:
+sin, cos and tan in degrees or radians, ln, log, roots, powers, `n!`, π, e,
+EE, rand and Ans, with 2nd for the inverses. The letters are Windows'
+Calculator's: `s` `o` `t` `n` `l` `p` `q` `@` `r`.
 
 **Windows reopen where they were**: each app's size and position, and
 whether it was maximized or snapped, are kept in `~/.config/windows.conf`,

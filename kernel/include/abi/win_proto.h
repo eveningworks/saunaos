@@ -1559,7 +1559,7 @@ struct win_popup_pos {
 // What one window's map may hold. A window with more named widgets than
 // this reports the first WIN_WIDGET_MAX; nothing breaks, the tail is
 // simply not describable.
-#define WIN_WIDGET_MAX 48
+#define WIN_WIDGET_MAX 96
 #define WIN_SHOT_PROBE   0x4 // ANSWER THE RECT AND COPY NOTHING. What a
                            // picker asks on every pointer move: it needs
                            // to know what it would get in order to draw

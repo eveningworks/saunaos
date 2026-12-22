@@ -830,6 +830,8 @@ them by title.
 - [x] ~~A Configuration Editor: every setting and fact as a raw tree, editable~~ DONE 2026-11-25 -- `/bin/wm/system/confedit`
 - [x] A dialog window cannot be RESIZED -- `uapp_window` sends no hints and routes no `WIN_EV_RESIZE`, so the chooser is one size
 - [x] Calculator redesign, step 1: an expression engine on `uexpr` (with %), the sum above its answer, a History panel on the right
+- [x] Calculator redesign, step 2: a Basic / Scientific switch, the scientific keys, powers that are not whole
+- [x] An exponent in the Calculator's answers: 1 ÷ 10^11 shows 0, and 10^15 "Too large to show"
 
 ### A web browser
 

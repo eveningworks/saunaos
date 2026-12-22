@@ -406,6 +406,11 @@ CONTROLS = [
      "    if (desc->layout) uui_layout_run(desc->layout, 0, 0, a->w, a->h);\n"
      "    if (!cmds) uapp_cmd_open(a);\n    else uapp_cmd_bounds(a);\n",
      ["appcmd"]),
+    # A power raised again with no bracket round it: 3³ cubed is 3^27.
+    ("userland/apps/apps/calculator/calc_engine.c",
+     "    if (at != operand_start(c, c->len)) {\n",
+     "    if (0) {\n",
+     ["calc_engine"]),
     # ...and a window sized from its layout measured with the bar still up: its height left empty at the foot.
     ("userland/libs/ui/uapp.c",
      "        uapp_cmd_open(a);\n        cmds = 1;\n",

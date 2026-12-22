@@ -1,11 +1,13 @@
 // The remembered sums' file; see calc_history.h. One line each,
-// `<sum> TAB <the answer's bits, 16 hex digits>`: a double as decimal text
+// `<sum> TAB <the answer's bits, 16 hex digits>`, and ` rad` for angles in
+// radians: a double as decimal text
 // would follow the locale's mark and lose its last bits.
 #include "apps/apps/calculator/calc_history.h"
 #include "apps/apps/calculator/calc_engine.h"
 #include "base/udatadir.h"
 #include "base/ufile.h"
 #include <errno.h>
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -24,7 +26,7 @@ static void drop(struct calc_history *h) {
 }
 
 static int same(const struct calc_hist_item *a, const struct calc_hist_item *b) {
-    return !memcmp(&a->value, &b->value, sizeof a->value) && !strcmp(a->expr, b->expr);
+    return !memcmp(&a->value, &b->value, sizeof a->value) && a->radians == b->radians && !strcmp(a->expr, b->expr);
 }
 
 // `line` into `it`; 0 for anything this did not write.
@@ -33,10 +35,11 @@ static int parse(char *line, struct calc_hist_item *it) {
     if (!tab || tab == line) return 0;
     *tab = '\0';
     uint64_t bits = strtoull(tab + 1, &end, 16);
-    if (end != tab + 17 || *end) return 0;
+    it->radians = !strcmp(end, " rad");
+    if (end != tab + 17 || (*end && !it->radians)) return 0;
     memcpy(&it->value, &bits, sizeof bits);
-    if (!(it->value > -1e15 && it->value < 1e15)) return 0;   // NaN fails both
-    if (line[strspn(line, "0123456789.+-*/^%()")]) return 0;
+    if (!isfinite(it->value)) return 0;
+    if (line[strspn(line, "0123456789.+-*/^%()!Eabcdefghijklmnopqrstuvwxyz")]) return 0;
     it->expr = strdup(line);
     return it->expr != NULL;
 }
@@ -78,7 +81,7 @@ int calc_history_load(struct calc_history *h) { return !g_unsaved && read_file(h
 static int save(const struct calc_history *h) {
     if (!path()) return -ENOMEM;
     size_t n = 0;
-    for (int i = 0; i < h->count; i++) n += strlen(h->item[i].expr) + 18;
+    for (int i = 0; i < h->count; i++) n += strlen(h->item[i].expr) + 22;
     char *text = malloc(n + 1);
     int rc = -ENOMEM;
     if (text) {
@@ -87,7 +90,8 @@ static int save(const struct calc_history *h) {
         for (int i = 0; i < h->count; i++) {
             uint64_t bits;
             memcpy(&bits, &h->item[i].value, sizeof bits);
-            at += sprintf(at, "%s\t%016llx\n", h->item[i].expr, (unsigned long long)bits);
+            at += sprintf(at, "%s\t%016llx%s\n", h->item[i].expr, (unsigned long long)bits,
+                          h->item[i].radians ? " rad" : "");
         }
         rc = ufile_replace(path(), text, n, geteuid(), getegid(), 0600);
         free(text);
@@ -95,9 +99,9 @@ static int save(const struct calc_history *h) {
     return rc;
 }
 
-int calc_history_add(struct calc_history *h, const char *expr, double value) {
+int calc_history_add(struct calc_history *h, const char *expr, double value, int radians) {
     int rc = g_unsaved ? 0 : read_file(h);
-    struct calc_hist_item it = { strdup(expr), value };
+    struct calc_hist_item it = { strdup(expr), value, radians };
     if (!it.expr) return -ENOMEM;
     if (h->count && same(&it, &h->item[0])) { free(it.expr); return 0; }
     if (h->count == CALC_HISTORY_MAX) free(h->item[--h->count].expr);

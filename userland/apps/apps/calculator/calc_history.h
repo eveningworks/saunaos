@@ -11,6 +11,7 @@
 struct calc_hist_item {
     char *expr;      // base/uexpr.h's language, the previous answer written out
     double value;
+    int radians;     // what its angles were in; 0 for a sum that has none
 };
 
 struct calc_history {
@@ -24,7 +25,7 @@ int  calc_history_load(struct calc_history *h);
 // Adds one at the front -- not one the same as the newest -- and saves. 0,
 // or a negative errno when it is not saved: the list has it either way, and
 // keeps it until a save succeeds.
-int  calc_history_add(struct calc_history *h, const char *expr, double value);
+int  calc_history_add(struct calc_history *h, const char *expr, double value, int radians);
 int  calc_history_clear(struct calc_history *h);
 
 #endif

@@ -541,8 +541,9 @@ from the default (a sound card, a USB mouse, `--reboot`).
   (`userland/apps/apps/calculator/`) END TO END: its own process, the
   faces drawn on the real screen, a sum clicked through the compositor,
   larger keys in a larger window and its least size, the window widening
-  for the History panel, Copy and Paste through
-  clipboardd, **two Calculators adding to one history**, and that history
+  for the History panel, **Scientific** (the pad's keys their size beside
+  the new ones, and the functions, which are SaunaOS's own libm only here),
+  Copy and Paste through clipboardd, **two Calculators adding to one history**, and that history
   (and the open panel) in the next one, its file mode 0600. What each key
   does to a sum, the panel itself, the keyboard and the press dragged off
   a button run on the HOST (`calc_engine_uitest.c`,

@@ -4548,6 +4548,30 @@ not a case. An answer is kept as its BITS -- decimal text would follow the
 locale's mark -- and the sum as text, so both are shown in whatever format
 the person uses now. Mode 0600.
 
+**Scientific is more words in the same text** (step 2): `sqrt(`, `sin(`, `pi`,
+`!`, and 1.5E-3 with a capital E, since `e` is the constant. A function is
+typed before what it is of, as GNOME's Calculator has it, not applied to
+the display as Windows' does: the sum above the answer then reads as it was
+typed. The launcher's question knows none of the names:
+its text is words first, and it has nowhere to show the angle unit.
+
+**x² types `^(2)`, bracket and all**, because the digit after a bare `^2`
+would make it `^24`. A power raised again gets a bracket round it, as `^`
+groups to the right.
+
+**What cancels to a double's last bits is 0.** With small answers shown as
+× 10⁻¹⁷ instead of rounding to 0, 0.1 + 0.2 − 0.3 would show 5.6 × 10⁻¹⁷.
+Excel snaps the same way; GNOME and Windows avoid the question with
+arbitrary precision, which is a library's worth of code for it. The limit is
+taken from the largest number in the running sum, so 10¹⁵ + 1 − 10¹⁵ is
+still 1. sin and cos in degrees are reduced to a quarter turn first, so
+sin 180° is 0 and tan 90° has no answer.
+
+**An angle's unit belongs to the sum.** Deg/Rad works the sum on show out
+again, so an answer never stands under the other unit's name; the history
+keeps ` rad` with a sum whose angles were in radians, shows it, and using that
+sum again brings the unit back.
+
 ## Calculator's engine is shared source compiled twice, not copied
 
 *The engine this is about went on 2026-12-22 (the section above); the rule

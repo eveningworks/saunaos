@@ -10,6 +10,8 @@
 void calc_display_measure(struct uui_custom *w);
 // What it shows, taken from `c` now: call it after every change.
 void calc_display_update(const struct calc *c);
+// A word at the sum's left, the angle unit's; NULL for none. Kept, not copied.
+void calc_display_note(const char *note);
 // uui_custom's draw.
 void calc_display_draw(struct ugfx_surface *s, const struct uui_custom *w);
 

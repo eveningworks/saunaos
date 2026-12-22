@@ -119,6 +119,36 @@ def resizing(dbg, narrow, wide, res):
               least == (wide["w"] - chrome_w, wide["h"] - chrome_h), f"{least}")
 
 
+def scientific(dbg, calc, res):
+    """Ctrl+2 and back in a window larger than its least: the pad's keys stay as large. In
+    the guest because the functions are SaunaOS's own libm, which the host tests do not run."""
+    dbg.send("gui resize 420 460")
+    dbg.window_settled(TITLE)
+    dbg.settle()
+    win, small = dbg.window(TITLE), key_size(dbg)
+    dbg.key("0x32", mods="ctrl")
+    wide, big = dbg.window(TITLE), key_size(dbg)
+    res.check("Ctrl+2 opens the scientific keys beside the pad, whose keys keep their size",
+              wide["w"] > win["w"] and wide["h"] == win["h"] and abs(big[0] - small[0]) <= 1 and big[1] == small[1],
+              f"{win['w']}x{win['h']} -> {wide['w']}x{wide['h']}, keys {small} -> {big}")
+    calc.type("c")
+    calc.click("root", "three", "square", "plus", "four", "square", "close", "multiply", "sin", "three", "zero", "equals")
+    res.check("the root of 3\u00b2 + 4\u00b2, times sin 30, by mouse", (calc.text, calc.sum) ==
+              ("2.5", "\u221a(3\u00b2 + 4\u00b2) \u00d7 sin(30) ="), f"{calc.text!r} under {calc.sum!r}")
+    for keys, want in (("n10)=", "2.302585093"), ("l1000)=", "3"), ("t45)=", "1"), ("2^0.5=", "1.4142135624"),
+                       ("1/10^11=", "1 \u00d7 10\u207b\u00b9\u00b9"), ("e^2=", "7.3890560989")):
+        calc.type("c" + keys)
+        res.check(f"{keys} is {want}", calc.text == want, f"{calc.text!r} under {calc.sum!r}")
+    calc.click("second", "sin")
+    calc.type("0.5)=")
+    res.check("2nd makes sin its inverse", calc.text == "30", f"{calc.text!r} under {calc.sum!r}")
+    dbg.key("0x31", mods="ctrl")
+    after = dbg.window(TITLE)
+    res.check("Ctrl+1 gives the window back its size", (after["w"], after["h"]) == (win["w"], win["h"]),
+              f"{after['w']}x{after['h']}")
+    calc.type("c")
+
+
 def run(dbg, qmp, tmp, res):
     dbg.tsh(f"rm -f {HISTORY}")
     win = dbg.spawn(SPAWN_PATH, TITLE)
@@ -173,6 +203,10 @@ def run(dbg, qmp, tmp, res):
     calc.click("clear_history")
     res.check("the bin empties it", calc.history == 0, f"{calc.history} sums")
     dbg.key(CTRL_H, mods="ctrl")   # the panel shut again, for whatever runs next
+    scientific(dbg, calc, res)
+    dbg.send("gui resize 50 50")   # its least again, which the maximize below restores to
+    dbg.window_settled(TITLE)
+    dbg.tsh(f"rm -f {HISTORY}")
     # MAXIMIZED IS KEPT, though the app says its least size as it opens, which
     # is a second set of hints before the first frame.
     def maximize():

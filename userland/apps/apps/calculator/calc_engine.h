@@ -12,12 +12,28 @@
 //
 // THE PREVIOUS ANSWER IN A SUM IS UEXPR_ANS, not its digits: 1/3, then ×3,
 // is 1. calc_show() writes the digits.
+//
+// A SQUARE IS "^(2)", with its bracket, so the digit after it starts a new
+// number instead of making it ^24; calc_show() writes such a power small and
+// high, and Backspace takes it back whole, as it does "sin(".
 #include "base/uexpr.h"
+
+// The keys that are not a character of their own.
+enum calc_key {
+    CALC_SQRT = 0x80, CALC_CBRT, CALC_ABS, CALC_LN, CALC_LOG,
+    CALC_SIN, CALC_COS, CALC_TAN, CALC_ASIN, CALC_ACOS, CALC_ATAN,
+    CALC_PI, CALC_E,
+    CALC_SQUARE, CALC_CUBE, CALC_INVERSE,        // of what was last typed
+    CALC_EXP, CALC_TEN, CALC_ROOT,               // e^( 10^( and ^(1/
+};
 
 struct calc {
     char *expr;                 // never NULL after calc_init(); "" is the bare 0
     int len, cap;
     double ans;                 // what UEXPR_ANS in `expr` stands for
+    double last;                // the newest answer, for the Ans key...
+    int have_last;              // ...once there is one
+    enum uexpr_angle angle;     // calc_set_angle()
     int done;                   // `=` was pressed: `result` and `value` answer `expr`
     enum uexpr_result result;
     double value;
@@ -31,9 +47,19 @@ void calc_free(struct calc *c);
 //   '='  work it out        'C'  start again
 //   'B'  take one character back -- from an answer, back to its sum
 //   's'  turn the last number's sign
-// Anything else does nothing. 1 when it was the `=` that gave an answer to a
+//   '!' factorial   'E' times ten to the   UEXPR_ANS the newest answer
+// and enum calc_key. Anything else does nothing. 1 when it was the `=` that gave an answer to a
 // sum worth remembering (a lone number is not one).
-int calc_input(struct calc *c, char key);
+int calc_input(struct calc *c, int key);
+
+// A number typed whole: a random one.
+void calc_number(struct calc *c, double v);
+
+// The unit of sin, cos and tan. A sum already worked out is worked out again:
+// its answer stands under the new unit's name.
+void calc_set_angle(struct calc *c, enum uexpr_angle angle);
+// Does the unit matter to this sum?
+int calc_uses_angle(const char *expr);
 
 // A remembered sum with its answer, as if just worked out. 0 when out of memory.
 int calc_recall(struct calc *c, const char *expr, double value);

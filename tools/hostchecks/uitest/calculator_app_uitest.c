@@ -137,6 +137,105 @@ static void long_sums(void) {
     uitest_app_key(27, 0);
 }
 
+static int box(const char *name, int *w) {
+    int x = -1, y, h;
+    *w = 0;
+    uitest_app_widget(name, &x, &y, w, &h);
+    return x;
+}
+
+// Scientific: more keys beside the same pad, 2nd, the angle unit, the letters.
+static void scientific_part(void) {
+    int narrow = uitest_app_w(), high = uitest_app_h(), seven, wide_seven, w;
+    box("seven", &seven);
+    uitest_app_key(27, 0);
+    utest_check(!uitest_app_has_widget("sin"), "Basic has no sin key");
+    uitest_app_type("s");
+    shows("a letter in Basic", "0", "");
+    uitest_app_key('2', KEY_MOD_CTRL);
+    int x = box("seven", &wide_seven), sin_x = box("sin", &w);
+    utest_checkf(uitest_app_has_widget("sin") && uitest_app_w() > narrow && uitest_app_h() == high,
+                 "Ctrl+2 opens it wider and no taller (%d -> %d)", narrow, uitest_app_w());
+    utest_checkf(sin_x + w < x && abs(wide_seven - seven) <= 1, "...to the left of the same keys (%d -> %d wide)", seven, wide_seven);
+    int ex = box("equals", &w), end = ex + w, disp = box("display", &w);
+    utest_checkf(disp + w == end, "...the display as wide as both (%d, %d)", disp + w, end);
+
+    uitest_app_click("root");
+    uitest_app_type("3");
+    uitest_app_click("square");
+    uitest_app_type("+4");
+    uitest_app_click("square");
+    uitest_app_type(")*");
+    uitest_app_click("sin");
+    uitest_app_type("30");
+    uitest_app_click("equals");
+    shows("the square root of 3\xC2\xB2 + 4\xC2\xB2, times sin 30", "2.5",
+          "\xE2\x88\x9A(3\xC2\xB2 + 4\xC2\xB2) \xC3\x97 sin(30) =");
+    uitest_app_keep("scientific");
+    uitest_app_type("2*");
+    uitest_app_click("answer");
+    uitest_app_type("\n");
+    shows("2 times Ans", "5", "2 \xC3\x97 2.5 =");
+
+    // 2nd stays lit until it is pressed again.
+    uitest_app_key(27, 0);
+    uitest_app_click("second");
+    uitest_app_keep("second");
+    uitest_app_click("sin");
+    uitest_app_type("1)-");
+    uitest_app_click("cos");
+    uitest_app_type("1\n");
+    shows("2nd, sin, 2nd's cos", "90", "sin\xE2\x81\xBB\xC2\xB9(1) \xE2\x88\x92 cos\xE2\x81\xBB\xC2\xB9(1) =");
+    uitest_app_click("second");
+    uitest_app_type("s90\n");
+    shows("the letter s, 2nd out", "1", "sin(90) =");
+
+    uitest_app_click("angle");
+    uitest_app_click("sin");
+    uitest_app_click("pi");
+    uitest_app_type("/2\n");
+    shows("sin of half pi in radians", "1", "sin(\xCF\x80 \xC3\xB7 2) =");
+    // Each remembered in its unit; one used again brings it back.
+    uitest_app_type("cs90\n");
+    uitest_app_click("angle");
+    shows("sin(90) in radians, then Deg", "1", "sin(90) =");
+    uitest_app_type("\n");
+    static char file[4096];
+    uitest_read_file(HISTORY, file, sizeof file);
+    utest_checkf(!strncmp(file, "sin(90)\t", 8) && strstr(file, " rad\n") == file + 24, "a sum in radians is saved as one (%.32s)", file);
+    uitest_app_key(8, KEY_MOD_CTRL);
+    click_row(0);
+    shows("that sum clicked in the History", "0.8939966636", "sin(90) =");
+    uitest_app_type("cs90\n");
+    shows("...the window in radians with it", "0.8939966636", "sin(90) =");
+    uitest_app_key(8, KEY_MOD_CTRL);
+    uitest_app_click("angle");
+    uitest_app_type("20!\n");
+    shows("20!", "2.4329020082 \xC3\x97 10\xC2\xB9\xE2\x81\xB8", "20! =");
+    uitest_app_key(27, 0);
+    uitest_app_click("random");
+    utest_checkf(!strncmp(calc_display_text(), "0.", 2) && strlen(calc_display_text()) > 6, "rand is a number under 1 (%s)",
+                 calc_display_text());
+
+    // With 2nd lit, Basic and back: put out, for it cannot be seen there.
+    uitest_app_click("second");
+    uitest_app_key('1', KEY_MOD_CTRL);
+    int back;
+    box("seven", &back);
+    utest_checkf(uitest_app_w() == narrow && uitest_app_h() == high && back == seven && !uitest_app_has_widget("sin"),
+                 "Ctrl+1 shuts it, the window as it was (%d of %d)", uitest_app_w(), narrow);
+    int mx, my, mw, mh;
+    utest_check(uitest_app_widget("mode", &mx, &my, &mw, &mh), "the switch is on the bar");
+    uitest_app_click_at(mx + mw * 3 / 4, my + mh / 2);
+    utest_check(uitest_app_has_widget("sin"), "a click on Scientific in it opens the keys");
+    uitest_app_key(27, 0);
+    uitest_app_click("sin");
+    uitest_app_type("0\n");
+    shows("sin after Basic and back", "0", "sin(0) =");
+    uitest_app_click_at(mx + mw / 4, my + mh / 2);
+    utest_check(uitest_app_w() == narrow, "...and one on Basic shuts them");
+}
+
 int main(void) {
     uitest_begin("calculator_app", "Calculator's own main, headless: buttons, keys, the display");
     char *argv[] = { "calculator", NULL };
@@ -203,6 +302,7 @@ int main(void) {
 
     uitest_app_keep("final");
     history_part();
+    scientific_part();
     bar_part();
     long_sums();
     int status = uitest_app_close();

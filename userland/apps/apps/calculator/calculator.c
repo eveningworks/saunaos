@@ -9,6 +9,7 @@
 #include "ui/ugfx.h"
 #include "ui/uui.h"
 #include "ui/uui_builder.h"
+#include "ui/uui_segmented.h"
 #include "ui/uui_sumlist.h"
 #include "ui/uui_toolbar.h"
 #include "ui/utheme.h"
@@ -17,11 +18,13 @@
 #include "base/uprefs.h"
 #include "keyboard.h"
 #include "win_proto.h"
+#include "rt/sys.h"
 #include "apps/apps/calculator/calc_display.h"
 #include "apps/apps/calculator/calc_engine.h"
 #include "apps/apps/calculator/calc_history.h"
 #include <errno.h>
 #include <locale.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -30,7 +33,9 @@
 // A key of the pad is calc_input()'s character; the rest are past them.
 enum {
     CMD_HISTORY = 0x100, CMD_CLEAR_HISTORY, CMD_COPY, CMD_PASTE, CMD_COPY_ANSWER, CMD_COPY_SUM,
-    ID_HISTORY,
+    CMD_BASIC, CMD_SCIENTIFIC, CMD_DEGREES, CMD_RADIANS,
+    CMD_SECOND, CMD_ANGLE, CMD_RANDOM,
+    ID_HISTORY, ID_MODE,
 };
 
 static const struct uui_builder_name NAMES[] = {
@@ -39,14 +44,37 @@ static const struct uui_builder_name NAMES[] = {
     { "four", '4' }, { "five", '5' }, { "six", '6' }, { "minus", '-' },
     { "one", '1' }, { "two", '2' }, { "three", '3' }, { "plus", '+' },
     { "sign", 's' }, { "zero", '0' }, { "point", '.' }, { "equals", '=' },
-#define KEYS 20
+    { "second", CMD_SECOND }, { "angle", CMD_ANGLE }, { "open", '(' }, { "close", ')' },
+    { "sin", CALC_SIN }, { "cos", CALC_COS }, { "tan", CALC_TAN }, { "pi", CALC_PI },
+    { "ln", CALC_LN }, { "log", CALC_LOG }, { "factorial", '!' }, { "euler", CALC_E },
+    { "square", CALC_SQUARE }, { "root", CALC_SQRT }, { "power", '^' }, { "inverse", CALC_INVERSE },
+    { "abs", CALC_ABS }, { "exponent", 'E' }, { "random", CMD_RANDOM }, { "answer", UEXPR_ANS },
+#define KEYS 40
+#define KEY_SECOND 20
+#define KEY_ANGLE  21
+    { "mode", ID_MODE },
+    { "basic", CMD_BASIC }, { "scientific", CMD_SCIENTIFIC }, { "degrees", CMD_DEGREES }, { "radians", CMD_RADIANS },
     { "history", CMD_HISTORY }, { "clear_history", CMD_CLEAR_HISTORY }, { "copy", CMD_COPY },
     { "paste", CMD_PASTE }, { "copy_answer", CMD_COPY_ANSWER }, { "copy_sum", CMD_COPY_SUM },
 };
 
-struct calc_prefs { int history; };
-static const struct upref PREF_KEYS[] = { UPREF_BOOL_KEY("history", struct calc_prefs, history, 0) };
-static const struct uprefs PREFS = { "calculator.conf", PREF_KEYS, 1 };
+// While 2nd is lit a key is its second self, and says so.
+static const struct { int key, second; const char *label, *second_label; } SECOND[] = {
+    { CALC_SIN, CALC_ASIN, "sin", "sin\xE2\x81\xBB\xC2\xB9" }, { CALC_COS, CALC_ACOS, "cos", "cos\xE2\x81\xBB\xC2\xB9" },
+    { CALC_TAN, CALC_ATAN, "tan", "tan\xE2\x81\xBB\xC2\xB9" }, { CALC_LN, CALC_EXP, "ln", "e\xCB\xA3" },
+    { CALC_LOG, CALC_TEN, "log", "10\xCB\xA3" }, { CALC_SQUARE, CALC_CUBE, "x\xC2\xB2", "x\xC2\xB3" },
+    { CALC_SQRT, CALC_CBRT, "\xE2\x88\x9A", "\xE2\x88\x9B" }, { '^', CALC_ROOT, "x\xCA\xB8", "\xCA\xB8\xE2\x88\x9Ax" },
+};
+#define SECONDS ((int)(sizeof SECOND / sizeof SECOND[0]))
+static int g_second;
+
+struct calc_prefs { int history, scientific, radians; };
+static const struct upref PREF_KEYS[] = {
+    UPREF_BOOL_KEY("history", struct calc_prefs, history, 0),
+    UPREF_BOOL_KEY("scientific", struct calc_prefs, scientific, 0),
+    UPREF_BOOL_KEY("radians", struct calc_prefs, radians, 0),
+};
+static const struct uprefs PREFS = { "calculator.conf", PREF_KEYS, 3 };
 static struct calc_prefs g_prefs;
 
 static struct calc g_calc;
@@ -57,7 +85,8 @@ static struct uui_sumlist_row g_rows[CALC_HISTORY_MAX];   // strings owned
 static struct uui_builder *g_ui;
 static struct uui_layout *g_root;
 static struct uui_custom *g_display;
-static struct uui_item *g_panel_item;
+static struct uui_item *g_panel_item, *g_functions;
+static struct uui_segmented *g_mode;
 static struct uui_button *g_clear_history, *g_key[KEYS];
 static char g_point_label[8] = ".";
 
@@ -78,7 +107,12 @@ static void show_history(void) {
         if (i >= g_hist.count) continue;
         char v[CALC_SHOW_MAX];
         calc_show_value(g_hist.item[i].value, v);
-        g_rows[i].sum = calc_show(g_hist.item[i].expr, NULL, 0);
+        char *sum = calc_show(g_hist.item[i].expr, NULL, 0), *with = NULL;
+        if (sum && g_hist.item[i].radians && asprintf(&with, "%s rad", sum) > 0) {
+            free(sum);
+            sum = with;
+        }
+        g_rows[i].sum = sum;
         g_rows[i].answer = strdup(v);
     }
     uui_sumlist_set(&g_list, g_rows, g_hist.count);
@@ -95,14 +129,14 @@ static void changed(struct uapp *a) {
     uapp_redraw(a);
 }
 
-static void press(struct uapp *a, char key) {
+static void press(struct uapp *a, int key) {
     int keep = calc_input(&g_calc, key);
     changed(a);
     if (!keep) return;
     char *sum = calc_plain(&g_calc);
     if (!sum) return;
     uapp_flush(a);   // the answer first: saving waits for the disk
-    say_unsaved(calc_history_add(&g_hist, sum, g_calc.value));
+    say_unsaved(calc_history_add(&g_hist, sum, g_calc.value, g_prefs.radians && calc_uses_angle(sum)));
     free(sum);
     show_history();
     uapp_redraw(a);
@@ -123,9 +157,13 @@ static void resize_to(struct uapp *a, int w, int h) {
 
 static void natural_size(int *w, int *h) {
     // A uui_custom asks for whatever its last layout GAVE it: say again
-    // what the display wants, or the least is the window as it is.
+    // what the display wants, or the least is the window as it is. And put
+    // back: no layout may follow, and it is drawn at these.
+    int was_w = g_display->w, was_h = g_display->h;
     calc_display_measure(g_display);
     uui_layout_natural_size(g_root, w, h);
+    g_display->w = was_w;
+    g_display->h = was_h;
 }
 
 static void measure_least(struct uapp *a) {
@@ -133,17 +171,70 @@ static void measure_least(struct uapp *a) {
     uapp_set_min_size(a, g_min_w, g_min_h);
 }
 
-static void toggle_history(struct uapp *a) {
-    struct calc_prefs was = g_prefs;
+// `part` of the window shown or hidden. It brings its own width and takes it
+// away, so the keys beside it stay as they are. A part that `grows` shares a
+// larger window's extra room with the pad, so it brings as much again.
+static void show_part(struct uapp *a, struct uui_item *part, int shown, int grows) {
     int was_w, was_h;
     natural_size(&was_w, &was_h);
-    g_prefs.history = !g_prefs.history;
-    g_panel_item->hidden = !g_prefs.history;
-    if (!g_prefs.history) uui_focus_set(&g_focus, -1);
+    int spare = uapp_width(a) - was_w;
+    if (grows && spare > 0) spare = shown ? spare * 2 : spare / 2;
+    part->hidden = !shown;
     measure_least(a);
-    // The panel brings its own width and takes it away: the keys stay as they are.
-    resize_to(a, uapp_width(a) + g_min_w - was_w, uapp_height(a));
+    resize_to(a, g_min_w + spare, uapp_height(a));
+}
+
+static void toggle_history(struct uapp *a) {
+    struct calc_prefs was = g_prefs;
+    g_prefs.history = !g_prefs.history;
+    if (!g_prefs.history) uui_focus_set(&g_focus, -1);
+    show_part(a, g_panel_item, g_prefs.history, 0);
     uprefs_save(&PREFS, &g_prefs, &was);
+}
+
+// The keys' names, the display's note and the sum's angles, from the prefs and 2nd.
+static void show_mode(void) {
+    g_mode->selected = g_prefs.scientific;
+    calc_set_angle(&g_calc, g_prefs.radians ? UEXPR_RADIANS : UEXPR_DEGREES);
+    calc_display_update(&g_calc);
+    g_key[KEY_ANGLE]->label = g_prefs.radians ? "Rad" : "Deg";
+    calc_display_note(!g_prefs.scientific ? NULL : g_prefs.radians ? "Radians" : "Degrees");
+    g_key[KEY_SECOND]->bg = g_second ? UUI_ROLE(accent) : UUI_COLOR_UNSET;
+    g_key[KEY_SECOND]->fg = g_second ? UUI_ROLE(accent_text) : UUI_COLOR_UNSET;
+    for (int i = 0; i < KEYS; i++)
+        for (int k = 0; k < SECONDS; k++)
+            if (NAMES[i].value == SECOND[k].key) g_key[i]->label = g_second ? SECOND[k].second_label : SECOND[k].label;
+}
+
+static void set_scientific(struct uapp *a, int on) {
+    if (on != g_prefs.scientific) {
+        struct calc_prefs was = g_prefs;
+        g_prefs.scientific = on;
+        g_second = 0;   // it would be lit out of sight
+        show_part(a, g_functions, on, 1);
+        uprefs_save(&PREFS, &g_prefs, &was);
+    }
+    show_mode();
+}
+
+static void set_radians(int on) {
+    struct calc_prefs was = g_prefs;
+    g_prefs.radians = on;
+    uprefs_save(&PREFS, &g_prefs, &was);
+    show_mode();
+}
+
+static int second_of(int key) {
+    for (int k = 0; g_second && k < SECONDS; k++)
+        if (SECOND[k].key == key) return SECOND[k].second;
+    return key;
+}
+
+static void random_number(struct uapp *a) {
+    uint64_t r = 0;
+    if (sys_getrandom(&r, sizeof r) != (int)sizeof r) return;
+    calc_number(&g_calc, (double)(r >> 11) * 0x1p-53);
+    changed(a);
 }
 
 // --- the clipboard ----------------------------------------------------------------
@@ -184,7 +275,10 @@ static void copy_row(int cmd) {
     if (g_menu_row < 0 || g_menu_row >= g_hist.count) return;
     char v[CALC_SHOW_MAX];
     calc_copy_value(g_hist.item[g_menu_row].value, v);
-    copy_text(cmd == CMD_COPY_SUM ? g_rows[g_menu_row].sum : v);
+    // Not the row's text: its "rad" is no part of a sum somebody pastes.
+    char *sum = calc_show(g_hist.item[g_menu_row].expr, NULL, 0);
+    copy_text(cmd == CMD_COPY_SUM ? sum : v);
+    free(sum);
 }
 
 // --- what uapp calls --------------------------------------------------------------
@@ -201,9 +295,22 @@ static void on_command(struct uapp *a, int code) {
     case CMD_PASTE: paste(a); break;
     case CMD_COPY_ANSWER:
     case CMD_COPY_SUM: copy_row(code); break;
+    case CMD_BASIC:
+    case CMD_SCIENTIFIC: set_scientific(a, code == CMD_SCIENTIFIC); break;
+    case CMD_DEGREES:
+    case CMD_RADIANS: set_radians(code == CMD_RADIANS); break;
+    case CMD_ANGLE: set_radians(!g_prefs.radians); break;
+    case CMD_SECOND:
+        g_second = !g_second;
+        show_mode();
+        break;
+    case CMD_RANDOM:
+        uui_focus_set(&g_focus, -1);
+        random_number(a);
+        break;
     default:
         uui_focus_set(&g_focus, -1);
-        press(a, (char)code);
+        press(a, second_of(code));
     }
     uapp_redraw(a);
 }
@@ -211,6 +318,10 @@ static void on_command(struct uapp *a, int code) {
 static unsigned item_flags(int code) {
     switch (code) {
     case CMD_HISTORY: return g_prefs.history ? UUI_MI_CHECKED : 0;
+    case CMD_BASIC: return g_prefs.scientific ? 0 : UUI_MI_CHECKED;
+    case CMD_SCIENTIFIC: return g_prefs.scientific ? UUI_MI_CHECKED : 0;
+    case CMD_DEGREES: return !g_prefs.scientific ? UUI_MI_DISABLED : g_prefs.radians ? 0 : UUI_MI_CHECKED;
+    case CMD_RADIANS: return !g_prefs.scientific ? UUI_MI_DISABLED : g_prefs.radians ? UUI_MI_CHECKED : 0;
     case CMD_CLEAR_HISTORY: return g_hist.count ? 0 : UUI_MI_DISABLED;
     case CMD_COPY:  return g_calc.done && g_calc.result != UEXPR_OK ? UUI_MI_DISABLED : 0;
     case CMD_PASTE: return uclip_peek_op() == UCLIP_NONE ? UUI_MI_DISABLED : 0;
@@ -220,14 +331,34 @@ static unsigned item_flags(int code) {
 
 static void on_widget(struct uapp *a, int id, int reason) {
     (void)reason;
+    if (id == ID_MODE) {
+        set_scientific(a, g_mode->selected == 1);
+        uapp_redraw(a);
+        return;
+    }
     int row = id == ID_HISTORY ? uui_sumlist_take(&g_list) : -1;
     if (row < 0 || row >= g_hist.count) return;
+    // In the unit it was worked out in, which is then the window's.
+    if (calc_uses_angle(g_hist.item[row].expr) && g_hist.item[row].radians != g_prefs.radians)
+        set_radians(g_hist.item[row].radians);
     calc_recall(&g_calc, g_hist.item[row].expr, g_hist.item[row].value);
     changed(a);
 }
 
-static char key_of(int key) {
-    if (key > 0 && key < 0x7F && strchr("0123456789.+-*/^%()=", key)) return (char)key;
+// The letters are Windows' Calculator's where it has one.
+static int letter_of(int key) {
+    static const struct { char letter; int key; } LETTERS[] = {
+        { 's', CALC_SIN }, { 'o', CALC_COS }, { 't', CALC_TAN }, { 'n', CALC_LN }, { 'l', CALC_LOG },
+        { 'p', CALC_PI }, { 'e', CALC_E }, { 'E', 'E' }, { 'q', CALC_SQUARE }, { '@', CALC_SQRT },
+        { 'y', '^' }, { 'r', CALC_INVERSE }, { '|', CALC_ABS }, { 'a', UEXPR_ANS },
+    };
+    for (unsigned i = 0; i < sizeof LETTERS / sizeof LETTERS[0]; i++)
+        if (LETTERS[i].letter == key) return second_of(LETTERS[i].key);
+    return 0;
+}
+
+static int key_of(int key) {
+    if (key > 0 && key < 0x7F && strchr("0123456789.+-*/^%()=!", key)) return key;
     switch (key) {
     case ',':  return '.';   // the Finnish keypad's decimal key types it
     case 'x': case 'X': case 0xD7: return '*';
@@ -238,12 +369,12 @@ static char key_of(int key) {
     // Esc closes nothing here (docs/gui-guidelines.md): it clears, as Windows'.
     case 'c': case 'C': case KEY_DELETE: case 27: return 'C';
     }
-    return 0;
+    return g_prefs.scientific ? letter_of(key) : 0;
 }
 
 static void on_key(struct uapp *a, int key, unsigned mods) {
     if (mods & (KEY_MOD_CTRL | KEY_MOD_ALT)) return;
-    char k = key_of(key);
+    int k = key_of(key);
     // Also called after a key the focused list took: that Enter was the list's.
     int enter = key == '\r' || key == '\n';
     if (!k || (enter && g_focus.current == 0 && g_list.grid.selected >= 0)) return;
@@ -338,6 +469,8 @@ int main(void) {
     g_clear_history = uui_builder_widget(g_ui, "main", "clear_history", "button");
     struct uui_toolbar *tb = uui_builder_widget(g_ui, "main", "toolbar", "toolbar");
     struct uui_item *list = uui_builder_item(g_ui, "main", "sums");
+    g_mode = uui_builder_widget(g_ui, "main", "mode", "segmented");
+    g_functions = uui_builder_item(g_ui, "main", "functions");
     g_panel_item = uui_builder_item(g_ui, "main", "panel");
     for (int i = 0; i < KEYS; i++) g_key[i] = uui_builder_widget(g_ui, "main", NAMES[i].name, "button");
     uui_builder_menu(g_ui, "display_menu", NULL);   // a missing one is an error now,
@@ -346,7 +479,7 @@ int main(void) {
 
     // Roles, resolved when a button draws, so a theme switch reaches them.
     for (int i = 0; i < KEYS; i++) {
-        char c = (char)NAMES[i].value;
+        int c = NAMES[i].value;
         if (c == '+' || c == '-' || c == '*' || c == '/') g_key[i]->bg = UUI_ROLE(selection_bg);
         if (g_key[i]->outlined) g_key[i]->bg = UUI_ROLE(field_bg);
         if (c == '.') g_key[i]->label = g_point_label;
@@ -362,6 +495,8 @@ int main(void) {
     list->widget = &g_list;
     list->id = ID_HISTORY;
     g_panel_item->hidden = !g_prefs.history;
+    g_functions->hidden = !g_prefs.scientific;
+    show_mode();
 
     g_focusable[0] = (struct uui_focusable){ &g_list, &uui_sumlist_ops };
     g_focusable[1] = (struct uui_focusable){ g_clear_history, &uui_button_ops };
