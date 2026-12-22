@@ -829,6 +829,7 @@ them by title.
 - [x] ~~The Terminal CROPS COLUMNS on a resize rather than rewrapping~~ DONE 2026-11-24 -- a width change reflows it (`uvterm.c`)
 - [x] ~~A Configuration Editor: every setting and fact as a raw tree, editable~~ DONE 2026-11-25 -- `/bin/wm/system/confedit`
 - [x] A dialog window cannot be RESIZED -- `uapp_window` sends no hints and routes no `WIN_EV_RESIZE`, so the chooser is one size
+- [x] Calculator redesign, step 1: an expression engine on `uexpr` (with %), the sum above its answer, a History panel on the right
 
 ### A web browser
 

@@ -193,6 +193,8 @@ int uh_rename(const char *from, const char *to) {
     return syscall(SYS_renameat, AT_FDCWD, a, AT_FDCWD, b) < 0 ? -errno : 0;
 }
 
+int uh_fchmod(int fd, unsigned mode) { return syscall(SYS_fchmod, fd, mode) < 0 ? -errno : 0; }
+
 // The real fopen, reached through ld's --wrap: the toolkit's fopen() of
 // a guest path lands under the root too.
 FILE *__real_fopen(const char *path, const char *mode);

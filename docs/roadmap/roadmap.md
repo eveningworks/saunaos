@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 13 | 5 |
 | [Storage](#storage) | 95 | 87 |
-| [The GUI](#the-gui) | 272 | 440 |
+| [The GUI](#the-gui) | 272 | 441 |
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 56 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 49 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **704** | **1171** |
+| **Total** | **704** | **1172** |
 <!-- END at-a-glance -->
 
 
@@ -693,6 +693,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 ### Desktop productivity apps
 **Needs:** Runtime + interop (allocator, file I/O), A layout engine for the GUI (layout) and Runtime font loading & text metrics (fonts).
+**Status (2026-12-22; `calc:`):** last shipped: the Calculator redesign's step 1 -- the sum typed as text and worked out by `base/uexpr.h`, shown above its answer, and a History panel kept on disk (`ui/uui_sumlist.h`). Next: step 2, Scientific (the switch at the left of the toolbar row, as the picked mockup C has it).
 
 - [ ] An automated check for Shift+click's range -- aiming a click at a chosen list row is not reliable yet (`filemanager_test.py`'s `aim`)
 - [ ] Add a place from the file chooser itself -- it shows the File Manager's pins and Scratch; KDE and Windows let you add one
@@ -710,8 +711,8 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] Open a `.log` from the File Manager in the Log Viewer -- Notepad claims `.log` today, and two `Handles` claims have no rule
 - [ ] Resizable columns in the Log Viewer -- `uui_loglist` is its own list, not `uui_table`
 - [ ] Tag the failures logged at info (`usb: port N: enumeration GAVE UP` and kin) with a level, so Errors finds them
-- [ ] Calculator redesign, step 1: an expression engine on `uexpr` (with %), the sum above its answer, a History panel on the right
-- [ ] Calculator redesign, step 2: a Basic / Scientific switch, the scientific keys
+- [ ] Calculator redesign, step 2: a Basic / Scientific switch, the scientific keys, powers that are not whole
+- [ ] An exponent in the Calculator's answers: 1 ÷ 10^11 shows 0, and 10^15 "Too large to show"
 - [ ] Calculator redesign, step 3: Programmer mode (hex, binary, bit operations)
 - [ ] The hardware report's own dialog: a preview, and what to include -- Export is a plain Save today
 - [ ] Device Manager's network card links to Settings > Network, and a device's Events open the Log Viewer at that device's lines
@@ -731,7 +732,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] The Terminal's selection is DROPPED when the text scrolls under it, rather than following it
 - [ ] Dragging a Terminal selection past the edge scrolls only while the pointer MOVES -- autoscroll needs a tick this window has not got
 
-*41 done -- [roadmap-done.md](roadmap-done.md#desktop-productivity-apps)*
+*42 done -- [roadmap-done.md](roadmap-done.md#desktop-productivity-apps)*
 
 ### A web browser
 **Needs:** nothing for stages 0-1. `docs/design/browser-design.md` stages it; NetSurf at a pinned master commit, chosen 2026-10-12.
@@ -1149,7 +1150,7 @@ An audit on 2026-09-03 found every rule with a `tools/check_*.py`
 behind it converged, and every rule stated only in CLAUDE.md still
 split. One line per pair here; the site lists are in roadmap-details.
 
-- [ ] Calculator sets `.layout` without `.widgets` and lives on `uui_button_group`; a checker for "layout but no router"
+- [ ] A checker for an app that sets `.layout` without `.widgets`: drawn, and never clickable
 - [ ] A compact capability table in README, since `check_docs.py` checks structure and its claims drift
 - [ ] A CRON trigger on `build.yml`, so environmental drift is caught before a release tag rather than at one
 

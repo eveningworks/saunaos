@@ -98,6 +98,9 @@ def run(dbg, qmp, tmp, res):
     super_key(dbg, "d")
     harness.poll(lambda: minimized(dbg, apps), 5)
     dbg.spawn(CALC, title="Calculator")   # a second Calculator: on screen now
+    # The first answers a wait for the title, so the second is waited for by count.
+    harness.poll(lambda: sum(w["app_id"] == "calculator" and w["state"] != "minimized" and w["first_frame"]["w"] > 0
+                             for w in dbg.windows()) == 1, 15)
     dbg.settle()
     super_key(dbg, "d")
     ws = [w for w in dbg.windows() if w["app_id"] in apps]

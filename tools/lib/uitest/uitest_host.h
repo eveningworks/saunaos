@@ -24,6 +24,7 @@ void      uh_dir_close(void *dir);
 int       uh_mkdir(const char *guest);
 int       uh_unlink(const char *guest);
 int       uh_rename(const char *from, const char *to);
+int       uh_fchmod(int fd, unsigned mode);
 void      uh_die(const char *msg);
 
 // The app's coroutine: start it (not yet run), resume it until it yields

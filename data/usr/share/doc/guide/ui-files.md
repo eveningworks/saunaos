@@ -178,7 +178,7 @@ round. With nothing set to fill, a control is just as big as it needs.
 | Type | Text in quotes | Its own settings | Holds |
 |---|---|---|---|
 | `label` | what it says | `dim` (greyed), `bold`, `wrap`, `rows=N` | -- |
-| `button` | its label | `command=word`, `default`, `outlined`, `disabled` | -- |
+| `button` | its label | `command=word`, `default`, `outlined`, `disabled`, `icon=name` (a picture instead of the label) | -- |
 | `checkbox` | its label | `checked`, `accent` (a rounded box in the accent colour) | -- |
 | `textbox` | what is typed in it at the start | -- | -- |
 | `spinbox` | -- | `range=LO..HI` (needed), `step=N`, `unit=word`, `value=N` | -- |

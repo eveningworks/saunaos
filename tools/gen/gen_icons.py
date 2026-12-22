@@ -555,6 +555,14 @@ def icon_tb_bin_empty():
     p = _Pen(); _bin(p); p.line((9.5, 11), (14.5, 16)); p.line((14.5, 11), (9.5, 16)); return p.done()
 
 
+def icon_tb_backspace():
+    # A tag pointing left with a cross in it: a keypad's delete-one key.
+    p = _Pen()
+    p.line((2.5, 12), (8.5, 5.5), (21.5, 5.5), (21.5, 18.5), (8.5, 18.5), (2.5, 12))
+    p.line((12, 9), (18, 15)); p.line((18, 9), (12, 15))
+    return p.done()
+
+
 def icon_tb_sort():
     p = _Pen(); _arrow(p, 7.5, 4.5, 7.5, 19.5, 3.5); _arrow(p, 16.5, 19.5, 16.5, 4.5, 3.5); return p.done()
 
@@ -1940,6 +1948,7 @@ ICONS = {
     "place-downloads": icon_place_downloads_tile,
     "tb-bin-restore": icon_tb_bin_restore,
     "tb-bin-empty": icon_tb_bin_empty,
+    "tb-backspace": icon_tb_backspace,
     "tb-details": icon_tb_details,
     "tb-chart": icon_tb_chart,
     "tb-gear": icon_tb_gear,

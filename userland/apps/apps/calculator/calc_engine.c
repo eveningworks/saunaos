@@ -1,289 +1,366 @@
-#include "calc_engine.h"
+// The sum being typed; see calc_engine.h.
+#include "apps/apps/calculator/calc_engine.h"
+#include "base/ugrow.h"
+#include "base/unum.h"
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
-#include "knum.h"
 
-// Max digits accepted for the integer part of an entry -- enough for any
-// result this calculator can usefully display (CALC_DISPLAY_MAX has
-// room for more, but there's no point letting someone type a 19-digit
-// number that'll just get used in overflow-checked arithmetic anyway).
-#define CALC_MAX_INT_DIGITS 12
+#define NUM_DIGITS 15   // a double holds these exactly; uexpr takes 17
 
-static const int64_t POW10[CALC_FRAC_DIGITS + 1] = { 1, 10, 100, 1000, 10000 };
+#define MINUS "\xE2\x88\x92"   // U+2212, as wide as the plus
 
-// --- tiny local formatting helpers (no snprintf in a freestanding kernel) ---
+static int is_op(char c)    { return c == '+' || c == '-' || c == '*' || c == '/' || c == '^'; }
+static int is_digit(char c) { return c >= '0' && c <= '9'; }
+static int in_num(char c)   { return is_digit(c) || c == '.'; }
+// Ends an operand: what may be followed by an operator.
+static int ends(char c)     { return in_num(c) || c == ')' || c == '%' || c == UEXPR_ANS; }
 
-// Appends the decimal digits of a non-negative value to buf at *pos,
-// left-padded with zeros to `min_digits` (0 for "no padding"). Returns
-// the new *pos. Used both for "digits typed so far" (needs exact
-// zero-padding, e.g. frac_part=5 with frac_digits=2 must print "05")
-// and for plain results (min_digits=0).
-static void append_uint(char *buf, int *pos, uint64_t v, int min_digits) {
-    char tmp[24];
-    size_t n = k_utoa_pad(v, tmp, sizeof tmp, (unsigned)min_digits);
-    for (size_t i = 0; i < n; i++) buf[(*pos)++] = tmp[i];
+// Is the '-' at `i` a sign, not a subtraction?
+static int is_sign(const char *e, int i) {
+    return e[i] == '-' && (i == 0 || is_op(e[i - 1]) || e[i - 1] == '(');
 }
 
-// Renders the entry currently being typed exactly as typed -- including
-// a trailing "." with no fraction digits yet, and any leading zeros in
-// the fraction the user explicitly typed. This is deliberately NOT the
-// same code path as calc_format_scaled() below: an entry mid-typing ("3.")
-// and a fixed-point value (3.0000, which would round-trip as "3") need
-// to look different on screen even though calc_entry_value() would
-// return the same thing for both once "3." has any digit after it.
-static void render_entry(const struct calc_entry *e, char *out) {
-    int pos = 0;
-    if (e->negative && (e->int_part != 0 || e->frac_part != 0 || e->has_dot)) {
-        out[pos++] = '-';
-    }
-    append_uint(out, &pos, (uint64_t)e->int_part, 0);
-    if (e->has_dot) {
-        out[pos++] = '.';
-        append_uint(out, &pos, (uint64_t)e->frac_part, e->frac_digits);
-    }
-    out[pos] = '\0';
+static char last(const struct calc *c) { return c->len ? c->expr[c->len - 1] : 0; }
+
+static int room(struct calc *c, int more) { return UGROW(c->expr, c->cap, c->len + more + 1); }
+
+static void put(struct calc *c, char ch) {
+    if (!room(c, 1)) return;
+    c->expr[c->len++] = ch;
+    c->expr[c->len] = '\0';
 }
 
-// Renders a scaled fixed-point value as a plain decimal string, trimming
-// trailing fractional zeros (and the decimal point itself if nothing's
-// left after it) -- this is what results look like, as opposed to
-// render_entry()'s "show exactly what was typed". Not static: exposed
-// via calc_engine.h as calc_format_scaled() so callers outside this file
-// (calculator.c's expression-so-far line, showing st->accumulator) can
-// render a scaled value themselves without duplicating this formatting.
-void calc_format_scaled(int64_t v, char *out) {
-    int pos = 0;
-    if (v < 0) {
-        out[pos++] = '-';
-        v = -v; // safe: overflow-checked arithmetic never lets v == INT64_MIN
-    }
-    int64_t int_part = v / CALC_SCALE;
-    int64_t frac_part = v % CALC_SCALE;
-
-    append_uint(out, &pos, (uint64_t)int_part, 0);
-
-    if (frac_part != 0) {
-        // Sized to append_uint()'s own worst case rather than to the
-        // CALC_FRAC_DIGITS + 1 this actually needs. frac_part is
-        // v % CALC_SCALE with v >= 0, so it is always <= 4 digits and
-        // the tight size was correct -- but that bound is invisible to
-        // the compiler, which sees only append_uint()'s 24-byte tmp and
-        // warns about a 16-byte write into a 5-byte object
-        // (-Wstringop-overflow, surfaced when this file started being
-        // compiled for userland too). Nineteen bytes of stack is a
-        // better answer than an invariant the reader has to reconstruct
-        // to convince themselves the code is safe.
-        char frac_buf[24];
-        int fpos = 0;
-        append_uint(frac_buf, &fpos, (uint64_t)frac_part, CALC_FRAC_DIGITS);
-        frac_buf[fpos] = '\0';
-        int last = fpos - 1;
-        while (last > 0 && frac_buf[last] == '0') last--; // trim trailing zeros
-        out[pos++] = '.';
-        for (int i = 0; i <= last; i++) out[pos++] = frac_buf[i];
-    }
-    out[pos] = '\0';
+static void cut(struct calc *c, int len) {
+    c->len = len;
+    c->expr[len] = '\0';
 }
 
-// Converts the entry currently being typed into a scaled fixed-point
-// int64, same representation as st->accumulator. Sets *overflow if the
-// integer part alone can't fit (extremely unlikely given
-// CALC_MAX_INT_DIGITS, but checked anyway rather than assumed).
-static int64_t calc_entry_value(const struct calc_entry *e, int *overflow) {
-    int64_t scaled_int;
-    if (__builtin_mul_overflow(e->int_part, CALC_SCALE, &scaled_int)) {
-        *overflow = 1;
-        return 0;
-    }
-    int64_t scaled_frac = e->frac_part * POW10[CALC_FRAC_DIGITS - e->frac_digits];
-    int64_t total;
-    if (__builtin_add_overflow(scaled_int, scaled_frac, &total)) {
-        *overflow = 1;
-        return 0;
-    }
-    return e->negative ? -total : total;
-}
-
-// The one place new operators get added. Computes `a OP b` (both already
-// scaled by CALC_SCALE) into *out, returns 1 on success or 0 for a
-// domain/overflow error (divide by zero, or a result too large to
-// represent) -- calc_input() turns a 0 return into the calculator's
-// "Error" state.
-//
-// To add a new binary operator: give it a code in calc_input()'s switch
-// below (wherever a digit/op/'='/etc is dispatched) and a case here. To
-// add a new UNARY operator (like a future square-root key) instead: it
-// doesn't fit this two-operand shape at all -- give it its own small
-// function next to this one that takes a single scaled int64 and returns
-// one, and call it directly from calc_input() the same way '=' calls
-// apply_op(), skipping the "wait for a second operand" dance entirely.
-static int apply_op(char op, int64_t a, int64_t b, int64_t *out) {
-    switch (op) {
-        case '+':
-            return !__builtin_add_overflow(a, b, out);
-        case '-':
-            return !__builtin_sub_overflow(a, b, out);
-        case '*': {
-            int64_t raw;
-            if (__builtin_mul_overflow(a, b, &raw)) return 0;
-            *out = raw / CALC_SCALE; // both operands scaled by CALC_SCALE,
-                                       // so the raw product is scaled by
-                                       // CALC_SCALE^2 -- divide once back
-                                       // down (native 64-bit / by a
-                                       // compile-time constant, no libgcc
-                                       // call needed)
-            return 1;
-        }
-        case '/': {
-            if (b == 0) return 0;
-            int64_t scaled_a;
-            if (__builtin_mul_overflow(a, CALC_SCALE, &scaled_a)) return 0;
-            *out = scaled_a / b;
-            return 1;
-        }
-        case '%': {
-            if (b == 0) return 0;
-            // Both a and b are already scaled by the same CALC_SCALE, and
-            // modulo distributes over a common integer scale factor
-            // exactly ((x*k) mod (y*k) == (x mod y)*k), so the native
-            // remainder on the scaled values is already correctly scaled
-            // -- no rescaling needed, unlike '*' and '/' above.
-            *out = a % b;
-            return 1;
-        }
-        default:
-            return 0;
-    }
-}
-
-static void entry_clear(struct calc_entry *e) {
-    e->int_part = 0;
-    e->frac_part = 0;
-    e->frac_digits = 0;
-    e->has_dot = 0;
-    e->negative = 0;
-    e->int_digit_count = 0;
-}
-
-void calc_reset(struct calc_state *st) {
-    entry_clear(&st->entry);
-    st->fresh = 1;
-    st->accumulator = 0;
-    st->pending_op = 0;
-    st->error = 0;
-    strlcpy(st->display, "0", sizeof st->display);
-}
-
-// Applies whatever operator is already pending (if any) against the
-// value just finished being typed, folding it into the accumulator --
-// shared by both a new operator press (chaining left-to-right) and '='.
-// Returns 0 and sets st->error if the fold overflowed or hit a
-// divide-by-zero, in which case the accumulator is left unchanged.
-static int fold_pending(struct calc_state *st) {
-    int overflow = 0;
-    int64_t entry_val = calc_entry_value(&st->entry, &overflow);
-    if (overflow) {
-        st->error = 1;
-        return 0;
-    }
-
-    if (st->pending_op == 0) {
-        st->accumulator = entry_val;
-        return 1;
-    }
-
-    int64_t result;
-    if (!apply_op(st->pending_op, st->accumulator, entry_val, &result)) {
-        st->error = 1;
-        return 0;
-    }
-    st->accumulator = result;
+static int set(struct calc *c, const char *s) {
+    int n = (int)strlen(s);
+    if (!UGROW(c->expr, c->cap, n + 1)) return 0;
+    memcpy(c->expr, s, (size_t)n + 1);
+    c->len = n;
     return 1;
 }
 
-void calc_input(struct calc_state *st, char code) {
-    // An error can only be cleared, same as a real calculator's display
-    // that's stuck on "Error" until you press C.
-    if (st->error) {
-        if (code == 'C') calc_reset(st);
+int calc_init(struct calc *c) {
+    memset(c, 0, sizeof *c);
+    return set(c, "");
+}
+
+void calc_free(struct calc *c) {
+    free(c->expr);
+    memset(c, 0, sizeof *c);
+}
+
+static void clear(struct calc *c) {
+    cut(c, 0);
+    c->done = 0;
+    c->result = UEXPR_OK;
+}
+
+// The answer becomes the start of a new sum. 0 when there is none (an error).
+static int carry_on(struct calc *c) {
+    if (!c->done) return 1;
+    if (c->result != UEXPR_OK) return 0;
+    double v = c->value;
+    clear(c);
+    c->ans = v;
+    put(c, UEXPR_ANS);
+    return 1;
+}
+
+// Room for a number or a bracket: after an answer a new sum, after an
+// operand a times.
+static void open_operand(struct calc *c) {
+    if (c->done) clear(c);
+    char l = last(c);
+    if (l == ')' || l == '%' || l == UEXPR_ANS) put(c, '*');
+}
+
+// Where the number being typed starts, `len` when none is.
+static int num_start(const struct calc *c) {
+    int i = c->len;
+    while (i > 0 && in_num(c->expr[i - 1])) i--;
+    return i;
+}
+
+static void digit(struct calc *c, char d) {
+    open_operand(c);
+    int at = num_start(c), digits = 0;
+    for (int i = at; i < c->len; i++) digits += is_digit(c->expr[i]);
+    if (digits >= NUM_DIGITS) return;
+    if (c->len - at == 1 && c->expr[at] == '0') cut(c, at);   // 05 is 5
+    put(c, d);
+}
+
+static void point(struct calc *c) {
+    open_operand(c);
+    int at = num_start(c);
+    for (int i = at; i < c->len; i++)
+        if (c->expr[i] == '.') return;
+    if (at == c->len) put(c, '0');
+    put(c, '.');
+}
+
+static void op(struct calc *c, char o) {
+    if (!carry_on(c)) return;
+    if (o == '-' && (!c->len || last(c) == '(' || (is_op(last(c)) && last(c) != '-' && last(c) != '+'))) {
+        put(c, '-');   // a sign: at the start, in a bracket, after × ÷ ^
         return;
     }
+    if (o == '-' && is_sign(c->expr, c->len - 1)) return;   // one is enough
+    int n = c->len;
+    while (n > 0 && is_op(c->expr[n - 1])) n--;
+    if (n > 0 && c->expr[n - 1] == '(') return;   // nothing in the bracket yet to join
+    cut(c, n);
+    if (!n) put(c, '0');
+    put(c, o);
+}
 
-    if (code >= '0' && code <= '9') {
-        if (st->fresh) {
-            entry_clear(&st->entry);
-            st->fresh = 0;
-        }
-        int digit = code - '0';
-        if (st->entry.has_dot) {
-            if (st->entry.frac_digits < CALC_FRAC_DIGITS) {
-                st->entry.frac_part = st->entry.frac_part * 10 + digit;
-                st->entry.frac_digits++;
-            } // else: silently drop digits past the fixed precision
+// Where the last operand starts: a number, the answer or a bracket, with
+// its percents.
+static int operand_start(const struct calc *c) {
+    int i = c->len;
+    while (i > 0 && c->expr[i - 1] == '%') i--;
+    if (i > 0 && c->expr[i - 1] == ')') {
+        int depth = 0;
+        do {
+            i--;
+            depth += c->expr[i] == ')' ? 1 : c->expr[i] == '(' ? -1 : 0;
+        } while (i > 0 && depth);
+        return i;
+    }
+    if (i > 0 && c->expr[i - 1] == UEXPR_ANS) return i - 1;
+    while (i > 0 && in_num(c->expr[i - 1])) i--;
+    return i;
+}
+
+static void turn_sign(struct calc *c) {
+    if (!carry_on(c)) return;
+    if (c->len == 1 && last(c) == UEXPR_ANS) {
+        c->ans = c->ans == 0 ? 0 : -c->ans;
+        return;
+    }
+    if (c->len && is_sign(c->expr, c->len - 1)) { cut(c, c->len - 1); return; }
+    int at = ends(last(c)) ? operand_start(c) : c->len;
+    if (at > 0 && is_sign(c->expr, at - 1)) {
+        memmove(c->expr + at - 1, c->expr + at, (size_t)(c->len - at + 1));
+        c->len--;
+    } else if (room(c, 1)) {
+        memmove(c->expr + at + 1, c->expr + at, (size_t)(c->len - at + 1));
+        c->expr[at] = '-';
+        c->len++;
+    }
+}
+
+static int depth_of(const struct calc *c) {
+    int d = 0;
+    for (int i = 0; i < c->len; i++) d += c->expr[i] == '(' ? 1 : c->expr[i] == ')' ? -1 : 0;
+    return d;
+}
+
+static void back(struct calc *c) {
+    if (c->done) { c->done = 0; c->result = UEXPR_OK; return; }
+    if (last(c) == UEXPR_ANS) {   // its digits, less the last
+        char *plain = calc_plain(c);
+        if (!plain) return;
+        set(c, plain);
+        free(plain);
+    }
+    if (c->len) cut(c, c->len - 1);
+}
+
+static int equals(struct calc *c) {
+    if (c->done) return 0;
+    int n = c->len;
+    while (n > 0 && (is_op(c->expr[n - 1]) || c->expr[n - 1] == '(')) n--;
+    cut(c, n);
+    if (!n) return 0;
+    for (int d = depth_of(c); d > 0; d--) put(c, ')');
+    c->result = uexpr_calc(c->expr, &c->ans, &c->value);
+    c->done = 1;
+    if (c->result != UEXPR_OK) return 0;
+    for (int i = 0; i < c->len; i++)
+        if (c->expr[i] == '%' || (is_op(c->expr[i]) && !is_sign(c->expr, i))) return 1;
+    return 0;
+}
+
+int calc_input(struct calc *c, char key) {
+    if (is_digit(key)) digit(c, key);
+    else if (is_op(key)) op(c, key);
+    else switch (key) {
+    case '.': point(c); break;
+    case '%':
+        if (carry_on(c) && ends(last(c)) && last(c) != '%') put(c, '%');
+        break;
+    case '(':
+        open_operand(c);
+        if (in_num(last(c))) put(c, '*');
+        put(c, '(');
+        break;
+    case ')':
+        if (!c->done && depth_of(c) > 0 && ends(last(c))) put(c, ')');
+        break;
+    case 's': turn_sign(c); break;
+    case 'B': back(c); break;
+    case 'C': clear(c); break;
+    case '=': return equals(c);
+    }
+    return 0;
+}
+
+int calc_recall(struct calc *c, const char *expr, double value) {
+    if (!set(c, expr)) return 0;
+    c->done = 1;
+    c->result = UEXPR_OK;
+    c->value = value;
+    return 1;
+}
+
+// --- as text --------------------------------------------------------------------
+
+// -3 to a power needs its bracket: -3^2 is -9.
+static int needs_bracket(const char *e, int i, double ans) { return ans < 0 && e[i + 1] == '^'; }
+
+struct str { char *s; int len, cap; };
+
+static int add(struct str *o, const char *t) {
+    int n = (int)strlen(t);
+    if (!UGROW(o->s, o->cap, o->len + n + 1)) return 0;
+    memcpy(o->s + o->len, t, (size_t)n + 1);
+    o->len += n;
+    return 1;
+}
+
+char *calc_plain(const struct calc *c) {
+    struct str o = { 0 };
+    int ok = add(&o, "");
+    for (int i = 0; ok && i < c->len; i++) {
+        char t[CALC_SHOW_MAX] = { c->expr[i], 0 };
+        int br = c->expr[i] == UEXPR_ANS && needs_bracket(c->expr, i, c->ans);
+        if (c->expr[i] == UEXPR_ANS) uexpr_format(c->ans, t, sizeof t);
+        ok = (!br || add(&o, "(")) && add(&o, t) && (!br || add(&o, ")"));
+    }
+    if (!ok) { free(o.s); return NULL; }
+    return o.s;
+}
+
+// One number's digits as the locale writes them. "3." keeps its mark, which
+// unum_localize() leaves alone.
+static void number(char out[CALC_SHOW_MAX], const char *s, int n, int group) {
+    if (n >= CALC_SHOW_MAX / 2) n = CALC_SHOW_MAX / 2;
+    memcpy(out, s, (size_t)n);
+    out[n] = '\0';
+    char *dot = n && out[n - 1] == '.' ? out + n - 1 : NULL;
+    if (dot) *dot = '\0';
+    unum_localize(out, CALC_SHOW_MAX, group ? UNUM_GROUP : 0);
+    if (dot) strlcat(out, localeconv()->decimal_point, CALC_SHOW_MAX);
+}
+
+static void value_text(double v, char out[CALC_SHOW_MAX], int group, const char *minus) {
+    char t[40], num[CALC_SHOW_MAX];
+    uexpr_format(v, t, sizeof t);
+    int neg = t[0] == '-';
+    number(num, t + neg, (int)strlen(t + neg), group);
+    snprintf(out, CALC_SHOW_MAX, "%s%s", neg ? minus : "", num);
+}
+
+void calc_show_value(double v, char out[CALC_SHOW_MAX]) { value_text(v, out, 1, MINUS); }
+void calc_copy_value(double v, char out[CALC_SHOW_MAX]) { value_text(v, out, 0, "-"); }
+
+char *calc_show(const char *e, const double *ans, int group) {
+    struct str o = { 0 };
+    int ok = add(&o, "");
+    for (int i = 0; ok && e[i]; ) {
+        char t[CALC_SHOW_MAX] = { e[i], 0 };
+        int n = 1, br = 0;
+        if (in_num(e[i])) {
+            while (in_num(e[i + n])) n++;
+            number(t, e + i, n, group);
+        } else if (e[i] == UEXPR_ANS && ans) {
+            br = needs_bracket(e, i, *ans);
+            value_text(*ans, t, group, MINUS);
+        } else if (is_sign(e, i)) {
+            strcpy(t, MINUS);
         } else {
-            if (st->entry.int_digit_count < CALC_MAX_INT_DIGITS) {
-                st->entry.int_part = st->entry.int_part * 10 + digit;
-                st->entry.int_digit_count++;
+            switch (e[i]) {
+            case '+': strcpy(t, " + "); break;
+            case '-': strcpy(t, " " MINUS " "); break;
+            case '*': strcpy(t, " \xC3\x97 "); break;
+            case '/': strcpy(t, " \xC3\xB7 "); break;
+            case '%': strcpy(t, " %"); break;
             }
         }
-        render_entry(&st->entry, st->display);
-    } else if (code == '.') {
-        if (st->fresh) {
-            entry_clear(&st->entry);
-            st->fresh = 0;
-        }
-        st->entry.has_dot = 1; // pressing '.' again is a no-op, not an error
-        render_entry(&st->entry, st->display);
-    } else if (code == '+' || code == '-' || code == '*' || code == '/' || code == '%') {
-        if (!fold_pending(st)) {
-            strlcpy(st->display, "Error", sizeof st->display);
-            st->pending_op = 0;
-            st->fresh = 1;
-            return;
-        }
-        st->pending_op = code;
-        st->fresh = 1;
-        calc_format_scaled(st->accumulator, st->display);
-    } else if (code == '=') {
-        if (!fold_pending(st)) {
-            strlcpy(st->display, "Error", sizeof st->display);
-            st->pending_op = 0;
-            st->fresh = 1;
-            return;
-        }
-        st->pending_op = 0;
-        st->fresh = 1;
-        calc_format_scaled(st->accumulator, st->display);
-    } else if (code == 'C') {
-        calc_reset(st);
-    } else if (code == 'E') {
-        entry_clear(&st->entry);
-        st->fresh = 0;
-        render_entry(&st->entry, st->display);
-    } else if (code == 'B') {
-        if (st->fresh) return; // nothing typed yet for this entry
-        if (st->entry.frac_digits > 0) {
-            st->entry.frac_part /= 10;
-            st->entry.frac_digits--;
-        } else if (st->entry.has_dot) {
-            st->entry.has_dot = 0;
-        } else if (st->entry.int_digit_count > 0) {
-            st->entry.int_part /= 10;
-            st->entry.int_digit_count--;
-        }
-        render_entry(&st->entry, st->display);
-    } else if (code == 's') {
-        if (st->fresh) {
-            // Nothing typed for a new entry yet -- toggle the displayed
-            // result/accumulator instead, so +/- right after "=" behaves
-            // the way it visibly should.
-            int64_t negated;
-            if (__builtin_sub_overflow((int64_t)0, st->accumulator, &negated)) return;
-            st->accumulator = negated;
-            calc_format_scaled(st->accumulator, st->display);
-        } else {
-            st->entry.negative = !st->entry.negative;
-            render_entry(&st->entry, st->display);
-        }
+        ok = (!br || add(&o, "(")) && add(&o, t) && (!br || add(&o, ")"));
+        i += n;
     }
-    // any other code: ignored
+    if (!ok) { free(o.s); return NULL; }
+    return o.s;
+}
+
+const char *calc_why(enum uexpr_result r) {
+    switch (r) {
+    case UEXPR_DIVZERO: return "Cannot divide by zero";
+    case UEXPR_RANGE:   return "Too large to show";
+    case UEXPR_POWER:   return "Whole powers only, up to 1024";
+    default:            return "Not a sum";
+    }
+}
+
+// Text from somewhere else in uexpr's language: the locale's decimal mark,
+// spaces, thousands and × ÷ − · signs understood. 0 when it holds anything a
+// sum does not. `out` holds at least strlen(s) + 1.
+static int clean(const char *s, char *out) {
+    const struct lconv *lc = localeconv();
+    char dec = lc->decimal_point[0] ? lc->decimal_point[0] : '.', sep = lc->thousands_sep[0];
+    static const struct { const char *from; char to; } SIGNS[] = {
+        { "\xC3\x97", '*' }, { "\xC2\xB7", '*' }, { "\xC3\xB7", '/' }, { MINUS, '-' },
+        { "\xC2\xA0", 0 }, { "\xE2\x80\xAF", 0 },   // the two no-break spaces a grouped number has
+    };
+    while (*s) {
+        char ch = *s;
+        if (ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r') { s++; continue; }
+        if (ch == dec) { *out++ = '.'; s++; continue; }
+        if (sep && ch == sep) { s++; continue; }
+        if (is_digit(ch) || is_op(ch) || strchr(".%()=", ch)) { *out++ = ch; s++; continue; }
+        size_t k = 0, n = sizeof SIGNS / sizeof SIGNS[0], len = 0;
+        for (; k < n; k++)
+            if (!strncmp(s, SIGNS[k].from, len = strlen(SIGNS[k].from))) break;
+        if (k == n) return 0;
+        if (SIGNS[k].to) *out++ = SIGNS[k].to;
+        s += len;
+    }
+    *out = '\0';
+    return 1;
+}
+
+// Types `keys` with no `=`. A '-' after a '+' or '-' is the sign the text
+// means, which the key alone would take for a second try at the operator.
+static void type(struct calc *c, const char *keys, int n) {
+    for (int i = 0; i < n; i++)
+        calc_input(c, i && keys[i] == '-' && (keys[i - 1] == '-' || keys[i - 1] == '+') ? 's' : keys[i]);
+}
+
+int calc_paste(struct calc *c, const char *text) {
+    char *keys = malloc(strlen(text) + 1);
+    struct calc try = { 0 };
+    int ok = 0, end = 0;
+    if (keys && calc_init(&try) && clean(text, keys)) {
+        int n = (int)strlen(keys);
+        if (n && keys[n - 1] == '=') { n--; end = 1; }
+        keys[n] = '\0';
+        // TYPED ON ITS OWN FIRST: only if that is the same sum as the text --
+        // no digit past what a number holds, no second point dropped.
+        double a = 0, b = 0;
+        type(&try, keys, n);
+        enum uexpr_result want = uexpr_calc(keys, NULL, &a);
+        ok = want != UEXPR_SYNTAX && uexpr_calc(try.expr, NULL, &b) == want && a == b;
+        if (ok && c->done) clear(c);
+        if (ok) type(c, keys, n);
+    }
+    calc_free(&try);
+    free(keys);
+    return !ok ? 0 : end ? 2 : 1;
 }

@@ -304,6 +304,7 @@ static int build_button(struct uui_builder *b, struct bwin *w, struct udecl_node
     uui_button_set_default(bt, udecl_flag(&b->d, n, "default"));
     bt->outlined = udecl_flag(&b->d, n, "outlined");
     bt->disabled = udecl_flag(&b->d, n, "disabled");
+    bt->icon = udecl_get(&b->d, n, "icon");
     it->id = code;   // a lone button is heard by its code (on_action)
     return no_children(b, n);
 }

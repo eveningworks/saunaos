@@ -16,7 +16,7 @@ WHAT THIS ASSERTS THAT "IT MOVED" WOULD NOT
 * SNAP LAYOUTS opens on a rest over Maximize, lights a zone and shows it
   on the screen (a wallpaper pixel in the zone turns toward the accent),
   and a click lays the window in that zone and offers the layout's next.
-* A window that cannot resize (Calculator) does not snap.
+* A window that cannot resize (Minesweeper) does not snap.
 
     python3 tools/lib/vm.py --disk <copy> start
     python3 tools/tests/gui/snap_test.py
@@ -217,16 +217,16 @@ def main():
         dbg.settle()
 
         # --- a window that cannot resize does not snap -----------------
-        dbg.open_app("Calculator")
-        calc = poll(lambda: win("Calculator"), 20) or {}
+        dbg.open_app("Minesweeper")
+        mines = poll(lambda: win("Minesweeper"), 20) or {}
         dbg.settle()
-        if calc:
-            dbg.drag(calc["x"] + 40, calc["y"] + 8, 0, work_h // 2, 16)
+        if mines:
+            dbg.drag(mines["x"] + 40, mines["y"] + 8, 0, work_h // 2, 16)
             dbg.settle()
-            c = win("Calculator")
-            res.check("Calculator, which cannot resize, does not snap", c.get("snap") == "", f"snap {c.get('snap')!r}")
+            c = win("Minesweeper")
+            res.check("Minesweeper, which cannot resize, does not snap", c.get("snap") == "", f"snap {c.get('snap')!r}")
         else:
-            res.check("Calculator opens", False)
+            res.check("Minesweeper opens", False)
 
         # --- Snap layouts on Maximize -----------------------------------
         np = win("Untitled - Notepad")

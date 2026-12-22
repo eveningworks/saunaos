@@ -1572,6 +1572,8 @@ static int activate_existing(const struct uapp_desc *desc) {
     return wmchan_call(WIN_REQ_ACTIVATE, 0, 0, 0, 0, desc->app_id, 0) == 1;
 }
 
+static void send_hints(struct uapp *a);
+
 void uapp_declare(struct uapp *a) {
     const struct uapp_desc *desc = a->desc;
     if (a->title) wmchan_send_text(WIN_REQ_TITLE, a->window, 0, 0, a->title);
@@ -1580,13 +1582,7 @@ void uapp_declare(struct uapp *a) {
     // asked for nothing: "fixed size, no minimum" is a statement, and
     // leaving TWS to assume it would be the inference this protocol
     // deliberately avoids.
-    _Static_assert(UAPP_RESIZABLE == WIN_HINT_RESIZABLE && UAPP_SCANOUT == WIN_HINT_SCANOUT &&
-                   UAPP_NO_DECOR == WIN_HINT_NO_DECOR && UAPP_CENTRED == WIN_HINT_CENTRED &&
-                   UAPP_FULLSCREEN == WIN_HINT_FULLSCREEN,
-                   "uapp's flags are sent to TWS as its hints");
-    wmchan_send(WIN_REQ_HINTS, a->window,
-                (int)((desc->flags & ~(UAPP_POLL | UAPP_NO_TOPLEVEL | UAPP_EVERY_RELEASE | UAPP_NO_SETLOCALE)) | (desc->on_phys_key ? WIN_HINT_PHYS_KEYS : 0)),
-                desc->min_w, desc->min_h, 0);
+    send_hints(a);
 
     // Arm the repeating timer for every on_tick that does not poll --
     // at the app's rate, or UAPP_TICK_DEFAULT_MS when it named none. Not
@@ -1601,6 +1597,24 @@ void uapp_declare(struct uapp *a) {
     if (g_ntabs) send_tabs(a);
 }
 
+static void send_hints(struct uapp *a) {
+    const struct uapp_desc *desc = a->desc;
+    _Static_assert(UAPP_RESIZABLE == WIN_HINT_RESIZABLE && UAPP_SCANOUT == WIN_HINT_SCANOUT &&
+                   UAPP_NO_DECOR == WIN_HINT_NO_DECOR && UAPP_CENTRED == WIN_HINT_CENTRED &&
+                   UAPP_FULLSCREEN == WIN_HINT_FULLSCREEN,
+                   "uapp's flags are sent to TWS as its hints");
+    wmchan_send(WIN_REQ_HINTS, a->window,
+                (int)((desc->flags & ~(UAPP_POLL | UAPP_NO_TOPLEVEL | UAPP_EVERY_RELEASE | UAPP_NO_SETLOCALE)) | (desc->on_phys_key ? WIN_HINT_PHYS_KEYS : 0)),
+                a->min_w ? a->min_w : desc->min_w, a->min_h ? a->min_h : desc->min_h, 0);
+}
+
+void uapp_set_min_size(struct uapp *a, int w, int h) {
+    if (w == a->min_w && h == a->min_h) return;
+    a->min_w = w;
+    a->min_h = h;
+    send_hints(a);
+}
+
 // The toplevel: sized, created, titled, hinted, ticked and laid out. `first`: opened by uapp_run()
 // before the loop, which drains the inbox here.
 static int open_toplevel(struct uapp *a, int first) {
@@ -1611,11 +1625,18 @@ static int open_toplevel(struct uapp *a, int first) {
     // than a third copy of the same arithmetic in every app.
     a->w = desc->w;
     a->h = desc->h;
+    int cmds = 0;
     if (desc->on_size)     desc->on_size(&a->w, &a->h);
     else if (desc->cells_w > 0 && desc->cells_h > 0) {
         a->w = desc->cells_w * ugfx_char_advance('n');
         a->h = desc->cells_h * ugfx_char_h();
-    } else if (desc->layout) uui_layout_natural_size(desc->layout, &a->w, &a->h);
+    } else if (desc->layout) {
+        // The commands first: they fold a one-bar app's menu bar, whose
+        // height the window would otherwise keep, empty, at its foot.
+        uapp_cmd_open(a);
+        cmds = 1;
+        uui_layout_natural_size(desc->layout, &a->w, &a->h);
+    }
     if (a->w <= 0 || a->h <= 0) return 0;
     clamp_to_screen(&a->w, &a->h);
 
@@ -1649,7 +1670,8 @@ static int open_toplevel(struct uapp *a, int first) {
     // After uapp_cmd_open(), which folds a one-bar app's menu bar: laid out
     // before it, the bar kept its height until the first resize.
     uui_router_init(&a->top.router, desc->widgets, desc->widget_count);
-    uapp_cmd_open(a);
+    if (!cmds) uapp_cmd_open(a);
+    else uapp_cmd_bounds(a);
     if (desc->layout) uui_layout_run(desc->layout, 0, 0, a->w, a->h);
 
     a->has_top = 1;

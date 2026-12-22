@@ -1,5 +1,10 @@
 // A single button's state. Split out of uui.c -- see ui/uui_button.h.
 #include "ui/uui_button.h"
+#include "media/icon_cache.h"
+#include "media/uimg.h"
+
+// The icon's side: the text's height and a little, as a toolbar's is.
+static int icon_px(void) { return ugfx_char_h() + ugfx_px(2); }
 
 void uui_button_init(struct uui_button *b, int x, int y, int w, int h,
                       const char *label, uint32_t bg, uint32_t fg, int code) {
@@ -12,6 +17,8 @@ void uui_button_init(struct uui_button *b, int x, int y, int w, int h,
     b->disabled = 0;
     b->focused = 0;
     b->outlined = 0;
+    b->icon = 0;
+    b->font = 0;
 }
 
 void uui_button_set_default(struct uui_button *b, int on) {
@@ -20,12 +27,36 @@ void uui_button_set_default(struct uui_button *b, int on) {
 }
 
 void uui_button_natural_size(const struct uui_button *b, int *out_w, int *out_h) {
-    if (out_w) *out_w = ugfx_text_width(b->label) + 2 * UUI_PAD_X;
+    const struct ugfx_font *was = ugfx_font_current();
+    if (b->font) ugfx_set_font(b->font);
+    if (out_w) *out_w = (b->icon ? icon_px() : ugfx_text_width(b->label)) + 2 * UUI_PAD_X;
     if (out_h) *out_h = ugfx_char_h() + 2 * UUI_PAD_Y;
+    ugfx_set_font(was);
 }
 
 void uui_button_set_geometry(struct uui_button *b, int x, int y, int w, int h) {
     b->x = x; b->y = y; b->w = w; b->h = h;
+}
+
+// The icon centred on the face; 0 when it has none to draw. It moves with
+// the press and fades when disabled, as uui_button_draw_label()'s text does.
+static int draw_icon(struct ugfx_surface *s, const struct uui_button *b, uint32_t fg, enum uui_state st) {
+    const struct uimg *im = b->icon ? icon_get(b->icon, icon_px()) : 0;
+    if (!im) return 0;
+    int nudge = st == UUI_STATE_PRESSED;
+    int x = b->x + (b->w - im->w) / 2 + nudge, y = b->y + (b->h - im->h) / 2 + nudge;
+    if (st == UUI_STATE_DISABLED) fg = uui_state_bg(fg, UUI_STATE_DISABLED);
+    if (uui_icon_is_glyph(b->icon)) ugfx_blit_tinted(s, x, y, im->w, im->h, im->px, im->w, fg);
+    else ugfx_blit_alpha(s, x, y, im->w, im->h, im->px, im->w);
+    return 1;
+}
+
+static void draw_label(struct ugfx_surface *s, const struct uui_button *b, uint32_t fg, uint32_t face,
+                       enum uui_state st) {
+    const struct ugfx_font *was = ugfx_font_current();
+    if (b->font) ugfx_set_font(b->font);
+    uui_button_draw_label(s, b->x, b->y, b->w, b->h, b->label, fg, face, st);
+    ugfx_set_font(was);
 }
 
 void uui_button_draw_one(struct ugfx_surface *s, const struct uui_button *b) {
@@ -38,7 +69,8 @@ void uui_button_draw_one(struct ugfx_surface *s, const struct uui_button *b) {
     else if (b->hovered) st = UUI_STATE_HOVER;
     uint32_t bg = UUI_COLOR(b->bg, UTHEME_BUTTON_BG), fg = UUI_COLOR(b->fg, UTHEME_TEXT);
     if (!b->outlined) {
-        uui_button_draw(s, b->x, b->y, b->w, b->h, b->label, bg, fg, st);
+        uui_button_draw(s, b->x, b->y, b->w, b->h, 0, bg, fg, st);
+        if (!draw_icon(s, b, fg, st)) draw_label(s, b, fg, uui_state_bg(bg, st), st);
         return;
     }
     // The border is the face darkened twice, so it follows the face's own
@@ -48,7 +80,7 @@ void uui_button_draw_one(struct ugfx_surface *s, const struct uui_button *b) {
     if (st == UUI_STATE_DISABLED) edge = uui_state_bg(edge, UUI_STATE_DISABLED);
     uui_fill_round_rect(s, b->x, b->y, b->w, b->h, uui_control_radius(0), edge);
     uui_fill_round_rect(s, b->x + 1, b->y + 1, b->w - 2, b->h - 2, uui_control_radius(1), face);
-    uui_button_draw_label(s, b->x, b->y, b->w, b->h, b->label, fg, face, st);
+    if (!draw_icon(s, b, fg, st)) draw_label(s, b, fg, face, st);
 }
 
 // --- as a layout child ------------------------------------------------

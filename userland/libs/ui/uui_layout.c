@@ -127,11 +127,13 @@ void uui_layout_run(struct uui_layout *l, int x, int y, int w, int h) {
         // Divide the room available, not the natural size: a grid given
         // more than it asked for spreads into it rather than huddling in
         // the corner, and given less it shrinks rather than overflowing.
-        int cw = cols > 0 ? (inner_w - (cols - 1) * g) / cols : inner_w;
-        int ch = rows > 0 ? (inner_h - (rows - 1) * g) / rows : inner_h;
+        // Each edge from its own share, so what does not divide goes a pixel
+        // to a cell and the last one ends where the grid does.
         for (int i = 0; i < l->count; i++) {
             int c = i % cols, r = i / cols;
-            place(&l->items[i], ix + c * (cw + g), iy + r * (ch + g), cw, ch);
+            int x0 = c * (inner_w + g) / cols, x1 = (c + 1) * (inner_w + g) / cols - g;
+            int y0 = r * (inner_h + g) / rows, y1 = (r + 1) * (inner_h + g) / rows - g;
+            place(&l->items[i], ix + x0, iy + y0, x1 - x0, y1 - y0);
         }
         return;
     }

@@ -1,0 +1,162 @@
+// uitest-app: userland/apps/apps/calculator
+//
+// CALCULATOR'S SUM, KEY BY KEY (apps/calculator/calc_engine.h), with no
+// window: what each key does to the text, and the answers of whole sums.
+// The arithmetic itself is uexpr_hostcheck.py's, against Python; this is the
+// promise on top of it -- whatever is pressed, the text stays a sum somebody
+// could finish -- so the last part presses keys at random and requires every
+// `=` to be an answer or a real reason, never "Not a sum".
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "uitest.h"
+#include "apps/apps/calculator/calc_engine.h"
+#include "apps/apps/calculator/calc_history.h"
+
+static struct calc c;
+
+static int type(const char *keys) {
+    int keep = 0;
+    calc_input(&c, 'C');
+    for (; *keys; keys++) keep = calc_input(&c, *keys);
+    return keep;
+}
+
+// `keys` leave the sum reading `want`.
+static void sum(const char *keys, const char *want) {
+    type(keys);
+    char *s = calc_plain(&c);
+    utest_checkf(s && !strcmp(s, want), "%s leaves %s (got %s)", keys, want, s ? s : "NULL");
+    free(s);
+}
+
+// `keys` end in an answer reading `want`, or the reason.
+static void answer(const char *keys, const char *want) {
+    type(keys);
+    char v[CALC_SHOW_MAX] = "(no answer)";
+    if (c.done && c.result == UEXPR_OK) calc_copy_value(c.value, v);
+    const char *got = c.done && c.result != UEXPR_OK ? calc_why(c.result) : v;
+    utest_checkf(!strcmp(got, want), "%s gives %s (got %s)", keys, want, got);
+}
+
+static void shows(const char *expr, int group, const char *want) {
+    char *s = calc_show(expr, NULL, group);
+    utest_checkf(s && !strcmp(s, want), "%s is shown as \"%s\" (got \"%s\")", expr, want, s ? s : "NULL");
+    free(s);
+}
+
+// Pasting `text` after `before` was typed leaves `want`; NULL: refused, nothing changed.
+static void pastes(const char *before, const char *text, const char *want) {
+    type(before);
+    char *was = calc_plain(&c);
+    int took = calc_paste(&c, text);
+    char *s = calc_plain(&c);
+    utest_checkf(!strcmp(s, want ? want : was) && !took == !want, "pasting \"%s\" onto \"%s\" leaves %s (got %s)",
+                 text, before, want ? want : was, s);
+    free(was);
+    free(s);
+}
+
+int main(void) {
+    uitest_begin("calc_engine", "Calculator's sum: what each key does to it");
+    if (!calc_init(&c)) return 1;
+
+    // Numbers.
+    sum("007", "7");       sum("1.2.3", "1.23");    sum(".5", "0.5");
+    sum("1234567890123456", "123456789012345");     // fifteen digits, what a double holds
+    // Operators: a second replaces the first; a minus after × or ÷ is a sign.
+    sum("5+*3", "5*3");    sum("5*-3", "5*-3");     sum("5*-+3", "5+3");
+    sum("5--3", "5-3");    sum("+3", "0+3");        sum("-3", "-3");
+    sum("--3", "-3");      sum("5+-3", "5-3");
+    // Brackets: opened as an operand, closed only when open and filled.
+    sum("2(3+4)5", "2*(3+4)*5"); sum("3)", "3");    sum("(+3", "(3");  sum("()", "(");
+    // Percent ends a number.
+    sum("50%2", "50%*2");  sum("5%%", "5%");        sum("%", "");
+    // The sign key turns the last number, and back.
+    sum("5+3s", "5+-3");   sum("5+3ss", "5+3");     sum("5*s3", "5*-3");
+    sum("2*(3+4)s", "2*-(3+4)"); sum("s7", "-7");   sum("15%s", "-15%");
+    // Backspace: a character, and from an answer back to its sum.
+    sum("12+3BB", "12");   sum("7+3=", "7+3");      sum("7+3=B", "7+3"); sum("7+3=BB4", "7+4");
+    sum("B", "");
+    // What = leaves of an unfinished sum.
+    sum("(5+", "(5+");     sum("(5+=", "(5)");      sum("5*(=", "5");
+
+    // Answers, and carrying on from one.
+    answer("7+3=", "10");          answer("2+3*4=", "14");      answer("1920*1.25=", "2400");
+    answer("249-15%=", "211.65");  answer("84/292*100=", "28.7671232877");
+    answer("0.1+0.2=", "0.3");     answer("7+3=*2=", "20");     answer("7+3=5=", "5");
+    answer("1/3=*3=", "1");        answer("5-8=s=", "3");       answer("0-3=^2=", "9");
+    answer("200=%=", "2");         answer("2^10=", "1024");
+    answer("5/0=", "Cannot divide by zero");
+    answer("999999999999999*9=", "Too large to show");
+    answer("2^0.5=", "Whole powers only, up to 1024");
+    answer("5/0=+", "Cannot divide by zero");   // an operator cannot carry an error on
+    type("5/0=");
+    calc_input(&c, '7');
+    utest_check(!c.done && !strcmp(c.expr, "7"), "a digit after an error starts a new sum");
+    sum("1/3=B", "1/3");           sum("5-8=s+1", "3+1");       sum("0-3=^2", "(-3)^2");
+    sum("6*7=+B", "42");           sum("6*7=+BB", "4");
+
+    // What is worth remembering: a sum, not a number.
+    utest_check(type("7+3=") == 1, "a sum is remembered");
+    utest_check(type("15%=") == 1, "...a percent too");
+    utest_check(type("7=") == 0 && type("-7=") == 0, "a lone number is not");
+    utest_check(type("5/0=") == 0, "nor a sum with no answer");
+    type("7+3=");
+    utest_check(calc_input(&c, '=') == 0 && c.value == 10, "= again does nothing");
+
+    // As shown.
+    shows("1920*1.25", 0, "1920 \xC3\x97 1.25");
+    shows("5--3/2%", 0, "5 \xE2\x88\x92 \xE2\x88\x92" "3 \xC3\xB7 2 %");
+    shows("(1+2)^2", 0, "(1 + 2)^2");
+    shows("3.", 1, "3.");
+
+    pastes("", "1920 \xC3\x97 1.25", "1920*1.25");
+    pastes("2*", "(3 + 4)", "2*(3+4)");
+    pastes("7+3=", "12", "12");
+    pastes("", "5 \xE2\x88\x92 \xE2\x88\x92" "3", "5--3");   // as Copy sum writes 5 - (-3)
+    pastes("", "5*-3", "5*-3");
+    pastes("", ".5+1", "0.5+1");
+    pastes("9", "rm -rf", NULL);
+    pastes("9", "3d", NULL);
+    pastes("9", "1.2.3", NULL);
+    pastes("9", "2+", NULL);
+    pastes("", "1234567890123456789/10", NULL);
+    pastes("", "", NULL);
+    type("");
+    utest_check(calc_paste(&c, "6*7=\n") == 2 && !c.done, "a sum pasted with its = asks for the ="  );
+
+    // A HISTORY THAT CANNOT BE SAVED -- a folder is in the file's place --
+    // keeps every sum in the window all the same.
+    #define STATE "/home/user/.local/state/calculator/"
+    static struct calc_history h;
+    uitest_file(STATE "history/in-the-way", "");
+    int r1 = calc_history_add(&h, "1+1", 2), r2 = calc_history_add(&h, "2+2", 4);
+    utest_checkf(r1 < 0 && r2 < 0 && h.count == 2 && !calc_history_load(&h) && h.count == 2,
+                 "two sums that cannot be saved are both kept (%d, %d; %d sums)", r1, r2, h.count);
+
+    calc_recall(&c, "7*6", 42);
+    calc_input(&c, '+');
+    char *s = calc_plain(&c);
+    utest_check(s && !strcmp(s, "42+"), "a remembered sum's answer is carried on from");
+    free(s);
+
+    // ANY KEYS AT ALL: every = is an answer or a reason a person can read.
+    static const char KEYS[] = "0123456789.+-*/^%()=sBC123(-";
+    srand(7);
+    int bad = 0, answers = 0;
+    calc_input(&c, 'C');
+    for (int i = 0; i < 400000; i++) {
+        char k = KEYS[(unsigned)rand() % (sizeof KEYS - 1)];
+        calc_input(&c, k);
+        if (c.len > 40) calc_input(&c, '=');
+        if (!c.done) continue;
+        answers += c.result == UEXPR_OK;
+        if (c.result == UEXPR_SYNTAX && !bad++) printf("  not a sum: %s\n", c.expr);
+        if (c.len > 40) calc_input(&c, 'C');
+    }
+    utest_checkf(!bad && answers > 1000, "400000 random keys never make a sum that is not one (%d are, %d answers)", bad, answers);
+    calc_free(&c);
+    return uitest_end();
+}

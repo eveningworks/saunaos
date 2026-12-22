@@ -786,8 +786,10 @@ class DebugConsole:
 
     def wait_window(self, title, timeout=SPAWN_TIMEOUT_S, pid=None):
         """The window titled `title` listed AND its first frame presented.
-        With `pid`, it must be that process's, and the wait fails as soon as
-        the process is gone. The window dict, or None."""
+        With `pid`, the wait fails as soon as that process is gone -- but ANY
+        window of the title answers it, since a single-instance app's second
+        copy hands over to the first (wm_debug_wait.c): a caller opening a
+        second window of one title counts them. The window dict, or None."""
         r = self.wait(f"window {'--pid %d ' % pid if pid else ''}{title}", timeout)
         if r is None:
             return self._poll_window(title, timeout)

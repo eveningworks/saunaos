@@ -474,9 +474,8 @@ from that day, kept so the direction of travel can be measured later.
   exempts menubar, so it cannot catch this; a new app copying either
   inherits it.
 - `.layout` vs `.widgets` in `uapp_desc`. `.layout` measures and draws,
-  `.widgets` alone builds the router. Four apps set both; six set
-  `.widgets` only; Calculator sets `.layout` only and gets input through
-  the legacy `uui_button_group`. A layout-only app draws widgets that
+  `.widgets` alone builds the router. A window from a `.ui` file has both
+  (`uui_builder_window()`). A layout-only app draws widgets that
   cannot be clicked, silently. `uapp.h` documents each field and not
   the pairing.
 - `uapp_log_layout()` vs hand-written layout logs. Two apps (Disk Mark,

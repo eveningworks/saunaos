@@ -114,7 +114,10 @@ the rest in the sweep. Each stays a standalone script with its own
   and `/home` are each case's own** (`root/private.<pid>/`, removed at the
   next run), since the cases run in parallel over one root; the file
   generation moves on every write, so a cache keyed on it (uconf) sees a
-  file the app wrote. Cases: `calculator_app`,
+  file the app wrote. Cases: `calculator_app` (its keys, then the History
+  panel, its file and a sum longer than the display), `calc_engine` (the
+  Calculator's sum with no window: what each key leaves, then 400 000
+  random keys, none of which may make a sum that is not one),
   `mines_app`, `confedit_app` (the Configuration Editor over a declared
   registry: From for each of its four answers, an edit read back from BOTH
   files' bytes, a refused value keeping the dialog, Reset, both panes
@@ -817,10 +820,11 @@ the rest in the sweep. Each stays a standalone script with its own
   -- a fault a round trip alone would pass, since a wrong schedule is
   still a permutation.
 - **`uexpr_hostcheck.py`** -- `userland/libs/base/uexpr.c`, the sums Start's
-  search answers, against Python evaluating the same text: known cases
-  (precedence, a right-grouping `^`, `-2^2`, the decimals a double holds,
-  and texts that must not count as a sum -- a bare number, `1/0`, `a-b`)
-  then 5000 random expressions. `--positive-control` drops the precedence
+  search and the Calculator answer, against Python evaluating the same
+  text: known cases (precedence, a right-grouping `^`, `-2^2`, what a `%`
+  is a percent of, the decimals a double holds, and texts that must not
+  count as a sum -- a bare number, `1/0`, `a-b`), the Calculator's question
+  (why a sum has no answer, the previous one at full precision), then 5000 random expressions. `--positive-control` drops the precedence
   of `*` and `/` in a copy.
 - **`heap_hostcheck.py`** -- builds `kernel/lib/heap_core.c` (malloc for
   both rings) with the host gcc and fuzzes it: millions of seeded

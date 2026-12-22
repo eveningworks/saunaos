@@ -539,14 +539,16 @@ from the default (a sound card, a USB mouse, `--reboot`).
   and listbox rows landed mid-file.
 - **`calculator_client_test.py`** -- the RING-3 Calculator
   (`userland/apps/apps/calculator/`) END TO END: its own process, the
-  faces drawn on the real screen, a click through the compositor
-  repainting the display, the title-bar close. Its arithmetic, C's exact
-  round trip, the keyboard and the press dragged off a button run on the
-  HOST against Calculator's real main
-  (`tools/hostchecks/uitest/calculator_app_uitest.c`, stage 2 of
-  `docs/design/gui-unittest-design.md`), with the same technique: **no OCR**,
-  every check a pixel round trip. Geometry comes from the app's own
-  layout lines, never re-derived.
+  faces drawn on the real screen, a sum clicked through the compositor,
+  larger keys in a larger window and its least size, the window widening
+  for the History panel, Copy and Paste through
+  clipboardd, **two Calculators adding to one history**, and that history
+  (and the open panel) in the next one, its file mode 0600. What each key
+  does to a sum, the panel itself, the keyboard and the press dragged off
+  a button run on the HOST (`calc_engine_uitest.c`,
+  `calculator_app_uitest.c` and `sumlist_uitest.c` in
+  `tools/hostchecks/uitest/`). Widgets are found by their `.ui` names, and
+  what the display says by the app's `calculator: shows` line.
 - **`uterm_test.py`** -- drives the RING-3 Terminal, which is a real
   TERMINAL EMULATOR now: a pty with `/bin/tosh` on the far end.
 
@@ -1987,7 +1989,7 @@ from the default (a sound card, a USB mouse, `--reboot`).
   down off the top, a window is **back at its own size** (the check a
   restore reading the half's rect fails); Super+Left/Up/Down walk half,
   quarter, half, quarter; the bottom-right corner gives that quarter;
-  Calculator (not resizable) does not snap; resting on Maximize opens
+  Minesweeper (not resizable) does not snap; resting on Maximize opens
   Snap layouts, a hovered zone turns a wallpaper pixel toward the accent,
   a click lays the window in the middle third and Assist offers the left
   third, then the right; Super+Z opens it with a zone lit. Double-clicks

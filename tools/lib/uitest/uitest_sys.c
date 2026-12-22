@@ -155,6 +155,7 @@ int sys_unlink(const char *path) {
 // The chooser's file operations reach them (ui/uui_filedialog.h).
 int open(const char *path, int flags, ...) { return sys_open(path, flags); }
 int unlink(const char *path) { return sys_unlink(path); }
+int rename(const char *from, const char *to) { return sys_rename(from, to); }
 
 int sys_rename(const char *from, const char *to) {
     g_fs_gen++;
@@ -171,10 +172,13 @@ int sys_chmod(const char *path, unsigned mode) { (void)path; (void)mode; return 
 // SYS_QUERY's field ops, which a shared library makes through sys_call()
 // (base/usetting_tree.c), answered from uitest_fact()'s table below.
 static int64_t pmon_call(struct pmon_msg *m);
+unsigned geteuid(void);
+unsigned getegid(void);
 
 int64_t sys_call(uint64_t num, uint64_t a1, uint64_t a2, uint64_t a3) {
-    (void)a2; (void)a3;
     if (num == SYS_PMON && a1) return pmon_call((struct pmon_msg *)(uintptr_t)a1);
+    // A file given to who already owns it (ufile_replace()); to anyone else, EPERM.
+    if (num == SYS_FCHOWN) return (unsigned)a2 == geteuid() && (unsigned)a3 == getegid() ? 0 : -1;
     if (num != SYS_QUERY || !a1) return -38;
     struct query_msg *m = (struct query_msg *)(uintptr_t)a1;
     int rc;
@@ -201,7 +205,11 @@ int64_t sys_call(uint64_t num, uint64_t a1, uint64_t a2, uint64_t a3) {
     }
     return rc < 0 ? -g_errno : 0;
 }
-int sys_fchmod(int fd, unsigned mode) { (void)fd; (void)mode; return fail(-38); }
+// An open file is this case's own, so its mode is really set.
+int sys_fchmod(int fd, unsigned mode) {
+    int rc = uh_fchmod(fd, mode);
+    return rc < 0 ? fail(rc) : 0;
+}
 int sys_utime(const char *path, unsigned long long epoch) { (void)path; (void)epoch; return fail(-38); }
 int sys_utimens(const char *path, unsigned long long epoch, unsigned nsec)
 { (void)path; (void)epoch; (void)nsec; return fail(-38); }

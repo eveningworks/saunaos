@@ -150,6 +150,11 @@ LIBC_OWN = ["userland/libs/libc/stat.c", "userland/libs/libc/time.c", "userland/
 # Each control: (source, before, after, cases that must go red). The edit
 # is applied to a COPY; the checked-in file is never touched.
 CONTROLS = [
+    # Tab into scrolled sums jumping back to the top.
+    ("userland/libs/ui/uui_sumlist.c",
+     "        l->grid.selected = top < l->count ? top : l->count - 1;\n",
+     "        uui_grid_select(&l->grid, 0);\n",
+     ["sumlist"]),
     # A run of clicks not ended by a press elsewhere: field, button, field is a double click.
     ("userland/libs/base/udclick.c",
      "    if (!unbroken(r)) r->n = 0;\n",
@@ -383,7 +388,7 @@ CONTROLS = [
     ("userland/libs/ui/uui_menubar.c",
      "    if (out_h) *out_h = m->folded ? 0 : ugfx_char_h() + 7;",
      "    if (out_h) *out_h = ugfx_char_h() + 7;",
-     ["onebar", "onebarapp", "appcmd"]),
+     ["onebar", "onebarapp", "appcmd", "calculator_app"]),
     # A code-less submenu row asked about: ≡'s titles greyed by an app that greys what it does not know.
     ("userland/libs/ui/uui_menubar.c",
      "    if (it->code == 0 && is_sub(it)) return 0;\n",
@@ -396,9 +401,16 @@ CONTROLS = [
      ["onebarapp"]),
     # The first layout run before uapp folds the bar: it opens with the bar's height.
     ("userland/libs/ui/uapp.c",
-     "    uapp_cmd_open(a);\n    if (desc->layout) uui_layout_run(desc->layout, 0, 0, a->w, a->h);\n",
-     "    if (desc->layout) uui_layout_run(desc->layout, 0, 0, a->w, a->h);\n    uapp_cmd_open(a);\n",
+     "    if (!cmds) uapp_cmd_open(a);\n    else uapp_cmd_bounds(a);\n"
+     "    if (desc->layout) uui_layout_run(desc->layout, 0, 0, a->w, a->h);\n",
+     "    if (desc->layout) uui_layout_run(desc->layout, 0, 0, a->w, a->h);\n"
+     "    if (!cmds) uapp_cmd_open(a);\n    else uapp_cmd_bounds(a);\n",
      ["appcmd"]),
+    # ...and a window sized from its layout measured with the bar still up: its height left empty at the foot.
+    ("userland/libs/ui/uapp.c",
+     "        uapp_cmd_open(a);\n        cmds = 1;\n",
+     "",
+     ["calculator_app"]),
     # A submenu's value never measured: the popup no wider for it, "Speed  Pentium >" cut or overdrawn.
     ("userland/libs/ui/uui_menubar.c",
      "        if (it->accel) {                     // a submenu's too",
@@ -455,12 +467,12 @@ CONTROLS = [
     ("userland/libs/ui/uapp_window.c",
      "    if (b) { if (committed) uapp_cmd_commit(a, b->code); return; }",
      "    if (b) { if (committed && d->on_action) d->on_action(a, b->code); return; }",
-     ["appcmd", "newapp"]),
+     ["appcmd", "calculator_app", "newapp"]),
     # An open menu and F10 offered after the focused widget, or not at all.
     ("userland/libs/ui/uapp_window.c",
      "    if (t->ops == &APP_OPS && uapp_cmd_menu_key(uapp_of(t), ev->a, ev->mods)) { t->dirty = 1; return; }",
      "",
-     ["appcmd", "newapp", "recent"]),
+     ["appcmd", "calculator_app", "newapp", "recent"]),
     # The table asked for a key the focused widget already used.
     ("userland/libs/ui/uapp_window.c",
      "    if (!t->key_taken && !(a->desc->wants_key && a->desc->wants_key(a, key, mods)) &&",

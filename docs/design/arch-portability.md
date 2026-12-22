@@ -44,7 +44,7 @@ path fixes, not a rewrite):
   `wm_render.c`/`desktop.c`/`context_menu.c`/`start_menu.c`) -- the
   window manager, aside from one bare `hlt` in `wm.c`'s idle wait
   (trivially wrapped, see below).
-- `userland/apps/apps/calculator/calc_engine.c` (287 lines), `apps/ui/*` (the widget primitives
+- `userland/apps/apps/calculator/calc_engine.c`, `apps/ui/*` (the widget primitives
   -- see `kernel/shell/README.md`), `theme.h`.
 - `kernel/drivers/font_ttf.c` (16,700+ generated lines) + `gfx.c` (337
   lines) -- font rendering and the framebuffer blit/blend primitives.

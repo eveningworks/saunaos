@@ -1,35 +1,87 @@
-// Calculator's window (calculator.c). The language: docs/design/ui-files-design.md.
-// Read when the program starts -- edit this on the disk
-// (/usr/share/ui/calculator.ui) and reopen it.
+// Calculator's window and menus (calculator.c). The language:
+// docs/design/ui-files-design.md. Read when the program starts -- edit this
+// on the disk (/usr/share/ui/calculator.ui) and reopen it.
 //
-// A button's #name is its key to the engine (calculator.c's NAMES), so
-// the grid may be rearranged or relabelled freely; the operators' tint
-// and the point key's label (the locale's decimal mark) come from the C.
-window #main title="Calculator" app-id=calculator {
-    column {
-        // The display, drawn by the app; its height is the app's too.
-        custom #display
-        grid cols=4 {
-            button "C" #clear
-            button "CE" #clear_entry
-            button "%" #percent
-            button "/" #divide
-            button "7" #seven
-            button "8" #eight
-            button "9" #nine
-            button "*" #multiply
-            button "4" #four
-            button "5" #five
-            button "6" #six
-            button "-" #minus
-            button "1" #one
-            button "2" #two
-            button "3" #three
-            button "+" #plus
-            button "+/-" #sign
-            button "0" #zero
-            button "." #point
-            button "=" #equals
+// A key's #name is what joins it to the sum (calculator.c's NAMES), so the
+// pad may be rearranged or relabelled freely; the operators' tint and the
+// point key's label (the locale's decimal mark) come from the C.
+window #main title="Calculator" app-id=calculator resizable {
+    column margin=none gap=none {
+        menubar #menu menu=bar fill-w
+        row margin=none gap=none fill {
+            column #keys margin="medium" gap=medium fill {
+                // One bar: the menus fold behind the ≡, Ctrl+M shows them.
+                toolbar #toolbar fill-w {
+                    item icon=tb-history tip="History" command=history
+                    item icon=tb-menu tip="Menu" command=menu end
+                }
+                // The sum and its answer, drawn by the app at a size from the font.
+                custom #display fill-w
+                // As tall as this at the least; a larger window is larger keys.
+                grid cols=4 gap=6 height=15 fill {
+                    button "C" #clear
+                    button "Backspace" #backspace icon=tb-backspace
+                    button "%" #percent
+                    button "÷" #divide
+                    button "7" #seven outlined
+                    button "8" #eight outlined
+                    button "9" #nine outlined
+                    button "×" #multiply
+                    button "4" #four outlined
+                    button "5" #five outlined
+                    button "6" #six outlined
+                    button "−" #minus
+                    button "1" #one outlined
+                    button "2" #two outlined
+                    button "3" #three outlined
+                    button "+" #plus
+                    button "±" #sign outlined
+                    button "0" #zero outlined
+                    button "." #point outlined
+                    button "=" #equals default
+                }
+            }
+            // The History panel, shown and hidden by View > History; the
+            // window is as much wider while it shows.
+            column #panel margin="medium small" gap=medium width=28 fill-h {
+                row gap=small fill-w {
+                    space size=small
+                    label "History" bold fill-w center
+                    button "Clear history" #clear_history icon=tb-bin-empty center
+                }
+                app #sums fill
+            }
         }
     }
+}
+
+menu #bar {
+    menu "File" {
+        item std=quit
+    }
+    menu "Edit" {
+        item "Copy" command=copy accel="Ctrl+C" icon=tb-copy
+        item "Paste" command=paste accel="Ctrl+V" icon=tb-paste
+    }
+    menu "View" {
+        item "History" command=history accel="Ctrl+H"
+        separator
+        item "Clear history" command=clear_history icon=tb-bin-empty
+    }
+    menu "Help" {
+        item std=keys
+        item std=about
+    }
+}
+
+// A right-click on the display...
+menu #display_menu {
+    item "Copy" command=copy accel="Ctrl+C" icon=tb-copy
+    item "Paste" command=paste accel="Ctrl+V" icon=tb-paste
+}
+
+// ...and on a sum in the History panel.
+menu #sum_menu {
+    item "Copy answer" command=copy_answer icon=tb-copy
+    item "Copy sum" command=copy_sum
 }

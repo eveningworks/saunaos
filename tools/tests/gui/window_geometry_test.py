@@ -368,14 +368,14 @@ def run(dbg, qmp, res):
     #    close. The position is still honoured: only the size is the
     #    app's to refuse.
     #
-    #    Calculator is the fixed-size app; the saved size below is
+    #    Minesweeper is the fixed-size app; the saved size below is
     #    far larger than its natural one, so a window that accepted it
     #    is obvious rather than marginal -- but still small enough not
     #    to trip the on-screen clamp, which check 2 covers and which
     #    would move the POSITION as well and confuse this check.
-    set_conf(dbg, "/bin/wm/apps/calculator=180,120,700,500")
+    set_conf(dbg, "/bin/wm/apps/mines=180,120,700,500")
     time.sleep(0.5)
-    w = open_and_read(dbg, app="Calculator")
+    w = open_and_read(dbg, app="Minesweeper")
     pos = (w["x"], w["y"]) if w else None
     size = (w["w"], w["h"]) if w else None
     res.check("a fixed-size app refuses a saved size", bool(w) and size != (700, 500),

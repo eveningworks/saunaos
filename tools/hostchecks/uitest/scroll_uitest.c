@@ -21,6 +21,7 @@
 #include "base/uemojidata.h"
 #include "ui/uui_appcard.h"
 #include "ui/uui_cliplist.h"
+#include "ui/uui_sumlist.h"
 #include "ui/uui_emojigrid.h"
 #include "ui/uui_grid.h"
 #include "ui/uui_hexview.h"
@@ -307,6 +308,23 @@ int main(void) {
         struct uui_item clit = { .ops = &uui_cliplist_ops, .widget = &cl, .id = 1, .name = "cliplist" };
         open_one(&win, &clit, &ff, &focus);
         check_view(&win, &(struct view){ "clipboard history list", "cliplist", 1, 0, 0, 0, 0, 40, 30 });
+        uitest_window_free(&win);
+    }
+
+    // --- the Calculator's remembered sums (ui/uui_sumlist): its History panel --------
+    {
+        static struct uui_sumlist sl;
+        static struct uui_sumlist_row rows[40];
+        static char text[40][32];
+        for (int i = 0; i < 40; i++) {
+            snprintf(text[i], sizeof text[i], "%d", 1000 + i * 37);
+            rows[i] = (struct uui_sumlist_row){ text[i], text[39 - i] };
+        }
+        uui_sumlist_init(&sl);
+        uui_sumlist_set(&sl, rows, 40);
+        struct uui_item slit = { .ops = &uui_sumlist_ops, .widget = &sl, .id = 1, .name = "sumlist" };
+        open_one(&win, &slit, &ff, &focus);
+        check_view(&win, &(struct view){ "Calculator history list", "sumlist", 1, 0, 0, 0, 0, 40, 30 });
         uitest_window_free(&win);
     }
 

@@ -28,6 +28,14 @@ struct uui_button {
     // and softly rounded corners (the look of a Windows or Plasma push
     // button); 0 is the flat face every button had before.
     int outlined;
+    // An icon_get() name drawn IN PLACE OF the label, in the button's ink
+    // when it is a "tb-" glyph -- a keypad's backspace. The label stays the
+    // button's name, and is what is drawn when the icon is missing. NULL:
+    // the label. Set after init.
+    const char *icon;
+    // The label's font, measured and drawn; NULL is the current one, as
+    // uui_label's `font` is. Set after init.
+    const struct ugfx_font *font;
 };
 
 void uui_button_init(struct uui_button *b, int x, int y, int w, int h,

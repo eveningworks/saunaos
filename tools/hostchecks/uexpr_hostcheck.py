@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Check userland/libs/base/uexpr.c (Start search's sums) against Python's arithmetic, on the HOST.
 
-uexpr turns what a person typed into Start's search field into the "= 2400" row, so a wrong answer is
-shown as a fact. Known cases first -- precedence, a right-grouping ^, unary minus under ^, the decimals
-a double holds, and the texts that must NOT count as a sum (a bare number, a division by zero, a word
-with a hyphen) -- then thousands of random expressions, each checked against Python evaluating the same
+uexpr turns what a person typed into Start's search field into the "= 2400" row, and works out the
+Calculator's sums, so a wrong answer is shown as a fact. Known cases first -- precedence, a right-grouping
+^, unary minus under ^, a percent of the sum so far or of one, the decimals a double holds, and the texts
+that must NOT count as a sum (a bare number, a division by zero, a word with a hyphen); the Calculator's
+question (a bare number is fine, WHY a sum has no answer, the previous one carried on) -- then thousands of random expressions, each checked against Python evaluating the same
 text (the same IEEE operations in the same order), formatted by the rule uexpr_format() documents.
 
   python3 tools/hostchecks/uexpr_hostcheck.py
@@ -40,6 +41,15 @@ int main(void) {
         line[strcspn(line, "\n")] = 0;
         double v;
         char out[32];
+        // "?<sum>": the Calculator's question, its previous answer 1/3.
+        if (line[0] == '?') {
+            static const char *const WHY[] = { "ok", "syntax", "divzero", "range", "power" };
+            double ans = 1.0 / 3;
+            enum uexpr_result r = uexpr_calc(line + 1, &ans, &v);
+            if (r == UEXPR_OK) uexpr_format(v, out, sizeof out);
+            printf("%s\n", r == UEXPR_OK ? out : WHY[r]);
+            continue;
+        }
         if (uexpr_eval(line, &v)) { uexpr_format(v, out, sizeof out); printf("%s\n", out); }
         else printf("-\n");
     }
@@ -56,6 +66,15 @@ KNOWN = [
     ("7÷2", "3.5"), ("6×7", "42"), ("1/3", "0.3333333333"), ("2/3", "0.6666666667"),
     ("-0*1", "0"), ("((((1+1))))", "2"), ("10^14", "100000000000000"), ("5--3", "8"),
     ("123456789012*10", "1234567890120"), ("1.5^2", "2.25"), (".5+.5", "1"),
+    # A lone percent added or taken off is OF THE SUM SO FAR; any other a hundredth.
+    ("249-15%", "211.65"), ("200 + 15 %", "230"), ("200*15%", "30"), ("50%*2", "1"), ("100+50%+50%", "225"),
+    ("200+10%*2", "200.2"), ("200+(15%)", "200.15"), ("200+-10%", "180"), ("100-50%/2", "99.75"),
+    ("2^200%", "4"), ("200+2^200%", "204"), ("84/292*100", "28.7671232877"),
+    ("15%", None), ("10%3", None), ("%", None), ("5+%", None), ("@*3", None),
+    # The Calculator's question.
+    ("?1920", "1920"), ("?15%", "0.15"), ("?-(5)", "-5"), ("?@*3", "1"), ("?1/3*3", "1"), ("?-@", "-0.3333333333"),
+    ("?1/0", "divzero"), ("?0^-1", "divzero"), ("?5/(3-3)", "divzero"), ("?10^15", "range"), ("?2^2000", "power"),
+    ("?2^0.5", "power"), ("?2+", "syntax"), ("?", "syntax"), ("?(1/0", "divzero"), ("?@@", "syntax"),
     # Not a sum: no operator, an answer it cannot show, or not arithmetic at all.
     ("1920", None), ("(5)", None), ("-5", None), ("+5", None), ("1/0", None), ("10^15", None),
     ("2^0.5", None), ("2^(10^300)", None), ("2^2000", None), ("3d", None), ("a-b", None), ("", None), ("1.2.3", None), ("1e5+1", None),

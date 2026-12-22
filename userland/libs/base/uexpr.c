@@ -8,10 +8,17 @@
 
 struct parse {
     const char *s;
+    const double *ans;
     int ops;      // binary operators read: none means "not a sum"
     int depth;
-    int bad;
+    int pct;      // what was just read is a lone percent ("15%"): expr() asks
+    enum uexpr_result bad;   // the first thing wrong
 };
+
+static double fail(struct parse *p, enum uexpr_result why) {
+    if (!p->bad) p->bad = why;
+    return 0;
+}
 
 static void skip_ws(struct parse *p) {
     while (*p->s == ' ' || *p->s == '\t') p->s++;
@@ -37,19 +44,20 @@ static double number(struct parse *p) {
             digits++;
         }
     }
-    if (!digits || digits > UEXPR_DIGITS) p->bad = 1;
+    if (!digits || digits > UEXPR_DIGITS) return fail(p, UEXPR_SYNTAX);
     return mant / scale;
 }
 
 static double primary(struct parse *p) {
     skip_ws(p);
+    if (*p->s == UEXPR_ANS && p->ans) { p->s++; return *p->ans; }
     if (*p->s != '(') return number(p);
     p->s++;
-    if (++p->depth > UEXPR_DEPTH) { p->bad = 1; return 0; }
+    if (++p->depth > UEXPR_DEPTH) return fail(p, UEXPR_SYNTAX);
     double v = expr(p);
     p->depth--;
     skip_ws(p);
-    if (*p->s != ')') { p->bad = 1; return 0; }
+    if (*p->s != ')') return fail(p, UEXPR_SYNTAX);
     p->s++;
     return v;
 }
@@ -69,14 +77,21 @@ static double ipow(double b, int64_t e) {
 
 static double power(struct parse *p) {
     double b = primary(p);
-    skip_ws(p);
+    p->pct = 0;   // set by a parenthesis' inside, which is not this one's
+    for (skip_ws(p); !p->bad && *p->s == '%'; skip_ws(p)) {
+        p->s++;
+        b /= 100;
+        p->pct = 1;
+    }
     if (p->bad || *p->s != '^') return b;
     p->s++;
     p->ops++;
     double e = unary(p);   // right to left: 2^3^2 is 2^9
+    p->pct = 0;
     if (p->bad) return 0;
     // The range FIRST: casting a double past int64_t's (or a NaN) is undefined.
-    if (!(e >= -1024 && e <= 1024) || e != (double)(int64_t)e) { p->bad = 1; return 0; }
+    if (!(e >= -1024 && e <= 1024) || e != (double)(int64_t)e) return fail(p, UEXPR_POWER);
+    if (b == 0 && e < 0) return fail(p, UEXPR_DIVZERO);
     return ipow(b, (int64_t)e);
 }
 
@@ -84,7 +99,7 @@ static double unary(struct parse *p) {
     skip_ws(p);
     if (*p->s != '-' && *p->s != '+') return power(p);
     int neg = *p->s++ == '-';
-    if (++p->depth > UEXPR_DEPTH) { p->bad = 1; return 0; }
+    if (++p->depth > UEXPR_DEPTH) return fail(p, UEXPR_SYNTAX);
     double v = unary(p);
     p->depth--;
     return neg ? -v : v;
@@ -106,7 +121,9 @@ static double term(struct parse *p) {
     while (!p->bad && (op = mul_op(p))) {
         p->ops++;
         double r = unary(p);
-        if (op == '/' && r == 0) { p->bad = 1; return 0; }
+        p->pct = 0;   // 200*15% is no lone percent
+        if (p->bad) return 0;
+        if (op == '/' && r == 0) return fail(p, UEXPR_DIVZERO);
         v = op == '*' ? v * r : v / r;
     }
     return v;
@@ -120,18 +137,34 @@ static double expr(struct parse *p) {
         int minus = *p->s++ == '-';
         p->ops++;
         double r = term(p);
+        if (p->pct) r *= v;   // a lone percent: of the sum so far
+        p->pct = 0;
         v = minus ? v - r : v + r;
     }
 }
 
+static enum uexpr_result work_out(struct parse *p, double *out) {
+    double v = expr(p);
+    skip_ws(p);
+    if (*p->s == '=') { p->s++; skip_ws(p); }
+    if (p->bad) return p->bad;
+    if (*p->s) return UEXPR_SYNTAX;
+    if (!(v > -UEXPR_LIMIT && v < UEXPR_LIMIT)) return UEXPR_RANGE;   // NaN fails both
+    if (out) *out = v;
+    return UEXPR_OK;
+}
+
+enum uexpr_result uexpr_calc(const char *s, const double *ans, double *out) {
+    if (!s) return UEXPR_SYNTAX;
+    struct parse p = { .s = s, .ans = ans };
+    return work_out(&p, out);
+}
+
 int uexpr_eval(const char *s, double *out) {
     if (!s) return 0;
-    struct parse p = { s, 0, 0, 0 };
-    double v = expr(&p);
-    skip_ws(&p);
-    if (*p.s == '=') { p.s++; skip_ws(&p); }
-    if (p.bad || *p.s || !p.ops) return 0;
-    if (!(v > -UEXPR_LIMIT && v < UEXPR_LIMIT)) return 0;   // NaN fails both
+    struct parse p = { .s = s };
+    double v;
+    if (work_out(&p, &v) != UEXPR_OK || !p.ops) return 0;
     if (out) *out = v;
     return 1;
 }

@@ -15,7 +15,6 @@
 1 tools/tests/gui/bootmgr_test.py
 14 tools/tests/gui/brightness_test.py
 10 tools/tests/gui/browser_test.py
-2 tools/tests/gui/calculator_client_test.py
 19 tools/tests/gui/calendar_test.py
 2 tools/tests/gui/caption_corner_test.py
 7 tools/tests/gui/caret_blink_test.py

@@ -1,0 +1,112 @@
+// The Calculator's display; see calc_display.h.
+#include "apps/apps/calculator/calc_display.h"
+#include "ui/ugfx.h"
+#include "ui/utheme.h"
+#include "ui/uui_primitives.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define FACE_PATH "/usr/share/fonts/liberation-sans.ttf"
+
+// THE LARGE FACES, regular weight, which ugfx_font_display() is not: two for
+// the display and the keys' own. Each is a whole face rasterized, so the
+// middle one waits until a line needs it.
+enum { FACE_LARGE, FACE_MIDDLE, FACE_KEY, FACES };
+static struct face { struct ugfx_font f; void *arena; int px, ok; } g_face[FACES];
+
+static char *g_sum, *g_text;   // the two lines, or NULL (memory out)
+static int g_error;            // g_text is a sentence, not a number
+
+// From the SESSION's height: asked while one of these is selected,
+// ugfx_char_h() would scale the scale.
+static int line_h(void) { return ugfx_font_session(UGFX_FONT_REGULAR)->line_h; }
+
+static const struct ugfx_font *face(int which) {
+    struct face *f = &g_face[which];
+    int lh = line_h(), px = which == FACE_LARGE ? lh * 2 : which == FACE_MIDDLE ? lh * 4 / 3 : lh;
+    if (px != f->px) {
+        free(f->arena);
+        f->px = px;
+        unsigned long need = ugfx_font_arena_size(px);
+        f->arena = malloc(need);
+        f->ok = f->arena && ugfx_font_load(FACE_PATH, px, 0, &f->f, f->arena, need);
+    }
+    return f->ok ? &f->f : ugfx_font_session(UGFX_FONT_REGULAR);
+}
+
+const struct ugfx_font *calc_key_font(void) { return face(FACE_KEY); }
+
+void calc_display_measure(struct uui_custom *w) {
+    w->w = 32 * ugfx_char_advance('n');
+    w->h = line_h() * 7 / 2 + ugfx_px(24);
+}
+
+void calc_display_update(const struct calc *c) {
+    free(g_sum);
+    free(g_text);
+    g_sum = g_text = NULL;
+    g_error = c->done && c->result != UEXPR_OK;
+    if (!c->done) {
+        g_text = calc_show(c->len ? c->expr : "0", &c->ans, 1);
+        return;
+    }
+    char *sum = calc_show(c->expr, &c->ans, 0);
+    if (sum && asprintf(&g_sum, "%s =", sum) < 0) g_sum = NULL;
+    free(sum);
+    if (g_error) {
+        g_text = strdup(calc_why(c->result));
+    } else {
+        char v[CALC_SHOW_MAX];
+        calc_show_value(c->value, v);
+        g_text = strdup(v);
+    }
+}
+
+const char *calc_display_sum(void)  { return g_sum ? g_sum : ""; }
+const char *calc_display_text(void) { return g_text ? g_text : ""; }
+
+// The longest END of `t` that fits beside an ellipsis: what is being typed is
+// at the end.
+static void draw_tail(struct ugfx_surface *s, int x, int y, int room, const char *t, uint32_t ink) {
+    static const char dots[] = "\xE2\x80\xA6";
+    int at = 0, dw = ugfx_text_width(dots);
+    while (t[at] && ugfx_text_width(t + at) + dw > room) {
+        uint32_t cp;
+        int next = ugfx_text_decode(t, at, -1, &cp);
+        if (next == at) break;
+        at = next;
+    }
+    int w = ugfx_text_width(t + at);
+    ugfx_draw_string(s, x + room - w - dw, y, dots, ink, UGFX_TRANSPARENT);
+    ugfx_draw_string(s, x + room - w, y, t + at, ink, UGFX_TRANSPARENT);
+}
+
+void calc_display_draw(struct ugfx_surface *s, const struct uui_custom *c) {
+    const struct utheme *t = utheme_current();
+    uui_control_frame(s, c->x, c->y, c->w, c->h, UTHEME_WHITE, t->separator);
+    int px = ugfx_px(12), x = c->x + px, room = c->w - 2 * px;
+    if (room <= 0) return;
+
+    const char *sum = calc_display_sum(), *text = calc_display_text();
+    int sw = ugfx_text_width(sum), sy = c->y + ugfx_px(8);
+    if (sw <= room) ugfx_draw_string(s, x + room - sw, sy, sum, t->text_muted, UGFX_TRANSPARENT);
+    else ugfx_draw_string_elided(s, x, sy, room, sum, t->text_muted, UGFX_TRANSPARENT);
+
+    uint32_t ink = g_error ? utheme_severity(UTHEME_SEV_ERROR) : t->text;
+    const struct ugfx_font *was = ugfx_font_current();
+    int fits = 0;
+    for (int i = 0; i <= FACE_MIDDLE && !g_error && !fits; i++) {
+        ugfx_set_font(face(i));
+        fits = ugfx_text_width(text) <= room;
+    }
+    if (!fits) ugfx_set_font(was);
+    // Centred in what is under the sum's line, whichever size it is in.
+    int top = sy + line_h(), h = ugfx_char_h();
+    int y = top + (c->y + c->h - ugfx_px(6) - top - h) / 2;
+    int w = ugfx_text_width(text);
+    if (w <= room) ugfx_draw_string(s, x + room - w, y, text, ink, UGFX_TRANSPARENT);
+    else if (g_error) ugfx_draw_string_elided(s, x, y, room, text, ink, UGFX_TRANSPARENT);
+    else draw_tail(s, x, y, room, text, ink);
+    ugfx_set_font(was);
+}

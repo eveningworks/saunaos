@@ -883,15 +883,17 @@ static void shipped(void) {
     uui_builder_free(b);
 
     static const struct uui_builder_name CA[] = {
-        { "clear", 'C' }, { "clear_entry", 'E' }, { "percent", '%' }, { "divide", '/' },
+        { "clear", 'C' }, { "backspace", 'B' }, { "percent", '%' }, { "divide", '/' },
         { "seven", '7' }, { "eight", '8' }, { "nine", '9' }, { "multiply", '*' },
         { "four", '4' }, { "five", '5' }, { "six", '6' }, { "minus", '-' },
         { "one", '1' }, { "two", '2' }, { "three", '3' }, { "plus", '+' },
-        { "sign", 's' }, { "zero", '0' }, { "point", '.' }, { "equals", '=' },
+        { "sign", 's' }, { "zero", '0' }, { "point", '.' }, { "equals", '=' }, { "clear_history", 0x101 },
+        { "history", 0x100 }, { "copy", 0x102 }, { "paste", 0x103 }, { "copy_answer", 0x104 }, { "copy_sum", 0x105 },
     };
+    enum { CA_BUTTONS = 21 };   // the rest are commands of its menus alone
     b = uui_builder_load("calculator", CA, (int)(sizeof CA / sizeof CA[0]));
     uui_builder_widget(b, "main", "display", "custom");
-    for (unsigned i = 0; i < sizeof CA / sizeof CA[0]; i++) uui_builder_widget(b, "main", CA[i].name, "button");
+    for (unsigned i = 0; i < CA_BUTTONS; i++) uui_builder_widget(b, "main", CA[i].name, "button");
     e = uui_builder_error(b);
     utest_checkf(b && !e, "/usr/share/ui/calculator.ui builds with every key the app needs (%s)", e ? e : "ok");
     uui_builder_free(b);

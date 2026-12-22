@@ -257,6 +257,7 @@ struct uapp {
     int tb_away;        // finished while not focused (uapp_taskbar_finished())
     int attn_asked;     // attention asked since it was last in front: asked once per absence
     struct uapp_cmds cmds;   // desc.on_command's routing (uapp_cmd.c)
+    int min_w, min_h;   // uapp_set_min_size()'s; 0 is the desc's
     char *title;        // as last set, to say again to the next desktop. OWNED
 };
 

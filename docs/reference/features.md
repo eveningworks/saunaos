@@ -556,7 +556,16 @@ to reorder them. The order is kept in `~/.config/start-menu.conf`.
 shape: a Best match, then Apps, then the first few Settings with the
 page each is on and a row opening every match in System Settings
 (`settings --find`). A sum is answered as the best match -- type
-`1920*1.25` for `= 2400`; Enter copies it, Ctrl+Enter opens Calculator.
+`1920*1.25` for `= 2400`, `249-15%` for `= 211.65`; Enter copies it,
+Ctrl+Enter opens Calculator.
+
+**The Calculator** takes a whole sum -- precedence, brackets, `^`, and a
+percent of what is before it (249 − 15 % is 211.65) -- and shows it above
+its answer, in the locale's digits; a larger window is larger keys. An answer carries on at full precision
+(1 ÷ 3, then × 3, is 1). The History panel (Ctrl+H) keeps the last 100
+sums, shared by every open Calculator and kept across restarts in
+`~/.local/state/calculator/history`; click one to use it again, right-click
+to copy it. Ctrl+C copies the answer and Ctrl+V types a sum.
 
 **Windows reopen where they were**: each app's size and position, and
 whether it was maximized or snapped, are kept in `~/.config/windows.conf`,

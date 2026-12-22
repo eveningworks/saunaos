@@ -446,7 +446,8 @@ Build it on the host and copy it in:
 
 - `userland/apps/system/about/about.c` -- free drawing with `on_draw`, footer
   buttons placed by hand, a focus ring.
-- `userland/apps/apps/calculator/calculator.c` -- a grid layout and a button group.
+- `userland/apps/apps/calculator/calculator.c` -- a window file, a grid of
+  buttons, a menu behind the toolbar and a side panel.
 - `userland/apps/demos/uidemo/uidemo.c` -- every stock widget in one window.
 - `userland/libs/ui/uapp.h` -- every callback and flag, with the reason for each.
 - `docs/design/uixx-design.md` -- the C++ layer, and how it maps onto the C one.

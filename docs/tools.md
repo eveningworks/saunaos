@@ -142,7 +142,7 @@ Full entries: [`docs/tools/tests-gui.md`](tools/tests-gui.md).
 - `bootmgr_test.py` -- The Boot Manager and System Settings > Boot menu edit the real grub.cfg
 - `brightness_test.py` -- The taskbar's brightness flyout: the slider, the wheel, and the
 - `browser_test.py` -- The Web Browser: NetSurf's pages drawn in a SaunaOS window, and driven
-- `calculator_client_test.py` -- Drive the RING-3 Calculator (userland/apps/apps/calculator/calculator.c) and assert on it
+- `calculator_client_test.py` -- Drive the RING-3 Calculator (userland/apps/apps/calculator/) on the real desktop
 - `calendar_test.py` -- The taskbar clock's calendar popup: opening, the grid, and week_start
 - `callbudget_test.py` -- Call budgets: how many file, settings and IPC calls the idle desktop
 - `caption_corner_test.py` -- a maximized window's close button owns

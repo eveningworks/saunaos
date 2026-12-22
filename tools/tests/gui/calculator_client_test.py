@@ -1,236 +1,195 @@
 #!/usr/bin/env python3
-"""Drive the RING-3 Calculator (userland/apps/apps/calculator/calculator.c) and assert on it.
+"""Drive the RING-3 Calculator (userland/apps/apps/calculator/) on the real desktop.
 
-This is the proof for the app-migration step: Calculator running as an
-ordinary ring-3 process, drawing with the ported widget toolkit
-(userland/libs/ui/, one file per widget) and computing with the engine
-the kernel-space version used (userland/apps/apps/calculator/calc_engine.c).
+ONE END-TO-END PASS (docs/design/gui-unittest-design.md, stage 2). What a
+key does to a sum, the answers, the History panel, the keyboard and a press
+dragged off a button run on the HOST, in seconds
+(tools/hostchecks/uitest/calc_engine_uitest.c, calculator_app_uitest.c,
+sumlist_uitest.c). This keeps what needs the real stack: a ring-3 process,
+its frame composited onto the screen, a click from the compositor, the
+window widening for the panel, the clipboard, TWO CALCULATORS SHARING ONE
+HISTORY, and that history still there after both have closed.
 
-WHAT IT ASSERTS, AND WHY IN THIS FORM
--------------------------------------
-There is no OCR here and none is needed. Every check is a round trip:
-a state change must alter the display region's pixels, and returning to
-the same logical state must restore them EXACTLY. That proves rendering
-and arithmetic together without ever reading a digit -- and it is
-stricter than reading one, because it also catches a display that
-renders the right number in the wrong place.
-
-ONE END-TO-END PASS since stage 2 of docs/design/gui-unittest-design.md: the
-arithmetic, the keyboard, C's round trip and the press dragged off a
-button run on the HOST against Calculator's real main
-(tools/hostchecks/uitest/calculator_app_uitest.c). This keeps the
-process, the composited frame, a click through the compositor and the
-close.
-
-Geometry is DERIVED from the window's own reported content size rather
-than hardcoded, so it stays correct if the font size changes.
-
-Usage (the VM must already be up):
+Widgets are found by the names in calculator.ui (`gui widgets`), and what the
+display says is the app's own `calculator: shows` line -- which the host case
+has tied to the pixels; the pixels here are asked only whether the buttons
+are DRAWN, since a Calculator once shipped with none and every click worked.
 
     python3 tools/lib/vm.py start
-    python3 tools/tests/gui/calculator_client_test.py --shot screenshots/YYYY-MM-DD
+    python3 tools/tests/gui/calculator_client_test.py
     python3 tools/lib/vm.py stop
 """
 
-RUNNER = {"name": "calculator", "covers": "Calculator in ring 3"}
+RUNNER = {"name": "calculator", "covers": "Calculator in ring 3, its history shared and kept"}
 
 import argparse
 import os
-import tempfile
+import re
 import sys
-import time
+import tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../lib"))
 import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
 from gui_debug import DebugConsole, enter_gui          # noqa: E402
 from qmp_test import QMPSession             # noqa: E402
 import port_guard  # noqa: E402
-from harness import Results  # noqa: E402
+from harness import Results, poll  # noqa: E402
 
-DEFAULT_SOCK = ".vm.serial"
 TITLE = "Calculator"
-SPAWN_PATH = "/bin/wm/apps/calculator"   # spawned directly -- see run()
-
-SPAWN_TIMEOUT_S = 15.0
-
-# Row-major, matching the client's BUTTONS[] table.
-LABELS = ["C", "CE", "%", "/",
-          "7", "8", "9", "*",
-          "4", "5", "6", "-",
-          "1", "2", "3", "+",
-          "+/-", "0", ".", "="]
+SPAWN_PATH = "/bin/wm/apps/calculator"
+CTRL_H = "0x08"
+HISTORY = "/home/user/.local/state/calculator/history"
 
 
-class Layout:
-    """Button geometry as the CLIENT reports it, not as Python guesses.
+class Calc:
+    """The Calculator in front: its keys by name, and what it last said it shows."""
 
-    Calculator logs one `calculator: layout <what> [name] x y w h` line
-    per widget at startup (content-relative), the same grammar UI Demo
-    and Shapes use. This class just parses them.
+    def __init__(self, dbg):
+        self.dbg = dbg
+        self.text = self.sum = ""
+        self.history = -1
 
-    It used to solve the geometry from the reported content size
-    instead, inverting the app's own sizing formula -- including a
-    literal `char_h = (ch - 150) // 7`. That is the trap both other GUI
-    test tools document, and it sprang: when Calculator moved to
-    uui_layout the inversion produced a char_h of 18 against a real 17
-    and buttons 44px wide against a real 40, so every click landed
-    several pixels off centre. They still landed INSIDE the buttons, so
-    this suite stayed green while measuring something it no longer
-    understood -- which is worse than a red test, because nothing asks
-    you to look.
-    """
+    def read(self):
+        for line in self.dbg.logs("calculator: shows", clear=True):
+            m = re.search(r'shows "(.*)" sum "(.*)" history (\d+)', line)
+            if m:
+                self.text, self.sum, self.history = m.group(1), m.group(2), int(m.group(3))
+        return self.text
 
-    def __init__(self, content, lines):
-        self.ox, self.oy = content["x"], content["y"]
-        self.cw, self.chh = content["w"], content["h"]
-        self.buttons = {}   # label -> (x, y, w, h), content-relative
-        self.display = None
-        for l in lines:
-            if "calculator: layout " not in l:
-                continue
-            parts = l.split("calculator: layout ", 1)[1].split()
-            if parts[0] == "btn" and len(parts) >= 6:
-                self.buttons[parts[1]] = tuple(int(v) for v in parts[2:6])
-            elif parts[0] == "display" and len(parts) >= 5:
-                self.display = tuple(int(v) for v in parts[1:5])
+    def click(self, *names):
+        for n in names:
+            self.dbg.click(*self.dbg.widget_center(n, TITLE))
+        return self.read()
 
-    def complete(self):
-        return self.display is not None and len(self.buttons) == len(LABELS)
-
-    def button_center(self, label):
-        x, y, w, h = self.buttons[label]
-        return (self.ox + x + w // 2, self.oy + y + h // 2)
-
-    def display_box(self):
-        """Screen-coordinate box of the numeric display strip.
-
-        The display ITEM covers the expression line and the numeric
-        strip below it; the strip is the lower part. Derived from the
-        reported rect rather than from font metrics.
-        """
-        x, y, w, h = self.display
-        strip_h = h * 2 // 3
-        return (self.ox + x, self.oy + y + h - strip_h,
-                self.ox + x + w, self.oy + y + h)
+    def type(self, keys):
+        for k in keys:
+            self.dbg.send(f"gui key {k}")
+        self.dbg.settle()
+        return self.read()
 
 
-Result = Results
-
-
-def type_text(dbg, text):
-    for ch in text:
-        dbg.send(f"gui key {'0x20' if ch == ' ' else ch}")
-    dbg.settle()
-
-
-def display_pixels(qmp, tmp, name, box):
-    """The display region, once the frame has settled.
-
-    Every check here compares one capture against another, so a capture
-    taken mid-paint fails a comparison with nothing wrong with it --
-    which is what made this tool fail 4 runs in 6. The waiting lives in
-    QMPSession.stable_pixels(), because every GUI tool that compares
-    screendumps has the same exposure.
-    """
-    return qmp.stable_pixels(os.path.abspath(os.path.join(tmp, name)), box)
-
-
-def run(dbg, qmp, tmp, shot_dir, res):
-    # `gui spawn` rather than typing `run calculator` at a Terminal: the
-    # kernel-space Terminal retired in M41's stage 0, and the ring-3 one
-    # has no window yet when the injected keys would arrive.
-    # The window first, decided by the WM (`gui wait`, which also fails at
-    # once if the program dies), then the client's self-reported layout --
-    # the ELF has to load and lay itself out before either is answerable.
-    # Wait for the layout to be COMPLETE, not for the first layout line.
-    # The two are different, and the difference is a flake: the client
-    # logs one line per widget, so breaking on "a layout line arrived"
-    # can leave the rest still in flight -- and the very next check
-    # requires ALL of them. Measured at 1 run in 5 before this.
-    win = dbg.spawn(SPAWN_PATH, TITLE)
-    deadline = time.time() + SPAWN_TIMEOUT_S
-    lines, lay = [], None
-    while win and time.time() < deadline:
-        lines += dbg.logs("calculator:", clear=True)
-        lay = Layout(win["content"], lines)
-        if lay.complete():
-            break
-        time.sleep(0.3)
-    res.check("Calculator runs as a ring-3 process with its own window", win is not None,
-              f"no window titled {TITLE!r}")
-    if not win:
-        return
-
-    lay = lay or Layout(win["content"], lines)
-    res.check("Calculator reports its own layout", lay.complete(),
-              f"got {len(lay.buttons)}/{len(LABELS)} buttons, display={lay.display}")
-    if not lay.complete():
-        return
-    box = lay.display_box()
-    zero = display_pixels(qmp, tmp, "calc_zero.png", box)
-
-    if shot_dir:
-        qmp.screenshot(os.path.abspath(os.path.join(shot_dir, "ring3-calculator.png")))
-
-    # --- the buttons are actually DRAWN -------------------------------
-    #
-    # This check exists because its absence shipped a Calculator with no
-    # visible buttons at all. The layout placed them and hit-testing
-    # worked, so every existing check passed: they all assert that
-    # clicking a button CHANGES THE DISPLAY, which it did. "A click has
-    # an effect" is not "the button is visible", and nothing was
-    # checking the second.
-    #
-    # Sampled a few pixels inside a button's face, away from its centred
-    # label, plus a control point on the panel background that must NOT
-    # be button-coloured.
+def faces(dbg, qmp, tmp, res):
     from PIL import Image
     shot = os.path.abspath(os.path.join(tmp, "calc_faces.png"))
     qmp.screenshot(shot)
+    win = dbg.window(TITLE)
     with Image.open(shot) as im:
         px = im.convert("RGB")
 
-        def face(label):
-            x, y, w, h = lay.buttons[label]
-            return px.getpixel((lay.ox + x + 3, lay.oy + y + 3))
+        def near_edge(name):   # inside the face, away from its centred label
+            x, y = dbg.widget_center(name, TITLE)
+            return px.getpixel((x - 14, y - 10))
+        digit, operator, equals = (near_edge(n) for n in ("seven", "divide", "equals"))
+        page = px.getpixel((win["content"]["x"] + 3, win["content"]["y"] + win["content"]["h"] // 2))
+    res.check("the buttons are drawn, not just clickable", page not in (digit, operator, equals),
+              f"digit {digit}, operator {operator}, = {equals}, page {page}")
+    res.check("a digit, an operator and = are three different faces", len({digit, operator, equals}) == 3,
+              f"{digit}, {operator}, {equals}")
 
-        digit = face("7")          # UTHEME_BUTTON_BG
-        operator = face("/")       # the operator tint
-        # Between the display and the grid: panel background, no button.
-        dx, dy, dw, dh = lay.display
-        gap = px.getpixel((lay.ox + dx + 2, lay.oy + dy + dh + 1))
 
-    res.check("the buttons are actually drawn, not just clickable",
-              digit != gap and operator != gap,
-              f"digit face {digit}, operator face {operator}, panel {gap} "
-              "-- a button face indistinguishable from the panel means nothing painted them")
-    res.check("operator buttons are tinted differently from digits",
-              operator != digit, f"both {digit}")
+def key_size(dbg):
+    w = dbg.widgets(TITLE)["seven"]
+    return w["w"], w["h"]
 
-    # --- mouse arithmetic, through the ported widgets ------------------
-    def click(label):
-        dbg.send("gui click %d %d" % lay.button_center(label))
+
+def resizing(dbg, narrow, wide, res):
+    """By the content size, as a drag of the edge asks for it. Begins and ends
+    with the panel open at the size `wide`."""
+    chrome_w, chrome_h = narrow["w"] - narrow["content"]["w"], narrow["h"] - narrow["content"]["h"]
+
+    def ask(w, h):
+        dbg.send(f"gui resize {w} {h}")
+        dbg.window_settled(TITLE)
         dbg.settle()
-        time.sleep(0.25)
+        win = dbg.window(TITLE)
+        return win["w"] - chrome_w, win["h"] - chrome_h
+    small = key_size(dbg)
+    got = ask(800, 520)
+    big = key_size(dbg)
+    res.check("a larger window is larger keys", got == (800, 520) and big[0] > small[0] and big[1] > small[1],
+              f"{got}, keys {small} -> {big}")
+    dbg.key(CTRL_H, mods="ctrl")
+    shut, still = dbg.window(TITLE)["w"] - chrome_w, key_size(dbg)
+    dbg.key(CTRL_H, mods="ctrl")
+    res.check("the panel shut gives back what it took, and takes it again",
+              (shut, dbg.window(TITLE)["w"] - chrome_w) == (800 - (wide["w"] - narrow["w"]), 800), f"{shut}")
+    res.check("...the keys the same size without it", still == big, f"{big} -> {still}")
+    least = ask(50, 50)
+    res.check("it goes no smaller than its keys, display and open panel",
+              least == (wide["w"] - chrome_w, wide["h"] - chrome_h), f"{least}")
 
-    click("7")
-    seven = display_pixels(qmp, tmp, "calc_7.png", box)
-    res.check("a mouse click on a button reaches the client and repaints",
-              seven != zero)
 
-    # The arithmetic, C's exact round trip, the keyboard and the press
-    # dragged off a button are Calculator's OWN logic, and run on the host
-    # against its real main (tools/hostchecks/uitest/calculator_app_uitest.c);
-    # this tool keeps what needs the real stack: a ring-3 process, its frame
-    # composited onto the screen, a click from the compositor, the close.
-
-    if shot_dir:
-        qmp.screenshot(os.path.abspath(os.path.join(shot_dir, "ring3-calculator-result.png")))
-
-    # Close politely, same handshake as every other client.
-    dbg.send(f"gui click {win['x'] + win['w'] - 14} {win['y'] + 14}")
+def run(dbg, qmp, tmp, res):
+    dbg.tsh(f"rm -f {HISTORY}")
+    win = dbg.spawn(SPAWN_PATH, TITLE)
+    res.check("Calculator runs as a ring-3 process with its own window", win is not None)
+    if not win:
+        return
     dbg.settle()
-    res.check("it closes on request", dbg.wait_gone(TITLE, SPAWN_TIMEOUT_S))
+    calc = Calc(dbg)
+    calc.read()
+    faces(dbg, qmp, tmp, res)
+
+    calc.click("seven", "plus", "three", "equals")
+    res.check("7 + 3 = by mouse is 10, its sum above it", (calc.text, calc.sum) == ("10", "7 + 3 ="),
+              f"{calc.text!r} under {calc.sum!r}")
+
+    dbg.key(CTRL_H, mods="ctrl")
+    wide = dbg.window(TITLE)
+    res.check("Ctrl+H widens the window for the History panel", wide["w"] > win["w"] and wide["h"] == win["h"],
+              f"{win['w']}x{win['h']} -> {wide['w']}x{wide['h']}")
+
+    resizing(dbg, win, wide, res)
+
+    # The clipboard, through clipboardd: Copy takes the answer, Paste types it.
+    calc.type("6*7=")
+    dbg.key("0x03", mods="ctrl")
+    calc.type("c")
+    dbg.key("0x16", mods="ctrl")
+    calc.read()
+    res.check("an answer copied is an answer pasted", calc.text == "42", repr(calc.text))
+    dbg.close_window(TITLE)
+    res.check("it closes on request", dbg.wait_gone(TITLE))
+
+    # A SECOND CALCULATOR: the first's sums, and the panel as it was left.
+    # Then a third beside it, whose sum the second has when it comes forward.
+    second = dbg.spawn(SPAWN_PATH, TITLE)
+    dbg.settle()
+    calc.read()
+    res.check("the next Calculator has the sums and the open panel",
+              calc.history == 2 and second["w"] == wide["w"], f"{calc.history} sums, {second['w']} wide")
+    dbg.spawn(SPAWN_PATH, TITLE)   # answered by the first: the title is the same
+    poll(lambda: sum(w["title"] == TITLE and w["first_frame"]["w"] > 0 for w in dbg.windows()) == 2, 15)
+    dbg.settle()
+    calc.type("8*8=")
+    res.check("a second one beside it adds to the same list", calc.history == 3, f"{calc.history} sums")
+    dbg.close_window(TITLE)
+    dbg.settle()
+    calc.read()
+    calc.type("9-1=")
+    res.check("the first adds after it, losing neither", calc.history == 4, f"{calc.history} sums")
+    mode = dbg.tsh(f"ls -l {HISTORY}")
+    res.check("the file is its owner's alone", "-rw-------" in mode, mode.strip()[:120])
+    calc.click("clear_history")
+    res.check("the bin empties it", calc.history == 0, f"{calc.history} sums")
+    dbg.key(CTRL_H, mods="ctrl")   # the panel shut again, for whatever runs next
+    # MAXIMIZED IS KEPT, though the app says its least size as it opens, which
+    # is a second set of hints before the first frame.
+    def maximize():
+        w = dbg.window(TITLE)
+        dbg.click(w["x"] + w["w"] - 40, w["y"] + 13)
+        return dbg.window_settled(TITLE)
+    big = maximize()
+    dbg.close_window(TITLE)
+    dbg.wait_gone(TITLE)
+    dbg.spawn(SPAWN_PATH, TITLE)
+    again = dbg.window_settled(TITLE)
+    res.check("a maximized one opens maximized", big["w"] > 1000 and (again["w"], again["h"]) == (big["w"], big["h"]),
+              f"{big['w']}x{big['h']}, then {again['w']}x{again['h']}")
+    maximize()
+    res.check("...and restores to its narrow size", dbg.window(TITLE)["w"] == win["w"], f"{dbg.window(TITLE)['w']}")
+    dbg.close_window(TITLE)
+    res.check("and it closes", dbg.wait_gone(TITLE))
 
 
 def main():
@@ -238,7 +197,6 @@ def main():
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     port_guard.add_instance_args(ap)   # --instance N, or the legacy --sock/--qmp-port
     ap.add_argument("--in-gui", action="store_true")
-    ap.add_argument("--shot", metavar="DIR")
     ap.add_argument("--tmp", default=tempfile.gettempdir())
     args = ap.parse_args()
     port_guard.resolve_instance(args, "calculator_client_test")
@@ -246,13 +204,10 @@ def main():
     qmp = QMPSession(port=args.qmp_port)
     if not args.in_gui:
         enter_gui(qmp, args.sock)
-    if args.shot:
-        os.makedirs(args.shot, exist_ok=True)
-
     dbg = DebugConsole(args.sock)
-    res = Result()
+    res = Results()
     try:
-        run(dbg, qmp, args.tmp, args.shot, res)
+        run(dbg, qmp, args.tmp, res)
     finally:
         dbg.close()
 

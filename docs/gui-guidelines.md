@@ -1256,11 +1256,11 @@ Every app built to be tested against reports its own geometry -- one
 `<app>: layout <what> x y w h` line per widget, content-relative, on
 stderr (which reaches `dmesg`; a client's stdout goes to its owning
 Terminal's scrollback, where no test can read it). UI Demo, Shapes,
-Calculator, Terminal and Notepad all do it, and their tools parse those
+Terminal and Notepad all do it, and their tools parse those
 lines.
 
 **Do not re-derive geometry in Python.** Four tools have now learned
-this the same way. `calculator_client_test.py` inverted the app's sizing
+this the same way. `calculator_client_test.py` once inverted the app's sizing
 formula, including a literal `char_h = (ch - 150) // 7`, and when the
 app moved to `uui_layout` it computed 18 against a real 17 and clicked
 several pixels off centre -- inside the buttons, so the suite stayed

@@ -1185,6 +1185,11 @@ int uapp_request_close_pid(struct uapp *a, int pid);
 // which case nothing changed. Called for you when TWS proposes one;
 // public because an app may also want to resize itself.
 int uapp_resize(struct uapp *a, int w, int h);
+// The smallest content size a person may drag this window to, in place of
+// desc.min_w/min_h, for one whose content changes what it needs -- a side
+// panel shown and hidden (xdg_toplevel.set_min_size). From on_open on. It
+// moves nothing by itself: a window now too small is uapp_resize()'s.
+void uapp_set_min_size(struct uapp *a, int w, int h);
 void *uapp_state(struct uapp *a);
 
 // Does this window have keyboard focus? An app drawing a caret should
