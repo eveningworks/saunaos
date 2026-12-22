@@ -338,6 +338,11 @@ void uitest_app_type(const char *text) {
     for (const char *p = text; *p; p++) uitest_app_key((unsigned char)*p, 0);
 }
 
+void uitest_app_resize(int w, int h) {
+    send_event(WIN_EV_RESIZE, w, h, 0);
+    uitest_app_settle();
+}
+
 void uitest_app_tick(int n) {
     for (int i = 0; i < n; i++) {
         send_event(WIN_EV_TIMER, 0, 0, 0);

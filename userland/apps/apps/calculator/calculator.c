@@ -52,6 +52,7 @@ static const struct uui_builder_name NAMES[] = {
 #define KEYS 40
 #define KEY_SECOND 20
 #define KEY_ANGLE  21
+#define KEY_ANSWER 39
     { "mode", ID_MODE },
     { "basic", CMD_BASIC }, { "scientific", CMD_SCIENTIFIC }, { "degrees", CMD_DEGREES }, { "radians", CMD_RADIANS },
     { "history", CMD_HISTORY }, { "clear_history", CMD_CLEAR_HISTORY }, { "copy", CMD_COPY },
@@ -124,8 +125,16 @@ static void say_unsaved(int rc) {
     if (rc < 0) ulogf("calculator: the history is not saved: %s\n", strerror(-rc));
 }
 
-static void changed(struct uapp *a) {
+// The display and the Ans key. The angle's unit is named in Basic too, once
+// the sum has one: a pasted or remembered sine can.
+static void show_sum(void) {
     calc_display_update(&g_calc);
+    calc_display_note(!g_prefs.scientific && !calc_uses_angle(g_calc.expr) ? NULL : g_prefs.radians ? "Radians" : "Degrees");
+    g_key[KEY_ANSWER]->disabled = !g_calc.have_last;
+}
+
+static void changed(struct uapp *a) {
+    show_sum();
     uapp_redraw(a);
 }
 
@@ -175,13 +184,29 @@ static void measure_least(struct uapp *a) {
 // away, so the keys beside it stay as they are. A part that `grows` shares a
 // larger window's extra room with the pad, so it brings as much again.
 static void show_part(struct uapp *a, struct uui_item *part, int shown, int grows) {
-    int was_w, was_h;
+    // Per part, the widths either side of showing it: the wider one may be
+    // the screen's, and then says nothing about the room there was.
+    static struct { int before, after; } width[2];
+    int was_w, was_h, from = uapp_width(a);
     natural_size(&was_w, &was_h);
     int spare = uapp_width(a) - was_w;
     if (grows && spare > 0) spare = shown ? spare * 2 : spare / 2;
     part->hidden = !shown;
     measure_least(a);
-    resize_to(a, g_min_w + spare, uapp_height(a));
+    int to = g_min_w + spare;
+    if (!shown && from == width[grows].after) to = width[grows].before;
+    resize_to(a, to, uapp_height(a));
+    if (shown) {
+        width[grows].before = from;
+        width[grows].after = uapp_width(a);
+    }
+}
+
+// Kept once the window shows what changed: saving waits for the disk.
+static void save_prefs(struct uapp *a, const struct calc_prefs *was) {
+    uapp_redraw(a);
+    uapp_flush(a);
+    uprefs_save(&PREFS, &g_prefs, was);
 }
 
 static void toggle_history(struct uapp *a) {
@@ -189,16 +214,15 @@ static void toggle_history(struct uapp *a) {
     g_prefs.history = !g_prefs.history;
     if (!g_prefs.history) uui_focus_set(&g_focus, -1);
     show_part(a, g_panel_item, g_prefs.history, 0);
-    uprefs_save(&PREFS, &g_prefs, &was);
+    save_prefs(a, &was);
 }
 
 // The keys' names, the display's note and the sum's angles, from the prefs and 2nd.
 static void show_mode(void) {
     g_mode->selected = g_prefs.scientific;
     calc_set_angle(&g_calc, g_prefs.radians ? UEXPR_RADIANS : UEXPR_DEGREES);
-    calc_display_update(&g_calc);
+    show_sum();
     g_key[KEY_ANGLE]->label = g_prefs.radians ? "Rad" : "Deg";
-    calc_display_note(!g_prefs.scientific ? NULL : g_prefs.radians ? "Radians" : "Degrees");
     g_key[KEY_SECOND]->bg = g_second ? UUI_ROLE(accent) : UUI_COLOR_UNSET;
     g_key[KEY_SECOND]->fg = g_second ? UUI_ROLE(accent_text) : UUI_COLOR_UNSET;
     for (int i = 0; i < KEYS; i++)
@@ -207,21 +231,20 @@ static void show_mode(void) {
 }
 
 static void set_scientific(struct uapp *a, int on) {
-    if (on != g_prefs.scientific) {
-        struct calc_prefs was = g_prefs;
-        g_prefs.scientific = on;
-        g_second = 0;   // it would be lit out of sight
-        show_part(a, g_functions, on, 1);
-        uprefs_save(&PREFS, &g_prefs, &was);
-    }
+    if (on == g_prefs.scientific) { show_mode(); return; }
+    struct calc_prefs was = g_prefs;
+    g_prefs.scientific = on;
+    g_second = 0;   // it would be lit out of sight
+    show_part(a, g_functions, on, 1);
     show_mode();
+    save_prefs(a, &was);
 }
 
-static void set_radians(int on) {
+static void set_radians(struct uapp *a, int on) {
     struct calc_prefs was = g_prefs;
     g_prefs.radians = on;
-    uprefs_save(&PREFS, &g_prefs, &was);
     show_mode();
+    save_prefs(a, &was);
 }
 
 static int second_of(int key) {
@@ -298,9 +321,13 @@ static void on_command(struct uapp *a, int code) {
     case CMD_BASIC:
     case CMD_SCIENTIFIC: set_scientific(a, code == CMD_SCIENTIFIC); break;
     case CMD_DEGREES:
-    case CMD_RADIANS: set_radians(code == CMD_RADIANS); break;
-    case CMD_ANGLE: set_radians(!g_prefs.radians); break;
+    case CMD_RADIANS: set_radians(a, code == CMD_RADIANS); break;
+    case CMD_ANGLE:
+        uui_focus_set(&g_focus, -1);
+        set_radians(a, !g_prefs.radians);
+        break;
     case CMD_SECOND:
+        uui_focus_set(&g_focus, -1);
         g_second = !g_second;
         show_mode();
         break;
@@ -339,14 +366,18 @@ static void on_widget(struct uapp *a, int id, int reason) {
     int row = id == ID_HISTORY ? uui_sumlist_take(&g_list) : -1;
     if (row < 0 || row >= g_hist.count) return;
     // In the unit it was worked out in, which is then the window's.
-    if (calc_uses_angle(g_hist.item[row].expr) && g_hist.item[row].radians != g_prefs.radians)
-        set_radians(g_hist.item[row].radians);
+    struct calc_prefs was = g_prefs;
+    if (calc_uses_angle(g_hist.item[row].expr)) g_prefs.radians = g_hist.item[row].radians;
+    show_mode();
     calc_recall(&g_calc, g_hist.item[row].expr, g_hist.item[row].value);
     changed(a);
+    if (was.radians != g_prefs.radians) save_prefs(a, &was);
 }
 
-// The letters are Windows' Calculator's where it has one.
+// The letters are Windows' Calculator's where it has one. Caps Lock is not
+// a key of its own, but for e and E, which are two.
 static int letter_of(int key) {
+    if (key >= 'A' && key <= 'Z' && key != 'E') key += 'a' - 'A';
     static const struct { char letter; int key; } LETTERS[] = {
         { 's', CALC_SIN }, { 'o', CALC_COS }, { 't', CALC_TAN }, { 'n', CALC_LN }, { 'l', CALC_LOG },
         { 'p', CALC_PI }, { 'e', CALC_E }, { 'E', 'E' }, { 'q', CALC_SQUARE }, { '@', CALC_SQRT },
@@ -452,7 +483,7 @@ static void on_draw(struct uapp *a, struct uapp_draw *d) {
 static void on_open(struct uapp *a) {
     read_locale();   // uapp_open() has read the person's formats by now
     show_history();
-    calc_display_update(&g_calc);
+    show_sum();
     measure_least(a);
     ulog("calculator: ready\n");
 }

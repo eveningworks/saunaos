@@ -4555,16 +4555,21 @@ the display as Windows' does: the sum above the answer then reads as it was
 typed. The launcher's question knows none of the names:
 its text is words first, and it has nowhere to show the angle unit.
 
-**x² types `^(2)`, bracket and all**, because the digit after a bare `^2`
+**x² types `^(+2)`, bracket and all**, because the digit after a bare `^2`
 would make it `^24`. A power raised again gets a bracket round it, as `^`
-groups to the right.
+groups to the right. **The plus says a key typed it** -- no key can type one
+there, and it is not shown -- so 2^(3)^2 typed by hand is still 2⁹. ʸ√x's
+`^(+1/` is marked the same way, and an operator after its degree closes it:
+27 ʸ√x 3 + 1 is 4, as on Windows.
 
 **What cancels to a double's last bits is 0.** With small answers shown as
 × 10⁻¹⁷ instead of rounding to 0, 0.1 + 0.2 − 0.3 would show 5.6 × 10⁻¹⁷.
 Excel snaps the same way; GNOME and Windows avoid the question with
 arbitrary precision, which is a library's worth of code for it. The limit is
-taken from the largest number in the running sum, so 10¹⁵ + 1 − 10¹⁵ is
-still 1. sin and cos in degrees are reduced to a quarter turn first, so
+taken from the largest number in the running sum, and whole numbers a double
+holds exactly have none, so 3 × 10¹⁵ + 1 − 3 × 10¹⁵ is still 1. A value a
+last bit off a whole number counts as it where only one will do: `n!`, a
+negative number's power, sin⁻¹ of 1. sin and cos in degrees are reduced to a quarter turn first, so
 sin 180° is 0 and tan 90° has no answer.
 
 **An angle's unit belongs to the sum.** Deg/Rad works the sum on show out

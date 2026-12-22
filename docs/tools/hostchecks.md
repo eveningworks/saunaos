@@ -95,7 +95,7 @@ the rest in the sweep. Each stays a standalone script with its own
   drives its REAL main through `tools/lib/uitest/uitest_app.h` --
   `uitest_app_start`, `_click(name)` from the window's widget map
   (`_has_widget(name)` asks without failing, for a hidden page),
-  `_rclick_at`, `_double_click_at`, `_key`, `_type`, `_tick`, `_settle`, `_pixel` of the
+  `_rclick_at`, `_double_click_at`, `_key`, `_type`, `_resize`, `_tick`, `_settle`, `_pixel` of the
   presented frame, `_close`. `uitest_app.c` is a stand-in compositor
   serving the app's real `base/uchan.h` channel over the stubs' shared
   memory; the app runs on its own stack and the test runs only while it

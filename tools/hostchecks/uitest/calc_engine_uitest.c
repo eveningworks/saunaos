@@ -116,26 +116,31 @@ int main(void) {
     sum("S30", "sin(30");  sum("2S30", "2*sin(30"); sum("S30)4", "sin(30)*4");
     sum("2p", "2*pi");     sum("p2", "pi*2");       sum("pe", "pi*e");       sum("5!3", "5!*3");
     sum("!", "");          sum("5+!", "5+");        sum("X2", "e^(2");       sum("3D2", "3*10^(2");
-    sum("27R3", "27^(1/3"); sum("R", "0^(1/");
+    sum("27R3", "27^(+1/3"); sum("R", "0^(+1/");   sum("27R+", "27^(+1/");
+    // An operator closes a root on its degree; brackets make a longer one.
+    sum("27R3+1", "27^(+1/3)+1"); sum("27R3^2", "(27^(+1/3))^2"); sum("4R-2*3", "4^(+1/-2)*3"); sum("9R(1+1", "9^(+1/(1+1");
     // A power key raises what was last typed, whole.
-    sum("5+3" SQ, "5+3^(2)"); sum("3" SQ "4", "3^(2)*4"); sum("3##", "(3^(3))^(3)");
-    sum("2^3" SQ, "(2^3)^(2)"); sum("5*2^-3" SQ, "5*(2^-3)^(2)"); sum("5*Q9)" SQ, "5*sqrt(9)^(2)");
-    sum("8~", "8^(-1)");   sum("+" SQ, "0+");       sum("3" SQ "s", "-3^(2)"); sum("3" SQ "ss", "3^(2)");
+    sum("5+3" SQ, "5+3^(+2)"); sum("3" SQ "4", "3^(+2)*4"); sum("3##", "(3^(+3))^(+3)");
+    sum("2^3" SQ, "(2^3)^(+2)"); sum("5*2^-3" SQ, "5*(2^-3)^(+2)"); sum("5*Q9)" SQ, "5*sqrt(9)^(+2)");
+    sum("8~", "8^(+-1)");   sum("+" SQ, "0+");       sum("3" SQ "s", "-3^(+2)"); sum("3" SQ "ss", "3^(+2)");
     sum("5*S30)s", "5*-sin(30)"); sum("2^3s", "2^-3");
     // What binds tighter than a power, or as tight, takes the whole of it.
     answer("3r!=", "362880");      answer("5r%=", "0.25");      answer("5~%=", "0.002");
     answer("3#^3=", "19683");      answer("3#R3=", "3");        sum("2^3!", "2^3!");
+    // ...but typed brackets are what they say: 2^(3)^2 is 2^9.
+    answer("2^(3)^2=", "512");     answer("2^(4)^2=", "65536");   answer("2^(3)!=", "64");
     // An exponent, and one nobody finished.
     sum("1.5E-3", "1.5E-3"); sum("1.5E3s", "1.5E-3"); sum("1.5E3ss", "1.5E3"); sum("E5", "1E5");
     sum("5E+3", "5+3");    sum("5E-+3", "5+3");     sum("5E.3", "5E3");      sum("5E1234", "5E123");
     sum("5ES", "5*sin(");  sum("5E=", "5");         sum("(5E-)", "(5)");     sum("5E3E", "5E3");
     // Backspace takes back what one key typed.
     sum("2*S30BBB", "2*"); sum("2pB", "2*");        sum("3" SQ "B", "3");    sum("8~B", "8");
+    sum("8^(2)B", "8^(2");  sum("27R3BB", "27^(+1"); sum("27R3BBB", "27^(");
     sum("5!B", "5");       sum("XB", "e^");         sum("5E-B", "5E");
     // = closes and trims.
-    sum("5*S=", "5");      sum("X=", "e");          sum("27R=", "27^(1)");   sum("S30=", "sin(30)");
+    sum("5*S=", "5");      sum("X=", "e");          sum("27R=", "27^(+1)");   sum("S30=", "sin(30)");
 
-    answer("Q3" SQ "+4" SQ ")*S30=", "2.5"); answer("27R3=", "3");  answer("8/2~=", "16");
+    answer("Q3" SQ "+4" SQ ")*S30=", "2.5"); answer("27R3=", "3");  answer("27R3+1=", "4");  answer("64R3=!=", "24");  answer("8/2~=", "16");
     answer("5!=", "120");          answer("3##=", "19683");     answer("Q1s=", "Not defined");
     answer("20!=", "2.4329020082E18"); answer("1/D11=", "1E-11"); answer("171!=", "Too large to show");
     answer("I0.5=", "30");         answer("X1)=", "2.7182818285"); answer("1.5E3s=", "0.0015");
@@ -146,10 +151,15 @@ int main(void) {
                  c.value);
     answer("Sp=", "0");            answer("J0=", "1.5707963268");
     calc_set_angle(&c, UEXPR_DEGREES);
+    // Its text has the answer in it rounded: 7*Ans was worked out from the whole of it.
+    calc_recall(&c, "sin(142857142857143)", 0.25);
+    calc_set_angle(&c, UEXPR_DEGREES);
+    utest_checkf(c.value == 0.25, "a remembered sum keeps its answer while the unit stays (%f)", c.value);
     // The Ans key: the newest answer, wherever the sum is.
     answer("7+3=2*@=", "20");      answer("7+3=@+1=", "11");    answer("1/3=3*@=", "1");
-    sum("7+3=S@", "sin(10");       sum("2-5=@" SQ, "(-3)^(2)");  sum("2-5=@!", "(-3)!");
-    sum("7+3=s+@", "-10+10");      sum("7+3=s+@+@", "-10+10+10");
+    sum("7+3=S@", "sin(10");       sum("2-5=@" SQ, "(-3)^(+2)");  sum("2-5=@!", "(-3)!");
+    sum("7+3=s+@", "(-10)+10");    sum("7+3=s+@+@", "(-10)+10+10");
+    answer("1/3=s+@=", "0");       answer("1/3=s*2+@+@=", "0");  sum("2-5=s+@", "3+(-3)");     answer("0-1/3=s+@=", "0");
     type("5");
     calc_number(&c, 0.25);
     calc_input(&c, '+');
@@ -173,6 +183,7 @@ int main(void) {
     shows("3.", 1, "3.");
     shows("sqrt(3^(2)+4^(2))*sin(30)", 0, "\xE2\x88\x9A(3\xC2\xB2 + 4\xC2\xB2) \xC3\x97 sin(30)");
     shows("asin(1)-pi*8^(-1)", 0, "sin\xE2\x81\xBB\xC2\xB9(1) \xE2\x88\x92 \xCF\x80 \xC3\x97 8\xE2\x81\xBB\xC2\xB9");
+    shows("27^(+1/3)+3^(+2)", 0, "27^(1 \xC3\xB7 3) + 3\xC2\xB2");
     shows("3^(2)^4", 0, "3^(2)^4");       // not 3²^4, which would read as (3²)^4
     shows("1234.5E-3", 1, "1234.5E\xE2\x88\x92" "3");
     char v[CALC_SHOW_MAX];
@@ -188,9 +199,11 @@ int main(void) {
     pastes("", "5*-3", "5*-3");
     pastes("", ".5+1", "0.5+1");
     // Everything calc_show() writes comes back, and an exponent as others write it.
-    pastes("", "\xE2\x88\x9A(3\xC2\xB2 + 4\xC2\xB2) \xC3\x97 sin(30)", "sqrt(3^(2)+4^(2))*sin(30)");
-    pastes("", "sin\xE2\x81\xBB\xC2\xB9(1) \xE2\x88\x92 \xCF\x80 \xC3\x97 8\xE2\x81\xBB\xC2\xB9", "asin(1)-pi*8^(-1)");
-    pastes("2*", "1.5 \xC3\x97 10\xE2\x81\xBB\xC2\xB9\xC2\xB9", "2*1.5*10^(-11)");
+    pastes("", "\xE2\x88\x9A(3\xC2\xB2 + 4\xC2\xB2) \xC3\x97 sin(30)", "sqrt(3^(+2)+4^(+2))*sin(30)");
+    pastes("", "sin\xE2\x81\xBB\xC2\xB9(1) \xE2\x88\x92 \xCF\x80 \xC3\x97 8\xE2\x81\xBB\xC2\xB9", "asin(1)-pi*8^(+-1)");
+    pastes("2*", "1.5 \xC3\x97 10\xE2\x81\xBB\xC2\xB9\xC2\xB9", "2*1.5*10^(+-11)");
+    pastes("", "2^(3)^2", "2^(3)^2");   pastes("", "2^3\xC2\xB2", "2^3^(+2)"); pastes("", "8^(1/3+1)", "8^(1/3+1)");
+    pastes("4", "1/0 abc", NULL);       pastes("4", "1/0", "41/0");
     pastes("", "1.5e-11", "1.5E-11");    pastes("", "6.02E+23", "6.02E23");  pastes("", "2*e", "2*e");
     pastes("", "atan(1)", "atan(1)");    pastes("", "5!", "5!");
     pastes("9", "sin", NULL);            pastes("9", "2pi", NULL);           pastes("9", "sing(3)", NULL);

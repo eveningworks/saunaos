@@ -36,6 +36,15 @@ static uint32_t *strip(void) {
     return px;
 }
 
+// The display's left half over the strip: where the unit is named.
+static size_t note_size(void) { return (size_t)(dw / 2) * (size_t)(dh / 3) * sizeof(uint32_t); }
+static uint32_t *note(void) {
+    uint32_t *px = malloc(note_size());
+    for (int y = 0; px && y < dh / 3; y++)
+        for (int x = 0; x < dw / 2; x++) px[y * (dw / 2) + x] = uitest_app_pixel(dx + x, dy + y);
+    return px;
+}
+
 static int same(const uint32_t *a, const uint32_t *b) {
     return a && b && !memcmp(a, b, (size_t)dw * (size_t)(dh * 2 / 3) * sizeof *a);
 }
@@ -234,6 +243,46 @@ static void scientific_part(void) {
     shows("sin after Basic and back", "0", "sin(0) =");
     uitest_app_click_at(mx + mw / 4, my + mh / 2);
     utest_check(uitest_app_w() == narrow, "...and one on Basic shuts them");
+
+    // A window so wide that Scientific's share of it is past the largest there is.
+    int wide = 3000;
+    uitest_app_resize(wide, high);
+    uitest_app_key('2', KEY_MOD_CTRL);
+    int most = uitest_app_w();
+    uitest_app_key('1', KEY_MOD_CTRL);
+    utest_checkf(most > wide && most < 2 * wide && uitest_app_w() == wide,
+                 "a wide window is as wide again after Scientific (%d, %d, %d)", wide, most, uitest_app_w());
+    // ...but one the person sized in between keeps its own share.
+    uitest_app_key('2', KEY_MOD_CTRL);
+    uitest_app_resize(most - 400, high);
+    uitest_app_key('1', KEY_MOD_CTRL);
+    utest_checkf(uitest_app_w() < wide && uitest_app_w() > narrow, "...and one made smaller meanwhile is not (%d)", uitest_app_w());
+    uitest_app_resize(narrow, high);
+
+    // Caps Lock on: S is still the sine. Clicking Deg takes the focus off
+    // the History, so the Enter after it is the sum's.
+    uitest_app_key('2', KEY_MOD_CTRL);
+    uitest_app_type("cS30\n");
+    shows("the letter S", "0.5", "sin(30) =");
+    uitest_app_key(8, KEY_MOD_CTRL);
+    click_row(0);
+    uitest_app_type("+1");
+    click_row(0);
+    uitest_app_click("angle");
+    uitest_app_type("\n");
+    shows("Rad after a click in the History, then Enter", "\xE2\x88\x92" "0.9880316241", "sin(30) =");
+    // Basic names the unit of a sum that has one.
+    uitest_app_key(8, KEY_MOD_CTRL);
+    uitest_app_key('1', KEY_MOD_CTRL);
+    uint32_t *sine = note();
+    uitest_app_type("c");
+    uint32_t *none = note();
+    utest_check(sine && none && memcmp(sine, none, note_size()), "Basic says Radians over a sine worked out in them");
+    free(sine);
+    free(none);
+    uitest_app_key('2', KEY_MOD_CTRL);
+    uitest_app_click("angle");
+    uitest_app_key('1', KEY_MOD_CTRL);
 }
 
 int main(void) {

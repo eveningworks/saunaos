@@ -13,9 +13,12 @@
 // THE PREVIOUS ANSWER IN A SUM IS UEXPR_ANS, not its digits: 1/3, then ×3,
 // is 1. calc_show() writes the digits.
 //
-// A SQUARE IS "^(2)", with its bracket, so the digit after it starts a new
+// A SQUARE IS "^(+2)", with its bracket, so the digit after it starts a new
 // number instead of making it ^24; calc_show() writes such a power small and
-// high, and Backspace takes it back whole, as it does "sin(".
+// high, and Backspace takes it back whole, as it does "sin(". THE PLUS SAYS A
+// KEY TYPED IT, for no key can put one there: x² then ^ is (x²)^, where a
+// typed 2^(3)^2 is uexpr's 2^9. A root's "^(+1/" is the same: an operator
+// after its degree closes it.
 #include "base/uexpr.h"
 
 // The keys that are not a character of their own.
@@ -24,7 +27,7 @@ enum calc_key {
     CALC_SIN, CALC_COS, CALC_TAN, CALC_ASIN, CALC_ACOS, CALC_ATAN,
     CALC_PI, CALC_E,
     CALC_SQUARE, CALC_CUBE, CALC_INVERSE,        // of what was last typed
-    CALC_EXP, CALC_TEN, CALC_ROOT,               // e^( 10^( and ^(1/
+    CALC_EXP, CALC_TEN, CALC_ROOT,               // e^( 10^( and ^(+1/
 };
 
 struct calc {

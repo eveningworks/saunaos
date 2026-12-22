@@ -63,6 +63,7 @@ static double number(struct parse *p) {
     // In one operation while 10^k is exact, so 1.5E-3 is 0.0015 to the bit.
     int k = neg ? -e : e;
     for (double t = scale; t > 1; t /= 10) k--;
+    if (mant == 0) return 0;   // 10^999 is infinite, and 0 of it no number
     if (k >= 0) return fin(p, mant * pow(10, k));
     return k >= -300 ? mant / pow(10, -k) : mant / 1e300 / pow(10, -k - 300);
 }
@@ -91,6 +92,13 @@ static double trig(struct parse *p, char f, double x) {
     return c == 0 ? fail(p, UEXPR_DOMAIN) : s / c;
 }
 
+// The whole number x is a last bit or two from, else x: the cube root of 64
+// comes out a bit under 4, and shows as 4.
+static double near_whole(double x) {
+    double n = round(x);
+    return fabs(x - n) <= fabs(x) * 0x1p-50 ? n : x;
+}
+
 static double call(struct parse *p, const char *f, double x) {
     double turn = p->angle == UEXPR_DEGREES ? 180 / M_PI : 1;
     if (!strcmp(f, "abs")) return fabs(x);
@@ -100,6 +108,7 @@ static double call(struct parse *p, const char *f, double x) {
     if (!strcmp(f, "ln")) return x <= 0 ? fail(p, UEXPR_DOMAIN) : log(x);
     if (!strcmp(f, "log")) return x <= 0 ? fail(p, UEXPR_DOMAIN) : log10(x);
     if (f[0] == 'a') {
+        x = fabs(x) > 1 ? near_whole(x) : x;
         if (fabs(x) > 1) return fail(p, UEXPR_DOMAIN);
         return (f[1] == 's' ? asin(x) : acos(x)) * turn;
     }
@@ -125,6 +134,7 @@ static double name(struct parse *p) {
 }
 
 static double factorial(struct parse *p, double n) {
+    n = near_whole(n);
     if (n < 0 || n != floor(n)) return fail(p, UEXPR_DOMAIN);
     if (n > 170) return fail(p, UEXPR_RANGE);
     double r = 1;
@@ -177,6 +187,7 @@ static double power(struct parse *p) {
     p->pct = 0;
     if (p->bad) return 0;
     if (b == 0 && e < 0) return fail(p, UEXPR_DIVZERO);
+    if (b < 0) e = near_whole(e);
     // By squaring where that is exact longest; the range FIRST, as casting a
     // double past int64_t's is undefined.
     if (e >= -1024 && e <= 1024 && e == (double)(int64_t)e) {
@@ -221,9 +232,13 @@ static double term(struct parse *p) {
     return v;
 }
 
+// Added up with nothing lost: whole, and small enough for a double to hold.
+static int exact(double x) { return fabs(x) <= 0x1p53 && x == floor(x); }
+
 static double expr(struct parse *p) {
     double v = term(p);
     double peak = fabs(v);   // the largest so far: its last bits are the sum's noise
+    int whole = exact(v);    // ...and there is none while every term is exact
     for (;;) {
         skip_ws(p);
         if (p->bad || (*p->s != '+' && *p->s != '-')) return v;
@@ -234,9 +249,13 @@ static double expr(struct parse *p) {
         p->pct = 0;
         v = fin(p, minus ? v - r : v + r);
         peak = fmax(peak, fmax(fabs(r), fabs(v)));
+        whole = whole && exact(r) && exact(v);
         // This very step has to have cancelled: 10^15-999999999999999-0.7 is 0.3.
-        if (fabs(v) < peak * 0x1p-51 && fabs(v) < fabs(r) * 0x1p-40) v = 0;
-        if (v == 0) peak = 0;   // nothing left for the next term to be noise beside
+        if (!whole && fabs(v) < peak * 0x1p-51 && fabs(v) < fabs(r) * 0x1p-40) v = 0;
+        if (v == 0) {   // nothing left for the next term to be noise beside
+            peak = 0;
+            whole = 1;
+        }
     }
 }
 

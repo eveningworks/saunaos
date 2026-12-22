@@ -165,7 +165,17 @@ static void exponent(struct calc *c) {
     put(c, 'E');
 }
 
+#define ROOT "^(+1/"   // what ʸ√x types
+
+static int ends_with(const struct calc *c, const char *s) {
+    int n = (int)strlen(s);
+    return c->len > n && !strcmp(c->expr + c->len - n, s);
+}
+
 static void close_power(struct calc *c);
+static int close_root(struct calc *c);
+static int power_start(const struct calc *c);
+static void bracket(struct calc *c, int at);
 
 static void op(struct calc *c, char o) {
     if (!carry_on(c)) return;
@@ -176,12 +186,15 @@ static void op(struct calc *c, char o) {
         return;
     }
     if (o == '-' && is_sign(c->expr, c->len - 1)) return;   // one is enough
+    if (ends_with(c, ROOT)) return;   // no degree yet
     int n = c->len;
     while (n > 0 && is_op(c->expr[n - 1])) n--;
     if (n > 0 && c->expr[n - 1] == '(') return;   // nothing in the bracket yet to join
     cut(c, n);
     if (!n) put(c, '0');
-    if (o == '^') close_power(c);
+    int root = close_root(c);
+    if (o == '^' && root) bracket(c, power_start(c));
+    else if (o == '^') close_power(c);
     put(c, o);
 }
 
@@ -248,14 +261,12 @@ static void turn_sign(struct calc *c) {
 }
 
 // What x², x³ and 1/x type, and Backspace takes back whole.
-static const char *const POWERS[] = { "^(2)", "^(3)", "^(-1)" };
+static const char *const POWERS[] = { "^(+2)", "^(+3)", "^(+-1)" };
 
 // The length of the one the sum ends in, or 0.
 static int ends_in_power(const struct calc *c) {
-    for (int i = 0; i < 3; i++) {
-        int n = (int)strlen(POWERS[i]);
-        if (c->len > n && !strcmp(c->expr + c->len - n, POWERS[i])) return n;
-    }
+    for (int i = 0; i < 3; i++)
+        if (ends_with(c, POWERS[i])) return (int)strlen(POWERS[i]);
     return 0;
 }
 
@@ -264,13 +275,22 @@ static void bracket(struct calc *c, int at) {
     put(c, ')');
 }
 
+// The root whose degree the sum ends in, closed: 27 ʸ√x 3 + 1 is 4. 0 for none.
+static int close_root(struct calc *c) {
+    int n = (int)strlen(ROOT), at = operand_start(c, c->len);
+    if (at > 0 && is_sign(c->expr, at - 1)) at--;
+    if (at < n || at == c->len || memcmp(c->expr + at - n, ROOT, (size_t)n)) return 0;
+    put(c, ')');
+    return 1;
+}
+
 // Before a key that binds tighter than ^ or as tight: x² then n! is (x²)!,
 // where 3^(2)! would be 3^(2!).
 static void close_power(struct calc *c) {
     if (ends_in_power(c)) bracket(c, power_start(c));
 }
 
-// "^(2)" onto what was last typed, in a bracket if that is a power already:
+// "^(+2)" onto what was last typed, in a bracket if that is a power already:
 // 3³ cubed is (3³)³, where 3^3^3 would be 3^27.
 static void raise(struct calc *c, const char *power) {
     if (!carry_on(c)) return;
@@ -309,7 +329,20 @@ static void answer(struct calc *c) {
     if (c->done && c->result == UEXPR_OK) { carry_on(c); return; }
     open_operand(c);
     // One UEXPR_ANS a sum, and ± may have turned the one it has.
-    if (strchr(c->expr, UEXPR_ANS) && c->ans != c->last) { calc_number(c, c->last); return; }
+    if (strchr(c->expr, UEXPR_ANS) && c->ans != c->last) {
+        if (c->ans != -c->last) { calc_number(c, c->last); return; }
+        // The same one turned: both exactly, the minus on the one below 0.
+        int below = c->ans > 0;
+        if (below) put(c, UEXPR_ANS);
+        for (int i = below ? c->len - 1 : 0; i < c->len; i++) {
+            if (c->expr[i] != UEXPR_ANS) continue;
+            insert(c, i + 1, ')');
+            insert(c, i, '-');
+            insert(c, i, '(');
+            i += 3;
+        }
+        if (below) return;
+    }
     c->ans = c->last;
     put(c, UEXPR_ANS);
 }
@@ -333,6 +366,7 @@ static void back(struct calc *c) {
     int n = c->len - 1;
     if (c->expr[n] == '(' || is_letter(c->expr[n]))
         while (n > 0 && is_letter(c->expr[n - 1])) n--;
+    if (n > 1 && c->expr[n - 1] == '+' && c->expr[n - 2] == '(') n--;   // a key's mark, which nobody sees
     cut(c, n);
 }
 
@@ -377,14 +411,14 @@ int calc_input(struct calc *c, int key) {
         drop_exponent(c);
         if (depth_of(c) > 0 && ends(last(c))) put(c, ')');
         break;
-    case CALC_SQUARE:  raise(c, "^(2)"); break;
-    case CALC_CUBE:    raise(c, "^(3)"); break;
-    case CALC_INVERSE: raise(c, "^(-1)"); break;
+    case CALC_SQUARE:  raise(c, POWERS[0]); break;
+    case CALC_CUBE:    raise(c, POWERS[1]); break;
+    case CALC_INVERSE: raise(c, POWERS[2]); break;
     case CALC_EXP: open_operand(c); put_all(c, "e^("); break;
     case CALC_TEN: open_operand(c); put_all(c, "10^("); break;
     case CALC_ROOT:
         op(c, '^');
-        if (last(c) == '^') put_all(c, "(1/");
+        if (last(c) == '^') put_all(c, ROOT + 1);
         break;
     case UEXPR_ANS: answer(c); break;
     case 's': turn_sign(c); break;
@@ -398,6 +432,8 @@ int calc_input(struct calc *c, int key) {
 int calc_uses_angle(const char *e) { return strstr(e, "sin") || strstr(e, "cos") || strstr(e, "tan"); }
 
 void calc_set_angle(struct calc *c, enum uexpr_angle angle) {
+    // A remembered sum's text has its answers rounded: not again for nothing.
+    if (angle == c->angle) return;
     c->angle = angle;
     if (!c->done || !calc_uses_angle(c->expr)) return;
     c->result = uexpr_calc(c->expr, &c->ans, angle, &c->value);
@@ -505,17 +541,17 @@ void calc_copy_value(double v, char out[CALC_SHOW_MAX]) {
     snprintf(out, CALC_SHOW_MAX, "%s%s%s", neg ? "-" : "", num, e);   // a plain '-', for a spreadsheet
 }
 
-// "^(2)" at `s`: its length, with the digits' place and count; 0 for a power
+// "^(2)" or "^(+2)" at `s`: its length, with the digits' place and count; 0 for a power
 // that is not a short whole number, or has something binding tighter after it.
 static int high_power(const char *s, const char **at, int *n) {
     if (s[0] != '^' || s[1] != '(') return 0;
-    const char *p = s + 2;
+    const char *p = s + 2 + (s[2] == '+');
     int neg = *p == '-', k = neg;
     while (is_digit(p[k])) k++;
     if (k == neg || k > HIGH_MAX || p[k] != ')' || (p[k + 1] && strchr("^!%", p[k + 1]))) return 0;
     *at = p;
     *n = k;
-    return k + 3;
+    return (int)(p - s) + k + 1;
 }
 
 char *calc_show(const char *e, const double *ans, int group) {
@@ -543,7 +579,7 @@ char *calc_show(const char *e, const double *ans, int group) {
             strcpy(t, MINUS);
         } else {
             switch (e[i]) {
-            case '+': strcpy(t, " + "); break;
+            case '+': strcpy(t, i && e[i - 1] == '(' ? "" : " + "); break;   // a key's mark (calc_engine.h)
             case '-': strcpy(t, " " MINUS " "); break;
             case '*': strcpy(t, " \xC3\x97 "); break;
             case '/': strcpy(t, " \xC3\xB7 "); break;
@@ -577,9 +613,9 @@ static char high_at(const char *s, int *n) {
 
 // Text from somewhere else in uexpr's language: the locale's decimal mark,
 // spaces, thousands, × ÷ − · signs, small high powers and 1.5e-3 understood.
-// Letters go through; whether they are words is uexpr_calc()'s to say. 0
-// when it holds anything a sum does not. `out` holds CLEAN_ROOM(strlen(s)).
-#define CLEAN_ROOM(n) (3 * (n) + 1)   // the most a byte becomes: '²', two bytes, is "^(2)"
+// 0 when it holds anything a sum does not, an unknown word too. `out` holds
+// CLEAN_ROOM(strlen(s)).
+#define CLEAN_ROOM(n) (3 * (n) + 1)   // the most a byte becomes: '²', two bytes, is "^(+2)"
 static int clean(const char *s, char *out) {
     const struct lconv *lc = localeconv();
     char dec = lc->decimal_point[0] ? lc->decimal_point[0] : '.', sep = lc->thousands_sep[0];
@@ -613,10 +649,18 @@ static int clean(const char *s, char *out) {
             s += strlen(WORDS[k - 1].shown);
             continue;
         }
-        if (is_letter(ch) || is_digit(ch) || is_op(ch) || strchr(".%()=!", ch)) { *out++ = ch; s++; continue; }
+        if (is_letter(ch)) {
+            const struct word *w = word_at(s);
+            if (!w) return 0;
+            out += sprintf(out, "%s", w->word);
+            s += strlen(w->word);
+            continue;
+        }
+        if (is_digit(ch) || is_op(ch) || strchr(".%()=!", ch)) { *out++ = ch; s++; continue; }
         if (high_at(s, &n)) {
             *out++ = '^';
             *out++ = '(';
+            *out++ = '+';
             for (char d; (d = high_at(s, &n)); s += n) *out++ = d;
             *out++ = ')';
             continue;
@@ -636,6 +680,12 @@ static int clean(const char *s, char *out) {
 // means, which the key alone would take for a second try at the operator.
 static void type(struct calc *c, const char *keys, int n) {
     for (int i = 0; i < n; i++) {
+        if (keys[i] == '^' && ends(last(c)) && !strncmp(keys + i, "^(+", 3)) {   // a small high power
+            put_all(c, "^(+");
+            i += 2;
+            if (keys[i + 1] == '-') { put(c, '-'); i++; }
+            continue;
+        }
         const struct word *w = is_letter(keys[i]) ? word_at(keys + i) : NULL;
         if (w) {
             calc_input(c, w->key);

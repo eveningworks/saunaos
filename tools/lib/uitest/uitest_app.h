@@ -56,6 +56,7 @@ void uitest_app_double_click_at(int x, int y);     // two primary clicks 60 ms a
 void uitest_app_click(const char *name);           // its centre
 void uitest_app_key(int key, unsigned mods);       // a press and its release
 void uitest_app_type(const char *text);            // ASCII, one key each
+void uitest_app_resize(int w, int h);              // the window manager's proposal
 void uitest_app_tick(int n);                       // n WIN_EV_TIMER ticks
 
 // Asks the window to close (WIN_EV_CLOSE, as Alt+F4) and runs the app to
