@@ -892,7 +892,10 @@ def make_root():
 
 
 def run_case(name, exe, root, keep):
-    env = dict(os.environ, UITEST_ROOT=root)
+    # A person's files are under the ROOT's /home/user, whoever runs this: the
+    # host's own $HOME (and an XDG_*_HOME) names a folder no case wrote.
+    env = {k: v for k, v in os.environ.items() if not k.startswith("XDG_")}
+    env.update(UITEST_ROOT=root, HOME="/home/user")
     if keep:
         env["UITEST_KEEP"] = keep
     try:
