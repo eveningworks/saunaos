@@ -39,6 +39,7 @@ RUNNER = {"covers": "the virtio GPU driver"}
 
 
 import argparse
+import re
 import subprocess
 import sys
 import time
@@ -62,6 +63,35 @@ CURSOR_X, CURSOR_Y = 400, 300
 
 
 Result = Results
+
+
+TRACED = ("set_scanout", "res_xfer_toh_2d", "res_flush")
+
+
+def traced(qmp, path, on):
+    """QEMU's own record of the display commands, into `path` while on."""
+    if on:
+        qmp.hmp(f"logfile {path}")
+    for ev in TRACED:
+        qmp.hmp(f"trace-event virtio_gpu_cmd_{ev} {'on' if on else 'off'}")
+    if not on:
+        qmp.hmp("logfile /dev/null")
+
+
+def flips_before_pixels(path):
+    """(flips, those to a resource nothing was sent to since it was last shown)."""
+    sent, flips, stale = set(), 0, 0
+    for line in open(path):
+        m = re.search(r"virtio_gpu_cmd_(\w+) .*?res (0x[0-9a-f]+)", line)
+        if not m:
+            continue
+        if m[1] == "res_xfer_toh_2d":
+            sent.add(m[2])
+        elif m[1] == "set_scanout":
+            flips += 1
+            stale += m[2] not in sent
+            sent.clear()
+    return flips, stale
 
 
 def dominant(im):
@@ -191,13 +221,25 @@ def run(dbg, qmp, tmp, res):
     res.check("the grant is three scanouts", fb.get("buffers") == 3, str(fb))
     tb = dbg.json("gui taskbar --json")["start"]
     before = fb.get("flips", 0)
+    trace = f"{tmp}/vgpu-trace-{os.getpid()}.log"
+    traced(qmp, trace, True)
     for _ in range(2):
         dbg.send(f"gui click {tb['cx']} {tb['cy']}")
         dbg.settle(); time.sleep(0.3)
     fb2 = dbg.json("gui fb --json")
+    traced(qmp, trace, False)
     res.check("...and opening and closing the Start menu FLIPPED twice",
               fb2.get("flips", 0) >= before + 2,
               f"flips {before} -> {fb2.get('flips')}, back {fb.get('back')} -> {fb2.get('back')}")
+
+    # THE PIXELS GO BEFORE THE FLIP, asked of the device: SET_SCANOUT shows
+    # the host's copy at once, so a flip first shows that buffer's old frame
+    # -- for less time than a screendump can be relied on to catch, and in
+    # plain sight of a person.
+    flips, stale = flips_before_pixels(trace)
+    os.remove(trace)
+    res.check("every flip was to a buffer whose new pixels had been sent",
+              flips >= 2 and stale == 0, f"{stale} of {flips} flips came first")
 
     dbg.warp_cursor(qmp, 400, 300)
     time.sleep(0.6)

@@ -906,7 +906,12 @@ invisible here:
 - **It runs only where the display flips** (`buffers > 1`; `lsdisplay`):
   virtio-gpu, the bare-metal ASUS, and `-vga std` in a mode three buffers
   of which fit its video memory -- the suite's boot mode does. A QMP
-  screendump there is of the buffer being shown, so a stale one IS in it.
+  screendump there is of the buffer being shown, so a stale one IS in it --
+  if it is still shown when the dump is taken. What is wrong only between
+  two commands of one present is not: a zero count of odd screendumps said
+  virtio-gpu was clean while QEMU's window flashed the old frame at nearly
+  every large change. Ask the device for the ORDER (`trace-event
+  virtio_gpu_cmd_* on` over QMP, `virtio_gpu_test.py`).
 - **An ordinary screenshot cannot show it, and TAKING one repairs it.**
   `wm_screenshot.c` copies the compositor's BACK buffer -- which is
   always complete -- having first called `wm_render_frame()`, and it

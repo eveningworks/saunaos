@@ -107,6 +107,15 @@ KTEST("virtio-gpu", "three scanouts, and a flip is one command each way") {
     KTEST_ASSERT_EQ(display_flip(0), 1);
     KTEST_ASSERT_EQ(virtio_gpu_commands() - before, 2u);
     KTEST_ASSERT_EQ(display_flip(3), 0);   // out of range
+    // A frame is three commands, one of them the only transfer; their ORDER
+    // is asked of the device itself, by virtio_gpu_test.py.
+    before = virtio_gpu_commands();
+    KTEST_ASSERT_EQ(display_present(1, 0, 0, 16, 16), 1);
+    KTEST_ASSERT_EQ(display_scanout_live(), 1);
+    KTEST_ASSERT_EQ(virtio_gpu_commands() - before, 3u);
+    KTEST_ASSERT_EQ(display_present(0, 0, 0, 0, 0), 1);   // nothing new: only the flip
+    KTEST_ASSERT_EQ(virtio_gpu_commands() - before, 4u);
+    KTEST_ASSERT_EQ(display_present(3, 0, 0, 16, 16), 0);
 }
 
 KTEST("virtio-gpu", "the cursor plane accepts an image, a move and a hide") {

@@ -1238,16 +1238,16 @@ published are invisible. The kernel's own drawing goes through
 adapter here scanned memory continuously, so that path was never
 actually load-bearing and a compositor that skipped it looked fine.
 
-**Its mode is set at PROBE, not at runtime.** It does not advertise
-`DISPLAY_CAP_MODESET`: changing mode later frees the framebuffer that
-`gfx.c` caches a pointer to and that the compositor has mapped. See
-`docs/decisions.md`.
+**Its mode changes at runtime only through `kernel/core/screen.c`**: a new
+mode frees the framebuffer that `gfx.c` caches a pointer to and that the
+compositor has mapped, so the driver's `set_mode` is never called alone.
 
 **Test it with `tools/tests/sweep/virtio_gpu_test.py`.** Every other GUI tool and
 `make test` launch `-vga std`, so the driver's KTESTs skip everywhere
 else -- that tool is what supplies the hardware, and it runs
 `ktest virtio-gpu` inside the guest as well as reading pixels from
-outside. Its pixel-format oracle is a second boot on `-vga std`,
+outside, and QEMU's own trace of the commands for the order of a present.
+Its pixel-format oracle is a second boot on `-vga std`,
 because "something is on screen" passes on a black screen and a
 red/blue check passes on a format that rotates channels.
 
@@ -2197,7 +2197,13 @@ real scanout hardware does. Do not write a pixel assertion for one.
   does): up to 1440x900 in QEMU's default 16 MiB, and `make run` gives it
   64. Elsewhere, and on vmsvga, the count is 1 and a frame is COPIED INTO
   THE PICTURE BEING SHOWN, so a refresh in the middle shows half of each
-  frame: a large change "blinks" now and then. **A PANIC FLIPS BACK TO
+  frame: a large change "blinks" now and then. **WHERE THE DEVICE KEEPS A
+  COPY OF EACH BUFFER (virtio-gpu), THE PIXELS GO BEFORE THE FLIP**: a
+  frame is `display_present()`, never `display_flip()` then
+  `display_flush()` -- `SET_SCANOUT` shows the host's copy at once, several
+  frames old, and a window that had just changed flashed its old self. A
+  screendump all but always misses it; QEMU's trace of the commands does
+  not (`virtio_gpu_test.py`). **A PANIC FLIPS BACK TO
   BUFFER 0 ITSELF** (`vga_present_force()`), as nobody revokes the grant.
 - **A TRAY ITEM'S VISIBILITY IS A SETTING, `desktop.tray_<item>` =
   `auto` | `always` | `never`, AND `auto` ASKS THE HARDWARE.**

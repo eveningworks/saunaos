@@ -152,6 +152,12 @@ struct display_driver {
     int  (*flip)(int index);
     int  (*scanout_live)(void);
 
+    // Optional, for a driver that needs both flush and flip: shows buffer
+    // `index`, of which the rectangle changed since it was last shown.
+    // Where the device keeps a COPY of each buffer the pixels go FIRST: a
+    // flip before them shows what the copy held several frames ago.
+    int  (*present)(int index, int x, int y, int w, int h);
+
     // Optional, and NOT a capability: the monitor's EDID base block,
     // raw. Copies up to `cap` bytes into `out` and returns how many, 0
     // when there is none. display_probe() asks once after a claim and
@@ -222,6 +228,10 @@ int  display_power_get(void);
 int  display_scanout_count(void);
 void display_scanout_at(int index, struct display_surface *out);
 int  display_flip(int index);
+// A finished frame in buffer `index`: flipped to and published, in the order
+// the driver needs. NOT display_flip() then display_flush(). An empty
+// rectangle only flips. 1 when the buffer is on screen or will be.
+int  display_present(int index, int x, int y, int w, int h);
 int  display_scanout_live(void);
 // The active driver's vblank(); 0 without one (struct display_vblank).
 int  display_vblank(struct display_vblank *out);

@@ -2170,7 +2170,9 @@ report is ON only after `enter_gui()`").
   known-good layout. That comparison is the only check that survived
   the positive controls -- "is anything on screen" passes on a black
   screen, and a red/blue channel test passes on a format that rotates
-  channels rather than swapping two. The cursor plane is checked by
+  channels rather than swapping two. QEMU's trace of the device's commands
+  is read across a Start menu's opening and closing: every flip must be to
+  a buffer whose new pixels were already sent. The cursor plane is checked by
   what CAN be observed (the commands complete, and showing the pointer
   repaints no framebuffer pixels), because a device-composited cursor
   is handed to the display client out of band and never appears in a

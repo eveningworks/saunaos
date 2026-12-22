@@ -133,8 +133,7 @@ static struct display_driver virtio_gpu_display = {
     .get_surface = virtio_drv_get_surface,
     // NEEDS_FLUSH always: the framebuffer is guest RAM the device reads
     // on command, so pixels written and never transferred are invisible.
-    // CURSOR is decided at claim time -- see adopt_cursor_plane(). No
-    // MODESET, and the block above says why.
+    // CURSOR and FLIP are decided at claim time -- adopt_cursor_plane().
     .caps = DISPLAY_CAP_NEEDS_FLUSH | DISPLAY_CAP_MODESET,
     .flush = virtio_drv_flush,
     .mode_count = virtio_drv_mode_count,
@@ -151,6 +150,7 @@ void virtio_gpu_display_register(void) {
 static int  virtio_drv_scanout_count(void) { return virtio_gpu_scanout_count(); }
 static void virtio_drv_scanout_at(int i, struct display_surface *out) { virtio_gpu_scanout_at(i, out); }
 static int  virtio_drv_flip(int i) { return virtio_gpu_flip(i); }
+static int  virtio_drv_present(int i, int x, int y, int w, int h) { return virtio_gpu_present_frame(i, x, y, w, h); }
 static int  virtio_drv_scanout_live(void) { return virtio_gpu_scanout_live(); }
 
 // FLIP, like CURSOR, is decided at claim time: the second resource is
@@ -164,6 +164,7 @@ static void adopt_flip(void) {
     virtio_gpu_display.scanout_count = virtio_drv_scanout_count;
     virtio_gpu_display.scanout_at = virtio_drv_scanout_at;
     virtio_gpu_display.flip = virtio_drv_flip;
+    virtio_gpu_display.present = virtio_drv_present;
     virtio_gpu_display.scanout_live = virtio_drv_scanout_live;
 }
 

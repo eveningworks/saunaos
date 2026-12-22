@@ -412,6 +412,17 @@ int display_flip(int index) {
     return g_active->flip(index);
 }
 
+int display_present(int index, int x, int y, int w, int h) {
+    if (w <= 0 || h <= 0) return display_flip(index);
+    if (display_has(DISPLAY_CAP_FLIP) && g_active->present) {
+        if (index < 0 || index >= g_active->scanout_count()) return 0;
+        return g_active->present(index, x, y, w, h);
+    }
+    int ok = display_flip(index);
+    display_flush(x, y, w, h);
+    return ok;
+}
+
 static int g_scaling = DISPLAY_SCALING_ASPECT;
 
 int display_scaling(void) { return g_scaling; }

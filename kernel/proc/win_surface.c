@@ -374,17 +374,6 @@ static int present_locked(int pid, int x, int y, int w, int h, int *out_back) {
         return 1;
     }
 
-    // The holder drew into g_back; ask for it on screen. The next back
-    // buffer is the one that is neither that nor the one being scanned
-    // right now -- with three buffers there is always exactly one, and
-    // no wait is needed: the flip just asked for may still be pending,
-    // and the buffer it replaces is the live one, which is excluded too.
-    if (g_count > 1) {
-        if (display_flip(g_back)) g_front = g_back;
-        g_back = free_back();
-    }
-    if (out_back) *out_back = g_back;
-
     // Clamp rather than refuse. A compositor computing a damage rect
     // near an edge legitimately produces one that runs off it, and the
     // useful answer is "publish the part that exists" -- the same thing
@@ -394,9 +383,19 @@ static int present_locked(int pid, int x, int y, int w, int h, int *out_back) {
     if (y < 0) { h += y; y = 0; }
     if (x + w > sw) w = sw - x;
     if (y + h > sh) h = sh - y;
-    if (w <= 0 || h <= 0) return 1; // legal no-op, not an error
 
-    display_flush(x, y, w, h);
+    // The holder drew into g_back; ask for it on screen. The next back
+    // buffer is the one that is neither that nor the one being scanned
+    // right now -- with three buffers there is always exactly one, and
+    // no wait is needed: the flip just asked for may still be pending,
+    // and the buffer it replaces is the live one, which is excluded too.
+    if (g_count > 1) {
+        if (display_present(g_back, x, y, w, h)) g_front = g_back;
+        g_back = free_back();
+    } else {
+        display_flush(x, y, w, h);   // nothing left to publish is legal, and nothing
+    }
+    if (out_back) *out_back = g_back;
     return 1;
 }
 

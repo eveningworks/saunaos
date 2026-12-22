@@ -69,6 +69,8 @@ int  virtio_gpu_scanout_count(void);
 uint64_t virtio_gpu_ram_bytes(void);
 void virtio_gpu_scanout_at(int index, struct display_surface *out);
 int  virtio_gpu_flip(int index);
+// One frame of buffer `index`: TRANSFER, SET_SCANOUT, FLUSH, in that order.
+int  virtio_gpu_present_frame(int index, int x, int y, int w, int h);
 int  virtio_gpu_scanout_live(void);
 
 // The cursor plane, on the device's second queue. A virtio-gpu cursor

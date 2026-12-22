@@ -12,6 +12,9 @@
 //                               the host's copy of the resource.
 //   5. RESOURCE_FLUSH        -- show it.
 //
+// A present is 4, then 3 to another buffer, then 5: in any other order the
+// host shows that buffer's old pixels first (virtio_gpu_present_frame()).
+//
 // Steps 4 and 5 are what `flush()` does, and they are why this device
 // advertises DISPLAY_CAP_NEEDS_FLUSH. Nothing scans guest memory here:
 // pixels written and never transferred are invisible, exactly as on
@@ -511,20 +514,22 @@ int virtio_gpu_flip(int index) {
 
 // --- flush ------------------------------------------------------------
 
-void virtio_gpu_flush(int x, int y, int w, int h) {
-    if (!g_present || !g_res_id || w <= 0 || h <= 0) return;
+// Clip to the scanout. A rectangle past the edge is not a caller bug worth
+// refusing -- gfx damages generously -- but the device rejects one, and a
+// rejected transfer means the frame does not appear at all. 0 when nothing
+// is left of it.
+static int clip_to_scanout(int *x, int *y, int *w, int *h) {
+    if (*w <= 0 || *h <= 0) return 0;
+    if (*x < 0) { *w += *x; *x = 0; }
+    if (*y < 0) { *h += *y; *y = 0; }
+    if (*x >= (int)g_fb_w || *y >= (int)g_fb_h) return 0;
+    if (*x + *w > (int)g_fb_w) *w = (int)g_fb_w - *x;
+    if (*y + *h > (int)g_fb_h) *h = (int)g_fb_h - *y;
+    return *w > 0 && *h > 0;
+}
 
-    // Clip to the scanout. A rectangle past the edge is not a caller
-    // bug worth refusing -- gfx damages generously -- but the device
-    // rejects one, and a rejected transfer means the frame does not
-    // appear at all.
-    if (x < 0) { w += x; x = 0; }
-    if (y < 0) { h += y; y = 0; }
-    if (x >= (int)g_fb_w || y >= (int)g_fb_h) return;
-    if (x + w > (int)g_fb_w) w = (int)g_fb_w - x;
-    if (y + h > (int)g_fb_h) h = (int)g_fb_h - y;
-    if (w <= 0 || h <= 0) return;
-
+// Guest pixels into the host's copy of resource `id`, shown or not.
+static int transfer(uint32_t id, int x, int y, int w, int h) {
     hdr_init(&g_req.xfer.hdr, VIRTIO_GPU_CMD_TRANSFER_TO_HOST_2D);
     g_req.xfer.r.x = (uint32_t)x;
     g_req.xfer.r.y = (uint32_t)y;
@@ -534,18 +539,38 @@ void virtio_gpu_flush(int x, int y, int w, int h) {
     // device can read a sub-rectangle without being told the pitch --
     // it derives that from the resource's own width.
     g_req.xfer.offset = (uint64_t)y * g_fb_pitch + (uint64_t)x * 4;
-    g_req.xfer.resource_id = front_resource();
+    g_req.xfer.resource_id = id;
     g_req.xfer.padding = 0;
-    if (!ctl_ok(sizeof g_req.xfer, "TRANSFER_TO_HOST_2D")) return;
+    return ctl_ok(sizeof g_req.xfer, "TRANSFER_TO_HOST_2D");
+}
 
+static void resource_flush(uint32_t id, int x, int y, int w, int h) {
     hdr_init(&g_req.flush.hdr, VIRTIO_GPU_CMD_RESOURCE_FLUSH);
     g_req.flush.r.x = (uint32_t)x;
     g_req.flush.r.y = (uint32_t)y;
     g_req.flush.r.width = (uint32_t)w;
     g_req.flush.r.height = (uint32_t)h;
-    g_req.flush.resource_id = front_resource();
+    g_req.flush.resource_id = id;
     g_req.flush.padding = 0;
     ctl_ok(sizeof g_req.flush, "RESOURCE_FLUSH");
+}
+
+void virtio_gpu_flush(int x, int y, int w, int h) {
+    if (!g_present || !g_res_id || !clip_to_scanout(&x, &y, &w, &h)) return;
+    if (transfer(front_resource(), x, y, w, h)) resource_flush(front_resource(), x, y, w, h);
+}
+
+// THE TRANSFER GOES BEFORE THE FLIP. SET_SCANOUT makes the host show its own
+// copy of the resource, whole, at once: before the transfer that copy is
+// several frames old, and a window that had just changed flashed its old
+// self. Linux's virtio driver has the same order.
+int virtio_gpu_present_frame(int index, int x, int y, int w, int h) {
+    if (!g_present || !g_res_id) return 0;
+    if (index < 0 || index >= virtio_gpu_scanout_count()) return 0;
+    if (!clip_to_scanout(&x, &y, &w, &h)) return virtio_gpu_flip(index);
+    if (!transfer(resource_at(index), x, y, w, h) || !virtio_gpu_flip(index)) return 0;
+    resource_flush(resource_at(index), x, y, w, h);
+    return 1;
 }
 
 // --- the cursor queue -------------------------------------------------
