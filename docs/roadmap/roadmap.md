@@ -597,7 +597,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 **Needs:** nothing. Collected 2026-12-15 against Windows 11 and KDE; not yet picked. Lock in Start, virtual desktops and Night light are already listed (Users and privilege; Desktop visual polish).
 
-**Status (2026-12-21; `tray:`, `start:`, `taskbar:`, `clipboard:`, `desklets:`, `focus:`, `deskshell:`):** last shipped: the taskbar's move into the desktop shell done (stage 4, step 6, `deskshell-design.md`) -- the strip tested with the shell killed or stopped under a press or a drag, and timed on the ASUS, the bar met. Next: not picked -- the desktop's icons (stage 5), or the items below.
+**Status (2026-12-23; `tray:`, `start:`, `taskbar:`, `clipboard:`, `desklets:`, `focus:`, `deskshell:`):** last shipped: the design and the bench of stage 5, the desktop's icons into the shell (`deskshell-design.md`, `desktop_latency.py`). Next: its step 2, the placement rules into `base/`; then the view, the surface, the move; the ASUS still to time.
 
 - [ ] The genie and squash minimize effects toward a taskbar on the top or a side -- they fall back to scale there
 - [ ] More desklets: a weather and a calendar desklet

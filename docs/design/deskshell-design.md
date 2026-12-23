@@ -126,7 +126,7 @@ So the shell READS the application entries, the settings and the store, and
 ASKS for every change. It is told when the entries change or an app is pinned
 (`WIN_EV_SHELL_NEWS`), and looks at the store's file again at each opening. When
 the taskbar and the desktop move, the store and the launching move with them,
-and toywm stops reading them. The store's one reader is `base/ustartstore.h`,
+and toywm stops reading them (dropped 2026-12-23: "The desktop's icons", below). The store's one reader is `base/ustartstore.h`,
 which the writer gives its way of writing.
 
 **A row's right-click menu and its tooltip are toywm's own**, for now: the shell
@@ -818,6 +818,72 @@ tray still toywm's:
   over two minutes toywm 0.23-0.26 s of processor in step 4, toywm 0.10 and
   the shell 0.02 in step 5.
 
+## The desktop's icons (stage 5)
+
+**Picked 2026-12-23**: toywm KEEPS THE WALLPAPER, the icons are REBUILT ON THE
+FILE MANAGER'S VIEW (`ui/uui_fileview.h`), and APPS ARE STARTED BY TOYWM. The
+desktop looks and behaves as it does now.
+
+**What real systems do.** Explorer's desktop is the list view its folder
+windows use, over the folder's own files. Plasma's is a containment of
+plasmashell's that draws the wallpaper and, in Folder View, the icons; KWin
+knows it as a window of the desktop type, under every other. **SaunaOS follows
+Explorer for the view and differs from Plasma for the wallpaper**: toywm needs
+the picture itself, for glass, the lock and sign-in screens (which have no
+shell) and live backgrounds, and it stays up while the shell is down.
+
+### The surface
+
+- **One surface, the work area's size**, made at the shell's start, never in
+  the stack, as the strip's is: `draw_desktop_visible()` draws it where it
+  draws the icons today, over the wallpaper and under every window and desklet.
+- **Its pixels are ARGB, and only what has ink is blended.** toywm finds that
+  out from the pixels, in tiles, over the rect each frame damaged: a list of
+  rects sent beside the frame could be wrong, and blending a screen of nothing
+  would cost every frame a dragged window uncovers.
+- **It takes the pointer wherever the bare desktop is under it**, and the keys
+  while no window has the focus, which is when the desktop has them today.
+- **A drop on it is a drop on a client's window**: the desktop's own cases in
+  `wm_dnd.c` go.
+- Two buffers of the work area: about 16 MB at 1920x1080.
+
+### The view
+
+What `uui_fileview` has to learn, each off unless asked for, the File Manager
+drawing the same pixels as before:
+
+- **Icons placed by hand**: a cell for each item, kept by file name through
+  the caller; an item with no saved cell takes the first free one, down the
+  columns; one saved off the screen is shown inside it and its saved cell kept.
+  The rules are pure and go into `base/` first, toywm on them, so that they are
+  proved before anything moves.
+- **A drag that ends on the view's own ground moves the icons**, drawn under
+  the pointer in the formation they were in.
+- **Over a picture**: no ground, white shadowed captions, glass for the hover,
+  the selection and the band.
+- **A launcher's name and icon** in place of its file's.
+
+### Who does what
+
+- **The shell**: the folder's listing, the thumbnails, the menu, rename, the
+  clipboard, Undo, and the file work, as `cp`, `mv` and `trash` run from it --
+  the File Manager's way.
+- **toywm**: the wallpaper and the version text, starting an app (a launcher
+  is asked for by its hash, as Start's rows are), Add widget and Edit widgets.
+  It stays the one writer of `start-menu.conf`: it still launches for the
+  keyboard shortcuts and the jump lists, so moving the store would only have
+  turned the asking round. **This replaces the plan above**, under "Who owns
+  what", of the store and the launching moving too.
+- **With no shell there are no icons**, and the wallpaper stands.
+
+### The bar
+
+Stage 4's: with pacing off an answer in under 12 ms at the median and no first
+frame past a refresh, and a drag and a band showing no fewer pictures than
+today's. Missing it goes back to the maintainer. `tools/bench/desktop_latency.py`
+measures it. **Today's desktop is not timed yet** (2026-12-23: the ASUS was
+off); the build to time is `733fbe462`'s, whose `toywm` still draws the icons.
+
 ## Stages
 
 1. **Start and search.** In this order, each building and passing on its own:
@@ -870,7 +936,15 @@ tray still toywm's:
    6. **BUILT 2026-12-21.** The tests (`taskbar_shell_test.py`: the shell
       killed or stopped under a press and a drag), then the measurement above
       on the ASUS.
-5. **The desktop's icons**, and with them the store and the launching.
+5. **The desktop's icons** (picked 2026-12-23, above), in steps that each
+   build and pass on their own:
+   1. **BUILT 2026-12-23.** The bench (`desktop_latency.py`); the ASUS still to time.
+   2. The placement rules into `base/`, toywm on them.
+   3. The view: placed icons, over a picture, a launcher's name and icon.
+   4. The surface: its layer, its ink, the pointer and the keys routed to it.
+   5. The icons moved over, toywm's deleted in the same change.
+   6. The tests, the shell killed under a drag and a rename among them, then
+      the ASUS timed again.
 
 ## What it does not do
 

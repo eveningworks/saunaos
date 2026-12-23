@@ -50,6 +50,15 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   counts the pictures of the pair. `--tray` clicks the clock instead, open
   and shut, watched over the calendar's grid. A bottom strip only. The bar is
   `docs/design/deskshell-design.md`'s.
+- **`desktop_latency.py`** -- how long the desktop's icons take to answer, as
+  `start_latency.py` times Start (and on its functions): a press selecting the
+  Recycle Bin, a click on the bare desktop clearing it, a right click there
+  opening the desktop's menu and Esc shutting it. The icon is pressed on its
+  picture and watched over its caption, clear of the pointer. `--drag` drags
+  the icon to another cell of its row and back in a quarter of a second each
+  way, and `--band` sweeps a selection band; both count the pictures composed.
+  It leaves the desktop as it was, and refuses when no part of it is bare.
+  The bar is `docs/design/deskshell-design.md`'s.
 - **`start_latency.py`** -- how long the Start menu takes to answer a key:
   from the compositor taking the key to the composed frame that shows the
   answer, timed in the guest (`gui watch`'s `in_us`), for opening, the next
