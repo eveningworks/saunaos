@@ -20,6 +20,7 @@
 #include "rt/sys.h"
 #include "wm_rawin.h"
 #include "base/icon_grid.h"
+#include "base/icon_place.h"  // which cell each icon has
 #include <stdio.h>
 #include "wm_conf.h"
 #include "media/icon_cache.h"
@@ -111,7 +112,6 @@ static struct rubberband sel;
 // path. A list of them is freed with paths_free().
 typedef char *desk_path;
 static void item_activate(int i);
-static void reflow_overflow(void);
 static int selected_paths(desk_path *paths, int cap);
 static int add_selection(struct uclip *c, int icon, void (*begin)(struct uclip *));
 
@@ -129,16 +129,12 @@ static int g_click_opens;
 static int g_opened_index = -1;
 static uint64_t g_opened_tick;
 
-// Per-icon grid position, indexed the same as g_files[] --
-// see desktop.h's top comment. Loaded from DESKTOP_CONF_PATH (or
-// defaulted) on first use by desktop_load_positions().
-static int *icon_col;
-static int *icon_row;
-// THE SAVED CELL OF AN ICON SHOWN ELSEWHERE (reflow_overflow), -1 for
-// one shown where it was saved. Counted as TAKEN, or a new icon placed
-// meanwhile takes and saves it, and the next reload stacks the two.
-static int *home_col;
-static int *home_row;
+// Which cell each icon has, by the item (base/icon_place.h has the rules).
+// Loaded from DESKTOP_CONF_PATH by desktop_load_positions().
+static struct icon_place g_place;
+static struct icon_cell cell_of(int i) {
+    return i >= 0 && i < g_place.n ? g_place.at[i] : (struct icon_cell){ -1, -1 };
+}
 static int positions_loaded = 0;
 
 // The active icon drag, if any -- armed by desktop_handle_click() on
@@ -199,15 +195,9 @@ static int items_reserve(int n) {
     while (cap < n) cap *= 2;
     ITEMS_GROW(g_files);
     ITEMS_GROW(g_launch);
-    ITEMS_GROW(icon_col);
-    ITEMS_GROW(icon_row);
-    ITEMS_GROW(home_col);
-    ITEMS_GROW(home_row);
     ITEMS_GROW(drag_start_col);
     ITEMS_GROW(drag_start_row);
     if (!desktop_thumbs_grow(g_item_cap, cap)) return 0;
-    for (int i = g_item_cap; i < cap; i++)
-        icon_col[i] = icon_row[i] = home_col[i] = home_row[i] = -1;
     g_item_cap = cap;
     return 1;
 }
@@ -299,29 +289,6 @@ static int cell_pad(void) { return (current_grid().cell_w - icon_col_w()) / 2; }
 // cell's own x stays the column's left edge, which is what the grid,
 // the drag and the saved positions speak.
 static int icon_dx(void) { return (icon_col_w() - icon_px()) / 2 + cell_pad(); }
-
-// Formats "col,row" into `out` (at least 12 bytes) -- no snprintf in
-// this freestanding build, so a small local decimal formatter, same
-// "stays local, not shared kernel-wide surface for one caller"
-// reasoning as tz.c's tz_format_int(). col/row are always >= 0 here
-// (icon_grid_nearest_cell() clamps), so no sign handling needed.
-static void format_pos(char *out, int col, int row) {
-    int n = 0;
-    int vals[2] = { col, row };
-    for (int v_i = 0; v_i < 2; v_i++) {
-        int v = vals[v_i];
-        if (v == 0) {
-            out[n++] = '0';
-        } else {
-            char digits[12];
-            int dn = 0;
-            while (v > 0) { digits[dn++] = (char)('0' + v % 10); v /= 10; }
-            while (dn > 0) out[n++] = digits[--dn];
-        }
-        if (v_i == 0) out[n++] = ',';
-    }
-    out[n] = '\0';
-}
 
 // --- the item space: the folder's entries -------------------------------
 static int item_count(void) { return g_file_count; }
@@ -571,22 +538,12 @@ static void reload_poll(void) {
 }
 
 static void save_position(int i) {
-    home_col[i] = home_row[i] = -1;   // shown where it is saved from now on
     if (g_auto_arrange) return;   // nothing stays where it was put
-    char value[16], *key = item_key(i);
-    format_pos(value, icon_col[i], icon_row[i]);
+    char value[24], *key = item_key(i);
+    icon_cell_format(value, sizeof value, cell_of(i));
     if (key) wm_conf_set(DESKTOP_CONF_PATH, key, value);
     free(key);
 }
-
-// Loads every icon's position from DESKTOP_CONF_PATH, defaulting to
-// the default layout (top-to-bottom, wrapping into a new column at the
-// bottom edge -- see below) for any app with no saved entry yet --
-// keyed by app name (not registry index), so a registry reorder
-// doesn't scramble saved positions. Runs once per boot; positions don't change except via a
-// drag, which updates icon_col/icon_row directly, so there's nothing
-// to invalidate this cache.
-static int cell_taken(int col, int row, int exclude);
 
 // The order icons are laid out in: folders first, as Explorer's, then
 // by the desktop.sort_by key, ties by name. An insertion sort: a desktop
@@ -616,78 +573,36 @@ static void sort_order(int *order, int n) {
     }
 }
 
+// The saved cells are keyed by file name, so a change of the list scrambles
+// none. Once per list: a drag moves g_place itself.
+//
+// TWO PASSES, AND THE ORDER IS THE POINT: the cells the person chose first,
+// then everything else into what those left free -- a default given out before
+// them puts a new launcher on top of another icon.
 static void desktop_load_positions(void) {
     if (positions_loaded) return;
     positions_loaded = 1;
-
     int n = item_count();
-
-    // How many icons fit in one column before running off the bottom.
-    // The default layout WRAPS into a second column rather than being a
-    // single unbounded one: that used to be `icon_row[i] = i`, which was
-    // fine while the registry held seven apps and silently walked icons
-    // off the screen the moment it held eleven (the four ring-3
-    // launchers). Icons past the edge are not just invisible -- they are
-    // unclickable, so an app can be in the registry and unreachable from
-    // the desktop with nothing to indicate why.
-    int per_col = rows_that_fit();
-
-    // TWO PASSES, AND THE ORDER IS THE POINT. This used to default every
-    // icon to its index's cell and then overwrite that with a saved
-    // position, which means a NEW icon's default cell could be one a
-    // saved position already owns -- with nothing checking. A launcher
-    // added from the Start menu landed ON TOP of another icon.
-    //
-    // Pass 1 places only what the user actually chose and parks the rest
-    // OFF-GRID, so pass 2 can tell "not placed yet" from "placed at 0,0".
+    if (!icon_place_begin(&g_place, n, current_grid().cols, rows_that_fit())) {
+        wm_logf("desktop: no memory to place %d icon(s)", n);
+        return;
+    }
     for (int i = 0; i < n; i++) {
-        icon_col[i] = icon_row[i] = -1; // off-grid: never drawn, never hit-tested
-        home_col[i] = home_row[i] = -1;
-        if (!item_visible(i)) continue;
-
-        char value[16];
-        if (g_auto_arrange) continue;   // packed in sort order, nothing kept where it was put
-        char *key = item_key(i);
-        int saved = key && wm_conf_get(DESKTOP_CONF_PATH, key, value, sizeof(value));
+        if (!item_visible(i) || g_auto_arrange) continue;   // packed in sort order: nothing kept where it was put
+        char value[24], *key = item_key(i);
+        struct icon_cell c;
+        if (key && wm_conf_get(DESKTOP_CONF_PATH, key, value, sizeof value) && icon_cell_parse(value, &c))
+            icon_place_put(&g_place, i, c.col, c.row);
         free(key);
-        if (!saved) continue;
-
-        // "<col>,<row>" -- split on the comma, then let knum.h's bounded
-        // parser handle each half. Stricter than the digit loops this
-        // replaced: those accepted trailing junk ("3,4x" parsed as 3,4),
-        // where this treats the whole field as malformed and leaves the
-        // icon to pass 2, matching how every other config value behaves.
-        const char *comma = k_strchr(value, ',');
-        if (!comma) continue;
-
-        uint64_t col = 0, row = 0;
-        if (!k_parse_u64_n(value, (size_t)(comma - value), &col)) continue;
-        if (!k_parse_u64(comma + 1, &row)) continue;
-
-        icon_col[i] = (int)col;
-        icon_row[i] = (int)row;
     }
-
-    // Pass 2: everything with no saved cell takes the first FREE one in
-    // the default column-major order -- Windows' rule for a new shortcut.
-    // Bounded by the pigeonhole: n icons occupy at most n cells, so one
-    // more slot than that is always free. Without memory for the sorted
-    // order, the folder's own order places them.
-    int *order = malloc((size_t)(n ? n : 1) * sizeof *order);
-    if (order) sort_order(order, n);
-    for (int o = 0; o < n; o++) {
-        int i = order ? order[o] : o;
-        if (!item_visible(i) || icon_col[i] >= 0) continue;
-        for (int slot = 0; slot <= n; slot++) {
-            int col = slot / per_col, row = slot % per_col;
-            if (cell_taken(col, row, i)) continue;
-            icon_col[i] = col;
-            icon_row[i] = row;
-            break;
-        }
-    }
+    int *order = malloc((size_t)(n ? n : 1) * 2 * sizeof *order);
+    if (!order) return;   // the saved ones alone, until the next reload
+    int *shown = order + n, count = 0;
+    sort_order(order, n);
+    for (int o = 0; o < n; o++)
+        if (item_visible(order[o])) shown[count++] = order[o];
+    icon_place_rest(&g_place, shown, count);
     free(order);
-    reflow_overflow();   // a saved cell this screen does not have, shown inside it
 }
 
 // `desktop.icon_size`, the same way: the registry knows the words, the
@@ -824,7 +739,7 @@ static void icon_size_reload(void) {
     g_icon_px = k_strcmp(word, "small") == 0 ? 32 :
                 k_strcmp(word, "large") == 0 ? 64 : 48;
     desktop_thumbs_reset();   // made at the old size
-    positions_loaded = 0;   // the saved cells again, pulled in for THIS size (reflow_overflow)
+    positions_loaded = 0;   // the saved cells again, pulled in for THIS size (icon_place_rest)
     WM_REDRAW();
     wm_damage_rect(0, 0, screen_w, screen_h);
 }
@@ -899,7 +814,7 @@ void desktop_poll_config(void) {
 // console's `gui icons` cannot disagree about where an icon is.
 static void icon_box(const struct icon_grid *g, int i, int *x, int *y, int *w, int *h) {
     int cx, cy;
-    icon_grid_cell_rect(g, icon_col[i], icon_row[i], &cx, &cy);
+    icon_grid_cell_rect(g, cell_of(i).col, cell_of(i).row, &cx, &cy);
     *x = cx + icon_dx();
     *y = cy;
     *w = icon_px();
@@ -1054,7 +969,7 @@ void desktop_draw_icons(void) {
             x += gdx;
             y += gdy;
         } else {
-            icon_grid_cell_rect(&g, icon_col[i], icon_row[i], &x, &y);
+            icon_grid_cell_rect(&g, cell_of(i).col, cell_of(i).row, &x, &y);
         }
 
         // The cell's x is the column's left; the icon sits centred.
@@ -1263,7 +1178,7 @@ static void damage_icon_hl(int i) {
     if (i < 0 || i >= item_count() || !item_visible(i)) return;
     struct icon_grid g = current_grid();
     int cx, cy, x, y, w, h;
-    icon_grid_cell_rect(&g, icon_col[i], icon_row[i], &cx, &cy);
+    icon_grid_cell_rect(&g, cell_of(i).col, cell_of(i).row, &cx, &cy);
     icon_hl_rect(cx, cy, &x, &y, &w, &h);
     wm_damage_rect(x, y, w, h);
 }
@@ -1309,7 +1224,7 @@ static void damage_selection_change(const uint32_t *before) {
         // screen is what was filled, and icon_box() is strictly inside
         // it -- damaging that left the overhang painted.
         int cx, cy;
-        icon_grid_cell_rect(&g, icon_col[i], icon_row[i], &cx, &cy);
+        icon_grid_cell_rect(&g, cell_of(i).col, cell_of(i).row, &cx, &cy);
         icon_hl_rect(cx, cy, &x, &y, &w, &h);
         wm_damage_rect(x, y, w, h);
     }
@@ -1381,7 +1296,7 @@ void desktop_handle_click(int mx, int my) {
     // this doesn't change the select/double-click behavior above.
     struct icon_grid g = current_grid();
     int ix, iy;
-    icon_grid_cell_rect(&g, icon_col[idx], icon_row[idx], &ix, &iy);
+    icon_grid_cell_rect(&g, cell_of(idx).col, cell_of(idx).row, &ix, &iy);
     icon_drag_start(&drag, idx, mx, my, ix, iy);
     drag_px = ix;
     drag_py = iy;
@@ -1397,79 +1312,14 @@ void desktop_handle_click(int mx, int my) {
                   rb_is_selected(&sel, idx) && rb_selected_count(&sel) > 1);
     if (group_drag) {
         for (int i = 0; i < item_count(); i++) {
-            drag_start_col[i] = icon_col[i];
-            drag_start_row[i] = icon_row[i];
+            drag_start_col[i] = cell_of(i).col;
+            drag_start_row[i] = cell_of(i).row;
         }
     }
 
     damage_selection_change(sel_before);
     free(sel_before);
     WM_REDRAW();
-}
-
-// Whether (col, row) already belongs to some OTHER icon (not `exclude`,
-// the one currently being dropped) -- O(item_count()), fine
-// at this scale (a handful of icons).
-static int cell_taken(int col, int row, int exclude) {
-    for (int i = 0; i < item_count(); i++) {
-        if (i == exclude) continue;
-        if (icon_col[i] == col && icon_row[i] == row) return 1;
-        if (home_col[i] == col && home_row[i] == row) return 1;
-    }
-    return 0;
-}
-
-// Nearest cell to (col, row) not already occupied by another icon --
-// searches outward ring by ring (Chebyshev distance) so dropping an
-// icon onto an already-occupied cell settles it into an adjacent free
-// one instead of the two silently overlapping. Ties within a ring
-// resolve to whichever cell the scan order (top row of the ring,
-// left to right) hits first -- not a strict Euclidean-nearest
-// tiebreak, but close enough at icon-grid scale. Always terminates:
-// n icons can occupy at most n cells, so a search out to that many
-// rings is guaranteed to find a free one.
-static void nearest_free_cell(const struct icon_grid *g, int col, int row,
-                               int exclude, int *out_col, int *out_row) {
-    if (!cell_taken(col, row, exclude)) { *out_col = col; *out_row = row; return; }
-
-    for (int radius = 1; radius <= item_count(); radius++) {
-        for (int dr = -radius; dr <= radius; dr++) {
-            for (int dc = -radius; dc <= radius; dc++) {
-                // Skip the interior -- already checked at a smaller radius.
-                if (dc > -radius && dc < radius && dr > -radius && dr < radius) continue;
-                int c = col + dc, r = row + dr;
-                if (c < 0 || c >= g->cols || r < 0 || r >= rows_that_fit()) continue;
-                if (!cell_taken(c, r, exclude)) { *out_col = c; *out_row = r; return; }
-            }
-        }
-    }
-    *out_col = col; *out_row = row; // unreachable in practice -- see comment above
-}
-
-// A CELL OFF THE SCREEN -- past the last column or below the last row
-// above the taskbar, after a smaller resolution or bigger icons -- is
-// SHOWN in the nearest free cell that fits, and NOT SAVED: the saved
-// cell is the icon's home, and a later bigger screen puts it back there
-// (KDE Plasma keeps positions per screen size; Windows moves them for
-// good). Only a drag or a sort writes a position. The pull-in is worked
-// out again from the saved cells at every reload, so the same size
-// always shows the same layout.
-static void reflow_overflow(void) {
-    if (!positions_loaded) return;   // the default layout already fits
-    struct icon_grid g = current_grid();
-    int limit = rows_that_fit();
-    for (int i = 0; i < item_count(); i++) {
-        if (!item_visible(i) || icon_col[i] < 0) continue;
-        if (icon_col[i] < g.cols && icon_row[i] < limit) continue;
-        int col = icon_col[i] >= g.cols ? g.cols - 1 : icon_col[i];
-        int row = icon_row[i] >= limit ? limit - 1 : icon_row[i];
-        int fc, fr;
-        nearest_free_cell(&g, col, row, i, &fc, &fr);
-        home_col[i] = icon_col[i];
-        home_row[i] = icon_row[i];
-        icon_col[i] = fc;
-        icon_row[i] = fr;
-    }
 }
 
 // Extra top margin damage_icon_row()/desktop_update_drag() pad their
@@ -1604,6 +1454,8 @@ void desktop_update_drag(int mx, int my, uint8_t buttons) {
     }
 
     struct icon_grid g = current_grid();
+    g_place.cols = g.cols;   // as they are NOW: a font change moves them with no reload
+    g_place.rows = rows_that_fit();
 
     // A WINDOW TOOK THE DROP (wm_dnd.c), or an ICON did (a folder, an
     // app, the Recycle Bin): the icon goes back to its cell -- the drag
@@ -1634,26 +1486,12 @@ void desktop_update_drag(int mx, int my, uint8_t buttons) {
             icon_drag_update(&drag, &g, mx, my, &pcol, &prow);
             int dcol = pcol - drag_start_col[drag.index];
             int drow = prow - drag_start_row[drag.index];
-            // Clear the movers first so a member's OLD cell never blocks
-            // another member's target during nearest_free_cell().
-            for (int i = 0; i < item_count(); i++) {
-                if (rb_is_selected(&sel, i)) { icon_col[i] = -1; icon_row[i] = -1; }
-            }
-            for (int i = 0; i < item_count(); i++) {
-                if (!rb_is_selected(&sel, i)) continue;
-                if (!item_visible(i)) continue;
-                int wc = drag_start_col[i] + dcol;
-                int wr = drag_start_row[i] + drow;
-                if (wc < 0) wc = 0;
-                if (wc >= g.cols) wc = g.cols - 1;
-                if (wr < 0) wr = 0;
-                if (wr >= rows_that_fit()) wr = rows_that_fit() - 1;   // never saved below the taskbar
-                int fc, fr;
-                nearest_free_cell(&g, wc, wr, i, &fc, &fr);
-                icon_col[i] = fc;
-                icon_row[i] = fr;
-                save_position(i);
-            }
+            int *item = malloc((size_t)item_count() * sizeof *item), n = 0;
+            for (int i = 0; item && i < item_count(); i++)
+                if (rb_is_selected(&sel, i) && item_visible(i)) item[n++] = i;
+            icon_place_drop_set(&g_place, item, n, dcol, drow);
+            for (int k = 0; k < n; k++) save_position(item[k]);
+            free(item);
         }
         wm_damage_workarea();
         icon_drag_end(&drag);
@@ -1666,20 +1504,10 @@ void desktop_update_drag(int mx, int my, uint8_t buttons) {
 
     int col, row;
     icon_drag_update(&drag, &g, mx, my, &col, &row);
-    if (row >= rows_that_fit()) row = rows_that_fit() - 1;   // as a group's: never below the taskbar
-    nearest_free_cell(&g, col, row, drag.index, &col, &row);
     damage_icon_row(&g, drag_py); // wherever it was last dragged to...
-    // A pulled-in icon DRAGGED back onto the cell it is shown in was put
-    // there on purpose: saved, so a bigger screen keeps it (a click is not
-    // a drag and saves nothing).
-    if (col != icon_col[drag.index] || row != icon_row[drag.index] ||
-        (drag_moved && home_col[drag.index] >= 0)) {
-        icon_col[drag.index] = col;
-        icon_row[drag.index] = row;
-        save_position(drag.index);
-    }
+    if (icon_place_drop(&g_place, drag.index, col, row, drag_moved)) save_position(drag.index);
     int fx, fy;
-    icon_grid_cell_rect(&g, icon_col[drag.index], icon_row[drag.index], &fx, &fy);
+    icon_grid_cell_rect(&g, cell_of(drag.index).col, cell_of(drag.index).row, &fx, &fy);
     damage_icon_row(&g, fy); // ...and wherever it actually settled (the snap itself)
     icon_drag_end(&drag);
     if (g_auto_arrange) {   // back into its place in the order
@@ -2331,7 +2159,7 @@ static int rename_rect(int *x, int *y, int *w, int *h) {
     if (g_rename < 0 || !item_visible(g_rename)) return 0;
     struct icon_grid g = current_grid();
     int cx, cy;
-    icon_grid_cell_rect(&g, icon_col[g_rename], icon_row[g_rename], &cx, &cy);
+    icon_grid_cell_rect(&g, cell_of(g_rename).col, cell_of(g_rename).row, &cx, &cy);
     *x = cx + 2 + cell_pad();
     *y = cy + icon_px() + 2;
     *w = icon_col_w() - 4;
@@ -2599,7 +2427,7 @@ static void resort(void) {
     positions_loaded = 0;
     desktop_load_positions();
     for (int i = 0; i < item_count(); i++)
-        if (icon_col[i] >= 0) save_position(i);
+        if (cell_of(i).col >= 0) save_position(i);
     wm_damage_rect(0, 0, screen_w, screen_h);
     WM_REDRAW();
 }

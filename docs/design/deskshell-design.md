@@ -939,7 +939,8 @@ off); the build to time is `733fbe462`'s, whose `toywm` still draws the icons.
 5. **The desktop's icons** (picked 2026-12-23, above), in steps that each
    build and pass on their own:
    1. **BUILT 2026-12-23.** The bench (`desktop_latency.py`); the ASUS still to time.
-   2. The placement rules into `base/`, toywm on them.
+   2. **BUILT 2026-12-23.** The placement rules into `base/icon_place.h`, toywm
+      on them (`icon_place_hostcheck.py`).
    3. The view: placed icons, over a picture, a launcher's name and icon.
    4. The surface: its layer, its ink, the pointer and the keys routed to it.
    5. The icons moved over, toywm's deleted in the same change.

@@ -12,6 +12,7 @@
 | `dirsort.h` | Ordering a directory listing, in one place. |
 | `human.h` | "1.2K", "4.0M" -- a byte count a person reads, for `-h`-style output, with the LC_NUMERIC locale's decimal mark ("1,2K" in Finland). |
 | `icon_grid.h` | A small reusable icon-grid geometry + drag-to-reposition helper. |
+| `icon_place.h` | WHERE EACH ICON OF A HAND-ARRANGED VIEW IS: a cell for every item, which the person chose by dragging or which it took because it was free -- the desktop's rules, with no drawing, no pixels and no... |
 | `rubberband.h` | Rubber-band selection: drag a rectangle over a set of items and select what it touches, the way every desktop and file manager does it. |
 | `tosh.h` | tosh -- the SaunaOS shell (t + OS + h), running in ring 3. |
 | `tosh_jobs.h` | The shell's JOB TABLE: what `jobs`, `fg` and `bg` are lists of. |

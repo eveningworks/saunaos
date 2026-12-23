@@ -498,6 +498,7 @@ Full entries: [`docs/tools/hostchecks.md`](tools/hostchecks.md).
 - `hash_hostcheck.py` -- Check /lib/libhash.so's algorithms against hashlib and zlib, on the HOST
 - `heap_hostcheck.py` -- Fuzz kernel/lib/heap_core.c on the HOST, with its own invariants checked
 - `hid_parse_hostcheck.py` -- Check kernel/lib/hid_parse.c against REAL report descriptors, on the host
+- `icon_place_hostcheck.py` -- Check userland/libs/base/icon_place.c -- where each icon of a
 - `indeo3_hostcheck.py` -- Check userland/libs/media/uvid_indeo3.c (Indeo Video 3) against FFmpeg, on the HOST
 - `libc_fmt_hostcheck.py` -- tolibc's printf, sscanf, strtod and strtold against glibc's, on the HOST
 - `mediaparse_hostcheck.py` -- The kernel's removable-media parsers against a hostile stick, on the host

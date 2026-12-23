@@ -663,6 +663,14 @@ the rest in the sweep. Each stays a standalone script with its own
   must not paint the ground again. Prints a hash of every frame, so two
   versions of the file can be compared. `--positive-control
   reach|black|outline|strip|ground`, each must fail. Needs only gcc.
+- **`icon_place_hostcheck.py`** -- compiles `userland/libs/base/icon_place.c`,
+  the cells of a hand-arranged desktop's icons, and holds it to a model of the
+  rules written in Python: 400 seeded desktops, each filled and then dragged
+  about, every cell compared after every step. Saved cells kept, the others
+  into the first free ones, a cell this screen does not have shown inside it
+  with the saved one kept, a drop and a set's drop, no two icons in one cell,
+  and `col,row` read back with damage refused. `--positive-control
+  [home|set|clamp]` breaks one rule each.
 - **`uregion_hostcheck.py`** -- compiles `userland/libs/base/uregion.c`, the
   rect-list region the compositor clips each window to once the opaque
   windows above it are subtracted, with the host gcc, and replays every
