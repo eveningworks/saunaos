@@ -741,13 +741,24 @@ int title_btn_at(const struct window *w, int mx, int my);
 
 // A window's title-bar TABS, laid out ONCE for drawing, hit-testing and
 // `gui windows --json` -- three callers that must not disagree.
+//
+// WHAT DOES NOT FIT SCROLLS: tabs first .. first + shown - 1 are in the bar,
+// the active one always among them, and an arrow stands at an end with more
+// beyond it (its w is 0 with none). An arrow IS the tab just past that end,
+// for the hit test and the hover alike -- a click selects it, and it scrolls
+// into view.
 struct tab_rects {
-    int n, y, h;                    // y/h shared by every tab
-    int x[WIN_TABS_MAX], w[WIN_TABS_MAX];
-    int close_x[WIN_TABS_MAX], close_y, close_size;
+    int n, first, shown;
+    int x0, w, step, y, h;          // tab i, when shown, is at x0 + (i - first) * step
+    int close_dx, close_y, close_size;
+    int prev_x, next_x, arrow_w;    // arrow_w 0: every tab fits
     int new_x, new_y, new_size;     // the "+" after the last tab
 };
 void title_tabs(const struct window *win, struct tab_rects *t);
+static inline int title_tab_shown(const struct tab_rects *t, int i) {
+    return i >= t->first && i < t->first + t->shown;
+}
+static inline int title_tab_x(const struct tab_rects *t, int i) { return t->x0 + (i - t->first) * t->step; }
 // Tell the client a tab was clicked (WIN_EV_TAB).
 void wm_client_send_tab(struct window *win, int tab, int action);
 

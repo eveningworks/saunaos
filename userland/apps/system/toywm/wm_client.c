@@ -1670,13 +1670,17 @@ static void req_tabs(int from, struct wmchan_msg *m) {
     int idx = find_client_window(from, m->window);
     if (idx < 0) return;
     struct window *w = windows[idx];
-    int n = m->a < 0 ? 0 : m->a > WIN_TABS_MAX ? WIN_TABS_MAX : m->a;
+    int n = m->a < 0 ? 0 : m->a > WIN_TABS_LIMIT ? WIN_TABS_LIMIT : m->a;
+    if (!wm_window_reserve_tabs(w, n)) n = n < w->ntabs ? n : w->ntabs;
     for (int i = w->ntabs; i < n; i++) {
         wm_window_set_tab(w, i, "");
         w->tab_icon[i] = WIN_TAB_ICON_FOLDER;
     }
     w->ntabs = n;
     w->active_tab = m->b >= 0 && m->b < n ? m->b : 0;
+    struct tab_rects t;   // where the strip has scrolled to is kept, so it moves no more than it must
+    title_tabs(w, &t);
+    w->tab_first = t.first;
     wm_damage_titlebar(w);
     WM_REDRAW();
 }

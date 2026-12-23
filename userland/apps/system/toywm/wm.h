@@ -241,8 +241,10 @@ struct window {
     int not_responding;   // no answer within WM_PING_TIMEOUT_TICKS
     // TITLE-BAR TABS (WIN_REQ_TABS), drawn in place of the title; the
     // client decides what they are, this only draws and reports clicks.
-    char *tab[WIN_TABS_MAX];      // wm_window_set_tab(); valid below ntabs
-    int tab_icon[WIN_TABS_MAX];   // WIN_TAB_ICON_*
+    char **tab;           // wm_window_set_tab(); valid below ntabs, grown by wm_window_reserve_tabs()
+    int *tab_icon;        // WIN_TAB_ICON_* | WIN_TAB_F_*
+    int tab_cap, tab_icon_cap;
+    int tab_first;        // the first tab the bar shows, when they do not all fit
     int ntabs;            // 0 = no tabs: the title as ever
     int active_tab;
     // A long title or tab label arriving in pieces (WIN_TEXT_PIECE): the
@@ -398,6 +400,7 @@ void wm_run(void);
 // A window's title and tab labels, copied to fit. Out of memory keeps the
 // old text (and logs). wm_window_free_text() is wm_windows_reap()'s.
 void wm_window_set_title(struct window *w, const char *s);
+int  wm_window_reserve_tabs(struct window *w, int n);
 void wm_window_set_tab(struct window *w, int i, const char *s);
 void wm_window_free_text(struct window *w);
 

@@ -84,6 +84,13 @@ def wait_content(dbg, w, h, timeout=5.0):
     return npwin(dbg)
 
 
+def bare_title(w):
+    """A point on the title bar that only moves the window: past the tabs and
+    their "+", which take a press of their own."""
+    n = w.get("new_tab")
+    return (n["x"] + n["size"] + 12, w["y"] + 8) if n else (w["x"] + w["w"] // 2, w["y"] + 8)
+
+
 def rect_of(w):
     return (w["x"], w["y"], w["w"], w["h"])
 
@@ -173,7 +180,7 @@ def run(dbg, qmp, tmp, res):
     res.check("Calculator opened beside Notepad", calc is not None)
     if calc:
         # Raise Notepad again by its title bar, then open the menu.
-        dbg.click(win["x"] + win["w"] // 2, win["y"] + 8)
+        dbg.click(*bare_title(npwin(dbg)))
         dbg.settle()
         dbg.click(view[0] + view[2] // 2, view[1] + view[3] // 2)
         wait_layout(dbg, content, lambda l: l.popups() == [0])
@@ -228,7 +235,7 @@ def run(dbg, qmp, tmp, res):
     st = dbg.json("gui state --json")
     work_bottom = st["screen"]["h"] - st["taskbar_h"]
     win = npwin(dbg)
-    tx0, ty0 = win["x"] + win["w"] // 2, win["y"] + 8
+    tx0, ty0 = bare_title(win)
     ty1 = work_bottom - 70                   # menu bar ends ~50px above the taskbar
     dbg.send(f"gui drag {tx0} {ty0} {tx0} {ty1}")
     dbg.settle()

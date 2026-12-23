@@ -125,10 +125,13 @@ void cmd_windows(struct dbg_out *o, int json) {
                 for (int k = 0; k < t.n; k++) {
                     dbg_out_printf(o, "%s{\"label\":\"", k ? "," : "");
                     dbg_out_jstr(o, w->tab[k]);
-                    dbg_out_printf(o, "\",\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,"
+                    // One scrolled out of the bar has no rect: w 0.
+                    int in = title_tab_shown(&t, k), x = in ? title_tab_x(&t, k) : 0;
+                    dbg_out_printf(o, "\",\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,\"modified\":%s,"
                                  "\"close\":{\"x\":%d,\"y\":%d,\"size\":%d}}",
-                                 t.x[k], t.y, t.w[k], t.h,
-                                 t.close_x[k], t.close_y, t.close_size);
+                                 x, t.y, in ? t.w : 0, t.h,
+                                 w->tab_icon[k] & WIN_TAB_F_MODIFIED ? "true" : "false",
+                                 in ? x + t.close_dx : 0, t.close_y, t.close_size);
                 }
                 if (t.n)
                     dbg_out_printf(o, "],\"new_tab\":{\"x\":%d,\"y\":%d,\"size\":%d},",

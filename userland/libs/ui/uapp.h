@@ -1105,11 +1105,12 @@ int  uapp_scanout(const struct uapp *a);      // drawing the display's own buffe
 void uapp_track_child(struct uapp *a, int pid);
 // TABS IN THE TITLE BAR, drawn by the compositor (win_proto.h's
 // WIN_REQ_TABS): `n` labels, `active` the chosen one; n = 0 takes them
-// away and the title shows again. Clicks arrive as desc.on_tab. Sends
-// n + 1 requests, so call it when the tabs CHANGE, not per frame.
+// away and the title shows again. Clicks arrive as desc.on_tab. Sends a
+// request, and one per tab that differs from the last call, so call it
+// when the tabs CHANGE, not per frame.
 // 1 when all were sent, 0 when the channel refused one.
 int uapp_set_tabs(struct uapp *a, const char *const *labels, int n, int active);
-// Each tab's icon (WIN_TAB_ICON_*), sent with the NEXT uapp_set_tabs().
+// Each tab's icon (WIN_TAB_ICON_*, | WIN_TAB_F_MODIFIED), sent with the NEXT uapp_set_tabs().
 // Unset tabs keep the folder every tab had before.
 void uapp_set_tab_icons(struct uapp *a, const int *icons, int n);
 int uapp_set_title(struct uapp *a, const char *title);

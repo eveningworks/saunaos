@@ -20,6 +20,7 @@
 #include <limits.h>
 #include <stdlib.h>   // free: the client widget map; realloc: the window table
 #include <string.h>   // a window's title, copied to fit
+#include "base/ugrow.h"
 #include "wm_internal.h"
 #include "wm_keep.h"
 #include "wm_spawn.h"   // launches start off the frame
@@ -802,8 +803,16 @@ void wm_window_set_title(struct window *w, const char *s) {
     wm_winview_dirty();
 }
 
+// Room for `n` tabs, new slots empty. 0 when memory is out: the old ones stand.
+int wm_window_reserve_tabs(struct window *w, int n) {
+    int was = w->tab_cap;
+    if (!UGROW(w->tab_icon, w->tab_icon_cap, n) || !UGROW(w->tab, w->tab_cap, n)) return 0;
+    for (int i = was; i < w->tab_cap; i++) w->tab[i] = 0;
+    return 1;
+}
+
 void wm_window_set_tab(struct window *w, int i, const char *s) {
-    if (i < 0 || i >= WIN_TABS_MAX) return;
+    if (i < 0 || i >= w->tab_cap) return;
     char *p = text_copy(s, "tab label");
     if (!p) { if (!w->tab[i]) w->tab[i] = g_no_text; return; }
     text_free(w->tab[i]);
@@ -813,7 +822,12 @@ void wm_window_set_tab(struct window *w, int i, const char *s) {
 void wm_window_free_text(struct window *w) {
     text_free(w->title);
     w->title = 0;
-    for (int i = 0; i < WIN_TABS_MAX; i++) { text_free(w->tab[i]); w->tab[i] = 0; }
+    for (int i = 0; i < w->tab_cap; i++) text_free(w->tab[i]);
+    free(w->tab);
+    free(w->tab_icon);
+    w->tab = 0;
+    w->tab_icon = 0;
+    w->tab_cap = w->tab_icon_cap = w->ntabs = 0;
     free(w->text_part);
     w->text_part = 0;
 }

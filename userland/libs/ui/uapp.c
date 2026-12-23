@@ -643,26 +643,51 @@ void text_keep(char **to, const char *s) {
     *to = n;
 }
 
-static int g_tab_icon[WIN_TABS_MAX];
-static char *g_tab_label[WIN_TABS_MAX];   // as last set, for uapp_declare()
-static int g_ntabs, g_tab_active;
+// The tabs as last set, for uapp_declare(), and whether each has been told.
+struct title_tab { char *label; int icon; int sent; };
+static struct title_tab *g_tab;
+static int g_tab_cap, g_ntabs, g_tab_active, g_tabs_told = -1;
+
+// Room for `n`, new slots empty.
+static int tabs_reserve(int n) {
+    int was = g_tab_cap;
+    if (!UGROW(g_tab, g_tab_cap, n)) return 0;
+    memset(g_tab + was, 0, (size_t)(g_tab_cap - was) * sizeof *g_tab);
+    return 1;
+}
 
 void uapp_set_tab_icons(struct uapp *a, const int *icons, int n) {
     (void)a;
-    for (int i = 0; i < WIN_TABS_MAX; i++) g_tab_icon[i] = icons && i < n ? icons[i] : 0;
+    if (!tabs_reserve(n)) return;
+    for (int i = 0; i < g_tab_cap; i++) {
+        int icon = icons && i < n ? icons[i] : 0;
+        if (icon != g_tab[i].icon) g_tab[i].sent = 0;
+        g_tab[i].icon = icon;
+    }
 }
 
+// ONLY THE TABS THAT CHANGED are told: a request each, and a client that
+// opens its thirtieth tab would otherwise send thirty-one.
 static int send_tabs(struct uapp *a) {
     int ok = wmchan_send(WIN_REQ_TABS, a->window, g_ntabs, g_tab_active, 0, 0);
-    for (int i = 0; i < g_ntabs && ok; i++)
-        ok = wmchan_send_text(WIN_REQ_TAB, a->window, i, g_tab_icon[i], g_tab_label[i] ? g_tab_label[i] : "");
+    for (int i = 0; i < g_ntabs && ok; i++) {
+        if (g_tab[i].sent && i < g_tabs_told) continue;   // past the last count, the compositor forgot it
+        ok = wmchan_send_text(WIN_REQ_TAB, a->window, i, g_tab[i].icon, g_tab[i].label ? g_tab[i].label : "");
+        g_tab[i].sent = ok;
+    }
+    g_tabs_told = ok ? g_ntabs : 0;
     return ok;
 }
 
 int uapp_set_tabs(struct uapp *a, const char *const *labels, int n, int active) {
     if (n < 0) n = 0;
-    if (n > WIN_TABS_MAX) n = WIN_TABS_MAX;
-    for (int i = 0; i < n; i++) text_keep(&g_tab_label[i], labels[i]);
+    if (n > WIN_TABS_LIMIT) n = WIN_TABS_LIMIT;
+    if (!tabs_reserve(n)) return 0;
+    for (int i = 0; i < n; i++) {
+        if (g_tab[i].label && !strcmp(g_tab[i].label, labels[i])) continue;
+        text_keep(&g_tab[i].label, labels[i]);
+        g_tab[i].sent = 0;
+    }
     g_ntabs = n;
     g_tab_active = active;
     return send_tabs(a);
@@ -1474,6 +1499,7 @@ void uapp_declare(struct uapp *a) {
         // of this still gets an app that ticks.
         a->timer_armed = wmchan_send(WIN_REQ_TIMER, a->window, (int)a->tick_ms, 0, 0, 0);
     }
+    g_tabs_told = 0;   // a new compositor knows none of them
     if (g_ntabs) send_tabs(a);
 }
 

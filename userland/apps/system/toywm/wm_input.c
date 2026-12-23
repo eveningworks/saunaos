@@ -100,10 +100,20 @@ static int title_tab_hit(const struct window *w, int mx, int my, int *out_tab) {
     title_tabs(w, &t);
     *out_tab = -1;
     if (uui_hit(t.new_x, t.new_y, t.new_size, t.new_size, mx, my)) return 5;
-    for (int i = 0; i < t.n; i++) {
-        if (!uui_hit(t.x[i], t.y, t.w[i], t.h, mx, my)) continue;
+    // An arrow is the tab just past its end (struct tab_rects).
+    if (t.arrow_w && t.first > 0 && uui_hit(t.prev_x, t.y, t.arrow_w, t.h, mx, my)) {
+        *out_tab = t.first - 1;
+        return 3;
+    }
+    if (t.arrow_w && t.first + t.shown < t.n && uui_hit(t.next_x, t.y, t.arrow_w, t.h, mx, my)) {
+        *out_tab = t.first + t.shown;
+        return 3;
+    }
+    for (int i = t.first; i < t.first + t.shown; i++) {
+        int x = title_tab_x(&t, i);
+        if (!uui_hit(x, t.y, t.w, t.h, mx, my)) continue;
         *out_tab = i;
-        return uui_hit(t.close_x[i], t.close_y, t.close_size, t.close_size, mx, my) ? 4 : 3;
+        return uui_hit(x + t.close_dx, t.close_y, t.close_size, t.close_size, mx, my) ? 4 : 3;
     }
     return -1;
 }
@@ -292,6 +302,9 @@ void wm_begin_resize(int ri, int edges, int mx, int my) {
 // share of its width -- as on Windows and KWin; a press that does not
 // move only raises it.
 static int drag_unsnap;
+// A press on a TAB selects it, and moves the window only past the same few
+// pixels: a click that trembles must not nudge the window.
+static int drag_hold;
 int drag_press_x, drag_press_y;
 #define UNSNAP_SLOP 4
 
@@ -307,6 +320,7 @@ void wm_begin_move(int i, int mx, int my) {
     drag_press_x = mx;
     drag_press_y = my;
     drag_unsnap = w->state == WIN_MAXIMIZED || w->snap;
+    drag_hold = 0;
     move_outline_mode = mode_is_outline("desktop.move_mode");
     if (wm_damage_pending()) WM_REDRAW();   // a raise damaged its rects; a front window changed nothing
 }
@@ -433,8 +447,9 @@ void wm_handle_left_click(int mx, int my) {
             // THE TABS: a tab is chosen on PRESS (Explorer's and every
             // browser's) and the window raised, as any title-bar click
             // raises it; its close box and the "+" arm like the buttons
-            // above and act on release. None of them starts a drag or
-            // counts toward a double click.
+            // above and act on release. A drag of a TAB moves the window --
+            // a bar full of them has little else to hold -- and none of
+            // them counts toward a double click.
             int tab;
             int tk = title_tab_hit(w, mx, my, &tab);
             if (tk == 3) {
@@ -442,6 +457,8 @@ void wm_handle_left_click(int mx, int my) {
                 w = windows[window_count - 1];
                 wm_client_send_tab(w, tab, WIN_TAB_SELECT);
                 wm_damage_titlebar(w);
+                wm_begin_move(window_count - 1, mx, my);
+                drag_hold = 1;
                 WM_REDRAW();
                 return;
             }
@@ -1283,12 +1300,15 @@ void wm_update_drag_resize(int mx, int my, uint8_t buttons) {
     // (wm_kbdmove.h); everything below reads `buttons` for the drag alone.
     wm_kbdmove_tick(mx, my);
     if (wm_kbdmove_holds()) buttons |= 0x1;
-    if (wm_ref_get(dragging) && (buttons & 0x1) && drag_unsnap) {
+    if (wm_ref_get(dragging) && (buttons & 0x1) && (drag_unsnap || drag_hold)) {
         int dx = mx - drag_press_x, dy = my - drag_press_y;
-        if (dx * dx + dy * dy >= UNSNAP_SLOP * UNSNAP_SLOP) unsnap_for_drag(mx, my);
+        if (dx * dx + dy * dy >= UNSNAP_SLOP * UNSNAP_SLOP) {
+            drag_hold = 0;
+            if (drag_unsnap) unsnap_for_drag(mx, my);
+        }
     }
     struct window *dw = wm_ref_get(dragging);
-    if (dw && !(drag_unsnap && (buttons & 0x1))) {
+    if (dw && !((drag_unsnap || drag_hold) && (buttons & 0x1))) {
         if (buttons & 0x1) {
             struct window *w = dw;
             // THE DROP TARGETS: an edge, a corner or the top, shown as the
@@ -1538,10 +1558,19 @@ void wm_update_drag_resize(int mx, int my, uint8_t buttons) {
 static struct wm_ref g_mid_win;   // the window a middle press armed a tab of (none: zero)
 static int g_mid_tab = -1;
 
+// Whether tab `i` is in the bar -- not one an arrow stands for, whose name
+// nobody can see and a middle click must not close.
+static int tab_in_bar(const struct window *w, int i) {
+    struct tab_rects t;
+    title_tabs(w, &t);
+    return title_tab_shown(&t, i);
+}
+
 int wm_title_tab_middle_press(int mx, int my) {
     int kind = -1, i = title_btn_hit_test(mx, my, &kind);
     if (i < 0 || (kind != 3 && kind != 4)) return 0;
     if (wm_dialog_blocker(i) >= 0) return 1;   // a modal owner takes nothing, its tabs included
+    if (!tab_in_bar(windows[i], title_tab_idx)) return 1;
     g_mid_win = wm_ref_of(windows[i]);
     g_mid_tab = title_tab_idx;
     return 1;
@@ -1551,7 +1580,7 @@ void wm_title_tab_middle_update(int mx, int my, uint8_t buttons) {
     struct window *w = wm_ref_get(g_mid_win);
     if (!w || (buttons & WIN_MOUSE_BTN_MIDDLE)) return;
     int tab = -1, kind = title_tab_hit(w, mx, my, &tab);
-    if ((kind == 3 || kind == 4) && tab == g_mid_tab) wm_client_send_tab(w, tab, WIN_TAB_CLOSE);
+    if ((kind == 3 || kind == 4) && tab == g_mid_tab && tab_in_bar(w, tab)) wm_client_send_tab(w, tab, WIN_TAB_CLOSE);
     g_mid_win = WM_REF_NONE;
     g_mid_tab = -1;
 }
@@ -1581,6 +1610,7 @@ void wm_update_title_btn_press(int mx, int my, uint8_t buttons) {
     // damaged FIRST: a close moves the window out from under `ai`.
     damage_title_buttons(ai);   // the pressed look leaves
     if (now_over && title_btn_armed_kind >= 4) {
+        if (title_btn_armed_kind == 5) bring_to_front(ai);   // a new tab is to be used
         wm_client_send_tab(w,
                            title_btn_armed_kind == 5 ? -1 : title_tab_idx,
                            title_btn_armed_kind == 5 ? WIN_TAB_NEW : WIN_TAB_CLOSE);
