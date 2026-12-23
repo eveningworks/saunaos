@@ -65,12 +65,12 @@ def editor_ink(dbg, qmp, title, tmp):
     if not dbg.window_settled(title):
         return None, None
     wd = dbg.widgets(title)
-    if "tabs" not in wd or "status" not in wd:
+    if "toolbar" not in wd or "status" not in wd:
         return None, None
-    x0 = wd["tabs"]["screen"]["x"]
-    y0 = wd["tabs"]["screen"]["y"] + wd["tabs"]["h"]
+    x0 = wd["toolbar"]["screen"]["x"]
+    y0 = wd["toolbar"]["screen"]["y"] + wd["toolbar"]["h"]
     y1 = wd["status"]["screen"]["y"]
-    x1 = x0 + wd["tabs"]["w"]
+    x1 = x0 + wd["toolbar"]["w"]
     png = os.path.join(tmp, "shot.png")
     qmp.screenshot(png)
     raw = Image.open(png).convert("L").crop((x0, y0, x1, y1)).tobytes()

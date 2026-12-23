@@ -150,6 +150,31 @@ LIBC_OWN = ["userland/libs/libc/stat.c", "userland/libs/libc/time.c", "userland/
 # Each control: (source, before, after, cases that must go red). The edit
 # is applied to a COPY; the checked-in file is never touched.
 CONTROLS = [
+    # An edit that leaves the later lines' syntax states standing: a comment opened above does not reach them.
+    ("userland/libs/ui/utext.c",
+     "        while (t->syn.n > 0 && t->syn.idx[t->syn.n - 1] > at) t->syn.n--;\n",
+     "",
+     ["syntax"]),
+    # A comment that ends with its line.
+    ("userland/libs/base/usyntax.c",
+     "        if (r->flags & F_MULTI) sc->state = ri + 1;\n",
+     "",
+     ["syntax"]),
+    # Bold's marks taken for italic's: Italic on bold text strips a star of each.
+    ("userland/apps/apps/notepad/np_format.c",
+     "    return run % 2 == 1;\n",
+     "    return 1;\n",
+     ["npformat"]),
+    # A Markdown button as two steps of the history: one Ctrl+Z leaves half the marks.
+    ("userland/libs/ui/uui_undo.c",
+     "void uui_undo_begin(struct uui_undo *u) {\n",
+     "void uui_undo_begin(struct uui_undo *u) {\n    if (u) return;\n",
+     ["npformat"]),
+    # Replace offered with nothing found.
+    ("userland/libs/ui/uui_findbar.c",
+     "    if (f->pressed >= 0 && greyed(f, f->pressed)) f->pressed = -1;\n    else if",
+     "    if",
+     ["findbar"]),
     # The alpha pass left to the first ground alone: what is half there comes out opaque.
     ("userland/libs/ui/uapp_window.c",
      "        top_paint(&w->top, &on, w->desc.layout, 0, w, k ? 0xFFFFFFu : 0);\n",
@@ -507,8 +532,8 @@ CONTROLS = [
     # The rename box at the default 128 bytes: a long name opens cut, and
     # Enter renames the file to the cut name.
     ("userland/libs/ui/uui_fileview.c",
-     "    uui_textbox_init_max(&fv->rename_box, e->name, UUI_TEXTBOX_NAME_MAX);\n",
-     "    uui_textbox_init(&fv->rename_box, e->name);\n",
+     "    uui_textbox_init_max(&fv->rename_box, label ? label : e->name, UUI_TEXTBOX_NAME_MAX);\n",
+     "    uui_textbox_init(&fv->rename_box, label ? label : e->name);\n",
      ["listcaps"]),
     # A filter bar whose positives on one field AND instead of OR: each is
     # its own group, so "Process is notepad" and "is fontd" match nothing.

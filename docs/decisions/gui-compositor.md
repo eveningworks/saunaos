@@ -3603,6 +3603,21 @@ and restored when chosen; the panes themselves are shared, so a tab
 costs paths, not listings. Closing the last tab closes the window, as
 in Explorer and every browser.
 
+**Any number of tabs, and a bar that can still be held** (2026-12-23, when
+Notepad's tabs moved here). The strip was eight tabs at most and broke off
+where they stopped fitting. Now they shrink to a floor and then SCROLL:
+the active one is always in the bar, and an arrow at an end stands for the
+tab just past it -- one more tab to the hit test, so it needed no control
+of its own. Chrome shrinks tabs to their icons and Firefox scrolls; a
+shrunken tab here would say nothing, since every one of an app's has the
+same icon. **The window is moved by a drag of a TAB** as well as of the
+empty bar, two title-bar heights of which the tabs never take: a press
+selects at once, as before, and the move starts a few pixels later, so a
+click that trembles moves nothing. Explorer and the browsers use that drag
+to reorder and tear tabs off; when tabs here can be either, the drag along
+the strip has to become theirs. A label carries `WIN_TAB_F_MODIFIED` for an
+unsaved document, drawn as `uui_tabs` draws it.
+
 ## The compositor never decodes a picture: `/bin/thumb` does
 
 The desktop draws a picture as its thumbnail (2026-10-10), and the

@@ -30,6 +30,9 @@ menu #bar {
         item std=find
         item "Find next" command=find_next accel="F3"
         item "Find previous" command=find_prev accel="Shift+F3"
+        // Not Ctrl+H, nor Ctrl+I for Italic: to a program those ARE Ctrl+Backspace
+        // and Ctrl+Tab, the same code with the same modifier.
+        item "Replace..." command=replace accel="Ctrl+R"
         separator
         item std=select_all
         // The text keeps Delete (Notepad's wants_key): the row says it.
@@ -53,6 +56,27 @@ menu #bar {
         separator
         item "Next tab" command=next_tab accel="Ctrl+PgDn"
         item "Previous tab" command=prev_tab accel="Ctrl+PgUp"
+        separator
+        item "Read" command=read accel="Ctrl+Shift+E"
+        separator
+        item "Zoom in" command=zoom_in accel="Ctrl+="
+        item "Zoom out" command=zoom_out accel="Ctrl+-"
+        item "Actual size" command=zoom_reset accel="Ctrl+0"
+    }
+    // Greyed unless the file is Markdown (np_format.h).
+    menu "Format" {
+        item "Bold" command=bold accel="Ctrl+B"
+        item "Italic" command=italic accel="Alt+I"
+        item "Strikethrough" command=strike
+        item "Code" command=code
+        separator
+        item "Text" command=text
+        item "Heading 1" command=h1 accel="Ctrl+1"
+        item "Heading 2" command=h2 accel="Ctrl+2"
+        item "Heading 3" command=h3 accel="Ctrl+3"
+        separator
+        item "List" command=list
+        item "Link" command=link accel="Ctrl+K"
     }
     menu "Help" {
         item std=keys
@@ -71,6 +95,13 @@ menu #ctx {
     separator
     item std=select_all
     item "Delete" command=delete accel="Del"
+}
+// The command bar's paragraph button (Text, Heading 1 ..).
+menu #paragraph {
+    item "Text" command=text
+    item "Heading 1" command=h1 accel="Ctrl+1"
+    item "Heading 2" command=h2 accel="Ctrl+2"
+    item "Heading 3" command=h3 accel="Ctrl+3"
 }
 options #options title="Notepad Options" size=100x36 {
     page "Editor" icon=tb-text note="Typing, tabs and long lines" {
@@ -91,12 +122,22 @@ options #options title="Notepad Options" size=100x36 {
         }
     }
     page "View" icon=tb-view note="What the window shows around the text" {
-        section "Show" {
+        section "Window" {
+            choice #tabs caption="Tabs" key=tabs {
+                item "In the title bar" value=title
+                item "Under the toolbar" value=toolbar
+            }
+            check #menubar "Menu bar" desc="Ctrl+M shows or hides it" key=menubar
+            check #statusbar "Status bar" key=status_bar
+        }
+        section "Page" {
+            choice #spacing caption="Line spacing" key=line_spacing {
+                item "Airy" value=airy
+                item "Tight" value=tight
+            }
             check #linenums "Line numbers" key=line_numbers
             check #linehighlight "Highlight the current line" key=line_highlight
-            check #cmdbar "Command bar" key=command_bar
-            check #statusbar "Status bar" key=status_bar
-            check #menubar "Menu bar" desc="F10 shows it while it is hidden" key=menu_bar
+            check #colours "Colour the text" desc="Markdown and C files" key=colours
             check #margin "Keep lines around the cursor" desc="Scrolling keeps 3 lines visible above and below it" key=scroll_margin
         }
         section "Markdown preview" {

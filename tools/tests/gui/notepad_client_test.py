@@ -1204,7 +1204,7 @@ def held_close_cancelled(dbg, res, pids):
     held = poll(lambda: held_closes(dbg) >= 1, 6)
     _click_ask(dbg, pid, 2)                   # Cancel: tab and window close given up
     poll(lambda: not dialog_buttons(dbg), 6)
-    for k in ("0xf793", "e"):                 # F10, e: File > Exit
+    for k in ("0xf793", "0xf781", "0xf785", "e"):   # F10, Down, Right, e: the folded menu's File > Exit
         dbg.send(f"gui key {k}")
         dbg.settle(0.3)
     for _ in range(2):                        # Don't Save, for each tab it asks about
@@ -1343,7 +1343,7 @@ def end_task_is_quiet(dbg, res, pids):
     the Calculator stays in front."""
     pid = spawn_notepad(dbg)
     pids.append(pid)
-    for k in ("0xf793", "0xf785", "o"):       # F10, Right, o: Edit > Options...
+    for k in ("0xf793", "0xf781", "0xf781", "0xf785", "o"):   # F10, Down, Down, Right, o: Edit > Options...
         dbg.send(f"gui key {k}")
         dbg.settle(0.3)
     poll(lambda: any("Notepad Options" in w.get("title", "") for w in windows_of(dbg, pid)), 12)
@@ -1381,7 +1381,7 @@ def end_task_is_quiet(dbg, res, pids):
 def second_close_brings_forward(dbg, res, pids):
     pid = spawn_notepad(dbg)
     pids.append(pid)
-    for k in ("0xf793", "0xf785", "o"):       # F10, Right, o: Edit > Options...
+    for k in ("0xf793", "0xf781", "0xf781", "0xf785", "o"):   # F10, Down, Down, Right, o: Edit > Options...
         dbg.send(f"gui key {k}")
         dbg.settle(0.3)
     opts = poll(lambda: next((w for w in windows_of(dbg, pid)

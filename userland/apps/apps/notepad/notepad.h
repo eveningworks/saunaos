@@ -17,6 +17,8 @@ struct uapp;
 #define NP_RECENT_MAX  10
 
 enum { NP_PREVIEW_MD = 0, NP_PREVIEW_ALWAYS, NP_PREVIEW_NEVER };
+enum { NP_TABS_TITLE = 0, NP_TABS_TOOLBAR };
+enum { NP_SPACING_AIRY = 0, NP_SPACING_TIGHT };
 
 // Every option, as Notepad uses it. A missing key keeps its default, so
 // a file written by an older Notepad still reads.
@@ -29,7 +31,11 @@ struct np_conf {
     int show_ws;         // invisible characters shown: spaces, tabs, line ends, labels
     int wrap;            // new documents wrap
     // View
-    int linenums, line_highlight, cmdbar, statusbar, menubar;
+    int tabs;            // NP_TABS_*: where the row of tabs is
+    int menubar;         // the bar shown, not folded behind the menu button: ui/uui_onebar.h's own key
+    int spacing;         // NP_SPACING_*
+    int linenums, line_highlight, statusbar;
+    int colours;         // a known language's text coloured (base/usyntax.h)
     int preview;         // NP_PREVIEW_*
     int preview_below;   // the preview under the text rather than beside it
     int scroll_margin;   // keep lines visible around the caret

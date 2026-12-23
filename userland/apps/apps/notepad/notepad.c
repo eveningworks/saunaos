@@ -1,13 +1,14 @@
 // Notepad -- a tabbed plain-text editor with a live Markdown preview,
 // as a RING-3 PROCESS.
 //
-// Kate's and Windows 11 Notepad's shape (mockup N3, 2026-10-03): a menu
-// bar, a command bar coloured by what each command does, a tab per open
-// document, the text with a line-number gutter and the caret's line
-// tinted, a preview pane on the right for Markdown, and a status bar of
-// readouts. The editing itself is the toolkit's -- utext for the buffer,
-// uui_edit for the keymap, uui_undo for the history -- so this file is
-// documents, files and chrome.
+// Windows 11 Notepad's shape (mockup B, 2026-12-23): a tab per open document
+// IN THE TITLE BAR -- or in a row under the toolbar, an option -- and one
+// row of commands, the menus folded behind its ≡. The text has a line-number
+// gutter, the caret's line tinted and its language coloured; Markdown adds
+// formatting buttons and Edit / Split / Read; a status bar of readouts ends
+// it. The editing itself is the toolkit's -- utext for the buffer, uui_edit
+// for the keymap, uui_undo for the history -- so this file is documents,
+// files and chrome.
 //
 // BLOCKING I/O IS ALLOWED HERE. This is a process of its own: a read
 // blocks it and the desktop keeps running (the GUI-in-ring-3 milestone),
@@ -45,6 +46,8 @@
 #include "ui/uui_markdown.h"
 #include "ui/uui_toolbar.h"
 #include "ui/uui_tabs.h"
+#include "ui/uui_segmented.h"
+#include "base/usyntax.h"
 #include "ui/uui_findbar.h"
 #include "ui/uui_splitter.h"
 #include "ui/uui_undo.h"
@@ -59,6 +62,7 @@
 #include "base/uunicode.h"   // the character at the caret, named
 #include "base/udclick.h"
 #include "apps/apps/notepad/notepad.h"   // the options, their window, the kept state
+#include "apps/apps/notepad/np_format.h" // the Markdown buttons
 
 // A small inset so glyphs and the frame don't touch when there is no
 // gutter -- not an outer moat. The edit surface fills the content area
@@ -77,6 +81,7 @@
 #define ID_MD       7
 #define ID_ASK      8
 #define ID_SPLIT    9
+#define ID_VIEW     10
 
 // --- command codes ----------------------------------------------------
 //
@@ -109,6 +114,13 @@
 #define CMD_FIND_PREV  29
 #define CMD_OPTIONS    UUI_CMD_OPTIONS
 #define CMD_SHOWWS     31
+#define CMD_REPLACE    32
+#define CMD_READ       33
+#define CMD_ZOOM_IN    34
+#define CMD_ZOOM_OUT   35
+#define CMD_ZOOM_RESET 36
+#define CMD_PARAGRAPH  37   // the paragraph button: opens its menu
+#define CMD_FORMAT     40   // + enum np_format
 
 
 static struct uapp *g_app;   // for callbacks that carry no uapp
@@ -123,6 +135,10 @@ static struct uapp *g_app;   // for callbacks that carry no uapp
 #define DOC_MAX_BYTES  (4 * 1024 * 1024)
 #define DOC_EDIT_SLACK 8192   // room past the file's end to type into
 
+// What a Markdown document shows: its text, the text with the finished page
+// beside it, or that page alone.
+enum { VIEW_EDIT = 0, VIEW_SPLIT, VIEW_READ };
+
 struct doc {
     struct utext text;
     char *buf;
@@ -132,7 +148,8 @@ struct doc {
     unsigned saved_rev;        // the fallback's clean point
     struct uui_document ud;    // its name, title and questions; ud.user is this doc
     char label[40];            // the tab's text
-    int preview;               // the Markdown pane is open beside it
+    int view;                  // VIEW_*
+    const struct usyntax *lang;   // the file's language, coloured or not; NULL plain text
     int crlf;                  // the file came with CRLF line endings
 };
 
@@ -186,15 +203,18 @@ static char g_status[96];
 static struct np_conf g_conf, g_conf_saved;
 #define g_show_status (g_conf.statusbar)
 #define g_linenums (g_conf.linenums)
-static int g_menu_shown;           // F10 brought a hidden menu bar up
 static struct umonofont g_docfont; // the document's face at the chosen size
+static struct umonofont g_boldfont, g_italicfont;   // and what coloured text adds
 static int g_close_ok;             // "close several tabs" was answered
 
 static struct uui_menubar g_menu;
 // The text's right-click menu: notepad.ui's #ctx, opened by uapp_context_menu().
 static const struct uui_menu_item *g_ctx_rows;
 static int g_ctx_count;
+static const struct uui_menu_item *g_para_rows;   // the paragraph button's
+static int g_para_count;
 static struct uui_toolbar g_tb;
+static struct uui_segmented g_view;    // Edit | Split | Read, hosted by g_tb
 static struct uui_tabs g_tabs;
 static struct uui_tab *g_tablist;   // g_tabs.tabs: re-aimed when it moves
 static int g_tablist_cap;
@@ -210,10 +230,8 @@ static struct uui_markdown g_md;
 // doc_remove() resets all three when the indices shift.
 static int g_md_doc = -1, g_find_doc = -1, g_view_doc = -1;
 static struct uui_statusbar g_statusbar;
-static char g_lncol[24];
-static char g_chars[24];
-static char g_kind[16];
-static char g_eol[16];
+static char g_lncol[24], g_words[24], g_chars[24];
+static char g_kind[24], g_tabw[16], g_eol[16], g_zoom[8];
 static char g_charinfo[160];   // the character at the caret, while invisibles are shown
 
 // --- the menus --------------------------------------------------------
@@ -226,28 +244,49 @@ static const struct uui_builder_name NAMES[] = {
     { "goto_top", CMD_GOTO_TOP },   { "goto_end", CMD_GOTO_END },   { "statusbar", CMD_STATUSBAR },
     { "linenums", CMD_LINENUMS },   { "showws", CMD_SHOWWS },       { "next_tab", CMD_NEXT_TAB },
     { "prev_tab", CMD_PREV_TAB },   { "clear", NP_OPT_CLEAR },
+    { "replace", CMD_REPLACE },     { "read", CMD_READ },           { "zoom_in", CMD_ZOOM_IN },
+    { "zoom_out", CMD_ZOOM_OUT },   { "zoom_reset", CMD_ZOOM_RESET },
+    { "text", CMD_FORMAT + NP_FMT_TEXT },     { "h1", CMD_FORMAT + NP_FMT_H1 },
+    { "h2", CMD_FORMAT + NP_FMT_H2 },         { "h3", CMD_FORMAT + NP_FMT_H3 },
+    { "list", CMD_FORMAT + NP_FMT_LIST },     { "bold", CMD_FORMAT + NP_FMT_BOLD },
+    { "italic", CMD_FORMAT + NP_FMT_ITALIC }, { "strike", CMD_FORMAT + NP_FMT_STRIKE },
+    { "code", CMD_FORMAT + NP_FMT_CODE },     { "link", CMD_FORMAT + NP_FMT_LINK },
 };
 
 // --- the command bar --------------------------------------------------
 //
 // Coloured by what each command DOES (docs/gui-guidelines.md, the app
-// design language); the two view toggles sit at the end and latch.
-static const struct uui_toolbar_item tb_items[] = {
-    { "tb-new",     "New tab (Ctrl+N)",   CMD_NEW,      0, 0,          "Ctrl-N", UTHEME_ACT_CREATE },
-    { "tb-open",    "Open (Ctrl+O)",      CMD_OPEN,     0, 0,          "Ctrl-O", UTHEME_ACT_NAV },
-    { "tb-save",    "Save (Ctrl+S)",      CMD_SAVE,     0, 0,          "Ctrl-S", UTHEME_ACT_EDIT },
+// design language). TWO ROWS OF ITEMS, one bar: Markdown's buttons and view
+// switch are not offered over text they mean nothing in (md_tools()).
+static char g_para[16] = "Text";   // the paragraph button's word: the caret's line
+
+#define TB_FILE \
+    { "tb-open",    "Open (Ctrl+O)",      CMD_OPEN,     0, 0,          "Ctrl-O", UTHEME_ACT_NAV },  \
+    { "tb-save",    "Save (Ctrl+S)",      CMD_SAVE,     0, 0,          "Ctrl-S", UTHEME_ACT_EDIT }, \
+    UUI_TOOLBAR_SEP,                                                                               \
+    { "tb-undo",    "Undo (Ctrl+Z)",      CMD_UNDO,     0, 0,          "Ctrl-Z", UTHEME_ACT_EDIT }, \
+    { "tb-redo",    "Redo (Ctrl+Y)",      CMD_REDO,     0, 0,          "Ctrl-Y", UTHEME_ACT_EDIT }
+#define TB_FIND(end) \
+    { "tb-find",    "Find (Ctrl+F)",      CMD_FIND,     0, end,        "Ctrl-F", UTHEME_ACT_VIEW }, \
+    { "tb-menu",    "Menu",               UUI_CMD_MENU, 0, 0,          0,        0 }
+
+static const struct uui_toolbar_item tb_plain[] = { TB_FILE, TB_FIND(UUI_TB_END) };
+static const struct uui_toolbar_item tb_markdown[] = {
+    TB_FILE,
     UUI_TOOLBAR_SEP,
-    { "tb-undo",    "Undo (Ctrl+Z)",      CMD_UNDO,     0, 0,          "Ctrl-Z", UTHEME_ACT_EDIT },
-    { "tb-redo",    "Redo (Ctrl+Y)",      CMD_REDO,     0, 0,          "Ctrl-Y", UTHEME_ACT_EDIT },
-    UUI_TOOLBAR_SEP,
-    { "tb-cut",     "Cut (Ctrl+X)",       CMD_CUT,      0, 0,          "Ctrl-X", UTHEME_ACT_EDIT },
-    { "tb-copy",    "Copy (Ctrl+C)",      CMD_COPY,     0, 0,          "Ctrl-C", UTHEME_ACT_EDIT },
-    { "tb-paste",   "Paste (Ctrl+V)",     CMD_PASTE,    0, 0,          "Ctrl-V", UTHEME_ACT_EDIT },
-    UUI_TOOLBAR_SEP,
-    { "tb-find",    "Find (Ctrl+F)",      CMD_FIND,     0, 0,          "Ctrl-F", UTHEME_ACT_VIEW },
-    { "tb-wrap",    "Word wrap (Alt+Z)",  CMD_WORDWRAP, 0, UUI_TB_END, "Alt+Z",  UTHEME_ACT_ARRANGE },
-    { "tb-preview", "Markdown preview (Ctrl+E)", CMD_MARKDOWN, 0, 0,   "Ctrl-E", UTHEME_ACT_ARRANGE },
-    { "tb-gear",    "Options",            CMD_OPTIONS,  0, 0,          0,        UTHEME_ACT_VIEW },
+    { 0,            "Paragraph style",    CMD_PARAGRAPH, g_para, UUI_TB_MENU, 0, 0 },
+    { "tb-bold",    "Bold (Ctrl+B)",      CMD_FORMAT + NP_FMT_BOLD,   0, 0, "Ctrl-B", 0 },
+    { "tb-italic",  "Italic (Alt+I)",     CMD_FORMAT + NP_FMT_ITALIC, 0, 0, "Alt+I",  0 },
+    { "tb-strike",  "Strikethrough",      CMD_FORMAT + NP_FMT_STRIKE, 0, 0, 0,        0 },
+    { "tb-link",    "Link (Ctrl+K)",      CMD_FORMAT + NP_FMT_LINK,   0, 0, "Ctrl-K", 0 },
+    { "tb-list",    "List",               CMD_FORMAT + NP_FMT_LIST,   0, 0, 0,        0 },
+    { "tb-code",    "Code",               CMD_FORMAT + NP_FMT_CODE,   0, 0, 0,        0 },
+    { .code = 0, .flags = UUI_TB_CONTROL | UUI_TB_END },   // g_tb_controls[0]
+    TB_FIND(0),
+};
+static const char *const VIEWS[] = { "Edit", "Split", "Read" };   // VIEW_*
+static struct uui_item g_tb_controls[] = {
+    { .ops = &uui_segmented_ops, .widget = &g_view, .id = ID_VIEW, .name = "view" },
 };
 
 // --- the file chooser and the close-several-tabs question -------------
@@ -303,13 +342,20 @@ static void doc_name_as(struct doc *d, const char *path) {
     set_status("out of memory");
 }
 
-// **.md OPENS WITH ITS PREVIEW, every other extension as text** -- and
-// the pane is a toggle either way.
-static int looks_like_markdown(const char *path) {
-    int n = (int)strlen(path);
-    return n > 3 && path[n - 3] == '.' &&
-           (path[n - 2] == 'm' || path[n - 2] == 'M') &&
-           (path[n - 1] == 'd' || path[n - 1] == 'D');
+// **MARKDOWN OPENS WITH ITS PREVIEW, every other file as text** -- and
+// the view is a choice either way. What is Markdown is the language's file
+// (/usr/share/syntax), as every other language is.
+static int is_markdown(const struct doc *d) { return d->lang && !strcmp(usyntax_name(d->lang), "Markdown"); }
+
+static int has_preview(const struct doc *d) { return d->view != VIEW_EDIT; }
+static int reading(void) { return cur()->view == VIEW_READ; }   // the text is not on screen
+static int md_tools(void) { return is_markdown(cur()) || has_preview(cur()); }
+
+// The document's language, from its name: when it gets one, and on a change
+// of the option.
+static void doc_language(struct doc *d) {
+    d->lang = usyntax_for(dpath(d));
+    d->text.syntax = g_conf.colours ? d->lang : NULL;
 }
 
 // File > Recent files: the system's list, this app's files -- uapp's, for
@@ -331,15 +377,19 @@ static void doc_apply_conf(struct doc *d) {
     d->text.auto_indent = g_conf.auto_indent;
     d->text.show_ws = g_conf.show_ws;
     d->text.scroll_margin = g_conf.scroll_margin ? 3 : 0;
+    doc_language(d);
 }
 
-static int preview_for(const char *path) {
-    if (g_conf.preview == NP_PREVIEW_ALWAYS) return 1;
-    if (g_conf.preview == NP_PREVIEW_NEVER) return 0;
-    return path && looks_like_markdown(path);
+static int view_for(const struct doc *d) {
+    if (g_conf.preview == NP_PREVIEW_ALWAYS) return VIEW_SPLIT;
+    if (g_conf.preview == NP_PREVIEW_NEVER) return VIEW_EDIT;
+    return is_markdown(d) ? VIEW_SPLIT : VIEW_EDIT;
 }
 
 static struct uui_document_desc g_doc_desc;   // below, with its callbacks
+static void page_look(struct doc *d);
+static void set_view(int view);
+static void find_close(void);
 
 static struct doc *doc_new(void) {
     if (!UGROW(g_docs, g_docs_cap, g_ndocs + 1) ||
@@ -364,10 +414,11 @@ static struct doc *doc_new(void) {
     doc_apply_conf(d);
     utext_set_wrap(&d->text, g_conf.wrap ? UTEXT_WRAP_WORD : UTEXT_WRAP_OFF);
     d->crlf = g_conf.crlf_new;
-    d->preview = g_conf.preview == NP_PREVIEW_ALWAYS;
+    d->view = view_for(d);
     d->undo_mem = (unsigned char *)malloc(UNDO_BYTES);
     uui_undo_init(&d->undo, d->undo_mem, d->undo_mem ? UNDO_BYTES : 0);
     d->text.ed.undo = &d->undo;
+    page_look(d);
     g_docs[g_ndocs++] = d;
     return d;
 }
@@ -394,7 +445,9 @@ static void switch_to(int i) {
     if (g_find_open) T->marks = NULL, T->mark_count = 0;
     if (i != g_cur) g_prev = g_cur;
     g_cur = i;
+    page_look(cur());
     g_tabs.selected = i;
+    if (g_find_open && reading()) find_close();   // nothing there to search or replace in
     if (g_find_open) find_run(0);
 }
 
@@ -470,8 +523,9 @@ static int load_into(struct uapp *a, struct doc *d, const char *path) {
     d->text.ed.cursor = 0;
     utext_sel_clear(&d->text);
     utext_scroll_top(&d->text);   // 0 is the BOTTOM (utext.h)
-    d->preview = preview_for(path);
     doc_name_as(d, path);
+    doc_language(d);
+    d->view = view_for(d);
     doc_mark_clean(d);
     recent_push(path);
     return 1;
@@ -571,6 +625,8 @@ static int save_file(struct uui_document *ud, const char *path) {
         return UUI_DOC_FAILED;
     }
     doc_mark_clean(d);
+    d->lang = usyntax_for(path);   // Save as may have given it a language
+    d->text.syntax = g_conf.colours ? d->lang : NULL;
     recent_push(path);
     set_status("saved");
     return UUI_DOC_DONE;
@@ -592,18 +648,13 @@ static const struct ugfx_font *ui_font(void) {
 }
 #define IN_UI_FONT(expr) do { const struct ugfx_font *was_ = ui_font(); expr; ugfx_set_font(was_); } while (0)
 
-static int menubar_shown(void) { return g_conf.menubar || g_menu_shown; }
-static int menubar_h(void) {
+static int menubar_h(void) { int h; IN_UI_FONT(h = uui_menubar_height(&g_menu)); return h; }   // 0 folded
+static int toolbar_h(void) { int h; IN_UI_FONT(h = uui_toolbar_height(&g_tb)); return h; }
+static int tabs_h(void) {
     int h = 0;
-    if (menubar_shown()) IN_UI_FONT(h = uui_menubar_height(&g_menu));
+    if (g_conf.tabs == NP_TABS_TOOLBAR) IN_UI_FONT(h = uui_tabs_height());
     return h;
 }
-static int toolbar_h(void) {
-    int h = 0;
-    if (g_conf.cmdbar) IN_UI_FONT(h = uui_toolbar_height(&g_tb));
-    return h;
-}
-static int tabs_h(void)      { int h; IN_UI_FONT(h = uui_tabs_height()); return h; }
 static int statusbar_h(void) {
     int h = 0;
     if (g_show_status) IN_UI_FONT(h = uui_statusbar_height(&g_statusbar));
@@ -628,7 +679,7 @@ static int hbar_h(void) {
 // The editor's column: the whole width, or the splitter's first share
 // when the preview is open.
 static int editor_w(int cw) {
-    if (!cur()->preview || g_conf.preview_below) return cw;
+    if (cur()->view != VIEW_SPLIT || g_conf.preview_below) return cw;
     // ALL of it in the interface face: the splitter's own position
     // depends on its band, whose thickness is font-derived too.
     int ew;
@@ -641,7 +692,7 @@ static int editor_w(int cw) {
 // the preview sits BELOW the text.
 static int editor_bottom(int ch) {
     int bottom = ch - statusbar_h();
-    if (!cur()->preview || !g_conf.preview_below) return bottom;
+    if (cur()->view != VIEW_SPLIT || !g_conf.preview_below) return bottom;
     int eb;
     IN_UI_FONT(uui_splitter_set_track(&g_split, chrome_top(), bottom, 6 * ugfx_char_h(),
                                       6 * ugfx_char_h());
@@ -677,18 +728,34 @@ static void hbar_rect(int tx, int ty, int tw, int th,
     *bh = hbar_h();
 }
 
+// The command bar's items for the document shown, and the words on them.
+static void toolbar_items(void) {
+    int md = md_tools(), level = md ? np_heading(T) : 0;
+    const struct uui_toolbar_item *want = md ? tb_markdown : tb_plain;
+    if (level) snprintf(g_para, sizeof g_para, "Heading %d", level);
+    else strlcpy(g_para, "Text", sizeof g_para);
+    g_view.selected = cur()->view;
+    if (g_tb.items == want) return;
+    g_tb.items = want;
+    g_tb.count = md ? (int)(sizeof tb_markdown / sizeof tb_markdown[0]) : (int)(sizeof tb_plain / sizeof tb_plain[0]);
+    g_tb.hot = g_tb.armed = g_tb.tip_item = -1;   // indices into the other row
+    g_tb.folded = 0;
+    g_tb_controls[0].hidden = !md;
+}
+
 // Every widget placed against the CONTENT rect, every draw: the app is
 // resizable and no `.layout` places these.
 static void layout_chrome(int cw, int ch) {
     int y = 0;
     uui_menubar_set_geometry(&g_menu, 0, y, cw, menubar_h());
     uui_menubar_set_bounds(&g_menu, 0, 0, cw, ch);
-    WIDGET(ID_MENU)->hidden = !menubar_shown();
     y += menubar_h();
+    toolbar_items();
     uui_toolbar_ops.set_geometry(&g_tb, 0, y, cw, toolbar_h());
-    WIDGET(ID_TOOLBAR)->hidden = !g_conf.cmdbar;
+    uui_toolbar_set_bounds(&g_tb, 0, 0, cw, ch);
     y += toolbar_h();
     uui_tabs_set_geometry(&g_tabs, 0, y, cw, tabs_h());
+    WIDGET(ID_TABS)->hidden = g_conf.tabs != NP_TABS_TOOLBAR;
     y += tabs_h();
 
     uui_statusbar_set_geometry(&g_statusbar, 0, ch - statusbar_h(), cw, statusbar_h());
@@ -696,11 +763,15 @@ static void layout_chrome(int cw, int ch) {
 
     int body_h = ch - y - statusbar_h();
     if (body_h < 1) body_h = 1;
-    int preview = cur()->preview;
+    int preview = has_preview(cur());
     int ew = editor_w(cw);
     WIDGET(ID_MD)->hidden = !preview;
-    WIDGET(ID_SPLIT)->hidden = !preview;
-    if (preview && g_conf.preview_below) {
+    WIDGET(ID_SPLIT)->hidden = cur()->view != VIEW_SPLIT;
+    // Read alone, a line runs no longer than is easy to follow.
+    g_md.column = reading() ? 80 * ugfx_char_advance('n') : 0;
+    if (reading()) {
+        uui_markdown_set_geometry(&g_md, 0, y, cw, body_h);
+    } else if (preview && g_conf.preview_below) {
         int sw = uui_splitter_thickness();
         int eb = editor_bottom(ch);
         uui_splitter_set_geometry(&g_split, 0, eb, cw, sw);
@@ -717,7 +788,7 @@ static void layout_chrome(int cw, int ch) {
         int fw = 0, fh = 0;
         uui_findbar_natural_size(&g_find, &fw, &fh);
         int room = ew - scrollbar_w() - 16;
-        int cap = 34 * ugfx_char_advance('n');   // a field, not a banner
+        int cap = 54 * ugfx_char_advance('n');   // a field, not a banner
         if (fw > cap) fw = cap;
         if (fw > room) fw = room;
         if (fw < 1) fw = 1;
@@ -781,41 +852,75 @@ static void describe_caret(void) {
                       (unsigned)(unsigned char)utext_at(T, k));
 }
 
-// The panes: the message, then the fixed indicators on the right. While
-// invisibles are shown the character at the caret takes the stretch --
-// the message a pane as wide as it is (up to 32 characters), the count
-// and the kind stepping aside -- or at a default window's width its name
-// would be cut to "U+2".
-static void status_panes(void) {
-    int k = 0, ins = g_conf.show_ws, mlen = (int)strlen(g_status);
-    g_statusbar.panes[k].text = g_status;
-    g_statusbar.panes[k++].chars = !ins ? 0 : mlen < 4 ? 4 : mlen > 32 ? 32 : mlen + 1;
+// Words as a count of runs between blanks, `wc -w`'s. The whole text, so
+// only when it changed.
+static int word_count(void) {
+    static const struct doc *of;
+    static unsigned rev;
+    static int words;
+    if (of == cur() && rev == T->rev) return words;
+    int in = 0;
+    words = 0;
+    for (int i = 0; i < T->count; i++) {
+        char c = T->buf[i];
+        int b = c == ' ' || c == '\t' || c == '\n' || c == '\r';
+        words += !b && !in;
+        in = !b;
+    }
+    of = cur();
+    rev = T->rev;
+    return words;
+}
+
+static void pane(const char *text, int chars) {
+    g_statusbar.panes[g_statusbar.count].text = text;
+    g_statusbar.panes[g_statusbar.count++].chars = chars;
+}
+
+// The panes: where the caret is and how much there is, the message in the
+// stretch, then what kind of text it is. A NARROW WINDOW DROPS the counts
+// and the least asked first, rather than push the rest off its edge. While
+// invisibles are shown the character at the caret takes the stretch, the
+// message a pane as wide as it is (up to 32 characters).
+static void status_panes(int cw) {
+    int ins = g_conf.show_ws, mlen = (int)strlen(g_status);
+    int wide;
+    IN_UI_FONT(wide = cw / (ugfx_char_advance('0') > 0 ? ugfx_char_advance('0') : 8));
+    g_statusbar.count = 0;
+    pane(g_lncol, 14);
+    if (!ins && wide >= 88) pane(g_words, 10);
+    if (!ins && wide >= 78) pane(g_chars, 16);
     if (ins) {
         describe_caret();
-        g_statusbar.panes[k].text = g_charinfo; g_statusbar.panes[k++].chars = 0;
+        pane(g_status, mlen < 4 ? 4 : mlen > 32 ? 32 : mlen + 1);
+        pane(g_charinfo, 0);
+    } else {
+        pane(g_status, 0);
+        if (wide >= 48) pane(g_kind, 9);
+        if (wide >= 82) pane(g_tabw, 6);
     }
-    g_statusbar.panes[k].text = g_lncol;     g_statusbar.panes[k++].chars = 14;
-    if (!ins) {
-        g_statusbar.panes[k].text = g_chars; g_statusbar.panes[k++].chars = 16;
-        g_statusbar.panes[k].text = g_kind;  g_statusbar.panes[k++].chars = 10;
-    }
-    g_statusbar.panes[k].text = g_eol;       g_statusbar.panes[k++].chars = 13;
-    g_statusbar.count = k;
+    pane(g_eol, 5);
+    if (wide >= 60) pane(g_zoom, 7);   // clear of the resize grip
 }
+
+static int font_px(void) { return g_conf.font_size ? g_conf.font_size : ugfx_font_session_px(); }
 
 // LOGICAL lines, not wrapped rows: "Ln 12" in every editor counts
 // newlines, and agrees with `sed -n 12p`.
-static void update_indicators(void) {
-    int line, col;
+static void update_indicators(int cw) {
+    int line, col, words = word_count(), whole = ugfx_font_session_px();
+    char n[16];
     utext_line_col(T, T->ed.cursor, &line, &col);
     snprintf(g_lncol, sizeof g_lncol, "Ln %d, Col %d", line + 1, col + 1);
-    char n[16];
+    group(n, sizeof n, words);
+    snprintf(g_words, sizeof g_words, "%s word%s", n, words == 1 ? "" : "s");
     group(n, sizeof n, T->count);
     snprintf(g_chars, sizeof g_chars, "%s character%s", n, T->count == 1 ? "" : "s");
-    strlcpy(g_kind, dpath(cur())[0] && looks_like_markdown(dpath(cur())) ? "Markdown" : "Plain text",
-            sizeof g_kind);
-    strlcpy(g_eol, cur()->crlf ? "Windows (CRLF)" : "Unix (LF)", sizeof g_eol);
-    status_panes();
+    strlcpy(g_kind, cur()->lang ? usyntax_name(cur()->lang) : "Plain text", sizeof g_kind);
+    snprintf(g_tabw, sizeof g_tabw, "Tab %d", g_conf.tab_width);
+    strlcpy(g_eol, cur()->crlf ? "CRLF" : "LF", sizeof g_eol);
+    snprintf(g_zoom, sizeof g_zoom, "%d%%", whole > 0 ? (font_px() * 100 + whole / 2) / whole : 100);
+    status_panes(cw);
 }
 
 // --- the clipboard ----------------------------------------------------
@@ -893,9 +998,9 @@ static void do_paste(void) {
 // --- find -------------------------------------------------------------
 //
 // The toolkit's find bar (ui/uui_findbar.h) over the editor; the hits
-// are utext MARKS, so the text draws them behind itself. Case-blind, and
-// the hit at or after the caret is the current one -- an editor's
-// search starts where you are.
+// are utext MARKS, so the text draws them behind itself. Case-blind until
+// its Aa is on, and the hit at or after the caret is the current one -- an
+// editor's search starts where you are.
 
 // Grown to the hit count. Only the CURRENT document's text points at it
 // (switch_to() takes it back), and find_paint() re-points after a grow.
@@ -938,9 +1043,10 @@ static void find_run(int select) {
     int from = T->ed.cursor;
     if (utext_sel_present(T)) utext_sel_range(T, &from, 0);
     if (n > 0) {
+        int exact = g_find.match_case;
         for (int i = 0; i + n <= T->count; i++) {
             int k = 0;
-            while (k < n && fold(T->buf[i + k]) == fold(q[k])) k++;
+            while (k < n && (exact ? T->buf[i + k] == q[k] : fold(T->buf[i + k]) == fold(q[k]))) k++;
             if (k < n) continue;
             if (!UGROW(g_marks, g_marks_cap, g_nhits + 1)) {
                 ulogf("notepad: out of memory at %d matches\n", g_nhits);
@@ -970,7 +1076,95 @@ static void find_step(int delta) {
     find_select_current();
 }
 
+// THE CURRENT MATCH BECOMES THE REPLACEMENT, and the next is chosen. With
+// none selected yet -- the bar just opened, the caret moved -- it only
+// chooses, so nothing changes that was not shown first.
+static void replace_one(void) {
+    if (g_find_rev != T->rev || g_find_doc != g_cur) find_run(0);
+    if (g_hit_cur < 0) { set_status(g_find_q[0] ? "no matches" : "nothing to find"); return; }
+    int s = 0, e = 0;
+    if (utext_sel_present(T)) utext_sel_range(T, &s, &e);
+    if (s != g_marks[g_hit_cur].start || e != g_marks[g_hit_cur].end) { find_select_current(); return; }
+    const char *with = uui_findbar_with(&g_find);
+    int n = (int)strlen(with);
+    make_room(n);
+    uui_undo_break(&cur()->undo);
+    if (n) utext_insert_text(T, with, n);
+    else utext_sel_delete(T);
+    set_status("replaced 1");
+    find_run(1);
+}
+
+// Room in the history for one edit of `bytes`, which would otherwise empty
+// it: a change to the whole document is the one most wanted back.
+static int undo_reserve(struct doc *d, int bytes) {
+    if (!d->undo_mem || d->undo.used + bytes <= d->undo.cap) return 1;
+    unsigned char *n = (unsigned char *)realloc(d->undo_mem, (size_t)d->undo.used + (size_t)bytes);
+    if (!n) return 0;
+    d->undo.cap = d->undo.used + bytes;
+    d->undo.buf = d->undo_mem = n;
+    return 1;
+}
+
+// EVERY MATCH AS ONE EDIT: the text from the first to the last, rewritten in
+// one pass. An edit per match moves the rest of the document each time, and
+// a history that filled half way would undo half of them.
+static void replace_all(void) {
+    find_run(0);
+    const char *with = uui_findbar_with(&g_find);
+    int n = (int)strlen(with), hits = g_nhits;
+    if (!hits) { set_status(g_find_q[0] ? "no matches" : "nothing to find"); return; }
+    int from = g_marks[0].start, to = g_marks[hits - 1].end, old = to - from;
+    int64_t now = old + (int64_t)hits * (n - (int)strlen(g_find_q));
+    if (T->count - old + now > DOC_MAX_BYTES) { set_status("the document would be too large"); return; }
+    char *text = (char *)malloc((size_t)now + 1);
+    if (now > old) make_room((int)now - old);
+    if (!text || T->count - old + now > T->cap || !undo_reserve(cur(), old + (int)now + 64)) {
+        free(text);
+        set_status("out of memory");
+        return;
+    }
+    int len = 0, at = from;
+    for (int i = 0; i < hits; i++) {
+        memcpy(text + len, T->buf + at, (size_t)(g_marks[i].start - at));
+        len += g_marks[i].start - at;
+        memcpy(text + len, with, (size_t)n);
+        len += n;
+        at = g_marks[i].end;
+    }
+    // The edit core's own calls, not a paste: a paste drops every '\r'.
+    uui_undo_break(&cur()->undo);
+    uui_undo_begin(&cur()->undo);
+    T->ed.sel_anchor = from;
+    T->ed.cursor = to;
+    T->ed.sel_active = 1;
+    utext_sel_delete(T);
+    uui_edit_insert_text(&T->ed, utext_edit_ops(), T, from, text, len);
+    uui_undo_end(&cur()->undo);
+    free(text);
+    utext_sel_clear(T);
+    T->ed.cursor = from;
+    find_run(0);
+    reveal_cursor();
+    snprintf(g_status, sizeof g_status, "replaced %d", hits);
+    ulogf("notepad: replaced %d\n", hits);
+}
+
+// What the find bar asked, from its keys and its buttons alike.
+static void find_event(int event) {
+    switch (event) {
+    case UUI_FIND_CHANGED:     find_run(1); break;
+    case UUI_FIND_NEXT:        find_step(+1); break;
+    case UUI_FIND_PREV:        find_step(-1); break;
+    case UUI_FIND_REPLACE:     replace_one(); break;
+    case UUI_FIND_REPLACE_ALL: replace_all(); break;
+    case UUI_FIND_CLOSE:       find_close(); break;
+    default: break;   // UUI_FIND_LAID_OUT: every draw lays the window out
+    }
+}
+
 static void find_open(void) {
+    if (reading()) set_view(VIEW_SPLIT);   // a match is shown in the text
     g_find_open = 1;
     // A selection on one line seeds the query, as in every editor.
     if (utext_sel_present(T)) {
@@ -990,7 +1184,7 @@ static void find_open(void) {
 
 static void find_close(void) {
     g_find_open = 0;
-    uui_textbox_set_active(&g_find.field, 0);
+    uui_findbar_release_keys(&g_find);
     T->marks = NULL;
     T->mark_count = 0;
     g_nhits = 0;
@@ -1003,6 +1197,17 @@ static void find_close(void) {
 // is no "refresh the menu" step anywhere in this app.
 static unsigned menu_item_flags(int code) {
     struct doc *d = cur();
+    if (code >= CMD_FORMAT && code < CMD_FORMAT + NP_FMT_COUNT) {
+        if (reading() || !md_tools()) return UUI_MI_DISABLED;
+        return code <= CMD_FORMAT + NP_FMT_H3 && np_heading(T) == code - CMD_FORMAT ? UUI_MI_CHECKED : 0;
+    }
+    // Over the finished page alone nothing edits the text behind it.
+    if (reading()) switch (code) {
+    case CMD_UNDO: case CMD_REDO: case CMD_DELETE: case CMD_CUT: case CMD_COPY: case CMD_PASTE:
+    case CMD_SELECT_ALL: case CMD_PARAGRAPH: case CMD_FIND_NEXT: case CMD_FIND_PREV:
+        return UUI_MI_DISABLED;
+    default: break;
+    }
     switch (code) {
     case CMD_SAVE:   // an unnamed document's Save is Save as -- Windows' and Kate's
         return doc_dirty(d) || !dpath(d)[0] ? 0 : UUI_MI_DISABLED;
@@ -1025,9 +1230,17 @@ static unsigned menu_item_flags(int code) {
     case CMD_WORDWRAP:
         return utext_get_wrap(T) != UTEXT_WRAP_OFF ? UUI_MI_CHECKED : 0;
     case CMD_MARKDOWN:
-        return d->preview ? UUI_MI_CHECKED : 0;
+        return d->view == VIEW_SPLIT ? UUI_MI_CHECKED : 0;
+    case CMD_READ:
+        return reading() ? UUI_MI_CHECKED : 0;
     case CMD_FIND:
         return g_find_open ? UUI_MI_CHECKED : 0;
+    case CMD_ZOOM_IN:
+        return font_px() >= NP_FONT_MAX ? UUI_MI_DISABLED : 0;
+    case CMD_ZOOM_OUT:
+        return font_px() <= NP_FONT_MIN ? UUI_MI_DISABLED : 0;
+    case CMD_ZOOM_RESET:
+        return g_conf.font_size ? 0 : UUI_MI_DISABLED;
     case CMD_FIND_NEXT:
         return g_find_q[0] ? 0 : UUI_MI_DISABLED;
     default:
@@ -1052,6 +1265,22 @@ static const struct ugfx_font *doc_font(void) {
     return ugfx_set_font(umonofont_get(&g_docfont, g_conf.font_size, "notepad"));
 }
 
+// THE PAGE'S AIR AND FACES, in the face just selected: asked before anything
+// measures, since a row's height is part of every answer.
+static void page_look(struct doc *d) {
+    const struct ugfx_font *was = doc_font();
+    int airy = g_conf.spacing == NP_SPACING_AIRY;
+    d->text.leading = airy ? (ugfx_char_h() + 2) / 4 : 0;
+    d->text.pad_x = airy ? ugfx_px(12) : 0;
+    d->text.pad_y = airy ? ugfx_px(6) : 0;
+    d->text.bold = d->text.italic = NULL;
+    if (d->text.syntax) {
+        d->text.bold = umonofont_get_variant(&g_boldfont, g_conf.font_size, "bold");
+        d->text.italic = umonofont_get_variant(&g_italicfont, g_conf.font_size, "italic");
+    }
+    ugfx_set_font(was);
+}
+
 static void draw_scrollbar(struct ugfx_surface *s, int tx, int ty, int tw, int th) {
     int total, visible;
     utext_metrics(T, tw, th, &total, &visible);
@@ -1071,20 +1300,13 @@ static void draw_scrollbar(struct ugfx_surface *s, int tx, int ty, int tw, int t
 // The text columns a box holds, past the gutter -- measured as the
 // widget measures, so the horizontal bar agrees with it.
 static int doc_cols(int tw) {
-    int g = 0;
-    if (T->gutter) {
-        int n = utext_line_count(T), digits = 1;
-        while (n >= 10) { n /= 10; digits++; }
-        if (digits < 3) digits = 3;
-        // text-measure-ok: inside doc_font(), the mono family -- a fixed grid
-        g = (digits + 2) * ugfx_char_w();
-    }
     // text-measure-ok: inside doc_font(), the mono family -- a fixed grid
-    int cols = (tw - g) / ugfx_char_w();
+    int cols = (tw - utext_gutter_width(T)) / ugfx_char_w();
     return cols < 1 ? 1 : cols;
 }
 
 static void draw_document(struct ugfx_surface *s, int focused) {
+    if (reading()) return;   // the page covers it
     const struct ugfx_font *was_doc = doc_font();
     int tx, ty, tw, th;
     text_rect_for(s->w, s->h, &tx, &ty, &tw, &th);
@@ -1092,7 +1314,7 @@ static void draw_document(struct ugfx_surface *s, int focused) {
     // text taking the keys: a modal, an open menu, the find field.
     int caret = focused && !modal_up() &&
                 !uui_menubar_is_open(&g_menu) && !uapp_context_menu_is_open() &&
-                !(g_find_open && g_find.field.active);
+                !(g_find_open && uui_findbar_active(&g_find));
     utext_draw(T, s, tx, ty, tw, th, UTHEME_TEXT, UTHEME_WHITE, UTHEME_SELECTION, caret);
     draw_scrollbar(s, tx, ty, tw, th);
 
@@ -1108,7 +1330,7 @@ static void draw_document(struct ugfx_surface *s, int focused) {
     }
     // The splitter's band on the page's white rather than the window grey
     // -- it draws only its hairline at rest.
-    if (cur()->preview)
+    if (cur()->view == VIEW_SPLIT)
         ugfx_fill_rect(s, g_split.x, g_split.y, g_split.w, g_split.h, UTHEME_WHITE);
     ugfx_set_font(was_doc);
 }
@@ -1140,7 +1362,7 @@ static void keep_top(int cw, int ch) {
 }
 
 static void sync_preview(int cw, int ch) {
-    if (!cur()->preview) { g_md_doc = -1; return; }
+    if (!has_preview(cur())) { g_md_doc = -1; return; }
     int changed = 0;
     if (g_md_doc != g_cur || g_md_rev != T->rev) {
         uui_markdown_set_text_live(&g_md, T->buf, T->count);
@@ -1157,6 +1379,38 @@ static void sync_preview(int cw, int ch) {
         g_md.scroll = top == 0 ? 0 : uui_markdown_y_of(&g_md, utext_line_index(T, top));
         g_md_top = top;
     }
+}
+
+// The source index the page has at its top: the last line drawn at or above
+// it. Each ask walks the document, so this is for a change of view alone.
+static int page_top_index(void) {
+    int lo = 0, hi = utext_line_count(T) - 1;
+    while (lo < hi) {
+        int m = (lo + hi + 1) / 2;
+        if (uui_markdown_y_of(&g_md, utext_line_index(T, m)) <= g_md.scroll) lo = m;
+        else hi = m - 1;
+    }
+    return utext_line_index(T, lo);
+}
+
+// THE PLACE BEING READ IS KEPT: into Read the page starts at the text's top
+// line (sync_preview(), told by g_md_doc that the page is another one), and
+// out of it the text starts at the page's.
+static void set_view(int view) {
+    if (view == cur()->view || !g_app) return;
+    int top = reading() && g_md_doc == g_cur ? page_top_index() : -1;
+    cur()->view = view;
+    g_md_doc = -1;
+    if (reading()) find_close();
+    if (top < 0) return;
+    const struct ugfx_font *was_doc = doc_font();
+    int tx, ty, tw, th;
+    text_rect_for(uapp_width(g_app), uapp_height(g_app), &tx, &ty, &tw, &th);
+    utext_scroll_index_to_top(T, tw, th, top);
+    g_view_w = tw;   // keep_top() has nothing to put back
+    g_view_h = th;
+    g_view_top = top;
+    ugfx_set_font(was_doc);
 }
 
 static void reveal_cursor(void) {
@@ -1342,10 +1596,12 @@ static void on_prefs_commit(const struct np_conf *next) {
     for (int i = 0; i < g_ndocs; i++) {
         struct doc *d = g_docs[i];
         doc_apply_conf(d);
+        page_look(d);
         if (g_conf.wrap != was.wrap)
             utext_set_wrap(&d->text, g_conf.wrap ? UTEXT_WRAP_WORD : UTEXT_WRAP_OFF);
-        if (g_conf.preview != was.preview) d->preview = preview_for(dpath(d)[0] ? dpath(d) : 0);
+        if (g_conf.preview != was.preview) d->view = view_for(d);
     }
+    uui_menubar_set_folded(&g_menu, !g_conf.menubar);
     if (g_conf.preview_below != was.preview_below) g_split.horizontal = !g_conf.preview_below;
     // NONE KEPT MEANS NONE KEPT: Notepad's files off the system's list too,
     // or they stay in its jump list and come back with the option.
@@ -1356,6 +1612,29 @@ static void on_prefs_commit(const struct np_conf *next) {
     ulogf("notepad: options applied tab %d wrap %d font %d\n", g_conf.tab_width, g_conf.wrap,
           g_conf.font_size);
     if (g_app) { reveal_cursor(); uapp_redraw(g_app); }
+}
+
+// The document's size, a step at a time; the option the Options window shows.
+static void zoom(int code) {
+    int px = font_px(), step = px >= 24 ? 4 : px >= 14 ? 2 : 1;
+    if (code == CMD_ZOOM_RESET) px = 0;
+    else px += code == CMD_ZOOM_IN ? step : -step;
+    if (px && px < NP_FONT_MIN) px = NP_FONT_MIN;
+    if (px > NP_FONT_MAX) px = NP_FONT_MAX;
+    g_conf.font_size = px == ugfx_font_session_px() ? 0 : px;
+    conf_store();
+    page_look(cur());
+    reveal_cursor();
+}
+
+// The paragraph button's menu, under it.
+static void open_paragraph_menu(struct uapp *a) {
+    for (int i = 0; i < g_tb.count; i++) {
+        int x, y, w, h;
+        if (g_tb.items[i].code != CMD_PARAGRAPH || !uui_toolbar_item_rect(&g_tb, i, &x, &y, &w, &h)) continue;
+        uapp_context_menu(a, g_para_rows, g_para_count, x, y + h);
+        return;
+    }
 }
 
 // CLOSING SEVERAL TABS ASKS FIRST, when the options say to -- Windows
@@ -1394,11 +1673,19 @@ static void do_command(struct uapp *a, int code) {
     // A Recent files row, or its Clear list: the helper opens it as Open's
     // choice (doc_load), into a tab or a window of its own.
     if (uui_document_command(&cur()->ud, code)) return;
+    if (code >= CMD_FORMAT && code < CMD_FORMAT + NP_FMT_COUNT) {
+        make_room(np_format_room(T));
+        np_format(T, code - CMD_FORMAT);
+        reveal_cursor();
+        return;
+    }
     switch (code) {
     case CMD_NEW:
         if (doc_new()) { switch_to(g_ndocs - 1); set_status("new tab"); }
         break;
     case CMD_OPTIONS:
+        // Ctrl+M and ≡ fold the menu bar without us, and write the same key.
+        g_conf.menubar = g_conf_saved.menubar = !g_menu.folded;
         np_prefs_open(a, &g_conf, on_prefs_commit, recent_clear);
         break;
     case CMD_OPEN:
@@ -1461,8 +1748,18 @@ static void do_command(struct uapp *a, int code) {
         conf_store();
         break;
     case CMD_MARKDOWN:
-        cur()->preview = !cur()->preview;
-        set_status(cur()->preview ? "preview on -- Ctrl-E to hide it" : "preview off");
+        set_view(cur()->view == VIEW_SPLIT ? VIEW_EDIT : VIEW_SPLIT);
+        break;
+    case CMD_READ:
+        set_view(reading() ? VIEW_EDIT : VIEW_READ);
+        break;
+    case CMD_PARAGRAPH:
+        open_paragraph_menu(a);
+        break;
+    case CMD_ZOOM_IN:
+    case CMD_ZOOM_OUT:
+    case CMD_ZOOM_RESET:
+        zoom(code);
         break;
     case CMD_WORDWRAP: {
         int on = utext_get_wrap(T) != UTEXT_WRAP_OFF;
@@ -1473,8 +1770,12 @@ static void do_command(struct uapp *a, int code) {
         break;
     }
     case CMD_FIND:
-        if (g_find_open && g_find.field.active) find_close();
+        if (g_find_open && uui_findbar_active(&g_find)) find_close();
         else find_open();
+        break;
+    case CMD_REPLACE:
+        uui_findbar_show_replace(&g_find, 1);
+        find_open();
         break;
     case CMD_FIND_NEXT:
         find_step(+1);
@@ -1510,6 +1811,13 @@ static int cua_key(struct uapp *a, int key, unsigned mods) {
     return 1;
 }
 
+// notepad.ui's Format accelerators: over the find field they would mark up
+// the match behind it.
+static int format_key(int key, unsigned mods) {
+    if (mods & KEY_MOD_ALT) return key == 'i' || key == 'I';
+    return (mods & KEY_MOD_CTRL) && (key == 0x02 || key == 0x0B || (key >= '1' && key <= '3'));   // Ctrl+B, Ctrl+K
+}
+
 // Qt's ShortcutOverride (uapp_desc.wants_key): keys the text or the find
 // field takes before notepad.ui's accelerators. The text keeps Delete,
 // which Edit > Delete selection's row names -- bound, it would be greyed
@@ -1517,7 +1825,7 @@ static int cua_key(struct uapp *a, int key, unsigned mods) {
 // does not see as a focused widget, keeps its editing keys.
 static int wants_key(struct uapp *a, int key, unsigned mods) {
     (void)a;
-    if (g_find_open && g_find.field.active) return uui_edit_overrides(key, mods);
+    if (g_find_open && uui_findbar_active(&g_find)) return uui_edit_overrides(key, mods) || format_key(key, mods);
     return key == KEY_DELETE && !(mods & (KEY_MOD_CTRL | KEY_MOD_SHIFT | KEY_MOD_ALT));
 }
 
@@ -1565,23 +1873,54 @@ static void log_layout(struct uapp *a) {
         uapp_logf_layout("notepad: layout hscrollbar %d %d %d %d\n", x, y, w, h);
     }
     uapp_logf_layout("notepad: layout tabcount %d current %d\n", g_ndocs, g_cur);
+    uapp_logf_layout("notepad: layout mode %d\n", cur()->view);
     // THE GRID: where the first cell of text sits and how big a cell is,
     // in the document's mono face -- what notepad_client_test.py's UTF-8
     // checks count characters against (one cell each, two for a wide one).
     const struct ugfx_font *was = doc_font();
-    uapp_logf_layout("notepad: layout grid %d %d %d %d\n", tx + utext_gutter_width(T), ty,
-                     ugfx_char_w(), ugfx_char_h());
+    uapp_logf_layout("notepad: layout grid %d %d %d %d\n", tx + utext_gutter_width(T), ty + T->pad_y,
+                     ugfx_char_w(), utext_row_h(T));
     ugfx_set_font(was);
     uapp_log_layout(a, "notepad");
 }
 
+// THE TABS IN THE TITLE BAR, told to the compositor when they changed --
+// asked every draw, so it is a sum over what they show and not a request.
+static void title_tabs(struct uapp *a) {
+    static const char **labels;
+    static int *icons;
+    static int labels_cap, icons_cap;
+    static uint32_t told;
+    int n = g_conf.tabs == NP_TABS_TITLE ? g_ndocs : 0;
+    uint32_t sum = 2166136261u ^ (uint32_t)n;
+    if (!UGROW(labels, labels_cap, n + 1) || !UGROW(icons, icons_cap, n + 1)) return;
+    for (int i = 0; i < n; i++) {
+        labels[i] = g_tablist[i].label;
+        icons[i] = WIN_TAB_ICON_PAGE | (g_tablist[i].modified ? WIN_TAB_F_MODIFIED : 0);
+        for (const char *p = labels[i]; *p; p++) sum = (sum ^ (unsigned char)*p) * 16777619u;
+        sum = (sum ^ (uint32_t)icons[i] ^ (i == g_cur ? 0x10000u : 0)) * 16777619u;
+    }
+    if (sum == told) return;
+    uapp_set_tab_icons(a, icons, n);
+    if (uapp_set_tabs(a, labels, n, g_cur)) told = sum;
+}
+
+static void on_tab(struct uapp *a, int tab, int action) {
+    if (modal_up() || uui_dialog_is_open(&g_ask)) return;   // a question is up, over a strip or not
+    if (action == WIN_TAB_SELECT) switch_to(tab);
+    else if (action == WIN_TAB_CLOSE) close_tab(a, tab);
+    else if (action == WIN_TAB_NEW) do_command(a, CMD_NEW);
+    uapp_redraw(a);
+}
+
 static void on_draw(struct uapp *a, struct uapp_draw *d) {
-    if (g_menu_shown && g_menu.depth == 0) g_menu_shown = 0;
     struct ugfx_surface *s = uapp_surface(d);
     refresh_tabs();
     uui_document_show(NULL, &cur()->ud);   // the title follows the active tab
+    title_tabs(a);
+    page_look(cur());   // the desktop's font may have changed
     layout_chrome(s->w, s->h);
-    if (g_show_status) update_indicators();
+    if (g_show_status) update_indicators(s->w);
     if (g_find_open && (g_find_rev != T->rev || g_find_doc != g_cur)) find_run(0);
     keep_top(s->w, s->h);
     sync_preview(s->w, s->h);
@@ -1595,12 +1934,10 @@ static void on_widget(struct uapp *a, int id, int reason) {
     // they arrive at do_command(), never here.
     switch (id) {
     case ID_FIND:
-        switch (uui_findbar_take(&g_find)) {
-        case UUI_FIND_NEXT:  find_step(+1); break;
-        case UUI_FIND_PREV:  find_step(-1); break;
-        case UUI_FIND_CLOSE: find_close(); break;
-        default: break;
-        }
+        find_event(uui_findbar_take(&g_find));
+        break;
+    case ID_VIEW:
+        if (g_view.selected >= 0) set_view(g_view.selected);
         break;
     case ID_ASK: {
         // **-1 IS "NOTHING WAS COMMITTED", AND IT ARRIVES EVERY PRESS** --
@@ -1625,29 +1962,10 @@ static void tab_closed(void *ctx, int i)   { (void)ctx; if (g_app) { close_tab(g
 static void tab_new(void *ctx)             { (void)ctx; if (g_app) { do_command(g_app, CMD_NEW); uapp_redraw(g_app); } }
 
 static void on_key(struct uapp *a, int key, unsigned mods) {
-    // A HIDDEN MENU BAR comes up for F10 and goes again when its menu
-    // closes (on_draw) -- Windows' and KDE's hidden-menu behaviour. uapp
-    // offers F10 only to a bar on screen, so it arrives here; once open,
-    // the menu's keys and its pick are uapp's.
-    if (key == KEY_F10 && !mods && !g_conf.menubar) {
-        int code;
-        g_menu_shown = 1;
-        WIDGET(ID_MENU)->hidden = 0;
-        uui_menubar_key(&g_menu, key, &code);
-        uapp_redraw(a);
-        return;
-    }
-
     // THE FIND FIELD, while it has the keys: typing searches as it goes.
-    if (g_find_open && g_find.field.active && key != 0x06 &&
+    if (g_find_open && uui_findbar_active(&g_find) && key != 0x06 &&
         uui_findbar_key(&g_find, key, mods)) {
-        switch (uui_findbar_take(&g_find)) {
-        case UUI_FIND_CHANGED: find_run(1); break;
-        case UUI_FIND_NEXT:    find_step(+1); break;
-        case UUI_FIND_PREV:    find_step(-1); break;
-        case UUI_FIND_CLOSE:   find_close(); break;
-        default: break;
-        }
+        find_event(uui_findbar_take(&g_find));
         uapp_redraw(a);
         return;
     }
@@ -1665,9 +1983,20 @@ static void on_key(struct uapp *a, int key, unsigned mods) {
     }
     // Ctrl or Alt with a character is a shortcut, never typed.
     if (uui_key_is_shortcut(key, mods)) return;
+    if (reading()) {   // the keys move the page; the text behind it is not typed into
+        int line = ugfx_char_h() * 3, page = g_md.h - line;
+        if (key == KEY_ARROW_UP || key == KEY_ARROW_DOWN) g_md.scroll += key == KEY_ARROW_DOWN ? line : -line;
+        else if (key == KEY_PAGE_UP || key == KEY_PAGE_DOWN || key == ' ') g_md.scroll += key == KEY_PAGE_UP ? -page : page;
+        else if (key == KEY_HOME) g_md.scroll = 0;
+        else if (key == KEY_END) g_md.scroll = g_md.doc_h;
+        uapp_redraw(a);   // the draw clamps it
+        return;
+    }
 
     make_room(1);
+    unsigned rev = T->rev;
     editor_key(key);
+    if (T->rev != rev) g_status[0] = '\0';   // "opened" is old news once it is edited
     // THE CARET STAYS ON SCREEN: typing where the view is not looking has
     // to bring the view along.
     reveal_cursor();
@@ -1751,6 +2080,7 @@ static int g_ctx_armed;
 static int g_ctx_x, g_ctx_y;
 
 static int in_editor(struct uapp *a, int x, int y) {
+    if (reading()) return 0;
     int ew = editor_w(uapp_width(a));
     return x < ew && y >= chrome_top() && y < uapp_height(a) - statusbar_h();
 }
@@ -1776,7 +2106,7 @@ static void on_press(struct uapp *a, int x, int y, unsigned buttons) {
     } else if (hbar_press(x, y, tx, ty, tw, th)) {
     } else if (x < tx + tw && y >= ty && y < ty + th) {
         // A click in the text gives it the keys back from the find field.
-        if (g_find_open) uui_textbox_set_active(&g_find.field, 0);
+        if (g_find_open) uui_findbar_release_keys(&g_find);
         int n = udclick_count(&g_clicks, x, y);
         if (n == 2) utext_sel_word(T, utext_char_at_point(T, tx, ty, tw, th, x, y));
         else if (n == 3) utext_sel_line(T, utext_char_at_point(T, tx, ty, tw, th, x, y));
@@ -1878,13 +2208,13 @@ static void on_open_cb(struct uapp *a) {
     g_app = a;
     if (!doc_new()) { uapp_quit(a, 1); return; }
     g_cur = 0;
-    set_status("F10 for the menu -- Ctrl-O open, Ctrl-S save, Ctrl-F find");
 
     if (recent()) uui_recent_set_max(recent(), g_conf.recent_max);
     g_doc_desc.recent = recent();
     uui_markdown_init(&g_md);
     uui_findbar_init(&g_find);
     g_find.pill = 1;
+    g_find.can_replace = 1;
     uui_splitter_init(&g_split, !g_conf.preview_below, 500);
     g_split.line = UUI_ROLE(separator);
     uui_tabs_init(&g_tabs, g_tablist, 0, 0);
@@ -1898,7 +2228,7 @@ static void on_open_cb(struct uapp *a) {
 
     uui_dialog_init(&g_ask);
     uui_statusbar_init(&g_statusbar);
-    update_indicators();   // and the panes
+    update_indicators(uapp_width(a));   // and the panes
 
     // AFTER the widgets exist: opening writes the status and the title.
     if (g_conf.reopen) session_restore(a);
@@ -1926,16 +2256,16 @@ static int on_close_cb(struct uapp *a) {
     return uui_document_close_all(a);
 }
 
-// SIZED FROM THE FONT: seventy columns of the document's face and
-// twenty rows, plus the chrome -- the desktop stays visible around it. Runs before on_open, so the bars it measures
+// SIZED FROM THE FONT: ninety-two columns of the document's face -- room for
+// Markdown's two halves -- and twenty-three rows, plus the chrome -- the desktop stays visible around it. Runs before on_open, so the bars it measures
 // are initialised in main().
 static void default_size(int *w, int *h) {
     const struct ugfx_font *was = doc_font();
     // text-measure-ok: the mono family -- the document is a fixed grid
-    int cw = ugfx_char_w(), chh = ugfx_char_h();
+    int cw = ugfx_char_w(), chh = ugfx_char_h() + (g_conf.spacing == NP_SPACING_AIRY ? (ugfx_char_h() + 2) / 4 : 0);
     ugfx_set_font(was);
-    *w = 70 * cw + scrollbar_w();
-    *h = 20 * chh + menubar_h() + toolbar_h() + tabs_h() + uui_statusbar_height(&g_statusbar);
+    *w = 92 * cw + scrollbar_w();
+    *h = 23 * chh + menubar_h() + toolbar_h() + tabs_h() + uui_statusbar_height(&g_statusbar);
 }
 
 int main(int argc, char **argv) {
@@ -1947,11 +2277,20 @@ int main(int argc, char **argv) {
     int bar_count;
     const struct uui_menu_item *bar_rows = uui_builder_menu(ui, "bar", &bar_count);
     g_ctx_rows = uui_builder_menu(ui, "ctx", &g_ctx_count);
+    g_para_rows = uui_builder_menu(ui, "paragraph", &g_para_count);
     if (uui_builder_error(ui)) return uui_builder_run_error(ui);
 
     uui_menubar_init(&g_menu, bar_rows, bar_count);
-    uui_toolbar_init(&g_tb, tb_items, (int)(sizeof tb_items / sizeof tb_items[0]));
+    uui_menubar_set_folded(&g_menu, !g_conf.menubar);   // uapp's at open too; default_size() asks before it
+    uui_toolbar_init(&g_tb, tb_plain, (int)(sizeof tb_plain / sizeof tb_plain[0]));
+    uui_segmented_init(&g_view, VIEWS, 3, VIEW_EDIT);
+    g_view.snug = 1;
+    g_tb.controls = g_tb_controls;
+    g_tb.control_count = 1;
+    g_tb_controls[0].hidden = 1;
+    g_tb.bg = UUI_ROLE(panel_bg);   // the title bar's chosen tab is this colour, and joins it
     g_tb.accent_latch = 1;
+    g_tb.widest_menu = "Heading 1";
     g_tb.overflow = 1;
     uui_statusbar_init(&g_statusbar);
 
@@ -1974,6 +2313,7 @@ int main(int argc, char **argv) {
         .on_draw      = on_draw,
         .on_widget    = on_widget,
         .on_command   = do_command,
+        .on_tab       = on_tab,
         .item_flags   = menu_item_flags,
         .wants_key    = wants_key,
         .on_key       = on_key,

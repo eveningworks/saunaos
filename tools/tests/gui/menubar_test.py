@@ -22,7 +22,7 @@ through the only app that uses them. Fifteen checks, grouped:
     clean and releasing on it commits nothing; Recent files is greyed
     until a file has been saved and opens a real submenu afterwards.
   * The status bar's panes: the indicator changes when the cursor moves
-    while the message pane does not -- "it changed" paired with
+    while the character count does not -- "it changed" paired with
     something that must not, since either half alone is satisfied by a
     bug.
 
@@ -278,7 +278,17 @@ def typ(dbg, text):
     dbg.settle()
 
 
+NP_CONF = "/home/user/.config/notepad.conf"
+
+
+def show_menubar(dbg):
+    """Notepad opens with its menu bar SHOWN: folded behind the toolbar's
+    menu button since 2026-12-23, and this tool is about the bar."""
+    dbg.as_user(f"printf 'menubar=on\\n' > {NP_CONF}")
+
+
 def spawn(dbg, res):
+    show_menubar(dbg)
     # `gui spawn`, not a Terminal typing `run notepad`: the kernel-space
     # Terminal retired in M41's stage 0, and the ring-3 one has no window
     # yet when the injected keys would arrive.
@@ -452,7 +462,7 @@ def run(dbg, qmp, tmp, res):
     dbg.settle()
     wait_layout(dbg, content, lambda l: l.popups() == [0])
     im3 = shot(qmp, tmp, "mb_before_dismiss.png")
-    caret_pane = lay.rect("status.pane 1")     # "Ln n, Col n"
+    caret_pane = lay.rect("status.pane 0")     # "Ln n, Col n"
     before_caret = region(im3, caret_pane)
 
     # Somewhere in the text, well clear of the popup.
@@ -545,16 +555,17 @@ def run(dbg, qmp, tmp, res):
     # text). Keep it a settle-plus-grace so the compositor has painted.
     time.sleep(0.4)
     im5 = shot(qmp, tmp, "mb_status_a.png")
-    msg_before = region(im5, lay.rect("status.pane 0"))
-    ind_before = region(im5, lay.rect("status.pane 1"))
+    # Pane 0 is where the caret is, pane 2 how many characters there are.
+    count_before = region(im5, lay.rect("status.pane 2"))
+    ind_before = region(im5, lay.rect("status.pane 0"))
 
     dbg.send("gui key 0xf787")   # KEY_END -- moves the cursor, nothing else
     dbg.settle()
     time.sleep(0.4)
     im6 = shot(qmp, tmp, "mb_status_b.png")
-    res.check("the status bar's indicator tracks the cursor while the message does not",
-              region(im6, lay.rect("status.pane 1")) != ind_before
-              and region(im6, lay.rect("status.pane 0")) == msg_before,
+    res.check("the status bar's indicator tracks the cursor while the count does not",
+              region(im6, lay.rect("status.pane 0")) != ind_before
+              and region(im6, lay.rect("status.pane 2")) == count_before,
               "either half alone is satisfied by a bug: a dead indicator "
               "passes the second, a repainting-everything bar passes the first")
 

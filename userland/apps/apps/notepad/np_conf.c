@@ -8,6 +8,8 @@
 #include "base/uprefs.h"
 
 static const char *const PREVIEW_WORDS[] = { "markdown", "always", "never" };
+static const char *const TABS_WORDS[] = { "title", "toolbar" };
+static const char *const SPACING_WORDS[] = { "airy", "tight" };
 
 #define C struct np_conf
 static const struct upref KEYS[] = {
@@ -19,9 +21,11 @@ static const struct upref KEYS[] = {
     UPREF_BOOL_KEY("wrap",            C, wrap,           1),
     UPREF_BOOL_KEY("line_numbers",    C, linenums,       1),
     UPREF_BOOL_KEY("line_highlight",  C, line_highlight, 1),
-    UPREF_BOOL_KEY("command_bar",     C, cmdbar,         1),
+    UPREF_BOOL_KEY("colours",         C, colours,        1),
+    UPREF_WORD_KEY("line_spacing",    C, spacing,        SPACING_WORDS, 2, NP_SPACING_AIRY),
+    UPREF_WORD_KEY("tabs",            C, tabs,           TABS_WORDS, 2, NP_TABS_TITLE),
     UPREF_BOOL_KEY("status_bar",      C, statusbar,      1),
-    UPREF_BOOL_KEY("menu_bar",        C, menubar,        1),
+    UPREF_BOOL_KEY("menubar",         C, menubar,        0),
     UPREF_WORD_KEY("preview",         C, preview,        PREVIEW_WORDS, 3, NP_PREVIEW_MD),
     UPREF_BOOL_KEY("preview_below",   C, preview_below,  0),
     UPREF_BOOL_KEY("scroll_margin",   C, scroll_margin,  0),

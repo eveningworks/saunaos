@@ -144,6 +144,7 @@
 | `ustageline.h` | A long job's STAGE LINE on a terminal, redrawn in place over the last one -- "fsck: stage 2 of 3, compare the allocation maps: 18 of 28 groups (64%)", e2fsck -C's shape -- from the kernel's progres... |
 | `ustale.h` | WHICH RUNNING PROGRAMS RUN A FILE THAT HAS SINCE BEEN REPLACED -- an update renamed a new copy over it while it ran, so it is still the old version until it restarts. |
 | `ustartstore.h` | THE START MENU'S OWN STATE: what is pinned, and what has been launched. |
+| `usyntax.h` | usyntax -- which words of a text are keywords, strings, comments, headings: a language's DEFINITION FILE (/usr/share/syntax/<name>.syntax) and the scanner that reads a line by it. |
 | `utags.h` | utags -- what a sound file says about itself: title, artist, album, and an embedded picture. |
 | `utar.h` | TAR ARCHIVES, plain or gzipped, and a lone .gz file -- reading one member out, listing them, and writing a new archive. |
 | `utest.h` | The harness every self-checking /tests program reports through: a banner, one line per check, and ONE epilogue line in the shape tools/tests/gate/usertest_run.py knows by default -- |

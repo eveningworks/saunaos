@@ -834,6 +834,9 @@ them by title.
 - [x] Calculator redesign, step 2: a Basic / Scientific switch, the scientific keys, powers that are not whole
 - [x] An exponent in the Calculator's answers: 1 ÷ 10^11 shows 0, and 10^15 "Too large to show"
 - [x] Calculator redesign, step 3: Programmer mode (hex, binary, bit operations)
+- [x] Replace in Notepad's find bar
+- [x] Notepad remembers its open tabs across a restart
+- [x] Syntax highlighting in Notepad -- KSyntaxHighlighting's shape: definitions as DATA files, C and Markdown first
 
 ### A web browser
 

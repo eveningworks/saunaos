@@ -148,9 +148,9 @@ def notepad_part(dbg, qmp, res, tmp):
     res.check(f"the saved file holds U+{want['cp']} (past U+FFFF: {int(want['cp'], 16) > 0xFFFF}) as UTF-8",
               text is not None and int(want["cp"], 16) > 0xFFFF,
               repr(read_file(dbg, PATH)))
-    if "tabs" in wd and "status" in wd:
-        x0, y0 = wd["tabs"]["screen"]["x"], wd["tabs"]["screen"]["y"] + wd["tabs"]["h"]
-        rect = (x0, y0, wd["tabs"]["w"], wd["status"]["screen"]["y"] - y0)
+    if "toolbar" in wd and "status" in wd:
+        x0, y0 = wd["toolbar"]["screen"]["x"], wd["toolbar"]["screen"]["y"] + wd["toolbar"]["h"]
+        rect = (x0, y0, wd["toolbar"]["w"], wd["status"]["screen"]["y"] - y0)
         n_y = count_yellow(qmp, tmp, rect)
         res.check("Notepad draws it in colour", n_y > 40, f"{n_y} yellow pixels")
 

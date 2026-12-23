@@ -999,11 +999,18 @@ floppy drive" -- writable when its file is -- through a loop device
 (`mount disk1.img /media/x` does it by hand); another `.img` still opens
 in Hex Viewer.
 
-**Notepad** is a tabbed editor in Kate's and Windows 11 Notepad's shape:
-a colour-coded command bar, a line-number gutter with the caret's line
-tinted, find with every hit highlighted, a live Markdown preview beside
-the source that scrolls with it, and undo and redo -- which every text
-field on the desktop has, from one edit history in the toolkit. Undoing
+**Notepad** is a tabbed editor in Windows 11 Notepad's shape: a tab per
+file in the title bar (or in a row under the toolbar, an option) and one
+row of commands, the menus behind its ≡. The page has room around its
+lines, a line-number gutter, the caret's line tinted and its language
+coloured -- C and Markdown, each a definition file in
+`/usr/share/syntax`, so another is a file and not code. Find opens out to
+Replace and Replace all, with match case. Markdown files get Edit, Split
+(the text beside a live preview that scrolls with it) and Read, and
+buttons for headings, bold, italic, strikethrough, links, lists and code
+that type the marks and take them off again. Ctrl+= and Ctrl+- zoom.
+Undo and redo are there as in every text field on the desktop, from one
+edit history in the toolkit. Undoing
 back to what was saved makes a document clean again. A double click
 selects a word and a triple click the line, here and in every text
 field (the whole field there). View > Invisible characters shows what
@@ -1011,9 +1018,9 @@ draws nothing -- dots for spaces, arrows for tabs, a mark at each line's
 end, and a label for a hidden character (ZWSP, NBSP, a selector's VS16,
 a control's ESC) -- and names the character at the caret in the status
 bar: its code point, its Unicode name and its UTF-8 bytes. Its **Options**
-window (Edit > Options..., or the gear) keeps tab width and
-spaces-for-Tab, keep-the-indent, shown invisible characters, the text size, the
-bars, the preview's mode and side, reopening the last tabs, opening in
+window (Edit > Options...) keeps tab width and
+spaces-for-Tab, keep-the-indent, shown invisible characters, the text size, where
+the tabs are, the line spacing, the colours, the bars, the preview's mode and side, reopening the last tabs, opening in
 a tab or a window, line endings for new files, trimming and a final
 newline on save, and how many recent files File > Recent keeps, across
 runs. **Disk Mark**

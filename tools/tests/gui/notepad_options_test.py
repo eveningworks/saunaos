@@ -72,7 +72,7 @@ def click_rect(dbg, win, r):
 
 def open_options(dbg, res):
     dbg.logs("options: layout", clear=True)
-    for k in (F10, RIGHT, "o"):
+    for k in (F10, DOWN, DOWN, RIGHT, "o"):   # the folded menu: File, Edit, then its O
         dbg.send(f"gui key {k}")
         dbg.settle(0.3)
     ow = window(dbg, "Notepad Options")
@@ -105,18 +105,18 @@ def ink(img, x0, x1, y):
     return sum(1 for p in px if sum(abs(a - b) for a, b in zip(p, bg)) > 60)
 
 
-# FILE > RECENT FILES, DRAWN: F10 opens File on New tab; Open, then Recent
-# files; Right opens it. The newest row is the file just saved, its folder
+# FILE > RECENT FILES, DRAWN: F10 opens the folded menu, Down is File, Right
+# opens that on New tab; Open, then Recent files; Right opens it. The newest row is the file just saved, its folder
 # (/var/tmp) drawn at the row's right end, where Clear list's row is blank.
 def check_recent_menu(dbg, qmp, res):
     from PIL import Image
     dbg.logs("notepad: layout", clear=True)
-    for k in (F10, DOWN, DOWN, RIGHT):
+    for k in (F10, DOWN, RIGHT, DOWN, DOWN, RIGHT):
         dbg.send(f"gui key {k}")
         dbg.settle(0.3)
     rows = []
     for i in range(16):
-        r = rect(dbg, "notepad", f"menu.item 1 {i}")
+        r = rect(dbg, "notepad", f"menu.item 2 {i}")
         if not r:
             break
         rows.append(r)
@@ -134,7 +134,7 @@ def check_recent_menu(dbg, qmp, res):
         note, blank = ink(img, x0, x1, y0), ink(img, x0, x1, y1)
         res.check("...its row shows the folder at the right, where Clear list's row is blank",
                   note > 3 and blank == 0, f"ink {note} on the file's row, {blank} on Clear list's")
-    for k in (ESC, ESC):
+    for k in (ESC, ESC, ESC):
         dbg.send(f"gui key {k}")
         dbg.settle(0.3)
 
@@ -220,6 +220,14 @@ def run(dbg, res, qmp):
     if not ow:
         return
     page(dbg, ow, 1)
+    # The page is longer than its window: its last rows have to be scrolled to.
+    c, pg = ow["content"], rect(dbg, "options", "page")
+    dbg.warp_cursor(qmp, c["x"] + pg[0] + 40, c["y"] + pg[1] + pg[3] // 2)
+    for _ in range(3):
+        dbg.send("gui wheel -9")
+    dbg.settle()
+    r = rect(dbg, "options", "previewpos.slot 1")
+    res.check("the View page scrolls to its last row", bool(r) and r[1] + r[3] <= pg[1] + pg[3], f"row {r}, page {pg}")
     for key in ("preview.slot 1", "previewpos.slot 1"):
         r = rect(dbg, "options", key)
         if r:

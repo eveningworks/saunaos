@@ -242,6 +242,7 @@ Full entries: [`docs/tools/tests-gui.md`](tools/tests-gui.md).
 - `netheal_session_test.py` -- netheal asks a signed-in person instead of restarting
 - `network_tray_test.py` -- The taskbar's network item: the icon's state, the panel, and the
 - `notepad_client_test.py` -- Drive the RING-3 Notepad (userland/apps/apps/notepad/notepad.c) and assert on it
+- `notepad_look_test.py` -- Notepad's shape (the 2026-12-23 redesign): tabs in the title bar or under
 - `notepad_options_test.py` -- Notepad Options: saved, applied, remembered
 - `notify_test.py` -- notifications (userland/apps/system/toywm/wm_notify.h,
 - `occlusion_test.py` -- Visible regions (userland/apps/system/toywm/wm_render.c): a window covered by an

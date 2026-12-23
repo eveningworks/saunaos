@@ -144,6 +144,18 @@ const char *uunicode_abbrev(uint32_t cp) {
     }
 }
 int ugfx_px(int px) { return px; }
+// Coloured text is drawing: the scanner and its index have a case of their
+// own (uitest/syntax_uitest.c), and no text here has a language.
+const struct ugfx_font *ugfx_set_font(const struct ugfx_font *f)
+{ static struct ugfx_font one = { .char_w = 8, .char_h = 16, .line_h = 16 }; (void)f; return &one; }
+uint32_t utheme_action(int role) { return (uint32_t)role; }
+#include "base/usyntax.h"
+void usyntax_begin(struct usyn_scan *sc, int start, int end, int state)
+{ (void)start; (void)state; sc->pos = sc->end = end; }
+int usyntax_next(const struct usyntax *s, const char *buf, struct usyn_scan *sc)
+{ (void)s; (void)buf; (void)sc; return 0; }
+int usyntax_line_state(const struct usyntax *s, const char *buf, int start, int end, int state)
+{ (void)s; (void)buf; (void)start; (void)end; return state; }
 // The decoder steps grapheme clusters (ui/ugfx_text.c), so it is the real
 // one, over the real segmenter, cluster tokens and composition (linked).
 int ugfx_font_codepage(void) { return 0; }   // the UTF-8 mode; w16's is not tested here
@@ -569,6 +581,33 @@ static void check_gutter(void) {
     if (utext_line_index(&t, 1) != 7) fail("line_index", utext_line_index(&t, 1), 7);
 }
 
+// AIR (leading, pad_x, pad_y): a click lands on the row drawn there. Rows of
+// 16 + 5 px from 6 px down, text 10 px past the 5-cell gutter.
+static void check_air(void) {
+    static char b[256];
+    struct utext t;
+    utext_init_buf(&t, b, (int)sizeof b);
+    for (int i = 0; i < 20; i++) utext_insert_text(&t, "abcde\n", 6);
+    t.gutter = 1;
+    t.leading = 5;
+    t.pad_x = 10;
+    t.pad_y = 6;
+    if (utext_row_h(&t) != CH + 5) fail("a row and its leading", utext_row_h(&t), CH + 5);
+    if (utext_gutter_width(&t) != 5 * CW + 10) fail("the first cell, past the air", utext_gutter_width(&t), 5 * CW + 10);
+    int total, rows, h = 6 + 4 * (CH + 5) + 3;
+    utext_metrics(&t, 400, h, &total, &rows);
+    if (total != 21 || rows != 4) fail("rows that fit under the top air", total * 100 + rows, 2104);
+    utext_scroll_top(&t);
+    for (int row = 0; row < 4; row++) {
+        int top = 6 + row * (CH + 5), x = 5 * CW + 10 + 2 * CW + 1;
+        int first = utext_index_at_point(&t, 0, 0, 400, h, x, top);
+        int last = utext_index_at_point(&t, 0, 0, 400, h, x, top + CH + 4);
+        if (first != row * 6 + 2) fail("a click on a row's first pixel", first, row * 6 + 2);
+        if (last != row * 6 + 2) fail("a click on its last", last, row * 6 + 2);
+    }
+    if (utext_index_at_point(&t, 0, 0, 400, h, 5 * CW + 3, 7) != 0) fail("a click in the air is the line's start", 1, 0);
+}
+
 // TABS, INDENT AND THE MARGIN (utext.h's typing options). A tab is as
 // wide as the gap to the next stop, for wrapping, drawing, hit-testing
 // and the widest line alike -- the bug is the four disagreeing.
@@ -820,7 +859,7 @@ static void check_words(void) {
 int main(int argc, char **argv) {
     int corrupt = argc > 1 && xeq(argv[1], "--corrupt");
     int first = corrupt ? 2 : 1;
-    if (!corrupt) { check_semantics(); check_rule(); check_undo(); check_gutter(); check_tabs(); check_utf8(); check_reveal(); check_words(); }
+    if (!corrupt) { check_semantics(); check_rule(); check_undo(); check_gutter(); check_air(); check_tabs(); check_utf8(); check_reveal(); check_words(); }
     for (int i = first; i + 1 < argc; i += 3) {
         int cols = atoi(argv[i + 1]);
         int wrap = atoi(argv[i + 2]);

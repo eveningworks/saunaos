@@ -638,14 +638,6 @@ descend. The per-directory change counters (`SYS_FS_GENERATION_OF`) let
 it rescan only what changed. The treemap is a `userland/libs/ui/` widget
 with a second plausible caller in Task Manager's memory view.
 
-### Syntax highlighting in Notepad -- KSyntaxHighlighting's shape: definitions as DATA files, C and Markdown first
-
-Put on the roadmap 2026-10-06 (not scheduled). Kate reads a language from an XML definition
-(contexts, keywords, regular expressions) rather than code per language;
-a much smaller data format of the same shape keeps a new language a file,
-not a rebuild. Needs a styled run per span from `utext`, which the
-Markdown preview may already have shaped.
-
 ### GUI clipboard + drag-and-drop
 
 The clipboard half is BUILT, and it landed differently from the sketch
