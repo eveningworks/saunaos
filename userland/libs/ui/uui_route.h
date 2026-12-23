@@ -111,11 +111,12 @@ struct uui_router {
     // dropdown's, that no app had to declare. NULL for none.
     struct uui_item *extra;
 
-    // WHAT THE LAST HOVER CHANGED (uui_router_motion() with no button
-    // held): the union of the changed items' damage rects, or `dmg_all`
-    // when one could not say (an open popup, an item with no bounds).
-    // OWNED; read through uui_router_motion_rect().
-    int dmg_n, dmg_all, dmg_x0, dmg_y0, dmg_x1, dmg_y1;
+    // WHAT THE LAST POINTER INPUT CHANGED: the union of the changed items'
+    // damage rects, `dmg_all` when one could not say (an open popup, an item
+    // with no bounds, a held button over a widget whose `damage` is a
+    // hover's alone), `dmg_none` when one said it changed no pixel.
+    // OWNED; read through uui_router_changed_rect().
+    int dmg_n, dmg_all, dmg_none, dmg_x0, dmg_y0, dmg_x1, dmg_y1;
 };
 
 // Pointer motion past this many pixels from the press, with the button
@@ -124,9 +125,10 @@ struct uui_router {
 // sloppy click.
 #define UUI_DRAG_THRESHOLD 6
 
-// The rect the last uui_router_motion() changed, when it was a hover whose
-// every change could be bounded; 0 when the whole window must be painted.
-int uui_router_motion_rect(const struct uui_router *r, int *x, int *y, int *w, int *h);
+// The rect the last press, motion, release or drag from another window
+// changed, empty for none, when every change could be bounded; 0 when the
+// whole window must be painted.
+int uui_router_changed_rect(const struct uui_router *r, int *x, int *y, int *w, int *h);
 
 // A POINT NO WIDGET CAN CONTAIN, handed to a widget the pointer has
 // left so it can clear a highlight (see uui_route.c).

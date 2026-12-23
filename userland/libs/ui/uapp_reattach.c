@@ -30,6 +30,7 @@ static int surf_again(struct uapp_surf *s) {
 
 static void top_again(struct uapp_top *t) {
     t->dirty = 1;
+    t->part = 0;
     t->caret_sent = 0;
     if (t->cursor != WIN_CURSOR_DEFAULT) wmchan_send(WIN_REQ_CURSOR, t->slot, t->cursor, 0, 0, 0);
 }
@@ -46,7 +47,6 @@ static int toplevel_again(struct uapp *a) {
     if (a->fullscreen) wmchan_send(WIN_REQ_FULLSCREEN, a->window, 1, 0, 0, 0);
     a->tb_sent_state = a->tb_sent_permille = a->tb_sent_badge = -1;
     a->attn_asked = 0;
-    a->part = 0;
     top_again(&a->top);
     if (surf_back(TOPLEVEL)) a->surface = TOPLEVEL->surface;
     return 1;
@@ -98,6 +98,7 @@ static void let_go(struct uapp *a) {
         if (i ? !t->slot : !a->has_top) continue;
         if (uui_router_drag_active(&t->router)) uui_router_drag_cancel(&t->router);
         uui_router_reset(&t->router);
+        drag_forget(a, t);
         memset(&ev, 0, sizeof ev);
         ev.window = (uint32_t)i;
         ev.type = WIN_EV_FOCUS;

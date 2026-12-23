@@ -150,11 +150,36 @@ LIBC_OWN = ["userland/libs/libc/stat.c", "userland/libs/libc/time.c", "userland/
 # Each control: (source, before, after, cases that must go red). The edit
 # is applied to a COPY; the checked-in file is never touched.
 CONTROLS = [
+    # The alpha pass left to the first ground alone: what is half there comes out opaque.
+    ("userland/libs/ui/uapp_window.c",
+     "        top_paint(&w->top, &on, w->desc.layout, 0, w, k ? 0xFFFFFFu : 0);\n",
+     "        top_paint(&w->top, &on, w->desc.layout, 0, w, 0);\n",
+     ["alphawin"]),
+    # Every press and held motion the whole window again.
+    ("userland/libs/ui/uui_route.c",
+     "ops->damage(w, &x, &y, &dw, &dh) != 2) { r->dmg_all = 1; return; }",
+     "ops->damage(w, &x, &y, &dw, &dh) != 3) { r->dmg_all = 1; return; }",
+     ["alphawin"]),
+    # A drag from outside gone, and the folder it lit not repainted.
+    ("userland/libs/ui/uui_route.c",
+     "        r->target_ops->drag_over(r->target, UUI_NOWHERE, UUI_NOWHERE, &r->drag);\n    dmg_held(r, r->target_ops, r->target);\n",
+     "        r->target_ops->drag_over(r->target, UUI_NOWHERE, UUI_NOWHERE, &r->drag);\n    r->dmg_none = 1;\n",
+     ["alphawin"]),
+    # A band let go that says nothing changed: it stays on the screen.
+    ("userland/libs/ui/uui_fileview.c",
+     "    fv->deferred_clear = 0;\n    return band;\n",
+     "    fv->deferred_clear = 0;\n    return 0;\n",
+     ["alphawin"]),
+    # A second window's drag kept from the compositor.
+    ("userland/libs/ui/uapp_window.c",
+     "        if (drags) drag_moved(w->app, &w->top, was_dragging);\n",
+     "",
+     ["alphawin"]),
     # A carried icon's last place not reported: it is left drawn along the drag.
     ("userland/libs/ui/uui_fileview_desk.c",
      "    damage_lit(fv, d->over ? d->dx : 0, d->over ? d->dy : 0);\n",
      "",
-     ["desk"]),
+     ["desk", "alphawin"]),
     # An icon dropped on the bare desktop told to the app as files dropped there.
     ("userland/libs/ui/uui_fileview_desk.c",
      "    if (on >= 0) return 1;\n",

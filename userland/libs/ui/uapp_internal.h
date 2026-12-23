@@ -8,6 +8,7 @@
 //                   events and frame, the compositor channel
 //   uapp_window.c   ONE TOPLEVEL: the input routing and painting the main
 //                   window and a dialog window share, and dialog windows
+//   uapp_drag.c     file drags out of a window and into one
 //   uapp_surface.c  a surface's buffers, presenting them, popup surfaces
 //   uapp_reattach.c  the windows again, on the desktop after a crash
 //   uapp_log.c      the layout log and the widget map `gui probe` reads
@@ -157,10 +158,11 @@ struct uapp_top {
     // The key being handed to ops->key was used by the focused widget
     // first (top_key()): the default button leaves such an Enter alone.
     int key_taken;
-    // A HOVER'S PARTIAL REPAINT (UAPP_HOVER_PARTIAL): allowed for this
-    // window, and one owed for (hx, hy, hw, hh) -- top_motion() sets it,
-    // the app's event loop turns it into uapp_redraw_rect().
-    int hover_ok, hover_part, hx, hy, hw, hh;
+    // A PARTIAL REPAINT: the union of what asked for one (top_redraw_rect()),
+    // [x0,x1) x [y0,y1); `part` = one is owed. `dirty` (a whole frame)
+    // outranks it. `part_ok`: what a widget changed may be one
+    // (UAPP_HOVER_PARTIAL, UAPP_WIN_PARTIAL).
+    int part_ok, part, part_x0, part_y0, part_x1, part_y1;
     const struct uapp_top_ops *ops;
 };
 extern const struct uapp_top_ops APP_OPS, WIN_OPS;   // uapp_window.c
@@ -218,9 +220,6 @@ struct uapp {
     unsigned long long hold_until_ms;
     int focused;  // keyboard focus, per WIN_EV_FOCUS
     int suspended; // out of sight, per WIN_EV_SUSPENDED
-    // uapp_redraw_rect()'s union, [x0,x1) x [y0,y1); `part` = one is owed.
-    // `top.dirty` (a whole frame) outranks it.
-    int part, part_x0, part_y0, part_x1, part_y1;
     int running;
     int status;
     int timer_armed; // TWS accepted a WIN_REQ_TIMER, so on_tick arrives
@@ -390,7 +389,14 @@ UAPP_HIDDEN int  dlg_create(struct uapp_window *w, int slot, int timeout_ms);
 UAPP_HIDDEN void dlg_declare(struct uapp_window *w, int slot);
 UAPP_HIDDEN void dlg_dispatch(struct uapp_window *w, const struct win_event *ev);
 UAPP_HIDDEN void top_paint(struct uapp_top *t, struct ugfx_surface *s, struct uui_layout *layout,
-                           struct uapp *a, struct uapp_window *dlg);
+                           struct uapp *a, struct uapp_window *dlg, uint32_t ground);
+// What the router's last input changed, owed as a partial frame when it is
+// bounded and the window allows one, else as a whole one; and a rect asked for.
+UAPP_HIDDEN void top_changed(struct uapp_top *t);
+UAPP_HIDDEN void top_redraw_rect(struct uapp_top *t, int x, int y, int w, int h);
+// A partial frame begun, if one can be: the shown frame in the back buffer
+// round the rect. 0: paint the whole. Either way nothing is owed any more.
+UAPP_HIDDEN int top_part_begin(struct uapp_top *t, struct uapp_surf *s, int may, struct ugfx_clip *r);
 UAPP_HIDDEN void top_key(struct uapp_top *t, const struct win_event *ev);
 UAPP_HIDDEN void top_press(struct uapp_top *t, int x, int y, unsigned kmods);
 UAPP_HIDDEN void top_motion(struct uapp_top *t, int x, int y, unsigned held, unsigned kmods);
@@ -402,6 +408,14 @@ UAPP_HIDDEN int  top_wheel(struct uapp_top *t, int notches);
 UAPP_HIDDEN void tell_app(struct uapp *a, int id, int reason, int committed);
 UAPP_HIDDEN int  ids_unique(const struct uui_router *r, const char *who);
 UAPP_HIDDEN int  buttons_heard(const struct uui_router *r, int has_on_action, const char *who);
+
+// --- uapp_drag.c -------------------------------------------------------------
+// `was`: a drag was on in `t` before this input reached the router.
+UAPP_HIDDEN void drag_moved(struct uapp *a, struct uapp_top *t, int was);
+UAPP_HIDDEN int  drag_released(struct uapp *a, struct uapp_top *t, int was);   // the id dropped on, 0 for none
+UAPP_HIDDEN int  drag_escaped(struct uapp *a, struct uapp_top *t, int key);    // 1: the key ended one
+UAPP_HIDDEN int  drag_from_outside(struct uapp *a, struct uapp_top *t, const struct win_event *ev);   // as released
+UAPP_HIDDEN void drag_forget(struct uapp *a, struct uapp_top *t);
 
 // --- uapp_log.c --------------------------------------------------------------
 UAPP_HIDDEN extern int g_log_seen_n;

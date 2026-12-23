@@ -108,6 +108,39 @@ static struct uui_item *owner(const struct uui_router *r) {
     return overlay_owner(r->items, r->count);
 }
 
+// --- what an input changed (uui_router_changed_rect()) -----------------
+
+static void dmg_begin(struct uui_router *r, int all) {
+    r->dmg_n = r->dmg_none = 0;
+    r->dmg_all = all;
+}
+
+static void dmg_add(struct uui_router *r, int x, int y, int w, int h) {
+    if (!r->dmg_n++) { r->dmg_x0 = x; r->dmg_y0 = y; r->dmg_x1 = x + w; r->dmg_y1 = y + h; return; }
+    if (x < r->dmg_x0) r->dmg_x0 = x;
+    if (y < r->dmg_y0) r->dmg_y0 = y;
+    if (x + w > r->dmg_x1) r->dmg_x1 = x + w;
+    if (y + h > r->dmg_y1) r->dmg_y1 = y + h;
+}
+
+// A widget that heard a press, a held motion, a release or a drag: bounded
+// only by a `damage` that answers for those (2).
+static void dmg_held(struct uui_router *r, const struct uui_widget_ops *ops, const void *w) {
+    int x, y, dw, dh;
+    if (!ops || !w) return;
+    if (!ops->damage || ops->damage(w, &x, &y, &dw, &dh) != 2) { r->dmg_all = 1; return; }
+    if (dw > 0 && dh > 0) dmg_add(r, x, y, dw, dh);
+    else r->dmg_none = 1;
+}
+
+int uui_router_changed_rect(const struct uui_router *r, int *x, int *y, int *w, int *h) {
+    if (r->dmg_all || (r->dmg_n <= 0 && !r->dmg_none)) return 0;
+    *x = *y = *w = *h = 0;
+    if (r->dmg_n <= 0) return 1;
+    *x = r->dmg_x0; *y = r->dmg_y0; *w = r->dmg_x1 - r->dmg_x0; *h = r->dmg_y1 - r->dmg_y0;
+    return 1;
+}
+
 int uui_router_press(struct uui_router *r, int cx, int cy, unsigned mods,
                       int *out_changed) {
     int changed = 0;
@@ -132,6 +165,8 @@ int uui_router_press(struct uui_router *r, int cx, int cy, unsigned mods,
         r->press_x = cx;
         r->press_y = cy;
     }
+    dmg_begin(r, ov != NULL);   // a popup may have closed
+    if (taken) dmg_held(r, taken->ops, taken->widget);
     if (out_changed) *out_changed = changed;
     return taken ? taken->id : 0;
 }
@@ -182,14 +217,21 @@ static void drag_motion(struct uui_router *r, int cx, int cy, unsigned mods) {
     r->drag.copy = (mods & KEY_MOD_CTRL) != 0;
     struct uui_item *t = target_under(r, cx, cy);
     void *tw = t ? t->widget : NULL;
+    dmg_begin(r, 0);
     if (r->target && r->target != tw) {
         r->target_ops->drag_over(r->target, UUI_NOWHERE, UUI_NOWHERE, &r->drag);
+        dmg_held(r, r->target_ops, r->target);
     }
     r->target = tw;
     r->target_ops = t ? t->ops : NULL;
     r->target_id = t ? t->id : 0;
     r->drag.accepted = t ? t->ops->drag_over(tw, cx, cy, &r->drag) : 0;
     r->drag.target_name = r->drag.accepted && t->ops->drop_name ? t->ops->drop_name(tw) : NULL;
+    dmg_held(r, r->target_ops, tw);
+    if (r->dragging) {
+        dmg_held(r, r->grab_ops, r->grab);
+        if (!r->ghost_elsewhere && r->grab_ops->drag_draw) r->dmg_all = 1;   // the image moved
+    }
 }
 
 int uui_router_drag_active(const struct uui_router *r) { return r->dragging; }
@@ -223,8 +265,10 @@ int uui_router_extern_over(struct uui_router *r, int cx, int cy, unsigned mods,
 
 void uui_router_extern_leave(struct uui_router *r) {
     if (r->dragging) return;
+    dmg_begin(r, 0);
     if (r->target && r->target_ops->drag_over)
         r->target_ops->drag_over(r->target, UUI_NOWHERE, UUI_NOWHERE, &r->drag);
+    dmg_held(r, r->target_ops, r->target);
     r->target = NULL;
     r->target_ops = NULL;
     r->target_id = 0;
@@ -242,6 +286,7 @@ int uui_router_extern_drop(struct uui_router *r, int cx, int cy, unsigned mods) 
     } else if (r->target && r->target_ops->drag_over) {
         r->target_ops->drag_over(r->target, UUI_NOWHERE, UUI_NOWHERE, &r->drag);
     }
+    dmg_held(r, r->target_ops, r->target);
     r->target = NULL;
     r->target_ops = NULL;
     r->target_id = 0;
@@ -274,25 +319,15 @@ static struct uui_router *g_dmg;
 static void note_damage(const struct uui_item *it) {
     struct uui_router *r = g_dmg;
     if (!r) return;
-    int x, y, w, h;
-    if (!(it->ops->damage && it->ops->damage(it->widget, &x, &y, &w, &h))) {
+    int x, y, w, h, said = it->ops->damage ? it->ops->damage(it->widget, &x, &y, &w, &h) : 0;
+    if (!said) {
         // Something drawn over its siblings (a tip, a popup) may have come
         // or gone outside the bounds: the whole window, unless it says.
         if (!it->ops->bounds || it->ops->draw_overlay) { r->dmg_all = 1; return; }
         it->ops->bounds(it->widget, &x, &y, &w, &h);
     }
-    if (w <= 0 || h <= 0) return;
-    if (!r->dmg_n++) { r->dmg_x0 = x; r->dmg_y0 = y; r->dmg_x1 = x + w; r->dmg_y1 = y + h; return; }
-    if (x < r->dmg_x0) r->dmg_x0 = x;
-    if (y < r->dmg_y0) r->dmg_y0 = y;
-    if (x + w > r->dmg_x1) r->dmg_x1 = x + w;
-    if (y + h > r->dmg_y1) r->dmg_y1 = y + h;
-}
-
-int uui_router_motion_rect(const struct uui_router *r, int *x, int *y, int *w, int *h) {
-    if (r->dmg_all || r->dmg_n <= 0) return 0;
-    *x = r->dmg_x0; *y = r->dmg_y0; *w = r->dmg_x1 - r->dmg_x0; *h = r->dmg_y1 - r->dmg_y0;
-    return 1;
+    if (w > 0 && h > 0) dmg_add(r, x, y, w, h);
+    else if (said == 2) r->dmg_none = 1;
 }
 
 static int motion_item(struct uui_item *it, int cx, int cy, unsigned buttons,
@@ -327,10 +362,9 @@ int uui_router_motion(struct uui_router *r, int cx, int cy, unsigned buttons,
                        unsigned mods, int *out_changed) {
     int changed = 0;
     int id = 0;
-    // Only a hover is bounded: a grab's motion (a drag, a thumb) may move
-    // anything, and so may an open popup's.
-    r->dmg_n = 0;
-    r->dmg_all = buttons != 0 || r->grab != 0 || r->dragging;
+    // A grab's motion (a drag, a thumb) is bounded by its widget, if it can
+    // say; a button held over nobody's grab, or an open popup, by nothing.
+    dmg_begin(r, buttons != 0 && !r->grab && !r->dragging);
 
     // A DRAG IN PROGRESS: the target under the pointer hears it, not
     // the grab holder (rule 3).
@@ -369,6 +403,7 @@ int uui_router_motion(struct uui_router *r, int cx, int cy, unsigned buttons,
         }
         if (r->grab_ops->motion && r->grab_ops->motion(r->grab, cx, cy, buttons))
             changed = 1;
+        dmg_held(r, r->grab_ops, r->grab);
         id = r->grab_id;
         if (out_changed) *out_changed = changed;
         return id;
@@ -575,6 +610,9 @@ int uui_router_release(struct uui_router *r, int cx, int cy, int *out_changed) {
             r->target_ops->drag_over(r->target, UUI_NOWHERE, UUI_NOWHERE, &r->drag);
         }
         if (r->grab_ops->drag_end) r->grab_ops->drag_end(r->grab, dropped);
+        dmg_begin(r, !r->ghost_elsewhere && r->grab_ops->drag_draw);
+        dmg_held(r, r->target_ops, r->target);
+        dmg_held(r, r->grab_ops, r->grab);
         uui_router_reset(r);
         if (out_changed) *out_changed = 1;
         return 0;
@@ -583,6 +621,8 @@ int uui_router_release(struct uui_router *r, int cx, int cy, int *out_changed) {
         if (r->grab_ops->release(r->grab, cx, cy)) changed = 1;
         id = r->grab_id;
     }
+    dmg_begin(r, 0);
+    dmg_held(r, r->grab_ops, r->grab);
     // The grab always ends, even if the widget declined the release --
     // a grab that outlives the button is a widget that keeps scrolling
     // after you let go.

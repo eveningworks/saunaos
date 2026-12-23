@@ -2447,15 +2447,21 @@ static int fv_ops_motion(void *w, int cx, int cy, unsigned buttons) {
 }
 
 // A HOVER REPAINTS THE CELLS (or the page's items) IT LIT AND UNLIT, in the
-// grid; the table modes, a glide or anything else changed: the whole view.
+// grid; the table modes, a glide or anything else changed: the whole view. The
+// desktop's answers for a press, a drag and a drop too (2), empty for nothing.
 static int fv_ops_damage(const void *w, int *x, int *y, int *dw, int *dh) {
     const struct uui_fileview *fv = (const struct uui_fileview *)w;
     const struct uui_table *t = &fv->table;
-    if ((fv->mode != UUI_FILEVIEW_ICONS && fv->mode != UUI_FILEVIEW_DESK) || fv->dmg_all || fv->ic_anim.disp || fv->dmg_x1 <= fv->dmg_x0) return 0;
+    int desk = fv->mode == UUI_FILEVIEW_DESK;
+    if ((fv->mode != UUI_FILEVIEW_ICONS && !desk) || fv->dmg_all || fv->ic_anim.disp) return 0;
+    if (desk && fv->renaming) return 0;   // the field draws itself, and says nothing
+    int none = fv->dmg_x1 <= fv->dmg_x0;
+    if (none && !desk) return 0;
     int x0 = fv->dmg_x0 < t->x ? t->x : fv->dmg_x0, y0 = fv->dmg_y0 < t->y ? t->y : fv->dmg_y0;
     int x1 = fv->dmg_x1 > t->x + t->w ? t->x + t->w : fv->dmg_x1;
     int y1 = fv->dmg_y1 > t->y + t->h ? t->y + t->h : fv->dmg_y1;
-    *x = x0; *y = y0; *dw = x1 - x0; *dh = y1 - y0;
+    *x = x0; *y = y0; *dw = none ? 0 : x1 - x0; *dh = none ? 0 : y1 - y0;
+    if (desk) return 2;
     return *dw > 0 && *dh > 0;
 }
 
@@ -2477,6 +2483,7 @@ static int fv_ops_release(void *w, int cx, int cy) {
         fv->hdr_held = 0;
         return uui_table_ops.release(&fv->table, cx, cy);
     }
+    int bx, by, bw, bh, band = rb_rect(&fv->band, &bx, &by, &bw, &bh);   // gone now: a change
     uui_fileview_drag_end(fv);
     // A page item opens on the release of a single click the same way.
     if (fv->head && fv->head->press_sec >= 0) {
@@ -2508,7 +2515,7 @@ static int fv_ops_release(void *w, int cx, int cy) {
         return fv_apply_mods(fv, -1, fv->press_row, 0);
     }
     fv->deferred_clear = 0;
-    return 0;
+    return band;
 }
 
 // --- drag and drop ----------------------------------------------------
@@ -2614,6 +2621,9 @@ const char *uui_fileview_drop_target(const struct uui_fileview *fv) {
 }
 
 static const char *fv_ops_drop_name(const void *w) {
+    const struct uui_fileview *fv = (const struct uui_fileview *)w;
+    // A DESKTOP'S OWN ICONS over its ground are only moved about: no "Move to".
+    if (fv->mode == UUI_FILEVIEW_DESK && fv->desk && fv->desk->carry && fv->drop_row == -1) return 0;
     const char *t = uui_fileview_drop_target((const struct uui_fileview *)w);
     const char *b = k_path_basename(t);
     return b && b[0] ? b : t;   // "/" names itself

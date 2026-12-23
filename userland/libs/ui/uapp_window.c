@@ -18,7 +18,7 @@ static void caret_report(struct uapp_top *t, const struct ugfx_surface *s) {
 
 // ONE FRAME'S PAINTING, for either kind of toplevel. ORDER, and it is
 // load-bearing: clear, then the APP's own painting, then the widgets, then
-// overlays. The app paints UNDER its widgets, which makes the failure that
+// overlays. `ground` is what it clears to. The app paints UNDER its widgets, which makes the failure that
 // produced this structurally impossible: an app whose on_draw began by
 // clearing the surface -- the natural first line -- wiped everything the
 // toolkit had drawn, and UI Demo came up blank with a 35-check suite
@@ -26,17 +26,17 @@ static void caret_report(struct uapp_top *t, const struct ugfx_surface *s) {
 // on_draw_over. `a` is the main window's app, for its draw hooks; a
 // dialog window has none.
 void top_paint(struct uapp_top *t, struct ugfx_surface *s, struct uui_layout *layout,
-                      struct uapp *a, struct uapp_window *dlg) {
+                      struct uapp *a, struct uapp_window *dlg, uint32_t ground) {
     uui_caret_frame_begin();
-    if (layout || t->router.count) ugfx_fill(s, UTHEME_PANEL_BG);
+    if (layout || t->router.count || (dlg && (dlg->desc.flags & UAPP_WIN_ALPHA))) ugfx_fill(s, ground);
     // The window's own pixels go AFTER that ground and before its widgets,
     // a dialog's as the main window's.
     if (a && a->desc->on_draw) {
-        struct uapp_draw d = { s, UTHEME_TEXT, UTHEME_PANEL_BG };
+        struct uapp_draw d = { s, UTHEME_TEXT, ground };
         a->desc->on_draw(a, &d);
     }
     if (dlg && dlg->desc.on_draw) {
-        struct uapp_draw d = { s, UTHEME_TEXT, UTHEME_PANEL_BG };
+        struct uapp_draw d = { s, UTHEME_TEXT, ground };
         dlg->desc.on_draw(dlg, &d);
     }
     // THE LAYOUT IS PAINTED ONLY WHEN THE ROUTER DOES NOT ALREADY PAINT IT
@@ -44,11 +44,11 @@ void top_paint(struct uapp_top *t, struct ugfx_surface *s, struct uui_layout *la
     if (layout && !(top_routes(t) && uui_router_covers_layout(&t->router, layout))) uui_layout_draw(s, layout);
     if (top_routes(t)) uui_router_draw(&t->router, s);
     if (a && a->desc->on_draw_over) {
-        struct uapp_draw d = { s, UTHEME_TEXT, UTHEME_PANEL_BG };
+        struct uapp_draw d = { s, UTHEME_TEXT, ground };
         a->desc->on_draw_over(a, &d);
     }
     if (dlg && dlg->desc.on_draw_over) {
-        struct uapp_draw d = { s, UTHEME_TEXT, UTHEME_PANEL_BG };
+        struct uapp_draw d = { s, UTHEME_TEXT, ground };
         dlg->desc.on_draw_over(dlg, &d);
     }
     caret_report(t, s);
@@ -86,13 +86,72 @@ struct uapp_window *dlg_for(uint32_t slot) {
     return DLG(slot).top.slot ? &DLG(slot) : 0;
 }
 
-// Places the content and paints it. The same order flush() uses for the
-// toplevel, minus the app hooks a dialog has no equivalent of.
+int top_part_begin(struct uapp_top *t, struct uapp_surf *s, int may, struct ugfx_clip *r) {
+    *r = (struct ugfx_clip){ .active = 1, .x0 = t->part_x0, .y0 = t->part_y0, .x1 = t->part_x1, .y1 = t->part_y1 };
+    int part = may && !t->dirty && t->part && r->x1 <= s->w && r->y1 <= s->h &&
+               surf_seed_back(s, r->x0, r->y0, r->x1 - r->x0, r->y1 - r->y0);
+    if (!part) {
+        s->part_w = 0;   // a whole frame's damage is measured
+        *r = (struct ugfx_clip){ .x1 = s->w, .y1 = s->h };
+    }
+    t->dirty = t->part = 0;
+    return part;
+}
+
+// A SEE-THROUGH WINDOW'S FRAME (UAPP_WIN_ALPHA): painted onto black in its own
+// buffer and onto white beside it, and the alpha worked out from the two
+// (ugfx_unmix()), inside `r` alone. The white one is kept for the next frame, until
+// the last such window closes, and shared by them all: one is painted at a time.
+static uint32_t *g_white;
+static size_t g_white_cap;
+
+static void paint_alpha(struct uapp_window *w, struct uapp_surf *s, int part, const struct ugfx_clip *r) {
+    size_t n = (size_t)s->w * (size_t)s->h;
+    if (n > g_white_cap) {
+        free(g_white);
+        g_white = malloc(n * 4);
+        g_white_cap = g_white ? n : 0;
+    }
+    if (!g_white) {
+        // NOTHING RATHER THAN BLACK: opaque it would cover what is under it.
+        ulogf("uapp: out of memory for a see-through window's frame\n");
+        for (int y = r->y0; y < r->y1; y++)
+            memset((uint32_t *)s->px[s->back] + (size_t)y * (size_t)s->w + r->x0, 0, (size_t)(r->x1 - r->x0) * 4);
+        return;
+    }
+    // ONE INSTANT for both: what moves, drawn further along in the second,
+    // would come out as neither.
+    uui_anim_frame_begin(sys_monotonic_ns());
+    for (int k = 0; k < 2; k++) {
+        struct ugfx_surface on = ugfx_surface_for_pixels(k ? (void *)g_white : s->px[s->back], s->w, s->h);
+        if (part) ugfx_set_clip_rect(&on, r->x0, r->y0, r->x1 - r->x0, r->y1 - r->y0);
+        top_paint(&w->top, &on, w->desc.layout, 0, w, k ? 0xFFFFFFu : 0);
+    }
+    uui_anim_frame_end();
+    for (int y = r->y0; y < r->y1; y++) {
+        size_t at = (size_t)y * (size_t)s->w + (size_t)r->x0;
+        uint32_t *px = (uint32_t *)s->px[s->back] + at;
+        ugfx_unmix(px, px, g_white + at, (size_t)(r->x1 - r->x0));
+    }
+}
+
+static void white_release(void) {
+    for (int i = 1; i < g_nslots; i++)
+        if (DLG(i).top.slot && (DLG(i).desc.flags & UAPP_WIN_ALPHA)) return;
+    free(g_white);
+    g_white = 0;
+    g_white_cap = 0;
+}
+
+// Places the content and paints it: flush()'s order for the main window,
+// minus the app hooks a dialog has no equivalent of.
 void dlg_flush(struct uapp_window *w) {
-    if (!w->top.slot || !w->top.dirty) return;
-    w->top.dirty = 0;
+    if (!w->top.slot || (!w->top.dirty && !w->top.part)) return;
     struct uapp_surf *s = &SURF(w->top.slot);
-    if (!surf_back(s)) { w->top.dirty = 1; return; }   // drawn once a buffer is back
+    if (!surf_back(s)) return;   // still owed: drawn once a buffer is back
+    struct ugfx_clip r;
+    unsigned long long t0 = sys_monotonic_ns();
+    int part = top_part_begin(&w->top, s, s->busy_seq[s->front] != 0, &r);
     if (w->desc.layout) uui_layout_run(w->desc.layout, 0, 0, s->w, s->h);
     if (w->desc.log_prefix && layout_log_enabled()) {
         g_log_seen_n = 0;
@@ -102,12 +161,21 @@ void dlg_flush(struct uapp_window *w) {
         if (w->top.router.extra && (uui_editmenu_is_open() || uui_ctxmenu_is_open())) log_items(w->desc.log_prefix, w->top.router.extra, 1);
         if (w->desc.on_log_layout) w->desc.on_log_layout(w);
     }
-    top_paint(&w->top, &s->surface, w->desc.layout, 0, w);
+    if (part) uui_router_paint_rect(r.x0, r.y0, r.x1, r.y1);
+    if (w->desc.flags & UAPP_WIN_ALPHA) {
+        paint_alpha(w, s, part, &r);
+    } else {
+        if (part) ugfx_set_clip_rect(&s->surface, r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0);
+        top_paint(&w->top, &s->surface, w->desc.layout, 0, w, UTHEME_PANEL_BG);
+        if (part) ugfx_clear_clip_rect(&s->surface);
+    }
+    if (part) uui_router_paint_rect(0, 0, 0, 0);
     layout_log_flush(1);
     // A DESKLET ONLY: any other window's present may be the answer a resize
     // waits for, equal or not.
-    if (!w->desklet || !surf_unchanged(s)) surf_present(s);
+    if ((!w->desklet || !surf_unchanged(s)) && !surf_present(s)) w->top.dirty = 1;   // not sent: present()'s rule
     present_popups((uint32_t)w->top.slot);
+    paint_stat_add(sys_monotonic_ns() - t0, (unsigned long long)(r.x1 - r.x0) * (unsigned)(r.y1 - r.y0), part);
 }
 
 int ids_unique(const struct uui_router *r, const char *who);   // below
@@ -124,7 +192,8 @@ int dlg_create(struct uapp_window *d, int slot, int timeout_ms) {
                                           (d->desc.shell == 1 ? WIN_DIALOG_SHELL : 0) |
                                           (d->desc.shell == 2 ? WIN_DIALOG_SHELL_CARD : 0) |
                                           (d->desc.shell == 3 ? WIN_DIALOG_SHELL_TOAST : 0) |
-                                          (d->desc.shell == 4 ? WIN_DIALOG_SHELL_BAR : 0));
+                                          (d->desc.shell == 4 ? WIN_DIALOG_SHELL_BAR : 0) |
+                                          (d->desc.shell == 5 ? WIN_DIALOG_SHELL_DESK : 0));
     strlcpy(m.text, d->title ? d->title : "Dialog", sizeof m.text);
     return wmchan() && uchan_call(&g_wmchan, &m, sizeof m, &r, sizeof r, timeout_ms) == 0 && r.a >= 0;
 }
@@ -180,6 +249,7 @@ struct uapp_window *uapp_window_open(struct uapp *a, const struct uapp_window_de
     d->top.ops = &WIN_OPS;
     d->top.focus = desc->focus;
     d->top.hears = desc->on_widget != 0;
+    d->top.part_ok = (desc->flags & UAPP_WIN_PARTIAL) != 0;
     d->app = a;
     d->top.cursor = WIN_CURSOR_DEFAULT;
     if (desc->widgets && desc->widget_count > 0) {
@@ -334,11 +404,15 @@ void uapp_window_close(struct uapp_window *w) {
     wmchan_send(WIN_REQ_DESTROY, (uint32_t)slot, 0, 0, 0, 0);
     bufs_release(&SURF(slot));
     w->top.slot = 0;
+    if (w->desc.flags & UAPP_WIN_ALPHA) white_release();
     if (w->app) w->app->top.dirty = 1;   // the owner repaints, now unblocked
 }
 
 int   uapp_window_is_open(const struct uapp_window *w) { return w && w->top.slot != 0; }
 void  uapp_window_redraw(struct uapp_window *w)  { if (w && w->top.slot) w->top.dirty = 1; }
+void  uapp_window_redraw_rect(struct uapp_window *w, int x, int y, int rw, int rh) {
+    if (w && w->top.slot) top_redraw_rect(&w->top, x, y, rw, rh);
+}
 int   uapp_window_suspended(const struct uapp_window *w) { return w && w->suspended; }
 void *uapp_window_state(struct uapp_window *w)   { return w ? w->desc.state : 0; }
 struct uapp *uapp_window_app(struct uapp_window *w) { return w ? w->app : 0; }
@@ -408,8 +482,8 @@ int uapp_window_resize(struct uapp_window *w, int rw, int rh) {
 
 // One event, in the dialog's OWN coordinate space -- it is a toplevel,
 // so nothing is translated. Its widgets are routed exactly as the
-// toplevel's are; what a dialog has no equivalent of (scanout, resize,
-// drag brokering) is simply not offered.
+// toplevel's are, a file drag between windows only with UAPP_WIN_FILE_DRAGS;
+// what a dialog has no equivalent of (scanout) is simply not offered.
 // --- telling the app what a widget did ------------------------------------
 //
 // A LONE BUTTON'S COMMIT IS A COMMAND: on_action, with the button's code.
@@ -504,6 +578,31 @@ static void top_size(const struct uapp_top *t, int *w, int *h) {
     if (t == &g_app.top) { *w = g_app.w; *h = g_app.h; return; }
     *w = SURF(t->slot).w;
     *h = SURF(t->slot).h;
+}
+
+void top_redraw_rect(struct uapp_top *t, int x, int y, int w, int h) {
+    int tw, th;
+    top_size(t, &tw, &th);
+    if (x < 0) { w += x; x = 0; }
+    if (y < 0) { h += y; y = 0; }
+    if (w > tw - x) w = tw - x;
+    if (h > th - y) h = th - y;
+    if (w <= 0 || h <= 0) return;
+    if (!t->part) {
+        t->part = 1;
+        t->part_x0 = x; t->part_y0 = y; t->part_x1 = x + w; t->part_y1 = y + h;
+        return;
+    }
+    if (x < t->part_x0) t->part_x0 = x;
+    if (y < t->part_y0) t->part_y0 = y;
+    if (x + w > t->part_x1) t->part_x1 = x + w;
+    if (y + h > t->part_y1) t->part_y1 = y + h;
+}
+
+void top_changed(struct uapp_top *t) {
+    int x, y, w, h;
+    if (t->part_ok && uui_router_changed_rect(&t->router, &x, &y, &w, &h)) top_redraw_rect(t, x, y, w, h);
+    else t->dirty = 1;
 }
 
 static void menu_open(struct uapp_top *t, const struct uui_edit_target *tg, int id, int x, int y) {
@@ -713,7 +812,7 @@ void top_press(struct uapp_top *t, int x, int y, unsigned kmods) {
     g_clicked = t;
     int changed = 0;
     int id = top_routes(t) ? uui_router_press(&t->router, x, y, kmods, &changed) : 0;
-    if (changed) t->dirty = 1;
+    if (changed) top_changed(t);
     if (menu_id(id)) return;   // a row armed; the release commits
     t->ops->tell(t, id, UUI_REASON_PRESS, 0);
     if (t->focus && !g_press_slot && uui_focus_click(t->focus, x, y)) t->dirty = 1;
@@ -726,24 +825,7 @@ void top_motion(struct uapp_top *t, int x, int y, unsigned held, unsigned kmods)
     if (!top_routes(t)) return;
     int changed = 0;
     int id = uui_router_motion(&t->router, x, y, held, kmods, &changed);
-    if (changed) {
-        int rx, ry, rw, rh;
-        if (t->hover_ok && !held && uui_router_motion_rect(&t->router, &rx, &ry, &rw, &rh)) {
-            if (t->hover_part) {   // a second hover before the frame: the union
-                int x1 = t->hx + t->hw > rx + rw ? t->hx + t->hw : rx + rw;
-                int y1 = t->hy + t->hh > ry + rh ? t->hy + t->hh : ry + rh;
-                t->hx = t->hx < rx ? t->hx : rx;
-                t->hy = t->hy < ry ? t->hy : ry;
-                t->hw = x1 - t->hx;
-                t->hh = y1 - t->hy;
-            } else {
-                t->hx = rx; t->hy = ry; t->hw = rw; t->hh = rh;
-            }
-            t->hover_part = 1;
-        } else {
-            t->dirty = 1;
-        }
-    }
+    if (changed) top_changed(t);
     if (menu_id(id)) return;
     if (motion_wanted(&t->router, id, held)) t->ops->tell(t, id, UUI_REASON_MOTION, 0);
 }
@@ -753,7 +835,7 @@ void top_release(struct uapp_top *t, int x, int y) {
     g_clicked = t;
     int changed = 0;
     int id = uui_router_release(&t->router, x, y, &changed);
-    if (changed) t->dirty = 1;
+    if (changed) top_changed(t);
     if (id == UUI_EDITMENU_ID) {
         int tid = 0;
         if (uui_editmenu_take(&tid)) menu_changed(t, tid);
@@ -851,6 +933,8 @@ int uapp_question_open(struct uapp *a) {
 
 void dlg_dispatch(struct uapp_window *w, const struct win_event *ev) {
     const struct uapp_window_desc *d = &w->desc;
+    int drags = (d->flags & UAPP_WIN_FILE_DRAGS) != 0;
+    int was_dragging = drags && uui_router_drag_active(&w->top.router);
     switch (ev->type) {
     case WIN_EV_PING:
         wmchan_send(WIN_REQ_PONG, (uint32_t)w->top.slot, (int)ev->a, 0, 0, 0);
@@ -860,6 +944,7 @@ void dlg_dispatch(struct uapp_window *w, const struct win_event *ev) {
         else uapp_window_close(w);
         return;
     case WIN_EV_KEY:
+        if (drags && drag_escaped(w->app, &w->top, ev->a)) return;
         top_key(&w->top, ev);
         return;
     case WIN_EV_KEY_UP:                          // uapp.c's rule: the window's alone
@@ -902,6 +987,7 @@ void dlg_dispatch(struct uapp_window *w, const struct win_event *ev) {
         // A LEAVE is (-1,-1) with nothing held (toywm's hover): a drag
         // past the left or top edge is a real, negative position.
         if (ev->a == -1 && ev->b == -1 && !WIN_MOUSE_BUTTONS(ev->mods)) {
+            top_motion(&w->top, -1, -1, 0, 0);   // what was lit under it goes out
             if (d->on_leave) d->on_leave(w);
             return;
         }
@@ -910,6 +996,7 @@ void dlg_dispatch(struct uapp_window *w, const struct win_event *ev) {
         if (d->on_motion) d->on_motion(w, ev->a, ev->b, WIN_MOUSE_BUTTONS(ev->mods));
         if (!top_routes(&w->top)) return;
         top_motion(&w->top, ev->a, ev->b, ev->mods & 0x1, WIN_MOUSE_MODS(ev->mods));
+        if (drags) drag_moved(w->app, &w->top, was_dragging);
         int want = uui_router_cursor(&w->top.router, ev->a, ev->b);
         if (want != w->top.cursor && want >= 0 && want < WIN_CURSOR_COUNT) {
             w->top.cursor = want;
@@ -930,8 +1017,17 @@ void dlg_dispatch(struct uapp_window *w, const struct win_event *ev) {
         if (other && d->on_button) d->on_button(w, ev->a, ev->b, now, 1);
         if (rel & 0x1) {
             top_release(&w->top, ev->a, ev->b);
+            int drop = drags ? drag_released(w->app, &w->top, was_dragging) : 0;
+            if (drop && d->on_widget) d->on_widget(w, drop, UUI_REASON_DROP);
             if (d->on_release) d->on_release(w, ev->a, ev->b, now);
         }
+        return;
+    }
+    case WIN_EV_DRAG_OVER:
+    case WIN_EV_DRAG_LEAVE:
+    case WIN_EV_DROP: {
+        int id = drags ? drag_from_outside(w->app, &w->top, ev) : 0;
+        if (id && d->on_widget) d->on_widget(w, id, UUI_REASON_DROP);
         return;
     }
     case WIN_EV_WHEEL:

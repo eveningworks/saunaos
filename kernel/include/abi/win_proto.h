@@ -1272,6 +1272,7 @@ struct win_popup_pos {
 #define WIN_DIALOG_SHELL_CARD 0x04 // the tray cards' surface (below): its shell alone
 #define WIN_DIALOG_SHELL_TOAST 0x08 // a pop-up's surface in the corner (below): its shell alone
 #define WIN_DIALOG_SHELL_BAR 0x10 // the taskbar's surface (below): its shell alone
+#define WIN_DIALOG_SHELL_DESK 0x20 // the desktop's icons (below): its shell alone
 #define WIN_DIALOG_NO_OWNER 0xFFFFu // the owner field of an unowned dialog
 #define WIN_DIALOG_C(owner, flags) ((int32_t)(((uint32_t)(owner) & 0xFFFFu) | \
                                               ((uint32_t)(flags) << 16)))
@@ -2005,6 +2006,17 @@ struct win_shell_rect {
 // Super+N, window 0: b, N - 1. The shell does what a click on its Nth button
 // does (pins counted).
 #define WIN_EV_SHELL_NTH      63
+// THE DESKTOP'S ICONS, an unowned dialog created with WIN_DIALOG_SHELL_DESK, as
+// big as the work area: its pixels are ARGB, blended over the wallpaper and
+// under every window. A frame of another size is not shown. It takes the
+// pointer wherever the bare desktop is under it, and a file drag as any window
+// does; a press raises nothing. IT HAS THE KEYS WHILE NO WINDOW HAS THE FOCUS,
+// said with WIN_EV_FOCUS (layer-shell's on-demand interactivity).
+//
+// The compositor to the shell, window 0, sent when it changes: a: the work
+// area's size, w | h << 16, 0 for no such surface wanted; b: its top-left,
+// x | y << 16.
+#define WIN_EV_SHELL_DESK     64
 
 // --- the launch token (base/uactivation.h) -------------------------------
 //

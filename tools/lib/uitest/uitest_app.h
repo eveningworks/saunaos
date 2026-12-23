@@ -16,7 +16,7 @@
 //
 // What it does not stand in for, yet: popups as surfaces (refused, so a
 // dropdown draws in the window, the toolkit's own fallback), dialog
-// windows, drag and drop, timers (a tick is uitest_app_tick()), a
+// windows unless the case asks (uitest_app_dialogs()), timers (a tick is uitest_app_tick()), a
 // resize the compositor proposes.
 //
 // A case names the app it builds on its first line, and the runner
@@ -34,6 +34,23 @@ int  uitest_app_start(int argc, char **argv);
 // out at uapp's frame rate (the clock moves for them), a frame owed goes
 // out. 0 when the app has exited.
 int  uitest_app_settle(void);
+
+// SECOND WINDOWS (uapp_window_open()): granted when asked for BEFORE the
+// start, and refused otherwise, which the toolkit's boxes have a path for.
+// uitest_app_window() turns the input, the pixels and the frame count below
+// to the window in `slot` -- 0 the main one, the first opened is 1.
+void uitest_app_dialogs(int on);
+void uitest_app_window(int slot);
+// The frame's own pixels, w * h, the top byte with them (UAPP_WIN_ALPHA).
+const uint32_t *uitest_app_argb(void);
+// What the last present said it changed, as one rect; 0 when it named the
+// whole window.
+int  uitest_app_damage(int *x, int *y, int *w, int *h);
+// How many requests of `type` (WIN_REQ_*) the app has made, and the last.
+struct wmchan_msg;
+int  uitest_app_asked(uint32_t type, struct wmchan_msg *last);
+// Any event of the protocol's, to the window chosen, and a settle.
+void uitest_app_event(uint32_t type, int a, int b, unsigned mods);
 
 // The window as the app last presented it.
 int      uitest_app_w(void);

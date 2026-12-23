@@ -106,7 +106,11 @@ the rest in the sweep. Each stays a standalone script with its own
   frame's time on the clock, or an animation never ends. The app's log is
   kept (`uitest_log_find`), `sys_getrandom` is fixed, a second thread is
   refused (tolibc's `pthread.c` is linked), and POPUP/DIALOG/NOTICE are
-  refused, so popups draw in the window. **Settings and facts are the
+  refused, so popups draw in the window -- but a second WINDOW is granted to a
+  case that asks (`uitest_app_dialogs(1)`), `uitest_app_window(slot)` turning the
+  input and the pixels to it, `_argb` its frame with the alpha, `_damage` what the
+  last present named, `_asked(type)` the requests made, `_event` any event of the
+  protocol's. **Settings and facts are the
   case's to declare**: `uitest_setting()` answers a GET by name,
   `uitest_kernel_setting()` also lists it in the kernel registry's COUNT
   and INFO (an INT refused outside its range), `uitest_fact()` a scalar
@@ -128,6 +132,9 @@ the rest in the sweep. Each stays a standalone script with its own
   back to the same answer),
   `wordview` (the word in three bases and 64 bits: what a click or Space
   asks for, and `uword_format()` against C's printf),
+  `alphawin` (a second window that is see-through, repaints a part and takes part
+  in file drags, the desktop's view in it: every frame against a whole repaint,
+  all 32 bits; the drag slot is clipboardd's page, made by the case),
   `mines_app`, `confedit_app` (the Configuration Editor over a declared
   registry: From for each of its four answers, an edit read back from BOTH
   files' bytes, a refused value keeping the dialog, Reset, both panes

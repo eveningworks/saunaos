@@ -138,7 +138,8 @@ struct uui_focus;   // ui/uui_focus.h -- desc.focus is a pointer, so a
 // whose hover moved (their `damage` op, else their bounds), as a partial
 // frame (uapp_redraw_rect()) -- a pointer crossing a sidebar costs a row,
 // not the window. An item with an overlay and no damage op, an open popup
-// or a held button still repaints the whole window. Opt-in: an app's
+// or a held button (but for a widget whose `damage` answers for one, ui/uui_widget.h)
+// still repaints the whole window. Opt-in: an app's
 // on_draw must paint correctly under a partial frame's clip.
 #define UAPP_HOVER_PARTIAL 0x1000
 
@@ -567,6 +568,16 @@ struct uapp_window;
 #define UAPP_WIN_PLACED 0x08
 // No shadow round it (WIN_HINT_NO_SHADOW): w16's 3.1 windows over its main one.
 #define UAPP_WIN_NO_SHADOW 0x10
+// SEE-THROUGH: its pixels are straight ARGB, 0 where nothing was drawn -- for a
+// window the compositor blends (the desktop shell's surfaces). Every frame is
+// painted TWICE, over black and over white, so on_draw paints the same thing
+// both times and never a ground of its own.
+#define UAPP_WIN_ALPHA 0x20
+// What a widget changed is all that is repainted, UAPP_HOVER_PARTIAL's rule.
+#define UAPP_WIN_PARTIAL 0x40
+// Files can be dragged out of it and into it, as the main window's always can;
+// a drop arrives as on_widget(id, UUI_REASON_DROP), uapp_window_drag() its files.
+#define UAPP_WIN_FILE_DRAGS 0x80
 
 struct uapp_desklet {
     int x, y;
@@ -679,11 +690,13 @@ struct uapp_window_desc {
     void (*on_suspend)(struct uapp_window *w, int suspended);
 
     // THE START MENU'S WINDOW (1, WIN_DIALOG_SHELL), THE TRAY CARDS' (2,
-    // WIN_DIALOG_SHELL_CARD), A POP-UP'S (3, WIN_DIALOG_SHELL_TOAST) OR THE
-    // TASKBAR'S (4, WIN_DIALOG_SHELL_BAR), granted to the desktop shell alone:
+    // WIN_DIALOG_SHELL_CARD), A POP-UP'S (3, WIN_DIALOG_SHELL_TOAST), THE
+    // TASKBAR'S (4, WIN_DIALOG_SHELL_BAR) OR THE DESKTOP'S ICONS' (5,
+    // WIN_DIALOG_SHELL_DESK), granted to the desktop shell alone:
     // hidden as it opens, shown by the compositor with the frame after its
     // READY (a pop-up's: after uapp_shell_toast(); the taskbar's: from its
-    // first frame of the band's size, WIN_EV_SHELL_BAR).
+    // first frame of the band's size, WIN_EV_SHELL_BAR; the desktop's the same,
+    // WIN_EV_SHELL_DESK).
     // Last, so a program built before it keeps its layout.
     int shell;
 };
@@ -702,6 +715,11 @@ int uapp_has_toplevel(const struct uapp *a);
 void uapp_window_close(struct uapp_window *w);
 int  uapp_window_is_open(const struct uapp_window *w);
 void uapp_window_redraw(struct uapp_window *w);
+// ...a part of it (uapp_redraw_rect()'s rule), and uapp_drag() for a window's drag.
+void uapp_window_redraw_rect(struct uapp_window *w, int x, int y, int rw, int rh);
+int  uapp_window_drag_active(const struct uapp_window *w);
+struct uui_drag;
+const struct uui_drag *uapp_window_drag(const struct uapp_window *w);
 int  uapp_window_suspended(const struct uapp_window *w);   // per its on_suspend
 void *uapp_window_state(struct uapp_window *w);
 struct uapp *uapp_window_app(struct uapp_window *w);

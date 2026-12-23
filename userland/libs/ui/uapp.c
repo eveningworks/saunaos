@@ -59,7 +59,9 @@ static void present(struct uapp *a) {
             a->surface = lease_surface(a);
         }
     } else {
-        surf_present(TOPLEVEL);
+        // NOT SENT (a full ring), SO STILL OWED, WHOLE: a partial frame after it
+        // is painted over the last one that was.
+        if (!surf_present(TOPLEVEL)) a->top.dirty = 1;
     }
     a->shown = 1;
     present_popups(a->top.slot);
@@ -69,7 +71,7 @@ static void present(struct uapp *a) {
 // coalescing uapp_redraw() promises: a burst of events costs one round
 // trip, not one per event.
 static void flush(struct uapp *a) {
-    if ((!a->top.dirty && !a->part) || !a->has_top) return;
+    if ((!a->top.dirty && !a->top.part) || !a->has_top) return;
     if (a->hold_until_ms) {
         if (sys_monotonic_ns() / 1000000ULL < a->hold_until_ms) return;
         a->hold_until_ms = 0;
@@ -83,28 +85,20 @@ static void flush(struct uapp *a) {
     }
     // PARTIAL: the frame on screen, then only the rect -- unless a whole
     // frame is owed, the display is leased, or there is no frame to copy.
-    int part = !a->top.dirty && a->part && !a->lease_on && a->shown &&
-               a->part_x1 <= a->w && a->part_y1 <= a->h &&
-               surf_seed_back(TOPLEVEL, a->part_x0, a->part_y0,
-                              a->part_x1 - a->part_x0, a->part_y1 - a->part_y0);
-    if (!part) TOPLEVEL->part_w = 0;   // a whole frame's damage is measured
+    struct ugfx_clip r;
+    int part = top_part_begin(&a->top, TOPLEVEL, !a->lease_on && a->shown, &r);
     unsigned long long t0 = sys_monotonic_ns();
-    unsigned long long px = part ? (unsigned long long)(a->part_x1 - a->part_x0) * (unsigned)(a->part_y1 - a->part_y0)
-                                 : (unsigned long long)a->w * (unsigned)a->h;
-    a->top.dirty = 0;
-    a->part = 0;
-
+    unsigned long long px = (unsigned long long)(r.x1 - r.x0) * (unsigned)(r.y1 - r.y0);
     if (part) {
-        int x0 = a->part_x0, y0 = a->part_y0;
-        ugfx_set_clip_rect(&a->surface, x0, y0, a->part_x1 - x0, a->part_y1 - y0);
-        uui_router_paint_rect(x0, y0, a->part_x1, a->part_y1);
+        ugfx_set_clip_rect(&a->surface, r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0);
+        uui_router_paint_rect(r.x0, r.y0, r.x1, r.y1);
     }
     // Where the thumbs are, from a WHOLE frame only: a partial one draws
     // the bars inside its rect and none of the rest.
     int rec = !part && layout_log_enabled();
     if (rec) uui_scrollbar_record_begin(a->surface.pixels);
     uapp_cmd_bounds(a);   // the window's size, before anything opens a popup in it
-    top_paint(&a->top, &a->surface, a->desc->layout, a, 0);
+    top_paint(&a->top, &a->surface, a->desc->layout, a, 0, UTHEME_PANEL_BG);
     if (rec) thumbs_log();
     if (part) {
         uui_router_paint_rect(0, 0, 0, 0);
@@ -123,22 +117,7 @@ static void flush(struct uapp *a) {
 
 void uapp_redraw(struct uapp *a) { a->top.dirty = 1; }
 
-void uapp_redraw_rect(struct uapp *a, int x, int y, int w, int h) {
-    if (x < 0) { w += x; x = 0; }
-    if (y < 0) { h += y; y = 0; }
-    if (w > a->w - x) w = a->w - x;
-    if (h > a->h - y) h = a->h - y;
-    if (w <= 0 || h <= 0) return;
-    if (!a->part) {
-        a->part = 1;
-        a->part_x0 = x; a->part_y0 = y; a->part_x1 = x + w; a->part_y1 = y + h;
-        return;
-    }
-    if (x < a->part_x0) a->part_x0 = x;
-    if (y < a->part_y0) a->part_y0 = y;
-    if (x + w > a->part_x1) a->part_x1 = x + w;
-    if (y + h > a->part_y1) a->part_y1 = y + h;
-}
+void uapp_redraw_rect(struct uapp *a, int x, int y, int w, int h) { top_redraw_rect(&a->top, x, y, w, h); }
 
 // --- posts: the one thing a worker thread may do -----------------------
 //
@@ -523,15 +502,6 @@ int uapp_press_on_popup(struct uapp *a) {
     return g_press_slot != 0;
 }
 
-int uapp_drag_active(struct uapp *a) {
-    return uui_router_drag_active(&a->top.router);
-}
-
-const struct uui_drag *uapp_drag(struct uapp *a) {
-    if (uui_router_drag_active(&a->top.router)) return uui_router_drag(&a->top.router);
-    return uui_router_dropped(&a->top.router);
-}
-
 void uapp_move_start(struct uapp *a, unsigned edges) {
     wmchan_send(WIN_REQ_MOVE_START, a->window, (int)edges, 0, 0, 0);
 }
@@ -877,30 +847,6 @@ static void note_mods(const struct win_event *ev) {
 // names, the answer waits for every surface this process draws.
 static uint32_t g_sync_owed;
 
-// WHAT A RELEASE HERE WOULD DO, for the compositor's drag image
-// (WIN_REQ_DRAG_FEEDBACK): "Move to Pictures" when a widget would take
-// it, sent only when it changes, so a held pointer sends nothing.
-static void drag_feedback(struct uapp *a, const struct uui_drag *dg) {
-    int acc = dg && dg->accepted, copy = dg && dg->copy;
-    char text[sizeof a->fb_text] = "";
-    if (acc && dg->target_name && dg->target_name[0])
-        snprintf(text, sizeof text, "%s to %s", copy ? "Copy" : "Move", dg->target_name);
-    if (a->fb_sent && acc == a->fb_acc && copy == a->fb_copy && !strcmp(text, a->fb_text)) return;
-    a->fb_sent = 1;
-    a->fb_acc = acc;
-    a->fb_copy = copy;
-    snprintf(a->fb_text, sizeof a->fb_text, "%s", text);
-    wmchan_send(WIN_REQ_DRAG_FEEDBACK, 0, acc, copy, 0, text);
-}
-
-// An exported drag is over: the toolkit draws its own ghosts again.
-static void drag_export_end(struct uapp *a) {
-    if (a->drag_exported) wmchan_send(WIN_REQ_DRAG_END, 0, 0, 0, 0, 0);
-    a->drag_exported = 0;
-    a->top.router.ghost_elsewhere = 0;
-    a->fb_sent = 0;
-}
-
 // THE BUTTONS DOWN, as this process has heard them, and the ones the UP
 // being dispatched let go. An UP names those STILL held (abi/win_proto.h),
 // so which came up is the difference -- Qt's button() beside buttons().
@@ -1160,49 +1106,14 @@ static void dispatch(struct uapp *a, const struct win_event *in) {
         break;
     }
 
+    // A drag from ANOTHER window (uapp_drag.c).
     case WIN_EV_DRAG_OVER:
+    case WIN_EV_DRAG_LEAVE:
     case WIN_EV_DROP: {
-        // A drag from ANOTHER window. The files are in the drag slot;
-        // the directory they are in and the count come from it, so the
-        // fileview's own refusal ("their own directory") still works.
-        if (!a->top.router.count) break;
-        // READ ONCE PER DRAG, not per motion: a large drag's slot is a
-        // mapping, and DRAG_OVER comes with every pointer move.
-        static struct uclip c;
-        static char dir[80], label[80];
-        static unsigned seen_serial;
-        static int seen_valid, n;
-        unsigned serial = uclip_peek_drag_serial();
-        if (!seen_valid || serial != seen_serial) {
-            uclip_drag_load(&c);
-            n = uclip_kind(&c) == UCLIP_KIND_FILES ? uclip_count(&c) : 0;
-            const char *first = n > 0 ? uclip_path(&c, 0) : 0;
-            if (!first) n = 0;
-            if (n > 0) {
-                k_path_dirname(first, dir, sizeof dir);
-                if (n == 1) snprintf(label, sizeof label, "%s", k_path_basename(first));
-                else snprintf(label, sizeof label, "%d items", n);
-            }
-            uclip_free(&c);   // `first` is spent: dir and label are copies
-            seen_serial = serial;
-            seen_valid = 1;
-        }
-        if (n <= 0) break;
-        unsigned mods = WIN_MOUSE_MODS(ev->mods);
-        if (ev->type == WIN_EV_DRAG_OVER) {
-            uui_router_extern_over(&a->top.router, ev->a, ev->b, mods, dir, n, label);
-            drag_feedback(a, &a->top.router.drag);
-        } else {
-            int id = uui_router_extern_drop(&a->top.router, ev->a, ev->b, mods);
-            if (id && d->on_widget) d->on_widget(a, id, UUI_REASON_DROP);
-        }
-        a->top.dirty = 1;
+        int id = drag_from_outside(a, &a->top, ev);
+        if (id && d->on_widget) d->on_widget(a, id, UUI_REASON_DROP);
         break;
     }
-    case WIN_EV_DRAG_LEAVE:
-        a->fb_sent = 0;   // a return here answers afresh
-        if (a->top.router.count) { uui_router_extern_leave(&a->top.router); a->top.dirty = 1; }
-        break;
 
     case WIN_EV_TAB:
         if (d->on_tab) { d->on_tab(a, (int)ev->a, (int)ev->b); a->top.dirty = 1; }
@@ -1379,12 +1290,7 @@ static void dispatch(struct uapp *a, const struct win_event *in) {
     case WIN_EV_KEY:
         // ESC CANCELS A DRAG before anything else sees the key: the
         // pointer is still held, so nothing else can be meant by it.
-        if (a->top.router.count && ev->a == 0x1B && uui_router_drag_active(&a->top.router)) {
-            uui_router_drag_cancel(&a->top.router);
-            drag_export_end(a);
-            a->top.dirty = 1;
-            break;
-        }
+        if (drag_escaped(a, &a->top, ev->a)) break;
         top_key(&a->top, ev);
         break;
 
@@ -1437,21 +1343,7 @@ static void dispatch(struct uapp *a, const struct win_event *in) {
         unsigned long long t0 = held && g_drag_rec.on ? sys_monotonic_ns() : 0;
         int was_dragging = a->top.router.count && uui_router_drag_active(&a->top.router);
         top_motion(&a->top, ev->a, ev->b, held, WIN_MOUSE_MODS(ev->mods));
-        // A drag just began: tell the compositor, so it can offer it to
-        // whatever the pointer leaves this window for. The source widget
-        // has filled the drag slot (media/uclip.h) in drag_start.
-        // FILES only: a row moved within its own widget (UUI_DRAG_ROW) is
-        // nothing another window could take, and the slot it would offer
-        // is whatever the last file drag left there.
-        if (a->top.router.count && !was_dragging && uui_router_drag_active(&a->top.router)) {
-            const struct uui_drag *dg = uui_router_drag(&a->top.router);
-            if (dg && dg->kind == UUI_DRAG_FILES) {
-                wmchan_send(WIN_REQ_DRAG_START, 0, dg->count, 0, 0, 0);
-                a->drag_exported = 1;
-                a->top.router.ghost_elsewhere = 1;   // the compositor draws it now
-            }
-        }
-        if (a->drag_exported) drag_feedback(a, uui_router_drag(&a->top.router));
+        drag_moved(a, &a->top, was_dragging);
         if (d->buttons) {
             int changed = held ? uui_button_group_press(d->buttons, ev->a, ev->b)
                                 : uui_button_group_hover(d->buttons, ev->a, ev->b);
@@ -1471,10 +1363,6 @@ static void dispatch(struct uapp *a, const struct win_event *in) {
         a->motion_cursor = -1;
         uapp_set_cursor(a, want);
         if (t0) drag_rec_motion(sys_monotonic_ns() - t0);
-        if (a->top.hover_part) {
-            a->top.hover_part = 0;
-            uapp_redraw_rect(a, a->top.hx, a->top.hy, a->top.hw, a->top.hh);
-        }
         break;
     }
 
@@ -1505,14 +1393,10 @@ static void dispatch(struct uapp *a, const struct win_event *in) {
         if (top_routes(&a->top)) {
             int was_dragging = uui_router_drag_active(&a->top.router);
             top_release(&a->top, ev->a, ev->b);
-            // The slot stays: a target in another window reads it AFTER
-            // this release reaches the compositor (wm_dnd.c says why).
-            if (was_dragging) drag_export_end(a);
-            else a->drag_exported = 0;
             // A release that DROPPED names the target instead. The
             // payload is still readable through uapp_drag() here and
             // nowhere later -- the router has already let go of it.
-            int drop = uui_router_take_drop(&a->top.router);
+            int drop = drag_released(a, &a->top, was_dragging);
             if (drop && d->on_widget) d->on_widget(a, drop, UUI_REASON_DROP);
         }
         if (d->buttons) {
@@ -1542,9 +1426,7 @@ void uapp_input_forget(struct uapp *a) {
     g_btn_held = g_btn_released = 0;
     g_sync_owed = 0;
     a->press_heard = 0;
-    a->drag_exported = 0;
-    a->top.router.ghost_elsewhere = 0;
-    a->fb_sent = 0;
+    drag_forget(a, &a->top);
 }
 
 // --- lifecycle --------------------------------------------------------
@@ -1707,7 +1589,7 @@ int uapp_open(struct uapp **out, const struct uapp_desc *desc) {
     // it is a port that assumes "C" (UAPP_NO_SETLOCALE).
     if (!(desc->flags & UAPP_NO_SETLOCALE)) setlocale(LC_ALL, "");
     a->desc = desc;
-    a->top.hover_ok = (desc->flags & UAPP_HOVER_PARTIAL) != 0;
+    a->top.part_ok = (desc->flags & UAPP_HOVER_PARTIAL) != 0;
     a->top.dirty = 1;
     a->running = 1;
     // A window is frontmost the moment it is created, so TWS sends no
@@ -1811,6 +1693,16 @@ void uapp_serve_diag(const char *name, int (*answer)(const struct diag_msg *ask,
     udiag_serve(name, answer);   // claimed now
 }
 
+// Is there a frame to draw, in a window already on the screen? Before its
+// first one the main window's is not hurried, nor any other's then.
+static int frame_owed(const struct uapp *a) {
+    if (a->has_top && !a->shown) return 0;
+    if (a->has_top && (a->top.dirty || a->top.part)) return 1;
+    for (int i = 1; i < g_nslots; i++)
+        if (DLG(i).top.slot && SURF(i).busy_seq[SURF(i).front] && (DLG(i).top.dirty || DLG(i).top.part)) return 1;
+    return 0;
+}
+
 int uapp_pump(struct uapp *a, int timeout_ms) {
     struct win_event ev;
     static uint32_t dropped_seen;
@@ -1899,7 +1791,7 @@ int uapp_pump(struct uapp *a, int timeout_ms) {
         // Not before the FIRST frame: what a window does as it opens --
         // made, then sized, then fullscreen -- is handled whole, or the
         // compositor is shown an interim size.
-        if (a->shown && (a->top.dirty || a->part) && sys_monotonic_ns() - drain_from > 16000000ull) break;
+        if (frame_owed(a) && sys_monotonic_ns() - drain_from > 16000000ull) break;
     }
 
     // A widget asked for another frame from its last draw: paint every
@@ -1934,10 +1826,10 @@ int uapp_pump(struct uapp *a, int timeout_ms) {
     // toplevel (UAPP_NO_TOPLEVEL: SDL, w16) never clears the toplevel's
     // dirty flag, since flush() has nothing to present it on; only its
     // dialog slots count.
-    if (g_sync_owed && (!a->has_top || (!a->top.dirty && !a->part)) && idle()) {
+    if (g_sync_owed && (!a->has_top || (!a->top.dirty && !a->top.part)) && idle()) {
         int clean = 1;
         for (int i = 1; i < g_nslots; i++)
-            if (DLG(i).top.slot && DLG(i).top.dirty) clean = 0;
+            if (DLG(i).top.slot && (DLG(i).top.dirty || DLG(i).top.part)) clean = 0;
         if (clean) {
             wmchan_send(WIN_REQ_SYNC_DONE, a->window, (int)g_sync_owed, 0, 0, 0);
             g_sync_owed = 0;

@@ -166,6 +166,9 @@ struct uui_widget_ops {
     // for the whole bounds. uapp then repaints only that rect (GTK's
     // buffer-age repaint), so a pointer crossing a sidebar costs a row,
     // not the window. OPTIONAL.
+    // **2 INSTEAD OF 1: the rect is what ANY pointer input changed** -- a
+    // press, a held drag, a drop -- and an empty one means nothing did. With
+    // a 1 those repaint the whole window: a hover's rect says nothing of them.
     int (*damage)(const void *w, int *x, int *y, int *dw, int *dh);
 
     // Does this widget currently own an OVERLAY that is drawn outside
