@@ -110,12 +110,14 @@ static int run_shell(const char *acct) {
         return 1;
     }
     // Its own group, made the terminal's FOREGROUND one, so Ctrl-C reaches
-    // its jobs; started in its home, as login(1) chdir()s to pw_dir.
+    // its jobs -- BY THE SPAWN: a tcsetpgrp() after it loses to a shell that
+    // reads first, stopped for good by SIGTTIN. Started in its home, as
+    // login(1) chdir()s to pw_dir.
     o.pgid = PGID_NEW;
     if (chdir(c.home) < 0) chdir("/");
     char *argv[] = { c.shell, 0 };
     o.argv = argv;
-    o.flags |= SPAWN_ARGV;
+    o.flags |= SPAWN_ARGV | SPAWN_FOREGROUND;
     int pid = sys_spawn_opts(c.shell, &o);
     chdir("/");
     ulogin_creds_release(&c);
@@ -124,7 +126,6 @@ static int run_shell(const char *acct) {
         if (mine) revert_settings();
         return 1;
     }
-    sys_tcsetpgrp(0, pid);
     int code = 1;
     sys_waitpid(pid, &code);
     if (mine) revert_settings();

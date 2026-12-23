@@ -88,8 +88,8 @@ int main(void) {
     int pid = start("-f user");
     utest_check(pid > 0, "login starts on a pty");
     say("id\n");
-    utest_checkf(expect("uid=1000", 15000), "with no password, -f user is a shell at once, as user (%s)",
-                 g_out[0] ? "it answered" : "silence");
+    int up = expect("uid=1000", 15000);   // before g_out is read: arguments have no order
+    utest_checkf(up, "with no password, -f user is a shell at once, as user (%s)", g_out[0] ? g_out : "silence");
     stop();
 
     utest_check(upriv_passwd("user", 0, PW) == 0, "root sets user's password");
