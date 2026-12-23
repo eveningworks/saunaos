@@ -1,10 +1,10 @@
 # The desktop shell -- see this directory's README.md for the format.
 # Nothing a person starts: the desktop runs it from sign-in
 # (userland/apps/system/toywm/wm_shell.c). The entry names it in Task Manager.
-Name=Start menu
+Name=Desktop shell
 Exec=/bin/wm/system/deskshell
 Category=system
-Comment=The Start menu and its search
+Comment=The taskbar, the Start menu and the desktop's icons
 Icon=cat-desktop
 NoDisplay=1
 Background=1
