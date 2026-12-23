@@ -8,6 +8,13 @@ This is a working document for writing apps and widgets, not a style
 manifesto. Where a rule exists because something went wrong, that's
 said, because the reason is the useful part.
 
+**Make visuals look better** (standing rule, 2026-12-23), when making a
+GUI mockup or GUI software. How it looks is part of the work, not a
+finish for later: a mockup and a drawn control alike are looked at
+enlarged before they are shown or called done -- alignment, spacing,
+edges, contrast, how it sits beside its neighbours -- and what looks
+poor is improved by the rules below, not left because it works.
+
 
 ## The app design language: what a new or redesigned app looks like
 
