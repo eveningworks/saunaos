@@ -59,6 +59,8 @@ struct uui_drag {
     int accepted;        // the widget under the pointer said yes
     const char *target_name;   // ...and where the drop would land ("Pictures"),
                                // from its drop_name; NULL when it names none
+    const char *says;          // the drag image's whole line, from its drop_says,
+                               // taken or not; NULL: made from target_name
 };
 
 struct uui_edit_target;   // ui/uui_edit.h
@@ -245,6 +247,10 @@ struct uui_widget_ops {
     // overlay -- the toolkit has no drag cursor shape, so the ghost is
     // the whole feedback.
     void (*drag_draw)(struct ugfx_surface *s, const void *w, const struct uui_drag *d);
+    // OPTIONAL, read after drag_over whatever it answered: the drag image's
+    // whole line where "Move to <drop_name>" is not what a drop does ("Open
+    // with Paint"), or why it is refused ("Notepad can't open .png files").
+    const char *(*drop_says)(const void *w);
 };
 
 // One thing in a container. `widget` is whatever `ops` expects, not

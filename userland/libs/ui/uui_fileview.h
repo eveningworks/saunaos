@@ -445,6 +445,10 @@ int  uui_fileview_reload(struct uui_fileview *fv);
 // and count, the view's to free from here), so that a volume that waits does
 // not hold up the caller's loop.
 int  uui_fileview_reload_with(struct uui_fileview *fv, struct ulist_entry *list, int n);
+// Names the directory without reading it, for a caller that lists on a worker
+// from the first: nothing is shown until its uui_fileview_reload_with(). 0 with
+// no memory.
+int  uui_fileview_name_dir(struct uui_fileview *fv, const char *dir);
 
 // Up one level. No-op at the root. Selects the directory just left, the
 // way every file manager does, so Backspace-then-Enter returns.

@@ -227,6 +227,7 @@ static void drag_motion(struct uui_router *r, int cx, int cy, unsigned mods) {
     r->target_id = t ? t->id : 0;
     r->drag.accepted = t ? t->ops->drag_over(tw, cx, cy, &r->drag) : 0;
     r->drag.target_name = r->drag.accepted && t->ops->drop_name ? t->ops->drop_name(tw) : NULL;
+    r->drag.says = t && t->ops->drop_says ? t->ops->drop_says(tw) : NULL;
     dmg_held(r, r->target_ops, tw);
     if (r->dragging) {
         dmg_held(r, r->grab_ops, r->grab);
@@ -596,6 +597,10 @@ int uui_router_release(struct uui_router *r, int cx, int cy, int *out_changed) {
     int changed = 0;
     int id = 0;
     if (r->dragging) {
+        // WHERE IT WAS LET GO, not where the last motion heard was: a fast
+        // drag's last step comes with the release, and dropped on whatever it
+        // had passed a moment before.
+        if (cx != r->drag.x || cy != r->drag.y) drag_motion(r, cx, cy, r->drag.mods);
         // The DROP: on a target that accepted, then the source is told
         // the session is over. The grab holder gets no `release` -- its
         // press became a drag, not a click -- and the id reported is

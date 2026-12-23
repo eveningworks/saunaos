@@ -44,8 +44,11 @@ struct uui_fileview_desk {
     // view's own order.
     int  (*before)(void *ctx, int a, int b);
     // Would a drop of `d` on this row be taken, though it is no folder -- an
-    // app, the Recycle Bin? A folder always takes one. NULL: nothing else does.
-    int  (*takes)(void *ctx, int row, const struct uui_drag *d);
+    // app, the Recycle Bin? 1; 0 for a row that is no place to drop on, the
+    // desktop's ground then; -1 REFUSED, the row lit and the release doing
+    // nothing. `says` (empty) may be given the drag image's line for 1 and -1.
+    // A folder always takes one. NULL: nothing else does.
+    int  (*takes)(void *ctx, int row, const struct uui_drag *d, char *says, int cap);
     void *ctx;
     int auto_arrange;         // packed in order; no cell is loaded or saved
 
@@ -54,6 +57,8 @@ struct uui_fileview_desk {
     int press_x, press_y;     // where the press was: what a drag is measured from
     int carry;                // a drag that began here is on
     int over, dx, dy;         // ...and is over this view, the icons off their cells by this
+    int refused;              // drop_row says no
+    char says[96];            // what `takes` said of it
     int *scratch;             // rows, for one call at a time
     int scratch_cap;
 };
@@ -68,6 +73,10 @@ void uui_fileview_desk_free(struct uui_fileview_desk *d);
 // Row's box -- its picture and caption, what a press and a band are tested
 // against -- in the view's coordinates; 0 when it is not shown. How many
 // caption lines it has.
+//
+// AN ITEM WITH A `label` IS RENAMED BY IT: the field opens on the label, all of
+// it selected, and uui_fileview_take_rename() answers the FILE's name and the
+// new label -- for the caller to write where the label came from.
 int uui_fileview_desk_box(const struct uui_fileview *fv, int row, int *x, int *y, int *w, int *h);
 int uui_fileview_desk_lines(const struct uui_fileview *fv, int row);
 

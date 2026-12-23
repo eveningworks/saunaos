@@ -34,6 +34,9 @@ int  dk_drag(struct uui_fileview *fv, int cx, int cy);
 void dk_release(struct uui_fileview *fv);
 int  dk_key(struct uui_fileview *fv, int key);
 int  dk_rename_rect(const struct uui_fileview *fv, int row, int *x, int *y, int *w, int *h);
+// The label row `row` is renamed by, or NULL: by its file's name.
+const char *dk_rename_label(const struct uui_fileview *fv, int row);
+const char *dk_drop_says(const struct uui_fileview *fv);
 void dk_carry(struct uui_fileview *fv, int on);
 int  dk_drag_over(struct uui_fileview *fv, int cx, int cy, const struct uui_drag *d);
 int  dk_drop(struct uui_fileview *fv, int cx, int cy, const struct uui_drag *d);

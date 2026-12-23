@@ -6,6 +6,7 @@
 #include "base/uopen.h"   // uapp_open_url()
 #include "base/uactivation.h"
 #include "rt/ulock.h"
+#include "base/ugrow.h"
 #include "base/uworker.h"   // uworker_pending(): a job in flight is not idle
 #include "base/urace.h"     // a worker's post held back, for tests
 #include "keyboard.h"       // KEY_MOD_*: the paste key WIN_EV_PASTE stands for
@@ -728,19 +729,16 @@ static void clip_poll(struct uapp *a) {
 
 // --- children this app launched --------------------------------------
 //
-// See uapp.h. Sixteen is more programs than any app here launches at
-// once, and a full table costs one un-reaped slot rather than a failed
-// launch -- which is the honest trade, and the same one the desktop's
-// larger table makes.
-#define UAPP_CHILDREN 16
-static int g_children[UAPP_CHILDREN];
+// See uapp.h. GROWN TO WHAT IS RUNNING: a paste of forty files is forty
+// programs, and one not kept here stays a zombie as long as the app lives.
+static int *g_children;
+static int g_nchildren, g_children_cap;
 
 void uapp_track_child(struct uapp *a, int pid) {
     (void)a;
     if (pid <= 0) return;
-    for (int i = 0; i < UAPP_CHILDREN; i++)
-        if (!g_children[i]) { g_children[i] = pid; return; }
-    ulogf("uapp: child table full -- pid %d will not be reaped\n", pid);
+    if (UGROW(g_children, g_children_cap, g_nchildren + 1)) g_children[g_nchildren++] = pid;
+    else ulogf("uapp: out of memory -- pid %d will not be reaped\n", pid);
 }
 
 int uapp_open_url(struct uapp *a, const char *url) {
@@ -784,8 +782,7 @@ int uapp_launch(struct uapp *a, char *const argv[]) {
 }
 
 static void reap_children(void) {
-    for (int i = 0; i < UAPP_CHILDREN; i++) {
-        if (!g_children[i]) continue;
+    for (int i = 0; i < g_nchildren; ) {
         int code = 0;
         // NOHANG, and that distinction is the whole app: the blocking
         // sys_waitpid() parks until the child exits, so reaping one
@@ -793,7 +790,8 @@ static void reap_children(void) {
         // somebody had the launched program open. SYS_RETRY means
         // "still running" here rather than "ask again".
         if (sys_waitpid_nohang(g_children[i], &code) != SYS_RETRY)
-            g_children[i] = 0;
+            g_children[i] = g_children[--g_nchildren];
+        else i++;
     }
 }
 

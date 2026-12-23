@@ -50,9 +50,12 @@ static void item(void *ctx, int row, const struct ulist_entry *e, struct uui_des
     out->hidden = !strcmp(e->name, hide);
     if (!strcmp(e->name, "app.desktop")) out->label = "An application";
 }
-static int takes(void *ctx, int row, const struct uui_drag *d) {
+static int app_says = 1;
+static int takes(void *ctx, int row, const struct uui_drag *d, char *says, int cap) {
     (void)ctx; (void)d;
-    return row == uui_fileview_row_of(&fv, "app.desktop");
+    if (row != uui_fileview_row_of(&fv, "app.desktop")) return 0;
+    snprintf(says, (size_t)cap, app_says > 0 ? "Open with it" : "It can't open this");
+    return app_says;
 }
 static int opened;
 static void on_open(void *ctx, const char *path) { (void)ctx; (void)path; opened++; }
@@ -210,6 +213,35 @@ int main(int argc, char **argv) {
     mid("app.desktop", &fx, &fy);
     drag(x, y, fx, fy, 0, 1);
     utest_check(!strcmp(uui_fileview_drop_target(&fv), DIR "/app.desktop"), "an app takes one the caller says it takes");
+    // REFUSED: lit, its reason said, and the icon back in its cell -- not moved
+    // to the free one nearest, which is what a drop on the bare desktop does.
+    app_says = -1;
+    saves = 0;
+    drag(x, y, fx, fy, 0, 0);
+    const struct uui_drag *dg = uui_router_drag(&win.router);
+    utest_checkf(dg && !dg->accepted && dg->says && !strcmp(dg->says, "It can't open this") && fv.drop_row == row("app.desktop"),
+                 "refused, it is lit and says why (%s)", dg && dg->says ? dg->says : "-");
+    release(fx, fy);
+    utest_check(saves == 0 && at("c.txt", c0.col + 3, c0.row) && (!uui_router_dropped(&win.router) || win.last_id == 0) &&
+                fv.drop_row == -2,
+                "...and the drop does nothing");
+    drag(x, y, fx, fy, 0, 0);
+    uitest_motion_at(&win, x, y + 4, 1);
+    did("a held motion");
+    dg = uui_router_drag(&win.router);
+    utest_check(dg && !dg->says, "off it, nothing is said");
+    release(x, y + 4);
+    // A FAST DRAG'S LAST STEP COMES WITH THE RELEASE: let go on the bare
+    // desktop, with the last motion heard over the one that refuses.
+    int gx = x + cw;
+    saves = 0;
+    drag(x, y, fx, fy, 0, 0);
+    release(gx, y);
+    utest_checkf(saves == 1 && at("c.txt", c0.col + 4, c0.row), "let go past the last motion, it lands where it was let go (%d,%d)",
+                 cell("c.txt").col, cell("c.txt").row);
+    drag(gx, y, x, y, 0, 1);
+    utest_check(at("c.txt", c0.col + 3, c0.row), "...and back");
+    app_says = 1;
 
     // --- the keys ----------------------------------------------------------------------
     click("folder", 0);
@@ -238,11 +270,40 @@ int main(int argc, char **argv) {
                  "Enter hands it over (%s to %s)", from ? from : "-", to ? to : "-");
     free(from);
     free(to);
+    // A LAUNCHER, by what it is called and not by its file.
+    uui_fileview_select_name(&fv, "app.desktop");
+    utest_check(uui_fileview_begin_rename(&fv) && !strcmp(uui_textbox_text(&fv.rename_box), "An application"),
+                "a labelled one is edited by its label");
+    uui_fileview_ops.key(&fv, '\n', 0);
+    utest_check(!uui_fileview_take_rename(&fv, &from, &to), "...left as it was, it is no rename");
+    uui_fileview_begin_rename(&fv);
+    uui_fileview_ops.key(&fv, 'q', 0);
+    uui_fileview_ops.key(&fv, '\n', 0);
+    did("a label kept");
+    utest_checkf(uui_fileview_take_rename(&fv, &from, &to) && !strcmp(from, "app.desktop") && !strcmp(to, "q"),
+                 "...typed over whole, the file's name and the new label (%s to %s)", from ? from : "-", to ? to : "-");
+    free(from);
+    free(to);
     strcpy(hide, "c.txt");
     uui_fileview_desk_relay(&fv);
     did("one hidden");
     utest_check(cell("c.txt").col == -1 && uui_fileview_desk_box(&fv, row("c.txt"), &x, &y, &bx, &by) == 0,
                 "a hidden item has no cell and no box");
+    // ...and is not what a key acts on: not left selected, nor typed ahead to.
+    hide[0] = 0;
+    uui_fileview_desk_relay(&fv);
+    uui_fileview_select_name(&fv, "c.txt");
+    strcpy(hide, "c.txt");
+    uui_fileview_desk_relay(&fv);
+    utest_check(fv.table.selected == -1, "a selected one hidden is selected no more");
+    uitest_advance_ms(3000);
+    uui_fileview_ops.key(&fv, 'c', 0);
+    did("a letter");
+    utest_check(fv.table.selected != row("c.txt"), "...and its letter does not reach it");
+    uitest_advance_ms(3000);
+    uui_fileview_ops.key(&fv, 'b', 0);
+    did("a letter");
+    utest_check(fv.table.selected == row("b.txt"), "...where a shown one's does (the control)");
     hide[0] = 0;
     uui_fileview_desk_relay(&fv);
     did("and back");

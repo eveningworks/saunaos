@@ -158,6 +158,12 @@ static void lay(struct uui_fileview *fv, int fresh) {
     }
     order_rows(d, d->scratch, shown);
     icon_place_rest(&d->place, d->scratch, shown);
+    // WHAT IS HIDDEN IS NOT SELECTED: the keys would act on it unseen.
+    for (int i = 0; i < n; i++) {
+        if (d->place.at[i].col >= 0) continue;
+        if (uui_fileview_is_marked(fv, i)) uui_fileview_toggle_mark(fv, i);
+        if (fv->table.selected == i) fv->table.selected = -1;
+    }
 }
 
 void dk_listed(struct uui_fileview *fv) { if (fv->desk) lay(fv, 0); }
@@ -240,8 +246,11 @@ static int renames(const struct uui_fileview *fv, const struct ulist_entry *e) {
     return fv->renaming && fv->rename_from && !strcmp(fv->rename_from, e->name);
 }
 
+// `carried`: under the pointer, off its cell. THEN IT IS SEEN THROUGH, and over
+// something that answers the drop it has no caption, or the two names are drawn
+// on each other and neither is read.
 static void draw_item(struct ugfx_surface *s, const struct uui_fileview *fv, const struct icon_grid *g,
-                      int row, int dx, int dy) {
+                      int row, int dx, int dy, int carried) {
     const struct ulist_entry *e = fv_entry(fv, row);
     int x, y, px = px_of(fv);
     struct ugfx_clip r, c;
@@ -261,7 +270,7 @@ static void draw_item(struct ugfx_surface *s, const struct uui_fileview *fv, con
 
     int selected = lit(fv, row), target = row == fv->drop_row;
     int hovered = row == fv->table.hovered && !fv->desk->carry;
-    if (selected || hovered || target) {
+    if (!carried && (selected || hovered || target)) {
         // GLASS, Windows 11's: white laid over the picture, which shows through.
         uint8_t fill = target ? 80 : selected ? (hovered ? 72 : 56) : 28;
         uint8_t edge = target ? 200 : selected ? (hovered ? 160 : 140) : 28;
@@ -270,7 +279,7 @@ static void draw_item(struct ugfx_surface *s, const struct uui_fileview *fv, con
     }
 
     int left = x + pad_of(fv, g), ix = left + (col_w(fv) - px) / 2;
-    uint8_t op = fv_faded(fv, row) ? 128 : 255;
+    uint8_t op = carried ? 160 : fv_faded(fv, row) ? 128 : 255;
     const char *art = it.icon ? it.icon : fv_icon_name(fv, e);
     const struct uimg *ico = it.thumb && it.thumb->px ? 0 : icon_get(art, px);
     if (it.thumb && it.thumb->px) {
@@ -285,7 +294,7 @@ static void draw_item(struct ugfx_surface *s, const struct uui_fileview *fv, con
         ugfx_draw_rect(s, ix, y, px, px, ink);
         ugfx_draw_string(s, ix + (px - ugfx_text_width(initial)) / 2, y + (px - ugfx_char_h()) / 2, initial, ink, tile);
     }
-    if (!renames(fv, e))
+    if (!renames(fv, e) && !(carried && fv->drop_row >= 0))
         draw_caption(s, left + 2, y + px + 4, col_w(fv) - 4, name, fv->single_click && hovered);
 }
 
@@ -311,14 +320,21 @@ void dk_draw(struct ugfx_surface *s, const struct uui_fileview *fv) {
     struct icon_grid g = grid_of(fv);
     int moving = fv->desk->carry && fv->desk->over;
     for (int i = 0; i < fv->count; i++)
-        if (!moving || !lit(fv, i)) draw_item(s, fv, &g, i, 0, 0);
+        if (!moving || !lit(fv, i)) draw_item(s, fv, &g, i, 0, 0, 0);
     // WHAT IS CARRIED, over the rest, in the formation it stood in.
     for (int i = 0; moving && i < fv->count; i++)
-        if (lit(fv, i)) draw_item(s, fv, &g, i, fv->desk->dx, fv->desk->dy);
+        if (lit(fv, i)) draw_item(s, fv, &g, i, fv->desk->dx, fv->desk->dy, 1);
     int bx, by, bw, bh;
     if (rb_rect(&fv->band, &bx, &by, &bw, &bh))
         uui_glass_round_rect(s, bx, by, bw, bh, 0, ugfx_rgb(255, 255, 255), 40, 200);
     ugfx_clip_restore(s, &was);
+}
+
+const char *dk_rename_label(const struct uui_fileview *fv, int row) {
+    struct uui_desk_item it;
+    if (!fv->desk || !fv_entry(fv, row)) return 0;
+    item_of(fv, row, &it);
+    return it.label;
 }
 
 int dk_rename_rect(const struct uui_fileview *fv, int row, int *x, int *y, int *w, int *h) {
@@ -457,7 +473,13 @@ int dk_key(struct uui_fileview *fv, int key) {
     case KEY_HOME: case KEY_END: case KEY_PAGE_UP: case KEY_PAGE_DOWN: return 0;
     default: {
         damage_lit(fv, 0, 0);
+        int was = fv->table.selected;
         int took = uui_table_key(&fv->table, key);   // a letter: the table's type-ahead
+        // NOT TO ONE THAT IS HIDDEN, which a Delete would then be about.
+        if (took && fv->table.selected >= 0 && fv->desk->place.at[fv->table.selected].col < 0) {
+            fv->table.selected = was;
+            took = 0;
+        }
         damage_lit(fv, 0, 0);
         if (took) fv_report_select(fv);
         return took;
@@ -495,6 +517,8 @@ int dk_drag_over(struct uui_fileview *fv, int cx, int cy, const struct uui_drag 
     struct uui_fileview_desk *d = fv->desk;
     int was = fv->drop_row, mine = d && d->carry && dg->source == fv;
     if (!d || dg->kind != UUI_DRAG_FILES) return 0;
+    d->says[0] = 0;
+    d->refused = 0;
     if (cx == UUI_NOWHERE) {
         damage_at(fv, was, 0, 0);
         fv->drop_row = -2;
@@ -506,11 +530,14 @@ int dk_drag_over(struct uui_fileview *fv, int cx, int cy, const struct uui_drag 
     if (row >= 0 && mine && lit(fv, row)) row = -1;   // its own empty place
     const struct ulist_entry *e = row >= 0 ? fv_entry(fv, row) : 0;
     // ASKED OF THE CALLER FIRST: a launcher is a folder's entry like any other.
-    int takes = e && ((d->takes && d->takes(d->ctx, row, dg)) || e->is_dir);
+    int t = e && d->takes ? d->takes(d->ctx, row, dg, d->says, sizeof d->says) : 0;
+    int takes = e && (t > 0 || e->is_dir);
+    d->refused = !takes && t < 0;
+    if (!takes && !d->refused) d->says[0] = 0;
     char *target = takes ? fv_entry_path(fv, e) : strdup(fv_dir(fv));
     // Files of this very folder, from another window: nothing to do.
-    int ok = target && (takes || mine || strcmp(fv_dir(fv), dg->dir) != 0);
-    int now = !ok ? -2 : takes ? row : -1;
+    int ok = target && !d->refused && (takes || mine || strcmp(fv_dir(fv), dg->dir) != 0);
+    int now = d->refused ? row : !ok ? -2 : takes ? row : -1;
     if (now != was) {
         damage_at(fv, was, 0, 0);
         damage_at(fv, now, 0, 0);
@@ -525,6 +552,10 @@ int dk_drag_over(struct uui_fileview *fv, int cx, int cy, const struct uui_drag 
     return ok;
 }
 
+const char *dk_drop_says(const struct uui_fileview *fv) {
+    return fv->desk && fv->desk->says[0] ? fv->desk->says : 0;
+}
+
 // ON THE BARE DESKTOP, what is carried from here is MOVED TO OTHER CELLS and
 // nothing is dropped: 0, and the app hears of no drop. 1 for one it must act on.
 int dk_drop(struct uui_fileview *fv, int cx, int cy, const struct uui_drag *dg) {
@@ -533,6 +564,12 @@ int dk_drop(struct uui_fileview *fv, int cx, int cy, const struct uui_drag *dg) 
     if (!d || on == -2) return 0;
     damage_at(fv, on, 0, 0);
     fv->drop_row = -2;
+    if (d->refused) {   // back to its cell, not into the next free one
+        d->refused = 0;
+        d->says[0] = 0;
+        carry_to(fv, 0, 0, 0);
+        return 0;
+    }
     if (!d->carry || dg->source != fv) return 1;
     int dx = cx - d->press_x, dy = cy - d->press_y, x, y;
     carry_to(fv, 0, 0, 0);

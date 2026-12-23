@@ -10,11 +10,13 @@
 
 // WHAT A RELEASE HERE WOULD DO, for the compositor's drag image
 // (WIN_REQ_DRAG_FEEDBACK): "Move to Pictures" when a widget would take
-// it, sent only when it changes, so a held pointer sends nothing.
+// it, or the widget's own line; sent only when it changes, so a held pointer sends nothing.
 static void feedback(struct uapp *a, const struct uapp_top *t, const struct uui_drag *dg) {
     int acc = dg && dg->accepted, copy = dg && dg->copy;
     char text[sizeof a->fb_text] = "";
-    if (acc && dg->target_name && dg->target_name[0])
+    if (dg && dg->says && dg->says[0])
+        snprintf(text, sizeof text, "%s", dg->says);
+    else if (acc && dg->target_name && dg->target_name[0])
         snprintf(text, sizeof text, "%s to %s", copy ? "Copy" : "Move", dg->target_name);
     if (a->fb_sent && acc == a->fb_acc && copy == a->fb_copy && !strcmp(text, a->fb_text)) return;
     a->fb_sent = 1;

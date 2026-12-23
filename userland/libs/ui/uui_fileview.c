@@ -941,6 +941,8 @@ int uui_fileview_reload_with(struct uui_fileview *fv, struct ulist_entry *read, 
     return !fv->failed;
 }
 
+int uui_fileview_name_dir(struct uui_fileview *fv, const char *dir) { return fv_set_str(&fv->dir, dir); }
+
 int uui_fileview_set_dir(struct uui_fileview *fv, const char *dir) {
     if (!dir || !dir[0]) return 0;
     // `dir` may BE fv->dir (or inside it): copied before the old goes.
@@ -2052,19 +2054,25 @@ static int fv_rename_rect(const struct uui_fileview *fv, int *x, int *y, int *w,
     return 1;
 }
 
+// What the name being edited is a LABEL of (a desktop's launcher), or NULL.
+static const char *fv_rename_label(const struct uui_fileview *fv) {
+    return fv->mode == UUI_FILEVIEW_DESK ? dk_rename_label(fv, uui_fileview_row_of(fv, fv->rename_from)) : 0;
+}
+
 int uui_fileview_begin_rename(struct uui_fileview *fv) {
     const struct ulist_entry *e = uui_fileview_selected_entry(fv);
     if (!e) return 0;
     if (!fv_set_str(&fv->rename_from, e->name)) return 0;
+    const char *label = fv_rename_label(fv);
     uui_textbox_release(&fv->rename_box);
-    uui_textbox_init_max(&fv->rename_box, e->name, UUI_TEXTBOX_NAME_MAX);
+    uui_textbox_init_max(&fv->rename_box, label ? label : e->name, UUI_TEXTBOX_NAME_MAX);
     uui_textbox_set_active(&fv->rename_box, 1);
     // The NAME selected, not the extension: typing replaces "dusk" and
     // keeps ".jpg" -- what every desktop does, and what keeps the file
     // opening with the same app.
-    int n = (int)strlen(e->name), stem = n;
+    int n = (int)strlen(label ? label : e->name), stem = n;
     const char *dot = strrchr(e->name, '.');
-    if (!e->is_dir && dot && dot != e->name) stem = (int)(dot - e->name);
+    if (!label && !e->is_dir && dot && dot != e->name) stem = (int)(dot - e->name);
     uui_textbox_select(&fv->rename_box, 0, stem);
     fv->renaming = 1;
     fv->rename_parked = 0;
@@ -2087,7 +2095,8 @@ void uui_fileview_cancel_rename(struct uui_fileview *fv) {
 // simply the edit ending.
 static void fv_rename_commit(struct uui_fileview *fv) {
     const char *to = uui_textbox_text(&fv->rename_box);
-    if (to[0] && strcmp(to, fv->rename_from) != 0 && fv_set_str(&fv->rename_to, to))
+    const char *label = fv_rename_label(fv);
+    if (to[0] && strcmp(to, label ? label : fv->rename_from) != 0 && fv_set_str(&fv->rename_to, to))
         fv->rename_parked = 1;
     uui_fileview_cancel_rename(fv);
 }
@@ -2468,6 +2477,8 @@ static int fv_ops_damage(const void *w, int *x, int *y, int *dw, int *dh) {
 static int fv_ops_cursor(const void *w, int cx, int cy) {
     const struct uui_fileview *fv = (const struct uui_fileview *)w;
     if (fv->hdr_held || fv_header_live(fv, cx, cy)) return uui_table_ops.cursor(&fv->table, cx, cy);
+    // A click opens it, as a link does.
+    if (fv->mode == UUI_FILEVIEW_DESK && fv->single_click && !fv->desk->carry && dk_hit(fv, cx, cy) >= 0) return WIN_CURSOR_HAND;
     return WIN_CURSOR_DEFAULT;
 }
 
@@ -2629,6 +2640,11 @@ static const char *fv_ops_drop_name(const void *w) {
     return b && b[0] ? b : t;   // "/" names itself
 }
 
+static const char *fv_ops_drop_says(const void *w) {
+    const struct uui_fileview *fv = (const struct uui_fileview *)w;
+    return fv->mode == UUI_FILEVIEW_DESK ? dk_drop_says(fv) : 0;
+}
+
 // The ghost: icon and label beside the pointer, a "+" when Ctrl says
 // copy -- the feedback Explorer and Dolphin give, minus their cursor.
 static void fv_ops_drag_draw(struct ugfx_surface *s, const void *w, const struct uui_drag *d) {
@@ -2695,5 +2711,6 @@ const struct uui_widget_ops uui_fileview_ops = {
     .drop       = fv_ops_drop,
     .drag_draw  = fv_ops_drag_draw,
     .drop_name  = fv_ops_drop_name,
+    .drop_says  = fv_ops_drop_says,
     .edit_target = fileview_edit_target,
 };
