@@ -15,8 +15,8 @@ guest, no network, a few seconds:
     must re-ACK on the duplicate and finish, or the server gives up;
   - a telnet peer that talks without end and never sends the marker:
     `read_until_line` must still honour its timeout;
-  - `_mark_executable` given the flash's held session must USE it, not
-    open a fresh one -- a fresh one is what dies mid-flash.
+  - a machine that vouches for none of a push's files: nothing of it may
+    be run there.
 
 --against PATH runs the same checks against another copy of remote.py
 (`git show <rev>:tools/dev/remote.py > /tmp/old.py`): the pre-fix one must
@@ -228,26 +228,25 @@ def main():
               done and isinstance(err, TimeoutError),
               "still running" if not done else f"ended with {err!r}")
 
-        # _mark_executable must use a lent session. Opening its own is made
-        # to fail loudly here, so a version that ignores the loan is caught.
-        bindir = os.path.join(tmp, "bin")
-        os.mkdir(bindir)
-        open(os.path.join(bindir, "hello"), "w").close()
-        fake = FakeSession()
-
-        def no_new_session(*a, **k):
-            raise AssertionError("opened a fresh session")
-        real_session, r.Session = r.Session, no_new_session
+        # A push whose upload did not arrive intact replaces nothing: the fake
+        # machine says OK to every command and vouches for no file.
+        class Machine(FakeSession):
+            def run(self, cmd, timeout=None):
+                self.ran.append(cmd)
+                return [f"{'0' * 64}  x"] if cmd.startswith("sum -a") else []
+        fake = Machine()
+        real_put = r.do_put
+        r.do_put = lambda *a, **k: 0
         try:
-            try:
-                r._mark_executable("127.0.0.1", 1, bindir, "/bin", 1.0, fake)
-                used = fake.ran == ["chmod 755 /bin/hello"]
-                detail = repr(fake.ran)
-            except TypeError as e:            # no `sess` parameter at all
-                used, detail = False, str(e)
+            r._push(fake, "127.0.0.1", 1, [(src, "/bin/x")], ["/bin"], [], 1.0)
+            err = None
+        except Exception as e:   # noqa: BLE001 -- the result under test
+            err = e
         finally:
-            r.Session = real_session
-        check("the chmod pass uses the flash's held session", used, detail)
+            r.do_put = real_put
+        check("a push that did not arrive intact runs nothing on the machine",
+              isinstance(err, RuntimeError) and "nothing was replaced" in str(err)
+              and not any(c.startswith("sh ") for c in fake.ran), f"{err!r}, ran {fake.ran}")
 
     print(f"\nremote_hang_test: {len(ran) - len(fails)} passed, {len(fails)} failed")
     # Daemon threads may still be spinning inside a hung call: leave hard.

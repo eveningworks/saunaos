@@ -335,7 +335,3 @@ USB enumeration is INTERMITTENT ON BOTH TEST MACHINES. **The occurrences below w
 ### A PROCESS SPAWNED FROM THE RING-0 DEBUG CONSOLE LEAKS AN UNREAPABLE ZOMBIE
 
 A process spawned from the RING-0 debug console leaks an unreapable zombie -- `spawn` is `/bin/spawn` now and runs under the legacy loader, which has no scheduler slot, so `SYS_SPAWN` records its child's ppid as 0. Nothing waits for it and no parent death can reparent it, so the slot is held until reboot. `/bin/spawn`'s own header still claims "the child is reparented to init when this exits". The obvious fix -- parent it to init -- would BREAK `strace` at a `#` prompt, which finds its child precisely because both are pid 0; what it really needs is the legacy loader having an identity
-
-### `remote.py put`, `sync` AND `flash` CANNOT WRITE `/bin` OR `/boot` THROUGH THE SHIPPED `tftpd`: IT RUNS AS `User=user`
-
-Found 2026-12-23 in QEMU, by hand: `remote.py put seed/sync/bin/hello /bin/hello_rt` answers `tftp error 2: cannot create`, and `dmesg` says `fsperm: ... (tftpd) uid 1000 refused create /bin/hello_rt.tftp-new (mode)`. 30bdc5691 gave the service `User=user`, while `remote.py` still sends every file straight to its final path. `sync` to `/bin` and `flash` (`/boot`) are read from the code, not run. A machine whose `/etc/services.d/tftpd` predates that commit still serves as root. Two shapes: put to a folder the account owns, then move it as root in the session `sign_in()` already makes root; or leave a push of the system to `update`, which works

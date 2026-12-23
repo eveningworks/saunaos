@@ -234,69 +234,36 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   (`kbd`, a sleep, a long `sum`) needs `--timeout` set above it; the
   error message says so now.
 
-  **`flash` REPLACES THE KERNEL ON THE MACHINE'S OWN BOOT PARTITION**,
-  which is four commands with one irreversible step in the middle when
-  done by hand. It remounts the read-only `/boot` writable, rotates the
-  RUNNING kernel to `/boot/kernel.old` so the "previous kernel"
-  entry in `grub.cfg` is known-good, writes the new one, and reads a
-  sha256 back off the partition, and then **REBOOTS -- which is the
-  DEFAULT**, and only ever after that verify succeeds. `--no-reboot`
-  leaves the machine up.
+  **A PUSH TO THE SYSTEM GOES THROUGH A ROOT SESSION** (2026-12-23).
+  `tftpd` runs as `user`, so `/bin`, `/usr`, `/etc`, `/lib` and `/boot`
+  refuse it. `put` tries the direct way first; `sync` and `flash` ask
+  whether the session is root. The files then go to
+  `/var/tmp/remote-push`, are made root's, checked by sha256 and moved
+  into place by one script (`_push()`) -- Ansible's `become` copy. **It
+  needs the account to have a password**: without one a telnet session is
+  `user` and `sudo` refuses it, so the tool stops and says so (`remote.py
+  update` is refused there too).
 
-  **The default is that way round because NOT rebooting is the
-  dangerous state.** A verified kernel that has not been booted leaves
-  the machine running the OLD one against the NEW `/lib` -- the exact
-  mismatch the rescue session below exists to survive, and the one that
-  makes `telnetd` accept a connection and close it. That state used to
-  be what you got by FORGETTING a flag, and every session forgot it.
-  `--reboot` is still accepted and now says nothing.
+  **A LIBRARY OR A FONT WAITS FOR THE RESTART**, whichever command sent
+  it: running programs page both in by path, so it is staged as `<path>.upd`
+  on System Update's own pending list (`docs/design/update-design.md`) and
+  the kernel renames it into place at the next boot. While a list waits,
+  another push is refused: restart first.
 
-  **IT HOLDS ONE SESSION FOR THE WHOLE FLASH, opened before the first
-  write.** The comparison each tree needs is a shell -- it lists and
-  hashes the remote tree -- and a flash replaces the programs that shell
-  is made of. The session used to be opened just before `/lib`, on the
-  theory that `/lib` was the only dangerous tree; `/bin` breaks a shell
-  SOONER, because its new binaries are linked against libraries that
-  have not been sent yet. So the sync opened a fresh session per tree,
-  got `connection closed` on the one after `/bin`, and gave up having
-  written no kernel -- leaving `/bin` new, `/lib` old and the machine
-  reachable only over TFTP. Both laptops ended up there on 2026-09-07.
-  A session opened before any write survives all of them and reboots at
-  the end.
-
-  **It SYNCS /bin, /lib, /tests and /usr FIRST**, because a kernel is
-  half a build: an ABI struct that changes size moves fields under every
-  binary compiled against the old one, and the machine then boots
-  perfectly and cannot be given an address. `--kernel-only` skips it.
-  **A library the machine does not have yet is sent BEFORE /bin**
-  (`FIRST_PASS`, new files only), because a new `/bin` can need one --
-  the stage-5 split's `libbase.so` -- and the held session's `sum` and
-  `chmod` are new `/bin` programs too; replacing an existing library
-  still waits until last.
-
-  **AND IT HOLDS A SESSION OPEN ACROSS THE `/lib` SYNC, WHICH IS WHAT
-  LETS IT REBOOT ITSELF.** Replacing a shared library under a machine
-  still running the OLD kernel kills every LATER spawn the moment the
-  two disagree about a struct: `telnetd` accepts a connection and its
-  shell dies, so no fresh session can be made and nothing can reboot the
-  machine. That stranded both test laptops on 2026-09-07 and needed a
-  power button on each. A session opened BEFORE that write is already
-  running and survives it, and **`/bin/reboot` is statically linked**
-  (the Makefile's third exception, beside `init` and `toywm`) so the one
-  thing that session still has to spawn does not go through `/lib`.
-  Neither half works alone -- a static `reboot` with no live shell to
-  run it from is just as unreachable. Failing to hold the session is
-  not fatal: the flash still completes and ends at the old power-button
-  instruction.
-
-  **MEASURED, not reasoned.** The pair shipped (`de533a5d`) with the
-  rescue path untested, because a build whose `.so` files are unchanged
-  never reaches it. A later flash carrying a real `libc.so` change
-  (`d5489356`) did: the fresh session died after the `/lib` sync, the
-  kernel was verified over TFTP instead, and the held session rebooted
-  the machine -- which came back in ~12s with no power button pressed.
-  That run is what the two paragraphs above describe; before it they
-  were an argument.
+  **`flash` REPLACES THE KERNEL ON THE MACHINE'S OWN BOOT PARTITION, AND
+  THE USERLAND WITH IT**, because a kernel is half a build: an ABI struct
+  that changes size moves fields under every binary compiled against the
+  old one, and the machine then boots perfectly and cannot be given an
+  address. `--kernel-only` skips the userland. It remounts the read-only
+  `/boot` writable, compares every tree, uploads what differs, stages ALL
+  of it for the boot, keeps the RUNNING kernel as `/boot/kernel.old` for
+  `grub.cfg`'s "previous kernel" entry, writes the new one beside it, reads
+  a sha256 back, and then reboots (`--no-reboot` leaves that to somebody
+  else). **Nothing a running program uses is replaced before the restart**,
+  so a flash that stops anywhere leaves a machine that still works, and one
+  telnet session lasts to the end. Until 2026-12-23 it replaced `/bin` and
+  `/lib` live, which could kill every later spawn, and carried a held
+  session and a check over TFTP to survive that.
 
   **NEVER PIPE A FLASH.** The exit status of `remote.py flash | tail` is
   TAIL'S, so a flash that FAILED reports success. That is not a
@@ -324,33 +291,7 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   clock, so it cannot amplify -- and that must stay under `tftpd`'s 10 s
   give-up: waiting out `--timeout` landed the resend on a server that had
   left, whose request port answered `bad path`. Replies not from the
-  transfer's peer are ignored (RFC 1350's TID rule). **And the chmod pass uses the
-  flash's HELD session**: it opened a fresh one, which is exactly what
-  dies once `/bin` is new and `/lib` old -- `could not set execute bits
-  (connection closed)` -- leaving every mode unset. Which of these hung
-  that flash is NOT established; the lost stdout is why. The docstring's
-  "do not put a wall-clock timeout around this" stands: a flash killed
-  mid-sync is the half-replaced machine, so the bound is per step.
-
-  **What that failure actually was** is the `/bin`-before-`/lib` hazard
-  now handled by the single held session (above) -- the first diagnosis
-  here blamed a `timeout` wrapper, which was wrong, and the wrong story
-  survived one commit.
-
-  **THE RECOVERY IS TFTP, and it needs no shell.** (Still worth knowing
-  even with the session fix: a flash interrupted any other way leaves
-  the same state.) TFTP is a separate
-  service and keeps answering when `telnetd` cannot spawn:
-
-      python3 tools/dev/remote.py --host H get /boot/kernel.bin /tmp/k
-      sha256sum /tmp/k build/kernel.bin     # do they match?
-      python3 tools/dev/remote.py --host H put build/kernel.bin /boot/kernel.bin
-      python3 tools/dev/remote.py --host H put seed/sync/lib/libc.so /lib/libc.so   # ...and each of the rest
-
-  Read every file back with `get` and compare hashes -- that is the only
-  confirmation available with no shell to ask. The machine still needs a
-  POWER CYCLE afterwards, because rebooting it is the one thing TFTP
-  cannot do and the held session died with the interrupted run.
+  transfer's peer are ignored (RFC 1350's TID rule).
 
   **`/etc` IS SYNCED, but NEW FILES ONLY** (`USERLAND_TREES`), so a new
   service descriptor does arrive while the machine's own configuration
@@ -372,13 +313,6 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   `/etc` exception with a tree of their own, and the old one-file-per-
   setting copies a machine still has there are ignored by the reader
   and removed by its next update.
-  What NEW FILES ONLY means for an INTERRUPTED flash is worth knowing,
-  because it is how this was misdiagnosed once: the trees go `bin`,
-  `tests`, `usr`, `etc`, `lib`, so a run cut short
-  after `/bin` leaves NEITHER the new `/etc` file NOR the new `/lib`. The missing service then looks like a
-  policy ("flash must not touch /etc") rather than like the half-copy it
-  is. If you are repairing one by hand, push the descriptor too:
-  `put data/etc/services.d/<name> /etc/services.d/<name>`.
 
   **It REFUSES while `grub.cfg` says `set timeout=0`.** That is the
   whole safety argument: the rescue entry exists on every installed

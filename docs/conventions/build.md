@@ -1179,10 +1179,11 @@ than working around a missing step.** `grub.cfg` already carries a
 "SaunaOS (previous kernel)" entry reading `/boot/kernel.old` -- but an
 installed machine has `set timeout=0`, which draws NO MENU, so that
 entry cannot be reached and a bad kernel needs a USB stick. So the
-flash checks the timeout FIRST and stops if it is zero; then copies the
-RUNNING kernel over `kernel.old`, so the rescue entry is known-good
-rather than whatever was there; then writes the new one; then reads a
-sha256 back OFF THE PARTITION before anything reboots.
+flash checks the timeout FIRST and stops if it is zero; then writes the
+new kernel BESIDE the running one and checks it; then renames the RUNNING
+kernel to `kernel.old`, so the rescue entry is known-good rather than
+whatever was there, and the new one into its place; then reads a sha256
+back OFF THE PARTITION before anything reboots.
 
 **AND A KERNEL IS HALF A BUILD, SO THE USERLAND GOES WITH IT.** Flashing
 a kernel alone is harmless right up until an ABI struct changes SIZE, at
@@ -1191,9 +1192,9 @@ reads the wrong fields -- and the failure is not a crash. On 2026-09-05
 `NET_ABI_NAME_MAX` went from 8 to 16, which moved `net_ifconfig.ip` from
 offset 8 to 16; the laptop booted perfectly, `/bin/dhcp` could no longer
 configure an interface, and the machine was unreachable BECAUSE it had
-no address. So `flash` syncs /bin, /lib, /tests and /usr from
-`seed/sync` first, and `--kernel-only` is the deliberate way to skip
-that. The sync goes first because a failure there costs nothing.
+no address. So `flash` sends /bin, /lib, /tests and /usr from
+`seed/sync` with it, and `--kernel-only` is the deliberate way to skip
+that. They are staged for the next boot, where both halves switch.
 
 One thing it will not do: it does not EDIT `grub.cfg` for you -- a
 flash silently rewriting the bootloader config is a worse surprise than

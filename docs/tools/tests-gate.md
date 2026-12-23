@@ -154,8 +154,8 @@ it is saved.
   fakes on localhost in about seven seconds (in `preflight.sh`): a TFTP
   server that only repeats a stale ACK (`put` must give up), one that
   resends one block forever (`get` must), a telnet peer that never stops
-  talking (`read_until_line` must still time out), and `_mark_executable`
-  handed a session must use it rather than open one. A give-up must be
+  talking (`read_until_line` must still time out), and a push whose
+  upload did not arrive intact (it must run nothing on the machine). A give-up must be
   THE give-up -- a `RuntimeError` saying "no progress" -- since a
   `NameError` in the code under test ends the call too. `--against PATH`
   runs the same checks on another copy of `remote.py`; the pre-fix one

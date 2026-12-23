@@ -397,8 +397,8 @@ it back that way -- so leave it `ro` when you are done.
     remote.py --host $H get /boot/kernel.new /tmp/back && cmp build/kernel.bin /tmp/back
     remote.py --host $H exec "cp /boot/kernel.new /boot/kernel.bin"
     remote.py --host $H sync seed/sync/bin /bin      # ~43s, 90 files
-    remote.py --host $H sync seed/sync/lib /lib
     remote.py --host $H sync seed/sync/tests /tests
+    remote.py --host $H sync seed/sync/lib /lib      # last: waits for the reboot, and refuses more pushes
     remote.py --host $H exec "sync" ; remote.py --host $H exec "reboot"
 
 Four things that make it safe rather than fast:

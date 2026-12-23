@@ -40,7 +40,8 @@ HTTP `PUT` would each have been more code here for a worse client story.
 `-r` is the root every request is resolved against, `/` by default.
 Narrow it if a directory is all you need. **What may be written under it
 is the account's**: the shipped service runs as `User=user`, so a put to
-`/bin` or `/boot` answers `cannot create`.
+`/bin` or `/boot` answers `cannot create`. (`tools/dev/remote.py put`
+then goes through a folder it may write and a root session.)
 
 ## An upload replaces a file; it never truncates one
 

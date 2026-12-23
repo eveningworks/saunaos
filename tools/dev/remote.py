@@ -70,9 +70,9 @@ REPO = toolpath.REPO
 DEFAULT_TELNET_PORT = 23
 DEFAULT_TFTP_PORT = 69
 
-# The rescue-kernel copy is a multi-megabyte filesystem operation, so it
-# gets a floor of its own rather than inheriting --timeout.
-ROTATE_TIMEOUT = 180.0
+# Putting a push in place is thousands of files or a multi-megabyte copy, so
+# it gets a floor of its own rather than inheriting --timeout.
+PLACE_TIMEOUT = 180.0
 
 # TFTP, RFC 1350.
 OP_RRQ, OP_WRQ, OP_DATA, OP_ACK, OP_ERROR = 1, 2, 3, 4, 5
@@ -984,6 +984,174 @@ def do_get(host, port, remote, local, timeout, drop_ack_once=(), stale_ack_once=
 SUMS_REMOTE = "/var/tmp/sync.sums"
 
 
+# --- a push the file server may not make itself ---------------------------
+#
+# tftpd RUNS AS AN ORDINARY ACCOUNT (User=user), so /bin, /usr, /etc, /lib and
+# /boot refuse it. A push there is two steps, as Ansible's `become` copies: the
+# files go up to a folder anybody may write, and the ROOT session sign_in()
+# made checks them and moves them into place, with a script it runs once.
+#
+# A FILE RUNNING PROGRAMS PAGE IN BY PATH IS NEVER REPLACED LIVE (a library, a
+# font: update_paged_by_path(), kernel/include/abi/update_abi.h). It is staged
+# as System Update stages it -- `<path>.upd` and a line in the pending list --
+# and the kernel renames it into place at the next boot, before init.
+PUSH_DIR = "/var/tmp/remote-push"
+PENDING = "/var/lib/update/pending"
+REBOOT_REQUIRED = "/var/lib/update/reboot-required"
+PAGED_BY_PATH = ("/lib/", "/usr/share/fonts/")
+
+NOT_ROOT = ("the machine's file server may not write there, and this telnet session is "
+            "not root.\nremote: Give the account a password on the machine (`passwd`) and "
+            "remote.py its login\nremote: (SAUNAOS_REMOTE_PASSWORD, or a `login` line in "
+            "local_info.txt).")
+
+
+def _is_root(sess, timeout):
+    return [ln.strip() for ln in sess.run("id -u", timeout)] == ["0"]
+
+
+def _push_script(files, dirs, removed, at_boot, kernel=None):
+    """(the script, the pending list) for `files`, a list of (name in
+    PUSH_DIR, path on the machine). `kernel` is (sha256, keep_old): keep_old on
+    a rescue boot, where kernel.old is the kernel that works."""
+    q = shlex.quote
+
+    def waits(path):
+        return at_boot or path.startswith(PAGED_BY_PATH)
+    pending = [path for _n, path in files if waits(path)]
+    pending += ["-" + path for path in removed if waits(path)]
+    out = [
+        f"P={PUSH_DIR}",
+        'fail() { echo "push-failed: $*"; exit 1; }',
+        # THIS mv, not /bin's: a live push may replace that one with a build
+        # that needs the libraries still waiting for the restart.
+        'cp /bin/mv "$P/mv" || fail "no mv"',
+        # A replaced file keeps its mode (/etc/shadow's 0640), except a
+        # program, whose mode on the machine may be a stale 0644.
+        'place() { [ -d "$2" ] && fail "$2 is a directory"',
+        '  case "$2" in ' + "|".join(f"/{d}/*" for d in EXEC_DIRS) + ') ;;',
+        '    *) [ -e "$2" ] && chmod --reference="$2" "$P/$1" ;; esac',
+        '  "$P/mv" "$P/$1" "$2$3" || fail "$2"; }',
+    ]
+    out += [f"mkdir -p {q(d)} || fail {q(d)}" for d in dirs]
+    out += [f"place {n} {q(path)} .upd" for n, path in files if waits(path)]
+    out += [f"place {n} {q(path)} ''" for n, path in files if not waits(path)]
+    out += [f"rm -f {q(path)} || fail {q(path)}" for path in removed if not waits(path)]
+    out += [f"mkdir -p {os.path.dirname(PENDING)}"] if pending or kernel else []
+    if pending:
+        out += [f'"$P/mv" "$P/pending" {PENDING} || fail {PENDING}', "sync"]
+    if kernel:
+        want, keep_old = kernel
+        k = f"{BOOT_DIR}/kernel"
+        # A failure takes the pending list back: the new userland on the old
+        # kernel is the mismatch the reboot exists to avoid.
+        out += [f'kfail() {{ rm -f {k}.bin.upd {PENDING if pending else ""}; fail "$*"; }}']
+        # Room first; kernel.bin is running and stays.
+        out += [] if keep_old else [f"rm -f {k}.old"]
+        out += [f'cp "$P/kernel" {k}.bin.upd || kfail "no room for the kernel"',
+                f"set -- $(sum -a sha256 {k}.bin.upd)",
+                f'[ "$1" = {want} ] || kfail "the kernel did not copy intact"',
+                f'rm -f {k}.bin || kfail "{k}.bin"' if keep_old else
+                f'"$P/mv" {k}.bin {k}.old || kfail "could not keep the running kernel"',
+                f'"$P/mv" {k}.bin.upd {k}.bin || {{ '
+                + ("" if keep_old else f'"$P/mv" {k}.old {k}.bin; ')
+                + f'kfail "{k}.bin"; }}',
+                # A soft restart would keep the old kernel under all this.
+                f": > {REBOOT_REQUIRED}"]
+    out += ["sync", "echo push-ok"]
+    return "\n".join(out) + "\n", "".join(p + "\n" for p in pending)
+
+
+def _push(sess, host, tftp_port, files, dirs, removed, timeout, at_boot=False,
+          kernel=None):
+    """Put `files`, (local, path on the machine) pairs, in place as root.
+    `kernel` is (local file, sha256, keep_old). Answers how many paths wait
+    for the next boot; raises RuntimeError with nothing replaced when an upload
+    or its check fails."""
+    # The updater refuses to start over a waiting list, and so does this: a
+    # second list would replace the first and strand what it staged.
+    if any(ln.startswith(("/", "-/")) for ln in sess.run(f"cat {PENDING}", timeout)):
+        raise RuntimeError("an update is already waiting for a restart -- restart the "
+                           "machine first (`remote.py reboot`)")
+    slow = max(timeout, PLACE_TIMEOUT)
+    sess.run(f"rm -rf {PUSH_DIR}", slow)
+    sess.run(f"mkdir -m 1777 {PUSH_DIR}", timeout)
+    try:
+        names = [(str(i), path) for i, (_local, path) in enumerate(files)]
+        script, pending = _push_script(names, dirs, removed, at_boot,
+                                       kernel and kernel[1:])
+        up = [(n, local) for (n, _path), (local, _p) in zip(names, files)]
+        with tempfile.TemporaryDirectory(prefix="remote_push_") as tmp:
+            made = [("run", script)] + ([("pending", pending)] if pending else [])
+            for name, text in made:
+                with open(os.path.join(tmp, name), "w") as f:
+                    f.write(text)
+                up.append((name, os.path.join(tmp, name)))
+            if kernel:
+                up.append(("kernel", kernel[0]))
+            sums = ""
+            for name, local in up:
+                with open(local, "rb") as f:
+                    sums += f"{hashlib.sha256(f.read()).hexdigest()}  {PUSH_DIR}/{name}\n"
+            with open(os.path.join(tmp, "sums"), "w") as f:
+                f.write(sums)
+            for i, (name, local) in enumerate(up + [("sums", os.path.join(tmp, "sums"))]):
+                do_put(host, tftp_port, local, f"{PUSH_DIR}/{name}", timeout, quiet=True)
+                if i < len(files):
+                    print(f"remote: sent {files[i][1]}")
+
+        # ROOT'S FROM HERE, AND CHECKED AFTER THAT, not before: any program of
+        # the file server's account could write here until now, and root is
+        # about to run one of these files and install the rest.
+        sess.run(f"chown -R root:root {PUSH_DIR}", slow)
+        sess.run(f"chmod 755 {PUSH_DIR}", timeout)
+        if _sha256(sess, f"{PUSH_DIR}/sums", timeout) != hashlib.sha256(sums.encode()).hexdigest():
+            raise RuntimeError("the checksum list did not arrive intact -- nothing was replaced")
+        ok = {ln[:-len(": OK")] for ln in sess.run(f"sum -a sha256 -c {PUSH_DIR}/sums", slow)
+              if ln.endswith(": OK")}
+        bad = [name for name, _local in up if f"{PUSH_DIR}/{name}" not in ok]
+        if bad:
+            raise RuntimeError(f"{len(bad)} of {len(up)} files did not arrive intact -- "
+                               "nothing was replaced")
+        said = sess.run(f"sh {PUSH_DIR}/run", slow)
+        if "push-ok" not in [ln.strip() for ln in said]:
+            raise RuntimeError("the machine could not put the files in place: "
+                               + (" / ".join(ln.strip() for ln in said[-4:]) or "it said nothing"))
+        return pending.count("\n")
+    finally:
+        try:
+            sess.run(f"rm -rf {PUSH_DIR}", slow)
+        except (TimeoutError, EOFError, OSError):
+            pass
+
+
+def _say_waiting(n):
+    if n:
+        print(f"remote: {n} file(s) wait for the next restart -- running programs have the "
+              "old ones mapped (`remote.py reboot`)")
+
+
+def do_put_as_root(host, telnet_port, tftp_port, local, remote, timeout):
+    """`put`: straight through the file server where its account may write, else
+    through the holding folder and a root session."""
+    try:
+        return do_put(host, tftp_port, local, remote, timeout)
+    except RuntimeError as e:
+        if not str(e).startswith("tftp error 2"):
+            raise
+    remote = "/" + remote.lstrip("/")
+    sess = Session(host, telnet_port, timeout)
+    try:
+        if not _is_root(sess, timeout):
+            raise RuntimeError(NOT_ROOT)
+        waiting = _push(sess, host, tftp_port, [(local, remote)], [], [], timeout)
+    finally:
+        sess.close()
+    print(f"remote: put {local} -> {remote}, {os.path.getsize(local)} bytes, as root")
+    _say_waiting(waiting)
+    return 0
+
+
 def _local_manifest(local_dir):
     """(relative path -> (crc32, size)) for everything under `local_dir`."""
     out = {}
@@ -1072,9 +1240,46 @@ def _remote_files(sess, remote_dir, timeout):
     return out
 
 
+def _tree_diff(sess, host, tftp_port, local_dir, remote_dir, timeout,
+               missing_only=False, force=False, delete=False):
+    """(want, files to send, folders to make, files to delete) that turn the
+    machine's `remote_dir` into `local_dir`, every path absolute there but
+    `want`'s, which is _local_manifest()'s."""
+    base = remote_dir.rstrip("/")
+    want = _local_manifest(local_dir)
+    # `force` sends the whole tree, comparing nothing: the comparison
+    # runs the MACHINE's `sum`, and the laptop's is wrong on large
+    # files (docs/roadmap/bugs.md) -- a flash that trusts it can leave a
+    # binary behind that the new kernel then cannot run.
+    todo = sorted(want) if force else \
+        _remote_mismatches(sess, host, tftp_port, remote_dir, want, timeout, missing_only)
+    # Every folder a file needs, THE ROOT INCLUDED, parents first: a first
+    # sync to a path that did not exist once wrote every file into nowhere.
+    # And every local folder, files or not: /home/user/Desktop ships empty by
+    # design, and the machine still needs it.
+    dirs = {base or "/"}
+    for r in todo:
+        d = os.path.dirname(r)
+        while d:
+            dirs.add(f"{base}/{d}")
+            d = os.path.dirname(d)
+    for root, subdirs, _files in os.walk(local_dir):
+        for d in subdirs:
+            rel = os.path.relpath(os.path.join(root, d), local_dir)
+            dirs.add(f"{base}/" + rel.replace(os.sep, "/"))
+    extra = sorted(_remote_files(sess, remote_dir, timeout) - set(want)) if delete else []
+    return (want, [(os.path.join(local_dir, r.replace("/", os.sep)), f"{base}/{r}") for r in todo],
+            sorted(dirs, key=lambda x: (x.count("/"), x)), [f"{base}/{r}" for r in extra])
+
+
+def _say_diff(want, files, extra, delete):
+    kb = sum(os.path.getsize(local) for local, _path in files) / 1024.0
+    print(f"remote: {len(want)} file(s), {len(files)} to send ({kb:.0f} KB)"
+          + (f", {len(extra)} to delete" if delete else ""))
+
+
 def do_sync(host, telnet_port, tftp_port, local_dir, remote_dir, timeout,
-            dry_run=False, missing_only=False, sess=None, force=False,
-            delete=False):
+            dry_run=False, missing_only=False, force=False, delete=False):
     """`missing_only` sends only what the machine does NOT already have.
 
     `delete` also removes the machine's files that the local tree does
@@ -1088,107 +1293,61 @@ def do_sync(host, telnet_port, tftp_port, local_dir, remote_dir, timeout,
     machine already has is its CONFIGURATION -- overwriting it would
     throw away whatever was set on that machine.
 
-    **`sess` LETS A CALLER SUPPLY THE SESSION, and do_flash must.** The
-    comparison needs a shell -- it lists and hashes the remote tree --
-    and a flash REPLACES the programs that shell is made of. Opening a
-    fresh session per tree therefore works exactly until the first tree
-    lands: with a new /bin against the still-old /lib, `tosh` cannot
-    start, telnetd accepts a connection and closes it, and the flash
-    fails on the NEXT tree having written no kernel. One session opened
-    before any write survives all of it, which is the same property the
-    rescue session relies on.
+    A root session puts the files in place itself (_push()); without one
+    the file server writes them, where its own account may.
     """
     if not os.path.isdir(local_dir):
         print(f"remote: {local_dir} is not a directory", file=sys.stderr)
         return 1
-
-    want = _local_manifest(local_dir)
-    # An EMPTY tree is a tree: /home/user/Desktop ships empty by design, and
-    # the machine still needs the directory. Its subdirectories come
-    # from the local walk below, files or not.
-    local_dirs = set()
-    for root, subdirs, _files in os.walk(local_dir):
-        for d in subdirs:
-            rel = os.path.relpath(os.path.join(root, d), local_dir)
-            local_dirs.add(rel.replace(os.sep, "/"))
-
-    own_session = sess is None
-    if own_session:
-        try:
-            sess = Session(host, telnet_port, timeout)
-        except OSError as e:
-            print(f"remote: {e}", file=sys.stderr)
-            return 1
-
     try:
-        # `force` sends the whole tree, comparing nothing: the comparison
-        # runs the MACHINE's `sum`, and the laptop's is wrong on large
-        # files (docs/roadmap/bugs.md) -- a flash that trusts it can leave a
-        # binary behind that the new kernel then cannot run.
-        todo = sorted(want) if force else \
-               _remote_mismatches(sess, host, tftp_port, remote_dir, want,
-                                  timeout, missing_only)
-
-        # Every directory a file needs, THE ROOT INCLUDED, parents
-        # first. `mkdir` on one that exists is harmless, and asking
-        # first would cost a round trip per directory to save nothing.
-        #
-        # The root is the part that was missing: a first sync to a path
-        # that does not exist yet wrote every file into nowhere, and
-        # TFTP reported each one as sent. /bin and /lib already existed,
-        # so only a scratch directory exposed it.
-        base = remote_dir.rstrip("/")
-        dirs = {base}
-        for r in todo:
-            d = os.path.dirname(r)
-            while d:
-                dirs.add(f"{base}/{d}")
-                d = os.path.dirname(d)
-        for d in local_dirs:
-            dirs.add(f"{base}/{d}")
-        dirs = sorted(dirs, key=lambda x: x.count("/"))
-        bytes_todo = sum(want[r][1] for r in todo)
-        extra = sorted(_remote_files(sess, remote_dir, timeout) - set(want)) \
-            if delete else []
-        print(f"remote: {len(want)} file(s), {len(todo)} to send "
-              f"({bytes_todo / 1024.0:.0f} KB)"
-              + (f", {len(extra)} to delete" if delete else ""))
+        sess = Session(host, telnet_port, timeout)
+    except OSError as e:
+        print(f"remote: {e}", file=sys.stderr)
+        return 1
+    waiting = 0
+    try:
+        want, files, dirs, extra = _tree_diff(sess, host, tftp_port, local_dir, remote_dir,
+                                              timeout, missing_only, force, delete)
+        _say_diff(want, files, extra, delete)
         if dry_run:
-            for r in todo:
-                print(f"  would send {r}")
-            for r in extra:
-                print(f"  would delete {r}")
+            base = remote_dir.rstrip("/")
+            for _local, path in files:
+                print(f"  would send {path[len(base) + 1:]}")
+            for path in extra:
+                print(f"  would delete {path[len(base) + 1:]}")
             return 0
-        for d in dirs:
-            sess.run(f"mkdir {d}", timeout)
-        for r in extra:
-            print(f"remote: deleting {base}/{r}")
-            sess.run(f"rm {base}/{r}", timeout)
+        for path in extra:
+            print(f"remote: deleting {path}")
+        if _is_root(sess, timeout):
+            if files or extra:
+                waiting = _push(sess, host, tftp_port, files, dirs, extra, timeout)
+                # A person's own folder stays theirs: root made these files.
+                home = re.match(r"/home/([^/]+)/", remote_dir.rstrip("/") + "/")
+                if home:
+                    sess.run(f"chown -R {home.group(1)} {remote_dir}", timeout)
+            else:
+                for d in dirs:
+                    sess.run(f"mkdir -p {d}", timeout)
+        else:
+            for d in dirs:
+                sess.run(f"mkdir {d}", timeout)
+            for path in extra:
+                sess.run(f"rm {path}", timeout)
+            for sent, (local, path) in enumerate(files):
+                try:
+                    do_put(host, tftp_port, local, path, timeout)
+                except RuntimeError as e:
+                    print(f"remote: FAILED at {path} after {sent} file(s)", file=sys.stderr)
+                    raise RuntimeError(NOT_ROOT if str(e).startswith("tftp error 2")
+                                       else str(e)) from e
+        print(f"remote: sent {len(files)} file(s)" if files else "remote: already up to date")
+        _mark_executable(sess, local_dir, remote_dir, timeout)
+        _say_waiting(waiting)
     except (TimeoutError, EOFError, RuntimeError) as e:
         print(f"remote: {e}", file=sys.stderr)
         return 1
     finally:
-        if own_session:
-            sess.close()   # a BORROWED session is the caller's to close
-
-    sent = 0
-    for r in todo:
-        local = os.path.join(local_dir, r.replace("/", os.sep))
-        remote = f"{remote_dir.rstrip('/')}/{r}"
-        rc = do_put(host, tftp_port, local, remote, timeout)
-        if rc:
-            print(f"remote: FAILED at {r} after {sent} file(s)",
-                  file=sys.stderr)
-            return 1
-        sent += 1
-
-    if not todo:
-        print("remote: already up to date")
-    else:
-        print(f"remote: sent {sent} file(s)")
-
-    _mark_executable(host, telnet_port, local_dir, remote_dir, timeout,
-                     None if own_session else sess)
+        sess.close()
     return 0
 
 
@@ -1199,65 +1358,32 @@ def do_sync(host, telnet_port, tftp_port, local_dir, remote_dir, timeout,
 EXEC_DIRS = ("bin", "tests")
 
 
-def _mark_executable(host, telnet_port, local_dir, remote_dir, timeout, sess=None):
-    """chmod 755 everything under /bin and /tests on the target.
+def _mark_executable(sess, local_dir, remote_dir, timeout):
+    """chmod 755 the build's programs under /bin and /tests on the target.
 
-    **A SYNC CANNOT LEAVE THE MODE TO THE KERNEL'S DEFAULT, and this is
-    not belt-and-braces.** A file arrives here through the kernel rather
-    than through the host seeder, so it gets whatever
-    kernel/fs/tfs3_internal.h's T3_MODE_DEFAULT says -- and a file that did NOT
-    change is not re-sent at all, so it keeps whatever mode it was
-    written with, possibly years and several defaults ago. That left
-    /bin/cat at 0644 on the laptop after a full --force flash, and dash
-    refuses a file with no execute bit (EACCES), so the shell could not
-    run a single external command.
-
-    Every file is chmod'd, not only the ones just sent, for exactly that
-    reason: the stale ones are the problem. It is one telnet round trip
-    per file and only runs on a sync, which is already the slow path.
+    **A SYNC CANNOT LEAVE THE MODE TO WHATEVER THE FILE HAS.** A file that
+    did NOT change is not re-sent, so it keeps the mode it was written with,
+    possibly several defaults ago. That left /bin/cat at 0644 on the laptop
+    after a full --force flash, and dash refuses a file with no execute bit
+    (EACCES), so the shell could not run a single external command. So every
+    file is named, not only the ones just sent.
     """
-    # **TWO CALL SHAPES, AND MISSING ONE OF THEM FAILED SILENTLY.**
-    # `sync seed/sync /` passes the whole tree, so /bin is a
-    # SUBDIRECTORY of local_dir. `flash` syncs one tree at a time
-    # (USERLAND_TREES), so local_dir IS seed/sync/bin and remote_dir is
-    # /bin. The first version handled only the former, found no
-    # subdirectory named bin, and returned without a word -- so a full
-    # flash left every mode untouched and said nothing about it.
-    remote_top = "/" + remote_dir.strip("/").split("/")[0] if remote_dir.strip("/") else ""
+    # `sync seed/sync /` has bin/ as a subfolder; `sync seed/sync/bin /bin` IS it.
+    base = remote_dir.rstrip("/")
+    top = base.strip("/").split("/")[0]
     names = []
-    if remote_top.lstrip("/") in EXEC_DIRS:
-        for f in sorted(os.listdir(local_dir)):
-            if os.path.isfile(os.path.join(local_dir, f)):
-                names.append(f"{remote_dir.rstrip('/')}/{f}")
-    else:
-        for d in EXEC_DIRS:
-            local_d = os.path.join(local_dir, d)
-            if not os.path.isdir(local_d):
-                continue
-            for f in sorted(os.listdir(local_d)):
-                if os.path.isfile(os.path.join(local_d, f)):
-                    names.append(f"{remote_dir.rstrip('/')}/{d}/{f}")
-    if not names:
-        return
-    # THE FLASH'S HELD SESSION WHEN THERE IS ONE. A fresh session is
-    # exactly what dies once /bin is new and /lib old -- the whole reason
-    # do_flash holds one -- and this used to open its own, so a flash
-    # printed "could not set execute bits" and left every mode unset.
-    own = sess is None
-    if own:
-        sess = Session(host, telnet_port, timeout)
-    try:
-        for n in names:
-            # A failure is not fatal: the filesystem may not store modes
-            # at all (ramfs), and a machine that cannot chmod is still a
-            # machine that booted.
-            sess.run(f"chmod 755 {n}", timeout)
-    except Exception as e:      # noqa: BLE001 -- reported, never raised
-        print(f"remote: could not set execute bits ({e})", file=sys.stderr)
-    finally:
-        if own:
-            sess.close()
-    print(f"remote: marked {len(names)} file(s) executable")
+    for local_d, remote_d in ([(local_dir, base)] if top in EXEC_DIRS else
+                              [(os.path.join(local_dir, d), f"{base}/{d}") for d in EXEC_DIRS]):
+        if os.path.isdir(local_d):
+            names += [f"{remote_d}/{f}" for f in sorted(os.listdir(local_d))
+                      if os.path.isfile(os.path.join(local_d, f))]
+    # Many to a command: one each was a telnet round trip per program. Short
+    # enough for a terminal line (4096 bytes, canonical mode).
+    for i in range(0, len(names), 40):
+        # Not fatal: a filesystem may store no modes at all.
+        sess.run("chmod 755 " + " ".join(names[i:i + 40]), timeout)
+    if names:
+        print(f"remote: marked {len(names)} file(s) executable")
 
 
 def _boot_device(sess, timeout):
@@ -1325,78 +1451,6 @@ def _sha256(sess, remote, timeout):
     return None
 
 
-def _verify_offline(host, tftp_port, local, want, timeout,
-                    rescue=None, reboot=False):
-    """Verify the flashed kernel WITHOUT a shell, and say what to do.
-
-    Reached when a FRESH telnet session dies after the /lib sync -- see
-    do_flash(). TFTP is a separate service and keeps working, so the
-    kernel can still be read back and checked.
-
-    `rescue` is a session opened BEFORE /lib was replaced, if do_flash
-    managed to hold one. It can still reboot the machine because
-    /bin/reboot is statically linked (see the Makefile): the shell on
-    the far end is already running, and the one thing it has to spawn
-    does not go through /lib. Without it this ends in an instruction to
-    press the power button, which is where it ended for every flash
-    before 2026-09-07.
-    """
-    print("remote: the shell went away after the /lib sync -- verifying "
-          "over TFTP instead", file=sys.stderr)
-    fd, tmp = tempfile.mkstemp(prefix="remote_verify_")
-    os.close(fd)
-    try:
-        if do_get(host, tftp_port, f"{BOOT_DIR}/kernel.bin", tmp, timeout):
-            print("remote: COULD NOT READ THE KERNEL BACK. Its state is "
-                  f"unknown.\nremote: {BOOT_DIR}/kernel.old still holds the "
-                  "kernel this machine\nremote: is running -- pick "
-                  "\"SaunaOS (previous kernel)\" in GRUB if it will not boot.",
-                  file=sys.stderr)
-            return 1
-        with open(tmp, "rb") as fh:
-            got = hashlib.sha256(fh.read()).hexdigest()
-    finally:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-
-    if got != want:
-        print(f"remote: FLASH DID NOT VERIFY\nremote:   want {want}"
-              f"\nremote:   got  {got}\nremote: DO NOT REBOOT -- pick "
-              "\"SaunaOS (previous kernel)\" in GRUB if you already have.",
-              file=sys.stderr)
-        return 1
-
-    print(f"remote: flashed and verified {os.path.basename(local)} "
-          f"({os.path.getsize(local)} bytes), over TFTP")
-
-    if reboot and rescue is not None:
-        print("remote: rebooting through the session held from before the "
-              "/lib sync")
-        try:
-            rescue.run("reboot", 3.0)
-        except (TimeoutError, EOFError, OSError):
-            pass              # the machine going away IS the reply
-        return 0
-
-    if rescue is not None:
-        # Held a session, but nobody asked for a reboot. Say what is
-        # true rather than the old blanket instruction: this machine
-        # CAN be rebooted from here, on request.
-        print("remote: the new kernel and userland are both in place. This "
-              "machine is\nremote: running the old kernel with the new "
-              "shared libraries, so re-run\nremote: with --reboot (or press "
-              "the power button) to come back matched.")
-        return 0
-
-    print("remote: PRESS THE POWER BUTTON. The new kernel and userland are "
-          "both in place,\nremote: but this machine is running the old "
-          "kernel with the new shared\nremote: libraries, so nothing here "
-          "can reboot it. It comes back on the\nremote: new kernel.")
-    return 0
-
-
 # What `make iso` stages, and where each tree lives on the machine. The
 # kernel is only half of a build: a change to a syscall ABI struct moves
 # fields under binaries compiled against the old layout, and the failure
@@ -1413,34 +1467,6 @@ def _verify_offline(host, tftp_port, local, want, timeout,
 # machine's CONFIGURATION; sending the staged copy would throw away
 # whatever was set on it.
 #
-# /lib LAST, and that ordering is load-bearing. Replacing a shared
-# library under a running system is the one part of this that hurts
-# immediately rather than at the next boot -- a flash interrupted after
-# /lib leaves a machine whose telnetd accepts a connection and closes
-# it, which is how it was found. Doing it last keeps the window between
-# "libraries replaced" and "rebooted into the matching kernel" as small
-# as this can make it.
-#
-# **/bin FIRST IS ITS OWN HAZARD, and the order does not fix it.** The
-# new binaries in /bin are linked against the new libraries, so from the
-# moment /bin lands until /lib follows, nothing dynamic on the machine
-# can start -- including the shell every later step needs. There is no
-# ordering that avoids that; what makes the flash survive it is holding
-# ONE session opened before the first write (do_flash).
-#
-# **A LIBRARY THE MACHINE DOES NOT HAVE GOES FIRST, before /bin.** The
-# held session survives a new /bin only while the programs it runs --
-# `sum`, `mkdir`, `chmod` -- still find their libraries, and a new /bin
-# can need a library that is NEW: stage 5 of docs/design/tree-design.md split
-# libuapp.so into libbase/libnet/libmedia/libui, so a machine flashed
-# across it got a /bin/sum needing a libbase.so it did not have, every
-# later comparison came back empty, and nothing after /bin was sent. A
-# file no running program maps is harmless to add early, so do_flash
-# sends /lib's NEW files before this list (FIRST_PASS); replacing the
-# ones that exist stays last, for the reason above. Not a row here:
-# update_server.py reads this list, and its first row for a path wins,
-# so a new-only /lib row would mark every library new-only to System
-# Update, which would then never replace libc.so.
 # (staged subdirectory, path on the machine, new files only)
 # /home is NEW FILES ONLY like /etc: the desktop folder has to EXIST on
 # the machine, and what a person put in it is theirs.
@@ -1458,8 +1484,6 @@ USERLAND_TREES = (("bin", "/bin", False), ("tests", "/tests", False),
                   ("etc", "/etc", True),
                   ("home", "/home", True), ("lib", "/lib", False),
                   ("install", "/install", False))
-
-FIRST_PASS = ("lib", "/lib", True)
 
 # What `flash --prune` may delete from: trees that are wholly the
 # build's. Not /usr (downloaded WADs), /etc or /home (the machine's own),
@@ -1480,16 +1504,18 @@ def do_flash(host, telnet_port, tftp_port, local, timeout, reboot,
     nonzero, and rotates the RUNNING kernel into kernel.old rather than
     trusting whatever was there.
 
-    The order is what makes it survivable: menu first, rescue copy
-    second, the new kernel last, and a sha256 read back off the
-    partition before anything reboots.
+    NOTHING A RUNNING PROGRAM USES IS REPLACED. Everything is uploaded and
+    checked first; then the userland is staged for the kernel to rename into
+    place at the next boot, and the new kernel goes in beside the running one
+    (_push()). So a flash that stops anywhere leaves the machine it found,
+    and this one session can ask about it to the end.
 
     AND THE USERLAND GOES WITH IT. A kernel is half a build. Flashing
     one alone is fine until an ABI struct changes size, at which point
     the machine boots and every syscall taking that struct reads the
     wrong fields -- which presented as a laptop that came up healthy
     with no network and could not be reached to fix it. So /bin, /lib,
-    /tests and /usr are synced from the build staging first, and
+    /tests and /usr are sent from the build staging with it, and
     --kernel-only is the deliberate way to not.
 
     /etc goes too, but NEW FILES ONLY -- a new service or setting
@@ -1504,17 +1530,6 @@ def do_flash(host, telnet_port, tftp_port, local, timeout, reboot,
     correctly reports "already up to date". That is how a laptop came to
     run a /bin/about one build behind its libraries and page-fault in
     __rt_tls_init. Same refusal, same bypass variable, as a stale ISO.
-
-    The sync goes FIRST so a failure there costs nothing: the machine is
-    still running the kernel it booted. It does leave a short window of
-    new userland on the old kernel, which the reboot closes -- and which
-    is why this reboots for you when asked rather than leaving it.
-
-    DO NOT PUT A WALL-CLOCK TIMEOUT AROUND THIS. A full userland is
-    ~25 MB over TFTP and takes minutes; one killed part-way leaves a
-    machine with some trees replaced and no matching kernel, which needs
-    a power cycle to recover because the half that broke is the half
-    that answers telnet. If you must bound it, bound it generously.
     """
     kernel_current = 0      # set when the machine already has this kernel
     if not kernel_only:
@@ -1525,6 +1540,9 @@ def do_flash(host, telnet_port, tftp_port, local, timeout, reboot,
 
     sess = Session(host, telnet_port, timeout)
     try:
+        if not _is_root(sess, timeout):
+            print(f"remote: {NOT_ROOT}", file=sys.stderr)
+            return 1
         dev, opts = _boot_device(sess, timeout)
         if not dev:
             print("remote: nothing is mounted at /boot", file=sys.stderr)
@@ -1605,139 +1623,57 @@ def do_flash(host, telnet_port, tftp_port, local, timeout, reboot,
         # kernel that failed over the one that works.
         rescue = not kernel_current and any(
             "this boot's words:" in ln and "kernel=previous" in ln.split()
-            for ln in sess.run("bootcfg list", timeout).splitlines())
-        if kernel_current:
-            print("remote: leaving /boot alone -- the kernel already matches")
-        elif rescue:
+            for ln in sess.run("bootcfg list", timeout))
+        if rescue:
             print(f"remote: this boot runs {BOOT_DIR}/kernel.old -- keeping it, "
                   "replacing kernel.bin only")
-        else:
-            print(f"remote: rotating the running kernel to {BOOT_DIR}/kernel.old")
-        # ITS OWN TIMEOUT, not --timeout. This copies ~5 MB through the
-        # guest's filesystem and took longer than the 15s default on a
-        # real laptop, which aborted the flash before it had sent a byte
-        # -- and left the rescue slot holding a partial copy.
-        if not kernel_current and not rescue:
-            sess.run(f"cp {BOOT_DIR}/kernel.bin {BOOT_DIR}/kernel.old",
-                     max(timeout, ROTATE_TIMEOUT))
-    finally:
-        sess.close()
 
-    # ONE SESSION FOR THE WHOLE FLASH, opened before the FIRST write and
-    # held to the end. Replacing what a running machine's programs are
-    # made of kills every LATER spawn the moment the pieces disagree
-    # about an ABI struct: telnetd accepts a connection and its shell
-    # dies, so a FRESH session cannot be made. A session opened before
-    # any of that is already running and survives it, and /bin/reboot is
-    # statically linked so the one thing it still has to spawn does not
-    # go through /lib.
-    #
-    # **IT USED TO BE OPENED JUST BEFORE /lib, AND THAT WAS TOO LATE.**
-    # /bin breaks a shell sooner: its new binaries are linked against
-    # the new libraries, which are sent LAST, so `tosh` stops starting
-    # the moment /bin lands. do_sync then opened a fresh session per
-    # tree, got "connection closed" on the very next one, and the flash
-    # gave up having written no kernel -- leaving /bin new, /lib old and
-    # the machine reachable only over TFTP. Both laptops were left in
-    # that state on 2026-09-07, which is how this was found.
-    #
-    # So the session is opened first and LENT to every sync (do_sync's
-    # `sess`), which is also what turned "press the power button" into
-    # a reboot.
-    rescue = None
-    if not kernel_only:
-        try:
-            rescue = Session(host, telnet_port, timeout)
-        except (TimeoutError, EOFError, OSError):
-            # Not fatal where nothing that breaks a shell gets written
-            # (a machine already up to date). It IS fatal for a real
-            # update, and the sync says so when it cannot list a tree.
-            print("remote: could not hold a session before the sync -- if "
-                  "this flash replaces /bin or /lib it will not complete, "
-                  "and a reboot may need the power button", file=sys.stderr)
-        for sub, remote, new_only in (FIRST_PASS,) + USERLAND_TREES:
+        files, dirs, gone = [], [], []
+        for sub, remote, new_only in () if kernel_only else USERLAND_TREES:
             local_dir = os.path.join(staging, sub)
             if not os.path.isdir(local_dir):
-                print(f"remote: no {local_dir} -- run `make iso` first",
-                      file=sys.stderr)
-                if rescue is not None:
-                    rescue.close()
+                print(f"remote: no {local_dir} -- run `make iso` first", file=sys.stderr)
                 return 1
-            if do_sync(host, telnet_port, tftp_port, local_dir, remote,
-                       timeout, False, new_only, sess=rescue,
-                       force=force and not new_only,
-                       delete=prune and remote in PRUNE_TREES):
-                print(f"remote: FAILED syncing {remote} -- the kernel has "
-                      "NOT been written", file=sys.stderr)
-                if rescue is not None:
-                    rescue.close()
-                return 1
+            prune_it = prune and remote in PRUNE_TREES
+            print(f"remote: comparing {remote}")
+            want_tree, f, d, extra = _tree_diff(sess, host, tftp_port, local_dir, remote,
+                                                timeout, new_only, force and not new_only,
+                                                prune_it)
+            _say_diff(want_tree, f, extra, prune_it)
+            files += f
+            dirs += d
+            gone += extra
+            _mark_executable(sess, local_dir, remote, timeout)
 
-    # The userland is in sync by here whatever happens next, which is the
-    # whole point of not returning early above.
-    if kernel_current:
-        print("remote: kernel unchanged, so nothing to write or verify")
-    else:
-        rc = do_put(host, tftp_port, local, f"{BOOT_DIR}/kernel.bin", timeout)
-        if rc:
-            if rescue is not None:
-                rescue.close()
-            return rc
-
-    # THE VERIFY SESSION IS ON THE WRONG SIDE OF THE /lib SYNC, and that
-    # is not a hypothetical: the new libc.so and libbase.so are already
-    # in place while the machine still runs the OLD kernel, so when the
-    # two disagree about an ABI struct, telnetd's child dies the moment
-    # it spawns and every later connection is accepted and closed. The
-    # flash itself is fine at that point -- the kernel reached /boot --
-    # but nothing can be asked about it and nothing can reboot it.
-    #
-    # So a dead session here falls back to reading the kernel BACK over
-    # TFTP, which is a different service and keeps working, and says
-    # plainly that the machine needs its power button. Failing with
-    # "connection closed" instead sent two sessions looking for a fault
-    # that was not there.
-    try:
-        sess = Session(host, telnet_port, timeout)
-    except (TimeoutError, EOFError, OSError):
-        try:
-            return _verify_offline(host, tftp_port, local, want, timeout,
-                                   rescue, reboot)
-        finally:
-            if rescue is not None:
-                rescue.close()
-    try:
-        sess.run("sync", timeout)
-        got = _sha256(sess, f"{BOOT_DIR}/kernel.bin", timeout)
-        if got != want:
-            print(f"remote: FLASH DID NOT VERIFY\nremote:   want {want}"
-                  f"\nremote:   got  {got}\nremote: kernel.old still holds "
-                  "the kernel this machine is running -- do not reboot "
-                  "before\nremote: retrying, and pick the rescue entry if "
-                  "you already have.", file=sys.stderr)
+        if files or gone or not kernel_current:
+            _push(sess, host, tftp_port, files, dirs, gone, timeout, at_boot=True,
+                  kernel=None if kernel_current else (local, want, rescue))
+        else:
+            for d in dirs:
+                sess.run(f"mkdir -p {d}", timeout)
+        if _sha256(sess, f"{BOOT_DIR}/kernel.bin", timeout) != want:
+            print("remote: FLASH DID NOT VERIFY -- do not restart the machine before "
+                  f"retrying;\nremote: {BOOT_DIR}/kernel.old boots from GRUB's \"SaunaOS "
+                  "(previous kernel)\"", file=sys.stderr)
             return 1
-        print(f"remote: flashed and verified {os.path.basename(local)} "
-              f"({os.path.getsize(local)} bytes)")
-        if reboot:
-            print("remote: rebooting")
-            try:
-                sess.run("reboot", 3.0)
-            except (TimeoutError, EOFError, OSError):
-                pass          # the machine going away IS the reply
-    except (TimeoutError, EOFError, OSError):
-        # The session died PART WAY THROUGH -- the /lib mismatch can
-        # take the shell out between two commands as easily as before
-        # the first one, so the rescue path is the same one here.
-        return _verify_offline(host, tftp_port, local, want, timeout,
-                               rescue, reboot)
+        print(f"remote: {os.path.basename(local)} ({os.path.getsize(local)} bytes) verified on "
+              f"{BOOT_DIR}, {len(files) + len(gone)} userland file(s) staged")
+        if kernel_current and not files and not gone:
+            print("remote: nothing differed")
+        elif not reboot:
+            print("remote: all of it takes effect at the next restart (`remote.py reboot`)")
+        if not reboot:
+            return 0
+        print("remote: rebooting")
+        try:
+            sess.run("reboot", 3.0)
+        except (TimeoutError, EOFError, OSError):
+            pass          # the machine going away IS the reply
+    except (TimeoutError, EOFError) as e:
+        print(f"remote: {e}", file=sys.stderr)
+        return 1
     finally:
-        for open_sess in (sess, rescue):
-            if open_sess is None:
-                continue
-            try:
-                open_sess.close()
-            except OSError:
-                pass
+        sess.close()
     return 0
 
 
@@ -1824,22 +1760,16 @@ def main():
     # Name a file to override; a gzipped one is still refused where the
     # stamp does not back it.
     f.add_argument("kernel", nargs="?", default=None)
-    # **REBOOTING IS THE DEFAULT, and it is the safe direction.** A
-    # flash that verifies a kernel and does NOT boot it leaves the
-    # machine running the OLD kernel against the NEW /lib -- the exact
-    # mismatch do_flash's rescue session exists to survive, and the one
-    # that strands a machine. So the dangerous state was what you got by
-    # FORGETTING a flag, which is the wrong way round; every session
-    # forgot it. `--reboot` is still accepted, and now says nothing.
+    # Rebooting is the default: a flash that nothing boots has changed
+    # nothing yet. `--reboot` is still accepted, and says nothing new.
     f.add_argument("--no-reboot", dest="reboot", action="store_false",
-                   help="leave the machine on the OLD kernel -- it will be "
-                        "running that against the new /lib until something "
-                        "reboots it")
+                   help="stage everything and leave the restart to somebody "
+                        "else; the machine runs what it ran until then")
     f.add_argument("--reboot", dest="reboot", action="store_true",
                    help="(default; kept so an old command line still works)")
     f.set_defaults(reboot=True)
     f.add_argument("--kernel-only", action="store_true",
-                   help="do NOT sync /bin, /lib, /tests and /usr first. An "
+                   help="do NOT send /bin, /lib, /tests and /usr. An "
                         "ABI change then leaves the machine unreachable")
     f.add_argument("--staging", default="seed/sync",
                    help="what `make iso` staged (default: seed/sync)")
@@ -1899,7 +1829,8 @@ def main():
         if a.cmd == "exec":
             return do_exec(a.host, a.telnet_port, a.commands, a.timeout)
         if a.cmd == "put":
-            return do_put(a.host, a.tftp_port, a.local, a.remote, a.timeout)
+            return do_put_as_root(a.host, a.telnet_port, a.tftp_port, a.local, a.remote,
+                                  a.timeout)
         if a.cmd == "get":
             return do_get(a.host, a.tftp_port, a.remote, a.local, a.timeout)
         if a.cmd == "sync":
@@ -1924,7 +1855,7 @@ def main():
         if a.cmd == "update":
             return do_update(a.host, a.telnet_port, a.url, not a.no_reboot, a.wait,
                              a.timeout if a.timeout > 15.0 else 480.0)
-    except (OSError, RuntimeError) as ex:
+    except (OSError, EOFError, RuntimeError) as ex:
         print(f"remote: {ex}", file=sys.stderr)
         return 1
     return 0

@@ -433,7 +433,9 @@ precondition from `tools/lib/preconditions.py`; missing is a SKIP),
   read `echo vnc-typed-421`).
 - **`remote_test.py`** -- `telnetd`, `tftpd` and `remote.py` end to end
   against a QEMU guest, including `sync --delete` (with a plain sync
-  as its control). On demand: it boots its own guest
+  as its control), a push to `/bin` with and without a password, and a
+  whole `flash` through its restart, `/lib/libc.so` and the kernel in it:
+  unchanged before, the flash's after. On demand: it boots its own guest
   and ENABLES services that ship disabled, so it leaves `disk.img` with
   a network shell turned on -- `make clean-disk && make iso` afterwards
   if that matters. A session must END from the client's side: `exit 3`

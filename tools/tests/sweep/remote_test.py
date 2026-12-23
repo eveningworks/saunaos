@@ -33,6 +33,11 @@ WHAT IT CHECKS
   8. `exit` ends a telnet session from the client's side -- the server
      closes the connection -- while `exit now` (not a number) does not;
      Ctrl-D at an empty prompt closes it too.
+  9. A PUSH TO THE SYSTEM, which tftpd's own account may not make: refused
+     in words with no password to become root by; with one, a program lands
+     in /bin and runs, and a library WAITS for the restart.
+ 10. `flash` -- nothing replaced while the machine runs, and the kernel, the
+     libraries and the programs all in place after its reboot.
 
 WHY SLIRP IS ENOUGH. TFTP's reply normally comes from a fresh ephemeral
 port, which no NAT forwards back -- but the shipped service runs with
@@ -50,7 +55,9 @@ that ship disabled, and takes about a minute.
 # iso` after it if that matters.
 RUNNER = {"covers": "telnetd, tftpd and tools/dev/remote.py end to end"}
 
+import hashlib
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -99,12 +106,124 @@ def vm(*args, timeout=180):
                           capture_output=True, text=True, timeout=timeout)
 
 
-def remote(*args, timeout=120):
+PASSWORD = "sauna-remote-1"
+
+
+def remote(*args, timeout=120, password=None):
+    env = {k: v for k, v in os.environ.items() if not k.startswith("SAUNAOS_REMOTE_")}
+    if password:
+        env["SAUNAOS_REMOTE_PASSWORD"] = password
     return subprocess.run(
         [sys.executable, REMOTE, "--host", "127.0.0.1",
          "--telnet-port", str(TELNET_PORT), "--tftp-port", str(TFTP_PORT),
          *args],
-        cwd=REPO, capture_output=True, text=True, timeout=timeout)
+        cwd=REPO, capture_output=True, text=True, timeout=timeout, env=env)
+
+
+def sha(path_or_bytes):
+    if isinstance(path_or_bytes, str):
+        with open(path_or_bytes, "rb") as f:
+            path_or_bytes = f.read()
+    return hashlib.sha256(path_or_bytes).hexdigest()
+
+
+def guest_sha(path):
+    for ln in vm("exec", f"sum -a sha256 {path}").stdout.splitlines():
+        f = ln.split()
+        if len(f) == 2 and len(f[0]) == 64:
+            return f[0]
+    return None
+
+
+def check_system_push(r, tmp):
+    """9 and 10: /bin, /lib and /boot, which tftpd's account may not write."""
+    staged = os.path.join(REPO, "seed", "sync")
+
+    def variant(rel, name):
+        """A build file with bytes added past its end: another file by every
+        checksum, the same program to a loader."""
+        out = os.path.join(tmp, name)
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        with open(rel, "rb") as f, open(out, "wb") as g:
+            g.write(f.read() + b"remote_test\0")
+        return out
+    hello = variant(os.path.join(staged, "bin", "hello"), "hello_v")
+    was = guest_sha("/bin/hello")
+    no = remote("put", hello, "/bin/hello")
+    r.check("with no password, a put to /bin is refused and says what to do",
+            no.returncode == 1 and "passwd" in no.stderr and guest_sha("/bin/hello") == was,
+            repr(no.stderr[-300:]))
+
+    vm("exec", f"dash -c \"printf '{PASSWORD}\\\\n{PASSWORD}\\\\n' | passwd user\"")
+    r.check("fixture: the account has a password",
+            "user P" in vm("exec", "passwd -S user").stdout)
+
+    put = remote("put", hello, "/bin/hello", password=PASSWORD)
+    run = remote("exec", "stat /bin/hello", "/bin/hello", password=PASSWORD)
+    r.check("with one, a put replaces a program in /bin, and it runs",
+            put.returncode == 0 and guest_sha("/bin/hello") == sha(hello)
+            and "ring 3" in run.stdout, repr(put.stderr[-300:]) + repr(run.stdout[-300:]))
+    r.check("...root's, not the file server's account's", "root" in run.stdout,
+            repr(run.stdout[:400]))
+    r.check("...and nothing is left in the holding folder",
+            "remote-push" not in vm("exec", "ls /var/tmp").stdout)
+
+    tree = os.path.join(tmp, "sysbin")
+    os.makedirs(tree)
+    for name in ("remote_a", "remote_b"):
+        shutil.copy(hello, os.path.join(tree, name))
+    sync = remote("sync", tree, "/bin", password=PASSWORD)
+    r.check("a sync to /bin lands every file",
+            sync.returncode == 0 and guest_sha("/bin/remote_a") == guest_sha("/bin/remote_b")
+            == sha(hello), repr(sync.stdout[-200:]) + repr(sync.stderr[-300:]))
+
+    # THE FLASH. A whole staging tree of its own, small, with a library that
+    # every program maps and a kernel that is not the one running.
+    st = os.path.join(tmp, "staging")
+    for d in ("bin", "tests", "usr/share", "etc", "home", "lib", "install"):
+        os.makedirs(os.path.join(st, d))
+    libc = variant(os.path.join(staged, "lib", "libc.so"), "staging/lib/libc.so")
+    prog = os.path.join(st, "bin", "hello")
+    shutil.copy(os.path.join(staged, "bin", "hello"), prog)
+    with open(os.path.join(st, "usr/share/remote_test.txt"), "w") as f:
+        f.write("flashed\n")
+    kernel = variant(os.path.join(REPO, "build", "kernel.bin"), "kernel_v")
+    olds = {p: guest_sha(p) for p in ("/lib/libc.so", "/bin/hello", "/boot/kernel.bin")}
+
+    # The build's grub.cfg has no menu, so no way to the previous kernel.
+    f = remote("flash", "--no-reboot", "--staging", st, kernel, password=PASSWORD)
+    r.check("a flash is refused where GRUB shows no menu, with nothing written",
+            f.returncode == 1 and "set timeout=0" in f.stderr
+            and guest_sha("/boot/kernel.bin") == olds["/boot/kernel.bin"], repr(f.stderr[-300:]))
+    vm("exec", "bootcfg timeout 1")
+
+    f = remote("--timeout", "60", "flash", "--no-reboot", "--staging", st, kernel,
+               password=PASSWORD, timeout=600)
+    r.check("a flash finishes and says it verified the kernel",
+            f.returncode == 0 and "verified" in f.stdout,
+            repr(f.stdout[-400:]) + repr(f.stderr[-600:]))
+    r.check("...with no library or program replaced under the running system",
+            guest_sha("/lib/libc.so") == olds["/lib/libc.so"]
+            and guest_sha("/bin/hello") == olds["/bin/hello"])
+    r.check("...the new kernel in place and the running one kept beside it",
+            guest_sha("/boot/kernel.bin") == sha(kernel)
+            and guest_sha("/boot/kernel.old") == olds["/boot/kernel.bin"])
+    again = remote("put", hello, "/bin/hello", password=PASSWORD)
+    r.check("...and another push is refused until the restart",
+            again.returncode == 1 and "waiting for a restart" in again.stderr,
+            repr(again.stderr[-300:]))
+
+    up = remote("reboot", "--wait", "240", password=PASSWORD, timeout=400)
+    r.check("the machine comes back after the flash", up.returncode == 0,
+            repr(up.stdout[-200:]) + repr(up.stderr[-300:]))
+    log = remote("exec", "dmesg", password=PASSWORD).stdout
+    r.check("...the boot applied the staged files",
+            "staged file" in log and "FAILED" not in "".join(
+                ln for ln in log.splitlines() if "update: applied" in ln),
+            repr([ln for ln in log.splitlines() if "update:" in ln]))
+    r.check("...and the library, the program and a new file are the flash's",
+            guest_sha("/lib/libc.so") == sha(libc) and guest_sha("/bin/hello") == sha(prog)
+            and guest_sha("/usr/share/remote_test.txt") == sha(b"flashed\n"))
 
 
 def main():
@@ -116,7 +235,8 @@ def main():
     vm("stop")
     # Telnet only: vm.py forwards TFTP_PORT onto 69 for every guest it
     # starts (since 3f1b9700), and QEMU refuses the same rule twice.
-    boot = vm("--hostfwd", f"tcp::{TELNET_PORT}-:23", "start", timeout=300)
+    # --reboot: the flash restarts the guest.
+    boot = vm("--reboot", "--hostfwd", f"tcp::{TELNET_PORT}-:23", "start", timeout=300)
     if "ready" not in boot.stdout:
         print(f"remote_test: guest did not boot\n{boot.stdout}\n{boot.stderr}")
         return 1
@@ -381,7 +501,7 @@ def main():
                 repr(dry[-300:]))
         r.check("a sync without --delete deletes nothing",
                 plain.returncode == 0 and "stale.txt" in kept and "old.txt" in kept,
-                repr(kept[-300:]))
+                repr(kept[-300:]) + repr(plain.stderr[-300:]))
         gone = remote("sync", "--delete", tree, "/var/tmp/synct")
         after = listing()
         r.check("sync --delete removes them and keeps the tree's own files",
@@ -541,6 +661,8 @@ def main():
             r.check("Ctrl-D at an empty prompt closes the connection too", closed, repr(said[-200:]))
         finally:
             sess.close()
+
+        check_system_push(r, tmp)
     finally:
         vm("stop")
         os.unlink(DISK)

@@ -2330,8 +2330,7 @@ So `/bin/update` STAGES a set that touches `/lib` (or the kernel) as
 `<path>.upd`, lists the targets in `/var/lib/update/pending`
 (`abi/update_abi.h`), and the KERNEL renames them into place at the next
 boot, before it spawns init -- Windows' `PendingFileRenameOperations`.
-`remote.py flash` replaces `/lib` live and reboots at once, which keeps
-the window short rather than closing it.
+`remote.py`'s `put`, `sync` and `flash` stage a library on the same list.
 
 ## A FILESYSTEM SERVED BY A PROCESS (userfs) NEVER WAITS HOLDING THE MOUNT LOCK, BOUNDS EVERY WAIT, AND REFUSES ITS OWN SERVER
 

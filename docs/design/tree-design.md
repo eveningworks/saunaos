@@ -415,9 +415,8 @@ every stage:
   flash` syncs /lib last, after /bin, holding one session; a new
   `/bin/sum` needing a `libbase.so` the machine lacked would have made
   every later comparison come back empty and sent nothing. /lib's new
-  files now go first (`FIRST_PASS`) -- not as a row of `USERLAND_TREES`,
-  whose first row for a path wins in `update_server.py` and would have
-  marked every library new-only for System Update.
+  files went first after that; since 2026-12-23 a flash stages everything
+  for the next boot, and no order matters.
 - **The old library stays where nothing deletes it**: a `make iso`
   synced `disk.img` and a flashed machine keep `/lib/libuapp.so`
   (`flash` never prunes /lib); harmless, and System Update removes it
