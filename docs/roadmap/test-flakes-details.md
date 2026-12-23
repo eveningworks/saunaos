@@ -555,3 +555,6 @@ which error the read got is not in the line -- the test reports a count, not the
 
 **`dos16_window_test`'s SECOND OF TWO BACK-TO-BACK Escs LEFT DRIVES' MENU OPEN, 2 OF 31 RUNS** (2026-12-14 at e1f4d73e, 2026-12-21 at 120bf7be: the greyed check read `Mount None`; the test now waits on each Esc; whether a key is lost is NOT established): in the night's bundle the window's layout dumps show `menu.popup 1` gone after the first Esc and `menu.popup 0` still there for ~4 s after the second (`close_menu()`'s wait, unchecked then), and the screen shows keys.com's prompt took no Esc (two `\` lines, both from the Escs sent after). The click on Drives that followed CLOSED the open menu, so `menu.item 0 4` was never read. `close_menu()` now sends one Esc per open popup and waits for it, printing a note if one stays open -- a recurrence names the Esc; the back-to-back pair is no longer exercised.
 
+### `remote_test.py`'s "a remote command returns its output" FAILED 1 RUN IN 8
+
+2026-12-23, eight runs across 660872c56 and the TFTP, DHCP and download fixes on top of it, which reach no telnet code: `remote: no '__done0__' line within 15.0s`, `got: b''`. Every later telnet command in the same run answered. The test waits for init to call the service `running`, which is before its first connection has been served. Cause NOT established

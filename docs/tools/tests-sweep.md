@@ -440,7 +440,11 @@ precondition from `tools/lib/preconditions.py`; missing is a SKIP),
   and Ctrl-D each close the connection, with `exit now` (refused, the
   session up) as the control. **Its lossy puts drop one block on purpose**
   (`do_put(drop_once=...)`) -- the last of a window, the first of one,
-  and the final block -- and must recover inside `tftpd`'s give-up. **Its
+  and the final block -- and must recover inside `tftpd`'s give-up. **An
+  early put sends blocks ahead of their window** (`do_put(early=...)`, the
+  order `fq_codel` gives a last block that fits one frame) and must take
+  one send a window: the bytes come out right on a server that drops them,
+  only later. **Its
   lossy gets lose a window's ACK and send a stale one**
   (`do_get(drop_ack_once=..., stale_ack_once=...)`), and the bytes must
   come back whole: `tftpd` once refilled the window on a resend and sent
@@ -3189,6 +3193,8 @@ report is ON only after `enter_gui()`").
   drive the protocols through `eth_input()` and need no network at all,
   which is what makes them fast and what makes them silent about
   whether a frame ever reached a wire.
+  `--only N` runs one phase, so several can run side by side: each boots
+  guests of its own on its own copy of the disk.
 
   **Two independent oracles, and neither shares a line with the guest.**
   QEMU's user-mode network (SLIRP) answers the pings, so a wrong ARP, a

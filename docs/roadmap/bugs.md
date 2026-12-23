@@ -43,7 +43,7 @@ the symptoms is not a diagnosis.
 it has exonerated one this session and convicted another.
 
 
-- [ ] **THE WEB BROWSER'S DOWNLOADS NEVER KNOW THEIR SIZE: `webnet` PASSES NO `Content-Length` ON** (2026-12-16, every download, `browser_test`'s server sends one) -- details in bugs-details.md
+- [ ] **`remote.py put`, `sync` AND `flash` CANNOT WRITE `/bin` OR `/boot` THROUGH THE SHIPPED `tftpd`: IT RUNS AS `User=user`** (since 30bdc5691; a put to `/bin` refused 3 of 3 on 2026-12-23) -- details in bugs-details.md
 - [ ] **THE DEBUG CONSOLE'S `spawn` CAN HANG THE MACHINE WHILE PROCESSES QUEUE ON THE ROOT MOUNT'S LOCK** (2026-11-30, once in three such loads, KVM four vCPUs, the lock-free path off) -- details in bugs-details.md
 - [ ] **A PROGRAM THAT RUNS A SHELL ON A PTY OF ITS OWN IS KILLED BY SIGHUP WHEN IT CLOSES THE MASTER -- OVER TELNET ONLY.** -- details in bugs-details.md
 - [ ] **`delay_test`'S DISK CHECK FAILS EVERY RUN ON THE X99** (2026-11-23, 6 of 6 at 97f76a90 and on per-core run queues) -- details in bugs-details.md
@@ -58,21 +58,12 @@ it has exonerated one this session and convicted another.
 
 - [ ] **A USB3 HUB RESETS THE BARE-METAL ASUS, AND EVERY SOFTWARE EXPLANATION IS NOW ELIMINATED.** -- details in bugs-details.md
 
-
-
-
-
-
-
-
-
 - [ ] **UNDER `PROFILE=debug` THE FULL KTEST SUITE HUNG IN `[smp]` ON THE KERNEL LOCK WITH NO HOLDER RECORDED** (2026-11-22, 1 run in 1; `ktest smp` alone 7 in 7; cause NOT established) -- details in bugs-details.md
 ## Intermittent -- a rate, not a verdict
 - [ ] **A BOOT DOUBLE-FAULTS IN KERNEL CONTEXT JUST AFTER `init` STARTS `firstboot`: A PAGE FAULT ON A FILE MAPPING TAKEN WITH NO PROCESS (pid 0), THEN RIP 0 AND RSP 0.** -- details in bugs-details.md
 - [ ] **ONE BOOT IN WHICH NO DYNAMIC PROGRAM COULD START: EVERY SYMBOL LOOKUP IN LIBC AND LIBBASE FAILED FROM THE FIRST ONE.** -- details in bugs-details.md
 - [ ] **A `tfs3_writer.py write` into a scratch image whose VM was killed (SIGTERM) left files that crash at their first instruction on the next boot** -- details in bugs-details.md
 - [ ] **THE ASUS'S R8153 STOPS ANSWERING ITS PHY-STATUS READS WHILE STILL CARRYING TRAFFIC.** -- details in bugs-details.md
-- [ ] **A TFTP PUT WHOSE BLOCK COUNT IS A MULTIPLE OF THREE STALLS ON ITS LAST WINDOW, EVERY TIME, ON REAL HARDWARE.** -- details in bugs-details.md
 - [ ] **ON THE ASUS A DRAGGED WINDOW'S BOTTOM PART MOVES "LIKE JELLY", NOT AT THE SAME PACE AS THE TOP.** -- details in bugs-details.md
 - [ ] **`damage_sweep.py --random 40` NOW AND THEN REPORTS A VIOLATION AT `close Calculator`, AT THE TASKBAR BUTTONS AND INSIDE THE DAMAGE BOX.** -- details in bugs-details.md
 - [ ] **aplay WAS STARVED DURING HEAVY DISK I/O, AND soundd PADDED THE HOLE WITH SILENCE -- NOT SEEN SINCE TRIM WAS BATCHED.** -- details in bugs-details.md
@@ -88,10 +79,6 @@ it has exonerated one this session and convicted another.
 - [ ] **A SUCCESSFUL DEMAND-PAGING FAULT LEAKS AN ISR DEPTH, AND THE ONE-LINE FIX RESURRECTS A DISK WAIT THAT IS NOT READY.** -- details in bugs-details.md
 - [ ] ATA writes time out under host I/O pressure -- `dma write failed after 3 attempts (drive stayed busy, command never issued)`; measured 1 run in 3 locally on a clean disk, and it was CI's recurring red build until the filesystem moved to virtio-blk
 - [ ] **THE RING-3 COMPOSITOR PAGE-FAULTS INSIDE ITS OWN FRAMEBUFFER GRANT** (write to a not-present page mid-grant; first on a GitHub runner, reproduced locally 2026-08-23) -- details in bugs-details.md
-
-
-
-- [ ] **WITH TWO NETWORK CARDS ONLY THE FIRST IS SUPERVISED BY `dhcp -k`**, so the second's lease expires silently (`dhcp.c`'s `renew_dev`; reproduced on the laptop 2026-09-05) -- details in bugs-details.md
 
 - [ ] **A DHCP EXCHANGE NOTHING ANSWERS PARKED THE CLIENT FOREVER IN `sys_recvfrom`** (seen at 3 commits; NO LONGER REPRODUCES since SLIRP NAKs the lease, cause never established, 2026-11-29) -- details in bugs-details.md
 
@@ -206,10 +193,6 @@ it has exonerated one this session and convicted another.
   This also explains what the earlier theories did not: why a replug always works (one enumeration, on an idle machine, with nothing before it to poison it), why the fault is correlated within a boot but not total, and why QEMU never shows it (no device ever stumbles there). **Next: make a failed enumeration prove it cleans up** -- log the slot, command-ring and endpoint state after one, and see what differs from a clean start.
 
   **MEASURE THIS ON THE LENOVO, NOT THE ASUS, and the reason is structural.** The ASUS's only network is the USB adapter, so when this bug fires there it takes away the very instrument used to observe it -- the machine is healthy and unreachable, and recovering it needs somebody physically present to reconnect the adapter (three times in one session on 2026-09-06, at roughly 2 boots in 4). The Lenovo has an ONBOARD PCIe NIC (r8169), so USB can fail completely and its log is still readable over the network. Both machines show the fault, so there is no reason to pay the ASUS's cost for it. **AND THE FIRST CORRELATION ANYONE HAS FOR IT, from the maintainer watching the machine: the firmware splash stays up LONGER on the boots where USB is lost.** That is a pre-OS difference, so whatever goes wrong is at least partly decided before SaunaOS runs -- which makes the BIOS-to-OS xHCI handoff the first thing to look at (`docs/conventions/kernel-hardware.md`, "THE BIOS OWNS THE xHCI UNTIL YOU ASK FOR IT"): a firmware that spent longer on its own USB phase may hand over a controller in a state the handoff does not expect. NOT established -- it is an eyeball correlation over a handful of boots, and the obvious next step is to time the handoff and log the ownership semaphore's state on every boot, so the correlation becomes a number that can be compared
-
-
-
-
 
 - [ ] **A PROCESS SPAWNED FROM THE RING-0 DEBUG CONSOLE LEAKS AN UNREAPABLE ZOMBIE** (its ppid is 0 under the legacy loader; parenting it to init would break `strace`) -- details in bugs-details.md
 - [ ] `tools/tests/sweep/terminal_probe.py`: leaving the alternate screen does not take the pager's status bar with it -- measured PRE-EXISTING against d5400cb, where the same probe scored 20/23 against 22/23 after the tabs rewrite
