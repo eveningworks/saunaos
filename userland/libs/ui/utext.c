@@ -16,6 +16,7 @@
 // an East Asian Wide one (base/uwcwidth.h), a tab to its stop. A stray
 // byte is one character drawn as its Latin-1 letter.
 #include "ui/utext.h"
+#include <string.h>
 #include "base/uutf8.h"
 #include "base/uwcwidth.h"
 #include "base/uemoji.h"
@@ -132,10 +133,21 @@ static void forget_history(struct utext *t) {
     if (t->ed.undo) uui_undo_reset(t->ed.undo);
 }
 
+// THE TEXT CHANGED AT `at`: every edit comes through here, so the syntax
+// index keeps what lies before it. A caller that writes the buffer itself
+// bumps `rev` alone, and the index starts over.
+static void changed(struct utext *t, int at) {
+    if (t->syn.rev == t->rev) {
+        while (t->syn.n > 0 && t->syn.idx[t->syn.n - 1] > at) t->syn.n--;
+        t->syn.rev++;
+    }
+    t->rev++;
+}
+
 void utext_set(struct utext *t, int i, char c) {
     if (i < 0 || i >= t->count) return;
     t->buf[i] = c;
-    t->rev++;
+    changed(t, i);
     forget_history(t);
 }
 
@@ -155,6 +167,12 @@ void utext_init_buf(struct utext *t, char *buf, int cap) {
     t->line_highlight = 0;
     t->gutter_fg = t->gutter_bg = t->line_bg = 0;
     t->tab_width = t->tab_spaces = t->auto_indent = t->show_ws = t->scroll_margin = 0;
+    t->leading = t->pad_x = t->pad_y = 0;
+    t->syntax = 0;
+    t->bold = t->italic = 0;
+    t->syn.of = 0;
+    t->syn.n = 0;
+    t->syn.rev = 0;
     t->marks = 0;
     t->mark_count = 0;
     t->nl_cache.valid = 0;
@@ -162,7 +180,7 @@ void utext_init_buf(struct utext *t, char *buf, int cap) {
 
 void utext_clear(struct utext *t) {
     t->count = 0;
-    t->rev++;
+    changed(t, 0);
     t->scroll_offset = 0;
     t->ed.cursor = 0;
     t->ed.sel_anchor = 0;
@@ -174,7 +192,7 @@ int utext_putc(struct utext *t, char c) {
     if (t->count >= t->cap) return 0;   // refuses; see utext.h
     t->buf[t->count++] = c;
     t->ed.cursor = t->count;
-    t->rev++;
+    changed(t, t->count - 1);
     forget_history(t);
     return 1;
 }
@@ -394,12 +412,17 @@ static void pos_of_index(struct utext *t, int cols, int target,
     }
 }
 
-static void grid(int w, int h, int *max_cols, int *visible_rows) {
-    int cw = ugfx_char_w(), chh = ugfx_char_h();
+int utext_row_h(const struct utext *t) {
+    int h = ugfx_char_h() + t->leading;
+    return h > 0 ? h : 1;
+}
+
+static void grid(const struct utext *t, int w, int h, int *max_cols, int *visible_rows) {
+    int cw = ugfx_char_w(), chh = utext_row_h(t);
     // text-measure-ok: the caller selected a mono face; see the top of this file
     *max_cols = cw > 0 ? w / cw : 1;
     if (*max_cols < 1) *max_cols = 1;
-    *visible_rows = chh > 0 ? h / chh : 1;
+    *visible_rows = h / chh;
     if (*visible_rows < 1) *visible_rows = 1;
 }
 
@@ -417,17 +440,20 @@ static int gutter_px(struct utext *t) {
     return (gutter_digits(t) + 2) * ugfx_char_w();
 }
 
-int utext_gutter_width(struct utext *t) { return gutter_px(t); }
+int utext_gutter_width(struct utext *t) { return gutter_px(t) + t->pad_x; }
 
-// Every box a caller passes is the gutter AND the text; this is the
-// text's share of it, stated once so draw and hit-test cannot disagree.
-static void text_box(struct utext *t, int *x, int *w) {
-    int g = gutter_px(t);
-    if (g <= 0) return;
+// Every box a caller passes is the gutter, the air AND the text; this is
+// the text's share of it, stated once so draw and hit-test cannot disagree.
+static void text_box(struct utext *t, int *x, int *y, int *w, int *h) {
+    int g = gutter_px(t) + t->pad_x, top = t->pad_y;
     if (g > *w - ugfx_char_w()) g = *w - ugfx_char_w();
     if (g < 0) g = 0;
+    if (top > *h - utext_row_h(t)) top = *h - utext_row_h(t);
+    if (top < 0) top = 0;
     *x += g;
     *w -= g;
+    *y += top;
+    *h -= top;
 }
 
 // Clamps the scroll and answers the two numbers a scrollbar needs.
@@ -460,8 +486,7 @@ int utext_anim_disp(const struct utext *t) { return t->anim.disp; }
 
 void utext_bar_units(const struct utext *t, int total_lines, int visible_rows,
                      int *out_total, int *out_visible, int *out_offset) {
-    int ch = ugfx_char_h();
-    if (ch <= 0) ch = 1;
+    int ch = utext_row_h(t);
     int max_px = (total_lines - visible_rows) * ch;
     if (max_px < 0) max_px = 0;
     // offset counts lines from the BOTTOM; content displaced DOWN
@@ -477,9 +502,9 @@ void utext_bar_units(const struct utext *t, int total_lines, int visible_rows,
 
 void utext_metrics(struct utext *t, int w, int h,
                     int *out_total_lines, int *out_visible_rows) {
-    int max_cols, visible_rows, x = 0;
-    text_box(t, &x, &w);
-    grid(w, h, &max_cols, &visible_rows);
+    int max_cols, visible_rows, x = 0, y = 0;
+    text_box(t, &x, &y, &w, &h);
+    grid(t, w, h, &max_cols, &visible_rows);
     wrap_ensure(t, max_cols);
     clamp_scroll(t, t->wrap_cache.total_lines, visible_rows);
     if (out_total_lines) *out_total_lines = t->wrap_cache.total_lines;
@@ -487,9 +512,9 @@ void utext_metrics(struct utext *t, int w, int h,
 }
 
 int utext_top_line(struct utext *t, int w, int h) {
-    int max_cols, visible_rows, x = 0, lg = 0;
-    text_box(t, &x, &w);
-    grid(w, h, &max_cols, &visible_rows);
+    int max_cols, visible_rows, x = 0, y = 0, lg = 0;
+    text_box(t, &x, &y, &w, &h);
+    grid(t, w, h, &max_cols, &visible_rows);
     wrap_ensure(t, max_cols);
     int first = clamp_scroll(t, t->wrap_cache.total_lines, visible_rows);
     line_begin_ex(t, max_cols, first, &lg);
@@ -497,17 +522,17 @@ int utext_top_line(struct utext *t, int w, int h) {
 }
 
 int utext_top_index(struct utext *t, int w, int h) {
-    int max_cols, visible_rows, x = 0;
-    text_box(t, &x, &w);
-    grid(w, h, &max_cols, &visible_rows);
+    int max_cols, visible_rows, x = 0, y = 0;
+    text_box(t, &x, &y, &w, &h);
+    grid(t, w, h, &max_cols, &visible_rows);
     wrap_ensure(t, max_cols);
     return line_begin(t, max_cols, clamp_scroll(t, t->wrap_cache.total_lines, visible_rows));
 }
 
 void utext_scroll_index_to_top(struct utext *t, int w, int h, int index) {
-    int max_cols, visible_rows, x = 0, line, col;
-    text_box(t, &x, &w);
-    grid(w, h, &max_cols, &visible_rows);
+    int max_cols, visible_rows, x = 0, y = 0, line, col;
+    text_box(t, &x, &y, &w, &h);
+    grid(t, w, h, &max_cols, &visible_rows);
     wrap_ensure(t, max_cols);
     pos_of_index(t, max_cols, index, &line, &col);
     uui_scrollanim_cancel(&t->anim);
@@ -516,9 +541,9 @@ void utext_scroll_index_to_top(struct utext *t, int w, int h, int index) {
 }
 
 void utext_reveal_cursor(struct utext *t, int w, int h) {
-    int max_cols, visible_rows, x = 0;
-    text_box(t, &x, &w);
-    grid(w, h, &max_cols, &visible_rows);
+    int max_cols, visible_rows, x = 0, y = 0;
+    text_box(t, &x, &y, &w, &h);
+    grid(t, w, h, &max_cols, &visible_rows);
     wrap_ensure(t, max_cols);
     int total = t->wrap_cache.total_lines;
     int first = clamp_scroll(t, total, visible_rows);
@@ -575,24 +600,134 @@ static void draw_label(struct ugfx_surface *s, int x, int y, int cells, const ch
     ugfx_draw_string_clipped(s, x, y, w, label, mix(bg, fg, 190), UGFX_TRANSPARENT);
 }
 
+// --- coloured text -------------------------------------------------------
+
+enum { FACE_REGULAR, FACE_BOLD, FACE_ITALIC };
+struct ink { int plain, face; uint32_t colour; };   // plain: the draw call's fg
+
+// A face fits when it steps exactly as the regular one does: the grid is
+// the regular face's (the top of this file). Its cell may stand taller, so
+// it is drawn with its baseline on the regular one's.
+static int on_grid(const struct ugfx_font *f, const struct ugfx_font *base) {
+    return f && f->char_w == base->char_w;
+}
+
+static int baseline_shift(const struct ugfx_font *f, const struct ugfx_font *base) {
+    return f->src_baseline && base->src_baseline ? base->src_baseline - f->src_baseline : 0;
+}
+
+// THE THEME'S COLOURS, by role, so a dark theme's text is coloured for dark.
+static struct ink ink_of(int style) {
+    static const struct { signed char role, face; } LOOK[USYN_STYLES] = {
+        [USYN_KEYWORD] = { UTHEME_ACT_NAV, FACE_BOLD },      [USYN_STRING]  = { UTHEME_ACT_CREATE, 0 },
+        [USYN_COMMENT] = { -1, FACE_ITALIC },                [USYN_NUMBER]  = { UTHEME_ACT_EDIT, 0 },
+        [USYN_PREPROC] = { UTHEME_ACT_ARRANGE, 0 },          [USYN_HEADING] = { UTHEME_ACT_NAV, FACE_BOLD },
+        [USYN_BOLD]    = { 0, FACE_BOLD },                   [USYN_ITALIC]  = { 0, FACE_ITALIC },
+        [USYN_CODE]    = { UTHEME_ACT_EDIT, 0 },             [USYN_LINK]    = { UTHEME_ACT_NAV, 0 },
+        [USYN_BULLET]  = { UTHEME_ACT_ARRANGE, FACE_BOLD },  [USYN_QUOTE]   = { -1, 0 },
+        [USYN_MARK]    = { UTHEME_ACT_NAV, FACE_BOLD },
+    };
+    struct ink k = { LOOK[style].role == 0, LOOK[style].face, 0 };
+    if (LOOK[style].role < 0) k.colour = utheme_current()->text_muted;
+    else if (!k.plain) k.colour = utheme_action(LOOK[style].role);
+    if (style == USYN_MARK) k.colour = mix(k.colour, UTHEME_WHITE, 100);
+    return k;
+}
+
+// The syntax state at the start of the logical line at `ls`, walking on from
+// the nearest line known and noting some on the way.
+static int state_at(struct utext *t, int ls) {
+    struct utext_syn *y = &t->syn;
+    if (y->of != t->syntax || y->rev != t->rev || !y->n) {
+        y->of = t->syntax;
+        y->rev = t->rev;
+        y->n = 1;
+        y->stride = 1024;
+        y->idx[0] = y->state[0] = 0;
+    }
+    int lo = 0, hi = y->n - 1, k = 0;
+    while (lo <= hi) {
+        int m = (lo + hi) / 2;
+        if (y->idx[m] <= ls) { k = m; lo = m + 1; } else hi = m - 1;
+    }
+    int i = y->idx[k], state = y->state[k];
+    while (i < ls) {
+        const char *nl = memchr(t->buf + i, '\n', (size_t)(t->count - i));
+        int e = nl ? (int)(nl - t->buf) : t->count;
+        state = usyntax_line_state(t->syntax, t->buf, i, e, state);
+        i = e + 1;
+        if (i > ls || i - y->idx[y->n - 1] < y->stride) continue;
+        if (y->n == UTEXT_CKPTS) {   // full: every second one, twice as far apart
+            for (int j = 0; j * 2 < y->n; j++) {
+                y->idx[j] = y->idx[j * 2];
+                y->state[j] = y->state[j * 2];
+            }
+            y->n = (y->n + 1) / 2;
+            y->stride *= 2;
+            if (i - y->idx[y->n - 1] < y->stride) continue;
+        }
+        y->idx[y->n] = i;
+        y->state[y->n++] = state;
+    }
+    return state;
+}
+
+// The scan that runs along with the rows being drawn: paint_at() is asked
+// for rising indices, and steps line by line and piece by piece to them.
+struct paint { struct usyn_scan sc; int line_end; int style; struct ink ink; };
+
+static void paint_line(struct utext *t, struct paint *p, int ls, int state) {
+    const char *nl = ls < t->count ? memchr(t->buf + ls, '\n', (size_t)(t->count - ls)) : 0;
+    p->line_end = nl ? (int)(nl - t->buf) : t->count;
+    usyntax_begin(&p->sc, ls, p->line_end, state);
+}
+
+static void paint_begin(struct utext *t, struct paint *p, int at) {
+    *p = (struct paint){ .style = USYN_TEXT, .ink = { 1, FACE_REGULAR, 0 } };
+    if (!t->syntax) return;
+    int ls = line_start(t, at);
+    paint_line(t, p, ls, state_at(t, ls));
+}
+
+static const struct ink *paint_at(struct utext *t, struct paint *p, int at) {
+    if (!t->syntax) return &p->ink;
+    while (at >= p->line_end && p->line_end < t->count) {
+        while (p->sc.pos < p->sc.end) usyntax_next(t->syntax, t->buf, &p->sc);
+        paint_line(t, p, p->line_end + 1, p->sc.state);
+    }
+    while (p->sc.pos <= at && p->sc.pos < p->sc.end) {
+        int style = usyntax_next(t->syntax, t->buf, &p->sc);
+        if (style != p->style) p->ink = ink_of(p->style = style);
+    }
+    return &p->ink;
+}
+
 void utext_draw(struct utext *t, struct ugfx_surface *s,
                  int x, int y, int w, int h,
                  uint32_t fg, uint32_t bg, uint32_t sel_bg, int show_cursor) {
-    int gx = x, gw;
-    text_box(t, &x, &w);
-    gw = x - gx;
+    int gx = x, gy = y, gw = gutter_px(t), box_h = h, right = x + w;
+    text_box(t, &x, &y, &w, &h);
+    if (gw > x - gx) gw = x - gx;
+    int lx = gx + gw;   // where the page begins: a line's tint, the ground
     int max_cols, visible_rows;
-    grid(w, h, &max_cols, &visible_rows);
+    grid(t, w, h, &max_cols, &visible_rows);
     int char_w = ugfx_char_w(), char_h = ugfx_char_h();
+    int row_h = utext_row_h(t), above = (row_h - char_h) / 2;   // a row's text sits in its middle
+    const struct ugfx_font *base = ugfx_set_font(0), *face[3];
+    ugfx_set_font(base);
+    face[FACE_REGULAR] = base;
+    face[FACE_BOLD] = on_grid(t->bold, base) ? t->bold : base;
+    face[FACE_ITALIC] = on_grid(t->italic, base) ? t->italic : base;
 
     uint32_t gut_bg = t->gutter_bg ? t->gutter_bg : mix(bg, fg, 10);
     uint32_t gut_fg = t->gutter_fg ? t->gutter_fg : mix(bg, fg, 110);
     uint32_t cur_bg = t->line_bg ? t->line_bg : mix(bg, sel_bg, 90);
 
-    ugfx_fill_rect(s, x, y, w, h, bg);
+    ugfx_fill_rect(s, lx, gy, right - lx, box_h, bg);
     if (gw > 0) {
-        ugfx_fill_rect(s, gx, y, gw, h, gut_bg);
-        ugfx_fill_rect(s, gx + gw - 1, y, 1, h, mix(gut_bg, fg, 24));
+        ugfx_fill_rect(s, gx, gy, gw, box_h, gut_bg);
+        // With air beside the text the two grounds are edge enough.
+        if (!t->pad_x) ugfx_fill_rect(s, gx + gw - 1, gy, 1, box_h, mix(gut_bg, fg, 24));
     }
 
     wrap_ensure(t, max_cols);
@@ -615,15 +750,15 @@ void utext_draw(struct utext *t, struct ugfx_surface *s,
     // them for a few frames after a scroll (ui/uui_scrollanim.h), plus
     // the lines the displacement uncovers above or below, clipped to the
     // box. Off (disp stays 0) unless the host set `animate`.
-    int disp = uui_scrollanim_sync(&t->anim, first_line * char_h);
+    int disp = uui_scrollanim_sync(&t->anim, first_line * row_h);
     if (!t->animate) disp = 0;
-    int extra = uui_scrollanim_extra_rows(disp, char_h);
+    int extra = uui_scrollanim_extra_rows(disp, row_h);
     int start_line = disp > 0 ? first_line - extra : first_line;
     if (start_line < 0) start_line = 0;
     int rows_to_draw = visible_rows + 1 + extra;
     struct ugfx_clip saved;
     ugfx_clip_save(s, &saved);
-    ugfx_clip_intersect(s, gx, y, gw + w, h);
+    ugfx_clip_intersect(s, gx, y, right - gx, h);
 
     // ROW BY ROW, from the first VISIBLE line -- which is why a
     // document of any size costs a screenful of work per frame rather
@@ -631,14 +766,16 @@ void utext_draw(struct utext *t, struct ugfx_surface *s,
     int logical = 0;
     int i = line_begin_ex(t, max_cols, start_line, &logical);
     int mi = 0;   // the first mark that may still be ahead
+    struct paint pt;
+    paint_begin(t, &pt, i);
     for (int row = 0; row < rows_to_draw && i <= t->count; row++) {
         int draw_end, next;
         line_span(t, max_cols, i, &draw_end, &next);
 
-        int ry = y + (start_line - first_line + row) * char_h + disp;
+        int rt = y + (start_line - first_line + row) * row_h + disp, ry = rt + above;
         int on_cur = t->line_highlight && i >= cur_ls && i <= cur_le;
         uint32_t row_bg = on_cur ? cur_bg : bg;
-        if (on_cur) ugfx_fill_rect(s, x, ry, w, char_h, row_bg);
+        if (on_cur) ugfx_fill_rect(s, lx, rt, right - lx, row_h, row_bg);
 
         // The number, on the first row of a logical line only.
         if (gw > 0 && (i == 0 || t->buf[i - 1] == '\n')) {
@@ -674,7 +811,7 @@ void utext_draw(struct utext *t, struct ugfx_surface *s,
             // text-measure-ok: a fixed grid by contract -- see the top of this file
             int rx = x + col * char_w;
             // text-measure-ok: a tab is n cells of the fixed grid -- see the top of this file
-            if (cell != row_bg) ugfx_fill_rect(s, rx, ry, n * char_w, char_h, cell);
+            if (cell != row_bg) ugfx_fill_rect(s, rx, rt, n * char_w, row_h, cell);
             uint32_t chv = ch & UGFX_CP_VALUE;
             if (chv == '\t' || (chv == ' ' && t->show_ws)) {
                 // SPACES AND TABS, when asked: a centred dot for a space and
@@ -697,7 +834,12 @@ void utext_draw(struct utext *t, struct ugfx_surface *s,
             const char *lab = reveal_label(t, chv), *vs = selector_label(t, ch);
             int vn = vs ? label_cells(vs) : 0;
             if (lab) draw_label(s, rx, ry, n - vn, lab, fg, cell);
-            else ugfx_draw_cp(s, rx, ry, ch, fg, cell);   // tagged by char_at(): U+FE0F decides
+            else {
+                const struct ink *ink = paint_at(t, &pt, k);
+                if (ink->face) ugfx_set_font(face[ink->face]);
+                ugfx_draw_cp(s, rx, ry + baseline_shift(face[ink->face], base), ch, ink->plain ? fg : ink->colour, cell);   // tagged by char_at(): U+FE0F decides
+                if (ink->face) ugfx_set_font(base);
+            }
             // text-measure-ok: a fixed grid by contract -- see the top of this file
             if (vs) draw_label(s, rx + (n - vn) * char_w, ry, vn, vs, fg, cell);
         }
@@ -708,7 +850,7 @@ void utext_draw(struct utext *t, struct ugfx_surface *s,
             int col = col_of(t, i, draw_end) - t->hscroll;
             if (col >= 0 && col < max_cols)
                 // text-measure-ok: same grid contract
-                ugfx_fill_rect(s, x + col * char_w, ry, char_w, char_h, sel_bg);
+                ugfx_fill_rect(s, x + col * char_w, rt, char_w, row_h, sel_bg);
         }
         // THE LINE'S END, with show_ws: a faint return arrow in the cell
         // after it (Notepad++'s and Word's paragraph mark). A wrapped row
@@ -740,7 +882,7 @@ void utext_draw(struct utext *t, struct ugfx_surface *s,
         pos_of_index(t, max_cols, t->ed.cursor, &cl, &cc);
         cc -= t->hscroll;
         // text-measure-ok: same grid contract
-        int cx = x + cc * char_w, cy = y + (cl - first_line) * char_h + disp;
+        int cx = x + cc * char_w, cy = y + (cl - first_line) * row_h + above + disp;
         int shown = cl >= first_line && cl - first_line < visible_rows && cc >= 0 && cc <= max_cols;
         if (shown) uui_caret_at(s, cx, cy, CURSOR_BAR_W, char_h);
         if (shown && uui_caret_visible()) ugfx_fill_rect(s, cx, cy, CURSOR_BAR_W, char_h, fg);
@@ -752,14 +894,14 @@ void utext_draw(struct utext *t, struct ugfx_surface *s,
 // BOUNDARY nearest it, a click's.
 static int hit(struct utext *t, int x, int y, int w, int h, int px, int py, int under) {
     int max_cols, visible_rows;
-    text_box(t, &x, &w);
-    grid(w, h, &max_cols, &visible_rows);
-    int char_w = ugfx_char_w(), char_h = ugfx_char_h();
+    text_box(t, &x, &y, &w, &h);
+    grid(t, w, h, &max_cols, &visible_rows);
+    int char_w = ugfx_char_w();
 
     wrap_ensure(t, max_cols);
     int first_line = clamp_scroll(t, t->wrap_cache.total_lines, visible_rows);
 
-    int want_row = (py - y) / char_h;
+    int want_row = (py - y) / utext_row_h(t);
     if (want_row < 0) want_row = 0;
     if (want_row >= visible_rows) want_row = visible_rows - 1;
     int want_col = (px - x) / char_w + t->hscroll;
@@ -802,9 +944,9 @@ int utext_char_at_point(struct utext *t, int x, int y, int w, int h, int px, int
 }
 
 int utext_widest_line(struct utext *t, int w, int h) {
-    int max_cols, visible_rows, x = 0;
-    text_box(t, &x, &w);
-    grid(w, h, &max_cols, &visible_rows);
+    int max_cols, visible_rows, x = 0, y = 0;
+    text_box(t, &x, &y, &w, &h);
+    grid(t, w, h, &max_cols, &visible_rows);
     wrap_ensure(t, max_cols);
     // While wrapping there is nothing to the right of the view by
     // construction, so the honest answer is the view's own width.
@@ -868,7 +1010,7 @@ static int raw_insert(struct utext *t, int at, char c) {
     for (int i = t->count; i > at; i--) t->buf[i] = t->buf[i - 1];
     t->buf[at] = c;
     t->count++;
-    t->rev++;
+    changed(t, at);
     return 1;
 }
 
@@ -880,7 +1022,7 @@ static int raw_insert_n(struct utext *t, int at, const char *s, int n) {
     for (int i = t->count - 1; i >= at; i--) t->buf[i + n] = t->buf[i];
     for (int i = 0; i < n; i++) t->buf[at + i] = s[i];
     t->count += n;
-    t->rev++;
+    changed(t, at);
     return n;
 }
 
@@ -891,7 +1033,7 @@ static void raw_erase(struct utext *t, int start, int end) {
     int n = end - start;
     for (int i = start; i < t->count - n; i++) t->buf[i] = t->buf[i + n];
     t->count -= n;
-    t->rev++;
+    changed(t, start);
 }
 
 // **AN INSERT LEAVES NOTHING SELECTED**, and that is not cosmetic. A

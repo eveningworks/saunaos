@@ -5,6 +5,7 @@
 #include "ui/ugfx.h"
 #include "ui/uui_edit.h"
 #include "ui/uui_scrollanim.h"
+#include "base/usyntax.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -42,9 +43,10 @@ extern "C" {
 // in the middle, and the modulo a ring costs on every character was
 // paid on every pass over the document.
 //
-// ONE DELIBERATE REDUCTION: cells store no per-character colour, so all
-// text in a utext is one colour. A terminal needs per-cell attributes
-// and should not be built on this.
+// CELLS STORE NO COLOUR. What colours there are -- a language's
+// (`syntax`), find hits (`marks`), the selection -- are worked out as a row
+// is drawn. A terminal needs per-cell attributes and should not be built on
+// this.
 
 #define UTEXT_CAP 8192 // the size a SMALL editor should hand it
 
@@ -86,6 +88,19 @@ struct utext_wrap {
 
 // A range drawn on a tinted ground behind its text -- a find hit.
 struct utext_mark { int start, end; uint32_t bg; };   // bg: a colour or a UUI_ROLE()
+
+// The syntax state at the start of some lines, so a row deep in a file is
+// coloured from the nearest one before it and not from the top. UNLIKE the
+// wrap index an edit only cuts it back to the edit: a comment opened above
+// decides the colours below, nothing below decides those above.
+struct utext_syn {
+    const struct usyntax *of;    // what it was built with
+    unsigned rev;
+    int      n;
+    int      stride;             // bytes between entries, at least
+    int      idx[UTEXT_CKPTS];
+    int      state[UTEXT_CKPTS];
+};
 
 struct utext {
     char *buf;   // the caller's; utext never frees it
@@ -157,6 +172,19 @@ struct utext {
     int show_ws;
     int scroll_margin;
     uint32_t gutter_fg, gutter_bg, line_bg;
+
+    // AIR, all 0 by default: `leading` px added to every row, shared above
+    // and below its text; `pad_x` between the gutter (or the box's edge) and
+    // the text, `pad_y` above the first row. A caller's box is the whole
+    // thing, as it is with the gutter.
+    int leading, pad_x, pad_y;
+
+    // COLOURED TEXT: the file's language (base/usyntax.h), or NULL. `bold`
+    // and `italic` are the caller's faces for the styles that want one; one
+    // that is NULL, or not on the regular face's grid, is left regular.
+    const struct usyntax *syntax;
+    const struct ugfx_font *bold, *italic;
+    struct utext_syn syn;
 
     // Ranges tinted behind the text (find hits): the caller's array,
     // sorted by start and not overlapping.
@@ -243,9 +271,11 @@ int  utext_get_wrap(const struct utext *t);
 int  utext_widest_line(struct utext *t, int w, int h);
 
 // Pixels the line-number gutter takes from the left of the box (0 with
-// none), in the CURRENT font -- where the first cell of text sits, for a
-// test reading the grid by pixels.
+// none), in the CURRENT font, with `pad_x` -- where the first cell of text
+// sits, for a test reading the grid by pixels.
 int  utext_gutter_width(struct utext *t);
+// From one row to the next, in the CURRENT font: a line and `leading`.
+int  utext_row_h(const struct utext *t);
 
 // Total wrapped lines and visible rows for a `w` x `h` box, without
 // drawing. Also clamps t->scroll_offset, so after this the caller has

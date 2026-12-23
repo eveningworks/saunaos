@@ -10,10 +10,11 @@
 
 // The faces this loads for itself. The session fonts cover body text and
 // bold; what they cannot give is a bigger heading or a real monospace.
-enum { F_H1, F_H2, F_MONO };
+enum { F_H1, F_H2, F_MONO, F_ITALIC };
 
 #define HEAD_FONT "/usr/share/fonts/liberation-sans-bold.ttf"
 #define MONO_FONT "/usr/share/fonts/dejavu-sans-mono.ttf"
+#define ITALIC_FONT "/usr/share/fonts/liberation-sans-italic.ttf"
 
 // A word being built. Long enough for any word in prose and for a URL;
 // an overlong token is flushed early rather than truncated, so it runs
@@ -47,6 +48,7 @@ struct md_ctx {
     // walks never interleave is a trap waiting for the day one does.
     int level;
     unsigned istyle;          // the inline walk's style across a block's lines
+    int struck;               // the last word placed ended struck through
 };
 
 // --- fonts ------------------------------------------------------------
@@ -66,9 +68,11 @@ static void ensure_faces(struct uui_markdown *m) {
     m->faces_tried = 1;
     int base = ugfx_char_h();
     if (base < 8) return;                  // no font yet; try again never
-    load_face(&m->face[F_H1], HEAD_FONT, base * 9 / 5, 1);
-    load_face(&m->face[F_H2], HEAD_FONT, base * 7 / 5, 1);
-    load_face(&m->face[F_MONO], MONO_FONT, base, 0);
+    // HEAD_FONT is the bold FILE: asked to embolden it too, every stroke doubled.
+    load_face(&m->face[F_H1], HEAD_FONT, base * 9 / 5, 0);
+    load_face(&m->face[F_H2], HEAD_FONT, base * 7 / 5, 0);
+    load_face(&m->face[F_MONO], MONO_FONT, ugfx_font_session_px(), 0);   // the text's own size
+    load_face(&m->face[F_ITALIC], ITALIC_FONT, ugfx_font_session_px(), 0);
 }
 
 static const struct ugfx_font *face_or(struct uui_markdown *m, int i,
@@ -86,6 +90,7 @@ static const struct ugfx_font *style_font(struct uui_markdown *m, unsigned style
     if (level >= 3) return bold;
     if (style & UMD_STYLE_CODE) return face_or(m, F_MONO, ugfx_font_session(UGFX_FONT_REGULAR));
     if (style & UMD_STYLE_BOLD) return bold;
+    if (style & UMD_STYLE_ITALIC) return face_or(m, F_ITALIC, ugfx_font_session(UGFX_FONT_REGULAR));
     return ugfx_font_session(UGFX_FONT_REGULAR);
 }
 
@@ -175,6 +180,7 @@ static void put_run(struct md_ctx *c, int x, int y, const char *txt,
         ugfx_draw_cp(c->s, x, y, cp, fg,
                      (st[i] & UMD_STYLE_CODE) && !in_link ? code_bg() : UTHEME_WHITE);
         ugfx_set_font(was);
+        if (st[i] & UMD_STYLE_STRIKE) ugfx_fill_rect(c->s, x, y + line_h * 5 / 9, adv, ugfx_px(1), fg);
         x += adv;
         if (in_link && nx >= lb && i < lb) {
             ugfx_fill_rect(c->s, lx, y + line_h - 1, x - lx, 1, fg);   // the underline
@@ -215,6 +221,11 @@ static void flush_word(struct md_ctx *c, int space_first) {
         c->open = 1;
         space = 0;
     }
+    // A line through two words runs on through the space between them.
+    if (c->s && space && c->struck && (c->st[0] & UMD_STYLE_STRIKE))
+        ugfx_fill_rect(c->s, c->ox + c->pen_x, c->oy + c->pen_y + font_h(style_font(c->m, 0, c->level)) * 5 / 9,
+                       space, ugfx_px(1), UTHEME_TEXT);
+    c->struck = (c->st[c->wn - 1] & UMD_STYLE_STRIKE) != 0;
     put_run(c, c->pen_x + space, c->pen_y, c->w, c->st, c->wn, c->level);
     c->pen_x += space + c->w_px;
     c->wn = 0;
@@ -259,7 +270,7 @@ static void end_block(struct md_ctx *c) {
     flush_word(c, 1);
     if (c->open) c->pen_y += line_height(c);
     c->open = 0;
-    c->istyle = 0;
+    c->istyle = UMD_WALK_EMPHASIS;
     c->pen_x = c->left;
     c->hang = c->left;
 }
@@ -286,6 +297,7 @@ static int walk(struct uui_markdown *m, struct ugfx_surface *s,
     for (unsigned i = 0; i < sizeof c; i++) ((char *)&c)[i] = 0;
     c.m = m;
     c.s = s;
+    c.istyle = UMD_WALK_EMPHASIS;
     c.left = 0;
     c.right = text_w;
     c.pen_x = 0;
@@ -531,9 +543,11 @@ void uui_markdown_init(struct uui_markdown *m) {
 
 // A fold row where it sits now, in widget coordinates: 0 when scrolled
 // out of the band, which is then neither clickable nor reported.
+static int text_x(struct uui_markdown *m);
+
 static int fold_rect(const struct uui_markdown *m, int i, int *x, int *y, int *w, int *h) {
     const struct uui_md_fold *r = &m->fold_row[i];
-    *x = m->x + ugfx_char_w() + r->x;
+    *x = text_x((struct uui_markdown *)m) + r->x;
     *y = m->y - m->scroll + r->y;
     *w = r->w;
     *h = r->h;
@@ -586,6 +600,7 @@ void uui_markdown_set_text(struct uui_markdown *m, const char *src, int len) {
 }
 
 static int text_width(struct uui_markdown *m);
+static int page_pad(void) { return ugfx_char_w(); }
 
 void uui_markdown_set_text_live(struct uui_markdown *m, const char *src, int len) {
     if (m->src != src) m->link_n = 0;
@@ -616,10 +631,17 @@ void uui_markdown_natural_size(const struct uui_markdown *m, int *out_w, int *ou
     if (out_h) *out_h = 0;
 }
 
+static int text_room(struct uui_markdown *m) { return m->w - bar_width(m) - 2 * page_pad(); }
+
 static int text_width(struct uui_markdown *m) {
-    int pad = ugfx_char_w();
-    int w = m->w - bar_width(m) - 2 * pad;
+    int w = text_room(m);
+    if (m->column && w > m->column) w = m->column;
     return w > 16 ? w : 16;
+}
+
+static int text_x(struct uui_markdown *m) {
+    int spare = text_room(m) - text_width(m);
+    return m->x + page_pad() + (spare > 0 ? spare / 2 : 0);
 }
 
 static void clamp_scroll(struct uui_markdown *m) {
@@ -634,7 +656,6 @@ void uui_markdown_draw(struct ugfx_surface *s, struct uui_markdown *m) {
     ugfx_fill_rect(s, m->x, m->y, m->w, m->h, UTHEME_WHITE);
     if (!m->src || m->len <= 0) return;
 
-    int pad = ugfx_char_w();
     int tw = text_width(m);
 
     // MEASURED FIRST, with no surface: the scrollbar and the clamp both
@@ -657,7 +678,7 @@ void uui_markdown_draw(struct ugfx_surface *s, struct uui_markdown *m) {
     // the widget draws whole blocks and lets the clip do the rest.
     ugfx_set_clip_rect(s, m->x, m->y, m->w - bar_width(m), m->h);
     m->link_n = 0;   // re-recorded as they are drawn
-    walk(m, s, tw, m->x + pad, m->y - m->scroll);
+    walk(m, s, tw, text_x(m), m->y - m->scroll);
     // A link whose word is under the clip still recorded its full rect;
     // the part outside the band is not clickable.
     for (int i = 0; i < m->link_n; i++)

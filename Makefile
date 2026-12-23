@@ -2696,6 +2696,9 @@ seed: $(DISK_IMG) $(USERLAND_ELVES) $(KERNEL) $(LDSO) $(DYNLIBS) $(SND_PLUGINS) 
 	# Each desklet's manifest (base/udesklet_file.h), beside its /lib/desklets/ plugin.
 	mkdir -p $(SEED_DIR)/sync/usr/share/desklets
 	cp data/usr/share/desklets/*.desklet $(SEED_DIR)/sync/usr/share/desklets/
+	# Languages for coloured text (userland/libs/base/usyntax.h): one file each.
+	mkdir -p $(SEED_DIR)/sync/usr/share/syntax
+	cp data/usr/share/syntax/*.syntax $(SEED_DIR)/sync/usr/share/syntax/
 	mkdir -p $(SEED_DIR)/sync/usr/share/themes $(SEED_DIR)/sync/etc/themes
 	cp data/usr/share/themes/*.theme $(SEED_DIR)/sync/usr/share/themes/
 	# Cursor themes -- one directory per theme, one file per shape (see

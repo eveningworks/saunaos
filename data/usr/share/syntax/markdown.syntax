@@ -1,0 +1,22 @@
+# Markdown, for coloured text -- the format is in userland/libs/base/usyntax.h.
+name Markdown
+files .md .markdown
+
+span code "```" "```" first multi
+line heading "# " first mark
+line heading "## " first mark
+line heading "### " first mark
+line heading "#### " first mark
+line heading "##### " first mark
+line heading "###### " first mark
+line quote ">" first
+token bullet "- " first
+token bullet "* " first
+token bullet "+ " first
+token text "\\*"
+token text "\\~"
+span code "`" "`"
+span bold "**" "**" tight escape
+span italic "*" "*" tight escape
+span italic "_" "_" tight edge
+span link "[" "]("

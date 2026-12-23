@@ -259,6 +259,20 @@ def icon_tb_strike():
     return p.done()
 
 
+def icon_tb_list():
+    # A bulleted list: three dots, a line beside each.
+    p = _Pen()
+    for y in (6, 12, 18):
+        p.line((9.5, y), (20, y)); p.arc(4.75, y, 0.35, 0, 360, 10)
+    return p.done()
+
+
+def icon_tb_code():
+    p = _Pen()   # < / >
+    p.line((8, 7), (3.5, 12), (8, 17)); p.line((16, 7), (20.5, 12), (16, 17)); p.line((13.6, 5), (10.4, 19))
+    return p.done()
+
+
 def icon_tb_shield():
     # A shield: administrator rights asked (Windows' UAC shield, outlined).
     p = _Pen()
@@ -1873,6 +1887,8 @@ ICONS = {
     "tb-key": icon_tb_key,
     "tb-plug": icon_tb_plug,
     "tb-link": icon_tb_link,
+    "tb-list": icon_tb_list,
+    "tb-code": icon_tb_code,
     "tb-notepad": icon_tb_notepad,
     "tb-zoom-in": icon_tb_zoom_in,
     "tb-zoom-out": icon_tb_zoom_out,

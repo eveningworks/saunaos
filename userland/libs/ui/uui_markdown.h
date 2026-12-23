@@ -29,11 +29,11 @@ extern "C" {
 // it every frame; it copies nothing and allocates nothing except the
 // font faces below.
 
-// The three faces this loads for itself, beyond the session's own:
-// two heading sizes and a monospace for code. A load that FAILS is not
+// The faces this loads for itself, beyond the session's own: two
+// heading sizes, a monospace for code and an italic. A load that FAILS is not
 // an error -- the widget falls back to the session bold face, so a
 // machine with no fonts on disk still renders a readable document.
-#define UUI_MD_FACES 3
+#define UUI_MD_FACES 4
 #define UUI_MD_LINKS 96       // links recorded per frame; more draw, unclickable
 #define UUI_MD_FOLDS 32       // <details> folds with their own state; more show open
 #define UUI_MD_LINK_MAX 48    // a target's longest name
@@ -51,6 +51,10 @@ struct uui_markdown {
 
     const char *src;   // the CALLER's; not copied
     int len;
+
+    // The widest the text may run, in pixels, centred when there is more
+    // room; 0, init's, uses it all. For a page that is only read.
+    int column;
 
     int scroll;        // pixels from the top of the document
     int doc_h;         // its full height, from the last layout pass
@@ -139,7 +143,7 @@ void uui_markdown_release(struct uui_markdown *m);
 int  uui_markdown_hit(const struct uui_markdown *m, int cx, int cy);
 
 // Frees the faces it loaded. **uui_image is no longer the only widget
-// that owns memory** -- this one owns three font arenas, and an app that
+// that owns memory** -- this one owns its font arenas, and an app that
 // drops a markdown view without calling this leaks them.
 void uui_markdown_free(struct uui_markdown *m);
 

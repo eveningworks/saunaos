@@ -184,8 +184,29 @@ void umd_inline_walk(const char *s, int n, umd_inline_fn emit, void *ctx) {
     umd_inline_walk_from(s, n, &style, emit, ctx);
 }
 
+static int is_blank(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; }
+
+// Does the mark at `i`, `w` bytes of `c`, open a run that closes further
+// on: text right after it, not in the middle of a word, and a partner with
+// text right before it.
+static int opens(const char *s, int n, int i, char c, int w) {
+    if (i + w >= n || is_blank(s[i + w]) || s[i + w] == c) return 0;
+    char before = i ? s[i - 1] : ' ';
+    if ((before >= '0' && before <= '9') || (before >= 'a' && before <= 'z') ||
+        (before >= 'A' && before <= 'Z') || before == '_') return 0;
+    int code = 0;
+    for (int j = i + w; j + w <= n; j++) {
+        if (s[j] == '`') code = !code;
+        if (code || s[j] != c || (w == 2 && s[j + 1] != c)) continue;
+        if (w == 1 && j + 1 < n && s[j + 1] == c) { j++; continue; }   // a `**` is bold's
+        if (!is_blank(s[j - 1]) && s[j - 1] != '\\') return 1;
+    }
+    return 0;
+}
+
 void umd_inline_walk_from(const char *s, int n, unsigned *style_io, umd_inline_fn emit, void *ctx) {
-    unsigned style = *style_io;
+    unsigned walk = *style_io & UMD_WALK_EMPHASIS;
+    unsigned style = *style_io & ~(unsigned)UMD_WALK_EMPHASIS;
     for (int i = 0; i < n; ) {
         char c = s[i];
 
@@ -194,6 +215,12 @@ void umd_inline_walk_from(const char *s, int n, unsigned *style_io, umd_inline_f
         // inside a code span, where a backslash is the text.
         if (c == '\\' && i + 1 < n && s[i + 1] == '|') {
             emit(ctx, '|', style);
+            i += 2;
+            continue;
+        }
+        // ...and, where the marks mean something, the two that write them.
+        if (walk && !(style & UMD_STYLE_CODE) && c == '\\' && i + 1 < n && (s[i + 1] == '*' || s[i + 1] == '~')) {
+            emit(ctx, s[i + 1], style);
             i += 2;
             continue;
         }
@@ -207,6 +234,15 @@ void umd_inline_walk_from(const char *s, int n, unsigned *style_io, umd_inline_f
             i += 2;
             continue;
         }
+        if (walk && !(style & UMD_STYLE_CODE) && (c == '*' || (c == '~' && i + 1 < n && s[i + 1] == '~'))) {
+            int w = c == '~' ? 2 : 1;
+            unsigned bit = c == '~' ? UMD_STYLE_STRIKE : UMD_STYLE_ITALIC;
+            if (style & bit ? i > 0 && !is_blank(s[i - 1]) && s[i - 1] != '\\' : opens(s, n, i, c, w)) {
+                style ^= bit;
+                i += w;
+                continue;
+            }
+        }
         // [text](url) -- the text is kept, the url dropped. Every link
         // in these pages points at a sibling page, which is a path on
         // the host and nothing a reader can follow from in here.
@@ -219,7 +255,8 @@ void umd_inline_walk_from(const char *s, int n, unsigned *style_io, umd_inline_f
                 if (k < n && s[k] == ')') {
                     // The link TEXT, walked as ordinary inline content
                     // -- it may carry its own code span or bold.
-                    umd_inline_walk(s + i + 1, j - i - 1, emit, ctx);
+                    unsigned in = walk;
+                    umd_inline_walk_from(s + i + 1, j - i - 1, &in, emit, ctx);
                     i = k + 1;
                     continue;
                 }
@@ -243,7 +280,8 @@ void umd_inline_walk_from(const char *s, int n, unsigned *style_io, umd_inline_f
         for (const char *r = rep; *r; r++) emit(ctx, *r, style);
         i += L;
     }
-    *style_io = style;
+    // Closed on its own line by opens(), so neither crosses to the next.
+    *style_io = (style & ~(unsigned)(UMD_STYLE_ITALIC | UMD_STYLE_STRIKE)) | walk;
 }
 
 // The text renderer's sink for the walk above: whitespace ends a word,

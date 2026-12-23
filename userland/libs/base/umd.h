@@ -29,8 +29,8 @@
 // **`_x_` IS NOT ITALIC HERE, DELIBERATELY.** 65 pages contain an
 // underscore pair and every one of them is an identifier -- `SYS_NET_*`,
 // `_MONOTONIC_`. Treating those as emphasis would eat the underscores
-// out of the names the page exists to document. Single `*` is left
-// alone for the same reason.
+// out of the names the page exists to document. Single `*` is emphasis
+// only for a renderer that asks (UMD_WALK_EMPHASIS).
 //
 // Output is ASCII: the console and the shipped faces draw a small glyph
 // set, so the em dashes and arrows the pages are written with are
@@ -56,6 +56,14 @@ extern "C" {
 // the space itself.
 #define UMD_STYLE_BOLD 1
 #define UMD_STYLE_CODE 2
+// *Emphasis* and ~~struck~~ text, only for a walk that starts with
+// UMD_WALK_EMPHASIS in its style: a terminal has no face for either, so
+// `doc` keeps the marks. A mark counts with text right inside it and its
+// partner on the same line, so `SYS_NET_*` and `2 * 3 * 4` stay as written;
+// `_x_` never counts (above).
+#define UMD_STYLE_ITALIC  4
+#define UMD_STYLE_STRIKE  8
+#define UMD_WALK_EMPHASIS 0x100
 
 typedef void (*umd_inline_fn)(void *ctx, char c, unsigned style);
 

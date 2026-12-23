@@ -29,6 +29,11 @@ struct umonofont {
 // it on a change. `who` prefixes the log line a failed load writes.
 const struct ugfx_font *umonofont_get(struct umonofont *m, int px, const char *who);
 
+// The same face's `variant` ("bold", "italic"), for a holder of its own, at
+// the size umonofont_get() draws at. NULL when the face has none -- the
+// caller keeps the regular one.
+const struct ugfx_font *umonofont_get_variant(struct umonofont *m, int px, const char *variant);
+
 #ifdef __cplusplus
 }
 #endif

@@ -1,0 +1,19 @@
+# C and C++, for coloured text -- the format is in userland/libs/base/usyntax.h.
+name C
+files .c .h .cc .cpp .cxx .hh .hpp
+chars _
+number number
+
+line comment "//"
+span comment "/*" "*/" multi
+span string "\"" "\"" escape open
+span string "'" "'" escape
+word preproc "#" first
+
+words keyword auto break case const continue default do else enum extern for goto if inline
+words keyword register restrict return sizeof static struct switch typedef union volatile while
+words keyword bool char double float int long short signed unsigned void
+words keyword int8_t int16_t int32_t int64_t uint8_t uint16_t uint32_t uint64_t size_t ssize_t
+words keyword NULL true false
+words keyword catch class constexpr delete explicit final friend namespace new noexcept nullptr
+words keyword operator override private protected public template this throw try typename using virtual

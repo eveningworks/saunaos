@@ -153,6 +153,11 @@ struct uui_toolbar {
     // header row's. Set after init.
     int round;
 
+    // The widest label its UUI_TB_MENU buttons will ever carry, for an app
+    // that rewrites one ("Text", "Heading 1"): each keeps that room, so its
+    // neighbours never move. NULL measures the label. Set after init.
+    const char *widest_menu;
+
     // A RAIL: items stacked top to bottom, icon-only, a separator a
     // short horizontal rule, the border down the right and tooltips to
     // the right -- a paint program's tool strip, Qt's vertical

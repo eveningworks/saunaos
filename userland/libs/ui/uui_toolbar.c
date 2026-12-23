@@ -49,6 +49,12 @@ static int gap_before(const struct uui_toolbar *t, int i) {
     return a && b ? ctl_gap() : a || b ? 2 * ctl_gap() : 0;
 }
 
+static int label_w(const struct uui_toolbar *t, const struct uui_toolbar_item *it) {
+    int w = ugfx_text_width(it->label);
+    int widest = t->widest_menu && (it->flags & UUI_TB_MENU) ? ugfx_text_width(t->widest_menu) : 0;
+    return w > widest ? w : widest;
+}
+
 // A button's width: icon-only is square-ish; a label and a chevron add
 // their own widths, so the strip reflows with the font.
 static int item_w(const struct uui_toolbar *t, const struct uui_toolbar_item *it) {
@@ -64,7 +70,7 @@ static int item_w(const struct uui_toolbar *t, const struct uui_toolbar_item *it
     if (!it->label && !(it->flags & UUI_TB_MENU)) return btn_w(t);
     int w = 12;
     if (it->icon) w += icon_px(t);
-    if (it->label) w += (it->icon ? 6 : 0) + ugfx_text_width(it->label);
+    if (it->label) w += (it->icon ? 6 : 0) + label_w(t, it);
     if (it->flags & UUI_TB_MENU) w += chev_w();
     return w < btn_w(t) ? btn_w(t) : w;
 }
@@ -416,7 +422,7 @@ static void tb_draw(struct ugfx_surface *s, const struct uui_toolbar *t) {
             if (it->label) {
                 ugfx_draw_string_clipped(s, cx, y + (h - ugfx_char_h()) / 2,
                                           x + w - cx, it->label, fg, bg);
-                cx += ugfx_text_width(it->label);
+                cx += label_w(t, it);
             }
             if (it->flags & UUI_TB_MENU) {
                 int ax = cx + 3, ay = y + h / 2 - 1;
