@@ -199,8 +199,7 @@ def main():
         dbg.send(f"sh write {DESK_FILE} hello")
         time.sleep(2.0)
         dbg.settle()
-        r = dbg.send("gui icons --json") or ""
-        icons = json.loads(r[r.rfind('{"cached"'):]).get("icons", [])
+        icons = dbg.desktop()["icons"]
         ic = next((i for i in icons if i["name"] == os.path.basename(DESK_FILE)), None)
         tgt = next(b for b in tb()["buttons"] if b["title"] != focused())
         if ic:

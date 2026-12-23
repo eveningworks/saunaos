@@ -379,6 +379,7 @@ static int popup_of(int p, int focus) {
 int wm_key_target(int focus) {
     int shell = wm_shell_key_target();   // Start's, whatever has the focus under it
     if (shell < 0) shell = wm_cards_key_target();   // ...or a tray card's
+    if (shell < 0) shell = wm_shelldesk_menu();     // ...or the desktop's menu, a press on it having focused nothing
     if (shell >= 0) return shell;
     if (focus < 0) return -1;
     for (int i = window_count - 1; i > focus; i--)
@@ -911,12 +912,10 @@ void close_window(int idx) {
 // program's disk wait for the filesystem lock.
 // A finished reload goes in only when nothing points into the registry.
 static void install_desktop_entries(void) {
-    // Never mid-interaction. The selection, the armed click and the drag
-    // are all REGISTRY INDICES, and an install renumbers them. Deferring
-    // costs nothing -- the result waits.
     // A context menu draws its rows' labels from the entries (a jump
-    // list's Tasks, the desktop's Open >): the install frees them.
-    if (context_menu_open || desktop_drag_active()) return;
+    // list's Tasks): the install frees them. Deferring costs nothing --
+    // the result waits.
+    if (context_menu_open) return;
 
     struct gui_apps_set set;
     struct icon_batch icons;
@@ -925,10 +924,9 @@ static void install_desktop_entries(void) {
     uint64_t t0 = sys_monotonic_ns();
     icon_cache_install(&icons);   // first: no frame draws a new entry undecoded
     gui_apps_install(&set);
-    // desktop_entries_changed() rebuilds the icon layout (no I/O of its
-    // own); the read itself ran on the worker. Timed in two halves
-    // because a slow one is worth a line naming WHICH.
-    desktop_entries_changed();
+    // The read itself ran on the worker. Timed in two halves because a
+    // slow one is worth a line naming WHICH.
+    start_store_load();        // an entry that just arrived has history to find
     wm_shell_apps_changed();   // the shell reads them for itself
     uint32_t layout_ms = (uint32_t)((sys_monotonic_ns() - t0) / 1000000u);
     if (build_ms + layout_ms >= 100) {
@@ -1097,8 +1095,6 @@ void wm_scale_changed(int was, int now) {
 }
 
 void wm_layout_changed(void) {
-    desktop_entries_changed();   // the icon grid's rows depend on the height
-
     wm_overlay_close_others(0);
 
     wm_desklets_layout_changed();
@@ -1665,7 +1661,6 @@ void wm_run(void) {
                 last_scale = ugfx_scale_pct();
                 wm_client_font_changed();
                 cursor_theme_rescale();
-                desktop_rescale();
                 wm_layout_changed();
             }
             wm_logf("wm: font changed -- %dx%d cell\n",
@@ -1877,8 +1872,6 @@ void wm_run(void) {
 
         wm_dnd_motion(mx, my, buttons);        // a drag between windows, before either owner
         wm_update_drag_resize(mx, my, buttons);
-        desktop_update_drag(mx, my, buttons); // desktop icon drag, if one's in progress -- see desktop.h
-        if (mouse_moved) desktop_update_hover(mx, my, !(buttons & 0x1) && !wm_shelldesk_on() && wm_point_on_desktop(mx, my));
 
         taskbar_numbers_poll();
 
@@ -2187,9 +2180,8 @@ void wm_run(void) {
                     WM_REDRAW();
                 } else if (f < 0 && key != -1 && !wm_overlay_modal_open()) {
                     // No window has the focus: the DESKTOP is the focus,
-                    // and its icons take Ctrl+C/X/V and Delete.
-                    // The shell's surface draws its own answer.
-                    if (!wm_shelldesk_key(key, key_mods) && desktop_handle_key(key, key_mods)) WM_REDRAW();
+                    // the shell's surface, which draws its own answer.
+                    wm_shelldesk_key(key, key_mods);
                 }
                 // Typing is the single most common redraw
                 // trigger this loop sees besides mouse movement -- worth

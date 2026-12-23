@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""tools/tests/gui/dialog_test.py -- verify the confirm dialog's Yes/No buttons.
+"""tools/tests/gui/dialog_test.py -- verify the compositor's confirm dialog's two buttons.
 
     python3 tools/lib/vm.py start        # or --disk a copy
     python3 tools/tests/gui/dialog_test.py
@@ -27,9 +27,10 @@ THREE TRAPS THIS ENCODES
      down-and-right from its hotspot with a black outline, so probing the
      hover point measures the cursor. The first version of this check
      "passed" by reading (0, 0, 0) -- pure cursor.
-  3. **Open it with the desktop's Delete, on a file made for it.** The
-     Start menu's power rows used to open this dialog and now open the
-     Leave page (tools/tests/gui/leave_test.py); Delete is its harmless caller.
+  3. **Open it with Force Quit, on a program stopped for it.** The Start
+     menu's power rows open the Leave page now, and the desktop's Delete
+     asks with a message box of the shell's: this is what the compositor
+     still asks itself.
 
 The buttons are located by scanning for THEME_BUTTON_BG rather than by
 hardcoded offsets, because the dialog sizes itself to its message and any
@@ -47,6 +48,8 @@ from qmp_test import QMPSession
 from gui_debug import DebugConsole, enter_gui
 import port_guard  # noqa: E402
 from PIL import Image
+
+CLIENT, TITLE = "/tests/winclient", "Ring 3 Client"
 
 # Scratch screenshots go to a temp directory, NOT the working tree.
 # This used to default to "." and so rewrote dlg-rest.png /
@@ -92,26 +95,23 @@ def main():
         enter_gui(qmp, args.sock)
     dbg = DebugConsole(args.sock)
 
-    # A file on the desktop, selected, then Delete: the dialog asks.
-    dbg.send("sh touch /home/user/Desktop/dialogtest.txt")
-    fi, deadline = None, time.time() + 10
-    while fi is None and time.time() < deadline:   # the desktop polls its folder
-        icons = dbg.json("gui icons --json") or {}
-        fi = next((i for i in icons.get("icons", []) if i["name"] == "dialogtest.txt"), None)
-        if fi is None:
-            dbg.settle()
-    check("the file to delete is a desktop icon", fi is not None, str(icons)[:200])
-    if not fi:
-        dbg.send("sh rm /home/user/Desktop/dialogtest.txt")
-        return 1
-    dbg.send(f"gui click {fi['x'] + fi['w'] // 2} {fi['y'] + fi['w'] // 2}")
+    # A program stopped, and asked to close: the desktop offers to force it.
+    out = dbg.send(f"gui spawn {CLIENT}") or ""
+    pid = int(out.split("as pid ")[1].split()[0]) if "as pid " in out else 0
+    check("a program to stop is up", bool(pid) and bool(dbg.wait_window(TITLE, 15.0, pid=pid)), out[-200:])
     dbg.settle()
-    dbg.key("0xf788")   # Delete
-    dbg.settle()
+    dbg.send("gui pingtimeout 40")   # 0.4 s of silence, not the real 5 (forcequit_test.py)
+    dbg.send(f"sh kill -STOP {pid}")
+    dbg.focus_window(TITLE)
+    dbg.send("gui key 0xf794 alt")   # Alt+F4
+    deadline = time.time() + 10
     state = dbg.json("gui state --json")
+    while not state["overlays"]["confirm_dialog"] and time.time() < deadline:
+        time.sleep(0.2)   # sleep-ok: polls for the dialog a silent client's close raises
+        state = dbg.json("gui state --json")
     check("dialog opened", state["overlays"]["confirm_dialog"], str(state["overlays"]))
     if not state["overlays"]["confirm_dialog"]:
-        dbg.send("sh rm /home/user/Desktop/dialogtest.txt")
+        dbg.send(f"sh kill -KILL {pid}")
         return 1
 
     scr = state["screen"]
@@ -123,14 +123,13 @@ def main():
     # The colour scan worked and was still wrong in the way this repo
     # keeps paying for: it assumed the dialog's palette AND that both
     # buttons sit on one row of a known width band. Both assumptions were
-    # true only for a Yes/No dialog -- the force-quit dialog's "Force
-    # Quit"/"Wait" are wider and differently spaced, so a tool written
-    # this way measures one dialog and silently cannot measure another.
-    info = dbg.json("gui dialog --json")
+    # true only for a Yes/No dialog: "Force Quit"/"Wait" are wider and
+    # differently spaced.
+    info = dbg.dialog()
     btns = info.get("buttons", [])
     check("the WM reports both dialog buttons", len(btns) == 2, str(info))
     if len(btns) != 2:
-        dbg.send("sh rm /home/user/Desktop/dialogtest.txt")
+        dbg.send(f"sh kill -KILL {pid}")
         return 1
 
     runs = [(b["x"], b["x"] + b["w"] - 1) for b in btns]
@@ -180,7 +179,7 @@ def main():
     check("No closes the dialog", not st3["overlays"]["confirm_dialog"],
           str(st3["overlays"]))
 
-    dbg.send("sh rm /home/user/Desktop/dialogtest.txt")
+    dbg.send(f"sh kill -KILL {pid}")
     print(f"\n=== {len(fails)} failed ===")
     for f in fails:
         print("  FAILED:", f)

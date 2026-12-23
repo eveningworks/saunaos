@@ -1066,14 +1066,76 @@ class DebugConsole:
                     r[k] += o
         return m
 
+    def desktop(self):
+        """The desktop's icons, on the SCREEN: {"size", "size_word", "drop",
+        "icons": [...]}, asked of the desktop shell, which draws them
+        (`diag start icons N`, a page at a time: a reply is 16 KB). No
+        icons while there is no shell to ask."""
+        for _ in range(4):
+            out, at = None, 0
+            try:
+                while at >= 0:
+                    page = self.json(f"diag start icons {at}")
+                    if out is None:
+                        out = page
+                    else:
+                        out["icons"] += page["icons"]
+                    at = page.pop("next")
+            except ValueError:
+                # A build whose compositor drew them (before 2026-12-24), which
+                # a bench is still pointed at: `gui icons` had them.
+                was = self.json("gui icons --json")
+                return was if "icons" in was else {"up": False, "size": 0, "size_word": "", "drop": "", "icons": []}
+            rows = [i["row"] for i in out["icons"]]
+            if rows == sorted(set(rows)):
+                break   # else the folder was listed again between two pages
+        return out
+
+    def _desk(self):
+        """`diag start desk`, or {} with no shell."""
+        try:
+            return self.json("diag start desk")
+        except ValueError:
+            return {}
+
+    def dialog(self):
+        """The question on the screen, {"open", "message", "buttons"}: the
+        compositor's own (`gui dialog`), else the desktop's, which is a
+        message box of the shell's."""
+        d = self.json("gui dialog --json") or {}
+        r = {} if d.get("open") else self._desk()
+        ask = r.get("ask", "")
+        if not ask:
+            return d
+        buttons = []
+        for label in ({"Delete": "Delete", "Empty Recycle Bin": "Empty"}.get(r["ask_title"], "Move"), "Cancel"):
+            b = self.msgbox_button(r["ask_title"], label, timeout=5.0)
+            if b:
+                buttons.append(dict(b, label=label, cx=b["x"] + b["w"] // 2, cy=b["y"] + b["h"] // 2))
+        return {"open": True, "message": ask, "buttons": buttons, "body": "", "rows": []}
+
     def ctxmenu(self):
-        """The open right-click menu's geometry and rows, or open=False.
+        """The open right-click menu's geometry and rows, or open=False: the
+        compositor's (a window's, the taskbar's, Start's), else the
+        desktop's own, which is the shell's.
 
         Same shape as menu(). Use ctxmenu_row(label) to get a row's
         centre rather than computing one from item_h -- a derived row
         index is exactly what docs/gui-guidelines.md says not to do.
         """
-        return self.json("gui ctxmenu --json")
+        m = self.json("gui ctxmenu --json")
+        levels = [] if m.get("open") else self._desk().get("menu", [])
+        if not levels:
+            return m
+        # ON THE SCREEN, each level a popup of the shell's that the compositor
+        # shows with its first frame: a click before that goes under it.
+        deadline = time.time() + 5.0
+        while time.time() < deadline and sum(bool(w.get("popup")) for w in self.windows()) < len(levels):
+            time.sleep(0.05)   # sleep-ok: polls the compositor's own window list
+        m = dict(levels[0], open=True)
+        for key, lv in zip(("sub", "sub2"), levels[1:]):
+            m[key] = lv
+        return m
 
     def ctxmenu_row(self, label):
         """(x, cy) of the context-menu row with this label, or None."""

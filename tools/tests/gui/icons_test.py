@@ -94,7 +94,7 @@ DEFAULT_SOCK = ".vm.serial"
 ROOT = toolpath.REPO
 ICON_DIR = os.path.join(ROOT, "data", "icons")
 
-# The icon size and the grid come from the GUEST (`gui icons --json`),
+# The icon size and the grid come from the GUEST (DebugConsole.desktop()),
 # not from constants: the size is a setting now (`desktop.icon_size`)
 # and the icons are centred in a font-derived column, so a hardcoded
 # 48 at (16, 16) would sample wallpaper. `desktop_report()` below.
@@ -215,18 +215,8 @@ WRAP_ENTRY = "/home/user/Desktop/zz-wraptest.desktop"
 
 
 def desktop_report(dbg):
-    """`gui icons --json` whole: size, size_word and the per-icon rects."""
-    import json as _json
-    reply = dbg.send("gui icons --json") or ""
-    # The report holds NESTED objects now, so "the last {" is an icon's,
-    # not the report's: anchor on the report's first key.
-    start = reply.rfind('{"cached"')
-    if start < 0:
-        return None
-    try:
-        return _json.loads(reply[start:])
-    except ValueError:
-        return None
+    """The desktop's icons: size, size_word and the per-icon rects."""
+    return dbg.desktop()
 
 
 def cell_map(dbg):
@@ -234,7 +224,7 @@ def cell_map(dbg):
     the stacking bug: a new launcher used to take its index's default
     cell without asking whether a SAVED position already owned it."""
     return {i["name"]: (i["x"], i["y"])
-            for i in dbg.json("gui icons --json")["icons"]}
+            for i in dbg.desktop()["icons"]}
 
 
 def icon_rect(report, name):
@@ -700,13 +690,7 @@ def run(dbg, qmp, tmp, res):
     print("the desktop menu: Icon size > and two-line labels")
     import json as _json
 
-    def ctx():
-        reply = dbg.send("gui ctxmenu --json") or ""
-        start = reply.rfind('{"open"')
-        try:
-            return _json.loads(reply[start:]) if start >= 0 else None
-        except ValueError:
-            return None
+    ctx = dbg.ctxmenu
 
     # **A NAME LONG ENOUGH TO WRAP, PLACED BY THIS TEST.** It used to
     # assert that "System Settings" took two lines, which was true while
@@ -953,13 +937,7 @@ def run(dbg, qmp, tmp, res):
         time.sleep(0.3)
         dbg.key("0xf788")   # Delete
         time.sleep(0.5)
-        reply = dbg.send("gui dialog --json") or ""
-        start = reply.rfind('{"open"')
-        dlg = None
-        try:
-            dlg = json.loads(reply[start:]) if start >= 0 else None
-        except ValueError:
-            dlg = None
+        dlg = dbg.dialog()
         res.check("Delete on a selected file icon asks first",
                   dlg is not None and dlg.get("open") and "icontest.txt" in dlg.get("message", ""),
                   f"dialog={dlg}")

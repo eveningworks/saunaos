@@ -3614,11 +3614,12 @@ debug JSON (`gui login`'s `hot`) for it.
 `redraw_pending` with no damage repaints everything only in a QUIET
 frame, and the taskbar clock is damaging one most seconds -- so a
 deselected desktop icon kept its highlight PAINTED while
-`gui icons --json` said it was not selected. Clicking icons in turn
+the icons' report said it was not selected. Clicking icons in turn
 looked exactly like Ctrl+click accumulating a selection, and no
 assertion on the app's own answer could see it: the report was right
-the whole time. `desktop_handle_click()` snapshots the selection and
-damages every icon whose state moved.
+the whole time. The desktop's view (`uui_fileview_desk.c`) damages every
+icon whose state moved, and `desk_uitest.c` fails on a changed pixel outside
+what it said.
 
 **THE TEST FOR THIS CLASS IS A PIXEL, NOT A REPORT.** `icons_test.py`
 asserts both halves and the pixel half is the one that reddens -- its

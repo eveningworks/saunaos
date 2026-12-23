@@ -175,7 +175,7 @@ def main():
     w = window(dbg, "Help")   # it moved
 
     # --- not-allowed: an icon over a title bar ------------------------
-    icons = dbg.json("gui icons --json")["icons"]
+    icons = dbg.desktop()["icons"]
     margin = 12   # past any window's resize zone
     src = None
     for ic in icons:

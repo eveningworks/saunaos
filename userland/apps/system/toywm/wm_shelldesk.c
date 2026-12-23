@@ -5,19 +5,19 @@
 #include "wm_shell.h"
 #include "wm_glass.h"
 #include "wm_log.h"
+#include "wm_watch.h"
+#include "wm_desklets.h"
+#include "base/uappreg.h"
 #include "win_proto.h"
 #include "ui/uui_primitives.h"
 #include "kapi.h"
 #include <stdio.h>
 #include <stdlib.h>
 
-static int g_on;
 // What the shell was last told; `_ok` 0 until it has heard, OWED until its
 // inbox takes it.
 static struct urect g_told;
 static int g_told_ok, g_keys, g_keys_ok;
-
-int wm_shelldesk_on(void) { return g_on; }
 
 static int surface_idx(void) {
     int host = wm_shell_host_pid();
@@ -33,7 +33,7 @@ int wm_shelldesk_is(int pid, uint32_t window) {
 
 // Placed each time it is asked for: its popups are placed from it.
 int wm_shelldesk_target(void) {
-    int i = g_on ? surface_idx() : -1;
+    int i = surface_idx();
     if (i < 0) return -1;
     struct window *w = windows[i];
     struct urect a;
@@ -51,28 +51,28 @@ int wm_shelldesk_at(int mx, int my) {
            wm_point_on_desktop(mx, my);
 }
 
-int wm_shelldesk_press(int mx, int my, unsigned bit) {
-    if (!g_on) return 0;
-    if (!wm_shelldesk_at(mx, my)) return 1;
+void wm_shelldesk_press(int mx, int my, unsigned bit) {
+    if (!wm_shelldesk_at(mx, my)) return;
     int i = wm_shelldesk_target();
+    wm_attention_launched(windows[i]->client_pid);
     wm_press_arm(i, bit, mx, my);
     wm_client_send_mouse(windows[i], WIN_EV_MOUSE_DOWN, mx, my, bit);
-    return 1;
 }
 
-int wm_shelldesk_key(int key, unsigned mods) {
-    if (!g_on) return 0;
-    int to = wm_shelldesk_target();
-    // ITS MENU FIRST: wm_key_target() looks for the popups of a window that has
-    // the focus, and here none has.
-    for (int i = window_count - 1; to >= 0 && i >= 0; i--)
+int wm_shelldesk_menu(void) {
+    int desk = wm_shelldesk_target();
+    for (int i = window_count - 1; desk >= 0 && i >= 0; i--)
         if (windows[i]->popup && windows[i]->popup_grab && !windows[i]->shell && windows[i]->state != WIN_MINIMIZED &&
-            windows[i]->client_pid == windows[to]->client_pid) {
-            to = i;
-            break;
-        }
-    if (to >= 0) wm_client_send_key(windows[to], key, mods);
-    return 1;
+            windows[i]->client_pid == windows[desk]->client_pid)
+            return i;
+    return -1;
+}
+
+void wm_shelldesk_key(int key, unsigned mods) {
+    int to = wm_shelldesk_target();
+    if (to < 0) return;
+    wm_attention_launched(windows[to]->client_pid);
+    wm_client_send_key(windows[to], key, mods);
 }
 
 // --- where it has ink ----------------------------------------------------------
@@ -163,12 +163,10 @@ static void damage_area(void) {
     WM_REDRAW();
 }
 
-void wm_shelldesk_set(int on) {
-    if (g_on == !!on) return;
-    g_on = !!on;
-    g_told_ok = g_keys_ok = 0;
-    damage_area();
-}
+// WHAT MOVED (WIN_DESK_*), OWED until the shell's inbox takes it: only the
+// compositor may watch a folder.
+#define ALL_NEWS (WIN_DESK_FOLDER | WIN_DESK_BIN | WIN_DESK_THUMBS | WIN_DESK_CONF | WIN_DESK_STATE)
+static int32_t g_owed = ALL_NEWS;
 
 void wm_shelldesk_adopt(int idx) {
     struct window *w = windows[idx];
@@ -211,10 +209,38 @@ static int push(uint32_t window, uint32_t type, int32_t a, int32_t b) {
     return wm_client_push_event(wm_shell_host_pid(), &ev);
 }
 
+static void news_poll(void) {
+    static const struct { enum wm_topic topic; int32_t bit; } WATCH[] = {
+        { WM_TOPIC_DESKTOP, WIN_DESK_FOLDER }, { WM_TOPIC_TRASH, WIN_DESK_BIN }, { WM_TOPIC_THUMBS, WIN_DESK_THUMBS },
+    };
+    static uint64_t seen[3], conf;
+    static int32_t state;
+    for (int i = 0; i < 3; i++) {
+        uint64_t g = wm_watch_gen(WATCH[i].topic);
+        if (g != seen[i]) { seen[i] = g; g_owed |= WATCH[i].bit; }
+    }
+    uint64_t c = wm_watch_config_gen();
+    if (c != conf) { conf = c; g_owed |= WIN_DESK_CONF; }
+    int32_t now = (wm_desklets_editing() ? WIN_DESK_EDITING : 0) | (wm_desklets_any() ? WIN_DESK_WIDGETS : 0);
+    if (now != state) { state = now; g_owed |= WIN_DESK_STATE; }
+    if (g_owed && surface_idx() >= 0 && push(0, WIN_EV_SHELL_NEWS, WIN_SHELL_NEWS_DESK, g_owed | now)) g_owed = 0;
+}
+
+void wm_shelldesk_add_launcher(const char *app_id) {
+    struct win_event ev;
+    k_memset(&ev, 0, sizeof ev);
+    ev.type = WIN_EV_SHELL_NEWS;
+    ev.a = WIN_SHELL_NEWS_LAUNCHER;
+    ev.mods = gui_app_hash(app_id);
+    if (!wm_shell_host_pid() || !wm_client_push_event(wm_shell_host_pid(), &ev))
+        wm_logf("wm: no desktop shell to put %s on the desktop\n", app_id);
+}
+
 void wm_shelldesk_poll(void) {
     if (!wm_shell_host_pid()) return;
-    struct urect a = { 0, 0, 0, 0 };   // not wanted: no size, and the shell lets its buffers go
-    if (g_on) wm_workarea(&a);
+    news_poll();
+    struct urect a;
+    wm_workarea(&a);
     int same = g_told.x == a.x && g_told.y == a.y && g_told.w == a.w && g_told.h == a.h;
     if (!g_told_ok || !same) {
         if (!push(0, WIN_EV_SHELL_DESK, (int32_t)((uint32_t)(a.w & 0xFFFF) | ((uint32_t)(a.h & 0xFFFF) << 16)),
@@ -231,7 +257,7 @@ void wm_shelldesk_poll(void) {
     }
     int i = surface_idx();
     if (i < 0) return;
-    int keys = g_on && wm_focus_index() < 0;
+    int keys = wm_focus_index() < 0;
     if ((!g_keys_ok || keys != g_keys) && push(windows[i]->client_win, WIN_EV_FOCUS, keys, 0)) {
         g_keys = keys;
         g_keys_ok = 1;
@@ -241,8 +267,9 @@ void wm_shelldesk_poll(void) {
 void wm_shelldesk_client_gone(int pid) {
     if (!pid || pid != wm_shell_host_pid()) return;
     g_told_ok = g_keys_ok = 0;
+    g_owed = ALL_NEWS;
     ink_forget();
-    if (g_on) damage_area();
+    damage_area();
 }
 
 int wm_shelldesk_describe(char *out, int cap) {
@@ -251,9 +278,9 @@ int wm_shelldesk_describe(char *out, int cap) {
     struct urect a;
     wm_workarea(&a);
     int n = snprintf(out, (size_t)cap,
-                     "\"desk\":{\"on\":%s,\"surface\":%d,\"shown\":%s,\"rect\":[%d,%d,%d,%d],\"area\":[%d,%d,%d,%d],"
+                     "\"desk\":{\"surface\":%d,\"shown\":%s,\"rect\":[%d,%d,%d,%d],\"area\":[%d,%d,%d,%d],"
                      "\"told\":%s,\"keys\":%s,\"tiles\":[%d,%d],\"tile\":%d}",
-                     g_on ? "true" : "false", w ? (int)w->client_win : -1, t >= 0 ? "true" : "false",
+                     w ? (int)w->client_win : -1, t >= 0 ? "true" : "false",
                      w ? w->x : 0, w ? w->y : 0, w ? w->client_w : 0, w ? w->client_h : 0, a.x, a.y, a.w, a.h,
                      g_told_ok ? "true" : "false", g_keys_ok && g_keys ? "true" : "false", w ? g_inked : 0, g_tw * g_th, TILE);
     return n < cap ? n : cap - 1;

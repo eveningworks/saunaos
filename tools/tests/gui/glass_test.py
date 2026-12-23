@@ -229,7 +229,7 @@ def desktop_menu(g, res):
         g.set(transparency=on)
         g.dbg.send(f"gui rclick {rx} {ry}")
         g.dbg.settle()
-        cm = g.dbg.json("gui ctxmenu --json")
+        cm = g.dbg.ctxmenu()
         row = [r for r in cm["rows"] if r["label"] == "Refresh"]
         if not cm.get("open") or not row:
             res.check(f"{on}: the desktop menu opened", False, str(cm)[:200])

@@ -265,7 +265,7 @@ DESKTOP_CONF = f"{USER_CONFIG}/desktop.conf"   # the icons' cells, the person's 
 
 
 def desktop_icons(dbg):
-    return {i["name"]: i for i in dbg.json("gui icons --json")["icons"]}
+    return {i["name"]: i for i in dbg.desktop()["icons"]}
 
 
 def conf_line(dbg, key):

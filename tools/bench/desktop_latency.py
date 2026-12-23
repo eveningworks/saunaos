@@ -55,7 +55,7 @@ DRAG_W = 320
 
 
 def desktop(dbg):
-    return dbg.json("gui icons --json") or {}
+    return dbg.desktop() or {}
 
 
 def the_bin(dbg):

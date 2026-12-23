@@ -56,13 +56,14 @@ def run(dbg, qmp, res):
     cached = before.get("cached", 0)
 
     # 2.
+    n0 = dbg.json("diag start desk")["decodes"]
     dbg.rclick(*EMPTY_SPOT)
     m = dbg.ctxmenu()
     res.check("the desktop's menu opens", m.get("open"), f"ctxmenu={m}")
-    after = dbg.json("gui icons --json")
-    res.check("its first opening drew no placeholder: no deferred miss",
-              after.get("deferred") == before.get("deferred"),
-              f"deferred {before.get('deferred')} -> {after.get('deferred')}")
+    # It is the desktop shell's, whose cache decodes on the spot rather than
+    # draw a placeholder: none is to be left to do.
+    n1 = dbg.json("diag start desk")["decodes"]
+    res.check("its first opening decoded no icon", n1 == n0, f"decodes {n0} -> {n1}")
 
     # 3. The icons it drew were cache hits; a menu that asked for none
     # would pass (2) too. Its labels prove the rows that carry icons.

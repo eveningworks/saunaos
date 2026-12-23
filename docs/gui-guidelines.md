@@ -724,6 +724,7 @@ The desktop shows a photograph, so nothing on it is a solid fill:
   open .qoi files" (and the release then does nothing), or "Move to
   Recycle Bin". A plain file under the pointer is no target. The same
   for an icon dragged on the desktop and files dragged from a window.
+  What is carried is seen through, and has no caption over a target.
 - **The Recycle Bin is an icon** (a `.desktop` with `AppId=trash`):
   drawn full or empty, opened in the File Manager, Empty and "Recycle
   Bin settings..." on its menu. Whether it shows, and how long and how

@@ -898,24 +898,24 @@ icons; KDE names its steps too). The pixel value of a name is the
 DESKTOP's, not the registry's. **A SIZE CHANGE REFLOWS ONLY WHAT NO
 LONGER FITS**: a saved cell is a (column, row), and rows that fit at 48
 px do not at 64, so a full column's tail went under the taskbar on the
-laptop. `reflow_overflow()` moves those icons to the nearest free cell
-above the taskbar (`nearest_free_cell()` is bounded by
-`rows_that_fit()` now) and saves them; everything that still fits stays.
+laptop. `icon_place_rest()` (`base/icon_place.h`) shows those icons in the
+nearest free cell above the taskbar, their saved cell kept for a bigger
+screen; everything that still fits stays.
 
 The icon sits centred in its column and the caption is up to two
 word-wrapped lines under it, centred, the second cut with `..` when
 the name runs on -- KDE's and Windows' default -- through the toolkit's
 `uui_label_wrap_next()`. The File Manager's icon view does the same
-with the same helper. `icon_box()` is the ONE function that says where
-an icon is: drawing, the hit test, the rubber band and `gui icons
---json` all read it, which is what lets a test click what the desktop
-reports instead of hardcoding a 48 px tile at (16, 16). The cell's own
+with the same helper. `uui_fileview_desk_box()` is the ONE function that
+says where an icon is: the hit test, the rubber band and `diag start
+icons N` (`DebugConsole.desktop()`) all read it, which is what lets a test
+click what the desktop reports instead of hardcoding a 48 px tile at (16, 16). The cell's own
 x stays the column's left edge, which is what the grid, the drag and
 the saved positions speak; only the drawing and the hit box are offset.
 
 ## A DEFAULT ICON CELL IS CHOSEN AFTER THE SAVED ONES, NOT BEFORE
 
-`desktop_load_positions()` runs in two passes. Pass 1 places only the
+`uui_fileview_desk.c`'s `lay()` runs in two passes. Pass 1 places only the
 cells the user actually chose and parks everything else OFF-GRID; pass 2
 gives each remaining icon the first FREE cell in the default
 column-major order. It used to default every icon to its index's cell
@@ -924,7 +924,7 @@ could be a cell a saved position already owned -- with nothing checking.
 A launcher added from the Start menu landed ON TOP of another icon.
 
 The off-grid park is what makes pass 2 work: without it "not placed yet"
-and "placed at 0,0" are the same value. `gui icons --json` reports every
+and "placed at 0,0" are the same value. `diag start icons N` reports every
 icon's rect, so two sharing one is assertable.
 
 ## THE WM CONTEXT MENU IS `uui_menubar`, WITH THE PANEL'S ITEM MODEL OVER IT, AND THE DESKTOP'S MENU IS WINDOWS' SHAPE
@@ -988,23 +988,20 @@ drawn in `icon_hl_rect()` so what is painted and what is damaged stay
 one rect. **The hover is fed from `wm.c` with the WM's own answer to
 "is the bare desktop under the pointer"** (`wm_point_on_desktop()`: no
 overlay, no taskbar, no window), because the desktop cannot see what
-is on top of it -- asking only `icon_hit_test()` lights an icon through
-a window. It is a REGISTRY index like the selection, so a reload resets
-it.
+is on top of it: toywm routes the pointer to the shell's surface only
+there. It is a ROW like the selection, so a new listing resets it.
 
-**Rename is in place**: `begin_rename()` puts a `uui_textbox` over the
-caption with the name -- not the extension -- selected (the File
-Manager's rule), `desktop_handle_key()` takes every key while it is up,
-and `desktop_rename_click()` runs FIRST for every left click, consuming
-one on the field and committing on any other. A file goes through
-`sys_rename()`, which refuses an existing name; a LAUNCHER's caption is
-its `Name=`, rewritten line by line with the rest of the file kept, so
-the file name, its saved position and its AppId do not move. `gui icons
---json` reports `hovered` and `renaming` per icon.
+**Rename is in place**, the file view's own (`uui_fileview_begin_rename()`):
+the name -- not the extension -- selected, every key the field's, a click
+on it placing the caret and one anywhere else committing. A file goes
+through `sys_rename()`, which refuses an existing name; a LAUNCHER's caption
+is its `Name=` (the view's `label`), set with the rest of the file kept, so
+the file name, its saved position and its AppId do not move. `diag start
+icons N` reports `hovered` and `renaming` per icon.
 
 ## THE DESKTOP IS `/home/user/Desktop` AND NOTHING ELSE: A `.desktop` FILE THERE IS A LAUNCHER, THE APPLICATION DATABASE IS `/usr/wm/applications`, AND EVERY VERB IS A CHILD PROCESS
 
-Every icon in `userland/apps/system/toywm/desktop.c` is an entry of `/home/user/Desktop`, in
+Every icon on the desktop (`userland/apps/system/deskshell/desk_items.c`) is an entry of `/home/user/Desktop`, in
 name order, directories first -- KDE's Folder View and the Windows
 desktop are folders with the shortcuts in them. A `.desktop` file there
 is drawn as the launcher it describes (`gui_app_read_entry()`, the same
@@ -1017,29 +1014,33 @@ menu and the desktop menu's Open > submenu, and a Start menu row's
 right-click offers "Add to desktop", which writes `<app_id>.desktop`
 into the folder. Five launchers are seeded ONCE (`seed/once/`, copied
 only when missing), so deleting one sticks across `make iso`. The
-folder is re-listed on the same generation poll as the wallpaper, and
-a change re-derives the grid (positions are saved under
+folder is listed again when the compositor's watch on it fires
+(`WIN_SHELL_NEWS_DESK`), and a change re-derives the grid (positions are saved under
 `file:<filename>`, so a launcher keeps its cell whatever its `Name=`).
-A plain file opens by its association, through `wm_spawn_open()` --
+A plain file opens by its association, through `uopen_spawn()` --
 never by spawning `/bin/open`, a second process for the same answer --
 and a directory in the File Manager.
 
-**THE COMPOSITOR DOES NO FILE WORK.** Copy and Cut put the selected
+**THE COMPOSITOR DOES NO FILE WORK, AND THE SHELL'S LOOP NONE EITHER.** Copy and Cut put the selected
 files' paths on the system clipboard (`media/uclip.h`, the File
 Manager's own carrier, so the two exchange freely: Ctrl+C on a desktop
 icon then Ctrl+V in a pane, or Ctrl+C in a pane then Paste on the
 desktop). Paste spawns `/bin/cp -r` or `/bin/mv` per item with an argv;
-Delete asks through the WM's confirm dialog and spawns `/bin/rm -r`;
-only "New folder" is a syscall, because `mkdir` is one. A long
-operation in the compositor's loop would freeze every window
+Delete asks in a message box and spawns `/bin/trash put` (Shift+Delete
+`/bin/rm -r`); a new item and a rename are single calls on the shell's worker
+(`desk_work()`). A long operation in either loop would freeze what it draws
 (docs/conventions/gui.md, "LONG WORK BELONGS IN A CHILD PROCESS").
 
 **The desktop is the keyboard focus when no window is** (`wm.c`'s
-dispatch): Ctrl+C/X/V and Delete reach `desktop_handle_key()` there and
-nowhere else. And a right-click over an icon SELECTS it first and opens
+dispatch, `wm_shelldesk_key()`): Ctrl+C/X/V and Delete reach it there and
+nowhere else -- but its open menu has the keys whichever window has the focus. And a right-click over an icon SELECTS it first and opens
 that icon's menu -- Open for a launcher; Open, Cut, Copy, Delete for a
-file -- the rule every file manager has. The per-icon identity
-`desktop.h` once said was missing is a file's path.
+file -- the rule every file manager has.
+
+**What the desktop starts may take the focus**, though a press on it focuses
+nothing: a press or a key there is the person launching
+(`wm_attention_launched()` on the shell's pid), or a folder opened while a
+window had the focus would open behind it (`wm_attention.c`).
 
 ## THE "ADVANCED" ROW APPEARS ONLY ON A PAGE THAT HAS ONE
 

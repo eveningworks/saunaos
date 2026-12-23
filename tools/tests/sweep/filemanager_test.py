@@ -3430,12 +3430,7 @@ def run(dbg, qmp, tmp, res):
     icons, fi = None, None
     deadline = time.time() + 10.0
     while time.time() < deadline and fi is None:
-        reply = dbg.send("gui icons --json") or ""
-        start = reply.rfind('{"cached"')
-        try:
-            icons = json.loads(reply[start:]) if start >= 0 else None
-        except ValueError:
-            icons = None
+        icons = dbg.desktop()
         fi = next((i for i in (icons or {}).get("icons", []) if i["name"] == "dragme.txt"), None)
         if fi is None:
             time.sleep(0.5)   # sleep-ok: polling the desktop's own report, not a pause
@@ -3452,12 +3447,7 @@ def run(dbg, qmp, tmp, res):
         win = dbg.window(TITLE) or win
         ox, oy = win["content"]["x"], win["content"]["y"]
         lay = wait_layout(dbg, win, lambda l: l.pane.get(1) is not None) or lay
-        reply = dbg.send("gui icons --json") or ""
-        start = reply.rfind('{"cached"')
-        try:
-            icons = json.loads(reply[start:]) if start >= 0 else icons
-        except ValueError:
-            pass
+        icons = dbg.desktop()
         fi = next((i for i in (icons or {}).get("icons", []) if i["name"] == "dragme.txt"), fi)
     if fi:
         qx, qy, qw, qh = lay.pane[1]

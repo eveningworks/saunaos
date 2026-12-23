@@ -173,7 +173,7 @@ Full entries: [`docs/tools/tests-gui.md`](tools/tests-gui.md).
 - `desktop_menu_test.py` -- the desktop's menus, its glass, Rename and Properties
 - `desktop_restart_test.py` -- apps outlive the desktop
 - `devmgr_test.py` -- The Device Manager: its tree is drawn, its views switch, and Disable works
-- `dialog_test.py` -- verify the confirm dialog's Yes/No buttons
+- `dialog_test.py` -- verify the compositor's confirm dialog's two buttons
 - `doom_data_test.py` -- DOOM's game data and key sheet: the downloader, the launcher, F1
 - `dos16_window_test.py` -- A DOS program in w16's window (docs/design/dos-design.md, stages 0, 1 and 1b), checked by pixel
 - `drag_image_test.py` -- The compositor's drag image: one image wherever the pointer is, saying

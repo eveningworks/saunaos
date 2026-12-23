@@ -52,7 +52,7 @@ K_DELETE, K_END, K_ENTER, K_CTRL_S = "0xf788", "0xf787", "0x0d", "0x13"   # kern
 
 
 def icons(dbg):
-    return (dbg.json("gui icons --json") or {}).get("icons", [])
+    return (dbg.desktop() or {}).get("icons", [])
 
 
 def icon(dbg, name):
@@ -79,7 +79,7 @@ def check_desktop(dbg, res):
     # 256 bytes and refused it), asked first when Folder Options say so.
     dbg.key(K_DELETE)
     dbg.settle()
-    btns = (dbg.json("gui dialog --json") or {}).get("buttons", [])
+    btns = (dbg.dialog() or {}).get("buttons", [])
     if btns:
         dbg.send(f"gui click {btns[0]['cx']} {btns[0]['cy']}")
         dbg.settle()
@@ -101,7 +101,7 @@ def check_desktop(dbg, res):
     # Shift+Delete: `/bin/rm` with the path the desktop built.
     dbg.key(K_DELETE, mods="shift")
     dbg.settle()
-    btns = (dbg.json("gui dialog --json") or {}).get("buttons", [])
+    btns = (dbg.dialog() or {}).get("buttons", [])
     res.check("Shift+Delete asks first", len(btns) == 2 and btns[0].get("label") == "Delete",
               str([b.get("label") for b in btns]))
     if len(btns) != 2:

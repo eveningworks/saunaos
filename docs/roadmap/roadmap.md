@@ -498,7 +498,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] A menu taller than the screen scrolls -- today it is clamped and its last rows run off the bottom (Win32's arrows, Qt's wheel)
 - [ ] The File Manager's grid | list switch and ☰ menu from the keyboard -- the path, search and Back/Forward/Up have keys
 - [ ] A scrolling Operations panel in the File Manager -- past half the window, waiting jobs are only counted
-- [ ] The WM's `desktop.c` and `uopen.c` onto `lib/uappentry` -- Crash Reports and Task Manager moved 2026-10-02
+- [ ] The application registry (`uappreg.c`) and `uopen.c` onto `lib/uappentry` -- Crash Reports and Task Manager moved 2026-10-02
 
 *13 done -- [roadmap-done.md](roadmap-done.md#a-layout-engine-for-the-gui)*
 
@@ -597,7 +597,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 **Needs:** nothing. Collected 2026-12-15 against Windows 11 and KDE; not yet picked. Lock in Start, virtual desktops and Night light are already listed (Users and privilege; Desktop visual polish).
 
-**Status (2026-12-23; `tray:`, `start:`, `taskbar:`, `clipboard:`, `desklets:`, `focus:`, `deskshell:`):** last shipped: step 4 of stage 5, the desktop's icons into the shell (`deskshell-design.md`): the surface, behind `gui shell desk on`. Next: step 5, the move, toywm's icons deleted; today's desktop still to be timed on the ASUS first (build 733fbe462).
+**Status (2026-12-23; `tray:`, `start:`, `taskbar:`, `clipboard:`, `desklets:`, `focus:`, `deskshell:`):** last shipped: step 5 of stage 5 (`deskshell-design.md`): the desktop's icons, their menu, Undo and drops are the desktop shell's, toywm's deleted. Next: step 6, the shell killed under a drag and a rename, then the ASUS timed: today's desktop from build 733fbe462 against this one.
 
 - [ ] The genie and squash minimize effects toward a taskbar on the top or a side -- they fall back to scale there
 - [ ] More desklets: a weather and a calendar desklet

@@ -53,7 +53,7 @@ check = _res.check
 
 
 def icons(dbg):
-    return {i["name"]: i for i in dbg.json("gui icons --json").get("icons", [])}
+    return {i["name"]: i for i in dbg.desktop().get("icons", [])}
 
 
 def centre(i):
@@ -146,18 +146,18 @@ def run(dbg, qmp):
     options(dbg)
     select("notes.txt")
     dbg.key("0xf788")   # Delete
-    asked = wait_for(lambda: dbg.json("gui dialog --json").get("open"), timeout=4)
+    asked = wait_for(lambda: dbg.dialog().get("open"), timeout=4)
     check("by default Delete asks", bool(asked))
-    btns = dbg.json("gui dialog --json").get("buttons", [])
+    btns = dbg.dialog().get("buttons", [])
     if len(btns) == 2:
         dbg.click(btns[1]["cx"], btns[1]["cy"])   # Cancel
-    wait_for(lambda: not dbg.json("gui dialog --json").get("open"), timeout=4)
+    wait_for(lambda: not dbg.dialog().get("open"), timeout=4)
     options(dbg, confirm_delete="off")
     select("notes.txt")
     dbg.key("0xf788")
     gone = wait_for(lambda: "notes.txt" in dbg.send("sh trash list"))
     check("confirm_delete off: Delete moves it to the bin at once", bool(gone))
-    check("...with no dialog", not dbg.json("gui dialog --json").get("open"))
+    check("...with no dialog", not dbg.dialog().get("open"))
 
     # 5. Single click. The control first: one click opens nothing.
     options(dbg)
@@ -168,8 +168,9 @@ def run(dbg, qmp):
     dbg.click(700, 300)   # bare desktop: no selection, no double with what follows
     options(dbg, click="single")
     x, y = centre(icons(dbg)["Box"])
+    dbg.warp_cursor(qmp, 700, 300)   # a shape is said on a motion, and it rests there already
     dbg.warp_cursor(qmp, x, y)
-    time.sleep(0.5)
+    dbg.settle()
     check("single click: the pointer over an icon is the link hand", dbg.cursor_shape() == CURSOR_HAND,
           f"shape {dbg.cursor_shape()}")
     qmp.click()

@@ -1820,6 +1820,17 @@ struct win_shell_row {
                                  // read it again (base/uwinview.h); b: its serial,
                                  // mods: the object's generation, which names it
 #define WIN_SHELL_NEWS_TBPINS 7 // the taskbar's pins changed (ustartstore.h): read them again
+#define WIN_SHELL_NEWS_DESK 8   // b: WIN_DESK_*, what the desktop shows moved
+#define WIN_SHELL_NEWS_LAUNCHER 9 // `mods`: an app's hash: put a launcher of it on the desktop
+// WHAT MOVED, for only the compositor may watch a folder (SYS_FS_WATCH); a new
+// shell is told all five. And, in every one, how things stand with the desklets.
+#define WIN_DESK_FOLDER  0x01   // the Desktop folder
+#define WIN_DESK_BIN     0x02   // the Recycle Bin
+#define WIN_DESK_THUMBS  0x04   // the thumbnail cache
+#define WIN_DESK_CONF    0x08   // a setting, or a file of them edited by hand
+#define WIN_DESK_STATE   0x10   // the two below, which are always as they are now
+#define WIN_DESK_EDITING 0x100  // the desklets are in edit mode
+#define WIN_DESK_WIDGETS 0x200  // there is a desklet
 // The footer's and the cards' other asks, beside WIN_REQ_SHELL_ACT's four:
 #define WIN_SHELL_SCREENSHOT 5   // Screenshot
 #define WIN_SHELL_OSK        6   // the on-screen keyboard, up or down
@@ -1966,6 +1977,11 @@ struct win_shell_toast {
 #define WIN_TRAY_OSK      10   // the on-screen keyboard's
 #define WIN_TRAY_SHOWDESK 11   // the show-desktop strip, as drawn (a press reaches the screen's corner)
 #define WIN_TRAY_KEYS     12
+// THE DESKTOP'S MENU: a desklet of the type of hash b (base/udesklet_file.h),
+// its card's corner at the rect's x, y ON THE SCREEN; and edit mode, b: 1 on, 0
+// off. Its applications are LAUNCH's.
+#define WIN_SHELL_WIN_WIDGET      17
+#define WIN_SHELL_WIN_WIDGET_EDIT 18
 struct win_shell_rect {
     int32_t x, y, w, h;
 };

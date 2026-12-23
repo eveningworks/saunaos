@@ -558,3 +558,10 @@ which error the read got is not in the line -- the test reports a count, not the
 ### `remote_test.py`: A TELNET SESSION SOMETIMES SAYS NOTHING, 3 RUNS IN 16
 
 2026-12-23, eight runs across 660872c56 and the TFTP, DHCP and download fixes on top of it, which reach no telnet code: `remote: no '__done0__' line within 15.0s`, `got: b''`. Every later telnet command in the same run answered. The test waits for init to call the service `running`, which is before its first connection has been served. Cause NOT established. Eight more runs the same day, with `remote.py`'s root pushes, two red: in one the bare socket of the `exit now` and `exit 3` checks read `b''` for its whole wait, with no `remote.py` in it, and the next connection answered; in the other the plain `sync` of "a sync without --delete deletes nothing" ended nonzero with the files right, its stderr not printed then (it is now), so that one may be something else. In a loop on one guest: 25 syncs each with the old and the new `remote.py` and 60 bare connections, none silent
+
+### `glass_test`'s "frosted: the same edge is spread out" AND "wallpaper: a window beneath does not show through" FAIL EVERY RUN
+
+2026-12-23, `gui_regress.py -k glass` and by hand: `frosted=185 clear=14` each time, 185 being the step from the wallpaper to
+a white Notepad with NO Start over it, so `open_start()`'s click had not brought it up when the picture was taken, the second
+and third time in the run. PRE-EXISTING, measured: a build of 089eed1e6 fails the same two checks 2 of 2, before the desktop's
+icons moved. The first opening, for the clear glass, is always up. `test_history.py` has no passing run on that machine.

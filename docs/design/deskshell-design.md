@@ -913,15 +913,49 @@ release as from nowhere (`wm_dnd_off_desk()`): the icons go back to their cells,
 and a drop on a window is not also one on the folder behind it. Its Esc is its
 own whoever has the focus, which a press on it never took.
 
-**Behind `gui shell desk on`** until step 5, off from the start; the shell makes
-the surface when it is told a size (`WIN_EV_SHELL_DESK`) and lets it go when told
-none. It shows the Desktop folder plainly (`desk.c`): no kept places, no
-launchers' names, nothing opened, and a drop only counted.
+The shell makes the surface when it is told a size (`WIN_EV_SHELL_DESK`).
 
 **Not timed.** A partial frame still copies the shown frame round its rect
 (`surf_seed_back()`), 8 MB at 1920x1080 for each motion of a drag. If step 6
 misses its bar that is the first thing to look at: copy only what the last frame
 changed, GTK's buffer age.
+
+### The move, as built (step 5, 2026-12-23)
+
+toywm's icons, thumbnails, verbs and desktop menu are gone, and the switch with
+them; `desktop.c` there is the version text and the wallpaper's poll. In the
+shell, `desk.c` (the surface, what is heard on it, the reports), `desk_items.c`
+(the folder, the kept places, the settings), `desk_thumbs.c`, `desk_verbs.c`
+(open, the clipboard, drops, delete, new, rename, Undo), `desk_menu.c`,
+`desk_bin.c` (`trash expire`) and `desk_work.c`:
+
+- **ONE QUEUE OFF THE LOOP** (`desk_work()`): a listing asked for after a rename
+  sees it. The listing reads the folder, every launcher and the kept places, and
+  is installed with the view's in one step, never under a drag; one asked before
+  an icon was moved by hand is asked again.
+- **Only the compositor may watch a folder**, so it says what moved
+  (`WIN_SHELL_NEWS_DESK`: the folder, the bin, the thumbnails, a setting), and
+  with it whether there is a desklet and whether they are being edited, which the
+  menu shows. A new shell is told all of it.
+- **Asked of toywm**: an application by its hash (`WIN_SHELL_WIN_LAUNCH`), Add
+  widget and Edit widgets (`WIN_SHELL_WIN_WIDGET`, `_WIDGET_EDIT`). Start's "Add to
+  desktop" goes the other way (`WIN_SHELL_NEWS_LAUNCHER`): the file is the shell's.
+- **A PRESS OR A KEY ON THE DESKTOP IS THE PERSON LAUNCHING**
+  (`wm_attention_launched()`): it focuses nothing, so a folder opened from it while
+  a window had the focus would have been kept behind that window.
+- **Its menu has the keys whichever window has the focus** (`wm_shelldesk_menu()`),
+  for the same reason. It is the toolkit's menu, as toywm's was.
+- **Delete asks in a message box** of the shell's, with a taskbar button, where
+  toywm's question covered the desktop.
+- **In the toolkit**: a drop target may say the drag image's whole line, taken or
+  refused (`drop_says`: "Open with Paint", "Notepad can't open .png files"), and a
+  refused drop puts the icon back; an item with a label is renamed by it; a drag
+  is let go where the RELEASE is, not where the last motion heard was; what is
+  carried is seen through, and without its caption over a target.
+
+**It found a bug of the C runtime's**: `sys_spawn_argv()` laid its arguments out in
+one static buffer, and two threads starting programs at once gave one the other's
+(`thread_test.c`).
 
 ### Who does what
 
@@ -1007,7 +1041,9 @@ off); the build to time is `733fbe462`'s, whose `toywm` still draws the icons.
    4. **BUILT 2026-12-23.** The surface: its layer, its ink, the pointer, the keys
       and file drags routed to it; drawn by the shell only when asked (`gui shell
       desk`, `deskshell_desk_test.py`, `alphawin_uitest.c`).
-   5. The icons moved over, toywm's deleted in the same change.
+   5. **BUILT 2026-12-23.** The icons moved over, toywm's deleted in the same
+      change (`desktop_menu_test.py`, `desktop_drop_test.py`,
+      `deskshell_desk_test.py`).
    6. The tests, the shell killed under a drag and a rename among them, then
       the ASUS timed again.
 

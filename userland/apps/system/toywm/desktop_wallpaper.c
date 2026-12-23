@@ -1,7 +1,7 @@
 // The desktop's background: the wallpaper (decoded on the worker, drawn
 // through uui_image), a plain colour, or a live background's frame.
-// Split out of desktop.c, which keeps the icons; desktop_internal.h is
-// the glue between them.
+// desktop.c has the poll and the version text; desktop_internal.h is the
+// glue between them.
 #include "desktop.h"
 #include "desktop_internal.h"
 #include "wm_internal.h"

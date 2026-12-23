@@ -50,7 +50,7 @@ check = _res.check
 
 
 def icons(dbg):
-    return (dbg.json("gui icons --json") or {}).get("icons", [])
+    return (dbg.desktop() or {}).get("icons", [])
 
 
 def wait_for(fn, timeout=30.0):
@@ -117,7 +117,7 @@ def run(dbg):
     # 3. Delete -> Move -> all of them in the bin.
     dbg.key(K_DELETE)
     dbg.settle()
-    btns = (dbg.json("gui dialog --json") or {}).get("buttons", [])
+    btns = (dbg.dialog() or {}).get("buttons", [])
     check("Delete asks first", len(btns) == 2 and btns[0].get("label") == "Move",
           str([b.get("label") for b in btns]))
     if len(btns) != 2:

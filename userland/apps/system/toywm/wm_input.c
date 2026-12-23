@@ -352,10 +352,6 @@ void wm_handle_left_click(int mx, int my) {
     if (wm_overlay_click(mx, my)) return;
     if (wm_shell_press()) return;
 
-    // A desktop caption being edited: its field takes the click, and any
-    // other click commits it first and then does its own job.
-    if (desktop_rename_click(mx, my)) return;
-
     // THE POPUP GRAB, before the taskbar and the windows: a press
     // anywhere but one of the owning client's own surfaces dismisses its
     // popups and goes no further -- Wayland's and Win32's rule both, and
@@ -516,11 +512,9 @@ void wm_handle_left_click(int mx, int my) {
         if (wm_damage_pending()) WM_REDRAW();
         return;
     }
-    // Nothing else claimed it -- the click landed on the desktop
-    // background (or one of its icons). See desktop.h.
+    // Nothing else claimed it: the desktop's, or one of its icons.
     wm_desklets_unfocus();
-    if (wm_shelldesk_press(mx, my, 0x1)) return;
-    desktop_handle_click(mx, my);
+    wm_shelldesk_press(mx, my, 0x1);
 }
 
 // ---- right-click dispatch (see context_menu.h / wm_internal.h) ----
@@ -765,7 +759,7 @@ static void ctx_open_app(void *ctx) {
     wm_shell_start_close();
     open_app((const struct gui_app *)ctx);
 }
-static void ctx_add_to_desktop(void *ctx) { desktop_add_launcher((const struct gui_app *)ctx); }
+static void ctx_add_to_desktop(void *ctx) { wm_shelldesk_add_launcher(((const struct gui_app *)ctx)->app_id); }
 
 // THE WINDOW MENU: one menu for the whole window, mirroring the
 // title-bar buttons' actions rather than requiring a click to land
@@ -1101,11 +1095,7 @@ void wm_handle_right_click(int mx, int my) {
         return;
     }
 
-    // Nothing else claimed it -- the desktop background (see desktop.h;
-    // it doesn't distinguish an icon from empty space this round, see
-    // its own top comment).
-    if (wm_shelldesk_press(mx, my, 0x2)) return;
-    desktop_handle_right_click(mx, my);
+    wm_shelldesk_press(mx, my, 0x2);   // nothing else claimed it: the desktop's, whose menu is its own
 }
 
 // Pulls a window back to where its title bar can be grabbed again.

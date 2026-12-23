@@ -523,7 +523,9 @@ from the default (a sound card, a USB mouse, `--reboot`).
   jump); don't sample the pixel under the cursor sprite; and take the
   button rects from `gui dialog --json`, not by scanning a row for
   THEME_BUTTON_BG, which only ever worked for a Yes/No dialog and
-  cannot measure the wider "Force Quit"/"Wait" one.
+  cannot measure the wider "Force Quit"/"Wait" one -- which is the one it
+  opens, on a program stopped for it: the desktop's Delete asks in a message
+  box of the shell's.
 - **`uidemo_test.py`** -- drives UI Demo's widgets and asserts on its
   log (click selection, cancel paths, keyboard navigation,
   Tab/Shift-Tab focus cycling, Space activating a focused button,
@@ -775,7 +777,7 @@ from the default (a sound card, a USB mouse, `--reboot`).
   `--positive-control`.
 - **`gpl_switch_test.py`** -- the GPL switch, `software.show_gpl`
   (`docs/design/software-design.md`, stage 4), through the compositor's own
-  reports (`gui menu --json`'s apps, `gui icons --json`): on, the Start
+  reports (`gui menu --json`'s apps, `diag start icons N`): on, the Start
   menu lists DOOM and the Web Browser and a DOOM launcher copied to the
   desktop is an icon; off -- with NOTHING in `/usr/wm/applications`
   changing, so the reload must follow the setting -- DOOM leaves both
@@ -1242,8 +1244,9 @@ from the default (a sound card, a USB mouse, `--reboot`).
 - **`menu_icons_warm_test.py`** -- a menu's first opening after boot
   draws its icons: once `gui icons --json` reports `warmed` (every icon
   decoded at menu size on the worker at start), a right-click on the
-  desktop, the taskbar's bare middle and the Start button each leaves the
-  `deferred` count -- icons drawn as a placeholder first -- where it was.
+  taskbar's bare middle and the Start button each leaves the `deferred`
+  count -- icons drawn as a placeholder first -- where it was, and one on the
+  desktop, whose menu is the shell's, that shell's count of icons decoded.
   Seen red on the capped cache (desktop 0 -> 2: the warm's tail dropped)
   and on a `tb-*`-only warm (taskbar 0 -> 1, Start 1 -> 9: app icons). Needs a fresh boot: a menu opened earlier warms it
   anyway. The cache itself is `iconcache_uitest.c` on the host.
@@ -1573,7 +1576,7 @@ from the default (a sound card, a USB mouse, `--reboot`).
   refused drops: both checks red without `wm_dnd.c`'s TASKBAR). Reads
   `gui dnd --json`. In `gui_regress.py` as `dragimg`.
 - **`desktop_drop_test.py`** -- dropping onto desktop icons, in
-  `gui_regress.py`: each icon's art by type (`gui icons --json` reports
+  `gui_regress.py`: each icon's art by type (`DebugConsole.desktop()`'s
   `art`, the draw loop's own lookup), thumbnails (`thumb`, `peeks`: a
   .qoi, a .jpg and a folder holding a .bmp come out drawn as themselves
   from `/bin/thumb`'s cache; a text file does not), and HELD real-pointer drags that
@@ -1590,7 +1593,7 @@ from the default (a sound card, a USB mouse, `--reboot`).
   controls: folders never targets turns the three folder checks red; a
   cache the compositor can never read turns the thumbnail check red.
 - **`desktop_many_test.py`** -- a desktop past its old 64-icon table:
-  75 files in `/home/user/Desktop` must all be icons (`gui icons --json`); a
+  75 files in `/home/user/Desktop` must all be icons (`diag start icons N`); a
   rubber band over the columns holding only test files -- worked out
   from the icons' own rects, not an assumed layout -- must select every
   icon it covers; and Delete, then the dialog's Move, must put every one
@@ -1598,8 +1601,8 @@ from the default (a sound card, a USB mouse, `--reboot`).
   and so need `base/uargbatch.h`'s several spawns. Its positive control
   is the build before: 64 icons in all.
 - **`desktop_grid_test.py`** -- where a dropped desktop icon may land:
-  one icon dragged by the taskbar must keep its whole box (`gui icons
-  --json`) above it, as a group drop always did, and one dropped at the
+  one icon dragged by the taskbar must keep its whole box (`diag start
+  icons N`) above it, as a group drop always did, and one dropped at the
   far right must be as far from the screen's edge as the first column
   is from the left -- the grid shares out what whole columns leave
   over. Its positive control is the build before: the drop saved a row
@@ -1607,11 +1610,11 @@ from the default (a sound card, a USB mouse, `--reboot`).
 - **`folder_options_test.py`** -- the desktop following the File
   Manager's Folder Options (`~/.config/files.conf`, `base/ufolderopts.h`) and
   the one double-click time (`system.double_click`, `base/udclick.h`), in
-  `gui_regress.py`: extensions off and on in `gui icons` names (a folder
+  `gui_regress.py`: extensions off and on in the icons' names (a folder
   keeps its name), a dot-file appearing only with `hidden=on`, thumbnails
   off, a 1 MB cap that leaves the 1.03 MB `orbit.avi` an icon while a
   small picture stays a thumbnail (and 2 MB lets it in), Delete asking
-  by default (`gui dialog`) and not with `confirm_delete=off`, one click
+  by default (`DebugConsole.dialog()`) and not with `confirm_delete=off`, one click
   opening a folder only in single-click mode (with the link hand,
   `cursor.shape` 7), presses ~450 ms apart a double click at Very slow
   and not at Very fast, and System Settings' Test folder opening on a
@@ -1631,9 +1634,10 @@ from the default (a sound card, a USB mouse, `--reboot`).
   Properties (26 checks; the last three are `desktop.menu_spacing`: the
   rows shrink in order, the card is DRAWN shorter -- the comfortable
   card's last row is wallpaper under the compact one -- and Notepad's
-  File menu shrinks with it), from the WM's own geometry (`gui ctxmenu
-  --json` now reports each row's rect, `disabled`, and a second submenu
-  level as `sub2`; `gui icons --json` reports `hovered`/`renaming`).
+  File menu shrinks with it), from the desktop's own geometry
+  (`DebugConsole.ctxmenu()` answers for the shell's menu as for toywm's: each
+  row's rect, `disabled`, and a second submenu level as `sub2`; `desktop()`
+  has `hovered`/`renaming`).
   Paste greys and un-greys, Open > reaches every desktop app through its
   categories, the keyboard opens and commits and Esc closes one level,
   the icon menu's strip and Rename's greying, rename by F2 (a folder on
@@ -2045,14 +2049,15 @@ from the default (a sound card, a USB mouse, `--reboot`).
   the glide check does; on a WM without the new-window paths, exactly
   the two new-window checks. In `gui_regress.py`.
 - **`deskshell_desk_test.py`** -- the desktop shell's surface for the desktop's
-  icons (`docs/design/deskshell-design.md`, stage 5), up with `gui shell desk
-  on`: its place and size, the icons drawn over a wallpaper photographed with the
-  shell stopped and nothing between them changed, the tiles it blends, how white
-  the selection is (blended twice it is 0.39 and not 0.22), a hover's painted
-  area, the three buttons, a window and a title bar over an icon, the keys with
-  and without a window focused, an icon carried (drawn where it went, the
-  wallpaper where it was), a file from the File Manager dropped on it, the
-  taskbar moved, the shell killed. Under `gui damage verify on`, **which passes a
+  icons (`docs/design/deskshell-design.md`, stage 5): its place and size, the
+  icons drawn over a wallpaper photographed with them hidden and nothing between
+  them changed, the tiles it blends, how white the selection is (blended twice it
+  is 0.39 and not 0.22), a hover's painted area, the three buttons and its menu's
+  Esc with a window focused, a window and a title bar over an icon, a folder
+  opened from it taking the focus, the keys with and without a window focused, an
+  icon carried (drawn where it went, the wallpaper where it was), a file from the
+  File Manager dropped on it, the taskbar moved, the shell killed and each icon
+  back in its place. Under `gui damage verify on`, **which passes a
   tile never blended again and one blended twice alike**: both renders are wrong
   the same way, so those two are read from pixels.
 - **`taskbar_shell_test.py`** -- the taskbar's gestures with the desktop

@@ -842,10 +842,14 @@ diag start taskbar       the strip as the shell laid it out: Start, the buttons,
 diag start bar           the strip's surface as the shell has it: what it was told (size, place,
                          edge, insets, the bar's thickness, glass), where its tray starts, the last
                          pointer event it heard and its press, click and redraw counts, as JSON
-diag start desk          the desktop's icons as the shell has them (`gui shell desk on`): what it
-                         was told, the last pointer event and its press, key and drop counts,
-                         frames and how many were partial, `painted`, the last one's area, the
-                         selection, the hover, and each icon's name and box on the screen, as JSON
+diag start desk          the desktop as the shell has it: what it was told, the last pointer event
+                         and its press, key and drop counts, frames and how many were partial,
+                         `painted`, the last one's area, the selection, the hover, its open menu's
+                         levels (`menu`) and the question it is asking (`ask`), as JSON
+diag start icons N       the desktop's icons from the Nth on: name, kind, art, box on the screen,
+                         selected, hovered, renaming, target, thumb; the icon size and what a drag
+                         resting there would do (`drop`); `next`, where to go on from, -1 at the end
+                         (a reply is 16 KB: `DebugConsole.desktop()` asks for them all)
 diag start windows       that window list as the shell last read it (base/uwinview.h), as JSON
 diag start win OP SEQ    the shell asks OP (click, activate, minimize, close, close_app) of
                          window SEQ (its open_seq) -- a TEST LEVER

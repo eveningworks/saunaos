@@ -800,7 +800,6 @@ static enum wm_cursor_kind resolve_cursor_kind(int mx, int my) {
     if ((right && top) || (left && bottom)) return WM_CURSOR_DIAG2;
     if (left || right) return WM_CURSOR_H;
     if (top || bottom) return WM_CURSOR_V;
-    if (!wm_shelldesk_on() && desktop_link_hovered()) return WM_CURSOR_HAND;
     // Frame first: a resize edge is geometry the compositor owns, and
     // wins over anything the client inside asked for.
     return client_cursor_at(mx, my);
@@ -2035,11 +2034,9 @@ static void draw_one_window(int i, int focus, int covered, int has_damage, int l
     apply_scene_clip(has_damage);
 }
 
-// The wallpaper and the icons, where no opaque window covers them. The
-// WALLPAPER goes rect by rect, however many -- each is a copy -- and the
-// ICONS once, clipped to the rects' bounding box: an icon drawn where a
-// window then paints over it costs a few pixels, but the box for the
-// wallpaper cost a dragged frame on the ASUS 40x the desktop it showed.
+// The wallpaper and the shell's icons, where no opaque window covers them,
+// rect by rect, however many: the box round them cost a dragged frame on the
+// ASUS 40x the desktop it showed. The version text once, clipped to that box.
 static void draw_desktop_visible(int focus, int covered, int has_damage) {
     struct urect box;
     scene_box(has_damage, &box);
@@ -2064,7 +2061,7 @@ static void draw_desktop_visible(int focus, int covered, int has_damage) {
     uregion_bbox(&vis, &g_pass);
     apply_scene_clip(has_damage);
     wm_stage(WMS_ICONS);
-    if (!wm_shelldesk_on()) desktop_draw_icons();
+    desktop_draw_version();
     wm_stage(was);
     g_pass_on = 0;
     apply_scene_clip(has_damage);

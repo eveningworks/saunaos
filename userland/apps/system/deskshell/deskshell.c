@@ -76,6 +76,7 @@ static void install_apps(void) {
     start_store_load();                 // an app that just arrived has history to find
     prepare();
     bar_list_changed();                 // a pin's entry, a window's icon
+    desk_apps_changed();
 }
 
 static int read_apps(void *arg) { return gui_apps_build(arg); }
@@ -287,6 +288,12 @@ static void on_setting(struct uapp *a) {
     if (!start_menu_open) prepare();   // the list's style, the scale, the font
 }
 
+// The desktop hears of a setting as WIN_DESK_CONF, once the compositor has
+// read it; of the font and the scale here.
+static void on_font(struct uapp *a) { on_setting(a); desk_setting_changed(); }
+
+static void on_notify(struct uapp *a, uint32_t id, int action) { (void)a; desk_notified(id, action); }
+
 static void on_start(struct uapp *a) {
     g_app = a;
     start_store_load();
@@ -303,6 +310,7 @@ static void on_start(struct uapp *a) {
     cards_start(a);
     toasts_start(a);
     bar_start(a);
+    desk_start();
     uapp_serve_diag("start", report_answer);
 }
 
@@ -317,5 +325,7 @@ int main(void) {
         .on_tick = on_tick,
         .on_event = on_event,
         .on_setting = on_setting,
+        .on_font = on_font,
+        .on_notify = on_notify,
     });
 }

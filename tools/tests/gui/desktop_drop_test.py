@@ -4,10 +4,10 @@
 WHAT THIS IS
 ------------
 A drag that rests on a desktop icon says what a release does there, and
-the release does it (userland/apps/system/toywm/desktop.c, "dropping ONTO an icon"):
+the release does it (userland/apps/system/deskshell/desk_verbs.c, desk_takes()):
 
   1. Each icon is drawn with its TYPE's art -- a folder, a text file, a
-     picture, the Recycle Bin -- read from `gui icons --json`'s "art",
+     picture, the Recycle Bin -- read from DebugConsole.desktop()'s "art",
      the same lookup the draw loop paints with. Then a picture becomes
      its thumbnail ("thumb", made by /bin/thumb into the cache) and a
      folder shows the pictures inside it ("peeks"); a text file does not.
@@ -54,7 +54,7 @@ check = _res.check
 
 
 def icons(dbg):
-    j = dbg.json("gui icons --json")
+    j = dbg.desktop()
     return {i["name"]: i for i in j.get("icons", [])}, j.get("drop", "")
 
 
@@ -219,7 +219,7 @@ def run(dbg, qmp):
     # place in the order. Without it, the same drop moves it (the control).
     def drop_on_bare(name):
         i = icons(dbg)[0][name]
-        dbg.drag(*centre(i), *EMPTY_SPOT, steps=16)
+        dbg.drag_real(qmp, *centre(i), *EMPTY_SPOT, steps=8)
         time.sleep(1.5)
         dbg.settle()
         j = icons(dbg)[0][name]

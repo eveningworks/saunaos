@@ -3,6 +3,7 @@
 #include "wm_shellbar.h"
 
 #include "wm_internal.h"
+#include "wm_desklets.h"
 #include "wm_shell.h"
 #include "wm_glass.h"
 #include "wm_log.h"
@@ -443,6 +444,12 @@ void wm_shellbar_request(int what, uint32_t b, int c, const struct win_shell_rec
             if (a) open_app(a);
         }
         g_press_shift = 0;
+        return;
+    case WIN_SHELL_WIN_WIDGET:
+        wm_desklets_add(b, r->x, r->y);
+        return;
+    case WIN_SHELL_WIN_WIDGET_EDIT:
+        wm_desklets_set_edit(b != 0);
         return;
     case WIN_SHELL_WIN_ORDER:
         taskbar_order_button(b, (c & WIN_ORDER_GROUP) != 0, (c & WIN_ORDER_FIRST) != 0, (c & WIN_ORDER_LAST) != 0);

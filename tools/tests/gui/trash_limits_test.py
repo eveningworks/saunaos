@@ -51,7 +51,7 @@ check = _res.check
 
 
 def icons(dbg):
-    return {i["name"]: i for i in dbg.json("gui icons --json").get("icons", [])}
+    return {i["name"]: i for i in dbg.desktop().get("icons", [])}
 
 
 def wait_for(fn, timeout=10.0):

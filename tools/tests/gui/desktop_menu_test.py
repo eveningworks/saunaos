@@ -95,7 +95,7 @@ def shot(qmp, tmp, name):
 
 
 def icons(dbg):
-    return dbg.json("gui icons --json").get("icons", [])
+    return dbg.desktop().get("icons", [])
 
 
 def icon(dbg, name):
@@ -227,7 +227,7 @@ def check_keyboard(dbg, res):
     res.check("a letter opens Icon size >", opened, f"sub={m.get('sub')}")
     dbg.key("l")                         # Large: commits
     time.sleep(0.6)
-    size = dbg.json("gui icons --json").get("size_word")
+    size = dbg.desktop().get("size_word")
     res.check("...and a second commits Large", size == "large" and not dbg.ctxmenu().get("open"),
               f"size={size}")
     dbg.rclick(*EMPTY)

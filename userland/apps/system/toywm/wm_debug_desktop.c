@@ -1,10 +1,8 @@
 // The `gui` reports on the DESKTOP'S OWN SURFACES: the Start menu, the
 // right-click menu, the taskbar and its peek, the switcher, the dialogs,
 // the login and Leave pages, the notifications, Quick Settings, the
-// on-screen keyboard and the desktop's icons. See wm_debug.c for the
-// layout.
+// on-screen keyboard and the icon cache. See wm_debug.c for the layout.
 #include "wm_debug_internal.h"
-#include "desktop.h"   // desktop_icon_geometry -- `gui icons`
 #include "wm_taskbar.h"
 #include "wm_shell.h"
 #include "wm_winview.h"
@@ -562,7 +560,8 @@ int run_osk(struct dbg_out *o, char *p) {
     return 1;
 }
 
-// The icon cache: what has been decoded, and at which size.
+// THE COMPOSITOR'S icon cache: what has been decoded, and at which size. The
+// desktop's icons are the shell's (`diag start icons N`).
 //
 // It exists so a test can assert the cache IS a cache. "The icon is
 // drawn" says nothing about whether the file was decoded once or on
@@ -572,32 +571,8 @@ int run_osk(struct dbg_out *o, char *p) {
 void cmd_icons(struct dbg_out *o, int json) {
     int n = icon_cache_count();
     if (json) {
-        // ...and the desktop's icons themselves: rect and label line
-        // count per visible entry, from the same function the hit test
-        // uses, so a test clicks what the desktop says is there.
-        dbg_out_printf(o, "{\"cached\":%d,\"deferred\":%lu,\"warmed\":%d,"
-                       "\"size\":%d,\"size_word\":\"%s\",\"icons\":[",
-                       n, icon_cache_deferred_misses(), wm_icons_warmed(),
-                       desktop_icon_px(), desktop_icon_size_word());
-        int first = 1;
-        for (int i = 0; i < desktop_icon_count(); i++) {
-            const char *name, *kind; int x, y, w, h, lines, peeks = 0;
-            if (!desktop_icon_geometry(i, &name, &x, &y, &w, &h, &lines, &kind)) continue;
-            int thumb = desktop_icon_preview(i, &peeks);   // before the printf reads `peeks`
-            dbg_out_printf(o, "%s{\"name\":\"", first ? "" : ",");
-            dbg_out_jstr(o, name);
-            dbg_out_printf(o, "\",\"kind\":\"%s\",\"art\":\"%s\",\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,\"lines\":%d,\"selected\":%s,\"hovered\":%s,\"renaming\":%s,\"target\":%s,\"thumb\":%s,\"peeks\":%d}",
-                           kind, desktop_icon_art(i), x, y, w, h, lines,
-                           desktop_icon_selected(i) ? "true" : "false",
-                           desktop_hovered_icon() == i ? "true" : "false",
-                           desktop_renaming() == i ? "true" : "false",
-                           desktop_drop_target() == i ? "true" : "false",
-                           thumb ? "true" : "false", peeks);
-            first = 0;
-        }
-        // What a release would do where a drag rests now, "" for nothing.
-        const char *drop = desktop_drop_label();
-        dbg_out_printf(o, "],\"drop\":\"%s\"}\r\n", drop ? drop : "");
+        dbg_out_printf(o, "{\"cached\":%d,\"deferred\":%lu,\"warmed\":%d}\r\n",
+                       n, icon_cache_deferred_misses(), wm_icons_warmed());
         return;
     }
     dbg_out_printf(o, "icons: %d cached (name,size pairs decoded and scaled), "

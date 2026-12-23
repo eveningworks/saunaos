@@ -367,8 +367,8 @@ Convert Calculator first. Its grid is pure arithmetic today, it's
 `multi_instance` so two windows can be compared side by side, and if the
 engine can't express a uniform button grid it can't express anything.
 
-**The WM's `desktop.c` and `uopen.c` onto `lib/uappentry`** (2026-10-02).
-Four programs read `/usr/wm/applications`: the WM's `desktop.c`, `uopen.c`
+**The application registry (`uappreg.c`) and `uopen.c` onto `lib/uappentry`** (2026-10-02).
+Four programs read `/usr/wm/applications`: the registry, `uopen.c`
 (Exec= by stem, Handles=), Task Manager and Crash Reports. The last two
 moved to `lib/uappentry` (read one entry, walk them, find by `Exec=`, on
 `uconf`) when it was written; the WM's loader and `uopen.c` move when each

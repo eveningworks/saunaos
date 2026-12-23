@@ -47,7 +47,7 @@ KEY_SUPER = "0xf795"
 
 
 def icons(dbg):
-    return {i["name"] for i in (dbg.json("gui icons --json") or {}).get("icons", [])}
+    return {i["name"] for i in (dbg.desktop() or {}).get("icons", [])}
 
 
 def menu_apps(dbg):

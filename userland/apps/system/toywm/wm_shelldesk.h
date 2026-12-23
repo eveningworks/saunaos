@@ -17,12 +17,8 @@
 // **IT HAS THE KEYS WHILE NO WINDOW HAS THE FOCUS**, and is told so with the
 // WIN_EV_FOCUS a window gets.
 //
-// **BEHIND A SWITCH UNTIL THE ICONS HAVE MOVED** (`gui shell desk on|off`, off
-// from the start): on, toywm's own icons (desktop.h) are neither drawn nor
-// asked anything, whether or not the shell has a surface up.
-
-int  wm_shelldesk_on(void);
-void wm_shelldesk_set(int on);
+// **WITH NO SHELL THERE ARE NO ICONS**: the wallpaper stands, and a press or a
+// key on it does nothing.
 
 // windows[] index of the surface, placed, when it has a frame of the work
 // area's size to show; -1 for none. Is it what the pointer is over -- the bare
@@ -33,10 +29,16 @@ int  wm_shelldesk_at(int mx, int my);
 int  wm_shelldesk_is(int pid, uint32_t window);
 
 // A press (`bit`, a WIN_MOUSE_BTN_*) no window took, and a key with no window
-// to go to: 1 when the desktop is the shell's, whether or not it has a surface
-// to hear it.
-int  wm_shelldesk_press(int mx, int my, unsigned bit);
-int  wm_shelldesk_key(int key, unsigned mods);
+// to go to. EITHER IS THE PERSON AT THE DESKTOP, so what the shell starts from
+// it may take the focus from whichever window has it (wm_attention.c), as what
+// toywm itself launches may.
+void wm_shelldesk_press(int mx, int my, unsigned bit);
+void wm_shelldesk_key(int key, unsigned mods);
+// windows[] index of the desktop's open menu, -1 for none: it has the keys
+// whichever window has the focus.
+int  wm_shelldesk_menu(void);
+// Start's "Add to desktop": the shell writes the launcher.
+void wm_shelldesk_add_launcher(const char *app_id);
 
 // From wm_client.c: windows[idx], just created with WIN_DIALOG_SHELL_DESK, is
 // the desktop's (renumbers windows[]); a frame of w x h presented; and, once
@@ -47,7 +49,8 @@ void wm_shelldesk_adopt(int idx);
 int  wm_shelldesk_presented(int idx, int w, int h);
 void wm_shelldesk_ink(const struct window *w, const struct win_damage *dmg);
 
-// Once a frame: the work area and the keys, told to the shell when they change.
+// Once a frame: the work area, the keys, what the watches of the desktop's
+// folders saw and how the desklets stand, told to the shell when they change.
 void wm_shelldesk_poll(void);
 // Over the wallpaper just painted, inside the scene's clip: the inked parts.
 // ONCE PER PAINT OF WHAT IS UNDER IT, or a soft edge is blended twice.

@@ -299,10 +299,10 @@ def run(dbg, qmp, res):
     sh(f"chmod 755 {ONDESK}")
 
     def icon():
-        return next((i for i in dbg.json("gui icons --json").get("icons", [])
+        return next((i for i in dbg.desktop().get("icons", [])
                      if "hello.sh" in (i.get("name") or i.get("label") or "")), None)
     ic = poll(icon, 15)
-    res.check("the script is on the desktop", ic is not None, str(dbg.json("gui icons --json"))[:400])
+    res.check("the script is on the desktop", ic is not None, str(dbg.desktop())[:400])
     dbg.open_app("Calculator")
     calc = dbg.window_settled("Calculator")
     if ic and calc:

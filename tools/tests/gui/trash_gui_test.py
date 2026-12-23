@@ -68,7 +68,7 @@ def run(dbg, qmp, res):
         sh(f"touch /home/user/Desktop/{name}")
         fi, end = None, time.time() + 10
         while fi is None and time.time() < end:   # the desktop polls its folder
-            icons = dbg.json("gui icons --json") or {}
+            icons = dbg.desktop() or {}
             fi = next((i for i in icons.get("icons", []) if i["name"] == name), None)
             if fi is None:
                 dbg.settle()
@@ -78,7 +78,7 @@ def run(dbg, qmp, res):
         dbg.settle()
         dbg.key(K_DELETE, mods=mods)
         dbg.settle()
-        btns = (dbg.json("gui dialog --json") or {}).get("buttons", [])
+        btns = (dbg.dialog() or {}).get("buttons", [])
         if len(btns) != 2:
             return None, f"dialog buttons {btns}"
         dbg.send(f"gui click {btns[0]['cx']} {btns[0]['cy']}")

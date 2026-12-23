@@ -360,3 +360,4 @@ Reproduce: `make clean-disk && make iso && python3 tools/runners/ondemand_sweep.
   harness rot, not the dynamic-userland change; cause not established.
 
 Reproduce: `python3 tools/tests/sweep/ansi_cursor_test.py` (boots its own guest).
+- [ ] **`glass_test`'s "frosted: the same edge is spread out" AND "wallpaper: a window beneath does not show through" FAIL EVERY RUN** (2026-12-23, 5 of 5 on the dev laptop, 2 of them at 089eed1e6; Start is not up in the picture; cause NOT established) -- details in test-flakes-details.md

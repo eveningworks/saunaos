@@ -46,7 +46,7 @@ check = _res.check
 
 
 def icons(dbg):
-    return (dbg.json("gui icons --json") or {}).get("icons", [])
+    return (dbg.desktop() or {}).get("icons", [])
 
 
 def by_name(dbg, name):

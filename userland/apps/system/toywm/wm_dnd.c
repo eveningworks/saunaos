@@ -6,8 +6,9 @@
 // the clipboard page's DRAG SLOT (media/uclip.h), and this file offers
 // the drag to whatever the held pointer is over that is NOT the source:
 // WIN_EV_DRAG_OVER while it hovers, DRAG_LEAVE when it moves on, DROP
-// on the release. The desktop is a target too (files land in
-// /home/user/Desktop) and a source (a file icon dragged onto a window).
+// on the release. The desktop's icons are a window of the desktop shell's
+// (wm_shelldesk.h) and so a target and a source like any other, but for
+// lying under every window.
 //
 // This is Wayland's wl_data_device shape -- the compositor brokers,
 // the data rides shared memory, the source and target never meet --
@@ -27,8 +28,7 @@
 // client-drawn ghost stopped at its window's edge and had to be
 // repainted by the client on every move. What a release would do comes
 // from the window under the pointer (WIN_REQ_DRAG_FEEDBACK, as Wayland's
-// wl_data_offer.accept), from the desktop's own label, or from this
-// file for a title bar and the desktop's background.
+// wl_data_offer.accept), or from this file for a title bar.
 #include "wm_internal.h"
 #include "wm_taskbar.h"   // taskbar_band_hit()
 #include "wm_shelldesk.h"
@@ -37,7 +37,6 @@
 #include "base/uworker.h"
 #include "wm_dnd.h"
 #include "wm_rawin.h"
-#include "desktop.h"
 #include "ui/uui.h"
 #include "ui/utheme.h"
 #include "media/uclip.h"
@@ -50,12 +49,11 @@
 
 static int g_active;
 static int g_count;
-static int g_src_pid;      // the dragging client, 0 for the desktop
+static int g_src_pid;      // the dragging client
 static int g_src_desk;     // ...from the shell's desktop, whose icons are drawn carried
 static int g_own_ground;   // and the pointer is over it: no second picture of them
 static int g_off_desk;     // ...or is not, this tick (wm_dnd.h)
 static struct wm_ref g_over;   // the window under the pointer
-static int g_took_drop;    // set on the tick a drop went to a window
 // The image: the first item's type icon, its alpha cut to 80% once at
 // the start, so every frame is a plain alpha blit.
 #define ICON_PX 48
@@ -76,14 +74,13 @@ static int g_sent_x, g_sent_y;
 static unsigned g_sent_mods;
 
 int wm_dnd_active(void) { return g_active; }
-int wm_dnd_took_drop(void) { return g_took_drop; }
 int wm_dnd_off_desk(void) { return g_off_desk; }
 int wm_dnd_from_desk(void) { return g_active && g_src_desk; }
 
 // THE FIRST ITEM'S ICON, in two steps off the frame: whether it is a folder
 // is a stat (on the worker, base/uworker.h), and the icon itself may be a
 // decode the cache defers -- so the name is kept, and asked for again each
-// frame until it is there (icon_fill()).
+// tick until it is there (icon_fill()).
 static char g_icon_name[64];   // the icon to show, "" for none yet
 static unsigned g_icon_seq;    // which drag a finished lookup belongs to
 
@@ -144,7 +141,6 @@ static void begin(int pid, int count) {
     g_src_pid = pid;
     g_src_desk = g_own_ground = 0;
     g_over = WM_REF_NONE;
-    g_took_drop = 0;
     g_ghost_on = 0;
     g_sent_x = g_sent_y = -1;
     g_fb_pid = 0;
@@ -169,7 +165,6 @@ void wm_dnd_start(int pid, uint32_t window, int count) {
     begin(pid, count > 0 ? count : 1);
     g_src_desk = wm_shelldesk_is(pid, window);
 }
-void wm_dnd_start_desktop(int count) { begin(0, count > 0 ? count : 1); }
 
 static void leave_current(void) {
     struct window *w = wm_ref_get(g_over);
@@ -181,7 +176,7 @@ static void leave_current(void) {
 }
 
 void wm_dnd_end(int pid) {
-    if (!g_active || (g_src_pid && pid != g_src_pid)) return;
+    if (!g_active || pid != g_src_pid) return;
     leave_current();
     g_active = 0;
     WM_REDRAW();
@@ -189,16 +184,10 @@ void wm_dnd_end(int pid) {
 
 // The topmost window under the pointer whose CONTENT the pointer is
 // over, excluding the source's own windows -- its toolkit has those.
-// THREE ANSWERS: an index; NOWHERE, the desktop background; and
-// SOURCE, covered by the dragging client's own window (or a title bar,
-// which takes nothing). The release cares about the difference: a
-// drop over the source is its toolkit's, over nowhere the desktop's --
-// the first version folded both into -1 and moved a file dropped
-// inside its own pane onto the desktop.
-// A FOURTH, the TASKBAR, which takes nothing (Windows 11's rule): its
+// THREE ANSWERS: an index; SOURCE, covered by the dragging client's own
+// window (or a title bar, which takes nothing), where a drop is its
+// toolkit's; and the TASKBAR, which takes nothing (Windows 11's rule): its
 // buttons raise their windows for a drop to land in (wm_shellbar_dnd()).
-// It was NOWHERE once, and a file let go over a button moved to the Desktop.
-#define NOWHERE (-1)
 #define SOURCE  (-2)
 #define TASKBAR (-3)
 static int over_strip(int mx, int my) {
@@ -213,23 +202,19 @@ static int target_under(int mx, int my) {
         struct window *w = windows[i];
         if (w->state == WIN_MINIMIZED) continue;
         if (!uui_hit(w->x, w->y, w->w, w->h, mx, my)) continue;
-        if (g_src_pid && w->client_pid == g_src_pid) return SOURCE;
+        if (w->client_pid == g_src_pid) return SOURCE;
         if (!w->popup && my < w->y + WM_TITLEBAR_H) return SOURCE;
         return wm_client_is_client_window(w) ? i : SOURCE;
     }
-    // THE SHELL'S DESKTOP IS A CLIENT'S WINDOW, there or not: never NOWHERE.
-    if (wm_shelldesk_on()) {
-        int d = wm_shelldesk_at(mx, my) ? wm_shelldesk_target() : -1;
-        return d >= 0 && windows[d]->client_pid != g_src_pid ? d : SOURCE;
-    }
-    return NOWHERE;
+    // The desktop itself, a client's window as well -- when there is a shell.
+    int d = wm_shelldesk_at(mx, my) ? wm_shelldesk_target() : -1;
+    return d >= 0 && windows[d]->client_pid != g_src_pid ? d : SOURCE;
 }
 
 // Over something that will take NOTHING from a release here: another
 // window's title bar, a window that is not a client's (the WM's own
 // popups), or the taskbar. The source's own windows are excluded -- its
-// toolkit decides there -- and so is the desktop background, which takes
-// files.
+// toolkit decides there -- and so is the desktop, which takes files.
 int wm_dnd_refused_at(int mx, int my) {
     if (!g_active) return 0;
     if (over_strip(mx, my)) return 1;
@@ -239,7 +224,7 @@ int wm_dnd_refused_at(int mx, int my) {
         struct window *w = windows[i];
         if (w->state == WIN_MINIMIZED) continue;
         if (!uui_hit(w->x, w->y, w->w, w->h, mx, my)) continue;
-        if (g_src_pid && w->client_pid == g_src_pid) return 0;
+        if (w->client_pid == g_src_pid) return 0;
         return target_under(mx, my) == SOURCE;
     }
     return 0;
@@ -249,30 +234,22 @@ int wm_dnd_refused_at(int mx, int my) {
 // answer while it is the one under the pointer; nothing until it has
 // answered, so a stale "Move to" never shows over the next window.
 static void chip_for(int t, int mx, int my) {
-    int copy = (wm_rawin_pointer_mods() & KEY_MOD_CTRL) != 0;
-    const char *dl = desktop_drop_label();
     g_chip[0] = '\0';
-    if (dl) {
-        k_strlcpy(g_chip, dl, sizeof g_chip);
-    } else if (t == NOWHERE) {
-        // The desktop's own icon drag over its background is a rearrange.
-        if (g_src_pid) k_strlcpy(g_chip, copy ? "Copy to Desktop" : "Move to Desktop", sizeof g_chip);
-    } else if (wm_dnd_refused_at(mx, my)) {
+    if (wm_dnd_refused_at(mx, my)) {
         k_strlcpy(g_chip, "Cannot drop here", sizeof g_chip);
     } else {
         int pid = t >= 0 ? windows[t]->client_pid : g_src_pid;
         if (pid && pid == g_fb_pid) {
-            if (g_fb_accepted) k_strlcpy(g_chip, g_fb_text, sizeof g_chip);
+            if (g_fb_accepted || g_fb_text[0]) k_strlcpy(g_chip, g_fb_text, sizeof g_chip);   // or why not
             else if (pid != g_src_pid) k_strlcpy(g_chip, "Cannot drop here", sizeof g_chip);
         }
     }
 }
 
 // The image's parts for the pointer at (mx, my): the icon (and the stack
-// behind it), the count badge, the chip under it. The desktop's own drag
-// draws its icons itself, so it gets the chip alone -- the shell's while the
-// pointer is over it.
-static int shows_icon(void) { return g_src_pid && g_icon_w && !g_own_ground; }
+// behind it), the count badge, the chip under it. The desktop draws its own
+// icons carried, so over itself it gets the chip alone.
+static int shows_icon(void) { return g_icon_w && !g_own_ground; }
 
 struct ghost { int ix, iy, cx, cy, cw, ch, bx, by, br; };
 
@@ -331,8 +308,9 @@ static void ghost_update(int mx, int my, int t) {
 }
 
 void wm_dnd_motion(int mx, int my, uint8_t buttons) {
-    g_took_drop = g_off_desk = 0;
+    g_off_desk = 0;
     if (!g_active) return;
+    icon_fill();   // here and not in the draw: it makes the image bigger than the frame's damage
     int t = target_under(mx, my);
     g_off_desk = g_src_desk && !wm_shelldesk_at(mx, my);
     if (buttons & 0x1) {
@@ -341,26 +319,16 @@ void wm_dnd_motion(int mx, int my, uint8_t buttons) {
         int news = mx != g_sent_x || my != g_sent_y || mods != g_sent_mods;
         if (over != wm_ref_get(g_over)) { leave_current(); g_over = wm_ref_of(over); news = 1; }
         g_sent_x = mx; g_sent_y = my; g_sent_mods = mods;
-        desktop_drop_hover(t == NOWHERE ? mx : -1, t == NOWHERE ? my : -1);
         if (t >= 0 && news) wm_client_send_mouse(windows[t], WIN_EV_DRAG_OVER, mx, my, 0);
-        ghost_update(mx, my, t);   // after the hover, which can change the label
+        ghost_update(mx, my, t);
         return;
     }
-    // The release. Over a window: its drop. Over the desktop
-    // BACKGROUND: the desktop's, unless the desktop is the source (its
-    // own icon drag). Over the source: nothing -- its toolkit has it.
+    // The release. Over a window: its drop. Over the source: nothing --
+    // its toolkit has it.
     if (t >= 0) {
         wm_client_send_mouse(windows[t], WIN_EV_DRAG_OVER, mx, my, 0);
         wm_client_send_mouse(windows[t], WIN_EV_DROP, mx, my, 0);
-        g_took_drop = 1;
-    } else if (t == NOWHERE && g_src_pid != 0 && desktop_drop_here(mx, my)) {
-        g_took_drop = 1;
-    } else if (t == TASKBAR) {
-        g_took_drop = 1;   // refused: the desktop's own icons go back to their cells
     }
-    // A window's drag is over: no icon stays lit. The desktop's own drag
-    // keeps its target for desktop_update_drag(), which runs next.
-    if (g_src_pid != 0) desktop_drop_hover(-1, -1);
     g_over = WM_REF_NONE;
     g_active = 0;
     // THE SLOT IS NOT CLEARED HERE. The target reads it when it gets
@@ -373,7 +341,6 @@ void wm_dnd_motion(int mx, int my, uint8_t buttons) {
 
 void wm_dnd_draw(int mx, int my) {
     if (!g_active) return;
-    icon_fill();   // a deferred icon, once it is there
     int x, y, w, h;
     if (!ghost_rect(mx, my, &x, &y, &w, &h)) return;
     struct ugfx_surface *s = wm_surface();

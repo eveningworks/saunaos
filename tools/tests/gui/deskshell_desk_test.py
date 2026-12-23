@@ -1,20 +1,21 @@
 #!/usr/bin/env python3
 """tools/tests/gui/deskshell_desk_test.py -- the desktop shell's surface for the desktop's icons.
 
-The icons are moving into /bin/wm/system/deskshell (docs/design/deskshell-design.md,
-"The desktop's icons (stage 5)"). This is step 4: a see-through surface the size
-of the work area, blended by toywm over the wallpaper and under every window,
-with the pointer, the keys and file drags routed to it -- up only with
-`gui shell desk on`, where the shell shows ~/Desktop plainly. alphawin_uitest.c
-has the toolkit's half (the alpha, the partial frames), on the host.
+The icons are /bin/wm/system/deskshell's (docs/design/deskshell-design.md,
+"The desktop's icons (stage 5)"): a see-through surface the size of the work
+area, blended by toywm over the wallpaper and under every window, with the
+pointer, the keys and file drags routed to it. What is done with an icon is
+desktop_menu_test.py's and desktop_drop_test.py's; alphawin_uitest.c has the
+toolkit's half (the alpha, the partial frames), on the host.
 
-  * OFF, from the start: no surface, and toywm's own icons;
-  * ON with the shell STOPPED: the wallpaper alone. That picture is what the
-    rest is compared with: let go on, the icons are ink on it and everything
+  * "Show desktop icons" OFF: the wallpaper alone. That picture is what the
+    rest is compared with: on again, the icons are ink on it and everything
     between them is the same pixel for pixel;
   * the tiles with ink are few, and a hover paints an icon, not the screen;
-  * a press selects and RAISES AND FOCUSES NOTHING; a right and a middle press
-    are the shell's too, and toywm opens no menu of its own;
+  * a press selects and RAISES AND FOCUSES NOTHING; a right press opens the
+    shell's menu and none of toywm's, and a middle one is the shell's too;
+  * A FOLDER OPENED FROM IT WHILE ANOTHER WINDOW HAS THE FOCUS takes the focus,
+    as what toywm starts does;
   * the selection is laid over the wallpaper once: how white it is, is measured;
   * a window over an icon takes the pointer, its title bar too, and the icon
     under it goes out;
@@ -24,8 +25,8 @@ has the toolkit's half (the alpha, the partial frames), on the host.
     nothing of the desktop behind it; Esc ends it whoever has the focus; a file
     from the File Manager is dropped on it;
   * the work area changed, the surface is its size again;
-  * the shell KILLED, the icons go, and the next shell has them up; OFF, they
-    are toywm's again and the shell keeps no surface.
+  * the shell KILLED, the icons go, and the next shell has them up, each where
+    it was put.
 
 All of it under `gui damage verify on`: a tile blended twice, or one missed, is
 a frame that differs from a whole repaint.
@@ -79,11 +80,13 @@ def desk(dbg):
 
 
 def report(dbg):
-    """The shell's half (`diag start desk`); NONE while there is no shell to ask."""
+    """The shell's half (`diag start desk`, and its icons); NONE while there is no shell to ask."""
     try:
-        return dbg.json("diag start desk")
+        r = dbg.json("diag start desk")
     except ValueError:
         return NONE
+    r["icons"] = dbg.desktop()["icons"]
+    return r
 
 
 def icon(dbg, name):
@@ -160,23 +163,20 @@ def bare_spot(dbg):
 
 
 def ink(dbg, qmp, res, tmp):
-    """The picture of the bare wallpaper, or None when there is no surface to go on with."""
-    d = desk(dbg)
-    res.check("off from the start: no surface, and toywm draws the icons",
-              not d["on"] and d["surface"] == -1 and not report(dbg)["up"] and
-              len(dbg.json("gui icons --json")["icons"]) > 0, str(d))
+    """The picture of the bare wallpaper, or None when there is no surface to go on with.
+
+    The icons are off for it by their own setting: a surface with no ink."""
     dbg.send("gui warp 2 2")
+    dbg.send("sh config set desktop.show_icons off")
+    bare = poll(lambda: desk(dbg)["shown"] and desk(dbg)["tiles"][0] == 0, 10.0)
     dbg.settle()
-    pid = shell(dbg)["host"]
-    dbg.send(f"sh kill -STOP {pid}")
-    dbg.send("gui shell desk on")
-    dbg.settle()
+    res.check("with the icons off the surface has no ink", bool(bare), str(desk(dbg)))
     ground = picture(qmp, tmp, "ground")
-    dbg.send(f"sh kill -CONT {pid}")
+    dbg.send("sh config set desktop.show_icons on")
     up = poll(lambda: shown(dbg), 15.0)
     dbg.settle()
     d, r = desk(dbg), report(dbg)
-    if not res.check("on, the shell's surface is up, the work area's size and place",
+    if not res.check("the shell's surface is up, the work area's size and place",
                      bool(up) and d["rect"] == d["area"] and r["size"] == d["area"][2:] and r["at"] == d["area"][:2],
                      f"{d} {r}"):
         return None
@@ -222,8 +222,13 @@ def pointer(dbg, qmp, res, tmp, ground, pids):
     s = lit_strength(ground, picture(qmp, tmp, "selected"), a, a["w"])
     res.check("the selection is laid over the wallpaper once: 0.22 of white", 0.18 < s < 0.26, f"{s:.2f}")
     dbg.rclick(bx, by)
-    res.check("a right press is the shell's, and toywm opens no menu",
-              report(dbg)["others"] == 2 and not dbg.ctxmenu().get("open"), f"{report(dbg)['others']} {dbg.ctxmenu()}")
+    opened = bool(poll(lambda: report(dbg)["menu"], 5.0))
+    res.check("a right press opens the shell's menu, and none of toywm's",
+              opened and report(dbg)["others"] == 2 and not (dbg.json("gui ctxmenu --json") or {}).get("open"),
+              f"{report(dbg)['others']} {report(dbg)['menu']}")
+    dbg.key("0x1b")
+    res.check("...which Esc closes, though a window has the focus",
+              bool(poll(lambda: not report(dbg)["menu"], 5.0)) and focused(dbg) == TITLE, f"{focused(dbg)}")
     dbg.warp_cursor(qmp, bx, by)
     qmp.click("middle")
     res.check("...a middle one too", bool(poll(lambda: report(dbg)["others"] == 6, 5.0)),
@@ -248,6 +253,21 @@ def pointer(dbg, qmp, res, tmp, ground, pids):
     r = report(dbg)
     res.check("...nor under its title bar", w["y"] < y < w["content"]["y"] and w["x"] < x < w["x"] + w["w"] and
               r["hovered"] == -1, f"window {w['x']},{w['y']} content {w['content']}, at {x},{y}: {r['hovered']}")
+
+
+def opened_from_it(dbg, res):
+    """A folder double-clicked while a window has the focus: its window takes it."""
+    dbg.focus_window(TITLE)
+    was, (x, y) = focused(dbg), mid(icon(dbg, "desk_box"))
+    dbg.click(x, y, settle=False)
+    dbg.click(x, y)
+    up = poll(lambda: (focused(dbg) or "").endswith(fm.TITLE), 20.0)
+    res.check("a folder opened from the desktop takes the focus from the window that had it",
+              was == TITLE and bool(up), f"{was} -> {focused(dbg)}, {[w['title'] for w in dbg.windows()]}")
+    if up:
+        t = focused(dbg)
+        dbg.close_window(t)
+        dbg.wait_gone(t)
 
 
 def keys(dbg, res, pids):
@@ -393,13 +413,13 @@ def life(dbg, res):
     dbg.send("sh config unset desktop.taskbar.position")
     poll(lambda: desk(dbg)["area"] == a0 and shown(dbg), 10.0)
     pid = shell(dbg)["host"]
+    dbg.settle()
+    at = {i["name"]: (i["x"], i["y"]) for i in report(dbg)["icons"]}
     dbg.send(f"gui kill {pid}")
     s = ready(dbg, not_pid=pid)
-    res.check("the shell killed, the next one has the icons up", bool(s) and bool(poll(lambda: shown(dbg), 15.0)),
-              f"{desk(dbg)}")
-    dbg.send("gui shell desk off")
-    gone = poll(lambda: desk(dbg)["surface"] == -1 and not report(dbg)["up"], 5.0)
-    res.check("off again, the shell keeps no surface", bool(gone), f"{desk(dbg)}")
+    again = poll(lambda: shown(dbg) and {i["name"]: (i["x"], i["y"]) for i in report(dbg)["icons"]} == at, 15.0)
+    res.check("the shell killed, the next one has the icons up, each where it was", bool(s) and bool(again),
+              f"{at} -> {[(i['name'], i['x'], i['y']) for i in report(dbg)['icons']]}")
 
 
 def run(dbg, qmp, res, tmp):
@@ -414,6 +434,7 @@ def run(dbg, qmp, res, tmp):
         ground = ink(dbg, qmp, res, tmp)
         if ground:
             pointer(dbg, qmp, res, tmp, ground, pids)
+            opened_from_it(dbg, res)
             keys(dbg, res, pids)
             carry(dbg, qmp, res, tmp, ground)
             carried_off(dbg, qmp, res)
@@ -425,7 +446,7 @@ def run(dbg, qmp, res, tmp):
     finally:
         qmp.mouse_up()
         dbg.damage_verify(False)
-        dbg.send("gui shell desk off")
+        dbg.send("sh config unset desktop.show_icons")
         dbg.send("sh config unset desktop.taskbar.position")
         for pid in pids:
             dbg.send(f"gui kill {pid}")

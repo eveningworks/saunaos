@@ -107,7 +107,7 @@ def settings_check(dbg):
 
 
 def desktop_names(dbg):
-    return [i["name"] for i in dbg.json("gui icons --json").get("icons", [])]
+    return [i["name"] for i in dbg.desktop().get("icons", [])]
 
 
 def wait_for(what, timeout=20.0):

@@ -73,7 +73,7 @@ def cat(dbg, path):
 
 def dialog(dbg):
     try:
-        return dbg.json("gui dialog --json") or {}
+        return dbg.dialog() or {}
     except ValueError:
         return {}
 

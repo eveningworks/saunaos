@@ -149,7 +149,7 @@ def checks(dbg, qmp, res, tmp):
     icons = {}
     deadline = time.time() + 15
     while time.time() < deadline:
-        icons = {i["name"]: i for i in dbg.json("gui icons --json")["icons"]}
+        icons = {i["name"]: i for i in dbg.desktop()["icons"]}
         if ready(icons):
             break
         time.sleep(0.5)   # sleep-ok: polling the desktop's own report, not a pause
@@ -157,7 +157,7 @@ def checks(dbg, qmp, res, tmp):
     res.check("the desktop shows the dot-files under hidden=on, the pictures as thumbnails", have,
               f"icons={sorted(icons)}")
     if have:
-        px = dbg.json("gui icons --json")["size"]
+        px = dbg.desktop()["size"]
         dbg.settle()
         png = os.path.join(tmp, "desk_hidden.png")
         qmp.screenshot(png)
