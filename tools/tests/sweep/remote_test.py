@@ -28,7 +28,8 @@ WHAT IT CHECKS
      slow, so the round-trip checks alone cannot see it -- which is why
      one check reads the server's own log for the negotiated values.
   7. A LOST DATAGRAM IS RECOVERED inside tftpd's give-up time, wherever
-     in a window it falls -- `remote.py flash` used to die on one.
+     in a window it falls -- `remote.py flash` used to die on one. And a
+     block that arrives EARLY is kept, with no timeout at all.
   8. `exit` ends a telnet session from the client's side -- the server
      closes the connection -- while `exit now` (not a number) does not;
      Ctrl-D at an empty prompt closes it too.
@@ -307,6 +308,22 @@ def main():
                     f"{err or 'no error'}, {len(got)} of {size} bytes, "
                     f"{took:.1f}s")
 
+        # 7a. A BLOCK THAT ARRIVES EARLY IS KEPT. Linux's fq_codel sends a
+        #     last block that fits one frame ahead of the fragmented ones
+        #     before it; tftpd dropped it and waited out its timeout. The
+        #     windows go out as 3 1 2, 5 4 6 and 8 7. The bytes alone pass on
+        #     the old server too, two seconds a window later, so the check is
+        #     that three windows took three sends.
+        back = os.path.join(tmp, "earlyback.bin")
+        stats = {}
+        rmod.do_put("127.0.0.1", TFTP_PORT, src, "/tmp/early.bin", 15.0,
+                    quiet=True, early=(3, 5, 8), stats=stats)
+        remote("get", "/tmp/early.bin", back)
+        got = open(back, "rb").read() if os.path.exists(back) else b""
+        r.check("blocks that arrive ahead of their window's others are kept",
+                got == data and stats["windows"] == 3,
+                f"{len(got)} of {size} bytes, {stats['windows']} windows sent for 3")
+
         # 7b. AND A GET WHOSE ACK GOES MISSING OR ARRIVES STALE: the
         #     server must resend the window it holds, not read on. It
         #     once refilled the window on every resend, so the blocks
@@ -329,11 +346,13 @@ def main():
         #    on the far side.
         hello = os.path.join(REPO, "seed", "sync", "bin", "hello")
         if os.path.exists(hello):
-            remote("put", hello, "/bin/hello_rt")
-            run = remote("exec", "hello_rt")
+            # Into the account's own folder: tftpd runs as User=user, and
+            # /bin refuses it.
+            put = remote("put", hello, "/home/user/hello_rt")
+            run = remote("exec", "/home/user/hello_rt")
             r.check("a binary pushed over tftp runs on the guest",
-                    "ring 3" in run.stdout,
-                    repr(run.stdout[:300]))
+                    put.returncode == 0 and "ring 3" in run.stdout,
+                    repr(put.stderr[:200]) + repr(run.stdout[:300]))
         else:
             r.check("a binary pushed over tftp runs on the guest", False,
                     "seed/sync/bin/hello missing -- run `make iso` first")

@@ -3,8 +3,8 @@
 # directory is and how to enable something in it.
 #
 # The same warning, slightly sharper: TFTP has no authentication either
-# and this one WRITES. `-r /` serves the whole filesystem, which is what
-# makes /bin updatable; narrow it if one directory is enough.
+# and this one WRITES. `-r /` serves the whole filesystem, as far as
+# User= below may reach -- not /bin; narrow it if one directory is enough.
 #
 # `-1` answers from port 69 instead of a fresh port per transfer. That
 # deviates from RFC 1350 and serializes transfers, and it is the default

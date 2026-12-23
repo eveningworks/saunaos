@@ -168,7 +168,9 @@ static uint8_t g_tx[PKT_MAX];
 static uint32_t g_blksize = BLKSIZE_DEFAULT;
 static uint32_t g_window  = WINDOW_DEFAULT;
 
-// The send window, so a retransmit does not have to seek the file back.
+// The window: for a get, the blocks in flight, so a retransmit does not
+// have to seek the file back; for a put, blocks that arrived ahead of a
+// missing one (do_write()). One transfer runs at a time, so one serves both.
 // WINDOW_MAX * BLKSIZE_MAX is ~24 KB of .bss, which costs nothing in
 // the image and keeps the resend path a memcpy rather than an lseek --
 // the latter being a syscall that can fail halfway through recovering
@@ -290,6 +292,14 @@ static int suffixed(const char *path, const char *suffix,
     return 1;
 }
 
+// One block's bytes onto the write buffer. 0 when the disk refused.
+static int wrbuf_add(int fd, const uint8_t *data, uint32_t len) {
+    if (g_wrbuf_len + len > WRBUF_MAX && !wrbuf_flush(fd)) return 0;
+    memcpy(g_wrbuf + g_wrbuf_len, data, len);
+    g_wrbuf_len += len;
+    return 1;
+}
+
 static void do_write(uint32_t ip, uint16_t port, const char *path,
                      uint32_t oack_len) {
     int tid = open_tid();
@@ -319,6 +329,7 @@ static void do_write(uint32_t ip, uint16_t port, const char *path,
     uint16_t acked  = 0;          // the last block we have acknowledged
     uint64_t total = 0;
     int final = 0;
+    memset(g_win_len, 0, sizeof g_win_len);   // block acked + 1 + i waits in g_win[i]
 
     // THE OACK REPLACES THE FIRST ACK, and only the first (RFC 2347): a
     // client that negotiated waits for it and answers with DATA 1, so
@@ -356,6 +367,7 @@ static void do_write(uint32_t ip, uint16_t port, const char *path,
             stalls++;
             if (acked == 0 && expect == 1) sys_sendto(tid, first, first_len, ip, port);
             else { acked = (uint16_t)(expect - 1);
+                   memset(g_win_len, 0, sizeof g_win_len);   // all of it is resent
                    put16(g_tx, OP_ACK); put16(g_tx + 2, acked);
                    sys_sendto(tid, g_tx, 4, ip, port); }
             continue;
@@ -368,34 +380,41 @@ static void do_write(uint32_t ip, uint16_t port, const char *path,
         if (op != OP_DATA) continue;
 
         uint16_t b = get16(g_rx + 2);
-        if (b != expect) {
-            // Either a duplicate of something we already took, or a
-            // block from beyond a gap. Neither may be written: writing
-            // the second would put it at the wrong offset. Re-ACK so a
-            // sender waiting on a lost ACK moves.
+        uint32_t slot = (uint16_t)(b - acked - 1);
+        if (slot >= g_window || (uint16_t)(b - expect) >= g_window) {
+            // A duplicate, or a block past the window: never written.
+            // Re-ACK so a sender waiting on a lost ACK moves.
             if (b <= acked) { put16(g_tx, OP_ACK); put16(g_tx + 2, acked);
                               sys_sendto(tid, g_tx, 4, ip, port); }
             continue;
         }
 
-        uint32_t len = (uint32_t)n - 4;
-        if (len) {
-            if (g_wrbuf_len + len > WRBUF_MAX && !wrbuf_flush(fd)) {
-                send_error(tid, ip, port, ERR_FULL, "write failed");
-                close(fd); close_tid(tid);
-                remove(tmp);          // the target keeps what it had
-                return;
-            }
-            memcpy(g_wrbuf + g_wrbuf_len, g_rx + 4, len);
-            g_wrbuf_len += len;
+        // A BLOCK AHEAD OF A GAP IS KEPT, not dropped: a window's blocks do
+        // arrive out of order. Linux's fq_codel queues a last block that
+        // fits one frame apart from the 8 KiB ones' fragments and sends it
+        // first, and dropping it cost the whole timeout below.
+        memcpy(g_win[slot], g_rx, (uint32_t)n);
+        g_win_len[slot] = (uint32_t)n;
+        int wrote = 1;
+        for (slot = (uint16_t)(expect - acked - 1);
+             !final && slot < g_window && g_win_len[slot]; slot++) {
+            uint32_t len = g_win_len[slot] - 4;
+            if (!(wrote = wrbuf_add(fd, g_win[slot] + 4, len))) break;
             total += len;
+            expect++;
+            if (len < g_blksize) final = 1;   // the short block ends it
         }
-        expect++;
-        if (len < g_blksize) final = 1;   // the short block ends it
+        if (!wrote) {
+            send_error(tid, ip, port, ERR_FULL, "write failed");
+            close(fd); close_tid(tid);
+            remove(tmp);          // the target keeps what it had
+            return;
+        }
 
         // ACK once per window, and always on the last block.
         if (final || (uint16_t)(expect - 1 - acked) >= (uint16_t)g_window) {
             acked = (uint16_t)(expect - 1);
+            memset(g_win_len, 0, sizeof g_win_len);
             put16(g_tx, OP_ACK);
             put16(g_tx + 2, acked);
             sys_sendto(tid, g_tx, 4, ip, port);

@@ -12,7 +12,7 @@
 
 - `-p <port>` -- the UDP port to serve on, 1..65535; 69 by default.
 - `-r <root>` -- the directory every request is resolved against; `/` by
-  default, so `/bin` is writable. At most 63 characters, and a longer
+  default. At most 63 characters, and a longer
   one is refused.
 - `-1` -- answer transfers from the request socket instead of a fresh
   ephemeral port, at the cost of one transfer at a time. See below.
@@ -28,7 +28,7 @@ program here — `wget` fetches, but only over HTTP and only inbound.
 This is the half that moves files, and together the two are enough to
 develop against a bare-metal machine you are not sitting at:
 
-    curl -T build/userland/utils/ls tftp://10.0.0.5/bin/ls    # push
+    curl -T notes.txt tftp://10.0.0.5/home/user/notes.txt   # push
     curl -o crash.log tftp://10.0.0.5/tmp/crash.log         # pull
 
 **Why TFTP and not something else.** It is what lab and netboot gear
@@ -37,8 +37,10 @@ ROM, which is why the protocol exists at all — and `curl` already
 speaks it, so nothing has to be written on the host side. An FTP or an
 HTTP `PUT` would each have been more code here for a worse client story.
 
-`-r` is the root every request is resolved against, `/` by default so
-that `/bin` is writable. Narrow it if a directory is all you need.
+`-r` is the root every request is resolved against, `/` by default.
+Narrow it if a directory is all you need. **What may be written under it
+is the account's**: the shipped service runs as `User=user`, so a put to
+`/bin` or `/boot` answers `cannot create`.
 
 ## An upload replaces a file; it never truncates one
 
@@ -102,6 +104,11 @@ boot ROM able to talk to this. The server's log line names what was
 actually agreed:
 
     tftpd: wrote /bin/ls, 150336 bytes (blksize 8192, window 3, 0 stalls)
+
+**A block that arrives early is kept**, up to a window ahead. Order is
+not a given: Linux's `fq_codel` sorts packets by flow, fragments carry no
+ports, and so a last block small enough for one frame is a flow of its
+own and leaves before the 8 KiB blocks sent ahead of it.
 
 A lost packet is retried five times at a two-second timeout before the
 transfer is abandoned. Each timeout ACKs the last block received IN

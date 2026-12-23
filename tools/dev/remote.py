@@ -647,9 +647,13 @@ def _negotiate(s, host, port, req, timeout):
     raise RuntimeError("no reply to the request")
 
 
-def do_put(host, port, local, remote, timeout, quiet=False, drop_once=()):
+def do_put(host, port, local, remote, timeout, quiet=False, drop_once=(), early=(),
+           stats=None):
     """`drop_once` names blocks whose FIRST send is skipped -- a lost
-    datagram on demand, for tools/tests/sweep/remote_test.py's recovery checks."""
+    datagram on demand, for tools/tests/sweep/remote_test.py's recovery
+    checks. `early` names blocks sent ahead of the rest of their window, the
+    order fq_codel gives a last block that fits one frame. A `stats` dict
+    gets `windows`, how many were sent: more than the file has is a resend."""
     drop_once = set(drop_once)
     # A HAND-NAMED seed/sync FILE DODGES THE FLASH'S OWN GUARD, and
     # sending one reads as the fix not working rather than as the fix
@@ -686,8 +690,9 @@ def do_put(host, port, local, remote, timeout, quiet=False, drop_once=()):
             # of RFC 7440. A 16-deep window is 16 blocks per round trip
             # rather than one.
             n = min(window, total - acked)
-            for i in range(n):
-                b = acked + 1 + i
+            if stats is not None:
+                stats["windows"] = stats.get("windows", 0) + 1
+            for b in sorted(range(acked + 1, acked + 1 + n), key=lambda b: b not in early):
                 if b in drop_once:
                     drop_once.discard(b)
                     continue
