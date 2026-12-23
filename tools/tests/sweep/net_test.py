@@ -103,6 +103,9 @@ THE PHASES, and what a broken build would still pass
      ADDRESSED. The file is written into a copy of the image from the
      HOST, because netd applies a name once per card at discovery and
      cannot un-take an address a previous run already had.
+ 16. `dhcp -k` WITH TWO CARDS, on two segments with no server: both are
+     asked for again, not only the first. A card with its cable out is not
+     covered: neither card QEMU has here reports carrier.
 
     python3 tools/tests/sweep/net_test.py
     echo $?
@@ -392,6 +395,11 @@ def nic_args(kind, pcap, extra="", quiet_port=None):
         # connects to it when the test wants to answer something.
         return (f" -netdev socket,id=n0,listen=127.0.0.1:{quiet_port}"
                 f" -device e1000,netdev=n0{dump}")
+    if kind == "quiet_both":
+        return (f" -netdev socket,id=n0,listen=127.0.0.1:{quiet_port}"
+                f" -device e1000,netdev=n0"
+                f" -netdev socket,id=n1,listen=127.0.0.1:{quiet_port + 1}"
+                f" -device virtio-net-pci,netdev=n1,disable-legacy=on")
     if kind == "e1000":
         return f" -netdev user,id=n0{extra} -device e1000,netdev=n0{dump}"
     if kind == "virtio":
@@ -1148,6 +1156,47 @@ def phase_linklocal(r, disk, tmp):
         peer.stop()
 
 
+def phase_dhcp_keep(r, disk, tmp):
+    """`dhcp -k` SUPERVISES EVERY CARD IT TOOK, not the first one alone.
+
+    A lease's T1 is hours away, so the property is read off the state a
+    test can wait for: with no server on either segment, a supervised card
+    is asked for again and an abandoned one never is."""
+    sh, pidfile = launch(disk, tmp, "keep", "quiet_both", quiet_port=LINKLOCAL_PORT + 2)
+    try:
+        cfg = wait_for_addr(sh, "169.254.", timeout=60.0)
+        names = iface_names(cfg)
+        r.check("[keep] both cards are registered", len(names) == 2, cfg.strip()[-400:])
+        if len(names) != 2:
+            return
+        sh.run("service stop netd")
+        sh.run("spawn /bin/dhcp -k")
+
+        # COUNTED FROM THE LIVE CONSOLE, not by running `dmesg`: a log line
+        # redraws the prompt, and run() takes any prompt for its answer.
+        log = [""]
+
+        def asked(dev):
+            return log[0].count(f"dhcp: no offer on {dev}")
+
+        def wait_asked(dev, n, timeout=60.0):
+            deadline = time.time() + timeout
+            sh.s.settimeout(1.0)
+            while asked(dev) < n and time.time() < deadline:
+                try:
+                    log[0] += sh.s.recv(65536).decode("utf-8", "replace")
+                except socket.timeout:
+                    pass
+            return asked(dev)
+
+        again = {d: wait_asked(d, 2) for d in names}
+        r.check("[keep] `dhcp -k` asks again on BOTH cards, not only the first",
+                all(n >= 2 for n in again.values()), f"asked {again}")
+    finally:
+        kill(pidfile)
+        sh.close()
+
+
 def host_can_resolve():
     try:
         socket.setdefaulttimeout(4)
@@ -1836,11 +1885,32 @@ def phase_naming(r, disk, tmp):
         sh.close()
 
 
+PHASES = [
+    ("the e1000, the card every boot already had", lambda r, d, t: phase_one_nic(r, d, t, "e1000", "e1000")),
+    ("virtio-net, the only path to virtio_net.c", lambda r, d, t: phase_one_nic(r, d, t, "virtio", "virtio-net")),
+    ("two cards, two subnets", phase_two_nics),
+    ("no card at all", phase_no_nic),
+    ("the ARP retransmit rate", phase_arp_rate),
+    ("UDP, with a real host socket at the far end", phase_udp),
+    ("ICMP port unreachable", phase_port_unreachable),
+    ("DHCP, on a subnet the default cannot produce", phase_dhcp),
+    ("link-local, on a segment with no server", phase_linklocal),
+    ("DNS", phase_dns),
+    ("TCP, against a real HTTP server on the host", phase_tcp),
+    ("the guest as a SERVER, with the host connecting in", phase_server),
+    ("inetd -- a connection per child process", phase_inetd),
+    ("the connection log, through real connections", phase_connlog),
+    ("the naming rules, from a sectioned /etc/net.conf", phase_naming),
+    ("dhcp -k, with two cards and no server", phase_dhcp_keep),
+]
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--disk", default=os.path.join(ROOT, "disk.img"))
     ap.add_argument("--keep", action="store_true", help="keep the temp directory")
+    ap.add_argument("--only", type=int, metavar="N", help="run phase N alone")
     args = ap.parse_args()
 
     tmp = tempfile.mkdtemp(prefix="net_test_")
@@ -1851,36 +1921,11 @@ def main():
 
     r = Result()
     try:
-        print("Phase 1: the e1000, the card every boot already had")
-        phase_one_nic(r, disk, tmp, "e1000", "e1000")
-        print("Phase 2: virtio-net, the only path to virtio_net.c")
-        phase_one_nic(r, disk, tmp, "virtio", "virtio-net")
-        print("Phase 3: two cards, two subnets")
-        phase_two_nics(r, disk, tmp)
-        print("Phase 4: no card at all")
-        phase_no_nic(r, disk, tmp)
-        print("Phase 5: the ARP retransmit rate")
-        phase_arp_rate(r, disk, tmp)
-        print("Phase 6: UDP, with a real host socket at the far end")
-        phase_udp(r, disk, tmp)
-        print("Phase 7: ICMP port unreachable")
-        phase_port_unreachable(r, disk, tmp)
-        print("Phase 8: DHCP, on a subnet the default cannot produce")
-        phase_dhcp(r, disk, tmp)
-        print("Phase 9: link-local, on a segment with no server")
-        phase_linklocal(r, disk, tmp)
-        print("Phase 10: DNS")
-        phase_dns(r, disk, tmp)
-        print("Phase 11: TCP, against a real HTTP server on the host")
-        phase_tcp(r, disk, tmp)
-        print("Phase 12: the guest as a SERVER, with the host connecting in")
-        phase_server(r, disk, tmp)
-        print("Phase 13: inetd -- a connection per child process")
-        phase_inetd(r, disk, tmp)
-        print("Phase 14: the connection log, through real connections")
-        phase_connlog(r, disk, tmp)
-        print("Phase 15: the naming rules, from a sectioned /etc/net.conf")
-        phase_naming(r, disk, tmp)
+        for n, (title, phase) in enumerate(PHASES, 1):
+            if args.only and args.only != n:
+                continue
+            print(f"Phase {n}: {title}")
+            phase(r, disk, tmp)
     finally:
         if not args.keep:
             shutil.rmtree(tmp, ignore_errors=True)

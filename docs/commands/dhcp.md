@@ -10,7 +10,7 @@
 
 ## Options
 
-- `-k` -- stay resident and renew the lease, rather than configuring
+- `-k` -- stay resident and renew every lease taken, rather than configuring
   once and exiting; `/etc/services.d` passes it, and a resident run
   sends its diagnostics to the kernel log.
 - `-1` -- configure once and exit. That is already the default, so this
@@ -124,9 +124,8 @@ client asks for the address it had (INIT-REBOOT: a broadcast REQUEST
 with the old address in the requested-IP option and `ciaddr` still zero)
 rather than discovering a fresh one — so an address survives a reboot as
 well as a renewal. One file per device, because with no argument
-this configures every unaddressed card and only the *first* is
-supervised — a shared file would be owned by whichever card was
-configured last. It is keyed to the device *and* its MAC as well: an
+this configures every unaddressed card — a shared file would be owned
+by whichever card was configured last. It is keyed to the device *and* its MAC as well: an
 adapter swapped between boots gets a different binding, and asking for
 the previous card's address earns a NAK at best, which is acted on
 rather than waited out. Only the address is reused;
@@ -151,11 +150,16 @@ behaviour is the better default. It is not decided from `isatty()`
 either — getting the log destination wrong that way is cosmetic, getting
 this wrong hangs a prompt.
 
-Two honest limits. It does **not** request a lease *duration* (option
+**With `-k` every card it configured is renewed**, each on its own
+deadline; it sleeps until the earliest. A card that reports no cable is
+looked at every five seconds instead of being asked for, so it holds up
+no other card, and it asks at once when the cable is back. A card that
+already had an address when `dhcp -k` started is left alone, and one
+plugged in later is not picked up — that is netd's job.
+
+One honest limit: it does **not** request a lease *duration* (option
 51) — the length is whatever the server chooses, and with a correct
-renewal the address is stable at any length. And only the **first**
-device with a real lease is renewed; a second card would need its own
-timer, and no machine here holds two leases at once.
+renewal the address is stable at any length.
 
 **A link-local address is claimed and never defended.** RFC 3927 asks a
 host to keep watching for a conflicting ARP after it has taken an

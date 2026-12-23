@@ -21,6 +21,7 @@
 #include "net_abi.h"
 #include "query_abi.h"
 #include "base/cmd.h"
+#include "base/ugrow.h"
 #include "net/udhcp.h"
 #include <stdio.h>
 #include <string.h>
@@ -37,6 +38,49 @@ static void sleep_until(uint64_t deadline_ns) {
         if (!left_ms) return;
         if (left_ms > SYS_SLEEP_MAX_MS) left_ms = SYS_SLEEP_MAX_MS;
         sys_sleep_ms((int)left_ms);
+    }
+}
+
+// A card this run took. With -k every one of them is supervised, whether
+// or not it got a lease -- one that fell back to link-local is precisely
+// the one worth asking again.
+struct held {
+    struct udhcp u;
+    int down;             // no carrier when last looked at
+};
+
+#define CARRIER_LOOK_NS 5000000000ull   // how often a card with no cable is looked at
+
+// 1 when the card is there and says it has no carrier. One that cannot
+// say is not "down", and one that is gone is udhcp_step()'s to wait out.
+static int no_carrier(const char *name) {
+    struct query_netdev d;
+    for (unsigned i = 0; sys_query_record(QUERY_NETDEV, i, &d, sizeof d) >= (int)sizeof d; i++)
+        if (!strcmp(d.name, name)) return d.link_known && !d.link_up;
+    return 0;
+}
+
+// Every card due its step, then sleep until the earliest. A card with no
+// cable is NOT stepped: its step waits ten seconds for carrier, and the
+// other cards' renewals would wait behind it (netd does the same).
+static void supervise(struct held *cards, int n) {
+    for (;;) {
+        uint64_t next = UINT64_MAX;
+        for (int i = 0; i < n; i++) {
+            struct held *h = &cards[i];
+            uint64_t now = sys_monotonic_ns(), due;
+            if (no_carrier(h->u.dev)) {
+                h->down = 1;
+                udhcp_expire(&h->u, now);
+                due = now + CARRIER_LOOK_NS;
+            } else {
+                if (h->down) udhcp_ask_now(&h->u, now);
+                h->down = 0;
+                due = udhcp_step(&h->u, now);
+            }
+            if (due < next) next = due;
+        }
+        sleep_until(next);
     }
 }
 
@@ -62,8 +106,8 @@ int main(int argc, char **argv) {
     udhcp_log_to_kernel(keep);
 
     int tried = 0, done = 0;
-    static struct udhcp first;
-    int have_first = 0;
+    struct held *cards = 0;
+    int ncards = 0, cap = 0;
 
     struct query_netdev dev;
     for (unsigned i = 0; ; i++) {
@@ -89,12 +133,12 @@ int main(int argc, char **argv) {
         udhcp_init(&u, dev.name, mac);
         if (udhcp_once(&u, &dev)) done++;
 
-        // THE FIRST DEVICE TRIED IS THE ONE SUPERVISED, whether or not
-        // it got a lease -- a card that fell back to link-local is
-        // precisely the one worth asking again. That this command
-        // supervises only ONE card is why /bin/netd exists: on a machine
-        // with two, the second one's lease is nobody's here.
-        if (!have_first) { first = u; have_first = 1; }
+        if (!keep) continue;
+        if (!UGROW(cards, cap, ncards + 1)) {
+            printf("dhcp: out of memory, %s will not be renewed\n", dev.name);
+            continue;
+        }
+        cards[ncards++] = (struct held){ .u = u };
     }
 
     if (!tried) {
@@ -102,8 +146,7 @@ int main(int argc, char **argv) {
         else      printf("dhcp: no device without an address\n");
         return 1;
     }
-    if (!keep || !have_first) return done == tried ? 0 : 1;
-
-    for (;;) sleep_until(udhcp_step(&first, sys_monotonic_ns()));
+    if (!ncards) return done == tried ? 0 : 1;
+    supervise(cards, ncards);
     return 0;
 }

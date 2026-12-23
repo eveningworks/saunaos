@@ -627,6 +627,11 @@ other card on every pass. Both are correct behaviour for a command
 somebody typed and wrong for a daemon, which is the tell that the two
 want to be different programs.
 
+**`dhcp -k` renews every card it took since 2026-12-23**, on the inverted
+loop described below: it sleeps until the earliest deadline and does not
+step a card that reports no carrier, so neither objection holds. It is
+still no daemon -- it knows only the cards present when it started.
+
 **What everyone else does.** Linux splits it three ways: the kernel
 names a card, udev renames it from rules, and networkd/NetworkManager/
 dhcpcd hold addresses. Windows has NDIS plus a user-mode DHCP Client

@@ -4,7 +4,7 @@
 // WHY THIS EXISTS RATHER THAN A BIGGER /bin/dhcp. Two jobs on this
 // machine had no owner. Naming was the kernel's, which made a name a
 // kernel policy nobody could change without a rebuild. And `dhcp -k`
-// supervised exactly ONE card, so the second card on a two-NIC machine
+// then supervised exactly ONE card, so the second card on a two-NIC machine
 // held a lease nothing renewed -- its address expiring at whatever hour
 // the server chose. Neither is a bug in dhcp; both are the shape of a
 // program that is one card's client rather than the machine's.

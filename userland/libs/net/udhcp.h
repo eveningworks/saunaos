@@ -25,8 +25,9 @@ extern "C" {
 // It still BLOCKS for the length of one exchange (a few seconds waiting
 // for an OFFER or an ACK). Making that asynchronous too would need a
 // non-blocking socket and a much larger state machine, and buys little:
-// the wait a daemon actually noticed was the ten-second carrier wait,
-// and udhcp_step() does not do that at all -- see udhcp_carrier_wait().
+// the wait a caller with several cards notices is the ten-second carrier
+// one. udhcp_step() on a card that is asking DOES make it, so such a
+// caller steps no card that reports its link down (netd, `dhcp -k`).
 
 struct udhcp_lease {
     uint32_t ip, mask, router, dns, server;

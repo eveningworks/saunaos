@@ -25,9 +25,9 @@ same split this project already made for NTP, DHCP and DNS.
 **Addresses.** netd runs a lease per card in one loop: `udhcp_step()`
 advances one interface and returns when it wants to be called again, so
 the loop sleeps until the earliest deadline across every card and no
-card blocks another. `dhcp -k` supervises exactly ONE card, which is why
-the boot-time client is this and not that: on a two-NIC machine the
-second card's lease would be renewed by nobody.
+card blocks another. `dhcp -k` renews every card it configured in the
+same way, but it only knows the cards that were there when it started:
+one that appears later, a name or a rule is netd's.
 
 **It polls carrier rather than waiting on it.** `/bin/dhcp` waits up to
 ten seconds for the wire, which is right for a command typed at a
