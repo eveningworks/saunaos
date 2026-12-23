@@ -722,10 +722,10 @@ static void key_event_body(uint16_t keycode, int down, uint16_t wire, int extend
     int c = keyboard_layout_spacing(sym);
     if (!c) return;
 
-    // Ctrl folds a letter to its control code (Ctrl-A -> 0x01), which
-    // is why Ctrl-H/I/J/M come out as backspace/tab/newline/return with
-    // no special cases: in this encoding they ARE those keys, exactly as
-    // in bash -- and every app's Ctrl+S is written against 0x13.
+    // Ctrl folds a letter to its control code (Ctrl-A -> 0x01), and every
+    // app's Ctrl+S is written against 0x13. Not h, i, j and m, whose codes
+    // are Backspace's, Tab's and Enter's: a window could not tell Ctrl+Tab
+    // from Ctrl+I. A terminal cannot either, and tty_input() folds them.
     //
     // **EVERYTHING ELSE IS THE KEY, WITH THE MODIFIER IN `mods`.** Ctrl
     // with a non-letter and Alt with anything arrive as the plain key
@@ -738,7 +738,7 @@ static void key_event_body(uint16_t keycode, int down, uint16_t wire, int extend
     if (ctrl_pressed) {
         int lower = c < 0x80 ? k_tolower((unsigned char)c) : c;
         if (lower >= 'a' && lower <= 'z') {
-            emit((uint32_t)(lower - 'a' + 1), 0);
+            emit((uint32_t)key_ctrl_code(lower), 0);
             return;
         }
     }

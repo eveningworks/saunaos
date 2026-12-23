@@ -1175,6 +1175,7 @@ int utext_redo(struct utext *t) { return uui_edit_redo(&t->ed, &UTEXT_EDIT_OPS, 
 const struct uui_edit_ops *utext_edit_ops(void) { return &UTEXT_EDIT_OPS; }
 
 int utext_key(struct utext *t, int key, unsigned mods) {
+    if (key == '\t' && (mods & KEY_MOD_CTRL)) return 0;   // the app's: the next tab (ui/uui_tabs.h)
     if (!uui_key_is_shortcut(key, mods) && key == '\t' && t->tab_spaces && t->tab_width > 1) {
         // To the next stop, measured on the caret's logical line: what a
         // Tab would have filled, typed as spaces.

@@ -1896,7 +1896,7 @@ static void on_key(struct uapp *a, int key, unsigned mods) {
     // THE DIALOG FIRST, and it consumes every key: behind it is a
     // listing where a letter seeks and Delete deletes.
     if (uui_dialog_is_open(&g_dialog)) {
-        uui_dialog_key(&g_dialog, key);
+        uui_dialog_key(&g_dialog, key, mods);
         int code = uui_dialog_take_code(&g_dialog);
         if (code > 0) { answer_dialog(code); conflict_resume(); }
         uapp_redraw(a);
@@ -1905,7 +1905,7 @@ static void on_key(struct uapp *a, int key, unsigned mods) {
     // THE NAME BEING EDITED IN PLACE takes every key -- F2, Delete and
     // Ctrl+C mean text editing inside it, not file operations.
     if (uui_fileview_renaming(active())) {
-        if (!uui_key_is_shortcut(key, mods)) uui_fileview_key(active(), key);
+        if (!uui_key_is_shortcut(key, mods)) uui_fileview_key(active(), key, mods);
         rename_poll();
         refresh_status();
         uapp_redraw(a);
@@ -2029,7 +2029,7 @@ static void on_key(struct uapp *a, int key, unsigned mods) {
         return;
     }
     // TAB WALKS THE HOME PAGE'S SECTIONS, with one pane and nothing to swap.
-    if (key == '\t' && g_single && active()->head && uui_fileview_key(active(), key)) {
+    if (key == '\t' && g_single && active()->head && uui_fileview_key(active(), key, mods)) {
         refresh_status();
         uapp_redraw(a);
         return;
@@ -2047,8 +2047,7 @@ static void on_key(struct uapp *a, int key, unsigned mods) {
     default: break;
     }
     if (key == 0x12 && (mods & KEY_MOD_CTRL)) { do_command(a, CMD_REFRESH); return; } // Ctrl-R
-    // Ctrl+H. Ctrl+Backspace is the same code (api/keyboard.h), and toggles too.
-    if (key == 0x08 && (mods & KEY_MOD_CTRL)) { do_command(a, CMD_VIEW_HIDDEN); return; }
+    if (key == 'h' && (mods & KEY_MOD_CTRL)) { do_command(a, CMD_VIEW_HIDDEN); return; } // Ctrl-H
 
     // THE CLIPBOARD KEYS. Ctrl+<letter> arrives as the control code, not
     // as a letter plus a modifier bit (api/keyboard.h), so these are
@@ -2111,7 +2110,7 @@ static void on_key(struct uapp *a, int key, unsigned mods) {
     // nothing. Comparing here catches every navigation the widget does
     // on its own, including any it grows later.
     char *before = strdup(uui_fileview_dir(active()));   // the key may free the pane's own
-    if (!uui_key_is_shortcut(key, mods) && uui_fileview_key(active(), key)) {
+    if (!uui_key_is_shortcut(key, mods) && uui_fileview_key(active(), key, mods)) {
         const char *now = uui_fileview_dir(active());
         if (!before || strcmp(before, now) != 0) fm_history_record(g_active, now);
         refresh_status();

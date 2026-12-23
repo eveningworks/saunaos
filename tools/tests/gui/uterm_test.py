@@ -794,7 +794,8 @@ def check_tabs(dbg, qmp, tmp, res):
     # ...and back, which must restore the SECOND tab's screen. A window
     # with one shared session would come back to the same pixels either
     # way, so this pair is what tells two real sessions from one.
-    qmp.combo(["ctrl", "pgdn"])
+    # Ctrl+Tab, where the pair above was Ctrl+PgUp: both walk the tabs.
+    qmp.combo(["ctrl", "tab"])
     wait_until(lambda: layout_field(dbg, "sel") == 1)
     dbg.settle()
     back = grid("uterm_tab2b.png")

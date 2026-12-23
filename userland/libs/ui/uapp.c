@@ -533,6 +533,7 @@ void uapp_inhibit_shortcuts(struct uapp *a, int on) {
     // capture control arming and the compositor carrying on eating the
     // very keys it was waiting for.
     if (!a) return;
+    a->recording = on ? 1 : 0;
     wmchan_send(WIN_REQ_INHIBIT_SHORTCUTS, a->window, on ? 1 : 0, 0, 0, 0);
 }
 

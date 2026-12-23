@@ -37,6 +37,7 @@
 #include "ui/uui_segmented.h"
 #include "ui/uui_signin.h"
 #include "ui/uui_textbox.h"
+#include "ui/uui_tabs.h"
 #include "ui/uui_toolbar.h"
 #include "ui/uui_webview.h"
 #include "ui/uui_siteperm.h"
@@ -926,7 +927,7 @@ static void on_command(struct uapp *a, int code) {
 static void on_key(struct uapp *a, int key, unsigned mods) {
     // The sign-in first, and every key is its: behind it is a page.
     if (uui_dialog_is_open(&g_dialog)) {
-        uui_dialog_key(&g_dialog, key);
+        uui_dialog_key(&g_dialog, key, mods);
         int c = uui_dialog_take_code(&g_dialog);
         if (c > 0 && g_login_shown) login_answer(c);
         uapp_redraw(a);
@@ -934,9 +935,15 @@ static void on_key(struct uapp *a, int key, unsigned mods) {
     }
     struct uui_webview *v = active();
     int ctrl = (mods & KEY_MOD_CTRL) != 0;
+    int step = uui_tabs_key_step(key, mods);
+    if (step) {   // Ctrl+Tab and Ctrl+PgDn, round the ends as every browser's
+        if (g_ntabs > 1) select_tab((g_cur + g_ntabs + step) % g_ntabs);
+        uapp_redraw(a);
+        return;
+    }
     // An open find bar with the keyboard: the query, Enter, Esc -- and
     // the field's own Ctrl+A/C/V. Not the browser's shortcuts.
-    int ours = uui_key_is_shortcut(key, mods) || (ctrl && strchr("\x02\x04\x06\x08\x0a\x0c\x12\x14\x17", key));
+    int ours = uui_key_is_shortcut(key, mods) || (ctrl && strchr("\x02\x04\x06\x0c\x12\x14\x17", key));
     if (g_find_open && g_focus.current < 0 && !ours && uui_findbar_key(&g_find, key, mods)) {
         switch (uui_findbar_take(&g_find)) {
         case UUI_FIND_CHANGED: find_run(0); break;
@@ -956,13 +963,13 @@ static void on_key(struct uapp *a, int key, unsigned mods) {
         command(CMD_ZOOM_RESET);
     } else if (ctrl && key == 0x06) {                             // Ctrl+F
         command(CMD_FIND);
-    } else if (ctrl && key == 0x0A) {                             // Ctrl+J, not Enter
+    } else if (ctrl && key == 'j') {
         command(CMD_DOWNLOADS);
     } else if (ctrl && key == 0x04) {                             // Ctrl+D
         command(CMD_BOOKMARK);
     } else if (ctrl && key == 0x02) {                             // Ctrl+B
         command(CMD_SIDE_BOOKMARKS);
-    } else if (ctrl && key == 0x08) {                             // Ctrl+H, not Backspace
+    } else if (ctrl && key == 'h') {
         command(CMD_SIDE_HISTORY);
     } else if (mods & KEY_MOD_ALT) {
         if (key == KEY_ARROW_LEFT) command(CMD_BACK);

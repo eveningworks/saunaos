@@ -16,6 +16,7 @@
 
 #include "uitest_app.h"
 #include "ui/uapp.h"
+#include "ui/uui_keycapture.h"
 #include "ui/uui_menubar.h"
 #include "ui/uui_toolbar.h"
 #include "ui/uui_button.h"
@@ -65,10 +66,12 @@ static struct uui_toolbar g_tb;
 static struct uui_button g_act;
 static struct uui_textbox g_field;
 static struct uui_dropdown g_pick;
+static struct uui_keycapture g_cap;
+static struct uapp *g_rec_app;
 static const char *const PICKS[] = { "One", "Two", "Three" };
 static struct uui_item g_items[5];
 static struct uui_layout g_root;
-static struct uui_focusable g_ring[2];
+static struct uui_focusable g_ring[3];
 static struct uui_focus g_focus;
 
 static void on_command(struct uapp *a, int code) {
@@ -99,8 +102,10 @@ static int wants_key(struct uapp *a, int key, unsigned mods) {
     return g_claim_f8 && key == KEY_F8;
 }
 
+static void recording(void *ctx, int on) { (void)ctx; uapp_inhibit_shortcuts(g_rec_app, on); }
+
 static void on_key(struct uapp *a, int key, unsigned mods) {
-    (void)a;
+    g_rec_app = a;
     ulogf("appcmd: key %d mods %u\n", key, mods);
 }
 
@@ -131,7 +136,10 @@ int uitest_app_main(int argc, char **argv) {
     g_root = (struct uui_layout){ .dir = UUI_COLUMN, .items = g_items, .count = 5 };
     g_ring[0] = (struct uui_focusable){ &g_act, &uui_button_ops };
     g_ring[1] = (struct uui_focusable){ &g_field, &uui_textbox_focus_ops };
-    uui_focus_init(&g_focus, g_ring, 2);
+    uui_keycapture_init(&g_cap, "");
+    g_cap.on_arm = recording;
+    g_ring[2] = (struct uui_focusable){ &g_cap, &uui_keycapture_ops };
+    uui_focus_init(&g_focus, g_ring, 3);
     struct uapp_desc desc = {
         .title = "Commands", .app_id = "appcmd", .cells_w = 60, .cells_h = 20,
         .layout = &g_root, .widgets = g_items, .widget_count = 5, .focus = &g_focus,
@@ -261,7 +269,9 @@ int main(void) {
     uitest_app_key(0x1B, 0);
     uitest_app_key(0x1B, 0);
 
-    utest_check(key_command(0x0D, KEY_MOD_CTRL) < 0 && !g_menu.folded,
+    uitest_app_key('\r', KEY_MOD_CTRL);
+    utest_check(g_menu.folded, "Ctrl+Enter is not Ctrl+M: the bar stays folded");
+    utest_check(key_command('m', KEY_MOD_CTRL) < 0 && !g_menu.folded,
                 "Ctrl+M shows the menu bar, and no command fires");
     // (That the choice is SAVED is uui_onebar's, proved by onebar_test in a
     // guest: the host's stubs keep no person's ~/.config.)
@@ -294,6 +304,28 @@ int main(void) {
 
     uitest_check_int("a row in a GREYED submenu fires nothing from its key (Ctrl+1)",
                      key_command('1', KEY_MOD_CTRL), -1);
+
+    // A shortcut being recorded hears the keys no other widget may: the ones
+    // that go past every widget, the bar's own, the tabs' and an accelerator's.
+    static const struct { int key; unsigned mods; const char *want; } REC[] = {
+        { 'm', KEY_MOD_CTRL | KEY_MOD_ALT, "Ctrl+Alt+M" }, { 'm', KEY_MOD_CTRL, "Ctrl+M" },
+        { '1', KEY_MOD_CTRL, "Ctrl+1" }, { 'b', KEY_MOD_ALT, "Alt+B" },
+        { '\t', KEY_MOD_CTRL, "Ctrl+Tab" }, { 0x08, KEY_MOD_CTRL, "Ctrl+Backspace" },
+        { 0x13, KEY_MOD_CTRL, "Ctrl+S" },
+    };
+    uitest_app_key('q', KEY_MOD_ALT);   // on_key: the app, for recording()
+    int was_folded = g_menu.folded;
+    for (int i = 0; i < (int)(sizeof REC / sizeof REC[0]); i++) {
+        uui_focus_set(&g_focus, 2);
+        uitest_app_key(' ', 0);   // armed
+        m = uitest_log_mark();
+        uitest_app_key(REC[i].key, REC[i].mods);
+        utest_checkf(!strcmp(g_cap.text, REC[i].want) && command_since(m) < 0, "recording takes %s (\"%s\")", REC[i].want,
+                     g_cap.text);
+        if (g_cap.armed) uitest_app_key(0x1B, 0);
+    }
+    utest_check(g_menu.folded == was_folded, "...and the menu bar stayed as it was");
+    uui_focus_set(&g_focus, 0);
 
     // An open drop-down outranks the menu bar's keys.
     uitest_app_click("pick");

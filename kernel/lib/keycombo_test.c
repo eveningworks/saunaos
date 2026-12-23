@@ -144,6 +144,24 @@ KTEST("keycombo", "Ctrl matches the CONTROL CODE the driver actually sends") {
     KTEST_ASSERT(!keycombo_matches(&c, 0x14, KEY_MOD_CTRL));
 }
 
+KTEST("keycombo", "Ctrl+H and Ctrl+Backspace are two combinations, as I, J and M are") {
+    static const struct { const char *letter; int key; const char *other; int code; } T[] = {
+        { "Ctrl+H", 'h', "Ctrl+Backspace", 0x08 }, { "Ctrl+I", 'i', "Ctrl+Tab", '\t' },
+        { "Ctrl+J", 'j', "Ctrl+Enter", '\n' },
+    };
+    struct keycombo c;
+    for (unsigned i = 0; i < sizeof T / sizeof T[0]; i++) {
+        KTEST_ASSERT(keycombo_parse(T[i].letter, &c));
+        KTEST_ASSERT(keycombo_matches(&c, T[i].key, KEY_MOD_CTRL));
+        KTEST_ASSERT(!keycombo_matches(&c, T[i].code, KEY_MOD_CTRL));
+        KTEST_ASSERT(keycombo_parse(T[i].other, &c));
+        KTEST_ASSERT(keycombo_matches(&c, T[i].code, KEY_MOD_CTRL));
+        KTEST_ASSERT(!keycombo_matches(&c, T[i].key, KEY_MOD_CTRL));
+    }
+    KTEST_ASSERT(keycombo_parse("Ctrl+M", &c));
+    KTEST_ASSERT(keycombo_matches(&c, 'm', KEY_MOD_CTRL) && !keycombo_matches(&c, '\r', KEY_MOD_CTRL));
+}
+
 KTEST("keycombo", "a Latin-1 key round-trips through format and parse") {
     // A capture of Ctrl+e-acute formats as one Latin-1 byte; parse must
     // read that byte back, or the setting can be recorded and never fire.

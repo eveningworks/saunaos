@@ -63,7 +63,8 @@ int uui_keycapture_combo(int key, unsigned mods, char *out, size_t cap) {
     // REFUSES as unspellable; the combination a person means is "Ctrl+T",
     // so the letter is recovered first -- the exact inverse of the fold
     // keycombo_matches() undoes on the way back in.
-    if ((mods & KEY_MOD_CTRL) && key >= 1 && key <= 26)
+    // Not Backspace, Tab and Enter, which with Ctrl are themselves.
+    if ((mods & KEY_MOD_CTRL) && key >= 1 && key <= 26 && !key_ctrl_keeps_letter('a' + key - 1))
         c.key = (uint16_t)('A' + key - 1);
     // Nothing this grammar can spell: keep listening rather than record
     // something that will not parse back.
@@ -163,7 +164,7 @@ static int kc_key(void *w, int key, unsigned mods) {
     // Without a way to say "none" a shortcut could be changed but never
     // switched off.
     if (key == 0x1B) { uui_keycapture_cancel(k); return 1; }
-    if (key == 0x08) {
+    if (key == 0x08 && !mods) {
         k->text[0] = '\0';
         disarm(k);
         if (k->on_done) k->on_done(k->ctx, "");

@@ -1147,9 +1147,8 @@ static void on_release(struct uapp *a, int x, int y, unsigned buttons) {
 }
 
 static void on_key(struct uapp *a, int key, unsigned mods) {
-    (void)mods;
     if (uui_dialog_is_open(&g_dlg)) {
-        uui_dialog_key(&g_dlg, key);
+        uui_dialog_key(&g_dlg, key, mods);
         dialog_answered(a);
         uapp_redraw(a);
         return;

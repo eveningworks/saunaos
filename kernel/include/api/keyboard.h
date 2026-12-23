@@ -181,6 +181,9 @@ extern "C" {
 //     Ctrl-<letter>  ->  the control code, 0x01-0x1A (Ctrl-A is 0x01,
 //                        Ctrl-S 0x13), with KEY_MOD_CTRL set. Every
 //                        app's shortcuts are written against these.
+//     Ctrl-H I J M   ->  THE LETTER, 'h' 'i' 'j' 'm', with KEY_MOD_CTRL:
+//                        their control codes are Backspace's, Tab's and
+//                        Enter's (key_ctrl_code() below).
 //     anything else  ->  THE KEY ITSELF with KEY_MOD_CTRL / KEY_MOD_ALT
 //                        in `mods`: Ctrl+1 is '1' + Ctrl, Alt-B is 'b' +
 //                        Alt. A character with either held is a SHORTCUT,
@@ -195,9 +198,10 @@ extern "C" {
 //
 // Two consequences worth knowing before adding a binding:
 //
-// 1. Ctrl-H, Ctrl-I, Ctrl-J and Ctrl-M are indistinguishable from
-//    backspace, Tab, newline and Return -- because in this encoding
-//    they ARE those keys, exactly as in a terminal.
+// 1. In a TERMINAL Ctrl-H, Ctrl-I, Ctrl-J and Ctrl-M are
+//    indistinguishable from backspace, Tab, newline and Return --
+//    because in that encoding they ARE those keys. A window tells them
+//    apart: 0x08 with KEY_MOD_CTRL is Ctrl+Backspace and nothing else.
 // 2. On a terminal a lone Esc and the start of an Alt sequence look
 //    identical, as on a physical one; the line editor holds the ESC and
 //    decides on the NEXT key (see klineedit.h). A window never sees
@@ -291,8 +295,8 @@ int keyboard_wire_keycode(uint8_t sc, int extended, uint16_t *out);
 //
 // KEY_MOD_CTRL is set on a Ctrl-letter too, but by then Ctrl-A has
 // become 0x01, so `key=='a' && (mods & KEY_MOD_CTRL)` is never true --
-// match the control code. For every other key the Ctrl and Alt bits ARE
-// the modifier (see "Ctrl and Alt").
+// match the control code, except for h, i, j and m. For every other key
+// the Ctrl and Alt bits ARE the modifier (see "Ctrl and Alt").
 #define KEY_MOD_SHIFT 0x01
 #define KEY_MOD_CTRL  0x02
 #define KEY_MOD_ALT   0x04 // LEFT Alt (Meta) only -- AltGr is separate, see above
@@ -301,6 +305,21 @@ int keyboard_wire_keycode(uint8_t sc, int extended, uint16_t *out);
 // (KEY_SUPER) -- see there for why, and for whose job the "Super alone"
 // gesture is.
 #define KEY_MOD_SUPER 0x10
+
+// The four letters whose control code is another key's.
+static inline int key_ctrl_keeps_letter(int lower) {
+    return lower == 'h' || lower == 'i' || lower == 'j' || lower == 'm';
+}
+
+// What a WINDOW is sent for Ctrl and the letter `lower` ('a'..'z').
+static inline int key_ctrl_code(int lower) {
+    return key_ctrl_keeps_letter(lower) ? lower : lower - 'a' + 1;
+}
+
+// What a TERMINAL makes of a window's key: Ctrl+H is Backspace's code there.
+static inline int key_terminal_code(int key, unsigned mods) {
+    return (mods & KEY_MOD_CTRL) && key_ctrl_keeps_letter(key) ? key - 'a' + 1 : key;
+}
 
 // Blocking read of one key from the input stream: a Latin-1 character
 // or one of the KEY_* codes above.

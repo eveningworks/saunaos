@@ -943,7 +943,7 @@ static void on_widget(struct uapp_window *w, int id, int reason) {
         if (reason == UUI_REASON_KEY && g_enter_taken) {
             focus_on(fd, FOCUS_VIEW);
             if (!uui_fileview_selected_name(&fd->view) && uui_fileview_row_count(&fd->view) > 0)
-                uui_fileview_key(&fd->view, KEY_HOME);
+                uui_fileview_key(&fd->view, KEY_HOME, 0);
         }
         g_enter_taken = 0;
         break;
@@ -1035,12 +1035,9 @@ static void on_key(struct uapp_window *w, int key, unsigned mods) {
         redraw(w);
         return;
     }
-    // Ctrl+F searches, Ctrl+H shows the dot-files (Backspace's code with
-    // Ctrl, api/keyboard.h), F5 lists again -- the File Manager's keys.
-    // NOT IN A TEXT FIELD, whose edit took Ctrl+H as Backspace already.
-    int typing = fd->focus.current == FOCUS_NAME || fd->focus.current == FOCUS_SEARCH ||
-                 uui_pathbar_is_editing(&fd->path);
-    if ((mods & KEY_MOD_CTRL) && (key == 0x06 || (key == 0x08 && !typing))) {
+    // Ctrl+F searches, Ctrl+H shows the dot-files, F5 lists again -- the
+    // File Manager's keys.
+    if ((mods & KEY_MOD_CTRL) && (key == 0x06 || key == 'h')) {
         // Ctrl+F puts the keyboard in the search field (opening it); the
         // bar's button is the one that toggles it shut.
         if (key == 0x06) search_open(fd);

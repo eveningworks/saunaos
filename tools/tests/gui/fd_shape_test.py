@@ -50,7 +50,7 @@ import filedialog_test as fdt  # noqa: E402
 HOME = "/home/user"
 DIR = f"{HOME}/fdshape"
 ESC, ENTER, BKSP = "0x1b", "0x0a", "0x08"
-CTRL_F, CTRL_H = "0x06", "0x08"
+CTRL_F, CTRL_H = "0x06", "h"
 
 
 def fd_int(dbg, key):

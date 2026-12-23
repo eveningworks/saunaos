@@ -506,7 +506,7 @@ static int kl_key(void *w, int key, unsigned mods) {
         // ESC CANCELS AND BACKSPACE UNBINDS -- uui_keycapture's pair; here
         // Backspace removes the keycap being recorded.
         if (key == 0x1B) { disarm(k); return 1; }
-        if (key == 0x08) {
+        if (key == 0x08 && !mods) {
             int at = k->armed;
             disarm(k);
             if (at < k->count) { remove_at(k, at); changed(k); }

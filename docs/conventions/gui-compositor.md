@@ -2565,7 +2565,9 @@ real scanout hardware does. Do not write a pixel assertion for one.
   READS KEYS BY POSITION.** A window gets Ctrl+1 as `'1'` with
   `KEY_MOD_CTRL` and Alt+B as `'b'` with `KEY_MOD_ALT`
   (`api/keyboard.h`, "Ctrl and Alt"); Ctrl+letter is still its control
-  code. uapp routes such a key past the widgets straight to `on_key`, a
+  code, all but four: **Ctrl+H, I, J and M are the LETTER with the bit**,
+  since their codes are Backspace's, Tab's and Enter's -- match `'h'`, and
+  0x08 with the bit is Ctrl+Backspace. uapp routes such a key past the widgets straight to `on_key`, a
   text widget declines it, and **an app that hands keys to an editor
   itself must check `uui_key_is_shortcut()` first** -- Notepad and the
   File Manager's rename do, or Ctrl+1 types a 1. A TERMINAL wants the
@@ -3088,7 +3090,8 @@ always followed, and the reason a Wayland client cannot grab a key.
   `tools/tests/gui/shortcut_test.py` compares the lists.
 - **Ctrl WITH A NON-LETTER ARRIVES AS THE KEY PLUS `KEY_MOD_CTRL`**
   (it used to be dropped by the driver). Ctrl+letter still folds to a
-  control code before anyone sees it, which `keycombo_matches()` undoes
+  control code before anyone sees it (not h, i, j and m:
+  `key_ctrl_code()`), which `keycombo_matches()` undoes
   -- do not re-derive that anywhere else.
 - **A CONTROL THAT RECORDS A SHORTCUT MUST HOLD
   `uapp_inhibit_shortcuts()`** while it listens, or the compositor spends

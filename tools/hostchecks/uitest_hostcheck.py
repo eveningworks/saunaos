@@ -150,9 +150,39 @@ LIBC_OWN = ["userland/libs/libc/stat.c", "userland/libs/libc/time.c", "userland/
 # Each control: (source, before, after, cases that must go red). The edit
 # is applied to a COPY; the checked-in file is never touched.
 CONTROLS = [
+    # The page's shown text counted without its line breaks: a copy runs its lines together.
+    ("userland/libs/ui/uui_markdown.c",
+     "    if (c->live && !c->nl) c->nl = 1;\n",
+     "",
+     ["mdselect"]),
+    # A point asked of the page as if it stood at its top.
+    ("userland/libs/ui/uui_markdown.c",
+     ".hy = cy - m->y + m->scroll,",
+     ".hy = cy - m->y,",
+     ["mdselect"]),
+    # A link followed by the drag that selected its word.
+    ("userland/libs/ui/uui_markdown.c",
+     " && !uui_markdown_has_selection(m))\n",
+     ")\n",
+     ["mdselect"]),
+    # Ctrl+Backspace that takes the line break with the word above it.
+    ("userland/libs/ui/uui_edit.c",
+     "        if (kind == 0) return n ? at : to;\n",
+     "",
+     ["wordkeys"]),
+    # A password field that deletes by word, and so shows where its words are.
+    ("userland/libs/ui/uui_edit.c",
+     "    if (e->flags & UUI_EDIT_MASKED) return dir < 0 ? 0 : len;\n",
+     "",
+     ["wordkeys"]),
     # An edit that leaves the later lines' syntax states standing: a comment opened above does not reach them.
     ("userland/libs/ui/utext.c",
      "        while (t->syn.n > 0 && t->syn.idx[t->syn.n - 1] > at) t->syn.n--;\n",
+     "",
+     ["syntax"]),
+    # JSON's names looked for past the string they follow: `"x", "b":` read as one name.
+    ("userland/libs/base/usyntax.c",
+     "            if (r->flags & F_ONCE && here(buf, i, end, r->open, r->nopen)) return -1;\n",
      "",
      ["syntax"]),
     # A comment that ends with its line.
@@ -204,7 +234,7 @@ CONTROLS = [
     ("userland/libs/ui/uui_fileview_desk.c",
      "    damage_lit(fv, d->over ? d->dx : 0, d->over ? d->dy : 0);\n",
      "",
-     ["desk", "alphawin"]),
+     ["desk"]),
     # An icon dropped on the bare desktop told to the app as files dropped there.
     ("userland/libs/ui/uui_fileview_desk.c",
      "    if (on >= 0) return 1;\n",
@@ -270,10 +300,10 @@ CONTROLS = [
      "        *y -= 1;\n        *ph = g->row_h + 1;",
      "",
      ["sectionpage"]),
-    # Ctrl+H taken by a listing as Backspace: the chooser goes up where the dot-files were asked for.
+    # Ctrl+Backspace taken by a listing as Backspace: the chooser leaves the folder.
     ("userland/libs/ui/uui_fileview.c",
-     "    if (key == '\\b' && (mods & KEY_MOD_CTRL)) return 0;\n",
-     "",
+     "    if (key == '\\b') return mods & KEY_MOD_CTRL ? 0 : uui_fileview_up(fv);",
+     "    if (key == '\\b') return uui_fileview_up(fv);",
      ["placescol"]),
     # The path's readout squeezed into a third of the bar: "12 items" drawn as "12 it..".
     ("userland/libs/ui/uui_pathbar.c",
@@ -459,11 +489,16 @@ CONTROLS = [
      "    if (it->code == 0 && is_sub(it)) return 0;\n",
      "",
      ["onebar"]),
-    # Ctrl+M in an app without on_command handed to the focused button first.
+    # A recorded shortcut sent past the control recording it, as any other is.
     ("userland/libs/ui/uapp_window.c",
-     "    if (t->ops == &APP_OPS && uapp_cmd_onebar_first(uapp_of(t), ev->a, ev->mods)) { t->ops->key(t, ev->a, ev->mods); return; }\n",
+     "    if (t->ops == &APP_OPS && uapp_of(t)->recording && record_key(t, ev->a, ev->mods)) return;\n",
      "",
-     ["onebarapp"]),
+     ["appcmd"]),
+    # Ctrl+M asked of the accelerators, which do not have it: the bar never unfolds.
+    ("userland/libs/ui/uapp_window.c",
+     "    if (t->ops == &APP_OPS && uapp_cmd_onebar_key(uapp_of(t), ev->a, ev->mods)) { t->dirty = 1; return; }\n",
+     "",
+     ["appcmd", "calculator_app"]),
     # The first layout run before uapp folds the bar: it opens with the bar's height.
     ("userland/libs/ui/uapp.c",
      "    if (!cmds) uapp_cmd_open(a);\n    else uapp_cmd_bounds(a);\n"
@@ -561,7 +596,7 @@ CONTROLS = [
     ("userland/libs/ui/uapp_window.c",
      "    if (t->ops == &APP_OPS && uapp_cmd_menu_key(uapp_of(t), ev->a, ev->mods)) { t->dirty = 1; return; }",
      "",
-     ["appcmd", "calculator_app", "newapp", "recent"]),
+     ["appcmd", "newapp", "recent"]),
     # The table asked for a key the focused widget already used.
     ("userland/libs/ui/uapp_window.c",
      "    if (!t->key_taken && !(a->desc->wants_key && a->desc->wants_key(a, key, mods)) &&",
@@ -795,12 +830,11 @@ def build_toolkit(jobs):
     return lib, len(todo), len(srcs)
 
 
-def control_archive(lib, control):
+def control_archive(lib, control, pcdir):
     """(archive, override): a copy of the archive with one source rebuilt
     from an edited copy -- or, for an app's own source (userland/apps/),
     the archive as it is and {source: edited copy} for build_app()."""
     src, before, after, _ = control
-    pcdir = os.path.join(BUILD, "control")
     os.makedirs(pcdir, exist_ok=True)
     body = open(os.path.join(ROOT, src)).read()
     if before not in body:
@@ -932,8 +966,11 @@ def link_case(case, harness, lib, bindir, override):
     # are not Linux's, so ugfx.c's WIN_REQ_FONT would be some other call
     # entirely. glibc is dynamic, so the binary's own text carries none
     # unless toolkit code with inline asm was reached.
-    dis = run(["objdump", "-d", "--no-show-raw-insn", exe])
-    hits = sorted({m.group(1) for m in re.finditer(r"<([^>]+)>:\n(?:(?!\n\n).)*?\ssyscall\b", dis.stdout, re.S)})
+    # Looked for as bytes first: the pattern over 6 MB of listing holds
+    # Python's lock 0.16 s a case, which ran the positive controls one by one.
+    dis = subprocess.run(["objdump", "-d", "--no-show-raw-insn", exe], cwd=ROOT, capture_output=True).stdout
+    hits = [] if b"\tsyscall" not in dis and b" syscall" not in dis else sorted(
+        {m.group(1) for m in re.finditer(r"<([^>]+)>:\n(?:(?!\n\n).)*?\ssyscall\b", dis.decode(errors="replace"), re.S)})
     if hits:
         return name, None, ("reaches a raw `syscall` instruction in " + ", ".join(hits) +
                             " -- on the host that is a LINUX syscall; keep the case off that path")
@@ -996,11 +1033,9 @@ def run_case(name, exe, root, keep):
     return name, ok, out
 
 
-def run_all(cases, harness, lib, jobs, keep, quiet=False, override=None, control=False):
-    # A control's binaries apart from the real ones, an app control's too.
-    bindir = os.path.join(BUILD, "bin-control" if control else "bin")
+def run_all(cases, harness, lib, jobs, keep, root, quiet=False, override=None, bindir=None):
+    bindir = bindir or os.path.join(BUILD, "bin")
     os.makedirs(bindir, exist_ok=True)
-    root = make_root()
     results = {}
     with concurrent.futures.ThreadPoolExecutor(jobs) as ex:
         built = list(ex.map(lambda c: link_case(c, harness, lib, bindir, override or {}), cases))
@@ -1011,14 +1046,33 @@ def run_all(cases, harness, lib, jobs, keep, quiet=False, override=None, control
         for f in runs:
             name, ok, out = f.result()
             results[name] = (ok, out)
-    for name in sorted(results):
+    for name in sorted(results) if not quiet else ():
         ok, out = results[name]
-        if not quiet or not ok:
-            for line in out.splitlines():
-                if not quiet or "FAIL" in line or not ok:
-                    print(f"  {line}")
+        for line in out.splitlines():
+            print(f"  {line}")
         print(f"{name}: {'PASS' if ok else 'FAIL'}")
     return results
+
+
+def run_control(n, control, cases, harness, lib, jobs, root):
+    """One control, in a folder of its own so several run at once: (what
+    to print, what was wrong)."""
+    src, before, _, reds = control
+    where = f"{src} ({before.strip().splitlines()[0][:60]})"   # a file has several
+    pcdir = os.path.join(BUILD, "control", str(n))
+    pclib, override = control_archive(lib, control, pcdir)
+    results = run_all(cases, harness, pclib, jobs, None, root, quiet=True, override=override,
+                      bindir=os.path.join(pcdir, "bin"))
+    shutil.rmtree(pcdir, ignore_errors=True)
+    said, wrong = [f"uitest_host: control in {where} -- {', '.join(reds)} must go red"], []
+    for name, (ok, out) in sorted(results.items()):
+        if not ok:
+            said += [f"  {line}" for line in out.splitlines() if "FAIL" in line] + [f"{name}: FAIL"]
+        if name in reds and ok:
+            wrong.append(f"{name} stayed GREEN under the control in {where}")
+        elif name not in reds and not ok:
+            wrong.append(f"{name} went red under the control in {where}, which it does not cover")
+    return said, wrong
 
 
 def main():
@@ -1026,7 +1080,8 @@ def main():
     ap.add_argument("cases", nargs="*", help="case names (sbar, focusring, ...); default all")
     ap.add_argument("--list", action="store_true", help="name the cases and exit")
     ap.add_argument("--positive-control", action="store_true",
-                    help="each control's edit must turn its cases red and leave the rest green")
+                    help="each control's edit must turn its cases red and leave the rest green; "
+                         "with case names, only the controls that cover one of them")
     ap.add_argument("--keep", metavar="DIR", help="write uitest_keep() frames there as PPMs")
     ap.add_argument("--jobs", type=int, default=os.cpu_count() or 4)
     args = ap.parse_args()
@@ -1053,9 +1108,10 @@ def main():
     lib, rebuilt, total = build_toolkit(args.jobs)
     print(f"uitest_host: toolkit {total} sources, {rebuilt} rebuilt")
     harness = build_harness()
+    root = make_root()
 
     if not args.positive_control:
-        results = run_all(cases, harness, lib, args.jobs, args.keep)
+        results = run_all(cases, harness, lib, args.jobs, args.keep, root)
         if newapp_case in cases and newapp_problems:
             for p in newapp_problems:
                 print(f"  newapp: FAIL the template fails a static check: {p}")
@@ -1065,17 +1121,21 @@ def main():
               + (f"; FAILED: {', '.join(sorted(bad))}" if bad else ""))
         return 1 if bad else 0
 
+    controls = [c for c in CONTROLS if not args.cases or set(c[3]) & set(args.cases)]
+    # Every edit is looked for before anything is built: one that moved is
+    # said at once, and all of them together.
+    moved = [f"{b!r} in {src}" for src, b, _, _ in controls if b not in open(os.path.join(ROOT, src)).read()]
+    if moved:
+        sys.exit("uitest_host: the code moved, fix the control: cannot find\n  " + "\n  ".join(moved))
+    # A case is mostly one process at a time (link, objdump, run), so the
+    # controls run side by side and share the jobs.
+    side = max(1, min(args.jobs // 2, len(controls)))
     wrong = []
-    for control in CONTROLS:
-        src, _, _, reds = control
-        pclib, override = control_archive(lib, control)
-        print(f"uitest_host: control in {src} -- {', '.join(reds)} must go red")
-        results = run_all(cases, harness, pclib, args.jobs, None, quiet=True, override=override, control=True)
-        for name, (ok, _) in results.items():
-            if name in reds and ok:
-                wrong.append(f"{name} stayed GREEN under the control in {src}")
-            elif name not in reds and not ok:
-                wrong.append(f"{name} went red under the control in {src}, which it does not cover")
+    with concurrent.futures.ThreadPoolExecutor(side) as ex:
+        for said, bad in ex.map(lambda nc: run_control(nc[0], nc[1], cases, harness, lib,
+                                                       max(2, args.jobs // side), root), enumerate(controls)):
+            print("\n".join(said), flush=True)
+            wrong += bad
     for w in wrong:
         print(f"uitest_host: {w}")
     print("uitest_host: positive control " + ("FAILED" if wrong else "passed: every control was caught"))

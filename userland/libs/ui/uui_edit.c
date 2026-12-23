@@ -149,6 +149,24 @@ void uui_edit_select_line(struct uui_edit *e, const struct uui_edit_ops *ops, vo
     e->sel_active = 1;
 }
 
+// Where Ctrl+Backspace (dir -1) and Ctrl+Delete (+1) stop: past the blanks,
+// then one run of one kind. A line break goes alone, so a word is never
+// joined to the line above by accident. A MASKED field has no words to
+// show: all of it on that side, as Windows and GTK do.
+static int word_edge(const struct uui_edit *e, const struct uui_edit_ops *ops, void *text, int len, int dir) {
+    if (e->flags & UUI_EDIT_MASKED) return dir < 0 ? 0 : len;
+    int at = e->cursor, run = 1;   // the kind being passed: blanks first
+    for (int n = 0; dir < 0 ? at > 0 : at < len; n++) {
+        int to = dir < 0 ? char_prev(ops, text, at) : char_next(ops, text, at, len);
+        int kind = kind_at(ops, text, dir < 0 ? to : at, len);
+        if (kind == 0) return n ? at : to;
+        if (kind != run && run != 1) break;
+        run = kind;
+        at = to;
+    }
+    return at;
+}
+
 void uui_edit_init(struct uui_edit *e) {
     e->cursor = 0;
     e->sel_anchor = 0;
@@ -293,7 +311,7 @@ int uui_edit_overrides(int key, unsigned mods) {
     case 0x01: case 0x03: case 0x16: case 0x18: case 0x19: case 0x1A:   // Ctrl+A C V X Y Z
         return 1;
     case KEY_INSERT: return (mods & (KEY_MOD_CTRL | KEY_MOD_SHIFT)) != 0;
-    case KEY_DELETE: return !(mods & KEY_MOD_CTRL);
+    case KEY_DELETE: case '\b': return 1;
     default: return 0;
     }
 }
@@ -352,7 +370,11 @@ int uui_edit_key(struct uui_edit *e, const struct uui_edit_ops *ops, void *text,
     // ---- deletion -------------------------------------------------
     case '\b':
         if (uui_edit_delete_selection(e, ops, text)) return 1;
-        if (e->cursor > 0) {
+        if (mods & KEY_MOD_CTRL) {
+            int at = word_edge(e, ops, text, len, -1);
+            uui_edit_erase(e, ops, text, at, e->cursor);
+            e->cursor = at;
+        } else if (e->cursor > 0) {
             // A whole emoji, or one code point of anything else -- never a
             // byte of a ż (api/kgrapheme.h, Pango's rule).
             int at = cluster_step(ops, text, e->cursor, e->cursor, STEP_BACKSPACE);
@@ -365,7 +387,8 @@ int uui_edit_key(struct uui_edit *e, const struct uui_edit_ops *ops, void *text,
     case KEY_DELETE:
         if (uui_edit_delete_selection(e, ops, text)) return 1;
         if (e->cursor < len)
-            uui_edit_erase(e, ops, text, e->cursor, char_next(ops, text, e->cursor, len));
+            uui_edit_erase(e, ops, text, e->cursor, mods & KEY_MOD_CTRL ? word_edge(e, ops, text, len, 1)
+                                                                        : char_next(ops, text, e->cursor, len));
         uui_edit_clear_selection(e);
         return 1;
 

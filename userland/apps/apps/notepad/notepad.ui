@@ -30,9 +30,7 @@ menu #bar {
         item std=find
         item "Find next" command=find_next accel="F3"
         item "Find previous" command=find_prev accel="Shift+F3"
-        // Not Ctrl+H, nor Ctrl+I for Italic: to a program those ARE Ctrl+Backspace
-        // and Ctrl+Tab, the same code with the same modifier.
-        item "Replace..." command=replace accel="Ctrl+R"
+        item "Replace..." command=replace accel="Ctrl+H"
         separator
         item std=select_all
         // The text keeps Delete (Notepad's wants_key): the row says it.
@@ -54,8 +52,8 @@ menu #bar {
         item "Line numbers" command=linenums
         item "Invisible characters" command=showws
         separator
-        item "Next tab" command=next_tab accel="Ctrl+PgDn"
-        item "Previous tab" command=prev_tab accel="Ctrl+PgUp"
+        item "Next tab" command=next_tab accel="Ctrl+Tab"
+        item "Previous tab" command=prev_tab accel="Ctrl+Shift+Tab"
         separator
         item "Read" command=read accel="Ctrl+Shift+E"
         separator
@@ -66,7 +64,7 @@ menu #bar {
     // Greyed unless the file is Markdown (np_format.h).
     menu "Format" {
         item "Bold" command=bold accel="Ctrl+B"
-        item "Italic" command=italic accel="Alt+I"
+        item "Italic" command=italic accel="Ctrl+I"
         item "Strikethrough" command=strike
         item "Code" command=code
         separator
@@ -137,7 +135,7 @@ options #options title="Notepad Options" size=100x36 {
             }
             check #linenums "Line numbers" key=line_numbers
             check #linehighlight "Highlight the current line" key=line_highlight
-            check #colours "Colour the text" desc="Markdown and C files" key=colours
+            check #colours "Colour the text" desc="Markdown, C, Python, shell, JSON and settings files" key=colours
             check #margin "Keep lines around the cursor" desc="Scrolling keeps 3 lines visible above and below it" key=scroll_margin
         }
         section "Markdown preview" {

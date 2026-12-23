@@ -3429,7 +3429,19 @@ Ctrl+1 and Alt+Space but left a game's controls moving with the
 layout; **only A** would have fixed Doom and left every other app
 seeing Alt as Esc. **Moving Ctrl+letter to a bit as well** is the
 Wayland shape but a rewrite of every shortcut table for nothing a user
-sees.
+sees -- but for four of them.
+
+**Ctrl+H, I, J and M reach a window as the letter and the bit** (since
+2026-12-23). Their control codes are Backspace's, Tab's and Enter's, so
+Ctrl+Tab was Ctrl+I to every app: Notepad could not bind Italic, a field
+could not delete a word, and Ctrl+Enter folded a menu bar. X11 and
+Wayland send the letter's keysym for every Ctrl chord; here only the four
+that collide moved, which was some ten places and not every shortcut
+table. The other way round -- codes of their own for Ctrl+Tab,
+Ctrl+Backspace and Ctrl+Enter -- would have made each app that reads Tab
+learn a second Tab. A terminal still gets the codes: `tty_input()` and
+`uvterm_key()` fold them back (`key_terminal_code()`), so Ctrl+H is
+Backspace in a shell, as in every terminal.
 
 ## A client draws only into a buffer the compositor released, and a window has three
 

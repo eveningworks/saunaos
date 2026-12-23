@@ -97,11 +97,11 @@ int main(void) {
     utest_check(pressed_since(m), "control: Enter presses the focused button");
 
     m = uitest_log_mark();
-    uitest_app_key(0x0D, KEY_MOD_CTRL);
+    uitest_app_key('m', KEY_MOD_CTRL);
     snprintf(d, sizeof d, "folded %d, pressed %d", g_menu.folded, pressed_since(m));
     utest_check_detail(!g_menu.folded && !pressed_since(m),
                        "Ctrl+M with the button focused shows the menu bar, and presses nothing", d);
-    uitest_app_key(0x0D, KEY_MOD_CTRL);
+    uitest_app_key('m', KEY_MOD_CTRL);
     utest_check(g_menu.folded, "Ctrl+M folds it again");
     return uitest_end();
 }

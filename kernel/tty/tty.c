@@ -190,8 +190,10 @@ void tty_input(struct tty *t, uint32_t key, uint8_t mods) {
     // delivers the key with its modifier bit (api/keyboard.h, "Ctrl and
     // Alt"). A terminal has no code for Ctrl with a character that is not
     // a letter, so that is dropped; Alt is readline's meta prefix, ESC
-    // then the key. Ctrl+letter arrives as its control code already, and
-    // a KEY_* special (an arrow, Alt+F4's F4) is never prefixed.
+    // then the key. Ctrl+letter arrives as its control code already but
+    // for the four key_terminal_code() folds, and a KEY_* special (an
+    // arrow, Alt+F4's F4) is never prefixed.
+    key = (uint32_t)key_terminal_code((int)key, mods);
     if (IS_PRINTABLE_KEY(key) && (mods & KEY_MOD_CTRL)) return;
     if ((mods & KEY_MOD_ALT) && !IS_SPECIAL_KEY(key))
         tty_ldisc_input(t, 0x1B, mods);

@@ -37,7 +37,7 @@ from harness import Results, poll  # noqa: E402
 
 TITLE = "Calculator"
 SPAWN_PATH = "/bin/wm/apps/calculator"
-CTRL_H = "0x08"
+CTRL_H = "h"
 HISTORY = "/home/user/.local/state/calculator/history"
 
 

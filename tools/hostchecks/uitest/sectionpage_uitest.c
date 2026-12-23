@@ -74,7 +74,7 @@ static const char *grid_sel(void) {
 
 // A key as the File Manager hands one over: straight to the view (its Tab
 // included, which a focus ring would take for itself).
-static void key(int k) { uui_fileview_key(&fv, k); }
+static void key(int k) { uui_fileview_key(&fv, k, 0); }
 
 static void item_centre(int sec, int item, int *x, int *y) {
     int hx, hy, hw, ix, iy, iw, ih;

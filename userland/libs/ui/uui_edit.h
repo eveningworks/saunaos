@@ -36,6 +36,7 @@ extern "C" {
 //   * Backspace and Delete remove the selection if there is one, and a
 //     single character otherwise.
 //   * Ctrl+A selects everything.
+//   * Ctrl+Backspace and Ctrl+Delete delete a word.
 //   * Shift+arrow (and Shift+Home/End) EXTENDS the selection from where
 //     it was anchored; a plain arrow collapses it.
 //   * Clicking places the caret and clears the selection; dragging from

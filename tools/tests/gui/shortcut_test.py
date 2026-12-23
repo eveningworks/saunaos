@@ -281,7 +281,7 @@ def run_rebinding(dbg, qmp, res):
     # went then: the rect read above is the one on_open() logged with the
     # bar still hidden, and a click there lands on the page.
     shown = len(dbg.logs("settings: layout button apply", clear=False))
-    dbg.send("gui key 0x0D ctrl alt")   # Ctrl+Alt+M
+    dbg.send("gui key m ctrl alt")   # Ctrl+Alt+M
     poll(lambda: len(dbg.logs("settings: layout button apply", clear=False)) > shown, 5.0, step=0.05)
     rects = settings_rects(dbg)
     if not click_named(dbg, res, content, rects, "apply"):
@@ -303,7 +303,7 @@ def run_rebinding(dbg, qmp, res):
     # exact shape of the usetting_get() bug -- everything above passed
     # while the key did nothing.
     dbg.logs("wm: shortcut ->", clear=True)
-    dbg.send("gui key 0x0D ctrl alt")
+    dbg.send("gui key m ctrl alt")
     res.check("...and the compositor reloads, so the NEW key works",
               "/bin/wm/system/taskmgr" in fired(dbg),
               "stored and reloaded but the key does nothing")

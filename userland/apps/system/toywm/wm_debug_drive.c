@@ -204,7 +204,8 @@ static int cmd_drag(int x0, int y0, int x1, int y1, int steps) {
 // it: Tab has no shifted character, so shift alone changes nothing about
 // the key itself. For Ctrl-A, send the control code (`gui key 0x01`)
 // rather than `gui key a ctrl` -- that is what a real keyboard produces,
-// and what every consumer matches on (see keyboard.h).
+// and what every consumer matches on (see keyboard.h). Ctrl+H, I, J and M
+// ARE the letter (`gui key h ctrl`); `gui key 0x08 ctrl` is Ctrl+Backspace.
 int key_parse(const char *s, char *rest, int *out_code, uint8_t *out_mods, int *out_down) {
     if (!s || !*s) return 0;
     int code;

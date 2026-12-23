@@ -749,6 +749,49 @@ KTEST("input", "Alt+key is the key with KEY_MOD_ALT for a window, ESC then the k
     KTEST_ASSERT_EQ(codes[1], 'a');
 }
 
+// Ctrl+H is Backspace's code in a terminal and must not be in a window,
+// where Ctrl+Backspace deletes a word. All four pairs, both readers.
+KTEST("input", "Ctrl+H, I, J and M are letters for a window and control codes for a terminal") {
+    SKIP_IF_ROLE_HELD;
+    static const uint16_t KEYS[4] = { 35, 23, 36, 50 };          // evdev's H I J M
+    static const int LETTER[4] = { 'h', 'i', 'j', 'm' };
+    struct tty *t = tty_console();
+    int was = tty_bypassed(t), was_att = keyboard_events_attached();
+    int codes[4], win[4], term[4], nwin[4], nterm[4];
+    uint8_t mods[4], winmods[4];
+
+    scheduler_preempt_disable();
+    tty_set_bypass(t, 1);
+    keyboard_events_attach(1);
+    for (int i = 0; i < 4; i++) {
+        nwin[i] = modified_key(INPUT_KEY_LEFTCTRL, KEYS[i], codes, mods, 4);
+        win[i] = codes[0]; winmods[i] = mods[0];
+    }
+    int n_bs = modified_key(INPUT_KEY_LEFTCTRL, 14, codes, mods, 4);   // evdev's Backspace
+    int bs = codes[0];
+    keyboard_events_attach(0);
+    tty_set_bypass(t, 0);
+    for (int i = 0; i < 4; i++) {
+        nterm[i] = modified_key(INPUT_KEY_LEFTCTRL, KEYS[i], codes, mods, 4);
+        term[i] = codes[0];
+    }
+    keyboard_events_attach(was_att);
+    tty_set_bypass(t, was);
+    scheduler_preempt_enable();
+
+    for (int i = 0; i < 4; i++) {
+        KTEST_ASSERT_EQ(nwin[i], 1);
+        KTEST_ASSERT_EQ(win[i], LETTER[i]);
+        KTEST_ASSERT(winmods[i] & KEY_MOD_CTRL);
+        KTEST_ASSERT_EQ(nterm[i], 1);
+    }
+    KTEST_ASSERT_EQ(n_bs, 1);
+    KTEST_ASSERT_EQ(bs, 0x08);
+    KTEST_ASSERT_EQ(term[0], 0x08);
+    KTEST_ASSERT_EQ(term[1], '\t');
+    KTEST_ASSERT_EQ(term[2], '\n');
+}
+
 KTEST("input", "Ctrl+digit reaches a window with KEY_MOD_CTRL and a terminal not at all") {
     SKIP_IF_ROLE_HELD;
     struct tty *t = tty_console();

@@ -2347,19 +2347,20 @@ int uui_fileview_wheel(struct uui_fileview *fv, int notches) {
     return uui_table_wheel(&fv->table, notches);
 }
 
-int uui_fileview_key(struct uui_fileview *fv, int key) {
+int uui_fileview_key(struct uui_fileview *fv, int key, unsigned mods) {
     // The name being edited takes every key: Enter keeps it, Esc drops it.
     if (fv->renaming) {
         if (key == '\n' || key == '\r') fv_rename_commit(fv);
         else if (key == 0x1B) uui_fileview_cancel_rename(fv);
-        else uui_textbox_key(&fv->rename_box, key);
+        else uui_textbox_key_mods(&fv->rename_box, key, mods);
         fv->dmg_all = 1;
         return 1;
     }
     if ((key == '\n' || key == '\r') && fv_head_live(fv))
         return uui_fileview_head_activate(fv, fv->head->sel_sec, fv->head->sel_item);
     if (key == '\n' || key == '\r') return uui_fileview_activate(fv);
-    if (key == '\b') return uui_fileview_up(fv);
+    // Ctrl+Backspace deletes a word in a field and is not Up in a list.
+    if (key == '\b') return mods & KEY_MOD_CTRL ? 0 : uui_fileview_up(fv);
     if (key == KEY_INSERT || key == ' ') {
         // Toggle and STEP ON, which is what makes marking a run of
         // files one repeated keystroke -- every commander does this, and
@@ -2415,10 +2416,7 @@ static int fv_ops_hit(const void *w, int cx, int cy) {
 static int fv_ops_key(void *w, int key, unsigned mods) {
     // ALT+ANYTHING IS THE APP'S -- Alt+Left is Back, not a step left.
     if (mods & KEY_MOD_ALT) return 0;
-    // NOR IS CTRL+H, which arrives as Backspace's code with Ctrl (api/keyboard.h):
-    // Show hidden files in the File Manager and the chooser, never Up.
-    if (key == '\b' && (mods & KEY_MOD_CTRL)) return 0;
-    return uui_fileview_key((struct uui_fileview *)w, key);
+    return uui_fileview_key((struct uui_fileview *)w, key, mods);
 }
 
 static int fv_ops_accepts_focus(const void *w) { (void)w; return 1; }

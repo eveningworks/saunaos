@@ -66,6 +66,8 @@ int uui_focus_next(struct uui_focus *f) { return focus_step(f, 1); }
 int uui_focus_prev(struct uui_focus *f) { return focus_step(f, -1); }
 
 int uui_focus_key(struct uui_focus *f, int key, unsigned mods) {
+    // Ctrl+Tab is the app's: it switches tabs (ui/uui_tabs.h).
+    if (key == '\t' && (mods & (KEY_MOD_CTRL | KEY_MOD_ALT))) return 0;
     if (key == '\t') return (mods & KEY_MOD_SHIFT) ? uui_focus_prev(f) : uui_focus_next(f);
     if (f->current < 0 || f->current >= f->count || offstage(f, f->current)) return 0;
     const struct uui_focusable *it = &f->items[f->current];

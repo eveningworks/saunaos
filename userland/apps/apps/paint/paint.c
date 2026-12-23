@@ -1645,14 +1645,14 @@ static int wants_key(struct uapp *a, int key, unsigned mods) {
 static void on_key(struct uapp *a, int key, unsigned mods) {
     int code;
     if (uui_dialog_is_open(&g_ask)) {
-        uui_dialog_key(&g_ask, key);
+        uui_dialog_key(&g_ask, key, mods);
         if ((code = uui_dialog_take_code(&g_ask)) > 0) ask_answer(code);
         uapp_redraw(a);
         return;
     }
-    if (resize_key(key)) { uapp_redraw(a); return; }
+    if (resize_key(key, mods)) { uapp_redraw(a); return; }
     if (uui_dialog_is_open(&g_newdlg)) {
-        uui_dialog_key(&g_newdlg, key);
+        uui_dialog_key(&g_newdlg, key, mods);
         uui_sizepick_on_widget(&g_sizepick, ID_NEW_SIZE + 1);
         if ((code = uui_dialog_take_code(&g_newdlg)) > 0) new_answer(code);
         uapp_redraw(a);

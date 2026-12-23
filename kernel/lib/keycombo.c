@@ -191,9 +191,9 @@ int keycombo_matches(const struct keycombo *c, int key, uint8_t mods) {
     if (mods != c->mods) return 0;
 
     if (c->mods & KEY_MOD_CTRL) {
-        // The letter is already gone by now: Ctrl+T IS 0x14. Nothing
-        // else in this system has to know that, which is the point of
-        // doing it here.
+        // The letter is already gone by now: Ctrl+T IS 0x14 -- all but
+        // h, i, j and m (key_ctrl_code()). Nothing else in this system
+        // has to know that, which is the point of doing it here.
         //
         // **ONLY A LETTER FOLDS.** A special key keeps its own code --
         // the driver pushes F5, Delete and Print Screen before it ever
@@ -202,7 +202,7 @@ int keycombo_matches(const struct keycombo *c, int key, uint8_t mods) {
         // Ctrl combination with a non-letter unmatchable: Ctrl+Shift+Esc
         // was a default that could never fire.
         int lower = c->key < 0x80 ? k_tolower((unsigned char)c->key) : 0;
-        if (lower >= 'a' && lower <= 'z') return key == (lower - 'a' + 1);
+        if (lower >= 'a' && lower <= 'z') return key == key_ctrl_code(lower);
     }
     if (c->key <= 0xFF && key <= 0xFF) return k_latin1_toupper(key) == k_latin1_toupper(c->key);
     return key == c->key;

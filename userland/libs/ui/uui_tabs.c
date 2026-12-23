@@ -1,6 +1,7 @@
 // The tab strip. See ui/uui_tabs.h for the contract; this is the
 // arithmetic and the drawing.
 #include "ui/uui_tabs.h"
+#include "keyboard.h"
 #include "ui/utheme.h"
 #include "ui/ugfx.h"
 #include "ui/uui_primitives.h"
@@ -29,6 +30,13 @@ static int corner_r(void) {
 
 int uui_tabs_height(void) {
     return ugfx_char_h() + ugfx_char_h() / 2;
+}
+
+int uui_tabs_key_step(int key, unsigned mods) {
+    if ((mods & (KEY_MOD_CTRL | KEY_MOD_ALT | KEY_MOD_SUPER)) != KEY_MOD_CTRL) return 0;
+    if (key == '\t') return mods & KEY_MOD_SHIFT ? -1 : 1;
+    if (mods & KEY_MOD_SHIFT) return 0;
+    return key == KEY_PAGE_DOWN ? 1 : key == KEY_PAGE_UP ? -1 : 0;
 }
 
 void uui_tabs_init(struct uui_tabs *t, struct uui_tab *tabs, int count,

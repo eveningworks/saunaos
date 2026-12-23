@@ -75,6 +75,11 @@ struct uui_tab {
     int bell;
 };
 
+// THE KEYS EVERY WINDOW WITH TABS TAKES: +1 for Ctrl+Tab and Ctrl+PgDn,
+// -1 for Ctrl+Shift+Tab and Ctrl+PgUp, 0 for any other -- for an app's
+// on_key, or for the pair its menu rows do not name.
+int uui_tabs_key_step(int key, unsigned mods);
+
 struct uui_tabs {
     int x, y, w, h;             // content-relative
 

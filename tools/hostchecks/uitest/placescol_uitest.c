@@ -3,9 +3,8 @@
 // system's own, the listing with no ".." row whose Ctrl+H is the app's and
 // not Up, and the breadcrumb's Home chip counted by its `chips` line.
 //
-// THE LOAD-BEARING CHECK is Ctrl+Backspace: it is Ctrl+H's code
-// (api/keyboard.h), and a listing that took it as Backspace sent the
-// chooser up a folder where the person asked for the dot-files.
+// THE LOAD-BEARING CHECK is Ctrl+Backspace, which deletes a word in a
+// field: a listing that took it as Backspace would leave the folder.
 //
 // Prints one line per check and exits with the number of failures.
 #include <stdio.h>
@@ -81,7 +80,7 @@ int main(int argc, char **argv) {
                  uui_fileview_row_count(&fv));
     int took = uui_fileview_ops.key(&fv, '\b', KEY_MOD_CTRL);
     utest_checkf(!took && !strcmp(uui_fileview_dir(&fv), DIR "/sub"),
-                 "Ctrl+H (Backspace's code with Ctrl) is the app's: not taken, still in sub (%s)",
+                 "Ctrl+Backspace is not Up: not taken, still in sub (%s)",
                  uui_fileview_dir(&fv));
     took = uui_fileview_ops.key(&fv, '\b', 0);
     utest_checkf(took && !strcmp(uui_fileview_dir(&fv), DIR), "Backspace goes up (%s)", uui_fileview_dir(&fv));

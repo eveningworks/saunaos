@@ -837,6 +837,9 @@ them by title.
 - [x] Replace in Notepad's find bar
 - [x] Notepad remembers its open tabs across a restart
 - [x] Syntax highlighting in Notepad -- KSyntaxHighlighting's shape: definitions as DATA files, C and Markdown first
+- [x] More languages for coloured text -- a `.syntax` file each: Python, shell, JSON, settings files
+- [x] Ctrl+Tab, Ctrl+Backspace and Ctrl+Enter reach a program as Ctrl+I, Ctrl+H and Ctrl+M -- tell them apart, then Ctrl+Tab can switch tabs
+- [x] Select and copy in the Markdown page (`uui_markdown`): Notepad's Read and the preview show text nobody can select
 
 ### A web browser
 

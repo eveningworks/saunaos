@@ -349,8 +349,9 @@ static void tab_step(struct uui_dialog *d) {
     uui_dialog_focus(d, d->tabs[0]);
 }
 
-int uui_dialog_key(struct uui_dialog *d, int key) {
+int uui_dialog_key(struct uui_dialog *d, int key, unsigned mods) {
     if (!d->open) return 0;
+    if (uui_key_is_shortcut(key, mods)) return 1;   // swallowed, never typed
     if (key == '\t' && d->tab_count) { tab_step(d); return 1; }
     // The focused body item first: a fileview's Enter opens, a field's
     // Left moves its caret. What it declines falls to the buttons. A
@@ -359,7 +360,7 @@ int uui_dialog_key(struct uui_dialog *d, int key) {
     // Windows' dialogs do.
     int enter = key == '\r' || key == '\n';
     if (d->focus && d->focus->ops && d->focus->ops->key &&
-        d->focus->ops->key(d->focus->widget, key, 0) && !enter) return 1;
+        d->focus->ops->key(d->focus->widget, key, mods) && !enter) return 1;
     switch (key) {
     case 0x1B:   // Esc answers the cancel code, whatever it is
         d->committed = d->cancel_code;
@@ -520,8 +521,7 @@ static int dlg_release(void *w, int cx, int cy) {
     return 1;
 }
 static int dlg_key(void *w, int key, unsigned mods) {
-    (void)mods;
-    return uui_dialog_key((struct uui_dialog *)w, key);
+    return uui_dialog_key((struct uui_dialog *)w, key, mods);
 }
 static int dlg_accepts_focus(const void *w) {
     return ((const struct uui_dialog *)w)->open;

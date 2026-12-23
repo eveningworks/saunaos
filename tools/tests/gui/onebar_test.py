@@ -153,7 +153,7 @@ def run(dbg):
     check("View > Details chosen through ≡ flips the app's details", lay.get("details") not in (None, before),
           f"details {before} -> {lay.get('details')}")
 
-    dbg.key(13, mods="ctrl")                                  # Ctrl+M
+    dbg.key("m", mods="ctrl")                                 # Ctrl+M
     shown = wait(dbg, lay, lambda l: l["menu"][3] > 0)
     check("Ctrl+M shows the menu bar above the toolbar",
           shown and lay["toolbar"][1] >= lay["menu"][3], f"menu {lay['menu']} toolbar {lay['toolbar']}")
@@ -164,7 +164,7 @@ def run(dbg):
     check("opened again, the bar is still shown", win and lay.get("menu", (0, 0, 0, 0))[3] > 0,
           f"menu {lay.get('menu')}")
 
-    dbg.key(13, mods="ctrl")
+    dbg.key("m", mods="ctrl")
     wait(dbg, lay, lambda l: l["menu"][3] == 0)
     check("Ctrl+M folds it again, and the file says off", lay["menu"][3] == 0 and conf_says(dbg) == "off",
           f"menu {lay['menu']} conf={conf_says(dbg)!r}")
@@ -219,12 +219,12 @@ def sweep_one(dbg, path, title, tbname):
     dbg.key(0x1B)                                             # Esc closes it
     dbg.settle(0.3)
 
-    dbg.key(13, mods="ctrl")                                  # Ctrl+M
+    dbg.key("m", mods="ctrl")                                 # Ctrl+M
     w = wait_widgets(dbg, full, lambda w: w.get("menu", {}).get("h", 0) > 0)
     shown = w.get("menu", {}).get("h", 0)
     check(f"{name}: Ctrl+M shows the menu bar above the toolbar",
           shown > 0 and w.get(tbname, {}).get("y", 0) >= shown, f"menu {shown} high, toolbar {w.get(tbname)}")
-    dbg.key(13, mods="ctrl")
+    dbg.key("m", mods="ctrl")
     w = wait_widgets(dbg, full, lambda w: w.get("menu", {}).get("h", 1) == 0)
     check(f"{name}: Ctrl+M folds it again", w.get("menu", {}).get("h", 1) == 0, f"menu {w.get('menu')}")
     win = find_window(dbg, title)

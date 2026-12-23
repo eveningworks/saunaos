@@ -73,7 +73,7 @@ static void history_part(void) {
     shows("249-15% Enter", "211.65", "249 \xE2\x88\x92 15 % =");
     uitest_app_type("8\n");   // no sum: not remembered
 
-    uitest_app_key(8, KEY_MOD_CTRL);   // Ctrl+H
+    uitest_app_key('h', KEY_MOD_CTRL);   // Ctrl+H
     utest_check(uitest_app_has_widget("sums") && uitest_app_w() > narrow, "Ctrl+H opens it and the window widens");
     int x, y, w, h;
     uitest_app_widget("sums", &x, &y, &w, &h);
@@ -114,7 +114,7 @@ static void history_part(void) {
     uitest_app_key('\n', 0);
     shows("Enter after a click in the empty panel", "5", "2 + 3 =");
     uitest_app_click("clear_history");
-    uitest_app_key(8, KEY_MOD_CTRL);
+    uitest_app_key('h', KEY_MOD_CTRL);
     utest_check(uitest_app_w() == narrow && !uitest_app_has_widget("sums"), "Ctrl+H again shuts it, as narrow as before");
 }
 
@@ -125,12 +125,12 @@ static void bar_part(void) {
     uitest_app_widget("equals", &x, &y, &w, &eh);
     foot = h - (y + eh);
     was = eh;
-    uitest_app_key(0x0D, KEY_MOD_CTRL);
+    uitest_app_key('m', KEY_MOD_CTRL);
     uitest_app_widget("equals", &x, &y, &w, &eh);
     utest_checkf(eh < was, "Ctrl+M shows the menu bar, the keys giving it the room (%d -> %d)", was, eh);
     utest_checkf(uitest_app_h() == h && h - (y + eh) == foot, "the menu bar shown leaves the pad whole (%d below)",
                  h - (y + eh));
-    uitest_app_key(0x0D, KEY_MOD_CTRL);
+    uitest_app_key('m', KEY_MOD_CTRL);
 }
 
 static void long_sums(void) {
@@ -273,7 +273,7 @@ static void programmer_part(void) {
     shows("...and has the answer, in decimal", "16", "16 =");
     uitest_app_type("9.5*2\n");
     uitest_app_type("1.5\n");
-    uitest_app_key(8, KEY_MOD_CTRL);
+    uitest_app_key('h', KEY_MOD_CTRL);
     click_row(1);
     shows("the Programmer sum clicked in Basic", "20", "17 + 1 =");
     utest_check(uitest_app_has_widget("and"), "...opens Programmer");
@@ -281,7 +281,7 @@ static void programmer_part(void) {
     click_row(0);
     shows("Basic's clicked there", "19", "9.5 \xC3\x97 2 =");
     utest_check(!uitest_app_has_widget("and"), "...opens Basic");
-    uitest_app_key(8, KEY_MOD_CTRL);
+    uitest_app_key('h', KEY_MOD_CTRL);
 
     // Looking and coming back changes neither; a number too large for the word widens it.
     uitest_app_type("\x1b" "1.5+");
@@ -403,12 +403,12 @@ static void scientific_part(void) {
     static char file[4096];
     uitest_read_file(HISTORY, file, sizeof file);
     utest_checkf(!strncmp(file, "sin(90)\t", 8) && strstr(file, " rad\n") == file + 24, "a sum in radians is saved as one (%.32s)", file);
-    uitest_app_key(8, KEY_MOD_CTRL);
+    uitest_app_key('h', KEY_MOD_CTRL);
     click_row(0);
     shows("that sum clicked in the History", "0.8939966636", "sin(90) =");
     uitest_app_type("cs90\n");
     shows("...the window in radians with it", "0.8939966636", "sin(90) =");
-    uitest_app_key(8, KEY_MOD_CTRL);
+    uitest_app_key('h', KEY_MOD_CTRL);
     uitest_app_click("angle");
     uitest_app_type("20!\n");
     shows("20!", "2.4329020082 \xC3\x97 10\xC2\xB9\xE2\x81\xB8", "20! =");
@@ -453,7 +453,7 @@ static void scientific_part(void) {
     uitest_app_key('2', KEY_MOD_CTRL);
     uitest_app_type("cS30\n");
     shows("the letter S", "0.5", "sin(30) =");
-    uitest_app_key(8, KEY_MOD_CTRL);
+    uitest_app_key('h', KEY_MOD_CTRL);
     click_row(0);
     uitest_app_type("+1");
     click_row(0);
@@ -461,7 +461,7 @@ static void scientific_part(void) {
     uitest_app_type("\n");
     shows("Rad after a click in the History, then Enter", "\xE2\x88\x92" "0.9880316241", "sin(30) =");
     // Basic names the unit of a sum that has one.
-    uitest_app_key(8, KEY_MOD_CTRL);
+    uitest_app_key('h', KEY_MOD_CTRL);
     uitest_app_key('1', KEY_MOD_CTRL);
     uint32_t *sine = note();
     uitest_app_type("c");

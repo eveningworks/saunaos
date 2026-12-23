@@ -1003,17 +1003,21 @@ in Hex Viewer.
 file in the title bar (or in a row under the toolbar, an option) and one
 row of commands, the menus behind its ≡. The page has room around its
 lines, a line-number gutter, the caret's line tinted and its language
-coloured -- C and Markdown, each a definition file in
-`/usr/share/syntax`, so another is a file and not code. Find opens out to
+coloured -- C, Markdown, Python, shell, JSON and settings files, each a
+definition file in `/usr/share/syntax`, so another is a file and not code. Find opens out to
 Replace and Replace all, with match case. Markdown files get Edit, Split
 (the text beside a live preview that scrolls with it) and Read, and
 buttons for headings, bold, italic, strikethrough, links, lists and code
-that type the marks and take them off again. Ctrl+= and Ctrl+- zoom.
+that type the marks and take them off again. The page's text can be
+selected and copied as it is shown, without the marks. Ctrl+Tab and
+Ctrl+Shift+Tab walk the tabs, as in the Terminal, the File Manager and the
+Browser. Ctrl+= and Ctrl+- zoom.
 Undo and redo are there as in every text field on the desktop, from one
 edit history in the toolkit. Undoing
 back to what was saved makes a document clean again. A double click
 selects a word and a triple click the line, here and in every text
-field (the whole field there). View > Invisible characters shows what
+field (the whole field there), and Ctrl+Backspace and Ctrl+Delete delete a
+word. View > Invisible characters shows what
 draws nothing -- dots for spaces, arrows for tabs, a mark at each line's
 end, and a label for a hidden character (ZWSP, NBSP, a selector's VS16,
 a control's ESC) -- and names the character at the caret in the status

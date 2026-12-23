@@ -233,7 +233,7 @@ int  resize_is_open(void);
 #define PAINT_RESIZE_ID  60
 #define PAINT_RESIZE_IDS 12
 int  resize_on_widget(int id, int reason);           // 1 when it was the dialog's
-int  resize_key(int key);                            // 1 when the dialog took it
+int  resize_key(int key, unsigned mods);             // 1 when the dialog took it
 int  resize_take(void);                              // the dialog's own id was named
 // The canvas re-framed to w x h, the old picture at anchor (col, row) of
 // 0..2 each, the new room in Colour 2 -- one undo step.

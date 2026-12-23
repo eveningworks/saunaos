@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 13 | 5 |
 | [Storage](#storage) | 95 | 87 |
-| [The GUI](#the-gui) | 270 | 448 |
+| [The GUI](#the-gui) | 268 | 451 |
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 56 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 49 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **702** | **1179** |
+| **Total** | **700** | **1182** |
 <!-- END at-a-glance -->
 
 
@@ -693,13 +693,11 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 ### Desktop productivity apps
 **Needs:** Runtime + interop (allocator, file I/O), A layout engine for the GUI (layout) and Runtime font loading & text metrics (fonts).
-**Status (2026-12-23; `calc:`, `notepad:`):** last shipped: the Notepad redesign (mockup B) -- tabs in the title bar or under the toolbar, one row of commands, coloured text (`base/usyntax.h`), Replace, Markdown buttons, Edit / Split / Read; before it the Calculator's Programmer. Next: not picked -- the items below.
+**Status (2026-12-23; `calc:`, `notepad:`):** last shipped: Notepad's rough edges -- Ctrl+Tab, Ctrl+Backspace and Ctrl+Enter told apart from Ctrl+I, H and M in every window, words deleted with Ctrl, the Markdown page selected and copied, four more coloured languages; before it the redesign (mockup B). Next: not picked -- the items below.
 
 - [ ] An automated check for Shift+click's range -- aiming a click at a chosen list row is not reliable yet (`filemanager_test.py`'s `aim`)
 - [ ] Add a place from the file chooser itself -- it shows the File Manager's pins and Scratch; KDE and Windows let you add one
-- [ ] More languages for coloured text -- a `.syntax` file each: Python, shell, JSON, settings files
-- [ ] Ctrl+Tab, Ctrl+Backspace and Ctrl+Enter reach a program as Ctrl+I, Ctrl+H and Ctrl+M -- tell them apart, then Ctrl+Tab can switch tabs
-- [ ] Select and copy in the Markdown page (`uui_markdown`): Notepad's Read and the preview show text nobody can select
+- [ ] Ctrl+Left and Ctrl+Right move by a word in a text field and in Notepad, with Shift selecting -- only `/bin/tosh`'s line has them
 - [ ] Reorder title-bar tabs by dragging along the strip, and tear one off -- a tab's drag moves the window today
 - [ ] Undo in `/bin/edit` (it uses utext as storage only, and gives it no history)
 - [ ] Group by in the File Manager's icon views -- bands are drawn in Details only
@@ -730,7 +728,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] The Terminal's selection is DROPPED when the text scrolls under it, rather than following it
 - [ ] Dragging a Terminal selection past the edge scrolls only while the pointer MOVES -- autoscroll needs a tick this window has not got
 
-*48 done -- [roadmap-done.md](roadmap-done.md#desktop-productivity-apps)*
+*51 done -- [roadmap-done.md](roadmap-done.md#desktop-productivity-apps)*
 
 ### A web browser
 **Needs:** nothing for stages 0-1. `docs/design/browser-design.md` stages it; NetSurf at a pinned master commit, chosen 2026-10-12.

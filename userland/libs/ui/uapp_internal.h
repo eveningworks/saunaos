@@ -224,6 +224,7 @@ struct uapp {
     int status;
     int timer_armed; // TWS accepted a WIN_REQ_TIMER, so on_tick arrives
                      // as an event and the loop can block
+    int recording;   // uapp_inhibit_shortcuts() is held: the focused widget hears every key first
     int poll_paused; // uapp_poll_pause(): park in the blocking wait instead
     unsigned tick_ms; // on_tick's interval; 0 for UAPP_POLL or no on_tick
     int tick_local;   // TWS declined the timer: uapp_run() keeps the time
@@ -269,7 +270,7 @@ UAPP_HIDDEN void uapp_cmd_open(struct uapp *a);
 UAPP_HIDDEN void uapp_cmd_commit(struct uapp *a, int code);
 UAPP_HIDDEN int  uapp_cmd_tell(struct uapp *a, int id);
 UAPP_HIDDEN int  uapp_cmd_menu_key(struct uapp *a, int key, unsigned mods);
-UAPP_HIDDEN int  uapp_cmd_onebar_first(const struct uapp *a, int key, unsigned mods);
+UAPP_HIDDEN int  uapp_cmd_onebar_key(struct uapp *a, int key, unsigned mods);
 UAPP_HIDDEN int  uapp_cmd_key(struct uapp *a, int key, unsigned mods);
 UAPP_HIDDEN int  uapp_cmd_tick(struct uapp *a);
 UAPP_HIDDEN void uapp_cmd_bounds(struct uapp *a);

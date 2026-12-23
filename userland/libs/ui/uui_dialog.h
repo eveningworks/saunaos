@@ -153,7 +153,7 @@ void uui_dialog_draw(struct ugfx_surface *s, const struct uui_dialog *d);
 // Left/Right and Tab move between buttons. Returns 1 if the key was
 // consumed -- which is EVERY key while it is open, because a modal that
 // let a keystroke through to what is behind it is not a modal.
-int  uui_dialog_key(struct uui_dialog *d, int key);
+int  uui_dialog_key(struct uui_dialog *d, int key, unsigned mods);
 
 extern const struct uui_widget_ops uui_dialog_ops;
 

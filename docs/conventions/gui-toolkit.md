@@ -1709,7 +1709,9 @@ for a key no row names.
   says Alt+F4.
 - **THE ORDER IS FIXED: an open popup; an open menu, F10 and Ctrl+M
   (never over another popup); then the FOCUSED WIDGET; then
-  `wants_key`; then the accelerators; then `on_key`.** Qt's
+  `wants_key`; then the accelerators; then `on_key`.** A character with
+  Ctrl or Alt held skips the focused widget, and Ctrl+Tab the focus ring:
+  tabs are the app's (`uui_tabs_key_step()` for the pair no row names). Qt's
   `ShortcutOverride`: a text field keeps Ctrl+C, Delete and Home, a list
   keeps its arrows. A key the focused widget used still reaches
   `on_key`, so an app can re-read a value the key changed.

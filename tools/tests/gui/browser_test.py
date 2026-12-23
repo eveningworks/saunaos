@@ -33,8 +33,7 @@ WHAT IT CHECKS, and what a broken version would still pass:
   - Ctrl+D bookmarks a page and fills the address field's star; Ctrl+B
     opens the sidebar on it and narrows the page, its row goes to the
     page, Ctrl+H lists History under a day's heading, its search narrows
-    it to one entry, Backspace edits that search (Ctrl+H and Backspace
-    share a code), the row's remove button deletes the bookmark, and
+    it to one entry, Backspace edits that search, the row's remove button deletes the bookmark, and
     Ctrl+B again closes the sidebar; the bookmark is in its file after
     the window closes;
   - downloads (over the network): an attachment lands in /home/user/Downloads
@@ -444,6 +443,11 @@ def run(dbg, qmp, args, net):
     st = wait(dbg, lambda s: s.get("tabs") == 2 and loaded(HOME)(s))
     check("Ctrl+T opens a second tab, on the start page", st.get("tabs") == 2 and st.get("cur") == 1,
           f"tabs={st.get('tabs')} cur={st.get('cur')}")
+    dbg.send("gui key 0x09 ctrl")      # Ctrl+Tab, past the last: the first
+    first = wait(dbg, lambda s: s.get("cur") == 0, timeout=6).get("cur")
+    dbg.send("gui key 0x09 ctrl shift")
+    last = wait(dbg, lambda s: s.get("cur") == 1, timeout=6).get("cur")
+    check("Ctrl+Tab and Ctrl+Shift+Tab walk the tabs round", (first, last) == (0, 1), f"cur {first}, {last}")
     dbg.send("gui key 0x17 ctrl")      # Ctrl+W
     st = wait(dbg, lambda s: s.get("tabs") == 1, timeout=6)
     check("...and Ctrl+W closes it, back to the first", st.get("tabs") == 1 and
@@ -697,13 +701,13 @@ def click_rect(dbg, at, r):
 def popups(dbg, page, at, c):
     """One popup at a time, and each closed by a click outside it."""
     blank = at((page[0] + page[2] - 60, page[1] + page[3] // 2, 0, 0))[:2]
-    dbg.send("gui key 0x0a ctrl")      # Ctrl+J
+    dbg.send("gui key j ctrl")      # Ctrl+J
     st = wait(dbg, lambda s: s.get("dlp_open") == 1, 4)
     dbg.send("gui click %d %d" % blank)
     st = wait(dbg, lambda s: s.get("dlp_open") == 0, 4)
     check("a click on the page closes the Downloads flyout", st.get("dlp_open") == 0,
           f"open {st.get('dlp_open')}")
-    dbg.send("gui key 0x0a ctrl")
+    dbg.send("gui key j ctrl")
     wait(dbg, lambda s: s.get("dlp_open") == 1, 4)
     tx, ty, tw, th = state(dbg)["tools-right"]
     dbg.send("gui click %d %d" % (c["x"] + tx + tw * 3 // 4, c["y"] + ty + th // 2))
@@ -747,7 +751,7 @@ def bookmarks_and_history(dbg, page, at, shot):
     st = wait(dbg, loaded(text), 8)
     check("a click on the bookmark goes to it", st.get("url") == text, f"url {st.get('url')}")
 
-    dbg.send("gui key 0x08 ctrl")      # Ctrl+H -- not Backspace: the ctrl bit
+    dbg.send("gui key h ctrl")         # Ctrl+H
     st = wait(dbg, lambda s: s.get("sidebar", (0, 0))[0] == 1 and s["sidebar"][1] >= 4, 6)
     check("Ctrl+H switches it to History: the pages visited, under a day's heading",
           st.get("sidebar", (0, 0))[0] == 1 and st["sidebar"][1] >= 4, f"sidebar {st.get('sidebar')}")

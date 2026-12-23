@@ -400,9 +400,7 @@ database, the pages browsed to, newest first under a heading per day.
 Both are drawn by a toolkit widget, `ui/uui_entrylist.h` (entries under
 headings, a search, a remove button on the hovered row), rather than
 NetSurf's tree windows, which would look like NetSurf. The address
-field's star and Ctrl+D add or remove the page. Ctrl+H and Backspace are
-the same key code, so the browser reads the Ctrl bit before taking it
-as History.
+field's star and Ctrl+D add or remove the page.
 
 **One popup at a time**, as a Wayland popup grab allows: opening the
 menu, the lock's card or the Downloads flyout closes the other two, and

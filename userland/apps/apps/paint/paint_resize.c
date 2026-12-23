@@ -290,10 +290,10 @@ int resize_on_widget(int id, int reason) {
 }
 
 // A key through the dialog: the field gets it, the aspect follows.
-int resize_key(int key) {
+int resize_key(int key, unsigned mods) {
     if (!uui_dialog_is_open(&g_dlg)) return 0;
     struct uui_item *was = g_dlg.focus;
-    uui_dialog_key(&g_dlg, key);
+    uui_dialog_key(&g_dlg, key, mods);
     if (was == &g_rw_it[1] || was == &g_rh_it[1]) follow(was == &g_rw_it[1]);
     sync_notes();
     int code = uui_dialog_take_code(&g_dlg);

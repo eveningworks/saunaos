@@ -15,7 +15,13 @@ the toolbar, Edit / Split / Read, the Markdown buttons, Replace, coloured text.
    and 12000 matches in a CRLF file, which ONE undo must give back whole.
 6. **Coloured text**: a keyword's pixels against the same letters in a file
    with no language, and none of it with the option off.
-7. **Options > View > Tabs: Under the toolbar** takes them out of the title
+7. **The keys Ctrl shares with nothing now**, from the real keyboard:
+   Ctrl+Tab walks the tabs where Ctrl+I makes italic, Ctrl+Backspace takes a
+   word where Ctrl+H opens Replace -- read back from the saved file.
+8. **The page's text is selected and copied as shown**: over Read, pasted
+   into the file; and a drag in Split copies what it crossed, not the text's
+   own selection.
+9. **Options > View > Tabs: Under the toolbar** takes them out of the title
    bar and gives the row its height.
 
     python3 tools/tests/gui/notepad_look_test.py [--instance N] [--in-gui]
@@ -23,7 +29,8 @@ the toolbar, Edit / Split / Read, the Markdown buttons, Replace, coloured text.
 
 RUNNER = {
     "name": "nplook",
-    "covers": "Notepad's title-bar tabs (drag, overflow, option), views, Markdown buttons, Replace, colours",
+    "covers": "Notepad's title-bar tabs (drag, overflow, option), views, Markdown buttons, Replace, colours, "
+              "Ctrl+Tab and word delete, copying from the page",
 }
 
 import argparse
@@ -43,7 +50,7 @@ from harness import Results, poll  # noqa: E402
 NOTEPAD = "/bin/wm/apps/notepad"
 CONF = "/home/user/.config/notepad.conf"
 MD, C, TXT, BIG = "/var/tmp/npl.md", "/var/tmp/npl.c", "/var/tmp/npl.txt", "/var/tmp/nplbig.txt"
-CTRL = {"n": "0x0e", "s": "0x13", "w": "0x17", "b": "0x02", "r": "0x12", "e": "0x05", "z": "0x1a"}
+CTRL = {"n": "0x0e", "s": "0x13", "w": "0x17", "b": "0x02", "h": "h", "e": "0x05", "z": "0x1a"}
 MANY = 12000   # matches in one Replace all: past what the edit history holds one by one
 TAB, ENTER, ESC, DOWN = "0x09", "0x0a", "0x1b", "0xf781"
 
@@ -78,7 +85,9 @@ def open_on(dbg, path):
 
 
 def close(dbg, w):
-    dbg.send(f"gui close {w['z']}")
+    # Its z NOW: a window left open below moved it, and the old one names another.
+    z = next((x["z"] for x in dbg.windows() if x["client_pid"] == w["client_pid"]), w["z"])
+    dbg.send(f"gui close {z}")
     poll(lambda: not any(x["client_pid"] == w["client_pid"] for x in dbg.windows()), 10)
 
 
@@ -185,7 +194,7 @@ def views_and_buttons(dbg, res):
     press(dbg, DOWN)
     press(dbg, "0xf786")          # Home, on "keep"
     press(dbg, CTRL["b"], "ctrl")
-    press(dbg, CTRL["r"], "ctrl")
+    press(dbg, CTRL["h"], "ctrl")
     typed(dbg, "one")
     press(dbg, TAB)
     typed(dbg, "three")
@@ -216,7 +225,7 @@ def replace_many(dbg, res):
         res.check("the fixture is a CRLF file of one line many times", False, f"{total()} {dbg.send(f'sh head -n 2 {BIG}')!r}")
         return
     w = open_on(dbg, BIG)
-    press(dbg, CTRL["r"], "ctrl")
+    press(dbg, CTRL["h"], "ctrl")
     typed(dbg, "one")
     press(dbg, TAB)
     typed(dbg, "three")
@@ -270,6 +279,93 @@ def colours_and_option(dbg, qmp, tmp, res):
         close(dbg, w)
 
 
+def lines_of(dbg, path, want):
+    read = lambda: [ln.rstrip("\r") for ln in (dbg.send(f"sh cat {path}") or "").split("\n")]   # noqa: E731
+    return poll(lambda: (lambda g: g if g[:len(want)] == want else None)(read()), 8) or read()
+
+
+def freed_keys(dbg, qmp, res):
+    dbg.as_user(f"printf 'one two three\\n' > {MD}")
+    dbg.as_user(f"printf 'confirm_close=off\\n' > {CONF}")   # three tabs, closed at once
+    w = open_on(dbg, MD)
+    if not w:
+        res.check("the Markdown file opens for the keys", False)
+        return
+    me = lambda: next(x for x in dbg.windows() if x["client_pid"] == w["client_pid"])   # noqa: E731
+
+    def combo(*keys):
+        qmp.combo(list(keys))
+        dbg.settle()
+
+    combo("ctrl", "n")
+    combo("ctrl", "n")
+    at = [me()["active_tab"]]
+    for keys in (("ctrl", "tab"), ("ctrl", "tab"), ("ctrl", "shift", "tab"), ("ctrl", "pgdn")):
+        combo(*keys)
+        at.append(me()["active_tab"])
+    res.check("Ctrl+Tab walks the tabs round, Ctrl+Shift+Tab back, Ctrl+PgDn still on",
+              at == [2, 0, 1, 0, 1], f"active tab {at}")
+    combo("ctrl", "shift", "tab")
+    combo("end")
+    combo("ctrl", "backspace")      # "one two "
+    combo("home")
+    combo("ctrl", "delete")         # " two "
+    combo("end")
+    typed(dbg, "x")
+    combo("ctrl", "i")              # the word at the caret in italic
+    combo("ctrl", "s")
+    got = lines_of(dbg, MD, [" two *x*"])
+    res.check("Ctrl+Backspace and Ctrl+Delete take a word each, Ctrl+I makes italic", got[0] == " two *x*", f"{got[:2]}")
+    before = rect(dbg, "find")
+    dbg.logs("notepad: action", clear=True)
+    combo("ctrl", "h")
+    acts = dbg.logs("notepad: action", clear=False)
+    combo("esc")
+    combo("ctrl", "s")
+    res.check("Ctrl+H opens Replace and deletes nothing", len(acts) == 1 and lines_of(dbg, MD, [" two *x*"])[0] == " two *x*",
+              f"{acts}, find was {before}")
+    close(dbg, w)
+
+
+def page_copy(dbg, res):
+    dbg.as_user(f"printf '# Set *up*\\n\\n- Run `make iso` **first**\\n' > {MD}")
+    w = open_on(dbg, MD)
+    if not w:
+        res.check("the Markdown file opens for the page", False)
+        return
+    # Split, the find field with the keys: a drag across the heading, to below
+    # the page's end, takes them.
+    press(dbg, "0x06", "ctrl")
+    page, c = rect(dbg, "markdown"), w["content"]
+    dbg.logs("notepad: layout", clear=True)
+    x, y = c["x"] + page[0] + 2, c["y"] + page[1] + 4
+    dbg.drag(x, y, x + page[2] // 2, y + page[3] // 2, steps=10)
+    dbg.settle()
+    shown = ["Set up", "", "- Run make iso first"]
+    res.check("a drag down the page selects all it crossed", value(dbg, "markdown.selected") == len("\n".join(shown)),
+              f"{value(dbg, 'markdown.selected')} bytes")
+    press(dbg, "0x03", "ctrl")
+    press(dbg, ESC)
+    # A click in the text gives it the keys: Ctrl+A is the text's again.
+    text = rect(dbg, "text")
+    click(dbg, w, [text[0], text[1], 80, 20])
+    press(dbg, "0x01", "ctrl")
+    press(dbg, "0x16", "ctrl")
+    press(dbg, CTRL["s"], "ctrl")
+    got = lines_of(dbg, MD, shown)
+    res.check("...and Ctrl+C, pasted over the text, is the page as shown", got[:3] == shown, f"{got}")
+
+    press(dbg, CTRL["z"], "ctrl")   # the Markdown back
+    press(dbg, CTRL["e"], "ctrl shift")
+    res.check("Ctrl+Shift+E reads", value(dbg, "mode") == 2, f"mode {value(dbg, 'mode')}")
+    dbg.logs("notepad: layout", clear=True)
+    press(dbg, "0x01", "ctrl")
+    res.check("Ctrl+A over the page alone selects the page", value(dbg, "markdown.selected") == len("\n".join(shown)),
+              f"{value(dbg, 'markdown.selected')} bytes")
+    press(dbg, CTRL["s"], "ctrl")   # saved, or the close would ask
+    close(dbg, w)
+
+
 def run(dbg, qmp, tmp, res):
     dbg.send(f"sh rm {CONF}")
     dbg.as_user(f"printf '# Title\\n\\nkeep bold here\\none\\ntwo\\none\\n' > {MD}")
@@ -277,6 +373,8 @@ def run(dbg, qmp, tmp, res):
     dbg.as_user(f"cp {C} {TXT}")
     tabs_and_moving(dbg, res)
     views_and_buttons(dbg, res)
+    freed_keys(dbg, qmp, res)
+    page_copy(dbg, res)
     replace_many(dbg, res)
     colours_and_option(dbg, qmp, tmp, res)
     dbg.send(f"sh rm {CONF}")

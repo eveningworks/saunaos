@@ -45,8 +45,8 @@ menu #bar {
         item "Menu Bar" command=menubar accel="F10"
     }
     menu "Tabs" {
-        item "Next Tab" command=next_tab accel="Ctrl+PgDn"
-        item "Previous Tab" command=prev_tab accel="Ctrl+PgUp"
+        item "Next Tab" command=next_tab accel="Ctrl+Tab"
+        item "Previous Tab" command=prev_tab accel="Ctrl+Shift+Tab"
     }
     menu "Help" {
         item std=keys
@@ -74,8 +74,8 @@ menu #burger {
         item "Send Interrupt" command=intr accel="Ctrl+C"
         item "Send EOF" command=eof accel="Ctrl+D"
         separator
-        item "Previous Tab" command=prev_tab accel="Ctrl+PgUp"
-        item "Next Tab" command=next_tab accel="Ctrl+PgDn"
+        item "Previous Tab" command=prev_tab accel="Ctrl+Shift+Tab"
+        item "Next Tab" command=next_tab accel="Ctrl+Tab"
     }
     separator
     item "Session Panel" command=panel accel="F9" icon=tb-pane role=view

@@ -1669,7 +1669,7 @@ static void on_command(struct uapp *a, int code) {
 }
 
 // A KEY IS THE PROGRAM'S unless it is one of the window's own -- Ctrl+Shift
-// with anything, an F-key the menus name, Ctrl+PgUp/PgDn -- so Ctrl+C
+// with anything, an F-key the menus name, the tab keys -- so Ctrl+C
 // reaches the shell as 0x03 though Send Interrupt's row says it, and PgUp
 // pages through the history. Taken first, too, by the rename prompt, a
 // modal, and the paste key (on_key says why).
@@ -1679,7 +1679,7 @@ static int wants_key(struct uapp *a, int key, unsigned mods) {
     int ctrl = (mods & KEY_MOD_CTRL) != 0, shift = (mods & KEY_MOD_SHIFT) != 0;
     if (ctrl && shift) return key == CTRL_SHIFT_V;
     if (key == KEY_F1 || key == KEY_F9 || key == KEY_F10) return 0;
-    if (ctrl && (key == KEY_PAGE_UP || key == KEY_PAGE_DOWN)) return 0;
+    if (uui_tabs_key_step(key, mods)) return 0;
     return 1;
 }
 
@@ -1693,6 +1693,9 @@ static void on_key(struct uapp *a, int key, unsigned mods) {
         uapp_redraw(a);
         return;
     }
+
+    int step = uui_tabs_key_step(key, mods);   // Ctrl+PgDn: the rows name Ctrl+Tab
+    if (step) { step_tab(step); uapp_redraw(a); return; }
 
     // --- then an open find bar: typing goes to the query, not the shell
     if (g_find_open && uui_findbar_key(&g_find, key, mods)) {

@@ -150,7 +150,8 @@ See `kernel/include/api/keyboard.h`'s "Ctrl and Alt" comment,
 `kernel/lib/klineedit.c`, and the git history.
 
 **Since 2026-09-29 this is a TERMINAL's encoding only.** A window gets
-Ctrl+letter as the same control code, but Alt and Ctrl-with-a-non-letter
+Ctrl+letter as the same control code (since 2026-12-23 not H, I, J and M,
+which are the letter and the bit), but Alt and Ctrl-with-a-non-letter
 as the key plus a modifier bit, and the ESC prefix is added by
 `tty_input()` and the GUI Terminal -- see `docs/decisions/gui-compositor.md`, "Ctrl
 and Alt reach a window as bits, and a game reads keys by position".

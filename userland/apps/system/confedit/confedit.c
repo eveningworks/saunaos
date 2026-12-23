@@ -816,9 +816,8 @@ static int wants_key(struct uapp *a, int key, unsigned mods) {
 }
 
 static void on_key(struct uapp *a, int key, unsigned mods) {
-    (void)mods;
     if (uui_dialog_is_open(&g_dlg)) {
-        uui_dialog_key(&g_dlg, key);
+        uui_dialog_key(&g_dlg, key, mods);
         int c = uui_dialog_take_code(&g_dlg);
         if (c >= 0) answer_edit(c);
         uapp_redraw(a);

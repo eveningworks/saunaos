@@ -182,11 +182,24 @@ static int any_dirty(void) {
     return 0;
 }
 
+// THE PREVIEW is a widget (ui/uui_markdown.h) beside the text, fed the
+// buffer the editor holds and scrolled to follow it -- GNOME Text
+// Editor's and Kate's live preview.
+static struct uui_markdown g_md;
+// The document each of these was last made from, by tab INDEX -- so
+// doc_remove() resets all three when the indices shift.
+static int g_md_doc = -1, g_find_doc = -1, g_view_doc = -1;
+// The page was pressed last: Copy and Select All are its, until the text is
+// pressed or typed into. Over the page alone they always are.
+static int g_page_held;
+
 // Grows `d`'s buffer to hold `bytes` plus room to type. 0 if it could
 // not, leaving the old buffer intact and usable.
 static int doc_reserve(struct doc *d, int bytes) {
     int want = bytes + DOC_EDIT_SLACK;
     if (want <= d->cap) return 1;
+    // The page reads this buffer when it is pressed, not only when drawn.
+    if (g_md.src == d->buf) { uui_markdown_set_text_live(&g_md, NULL, 0); g_md_doc = -1; }
     char *n = (char *)realloc(d->buf, (size_t)want);
     if (!n) return 0;
     d->buf = n;
@@ -222,13 +235,6 @@ static struct uui_findbar g_find;
 static int g_find_open;
 static struct uui_splitter g_split;
 
-// THE PREVIEW is a widget (ui/uui_markdown.h) beside the text, fed the
-// buffer the editor holds and scrolled to follow it -- GNOME Text
-// Editor's and Kate's live preview.
-static struct uui_markdown g_md;
-// The document each of these was last made from, by tab INDEX -- so
-// doc_remove() resets all three when the indices shift.
-static int g_md_doc = -1, g_find_doc = -1, g_view_doc = -1;
 static struct uui_statusbar g_statusbar;
 static char g_lncol[24], g_words[24], g_chars[24];
 static char g_kind[24], g_tabw[16], g_eol[16], g_zoom[8];
@@ -276,7 +282,7 @@ static const struct uui_toolbar_item tb_markdown[] = {
     UUI_TOOLBAR_SEP,
     { 0,            "Paragraph style",    CMD_PARAGRAPH, g_para, UUI_TB_MENU, 0, 0 },
     { "tb-bold",    "Bold (Ctrl+B)",      CMD_FORMAT + NP_FMT_BOLD,   0, 0, "Ctrl-B", 0 },
-    { "tb-italic",  "Italic (Alt+I)",     CMD_FORMAT + NP_FMT_ITALIC, 0, 0, "Alt+I",  0 },
+    { "tb-italic",  "Italic (Ctrl+I)",    CMD_FORMAT + NP_FMT_ITALIC, 0, 0, "Ctrl+I", 0 },
     { "tb-strike",  "Strikethrough",      CMD_FORMAT + NP_FMT_STRIKE, 0, 0, 0,        0 },
     { "tb-link",    "Link (Ctrl+K)",      CMD_FORMAT + NP_FMT_LINK,   0, 0, "Ctrl-K", 0 },
     { "tb-list",    "List",               CMD_FORMAT + NP_FMT_LIST,   0, 0, 0,        0 },
@@ -942,7 +948,16 @@ static void clip_refresh(void) {
 
 // 1 if the selection reached the clipboard -- what Cut must know before
 // it deletes anything.
+static int page_has_keys(void) { return reading() || (g_page_held && has_preview(cur())); }
+
 static int do_copy(void) {
+    if (page_has_keys()) {
+        int n = uui_markdown_copy(&g_md);
+        if (!n) { set_status(uui_markdown_has_selection(&g_md) ? "copy refused" : "nothing selected"); return 0; }
+        snprintf(g_status, sizeof g_status, "copied %d character%s", n, n == 1 ? "" : "s");
+        g_clip_has_text = 1;
+        return 1;
+    }
     if (!utext_sel_present(T)) { set_status("nothing selected"); return 0; }
     int n = utext_sel_text(T, 0, 0);   // the TRUE length first
     char *tmp = (char *)malloc((size_t)n + 1);
@@ -960,6 +975,7 @@ static int do_copy(void) {
 // CUT IS COPY THEN DELETE, and the delete happens only if the copy
 // landed -- a refused copy that still destroyed the selection loses it.
 static void do_cut(void) {
+    g_page_held = 0;   // the text's own
     if (!do_copy()) return;
     utext_sel_delete(T);
     set_status("cut");
@@ -972,9 +988,7 @@ static void make_room(int more) {
     if (T->count + more < T->cap) return;
     int want = T->count + more;
     if (want > DOC_MAX_BYTES) want = DOC_MAX_BYTES;
-    char *was = T->buf;
     doc_reserve(cur(), want);
-    if (T->buf != was) g_md_doc = -1;   // the preview re-reads the moved buffer
 }
 
 static void do_paste(void) {
@@ -1201,10 +1215,12 @@ static unsigned menu_item_flags(int code) {
         if (reading() || !md_tools()) return UUI_MI_DISABLED;
         return code <= CMD_FORMAT + NP_FMT_H3 && np_heading(T) == code - CMD_FORMAT ? UUI_MI_CHECKED : 0;
     }
+    // Copy and Select All are the page's while it has the keys.
+    if (page_has_keys() && code == CMD_COPY) return uui_markdown_has_selection(&g_md) ? 0 : UUI_MI_DISABLED;
     // Over the finished page alone nothing edits the text behind it.
     if (reading()) switch (code) {
-    case CMD_UNDO: case CMD_REDO: case CMD_DELETE: case CMD_CUT: case CMD_COPY: case CMD_PASTE:
-    case CMD_SELECT_ALL: case CMD_PARAGRAPH: case CMD_FIND_NEXT: case CMD_FIND_PREV:
+    case CMD_UNDO: case CMD_REDO: case CMD_DELETE: case CMD_CUT: case CMD_PASTE:
+    case CMD_PARAGRAPH: case CMD_FIND_NEXT: case CMD_FIND_PREV:
         return UUI_MI_DISABLED;
     default: break;
     }
@@ -1715,7 +1731,8 @@ static void do_command(struct uapp *a, int code) {
         if (utext_redo(T)) { reveal_cursor(); set_status("redone"); }
         break;
     case CMD_SELECT_ALL:
-        utext_sel_all(T);
+        if (page_has_keys()) uui_markdown_select_all(&g_md);
+        else utext_sel_all(T);
         set_status("selected all");
         break;
     case CMD_DELETE:
@@ -1814,8 +1831,8 @@ static int cua_key(struct uapp *a, int key, unsigned mods) {
 // notepad.ui's Format accelerators: over the find field they would mark up
 // the match behind it.
 static int format_key(int key, unsigned mods) {
-    if (mods & KEY_MOD_ALT) return key == 'i' || key == 'I';
-    return (mods & KEY_MOD_CTRL) && (key == 0x02 || key == 0x0B || (key >= '1' && key <= '3'));   // Ctrl+B, Ctrl+K
+    return (mods & KEY_MOD_CTRL) && !(mods & KEY_MOD_ALT) &&
+           (key == 0x02 || key == 'i' || key == 0x0B || (key >= '1' && key <= '3'));   // Ctrl+B, Ctrl+K
 }
 
 // Qt's ShortcutOverride (uapp_desc.wants_key): keys the text or the find
@@ -1829,14 +1846,15 @@ static int wants_key(struct uapp *a, int key, unsigned mods) {
     return key == KEY_DELETE && !(mods & (KEY_MOD_CTRL | KEY_MOD_SHIFT | KEY_MOD_ALT));
 }
 
-static void editor_key(int key) {
+static void editor_key(int key, unsigned mods) {
+    g_page_held = 0;
     // Paging is about the VIEW rather than the text, so it is this app's:
     // a page here scrolls without moving the caret.
     if (key == KEY_PAGE_UP)   { utext_scroll(T, 5);  return; }
     if (key == KEY_PAGE_DOWN) { utext_scroll(T, -5); return; }
 
     // Everything else is the SHARED keymap (ui/uui_edit.h).
-    if (utext_key(T, key, 0)) return;
+    if (utext_key(T, key, mods)) return;
 
     // Enter is declined by the core: a field commits, a document inserts
     // a newline. Over a selection the two are one step of the history.
@@ -1933,6 +1951,11 @@ static void on_widget(struct uapp *a, int id, int reason) {
     // The menu bar's and the command bar's commits are uapp's to route:
     // they arrive at do_command(), never here.
     switch (id) {
+    case ID_MD:
+        if (reason != UUI_REASON_PRESS || !g_md.on_text) break;   // its bar and folds keep nobody's keys
+        g_page_held = 1;
+        if (g_find_open) uui_findbar_release_keys(&g_find);
+        break;
     case ID_FIND:
         find_event(uui_findbar_take(&g_find));
         break;
@@ -1962,6 +1985,8 @@ static void tab_closed(void *ctx, int i)   { (void)ctx; if (g_app) { close_tab(g
 static void tab_new(void *ctx)             { (void)ctx; if (g_app) { do_command(g_app, CMD_NEW); uapp_redraw(g_app); } }
 
 static void on_key(struct uapp *a, int key, unsigned mods) {
+    int step = uui_tabs_key_step(key, mods);   // Ctrl+PgDn: the rows name Ctrl+Tab
+    if (step) { do_command(a, step > 0 ? CMD_NEXT_TAB : CMD_PREV_TAB); uapp_redraw(a); return; }
     // THE FIND FIELD, while it has the keys: typing searches as it goes.
     if (g_find_open && uui_findbar_active(&g_find) && key != 0x06 &&
         uui_findbar_key(&g_find, key, mods)) {
@@ -1995,7 +2020,7 @@ static void on_key(struct uapp *a, int key, unsigned mods) {
 
     make_room(1);
     unsigned rev = T->rev;
-    editor_key(key);
+    editor_key(key, mods);
     if (T->rev != rev) g_status[0] = '\0';   // "opened" is old news once it is edited
     // THE CARET STAYS ON SCREEN: typing where the view is not looking has
     // to bring the view along.
@@ -2089,6 +2114,7 @@ static void on_press(struct uapp *a, int x, int y, unsigned buttons) {
     if (g_press_taken) { g_press_taken = 0; return; }
     if (modal_up()) return;   // the modal keeps it
     if (!in_editor(a, x, y)) return;
+    g_page_held = 0;
 
     if (buttons & 0x2) {
         uui_menubar_close(&g_menu);  // one popup at a time

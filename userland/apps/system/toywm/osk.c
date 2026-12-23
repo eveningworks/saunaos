@@ -162,11 +162,11 @@ static void send_one(struct window *win, int code, unsigned mods) {
 // tests that bit for a letter.
 static void type_code(struct window *win, int code) {
     if (g_mods & KEY_MOD_CTRL) {
-        // Ctrl folds a LETTER to its control code; anything else is the
-        // key itself, with the bit.
+        // Ctrl folds a LETTER to its control code (key_ctrl_code() says
+        // which four not); anything else is the key itself, with the bit.
         int lower = (code >= 'A' && code <= 'Z') ? code - 'A' + 'a' : code;
         if (lower >= 'a' && lower <= 'z') {
-            send_one(win, lower - 'a' + 1, g_mods);
+            send_one(win, key_ctrl_code(lower), g_mods);
             return;
         }
     }

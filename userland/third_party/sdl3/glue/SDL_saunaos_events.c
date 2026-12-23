@@ -163,13 +163,12 @@ static void on_phys_key(struct uapp_window *uw, int keycode, int down, unsigned 
 }
 
 /* The typed character, as UTF-8 text. Control characters (Ctrl+letter
- * arrives as 0x01..0x1a) and the special keys (arrows, F-keys) are not
- * text. */
+ * arrives as 0x01..0x1a), a character with Ctrl or Alt held and the
+ * special keys (arrows, F-keys) are not text. */
 static void on_key(struct uapp_window *uw, int key, unsigned mods)
 {
-    (void)mods;
     SDL_Window *window = data_of(uw)->window;
-    if (key < 0x20 || key == 0x7f || IS_SPECIAL_KEY(key) || key > 0x10ffff ||
+    if ((mods & (KEY_MOD_CTRL | KEY_MOD_ALT)) || key < 0x20 || key == 0x7f || IS_SPECIAL_KEY(key) || key > 0x10ffff ||
         (key >= 0xd800 && key <= 0xdfff) || !SDL_TextInputActive(window)) {
         return;
     }

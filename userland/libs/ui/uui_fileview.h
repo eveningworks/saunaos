@@ -582,7 +582,7 @@ int  uui_fileview_wheel(struct uui_fileview *fv, int notches);
 // Arrows/Home/End/PageUp/PageDown, plus Enter (activate), Backspace
 // (up) and Insert/Space (toggle a mark and step down). Returns 1 if the
 // view consumed the key.
-int  uui_fileview_key(struct uui_fileview *fv, int key);
+int  uui_fileview_key(struct uui_fileview *fv, int key, unsigned mods);
 
 // --- drag and drop (routed: ui/uui_route.h's third rule) -------------
 //

@@ -30,10 +30,8 @@ int uui_onebar_command(struct uui_menubar *m, const char *app, int code) {
     return 1;
 }
 
-// Ctrl+M arrives as 0x0D, Enter's code, told apart only by the modifier --
-// so Ctrl+Enter is the same key, and an app that wants it cannot have both.
 int uui_onebar_key(struct uui_menubar *m, const char *app, int key, unsigned mods) {
-    if (key != 0x0D || !(mods & KEY_MOD_CTRL)) return 0;
+    if (key != 'm' || !(mods & KEY_MOD_CTRL)) return 0;
     flip(m, app);
     return 1;
 }

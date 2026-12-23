@@ -31,6 +31,8 @@ the rest in the sweep. Each stays a standalone script with its own
   (`tools/lib/uitest/uitest.h`: `uitest_window`, `uitest_click`,
   `uitest_wheel`, `uitest_key`, `uitest_settle`, `uitest_pixel`), reporting
   through `base/utest.h`. About two seconds for the lot once built.
+  `--positive-control` breaks the toolkit in each way its `CONTROLS` table
+  lists, several side by side; with case names, only the ways that cover one.
   **It builds the REAL toolkit**: every `.c` in `userland/libs/{base,net,
   media,ui}/` and the `kernel/lib` sources ring 3 shares (read from the
   Makefile's `$(BUILD)/userland/shared/NAME.o` list), against tolibc's

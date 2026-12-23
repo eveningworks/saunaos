@@ -173,20 +173,6 @@ static void collect(struct uui_item *it, void *ctx) {
         c->bars[c->nbar++] = it;
 }
 
-static void find_onebar(struct uui_item *it, void *ctx) {
-    if (it->ops == &uui_menubar_ops && ((struct uui_menubar *)it->widget)->onebar) *(int *)ctx = 1;
-}
-
-// 1: Ctrl+M in an app WITHOUT on_command whose bar is a one bar -- its
-// on_key takes it (uui_onebar_key()), so it skips the focused widget.
-int uapp_cmd_onebar_first(const struct uapp *a, int key, unsigned mods) {
-    const struct uapp_desc *d = a->desc;
-    if (d->on_command || key != 0x0D || !(mods & KEY_MOD_CTRL)) return 0;
-    int found = 0;
-    walk(d->widgets, d->widget_count, find_onebar, &found);
-    return found;
-}
-
 // --- Recent files ------------------------------------------------------------------
 
 // The window whose list the menu bars' two callbacks below read: the main
@@ -343,10 +329,19 @@ int uapp_cmd_tell(struct uapp *a, int id) {
     return 0;
 }
 
+// Ctrl+M folds and unfolds the one bar, never over an open menu or popup.
+int uapp_cmd_onebar_key(struct uapp *a, int key, unsigned mods) {
+    struct uapp_cmds *c = &a->cmds;
+    if (!c->onebar || uui_router_overlay_open(&a->top.router)) return 0;
+    for (int i = 0; i < c->nmenu; i++)
+        if (uui_menubar_is_open(c->menus[i]->widget)) return 0;
+    if (!uui_onebar_key(c->onebar, a->desc->app_id, key, mods)) return 0;
+    relayout(a);
+    return 1;
+}
+
 // BEFORE THE FOCUSED WIDGET: an open menu takes every key (a focused field
-// would otherwise move its caret on the Left meant for the next title), and
-// Ctrl+M is the bar's own -- it arrives as Enter's 0x0D, which a focused
-// button would take as a press.
+// would otherwise move its caret on the Left meant for the next title).
 int uapp_cmd_menu_key(struct uapp *a, int key, unsigned mods) {
     struct uapp_cmds *c = &a->cmds;
     for (int i = 0; i < c->nmenu; i++) {
@@ -361,10 +356,6 @@ int uapp_cmd_menu_key(struct uapp *a, int key, unsigned mods) {
     // offered the key first and declined it, and F10 must not open a menu
     // over it.
     if (uui_router_overlay_open(&a->top.router)) return 0;
-    if (c->onebar && uui_onebar_key(c->onebar, a->desc->app_id, key, mods)) {
-        relayout(a);
-        return 1;
-    }
     // F10 WITH THE BAR FOLDED OPENS ≡, as a KDE app's does with its menu bar
     // hidden: the key the shortcut list names still opens the menus.
     if (key == KEY_F10 && !(mods & (KEY_MOD_SHIFT | KEY_MOD_CTRL | KEY_MOD_ALT)) && c->onebar &&

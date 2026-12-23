@@ -523,7 +523,8 @@ int emoji_picker_key(int key, uint8_t mods) {
     default:
         break;
     }
-    if (mods & (KEY_MOD_CTRL | KEY_MOD_ALT)) return 0;
+    int word = (mods & KEY_MOD_CTRL) && (key == '\b' || key == KEY_DELETE);   // deletes one
+    if ((mods & (KEY_MOD_CTRL | KEY_MOD_ALT)) && !word) return 0;
     const char *before = uui_textbox_text(&g_search);
     char was[UUI_TEXTBOX_MAX];
     k_strlcpy(was, before, sizeof was);

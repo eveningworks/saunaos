@@ -703,8 +703,8 @@ static void on_wheel(struct gui_window *gw, const struct wv_wheel *w) {
 // SaunaOS's keys as NetSurf's. 0 for one it has no code for.
 static uint32_t ns_key(int key, unsigned mods) {
     switch (key) {
-    case '\b':            return NS_KEY_DELETE_LEFT;
-    case KEY_DELETE:      return NS_KEY_DELETE_RIGHT;
+    case '\b':            return (mods & KEY_MOD_CTRL) ? NS_KEY_DELETE_WORD_LEFT : NS_KEY_DELETE_LEFT;
+    case KEY_DELETE:      return (mods & KEY_MOD_CTRL) ? NS_KEY_DELETE_WORD_RIGHT : NS_KEY_DELETE_RIGHT;
     case '\n': case '\r': return NS_KEY_NL;
     case '\t':            return (mods & KEY_MOD_SHIFT) ? NS_KEY_SHIFT_TAB : NS_KEY_TAB;
     case 0x1B:            return NS_KEY_ESCAPE;

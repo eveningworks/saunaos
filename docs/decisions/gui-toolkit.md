@@ -2817,8 +2817,8 @@ an XML file of contexts and regular expressions; Vim's and TextMate's are
 the same idea; Tree-sitter, which VS Code and Neovim are moving to, compiles
 a grammar into a parser per language. SaunaOS takes Kate's SHAPE -- a
 language is a file, `/usr/share/syntax/<name>.syntax` -- without the
-regular expressions: words, and tokens in five kinds of rule
-(`userland/libs/base/usyntax.h`). C and Markdown fit in twenty lines each,
+regular expressions: words, and tokens in a few kinds of rule
+(`userland/libs/base/usyntax.h`). A language fits in some twenty lines,
 and there is no pattern that can take exponential time on a hostile file.
 What it cannot say, a string inside an interpolated string, is not worth a
 parser per language here.

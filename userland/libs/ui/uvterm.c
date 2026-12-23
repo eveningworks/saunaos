@@ -586,10 +586,12 @@ void uvterm_release_held(struct uvterm *t) {
 // the whole job.** The toolkit delivers KEY_* (what an X11 or Wayland
 // client receives) and the pty gets ANSI: Up is `ESC [ A`. Ctrl and Alt
 // arrive as bits beside the key and are encoded by tty_input()'s rule:
-// Ctrl with a character that is not a letter has no code and is not sent,
+// Ctrl with a character that is not a letter has no code and is not sent
+// (Ctrl+H, I, J and M come as letters and are folded here),
 // and Alt is readline's meta prefix, ESC then the key -- never before a
 // KEY_* special.
 int uvterm_key(struct uvterm *t, int key, unsigned mods) {
+    key = key_terminal_code(key, mods);
     if (IS_PRINTABLE_KEY(key) && (mods & KEY_MOD_CTRL)) return 0;
     char seq[TERMKEY_MAX];
     int n = termkey_encode(key, seq, sizeof seq);

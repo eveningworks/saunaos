@@ -720,6 +720,19 @@ static int menu_key(struct uapp_top *t) {
     return 1;
 }
 
+// A CONTROL THAT RECORDS A SHORTCUT (uui_keylist, uui_keycapture) must hear
+// the very keys the rules below keep from a widget: Ctrl+1, Ctrl+M, Ctrl+Tab.
+// Tab alone still moves the focus.
+static int record_key(struct uapp_top *t, int key, unsigned mods) {
+    struct uui_focus *f = t->focus;
+    if (!(mods & (KEY_MOD_CTRL | KEY_MOD_ALT)) || !f || f->current < 0 || f->current >= f->count) return 0;
+    const struct uui_focusable *it = &f->items[f->current];
+    if (!it->ops->key || !it->ops->key(it->widget, key, mods)) return 0;
+    t->dirty = 1;
+    t->ops->tell(t, uui_router_id_of(&t->router, it->widget), UUI_REASON_KEY, 1);
+    return 1;
+}
+
 // A SHORTCUT SKIPS THE WIDGETS (uui_widget.h): Ctrl+1 goes to the app, and
 // a focused field does not type a 1. Then AN OPEN POPUP OUTRANKS the focus
 // ring -- it is drawn over everything and is what the user is looking at,
@@ -750,6 +763,8 @@ void top_key(struct uapp_top *t, const struct win_event *ev) {
     }
     if ((ev->a == KEY_MENU || (ev->a == KEY_F10 && (ev->mods & KEY_MOD_SHIFT))) && menu_key(t))
         return;
+    if (t->ops == &APP_OPS && uapp_of(t)->recording && record_key(t, ev->a, ev->mods)) return;
+    if (t->ops == &APP_OPS && uapp_cmd_onebar_key(uapp_of(t), ev->a, ev->mods)) { t->dirty = 1; return; }
     if (uui_key_is_shortcut(ev->a, ev->mods)) { t->ops->key(t, ev->a, ev->mods); return; }
     if (t->router.count) {
         int changed = 0;
@@ -757,10 +772,9 @@ void top_key(struct uapp_top *t, const struct win_event *ev) {
         if (changed) t->dirty = 1;
         if (id) { t->ops->tell(t, id, UUI_REASON_KEY, 0); return; }
     }
-    // An open menu, F10 and Ctrl+M: after an open popup, before the focused
+    // An open menu and F10: after an open popup, before the focused
     // widget (desc.on_command's).
     if (t->ops == &APP_OPS && uapp_cmd_menu_key(uapp_of(t), ev->a, ev->mods)) { t->dirty = 1; return; }
-    if (t->ops == &APP_OPS && uapp_cmd_onebar_first(uapp_of(t), ev->a, ev->mods)) { t->ops->key(t, ev->a, ev->mods); return; }
     if (t->focus && uui_focus_key(t->focus, ev->a, ev->mods)) {
         t->dirty = 1;
         t->key_taken = 1;

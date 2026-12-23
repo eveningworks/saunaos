@@ -1523,7 +1523,7 @@ int start_menu_key(int key, uint8_t mods) {
     if (!start_menu_open) return 0;
     struct sm_layout L;
     layout(&L);
-    // THE FIELD'S OWN EDITING CHORDS: Ctrl+A/C/X/V and the word moves are
+    // THE FIELD'S OWN EDITING CHORDS: Ctrl+A/C/X/V and the word keys are
     // the text field's, as in every search box.
     if ((mods & KEY_MOD_CTRL) && !(mods & (KEY_MOD_ALT | KEY_MOD_SUPER))) {
         // CTRL+ENTER ON A SUM opens Calculator; Enter alone copies the answer.
@@ -1537,7 +1537,7 @@ int start_menu_key(int key, uint8_t mods) {
         }
         int k = key >= 'A' && key <= 'Z' ? key + 32 : key;
         if (k == 'a' || k == 'c' || k == 'x' || k == 'v' || k == 0x01 || k == 0x03 ||
-            k == 0x18 || k == 0x16 || k == KEY_ARROW_LEFT || k == KEY_ARROW_RIGHT) {
+            k == 0x18 || k == 0x16 || k == '\b' || k == KEY_DELETE || k == KEY_ARROW_LEFT || k == KEY_ARROW_RIGHT) {
             search_place(&L);
             uui_textbox_key_mods(&g_search, key, mods);
             uui_caret_reset();
