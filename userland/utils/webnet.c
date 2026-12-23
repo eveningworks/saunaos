@@ -79,6 +79,7 @@ struct nfetch {
     char *replay;
     size_t replay_len;
     int replay_over;          // the response outgrew REPLAY_MAX
+    int64_t length;           // the body's, as its headers gave it; -1 when they did not
 
     // A 401 held back while the app is asked for a login: its header
     // lines and as much of its body as HELD_MAX allows.
@@ -391,6 +392,7 @@ static int maybe_become_download(struct nfetch *f) {
     if (!d) return -1;
     f->dl = (int)d->id;
     d->fetch = f;
+    d->total = f->length;
     if (d->f && f->replay_len && fwrite(f->replay, 1, f->replay_len, d->f) != f->replay_len)
         dl_end(d, WN_DL_FAILED);
     d->got = (int64_t)f->replay_len;
@@ -509,6 +511,21 @@ static void w_header(void *ctx, const char *line, size_t len) {
     memcpy(buf + len, "\r\n", 2);
     to_client(f, WN_HEADER, buf, (uint32_t)len + 2);
     free(buf);
+}
+
+// The body is about to start: its length, for a download's progress. One
+// fetched again (refetch_as_download()) is a download already.
+static void w_length(void *ctx, int status, unsigned long length) {
+    struct nfetch *f = ctx;
+    (void)status;
+    pthread_mutex_lock(&g_mu);
+    f->length = length ? (int64_t)length : -1;   // uhttp's 0: not said
+    struct download *d = f->dl ? dl_find((uint32_t)f->dl) : NULL;
+    if (d && d->state == WN_DL_RUNNING) {
+        d->total = f->length;
+        dl_report(d, 1);
+    }
+    pthread_mutex_unlock(&g_mu);
 }
 
 static int w_data(void *ctx, const void *data, size_t len) {
@@ -700,6 +717,7 @@ static void *worker(void *arg) {
         req->sink = w_data;
         req->sink_ctx = f;
         req->on_header = w_header;
+        req->on_headers = w_length;
         req->on_certs = w_certs;
         req->on_connect = w_connect;
         rc = uhttp_fetch(req);
@@ -827,6 +845,7 @@ static void on_fetch(const struct ubulk_msg *m) {
         return;
     struct nfetch *f = calloc(1, sizeof *f);
     if (!f) return;
+    f->length = -1;
     f->pid = m->pid;
     f->id = m->id;
     f->post = h.method == WN_METHOD_POST;
@@ -895,6 +914,7 @@ static void on_abort(const struct ubulk_msg *m) {
 static void refetch_as_download(const char *url, const char *name) {
     struct nfetch *f = calloc(1, sizeof *f);
     if (!f) return;
+    f->length = -1;
     f->url = strdup(url);
     f->headers = calloc(3, sizeof *f->headers);
     f->auth_hdr = -1;

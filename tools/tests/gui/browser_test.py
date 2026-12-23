@@ -1475,17 +1475,17 @@ def downloads(dbg, host, at, shot):
     cancel = lambda s: s.get("dl_action", {}).get(0, (0, 0, 1, 0))
     st = wait(dbg, lambda s: dl_event("start", "slow.bin")(s) and cancel(s)[2] == cancel(s)[3], 20)
     # THE TASKBAR BUTTON follows the flyout's list (uapp_taskbar_follow()):
-    # a fraction where the row knows its size, the busy sweep where it does
-    # not -- webnet passes no Content-Length on today, so busy is what shows.
+    # a fraction, "normal", because the server gave a Content-Length and
+    # webnet passes it on; the busy sweep is a row that has no size.
     running = None
     deadline = time.time() + 6
     while time.time() < deadline:
         running = browser_bar(dbg)[0]
-        if running and running["state"] in ("normal", "busy"):
+        if running and running["state"] == "normal":
             break
         time.sleep(0.2)   # sleep-ok: polling the WM's report while the download runs
-    check("a running download shows on the browser's taskbar button",
-          running is not None and running["state"] in ("normal", "busy"), f"bar {running}")
+    check("a running download knows its size: a fraction on the taskbar button",
+          running is not None and running["state"] == "normal", f"bar {running}")
     act = st.get("dl_action", {}).get(0)
     if act:
         x, y, w, h = act
