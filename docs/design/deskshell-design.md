@@ -875,6 +875,36 @@ other widgets are repainted whole while a button is down: the surface is as big
 as the screen and drawn twice for its alpha. The surface's half of that, a
 partial repaint of a window that is not the app's first, is step 4's.
 
+### What the surface needs first (read 2026-12-23, not built)
+
+**In the toolkit**, three things only an app's FIRST window can do today, and
+the desktop's is not the shell's first. Each is any app's, not the shell's:
+
+- **A see-through window** (a flag on `uapp_window_desc`): the toolkit paints
+  its widgets twice, over black and over white, and unmixes them, as Start and
+  the strip do by hand in their `on_draw`. By hand would leave the view outside
+  the router, and with it the drag, the rename field's edit menu and the
+  popups. `top_paint()` fills the panel's colour under widgets; not here.
+- **A partial repaint**: `flush()`'s for the first window (`surf_seed_back()`,
+  the clip, `uui_router_paint_rect()`) in `dlg_flush()`, and the unmix inside
+  the rect alone. The router calls every held motion the whole window
+  (`uui_router_motion()`'s `dmg_all`); a widget that bounds its drag has to be
+  able to say so.
+- **A file drag out and in**: `WIN_REQ_DRAG_START`, the feedback and the
+  `WIN_EV_DRAG_*` events are handled for `a->top` alone in `uapp.c`.
+
+**In toywm**, a file beside `wm_shellbar.c` and of its shape: adopted into
+`WM_SHELL_DESK`, never in the stack, a frame of another size not shown, its
+size told in an event of its own. It is asked where `desktop_*()` is today: the
+two presses at the end of `wm_input.c`'s walks, `wm_update_content_hover()`,
+`wm_wheel_target()`, `client_cursor_at()`, `wm_dnd.c`'s NOWHERE, and the keys at
+the end of `wm.c`'s chain where no window has the focus. The shell's popups over
+it take the grab as any client's do.
+
+**The ink** is found where a present's damage is taken (`on_window_present()`):
+tiles of the damaged rects read for an alpha above 0. `draw_desktop_visible()`
+then blends those tiles and no others.
+
 ### Who does what
 
 - **The shell**: the folder's listing, the thumbnails, the menu, rename, the
