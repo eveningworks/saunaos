@@ -424,17 +424,23 @@ char **environ;
 // alone -- so a blob that fits its small static buffer (nearly every
 // spawn) costs nothing, and a bigger one gets an anonymous mapping that
 // spawn_blob_release() returns. A static buffer of SPAWN_ARGS_MAX would
-// sit in every process's memory. Spawn is not re-entrant, which is
-// already true of it for other reasons.
-struct spawn_blob { char *p; size_t len; size_t mapped; };
+// sit in every process's memory.
+//
+// **THE STATIC BUFFER IS CLAIMED**, and a spawn that finds it taken maps one:
+// two threads that shared it started a program with the other's arguments.
+struct spawn_blob { char *p; size_t len; size_t mapped; volatile int *held; };
 
-// `n` bytes, from `small` when they fit. 0 with g_errno ENOMEM if the
-// mapping is refused.
-static int spawn_blob_reserve(struct spawn_blob *b, char *small, size_t small_cap, size_t n) {
+// `n` bytes, from `small` when they fit and `held` says nobody has it. 0
+// with g_errno ENOMEM if the mapping is refused.
+static int spawn_blob_reserve(struct spawn_blob *b, char *small, size_t small_cap, volatile int *held, size_t n) {
     b->p = small;
     b->len = n;
     b->mapped = 0;
-    if (n <= small_cap) return 1;
+    b->held = 0;
+    if (n <= small_cap && !__atomic_exchange_n(held, 1, __ATOMIC_ACQUIRE)) {
+        b->held = held;
+        return 1;
+    }
     size_t bytes = (n + 4095) & ~(size_t)4095;
     void *p = sys_mmap(0, bytes, SYS_PROT_READ | SYS_PROT_WRITE,
                        SYS_MAP_PRIVATE | SYS_MAP_ANONYMOUS, -1, 0);
@@ -446,7 +452,9 @@ static int spawn_blob_reserve(struct spawn_blob *b, char *small, size_t small_ca
 
 static void spawn_blob_release(struct spawn_blob *b) {
     if (b->mapped) sys_munmap(b->p, b->mapped);
+    if (b->held) __atomic_store_n(b->held, 0, __ATOMIC_RELEASE);
     b->mapped = 0;
+    b->held = 0;
 }
 
 // The bytes of a NULL-terminated string vector, every NUL included.
@@ -481,6 +489,7 @@ size_t sys_env_bytes(char *const *env) {
 // What a common environment fits in without a mapping; init's is a few
 // hundred bytes.
 static char g_envblob[2048];
+static volatile int g_envblob_held;
 
 // Flattens `env` into the blob SYS_SPAWN takes: "K=V\0K=V\0\0", at most
 // `cap` bytes -- what the arguments left of SPAWN_ARGS_MAX, the budget
@@ -492,7 +501,7 @@ static char g_envblob[2048];
 static int flatten_env(char *const *env, size_t cap, struct spawn_blob *b) {
     size_t n = sys_env_bytes(env);
     if (n > cap) { g_errno = E2BIG; return 0; }
-    if (!spawn_blob_reserve(b, g_envblob, sizeof g_envblob, n)) return 0;
+    if (!spawn_blob_reserve(b, g_envblob, sizeof g_envblob, &g_envblob_held, n)) return 0;
     b->p[spawn_blob_fill(b, env)] = '\0';
     return 1;
 }
@@ -1297,16 +1306,16 @@ int sys_spawn_flags(const char *path, const char *args, int stdout_fd,
 }
 
 // The argv vector, flattened: "a\0b\0", sized by LENGTH rather than
-// env's double NUL, because an argument may be empty. Its static buffer
-// doubles as the string form's (the fallback below).
+// env's double NUL, because an argument may be empty.
 static char g_argblob[SPAWN_ARGSTR_MAX];
+static volatile int g_argblob_held;
 
 // 1 with `b` filled, or 0 with g_errno set: E2BIG past SPAWN_ARGS_MAX
 // (or for an empty vector), ENOMEM if the mapping is refused.
 static int flatten_argv(char *const *argv, struct spawn_blob *b) {
     size_t n = vec_bytes(argv);
     if (!n || n > SPAWN_ARGS_MAX) { g_errno = E2BIG; return 0; }
-    if (!spawn_blob_reserve(b, g_argblob, sizeof g_argblob, n)) return 0;
+    if (!spawn_blob_reserve(b, g_argblob, sizeof g_argblob, &g_argblob_held, n)) return 0;
     spawn_blob_fill(b, argv);
     return 1;
 }
@@ -1331,7 +1340,7 @@ void sys_spawn_opts_init(struct sys_spawn_opts *o) {
 }
 
 int sys_cred_grant(int pid, const char *path, char *const *argv, char **env) {
-    struct spawn_blob blob = { 0, 0, 0 }, envb = { 0, 0, 0 };
+    struct spawn_blob blob = { 0 }, envb = { 0 };
     if (!flatten_argv(argv, &blob)) return -1;
     if (!flatten_env(env, SPAWN_ARGS_MAX - blob.len, &envb)) {
         spawn_blob_release(&blob);
@@ -1357,7 +1366,7 @@ int sys_spawn_opts(const char *path, const struct sys_spawn_opts *o) {
     msg.args = o->args;
     unsigned flags = o->flags;
     msg.args_len = 0;
-    struct spawn_blob blob = { 0, 0, 0 }, envb = { 0, 0, 0 };
+    struct spawn_blob blob = { 0 }, envb = { 0 };
     if (o->argv) {
         if (!flatten_argv(o->argv, &blob)) return -1;
         msg.args = blob.p;
@@ -1413,6 +1422,7 @@ int sys_spawn_opts(const char *path, const struct sys_spawn_opts *o) {
     // holding a space arrives split.
     spawn_blob_release(&blob);   // the kernel has copied it either way
     if (rc == -EINVAL && (flags & SPAWN_ARGV)) {
+        char line[SPAWN_ARGSTR_MAX];
         // A line that does not fit is REFUSED, never cut: a child
         // started with half its arguments is worse than one not started.
         size_t n = 0;
@@ -1420,16 +1430,16 @@ int sys_spawn_opts(const char *path, const struct sys_spawn_opts *o) {
             const char *a = o->argv[i];
             size_t len = 0;
             while (a[len]) len++;
-            if (n + (i > 1) + len + 1 > sizeof g_argblob) {
+            if (n + (i > 1) + len + 1 > sizeof line) {
                 spawn_blob_release(&envb);
                 g_errno = E2BIG;
                 return -1;
             }
-            if (i > 1) g_argblob[n++] = ' ';
-            for (size_t k = 0; k < len; k++) g_argblob[n++] = a[k];
+            if (i > 1) line[n++] = ' ';
+            for (size_t k = 0; k < len; k++) line[n++] = a[k];
         }
-        g_argblob[n] = '\0';
-        msg.args = n ? g_argblob : 0;
+        line[n] = '\0';
+        msg.args = n ? line : 0;
         msg.args_len = 0;
         msg.flags = flags & ~(unsigned)SPAWN_ARGV;
         rc = syscall1(SYS_SPAWN, (uint64_t)(uintptr_t)&msg);
@@ -1450,7 +1460,7 @@ int sys_execve(const char *path, char *const argv[], char *const envp[]) {
     msg.args = 0;
     msg.args_len = 0;
     msg.flags = 0;
-    struct spawn_blob blob = { 0, 0, 0 }, envb = { 0, 0, 0 };
+    struct spawn_blob blob = { 0 }, envb = { 0 };
     if (argv && argv[0]) {
         if (!flatten_argv(argv, &blob)) return -1;
         msg.args = blob.p;

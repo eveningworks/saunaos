@@ -30,6 +30,7 @@
 #include <stdlib.h>
 #include <errno.h>
 #include <pthread.h>
+#include <sched.h>
 #include <signal.h>
 #include "rt/sys.h"
 #include <unistd.h>       // fork, _exit
@@ -416,7 +417,48 @@ static void detached_checks(void) {
                  "...and their stacks are freed: %d anonymous regions before, %d after", before, after);
 }
 
-int main(void) {
+// --- programs started by several threads at once ------------------------
+//
+// Each starts this program again with a number of its own, which it exits
+// with. The arguments went through one static buffer, and a thread's program
+// ran with another's (deskshell, 2026-12-23): the exit codes say whose it got.
+#define STARTERS 4
+#define STARTS   10
+static volatile int g_arrived;
+// All of them here for round `k` before any goes on.
+static void together(int k) {
+    __atomic_add_fetch(&g_arrived, 1, __ATOMIC_SEQ_CST);
+    while (__atomic_load_n(&g_arrived, __ATOMIC_SEQ_CST) < STARTERS * (k + 1)) sched_yield();
+}
+static void *starter(void *arg) {
+    int me = (int)(intptr_t)arg, wrong = 0;
+    for (int k = 0; k < STARTS; k++) {
+        char num[8];
+        int code = -1, mine = 1 + me * STARTS + k;
+        snprintf(num, sizeof num, "%d", mine);
+        char *const argv[] = { "/tests/thread_test", num, 0 };
+        together(k);
+        int pid = sys_spawn_argv(argv[0], argv);
+        if (pid <= 0 || sys_waitpid(pid, &code) != pid || code != mine) wrong++;
+    }
+    return (void *)(intptr_t)wrong;
+}
+static void test_starting_together(void) {
+    pthread_t t[STARTERS];
+    int wrong = 0, up = 0;
+    for (int i = 0; i < STARTERS; i++) up += pthread_create(&t[i], 0, starter, (void *)(intptr_t)i) == 0;
+    if (up < STARTERS) { utest_check(0, "four threads to start programs from"); return; }
+    for (int i = 0; i < STARTERS; i++) {
+        void *w = 0;
+        pthread_join(t[i], &w);
+        wrong += (int)(intptr_t)w;
+    }
+    utest_checkf(!wrong, "%d programs started by %d threads together, %d with another's arguments",
+                 STARTERS * STARTS, STARTERS, wrong);
+}
+
+int main(int argc, char **argv) {
+    if (argc > 1) return atoi(argv[1]);   // starter()'s
     utest_begin("thread_test", "threads, TLS and mutual exclusion", UTEST_VERDICT_FILE);
 
     // --- one thread, everything it shares and everything it does not --
@@ -452,6 +494,8 @@ int main(void) {
     // reasons, neither overwritten by the other.
     utest_check(sys_errno() == main_errno_before,
           "the main thread's errno survived a failure in another thread");
+
+    test_starting_together();
 
     // --- several threads at once ---------------------------------------
     struct shared many[MANY];
