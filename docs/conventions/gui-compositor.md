@@ -3652,6 +3652,12 @@ after the source's release: the first version cleared it on the
 release and the pane accepted mid-drag and then moved nothing. The
 next drag's begin overwrites it, and nothing reads it between drags.
 
+**A DRAG ENDS WHEN ITS SOURCE DIES** (`wm_dnd_end()` from the scan that finds a
+client gone). The slot outlives the source, so a drag that did too would drop its
+files on whatever the button was let go over; with the desktop shell killed
+mid-drag that was the next shell's desktop, a stranger to the drag by its pid
+(`desktop_shell_test.py`).
+
 The source keeps its own session throughout: it still gets
 `MOUSE_MOVE`/`MOUSE_UP` with the button held, so a drop back in its own
 window is its own toolkit's, and a drop elsewhere reaches it as a

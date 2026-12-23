@@ -172,6 +172,7 @@ Full entries: [`docs/tools/tests-gui.md`](tools/tests-gui.md).
 - `desktop_many_test.py` -- a desktop with more icons than its old table
 - `desktop_menu_test.py` -- the desktop's menus, its glass, Rename and Properties
 - `desktop_restart_test.py` -- apps outlive the desktop
+- `desktop_shell_test.py` -- the desktop's icons when the shell drawing them dies or hangs under a gesture
 - `devmgr_test.py` -- The Device Manager: its tree is drawn, its views switch, and Disable works
 - `dialog_test.py` -- verify the compositor's confirm dialog's two buttons
 - `doom_data_test.py` -- DOOM's game data and key sheet: the downloader, the launcher, F1

@@ -10,7 +10,8 @@ tray's cards followed (stage 3a, 2026-12-20), then the clock's card with the
 notification history and the pop-ups in the corner (stage 3b, 2026-12-21), then
 the taskbar's buttons, pins and Start button (stage 4, step 4, 2026-12-21) and
 its tray, clock and show-desktop strip (step 5, 2026-12-21), tested and timed
-(step 6, 2026-12-21). The desktop's icons (stage 5) are what is left.
+(step 6, 2026-12-21), and the desktop's icons (stage 5, 2026-12-23). Timing the
+icons on the ASUS is what is left.
 
 ## What real systems do
 
@@ -975,8 +976,9 @@ one static buffer, and two threads starting programs at once gave one the other'
 Stage 4's: with pacing off an answer in under 12 ms at the median and no first
 frame past a refresh, and a drag and a band showing no fewer pictures than
 today's. Missing it goes back to the maintainer. `tools/bench/desktop_latency.py`
-measures it. **Today's desktop is not timed yet** (2026-12-23: the ASUS was
-off); the build to time is `733fbe462`'s, whose `toywm` still draws the icons.
+measures it. **NEITHER BUILD IS TIMED YET** (2026-12-23: the ASUS is away for
+some days): `733fbe462`'s, whose `toywm` still draws the icons, and today's. How
+is in the roadmap's details (`docs/roadmap/details/gui.md`).
 
 ## Stages
 
@@ -1044,8 +1046,12 @@ off); the build to time is `733fbe462`'s, whose `toywm` still draws the icons.
    5. **BUILT 2026-12-23.** The icons moved over, toywm's deleted in the same
       change (`desktop_menu_test.py`, `desktop_drop_test.py`,
       `deskshell_desk_test.py`).
-   6. The tests, the shell killed under a drag and a rename among them, then
-      the ASUS timed again.
+   6. **BUILT 2026-12-23.** The tests (`desktop_shell_test.py`: the shell killed
+      under a drag, a rename and a band, or stopped under a press). They found
+      that a drag outlived a source that died: let go over the next shell's
+      desktop, or any window, its files went there. It ends with its source now,
+      as a Wayland drag does with its `wl_data_source`.
+   7. The ASUS timed, both builds.
 
 ## What it does not do
 

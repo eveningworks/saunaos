@@ -2273,6 +2273,7 @@ void wm_client_chan_pump(void) {
         wm_shell_client_gone(gone[i]);
         wm_screenshot_client_gone(gone[i]);   // its screen-sharing slot
         wm_cursor_img_client_gone(gone[i]);
+        wm_dnd_end(gone[i]);                  // the files it carried go nowhere
         wm_launch_forget(gone[i]);            // a launch it was half way through sending
         // An owner takes its dialogs and popups with it, so window_count may
         // fall by MORE than one a round: `w` is checked against it each time.

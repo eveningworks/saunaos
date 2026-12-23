@@ -118,6 +118,7 @@ list below. The list is GENERATED; the text above it is hand-written.
 - A layout engine for the GUI -- [details/gui.md](details/gui.md)
 - Runtime font loading & text metrics -- [details/gui.md](details/gui.md)
 - Desktop productivity apps -- [details/gui.md](details/gui.md)
+- Time the desktop shell's icons on the ASUS against build 733fbe462, whose toywm drew them -- [details/gui.md](details/gui.md)
 - Hex Viewer step 2: editing -- an undo log, overwrite and insert, and a decision about writing in place -- [details/gui.md](details/gui.md)
 - Hex Viewer: a raw disk or partition view -- needs a privileged raw block read; ring 3 has none -- [details/gui.md](details/gui.md)
 - Paint: BUILT through text, layers, shapes, brush kinds, paste, selection and gradients -- [details/gui.md](details/gui.md)

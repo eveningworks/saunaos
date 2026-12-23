@@ -4,7 +4,9 @@
 
 // Cross-window drag-and-drop, brokered by the compositor -- see wm_dnd.c.
 void wm_dnd_start(int pid, uint32_t window, int count);   // WIN_REQ_DRAG_START from a client's window
-void wm_dnd_end(int pid);                    // WIN_REQ_DRAG_END
+// WIN_REQ_DRAG_END, or `pid` DIED: a drag outliving its source would drop its
+// files on whatever the button is let go over.
+void wm_dnd_end(int pid);
 void wm_dnd_feedback(int pid, int accepted, int copy, const char *where);   // WIN_REQ_DRAG_FEEDBACK
 // The drag image's state for `gui dnd`: 0 when no drag is held.
 int  wm_dnd_state(int *count, int *over_pid, const char **chip, const char **icon, int box[4]);
