@@ -41,6 +41,7 @@
 #include "wm_cards.h"
 #include "wm_toasts.h"
 #include "wm_shellbar.h"
+#include "wm_shelldesk.h"
 #include "wm_winview.h"
 #include "wm_idle.h"
 #include "wm_dnd.h"
@@ -660,6 +661,10 @@ static int on_dialog_created(int pid, uint32_t id, uint32_t owner_id,
         wm_shellbar_adopt(window_count++);
         return 1;
     }
+    if (flags & WIN_DIALOG_SHELL_DESK) {
+        wm_shelldesk_adopt(window_count++);
+        return 1;
+    }
 
     // The owner is losing focus to it (wm_focus_sync() says so), and its
     // title bar shows it. An unowned dialog can be the FIRST window (an
@@ -819,7 +824,7 @@ void wm_client_popups_dismiss(int owner) {
         if (!w->popup || w->client_pid != owner) continue;
         if (w->shell == WM_SHELL_START) { wm_shell_start_close(); continue; }   // hidden, never destroyed
         if (w->shell == WM_SHELL_CARDS) { wm_cards_close(); continue; }
-        if (w->shell == WM_SHELL_TOAST || w->shell == WM_SHELL_BAR) continue;   // never dismissed
+        if (w->shell == WM_SHELL_TOAST || w->shell == WM_SHELL_BAR || w->shell == WM_SHELL_DESK) continue;   // never dismissed
         // Through the TOPLEVEL's bookkeeping: this row is about to go,
         // and a dismissal the inbox had no room for must still arrive.
         // A client with no toplevel (the desklet host, the shell) has no slot
@@ -895,6 +900,7 @@ static void on_window_present(int pid, uint32_t id, int front, uint32_t gen,
     else if (win->shell == WM_SHELL_CARDS) idx = wm_cards_presented(idx, w, h);
     else if (win->shell == WM_SHELL_TOAST) idx = wm_toasts_presented(idx, w, h);
     else if (win->shell == WM_SHELL_BAR) idx = wm_shellbar_presented(idx, w, h);
+    else if (win->shell == WM_SHELL_DESK) idx = wm_shelldesk_presented(idx, w, h);
     // THE FIRST FRAME IS ALSO WHAT LISTS ITS TASKBAR BUTTON (shown_now()
     // in wm_taskbar.c), so the strip is damaged with it. Without this the
     // button was composed but never PRESENTED -- a page flip copies only
@@ -925,6 +931,7 @@ static void on_window_present(int pid, uint32_t id, int front, uint32_t gen,
         int ox = win->x, oy = win->y, ow = win->w, oh = win->h;
         wm_damage_window_rect(ox, oy, ow, oh);   // the rect being left
         adopt_content_size(win, w, h);
+        if (win->shell == WM_SHELL_DESK) wm_shelldesk_ink(win, 0);
         if (!first) keep_in_work_area(idx, ox, oy, ow, oh);
         wm_damage_window_rect(win->x, win->y, win->w, win->h);
         win->client_damage_all = 0;   // the whole window, just now
@@ -937,6 +944,8 @@ static void on_window_present(int pid, uint32_t id, int front, uint32_t gen,
         wm_resize_shown(idx, 1);
         return;
     }
+
+    if (win->shell == WM_SHELL_DESK) wm_shelldesk_ink(win, first || win->client_damage_all ? 0 : dmg);
 
     // Damage only the CONTENT area, not the whole window: the chrome
     // hasn't changed, and over-damaging is how a compositor quietly
@@ -1814,7 +1823,7 @@ static void req_cursor_image(int from, struct wmchan_msg *m) {
 }
 
 static void req_drag_start(int from, struct wmchan_msg *m) {
-    wm_dnd_start(from, m->a);
+    wm_dnd_start(from, m->window, m->a);
 }
 
 static void req_drag_end(int from, struct wmchan_msg *m) {
@@ -1967,7 +1976,8 @@ static void req_dialog(int from, struct wmchan_msg *m) {
     r.type = WIN_REQ_DIALOG;
     r.a = -1;
     int flags = (int)WIN_DIALOG_FLAGS(m->c);
-    const int shell_kinds = WIN_DIALOG_SHELL | WIN_DIALOG_SHELL_CARD | WIN_DIALOG_SHELL_TOAST | WIN_DIALOG_SHELL_BAR;
+    const int shell_kinds = WIN_DIALOG_SHELL | WIN_DIALOG_SHELL_CARD | WIN_DIALOG_SHELL_TOAST | WIN_DIALOG_SHELL_BAR |
+                            WIN_DIALOG_SHELL_DESK;
     if ((flags & shell_kinds) && !from_shell(from)) flags &= ~shell_kinds;
     if (find_client_window(from, m->window) < 0 &&
         on_dialog_created(from, m->window, WIN_DIALOG_OWNER(m->c), m->a, m->b,

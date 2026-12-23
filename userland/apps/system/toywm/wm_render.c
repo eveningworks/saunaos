@@ -28,6 +28,7 @@
 #include "wm_peek.h"
 #include "wm_shell.h"
 #include "wm_shellbar.h"
+#include "wm_shelldesk.h"
 #include "wm_desklets.h"   // the guide lines
 #include "wm_snap.h"
 #include "wm_shadow.h"
@@ -764,6 +765,10 @@ static enum wm_cursor_kind client_cursor_at(int mx, int my) {
         if (wm_dialog_blocker(i) >= 0) return WM_CURSOR_NORMAL;
         return named_cursor(w);
     }
+    if (wm_shelldesk_at(mx, my)) {
+        struct window *d = windows[wm_shelldesk_target()];
+        return d->not_responding ? WM_CURSOR_WAIT : named_cursor(d);
+    }
     return WM_CURSOR_NORMAL;
 }
 
@@ -795,7 +800,7 @@ static enum wm_cursor_kind resolve_cursor_kind(int mx, int my) {
     if ((right && top) || (left && bottom)) return WM_CURSOR_DIAG2;
     if (left || right) return WM_CURSOR_H;
     if (top || bottom) return WM_CURSOR_V;
-    if (desktop_link_hovered()) return WM_CURSOR_HAND;
+    if (!wm_shelldesk_on() && desktop_link_hovered()) return WM_CURSOR_HAND;
     // Frame first: a resize edge is geometry the compositor owns, and
     // wins over anything the client inside asked for.
     return client_cursor_at(mx, my);
@@ -2050,11 +2055,16 @@ static void draw_desktop_visible(int focus, int covered, int has_damage) {
         g_pass_on = 1;
         apply_scene_clip(has_damage);
         desktop_draw_background();
+        // The shell's icons are BLENDED, so once per rect just painted: the
+        // box below covers ground an earlier frame drew them on.
+        wm_stage(WMS_ICONS);
+        wm_shelldesk_draw();
+        wm_stage(WMS_DESKTOP);
     }
     uregion_bbox(&vis, &g_pass);
     apply_scene_clip(has_damage);
     wm_stage(WMS_ICONS);
-    desktop_draw_icons();
+    if (!wm_shelldesk_on()) desktop_draw_icons();
     wm_stage(was);
     g_pass_on = 0;
     apply_scene_clip(has_damage);

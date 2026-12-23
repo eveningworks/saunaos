@@ -70,6 +70,7 @@
 #include "wm_tray.h"
 #include "wm_taskbar.h"
 #include "wm_shellbar.h"
+#include "wm_shelldesk.h"
 #include "wm_showdesk.h"
 #include "wm_shortcut.h"
 
@@ -1877,7 +1878,7 @@ void wm_run(void) {
         wm_dnd_motion(mx, my, buttons);        // a drag between windows, before either owner
         wm_update_drag_resize(mx, my, buttons);
         desktop_update_drag(mx, my, buttons); // desktop icon drag, if one's in progress -- see desktop.h
-        if (mouse_moved) desktop_update_hover(mx, my, !(buttons & 0x1) && wm_point_on_desktop(mx, my));
+        if (mouse_moved) desktop_update_hover(mx, my, !(buttons & 0x1) && !wm_shelldesk_on() && wm_point_on_desktop(mx, my));
 
         taskbar_numbers_poll();
 
@@ -1949,6 +1950,9 @@ void wm_run(void) {
                 wm_focus_sync();
                 int f = wm_focus_index();
                 int kt = wm_key_target(f); // a popup of f's client, or f
+                // A drag from the shell's desktop has its own Esc: the press that
+                // began it took no focus.
+                if (key == 0x1B && wm_dnd_from_desk()) kt = wm_shelldesk_target();
 
                 // Alt+F4 closes the focused window, and is handled HERE
                 // rather than delivered to the app -- a window-manager
@@ -2184,7 +2188,8 @@ void wm_run(void) {
                 } else if (f < 0 && key != -1 && !wm_overlay_modal_open()) {
                     // No window has the focus: the DESKTOP is the focus,
                     // and its icons take Ctrl+C/X/V and Delete.
-                    if (desktop_handle_key(key, key_mods)) WM_REDRAW();
+                    // The shell's surface draws its own answer.
+                    if (!wm_shelldesk_key(key, key_mods) && desktop_handle_key(key, key_mods)) WM_REDRAW();
                 }
                 // Typing is the single most common redraw
                 // trigger this loop sees besides mouse movement -- worth

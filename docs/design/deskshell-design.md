@@ -872,38 +872,56 @@ press on the bare desktop clears the selection at once and not at the release.
 
 **Every change says what it changed**, a held drag's too, where the toolkit's
 other widgets are repainted whole while a button is down: the surface is as big
-as the screen and drawn twice for its alpha. The surface's half of that, a
-partial repaint of a window that is not the app's first, is step 4's.
+as the screen and drawn twice for its alpha.
 
-### What the surface needs first (read 2026-12-23, not built)
+### The surface, as built (step 4, 2026-12-23)
 
-**In the toolkit**, three things only an app's FIRST window can do today, and
-the desktop's is not the shell's first. Each is any app's, not the shell's:
+**In the toolkit**, three things only an app's FIRST window could do are any
+window's now, each a flag of `uapp_window_desc`:
 
-- **A see-through window** (a flag on `uapp_window_desc`): the toolkit paints
-  its widgets twice, over black and over white, and unmixes them, as Start and
-  the strip do by hand in their `on_draw`. By hand would leave the view outside
-  the router, and with it the drag, the rename field's edit menu and the
-  popups. `top_paint()` fills the panel's colour under widgets; not here.
-- **A partial repaint**: `flush()`'s for the first window (`surf_seed_back()`,
-  the clip, `uui_router_paint_rect()`) in `dlg_flush()`, and the unmix inside
-  the rect alone. The router calls every held motion the whole window
-  (`uui_router_motion()`'s `dmg_all`); a widget that bounds its drag has to be
-  able to say so.
-- **A file drag out and in**: `WIN_REQ_DRAG_START`, the feedback and the
-  `WIN_EV_DRAG_*` events are handled for `a->top` alone in `uapp.c`.
+- **`UAPP_WIN_ALPHA`**, a see-through window: the toolkit paints the frame onto
+  black in the window's own buffer and onto white beside it, and unmixes them.
+  One white buffer for the process, so the surface costs its two frames and one
+  more of the work area: about 24 MB at 1920x1080, not the 16 above.
+- **`UAPP_WIN_PARTIAL`**, a repaint of what changed: the main window's partial
+  frame, for either kind of window. **A press, a held drag and a drop are bounded
+  too, where the widget says so**: a `damage` op answering 2 speaks for any
+  pointer input, 1 for a hover alone, as every widget's did. Only the desktop
+  mode answers 2. A key still repaints the whole.
+- **`UAPP_WIN_FILE_DRAGS`** (`uapp_drag.c`): opt-in, or the Open/Save dialog
+  would light a folder under a drag and then do nothing with the drop.
 
-**In toywm**, a file beside `wm_shellbar.c` and of its shape: adopted into
-`WM_SHELL_DESK`, never in the stack, a frame of another size not shown, its
-size told in an event of its own. It is asked where `desktop_*()` is today: the
-two presses at the end of `wm_input.c`'s walks, `wm_update_content_hover()`,
-`wm_wheel_target()`, `client_cursor_at()`, `wm_dnd.c`'s NOWHERE, and the keys at
-the end of `wm.c`'s chain where no window has the focus. The shell's popups over
-it take the grab as any client's do.
+**In toywm**, `wm_shelldesk.c`, beside `wm_shellbar.c` and of its shape: adopted
+into `WM_SHELL_DESK`, never in the stack, a frame of another size than the work
+area not shown and taking no input. It is asked at the end of the walks, where
+the bare desktop is what is left (`wm_shelldesk_at()`), and has the keys while no
+window has the focus, told with the `WIN_EV_FOCUS` a window gets. Its own menu
+takes them first, which `wm_key_target()` cannot find: it looks from the window
+that has the focus.
 
-**The ink** is found where a present's damage is taken (`on_window_present()`):
-tiles of the damaged rects read for an alpha above 0. `draw_desktop_visible()`
-then blends those tiles and no others.
+**The ink** is found where a present's damage is taken: 32-pixel tiles, each
+read for an alpha above 0. `draw_desktop_visible()` blends the inked ones ONCE
+PER RECT it has just painted the wallpaper in, never over their bounding box as
+toywm's own icons are drawn: that box covers ground an earlier frame blended them
+on, and a second blend darkens every soft edge.
+
+**The drag image** is toywm's as for any client, but not over the desktop the
+icons came from: the view draws them carried, in the formation they stood in.
+**The surface lies under every window and its toolkit cannot see one**, so while
+an icon carried from it is over anything else, toywm gives it the moves and the
+release as from nowhere (`wm_dnd_off_desk()`): the icons go back to their cells,
+and a drop on a window is not also one on the folder behind it. Its Esc is its
+own whoever has the focus, which a press on it never took.
+
+**Behind `gui shell desk on`** until step 5, off from the start; the shell makes
+the surface when it is told a size (`WIN_EV_SHELL_DESK`) and lets it go when told
+none. It shows the Desktop folder plainly (`desk.c`): no kept places, no
+launchers' names, nothing opened, and a drop only counted.
+
+**Not timed.** A partial frame still copies the shown frame round its rect
+(`surf_seed_back()`), 8 MB at 1920x1080 for each motion of a drag. If step 6
+misses its bar that is the first thing to look at: copy only what the last frame
+changed, GTK's buffer age.
 
 ### Who does what
 
@@ -985,8 +1003,10 @@ off); the build to time is `733fbe462`'s, whose `toywm` still draws the icons.
       on them (`icon_place_hostcheck.py`).
    3. **BUILT 2026-12-23.** The view: placed icons, over a picture, a launcher's
       name and icon -- a mode of `uui_fileview` in a file of its own
-      (`ui/uui_fileview_desk.h`), nothing using it yet (`desk_uitest.c`).
-   4. The surface: its layer, its ink, the pointer and the keys routed to it.
+      (`ui/uui_fileview_desk.h`) (`desk_uitest.c`).
+   4. **BUILT 2026-12-23.** The surface: its layer, its ink, the pointer, the keys
+      and file drags routed to it; drawn by the shell only when asked (`gui shell
+      desk`, `deskshell_desk_test.py`, `alphawin_uitest.c`).
    5. The icons moved over, toywm's deleted in the same change.
    6. The tests, the shell killed under a drag and a rename among them, then
       the ASUS timed again.

@@ -353,10 +353,12 @@ int wm_glass_popup(const struct window *w) {
 
 // The client's pixels over a ground already painted: straight ARGB with
 // `argb`, else a pixel marked WIN_GLASS_PX is the ground's and the rest opaque.
-static void over_ground(const struct window *w, int argb) {
+static void over_ground_part(const struct window *w, int argb, int px, int py, int pw, int ph) {
     struct ugfx_surface *s = wm_surface();
     int x0 = window_content_x(w), y0 = window_content_y(w);
-    int x = x0, y = y0, cw = w->client_w, ch = w->client_h;
+    if (pw > w->client_w - px) pw = w->client_w - px;
+    if (ph > w->client_h - py) ph = w->client_h - py;
+    int x = x0 + px, y = y0 + py, cw = pw, ch = ph;
     if (!w->client_buf || !clipped(&x, &y, &cw, &ch)) return;
     for (int j = y; j < y + ch; j++) {
         const uint32_t *src = w->client_buf + (size_t)(j - y0) * (size_t)w->client_w + (x - x0);
@@ -368,6 +370,10 @@ static void over_ground(const struct window *w, int argb) {
         }
     }
     ugfx_mark_dirty_rect(s, x, y, cw, ch);
+}
+
+static void over_ground(const struct window *w, int argb) {
+    over_ground_part(w, argb, 0, 0, w->client_w, w->client_h);
 }
 
 void wm_glass_draw_shell(const struct window *w, const struct win_shell_ground *g) {
@@ -390,6 +396,10 @@ void wm_glass_draw_over(const struct window *w) {
     int was = wm_stage(WMS_GLASS);
     over_ground(w, 1);
     wm_stage(was);
+}
+
+void wm_glass_draw_over_part(const struct window *win, int x, int y, int w, int h) {
+    over_ground_part(win, 1, x, y, w, h);
 }
 
 void wm_glass_draw_desklet(const struct window *w) {

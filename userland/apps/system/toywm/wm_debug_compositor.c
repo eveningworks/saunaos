@@ -9,6 +9,7 @@
 #include "wm_background.h"
 #include "wm_desklets.h"
 #include "wm_shell.h"
+#include "wm_shelldesk.h"
 #include "desktop.h"   // desktop_wallpaper_shown() -- `gui frameio`
 #include "base/uclock.h"  // gui latency: what resolution the numbers have
 #include <stdlib.h> // setenv() -- `gui simd`
@@ -491,7 +492,15 @@ int run_shell(struct dbg_out *o, char *p) {
     char *a = next_tok(&p);
     if (a && !k_strcmp(a, "open")) wm_shell_start_open();
     else if (a && !k_strcmp(a, "close")) wm_shell_start_close();
-    static char buf[4096];   // the buttons' rects ride it (wm_winview.c)
+    else if (a && !k_strcmp(a, "desk")) {
+        char *v = next_tok(&p);
+        if (!v || (k_strcmp(v, "on") && k_strcmp(v, "off"))) {
+            dbg_out_write(o, "usage: gui shell desk on|off\r\n");
+            return 1;
+        }
+        wm_shelldesk_set(!k_strcmp(v, "on"));
+    }
+    static char buf[4608];   // the buttons' rects ride it (wm_winview.c)
     wm_shell_describe(buf, sizeof buf);
     dbg_out_printf(o, "%s\r\n", buf);
     return 1;

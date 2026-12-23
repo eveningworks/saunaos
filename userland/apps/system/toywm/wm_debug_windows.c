@@ -9,6 +9,7 @@
 #include "crash_notice.h"
 #include "wm_shell.h"
 #include "wm_shellbar.h"
+#include "wm_shelldesk.h"
 #include "wm_snap.h"
 #include "context_menu.h"
 #include "confirm_dialog.h"
@@ -29,7 +30,7 @@ static const char *state_name(enum window_state s) {
 // `notice` of `gui state`, as it was when the compositor drew it. Nor is the
 // strip's: it is `gui shell`'s `bar`.
 static int shell_hidden(const struct window *w) {
-    return w->shell == WM_SHELL_TOAST || w->shell == WM_SHELL_BAR || (w->shell && w->state == WIN_MINIMIZED);
+    return w->shell == WM_SHELL_TOAST || w->shell == WM_SHELL_BAR || w->shell == WM_SHELL_DESK || (w->shell && w->state == WIN_MINIMIZED);
 }
 
 // A WINDOW'S NUMBER HERE IS ITS PLACE IN `gui windows`, printed and taken:
@@ -415,6 +416,7 @@ static void cmd_sync(struct dbg_out *o, const char *title) {
         if (k_strcmp(windows[i]->title, title) == 0) { ask[2] = windows[i]; break; }
     int bar = wm_shellbar_at(cx, cy) ? wm_shellbar_target() : -1;
     if (bar >= 0) ask[3] = windows[bar];
+    if (!ask[1] && wm_shelldesk_at(cx, cy)) ask[1] = windows[wm_shelldesk_target()];
     for (int k = 0; k < 4; k++) {
         int dup = 0;
         for (int j = 0; ask[k] && j < g_sync_n; j++) dup |= g_sync_pid[j] == ask[k]->client_pid;

@@ -20,11 +20,13 @@
 #define WM_SHELL_HOST "/bin/wm/system/deskshell"
 
 // What a window of the shell's is (wm.h's `shell`): Start, the tray's
-// cards (wm_cards.h), one of the pop-ups in the corner, or the taskbar's.
+// cards (wm_cards.h), one of the pop-ups in the corner, the taskbar's or the
+// desktop's icons'.
 #define WM_SHELL_START 1
 #define WM_SHELL_CARDS 2
 #define WM_SHELL_TOAST 3   // a pop-up in the corner (wm_toasts.h)
 #define WM_SHELL_BAR   4   // the strip's surface (wm_shellbar.h)
+#define WM_SHELL_DESK  5   // the desktop's icons (wm_shelldesk.h)
 
 // The shell's pid, 0 while it is not running; it is wanted now (started
 // again at once, however often it has died); one of its surfaces hidden, at

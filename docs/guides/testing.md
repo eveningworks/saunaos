@@ -821,11 +821,15 @@ gui calendar | volume | brightness | network | drives        the tray's other ca
                          coordinates and what the icon shows
 gui latency [reset] | frames [reset] | pacing [on|vblank|refresh|off] | present [full|hold on|off]
 gui idle [start|stop|screenoff] | background   the idle clock and saver; the live-wallpaper client
-gui shell [open|close]   the desktop shell's pid and its Start: down, opening or up, its rect, as JSON;
+gui shell [open|close|desk on|off]   the desktop shell's pid and its Start: down, opening or up, its rect, as JSON;
                          `win`, the window list published to it (generation, serial, rows) and
                          the buttons' rects it sent (Start's box as seq 0); `bar`, the strip's
                          surface: its rect, whether it shows, where the tray starts, and
-                         `tray_rects`, the tray's rects as it sent them ([key, x, y, w, h], in the band)
+                         `tray_rects`, the tray's rects as it sent them ([key, x, y, w, h], in the band);
+                         `desk`, the desktop's icons' surface: whether it is on and shows, its rect
+                         and the work area, whether it has the keys, `tiles`, how many of its
+                         32-pixel tiles have ink. `desk on|off`: the icons drawn by the shell and
+                         not by toywm -- a TEST LEVER, off from the start
 gui taskbar [--json]     the strip, toywm's half: the band, the panel, the settings, where the
                          tray starts and the show-desktop strip as the shell sent them, each
                          listed window's open_seq and `gui windows` number (`nth`);
@@ -838,6 +842,10 @@ diag start taskbar       the strip as the shell laid it out: Start, the buttons,
 diag start bar           the strip's surface as the shell has it: what it was told (size, place,
                          edge, insets, the bar's thickness, glass), where its tray starts, the last
                          pointer event it heard and its press, click and redraw counts, as JSON
+diag start desk          the desktop's icons as the shell has them (`gui shell desk on`): what it
+                         was told, the last pointer event and its press, key and drop counts,
+                         frames and how many were partial, `painted`, the last one's area, the
+                         selection, the hover, and each icon's name and box on the screen, as JSON
 diag start windows       that window list as the shell last read it (base/uwinview.h), as JSON
 diag start win OP SEQ    the shell asks OP (click, activate, minimize, close, close_app) of
                          window SEQ (its open_seq) -- a TEST LEVER

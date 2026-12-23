@@ -164,6 +164,7 @@ Full entries: [`docs/tools/tests-gui.md`](tools/tests-gui.md).
 - `deeppath_gui_test.py` -- A path past 255 bytes on the desktop and in the File Manager
 - `desklets_snap_test.py` -- desklets pulled into line
 - `desklets_test.py` -- a desklet added, stacked, moved and removed
+- `deskshell_desk_test.py` -- the desktop shell's surface for the desktop's icons
 - `deskshell_test.py` -- the desktop shell's process and Start's surface
 - `desktop_drop_test.py` -- dropping onto desktop icons, and their art
 - `desktop_entries_test.py` -- Drive the .desktop entry system: the ShowIn= key, and live reload

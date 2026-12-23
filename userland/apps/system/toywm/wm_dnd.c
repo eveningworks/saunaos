@@ -31,6 +31,7 @@
 // file for a title bar and the desktop's background.
 #include "wm_internal.h"
 #include "wm_taskbar.h"   // taskbar_band_hit()
+#include "wm_shelldesk.h"
 #include <string.h>
 #include <stdlib.h>
 #include "base/uworker.h"
@@ -50,6 +51,9 @@
 static int g_active;
 static int g_count;
 static int g_src_pid;      // the dragging client, 0 for the desktop
+static int g_src_desk;     // ...from the shell's desktop, whose icons are drawn carried
+static int g_own_ground;   // and the pointer is over it: no second picture of them
+static int g_off_desk;     // ...or is not, this tick (wm_dnd.h)
 static struct wm_ref g_over;   // the window under the pointer
 static int g_took_drop;    // set on the tick a drop went to a window
 // The image: the first item's type icon, its alpha cut to 80% once at
@@ -73,6 +77,8 @@ static unsigned g_sent_mods;
 
 int wm_dnd_active(void) { return g_active; }
 int wm_dnd_took_drop(void) { return g_took_drop; }
+int wm_dnd_off_desk(void) { return g_off_desk; }
+int wm_dnd_from_desk(void) { return g_active && g_src_desk; }
 
 // THE FIRST ITEM'S ICON, in two steps off the frame: whether it is a folder
 // is a stat (on the worker, base/uworker.h), and the icon itself may be a
@@ -136,6 +142,7 @@ static void begin(int pid, int count) {
     g_active = 1;
     g_count = count;
     g_src_pid = pid;
+    g_src_desk = g_own_ground = 0;
     g_over = WM_REF_NONE;
     g_took_drop = 0;
     g_ghost_on = 0;
@@ -148,13 +155,20 @@ static void begin(int pid, int count) {
 void wm_dnd_feedback(int pid, int accepted, int copy, const char *where) {
     (void)copy;   // `where` already says Move or Copy
     if (!g_active) return;
+    // OVER ANOTHER CLIENT'S WINDOW THE WORD IS ITS OWN: the source says "not here"
+    // as the pointer leaves it, which may arrive after.
+    const struct window *over = wm_ref_get(g_over);
+    if (over && over->client_pid != pid) return;
     g_fb_pid = pid;
     g_fb_accepted = accepted;
     k_strlcpy(g_fb_text, where, sizeof g_fb_text);
     WM_REDRAW();   // the chip changes on the next frame's ghost_update()
 }
 
-void wm_dnd_start(int pid, int count) { begin(pid, count > 0 ? count : 1); }
+void wm_dnd_start(int pid, uint32_t window, int count) {
+    begin(pid, count > 0 ? count : 1);
+    g_src_desk = wm_shelldesk_is(pid, window);
+}
 void wm_dnd_start_desktop(int count) { begin(0, count > 0 ? count : 1); }
 
 static void leave_current(void) {
@@ -202,6 +216,11 @@ static int target_under(int mx, int my) {
         if (g_src_pid && w->client_pid == g_src_pid) return SOURCE;
         if (!w->popup && my < w->y + WM_TITLEBAR_H) return SOURCE;
         return wm_client_is_client_window(w) ? i : SOURCE;
+    }
+    // THE SHELL'S DESKTOP IS A CLIENT'S WINDOW, there or not: never NOWHERE.
+    if (wm_shelldesk_on()) {
+        int d = wm_shelldesk_at(mx, my) ? wm_shelldesk_target() : -1;
+        return d >= 0 && windows[d]->client_pid != g_src_pid ? d : SOURCE;
     }
     return NOWHERE;
 }
@@ -251,14 +270,17 @@ static void chip_for(int t, int mx, int my) {
 
 // The image's parts for the pointer at (mx, my): the icon (and the stack
 // behind it), the count badge, the chip under it. The desktop's own drag
-// draws its icons itself, so it gets the chip alone.
+// draws its icons itself, so it gets the chip alone -- the shell's while the
+// pointer is over it.
+static int shows_icon(void) { return g_src_pid && g_icon_w && !g_own_ground; }
+
 struct ghost { int ix, iy, cx, cy, cw, ch, bx, by, br; };
 
 static void ghost_layout(int mx, int my, struct ghost *g) {
     int pad = ugfx_px(8), stack = g_count > 1 ? ugfx_px(8) : 0;
     g->ix = mx + ugfx_px(12);
     g->iy = my + ugfx_px(16) + stack;
-    int icon_h = g_src_pid && g_icon_w ? g_icon_h : 0;
+    int icon_h = shows_icon() ? g_icon_h : 0;
     g->br = g_count > 1 && icon_h ? ugfx_char_h() * 2 / 3 : 0;
     g->bx = g->ix + g_icon_w + stack;
     g->by = g->iy - stack;
@@ -273,7 +295,7 @@ static int ghost_rect(int mx, int my, int *x, int *y, int *w, int *h) {
     struct ghost g;
     ghost_layout(mx, my, &g);
     int stack = g_count > 1 ? ugfx_px(8) : 0;
-    int iw = g_src_pid && g_icon_w ? g_icon_w + stack + g.br : 0;
+    int iw = shows_icon() ? g_icon_w + stack + g.br : 0;
     if (!iw && !g.cw) return 0;
     *x = g.ix;
     *y = g.iy - stack - g.br;
@@ -291,6 +313,7 @@ static int ghost_rect(int mx, int my, int *x, int *y, int *w, int *h) {
 static void ghost_update(int mx, int my, int t) {
     static char drawn[sizeof g_chip];
     chip_for(t, mx, my);
+    g_own_ground = g_src_desk && wm_shelldesk_at(mx, my);
     int x = 0, y = 0, w = 0, h = 0;
     int on = ghost_rect(mx, my, &x, &y, &w, &h);
     struct ghost lg;
@@ -308,9 +331,10 @@ static void ghost_update(int mx, int my, int t) {
 }
 
 void wm_dnd_motion(int mx, int my, uint8_t buttons) {
-    g_took_drop = 0;
+    g_took_drop = g_off_desk = 0;
     if (!g_active) return;
     int t = target_under(mx, my);
+    g_off_desk = g_src_desk && !wm_shelldesk_at(mx, my);
     if (buttons & 0x1) {
         struct window *over = t >= 0 ? windows[t] : 0;
         unsigned mods = wm_rawin_pointer_mods();
@@ -355,7 +379,7 @@ void wm_dnd_draw(int mx, int my) {
     struct ugfx_surface *s = wm_surface();
     struct ghost g;
     ghost_layout(mx, my, &g);
-    if (g_src_pid && g_icon_w) {
+    if (shows_icon()) {
         // Several: the same icon twice more behind, offset up and right.
         if (g_count > 1) {
             int k = ugfx_px(8);

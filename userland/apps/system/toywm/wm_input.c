@@ -7,6 +7,8 @@
 #include "wm_setup_hold.h"
 #include "wm_shell.h"
 #include "wm_shellbar.h"
+#include "wm_shelldesk.h"
+#include "wm_dnd.h"
 #include "wm_desklets.h" // a desktop press takes the keyboard from a desklet
 #include "wm_shadow.h"
 #include "wm_anim.h"   // wm_damage_window_rect(): a window's rect plus its shadow
@@ -517,6 +519,7 @@ void wm_handle_left_click(int mx, int my) {
     // Nothing else claimed it -- the click landed on the desktop
     // background (or one of its icons). See desktop.h.
     wm_desklets_unfocus();
+    if (wm_shelldesk_press(mx, my, 0x1)) return;
     desktop_handle_click(mx, my);
 }
 
@@ -949,6 +952,7 @@ void wm_handle_thumb_button(int mx, int my, unsigned btn) {
         }
         return;   // the topmost window here takes it, hit or not
     }
+    wm_shelldesk_press(mx, my, btn);
 }
 
 // Arms the content press on windows[fi] for `bit`, or joins the one held
@@ -1100,6 +1104,7 @@ void wm_handle_right_click(int mx, int my) {
     // Nothing else claimed it -- the desktop background (see desktop.h;
     // it doesn't distinguish an icon from empty space this round, see
     // its own top comment).
+    if (wm_shelldesk_press(mx, my, 0x2)) return;
     desktop_handle_right_click(mx, my);
 }
 
@@ -1508,6 +1513,7 @@ void wm_update_drag_resize(int mx, int my, uint8_t buttons) {
     struct window *cpw = wm_ref_get(content_pressed);
     if (cpw) {
         struct window *w = cpw;
+        if (wm_dnd_off_desk()) mx = my = -32000;   // on none of its icons, whatever covers them
         // The buttons that ARMED this press are the ones whose release
         // ends it -- see wm_internal.h's content_pressed_btn. One of a
         // chord coming up is its own MOUSE_UP, naming those STILL held.
@@ -1693,6 +1699,10 @@ void wm_update_content_hover(int mx, int my, uint8_t buttons) {
             if (w->popup || !window_has_chrome(w) || my >= w->y + WM_TITLEBAR_H) now = i;
             break; // topmost hit wins either way -- windows below are covered
         }
+        if (now < 0 && wm_shelldesk_at(mx, my)) {
+            int desk = wm_shelldesk_target();
+            if (!owner || windows[desk]->client_pid == owner) now = desk;
+        }
     }
 
     struct window *prev = wm_ref_get(content_hover_win);
@@ -1747,7 +1757,7 @@ int wm_wheel_target(int mx, int my) {
         if (window_has_chrome(w) && my < w->y + WM_TITLEBAR_H) return -1;
         return wm_dialog_blocker(i) < 0 && wm_client_is_client_window(w) ? i : -1;
     }
-    return -1;
+    return wm_shelldesk_at(mx, my) ? wm_shelldesk_target() : -1;
 }
 
 // Recomputes title_hover_win/kind from the live mouse position -- see

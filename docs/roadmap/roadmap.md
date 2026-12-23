@@ -597,7 +597,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 **Needs:** nothing. Collected 2026-12-15 against Windows 11 and KDE; not yet picked. Lock in Start, virtual desktops and Night light are already listed (Users and privilege; Desktop visual polish).
 
-**Status (2026-12-23; `tray:`, `start:`, `taskbar:`, `clipboard:`, `desklets:`, `focus:`, `deskshell:`):** last shipped: step 3 of stage 5, the desktop's icons into the shell (`deskshell-design.md`): `uui_fileview`'s desktop mode, not yet used. Next: step 4, the surface; then the move; today's desktop still to be timed on the ASUS.
+**Status (2026-12-23; `tray:`, `start:`, `taskbar:`, `clipboard:`, `desklets:`, `focus:`, `deskshell:`):** last shipped: step 4 of stage 5, the desktop's icons into the shell (`deskshell-design.md`): the surface, behind `gui shell desk on`. Next: step 5, the move, toywm's icons deleted; today's desktop still to be timed on the ASUS first (build 733fbe462).
 
 - [ ] The genie and squash minimize effects toward a taskbar on the top or a side -- they fall back to scale there
 - [ ] More desklets: a weather and a calendar desklet

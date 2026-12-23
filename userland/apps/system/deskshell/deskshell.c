@@ -1,6 +1,6 @@
 // THE DESKTOP SHELL: /bin/wm/system/deskshell, the Start menu, the tray's
-// cards, the pop-ups in the corner and the taskbar's buttons (bar.c,
-// taskbar*.c) in a process of their own
+// cards, the pop-ups in the corner, the taskbar's buttons (bar.c,
+// taskbar*.c) and the desktop's icons (desk.c) in a process of their own
 // (docs/design/deskshell-design.md). Run by toywm from sign-in
 // (wm_shell.c), which says when Start opens and when it is over, and puts its
 // window where it goes; start_menu.c lays the menu out and draws it, and what
@@ -16,6 +16,7 @@
 #include "toasts.h"
 #include "winlist.h"
 #include "bar.h"
+#include "desk.h"
 #include "base/uappreg.h"
 #include "base/usetting.h"
 #include "base/ustartstore.h"
@@ -104,10 +105,11 @@ static int g_ticking;
 // A TICK ALREADY DUE SOONER STAYS: this runs on every motion, and a deadline
 // counted anew from each would never come while the pointer moves.
 static void rearm(void) {
-    int ms = start_menu_next_ms(), cm = cards_next_ms(), tm = toasts_next_ms(), bm = bar_next_ms();
+    int ms = start_menu_next_ms(), cm = cards_next_ms(), tm = toasts_next_ms(), bm = bar_next_ms(), dm = desk_next_ms();
     if (cm >= 0 && (ms < 0 || cm < ms)) ms = cm;
     if (tm >= 0 && (ms < 0 || tm < ms)) ms = tm;
     if (bm >= 0 && (ms < 0 || bm < ms)) ms = bm;
+    if (dm >= 0 && (ms < 0 || dm < ms)) ms = dm;
     // DUE NOW IS 1 ms: uapp_set_tick() ignores a 0, and a deadline recorded as
     // armed with no tick behind it would stop every later one.
     if (ms == 0) ms = 1;
@@ -132,6 +134,7 @@ static int on_tick(struct uapp *a) {
     cards_tick();
     toasts_tick();
     bar_tick();
+    desk_tick();
     rearm();
     return 0;
 }
@@ -252,10 +255,9 @@ static void opened(uint32_t serial) {
 }
 
 static int on_event(struct uapp *a, const struct win_event *ev) {
-    (void)a;
     if (!g_win) return 0;
     if (winlist_event(ev)) bar_list_changed();
-    else if (cards_event(ev) || toasts_event(ev) || bar_event(ev)) {
+    else if (cards_event(ev) || toasts_event(ev) || bar_event(ev) || desk_event(a, ev)) {
         rearm();
         return 0;
     }
