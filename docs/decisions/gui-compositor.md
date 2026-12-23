@@ -3622,13 +3622,23 @@ the active one is always in the bar, and an arrow at an end stands for the
 tab just past it -- one more tab to the hit test, so it needed no control
 of its own. Chrome shrinks tabs to their icons and Firefox scrolls; a
 shrunken tab here would say nothing, since every one of an app's has the
-same icon. **The window is moved by a drag of a TAB** as well as of the
-empty bar, two title-bar heights of which the tabs never take: a press
-selects at once, as before, and the move starts a few pixels later, so a
-click that trembles moves nothing. Explorer and the browsers use that drag
-to reorder and tear tabs off; when tabs here can be either, the drag along
-the strip has to become theirs. A label carries `WIN_TAB_F_MODIFIED` for an
+same icon. Two title-bar heights of the bar are never the tabs', so there
+is always something to move the window by. A label carries `WIN_TAB_F_MODIFIED` for an
 unsaved document, drawn as `uui_tabs` draws it.
+
+**A drag of a tab puts it in another place** (picked 2026-12-23, over a line
+marking the place, as VS Code has): it follows the pointer and the others
+slide aside, Chrome's and Explorer's way. The compositor shows the order
+alone while the button is held -- a round trip per motion would put the
+client's speed under the pointer -- and tells the client ONCE, at the drop
+(`WIN_TAB_MOVE`), having changed its own copy, or the old order would show
+until the answer. The client answers with every tab over again, moved or
+not: a label it sent under the old index, or a move it refuses, is put
+right by that, with no acknowledgement in the protocol. **It never moves the
+window** (the maintainer's pick; a drag of a tab did, for the hours between
+the scrolling bar and this), but for the only tab of a window, which has no
+other place. Tearing one off into a window of its own is not built. The
+arithmetic is `ui/uui_tabdrag.h`, shared with the toolkit's `uui_tabs`.
 
 ## The compositor never decodes a picture: `/bin/thumb` does
 

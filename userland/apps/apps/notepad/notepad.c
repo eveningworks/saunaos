@@ -482,6 +482,18 @@ static void doc_remove(int i) {
     switch_to(g_cur);
 }
 
+static void refresh_tabs(void);
+
+// Dragged to another place. EVERYTHING KEYED BY A TAB INDEX follows it; the
+// documents, and so what is drawn, are the same.
+static void doc_move(int from, int to) {
+    uui_tabdrag_move(g_docs, sizeof g_docs[0], from, to);
+    int *keyed[] = { &g_cur, &g_prev, &g_md_doc, &g_find_doc, &g_view_doc };
+    for (unsigned k = 0; k < sizeof keyed / sizeof keyed[0]; k++)
+        *keyed[k] = uui_tabdrag_moved_index(*keyed[k], from, to);
+    refresh_tabs();
+}
+
 static void refresh_tabs(void) {
     for (int i = 0; i < g_ndocs; i++) {
         struct doc *d = g_docs[i];
@@ -1904,11 +1916,11 @@ static void log_layout(struct uapp *a) {
 
 // THE TABS IN THE TITLE BAR, told to the compositor when they changed --
 // asked every draw, so it is a sum over what they show and not a request.
+static uint32_t g_tabs_told;
 static void title_tabs(struct uapp *a) {
     static const char **labels;
     static int *icons;
     static int labels_cap, icons_cap;
-    static uint32_t told;
     int n = g_conf.tabs == NP_TABS_TITLE ? g_ndocs : 0;
     uint32_t sum = 2166136261u ^ (uint32_t)n;
     if (!UGROW(labels, labels_cap, n + 1) || !UGROW(icons, icons_cap, n + 1)) return;
@@ -1918,9 +1930,9 @@ static void title_tabs(struct uapp *a) {
         for (const char *p = labels[i]; *p; p++) sum = (sum ^ (unsigned char)*p) * 16777619u;
         sum = (sum ^ (uint32_t)icons[i] ^ (i == g_cur ? 0x10000u : 0)) * 16777619u;
     }
-    if (sum == told) return;
+    if (sum == g_tabs_told) return;
     uapp_set_tab_icons(a, icons, n);
-    if (uapp_set_tabs(a, labels, n, g_cur)) told = sum;
+    if (uapp_set_tabs(a, labels, n, g_cur)) g_tabs_told = sum;
 }
 
 static void on_tab(struct uapp *a, int tab, int action) {
@@ -1929,6 +1941,13 @@ static void on_tab(struct uapp *a, int tab, int action) {
     else if (action == WIN_TAB_CLOSE) close_tab(a, tab);
     else if (action == WIN_TAB_NEW) do_command(a, CMD_NEW);
     uapp_redraw(a);
+}
+
+static void on_tab_move(struct uapp *a, int from, int to) {
+    if (modal_up() || uui_dialog_is_open(&g_ask)) return;
+    doc_move(from, to);
+    g_tabs_told = 0;
+    title_tabs(a);
 }
 
 static void on_draw(struct uapp *a, struct uapp_draw *d) {
@@ -1982,6 +2001,7 @@ static void on_widget(struct uapp *a, int id, int reason) {
 // The strip's own callbacks say what happened directly.
 static void tab_selected(void *ctx, int i) { (void)ctx; switch_to(i); if (g_app) uapp_redraw(g_app); }
 static void tab_closed(void *ctx, int i)   { (void)ctx; if (g_app) { close_tab(g_app, i); uapp_redraw(g_app); } }
+static void tab_moved(void *ctx, int from, int to) { (void)ctx; doc_move(from, to); if (g_app) uapp_redraw(g_app); }
 static void tab_new(void *ctx)             { (void)ctx; if (g_app) { do_command(g_app, CMD_NEW); uapp_redraw(g_app); } }
 
 static void on_key(struct uapp *a, int key, unsigned mods) {
@@ -2247,6 +2267,7 @@ static void on_open_cb(struct uapp *a) {
     g_tabs.on_select = tab_selected;
     g_tabs.on_close = tab_closed;
     g_tabs.on_new = tab_new;
+    g_tabs.on_move = tab_moved;
     g_tabs.show_new = 1;
     g_tabs.baseline = UUI_ROLE(separator);   // a light rule over the white page
     refresh_tabs();
@@ -2340,6 +2361,7 @@ int main(int argc, char **argv) {
         .on_widget    = on_widget,
         .on_command   = do_command,
         .on_tab       = on_tab,
+        .on_tab_move  = on_tab_move,
         .item_flags   = menu_item_flags,
         .wants_key    = wants_key,
         .on_key       = on_key,

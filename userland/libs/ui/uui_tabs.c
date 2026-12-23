@@ -5,6 +5,7 @@
 #include "ui/utheme.h"
 #include "ui/ugfx.h"
 #include "ui/uui_primitives.h"
+#include "ui/uui_anim.h"
 #include "media/icon_cache.h"
 #include "media/uimg.h"
 #include "geom.h"           // GEOM_AA, the fallback cross
@@ -60,6 +61,8 @@ void uui_tabs_init(struct uui_tabs *t, struct uui_tab *tabs, int count,
     t->on_select = 0;
     t->on_close = 0;
     t->on_new = 0;
+    t->on_move = 0;
+    uui_tabdrag_init(&t->drag);
     t->ctx = ctx;
 }
 
@@ -136,6 +139,19 @@ int uui_tabs_rect(const struct uui_tabs *t, int index,
     return 1;
 }
 
+static int strip_width(const void *ctx, int tab) { return tab_width_at(ctx, tab); }
+
+static struct uui_tabdrag_strip strip_of(const struct uui_tabs *t) {
+    return (struct uui_tabdrag_strip){ .x0 = t->x, .shown = t->count, .total = t->count,
+                                       .width = strip_width, .ctx = t };
+}
+
+// Where tab `index` is DRAWN: its rect, but for a drag's sake.
+static int drawn_x(const struct uui_tabs *t, int index, int rest_x) {
+    struct uui_tabdrag_strip s = strip_of(t);
+    return uui_tabdrag_x(&t->drag, &s, index, rest_x);
+}
+
 // Where the close box of tab `index` sits. Its own function because
 // hit-testing and drawing must agree to the pixel -- deriving it twice
 // is how a close box ends up looking hittable somewhere it is not.
@@ -145,7 +161,7 @@ static int close_rect(const struct uui_tabs *t, int index,
     int tx, ty, tw, th;
     if (!uui_tabs_rect(t, index, &tx, &ty, &tw, &th)) return 0;
     if (tw < TAB_MIN_W) return 0;   // shares below the floor have no room for one
-    if (x) *x = tx + tw - CLOSE_W - TAB_PAD_X / 2;
+    if (x) *x = drawn_x(t, index, tx) + tw - CLOSE_W - TAB_PAD_X / 2;
     if (y) *y = ty + (th - CLOSE_W) / 2;
     if (w) *w = CLOSE_W;
     if (h) *h = CLOSE_W;
@@ -157,7 +173,7 @@ static int close_rect(const struct uui_tabs *t, int index,
 static int bell_rect(const struct uui_tabs *t, int index, int *x, int *y, int *w, int *h) {
     int tx, ty, tw, th;
     if (!uui_tabs_rect(t, index, &tx, &ty, &tw, &th) || !t->tabs[index].bell || tw < TAB_MIN_W) return 0;
-    *x = tx + TAB_PAD_X;
+    *x = drawn_x(t, index, tx) + TAB_PAD_X;
     *y = ty + (th - BELL_SZ) / 2;
     *w = *h = BELL_SZ;
     return 1;
@@ -287,9 +303,11 @@ void uui_tab_new_draw(struct ugfx_surface *s, int x, int y, int w, int h, uint32
     glyph_box(s, x, y, w, h, "tb-plus", ink, lit);
 }
 
-static void draw_one(struct ugfx_surface *s, const struct uui_tabs *t, int i) {
+// Tab `i`, standing in `slot` -- the same number but in a drag.
+static void draw_one(struct ugfx_surface *s, const struct uui_tabs *t, int i, int slot) {
     int x, y, w, h;
     if (!uui_tabs_rect(t, i, &x, &y, &w, &h)) return;
+    x = drawn_x(t, i, x);
 
     int is_sel = (i == t->selected);
     enum uui_state st = UUI_STATE_REST;
@@ -319,8 +337,8 @@ static void draw_one(struct ugfx_surface *s, const struct uui_tabs *t, int i) {
         // A HAIRLINE, NOT A BORDER. Separators only between two resting
         // tabs: one beside the selected tab would land against that
         // tab's own rounded edge and read as a stray mark.
-        int right_sel = (i + 1 == t->selected);
-        if (i + 1 < t->count && !right_sel)
+        int right_sel = slot + 1 < t->count && uui_tabdrag_tab_at(&t->drag, t->count, slot + 1) == t->selected;
+        if (slot + 1 < t->count && !right_sel)
             ugfx_fill_rect(s, x + w - 1, y + h / 4, 1, h / 2, UTHEME_BORDER);
     }
 
@@ -345,7 +363,7 @@ static void draw_one(struct ugfx_surface *s, const struct uui_tabs *t, int i) {
     // title clips and the number, which is the part that tells the tabs
     // apart, never does.
     char pre[6];
-    number_prefix(t, i, pre, sizeof pre);
+    number_prefix(t, slot, pre, sizeof pre);   // the number it would have
     if (pre[0] && text_w > 0) {
         int pw = ugfx_text_width(pre);
         ugfx_draw_string_clipped(s, tx, ty, text_w, pre, ink, UGFX_TRANSPARENT);
@@ -415,8 +433,15 @@ static void ops_draw(struct ugfx_surface *s, const void *w) {
     if (!t->floating)
         ugfx_fill_rect(s, t->x, t->y + t->h - 1, t->w, 1,
                        t->baseline ? UUI_COLOR(t->baseline, UTHEME_BORDER) : UTHEME_BORDER);
-    for (int i = 0; i < t->count; i++) draw_one(s, t, i);
+    // The held tab last, over the ones it passes.
+    int held = uui_tabdrag_held(&t->drag, t->count);
+    for (int slot = 0; slot < t->count; slot++) {
+        int i = uui_tabdrag_tab_at(&t->drag, t->count, slot);
+        if (i != held) draw_one(s, t, i, slot);
+    }
+    if (held >= 0) draw_one(s, t, held, uui_tabdrag_slot_of(&t->drag, t->count, held));
     draw_new(s, t);
+    if (uui_tabdrag_sliding(&t->drag)) uui_anim_request();
 }
 
 static int ops_hit(const void *w, int cx, int cy) {
@@ -436,6 +461,8 @@ static int ops_press(void *w, int cx, int cy, unsigned mods) {
     if (i < 0) return 0;
     t->pressed = i;
     t->pressed_close = on_close;
+    int tx;
+    if (t->on_move && !on_close && uui_tabs_rect(t, i, &tx, 0, 0, 0)) uui_tabdrag_press(&t->drag, i, t->count, cx, tx);
     // ARMED, NOT COMMITTED. Selection happens on release with the
     // close, so that a press dragged off its tab does nothing --
     // docs/gui-guidelines.md's press/release rule, and it matters most
@@ -443,9 +470,24 @@ static int ops_press(void *w, int cx, int cy, unsigned mods) {
     return 1;
 }
 
+// The held tab to `cx`. 1 while it is a drag.
+static int drag_to(struct uui_tabs *t, int cx) {
+    if (!t->on_move) return 0;
+    struct uui_tabdrag_strip s = strip_of(t);
+    int was = t->drag.live;
+    if (!uui_tabdrag_motion(&t->drag, &s, cx)) return 0;
+    if (!was && t->drag.live) {   // it is the held tab's page that shows
+        freeze(t);
+        uui_tabs_select(t, t->drag.from);
+    }
+    t->hovered = -1;
+    t->hovered_close = t->hovered_new = 0;
+    return 1;
+}
+
 static int ops_motion(void *w, int cx, int cy, unsigned buttons) {
-    (void)buttons;
     struct uui_tabs *t = (struct uui_tabs *)w;
+    if (t->pressed >= 0 && (buttons & 1) && drag_to(t, cx)) return 1;
     int on_close = 0;
     int i = tab_at(t, cx, cy, &on_close);
     int on_new = hit_new(t, cx, cy);
@@ -474,6 +516,16 @@ static int ops_release(void *w, int cx, int cy) {
     }
     if (armed < 0) return 0;
 
+    drag_to(t, cx);   // a quick drag's last step comes as the release alone
+    struct uui_tabdrag_strip s = strip_of(t);
+    int from, to;
+    if (uui_tabdrag_drop(&t->drag, &s, &from, &to)) {
+        if (from == to) return 1;
+        if (t->frozen_n == t->count) uui_tabdrag_move(t->frozen_w, sizeof t->frozen_w[0], from, to);
+        t->selected = uui_tabdrag_moved_index(t->selected, from, to);
+        t->on_move(t->ctx, from, to);
+        return 1;
+    }
     int on_close = 0;
     int i = tab_at(t, cx, cy, &on_close);
     // The release must land on the SAME tab, and on the same half of
@@ -509,7 +561,7 @@ static void ops_describe(const void *w, const struct uui_describe *d) {
     const struct uui_tabs *t = (const struct uui_tabs *)w;
     int x, y, wd, h;
     for (int i = 0; uui_tabs_rect(t, i, &x, &y, &wd, &h); i++)
-        uui_describe_rect_i(d, "slot", i, x, y, wd, h);
+        uui_describe_rect_i(d, "slot", i, drawn_x(t, i, x), y, wd, h);
     for (int i = 0; i < t->count; i++)
         if (close_rect(t, i, &x, &y, &wd, &h)) uui_describe_rect_i(d, "close", i, x, y, wd, h);
     for (int i = 0; i < t->count; i++)

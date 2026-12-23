@@ -1196,7 +1196,7 @@ static int page_key(int key, unsigned mods) {
     if (mods & KEY_MOD_ALT) return 0;
     if (mods & KEY_MOD_CTRL)
         return key == 1 || key == 3 || key == 22 || key == 24 || key == 25 || key == 26 ||
-               key == KEY_ARROW_LEFT || key == KEY_ARROW_RIGHT || key == KEY_HOME || key == KEY_END ||
+               key == KEY_CTRL_ARROW_LEFT || key == KEY_CTRL_ARROW_RIGHT || key == KEY_HOME || key == KEY_END ||
                key == '\b' || key == KEY_DELETE;
     switch (key) {
     case '\b': case '\n': case '\r': case ' ':

@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include "ui/uui_primitives.h"
 #include "ui/uui_widget.h"
+#include "ui/uui_tabdrag.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -146,6 +147,12 @@ struct uui_tabs {
     void (*on_select)(void *ctx, int index);
     void (*on_close)(void *ctx, int index);
     void (*on_new)(void *ctx);   // the "+"; commits on release like the rest
+    // A TAB DRAGGED TO ANOTHER PLACE (ui/uui_tabdrag.h), told once, at the
+    // drop: move the element at `from` to `to` in every array of yours a tab
+    // indexes, this strip's `tabs` included. `selected` is already moved.
+    // NULL: the tabs do not drag. A drag selects its tab as it starts.
+    void (*on_move)(void *ctx, int from, int to);
+    struct uui_tabdrag drag;     // the widget's
     void *ctx;
 };
 

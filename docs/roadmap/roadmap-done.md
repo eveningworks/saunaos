@@ -840,6 +840,8 @@ them by title.
 - [x] More languages for coloured text -- a `.syntax` file each: Python, shell, JSON, settings files
 - [x] Ctrl+Tab, Ctrl+Backspace and Ctrl+Enter reach a program as Ctrl+I, Ctrl+H and Ctrl+M -- tell them apart, then Ctrl+Tab can switch tabs
 - [x] Select and copy in the Markdown page (`uui_markdown`): Notepad's Read and the preview show text nobody can select
+- [x] Ctrl+Left and Ctrl+Right move by a word in a text field and in Notepad, with Shift selecting -- only `/bin/tosh`'s line has them
+- [x] Reorder tabs by dragging along the strip, the title bar's and the toolkit's
 
 ### A web browser
 

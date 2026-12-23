@@ -297,6 +297,7 @@ Full entries: [`docs/tools/tests-gui.md`](tools/tests-gui.md).
 - `start_settings_test.py` -- the Start menu's settings (Desktop > Start)
 - `switcher_test.py` -- Alt+Tab (userland/apps/system/toywm/wm_switcher.h): the
 - `sync_test.py` -- `gui sync` and settle(): after a click and settle(), the frame the click caused is ALREADY on the screen
+- `tab_reorder_test.py` -- Tabs dragged into another order: the title bar's (toywm/wm_tabdrag.c, told
 - `tabs_gui_test.py` -- Tabs in the File Manager's title bar: drawn by the compositor
 - `taskbar_drag_test.py` -- dragging taskbar buttons to reorder
 - `taskbar_edge_test.py` -- the taskbar on each screen edge,

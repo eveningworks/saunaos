@@ -37,6 +37,8 @@ extern "C" {
 //     single character otherwise.
 //   * Ctrl+A selects everything.
 //   * Ctrl+Backspace and Ctrl+Delete delete a word.
+//   * Ctrl+Left goes to a word's start and Ctrl+Right to the next one's,
+//     Shift extending the selection. A masked field has no words: its ends.
 //   * Shift+arrow (and Shift+Home/End) EXTENDS the selection from where
 //     it was anchored; a plain arrow collapses it.
 //   * Clicking places the caret and clears the selection; dragging from

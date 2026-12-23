@@ -49,6 +49,7 @@
 #include "crash_notice.h"
 #include "wm_setup_hold.h"
 #include "wm_flash.h"
+#include "wm_tabdrag.h"
 #include "close_batch.h"
 #include "network_popup.h"
 #include "drives_popup.h"
@@ -1501,6 +1502,8 @@ void wm_run(void) {
             if (wm_anim_active() && wait_ms > WM_ANIM_FRAME_MS)
                 wait_ms = WM_ANIM_FRAME_MS;
             {
+                int tw = wm_tabdrag_wait_ms();
+                if (tw >= 0 && (uint32_t)tw < wait_ms) wait_ms = (uint32_t)tw;
                 int fw = wm_flash_wait_ms();
                 if (fw >= 0 && (uint32_t)fw < wait_ms) wait_ms = (uint32_t)fw;
             }
@@ -1858,6 +1861,7 @@ void wm_run(void) {
         wm_snaplayout_poll(mx, my, buttons);
         wm_update_title_btn_press(mx, my, buttons);
         wm_title_tab_middle_update(mx, my, buttons);
+        wm_tabdrag_tick(mx, buttons);
 
         // Modal overlays track their own press/hover the same way, and
         // for the same reason: their buttons arm on press and commit on

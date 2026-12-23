@@ -339,6 +339,12 @@
 #define WIN_TAB_SELECT 0
 #define WIN_TAB_CLOSE  1
 #define WIN_TAB_NEW    2
+// Dragged to another place: b = WIN_TAB_MOVE | to << WIN_TAB_MOVE_SHIFT, sent
+// once, at the drop. The compositor shows the new order at once; the client
+// answers with EVERY tab again, moved or not, and that is the order.
+#define WIN_TAB_MOVE   3
+#define WIN_TAB_MOVE_SHIFT 8
+#define WIN_TAB_ACTION_MASK 0xFF
 
 #define WIN_EV_RAW_WHEEL 12 // a: notches, + = up/away, - = down/toward.
                             // Separate from RAW_MOUSE because the

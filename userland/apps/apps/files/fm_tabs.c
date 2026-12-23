@@ -18,6 +18,7 @@
 #include "base/ulog.h"
 #include "base/unavhist.h"
 #include "base/udirs.h"
+#include "ui/uui_tabdrag.h"
 
 // A tab OWNS its folders and histories: copies, freed by tab_free(). A
 // slot past g_ntabs is all zero.
@@ -163,6 +164,15 @@ void tab_close(struct uapp *a, int i) {
     if (i == was) load(g_cur);
     ulogf("files: tab %d of %d\n", g_cur, g_ntabs);
     refresh_status();
+    tabs_sync(a);
+}
+
+// Dragged along the bar. The tab shown stays shown: no pane is touched.
+void tab_move(struct uapp *a, int from, int to) {
+    uui_tabdrag_move(g_tabs, sizeof g_tabs[0], from, to);
+    g_cur = uui_tabdrag_moved_index(g_cur, from, to);
+    ulogf("files: tab %d of %d\n", g_cur, g_ntabs);
+    g_sent_n = -1;   // told whatever it shows: silence refuses the move (uapp.h)
     tabs_sync(a);
 }
 

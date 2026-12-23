@@ -381,6 +381,7 @@ Private seams of a split module, not for apps: `ttf_internal.h`, `uimg_jpeg_int.
 | `uui_sumlist.h` | uui_sumlist -- a LIST OF SUMS AND THEIR ANSWERS: the Calculator's History panel, one row per sum, newest first, the sum dim above its answer and both at the right edge, where digits line up. |
 | `uui_swatches.h` | uui_swatches -- A GRID OF COLOURS TO PICK FROM: a paint program's palette and its recent colours, Windows Paint's colour box and KolourPaint's. |
 | `uui_switch.h` | AN ON/OFF SWITCH -- a sliding knob in a capsule, with the state spelled beside it ("On"/"Off", Windows 11's shape; KDE and GNOME show the knob alone). |
+| `uui_tabdrag.h` | A TAB DRAGGED ALONG ITS STRIP to another place, Chrome's and Explorer's way: the held tab follows the pointer, the others slide aside, and the order changes once, at the drop. |
 | `uui_table.h` | --- table: rows in columns, with a header --------------------------- |
 | `uui_tabs.h` | A ROW OF TABS -- one selected, the rest waiting, each optionally with a close box. |
 | `uui_textbox.h` | Renamed from `uui_field` so the two sides of one widget share a name as well as a path: the kernel's version is apps/ui/ui_textbox.h. |

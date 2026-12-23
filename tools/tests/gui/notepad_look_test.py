@@ -4,8 +4,9 @@ the toolbar, Edit / Split / Read, the Markdown buttons, Replace, coloured text.
 
 1. **The tabs are the title bar's**, as the compositor reports them, an
    unsaved one marked; the File Manager's and the Browser's are the same code.
-2. **A drag of a tab moves the window, a click that trembles does not** -- by
-   the window's own place, with the bar's empty part as the control.
+2. **A drag of the only tab moves the window, a click that trembles does not**
+   -- by the window's own place, with the bar's empty part as the control.
+   (With more tabs it reorders them: tab_reorder_test.py.)
 3. **More tabs than fit scroll**: the chosen one always has a rect, some of
    the others have none, bar is left to hold the window by, and the arrow at
    an end chooses the tab beyond it.
@@ -50,6 +51,7 @@ from harness import Results, poll  # noqa: E402
 NOTEPAD = "/bin/wm/apps/notepad"
 CONF = "/home/user/.config/notepad.conf"
 MD, C, TXT, BIG = "/var/tmp/npl.md", "/var/tmp/npl.c", "/var/tmp/npl.txt", "/var/tmp/nplbig.txt"
+WORDS = "/var/tmp/nplwords.txt"
 CTRL = {"n": "0x0e", "s": "0x13", "w": "0x17", "b": "0x02", "h": "h", "e": "0x05", "z": "0x1a"}
 MANY = 12000   # matches in one Replace all: past what the edit history holds one by one
 TAB, ENTER, ESC, DOWN = "0x09", "0x0a", "0x1b", "0xf781"
@@ -137,7 +139,7 @@ def tabs_and_moving(dbg, res):
     got = dragged(*bare, 60, 40)
     res.check("a drag of the bar's empty part moves the window (the control)", got == (60, 40), f"moved {got}")
     got = dragged(*on_tab(), 50, 30)
-    res.check("a drag of a tab moves the window with it", got == (50, 30), f"moved {got}")
+    res.check("a drag of the ONLY tab moves the window with it", got == (50, 30), f"moved {got}")
     got = dragged(*on_tab(), 2, 1)
     res.check("a click on a tab that trembles by 2 px does not", got == (0, 0), f"moved {got}")
 
@@ -316,6 +318,21 @@ def freed_keys(dbg, qmp, res):
     combo("ctrl", "s")
     got = lines_of(dbg, MD, [" two *x*"])
     res.check("Ctrl+Backspace and Ctrl+Delete take a word each, Ctrl+I makes italic", got[0] == " two *x*", f"{got[:2]}")
+    # By the word, from the real keyboard: over the first, then the next taken
+    # with Shift and typed over.
+    dbg.as_user(f"printf 'one two  three\\n' > {WORDS}")
+    k = open_on(dbg, WORDS)
+    combo("ctrl", "right")
+    combo("ctrl", "shift", "right")
+    typed(dbg, "x")
+    combo("end")
+    combo("ctrl", "left")
+    typed(dbg, "y")
+    combo("ctrl", "s")
+    got = lines_of(dbg, WORDS, ["one yxthree"])
+    res.check("Ctrl+Right goes to the next word's start, Shift takes it, Ctrl+Left goes back to one",
+              got[0] == "one yxthree", f"{got[:2]}")
+    close(dbg, k)
     before = rect(dbg, "find")
     dbg.logs("notepad: action", clear=True)
     combo("ctrl", "h")

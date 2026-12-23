@@ -167,6 +167,20 @@ static int word_edge(const struct uui_edit *e, const struct uui_edit_ops *ops, v
     return at;
 }
 
+// Where Ctrl+Right stops: the START of the next word, as in Windows and Qt --
+// past the run under the caret, then the blanks. Ctrl+Left is word_edge(-1).
+// A line's end is a stop of its own, and so is the next line's start.
+static int word_next(const struct uui_edit *e, const struct uui_edit_ops *ops, void *text, int len) {
+    if (e->flags & UUI_EDIT_MASKED) return len;
+    int at = e->cursor;
+    if (at >= len) return len;
+    int run = kind_at(ops, text, at, len);
+    if (run == 0) return char_next(ops, text, at, len);
+    while (at < len && kind_at(ops, text, at, len) == run) at = char_next(ops, text, at, len);
+    while (at < len && kind_at(ops, text, at, len) == 1) at = char_next(ops, text, at, len);
+    return at;
+}
+
 void uui_edit_init(struct uui_edit *e) {
     e->cursor = 0;
     e->sel_anchor = 0;
@@ -398,6 +412,15 @@ int uui_edit_key(struct uui_edit *e, const struct uui_edit_ops *ops, void *text,
     case KEY_SHIFT_ARROW_LEFT:  move(e, ops, text, char_prev(ops, text, e->cursor), 1); return 1;
     case KEY_ARROW_RIGHT:       move(e, ops, text, char_next(ops, text, e->cursor, len), 0); return 1;
     case KEY_SHIFT_ARROW_RIGHT: move(e, ops, text, char_next(ops, text, e->cursor, len), 1); return 1;
+
+    // By a word, Shift extending: one key code each, Shift a bit. Always
+    // from the CARET -- only a plain arrow collapses to a selection's end.
+    case KEY_CTRL_ARROW_LEFT:
+        uui_edit_place(e, ops, text, word_edge(e, ops, text, len, -1), (mods & KEY_MOD_SHIFT) != 0);
+        return 1;
+    case KEY_CTRL_ARROW_RIGHT:
+        uui_edit_place(e, ops, text, word_next(e, ops, text, len), (mods & KEY_MOD_SHIFT) != 0);
+        return 1;
 
     case KEY_HOME:
     case KEY_SHIFT_HOME: {

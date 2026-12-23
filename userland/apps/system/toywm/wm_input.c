@@ -2,6 +2,7 @@
 // from wm.c's wm_run() loop. See wm_internal.h for the shared state
 // this reads and mutates (windows[], dragging/resizing, etc.) and
 // wm.c's top comment for why that sharing is fine here.
+#include "wm_tabdrag.h"
 #include "wm_internal.h"
 #include "wm_ptrlock.h"
 #include "wm_setup_hold.h"
@@ -90,6 +91,14 @@ static int mode_is_auto(const char *name) {
 // including when it's over a window's title bar but not a button, or
 // over the window body below the title bar entirely.
 static void damage_title_buttons(int win);
+
+// Whether tab `i` is in the bar -- not one an arrow stands for, whose name
+// nobody can see and a middle click must not close.
+static int tab_in_bar(const struct window *w, int i) {
+    struct tab_rects t;
+    title_tabs(w, &t);
+    return title_tab_shown(&t, i);
+}
 
 // A point on a window's title-bar tabs: 3 a tab, 4 its close box, 5
 // the "+", with the tab in *out_tab; -1 for none. The close box first:
@@ -302,8 +311,8 @@ void wm_begin_resize(int ri, int edges, int mx, int my) {
 // share of its width -- as on Windows and KWin; a press that does not
 // move only raises it.
 static int drag_unsnap;
-// A press on a TAB selects it, and moves the window only past the same few
-// pixels: a click that trembles must not nudge the window.
+// A press on a window's ONLY tab selects it, and moves the window only past
+// the same few pixels: a click that trembles must not nudge the window.
 static int drag_hold;
 int drag_press_x, drag_press_y;
 #define UNSNAP_SLOP 4
@@ -447,9 +456,10 @@ void wm_handle_left_click(int mx, int my) {
             // THE TABS: a tab is chosen on PRESS (Explorer's and every
             // browser's) and the window raised, as any title-bar click
             // raises it; its close box and the "+" arm like the buttons
-            // above and act on release. A drag of a TAB moves the window --
-            // a bar full of them has little else to hold -- and none of
-            // them counts toward a double click.
+            // above and act on release. A drag of a tab puts it in another
+            // place (wm_tabdrag.h) and never moves the window; the only tab
+            // has no other place, and does. None of them counts toward a
+            // double click.
             int tab;
             int tk = title_tab_hit(w, mx, my, &tab);
             if (tk == 3) {
@@ -457,8 +467,14 @@ void wm_handle_left_click(int mx, int my) {
                 w = windows[window_count - 1];
                 wm_client_send_tab(w, tab, WIN_TAB_SELECT);
                 wm_damage_titlebar(w);
-                wm_begin_move(window_count - 1, mx, my);
-                drag_hold = 1;
+                if (w->ntabs == 1) {
+                    wm_begin_move(window_count - 1, mx, my);
+                    drag_hold = 1;
+                } else if (tab_in_bar(w, tab)) {   // not one an arrow stands for
+                    title_hover_win = WM_REF_NONE;
+                    title_hover_kind = -1;
+                    wm_tabdrag_begin(w, tab, mx);
+                }
                 WM_REDRAW();
                 return;
             }
@@ -1558,14 +1574,6 @@ void wm_update_drag_resize(int mx, int my, uint8_t buttons) {
 static struct wm_ref g_mid_win;   // the window a middle press armed a tab of (none: zero)
 static int g_mid_tab = -1;
 
-// Whether tab `i` is in the bar -- not one an arrow stands for, whose name
-// nobody can see and a middle click must not close.
-static int tab_in_bar(const struct window *w, int i) {
-    struct tab_rects t;
-    title_tabs(w, &t);
-    return title_tab_shown(&t, i);
-}
-
 int wm_title_tab_middle_press(int mx, int my) {
     int kind = -1, i = title_btn_hit_test(mx, my, &kind);
     if (i < 0 || (kind != 3 && kind != 4)) return 0;
@@ -1802,7 +1810,7 @@ static void damage_title_buttons(int win) {
 }
 
 void wm_update_title_hover(int mx, int my) {
-    if (wm_ref_get(title_btn_armed_win)) return;
+    if (wm_ref_get(title_btn_armed_win) || wm_tabdrag_held()) return;
     int kind = -1, was_tab = title_tab_idx;
     title_tab_idx = -1;
     int win = title_btn_hit_test(mx, my, &kind);

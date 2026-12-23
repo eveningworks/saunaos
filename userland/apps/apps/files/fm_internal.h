@@ -499,6 +499,7 @@ int  tab_current(void);
 void tab_select(struct uapp *a, int i);
 void tab_new(struct uapp *a, const char *dir);
 void tab_close(struct uapp *a, int i);
+void tab_move(struct uapp *a, int from, int to);
 void tab_step(struct uapp *a, int delta);
 
 // --- folder sizes (fm_sizes.c) -----------------------------------------------

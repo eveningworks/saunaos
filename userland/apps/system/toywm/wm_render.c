@@ -43,6 +43,7 @@
 #include "kapi.h"
 #include "wm_log.h"
 #include "base/uregion.h"
+#include "wm_tabdrag.h"
 #include "wm_kbdmove.h"   // the four-arrow pointer while a keyboard size picks its edge
 
 // The one screen this process composites into -- see wm_internal.h.
@@ -134,8 +135,9 @@ void title_tabs(const struct window *win, struct tab_rects *t) {
         if (each > ceil) each = ceil;
         t->x0 = start + t->arrow_w + 2;
         t->first = win->tab_first;
-        if (win->active_tab < t->first) t->first = win->active_tab;
-        if (win->active_tab >= t->first + t->shown) t->first = win->active_tab - t->shown + 1;
+        int keep = wm_tabdrag_keep_slot(win);
+        if (keep < t->first) t->first = keep;
+        if (keep >= t->first + t->shown) t->first = keep - t->shown + 1;
         if (t->first > t->n - t->shown) t->first = t->n - t->shown;
         if (t->first < 0) t->first = 0;
     }
@@ -181,59 +183,71 @@ static void draw_tab_arrow(const struct tab_rects *t, int x, int left, int hot, 
     }
 }
 
+// Tab `i`, standing in `slot` of the bar -- the same number but in a drag.
+static void draw_title_tab(const struct window *win, int idx, const struct tab_rects *t, int i, int slot,
+                           uint32_t bar, uint32_t barfg) {
+    uint32_t sheet = UTHEME_PANEL_BG;
+    int x = wm_tabdrag_x(win, t, i);
+    if (x + t->w > title_buttons(win).min_x - 8) return;   // never over the buttons
+    int active = i == win->active_tab;
+    int hot = idx >= 0 && wm_ref_is(title_hover_win, win) && title_tab_idx == i &&
+              (title_hover_kind == 3 || title_hover_kind == 4);
+    int held = i == wm_tabdrag_tab(win);
+    if (held) hot = 1;   // a ground of its own, over the tabs it passes
+    uint32_t bg = active ? sheet : hot ? uui_state_bg(bar, UUI_STATE_HOVER) : bar;
+    uint32_t fg = active ? UTHEME_TEXT : barfg;
+    if (active || hot) uui_fill_round_rect(wm_surface(), x, t->y, t->w, t->h + 6, 6, bg);
+    if (active) ugfx_fill_rect(wm_surface(), x, t->y + t->h - 2, t->w, 3, sheet);
+    // A hairline between two resting tabs; the chosen one and a
+    // hovered one are their own edge.
+    int next = slot + 1 < t->first + t->shown ? wm_tabdrag_tab_at(win, slot + 1) : -1;
+    int next_bare = next >= 0 && next != win->active_tab && !held && next != wm_tabdrag_tab(win) &&
+                    !(idx >= 0 && wm_ref_is(title_hover_win, win) && title_tab_idx == next);
+    if (!active && !hot && next_bare)
+        ugfx_fill_rect(wm_surface(), x + t->w + 1, t->y + 5, 1, t->h - 8,
+                       ugfx_blend(bar, barfg, 90));
+    int tx = x + 8, close_x = x + t->close_dx, icon = win->tab_icon[i] & WIN_TAB_ICON_MASK;
+    if (icon == WIN_TAB_ICON_STOPPED) {
+        tx += draw_stopped_page(tx, t->y + (t->h - ugfx_char_h()) / 2, ugfx_char_h(), fg) + 6;
+    } else {
+        const char *name = icon == WIN_TAB_ICON_PAGE ? "file-text" : "folder";
+        const struct uimg *fi = icon_get(name, ugfx_char_h());
+        if (fi) {
+            ugfx_blit_alpha(wm_surface(), tx, t->y + (t->h - fi->h) / 2, fi->w, fi->h, fi->px, fi->w);
+            tx += fi->w + 6;
+        }
+    }
+    int room = close_x - 4 - tx;
+    ugfx_draw_string_elided(wm_surface(), tx, t->y + (t->h - ugfx_char_h()) / 2, room,
+                            win->tab[i], fg, bg);
+    // The close box: uui_tabs' cross and lit target, the one drawing.
+    int cs = t->close_size, on = idx >= 0 && wm_ref_is(title_hover_win, win) && title_hover_kind == 4 &&
+                                title_tab_idx == i;
+    if ((win->tab_icon[i] & WIN_TAB_F_MODIFIED) && !hot) {
+        // Unsaved, until the pointer is on the tab: uui_tabs' rule.
+        int d = cs * 2 / 5;
+        uui_fill_round_rect(wm_surface(), close_x + (cs - d) / 2, t->close_y + (cs - d) / 2, d, d, d / 2, fg);
+        return;
+    }
+    uui_tab_close_draw(wm_surface(), close_x, t->close_y, cs, cs, on ? UTHEME_ACCENT : fg,
+                       on ? uui_state_bg(bg, UUI_STATE_HOVER) : 0);
+}
+
 static void draw_title_tabs(const struct window *win, int idx, uint32_t bar, uint32_t barfg) {
     struct tab_rects t;
     title_tabs(win, &t);
     struct btn_rects r = title_buttons(win);
-    uint32_t sheet = UTHEME_PANEL_BG;
     int hot_tab = idx >= 0 && wm_ref_is(title_hover_win, win) ? title_tab_idx : -1;
     if (t.arrow_w && t.first > 0)
         draw_tab_arrow(&t, t.prev_x, 1, hot_tab == t.first - 1, bar, barfg);
     if (t.arrow_w && t.first + t.shown < t.n && t.next_x + t.arrow_w <= r.min_x - 4)
         draw_tab_arrow(&t, t.next_x, 0, hot_tab == t.first + t.shown, bar, barfg);
-    for (int i = t.first; i < t.first + t.shown; i++) {
-        int x = title_tab_x(&t, i);
-        if (x + t.w > r.min_x - 8) break;   // never over the buttons
-        int active = i == win->active_tab;
-        int hot = idx >= 0 && wm_ref_is(title_hover_win, win) && title_tab_idx == i &&
-                  (title_hover_kind == 3 || title_hover_kind == 4);
-        uint32_t bg = active ? sheet : hot ? uui_state_bg(bar, UUI_STATE_HOVER) : bar;
-        uint32_t fg = active ? UTHEME_TEXT : barfg;
-        if (active || hot) uui_fill_round_rect(wm_surface(), x, t.y, t.w, t.h + 6, 6, bg);
-        if (active) ugfx_fill_rect(wm_surface(), x, t.y + t.h - 2, t.w, 3, sheet);
-        // A hairline between two resting tabs; the chosen one and a
-        // hovered one are their own edge.
-        int next_bare = i + 1 < t.first + t.shown && i + 1 != win->active_tab &&
-                        !(idx >= 0 && wm_ref_is(title_hover_win, win) && title_tab_idx == i + 1);
-        if (!active && !hot && next_bare)
-            ugfx_fill_rect(wm_surface(), x + t.w + 1, t.y + 5, 1, t.h - 8,
-                           ugfx_blend(bar, barfg, 90));
-        int tx = x + 8, close_x = x + t.close_dx, icon = win->tab_icon[i] & WIN_TAB_ICON_MASK;
-        if (icon == WIN_TAB_ICON_STOPPED) {
-            tx += draw_stopped_page(tx, t.y + (t.h - ugfx_char_h()) / 2, ugfx_char_h(), fg) + 6;
-        } else {
-            const char *name = icon == WIN_TAB_ICON_PAGE ? "file-text" : "folder";
-            const struct uimg *fi = icon_get(name, ugfx_char_h());
-            if (fi) {
-                ugfx_blit_alpha(wm_surface(), tx, t.y + (t.h - fi->h) / 2, fi->w, fi->h, fi->px, fi->w);
-                tx += fi->w + 6;
-            }
-        }
-        int room = close_x - 4 - tx;
-        ugfx_draw_string_elided(wm_surface(), tx, t.y + (t.h - ugfx_char_h()) / 2, room,
-                                win->tab[i], fg, bg);
-        // The close box: uui_tabs' cross and lit target, the one drawing.
-        int cs = t.close_size, on = idx >= 0 && wm_ref_is(title_hover_win, win) && title_hover_kind == 4 &&
-                                    title_tab_idx == i;
-        if ((win->tab_icon[i] & WIN_TAB_F_MODIFIED) && !hot) {
-            // Unsaved, until the pointer is on the tab: uui_tabs' rule.
-            int d = cs * 2 / 5;
-            uui_fill_round_rect(wm_surface(), close_x + (cs - d) / 2, t.close_y + (cs - d) / 2, d, d, d / 2, fg);
-            continue;
-        }
-        uui_tab_close_draw(wm_surface(), close_x, t.close_y, cs, cs, on ? UTHEME_ACCENT : fg,
-                           on ? uui_state_bg(bg, UUI_STATE_HOVER) : 0);
+    int held = wm_tabdrag_tab(win);
+    for (int slot = t.first; slot < t.first + t.shown; slot++) {
+        int i = wm_tabdrag_tab_at(win, slot);
+        if (i != held) draw_title_tab(win, idx, &t, i, slot, bar, barfg);
     }
+    if (held >= 0) draw_title_tab(win, idx, &t, held, wm_tabdrag_slot_of(win, held), bar, barfg);
     // The new-tab "+".
     int ns = t.new_size;
     if (t.new_x + ns <= r.min_x - 4) {

@@ -1804,6 +1804,13 @@ static void tab_closed(void *ctx, int index) {
     if (g_app) uapp_redraw(g_app);
 }
 
+static void tab_moved(void *ctx, int from, int to) {
+    (void)ctx;
+    uui_tabdrag_move(g_tab_slot, sizeof g_tab_slot[0], from, to);
+    tabs_refresh();   // the labels and the bells follow the slots
+    if (g_app) uapp_redraw(g_app);
+}
+
 static void tab_new(void *ctx) {
     (void)ctx;
     open_tab();
@@ -2038,6 +2045,7 @@ static void on_open_cb(struct uapp *a) {
     g_strip.on_select = tab_selected;
     g_strip.on_close  = tab_closed;
     g_strip.on_new    = tab_new;
+    g_strip.on_move   = tab_moved;
     g_strip.show_new  = 1;
     g_strip.floating  = 1;
 

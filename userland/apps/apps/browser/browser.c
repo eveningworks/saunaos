@@ -441,6 +441,14 @@ static void close_tab(int i) {
     select_tab(keep);
 }
 
+static void move_tab(int from, int to) {
+    uui_tabdrag_move(g_tabs, sizeof g_tabs[0], from, to);
+    uui_tabdrag_move(g_zoom_logged, sizeof g_zoom_logged[0], from, to);
+    g_cur = uui_tabdrag_moved_index(g_cur, from, to);
+    g_session_dirty = 1;   // the order is kept with the session
+    sync_tabs();
+}
+
 // --- find in page and zoom ----------------------------------------------------
 
 static void find_report(void) {
@@ -1011,6 +1019,11 @@ static void on_tab(struct uapp *a, int tab, int action) {
     else if (action == WIN_TAB_NEW) open_tab(HOME_URL);
 }
 
+static void on_tab_move(struct uapp *a, int from, int to) {
+    (void)a;
+    move_tab(from, to);
+}
+
 // The session, saved once it has been still for a moment (uapp ticks the
 // toolbars' tooltips).
 static int on_tick(struct uapp *a) {
@@ -1188,6 +1201,7 @@ int main(int argc, char **argv) {
         .item_flags   = tool_flags,
         .on_key       = on_key,
         .on_tab       = on_tab,
+        .on_tab_move  = on_tab_move,
         .on_draw_over = on_draw_over,
         .on_tick      = on_tick,
         .on_user      = on_user,

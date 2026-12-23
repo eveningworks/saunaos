@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 13 | 5 |
 | [Storage](#storage) | 95 | 87 |
-| [The GUI](#the-gui) | 268 | 451 |
+| [The GUI](#the-gui) | 267 | 453 |
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 56 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 49 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **700** | **1182** |
+| **Total** | **699** | **1184** |
 <!-- END at-a-glance -->
 
 
@@ -693,12 +693,11 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 ### Desktop productivity apps
 **Needs:** Runtime + interop (allocator, file I/O), A layout engine for the GUI (layout) and Runtime font loading & text metrics (fonts).
-**Status (2026-12-23; `calc:`, `notepad:`):** last shipped: Notepad's rough edges -- Ctrl+Tab, Ctrl+Backspace and Ctrl+Enter told apart from Ctrl+I, H and M in every window, words deleted with Ctrl, the Markdown page selected and copied, four more coloured languages; before it the redesign (mockup B). Next: not picked -- the items below.
+**Status (2026-12-23; `calc:`, `notepad:`, `tabs:`):** last shipped: tabs dragged into another order, in the title bar and in the toolkit's strip, and Ctrl+Left and Ctrl+Right by a word in every text field; before it Notepad's rough edges (dc152fbfb). Next: not picked -- the items below.
 
 - [ ] An automated check for Shift+click's range -- aiming a click at a chosen list row is not reliable yet (`filemanager_test.py`'s `aim`)
 - [ ] Add a place from the file chooser itself -- it shows the File Manager's pins and Scratch; KDE and Windows let you add one
-- [ ] Ctrl+Left and Ctrl+Right move by a word in a text field and in Notepad, with Shift selecting -- only `/bin/tosh`'s line has them
-- [ ] Reorder title-bar tabs by dragging along the strip, and tear one off -- a tab's drag moves the window today
+- [ ] Tear a tab off into a window of its own, and drop one into another window -- a drag of a tab reorders it only
 - [ ] Undo in `/bin/edit` (it uses utext as storage only, and gives it no history)
 - [ ] Group by in the File Manager's icon views -- bands are drawn in Details only
 - [ ] Saved searches in Places -- a query and its filters kept as a place ("Big files", "Changed this week")
@@ -728,7 +727,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] The Terminal's selection is DROPPED when the text scrolls under it, rather than following it
 - [ ] Dragging a Terminal selection past the edge scrolls only while the pointer MOVES -- autoscroll needs a tick this window has not got
 
-*51 done -- [roadmap-done.md](roadmap-done.md#desktop-productivity-apps)*
+*53 done -- [roadmap-done.md](roadmap-done.md#desktop-productivity-apps)*
 
 ### A web browser
 **Needs:** nothing for stages 0-1. `docs/design/browser-design.md` stages it; NetSurf at a pinned master commit, chosen 2026-10-12.

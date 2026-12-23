@@ -1140,7 +1140,16 @@ static void dispatch(struct uapp *a, const struct win_event *in) {
     }
 
     case WIN_EV_TAB:
-        if (d->on_tab) { d->on_tab(a, (int)ev->a, (int)ev->b); a->top.dirty = 1; }
+        if ((ev->b & WIN_TAB_ACTION_MASK) == WIN_TAB_MOVE) {
+            // EVERY TAB IS TOLD AGAIN, the ones the app did not change too: the
+            // compositor has moved its copy, and a label sent before it did may
+            // have landed on another tab.
+            int from = (int)ev->a, to = (int)ev->b >> WIN_TAB_MOVE_SHIFT;
+            g_tabs_told = 0;
+            if (d->on_tab_move && from >= 0 && from < g_ntabs && to >= 0 && to < g_ntabs) d->on_tab_move(a, from, to);
+            if (!g_tabs_told) send_tabs(a);
+            a->top.dirty = 1;
+        } else if (d->on_tab) { d->on_tab(a, (int)ev->a, (int)ev->b); a->top.dirty = 1; }
         break;
 
     case WIN_EV_NOTIFY:

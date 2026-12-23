@@ -2543,6 +2543,10 @@ static void on_tab(struct uapp *a, int tab, int action) {
     else if (action == WIN_TAB_NEW) do_command(a, CMD_NEW_TAB);
 }
 
+static void on_tab_move(struct uapp *a, int from, int to) {
+    if (!question_up()) tab_move(a, from, to);
+}
+
 // The worker posted. Both cases run HERE, on the main thread.
 static int on_user(struct uapp *a, int a0, int a1) {
     (void)a1;
@@ -2863,6 +2867,7 @@ int main(int argc, char **argv) {
         .on_clipboard = on_clipboard,
         .on_user      = on_user,
         .on_tab       = on_tab,
+        .on_tab_move  = on_tab_move,
         .on_close     = on_close,
     };
     return uapp_run(&desc);

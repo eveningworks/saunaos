@@ -708,8 +708,10 @@ static uint32_t ns_key(int key, unsigned mods) {
     case '\n': case '\r': return NS_KEY_NL;
     case '\t':            return (mods & KEY_MOD_SHIFT) ? NS_KEY_SHIFT_TAB : NS_KEY_TAB;
     case 0x1B:            return NS_KEY_ESCAPE;
-    case KEY_ARROW_LEFT:  return (mods & KEY_MOD_CTRL) ? NS_KEY_WORD_LEFT : NS_KEY_LEFT;
-    case KEY_ARROW_RIGHT: return (mods & KEY_MOD_CTRL) ? NS_KEY_WORD_RIGHT : NS_KEY_RIGHT;
+    case KEY_ARROW_LEFT:  return NS_KEY_LEFT;
+    case KEY_ARROW_RIGHT: return NS_KEY_RIGHT;
+    case KEY_CTRL_ARROW_LEFT:  return NS_KEY_WORD_LEFT;    // codes of their own (api/keyboard.h)
+    case KEY_CTRL_ARROW_RIGHT: return NS_KEY_WORD_RIGHT;
     case KEY_ARROW_UP:    return NS_KEY_UP;
     case KEY_ARROW_DOWN:  return NS_KEY_DOWN;
     case KEY_HOME:        return (mods & KEY_MOD_CTRL) ? NS_KEY_TEXT_START : NS_KEY_LINE_START;

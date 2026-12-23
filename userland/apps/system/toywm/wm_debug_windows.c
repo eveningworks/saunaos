@@ -1,6 +1,7 @@
 // The `gui` reports on WINDOWS and what the compositor holds: the window
 // list, a client's named controls, what is at a point, `gui sync`'s round
 // trip and `gui state`. See wm_debug.c for the layout.
+#include "wm_tabdrag.h"
 #include "wm_debug_internal.h"
 #include "wm_cards.h"
 #include "wm_anim.h"
@@ -126,7 +127,8 @@ void cmd_windows(struct dbg_out *o, int json) {
                     dbg_out_printf(o, "%s{\"label\":\"", k ? "," : "");
                     dbg_out_jstr(o, w->tab[k]);
                     // One scrolled out of the bar has no rect: w 0.
-                    int in = title_tab_shown(&t, k), x = in ? title_tab_x(&t, k) : 0;
+                    // In a drag, where it is drawn (wm_tabdrag.h).
+                    int in = title_tab_shown(&t, wm_tabdrag_slot_of(w, k)), x = in ? wm_tabdrag_x(w, &t, k) : 0;
                     dbg_out_printf(o, "\",\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,\"modified\":%s,"
                                  "\"close\":{\"x\":%d,\"y\":%d,\"size\":%d}}",
                                  x, t.y, in ? t.w : 0, t.h,

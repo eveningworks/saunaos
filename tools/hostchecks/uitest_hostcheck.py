@@ -290,6 +290,46 @@ CONTROLS = [
      "    .middle       = ops_middle,\n",
      "",
      ["tabs_close"]),
+    # A dragged tab that passes a neighbour at its near edge, not its middle.
+    ("userland/libs/ui/uui_tabdrag.c",
+     "        if (x > at + w / 2) to = k + 1;\n",
+     "        if (x > at) to = k + 1;\n",
+     ["tabs_drag"]),
+    # The neighbours laid out with the held tab still among them.
+    ("userland/libs/ui/uui_tabdrag.c",
+     "        int w = width(s, k < d->from ? k : k + 1);\n",
+     "        int w = width(s, k);\n",
+     ["tabs_drag"]),
+    # The held tab drawn at its own place, not under the pointer.
+    ("userland/libs/ui/uui_tabdrag.c",
+     "    if (tab >= 0 && tab == uui_tabdrag_held(d, s->total)) return s->x0 + d->x;\n",
+     "",
+     ["tabs_drag"]),
+    # A drop at the last motion's place, not the release's.
+    ("userland/libs/ui/uui_tabs.c",
+     "    drag_to(t, cx);   // a quick drag's last step comes as the release alone\n",
+     "",
+     ["tabs_drag"]),
+    # A press that does not remember how many tabs there were.
+    ("userland/libs/ui/uui_tabdrag.c",
+     "    if (!d->live && s->total != d->press_n) { uui_tabdrag_reset(d); return 0; }\n",
+     "",
+     ["tabs_drag"]),
+    # A drop that leaves the selection on the place, not the tab.
+    ("userland/libs/ui/uui_tabs.c",
+     "        t->selected = uui_tabdrag_moved_index(t->selected, from, to);\n",
+     "",
+     ["tabs_drag"]),
+    # Ctrl+Right at the word's end, as Ctrl+Delete and tosh have it.
+    ("userland/libs/ui/uui_edit.c",
+     "    while (at < len && kind_at(ops, text, at, len) == 1) at = char_next(ops, text, at, len);\n",
+     "",
+     ["wordkeys"]),
+    # Ctrl+arrow that forgets Shift.
+    ("userland/libs/ui/uui_edit.c",
+     "word_next(e, ops, text, len), (mods & KEY_MOD_SHIFT) != 0);",
+     "word_next(e, ops, text, len), 0);",
+     ["wordkeys"]),
     # A bell drawn without room of its own: the title starts under it.
     ("userland/libs/ui/uui_tabs.c",
      "        tx += BELL_W;\n",

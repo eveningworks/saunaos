@@ -426,6 +426,10 @@ struct uapp_desc {
     // `tab` its index (-1 for the new-tab button), `action` WIN_TAB_*.
     // The app decides what happens and answers with uapp_set_tabs().
     void (*on_tab)(struct uapp *a, int tab, int action);
+    // One of them was dragged from place `from` to `to`: move it in the app's
+    // own arrays (ui/uui_tabdrag.h) and call uapp_set_tabs() BEFORE RETURNING.
+    // Not calling it refuses, and the tab goes back; so does no handler.
+    void (*on_tab_move)(struct uapp *a, int from, int to);
 
     // The answer to a notification this program sent (ui/unotify.h):
     // `action` an action's index, WIN_NOTIFY_CLICKED or WIN_NOTIFY_CLOSED.
