@@ -159,8 +159,10 @@ def run(dbg, qmp, res, tmp):
         cx, cy = fm.selbar_rect(lay, "close")[0] - 4, box[1] + box[3] // 2
         dbg.warp_cursor(qmp, lay.ox + cx, lay.oy + cy)
         dbg.settle()
-        lay = fm.layout_now(dbg, win)
-        under = lay.hoverv.get(0) if lay else None
+        # NO REPORT IS THE RIGHT ANSWER: a pointer that lights nothing draws no
+        # frame, and the app logs only a changed one. The last report stands.
+        now = fm.layout_now(dbg, win, tries=20) or (fm.last_layout() if fm.layout_is_current() else None)
+        under = now.hoverv.get(0) if now else None
         res.check("the pointer on the card lights no cell beneath it", under == -1, f"hoverv={under}")
         # The control: the same column, a cell above the card.
         dbg.warp_cursor(qmp, lay.ox + cx, lay.oy + gy + ch // 2)
