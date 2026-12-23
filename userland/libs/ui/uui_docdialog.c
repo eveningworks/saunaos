@@ -50,8 +50,8 @@ static void on_action(struct uapp_window *w, int code) {
 }
 
 static void on_key(struct uapp_window *w, int key, unsigned mods) {
-    (void)w; (void)mods;
     if (key == 0x1B) uui_docdialog_close();
+    else if (uui_markdown_key(&g_md, key, mods)) uapp_window_redraw(w);
 }
 
 static void on_close(struct uapp_window *w) { (void)w; uui_docdialog_close(); }

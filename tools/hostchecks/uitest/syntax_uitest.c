@@ -71,6 +71,60 @@ static void md_lines(const struct usyntax *m) {
     utest_check(line_is(m, "```",         "```", st) == 0, "...and closes on a line of its own");
 }
 
+static void py_lines(const struct usyntax *p) {
+    line_is(p, "def f(x): return None  # why",  "kkk ..... kkkkkk kkkk  c ccc", 0);
+    line_is(p, "@wraps(f)",                     "pppppp...", 0);
+    line_is(p, "a = b @ c",                     ". . . . .", 0);
+    line_is(p, "s = 'it\\'s' + \"#\" + 1.5",  ". . sssssss . sss . ###", 0);
+    int st = line_is(p, "x = \"\"\"doc 'n",     ". . ssssss ss", 0);
+    utest_check(st && line_is(p, "class \"a\" # b", "sssss sss s s", st) == st, "a docstring runs on over lines");
+    utest_check(line_is(p, "end\"\"\" if",      "ssssss kk", st) == 0, "...and ends at its three quotes");
+    line_is(p, "\"\"\"one\"\"\" or \"\"",     "sssssssss kk ss", 0);
+}
+
+static void sh_lines(const struct usyntax *s) {
+    line_is(s, "if [ $# -gt 0 ]; then",         "kk . pp ... # .. kkkk", 0);
+    line_is(s, "a#b $x ${y#z}w # note",         "... pp pppppp. c cccc", 0);
+    line_is(s, "do-it --if \"$HOME\" 'a b'",    "..... .... sssssss ss ss", 0);
+    line_is(s, "echo it\\'s \\\"x",             "kkkk ..... ...", 0);
+    int st = line_is(s, "awk '{ print",         "... ss sssss", 0);
+    utest_check(st && line_is(s, "}' if",       "ss kk", st) == 0, "a quoted awk program runs on over lines and ends");
+}
+
+static void json_lines(const struct usyntax *j) {
+    line_is(j, "{\"a b\": \"x\", \"c\": -1.5}",  ".kk kkk sss. kkkk .###.", 0);
+    line_is(j, "[\"x\", \"y\", true, null]",     ".sss. sss. ####. ####.", 0);
+    line_is(j, "\"k\\\":\": \"v: w\"",           "kkkkkkk sss ss", 0);
+    line_is(j, "\"https://a.b\": 0",             "kkkkkkkkkkkkkk #", 0);
+}
+
+static void conf_lines(const struct usyntax *c) {
+    line_is(c, "# Name=x",                      "c cccccc", 0);
+    line_is(c, "[animation_speed]",             "hhhhhhhhhhhhhhhhh", 0);
+    line_is(c, "Name=A [b] = \"c\" # d 12",     "kkkk.. ... . ... . . ##", 0);
+    line_is(c, "  File =/etc/x.conf",           "  kkkk ............", 0);
+    line_is(c, "no equals here",                ".. ...... ....", 0);
+    line_is(c, "=x",                            "..", 0);
+}
+
+static const struct { const char *file, *name, *path; void (*lines)(const struct usyntax *); } MORE[] = {
+    { "/usr/share/syntax/python.syntax",   "Python",   "/a/tool.py",       py_lines },
+    { "/usr/share/syntax/shell.syntax",    "Shell",    "/home/u/.profile", sh_lines },
+    { "/usr/share/syntax/json.syntax",     "JSON",     "x.json",           json_lines },
+    { "/usr/share/syntax/settings.syntax", "Settings", "/etc/login.conf",  conf_lines },
+};
+
+static void more_languages(void) {
+    for (int i = 0; i < (int)(sizeof MORE / sizeof MORE[0]); i++) {
+        struct usyntax *s = load(MORE[i].file);
+        if (!s) continue;
+        MORE[i].lines(s);
+        const struct usyntax *got = usyntax_for(MORE[i].path);
+        utest_checkf(got && !strcmp(usyntax_name(got), MORE[i].name), "%s is %s", MORE[i].path, MORE[i].name);
+        usyntax_free(s);
+    }
+}
+
 static void refused(const char *text, const char *why) {
     char err[64] = "";
     struct usyntax *s = usyntax_parse(text, (int)strlen(text), err, sizeof err);
@@ -146,9 +200,10 @@ int main(void) {
         const struct usyntax *h = usyntax_for("/a/b.c/x.H"), *r = usyntax_for("README.md");
         utest_check(h && !strcmp(usyntax_name(h), "C"), "x.H is C, by its ending and in any case");
         utest_check(r && !strcmp(usyntax_name(r), "Markdown"), "README.md is Markdown");
-        utest_check(!usyntax_for("/a.c/notes") && !usyntax_for("x.cfg") && !usyntax_for(""), "notes, x.cfg and no name are nothing");
+        utest_check(!usyntax_for("/a.c/notes") && !usyntax_for("x.xyz") && !usyntax_for(""), "notes, x.xyz and no name are nothing");
         index_after_edits(c);
     }
+    more_languages();
     refused("name X\nline shout \"//\"\n", "line 2: no such style");
     refused("name X\nspan string \"a\n", "line 2: a token is missing");
     refused("name X\nspan string \"a\" \"b\" sideways\n", "line 2: no such word after the tokens");

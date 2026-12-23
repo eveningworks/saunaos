@@ -1,0 +1,17 @@
+# Python, for coloured text -- the format is in userland/libs/base/usyntax.h.
+name Python
+files .py .pyw
+chars _
+number number
+
+line comment "#"
+span string "\"\"\"" "\"\"\"" escape multi
+span string "'''" "'''" escape multi
+span string "\"" "\"" escape open
+span string "'" "'" escape open
+word preproc "@" first
+
+words keyword and as assert async await break class continue def del elif else except finally
+words keyword for from global if import in is lambda nonlocal not or pass raise return try
+words keyword while with yield match case
+words keyword None True False

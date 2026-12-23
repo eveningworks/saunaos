@@ -18,6 +18,7 @@
 //     span string "\"" "\"" escape open
 //     token bullet "- " first     the token alone
 //     word preproc "#" first      the token and the word after it
+//     upto keyword "=" first      what stands before the token, not itself
 //
 // and after a rule's tokens any of:
 //
@@ -27,7 +28,10 @@
 //     open     unclosed, it runs to the line's end; without this an
 //              unclosed span is ordinary text (span)
 //     tight    no blank just inside either end, so `2 * 3 * 4` is not italic (span)
-//     edge     not in the middle of a word, so `a_b_c` is not either (span)
+//     edge     not in the middle of a word, so `a_b_c` is not either, nor is
+//              shell's `a#b` a comment (span, line)
+//     once     the opening token does not come again before the closing one:
+//              JSON's `"name":` is a name, `"x", "name":` is not (span)
 //     mark     the token itself is drawn as a mark, fainter (line)
 //
 // Rules are tried in the file's order and the first that fits wins. A

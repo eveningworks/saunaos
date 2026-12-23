@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include "ui/ugfx.h"
 #include "ui/uui_scrollbar.h"
+#include "ui/uui_edit.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -26,8 +27,15 @@ extern "C" {
 // between this and `utext`, where every row is one character cell.
 //
 // **THE CALLER OWNS THE TEXT.** The widget keeps a pointer and re-walks
-// it every frame; it copies nothing and allocates nothing except the
-// font faces below.
+// it every frame; it allocates the font faces below and, once somebody
+// selects, the text as shown.
+//
+// **ITS TEXT CAN BE SELECTED AND COPIED, AS SHOWN**: no #, ** or
+// backticks, a list's markers kept, a table's cells a Tab apart -- what a
+// browser puts on the clipboard as plain text. Drag, double and triple
+// click, Shift+click and the shared right-click menu are the widget's; the
+// app hands it Ctrl+A and Ctrl+C with uui_markdown_key(). A changed text
+// or a fold opened or shut drops the selection.
 
 // The faces this loads for itself, beyond the session's own: two
 // heading sizes, a monospace for code and an italic. A load that FAILS is not
@@ -104,6 +112,18 @@ struct uui_markdown {
     struct uui_md_fold { int x, y, w, h; int k; } fold_row[UUI_MD_FOLDS];
     int fold_n;                   // rows recorded in the last frame
     int armed_fold, hover_fold;   // fold numbers, or -1
+    // --- the selection --------------------------------------------------
+    //
+    // THE SHOWN TEXT IS ONE STRING, and a place in the page is an index
+    // into it: every walk counts the same characters in the same order, so
+    // a drag asks "which index is here" and a draw "is this one selected",
+    // and no glyph's position is kept. OWNED, built when first needed.
+    struct uui_edit ed;           // UUI_EDIT_READONLY, over `plain`
+    char *plain;
+    int plain_len, plain_cap, plain_ok;
+    int selecting;                // a drag is selecting
+    int press_x, press_y;         // where it began
+    int on_text;                  // the last press was on the text, not the bar or a fold
 };
 
 void uui_markdown_init(struct uui_markdown *m);
@@ -137,9 +157,6 @@ void uui_markdown_draw(struct ugfx_surface *s, struct uui_markdown *m);
 // --- input; each returns 1 if it consumed the event ------------------
 
 int  uui_markdown_wheel(struct uui_markdown *m, int notches);
-int  uui_markdown_press(struct uui_markdown *m, int cx, int cy);
-void uui_markdown_motion(struct uui_markdown *m, int cx, int cy);
-void uui_markdown_release(struct uui_markdown *m);
 int  uui_markdown_hit(const struct uui_markdown *m, int cx, int cy);
 
 // Frees the faces it loaded. **uui_image is no longer the only widget
@@ -154,6 +171,14 @@ void uui_markdown_set_links(struct uui_markdown *m,
 // The link clicked since the last call, copied to `out`: 1, or 0 when
 // none was. A click is a press and a release on the same link.
 int uui_markdown_take_link(struct uui_markdown *m, char *out, int cap);
+
+// Ctrl+A selects the page; Ctrl+C (or Ctrl+Insert) copies the selection,
+// and with none is not taken. For an app's on_key: the page takes no focus.
+int uui_markdown_key(struct uui_markdown *m, int key, unsigned mods);
+int uui_markdown_has_selection(const struct uui_markdown *m);
+void uui_markdown_select_all(struct uui_markdown *m);
+// Copies the selection: its bytes, or 0 for none or a refused clipboard.
+int uui_markdown_copy(struct uui_markdown *m);
 
 struct uui_widget_ops;
 extern const struct uui_widget_ops uui_markdown_ops;

@@ -1,0 +1,10 @@
+# Settings files: `[section]` and `key=value` lines, for coloured text -- the format is in userland/libs/base/usyntax.h.
+name Settings
+files .conf .cfg .ini .desktop .service .saver .scheme .widget .theme
+chars _
+number number
+
+line comment "#" first
+line comment ";" first
+span heading "[" "]" first
+upto keyword "=" first

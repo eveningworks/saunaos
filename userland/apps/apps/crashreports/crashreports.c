@@ -489,6 +489,10 @@ static void view_widget(struct uapp *a, int id, int reason) {
     uapp_redraw(a);
 }
 
+static void view_key(struct uapp *a, int key, unsigned mods) {
+    if (uui_markdown_key(g_doc, key, mods)) uapp_redraw(a);
+}
+
 static int view_main(const char *path) {
     if (!parse_report(path, &g_one) || ucrash_load(&g_cr, path) != 0) {
         fprintf(stderr, "crashreports: %s is not a crash report\n", path);
@@ -511,7 +515,7 @@ static int view_main(const char *path) {
     g_tb->item_flags = view_flags;
     static char title[96];
     snprintf(title, sizeof title, "%s - Crash Report", g_cr.file);
-    struct uapp_desc desc = { .title = title, .on_widget = view_widget };
+    struct uapp_desc desc = { .title = title, .on_widget = view_widget, .on_key = view_key };
     if (!uui_builder_window(g_ui, "viewer", &desc)) return uui_builder_run_error(g_ui);
     return uapp_run(&desc);
 }

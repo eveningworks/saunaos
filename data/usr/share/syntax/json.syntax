@@ -1,0 +1,11 @@
+# JSON, for coloured text -- the format is in userland/libs/base/usyntax.h.
+name JSON
+files .json .jsonc
+number number
+
+line comment "//"
+span comment "/*" "*/" multi
+span keyword "\"" "\":" escape once
+span string "\"" "\"" escape open
+
+words number true false null

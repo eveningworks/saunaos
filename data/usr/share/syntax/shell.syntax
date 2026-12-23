@@ -1,0 +1,20 @@
+# Shell scripts, for coloured text -- the format is in userland/libs/base/usyntax.h.
+name Shell
+files .sh .bash .profile .toshrc
+chars _-
+number number
+
+token text "\\\""
+token text "\\'"
+token text "\\#"
+token text "\\$"
+token preproc "$#"
+line comment "#" edge
+span string "'" "'" multi
+span string "\"" "\"" escape multi
+span preproc "${" "}"
+word preproc "$"
+
+words keyword if then else elif fi for while until do done case esac in function select
+words keyword break continue return exit export local readonly unset shift set trap
+words keyword eval exec source alias cd echo printf read test

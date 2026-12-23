@@ -12,8 +12,8 @@
 
 #define SYNTAX_DIR "/usr/share/syntax"
 
-enum { R_LINE, R_SPAN, R_TOKEN, R_WORD };
-enum { F_FIRST = 1, F_ESCAPE = 2, F_MULTI = 4, F_OPEN = 8, F_TIGHT = 16, F_EDGE = 32, F_MARK = 64 };
+enum { R_LINE, R_SPAN, R_TOKEN, R_WORD, R_UPTO, R_KINDS };
+enum { F_FIRST = 1, F_ESCAPE = 2, F_MULTI = 4, F_OPEN = 8, F_TIGHT = 16, F_EDGE = 32, F_MARK = 64, F_ONCE = 128 };
 
 struct rule {
     int kind, style, flags;
@@ -76,7 +76,7 @@ static int by_word(const void *a, const void *b) {
 }
 
 static const char *read_rule(struct usyntax *s, int kind, const char **p, const char *end, int *bad) {
-    static const char *const FLAGS[] = { "first", "escape", "multi", "open", "tight", "edge", "mark" };
+    static const char *const FLAGS[] = { "first", "escape", "multi", "open", "tight", "edge", "mark", "once" };
     struct rule r = { .kind = kind };
     char *f = next_field(p, end, bad);
     r.style = f ? index_of(STYLES, USYN_STYLES, f) : -1;
@@ -113,12 +113,12 @@ static const char *read_words(struct usyntax *s, const char **p, const char *end
 }
 
 static const char *read_line(struct usyntax *s, const char *p, const char *end) {
-    static const char *const RULES[] = { "line", "span", "token", "word" };
+    static const char *const RULES[] = { "line", "span", "token", "word", "upto" };
     int bad = 0;
     const char *why = NULL;
     char *key = next_field(&p, end, &bad), *f;
     if (!key) return bad ? "a quote is not closed" : NULL;
-    int kind = index_of(RULES, 4, key);
+    int kind = index_of(RULES, R_KINDS, key);
     if (key[0] == '#') { free(key); return NULL; }
     if (kind >= 0) why = read_rule(s, kind, &p, end, &bad);
     else if (!strcmp(key, "words")) why = read_words(s, &p, end, &bad);
@@ -248,7 +248,10 @@ static int span_end(const struct rule *r, const char *buf, int at, int end, int 
     }
     for (int i = at; i + r->nclose <= end; i++) {
         if (r->flags & F_ESCAPE && buf[i] == '\\') { i++; continue; }
-        if (!here(buf, i, end, r->close, r->nclose)) continue;
+        if (!here(buf, i, end, r->close, r->nclose)) {
+            if (r->flags & F_ONCE && here(buf, i, end, r->open, r->nopen)) return -1;
+            continue;
+        }
         if (r->flags & F_TIGHT && (i == at || blank(buf[i - 1]))) continue;
         return i + r->nclose;
     }
@@ -264,7 +267,13 @@ static int try_rule(const struct usyntax *s, int ri, const char *buf, struct usy
     const struct rule *r = &s->rules[ri];
     int at = sc->pos, end = sc->end, after = at + r->nopen;
     if (r->flags & F_FIRST && !sc->first) return -1;
+    if (r->kind == R_UPTO) {
+        for (int i = at + 1; i + r->nopen <= end; i++)
+            if (here(buf, i, end, r->open, r->nopen)) { *to = i; return r->style; }
+        return -1;
+    }
     if (!here(buf, at, end, r->open, r->nopen)) return -1;
+    if (r->flags & F_EDGE && at > sc->start && in_word(s, buf[at - 1])) return -1;
     switch (r->kind) {
     case R_TOKEN:
         *to = after;
@@ -283,7 +292,6 @@ static int try_rule(const struct usyntax *s, int ri, const char *buf, struct usy
         return USYN_MARK;
     default: break;
     }
-    if (r->flags & F_EDGE && at > sc->start && in_word(s, buf[at - 1])) return -1;
     if (r->flags & F_TIGHT && (after >= end || blank(buf[after]))) return -1;
     // A fence's own line is all fence: ```c names the language.
     int close = r->flags & F_MULTI && r->flags & F_FIRST ? -1 : span_end(r, buf, after, end, after - 1);

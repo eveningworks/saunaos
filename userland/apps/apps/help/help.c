@@ -625,6 +625,8 @@ static void on_widget(struct uapp *a, int id, int reason) {
         }
         break;
     case ID_DOC:
+        // The page takes no focus: off the search box, whose Ctrl+C it would be.
+        if (reason == UUI_REASON_PRESS && g_focus->current == 0) uui_focus_set(g_focus, 1);
         if (uui_markdown_take_link(&g_md, link, sizeof link)) go(find_page(link));
         break;
     }
@@ -646,7 +648,7 @@ static void on_key(struct uapp *a, int key, unsigned mods) {
         search_changed();
     } else if (g_focus->current == 0) {
         search_changed();                            // an edit the ring delivered
-    } else {
+    } else if (g_web_on || !uui_markdown_key(&g_md, key, mods)) {
         return;
     }
     uapp_redraw(a);
