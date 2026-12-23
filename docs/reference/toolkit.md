@@ -289,6 +289,7 @@ Private seams of a split module, not for apps: `ttf_internal.h`, `uimg_jpeg_int.
 | `uui_filedialog.h` | uui_filedialog -- THE OPEN/SAVE DIALOG every app uses: a window of its own, in the File Manager's shape (one bar, the places column, the listing, the name and type rows). |
 | `uui_fileinfo.h` | uui_fileinfo -- a file's preview and facts, drawn from a struct ufileinfo (media/ufileinfo.h): a HERO (its picture on a stage tinted by it, else its type's icon; the name and a one-line summary; a... |
 | `uui_fileview.h` | --- fileview: a directory, as a widget ------------------------------- |
+| `uui_fileview_desk.h` | A DESKTOP OVER A FOLDER: uui_fileview's fourth mode (UUI_FILEVIEW_DESK), its icons standing where the person put them, over whatever picture is already on the surface. |
 | `uui_filterbar.h` | uui_filterbar -- A ROW OF FILTER PILLS, "Field relation value" ("Process is notepad", "Result is not SUCCESS", "Path begins with /home"), each with an x that removes it, then "+ Add". |
 | `uui_findbar.h` | uui_findbar -- a find control: a lens, a query field, an "N of M" readout, previous / next, and close. |
 | `uui_focus.h` | Split out of the single uwidgets.c/.h this used to be, one file per widget -- the same shape as apps/ui/, so a widget's kernel-side and ring-3 versions live at matching paths. |
@@ -404,7 +405,7 @@ Private seams of a split module, not for apps: `ttf_internal.h`, `uimg_jpeg_int.
 | `uvterm.h` | uvterm -- ONE TERMINAL: a pty and the program on it, the reader thread that drains it, the ANSI parser, the grid, its scrollback and alternate screen, the cursor, a selection, and drawing all of th... |
 | `uwmf_draw.h` | uwmf_draw -- plays a 16-bit Windows metafile (media/uwmf.h decodes it) into a box of a ugfx surface: the metafile's window (SetWindowOrg/Ext) is mapped onto the box, MM_ANISOTROPIC's way, so the pi... |
 
-Private seams of a split module, not for apps: `uapp_internal.h`.
+Private seams of a split module, not for apps: `uapp_internal.h`, `uui_fileview_internal.h`.
 
 ## `userland/libs/uixx/` -- uixx: the C++ layer over libui, header-only, for the SDK's g++ (`docs/design/uixx-design.md`)
 

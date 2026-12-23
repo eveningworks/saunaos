@@ -150,6 +150,21 @@ LIBC_OWN = ["userland/libs/libc/stat.c", "userland/libs/libc/time.c", "userland/
 # Each control: (source, before, after, cases that must go red). The edit
 # is applied to a COPY; the checked-in file is never touched.
 CONTROLS = [
+    # A carried icon's last place not reported: it is left drawn along the drag.
+    ("userland/libs/ui/uui_fileview_desk.c",
+     "    damage_lit(fv, d->over ? d->dx : 0, d->over ? d->dy : 0);\n",
+     "",
+     ["desk"]),
+    # An icon dropped on the bare desktop told to the app as files dropped there.
+    ("userland/libs/ui/uui_fileview_desk.c",
+     "    if (on >= 0) return 1;\n",
+     "    return 1;\n",
+     ["desk"]),
+    # A Ctrl band that forgets what was selected before it.
+    ("userland/libs/ui/uui_fileview_desk.c",
+     "                if (uui_fileview_is_marked(fv, i)) rb_select(&fv->band, i, 1);\n",
+     "                continue;\n",
+     ["desk"]),
     # Tab into scrolled sums jumping back to the top.
     ("userland/libs/ui/uui_sumlist.c",
      "        l->grid.selected = top < l->count ? top : l->count - 1;\n",

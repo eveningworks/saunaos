@@ -77,7 +77,10 @@ the rest in the sweep. Each stays a standalone script with its own
   pixel, a double-click toggling a row and `no_dbl_toggle` keeping it),
   `iconcache` (the icon cache growing past 96 with its first pointer
   unmoved, 300 missing names kept to a pool of 64, a deferred miss
-  counted and then installed), `hiddendim` (a shown dot-file faded in the file view -- Details' fade,
+  counted and then installed), `desk` (`uui_fileview`'s desktop mode: icons
+  placed, dragged alone and as a set, dropped on a folder and an app, a band,
+  the keys, rename, a smaller screen and back -- and every pixel an input
+  changes inside the damage the view reported), `hiddendim` (a shown dot-file faded in the file view -- Details' fade,
   Icons' washed art beside an untouched twin -- and
   `ugfx_blit_alpha_faded()`'s pixels) and
   `scroll`, `scroll_test.py`'s four rules over six widgets

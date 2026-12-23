@@ -61,6 +61,9 @@ enum uui_fileview_mode {
     // SELECTION, the marks, the sort order and every path accessor stay
     // the table's state, so a caller sees one widget whatever the mode.
     UUI_FILEVIEW_ICONS,
+    // THE DESKTOP: icons where the person put them, over a picture the
+    // caller drew (ui/uui_fileview_desk.h). Set `desk` first.
+    UUI_FILEVIEW_DESK,
 };
 
 // Return 1 to list this entry, 0 to hide it. Directories are offered
@@ -193,7 +196,10 @@ struct uui_fileview {
     // THE ROWS WERE RE-READ -- a reload, set_dir() or up(): the moment a
     // caller whose filter kept something aside takes it. Optional; `ctx`.
     void (*on_listed)(void *ctx);
-    // A hover's damage (the damage op), page and cells alike. OWNED.
+    // UUI_FILEVIEW_DESK's cells and callbacks, the caller's; else NULL.
+    struct uui_fileview_desk *desk;
+    // A hover's damage (the damage op), page and cells alike; on a desktop
+    // everything that changed since the last draw. OWNED.
     int dmg_x0, dmg_y0, dmg_x1, dmg_y1, dmg_all;
 
     // A directory just entered starts with NOTHING selected -- Explorer's
@@ -435,6 +441,10 @@ int  uui_fileview_set_dir(struct uui_fileview *fv, const char *dir);
 // (SYS_FS_GENERATION) invisible: without it every reload would fling
 // the selection back to the first row.
 int  uui_fileview_reload(struct uui_fileview *fv);
+// The same with the directory ALREADY READ, on a worker (ulistdir()'s array
+// and count, the view's to free from here), so that a volume that waits does
+// not hold up the caller's loop.
+int  uui_fileview_reload_with(struct uui_fileview *fv, struct ulist_entry *list, int n);
 
 // Up one level. No-op at the root. Selects the directory just left, the
 // way every file manager does, so Backspace-then-Enter returns.
@@ -489,7 +499,8 @@ void uui_fileview_clear_dimmed(struct uui_fileview *fv);
 // walks, since it holds names and this holds rows.
 int  uui_fileview_row_of(const struct uui_fileview *fv, const char *name);
 
-// A rubber-band drag is in progress. A caller that reloads
+// A rubber-band drag is in progress, or a desktop's icons are being dragged.
+// A caller that reloads
 // on a timer must skip the reload while this is set: a reload clears the
 // marks the band is mid-way through choosing (the desktop's
 // desktop_drag_active() rule).

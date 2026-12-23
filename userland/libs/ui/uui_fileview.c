@@ -1,5 +1,6 @@
 // fileview -- a directory listing, as a widget. See ui/uui_fileview.h.
-#include "ui/uui_fileview.h"
+#include "ui/uui_fileview_internal.h"
+#include "ui/uui_fileview_desk.h"
 #include <time.h>
 #include <caltime.h>    // cal_rtc_to_epoch -- Group by date
 #include "ui/uui_widget.h"
@@ -77,7 +78,7 @@ static int fv_entry_index(const struct uui_fileview *fv, int row) {
     return fv->has_up ? row - 1 : row;
 }
 
-static const struct ulist_entry *fv_entry(const struct uui_fileview *fv, int row) {
+const struct ulist_entry *fv_entry(const struct uui_fileview *fv, int row) {
     int i = fv_entry_index(fv, row);
     if (i < 0 || i >= fv->count) return 0;
     return &fv->entries[i];
@@ -88,11 +89,11 @@ static int fv_is_up_row(const struct uui_fileview *fv, int row) {
 }
 
 // Never NULL: "/" when the directory could not be had.
-static const char *fv_dir(const struct uui_fileview *fv) { return fv->dir ? fv->dir : "/"; }
+const char *fv_dir(const struct uui_fileview *fv) { return fv->dir ? fv->dir : "/"; }
 
 // An entry's real path, allocated: the source's answer in a virtual
 // folder, else the directory joined with its name. NULL out of memory.
-static char *fv_entry_path(const struct uui_fileview *fv, const struct ulist_entry *e) {
+char *fv_entry_path(const struct uui_fileview *fv, const struct ulist_entry *e) {
     if (fv->src) return fv->src->path(fv->src->ctx, (int)(e - fv->entries));
     return upath_join(fv_dir(fv), e->name);
 }
@@ -211,7 +212,7 @@ static int fv_compare(void *ctx, int row_a, int row_b, int col) {
 // --- cells ------------------------------------------------------------
 
 // The name as SHOWN (base/ufiletype.h).
-static void fv_display_name(const struct uui_fileview *fv, const struct ulist_entry *e,
+void fv_display_name(const struct uui_fileview *fv, const struct ulist_entry *e,
                             char *out, int cap) {
     ufiletype_display_name(e->name, e->is_dir, fv->hide_ext, out, cap);
 }
@@ -273,7 +274,7 @@ static void fv_cell(void *ctx, int row, int col, char *out, int cap) {
 }
 
 // An entry's icon name: its source's word for it, or its type's.
-static const char *fv_icon_name(const struct uui_fileview *fv, const struct ulist_entry *e) {
+const char *fv_icon_name(const struct uui_fileview *fv, const struct ulist_entry *e) {
     const char *ic = fv->src && fv->src->icon ? fv->src->icon(fv->src->ctx, (int)(e - fv->entries)) : 0;
     return ic ? ic : ufiletype_icon(e->name, e->is_dir);
 }
@@ -385,7 +386,7 @@ int uui_fileview_row_of(const struct uui_fileview *fv, const char *name) {
 }
 
 // Drawn faded: a staged cut, or a dot-file under dim_dotfiles.
-static int fv_faded(const struct uui_fileview *fv, int row) {
+int fv_faded(const struct uui_fileview *fv, int row) {
     if (uui_fileview_is_dimmed(fv, row)) return 1;
     if (!fv->dim_dotfiles || fv_is_up_row(fv, row)) return 0;
     const struct ulist_entry *e = fv_entry(fv, row);
@@ -519,6 +520,11 @@ void uui_fileview_set_mode(struct uui_fileview *fv, enum uui_fileview_mode mode)
         fv->icon_scroll = 0;
         uui_scrollanim_cancel(&fv->ic_anim);
         rb_clear(&fv->band);
+        return;
+    }
+    if (mode == UUI_FILEVIEW_DESK) {
+        rb_clear(&fv->band);
+        dk_listed(fv);
         return;
     }
     if (mode == UUI_FILEVIEW_LIST) {
@@ -793,7 +799,9 @@ static int fv_select_path(struct uui_fileview *fv, const char *path) {
     return 0;
 }
 
-int uui_fileview_reload(struct uui_fileview *fv) {
+int uui_fileview_reload(struct uui_fileview *fv) { return uui_fileview_reload_with(fv, 0, 0); }
+
+int uui_fileview_reload_with(struct uui_fileview *fv, struct ulist_entry *read, int nread) {
     // Remember the selected row's PATH, not the row: a reload can insert
     // or remove entries above it, and a row index would then point at a
     // different file with nothing to say it moved. Not the NAME either:
@@ -847,6 +855,7 @@ int uui_fileview_reload(struct uui_fileview *fv) {
 
     int n;
     if (fv->src) {
+        free(read);
         // A virtual folder lists into the view's own array, which doubles until the answer
         // no longer fills it.
         fv_grow(fv, 256);
@@ -856,8 +865,8 @@ int uui_fileview_reload(struct uui_fileview *fv) {
             if (!fv_grow(fv, fv->cap * 2)) { fv->failed = 1; break; }   // out of memory: not "empty"
         }
     } else {
-        struct ulist_entry *list = 0;
-        n = ulistdir(fv_dir(fv), &list);
+        struct ulist_entry *list = read;
+        n = read ? nread : ulistdir(fv_dir(fv), &list);
         if (n >= 0) {
             free(fv->entries);
             fv->entries = list;
@@ -897,7 +906,7 @@ int uui_fileview_reload(struct uui_fileview *fv) {
     // user's -- see fv_select_name().
     if (keep && fv_select_path(fv, keep)) {
         /* kept */
-    } else if (had_none) {
+    } else if (had_none || fv->mode == UUI_FILEVIEW_DESK) {
         fv->table.selected = -1;
     } else {
         fv->table.selected = uui_fileview_row_count(fv) > 0
@@ -928,6 +937,7 @@ int uui_fileview_reload(struct uui_fileview *fv) {
     if (fv->on_listed) fv->on_listed(fv->ctx);
     uui_fileview_head_layout(fv);
     if (fv->mode == UUI_FILEVIEW_ICONS) ic_clamp(fv);
+    if (fv->mode == UUI_FILEVIEW_DESK) dk_listed(fv);
     return !fv->failed;
 }
 
@@ -947,7 +957,7 @@ int uui_fileview_set_dir(struct uui_fileview *fv, const char *dir) {
     // A directory just entered starts on its first row (reload keeps
     // "nothing selected" only for a refresh of the same one), unless the
     // caller asked for Explorer's empty selection.
-    if (!fv->enter_unselected && fv->table.selected < 0 && uui_fileview_row_count(fv) > 0)
+    if (!(fv->enter_unselected || fv->mode == UUI_FILEVIEW_DESK) && fv->table.selected < 0 && uui_fileview_row_count(fv) > 0)
         fv->table.selected = uui_table_source_row(&fv->table, 0);
     if (fv->on_dir_changed) fv->on_dir_changed(fv->ctx, fv_dir(fv));
     return ok;
@@ -1037,7 +1047,7 @@ void uui_fileview_select_none(struct uui_fileview *fv) {
     fv_head_drop(fv);
 }
 
-static void fv_report_select(struct uui_fileview *fv) {
+void fv_report_select(struct uui_fileview *fv) {
     if (!fv->on_select) return;
     char *p = uui_fileview_selected_path(fv);
     if (p) fv->on_select(fv->ctx, p, uui_fileview_selected_is_dir(fv));
@@ -1059,7 +1069,8 @@ int uui_fileview_activate(struct uui_fileview *fv) {
         free(next);
         return ok;
     }
-    if (e->is_dir && !fv->src) return 0;
+    // A desktop shows its one folder: another opens elsewhere, the app's to do.
+    if (e->is_dir && !fv->src && fv->mode != UUI_FILEVIEW_DESK) return 0;
 
     if (fv->on_open) {
         char *p = fv_entry_path(fv, e);
@@ -1422,7 +1433,7 @@ static void ic_apply_band(struct uui_fileview *fv) {
 }
 
 int uui_fileview_band_active(const struct uui_fileview *fv) {
-    return fv->band.armed;
+    return fv->band.armed || (fv->mode == UUI_FILEVIEW_DESK && fv->desk && fv->desk->carry);
 }
 
 // The band's rects in the TABLE modes: a view row is the full row
@@ -1443,7 +1454,7 @@ static void tb_rb_rect(void *ctx, int index, int *x, int *y, int *w, int *h) {
 // desktop's own icons all do on that gesture). Deciding the deselect
 // here rather than at rb_end() is what makes it the same in the table
 // modes, which have no band-clear to fall out of.
-static void fv_empty_press(struct uui_fileview *fv, int cx, int cy, unsigned mods) {
+void fv_empty_press(struct uui_fileview *fv, int cx, int cy, unsigned mods) {
     int add = (mods & (KEY_MOD_CTRL | KEY_MOD_SHIFT)) != 0;
     if (!add) {
         uui_fileview_clear_marks(fv);
@@ -1459,7 +1470,7 @@ static int fv_apply_mods(struct uui_fileview *fv, int prev, int row, unsigned mo
 // The press half of fv_apply_mods(): a PLAIN press on a row already in
 // the marked set leaves the set alone until the release says it was a
 // click (see `deferred_clear`), so a drag from it carries the set.
-static int fv_press_mods(struct uui_fileview *fv, int prev, int row, unsigned mods) {
+int fv_press_mods(struct uui_fileview *fv, int prev, int row, unsigned mods) {
     if (!(mods & (KEY_MOD_CTRL | KEY_MOD_SHIFT)) &&
         uui_fileview_is_marked(fv, row)) {
         fv->deferred_clear = 1;
@@ -1653,7 +1664,7 @@ static void ic_draw(struct ugfx_surface *s, const struct uui_fileview *fv) {
 }
 
 // A hover's damage, in the view's coordinates (the damage op answers it).
-static void ic_damage(struct uui_fileview *fv, int x, int y, int w, int h) {
+void fv_damage(struct uui_fileview *fv, int x, int y, int w, int h) {
     if (w <= 0 || h <= 0) return;
     if (fv->dmg_x1 <= fv->dmg_x0) { fv->dmg_x0 = x; fv->dmg_y0 = y; fv->dmg_x1 = x + w; fv->dmg_y1 = y + h; return; }
     if (x < fv->dmg_x0) fv->dmg_x0 = x;
@@ -1664,7 +1675,7 @@ static void ic_damage(struct uui_fileview *fv, int x, int y, int w, int h) {
 
 static void ic_damage_cell(struct uui_fileview *fv, int src) {
     int view = src >= 0 ? uui_table_view_row(&fv->table, src) : -1, x, y, w, h;
-    if (ic_item_rect(fv, view, &x, &y, &w, &h)) ic_damage(fv, x, y, w, h);
+    if (ic_item_rect(fv, view, &x, &y, &w, &h)) fv_damage(fv, x, y, w, h);
 }
 
 // The page's origin on screen now.
@@ -1691,7 +1702,7 @@ static int ic_hover(struct uui_fileview *fv, int cx, int cy) {
         int in = cx != UUI_NOWHERE && uui_hit(fv->table.x, fv->table.y, fv->table.w, fv->table.h, cx, cy);
         if (uui_sectionpage_hover(fv->head, ic_head_w(fv), in ? cx - hx : UUI_NOWHERE, in ? cy - hy : UUI_NOWHERE,
                                   &dx, &dy, &dw, &dh)) {
-            ic_damage(fv, hx + dx, hy + dy, dw, dh);
+            fv_damage(fv, hx + dx, hy + dy, dw, dh);
             changed = 1;
         }
     }
@@ -1748,6 +1759,18 @@ int uui_fileview_head_activate(struct uui_fileview *fv, int sec, int item) {
     return ok;
 }
 
+int fv_press_double(struct uui_fileview *fv, int row) {
+    unsigned long now = sys_ticks();
+    int is_double = (row == fv->last_click_row &&
+                      now - fv->last_click_tick <= udclick_ticks());
+    fv->last_click_tick = now;
+    fv->last_click_row = is_double ? -1 : row;   // a third click is not a second double
+    if (!is_double) return 0;
+    fv->deferred_clear = 0;
+    uui_fileview_activate(fv);
+    return 1;
+}
+
 static int ic_press(struct uui_fileview *fv, int cx, int cy, unsigned mods) {
     struct uui_table *t = &fv->table;
     if (!uui_hit(t->x, t->y, t->w, t->h, cx, cy)) return 0;
@@ -1785,13 +1808,7 @@ static int ic_press(struct uui_fileview *fv, int cx, int cy, unsigned mods) {
         return 1;
     }
 
-    unsigned long now = sys_ticks();
-    int is_double = (src == fv->last_click_row &&
-                      now - fv->last_click_tick <= udclick_ticks());
-    fv->last_click_tick = now;
-    fv->last_click_row = is_double ? -1 : src;
-
-    if (is_double) { fv->deferred_clear = 0; return uui_fileview_activate(fv) || 1; }
+    if (fv_press_double(fv, src)) return 1;
     if (changed) fv_report_select(fv);
     return 1;
 }
@@ -1960,6 +1977,7 @@ void uui_fileview_set_geometry(struct uui_fileview *fv, int x, int y, int w, int
     // nothing at all until the next wheel step clamped it (the details table clamps in
     // set_rows() above).
     if (fv->mode == UUI_FILEVIEW_ICONS) ic_clamp(fv);
+    if (fv->mode == UUI_FILEVIEW_DESK) dk_listed(fv);   // the columns and rows that fit
 }
 
 void uui_fileview_set_active_mark(struct uui_fileview *fv, int on, uint32_t color) {
@@ -1972,7 +1990,7 @@ void uui_fileview_set_active_mark(struct uui_fileview *fv, int on, uint32_t colo
 // accent, so it reads as "this one" in the theme's own colour.
 static void fv_draw_drop(struct ugfx_surface *s, const struct uui_fileview *fv) {
     const struct uui_table *t = &fv->table;
-    if (fv->drop_row == -2) return;
+    if (fv->drop_row == -2 || fv->mode == UUI_FILEVIEW_DESK) return;   // a desktop's lights the icon
     if (fv->drop_row == -1) {
         uui_focus_ring(s, t->x + 2, t->y + 2, t->w - 4, t->h - 4);
         return;
@@ -2000,6 +2018,7 @@ static int fv_rename_rect(const struct uui_fileview *fv, int *x, int *y, int *w,
     const struct uui_table *t = &fv->table;
     int row = uui_fileview_row_of(fv, fv->rename_from);
     if (row < 0) return 0;
+    if (fv->mode == UUI_FILEVIEW_DESK) return dk_rename_rect(fv, row, x, y, w, h);
     int view = uui_table_view_row(t, row);
     if (view < 0) return 0;
     int fh = ugfx_char_h() + 6;
@@ -2103,6 +2122,11 @@ static void fv_draw_rename(struct ugfx_surface *s, const struct uui_fileview *fv
 void uui_fileview_draw(struct ugfx_surface *s, const struct uui_fileview *fv) {
     if (fv->mode == UUI_FILEVIEW_ICONS) {
         ic_draw(s, fv);
+    } else if (fv->mode == UUI_FILEVIEW_DESK) {
+        dk_draw(s, fv);
+        // What it changed has been drawn (the damage op).
+        ((struct uui_fileview *)fv)->dmg_x0 = ((struct uui_fileview *)fv)->dmg_x1 = 0;
+        ((struct uui_fileview *)fv)->dmg_all = 0;
     } else {
         uui_table_draw(s, &fv->table);
         // The band, over the rows and clipped to them (ic_draw does its
@@ -2137,11 +2161,13 @@ int uui_fileview_hit(const struct uui_fileview *fv, int cx, int cy) {
         int view = ic_hit_view(fv, cx, cy);
         return view >= 0 ? uui_table_source_row(&fv->table, view) : -1;
     }
+    if (fv->mode == UUI_FILEVIEW_DESK) return dk_hit(fv, cx, cy);
     return uui_table_hit(&fv->table, cx, cy);
 }
 
 int uui_fileview_hover(struct uui_fileview *fv, int cx, int cy) {
     if (fv->mode == UUI_FILEVIEW_ICONS) return ic_hover(fv, cx, cy);
+    if (fv->mode == UUI_FILEVIEW_DESK) return dk_hover(fv, cx, cy);
     int on = 0, redraw = uui_table_bar_hover(&fv->table, cx, cy, &on);
     if (on) return uui_table_hover(&fv->table, UUI_NOWHERE, UUI_NOWHERE) | redraw;
     return uui_table_hover(&fv->table, cx, cy) | redraw;
@@ -2202,6 +2228,7 @@ int uui_fileview_press(struct uui_fileview *fv, int cx, int cy, unsigned mods) {
     // else it ENDS the edit, keeping what was typed -- Explorer's rule --
     // and then does what it would have done.
     if (fv->renaming) {
+        fv->dmg_all = 1;
         if (uui_textbox_hit(&fv->rename_box, cx, cy))
             return uui_textbox_ops.press(&fv->rename_box, cx, cy, mods) || 1;
         fv_rename_commit(fv);
@@ -2216,6 +2243,7 @@ int uui_fileview_press(struct uui_fileview *fv, int cx, int cy, unsigned mods) {
     // manager pane failed to make that pane the active one, while
     // clicking a row worked.
     if (fv->mode == UUI_FILEVIEW_ICONS) return ic_press(fv, cx, cy, mods);
+    if (fv->mode == UUI_FILEVIEW_DESK) return dk_press(fv, cx, cy, mods);
 
     int inside = uui_hit(fv->table.x, fv->table.y, fv->table.w, fv->table.h, cx, cy);
     fv->press_row = -1;
@@ -2258,12 +2286,7 @@ int uui_fileview_press(struct uui_fileview *fv, int cx, int cy, unsigned mods) {
     return set_changed || changed || inside;
 }
 
-int uui_fileview_row_at(const struct uui_fileview *fv, int cx, int cy) {
-    const struct uui_table *t = &fv->table;
-    return (fv->mode == UUI_FILEVIEW_ICONS)
-               ? uui_table_source_row(t, ic_hit_view(fv, cx, cy))
-               : uui_table_hit(t, cx, cy);
-}
+int uui_fileview_row_at(const struct uui_fileview *fv, int cx, int cy) { return uui_fileview_hit(fv, cx, cy); }
 
 int uui_fileview_select_at(struct uui_fileview *fv, int cx, int cy) {
     struct uui_table *t = &fv->table;
@@ -2288,6 +2311,7 @@ int uui_fileview_select_at(struct uui_fileview *fv, int cx, int cy) {
 
 int uui_fileview_drag(struct uui_fileview *fv, int cx, int cy) {
     if (fv->mode == UUI_FILEVIEW_ICONS) return ic_drag(fv, cx, cy);
+    if (fv->mode == UUI_FILEVIEW_DESK) return dk_drag(fv, cx, cy);
     if (uui_table_drag(&fv->table, cx, cy)) return 1;
     if (fv->band.armed) {
         struct rb_ops ops = { ic_rb_count, tb_rb_rect };
@@ -2300,6 +2324,7 @@ int uui_fileview_drag(struct uui_fileview *fv, int cx, int cy) {
 
 void uui_fileview_drag_end(struct uui_fileview *fv) {
     if (fv->mode == UUI_FILEVIEW_ICONS) { ic_drag_end(fv); return; }
+    if (fv->mode == UUI_FILEVIEW_DESK) { dk_release(fv); return; }
     uui_table_drag_end(&fv->table);
     if (fv->band.armed) {
         rb_end(&fv->band);
@@ -2309,6 +2334,7 @@ void uui_fileview_drag_end(struct uui_fileview *fv) {
 
 int uui_fileview_wheel(struct uui_fileview *fv, int notches) {
     if (fv->mode == UUI_FILEVIEW_ICONS) return ic_wheel(fv, notches);
+    if (fv->mode == UUI_FILEVIEW_DESK) return 0;   // it does not scroll
     return uui_table_wheel(&fv->table, notches);
 }
 
@@ -2318,6 +2344,7 @@ int uui_fileview_key(struct uui_fileview *fv, int key) {
         if (key == '\n' || key == '\r') fv_rename_commit(fv);
         else if (key == 0x1B) uui_fileview_cancel_rename(fv);
         else uui_textbox_key(&fv->rename_box, key);
+        fv->dmg_all = 1;
         return 1;
     }
     if ((key == '\n' || key == '\r') && fv_head_live(fv))
@@ -2332,10 +2359,12 @@ int uui_fileview_key(struct uui_fileview *fv, int key) {
         // grid, which is the same view position either way.
         if (!uui_fileview_toggle_mark(fv, fv->table.selected)) return 0;
         if (fv->mode == UUI_FILEVIEW_ICONS) ic_step(fv, 1);
+        else if (fv->mode == UUI_FILEVIEW_DESK) fv->dmg_all = 1;   // no next one: they stand anywhere
         else uui_table_key(&fv->table, KEY_ARROW_DOWN);
         return 1;
     }
     if (fv->mode == UUI_FILEVIEW_ICONS) return ic_key(fv, key);
+    if (fv->mode == UUI_FILEVIEW_DESK) return dk_key(fv, key);
     if (uui_table_key(&fv->table, key)) {
         fv_report_select(fv);
         return 1;
@@ -2411,7 +2440,7 @@ static int fv_ops_press(void *w, int cx, int cy, unsigned mods) {
 
 static int fv_ops_motion(void *w, int cx, int cy, unsigned buttons) {
     struct uui_fileview *fv = (struct uui_fileview *)w;
-    fv->dmg_x0 = fv->dmg_x1 = fv->dmg_all = 0;
+    if (fv->mode != UUI_FILEVIEW_DESK) fv->dmg_x0 = fv->dmg_x1 = fv->dmg_all = 0;   // a desktop's: its draw
     if (fv->hdr_held) return uui_table_ops.motion(&fv->table, cx, cy, buttons);
     if (buttons & 1) return uui_fileview_drag(fv, cx, cy);
     return uui_fileview_hover(fv, cx, cy);
@@ -2422,7 +2451,7 @@ static int fv_ops_motion(void *w, int cx, int cy, unsigned buttons) {
 static int fv_ops_damage(const void *w, int *x, int *y, int *dw, int *dh) {
     const struct uui_fileview *fv = (const struct uui_fileview *)w;
     const struct uui_table *t = &fv->table;
-    if (fv->mode != UUI_FILEVIEW_ICONS || fv->dmg_all || fv->ic_anim.disp || fv->dmg_x1 <= fv->dmg_x0) return 0;
+    if ((fv->mode != UUI_FILEVIEW_ICONS && fv->mode != UUI_FILEVIEW_DESK) || fv->dmg_all || fv->ic_anim.disp || fv->dmg_x1 <= fv->dmg_x0) return 0;
     int x0 = fv->dmg_x0 < t->x ? t->x : fv->dmg_x0, y0 = fv->dmg_y0 < t->y ? t->y : fv->dmg_y0;
     int x1 = fv->dmg_x1 > t->x + t->w ? t->x + t->w : fv->dmg_x1;
     int y1 = fv->dmg_y1 > t->y + t->h ? t->y + t->h : fv->dmg_y1;
@@ -2465,9 +2494,7 @@ static int fv_ops_release(void *w, int cx, int cy) {
     // started from.
     if (fv->single_click && fv->press_plain && !fv->dragged && fv->press_row >= 0 &&
         !fv->renaming) {
-        int row = fv->mode == UUI_FILEVIEW_ICONS
-                      ? uui_table_source_row(&fv->table, ic_hit_view(fv, cx, cy))
-                      : uui_table_hit(&fv->table, cx, cy);
+        int row = uui_fileview_hit(fv, cx, cy);
         if (row == fv->press_row) {
             fv->deferred_clear = 0;
             fv->press_row = -1;
@@ -2477,6 +2504,7 @@ static int fv_ops_release(void *w, int cx, int cy) {
     // The press was a click after all: the deferred plain-click clear.
     if (fv->deferred_clear && fv->press_row >= 0) {
         fv->deferred_clear = 0;
+        if (fv->mode == UUI_FILEVIEW_DESK) fv->dmg_all = 1;
         return fv_apply_mods(fv, -1, fv->press_row, 0);
     }
     fv->deferred_clear = 0;
@@ -2530,16 +2558,19 @@ static int fv_ops_drag_start(void *w, int cx, int cy, struct uui_drag *d) {
         free(path);
     }
     (void)uclip_drag_commit(&c);
+    if (fv->mode == UUI_FILEVIEW_DESK) dk_carry(fv, 1);
     return 1;
 }
 
 static void fv_ops_drag_end(void *w, int dropped) {
     (void)dropped;
     ((struct uui_fileview *)w)->deferred_clear = 0;
+    if (((struct uui_fileview *)w)->mode == UUI_FILEVIEW_DESK) dk_carry((struct uui_fileview *)w, 0);
 }
 
 static int fv_ops_drag_over(void *w, int cx, int cy, const struct uui_drag *d) {
     struct uui_fileview *fv = (struct uui_fileview *)w;
+    if (fv->mode == UUI_FILEVIEW_DESK) return dk_drag_over(fv, cx, cy, d);
     fv->drop_row = -2;
     if (d->kind != UUI_DRAG_FILES || cx == UUI_NOWHERE || fv->src) return 0;
 
@@ -2571,8 +2602,8 @@ static int fv_ops_drag_over(void *w, int cx, int cy, const struct uui_drag *d) {
 }
 
 static int fv_ops_drop(void *w, int cx, int cy, const struct uui_drag *d) {
-    (void)cx; (void)cy; (void)d;
     struct uui_fileview *fv = (struct uui_fileview *)w;
+    if (fv->mode == UUI_FILEVIEW_DESK) return dk_drop(fv, cx, cy, d);
     if (fv->drop_row == -2) return 0;
     fv->drop_row = -2;   // the highlight goes; drop_target stays for the app
     return 1;

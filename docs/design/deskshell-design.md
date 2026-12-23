@@ -863,6 +863,18 @@ drawing the same pixels as before:
   the selection and the band.
 - **A launcher's name and icon** in place of its file's.
 
+**As built it is a fourth MODE** (`UUI_FILEVIEW_DESK`), not options on the icon
+grid: that one scrolls, wraps and paints its ground, and shares nothing of this
+but the listing, the selection and the drag. So the File Manager's grid was not
+touched. Three things are the File Manager's now, not toywm's: Ctrl on a
+selected icon lets it go, an arrow key goes to the nearest icon that way, and a
+press on the bare desktop clears the selection at once and not at the release.
+
+**Every change says what it changed**, a held drag's too, where the toolkit's
+other widgets are repainted whole while a button is down: the surface is as big
+as the screen and drawn twice for its alpha. The surface's half of that, a
+partial repaint of a window that is not the app's first, is step 4's.
+
 ### Who does what
 
 - **The shell**: the folder's listing, the thumbnails, the menu, rename, the
@@ -941,7 +953,9 @@ off); the build to time is `733fbe462`'s, whose `toywm` still draws the icons.
    1. **BUILT 2026-12-23.** The bench (`desktop_latency.py`); the ASUS still to time.
    2. **BUILT 2026-12-23.** The placement rules into `base/icon_place.h`, toywm
       on them (`icon_place_hostcheck.py`).
-   3. The view: placed icons, over a picture, a launcher's name and icon.
+   3. **BUILT 2026-12-23.** The view: placed icons, over a picture, a launcher's
+      name and icon -- a mode of `uui_fileview` in a file of its own
+      (`ui/uui_fileview_desk.h`), nothing using it yet (`desk_uitest.c`).
    4. The surface: its layer, its ink, the pointer and the keys routed to it.
    5. The icons moved over, toywm's deleted in the same change.
    6. The tests, the shell killed under a drag and a rename among them, then
