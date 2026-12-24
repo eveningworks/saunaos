@@ -33,15 +33,17 @@ second and needs nothing built.
 # corrupts this gate's own fixture -- an overwrite that did not free its
 # double-indirect tables reddened ktest's fsck checks on the second run
 # against one image. Host-only and about a second; no VM, nothing built.
-RUNNER = {"covers": "the host seeder returns every block it frees, seeds hard links as links, and marks a short last group's tail in use"}
+RUNNER = {"covers": "the host seeder returns every block it frees, seeds hard links as links, marks a short last group's tail in use, and finishes a killed guest's transaction"}
 
 import os
+import struct
 import subprocess
 import sys
 import tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../lib"))
 import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
+import tfs3_writer as w  # noqa: E402
 from tfs3_writer import Tfs3Image, BLOCK, BLOCKS_PER_GROUP  # noqa: E402
 
 TOOL = toolpath.tool("tfs3_writer.py")
@@ -185,6 +187,76 @@ def tail_padding(tmp):
     check(clear == 0, f"every bit past the volume's end is set ({clear} clear)")
 
 
+def pending_journal(tmp):
+    """A guest killed between a commit and its clear leaves the transaction
+    in the journal, and the next boot replays it. A write that does not
+    finish it first is undone in part: the replayed inode table is the old
+    one, and its files' blocks are someone else's (2026-12-24: 321 bad
+    pointers after `make iso`)."""
+    print("tfs3_writer_test: a transaction a killed guest left is finished before a write")
+    img = os.path.join(tmp, "journal.img")
+    run("format", img, "--size", str(IMG_MB * 1024 * 1024), "--force")
+    src = os.path.join(tmp, "first")
+    open(src, "wb").write(b"first\n" * 9000)
+    run("write", img, src, "/first")
+    # The transaction: the inode table's first block as it will be, one
+    # inode's date moved on, committed and not applied.
+    t = Tfs3Image(img)
+    ino = t.lookup("/first")
+    pos = t.inode_pos(ino)
+    blk, ver = pos // BLOCK, t.sb["version"]
+    image = bytearray(t.read_block(blk))
+    node = t.read_inode(ino)
+    t.close()
+    node["modified"] = 1234567890
+    image[pos % BLOCK:pos % BLOCK + w.INODE_SIZE] = w.pack_inode(
+        node["type"], node["links"], node["size"], node["created"], node["modified"], node["ptrs"], node["mode"])
+    ck, slots = w.journal_cksum_off(ver), w.journal_slots_off(ver)
+
+    def commit(images, spoil=False):
+        hdr = bytearray(512)
+        hdr[:8] = struct.pack("<4sBBH", b"JRN3", 1, len(images), 0)
+        hdr[8:12] = struct.pack("<I", 77)
+        with open(img, "r+b") as f:
+            for i, (target, data) in enumerate(images):
+                struct.pack_into("<II", hdr, slots + i * 8, target, w.fnv1a(bytes(data)))
+                f.seek((w.JOURNAL_DATA_BLOCK + i) * BLOCK)
+                f.write(b"torn" + bytes(data[4:]) if spoil else bytes(data))
+            struct.pack_into("<I", hdr, ck, w.fnv1a(bytes(hdr[:ck])))
+            f.seek(w.JOURNAL_HEADER_BLOCK * BLOCK)
+            f.write(hdr)
+
+    def header():
+        with open(img, "rb") as f:
+            f.seek(w.JOURNAL_HEADER_BLOCK * BLOCK)
+            return f.read(512)
+
+    commit([(blk, image)])
+    second = os.path.join(tmp, "second")
+    open(second, "wb").write(b"second\n" * 9000)
+    run("write", img, second, "/second")
+    t = Tfs3Image(img)
+    a, b = t.lookup("/first"), t.lookup("/second")
+    date = t.read_inode(a)["modified"]
+    whole = t.read_file_data(b) == b"second\n" * 9000 and t.read_file_data(a) == b"first\n" * 9000
+    t.close()
+    h = header()
+    check(date == 1234567890, f"a write first finishes the transaction a killed guest left (date {date})")
+    check(h[4] == 0 and h[8:12] == struct.pack("<I", 77) and w.fnv1a(h[:ck]) == struct.unpack_from("<I", h, ck)[0],
+          "...and clears it, so no boot replays it over what was written")
+    check(whole, "...both files are whole")
+    # Torn -- an image that fails its checksum -- is no transaction: dropped, not applied.
+    node["modified"] = 5
+    image[pos % BLOCK:pos % BLOCK + w.INODE_SIZE] = w.pack_inode(
+        node["type"], node["links"], node["size"], node["created"], node["modified"], node["ptrs"], node["mode"])
+    commit([(blk, image)], spoil=True)
+    run("mkdir", img, "/d")
+    t = Tfs3Image(img)
+    check(t.read_inode(t.lookup("/first"))["modified"] == 1234567890 and t.lookup("/d") and header()[4] == 0,
+          "a torn one is dropped, not applied")
+    t.close()
+
+
 def main():
     print("tfs3_writer_test: an overwrite returns every block it held")
     with tempfile.TemporaryDirectory() as tmp:
@@ -212,6 +284,7 @@ def main():
 
         hard_links(tmp)
         tail_padding(tmp)
+        pending_journal(tmp)
 
     print("tfs3_writer_test: " + ("all checks passed" if not g_fail else "FAILURES"))
     return g_fail

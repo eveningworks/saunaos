@@ -404,7 +404,41 @@ class Tfs3Image:
             raise SystemExit(f"{path}: not a TFS3 image (superblock and "
                              f"backups all invalid) -- refusing to touch it")
         self.sb = sb
-        self.itb = sb["ipg"] * INODE_SIZE // BLOCK  # inode-table blocks per group
+        if writable and self._replay_journal():
+            self.sb = parse_superblock(self.read_bytes(SB_BLOCK * BLOCK, SECTOR)) or sb
+        self.itb = self.sb["ipg"] * INODE_SIZE // BLOCK  # inode-table blocks per group
+
+    def _replay_journal(self):
+        """Finish the transaction a killed guest left committed, and clear it --
+        t3_replay_journal()'s job (kernel/fs/tfs3_journal.c), with its checks.
+        Written over instead, it is replayed at the NEXT boot, putting old
+        inode tables and pointer blocks back over what was written here.
+        1 when one was replayed."""
+        ver = self.sb["version"]
+        ck, slots = journal_cksum_off(ver), journal_slots_off(ver)
+        hdr = self.read_bytes(JOURNAL_HEADER_BLOCK * BLOCK, SECTOR)
+        if hdr[:4] != b"JRN3" or fnv1a(hdr[:ck]) != struct.unpack_from("<I", hdr, ck)[0] or not hdr[4]:
+            return 0
+        images = []
+        for i in range(hdr[5] if hdr[5] <= JOURNAL_SLOTS else 0):
+            target, want = struct.unpack_from("<II", hdr, slots + i * 8)
+            img = self.read_block(JOURNAL_DATA_BLOCK + i)
+            whole = fnv1a(img) == want and (GDT_BLOCK <= target < self.sb["total_blocks"] or
+                                            (target == SB_BLOCK and parse_superblock(img[:SECTOR]) is not None))
+            if not whole:          # torn: no transaction, as the kernel discards it
+                images = []
+                break
+            images.append((target, img))
+        for target, img in images:
+            self.write_block(target, img)
+        self.f.flush()
+        empty = bytearray(pack_journal_header_empty(ver))
+        empty[8:12] = hdr[8:12]    # its sequence number goes on from there
+        struct.pack_into("<I", empty, ck, fnv1a(bytes(empty[:ck])))
+        self.write_bytes(JOURNAL_HEADER_BLOCK * BLOCK, bytes(empty))
+        if images:
+            print(f"note: {self.path}: finished a transaction of {len(images)} block(s) a killed guest left", file=sys.stderr)
+        return bool(images)
 
     def _try_backups(self):
         # Which version wrote the disk is exactly what the unreadable
