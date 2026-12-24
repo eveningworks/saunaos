@@ -4,6 +4,14 @@ Each entry of [test-flakes.md](test-flakes.md) longer than a line, in full, unde
 title -- the list stays one line an entry (`check_docs.py` caps it), the evidence lives here.
 An entry deleted from the list (fixed, or its cause found) takes its block with it.
 
+### `screenshot_test`'S SCREEN AND WINDOW CAPTURES FAIL EVERY RUN, 7 CHECKS
+
+**`screenshot_test`'S SCREEN AND WINDOW CAPTURES FAIL EVERY RUN, 7 CHECKS.** 2026-12-24 on the dev host: the same 7 checks on a clean build of 876521a3a and twice at ddce30fb6, alone and beside other guests. A Screen capture differs from the screen as it was by 399 sampled pixels each time; in Window mode the target stays Calculator (z 1) with the pointer moved to where only Notepad (z 2) should be, the click then captures nothing, and every PrtSc after it fails, so the last five may be one failure. When it began is not known: bisect `screenshot_test` with `bisect_build.py`.
+
+### `w16_gui_test`: THE GUEST STOPPED ANSWERING AS peek.exe EXITED, 1 RUN OF 2
+
+**`w16_gui_test`: THE GUEST STOPPED ANSWERING AS peek.exe EXITED, 1 RUN OF 2.** 2026-12-24 at ddce30fb6, with eight guests up: `sh w16 /usr/share/w16/peek.exe` never gave its prompt back, and neither did anything after it on the debug console. The kernel log's last line is `sched: pid 410 dies once its threads leave the kernel (1 mid-call)` and CPU 0 was in HLT, so a thread that never left its call is SUSPECTED, not shown. The run after it passed, 385 of 385, and peek.exe alone ran 213 times on that build and 213 on 876521a3a without it, four guests at once.
+
 ### `cpu16_hostcheck.py`'s "16-bit through the JIT, real seed 3" FAILS EVERY RUN, 20 OF 3514 CASES
 
 **`cpu16_hostcheck.py`'s "16-bit through the JIT, real seed 3" FAILS EVERY RUN, 20 OF 3514 CASES.** 2026-12-24 on the dev host, the same 20 on 876521a3a and with that day's changes, 1 run of each. The failing instructions listed include `66 67 0F A8` (PUSH GS with both size prefixes). Whether the JIT or the host CPU's own answer is the odd one is not known.
