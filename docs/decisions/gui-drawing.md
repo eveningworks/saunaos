@@ -912,13 +912,14 @@ That is a different answer from `-EINVAL`, and the distinction is the
 reason `-ENOTSUP` exists in this library: an app can say "this build
 cannot show PNGs" instead of calling a perfectly good file corrupt.
 
-**The deflate is fixed-Huffman LZ77, and stored blocks were the trap.** A
+**The deflate is LZ77, and stored blocks were the trap.** A
 spec-legal PNG can be written with uncompressed deflate blocks in about
 thirty lines, and a 1920x1080 screenshot then weighs 6.2 MB -- which is
 a minute per capture over the TFTP link this exists to serve. A desktop
 is mostly flat colour, so a greedy match finder takes the same shot to a
 few hundred KB, and that is what makes the bare-metal path usable at
-all.
+all. (One fixed Huffman code until 2026-12-24; a code per block since,
+which text and archives wanted, not screenshots.)
 
 **Both encoders are checked by foreign decoders, never by ours.** An
 encoder tested against this repo's own decoder passes whenever the two

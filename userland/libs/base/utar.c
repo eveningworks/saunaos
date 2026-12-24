@@ -1,10 +1,11 @@
 // See base/utar.h.
 #include "base/utar.h"
 #include "base/ubytes.h"
-#include "rt/sys.h"
-#include <caltime.h>
+#include "base/upartfile.h"
 #include <errno.h>
 #include <fcntl.h>
+#include <grp.h>
+#include <pwd.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -15,8 +16,13 @@
 
 #define BLOCK 512
 #define CHUNK (64u * 1024u)
+// One deflated piece: matches do not cross pieces, so a bigger one is
+// smaller in all -- 3% on source code, 64 KiB against this.
+#define GZ_PIECE (256u * 1024u)
 // A .tar.gz is inflated from memory; one bigger than this is refused.
 #define TGZ_MAX (512ul * 1024 * 1024)
+// A long name or a pax record past this is damage, not a name.
+#define META_MAX (1024u * 1024u)
 
 static int failf(char *err, int cap, int rc, const char *fmt, ...) {
     if (err && cap > 0) {
@@ -56,28 +62,45 @@ struct parser {
     unsigned hfill;
     unsigned long long left;
     unsigned pad;
-    // A 'L' (GNU long name) or 'x' (pax) member's data, gathered: it
-    // names the member that follows.
-    char meta[4096];
-    unsigned mfill;
+    // An 'L' or 'K' (GNU long name, long link) or 'x' (pax) member's
+    // data, gathered: it is about the member that follows.
+    char *meta;
+    size_t mfill;
     int meta_type;
-    char next_name[UTAR_NAME_MAX];
-    int next_too_long;      // the name it gave does not fit: skip that member
-    // What the current member is, and whether its data is wanted.
-    char name[UTAR_NAME_MAX];
-    unsigned long long size;
+    char *next_name, *next_link;   // heap; NULL: the header's own
+    int have_size, have_mtime;
+    unsigned long long next_size;
+    int64_t next_mtime;
+    char *name;                    // the current member's, heap
     int capture;
-    // The consumer. on_entry: 0 skip the data, 1 hand it to on_data, -1 stop.
-    int (*on_entry)(void *ctx, const char *name, unsigned long long size, int64_t mtime, int is_dir);
+    // The consumer. on_entry: 0 skip the data, 1 hand it to on_data, -1
+    // stop. on_other: what is not a file or a folder.
+    int (*on_entry)(void *ctx, const struct utar_entry *e);
     int (*on_data)(void *ctx, const unsigned char *data, unsigned long n);
     // A captured member's last byte has gone to on_data. Non-zero stops.
     int (*on_end)(void *ctx);
     void *ctx;
+    utar_entry_fn on_other;
+    void *other_ctx;
     int stop;
     char *err;
     int errcap;
     int rc;
 };
+
+static void parser_free(struct parser *p) {
+    if (!p) return;
+    free(p->meta);
+    free(p->next_name);
+    free(p->next_link);
+    free(p->name);
+    free(p);
+}
+
+static void fail(struct parser *p, int rc, const char *why) {
+    p->rc = failf(p->err, p->errcap, rc, "%s", why);
+    p->state = P_DONE;
+}
 
 static unsigned long long octal(const unsigned char *p, int n) {
     // Base-256, GNU's form for a size past 8 GiB: the top bit set.
@@ -98,23 +121,32 @@ static int all_zero(const unsigned char *b) {
     return 1;
 }
 
-// A pax extended header: "LEN key=value\n" records. Only `path` is read.
-static void pax_path(struct parser *p) {
-    unsigned i = 0;
+static unsigned pad_of(unsigned long long size) { return (unsigned)((BLOCK - size % BLOCK) % BLOCK); }
+
+// A pax extended header: "LEN key=value\n" records. 0 out of memory.
+static int pax(struct parser *p) {
+    size_t i = 0;
     while (i < p->mfill) {
-        unsigned len = 0, j = i;
-        while (j < p->mfill && p->meta[j] >= '0' && p->meta[j] <= '9') len = len * 10 + (unsigned)(p->meta[j++] - '0');
-        if (!len || i + len > p->mfill || j >= p->mfill || p->meta[j] != ' ') return;
-        const char *kv = p->meta + j + 1;
-        unsigned kvlen = i + len - (j + 1);
-        if (kvlen > 5 && !strncmp(kv, "path=", 5)) {
-            unsigned vl = kvlen - 5;
-            if (vl && kv[5 + vl - 1] == '\n') vl--;
-            if (vl < sizeof p->next_name) { memcpy(p->next_name, kv + 5, vl); p->next_name[vl] = 0; }
-            else p->next_too_long = 1;
+        size_t len = 0, j = i;
+        while (j < p->mfill && j - i < 9 && p->meta[j] >= '0' && p->meta[j] <= '9')
+            len = len * 10 + (size_t)(p->meta[j++] - '0');
+        if (j >= p->mfill || p->meta[j] != ' ' || len <= j + 1 - i || len > p->mfill - i) return 1;
+        char *kv = p->meta + j + 1, *end = p->meta + i + len;
+        if (end[-1] == '\n') end--;
+        char *eq = memchr(kv, '=', (size_t)(end - kv));
+        if (eq) {
+            size_t kl = (size_t)(eq - kv);
+            char *v = strndup(eq + 1, (size_t)(end - eq - 1));
+            if (!v) return 0;
+            if (kl == 4 && !memcmp(kv, "path", 4)) { free(p->next_name); p->next_name = v; v = 0; }
+            else if (kl == 8 && !memcmp(kv, "linkpath", 8)) { free(p->next_link); p->next_link = v; v = 0; }
+            else if (kl == 4 && !memcmp(kv, "size", 4)) { p->next_size = strtoull(v, 0, 10); p->have_size = 1; }
+            else if (kl == 5 && !memcmp(kv, "mtime", 5)) { p->next_mtime = strtoll(v, 0, 10); p->have_mtime = 1; }
+            free(v);
         }
         i += len;
     }
+    return 1;
 }
 
 static void header(struct parser *p) {
@@ -123,71 +155,96 @@ static void header(struct parser *p) {
     unsigned long sum = 0;
     for (int i = 0; i < BLOCK; i++) sum += (i >= 148 && i < 156) ? ' ' : h[i];
     if (octal(h + 148, 8) != sum) {
-        p->rc = failf(p->err, p->errcap, -EINVAL, "a header's checksum does not match -- not a tar, or damaged");
-        p->state = P_DONE;
+        fail(p, -EINVAL, "a header's checksum does not match -- not a tar, or damaged");
         return;
     }
-    int type = h[156];
+    int type = h[156] ? h[156] : '0';
     unsigned long long size = octal(h + 124, 12);
-    int64_t mtime = (int64_t)octal(h + 136, 12);
 
-    if (type == 'L' || type == 'x') {      // names the next member
+    if (type == 'L' || type == 'K' || type == 'x') {      // about the next member
+        if (size > META_MAX) { fail(p, -EINVAL, "a member's name is too long to be one -- damaged"); return; }
+        free(p->meta);
+        if (!(p->meta = malloc((size_t)size + 1))) { fail(p, -ENOMEM, "out of memory"); return; }
         p->meta_type = type;
         p->mfill = 0;
         p->left = size;
-        p->pad = (unsigned)((BLOCK - size % BLOCK) % BLOCK);
-        p->state = P_META;
+        p->pad = pad_of(size);
+        p->state = size ? P_META : P_HEADER;
         return;
     }
     if (type == 'g') {                      // pax global: nothing used
         p->capture = 0;
         p->left = size;
-        p->pad = (unsigned)((BLOCK - size % BLOCK) % BLOCK);
-        p->state = size ? P_DATA : P_PAD;
+        p->pad = pad_of(size);
+        p->state = size ? P_DATA : P_HEADER;
         return;
     }
 
-    // A NAME THAT DOES NOT FIT IS SKIPPED, never truncated: a cut name
-    // is a different file's, and extracting under it would be a guess.
-    int too_long = p->next_too_long;
-    p->next_too_long = 0;
-    if (p->next_name[0]) {
-        snprintf(p->name, sizeof p->name, "%s", p->next_name);
-        p->next_name[0] = 0;
-    } else {
-        char nm[101], pre[156];
-        memcpy(nm, h, 100); nm[100] = 0;
-        memcpy(pre, h + 345, 155); pre[155] = 0;
-        int n = (!memcmp(h + 257, "ustar", 5) && pre[0])
-            ? snprintf(p->name, sizeof p->name, "%s/%s", pre, nm)
-            : snprintf(p->name, sizeof p->name, "%s", nm);
-        if (n >= (int)sizeof p->name) too_long = 1;
-    }
-    if (too_long) p->name[0] = 0;   // neither listed nor extracted
-    // "./a/b" is "a/b": the leading ./ GNU tar writes for `tar c .`.
-    while (p->name[0] == '.' && p->name[1] == '/') memmove(p->name, p->name + 2, strlen(p->name + 2) + 1);
+    char nm[101], pre[156], ln[101], un[33], gn[33];
+    memcpy(nm, h, 100); nm[100] = 0;
+    memcpy(ln, h + 157, 100); ln[100] = 0;
+    memcpy(un, h + 265, 32); un[32] = 0;
+    memcpy(gn, h + 297, 32); gn[32] = 0;
+    memcpy(pre, h + 345, 155); pre[155] = 0;
+    int ustar = !memcmp(h + 257, "ustar", 5);
+    if (!ustar) un[0] = gn[0] = 0;
+    // The prefix is POSIX's; GNU's own magic ("ustar  ") puts dates there.
+    if (!ustar || h[262]) pre[0] = 0;
 
+    free(p->name);
     int is_dir = type == '5';
-    int is_file = type == '0' || type == 0 || type == '7';
-    if (is_dir) {
-        size_t l = strlen(p->name);
-        if (l && p->name[l - 1] != '/' && l + 1 < sizeof p->name) { p->name[l] = '/'; p->name[l + 1] = 0; }
-        size = 0;
+    int is_file = type == '0' || type == '7';
+    const char *name = p->next_name ? p->next_name : nm, *prefix = p->next_name ? "" : pre;
+    // "./a/b" is "a/b": the leading ./ GNU tar writes for `tar c .`.
+    if (!prefix[0]) while (name[0] == '.' && name[1] == '/') name += 2;
+    size_t nl = strlen(name);
+    if (asprintf(&p->name, "%s%s%s%s", prefix, prefix[0] ? "/" : "", name,
+                 is_dir && nl && name[nl - 1] != '/' ? "/" : "") < 0) {
+        p->name = 0;
+        fail(p, -ENOMEM, "out of memory");
+        return;
     }
-    p->size = size;
+    char *full = p->name;
+    while (full[0] == '.' && full[1] == '/') full += 2;
+    if (p->have_size) size = p->next_size;
+    struct utar_entry e = {
+        .name = full, .size = is_file ? size : 0, .is_dir = is_dir, .type = (char)type,
+        .mode = (unsigned)octal(h + 100, 8) & 07777,
+        .mtime = p->have_mtime ? p->next_mtime : (int64_t)octal(h + 136, 12),
+        .link = p->next_link ? p->next_link : ln,
+        .uid = (unsigned)octal(h + 108, 8), .gid = (unsigned)octal(h + 116, 8),
+        .uname = un, .gname = gn,
+    };
+    p->have_size = p->have_mtime = 0;
+
     p->capture = 0;
-    if ((is_dir || is_file) && p->name[0]) {
-        int r = p->on_entry ? p->on_entry(p->ctx, p->name, size, mtime, is_dir) : 0;
-        if (r < 0) { p->stop = 1; p->state = P_DONE; return; }
-        p->capture = r > 0;
+    int r = 0;
+    if (full[0]) {
+        if (is_dir || is_file) r = p->on_entry ? p->on_entry(p->ctx, &e) : 0;
+        else if (p->on_other && p->on_other(p->other_ctx, &e)) r = -1;
     }
-    p->left = is_dir ? 0 : size;
-    p->pad = (unsigned)((BLOCK - p->left % BLOCK) % BLOCK);
-    p->state = p->left ? P_DATA : (p->pad ? P_PAD : P_HEADER);
-    if (p->capture && !p->left) {
-        if (p->on_data) p->on_data(p->ctx, 0, 0);
-        if (p->on_end && p->on_end(p->ctx)) { p->stop = 1; p->state = P_DONE; }
+    free(p->next_name);
+    free(p->next_link);
+    p->next_name = p->next_link = 0;
+    if (r < 0) { p->stop = 1; p->state = P_DONE; return; }
+    p->capture = r > 0;
+    // A LINK'S SIZE IS NOT DATA: old tars give the linked file's there,
+    // and no writer stores bytes after one.
+    p->left = is_dir || (type >= '1' && type <= '6') ? 0 : size;
+    p->pad = pad_of(p->left);
+    p->state = p->left ? P_DATA : P_HEADER;
+    if (p->capture && !p->left && p->on_end && p->on_end(p->ctx)) { p->stop = 1; p->state = P_DONE; }
+}
+
+static void meta_done(struct parser *p) {
+    p->meta[p->mfill] = 0;
+    if (p->meta_type == 'x') {
+        if (!pax(p)) fail(p, -ENOMEM, "out of memory");
+        return;
     }
+    char **to = p->meta_type == 'L' ? &p->next_name : &p->next_link;
+    free(*to);
+    if (!(*to = strdup(p->meta))) fail(p, -ENOMEM, "out of memory");
 }
 
 // Returns 0 to go on, 1 when the walk is over (finished, stopped, failed).
@@ -202,32 +259,19 @@ static int feed(struct parser *p, const unsigned char *d, unsigned long n) {
         } else if (p->state == P_DATA || p->state == P_META) {
             unsigned long take = p->left < n ? (unsigned long)p->left : n;
             if (p->state == P_META) {
-                unsigned room = (unsigned)sizeof p->meta - 1 - p->mfill;
-                unsigned keep = take < room ? (unsigned)take : room;
-                memcpy(p->meta + p->mfill, d, keep);
-                p->mfill += keep;
-            } else if (p->capture && p->on_data) {
-                if (p->on_data(p->ctx, d, take)) { p->stop = 1; p->state = P_DONE; return 1; }
-            }
-            p->left -= take; d += take; n -= take;
-            if (!p->left && p->state == P_DATA && p->capture && p->on_end && p->on_end(p->ctx)) {
+                memcpy(p->meta + p->mfill, d, take);   // header() sized it to the member
+                p->mfill += take;
+            } else if (p->capture && p->on_data && p->on_data(p->ctx, d, take)) {
                 p->stop = 1;
                 p->state = P_DONE;
                 return 1;
             }
-            if (!p->left) {
-                if (p->state == P_META) {
-                    p->meta[p->mfill] = 0;
-                    if (p->meta_type == 'L') {
-                        if (strlen(p->meta) >= sizeof p->next_name || p->mfill >= sizeof p->meta - 1)
-                            p->next_too_long = 1;
-                        else memcpy(p->next_name, p->meta, strlen(p->meta) + 1);
-                    } else {
-                        pax_path(p);
-                    }
-                }
-                p->state = p->pad ? P_PAD : P_HEADER;
-            }
+            p->left -= take; d += take; n -= take;
+            if (p->left) continue;
+            int meta = p->state == P_META;
+            p->state = p->pad ? P_PAD : P_HEADER;
+            if (meta) meta_done(p);
+            else if (p->capture && p->on_end && p->on_end(p->ctx)) { p->stop = 1; p->state = P_DONE; }
         } else if (p->state == P_PAD) {
             unsigned take = p->pad < n ? p->pad : (unsigned)n;
             p->pad -= take; d += take; n -= take;
@@ -244,262 +288,176 @@ static int gz_out(void *ctx, const uint8_t *data, size_t n) {
     return feed(p, data, (unsigned long)n) ? 1 : 0;   // non-zero stops the inflate
 }
 
-// The whole compressed file, malloc'd. NULL with `err` set.
-static unsigned char *slurp(const char *path, unsigned long *len, char *err, int errcap) {
-    struct sys_stat st;
-    if (sys_stat(path, &st) != 0) { failf(err, errcap, -ENOENT, "cannot open %s", path); return 0; }
-    if (st.size > TGZ_MAX) { failf(err, errcap, -E2BIG, "%s is too big to open here", path); return 0; }
-    unsigned long n = (unsigned long)st.size;
-    unsigned char *buf = malloc(n ? n : 1);
-    if (!buf) { failf(err, errcap, -ENOMEM, "out of memory for %s", path); return 0; }
-    int fd = open(path, O_RDONLY);
-    if (fd < 0 || ub_read_at(fd, 0, buf, n) < 0) {
-        if (fd >= 0) close(fd);
-        free(buf);
-        failf(err, errcap, -EIO, "could not read %s", path);
-        return 0;
+// Up to `cap` bytes, short only at the end of the input. -1 on an error.
+static long fill(int fd, unsigned char *buf, unsigned long cap) {
+    unsigned long got = 0;
+    while (got < cap) {
+        long r = read(fd, buf + got, cap - got);
+        if (r < 0 && errno == EINTR) continue;
+        if (r < 0) return -1;
+        if (!r) break;
+        got += (unsigned long)r;
     }
-    close(fd);
-    *len = n;
-    return buf;
+    return (long)got;
 }
 
-// Runs the parser over the archive at `path`, whichever kind it is.
-static int walk(const char *path, struct parser *p) {
-    enum utar_kind k = utar_kind_of(path);
-    if (k == UTAR_TAR) {
-        int fd = open(path, O_RDONLY);
-        if (fd < 0) return failf(p->err, p->errcap, -ENOENT, "cannot open %s", path);
-        unsigned char *buf = malloc(CHUNK);
-        if (!buf) { close(fd); return failf(p->err, p->errcap, -ENOMEM, "out of memory"); }
-        for (;;) {
-            long r = read(fd, buf, CHUNK);
-            if (r < 0) { p->rc = failf(p->err, p->errcap, -EIO, "could not read %s", path); break; }
-            if (r == 0 || feed(p, buf, (unsigned long)r)) break;
+// The rest of `fd` after `*buf`'s first `*n` bytes, onto it (heap, grown).
+static int slurp(int fd, const char *what, unsigned char **buf, unsigned long *n, unsigned long cap,
+                 char *err, int errcap) {
+    for (;;) {
+        if (*n == cap) {
+            if (cap >= TGZ_MAX) return failf(err, errcap, -E2BIG, "%s is too big to open here", what);
+            cap *= 2;
+            unsigned char *b = realloc(*buf, cap);
+            if (!b) return failf(err, errcap, -ENOMEM, "out of memory for %s", what);
+            *buf = b;
         }
-        free(buf);
-        close(fd);
-    } else if (k == UTAR_TGZ) {
-        unsigned long n = 0;
-        unsigned char *src = slurp(path, &n, p->err, p->errcap);
-        if (!src) return -EIO;
-        struct uinflate_scratch *sc = malloc(sizeof *sc);
+        long r = fill(fd, *buf + *n, cap - *n);
+        if (r < 0) return failf(err, errcap, -EIO, "could not read %s", what);
+        if (!r) return 0;
+        *n += (unsigned long)r;
+    }
+}
+
+// Runs the parser over the archive, whichever kind it is.
+static int walk(const char *path, const struct utar_opts *o, struct parser *p) {
+    if (!o && utar_kind_of(path) != UTAR_TAR && utar_kind_of(path) != UTAR_TGZ)
+        return failf(p->err, p->errcap, -EINVAL, "%s is not a tar archive", path);
+    if (o) { p->on_other = o->other; p->other_ctx = o->other_ctx; }
+    int piped = o && o->from_fd;
+    int fd = piped ? o->fd : open(path, O_RDONLY);
+    if (fd < 0) return failf(p->err, p->errcap, -ENOENT, "cannot open %s", path);
+    unsigned long n = 0;
+    unsigned char *buf = malloc(CHUNK);
+    long r = buf ? fill(fd, buf, CHUNK) : 0;
+    if (!buf) p->rc = failf(p->err, p->errcap, -ENOMEM, "out of memory");
+    else if (r < 0) p->rc = failf(p->err, p->errcap, -EIO, "could not read %s", path);
+    else if (!r) p->rc = failf(p->err, p->errcap, -EINVAL, "%s is empty, not a tar archive", path);
+    else if (r >= 2 && buf[0] == 0x1F && buf[1] == 0x8B) {
+        n = (unsigned long)r;
+        p->rc = slurp(fd, path, &buf, &n, CHUNK, p->err, p->errcap);
+        struct uinflate_scratch *sc = p->rc ? 0 : malloc(sizeof *sc);
         size_t outlen = 0;
-        int rc = sc ? uinflate(src, n, UINFLATE_GZIP, sc, gz_out, p, &outlen) : -ENOMEM;
+        int rc = p->rc ? 0 : sc ? uinflate(buf, n, UINFLATE_GZIP, sc, gz_out, p, &outlen) : -ENOMEM;
         free(sc);
-        free(src);
         // -EIO is the parser stopping the inflate, which is not a failure.
-        if (rc < 0 && rc != -EIO && !p->rc)
+        if (rc == -ENOMEM) p->rc = failf(p->err, p->errcap, rc, "out of memory");
+        else if (rc < 0 && rc != -EIO && !p->rc)
             p->rc = failf(p->err, p->errcap, -EINVAL, "%s: %s", path, uinflate_error());
     } else {
-        return failf(p->err, p->errcap, -EINVAL, "%s is not a tar archive", path);
+        while (r > 0 && !feed(p, buf, (unsigned long)r)) r = fill(fd, buf, CHUNK);
+        if (r < 0) p->rc = failf(p->err, p->errcap, -EIO, "could not read %s", path);
+        // A PIPE IS READ TO ITS END: a tar ends in padding, and a writer
+        // still sending it would be killed by SIGPIPE.
+        if (piped && !p->rc && !p->stop) while (fill(fd, buf, CHUNK) > 0) {}
     }
+    free(buf);
+    if (!piped) close(fd);
     if (!p->rc && !p->stop && p->state != P_DONE && (p->state != P_HEADER || p->hfill))
         p->rc = failf(p->err, p->errcap, -EINVAL, "%s ends in the middle of a member", path);
     return p->rc;
 }
 
-// A lone .gz: the member's name is the file's without the .gz, its size
-// the trailer's ISIZE (the length mod 2^32, which is what gzip -l shows).
-static void gz_member(const char *path, char *name, int cap) {
+// A lone .gz as the one member it holds: the file's name without the .gz
+// (heap), its size the trailer's ISIZE (the length mod 2^32, which is
+// what gzip -l shows), its date and mode the .gz's own.
+static int gz_member(const char *path, struct utar_entry *e, char **name, char *err, int errcap) {
+    struct stat st;
+    unsigned char magic[2], isz[4];
+    int fd = open(path, O_RDONLY);
+    if (fd < 0) return failf(err, errcap, -ENOENT, "cannot open %s", path);
+    int ok = fstat(fd, &st) == 0 && st.st_size >= 18 &&
+             ub_read_at(fd, 0, magic, 2) == 0 && magic[0] == 0x1F && magic[1] == 0x8B &&
+             ub_read_at(fd, (unsigned long)st.st_size - 4, isz, 4) == 0;
+    close(fd);
+    if (!ok) return failf(err, errcap, -EINVAL, "%s is not a gzip file", path);
     const char *b = strrchr(path, '/');
-    snprintf(name, (size_t)cap, "%s", b ? b + 1 : path);
-    size_t l = strlen(name);
-    if (l > 3) name[l - 3] = 0;
+    b = b ? b + 1 : path;
+    size_t l = strlen(b);
+    if (!(*name = strndup(b, l > 3 ? l - 3 : l))) return failf(err, errcap, -ENOMEM, "out of memory");
+    *e = (struct utar_entry){ .name = *name, .size = ub_le32(isz), .mtime = st.st_mtime,
+                              .mode = st.st_mode & 0777, .type = '0', .link = "", .uname = "", .gname = "" };
+    return 0;
+}
+
+static struct parser *parser_new(void *ctx, char *err, int errcap) {
+    struct parser *p = calloc(1, sizeof *p);
+    if (!p) { failf(err, errcap, -ENOMEM, "out of memory"); return 0; }
+    p->ctx = ctx;
+    p->err = err;
+    p->errcap = errcap;
+    return p;
 }
 
 // The listing callback's "non-zero stops" as the parser's -1; a listing
 // never wants a member's data.
 struct lister { utar_entry_fn fn; void *ctx; };
-static int list_entry(void *ctx, const char *name, unsigned long long size, int64_t mtime, int is_dir) {
+static int list_entry(void *ctx, const struct utar_entry *e) {
     struct lister *l = ctx;
-    return l->fn(l->ctx, name, size, mtime, is_dir) ? -1 : 0;
+    return l->fn(l->ctx, e) ? -1 : 0;
 }
 
-int utar_list(const char *path, utar_entry_fn fn, void *ctx, char *err, int errcap) {
+int utar_list(const char *path, const struct utar_opts *o, utar_entry_fn fn, void *ctx, char *err, int errcap) {
     if (err && errcap > 0) err[0] = 0;
-    if (utar_kind_of(path) == UTAR_GZ) {
-        int fd = open(path, O_RDONLY);
-        if (fd < 0) return failf(err, errcap, -ENOENT, "cannot open %s", path);
-        struct sys_stat st;
-        unsigned char magic[2], isz[4];
-        int ok = sys_stat(path, &st) == 0 && st.size >= 18 &&
-                 ub_read_at(fd, 0, magic, 2) == 0 && magic[0] == 0x1F && magic[1] == 0x8B &&
-                 ub_read_at(fd, (unsigned long)st.size - 4, isz, 4) == 0;
-        close(fd);
-        if (!ok) return failf(err, errcap, -EINVAL, "%s is not a gzip file", path);
-        char name[UTAR_NAME_MAX];
-        gz_member(path, name, sizeof name);
-        fn(ctx, name, ub_le32(isz), (int64_t)cal_rtc_to_epoch(&st.modified), 0);
-        return 0;
+    if (!o && utar_kind_of(path) == UTAR_GZ) {
+        struct utar_entry e;
+        char *name = 0;
+        int rc = gz_member(path, &e, &name, err, errcap);
+        if (!rc) fn(ctx, &e);
+        free(name);
+        return rc;
     }
-    struct parser *p = calloc(1, sizeof *p);
-    if (!p) return failf(err, errcap, -ENOMEM, "out of memory");
     struct lister l = { fn, ctx };
+    struct parser *p = parser_new(&l, err, errcap);
+    if (!p) return -ENOMEM;
     p->on_entry = list_entry;
-    p->ctx = &l;
-    p->err = err;
-    p->errcap = errcap;
-    int rc = walk(path, p);
-    free(p);
+    int rc = walk(path, o, p);
+    parser_free(p);
     return rc;
 }
 
 // --- extracting -------------------------------------------------------
 
-struct xout {
-    const char *want;
-    int fd, found, done_member, write_failed, stopped;
-    unsigned long long got, total;
-    utar_progress progress;
-    void *ctx;
-};
-
-static int x_entry(void *ctx, const char *name, unsigned long long size, int64_t mtime, int is_dir) {
-    (void)mtime;
-    struct xout *x = ctx;
-    if (x->found) return -1;                       // past it: stop the walk
-    if (is_dir || strcmp(name, x->want)) return 0;
-    x->found = 1;
-    x->total = size;
-    return 1;
-}
-
-static int x_data(void *ctx, const unsigned char *d, unsigned long n) {
-    struct xout *x = ctx;
-    if (!n) return 0;
-    unsigned long put = 0;
-    while (put < n) {
-        long w = write(x->fd, d + put, n - put);
-        if (w <= 0) { x->write_failed = 1; return 1; }
-        put += (unsigned long)w;
-    }
-    x->got += n;
-    if (x->progress && x->progress(x->ctx, (unsigned long)x->got, (unsigned long)x->total)) {
-        x->stopped = 1;
-        return 1;
-    }
-    return 0;
-}
-
-static int gz_file_out(void *ctx, const uint8_t *data, size_t n) {
-    return x_data(ctx, data, (unsigned long)n);
-}
-
-static int extract_to(const char *path, const char *name, const char *out_path, const char *part,
-                      utar_progress progress, void *ctx, char *err, int errcap);
-
-int utar_extract(const char *path, const char *name, const char *out_path,
-                 utar_progress progress, void *ctx, char *err, int errcap) {
-    if (err && errcap > 0) err[0] = 0;
-    char *part;
-    if (asprintf(&part, "%s.part", out_path) < 0) return failf(err, errcap, -ENOMEM, "out of memory");
-    int rc = extract_to(path, name, out_path, part, progress, ctx, err, errcap);
-    free(part);
-    return rc;
-}
-
-static int extract_to(const char *path, const char *name, const char *out_path, const char *part,
-                      utar_progress progress, void *ctx, char *err, int errcap) {
-    struct xout x = { .want = name, .progress = progress, .ctx = ctx };
-    x.fd = open(part, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-    if (x.fd < 0) return failf(err, errcap, -EACCES, "cannot write %s", part);
-
-    int rc = 0;
-    if (utar_kind_of(path) == UTAR_GZ) {
-        char member[UTAR_NAME_MAX];
-        gz_member(path, member, sizeof member);
-        if (strcmp(member, name)) {
-            rc = failf(err, errcap, -ENOENT, "%s is not in %s", name, path);
-        } else {
-            unsigned long n = 0;
-            unsigned char *src = slurp(path, &n, err, errcap);
-            if (!src) rc = -EIO;
-            else {
-                x.found = 1;
-                x.total = n >= 4 ? ub_le32(src + n - 4) : 0;
-                struct uinflate_scratch *sc = malloc(sizeof *sc);
-                size_t outlen = 0;
-                int r = sc ? uinflate(src, n, UINFLATE_GZIP, sc, gz_file_out, &x, &outlen) : -ENOMEM;
-                free(sc);
-                free(src);
-                if (r < 0 && !x.stopped && !x.write_failed)
-                    rc = failf(err, errcap, -EINVAL, "%s: %s", path, uinflate_error());
-                x.total = x.got;   // ISIZE is mod 2^32; the stream's own end is the truth
-            }
-        }
-    } else {
-        struct parser *p = calloc(1, sizeof *p);
-        if (!p) rc = failf(err, errcap, -ENOMEM, "out of memory");
-        else {
-            p->on_entry = x_entry;
-            p->on_data = x_data;
-            p->ctx = &x;
-            p->err = err;
-            p->errcap = errcap;
-            rc = walk(path, p);
-            free(p);
-        }
-        if (!rc && !x.found) rc = failf(err, errcap, -ENOENT, "%s is not in %s", name, path);
-    }
-    if (fsync(x.fd) != 0) x.write_failed = 1;
-    close(x.fd);
-    if (!rc && x.stopped) rc = failf(err, errcap, -EINTR, "stopped");
-    if (!rc && x.write_failed) rc = failf(err, errcap, -EIO, "writing %s failed", part);
-    if (!rc && x.got != x.total)
-        rc = failf(err, errcap, -EINVAL, "%s came out at %llu bytes of %llu", name, x.got, x.total);
-    if (rc < 0) { unlink(part); return rc; }
-    if (rename(part, out_path) != 0) {
-        unlink(part);
-        return failf(err, errcap, -EIO, "cannot rename %s into place", part);
-    }
-    return 0;
-}
-
-// --- many in one pass --------------------------------------------------
-
 struct many {
     utar_route route;
     void *ctx;
+    const char *want;           // utar_extract(): this member alone, `out` given
     utar_progress progress;
     void *pctx;
-    int fd;
-    char *out, *part;   // the member being written: heap
+    const struct utar_opts *o;
+    char *out;                  // the member being written: heap
+    struct upartfile f;
     unsigned long long got, size, done_all;
+    int done;                   // `want` is written
     char *err;
     int errcap, rc;
 };
 
-static int m_entry(void *ctx, const char *name, unsigned long long size, int64_t mtime, int is_dir) {
-    (void)mtime;
-    struct many *m = ctx;
-    free(m->out);
-    free(m->part);
-    m->part = 0;
-    if (!(m->out = m->route(m->ctx, name, size, is_dir)) || is_dir) return 0;
-    if (asprintf(&m->part, "%s.part", m->out) < 0) {
-        m->part = 0;
-        m->rc = failf(m->err, m->errcap, -ENOMEM, "out of memory");
-        return -1;
-    }
-    m->fd = open(m->part, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-    if (m->fd < 0) { m->rc = failf(m->err, m->errcap, -EACCES, "cannot write %s", m->part); return -1; }
+// `m->out` and the member's size are set. The set-ID bits are not taken
+// from an archive.
+static int open_out(struct many *m, const struct utar_entry *e) {
     m->got = 0;
-    m->size = size;
-    return 1;
+    // Whoever is not a command may have a reader waiting for the name.
+    if (upartfile_open(&m->f, m->out, e->mode, e->mtime, !(m->o && m->o->no_sync)) == 0) return 0;
+    return m->rc = failf(m->err, m->errcap, errno == ENOMEM ? -ENOMEM : -EACCES, "cannot write %s", m->out);
 }
 
 static int m_data(void *ctx, const unsigned char *d, unsigned long n) {
     struct many *m = ctx;
+    int to = m->o && m->o->to_fd ? m->o->out_fd : m->f.fd;
     unsigned long put = 0;
     while (put < n) {
-        long w = write(m->fd, d + put, n - put);
-        if (w <= 0) { m->rc = failf(m->err, m->errcap, -EIO, "writing %s failed", m->part); return 1; }
+        long w = write(to, d + put, n - put);
+        if (w <= 0) {
+            m->rc = failf(m->err, m->errcap, -EIO, "writing %s failed", m->out);
+            return 1;
+        }
         put += (unsigned long)w;
     }
     m->got += n;
     m->done_all += n;
-    if (n && m->progress && m->progress(m->pctx, (unsigned long)m->done_all, 0)) {
+    if (n && m->progress && m->progress(m->pctx, (unsigned long)(m->want ? m->got : m->done_all),
+                                        (unsigned long)(m->want ? m->size : 0))) {
         m->rc = failf(m->err, m->errcap, -EINTR, "stopped");
         return 1;
     }
@@ -508,52 +466,108 @@ static int m_data(void *ctx, const unsigned char *d, unsigned long n) {
 
 static int m_end(void *ctx) {
     struct many *m = ctx;
-    int bad = fsync(m->fd) != 0;
-    close(m->fd);
-    m->fd = -1;
-    if (bad || m->got != m->size) {
-        unlink(m->part);
-        m->rc = failf(m->err, m->errcap, -EIO, "%s came out short", m->out);
+    if (m->o && m->o->to_fd) return 0;
+    if (m->got != m->size) {
+        upartfile_drop(&m->f);
+        m->rc = failf(m->err, m->errcap, -EINVAL, "%s came out at %llu bytes of %llu", m->out, m->got, m->size);
         return 1;
     }
-    if (rename(m->part, m->out) != 0) {
-        unlink(m->part);
-        m->rc = failf(m->err, m->errcap, -EIO, "cannot rename %s into place", m->part);
+    if (upartfile_done(&m->f, !(m->o && m->o->no_sync)) != 0) {
+        m->rc = failf(m->err, m->errcap, -EIO, "writing %s failed", m->out);
         return 1;
     }
-    return 0;
+    m->done = 1;
+    return m->want != 0;                        // the one asked for: stop here
 }
 
-int utar_extract_many(const char *path, utar_route route, void *ctx,
+static int m_entry(void *ctx, const struct utar_entry *e) {
+    struct many *m = ctx;
+    if (m->want) {
+        if (e->is_dir || strcmp(e->name, m->want)) return 0;
+    } else {
+        free(m->out);
+        if (!(m->out = m->route(m->ctx, e)) || e->is_dir) return 0;
+    }
+    m->size = e->size;
+    if (m->o && m->o->to_fd) return 1;
+    return open_out(m, e) ? -1 : 1;
+}
+
+static int gz_file_out(void *ctx, const uint8_t *data, size_t n) {
+    return m_data(ctx, data, (unsigned long)n);
+}
+
+// A lone .gz into m->out.
+static int extract_gz(const char *path, const struct utar_entry *e, struct many *m) {
+    unsigned long n = 0;
+    unsigned char *buf = malloc(CHUNK);
+    int fd = open(path, O_RDONLY);
+    int rc = !buf ? failf(m->err, m->errcap, -ENOMEM, "out of memory")
+           : fd < 0 ? failf(m->err, m->errcap, -ENOENT, "cannot open %s", path)
+           : slurp(fd, path, &buf, &n, CHUNK, m->err, m->errcap);
+    if (fd >= 0) close(fd);
+    if (!rc) rc = open_out(m, e);
+    if (!rc) {
+        struct uinflate_scratch *sc = malloc(sizeof *sc);
+        size_t outlen = 0;
+        m->size = e->size;
+        int r = sc ? uinflate(buf, n, UINFLATE_GZIP, sc, gz_file_out, m, &outlen) : -ENOMEM;
+        free(sc);
+        if (r == -ENOMEM) rc = failf(m->err, m->errcap, r, "out of memory");
+        else if (r < 0) rc = m->rc ? m->rc : failf(m->err, m->errcap, -EINVAL, "%s: %s", path, uinflate_error());
+        m->size = m->got;   // ISIZE is mod 2^32; the stream's own end is the truth
+        if (!rc) { m_end(m); rc = m->rc; }
+    }
+    free(buf);
+    return rc;
+}
+
+static int extract(const char *path, struct many *m) {
+    int rc = 0;
+    if (!m->o && utar_kind_of(path) == UTAR_GZ) {
+        struct utar_entry e;
+        char *name = 0;
+        rc = gz_member(path, &e, &name, m->err, m->errcap);
+        if (!rc && m->route) m->out = m->route(m->ctx, &e);
+        if (!rc && m->out && (!m->want || !strcmp(m->want, name))) rc = extract_gz(path, &e, m);
+        free(name);
+    } else {
+        struct parser *p = parser_new(m, m->err, m->errcap);
+        if (!p) rc = -ENOMEM;
+        else {
+            p->on_entry = m_entry;
+            p->on_data = m_data;
+            p->on_end = m_end;
+            rc = walk(path, m->o, p);
+            parser_free(p);
+        }
+    }
+    upartfile_drop(&m->f);                      // a walk that ended mid-member
+    if (m->rc) rc = m->rc;
+    if (!rc && m->want && !m->done) rc = failf(m->err, m->errcap, -ENOENT, "%s is not in %s", m->want, path);
+    free(m->out);
+    return rc;
+}
+
+int utar_extract(const char *path, const char *name, const char *out_path,
+                 utar_progress progress, void *ctx, char *err, int errcap) {
+    if (err && errcap > 0) err[0] = 0;
+    struct many m = { .want = name, .progress = progress, .pctx = ctx, .err = err, .errcap = errcap };
+    if (!(m.out = strdup(out_path))) return failf(err, errcap, -ENOMEM, "out of memory");
+    return extract(path, &m);
+}
+
+int utar_extract_many(const char *path, const struct utar_opts *o, utar_route route, void *ctx,
                       utar_progress progress, void *pctx, char *err, int errcap) {
     if (err && errcap > 0) err[0] = 0;
-    if (utar_kind_of(path) == UTAR_GZ) {           // one member: route it, then extract
-        char member[UTAR_NAME_MAX];
-        gz_member(path, member, sizeof member);
-        char *out = route(ctx, member, 0, 0);
-        if (!out) return 0;
-        int rc = utar_extract(path, member, out, progress, pctx, err, errcap);
-        free(out);
-        return rc;
-    }
-    struct many m = { route, ctx, progress, pctx, -1, 0, 0, 0, 0, 0, err, errcap, 0 };
-    struct parser *p = calloc(1, sizeof *p);
-    if (!p) return failf(err, errcap, -ENOMEM, "out of memory");
-    p->on_entry = m_entry;
-    p->on_data = m_data;
-    p->on_end = m_end;
-    p->ctx = &m;
-    p->err = err;
-    p->errcap = errcap;
-    int rc = walk(path, p);
-    free(p);
-    if (m.fd >= 0) { close(m.fd); unlink(m.part); }   // a walk that ended mid-member
-    free(m.out);
-    free(m.part);
-    return m.rc ? m.rc : rc;
+    struct many m = { .route = route, .ctx = ctx, .progress = progress, .pctx = pctx, .o = o,
+                      .err = err, .errcap = errcap };
+    return extract(path, &m);
 }
 
 // --- writing ----------------------------------------------------------
+
+static const char *label(const struct utar_writer *w) { return w->part ? w->part : "the archive"; }
 
 static int raw_write(int fd, const void *b, unsigned long n) {
     const unsigned char *p = b;
@@ -582,44 +596,94 @@ static int emit(struct utar_writer *w, int last) {
 static int put(struct utar_writer *w, const void *d, unsigned long n) {
     const unsigned char *p = d;
     while (n) {
-        unsigned long room = CHUNK - w->fill, take = n < room ? n : room;
+        unsigned long room = w->cap - w->fill, take = n < room ? n : room;
         memcpy(w->buf + w->fill, p, take);
         w->fill += take; p += take; n -= take;
-        if (w->fill == CHUNK && emit(w, 0)) return -1;
+        if (w->fill == w->cap && emit(w, 0)) return -1;
     }
     return 0;
+}
+
+static int begin(struct utar_writer *w, int gzip, int level) {
+    w->gz = gzip;
+    w->gzs.level = level ? (enum udeflate_level)level : UDEFLATE_NORMAL;
+    w->cap = gzip ? GZ_PIECE : CHUNK;
+    w->buf = malloc(w->cap);
+    w->zcap = (unsigned long)udeflate_bound(w->cap) + 64;
+    w->zbuf = gzip ? malloc(w->zcap) : 0;
+    return w->buf && (!gzip || w->zbuf);
+}
+
+// A plain file's mode, not a program's: 0644 of what the umask allows.
+static void chmod_plain(int fd) {
+    struct stat st;
+    if (fstat(fd, &st) == 0) fchmod(fd, st.st_mode & 0644);
 }
 
 int utar_create_begin(struct utar_writer *w, const char *out_path, int gzip, int level,
                       char *err, int errcap) {
     memset(w, 0, sizeof *w);
     w->fd = -1;
-    if (!(w->out = strdup(out_path)) || asprintf(&w->part, "%s.part", out_path) < 0) {
-        w->part = 0;
+    if (!(w->out = strdup(out_path)) || !begin(w, gzip, level)) { utar_create_abort(w); return failf(err, errcap, -ENOMEM, "out of memory"); }
+    if ((w->fd = upartfile_scratch(out_path, &w->part)) < 0) {
         utar_create_abort(w);
-        return failf(err, errcap, -ENOMEM, "out of memory");
+        return failf(err, errcap, -EACCES, "cannot write %s", out_path);
     }
-    w->gz = gzip;
-    w->gzs.level = level ? (enum udeflate_level)level : UDEFLATE_NORMAL;
-    w->buf = malloc(CHUNK);
-    w->zcap = (unsigned long)udeflate_bound(CHUNK) + 64;
-    w->zbuf = gzip ? malloc(w->zcap) : 0;
-    if (!w->buf || (gzip && !w->zbuf)) { utar_create_abort(w); return failf(err, errcap, -ENOMEM, "out of memory"); }
-    w->fd = open(w->part, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-    if (w->fd < 0) { utar_create_abort(w); return failf(err, errcap, -EACCES, "cannot write %s", w->part); }
+    chmod_plain(w->fd);
     return 0;
 }
 
+int utar_create_fd(struct utar_writer *w, int fd, int gzip, int level, char *err, int errcap) {
+    memset(w, 0, sizeof *w);
+    w->fd = fd;
+    if (begin(w, gzip, level)) return 0;
+    utar_create_abort(w);
+    return failf(err, errcap, -ENOMEM, "out of memory");
+}
+
 static void oct(unsigned char *f, int width, unsigned long long v) {
-    // width-1 octal digits and a NUL, the form every tar reads.
+    // width-1 octal digits and a NUL, the form every tar reads; one that
+    // does not fit is GNU's base-256, the top bit set.
+    if (v >> (3 * (width - 1) < 64 ? 3 * (width - 1) : 63)) {
+        for (int i = width - 1; i >= 0; i--) { f[i] = (unsigned char)v; v >>= 8; }
+        f[0] |= 0x80;
+        return;
+    }
     f[width - 1] = 0;
     for (int i = width - 2; i >= 0; i--) { f[i] = (unsigned char)('0' + (v & 7)); v >>= 3; }
 }
 
+static int seal(struct utar_writer *w, unsigned char *h) {
+    memset(h + 148, ' ', 8);
+    unsigned long sum = 0;
+    for (int i = 0; i < BLOCK; i++) sum += h[i];
+    oct(h + 148, 7, sum);
+    h[155] = ' ';
+    return put(w, h, BLOCK);
+}
+
+static const unsigned char ZEROES[BLOCK * 2];
+
+// The names of `uid` and `gid`, kept from one member to the next.
+static void owner_names(struct utar_writer *w, unsigned uid, unsigned gid) {
+    if (w->named && w->uid == uid && w->gid == gid) return;
+    char *buf = malloc(4096);
+    struct passwd pw, *pr = 0;
+    struct group gr, *g = 0;
+    w->uname[0] = w->gname[0] = 0;
+    if (buf && getpwuid_r(uid, &pw, buf, 4096, &pr) == 0 && pr) snprintf(w->uname, sizeof w->uname, "%s", pr->pw_name);
+    if (buf && getgrgid_r(gid, &gr, buf, 4096, &g) == 0 && g) snprintf(w->gname, sizeof w->gname, "%s", g->gr_name);
+    free(buf);
+    w->uid = uid;
+    w->gid = gid;
+    w->named = 1;
+}
+
 // One ustar header. A name ustar cannot hold (100 bytes, or a 155-byte
-// prefix and 100 at a '/') goes first as a GNU long-name member.
-static int header_out(struct utar_writer *w, const char *name, int type,
-                      unsigned long long size, int64_t mtime, unsigned mode) {
+// prefix and 100 at a '/') goes first as a GNU long-name member. `st`
+// NULL: a folder with nothing on the disk to take its mode from.
+static int header_out(struct utar_writer *w, const char *name, int type, unsigned long long size,
+                      const struct stat *st) {
     unsigned char h[BLOCK];
     size_t len = strlen(name);
     const char *base = name, *prefix = "";
@@ -636,74 +700,61 @@ static int header_out(struct utar_writer *w, const char *name, int type,
             oct(h + 124, 12, len + 1); oct(h + 136, 12, 0);
             h[156] = 'L';
             memcpy(h + 257, "ustar  ", 8);
-            memset(h + 148, ' ', 8);
-            unsigned long sum = 0;
-            for (int i = 0; i < BLOCK; i++) sum += h[i];
-            oct(h + 148, 7, sum); h[155] = ' ';
-            unsigned char pad[BLOCK];
-            memset(pad, 0, sizeof pad);
-            if (put(w, h, BLOCK) || put(w, name, len + 1) ||
-                put(w, pad, (BLOCK - (len + 1) % BLOCK) % BLOCK)) return -1;
+            if (seal(w, h) || put(w, name, len + 1) || put(w, ZEROES, pad_of(len + 1))) return -1;
             base = name;   // truncated below; the long name is what readers use
         }
     }
+    unsigned uid = st ? st->st_uid : 0, gid = st ? st->st_gid : 0;
+    owner_names(w, uid, gid);
     memset(h, 0, sizeof h);
     memcpy(h, base, strlen(base) < 100 ? strlen(base) : 100);
-    oct(h + 100, 8, mode);
-    oct(h + 108, 8, 0);
-    oct(h + 116, 8, 0);
+    oct(h + 100, 8, st ? st->st_mode & 07777 : 0755);
+    oct(h + 108, 8, uid);
+    oct(h + 116, 8, gid);
     oct(h + 124, 12, size);
-    oct(h + 136, 12, mtime > 0 ? (unsigned long long)mtime : 0);
+    oct(h + 136, 12, st && st->st_mtime > 0 ? (unsigned long long)st->st_mtime : 0);
     h[156] = (unsigned char)type;
     memcpy(h + 257, "ustar", 6);
     memcpy(h + 263, "00", 2);
-    memcpy(h + 265, "root", 4);
-    memcpy(h + 297, "root", 4);
+    memcpy(h + 265, w->uname, strlen(w->uname));
+    memcpy(h + 297, w->gname, strlen(w->gname));
     if (plen) memcpy(h + 345, prefix, plen);
-    memset(h + 148, ' ', 8);
-    unsigned long sum = 0;
-    for (int i = 0; i < BLOCK; i++) sum += h[i];
-    oct(h + 148, 7, sum);
-    h[155] = ' ';
-    return put(w, h, BLOCK);
+    return seal(w, h);
 }
 
-static int64_t mtime_of(const char *path) {
-    struct sys_stat st;
-    return sys_stat(path, &st) == 0 ? (int64_t)cal_rtc_to_epoch(&st.modified) : 0;
-}
-
-int utar_add_dir(struct utar_writer *w, const char *name, char *err, int errcap) {
-    char n[UTAR_NAME_MAX + 2];
+int utar_add_dir(struct utar_writer *w, const char *name, const char *src_path, char *err, int errcap) {
+    struct stat st;
+    if (src_path && stat(src_path, &st) != 0) return failf(err, errcap, -ENOENT, "cannot read %s", src_path);
     size_t l = strlen(name);
-    if (snprintf(n, sizeof n, "%s%s", name, l && name[l - 1] == '/' ? "" : "/") >= (int)sizeof n)
-        return failf(err, errcap, -ENAMETOOLONG, "%s: name too long", name);
-    if (header_out(w, n, '5', 0, 0, 0755)) return failf(err, errcap, -EIO, "writing %s failed", w->part);
-    return 0;
+    char *n;
+    if (asprintf(&n, "%s%s", name, l && name[l - 1] == '/' ? "" : "/") < 0)
+        return failf(err, errcap, -ENOMEM, "out of memory");
+    int bad = header_out(w, n, '5', 0, src_path ? &st : 0);
+    free(n);
+    return bad ? failf(err, errcap, -EIO, "writing %s failed", label(w)) : 0;
 }
 
 int utar_add_file(struct utar_writer *w, const char *name, const char *src_path,
                   utar_progress progress, void *ctx, char *err, int errcap) {
-    struct sys_stat st;
-    if (sys_stat(src_path, &st) != 0) return failf(err, errcap, -ENOENT, "cannot read %s", src_path);
-    if (strlen(name) >= UTAR_NAME_MAX) return failf(err, errcap, -ENAMETOOLONG, "%s: name too long", name);
-    unsigned long long size = st.size;
-    if (size >= (1ull << 33)) return failf(err, errcap, -E2BIG, "%s is too big for a tar here", src_path);
+    struct stat st;
     int fd = open(src_path, O_RDONLY);
-    if (fd < 0) return failf(err, errcap, -EACCES, "cannot open %s", src_path);
-    if (header_out(w, name, '0', size, mtime_of(src_path), 0644)) {
-        close(fd);
-        return failf(err, errcap, -EIO, "writing %s failed", w->part);
-    }
+    if (fd < 0) return failf(err, errcap, errno == ENOENT ? -ENOENT : -EACCES, "cannot open %s", src_path);
+    if (fstat(fd, &st) != 0) { close(fd); return failf(err, errcap, -EIO, "cannot read %s", src_path); }
+    unsigned long long size = (unsigned long long)st.st_size;
     unsigned char *buf = malloc(CHUNK);
     if (!buf) { close(fd); return failf(err, errcap, -ENOMEM, "out of memory"); }
+    if (header_out(w, name, '0', size, &st)) {
+        free(buf);
+        close(fd);
+        return failf(err, errcap, -EIO, "writing %s failed", label(w));
+    }
     unsigned long long done = 0;
     int rc = 0;
     while (done < size) {
         long r = read(fd, buf, CHUNK);
         if (r <= 0) break;
         if ((unsigned long long)r > size - done) r = (long)(size - done);
-        if (put(w, buf, (unsigned long)r)) { rc = failf(err, errcap, -EIO, "writing %s failed", w->part); break; }
+        if (put(w, buf, (unsigned long)r)) { rc = failf(err, errcap, -EIO, "writing %s failed", label(w)); break; }
         done += (unsigned long long)r;
         if (progress && progress(ctx, (unsigned long)done, (unsigned long)size)) {
             rc = failf(err, errcap, -EINTR, "stopped");
@@ -713,40 +764,37 @@ int utar_add_file(struct utar_writer *w, const char *name, const char *src_path,
     free(buf);
     close(fd);
     if (!rc && done != size) rc = failf(err, errcap, -EIO, "%s changed while it was read", src_path);
-    if (!rc) {
-        unsigned char pad[BLOCK];
-        memset(pad, 0, sizeof pad);
-        if (put(w, pad, (unsigned long)((BLOCK - size % BLOCK) % BLOCK)))
-            rc = failf(err, errcap, -EIO, "writing %s failed", w->part);
-    }
+    if (!rc && put(w, ZEROES, pad_of(size))) rc = failf(err, errcap, -EIO, "writing %s failed", label(w));
     return rc;
 }
 
-int utar_create_end(struct utar_writer *w, char *err, int errcap) {
-    unsigned char zero[BLOCK * 2];
-    memset(zero, 0, sizeof zero);
-    int bad = put(w, zero, sizeof zero) || emit(w, 1) || fsync(w->fd) != 0;
-    close(w->fd);
-    w->fd = -1;
+static void release(struct utar_writer *w) {
     free(w->buf); free(w->zbuf);
+    free(w->part); free(w->out);
     w->buf = w->zbuf = 0;
-    int rc = 0;
+    w->part = w->out = 0;
+}
+
+int utar_create_end(struct utar_writer *w, char *err, int errcap) {
+    int bad = put(w, ZEROES, sizeof ZEROES) || emit(w, 1), rc = 0;
+    if (w->part) {
+        bad |= fsync(w->fd) != 0;
+        close(w->fd);
+    }
+    w->fd = -1;
     if (bad) {
-        unlink(w->part);
-        rc = failf(err, errcap, -EIO, "finishing %s failed", w->part);
-    } else if (rename(w->part, w->out) != 0) {
+        if (w->part) unlink(w->part);
+        rc = failf(err, errcap, -EIO, "finishing %s failed", label(w));
+    } else if (w->part && rename(w->part, w->out) != 0) {
         unlink(w->part);
         rc = failf(err, errcap, -EIO, "cannot rename %s into place", w->part);
     }
-    free(w->part); free(w->out);
-    w->part = w->out = 0;
+    release(w);
     return rc;
 }
 
 void utar_create_abort(struct utar_writer *w) {
-    if (w->fd >= 0) { close(w->fd); w->fd = -1; unlink(w->part); }
-    free(w->buf); free(w->zbuf);
-    free(w->part); free(w->out);
-    w->buf = w->zbuf = 0;
-    w->part = w->out = 0;
+    if (w->part && w->fd >= 0) { close(w->fd); unlink(w->part); }
+    w->fd = -1;
+    release(w);
 }

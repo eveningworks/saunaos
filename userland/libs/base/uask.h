@@ -19,6 +19,11 @@ extern "C" {
 // 1 yes, 0 no, UASK_NO_TERMINAL. `dflt` is 1 for [Y/n], 0 for [y/N].
 int uask_yes_no(const char *question, int dflt);
 
+// A question with other answers, unzip's "[y]es, [n]o, [A]ll, [N]one":
+// the first letter typed that is in `keys`, case and all; anything else
+// asks again. 0 at the end of input, UASK_NO_TERMINAL.
+int uask_key(const char *question, const char *keys);
+
 #ifdef __cplusplus
 }
 #endif

@@ -60,11 +60,11 @@ static long read_file(const char *path, char *buf, size_t cap) {
 }
 
 static int listed, list_ok = 1;
-static int list_one(void *ctx, const char *name, unsigned long size, unsigned long packed,
-                    unsigned d, unsigned t) {
-    (void)ctx; (void)d; (void)t;
-    if (listed == 0) list_ok &= !strcmp(name, "hello.txt") && size == 16 && packed == 16;
-    if (listed == 1) list_ok &= !strcmp(name, "dir/lorem.txt") && size == 1808 && packed == 75;
+static int list_one(void *ctx, const struct uzip_entry *e) {
+    (void)ctx;
+    // Python's zipfile gives a member 0600 when nothing says otherwise.
+    if (listed == 0) list_ok &= !strcmp(e->name, "hello.txt") && e->size == 16 && e->packed == 16 && e->mode == 0600;
+    if (listed == 1) list_ok &= !strcmp(e->name, "dir/lorem.txt") && e->size == 1808 && e->packed == 75;
     listed++;
     return 0;
 }

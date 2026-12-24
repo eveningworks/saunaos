@@ -319,11 +319,84 @@ static uint32_t le32(const uint8_t *d) {
            ((uint32_t)d[2] << 16) | ((uint32_t)d[3] << 24);
 }
 
+static void sink_init(struct sink *s, struct uinflate_scratch *scratch, enum uinflate_wrap wrap,
+                      uinflate_out out, void *ctx) {
+    memset(s, 0, sizeof *s);
+    s->win = scratch->window;
+    s->buf = scratch->chunk;
+    s->out = out;
+    s->ctx = ctx;
+    s->adler_a = 1;
+    s->crc = KCRC32_INIT;
+    s->want_adler = wrap == UINFLATE_ZLIB;
+    s->want_crc = wrap == UINFLATE_GZIP;
+}
+
+// Where the deflate stream starts in the gzip member at `d`, or an errno.
+static long gzip_header(const uint8_t *d, size_t n) {
+    if (n < 18) ZFAIL(-EINVAL, "too short to be a gzip member");
+    if (d[0] != 0x1F || d[1] != 0x8B) ZFAIL(-EINVAL, "no gzip magic");
+    if (d[2] != 8) ZFAIL(-ENOTSUP, "a gzip member compressed with something other than deflate");
+    unsigned flg = d[3];
+    if (flg & 0xE0) ZFAIL(-EINVAL, "a gzip member sets reserved flags");
+    size_t p = 10;
+    if (flg & 0x04) {                     // FEXTRA
+        if (p + 2 > n) ZFAIL(-EINVAL, "a truncated gzip extra field");
+        size_t xlen = (size_t)d[p] | ((size_t)d[p + 1] << 8);
+        p += 2 + xlen;
+    }
+    if (flg & 0x08) { while (p < n && d[p]) p++; p++; }   // FNAME
+    if (flg & 0x10) { while (p < n && d[p]) p++; p++; }   // FCOMMENT
+    if (flg & 0x02) p += 2;                                // FHCRC
+    if (p + 8 > n) ZFAIL(-EINVAL, "a truncated gzip member");
+    return (long)p;
+}
+
+// A GZIP FILE IS A SERIES OF MEMBERS (RFC 1952 2.2), read as one: `cat
+// a.gz b.gz`, and pigz and bgzip, which write many. Zeroes after the last
+// are a tape's padding; anything else there is refused.
+static int inflate_gzip(const uint8_t *d, size_t n, struct uinflate_scratch *scratch,
+                        uinflate_out out, void *ctx, size_t *out_len) {
+    size_t at = 0, total = 0;
+    int rc;
+    do {
+        long start = gzip_header(d + at, n - at);
+        if (start < 0) { rc = (int)start; break; }
+        struct sink s;
+        sink_init(&s, scratch, UINFLATE_GZIP, out, ctx);
+        struct bitr b = { d + at + start, n - at - (size_t)start, 0, 0, 0, 0 };
+        rc = inflate_blocks(&b, &s, scratch, 0);
+        if (rc == 0 && sink_flush(&s) < 0) { g_err = "the reader stopped"; rc = -EIO; }
+        total += s.total;
+        if (rc) break;
+        // br_bit() takes a byte at a time, so `pos` is where the trailer starts.
+        at += (size_t)start + b.pos;
+        if (n - at < 8) { g_err = "a truncated gzip member"; rc = -EINVAL; break; }
+        // ISIZE is the length modulo 2^32, so this compares the low word:
+        // a >4 GiB member is not wrong, it is bigger than the field.
+        if (le32(d + at) != KCRC32_FINAL(s.crc)) {
+            g_err = "the gzip member's crc32 does not match";
+            rc = -EINVAL;
+        } else if (le32(d + at + 4) != (uint32_t)s.total) {
+            g_err = "the gzip member's length does not match";
+            rc = -EINVAL;
+        }
+        at += 8;
+        if (rc == 0 && at < n && d[at] == 0) {
+            while (at < n && d[at] == 0) at++;
+            if (at < n) { g_err = "bytes after the end of the gzip stream"; rc = -EINVAL; }
+        }
+    } while (rc == 0 && at < n);
+    if (out_len) *out_len = total;
+    return rc;
+}
+
 int uinflate(const void *src, size_t n, enum uinflate_wrap wrap,
              struct uinflate_scratch *scratch,
              uinflate_out out, void *ctx, size_t *out_len) {
     if (!scratch) ZFAIL(-EINVAL, "no scratch buffer");
     const uint8_t *d = src;
+    if (wrap == UINFLATE_GZIP) return inflate_gzip(d, n, scratch, out, ctx, out_len);
     size_t start = 0, trailer = 0;
 
     if (wrap == UINFLATE_ZLIB || wrap == UINFLATE_ZLIB_OPEN) {
@@ -335,60 +408,18 @@ int uinflate(const void *src, size_t n, enum uinflate_wrap wrap,
         if (d[1] & 0x20) ZFAIL(-ENOTSUP, "a preset dictionary, which this build has no way to supply");
         start = 2;
         trailer = wrap == UINFLATE_ZLIB ? 4 : 0;
-    } else if (wrap == UINFLATE_GZIP) {
-        if (n < 18) ZFAIL(-EINVAL, "too short to be a gzip member");
-        if (d[0] != 0x1F || d[1] != 0x8B) ZFAIL(-EINVAL, "no gzip magic");
-        if (d[2] != 8) ZFAIL(-ENOTSUP, "a gzip member compressed with something other than deflate");
-        unsigned flg = d[3];
-        if (flg & 0xE0) ZFAIL(-EINVAL, "a gzip member sets reserved flags");
-        size_t p = 10;
-        if (flg & 0x04) {                     // FEXTRA
-            if (p + 2 > n) ZFAIL(-EINVAL, "a truncated gzip extra field");
-            size_t xlen = (size_t)d[p] | ((size_t)d[p + 1] << 8);
-            p += 2 + xlen;
-        }
-        if (flg & 0x08) { while (p < n && d[p]) p++; p++; }   // FNAME
-        if (flg & 0x10) { while (p < n && d[p]) p++; p++; }   // FCOMMENT
-        if (flg & 0x02) p += 2;                                // FHCRC
-        if (p + 8 > n) ZFAIL(-EINVAL, "a truncated gzip member");
-        start = p;
-        trailer = 8;
     }
-
     if (start + trailer > n) ZFAIL(-EINVAL, "a truncated stream");
 
     struct sink s;
-    memset(&s, 0, sizeof s);
-    s.win = scratch->window;
-    s.buf = scratch->chunk;
-    s.out = out;
-    s.ctx = ctx;
-    s.adler_a = 1;
-    s.crc = KCRC32_INIT;
-    s.want_adler = wrap == UINFLATE_ZLIB;
-    s.want_crc = wrap == UINFLATE_GZIP;
-
+    sink_init(&s, scratch, wrap, out, ctx);
     struct bitr b = { d + start, n - start - trailer, 0, 0, 0, 0 };
     int rc = inflate_blocks(&b, &s, scratch, wrap == UINFLATE_ZLIB_OPEN);
     if (rc == 0 && sink_flush(&s) < 0) { g_err = "the reader stopped"; rc = -EIO; }
 
-    if (rc == 0 && wrap == UINFLATE_ZLIB) {
-        uint32_t want = be32(d + n - 4);
-        if (want != ((s.adler_b << 16) | s.adler_a)) {
-            g_err = "the zlib stream's adler32 does not match";
-            rc = -EINVAL;
-        }
-    } else if (rc == 0 && wrap == UINFLATE_GZIP) {
-        if (le32(d + n - 8) != KCRC32_FINAL(s.crc)) {
-            g_err = "the gzip member's crc32 does not match";
-            rc = -EINVAL;
-        } else if (le32(d + n - 4) != (uint32_t)s.total) {
-            // ISIZE is the length modulo 2^32, so this compares the low
-            // word rather than the total -- a >4 GiB member is not wrong,
-            // it is merely bigger than the field.
-            g_err = "the gzip member's length does not match";
-            rc = -EINVAL;
-        }
+    if (rc == 0 && wrap == UINFLATE_ZLIB && be32(d + n - 4) != ((s.adler_b << 16) | s.adler_a)) {
+        g_err = "the zlib stream's adler32 does not match";
+        rc = -EINVAL;
     }
 
     if (out_len) *out_len = s.total;
@@ -418,8 +449,7 @@ int uinflate_into(const void *src, size_t n, enum uinflate_wrap wrap,
 
 // --- compressing ------------------------------------------------------
 //
-// One module, both directions, one place to test. See uinflate.h on why
-// it stays greedy and fixed-Huffman.
+// One module, both directions, one place to test.
 
 struct bitw {
     uint8_t *buf;
@@ -454,34 +484,56 @@ static uint32_t bit_reverse(uint32_t v, int n) {
     return r;
 }
 
-static void bw_fixed_sym(struct bitw *b, int sym) {
-    if (sym < 144)      bw_bits(b, bit_reverse(0x30 + sym, 8), 8);
-    else if (sym < 256) bw_bits(b, bit_reverse(0x190 + sym - 144, 9), 9);
-    else if (sym < 280) bw_bits(b, bit_reverse(sym - 256, 7), 7);
-    else                bw_bits(b, bit_reverse(0xC0 + sym - 280, 8), 8);
+// uinflate_len_base[] and uinflate_dist_base[] turned round: which code
+// a length (3..258) or a distance (1..32768) falls in.
+static int len_code(int len) {
+    int l = len - 3;
+    if (len == 258) return 28;
+    if (l < 8) return l;
+    int n = 31 - __builtin_clz((unsigned)l);
+    return (n - 1) * 4 + ((l >> (n - 2)) & 3);
 }
 
-static void bw_match(struct bitw *b, int len, int dist) {
-    int lc = 28;
-    while (lc > 0 && len < uinflate_len_base[lc]) lc--;
-    bw_fixed_sym(b, 257 + lc);
-    if (uinflate_len_extra[lc]) bw_bits(b, (uint32_t)(len - uinflate_len_base[lc]), uinflate_len_extra[lc]);
-
-    int dc = 29;
-    while (dc > 0 && dist < uinflate_dist_base[dc]) dc--;
-    bw_bits(b, bit_reverse((uint32_t)dc, 5), 5);
-    if (uinflate_dist_extra[dc])
-        bw_bits(b, (uint32_t)(dist - uinflate_dist_base[dc]), uinflate_dist_extra[dc]);
+static int dist_code(int dist) {
+    int d = dist - 1;
+    if (d < 4) return d;
+    int n = 31 - __builtin_clz((unsigned)d);
+    return 2 * n + ((d >> (n - 1)) & 1);
 }
 
 #define DEF_HBITS  15
 #define DEF_HSIZE  (1 << DEF_HBITS)
 #define DEF_MINLEN 3
 #define DEF_MAXLEN 258
-#define DEF_PROBES 32   // chain depth: the whole speed/ratio dial here
-// A LIVE stream's (udeflate_sync()): a frame is sent once, and late is
-// worse than large. On a 1080p desktop's ZRLE tiles, 8 cost 1% in size.
+#define DEF_FAR    4096   // a 3-byte match from further away costs more than 3 literals
+// A LIVE stream's chain depth (udeflate_sync()): a frame is sent once,
+// and late is worse than large. On a 1080p desktop's ZRLE tiles, 8 cost
+// 1% in size.
 #define DEF_PROBES_LIVE 8
+#define DEF_LAZY_MIN    16   // a depth from here on also looks one byte ahead
+#define DEF_TOKENS 16384     // literals and matches in one block
+
+#define LIT_SYMS  286
+#define DIST_SYMS 30
+#define CL_SYMS   19
+
+struct hcode {
+    uint32_t freq[LIT_SYMS + 2];
+    uint16_t code[LIT_SYMS + 2];   // reversed already
+    uint8_t  len[LIT_SYMS + 2];
+};
+
+struct deflater {
+    int32_t head[DEF_HSIZE], prev[WSIZE];
+    // A literal, or a match: the top bit, distance - 1, length - 3.
+    uint32_t tok[DEF_TOKENS];
+    int ntok;
+    struct hcode lit, dist, cl;
+    uint32_t sorted[LIT_SYMS + 2];
+    uint16_t order[LIT_SYMS + 2];
+    uint8_t  lens[LIT_SYMS + DIST_SYMS], rle[LIT_SYMS + DIST_SYMS], rle_extra[LIT_SYMS + DIST_SYMS];
+    int nrle;
+};
 
 static uint32_t def_hash(const uint8_t *p) {
     return (((uint32_t)p[0] << 10) ^ ((uint32_t)p[1] << 5) ^ (uint32_t)p[2])
@@ -490,72 +542,311 @@ static uint32_t def_hash(const uint8_t *p) {
 
 size_t udeflate_bound(size_t n) { return n + n / 8 + 128; }
 
-// One fixed-Huffman block of `src` into `b`: greedy LZ77 over this
-// input alone, so a block never reaches back into an earlier one -- which
-// is what lets a stream be cut into independently made pieces.
-static int deflate_block(const uint8_t *src, size_t n, struct bitw *b, int final, int probes_max) {
-    int32_t *head_tbl = malloc((size_t)DEF_HSIZE * sizeof *head_tbl);
-    int32_t *prev = malloc((size_t)WSIZE * sizeof *prev);
-    if (!head_tbl || !prev) {
-        free(head_tbl); free(prev);
-        ZFAIL(-ENOMEM, "no memory for the match tables");
+// Canonical codes from the lengths (RFC 1951 3.2.2).
+static void codes_from_lengths(struct hcode *h, int n) {
+    uint32_t count[MAXBITS + 1] = { 0 }, next[MAXBITS + 2] = { 0 };
+    for (int i = 0; i < n; i++) count[h->len[i]]++;
+    count[0] = 0;
+    for (int b = 1; b <= MAXBITS; b++) next[b + 1] = (next[b] + count[b]) << 1;
+    for (int i = 0; i < n; i++)
+        h->code[i] = h->len[i] ? (uint16_t)bit_reverse(next[h->len[i]]++, h->len[i]) : 0;
+}
+
+// The code lengths of a minimum-redundancy code, in place, from
+// frequencies in ascending order (Moffat and Katajainen, 1995).
+static void min_redundancy(uint32_t *a, int n) {
+    a[0] += a[1];
+    int root = 0, leaf = 2;
+    for (int next = 1; next < n - 1; next++) {
+        if (leaf >= n || a[root] < a[leaf]) { a[next] = a[root]; a[root++] = (uint32_t)next; }
+        else a[next] = a[leaf++];
+        if (leaf >= n || (root < next && a[root] < a[leaf])) { a[next] += a[root]; a[root++] = (uint32_t)next; }
+        else a[next] += a[leaf++];
     }
-    for (int i = 0; i < DEF_HSIZE; i++) head_tbl[i] = -1;
-    for (int i = 0; i < WSIZE; i++) prev[i] = -1;
+    a[n - 2] = 0;
+    for (int next = n - 3; next >= 0; next--) a[next] = a[a[next]] + 1;
+    int avail = 1, depth = 0, next = n - 1;
+    root = n - 2;
+    while (avail > 0) {
+        int used = 0;
+        while (root >= 0 && a[root] == (uint32_t)depth) { used++; root--; }
+        while (avail > used) { a[next--] = (uint32_t)depth; avail--; }
+        avail = 2 * used;
+        depth++;
+    }
+}
 
-    bw_bits(b, final ? 1 : 0, 1); // BFINAL
-    bw_bits(b, 1, 2);             // BTYPE = fixed Huffman
+// Lengths and codes for `h`'s frequencies, none longer than `max` bits.
+// AT LEAST TWO SYMBOLS GET A CODE, used or not: a one-symbol code is
+// incomplete, which some decoders refuse (zlib forces two as well).
+static void huff_make(struct deflater *d, struct hcode *h, int n, int max) {
+    int used = 0;
+    for (int i = 0; i < n; i++) used += h->freq[i] != 0;
+    for (int i = 0; used < 2; i++) if (!h->freq[i]) { h->freq[i] = 1; used++; }
 
-    size_t pos = 0;
-    while (pos < n) {
-        int best_len = 0, best_dist = 0;
-        if (pos + DEF_MINLEN <= n) {
-            uint32_t h = def_hash(src + pos);
-            int32_t cand = head_tbl[h];
-            int probes = probes_max;
-            while (cand >= 0 && probes-- > 0) {
-                size_t distance = pos - (size_t)cand;
-                if (distance == 0 || distance > WSIZE) break;
-                size_t maxl = n - pos;
-                if (maxl > DEF_MAXLEN) maxl = DEF_MAXLEN;
-                size_t l = 0;
-                while (l < maxl && src[cand + l] == src[pos + l]) l++;
-                if ((int)l > best_len) {
-                    best_len = (int)l;
-                    best_dist = (int)distance;
-                    if (best_len >= DEF_MAXLEN) break;
-                }
-                cand = prev[(size_t)cand & (WSIZE - 1)];
+    int m = 0;
+    for (int i = 0; i < n; i++) if (h->freq[i]) d->order[m++] = (uint16_t)i;
+    for (int gap = m / 2; gap > 0; gap /= 2)          // a shell sort: ~300 at most
+        for (int i = gap; i < m; i++) {
+            uint16_t v = d->order[i];
+            int j = i;
+            for (; j >= gap && h->freq[d->order[j - gap]] > h->freq[v]; j -= gap) d->order[j] = d->order[j - gap];
+            d->order[j] = v;
+        }
+    for (int i = 0; i < m; i++) d->sorted[i] = h->freq[d->order[i]];
+    min_redundancy(d->sorted, m);
+
+    // Too long a code is cut to `max`, and the space that oversubscribes
+    // is taken back from the shorter ones, a leaf at a time.
+    uint32_t count[MAXBITS + 2] = { 0 }, total = 0;
+    for (int i = 0; i < m; i++) count[d->sorted[i] > (uint32_t)max ? (uint32_t)max : d->sorted[i]]++;
+    for (int b = 1; b <= max; b++) total += count[b] << (max - b);
+    for (; total > (1u << max); total--) {
+        count[max]--;
+        for (int b = max - 1; b > 0; b--)
+            if (count[b]) { count[b]--; count[b + 1] += 2; break; }
+    }
+    memset(h->len, 0, sizeof h->len);
+    for (int i = 0, b = max; b > 0; b--)              // the rarest get the longest
+        for (uint32_t k = 0; k < count[b]; k++) h->len[d->order[i++]] = (uint8_t)b;
+    codes_from_lengths(h, n);
+}
+
+static void rle_put(struct deflater *d, int sym, int extra) {
+    d->rle[d->nrle] = (uint8_t)sym;
+    d->rle_extra[d->nrle++] = (uint8_t)extra;
+    d->cl.freq[sym]++;
+}
+
+// The two codes' lengths as RFC 1951's repeat symbols, and their own code.
+static void rle_lengths(struct deflater *d, int hlit, int hdist) {
+    int n = hlit + hdist;
+    memcpy(d->lens, d->lit.len, (size_t)hlit);
+    memcpy(d->lens + hlit, d->dist.len, (size_t)hdist);
+    d->nrle = 0;
+    memset(d->cl.freq, 0, sizeof d->cl.freq);
+    for (int i = 0; i < n; ) {
+        int v = d->lens[i], run = 1;
+        while (i + run < n && d->lens[i + run] == v) run++;
+        i += run;
+        if (v) { rle_put(d, v, 0); run--; }
+        while (run >= 3) {
+            int most = v ? 6 : 138, k = run < most ? run : most;
+            if (v) rle_put(d, 16, k - 3);
+            else if (k <= 10) rle_put(d, 17, k - 3);
+            else rle_put(d, 18, k - 11);
+            run -= k;
+        }
+        while (run-- > 0) rle_put(d, v, 0);
+    }
+    huff_make(d, &d->cl, CL_SYMS, 7);
+}
+
+static const uint8_t CL_ORDER[CL_SYMS] = {
+    16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15
+};
+
+static int cl_extra(int sym) { return sym == 16 ? 2 : sym == 17 ? 3 : sym == 18 ? 7 : 0; }
+
+static void fixed_codes(struct deflater *d) {
+    for (int i = 0; i < LIT_SYMS + 2; i++) d->lit.len[i] = i < 144 ? 8 : i < 256 ? 9 : i < 280 ? 7 : 8;
+    memset(d->dist.len, 5, DIST_SYMS);
+    codes_from_lengths(&d->lit, LIT_SYMS + 2);
+    codes_from_lengths(&d->dist, DIST_SYMS);
+}
+
+static uint64_t coded_bits(const struct hcode *h, int n) {
+    uint64_t bits = 0;
+    for (int i = 0; i < n; i++) bits += (uint64_t)h->freq[i] * h->len[i];
+    return bits;
+}
+
+static void put_stored(struct bitw *b, const uint8_t *src, size_t n, int final) {
+    do {
+        size_t k = n < 65535 ? n : 65535;
+        bw_bits(b, final && k == n ? 1 : 0, 1);
+        bw_bits(b, 0, 2);
+        bw_flush(b);
+        bw_bits(b, (uint32_t)k, 16);
+        bw_bits(b, (uint32_t)k ^ 0xFFFFu, 16);
+        if (b->full || b->cap - b->len < k) { b->full = 1; return; }
+        memcpy(b->buf + b->len, src, k);
+        b->len += k;
+        src += k;
+        n -= k;
+    } while (n);
+}
+
+// The collected tokens, which spell `src`'s `n` bytes, as one block of
+// whichever kind is smallest -- `fixed`: always the fixed code.
+static void put_block(struct deflater *d, struct bitw *b, const uint8_t *src, size_t n, int final, int fixed) {
+    int hlit = LIT_SYMS, hdist = DIST_SYMS, hclen = CL_SYMS;
+    d->lit.freq[256]++;                               // end of block
+    if (!fixed) {
+        uint64_t extra = 0;
+        for (int i = 0; i < 29; i++) extra += (uint64_t)d->lit.freq[257 + i] * uinflate_len_extra[i];
+        for (int i = 0; i < DIST_SYMS; i++) extra += (uint64_t)d->dist.freq[i] * uinflate_dist_extra[i];
+        fixed_codes(d);
+        uint64_t as_fixed = coded_bits(&d->lit, LIT_SYMS) + coded_bits(&d->dist, DIST_SYMS) + extra;
+        huff_make(d, &d->lit, LIT_SYMS, MAXBITS);
+        huff_make(d, &d->dist, DIST_SYMS, MAXBITS);
+        while (hlit > 257 && !d->lit.len[hlit - 1]) hlit--;
+        while (hdist > 1 && !d->dist.len[hdist - 1]) hdist--;
+        rle_lengths(d, hlit, hdist);
+        while (hclen > 4 && !d->cl.len[CL_ORDER[hclen - 1]]) hclen--;
+        uint64_t as_dynamic = coded_bits(&d->lit, LIT_SYMS) + coded_bits(&d->dist, DIST_SYMS) + extra +
+                              14 + 3 * (uint64_t)hclen;
+        for (int i = 0; i < d->nrle; i++) as_dynamic += (uint64_t)(d->cl.len[d->rle[i]] + cl_extra(d->rle[i]));
+        uint64_t as_stored = 8 * (uint64_t)n + 40 * (uint64_t)(n / 65535 + 1);
+        if (as_stored < as_fixed && as_stored < as_dynamic) {
+            put_stored(b, src, n, final);
+            goto done;
+        }
+        fixed = as_fixed <= as_dynamic;
+    }
+    bw_bits(b, final ? 1 : 0, 1);
+    bw_bits(b, fixed ? 1 : 2, 2);
+    if (fixed) {
+        fixed_codes(d);
+    } else {
+        bw_bits(b, (uint32_t)(hlit - 257), 5);
+        bw_bits(b, (uint32_t)(hdist - 1), 5);
+        bw_bits(b, (uint32_t)(hclen - 4), 4);
+        for (int i = 0; i < hclen; i++) bw_bits(b, d->cl.len[CL_ORDER[i]], 3);
+        for (int i = 0; i < d->nrle; i++) {
+            int s = d->rle[i];
+            bw_bits(b, d->cl.code[s], d->cl.len[s]);
+            if (cl_extra(s)) bw_bits(b, d->rle_extra[i], cl_extra(s));
+        }
+    }
+    for (int i = 0; i < d->ntok && !b->full; i++) {
+        uint32_t t = d->tok[i];
+        if (!(t & 0x80000000u)) { bw_bits(b, d->lit.code[t], d->lit.len[t]); continue; }
+        int len = (int)(t & 0xFF) + 3, dist = (int)((t >> 8) & 0x7FFF) + 1;
+        int lc = len_code(len), dc = dist_code(dist);
+        bw_bits(b, d->lit.code[257 + lc], d->lit.len[257 + lc]);
+        if (uinflate_len_extra[lc]) bw_bits(b, (uint32_t)(len - uinflate_len_base[lc]), uinflate_len_extra[lc]);
+        bw_bits(b, d->dist.code[dc], d->dist.len[dc]);
+        if (uinflate_dist_extra[dc])
+            bw_bits(b, (uint32_t)(dist - uinflate_dist_base[dc]), uinflate_dist_extra[dc]);
+    }
+    bw_bits(b, d->lit.code[256], d->lit.len[256]);
+done:
+    d->ntok = 0;
+    memset(d->lit.freq, 0, sizeof d->lit.freq);
+    memset(d->dist.freq, 0, sizeof d->dist.freq);
+}
+
+static void tok_literal(struct deflater *d, uint8_t c) {
+    d->tok[d->ntok++] = c;
+    d->lit.freq[c]++;
+}
+
+static void tok_match(struct deflater *d, int len, int dist) {
+    d->tok[d->ntok++] = 0x80000000u | ((uint32_t)(dist - 1) << 8) | (uint32_t)(len - 3);
+    d->lit.freq[257 + len_code(len)]++;
+    d->dist.freq[dist_code(dist)]++;
+}
+
+static void enter(struct deflater *d, const uint8_t *src, size_t n, size_t pos) {
+    if (pos + DEF_MINLEN > n) return;
+    uint32_t h = def_hash(src + pos);
+    d->prev[pos & (WSIZE - 1)] = d->head[h];
+    d->head[h] = (int32_t)pos;
+}
+
+// The longest match for `pos` among the last `probes` with its hash,
+// longer than `best`; its length, or `best` when there is none.
+static int find_match(const struct deflater *d, const uint8_t *src, size_t n, size_t pos, int probes,
+                      int best, int *dist) {
+    if (pos + DEF_MINLEN > n) return best;
+    size_t maxl = n - pos;
+    if (maxl > DEF_MAXLEN) maxl = DEF_MAXLEN;
+    if ((size_t)best >= maxl) return best;
+    int32_t cand = d->head[def_hash(src + pos)];
+    while (cand >= 0 && probes-- > 0) {
+        size_t distance = pos - (size_t)cand;
+        if (distance == 0 || distance > WSIZE) break;
+        // A longer match must agree at `best` too, which most do not.
+        if (src[(size_t)cand + (size_t)best] == src[pos + (size_t)best]) {
+            size_t l = 0;
+            while (l < maxl && src[(size_t)cand + l] == src[pos + l]) l++;
+            if ((int)l > best) {
+                best = (int)l;
+                *dist = (int)distance;
+                if (l >= maxl) break;
             }
         }
+        cand = d->prev[(size_t)cand & (WSIZE - 1)];
+    }
+    return best;
+}
 
-        if (best_len >= DEF_MINLEN) {
-            bw_match(b, best_len, best_dist);
-            // Every position inside the match still has to enter the
-            // chain, or the next search cannot see back past it.
-            for (int i = 0; i < best_len; i++) {
-                if (pos + DEF_MINLEN <= n) {
-                    uint32_t h = def_hash(src + pos);
-                    prev[pos & (WSIZE - 1)] = head_tbl[h];
-                    head_tbl[h] = (int32_t)pos;
-                }
-                pos++;
-            }
+// `src` as blocks into `b`, matching over this input alone, so they
+// never reach back into an earlier call's -- which is what lets a stream
+// be cut into independently made pieces. `live`: udeflate_sync()'s, the
+// fixed code and no look ahead, for speed.
+static int deflate_blocks(const uint8_t *src, size_t n, struct bitw *b, int final, int probes, int live) {
+    struct deflater *d = malloc(sizeof *d);
+    if (!d) ZFAIL(-ENOMEM, "no memory for the match tables");
+    memset(d->head, 0xFF, sizeof d->head);            // -1, "none"
+    memset(d->prev, 0xFF, sizeof d->prev);
+    memset(d->lit.freq, 0, sizeof d->lit.freq);
+    memset(d->dist.freq, 0, sizeof d->dist.freq);
+    d->ntok = 0;
+
+    int lazy = !live && probes >= DEF_LAZY_MIN;
+    size_t pos = 0, start = 0;
+    // LAZY MATCHING, as zlib's: a match waits one byte, and gives way to
+    // a longer one starting there. `held` is that match, for pos - 1.
+    int held = 0, held_len = 0, held_dist = 0;
+    while (pos < n && !b->full) {
+        int len = DEF_MINLEN - 1, dist = 0;
+        // A match that is long already is worth no second look.
+        if (held_len < DEF_MAXLEN / 2) {
+            int from = held_len > len ? held_len : len;
+            len = find_match(d, src, n, pos, held_len >= 32 ? probes / 4 + 1 : probes, from, &dist);
+            if (!dist || (len == DEF_MINLEN && dist > DEF_FAR && !live)) len = 0;
         } else {
-            bw_fixed_sym(b, src[pos]);
-            if (pos + DEF_MINLEN <= n) {
-                uint32_t h = def_hash(src + pos);
-                prev[pos & (WSIZE - 1)] = head_tbl[h];
-                head_tbl[h] = (int32_t)pos;
-            }
-            pos++;
+            len = 0;
         }
-        if (b->full) break;
+        enter(d, src, n, pos);
+        if (held && held_len) {
+            if (len <= held_len) {
+                tok_match(d, held_len, held_dist);
+                for (int i = 2; i < held_len; i++) enter(d, src, n, ++pos);
+                pos++;
+                held = held_len = 0;
+                goto maybe_flush;
+            }
+        }
+        if (held) tok_literal(d, src[pos - 1]);
+        if (lazy) {
+            held = 1;
+            held_len = len;
+            held_dist = dist;
+            pos++;
+        } else if (len) {
+            tok_match(d, len, dist);
+            for (int i = 1; i < len; i++) enter(d, src, n, ++pos);
+            pos++;
+        } else {
+            tok_literal(d, src[pos++]);
+        }
+    maybe_flush:
+        if (d->ntok >= DEF_TOKENS - 1) {
+            // The held byte belongs to the next block.
+            size_t end = pos - (size_t)held;
+            put_block(d, b, src + start, end - start, 0, live);
+            start = end;
+        }
     }
-
-    bw_fixed_sym(b, 256); // end of block
-    free(head_tbl);
-    free(prev);
+    if (held) {
+        if (held_len) tok_match(d, held_len, held_dist);   // cannot be: it ends past n
+        else tok_literal(d, src[pos - 1]);
+    }
+    put_block(d, b, src + start, n - start, final, live);
+    free(d);
     return 0;
 }
 
@@ -585,7 +876,7 @@ int udeflate_level_into(const void *src_v, size_t n, enum uinflate_wrap wrap,
 
     size_t tail = (wrap == UINFLATE_RAW) ? 0 : (wrap == UINFLATE_ZLIB ? 4 : 8);
     struct bitw b = { dst + head, cap > head + tail ? cap - head - tail : 0, 0, 0, 0, 0 };
-    int rc = deflate_block(src, n, &b, 1, (int)level);
+    int rc = deflate_blocks(src, n, &b, 1, (int)level, 0);
     if (rc) return rc;
     bw_flush(&b);
     if (b.full) ZFAIL(-ENOMEM, "the compressed result did not fit");
@@ -624,7 +915,7 @@ int udeflate_gz_piece(struct udeflate_gz *st, const void *src, size_t n, int las
     }
     size_t tail = last ? 8 : 0;
     struct bitw b = { dst + head, cap > head + tail ? cap - head - tail : 0, 0, 0, 0, 0 };
-    int rc = deflate_block(src, n, &b, last, (int)st->level);
+    int rc = deflate_blocks(src, n, &b, last, (int)st->level, 0);
     if (rc) return rc;
     if (!last) {
         // Byte-aligned so the piece can be written out on its own: the
@@ -664,7 +955,7 @@ int udeflate_sync(struct udeflate_stream *st, const void *src, size_t n,
         head = 2;
     }
     struct bitw b = { dst + head, cap > head ? cap - head : 0, 0, 0, 0, 0 };
-    int rc = deflate_block(src, n, &b, 0, DEF_PROBES_LIVE);
+    int rc = deflate_blocks(src, n, &b, 0, DEF_PROBES_LIVE, 1);
     if (rc) return rc;
     // THE SYNC FLUSH: an empty stored block, which byte-aligns the stream
     // (zlib's Z_SYNC_FLUSH). The reader can then decode everything sent

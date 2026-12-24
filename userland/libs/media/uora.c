@@ -247,7 +247,7 @@ int uora_load(const char *path, struct uora_layer **out, int *n, int *w, int *h,
         struct uora_layer *l = &L[count];
         memset(l, 0, sizeof *l);
         partial = 1;
-        char src[UZIP_NAME_MAX];
+        char src[256];
         if (attr(q, te, "src", src, sizeof src) != 1) { rc = failf(err, errcap, -EINVAL, "a layer has no src"); break; }
         // A NAME LONGER THAN OURS IS CUT, not refused: the picture matters
         // more than its label (Krita's are unbounded).

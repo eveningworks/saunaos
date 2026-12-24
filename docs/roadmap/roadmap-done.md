@@ -358,6 +358,7 @@ them by title.
 - [x] `grep -r`, `-l`, `-o`, `-w`, `-E` -- the everyday flags it lacks; the regex engine is already POSIX ERE-capable
 - [x] ~~Everyday gaps: `2>` and `$(cmd)` in tosh, `less` find, `cp`/`mv` `-i -n -v` and several sources, `tail -f`, `df PATH`~~ DONE 2026-12-24
 - [x] The small commands: `killall`, `pkill`, `pgrep`, `watch`, `hexdump`, `uname`, `hostname`, `nohup`, `realpath`, `mktemp`, `file`, `cal`
+- [x] Archives: `tar`, `gzip`/`gunzip`, `zip`/`unzip`, with modes and dates kept, pipes, and a deflate near gzip's size
 
 ### SIMD & the FPU
 

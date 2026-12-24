@@ -20,18 +20,36 @@ static int answer(const char *s, int dflt) {
     return -1;
 }
 
+// One line of the answer: 1, 0 at the end of input, -1 for one longer
+// than the buffer, which is no answer and goes whole.
+static int read_reply(char *reply, int cap) {
+    fflush(stdout);
+    if (!fgets(reply, cap, stdin)) { printf("\n"); return 0; }
+    if (strchr(reply, '\n')) return 1;
+    int ch;
+    while ((ch = getchar()) != '\n' && ch != EOF) {}
+    return -1;
+}
+
+int uask_key(const char *question, const char *keys) {
+    if (!isatty(0) || !isatty(1)) return UASK_NO_TERMINAL;
+    for (;;) {
+        printf("%s ", question);
+        char reply[32];
+        int r = read_reply(reply, sizeof reply);
+        if (!r) return 0;
+        if (r > 0 && reply[0] != '\n' && strchr(keys, reply[0])) return (unsigned char)reply[0];
+    }
+}
+
 int uask_yes_no(const char *question, int dflt) {
     if (!isatty(0) || !isatty(1)) return UASK_NO_TERMINAL;
     for (;;) {
         printf("%s %s ", question, dflt ? "[Y/n]" : "[y/N]");
-        fflush(stdout);
         char reply[32];
-        if (!fgets(reply, sizeof reply, stdin)) { printf("\n"); return 0; }
-        if (!strchr(reply, '\n')) {   // longer than the buffer: no answer, and the rest goes
-            int ch;
-            while ((ch = getchar()) != '\n' && ch != EOF) {}
-            continue;
-        }
+        int r = read_reply(reply, sizeof reply);
+        if (!r) return 0;
+        if (r < 0) continue;
         int a = answer(reply, dflt);
         if (a >= 0) return a;
     }

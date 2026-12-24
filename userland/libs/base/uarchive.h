@@ -40,7 +40,9 @@ struct uarchive_entry {
     unsigned long long packed;   // its bytes in the archive, when has_packed
     int has_packed;              // 0 for a tar's members: gzip packs the stream
     int is_dir;
-    struct rtc_time modified;
+    struct rtc_time modified;    // UTC, as a file's own
+    int64_t mtime;               // the same, in seconds since 1970
+    unsigned mode;               // permission bits, 0 when the archive has none
 };
 // Return non-zero to stop.
 typedef int (*uarchive_fn)(void *ctx, const struct uarchive_entry *e);
@@ -71,7 +73,8 @@ int uarchive_extract_many(const char *path, uarchive_route route, void *ctx,
 // A NEW ARCHIVE of `count` names in `dir` -- files, and folders with
 // everything under them -- each member named from `dir` down, as a
 // shell's `zip -r x.zip a b` from inside `dir` names them. `kind` is
-// ZIP, TAR or TGZ; `level` 0 stores (ZIP), else a udeflate_level.
+// ZIP, TAR or TGZ; `level` 0 stores (ZIP), else a udeflate_level. Modes
+// and dates go in, and an extract puts them back (the mode less the umask).
 // `progress` sees bytes over the total measured first. Into
 // `<out_path>.part` and renamed, so a cancel or failure leaves nothing.
 int uarchive_create(const char *out_path, enum uarchive_kind kind, int level,

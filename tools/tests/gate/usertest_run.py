@@ -435,6 +435,10 @@ TESTS = [
     # killall, pkill, pgrep, hexdump, uname, hostname, realpath, mktemp,
     # file and cal as children; watch and nohup on a pty. SPAWNED.
     ("smallcmd_test", None, None, None),
+    # tar, gzip, gunzip, zip and unzip through tosh: GNU tar's archive in,
+    # round trips with modes and dates, pipes, a zip added to, refusals.
+    # SPAWNED: it spawns them.
+    ("archivecmd_test", None, None, None),
     # base/ulru.h, the hash table + LRU list under ugfx's and uglyph's
     # glyph caches: find order, eviction, growth past 256 buckets.
     ("ulru_test", 0, ["all checks passed"], None),

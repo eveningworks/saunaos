@@ -125,12 +125,11 @@ extern const uint8_t  uinflate_dist_extra[30];
 
 // --- compressing ------------------------------------------------------
 //
-// **GREEDY LZ77 INTO ONE FIXED-HUFFMAN BLOCK.** No dynamic code table
-// and no lazy matching: both are worth real ratio on text and close to
-// nothing on the long flat runs this was written for (a screenshot's
-// filtered rows). The DECODER reads dynamic blocks regardless, so what
-// this emits never limits what can be read -- which is why the simpler
-// encoder is not a corner being cut.
+// LZ77 with zlib's lazy matching, in blocks of 16K symbols, each written
+// as whichever is smallest: stored, the fixed code, or a code of its own.
+// Within a few percent of gzip's size at the same level
+// (tools/hostchecks/deflate_hostcheck.py holds it to 5%). The one caller
+// that wants speed over size, udeflate_sync(), gets the fixed code alone.
 
 // Compresses into `dst`, at most `cap` bytes, wrapping as asked.
 // Returns 0, or -ENOMEM when the result did not fit (which for a
@@ -148,10 +147,11 @@ int udeflate_level_into(const void *src, size_t n, enum uinflate_wrap wrap,
 
 // A GZIP MEMBER WRITTEN A PIECE AT A TIME, for something too big to hold
 // whole -- a .tar.gz of a folder. The first piece writes the header;
-// each piece is one block (byte-aligned by a sync flush, so the caller
+// each piece is whole blocks (byte-aligned by a sync flush, so the caller
 // can write it out at once); the piece with `last` set ends the stream
 // with the CRC-32 and length trailer. A block never reaches back into
-// an earlier piece, which costs a little ratio at each 64 KiB seam.
+// an earlier piece, which costs a little ratio at each seam: base/utar.c
+// gives it 256 KiB at a time.
 struct udeflate_gz { uint32_t crc, size; int started; enum udeflate_level level; };
 int udeflate_gz_piece(struct udeflate_gz *st, const void *src, size_t n, int last,
                       void *dst, size_t cap, size_t *out_len);

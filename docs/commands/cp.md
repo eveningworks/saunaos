@@ -57,5 +57,6 @@ tree, and reads each directory whole before copying it
 (`base/ulistdir.h`), so neither a folder count, a big directory nor a
 long name cuts a copy short.
 
-Nothing is preserved but the contents: there are no permissions or
-ownership in TFS3 to carry, and the copy's timestamp is the copy's.
+Nothing is preserved but the contents: the copy belongs to whoever made
+it, with a new file's permissions and the date of the copy.
+[`tar`](tar.md) keeps dates and permissions.

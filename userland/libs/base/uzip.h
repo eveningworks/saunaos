@@ -2,6 +2,7 @@
 #define ULIB_UZIP_H
 
 #include <stddef.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -45,15 +46,34 @@ int uzip_extract(const char *zip_path, const char *name, const char *out_path,
 int uzip_read(const char *zip_path, const char *name, size_t max, unsigned char **out, size_t *out_len,
               char *err, int errcap);
 
-// Every member of the archive, in the central directory's order: its
-// full name ('/'-separated; a folder's ends in '/'), its size, its size
-// in the archive, and its MS-DOS date and time as stored. Return non-zero
-// to stop. A name of UZIP_NAME_MAX bytes or more is skipped. 0, or a
-// negative errno as uzip_extract() gives.
-#define UZIP_NAME_MAX 256
-typedef int (*uzip_entry_fn)(void *ctx, const char *name, unsigned long size,
-                             unsigned long packed, unsigned dos_date, unsigned dos_time);
+struct uzip_entry {
+    const char *name;        // full, '/'-separated; a folder's ends in '/'
+    unsigned long size, packed;
+    int64_t mtime;           // seconds since 1970: the Unix time extra, else the DOS date as local time
+    unsigned mode;           // permission bits when a Unix system made it, else 0
+    unsigned method;         // 0 stored, 8 deflated
+    uint32_t crc;
+    int is_dir, encrypted;
+};
+// Every member of the archive, in the central directory's order. Return
+// non-zero to stop. 0, or a negative errno as uzip_extract() gives.
+typedef int (*uzip_entry_fn)(void *ctx, const struct uzip_entry *e);
 int uzip_list(const char *zip_path, uzip_entry_fn fn, void *ctx, char *err, int errcap);
+
+// MANY MEMBERS over one read of the directory. `route` returns the path
+// to write a member to, allocated (freed here), or NULL to pass it by; a
+// folder's record reaches it too, and the caller makes the folder.
+// `progress` sees each member's own bytes. Stops at the first failure --
+// or, with `failed` set, tells it and goes on to the next member.
+struct uzip_opts {
+    void (*failed)(void *ctx, const char *name, const char *why);
+    void *failed_ctx;
+    int to_fd, out_fd;       // every routed member's bytes to `out_fd`, no file made
+    int no_sync;             // files left to the filesystem's own commit, as cp leaves them
+};
+typedef char *(*uzip_route)(void *ctx, const struct uzip_entry *e);
+int uzip_extract_many(const char *zip_path, const struct uzip_opts *o, uzip_route route, void *ctx,
+                      uzip_progress progress, void *pctx, char *err, int errcap);
 
 // --- writing ----------------------------------------------------------
 //
@@ -67,12 +87,22 @@ int uzip_list(const char *zip_path, uzip_entry_fn fn, void *ctx, char *err, int 
 struct uzip_wentry;
 struct uzip_writer {
     int fd;
-    char part[512], out[512];
+    char *part, *out;        // heap: uzip_create_end() or _abort() frees them
     struct uzip_wentry *ent;
     int count, cap;
     unsigned long offset;
+    char *comment;           // the copied archive's own
+    unsigned comment_len;
 };
 int uzip_create_begin(struct uzip_writer *w, const char *out_path, char *err, int errcap);
+// ADDING TO AN ARCHIVE is a new one with the old one's members in it:
+// every member of `zip_path` that `drop` does not claim, its packed bytes
+// and its records as they are -- one this cannot even read (encrypted,
+// another method) included. Right after _begin(), whose out_path may be
+// `zip_path` itself.
+typedef int (*uzip_drop)(void *ctx, const char *name);
+int uzip_copy_from(struct uzip_writer *w, const char *zip_path, uzip_drop drop, void *ctx,
+                   char *err, int errcap);
 // `name` is the member's path in the archive, '/'-separated, no leading
 // '/'. `progress` reports this member's bytes (may be NULL).
 int uzip_add_file(struct uzip_writer *w, const char *name, const char *src_path, int level,
@@ -83,7 +113,10 @@ int uzip_add_file(struct uzip_writer *w, const char *name, const char *src_path,
 int uzip_add_mem(struct uzip_writer *w, const char *name, const void *data, size_t n, int level,
                  char *err, int errcap);
 // A folder record, "name/" -- so an empty folder survives the round trip.
-int uzip_add_dir(struct uzip_writer *w, const char *name, char *err, int errcap);
+// `src_path` gives its mode and date; NULL for 0755, undated.
+int uzip_add_dir(struct uzip_writer *w, const char *name, const char *src_path, char *err, int errcap);
+// The member added last: its size, and its size in the archive.
+void uzip_added(const struct uzip_writer *w, unsigned long *size, unsigned long *packed);
 int uzip_create_end(struct uzip_writer *w, char *err, int errcap);
 // Gives up: closes and removes the `.part`, frees the directory.
 void uzip_create_abort(struct uzip_writer *w);

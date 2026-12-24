@@ -30,7 +30,7 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 2 -- memory](#phase-2----memory) | 10 | 29 |
 | [Phase 3 -- the process model](#phase-3----the-process-model) | 22 | 56 |
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 88 |
-| [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 17 | 7 |
+| [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 16 | 8 |
 | [Storage](#storage) | 97 | 87 |
 | [The GUI](#the-gui) | 267 | 453 |
 | [Hardware](#hardware) | 133 | 211 |
@@ -39,7 +39,7 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 49 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **705** | **1186** |
+| **Total** | **704** | **1187** |
 <!-- END at-a-glance -->
 
 
@@ -270,16 +270,15 @@ Ordered within each track, unordered between them.
 - [ ] A ceiling test for each hot path found, as `tests/settingcost_test` does for one setting -- counted, never timed
 
 ### Command-line tools
-**Status (2026-12-24; `cli:`, `top:`, `tosh:`, `rescue:`):** last shipped: the ways into the kernel's shell -- it takes the screen when neither the desktop nor a login can start, and the boot menu (Shift, Esc on UEFI) has a rescue entry; before it what to try above its prompt, and `rescue check` (6dd1886e3). Next: not picked -- the items below.
+**Status (2026-12-24; `cli:`, `top:`, `tosh:`, `rescue:`):** last shipped: `tar`, `gzip`, `gunzip`, `zip` and `unzip`, over an archive library that keeps modes and dates and a compressor near gzip's size; before it the ways into the kernel's shell (1119e69d8). Next: not picked -- the items below.
 
 - [ ] Working on the box: `sed` over tolibc's `<regex.h>`, `diff`, `cmp`, `patch` -- gcc and make already run here
-- [ ] Archives: `tar`, `gzip`/`gunzip`, `zip`/`unzip` -- commands over `base/uarchive.h`, which already reads and writes all of them
 - [ ] `netstat`: which sockets are open and whose -- needs a query class for sockets first
 - [ ] `traceroute` -- an ICMP error that arrives is dropped, so nothing tells the sender which hop answered
 - [ ] An `ssh` client
 - [ ] Find in `edit`, as `less` has it
 
-*5 done -- [roadmap-done.md](roadmap-done.md#command-line-tools)*
+*6 done -- [roadmap-done.md](roadmap-done.md#command-line-tools)*
 
 ### SIMD & the FPU
 **Needs:** nothing -- SSE2 is on for ring 3 and FXSAVE carries it across a switch; an AVX2 path needs the XSAVE item first.

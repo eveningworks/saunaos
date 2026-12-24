@@ -2,6 +2,8 @@
 #include "base/upath.h"
 #include "rt/sys.h"
 #include "kpath.h"
+#include <unistd.h>
+#include <sys/stat.h>
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
@@ -96,4 +98,14 @@ int upath_dir_count(void) {
 const char *upath_dir(int index) {
     if (index < 0 || index >= upath_dir_count()) return 0;
     return PATH_DIRS[index];
+}
+
+int upath_same(const char *a, const char *b) {
+    char *cwd = getcwd(0, 0);
+    char *x = cwd ? upath_resolve(cwd, a) : 0, *y = cwd ? upath_resolve(cwd, b) : 0;
+    int same = x && y && !strcmp(x, y);
+    free(x);
+    free(y);
+    free(cwd);
+    return same;
 }

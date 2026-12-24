@@ -84,6 +84,7 @@
 | `ufolderopts.h` | ufolderopts -- how files are shown and opened, in File Manager windows AND on the desktop: Explorer's Folder Options, which apply to both. |
 | `ufontfallback.h` | The FONT FALLBACK LIST: the faces tried, in order, for a character the interface face has no glyph for -- Android's fonts.xml shape, one ordered list, the first face with the character drawing it. |
 | `ugrow.h` | A GROWABLE ARRAY in one macro: UGROW(arr, cap, need) makes the typed pointer `arr` hold at least `need` elements, doubling `cap`. |
+| `ugzcmd.h` | ugzcmd -- what `gzip` and `gunzip` share: a file made into FILE.gz or back, each with the other's mode and date, and stdin to stdout. |
 | `uhistory.h` | Command history for a ring-3 line editor. |
 | `uhlp.h` | uhlp -- WINDOWS HELP FILES (.HLP, the WinHelp 3.0/3.1 format) read in ring 3: the internal directory, the topics, their text and formatting, the pictures, and the tables that find a topic (context... |
 | `uhlpmac.h` | uhlpmac -- THE WINHELP MACRO LANGUAGE: the text a help file runs when it opens (\|SYSTEM's macros and a topic's own), when a hotspot is clicked (`JumpId("file.hlp", "ctx")`) or a button is pressed,... |
@@ -115,6 +116,7 @@
 | `uopen.h` | uopen -- which program opens this file? |
 | `uosrelease.h` | uosrelease.h -- which build of SaunaOS this machine runs: /etc/os-release, os-release(5)'s shape. |
 | `upager.h` | The pager: show a block of text one screenful at a time, on whichever of fd 0 and fd 1 is a terminal. |
+| `upartfile.h` | A FILE BEING UNPACKED, base/utar.c's and base/uzip.c's: whole under its name in the end, or not there. |
 | `upath.h` | Paths for a ring-3 program, SIZED TO FIT: joining a directory and a name, and the PATH lookup for a program that has to RUN another one. |
 | `upeer.h` | WHO SENT A MESSAGE: the uid, euid and seat right of the process behind a uchan sender's pid, for a service deciding whether to do what it was asked -- SO_PEERCRED's job, read from the process table... |
 | `upins.h` | PLACES: the list down the top of a file window's side pane, in the person's order -- Explorer's Quick access and Dolphin's Places panel, ONE list: Recent, Home, the personal folders and the Recycle... |
@@ -146,15 +148,17 @@
 | `ustageline.h` | A long job's STAGE LINE on a terminal, redrawn in place over the last one -- "fsck: stage 2 of 3, compare the allocation maps: 18 of 28 groups (64%)", e2fsck -C's shape -- from the kernel's progres... |
 | `ustale.h` | WHICH RUNNING PROGRAMS RUN A FILE THAT HAS SINCE BEEN REPLACED -- an update renamed a new copy over it while it ran, so it is still the old version until it restarts. |
 | `ustartstore.h` | THE START MENU'S OWN STATE: what is pinned, and what has been launched. |
+| `ustop.h` | Ctrl+C FOR A COMMAND WITH SOMETHING HALF WRITTEN -- an archive or a member under its ".part" name. |
 | `usyntax.h` | usyntax -- which words of a text are keywords, strings, comments, headings: a language's DEFINITION FILE (/usr/share/syntax/<name>.syntax) and the scanner that reads a line by it. |
 | `utags.h` | utags -- what a sound file says about itself: title, artist, album, and an embedded picture. |
-| `utar.h` | TAR ARCHIVES, plain or gzipped, and a lone .gz file -- reading one member out, listing them, and writing a new archive. |
+| `utar.h` | TAR ARCHIVES, plain or gzipped, and a lone .gz file -- reading members out, listing them, and writing a new archive. |
 | `utest.h` | The harness every self-checking /tests program reports through: a banner, one line per check, and ONE epilogue line in the shape tools/tests/gate/usertest_run.py knows by default -- |
 | `utmppath.h` | A SCRATCH PATH IN ONE EXPRESSION, for ring 3. |
 | `utrace.h` | strace's records (abi/trace_abi.h) as text -- the decoding half of /bin/strace, kdump's to the kernel's ktrace. |
 | `utrash.h` | THE RECYCLE BIN: a delete that can be taken back, on the freedesktop Trash specification's layout so a Linux desktop reading the same disk sees the same bin. |
 | `utween.h` | An integer that moves from one value to another over a fixed time, eased -- the one interpolator the desktop has, shared by the toolkit (a scroll that glides) and the window manager (an effect that... |
 | `uunicode.h` | The Unicode NAMES and BLOCKS of the characters this system's fonts can draw ("LATIN SMALL LETTER E WITH ACUTE", "Latin-1 Supplement"), and the UTF-8 encoding of a code point. |
+| `uunpack.h` | WHERE A MEMBER GOES, for tar and unzip: its name under the folder it is unpacked in, the folders above it made, a file already there replaced, kept or asked about, and a name that would leave the f... |
 | `uusername.h` | A user id's NAME for a listing -- `ps --user`'s and Task Manager's User column: getpwuid() once per uid, then from a cache, since <pwd.h> reads /etc/passwd on every call and a listing has a few uid... |
 | `uusers.h` | THE PEOPLE'S ACCOUNTS (users D3a): who may sign in, what an account name may be, and the privd actions that add, remove and change one -- what the login screen, Settings > Users, `user` and uui_new... |
 | `uutf8.h` | UTF-8 stepping with the TRANSITION RULE: a byte that does not start a valid sequence is ONE character whose value is the byte -- its Latin-1 letter -- so decoding never fails and text written befor... |

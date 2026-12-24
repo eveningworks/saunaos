@@ -28,6 +28,10 @@ char *upath_join(const char *dir, const char *name);
 // ("/a/b" -> "/a", "x" -> "/"). NULL only when out of memory.
 char *upath_dirname(const char *path);
 
+// 1 when `a` and `b`, from the current folder, spell one path ("x", "./x",
+// "/tmp/../tmp/x"). Hard links are different paths. 0 out of memory.
+int upath_same(const char *a, const char *b);
+
 // `path` as a person reads it: the home folder ($HOME) written `~`
 // ("/home/user/Documents" -> "~/Documents", the home itself "~"), any
 // other path as it is -- a shell's and KDE's way of naming a place.

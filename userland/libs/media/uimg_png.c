@@ -12,14 +12,12 @@
 // samples are cut to their high byte -- the decoded image is 8 bits a
 // channel -- but a 16-bit tRNS key is still matched on all 16.
 //
-// **THE DEFLATE IT WRITES IS FIXED-HUFFMAN LZ77, AND STORED BLOCKS WOULD
-// HAVE BEEN A TRAP.** A spec-legal PNG can be written with uncompressed
+// **WHAT IT WRITES IS REALLY COMPRESSED, AND STORED BLOCKS WOULD HAVE
+// BEEN A TRAP.** A spec-legal PNG can be written with uncompressed
 // deflate blocks in about thirty lines, and a 1920x1080 screenshot then
 // weighs 6.2 MB -- a minute per capture over the TFTP link this exists
 // to serve. A desktop is mostly flat colour, so a greedy match finder
-// takes the same shot to a few hundred KB. What it READS is unaffected
-// by that choice: the decoder handles dynamic Huffman blocks, which is
-// what every other encoder in the world emits.
+// takes the same shot to a few hundred KB.
 //
 // **NEITHER HALF IS EVER CHECKED AGAINST THE OTHER.**
 // tools/hostchecks/uimg_codec_hostcheck.py has Pillow read what this writes and

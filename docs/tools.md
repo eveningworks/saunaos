@@ -490,6 +490,7 @@ Full entries: [`docs/tools/hostchecks.md`](tools/hostchecks.md).
 - `components_hostcheck.py` -- The optional components' build half, on the HOST: the check, the staging, the manifest tags
 - `cpu16_hostcheck.py` -- Check w16's 16-bit CPU interpreter against the real CPU, and its JIT against the interpreter
 - `cxx_headers_hostcheck.py` -- Every header the SDK ships outside libc -- the toolkit's base/ net/
+- `deflate_hostcheck.py` -- Check userland/libs/base/uinflate.c's compressor against Python's zlib, on the HOST
 - `des_hostcheck.py` -- Check userland/libs/base/udes.c against OpenSSL's DES, on the HOST
 - `desklet_draw_hostcheck.py` -- A desklet's frame drawn from its last one is, byte for byte, the frame drawn from nothing
 - `divti3_hostcheck.py` -- Check tolibc's 128-bit division helpers against Python bignums, on the HOST

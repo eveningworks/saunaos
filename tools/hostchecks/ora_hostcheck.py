@@ -184,6 +184,7 @@ def build(tmp, sabotage):
         f.write(SYS_SHIM)
     srcs = {p: os.path.join(ROOT, p) for p in
             ("userland/libs/media/uora.c", "userland/libs/base/uzip.c", "userland/libs/base/uinflate.c",
+             "userland/libs/base/upartfile.c",
              "userland/libs/media/uimg_png.c")}
     if sabotage:
         text = open(srcs["userland/libs/media/uora.c"]).read()

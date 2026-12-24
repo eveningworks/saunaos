@@ -14,10 +14,15 @@ archive opens here and nowhere else.
          that only a GNU long-name member can hold; zipfile and tarfile
          must read every member back byte for byte, zipfile's testzip()
          must find no bad CRC, and gzip must inflate the stream whole.
+         Modes and dates that no default gives go in and come back out.
   READ:  Python writes .zip (stored and deflated, with folder records),
          .tar in GNU and in PAX format (long names both ways), .tar.gz
          and a lone .gz; the C readers must list every member at its
-         size and extract each one byte for byte.
+         size and extract each one byte for byte; a tar on stdin is known
+         by its bytes. A gzip file of several members is read as one.
+  ADD:   one member of Python's .zip is replaced; the others, one packed
+         with a method this does not read and one whose sizes follow its
+         data among them, and the archive's comment stay as they were.
 
     python3 tools/hostchecks/archive_hostcheck.py
     python3 tools/hostchecks/archive_hostcheck.py --positive-control
@@ -51,19 +56,27 @@ import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
 ROOT = toolpath.REPO
 from harness import Results  # noqa: E402
 
+UMASK = os.umask(0o022)
+os.umask(UMASK)
+
 DRIVER = r'''
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "base/uzip.h"
 #include "base/utar.h"
+#include "base/uinflate.h"
+#include <fcntl.h>
+#include <unistd.h>
 
-static int list_zip(void *c, const char *n, unsigned long s, unsigned long p, unsigned d, unsigned t) {
-    (void)c; (void)p; (void)d; (void)t; printf("%lu\t%s\n", s, n); return 0;
+static int list_zip(void *c, const struct uzip_entry *e) {
+    (void)c; printf("%lu\t%o\t%lld\t%s\n", e->size, e->mode, (long long)e->mtime, e->name); return 0;
 }
-static int list_tar(void *c, const char *n, unsigned long long s, int64_t m, int dir) {
-    (void)c; (void)m; (void)dir; printf("%llu\t%s\n", s, n); return 0;
+static int list_tar(void *c, const struct utar_entry *e) {
+    (void)c; printf("%llu\t%o\t%lld\t%s\n", e->size, e->mode, (long long)e->mtime, e->name); return 0;
 }
+static int drop(void *c, const char *name) { return !strcmp(name, c); }
+static int gz_put(void *c, const uint8_t *d, size_t n) { return fwrite(d, 1, n, c) != n; }
 int main(int argc, char **argv) {
     char err[256] = "";
     int rc = 0;
@@ -72,7 +85,7 @@ int main(int argc, char **argv) {
         if ((rc = uzip_create_begin(&w, argv[2], err, sizeof err))) goto out;
         int level = atoi(argv[3]);
         for (int i = 4; i + 2 < argc + 1 && i < argc; i += 3) {
-            if (argv[i][0] == 'd') rc = uzip_add_dir(&w, argv[i + 1], err, sizeof err);
+            if (argv[i][0] == 'd') rc = uzip_add_dir(&w, argv[i + 1], argv[i + 2], err, sizeof err);
             else rc = uzip_add_file(&w, argv[i + 1], argv[i + 2], level, 0, 0, err, sizeof err);
             if (rc) { uzip_create_abort(&w); goto out; }
         }
@@ -81,7 +94,7 @@ int main(int argc, char **argv) {
         struct utar_writer w;
         if ((rc = utar_create_begin(&w, argv[2], atoi(argv[3]), atoi(argv[4]), err, sizeof err))) goto out;
         for (int i = 5; i < argc; i += 3) {
-            if (argv[i][0] == 'd') rc = utar_add_dir(&w, argv[i + 1], err, sizeof err);
+            if (argv[i][0] == 'd') rc = utar_add_dir(&w, argv[i + 1], argv[i + 2], err, sizeof err);
             else rc = utar_add_file(&w, argv[i + 1], argv[i + 2], 0, 0, err, sizeof err);
             if (rc) { utar_create_abort(&w); goto out; }
         }
@@ -89,7 +102,26 @@ int main(int argc, char **argv) {
     } else if (argc == 3 && !strcmp(argv[1], "lzip")) {
         rc = uzip_list(argv[2], list_zip, 0, err, sizeof err);
     } else if (argc == 3 && !strcmp(argv[1], "ltar")) {
-        rc = utar_list(argv[2], list_tar, 0, err, sizeof err);
+        rc = utar_list(argv[2], 0, list_tar, 0, err, sizeof err);
+    } else if (argc == 2 && !strcmp(argv[1], "ltarpipe")) {      // stdin, whatever it is
+        struct utar_opts o = { .from_fd = 1, .fd = 0 };
+        rc = utar_list("stdin", &o, list_tar, 0, err, sizeof err);
+    } else if (argc == 5 && !strcmp(argv[1], "addzip")) {        // addzip ZIP NAME SRC: put NAME in, replacing it
+        struct uzip_writer w;
+        if ((rc = uzip_create_begin(&w, argv[2], err, sizeof err))) goto out;
+        rc = uzip_copy_from(&w, argv[2], drop, argv[3], err, sizeof err);
+        if (!rc) rc = uzip_add_file(&w, argv[3], argv[4], 32, 0, 0, err, sizeof err);
+        if (rc) { uzip_create_abort(&w); goto out; }
+        rc = uzip_create_end(&w, err, sizeof err);
+    } else if (argc == 4 && !strcmp(argv[1], "gunzip")) {        // gunzip IN OUT
+        static unsigned char b[1 << 22];
+        static struct uinflate_scratch sc;
+        FILE *f = fopen(argv[2], "rb"), *t = fopen(argv[3], "wb");
+        size_t n = fread(b, 1, sizeof b, f);
+        rc = uinflate(b, n, UINFLATE_GZIP, &sc, gz_put, t, 0);
+        if (rc) snprintf(err, sizeof err, "%s", uinflate_error());
+        fclose(f);
+        fclose(t);
     } else if (argc == 5 && !strcmp(argv[1], "xzip")) {
         rc = uzip_extract(argv[2], argv[3], argv[4], 0, 0, err, sizeof err);
     } else if (argc == 5 && !strcmp(argv[1], "xtar")) {
@@ -104,48 +136,8 @@ out:
 }
 '''
 
-# The headers the libraries reach for outside userland/libs: the CRC,
-# sys_stat() over the host's stat(), and the calendar over timegm().
-SYS_SHIM = r'''
-#ifndef SHIM_RT_SYS_H
-#define SHIM_RT_SYS_H
-#include <stdint.h>
-#include <sys/stat.h>
-#include <time.h>
-#include "rtctime.h"
-struct sys_stat { uint64_t size; uint32_t is_dir; struct rtc_time modified; };
-static inline int sys_stat(const char *p, struct sys_stat *o) {
-    struct stat st;
-    if (stat(p, &st) != 0) return -1;
-    struct tm tm;
-    gmtime_r(&st.st_mtime, &tm);
-    o->size = (uint64_t)st.st_size;
-    o->is_dir = S_ISDIR(st.st_mode) ? 1 : 0;
-    o->modified.year = (uint16_t)(tm.tm_year + 1900);
-    o->modified.month = (uint8_t)(tm.tm_mon + 1);
-    o->modified.day = (uint8_t)tm.tm_mday;
-    o->modified.hour = (uint8_t)tm.tm_hour;
-    o->modified.minute = (uint8_t)tm.tm_min;
-    o->modified.second = (uint8_t)tm.tm_sec;
-    return 0;
-}
-#endif
-'''
-CAL_SHIM = r'''
-#include <stdint.h>
-#include <time.h>
-#include "rtctime.h"
-static inline uint64_t cal_rtc_to_epoch(const struct rtc_time *t) {
-    struct tm tm = { 0 };
-    tm.tm_year = t->year - 1900; tm.tm_mon = t->month - 1; tm.tm_mday = t->day;
-    tm.tm_hour = t->hour; tm.tm_min = t->minute; tm.tm_sec = t->second;
-    return (uint64_t)timegm(&tm);
-}
-'''
-
 SABOTAGE = [
-    ("userland/libs/base/utar.c", "    for (int i = 0; i < BLOCK; i++) sum += h[i];\n    oct(h + 148, 7, sum);\n    h[155] = ' ';\n    return put(w, h, BLOCK);",
-     "    for (int i = 0; i < BLOCK; i++) sum += h[i];\n    oct(h + 148, 7, sum + 1);\n    h[155] = ' ';\n    return put(w, h, BLOCK);"),
+    ("userland/libs/base/utar.c", "    oct(h + 148, 7, sum);", "    oct(h + 148, 7, sum + 1);"),
     ("userland/libs/base/uzip.c", "    e->crc = KCRC32_FINAL(kcrc32_update(KCRC32_INIT, raw, n));",
      "    e->crc = kcrc32_update(KCRC32_INIT, raw, n);"),
 ]
@@ -153,15 +145,12 @@ SABOTAGE = [
 
 def build(tmp, sabotage):
     shim = os.path.join(tmp, "shim")
-    os.makedirs(os.path.join(shim, "rt"), exist_ok=True)
+    os.makedirs(shim, exist_ok=True)
     with open(os.path.join(shim, "kcrc.h"), "w") as f:
         f.write('#include "%s"\n' % os.path.join(ROOT, "kernel", "include", "api", "kcrc.h"))
-    with open(os.path.join(shim, "rt", "sys.h"), "w") as f:
-        f.write(SYS_SHIM)
-    with open(os.path.join(shim, "caltime.h"), "w") as f:
-        f.write(CAL_SHIM)
     srcs = {p: os.path.join(ROOT, p) for p in
-            ("userland/libs/base/uzip.c", "userland/libs/base/utar.c", "userland/libs/base/uinflate.c")}
+            ("userland/libs/base/uzip.c", "userland/libs/base/utar.c", "userland/libs/base/uinflate.c",
+             "userland/libs/base/upartfile.c")}
     if sabotage:
         for path, old, new in SABOTAGE:
             text = open(os.path.join(ROOT, path)).read()
@@ -175,7 +164,7 @@ def build(tmp, sabotage):
     with open(drv, "w") as f:
         f.write(DRIVER)
     exe = os.path.join(tmp, "arc")
-    cmd = ["gcc", "-O1", "-Wall", "-Wno-unused-parameter", "-o", exe, drv, *srcs.values(),
+    cmd = ["gcc", "-O1", "-D_GNU_SOURCE", "-fsanitize=address,undefined", "-Wall", "-Wno-unused-parameter", "-o", exe, drv, *srcs.values(),
            os.path.join(ROOT, "kernel", "lib", "kcrc.c"),
            "-I" + shim, "-I" + os.path.join(ROOT, "userland"), "-I" + os.path.join(ROOT, "userland", "libs"),
            "-idirafter", os.path.join(ROOT, "kernel", "include", "abi")]
@@ -211,13 +200,26 @@ def make_tree(base):
             os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(path, "wb") as f:
                 f.write(data)
+    # Modes and dates that no default gives, folders last: a file made in one moves its date.
+    for i, name in enumerate(sorted(files, reverse=True)):
+        path = os.path.join(base, name)
+        os.chmod(path, 0o750 if files[name] is None else (0o755, 0o640, 0o600)[i % 3])
+        os.utime(path, (STAMP + 86400 * i,) * 2)
     return files
+
+
+STAMP = 1700000001   # odd: a DOS date alone would lose the second
+
+
+def meta(base, name):
+    st = os.stat(os.path.join(base, name))
+    return st.st_mode & 0o777, int(st.st_mtime)
 
 
 def args_for(files, base):
     out = []
     for name, data in files.items():
-        out += (["d", name, "-"] if data is None else ["f", name, os.path.join(base, name)])
+        out += ["d" if data is None else "f", name, os.path.join(base, name)]
     return out
 
 
@@ -251,12 +253,14 @@ def main():
                         bad = z.testzip()
                         got = {i.filename: z.read(i) for i in z.infolist() if not i.is_dir()}
                         dirs = {i.filename for i in z.infolist() if i.is_dir()}
-                    ok = bad is None and got == wanted and {"docs/", "deep/"} <= dirs
+                        modes = {i.filename: i.external_attr >> 16 & 0o777 for i in z.infolist()}
+                    ok = (bad is None and got == wanted and {"docs/", "deep/"} <= dirs and
+                          modes == {n: meta(tree, n)[0] for n in files})
                     detail = f"testzip {bad!r}, {len(got)} files, dirs {sorted(dirs)}"
                     sizes[level] = os.path.getsize(out)
                 except Exception as e:      # noqa: BLE001 -- the reader's verdict, whatever it is
                     ok, detail = False, f"zipfile: {e}"
-            res.check(f"zipfile reads our .zip at level {level} byte for byte", ok, detail)
+            res.check(f"zipfile reads our .zip at level {level} byte for byte, modes too", ok, detail)
         if len(sizes) == 4:
             res.check("...and the levels differ: store > fast > normal >= best",
                       sizes[0] > sizes[4] > sizes[32] >= sizes[512], f"{sizes}")
@@ -273,11 +277,13 @@ def main():
                     with tarfile.open(out) as t:
                         got = {m.name: t.extractfile(m).read() for m in t.getmembers() if m.isfile()}
                         dirs = {m.name for m in t.getmembers() if m.isdir()}
-                    ok = got == wanted and {"docs", "deep"} <= dirs
+                        metas = {m.name: (m.mode, int(m.mtime)) for m in t.getmembers()}
+                    ok = (got == wanted and {"docs", "deep"} <= dirs and
+                          metas == {n.rstrip("/"): meta(tree, n) for n in files})
                     detail = f"{len(got)} files, missing {sorted(set(wanted) - set(got))[:2]}"
                 except Exception as e:      # noqa: BLE001
                     ok, detail = False, f"tarfile/gzip: {e}"
-            res.check(f"tarfile reads our .{ext} byte for byte, long names included", ok, detail)
+            res.check(f"tarfile reads our .{ext} byte for byte, long names, modes and dates too", ok, detail)
 
         # --- READ: Python's, read by ours --------------------------------
         fixtures = {}
@@ -307,7 +313,7 @@ def main():
             r = run(exe, lister, path)
             listed = {}
             for line in r.stdout.splitlines():
-                size, _, name = line.partition("\t")
+                size, _, _, name = line.split("\t", 3)
                 if not name.endswith("/"):
                     listed[name] = int(size)
             want_sizes = {n: len(d) for n, d in members.items()}
@@ -321,6 +327,88 @@ def main():
                 if x.returncode or open(out, "rb").read() != data:
                     bad.append(name if not x.returncode else f"{name}: {x.stderr.strip()}")
             res.check("...and extracts each byte for byte", not bad, f"{bad[:2]}")
+
+        # --- modes and dates back in ---------------------------------------
+        for label, make, lister in (("zip", ("zip", 32), "lzip"), ("tar.gz", ("tar", 1, 32), "ltar")):
+            out = os.path.join(tmp, "meta." + label)
+            r = run(exe, make[0], out, *make[1:], *args_for(files, tree))
+            r = run(exe, lister, out)
+            got = {}
+            for line in r.stdout.splitlines():
+                _, mode, mtime, name = line.split("\t", 3)
+                got[name] = (int(mode, 8), int(mtime))
+            res.check(f"our reader gives a .{label}'s modes and dates, to the second",
+                      got == {n: meta(tree, n) for n in files}, str(sorted(got.items()))[:200])
+            victim = "docs/notes.txt"
+            x = os.path.join(tmp, "x.meta")
+            run(exe, "xzip" if label == "zip" else "xtar", out, victim, x)
+            st = os.stat(x)
+            res.check("...and an extracted file has both",
+                      (st.st_mode & 0o777, int(st.st_mtime)) == (meta(tree, victim)[0] & ~UMASK, meta(tree, victim)[1]),
+                      f"{st.st_mode & 0o777:o} {st.st_mtime}")
+
+        # --- pipes: a tar known by its bytes, not its name ------------------
+        for name, path in (("a tar", "py-gnu.tar"), ("a .tar.gz", "py-pax.tar.gz")):
+            with open(os.path.join(tmp, path), "rb") as f:
+                r = subprocess.run([exe, "ltarpipe"], stdin=f, capture_output=True, text=True)
+            names = {ln.split("\t", 3)[3] for ln in r.stdout.splitlines()}
+            res.check(f"{name} on stdin is listed", r.returncode == 0 and names == set(wanted), r.stderr.strip())
+
+        # --- a zip added to: the rest carried over, whatever it is ----------
+        az = os.path.join(tmp, "add.zip")
+        with zipfile.ZipFile(az, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("keep.txt", b"kept\n" * 100)
+            z.writestr("lzma.txt", b"a method we do not read\n" * 50, compress_type=zipfile.ZIP_LZMA)
+            z.writestr("old.txt", b"old\n")
+            with z.open(zipfile.ZipInfo("streamed.txt"), "w", force_zip64=False) as f:
+                f.write(b"streamed\n")
+            z.comment = b"the archive's own comment"
+        with open(az, "rb") as f:                        # a member whose sizes follow it (bit 3)
+            buf = io.BytesIO()
+            class NoSeek(io.RawIOBase):
+                def writable(self): return True
+                def write(self, b): return buf.write(b)
+            with zipfile.ZipFile(NoSeek(), "w", zipfile.ZIP_DEFLATED) as z:
+                z.writestr("bit3.txt", b"sizes after the data\n" * 30)
+                z.writestr("old.txt", b"old\n")
+        b3 = os.path.join(tmp, "bit3.zip")
+        open(b3, "wb").write(buf.getvalue())
+        new = os.path.join(tree, "docs/notes.txt")
+        for path, keep in ((az, {"keep.txt": b"kept\n" * 100, "lzma.txt": b"a method we do not read\n" * 50,
+                                 "streamed.txt": b"streamed\n"}),
+                           (b3, {"bit3.txt": b"sizes after the data\n" * 30})):
+            r = run(exe, "addzip", path, "old.txt", new)
+            detail = r.stderr.strip()
+            ok = r.returncode == 0
+            if ok:
+                with zipfile.ZipFile(path) as z:
+                    got = {n: z.read(n) for n in z.namelist()}
+                    ok = (z.testzip() is None and len(z.namelist()) == len(got) and
+                          got == {**keep, "old.txt": wanted["docs/notes.txt"]} and
+                          z.comment == (b"the archive's own comment" if path == az else b""))
+                    detail = str({n: len(d) for n, d in got.items()})
+            res.check(f"{os.path.basename(path)}: one member replaced, the others and the comment kept", ok, detail)
+
+        # --- a directory past 4 MiB, which a tree of long names makes --------
+        big = os.path.join(tmp, "big.zip")
+        with zipfile.ZipFile(big, "w") as z:
+            for i in range(52000):
+                z.writestr(zipfile.ZipInfo("a/tree/of/names/as/long/as/they/come/%05d.txt" % i), b"")
+        r = run(exe, "lzip", big)
+        res.check("a .zip of 52000 members is listed whole", r.returncode == 0 and r.stdout.count("\n") == 52000,
+                  r.stderr.strip() or str(r.stdout.count("\n")))
+
+        # --- a gzip file of many members, and what may follow one ------------
+        many = os.path.join(tmp, "many.gz")
+        parts = [b"one\n", b"", wanted["docs/drivers.md"], wanted["random.bin"]]
+        whole = b"".join(gzip.compress(p) for p in parts)
+        for what, tail, good in (("", b"", True), (" then zeroes", bytes(512), True), (" then rubbish", b"rubbish", False)):
+            open(many, "wb").write(whole + tail)
+            x = os.path.join(tmp, "many.out")
+            r = run(exe, "gunzip", many, x)
+            same = open(x, "rb").read() == b"".join(parts)
+            res.check(f"four gzip members in one file{what} " + ("are read as one" if good else "is refused"),
+                      (r.returncode == 0 and same) if good else r.returncode != 0, r.stderr.strip()[:120])
 
         # A damaged tar is refused, not walked into garbage.
         broken = os.path.join(tmp, "broken.tar")

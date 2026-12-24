@@ -483,17 +483,28 @@ the rest in the sweep. Each stays a standalone script with its own
   on the full canvas; a wrong mimetype and a missing PNG are refused.
   `--positive-control` leaves the stack top first and `&` unescaped.
   Needs Pillow. In `ondemand_sweep.py`.
-- **`archive_hostcheck.py`** -- `lib/uzip` and `lib/utar` compiled on
-  the HOST (shims for `sys_stat` and the calendar) against Python's
-  zipfile, tarfile and gzip, BOTH ways: what the C writers make at every
-  level (and `.tar`, `.tar.gz`, with a ustar-prefixed name and one only a
-  GNU long-name member holds) must read back byte for byte, `testzip()`
-  clean, and the levels must actually differ on real prose (store >
-  fast > normal >= best); what Python writes (zip stored and deflated,
-  GNU and pax tar, `.tar.gz`, a lone `.gz`) must list at its sizes and
-  extract byte for byte; a wrong header checksum must be refused.
+- **`archive_hostcheck.py`** -- `base/uzip` and `base/utar` compiled on
+  the HOST, under ASan and UBSan, against Python's zipfile, tarfile and
+  gzip, BOTH ways: what the C writers make at every level (and `.tar`,
+  `.tar.gz`, with a ustar-prefixed name and one only a GNU long-name
+  member holds) must read back byte for byte with its modes and dates,
+  `testzip()` clean, and the levels must actually differ on real prose
+  (store > fast > normal >= best); what Python writes (zip stored and
+  deflated, GNU and pax tar, `.tar.gz`, a lone `.gz`) must list at its
+  sizes and extract byte for byte, from stdin too. A member of Python's
+  zip is replaced, and one packed with LZMA, one whose sizes follow its
+  data and the archive's comment must stay; four gzip members in one file
+  are read as one; a wrong header checksum is refused.
   `--positive-control` breaks the tar checksum and the zip CRC: exactly
   the six writer checks redden. In `ondemand_sweep.py`.
+- **`deflate_hostcheck.py`** -- `base/uinflate.c`'s compressor on hundreds
+  of seeded inputs (noise, runs, prose, matches at every distance, counts
+  that need codes past 15 bits) at sizes either side of a match's, a
+  block's and the window's edge, every level and wrapper: Python's zlib
+  and our own decoder must both give the bytes back, under ASan and
+  UBSan. And the SIZE: noise may not grow, prose must come within 5% of
+  zlib's level 6. A failure names its seed. `--positive-control` runs
+  twice -- a code let past 15 bits, the dynamic code never picked.
 - **`filemanager_harness_hostcheck.py`** -- `filemanager_test.py`'s own
   wait and toolbar logic, on the host against a scripted console and a
   click-recording QMP stand-in: a toolbar item the app did not report

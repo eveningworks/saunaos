@@ -49,10 +49,13 @@ is small and follows the conventions from its first line.
 - [ ] **Working on the box.** `sed` over `<regex.h>` (s, d, p, -n, -i,
   -E), `diff` (unified output, Myers), `cmp`, `patch` (unified input) --
   enough to edit and rebuild a program without leaving SaunaOS.
-- [ ] **Archives.** `tar`, `gzip`/`gunzip`, `zip`/`unzip`: command-line
-  front ends only -- `base/uarchive.h` (over `utar.h`, `uzip.h` and
-  `uinflate.h`, which deflates both ways) already lists, extracts and
-  writes every one of them for the File Manager.
+- [x] **Archives.** DONE 2026-12-24: `tar`, `gzip`, `gunzip`, `zip` and
+  `unzip`. The library under them (`utar.h`, `uzip.h`, `uinflate.h`) dropped
+  modes and dates, took no pipe and passed over long names unsaid; it keeps
+  them now, for the File Manager too. The compressor writes dynamic codes
+  with lazy matching: this repository's sources pack to 1.54 MB where one
+  fixed code gave 1.91 and gzip gives 1.51. Left out: `tar -r`/`-u`, `zip -d`,
+  xz and bzip2, restoring owners, symbolic links (there are none to make).
 
 
 ## SIMD & the FPU

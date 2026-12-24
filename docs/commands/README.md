@@ -94,6 +94,8 @@ a command), and the `gui3`/`nano` aliases.
 - [`eject`](eject.md)
 - [`file`](file.md)
 - [`find`](find.md)
+- [`gunzip`](gunzip.md)
+- [`gzip`](gzip.md)
 - [`hexdump`](hexdump.md)
 - [`imginfo`](imginfo.md)
 - [`less`](less.md)
@@ -113,10 +115,13 @@ a command), and the `gui3`/`nano` aliases.
 - [`stat`](stat.md)
 - [`sum`](sum.md)
 - [`sync`](sync.md)
+- [`tar`](tar.md)
 - [`touch`](touch.md)
 - [`trash`](trash.md)
 - [`truncate`](truncate.md)
+- [`unzip`](unzip.md)
 - [`write`](write.md)
+- [`zip`](zip.md)
 
 ### System information
 

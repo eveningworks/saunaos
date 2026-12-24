@@ -3581,9 +3581,10 @@ Dolphin's integration -- Windows 11 has no archive app at all. So:
   choice rows are `uui_form`'s new CHOICE row, so any dialog can ask
   one of a few short things.
 - **A LEVEL IS A HASH-CHAIN DEPTH**, because the deflate encoder has
-  that one dial and nothing else (greedy LZ77, fixed Huffman --
-  `base/uinflate.h`): Fast 4, Normal 32, Best 512. On real prose that
-  measured 182 KB, 172 KB and 171 KB from 278 KB stored
+  that one dial (`base/uinflate.h`): Fast 4, Normal 32, Best 512, and
+  from 16 up it also looks one byte ahead. On real prose that
+  measured 182 KB, 172 KB and 171 KB from 278 KB stored with one fixed
+  code, 177, 167 and 166 KB from 317 KB with a code per block
   (`tools/hostchecks/archive_hostcheck.py`) -- Best buys little, which is honest
   about the encoder, not a bug in the dial. Store is zip's method 0; a
   .tar.gz cannot store, so Store there becomes Fast, and a .tar has no

@@ -3,6 +3,7 @@
 #include "base/uzip.h"
 #include "base/utar.h"
 #include "base/uwalk.h"
+#include "base/upath.h"
 #include "rt/sys.h"
 #include <caltime.h>
 #include <errno.h>
@@ -91,25 +92,29 @@ int uarchive_stem(const char *path, char *out, int cap) {
 
 struct lst { uarchive_fn fn; void *ctx; };
 
-static int from_zip(void *ctx, const char *name, unsigned long size, unsigned long packed,
-                    unsigned d, unsigned t) {
+static void zip_entry(const struct uzip_entry *z, struct uarchive_entry *e) {
+    *e = (struct uarchive_entry){ .name = z->name, .size = z->size, .packed = z->packed, .has_packed = 1,
+                                  .is_dir = z->is_dir, .mtime = z->mtime, .mode = z->mode };
+    cal_epoch_to_rtc(z->mtime > 0 ? (uint64_t)z->mtime : 0, &e->modified);
+}
+
+static void tar_entry(const struct utar_entry *t, struct uarchive_entry *e) {
+    *e = (struct uarchive_entry){ .name = t->name, .size = t->size, .is_dir = t->is_dir,
+                                  .mtime = t->mtime, .mode = t->mode };
+    cal_epoch_to_rtc(t->mtime > 0 ? (uint64_t)t->mtime : 0, &e->modified);
+}
+
+static int from_zip(void *ctx, const struct uzip_entry *z) {
     struct lst *l = ctx;
-    struct uarchive_entry e = { name, size, packed, 1, 0, { 0 } };
-    size_t n = strlen(name);
-    e.is_dir = n && name[n - 1] == '/';
-    e.modified.year = (uint16_t)(1980 + (d >> 9));
-    e.modified.month = (uint8_t)((d >> 5) & 15);
-    e.modified.day = (uint8_t)(d & 31);
-    e.modified.hour = (uint8_t)(t >> 11);
-    e.modified.minute = (uint8_t)((t >> 5) & 63);
-    e.modified.second = (uint8_t)((t & 31) * 2);
+    struct uarchive_entry e;
+    zip_entry(z, &e);
     return l->fn(l->ctx, &e);
 }
 
-static int from_tar(void *ctx, const char *name, unsigned long long size, int64_t mtime, int is_dir) {
+static int from_tar(void *ctx, const struct utar_entry *t) {
     struct lst *l = ctx;
-    struct uarchive_entry e = { name, size, 0, 0, is_dir, { 0 } };
-    cal_epoch_to_rtc(mtime > 0 ? (uint64_t)mtime : 0, &e.modified);
+    struct uarchive_entry e;
+    tar_entry(t, &e);
     return l->fn(l->ctx, &e);
 }
 
@@ -117,7 +122,7 @@ int uarchive_list(const char *path, uarchive_fn fn, void *ctx, char *err, int er
     struct lst l = { fn, ctx };
     enum uarchive_kind k = uarchive_kind_of(path);
     if (k == UARC_ZIP) return uzip_list(path, from_zip, &l, err, errcap);
-    if (k != UARC_NONE) return utar_list(path, from_tar, &l, err, errcap);
+    if (k != UARC_NONE) return utar_list(path, 0, from_tar, &l, err, errcap);
     return failf(err, errcap, -EINVAL, "%s is not an archive", path);
 }
 
@@ -154,31 +159,23 @@ int uarchive_name_safe(const char *name) {
     return 1;
 }
 
-struct many { uarchive_route route; void *ctx; const char *path; uarchive_progress progress; void *pctx;
-               char *err; int errcap; int rc; };
+// A member's own bytes, for a zip; all of them, for a tar.
+struct routed { uarchive_route route; void *ctx; };
 
-static int many_zip(void *ctx, const char *name, unsigned long size, unsigned long packed,
-                    unsigned d, unsigned t) {
-    struct many *m = ctx;
-    struct uarchive_entry e = { name, size, packed, 1, 0, { 0 } };
-    size_t n = strlen(name);
-    e.is_dir = n && name[n - 1] == '/';
-    (void)d; (void)t;
-    if (!uarchive_name_safe(name)) return 0;
-    char *out = m->route(m->ctx, &e);
-    if (!out || e.is_dir) { free(out); return 0; }
-    struct prog p = { m->progress, m->pctx, 0, 0 };
-    m->rc = uzip_extract(m->path, name, out, m->progress ? member_prog : 0, &p, m->err, m->errcap);
-    free(out);
-    return m->rc != 0;
+static char *zip_route(void *ctx, const struct uzip_entry *z) {
+    struct routed *r = ctx;
+    struct uarchive_entry e;
+    if (!uarchive_name_safe(z->name)) return 0;
+    zip_entry(z, &e);
+    return r->route(r->ctx, &e);
 }
 
-struct troute { uarchive_route route; void *ctx; };
-static char *tar_route(void *ctx, const char *name, unsigned long long size, int is_dir) {
-    struct troute *t = ctx;
-    struct uarchive_entry e = { name, size, 0, 0, is_dir, { 0 } };
-    if (!uarchive_name_safe(name)) return 0;
-    return t->route(t->ctx, &e);
+static char *tar_route(void *ctx, const struct utar_entry *t) {
+    struct routed *r = ctx;
+    struct uarchive_entry e;
+    if (!uarchive_name_safe(t->name)) return 0;
+    tar_entry(t, &e);
+    return r->route(r->ctx, &e);
 }
 
 static int tar_prog(void *ctx, unsigned long done, unsigned long total) {
@@ -190,15 +187,12 @@ static int tar_prog(void *ctx, unsigned long done, unsigned long total) {
 int uarchive_extract_many(const char *path, uarchive_route route, void *ctx,
                           uarchive_progress progress, void *pctx, char *err, int errcap) {
     enum uarchive_kind k = uarchive_kind_of(path);
-    if (k == UARC_ZIP) {
-        struct many m = { route, ctx, path, progress, pctx, err, errcap, 0 };
-        int rc = uzip_list(path, many_zip, &m, err, errcap);
-        return m.rc ? m.rc : rc;
-    }
-    if (k == UARC_NONE) return failf(err, errcap, -EINVAL, "%s is not an archive", path);
-    struct troute t = { route, ctx };
+    struct routed r = { route, ctx };
     struct prog p = { progress, pctx, 0, 0 };
-    return utar_extract_many(path, tar_route, &t, progress ? tar_prog : 0, &p, err, errcap);
+    if (k == UARC_ZIP)
+        return uzip_extract_many(path, 0, zip_route, &r, progress ? member_prog : 0, &p, err, errcap);
+    if (k == UARC_NONE) return failf(err, errcap, -EINVAL, "%s is not an archive", path);
+    return utar_extract_many(path, 0, tar_route, &r, progress ? tar_prog : 0, &p, err, errcap);
 }
 
 // --- creating ---------------------------------------------------------
@@ -218,10 +212,10 @@ struct make {
 static int add_one(struct make *m, const char *path, const char *name, int is_dir,
                    unsigned long long size) {
     if (m->kind == UARC_ZIP)
-        m->rc = is_dir ? uzip_add_dir(&m->zw, name, m->err, m->errcap)
+        m->rc = is_dir ? uzip_add_dir(&m->zw, name, path, m->err, m->errcap)
                        : uzip_add_file(&m->zw, name, path, m->level, member_prog, &m->p, m->err, m->errcap);
     else
-        m->rc = is_dir ? utar_add_dir(&m->tw, name, m->err, m->errcap)
+        m->rc = is_dir ? utar_add_dir(&m->tw, name, path, m->err, m->errcap)
                        : utar_add_file(&m->tw, name, path, member_prog, &m->p, m->err, m->errcap);
     if (!is_dir) m->p.base += size;
     return m->rc;
@@ -258,39 +252,41 @@ int uarchive_create(const char *out_path, enum uarchive_kind kind, int level,
     // "/" is the one dir whose children do not start after a '/' of their own.
     m->dlen = strlen(dir) + (strcmp(dir, "/") ? 1 : 0);
 
-    char path[UWALK_PATH];
     for (int i = 0; i < count; i++) {                    // the total, first
         struct sys_stat st;
-        if (snprintf(path, sizeof path, "%s/%s", strcmp(dir, "/") ? dir : "", names[i]) >= (int)sizeof path ||
-            sys_stat(path, &st) != 0) continue;
-        if (!st.is_dir) m->p.total += st.size;
-        else if (uwalk_begin(w, path)) while (uwalk_step(w, walk_measure, &m->p.total)) {}
-        uwalk_end(w);
+        char *path = upath_join(dir, names[i]);
+        if (path && sys_stat(path, &st) == 0) {
+            if (!st.is_dir) m->p.total += st.size;
+            else if (uwalk_begin(w, path)) while (uwalk_step(w, walk_measure, &m->p.total)) {}
+            uwalk_end(w);
+        }
+        free(path);
     }
 
     int rc = kind == UARC_ZIP ? uzip_create_begin(&m->zw, out_path, err, errcap)
                               : utar_create_begin(&m->tw, out_path, kind == UARC_TGZ, level, err, errcap);
+    int begun = !rc;
     for (int i = 0; !rc && i < count; i++) {
         struct sys_stat st;
-        if (snprintf(path, sizeof path, "%s/%s", strcmp(dir, "/") ? dir : "", names[i]) >= (int)sizeof path) {
-            rc = failf(err, errcap, -ENAMETOOLONG, "%s: name too long", names[i]);
-            break;
-        }
-        if (sys_stat(path, &st) != 0) { rc = failf(err, errcap, -ENOENT, "%s is gone", path); break; }
-        if (add_one(m, path, names[i], st.is_dir, st.size)) { rc = m->rc; break; }
-        if (st.is_dir && uwalk_begin(w, path)) {
+        char *path = upath_join(dir, names[i]);
+        if (!path) { rc = failf(err, errcap, -ENOMEM, "out of memory"); break; }
+        if (sys_stat(path, &st) != 0) rc = failf(err, errcap, -ENOENT, "%s is gone", path);
+        else rc = add_one(m, path, names[i], st.is_dir, st.size);
+        if (!rc && st.is_dir && uwalk_begin(w, path)) {
             while (uwalk_step(w, walk_add, m)) {}
             uwalk_end(w);
             if (m->rc) rc = m->rc;
+            else if (w->nomem) rc = failf(err, errcap, -ENOMEM, "out of memory");
             else if (w->too_deep || w->unreadable)
                 rc = failf(err, errcap, -EIO, "%s: %u folder(s) could not be read", names[i],
                            w->too_deep + w->unreadable);
         }
+        free(path);
     }
     if (!rc) rc = kind == UARC_ZIP ? uzip_create_end(&m->zw, err, errcap)
                                    : utar_create_end(&m->tw, err, errcap);
-    else if (kind == UARC_ZIP) uzip_create_abort(&m->zw);
-    else utar_create_abort(&m->tw);
+    else if (begun && kind == UARC_ZIP) uzip_create_abort(&m->zw);
+    else if (begun) utar_create_abort(&m->tw);
     free(w);
     free(m);
     return rc;
