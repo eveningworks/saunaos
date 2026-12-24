@@ -124,6 +124,7 @@
 | `uprefs.h` | uprefs -- an app's options file described as a TABLE: one row per key names the field it fills, its type, its range or words and its default, and load, save and Defaults all walk that one table --... |
 | `upriv.h` | Administrator rights through privd, the root broker -- polkit's and UAC's shape, never setuid (docs/design/users-design.md, stage B). |
 | `uprocio.h` | Each process's I/O RATE, from two reads of QUERY_PROCIO (Linux's /proc/<pid>/io) and the time between them -- what iotop and Windows' Resource Monitor show. |
+| `uprocname.h` | The running processes a NAME picks out -- what killall, pkill and pgrep share, so what pgrep prints is what pkill signals. |
 | `uprogress.h` | A one-line transfer meter, redrawn in place with `\r`. |
 | `urace.h` | A RACE AMPLIFIER FOR GUI TESTS: `desktop.test_race_delay` milliseconds slept wherever background work hands its result over -- a worker's uapp_post(), a uworker job's finish, w16's program taking a... |
 | `urange.h` | A FILE READ BY RANGE, through a small page cache, never held whole: a hex viewer's bytes, a structure decoder's fields -- whatever reads a few bytes here and a few there from a file that may be gig... |
@@ -198,6 +199,7 @@ Private seams of a split module, not for apps: `tosh_internal.h`, `ubinmap_inter
 | `uclip.h` | uclip -- the system clipboard, for a ring-3 app. |
 | `ucursor.h` | One cursor SHAPE, as /usr/share/cursors/<theme>/<shape> describes it -- the file format, shared by the compositor (userland/apps/system/toywm/cursor_theme.c, which owns the live theme) and anything... |
 | `ufileinfo.h` | ufileinfo -- the facts about one path, gathered once: what Properties and the File Manager's details pane show (ui/uui_fileinfo.h draws them). |
+| `ufilemagic.h` | WHAT A FILE IS, FROM ITS CONTENT, in one line a person reads -- "PNG image, 640 x 480", "ELF 64-bit program, x86-64", "UTF-8 text" -- the answer /bin/file prints. |
 | `uimg.h` | uimg -- decoding an image file into pixels, in RING 3. |
 | `uimg_reduce.h` | A picture shrunk by WHOLE factors as its rows arrive: every kx x ky block of source pixels becomes one pixel, its average -- alpha weighted when the picture has alpha, so a transparent pixel's colo... |
 | `umidi.h` | media/umidi.h -- a live MIDI out port: the bytes a program sends a synthesizer, one at a time, played by usnd_synth over the system's General MIDI SoundFont (sf2_get_default). |

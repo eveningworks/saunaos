@@ -432,6 +432,9 @@ TESTS = [
     # less's `/` find as the bytes it paints, and cp -i's question, on a
     # pty. SPAWNED: it spawns them.
     ("ttycmd_test", None, None, None),
+    # killall, pkill, pgrep, hexdump, uname, hostname, realpath, mktemp,
+    # file and cal as children; watch and nohup on a pty. SPAWNED.
+    ("smallcmd_test", None, None, None),
     # base/ulru.h, the hash table + LRU list under ugfx's and uglyph's
     # glyph caches: find order, eviction, growth past 256 buckets.
     ("ulru_test", 0, ["all checks passed"], None),

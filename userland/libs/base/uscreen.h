@@ -66,6 +66,9 @@ int uscreen_resized(struct uscreen *s);
 #define USCREEN_GONE    (-3)    // the terminal went away: end the program
 #define USCREEN_QUIT    (-4)    // Ctrl-C, SIGTERM or SIGHUP arrived: end the program
 int uscreen_key(struct uscreen *s, int timeout_ms);
+// Has one of the signals behind USCREEN_QUIT arrived? For a program
+// waiting on something other than a key, whose wait it interrupted.
+int uscreen_quitting(void);
 
 // THE FRAME: home, paint rows, flush. A repaint REPLACES the screen
 // rather than clearing it first, which would flicker -- so every row ends

@@ -25,6 +25,7 @@
 #include <time.h>
 #include <unistd.h>
 #include <fcntl.h>   // mkstemp's O_CREAT|O_EXCL
+#include <sys/stat.h> // mkdtemp's mkdir
 #include <sys/mman.h> // the exit list's extra blocks
 
 // THE EXIT LIST: atexit() and C++'s __cxa_atexit() on ONE list, so a
@@ -495,7 +496,24 @@ int getentropy(void *buf, size_t len) {
 // name is a nuisance (an attacker can make the open fail); a name that
 // is merely checked-then-opened is a vulnerability. So this retries on
 // EEXIST rather than testing for absence first.
-int mkstemp(char *template) {
+//
+// `make` creates the name exclusively: >= 0, or -1 with errno.
+// THE MODE IS SET AFTER, too: the kernel makes every file by the umask and
+// does not hear open()'s and mkdir()'s. A volume that keeps no modes says no.
+static int make_file(const char *path) {
+    int fd = open(path, O_RDWR | O_CREAT | O_EXCL, 0600), e = errno;
+    if (fd >= 0) fchmod(fd, 0600);
+    errno = e;
+    return fd;
+}
+static int make_folder(const char *path) {
+    int r = mkdir(path, 0700), e = errno;
+    if (r == 0) chmod(path, 0700);
+    errno = e;
+    return r;
+}
+
+static int make_unique(char *template, int (*make)(const char *path)) {
     if (!template) { errno = EINVAL; return -1; }
     size_t n = strlen(template);
     if (n < 6 || strcmp(template + n - 6, "XXXXXX") != 0) {
@@ -504,23 +522,21 @@ int mkstemp(char *template) {
     }
     char *x = template + n - 6;
 
-    // Seeded from the clock and the pid, which is what a system with no
-    // /dev/urandom in ring 3 has. See the note above on why this is a
-    // nuisance-avoider rather than the security property.
     static const char set[] = "abcdefghijklmnopqrstuvwxyz0123456789";
-    unsigned long seed = (unsigned long)time(0) ^ ((unsigned long)getpid() << 16);
-
     for (int attempt = 0; attempt < 128; attempt++) {
-        seed = seed * 6364136223846793005UL + 1442695040888963407UL;
-        unsigned long v = seed >> 16;
+        unsigned long v = 0;
+        if (getentropy(&v, sizeof v) != 0) return -1;
         for (int i = 0; i < 6; i++) { x[i] = set[v % 36]; v /= 36; }
-        int fd = open(template, O_RDWR | O_CREAT | O_EXCL, 0600);
-        if (fd >= 0) return fd;
+        int r = make(template);
+        if (r >= 0) return r;
         if (errno != EEXIST) return -1;
     }
     errno = EEXIST;
     return -1;
 }
+
+int mkstemp(char *template) { return make_unique(template, make_file); }
+char *mkdtemp(char *template) { return make_unique(template, make_folder) < 0 ? 0 : template; }
 
 // mkstemp()'s name without the file. The template's own address joins
 // the seed, so two calls in one second on two templates differ.

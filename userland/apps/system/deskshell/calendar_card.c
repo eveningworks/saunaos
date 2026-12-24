@@ -200,16 +200,6 @@ void calendar_geometry(struct calendar_geom *g) {
     }
 }
 
-// The ISO 8601 week of a day: the week holding that week's Thursday,
-// counted in the Thursday's year. Days are days since the epoch.
-static int iso_week(int64_t days) {
-    int mon0 = (int)(((days + 3) % 7 + 7) % 7);
-    int64_t thu = days - mon0 + 3;
-    int y, m, d;
-    cal_civil_from_days(thu, &y, &m, &d);
-    return (int)((thu - cal_days_from_civil(y, 1, 1)) / 7) + 1;
-}
-
 // ---------------------------------------------------------------------
 // State
 
@@ -410,7 +400,7 @@ void calendar_draw(int mx, int my) {
             // Numbered by the row's MONDAY: its first column on a Monday
             // week, its second on a Sunday one, its third on a Saturday.
             char wk[4];
-            k_snprintf(wk, sizeof wk, "%d", iso_week(row_start + (7 - week_first) % 7));
+            k_snprintf(wk, sizeof wk, "%d", cal_iso_week(row_start + (7 - week_first) % 7));
             draw_centred(g.week_x, cy + text_dy, g.week_w, wk, dim, bg);
         }
         for (int col = 0; col < 7; col++) {

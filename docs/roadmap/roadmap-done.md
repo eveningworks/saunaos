@@ -357,6 +357,7 @@ them by title.
 - [x] The pipeline core: `sort`, `uniq`, `cut`, `tr`, `tee`, `xargs`, `find`, `basename`, `dirname`, `rmdir`, `seq`, `date`, `du`, `which`
 - [x] `grep -r`, `-l`, `-o`, `-w`, `-E` -- the everyday flags it lacks; the regex engine is already POSIX ERE-capable
 - [x] ~~Everyday gaps: `2>` and `$(cmd)` in tosh, `less` find, `cp`/`mv` `-i -n -v` and several sources, `tail -f`, `df PATH`~~ DONE 2026-12-24
+- [x] The small commands: `killall`, `pkill`, `pgrep`, `watch`, `hexdump`, `uname`, `hostname`, `nohup`, `realpath`, `mktemp`, `file`, `cal`
 
 ### SIMD & the FPU
 

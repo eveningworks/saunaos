@@ -45,6 +45,7 @@ static volatile int g_quit;
 static const int QUIT_SIGS[3] = { SIGINT, SIGTERM, SIGHUP };
 
 static void on_quit(int sig) { (void)sig; g_quit = 1; }
+int uscreen_quitting(void) { return g_quit; }
 
 static void put(const char *s) { write(1, s, strlen(s)); }
 

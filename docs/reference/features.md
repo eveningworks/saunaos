@@ -1252,7 +1252,9 @@ SaunaOS's own C, with GNU's everyday flags: `sort`, `uniq`, `cut`, `tr`,
 `tee`, `seq`, `head`, `tail` (`-f`), `wc` and `grep` (`-r`, `-o`, `-w`,
 `--include`) for text, `find` (tests,
 `-o`, `-exec ... +`, `-delete`), `xargs`, `du`, `basename`, `dirname`,
-`rmdir` and `which` for files, `cp` and `mv` with several sources and
+`rmdir`, `which`, `file`, `hexdump`, `realpath` and `mktemp` for files,
+`killall`, `pkill`, `pgrep`, `nohup` and `watch` for programs, `uname`,
+`hostname` and `cal`, `cp` and `mv` with several sources and
 `-i`, `-n` and `-v`, `less` with `/` find, `date` for the clock -- `cut -c` and `tr`
 count UTF-8 characters, not bytes. Adding a program is a
 `.c` file with no Makefile edit. Beside that sits **tolibc**

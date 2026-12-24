@@ -30,8 +30,8 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 2 -- memory](#phase-2----memory) | 10 | 29 |
 | [Phase 3 -- the process model](#phase-3----the-process-model) | 22 | 56 |
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 88 |
-| [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 18 | 6 |
-| [Storage](#storage) | 95 | 87 |
+| [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 17 | 7 |
+| [Storage](#storage) | 97 | 87 |
 | [The GUI](#the-gui) | 267 | 453 |
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 56 | 112 |
@@ -39,7 +39,7 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 49 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **704** | **1185** |
+| **Total** | **705** | **1186** |
 <!-- END at-a-glance -->
 
 
@@ -270,17 +270,16 @@ Ordered within each track, unordered between them.
 - [ ] A ceiling test for each hot path found, as `tests/settingcost_test` does for one setting -- counted, never timed
 
 ### Command-line tools
-**Status (2026-12-24; `cli:`, `top:`, `tosh:`):** last shipped: the everyday gaps -- tosh's `2>`, `2>&1` and `$(cmd)`, errors on stderr, `/` find in `less`, `cp` and `mv` with several sources and `-i -n -v`, `tail -f`, `df PATH`. Next: not picked -- the items below. Elsewhere: `dmesg` filtering (Observability), `ls` paging
+**Status (2026-12-24; `cli:`, `top:`, `tosh:`):** last shipped: the small commands -- `killall`, `pkill`, `pgrep`, `watch`, `nohup`, `hexdump`, `file`, `realpath`, `mktemp`, `uname`, `hostname`, `cal`; before them the everyday gaps (7463ad029). Next: not picked -- the items below. Elsewhere: `dmesg` filtering (Observability), `ls` paging
 
 - [ ] Working on the box: `sed` over tolibc's `<regex.h>`, `diff`, `cmp`, `patch` -- gcc and make already run here
 - [ ] Archives: `tar`, `gzip`/`gunzip`, `zip`/`unzip` -- commands over `base/uarchive.h`, which already reads and writes all of them
-- [ ] Small commands not there yet: `killall`/`pkill`, `watch`, `hexdump`, `uname`, `hostname`, `nohup`, `realpath`, `mktemp`, `file`, `cal`
 - [ ] `netstat`: which sockets are open and whose -- needs a query class for sockets first
 - [ ] `traceroute` -- an ICMP error that arrives is dropped, so nothing tells the sender which hop answered
 - [ ] An `ssh` client
 - [ ] Find in `edit`, as `less` has it
 
-*4 done -- [roadmap-done.md](roadmap-done.md#command-line-tools)*
+*5 done -- [roadmap-done.md](roadmap-done.md#command-line-tools)*
 
 ### SIMD & the FPU
 **Needs:** nothing -- SSE2 is on for ring 3 and FXSAVE carries it across a switch; an AVX2 path needs the XSAVE item first.
@@ -400,6 +399,7 @@ No dependency on the phases above; ordered among themselves.
 - [ ] FAT12 and FAT16 -- a different root-directory layout and FAT width, deliberately not built; a non-FAT32 volume is refused by name
 - [ ] Sector sizes other than 512 -- refused at `probe()` rather than read with the wrong stride
 - [ ] `fat32_check()` is report-only -- it finds cross-linked and out-of-range clusters and repairs nothing
+- [ ] `fat32_check()` walks the FAT, not the folders: two files with one first cluster, or a chain into a free one, read as clean
 - [ ] Nothing recovers lost clusters after an interrupted write, which FAT has no journal to prevent
 - [ ] `fat32_stat()`'s `ino` is the first cluster, so every empty file shares 0 -- hence no `FS_CAP_INODES`
 - [ ] FAT timestamps are local wall-clock with 2-second resolution, converted at stat time; no birth/access distinction
@@ -428,6 +428,7 @@ No dependency on the phases above; ordered among themselves.
 - [ ] `fsck` extended to check checksums, not just structure
 - [ ] `fsck` names the files behind a double allocation -- it only counts them, and its advice is "delete one of the affected files"
 - [ ] `fsck -r` moves what a damaged folder hides to `lost+found` -- until then that volume's leaks are never reclaimed
+- [ ] A check's log lines and its longest hold are not bounded -- a volume with thousands of bad entries fills the kernel log
 - [ ] A `scrub` command that walks every block and reports rot
 - [ ] `corrupt --flip-bit` in the writer tools (tfs2/tfs3) to inject exactly the damage this detects
 - [ ] Decide what happens on mismatch: refuse, or return the data with a loud warning

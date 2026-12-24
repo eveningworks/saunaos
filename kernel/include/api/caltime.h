@@ -61,6 +61,9 @@ void cal_civil_from_days(int64_t days, int *year, int *month, int *day);
 // tm_yday wants.
 int cal_day_of_year(int year, int month, int day);
 
+// The ISO 8601 week number, 1-53, of a day counted from 1970-01-01.
+int cal_iso_week(int64_t days);
+
 #ifdef __cplusplus
 }
 #endif

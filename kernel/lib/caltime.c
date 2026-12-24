@@ -94,3 +94,13 @@ void cal_epoch_to_rtc(uint64_t epoch, struct rtc_time *out) {
     out->month = (uint8_t)m;
     out->day = (uint8_t)d;
 }
+
+// The ISO 8601 week of a day: the week holding that week's Thursday,
+// counted in the Thursday's year. Days are days since the epoch.
+int cal_iso_week(int64_t days) {
+    int mon0 = (int)(((days + 3) % 7 + 7) % 7);
+    int64_t thu = days - mon0 + 3;
+    int y, m, d;
+    cal_civil_from_days(thu, &y, &m, &d);
+    return (int)((thu - cal_days_from_civil(y, 1, 1)) / 7) + 1;
+}
