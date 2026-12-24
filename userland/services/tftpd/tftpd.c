@@ -222,10 +222,7 @@ static int resolve(const char *name, char *out, uint32_t cap) {
     const char *sep = (root_slash || name_slash) ? "" : "/";
     if (root_slash && name_slash) name++;          // not both
     if (rl + strlen(sep) + strlen(name) + 1 > cap) return 0;
-    out[0] = 0;
-    strcat(out, g_root);
-    strcat(out, sep);
-    strcat(out, name);
+    snprintf(out, cap, "%s%s%s", g_root, sep, name);
     return 1;
 }
 
@@ -648,7 +645,7 @@ int main(int argc, char **argv) {
                 printf("tftpd: root path too long\n");
                 return 1;
             }
-            strcpy(g_root, argv[++i]);
+            strlcpy(g_root, argv[++i], sizeof g_root);
         } else if (!strcmp(argv[i], "-1")) g_single_port = 1;
         else { cmd_usage(USAGE); return 1; }
     }

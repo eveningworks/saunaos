@@ -33,11 +33,11 @@ int main(void) {
     check(&r, "slate.JPG", 9, "photo-10.JPG");          // the extension as it was
     r.digits = 3;
     check(&r, "dusk.jpg", 0, "photo-001.jpg");          // digits wider than the run
-    strcpy(r.pattern, "photo");
+    strlcpy(r.pattern, "photo", sizeof r.pattern);
     r.digits = 0;
     check(&r, "dusk.jpg", 4, "photo 5.jpg");            // no '#': " N" at the end
     r.keep_ext = 0;
-    strcpy(r.pattern, "photo-#");
+    strlcpy(r.pattern, "photo-#", sizeof r.pattern);
     check(&r, "dusk.jpg", 0, "photo-1");                // the extension goes with it
 
     struct urename_rule f = { .mode = URENAME_REPLACE, .find = "img_", .replace = "trip-", .keep_ext = 1 };

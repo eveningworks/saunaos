@@ -177,7 +177,7 @@ const struct udesklet_setting *udesklet_setting_find(const struct udesklet_type 
 int udesklet_any_saved(void) {
     char *path = malloc(UCONF_USER_PATH_MAX);
     if (!path) return 0;
-    if (uconf_user_path(UDESKLET_CONF, path, UCONF_USER_PATH_MAX) != 1) strcpy(path, UDESKLET_CONF);
+    if (uconf_user_path(UDESKLET_CONF, path, UCONF_USER_PATH_MAX) != 1) strlcpy(path, UDESKLET_CONF, UCONF_USER_PATH_MAX);
     struct etc_config_buf b = { 0 };
     int any = 0, ns = uconf_load(path, &b) ? etc_config_section_count(&b) : 0;
     for (int i = 0; i < ns && !any; i++) {

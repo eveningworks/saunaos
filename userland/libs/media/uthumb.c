@@ -450,7 +450,7 @@ int uthumb_make(const char *path, int px) {
     memset(&j, 0, sizeof j);
     struct sys_stat st;
     if (px <= 0 || strlen(path) >= sizeof j.path || sys_stat(path, &st) != 0 || st.is_dir) return -1;
-    strcpy(j.path, path);
+    strlcpy(j.path, path, sizeof j.path);
     j.px = px;
     j.src_epoch = cal_rtc_to_epoch(&st.modified);
     if (!cache_path(path, px, j.cache, sizeof j.cache)) return -1;

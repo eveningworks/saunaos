@@ -408,6 +408,15 @@ naming what it found; it is in the gate the moment it is saved.
   is>` inside it. `--list` shows how each function restores;
   `--positive-control` removes the restores from the widget that shipped
   the bug and must come back refused. In `preflight.sh`.
+- **`check_unbounded_copy.py`** -- refuses a string call in `kernel/` or
+  `userland/`, outside `third_party/`, that does not know its
+  destination's size: `strcpy()`, `stpcpy()`, `strcat()`, `sprintf()`,
+  `vsprintf()`, `gets()`, and a `scanf()` whose `%s` or `%[` has no
+  width. libc's own definitions and prototypes are not calls. Waive with
+  `unbounded-ok: <why>` on the line or in the comment line above it; the
+  tests of those functions are the waivers. `--list` prints them;
+  `--positive-control` runs each refused shape and each allowed one
+  through the finder. In `preflight.sh`.
 - **`check_control_states.py`** -- refuses an app whose menu bar or
   toolbar never says when a command cannot act. Every
   `uui_toolbar_init()` / `uui_menubar_init()` given its items needs an

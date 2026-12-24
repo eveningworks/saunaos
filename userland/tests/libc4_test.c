@@ -152,6 +152,7 @@ int main(void) {
 
     // --- sscanf: scansets ----------------------------------------------
     char k[16], v[16];
+    // unbounded-ok: scansets with no width are what is tested, on a literal that fits
     int r = sscanf("key=value;rest", "%[^=]=%[^;]", k, v);
     utest_checkf(r == 2 && !strcmp(k, "key") && !strcmp(v, "value"),
                  "a scanset pair -- %d, \"%s\", \"%s\"", r, k, v);

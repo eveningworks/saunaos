@@ -126,7 +126,7 @@ int ubootmenu_read(struct ubootmenu *m, const char *cfg) {
             // default, and must not replace the line that does.
             char v[UBOOTMENU_TITLE];
             p += 12;
-            if (word(&p, v, sizeof v) && !strchr(v, '$')) strcpy(defspec, v);
+            if (word(&p, v, sizeof v) && !strchr(v, '$')) strlcpy(defspec, v, sizeof defspec);
         }
         // Braces outside quotes and comments move the depth -- which
         // is what keeps a `submenu`'s inner entries out of the count.

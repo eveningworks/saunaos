@@ -115,7 +115,7 @@ int main(void) {
     memcpy(v1 + 3, "Old Title", 9);
     memcpy(v1 + 33, "Old Artist", 10);
     memset(&t, 0, sizeof t);
-    strcpy(t.title, "New Title");
+    strlcpy(t.title, "New Title", sizeof t.title);
     utags_from_id3v1(v1, &t);
     str_is(t.title, "New Title", "ID3v1 does not overwrite a v2 title");
     str_is(t.artist, "Old Artist", "...and fills the empty artist");

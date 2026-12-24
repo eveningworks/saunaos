@@ -123,7 +123,7 @@ int ucue_read(const char *path, struct ucue *out) {
     if (!dir) { free(text); return -1; }
     char *slash = strrchr(dir, '/');
     if (slash) *(slash == dir ? slash + 1 : slash) = 0;
-    else strcpy(dir, ".");
+    else strlcpy(dir, ".", strlen(path) + 1);
     int capf = 0, capt = 0, err = 0, nofile = 0;      // nofile: the last FILE was refused, so are its tracks
     struct ucue_track *cur = 0;
     for (char *line = text, *next; line && !err; line = next) {

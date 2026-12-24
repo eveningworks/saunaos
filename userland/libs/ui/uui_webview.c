@@ -957,7 +957,7 @@ int uui_webview_on_post(struct uapp *a, int a0, int a1) {
 
 // --- a document page ----------------------------------------------------------
 
-static void hex(char *out, uint32_t c) { sprintf(out, "#%06x", (unsigned)(c & 0xFFFFFF)); }
+static void hex(char out[8], uint32_t c) { snprintf(out, 8, "#%06x", (unsigned)(c & 0xFFFFFF)); }
 
 char *uui_webview_markdown_page(const char *title, const char *md, int md_len,
                                 const struct umd_html_opts *opts, int *len) {

@@ -29,10 +29,10 @@ static const char *kind_name(unsigned long long k) {
 
 // "r--", "rw-", "r-x" for a mapping; the synthesized kinds carry no
 // prot and print blank rather than a guess.
-static void prot_str(char *out, unsigned long long kind,
+static void prot_str(char out[4], unsigned long long kind,
                      unsigned long long prot) {
     if (kind != QUERY_PROCMAP_ANON && kind != QUERY_PROCMAP_FILE) {
-        strcpy(out, "   ");
+        strlcpy(out, "   ", 4);
         return;
     }
     out[0] = (prot & 0x1) ? 'r' : '-';

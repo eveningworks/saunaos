@@ -185,7 +185,7 @@ int main(void) {
     // Freed, its block is what the next malloc of that size hands back.
     {
         char *mine = malloc(48);
-        strcpy(mine, "SAUNAOS_LENT=caller-owned");
+        strlcpy(mine, "SAUNAOS_LENT=caller-owned", 48);
         utest_check(putenv(mine) == 0 && setenv("SAUNAOS_LENT", "copied", 1) == 0,
                     "a putenv() entry replaced by setenv()");
         char *next = malloc(48);

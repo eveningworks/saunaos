@@ -126,7 +126,8 @@ static int save(const struct calc_history *h) {
         for (int i = 0; i < h->count; i++) {
             char unit[UNIT_MAX];
             unit_of(&h->item[i], unit);
-            at += sprintf(at, "%s\t%016llx%s\n", h->item[i].expr, (unsigned long long)bits_of(&h->item[i]), unit);
+            at += snprintf(at, n + 1 - (size_t)(at - text), "%s\t%016llx%s\n", h->item[i].expr,
+                           (unsigned long long)bits_of(&h->item[i]), unit);
         }
         rc = ufile_replace(path(), text, n, geteuid(), getegid(), 0600);
         free(text);

@@ -88,8 +88,8 @@ int main(void) {
     // collision could -- 1 in 256; under the default /tmp these two
     // names were checked not to share a bucket.)
     char a[96], b[96], fa[112];
-    strcpy(a, utest_path(TMP_VOLATILE, "fsgenA"));
-    strcpy(b, utest_path(TMP_VOLATILE, "fsgenB"));
+    strlcpy(a, utest_path(TMP_VOLATILE, "fsgenA"), sizeof a);
+    strlcpy(b, utest_path(TMP_VOLATILE, "fsgenB"), sizeof b);
     snprintf(fa, sizeof fa, "%s/f", a);
     sys_mkdir(a);
     sys_mkdir(b);

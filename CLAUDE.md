@@ -162,7 +162,9 @@ no `item_flags` (`flags-ok:`); a new `time.sleep(` in a test -- wait on
 what you assert (`sleep-ok:`); a build stamp as a string literal or
 an array sized by its string -- `SAUNAOS_STAMP_ARRAY` (`version.h`), or
 the linker merges strings into it and a `-dirty` id moves what follows
-(`stamp-ok:`); and, with no waiver, a staged file with
+(`stamp-ok:`); `strcpy()`, `strcat()`, `sprintf()` or a `%s` with no width
+in a `scanf()` -- `strlcpy()`, `strlcat()`, `snprintf()` with the
+DESTINATION's size (`unbounded-ok:`); and, with no waiver, a staged file with
 no tracked source or a program directory without its `component.mk`.
 
 ### Files, comments and history

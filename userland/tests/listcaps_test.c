@@ -92,7 +92,7 @@ static void deep_path(void) {
 static void long_name(void) {
     char name[256], *file = 0;
     memset(name, 'n', 246);
-    strcpy(name + 246, ".txt");
+    strlcpy(name + 246, ".txt", sizeof name - 246);
     if (asprintf(&file, DIR "/%s", name) < 0 || !make(file)) {
         utest_check(0, "a file with a 250-byte name");
         return;

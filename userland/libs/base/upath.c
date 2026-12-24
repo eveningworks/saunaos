@@ -5,6 +5,7 @@
 #include <unistd.h>
 #include <sys/stat.h>
 #include <errno.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -39,9 +40,10 @@ char *upath_tilde(const char *path) {
     // Under it: the home itself, or a path going on past a '/'. Root's
     // home "/" would make every path "~/...", which says nothing.
     int under = hn > 1 && !strncmp(path, home, hn) && (path[hn] == '\0' || path[hn] == '/');
-    char *p = under ? malloc(strlen(path) - hn + 2) : strdup(path);
+    size_t cap = strlen(path) - (under ? hn : 0) + 2;   // the '~' and the NUL
+    char *p = malloc(cap);
     if (!p) { errno = ENOMEM; return 0; }
-    if (under) { p[0] = '~'; strcpy(p + 1, path + hn); }
+    snprintf(p, cap, "%s%s", under ? "~" : "", under ? path + hn : path);
     return p;
 }
 

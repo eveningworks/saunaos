@@ -668,7 +668,7 @@ static int bi_fg(struct tosh *sh, const char *args) {
     // it frees both, and job_wait() may add a job of its own.
     int pgid = job->pgid, jid = job->id, npid = job->npid;
     int *pids = malloc((size_t)(npid > 0 ? npid : 1) * sizeof *pids);
-    char *label = malloc(strlen(job->cmd) + 1);
+    char *label = strdup(job->cmd);
     if (!pids || !label) {
         free(pids);
         free(label);
@@ -676,7 +676,6 @@ static int bi_fg(struct tosh *sh, const char *args) {
         return TOSH_ST_ERROR;
     }
     for (int i = 0; i < npid; i++) pids[i] = job->pid[i];
-    strcpy(label, job->cmd);
 
     // WHAT IS BEING RESUMED, printed first. A resumed job produces no
     // output of its own to say it is back, and `fg` in a shell with

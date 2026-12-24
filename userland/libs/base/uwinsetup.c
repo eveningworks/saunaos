@@ -240,16 +240,20 @@ static int find(const struct uwinsetup *s, const char *name, int *ci, int *ei) {
 // The name a disk carries `want` under: as it is, or as COMPRESS -r left it --
 // the last character of the extension a '_' ("MAIN.CPL" -> "MAIN.CP_",
 // "WINVER" -> "WINVER._").
-static int find_disk(const struct uwinsetup *s, const char *want, int *ci, int *ei, char *as) {
+static int find_disk(const struct uwinsetup *s, const char *want, int *ci, int *ei,
+                     char as[NAME_MAX_DOS + 1]) {
     char alt[NAME_MAX_DOS + 3];                          // "WINVER" + "._"
     const char *dot = strchr(want, '.');
-    if (find(s, want, ci, ei)) { strcpy(as, s->c[*ci].ents[*ei].name); return 1; }
+    if (find(s, want, ci, ei)) { scopy(as, NAME_MAX_DOS + 1, s->c[*ci].ents[*ei].name); return 1; }
     scopy(alt, NAME_MAX_DOS + 1, want);                  // `want` is a bounded 8.3 name
     size_t k = strlen(alt);
     if (!dot) memcpy(alt + k, "._", 3);
     else if (strlen(dot + 1) >= 3) alt[k - 1] = '_';
     else memcpy(alt + k, "_", 2);
-    if (strlen(alt) <= NAME_MAX_DOS && find(s, alt, ci, ei)) { strcpy(as, s->c[*ci].ents[*ei].name); return 1; }
+    if (strlen(alt) <= NAME_MAX_DOS && find(s, alt, ci, ei)) {
+        scopy(as, NAME_MAX_DOS + 1, s->c[*ci].ents[*ei].name);
+        return 1;
+    }
     return 0;
 }
 
@@ -887,14 +891,14 @@ static int install_one(struct uwinsetup *s, struct uws_item *it, const char *dir
     }
     // "6:WINVER": Setup installs a program named without an extension as an .EXE (measured).
     if (!strchr(it->name, '.') && m.n >= 2 && m.p[0] == 'M' && m.p[1] == 'Z' && strlen(it->name) <= 8)
-        strcat(it->name, ".EXE");
+        strlcat(it->name, ".EXE", sizeof it->name);
     char path[1024], part[1100];
     if (join(path, sizeof path, dir, it->name) || join(part, sizeof part, dir, it->name)) {
         free(m.p);
         say(err, errcap, "%s/%s: the path is too long", dir, it->name);
         return -ENAMETOOLONG;
     }
-    strcat(part, ".part");                               // part[] is sized past path[] for it
+    strlcat(part, ".part", sizeof part);                 // part[] is sized past path[] for it
     FILE *f = fopen(part, "wb");
     if (!f || (m.n && fwrite(m.p, 1, m.n, f) != m.n) || fclose(f) != 0) {
         r = errno ? -errno : -EIO;
@@ -948,7 +952,7 @@ static int has_key(const char *text, size_t a, size_t b, const char *key, size_t
 static int apply_ini(struct uwinsetup *s, const char *dir, const char *file, char *err, size_t errcap) {
     char path[1024], part[1100];
     if (join(path, sizeof path, dir, file) || join(part, sizeof part, dir, file)) return -ENAMETOOLONG;
-    strcat(part, ".part");
+    strlcat(part, ".part", sizeof part);
     size_t n = 0;
     uint8_t *old = slurp(path, INF_MAX, &n, 0);
     char *text = malloc(n + 1);

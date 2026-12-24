@@ -34,12 +34,12 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Storage](#storage) | 97 | 87 |
 | [The GUI](#the-gui) | 267 | 453 |
 | [Hardware](#hardware) | 133 | 211 |
-| [Tooling and docs](#tooling-and-docs) | 56 | 112 |
+| [Tooling and docs](#tooling-and-docs) | 57 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 49 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **704** | **1187** |
+| **Total** | **705** | **1187** |
 <!-- END at-a-glance -->
 
 
@@ -1150,6 +1150,7 @@ An audit on 2026-09-03 found every rule with a `tools/check_*.py`
 behind it converged, and every rule stated only in CLAUDE.md still
 split. One line per pair here; the site lists are in roadmap-details.
 
+- [ ] `n += snprintf(buf + n, cap - n, ...)`: read every site for a cut-off piece, then one shared append helper
 - [ ] A checker for an app that sets `.layout` without `.widgets`: drawn, and never clickable
 - [ ] A compact capability table in README, since `check_docs.py` checks structure and its claims drift
 - [ ] A CRON trigger on `build.yml`, so environmental drift is caught before a release tag rather than at one

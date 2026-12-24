@@ -258,7 +258,7 @@ int w16_launch(struct w16 *w, const char *cmdline, int show) {
     prog[n] = 0;
     const char *args = cmdline + n;
     while (*args == ' ') args++;
-    if (!ext_of(prog)[0]) strcat(prog, ".EXE");
+    if (!ext_of(prog)[0]) strlcat(prog, ".EXE", sizeof prog);
     char host[HOST_MAX], full[W16_PATH_MAX];
     if (find_file(w, prog, host, sizeof host, full, sizeof full)) return 2;
     uint32_t size = 0;

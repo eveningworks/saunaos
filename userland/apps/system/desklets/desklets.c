@@ -255,8 +255,9 @@ static int put_section(char **out, size_t *cap, size_t *len, int n, const char *
         *out = g;
         *cap = c;
     }
-    *len += (size_t)sprintf(*out + *len, "%s", head);
-    for (int j = 0; j < nkv; j++) *len += (size_t)sprintf(*out + *len, "%s=%s\n", kv[j].key, kv[j].val);
+    *len += (size_t)snprintf(*out + *len, *cap - *len, "%s", head);
+    for (int j = 0; j < nkv; j++)
+        *len += (size_t)snprintf(*out + *len, *cap - *len, "%s=%s\n", kv[j].key, kv[j].val);
     return 1;
 }
 

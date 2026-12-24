@@ -447,9 +447,6 @@ from that day, kept so the direction of travel can be measured later.
   The per-key form re-reads the whole file per key; 42 kernel callers
   use it and none use the load form (only `userland/` does).
   `kernel/lib/mouse_config.c` reads one file four times.
-- `k_strcpy()` vs `k_strlcpy()`, 161 vs 21. `string.h` declares the
-  unbounded one with no comment and gives the bounded one the "chosen
-  deliberately" paragraph. No doc names a rule; decide one first.
 - `*_printf` vs `write` + `write_dec`/`write_hex` chains. `klog_printf`
   415 vs 31 chain sites (`tfs3.c` 14, `ata.c` 10); `vga_printf` 41 vs 82
   chains, 59 of them in `kernel/shell/shell_sys.c`. `kfmt.h` shows the chain

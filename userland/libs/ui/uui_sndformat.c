@@ -87,7 +87,7 @@ void uui_sndformat_load(struct uui_sndformat *s, const struct query_sound *q) {
 
     int n = 0, sel = 0;
     s->rate_hz[n] = 0;
-    strcpy(s->rate_text[n], "Match what plays");
+    strlcpy(s->rate_text[n], "Match what plays", sizeof s->rate_text[n]);
     n++;
     s->nallow = 0;
     for (int i = 0; i < SND_RATE_COUNT; i++) {
@@ -114,7 +114,7 @@ void uui_sndformat_load(struct uui_sndformat *s, const struct query_sound *q) {
     sel = 0;
     s->bits_of[n] = 0;
     if (deepest) snprintf(s->bits_text[n], sizeof s->bits_text[n], "Automatic (%d-bit)", deepest);
-    else strcpy(s->bits_text[n], "Automatic");
+    else strlcpy(s->bits_text[n], "Automatic", sizeof s->bits_text[n]);
     n++;
     for (unsigned i = 0; i < 4; i++) {
         if (!(s->depths & snd_depth_mask(widths[i]))) continue;

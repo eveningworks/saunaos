@@ -298,9 +298,8 @@ const char *tosh_alias_get(const struct tosh *sh, const char *name) {
 }
 
 int tosh_alias_set(struct tosh *sh, const char *name, int nlen, const char *value) {
-    char *v = malloc(strlen(value) + 1);
+    char *v = strdup(value);
     if (!v) return 0;
-    strcpy(v, value);
     int i = 0;
     for (; i < sh->nalias; i++) {
         int c = strncmp(sh->aliases[i].name, name, (size_t)nlen);

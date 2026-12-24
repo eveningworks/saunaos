@@ -27,11 +27,12 @@ int execvp(const char *file, char *const argv[]) {
     for (const char *p = path; ; ) {
         const char *end = strchr(p, ':');
         size_t dlen = end ? (size_t)(end - p) : strlen(p);
-        char *full = malloc(dlen + 1 + strlen(file) + 1);
+        size_t cap = dlen + 1 + strlen(file) + 1;
+        char *full = malloc(cap);
         if (!full) { errno = ENOMEM; return -1; }
         memcpy(full, p, dlen);
         full[dlen] = '/';
-        strcpy(full + dlen + 1, file);
+        strlcpy(full + dlen + 1, file, cap - dlen - 1);
         execv(full, argv);              // returns only on failure
         int err = errno;                // before free(), which may set it
         free(full);

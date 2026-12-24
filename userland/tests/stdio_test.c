@@ -315,7 +315,7 @@ int main(void) {
     // (docs/design/libc-design.md Stage 6), so they get direct checks here --
     // cJSON exercises them, but only through paths where a wrong answer
     // can still produce valid output.
-    sprintf(rb, "%s=%d/%x", "n", -5, 255);
+    sprintf(rb, "%s=%d/%x", "n", -5, 255);   // unbounded-ok: sprintf() is what is tested
     utest_check(strcmp(rb, "n=-5/ff") == 0, "sprintf writes an unbounded result");
 
     int a = 0, b = 0;
@@ -335,6 +335,7 @@ int main(void) {
     utest_check(sscanf("1.5", "%f", &fl) == 1 && fl == 1.5f,
           "%f is a FLOAT and %lf a double, the one modifier that changes the type");
     char word[16] = {0};
+    // unbounded-ok: a bare %s is what is tested, on a literal that fits
     utest_check(sscanf("  hello world", "%s", word) == 1 && strcmp(word, "hello") == 0,
           "%s skips leading space and stops at the next");
     utest_check(sscanf("abcdef", "%3s", word) == 1 && strcmp(word, "abc") == 0,

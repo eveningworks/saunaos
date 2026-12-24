@@ -74,7 +74,7 @@ static int netd_down_none(void) {
     struct netctl_msg m, r;
     memset(&m, 0, sizeof m);
     m.verb = NETCTL_DOWN;
-    strcpy(m.dev, "privtest0");
+    strlcpy(m.dev, "privtest0", sizeof m.dev);
     int ok = uchan_call(&c, &m, sizeof m, &r, sizeof r, 5000) == 0;
     uchan_client_close(&c);
     return ok ? (int)r.result : -2;

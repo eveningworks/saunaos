@@ -584,14 +584,14 @@ char *calc_show(const char *e, const double *ans, int group) {
             br = needs_bracket(e, i, *ans);
             value_text(*ans, t, group, MINUS);
         } else if (is_sign(e, i)) {
-            strcpy(t, MINUS);
+            strlcpy(t, MINUS, sizeof t);
         } else {
             switch (e[i]) {
-            case '+': strcpy(t, i && e[i - 1] == '(' ? "" : " + "); break;   // a key's mark (calc_engine.h)
-            case '-': strcpy(t, " " MINUS " "); break;
-            case '*': strcpy(t, " \xC3\x97 "); break;
-            case '/': strcpy(t, " \xC3\xB7 "); break;
-            case '%': strcpy(t, " %"); break;
+            case '+': strlcpy(t, i && e[i - 1] == '(' ? "" : " + ", sizeof t); break;   // a key's mark (calc_engine.h)
+            case '-': strlcpy(t, " " MINUS " ", sizeof t); break;
+            case '*': strlcpy(t, " \xC3\x97 ", sizeof t); break;
+            case '/': strlcpy(t, " \xC3\xB7 ", sizeof t); break;
+            case '%': strlcpy(t, " %", sizeof t); break;
             }
         }
         ok = (!br || add(&o, "(")) && add(&o, t) && (!br || add(&o, ")"));
@@ -631,7 +631,7 @@ static int clean(const char *s, char *out) {
         { "\xC3\x97", "*" }, { "\xC2\xB7", "*" }, { "\xC3\xB7", "/" }, { MINUS, "-" },
         { "\xC2\xA0", "" }, { "\xE2\x80\xAF", "" },   // the two no-break spaces a grouped number has
     };
-    const char *start = out;
+    const char *start = out, *end = out + CLEAN_ROOM(strlen(s));
     while (*s) {
         char ch = *s, prev = out > start ? out[-1] : 0;
         int n;
@@ -653,14 +653,14 @@ static int clean(const char *s, char *out) {
             if (n > best && !strncmp(s, WORDS[i - 1].shown, (size_t)n)) { best = n; k = i; }
         }
         if (k && !is_letter(WORDS[k - 1].shown[strlen(WORDS[k - 1].shown) - 1])) {
-            out += sprintf(out, "%s", WORDS[k - 1].word);
+            out += strlcpy(out, WORDS[k - 1].word, (size_t)(end - out));
             s += strlen(WORDS[k - 1].shown);
             continue;
         }
         if (is_letter(ch)) {
             const struct word *w = word_at(s);
             if (!w) return 0;
-            out += sprintf(out, "%s", w->word);
+            out += strlcpy(out, w->word, (size_t)(end - out));
             s += strlen(w->word);
             continue;
         }

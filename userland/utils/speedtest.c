@@ -389,7 +389,7 @@ static int fetch_servers(struct server *out, int insecure, int weak) {
         *colon = 0;
         s->port = (uint16_t)atoi(colon + 1);
         if (!s->port || strlen(hostport) >= sizeof s->host) continue;
-        strcpy(s->host, hostport);
+        strlcpy(s->host, hostport, sizeof s->host);
         copy_str(s->id, sizeof s->id, e, "id");
         copy_str(s->name, sizeof s->name, e, "name");
         copy_str(s->sponsor, sizeof s->sponsor, e, "sponsor");

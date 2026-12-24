@@ -70,7 +70,7 @@ int system(const char *command) {
         return -1;
     }
     memcpy(args, "-c ", prefix);
-    strcpy(args + prefix, command);
+    strlcpy(args + prefix, command, sizeof args - prefix);
 
     int pid = sys_spawn(sh, args, -1);
     if (pid < 0) return -1;

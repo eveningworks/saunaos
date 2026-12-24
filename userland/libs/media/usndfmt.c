@@ -60,10 +60,10 @@ int usndfmt_card_ok(const char *card) {
 
 // The three values as the file spells them.
 static void words_of(const struct usndfmt *f, char rate[16], char allowed[96], char bits[16]) {
-    if (f->match) strcpy(rate, "match");
+    if (f->match) strlcpy(rate, "match", 16);
     else snprintf(rate, 16, "%u", (unsigned)f->fixed);
     if (f->bits) snprintf(bits, 16, "%u", (unsigned)f->bits);
-    else strcpy(bits, "auto");
+    else strlcpy(bits, "auto", 16);
     size_t n = 0;
     allowed[0] = 0;
     for (int i = 0; i < SND_RATE_COUNT; i++)

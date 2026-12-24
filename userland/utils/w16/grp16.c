@@ -314,13 +314,13 @@ static int grp_setup(const struct uwinsetup *s, FILE *log) {
         w16_ini_set("PROGMAN.INI", "Groups", key, dos);
         snprintf(num, sizeof num, " %d", last);
         if (open) open_one = last;
-        else if (strlen(order) + strlen(num) < sizeof order) strcat(order, num);
+        else if (strlen(order) + strlen(num) < sizeof order) strlcat(order, num, sizeof order);
         fprintf(log, "group %s %s %d\n", name, dos, k);
     }
     if (open_one && strlen(order) + 8 < sizeof order) {   // the open one last: on top
         char num[8];
         snprintf(num, sizeof num, " %d", open_one);
-        strcat(order, num);
+        strlcat(order, num, sizeof order);
     }
     if (made) w16_ini_set("PROGMAN.INI", "Settings", "Order", order);
     return rc;

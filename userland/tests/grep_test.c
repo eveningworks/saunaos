@@ -126,11 +126,12 @@ static void matching(void) {
     expect(A("-ic", "-e", "error", "-e", "warning", "-e", "failed", "-e", "timeout", "-e", "refused",
              "-e", "denied", "-e", "invalid", "-e", "missing", "-e", "aborted", "-e", "needle"),
            "a NEEDLE\nhay\n", 0, "1\n", "-i with ten -e: past the regex's old 64 classes");
-    char *words = malloc(400 * 8 + 16);
+    size_t cap = 400 * 8 + 16;
+    char *words = malloc(cap);
     if (words) {
         char *w = words;
-        for (int i = 0; i < 400; i++) w += sprintf(w, "word%d\n", i);
-        strcpy(w, "needle");
+        for (int i = 0; i < 400; i++) w += snprintf(w, cap - (size_t)(w - words), "word%d\n", i);
+        strlcpy(w, "needle", cap - (size_t)(w - words));
         expect(A("-iFc", words), "a NEEDLE\nhay\n", 0, "1\n",
                "-F with 401 words in one pattern: past the old 2048 instructions");
         free(words);

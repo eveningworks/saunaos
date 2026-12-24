@@ -11,6 +11,7 @@
 // Each probe runs in a child, so a broken one takes only it down. It must
 // be SPAWNED, not `run` -- it has children.
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 #include <signal.h>
 #include "rt/sys.h"
@@ -90,8 +91,7 @@ int main(int argc, char **argv) {
     };
     for (unsigned i = 0; i < sizeof probes / sizeof *probes; i++) {
         char args[32];
-        strcpy(args, "--probe ");
-        strcat(args, probes[i].name);
+        snprintf(args, sizeof args, "--probe %s", probes[i].name);
         int pid = sys_spawn(SELF, args, -1);
         int code = -1;
         if (pid <= 0 || sys_waitpid(pid, &code) != pid) code = -1;

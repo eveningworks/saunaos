@@ -436,7 +436,7 @@ int main(void) {
         static char longnum[400];
         longnum[0] = '1';
         for (int i = 1; i <= 309; i++) longnum[i] = '0';
-        strcpy(longnum + 310, "e-309");
+        strlcpy(longnum + 310, "e-309", sizeof longnum - 310);
         utest_check(strtod(longnum, 0) == 1.0,
                     "1 then 309 zeros then e-309 is ONE, not infinity");
 

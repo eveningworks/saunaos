@@ -560,10 +560,12 @@ int main(int argc, char **argv) {
     const char *home = getenv("HOME");
     if (home && home[0] && isatty(0)) {
         size_t hl = strlen(home);
-        char *rc = malloc(hl + sizeof "/.toshrc");
+        size_t cap = hl + sizeof "/.toshrc";
+        char *rc = malloc(cap);
         if (rc) {
             memcpy(rc, home, hl);
-            strcpy(rc + hl - (home[hl - 1] == '/'), "/.toshrc");
+            size_t at = hl - (home[hl - 1] == '/');
+            strlcpy(rc + at, "/.toshrc", cap - at);
             sys_tcsetattr(0, &g_tio_saved);
             tosh_source(&g_sh, rc);
             sys_tty_raw(0);

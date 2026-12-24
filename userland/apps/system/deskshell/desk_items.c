@@ -346,7 +346,7 @@ void desk_items_conf(void) {
     static int loaded;
     struct desk_conf was = desk_conf, now = desk_conf;
     char v[SETTING_ABI_VALUE_MAX];
-    if (!usetting_get("desktop.icon_size", v, sizeof v) || !v[0]) strcpy(v, "medium");
+    if (!usetting_get("desktop.icon_size", v, sizeof v) || !v[0]) strlcpy(v, "medium", sizeof v);
     snprintf(now.size_word, sizeof now.size_word, "%s", v);
     now.icon_px = ugfx_px(!strcmp(v, "small") ? 32 : !strcmp(v, "large") ? 64 : 48);
     if (!usetting_get("desktop.sort_by", v, sizeof v)) v[0] = 0;

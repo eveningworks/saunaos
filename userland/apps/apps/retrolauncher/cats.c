@@ -73,8 +73,8 @@ static void save_list(const char *key, char *const *t, int n) {
     if (!v) return;
     v[0] = 0;
     for (int i = 0; i < n; i++) {
-        if (i) strcat(v, "|");
-        strcat(v, t[i]);
+        if (i) strlcat(v, "|", cap);
+        strlcat(v, t[i], cap);
     }
     if (v[0]) uconf_set(LAUNCHER_CONF, key, v);
     else uconf_unset(LAUNCHER_CONF, key);
@@ -146,8 +146,9 @@ int rcat_add_empty(const char *path) {
 static char *reprefix(const char *s, const char *from, const char *to) {
     if (!s || !rcat_under(s, from)) return 0;
     const char *rest = s + strlen(from);
-    char *out = malloc(strlen(to) + strlen(rest) + 1);
-    if (out) { strcpy(out, to); strcat(out, rest); }
+    size_t cap = strlen(to) + strlen(rest) + 1;
+    char *out = malloc(cap);
+    if (out) snprintf(out, cap, "%s%s", to, rest);
     return out;
 }
 
@@ -166,11 +167,11 @@ void rcat_move(struct w16_folder *f, int n, const char *from, const char *to) {
     if (changed) save_list("empty", g_empty, g_nempty);
     changed = 0;
     for (int i = 0; i < g_nclosed; i++) {
-        char *c = reprefix(g_closed[i] + 2, was, now), *e = c ? malloc(strlen(c) + 3) : 0;
+        char *c = reprefix(g_closed[i] + 2, was, now);
+        size_t cap = c ? strlen(c) + 3 : 0;
+        char *e = c ? malloc(cap) : 0;
         if (e) {
-            e[0] = g_closed[i][0];
-            e[1] = ':';
-            strcpy(e + 2, c);
+            snprintf(e, cap, "%c:%s", g_closed[i][0], c);
             free(g_closed[i]);
             g_closed[i] = e;
             changed = 1;

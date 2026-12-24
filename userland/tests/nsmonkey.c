@@ -121,7 +121,7 @@ static void *reader(void *arg) {
     static char line[PATH_MAX];   // static: PATH_MAX is twice the ring-3 frame budget
     for (;;) {
         int eof = !in || !fgets(line, sizeof line, in);
-        if (eof) strcpy(line, "QUIT\n");
+        if (eof) strlcpy(line, "QUIT\n", sizeof line);
         size_t n = strlen(line);
         if (n == 0 || line[n - 1] != '\n') {   // a final line with no newline
             if (n + 1 < sizeof line) { line[n++] = '\n'; line[n] = '\0'; }

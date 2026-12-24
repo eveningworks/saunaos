@@ -8,6 +8,7 @@
 #include "base/ugrow.h"
 #include "base/ulog.h"
 #include "kpath.h"
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -33,10 +34,10 @@ static char *folder_of(const char *path) {
     const char *tail = strrchr(t, '/');
     for (const char *p = strchr(t + 1, '/'); p; p = strchr(p + 1, '/'))
         if (ugfx_text_width(ELLIPSIS) + ugfx_text_width(p) <= limit) { tail = p; break; }
-    char *e = tail ? malloc(sizeof ELLIPSIS + strlen(tail)) : NULL;
+    size_t cap = sizeof ELLIPSIS + (tail ? strlen(tail) : 0);
+    char *e = tail ? malloc(cap) : NULL;
     if (!e) return t;
-    strcpy(e, ELLIPSIS);
-    strcat(e, tail);
+    snprintf(e, cap, "%s%s", ELLIPSIS, tail);
     free(t);
     return e;
 }

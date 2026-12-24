@@ -260,10 +260,11 @@ static char *read_text(const char *path) {
 static char *with_line(char *text, const char *line) {
     size_t n = strlen(text);
     int nl = n && text[n - 1] != '\n';
-    char *out = realloc(text, n + nl + strlen(line) + 1);
+    size_t cap = n + nl + strlen(line) + 1;
+    char *out = realloc(text, cap);
     if (!out) { free(text); return NULL; }
     if (nl) out[n++] = '\n';
-    strcpy(out + n, line);
+    strlcpy(out + n, line, cap - n);
     return out;
 }
 

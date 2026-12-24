@@ -85,7 +85,7 @@ static char *find_sibling(const char *base, const char *name) {
     char dir[PATH_CAP];
     snprintf(dir, sizeof dir, "%s", base);
     char *slash = strrchr(dir, '/');
-    if (!slash) strcpy(dir, ".");
+    if (!slash) strlcpy(dir, ".", sizeof dir);
     else if (slash == dir) dir[1] = 0;
     else *slash = 0;
     const char *want = strrchr(name, '\\');

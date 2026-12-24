@@ -342,19 +342,20 @@ static char *build_pattern(int bre) {
     for (int i = 0; i < g_pats.n; i++) cap += 2 * strlen(g_pats.v[i]) + 8;
     char *out = malloc(cap), *p = out;
     if (!out) return NULL;
+    const char *end = out + cap;
     const char *open = bre ? "\\(" : "(", *close = bre ? "\\)" : ")", *alt = bre ? "\\|" : "|";
-    if (o_w) p += sprintf(p, "%s^%s[^[:alnum:]_]%s%s", open, alt, close, open);
+    if (o_w) p += snprintf(p, (size_t)(end - p), "%s^%s[^[:alnum:]_]%s%s", open, alt, close, open);
     for (int i = 0; i < g_pats.n; i++) {
-        if (i) p += sprintf(p, "%s", alt);
+        if (i) p += snprintf(p, (size_t)(end - p), "%s", alt);
         int group = bre && g_pats.n > 1;
-        if (group) p += sprintf(p, "%s", open);
+        if (group) p += snprintf(p, (size_t)(end - p), "%s", open);
         for (const char *s = g_pats.v[i]; *s; s++) {
             if (o_F && strchr("\\.[]()*+?{}|^$", *s)) *p++ = '\\';
             *p++ = *s;
         }
-        if (group) p += sprintf(p, "%s", close);
+        if (group) p += snprintf(p, (size_t)(end - p), "%s", close);
     }
-    if (o_w) p += sprintf(p, "%s%s[^[:alnum:]_]%s$%s", close, open, alt, close);
+    if (o_w) p += snprintf(p, (size_t)(end - p), "%s%s[^[:alnum:]_]%s$%s", close, open, alt, close);
     *p = '\0';
     return out;
 }

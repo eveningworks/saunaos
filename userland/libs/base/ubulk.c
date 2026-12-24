@@ -239,7 +239,7 @@ int ubulk_server_poll(struct ubulk_server *s, int *gone, int gone_cap) {
         if (peer_index(s, conn) >= 0) continue;
         char nm[SHM_NAME_MAX];
         if (!uchan_server_ring_name(&s->ch, conn, nm, sizeof nm - 1)) continue;
-        strcat(nm, "b");
+        strlcat(nm, "b", sizeof nm);
         // Only the client's OWN page, as uchan adopts only its own ring.
         int fd = sys_shm_open_from(nm, pid);
         struct ubulk_page *pg = 0;

@@ -624,9 +624,8 @@ static void held_release(struct nfetch *f) {
 
 // The Authorization line, put in or replaced. Under g_mu.
 static void set_auth_header(struct nfetch *f, const char *cred) {
-    char *h = malloc(strlen(cred) + 16);
-    if (!h) return;
-    sprintf(h, "Authorization: %s", cred);
+    char *h;
+    if (asprintf(&h, "Authorization: %s", cred) < 0) return;
     if (f->auth_hdr >= 0) {
         free(f->headers[f->auth_hdr]);
         f->headers[f->auth_hdr] = h;
@@ -780,9 +779,8 @@ static void fetch_start(struct nfetch *f) {
     static char cookie[8192];   // under g_mu
     struct urlbits *b = url_bits(f->url);
     if (b && ucookie_header(&g_jar, b->host, b->path, b->secure, now_s(), cookie, sizeof cookie)) {
-        char *h = malloc(strlen(cookie) + 9);
-        if (h) {
-            sprintf(h, "Cookie: %s", cookie);
+        char *h;
+        if (asprintf(&h, "Cookie: %s", cookie) >= 0) {
             f->headers[f->nheaders++] = h;
             f->headers[f->nheaders] = NULL;
         }

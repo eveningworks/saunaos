@@ -572,7 +572,7 @@ int vsprintf(char *out, const char *fmt, va_list ap) {
 int sprintf(char *out, const char *fmt, ...) {
     va_list ap;
     va_start(ap, fmt);
-    int n = vsprintf(out, fmt, ap);
+    int n = vsprintf(out, fmt, ap);   // unbounded-ok: this IS sprintf(), which C requires
     va_end(ap);
     return n;
 }

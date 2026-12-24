@@ -107,9 +107,9 @@ static int rule_name(const struct etc_config_buf *buf,
     // a name nobody asked for is worse than the one already there.
     char scheme[16], prefix[16];
     if (!etc_config_buf_get(buf, "scheme", scheme, sizeof scheme) || !scheme[0])
-        strcpy(scheme, "mac");
+        strlcpy(scheme, "mac", sizeof scheme);
     if (!etc_config_buf_get(buf, "prefix", prefix, sizeof prefix) || !prefix[0])
-        strcpy(prefix, "net");
+        strlcpy(prefix, "net", sizeof prefix);
 
     if (!strcmp(scheme, "mac")) {
         unsigned long long m = (unsigned long long)d->mac;
@@ -340,7 +340,7 @@ int main(int argc, char **argv) {
 
         char want_dhcp[8] = "all";
         if (have_conf) etc_config_buf_get(&conf, "dhcp", want_dhcp, sizeof want_dhcp);
-        if (!want_dhcp[0]) strcpy(want_dhcp, "all");
+        if (!want_dhcp[0]) strlcpy(want_dhcp, "all", sizeof want_dhcp);
 
         uint64_t next = sys_monotonic_ns() + 10ull * 1000000000ull;
 

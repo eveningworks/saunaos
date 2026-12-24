@@ -54,7 +54,7 @@ static struct conv convert(const char *to, const char *from, const char *in, siz
 
 static int bytes_are(const struct conv *c, const char *hex) {
     char got[160] = "";
-    for (size_t i = 0; i < c->out_len; i++) sprintf(got + 2 * i, "%02x", (unsigned char)c->out[i]);
+    for (size_t i = 0; i < c->out_len; i++) snprintf(got + 2 * i, sizeof got - 2 * i, "%02x", (unsigned char)c->out[i]);
     return !strcmp(got, hex);
 }
 
@@ -62,7 +62,7 @@ static int v6_round_trip(const char *text, const char *canonical, const char *he
     unsigned char b[16];
     if (inet_pton(AF_INET6, text, b) != 1) return 0;
     char h[33];
-    for (int i = 0; i < 16; i++) sprintf(h + 2 * i, "%02x", b[i]);
+    for (int i = 0; i < 16; i++) snprintf(h + 2 * i, sizeof h - 2 * (size_t)i, "%02x", b[i]);
     if (strcmp(h, hex)) return 0;
     char out[INET6_ADDRSTRLEN];
     return inet_ntop(AF_INET6, b, out, sizeof out) && !strcmp(out, canonical);

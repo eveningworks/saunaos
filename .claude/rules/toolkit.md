@@ -36,7 +36,9 @@ an image, sound or font codec in `libmedia`; anything naming a widget or
   caller lives in a toolkit library** (`userland/libs/base/` for
   `rubberband.c`, `icon_grid.c`), not shared.
 - **No `k_strcpy`: `k_strlcpy` with the DESTINATION's size**, never
-  guessed. The `write_dec`/`write_hex` chains are FROZEN per file by
+  guessed -- and in ring 3 `strlcpy`/`strlcat`/`snprintf`, C's unbounded
+  ones being refused in our own code
+  (`tools/checks/check_unbounded_copy.py`). The `write_dec`/`write_hex` chains are FROZEN per file by
   `tools/checks/check_chains.py`, a ratchet; new number formatting is
   `vga_printf()`/`klog_printf()`.
 - **A formatter that doesn't fit writes NOTHING; a parser REJECTS rather

@@ -71,7 +71,7 @@ void wc_send_str(uint32_t type, const char *s) { wc_send(type, s, (uint32_t)strl
 // a change in System Settings applies to the next page loaded.
 static void apply_user_agent(void) {
     char which[16], ua[256];
-    if (usetting_get("browser.user_agent", which, sizeof which) < 0) strcpy(which, "saunaos");
+    if (usetting_get("browser.user_agent", which, sizeof which) < 0) strlcpy(which, "saunaos", sizeof which);
     if (!strcmp(which, "custom") &&
         usetting_get("browser.user_agent.custom", ua, sizeof ua) >= 0 && ua[0]) {
         ns_fetch_http_set_user_agent(ua);
