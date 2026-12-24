@@ -390,6 +390,19 @@ static void hangups(void) {
     CHECK(code == 0 && is("hi") && access("nohup.out", F_OK) != 0, "output that is no terminal's is left alone");
 }
 
+// The console's shell says how to get to the desktop, and no other does.
+static void console_tip(void) {
+    int pid = on_pty(A("/bin/tosh", "--console")), c;
+    utest_check(shows("Type \x1b[96mdesktop\x1b[0m to ", 5000), "tosh --console says how to get to the desktop");
+    kill(-pid, SIGKILL);
+    sys_waitpid(pid, &c);
+    pid = on_pty(A("/bin/tosh"));
+    int up = shows("$ ", 5000);
+    utest_check(up && !strstr(acc, "desktop"), "...and a shell anywhere else does not");
+    kill(-pid, SIGKILL);
+    sys_waitpid(pid, &c);
+}
+
 int main(void) {
     utest_begin("smallcmd_test", "killall to cal: the small commands", UTEST_VERDICT_FILE);
     char dir[128];
@@ -411,6 +424,7 @@ int main(void) {
         sys_tcsetwinsz(g_master, &ws);
         watching();
         hangups();
+        console_tip();
     }
     unlink("err");
     chdir("/");

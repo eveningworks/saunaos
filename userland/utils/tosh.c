@@ -29,6 +29,7 @@
 #include "rt/sys.h"
 #include "query_abi.h"   // QUERY_REMOTE_COMMAND
 #include "base/tosh.h"
+#include "base/usetting.h"
 #include "base/ubuild.h"  // ubuild_version_full, for the banner
 #include <string.h>
 #include <stdlib.h>
@@ -540,6 +541,16 @@ int main(int argc, char **argv) {
     // dev server is often not on the build you think.
     put(g_sh.banner);
     put("\n");
+    // THE CONSOLE'S OWN SHELL says how to get to the desktop: it is what is
+    // left after Exit to shell, and all there is on a text boot. Told by who
+    // starts it (services.d/tosh, login) -- a shell cannot see which it is.
+    if (argc == 2 && !strcmp(argv[1], "--console") && access("/bin/wm/system/toywm", F_OK) == 0) {
+        char target[16] = "";
+        usetting_get("system.default_target", target, sizeof target);
+        put("Type \033[96mdesktop\033[0m to ");
+        put(!strcmp(target, "graphical") ? "go back to" : "start");
+        put(" the desktop.\n");
+    }
 
     // ~/.toshrc -- bash's ~/.bashrc: aliases and exports, one per line,
     // for an INTERACTIVE shell only: `tosh -c` returned above, and a shell

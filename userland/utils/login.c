@@ -23,17 +23,18 @@
 #include <string.h>
 #include <unistd.h>
 
-static int f_seat;
+static int f_seat, f_console;
 static const char *f_auto;
 
 static const struct uargs_opt OPTS[] = {
     { "seat", 0, 0, "the shell holds the seat: this terminal is AT the machine", &f_seat, 0, 0 },
+    { "console", 0, 0, "this is the console: its shell says how to start the desktop", &f_console, 0, 0 },
     { 0, 'f', "ACCOUNT", "sign ACCOUNT in without asking, when it has no password", 0, &f_auto, 0 },
     { 0 },
 };
 
 static const struct uargs_prog PROG = {
-    "login", "[--seat] [-f ACCOUNT]",
+    "login", "[--seat] [--console] [-f ACCOUNT]",
     "Ask for an account and its password on this terminal, then start that\n"
     "account's shell.",
     OPTS, 0,
@@ -115,7 +116,8 @@ static int run_shell(const char *acct) {
     // login(1) chdir()s to pw_dir.
     o.pgid = PGID_NEW;
     if (chdir(c.home) < 0) chdir("/");
-    char *argv[] = { c.shell, 0 };
+    // tosh's own option; another shell would take it for something else.
+    char *argv[] = { c.shell, f_console && !strcmp(c.shell, "/bin/tosh") ? "--console" : 0, 0 };
     o.argv = argv;
     o.flags |= SPAWN_ARGV | SPAWN_FOREGROUND;
     int pid = sys_spawn_opts(c.shell, &o);

@@ -11,7 +11,9 @@ WHAT IT CHECKS (docs/design/users-design.md, D2a; `user` has no password)
     one, Allow sets it.
   * After Exit to shell, chosen on the Leave page, `sudo` typed at the
     console asks y/N and a y runs the command as root.
-  * After the desktop is started again and only STOPPED -- nobody chose
+  * `desktop`, typed there, brings the desktop back as the signed-in
+    account; from a process without the seat it is refused.
+  * After that, with the desktop only STOPPED -- nobody chose
     to leave -- the same y is refused: a program that killed the desktop
     could type it too.
 
@@ -27,7 +29,7 @@ password's question -- "a program setting the first password" goes red.
 """
 
 RUNNER = {
-    "covers": "sudo's y/N after Exit to shell and not after a killed desktop; the prompt for a first password",
+    "covers": "sudo's y/N after Exit to shell and not after a killed desktop; `desktop` back; the prompt for a first password",
 }
 
 import argparse
@@ -152,8 +154,20 @@ def main():
         check("after Exit to shell a y at the console runs sudo's command as root", ran and bool(made),
               f"sudo ran: {ran}; {made.strip()[-90:]}")
 
+        # --- `desktop`, typed there -----------------------------------------------
+        out = dbg.send("sh runuser -u user desktop") or ""
+        check("`desktop` is refused away from the seat",
+              "at the computer itself" in out and not procs(dbg, "toywm"), out.strip()[-90:])
+        flow.type_command("desktop")
+        flow.session.send_key("ret")
+        up = poll(lambda: [ln for ln in (dbg.send("sh ps --user") or "").splitlines()
+                           if ln.split() and "toywm" in ln and "user" in ln], 60, 0.5)
+        check("`desktop` typed at the console brings the desktop back, as the account", bool(up), str(up)[:120])
+        dbg.settle()
+        out = dbg.send("sh desktop") or ""
+        check("...and says so when it is running already", "running already" in out, out.strip()[-90:])
+
         # --- the desktop only gone ----------------------------------------------
-        check("the desktop starts again", desktop_back(dbg))
         dbg.send("sh service stop toywm")
         gone = poll(lambda: not procs(dbg, "toywm"), 60, 0.5)
         check("service stop ends it, with nobody having chosen to leave", bool(gone))

@@ -68,6 +68,12 @@ extern "C" {
 // refuses.
 #define INITCTL_SOFT_RESTART 9
 
+// THE DESKTOP, STARTED: after Exit to shell, or on a text boot, where init
+// takes up the graphical target's services too (systemd's `isolate
+// graphical.target`; the next boot is as configured). With nobody signed
+// in it is the login screen. From root or the seat. `name` is unused.
+#define INITCTL_DESKTOP  10
+
 // The desktop's exit code for SIGN OUT: init ends the session and starts
 // the greeter again. (0 stays "Exit to shell": the desktop stops and the
 // session goes on in the console.)
@@ -112,6 +118,10 @@ int uinitctl_soft_restart(void);
 // INITCTL_SESSION for `account` (root only; privd after a sign-in): the
 // reply's INITCTL_* result, or -1 when init could not be asked.
 int uinitctl_session(const char *account);
+
+// INITCTL_DESKTOP: the reply's INITCTL_* result, or -1 when init could not
+// be asked. OK is "it is being started", not "it is up".
+int uinitctl_desktop(void);
 
 // INITCTL_LOCK: the reply's INITCTL_* result, or -1 when init could not be
 // asked. The compositor calls it as its lock screen opens and closes.

@@ -6,11 +6,13 @@
 
 ## Synopsis
 
-    login [--seat] [-f ACCOUNT]
+    login [--seat] [--console] [-f ACCOUNT]
 
 ## Options
 
 - `--seat` -- the shell holds the seat: this terminal is AT the machine.
+- `--console` -- this is the console: its shell says how to start the
+  desktop ([`desktop`](desktop.md)).
 - `-f ACCOUNT` -- sign ACCOUNT in without asking, when it has no password.
 - `-h`, `--help` -- the usage.
 

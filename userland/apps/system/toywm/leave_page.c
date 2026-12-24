@@ -67,7 +67,7 @@ static const char *const DOING[LEAVE_ALL] = { "restarting", "shutting down", "ex
                                               "signing out", "restarting", "restarting the desktop" };
 static const char *const THEN[LEAVE_ALL] = {
     "Then the computer restarts.", "Then the computer shuts down.",
-    "Then SaunaOS returns to the text shell.",
+    "Then SaunaOS returns to the text shell. Type \"desktop\" there to come back.",
     "Then the login screen comes back.",
     "Then the programs restart. The computer keeps running.",
     "Then the desktop restarts.",
@@ -397,7 +397,7 @@ static void draw_choose(struct ugfx_surface *s) {
         text_c(s, r->x + r->w / 2, r->y + D + u() / 2, NAME[i], WHITE);
     }
     int y = g_r[C_RESTART].y + D + u() * 4;
-    char line[160];
+    char line[256];
     int n = 0;
     const char *first = 0, *second = 0;
     for (int i = 0; i < window_count; i++) {
@@ -410,6 +410,12 @@ static void draw_choose(struct ugfx_surface *s) {
     else if (n == 1) k_snprintf(line, sizeof line, "%s will be asked to close.", first);
     else if (n == 2) k_snprintf(line, sizeof line, "%s and %s will be asked to close.", first, second);
     else k_snprintf(line, sizeof line, "%s, %s and %d more will be asked to close.", first, second, n - 2);
+    // HOW TO COME BACK is said before leaving -- where it fits beside the
+    // apps' names, which matter more.
+    if (g_focus == LEAVE_EXIT || g_hot == C_RESTART + LEAVE_EXIT) {
+        static const char BACK[] = " Type \"desktop\" in the shell to come back.";
+        if (ugfx_text_width(line) + ugfx_text_width(BACK) <= screen_w - 2 * u()) k_strlcat(line, BACK, sizeof line);
+    }
     text_c(s, screen_w / 2, y, g_note[0] ? g_note : line,
            g_note[0] ? ugfx_rgb(255, 179, 173) : SOFT);
     if (g_boot_ok) {

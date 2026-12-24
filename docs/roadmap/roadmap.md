@@ -270,7 +270,7 @@ Ordered within each track, unordered between them.
 - [ ] A ceiling test for each hot path found, as `tests/settingcost_test` does for one setting -- counted, never timed
 
 ### Command-line tools
-**Status (2026-12-24; `cli:`, `top:`, `tosh:`, `rescue:`):** last shipped: `tar`, `gzip`, `gunzip`, `zip` and `unzip`, over an archive library that keeps modes and dates and a compressor near gzip's size; before it the ways into the kernel's shell (1119e69d8). Next: not picked -- the items below.
+**Status (2026-12-24; `cli:`, `top:`, `tosh:`, `rescue:`):** last shipped: `desktop`, back from the console after Exit to shell or on a text boot, and the console's tip about it; before it `tar`, `gzip`, `gunzip`, `zip` and `unzip` (2d00ba99b). Next: not picked -- the items below.
 
 - [ ] Working on the box: `sed` over tolibc's `<regex.h>`, `diff`, `cmp`, `patch` -- gcc and make already run here
 - [ ] `netstat`: which sockets are open and whose -- needs a query class for sockets first

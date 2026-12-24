@@ -115,6 +115,22 @@ static int control_stop(const char *name) {
     return INITCTL_OK;
 }
 
+// INITCTL_DESKTOP. The services of the graphical target a text boot passed
+// over are read now; what runs already keeps running.
+static int control_desktop(int from) {
+    struct proc_info pi;
+    int ok = 0;
+    for (int slot = 0; !ok && sys_proc_info(slot, &pi) == 0; slot++)
+        ok = pi.pid == from && pi.tgid == from && (pi.euid == 0 || (pi.cred_flags & CRED_SEAT));
+    if (!ok || k_strcmp(g_target, TARGET_RESCUE) == 0) return INITCTL_REFUSED;
+    if (k_strcmp(g_target, TARGET_GRAPHICAL) != 0) {
+        k_strlcpy(g_target, TARGET_GRAPHICAL, sizeof g_target);
+        logf1("init: target %s, asked for\n", g_target);
+        load_services(0);
+    }
+    return control_start(g_session[0] ? "toywm" : "greeter");
+}
+
 // --- realtime for a program started by hand ----------------------------
 //
 // rtkit's job, done by the one process allowed to grant RT. WHAT IS
@@ -246,6 +262,7 @@ int serve_channel(void) {
         else if (m.verb == INITCTL_STATUS) { r = INITCTL_OK; g_hup = 1; }   // a reader: publish now
         else if (m.verb == INITCTL_SESSION) r = sender_is_root(who) ? session_begin(m.name) : INITCTL_REFUSED;
         else if (m.verb == INITCTL_LOCK) r = session_lock(who, m.name);
+        else if (m.verb == INITCTL_DESKTOP) r = control_desktop(who);
         else if (m.verb == INITCTL_REBOOT || m.verb == INITCTL_POWEROFF ||
                  m.verb == INITCTL_SOFT_RESTART) {
             // ANSWERED FIRST, acted on by the loop: the caller is waiting

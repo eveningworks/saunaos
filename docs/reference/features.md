@@ -1255,7 +1255,8 @@ SaunaOS's own C, with GNU's everyday flags: `sort`, `uniq`, `cut`, `tr`,
 `rmdir`, `which`, `file`, `hexdump`, `realpath` and `mktemp` for files,
 `tar`, `gzip`, `gunzip`, `zip` and `unzip` for archives, with dates and
 permissions kept, through pipes too,
-`killall`, `pkill`, `pgrep`, `nohup` and `watch` for programs, `uname`,
+`killall`, `pkill`, `pgrep`, `nohup` and `watch` for programs, `desktop` to
+start the desktop from the console, `uname`,
 `hostname` and `cal`, `cp` and `mv` with several sources and
 `-i`, `-n` and `-v`, `less` with `/` find, `date` for the clock -- `cut -c` and `tr`
 count UTF-8 characters, not bytes. Adding a program is a

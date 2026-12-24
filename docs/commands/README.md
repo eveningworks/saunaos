@@ -178,6 +178,7 @@ a command), and the `gui3`/`nano` aliases.
 - [`apps`](apps.md)
 - [`bg`](bg.md)
 - [`chrt`](chrt.md)
+- [`desktop`](desktop.md)
 - [`env`](env.md)
 - [`exit`](exit.md)
 - [`export`](export.md)

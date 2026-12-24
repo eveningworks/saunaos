@@ -779,6 +779,17 @@ def main():
               f"monotonic {mono_span}s vs absolute {abs_span}s")
 
 
+        # LAST: the machine is a graphical one from here. init passed over the
+        # graphical target's services on this boot, so it must read them now.
+        check("no desktop runs on a text boot", "toywm" not in (dbg.send("sh ps") or ""))
+        type_line(flow, "desktop")
+        deadline, who = time.time() + 60, ""
+        while time.time() < deadline and not who:
+            time.sleep(0.5)  # sleep-ok: polls the process list, which has no wait of its own
+            who = next((ln for ln in (dbg.send("sh ps --user") or "").splitlines() if "toywm" in ln), "")
+        check("`desktop` typed there starts it, as the account signed in", re.search(r"\buser\b", who) is not None, who)
+        check("...and the next boot is still a text one",
+              "text" in (dbg.send("sh config get system.default_target") or ""))
     finally:
         if not args.keep:
             vm_run(args.disk, args.instance, "stop")

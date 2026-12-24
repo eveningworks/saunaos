@@ -23,12 +23,14 @@
 Name=tosh
 Description=The console shell
 Exec=/bin/tosh
+# The console's own shell: it says how to get to the desktop.
+Args=--console
 # Runs as the account whose SESSION is on (users D2b); with NO session
 # (the login screen is up, or a text boot with it chosen) it is a LOGIN
 # PROMPT instead, run as root (users D2c) -- logind's shape.
 User=@session
 NoSessionExec=/bin/login
-NoSessionArgs=--seat
+NoSessionArgs=--seat --console
 Seat=yes
 Restart=always
 # THE ONE SERVICE THAT MUST NOT LOG ITS STDOUT: this is an interactive

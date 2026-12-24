@@ -1477,7 +1477,9 @@ from the default (a sound card, a USB mouse, `--reboot`).
   program setting `user`'s FIRST password opens privd's prompt (Cancel
   leaves none, Allow sets it); after Exit to shell, chosen on the Leave
   page, a y to `sudo` at the console runs the command as root; after a
-  mere `service stop toywm` the same y is refused. sudo must have been
+  mere `service stop toywm` the same y is refused. Between them `desktop`,
+  typed at the console, brings the desktop back as the account, and is
+  refused without the seat. sudo must have been
   seen running, so keys that never arrived are not a refusal. Positive
   controls: in its header, one for each half.
 - **`login_test.py`** -- users D2b end to end: System Settings > Users

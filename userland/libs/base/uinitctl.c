@@ -86,6 +86,8 @@ static int named_call(uint32_t verb, const char *name) {
 
 int uinitctl_session(const char *account) { return named_call(INITCTL_SESSION, account); }
 
+int uinitctl_desktop(void) { return named_call(INITCTL_DESKTOP, ""); }
+
 int uinitctl_lock(int on) { return named_call(INITCTL_LOCK, on ? "on" : "off"); }
 
 int uinitctl_status(void) {
