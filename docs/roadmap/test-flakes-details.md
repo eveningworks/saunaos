@@ -4,6 +4,10 @@ Each entry of [test-flakes.md](test-flakes.md) longer than a line, in full, unde
 title -- the list stays one line an entry (`check_docs.py` caps it), the evidence lives here.
 An entry deleted from the list (fixed, or its cause found) takes its block with it.
 
+### THE `page-report` KTEST "a refused report gives the frames back unreported" FAILED 1 OF 4 FULL `ktest_run`s ON ONE BUILD
+
+**THE `page-report` KTEST "a refused report gives the frames back unreported" FAILED 1 OF 4 FULL `ktest_run`s ON ONE BUILD.** 2026-12-24, in preflight on 506d18282, which changes nothing under `kernel/`: `after == before` (`kernel/mm/page_report_test.c`), its first failure in the local history. Then 3 of 3 full runs passed on the same build, and 12 of 12 of `--suite page-report` alone (6 with four vCPUs, 6 with one). By reading, `pmm_report_release()` puts back exactly the runs isolated, refused or taken. SUSPECTED, not shown: `before` and `after` are the whole machine's free frames, and the hold stops only the live walk, so another core allocating or freeing one frame between the two reads fails it -- "the held count follows the marks", in the same file, allows for that and this test does not, nor does "a walk hands out isolated whole blocks". To settle it: print the difference, and have another core allocate during the walk.
+
 ### `leave_test.py`'s `Notepad with its Options dialog open` AND THE CHECK AFTER IT FAIL
 
 **`leave_test.py`'s `Notepad with its Options dialog open` AND THE CHECK AFTER IT FAIL.** 2026-12-24 on the development laptop, once with the rescue entry's change and once on a clean build of 6dd1886e3. The test opens Notepad's Options with F10, Right, `o`, which walked the menu bar Notepad had before its redesign (1cfa7b6ff); what opens now is a window titled `Popup`, so the check that a modal dialog is asked about at shutdown never runs. The keys need the new menu's; that is likely, not established.
