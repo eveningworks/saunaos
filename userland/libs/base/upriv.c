@@ -321,6 +321,19 @@ void upriv_agent_forget(struct ubulk_client *a) {
     if (a) ubulk_send(a, UPRIV_T_FORGET, 0, "", 0, 1000);
 }
 
+void upriv_agent_leaving(struct ubulk_client *a) {
+    // An id of its own: the desktop's other requests (0) are answered too.
+    if (!a || ubulk_send(a, UPRIV_T_LEAVING, UPRIV_T_LEAVING, "", 0, 1000) < 0) return;
+    static char buf[UBULK_REC_MAX];
+    uint64_t until = sys_monotonic_ns() + 1000000000ull;
+    while (sys_monotonic_ns() < until && ubulk_client_server_alive(a)) {
+        struct ubulk_msg m;
+        while (ubulk_client_recv(a, &m, buf, sizeof buf) == 1)
+            if (m.type == UPRIV_T_ANSWER && m.id == UPRIV_T_LEAVING) return;
+        ubulk_client_wait(a, 100);
+    }
+}
+
 void upriv_agent_close(struct ubulk_client *a) {
     if (!a) return;
     ubulk_client_close(a);

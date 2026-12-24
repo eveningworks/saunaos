@@ -321,7 +321,10 @@ def click_in_dialog(dbg, d, name, title="Set password"):
 
 
 def set_password(dbg):
-    dbg.as_user("spawn /bin/wm/system/settings login.autologin")
+    # Through the desktop, so it holds the seat: privd asks about a first
+    # password only from the machine. The question is exit_sudo_test.py's.
+    dbg.prompt_policy("allow")
+    dbg.send("gui spawn /bin/wm/system/settings login.autologin")
     win = dbg.wait_window(SETTINGS)
     check("System Settings opens, as the desktop's account", win is not None)
     if not win:

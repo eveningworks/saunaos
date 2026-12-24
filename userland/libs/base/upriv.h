@@ -41,12 +41,14 @@ extern "C" {
 #define UPRIV_T_RETRY   9   // privd -> agent: prompt `id`'s password was wrong; u32 tries left
 #define UPRIV_T_LOGIN  10   // the greeter: u32 flags, account\0 password\0 -- sign in (D2b)
 #define UPRIV_T_FORGET 11   // agent: forget every remembered password (no payload)
+#define UPRIV_T_LEAVING 12  // agent: the person chose Exit to shell (no payload); answered
 
 // The request's flags. SELF_CONSENT: the asker already asked the
-// person on its own terminal -- `sudo` on a TEXT boot, where no desktop
-// draws a prompt. privd honours it only when no agent has ever
-// registered this boot, and it is a typo guard, not a boundary: stage
-// D's password is what makes a text prompt one.
+// person on its own terminal -- `sudo` where no desktop draws a prompt.
+// privd honours it only on a text boot, or after the desktop said the
+// person left it (UPRIV_T_LEAVING) -- never because the desktop is merely
+// GONE, or a program would kill it and answer for the person. A typo
+// guard, not a boundary: a password is what makes a text prompt one.
 #define UPRIV_SELF_CONSENT 1u
 // WITH_PASSWORD: the request's first string is the ASKER's password,
 // read on its own terminal (`sudo`) -- a right one from an account in
@@ -178,7 +180,10 @@ int upriv_has_password(const char *account);
 // wrong answer still pending), EIO (init did not answer).
 int upriv_login(const char *account, const char *password);
 // Sets (or, with `password` "", removes) the account's password --
-// UPRIV_ACT_PASSWD. `current` NULL for root.
+// UPRIV_ACT_PASSWD. `current` NULL for root. An account's FIRST password
+// is asked about in the desktop's prompt, and only from the machine: with
+// it set, whoever chose it may use sudo. EPERM, ECANCELED, ENXIO as
+// upriv_spawn().
 int upriv_passwd(const char *account, const char *current, const char *password);
 
 // An ADMINISTRATOR TOOL's first line -- Disks, the Installer, System
@@ -225,6 +230,10 @@ void upriv_agent_answer_signed(struct ubulk_client *a, uint32_t id, const char *
 // The screen locked, or came back from the saver: privd forgets every
 // password a `remember` choice of login.admin_prompt was keeping.
 void upriv_agent_forget(struct ubulk_client *a);
+// The person chose Exit to shell: from now on a terminal's own y/N is
+// consent (UPRIV_SELF_CONSENT). Waits for privd to have read it, a second
+// at most -- a record from a process already gone is never read.
+void upriv_agent_leaving(struct ubulk_client *a);
 void upriv_agent_close(struct ubulk_client *a);
 
 #ifdef __cplusplus

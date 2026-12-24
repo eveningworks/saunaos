@@ -42,7 +42,7 @@ refused -- and the person is asked:
 
 - **with the desktop running**, its Authentication Required prompt
   opens over the desktop, whichever VT sudo was typed on;
-- **on a text boot**, where no desktop ever ran, sudo asks on its own
+- **on a text boot, or after Exit to shell**, sudo asks on its own
   terminal -- `Run COMMAND as administrator? [y/N]`. That is a guard
   against a slip, not a lock: a program running as `user` there could
   answer it too, which is what a password ends.
@@ -50,7 +50,8 @@ refused -- and the person is asked:
 COMMAND is looked up on `PATH` unless it names a directory. Refusals
 say why on stderr and exit 1: `the password was wrong`, `this account
 may not run commands as administrator`, `not allowed` (the person said Cancel), `no one to ask:
-the desktop is not running` (a graphical boot whose desktop has gone),
+the desktop is not running` (the desktop crashed or was stopped, and
+nobody chose Exit to shell: a y typed then could be a program's),
 `privd is not running`. A COMMAND that is not found exits 127.
 
     $ sudo mount 3 /mnt

@@ -33,5 +33,8 @@ int wm_priv_seat_action(const char *action, const char *const *args);
 // The screen locked, or came back from the saver or from off: privd
 // forgets the passwords `login.admin_prompt`'s remember choices keep.
 void wm_priv_forget(void);
+// Exit to shell was chosen by the person: sudo may ask on its terminal
+// from now on. ONLY from that choice -- privd takes it as their word.
+void wm_priv_leaving(void);
 
 #endif

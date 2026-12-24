@@ -175,6 +175,10 @@ void wm_priv_forget(void) {
     upriv_agent_forget(g_agent);
 }
 
+void wm_priv_leaving(void) {
+    upriv_agent_leaving(g_agent);
+}
+
 
 static void lost(void) {
     upriv_agent_close(g_agent);

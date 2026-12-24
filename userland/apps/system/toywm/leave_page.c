@@ -11,6 +11,7 @@
 #include "wm_internal.h"
 #include "wm_keep.h"
 #include "wm_overlay.h"
+#include "wm_priv.h"     // wm_priv_leaving()
 #include "wm_log.h"
 #include "context_menu.h"
 #include "media/icon_cache.h"
@@ -141,8 +142,9 @@ static void perform(void) {
         wm_exit_requested = 1;
         wm_compositor_handover(1);   // the login screen follows: no console between
         break;
-    default:
+    default:   // LEAVE_EXIT
         leave_page_cancel();
+        wm_priv_leaving();
         wm_exit_requested = 1;
         break;
     }

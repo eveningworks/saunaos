@@ -27,7 +27,8 @@ A request is ONE of:
   desktop's "run as administrator" launches use;
 - **a password question** (users D2a): is this the account's password
   (`UPRIV_T_AUTH`) -- root may ask about any account, anyone else only
-  about their own -- or set one (`passwd`, the action behind `passwd.md`).
+  about their own -- or set one (`passwd`, the action behind `passwd.md`;
+  an account's FIRST one is asked about in the prompt).
 
 Its policy, in order: a root caller is granted; an account in `wheel`
 (read from `/etc/group`, as polkit reads `unix-group:`) whose process
@@ -64,8 +65,9 @@ and the desktop's prompt takes three tries before refusing.
 
 The question is drawn by the desktop -- toywm registers as the agent,
 and privd believes only `/bin/wm/system/toywm` holding the seat. With
-no agent on a text boot, `sudo` asks on its own terminal; on a
-graphical boot whose desktop has gone, requests are refused until it
+no agent on a text boot, or after the person chose Exit to shell (the
+desktop says so before it ends), `sudo` asks on its own terminal; when
+the desktop crashed or was stopped, requests are refused until it
 returns.
 
 Each decision is a line in its log (`/var/log/privd`).

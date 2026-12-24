@@ -504,7 +504,13 @@ telnetd runs `login(1)` as root, which drops to the account.
   account's wrong answer is pending, its next check is refused unhashed
   (EAGAIN), so requests in flight cannot be hashed back to back. An
   agent's Allow with no password reads as Cancel, so the debug console's
-  `gui priv allow` never answers a password question. Under
+  `gui priv allow` never answers a password question. **Two rules since
+  2026-12-24:** a terminal's own y/N is consent on a text boot and after
+  Exit to shell, which the desktop tells privd (`UPRIV_T_LEAVING`) --
+  never because the desktop is merely gone, or a program would kill it
+  and answer; and an account's FIRST password is asked about at the
+  machine, since a program could otherwise set one and use it with sudo.
+  Under
   `fileperm=permissive` the file's mode is logged, not enforced: the
   hashes are only as private as enforcing makes them.
 

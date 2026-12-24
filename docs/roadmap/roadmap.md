@@ -136,7 +136,7 @@ only expensive part of it.
 *14 done -- [roadmap-done.md](roadmap-done.md#forkexec-style-process-model)*
 
 ### Multi-user & file permissions
-**Status (2026-12-11; `users:`):** last shipped: remoted as its own account, the compositor brokering its clipboard (19349a1b8). Next, not yet picked: several sessions at once and Switch user, a Caps Lock warning at sign-in. The Start menu's Lock shipped with the `start:` track (Taskbar and desktop shell).
+**Status (2026-12-24; `users:`):** last shipped: `sudo`'s y/N after Exit to shell, and the desktop's prompt for an account's first password; before it remoted as its own account (19349a1b8). Next, not yet picked: several sessions at once and Switch user, a Caps Lock warning at sign-in. The Start menu's Lock shipped with the `start:` track (Taskbar and desktop shell).
 
 - [ ] Several sessions at once, and Switch user -- the compositor role handed between paused compositors (logind's PauseDevice)
 - [ ] An account's picture and language on the login screen -- `/var/lib/accounts/<name>`, decided in stage D

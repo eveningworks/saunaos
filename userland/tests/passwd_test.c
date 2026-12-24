@@ -80,12 +80,15 @@ static int user_main(void) {
 }
 
 // As 1000 WITHOUT the seat, the account having no password: "" sent as
-// sudo's password must not stand in for consent (the review's root hole).
+// sudo's password must not stand in for consent (the review's root hole),
+// nor may a first password be set, which sudo would then take.
 static int nopw_main(void) {
     char *argv[] = { SELF, "--euid", 0 };
     int pid = upriv_spawn_password(SELF, argv, 0, "");
     if (pid > 0) { wait_code(pid); return 30; }
-    return errno == EPERM ? 0 : 31;
+    if (errno != EPERM) return 31;
+    if (!denied(upriv_passwd("user", "", "pw-own"), EPERM)) return 32;
+    return upriv_has_password("user") == 0 ? 0 : 33;
 }
 
 static char *slurp(const char *path, size_t *n) {

@@ -86,7 +86,10 @@ struct req {
 static struct ubulk_server g_srv;
 static struct req *g_reqs;
 static int g_agent;          // the agent's connection (base/ubulk.h), 0 for none
-static int g_agent_ever;     // an agent registered this boot: a graphical one
+// An agent registered and has not said the person left it for the shell
+// (UPRIV_T_LEAVING). Set with no agent: the desktop crashed or was killed,
+// and then a terminal's own y/N is nobody's consent.
+static int g_desktop;
 static uint32_t g_next_prompt = 1;
 
 static void logf1(const char *fmt, const char *a, int n) {
@@ -512,6 +515,24 @@ static int32_t apply_settings(const struct req *r) {
     return 0;
 }
 
+// Sets `acct`'s password (none for ""), asked for by `pid`: 0 or a negative errno.
+static int32_t set_password(const char *acct, const char *pw, int pid) {
+    int32_t rc = pass_set(acct, pw);
+    logf1(rc ? "privd: could not change %s's password (pid %d)\n"
+             : "privd: %s's password changed (pid %d)\n", acct, pid);
+    // SETTING ONE TURNS AUTOMATIC SIGN-IN OFF for the account (users
+    // D2b): a password nobody is asked for protects nothing.
+    if (!rc && pw[0]) {
+        // Through the settings layer, as Settings writes it, so every
+        // reader's cache sees the change (root: the machine's layer).
+        char who[256] = "";
+        if (usetting_get(SET_AUTOLOGIN, who, sizeof who) && !strcmp(who, acct) &&
+            usetting_set(SET_AUTOLOGIN, "") == SETTING_SAVED)
+            logf1("privd: %s signs in at the login screen from now on (pid %d)\n", acct, pid);
+    }
+    return rc;
+}
+
 static int32_t do_action(const struct req *r) {
     const char *a = r->strs[0];
     const char *x = r->nstrs > 1 ? r->strs[1] : 0;
@@ -571,6 +592,10 @@ static int32_t do_action(const struct req *r) {
     } else if (!strcmp(a, UPRIV_ACT_DEVICE)) {
         if (!device_ok(r)) return -EINVAL;
         return do_device(r);
+    } else if (!strcmp(a, UPRIV_ACT_PASSWD)) {
+        // Allowed as a FIRST one: another may have been set while it waited.
+        if (r->nstrs < 4 || pass_has(x)) return -EACCES;
+        return set_password(x, r->strs[3], r->pid);
     }
     else return -EINVAL;
     return rc < 0 ? -sys_errno() : 0;
@@ -695,6 +720,11 @@ static uint32_t words(const struct req *r, const struct who *w, char *out, uint3
         snprintf(body, sizeof body, "At boot the desktop starts without the login screen, and without "
                  "asking for a password.");
         snprintf(act, sizeof act, "Sign in automatically");
+    } else if (!strcmp(a, UPRIV_ACT_PASSWD) && r->nstrs >= 4) {   // a first one: handle_passwd()
+        snprintf(head, sizeof head, "%s wants to set a password for %s", name, r->strs[1]);
+        snprintf(body, sizeof body, "Signing in, and changes that need administrator rights, ask for it "
+                 "from then on. Allow this only if you are setting a password now.");
+        snprintf(act, sizeof act, "Set a password");
     } else if (!strcmp(a, UPRIV_ACT_USERADD) && r->nstrs >= 5) {
         // The password is never in the words: the prompt names the account.
         int admin = !strcmp(r->strs[3], "1");
@@ -861,30 +891,42 @@ static void handle_auth(const struct ubulk_msg *m, uint32_t flags, struct req *r
     else wrong(m->conn, m->id, w->uid, acct);
 }
 
-// UPRIV_ACT_PASSWD: account, current, new.
-static void handle_passwd(const struct ubulk_msg *m, struct req *r, const struct who *w) {
-    if (r->nstrs < 4) { answer(m->conn, m->id, -EINVAL); return; }
+// `r` to the desktop's prompt, queued until its verdict: 0, and `r` is the
+// queue's; or a negative errno, and it is still the caller's.
+static int32_t ask_agent(struct req *r, const struct who *w) {
+    static char rec[4096];   // privd is one thread; upriv_prompt's buf
+    uint32_t n = words(r, w, rec, sizeof rec);
+    if (!n) return -E2BIG;   // cannot be shown whole
+    r->prompt = g_next_prompt++;
+    r->uid = w->uid;
+    snprintf(r->path, sizeof r->path, "%s", w->path);
+    if (ubulk_server_send(&g_srv, g_agent, UPRIV_T_PROMPT, r->prompt, rec, n, 1000) < 0) return -ENXIO;
+    r->next = g_reqs;
+    g_reqs = r;
+    return 0;
+}
+
+// UPRIV_ACT_PASSWD: account, current, new. 1 when the request waits for the
+// prompt's verdict and is no longer the caller's.
+static int handle_passwd(const struct ubulk_msg *m, struct req *r, const struct who *w) {
+    if (r->nstrs < 4) { answer(m->conn, m->id, -EINVAL); return 0; }
     const char *acct = r->strs[1], *cur = r->strs[2], *pw = r->strs[3];
-    if (!getpwnam(acct)) { answer(m->conn, m->id, -ENOENT); return; }
+    if (!getpwnam(acct)) { answer(m->conn, m->id, -ENOENT); return 0; }
     if (w->euid != 0) {
-        if (!own(acct, w)) { answer(m->conn, m->id, -EPERM); return; }
-        if (penalized(w->uid, m->conn)) { answer(m->conn, m->id, -EAGAIN); return; }
-        if (!pass_check(acct, cur)) { wrong(m->conn, m->id, w->uid, acct); return; }
+        if (!own(acct, w)) { answer(m->conn, m->id, -EPERM); return 0; }
+        if (penalized(w->uid, m->conn)) { answer(m->conn, m->id, -EAGAIN); return 0; }
+        if (!pass_check(acct, cur)) { wrong(m->conn, m->id, w->uid, acct); return 0; }
+        // THE FIRST PASSWORD HAS NO CURRENT ONE TO PROVE WHO ASKS, and is
+        // sudo's consent from then on: a program could set one and be root.
+        // So the person is asked, as sudo would ask them -- by Allow alone.
+        if (pw[0] && !pass_has(acct)) {
+            int32_t no = !w->seat ? -EPERM : g_agent ? ask_agent(r, w) : g_desktop ? -ENXIO : 0;
+            if (no) { answer(m->conn, m->id, no); return 0; }
+            if (g_agent) return 1;
+        }
     }
-    int32_t rc = pass_set(acct, pw);
-    logf1(rc ? "privd: could not change %s's password (pid %d)\n"
-             : "privd: %s's password changed (pid %d)\n", acct, m->pid);
-    // SETTING ONE TURNS AUTOMATIC SIGN-IN OFF for the account (users
-    // D2b): a password nobody is asked for protects nothing.
-    if (!rc && pw[0]) {
-        // Through the settings layer, as Settings writes it, so every
-        // reader's cache sees the change (root: the machine's layer).
-        char who[256] = "";
-        if (usetting_get(SET_AUTOLOGIN, who, sizeof who) && !strcmp(who, acct) &&
-            usetting_set(SET_AUTOLOGIN, "") == SETTING_SAVED)
-            logf1("privd: %s signs in at the login screen from now on (pid %d)\n", acct, m->pid);
-    }
-    answer(m->conn, m->id, rc);
+    answer(m->conn, m->id, set_password(acct, pw, m->pid));
+    return 0;
 }
 
 // UPRIV_T_LOGIN: the greeter's sign-in. Believed from the compositor
@@ -955,8 +997,7 @@ static void handle_request(const struct ubulk_msg *m) {
         return;
     }
     if (r->type == UPRIV_T_ACTION && !strcmp(r->strs[0], UPRIV_ACT_PASSWD)) {
-        handle_passwd(m, r, &w);
-        req_free(r);
+        if (!handle_passwd(m, r, &w)) req_free(r);
         return;
     }
     // The desktop's own Force Quit of an elevated window: the person chose
@@ -1021,10 +1062,10 @@ static void handle_request(const struct ubulk_msg *m) {
         snprintf(w.user + k, sizeof w.user - k, ", Standard account");
     }
     if (!g_agent) {
-        // A text boot: sudo asked on its own terminal -- with no password
-        // set, a y/N; with one, sudo sends it (above). On a graphical boot
-        // with the desktop gone there is no one to ask.
-        if (!g_agent_ever && !needs_pw && (flags & UPRIV_SELF_CONSENT)) carry_out(r);
+        // A text boot, or after Exit to shell: sudo asked on its own
+        // terminal -- with no password set, a y/N; with one, sudo sends it
+        // (above). With the desktop crashed there is no one to ask.
+        if (!g_desktop && !needs_pw && (flags & UPRIV_SELF_CONSENT)) carry_out(r);
         else answer(r->conn, r->id, -ENXIO);
         free(me);
         req_free(r);
@@ -1046,19 +1087,8 @@ static void handle_request(const struct ubulk_msg *m) {
         me = 0;
     }
     free(me);
-    static char rec[4096];   // privd is one thread; upriv_prompt's buf
-    uint32_t n = words(r, &w, rec, sizeof rec);
-    if (!n) { answer(r->conn, r->id, -E2BIG); req_free(r); return; }   // cannot be shown whole
-    r->prompt = g_next_prompt++;
-    r->uid = w.uid;
-    snprintf(r->path, sizeof r->path, "%s", w.path);
-    if (ubulk_server_send(&g_srv, g_agent, UPRIV_T_PROMPT, r->prompt, rec, n, 1000) < 0) {
-        answer(r->conn, r->id, -ENXIO);
-        req_free(r);
-        return;
-    }
-    r->next = g_reqs;
-    g_reqs = r;
+    int32_t rc = ask_agent(r, &w);
+    if (rc) { answer(r->conn, r->id, rc); req_free(r); }
 }
 
 static void handle_agent(const struct ubulk_msg *m) {
@@ -1068,7 +1098,7 @@ static void handle_agent(const struct ubulk_msg *m) {
         return;
     }
     g_agent = m->conn;
-    g_agent_ever = 1;
+    g_desktop = 1;
     logf1("privd: %s draws the prompt (pid %d)\n", w.path, m->pid);
 }
 
@@ -1176,6 +1206,11 @@ int main(void) {
             else if (m.type == UPRIV_T_AGENT) handle_agent(&m);
             else if (m.type == UPRIV_T_VERDICT) handle_verdict(&m);
             else if (m.type == UPRIV_T_FORGET && m.conn == g_agent && g_agent) kept_forget();
+            else if (m.type == UPRIV_T_LEAVING && m.conn == g_agent && g_agent) {
+                g_desktop = 0;
+                logf1("privd: %s was left for the shell (pid %d)\n", "the desktop", m.pid);
+                answer(m.conn, m.id, 0);
+            }
             memset(buf, 0, m.len);   // a record may have carried a password
         }
         ubulk_server_wait_change(&g_srv, run_later(1000));

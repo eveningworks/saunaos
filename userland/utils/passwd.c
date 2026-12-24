@@ -86,7 +86,9 @@ int main(int argc, char **argv) {
     memset(again, 0, sizeof again);
     if (rc < 0) {
         const char *why = e == EACCES ? "the current password is wrong"
-                        : e == EPERM  ? "not allowed"
+                        : e == EPERM  ? "a first password is set at the computer itself"
+                        : e == ECANCELED ? "not allowed"
+                        : e == ENXIO  ? "no one to ask: the desktop is not running"
                         : e == ENOENT ? "privd is not running"
                         : strerror(e);
         fprintf(stderr, "passwd: %s\n", why);
