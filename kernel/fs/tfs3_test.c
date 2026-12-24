@@ -1081,6 +1081,49 @@ KTEST("tfs3", "under batched a delete commits nothing of its own") {
     KTEST_ASSERT(released);                        // ...and released them
 }
 
+// A mode, an owner and a date ride the batch too (store_attrs()) -- and
+// are on the disk with its commit, read back past every cache.
+KTEST("tfs3", "under batched a chmod, a chown and a date commit nothing of their own") {
+    struct t3_state *sbi = join_mount();
+    if (!sbi) { join_unmount(); KTEST_SKIP("could not mount a 4 MiB volume"); }
+    int was_strict = storage_sync_strict(), was_batched = storage_sync_batched();
+    storage_config_set_mode_for_test(1, 1);
+    const char *a = JOIN_POINT "/attrs";
+    int made = fs_write_range(a, 0, "x", 1) && fs_sync_path(JOIN_POINT);
+
+    fs_exclusive_begin();
+    uint32_t seq0 = sbi->jrn_seq;
+    int set = fs_chmod(a, 0640) == 0 && fs_chown(a, 77, 78) == 0 && fs_set_mtime(a, 1000000000ull, 5) == 0;
+    uint32_t seq1 = sbi->jrn_seq;
+    int deferred = sbi->txn_deferred;
+    struct fs_stat_info before = { 0 }, after = { 0 };
+    int seen = fs_stat(a, &before);             // the staged view
+    int synced = fs_sync_path(JOIN_POINT);
+    uint32_t seq2 = sbi->jrn_seq;
+    t3_icache_drop(sbi);
+    t3_rcache_drop(sbi);
+    int read = fs_stat(a, &after);
+    // STRICT still commits each: the switch is what defers them.
+    storage_config_set_mode_for_test(1, 0);
+    int strict = fs_chmod(a, 0600) == 0;
+    uint32_t seq3 = sbi->jrn_seq;
+    fs_exclusive_end();
+    storage_config_set_mode_for_test(was_strict, was_batched);
+    join_unmount();
+
+    KTEST_ASSERT(made);
+    KTEST_ASSERT(set);
+    KTEST_ASSERT_EQ((int64_t)(seq1 - seq0), 0);
+    KTEST_ASSERT(deferred);
+    KTEST_ASSERT(seen && (before.mode & 07777) == 0640 && before.uid == 77 && before.modified == 1000000000ull);
+    KTEST_ASSERT(synced);
+    KTEST_ASSERT_EQ((int64_t)(seq2 - seq1), 1);
+    KTEST_ASSERT(read && (after.mode & 07777) == 0640 && after.uid == 77 && after.gid == 78 &&
+                 after.modified == 1000000000ull && after.modified_ns == 5);
+    KTEST_ASSERT(strict);
+    KTEST_ASSERT_EQ((int64_t)(seq3 - seq2), 1);
+}
+
 // A BATCHED DELETE'S TRIM GOES OUT WITH THE LOCK DROPPED, BEFORE ITS BLOCKS
 // ARE FREE (t3_pf_settle()). Asserted from the device: each discard
 // arrives unlocked, every block it names is still marked used -- a free

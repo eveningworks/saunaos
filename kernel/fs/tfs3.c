@@ -1751,6 +1751,18 @@ static void tfs3_list(void *st, const char *dir_path, fs_list_cb cb, void *ctx) 
     }
 }
 
+// An inode whose attributes alone changed -- a mode, an owner, a date:
+// THROUGH THE JOURNAL, like every other metadata write, and under
+// `batched` with the batch, as a write's and a create's inode goes. A
+// commit each made unpacking a tar, which sets both on every file, seven
+// times slower than copying the same files.
+static int store_attrs(struct t3_state *sbi, uint64_t ino, const struct t3_inode *node) {
+    if (!t3_txn_begin(sbi, 1)) return -EIO;
+    if (!t3_txn_stage_inode(sbi, ino, node)) { t3_txn_reset(sbi); return -EIO; }
+    if (storage_sync_batched()) return t3_txn_stop(sbi) ? 0 : -EIO;
+    return t3_txn_commit(sbi) ? 0 : -EIO;
+}
+
 // Permission bits only -- the VFS has already masked the type off.
 static int tfs3_chmod(void *st, const char *path, uint16_t mode) {
     struct t3_state *sbi = st;
@@ -1764,11 +1776,7 @@ static int tfs3_chmod(void *st, const char *path, uint16_t mode) {
     uint16_t want = (uint16_t)((mode & 07777) | T3_MODE_SET);
     if (node.mode == want) return 0;  // already so
     node.mode = want;
-    // THROUGH THE JOURNAL, like every other inode change: a mode is a
-    // metadata write and gets the same crash-safety as a rename.
-    if (!t3_txn_begin(sbi, 1)) return -EIO;
-    if (!t3_txn_stage_inode(sbi, ino, &node)) { t3_txn_reset(sbi); return -EIO; }
-    return t3_txn_commit(sbi) ? 0 : -EIO;
+    return store_attrs(sbi, ino, &node);
 }
 
 // The owner and group -- FS_OWNER_KEEP leaves one as it is. The caller
@@ -1787,9 +1795,7 @@ static int tfs3_chown(void *st, const char *path, uint32_t uid, uint32_t gid) {
     if (nu == node.uid && ng == node.gid) return 0;   // already so
     node.uid = nu;
     node.gid = ng;
-    if (!t3_txn_begin(sbi, 1)) return -EIO;
-    if (!t3_txn_stage_inode(sbi, ino, &node)) { t3_txn_reset(sbi); return -EIO; }
-    return t3_txn_commit(sbi) ? 0 : -EIO;
+    return store_attrs(sbi, ino, &node);
 }
 
 // tfs3_chmod()'s shape, for `modified`: through the journal like every
@@ -1809,9 +1815,7 @@ static int tfs3_set_mtime(void *st, const char *path, uint64_t epoch, uint32_t n
         node.modified = epoch;
         node.modified_ns = nsec < 1000000000u ? nsec : 0;
     }
-    if (!t3_txn_begin(sbi, 1)) return -EIO;
-    if (!t3_txn_stage_inode(sbi, ino, &node)) { t3_txn_reset(sbi); return -EIO; }
-    return t3_txn_commit(sbi) ? 0 : -EIO;
+    return store_attrs(sbi, ino, &node);
 }
 
 static int tfs3_stat(void *st, const char *path, struct fs_stat_info *out) {
