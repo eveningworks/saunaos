@@ -14,7 +14,8 @@
 // `dmesg` command (kernel/shell/shell.c) to read back.
 
 void klog_write(const char *s);
-// `len` bytes, no level marker, each line unsplit as klog_write()'s
+// `len` bytes; a leading "<3>".."<7>" is the first line's level, as a program
+// writes it (Linux's /dev/kmsg), no other marker; each line unsplit as klog_write()'s
 // run is: a write() to a log descriptor (log_fd.c).
 void klog_write_n(const char *s, uint64_t len);
 void klog_putc(char c);

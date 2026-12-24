@@ -102,7 +102,10 @@ this the obvious way), not from how much history it accumulated.
   forwards them verbatim now and only resolves the path against the
   shell's cwd.
 - **EVERY ORDINARY BOOT REACHES A RING-3 SHELL, AND THE KERNEL SHELL IS
-  THE `rescue` TARGET.** `data/etc/services.d/tosh` has NO `Target=`, so
+  THE `rescue` TARGET.** (Or one init has GIVEN UP on: with the desktop, the
+  login and the console's shell each past their crash-loop limit,
+  `PR_GIVE_UP_CONSOLE` hands the console to the kernel's -- `seat_is_lost()`.)
+  `data/etc/services.d/tosh` has NO `Target=`, so
   init starts `/bin/tosh` on a graphical boot as well as a text one --
   which is what makes the Start menu's "Exit to shell" land in ring 3
   rather than at the `#` prompt. It costs nothing while the desktop is

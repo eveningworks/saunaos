@@ -52,6 +52,21 @@ KTEST("klog", "an unmarked line is info, and says so") {
     KTEST_ASSERT(k_strstr(buf, "<6> klog-ktest: ordinary") != 0);
 }
 
+KTEST("klog", "a program's <3> is its line's level, and only a level it may set") {
+    static const char ERR[] = "<3>klog-ktest: from ring 3\nklog-ktest: the next\n", CRIT[] = "<0>klog-ktest: no\n";
+    char buf[512];
+    scheduler_preempt_disable();
+    uint64_t before = klog_total_bytes();
+    klog_write_n(ERR, sizeof ERR - 1);
+    klog_write_n(CRIT, sizeof CRIT - 1);
+    slice(before, buf, sizeof buf);
+    scheduler_preempt_enable();
+
+    KTEST_ASSERT(k_strstr(buf, "<3> klog-ktest: from ring 3") != 0);
+    KTEST_ASSERT(k_strstr(buf, "<6> klog-ktest: the next") != 0);      // one line's
+    KTEST_ASSERT(k_strstr(buf, "<6> <0>klog-ktest: no") != 0);         // the kernel's own, kept as text
+}
+
 KTEST("klog", "a marker on a later fragment is stripped, not stored") {
     char buf[256];
     scheduler_preempt_disable();

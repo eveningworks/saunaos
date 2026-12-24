@@ -2222,6 +2222,11 @@ struct sys_statx {
 // dmesg, the call and its path). 0 turns it off; the count is kept. A
 // compositor sets it on the thread that draws frames. PR_IOWATCH_EVERY
 // logs every hit instead, until set again (a person hunting call sites).
+//
+// PR_GIVE_UP_CONSOLE is init's alone (-EPERM for anyone else): every
+// service that owns the screen -- the desktop, the login, the console
+// shell -- has been given up on, so the kernel's own shell takes the
+// console, with what to try. There is no taking it back this boot.
 #define SYS_PRCTL 169
 #define PR_GET_DUMPABLE 3   // Linux's numbers
 #define PR_SET_DUMPABLE 4
@@ -2229,6 +2234,7 @@ struct sys_statx {
 #define PR_IOWATCH_OFF   0
 #define PR_IOWATCH_ON    1        // count; log the first 8
 #define PR_IOWATCH_EVERY 2        // count; log every one
+#define PR_GIVE_UP_CONSOLE 0x5342
 
 #define SYS_CLOCK_PAGE 170 // No arguments. The address of this process's
                            // read-only clock page (abi/clock_abi.h), from

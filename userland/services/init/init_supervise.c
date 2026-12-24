@@ -24,7 +24,7 @@ unsigned long long backoff_ms(int fast_failures) {
 static void service_failed(struct service *s) {
     if (s->fast_failures >= SVC_MAX_FAST) {
         s->gave_up = 1;
-        logf1("init: %s is crash-looping, giving up\n", s->name);
+        logf1("<3>init: %s is crash-looping, giving up\n", s->name);
         // A desktop that cannot start ends its session: the login screen
         // comes back rather than nothing at all.
         if (s->user_session && g_session[0]) session_end();
@@ -198,7 +198,7 @@ static void start_service(struct service *s) {
     // else would set the code, since no child exists to report one.
     s->fast_failures++;
     s->last_exit = -1;
-    snprintf(g_msg, sizeof g_msg, "init: %s failed to start (%s)\n",
+    snprintf(g_msg, sizeof g_msg, "<3>init: %s failed to start (%s)\n",
              s->name, form_exec(s));
     sys_eprint(g_msg);
     service_failed(s);
@@ -366,6 +366,42 @@ void poll_readiness(void) {
     }
 }
 
+// Would start_due() start this one, now or after a wait?
+static int may_start(const struct service *s) {
+    if (s->gave_up || s->disabled) return 0;
+    if (s->tty_vt) return 0;        // a template: vt_start_due() starts its instances
+    // A descriptor with no Exec= (see load_service). Skipped rather
+    // than spawned-and-failed, so the log's refusal is the truth.
+    if (!s->exec[0]) return 0;
+    // `Restart=no` still gets its ONE start -- the key says what
+    // happens when it EXITS, not whether it runs at all. Reading it
+    // as "do not start" is the obvious misreading and would leave a
+    // one-shot service silently never running.
+    if (s->restart == SVC_RESTART_NO && s->started_once) return 0;
+    if (s->stopped) return 0;       // it asked to stay down
+    if (s->admin_stopped) return 0; // somebody else asked it to
+    if (s->no_session && g_session[0]) return 0;   // the greeter, during a session
+    if (s->user_session && !g_session[0] && !has_no_session_form(s)) return 0;
+    if (s->user_session && g_session[0] && !has_no_session_form(s) && greeter_up()) return 0;
+    return 1;
+}
+
+// NOBODY IS LEFT TO OWN THE SCREEN: of the seat's services (the desktop,
+// the login screen, the console's shell) none runs, none will be started,
+// and one was given up on. One a person stopped is not a failure, and a
+// shell on another VT is somebody at the machine.
+int seat_is_lost(void) {
+    int gave_up = 0;
+    if (vt_in_use()) return 0;
+    for (int i = 0; i < g_svc_count; i++) {
+        const struct service *s = &g_svc[i];
+        if (!s->seat || s->tty_vt) continue;
+        if (s->pid || may_start(s)) return 0;
+        gave_up |= s->gave_up;
+    }
+    return gave_up;
+}
+
 // Starts everything that is down and due. Returns the number of
 // services still waiting on a backoff or on a dependency, which is what
 // decides whether the loop may block.
@@ -379,21 +415,7 @@ int start_due(void) {
         // is launch ORDER, not a barrier, and blocking here would let a
         // crash-looping service keep the rest of the machine down.
         struct service *s = &g_svc[g_order[oi]];
-        // `Restart=no` still gets its ONE start -- the key says what
-        // happens when it EXITS, not whether it runs at all. Reading it
-        // as "do not start" is the obvious misreading and would leave a
-        // one-shot service silently never running.
-        if (s->pid || s->gave_up || s->disabled) continue;
-        if (s->tty_vt) continue;        // a template: vt_start_due() starts its instances
-        // A descriptor with no Exec= (see load_service). Skipped rather
-        // than spawned-and-failed, so the log's refusal is the truth.
-        if (!s->exec[0]) continue;
-        if (s->restart == SVC_RESTART_NO && s->started_once) continue;
-        if (s->stopped) continue;       // it asked to stay down
-        if (s->admin_stopped) continue; // somebody else asked it to
-        if (s->no_session && g_session[0]) continue;   // the greeter, during a session
-        if (s->user_session && !g_session[0] && !has_no_session_form(s)) continue;
-        if (s->user_session && g_session[0] && !has_no_session_form(s) && greeter_up()) continue;
+        if (s->pid || !may_start(s)) continue;
         if (now < s->due_ms) { pending++; continue; }
         // THE BARRIER, and the one place launch order stops being the
         // whole story. Counted as pending rather than skipped, so the

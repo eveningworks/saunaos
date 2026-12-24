@@ -91,6 +91,9 @@ static void klog_write_dec2(uint8_t n) {
     klog_write(buf);
 }
 
+static int g_init_refused;
+int boot_init_refused(void) { return g_init_refused; }
+
 // WHY INIT DID NOT START, from the file itself: the spawn answers only
 // "no", and a person at the kernel shell needs the cause (the X99's update
 // cut short left it 0 bytes, 2026-12-14). Linux prints the error number.
@@ -499,6 +502,7 @@ void kernel_main(uint64_t multiboot_info_addr) {
             splash_stage_services();
         } else {
             const char *why = boot_init_problem();
+            g_init_refused = !why;
             klog_printf(KLOG_ERR "SaunaOS: ERROR -- could not spawn " INIT_PATH
                         " (%s); orphaned processes will hold their slots\n",
                         why ? why : "the loader refused it -- see the lines above");

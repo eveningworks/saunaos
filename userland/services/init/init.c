@@ -451,6 +451,16 @@ int main(void) {
         // the settled test -- see write_status().
         write_status(!pending);
 
+        // A SCREEN WITH NOBODY BEHIND IT takes typing and answers nothing. The
+        // kernel's own shell needs no program from the disk, and says what to
+        // try -- systemd's emergency.target.
+        static int gave_up_console;
+        if (!gave_up_console && g_shutdown < 0 && seat_is_lost()) {
+            gave_up_console = 1;
+            sys_eprint("<3>init: neither the desktop nor a login can be started -- giving the console to the kernel's shell\n");
+            sys_prctl(PR_GIVE_UP_CONSOLE, 0);
+        }
+
         // STARTUP FINISHED, said ONCE: the first pass with nothing
         // starting or backing off. systemd's "Startup finished in"; a
         // harness waits for this line rather than for the console, which

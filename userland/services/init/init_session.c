@@ -284,13 +284,21 @@ void vt_scan(void) {
     }
 }
 
+// Is a person at a shell or a login on another VT, or about to be?
+int vt_in_use(void) {
+    if (!vt_template()) return 0;
+    for (int n = VT_FIRST; n <= VT_LAST; n++)
+        if (g_vts[n].pid || (g_vts[n].wanted && !g_vts[n].gave_up)) return 1;
+    return 0;
+}
+
 // A fast exit or a failed spawn: the services' crash-loop rule.
 static void vt_failed(int n) {
     struct vt_shell *v = &g_vts[n];
     v->fast_failures++;
     if (v->fast_failures >= SVC_MAX_FAST) {
         v->gave_up = 1;
-        snprintf(g_msg, sizeof g_msg, "init: the shell on tty%d is crash-looping, giving up\n", n);
+        snprintf(g_msg, sizeof g_msg, "<3>init: the shell on tty%d is crash-looping, giving up\n", n);
         sys_eprint(g_msg);
         return;
     }
@@ -304,7 +312,7 @@ static void vt_start(int n, struct service *t) {
     int fd = open(path, O_RDWR);
     if (fd < 0) {
         v->gave_up = 1;
-        logf1("init: cannot open %s -- no shell on it\n", path);
+        logf1("<3>init: cannot open %s -- no shell on it\n", path);
         return;
     }
     // THE OPEN HUNG THE VT UP AND CLEARED IT (kernel/vt.h's vt_open_desc()):
@@ -348,7 +356,7 @@ static void vt_start(int n, struct service *t) {
         sys_eprint(g_msg);
         return;
     }
-    snprintf(g_msg, sizeof g_msg, "init: %s@tty%d failed to start (%s)\n", t->name, n,
+    snprintf(g_msg, sizeof g_msg, "<3>init: %s@tty%d failed to start (%s)\n", t->name, n,
              form_exec(t));
     sys_eprint(g_msg);
     vt_failed(n);

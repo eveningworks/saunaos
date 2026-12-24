@@ -66,7 +66,9 @@ static int console_belongs_to_init(void) {
            k_strcmp(target_get(), TARGET_RESCUE) != 0;
 }
 
-// Never returns. The kernel shell is not gone -- every one of its ~60
+// Returns only when init GIVES THE CONSOLE UP: the desktop, the login and the
+// console shell have all failed to start, and the screen would take typing
+// and answer nothing. The kernel shell is not gone -- every one of its ~60
 // commands is still reachable as `sh <cmd>` over the serial debug
 // console, which is how the whole test suite drives it anyway; what it
 // gives up is the physical keyboard and the screen.
@@ -85,13 +87,14 @@ static void console_standby(void) {
     klog_printf("apps: kernel shell standing down -- the console belongs to "
                 "init's shell (target=%s)\n", target_get());
 
-    for (;;) {
+    while (!target_console_given_up()) {
         scheduler_idle();
         scheduler_idle_halt();
     }
+    klog_write("apps: init gave the console up -- the kernel shell takes it\n");
 }
 
 void apps_start(void) {
-    if (console_belongs_to_init()) console_standby(); // does not return
+    if (console_belongs_to_init()) console_standby();
     app_run("shell");
 }

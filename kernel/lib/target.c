@@ -88,3 +88,7 @@ static const struct setting g_target_setting = {
 };
 
 void target_setting_register(void) { setting_register(&g_target_setting); }
+
+static int g_console_given_up;
+void target_console_give_up(void) { __atomic_store_n(&g_console_given_up, 1, __ATOMIC_RELEASE); }
+int target_console_given_up(void) { return __atomic_load_n(&g_console_given_up, __ATOMIC_ACQUIRE); }

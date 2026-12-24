@@ -262,6 +262,8 @@ int service_exited(int pid, int code);
 void poll_readiness(void);
 int count_awaiting_ready(void);
 int start_due(void);
+int seat_is_lost(void);
+int vt_in_use(void);
 
 // --- init_session.c: the login session and the VT shells -----------------
 extern char g_session[256];             // the session's account; "" at the login screen

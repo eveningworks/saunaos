@@ -128,6 +128,8 @@ CORE_MODULES = ("biosdisk", "part_gpt", "part_msdos", "fat", "normal",
                 # because an installed machine has no module directory
                 # to load it from.
                 "loadenv",
+                # KEYSTATUS -- is Shift held? grub.cfg shows the menu then.
+                "keystatus",
                 # VIDEOINFO -- the modes the firmware (VBE or GOP) offers,
                 # typed at the `grub>` prompt: the only list of them there
                 # is when SaunaOS cannot set a mode itself and a size

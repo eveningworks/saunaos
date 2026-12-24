@@ -270,7 +270,7 @@ Ordered within each track, unordered between them.
 - [ ] A ceiling test for each hot path found, as `tests/settingcost_test` does for one setting -- counted, never timed
 
 ### Command-line tools
-**Status (2026-12-24; `cli:`, `top:`, `tosh:`, `rescue:`):** last shipped: the kernel shell says what to try when the system does not start, and `rescue check`; before it the small commands -- `killall`, `watch`, `file`, `hexdump`, `cal` and seven more (3647666a0). Next: not picked -- the items below. Elsewhere: `dmesg` filtering (Observability), `ls` paging
+**Status (2026-12-24; `cli:`, `top:`, `tosh:`, `rescue:`):** last shipped: the ways into the kernel's shell -- it takes the screen when neither the desktop nor a login can start, and the boot menu (Shift, Esc on UEFI) has a rescue entry; before it what to try above its prompt, and `rescue check` (6dd1886e3). Next: not picked -- the items below.
 
 - [ ] Working on the box: `sed` over tolibc's `<regex.h>`, `diff`, `cmp`, `patch` -- gcc and make already run here
 - [ ] Archives: `tar`, `gzip`/`gunzip`, `zip`/`unzip` -- commands over `base/uarchive.h`, which already reads and writes all of them

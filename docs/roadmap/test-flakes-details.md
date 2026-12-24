@@ -4,6 +4,10 @@ Each entry of [test-flakes.md](test-flakes.md) longer than a line, in full, unde
 title -- the list stays one line an entry (`check_docs.py` caps it), the evidence lives here.
 An entry deleted from the list (fixed, or its cause found) takes its block with it.
 
+### `leave_test.py`'s `Notepad with its Options dialog open` AND THE CHECK AFTER IT FAIL
+
+**`leave_test.py`'s `Notepad with its Options dialog open` AND THE CHECK AFTER IT FAIL.** 2026-12-24 on the development laptop, once with the rescue entry's change and once on a clean build of 6dd1886e3. The test opens Notepad's Options with F10, Right, `o`, which walked the menu bar Notepad had before its redesign (1cfa7b6ff); what opens now is a window titled `Popup`, so the check that a modal dialog is asked about at shutdown never runs. The keys need the new menu's; that is likely, not established.
+
 ### `disks_test.py`'s `Escape stops Disks' own pass, and nothing is reported` FAILS
 
 **`disks_test.py`'s `Escape stops Disks' own pass, and nothing is reported` FAILS.** 2026-12-24 on the development laptop: 7 runs in 7 with that day's `fsck` changes (3 of them `--kvm`) and 2 in 2 on a clean build of 7463ad029, so it is older than they are. `check progress shown` is logged and `check / stop asked` never is, and the pass answers `0 problems` after ~1.6 s: Escape, sent every 50 ms, did not reach the dialog's Stop. When it last passed is not recorded here. Not looked into; the keys' own codes (dc152fbfb) and the dialog's focus are the changes since that touch the path.

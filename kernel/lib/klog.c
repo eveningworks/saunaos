@@ -190,9 +190,16 @@ void klog_write(const char *s) {
 // (SYS_WRITE_MAX), so the guard is let go at a line end once 4 KiB have
 // gone in -- whole lines, and a bounded time with preemption held.
 void klog_write_n(const char *s, uint64_t len) {
-    uint64_t run = 0;
+    uint64_t run = 0, i = 0;
     scheduler_preempt_disable();
-    for (uint64_t i = 0; i < len; i++) {
+    // A PROGRAM SAYS HOW BAD ITS LINE IS by starting it "<3>", Linux's
+    // /dev/kmsg: without it init's "giving up" was not in `dmesg err`. An
+    // error at worst -- 0 to 2 are the kernel's own.
+    if (at_line_start && len > 3 && s[0] == '<' && s[1] >= '3' && s[1] <= '7' && s[2] == '>') {
+        g_line_level = s[1] - '0';
+        i = 3;
+    }
+    for (; i < len; i++) {
         klog_putc(s[i]);
         if (++run >= 4096 && s[i] == '\n') {
             scheduler_preempt_enable();

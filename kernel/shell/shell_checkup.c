@@ -163,11 +163,10 @@ static void in(enum vga_color c, const char *s) {
 
 struct advice { const char *first, *then; };   // commands; `then` may be NULL
 
-// What is wrong with init, or NULL. A file that looks right and did not
-// start was refused by the loader.
+// What is wrong with init, or NULL.
 static const char *init_trouble(void) {
     const char *p = boot_init_problem();
-    return p ? p : scheduler_init_pid() ? 0 : "the kernel could not load it";
+    return p ? p : boot_init_refused() ? "the kernel could not load it" : 0;
 }
 
 // No system disk: the root is an empty one in memory, and everything on it
@@ -229,6 +228,8 @@ void shell_rescue_tips(void) {
     struct advice adv;
     int found = quick_look(what, sizeof what, &adv);
     vga_putc('\n');
+    if (target_console_given_up())
+        in(HEAD, "Neither the desktop nor the login could be started.\n");
     if (found) {
         in(BAD, "Found: ");
         vga_printf("%s\n  try  ", what);
@@ -370,14 +371,17 @@ void rescue_check(const char *args) {
     if (none) vga_printf("no   %s\n", none);
     else { in(GOOD, "ok"); vga_write("   the kernel before the last update can be started\n"); }
 
-    row("last start");
-    int last = last_start(what, sizeof what);
+    // THIS start, when it is the one that failed: no logd may have run in it.
+    int here = target_console_given_up();
+    row(here ? "this start" : "last start");
+    int last = here ? START_FAILED : last_start(what, sizeof what);
     struct fs_stat_info st;
-    if (last == START_NO_LOG) vga_write("no log of it on the disk");
+    if (here) in(BAD, "neither the desktop nor the login could be started");
+    else if (last == START_NO_LOG) vga_write("no log of it on the disk");
     else if (last == START_OK) in(GOOD, "ok   every service was started");
     else if (last == START_CUT) in(BAD, "did not finish: it hung, or was cut short");
     else in(BAD, what);
-    if (last != START_NO_LOG && fs_stat(LAST_LOG, &st)) {
+    if (!here && last != START_NO_LOG && fs_stat(LAST_LOG, &st)) {
         // Its own time: a start that got no further than init wrote none.
         struct rtc_time d;
         cal_epoch_to_rtc(st.modified, &d);

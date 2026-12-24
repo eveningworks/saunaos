@@ -87,9 +87,14 @@ position. Pick names that cannot be substrings of each other.
 **Once, without rebuilding** — at the GRUB menu press `e`, append the
 word to the `multiboot2` line, then `Ctrl-X` to boot.
 
-Note `grub.cfg` sets `timeout=0`, so no menu is drawn by default: hold
-**Shift** during boot to force it, or build with `make run MENU=1`, which
-sets a non-zero `GRUB_TIMEOUT`.
+Note `grub.cfg` sets `timeout=0`, so no menu is drawn by default: **hold
+Shift from power-on until the menu shows**, or on a UEFI machine **press Esc
+again and again from power-on** -- its firmware need not say that Shift is
+held, so there GRUB waits one hidden second for Esc. (An installation from
+before 2026-12-24 has neither in its `grub.cfg`.) Or build with `make run
+MENU=1`, which sets a non-zero `GRUB_TIMEOUT`. The menu has the system, the
+previous kernel, and `SaunaOS (rescue)`: the kernel's own shell, with nothing
+started from the disk ([`rescue`](../commands/rescue.md)).
 
 **On a running machine** — `bootcfg words 0 +nokaslr` (or the Boot
 Manager app, or System Settings > System > Boot menu) edits the installed

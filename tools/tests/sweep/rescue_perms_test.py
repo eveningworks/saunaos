@@ -8,7 +8,8 @@ The mode of `/` is on the disk, so a bad chmod outlives a restart:
 
   1. a healthy system has nothing for `rescue perms` to say;
   2. with every program in /bin at 0644 and `/` at 0700, the next boot
-     starts init and no service -- the control for 4;
+     starts init and no service -- the control for 4 -- and the kernel's
+     own shell takes the console by itself, with the keyboard;
   3. `rescue perms` counts them, and `rescue perms repair` puts them right;
   4. the boot after that has its services again;
   5. /bin at 0700 alone is put right by the boot itself (`owners`), and a
@@ -39,6 +40,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../
 import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
 from harness import copy_disk, poll  # noqa: E402
 import install_grub  # noqa: E402
+import port_guard  # noqa: E402
+from qmp_test import QMPSession  # noqa: E402
 
 REPO = os.path.dirname(toolpath.TOOLS)
 VM = toolpath.tool("vm.py")
@@ -90,6 +93,23 @@ def main():
             boot()
             out = vm("exec", "ps")
             check("with no x in /bin no service starts", "toywm" not in out and "netd" not in out, out)
+            # Nobody touched anything: the screen must not be left taking
+            # typing for a shell that cannot run.
+            out = poll(lambda: (lambda o: o if "tips shown" in o else "")(vm("exec", "rescue dmesg")), 40, 1)
+            check("the kernel's shell takes the console by itself, and says what is wrong",
+                  "gave the console up" in out and "may not run" in out, out[-600:])
+            err = vm("exec", "rescue dmesg err")
+            check("rescue dmesg err names what could not be started",
+                  "toywm failed to start" in err and "neither the desktop nor a login" in err, err[-400:])
+            q = QMPSession(port=port_guard.instance_qmp(a.instance))
+            for word in ("rescue", "touch"):
+                q.send_text(word)
+                q.send_key("spc")
+            q.send_key("slash")
+            q.send_text("kprobe")
+            q.send_key("ret")
+            check("...and has the keyboard", bool(poll(lambda: "kprobe" in vm("exec", "rescue ls /"), 15, 1)))
+            q.close()
             out = vm("exec", "rescue perms")
             m = re.search(r"rescue perms: (\d+) wrong", out)
             check("rescue perms counts / and everything in /bin, the desktop's folder too",
@@ -98,7 +118,8 @@ def main():
             out = vm("exec", "rescue check")
             check("rescue check names the damage and what to type next",
                   re.search(r"init +ok", out) and re.search(rf"permissions +{things + 1} wrong", out)
-                  and re.search(r"disk +clean", out) and "Next: rescue perms repair  then  rescue reboot" in out, out)
+                  and re.search(r"disk +clean", out) and "Next: rescue perms repair  then  rescue reboot" in out
+                  and "neither the desktop nor the login could be started" in out, out)
             out = vm("exec", "rescue perms repair")
             m = re.search(r"(\d+) wrong, (\d+) repaired$", out, re.M)
             check("repair puts them all right", bool(m) and m.group(1) == m.group(2) != "0", out)
@@ -112,6 +133,7 @@ def main():
             boot()
             out = poll(lambda: (lambda o: o if "toywm" in o and "netd" in o else "")(vm("exec", "ps")), 20, 1)
             check("the services are back, the desktop among them", bool(out), vm("exec", "ps"))
+            check("...and the console stayed the login's", "gave the console up" not in vm("exec", "rescue dmesg"))
             check("/ is 0755 again, from the disk", mode("/") == "0755", mode("/"))
             vm("exec", "chmod 700 /bin", "chmod 1777 /", "sync")
             check("/bin is 0700", mode("/bin") == "0700", mode("/bin"))

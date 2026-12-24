@@ -345,6 +345,7 @@ Full entries: [`docs/tools/tests-sweep.md`](tools/tests-sweep.md).
 - `balloon_test.py` -- virtio-balloon end to end: free page reporting, the host's size requests, and its stats
 - `bigdisk_test.py` -- a disk past 2 TiB, through each 64-bit driver
 - `boot_entry_test.py` -- A one-shot GRUB entry is taken ONCE, and GRUB is what ends it
+- `boot_menu_test.py` -- The boot menu a person can reach: Shift held from power-on (Esc on UEFI,
 - `boot_splash_test.py` -- The boot splash: the logo from the framebuffer's first moment to the
 - `bootcfg_test.py` -- `bootcfg` against a real /boot: edits land, refusals change nothing,
 - `component_test.py` -- /bin/component end to end: remove an optional component, update past it, add it back

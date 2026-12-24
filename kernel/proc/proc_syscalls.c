@@ -36,6 +36,8 @@ _Static_assert(COARSE_HZ == USER_HZ, "SYS_TICKS returns coarse_ticks()");
 #include "elf_run.h"  // elf_argv_from_string -- the string form is split here
 #include "tty.h"      // tty_set_fg_pgid -- SPAWN_FOREGROUND
 #include "iowatch.h"  // PR_SET_IOWATCH
+#include "splash.h"   // PR_GIVE_UP_CONSOLE
+#include "target.h"
 #include <stddef.h>
 
 // The demand-paged memory of the LEGACY single process
@@ -205,6 +207,15 @@ int sys_prctl(struct syscall_ctx *c) {
     else if (c->a0 == PR_SET_DUMPABLE && c->a1 == 0 && sandbox_active()) rc = -EPERM;
     else if (c->a0 == PR_SET_DUMPABLE && c->a1 <= 1) { scheduler_set_dumpable((int)c->a1); rc = 0; }
     else if (c->a0 == PR_SET_IOWATCH && c->a1 <= PR_IOWATCH_EVERY) rc = iowatch_set((int)c->a1);
+    else if (c->a0 == PR_GIVE_UP_CONSOLE) {
+        int me = scheduler_current_pid();
+        rc = -EPERM;
+        if (me && me == scheduler_init_pid()) {
+            splash_end(1);   // the boot logo, which nothing will replace
+            target_console_give_up();
+            rc = 0;
+        }
+    }
     c->regs[14] = (uint64_t)rc;
     return 0;
 }

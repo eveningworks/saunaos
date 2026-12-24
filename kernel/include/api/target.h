@@ -56,9 +56,17 @@ const char *target_get(void);
 // says why.
 int target_overridden(void);
 
+// init gave the console up (PR_GIVE_UP_CONSOLE): the desktop, the login and
+// the console shell all fail to start. The kernel's shell, standing by, asks.
+void target_console_give_up(void);
+int target_console_given_up(void);
+
 // What the file /bin/init shows to be wrong with it -- "it is missing", "it
 // is 0 bytes" -- or NULL. The kernel shell's advice asks (shell_checkup.c).
 const char *boot_init_problem(void);
+// The loader refused an init whose file looked right, this boot. One that was
+// missing then and is there now is not a problem: a restart runs it.
+int boot_init_refused(void);
 
 // Announces this setting to the registry (setting.h). Called from
 // settings_init().

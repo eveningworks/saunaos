@@ -735,7 +735,7 @@ void shell_main(void) {
     // HERE BECAUSE INIT IS NOT: nothing above the prompt says what to do
     // next, and the X99's maintainer had only the reset button.
     // The rescue entry too: whoever picks it has a system that does not start.
-    if (!scheduler_init_pid() || k_strcmp(target_get(), TARGET_RESCUE) == 0) {
+    if (!scheduler_init_pid() || target_console_given_up() || k_strcmp(target_get(), TARGET_RESCUE) == 0) {
         vga_set_color(shell_fg, VGA_BLACK);
         shell_rescue_tips();
     }
