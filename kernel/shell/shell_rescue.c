@@ -183,6 +183,128 @@ void shell_ctrl_alt_del(void) {
     system_reboot();
 }
 
+// THE PERMISSIONS A BOOT NEEDS. Root passes every check but one -- a
+// program with no x bit does not run -- so a /bin without them starts init
+// and nothing after it, /bin/chmod included; and with a system folder others
+// may not enter, no daemon and no desktop account gets in.
+// Bits are only ever ADDED, so a change somebody made on purpose stays.
+//
+// **A PROGRAM'S OWNER IS LEFT ALONE**: handing root a file its owner had
+// made set-user-ID would make it a root shell.
+// `files`: the bits the files anywhere IN it need, 0 to leave them alone. A
+// library is only read.
+#define PERM_DIR 0555   // read and enter a folder
+static const struct { const char *dir; uint16_t files; } PERM_DIRS[] = {
+    { "/", 0 },    { "/bin", 0555 },    { "/lib", 0444 },  { "/etc", 0 },
+    { "/usr", 0 }, { "/usr/share", 0 }, { "/usr/lib", 0 }, { "/var", 0 },
+    { "/var/lib", 0 }, { "/home", 0 },
+};
+
+// What a folder holds, collected first -- a listing's callback must not call
+// fs_* on the mount it is walking -- as strings one after another, a folder's
+// name ending in '/'.
+struct perm_names { char *buf; size_t len, cap; int lost; };
+
+static void perm_add(struct perm_names *n, const char *a, const char *b, int is_dir) {
+    size_t la = k_strlen(a), lb = k_strlen(b), need = la + lb + 1 + (is_dir != 0);
+    if (n->lost) return;
+    if (n->len + need > n->cap) {
+        size_t cap = n->cap ? n->cap * 2 : 4096;
+        while (cap < n->len + need) cap *= 2;
+        char *more = kmalloc(cap);
+        if (!more) { n->lost = 1; return; }
+        if (n->buf) { k_memcpy(more, n->buf, n->len); kfree(n->buf); }
+        n->buf = more;
+        n->cap = cap;
+    }
+    char *at = n->buf + n->len;
+    k_memcpy(at, a, la);
+    k_memcpy(at + la, b, lb);
+    if (is_dir) at[la + lb] = '/';
+    at[need - 1] = 0;
+    n->len += need;
+}
+
+static void perm_name_cb(void *ctx, const char *name, uint32_t size, int is_dir) {
+    (void)size;
+    perm_add(ctx, "", name, is_dir);
+}
+
+struct perm_tally { int wrong, fixed; };
+
+static void perm_one(const char *path, uint16_t need, int repair, struct perm_tally *t) {
+    struct fs_stat_info st;
+    if (!fs_attrs(path, &st)) {
+        vga_printf("  %s: missing\n", path);
+        t->wrong++;
+        return;
+    }
+    int bits = (st.mode & need) != need;
+    int owner = st.is_dir && (st.uid != 0 || st.gid != 0);
+    if (!bits && !owner) return;
+    t->wrong++;
+    vga_printf("  %s: mode 0%o%s", path, (unsigned)(st.mode & 07777), owner ? ", not root's" : "");
+    if (repair) {
+        int rc = owner ? fs_chown(path, 0, 0) : 0;
+        if (!rc && bits) rc = fs_chmod(path, (uint16_t)((st.mode & 07777) | need));
+        if (rc) vga_printf(" -- NOT repaired (error %d)", -rc);
+        else { vga_write(" -- repaired"); t->fixed++; }
+    }
+    vga_putc('\n');
+}
+
+static void rescue_perms(const char *args) {
+    int repair = args && k_strcmp(args, "repair") == 0;
+    if (args && args[0] && !repair) {
+        vga_write("usage: rescue perms [repair]\n");
+        return;
+    }
+    static char path[FS_PATH_MAX];
+    struct perm_tally t = { 0, 0 };
+    int partial = 0;
+    for (unsigned i = 0; i < sizeof PERM_DIRS / sizeof PERM_DIRS[0]; i++) {
+        perm_one(PERM_DIRS[i].dir, PERM_DIR, repair, &t);
+        if (!PERM_DIRS[i].files) continue;
+        // Everything below it: the desktop is /bin/wm/system/toywm. `todo`
+        // holds the folders found, whole and ending in '/', and grows as it
+        // is read.
+        struct perm_names todo = { 0, 0, 0, 0 };
+        perm_add(&todo, PERM_DIRS[i].dir, "", 1);
+        for (size_t d = 0; d < todo.len; d += k_strlen(todo.buf + d) + 1) {
+            struct perm_names in = { 0, 0, 0, 0 };
+            k_strlcpy(path, todo.buf + d, sizeof path);
+            size_t base = k_strlen(path);
+            path[base - 1] = 0;
+            fs_list(path, perm_name_cb, &in);
+            path[base - 1] = '/';
+            for (size_t at = 0; at < in.len; at += k_strlen(in.buf + at) + 1) {
+                const char *name = in.buf + at;
+                size_t nl = k_strlen(name);
+                int is_dir = name[nl - 1] == '/';
+                if (base + nl >= sizeof path) { partial = 1; continue; }
+                k_strlcpy(path + base, name, sizeof path - base);
+                if (is_dir) path[base + nl - 1] = 0;
+                perm_one(path, is_dir ? PERM_DIR : PERM_DIRS[i].files, repair, &t);
+                if (is_dir) perm_add(&todo, path, "", 1);
+            }
+            if (in.lost) partial = 1;
+            if (in.buf) kfree(in.buf);
+        }
+        if (todo.lost) partial = 1;
+        if (todo.buf) kfree(todo.buf);
+    }
+    if (partial) vga_write("rescue perms: out of memory, or a path too long -- not every file was looked at\n");
+    if (!t.wrong) {
+        vga_write("rescue perms: the system's folders and programs are as a boot needs them\n");
+    } else if (!repair) {
+        vga_printf("rescue perms: %d wrong; `rescue perms repair` fixes them\n", t.wrong);
+    } else {
+        uint32_t wrote = 0;
+        vga_printf("rescue perms: %d wrong, %d repaired%s\n", t.wrong, t.fixed,
+                   fs_sync(&wrote) ? "" : " -- but the sync FAILED, so not on the disk");
+    }
+}
+
 static const struct rescue_cmd RESCUE_CMDS[] = {
     { "ls",       rescue_ls,     "rescue ls [dir]" },
     { "cat",      cmd_cat,       "rescue cat <file>" },
@@ -213,6 +335,7 @@ static const struct rescue_cmd RESCUE_CMDS[] = {
     // fsck for the same reason as dmesg: a disk that will not load
     // /bin is the disk most worth checking.
     { "fsck",     cmd_fsck,      "rescue fsck [repair]" },
+    { "perms",    rescue_perms,  "rescue perms [repair]" },
     // The way out (synced_or_forced()): without them a reset button is,
     // and it skips the sync -- Linux's emergency shell has busybox
     // `reboot -f`, and SysRq S then B.

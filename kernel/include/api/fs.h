@@ -348,9 +348,8 @@ struct fs_stat_info {
 };
 
 // Fills *out with `path`'s identity + timestamps. Returns 1 on
-// success, 0 if `path` doesn't exist. Meaningless (returns 0) for the
-// implicit root "/", which has no entry of its own -- same as every
-// other per-entry call in this header.
+// success, 0 if `path` doesn't exist -- or is the root of a mount whose
+// format keeps nothing about its root (FAT): fs_attrs() answers there.
 int fs_stat(const char *path, struct fs_stat_info *out);
 // fs_stat() for ANY path, a mount's root included -- the owner, mode
 // and type a permission check needs (kernel/fsperm.h). A mount root
@@ -371,8 +370,8 @@ int fs_chmod(const char *path, uint16_t mode);
 // Change `path`'s owner and group; FS_OWNER_KEEP leaves one as it is.
 // Returns 0, -ENOENT, or -ENOTSUP for a filesystem that keeps no owners
 // (FS_CAP_OWNER) -- whose files belong to the mount's owner instead. A
-// MOUNT ROOT's owner is the mount record's, in memory, like its mode
-// (fs_chmod()): a root has no entry of its own on any backend here.
+// MOUNT ROOT's owner and mode (fs_chmod()) last until the unmount; `/`'s
+// own are kept on the volume where its format has them.
 // No permission check: the caller's (kernel/fsperm.h).
 #define FS_OWNER_KEEP ((uint32_t)-1)
 int fs_chown(const char *path, uint32_t uid, uint32_t gid);

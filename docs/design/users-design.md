@@ -235,9 +235,11 @@ is right and this is what it does:
   a file to anyone, an owner moves it into a group it is in. A name that
   is already there is the operation's EEXIST before any mode is asked.
 - **A MOUNT ROOT's owner and mode are the MOUNT's** (`struct mount`'s
-  `uid`, `gid`, `root_mode`): no backend here gives a root an entry, so a
-  chmod or chown of a mount point changes the record, in memory. The
-  mounting process owns a mount; `mount -o mode=,uid=,gid=` sets it, so
+  `uid`, `gid`, `root_mode`), so a chmod or chown of a mount point changes the
+  record, in memory. **`/` alone is on the disk too** (TFS3's inode 1, read
+  at mount and written by a chmod or chown of `/`): written through
+  everywhere, an automount's chown would give another machine's system disk
+  to this one's desktop account. The mounting process owns a mount; `mount -o mode=,uid=,gid=` sets it, so
   the `tmpfs` service mounts `/tmp` 1777. A volume with no owners on
   disk (FAT32, exFAT, ISO, SMB) reports its mount's for every file, and
   `udrive_mount()` and `smbfsd` hand a ROOT mount to the desktop's

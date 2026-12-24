@@ -427,6 +427,7 @@ Full entries: [`docs/tools/tests-sweep.md`](tools/tests-sweep.md).
 - `rename_migrate_test.py` -- A machine installed as toy-os keeps its settings and log when it boots
 - `replay_test.py` -- A recorded session replays instruction for instruction: `vm.py --record`
 - `rescue_exit_test.py` -- The kernel shell's way out: `rescue reboot`, Ctrl+Alt+Del at its prompt
+- `rescue_perms_test.py` -- Permissions that stop a boot, and the two things that put them right:
 - `rootdisk_test.py` -- every SATA drive, and which disk is the root
 - `sanitize_run.py` -- Build SaunaOS with UBSAN=1 and/or KASAN=1 and list every site that fires
 - `screentrial_test.py` -- A screen size tried at a restart: GRUB sets it once, screentrial asks,

@@ -1298,8 +1298,8 @@ void fs_list(const char *dir_path, fs_list_cb cb, void *ctx) {
     FS_OP_VOID(r.m, r.gen, list, r.sub, cb, ctx);
 }
 
-// A mount's own root: no backend gives it an entry, so its owner and
-// mode are the mount record's (mount.h).
+// A mount's own root: its owner and mode are the mount record's (mount.h),
+// which the system volume's inode filled at mount.
 static int is_mount_root(const struct resolved *r) {
     return !r->sub[0] || (r->sub[0] == '/' && !r->sub[1]);
 }
@@ -1383,11 +1383,24 @@ void fs_new_attrs(uint16_t default_mode, int is_dir, const struct fs_parent_attr
     }
 }
 
+// Does this mount root's owner or mode go to the volume as well as to the
+// record? **ONLY THE SYSTEM'S OWN `/`**: a mount point's are the MOUNT's --
+// an automount hands every one to the desktop's account, and `mount -o uid=`
+// sets them -- and written through, plugging in another machine's system
+// disk gave that machine's `/` to an ordinary user.
+static int root_kept(const struct resolved *r, uint32_t cap) {
+    return r->m == mount_root() && (r->m->fs->caps & cap) && !(r->m->flags & MNT_RDONLY);
+}
+
 int fs_chown(const char *path, uint32_t uid, uint32_t gid) {
     struct resolved r;
     if (!resolve(path, &r)) return -ENOENT;
     if (is_mount_root(&r)) {
-        // The record, in memory: a root has no entry to write to.
+        if (root_kept(&r, FS_CAP_OWNER)) {
+            int rc = FS_OP(r.m, r.gen, chown, r.sub, uid, gid);
+            if (rc) return rc;
+            settle(&r, 1);
+        }
         struct mount *m = (struct mount *)r.m;
         mount_lock(m);
         if (uid != FS_OWNER_KEEP) __atomic_store_n(&m->uid, uid, __ATOMIC_RELAXED);
@@ -1408,6 +1421,11 @@ int fs_chmod(const char *path, uint16_t mode) {
     struct resolved r;
     if (!resolve(path, &r)) return -ENOENT;
     if (is_mount_root(&r)) {
+        if (root_kept(&r, FS_CAP_MODE)) {
+            int rc = FS_OP(r.m, r.gen, chmod, r.sub, (uint16_t)(mode & 07777));
+            if (rc) return rc;
+            settle(&r, 1);
+        }
         struct mount *m = (struct mount *)r.m;
         mount_lock(m);
         __atomic_store_n(&m->root_mode, (uint16_t)(mode & 07777), __ATOMIC_RELAXED);

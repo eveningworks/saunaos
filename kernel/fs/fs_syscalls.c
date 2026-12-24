@@ -856,52 +856,37 @@ static int sys_ftruncate_held(struct syscall_ctx *c, struct open_file *f) {
 // or -ENOENT. The owner goes beside it, not in it -- struct sys_stat is
 // 48 bytes for good (the assert below).
 static int stat_fill(const char *path, struct sys_stat *res, uint32_t *uid, uint32_t *gid) {
-    int is_root = k_strcmp(path, "/") == 0;
     // ONE fs call where the backend can answer everything: each takes the
     // volume's lock, and exists-then-is_dir-then-size-then-stat queued
     // behind whatever else held the volume FOUR times per stat() -- a
     // stat beside a stream of creates waited ~5 ms for a 20 us call.
-    // Linux's stat is one lookup and one getattr. The separate calls stay
-    // for what fs_stat() cannot describe (the implicit root).
+    // Linux's stat is one lookup and one getattr. fs_attrs() is for what
+    // fs_stat() cannot describe: the root of a mount that keeps nothing
+    // about it, whose mode and owner are the mount record's.
     struct fs_stat_info st;
     k_memset(&st, 0, sizeof st);
-    int have = !is_root && fs_stat(path, &st);
-    if (!is_root && !have && !fs_exists(path)) return -ENOENT;
+    if (!fs_stat(path, &st) && !fs_attrs(path, &st)) return -ENOENT;
 
     struct sys_stat out;
     k_memset(&out, 0, sizeof out);
-    out.is_dir = (uint32_t)(is_root || (have ? st.is_dir : fs_is_dir(path)));
-    if (!out.is_dir) out.size = have ? st.size : fs_size(path);
+    out.is_dir = st.is_dir;
+    if (!out.is_dir) out.size = st.size;
     if (fs_has(FS_CAP_INODES)) out.flags |= SYS_STAT_INODES;
     if (fs_has(FS_CAP_MODE))   out.flags |= SYS_STAT_MODE;
     if (!out.is_dir && fs_path_has(path, FS_CAP_DEVICES)) out.flags |= SYS_STAT_CHR;
 
-    if (have) {
-        out.ino = st.ino;
-        // Epoch is kernel-internal (fs.h); civil time crosses the
-        // boundary, exactly as struct sys_dirent's `modified` does.
-        cal_epoch_to_rtc(st.created, &out.created);
-        cal_epoch_to_rtc(st.modified, &out.modified);
-        out.modified_ns = st.modified_ns;
-        out.mode = st.mode;
-        out.nlink = st.nlink;
-    } else {
-        // THE IMPLICIT ROOT is the only path that reaches this, and it
-        // has no entry to carry anything. Its timestamps stay zero --
-        // the honest answer -- but a mode of zero would read as "nobody
-        // may enter /", so the directory default is reported instead.
-        out.mode = 0755;
-        out.nlink = 1;
-    }
+    out.ino = st.ino;
+    // Epoch is kernel-internal (fs.h); civil time crosses the
+    // boundary, exactly as struct sys_dirent's `modified` does. Such a
+    // root has no times: they stay zero, the honest answer.
+    if (st.created)  cal_epoch_to_rtc(st.created, &out.created);
+    if (st.modified) cal_epoch_to_rtc(st.modified, &out.modified);
+    out.modified_ns = st.modified_ns;
+    out.mode = st.mode;
+    out.nlink = st.nlink;
     *res = out;
-    if (have) {
-        *uid = st.uid;
-        *gid = st.gid;
-    } else {
-        struct fs_stat_info a;   // the implicit root: its mount's record
-        *uid = fs_attrs(path, &a) ? a.uid : 0;
-        *gid = fs_attrs(path, &a) ? a.gid : 0;
-    }
+    *uid = st.uid;
+    *gid = st.gid;
     return 0;
 }
 

@@ -98,9 +98,12 @@ KTEST("fs", "stat reports a stable ino and sane epoch timestamps") {
     KTEST_ASSERT(sa.created >= 1577836800ull);
     KTEST_ASSERT(sa.created <= sa.modified);
 
-    // Root has no entry of its own -- unchanged contract.
+    // The root answers too, from its inode on a volume that has them.
     struct fs_stat_info r;
-    KTEST_ASSERT_EQ(fs_stat("/", &r), 0);
+    if (fs_has(FS_CAP_INODES)) {
+        KTEST_ASSERT_EQ(fs_stat("/", &r), 1);
+        KTEST_ASSERT(r.is_dir && r.ino && r.modified);
+    }
 
     fs_delete("/.ktest_stat_a");
     fs_delete("/.ktest_stat_b");
@@ -1361,6 +1364,29 @@ KTEST("fs", "a file's mode round-trips through the inode") {
 // cannot be smuggled in through it. The last one is the interesting
 // check -- a chmod able to rewrite the type would be a corruption
 // primitive, and nothing else in the tree would notice.
+// The root's own mode: what fs_attrs() says is the mount's record, so the
+// CHILD of a set-group-ID root is what shows the volume was written too --
+// a create reads the parent's inode, not the record.
+KTEST("fs", "chmod and chown of / reach the volume") {
+    if (!fs_has(FS_CAP_OWNER) || !fs_has(FS_CAP_MODE)) KTEST_SKIP("no owners on the root filesystem");
+    struct fs_stat_info was, st;
+    KTEST_ASSERT(fs_attrs("/", &was));
+    FRESH("/.ktest_rootmode");
+    KTEST_ASSERT_EQ(fs_chown("/", FS_OWNER_KEEP, 77), 0);
+    KTEST_ASSERT_EQ(fs_chmod("/", 02775), 0);
+    int made = fs_mkdir("/.ktest_rootmode");
+    int got = fs_stat("/.ktest_rootmode", &st);
+    struct fs_stat_info root;
+    int rgot = fs_attrs("/", &root);
+    fs_delete("/.ktest_rootmode");
+    KTEST_ASSERT_EQ(fs_chown("/", was.uid, was.gid), 0);
+    KTEST_ASSERT_EQ(fs_chmod("/", was.mode), 0);
+    KTEST_ASSERT(made == 1 && got && rgot);
+    KTEST_ASSERT_EQ(st.gid, 77);
+    KTEST_ASSERT_EQ(root.mode & 07777, 02775);
+    KTEST_ASSERT_EQ(root.gid, 77);
+}
+
 KTEST("fs", "chmod changes the mode and refuses the type bits") {
     const char *p = "/tmp_chmodtest.txt";
     fs_delete(p);

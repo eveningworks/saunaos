@@ -659,22 +659,35 @@ static int caps_are_honest(const struct fs_ops *fs) {
 static void record(struct mount *slot, const struct fs_ops *fs,
                    const struct block_device *dev, const char *point,
                    unsigned flags, int r) {
+    // BEFORE THE TABLE IS WRITTEN: this may wait for the disk, and a writer
+    // that sleeps lets another in (mt_write_begin()).
+    //
+    // The mounting process owns a mount -- the kernel context (root) for
+    // every boot-time one; automountd and smbfsd hand theirs on to the
+    // seat's account with a chown of the point. THE SYSTEM'S OWN `/` has its
+    // owner and mode on the disk (vfs.c's root_kept()).
+    struct fs_new_attrs a;
+    fs_new_attrs(0755, 1, 0, &a);
+    uint16_t root_mode = 0755;
+    struct fs_stat_info root;
+    k_memset(&root, 0, sizeof root);
+    if (dev && !k_strcmp(point, "/") && (fs->caps & FS_CAP_MODE) && (fs->caps & FS_CAP_OWNER) &&
+        fs->stat(slot->state, "/", &root)) {
+        root_mode = root.mode & 07777;
+        a.uid = root.uid;
+        a.gid = root.gid;
+    }
+    if (fs->op_end) fs->op_end(slot->state);   // what stat() took; nobody else has it yet
+
     mt_write_begin();
     k_strlcpy(slot->point, point, sizeof slot->point);
     slot->point_len = (int)k_strlen(slot->point);
     slot->fs = fs;
     slot->dev = dev;
     slot->flags = flags;
-    {
-        // The mounting process owns it -- the kernel context (root) for
-        // every boot-time mount; automountd and smbfsd hand theirs on to
-        // the seat's account with a chown of the point.
-        struct fs_new_attrs a;
-        fs_new_attrs(0755, 1, 0, &a);
-        slot->uid = a.uid;
-        slot->gid = a.gid;
-        slot->root_mode = 0755;
-    }
+    slot->uid = a.uid;
+    slot->gid = a.gid;
+    slot->root_mode = root_mode;
     // Persistence is the DEVICE's answer as well as the backend's:
     // TFS3 mounts a RAM image exactly as it mounts a disk and cannot
     // tell them apart, so asking it alone would report a live session

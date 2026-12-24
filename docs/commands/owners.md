@@ -34,7 +34,8 @@ Only root may run it for real; `--dry-run` works for anyone.
 ### The file
 
 One rule a line: `PATH OWNER GROUP MODE SCOPE [once]`. OWNER and GROUP
-are names or numbers; MODE is octal or `-` to keep each file's own;
+are names or numbers; MODE is octal, `-` to keep each file's own, or
+`+BITS` to add BITS to folders and take none away;
 SCOPE is `self` (the path), `below` (everything under it) or `tree`
 (both). **The most specific rule wins**, whatever the order -- so
 `/etc/passwd`'s line beats `/etc`'s `below`. A path no rule covers is

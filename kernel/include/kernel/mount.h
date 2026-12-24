@@ -129,12 +129,13 @@ struct mount {
     const struct mount *backing_mount;
     uint64_t backing_ino;
 
-    // WHO OWNS THIS MOUNT (users stage C): its ROOT's owner and mode --
-    // no backend here gives a root an entry of its own -- and, on a
-    // backend without FS_CAP_OWNER, every file's owner (Linux's FAT
+    // WHO OWNS THIS MOUNT (users stage C): its ROOT's owner and mode and,
+    // on a backend without FS_CAP_OWNER, every file's owner (Linux's FAT
     // `uid=`/`gid=`). Set at mount to the mounting process's effective
     // ids, 0755; changed by a chown/chmod of the mount point, in memory
-    // only (a service re-applies it at every boot: tmpfs's 1777).
+    // only (a service re-applies it at every boot: tmpfs's 1777). THE ONE
+    // EXCEPTION IS `/`: read from tfs3's root inode at mount, and a
+    // chown/chmod of it is written there too.
     // Written under the mount's lock, read without it -- each is one
     // aligned word.
     uint32_t uid, gid;

@@ -34,6 +34,7 @@ share -- has none to change, and says so:
 Its files belong to its MOUNT: a chown of the mount point itself
 (`chown user /media/STICK`) changes the owner every file on it reports,
 until it is unmounted -- what `automountd` does for a stick it mounts.
-The same holds for any mount point, `/tmp`'s included.
+The same holds for any mount point, `/tmp`'s included, but `/`: its owner is
+kept on the disk.
 
 `stat` shows a path's owner and group.

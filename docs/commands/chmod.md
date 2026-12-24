@@ -59,8 +59,14 @@ is 1 if any file could not be changed, as GNU's.
 The grammar is `base/umode.h`, which `mkdir -m` shares.
 
 **Only the file's owner, or root, may change its mode** (`EPERM`
-otherwise, `docs/design/users-design.md`, stage C). A mount point's mode is its
-mount's, in memory until it is unmounted -- what makes `/tmp` 1777.
+otherwise, `docs/design/users-design.md`, stage C). The mode of `/` is kept on the
+disk. Any other mount point's is its mount's, in memory until it is
+unmounted -- what makes `/tmp` 1777.
+
+**A system folder others may not enter stops everything but root**, the
+desktop included. Each boot adds the missing `r` and `x` back to `/`, `/bin`,
+`/lib` and `/usr` ([`owners`](owners.md)), and [`rescue perms
+repair`](rescue.md) does it from the kernel shell when no program runs.
 
 **The type bits are ignored.** POSIX says chmod changes permissions, and
 one that could turn a file into a directory would be a corruption

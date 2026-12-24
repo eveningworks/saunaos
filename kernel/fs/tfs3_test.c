@@ -4440,3 +4440,21 @@ KTEST("fs", "a nowait read answers from the disk cache, and declines on a miss w
     KTEST_ASSERT_EQ(again, 64);
     KTEST_ASSERT_EQ(locks_left, 0);   // no inode lock left behind
 }
+
+// An automount chowns every mount point to the desktop's account: written
+// through, another machine's system disk came back with a user's `/`.
+KTEST("tfs3", "a chown or chmod of a mount point is the mount's, not the volume's") {
+    struct t3_state *sbi = join_mount();
+    if (!sbi) { join_unmount(); KTEST_SKIP("could not mount a 4 MiB volume"); }
+    struct t3_inode was, now;
+    uint64_t ino = 0;
+    struct fs_stat_info st;
+    int ok = join_inode(sbi, "/", &ino, &was) && ino == T3_INO_ROOT;
+    int set = fs_chown(JOIN_POINT, 1000, 1000) == 0 && fs_chmod(JOIN_POINT, 0700) == 0;
+    int seen = fs_attrs(JOIN_POINT, &st);
+    ok = ok && join_inode(sbi, "/", &ino, &now);
+    join_unmount();
+    KTEST_ASSERT(ok && set && seen);
+    KTEST_ASSERT(st.uid == 1000 && st.gid == 1000 && (st.mode & 07777) == 0700);
+    KTEST_ASSERT(now.uid == was.uid && now.gid == was.gid && now.mode == was.mode);
+}

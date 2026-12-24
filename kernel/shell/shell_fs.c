@@ -238,10 +238,8 @@ void cmd_stat(const char *name) {
         cal_epoch_to_rtc(st.modified, &t);
         vga_write("  modified: "); print_stat_timestamp(&t); vga_putc('\n');
     } else {
-        // Only the implicit root "/" (no entry of its own -- see fs.h)
-        // reaches here, since fs_exists() already confirmed everything
-        // else really has an entry.
-        vga_write("  created:  (root has no timestamp of its own)\n");
+        // The root of a mount that keeps nothing about it (FAT).
+        vga_write("  created:  (this root has no timestamp of its own)\n");
     }
 }
 

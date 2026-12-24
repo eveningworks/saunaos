@@ -1732,7 +1732,6 @@ static int tfs3_chmod(void *st, const char *path, uint16_t mode) {
     struct t3_state *sbi = st;
     char *const norm = sbi->pb.tfs3_chmod_norm; // per-function, see t3_normalize()
     if (!sbi->mounted || !t3_normalize(sbi, path, norm)) return -ENOENT;
-    if (k_strcmp(norm, "/") == 0) return -ENOENT;   // root has no entry
     uint64_t ino;
     struct t3_inode node;
     if (!t3_resolve(sbi, norm, &ino)) return -ENOENT;
@@ -1754,7 +1753,6 @@ static int tfs3_chown(void *st, const char *path, uint32_t uid, uint32_t gid) {
     struct t3_state *sbi = st;
     char *const norm = sbi->pb.tfs3_chown_norm; // per-function, see t3_normalize()
     if (!sbi->mounted || !t3_normalize(sbi, path, norm)) return -ENOENT;
-    if (k_strcmp(norm, "/") == 0) return -ENOENT;   // root has no entry
     uint64_t ino;
     struct t3_inode node;
     if (!t3_resolve(sbi, norm, &ino)) return -ENOENT;
@@ -1776,7 +1774,6 @@ static int tfs3_set_mtime(void *st, const char *path, uint64_t epoch, uint32_t n
     struct t3_state *sbi = st;
     char *const norm = sbi->pb.tfs3_set_mtime_norm; // per-function, see t3_normalize()
     if (!sbi->mounted || !t3_normalize(sbi, path, norm)) return -ENOENT;
-    if (k_strcmp(norm, "/") == 0) return -ENOENT;   // root has no entry
     uint64_t ino;
     struct t3_inode node;
     if (!t3_resolve(sbi, norm, &ino)) return -ENOENT;
@@ -1797,7 +1794,6 @@ static int tfs3_stat(void *st, const char *path, struct fs_stat_info *out) {
     struct t3_state *sbi = st;
     char *const norm = sbi->pb.tfs3_stat_norm; // per-function, see t3_normalize()
     if (!sbi->mounted || !t3_normalize(sbi, path, norm)) return 0;
-    if (k_strcmp(norm, "/") == 0) return 0; // root has no entry
     uint64_t ino;
     struct t3_inode node;
     if (!t3_resolve(sbi, norm, &ino)) return 0;
