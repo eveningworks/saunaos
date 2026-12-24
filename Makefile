@@ -1164,6 +1164,7 @@ LIBC_OBJS = $(patsubst userland/%.c,$(BUILD)/userland/%.o,$(LIBC_SRCS)) \
                $(BUILD)/userland/shared/knum.o \
                $(BUILD)/userland/shared/kpath.o \
                $(BUILD)/userland/shared/kfmt.o \
+               $(BUILD)/userland/shared/kappend.o \
                $(BUILD)/userland/shared/heap_core.o \
                $(BUILD)/userland/shared/caltime.o \
                $(BUILD)/userland/shared/keycombo.o \
@@ -1620,6 +1621,7 @@ LIBC_PIC_OBJS = $(patsubst userland/%.c,$(BUILD)/userland-pic/%.o,$(filter-out u
                 $(BUILD)/userland-pic/shared/knum.o \
                 $(BUILD)/userland-pic/shared/kpath.o \
                 $(BUILD)/userland-pic/shared/kfmt.o \
+                $(BUILD)/userland-pic/shared/kappend.o \
                 $(BUILD)/userland-pic/shared/heap_core.o \
                 $(BUILD)/userland-pic/shared/caltime.o \
                 $(BUILD)/userland-pic/shared/keycombo.o \

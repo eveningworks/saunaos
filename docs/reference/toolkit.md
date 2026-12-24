@@ -19,6 +19,7 @@
 | `tunable.h` | Reading and writing a kernel TUNABLE from ring 3 -- the write half of the commands whose read half is a query provider (`heap`, `ata`, `kstack`). |
 | `uaccount.h` | Starting a program AS AN ACCOUNT: its uid, primary group and every group /etc/group names it in, with HOME, USER, LOGNAME and SHELL from its passwd line and XDG's four base directories under that H... |
 | `uactivation.h` | uactivation -- handing the right to take the keyboard to the program this one starts, when this one exits first: xdg-activation's token, in the environment under its name. |
+| `uappend.h` | k_append()'s text that GROWS: a page, a file or a list of any length. |
 | `uappentry.h` | The desktop's application entries -- /usr/wm/applications/*.desktop -- read one, walk them, or find the one that launches a given program. |
 | `uappreg.h` | THE APPLICATION REGISTRY: every .desktop entry in /usr/wm/applications at once, sorted into the Start menu's folders, with the surfaces each appears on and its tasks -- what a desktop shell is buil... |
 | `uarchive.h` | AN ARCHIVE, WHICHEVER KIND IT IS -- .zip (base/uzip.h), .tar, .tar.gz or .tgz, and a lone .gz (base/utar.h) -- listed, a member taken out, or a new one made from files and folders. |

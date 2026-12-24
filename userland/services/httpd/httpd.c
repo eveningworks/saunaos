@@ -26,6 +26,7 @@
 #define CMD_FAILS_TO_STDOUT   // `log -u`, not dmesg
 #include "base/cmd.h"
 #include "base/dirsort.h"
+#include "base/uappend.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -78,11 +79,10 @@ static void serve_error(int fd, const char *status, const char *text) {
     write_all(fd, body, n);
 }
 
-// A directory, as a page of links. The listing is built into a buffer
-// first because Content-Length has to precede it -- and a length that
-// disagrees with the body is worse than no length at all.
+// A directory, as a page of links, built whole first: Content-Length has
+// to precede it, and a length that disagrees with the body is worse than
+// no length at all.
 static void serve_listing(int fd, const char *path) {
-    static char page[8192];
     struct ulist_entry *ents = 0;
     int n = ulistdir(path, &ents);
     if (n < 0) { serve_error(fd, "404 Not Found", "No such directory."); return; }
@@ -90,20 +90,22 @@ static void serve_listing(int fd, const char *path) {
     // order -- and this index is read by a person in a browser.
     dirsort(ents, n, DIRSORT_NAME, 0);
 
-    int len = snprintf(page, sizeof page,
-                       "<html><body><h1>%s</h1><ul>\n", path);
-    for (int i = 0; i < n && len < (int)sizeof page - 256; i++) {
-        int slash = path[strlen(path) - 1] == '/';
-        len += snprintf(page + len, sizeof page - (size_t)len,
-                        "<li><a href=\"%s%s%s\">%s%s</a></li>\n",
-                        path, slash ? "" : "/", ents[i].name,
-                        ents[i].name, ents[i].is_dir ? "/" : "");
-    }
+    struct k_text t;
+    uappend_grow(&t);
+    k_append(&t, "<html><body><h1>%s</h1><ul>\n", path);
+    const char *sep = path[strlen(path) - 1] == '/' ? "" : "/";
+    for (int i = 0; i < n; i++)
+        k_append(&t, "<li><a href=\"%s%s%s\">%s%s</a></li>\n", path, sep, ents[i].name,
+                 ents[i].name, ents[i].is_dir ? "/" : "");
+    k_append(&t, "</ul></body></html>\n");
     free(ents);
-    len += snprintf(page + len, sizeof page - (size_t)len, "</ul></body></html>\n");
 
+    int len = (int)t.len;
+    char *page = uappend_take(&t);
+    if (!page) { serve_error(fd, "500 Internal Server Error", "Out of memory."); return; }
     say(fd, "200 OK", "text/html", len);
     write_all(fd, page, len);
+    free(page);
 }
 
 static void serve_file(int fd, const char *path) {

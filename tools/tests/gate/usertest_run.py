@@ -435,6 +435,11 @@ TESTS = [
     # killall, pkill, pgrep, hexdump, uname, hostname, realpath, mktemp,
     # file and cal as children; watch and nohup on a pty. SPAWNED.
     ("smallcmd_test", None, None, None),
+    # /bin/httpd -1 on a pipe: a folder's page lists every file, with names
+    # up to 250 bytes. SPAWNED: it spawns it.
+    ("httpd_test", None, None, None),
+    # base/uappend.h, a text that grows as it is added to.
+    ("uappend_test", 0, ["all checks passed"], None),
     # tar, gzip, gunzip, zip and unzip through tosh: GNU tar's archive in,
     # round trips with modes and dates, pipes, a zip added to, refusals.
     # SPAWNED: it spawns them.
