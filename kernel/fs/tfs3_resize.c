@@ -979,7 +979,7 @@ static int describe(struct t3_state *sbi, struct fs_resize_info *out) {
                    "This tfs3 volume is format version %u; only version 3 can be resized", sbi->sb.version);
         return 0;
     }
-    if (sbi->readonly) { why(out, "It is read-only after an error -- check and repair it first"); return 0; }
+    if (sbi->readonly) { why(out, "It is read-only after an error -- mount it again, or restart, and check it then"); return 0; }
     if (sbi->mounted_from_backup) { why(out, "Its main superblock is damaged -- repair it first"); return 0; }
     out->max_bytes = (uint64_t)grow_limit(sbi) * T3_BLOCK;
     if (grow_limit(sbi) > sbi->sb.total_blocks) out->flags = FS_RESIZE_CAN_GROW;

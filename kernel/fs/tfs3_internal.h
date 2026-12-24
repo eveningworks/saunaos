@@ -743,6 +743,8 @@ static inline void t3_note_write(struct t3_state *sbi) {
 }
 int t3_write_block(struct t3_state *sbi, uint32_t blk, const void *buf);
 int t3_write_superblock_everywhere(struct t3_state *sbi);
+#define T3_SB_BYTES 48   // the superblock's fields and their checksum; zeros follow
+uint32_t t3_superblocks_wrong(struct t3_state *sbi, int *primary);
 void t3_pack_superblock(struct t3_state *sbi, uint8_t *blk);   // sbi->sb as its on-disk block
 int t3_open_volume(struct t3_state *sbi, const struct block_device *dev);   // 1 mounted
 void t3_close_volume(struct t3_state *sbi);

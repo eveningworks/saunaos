@@ -141,7 +141,7 @@ def gpt_entries(img):
     return out
 
 
-def run(dbg, qmp, res):
+def run(dbg, qmp, res, blank, shots=None):
     dbg.send("gui spawn /bin/wm/apps/disks")
     win = None
     for _ in range(50):
@@ -382,6 +382,48 @@ def run(dbg, qmp, res):
     out = sh(dbg, "ls /mnt")
     chk(res, "virtio0p1" not in out, "and the mount point Disks made is gone")
 
+    # 4c. A DAMAGED VOLUME, checked and repaired. The host wipes the main
+    # superblock while nothing has it mounted, and the guest's cache is
+    # emptied, so the mount reads the image and comes from the backup --
+    # which a check once called clean. (tfs3_writer.py's `corrupt` cannot
+    # write a volume the kernel formatted.)
+    sh(dbg, "sync")
+    sh(dbg, "config set kernel.drop_caches drop")
+    first, last, _ = gpt_entries(blank)[0]
+    with open(blank, "r+b") as f:
+        for lba in range(first, last, 8):
+            f.seek(lba * SECTOR)
+            if f.read(4) == b"TFS3":
+                f.seek(lba * SECTOR)
+                f.write(bytes(SECTOR))
+                break
+        else:
+            chk(res, False, "the volume's main superblock is found")
+    press("map.seg 0")
+    toolbar(TB_MOUNT)
+    lay = wait(dbg, c, lambda lay: "noteunmount" in lay.r)
+    mark = len(LOG)
+    toolbar(TB_CHECK)
+    lay = wait(dbg, c, lambda lay: said("ask Check found problems", mark) and "dialog.button 1" in lay.r)
+    chk(res, said("ask Check found problems", mark) and "dialog.button 1" in lay.r,
+        "Check of a damaged volume finds problems and offers Repair")
+    if shots:
+        qmp.screenshot(os.path.join(shots, "found.png"))
+    mark = len(LOG)
+    press("dialog.button 0")                 # Repair
+    lay = wait(dbg, c, lambda lay: said(" repair -> ", mark) and "dialog.button 0" in lay.r)
+    if shots:
+        qmp.screenshot(os.path.join(shots, "repaired.png"))
+    chk(res, said(" repair -> ", mark) and said(", 0 left", mark) and not said("ask Check found problems", mark),
+        "Repair says that nothing is left, and does not call its own repairs problems")
+    chk(res, "dialog.button 0" in lay.r and "dialog.button 1" not in lay.r, "...and offers no second Repair")
+    press("dialog.button 0")
+    lay = wait(dbg, c, lambda lay: "dialog.button 0" not in lay.r and "noteunmount" in lay.r)
+    out = sh(dbg, "fsck /mnt/virtio0p1")
+    chk(res, "fsck: clean." in out, "fsck agrees")
+    press("noteunmount")
+    lay = wait(dbg, c, lambda lay: "noteunmount" not in lay.r)
+
     # 5. A second partition in what is left, FAT32.
     press("map.seg 1")
     lay = wait(dbg, c, lambda lay: lay.state["seg"] == 1 and "size" in lay.r)
@@ -504,7 +546,7 @@ def run_in(args, tmp):
         enter_gui(qmp, sock)
         dbg = DebugConsole(sock)
         try:
-            run(dbg, qmp, res)
+            run(dbg, qmp, res, blank, args.keep and tmp)
         finally:
             dbg.close()
     finally:

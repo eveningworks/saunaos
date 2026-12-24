@@ -1985,6 +1985,7 @@ KTEST("tfs3", "fsck that cannot read a table reclaims nothing beneath it") {
 
     KTEST_ASSERT(wrote && table);
     KTEST_ASSERT(repaired);
+    KTEST_ASSERT_EQ(r1.unread, 1u);
     KTEST_ASSERT(r1.leaked >= 1);                  // the block beneath looked leaked...
     KTEST_ASSERT_EQ(r1.reclaimed, 0u);             // ...and was left alone
     KTEST_ASSERT(checked);
@@ -2287,10 +2288,16 @@ KTEST("tfs3", "a journal header that cannot be read mounts the volume read-only"
     const struct mount *m = mounted ? join_m() : 0;
     struct t3_state *sbi = m ? m->state : 0;
     int readonly = sbi && sbi->readonly;
+    int flagged = m && (m->flags & MNT_RDONLY);
+    struct fs_check_result r;
+    k_memset(&r, 0, sizeof r);
+    int repair = mounted ? fs_check_at(JOIN_POINT, FSCK_REPAIR, &r) : 0;
     join_unmount();
 
     KTEST_ASSERT(ok);
     KTEST_ASSERT(!mounted || readonly);   // never read-write over an unread journal
+    KTEST_ASSERT(!mounted || flagged);    // and the mount says so, so nothing asks it to
+    KTEST_ASSERT(!mounted || repair == -EROFS);
 }
 
 KTEST("tfs3", "a batched writer appending without pause does not keep resetting the commit clock") {
@@ -4441,6 +4448,35 @@ KTEST("fs", "a nowait read answers from the disk cache, and declines on a miss w
     KTEST_ASSERT_EQ(locks_left, 0);   // no inode lock left behind
 }
 
+// ---- what a 2026-12-24 review of the checker found --------------------------
+
+// A VOLUME GONE READ-ONLY UNDER ITS MOUNT -- a commit durable in the journal
+// and not in place: the blocks it names look leaked, and a repair gave them
+// to the TRIM queue, which no write gate stands before.
+KTEST("tfs3", "fsck repair of a volume gone read-only is refused, and discards nothing") {
+    struct t3_state *sbi = join_mount_on(&DEL_DEV);
+    if (!sbi) { join_unmount(); KTEST_SKIP("could not mount a 4 MiB volume"); }
+    const struct mount *m = join_m();
+    mount_lock(m);
+    uint32_t blk = t3_alloc_block(sbi, 0, 0);   // named by nothing the disk shows
+    if (blk) k_memset(vol_block(blk), 0x5a, T3_BLOCK);
+    sbi->readonly = 1;
+    mount_unlock(m);
+    struct fs_check_result r;
+    k_memset(&r, 0, sizeof r);
+    int rc = fs_check_at(JOIN_POINT, FSCK_REPAIR, &r);
+    mount_lock(m);
+    t3_trim_run(sbi, blk, 1);   // the queue itself, whoever fills it
+    t3_trim_flush(sbi);
+    mount_unlock(m);
+    int kept = blk && vol_block(blk)[0] == 0x5a && vol_block(blk)[T3_BLOCK - 1] == 0x5a;
+    sbi->readonly = 0;
+    join_unmount();
+    KTEST_ASSERT(blk);
+    KTEST_ASSERT_EQ(rc, -EROFS);
+    KTEST_ASSERT(kept);
+}
+
 // An automount chowns every mount point to the desktop's account: written
 // through, another machine's system disk came back with a user's `/`.
 KTEST("tfs3", "a chown or chmod of a mount point is the mount's, not the volume's") {
@@ -4457,4 +4493,235 @@ KTEST("tfs3", "a chown or chmod of a mount point is the mount's, not the volume'
     KTEST_ASSERT(ok && set && seen);
     KTEST_ASSERT(st.uid == 1000 && st.gid == 1000 && (st.mode & 07777) == 0700);
     KTEST_ASSERT(now.uid == was.uid && now.gid == was.gid && now.mode == was.mode);
+}
+
+KTEST("tfs3", "fsck leaves a file's lost pointer table, and the blocks the table maps") {
+    struct t3_state *sbi = join_mount();
+    if (!sbi) { join_unmount(); KTEST_SKIP("could not mount a 4 MiB volume"); }
+    del_fill();
+    const char *a = JOIN_POINT "/a";
+    int made = fs_write_range(a, 0, g_del_buf, 13 * T3_BLOCK) == 1 && fs_sync_path(JOIN_POINT);
+    uint64_t ino = 0;
+    struct t3_inode node;
+    int found = made && join_inode(sbi, "/a", &ino, &node) && node.ptrs[12];
+    uint32_t real = found ? join_set_ptr(sbi, ino, 12, node.ptrs[12] | 0x80000000u) : 0;   // one bit
+    struct fs_check_result r1, r2;
+    k_memset(&r1, 0, sizeof r1);
+    k_memset(&r2, 0, sizeof r2);
+    int repaired = real && fs_check_at(JOIN_POINT, FSCK_REPAIR, &r1) == 0;
+    if (real) join_set_ptr(sbi, ino, 12, real);
+    int checked = fs_check_at(JOIN_POINT, 0, &r2) == 0;
+    int same = block_is(a, 12, g_del_buf + 12 * T3_BLOCK);
+    join_unmount();
+    KTEST_ASSERT(made && found && real && repaired);
+    KTEST_ASSERT_EQ(r1.out_of_range, 1u);
+    KTEST_ASSERT_EQ(r1.leaked, 2u);            // the table and the block it maps...
+    KTEST_ASSERT_EQ(r1.reclaimed, 0u);         // ...are still the file's
+    KTEST_ASSERT_EQ(r1.pointers_cleared, 0u);
+    KTEST_ASSERT(checked);
+    KTEST_ASSERT_EQ(fs_check_problems(&r2), 0u);
+    KTEST_ASSERT(same);
+}
+
+// Every other count is zero here: the folder's names are deleted, so what
+// its unread block hides is nothing the pass could have missed.
+KTEST("tfs3", "fsck that could not read a folder's block is not clean") {
+    struct t3_state *sbi = join_mount_on(&FAULT_DEV);
+    if (!sbi) { join_unmount(); KTEST_SKIP("could not mount a 4 MiB volume"); }
+    int made = fs_mkdir(JOIN_POINT "/d") && fs_write(JOIN_POINT "/d/f", "x", 0) &&
+               fs_delete(JOIN_POINT "/d/f") && fs_sync_path(JOIN_POINT);
+    uint64_t ino = 0;
+    struct t3_inode node;
+    int found = made && join_inode(sbi, "/d", &ino, &node) && node.ptrs[0];
+    const struct mount *m = join_m();
+    mount_lock(m);
+    join_drop_caches(sbi);
+    mount_unlock(m);
+    if (found) g_bad_lba = sbi->vol.base_lba + (uint64_t)node.ptrs[0] * T3_SPB;
+    struct fs_check_result r;
+    k_memset(&r, 0, sizeof r);
+    int checked = found && fs_check_at(JOIN_POINT, 0, &r) == 0;
+    g_bad_lba = ~0ull;
+    join_unmount();
+    KTEST_ASSERT(made && found && checked);
+    KTEST_ASSERT_EQ(r.unread, 1u);
+    KTEST_ASSERT_EQ(fs_check_problems(&r), 1u);
+    KTEST_ASSERT_EQ(fs_check_unfixed(&r), 1u);
+}
+
+#define MANY_NAMES 300   // past what a byte counts
+KTEST("tfs3", "fsck repairs the link count of a file with more than 255 names") {
+    struct t3_state *sbi = join_mount();
+    if (!sbi) { join_unmount(); KTEST_SKIP("could not mount a 4 MiB volume"); }
+    char p[64];
+    int made = fs_write(JOIN_POINT "/n0", "x", 0);
+    for (int i = 1; i < MANY_NAMES && made; i++) {
+        k_snprintf(p, sizeof p, "%s/n%d", JOIN_POINT, i);
+        made = fs_link(JOIN_POINT "/n0", p);
+    }
+    made = made && fs_sync_path(JOIN_POINT);
+    uint64_t ino = 0;
+    struct t3_inode node;
+    int found = made && join_inode(sbi, "/n0", &ino, &node);
+    int was = found ? node.links : 0, broke = 0;
+    const struct mount *m = join_m();
+    if (found) {
+        mount_lock(m);
+        node.links = 1;
+        broke = t3_txn_begin(sbi, 1) && t3_txn_stage_inode(sbi, ino, &node) && t3_txn_commit(sbi);
+        mount_unlock(m);
+    }
+    struct fs_check_result r1, r2;
+    k_memset(&r1, 0, sizeof r1);
+    k_memset(&r2, 0, sizeof r2);
+    int repaired = broke && fs_check_at(JOIN_POINT, FSCK_REPAIR, &r1) == 0;
+    int checked = fs_check_at(JOIN_POINT, 0, &r2) == 0;
+    int now = join_inode(sbi, "/n0", &ino, &node) ? node.links : 0;
+    join_unmount();
+    KTEST_ASSERT(made && broke && repaired && checked);
+    KTEST_ASSERT_EQ(was, MANY_NAMES);
+    KTEST_ASSERT_EQ(r1.links_wrong, 1u);
+    KTEST_ASSERT_EQ(r1.links_fixed, 1u);
+    KTEST_ASSERT_EQ(now, MANY_NAMES);
+    KTEST_ASSERT_EQ(fs_check_problems(&r2), 0u);
+}
+
+KTEST("tfs3", "a folder with no `..` is reported, and its parent's link count left right") {
+    struct t3_state *sbi = join_mount();
+    if (!sbi) { join_unmount(); KTEST_SKIP("could not mount a 4 MiB volume"); }
+    int made = fs_mkdir(JOIN_POINT "/d") && fs_mkdir(JOIN_POINT "/d/e") && fs_sync_path(JOIN_POINT);
+    uint64_t eino = 0, dino = 0;
+    struct t3_inode en, dn;
+    int found = made && join_inode(sbi, "/d/e", &eino, &en) && en.ptrs[0] && join_inode(sbi, "/d", &dino, &dn);
+    int links = found ? dn.links : 0;
+    const struct mount *m = join_m();
+    uint8_t *blk = found ? vol_block(en.ptrs[0]) : 0;
+    int at = blk ? dirent_at(blk, "..") : -1;
+    if (at >= 0) {
+        mount_lock(m);
+        wr32(blk + at, 0);
+        join_drop_caches(sbi);
+        mount_unlock(m);
+    }
+    struct fs_check_result r;
+    k_memset(&r, 0, sizeof r);
+    int repaired = at >= 0 && fs_check_at(JOIN_POINT, FSCK_REPAIR, &r) == 0;
+    int now = join_inode(sbi, "/d", &dino, &dn) ? dn.links : 0;
+    join_unmount();
+    KTEST_ASSERT(made && found && at >= 0 && repaired);
+    KTEST_ASSERT_EQ(r.dir_errors, 1u);
+    KTEST_ASSERT_EQ(r.links_wrong, 0u);
+    KTEST_ASSERT_EQ(fs_check_unfixed(&r), 1u);
+    KTEST_ASSERT_EQ(now, links);
+}
+
+KTEST("tfs3", "fsck finds a damaged superblock copy, and its repair writes every copy again") {
+    struct t3_state *sbi = join_mount();
+    if (!sbi) { join_unmount(); KTEST_SKIP("could not mount a 4 MiB volume"); }
+    const struct mount *m = join_m();
+    uint8_t *main_sb = vol_block(T3_SB_BLOCK), *backup = 0;
+    for (uint32_t b = T3_SB_BLOCK + 1; b < VOL_BYTES / T3_BLOCK && !backup; b++)
+        if (!k_memcmp(vol_block(b), main_sb, T3_SB_BYTES)) backup = vol_block(b);
+    mount_lock(m);
+    main_sb[9] ^= 0x10;
+    if (backup) backup[9] ^= 0x10;
+    join_drop_caches(sbi);
+    mount_unlock(m);
+    struct fs_check_result r1, r2, r3;
+    k_memset(&r1, 0, sizeof r1);
+    k_memset(&r2, 0, sizeof r2);
+    k_memset(&r3, 0, sizeof r3);
+    int found = fs_check_at(JOIN_POINT, 0, &r1) == 0;
+    int repaired = fs_check_at(JOIN_POINT, FSCK_REPAIR, &r2) == 0;
+    int checked = fs_check_at(JOIN_POINT, 0, &r3) == 0;
+    int alike = !backup || !k_memcmp(backup, main_sb, T3_SB_BYTES);
+    join_unmount();
+    KTEST_ASSERT(found && repaired && checked);
+    KTEST_ASSERT(backup);
+    KTEST_ASSERT_EQ(r1.supers_wrong, 2u);
+    KTEST_ASSERT_EQ(fs_check_problems(&r1), 2u);
+    KTEST_ASSERT_EQ(r2.supers_fixed, 2u);
+    KTEST_ASSERT_EQ(fs_check_unfixed(&r2), 0u);
+    KTEST_ASSERT_EQ(fs_check_problems(&r3), 0u);
+    KTEST_ASSERT(alike);
+}
+
+// Each level holds a file made AFTER its folder, so the walk must come back
+// to the middle of a block it let go of (FSCK_HOLD_DEPTH).
+#define PAST_LEVELS 80
+KTEST("tfs3", "fsck walks a tree past 32 folders deep, and back up through every one") {
+    struct t3_state *sbi = join_mount();
+    if (!sbi) { join_unmount(); KTEST_SKIP("could not mount a 4 MiB volume"); }
+    static char path[512];
+    k_strlcpy(path, JOIN_POINT, sizeof path);
+    int made = 1;
+    for (int i = 0; i < PAST_LEVELS && made; i++) {
+        size_t n = k_strlen(path);
+        k_strlcat(path, "/d", sizeof path);
+        made = fs_mkdir(path);
+        path[n] = '\0';
+        k_strlcat(path, "/z", sizeof path);
+        made = made && fs_write(path, "z", 0);
+        path[n] = '\0';
+        k_strlcat(path, "/d", sizeof path);
+    }
+    made = made && fs_sync_path(JOIN_POINT);
+    struct fs_check_result r;
+    k_memset(&r, 0, sizeof r);
+    int checked = made && fs_check_at(JOIN_POINT, 0, &r) == 0;
+    join_unmount();
+    KTEST_ASSERT(made && checked);
+    KTEST_ASSERT_EQ(r.records_used, 2u * PAST_LEVELS + 1);
+    KTEST_ASSERT_EQ(fs_check_problems(&r), 0u);
+}
+
+KTEST("tfs3", "fsck repairs a used block marked free, a nameless inode and a leak, and counts each once") {
+    struct t3_state *sbi = join_mount();
+    if (!sbi) { join_unmount(); KTEST_SKIP("could not mount a 4 MiB volume"); }
+    int made = fs_write(JOIN_POINT "/a", "a", 0) && fs_sync_path(JOIN_POINT);
+    uint64_t ino = 0;
+    struct t3_inode node;
+    int found = made && join_inode(sbi, "/a", &ino, &node) && node.ptrs[0];
+    struct fs_check_result r1, r2, r3, r4;
+    k_memset(&r1, 0, sizeof r1);
+    k_memset(&r2, 0, sizeof r2);
+    k_memset(&r3, 0, sizeof r3);
+    k_memset(&r4, 0, sizeof r4);
+    const struct mount *m = join_m();
+    uint32_t leak = 0;
+    uint64_t orphan = 0;
+    if (found) {
+        mount_lock(m);
+        leak = t3_alloc_block(sbi, 0, 0);     // each with its free count kept right
+        orphan = t3_alloc_inode(sbi, 0);
+        mount_unlock(m);
+    }
+    int ran1 = found && fs_check_at(JOIN_POINT, FSCK_REPAIR, &r1) == 0;
+    int ran2 = fs_check_at(JOIN_POINT, 0, &r2) == 0;
+    int marked = 0;
+    if (found) {
+        mount_lock(m);
+        t3_bbm_set(sbi, 0, node.ptrs[0] - sbi->group0, 0);   // /a's own block, given away
+        mount_unlock(m);
+    }
+    int ran3 = fs_check_at(JOIN_POINT, FSCK_REPAIR, &r3) == 0;
+    if (found) {
+        mount_lock(m);
+        marked = t3_bbm_test(sbi, 0, node.ptrs[0] - sbi->group0);
+        mount_unlock(m);
+    }
+    int ran4 = fs_check_at(JOIN_POINT, 0, &r4) == 0;
+    join_unmount();
+    KTEST_ASSERT(made && found && leak && orphan && ran1 && ran2 && ran3 && ran4);
+    KTEST_ASSERT_EQ(r1.leaked, 1u);
+    KTEST_ASSERT_EQ(r1.reclaimed, 1u);
+    KTEST_ASSERT_EQ(r1.orphans, 1u);
+    KTEST_ASSERT_EQ(r1.orphans_freed, 1u);
+    KTEST_ASSERT_EQ(r1.counts_wrong, 0u);      // they were right for what the bitmaps said
+    KTEST_ASSERT_EQ(fs_check_unfixed(&r1), 0u);
+    KTEST_ASSERT_EQ(fs_check_problems(&r2), 0u);
+    KTEST_ASSERT_EQ(r3.referenced_but_free, 1u);
+    KTEST_ASSERT_EQ(r3.marked_allocated, 1u);
+    KTEST_ASSERT(marked);
+    KTEST_ASSERT_EQ(fs_check_problems(&r4), 0u);
 }

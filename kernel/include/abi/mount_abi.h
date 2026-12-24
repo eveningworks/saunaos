@@ -126,13 +126,20 @@ struct fs_check_result {
     uint32_t counts_fixed;        // repair: free counts recomputed
     uint32_t links_fixed;         // repair: link counts rewritten
     uint32_t dirs_fixed;          // repair: dir_errors put right (a wrong `..`)
+    uint32_t orphans;             // records marked in use that no name reaches
+    uint32_t orphans_freed;       // repair: those given back
+    uint32_t unread;              // parts of the tree that would not read: what is under
+                                  // them was NOT checked, and a repair takes nothing back
+    uint32_t supers_wrong;        // copies of the superblock that are damaged or out of date
+    uint32_t supers_fixed;        // repair: those written again
 };
 
 // Everything the pass found, of every kind -- what "clean" means. ONE
 // sum, so a reader cannot leave a kind out of it.
 static inline uint32_t fs_check_problems(const struct fs_check_result *r) {
     return r->leaked + r->referenced_but_free + r->double_allocated + r->out_of_range +
-           r->counts_wrong + r->links_wrong + r->bad_names + r->dir_errors;
+           r->counts_wrong + r->links_wrong + r->bad_names + r->dir_errors + r->orphans +
+           r->unread + r->supers_wrong;
 }
 
 // What a repair pass leaves behind: the kinds it never touches, any
@@ -141,7 +148,8 @@ static inline uint32_t fs_check_problems(const struct fs_check_result *r) {
 static inline uint32_t fs_check_unfixed(const struct fs_check_result *r) {
     return r->double_allocated + r->bad_names + (r->dir_errors - r->dirs_fixed) +
            (r->out_of_range - r->pointers_cleared) + (r->links_wrong - r->links_fixed) +
-           (r->leaked > r->reclaimed ? r->leaked - r->reclaimed : 0);
+           (r->leaked > r->reclaimed ? r->leaked - r->reclaimed : 0) + (r->orphans - r->orphans_freed) +
+           r->unread + (r->supers_wrong - r->supers_fixed);
 }
 
 // Also fix what can be fixed without guessing (fs.h's fs_check()).

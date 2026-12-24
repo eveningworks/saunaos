@@ -669,6 +669,7 @@ static void record(struct mount *slot, const struct fs_ops *fs,
     struct fs_new_attrs a;
     fs_new_attrs(0755, 1, 0, &a);
     uint16_t root_mode = 0755;
+    if (fs->came_up_readonly && fs->came_up_readonly(slot->state)) flags |= MNT_RDONLY;
     struct fs_stat_info root;
     k_memset(&root, 0, sizeof root);
     if (dev && !k_strcmp(point, "/") && (fs->caps & FS_CAP_MODE) && (fs->caps & FS_CAP_OWNER) &&

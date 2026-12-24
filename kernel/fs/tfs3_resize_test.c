@@ -302,15 +302,19 @@ static void unmount_it(void) {
     mount_remove(GROW_POINT, &why);
 }
 
-// Mounted: fsck finds nothing, and the volume's total is `total`.
-static int clean_at(uint64_t *total) {
+// Mounted: fsck finds nothing, and the volume's total is `total`. `stale`
+// allows superblock copies that are wrong, and only those: what a cut
+// between the switch and the backups leaves, or a test that wiped one.
+static int clean_but(uint64_t *total, int stale) {
     struct fs_check_result r;
     k_memset(&r, 0, sizeof r);
-    if (fs_check_at(GROW_POINT, 0, &r) != 0 || fs_check_problems(&r)) return 0;
+    if (fs_check_at(GROW_POINT, 0, &r) != 0 || fs_check_problems(&r) != (stale ? r.supers_wrong : 0)) return 0;
     const struct mount *m = mount_resolve(GROW_POINT "/x", 0);
     uint64_t used = 0;
     return m && m->fs->disk_usage && m->fs->disk_usage(m->state, &used, total);
 }
+
+static int clean_at(uint64_t *total) { return clean_but(total, 0); }
 
 static struct t3_state *mounted_sbi(void) {
     const struct mount *m = mount_resolve(GROW_POINT "/x", 0);
@@ -403,7 +407,7 @@ KTEST("tfs3", "grow: a filled volume grows, fills, remounts and grows again") {
         if (sb) {
             k_memcpy(keep, sb->data, 512);
             k_memset(sb->data, 0, 512);
-            from_backup = mount_it() && clean_at(&tb) && verify(n2);
+            from_backup = mount_it() && clean_but(&tb, 1) && verify(n2);
             unmount_it();
             k_memcpy(sb->data, keep, 512);
         }
@@ -503,7 +507,7 @@ static void cut_every_write(uint64_t from_sectors, uint64_t to_sectors, uint32_t
     for (int cut = 0; cut <= res->writes; cut++) {
         if (!goto_cut(&applied, (uint32_t)cut)) { leave_cut(); res->bad++; break; }
         uint64_t total = 0;
-        int good = mount_it() && clean_at(&total) && verify(n);
+        int good = mount_it() && clean_but(&total, 1) && verify(n);
         unmount_it();
         leave_cut();
         res->iterations++;
@@ -756,7 +760,7 @@ KTEST("tfs3", "shrink: files and inodes past the new end come back below it") {
         if (sb) {
             k_memcpy(keep, sb->data, 512);
             k_memset(sb->data, 0, 512);
-            ok = mount_it() && clean_at(&tb) && verify_far(BIG_BYTES, 1);
+            ok = mount_it() && clean_but(&tb, 1) && verify_far(BIG_BYTES, 1);
             unmount_it();
             k_memcpy(sb->data, keep, 512);
         } else ok = 0;
@@ -831,7 +835,7 @@ static void cut_every_shrink_write(int many, int stride, struct shrink_cut *res)
     for (int cut = 0; cut <= res->writes; cut += stride) {
         if (!goto_cut(&applied, (uint32_t)cut)) { leave_cut(); res->bad++; break; }
         uint64_t total = 0;
-        int good = mount_it() && clean_at(&total);
+        int good = mount_it() && clean_but(&total, 1);
         if (!good && many) {
             // Only `..` (and the link counts it feeds) may be wrong.
             struct fs_check_result r;

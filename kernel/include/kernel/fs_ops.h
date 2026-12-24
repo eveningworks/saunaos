@@ -50,8 +50,7 @@ static inline int fsck_step(struct fs_check_live *l, uint32_t done, const struct
     if (!l) return 0;
     __atomic_store_n(&l->prog.done, done, __ATOMIC_RELAXED);
     if (r) {
-        uint32_t bad = r->leaked + r->referenced_but_free + r->double_allocated + r->out_of_range;
-        __atomic_store_n(&l->prog.problems, bad, __ATOMIC_RELAXED);
+        __atomic_store_n(&l->prog.problems, fs_check_problems(r), __ATOMIC_RELAXED);
         __atomic_store_n(&l->prog.records, r->records_used, __ATOMIC_RELAXED);
         __atomic_store_n(&l->prog.blocks, r->blocks_referenced, __ATOMIC_RELAXED);
     }
@@ -323,6 +322,11 @@ struct fs_ops {
     int (*exists)(void *st, const char *path);
     void (*list)(void *st, const char *dir_path, fs_list_cb cb, void *ctx);
     int (*stat)(void *st, const char *path, struct fs_stat_info *out); // see fs.h's fs_stat() -- ino + epoch times, converted by the backend if its format stores something else
+
+    // OPTIONAL: did init() bring the volume up read-only (a journal it could
+    // not replay)? The mount is then read-only from its first moment --
+    // mount_force_readonly() cannot reach one not in the table yet.
+    int (*came_up_readonly)(void *st);
 
     // OPTIONAL -- a backend whose format has nowhere to store permission
     // bits leaves this NULL and fs_chmod() answers -ENOTSUP, which is

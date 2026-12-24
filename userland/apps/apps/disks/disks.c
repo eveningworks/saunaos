@@ -112,8 +112,8 @@ static struct uui_dialog g_ask;
 static struct uui_focus g_focus;
 static struct uui_focusable g_ring[4];
 enum { RING_DRIVES, RING_MAP, RING_SIZE, RING_NAME };
-static char g_ask_line[3][160];
-static const char *g_ask_rows[3];
+static char g_ask_line[5][160];
+static const char *g_ask_rows[5];
 static char g_note[160], g_st_count[48], g_st_sel[48], g_st_free[48];
 static const char *const FS_CHOICES[] = { "tfs3", "FAT32", "Leave empty" };
 static int g_form_x, g_form_y;     // where the form's labels go
@@ -789,13 +789,15 @@ static void check_done(struct uapp *a) {
         return;
     }
     if (g_job.rc < 0) { say("Could not check %s: %s", g_check_point, strerror(g_job.err)); return; }
-    unsigned bad = fs_check_problems(&g_check);
-    ulogf("disks: check %s %s -> %u problems in %u ms\n", g_check_point, flags ? "repair" : "read-only", bad, ms);
+    // A repair reports what it FOUND; what matters after one is what is left.
+    unsigned found = fs_check_problems(&g_check), bad = flags ? fs_check_unfixed(&g_check) : found;
+    ulogf("disks: check %s %s -> %u problems, %u left in %u ms\n", g_check_point, flags ? "repair" : "read-only",
+          found, bad, ms);
     snprintf(g_ask_line[0], sizeof g_ask_line[0], "%s on %s: %u records, %u blocks in use.", g_check.fstype,
              g_check_point, g_check.records_used, g_check.blocks_referenced);
     static struct uui_dialog_button btns[2];
     if (!bad) {
-        snprintf(g_ask_line[1], sizeof g_ask_line[1], "%s", flags ? "Repaired: no problems remain." : "No problems found.");
+        snprintf(g_ask_line[1], sizeof g_ask_line[1], "%s", !flags ? "No problems found." : found ? "Repaired: no problems remain." : "Nothing needed repair.");
         btns[0] = (struct uui_dialog_button){ "OK", ASK_OK, 0 };
         ask(a, "Check", 2, btns, 1, 0);
         say("%s: no problems%s", g_check_point, "");
@@ -808,9 +810,19 @@ static void check_done(struct uapp *a) {
         snprintf(g_ask_line[rows++], sizeof g_ask_line[2],
                  "%u free counts wrong, %u link counts wrong, %u damaged names, %u directory errors.",
                  g_check.counts_wrong, g_check.links_wrong, g_check.bad_names, g_check.dir_errors);
-    btns[0] = (struct uui_dialog_button){ "Repair", ASK_REPAIR, UUI_DLG_PRIMARY };
-    btns[1] = (struct uui_dialog_button){ "Close", ASK_CANCEL, 0 };
-    ask(a, "Check found problems", rows, btns, 2, 0);
+    if (g_check.orphans + g_check.supers_wrong + g_check.unread)
+        snprintf(g_ask_line[rows++], sizeof g_ask_line[3],
+                 "%u files with no name, %u superblock copies wrong, %u parts that could not be read.",
+                 g_check.orphans, g_check.supers_wrong, g_check.unread);
+    // REPAIR IS OFFERED ONCE, and only where there is one: tfs3's.
+    int can = !flags && !strcmp(g_check.fstype, "tfs3");
+    if (flags)
+        snprintf(g_ask_line[rows++], sizeof g_ask_line[4], "%u could not be repaired. The system log says which.", bad);
+    else if (!can)
+        snprintf(g_ask_line[rows++], sizeof g_ask_line[4], "A %s volume can be checked here, not repaired.", g_check.fstype);
+    if (can) btns[0] = (struct uui_dialog_button){ "Repair", ASK_REPAIR, UUI_DLG_PRIMARY };
+    btns[can] = (struct uui_dialog_button){ "Close", ASK_CANCEL, 0 };
+    ask(a, flags ? "Some problems remain" : "Check found problems", rows, btns, 1 + can, 0);
 }
 
 // Every tick while a pass runs: read it, show the dialog once it has

@@ -1975,23 +1975,30 @@ inode that will not, a name whose inode will not read (an I/O error and
 a failed checksum look the same, and behind a folder's is its whole
 subtree), the rest of a directory block after a broken record (or a
 live one with no name), a directory's out-of-range pointer, a folder
-block past what its size claims (marked, its names never read), a
-pointer table reached a second time (it is not walked again, so what it
-maps was marked by nobody), or nesting past 32 (the walk is a loop over
-a heap stack, not recursion: a frame per level was most of a kernel
-stack) marks the pass PARTIAL: it still reports, and a repair still
+block past what its size claims (marked, its names never read), an
+out-of-range pointer to a pointer TABLE, or a table reached a second time
+(it is not walked again, so what it maps was marked by nobody) marks the
+pass PARTIAL: it still reports, and a repair still
 marks referenced blocks allocated (safe), but it reclaims no block or
 inode and changes no link count -- reclaiming a block an unread table still
-names hands it out twice. What it left counts as unfixed
-(`fs_check_unfixed()`). A failed allocation during the walk is `nomem`,
+names hands it out twice. **Nothing is reclaimed beside a DOUBLE either**:
+one of a block's two owners may be a file whose table was written over,
+and what that table mapped is named by nothing now. What it left counts as
+unfixed (`fs_check_unfixed()`), and **a part that would not read is itself a
+problem** (`unread`): every other count can be zero, and the answer was
+"clean". A failed allocation during the walk is `nomem`,
 and the pass is not believed at all; a bitmap that will not read ends
 the pass the same way, since every bit of it answers "allocated" -- and
 a REPAIR reads every group's bitmaps before it starts, so it never stops
 with the groups ahead already reclaimed.
 
-**An out-of-range pointer is cleared in a FILE only**: in a directory
-the names in the block it lost would look leaked, and the next pass
-would free them, so it stays reported and unfixed. **WHAT A REPAIR WRITES
+**An out-of-range pointer is cleared only where it names a file's DATA**:
+in a directory the names in the block it lost would look leaked, and past
+a lost table up to 4 MiB of the file would, so the pass that cleared it
+freed them; both stay reported and unfixed. **A REPAIR OF A VOLUME GONE
+READ-ONLY IS REFUSED**, by the check as well as the mount: a journal it
+could not apply names blocks that look leaked until it is replayed, and a
+TRIM goes round the write gate (`t3_trim_flush()` asks). **WHAT A REPAIR WRITES
 WAITS FOR THE WALK**: a table's out-of-range words and a wrong `..` are
 noted, then written after it, and not at all on a partial pass or while
 any block is double-allocated -- a "table" cross-linked with another
@@ -2001,7 +2008,7 @@ know what it shares. A `..` put right counts in `dirs_fixed`, so it is
 not reported as left. **`.` and `..` count as names of what the walk
 knows they name** (the folder, its parent): one pointing away is
 reported, and never "repairs" the link count of the inode it wrongly
-names. **A folder reachable by two names** is reported, and its `..`
+names; one that is missing is counted as if it were there. **A folder reachable by two names** is reported, and its `..`
 and link count are left alone: its parent is whichever name the walk met
 first. **A hole in a folder** is a directory error (unfixed): every other
 walk of the folder stops there, so the names past it are fsck's alone.

@@ -787,8 +787,10 @@ int t3_alog_rollback(struct t3_state *sbi) {
 // queue it has built so far is safe only because they flush it before
 // taking a block. A third allocator must do the same.
 
+// NOT FOR A READ-ONLY VOLUME: a discard goes round the write gate, and what
+// looks free there may be named by the journal the next mount replays.
 void t3_trim_flush(struct t3_state *sbi) {
-    if (sbi->trim_n) blkdev_trim_ranges(sbi->vol.dev, sbi->trim_q, sbi->trim_n);
+    if (sbi->trim_n && !sbi->readonly) blkdev_trim_ranges(sbi->vol.dev, sbi->trim_q, sbi->trim_n);
     sbi->trim_n = 0;
 }
 

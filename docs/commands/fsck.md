@@ -25,9 +25,10 @@ fsck [-r] [PATH]
 ## Description
 
 Walks every file's block tree against the free-block bitmap. On TFS3 it
-also verifies inode checksums, link counts and `.`/`..`, reclaims
-orphans, and with `-r` restores a damaged primary superblock from its
-backups. FAT32 (`/boot`, a USB stick) is checked for cross-linked
+also verifies inode checksums, link counts, `.`/`..` and every copy of
+the superblock, and with `-r` reclaims files no name reaches and writes a
+damaged or out-of-date superblock copy again. exFAT is checked for damaged
+folders and for cross-linked and lost clusters, and never repaired. FAT32 (`/boot`, a USB stick) is checked for cross-linked
 clusters and FAT entries pointing off the volume -- the two FAT copies
 are NOT compared -- and is never repaired: a half-repair on the
 partition holding the bootloader is worse than a report. What it finds
@@ -67,16 +68,19 @@ to the end, because half a repair is a volume in a state nobody chose.
 
 **A repair takes back only what it could see.** If part of the tree will
 not read -- a pointer table, a directory block, the inode a name points
-to, the rest of a directory block after a broken entry, a block a
-directory's pointer no longer names, or folders nested past 32 levels
--- the files behind it look leaked, so the pass reports them and
-reclaims nothing, and changes no link count; `dmesg` says `part of the
-tree could not be read`. A bitmap that will not read stops the pass
+to, the rest of a directory block after a broken entry, or a block a
+directory's pointer no longer names -- the files behind it look leaked, so
+the pass reports them and reclaims nothing, and changes no link count.
+What would not read is the summary's `could not be read`, which is never
+"clean"; `dmesg` says where. Nothing is reclaimed beside a double
+allocation either: what looks leaked may be the damaged file's only copy. A bitmap that will not read stops the pass
 (`8`) -- a repair reads them all before it changes anything. A check waits until nothing else holds a
 file on the volume open mid-operation, so it can start a moment late.
 
-**An out-of-range pointer is cleared in a file, never in a directory**
-(the names in the block it lost would look leaked), and pointer tables
+**An out-of-range pointer to a file's data is cleared; one in a directory
+or to a pointer table never is.** What it lost -- names, or up to 4 MiB of a
+file -- is whole on the disk and would look leaked. `dmesg` names the inode:
+copy what still reads, and delete the file. Pointer tables
 are left alone while any block is double-allocated: a "table" shared
 with another file is that file's data.
 
@@ -89,8 +93,8 @@ of them are zero**: besides the block counts, free counts that disagree
 with the bitmaps and link counts that disagree with the names found
 (both fixed by `-r`), and names that reach a record failing its
 checksum or a broken directory (`.`/`..` wrong, a corrupt entry chain,
-a name holding `/`, a directory with two names, a hole among a
-directory's blocks -- the names past it are found by nothing but
+a name holding `/`, a directory with two names or with no `.` or `..`, a
+hole among a directory's blocks -- the names past it are found by nothing but
 fsck). A `..` that names the wrong parent is put right (`directory
 errors fixed`), unless some directory has two names: which parent is
 real is then not known, so no `..` and no directory's link count is
@@ -101,10 +105,12 @@ changed. The rest are never repaired -- each fix deletes a name -- and
 
 e2fsck's: `0` clean, `1` problems were found and all of them fixed, `4`
 problems are left (always, for a double allocation, a damaged name,
-leaks a partial pass would not take back, a directory's out-of-range
-pointer, or a directory error other than a wrong `..`), `8` the check
-itself failed -- a repair of a read-only mount or a filesystem that can
-only report (`ramfs`, `fat32`), `32` stopped by Ctrl-C (e2fsck's "canceled
+leaks a partial pass would not take back, a part that would not read, an
+out-of-range pointer in a directory or to a table, or a directory error other than a wrong `..`), `8` the check
+itself failed -- a repair of a read-only mount, one that went read-only
+after a disk error included (mount it again, or restart, and its journal is
+replayed first), or a filesystem that can only report (`ramfs`, `fat32`,
+`exfat`), `32` stopped by Ctrl-C (e2fsck's "canceled
 by user request"). `2` is a usage error.
 
 ## When /bin is damaged

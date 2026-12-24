@@ -532,6 +532,30 @@ int t3_write_superblock_everywhere(struct t3_state *sbi) {
     return ok;
 }
 
+// Every copy of the superblock against the one this mount runs on: how
+// many differ or will not read -- a grow whose backup could not be written
+// leaves an OLD SIZE there, which a later mount from it would believe.
+uint32_t t3_superblocks_wrong(struct t3_state *sbi, int *primary) {
+    uint8_t sec[T3_SECTOR];
+    uint32_t at[3] = { T3_SB_BLOCK }, groups[2], wrong = 0;
+    int n = 1, nb = t3_backup_groups(sbi->sb.gc, groups);
+    for (int i = 0; i < nb; i++) {
+        uint32_t blk = group_backup_block(sbi, groups[i]);
+        if (blk) at[n++] = blk;
+    }
+    *primary = 0;
+    for (int i = 0; i < n; i++) {
+        int got = t3_vol_read_sectors(sbi, at[i] * T3_SPB, 1, sec);
+        t3_pack_superblock(sbi, sbi->blk);
+        if (got && !k_memcmp(sec, sbi->blk, T3_SB_BYTES)) continue;
+        wrong++;
+        if (!i) *primary = 1;
+        klog_printf(KLOG_ERR "tfs3 fsck: the %s superblock at block %u %s\n", i ? "backup" : "main", at[i],
+                    got ? "is damaged or out of date" : "cannot be read");
+    }
+    return wrong;
+}
+
 // Declared here because persist_superblock() above needs it and the
 // geometry helpers below own it -- see t3_group_span().
 static uint32_t group_backup_block(struct t3_state *sbi, uint32_t g);
@@ -1942,6 +1966,8 @@ static void tfs3_idle(void *st) {
     t3_txn_flush_deferred(sbi);
 }
 
+static int tfs3_came_up_readonly(void *st) { return ((struct t3_state *)st)->readonly; }
+
 const struct fs_ops tfs3_ops = {
     .name = "tfs3",
     .attrs_local = 1,   // modes and owners change only through fs_* (kernel/dirattr.h)
@@ -1968,6 +1994,7 @@ const struct fs_ops tfs3_ops = {
     .wipe = tfs3_wipe_inner,
     .format = tfs3_format_inner,
     .init = tfs3_init,
+    .came_up_readonly = tfs3_came_up_readonly,
     .touch = tfs3_touch,
     .create_excl = tfs3_create_excl,
     .write = tfs3_write,

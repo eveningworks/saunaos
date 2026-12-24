@@ -392,6 +392,9 @@ void cmd_fsck(const char *args) {
     vga_printf("  link counts wrong:     %u\n", (uint32_t)r.links_wrong);
     vga_printf("  names to bad records:  %u\n", (uint32_t)r.bad_names);
     vga_printf("  directory errors:      %u\n", (uint32_t)r.dir_errors);
+    vga_printf("  files with no name:    %u\n", (uint32_t)r.orphans);
+    vga_printf("  superblocks wrong:     %u\n", (uint32_t)r.supers_wrong);
+    vga_printf("  could not be read:     %u\n", (uint32_t)r.unread);
 
     if (repair) {
         vga_write("  -- repaired --\n");
@@ -402,7 +405,10 @@ void cmd_fsck(const char *args) {
         vga_printf("  free counts fixed:     %u\n", (uint32_t)r.counts_fixed);
         vga_printf("  link counts fixed:     %u\n", (uint32_t)r.links_fixed);
         vga_printf("  directory errors fixed: %u\n", (uint32_t)r.dirs_fixed);
-    } else if (r.leaked || r.referenced_but_free || r.out_of_range || r.counts_wrong || r.links_wrong) {
+        vga_printf("  nameless files freed:  %u\n", (uint32_t)r.orphans_freed);
+        vga_printf("  superblocks rewritten: %u\n", (uint32_t)r.supers_fixed);
+    } else if (r.leaked || r.referenced_but_free || r.out_of_range || r.counts_wrong || r.links_wrong ||
+               r.orphans || r.supers_wrong) {
         vga_write("Run `fsck repair` to reclaim ");
         vga_printf("%u leaked block(s) (", (uint32_t)r.leaked);
         vga_printf("%u KB) and fix the rest.\n", (uint32_t)(r.leaked * 4));
@@ -419,6 +425,11 @@ void cmd_fsck(const char *args) {
     if (r.bad_names || r.dir_errors > r.dirs_fixed) {
         vga_write("WARNING: damaged directory entries. `fsck repair` will NOT fix these;\n");
         vga_write("`dmesg` lists each one.\n");
+    }
+
+    if (r.unread) {
+        vga_write("WARNING: part of the disk could not be read, and what is under it was NOT\n");
+        vga_write("checked. `rescue dmesg err` says where.\n");
     }
 
     if (!fs_check_problems(&r)) {

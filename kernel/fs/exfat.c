@@ -153,14 +153,19 @@ static int entry_sector(struct exfat_state *x, struct exf_stream *dir, uint32_t 
     return 1;
 }
 
-int exf_dir_entry(struct exfat_state *x, struct exf_stream *dir, uint32_t index, uint8_t *e32) {
+// 1; 0 past the folder's end; -1 when its sector would not read.
+static int exf_dir_entry_at(struct exfat_state *x, struct exf_stream *dir, uint32_t index, uint8_t *e32) {
     uint64_t sector;
     uint32_t off;
     if (!entry_sector(x, dir, index, &sector, &off)) return 0;
     uint8_t *s = cached(x, sector);
-    if (!s) return 0;
+    if (!s) return -1;
     k_memcpy(e32, s + off, 32);
     return 1;
+}
+
+int exf_dir_entry(struct exfat_state *x, struct exf_stream *dir, uint32_t index, uint8_t *e32) {
+    return exf_dir_entry_at(x, dir, index, e32) > 0;
 }
 
 int exf_dir_put(struct exfat_state *x, struct exf_stream *dir, uint32_t index, const uint8_t *e32) {
@@ -780,26 +785,24 @@ static int exfat_read_range_step(void *st, void *handle, uint32_t *out_total) {
 
 static const struct fsck_stage_desc EXF_STAGES[] = { { "Walk the directories", "directories" } };
 
-static int claim(struct exfat_state *x, uint8_t *seen, struct exf_stream *s,
-                 struct fs_check_result *r) {
+static void claim(struct exfat_state *x, uint8_t *seen, struct exf_stream *s,
+                  struct fs_check_result *r) {
     uint32_t n = exf_stream_clusters(x, s);
-    if (!s->first) return 0;
+    if (!s->first) return;
     if (!s->length) n = 0xFFFFFFFFu;   // the root: to the end of its chain
-    int bad = 0;
     for (uint32_t i = 0; i < n; i++) {
         uint32_t c = exf_stream_cluster(x, s, (uint64_t)i * x->cluster_bytes);
         if (!c) {
-            if (s->looped) { r->double_allocated++; bad++; }   // it reaches a cluster it holds
-            else if (s->length) { r->out_of_range++; bad++; }
+            if (s->looped) r->double_allocated++;   // it reaches a cluster it holds
+            else if (s->length) r->out_of_range++;
             break;
         }
         uint32_t b = c - 2;
-        if (!(x->bitmap[b / 8] & (1u << (b % 8)))) { r->referenced_but_free++; bad++; }
-        if (seen[b / 8] & (1u << (b % 8))) { r->double_allocated++; bad++; }
+        if (!(x->bitmap[b / 8] & (1u << (b % 8)))) r->referenced_but_free++;
+        if (seen[b / 8] & (1u << (b % 8))) r->double_allocated++;
         seen[b / 8] |= (uint8_t)(1u << (b % 8));
         r->blocks_referenced++;
     }
-    return bad;
 }
 
 static int exfat_check(void *st, int repair, struct fs_check_result *out, struct fs_check_live *live) {
@@ -812,28 +815,31 @@ static int exfat_check(void *st, int repair, struct fs_check_result *out, struct
     int cap = 64, n = 0;
     struct exf_stream *queue = kmalloc((size_t)cap * sizeof *queue);
     if (!seen || !queue) { kfree(seen); kfree(queue); return 0; }
-    int problems = 0, stopped = 0;
+    int nomem = 0, stopped = 0;
     fsck_begin(live, repair, EXF_STAGES, 1);
     fsck_stage(live, 0, 0);
     // The system streams count as claimed.
-    problems += claim(x, seen, &x->bitmap_s, &r);
+    claim(x, seen, &x->bitmap_s, &r);
     struct exf_node root;
     root_node(x, &root);
-    problems += claim(x, seen, &root.s, &r);
+    claim(x, seen, &root.s, &r);
     queue[n++] = root.s;
     for (int q = 0; q < n; q++) {
-        if (fsck_step(live, (uint32_t)q, 0)) { stopped = 1; break; }
+        if (fsck_step(live, (uint32_t)q, &r)) { stopped = 1; break; }
         struct exf_stream dir = queue[q];
         uint8_t e[32];
-        for (uint32_t i = 0; exf_dir_entry(x, &dir, i, e) && e[0] != ET_END; i++) {
+        for (uint32_t i = 0; !nomem; i++) {
+            int got = exf_dir_entry_at(x, &dir, i, e);
+            if (got < 0) { r.unread++; break; }
+            if (!got || e[0] == ET_END) break;
             if (e[0] == ET_UPCASE) {
                 struct exf_stream u = { .first = exf_le32(e + 20), .length = exf_le64(e + 24) };
-                problems += claim(x, seen, &u, &r);
+                claim(x, seen, &u, &r);
                 continue;
             }
             if (e[0] != ET_FILE) continue;
             int count = read_set(x, &dir, i);
-            if (!count) { problems++; r.dir_errors++; continue; }
+            if (!count) { r.dir_errors++; continue; }
             struct exf_node f;
             exf_node_from_set(&f, x->set);
             r.records_used++;
@@ -842,11 +848,11 @@ static int exfat_check(void *st, int repair, struct fs_check_result *out, struct
             // naming its own folder, which would be queued on every visit.
             uint32_t b0 = f.s.first - 2;
             int again = exf_cluster_ok(x, f.s.first) && (seen[b0 / 8] & (1u << (b0 % 8)));
-            problems += claim(x, seen, &f.s, &r);
+            claim(x, seen, &f.s, &r);
             if (f.is_dir && f.s.first && !again) {
                 if (n == cap) {
                     struct exf_stream *g = krealloc(queue, (size_t)cap * 2 * sizeof *queue);
-                    if (!g) { problems++; break; }
+                    if (!g) { nomem = 1; break; }
                     queue = g;
                     cap *= 2;
                 }
@@ -864,7 +870,8 @@ static int exfat_check(void *st, int repair, struct fs_check_result *out, struct
     fsck_end(live);
     if (stopped) return -ECANCELED;
     if (out) *out = r;
-    return problems == 0 && r.leaked == 0;
+    // What was FOUND is in the counts; 0 is "could not check" (vfs.c).
+    return !nomem;
 }
 
 // ---- per-mount state --------------------------------------------------------

@@ -322,6 +322,6 @@ KTEST("exfat", "a root whose cluster chain loops is walked to an end, not foreve
     // both walks read the root's first cluster and the FAT, a few dozen.
     KTEST_ASSERT(reads < 256);
     // ...and fsck names it: a chain that reaches a cluster it holds.
-    KTEST_ASSERT_EQ(verdict, 0);
+    KTEST_ASSERT_EQ(verdict, 1);   // checked: what it found is in the counts
     KTEST_ASSERT(r.double_allocated > 0);
 }

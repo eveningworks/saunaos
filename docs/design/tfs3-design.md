@@ -173,8 +173,9 @@ Rules, in the spirit of the refuse-don't-guess policy:
   from a backup is loud (klog) and does NOT rewrite the primary --
   an automatic write to the one block that just failed is how a
   transient read error becomes permanent damage.
-- **Repair is explicit:** `fsck repair` rewrites the primary (and any
-  bad backup) from a copy that validates.
+- **Repair is explicit:** a check compares every copy with the superblock
+  the mount runs on, and `fsck repair` rewrites them all when one differs
+  -- a resize cut before its backups leaves the old size in them.
 - **Backup GDT free-counts are stale by design** (they are format-time
   snapshots, like ext2's backup GDTs between resizes). They are for
   recovering the *shape* of the volume; `fsck` recomputes the counts

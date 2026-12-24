@@ -171,6 +171,9 @@ int main(int argc, char **argv) {
     printf("  link counts wrong:     %u\n", g_r.links_wrong);
     printf("  names to bad records:  %u\n", g_r.bad_names);
     printf("  directory errors:      %u\n", g_r.dir_errors);
+    printf("  files with no name:    %u\n", g_r.orphans);
+    printf("  superblocks wrong:     %u\n", g_r.supers_wrong);
+    printf("  could not be read:     %u\n", g_r.unread);
 
     if (g_repair) {
         printf("  -- repaired --\n");
@@ -180,8 +183,12 @@ int main(int argc, char **argv) {
         printf("  free counts fixed:     %u\n", g_r.counts_fixed);
         printf("  link counts fixed:     %u\n", g_r.links_fixed);
         printf("  directory errors fixed: %u\n", g_r.dirs_fixed);
+        printf("  nameless files freed:  %u\n", g_r.orphans_freed);
+        printf("  superblocks rewritten: %u\n", g_r.supers_fixed);
+    } else if (strcmp(g_r.fstype, "tfs3")) {   // the one with a repair (FS_CAP_REPAIR)
+        if (fs_check_problems(&g_r)) printf("A %s volume can be checked here, not repaired.\n", g_r.fstype);
     } else if (g_r.leaked || g_r.referenced_but_free || g_r.out_of_range ||
-               g_r.counts_wrong || g_r.links_wrong) {
+               g_r.counts_wrong || g_r.links_wrong || g_r.orphans || g_r.supers_wrong) {
         printf("Run `fsck -r %s` to reclaim %u leaked block(s) (%u KB) and fix the rest.\n",
                path, g_r.leaked, g_r.leaked * 4);
     }
@@ -198,6 +205,13 @@ int main(int argc, char **argv) {
         printf("WARNING: damaged directory entries. `fsck -r` will NOT fix these;\n"
                "`dmesg` lists each one.\n");
     }
+
+    if (g_r.unread)
+        printf("WARNING: part of the disk could not be read, and what is under it was NOT\n"
+               "checked. `dmesg` says where.\n");
+    if (g_repair && (g_r.leaked > g_r.reclaimed || g_r.orphans > g_r.orphans_freed))
+        printf("Leaked space was left alone: with the damage above, it may be the only copy\n"
+               "of a file's data.\n");
 
     if (!fs_check_problems(&g_r)) {
         printf("fsck: clean.\n");

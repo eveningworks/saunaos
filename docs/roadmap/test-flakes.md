@@ -171,6 +171,7 @@ before writing a rate here, and before believing an old one.
 
 ## Every run -- reproducible
 
+- [ ] **`disks_test.py`'s `Escape stops Disks' own pass, and nothing is reported` FAILS** (2026-12-24: 9 runs in 9, 2 of them at 7463ad029; the pass ran to its end) -- details in test-flakes-details.md
 - [ ] **UNDER `gui_regress.py --kvm`, `frame_pacing_test`'S LONE PRESS COMPOSES NO FRAME IN 1 RUN IN 6** (2026-11-25, 6 runs; 0 in 4 under TCG) -- details in test-flakes-details.md
 - [ ] **UNDER `gui_regress.py --kvm`, `desktop_entries_test` AND `fm_progress_test` FAIL EVERY RUN: THEIR FIXTURES ARE SIZED FOR TCG'S SPEED** (2026-11-25, 3 runs in 3 at 9640fcea and after, the tree before stage C included; both pass under TCG) -- details in test-flakes-details.md
 - [ ] **`boot_smoke_test.py`'S SHUTDOWN-SCREEN CHECK FAILED ONCE IN 200 RUNS AFTER THE SPLASH'S CLAIM-BEFORE-DRAW FIX** (2026-11-20) -- details in test-flakes-details.md

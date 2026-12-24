@@ -32,10 +32,11 @@
 struct t3_fsck {
     uint8_t **breach;    // per group: block reachability, T3_BLOCK bytes
     uint8_t **ireach;    // per group: inode reachability, T3_BLOCK bytes
-    uint8_t **names;     // per group: observed name count per inode, u8 saturating
+    uint16_t **names;    // per group: observed name count per inode, as wide as the disk's
     int nomem;           // a page could not be had: the result is not trustworthy
     int partial;         // part of the tree could not be read: see tfs3_check()
     int extra;           // walking an open stream: what is marked already is not a double
+    uint64_t ino;        // whose blocks are being walked, for the log
     int in_dir;          // walking a directory's blocks: a bad pointer there is never cleared
     int dir_twice;       // a folder had two names: which is its parent is not known
     uint32_t *zap;       // repair: pointer tables holding an out-of-range word, cleared
@@ -49,11 +50,28 @@ struct t3_fsck {
     int stopped;         // FSCK_STOP was honoured: unwind, report nothing
 };
 
+// Part of the tree would not read: what is under it is not known, so the
+// pass takes nothing back, and says so (fs_check_result's `unread`).
+static void fsck_unread(struct t3_fsck *fk) {
+    if (fk->extra) return;
+    fk->r->unread++;
+    fk->partial = 1;
+}
+
 // Group g's page of `tab`, allocated zeroed on first use; NULL when out
 // of memory (and the pass is then abandoned, not believed).
 static uint8_t *fk_page(struct t3_fsck *fk, uint8_t **tab, uint32_t g, size_t bytes) {
     if (!tab[g] && !(tab[g] = kzalloc(bytes))) fk->nomem = 1;
     return tab[g];
+}
+
+// One more name seen for `ino`.
+static void fk_named(struct t3_state *sbi, struct t3_fsck *fk, uint64_t ino) {
+    if (ino >= (uint64_t)sbi->sb.gc * sbi->sb.ipg) return;
+    uint32_t g = (uint32_t)(ino / sbi->sb.ipg);
+    if (!fk->names[g] && !(fk->names[g] = kzalloc(sbi->sb.ipg * sizeof(uint16_t)))) { fk->nomem = 1; return; }
+    uint16_t *n = &fk->names[g][ino % sbi->sb.ipg];
+    if (*n < 0xFFFF) (*n)++;
 }
 
 static int fk_bit(uint8_t **tab, uint32_t g, uint32_t i) {
@@ -106,6 +124,17 @@ static int fsck_bad_ptr(struct t3_fsck *fk) {
     return fk->repair;
 }
 
+// AN OUT-OF-RANGE POINTER TO A TABLE IS NOT CLEARED EITHER: the table and
+// all it maps are whole on the disk, one flipped bit away, and clearing it
+// made them leaks the same pass freed -- up to 4 MiB of a file, or all of it.
+static void fsck_bad_table_ptr(struct t3_fsck *fk) {
+    if (fk->extra) return;
+    fk->r->out_of_range++;
+    fk->partial = 1;
+    klog_printf(KLOG_ERR "tfs3 fsck: inode %u has lost a pointer table -- not repaired; copy what "
+                "still reads and delete it\n", (uint32_t)fk->ino);
+}
+
 // Walk one inode's whole block tree (data + pointer blocks). On a
 // repair pass an out-of-range pointer in the INODE is zeroed at once,
 // through the journal; a table holding one is only noted, and cleared
@@ -114,12 +143,13 @@ static int fsck_bad_ptr(struct t3_fsck *fk) {
 static void fsck_walk_table(struct t3_state *sbi, struct t3_fsck *fk, uint32_t table_blk, int depth) {
     uint8_t *tbl = kmalloc(T3_BLOCK);
     if (!tbl) { fk->nomem = 1; return; }
-    if (!t3_read_block(sbi, table_blk, tbl)) { fk->partial = 1; kfree(tbl); return; }
+    if (!t3_read_block(sbi, table_blk, tbl)) { fsck_unread(fk); kfree(tbl); return; }
     int noted = 0;
     for (uint32_t i = 0; i < T3_PTRS_PER_BLOCK; i++) {
         uint32_t e = rd32(tbl + i * 4);
         if (!e) continue;
         if (!fsck_block_ok(sbi, e)) {
+            if (depth > 0) { fsck_bad_table_ptr(fk); continue; }
             if (fsck_bad_ptr(fk) && !noted) {
                 noted = 1;
                 if (fk->nzap == fk->zcap) {
@@ -198,6 +228,7 @@ static void fsck_fix_dotdots(struct t3_state *sbi, struct t3_fsck *fk) {
 
 static void fsck_walk_inode_blocks(struct t3_state *sbi, struct t3_fsck *fk, uint64_t ino, struct t3_inode *node) {
     int inode_dirty = 0;
+    fk->ino = ino;
     for (int i = 0; i < 12; i++) {
         if (!node->ptrs[i]) continue;
         if (!fsck_block_ok(sbi, node->ptrs[i])) {
@@ -209,7 +240,7 @@ static void fsck_walk_inode_blocks(struct t3_state *sbi, struct t3_fsck *fk, uin
     for (int p = 12; p <= 14; p++) {
         if (!node->ptrs[p]) continue;
         if (!fsck_block_ok(sbi, node->ptrs[p])) {
-            if (fsck_bad_ptr(fk)) { node->ptrs[p] = 0; inode_dirty++; }
+            fsck_bad_table_ptr(fk);
         } else if (fsck_mark_table(sbi, fk, node->ptrs[p])) {
             fsck_walk_table(sbi, fk, node->ptrs[p], p - 12);
         }
@@ -248,28 +279,32 @@ static int dir_maps_past(struct t3_state *sbi, const struct t3_inode *dir, uint3
     return 0;
 }
 
-// Depth-capped DFS over the directory tree. 32 components is far past
-// anything the 64-byte caller paths can even express today; a deeper
-// tree gets a klog and an unwalked subtree (reported as leaks --
-// wrong, but loudly wrong).
 // One folder of the walk, kept ON THE HEAP: a frame per level on the
 // kernel stack was ~350 bytes, and 33 levels of them most of a 16 KiB
-// stack before the disk read beneath the deepest.
+// stack before the disk read beneath the deepest. The stack grows with the
+// tree, which cannot be deeper than it has folders: one met again is not
+// walked again.
 struct fsck_dirframe {
     uint64_t ino, parent;
     struct t3_inode dir;
     uint32_t nblocks, b;     // the next block to read
     uint32_t blk, off;       // the block in `dirblk`, and where its scan resumes
+    uint8_t dots;            // FSCK_DOT*: which of `.` and `..` were met
+    uint8_t cut;             // part of it was not scanned: a missing one proves nothing
+    uint8_t resume;          // `dirblk` was let go in mid-scan: read block b again, keep `off`
     uint8_t *dirblk;         // NULL between blocks
 };
 
-#define FSCK_MAX_DEPTH 32
+enum { FSCK_DOT = 1, FSCK_DOTDOT = 2 };
+#define FSCK_FRAMES     32   // to begin with
+#define FSCK_HOLD_DEPTH 32   // a folder deeper than this does not keep its block while a child is walked
 
 // Enter a folder: mark its blocks, count it. 0 when there is nothing to scan.
 static int fsck_dir_enter(struct t3_state *sbi, struct t3_fsck *fk, struct fsck_dirframe *fr) {
     fr->b = 0;
     fr->dirblk = 0;
-    if (!t3_read_inode(sbi, fr->ino, &fr->dir)) { fk->partial = 1; return 0; }
+    fr->dots = fr->cut = fr->resume = 0;
+    if (!t3_read_inode(sbi, fr->ino, &fr->dir)) { fsck_unread(fk); return 0; }
     if (fr->dir.type != T3_TYPE_DIR) return 0;
     fk->r->records_used++;
     if (fsck_step(fk->live, fk->r->records_used, fk->r)) fk->stopped = 1;
@@ -306,12 +341,9 @@ static int fsck_dirent(struct t3_state *sbi, struct t3_fsck *fk, struct fsck_dir
         // `.` AND `..` COUNT FOR WHAT THE WALK KNOWS THEY NAME: one
         // pointing away is reported, and must not "repair" the
         // link count of the inode it wrongly names.
-        uint64_t counted = is_dot ? fr->ino : is_dotdot ? fr->parent : child;
-        if (counted < (uint64_t)sbi->sb.gc * sbi->sb.ipg) {
-            uint8_t *page = fk_page(fk, fk->names, (uint32_t)(counted / sbi->sb.ipg), sbi->sb.ipg);
-            uint8_t *nc = page ? &page[counted % sbi->sb.ipg] : 0;
-            if (nc && *nc < 255) (*nc)++;
-        }
+        fk_named(sbi, fk, is_dot ? fr->ino : is_dotdot ? fr->parent : child);
+        if (is_dot) fr->dots |= FSCK_DOT;
+        if (is_dotdot) fr->dots |= FSCK_DOTDOT;
         if (is_dot) {
             if (child != fr->ino) {
                 fk->r->dir_errors++;
@@ -371,11 +403,27 @@ static int fsck_dirent(struct t3_state *sbi, struct t3_fsck *fk, struct fsck_dir
     return 1;
 }
 
+// The end of a folder: did it have both `.` and `..`? A missing one is the
+// folder's damage and nobody else's, so it is counted as if it were there
+// -- the parent's link count is right, and was "repaired" to be wrong.
+static void fsck_dir_done(struct t3_state *sbi, struct t3_fsck *fk, const struct fsck_dirframe *fr) {
+    static const struct { uint8_t bit; const char *name; } DOTS[] = { { FSCK_DOT, "." }, { FSCK_DOTDOT, ".." } };
+    for (int i = 0; i < 2; i++) {
+        if (fr->dots & DOTS[i].bit) continue;
+        fk_named(sbi, fk, i ? fr->parent : fr->ino);
+        if (fr->cut) continue;
+        fk->r->dir_errors++;
+        klog_printf(KLOG_ERR "tfs3 fsck: folder inode %u has no `%s` entry -- not repaired\n",
+                    (uint32_t)fr->ino, DOTS[i].name);
+    }
+}
+
 // A LOOP OVER A HEAP STACK, NOT RECURSION (see the frame), visiting in the
 // same order: a folder's names in block order, each child folder walked
 // where its entry stands.
 static void fsck_walk_dir(struct t3_state *sbi, struct t3_fsck *fk, uint64_t root) {
-    struct fsck_dirframe *st = kzalloc(sizeof *st * (FSCK_MAX_DEPTH + 1));
+    int cap = FSCK_FRAMES;
+    struct fsck_dirframe *st = kzalloc(sizeof *st * (size_t)cap);
     if (!st) { fk->nomem = 1; return; }
     int top = 0;
     st[0].ino = root;
@@ -384,26 +432,30 @@ static void fsck_walk_dir(struct t3_state *sbi, struct t3_fsck *fk, uint64_t roo
     while (top >= 0 && !fk->stopped && !fk->nomem) {
         struct fsck_dirframe *fr = &st[top];
         if (!fr->dirblk) {
-            if (fr->b >= fr->nblocks) { top--; continue; }
+            if (fr->b >= fr->nblocks) { fsck_dir_done(sbi, fk, fr); top--; continue; }
             uint32_t b = fr->b++, blk;
-            if (!t3_block_for_index(sbi, &fr->dir, b, &blk)) { fk->partial = 1; continue; }
+            int resume = fr->resume;
+            fr->resume = 0;
+            if (!t3_block_for_index(sbi, &fr->dir, b, &blk)) { fr->cut = 1; fsck_unread(fk); continue; }
             if (!blk) {
                 // A HOLE ENDS EVERY OTHER WALK of the folder (lookup, list,
                 // insert): the names past it are walked here, and nowhere else.
                 fk->r->dir_errors++;
+                fr->cut = 1;
                 klog_printf(KLOG_ERR "tfs3 fsck: folder inode %u has a hole at block %u\n", (uint32_t)fr->ino, b);
                 continue;
             }
-            if (!fsck_block_ok(sbi, blk)) continue;   // counted by the walk above; partial
+            if (!fsck_block_ok(sbi, blk)) { fr->cut = 1; continue; }   // counted by the walk above; partial
             if (!(fr->dirblk = kmalloc(T3_BLOCK))) { fk->nomem = 1; break; }
             if (!t3_read_block(sbi, blk, fr->dirblk)) {
-                fk->partial = 1;
+                fr->cut = 1;
+                fsck_unread(fk);
                 kfree(fr->dirblk);
                 fr->dirblk = 0;
                 continue;
             }
             fr->blk = blk;
-            fr->off = 0;
+            if (!resume) fr->off = 0;
         }
         uint64_t descend = 0;
         while (fr->off + 8 <= T3_BLOCK && !fk->stopped && !descend) {
@@ -416,6 +468,7 @@ static void fsck_walk_dir(struct t3_state *sbi, struct t3_fsck *fk, uint64_t roo
             if (t3_dirent_bad(off, rec_len, nl) || (e_ino && !nl)) {
                 fk->r->dir_errors++;
                 fk->partial = 1;
+                fr->cut = 1;
                 klog_printf(KLOG_ERR "tfs3 fsck: corrupt dirent chain in inode %u\n", (uint32_t)fr->ino);
                 fr->off = T3_BLOCK;
                 break;
@@ -425,21 +478,29 @@ static void fsck_walk_dir(struct t3_state *sbi, struct t3_fsck *fk, uint64_t roo
         }
         if (fk->nomem) break;
         if (descend) {
-            if (top + 1 > FSCK_MAX_DEPTH) {
-                klog_write("tfs3 fsck: directory nesting past 32 -- subtree not walked\n");
-                fk->partial = 1;
-                continue;
+            if (top >= FSCK_HOLD_DEPTH) {
+                kfree(fr->dirblk);
+                fr->dirblk = 0;
+                fr->b--;
+                fr->resume = 1;
             }
-            struct fsck_dirframe *ch = &st[top + 1];
+            if (top + 1 == cap) {
+                struct fsck_dirframe *more = krealloc(st, sizeof *st * (size_t)cap * 2);
+                if (!more) { fk->nomem = 1; break; }
+                st = more;
+                k_memset(&st[cap], 0, sizeof *st * (size_t)cap);
+                cap *= 2;
+            }
+            struct fsck_dirframe *ch = &st[top + 1];   // `fr` may have moved
             ch->ino = descend;
-            ch->parent = fr->ino;
+            ch->parent = st[top].ino;
             if (fsck_dir_enter(sbi, fk, ch)) top++;
             continue;
         }
         kfree(fr->dirblk);
         fr->dirblk = 0;
     }
-    for (int i = 0; i <= FSCK_MAX_DEPTH; i++) kfree(st[i].dirblk);
+    for (int i = 0; i < cap; i++) kfree(st[i].dirblk);
     kfree(st);
 }
 
@@ -500,6 +561,11 @@ int tfs3_check(void *st, int repair, struct fs_check_result *out, struct fs_chec
         return 0;
     }
 
+    // A REPAIR OF A READ-ONLY VOLUME IS REFUSED, and asked again here: the
+    // flush above may just have made it one. A journal it could not apply
+    // names blocks that look leaked until the next mount replays it.
+    if (repair && sbi->readonly) return -EROFS;
+
     // A PASS WAITS OUT EVERY OP HOLDING ONE OF THIS VOLUME'S INODES: each
     // op that drops the lock mid-way holds one, so none is in a gap, and a
     // block a delete is between freeing is neither reclaimed under it nor
@@ -533,7 +599,7 @@ int tfs3_check(void *st, int repair, struct fs_check_result *out, struct fs_chec
     uint64_t total_inodes = (uint64_t)gc * sbi->sb.ipg;
     fk.breach = kzalloc(sizeof(uint8_t *) * gc);
     fk.ireach = kzalloc(sizeof(uint8_t *) * gc);
-    fk.names = kzalloc(sizeof(uint8_t *) * gc);
+    fk.names = kzalloc(sizeof(uint16_t *) * gc);
     if (!fk.breach || !fk.ireach || !fk.names) {
         klog_write("tfs3 fsck: not enough memory for the reachability maps -- not checked\n");
         fsck_free(&fk, 0);
@@ -563,7 +629,11 @@ int tfs3_check(void *st, int repair, struct fs_check_result *out, struct fs_chec
     // repair takes nothing back and changes no link count -- reclaiming
     // a block an unread table still names hands it out twice. Marking a
     // referenced block allocated stays safe, and still runs.
-    int reclaim = repair && !fk.partial;
+    int whole = repair && !fk.partial;
+    // Nor after a DOUBLE: of two owners of one block, the one walked second
+    // may be a file whose real table was written over, and what that table
+    // mapped is named by nothing now -- its only copy.
+    int reclaim = whole && !r->double_allocated;
     if (fk.partial)
         klog_write(KLOG_ERR "tfs3 fsck: part of the tree could not be read -- "
                    "leaks and link counts reported, not repaired\n");
@@ -576,12 +646,12 @@ int tfs3_check(void *st, int repair, struct fs_check_result *out, struct fs_chec
     // the reach map, so only the data area is compared.
     for (uint32_t g = 0; g < sbi->sb.gc; g++) {
         uint32_t end = t3_group_data_end(sbi, g);
-        uint32_t free_b = 0;
+        uint32_t free_b = 0, was_free_b = 0;   // after this pass's repairs, and before them
         uint32_t leak_run_start = 0, leak_run_len = 0;
         // A group whose bitmap was never written and that nothing reaches
         // agrees with itself by construction: every data block free.
         int untouched_b = (sbi->gd[g].flags & T3_BG_BLOCK_UNINIT) && !fk.breach[g];
-        if (untouched_b) free_b = end > sbi->meta_off ? end - sbi->meta_off : 0;
+        if (untouched_b) free_b = was_free_b = end > sbi->meta_off ? end - sbi->meta_off : 0;
         // A BITMAP THAT WILL NOT READ answers "allocated" for every bit, and
         // a repair would reclaim -- and TRIM -- whatever nothing reached.
         // The pass stops there, believed by nobody; the groups before it
@@ -605,6 +675,7 @@ int tfs3_check(void *st, int repair, struct fs_check_result *out, struct fs_chec
                 continue;
             }
             int reach = fk_bit(fk.breach, g, i);
+            was_free_b += !alloc;
             uint32_t blk = t3_group_base(sbi, g) + i;
             // A RECLAIM IS A FREE: behind the last commit's fence, as
             // t3_free_block_bit() is, and no cached copy of its old life
@@ -629,22 +700,22 @@ int tfs3_check(void *st, int repair, struct fs_check_result *out, struct fs_chec
         if (forgot) { t3_rcache_drop(sbi); forgot = 0; }
 
         // Inode bitmap + free counts: reconcile, repair-only writes.
-        uint32_t free_i = 0;
+        uint32_t free_i = 0, was_free_i = 0;
         int untouched_i = (sbi->gd[g].flags & T3_BG_INODE_UNINIT) && !fk.ireach[g];
-        if (untouched_i) free_i = sbi->sb.ipg;
+        if (untouched_i) free_i = was_free_i = sbi->sb.ipg;
         for (uint32_t i = 0; i < sbi->sb.ipg && !untouched_i; i++) {
             uint64_t ino = (uint64_t)g * sbi->sb.ipg + i;
             int alloc = t3_ibm_test(sbi, g, i);
             int reach = fk_bit(fk.ireach, g, i);
+            was_free_i += !alloc;
             if (g == 0 && i == 0) { free_i += !alloc; continue; } // ino 0 reserved
             if (alloc && !reach) {
-                // An orphaned inode is the inode-space leak. Reported
-                // through the same counter (they are the same failure
-                // class); reclaimed on repair.
-                r->leaked++;
+                // An orphaned inode: the inode-space leak, counted apart
+                // -- it is no 4 KiB block. Its own blocks are leaks above.
+                r->orphans++;
                 if (reclaim) {
                     t3_ibm_set(sbi, g, i, 0);
-                    r->reclaimed++;
+                    r->orphans_freed++;
                     if (t3_txn_begin(sbi, 1) && t3_txn_stage_inode(sbi, ino, 0)) t3_txn_commit(sbi); else t3_txn_reset(sbi);
                 }
             } else if (!alloc && reach) {
@@ -654,15 +725,16 @@ int tfs3_check(void *st, int repair, struct fs_check_result *out, struct fs_chec
             if (!t3_ibm_test(sbi, g, i)) free_i++;
         }
 
-        if (sbi->gd[g].free_blocks != free_b || sbi->gd[g].free_inodes != free_i) {
-            r->counts_wrong++;
-            if (repair) {
-                r->counts_fixed++;
-                sbi->gd[g].free_blocks = free_b;
-                sbi->gd[g].free_inodes = free_i;
-                t3_mark_dirty(sbi->gdt_dirty, g);
-            }
+        // WRONG IS AGAINST THE BITMAPS AS FOUND: what this pass gave back
+        // changes the count without the count having been wrong.
+        int wrong = sbi->gd[g].free_blocks != was_free_b || sbi->gd[g].free_inodes != was_free_i;
+        if (wrong) r->counts_wrong++;
+        if (repair && (sbi->gd[g].free_blocks != free_b || sbi->gd[g].free_inodes != free_i)) {
+            sbi->gd[g].free_blocks = free_b;
+            sbi->gd[g].free_inodes = free_i;
+            t3_mark_dirty(sbi->gdt_dirty, g);
         }
+        if (wrong && repair) r->counts_fixed++;
         if (fsck_step(live, g + 1, r)) { fk.stopped = 1; break; }
     }
     if (fk.stopped) { fsck_free(&fk, gc); fsck_end(live); return -ECANCELED; }
@@ -679,11 +751,14 @@ int tfs3_check(void *st, int repair, struct fs_check_result *out, struct fs_chec
         uint32_t g = (uint32_t)(ino / sbi->sb.ipg), i = (uint32_t)(ino % sbi->sb.ipg);
         if (!fk.names[g]) { ino = (uint64_t)(g + 1) * sbi->sb.ipg - 1; continue; }
         if (!(++walked & 255) && fsck_step(live, walked, r)) { fk.stopped = 1; break; }
-        uint8_t nm = fk.names[g][i];
+        uint16_t nm = fk.names[g][i];
         if (!fsck_ino_reached(sbi, &fk, ino) && ino != T3_INO_ROOT) continue;
         if (!nm && ino != T3_INO_ROOT) continue;
         struct t3_inode node;
-        if (!t3_read_inode(sbi, ino, &node)) continue;
+        if (!t3_read_inode(sbi, ino, &node)) {
+            if (!fk.partial) r->unread++;   // the walk read it; else it is counted already
+            continue;
+        }
         // One rule covers files, dirs AND the root: names[] counted
         // every dirent pointing at the inode, including `.`/`..`. A
         // dir gets parent-entry + own-`.` + children's `..` = 2+subdirs;
@@ -692,14 +767,14 @@ int tfs3_check(void *st, int repair, struct fs_check_result *out, struct fs_chec
         // hardlink count.
         uint16_t want = nm;
         // A folder counted under two names would be "repaired" to both.
-        if (node.links != want && nm < 255 && !(fk.dir_twice && node.type == T3_TYPE_DIR)) {
+        if (node.links != want && nm < 0xFFFF && !(fk.dir_twice && node.type == T3_TYPE_DIR)) {
             fk.link_mismatches++;
             r->links_wrong++;
             klog_write("tfs3 fsck: inode "); klog_write_dec((uint32_t)ino);
             klog_write(" links="); klog_write_dec(node.links);
             klog_write(" but "); klog_write_dec(want);
             klog_write(" name(s) observed");
-            if (reclaim) {
+            if (whole) {
                 node.links = want;
                 if (t3_txn_begin(sbi, 1) && t3_txn_stage_inode(sbi, ino, &node) && t3_txn_commit(sbi)) {
                     r->links_fixed++;
@@ -719,15 +794,20 @@ int tfs3_check(void *st, int repair, struct fs_check_result *out, struct fs_chec
             fsck_end(live);
             return 0;
         }
-        // A primary superblock that failed at mount (we're running
-        // from a backup) gets rewritten now, deliberately here and
-        // never automatically at mount -- see the design doc.
-        if (sbi->mounted_from_backup) {
-            if (t3_write_superblock_everywhere(sbi)) {
-                klog_write("tfs3 fsck: primary superblock restored from the mounted backup\n");
-                sbi->mounted_from_backup = 0;
-            }
-        }
+    }
+
+    // The superblock's copies, the main one included: rewritten from the one
+    // this mount runs on, deliberately here and never automatically at
+    // mount -- see the design doc. READ AGAIN after, so "repaired" is what
+    // the disk says.
+    int primary_bad;
+    r->supers_wrong = t3_superblocks_wrong(sbi, &primary_bad);
+    if (repair && r->supers_wrong) {
+        t3_write_superblock_everywhere(sbi);
+        uint32_t left = t3_superblocks_wrong(sbi, &primary_bad);
+        r->supers_fixed = r->supers_wrong > left ? r->supers_wrong - left : 0;
+        if (!primary_bad) sbi->mounted_from_backup = 0;
+        if (r->supers_fixed) klog_printf("tfs3 fsck: %u superblock copies written again\n", r->supers_fixed);
     }
 
     fsck_free(&fk, gc);
