@@ -40,6 +40,14 @@ extern char cwd[FS_PATH_MAX];
 extern char *history[HISTORY_MAX];
 extern int history_count;
 
+// shell_checkup.c: what is wrong with a system that does not start.
+void rescue_perms(const char *args);
+void rescue_check(const char *args);
+void shell_rescue_tips(void);   // above the first prompt: a quick look, and what to try
+// shell_rescue.c: GRUB's entry for the kernel before the last update, into
+// `title` -- NULL, or why there is none to start.
+const char *shell_previous_kernel(char *title, size_t cap);
+
 // Resolves `input` (absolute if it starts with '/', otherwise relative
 // to `cwd`) into a normalized absolute path in `out` -- see shell.c's
 // own doc comment above its definition for the full contract. Defined

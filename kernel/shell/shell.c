@@ -27,6 +27,7 @@
 #include "shell.h"
 #include "shell_internal.h"
 #include "apps.h"
+#include "target.h"     // the rescue entry shows what to try
 #include "shell_complete.h"
 #include "histsearch.h" // the Ctrl-R loop, shared with /bin/tosh
 #include "kpath.h"      // k_path_resolve() and its caller-supplied scratch
@@ -733,10 +734,10 @@ void shell_main(void) {
     vga_write("SaunaOS kernel shell (ring 0) -- type `help`.\n");
     // HERE BECAUSE INIT IS NOT: nothing above the prompt says what to do
     // next, and the X99's maintainer had only the reset button.
-    if (!scheduler_init_pid()) {
-        vga_set_color(VGA_LIGHT_BROWN, VGA_BLACK);   // VGA's yellow
-        vga_write("init did not start: `rescue dmesg err` says why. `rescue reboot` restarts,\n"
-                  "`rescue reboot previous` starts the previous kernel once.\n");
+    // The rescue entry too: whoever picks it has a system that does not start.
+    if (!scheduler_init_pid() || k_strcmp(target_get(), TARGET_RESCUE) == 0) {
+        vga_set_color(shell_fg, VGA_BLACK);
+        shell_rescue_tips();
     }
     vga_set_color(VGA_LIGHT_GREY, VGA_BLACK);
 

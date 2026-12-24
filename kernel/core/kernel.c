@@ -94,7 +94,7 @@ static void klog_write_dec2(uint8_t n) {
 // WHY INIT DID NOT START, from the file itself: the spawn answers only
 // "no", and a person at the kernel shell needs the cause (the X99's update
 // cut short left it 0 bytes, 2026-12-14). Linux prints the error number.
-static const char *init_failure(void) {
+const char *boot_init_problem(void) {
     struct fs_stat_info st;
     if (!fs_stat(INIT_PATH, &st)) return "it is missing";
     if (st.is_dir) return "it is a folder";
@@ -102,8 +102,7 @@ static const char *init_failure(void) {
     char magic[4] = { 0 };
     if (fs_read_range(INIT_PATH, 0, magic, 4) != 4) return "it could not be read";
     if (magic[0] != 0x7F || magic[1] != 'E' || magic[2] != 'L' || magic[3] != 'F') return "it is not an ELF";
-    if (!(st.mode & 0111)) return "it is not executable";
-    return "the loader refused it -- see the lines above";
+    return 0;   // its x bit is not asked: the kernel starts it without
 }
 
 void kernel_main(uint64_t multiboot_info_addr) {
@@ -499,8 +498,11 @@ void kernel_main(uint64_t multiboot_info_addr) {
                         init_pid);
             splash_stage_services();
         } else {
+            const char *why = boot_init_problem();
             klog_printf(KLOG_ERR "SaunaOS: ERROR -- could not spawn " INIT_PATH
-                        " (%s); orphaned processes will hold their slots\n", init_failure());
+                        " (%s); orphaned processes will hold their slots\n",
+                        why ? why : "the loader refused it -- see the lines above");
+            splash_end(1);   // nothing will claim the screen: the shell's advice is under the logo
         }
     }
 

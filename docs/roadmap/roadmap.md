@@ -270,7 +270,7 @@ Ordered within each track, unordered between them.
 - [ ] A ceiling test for each hot path found, as `tests/settingcost_test` does for one setting -- counted, never timed
 
 ### Command-line tools
-**Status (2026-12-24; `cli:`, `top:`, `tosh:`):** last shipped: the small commands -- `killall`, `pkill`, `pgrep`, `watch`, `nohup`, `hexdump`, `file`, `realpath`, `mktemp`, `uname`, `hostname`, `cal`; before them the everyday gaps (7463ad029). Next: not picked -- the items below. Elsewhere: `dmesg` filtering (Observability), `ls` paging
+**Status (2026-12-24; `cli:`, `top:`, `tosh:`, `rescue:`):** last shipped: the kernel shell says what to try when the system does not start, and `rescue check`; before it the small commands -- `killall`, `watch`, `file`, `hexdump`, `cal` and seven more (3647666a0). Next: not picked -- the items below. Elsewhere: `dmesg` filtering (Observability), `ls` paging
 
 - [ ] Working on the box: `sed` over tolibc's `<regex.h>`, `diff`, `cmp`, `patch` -- gcc and make already run here
 - [ ] Archives: `tar`, `gzip`/`gunzip`, `zip`/`unzip` -- commands over `base/uarchive.h`, which already reads and writes all of them

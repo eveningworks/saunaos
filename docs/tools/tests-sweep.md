@@ -2232,7 +2232,9 @@ report is ON only after `enter_gui()`").
   and no x bit anywhere in `/bin`, a boot with no services (the control),
   `rescue perms repair`, and a boot with the desktop back; then `/bin` at
   0700 put right by the boot itself (`owners`) and a `/` opened further
-  left alone. Four boots of a copy, about a minute. Its broken guest is
+  left alone; `rescue check` and the rescue entry's own text on a damaged
+  and a healthy system, a start cut short and a missing `/home`. `--shot
+  DIR` keeps pictures of the screen. Six boots of a copy, 90 s. Its broken guest is
   stopped with `--hard`: nobody there answers the power button, and the
   failed try holds the QMP port in TIME_WAIT.
 

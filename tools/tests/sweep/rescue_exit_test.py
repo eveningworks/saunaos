@@ -132,8 +132,15 @@ def main():
                 "could not spawn /bin/init" in warn and levels and levels <= {"0", "1", "2", "3", "4"},
                 f"levels {sorted(levels)}")
 
-        # The prompt is the shell's once the splash gives up the screen.
-        poll(lambda: (uptime(inst) or 0) > 35, 90, 2)
+        # The splash gives the screen up when init fails, not at its own
+        # 30 s limit: until then the prompt and its advice are under the logo.
+        off = re.search(r"splash: off", log)
+        r.check("the splash is gone as soon as init failed", off and "nothing claimed the screen" not in log, log[-600:])
+        r.check("...and the shell's advice names init",
+                "tips shown -- /bin/init" in log and "it is missing" in log, log[-300:])
+        out = vm(inst, "exec", "rescue check")
+        r.check("`rescue check` says a new system is needed, not a repair",
+                re.search(r"init +it is missing", out) and "live disc" in out, out[-500:])
         qmp = QMPSession(port=port_guard.instance_qmp(inst))
         qmp.send_text("touch")
         qmp.send_key("spc")

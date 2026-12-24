@@ -12,9 +12,12 @@ The mode of `/` is on the disk, so a bad chmod outlives a restart:
   3. `rescue perms` counts them, and `rescue perms repair` puts them right;
   4. the boot after that has its services again;
   5. /bin at 0700 alone is put right by the boot itself (`owners`), and a
-     `/` somebody opened further (1777) is left as they made it.
+     `/` somebody opened further (1777) is left as they made it;
+  6. `rescue check` names the damage and the command that repairs it, and
+     finds nothing on a healthy system;
+  7. the boot menu's rescue entry says the same above its prompt.
 
-Runs against a COPY of disk.img; four boots, about a minute.
+Runs against a COPY of disk.img; six boots, about a minute and a half.
 
     python3 tools/tests/sweep/rescue_perms_test.py [--instance N]
 
@@ -35,6 +38,7 @@ import tempfile
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../lib"))
 import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
 from harness import copy_disk, poll  # noqa: E402
+import install_grub  # noqa: E402
 
 REPO = os.path.dirname(toolpath.TOOLS)
 VM = toolpath.tool("vm.py")
@@ -43,6 +47,7 @@ VM = toolpath.tool("vm.py")
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--instance", type=int, default=6)
+    ap.add_argument("--shot", metavar="DIR", help="keep a picture of the rescue entry's screen here")
     a = ap.parse_args()
     fails = 0
 
@@ -59,6 +64,10 @@ def main():
     def mode(path):
         m = re.search(r"mode:\s+(\d+)", vm("exec", f"stat {path}"))
         return m.group(1) if m else "?"
+
+    def shot(name):
+        os.makedirs(a.shot, exist_ok=True)
+        vm("shot", os.path.join(os.path.abspath(a.shot), name))
 
     with tempfile.TemporaryDirectory(prefix="rescue_perms_") as tmp:
         disk = os.path.join(tmp, "disk.img")
@@ -86,6 +95,10 @@ def main():
             check("rescue perms counts / and everything in /bin, the desktop's folder too",
                   bool(m) and things > 100 and int(m.group(1)) == things + 1 and "/bin/wm/system/toywm" in out,
                   f"{things} in /bin; {out[-200:]}")
+            out = vm("exec", "rescue check")
+            check("rescue check names the damage and what to type next",
+                  re.search(r"init +ok", out) and re.search(rf"permissions +{things + 1} wrong", out)
+                  and re.search(r"disk +clean", out) and "Next: rescue perms repair  then  rescue reboot" in out, out)
             out = vm("exec", "rescue perms repair")
             m = re.search(r"(\d+) wrong, (\d+) repaired$", out, re.M)
             check("repair puts them all right", bool(m) and m.group(1) == m.group(2) != "0", out)
@@ -107,6 +120,38 @@ def main():
             boot()
             check("the boot itself put /bin right", mode("/bin") == "0755", mode("/bin"))
             check("...and left / as opened further", mode("/") == "1777", mode("/"))
+            out = vm("exec", "rescue check")
+            check("rescue check finds nothing wrong on it", "nothing wrong was found" in out
+                  and "every service was started" in out, out)
+            # What the rescue entry says above its prompt: the kernel log
+            # keeps what it told, once with the damage and once without.
+            vm("exec", "chmod -R a-x /bin", "sync")
+            vm("stop")
+            install_grub.add_boot_word(disk, "target=rescue")
+            boot()
+            out = vm("exec", "dmesg -n 400") + vm("exec", "rescue dmesg")
+            check("the rescue entry's text names the damage", "tips shown -- " in out and "may not run" in out, out)
+            if a.shot:
+                shot("rescue-entry.png")
+            vm("exec", "rescue perms repair")
+            vm("stop", "--hard")
+            boot()
+            out = vm("exec", "rescue dmesg")
+            check("...and says so when there is none", "tips shown -- the quick check found nothing" in out, out)
+            if a.shot:
+                shot("rescue-entry-ok.png")
+            # The rarer damage, on the same boot: no logd runs in it, so the
+            # log is the last start's and can be cut as a hang leaves it.
+            vm("exec", "rescue truncate /var/log/saunaos.log 2000", "rescue mv /home /home.gone")
+            out = vm("exec", "rescue check")
+            check("a start that never finished is said, and a missing folder counted",
+                  "did not finish" in out and re.search(r"permissions +1 wrong", out)
+                  and "Next: rescue perms repair" in out, out)
+            out = vm("exec", "rescue perms repair")
+            check("a missing system folder is made again", "/home: missing -- made again" in out, out)
+            out = vm("exec", "rescue check")
+            check("...and the start that did not finish is still not 'nothing wrong'",
+                  "nothing wrong" not in out and re.search(r"permissions +ok", out), out)
         finally:
             vm("stop")
     print("rescue_perms_test: " + ("PASS" if not fails else f"FAIL ({fails})"))

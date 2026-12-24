@@ -56,6 +56,10 @@ const char *target_get(void);
 // says why.
 int target_overridden(void);
 
+// What the file /bin/init shows to be wrong with it -- "it is missing", "it
+// is 0 bytes" -- or NULL. The kernel shell's advice asks (shell_checkup.c).
+const char *boot_init_problem(void);
+
 // Announces this setting to the registry (setting.h). Called from
 // settings_init().
 void target_setting_register(void);
