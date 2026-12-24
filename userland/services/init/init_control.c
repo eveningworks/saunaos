@@ -396,7 +396,9 @@ void write_status(int settled) {
         said = 1;
         return;
     }
-    if (g_status_prev && k_strcmp(g_status, g_status_prev) == 0) return;
+    // ...or when somebody removed it: a reader would wait for it in vain.
+    struct sys_stat st;
+    if (g_status_prev && k_strcmp(g_status, g_status_prev) == 0 && sys_stat(STATUS_PATH, &st) == 0) return;
 
     // **PUBLISHED, NEVER REWRITTEN IN PLACE.** A truncate-then-write
     // let `service` read the file between the two and find it EMPTY --

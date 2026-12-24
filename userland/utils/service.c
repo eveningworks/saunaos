@@ -162,16 +162,17 @@ static int init_pid(void) {
 //
 // **init WRITES NOTHING UNTIL SOMEBODY ASKS**, because there is no
 // tmpfs here and a status file nobody reads is a disk write nobody
-// wanted -- so the first reader has to say so. A bare doorbell is that
-// request; every later read finds the file already current, since init
-// keeps it up to date once it knows there is a reader.
+// wanted -- so the first reader has to say so, with INITCTL_STATUS;
+// every later read finds the file already current, since init keeps it
+// up to date once it knows there is a reader.
 static const char *read_status(void) {
     const char *st = read_status_file();
     if (st) return st;
 
     int pid = init_pid();
     if (pid <= 0) return 0;
-    if (sys_kill(pid, SIGHUP) < 0) return 0;
+    // The channel first: any account may ask on it, the signal is root's.
+    if (uinitctl_status() < 0 && sys_kill(pid, SIGHUP) < 0) return 0;
 
     // Bounded, and it has to be: init publishes on its next SETTLED
     // pass, so a machine with a service in a restart backoff answers

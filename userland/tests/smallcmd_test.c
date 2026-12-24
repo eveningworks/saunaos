@@ -1,4 +1,4 @@
-// killall, pkill, pgrep, hexdump, uname, hostname, realpath, mktemp, file,
+// service, killall, pkill, pgrep, hexdump, uname, hostname, realpath, mktemp, file,
 // cal and nohup, run as children; and watch and nohup on a pty, read as
 // the bytes they paint.
 #include <stdio.h>
@@ -67,6 +67,20 @@ static void put(const char *p, const void *b, size_t n) {
 }
 
 static int is(const char *want) { return !strcmp(g_out, want); }
+
+// --- service, asked first by an ordinary account ------------------------
+
+// The signal to init is root's alone; the first reader after a boot is
+// usually not root, so the status must come over init's channel.
+static void service_as_user(void) {
+    struct stat st;
+    unlink("/run/init.status");
+    utest_check(stat("/run/init.status", &st) != 0, "no status published");
+    run(A("runuser", "-u", "user", "service"));
+    // Not CHECK: the table's FAILS column reads as a failure to usertest_run.
+    utest_checkf(code == 0 && !strncmp(g_out, "# NAME", 6) && strstr(g_out, "\nprivd "),
+                 "service lists the services for an ordinary account (exit %d, %d bytes)", code, (int)strlen(g_out));
+}
 
 // --- processes by name -------------------------------------------------
 
@@ -382,6 +396,7 @@ int main(void) {
     snprintf(dir, sizeof dir, "%s", utest_path(TMP_VOLATILE, "smallcmd.d"));
     mkdir(dir, 0755);
     if (chdir(dir) != 0) { utest_check(0, "a folder of its own"); return utest_end(); }
+    service_as_user();
     processes();
     hex();
     kinds();

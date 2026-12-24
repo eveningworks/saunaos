@@ -104,8 +104,9 @@ and an absence cannot tell `stopped` from `crash-loop` from *never
 declared*. It is plain text on purpose, so `cat /run/init.status` is a
 working `service list` on a machine where `/bin` is damaged.
 
-**init publishes it on demand**, and this program rings the doorbell
-itself when it finds no file. Nothing is written during a boot nobody
+**init publishes it on demand**, and this program asks for it over
+init's channel when it finds no file -- any account may ask there, while
+the `SIGHUP` it falls back to is root's alone. Nothing is written during a boot nobody
 was watching: there is no tmpfs here, so every write is a real disk
 transaction. Once a reader has asked, init keeps the file current — but
 only on a pass where nothing is pending, so a service in a restart
