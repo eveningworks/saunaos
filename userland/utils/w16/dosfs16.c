@@ -30,6 +30,7 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
+#include "kappend.h"
 
 #define FIRST_HANDLE 5
 
@@ -123,10 +124,12 @@ static int full_dos(const char *dos, char *out, size_t cap) {
         if (n == 64) return E_PATH;
         seg[n++] = tok;
     }
-    size_t len = (size_t)snprintf(out, cap, "%c:", upper(buf[0]));
-    for (int i = 0; i < n && len < cap; i++) len += (size_t)snprintf(out + len, cap - len, "\\%s", seg[i]);
-    if (!n && len < cap) len += (size_t)snprintf(out + len, cap - len, "\\");
-    return len < cap ? 0 : E_PATH;
+    struct k_text t;
+    k_text_init(&t, out, cap);
+    k_append(&t, "%c:", upper(buf[0]));
+    for (int i = 0; i < n; i++) k_append(&t, "\\%s", seg[i]);
+    if (!n) k_append(&t, "\\");
+    return t.cut ? E_PATH : 0;
 }
 
 // A full DOS path's host path, each existing component in the case the

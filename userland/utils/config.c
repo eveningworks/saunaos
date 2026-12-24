@@ -39,6 +39,7 @@
 #include "base/usetting_tree.h"
 #include "base/uargs.h"
 #include "query_abi.h"     // walking the facts for a branch
+#include "kappend.h"
 
 static void put(const char *s) { sys_print(s); }
 
@@ -1021,12 +1022,9 @@ int main(int argc, char **argv) {
         // v[3] silently registered "Settings" for a description
         // someone typed as "Settings for my app".
         char desc[SETTING_ABI_FILE_MAX * 2];
-        size_t used = 0;
-        desc[0] = '\0';
-        for (int i = 3; i < n && used + 1 < sizeof desc; i++) {
-            used += snprintf(desc + used, sizeof desc - used, "%s%s",
-                             used ? " " : "", v[i]);
-        }
+        struct k_text t;
+        K_TEXT_OVER(&t, desc);
+        for (int i = 3; i < n; i++) k_append(&t, "%s%s", t.len ? " " : "", v[i]);
         return cmd_register(v[1], v[2], desc);
     }
 

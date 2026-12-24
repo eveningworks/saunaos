@@ -16,6 +16,7 @@
 #include "random_hw.h"
 #include "knum.h"
 #include "ktrace.h"   // the panic tail
+#include "kappend.h"
 
 extern char _kernel_end[];
 extern char __kimage_start[];
@@ -209,9 +210,9 @@ static void survey_stamp(uint64_t base, uint64_t nonce) {
 static void survey(void) {
     uint64_t nonce = arch_rdtsc() | 1;   // differs per boot; only the next boot needs it
     char kept[PANIC_STORE_CANDIDATES * 12 + 1];
-    size_t kn = 0;
+    struct k_text kt;
+    K_TEXT_OVER(&kt, kept);
     int stamped = 0, seen = 0;
-    kept[0] = 0;
     klog_write("panic_store: SURVEY -- no store this boot; each range below was stamped "
                "by the last survey boot, and is stamped again now\n");
     for (int i = 0; i < PANIC_STORE_CANDIDATES; i++) {
@@ -224,8 +225,7 @@ static void survey(void) {
         int64_t changed = survey_check(b);
         if (changed == 0) {
             klog_printf("panic_store: survey 0x%lx: KEPT\n", (unsigned long)b);
-            if (kn < sizeof kept)
-                kn += k_snprintf(kept + kn, sizeof kept - kn, " 0x%lx", (unsigned long)b);
+            k_append(&kt, " 0x%lx", (unsigned long)b);
             seen++;
         } else if (changed > 0) {
             klog_printf("panic_store: survey 0x%lx: changed -- %ld of %lu words differ\n",
@@ -243,7 +243,7 @@ static void survey(void) {
     if (!seen)
         klog_printf("panic_store: survey -- %d range(s) stamped; nothing from an earlier "
                     "survey boot -- restart (with panic_store=survey still set) to read them\n", stamped);
-    else if (kn)
+    else if (kt.len)
         klog_printf(KLOG_WARN "panic_store: survey -- kept across the restart:%s; boot with "
                     "panic_store=<one of them>\n", kept);
     else

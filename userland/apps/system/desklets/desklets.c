@@ -36,6 +36,7 @@
 #include <time.h>
 #include <unistd.h>
 #include <sys/stat.h>
+#include "base/uappend.h"
 
 // THE HOST SLEEPS UNTIL THE NEXT TICK ANY DESKLET ASKED FOR (arm_tick()).
 #define TICK_SLACK_MS 5         // ticks this close share one wakeup
@@ -239,47 +240,27 @@ static const char *state_path(void) {
     return p;
 }
 
-// One `[desklet N]` section onto `*out`. 0 when out of memory.
-static int put_section(char **out, size_t *cap, size_t *len, int n, const char *type, int x, int y,
-                       int w, int h, const struct dk_kv *kv, int nkv) {
-    char head[192];
-    snprintf(head, sizeof head, "%s[desklet %d]\ntype=%s\nx=%d\ny=%d\nw=%d\nh=%d\n",
-             *len ? "\n" : "", n, type, x, y, w, h);
-    size_t need = *len + strlen(head) + 1;
-    for (int j = 0; j < nkv; j++) need += strlen(kv[j].key) + strlen(kv[j].val) + 2;
-    if (need > *cap) {
-        size_t c = *cap;
-        while (c < need) c *= 2;
-        char *g = realloc(*out, c);
-        if (!g) return 0;
-        *out = g;
-        *cap = c;
-    }
-    *len += (size_t)snprintf(*out + *len, *cap - *len, "%s", head);
-    for (int j = 0; j < nkv; j++)
-        *len += (size_t)snprintf(*out + *len, *cap - *len, "%s=%s\n", kv[j].key, kv[j].val);
-    return 1;
+// One `[desklet N]` section onto `t`.
+static void put_section(struct k_text *t, int n, const char *type, int x, int y, int w, int h,
+                        const struct dk_kv *kv, int nkv) {
+    k_append(t, "%s[desklet %d]\ntype=%s\nx=%d\ny=%d\nw=%d\nh=%d\n", t->len ? "\n" : "", n, type, x, y, w, h);
+    for (int j = 0; j < nkv; j++) k_append(t, "%s=%s\n", kv[j].key, kv[j].val);
 }
 
 void dk_save(void) {
-    size_t cap = 256, len = 0;
-    char *out = malloc(cap);
-    if (!out) return;
-    out[0] = '\0';
+    struct k_text t;
+    uappend_grow(&t);
     for (int i = 0; i < g_ndk; i++) {
         const struct dk *k = g_dk[i];
-        if (!put_section(&out, &cap, &len, k->n, k->type->id, k->x, k->y, k->cw, k->ch, k->kv, k->nkv)) {
-            free(out);
-            return;
-        }
+        put_section(&t, k->n, k->type->id, k->x, k->y, k->cw, k->ch, k->kv, k->nkv);
     }
     for (int i = 0; i < g_norph; i++) {
         const struct orphan *o = &g_orph[i];
-        if (!put_section(&out, &cap, &len, o->n, o->type, o->x, o->y, o->w, o->h, o->kv, o->nkv)) {
-            free(out);
-            return;
-        }
+        put_section(&t, o->n, o->type, o->x, o->y, o->w, o->h, o->kv, o->nkv);
     }
+    size_t len = t.len;
+    char *out = uappend_take(&t);
+    if (!out) return;   // the file keeps what it had
     int r = ufile_replace(state_path(), out, len, (unsigned)getuid(), (unsigned)getgid(), 0644);
     if (r < 0) fprintf(stderr, "desklets: cannot save %s (%d)\n", state_path(), r);
     free(out);

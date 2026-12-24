@@ -17,6 +17,7 @@
 #include "userfs_abi.h"
 #include "base/ugrow.h"
 #include "base/ulistdir.h"
+#include "kappend.h"
 
 int unetmount_name_ok(const char *name) {
     size_t n = strlen(name);
@@ -156,16 +157,17 @@ static int save_in(const struct unetmount *m, char *dir, const char *path, const
     if (stat(dir, &st) == 0 && st.st_uid == geteuid() && (st.st_mode & 0777) != 0700)
         chmod(dir, 0700);   // made by `mkdir` at the umask's 0755, perhaps
     char doc[640];
-    int n = snprintf(doc, sizeof doc,
-                     "# A network share, mounted at %s/%s by smbfsd. See `doc smbfsd`.\n"
-                     "Source=%s\n", UNETMOUNT_ROOT, m->name, m->source);
-    if (m->user[0])   n += snprintf(doc + n, sizeof doc - (size_t)n, "User=%s\n", m->user);
-    if (m->domain[0]) n += snprintf(doc + n, sizeof doc - (size_t)n, "Domain=%s\n", m->domain);
-    if (m->hash[0])   n += snprintf(doc + n, sizeof doc - (size_t)n, "Hash=%s\n", m->hash);
-    if (n >= (int)sizeof doc) return 0;
+    struct k_text t;
+    K_TEXT_OVER(&t, doc);
+    k_append(&t, "# A network share, mounted at %s/%s by smbfsd. See `doc smbfsd`.\n"
+             "Source=%s\n", UNETMOUNT_ROOT, m->name, m->source);
+    if (m->user[0])   k_append(&t, "User=%s\n", m->user);
+    if (m->domain[0]) k_append(&t, "Domain=%s\n", m->domain);
+    if (m->hash[0])   k_append(&t, "Hash=%s\n", m->hash);
+    if (t.cut) return 0;
     int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0600);
     if (fd < 0) return 0;
-    int ok = fchmod(fd, 0600) == 0 && write(fd, doc, (size_t)n) == n;
+    int ok = fchmod(fd, 0600) == 0 && write(fd, doc, t.len) == (ssize_t)t.len;
     close(fd);
     // Published by a rename: smbfsd may be reading the old one.
     if (!ok || rename(tmp, path) != 0) { unlink(tmp); return 0; }

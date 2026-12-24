@@ -7,6 +7,7 @@
 #include "base/upriv.h"   // the file is root's: the seat changes it through privd
 #include "media/usndfmt.h"
 #include "sound_abi.h"
+#include "kappend.h"
 
 // `allowed` is written as rates in Hz, "44100,48000" -- what a person
 // editing the file by hand would write -- and an unknown one is dropped
@@ -64,11 +65,10 @@ static void words_of(const struct usndfmt *f, char rate[16], char allowed[96], c
     else snprintf(rate, 16, "%u", (unsigned)f->fixed);
     if (f->bits) snprintf(bits, 16, "%u", (unsigned)f->bits);
     else strlcpy(bits, "auto", 16);
-    size_t n = 0;
-    allowed[0] = 0;
+    struct k_text t;
+    k_text_init(&t, allowed, 96);
     for (int i = 0; i < SND_RATE_COUNT; i++)
-        if (f->allowed & (1u << i))
-            n += (size_t)snprintf(allowed + n, 96 - n, "%s%u", n ? "," : "", (unsigned)snd_rate_hz(i));
+        if (f->allowed & (1u << i)) k_append(&t, "%s%u", t.len ? "," : "", (unsigned)snd_rate_hz(i));
 }
 
 int usndfmt_from_words(const char *rate, const char *allowed, const char *bits, struct usndfmt *f) {

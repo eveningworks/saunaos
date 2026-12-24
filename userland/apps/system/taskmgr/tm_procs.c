@@ -55,6 +55,7 @@
 #include "media/icon_cache.h"
 #include "keyboard.h"
 #include "apps/system/taskmgr/tm_internal.h"
+#include "kappend.h"
 
 enum {
     ID_TABLE = TM_ID_PROCS, ID_SEARCH, ID_VIEW, ID_STOP, ID_CLOSE, ID_KILL,
@@ -514,12 +515,12 @@ static int matches(const struct tm_proc *p, const char *needle) {
 // through the table's own view map, captions skipped.
 static void report_order(int force) {
     char order[200];
-    int n = 0;
-    order[0] = '\0';
-    for (int v = 0; v < uui_table_view_count(&g_table) && n < (int)sizeof order - 8; v++) {
+    struct k_text t;
+    K_TEXT_OVER(&t, order);
+    for (int v = 0; v < uui_table_view_count(&g_table) && t.len < sizeof order - 8; v++) {
         int r = uui_table_source_row(&g_table, v);
         if (r < 0) continue;
-        n += snprintf(order + n, sizeof order - (size_t)n, "%s%d", n ? " " : "", row_proc(r)->pid);
+        k_append(&t, "%s%d", t.len ? " " : "", row_proc(r)->pid);
     }
     static int last_col = -99, last_dir, last_view = -1;
     static char last[200];

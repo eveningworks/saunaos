@@ -191,13 +191,15 @@ def main():
                                 apply=args.positive_control, tool="w16_hostcheck"),
                 hostcheck.stage(tmp, "userland/utils/w16/ne_info.c", dest="utils/w16/ne_info.c"),
                 hostcheck.stage(tmp, "userland/utils/w16/w16_names.c", dest="utils/w16/w16_names.c")]
-        for h in ("ne.h", "w16_names.h", "cpu16.h", "lin16.h"):
-            hostcheck.stage(tmp, f"userland/utils/w16/{h}", dest=f"utils/w16/{h}")
+        for h in os.listdir(os.path.join(ROOT, "userland/utils/w16")):   # all: w16_internal.h takes most of them
+            if h.endswith(".h") and h != "w16_internal.h":
+                hostcheck.stage(tmp, f"userland/utils/w16/{h}", dest=f"utils/w16/{h}")
         hostcheck.stage(tmp, "userland/utils/w16/w16_internal.h", dest="utils/w16/w16_internal.h",
                         edits=POINT_CONTROL, apply=args.positive_control, tool="w16_hostcheck")
         flags = ["-O1", "-g", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined",
                  "-fno-sanitize-recover=all", "-I" + tmp, "-I" + os.path.join(tmp, "utils", "w16"),
-                 "-I" + os.path.join(ROOT, "userland"), "-I" + os.path.join(ROOT, "userland", "libs")]   # base/urgn.h, via w16_internal.h
+                 "-I" + os.path.join(ROOT, "userland"), "-I" + os.path.join(ROOT, "userland", "libs"),   # base/urgn.h, via w16_internal.h
+                 "-idirafter", os.path.join(ROOT, "kernel/include/abi"), "-idirafter", os.path.join(ROOT, "kernel/include/api")]
         exe = hostcheck.compile(tmp, "w16_host", srcs, flags=flags, tool="w16_hostcheck")
 
         pts = subprocess.run([exe, "points"], capture_output=True, text=True)

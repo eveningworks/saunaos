@@ -37,6 +37,7 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
+#include "kappend.h"
 
 // The stub, run at PSP:0100.
 static const uint8_t g_stub[] = {
@@ -295,7 +296,10 @@ static int env_set(struct dos16 *d, const char *name, const char *value) {
     if (trailer_at + 2 <= room && (p[trailer_at] | p[trailer_at + 1] << 8) == 1)
         trailer = 2 + (unsigned)strnlen(p + trailer_at + 2, room - trailer_at - 2) + 1;
     if (j + add + 1 + trailer > room) { free(buf); free(p); return -1; }
-    if (add) j += (size_t)snprintf(buf + j, room + 1 - j, "%s=%s", name, value) + 1;
+    if (add) {                                         // it fits: the test above counted it
+        snprintf(buf + j, room + 1 - j, "%s=%s", name, value);
+        j += add;
+    }
     if (!j) buf[j++] = 0;                              // none: two zeros before the count
     buf[j++] = 0;
     char *tr = trailer ? malloc(trailer) : 0;
@@ -351,37 +355,38 @@ static const char *const g_days[7] = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri",
 static void prompt_text(struct dos16 *d, char *buf) {
     const char *p = env_get(d, "PROMPT");
     if (!p || !*p) p = "$P$G";
-    size_t n = 0;
-    for (; *p && n < PROMPT_MAX - 64; p++) {
-        if (*p != '$' || !p[1]) { buf[n++] = *p; continue; }
+    struct k_text t;
+    k_text_init(&t, buf, PROMPT_MAX);
+    for (; *p && t.len < PROMPT_MAX - 64; p++) {
+        if (*p != '$' || !p[1]) { k_append(&t, "%c", *p); continue; }
         char k = (char)toupper((unsigned char)*++p);
         int y, m, dd, wd, h, mi, s;
         switch (k) {
         case 'P':                                      // in DOS's upper case, whatever the disk's
-            for (const char *q = w16_dos_cwd(); *q && n < PROMPT_MAX - 64; q++) buf[n++] = (char)toupper((unsigned char)*q);
+            for (const char *q = w16_dos_cwd(); *q && t.len < PROMPT_MAX - 64; q++)
+                k_append(&t, "%c", toupper((unsigned char)*q));
             break;
-        case 'N': buf[n++] = w16_dos_cwd()[0]; break;
-        case 'G': buf[n++] = '>'; break;
-        case 'L': buf[n++] = '<'; break;
-        case 'B': buf[n++] = '|'; break;
-        case 'Q': buf[n++] = '='; break;
-        case '$': buf[n++] = '$'; break;
-        case 'H': buf[n++] = 8; break;
-        case 'E': buf[n++] = 27; break;
-        case '_': buf[n++] = '\r'; buf[n++] = '\n'; break;
-        case 'V': n += (size_t)snprintf(buf + n, PROMPT_MAX - n, "SaunaOS DOS, version 6.22"); break;
+        case 'N': k_append(&t, "%c", w16_dos_cwd()[0]); break;
+        case 'G': k_append(&t, ">"); break;
+        case 'L': k_append(&t, "<"); break;
+        case 'B': k_append(&t, "|"); break;
+        case 'Q': k_append(&t, "="); break;
+        case '$': k_append(&t, "$"); break;
+        case 'H': k_append(&t, "%c", 8); break;
+        case 'E': k_append(&t, "%c", 27); break;
+        case '_': k_append(&t, "\r\n"); break;
+        case 'V': k_append(&t, "SaunaOS DOS, version 6.22"); break;
         case 'D':
             date_now(d, &y, &m, &dd, &wd);
-            n += (size_t)snprintf(buf + n, PROMPT_MAX - n, "%s %02d-%02d-%04d", g_days[wd % 7], m, dd, y);
+            k_append(&t, "%s %02d-%02d-%04d", g_days[wd % 7], m, dd, y);
             break;
         case 'T':
             time_now(d, &h, &mi, &s);
-            n += (size_t)snprintf(buf + n, PROMPT_MAX - n, "%2d:%02d:%02d.00", h, mi, s);
+            k_append(&t, "%2d:%02d:%02d.00", h, mi, s);
             break;
         default: break;
         }
     }
-    buf[n] = 0;
 }
 
 static void show_prompt(struct dos16 *d) {

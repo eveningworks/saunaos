@@ -29,6 +29,7 @@
 #include "ui/uui_textbox.h"
 #include "ui/uui_toolbar.h"
 #include "base/udirs.h"
+#include "base/uappend.h"
 
 struct call {
     char *module;          // "USER"
@@ -262,23 +263,17 @@ static int compare(void *ctx, int a, int b, int col) {
 // The rows on screen, in their order, a line each:
 // "USER.1<tab>MessageBox<tab>Dialogs<tab>Works<tab>" and what w16 does.
 static char *as_text(size_t *len) {
-    size_t cap = 1;
-    for (int i = 0; i < g_nrows; i++) {
-        const struct call *c = &g_calls[g_rows[i]];
-        cap += strlen(c->module) + strlen(c->name) + strlen(c->kind) + strlen(note_of(c)) + 40;
-    }
-    char *t = malloc(cap);
-    if (!t) return 0;
-    size_t n = 0;
+    struct k_text t;
+    uappend_grow(&t);
     for (int v = 0; v < uui_table_view_count(&g_table); v++) {
         int r = uui_table_source_row(&g_table, v);
         if (r < 0) continue;
         const struct call *c = &g_calls[g_rows[r]];
-        n += (size_t)snprintf(t + n, cap - n, "%s.%u\t%s\t%s\t%s\t%s\n", c->module, c->ordinal, c->name,
-                              c->kind, ST_NAMES[c->status], note_of(c));
+        k_append(&t, "%s.%u\t%s\t%s\t%s\t%s\n", c->module, c->ordinal, c->name, c->kind,
+                 ST_NAMES[c->status], note_of(c));
     }
-    *len = n;
-    return t;
+    *len = t.len;
+    return uappend_take(&t);
 }
 
 static void copy(void) {

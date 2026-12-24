@@ -411,8 +411,9 @@ naming what it found; it is in the gate the moment it is saved.
 - **`check_unbounded_copy.py`** -- refuses a string call in `kernel/` or
   `userland/`, outside `third_party/`, that does not know its
   destination's size: `strcpy()`, `stpcpy()`, `strcat()`, `sprintf()`,
-  `vsprintf()`, `gets()`, and a `scanf()` whose `%s` or `%[` has no
-  width. libc's own definitions and prototypes are not calls. Waive with
+  `vsprintf()`, `gets()`, a `scanf()` whose `%s` or `%[` has no width, and
+  `n += snprintf(buf + n, ...)`, which passes the buffer once a piece is
+  cut off and is `k_append()`'s job (`kappend.h`). libc's own definitions and prototypes are not calls. Waive with
   `unbounded-ok: <why>` on the line or in the comment line above it; the
   tests of those functions are the waivers. `--list` prints them;
   `--positive-control` runs each refused shape and each allowed one

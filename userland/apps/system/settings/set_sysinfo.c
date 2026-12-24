@@ -14,6 +14,7 @@
 #include "query_abi.h"
 #include "base/uhostname.h"
 #include "base/usetting.h"
+#include "kappend.h"
 
 #define SI_ROWS 16
 
@@ -358,11 +359,10 @@ void sysinfo_init(void) {
 // "Key: value" lines, as KDE's Copy to Clipboard gives them.
 int sysinfo_copy(void) {
     static char text[2048];
-    int n = snprintf(text, sizeof text, "%s\n", g_title);
-    for (int i = 0; i < g_sw_n && n < (int)sizeof text; i++)
-        n += snprintf(text + n, sizeof text - n, "%s: %s\n", g_sw[i].key, g_sw[i].val);
-    for (int i = 0; i < g_hw_n && n < (int)sizeof text; i++)
-        n += snprintf(text + n, sizeof text - n, "%s: %s\n", g_hw[i].key, g_hw[i].val);
-    if (n >= (int)sizeof text) return 0;
-    return uclip_set_text(text, n);
+    struct k_text t;
+    K_TEXT_OVER(&t, text);
+    k_append(&t, "%s\n", g_title);
+    for (int i = 0; i < g_sw_n; i++) k_append(&t, "%s: %s\n", g_sw[i].key, g_sw[i].val);
+    for (int i = 0; i < g_hw_n; i++) k_append(&t, "%s: %s\n", g_hw[i].key, g_hw[i].val);
+    return !t.cut && uclip_set_text(text, (int)t.len);
 }

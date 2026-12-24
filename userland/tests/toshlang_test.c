@@ -19,6 +19,7 @@
 #include "base/utmppath.h"
 #include "base/utest.h"
 #include "rt/sys.h"   // sys_getpgid, sys_sleep_ms
+#include "base/uappend.h"
 
 static char g_out[8192];   // what the shell itself printed, this line
 static int g_len;
@@ -408,11 +409,12 @@ int main(void) {
 
     // --- sizes the shell used to cap -------------------------------------
     {
-        size_t cap = 300 * 8 + 64;
-        char *big = malloc(cap);
-        size_t n = (size_t)snprintf(big, cap, "/tests/argv_test");
-        for (int i = 0; i < 300; i++) n += (size_t)snprintf(big + n, cap - n, " w%d", i);
-        snprintf(big + n, cap - n, " > $F");
+        struct k_text t;
+        uappend_grow(&t);
+        k_append(&t, "/tests/argv_test");
+        for (int i = 0; i < 300; i++) k_append(&t, " w%d", i);
+        k_append(&t, " > $F");
+        char *big = uappend_take(&t);
         got = out_of(big);
         utest_checkf(!strncmp(got, "argc=301|[w0]|", 14) && strstr(got, "[w299]"),
                      "300 words on one line, %zu bytes (got '%.40s...')", strlen(big), got);

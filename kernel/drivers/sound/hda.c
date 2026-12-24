@@ -54,6 +54,7 @@
 #include "fixed.h"     // fx_sin, for the kernel.hda_tone diagnostic
 #include <stdint.h>
 #include "pci_driver.h"
+#include "kappend.h"
 
 DRIVER_DECLARE("hda", "sound", "Intel High Definition Audio");
 
@@ -284,10 +285,10 @@ static void dump_widgets(struct hda_ctrl *h) {
         struct hda_widget *w = &h->codec.widgets[i];
         uint8_t conns[HDA_CONN_MAX];
         int n = hda_codec_conn_list(&h->codec, w->nid, conns, HDA_CONN_MAX);
-        char cl[3 * 12 + 4] = "";
-        int used = 0;
-        for (int k = 0; k < n && k < 12; k++)
-            used += k_snprintf(cl + used, sizeof cl - (uint32_t)used, " %02x", conns[k]);
+        char cl[3 * 12 + 4];
+        struct k_text ct;
+        K_TEXT_OVER(&ct, cl);
+        for (int k = 0; k < n && k < 12; k++) k_append(&ct, " %02x", conns[k]);
         uint32_t oc = (w->caps & WCAP_OUT_AMP) ? hda_codec_amp_caps(&h->codec, w, 1) : 0;
         uint32_t ic = (w->caps & WCAP_IN_AMP) ? hda_codec_amp_caps(&h->codec, w, 0) : 0;
         klog_printf("%s: nid %02x type %u caps %08x pincap %08x defcfg %08x oamp %08x iamp %08x conn%s%s\n",

@@ -13,6 +13,7 @@
 #include <unistd.h>
 #include <sys/stat.h>
 #include "rt/sys.h"
+#include "kappend.h"
 
 static const char *skip_blank(const char *p, const char *end) {
     while (p < end && (*p == ' ' || *p == '\t')) p++;
@@ -295,10 +296,11 @@ static int write_boot(struct ubootcfg *c, int e, const char *kernel,
     int len = indent_of(c, en->boot, line, 64);
     const char *p = c->text + c->line_at[en->boot] + len;
     while (!is_space(*p) && *p != '\n' && *p) line[len++] = *p++;   // the command
-    len += snprintf(line + len, sizeof line - (size_t)len, " %s", kernel);
-    for (int i = 0; i < n; i++)
-        len += snprintf(line + len, sizeof line - (size_t)len, " %s", words[i]);
-    snprintf(line + len, sizeof line - (size_t)len, "\n");
+    struct k_text t;
+    k_text_init(&t, line + len, sizeof line - (size_t)len);
+    k_append(&t, " %s", kernel);
+    for (int i = 0; i < n; i++) k_append(&t, " %s", words[i]);
+    k_append(&t, "\n");
     return splice(c, en->boot, 1, line);
 }
 

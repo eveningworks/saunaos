@@ -1395,7 +1395,8 @@ def stage_tree(tmp, control=None):
     srcs += [os.path.join(ROOT, "userland/libs/media", f) for f in CD_MEDIA]
     srcs += [os.path.join(ROOT, "userland/libs/base", f) for f in ("ucue.c", "ufile.c")]
     srcs.append(hostcheck.write(tmp, "usnd_stubs.c", USND_STUBS_C))
-    return srcs, [tmp, os.path.join(ROOT, "userland/libs")]
+    more, inc = hostcheck.kappend(tmp)
+    return srcs + more, [tmp, os.path.join(ROOT, "userland/libs"), inc]
 
 
 def build(tmp, control=None):

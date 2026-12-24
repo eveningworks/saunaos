@@ -15,6 +15,7 @@
 #include "media/icon_cache.h"
 #include <string.h>
 #include <stdio.h>
+#include "kappend.h"
 
 // --- layout and drawing ------------------------------------------------
 //
@@ -62,10 +63,11 @@ static void ops_header_draw(struct ugfx_surface *s, int cw) {
     ugfx_fill_rect(s, x, y, w, 1, chrome_line());
     char t[96];
     int waiting = fm_job_waiting();
-    int n = snprintf(t, sizeof t, "Operations");
-    if (fm_job_running())
-        n += snprintf(t + n, sizeof t - (size_t)n, " \xb7 1 %s", fm_job_paused() ? "paused" : "running");
-    if (waiting) snprintf(t + n, sizeof t - (size_t)n, " \xb7 %d waiting", waiting);
+    struct k_text ot;
+    K_TEXT_OVER(&ot, t);
+    k_append(&ot, "Operations");
+    if (fm_job_running()) k_append(&ot, " \xb7 1 %s", fm_job_paused() ? "paused" : "running");
+    if (waiting) k_append(&ot, " \xb7 %d waiting", waiting);
     ugfx_draw_string_clipped(s, x + 12, y + (ops_header_h() - ugfx_char_h()) / 2, w - 24, t,
                              UTHEME_TEXT, strip_bg());
 }

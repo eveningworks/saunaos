@@ -5,6 +5,7 @@
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include "kappend.h"
 
 // THE DOCUMENT BEING READ, at file scope because per_key() below asks it
 // from inside the option parse. usaver_load_files() frees it on every
@@ -209,11 +210,10 @@ int usaver_load(const char *saver, struct usaver *out) {
     // whenever the filesystem changes -- which put three of these lines
     // in the log in two seconds, and the klog ring holds a few hundred.
     char line[160];
-    unsigned n = 0;
-    n += (unsigned)snprintf(line, sizeof line, "opts %s:", saver);
-    for (int i = 0; i < out->opt_count && n < sizeof line - 1; i++)
-        n += (unsigned)snprintf(line + n, sizeof line - n, " %s=%s",
-                                out->opt[i].key, out->opt[i].value);
+    struct k_text t;
+    K_TEXT_OVER(&t, line);
+    k_append(&t, "opts %s:", saver);
+    for (int i = 0; i < out->opt_count; i++) k_append(&t, " %s=%s", out->opt[i].key, out->opt[i].value);
     ulogf("%s\n", line);
     return 1;
 }

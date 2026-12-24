@@ -63,6 +63,7 @@
 #include "base/uinstall.h"
 #include "base/udiskscan.h"
 #include "base/udirs.h"
+#include "base/uappend.h"
 
 #define SELF "/bin/wm/system/installer"
 
@@ -252,23 +253,23 @@ static void software_kind(int i, char *out, size_t cap) {
 // order=, each a comma list of ids. Longer than ulogf()'s line with many
 // components, so written whole.
 static void software_log(void) {
-    size_t cap = (size_t)(g_sw.set.count + 1) * (UCOMPONENT_ID_MAX + 1) * 4 + 64;
-    char *line = malloc(cap);
-    if (!line) return;
+    struct k_text t;
+    uappend_grow(&t);
     static const char *const KEY[] = { "in", "out", "absent", "order" };
-    size_t len = (size_t)snprintf(line, cap, "installer: software");
+    k_append(&t, "installer: software");
     for (int k = 0; k < 4; k++) {
-        len += (size_t)snprintf(line + len, cap - len, " %s=", KEY[k]);
+        k_append(&t, " %s=", KEY[k]);
         int first = 1;
         for (int i = 0; i < g_sw.set.count; i++) {
             int in = uinstall_software_in(&g_sw, i);
             if (k == 0 ? !in : k == 1 ? in : k == 2 ? !g_sw.absent[i] : 0) continue;
-            len += (size_t)snprintf(line + len, cap - len, "%s%s", first ? "" : ",", g_sw.set.c[i].id);
+            k_append(&t, "%s%s", first ? "" : ",", g_sw.set.c[i].id);
             first = 0;
         }
     }
-    snprintf(line + len, cap - len, "\n");
-    sys_eprint(line);
+    k_append(&t, "\n");
+    char *line = uappend_take(&t);
+    if (line) sys_eprint(line);
     free(line);
 }
 

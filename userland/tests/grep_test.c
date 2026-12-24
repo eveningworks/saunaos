@@ -13,6 +13,7 @@
 #include <sys/stat.h>
 #include "rt/sys.h"
 #include "base/utest.h"
+#include "base/uappend.h"
 
 static char g_dir[96];
 static char g_out[16384];
@@ -126,12 +127,12 @@ static void matching(void) {
     expect(A("-ic", "-e", "error", "-e", "warning", "-e", "failed", "-e", "timeout", "-e", "refused",
              "-e", "denied", "-e", "invalid", "-e", "missing", "-e", "aborted", "-e", "needle"),
            "a NEEDLE\nhay\n", 0, "1\n", "-i with ten -e: past the regex's old 64 classes");
-    size_t cap = 400 * 8 + 16;
-    char *words = malloc(cap);
+    struct k_text t;
+    uappend_grow(&t);
+    for (int i = 0; i < 400; i++) k_append(&t, "word%d\n", i);
+    k_append(&t, "needle");
+    char *words = uappend_take(&t);
     if (words) {
-        char *w = words;
-        for (int i = 0; i < 400; i++) w += snprintf(w, cap - (size_t)(w - words), "word%d\n", i);
-        strlcpy(w, "needle", cap - (size_t)(w - words));
         expect(A("-iFc", words), "a NEEDLE\nhay\n", 0, "1\n",
                "-F with 401 words in one pattern: past the old 2048 instructions");
         free(words);

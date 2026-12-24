@@ -20,6 +20,7 @@
 #include "base/upriv.h"
 #include <errno.h>
 #include <unistd.h>
+#include "kappend.h"
 
 int g_show_startup;
 struct uui_setting_row g_su_row[4];
@@ -187,9 +188,10 @@ static void draw_list(struct ugfx_surface *s, const struct uui_custom *cu) {
         ugfx_draw_string_clipped(s, x, y, w, head, t->text, t->field_bg);
         ugfx_set_font(ugfx_font_mono(UGFX_FONT_REGULAR));
         char line[UBOOTCFG_PATH + 256];
-        int n = snprintf(line, sizeof line, "%s", e->kernel);
-        for (int k = 0; k < e->nwords && n < (int)sizeof line; k++)
-            n += snprintf(line + n, sizeof line - (size_t)n, " %s", e->word[k]);
+        struct k_text lt;
+        K_TEXT_OVER(&lt, line);
+        k_append(&lt, "%s", e->kernel);
+        for (int k = 0; k < e->nwords; k++) k_append(&lt, " %s", e->word[k]);
         ugfx_draw_string_elided(s, x, y + lh, w, line, t->outline, t->field_bg);
         ugfx_set_font(was);
         y += 2 * lh + pad;

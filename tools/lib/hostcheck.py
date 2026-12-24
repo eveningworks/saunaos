@@ -68,6 +68,17 @@ def stage(tmp, rel, dest=None, edits=(), apply=False, tool="hostcheck"):
     return dst
 
 
+def kappend(tmp):
+    """k_append() (kernel/lib/kappend.c) over the host's vsnprintf: (sources to compile, directory to
+    -I), with base/uappend.c's growing text."""
+    inc = os.path.join(tmp, "kappend_inc")
+    write(inc, "kfmt.h", "#include <stdio.h>\n#define k_vsnprintf(o, c, f, a) ((size_t)vsnprintf(o, c, f, a))\n"
+                         "#define k_memcpy memcpy\n")
+    stage(inc, "kernel/include/api/kappend.h")
+    return [stage(tmp, "kernel/lib/kappend.c", dest="kappend_src/kappend.c"),
+            stage(tmp, "userland/libs/base/uappend.c", dest="kappend_src/uappend.c")], inc
+
+
 def compile(tmp, name, sources, flags=STRICT, includes=(), tool="hostcheck", libs=()):
     """gcc the sources into tmp/name, linking `libs` (["m"] for -lm) after them; stops with gcc's
     errors on failure."""

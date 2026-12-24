@@ -14,6 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include "base/uappend.h"
 
 #define FILE_MAX (1024 * 1024)   // a file past this is not one this wrote
 
@@ -116,19 +117,17 @@ int calc_history_load(struct calc_history *h) { return !g_unsaved && read_file(h
 
 static int save(const struct calc_history *h) {
     if (!path()) return -ENOMEM;
-    size_t n = 0;
-    for (int i = 0; i < h->count; i++) n += strlen(h->item[i].expr) + 18 + UNIT_MAX;
-    char *text = malloc(n + 1);
+    struct k_text t;
+    uappend_grow(&t);
+    for (int i = 0; i < h->count; i++) {
+        char unit[UNIT_MAX];
+        unit_of(&h->item[i], unit);
+        k_append(&t, "%s\t%016llx%s\n", h->item[i].expr, (unsigned long long)bits_of(&h->item[i]), unit);
+    }
+    size_t n = t.len;
+    char *text = uappend_take(&t);
     int rc = -ENOMEM;
     if (text) {
-        char *at = text;
-        *at = '\0';
-        for (int i = 0; i < h->count; i++) {
-            char unit[UNIT_MAX];
-            unit_of(&h->item[i], unit);
-            at += snprintf(at, n + 1 - (size_t)(at - text), "%s\t%016llx%s\n", h->item[i].expr,
-                           (unsigned long long)bits_of(&h->item[i]), unit);
-        }
         rc = ufile_replace(path(), text, n, geteuid(), getegid(), 0600);
         free(text);
     }

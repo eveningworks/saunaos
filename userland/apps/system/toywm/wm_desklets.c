@@ -15,6 +15,7 @@
 #include "kapi.h"
 #include <stdio.h>
 #include <string.h>
+#include "kappend.h"
 
 static int g_edit;              // edit mode (wm_desklets.h)
 static int g_edit_told;         // the running host has heard g_edit
@@ -392,23 +393,23 @@ void wm_desklets_layout_changed(void) {
 }
 
 int wm_desklets_describe(char *out, int cap) {
-    int n = snprintf(out, (size_t)cap, "{\"host\":%d,\"failures\":%d,\"desklets\":[", g_host.pid, g_host.failures);
+    struct k_text t;
+    k_text_init(&t, out, (size_t)cap);
+    k_append(&t, "{\"host\":%d,\"failures\":%d,\"desklets\":[", g_host.pid, g_host.failures);
     int first = 1;
-    for (int i = 0; i < window_count && n < cap; i++) {
+    for (int i = 0; i < window_count; i++) {
         const struct window *w = windows[i];
         if (!w->desklet) continue;
-        n += snprintf(out + n, (size_t)(cap - n),
-                      "%s{\"win\":%u,\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,\"card\":[%d,%d,%d,%d],\"blur\":%d,\"focus\":%d,"
-                      "\"suspended\":%d,\"late\":%d,\"present\":%u}",
-                      first ? "" : ",", w->client_win, w->x, w->y, w->w, w->h, w->x + w->card_x,
-                      w->y + w->card_y, w->card_w, w->card_h, w->desklet_blur,
-                      w->desklet_focus, w->ev_suspended, w->desklet_late, w->client_seq[w->client_front]);
+        k_append(&t, "%s{\"win\":%u,\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,\"card\":[%d,%d,%d,%d],\"blur\":%d,\"focus\":%d,"
+                 "\"suspended\":%d,\"late\":%d,\"present\":%u}",
+                 first ? "" : ",", w->client_win, w->x, w->y, w->w, w->h, w->x + w->card_x,
+                 w->y + w->card_y, w->card_w, w->card_h, w->desklet_blur,
+                 w->desklet_focus, w->ev_suspended, w->desklet_late, w->client_seq[w->client_front]);
         first = 0;
     }
-    if (n < cap) n += snprintf(out + n, (size_t)(cap - n), "],\"guides\":[");
-    for (int i = 0; i < g_nline && n < cap; i++)
-        n += snprintf(out + n, (size_t)(cap - n), "%s[%d,%d,%d,%d]", i ? "," : "", g_line[i].x, g_line[i].y,
-                      g_line[i].w, g_line[i].h);
-    if (n < cap) n += snprintf(out + n, (size_t)(cap - n), "]}");
-    return n < cap ? n : cap - 1;
+    k_append(&t, "],\"guides\":[");
+    for (int i = 0; i < g_nline; i++)
+        k_append(&t, "%s[%d,%d,%d,%d]", i ? "," : "", g_line[i].x, g_line[i].y, g_line[i].w, g_line[i].h);
+    k_append(&t, "]}");
+    return (int)t.len;
 }

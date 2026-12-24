@@ -10,7 +10,7 @@ Loads only when a matching file is read or edited.
 
 **Check `kernel/lib/` before hand-rolling a digit loop, a formatter, a
 path join or a rasteriser.** Reachable through `kapi.h`, each with
-KTESTs: `string.h`, `knum.h`, `kfmt.h`, `kpath.h`, `fixed.h`, `geom.h`,
+KTESTs: `string.h`, `knum.h`, `kfmt.h`, `kappend.h`, `kpath.h`, `fixed.h`, `geom.h`,
 `krandom.h`, `hid_parse.h`, `kgrapheme.h` (UAX #29 clusters -- what a caret
 steps over). **In ring 3, check
 `docs/reference/toolkit.md` first** -- every `userland/libs/{base,net,media,ui}/`
@@ -38,7 +38,11 @@ an image, sound or font codec in `libmedia`; anything naming a widget or
 - **No `k_strcpy`: `k_strlcpy` with the DESTINATION's size**, never
   guessed -- and in ring 3 `strlcpy`/`strlcat`/`snprintf`, C's unbounded
   ones being refused in our own code
-  (`tools/checks/check_unbounded_copy.py`). The `write_dec`/`write_hex` chains are FROZEN per file by
+  (`tools/checks/check_unbounded_copy.py`). **Text built in pieces is
+  `k_append()`** (`kappend.h`), never a hand-kept `n += snprintf()`:
+  `K_TEXT_OVER(&t, array)` for a label or a log line, which stops when
+  full and sets `cut`; `uappend_grow(&t)` (`base/uappend.h`, ring 3) for a
+  page, a file or a list. The `write_dec`/`write_hex` chains are FROZEN per file by
   `tools/checks/check_chains.py`, a ratchet; new number formatting is
   `vga_printf()`/`klog_printf()`.
 - **A formatter that doesn't fit writes NOTHING; a parser REJECTS rather

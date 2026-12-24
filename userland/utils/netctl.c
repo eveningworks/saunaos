@@ -23,6 +23,7 @@
 #include "net/udhcp.h"
 #include "net/unetctl.h"
 #include "net/unetlink.h"
+#include "kappend.h"
 
 #define WAIT_MS   15000   // longer than one DHCP exchange's worst case
 #define REPLY_MS  15000   // netd answers between passes, and a pass can be one exchange
@@ -113,8 +114,8 @@ static void link_words(const struct query_netdev *d, char *out, size_t cap) {
 // "speed auto (up to 10 Gb/s), eee off, ..." -- the settings this card's
 // driver offers, as /etc/net.conf spells them.
 static void adapter_words(const struct query_netdev *d, char *out, size_t cap) {
-    size_t n = 0;
-    out[0] = 0;
+    struct k_text t;
+    k_text_init(&t, out, cap);
     uint32_t c = (uint32_t)d->link_caps;
     if (c & NET_LINK_RATES) {
         uint32_t top = unetlink_cap_of((uint32_t)d->rates_supported, (uint32_t)d->rates);
@@ -122,16 +123,15 @@ static void adapter_words(const struct query_netdev *d, char *out, size_t cap) {
         (void)best;
         uint32_t fastest = 0;
         for (uint32_t b = 1; b <= NET_RATE_ALL; b <<= 1) if (d->rates_supported & b) fastest = b;
-        if (top) n += (size_t)snprintf(out + n, cap - n, "speed %s", unetlink_speed_word(top));
-        else n += (size_t)snprintf(out + n, cap - n, "speed auto (up to %s)", unetlink_rate_label(fastest));
+        if (top) k_append(&t, "speed %s", unetlink_speed_word(top));
+        else k_append(&t, "speed auto (up to %s)", unetlink_rate_label(fastest));
     }
-    if ((c & NET_LINK_EEE) && n < cap)
-        n += (size_t)snprintf(out + n, cap - n, "%seee %s%s", n ? ", " : "", d->eee ? "on" : "off",
-                              d->eee_active ? " (in use)" : "");
-    if ((c & NET_LINK_FLOW) && n < cap)
-        n += (size_t)snprintf(out + n, cap - n, "%sflow %s", n ? ", " : "", unetlink_flow_word((uint32_t)d->flow));
-    if ((c & NET_LINK_MODERATION) && n < cap)
-        snprintf(out + n, cap - n, "%smoderation %s", n ? ", " : "", unetlink_mod_word((uint32_t)d->moderation));
+    if (c & NET_LINK_EEE)
+        k_append(&t, "%seee %s%s", t.len ? ", " : "", d->eee ? "on" : "off", d->eee_active ? " (in use)" : "");
+    if (c & NET_LINK_FLOW)
+        k_append(&t, "%sflow %s", t.len ? ", " : "", unetlink_flow_word((uint32_t)d->flow));
+    if (c & NET_LINK_MODERATION)
+        k_append(&t, "%smoderation %s", t.len ? ", " : "", unetlink_mod_word((uint32_t)d->moderation));
 }
 
 static void show_one(const struct query_netdev *d) {

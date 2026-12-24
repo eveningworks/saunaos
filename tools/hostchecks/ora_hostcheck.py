@@ -54,6 +54,7 @@ from PIL import Image
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../lib"))
 import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
+import hostcheck  # noqa: E402
 ROOT = toolpath.REPO
 
 DRIVER = r"""
@@ -200,9 +201,10 @@ def build(tmp, sabotage):
     with open(drv, "w") as f:
         f.write(DRIVER)
     exe = os.path.join(tmp, "ora")
-    cmd = ["gcc", "-O1", "-Wall", "-Wno-unused-parameter", "-o", exe, drv, *srcs.values(),
+    more, inc = hostcheck.kappend(tmp)
+    cmd = ["gcc", "-O1", "-Wall", "-Wno-unused-parameter", "-o", exe, drv, *srcs.values(), *more,
            os.path.join(ROOT, "kernel", "lib", "kcrc.c"),
-           "-I" + shim, "-I" + os.path.join(ROOT, "userland"), "-I" + os.path.join(ROOT, "userland", "libs"),
+           "-I" + shim, "-I" + inc, "-I" + os.path.join(ROOT, "userland"), "-I" + os.path.join(ROOT, "userland", "libs"),
            "-idirafter", os.path.join(ROOT, "kernel", "include", "abi")]
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode:

@@ -2,6 +2,7 @@
 // the column and JSON-string helpers. See wm_debug.c for the layout.
 #include "wm_debug_internal.h"
 #include <stdarg.h> // dbg_out_printf()'s varargs
+#include "kappend.h"
 
 // ---------------------------------------------------------------------
 // The output sink
@@ -61,21 +62,20 @@ void dbg_out_printf(struct dbg_out *o, const char *fmt, ...) {
 // A JSON string's body, escaped.
 void dbg_out_jstr(struct dbg_out *o, const char *s) {
     char buf[64];
-    int n = 0;
+    struct k_text t;
+    K_TEXT_OVER(&t, buf);
     for (; s && *s; s++) {
         unsigned char c = (unsigned char)*s;
         // Flushed only BETWEEN characters: the console's reader decodes
         // each write, and half a UTF-8 sequence reads as U+FFFD.
-        if (n > (int)sizeof buf - 8 && (c & 0xC0) != 0x80) {
-            buf[n] = '\0';
+        if (t.len > sizeof buf - 8 && (c & 0xC0) != 0x80) {
             dbg_out_write(o, buf);
-            n = 0;
+            K_TEXT_OVER(&t, buf);
         }
-        if (c == '"' || c == '\\') { buf[n++] = '\\'; buf[n++] = (char)c; }
-        else if (c < 0x20) n += k_snprintf(buf + n, sizeof buf - (size_t)n, "\\u%04x", c);
-        else buf[n++] = (char)c;
+        if (c == '"' || c == '\\') k_append_n(&t, "\\", 1);
+        if (c < 0x20) k_append(&t, "\\u%04x", c);
+        else k_append_n(&t, s, 1);
     }
-    buf[n] = '\0';
     dbg_out_write(o, buf);
 }
 

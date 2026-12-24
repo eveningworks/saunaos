@@ -22,6 +22,7 @@
 #include "base/dirsort.h"
 #include "base/udirs.h"
 #include "base/uinstall.h"
+#include "kappend.h"
 
 #define SECTOR_BYTES      512
 #define BIOS_BOOT_SECTORS 2048     // 1 MiB, and where GRUB's core.img goes
@@ -209,13 +210,16 @@ void uinstall_software_describe(const struct uinstall_software *sw, char *out, s
     if (!n) { snprintf(out, cap, "the system -- this build has no optional components"); return; }
     if (in == n) { snprintf(out, cap, "all %d components", n); return; }
     if (!in) { snprintf(out, cap, "the system only -- every component left out"); return; }
-    int len = snprintf(out, cap, "%d of %d components -- ", in, n), first = 1;
-    for (int i = 0; i < n && len >= 0 && (size_t)len < cap; i++) {
+    struct k_text t;
+    k_text_init(&t, out, cap);
+    k_append(&t, "%d of %d components -- ", in, n);
+    int first = 1;
+    for (int i = 0; i < n; i++) {
         if (!sw->set.c[i].removed) continue;
-        len += snprintf(out + len, cap - (size_t)len, "%s%s", first ? "" : ", ", sw->set.c[i].name);
+        k_append(&t, "%s%s", first ? "" : ", ", sw->set.c[i].name);
         first = 0;
     }
-    if (len >= 0 && (size_t)len < cap) snprintf(out + len, cap - (size_t)len, " left out");
+    k_append(&t, " left out");
 }
 
 // The TOP-LEVEL entries and the count, by one walk per directory -- each

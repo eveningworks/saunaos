@@ -41,6 +41,7 @@
 #include <string.h>
 #include <unistd.h>
 #include "base/udirs.h"
+#include "kappend.h"
 
 // A RETENTION WINDOW, NOT A CAP ON A LIST: the newest win, as in the
 // klog ring this views. A quiet boot on the test laptop is ~600 lines;
@@ -246,10 +247,10 @@ static void load_mutes(void) {
 }
 
 static void save_mutes(void) {
-    char v[ULOG_MUTE_MAX * ULOG_SUB_MAX] = "";
-    int n = 0;
-    for (int k = 0; k < g_filter.nmute; k++)
-        n += snprintf(v + n, sizeof v - (size_t)n, "%s%s", k ? "," : "", g_filter.mute[k]);
+    char v[ULOG_MUTE_MAX * ULOG_SUB_MAX];
+    struct k_text t;
+    K_TEXT_OVER(&t, v);
+    for (int k = 0; k < g_filter.nmute; k++) k_append(&t, "%s%s", k ? "," : "", g_filter.mute[k]);
     if (g_filter.nmute) uconf_set(CONF_PATH, "mute", v);
     else uconf_unset(CONF_PATH, "mute");
 }

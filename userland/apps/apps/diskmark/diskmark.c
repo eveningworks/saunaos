@@ -51,6 +51,7 @@
 #include <sys/stat.h>
 #include "tmppath.h"
 #include "keyboard.h"
+#include "kappend.h"
 
 // TMP_VOLATILE: a report the GUI polls and then deletes, wanted for
 // seconds and never across a boot.
@@ -864,17 +865,17 @@ static void copy_results(void) {
     char text[512];
     char sz[16];
     fmt_size(sz, sizeof sz, g_run_mib ? g_run_mib : size_mib());
-    int n = snprintf(text, sizeof text, "Disk Mark -- %s, %s, Q1T1, %u KiB per call\n",
-                     g_run_vol[0] ? g_run_vol : "/", sz, (unsigned)(SYS_WRITE_MAX / 1024));
-    for (int p = 0; p < PROFILES && n < (int)sizeof text; p++) {
+    struct k_text t;
+    K_TEXT_OVER(&t, text);
+    k_append(&t, "Disk Mark -- %s, %s, Q1T1, %u KiB per call\n",
+             g_run_vol[0] ? g_run_vol : "/", sz, (unsigned)(SYS_WRITE_MAX / 1024));
+    for (int p = 0; p < PROFILES; p++) {
         char v[16];
         fmt_mb(v, sizeof v, g_result[p]);
-        n += snprintf(text + n, sizeof text - (unsigned)n, "%-18s %8s MB/s%s%s\n", PROFILE_NAME[p],
-                      g_result[p] ? v : "--", g_detail[p][0] && g_result[p] ? "  " : "",
-                      g_result[p] ? g_detail[p] : "");
+        k_append(&t, "%-18s %8s MB/s%s%s\n", PROFILE_NAME[p], g_result[p] ? v : "--",
+                 g_detail[p][0] && g_result[p] ? "  " : "", g_result[p] ? g_detail[p] : "");
     }
-    if (n > (int)sizeof text - 1) n = (int)sizeof text - 1;
-    set_status(uclip_set_text(text, n) ? "Copied the results" : "The clipboard refused it");
+    set_status(uclip_set_text(text, (int)t.len) ? "Copied the results" : "The clipboard refused it");
 }
 
 static unsigned item_flags(int code) {

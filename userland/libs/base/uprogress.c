@@ -12,6 +12,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <termios.h>
+#include "kappend.h"
 
 #define REDRAW_NS   250000000ull   // four times a second
 #define WIDTH_MIN   20
@@ -68,32 +69,29 @@ static void draw(struct uprogress *p, int final) {
 
     char line[WIDTH_MAX + 8];
     int cols = term_width(p->fd);
-    int len = 0;
-    line[len++] = '\r';
-    if (p->label) len += snprintf(line + len, sizeof line - (unsigned)len, "%-12.40s ", p->label);
+    struct k_text t;
+    K_TEXT_OVER(&t, line);
+    k_append(&t, "\r");
+    if (p->label) k_append(&t, "%-12.40s ", p->label);
 
-    int bar = cols - 1 - (int)strlen(tail) - (len - 1);
+    int bar = cols - 1 - (int)strlen(tail) - ((int)t.len - 1);
     if (p->total && bar >= 8) {
         int fill = bar - 2;                         // the two brackets
         int on = (int)((unsigned long long)fill * (unsigned long long)pct / 100ull);
-        line[len++] = '[';
-        for (int i = 0; i < fill; i++) {
-            if (i < on - 1)       line[len++] = '=';
-            else if (i == on - 1) line[len++] = '>';
-            else                  line[len++] = ' ';
-        }
-        line[len++] = ']';
+        k_append(&t, "[");
+        for (int i = 0; i < fill; i++) k_append(&t, i < on - 1 ? "=" : i == on - 1 ? ">" : " ");
+        k_append(&t, "]");
     }
-    len += snprintf(line + len, sizeof line - (unsigned)len, "%s", tail);
+    k_append(&t, "%s", tail);
 
     // Cover whatever the previous, longer line left behind. Without
     // this a shrinking field (100% after 99%, or a rate losing a digit)
     // leaves its last character on screen forever.
-    while (len < p->width && len < (int)sizeof line - 2) line[len++] = ' ';
-    p->width = len;
-    if (final) line[len++] = '\n';
+    while ((int)t.len < p->width && t.len < sizeof line - 2) k_append(&t, " ");
+    p->width = (int)t.len;
+    if (final) k_append(&t, "\n");
 
-    (void)!write(p->fd, line, (unsigned)len);
+    (void)!write(p->fd, line, t.len);
 }
 
 void uprogress_begin(struct uprogress *p, int fd, unsigned long long total) {

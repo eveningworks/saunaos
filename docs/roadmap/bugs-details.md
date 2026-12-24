@@ -4,6 +4,10 @@ Each entry of [bugs.md](bugs.md) longer than a line, in full, under a heading th
 title -- the list stays one line an entry (`check_docs.py` caps it), the evidence lives here.
 An entry deleted from the list (fixed, or its cause found) takes its block with it.
 
+### `httpd` WRITES FILE NAMES INTO ITS FOLDER PAGE UNESCAPED: ONE HOLDING HTML RUNS IN THE READER'S BROWSER
+
+**`httpd` WRITES FILE NAMES INTO ITS FOLDER PAGE UNESCAPED: ONE HOLDING HTML RUNS IN THE READER'S BROWSER.** 2026-12-24, found by review of 9758738c6, by reading; it is older than that. `serve_listing()` (`userland/services/httpd/httpd.c`) puts the path and each name into the `href` and the link's text as they are, so a file named `"><img src=x onerror=...>` is markup, and a name holding `#`, `?`, `%` or `"` gives a link that does not open the file. Needs: names and path HTML-escaped in the text, percent-encoded in the `href`, `read_request()` decoding `%XX` before `path_is_safe()` looks for `..`, and a name of each kind in `httpd_test`.
+
 ### A STACKED SEGMENTED ROW IN AN OPTIONS PAGE RUNS PAST ITS CARD'S RIGHT PADDING
 
 Seen 2026-12-19 while adding the Terminal's Bell (`terminal.ui`, Options > Shell and tabs) with the labels "Taskbar, when not looking", "Taskbar and a flash of the window" and "Off": the row stacked under its caption, and the segmented control, each segment as wide as the widest label (`snug` off), ran to x 1008 in a card whose inner edge is x 993 (a 971 px window at 1280x720). Shorter labels were shipped instead; the layout itself still lets a stacked control be wider than the card's inner width. Not yet traced to `uui_prefs` or `uui_setting_row`.

@@ -13,6 +13,7 @@
 #include "ui/uui_popup.h"
 #include "base/utween.h"
 #include "base/usetting.h"
+#include "kappend.h"
 
 #define SET_GLASS "desktop.transparency"
 // The person's order, a leading `-` for a hidden one: "network,layout,-osk".
@@ -238,13 +239,13 @@ static void order_written(int rc, void *ctx) {
 
 static void write_order(void) {
     char v[160];
-    int len = 0, deflt = 1;
-    v[0] = 0;
+    int deflt = 1;
+    struct k_text vt;
+    K_TEXT_OVER(&vt, v);
     for (int i = 0; i < WM_QUICK_TILES; i++) {
         int t = g_order[i];
         if (t != i || g_hidden[t]) deflt = 0;
-        len += k_snprintf(v + len, sizeof v - (size_t)len, "%s%s%s", i ? "," : "", g_hidden[t] ? "-" : "",
-                          TILE_NAMES[t]);
+        k_append(&vt, "%s%s%s", i ? "," : "", g_hidden[t] ? "-" : "", TILE_NAMES[t]);
     }
     g_order_writes++;
     wm_setting_set(SET_TILES, deflt ? "" : v, order_written, 0);

@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "base/uappend.h"
 
 #define MIMETYPE "image/openraster"
 #define MEMBER_MAX (64u * 1024u * 1024u)   // uimg's own file cap
@@ -82,35 +83,31 @@ int uora_save(const char *path, const struct uora_layer *layers, int n, const st
         if (layers[i].img.w != w || layers[i].img.h != h || !layers[i].img.px)
             return failf(err, errcap, -EINVAL, "layer %d is not the picture's size", i);
     // The stack, TOP FIRST.
-    size_t cap = 512 + (size_t)n * (UORA_NAME_MAX * 6 + 160);
-    for (int i = 0; i < n; i++)
-        for (int k = 0; k < layers[i].nattrs; k++)
-            cap += 40 + (layers[i].attrs[k].value ? strlen(layers[i].attrs[k].value) * 6 : 0);
-    char *xml = malloc(cap);
-    if (!xml) return failf(err, errcap, -ENOMEM, "out of memory");
-    size_t at = (size_t)snprintf(xml, cap,
-                                 "<?xml version='1.0' encoding='UTF-8'?>\n"
-                                 "<image version=\"0.0.3\" w=\"%d\" h=\"%d\" xmlns:toyos=\"" NS "\">\n <stack>\n",
-                                 w, h);
+    struct k_text t;
+    uappend_grow(&t);
+    k_append(&t, "<?xml version='1.0' encoding='UTF-8'?>\n"
+             "<image version=\"0.0.3\" w=\"%d\" h=\"%d\" xmlns:toyos=\"" NS "\">\n <stack>\n", w, h);
     for (int i = n - 1; i >= 0; i--) {
         char name[UORA_NAME_MAX * 6];
         if (!xml_escape(layers[i].name, name, sizeof name)) name[0] = '\0';
         int op = layers[i].opacity < 0 ? 0 : layers[i].opacity > 255 ? 255 : layers[i].opacity;
-        at += (size_t)snprintf(xml + at, cap - at,
-                               "  <layer name=\"%s\" src=\"data/layer%d.png\" x=\"0\" y=\"0\" "
-                               "opacity=\"%d.%03d\" visibility=\"%s\" composite-op=\"svg:src-over\"",
-                               name, i, op / 255, op % 255 * 1000 / 255, layers[i].hidden ? "hidden" : "visible");
+        k_append(&t, "  <layer name=\"%s\" src=\"data/layer%d.png\" x=\"0\" y=\"0\" "
+                 "opacity=\"%d.%03d\" visibility=\"%s\" composite-op=\"svg:src-over\"",
+                 name, i, op / 255, op % 255 * 1000 / 255, layers[i].hidden ? "hidden" : "visible");
         for (int k = 0; k < layers[i].nattrs; k++) {
             const struct uora_attr *a = &layers[i].attrs[k];
             size_t vl = a->value ? strlen(a->value) * 6 + 1 : 1;
             char *v = malloc(vl);
-            if (!v || !xml_escape(a->value ? a->value : "", v, vl)) { free(v); free(xml); return failf(err, errcap, -ENOMEM, "out of memory"); }
-            at += (size_t)snprintf(xml + at, cap - at, " toyos:%s=\"%s\"", a->name, v);
+            if (!v || !xml_escape(a->value ? a->value : "", v, vl)) { free(v); uappend_free(&t); return failf(err, errcap, -ENOMEM, "out of memory"); }
+            k_append(&t, " toyos:%s=\"%s\"", a->name, v);
             free(v);
         }
-        at += (size_t)snprintf(xml + at, cap - at, "/>\n");
+        k_append(&t, "/>\n");
     }
-    at += (size_t)snprintf(xml + at, cap - at, " </stack>\n</image>\n");
+    k_append(&t, " </stack>\n</image>\n");
+    size_t at = t.len;
+    char *xml = uappend_take(&t);
+    if (!xml) return failf(err, errcap, -ENOMEM, "out of memory");
 
     struct uzip_writer zw;
     int rc = uzip_create_begin(&zw, path, err, errcap);

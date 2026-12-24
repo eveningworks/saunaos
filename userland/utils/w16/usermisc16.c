@@ -20,6 +20,7 @@
 #include <string.h>
 #include <time.h>
 #include "base/ugrow.h"
+#include "kappend.h"
 
 
 uint64_t w16_now_ms(void) {
@@ -1419,35 +1420,36 @@ static int api_WinHelp(struct w16 *w, unsigned ordinal, struct w16_args *a) {
     tmp[0] = 0;
     if ((cmd == 0x101 || cmd == 0x105 || cmd == 0x201 || cmd == 0x102) && (data >> 16))
         cpu16_str(&w->cpu, (uint16_t)(data >> 16), (uint16_t)data, tmp, sizeof tmp);
-    int n = 0;
+    struct k_text t;
+    K_TEXT_OVER(&t, line);
     char exe[256];
     const char *me = strrchr(w->path, '/');
     int is_winhelp = me && !strcasecmp(me + 1, "winhelp.exe");
     if (g_w16_prefs.help == W16_HELP_WINHELP && !is_winhelp && find_winhelp(exe, sizeof exe)) {
         char id[16];
         help_field(word, sizeof word, exe);
-        n = snprintf(line, sizeof line, "WINHELP\t%s", word);
+        k_append(&t, "WINHELP\t%s", word);
         if (cmd != 0x102 && winhelp_id(host, cmd, data, tmp, id, sizeof id))
-            n += snprintf(line + n, sizeof line - (size_t)n, "\t-i%s", id);
+            k_append(&t, "\t-i%s", id);
     } else {
-        n = snprintf(line, sizeof line, "OPEN");
+        k_append(&t, "OPEN");
         switch (cmd) {
         case 1: case 8:                               // HELP_CONTEXT, HELP_CONTEXTPOPUP
-            n += snprintf(line + n, sizeof line - (size_t)n, "\t-c\t%lu", (unsigned long)data);
+            k_append(&t, "\t-c\t%lu", (unsigned long)data);
             break;
         case 0x101: case 0x105: case 0x201:           // HELP_KEY, HELP_PARTIALKEY, HELP_MULTIKEY
         case 0x102:                                   // HELP_COMMAND
             if (tmp[0]) {
                 help_field(word, sizeof word, tmp);
-                n += snprintf(line + n, sizeof line - (size_t)n, "\t%s\t%s", cmd == 0x102 ? "-m" : "-k", word);
+                k_append(&t, "\t%s\t%s", cmd == 0x102 ? "-m" : "-k", word);
             }
             break;
         default: break;                               // contents, index, help on help
         }
     }
     help_field(word, sizeof word, host);
-    n += snprintf(line + n, sizeof line - (size_t)n, "\t%s\n", word);
-    if (g_w16_help_fd < 0 || n >= (int)sizeof line || write(g_w16_help_fd, line, (size_t)n) < 0) {
+    k_append(&t, "\t%s\n", word);
+    if (g_w16_help_fd < 0 || t.cut || write(g_w16_help_fd, line, t.len) < 0) {
         g_w16_help_fd = -1;
         w16_message_box(w, owner, "Help Viewer could not be started.", "Help", 0x30);
         w->cpu.r[R_AX].w = 0;

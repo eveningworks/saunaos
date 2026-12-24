@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "kappend.h"
 
 static const char *const KIND_WORD[] = { "NEW", "IMPROVED", "FIXED" };
 
@@ -82,14 +83,14 @@ int uui_notelist_set(struct uui_notelist *l, const struct uui_note *notes, int n
     int nh = nhidden(l);
     if (nh) {
         // "Under the hood -- 14 changes you won't see: Kernel 6, Toolkit 5"
-        int at = snprintf(l->fold_text, sizeof l->fold_text, "Under the hood \xe2\x80\x94 %d change%s you won't see:",
-                          nh, nh == 1 ? "" : "s");
-        for (int i = l->nvis; i < k && at < (int)sizeof l->fold_text - 32; i++) {
+        struct k_text t;
+        K_TEXT_OVER(&t, l->fold_text);
+        k_append(&t, "Under the hood \xe2\x80\x94 %d change%s you won't see:", nh, nh == 1 ? "" : "s");
+        for (int i = l->nvis; i < k && t.len < sizeof l->fold_text - 32; i++) {
             if (i > l->nvis && !strcmp(l->chip[i], l->chip[i - 1])) continue;
             int c = 0;
             for (int j = i; j < k && !strcmp(l->chip[j], l->chip[i]); j++) c++;
-            at += snprintf(l->fold_text + at, sizeof l->fold_text - (size_t)at, "%s %s %d",
-                           i > l->nvis ? "," : "", l->chip[i], c);
+            k_append(&t, "%s %s %d", i > l->nvis ? "," : "", l->chip[i], c);
         }
     } else {
         l->fold_text[0] = '\0';

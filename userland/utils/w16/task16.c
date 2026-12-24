@@ -15,6 +15,7 @@
 #include <string.h>
 #include "ui/uapp.h"
 #include "common/w16prefs.h"
+#include "kappend.h"
 
 struct w16 g_w16;
 pthread_mutex_t g_w16_text_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -362,11 +363,12 @@ static int thunk_call(struct cpu16 *c, uint16_t sel, uint16_t ordinal) {
     int r = -1;
     if (g_w16_trace) {
         // The arguments as words, first pushed first: the Pascal order.
-        char args[96] = "";
-        unsigned nw = n && n->argbytes > 0 ? (unsigned)n->argbytes / 2 : 0, len = 0;
-        for (unsigned i = 0; i < nw && i < 16 && len < sizeof args - 6; i++)
-            len += (unsigned)snprintf(args + len, sizeof args - len, "%s%04x", i ? " " : "",
-                                      cpu16_arg(c, (nw - 1 - i) * 2));
+        char args[96];
+        struct k_text t;
+        K_TEXT_OVER(&t, args);
+        unsigned nw = n && n->argbytes > 0 ? (unsigned)n->argbytes / 2 : 0;
+        for (unsigned i = 0; i < nw && i < 16 && t.len < sizeof args - 6; i++)
+            k_append(&t, "%s%04x", i ? " " : "", cpu16_arg(c, (nw - 1 - i) * 2));
         fprintf(g_w16_trace, "%s.%u %s(%s) from %04x:%04x\n", name, ordinal,
                 n ? n->name : "?", args, cpu16_arg(c, -4 + 2), cpu16_arg(c, -4));
         if (!strcmp(name, "USER") && ordinal == 114) {   // DispatchMessage: say which message, as +relay does
@@ -609,11 +611,13 @@ static void describe_fault(struct w16 *w) {
     struct cpu16 *mc = &w->cpu;
     int fault = mc->fault;
     size_t len = strlen(g_w16_fault);
-    len += (size_t)snprintf(g_w16_fault + len, sizeof g_w16_fault - len, "\nstack");
-    for (unsigned i = 0; i < 16 && len < sizeof g_w16_fault - 6; i++) {
+    struct k_text t;
+    k_text_init(&t, g_w16_fault + len, sizeof g_w16_fault - len);
+    k_append(&t, "\nstack");
+    for (unsigned i = 0; i < 16 && t.len + 6 < t.cap; i++) {
         const uint8_t *p = cpu16_ptr(mc, c->fault_sreg[S_SS], (uint16_t)(c->fault_r[R_SP] + 2 * i), 2, 0);
         if (!p) break;
-        len += (size_t)snprintf(g_w16_fault + len, sizeof g_w16_fault - len, " %04X", p[0] | p[1] << 8);
+        k_append(&t, " %04X", p[0] | p[1] << 8);
     }
     mc->fault = fault;                           // a word past the stack's end is not the fault reported
     char upper[64];

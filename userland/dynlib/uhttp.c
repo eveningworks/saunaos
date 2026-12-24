@@ -12,6 +12,7 @@
 #include "base/uinflate.h"
 #include "utls.h"
 #include "net/uresolv.h"
+#include "kappend.h"
 
 int uhttp_tls_available(void) { return utls_available(); }
 
@@ -550,8 +551,9 @@ static char *build_request(struct uhttp_request *req, const struct uhttp_url *u,
     }
     char *b = malloc(cap);
     if (!b) { fail(req, "out of memory for the request"); return NULL; }
-    size_t n = 0;
-#define ADD(...) n += (size_t)snprintf(b + n, cap - n, __VA_ARGS__)
+    struct k_text t;
+    k_text_init(&t, b, cap);
+#define ADD(...) k_append(&t, __VA_ARGS__)
     ADD("%s %s HTTP/1.1\r\n", method, u->path);
     // The port is in Host only when it is not the scheme's own (RFC 9110).
     if (u->port != (u->tls ? 443 : 80)) ADD("Host: %s:%u\r\n", u->host, (unsigned)u->port);
@@ -564,7 +566,7 @@ static char *build_request(struct uhttp_request *req, const struct uhttp_url *u,
     for (const char *const *h = req->headers; h && *h; h++) ADD("%s\r\n", *h);
     ADD("\r\n");
 #undef ADD
-    *len_out = n;
+    *len_out = t.len;
     return b;
 }
 

@@ -29,6 +29,7 @@
 #include <unistd.h>
 #include "base/uargs.h"
 #include "base/uwalk.h"
+#include "base/uappend.h"
 
 struct strlist { char **v; int n, cap; };
 
@@ -338,26 +339,22 @@ static void grep_operand(const char *path) {
 // -w's wrapped. BRE's `^` is an anchor only at the start or after `\(`,
 // so a BRE pattern is grouped before it is joined.
 static char *build_pattern(int bre) {
-    size_t cap = 64;
-    for (int i = 0; i < g_pats.n; i++) cap += 2 * strlen(g_pats.v[i]) + 8;
-    char *out = malloc(cap), *p = out;
-    if (!out) return NULL;
-    const char *end = out + cap;
+    struct k_text t;
+    uappend_grow(&t);
     const char *open = bre ? "\\(" : "(", *close = bre ? "\\)" : ")", *alt = bre ? "\\|" : "|";
-    if (o_w) p += snprintf(p, (size_t)(end - p), "%s^%s[^[:alnum:]_]%s%s", open, alt, close, open);
+    if (o_w) k_append(&t, "%s^%s[^[:alnum:]_]%s%s", open, alt, close, open);
     for (int i = 0; i < g_pats.n; i++) {
-        if (i) p += snprintf(p, (size_t)(end - p), "%s", alt);
+        if (i) k_append(&t, "%s", alt);
         int group = bre && g_pats.n > 1;
-        if (group) p += snprintf(p, (size_t)(end - p), "%s", open);
+        if (group) k_append(&t, "%s", open);
         for (const char *s = g_pats.v[i]; *s; s++) {
-            if (o_F && strchr("\\.[]()*+?{}|^$", *s)) *p++ = '\\';
-            *p++ = *s;
+            if (o_F && strchr("\\.[]()*+?{}|^$", *s)) k_append_n(&t, "\\", 1);
+            k_append_n(&t, s, 1);
         }
-        if (group) p += snprintf(p, (size_t)(end - p), "%s", close);
+        if (group) k_append(&t, "%s", close);
     }
-    if (o_w) p += snprintf(p, (size_t)(end - p), "%s%s[^[:alnum:]_]%s$%s", close, open, alt, close);
-    *p = '\0';
-    return out;
+    if (o_w) k_append(&t, "%s%s[^[:alnum:]_]%s$%s", close, open, alt, close);
+    return uappend_take(&t);
 }
 
 int main(int argc, char **argv) {

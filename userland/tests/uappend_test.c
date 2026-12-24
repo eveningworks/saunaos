@@ -19,7 +19,7 @@ int main(void) {
     size_t want = 0;
     for (int i = 0; i < 5000; i++) {
         char w[16];
-        want += (size_t)snprintf(w, sizeof w, "%d,", i);   // unbounded-ok: a length counted, no offset
+        want += (size_t)snprintf(w, sizeof w, "%d,", i);   // unbounded-ok: a length summed, no offset into `w`
         ok &= i & 1 ? k_append(&t, "%d,", i) : k_append_n(&t, w, strlen(w));
     }
     utest_checkf(ok && t.len == want && !t.cut, "5000 pieces, %zu bytes", want);

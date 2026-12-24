@@ -63,6 +63,7 @@
 #include "base/udclick.h"
 #include "apps/apps/notepad/notepad.h"   // the options, their window, the kept state
 #include "apps/apps/notepad/np_format.h" // the Markdown buttons
+#include "kappend.h"
 
 // A small inset so glyphs and the frame don't touch when there is no
 // gutter -- not an outer moat. The edit surface fills the content area
@@ -834,10 +835,10 @@ static void group(char *out, int cap, int n) {
 // a control by its abbreviation. PRINTABLE ASCII is itself, quoted --
 // the names file (a third of a megabyte, kept once read) is read only
 // when the caret first sits on something past ASCII.
-static int name_cp(char *out, int cap, uint32_t v) {
-    if (v >= 0x20 && v < 0x7F) return snprintf(out, (size_t)cap, "U+%04X '%c'", (unsigned)v, (char)v);
+static void name_cp(struct k_text *t, uint32_t v) {
+    if (v >= 0x20 && v < 0x7F) { k_append(t, "U+%04X '%c'", (unsigned)v, (char)v); return; }
     const char *ab = uunicode_abbrev(v), *nm = ab && v < 0x80 ? NULL : uunicode_name(v);
-    return snprintf(out, (size_t)cap, "U+%04X %s", (unsigned)v, nm ? nm : ab ? ab : "");
+    k_append(t, "U+%04X %s", (unsigned)v, nm ? nm : ab ? ab : "");
 }
 
 // THE CHARACTER AT THE CARET, while invisible characters are shown --
@@ -859,15 +860,14 @@ static void describe_caret(void) {
         snprintf(g_charinfo, sizeof g_charinfo, "not UTF-8: byte %02X", (unsigned)(unsigned char)utext_at(T, i));
         return;
     }
-    int o = name_cp(g_charinfo, sizeof g_charinfo, v);
+    struct k_text t;
+    K_TEXT_OVER(&t, g_charinfo);
+    name_cp(&t, v);
     // The selector by its label, as the text shows it: a status bar is
     // short, and "VARIATION SELECTOR-16" would push the bytes off it.
-    if (cp & (UGFX_CP_EMOJI | UGFX_CP_TEXT) && o < (int)sizeof g_charinfo)
-        o += snprintf(g_charinfo + o, sizeof g_charinfo - (size_t)o, " + %s",
-                      cp & UGFX_CP_EMOJI ? "VS16" : "VS15");
-    for (int k = i; k < nx && o < (int)sizeof g_charinfo; k++)
-        o += snprintf(g_charinfo + o, sizeof g_charinfo - (size_t)o, k == i ? "   %02X" : " %02X",
-                      (unsigned)(unsigned char)utext_at(T, k));
+    if (cp & (UGFX_CP_EMOJI | UGFX_CP_TEXT)) k_append(&t, " + %s", cp & UGFX_CP_EMOJI ? "VS16" : "VS15");
+    for (int k = i; k < nx; k++)
+        k_append(&t, k == i ? "   %02X" : " %02X", (unsigned)(unsigned char)utext_at(T, k));
 }
 
 // Words as a count of runs between blanks, `wc -w`'s. The whole text, so

@@ -45,6 +45,7 @@
 #include "base/uconf.h"   // uconf_user_path() -- the person's display.scale
 #include "base/usetting_decl.h"   // where the declarations are, unveiled
 #include "base/uchange.h" // the settings watch and its counter
+#include "kappend.h"
 
 #define FONT_DIR   "/usr/share/fonts/"
 #define POLL_MS    250
@@ -324,26 +325,23 @@ static void answer_diag(void) {
 
     static const char *const FAMILY[FONT_FAMILY_COUNT] = { "ui", "mono" };
     static char out[DIAG_CHUNK + 1];
-    int n = 0;
+    struct k_text t;
+    K_TEXT_OVER(&t, out);
     if (!g_face[FONT_FAMILY_UI][0] && !g_face[FONT_FAMILY_MONO][0]) {
-        n = snprintf(out, sizeof out,
-                     "no face published -- the baked tables are in use\n");
+        k_append(&t, "no face published -- the baked tables are in use\n");
     } else {
-        n = snprintf(out, sizeof out, "size %dpx at %d%%, generation %u\n",
-                     g_px, g_scale, g_generation);
-        for (int f = 0; f < FONT_FAMILY_COUNT && n < (int)sizeof out - 80; f++) {
-            n += snprintf(out + n, sizeof out - (size_t)n, "%s: %s\n", FAMILY[f],
-                          g_face[f][0] ? g_face[f] : "builtin (baked tables)");
-            for (int w = 0; w < FONT_WEIGHT_COUNT && n < (int)sizeof out - 80; w++) {
+        k_append(&t, "size %dpx at %d%%, generation %u\n", g_px, g_scale, g_generation);
+        for (int f = 0; f < FONT_FAMILY_COUNT; f++) {
+            k_append(&t, "%s: %s\n", FAMILY[f], g_face[f][0] ? g_face[f] : "builtin (baked tables)");
+            for (int w = 0; w < FONT_WEIGHT_COUNT; w++) {
                 const struct font_shm *h =
                     (const struct font_shm *)g_pub[FONT_SHM_SLOT(f, w)].base;
                 if (!h) continue;
-                n += snprintf(out + n, sizeof out - (size_t)n,
-                              "  %-8s %ux%u cell, line %u, %u glyphs, %s%s\n",
-                              w == FONT_WEIGHT_BOLD ? "bold" : "regular",
-                              h->cell_w, h->cell_h, h->line_h, h->count,
-                              h->monospace ? "monospace" : "proportional",
-                              h->synthetic ? ", synthesized" : "");
+                k_append(&t, "  %-8s %ux%u cell, line %u, %u glyphs, %s%s\n",
+                         w == FONT_WEIGHT_BOLD ? "bold" : "regular",
+                         h->cell_w, h->cell_h, h->line_h, h->count,
+                         h->monospace ? "monospace" : "proportional",
+                         h->synthetic ? ", synthesized" : "");
             }
         }
     }
@@ -351,11 +349,8 @@ static void answer_diag(void) {
     static struct diag_msg r;
     memset(&r, 0, sizeof r);
     r.type = DIAG_REPLY;
-    if (n < 0) n = 0;
-    if (n > DIAG_CHUNK) n = DIAG_CHUNK;
-    memcpy(r.text, out, (size_t)n);
-    r.text[n] = '\0';
-    r.len = (uint32_t)n;
+    memcpy(r.text, out, t.len + 1);
+    r.len = (uint32_t)t.len;
     sys_diag(&r);
 }
 

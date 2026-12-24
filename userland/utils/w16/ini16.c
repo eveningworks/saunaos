@@ -16,6 +16,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include "base/uappend.h"
 
 #define INI_MAX (64 * 1024)
 
@@ -200,10 +201,8 @@ int w16_ini_set(const char *file, const char *sec, const char *key, const char *
     if (!host_path(file, path, sizeof path)) return 0;
     size_t len = 0;
     char *text = slurp(path, &len);
-    size_t cap = len + strlen(sec) + (key ? strlen(key) : 0) + (val ? strlen(val) : 0) + 64;
-    char *out = malloc(cap);
-    if (!out) { free(text); return 0; }
-    size_t n = 0;
+    struct k_text t;
+    uappend_grow(&t);
     int in_sec = 0, seen_sec = 0, done = 0;
     for (const char *p = text; p; ) {
         const char *line = p, *s, *e;
@@ -212,7 +211,7 @@ int w16_ini_set(const char *file, const char *sec, const char *key, const char *
         int keep = 1;
         if (s < e && *s == '[') {
             if (in_sec && !done && key && val) {             // a new key goes at its section's end
-                n += (size_t)snprintf(out + n, cap - n, "%s=%s\r\n", key, val);
+                k_append(&t, "%s=%s\r\n", key, val);
                 done = 1;
             }
             const char *c = memchr(s, ']', (size_t)(e - s));
@@ -228,22 +227,24 @@ int w16_ini_set(const char *file, const char *sec, const char *key, const char *
                 while (eq && ke > s && (ke[-1] == ' ' || ke[-1] == '\t')) ke--;
                 if (eq && (size_t)(ke - s) == strlen(key) && ieq(s, key, strlen(key))) {
                     keep = 0;
-                    if (val && !done) n += (size_t)snprintf(out + n, cap - n, "%s=%s\r\n", key, val);
+                    if (val && !done) k_append(&t, "%s=%s\r\n", key, val);
                     done = 1;
                 }
             }
         }
-        if (keep && n + (size_t)(raw_end - line) < cap) {
-            memcpy(out + n, line, (size_t)(raw_end - line));
-            n += (size_t)(raw_end - line);
-            if (!p && n && out[n - 1] != '\n') { out[n++] = '\r'; out[n++] = '\n'; }
+        if (keep) {
+            k_append_n(&t, line, (size_t)(raw_end - line));
+            if (!p && t.len && t.s[t.len - 1] != '\n') k_append_n(&t, "\r\n", 2);
         }
     }
     if (key && val && !done) {
-        if (!seen_sec) n += (size_t)snprintf(out + n, cap - n, "[%s]\r\n", sec);
-        n += (size_t)snprintf(out + n, cap - n, "%s=%s\r\n", key, val);
+        if (!seen_sec) k_append(&t, "[%s]\r\n", sec);
+        k_append(&t, "%s=%s\r\n", key, val);
     }
     free(text);
+    size_t n = t.len;
+    char *out = uappend_take(&t);
+    if (!out) return 0;   // the file keeps what it had
     char dir[256];
     snprintf(dir, sizeof dir, "%s", path);
     mkdir(g_w16_drive_c, 0755);

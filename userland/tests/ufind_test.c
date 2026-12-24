@@ -13,6 +13,7 @@
 #include <caltime.h>
 #include "base/ufind.h"
 #include "base/utest.h"
+#include "kappend.h"
 
 static struct ulist_entry ent(const char *name, int is_dir, unsigned long size, long long when) {
     struct ulist_entry e;
@@ -82,11 +83,12 @@ int main(int argc, char **argv) {
     char line[80];
     int ln = 0;
     // Short lines, the phrase straddling byte 8192.
-    int n = 0;
-    while (n < 8190) n += snprintf(big + n, sizeof big - (size_t)n, "row %d of filler\n", n);
-    n = 8180;   // "Wallpaper " is 10 bytes: DUSK spans 8190..8193
+    struct k_text t;
+    K_TEXT_OVER(&t, big);
+    while (t.len < 8190) k_append(&t, "row %d of filler\n", (int)t.len);
+    int n = 8180;   // "Wallpaper " is 10 bytes: DUSK spans 8190..8193
     big[n - 1] = '\n';
-    n += snprintf(big + n, sizeof big - (size_t)n, "Wallpaper DUSK here\nlast line\n");
+    n += (int)strlcpy(big + n, "Wallpaper DUSK here\nlast line\n", sizeof big - (size_t)n);
     int want_line = 1;
     for (int i = 0; i < 8180; i++) want_line += big[i] == '\n';
     put("/tmp/ufind_a.txt", big, n);

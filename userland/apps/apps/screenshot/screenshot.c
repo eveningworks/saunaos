@@ -51,6 +51,7 @@
 #include "ui/uui_filedialog.h"
 #include "apps/apps/screenshot/screenshot.h"
 #include "ui/uui_prefs.h"
+#include "kappend.h"
 
 #define SELF_PATH "/bin/wm/apps/screenshot"
 
@@ -1107,11 +1108,10 @@ int main(int argc, char **argv) {
     if (argc > 2 && !strcmp(argv[1], "--save-as")) {
         int first = 2;
         if (!strcmp(argv[2], "--move")) { g_save_move = 1; first = 3; }
-        size_t n = 0;
-        for (int i = first; i < argc; i++)
-            n += (size_t)snprintf(g_save_src + n, n < sizeof g_save_src ? sizeof g_save_src - n : 0,
-                                  "%s%s", i > first ? " " : "", argv[i]);
-        if (n == 0 || n >= sizeof g_save_src) return 1;
+        struct k_text t;
+        K_TEXT_OVER(&t, g_save_src);
+        for (int i = first; i < argc; i++) k_append(&t, "%s%s", i > first ? " " : "", argv[i]);
+        if (!t.len || t.cut) return 1;
         return save_as_main();
     }
     int now = -1;

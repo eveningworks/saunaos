@@ -46,6 +46,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
+#include "base/uappend.h"
 
 #define DOC_ROOT   "/usr/share/doc"
 #define HOME_DIR   "guide"
@@ -381,26 +382,26 @@ static void summary(const struct page *p, char *out, int cap) {
 
 // A category's page, as Markdown, into g_gen. Its length.
 static int category_md(int c) {
-    size_t cap = 256;
-    for (int i = 0; i < g_npages; i++) if (g_page[i].cat == c) cap += 200 + NAME_CAP;
-    char *buf = malloc(cap);
-    if (!buf) return 0;
-    int n = snprintf(buf, cap, "# %s\n\n", g_cat[c].name);
+    struct k_text t;
+    uappend_grow(&t);
+    k_append(&t, "# %s\n\n", g_cat[c].name);
     int count = 0;
     for (int k = 0; k < g_npages; k++) if (g_page[g_order[k]].cat == c) count++;
-    n += snprintf(buf + n, cap - (size_t)n, "%d page%s.\n\n", count, count == 1 ? "" : "s");
-    for (int k = 0; k < g_npages && (size_t)n < cap; k++) {
+    k_append(&t, "%d page%s.\n\n", count, count == 1 ? "" : "s");
+    for (int k = 0; k < g_npages; k++) {
         const struct page *p = &g_page[g_order[k]];
         if (p->cat != c) continue;
         char s[160];
         summary(p, s, sizeof s);
-        n += snprintf(buf + n, cap - (size_t)n, "- `%s`%s%s\n", p->name,
-                      s[0] ? " -- " : "", s);
+        k_append(&t, "- `%s`%s%s\n", p->name, s[0] ? " -- " : "", s);
     }
-    if (!g_web_on) uui_markdown_set_text(&g_md, buf, n < (int)cap ? n : (int)cap - 1);
+    int n = (int)t.len;
+    char *buf = uappend_take(&t);
+    if (!buf) return 0;
+    if (!g_web_on) uui_markdown_set_text(&g_md, buf, n);
     free(g_gen);           // only once the widget points at the new one
     g_gen = buf;
-    return n < (int)cap ? n : (int)cap - 1;
+    return n;
 }
 
 static void show_category(int c) {

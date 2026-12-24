@@ -13,6 +13,7 @@
 #include "kapi.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include "kappend.h"
 
 static struct win_view *g_view;
 static uint32_t g_gen;
@@ -168,7 +169,7 @@ int wm_winview_describe(char *out, int cap) {
     int n = snprintf(out, (size_t)cap, "\"win\":{\"gen\":%u,\"serial\":%u,\"rows\":%u,\"rects\":[",
                      g_view ? g_view->gen : 0, g_view ? g_view->serial : 0, g_view ? g_view->count : 0);
     if (n < cap) n += wm_shellbar_rects_describe(out + n, cap - n);
-    if (n < cap) n += snprintf(out + n, (size_t)(cap - n), "]}");
+    if (n < cap) n += (int)k_strlcpy(out + n, "]}", (size_t)(cap - n));
     return n < cap ? n : cap - 1;
 }
 

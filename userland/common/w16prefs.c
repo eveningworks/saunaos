@@ -15,6 +15,7 @@
 #include "query_abi.h"
 #include "rt/sys.h"
 #include "base/udirs.h"
+#include "base/uappend.h"
 
 static const char *const SCALE_WORDS[] = { "auto", "1", "1.25", "1.5", "1.75", "2", "2.5", "3" };
 const int w16_prefs_scale_q[W16_SCALE_COUNT] = { 0, 4, 5, 6, 7, 8, 10, 12 };
@@ -533,23 +534,23 @@ char *w16_call_doc(const char *key, const char *name, const char *kind, int *len
     int named = name && name[0] && strcmp(name, "?");
     char module[16] = "";
     snprintf(module, sizeof module, "%.*s", (int)strcspn(key, "."), key);
-    size_t cap = 1024;
-    if (!(s = malloc(cap))) return 0;
-    int k = snprintf(s, cap, "## %s %s\n\n**Not there yet:** a program that makes this call stops with "
-                     "Application Error, naming it.\n\n", key, named ? name : "");
+    struct k_text t;
+    uappend_grow(&t);
+    k_append(&t, "## %s %s\n\n**Not there yet:** a program that makes this call stops with "
+             "Application Error, naming it.\n\n", key, named ? name : "");
     if (named) {
         int kinded = kind && kind[0] && strcmp(kind, "?");
-        k += snprintf(s + k, cap - (size_t)k, "### What Windows 3.1 does\n\nNo description is written for "
-                      "this call yet%s%s%s%s%s.\n\n### Why it is not there\n\nNo program run under w16 so far "
-                      "has needed it, and none of Windows 3.11's own programs imports it.\n",
-                      kinded ? "; it is one of " : "", kinded ? module : "", kinded ? "'s " : "",
-                      kinded ? kind : "", kinded ? " calls" : "");
+        k_append(&t, "### What Windows 3.1 does\n\nNo description is written for "
+                 "this call yet%s%s%s%s%s.\n\n### Why it is not there\n\nNo program run under w16 so far "
+                 "has needed it, and none of Windows 3.11's own programs imports it.\n",
+                 kinded ? "; it is one of " : "", kinded ? module : "", kinded ? "'s " : "",
+                 kinded ? kind : "", kinded ? " calls" : "");
     } else
-        k += snprintf(s + k, cap - (size_t)k, "### What it is\n\nw16 knows no name for this export of %s. "
-                      "When %s is a DLL of the program's own, its calls are that DLL's, and w16 runs them "
-                      "once it finds %s.DLL beside the program, or in C:\\WINDOWS\\SYSTEM or C:\\WINDOWS. "
-                      "One of Windows' own modules has no export by this number in Wine's list of them.\n",
-                      module, module, module);
-    *len = k < (int)cap ? k : (int)cap - 1;
-    return s;
+        k_append(&t, "### What it is\n\nw16 knows no name for this export of %s. "
+                 "When %s is a DLL of the program's own, its calls are that DLL's, and w16 runs them "
+                 "once it finds %s.DLL beside the program, or in C:\\WINDOWS\\SYSTEM or C:\\WINDOWS. "
+                 "One of Windows' own modules has no export by this number in Wine's list of them.\n",
+                 module, module, module);
+    *len = (int)t.len;
+    return uappend_take(&t);
 }

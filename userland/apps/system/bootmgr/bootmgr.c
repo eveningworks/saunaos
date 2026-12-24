@@ -41,6 +41,7 @@
 #include "ui/uui_focus.h"
 #include "base/ubootcfg.h"
 #include "base/ubootwords.h"
+#include "kappend.h"
 
 enum {
     ID_MENU = 1, ID_TB, ID_VIEW, ID_TREE, ID_TIMEOUT, ID_NEXT, ID_TITLE, ID_KERNEL,
@@ -718,9 +719,10 @@ static void draw_entries(struct ugfx_surface *s, int cw) {
 
     // The line GRUB will run, in the mono face, on a field-coloured strip.
     static char line[UBOOTCFG_WORDS * UBOOTCFG_WORD + 160];
-    int n = snprintf(line, sizeof line, "multiboot2 %s", e->kernel);
-    for (int k = 0; k < e->nwords && n < (int)sizeof line; k++)
-        n += snprintf(line + n, sizeof line - (size_t)n, " %s", e->word[k]);
+    struct k_text lt;
+    K_TEXT_OVER(&lt, line);
+    k_append(&lt, "multiboot2 %s", e->kernel);
+    for (int k = 0; k < e->nwords; k++) k_append(&lt, " %s", e->word[k]);
     int sw = g_revert.x - g_px - 2 * pad;
     ugfx_fill_rect(s, g_px, g_save.y, sw, bt, t->panel_bg);
     const struct ugfx_font *was = ugfx_set_font(ugfx_font_mono(UGFX_FONT_REGULAR));

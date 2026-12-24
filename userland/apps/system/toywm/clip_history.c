@@ -14,6 +14,7 @@
 #include <errno.h>
 #include <string.h>
 #include <time.h>
+#include "kappend.h"
 
 static struct clip_hist g_hist;             // the last read, all of it
 static struct uui_cliplist_row g_rows[CLIP_HIST_SLOTS];
@@ -98,12 +99,12 @@ static void one_line(const struct clip_hist_entry *e, char *out, int cap) {
     int o = 0;
     if (e->kind == CLIP_KIND_FILES) {
         const char *p = e->preview, *end = e->preview + sizeof e->preview;
-        for (uint32_t i = 0; i < e->count && p < end && *p && o < cap - 1; i++) {
-            o += k_snprintf(out + o, (size_t)(cap - o), "%s%s", i ? ", " : "", base_name(p));
+        struct k_text t;
+        k_text_init(&t, out, (size_t)cap);
+        for (uint32_t i = 0; i < e->count && p < end && *p; i++) {
+            k_append(&t, "%s%s", i ? ", " : "", base_name(p));
             p += k_strlen(p) + 1;
         }
-        if (o >= cap) o = cap - 1;
-        out[o] = '\0';
         return;
     }
     if (e->kind == CLIP_KIND_IMAGE) {

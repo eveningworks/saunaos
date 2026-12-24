@@ -19,6 +19,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "kappend.h"
 
 enum { C_FILE, C_CANCEL, C_PRIMARY, C_STOP, C_BACK, C_AGREE, C_ROW0 };
 static const char *const CTL_NAME[C_ROW0] = {
@@ -158,9 +159,11 @@ static void log_layout(const struct uui_datacard *c) {
     uapp_logf_layout("%s: layout selected %d\n", L, c->sel);
     if (!c->d->multi) return;
     char line[160];
-    int n = snprintf(line, sizeof line, "%s: layout checked", L);
-    for (int i = 0; i < c->d->count && n < (int)sizeof line - 8; i++)
-        if (c->checked[i]) n += snprintf(line + n, sizeof line - (size_t)n, " %d", i);
+    struct k_text t;
+    K_TEXT_OVER(&t, line);
+    k_append(&t, "%s: layout checked", L);
+    for (int i = 0; i < c->d->count && t.len < sizeof line - 8; i++)
+        if (c->checked[i]) k_append(&t, " %d", i);
     uapp_logf_layout("%s\n", line);
 }
 

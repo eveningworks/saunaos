@@ -55,6 +55,7 @@
 #include "base/udatadir.h"
 #include "ui/uapp.h"
 #include "ui/utheme.h"
+#include "kappend.h"
 
 // --- the board -------------------------------------------------------
 
@@ -280,14 +281,17 @@ static void reset_board(void) {
 // default), like every other "where is it" line here.
 static void log_minefield(void) {
     char line[128];
-    int n = 0, len = 0;
+    struct k_text t;
+    K_TEXT_OVER(&t, line);
+    int n = 0;
     for (int i = 0; i < cell_count(); i++) {
         if (!g_mine[i]) continue;
         if (n % 20 == 0) {
             if (n) uapp_logf_layout("%s\n", line);
-            len = snprintf(line, sizeof line, "mines: layout minefield %d", n);
+            K_TEXT_OVER(&t, line);
+            k_append(&t, "mines: layout minefield %d", n);
         }
-        len += snprintf(line + len, sizeof line - (size_t)len, " %d", i);
+        k_append(&t, " %d", i);
         n++;
     }
     if (n) uapp_logf_layout("%s\n", line);

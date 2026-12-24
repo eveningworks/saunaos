@@ -26,6 +26,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <unistd.h>
+#include "kappend.h"
 
 #define USAGE "inetd -p <port> [-c <children>] <program> [args...]"
 
@@ -67,12 +68,10 @@ int main(int argc, char **argv) {
     // The handler's arguments, rejoined: SYS_SPAWN takes one
     // whitespace-separated string, not a vector.
     char args[192];
-    args[0] = 0;
-    for (int n = 0; i < argc; i++) {
-        n += snprintf(args + n, sizeof args - (size_t)n, "%s%s",
-                      n ? " " : "", argv[i]);
-        if (n >= (int)sizeof args) { cmd_usage(USAGE); return 1; }
-    }
+    struct k_text t;
+    K_TEXT_OVER(&t, args);
+    for (; i < argc; i++) k_append(&t, "%s%s", t.len ? " " : "", argv[i]);
+    if (t.cut) { cmd_usage(USAGE); return 1; }
 
     int lis = sys_socket(NET_ABI_AF_INET, NET_ABI_SOCK_STREAM, NET_ABI_IPPROTO_TCP);
     if (lis < 0) { cmd_fail("inetd", "socket"); return 1; }

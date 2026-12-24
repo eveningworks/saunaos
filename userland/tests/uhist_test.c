@@ -11,6 +11,7 @@
 #include "rt/sys.h"
 #include "base/uhistory.h"
 #include "base/utest.h"
+#include "kappend.h"
 
 #define HIST  "/tmp/uhist_test.history"
 #define LINES 12000   // "command 00000\n" x 12000 = 168 KB; doubled below
@@ -32,13 +33,14 @@ static long write_history(int lines) {
     int fd = sys_open(HIST, SYS_O_WRITE | SYS_O_CREAT | SYS_O_TRUNC);
     if (fd < 0) return -1;
     long total = 0;
-    int len = 0;
+    struct k_text t;
+    K_TEXT_OVER(&t, g_buf);
     for (int i = 0; i < lines; i++) {
-        len += snprintf(g_buf + len, sizeof g_buf - (size_t)len, "command %05d\n", i);
-        if (len > (int)sizeof g_buf - 32 || i == lines - 1) {
-            if (sys_write(fd, g_buf, (uint64_t)len) != len) { sys_close(fd); return -1; }
-            total += len;
-            len = 0;
+        k_append(&t, "command %05d\n", i);
+        if (t.len > sizeof g_buf - 32 || i == lines - 1) {
+            if (sys_write(fd, g_buf, t.len) != (int64_t)t.len) { sys_close(fd); return -1; }
+            total += (long)t.len;
+            K_TEXT_OVER(&t, g_buf);
         }
     }
     sys_close(fd);

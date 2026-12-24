@@ -19,6 +19,7 @@
 #include "initcall.h"     // INIT_SETTLE: the first port scans, after probe
 #include "heap.h"
 #include "irqflags.h"   // irq_save() -- the controller list grows under live interrupts
+#include "kappend.h"
 
 DRIVER_DECLARE("xhci", "usb", "USB 3 xHCI host controller");
 
@@ -368,13 +369,14 @@ static void intel_pdo_log(const struct pci_device *d) {
 // to say so.
 static void log_usb3_ports(struct xhci_hc *hc) {
     char line[256];
-    int n = k_snprintf(line, sizeof line, "usb: usb3 ports:");
-    for (uint32_t i = 0; i < hc->usb3.count && n > 0 && n < (int)sizeof line - 24; i++) {
+    struct k_text t;
+    K_TEXT_OVER(&t, line);
+    k_append(&t, "usb: usb3 ports:");
+    for (uint32_t i = 0; i < hc->usb3.count && t.len < sizeof line - 24; i++) {
         uint32_t p = hc->usb3.first - 1 + i;
         if (p >= hc->max_ports || p >= XHCI_MAX_PORTS) break;
-        n += k_snprintf(line + n, sizeof line - n, " %u=0x%x/%u", p + 1,
-                        mr32(hc->op, XHCI_PORTSC(p)),
-                        mr32(hc->op, XHCI_PORTSC(p) + 8) & 0xFFFFu);
+        k_append(&t, " %u=0x%x/%u", p + 1, mr32(hc->op, XHCI_PORTSC(p)),
+                 mr32(hc->op, XHCI_PORTSC(p) + 8) & 0xFFFFu);
     }
     klog_printf("%s\n", line);
 }

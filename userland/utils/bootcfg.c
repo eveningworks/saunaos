@@ -22,6 +22,7 @@
 #include "base/cmd.h"
 #include "base/uargs.h"
 #include "rt/sys.h"
+#include "kappend.h"
 
 static const char *g_path = UBOOTMENU_CFG;
 static int g_force, g_keep, g_drop;
@@ -154,10 +155,9 @@ static int refused(void) {
 }
 
 static void words_of(const struct ubootcfg_entry *e, char *out, int cap) {
-    int n = 0;
-    out[0] = 0;
-    for (int k = 0; k < e->nwords && n < cap; k++)
-        n += snprintf(out + n, (size_t)(cap - n), "%s%s", k ? " " : "", e->word[k]);
+    struct k_text t;
+    k_text_init(&t, out, (size_t)cap);
+    for (int k = 0; k < e->nwords; k++) k_append(&t, "%s%s", k ? " " : "", e->word[k]);
     if (!e->plain) snprintf(out, (size_t)cap, "(as text: not plain words)");
     else if (!e->nwords) snprintf(out, (size_t)cap, "-");
 }

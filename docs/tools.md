@@ -589,7 +589,7 @@ Full entries: [`docs/tools/checks.md`](tools/checks.md).
 - `check_text_loops.py` -- Fail the build on a BYTE of a string measured or drawn as a CHARACTER
 - `check_text_measure.py` -- Fail the build on a character COUNT used as a text WIDTH
 - `check_tool_commands.py` -- Every guest command a tool drives still exists
-- `check_unbounded_copy.py` -- Refuse a string call that writes with no idea how big its destination is
+- `check_unbounded_copy.py` -- Refuse a string call that can write past its destination: strcpy() and kin, and `n += snprintf()`
 - `check_widget_ops.py` -- Refuse a `struct uui_widget_ops` table with a slot it needs left NULL
 
 ### `tools/lib/` -- the harness: vm.py, qmp_test, gui_debug, harness, toolpath...

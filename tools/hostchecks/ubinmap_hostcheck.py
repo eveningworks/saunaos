@@ -327,8 +327,9 @@ def build(tmp, patch=None):
         edits = [e for f, e in (patch or []) if f == name]
         srcs.append(hostcheck.stage(tmp, "userland/libs/base/" + name, dest="base/" + name, edits=edits,
                                     apply=bool(edits), tool="ubinmap_hostcheck"))
-    return hostcheck.compile(tmp, "ubinmap_host", [drv, *srcs], flags=SAN,
-                             includes=[os.path.join(ROOT, "userland", "libs")], tool="ubinmap_hostcheck")
+    more, inc = hostcheck.kappend(tmp)
+    return hostcheck.compile(tmp, "ubinmap_host", [drv, *srcs, *more], flags=SAN,
+                             includes=[os.path.join(ROOT, "userland", "libs"), inc], tool="ubinmap_hostcheck")
 
 
 def run(exe, *args):

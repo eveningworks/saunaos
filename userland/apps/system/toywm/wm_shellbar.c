@@ -25,6 +25,7 @@
 #include "kapi.h"
 #include "rt/sys.h"
 #include <stdio.h>
+#include "kappend.h"
 
 _Static_assert(TASKBAR_EDGE_BOTTOM == 0 && TASKBAR_EDGE_TOP == 1 && TASKBAR_EDGE_LEFT == 2 &&
                TASKBAR_EDGE_RIGHT == 3, "WIN_BAR_EDGE() is the strip's own edge");
@@ -239,13 +240,13 @@ int wm_shellbar_button_rect(int idx, int *x, int *y, int *w, int *h) {
 }
 
 int wm_shellbar_rects_describe(char *out, int cap) {
-    int n = 0;
-    if (g_start_ok)
-        n += snprintf(out, (size_t)cap, "[0,%d,%d,%d,%d]", g_start.x, g_start.y, g_start.w, g_start.h);
-    for (int k = 0; k < g_nrects && n < cap; k++)
-        n += snprintf(out + n, (size_t)(cap - n), "%s[%u,%d,%d,%d,%d]", n ? "," : "", g_rects[k].seq,
-                      g_rects[k].r.x, g_rects[k].r.y, g_rects[k].r.w, g_rects[k].r.h);
-    return n < cap ? n : cap - 1;
+    struct k_text t;
+    k_text_init(&t, out, (size_t)cap);
+    if (g_start_ok) k_append(&t, "[0,%d,%d,%d,%d]", g_start.x, g_start.y, g_start.w, g_start.h);
+    for (int k = 0; k < g_nrects; k++)
+        k_append(&t, "%s[%u,%d,%d,%d,%d]", t.len ? "," : "", g_rects[k].seq,
+                 g_rects[k].r.x, g_rects[k].r.y, g_rects[k].r.w, g_rects[k].r.h);
+    return (int)t.len;
 }
 
 // --- the tooltip and the peek ------------------------------------------------------
@@ -524,6 +525,6 @@ int wm_shellbar_describe(char *out, int cap) {
                      w ? w->client_w : 0, w ? w->client_h : 0, r.x, r.y, r.w, r.h,
                      g_told_ok ? "true" : "false", tray_left());
     if (n < cap) n += wm_tray_describe(out + n, cap - n);
-    if (n < cap) n += snprintf(out + n, (size_t)(cap - n), "]}");
+    if (n < cap) n += (int)k_strlcpy(out + n, "]}", (size_t)(cap - n));
     return n < cap ? n : cap - 1;
 }

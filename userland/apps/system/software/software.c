@@ -50,6 +50,7 @@
 #include "ui/uui_tree.h"
 #include "keyboard.h"
 #include "software_internal.h"
+#include "kappend.h"
 
 enum {
     ID_MENU = 1, ID_SEARCH, ID_GPL, ID_CHECK, ID_CATS, ID_CARDS, ID_PROPS, ID_DETAIL_BTN,
@@ -100,19 +101,19 @@ static int gpl_hidden(int i) { return !g_show_gpl && ucomponent_is_gpl(&g_set.c[
 
 // The installed components that need `i`, as names: "Web Browser".
 static void needed_by(int i, char *out, size_t cap) {
-    out[0] = '\0';
-    size_t n = 0;
+    struct k_text t;
+    k_text_init(&t, out, cap);
     for (int k = 0; k < g_set.count; k++)
-        if (k != i && installed(k) && ucomponent_needs(&g_set.c[k], g_set.c[i].id) && n + 4 < cap)
-            n += (size_t)snprintf(out + n, cap - n, "%s%s", n ? ", " : "", g_set.c[k].name);
+        if (k != i && installed(k) && ucomponent_needs(&g_set.c[k], g_set.c[i].id))
+            k_append(&t, "%s%s", t.len ? ", " : "", g_set.c[k].name);
 }
 
 static void needs_names(int i, char *out, size_t cap) {
-    out[0] = '\0';
-    size_t n = 0;
+    struct k_text t;
+    k_text_init(&t, out, cap);
     for (int k = 0; k < g_set.count; k++)
-        if (ucomponent_needs(&g_set.c[i], g_set.c[k].id) && n + 4 < cap)
-            n += (size_t)snprintf(out + n, cap - n, "%s%s", n ? ", " : "", g_set.c[k].name);
+        if (ucomponent_needs(&g_set.c[i], g_set.c[k].id))
+            k_append(&t, "%s%s", t.len ? ", " : "", g_set.c[k].name);
 }
 
 // The Web page engine draws Help's pages: said before it is removed (the
@@ -478,15 +479,14 @@ static void build_status(void) {
 
 static void build_footer(void) {
     snprintf(g_foot_head, sizeof g_foot_head, g_nqueue == 1 ? "%d change" : "%d changes", g_nqueue);
-    size_t n = 0;
-    g_foot_text[0] = '\0';
-    for (int q = 0; q < g_nqueue && n + 8 < sizeof g_foot_text; q++) {
+    struct k_text t;
+    K_TEXT_OVER(&t, g_foot_text);
+    for (int q = 0; q < g_nqueue; q++) {
         int i = g_queue[q];
         char sz[24];
         size_text(g_set.c[i].size, sz, sizeof sz);
-        n += (size_t)snprintf(g_foot_text + n, sizeof g_foot_text - n, "%s%s %s (%s%s)", q ? " \xc2\xb7 " : "",
-                              g_pend[i] == P_REMOVE ? "Remove" : "Add", g_set.c[i].name, sz,
-                              g_pend[i] == P_ADD ? " to download" : "");
+        k_append(&t, "%s%s %s (%s%s)", q ? " \xc2\xb7 " : "", g_pend[i] == P_REMOVE ? "Remove" : "Add",
+                 g_set.c[i].name, sz, g_pend[i] == P_ADD ? " to download" : "");
     }
 }
 

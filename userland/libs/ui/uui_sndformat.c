@@ -4,6 +4,7 @@
 #include "ui/uui_sndformat.h"
 #include "ui/ugfx.h"
 #include "ui/utheme.h"
+#include "kappend.h"
 
 enum { ID_RATE = 0, ID_BITS = 1, ID_ALLOW = 2 };   // + id_base
 
@@ -66,17 +67,16 @@ static void build(struct uui_sndformat *s) {
 }
 
 static void list_rates(char *out, size_t cap, uint32_t mask) {
-    size_t n = 0;
-    out[0] = 0;
+    struct k_text o;
+    k_text_init(&o, out, cap);
     char b[16];
-    for (int i = 0; i < SND_RATE_COUNT && n < cap; i++)
+    for (int i = 0; i < SND_RATE_COUNT; i++)
         if (mask & (1u << i)) {
             const char *t = usndfmt_rate_label(snd_rate_hz(i), b, sizeof b);
             // "44.1 kHz" -> "44.1" in a list; the unit once, at the end.
-            n += (size_t)snprintf(out + n, cap - n, "%s%.*s", n ? ", " : "",
-                                  (int)(strlen(t) - 4), t);
+            k_append(&o, "%s%.*s", o.len ? ", " : "", (int)(strlen(t) - 4), t);
         }
-    if (n < cap) snprintf(out + n, cap - n, " kHz");
+    k_append(&o, " kHz");
 }
 
 void uui_sndformat_load(struct uui_sndformat *s, const struct query_sound *q) {
@@ -129,12 +129,11 @@ void uui_sndformat_load(struct uui_sndformat *s, const struct query_sound *q) {
 
     char takes[96], b[16];
     list_rates(takes, sizeof takes, s->rates);
-    char depth[32] = "";
-    size_t dn = 0;
+    char depth[32];
+    struct k_text dt;
+    K_TEXT_OVER(&dt, depth);
     for (unsigned i = 0; i < 4; i++)
-        if (s->depths & snd_depth_mask(widths[i]))
-            dn += (size_t)snprintf(depth + dn, sizeof depth - dn, "%s%u", dn ? " or " : "",
-                                   (unsigned)widths[i]);
+        if (s->depths & snd_depth_mask(widths[i])) k_append(&dt, "%s%u", dt.len ? " or " : "", (unsigned)widths[i]);
     // A USB card that sets the pace says so: the stream follows its
     // clock, not the bus's.
     char clock[40] = "";
@@ -143,10 +142,10 @@ void uui_sndformat_load(struct uui_sndformat *s, const struct query_sound *q) {
     if (q->active)
         snprintf(s->now_text, sizeof s->now_text, "Playing now: %u-bit, %s%s. The card takes %s%s%s%s.",
                  (unsigned)q->bits, usndfmt_rate_label(q->rate ? q->rate : SND_RATE, b, sizeof b),
-                 clock, takes, dn ? " at " : "", depth, dn ? " bits" : "");
+                 clock, takes, dt.len ? " at " : "", depth, dt.len ? " bits" : "");
     else
         snprintf(s->now_text, sizeof s->now_text, "Not the output now. The card takes %s%s%s%s.",
-                 takes, dn ? " at " : "", depth, dn ? " bits" : "");
+                 takes, dt.len ? " at " : "", depth, dt.len ? " bits" : "");
     uui_label_set_text(&s->now_l, s->now_text);
     build(s);
 }

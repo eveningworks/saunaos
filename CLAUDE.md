@@ -164,7 +164,8 @@ an array sized by its string -- `SAUNAOS_STAMP_ARRAY` (`version.h`), or
 the linker merges strings into it and a `-dirty` id moves what follows
 (`stamp-ok:`); `strcpy()`, `strcat()`, `sprintf()` or a `%s` with no width
 in a `scanf()` -- `strlcpy()`, `strlcat()`, `snprintf()` with the
-DESTINATION's size (`unbounded-ok:`); and, with no waiver, a staged file with
+DESTINATION's size -- and `n += snprintf(buf + n, ...)`, which is
+`k_append()` (`unbounded-ok:`); and, with no waiver, a staged file with
 no tracked source or a program directory without its `component.mk`.
 
 ### Files, comments and history

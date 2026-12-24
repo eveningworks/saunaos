@@ -13,6 +13,7 @@
 #include "win_proto.h"
 #include "kapi.h"
 #include <stdio.h>
+#include "kappend.h"
 
 _Static_assert(WIN_TRAY_OSK == WIN_CARD_COUNT, "a card's item is keyed by its card");
 _Static_assert(WIN_TRAY_KEYS <= 32, "the keys kept fit a mask");
@@ -101,11 +102,11 @@ void tray_fallback_rect(int *x, int *y, int *w, int *h) {
 }
 
 int wm_tray_describe(char *out, int cap) {
-    int n = 0;
-    for (int k = 0; k < WIN_TRAY_KEYS && n < cap; k++)
+    struct k_text t;
+    k_text_init(&t, out, cap > 0 ? (size_t)cap : 0);
+    for (int k = 0; k < WIN_TRAY_KEYS; k++)
         if (g_have & (1u << k))
-            n += snprintf(out + n, (size_t)(cap - n), "%s[%d,%d,%d,%d,%d]", n ? "," : "", k, g_rect[k].x,
-                          g_rect[k].y, g_rect[k].w, g_rect[k].h);
-    if (cap > 0 && n >= cap) n = cap - 1;
-    return n;
+            k_append(&t, "%s[%d,%d,%d,%d,%d]", t.len ? "," : "", k, g_rect[k].x, g_rect[k].y, g_rect[k].w,
+                     g_rect[k].h);
+    return (int)t.len;
 }

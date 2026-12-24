@@ -10,6 +10,7 @@
 #include "gfx.h"     // gfx_back_buffer_bytes() -- the Graphics row
 #include "kmutex.h"
 #include "panic.h"   // panic_owned_here()
+#include "kappend.h"
 
 // driver-none: the display class registry itself
 
@@ -84,13 +85,12 @@ static void read_edid(const struct display_driver *d) {
     g_have_edid = 1;
     // The listed modes, one line: what a driver could set for real.
     char ml[200];
-    int mn = 0;
-    ml[0] = 0;
-    for (int i = 0; i < g_edid.mode_count && mn < (int)sizeof ml - 16; i++)
-        mn += k_snprintf(ml + mn, sizeof ml - (size_t)mn, " %ux%u@%u",
-                         g_edid.mode[i].w, g_edid.mode[i].h, g_edid.mode[i].hz);
+    struct k_text mt;
+    K_TEXT_OVER(&mt, ml);
+    for (int i = 0; i < g_edid.mode_count && mt.len < sizeof ml - 16; i++)
+        k_append(&mt, " %ux%u@%u", g_edid.mode[i].w, g_edid.mode[i].h, g_edid.mode[i].hz);
     klog_printf("display: EDID lists%s%s (%u extension block(s))\n",
-                mn ? "" : " no modes", ml, g_edid.extensions);
+                mt.len ? "" : " no modes", ml, g_edid.extensions);
     klog_printf("display: EDID %s %04x \"%s\" %s %ux%u cm, %d detailed timing(s)\n",
                 g_edid.vendor, g_edid.product, g_edid.name,
                 g_edid.digital ? "digital" : "analog",

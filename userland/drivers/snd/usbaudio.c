@@ -28,6 +28,7 @@
 #include "query_abi.h"
 #include "syscall_abi.h"
 #include "rt/sys.h"
+#include "kappend.h"
 
 // Requests, addressed the way usb_audio_parse's notes describe.
 #define TYPE_OUT_STD_IF   0x01
@@ -742,9 +743,10 @@ static int usbaudio_start(struct snd_dev *dev, uint64_t ring_phys) {
 
 static void usbaudio_stop(struct snd_dev *dev) {
     (void)dev;
-    char at[8 * 7 + 1] = "";
-    for (uint32_t i = 0, o = 0; i < g.run_dry && i < 8; i++)
-        o += (uint32_t)snprintf(at + o, sizeof at - o, " %u", g.run_dry_ms[i]);
+    char at[8 * 7 + 1];
+    struct k_text t;
+    K_TEXT_OVER(&t, at);
+    for (uint32_t i = 0; i < g.run_dry && i < 8; i++) k_append(&t, " %u", g.run_dry_ms[i]);
     fprintf(stderr, "usbaudio: stop after %u ms -- %u event(s), first status "
                     "said %d, nmax %u, %d in flight, %u dry, at ms:%s; "
                     "longest wait %u ms, ending at %u\n",

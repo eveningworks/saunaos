@@ -4,6 +4,14 @@ Each entry of [test-flakes.md](test-flakes.md) longer than a line, in full, unde
 title -- the list stays one line an entry (`check_docs.py` caps it), the evidence lives here.
 An entry deleted from the list (fixed, or its cause found) takes its block with it.
 
+### `cpu16_hostcheck.py`'s "16-bit through the JIT, real seed 3" FAILS EVERY RUN, 20 OF 3514 CASES
+
+**`cpu16_hostcheck.py`'s "16-bit through the JIT, real seed 3" FAILS EVERY RUN, 20 OF 3514 CASES.** 2026-12-24 on the dev host, the same 20 on 876521a3a and with that day's changes, 1 run of each. The failing instructions listed include `66 67 0F A8` (PUSH GS with both size prefixes). Whether the JIT or the host CPU's own answer is the odd one is not known.
+
+### `midi_hostcheck.py` DOES NOT BUILD ITS DRIVER
+
+**`midi_hostcheck.py` DOES NOT BUILD ITS DRIVER.** 2026-12-24 on the dev host: the link in `build()` stops at `undefined reference to usnd_codec_ogg`, on 876521a3a and after it alike: the source list lacks the codec `usnd.c` now names.
+
 ### THE `page-report` KTEST "a refused report gives the frames back unreported" FAILED 1 OF 4 FULL `ktest_run`s ON ONE BUILD
 
 **THE `page-report` KTEST "a refused report gives the frames back unreported" FAILED 1 OF 4 FULL `ktest_run`s ON ONE BUILD.** 2026-12-24, in preflight on 506d18282, which changes nothing under `kernel/`: `after == before` (`kernel/mm/page_report_test.c`), its first failure in the local history. Then 3 of 3 full runs passed on the same build, and 12 of 12 of `--suite page-report` alone (6 with four vCPUs, 6 with one). By reading, `pmm_report_release()` puts back exactly the runs isolated, refused or taken. SUSPECTED, not shown: `before` and `after` are the whole machine's free frames, and the hold stops only the live walk, so another core allocating or freeing one frame between the two reads fails it -- "the held count follows the marks", in the same file, allows for that and this test does not, nor does "a walk hands out isolated whole blocks". To settle it: print the difference, and have another core allocate during the walk.

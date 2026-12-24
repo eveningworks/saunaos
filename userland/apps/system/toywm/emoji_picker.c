@@ -23,6 +23,7 @@
 #include "ui/uui_primitives.h"
 #include "ui/uui_scrollbar.h"
 #include "ui/uui_textbox.h"
+#include "kappend.h"
 
 int emoji_picker_open = 0;
 
@@ -329,14 +330,15 @@ static void insert_seq(int entry, const char *seq) {
         ulogf("emoji: nothing to type %s into\n", e->name);
         return;
     }
-    int len = (int)k_strlen(seq), o = 0;
-    char codes[160] = "";
+    int len = (int)k_strlen(seq);
+    char codes[160];
+    struct k_text ct;
+    K_TEXT_OVER(&ct, codes);
     for (int i = 0, n; i < len; i += n > 0 ? n : 1) {
         uint32_t cp = kutf8_decode(seq + i, len - i, &n);
         wm_client_send_key(windows[kt], (int)cp, 0);
         wm_client_send_key_up(windows[kt], (int)cp, 0);
-        if (o < (int)sizeof codes - 10)
-            o += k_snprintf(codes + o, sizeof codes - (size_t)o, "%sU+%04X", o ? " " : "", (unsigned)cp);
+        if (ct.len < sizeof codes - 10) k_append(&ct, "%sU+%04X", ct.len ? " " : "", (unsigned)cp);
     }
     uemojidata_recent_add(entry);
     ulogf("emoji: inserted %s (%s) into window %d\n", codes, e->name, kt);

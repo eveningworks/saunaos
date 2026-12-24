@@ -13,6 +13,7 @@
 #include "rt/sys.h"         // sys_monotonic_ns() -- the glide's clock
 #include "base/udclick.h"     // a divider's double click fits its column
 #include <stdio.h>
+#include "kappend.h"
 
 // Left/right inset inside a column. Hoisted so natural_size() reserves
 // exactly what the draw uses -- the "one geometry, shared" rule the
@@ -1804,13 +1805,12 @@ static void tb_ops_describe(const void *w, const struct uui_describe *d) {
     }
     // The titles, in the order drawn: which columns a narrow table kept.
     char heads[256];
-    int o = 0;
-    heads[0] = '\0';
-    for (int c = 0; c < t->col_count && o < (int)sizeof heads; c++) {
+    struct k_text ht;
+    K_TEXT_OVER(&ht, heads);
+    for (int c = 0; c < t->col_count; c++) {
         int ac = uui_table_column_at(t, c);
         if (layout_ok(t) && t->col_hidden[ac]) continue;
-        o += snprintf(heads + o, sizeof heads - (size_t)o, "%s%s", o ? "|" : "",
-                      t->cols[ac].title ? t->cols[ac].title : "");
+        k_append(&ht, "%s%s", ht.len ? "|" : "", t->cols[ac].title ? t->cols[ac].title : "");
     }
     uui_describe_str(d, "heads", heads);
     uui_describe_int(d, "selected", t->selected);

@@ -1,5 +1,6 @@
 // strace's records as text -- see utrace.h.
 #include "base/utrace.h"
+#include "kappend.h"
 #include "syscall_abi.h"    // SYS_O_*
 #include "syscall_meta.h"
 #include "rt/sys.h"         // sys_errname()
@@ -181,8 +182,11 @@ void utrace_feed(struct utrace_printer *p, const struct trace_rec *r) {
         p->have_pending = 0;
     } else {
         const char *name = utrace_name(r->nr);
-        n += (size_t)snprintf(line + n, sizeof line - n, "<... %s resumed>", name ? name : "syscall");
-        if (n < sizeof line) utrace_format_ret(line + n, sizeof line - n, r->nr, r);
+        struct k_text t;
+        k_text_init(&t, line + n, sizeof line - n);
+        k_append(&t, "<... %s resumed>", name ? name : "syscall");
+        n += t.len;
+        utrace_format_ret(line + n, sizeof line - n, r->nr, r);
     }
     p->emit(p->ctx, line);
 }

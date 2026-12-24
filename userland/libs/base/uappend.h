@@ -13,6 +13,9 @@
 // there it is K_TEXT_OVER() (kappend.h).
 
 #include "kappend.h"
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 // An empty text that allocates as it is added to.
 void uappend_grow(struct k_text *t);
@@ -21,5 +24,9 @@ void uappend_grow(struct k_text *t);
 char *uappend_take(struct k_text *t);
 // Drops an unfinished one.
 void uappend_free(struct k_text *t);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

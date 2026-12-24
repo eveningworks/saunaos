@@ -39,6 +39,7 @@
 #include "base/uhostname.h"
 #include <stdio.h>
 #include <string.h>
+#include "kappend.h"
 
 // Font-derived, so the window reflows with the session font.
 static int pad(void)       { return utheme_pad() * 2; }
@@ -299,17 +300,19 @@ static int button_w(const struct uui_button *b) {
 // The whole report as text -- what a bug report wants pasted into it.
 static void copy_report(void) {
     static char buf[MAX_ROWS * 96 + 64];
-    int n = snprintf(buf, sizeof buf, "%s\n", g_title);
-    for (int i = 0; i < g_nrows && n < (int)sizeof buf; i++) {
+    struct k_text t;
+    K_TEXT_OVER(&t, buf);
+    k_append(&t, "%s\n", g_title);
+    for (int i = 0; i < g_nrows; i++) {
         const struct row *r = &g_rows[i];
         if (r->heading)
-            n += snprintf(buf + n, sizeof buf - n, "\n%s\n", r->label);
+            k_append(&t, "\n%s\n", r->label);
         else if (r->label[0])
-            n += snprintf(buf + n, sizeof buf - n, "%s: %s\n", r->label, r->value);
+            k_append(&t, "%s: %s\n", r->label, r->value);
         else
-            n += snprintf(buf + n, sizeof buf - n, "%s\n", r->value);
+            k_append(&t, "%s\n", r->value);
     }
-    if (n >= (int)sizeof buf) n = (int)sizeof buf - 1;
+    int n = (int)t.len;
     // SAID EITHER WAY: a Copy that did nothing visible reads as broken.
     strlcpy(g_copy_label, uclip_set_text(buf, n) ? "Copied" : "Copy failed",
             sizeof g_copy_label);

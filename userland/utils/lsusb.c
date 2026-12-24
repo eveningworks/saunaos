@@ -25,6 +25,7 @@
 #include "base/uhwids.h"
 #include <fcntl.h>
 #include <unistd.h>
+#include "kappend.h"
 
 #define VENDOR_NAME_MAX  48
 #define PRODUCT_NAME_MAX 64
@@ -305,8 +306,8 @@ static void decode_desc(const uint8_t *cfg, unsigned total) {
 // device's interfaces, in interface order; "no driver" when none does.
 static const char *drivers_of(const struct query_usb *d) {
     static char out[80];
-    int n = 0, any = 0;
-    out[0] = 0;
+    struct k_text t;
+    K_TEXT_OVER(&t, out);
     for (int k = 0; k < g_if_count; k++) {
         const struct query_usb_if *f = &g_if[k];
         if (f->slot != d->slot || !f->driver[0]) continue;
@@ -314,12 +315,9 @@ static const char *drivers_of(const struct query_usb *d) {
         for (int j = 0; j < k; j++)
             if (g_if[j].slot == d->slot && !strcmp(g_if[j].driver, f->driver)) seen = 1;
         if (seen) continue;
-        n += snprintf(out + n, sizeof out - (size_t)n, "%s%s",
-                      any ? ", " : "driver ", f->driver);
-        if (n >= (int)sizeof out) break;
-        any = 1;
+        k_append(&t, "%s%s", t.len ? ", " : "driver ", f->driver);
     }
-    return any ? out : "no driver";
+    return t.len ? out : "no driver";
 }
 
 int main(int argc, char **argv) {

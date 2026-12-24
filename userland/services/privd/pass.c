@@ -13,6 +13,7 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
+#include "kappend.h"
 
 #define SHADOW     "/etc/shadow"
 
@@ -119,7 +120,8 @@ static int shadow_write(const char *user, const char *hash, int drop) {
     size_t un = strlen(user), cap = strlen(cur) + un + strlen(hash) + 64;
     char *out = malloc(cap);
     if (!out) { free(cur); return -ENOMEM; }
-    size_t o = 0;
+    struct k_text t;                // over a sized buffer: one that grew would leave hashes in freed memory
+    k_text_init(&t, out, cap);
     int done = 0;
     for (char *line = cur; *line; ) {
         char *nl = strchr(line, '\n');
@@ -132,22 +134,22 @@ static int shadow_write(const char *user, const char *hash, int drop) {
             int skip = 0;
             const char *p = rest;
             while (p < line + len && skip < 2) if (*p++ == ':') skip++;
-            o += (size_t)snprintf(out + o, cap - o, "%s:%s:%ld:", user, hash, day);
-            if (skip == 2) { memcpy(out + o, p, (size_t)(line + len - p)); o += (size_t)(line + len - p); }
-            else o += (size_t)snprintf(out + o, cap - o, "0:99999:7:::");
-            out[o++] = '\n';
+            k_append(&t, "%s:%s:%ld:", user, hash, day);
+            if (skip == 2) k_append_n(&t, p, (size_t)(line + len - p));
+            else k_append(&t, "0:99999:7:::");
+            k_append_n(&t, "\n", 1);
             done = 1;
         } else if (len) {
-            memcpy(out + o, line, len);
-            o += len;
-            out[o++] = '\n';
+            k_append_n(&t, line, len);
+            k_append_n(&t, "\n", 1);
         }
         line += len + (nl != NULL);
     }
-    if (!done && !drop) o += (size_t)snprintf(out + o, cap - o, "%s:%s:%ld:0:99999:7:::\n", user, hash, day);
+    if (!done && !drop) k_append(&t, "%s:%s:%ld:0:99999:7:::\n", user, hash, day);
     free(cur);
-    int rc = ufile_replace(SHADOW, out, o, 0, 0, 0600);
-    memset(out, 0, o);
+    // A cut one would lose accounts: the file keeps what it had.
+    int rc = t.cut ? -EOVERFLOW : ufile_replace(SHADOW, out, t.len, 0, 0, 0600);
+    memset(out, 0, t.len);
     free(out);
     return rc;
 }

@@ -22,6 +22,7 @@
 #include "base/human.h"
 #include "version.h"     // SAUNAOS_VERSION, generated -- tools/build/gen_version.sh
 #include "base/ubuild.h"  // ubuild_id: the stamps as arrays
+#include "kappend.h"
 
 #define MANIFEST_MAX (1024u * 1024u)
 #define KERNEL_PATH  "/boot/kernel.bin"
@@ -759,14 +760,14 @@ static void fetch_notes(struct upd_plan *p, const struct upd_hooks *h) {
     }
     if (p->notes_hood) {
         // ONE FOLDED ROW, its summary the count and each area's share.
-        int n = snprintf(line, sizeof line, "<details>\n<summary>Under the hood -- %d change%s "
-                         "you won't see:", p->notes_hood, p->notes_hood == 1 ? "" : "s");
-        for (int a = 0; a < areas && n < (int)sizeof line - 40; a++)
-            n += snprintf(line + n, sizeof line - (size_t)n, "%s %s %d", a ? "," : "",
-                          area_name[a], area_n[a]);
-        if (n > (int)sizeof line - 12) n = (int)sizeof line - 12;
-        snprintf(line + n, sizeof line - (size_t)n, "</summary>\n\n");
-        grow_sink(&md, line, strlen(line));
+        struct k_text t;
+        k_text_init(&t, line, sizeof line);
+        k_append(&t, "<details>\n<summary>Under the hood -- %d change%s you won't see:", p->notes_hood,
+                 p->notes_hood == 1 ? "" : "s");
+        for (int a = 0; a < areas && t.len < sizeof line - 40; a++)   // whole ones: a cut count is a wrong one
+            k_append(&t, "%s %s %d", a ? "," : "", area_name[a], area_n[a]);
+        grow_sink(&md, line, t.len);
+        grow_sink(&md, "</summary>\n\n", 12);
         for (int a = 0; a < areas; a++) {
             snprintf(line, sizeof line, "**%s**\n\n", area_name[a]);
             grow_sink(&md, line, strlen(line));

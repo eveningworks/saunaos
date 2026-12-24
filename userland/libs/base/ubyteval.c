@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "kappend.h"
 
 static const struct { const char *name; int width; } ROWS[UBV_ROWS] = {
     [UBV_BINARY] = { "Binary", 1 },   [UBV_INT8] = { "Int8", 1 },     [UBV_INT16] = { "Int16", 2 },
@@ -63,9 +64,9 @@ static void float_row(const uint8_t *b, int be, int is32, char *out, size_t cap)
 }
 
 static void hexbytes(const uint8_t *b, int n, char *out, size_t cap) {
-    size_t k = 0;
-    for (int i = 0; i < n && k + 3 < cap; i++)
-        k += (size_t)snprintf(out + k, cap - k, "%s%02X", i ? " " : "", b[i]);
+    struct k_text t;
+    k_text_init(&t, out, cap);
+    for (int i = 0; i < n && t.len + 3 < cap; i++) k_append(&t, "%s%02X", i ? " " : "", b[i]);
 }
 
 static void utf8_row(const uint8_t *b, int avail, char *out, size_t cap) {

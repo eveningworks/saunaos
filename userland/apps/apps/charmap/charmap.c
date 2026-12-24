@@ -50,6 +50,7 @@
 #include "ui/uui_statusbar.h"
 #include "ui/uui_textbox.h"
 #include "keyboard.h"
+#include "kappend.h"
 
 #define FONT_DIR   "/usr/share/fonts"
 #define MAX_CPS    4096
@@ -604,12 +605,14 @@ static void draw_emoji_detail(struct ugfx_surface *s, int cw) {
     ugfx_set_font(was);
     // Every code point and byte of a sequence, as many as the line holds;
     // the drawing clips what does not fit.
-    char cps[96] = "", hex[96] = "", line[240];
+    char cps[96], hex[96], line[240];
+    struct k_text ct, ht;
+    K_TEXT_OVER(&ct, cps);
+    K_TEXT_OVER(&ht, hex);
     uint32_t cp[32];
-    for (int i = 0, n = seq_cps(e->seq, cp, 32), o = 0; i < n && o < (int)sizeof cps - 10; i++)
-        o += snprintf(cps + o, sizeof cps - (size_t)o, "%sU+%04X", i ? " " : "", (unsigned)cp[i]);
-    for (int i = 0, o = 0; e->seq[i] && o < (int)sizeof hex - 4; i++)
-        o += snprintf(hex + o, sizeof hex - (size_t)o, "%02X ", (unsigned char)e->seq[i]);
+    for (int i = 0, n = seq_cps(e->seq, cp, 32); i < n && ct.len < sizeof cps - 10; i++)
+        k_append(&ct, "%sU+%04X", i ? " " : "", (unsigned)cp[i]);
+    for (int i = 0; e->seq[i] && ht.len < sizeof hex - 4; i++) k_append(&ht, "%02X ", (unsigned char)e->seq[i]);
     int b = uunicode_block_of(e->cp);
     snprintf(line, sizeof line, "%s    UTF-8 %s   %s", cps, hex, b >= 0 ? uunicode_block(b)->name : "");
     ugfx_draw_string_clipped(s, x, ty + lh + pad / 2, room, line, dim, panel);

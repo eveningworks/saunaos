@@ -4,6 +4,7 @@
 #include "ui/uui_scrollbar.h"   // the thumbs a frame drew
 #include "base/ugrow.h"
 #include <stdlib.h>
+#include "base/uappend.h"
 
 // Fill a request's `text` from a NUL-terminated string, truncating to
 // fit. Shared by the title and the app id -- both ride that one field
@@ -224,17 +225,16 @@ void thumbs_log(void) {
     const struct uui_thumb_rec *r;
     int n = uui_scrollbar_record_end(&r);
     if ((g_btn_held & 0x1) || uui_anim_pending()) return;
-    int cap = 48 + n * 80, len;
-    char *line = malloc((size_t)cap);
+    struct k_text t;
+    uappend_grow(&t);
+    k_append(&t, "uapp: thumbs pid %d: %d", sys_getpid(), n);
+    for (int i = 0; i < n; i++)
+        k_append(&t, "%s%c %d %d %d %d in %d %d", i ? ", " : " -- ", r[i].horiz ? 'h' : 'v', r[i].x, r[i].y,
+                 r[i].w, r[i].h, r[i].track, r[i].track_len);
+    k_append(&t, "\n");
+    int len = (int)t.len;
+    char *line = uappend_take(&t);
     if (!line) return;
-    len = snprintf(line, (size_t)cap, "uapp: thumbs pid %d: %d", sys_getpid(), n);
-    for (int i = 0; i < n && len < cap; i++)
-        len += snprintf(line + len, (size_t)(cap - len), "%s%c %d %d %d %d in %d %d", i ? ", " : " -- ",
-                        r[i].horiz ? 'h' : 'v', r[i].x, r[i].y, r[i].w, r[i].h,
-                        r[i].track, r[i].track_len);
-    if (len > cap - 2) len = cap - 2;   // cannot happen at 80 a thumb; never past the end
-    line[len++] = '\n';
-    line[len] = '\0';
     if (!g_thumbs_prev || strcmp(line, g_thumbs_prev)) {
         ulog(line);
         if (UGROW(g_thumbs_prev, g_thumbs_prev_cap, len + 1)) memcpy(g_thumbs_prev, line, (size_t)len + 1);

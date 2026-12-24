@@ -1,11 +1,17 @@
 #!/usr/bin/env python3
-"""Refuse a string call that writes with no idea how big its destination is.
+"""Refuse a string call that can write past its destination: strcpy() and kin, and `n += snprintf()`.
 
 strcpy(), strcat(), sprintf(), vsprintf(), stpcpy() and gets() write until
 the SOURCE ends, and so does scanf()'s `%s` or `%[` with no width. When the
 source is longer than the destination they overwrite whatever follows it.
 A call that is safe today, because something above it checked the length, is
 one edit away from not being.
+
+`n += snprintf(buf + n, cap - n, ...)` is the same write one step later.
+snprintf() returns the length it WANTED: a piece cut off puts `n` past
+`cap`, `cap - n` wraps to a huge size, and the next piece lands outside.
+/bin/httpd sent a client memory past its page that way, for a folder of long
+names (2026-12-24).
 
 THE RULE, in kernel/ and userland/ outside third_party/: name the
 DESTINATION's size.
@@ -14,12 +20,14 @@ DESTINATION's size.
     strcat(d, s)          strlcat(d, s, sizeof d)       (k_strlcat)
     sprintf(d, ...)       snprintf(d, sizeof d, ...)    (k_snprintf), or asprintf()
     sscanf(s, "%s", d)    sscanf(s, "%15s", d)          (one less than sizeof d)
+    n += snprintf(d + n, ...)    k_append(&t, ...)      (kappend.h; base/uappend.h's grows)
 
 `sizeof d` is the pointer's size when `d` is a parameter or came from
 malloc(): pass the capacity along. A copy of a whole string is strdup().
 
 libc still DEFINES the C ones, for ported programs; a definition or a
-prototype is not a call. strncpy()/strncat() are not refused: they have a
+prototype is not a call. `int w = snprintf(d + n, cap - n, ...)` followed by
+a test of `w` is not refused. strncpy()/strncat() are not refused: they have a
 bound, whatever else is wrong with them.
 
 THE WAIVER, on the line or in the comment line above it:
@@ -54,6 +62,7 @@ INSTEAD = {
 }
 # Not a member's name (`ops->gets(`), and k_strcpy() counts: it was deleted on purpose.
 CALL_RE = re.compile(r"(?<![\w.>])(?:k_|__builtin_)?(%s)\s*\(" % "|".join(INSTEAD))
+SUM_RE = re.compile(r"\+=\s*(?:\(\s*[a-z_][\w ]*\)\s*)?(?:k_|__builtin_)?v?snprintf\s*\(")
 SCANF_RE = re.compile(r"(?<![\w.>])(v?[fs]?scanf)\s*\(")
 DECL_RE = re.compile(r"^\s*(?:(?:extern|static|inline)\s+)*(?:int|char)\s*\**\s*$")
 STRING_RE = re.compile(r'"(?:[^"\\\n]|\\.)*"')
@@ -82,6 +91,9 @@ def find(raw):
     for m in CALL_RE.finditer(code):
         if not DECL_RE.match(code[code.rfind("\n", 0, m.start()) + 1:m.start()]):
             add(m.start(), f"{m.group(1)}() does not know its destination's size: {INSTEAD[m.group(1)]}")
+    for m in SUM_RE.finditer(code):
+        add(m.start(), "`+= snprintf()` adds the length it WANTED, past the buffer once a piece is cut: "
+                       "k_append() (kappend.h, or base/uappend.h for a text that grows)")
     for m in SCANF_RE.finditer(code):
         fmt = "".join(s[1:-1] for s in STRING_RE.findall(raw[m.start():span_end(code, m.end())]))
         if BARE_RE.search(fmt.replace("%%", "")):
@@ -101,7 +113,7 @@ def scan():
                 with open(path, encoding="utf-8", errors="replace") as fh:
                     raw = fh.read()
                 files += 1
-                if not CALL_RE.search(raw) and "scanf" not in raw:
+                if not CALL_RE.search(raw) and "scanf" not in raw and not SUM_RE.search(raw):
                     continue
                 for line, what, ok in find(raw):
                     (waived if ok else bad).append(f"{os.path.relpath(path, ROOT)}:{line}: {what}")
@@ -113,11 +125,16 @@ REFUSED = [
     "k_strcpy(d, s);", "strcpy (d, s);", "gets(d);", "sscanf(s, \"%s\", d);", "sscanf(s, \"%d %[^;]\", &n, d);",
     "fscanf(f, \"%d\"\n    \" %ls\", &n, d);", "// strcpy-ish\nstrcpy(d, s);",
     "strcpy(a, b);   // unbounded-ok: this one\nstrcpy(d, s);",
+    "n += snprintf(b + n, sizeof b - n, \"%d\", 1);", "*len += (size_t)snprintf(*o + *len, c, \"x\");",
+    "at +=\n    (unsigned long)k_snprintf(at, end - at, \"x\");", "n += vsnprintf(b + n, c - n, f, ap);",
+    "#define ADD(...) n += (size_t)snprintf(b + n, cap - n, __VA_ARGS__)",
 ]
 ALLOWED = [
     "strlcpy(d, s, sizeof d);", "snprintf(d, sizeof d, \"%s\", s);", "// strcpy(d, s);", "puts(\"strcpy(d, s)\");",
     "char *strcpy(char *dst, const char *src);", "int sprintf(char *out, const char *fmt, ...) {",
     "sscanf(s, \"%15s %*s %3[ab] %%s %2c\", d, e, f);", "src->gets(d);", "my_strcpy(d, s);",
+    "int w = snprintf(b + n, cap - n, \"x\");\nif (w < 0 || (size_t)w >= cap - n) return 0;\nn += (size_t)w;",
+    "k_append(&t, \"%s\", s);", "// n += snprintf(b + n, c - n, f);",
     "// unbounded-ok: the test's subject\nstrcpy(d, s);", "strcpy(d, s);   // unbounded-ok: the test's subject",
 ]
 
