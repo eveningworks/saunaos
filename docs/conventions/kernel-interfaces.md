@@ -95,9 +95,10 @@ this the obvious way), not from how much history it accumulated.
   has an address space and no scheduler slot, and reading the
   parent from `procs[current_index]` made its children inherit nothing
   (use `vmm_current_pml4()`). **A spawned child INHERITS the whole
-  table**, which is why no `fork()` is needed for `>` and `<` -- the
+  table**, which is why no `fork()` is needed for `>` -- the
   shell redirects itself around the spawn, exactly what `posix_spawn()`
-  exists for. **The console and the kernel log are different kinds** so stdout can be
+  exists for (`<` and `2>` are the spawn's own `stdin_fd` and
+  `stderr_fd`). **The console and the kernel log are different kinds** so stdout can be
   redirected without dragging stderr along. And **when a refcount moves
   down a layer, delete the old one**: `SYS_SPAWN` kept its
   `pipe_add_writer()` after the child began taking a reference to the

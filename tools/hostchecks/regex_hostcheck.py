@@ -83,6 +83,17 @@ int main(void) {
             printf("%d %d %d\n", i, (int)m[0].rm_so, (int)m[0].rm_eo);
         else
             printf("%d NOMATCH\n", i);
+        // The same input as a RANGE of a longer string, which must not be
+        // looked at outside it. NOTBOL: glibc and BSD differ on `^` there.
+        char wide[1024];
+        int n = (int)strlen(c->input);
+        snprintf(wide, sizeof wide, "ab%scd", c->input);
+        m[0].rm_so = 2;
+        m[0].rm_eo = 2 + n;
+        if (regexec(&re, wide, 10, m, REG_STARTEND | REG_NOTBOL) == 0)
+            printf("%d STARTEND %d %d\n", i, (int)m[0].rm_so, (int)m[0].rm_eo);
+        else
+            printf("%d STARTEND NOMATCH\n", i);
         regfree(&re);
     }
     for (int i = 0; i < RX_BAD_COUNT; i++) {

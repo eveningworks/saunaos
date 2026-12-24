@@ -217,8 +217,8 @@ this the obvious way), not from how much history it accumulated.
   window-, query-, setting-, spawn- and signal-shaped, `sys_stat` (there
   is deliberately no `stat()` -- `<sys/stat.h>` says why), `sys_listdir`
   where a program wants the raw array rather than `<dirent.h>`'s `DIR`,
-  and `sys_print`, which `base/cmd.h` uses on purpose because fd 2 is the
-  kernel log here.
+  and `sys_print`/`sys_eprint`, which `base/cmd.h` uses because they are
+  unbuffered: an error cannot be left in a stream nobody flushed.
 
   **Two traps a mechanical rename walks straight into**, both found by
   the compiler when this conversion was done and neither visible in a

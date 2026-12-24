@@ -55,8 +55,8 @@ int main(void) {
     utest_check(RUN(&PLAIN, "-vvv") == 0 && n_verbose == 3 && RUN(&PLAIN, "-v", "--verbose", "-1v") == 0 &&
                 n_verbose == 3 && RUN(&PLAIN, "x") == 0 && n_verbose == 0,
                 "a counted option counts every occurrence, bundled, long or apart");
-    utest_check(RUN(&PLAIN, "-1C") == 0 && f_one && f_cols && f_cols == f_one,
-                "a bundle sets both, at the same position");
+    utest_check(RUN(&PLAIN, "-1C") == 0 && f_one && f_cols > f_one && RUN(&PLAIN, "-C1") == 0 && f_one > f_cols,
+                "a bundle sets both, each letter a position of its own");
     utest_check(RUN(&PLAIN, "-1", "-C") == 0 && f_cols > f_one && RUN(&PLAIN, "-C", "-1") == 0 && f_one > f_cols,
                 "a flag holds the position of its last occurrence, so the last of a pair wins");
     utest_check(RUN(&PLAIN, "--file=a.cfg") == 0 && v_file && !strcmp(v_file, "a.cfg") &&

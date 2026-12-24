@@ -30,6 +30,10 @@ static int progress(struct ufileop *s, const struct ufileop_policy *p,
     return 0;
 }
 
+static void landed(const struct ufileop_policy *p, const char *src, const char *dst) {
+    if (p && p->on_done) p->on_done(p->ctx, src, dst);
+}
+
 // `keep_owner`: the source's owner, and its permission bits where its disk
 // keeps them (SYS_STAT_MODE) -- a type's default copied over would strip
 // a program's exec bit. libc's chown/stat: the runtime's sys_chown and
@@ -221,6 +225,7 @@ static int copy_file(struct ufileop *s, const struct ufileop_policy *p,
     free(aside);
     take_owner(s, p, src, dst);
     if (copied) *copied = 1;
+    landed(p, src, dst);
     return keep_going;
 }
 
@@ -264,6 +269,7 @@ static int copy_tree(struct ufileop *s, const struct ufileop_policy *p,
         return 1;
     }
     take_owner(s, p, src, dst);
+    landed(p, src, dst);
     char *dst_copy = strdup(dst);
     if (!dst_copy || !queue_push(s, p, strdup(src), dst_copy)) {
         if (!dst_copy) report(s, p, dst, ENOMEM);
@@ -296,6 +302,7 @@ static int copy_tree(struct ufileop *s, const struct ufileop_policy *p,
                     report(s, p, dp, sys_errno());
                 } else {
                     take_owner(s, p, sp, dp);
+                    landed(p, sp, dp);
                     if (!p || !p->enter_dir || p->enter_dir(p->ctx, sp)) {
                         queue_push(s, p, sp, dp);   // the queue owns both now
                         sp = dp = 0;
@@ -440,6 +447,7 @@ static void move_to(const char *src, char **dstp, int is_dir,
     if (sys_rename(src, dst) == 0) {
         if (aside) sys_unlink(aside);
         free(aside);
+        landed(p, src, dst);
         return;
     }
 

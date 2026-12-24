@@ -86,6 +86,10 @@ struct ufileop_policy {
     // and the overall result still says FAILED.
     void (*on_error)(void *ctx, const char *path, int err);
 
+    // `src` is now at `dst`: a file copied or moved, or a folder made or
+    // moved whole. What `cp -v` prints. NULL for nobody listening.
+    void (*on_done)(void *ctx, const char *src, const char *dst);
+
     // May a tree copy go INTO this source directory? 0 makes it on the
     // destination EMPTY and copies nothing below it -- a mount point,
     // for a copy that stays on one filesystem (`cp -x`, rsync's -x).

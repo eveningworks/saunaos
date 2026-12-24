@@ -641,12 +641,12 @@ typed `strace foo > out.txt` is still sitting at the terminal their
 shell reads from. Three things about that:
 
 - **fd 1 and not fd 2, which is where real strace puts it**, because
-  **fd 2 in this OS is the KERNEL LOG** rather than a second terminal
+  **fd 2 in this OS was then the KERNEL LOG** rather than a second terminal
   stream (`kernel/proc/syscall_fd.c` hands every process a KLOG
   description for it). A trace written "to stderr" here would be
   perfectly recorded in `dmesg` and invisible to the person who typed
-  the command -- the same trap `userland/libs/base/cmd.h` and `/bin/ls`
-  already document, and the same answer they reached.
+  the command. (It is the terminal's wherever there is one now, and
+  `base/cmd.h` and `/bin/ls` write there; strace has not been moved.)
 - **The trace is not written INTO fd 1; it goes to the terminal fd 1
   NAMES.** So `strace foo | grep x` greps `foo`'s output and never the
   trace, which is the separation real strace uses stderr to get.
@@ -1214,7 +1214,7 @@ one.** With a file argument fd 0 is the terminal and the file is the
 content; in `cmd | less` fd 0 is the pipe and fd 1 is the terminal. One
 rule -- the first of fd 0 and fd 1 that `isatty()` agrees with -- covers
 both without the program knowing which case it is in. fd 2 is excluded
-deliberately: here it is the kernel log, not a second terminal stream.
+deliberately: it was the kernel log then, and `2>` can point it anywhere now.
 
 **Why not build /dev/tty**, which is what Unix would do and what was
 considered first. It would need a per-process controlling terminal --
@@ -1643,12 +1643,12 @@ is friendlier for `rm *.bak` with no backups and hostile to every
 holds both functions to glibc's answers.
 
 **Subshells fork; programs still spawn** (2026-11-29). `( list )`,
-`a && b &` and a backgrounded builtin need a second copy of the
+`a && b &`, a backgrounded builtin and `$(cmd)` (2026-12-24) need a second copy of the
 shell, and `fork()` is that copy for free: the tokens, the aliases and
 the variables are already in it. Spawning `/bin/tosh -c TEXT` instead
 (PowerShell's `Start-Job` shape) was declined: the line would be
 re-joined and re-parsed, quoting has to survive the trip, and this
-session's aliases do not cross. The fork is used ONLY for those three;
+session's aliases do not cross. The fork is used ONLY for those;
 a program is still `SYS_SPAWN` with the group on the call, because
 spawn's atomic `SPAWN_FOREGROUND` hand-over has no race to close and a
 pure-program pipeline behind `&` gains nothing from a copy of the shell.

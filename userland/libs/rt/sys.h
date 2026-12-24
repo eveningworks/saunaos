@@ -1172,7 +1172,7 @@ struct sys_spawn_opts {
     // Refused with E2BIG if the flattened vector exceeds SPAWN_ARGS_MAX.
     char *const *argv;
     char      **env;    // NULL for an empty environment, not for `environ`
-    int         stdin_fd;   // pipe read end or socket, or -1
+    int         stdin_fd;   // anything readable, or -1
     int         stdout_fd;  // pipe write end or socket, or -1
     // Anything writable, SPAWN_FD_LOG or SPAWN_FD_KMSG; -1 inherits the
     // caller's fd 2.

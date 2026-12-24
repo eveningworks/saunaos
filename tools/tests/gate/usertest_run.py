@@ -425,6 +425,13 @@ TESTS = [
     # --reference, and mkdir -m, against GNU coreutils' results.
     # SPAWNED: it spawns them and waits.
     ("modecmd_test", None, None, None),
+    # /bin/cp and mv with several sources, -n and -v, df PATH, tail -f over
+    # two growing files, less past its old 256 KB -- each command's errors
+    # on fd 2 and only there. SPAWNED: it spawns them and waits.
+    ("filecmd_test", None, None, None),
+    # less's `/` find as the bytes it paints, and cp -i's question, on a
+    # pty. SPAWNED: it spawns them.
+    ("ttycmd_test", None, None, None),
     # base/ulru.h, the hash table + LRU list under ugfx's and uglyph's
     # glyph caches: find order, eviction, growth past 256 buckets.
     ("ulru_test", 0, ["all checks passed"], None),

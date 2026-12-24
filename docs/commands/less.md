@@ -20,12 +20,18 @@ back, arrows by line, `g`/Home and `G`/End to the ends, `q` to quit; a
 status line shows the position. With no argument it reads STDIN, so
 `ls -l | less` works.
 
+**`/` finds.** Type a pattern and press Enter: the page moves to the
+next match and every match is shown in reverse video, with `2 of 3` on
+the status line. `n` goes to the next one and `N` to the previous,
+round the end; `/` with nothing typed repeats the last pattern, and Esc
+takes the marks away. The pattern is a regular expression, as `grep -E`
+takes, and capital letters count. `doc` pages the same way.
+
 **Keys come from the first of fd 0 and fd 1 that is a terminal.** With a
 file argument fd 0 is the terminal and the file is the content; in
 `cmd | less` fd 0 is the pipe and fd 1 is the terminal. Both land on the
 right descriptor without the program knowing which case it is in, and fd
-2 is deliberately not a candidate -- it is the kernel log here, not a
-second terminal stream.
+2 is deliberately not a candidate: `2>&1` and `2>file` point it anywhere.
 
 **With no terminal at all it dumps rather than refuses.** `cmd | less >
 out.txt` writes everything and exits, which is what `cat` would have
@@ -48,5 +54,5 @@ The key descriptor is put into raw mode and put back before the program
 returns -- a pager that left the terminal raw would hand the shell a
 prompt with no echo, which looks exactly like a hung machine. Page
 height comes from `SYS_CONSOLE_SIZE`, not a baked 80x25, because the
-console is font-derived. Holds the input in memory (256 KB cap, then
+console is font-derived. Holds the input in memory (64 MB cap, then
 says TRUNCATED) because a pipe cannot be rewound.

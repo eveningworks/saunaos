@@ -20,8 +20,8 @@ failure the others would not catch:
    NOTHING. If the ring-0 REPL were still reading, the file appears.
    That is stdin_test.py's claim probe, pointed at the boot path.
 
-3. **A typed line runs a program.** `file_test` (a /tests ELF on tosh's
-   PATH) writes /filetest.txt, checked over the debug console -- a round
+3. **A typed line runs a program.** `touch` (a /bin ELF on tosh's
+   PATH) makes /tmp/filetest.txt, checked over the debug console -- a round
    trip from a keystroke through the key ring, a parked process's
    trapframe, a parsed line and a spawn. Nothing shorter satisfies it.
 
@@ -89,7 +89,10 @@ from harness import Results, copy_disk  # noqa: E402
 
 VM = toolpath.tool("vm.py")
 PROBE = "/kprobe.txt"
-MADE = "/filetest.txt"
+# In /tmp, like every file below: the console shell is an ordinary user's,
+# and / is root's.
+MADE = "/tmp/filetest.txt"
+MAKE = f"touch {MADE}"
 
 
 
@@ -112,28 +115,24 @@ def vm_run(disk, instance, *argv):
 
 
 def finished_names(dbg, timeout=20.0):
-    """`/`'s names once a typed `file_test` has FINISHED -- never after a
-    fixed sleep. Its first launch under TCG can outlast 2.5 s, and then a
-    check read `/` too early and the next keys went to file_test rather
-    than the shell. `filetest.bin` is the file it writes LAST, so its
-    arrival means it is done; it is removed again for the next run.
-    Returns the names as they were, so a check that it never arrived
+    """The names in `/` and `/tmp` once a typed MAKE has done its work --
+    never after a fixed sleep: a first launch under TCG can outlast 2.5 s.
+    Returned as they were at the end, so a check that it never arrived
     still fails on what was there."""
     deadline = time.time() + timeout
     names = root_names(dbg)
-    while "filetest.bin" not in names and time.time() < deadline:
+    while "filetest.txt" not in names and time.time() < deadline:
         time.sleep(0.5)
         names = root_names(dbg)
-    dbg.send("sh rm /filetest.bin")
     return names
 
 
 def root_names(dbg):
-    """The names in `/` as a SET of exact entries -- never a substring
+    """The names in `/` and `/tmp` as a SET of exact entries -- never a substring
     search over the raw reply, which cannot tell a file called
     `-kprobe.txt` (the harness typing the wrong key) from the property
     being asserted. stdin_test.py paid for that one."""
-    out = dbg.send("sh ls /") or ""
+    out = (dbg.send("sh ls /") or "") + "\n" + (dbg.send("sh ls /tmp") or "")
     names = set()
     for line in out.splitlines():
         for tok in line.split():
@@ -319,7 +318,7 @@ def main():
               "kprobe.txt" not in root_names(dbg))
 
         print("a typed line reaches the ring-3 shell")
-        type_line(flow, "file_test")
+        type_line(flow, MAKE)
         names = finished_names(dbg)
         check("a program spawned from the typed line ran",
               "filetest.txt" in names, " ".join(sorted(names)))
@@ -349,7 +348,7 @@ def main():
         check("a shell is on the console again", bool(row2) and row2[1] == 4,
               f"pid {row2[0]} state {row2[1]}" if row2 else "no tosh row")
 
-        type_line(flow, "file_test")
+        type_line(flow, MAKE)
         names = finished_names(dbg)
         check("the restarted shell runs a typed line", "filetest.txt" in names)
         check("the kernel shell did not take the console back in the gap",
@@ -366,14 +365,14 @@ def main():
         # merely looks plausible cannot satisfy them.
         print("the shared line editor at the console")
 
-        # 1. Cursor movement. `zfile_test` is not a program; Home then
-        #    Delete removes the leading z and leaves `file_test`, which
+        # 1. Cursor movement. `ztouch` is not a program; Home then
+        #    Delete removes the leading z and leaves `touch`, which
         #    is. An append-only editor cannot pass this: Home and Delete
-        #    would be ignored and `zfile_test: not found` is all that
+        #    would be ignored and `ztouch: not found` is all that
         #    happens.
         dbg.send(f"sh rm {MADE}")
         time.sleep(0.4)
-        flow.type_command("zfile_test")
+        flow.type_command("z" + MAKE)
         flow.session.send_key("home")
         time.sleep(0.2)
         flow.session.send_key("delete")
@@ -391,7 +390,7 @@ def main():
         flow.type_command("rescue touch /kprobe.txt")
         flow.session.combo(["ctrl", "u"])
         time.sleep(0.3)
-        type_line(flow, "file_test")
+        type_line(flow, MAKE)
         names = finished_names(dbg)
         check("Ctrl-U killed the line before it ran",
               "kprobe.txt" not in names and "filetest.txt" in names,
@@ -430,21 +429,21 @@ def main():
         # cat`, a completely different path from the one being tested.
         print("the environment")
 
-        dbg.send("sh rm /envprobe.txt")
+        dbg.send("sh rm /tmp/envprobe.txt")
         time.sleep(0.4)
-        type_line(flow, "/tests/env_child PATH > /envprobe.txt")
+        type_line(flow, "/tests/env_child PATH > /tmp/envprobe.txt")
         time.sleep(2.5)
-        out = dbg.send("sh cat /envprobe.txt") or ""
+        out = dbg.send("sh cat /tmp/envprobe.txt") or ""
         check("init's PATH reaches a grandchild through the ring-3 shell",
               "/bin" in out, out.strip()[:60])
         # The negative half: a variable nothing set must be absent, or
         # "it found something" would be satisfied by an environment full
         # of noise.
-        dbg.send("sh rm /envprobe.txt")
+        dbg.send("sh rm /tmp/envprobe.txt")
         time.sleep(0.4)
-        type_line(flow, "/tests/env_child NOSUCHVAR > /envprobe.txt")
+        type_line(flow, "/tests/env_child NOSUCHVAR > /tmp/envprobe.txt")
         time.sleep(2.5)
-        out = dbg.send("sh cat /envprobe.txt") or ""
+        out = dbg.send("sh cat /tmp/envprobe.txt") or ""
         check("and a variable nobody set is reported unset",
               "(unset)" in out, out.strip()[:60])
 
@@ -452,33 +451,33 @@ def main():
         # by anything the shell reports about itself.
         print("redirection")
 
-        dbg.send("sh rm /redir.txt")
+        dbg.send("sh rm /tmp/redir.txt")
         time.sleep(0.4)
         # An EXTERNAL program: /bin/hello writes to fd 1 and exits, and
         # is told nothing about the file.
-        type_line(flow, "hello > /redir.txt")
+        type_line(flow, "hello > /tmp/redir.txt")
         time.sleep(2.5)
-        out = dbg.send("sh cat /redir.txt") or ""
+        out = dbg.send("sh cat /tmp/redir.txt") or ""
         check("`>` sends an external program's output to a file",
               "Hello" in out, out.strip()[:60])
 
         # `>>` appends where `>` truncated. Running the same command
         # twice must leave TWO copies -- a `>>` that silently truncated
         # would leave one and look identical to a working `>`.
-        type_line(flow, "hello >> /redir.txt")
+        type_line(flow, "hello >> /tmp/redir.txt")
         time.sleep(2.5)
-        out = dbg.send("sh cat /redir.txt") or ""
+        out = dbg.send("sh cat /tmp/redir.txt") or ""
         check("`>>` appends rather than truncating",
               out.count("Hello") >= 2, f"{out.count('Hello')} copies")
 
         # `<` points fd 0 at a file. /tests/catin reads stdin and writes
         # it out, so this is a round trip through both redirections at
         # once -- and it can only work if the CHILD inherited fd 0.
-        dbg.send("sh rm /redir_in.txt")
+        dbg.send("sh rm /tmp/redir_in.txt")
         time.sleep(0.4)
-        type_line(flow, "catin < /redir.txt > /redir_in.txt")
+        type_line(flow, "catin < /tmp/redir.txt > /tmp/redir_in.txt")
         time.sleep(2.5)
-        out = dbg.send("sh cat /redir_in.txt") or ""
+        out = dbg.send("sh cat /tmp/redir_in.txt") or ""
         check("`<` feeds a file to a program's stdin",
               "Hello" in out, out.strip()[:60])
 
@@ -493,11 +492,11 @@ def main():
         # of the three that remain, and each of those has to be one:
         # `cd` changes the shell's own directory, and `pwd`/`help` have
         # no /bin twin.
-        dbg.send("sh rm /redir_ls.txt")
+        dbg.send("sh rm /tmp/redir_ls.txt")
         time.sleep(0.4)
-        type_line(flow, "pwd > /redir_ls.txt")
+        type_line(flow, "pwd > /tmp/redir_ls.txt")
         time.sleep(2.0)
-        out = dbg.send("sh cat /redir_ls.txt") or ""
+        out = dbg.send("sh cat /tmp/redir_ls.txt") or ""
         check("a builtin's output redirects too", "/" in out, out.strip()[:60])
 
         # --- WHO OWNS THE CONSOLE, AND WHAT IS WAITING FOR IT --------
@@ -526,11 +525,11 @@ def main():
         # ring-3 process: the `#` prompt reaches it through the legacy
         # loader, which is a different caller with no scheduler slot, so
         # a check run only there would prove the wrong half.
-        dbg.send("sh rm /klog.txt")
+        dbg.send("sh rm /tmp/klog.txt")
         time.sleep(0.4)
-        type_line(flow, "dmesg -n 5 > /klog.txt")
+        type_line(flow, "dmesg -n 5 > /tmp/klog.txt")
         time.sleep(2.5)
-        out = dbg.send("sh cat /klog.txt") or ""
+        out = dbg.send("sh cat /tmp/klog.txt") or ""
         # STRUCTURAL, not a content match, and the first draft of this
         # got it wrong in an instructive way: it looked for a boot line
         # ("SaunaOS:"), which `-n 5` can never show, because -n tails the
@@ -554,11 +553,11 @@ def main():
         check("...and -n tails rather than dumping the whole ring",
               0 < len(stamped) <= 8, f"{len(stamped)} lines")
 
-        dbg.send("sh rm /tty.txt")
+        dbg.send("sh rm /tmp/tty.txt")
         time.sleep(0.4)
-        type_line(flow, "tty > /tty.txt")
+        type_line(flow, "tty > /tmp/tty.txt")
         time.sleep(2.5)
-        out = dbg.send("sh cat /tty.txt") or ""
+        out = dbg.send("sh cat /tmp/tty.txt") or ""
         check("`tty` names the shell as the console's owner",
               f"pid {shell_pid} (" in out, out.strip()[:90])
         # A console with an owner and no foreground group is the state
@@ -579,11 +578,11 @@ def main():
               "read by a ring-3 process through fd 0" in out
               and "compositor" not in out, out.strip()[:90])
 
-        dbg.send("sh rm /ps.txt")
+        dbg.send("sh rm /tmp/ps.txt")
         time.sleep(0.4)
-        type_line(flow, "ps > /ps.txt")
+        type_line(flow, "ps > /tmp/ps.txt")
         time.sleep(2.5)
-        out = dbg.send("sh cat /ps.txt") or ""
+        out = dbg.send("sh cat /tmp/ps.txt") or ""
         # The shell is blocked waiting for the very job writing this
         # file, so its row must say so. Asserting on the TOSH row rather
         # than on the whole listing: init is also in waitpid, and a
@@ -615,9 +614,9 @@ def main():
         # (the debug console's `sh cat`), so the editor claiming success
         # proves nothing on its own.
         print("the editor, as a /bin program")
-        dbg.send("sh rm /edit_probe.txt")
+        dbg.send("sh rm /tmp/edit_probe.txt")
         time.sleep(0.4)
-        type_line(flow, "edit /edit_probe.txt")
+        type_line(flow, "edit /tmp/edit_probe.txt")
         time.sleep(2.5)
         flow.session.send_text("hello")
         time.sleep(0.6)
@@ -625,7 +624,7 @@ def main():
         time.sleep(1.5)
         flow.session.send_key("f3")   # exit
         time.sleep(1.5)
-        out = dbg.send("sh cat /edit_probe.txt") or ""
+        out = dbg.send("sh cat /tmp/edit_probe.txt") or ""
         check("`edit` saves what was typed into it",
               "hello" in out, out.strip()[:60])
 
@@ -633,9 +632,9 @@ def main():
         # or never returned at all, would pass the check above and leave
         # a dead shell. So the shell must run something afterwards --
         # and F3 must have been what ended it, not a crash.
-        dbg.send("sh rm /filetest.txt")
+        dbg.send("sh rm /tmp/filetest.txt")
         time.sleep(0.4)
-        type_line(flow, "file_test")
+        type_line(flow, MAKE)
         check("...and the shell is still usable after it exits",
               "filetest.txt" in finished_names(dbg))
 
@@ -647,22 +646,22 @@ def main():
         # which is what lets B ever see EOF.
         print("pipelines")
 
-        dbg.send("sh rm /pipe_out.txt")
+        dbg.send("sh rm /tmp/pipe_out.txt")
         time.sleep(0.4)
         # hello writes one line; catin copies stdin to stdout. Asserted
         # through a file, so nothing depends on what the shell echoes.
-        type_line(flow, "hello | catin > /pipe_out.txt")
-        out, took = cat_when(dbg, "/pipe_out.txt", lambda o: "Hello" in o)
+        type_line(flow, "hello | catin > /tmp/pipe_out.txt")
+        out, took = cat_when(dbg, "/tmp/pipe_out.txt", lambda o: "Hello" in o)
         check("a two-stage pipeline carries data between processes",
               "Hello" in out, f"{out.strip()[:60]} after {took:.1f}s")
 
         # THREE stages, so the loop is exercised rather than a special
         # case for two. Each catin is a real process copying the stream
         # on, so the text has to survive two pipes.
-        dbg.send("sh rm /pipe3.txt")
+        dbg.send("sh rm /tmp/pipe3.txt")
         time.sleep(0.4)
-        type_line(flow, "hello | catin | catin > /pipe3.txt")
-        out, took = cat_when(dbg, "/pipe3.txt", lambda o: "Hello" in o)
+        type_line(flow, "hello | catin | catin > /tmp/pipe3.txt")
+        out, took = cat_when(dbg, "/tmp/pipe3.txt", lambda o: "Hello" in o)
         check("a three-stage pipeline works, not just two",
               "Hello" in out, f"{out.strip()[:60]} after {took:.1f}s")
 
@@ -670,13 +669,13 @@ def main():
         # shell's own sink, so this is the check that its output reaches
         # a pipe at all. `pwd` rather than `ls`, which is a /bin program
         # now; see the redirection check above.
-        dbg.send("sh rm /pipe_ls.txt")
+        dbg.send("sh rm /tmp/pipe_ls.txt")
         time.sleep(0.4)
-        type_line(flow, "pwd | catin > /pipe_ls.txt")
-        out, took = cat_when(dbg, "/pipe_ls.txt",
+        type_line(flow, "cd /; pwd | catin > /tmp/pipe_ls.txt")
+        out, took = cat_when(dbg, "/tmp/pipe_ls.txt",
                              lambda o: any(ln.strip() == "/" for ln in o.splitlines()))
         # A LINE that is exactly `/`, pwd's answer at the root: `"/" in
-        # out` passed on `cat: /pipe_ls.txt: no such file`, the very
+        # out` passed on `cat: /tmp/pipe_ls.txt: no such file`, the very
         # failure this is here to catch.
         check("a builtin can feed a pipeline",
               any(ln.strip() == "/" for ln in out.splitlines()),
@@ -685,9 +684,9 @@ def main():
         # And a redirect that cannot be opened must NOT run the command.
         # `cat < missing` printing nothing is not enough -- a shell that
         # ran the command anyway would also print nothing.
-        dbg.send("sh rm /redir_never.txt")
+        dbg.send("sh rm /tmp/redir_never.txt")
         time.sleep(0.4)
-        type_line(flow, "hello < /no_such_file > /redir_never.txt")
+        type_line(flow, "hello < /no_such_file > /tmp/redir_never.txt")
         time.sleep(2.0)
         check("a failed redirect does not run the command",
               "redir_never.txt" not in root_names(dbg))
@@ -702,28 +701,28 @@ def main():
         # THE SHORT COMMAND IS THE CONTROL. Without it a failure of the
         # long one proves nothing -- the first version of this probe had
         # both fail, which was the harness and not the shell.
-        dbg.send("sh rm /probe_short.txt"); dbg.send("sh rm /probe_long.txt")
+        dbg.send("sh rm /tmp/probe_short.txt"); dbg.send("sh rm /tmp/probe_long.txt")
         time.sleep(0.4)
-        type_line(flow, "echo x > /probe_short.txt")
+        type_line(flow, "echo x > /tmp/probe_short.txt")
         time.sleep(1.5)
         filler = "x" * 140   # past the old 63-byte cut AND the 128-byte inline buffer
-        long_cmd = f"echo {filler} > /probe_long.txt"
+        long_cmd = f"echo {filler} > /tmp/probe_long.txt"
 
         # RETRIED, because typing 160 characters over QMP drops one
         # occasionally and a dropped SPACE turns this into `echo>
-        # /probe_long.txt` -- an empty file, which is indistinguishable
+        # /tmp/probe_long.txt` -- an empty file, which is indistinguishable
         # from the truncation being tested. A dropped keystroke means
         # the command under test never ran; that is a miss, not a
         # result, and this file's dmesg() helper retries for the same
         # reason. Measured 1 run in 4 before this.
         got = 0
         for _ in range(3):
-            dbg.send("sh rm /probe_long.txt")
+            dbg.send("sh rm /tmp/probe_long.txt")
             time.sleep(0.3)
             type_line(flow, long_cmd)
             deadline = time.time() + 25
             while time.time() < deadline and got != len(filler):
-                out = dbg.send("sh cat /probe_long.txt") or ""
+                out = dbg.send("sh cat /tmp/probe_long.txt") or ""
                 got = max((len(w) for ln in out.splitlines() for w in ln.split()
                            if set(w) == {"x"}), default=0)
                 if got != len(filler):

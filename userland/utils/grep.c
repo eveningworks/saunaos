@@ -174,7 +174,7 @@ static void print_matches(const struct file *f, const char *line, size_t len) {
 
 static void one_line(struct file *f, const char *line, size_t len) {
     f->lineno++;
-    int hit = line_matches(line, len) != o_v;
+    int hit = line_matches(line, len) != !!o_v;   // a flag holds its POSITION, not 1
     if (!hit) return;
     f->count++;
     g_any = 1;

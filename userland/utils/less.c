@@ -12,33 +12,39 @@
 // memory so it can be scrolled BACKWARD -- a pipe cannot be rewound, so
 // a pager that supports going back has no choice but to keep what it
 // has seen. (That is the difference between `less` and `more`: more is
-// forward-only and needs no buffer at all.) Static rather than malloc'd
-// because it is a fixed ceiling either way and a ring-3 stack has a
-// 2 KiB frame budget; bigger than this is truncated WITH A MESSAGE
-// rather than silently cut, since a pager that quietly drops the end of
-// a file is worse than one that says it did.
+// forward-only and needs no buffer at all.) It grows with the input, up
+// to a size no text a person pages through reaches: `yes | less` must end
+// in TRUNCATED on the status line, not in the OOM killer.
 #include "rt/sys.h"
 #include "base/upager.h"
 #include "base/uargs.h"
+#include "kpath.h"
+#include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
 #include <fcntl.h>
 #include <unistd.h>
 
-#define LESS_MAX_BYTES (256 * 1024)
+#define LESS_MAX_BYTES (64 * 1024 * 1024)
 
-static char g_buf[LESS_MAX_BYTES];
-static int  g_len = 0;
-static int  g_truncated = 0;
+static char *g_buf;
+static int   g_len, g_cap;
+static int   g_truncated;
 
 static void read_all(int fd) {
-    while (g_len < LESS_MAX_BYTES) {
-        int64_t n = read(fd, g_buf + g_len, (size_t)(LESS_MAX_BYTES - g_len));
+    for (;;) {
+        if (g_len == g_cap) {
+            int want = g_cap ? g_cap * 2 : 64 * 1024;
+            char *b = g_cap < LESS_MAX_BYTES ? realloc(g_buf, (size_t)want) : 0;
+            if (!b) { g_truncated = 1; return; }
+            g_buf = b;
+            g_cap = want;
+        }
+        int64_t n = read(fd, g_buf + g_len, (size_t)(g_cap - g_len));
         if (n == SYS_RETRY) continue;   // pipe not ready; ask again
-        if (n <= 0) break;              // 0 is EOF on a file or a pipe
+        if (n <= 0) return;             // 0 is EOF on a file or a pipe
         g_len += (int)n;
     }
-    if (g_len >= LESS_MAX_BYTES) g_truncated = 1;
 }
 
 static const struct uargs_prog PROG = {
@@ -68,5 +74,6 @@ int main(int argc, char **argv) {
     read_all(fd);
     if (fd > 0) close(fd);
 
-    return upager_run(g_buf, g_len, "less", g_truncated) < 0 ? 1 : 0;
+    const char *label = a.argc ? k_path_basename(a.argv[0]) : "less";
+    return upager_run(g_buf, g_len, label, g_truncated) < 0 ? 1 : 0;
 }

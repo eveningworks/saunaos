@@ -26,6 +26,7 @@
 #include "rt/sys.h"
 #include "net_abi.h"
 #include "query_abi.h"
+#define CMD_FAILS_TO_STDOUT   // `log -u`, not dmesg
 #include "base/cmd.h"
 #include "base/uconf.h"
 #include "net/udhcp.h"

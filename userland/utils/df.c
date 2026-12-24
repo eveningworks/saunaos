@@ -31,12 +31,46 @@
 #include "rt/sys.h"
 #include "base/cmd.h"
 #include "base/human.h"
+#include "base/uargs.h"
+#include "net/uvolinfo.h"
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include <locale.h>
 
+static const struct uargs_prog PROG = {
+    .name = "df",
+    .usage = "[PATH]...",
+    .summary = "How full each mounted filesystem is, or only those holding each PATH.",
+};
+
+// The mount point `path` lies on, into `point`; 0 after saying why not.
+static int point_of(const char *path, char *point, size_t cap) {
+    char *full = realpath(path, 0);
+    struct uvolinfo v;
+    int ok = full && uvolinfo_of(full, &v);
+    if (!full) cmd_fail("df", path);
+    else if (!ok) cmd_fail_msg("df", path, "is on no mounted filesystem");
+    if (ok) snprintf(point, cap, "%s", v.point);
+    free(full);
+    return ok;
+}
+
 int main(int argc, char **argv) {
-    (void)argc; (void)argv;
+    struct uargs a;
+    if (uargs_parse(&a, &PROG, argc, argv)) return a.status;
     setlocale(LC_ALL, "");
+
+    // Resolved before the table is printed, so a bad path is not said in
+    // the middle of it.
+    int only = a.argc, failed = 0, npoint = 0;
+    char (*point)[UVOL_POINT] = only ? calloc((size_t)only, sizeof *point) : 0;
+    if (only && !point) { cmd_fail_msg("df", 0, "out of memory"); return 1; }
+    for (int i = 0; i < only; i++) {
+        if (point_of(a.argv[i], point[npoint], sizeof *point)) npoint++;
+        else failed = 1;
+    }
+    if (only && !npoint) { free(point); return 1; }
 
     struct query_fsinfo fs;
     char u[16], t[16], f[16], line[200];
@@ -56,10 +90,13 @@ int main(int argc, char **argv) {
         // the version tolerance being used rather than merely
         // documented.
         if ((unsigned)n < sizeof fs) {
-            sys_print("df: this kernel reports fewer fields than expected\n");
+            cmd_fail_msg("df", 0, "this kernel reports fewer fields than expected");
             return 1;
         }
         if (!(fs.flags & QUERY_FS_MOUNTED)) continue;
+        int wanted = !only;
+        for (int k = 0; k < npoint; k++) if (!strcmp(point[k], fs.point)) wanted = 1;
+        if (!wanted) continue;
 
         unsigned long long used = fs.used_bytes, total = fs.total_bytes;
         unsigned long long free_b = total > used ? total - used : 0;
@@ -79,8 +116,9 @@ int main(int argc, char **argv) {
     }
 
     if (!shown) {
-        sys_print("df: no filesystem is mounted\n");
+        cmd_fail_msg("df", 0, "no filesystem is mounted");
         return 1;
     }
-    return 0;
+    free(point);
+    return failed;
 }

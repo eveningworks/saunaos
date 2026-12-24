@@ -28,6 +28,10 @@
 //     foreground one, and `cat` waits on the terminal. A `<` still wins,
 //     and `$!` names the command itself, or a pipeline's last stage --
 //     spawned from the subshell, not from a forked copy of it.
+//   - `cmd < file` gets the terminal, so Ctrl-C reaches it: handed over
+//     through fd 0, which was the file by then, it did not.
+//   - Ctrl-C ends a `$( )` and the line it is in; one behind `&` gives
+//     the prompt back at once.
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -317,6 +321,24 @@ int main(void) {
     drain(master);
     utest_check(find_from("L0M", 0) < 0 && find_from("L130M", 0) < 0,
                 "...and each `( sleep; echo )` ends whole");
+
+    // --- a redirected command holds the terminal too --------------------
+    at = ctrl_c_status(master, pid, "/bin/sleep 30 < /etc/passwd\n");
+    utest_check(at >= 0, "Ctrl-C reaches `sleep < file`: $? is 130");
+    if (at > 0) mark = at;
+
+    // --- $( ) -------------------------------------------------------------
+    at = ctrl_c_status(master, pid, "echo Q$(/bin/sleep 30)R; echo T$?U\n");
+    utest_check(at >= 0, "Ctrl-C ends a `$( )`: $? is 130");
+    if (at > 0) mark = at;
+    drain(master);
+    utest_check(find_from("\nQR", 0) < 0 && find_from("T130U", 0) < 0, "...and the line it is in");
+    put(master, "echo V$(/bin/sleep 2; echo W)X &\n");
+    at = waited(master, "[1] ", mark, 1500);
+    utest_check(at >= 0, "`echo $(sleep 2) &` gives the prompt back before the sleep ends");
+    if (at > 0) mark = at;
+    at = waited(master, "VWX", mark, 6000);
+    utest_check(at >= 0, "...and prints when it has");
 
     put(master, "exit\n");
     sys_sleep_ms(300);

@@ -29,6 +29,9 @@ extern "C" {
 struct tosh_tok {
     char *raw;
     unsigned char kind;
+    signed char fd;   // a redirection's descriptor, 0..2: the 2 in `2>`
+    char *via;        // a word with a `$( )` from an alias's value: the aliases
+                      // it came through, each followed by a space; else NULL
 };
 
 // An alias: `name` stands for `value` as the first word of a command.
@@ -57,6 +60,11 @@ struct tosh {
     // docs/design/tty-design.md.
     tosh_out_fn out;
     void *ctx;
+    // Where the shell's own ERRORS go: the front end's sink too, except
+    // where a command's `2>` says otherwise, and in a subshell, whose
+    // errors are its fd 2 -- `x=$(typo)` must not put "not found" in x.
+    tosh_out_fn err;
+    void *err_ctx;
     int last_status; // the last line's status: `$?`
     // `exit [N]` was run: the FRONT END ends the session after this
     // line, with `exit_code`. The library cannot end it -- it is a loop
@@ -67,6 +75,11 @@ struct tosh {
     // the build -- this library is in libbase.so, and a version compiled
     // in here would change the library on every commit.
     const char *banner;
+
+    // The last `$( )` of the pipeline being expanded: its status, which
+    // is `x=$(cmd)`'s, or -1 for none.
+    int subst_status;
+    const char *subst_via;   // the `via` of the word being expanded
 
     int last_bg_pid; // `$!`, 0 before any `&`
 

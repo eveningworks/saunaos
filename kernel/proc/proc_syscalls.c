@@ -578,22 +578,29 @@ static long copy_env_from_user(uint64_t pml4, uint64_t uptr, size_t cap, char **
     return (long)n;
 }
 
-// One of the child's standard streams, resolved to a description index
-// the spawn can install. `want` is the pipe end that direction accepts;
-// a connected SOCKET is accepted for either, which is what lets a
-// handler spawned per connection be an ordinary filter. Returns -1 for
+// The child's fd 1, resolved to a description index the spawn can
+// install: a pipe's write end, or a connected SOCKET, which is what lets
+// a handler spawned per connection be an ordinary filter. Returns -1 for
 // anything else, including an fd this process does not hold.
-static int spawn_std_desc(uint64_t pml4, int fd, const struct fd_ops *want) {
+static int spawn_out_desc(uint64_t pml4, int fd) {
     // The sentinel is not an fd and is not looked up: it asks for a
-    // FRESH log description, which the child then owns. Only for the
-    // child's stdout -- there is nothing to read back from a log, so
-    // accepting it for stdin would be a descriptor that answers every
-    // read with failure.
-    if (fd == SPAWN_FD_LOG && want == &pipe_write_fd_ops)
+    // FRESH log description, which the child then owns.
+    if (fd == SPAWN_FD_LOG)
         return fd_desc_alloc(&applog_fd_ops, -1);
     struct open_file *f = fd_get(pml4, fd);
     if (!f) return -1;
-    if (f->ops != want && f->ops != &socket_fd_ops) return -1;
+    if (f->ops != &pipe_write_fd_ops && f->ops != &socket_fd_ops) return -1;
+    return fd_desc_index(pml4, fd);
+}
+
+// The child's fd 0. Anything the caller holds that can be READ -- a
+// pipe's read end, a socket, a file open for reading, a device -- so a
+// shell's `cmd < file` leaves its own fd 0 on the terminal, which is the
+// one SPAWN_FOREGROUND hands over.
+static int spawn_in_desc(uint64_t pml4, int fd) {
+    struct open_file *f = fd_get(pml4, fd);
+    if (!f || !f->ops->read) return -1;
+    if (f->ops == &file_fd_ops && !fd_mode_reads(f->file.mode)) return -1;
     return fd_desc_index(pml4, fd);
 }
 
@@ -869,7 +876,7 @@ int sys_spawn(struct syscall_ctx *c) {
     int stdout_desc = -1, stdin_desc = -1, stderr_desc = -1;
     int ok = 1;
     if (msg.stdout_fd != -1) {
-        stdout_desc = spawn_std_desc(pml4, (int)msg.stdout_fd, &pipe_write_fd_ops);
+        stdout_desc = spawn_out_desc(pml4, (int)msg.stdout_fd);
         if (stdout_desc < 0) {
             klog_write(KLOG_ERR "syscall: spawn() rejected -- stdout fd isn't this process's pipe write end or socket\n");
             spawn_rc = -EBADF;
@@ -877,9 +884,9 @@ int sys_spawn(struct syscall_ctx *c) {
         }
     }
     if (ok && msg.stdin_fd != -1) {
-        stdin_desc = spawn_std_desc(pml4, (int)msg.stdin_fd, &pipe_read_fd_ops);
+        stdin_desc = spawn_in_desc(pml4, (int)msg.stdin_fd);
         if (stdin_desc < 0) {
-            klog_write(KLOG_ERR "syscall: spawn() rejected -- stdin fd isn't this process's pipe read end or socket\n");
+            klog_write(KLOG_ERR "syscall: spawn() rejected -- stdin fd isn't one this process can read\n");
             spawn_rc = -EBADF;
             ok = 0;
         }

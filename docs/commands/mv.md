@@ -6,14 +6,28 @@
 
 ## Synopsis
 
-    mv <source> <dest>
+    mv [OPTION]... SOURCE DEST
+    mv [OPTION]... SOURCE... FOLDER
+
+## Options
+
+- `-i`, `--interactive` -- ask before replacing a file.
+- `-n`, `--no-clobber` -- never replace a file; the source stays.
+- `-v`, `--verbose` -- print each file as it is moved.
+- `-h`, `--help` -- the options.
 
 ## Description
 
-Rename or move a file or directory. A `dest` that is an existing
-directory takes the source under its own name.
+Rename or move a file or directory. A DEST that is an existing
+directory takes the source under its own name, and with several sources
+it must be one. Of `-i` and `-n` the last one given wins; `-i` with no
+terminal to ask on replaces nothing and says so.
 
-**A file already at `dest` is replaced**: set aside, dropped once the move
+Two sources with one name (`mv a/x b/x dir`) are never put over each
+other: the first is moved, the second refused. A folder is never put
+over a file.
+
+**A file already at DEST is replaced**: set aside, dropped once the move
 has landed, put back if it fails. That is two renames, not one, so for a
 moment there is no file by that name. A move the filesystem cannot do as
 a rename (another volume) copies, then deletes.

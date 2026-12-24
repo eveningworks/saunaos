@@ -20,6 +20,7 @@
 #include <stdint.h>
 #include "rt/sys.h"
 #include "net_abi.h"
+#define CMD_FAILS_TO_STDOUT   // `log -u`, not dmesg
 #include "base/cmd.h"
 #include <stdio.h>
 #include <string.h>

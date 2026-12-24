@@ -251,11 +251,10 @@ this the obvious way), not from how much history it accumulated.
   returns one 0 for three different reasons, so the handler tests
   existence itself and says `-EEXIST`. And **a small `/bin` command
   prints its errors through `userland/libs/base/cmd.h`**
-  (`cmd_fail`/`cmd_usage`), which writes to STDOUT and not stderr --
-  chosen when fd 2 was the kernel log for every process. It is now the
-  terminal's wherever there is one, so flipping is one line in one
-  file; what holds it is that services include the header too, and
-  their failures would move out of `log -u <name>` (the header says so).
+  (`cmd_fail`/`cmd_usage`), which writes to stderr, so `2>` moves them
+  and a pipe does not carry them. **A service defines
+  `CMD_FAILS_TO_STDOUT` before the include**: its stdout is what
+  `log -u <name>` shows, its stderr the kernel log.
 - **The disk has a WRITE-BACK CACHE, and its flush can fail**
   (`kernel/drivers/ata_cache.c`, under `ata_read_sectors()`/
   `ata_write_sectors()` rather than in the block layer -- TFS2 and

@@ -30,7 +30,7 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 2 -- memory](#phase-2----memory) | 10 | 29 |
 | [Phase 3 -- the process model](#phase-3----the-process-model) | 22 | 56 |
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 88 |
-| [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 13 | 5 |
+| [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 18 | 6 |
 | [Storage](#storage) | 95 | 87 |
 | [The GUI](#the-gui) | 267 | 453 |
 | [Hardware](#hardware) | 133 | 211 |
@@ -39,7 +39,7 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 49 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **699** | **1184** |
+| **Total** | **704** | **1185** |
 <!-- END at-a-glance -->
 
 
@@ -270,12 +270,17 @@ Ordered within each track, unordered between them.
 - [ ] A ceiling test for each hot path found, as `tests/settingcost_test` does for one setting -- counted, never timed
 
 ### Command-line tools
-**Status (2026-12-18; `cli:`, `top:`):** last shipped: chmod's symbolic modes (`u+x`, `a=rX`, `g=u`) in a shared `base/umode.h`, with `-R -v -c -f --reference`, and `mkdir -m`; before it grep's everyday flags (44de7a662). Next: not picked -- the items below. Elsewhere: `dmesg` filtering (Observability), `ls` paging (papercuts).
+**Status (2026-12-24; `cli:`, `top:`, `tosh:`):** last shipped: the everyday gaps -- tosh's `2>`, `2>&1` and `$(cmd)`, errors on stderr, `/` find in `less`, `cp` and `mv` with several sources and `-i -n -v`, `tail -f`, `df PATH`. Next: not picked -- the items below. Elsewhere: `dmesg` filtering (Observability), `ls` paging
 
 - [ ] Working on the box: `sed` over tolibc's `<regex.h>`, `diff`, `cmp`, `patch` -- gcc and make already run here
 - [ ] Archives: `tar`, `gzip`/`gunzip`, `zip`/`unzip` -- commands over `base/uarchive.h`, which already reads and writes all of them
+- [ ] Small commands not there yet: `killall`/`pkill`, `watch`, `hexdump`, `uname`, `hostname`, `nohup`, `realpath`, `mktemp`, `file`, `cal`
+- [ ] `netstat`: which sockets are open and whose -- needs a query class for sockets first
+- [ ] `traceroute` -- an ICMP error that arrives is dropped, so nothing tells the sender which hop answered
+- [ ] An `ssh` client
+- [ ] Find in `edit`, as `less` has it
 
-*3 done -- [roadmap-done.md](roadmap-done.md#command-line-tools)*
+*4 done -- [roadmap-done.md](roadmap-done.md#command-line-tools)*
 
 ### SIMD & the FPU
 **Needs:** nothing -- SSE2 is on for ring 3 and FXSAVE carries it across a switch; an AVX2 path needs the XSAVE item first.

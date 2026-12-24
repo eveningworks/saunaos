@@ -186,7 +186,7 @@ static int set(struct uargs *a, const struct uargs_opt *o, int pos, const char *
 }
 
 int uargs_parse(struct uargs *a, const struct uargs_prog *p, int argc, char **argv) {
-    int npos = 0, opts_done = 0;
+    int npos = 0, opts_done = 0, seen = 0;
     a->status = 0;
     for (int i = 1; i < argc; i++) {
         char *s = argv[i];
@@ -204,7 +204,7 @@ int uargs_parse(struct uargs *a, const struct uargs_prog *p, int argc, char **ar
                 if (i + 1 >= argc) { a->status = uargs_error(p, "option '--%s' needs a value (--%s=%s)", o->name, o->name, o->arg); return 1; }
                 val = argv[++i];
             }
-            if (set(a, o, i, val, p)) return 1;
+            if (set(a, o, ++seen, val, p)) return 1;
             continue;
         }
         if (shorts_ok && s[0] == '-' && s[1]) {
@@ -212,11 +212,11 @@ int uargs_parse(struct uargs *a, const struct uargs_prog *p, int argc, char **ar
                 if (s[j] == 'h' && !claims(p, 'h')) { uargs_help(p); return 1; }
                 const struct uargs_opt *o = by_short(p, s[j]);
                 if (!o) { a->status = uargs_error(p, "unknown option '-%c'", s[j]); return 1; }
-                if (!o->arg) { set(a, o, i, 0, p); continue; }
+                if (!o->arg) { set(a, o, ++seen, 0, p); continue; }
                 // A value: the rest of this word, or the next one.
                 const char *val = s[j + 1] ? s + j + 1 : (i + 1 < argc ? argv[++i] : 0);
                 if (!val) { a->status = uargs_error(p, "option '-%c' needs a value (%s)", o->shortc, o->arg); return 1; }
-                if (set(a, o, i, val, p)) return 1;
+                if (set(a, o, ++seen, val, p)) return 1;
                 break;
             }
             continue;

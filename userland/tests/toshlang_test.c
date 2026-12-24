@@ -292,6 +292,120 @@ int main(void) {
     }
     run("cd /");
 
+    // --- redirection, per command ----------------------------------------
+    // /tests/argv_test prints on fd 1; `cat MISSING` on fd 2 alone.
+    snprintf(line, sizeof line, "cd %s", g_dir);
+    run(line);
+    #define MISSING "/bin/cat /no/such/file"
+    got = out_of(MISSING " 2> $F");
+    utest_checkf(strstr(got, "/no/such/file") != 0, "`2>` takes a program's errors (got '%s')", got);
+    got = out_of("(/bin/echo out; " MISSING ") 2> $F > side; /bin/cat side >> $F");
+    utest_checkf(strstr(got, "/no/such/file") && strstr(got, "|out"), "`2> a > b` splits them (got '%s')", got);
+    got = out_of(MISSING " > $F 2>&1");
+    utest_checkf(strstr(got, "/no/such/file") != 0, "`> f 2>&1` sends both to f (got '%s')", got);
+    got = out_of("(" MISSING " 2>&1 > side) > $F; /bin/wc -c < side >> $F");
+    utest_checkf(strstr(got, "/no/such/file") && strchr(got, '|') && atoi(strrchr(got, '|') + 1) == 0,
+                 "`2>&1 > f` sends the errors where the output WAS (got '%s')", got);
+    got = out_of("/bin/echo first 2>> $F; " MISSING " 2>> $F; " MISSING " 2>>$F");
+    utest_checkf(strstr(got, "|") && !strstr(got, "first"), "`2>>` appends (got '%s')", got);
+    got = out_of(MISSING " 2>&1 | /bin/wc -l > $F");
+    utest_checkf(atoi(got) == 1, "`a 2>&1 | b`: the error goes down the pipe (got '%s')", got);
+    got = out_of(MISSING " 2> /dev/null | /bin/wc -l > $F");
+    utest_checkf(!strcmp(got, "0") || atoi(got) == 0, "`a 2> f | b`: and otherwise does not (got '%s')", got);
+    got = out_of("/bin/echo a > $F | /bin/wc -c > side; /bin/cat side >> $F");
+    utest_checkf(!strncmp(got, "a|", 2) && atoi(got + 2) == 0,
+                 "`a > f | b`: f is a's, and b reads nothing (got '%s')", got);
+    got = out_of("/bin/echo lost | /bin/cat < side > $F");
+    utest_checkf(atoi(got) == 0 && !strstr(got, "lost"), "`a | b < f`: b reads f, not the pipe (got '%s')", got);
+    got = out_of("/bin/echo b > side > $F; /bin/wc -c < side >> $F");
+    utest_checkf(!strncmp(got, "b|", 2) && atoi(got + 2) == 0, "`> a > b` creates both and writes the last (got '%s')", got);
+    got = out_of("/bin/echo e 1>&2 2> side | /bin/wc -c > $F");
+    utest_checkf(atoi(got) == 0, "`1>&2` leaves the pipe empty (got '%s')", got);
+    got = out_of("cd /no/such 2> $F");
+    utest_checkf(strstr(got, "cd: /no/such") && !g_out[0], "a builtin's error follows `2>` (got '%s', %s)", got, g_out);
+    got = out_of("cd /no/such > $F");
+    utest_checkf(!got[0] && strstr(g_out, "cd: /no/such"), "...and not `>` (got '%s')", got);
+    got = out_of("no-such-command 2> $F");
+    utest_checkf(strstr(got, "not found") && !g_out[0], "`not found` follows `2>` (got '%s')", got);
+    got = out_of("no-such-command 2>&1 | /bin/cat > $F");
+    utest_checkf(strstr(got, "not found") != 0, "...and `2>&1 |` (got '%s')", got);
+    got = out_of("./no-such 2> $F");
+    utest_checkf(strstr(got, "./no-such") && strstr(got, "not found") && !g_out[0],
+                 "...all of it, for one given by path (got '%s', out '%s')", got, g_out);
+    got = out_of("pwd 2>&1 | /bin/cat > $F");
+    utest_checkf(!strcmp(got, g_dir), "a builtin with `2>&1` in a pipeline (got '%s')", got);
+    got = out_of("/bin/cat < /dev/null > $F; echo $? >> $F");
+    utest_checkf(!strcmp(got, "0"), "a program reads a device as its input (got '%s')", got);
+    got = out_of("/bin/echo 2 > $F; /bin/echo a2>>$F; /bin/echo 2>&1>>$F");
+    utest_checkf(!strcmp(got, "2|a2|"), "a digit is a descriptor only right before the sign (got '%s')", got);
+    struct { const char *line, *why; } badr[] = {
+        { "echo a 5> x", "only 0, 1 and 2" }, { "echo a 2>& x", "expected 0, 1 or 2" },
+        { "echo a 2>&", "after the redirect" }, { "echo a 2>&3", "expected 0, 1 or 2" }, { 0, 0 } };
+    for (int i = 0; badr[i].line; i++) {
+        rc = run(badr[i].line);
+        utest_checkf(rc == TOSH_ST_SYNTAX && strstr(g_out, badr[i].why), "`%s` is refused (rc %d, %s)",
+                     badr[i].line, rc, g_out);
+    }
+    {   // Every descriptor a line opened is closed again.
+        int before = dup(0);
+        close(before);
+        for (int i = 0; i < 5; i++)
+            run("/bin/echo a 2>&1 > side > side | /bin/cat 2> side 2>&1 < side > side; "
+                "pwd > side 2>&1; cat < /no/such > side; x=$(pwd)");
+        int after = dup(0);
+        close(after);
+        utest_checkf(before == after, "no descriptor is left open (the next was %d, is %d)", before, after);
+    }
+
+    // --- $( ) ---------------------------------------------------------------
+    got = out_of("/tests/argv_test $(/bin/echo 'a  b'; echo c) > $F");
+    utest_checkf(!strcmp(got, "argc=4|[a]|[b]|[c]"), "$(cmd) splits into words (got '%s')", got);
+    got = out_of("/tests/argv_test \"$(/bin/echo 'a  b'; echo c; echo; echo)\" x$(echo y)z > $F");
+    utest_checkf(!strcmp(got, "argc=3|[a  b|c]|[xyz]"),
+                 "\"$(cmd)\" is one word, less its last newlines (got '%s')", got);
+    got = out_of("/tests/argv_test $(echo $(echo in)ner \")\" ')') > $F");
+    utest_checkf(!strcmp(got, "argc=4|[inner]|[)]|[)]"), "$( ) nests, and a quoted `)` closes nothing (got '%s')", got);
+    got = out_of("/tests/argv_test '$(echo no)' \\$HOME > $F");
+    utest_checkf(!strcmp(got, "argc=3|[$(echo no)]|[$HOME]"), "single quotes keep it as typed (got '%s')", got);
+    got = out_of("TL_S=$(cd / && pwd) && echo \"$TL_S $(pwd)\" > $F");
+    snprintf(want, sizeof want, "/ %s", g_dir);
+    utest_checkf(!strcmp(got, want), "x=$(cmd), and its `cd` stays inside (got '%s')", got);
+    got = out_of("TL_S=$(exit 7); echo $? > $F; TL_S=$(exit 7) || echo or >> $F; TL_S=x; echo $? >> $F");
+    utest_checkf(!strcmp(got, "7|or|0"), "x=$(cmd)'s status is cmd's (got '%s')", got);
+    got = out_of("TL_S=$(no-such-command 2> $F)");
+    utest_checkf(strstr(got, "not found") && getenv("TL_S") && !*getenv("TL_S"),
+                 "an error is not the output (got '%s', x='%s')", got, getenv("TL_S"));
+    // An alias is not replaced in a `$( )` of its own value, when the line
+    // is read or when the `$( )` runs -- and another alias there is.
+    run("alias tl_a='/bin/echo $(tl_a)'");
+    got = out_of("(tl_a) 2> $F");
+    utest_checkf(strstr(got, "tl_a: not found") != 0, "an alias inside its own $( ) is the command (got '%s')", got);
+    run("alias tl_b='/bin/echo \"$(tl_c)\"'; alias tl_c='/bin/echo deep'");
+    got = out_of("tl_b > $F");
+    utest_checkf(!strcmp(got, "deep"), "...and another alias there is replaced (got '%s')", got);
+    run("unalias tl_a tl_b tl_c");
+    got = out_of("echo $() > $F");
+    utest_checkf(!got[0], "$() is nothing (got '%s')", got);
+    {   // More than a pipe holds: the reader must drain while cmd writes.
+        FILE *f = fopen("side", "w");
+        for (int i = 0; i < 20000; i++) fputs("abcdefghi\n", f);
+        fclose(f);
+        run("TL_S=$(/bin/cat side)");
+        const char *v = getenv("TL_S");
+        utest_checkf(v && strlen(v) == 199999, "200 KB comes back whole (%zu bytes)", v ? strlen(v) : 0);
+        unsetenv("TL_S");
+    }
+    unlink(g_file);
+    rc = run("echo ran > $F; echo $(echo a | )");
+    utest_checkf(rc == TOSH_ST_SYNTAX && access(g_file, F_OK) != 0,
+                 "a mistake inside $( ) refuses the whole line before it runs (rc %d, %s)", rc, g_out);
+    rc = run("echo $(echo a");
+    utest_checkf(rc == TOSH_ST_SYNTAX && strstr(g_out, "no `)`"), "`$(` left open is refused (%s)", g_out);
+    rc = run("echo $((1 + 2))");
+    utest_checkf(rc == TOSH_ST_SYNTAX && strstr(g_out, "arithmetic"), "`$((` says what it is (%s)", g_out);
+    unlink("side");
+    run("cd /");
+
     // --- sizes the shell used to cap -------------------------------------
     {
         size_t cap = 300 * 8 + 64;

@@ -62,6 +62,12 @@ typedef struct {
 // regexec() eflags
 #define REG_NOTBOL   0x01 // the string's start is not a line start
 #define REG_NOTEOL   0x02 // the string's end is not a line end
+// The string is the bytes from pmatch[0].rm_so to pmatch[0].rm_eo, both set
+// by the CALLER, and need not end in a NUL -- BSD's and glibc's extension.
+// Offsets come back from `string`. What makes finding EVERY match in a long
+// line linear: without it each call measures the rest of the line first.
+// `^` matches at rm_so unless REG_NOTBOL is given (BSD's reading).
+#define REG_STARTEND 0x04
 
 // Return codes. REG_NOMATCH is 1 rather than 0 because 0 is success.
 #define REG_NOMATCH   1

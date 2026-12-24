@@ -1066,8 +1066,8 @@ report is ON only after `enter_gui()`").
   prompt and the kernel shell is not involved (`docs/design/init-design.md`'s
   stage 4). Eleven checks: init is what started `/bin/tosh`, an idle
   tosh is BLOCKED rather than spinning, a typed line spawns a program
-  (asserted through the FILESYSTEM -- `file_test` writes
-  `/filetest.txt`), a kernel-shell builtin typed at that prompt creates
+  (asserted through the FILESYSTEM -- `touch` makes
+  `/tmp/filetest.txt`, in /tmp because that shell is an ordinary user's), a kernel-shell builtin typed at that prompt creates
   nothing, and Ctrl-D is followed by a fresh prompt rather than a dead
   console. Five more assert REDIRECTION -- `>` to a file, `>>`
   appending rather than truncating (running the same command twice

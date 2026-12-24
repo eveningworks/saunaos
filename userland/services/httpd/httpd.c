@@ -23,6 +23,7 @@
 #include "rt/sys.h"
 #include "base/ulistdir.h"
 #include "net_abi.h"
+#define CMD_FAILS_TO_STDOUT   // `log -u`, not dmesg
 #include "base/cmd.h"
 #include "base/dirsort.h"
 #include <stdio.h>

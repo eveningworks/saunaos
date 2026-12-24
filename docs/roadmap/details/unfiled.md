@@ -117,7 +117,7 @@ first"). 0 dry and clean by ear at both speeds, against 161-227 dry at
 `--prio 0` under the same disturbance.
 
 **HOW TO MEASURE ONE OF THESE.** Run `snddrv` in the foreground of a
-long-lived `remote.py exec` (tosh has no `2>`, and `spawn` loses stderr)
+long-lived `remote.py exec` (`spawn` loses stderr)
 and read three lines: `usbaudio: stop` (dry count and when), the
 kernel's `isoch ep ... closing` (underruns, refused), and soundd's
 `released the card` (its longest gap between passes, and chunks a client

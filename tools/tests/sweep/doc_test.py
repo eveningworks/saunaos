@@ -168,7 +168,7 @@ def main():
         # 2. A page is found by NAME, with no category given.
         out = vm.sh("doc --no-pager --color=never ls")
         check("doc ls renders the ls page",
-              "SYNOPSIS" in out and "ls [flags] [dir]" in out, out[:200])
+              "SYNOPSIS" in out and "ls [OPTION]... [DIR]" in out, out[:200])
         check("the heading is the page's own name", out.lstrip().startswith("LS"),
               out[:60])
         check("markup does not survive", "**" not in out and "`" not in out,

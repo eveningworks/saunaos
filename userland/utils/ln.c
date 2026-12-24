@@ -16,7 +16,7 @@ int main(int argc, char **argv) {
     }
     if (sys_link(argv[1], argv[2]) < 0) {
         if (sys_errno() == EPERM)
-            sys_print("ln: this filesystem's format has no hardlinks\n");
+            cmd_fail_msg("ln", 0, "this filesystem's format has no hardlinks");
         else
             cmd_fail("ln", argv[1]);
         return 1;

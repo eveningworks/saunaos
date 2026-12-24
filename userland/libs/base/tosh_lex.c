@@ -37,12 +37,14 @@ static int push_tok(struct tosh *sh, int kind, const char *raw, int len) {
     }
     sh->toks[sh->ntok].raw = copy;
     sh->toks[sh->ntok].kind = (unsigned char)kind;
+    sh->toks[sh->ntok].fd = 0;
+    sh->toks[sh->ntok].via = 0;
     sh->ntok++;
     return 1;
 }
 
 void tosh_toks_free(struct tosh *sh) {
-    for (int i = 0; i < sh->ntok; i++) free(sh->toks[i].raw);
+    for (int i = 0; i < sh->ntok; i++) { free(sh->toks[i].raw); free(sh->toks[i].via); }
     sh->ntok = 0;
 }
 
@@ -56,10 +58,105 @@ static int op_at(const char *p, int *kind) {
     case ';': *kind = T_SEMI;                          return 1;
     case '(': *kind = T_LPAREN;                        return 1;
     case ')': *kind = T_RPAREN;                        return 1;
-    case '<': *kind = T_IN;                            return 1;
-    case '>': *kind = p[1] == '>' ? T_APPEND : T_OUT;  return p[1] == '>' ? 2 : 1;
+    case '<': *kind = p[1] == '&' ? T_DUP : T_IN;      return p[1] == '&' ? 2 : 1;
+    case '>': if (p[1] == '&') { *kind = T_DUP;        return 2; }
+              *kind = p[1] == '>' ? T_APPEND : T_OUT;  return p[1] == '>' ? 2 : 1;
     default:  return 0;
     }
+}
+
+// Past the `"` closing the one before `p`, and past the `)` closing the
+// `(` at `p`; NULL when the line ends first. Quotes and nesting count, so
+// the `)` in `$(echo ")")` closes nothing.
+static const char *skip_subst(const char *p);
+
+static const char *skip_dquote(const char *p) {
+    while (*p && *p != '"') {
+        if (*p == '\\' && p[1]) p += 2;
+        else if (*p == '$' && p[1] == '(') { p = skip_subst(p + 1); if (!p) return 0; }
+        else p++;
+    }
+    return *p ? p + 1 : 0;
+}
+
+static const char *skip_subst(const char *p) {
+    int depth = 0;
+    while (*p) {
+        char c = *p++;
+        if (c == '\\' && *p) p++;
+        else if (c == '\'') { p = strchr(p, '\''); if (!p) return 0; p++; }
+        else if (c == '"') { p = skip_dquote(p); if (!p) return 0; }
+        else if (c == '(') depth++;
+        else if (c == ')' && --depth == 0) return p;
+    }
+    return 0;
+}
+
+static char *dup_range(const char *s, int n) {
+    char *d = malloc((size_t)n + 1);
+    if (!d) return 0;
+    memcpy(d, s, (size_t)n);
+    d[n] = '\0';
+    return d;
+}
+
+// The aliases being replaced right now, innermost first: one is never
+// replaced inside its own value, which is what stops `alias ls='ls -F'`
+// recursing (POSIX).
+struct active { const char *name; int len; const struct active *up; };
+
+static int is_active(const struct active *a, const char *w, int len) {
+    for (; a; a = a->up)
+        if (a->len == len && memcmp(a->name, w, (size_t)len) == 0) return 1;
+    return 0;
+}
+
+static int lex_into(struct tosh *sh, const char *in, const struct active *act,
+                    int *cmdpos);
+
+// A word, with the aliases it came through where it has a `$( )`: its line
+// is read again when it runs, and must not replace them then either --
+// `alias date='echo $(date)'` would fork for ever.
+static int push_word(struct tosh *sh, const char *raw, int len, const struct active *act) {
+    if (!push_tok(sh, T_WORD, raw, len)) return 0;
+    struct tosh_tok *t = &sh->toks[sh->ntok - 1];
+    if (!act || !strstr(t->raw, "$(")) return 1;
+    size_t n = 1;
+    for (const struct active *a = act; a; a = a->up) n += (size_t)a->len + 1;
+    char *v = t->via = malloc(n);
+    if (!v) return 0;
+    for (const struct active *a = act; a; a = a->up) {
+        memcpy(v, a->name, (size_t)a->len);
+        v += a->len;
+        *v++ = ' ';
+    }
+    *v = '\0';
+    return 1;
+}
+
+// The `$(` at *in: steps past its `)`, having checked the line inside.
+// CHECKED NOW, with the rest of the line: found only when it ran, a typo
+// in `rm $(find | ) *.c` would leave the rm running without it.
+static int lex_subst(struct tosh *sh, const char **in, const struct active *act) {
+    const char *open = *in + 1;
+    if (open[1] == '(') {
+        tosh_err(sh, "tosh: no arithmetic, `$((`, here -- dash has it\n");
+        return -1;
+    }
+    const char *end = skip_subst(open);
+    if (!end) { tosh_err(sh, "tosh: `$(` with no `)`\n"); return -1; }
+    char *line = dup_range(open + 1, (int)(end - open) - 2);
+    if (!line) { tosh_err(sh, "tosh: out of memory reading the line\n"); return -1; }
+    struct tosh inner = *sh;   // its aliases and sinks, tokens of its own
+    inner.toks = 0;
+    inner.ntok = inner.tokcap = 0;
+    int cmdpos = 1;
+    int bad = lex_into(&inner, line, act, &cmdpos) < 0 || tosh_check_syntax(&inner) < 0;
+    tosh_toks_free(&inner);
+    free(inner.toks);
+    free(line);
+    *in = end;
+    return bad ? -1 : 0;
 }
 
 int tosh_valid_name(const char *s, int len) {
@@ -87,17 +184,6 @@ static int plain_word(const char *w, int len) {
     return 1;
 }
 
-// The aliases being replaced right now, innermost first: one is never
-// replaced inside its own value, which is what stops `alias ls='ls -F'`
-// recursing (POSIX).
-struct active { const char *name; int len; const struct active *up; };
-
-static int is_active(const struct active *a, const char *w, int len) {
-    for (; a; a = a->up)
-        if (a->len == len && memcmp(a->name, w, (size_t)len) == 0) return 1;
-    return 0;
-}
-
 static const char *alias_n(const struct tosh *sh, const char *w, int len) {
     for (int i = 0; i < sh->nalias; i++)
         if ((int)strlen(sh->aliases[i].name) == len &&
@@ -115,10 +201,22 @@ static int lex_into(struct tosh *sh, const char *in, const struct active *act,
     for (;;) {
         while (is_blank(*in)) in++;
         if (!*in || *in == '#') return 0;   // `#` starting a word: a comment
-        int kind, n = op_at(in, &kind);
+        // `2>`: digits touching a `<` or `>` name its descriptor. Not in a
+        // redirection's own word: in `2>&1>f` the 1 is the `&`'s.
+        int kind, digits = 0;
+        while (!after_redir && in[digits] >= '0' && in[digits] <= '9') digits++;
+        if (in[digits] != '<' && in[digits] != '>') digits = 0;
+        if (digits > 1 || (digits && *in > '2')) {
+            tosh_err(sh, "tosh: only 0, 1 and 2 can be redirected (put a space before the `>`"
+                         " to pass a number)\n");
+            return -1;
+        }
+        int n = op_at(in + digits, &kind);
         if (n) {
+            int fd = digits ? *in - '0' : in[0] == '<' ? 0 : 1;
             if (!push_tok(sh, kind, 0, 0)) goto nomem;
-            in += n;
+            sh->toks[sh->ntok - 1].fd = (signed char)fd;
+            in += digits + n;
             if (tosh_is_redir(kind)) after_redir = 1;
             else *cmdpos = 1;
             continue;
@@ -129,21 +227,27 @@ static int lex_into(struct tosh *sh, const char *in, const struct active *act,
         while (*in && !is_blank(*in) && !op_at(in, &kind)) {
             char q = *in;
             if (q == '\\') {
-                if (!in[1]) { tosh_emit(sh, "tosh: nothing after the backslash\n"); return -1; }
+                if (!in[1]) { tosh_err(sh, "tosh: nothing after the backslash\n"); return -1; }
                 in += 2;
             } else if (q == '\'' || q == '"') {
                 in++;
                 while (*in && *in != q) {
+                    if (q == '"' && *in == '$' && in[1] == '(') {
+                        if (lex_subst(sh, &in, act) < 0) return -1;
+                        continue;
+                    }
                     if (q == '"' && *in == '\\' && in[1]) in++;
                     in++;
                 }
                 // Refused rather than closed for the user: the version
                 // that "helps" runs a command nobody finished typing.
-                if (!*in) { tosh_emit(sh, "tosh: unterminated quote\n"); return -1; }
+                if (!*in) { tosh_err(sh, "tosh: unterminated quote\n"); return -1; }
                 in++;
+            } else if (q == '$' && in[1] == '(') {
+                if (lex_subst(sh, &in, act) < 0) return -1;
             } else if (q == '$' && in[1] == '{') {
                 const char *e = strchr(in, '}');
-                if (!e) { tosh_emit(sh, "tosh: `${` with no `}`\n"); return -1; }
+                if (!e) { tosh_err(sh, "tosh: `${` with no `}`\n"); return -1; }
                 in = e + 1;
             } else {
                 in++;
@@ -152,7 +256,7 @@ static int lex_into(struct tosh *sh, const char *in, const struct active *act,
         int len = (int)(in - start);
         if (after_redir) {   // a redirection's file: never an alias
             after_redir = 0;
-            if (!push_tok(sh, T_WORD, start, len)) goto nomem;
+            if (!push_word(sh, start, len, act)) goto nomem;
             continue;
         }
         const char *val;
@@ -171,12 +275,12 @@ static int lex_into(struct tosh *sh, const char *in, const struct active *act,
             if (r < 0) return -1;
             continue;
         }
-        if (!push_tok(sh, T_WORD, start, len)) goto nomem;
+        if (!push_word(sh, start, len, act)) goto nomem;
         // `A=1 ll` still looks up `ll`: an assignment is not the command.
         if (!tosh_assign_len(sh->toks[sh->ntok - 1].raw)) *cmdpos = 0;
     }
 nomem:
-    tosh_emit(sh, "tosh: out of memory reading the line\n");
+    tosh_err(sh, "tosh: out of memory reading the line\n");
     return -1;
 }
 
@@ -321,10 +425,35 @@ static void xnum(struct xbuf *x, long v, unsigned char mask) {
     for (size_t i = 0; i < n; i++) xput(x, num[i], mask);
 }
 
-// The `$` at raw[*i]: a parameter, or a `$` standing for itself.
+// `$(cmd)`, its `(` at `open`: what cmd prints, less the newlines it
+// ends with.
+static int subst(struct tosh *sh, const char *open, const char *end, struct xbuf *x,
+                 unsigned char mask) {
+    char *line = dup_range(open + 1, (int)(end - open) - 2);
+    if (!line) { x->oom = 1; return 0; }
+    char *text = 0;
+    size_t n = 0;
+    int status = tosh_capture(sh, line, &text, &n);
+    free(line);
+    if (status < 0) return -1;
+    while (n && text[n - 1] == '\n') n--;
+    for (size_t i = 0; i < n; i++) if (text[i]) xput(x, text[i], mask);
+    free(text);
+    sh->subst_status = status;
+    return status == TOSH_INTERRUPTED ? -1 : 0;   // Ctrl-C ends the whole line
+}
+
+// The `$` at raw[*i]: a parameter, a command's output, or a `$` standing
+// for itself.
 static int dollar(struct tosh *sh, const char *raw, int *i, struct xbuf *x,
                   unsigned char mask) {
     const char *p = raw + *i + 1;
+    if (*p == '(') {
+        const char *end = skip_subst(p);   // there: the lexer refused the line without
+        if (!end) return -1;
+        *i += 1 + (int)(end - p);
+        return subst(sh, p, end, x, mask);
+    }
     if (*p == '?') { xnum(x, sh->last_status, mask); *i += 2; return 0; }
     if (*p == '$') { xnum(x, sh->shell_pid ? sh->shell_pid : sys_getpid(), mask); *i += 2; return 0; }
     if (*p == '!') {
@@ -344,9 +473,9 @@ static int dollar(struct tosh *sh, const char *raw, int *i, struct xbuf *x,
         const char *e = strchr(name, '}');
         len = e ? (int)(e - name) : -1;
         if (len < 0 || !tosh_valid_name(name, len)) {
-            tosh_emit(sh, "tosh: bad substitution: ");
-            tosh_emit(sh, raw);
-            tosh_emit(sh, "\n");
+            tosh_err(sh, "tosh: bad substitution: ");
+            tosh_err(sh, raw);
+            tosh_err(sh, "\n");
             return -1;
         }
         skip = 1 + 1 + len + 1;
@@ -403,14 +532,6 @@ static int fill(struct tosh *sh, const char *raw, struct xbuf *x) {
         }
     }
     return 0;
-}
-
-static char *dup_range(const char *s, int n) {
-    char *d = malloc((size_t)n + 1);
-    if (!d) return 0;
-    memcpy(d, s, (size_t)n);
-    d[n] = '\0';
-    return d;
 }
 
 // One field [s, e) of x: globbed when an unquoted byte in it is `*`, `?`
@@ -474,7 +595,7 @@ int tosh_expand(struct tosh *sh, const char *raw, int mode, struct tosh_argv *ou
     }
     goto done;
 oom:
-    tosh_emit(sh, "tosh: out of memory expanding a word\n");
+    tosh_err(sh, "tosh: out of memory expanding a word\n");
     rc = -1;
 done:
     free(x.b);

@@ -32,20 +32,25 @@ static char g_console[64];
 static char g_err_logged[64];
 static char g_err_kept[64];
 
+// `prog` run with its fd 2 at `stderr_fd`: its status, -1 if it did not start.
+static int run_err_of(const char *prog, const char *args, int stderr_fd) {
+    struct sys_spawn_opts o;
+    sys_spawn_opts_init(&o);
+    o.args = args;
+    o.stderr_fd = stderr_fd;
+    int pid = sys_spawn_opts(prog, &o);
+    if (pid <= 0) return -1;
+    int status = 0;
+    sys_waitpid(pid, &status);
+    return status;
+}
+
 // This program again, as the child that writes to fd 2 -- with its fd 2
 // named in the spawn (SPAWN_STDERR) or left inherited (-1).
 static int run_err(const char *text, int stderr_fd) {
     char args[96];
     snprintf(args, sizeof args, "--stderr %s", text);
-    struct sys_spawn_opts o;
-    sys_spawn_opts_init(&o);
-    o.args = args;
-    o.stderr_fd = stderr_fd;
-    int pid = sys_spawn_opts("/tests/applog_test", &o);
-    if (pid <= 0) return -1;
-    int status = 0;
-    sys_waitpid(pid, &status);
-    return status;
+    return run_err_of("/tests/applog_test", args, stderr_fd);
 }
 
 static int run(const char *prog, const char *text, int stdout_fd) {
@@ -113,15 +118,15 @@ int main(int argc, char **argv) {
                 find(g_err_kept, etag, sizeof etag) == 0,
                 "a child with an inherited stderr leaves no record");
 
-    // A LINE BUILT FROM SEVERAL WRITES. cmd_fail_err() sends five, so
-    // `cat` on a missing file is the natural fixture -- and the three
+    // A LINE BUILT FROM SEVERAL WRITES. cmd_fail_err() sends several to
+    // fd 2, so `cat` on a missing file is the natural fixture -- and the
     // records it leaves are what logd has to join back into one line.
     // Asserted on the RING rather than on the file, because logd's poll
     // is a second away and this test must not wait on it.
     uint64_t before = 0;
     struct query_applog q;
     if (sys_query_record(QUERY_APPLOG, 0, &q, sizeof q) > 0) before = q.total;
-    run("/bin/cat", "/no/such/file/applog-probe", SPAWN_FD_LOG);
+    run_err_of("/bin/cat", "/no/such/file/applog-probe", SPAWN_FD_LOG);
 
     int frags = 0, ended = 0;
     for (unsigned i = 0; ; i++) {

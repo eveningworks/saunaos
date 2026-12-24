@@ -625,14 +625,13 @@ then made it visible: after COM1 and COM2 were split, `kfmt_test`,
 `memtest` and `malloc_test` reported their verdicts on the log port
 while the harness read the console port.
 
-**NOT DONE, deliberately: `cmd.h` still writes to stdout.** Its
-precondition -- a terminal that can see fd 2 -- now holds for a
-Terminal window, telnet, the console shell and the kernel shell's
-foreground. But ~70 programs include it, services among them, and a
-service's failure would move from `log -u <name>` (its stdout) to the
-kernel log (its stderr). That wants its own change, with services
-choosing `StandardError=inherit` where the application log is the right
-home.
+**`cmd.h` WRITES TO STDERR SINCE 2026-12-24**, when tosh learned `2>`:
+until then a `/bin` command's error went down the pipe with its output,
+and `cat missing 2>/dev/null` had nothing to silence. The services that
+include it kept stdout by defining `CMD_FAILS_TO_STDOUT`, because their
+stdout is the application log (`log -u <name>`) and their stderr the
+kernel's. `StandardError=inherit` in each descriptor was the other way,
+and would have moved everything else those services say on fd 2 as well.
 
 The rule for app code is unchanged: `sys_print()` for output,
 `sys_eprint()` for anything diagnostic.
@@ -855,6 +854,9 @@ copies its parent's whole descriptor table, sharing every description.
 So a shell redirects ITSELF around the spawn --
 
     saved = dup(1); dup2(f, 1); spawn(...); dup2(saved, 1); close(saved);
+
+(fd 1 only since 2026-12-24: `<` and `2>` are named in the spawn, so the
+shell's own fd 0 stays the terminal it hands to the job.)
 
 -- and the child needs no cooperation and runs no code of its own. That
 is precisely why `posix_spawn()` exists: fork's real purpose is to give
@@ -1332,7 +1334,7 @@ its writer.
 **One write is one record, and the reader joins them.** The first cut of
 this assumed `stdio` line-buffering made a record a line in practice.
 That was wrong, and real hardware showed it within a boot: `cmd_fail_err()`
-in `base/cmd.h` sends five separate `sys_print()` calls, so `netd`'s one
+in `base/cmd.h` sends five separate writes, so `netd`'s one
 DHCP failure arrived in `/var/log` as five lines. Thirty-five files here
 write through `sys_print` chains that bypass `stdio` entirely —
 `service.c` has 21 calls, `meminfo.c` 19 — so fragments are the common

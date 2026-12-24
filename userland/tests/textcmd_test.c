@@ -1,4 +1,4 @@
-// /bin/head, /bin/tail and /bin/wc, run as children with their stdout
+// /bin/head, /bin/tail and /bin/wc (and grep -v), run as children with their stdout
 // (and sometimes stdin) on pipes, against output worked out by hand for
 // a fixture of the numbers 1..15 one per line (36 bytes) -- the same
 // answers GNU coreutils gives for those inputs.
@@ -23,7 +23,7 @@ static int run(char *const *argv, const char *in) {
     struct sys_spawn_opts o;
     sys_spawn_opts_init(&o);
     o.argv = argv;
-    o.stdout_fd = out[1];
+    o.stdout_fd = o.stderr_fd = out[1];   // an error is looked for too
     if (in) o.stdin_fd = inp[0];
     int pid = sys_spawn_opts(path, &o);
     close(out[1]);
@@ -60,7 +60,7 @@ static void expect(char *const *argv, const char *in, int code, const char *want
 #define A(...) ((char *const[]){ __VA_ARGS__, 0 })
 
 int main(void) {
-    utest_begin("textcmd_test", "head, tail and wc", UTEST_VERDICT_FILE);
+    utest_begin("textcmd_test", "head, tail, wc and grep -v", UTEST_VERDICT_FILE);
 
     if (!tmppath(g_fix, sizeof g_fix, TMP_VOLATILE, "textcmd.txt")) {
         utest_check(0, "a scratch path");
@@ -69,6 +69,11 @@ int main(void) {
     FILE *f = fopen(g_fix, "w");
     for (int i = 1; i <= 15; i++) fprintf(f, "%d\n", i);
     fclose(f);
+
+    // -v wherever it stands among the options: a flag holds its position,
+    // and grep compared it with 1.
+    expect(A("grep", "-c", "-v", "1", g_fix), 0, 0, "8\n", "grep -c -v");
+    expect(A("grep", "-iv", "1", g_fix), 0, 0, "2\n3\n4\n5\n6\n7\n8\n9\n", "grep -iv");
 
     expect(A("head", g_fix), 0, 0, "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n", "head: ten lines by default");
     expect(A("head", "-n", "3", g_fix), 0, 0, "1\n2\n3\n", "head -n 3");

@@ -16,15 +16,17 @@
 // the far side of --gc-sections either way; a command that includes it
 // and never fails links nothing.
 //
-// AND IT WRITES TO STDOUT, NOT STDERR -- a choice made when fd 2 was
-// the kernel log for every process, so an error written there reached
-// `dmesg` and not the person who typed the command. /bin/ls made the
-// same call. fd 2 is now the TERMINAL's wherever there is one
-// (docs/decisions.md, "stderr is the terminal's, and the kernel log only
-// without one"), so flipping this is one line -- but services include it
-// too, and their failures would move from `log -u <name>` (stdout) to
-// the kernel log (stderr). That is the part still to decide.
+// TO STDERR, so `cat missing 2>/dev/null` is quiet and `cat a b | wc`
+// counts no error. **A SERVICE DEFINES CMD_FAILS_TO_STDOUT before the
+// include**: its stdout is the application log (`log -u netd`), its
+// stderr the kernel's.
 #include "rt/sys.h"
+
+#ifdef CMD_FAILS_TO_STDOUT
+#define cmd_say sys_print
+#else
+#define cmd_say sys_eprint
+#endif
 
 // "<prog>: <subject>: <reason>", with the errno given rather than read.
 // This is the shape a `ufileop_policy.on_error` callback needs: it is
@@ -34,14 +36,14 @@
 // The same line with the reason in words, for a refusal whose errno
 // alone would read wrong.
 static inline void cmd_fail_msg(const char *prog, const char *subject, const char *reason) {
-    sys_print(prog);
-    sys_print(": ");
+    cmd_say(prog);
+    cmd_say(": ");
     if (subject) {
-        sys_print(subject);
-        sys_print(": ");
+        cmd_say(subject);
+        cmd_say(": ");
     }
-    sys_print(reason);
-    sys_print("\n");
+    cmd_say(reason);
+    cmd_say("\n");
 }
 
 static inline void cmd_fail_err(const char *prog, const char *subject, int err) {
@@ -59,9 +61,9 @@ static inline void cmd_fail(const char *prog, const char *subject) {
 // is spelled one way across every command -- a listing where half say
 // "usage:" and half say "Usage:" is the kind of drift nobody fixes.
 static inline void cmd_usage(const char *text) {
-    sys_print("usage: ");
-    sys_print(text);
-    sys_print("\n");
+    cmd_say("usage: ");
+    cmd_say(text);
+    cmd_say("\n");
 }
 
 // A line or byte COUNT as head and tail take it: plain decimal, with

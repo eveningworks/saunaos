@@ -864,8 +864,8 @@ struct getdents_request {
                       // so nothing above it changed.
 
 // What SYS_SPAWN takes. `path` and `args` are what they always were;
-// `stdin_fd`/`stdout_fd` are a pipe end or a connected SOCKET this
-// process owns, or -1.
+// `stdout_fd` is a pipe's write end or a connected SOCKET this process
+// owns, `stdin_fd` anything it can read, or -1.
 //
 // **`env` IS PASSED EXPLICITLY AND THE KERNEL STORES NONE OF IT.** It
 // is a NUL-separated run of "KEY=VALUE" strings ending in an empty one
@@ -909,8 +909,9 @@ struct spawn_msg {
     // resource, cannot fill, and cannot block the writer, which a pipe
     // to a stalled reader does.
     int32_t stdout_fd;
-    // The child's fd 0, same rule as `stdout_fd` above. A SOCKET is
-    // accepted on both because that is what a connection per child
+    // The child's fd 0: any descriptor this process can READ -- a pipe,
+    // a socket, a file, a device -- or -1 for the caller's own. A SOCKET
+    // is accepted here and on stdout_fd because that is what a connection per child
     // needs: inetd's handler is an ordinary filter reading fd 0 and
     // writing fd 1, and only 0/1/2 cross a spawn.
     //

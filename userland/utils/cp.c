@@ -1,8 +1,8 @@
-// cp -- copy a file, or a tree with -r.
+// cp -- copy files, or trees with -r.
 //
 // A FRONT END over base/ufileop.h, which owns the copy loop and the tree
-// walk. This file is the POLICY `cp` has always had: overwrite without
-// asking, say nothing while it runs, and print what failed.
+// walk, through base/ufilecmd.h, which mv shares. This file is what only
+// `cp` refuses.
 //
 // The engine moved out when the File Manager stopped spawning this
 // program. Sharing it is what keeps "one implementation of copying,
@@ -11,61 +11,62 @@
 // Linux each share.
 #include "rt/sys.h"
 #include "base/cmd.h"
-#include "base/ufileop.h"
+#include "base/uargs.h"
+#include "base/ufilecmd.h"
 #include <stdlib.h>
 #include <string.h>
 
-// ~30 KB of working state, at file scope because a ring-3 frame holds
+// ~64 KB of working state, at file scope because a ring-3 frame holds
 // 2 KiB (USERLAND_CFLAGS).
-static struct ufileop g_op;
+static struct ufilecmd g_cmd;
+static int g_tree;
 
-static void fail_msg(const char *subject, const char *why) {
-    sys_print("cp: ");
-    if (subject) { sys_print(subject); sys_print(": "); }
-    sys_print(why);
-    sys_print("\n");
-}
+static const struct uargs_opt OPTS[] = {
+    { "recursive", 'r', 0, "copy folders and everything in them", &g_tree, 0, 0 },
+    { 0, 'R', 0, "the same as -r", &g_tree, 0, 0 },
+    { "interactive", 'i', 0, "ask before replacing a file", &g_cmd.ask, 0, 0 },
+    { "no-clobber", 'n', 0, "never replace a file", &g_cmd.keep, 0, 0 },
+    { "verbose", 'v', 0, "print each file as it is copied", &g_cmd.verbose, 0, 0 },
+    { 0, 0, 0, 0, 0, 0, 0 },
+};
 
-static void on_error(void *ctx, const char *path, int err) {
-    (void)ctx;
-    cmd_fail_err("cp", path, err);
-}
+static const struct uargs_prog PROG = {
+    .name = "cp",
+    .usage = "[OPTION]... SOURCE DEST\n[OPTION]... SOURCE... FOLDER",
+    .summary = "Copy SOURCE to DEST, or every SOURCE into FOLDER.",
+    .opts = OPTS,
+};
 
-int main(int argc, char **argv) {
-    int recursive = 0, arg = 1;
-    if (argc > 1 && strcmp(argv[1], "-r") == 0) { recursive = 1; arg = 2; }
-
-    if (argc - arg != 2) {
-        cmd_usage("cp [-r] <source> <dest>");
-        return 1;
-    }
-    const char *src = argv[arg], *dst = argv[arg + 1];
-
+static int refuse(const char *src, const char *dst) {
     struct sys_stat st;
     if (sys_stat(src, &st) != 0) { cmd_fail("cp", src); return 1; }
-    if (st.is_dir && !recursive) {
-        // coreutils' wording, and the same refusal: -r is an explicit
-        // statement that a tree is meant, because the cost of the wrong
-        // guess is a directory copied when a file was meant.
-        fail_msg(src, "is a directory (use -r)");
+    if (st.is_dir && !g_tree) {
+        // coreutils' refusal: -r is an explicit statement that a tree is
+        // meant, because the cost of the wrong guess is a directory
+        // copied when a file was meant.
+        cmd_fail_msg("cp", src, "is a directory (use -r)");
         return 1;
     }
 
     // THE TWO REFUSALS CP NAMES ITSELF. The engine refuses both anyway,
     // but it can only say EINVAL -- and "invalid argument" for
-    // "you are copying a directory into itself" is a worse message than
-    // the one this program had. The check is policy; the backstop is
-    // the engine's.
+    // "you are copying a directory into itself" is a worse message. The
+    // check is policy; the backstop is the engine's.
     char *dest = ufileop_resolve_dest(src, dst);
-    if (dest) {
-        int same = strcmp(src, dest) == 0, inside = !same && st.is_dir && ufileop_inside(src, dest);
-        if (same) fail_msg(src, "source and destination are the same file");
-        if (inside) fail_msg(dest, "cannot copy a directory into itself");
-        free(dest);
-        if (same || inside) return 1;
-    }
+    if (!dest) return 0;
+    int same = strcmp(src, dest) == 0, inside = !same && st.is_dir && ufileop_inside(src, dest);
+    if (same) cmd_fail_msg("cp", src, "source and destination are the same file");
+    if (inside) cmd_fail_msg("cp", dest, "cannot copy a directory into itself");
+    free(dest);
+    return same || inside;
+}
 
-    // No on_conflict: NULL means overwrite, which is what cp does.
-    struct ufileop_policy policy = { .on_error = on_error };
-    return ufileop_copy(src, dst, &g_op, &policy) == UFILEOP_OK ? 0 : 1;
+int main(int argc, char **argv) {
+    struct uargs a;
+    if (uargs_parse(&a, &PROG, argc, argv)) return a.status;
+    if (a.argc < 2) return uargs_error(&PROG, "wants a source and a destination");
+    g_cmd.name = "cp";
+    g_cmd.one = ufileop_copy;
+    g_cmd.refuse = refuse;
+    return ufilecmd_run(&g_cmd, a.argv, a.argc);
 }

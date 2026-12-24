@@ -262,11 +262,7 @@ static int list_one(const struct opts *o, const char *path, int with_header) {
             ents = &one;
             count = 1;
         } else {
-            put("ls: cannot access '");
-            put(path);
-            put("': ");
-            put(strerror(sys_errno()));
-            put("\n");
+            fprintf(stderr, "ls: cannot access '%s': %s\n", path, strerror(sys_errno()));
             return 1;
         }
     }

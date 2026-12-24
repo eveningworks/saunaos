@@ -121,7 +121,7 @@ SPINNER = "spin_test 900000"
 # shell's sink, which goes to the physical screen -- unreadable from
 # this socket -- so it is redirected to a file and read back through the
 # kernel's own `cat`, which is an INDEPENDENT path to the same bytes.
-JOBS_OUT = "/jobs.txt"
+JOBS_OUT = "/tmp/jobs.txt"   # not in /: the console shell is a user's, not root's
 
 checks = []
 

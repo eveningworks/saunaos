@@ -698,7 +698,15 @@ int regexec(const regex_t *preg, const char *string,
     int nslots = 2 * (pr->ngroups + 1);
     if (nslots > MAX_SLOTS) nslots = MAX_SLOTS;
 
-    size_t len = strlen(string);
+    size_t base = 0, len;
+    if (eflags & REG_STARTEND) {
+        if (!pmatch || pmatch[0].rm_so < 0 || pmatch[0].rm_eo < pmatch[0].rm_so) return REG_NOMATCH;
+        base = (size_t)pmatch[0].rm_so;
+        len = (size_t)pmatch[0].rm_eo - base;
+        string += base;
+    } else {
+        len = strlen(string);
+    }
     struct tlist a = {0}, b = {0};
     a.t = calloc((size_t)pr->len, sizeof(struct thread));
     b.t = calloc((size_t)pr->len, sizeof(struct thread));
@@ -776,8 +784,8 @@ int regexec(const regex_t *preg, const char *string,
         for (size_t i = 0; i < nmatch; i++) {
             int so = (2 * i < (size_t)nslots) ? best[2 * i] : -1;
             int eo = (2 * i + 1 < (size_t)nslots) ? best[2 * i + 1] : -1;
-            pmatch[i].rm_so = so;
-            pmatch[i].rm_eo = eo;
+            pmatch[i].rm_so = so < 0 ? -1 : so + (regoff_t)base;
+            pmatch[i].rm_eo = eo < 0 ? -1 : eo + (regoff_t)base;
         }
     }
     return 0;

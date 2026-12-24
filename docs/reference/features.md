@@ -1244,14 +1244,16 @@ allocator as `malloc`/`free`, its line editor, and its ANSI parser — so
 both shells agree about what Ctrl-A does, and the console and a Terminal
 window agree about what `ESC[4;12H` means. `/bin/tosh`, the shell every
 boot reaches, runs pipelines, `;`/`&&`/`||` lists and `( ... )`
-subshells with job control,
-expands `$NAME`, `~` and `*.c` globs, and keeps `export`ed variables and
+subshells with job control, redirects each command's output, input and
+errors (`2>`, `2>&1`),
+expands `$NAME`, `$(cmd)`, `~` and `*.c` globs, and keeps `export`ed variables and
 aliases, reading `~/.toshrc` at start. What a pipeline is made of is
 SaunaOS's own C, with GNU's everyday flags: `sort`, `uniq`, `cut`, `tr`,
-`tee`, `seq`, `head`, `tail`, `wc` and `grep` (`-r`, `-o`, `-w`,
+`tee`, `seq`, `head`, `tail` (`-f`), `wc` and `grep` (`-r`, `-o`, `-w`,
 `--include`) for text, `find` (tests,
 `-o`, `-exec ... +`, `-delete`), `xargs`, `du`, `basename`, `dirname`,
-`rmdir` and `which` for files, `date` for the clock -- `cut -c` and `tr`
+`rmdir` and `which` for files, `cp` and `mv` with several sources and
+`-i`, `-n` and `-v`, `less` with `/` find, `date` for the clock -- `cut -c` and `tr`
 count UTF-8 characters, not bytes. Adding a program is a
 `.c` file with no Makefile edit. Beside that sits **tolibc**
 ([docs/design/libc-design.md](../design/libc-design.md)) — stdio, math, time,

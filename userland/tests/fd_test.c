@@ -187,15 +187,40 @@ int main(void) {
     sys_close(cd);
     sys_close(c2);
 
-    // A REFUSAL IS NOT A SILENT FALLBACK. An fd that is neither the
-    // right pipe end nor a socket must fail the spawn, or the child
-    // starts with the console on fd 0 and the parent never learns.
-    int plain = sys_open(child_path, 0);
+    // fd 0 may be anything this process can READ, a plain file included:
+    // a shell's `cmd < file`.
+    int in = sys_open(path, 0);
+    int fp[2];
+    utest_check(in >= 0 && sys_pipe(fp) == 0, "a file and a pipe");
     sys_spawn_opts_init(&o);
-    o.stdin_fd = plain;
-    utest_check(sys_spawn_opts("/bin/hello", &o) < 0,
-          "a spawn naming a plain file as stdin is refused");
-    sys_close(plain);
+    o.stdin_fd = in;
+    o.stdout_fd = fp[1];
+    fpid = sys_spawn_opts("/bin/cat", &o);
+    sys_close(in);
+    sys_close(fp[1]);
+    fn = 0;
+    for (int64_t got; fpid > 0 && fn < (int)sizeof fbuf - 1 &&
+                      (got = sys_read(fp[0], fbuf + fn, sizeof fbuf - 1 - (size_t)fn)) > 0; ) fn += (int)got;
+    fbuf[fn] = '\0';
+    sys_close(fp[0]);
+    if (fpid > 0) sys_waitpid(fpid, &code);
+    utest_checkf(!strcmp(fbuf, "redirected\n"), "a child reads a plain file as its fd 0 (got \"%s\")", fbuf);
+
+    // A REFUSAL IS NOT A SILENT FALLBACK. An fd that cannot be read must
+    // fail the spawn, or the child starts with the console on fd 0 and
+    // the parent never learns.
+    int wo = sys_open(child_path, SYS_O_WRITE);
+    sys_spawn_opts_init(&o);
+    o.stdin_fd = wo;
+    utest_check(wo >= 0 && sys_spawn_opts("/bin/hello", &o) < 0, "a file open only for writing is refused as stdin");
+    sys_close(wo);
+    o.stdin_fd = wo;
+    utest_check(sys_spawn_opts("/bin/hello", &o) < 0, "...and so is a closed descriptor");
+    utest_check(sys_pipe(fp) == 0, "a pipe");
+    o.stdin_fd = fp[1];
+    utest_check(sys_spawn_opts("/bin/hello", &o) < 0, "...and a pipe's write end");
+    sys_close(fp[0]);
+    sys_close(fp[1]);
 
     // O_NONBLOCK ON A PIPE: empty with a writer is EAGAIN, not a park (w16 drains hlpbroker's
     // answers this way); a full pipe's write takes nothing and says EAGAIN.

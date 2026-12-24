@@ -53,12 +53,6 @@ OS's terminals can: the physical console and a Terminal window, each
 with a cursor-addressable grid. Both resolve the escapes through
 `kernel/lib/ansi.c` -- one parser, compiled twice.
 
-What a window still lacks is an ALTERNATE SCREEN. A real terminal
-switches to a separate buffer for a full-screen program and switches back
-afterwards, so the shell's transcript is exactly as it was; here the
-editor's output goes into the scrollback and pushes the transcript up.
-Roadmap item.
-
 **There is no `nano`.** An alias for a `/bin` program would be a second
 copy of the binary or a hard link to maintain. Type `edit`.
 

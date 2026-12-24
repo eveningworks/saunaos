@@ -25,9 +25,10 @@ struct uargs_opt {
     char shortc;           // 0 for none
     const char *arg;       // the value's placeholder ("CFG"); NULL for a flag
     const char *help;      // one line
-    // A flag is set to the POSITION of its last occurrence (1-based), 0
-    // when absent -- true or false for most callers, and "which came
-    // last" for a pair like ls's -1 and -C.
+    // A flag is set to the POSITION of its last occurrence among the
+    // options (1-based, each letter of `-in` its own), 0 when absent --
+    // true or false for most callers (never to be compared with 1), and
+    // "which came last" for a pair like ls's -1 and -C.
     int *flag;
     const char **value;    // an option with `arg`: where its value goes
     // Called with EVERY occurrence's value, in order, for an option that
