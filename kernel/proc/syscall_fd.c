@@ -16,6 +16,7 @@
 #include "flock.h"   // a close, an exit and an exec reach the process's file locks
 #include "shm.h"       // whose a shared object is
 #include "syscalls.h"
+#include "caltime.h" // cal_epoch_to_rtc()
 #include "cred.h"     // a pipe's owner in SYS_STATX
 #include "syscall_abi.h"
 #include "klog.h"
@@ -1098,15 +1099,21 @@ int fstat_fill(uint64_t pml4, int fd, struct sys_stat *out, uint32_t *uid, uint3
     struct open_file *f = fd_get_held(pml4, fd, &di);
     if (!f) { fd_put(di); return -EBADF; }
     fstat_record(f, out);
-    // A file's owner AND MODE are its path's, as stat() reports them (the
-    // file op's record carries neither -- a 0644 file read as 0 through a
-    // descriptor until users D2a's shadow check); anything else -- a pipe,
+    // A file's owner, mode, dates, inode and links are its path's, as
+    // stat() reports them (the file op's record has its size alone: a 0644
+    // file read as 0, and every date as 1970, through a descriptor);
+    // anything else -- a pipe,
     // a socket, a terminal -- is the caller's own, as Linux's pipefs inode is.
     struct fs_stat_info st;
     if (f->ops == &file_fd_ops && fs_attrs(f->file.name, &st)) {
         *uid = st.uid;
         *gid = st.gid;
         out->mode = st.mode;
+        out->ino = st.ino;
+        out->nlink = st.nlink;
+        if (st.created)  cal_epoch_to_rtc(st.created, &out->created);
+        if (st.modified) cal_epoch_to_rtc(st.modified, &out->modified);
+        out->modified_ns = st.modified_ns;
     } else {
         struct cred *cr = cred_current();
         *uid = cred_euid(cr);

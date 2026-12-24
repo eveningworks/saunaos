@@ -245,6 +245,10 @@ int main(void) {
             struct stat fs_;
             utest_check(fstat(fileno(fp), &fs_) == 0 && S_ISREG(fs_.st_mode),
                         "fstat works on an open descriptor");
+            utest_checkf(fs_.st_mtime == a.st_mtime && a.st_mtime > 0 && fs_.st_ino == a.st_ino &&
+                         fs_.st_nlink == a.st_nlink && fs_.st_mode == a.st_mode,
+                         "...and gives stat's date, inode, links and mode (%lld and %lld)",
+                         (long long)fs_.st_mtime, (long long)a.st_mtime);
             fclose(fp);
         }
     }
