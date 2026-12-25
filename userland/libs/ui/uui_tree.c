@@ -60,7 +60,7 @@ void uui_tree_init(struct uui_tree *t, int x, int y, int w, int h,
 
 // The ground when the app names none: a step lighter than the page.
 static uint32_t tree_bg(const struct uui_tree *t) {
-    return UUI_COLOR(t->bg, ugfx_blend(UTHEME_PANEL_BG, UTHEME_WHITE, 141));
+    return t->well ? UTHEME_WHITE : UUI_COLOR(t->bg, ugfx_blend(UTHEME_PANEL_BG, UTHEME_WHITE, 141));
 }
 
 // --- the filter -----------------------------------------------------------
@@ -497,6 +497,7 @@ void uui_tree_draw(struct ugfx_surface *s, const struct uui_tree *t) {
     uint32_t bg = tree_bg(t), fg = UUI_COLOR(t->fg, UTHEME_TEXT);
     uint32_t guide = UUI_COLOR(t->guide, UTHEME_SEPARATOR);
 
+    uui_well_draw(s, t->well, t->x, t->y, t->w, t->h);
     ugfx_fill_rect(s, t->x, t->y, t->w, t->h, bg);
 
     // The selected row's SCREEN y, captured as the rows are walked --
@@ -556,7 +557,7 @@ void uui_tree_draw(struct ugfx_surface *s, const struct uui_tree *t) {
         int selected = (node == t->selected);
         if (selected) sel_ry = ry;
         uint32_t note_fg = selected ? utheme_on_selection(muted) : muted;
-        if (uui_row_draw(s, t->x, ry, t->w - bar, rh, bg, selected, node == t->hovered)) {
+        if (uui_row_draw(s, t->x, ry, t->w - bar, rh, bg, selected && t->focused ? UUI_CHOSEN_FOCUSED : selected, node == t->hovered)) {
             // The theme's own row.
         } else if (rounded && (selected || node == t->hovered)) {
             // Inset and rounded; the edge is the focus ring when focused.
@@ -739,7 +740,7 @@ void uui_tree_draw(struct ugfx_surface *s, const struct uui_tree *t) {
     // vanish is not one.
     if (t->focused) {
         if (sel_ry >= 0 && rounded) { /* the row's own edge is the indicator */ }
-        else if (sel_ry >= 0) uui_focus_ring(s, t->x, sel_ry, t->w - bar, rh);
+        else if (sel_ry >= 0) uui_row_ring(s, t->x, sel_ry, t->w - bar, rh);
         else             uui_focus_ring(s, t->x, t->y, t->w, t->h);
     }
 }
@@ -1017,19 +1018,22 @@ static int tree_key_op(void *w, int key, unsigned mods) {
 }
 static void tree_natural_op(const void *w, int *out_w, int *out_h) {
     uui_tree_natural_size((const struct uui_tree *)w, out_w, out_h);
+    if (out_w) *out_w += 2 * uui_well();
+    if (out_h) *out_h += 2 * uui_well();
 }
 static void tree_set_geometry_op(void *w, int x, int y, int rw, int rh) {
     struct uui_tree *t = w;
+    uui_well_take(&t->well, &x, &y, &rw, &rh);
     t->x = x; t->y = y; t->w = rw; t->h = rh;
     tree_clamp(t);
 }
 
 static void tree_bounds_op(const void *w, int *x, int *y, int *out_w, int *out_h) {
     const struct uui_tree *t = w;
-    if (x) *x = t->x;
-    if (y) *y = t->y;
-    if (out_w) *out_w = t->w;
-    if (out_h) *out_h = t->h;
+    if (x) *x = t->x - t->well;
+    if (y) *y = t->y - t->well;
+    if (out_w) *out_w = t->w + 2 * t->well;
+    if (out_h) *out_h = t->h + 2 * t->well;
 }
 
 const struct uui_widget_ops uui_tree_focus_ops = {

@@ -15,6 +15,7 @@ window_bg=C0C0C0
 panel_bg=C0C0C0
 control_bg=C0C0C0
 field_bg=FFFFFF
+card_bg=C0C0C0
 bar_bg=C0C0C0
 chrome=C0C0C0
 tab_rest=A8A8A8
@@ -88,6 +89,8 @@ tab_raise=2
 tab_raise@200=2
 progress_frame=2
 progress_frame@200=2
+slider_width=11
+slider_height=21
 
 # Rows between slashes, x inked; `@125` is the drawing for that display size.
 [glyphs]
@@ -205,6 +208,7 @@ caption.restore.pressed=as button.pressed + glyph cap-restore 000000 1 1
 caption.close=as button + glyph cap-close 000000
 caption.close.pressed=as button.pressed + glyph cap-close 000000 1 1
 focus=dots 000000
+focus.checked=dots FFFF7F
 
 # A row is chosen edge to edge, and nothing lights under the pointer.
 row=fill face
@@ -227,6 +231,27 @@ tab.line=rule FFFFFF DFDFDF
 tooltip=fill face + line 000000
 progress=fill C0C0C0 + bevel 808080 FFFFFF
 progress.bar=blocks face
+switch=as checkbox
+switch.checked=as checkbox.checked
+switch.disabled=as checkbox.disabled
+switch.checked.disabled=as checkbox.checked.disabled
+# The chosen one is held down on a lighter ground, as a latched toolbar
+# button's is.
+segment=as button
+segment.pressed=as button.pressed
+segment.disabled=as button.disabled
+segment.checked=dither C0C0C0 FFFFFF + bevel 000000 FFFFFF + inset 1 bevel 808080 DFDFDF + nudge 1
+segment.checked.disabled=as segment.checked + text 808080 + emboss FFFFFF
+toolbar.button.hover=fill face + bevel FFFFFF 808080
+toolbar.button.pressed=fill face + bevel 808080 FFFFFF + nudge 1
+toolbar.button.checked=dither C0C0C0 FFFFFF + bevel 808080 FFFFFF + nudge 1
+slider.track=fill C0C0C0 + bevel 808080 FFFFFF + inset 1 bevel 000000 DFDFDF
+slider.thumb=pointer FFFFFF DFDFDF 808080 000000
+slider.thumb.disabled=pointer FFFFFF DFDFDF 808080 000000 FFFFFF
+group=fill face + etch 808080 FFFFFF
+list=bevel 808080 FFFFFF + inset 1 bevel 000000 DFDFDF
+header=as button
+status.pane=bevel 808080 FFFFFF
 
 [apply]
 desktop.corners=square

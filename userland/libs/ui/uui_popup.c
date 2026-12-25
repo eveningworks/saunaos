@@ -43,7 +43,11 @@ int uui_popup_radius(void) {
     return r < 0 ? 0 : r;   // no preset rounds a popup fully
 }
 
-uint32_t uui_popup_bg(void)     { return ugfx_blend(UTHEME_WHITE, UTHEME_CHROME, 40); }
+// A theme that draws its menus draws them on its chrome, and a card beside
+// one is the same surface.
+uint32_t uui_popup_bg(void) {
+    return ustyle_face(USTYLE_MENU, UUI_STATE_REST) ? UTHEME_CHROME : ugfx_blend(UTHEME_WHITE, UTHEME_CHROME, 40);
+}
 uint32_t uui_popup_border(void) { return ugfx_blend(UTHEME_SEPARATOR, UTHEME_WHITE, 48); }
 
 void uui_popup_card(struct ugfx_surface *s, int x, int y, int w, int h) {

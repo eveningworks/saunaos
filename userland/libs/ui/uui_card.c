@@ -70,10 +70,9 @@ static struct uui_item *children(void *w, int *n) {
 
 static void paint(struct ugfx_surface *s, void *w) {
     const struct uui_card *c = w;
-    uint32_t card = UTHEME_WHITE, fg = UTHEME_TEXT;
+    uint32_t card = UTHEME_CARD, fg = UTHEME_TEXT;
     uint32_t dim = uui_state_bg(fg, UUI_STATE_DISABLED);
-    uui_fill_round_rect(s, c->x, c->y, c->w, c->h, 8, c->active ? UTHEME_ACCENT : UTHEME_SEPARATOR);
-    uui_fill_round_rect(s, c->x + 1, c->y + 1, c->w - 2, c->h - 2, 7, card);
+    uui_card_frame(s, c->x, c->y, c->w, c->h, 8, c->active ? UTHEME_ACCENT : UTHEME_SEPARATOR, card);
 
     int cw, ch;
     head_ctl_natural(c, &cw, &ch);

@@ -187,8 +187,8 @@ static void draw_rows(struct ugfx_surface *s, int x, int y, int w, const struct 
     int kw = key_w();
     for (int i = 0; i < n; i++) {
         int ry = y + pad() / 2 + i * line_h() + (line_h() - ugfx_char_h()) / 2;
-        ugfx_draw_string_clipped(s, x + pad(), ry, kw - pad(), rows[i].key, dim, UTHEME_WHITE);
-        ugfx_draw_string_clipped(s, x + kw, ry, w - kw - pad(), rows[i].val, UTHEME_TEXT, UTHEME_WHITE);
+        ugfx_draw_string_clipped(s, x + pad(), ry, kw - pad(), rows[i].key, dim, UTHEME_CARD);
+        ugfx_draw_string_clipped(s, x + kw, ry, w - kw - pad(), rows[i].val, UTHEME_TEXT, UTHEME_CARD);
     }
 }
 
@@ -349,7 +349,7 @@ void sysinfo_init(void) {
                                             .id = ID_SI_RENAME, .name = "si_rename" });
     uui_button_init(&g_si_devmgr, 0, 0, 0, 0, "Open Device Manager", UUI_ROLE(control_bg), UUI_ROLE(text), ID_SI_DEVMGR);
     uui_button_init(&g_si_copy, 0, 0, 0, 0, "Copy to clipboard", UUI_ROLE(control_bg), UUI_ROLE(text), ID_SI_COPY);
-    uui_checkbox_init(&g_si_debug_cb, 0, 0, 0, 0, UUI_ROLE(field_bg), UUI_ROLE(text));
+    uui_checkbox_init(&g_si_debug_cb, 0, 0, 0, 0, UUI_ROLE(card_bg), UUI_ROLE(text));
     uui_setting_row_init(&g_si_debug, "Kernel and debugging settings",
                          "List the kernel and diagnostics pages in the sidebar",
                          (struct uui_item){ .ops = &uui_checkbox_ops, .widget = &g_si_debug_cb,

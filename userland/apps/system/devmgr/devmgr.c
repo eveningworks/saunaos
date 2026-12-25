@@ -826,7 +826,7 @@ static void layout_all(int cw, int ch) {
     uui_textbox_natural_size(&g_filter, 0, &fh);
     uui_textbox_set_geometry(&g_filter, pad, fy, left - 2 * pad, fh);
     int ty = fy + fh + pad;
-    g_tree.x = 0; g_tree.y = ty; g_tree.w = left; g_tree.h = bottom - ty;
+    uui_tree_ops.set_geometry(&g_tree, 0, ty, left, bottom - ty);
 
     g_px = left + bar;
     g_py = top;

@@ -162,6 +162,7 @@ static const struct pair PAIRS[] = {
     { "titlebar_inactive", "titlebar_inactive_text", "under an inactive title", 30 },
     { "selection_bg", "selection_text", "under its text", 45 },      { "panel_bg", "text", "under text", 45 },
     { "accent_soft", "text", "under text", 45 },
+    { "card_bg", "text", "under text", 45 },
     { "field_bg", "text", "under text", 45 },          { "window_bg", "text", "under text", 45 },
     { "control_bg", "text", "under a label", 45 },     { "bar_bg", "text", "under text", 45 },
     { "chrome", "text", "under text", 45 },            { "outline", "field_bg", "as a field's edge", 30 },
@@ -473,12 +474,7 @@ static void on_widget(struct uapp *a, int id, int reason) {
     (void)reason;
     int role = g_rows[g_sel].role;
     if (role >= 0 && uui_colourpick_on_widget(g_pick, id)) {
-        uint32_t *mine = utheme_role_ptr(&g_edit, role);
-        // The text on a selection is the text until it is given its own,
-        // and the accent wash the selection.
-        if (mine == &g_edit.text && g_edit.selection_text == g_edit.text) g_edit.selection_text = g_pick->rgb;
-        if (mine == &g_edit.selection_bg && g_edit.accent_soft == g_edit.selection_bg) g_edit.accent_soft = g_pick->rgb;
-        *mine = g_pick->rgb;
+        utheme_role_set(&g_edit, role, g_pick->rgb);
         // The "none" slots follow the text, as the loader's do.
         g_edit.action[UTHEME_ACT_NONE] = g_edit.severity[UTHEME_SEV_NONE] = g_edit.text;
         edited(a);

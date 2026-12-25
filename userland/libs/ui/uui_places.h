@@ -53,6 +53,7 @@ struct uui_place {
 
 struct uui_places {
     int x, y, w, h;
+    uint8_t well;            // the theme's frame round that rect (uui_well_take())
     struct uui_place row[UUI_PLACES_MAX];
     int count;
     int places;                   // how many of `row` are places; devices follow

@@ -90,10 +90,13 @@ static void setup(void) {
         { "tb-view-list", 0, 2, "List", 0, 0, 0 }, { 0, 0, 0, 0, 0, 0, 0 }, { "tb-delete", 0, 3, "Delete", 0, 0, 0 } };
     int w = 0, h = 0, x, y;
     uui_listbox_init(&g_list, 0, 0, 0, 0, NAMES, 10);
-    uui_listbox_ops.set_geometry(&g_list, 10, 10, 300, 10 * uui_listbox_row_h(&g_list) + 4);
+    // A theme's list frame comes on top: taken out of the same rect it would
+    // cost a row, and the number would be a scroll bar's.
+    int well = 2 * uui_well();
+    uui_listbox_ops.set_geometry(&g_list, 10, 10, 300 + well, 10 * uui_listbox_row_h(&g_list) + 4 + well);
     uui_table_init(&g_table, 0, 0, 0, 0, COLS, 2, cell, 0);
     uui_table_set_rows(&g_table, 10);
-    uui_table_ops.set_geometry(&g_table, 10, 10, 400, 300);
+    uui_table_ops.set_geometry(&g_table, 10, 10, 400 + well, 300 + well);
     uui_tabs_init(&g_tabs, TABS, 3, 0);
     uui_tabs_ops.set_geometry(&g_tabs, 10, 10, 400, uui_tabs_height());
     uui_progress_init(&g_progress);

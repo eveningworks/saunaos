@@ -364,9 +364,7 @@ static void fmt_rate(char *out, unsigned cap, unsigned long long bps) { unetview
 
 static void draw_graph(const struct network_geom *g) {
     struct ugfx_surface *s = wm_surface();
-    uui_fill_round_rect(s, g->graph_x, g->graph_y, g->graph_w, g->graph_h, 4, UTHEME_OUTLINE);
-    uui_fill_round_rect(s, g->graph_x + 1, g->graph_y + 1, g->graph_w - 2, g->graph_h - 2, 3,
-                        UTHEME_WHITE);
+    uui_card_frame(s, g->graph_x, g->graph_y, g->graph_w, g->graph_h, 4, UTHEME_OUTLINE, UTHEME_WHITE);
     unsigned long long top = 1000;   // a quiet card still has a scale: 1 KB/s
     for (int i = 0; i < HIST; i++) {
         if (g_rx_hist[i] > top) top = g_rx_hist[i];

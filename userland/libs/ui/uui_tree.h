@@ -109,6 +109,7 @@ struct uui_ctxmenu_src;   // a node's right-click menu (ui/uui_ctxmenu.h)
 
 struct uui_tree {
     int x, y, w, h;
+    uint8_t well;            // the theme's frame round that rect (uui_well_take())
     const struct uui_tree_node *nodes; // caller-owned, display order
     int count;
 

@@ -663,7 +663,7 @@ static void layout_all(int cw, int ch) {
     g_left_w = per() * 34;
     int rowh = bt + pad;
     g_menu_y = g_bottom - 2 * rowh - lh - 2 * pad;
-    g_tree.x = 0; g_tree.y = g_top + lh + 2 * pad; g_tree.w = g_left_w; g_tree.h = g_menu_y - g_tree.y;
+    uui_tree_ops.set_geometry(&g_tree, 0, g_top + lh + 2 * pad, g_left_w, g_menu_y - (g_top + lh + 2 * pad));
     int cw2 = per() * 12;
     uui_spinbox_set_geometry(&g_timeout, g_left_w - pad - cw2, g_menu_y + lh + pad, cw2, bt);
     uui_dropdown_set_geometry(&g_next, g_left_w - pad - per() * 18, g_menu_y + lh + pad + rowh, per() * 18, bt);

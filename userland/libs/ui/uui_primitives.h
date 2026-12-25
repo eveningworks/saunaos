@@ -125,10 +125,44 @@ void uui_select_fill(struct ugfx_surface *s, int x, int y, int w, int h, int foc
 // A LIST'S ROW as the theme draws it (its `row` part), over the row's WHOLE
 // rect: 1 when it did, and the widget draws no selection or hover of its own;
 // 0, nothing drawn, when the theme has no such part or the row is neither.
+// `selected` is UUI_CHOSEN_FOCUSED while the keyboard is on the row: a theme's
+// row has no edge to brighten, so it gets the ring instead.
+#define UUI_CHOSEN_FOCUSED 2
 int uui_row_draw(struct ugfx_surface *s, int x, int y, int w, int h, uint32_t ground, int selected, int hovered);
 // ...and the colour under a hovered row's text: the list's own ground when
 // the theme draws the row, else the usual step darker.
 uint32_t uui_row_hover_bg(uint32_t ground);
+// The focus ring on a CHOSEN row, in the theme's `focus.checked`: a ring
+// drawn for the page may not show on the selection's colour.
+void uui_row_ring(struct ugfx_surface *s, int x, int y, int w, int h);
+
+// A CARD on a page: a rounded fill in `ground` with a 1px `edge`, or the
+// theme's `group` box. Text on it is drawn against `ground`, UTHEME_CARD
+// for a plain one.
+void uui_card_frame(struct ugfx_surface *s, int x, int y, int w, int h, int radius, uint32_t edge, uint32_t ground);
+
+// A LIST'S FRAME, which only a theme gives (its `list` part): the widget's
+// set_geometry shrinks its rect by it and keeps the width in `well`, so
+// the rows, the bar and the hit tests know nothing of it; the draw paints it
+// round that rect, `bounds` gives it back. uui_well() is what a natural size
+// adds at each side. Inside one the ground is the field's, whatever column
+// colour the app gave: a sunken grey box reads as a disabled one.
+int  uui_well(void);
+void uui_well_take(uint8_t *well, int *x, int *y, int *w, int *h);
+void uui_well_draw(struct ugfx_surface *s, int well, int x, int y, int w, int h);
+
+// A TOOLBAR'S BUTTON as the theme draws it (its `toolbar.button` part): 1 when
+// it is the theme's to draw, and the widget paints no fill of its own; `ink`
+// becomes its label's and `nudge` how far its face has moved. A latched one is
+// `on`. Two dark lines in the accent's place, so an icon keeps its own ink.
+int uui_tool_draw(struct ugfx_surface *s, int x, int y, int w, int h, enum uui_state st, int on, uint32_t ground,
+                  uint32_t *ink, int *nudge);
+
+// A slider's GROOVE and thumb as the theme draws them, 1 when it does: the
+// groove from x0 to x1, the thumb centred on `cx`, both in the box from `y`.
+// uui_thumb_size() is the thumb's box, `sz` square unless the theme has one.
+void uui_thumb_size(int sz, int *w, int *h);
+int  uui_slide_draw(struct ugfx_surface *s, int x0, int x1, int cx, int y, enum uui_state st);
 
 // A slider's THUMB, `sz` across and centred on (cx, cy): a light disc, a
 // thin edge, and a core in `c` that grows under the pointer -- Windows

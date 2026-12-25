@@ -3,6 +3,7 @@
 #include "ui/uui_primitives.h"
 #include "ui/uui_widget.h"
 #include "ui/utheme.h"
+#include "ui/ustyle.h"
 #include "media/icon_cache.h"
 
 // Everything is measured from the two lines of text it holds, so a capsule
@@ -77,9 +78,14 @@ static void chevron(struct ugfx_surface *s, int x, int y, int w, int h, uint32_t
 }
 
 void uui_capsule_draw(struct ugfx_surface *s, const struct uui_capsule *p) {
-    uint32_t face = p->on && !p->disabled ? UTHEME_ACCENT : UTHEME_BUTTON_BG;
-    uint32_t ink = p->on && !p->disabled ? UTHEME_ACCENT_TEXT : UTHEME_TEXT;
-    uint32_t dim = p->on && !p->disabled ? ugfx_blend(UTHEME_ACCENT_TEXT, UTHEME_ACCENT, 60)
+    // A theme's segment button, held down while it is on, in ordinary ink.
+    const struct ustyle_face *f = !ustyle_face(USTYLE_SEGMENT, USTYLE_CHECKED) ? 0
+        : ustyle_face(USTYLE_SEGMENT, (p->on ? USTYLE_CHECKED : 0u) | (unsigned)
+                      (p->disabled ? UUI_STATE_DISABLED : p->hovered ? UUI_STATE_HOVER : UUI_STATE_REST));
+    int lit = p->on && !p->disabled && !f;
+    uint32_t face = lit ? UTHEME_ACCENT : UTHEME_BUTTON_BG;
+    uint32_t ink = lit ? UTHEME_ACCENT_TEXT : UTHEME_TEXT;
+    uint32_t dim = lit ? ugfx_blend(UTHEME_ACCENT_TEXT, UTHEME_ACCENT, 60)
                                          : utheme_current()->text_muted;
     uint32_t chev_ink = ink;   // the chevron stays live on a disabled capsule
     if (p->disabled) ink = dim = uui_state_bg(UTHEME_TEXT, UUI_STATE_DISABLED);
@@ -89,15 +95,16 @@ void uui_capsule_draw(struct ugfx_surface *s, const struct uui_capsule *p) {
     int cx, cw;
     uui_capsule_chevron_rect(p, &cx, &cw);
 
-    uui_fill_round_rect(s, p->x, p->y, p->w, p->h, r, face);
-    if (!p->disabled && p->hovered == UUI_CAPSULE_BODY)
+    if (f) ustyle_draw(s, f, p->x, p->y, p->w, p->h, face);
+    else   uui_fill_round_rect(s, p->x, p->y, p->w, p->h, r, face);
+    if (!f && !p->disabled && p->hovered == UUI_CAPSULE_BODY)
         fill_part(s, p, p->x, p->w - cw, r, uui_state_bg(face, UUI_STATE_HOVER));
     if (cw) {
-        if (p->hovered == UUI_CAPSULE_CHEVRON)
+        if (!f && p->hovered == UUI_CAPSULE_CHEVRON)
             fill_part(s, p, cx, cw, r, uui_state_bg(face, UUI_STATE_HOVER));
         // The split is a hairline, a third of the height in from each end.
         ugfx_fill_rect(s, cx, p->y + p->h / 3, 1, p->h - 2 * (p->h / 3),
-                       p->on && !p->disabled ? ugfx_blend(UTHEME_ACCENT_TEXT, UTHEME_ACCENT, 110)
+                       lit ? ugfx_blend(UTHEME_ACCENT_TEXT, UTHEME_ACCENT, 110)
                                              : UTHEME_OUTLINE);
         chevron(s, cx, p->y, cw, p->h, chev_ink);
     }

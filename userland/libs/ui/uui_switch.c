@@ -2,12 +2,22 @@
 #include "ui/uui_switch.h"
 #include "ui/uui_widget.h"
 #include "ui/utheme.h"
+#include "ui/ustyle.h"
 
 // The track is two text heights long and one high, so it scales with the
 // font like everything else; the knob sits one pixel inside it.
 static int track_h(void) { int h = ugfx_char_h(); return h > 10 ? h : 10; }
 static int track_w(void) { return track_h() * 2; }
 #define SWITCH_TEXT_GAP (ugfx_char_w() / 2 + 2)
+
+// A theme that draws switches as boxes (Windows 95 had no other): a check
+// box's size, its word beside it.
+// Both drawings or neither: half of one would be painted in the other's size.
+static int box(void) {
+    return ustyle_face(USTYLE_SWITCH, UUI_STATE_REST) && ustyle_face(USTYLE_SWITCH, USTYLE_CHECKED)
+         ? ustyle_metric(USTYLE_M_CHECKBOX, utheme_indicator()) : 0;
+}
+static int mark_w(void) { return box() ? box() : track_w(); }
 
 static const char *state_text(const struct uui_switch *sw) {
     return sw->on ? sw->on_text : sw->off_text;
@@ -24,7 +34,7 @@ void uui_switch_natural_size(const struct uui_switch *sw, int *out_w, int *out_h
     int tw = 0;
     if (sw->on_text)  { int w = ugfx_text_width(sw->on_text);  if (w > tw) tw = w; }
     if (sw->off_text) { int w = ugfx_text_width(sw->off_text); if (w > tw) tw = w; }
-    *out_w = track_w() + (tw ? SWITCH_TEXT_GAP + tw : 0);
+    *out_w = mark_w() + (tw ? SWITCH_TEXT_GAP + tw : 0);
     int h = ugfx_char_h() + 4;
     *out_h = h > track_h() ? h : track_h();
 }
@@ -39,6 +49,18 @@ void uui_switch_draw(struct ugfx_surface *s, const struct uui_switch *sw) {
     uint32_t bg = UUI_COLOR(sw->bg, UTHEME_PANEL_BG);
     uint32_t fg = UUI_COLOR(sw->fg, UTHEME_TEXT);
     uint32_t dim = uui_state_bg(fg, UUI_STATE_DISABLED);
+    int b = box();
+    const struct ustyle_face *f = b ? ustyle_face(USTYLE_SWITCH, (sw->on ? USTYLE_CHECKED : 0u) | (unsigned)
+                                                  (sw->disabled ? UUI_STATE_DISABLED : sw->hovered ? UUI_STATE_HOVER : UUI_STATE_REST)) : 0;
+    if (f) {
+        const char *word = state_text(sw);
+        int lx = sw->x + b + SWITCH_TEXT_GAP;
+        ustyle_draw(s, f, sw->x, sw->y + (sw->h - b) / 2, b, b, UTHEME_WHITE);
+        if (word) ustyle_draw_text(s, f, lx, sw->y + (sw->h - ugfx_char_h()) / 2, sw->x + sw->w - lx, word, fg);
+        if (sw->focused && !sw->disabled)
+            uui_focus_ring(s, word ? lx - 2 : sw->x - 2, sw->y, word ? ugfx_text_width(word) + 4 : b + 4, sw->h);
+        return;
+    }
     int tw = track_w(), th = track_h();
     int tx = sw->x, ty = sw->y + (sw->h - th) / 2;
 

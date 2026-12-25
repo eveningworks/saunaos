@@ -61,7 +61,7 @@ static void draw_button(struct ugfx_surface *s, const struct uui_cliplist *l, in
     if (!uui_cliplist_button_rect(l, row, btn, &x, &y, &w, &h)) return;
     if (l->hot_row == row && l->hot_btn == btn)
         uui_fill_round_rect(s, x, y, w, h, uui_select_radius(0),
-                            uui_state_bg(UTHEME_ACCENT_SOFT, UUI_STATE_HOVER));
+                            uui_state_bg(row == l->grid.selected ? UTHEME_SELECTION : UTHEME_ACCENT_SOFT, UUI_STATE_HOVER));
     const struct uimg *im = icon_get(icon, ugfx_px(16));
     if (im) ugfx_blit_tinted(s, x + (w - im->w) / 2, y + (h - im->h) / 2, im->w, im->h, im->px, im->w, ink);
 }

@@ -97,8 +97,7 @@ static void paint(struct ugfx_surface *s, void *w) {
     for (int k = shade(); k >= 1; k--)
         uui_glass_round_rect(s, x - k, y - k + ugfx_px(2), cw + 2 * k, ch + 2 * k, r + k,
                              ugfx_rgb(0, 0, 0), 8, 0);
-    uui_fill_round_rect(s, x, y, cw, ch, r, UTHEME_SEPARATOR);
-    uui_fill_round_rect(s, x + 1, y + 1, cw - 2, ch - 2, r > 1 ? r - 1 : 0, UTHEME_WHITE);
+    uui_card_frame(s, x, y, cw, ch, r, UTHEME_SEPARATOR, UTHEME_CARD);
     int d = dot(), tx = x + pad();
     uui_fill_round_rect(s, tx, y + (ch - d) / 2, d, d, UUI_CAPSULE, UTHEME_ACCENT);
     tx += d + gap();
@@ -110,7 +109,7 @@ static void paint(struct ugfx_surface *s, void *w) {
     }
     if (room > 0 && b->text)
         ugfx_draw_string_clipped(s, tx, y + (ch - ugfx_char_h()) / 2, room, b->text,
-                                 UTHEME_TEXT, UTHEME_WHITE);
+                                 UTHEME_TEXT, UTHEME_CARD);
 }
 
 const struct uui_widget_ops uui_changebar_ops = {

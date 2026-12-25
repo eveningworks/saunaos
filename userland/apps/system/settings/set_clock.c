@@ -53,8 +53,7 @@ int clock_view_height(void) {
 }
 
 static void draw_clock(struct ugfx_surface *s, const struct uui_custom *c) {
-    uui_fill_round_rect(s, c->x, c->y, c->w, c->h, 6, UTHEME_SEPARATOR);
-    uui_fill_round_rect(s, c->x + 1, c->y + 1, c->w - 2, c->h - 2, 5, UTHEME_WHITE);
+    uui_card_frame(s, c->x, c->y, c->w, c->h, 6, UTHEME_SEPARATOR, UTHEME_CARD);
     struct rtc_time now;
     if (sys_gettime(&now) != 0) return;
     time_t epoch = (time_t)cal_rtc_to_epoch(&now);
@@ -73,13 +72,13 @@ static void draw_clock(struct ugfx_surface *s, const struct uui_custom *c) {
     int x = c->x + pad() + pad() / 2, w = c->w - 3 * pad(), y = c->y + pad();
     const struct ugfx_font *was = ugfx_set_font(ugfx_font_display());
     int big_h = ugfx_char_h();
-    ugfx_draw_string_clipped(s, x, y, w, clock, UTHEME_TEXT, UTHEME_WHITE);
+    ugfx_draw_string_clipped(s, x, y, w, clock, UTHEME_TEXT, UTHEME_CARD);
     ugfx_set_font(was);
     y += big_h + 2;
-    ugfx_draw_string_clipped(s, x, y, w, date, UTHEME_TEXT, UTHEME_WHITE);
+    ugfx_draw_string_clipped(s, x, y, w, date, UTHEME_TEXT, UTHEME_CARD);
     y += ugfx_char_h();
     ugfx_draw_string_clipped(s, x, y, w, zone,
-                             uui_state_bg(UTHEME_TEXT, UUI_STATE_DISABLED), UTHEME_WHITE);
+                             uui_state_bg(UTHEME_TEXT, UUI_STATE_DISABLED), UTHEME_CARD);
 }
 
 // A repaint when the shown second has moved -- on_tick's question.

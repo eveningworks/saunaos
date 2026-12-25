@@ -25,6 +25,7 @@ const struct utheme_role utheme_roles[] = {
     ROLE("panel_bg",               "Page",                  "Pages and controls", panel_bg),
     ROLE("control_bg",             "Control face",          "Pages and controls", control_bg),
     ROLE("field_bg",               "Field",                 "Pages and controls", field_bg),
+    ROLE("card_bg",                "Cards on a page",       "Pages and controls", card_bg),
     ROLE("bar_bg",                 "Menu and status bars",  "Pages and controls", bar_bg),
     ROLE("chrome",                 "Command bars",          "Pages and controls", chrome),
     ROLE("tab_rest",               "Resting tab",           "Pages and controls", tab_rest),
@@ -57,6 +58,36 @@ const int utheme_role_count = sizeof utheme_roles / sizeof utheme_roles[0];
 uint32_t *utheme_role_ptr(struct utheme *t, int role) {
     if (role < 0 || role >= utheme_role_count) return 0;
     return (uint32_t *)((char *)t + utheme_roles[role].offset);
+}
+
+// THE ROLES THAT ARE ANOTHER ONE'S COLOUR until a theme gives them their
+// own: read so, edited so, and left out of a saved file while they are.
+static const struct { uint16_t role, of; } FOLLOWS[] = {
+#define FOLLOW(role, of) { offsetof(struct utheme, role), offsetof(struct utheme, of) }
+    FOLLOW(selection_text, text), FOLLOW(accent_soft, selection_bg), FOLLOW(card_bg, field_bg),
+#undef FOLLOW
+};
+#define FOLLOW_COUNT (int)(sizeof FOLLOWS / sizeof FOLLOWS[0])
+
+static uint32_t *role_at(struct utheme *t, uint16_t offset) { return (uint32_t *)((char *)t + offset); }
+
+static int following(struct utheme *t, const uint32_t *role) {
+    for (int i = 0; i < FOLLOW_COUNT; i++)
+        if (role_at(t, FOLLOWS[i].role) == role) return !(t->own_roles & (1u << i));
+    return 0;
+}
+
+void utheme_role_set(struct utheme *t, int role, uint32_t rgb) {
+    uint32_t *mine = utheme_role_ptr(t, role);
+    if (!mine) return;
+    for (int i = 0; i < FOLLOW_COUNT; i++) {
+        uint32_t *p = role_at(t, FOLLOWS[i].role), *of = role_at(t, FOLLOWS[i].of);
+        // REMEMBERED, not read off the colours: a colour dragged past
+        // another role's would take that one along from there.
+        if (of == mine && following(t, p)) *p = rgb;
+        if (p == mine) t->own_roles = (uint8_t)(rgb == *of ? t->own_roles & ~(1u << i) : t->own_roles | (1u << i));
+    }
+    *mine = rgb;
 }
 
 const char *const utheme_bundle_names[UTHEME_BUNDLE_COUNT] = {
@@ -167,13 +198,17 @@ int utheme_load_path(const char *path, struct utheme *out, struct utheme_bundle 
     char v[SETTING_ABI_VALUE_MAX];
     if (etc_config_buf_get(buf, "Name", v, sizeof v) && v[0])
         strlcpy(out->name, v, sizeof out->name);
-    out->selection_text = out->accent_soft = UUI_COLOR_UNSET;
+    for (int i = 0; i < FOLLOW_COUNT; i++) *role_at(out, FOLLOWS[i].role) = UUI_COLOR_UNSET;
+    out->own_roles = 0;
     for (int r = 0; r < utheme_role_count; r++) {
         if (!etc_config_buf_get(buf, utheme_roles[r].key, v, sizeof v)) continue;
         if (!utheme_parse_colour(v, utheme_role_ptr(out, r))) bad++;
     }
-    if (out->selection_text == UUI_COLOR_UNSET) out->selection_text = out->text;
-    if (out->accent_soft == UUI_COLOR_UNSET) out->accent_soft = out->selection_bg;
+    for (int i = 0; i < FOLLOW_COUNT; i++) {
+        uint32_t *p = role_at(out, FOLLOWS[i].role);
+        if (*p == UUI_COLOR_UNSET) *p = *role_at(out, FOLLOWS[i].of);
+        else out->own_roles |= (uint8_t)(1u << i);
+    }
     // The "none" slots follow the text, as the default's do.
     out->action[UTHEME_ACT_NONE] = out->text;
     out->severity[UTHEME_SEV_NONE] = out->text;
@@ -225,9 +260,7 @@ static int save_as(const char *path, const struct utheme *t, const struct utheme
             fprintf(f, "\n# %s\n", group);
         }
         // Left out while they are another role's, so they go on following it.
-        const uint32_t *p = utheme_role_ptr(&copy, r);
-        if (p == &copy.selection_text && copy.selection_text == copy.text) continue;
-        if (p == &copy.accent_soft && copy.accent_soft == copy.selection_bg) continue;
+        if (following(&copy, utheme_role_ptr(&copy, r))) continue;
         fprintf(f, "%s=%06X\n", utheme_roles[r].key, (unsigned)(*utheme_role_ptr(&copy, r) & 0xFFFFFF));
     }
     fprintf(f, "\n[frame]\ncaption_buttons=%s\ntitle_align=%s\ntitlebar_pad=%u\n",

@@ -2,6 +2,7 @@
 #include "ui/uui_togglebar.h"
 #include "ui/ugfx.h"
 #include "ui/utheme.h"
+#include "ui/ustyle.h"
 #include "ui/uui_describe.h"
 #include "ui/uui_primitives.h"
 #include "media/icon_cache.h"
@@ -57,7 +58,7 @@ int uui_togglebar_take(struct uui_togglebar *t) {
 
 static void tb_draw(struct ugfx_surface *s, const void *w) {
     const struct uui_togglebar *t = w;
-    int r = uui_control_radius(0);
+    int r = uui_control_radius(0), themed = ustyle_face(USTYLE_TOOL, USTYLE_CHECKED) != 0;
     for (int i = 0; i < t->count; i++) {
         const struct uui_toggle *it = &t->items[i];
         int x = item_x(t, i), iw = item_w(t, i), on = (t->on >> i) & 1;
@@ -65,26 +66,30 @@ static void tb_draw(struct ugfx_surface *s, const void *w) {
         uint32_t ground = UTHEME_WHITE;
         uint32_t face = on ? uui_state_bg(UTHEME_ACCENT, st) : uui_state_bg(ground, st);
         uint32_t ink = on ? UTHEME_ACCENT_TEXT : UTHEME_TEXT;
-        if (on || st != UUI_STATE_REST) uui_fill_round_rect(s, x, t->y, iw, t->h, r, face);
+        int nudge = 0;
+        if (themed) {
+            ink = UTHEME_TEXT;
+            uui_tool_draw(s, x, t->y, iw, t->h, st, on, UTHEME_PANEL_BG, &ink, &nudge);
+        } else if (on || st != UUI_STATE_REST) uui_fill_round_rect(s, x, t->y, iw, t->h, r, face);
         // What is inside, centred: icon, label, chip.
         int cw = it->icon ? icon_px(it) + (it->label || it->chip ? 6 : 0) : 0;
         int lw = it->label ? ugfx_text_width(it->label) : 0;
         int chw = it->chip ? ugfx_char_h() - 4 + 6 : 0;
-        int cx = x + (iw - cw - lw - chw) / 2;
+        int cx = x + (iw - cw - lw - chw) / 2 + nudge, ty = t->y + nudge;
         if (it->icon) {
             const struct uimg *ico = icon_get(it->icon, icon_px(it));
-            if (ico) ugfx_blit_tinted(s, cx, t->y + (t->h - ico->h) / 2, ico->w, ico->h, ico->px, ico->w, ink);
+            if (ico) ugfx_blit_tinted(s, cx, ty + (t->h - ico->h) / 2, ico->w, ico->h, ico->px, ico->w, ink);
             cx += cw;
         }
         if (it->label) {
-            ugfx_draw_string(s, cx, t->y + (t->h - ugfx_char_h()) / 2, it->label, ink, UGFX_TRANSPARENT);
+            ugfx_draw_string(s, cx, ty + (t->h - ugfx_char_h()) / 2, it->label, ink, UGFX_TRANSPARENT);
             cx += lw;
         }
         if (it->chip) {
             int n = ugfx_char_h() - 4;
             cx += 6;
-            uui_fill_round_rect(s, cx, t->y + (t->h - n) / 2, n, n, uui_control_radius(2), UTHEME_OUTLINE);
-            uui_fill_round_rect(s, cx + 1, t->y + (t->h - n) / 2 + 1, n - 2, n - 2, uui_control_radius(3),
+            uui_fill_round_rect(s, cx, ty + (t->h - n) / 2, n, n, uui_control_radius(2), UTHEME_OUTLINE);
+            uui_fill_round_rect(s, cx + 1, ty + (t->h - n) / 2 + 1, n - 2, n - 2, uui_control_radius(3),
                                 *it->chip & 0xFFFFFF);
         }
     }

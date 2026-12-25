@@ -223,6 +223,7 @@ struct uui_ctxmenu_src;   // a row's right-click menu (ui/uui_ctxmenu.h)
 
 struct uui_table {
     int x, y, w, h;
+    uint8_t well;            // the theme's frame round that rect (uui_well_take())
 
     const struct uui_table_column *cols; // caller-owned
     int col_count;

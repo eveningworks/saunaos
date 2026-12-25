@@ -233,6 +233,7 @@ char *uui_places_take(struct uui_places *p) {
 // --- drawing ------------------------------------------------------------
 
 static uint32_t bg_of(const struct uui_places *p) {
+    if (p->well) return UTHEME_WHITE;
     uint32_t dflt = ugfx_blend(UTHEME_PANEL_BG, UTHEME_WHITE, 128);
     return p->bg ? UUI_COLOR(p->bg, dflt) : dflt;
 }
@@ -306,6 +307,7 @@ static void op_draw(struct ugfx_surface *s, const void *w) {
     const struct uui_places *p = w;
     uint32_t bg = bg_of(p), fg = UTHEME_TEXT;
     uint32_t dim = uui_state_bg(fg, UUI_STATE_DISABLED);
+    uui_well_draw(s, p->well, p->x, p->y, p->w, p->h);
     ugfx_fill_rect(s, p->x, p->y, p->w, p->h, bg);
     ugfx_set_clip_rect(s, p->x, p->y, p->w, p->h);
     int px = ugfx_char_h();
@@ -390,7 +392,7 @@ static void op_draw(struct ugfx_surface *s, const void *w) {
     if (p->focused && p->selected >= 0) {
         int x, y, rw, rh;
         uui_places_row_rect(p, p->selected, &x, &y, &rw, &rh);
-        uui_focus_ring(s, x, y, rw, rh);
+        uui_row_ring(s, x, y, rw, rh);
     }
 }
 
@@ -470,21 +472,22 @@ static void op_set_focused(void *w, int on) { ((struct uui_places *)w)->focused 
 static void op_natural(const void *w, int *out_w, int *out_h) {
     const struct uui_places *p = w;
     if (out_w) *out_w = ugfx_char_advance('n') * 20;
-    if (out_h) *out_h = content_h(p);
+    if (out_h) *out_h = content_h(p) + 2 * uui_well();
 }
 
 static void op_geometry(void *w, int x, int y, int width, int height) {
     struct uui_places *p = w;
+    uui_well_take(&p->well, &x, &y, &width, &height);
     p->x = x; p->y = y; p->w = width; p->h = height;
     if (p->scroll > max_scroll(p)) p->scroll = max_scroll(p);
 }
 
 static void op_bounds(const void *w, int *x, int *y, int *bw, int *bh) {
     const struct uui_places *p = w;
-    if (x) *x = p->x;
-    if (y) *y = p->y;
-    if (bw) *bw = p->w;
-    if (bh) *bh = p->h;
+    if (x) *x = p->x - p->well;
+    if (y) *y = p->y - p->well;
+    if (bw) *bw = p->w + 2 * p->well;
+    if (bh) *bh = p->h + 2 * p->well;
 }
 
 static int op_hit(const void *w, int cx, int cy) {

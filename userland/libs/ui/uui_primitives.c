@@ -361,7 +361,14 @@ int uui_row_draw(struct ugfx_surface *s, int x, int y, int w, int h, uint32_t gr
     if (!selected && !hovered) return 0;
     const struct ustyle_face *f = ustyle_face(USTYLE_ROW, selected ? USTYLE_CHECKED : UUI_STATE_HOVER);
     if (f) ustyle_draw(s, f, x, y, w, h, ground);
+    if (f && selected == UUI_CHOSEN_FOCUSED) uui_row_ring(s, x, y, w, h);
     return f != 0;
+}
+
+void uui_row_ring(struct ugfx_surface *s, int x, int y, int w, int h) {
+    const struct ustyle_face *f = ustyle_face(USTYLE_ROW, USTYLE_CHECKED) ? ustyle_face(USTYLE_FOCUS, USTYLE_CHECKED) : 0;
+    if (f) ustyle_draw(s, f, x, y, w, h, UTHEME_ACCENT);
+    else uui_focus_ring(s, x, y, w, h);
 }
 
 uint32_t uui_row_hover_bg(uint32_t ground) {
@@ -369,10 +376,61 @@ uint32_t uui_row_hover_bg(uint32_t ground) {
 }
 
 void uui_select_fill(struct ugfx_surface *s, int x, int y, int w, int h, int focused) {
-    if (uui_row_draw(s, x, y, w, h, UTHEME_WHITE, 1, 0)) return;
+    if (uui_row_draw(s, x, y, w, h, UTHEME_WHITE, focused ? UUI_CHOSEN_FOCUSED : 1, 0)) return;
     uint32_t edge = focused ? UTHEME_ACCENT : ugfx_blend(UTHEME_WHITE, UTHEME_ACCENT, 130);
     uui_fill_round_rect(s, x, y, w, h, uui_select_radius(0), edge);
     uui_fill_round_rect(s, x + 1, y + 1, w - 2, h - 2, uui_select_radius(1), UTHEME_SELECTION);
+}
+
+void uui_card_frame(struct ugfx_surface *s, int x, int y, int w, int h, int radius, uint32_t edge, uint32_t ground) {
+    const struct ustyle_face *f = ustyle_face(USTYLE_GROUP, UUI_STATE_REST);
+    if (f) { ustyle_draw(s, f, x, y, w, h, ground); return; }
+    uui_fill_round_rect(s, x, y, w, h, radius, edge);
+    uui_fill_round_rect(s, x + 1, y + 1, w - 2, h - 2, radius > 1 ? radius - 1 : 0, ground);
+}
+
+int uui_well(void) {
+    return ustyle_face(USTYLE_LIST, UUI_STATE_REST) ? ustyle_metric(USTYLE_M_FIELD_FRAME, 1) : 0;
+}
+
+void uui_well_take(uint8_t *well, int *x, int *y, int *w, int *h) {
+    int in = uui_well();
+    if (*w <= 2 * in || *h <= 2 * in) in = 0;
+    *well = (uint8_t)in;
+    *x += in; *y += in; *w -= 2 * in; *h -= 2 * in;
+}
+
+void uui_well_draw(struct ugfx_surface *s, int well, int x, int y, int w, int h) {
+    const struct ustyle_face *f = well ? ustyle_face(USTYLE_LIST, UUI_STATE_REST) : 0;
+    if (f) ustyle_draw(s, f, x - well, y - well, w + 2 * well, h + 2 * well, UTHEME_WHITE);
+}
+
+int uui_tool_draw(struct ugfx_surface *s, int x, int y, int w, int h, enum uui_state st, int on, uint32_t ground,
+                  uint32_t *ink, int *nudge) {
+    if (!ustyle_face(USTYLE_TOOL, USTYLE_CHECKED)) return 0;
+    const struct ustyle_face *f = ustyle_face(USTYLE_TOOL, (on ? USTYLE_CHECKED : 0u) | (unsigned)st);
+    if (!f) return 1;
+    ustyle_draw(s, f, x, y, w, h, ground);
+    *ink = UUI_COLOR(f->text, *ink);
+    *nudge = f->nudge;
+    return 1;
+}
+
+void uui_thumb_size(int sz, int *w, int *h) {
+    int themed = ustyle_face(USTYLE_SLIDER_THUMB, UUI_STATE_REST) != 0;
+    *w = themed ? ustyle_metric(USTYLE_M_SLIDER_W, sz) : sz;
+    *h = themed ? ustyle_metric(USTYLE_M_SLIDER_H, sz) : sz;
+}
+
+int uui_slide_draw(struct ugfx_surface *s, int x0, int x1, int cx, int y, enum uui_state st) {
+    const struct ustyle_face *thumb = ustyle_face(USTYLE_SLIDER_THUMB, st), *track = ustyle_face(USTYLE_SLIDER_TRACK, st);
+    if (!thumb || !track) return 0;
+    int w, h, th = 4;
+    uui_thumb_size(0, &w, &h);
+    // A third down the thumb, whose foot points at the ticks: Windows' place.
+    ustyle_draw(s, track, x0, y + h / 3, x1 - x0, th, UTHEME_PANEL_BG);
+    ustyle_draw(s, thumb, cx - w / 2, y, w, h, UTHEME_BUTTON_BG);
+    return 1;
 }
 
 void uui_knob(struct ugfx_surface *s, int cx, int cy, int sz, uint32_t c, enum uui_state state) {

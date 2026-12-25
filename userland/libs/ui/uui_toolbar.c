@@ -5,6 +5,7 @@
 #include "ui/uui_primitives.h"
 #include "ui/uui_popup.h"
 #include "ui/utheme.h"
+#include "ui/ustyle.h"
 #include "media/icon_cache.h"
 #include "rt/sys.h" // sys_ticks()
 #include <string.h>
@@ -343,14 +344,24 @@ static void draw_icon(struct ugfx_surface *s, const struct uui_toolbar *t,
         ugfx_blit_alpha(s, x, y, ico->w, ico->h, ico->px, ico->w);
 }
 
+// A rule of the strip's: a hairline, or the theme's separator, two lines
+// thick, which keeps its far side where the hairline is.
+static void edge(struct ugfx_surface *s, const struct uui_toolbar *t, int x, int y, int w, int h) {
+    const struct ustyle_face *f = ustyle_face(USTYLE_MENU_RULE, UUI_STATE_REST);
+    if (!f)         ugfx_fill_rect(s, x, y, w, h, c_border(t));
+    else if (w > h) ustyle_draw(s, f, x, y - 1, w, 2, c_bg(t));
+    else            ustyle_draw(s, f, x - 1, y, 2, h, c_bg(t));
+}
+
 static void tb_draw(struct ugfx_surface *s, const struct uui_toolbar *t) {
+    int themed = ustyle_face(USTYLE_TOOL, USTYLE_CHECKED) != 0;   // uui_tool_draw() has the buttons
     ugfx_fill_rect(s, t->x, t->y, t->w, t->h, c_bg(t));
-    if (t->vertical) ugfx_fill_rect(s, t->x + t->w - 1, t->y, 1, t->h, c_border(t));
-    else if (!t->compact && !t->edgeless) ugfx_fill_rect(s, t->x, t->y + t->h - 1, t->w, 1, c_border(t));
+    if (t->vertical) edge(s, t, t->x + t->w - 1, t->y, 1, t->h);
+    else if (!t->compact && !t->edgeless) edge(s, t, t->x, t->y + t->h - 1, t->w, 1);
 
     // Each run of LINKED items in its capsule track, before the items.
-    uint32_t track = ugfx_blend(c_bg(t), UTHEME_TEXT, 14);
-    for (int i = 0; i < t->count; i++) {
+    uint32_t track = themed ? c_bg(t) : ugfx_blend(c_bg(t), UTHEME_TEXT, 14);
+    for (int i = 0; i < t->count && !themed; i++) {
         if (!(t->items[i].flags & UUI_TB_PILL) || (i && (t->items[i - 1].flags & UUI_TB_PILL))) continue;
         int x0, y0, w0, h0, x1, y1, w1, h1, j = i;
         while (j + 1 < t->count && (t->items[j + 1].flags & UUI_TB_PILL)) j++;
@@ -372,8 +383,8 @@ static void tb_draw(struct ugfx_surface *s, const struct uui_toolbar *t) {
             continue;
         }
         if (is_sep(it)) {
-            if (t->vertical) ugfx_fill_rect(s, x + 3, y + sep_w() / 2, w - 6, 1, c_border(t));
-            else ugfx_fill_rect(s, x + sep_w() / 2, y + 3, 1, h - 6, c_border(t));
+            if (t->vertical) edge(s, t, x + 3, y + sep_w() / 2, w - 6, 1);
+            else edge(s, t, x + sep_w() / 2, y + 3, 1, h - 6);
             continue;
         }
         unsigned f = flags_of(t, i);
@@ -383,7 +394,7 @@ static void tb_draw(struct ugfx_surface *s, const struct uui_toolbar *t) {
         // from. Pressing wins over hover, uui_button's own ordering, and
         // all washes come from uui_state_bg so hover darkens on this
         // theme like everything else.
-        int accent = t->accent_latch && (f & UUI_MI_CHECKED) && !(f & UUI_MI_DISABLED);
+        int accent = !themed && t->accent_latch && (f & UUI_MI_CHECKED) && !(f & UUI_MI_DISABLED);
         uint32_t base = accent ? UTHEME_ACCENT : pill ? track : c_bg(t);
         uint32_t ink = accent ? UTHEME_ACCENT_TEXT : c_fg(t);
         enum uui_state st = UUI_STATE_REST;
@@ -392,7 +403,14 @@ static void tb_draw(struct ugfx_surface *s, const struct uui_toolbar *t) {
         else if (i == t->hot)    st = UUI_STATE_HOVER;
         if (i == t->count && uui_menubar_is_open(&t->menu)) st = UUI_STATE_PRESSED;
         uint32_t bg = uui_state_bg(base, st);
-        if (pill) {   // a capsule inside the track
+        if (themed) {
+            int on = (f & UUI_MI_CHECKED) != 0, nudge = 0;
+            if (on && i != t->armed && !(f & UUI_MI_DISABLED)) st = i == t->hot ? UUI_STATE_HOVER : UUI_STATE_REST;
+            uui_tool_draw(s, x, y, w, h, st, on, c_bg(t), &ink, &nudge);
+            x += nudge;   // the face alone: the item's rect is asked for again
+            y += nudge;
+            bg = UGFX_TRANSPARENT;
+        } else if (pill) {   // a capsule inside the track
             int in = ugfx_px(2);
             if (accent || st != UUI_STATE_REST)
                 uui_fill_round_rect(s, x + in, y + in, w - 2 * in, h - 2 * in, UUI_CAPSULE, bg);

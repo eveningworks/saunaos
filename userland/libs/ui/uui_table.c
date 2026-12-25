@@ -10,6 +10,7 @@
 #include "ui/uapp.h"        // uapp_keyboard_mods(): Shift+wheel scrolls sideways
 #include "ui/uui_anim.h"    // the column glide: uui_anim_ms(), uui_anim_request()
 #include "ui/uui_keysheet.h" // UUI_TCOL_KEYS' caps
+#include "ui/ustyle.h"
 #include "rt/sys.h"         // sys_monotonic_ns() -- the glide's clock
 #include "base/udclick.h"     // a divider's double click fits its column
 #include <stdio.h>
@@ -995,17 +996,20 @@ static void header_cell(struct ugfx_surface *s, const struct uui_table *t, int c
 static void table_draw_header(struct ugfx_surface *s, const struct uui_table *t, int hh) {
     ugfx_fill_rect(s, t->x, t->y, t->w, hh, uui_table_c_head_bg(t));
     int lifted = t->cdrag.active ? t->cdrag.col : -1;
+    const struct ustyle_face *head = ustyle_face(USTYLE_HEADER, UUI_STATE_REST);
     for (int c = 0; c < t->col_count && c < UUI_TABLE_MAX_COLS; c++) {
         if (c == lifted) continue;   // drawn last, over the others
         int cx = t->hx[c], cw = t->hw[c];
         if (cw <= 0) continue;
+        if (head) ustyle_draw(s, head, cx, t->y, cw, hh, uui_table_c_head_bg(t));
         header_cell(s, t, c, cx, cw, hh, uui_table_c_head_fg(t), uui_table_c_head_bg(t));
+        if (head) continue;   // a button each: its own edges, and no rule under the row
         // Column separator, header only -- a full grid turns a dense
         // table into graph paper, and every desktop table draws the
         // header rule and leaves the body clean.
         if (cx > t->x) ugfx_fill_rect(s, cx, t->y, 1, hh, uui_table_c_grid(t));
     }
-    ugfx_fill_rect(s, t->x, t->y + hh - 1, t->w, 1, uui_table_c_grid(t));
+    if (!head) ugfx_fill_rect(s, t->x, t->y + hh - 1, t->w, 1, uui_table_c_grid(t));
 }
 
 // THE HELD COLUMN, over everything else: where it would land (a bar in
@@ -1104,6 +1108,7 @@ void uui_table_draw(struct ugfx_surface *s, const struct uui_table *t) {
     int vis = uui_table_visible_rows(t);
     int bar = uui_table_scrollbar_visible(t) ? uui_sbar_width() : 0;
 
+    uui_well_draw(s, t->well, t->x, t->y, t->w, t->h);
     ugfx_fill_rect(s, t->x, t->y, t->w, t->h, uui_table_c_bg(t));
     // This frame's column rects (the glide is the draw's own state, like
     // the scroll's below); every cell and title reads them.
@@ -1124,7 +1129,9 @@ void uui_table_draw(struct ugfx_surface *s, const struct uui_table *t) {
     // (Explorer's and Dolphin's): the bar starts below it, and a bare corner read as a gap.
     if (hh > 0 && cw_all < t->w) {
         ugfx_fill_rect(s, t->x + cw_all, t->y, t->w - cw_all, hh, uui_table_c_head_bg(t));
-        ugfx_fill_rect(s, t->x + cw_all, t->y + hh - 1, t->w - cw_all, 1, uui_table_c_grid(t));
+        const struct ustyle_face *head = ustyle_face(USTYLE_HEADER, UUI_STATE_REST);
+        if (head) ustyle_draw(s, head, t->x + cw_all, t->y, t->w - cw_all, hh, uui_table_c_head_bg(t));
+        else ugfx_fill_rect(s, t->x + cw_all, t->y + hh - 1, t->w - cw_all, 1, uui_table_c_grid(t));
     }
 
     // --- rows ---
@@ -1154,8 +1161,10 @@ void uui_table_draw(struct ugfx_surface *s, const struct uui_table *t) {
 
         uint32_t rbg = uui_table_c_bg(t), rfg = uui_table_c_fg(t);
         uint32_t tint = t->tint ? t->tint(t->ctx, idx) : 0;
+        // A theme whose hover shows nothing would show a marked row as plain.
+        int hot = idx == t->hovered && !(tint && uui_row_hover_bg(uui_table_c_bg(t)) == uui_table_c_bg(t));
         if (idx == t->selected) { rbg = uui_table_c_sel_bg(t); rfg = uui_table_c_sel_fg(t); }
-        else if (idx == t->hovered) { rbg = uui_row_hover_bg(uui_table_c_bg(t)); }
+        else if (hot) { rbg = uui_row_hover_bg(uui_table_c_bg(t)); }
         else if (tint) {
             rbg = tint;   // the file view's marks are the selection's colour
             if (tint == UTHEME_SELECTION) rfg = utheme_on_selection(rfg);
@@ -1166,7 +1175,7 @@ void uui_table_draw(struct ugfx_surface *s, const struct uui_table *t) {
         // that is also selected fades from the SELECTION's text colour.
         if (t->fade && t->fade(t->ctx, idx)) rfg = ugfx_blend(rfg, rbg, 128);
 
-        if (!uui_row_draw(s, t->x, ry, t->w - bar, rh, uui_table_c_bg(t), idx == t->selected, idx == t->hovered) &&
+        if (!uui_row_draw(s, t->x, ry, t->w - bar, rh, uui_table_c_bg(t), idx == t->selected, hot) &&
             rbg != uui_table_c_bg(t))
             ugfx_fill_rect(s, t->x, ry, t->w - bar, rh, rbg);
         for (int c = 0; c < t->col_count && c < UUI_TABLE_MAX_COLS; c++) {
@@ -1223,7 +1232,7 @@ void uui_table_draw(struct ugfx_surface *s, const struct uui_table *t) {
         int view = uui_table_view_row(t, t->selected);
         int i = view - t->top;
         if (view >= 0 && i >= 0 && i < vis)
-            uui_focus_ring(s, t->x, t->y + hh + i * rh + disp, t->w - bar, rh);
+            uui_row_ring(s, t->x, t->y + hh + i * rh + disp, t->w - bar, rh);
         else if (!t->ring_rows_only)
             uui_focus_ring(s, t->x, t->y, t->w, t->h);
     }
@@ -1537,10 +1546,13 @@ int uui_table_key(struct uui_table *t, int key) {
 // mentions input again -- see ui/uui_widget.h on why that matters.
 static void tb_ops_natural_size(const void *w, int *out_w, int *out_h) {
     uui_table_natural_size((const struct uui_table *)w, out_w, out_h);
+    if (out_w) *out_w += 2 * uui_well();
+    if (out_h) *out_h += 2 * uui_well();
 }
 
 static void tb_ops_set_geometry(void *w, int x, int y, int width, int height) {
     struct uui_table *t = (struct uui_table *)w;
+    uui_well_take(&t->well, &x, &y, &width, &height);
     t->x = x; t->y = y; t->w = width; t->h = height;
     // The visible row count just changed, so `top` may now point past a
     // valid first row. This is what makes a RESIZE reflow correctly
@@ -1831,7 +1843,7 @@ static void tb_ops_describe(const void *w, const struct uui_describe *d) {
 
 static void tb_ops_bounds(const void *w, int *x, int *y, int *ow, int *oh) {
     const struct uui_table *s = (const struct uui_table *)w;
-    *x = s->x; *y = s->y; *ow = s->w; *oh = s->h;
+    *x = s->x - s->well; *y = s->y - s->well; *ow = s->w + 2 * s->well; *oh = s->h + 2 * s->well;
 }
 
 const struct uui_widget_ops uui_table_ops = {

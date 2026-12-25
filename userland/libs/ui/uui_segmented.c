@@ -3,6 +3,7 @@
 #include "ui/uui_widget.h"
 #include "ui/uui_describe.h"
 #include "ui/utheme.h"
+#include "ui/ustyle.h"
 #include "keyboard.h" // KEY_* codes, as delivered by WIN_EV_KEY
 
 static int count_of(const struct uui_segmented *sg) {
@@ -14,8 +15,14 @@ static int has_chip(const struct uui_segmented *sg, int i) {
     return sg->chips && sg->chips[i] != UUI_SEG_NONE;
 }
 
+// A theme may draw the segments as buttons side by side, the chosen one held
+// down and its label bold -- so a label is measured bold there.
+static int themed(void) { return ustyle_face(USTYLE_SEGMENT, UUI_STATE_REST) && ustyle_face(USTYLE_SEGMENT, USTYLE_CHECKED); }
+
 static int label_w(const struct uui_segmented *sg, int i) {
+    const struct ugfx_font *was = themed() ? ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD)) : 0;
     int w = sg->options[i] ? ugfx_text_width(sg->options[i]) : 0;
+    if (was) ugfx_set_font(was);
     if (has_chip(sg, i)) w += chip_px() + ugfx_char_w() / 2;
     return w + 2 * UUI_PAD_X;
 }
@@ -78,8 +85,30 @@ int uui_segmented_at(const struct uui_segmented *sg, int cx, int cy) {
     return -1;
 }
 
+static void draw_buttons(struct ugfx_surface *s, const struct uui_segmented *sg, uint32_t fg) {
+    for (int i = 0; i < count_of(sg); i++) {
+        int x = sg->x + seg_x(sg, i), w = seg_wi(sg, i), on = i == sg->selected;
+        enum uui_state st = sg->disabled ? UUI_STATE_DISABLED : i == sg->armed ? UUI_STATE_PRESSED
+                          : i == sg->hovered ? UUI_STATE_HOVER : UUI_STATE_REST;
+        const struct ustyle_face *f = ustyle_face(USTYLE_SEGMENT, (on ? USTYLE_CHECKED : 0u) | (unsigned)st);
+        if (!f) continue;
+        ustyle_draw(s, f, x, sg->y, w, sg->h, UTHEME_BUTTON_BG);
+        const struct ugfx_font *was = on ? ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD)) : 0;
+        const char *t = sg->options[i] ? sg->options[i] : "";
+        int cw = has_chip(sg, i) ? chip_px() + ugfx_char_w() / 2 : 0;
+        int tx = x + (w - ugfx_text_width(t) - cw) / 2;
+        if (tx < x + 2) tx = x + 2;
+        if (cw) draw_chip(s, tx + f->nudge, sg->y + (sg->h - chip_px()) / 2 + f->nudge, sg->chips[i], fg);
+        ustyle_draw_text(s, f, tx + cw + f->nudge, sg->y + (sg->h - ugfx_char_h()) / 2 + f->nudge, x + w - 2 - tx - cw, t, fg);
+        if (was) ugfx_set_font(was);
+        int in = ustyle_metric(USTYLE_M_FOCUS_IN, 3);
+        if (on && sg->focused && !sg->disabled) uui_focus_ring(s, x + in, sg->y + in, w - 2 * in, sg->h - 2 * in);
+    }
+}
+
 void uui_segmented_draw(struct ugfx_surface *s, const struct uui_segmented *sg) {
     uint32_t fg = UUI_COLOR(sg->fg, UTHEME_TEXT);
+    if (themed()) { draw_buttons(s, sg, fg); return; }
     uint32_t face = UTHEME_WHITE;
     uint32_t edge = uui_state_bg(fg, UUI_STATE_DISABLED);
     // DISABLED, THE CHOICE STILL SHOWS: the chosen segment keeps a grey

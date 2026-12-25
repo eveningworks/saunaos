@@ -722,7 +722,7 @@ void utext_draw(struct utext *t, struct ugfx_surface *s,
 
     uint32_t gut_bg = t->gutter_bg ? t->gutter_bg : mix(bg, fg, 10);
     uint32_t gut_fg = t->gutter_fg ? t->gutter_fg : mix(bg, fg, 110);
-    uint32_t cur_bg = t->line_bg ? t->line_bg : mix(bg, sel_bg, 90);
+    uint32_t cur_bg = t->line_bg ? t->line_bg : mix(bg, sel_bg == UTHEME_SELECTION ? UTHEME_ACCENT_SOFT : sel_bg, 90);
 
     ugfx_fill_rect(s, lx, gy, right - lx, box_h, bg);
     if (gw > 0) {

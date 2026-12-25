@@ -336,7 +336,7 @@ int uui_prefs_fontsize(int page, const char *caption, int lo, int hi, const char
     int b = bound(B_FONTSIZE, field);
     if (b < 0) return -1;
     uui_spinbox_init(&g_bound[b].number, lo, lo, hi, 1, unit);
-    uui_checkbox_init(&g_bound[b].check, 0, 0, 0, text, UUI_ROLE(field_bg), UUI_ROLE(text));
+    uui_checkbox_init(&g_bound[b].check, 0, 0, 0, text, UUI_ROLE(card_bg), UUI_ROLE(text));
     snprintf(g_bound[b].check_name, sizeof g_bound[b].check_name, "%s-desktop", name ? name : "fontsize");
     int r = uui_prefs_row(page, caption, &uui_spinbox_ops, &g_bound[b].number, ID_BOUND + b, name, 0);
     uui_prefs_also(r, &uui_checkbox_ops, &g_bound[b].check, ID_BOX + b, g_bound[b].check_name);
@@ -355,7 +355,7 @@ void uui_prefs_also_number(int row, int lo, int hi, int step, const char *unit, 
 void uui_prefs_also_check(int row, const char *text, size_t field, const char *name) {
     int b = bound(B_CHECK, field);
     if (b < 0) return;
-    uui_checkbox_init(&g_bound[b].check, 0, 0, 0, text, UUI_ROLE(field_bg), UUI_ROLE(text));
+    uui_checkbox_init(&g_bound[b].check, 0, 0, 0, text, UUI_ROLE(card_bg), UUI_ROLE(text));
     g_bound[b].row = row;
     uui_prefs_also(row, &uui_checkbox_ops, &g_bound[b].check, ID_BOUND + b, name);
 }

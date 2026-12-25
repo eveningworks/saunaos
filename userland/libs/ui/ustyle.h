@@ -69,6 +69,15 @@ enum ustyle_part {
     USTYLE_TOOLTIP,
     USTYLE_PROGRESS,         // the trough
     USTYLE_PROGRESS_BAR,     // what is done, drawn over the trough's inside
+    USTYLE_SWITCH,           // an on/off switch as a box with its word beside it: `.checked` is on
+    USTYLE_SEGMENT,          // one button of a segmented control, a quick-settings tile
+    USTYLE_TOOL,             // a toolbar's button; one without a rest state is flat until pointed at
+    USTYLE_SLIDER_TRACK,     // the groove
+    USTYLE_SLIDER_THUMB,
+    USTYLE_GROUP,            // the box round a group of settings: a card, a section
+    USTYLE_LIST,             // the frame round a list, a table, a tree, `field_frame` wide
+    USTYLE_HEADER,           // a table's column title
+    USTYLE_STATUS,           // a status bar's pane
     USTYLE_PART_COUNT
 };
 
@@ -96,6 +105,8 @@ enum ustyle_metric {
     USTYLE_M_MENU_FRAME,     // a menu's border: its rows start inside it
     USTYLE_M_TAB_RAISE,      // how far the tab in front stands out of the strip, up and each side
     USTYLE_M_PROGRESS_FRAME, // the trough's border and the gap inside it
+    USTYLE_M_SLIDER_W,       // a slider's thumb
+    USTYLE_M_SLIDER_H,
     USTYLE_METRIC_COUNT
 };
 

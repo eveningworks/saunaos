@@ -2,6 +2,7 @@
 #include "ui/uui_expander.h"
 #include "ui/uui_primitives.h"
 #include "ui/utheme.h"
+#include "ui/ustyle.h"
 #include "keyboard.h" // KEY_* codes, as delivered by WIN_EV_KEY
 
 static int pad_x(void) { return ugfx_char_w(); }
@@ -77,14 +78,13 @@ static void bounds(const void *w, int *x, int *y, int *ow, int *oh) {
 static void paint(struct ugfx_surface *s, void *w) {
     const struct uui_expander *e = w;
     if (e->w <= 2 || e->h <= 2) return;
-    uint32_t card = UTHEME_WHITE, fg = UTHEME_TEXT;
+    uint32_t card = UTHEME_CARD, fg = UTHEME_TEXT;
     uint32_t dim = uui_state_bg(fg, UUI_STATE_DISABLED);
     int r = 2 * uui_control_radius(0);   // a card, as uui_setting_row's
-    uui_fill_round_rect(s, e->x, e->y, e->w, e->h, r, UTHEME_SEPARATOR);
-    uui_fill_round_rect(s, e->x + 1, e->y + 1, e->w - 2, e->h - 2, r > 1 ? r - 1 : 0, card);
+    uui_card_frame(s, e->x, e->y, e->w, e->h, r, UTHEME_SEPARATOR, card);
     int hh = e->head_h > 0 ? e->head_h : e->h;
     uint32_t head = card;
-    if (!e->disabled && (e->armed || e->hovered)) {
+    if (!e->disabled && (e->armed || e->hovered) && !ustyle_face(USTYLE_GROUP, UUI_STATE_REST)) {
         // The header alone lights; its top corners follow the card's.
         head = uui_state_bg(card, e->armed ? UUI_STATE_PRESSED : UUI_STATE_HOVER);
         if (shows_body(e)) {

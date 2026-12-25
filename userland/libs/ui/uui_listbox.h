@@ -24,6 +24,7 @@ extern "C" {
 
 struct uui_listbox {
     int x, y, w, h;
+    uint8_t well;            // the theme's frame round that rect (uui_well_take())
     const char *const *items; // caller-owned
     int count;
     int selected;  // or -1

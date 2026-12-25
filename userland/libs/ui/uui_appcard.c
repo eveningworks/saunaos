@@ -361,7 +361,7 @@ static void draw_row(struct ugfx_surface *s, const struct uui_appcards *v, int i
     uint32_t fill, edge;
     item_ground(v, i, UTHEME_WHITE, UTHEME_SELECTION, &fill, &edge);
     int inset = ugfx_px(4), sel = i == v->selected;
-    if (uui_row_draw(s, x, y + 1, w, h - 2, UTHEME_WHITE, sel, 0)) {
+    if (uui_row_draw(s, x, y + 1, w, h - 2, UTHEME_WHITE, sel && v->focused ? UUI_CHOSEN_FOCUSED : sel, 0)) {
         // The theme's own row, edge to edge.
     } else if (fill != UTHEME_WHITE || edge != UTHEME_SEPARATOR) {
         int r = uui_select_radius(0);
@@ -433,7 +433,7 @@ static void draw_check_row(struct ugfx_surface *s, const struct uui_appcards *v,
         fill = uui_state_bg(UTHEME_WHITE, i == v->armed ? UUI_STATE_PRESSED : UUI_STATE_HOVER);
     if (fill != UTHEME_WHITE) {
         int inset = ugfx_px(4), r = uui_select_radius(0);
-        if (!uui_row_draw(s, x, y + 1, w, h - 2, UTHEME_WHITE, fill == UTHEME_SELECTION, 0))
+        if (!uui_row_draw(s, x, y + 1, w, h - 2, UTHEME_WHITE, fill == UTHEME_SELECTION ? UUI_CHOSEN_FOCUSED : 0, 0))
             uui_fill_round_rect(s, x + inset, y + 1, w - 2 * inset, h - 2, r, fill);
     }
     struct uui_checkbox cb;

@@ -321,16 +321,15 @@ static void draw_facts(struct ugfx_surface *s, const struct uui_custom *c) {
     const struct facts *f = c->state;
     if (!f->n) return;
     int r = ugfx_char_h() / 2, pad = ugfx_char_w() * 2;
-    uui_fill_round_rect(s, c->x, c->y, c->w, c->h, r, UTHEME_SEPARATOR);
-    uui_fill_round_rect(s, c->x + 1, c->y + 1, c->w - 2, c->h - 2, r - 1, UTHEME_WHITE);
+    uui_card_frame(s, c->x, c->y, c->w, c->h, r, UTHEME_SEPARATOR, UTHEME_CARD);
     int lw = ugfx_char_advance('n') * 14, rh = fact_row_h();
     uint32_t dim = uui_state_bg(UTHEME_TEXT, UUI_STATE_DISABLED);
     for (int i = 0; i < f->n; i++) {
         int y = c->y + i * rh;
         if (i) ugfx_fill_rect(s, c->x + pad, y, c->w - 2 * pad, 1, UTHEME_WINDOW_BG);
         int ty = y + (rh - ugfx_char_h()) / 2;
-        ugfx_draw_string_clipped(s, c->x + pad, ty, lw, f->k[i], dim, UTHEME_WHITE);
-        ugfx_draw_string_clipped(s, c->x + pad + lw, ty, c->w - 2 * pad - lw, f->v[i], UTHEME_TEXT, UTHEME_WHITE);
+        ugfx_draw_string_clipped(s, c->x + pad, ty, lw, f->k[i], dim, UTHEME_CARD);
+        ugfx_draw_string_clipped(s, c->x + pad + lw, ty, c->w - 2 * pad - lw, f->v[i], UTHEME_TEXT, UTHEME_CARD);
     }
 }
 
@@ -347,14 +346,13 @@ static void fact(struct facts *f, const char *k, const char *fmt, ...) {
 // The last lines of the install, in the fixed face: where each file went.
 static void draw_log(struct ugfx_surface *s, const struct uui_custom *c) {
     int r = ugfx_char_h() / 2, pad = ugfx_char_w();
-    uui_fill_round_rect(s, c->x, c->y, c->w, c->h, r, UTHEME_SEPARATOR);
-    uui_fill_round_rect(s, c->x + 1, c->y + 1, c->w - 2, c->h - 2, r - 1, UTHEME_WHITE);
+    uui_card_frame(s, c->x, c->y, c->w, c->h, r, UTHEME_SEPARATOR, UTHEME_CARD);
     const struct ugfx_font *was = ugfx_set_font(ugfx_font_mono(UGFX_FONT_REGULAR));
     int lh = ugfx_char_h() + 2;
     pthread_mutex_lock(&g_run.lock);
     for (int i = 0; i < g_run.nlines; i++)
         ugfx_draw_string_clipped(s, c->x + pad, c->y + pad / 2 + i * lh, c->w - 2 * pad, g_run.lines[i],
-                                 UTHEME_TEXT, UTHEME_WHITE);
+                                 UTHEME_TEXT, UTHEME_CARD);
     pthread_mutex_unlock(&g_run.lock);
     ugfx_set_font(was);
 }

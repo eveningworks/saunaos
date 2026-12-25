@@ -3,6 +3,7 @@
 #include "flyout.h"
 #include "cards.h"
 #include "ui/uui_popup.h"
+#include "ui/ustyle.h"
 
 int wm_flyout_column_w(void) { return ugfx_char_w() * 32; }
 
@@ -109,6 +110,13 @@ int wm_flyout_button(int x, int y, const char *label, const char *icon,
     if (off) hot = 0;
     if (hot) face = uui_state_bg(face, UUI_STATE_HOVER);
     uint32_t ink = off ? ugfx_blend(UTHEME_TEXT, face, 150) : UTHEME_TEXT;
+    const struct ustyle_face *f = !outlined ? 0 : ustyle_face(USTYLE_BUTTON, off ? UUI_STATE_DISABLED
+                                                                         : hot ? UUI_STATE_HOVER : UUI_STATE_REST);
+    if (f && !icon) {
+        ustyle_draw(s, f, x, y, w, m.btn_h, UTHEME_BUTTON_BG);
+        ustyle_draw_label(s, f, x, y, w, m.btn_h, label, UTHEME_TEXT);
+        return w;
+    }
     if (outlined) {
         uui_fill_round_rect(s, x, y, w, m.btn_h, 5, UTHEME_OUTLINE);
         uui_fill_round_rect(s, x + 1, y + 1, w - 2, m.btn_h - 2, 4, face);
@@ -133,6 +141,13 @@ void wm_flyout_switch(int x, int y, int on, int hot) {
     struct wm_flyout_metrics m;
     wm_flyout_metrics(&m);
     struct ugfx_surface *s = wm_surface();
+    const struct ustyle_face *f = ustyle_face(USTYLE_SWITCH, (on ? USTYLE_CHECKED : 0u) |
+                                              (unsigned)(hot ? UUI_STATE_HOVER : UUI_STATE_REST));
+    if (f && ustyle_face(USTYLE_SWITCH, UUI_STATE_REST) && ustyle_face(USTYLE_SWITCH, USTYLE_CHECKED)) {   // a theme's check box, at the switch's right edge: what it is lined up on
+        int b = ustyle_metric(USTYLE_M_CHECKBOX, utheme_indicator());
+        ustyle_draw(s, f, x + m.sw_w - b, y + (m.sw_h - b) / 2, b, b, UTHEME_WHITE);
+        return;
+    }
     int k = m.sw_h - 6;   // the knob
     if (on) {
         uint32_t c = hot ? uui_state_bg(UTHEME_ACCENT, UUI_STATE_HOVER) : UTHEME_ACCENT;

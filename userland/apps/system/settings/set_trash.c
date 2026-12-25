@@ -25,7 +25,7 @@ static struct slot *size_slot(void) {
 static int line_h(void) { return ugfx_char_h() + 6; }
 
 static void cell(struct ugfx_surface *s, int x, int y, int w, const char *text, uint32_t fg) {
-    ugfx_draw_string_clipped(s, x, y, w, text, fg, UTHEME_WHITE);
+    ugfx_draw_string_clipped(s, x, y, w, text, fg, UTHEME_CARD);
 }
 
 static void draw_table(struct ugfx_surface *s, const struct uui_custom *c) {

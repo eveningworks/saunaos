@@ -869,14 +869,17 @@ static void draw_slider(struct ugfx_surface *s, const struct qs_geom *g, int k) 
     int range = p->max - p->min > 0 ? p->max - p->min : 1;
     int fill = (p->level - p->min) * tw / range;
     int ty = ry + g->row_h / 2 - 2;
-    uui_fill_round_rect(s, tx, ty, tw, 4, 2, UTHEME_SEPARATOR);
-    if (fill > 0) uui_fill_round_rect(s, tx, ty, fill, 4, 2, UTHEME_ACCENT);
-    int kn = ugfx_char_h();
+    int kn = ugfx_char_h(), thumb_w, thumb_h;
     int hot = g_hover == HOVER_SL0 + k || g_drag == k + 1;
-    uui_fill_round_rect(s, tx + fill - kn / 2, ry + (g->row_h - kn) / 2, kn, kn, kn / 2,
-                        hot ? UTHEME_ACCENT : UTHEME_OUTLINE);
-    uui_fill_round_rect(s, tx + fill - kn / 2 + 2, ry + (g->row_h - kn) / 2 + 2, kn - 4, kn - 4,
-                        kn / 2 - 2, UTHEME_WHITE);
+    uui_thumb_size(kn, &thumb_w, &thumb_h);
+    if (!uui_slide_draw(s, tx, tx + tw, tx + fill, ry + (g->row_h - thumb_h) / 2, hot ? UUI_STATE_HOVER : UUI_STATE_REST)) {
+        uui_fill_round_rect(s, tx, ty, tw, 4, 2, UTHEME_SEPARATOR);
+        if (fill > 0) uui_fill_round_rect(s, tx, ty, fill, 4, 2, UTHEME_ACCENT);
+        uui_fill_round_rect(s, tx + fill - kn / 2, ry + (g->row_h - kn) / 2, kn, kn, kn / 2,
+                            hot ? UTHEME_ACCENT : UTHEME_OUTLINE);
+        uui_fill_round_rect(s, tx + fill - kn / 2 + 2, ry + (g->row_h - kn) / 2 + 2, kn - 4, kn - 4,
+                            kn / 2 - 2, UTHEME_WHITE);
+    }
     char num[8];
     k_snprintf(num, sizeof num, "%d", (p->level - p->min) * 100 / range);
     ugfx_draw_string(s, cx - 6 - ugfx_text_width(num), ry + (g->row_h - ugfx_char_h()) / 2, num,

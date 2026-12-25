@@ -313,9 +313,7 @@ static void zone_text(char *out, int cap, time_t now, int dst) {
 
 static void draw_card(const struct calendar_geom *g) {
     struct ugfx_surface *s = wm_surface();
-    uui_fill_round_rect(s, g->card_x, g->card_y, g->card_w, g->card_h, 6, UTHEME_SEPARATOR);
-    uui_fill_round_rect(s, g->card_x + 1, g->card_y + 1, g->card_w - 2, g->card_h - 2, 5,
-                        UTHEME_WHITE);
+    uui_card_frame(s, g->card_x, g->card_y, g->card_w, g->card_h, 6, UTHEME_SEPARATOR, UTHEME_CARD);
     if (!g_card_now_ok) return;
     time_t e = (time_t)cal_rtc_to_epoch(&g_card_now);
     struct tm tm;
@@ -329,13 +327,13 @@ static void draw_card(const struct calendar_geom *g) {
     int x = g->card_x + pad, w = g->card_w - 2 * pad, y = g->card_y + pad * 3 / 4;
     const struct ugfx_font *was = ugfx_set_font(ugfx_font_display());
     int big_h = ugfx_char_h();
-    ugfx_draw_string_clipped(s, x, y, w, clock, UTHEME_TEXT, UTHEME_WHITE);
+    ugfx_draw_string_clipped(s, x, y, w, clock, UTHEME_TEXT, UTHEME_CARD);
     ugfx_set_font(was);
     y += big_h + 2;
-    ugfx_draw_string_clipped(s, x, y, w, date, UTHEME_TEXT, UTHEME_WHITE);
+    ugfx_draw_string_clipped(s, x, y, w, date, UTHEME_TEXT, UTHEME_CARD);
     y += ugfx_char_h();
     ugfx_draw_string_clipped(s, x, y, w, zone, uui_state_bg(UTHEME_TEXT, UUI_STATE_DISABLED),
-                             UTHEME_WHITE);
+                             UTHEME_CARD);
 }
 
 void calendar_draw(int mx, int my) {

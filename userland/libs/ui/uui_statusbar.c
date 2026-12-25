@@ -1,5 +1,6 @@
 // status bar. See ui/uui_statusbar.h for the design.
 #include "ui/uui_statusbar.h"
+#include "ui/ustyle.h"
 #include "ui/uui_primitives.h"
 #include "ui/uui_widget.h"  // the ops table at the bottom of this file
 
@@ -88,7 +89,8 @@ void uui_statusbar_draw(struct ugfx_surface *s, const struct uui_statusbar *sb) 
     uint32_t fg = UUI_COLOR(sb->fg, utheme_current()->text_muted);
     uint32_t border = UUI_COLOR(sb->border, UTHEME_SEPARATOR);
     ugfx_fill_rect(s, sb->x, sb->y, sb->w, sb->h, bg);
-    ugfx_fill_rect(s, sb->x, sb->y, sb->w, 1, border);
+    const struct ustyle_face *pane = ustyle_face(USTYLE_STATUS, UUI_STATE_REST);   // sunken panes, and no hairlines
+    if (!pane) ugfx_fill_rect(s, sb->x, sb->y, sb->w, 1, border);
 
     for (int i = 0; i < sb->count; i++) {
         int x, y, w, h;
@@ -97,13 +99,14 @@ void uui_statusbar_draw(struct ugfx_surface *s, const struct uui_statusbar *sb) 
         // A hairline BEFORE each pane but the first: separators between
         // parts, not a box around each, which is what keeps a flat strip
         // from reading as a row of buttons.
-        if (i > 0) ugfx_fill_rect(s, x, y + 2, 1, h - 4, border);
+        if (pane) ustyle_draw(s, pane, x + (i > 0 ? 2 : 0), y + 2, w - (i > 0 ? 2 : 0), h - 2, bg);
+        else if (i > 0) ugfx_fill_rect(s, x, y + 2, 1, h - 4, border);
 
         if (!sb->panes[i].text) continue;
         int tx = x + pad();
         int avail = w - 2 * pad();
         if (avail <= 0) continue;
-        ugfx_draw_string_clipped(s, tx, y + (h - ugfx_char_h()) / 2, avail,
+        ugfx_draw_string_clipped(s, tx, y + (h - ugfx_char_h()) / 2 + (pane ? 1 : 0), avail,
                                   sb->panes[i].text, fg, bg);
     }
 }

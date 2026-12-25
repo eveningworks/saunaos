@@ -17,7 +17,7 @@
 #include <unistd.h>
 
 enum { OP_FILL, OP_LINE, OP_BEVEL, OP_ROUND, OP_GRADIENT, OP_DITHER, OP_DOTS, OP_GLYPH, OP_IMAGE,
-       OP_RULE, OP_TAB, OP_BLOCKS };
+       OP_RULE, OP_TAB, OP_BLOCKS, OP_ETCH, OP_POINTER };
 
 #define STEPS_MAX    16     // layers in one face
 #define GLYPH_MAX    32     // a glyph's side
@@ -50,7 +50,7 @@ struct picture {
 struct ustep {
     uint8_t op, inset;
     int16_t r;              // ROUND, GRADIENT: a corner, or UUI_CAPSULE
-    uint32_t a, b, c, d;
+    uint32_t a, b, c, d, e;
     int ref;                // GLYPH, IMAGE: an index into the style's
     int16_t at[4];          // GLYPH: an offset; IMAGE: the border kept, l t r b
     const struct ustyle *st;
@@ -86,6 +86,10 @@ static const char *const PART_NAME[USTYLE_PART_COUNT] = {
     [USTYLE_MENU_ARROW] = "menu.arrow", [USTYLE_MENU_TITLE] = "menu.title",
     [USTYLE_TAB] = "tab", [USTYLE_TAB_LINE] = "tab.line", [USTYLE_TOOLTIP] = "tooltip",
     [USTYLE_PROGRESS] = "progress", [USTYLE_PROGRESS_BAR] = "progress.bar",
+    [USTYLE_SWITCH] = "switch", [USTYLE_SEGMENT] = "segment", [USTYLE_TOOL] = "toolbar.button",
+    [USTYLE_SLIDER_TRACK] = "slider.track", [USTYLE_SLIDER_THUMB] = "slider.thumb",
+    [USTYLE_GROUP] = "group", [USTYLE_LIST] = "list", [USTYLE_HEADER] = "header",
+    [USTYLE_STATUS] = "status.pane",
 };
 static const char *const STATE_NAME[USTYLE_STATES] = {
     "", ".hover", ".pressed", ".disabled",
@@ -101,6 +105,7 @@ static const struct { const char *name; uint8_t min, max; } METRIC[USTYLE_METRIC
     [USTYLE_M_FOCUS_IN] = { "focus_inset", 0, 16 },  [USTYLE_M_TITLEBAR] = { "titlebar_height", 12, 96 },
     [USTYLE_M_MENU_FRAME] = { "menu_frame", 1, 16 }, [USTYLE_M_TAB_RAISE] = { "tab_raise", 0, 8 },
     [USTYLE_M_PROGRESS_FRAME] = { "progress_frame", 1, 8 },
+    [USTYLE_M_SLIDER_W] = { "slider_width", 5, 48 }, [USTYLE_M_SLIDER_H] = { "slider_height", 8, 64 },
 };
 
 // --- reading a line ----------------------------------------------------
@@ -231,7 +236,15 @@ static int parse_layer(struct ustyle *st, const struct etc_config_buf *buf, stru
     else if (!strcmp(w, "gradient")) { s.op = OP_GRADIENT; ok = colour(l, &s.a) && colour(l, &s.b); }
     else if (!strcmp(w, "dither"))   { s.op = OP_DITHER;   ok = colour(l, &s.a) && colour(l, &s.b); }
     else if (!strcmp(w, "rule"))     { s.op = OP_RULE;     ok = colour(l, &s.a) && colour(l, &s.b); }
+    else if (!strcmp(w, "etch"))     { s.op = OP_ETCH;     ok = colour(l, &s.a) && colour(l, &s.b); }
     else if (!strcmp(w, "blocks"))   { s.op = OP_BLOCKS;   ok = colour(l, &s.a); }
+    else if (!strcmp(w, "pointer"))  {
+        s.op = OP_POINTER;
+        ok = colour(l, &s.a) && colour(l, &s.b) && colour(l, &s.c) && colour(l, &s.d);
+        s.e = UUI_COLOR_UNSET;
+        struct line more = *l;
+        if (ok && word(&more, w, sizeof w)) ok = colour(l, &s.e);   // a fifth is dithered into the ground
+    }
     else if (!strcmp(w, "tab"))      { s.op = OP_TAB;      ok = colour(l, &s.a) && colour(l, &s.b) && colour(l, &s.c) && colour(l, &s.d); }
     else if (!strcmp(w, "glyph")) {
         s.op = OP_GLYPH;
@@ -343,6 +356,12 @@ static void read_metric(struct ustyle *st, const struct etc_config_buf *buf, int
     }
 }
 
+// The parts whose `.checked` says ON: none of them may show an off drawing for it.
+static int says_on(int part) {
+    return part == USTYLE_CHECKBOX || part == USTYLE_RADIO || part == USTYLE_SWITCH || part == USTYLE_SEGMENT ||
+           part == USTYLE_TOOL;
+}
+
 // Which state stands in for one the theme does not give, nearest first.
 static const uint8_t STAND_IN[USTYLE_STATES] = {
     [UUI_STATE_REST] = 0, [UUI_STATE_HOVER] = 0, [UUI_STATE_PRESSED] = 0, [UUI_STATE_DISABLED] = 0,
@@ -374,7 +393,7 @@ static void read_part(struct ustyle *st, const struct etc_config_buf *buf, int p
         if (there) ++*bad;
         // ...but never unticked for ticked: without a `.checked` of its own the
         // widget draws the ticked one itself.
-        if (s == USTYLE_CHECKED && (part == USTYLE_CHECKBOX || part == USTYLE_RADIO)) continue;
+        if (s == USTYLE_CHECKED && says_on(part)) continue;
         if (s && st->has[part][STAND_IN[s]]) {
             st->face[part][s] = st->face[part][STAND_IN[s]];
             st->has[part][s] = 1;
@@ -685,6 +704,31 @@ static void draw_tab(struct ugfx_surface *s, int x, int y, int w, int h, uint32_
     ugfx_fill_rect(s, x + w - 1, y + 2, 1, h - 2, dark);
 }
 
+// A group box's line: a rect, and the same one again a pixel down and right.
+static void draw_etch(struct ugfx_surface *s, int x, int y, int w, int h, uint32_t a, uint32_t b) {
+    ugfx_draw_rect(s, x + 1, y + 1, w - 1, h - 1, b);
+    ugfx_draw_rect(s, x, y, w - 1, h - 1, a);
+}
+
+// A slider's thumb, its foot a point: two light lines at the left and top,
+// two dark ones at the right. An odd width gives the point one pixel.
+static void draw_pointer(struct ugfx_surface *s, int x, int y, int w, int h, uint32_t face,
+                         uint32_t lit, uint32_t light, uint32_t shade, uint32_t dark, uint32_t dither) {
+    int foot = (w - 1) / 2, body = h - foot;
+    if (w < 5 || body < 2) return;
+    for (int j = 0; j < h; j++) {
+        int in = j < body ? 0 : j - body + 1, l = x + in, r = x + w - 1 - in;
+        if (r > l + 1) {
+            if (j < 2) ugfx_fill_rect(s, l + 1, y + j, r - l - 1, 1, j ? light : lit);
+            else       draw_dither(s, l + 1, y + j, r - l - 1, 1, face, dither);
+        }
+        if (l < r) ugfx_put_pixel(s, l, y + j, lit);
+        if (j && r - 2 > l) ugfx_put_pixel(s, l + 1, y + j, light);
+        if (j && r - 1 > l) ugfx_put_pixel(s, r - 1, y + j, shade);
+        ugfx_put_pixel(s, r, y + j, dark);
+    }
+}
+
 // A progress bar's blocks: two thirds as wide as high, two pixels apart, the
 // last one whole or cut only by the clip.
 static void draw_blocks(struct ugfx_surface *s, int x, int y, int w, int h, uint32_t c) {
@@ -717,6 +761,8 @@ void ustyle_draw(struct ugfx_surface *s, const struct ustyle_face *f, int x, int
         case OP_RULE:     draw_rule(s, X, Y, W, H, a, b); break;
         case OP_TAB:      draw_tab(s, X, Y, W, H, face, a, b, ink(t->c, face), ink(t->d, face)); break;
         case OP_BLOCKS:   draw_blocks(s, X, Y, W, H, a); break;
+        case OP_ETCH:     draw_etch(s, X, Y, W, H, a, b); break;
+        case OP_POINTER:  draw_pointer(s, X, Y, W, H, face, a, b, ink(t->c, face), ink(t->d, face), ink(t->e, face)); break;
         case OP_IMAGE:    draw_picture(s, &t->st->pics[t->ref].im, X, Y, W, H, t->at); break;
         }
     }

@@ -243,9 +243,8 @@ static void bounds(const void *w, int *x, int *y, int *ow, int *oh) {
 // list of drives sits among setting rows as one more card.
 static void draw(struct ugfx_surface *s, const void *w) {
     const struct uui_drive *l = w;
-    uui_fill_round_rect(s, l->x, l->y, l->w, l->h, 6, UTHEME_SEPARATOR);
-    uui_fill_round_rect(s, l->x + 1, l->y + 1, l->w - 2, l->h - 2, 5, UTHEME_WHITE);
-    uui_drive_draw(s, w, UTHEME_WHITE);
+    uui_card_frame(s, l->x, l->y, l->w, l->h, 6, UTHEME_SEPARATOR, UTHEME_CARD);
+    uui_drive_draw(s, w, UTHEME_CARD);
 }
 
 static int hit(const void *w, int cx, int cy) {

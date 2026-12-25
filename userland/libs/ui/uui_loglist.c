@@ -329,7 +329,7 @@ void uui_loglist_draw(struct ugfx_surface *s, const void *w) {
         // The design language's selection: a soft fill with a mid-accent
         // edge, the full accent when the list has the keyboard.
         int lit = r == l->selected || r == l->hovered;
-        if (lit && uui_row_draw(s, l->x, ry, c.bar_x - l->x, rh, bg, r == l->selected, r == l->hovered)) {
+        if (lit && uui_row_draw(s, l->x, ry, c.bar_x - l->x, rh, bg, r != l->selected ? 0 : l->focused ? UUI_CHOSEN_FOCUSED : 1, r == l->hovered)) {
             if (r == l->selected) rbg = t->selection_bg;
         } else if (r == l->selected) {
             uint32_t edge = l->focused ? t->accent : ugfx_blend(t->field_bg, t->accent, 130);

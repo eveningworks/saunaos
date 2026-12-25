@@ -47,6 +47,7 @@ void utheme_default(struct utheme *out) {
     out->outline     = ugfx_rgb(150, 155, 165);
     out->selection_bg = ugfx_rgb(205, 220, 240);
     out->accent_soft = out->selection_bg;
+    out->card_bg     = out->field_bg;
     out->selection_text = out->text;
     out->separator   = ugfx_rgb(205, 205, 210);
     out->action[UTHEME_ACT_NONE]    = out->text;

@@ -126,12 +126,11 @@ static struct uui_item *children(void *w, int *n) {
 // next. Beside the control the text block is centred on the card's height.
 static void paint(struct ugfx_surface *s, void *w) {
     const struct uui_setting_row *r = w;
-    uint32_t card = UTHEME_WHITE, fg = UTHEME_TEXT;
+    uint32_t card = UTHEME_CARD, fg = UTHEME_TEXT;
     uint32_t dim = uui_state_bg(fg, UUI_STATE_DISABLED);
     if (!r->flat) {
         int rad = 2 * uui_control_radius(0);   // a card: Windows 11's 8 over a control's 4
-        uui_fill_round_rect(s, r->x, r->y, r->w, r->h, rad, UTHEME_SEPARATOR);
-        uui_fill_round_rect(s, r->x + 1, r->y + 1, r->w - 2, r->h - 2, rad > 1 ? rad - 1 : 0, card);
+        uui_card_frame(s, r->x, r->y, r->w, r->h, rad, UTHEME_SEPARATOR, card);
     }
     if (bare(r)) {
         // A BARE ROW'S EDIT MARK has no title to follow: the same dot, in

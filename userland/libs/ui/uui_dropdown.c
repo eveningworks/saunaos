@@ -162,6 +162,12 @@ void uui_dropdown_draw(struct ugfx_surface *s, const struct uui_dropdown *d) {
     }
 }
 
+// The row a theme's bar is on: the pointer's while it is over one, for a
+// theme's plain rows show no hover (a menu's do). -1: the chosen one.
+static int lit_row(const struct uui_dropdown *d) {
+    return ustyle_face(USTYLE_ROW, USTYLE_CHECKED) ? d->list.hovered : -1;
+}
+
 void uui_dropdown_draw_popup(struct ugfx_surface *s, const struct uui_dropdown *d) {
     if (!d->open) return;
     int ox = 0, oy = 0;
@@ -169,7 +175,9 @@ void uui_dropdown_draw_popup(struct ugfx_surface *s, const struct uui_dropdown *
         struct ugfx_surface *ps = uui_popup_surface(d->popup);
         if (ps) { s = ps; ox = d->list.x; oy = d->list.y; }
     }
-    uui_listbox_draw_at(s, &d->list, ox, oy);
+    struct uui_listbox shown = d->list;
+    if (lit_row(d) >= 0) shown.selected = lit_row(d);
+    uui_listbox_draw_at(s, &shown, ox, oy);
     ugfx_draw_rect(s, d->list.x - ox, d->list.y - oy, d->list.w, d->list.h,
                     UUI_COLOR(d->border, UTHEME_OUTLINE));
 }
@@ -267,6 +275,8 @@ int uui_dropdown_key(struct uui_dropdown *d, int key) {
         return 0;
     }
     if (key == 0x1B) { dd_restore(d); dd_close(d); return 1; }  // Esc cancels
+    // The keys act on the row that is lit, whoever lit it.
+    if (lit_row(d) >= 0) { d->list.selected = d->list.hovered; d->list.hovered = -1; }
     if (key == '\n' || key == '\r') { dd_close(d); return 1; } // Enter commits
     return uui_listbox_key(&d->list, key);
 }

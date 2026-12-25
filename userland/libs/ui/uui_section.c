@@ -64,8 +64,7 @@ static void paint(struct ugfx_surface *s, void *w) {
     }
     if (ch <= 2) return;
     int r = 2 * uui_control_radius(0);   // a card: Windows 11's 8 over a control's 4
-    uui_fill_round_rect(s, sc->x, cy, sc->w, ch, r, UTHEME_SEPARATOR);
-    uui_fill_round_rect(s, sc->x + 1, cy + 1, sc->w - 2, ch - 2, r > 1 ? r - 1 : 0, UTHEME_WHITE);
+    uui_card_frame(s, sc->x, cy, sc->w, ch, r, UTHEME_SEPARATOR, UTHEME_CARD);
     int inset = ugfx_char_w(), first = 1;
     for (int i = 0; i < sc->body.count; i++) {
         const struct uui_item *it = &sc->body.items[i];

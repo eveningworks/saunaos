@@ -280,17 +280,16 @@ static int ready_row_h(void) { return ugfx_char_h() * 2; }
 
 static void draw_ready(struct ugfx_surface *s, const struct uui_custom *c) {
     int r = ugfx_char_h() / 2, pad = ugfx_char_w() * 2;
-    uui_fill_round_rect(s, c->x, c->y, c->w, c->h, r, UTHEME_SEPARATOR);
-    uui_fill_round_rect(s, c->x + 1, c->y + 1, c->w - 2, c->h - 2, r - 1, UTHEME_WHITE);
+    uui_card_frame(s, c->x, c->y, c->w, c->h, r, UTHEME_SEPARATOR, UTHEME_CARD);
     int lw = ugfx_char_advance('n') * 20, rh = ready_row_h();
     uint32_t dim = uui_state_bg(UTHEME_TEXT, UUI_STATE_DISABLED);
     for (int i = 0; i < READY_ROWS; i++) {
         int y = c->y + i * rh;
         if (i) ugfx_fill_rect(s, c->x + pad, y, c->w - 2 * pad, 1, UTHEME_WINDOW_BG);
         int ty = y + (rh - ugfx_char_h()) / 2;
-        ugfx_draw_string_clipped(s, c->x + pad, ty, lw, READY_LABEL[i], dim, UTHEME_WHITE);
+        ugfx_draw_string_clipped(s, c->x + pad, ty, lw, READY_LABEL[i], dim, UTHEME_CARD);
         ugfx_draw_string_clipped(s, c->x + pad + lw, ty, c->w - 2 * pad - lw, g_ready_text[i],
-                                 UTHEME_TEXT, UTHEME_WHITE);
+                                 UTHEME_TEXT, UTHEME_CARD);
     }
 }
 

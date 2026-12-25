@@ -17,6 +17,8 @@ static int thumb_sz(void) {
     int h = ugfx_char_h();
     return h < 8 ? 8 : h;
 }
+static int thumb_w(void) { int w, h; uui_thumb_size(thumb_sz(), &w, &h); return w; }
+static int thumb_h(void) { int w, h; uui_thumb_size(thumb_sz(), &w, &h); return h; }
 static int track_th(void) {
     int t = ugfx_char_h() / 4;
     return t < 3 ? 3 : t;
@@ -65,7 +67,7 @@ static long page_of(const struct uui_scale *s) {
 
 // --- geometry ---------------------------------------------------------
 
-static int pad(void) { return thumb_sz() / 2; }
+static int pad(void) { return thumb_w() / 2; }
 static int track_x0(const struct uui_scale *s) { return s->x + pad(); }
 static int track_x1(const struct uui_scale *s) { return s->x + s->w - pad(); }
 static int track_y(const struct uui_scale *s) { return s->y + thumb_sz() / 2; }
@@ -82,14 +84,14 @@ void uui_scale_natural_size(const struct uui_scale *s, int *out_w, int *out_h) {
     // Eight thumbs of travel is the floor at which dragging means
     // anything; a layout with room to spare gives it more.
     if (out_w) *out_w = thumb_sz() * 8;
-    if (out_h) *out_h = thumb_sz();
+    if (out_h) *out_h = thumb_h();
 }
 
 void uui_scale_set_geometry(struct uui_scale *s, int x, int y, int w, int h) {
     s->x = x; s->y = y; s->w = w;
     // The height is the control's own, as uui_slider's is: a track and a
     // thumb stretched vertically is a gap, not a bigger control.
-    int nh = thumb_sz();
+    int nh = thumb_h();
     s->h = (h > 0 && h < nh) ? h : nh;
 }
 
@@ -102,6 +104,12 @@ void uui_scale_draw(struct ugfx_surface *surf, const struct uui_scale *s) {
     int tx = thumb_x(s);
     int sz = thumb_sz();
 
+    enum uui_state st = s->disabled ? UUI_STATE_DISABLED : s->dragging || s->hovered ? UUI_STATE_HOVER : UUI_STATE_REST;
+    if (uui_slide_draw(surf, x0, x1, tx, s->y, st)) {
+        if (s->focused && !s->disabled) uui_focus_ring(surf, s->x, s->y - 1, s->w, thumb_h() + 2);
+        return;
+    }
+
     uint32_t track = s->disabled ? uui_state_bg(c_track_bg(s), UUI_STATE_DISABLED) : c_track_bg(s);
     uint32_t fill  = s->disabled ? uui_state_bg(c_fill_bg(s),  UUI_STATE_DISABLED) : c_fill_bg(s);
 
@@ -109,9 +117,7 @@ void uui_scale_draw(struct ugfx_surface *surf, const struct uui_scale *s) {
     uui_fill_round_rect(surf, x0, ty - th / 2, x1 - x0, th, r, track);
     if (tx > x0) uui_fill_round_rect(surf, x0, ty - th / 2, tx - x0, th, r, fill);
 
-    uui_knob(surf, tx, ty, sz, c_thumb_bg(s),
-             s->disabled ? UUI_STATE_DISABLED
-                         : s->dragging || s->hovered ? UUI_STATE_HOVER : UUI_STATE_REST);
+    uui_knob(surf, tx, ty, sz, c_thumb_bg(s), st);
 
     // Round the THUMB, as uui_slider does: the arrows move the thumb, so
     // that is where the keyboard's cursor is.

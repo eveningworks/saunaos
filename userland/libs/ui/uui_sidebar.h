@@ -115,6 +115,7 @@ enum { UUI_SIDEBAR_NO_EXPANDER = 0, UUI_SIDEBAR_COLLAPSED, UUI_SIDEBAR_EXPANDED 
 
 struct uui_sidebar {
     int x, y, w, h;
+    uint8_t well;            // the theme's frame round that rect (uui_well_take())
     const struct uui_sidebar_row *rows; // caller-owned, display order
     int count;
 

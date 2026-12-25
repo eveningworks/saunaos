@@ -36,6 +36,8 @@ struct utheme_role {
 extern const struct utheme_role utheme_roles[];
 extern const int utheme_role_count;
 uint32_t *utheme_role_ptr(struct utheme *t, int role);
+// Gives a role a colour, and with it every role that was following it.
+void utheme_role_set(struct utheme *t, int role, uint32_t rgb);
 
 // The settings a theme CARRIES, applied with it -- Windows' `.theme`
 // file writing the wallpaper and the cursors. Applied in this order

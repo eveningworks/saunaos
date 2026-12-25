@@ -299,7 +299,7 @@ void uui_optlist_draw(struct ugfx_surface *s, const struct uui_optlist *ol) {
         // Selection outranks hover; the selected edge is the focus ring.
         uint32_t row_bg = bg;
         uint32_t rfg = row == ol->selected ? UTHEME_SELECTION_TEXT : fg;
-        if (uui_row_draw(s, ol->x, ry, ol->w - bar, rh, bg, row == ol->selected, row == ol->hovered)) {
+        if (uui_row_draw(s, ol->x, ry, ol->w - bar, rh, bg, row != ol->selected ? 0 : ol->focused ? UUI_CHOSEN_FOCUSED : 1, row == ol->hovered)) {
             if (row == ol->selected) row_bg = UTHEME_SELECTION;
         } else if (row == ol->selected) {
             row_bg = UTHEME_SELECTION;

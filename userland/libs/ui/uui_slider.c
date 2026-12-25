@@ -1,6 +1,7 @@
 // slider -- see ui/uui_slider.h for why the stops are discrete.
 #include "ui/uui_slider.h"
 #include "ui/uui_widget.h"
+#include "ui/ustyle.h"
 #include "keyboard.h" // KEY_* codes, as delivered by WIN_EV_KEY
 #include <stddef.h>
 
@@ -8,6 +9,11 @@
 #define SLIDER_TRACK_H ugfx_px(4)
 #define SLIDER_THUMB_W ugfx_px(14)
 #define SLIDER_TICK_H  ugfx_px(4)
+static int thumb_h(void) { int w, h; uui_thumb_size(SLIDER_THUMB_W, &w, &h); return h; }
+// A theme's thumb points at the ticks, so they stand under it; the knob
+// sits over them.
+static int thumb_is_themed(void) { return ustyle_face(USTYLE_SLIDER_THUMB, UUI_STATE_REST) != 0; }
+static int head_h(void) { return thumb_h() + (thumb_is_themed() ? SLIDER_TICK_H + 1 : 0); }
 #define SLIDER_LABEL_GAP ugfx_px(4)
 
 void uui_slider_init(struct uui_slider *s, const char *const *options, int count) {
@@ -92,7 +98,7 @@ void uui_slider_natural_size(const struct uui_slider *s, int *out_w, int *out_h)
     // Room for five at least, so that two in one column have tracks as long.
     if (s->name_all) w = (s->count > 5 ? s->count : 5) * (name_w(s) + ugfx_px(24));
     if (out_w) *out_w = w;
-    if (out_h) *out_h = SLIDER_THUMB_W + SLIDER_LABEL_GAP + ugfx_char_h() * (marked(s) ? 2 : 1);
+    if (out_h) *out_h = head_h() + SLIDER_LABEL_GAP + ugfx_char_h() * (marked(s) ? 2 : 1);
 }
 
 void uui_slider_set_geometry(struct uui_slider *s, int x, int y, int w, int h) {
@@ -108,46 +114,13 @@ void uui_slider_set_geometry(struct uui_slider *s, int x, int y, int w, int h) {
 
 // --- drawing ----------------------------------------------------------
 
-void uui_slider_draw(struct ugfx_surface *surf, const struct uui_slider *s) {
-    if (s->count <= 0) return;
-    int ty = track_y(s), x0 = track_x0(s), x1 = track_x1(s);
-    int sel = s->selected < 0 ? 0 : s->selected;
-    int sx = stop_x(s, sel);
-    uint32_t fg = UUI_COLOR(s->fg, UTHEME_TEXT), track = UUI_COLOR(s->track_bg, UTHEME_SEPARATOR);
-    uint32_t thumb_bg = UUI_COLOR(s->thumb_bg, UTHEME_ACCENT);
-    // The travelled part of the track, so "how far along am I" reads
-    // without counting ticks -- what every real slider draws.
-    uint32_t fill = UUI_COLOR(s->fill_bg, ugfx_blend(UTHEME_ACCENT, UTHEME_WHITE, 69));
-
-    int r = uui_control_radius(0) ? UUI_CAPSULE : 0;
-    uui_fill_round_rect(surf, x0, ty - SLIDER_TRACK_H / 2, x1 - x0, SLIDER_TRACK_H, r, track);
-    // The travelled part.
-    if (sx > x0)
-        uui_fill_round_rect(surf, x0, ty - SLIDER_TRACK_H / 2, sx - x0, SLIDER_TRACK_H, r, fill);
-
-    // A tick per stop, so the discreteness is VISIBLE -- a slider that
-    // looked continuous and snapped would read as a bug rather than as
-    // a design.
-    for (int i = 0; i < s->count; i++) {
-        int tx = stop_x(s, i);
-        ugfx_fill_rect(surf, tx, ty + SLIDER_TRACK_H, 1, SLIDER_TICK_H, track);
-    }
-
-    uui_knob(surf, sx, ty, SLIDER_THUMB_W, thumb_bg,
-             s->disabled ? UUI_STATE_DISABLED
-                         : s->dragging || s->hovered ? UUI_STATE_HOVER : UUI_STATE_REST);
-
-    // The ring goes round the THUMB, not the whole control: the arrows
-    // move the thumb, so that is where the keyboard's cursor is.
-    if (s->focused && !s->disabled)
-        uui_focus_ring(surf, sx - SLIDER_THUMB_W / 2 - 2, ty - SLIDER_THUMB_W / 2 - 2,
-                        SLIDER_THUMB_W + 4, SLIDER_THUMB_W + 4);
-
+static void draw_names(struct ugfx_surface *surf, const struct uui_slider *s, int sel) {
+    uint32_t fg = UUI_COLOR(s->fg, UTHEME_TEXT);
     // The CURRENT option's name under the track. Without it the control
     // shows a position and never says what that position means, which
     // for named levels is the whole content.
     const char *label = s->options[sel];
-    int ly = s->y + SLIDER_THUMB_W + SLIDER_LABEL_GAP;
+    int ly = s->y + head_h() + SLIDER_LABEL_GAP;
     if (s->name_all) {
         uint32_t dim = uui_state_bg(fg, UUI_STATE_DISABLED);
         for (int i = 0; i < s->count; i++) {
@@ -172,6 +145,50 @@ void uui_slider_draw(struct ugfx_surface *surf, const struct uui_slider *s) {
                               s->w - 2 * SLIDER_PAD_X, label,
                               s->disabled ? uui_state_bg(fg, UUI_STATE_DISABLED) : fg,
                               UUI_COLOR(s->bg, UTHEME_PANEL_BG));
+}
+
+void uui_slider_draw(struct ugfx_surface *surf, const struct uui_slider *s) {
+    if (s->count <= 0) return;
+    int ty = track_y(s), x0 = track_x0(s), x1 = track_x1(s);
+    int sel = s->selected < 0 ? 0 : s->selected;
+    int sx = stop_x(s, sel);
+    uint32_t fg = UUI_COLOR(s->fg, UTHEME_TEXT), track = UUI_COLOR(s->track_bg, UTHEME_SEPARATOR);
+    uint32_t thumb_bg = UUI_COLOR(s->thumb_bg, UTHEME_ACCENT);
+    // The travelled part of the track, so "how far along am I" reads
+    // without counting ticks -- what every real slider draws.
+    uint32_t fill = UUI_COLOR(s->fill_bg, ugfx_blend(UTHEME_ACCENT, UTHEME_WHITE, 69));
+
+    enum uui_state st = s->disabled ? UUI_STATE_DISABLED : s->dragging || s->hovered ? UUI_STATE_HOVER : UUI_STATE_REST;
+    if (uui_slide_draw(surf, x0, x1, sx, s->y, st)) {
+        for (int i = 0; i < s->count; i++)
+            ugfx_fill_rect(surf, stop_x(s, i), s->y + thumb_h() + 1, 1, SLIDER_TICK_H / 2, fg);
+        if (s->focused && !s->disabled) uui_focus_ring(surf, s->x, s->y - 1, s->w, s->h + 2);
+        draw_names(surf, s, sel);
+        return;
+    }
+
+    int r = uui_control_radius(0) ? UUI_CAPSULE : 0;
+    uui_fill_round_rect(surf, x0, ty - SLIDER_TRACK_H / 2, x1 - x0, SLIDER_TRACK_H, r, track);
+    // The travelled part.
+    if (sx > x0)
+        uui_fill_round_rect(surf, x0, ty - SLIDER_TRACK_H / 2, sx - x0, SLIDER_TRACK_H, r, fill);
+
+    // A tick per stop, so the discreteness is VISIBLE -- a slider that
+    // looked continuous and snapped would read as a bug rather than as
+    // a design.
+    for (int i = 0; i < s->count; i++) {
+        int tx = stop_x(s, i);
+        ugfx_fill_rect(surf, tx, ty + SLIDER_TRACK_H, 1, SLIDER_TICK_H, track);
+    }
+
+    uui_knob(surf, sx, ty, SLIDER_THUMB_W, thumb_bg, st);
+
+    // The ring goes round the THUMB, not the whole control: the arrows
+    // move the thumb, so that is where the keyboard's cursor is.
+    if (s->focused && !s->disabled)
+        uui_focus_ring(surf, sx - SLIDER_THUMB_W / 2 - 2, ty - SLIDER_THUMB_W / 2 - 2,
+                        SLIDER_THUMB_W + 4, SLIDER_THUMB_W + 4);
+    draw_names(surf, s, sel);
 }
 
 // --- input ------------------------------------------------------------

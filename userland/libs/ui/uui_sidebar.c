@@ -250,7 +250,7 @@ static uint32_t heading_colour(const struct uui_sidebar *s) {
 }
 
 void uui_sidebar_draw(struct ugfx_surface *surf, const struct uui_sidebar *s) {
-    uint32_t bg = UUI_COLOR(s->bg, ugfx_blend(UTHEME_PANEL_BG, UTHEME_WHITE, 141));
+    uint32_t bg = s->well ? UTHEME_WHITE : UUI_COLOR(s->bg, ugfx_blend(UTHEME_PANEL_BG, UTHEME_WHITE, 141));
     uint32_t fg = UUI_COLOR(s->fg, UTHEME_TEXT), heading_fg = heading_colour(s);
     uint32_t sel_bg = UUI_COLOR(s->sel_bg, UTHEME_SELECTION);
     uint32_t sel_fg = UUI_COLOR(s->sel_fg, UTHEME_SELECTION_TEXT);
@@ -258,6 +258,7 @@ void uui_sidebar_draw(struct ugfx_surface *surf, const struct uui_sidebar *s) {
     int vis = visible_rows(s);
     int bar = scrollbar_visible(s) ? uui_sbar_width() : 0;
 
+    uui_well_draw(surf, s->well, s->x, s->y, s->w, s->h);
     ugfx_fill_rect(surf, s->x, s->y, s->w, s->h, bg);
 
     int sel_ry = -1; // the selected row's screen y, or -1 if off-screen
@@ -358,7 +359,7 @@ void uui_sidebar_draw(struct ugfx_surface *surf, const struct uui_sidebar *s) {
     // On the selected row, or round the pane when it is scrolled off --
     // see uui_listbox.c for why an indicator that can vanish is not one.
     if (s->focused) {
-        if (sel_ry >= 0) uui_focus_ring(surf, s->x, sel_ry, s->w - bar, rh);
+        if (sel_ry >= 0) uui_row_ring(surf, s->x, sel_ry, s->w - bar, rh);
         else             uui_focus_ring(surf, s->x, s->y, s->w, s->h);
     }
 }
@@ -499,8 +500,11 @@ static int wheel_op(void *w, int notches) { return uui_sidebar_wheel(w, notches)
 static int key_op(void *w, int key, unsigned mods) { return uui_sidebar_key(w, key, mods); }
 static void natural_op(const void *w, int *out_w, int *out_h) {
     uui_sidebar_natural_size((const struct uui_sidebar *)w, out_w, out_h);
+    if (out_w) *out_w += 2 * uui_well();
+    if (out_h) *out_h += 2 * uui_well();
 }
 static void set_geometry_op(void *w, int x, int y, int rw, int rh) {
+    uui_well_take(&((struct uui_sidebar *)w)->well, &x, &y, &rw, &rh);
     uui_sidebar_set_geometry(w, x, y, rw, rh);
 }
 
@@ -518,7 +522,7 @@ static int accepts_focus_op(const void *w) {
 
 static void sb_ops_bounds(const void *w, int *x, int *y, int *ow, int *oh) {
     const struct uui_sidebar *s = (const struct uui_sidebar *)w;
-    *x = s->x; *y = s->y; *ow = s->w; *oh = s->h;
+    *x = s->x - s->well; *y = s->y - s->well; *ow = s->w + 2 * s->well; *oh = s->h + 2 * s->well;
 }
 
 // THE ROW PITCH, THE COUNT AND THE SELECTION. A sidebar reports no

@@ -11,6 +11,7 @@
 #include "media/icon_cache.h"
 #include "ui/uui.h"
 #include "ui/utheme.h"
+#include "ui/ustyle.h"
 #include "ui/uui_anim.h"
 #include "ui/uui_caret.h"
 #include "ui/uui_popup.h"
@@ -1084,8 +1085,8 @@ void start_menu_opened(void) {
     // goes here with no click (docs/conventions/INDEX.md).
     uui_textbox_init(&g_search, "");
     g_search.placeholder = "Search";
-    g_search.bg = g_search.border = UTHEME_WHITE;   // the card draws the frame
-    g_search.bare = 1;                              // ...and its focus mark
+    g_search.bg = UTHEME_WHITE;
+    g_search.frameless = g_search.bare = 1;   // the card draws the frame and the focus mark
     uui_textbox_set_active(&g_search, 1);
     uui_caret_reset();
     query[0] = '\0';
@@ -1213,9 +1214,14 @@ void start_menu_draw(int clear, uint32_t ground) {
             // unconditionally rather than following a focus that cannot
             // move. Windows 11's and Plasma's: rounded, an accent rule.
             int fr = pr + 2;
-            uui_fill_round_rect(s, x, y, w, h, fr, UTHEME_OUTLINE);
-            uui_fill_round_rect(s, x + 1, y + 1, w - 2, h - 2, fr - 1, UTHEME_WHITE);
-            ugfx_fill_rect(s, x + fr, y + h - 2, w - 2 * fr, 2, UTHEME_ACCENT);
+            const struct ustyle_face *field = ustyle_face(USTYLE_FIELD, UUI_STATE_REST);
+            if (field) {
+                ustyle_draw(s, field, x, y, w, h, UTHEME_WHITE);
+            } else {
+                uui_fill_round_rect(s, x, y, w, h, fr, UTHEME_OUTLINE);
+                uui_fill_round_rect(s, x + 1, y + 1, w - 2, h - 2, fr - 1, UTHEME_WHITE);
+                ugfx_fill_rect(s, x + fr, y + h - 2, w - 2 * fr, 2, UTHEME_ACCENT);
+            }
             int mr = h / 5;
             draw_magnifier(x + 10 + mr, y + h / 2 - 1, mr, ugfx_blend(fg, UTHEME_WHITE, 80));
             search_place(&L);

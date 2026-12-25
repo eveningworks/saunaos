@@ -203,9 +203,13 @@ void ugfx_fill_rect(struct ugfx_surface *s, int x, int y, int w, int h, uint32_t
     // in the WM (the client computes its own layout with no help).
     if (!clip_rect(s, &x, &y, &w, &h)) return;
 
-    const struct ugfx_pix_ops *px = ugfx_pix();
-    for (int j = 0; j < h; j++)
-        px->fill(s->pixels + (uint32_t)(y + j) * (uint32_t)s->w + (uint32_t)x, color, w);
+    uint32_t *row = s->pixels + (uint32_t)y * (uint32_t)s->w + (uint32_t)x;
+    if (w == 1) {   // a frame's side: a call per row cost more than the row
+        for (int j = 0; j < h; j++, row += s->w) *row = color;
+    } else {
+        const struct ugfx_pix_ops *px = ugfx_pix();
+        for (int j = 0; j < h; j++, row += s->w) px->fill(row, color, w);
+    }
     dirty_mark_rect(s, x, y, w, h);
 }
 

@@ -5,6 +5,7 @@
 #include "ui/uui_primitives.h"
 #include "ui/uui_describe.h"
 #include "ui/utheme.h"
+#include "ui/ustyle.h"
 #include "media/icon_cache.h"
 #include "keyboard.h"
 #include "win_proto.h"   // WIN_CURSOR_*
@@ -342,7 +343,8 @@ static void op_draw(struct ugfx_surface *s, const void *w) {
     // same call a text field draws with, so the bar and the field it turns
     // into when clicked (and the search box beside it) match.
     uint32_t bg = UTHEME_WHITE, fg = UTHEME_TEXT;
-    if (p->capsule) {
+    int square = ustyle_face(USTYLE_FIELD, UUI_STATE_REST) != 0;   // the field is the theme's: no capsules in it
+    if (p->capsule && !square) {
         bg = uui_pathbar_capsule_bg();
         uui_fill_round_rect(s, p->x, p->y, p->w, p->h, UUI_CAPSULE, bg);
     } else {
@@ -369,7 +371,7 @@ static void op_draw(struct ugfx_surface *s, const void *w) {
         uint32_t cfg = last ? UTHEME_ACCENT_TEXT : fg;
         if (k == p->armed) chip = uui_state_bg(chip, UUI_STATE_PRESSED);
         else if (k == p->hot) chip = uui_state_bg(chip, UUI_STATE_HOVER);
-        if (chip != bg) uui_fill_round_rect(s, x, p->y + 3, sw, p->h - 6, UUI_CAPSULE, chip);
+        if (chip != bg) uui_fill_round_rect(s, x, p->y + 3, sw, p->h - 6, square ? 0 : UUI_CAPSULE, chip);
         uint32_t sbg = chip;
 
         char label[LABEL_MAX];
@@ -483,7 +485,10 @@ static int op_hit(const void *w, int cx, int cy) {
     return uui_hit(p->x, p->y, p->w, p->h, cx, cy);
 }
 
-uint32_t uui_pathbar_capsule_bg(void) { return ugfx_blend(UTHEME_PANEL_BG, UTHEME_TEXT, 14); }
+uint32_t uui_pathbar_capsule_bg(void) {
+    if (ustyle_face(USTYLE_FIELD, UUI_STATE_REST)) return UTHEME_WHITE;
+    return ugfx_blend(UTHEME_PANEL_BG, UTHEME_TEXT, 14);
+}
 
 static void op_describe(const void *w, const struct uui_describe *d) {
     const struct uui_pathbar *p = w;

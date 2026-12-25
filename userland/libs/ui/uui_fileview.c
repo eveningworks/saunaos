@@ -1556,7 +1556,7 @@ static void ic_draw(struct ugfx_surface *s, const struct uui_fileview *fv) {
         if (selected || marked) {
             int cur = selected && t->focused;
             uint32_t edge = cur ? UTHEME_ACCENT : ugfx_blend(UTHEME_WHITE, UTHEME_ACCENT, 130);
-            if (bg != UTHEME_SELECTION || !uui_row_draw(s, x, y, cw - 2, chh - 2, uui_table_c_bg(t), 1, 0)) {
+            if (bg != UTHEME_SELECTION || !uui_row_draw(s, x, y, cw - 2, chh - 2, uui_table_c_bg(t), cur ? UUI_CHOSEN_FOCUSED : 1, 0)) {
                 uui_fill_round_rect(s, x, y, cw - 2, chh - 2, uui_select_radius(0), edge);
                 uui_fill_round_rect(s, x + 1, y + 1, cw - 4, chh - 4, uui_select_radius(1), bg);
             }

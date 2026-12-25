@@ -62,6 +62,10 @@ struct utheme {
     // tile, a partition's block. A theme that leaves it out gets its
     // selection_bg, which is one unless it has an ink of its own.
     uint32_t accent_soft;
+    // The ground of a CARD, a group of settings on a page. A theme that
+    // leaves it out gets its field_bg; one whose groups are boxes drawn on
+    // the page (Windows 95's) gives the page's colour.
+    uint32_t card_bg;
     // The text ON a selection. A theme that leaves it out gets its own
     // `text` (a pale wash needs no other ink), never Light's: Dark's rows
     // would go black.
@@ -97,6 +101,7 @@ struct utheme {
     uint8_t title_align;   // UTHEME_TITLE_*
     uint8_t titlebar_pad;  // px added to the font height for the bar
     uint8_t title_bold;    // the title in the bold weight
+    uint8_t own_roles;     // a bit per role that need not follow another (utheme_file.c)
 
     char name[32];         // Name=, what the gallery calls it
 
@@ -185,6 +190,7 @@ void utheme_select_end(int begun);
 #define UTHEME_PANEL_BG   (utheme_current()->panel_bg)
 #define UTHEME_BUTTON_BG  (utheme_current()->control_bg)
 #define UTHEME_WHITE      (utheme_current()->field_bg)
+#define UTHEME_CARD       (utheme_current()->card_bg)
 #define UTHEME_BAR_BG     (utheme_current()->bar_bg)
 #define UTHEME_CHROME     (utheme_current()->chrome)
 #define UTHEME_TEXT       (utheme_current()->text)

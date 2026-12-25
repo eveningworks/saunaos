@@ -303,7 +303,7 @@ static void caption(struct ugfx_surface *s, int x, int y, int w, const char *tex
 // A selected item: the grid's soft fill with a 1px edge, the full accent
 // when the view has the keyboard (uui_fileview's selected cell).
 static void sel_fill(struct ugfx_surface *s, int x, int y, int w, int h, int focused, uint32_t fill) {
-    if (uui_row_draw(s, x, y, w, h, UTHEME_WHITE, 1, 0)) return;
+    if (uui_row_draw(s, x, y, w, h, UTHEME_WHITE, focused ? UUI_CHOSEN_FOCUSED : 1, 0)) return;
     uint32_t edge = focused ? UTHEME_ACCENT : ugfx_blend(UTHEME_WHITE, UTHEME_ACCENT, 130);
     uui_fill_round_rect(s, x, y, w, h, uui_select_radius(0), edge);
     uui_fill_round_rect(s, x + 1, y + 1, w - 2, h - 2, uui_select_radius(1), fill);

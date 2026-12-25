@@ -1,5 +1,5 @@
 // A theme's PARTS (ui/ustyle.h): the shipped Classic 95 file reads with nothing refused and its button,
-// check box, radio button, field and scrollbar are the dots Windows draws, its tabs, menus and lists too; a theme without parts leaves
+// check box, radio button, field and scrollbar are the dots Windows draws, its tabs, menus, lists and sliders too; a theme without parts leaves
 // every widget alone; what a file gets wrong costs that part and no other; a picture is stretched between
 // its borders, and one that is missing, too big or named by a path gives the widget its own drawing back;
 // each of its marks at 125 and 150 % is Windows' own there, and one drawn for 100 % alone grows with the scale;
@@ -25,6 +25,11 @@
 #include "ui/uui_checkbox.h"
 #include "ui/uui_primitives.h"
 #include "ui/uui_scrollbar.h"
+#include "ui/uui_listbox.h"
+#include "ui/uui_dropdown.h"
+#include "ui/uui_segmented.h"
+#include "ui/uui_switch.h"
+#include "ui/uui_table.h"
 
 #define SW 120
 #define SH 80
@@ -221,6 +226,127 @@ static void classic95_lists(void) {
                 "a menu's row lights under the pointer");
 }
 
+// The rest of the controls. The slider, the status bar's panes and the list's
+// frame are dots read from Windows 95's own.
+static void classic95_controls(void) {
+    struct utheme t;
+    load("classic-95", &t);
+    utheme_set(&t);
+    static const char *const THUMB[] = {
+        "WWWWWWWWWWK", "WLLLLLLLLDK", "WLFFFFFFFDK", "WLFFFFFFFDK", "WLFFFFFFFDK", "WLFFFFFFFDK", "WLFFFFFFFDK",
+        "WLFFFFFFFDK", "WLFFFFFFFDK", "WLFFFFFFFDK", "WLFFFFFFFDK", "WLFFFFFFFDK", "WLFFFFFFFDK", "WLFFFFFFFDK",
+        "WLFFFFFFFDK", "WLFFFFFFFDK", ".WLFFFFFDK.", "..WLFFFDK..", "...WLFDK...", "....WDK....", ".....K....." };
+    part("a slider's thumb is a pointer with its foot at the ticks", USTYLE_SLIDER_THUMB, 0, 11, 21, THUMB);
+    static const char *const GROOVE[] = { "DDDDDDDW", "DKKKKKLW", "DLLLLLLW", "WWWWWWWW" };
+    part("...in a groove four lines deep", USTYLE_SLIDER_TRACK, 0, 8, 4, GROOVE);
+    int w, h;
+    uui_thumb_size(14, &w, &h);
+    utest_check(w == 11 && h == 21, "...as large as the theme says");
+    const struct ustyle_face *f = ustyle_face(USTYLE_SLIDER_THUMB, UUI_STATE_DISABLED);
+    ground();
+    if (f) ustyle_draw(&g_s, f, 10, 10, 11, 21, UTHEME_BUTTON_BG);
+    int white = 0;
+    for (int y = 13; y < 23; y++) for (int x = 12; x < 19; x++) white += (g_px[y * SW + x] & 0xFFFFFF) == 0xFFFFFF;
+    utest_check(white == 35, "...and dithered when it cannot be moved");
+    static const char *const PANE[] = { "DDDDW", "D...W", "D...W", "WWWWW" };
+    part("a status bar's pane is sunken by one line", USTYLE_STATUS, 0, 5, 4, PANE);
+    static const char *const WELL[] = { "DDDDDW", "DKKKLW", "DK..LW", "DLLLLW", "WWWWWW" };
+    part("a list stands in a frame of two", USTYLE_LIST, 0, 6, 5, WELL);
+    static const char *const ETCH[] = { "DDDDDF", "DWWWDW", "DWFFDW", "DDDDDW", "FWWWWW" };
+    part("a group is one line etched into the page", USTYLE_GROUP, 0, 6, 5, ETCH);
+    utest_check(!ustyle_face(USTYLE_TOOL, UUI_STATE_REST) && ustyle_face(USTYLE_TOOL, UUI_STATE_HOVER) &&
+                ustyle_face(USTYLE_TOOL, USTYLE_CHECKED), "a toolbar's button is flat until it is pointed at or latched");
+    utest_check(UTHEME_CARD == UTHEME_PANEL_BG && UTHEME_WHITE != UTHEME_PANEL_BG, "a card is the page's colour, a field is not");
+
+    // Lists take their frame out of the rect they are given, and give it back.
+    static const char *const ROWS[] = { "one", "two" };
+    struct uui_listbox lb = { 0 };
+    uui_listbox_init(&lb, 0, 0, 0, 0, ROWS, 2);
+    int nw, nh, bx, by, bw, bh;
+    uui_listbox_ops.natural_size(&lb, &nw, &nh);
+    for (int i = 0; i < 2; i++) uui_listbox_ops.set_geometry(&lb, 10, 10, 60, nh);
+    uui_listbox_ops.bounds(&lb, &bx, &by, &bw, &bh);
+    utest_check(lb.x == 12 && lb.w == 56 && bx == 10 && by == 10 && bw == 60 && bh == nh,
+                "a list placed twice stands where it was put, its rows inside the frame");
+    utest_check(nh == 2 * uui_listbox_row_h(&lb) + 4 && uui_listbox_visible_rows(&lb) == 2, "...and asks for room for both");
+    utheme_default(&t);
+    utheme_set(&t);
+    uui_listbox_ops.set_geometry(&lb, 10, 10, 60, nh);
+    utest_check(lb.x == 10 && lb.w == 60 && !lb.well, "...and with a theme that frames none, to the edge");
+    // A half-written theme: a switch with no drawing for ON may not show OFF's.
+    theme("halfon", "[parts]\nswitch=fill FFFFFF\nsegment=fill FFFFFF\ntoolbar.button=fill FFFFFF\n", &t);
+    utheme_set(&t);
+    utest_check(ustyle_face(USTYLE_SWITCH, 0) && !ustyle_face(USTYLE_SWITCH, USTYLE_CHECKED) &&
+                !ustyle_face(USTYLE_SEGMENT, USTYLE_CHECKED) && !ustyle_face(USTYLE_TOOL, USTYLE_CHECKED),
+                "a theme that draws a switch only off leaves on to the widget");
+    struct uui_switch sw;
+    int w0, h0;
+    uui_switch_init(&sw, 1);
+    uui_switch_natural_size(&sw, &nw, &nh);
+    utheme_default(&t);
+    utheme_set(&t);
+    uui_switch_natural_size(&sw, &w0, &h0);
+    utest_check(nw == w0 && nh == h0, "...in the widget's own size");
+    // ...and segments drawn only when chosen: the others may not vanish.
+    static const char *const SEG[] = { "One", "Two" };
+    struct uui_segmented sg = { 0 };
+    theme("halfseg", "[parts]\nsegment.checked=fill FFFFFF\n", &t);
+    utheme_set(&t);
+    uui_segmented_init(&sg, SEG, 2, 0);
+    uui_segmented_set_geometry(&sg, 10, 10);
+    ground();
+    uui_segmented_draw(&g_s, &sg);
+    utest_check(at(sg.x + sg.w - 4, sg.y + sg.h / 2) != BG, "...and one that draws only the chosen segment, all of them");
+}
+
+// The keyboard's row and the pointer's, on a selection that is dark.
+static int count(uint32_t c) {
+    int n = 0;
+    for (int i = 0; i < SW * SH; i++) n += (g_px[i] & 0xFFFFFFu) == c;
+    return n;
+}
+static uint32_t tint_all(void *ctx, int row) { (void)ctx; (void)row; return UTHEME_SELECTION; }
+static void no_cell(void *ctx, int row, int col, char *out, int cap) { (void)ctx; (void)row; (void)col; if (cap) out[0] = 0; }
+static void classic95_rows(void) {
+    struct utheme t;
+    load("classic-95", &t);
+    utheme_set(&t);
+    ground();
+    uui_select_fill(&g_s, 10, 10, 40, 20, 0);
+    int quiet = count(0xFFFF7F);
+    uui_select_fill(&g_s, 10, 10, 40, 20, 1);
+    utest_check(!quiet && count(0xFFFF7F) > 40, "a chosen cell shows the keyboard on it, in dots that show on navy");
+    static const char *const ROWS[] = { "one", "two", "three" };
+    struct uui_dropdown d = { 0 };
+    uui_dropdown_init(&d, 10, 2, 60, 20, ROWS, 3);
+    uui_dropdown_key(&d, '\n');
+    int rh = uui_listbox_row_h(&d.list);
+    uui_listbox_hover(&d.list, d.list.x + 4, d.list.y + rh + rh / 2);
+    ground();
+    uui_dropdown_draw_popup(&g_s, &d);
+    int rx = d.list.x + d.list.w - 5;
+    utest_check(at(rx, d.list.y + 3) == 0xFFFFFF && at(rx, d.list.y + rh + 3) == 0x000080, "an open drop-down's bar is on the row under the pointer");
+    uui_dropdown_key(&d, '\n');
+    utest_check(d.list.selected == 1 && !d.open, "...and Enter takes the row that is lit");
+    static const struct uui_table_column COLS[] = { { .title = "A" } };
+    static struct uui_table tb;
+    uui_table_init(&tb, 0, 0, 0, 0, COLS, 1, no_cell, 0);
+    uui_table_set_rows(&tb, 2);
+    tb.tint = tint_all;
+    uui_table_ops.set_geometry(&tb, 4, 4, 100, 74);
+    tb.selected = -1;
+    tb.hovered = 0;
+    ground();
+    uui_table_draw(&g_s, &tb);
+    int with = count(0x000080);
+    tb.hovered = -1;
+    ground();
+    uui_table_draw(&g_s, &tb);
+    utest_check(with > 1000 && with == count(0x000080), "a marked row stays marked under the pointer");
+    utheme_default(&t);
+    utheme_set(&t);
+}
+
 static void palette(const char *path, const char *stem, const char *text, struct utheme *t) {
     uitest_file(path, text);
     load(stem, t);
@@ -232,15 +358,29 @@ static void following(void) {
     struct utheme t, u;
     struct utheme_bundle b;
     memset(&b, 0, sizeof b);
-    palette("/etc/themes/plainsel.theme", "plainsel", "Name=P\ntext=112233\nselection_bg=445566\n", &t);
+    palette("/etc/themes/plainsel.theme", "plainsel", "Name=P\ntext=112233\nselection_bg=445566\nfield_bg=EEDDCC\n", &t);
     utheme_set(&t);
     utest_check((t.selection_text & 0xFFFFFF) == 0x112233 && (t.accent_soft & 0xFFFFFF) == 0x445566,
                 "a theme that names no selection text has its own text there, and its selection for a wash");
+    utest_check((UTHEME_CARD & 0xFFFFFF) == 0xEEDDCC, "...and its field's colour for a card");
+    int field = -1;
+    for (int r = 0; r < utheme_role_count; r++) if (!strcmp(utheme_roles[r].key, "field_bg")) field = r;
+    u = t;
+    utheme_role_set(&u, field, 0x010203);
+    utest_check(u.field_bg == 0x010203 && u.card_bg == 0x010203, "...which it goes on being when that one is edited");
+    int card = -1;
+    for (int r = 0; r < utheme_role_count; r++) if (!strcmp(utheme_roles[r].key, "card_bg")) card = r;
+    utheme_role_set(&u, card, 0x040506);
+    utheme_role_set(&u, field, 0x070809);
+    utest_check(u.field_bg == 0x070809 && u.card_bg == 0x040506, "...until it is given its own");
+    utheme_role_set(&u, field, 0x040506);
+    utheme_role_set(&u, field, 0x070809);
+    utest_check(u.card_bg == 0x040506, "...and one dragged past that colour does not take it along");
     utest_check(utheme_on_selection(0x778899) == 0x778899 && !utheme_select_begin(), "...so nothing on a chosen row changes ink");
     char text[4096] = "";
     utest_check(utheme_save("/etc/themes/plainsel2.theme", &t, &b, "x") &&
                 uitest_read_file("/etc/themes/plainsel2.theme", text, sizeof text) && !strstr(text, "selection_text") &&
-                !strstr(text, "accent_soft"), "...and saved, it still names neither");
+                !strstr(text, "accent_soft") && !strstr(text, "card_bg"), "...and saved, it still names neither");
     palette("/etc/themes/inksel.theme", "inksel", "Name=I\ntext=112233\nselection_bg=000080\nselection_text=FFFFFF\naccent_soft=AABBCC\n", &t);
     utheme_set(&t);
     int begun = utheme_select_begin();
@@ -634,6 +774,8 @@ int main(int argc, char **argv) {
     uitest_begin("ustyle", "how a theme draws the parts");
     classic95();
     classic95_lists();
+    classic95_controls();
+    classic95_rows();
     following();
     scaled();
     broken_files();

@@ -86,6 +86,7 @@ void uui_listbox_draw(struct ugfx_surface *s, const struct uui_listbox *lb) {
     uint32_t sel_bg = UUI_COLOR(lb->sel_bg, UTHEME_SELECTION);
     uint32_t sel_fg = UUI_COLOR(lb->sel_fg, UTHEME_SELECTION_TEXT);
 
+    uui_well_draw(s, lb->well, lb->x, lb->y, lb->w, lb->h);
     ugfx_fill_rect(s, lb->x, lb->y, lb->w, lb->h, bg);
 
     // The glide (ui/uui_scrollanim.h): `top` has moved; the rows are
@@ -133,7 +134,7 @@ void uui_listbox_draw(struct ugfx_surface *s, const struct uui_listbox *lb) {
     if (lb->focused) {
         int view = lb->selected - lb->top;
         if (lb->selected >= 0 && view >= 0 && view < vis)
-            uui_focus_ring(s, lb->x, lb->y + view * rh + disp, text_w, rh);
+            uui_row_ring(s, lb->x, lb->y + view * rh + disp, text_w, rh);
         else
             uui_focus_ring(s, lb->x, lb->y, lb->w, lb->h);
     }
@@ -364,10 +365,13 @@ static int lb_ops_wheel(void *w, int notches) {
 // clipping bug rather than a missing ops slot.
 static void lb_ops_natural_size(const void *w, int *out_w, int *out_h) {
     uui_listbox_natural_size((const struct uui_listbox *)w, out_w, out_h);
+    if (out_w) *out_w += 2 * uui_well();
+    if (out_h) *out_h += 2 * uui_well();
 }
 
 static void lb_ops_set_geometry(void *w, int x, int y, int width, int height) {
     struct uui_listbox *lb = (struct uui_listbox *)w;
+    uui_well_take(&lb->well, &x, &y, &width, &height);
     lb->x = x;
     lb->y = y;
     lb->w = width;
@@ -398,7 +402,7 @@ static void lb_ops_describe(const void *w, const struct uui_describe *d) {
 
 static void lb_rect_op(const void *w, int *x, int *y, int *ow, int *oh) {
     const struct uui_listbox *s = (const struct uui_listbox *)w;
-    *x = s->x; *y = s->y; *ow = s->w; *oh = s->h;
+    *x = s->x - s->well; *y = s->y - s->well; *ow = s->w + 2 * s->well; *oh = s->h + 2 * s->well;
 }
 
 const struct uui_widget_ops uui_listbox_ops = {
