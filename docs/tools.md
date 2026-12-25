@@ -369,6 +369,7 @@ Full entries: [`docs/tools/tests-sweep.md`](tools/tests-sweep.md).
 - `doom_sound_test.py` -- DOOM's sound effects and music, judged on
 - `doom_test.py` -- DOOM runs, draws, animates and takes input
 - `dup_scan.py` -- Where is this tree actually duplicating code? -- measure, don't guess
+- `early_crash_test.py` -- A kernel crash before idt_init() is reported, not a silent reset
 - `fat32_grow_test.py` -- `part resize` grows a FILLED FAT32 volume, both ways, and shrinks it
 - `fat32_test.py` -- FAT32 and the mount table, checked against an INDEPENDENT implementation
 - `faulttest_run.py` -- Runs the ring-3 diagnostics that FAULT ON PURPOSE, and asserts on what

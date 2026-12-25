@@ -44,6 +44,8 @@
 // relocated page-table addresses" step the roadmap anticipated.
 #include "reloc.h"
 #include "kasan.h"
+#include "early_fault.h"
+#include "gdt.h"
 #include "panic_store.h"
 #include "klog.h"
 #include "multiboot.h"
@@ -289,6 +291,8 @@ uint64_t kernel_relocate_boot(uint64_t mb2_info) {
     // redzones are written from the first instrumented function on, and
     // this is the first C the kernel executes. A no-op otherwise.
     kasan_early_init();
+    gdt_percpu_early();   // the log's preemption guard, should a fault need it
+    idt_early_init();
     uint64_t img_start = (uint64_t)(uintptr_t)__kimage_start;
     uint64_t old_end = (uint64_t)(uintptr_t)_kernel_end;
     uint64_t img_size = old_end - img_start;
@@ -297,6 +301,7 @@ uint64_t kernel_relocate_boot(uint64_t mb2_info) {
     // copy then carries into the new image. kernel_main() calls it
     // again, harmlessly.
     multiboot_set_info(mb2_info);
+    early_fault_point("reloc", "moving itself to a random address");
 
     // An explicit off switch, and the only recovery path if a machine
     // turns out not to survive being relocated. Same spelling Linux
@@ -352,9 +357,8 @@ uint64_t kernel_relocate_boot(uint64_t mb2_info) {
 
     uint64_t delta = chosen * TWO_MIB;
 
-    // EVERY global must be written before the copy -- see this section's
-    // top comment. After the copy they belong to the abandoned image.
-    g_delta = delta;
+    // EVERY global but g_delta is written before the copy -- see this
+    // section's top comment. After it they belong to the abandoned image.
     g_slots = slots;
     g_note = "relocated";
 
@@ -363,8 +367,12 @@ uint64_t kernel_relocate_boot(uint64_t mb2_info) {
     // .bss is copied rather than zeroed on purpose: it holds the stack
     // this code is standing on, and the caller continues on the copy.
     k_memcpy((void *)(uintptr_t)(img_start + delta), (const void *)(uintptr_t)img_start, img_size);
+    // In the COPY only: this image has not moved, and an early fault's
+    // report reads the delta of the image it runs in.
+    *(volatile uint64_t *)((uintptr_t)&g_delta + delta) = delta;
 
     kernel_relocate((int64_t)delta); // patches the NEW image; the table holds link-time addresses
+    early_fault_point("copied", "moving itself to a random address");
     adopt_relocated_page_tables(delta);
     return delta;
 }

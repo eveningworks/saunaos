@@ -175,7 +175,15 @@ never reached the disk. Appending them where they belong -- minus the
 lines logd did persist, found by the file's last kernel line -- means
 `log -p 1` simply ends with the panic. systemd-pstore archives to a
 directory of its own; that would be a second place to look for the end
-of one boot.
+of one boot. **A boot that panicked before logd started has no file**, and
+the newest one belongs to the healthy boot before it, so logd gives the
+record a boot number and a file of its own. It tells the two apart by the
+file's last kernel line: absent from a record that reaches back to its
+boot's first line, or later than the record's uptime.
+
+**32 MiB does not survive OVMF.** QEMU's UEFI firmware uses that range
+itself on every reset (64, 128, 256 and 512 MiB all came back), so a UEFI
+guest that has to keep a record boots with `panic_store=64M`.
 
 **Why a keypress ends the countdown but a serial byte does not.** A test
 harness's resync bytes arrive on COM1 unasked, and ended the countdown

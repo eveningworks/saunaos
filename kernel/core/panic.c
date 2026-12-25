@@ -2,6 +2,7 @@
 // See kernel/panic.h for the contract and panic_store.h for the record.
 #include "panic.h"
 #include "panic_store.h"
+#include "early_fault.h"
 #include "multiboot.h"
 #include "knum.h"
 #include "klog.h"
@@ -122,12 +123,12 @@ void panic_finish(void) {
     serial_flush();
 
     if (secs == 0) {
-        vga_present_force();
+        if (!early_fault_countdown(0)) vga_present_force();
         for (;;) __asm__ volatile ("hlt");
     }
     drain_8042();
     for (int left = secs * 10; left > 0; left--) {
-        if (left % 10 == 0) {
+        if (left % 10 == 0 && !early_fault_countdown(left / 10)) {
             vga_printf("\rRestarting in %d s -- press a key to restart now. ", left / 10);
             vga_present_force();
         }
@@ -135,8 +136,10 @@ void panic_finish(void) {
         watchdog_panic_ping();
         wait_100ms();
     }
-    vga_write("\nRestarting.\n");
-    vga_present_force();
+    if (!early_fault_countdown(-1)) {
+        vga_write("\nRestarting.\n");
+        vga_present_force();
+    }
     serial_flush();
     // The firmware and GRUB get the watchdog's whole timeout (the driver
     // halts it at probe); an INIT# reset does not stop it.

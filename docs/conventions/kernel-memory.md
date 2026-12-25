@@ -296,8 +296,7 @@ this the obvious way), not from how much history it accumulated.
 - **A framebuffer's address is PHYSICAL, and is drawn through
   `paging_map_framebuffer()`.** UEFI may put a video card's memory above
   4 GiB, where nothing is mapped; used as a pointer, the first pixel
-  faulted before `idt_init()`, and the machine reset with a blank screen
-  and no message. The call answers the address itself where the identity
+  faulted before `idt_init()`, and the machine did not start. The call answers the address itself where the identity
   map covers it, else a write-combined window in the device arena, the
   same one each time it is asked. No QEMU adapter puts its framebuffer
   up there: `high_framebuffer_test.py` moves it.

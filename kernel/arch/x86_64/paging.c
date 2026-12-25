@@ -87,7 +87,11 @@ static uint64_t *pd_of_gib_create(int g) {
     uint64_t *pd = pd_of_gib(g);
     if (pd) return pd;
     if (g < 0 || g >= GIB_COUNT) return 0;
-    uint64_t phys = pmm_alloc_frame(PMM_ZONE_DMA32);
+    // The device arena's first is static: an early fault's report draws on
+    // a framebuffer above 4 GiB before there is an allocator.
+    static uint64_t kdev_pd[512] __attribute__((aligned(4096)));
+    uint64_t phys = g == (int)(UADDR_KDEV_BASE >> 30) ? (uint64_t)(uintptr_t)kdev_pd
+                                                      : pmm_alloc_frame(PMM_ZONE_DMA32);
     if (!phys) return 0;
     pd = (uint64_t *)(uintptr_t)phys;
     k_memset(pd, 0, 4096);

@@ -14,6 +14,9 @@ void idt_set_gate(uint8_t vector, void (*handler)(void), uint8_t ist, uint8_t ty
 // at `rsp`, newest first, with their symbols -- the panic report's
 // backtrace, also used by UBSAN's. A stack SCAN, so it overreports.
 void idt_log_stack_scan(uint64_t rsp, int max_shown);
+// The same candidates, as addresses. Returns how many, at most `max`.
+int idt_stack_candidates(uint64_t rsp, uint64_t *out, int max);
+const char *idt_exception_name(uint64_t vector);
 
 // The panic report's context for an interrupted ring-0 frame (isr.asm's
 // layout): the RIP with its symbol, the addr2line hint and the stack

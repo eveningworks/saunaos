@@ -52,7 +52,9 @@ machine with `tools/dev/remote.py get`, or out of a QEMU disk image with
   `/var/log/boot/` ends with a panic, one line each with its `PANIC:`
   line, newest first; `crashlog --panics BOOT` prints that boot's
   recovered lines (logd's `THIS BOOT PANICKED` marker to the end). BOOT
-  is the number `log --list` shows.
+  is the number `log --list` shows. A boot that panicked before its log
+  began -- the "SaunaOS could not start" screen -- is listed with a number
+  of its own.
 
       $ crashlog --panics
       boot 825   PANIC: General protection fault

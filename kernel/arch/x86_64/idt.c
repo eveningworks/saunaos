@@ -1,4 +1,5 @@
 #include "idt.h"
+#include "early_fault.h"
 #include "msr.h"
 #include "gdt.h"   // the selectors MSR_STAR names
 #include "panic.h"
@@ -228,6 +229,15 @@ void idt_load_ap(void) {
     syscall_msrs_write();
 }
 
+void idt_early_init(void) {
+    extern char early_isr_stubs[];   // early_isr.asm: 16 bytes each
+    for (int i = 0; i < 32; i++)
+        idt_set_gate((uint8_t)i, (void (*)(void))(uintptr_t)(early_isr_stubs + i * 16), 0, 0x8E);
+    idtp.limit = 32 * sizeof idt[0] - 1;
+    idtp.base = (uint64_t)&idt;
+    idt_load((uint64_t)&idtp);
+}
+
 void idt_init(void) {
     for (int i = 0; i < 72; i++) {
         idt_set_gate(i, isr_table[i], 0, 0x8E); // present, ring0, 64-bit interrupt gate
@@ -393,6 +403,25 @@ void idt_log_stack_scan(uint64_t rsp, int max_shown) {
     if (!shown) klog_printf("    (nothing in .text found on the stack)\n");
 }
 
+
+// The scan above as addresses, for a report that is not the log.
+__attribute__((no_sanitize_address))
+int idt_stack_candidates(uint64_t rsp, uint64_t *out, int max) {
+    uint64_t tstart = (uint64_t)(uintptr_t)__ktext_start;
+    uint64_t tend   = (uint64_t)(uintptr_t)__ktext_end;
+    int n = 0;
+    if (rsp < 0x1000 || rsp >= paging_identity_limit() || (rsp & 7)) return 0;
+    for (uint64_t at = rsp; at < rsp + 128 * 8 && n < max; at += 8) {
+        if ((at == rsp || !(at & 0xFFF)) && !(paging_kernel_leaf(at) & 1)) break;
+        uint64_t v = *(const uint64_t *)(uintptr_t)at;
+        if (v >= tstart && v < tend) out[n++] = v;
+    }
+    return n;
+}
+
+const char *idt_exception_name(uint64_t vector) {
+    return vector < 32 ? exception_names[vector] : "Unknown fault";
+}
 
 // What a panic needs to be diagnosable from a pasted log rather than a
 // photograph, printed to the SERIAL log (klog) where it can be copied.

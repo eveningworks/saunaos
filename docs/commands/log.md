@@ -45,7 +45,8 @@
   `storage.log.keep` -- a machine that has booted three times has three.
   A log written before logd wrote headers shows `(no header)`, and a
   boot whose clock reads EARLIER than its predecessor's is marked
-  `< clock went back` -- see **Which boot is which** below.
+  `< clock went back`; `panicked before its log began` is a boot whose
+  only log is what its panic left in RAM -- see **Which boot is which** below.
 - `-f` -- print the file and keep printing as it grows, ignoring `-n`.
   It never returns; Ctrl-C ends it.
 - `--raw` -- keep the `<N>` level marker in the output instead of hiding

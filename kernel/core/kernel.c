@@ -9,6 +9,7 @@
 #include "klog.h"
 #include "kfmt.h"      // klog_printf() -- the SMEP/SMAP line
 #include "idt.h"
+#include "early_fault.h"
 #include "gdt.h"
 #include "paging.h"
 #include "fpu.h"
@@ -110,6 +111,7 @@ const char *boot_init_problem(void) {
 
 void kernel_main(uint64_t multiboot_info_addr) {
     gdt_percpu_early();   // the preemption guard lives behind GS.base
+    idt_early_init();     // this copy's: a fault before idt_init() is reported
     serial_init();
     // THE BANNER FIRST, so a captured log identifies its build before
     // anything else can go wrong -- which is the whole reason Linux
@@ -121,6 +123,7 @@ void kernel_main(uint64_t multiboot_info_addr) {
     klog_write("SaunaOS: kernel_main reached, initializing...\n");
 
     multiboot_set_info(multiboot_info_addr);
+    early_fault_point("main", "reading the firmware's tables");
     // Before anything else logs: a `loglevel=` that arrived too late
     // to quieten the boot would be quietening the wrong half.
     klog_apply_cmdline(multiboot_cmdline());
@@ -197,6 +200,7 @@ void kernel_main(uint64_t multiboot_info_addr) {
     // multiboot memory map and the kernel's own symbols, both true
     // since the first instruction of kernel_main() -- it sat later
     // purely because nothing earlier had asked for a frame.
+    early_fault_point("memory", "setting up memory");
     pmm_init();
     klog_write("SaunaOS: physical frame allocator initialized\n");
     // Page 0's alias, now that a page directory can be allocated and
@@ -230,6 +234,7 @@ void kernel_main(uint64_t multiboot_info_addr) {
     // generic GRUB framebuffer last as the fallback that always claims.
     // Must happen before vga_init(), which calls gfx_init() and needs a
     // surface to exist. They find their cards in pci_init()'s table.
+    early_fault_point("display", "looking for the graphics card");
     virtio_gpu_display_register();
     vmsvga_register();
     // Intel integrated graphics: inherits the firmware's mode and adds a
@@ -244,6 +249,7 @@ void kernel_main(uint64_t multiboot_info_addr) {
     vesafb_register();
     display_probe();
 
+    early_fault_point("console", "drawing to the screen");
     vga_init();
     // Mirror the kernel log to the screen for the rest of boot, the way
     // a real kernel shows its init sequence. Switched off again just
@@ -257,6 +263,7 @@ void kernel_main(uint64_t multiboot_info_addr) {
     // a text boot gets it back once the target is known, below.
     splash_begin();
 
+    early_fault_point("traps", "installing its fault handlers");
     gdt_init();
     klog_write("SaunaOS: GDT/TSS initialized\n");
     // The kernel lock, held from here on: the boot core is in the kernel

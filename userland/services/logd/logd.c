@@ -382,7 +382,9 @@ static int drain_applog(void) {
 // last lines never reached the disk. The kernel kept them in its RAM
 // store (QUERY_PANIC; kernel/panic_store.h). Only what follows the
 // file's last kernel line is appended, so no line is written twice; the
-// record is then cleared, which is systemd-pstore's job on Linux.
+// record is then cleared, which is systemd-pstore's job on Linux. A boot
+// that panicked before this daemon started has no file: it gets a number
+// and a file of its own.
 static void write_kernel_line(int fd, const char *line, unsigned len) {
     char pre[TAG_W + 4];
     int n = snprintf(pre, sizeof pre, "[%-*s] ", TAG_W, "kernel");
@@ -391,63 +393,88 @@ static void write_kernel_line(int fd, const char *line, unsigned len) {
     write(fd, "\n", 1);
 }
 
-// Where in `text` the file stops: just past the file's last kernel line,
-// or 0 when that line is not in the record (it all happened after).
-static unsigned already_filed(const char *path, const char *text) {
-    static char tail[1024];   // static: main()'s frame budget
+// The previous boot's record, or no text.
+static struct { char *text; struct query_panic q; } g_panic;
+
+static void panic_load(void) {
+    struct query_panic *q = &g_panic.q;
+    if (sys_query_record(QUERY_PANIC, 0, q, sizeof *q) <= 0) return;
+    char *text = malloc(q->total + 1);
+    if (!text) return;
+    unsigned got = 0;
+    for (unsigned i = 0; got < q->total; i++) {
+        if (sys_query_record(QUERY_PANIC, i, q, sizeof *q) <= 0 || !q->len) break;
+        memcpy(text + got, q->data, q->len);
+        got += q->len;
+    }
+    text[got] = 0;
+    g_panic.text = text;
+}
+
+#define TAIL_MAX (64 * 1024)
+
+// Where in the record the file stops: just past the file's last kernel
+// line, or 0 when the file has none or the record begins after it. -1
+// when the file is ANOTHER boot's: the one that panicked never got as far
+// as this daemon, so the newest file is the boot before it. Its last
+// kernel line is then not in the record, though the record goes back to
+// its boot's first line or is younger than that line.
+static int already_filed(const char *path) {
+    const char *text = g_panic.text;
     int fd = open(path, O_RDONLY);
-    if (fd < 0) return 0;
+    char *tail = fd >= 0 ? malloc(TAIL_MAX) : 0;
+    if (!tail) { if (fd >= 0) close(fd); return 0; }
     off_t end = lseek(fd, 0, SEEK_END);
-    off_t at = end > (off_t)sizeof tail - 1 ? end - (off_t)(sizeof tail - 1) : 0;
-    lseek(fd, at, SEEK_SET);
-    int n = end > 0 ? read(fd, tail, sizeof tail - 1) : 0;
+    lseek(fd, end > TAIL_MAX - 1 ? end - (TAIL_MAX - 1) : 0, SEEK_SET);
+    int n = 0, r;
+    while (n < TAIL_MAX - 1 && (r = read(fd, tail + n, (size_t)(TAIL_MAX - 1 - n))) > 0) n += r;
     close(fd);
-    if (n <= 0) return 0;
     tail[n] = 0;
     char key[TAG_W + 4];
     snprintf(key, sizeof key, "[%-*s] ", TAG_W, "kernel");
     char *last = 0;
     for (char *p = strstr(tail, key); p; p = strstr(p + 1, key)) last = p;
-    if (!last) return 0;
-    char *line = last + strlen(key);
-    char *nl = strchr(line, '\n');
-    if (!nl) return 0;
-    nl[1] = 0;                        // the line, with its newline
-    const char *hit = 0;
-    for (const char *p = strstr(text, line); p; p = strstr(p + 1, line)) hit = p;
-    return hit ? (unsigned)(hit - text) + (unsigned)strlen(line) : 0;
+    char *line = last ? last + strlen(key) : 0;
+    char *nl = line ? strchr(line, '\n') : 0;
+    int at = 0;
+    if (nl) {
+        nl[1] = 0;                        // the line, with its newline
+        const char *hit = 0;
+        for (const char *p = strstr(text, line); p; p = strstr(p + 1, line)) hit = p;
+        const char *banner = strstr(text, "SaunaOS kernel "), *first_nl = strchr(text, '\n');
+        unsigned long long secs = line[0] == '[' ? strtoull(line + 1, 0, 10) : 0;
+        if (hit) at = (int)(hit - text) + (int)strlen(line);
+        else if ((banner && first_nl && banner < first_nl) ||
+                 secs > g_panic.q.uptime_ns / 1000000000ull) at = -1;
+    }
+    free(tail);
+    return at;
 }
 
-static void file_panic(const char *path, unsigned long long boot) {
-    struct query_panic q;
-    if (sys_query_record(QUERY_PANIC, 0, &q, sizeof q) <= 0) return;
-    char *text = malloc(q.total + 1);
-    if (!text) return;
-    unsigned got = 0;
-    for (unsigned i = 0; got < q.total; i++) {
-        if (sys_query_record(QUERY_PANIC, i, &q, sizeof q) <= 0 || !q.len) break;
-        memcpy(text + got, q.data, q.len);
-        got += q.len;
-    }
-    text[got] = 0;
+static void write_logd_line(int fd, const char *line) {
+    char pre[TAG_W + 4];
+    int n = snprintf(pre, sizeof pre, "[%-*s] ", TAG_W, "logd");
+    if (n > 0) write(fd, pre, (unsigned)n);
+    write(fd, line, strlen(line));
+    write(fd, "\n", 1);
+}
 
-    // Two opens: an fd here is a reader or a writer, never both.
-    unsigned from = already_filed(path, text);
+// `own` when `path` is a file of this record's own rather than the dead
+// boot's: it gets a header, which `log --list` shows.
+static void file_panic(const char *path, unsigned long long boot, unsigned from, int own) {
     int fd = open(path, O_WRONLY | O_CREAT | O_APPEND);
-    if (fd < 0) { free(text); return; }
+    if (fd < 0) return;
     char line[160];
-    int n = snprintf(line, sizeof line,
-                     "logd: THIS BOOT PANICKED -- the rest was recovered from the kernel's "
-                     "RAM store on the next boot (build %s, up %llus)",
-                     q.build, (unsigned long long)(q.uptime_ns / 1000000000ull));
-    if (n > 0) {
-        char pre[TAG_W + 4];
-        int m = snprintf(pre, sizeof pre, "[%-*s] ", TAG_W, "logd");
-        if (m > 0) write(fd, pre, (unsigned)m);
-        write(fd, line, (unsigned)n);
-        write(fd, "\n", 1);
+    if (own) {
+        snprintf(line, sizeof line, "logd: boot %llu started -- panicked before its log began", boot);
+        write_logd_line(fd, line);
     }
-    const char *p = text + from;
+    snprintf(line, sizeof line,
+             "logd: THIS BOOT PANICKED -- the rest was recovered from the kernel's "
+             "RAM store on the next boot (build %s, up %llus)",
+             g_panic.q.build, (unsigned long long)(g_panic.q.uptime_ns / 1000000000ull));
+    write_logd_line(fd, line);
+    const char *p = g_panic.text + from;
     while (*p) {
         const char *nl = strchr(p, '\n');
         unsigned len = nl ? (unsigned)(nl - p) : (unsigned)strlen(p);
@@ -456,12 +483,11 @@ static void file_panic(const char *path, unsigned long long boot) {
     }
     fsync(fd);
     close(fd);
-    free(text);
 
     usetting_set("kernel.panic_record", "clear");
-    n = snprintf(line, sizeof line,
-                 "logd: boot %llu PANICKED -- its last kernel lines are at the end of %s",
-                 boot, path);
+    int n = snprintf(line, sizeof line,
+                     "logd: boot %llu PANICKED -- its last kernel lines are at the end of %s",
+                     boot, path);
     if (n > 0) emit("logd", line, (unsigned)n);
 }
 
@@ -496,6 +522,13 @@ int main(void) {
         boot_path(path, sizeof path, last);
         rename(LOG_PATH, path);
     }
+    panic_load();
+    int from = 0, own = 0;
+    if (g_panic.text) {
+        from = last ? already_filed(path) : -1;
+        own = from < 0;
+        if (own) { last++; from = 0; }
+    }
     g_boot = last + 1;
     seq_write(g_boot);
 
@@ -514,9 +547,10 @@ int main(void) {
     g_fd = open(LOG_PATH, O_WRONLY | O_CREAT | O_TRUNC);
     if (g_fd < 0) { sys_eprint("logd: cannot open " LOG_PATH "\n"); return 1; }
     write_header();
-    if (last) {
+    if (g_panic.text) {
         boot_path(path, sizeof path, last);   // the prune loop reused it
-        file_panic(path, last);
+        file_panic(path, last, (unsigned)from, own);
+        free(g_panic.text);
     }
     // THE HEADER GOES DOWN AT ONCE. A boot that dies before the first
     // periodic sync should still be identifiable rather than filed as
