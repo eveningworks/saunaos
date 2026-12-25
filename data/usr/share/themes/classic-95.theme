@@ -91,6 +91,10 @@ progress_frame=2
 progress_frame@200=2
 slider_width=11
 slider_height=21
+taskbar_frame=2
+taskbar_frame@200=2
+taskbar_button_width=160
+start_side=21
 
 # Rows between slashes, x inked; `@125` is the drawing for that display size.
 [glyphs]
@@ -252,6 +256,19 @@ group=fill face + etch 808080 FFFFFF
 list=bevel 808080 FFFFFF + inset 1 bevel 000000 DFDFDF
 header=as button
 status.pane=bevel 808080 FFFFFF
+# The taskbar is a window pushed off the screen's foot; the button of the
+# window in front is held down, its name bold.
+taskbar=as window
+taskbar.button=as button
+taskbar.button.checked=dither C0C0C0 FFFFFF + bevel 000000 FFFFFF + inset 1 bevel 808080 DFDFDF + nudge 1 + bold
+taskbar.button.pressed=as button.pressed
+taskbar.pin.hover=as toolbar.button.hover
+taskbar.pin.pressed=as toolbar.button.pressed
+start.button=as button + bold
+start.button.checked=as button.pressed + inset 3 dots 000000 + bold
+tray=as status.pane
+# The band beside the Start menu, with the system's name up it.
+start.side=fill 808080 + text C0C0C0 + emboss FFFFFF
 
 [apply]
 desktop.corners=square
@@ -260,3 +277,5 @@ desktop.wallpaper.type=colour
 desktop.background_colour=classic
 desktop.transparency=off
 desktop.shadows=off
+desktop.taskbar.height=28
+desktop.start.button=both

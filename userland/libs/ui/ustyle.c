@@ -90,12 +90,14 @@ static const char *const PART_NAME[USTYLE_PART_COUNT] = {
     [USTYLE_SLIDER_TRACK] = "slider.track", [USTYLE_SLIDER_THUMB] = "slider.thumb",
     [USTYLE_GROUP] = "group", [USTYLE_LIST] = "list", [USTYLE_HEADER] = "header",
     [USTYLE_STATUS] = "status.pane",
+    [USTYLE_TASKBAR] = "taskbar", [USTYLE_TASK_BUTTON] = "taskbar.button", [USTYLE_TASK_PIN] = "taskbar.pin",
+    [USTYLE_START_BUTTON] = "start.button", [USTYLE_TRAY] = "tray", [USTYLE_START_SIDE] = "start.side",
 };
 static const char *const STATE_NAME[USTYLE_STATES] = {
     "", ".hover", ".pressed", ".disabled",
     ".checked", ".checked.hover", ".checked.pressed", ".checked.disabled",
 };
-static const struct { const char *name; uint8_t min, max; } METRIC[USTYLE_METRIC_COUNT] = {
+static const struct { const char *name; uint16_t min, max; } METRIC[USTYLE_METRIC_COUNT] = {
     [USTYLE_M_FRAME] = { "frame", 1, 16 },           [USTYLE_M_FRAME_FIXED] = { "frame_fixed", 1, 16 },
     [USTYLE_M_CHECKBOX] = { "checkbox", 7, 48 },
     [USTYLE_M_RADIO] = { "radio", 7, 48 },           [USTYLE_M_SCROLLBAR] = { "scrollbar", 6, 48 },
@@ -106,6 +108,8 @@ static const struct { const char *name; uint8_t min, max; } METRIC[USTYLE_METRIC
     [USTYLE_M_MENU_FRAME] = { "menu_frame", 1, 16 }, [USTYLE_M_TAB_RAISE] = { "tab_raise", 0, 8 },
     [USTYLE_M_PROGRESS_FRAME] = { "progress_frame", 1, 8 },
     [USTYLE_M_SLIDER_W] = { "slider_width", 5, 48 }, [USTYLE_M_SLIDER_H] = { "slider_height", 8, 64 },
+    [USTYLE_M_TASKBAR_FRAME] = { "taskbar_frame", 0, 8 }, [USTYLE_M_TASK_BUTTON_W] = { "taskbar_button_width", 60, 400 },
+    [USTYLE_M_START_SIDE] = { "start_side", 12, 48 },
 };
 
 // --- reading a line ----------------------------------------------------
@@ -209,6 +213,7 @@ static int parse_layer(struct ustyle *st, const struct etc_config_buf *buf, stru
     if (!strcmp(w, "text"))   return colour(l, &b->f.text);
     if (!strcmp(w, "emboss")) return colour(l, &b->f.emboss);
     if (!strcmp(w, "nudge"))  { if (!number(l, 0, 4, &v)) return 0; b->f.nudge = (uint8_t)v; return 1; }
+    if (!strcmp(w, "bold"))   { b->f.bold = 1; return 1; }
     if (!strcmp(w, "as")) {
         struct line other;
         return depth < AS_DEPTH && word(l, w, sizeof w) && part_line(buf, w, &other) &&
@@ -359,7 +364,7 @@ static void read_metric(struct ustyle *st, const struct etc_config_buf *buf, int
 // The parts whose `.checked` says ON: none of them may show an off drawing for it.
 static int says_on(int part) {
     return part == USTYLE_CHECKBOX || part == USTYLE_RADIO || part == USTYLE_SWITCH || part == USTYLE_SEGMENT ||
-           part == USTYLE_TOOL;
+           part == USTYLE_TOOL || part == USTYLE_TASK_BUTTON || part == USTYLE_START_BUTTON;
 }
 
 // Which state stands in for one the theme does not give, nearest first.

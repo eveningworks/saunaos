@@ -28,13 +28,15 @@
 #include <stdint.h>
 #include "base/uwinview.h"
 #include "ui/ugfx.h"
+#include "ui/ustrip.h"
+#include "ui/ustyle.h"
 
 struct gui_app;
 
 // A labelled button's padding either side, and the gap between its icon and
 // label: the layout reserves what the drawing uses. At 100%, scaled.
-#define TB_PAD      ugfx_px(12)
-#define TB_ICON_GAP ugfx_px(8)
+#define TB_PAD      USTRIP_PAD
+#define TB_ICON_GAP USTRIP_ICON_GAP
 #define TB_GAP      ugfx_px(4)
 #define TB_ICON_MAX ugfx_px(32)   // the 64 px masters stay sharp to 200%
 #define TB_LABEL_MAX_CHARS 14     // what a labelled button budgets for a title
@@ -75,13 +77,8 @@ extern struct tb_conf tb_conf;
 // Read them again; 1 when anything the strip shows changed.
 int tb_conf_read(void);
 
-// The strip's colours, as toywm's ground's (the same values, so a button at
-// rest is the ground and the ground is toywm's).
-struct tb_palette {
-    uint32_t bar, edge, hover, focus, focus_edge, text, dim, accent, running;
-    uint32_t bar_rgb, edge_rgb, text_rgb;
-};
-const struct tb_palette *tb_palette(void);
+// The strip's colours, toywm's ground's too (ui/ustrip.h).
+const struct ustrip_palette *tb_palette(void);
 
 // --- the geometry -------------------------------------------------------------------
 
@@ -123,6 +120,11 @@ struct tb_button {
     int attention;
     uint64_t attention_ns;
 };
+
+// The face a window's button is drawn with, NULL when the theme has none.
+const struct ustyle_face *tb_button_face(int focused, int hovered, int pressed);
+// The face's weight made the current font; what was, to put back.
+const struct ugfx_font *tb_face_font(const struct ustyle_face *f);
 
 // Lays the strip out into `*b`, grown to fit. Returns how many.
 int tb_layout(struct tb_button **b, int *cap);

@@ -41,6 +41,7 @@
 // (step 5); what toywm keeps of them is wm_tray.h.
 
 #include "wm.h"
+#include "ui/ustrip.h"
 #include "base/uregion.h"   // struct urect: the band
 
 // The strip's height with `desktop.taskbar.height` unset -- the
@@ -96,13 +97,7 @@ int taskbar_locked(void);
 // from the window theme because Windows and KDE both let the panel be
 // dark over light windows. `accent` follows utheme's, lightened on dark
 // so an indicator three pixels tall still reads.
-struct taskbar_palette {
-    uint32_t bar, edge, hover, focus, focus_edge, text, dim, accent, running;
-    // `edge` again as 0xRRGGBB, for `gui taskbar --json`: a test
-    // comparing screenshot pixels cannot know the surface's format.
-    uint32_t edge_rgb, bar_rgb, text_rgb;
-};
-const struct taskbar_palette *taskbar_palette(void);
+const struct ustrip_palette *taskbar_palette(void);
 int taskbar_dark(void);
 
 // How far a floating panel stands off the screen's edges.
@@ -113,7 +108,7 @@ int taskbar_dark(void);
 // edge the strip is a COLUMN -- buttons stacked, the tray and clock at its
 // foot; icons only until it is widened (taskbar_rows()) -- and
 // taskbar_vertical() says so.
-enum taskbar_edge {
+enum taskbar_edge {       // USTRIP_*, WIN_BAR_EDGE()'s numbers
     TASKBAR_EDGE_BOTTOM,   // the DEFAULT
     TASKBAR_EDGE_TOP,
     TASKBAR_EDGE_LEFT,

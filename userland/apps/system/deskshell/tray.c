@@ -24,6 +24,7 @@
 #include "ui/uapp.h"
 #include "ui/uui_primitives.h"
 #include "ui/utheme.h"
+#include "ui/ustyle.h"
 #include "win_proto.h"
 #include "rt/sys.h"
 #include <langinfo.h>
@@ -603,7 +604,7 @@ static uint32_t ink_bg(uint32_t bg) {
     return (tb_told.strip & WIN_STRIP_GLASS) && bg == tb_palette()->bar ? UGFX_TRANSPARENT : bg;
 }
 
-struct draw_ctx { struct ugfx_surface *s; const struct tb_geom *g; const struct tb_palette *p; };
+struct draw_ctx { struct ugfx_surface *s; const struct tb_geom *g; const struct ustrip_palette *p; };
 
 // `pos` and `len` are ALONG the strip (walk()). The item's box is the button
 // band across it -- or a packed row's `a`/`alen` -- and an icon sits at `pos`,
@@ -612,7 +613,7 @@ static void draw_item(int id, int pos, int len, int a, int alen, void *vctx) {
     struct draw_ctx *c = vctx;
     struct ugfx_surface *s = c->s;
     const struct tb_geom *gm = c->g;
-    const struct tb_palette *p = c->p;
+    const struct ustrip_palette *p = c->p;
     const struct item *it = &g.it[id];
     int vert = tb_vertical();
     int bx = vert ? gm->btn_x : pos - TRAY_PAD, by = vert ? pos - TRAY_PAD : gm->btn_y;
@@ -623,7 +624,10 @@ static void draw_item(int id, int pos, int len, int a, int alen, void *vctx) {
     // Derived from the strip's own colour, never a picked tint (uui_state_bg()).
     if (id == g_pressed)      bg = uui_state_bg(p->bar, UUI_STATE_PRESSED);
     else if (id == g_hovered) bg = p->hover;
-    if (bg != p->bar) uui_fill_round_rect(s, bx, by, bw, bh, gm->btn_r, bg);
+    if (bg != p->bar) {
+        int in = ustyle_face(USTYLE_TRAY, UUI_STATE_REST) ? 1 : 0;   // inside the box's line
+        uui_fill_round_rect(s, bx + in, by + in, bw - 2 * in, bh - 2 * in, gm->btn_r, bg);
+    }
     if (id == T_QUICK) {
         // ONE BUTTON, its members' icons in a row (a column on a column, laid
         // across in a packed row), each as it is now.
@@ -721,10 +725,19 @@ static void draw_item(int id, int pos, int len, int a, int alen, void *vctx) {
 
 void tray_draw(struct ugfx_surface *s) {
     if (!tb_told.ok || !tb_told.strip_ok) return;
-    const struct tb_palette *p = tb_palette();
+    const struct ustrip_palette *p = tb_palette();
     struct tb_geom gm;
     tb_geom(&gm);
     struct draw_ctx c = { s, &gm, p };
+    const struct ustyle_face *box = ustyle_face(USTYLE_TRAY, UUI_STATE_REST);
+    if (box) {   // round all of it, as far as the show-desktop strip
+        int left = tray_left(), bx, by, bw, bh, dx, dy, dw, dh;
+        showdesk_rect(&dx, &dy, &dw, &dh);
+        tb_slice(left, (tb_vertical() ? dy : dx) - 2 - left, &bx, &by, &bw, &bh);
+        if (tb_vertical()) { bx = gm.btn_x; bw = gm.btn_w; }
+        else               { by = gm.btn_y; bh = gm.btn_h; }
+        ustyle_draw(s, box, bx, by, bw, bh, p->bar);
+    }
     walk(draw_item, &c);
     // THE STRIP: a hairline at its inner end, lit while the pointer is on it.
     int x, y, w, h;

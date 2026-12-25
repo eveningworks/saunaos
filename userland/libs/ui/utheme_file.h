@@ -43,7 +43,7 @@ void utheme_role_set(struct utheme *t, int role, uint32_t rgb);
 // file writing the wallpaper and the cursors. Applied in this order
 // (the wallpaper's type before the wallpaper). An empty value is "this
 // theme leaves it alone".
-#define UTHEME_BUNDLE_COUNT 8
+#define UTHEME_BUNDLE_COUNT 12
 extern const char *const utheme_bundle_names[UTHEME_BUNDLE_COUNT];
 struct utheme_bundle {
     char value[UTHEME_BUNDLE_COUNT][SETTING_ABI_VALUE_MAX];

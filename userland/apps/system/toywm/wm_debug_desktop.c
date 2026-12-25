@@ -434,7 +434,7 @@ void cmd_taskbar(struct dbg_out *o, int json) {
     static const char *const combine_names[] = { "full", "always", "never" };
     struct taskbar_geom g;
     taskbar_geom(&g);
-    const struct taskbar_palette *pal = taskbar_palette();
+    const struct ustrip_palette *pal = taskbar_palette();
     if (!json) {
         dbg_out_printf(o, "taskbar: %s %s y=%d thick=%d tray_x=%d\r\n",
                        edge_names[taskbar_edge()], vis_names[taskbar_visibility()], band.y, taskbar_thick,

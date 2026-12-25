@@ -1399,9 +1399,10 @@ static void tb_ground(int x, int y, int w, int h, int r, uint32_t fill,
 // set (wm_taskbar.h's taskbar_geom()), the shell's strip over it.
 static void draw_taskbar(void) {
     struct ugfx_surface *s = wm_surface();
-    const struct taskbar_palette *p = taskbar_palette();
+    const struct ustrip_palette *p = taskbar_palette();
     struct taskbar_geom g;
     taskbar_geom(&g);
+    const struct ustyle_face *themed = wm_glass_on(WM_GLASS_TASKBAR) ? 0 : ustyle_face(USTYLE_TASKBAR, UUI_STATE_REST);
 
     // THE PANEL. Floating, the band around it is left alone -- the
     // scene under it (wallpaper, a window slid below) was painted in
@@ -1413,9 +1414,20 @@ static void draw_taskbar(void) {
         if (wm_glass_on(WM_GLASS_TASKBAR)) {
             wm_glass_paint(WM_GLASS_TASKBAR, g.px, g.py, g.pw, g.ph, g.radius, p->bar);
             uui_glass_round_rect(s, g.px, g.py, g.pw, g.ph, g.radius, p->edge, 0, 255);
+        } else if (themed) {
+            ustyle_draw(s, themed, g.px, g.py, g.pw, g.ph, p->bar);
         } else {
             tb_ground(g.px, g.py, g.pw, g.ph, g.radius, p->bar, 1, p->edge);
         }
+    } else if (themed) {
+        // A DOCKED STRIP'S OTHER THREE SIDES ARE THE SCREEN'S EDGES, so the
+        // theme's frame is drawn past them and only its inner one shows --
+        // Windows 95's taskbar, a window pushed off the screen's foot.
+        int m = ustyle_metric(USTYLE_M_TASKBAR_FRAME, 0), e = (int)taskbar_edge();
+        int l = e == TASKBAR_EDGE_RIGHT ? 0 : m, t = e == TASKBAR_EDGE_BOTTOM ? 0 : m;
+        int r = e == TASKBAR_EDGE_LEFT ? 0 : m, b = e == TASKBAR_EDGE_TOP ? 0 : m;
+        ustyle_draw(s, themed, g.px - l, g.py - t, g.pw + l + r, g.ph + t + b, p->bar);
+        wm_shadow_cover(g.px, g.py, g.pw, g.ph);
     } else {
         wm_glass_paint(WM_GLASS_TASKBAR, g.px, g.py, g.pw, g.ph, 0, p->bar);
         wm_shadow_cover(g.px, g.py, g.pw, g.ph);

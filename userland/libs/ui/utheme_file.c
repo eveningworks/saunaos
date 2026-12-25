@@ -94,6 +94,8 @@ const char *const utheme_bundle_names[UTHEME_BUNDLE_COUNT] = {
     "desktop.corners", "desktop.taskbar.theme", "system.cursor.theme",
     "desktop.wallpaper.type", "desktop.wallpaper", "desktop.background_colour",
     "desktop.transparency", "desktop.shadows",
+    "desktop.taskbar.height", "desktop.start.button", "desktop.start.layout",
+    "desktop.menu_spacing",
 };
 
 int utheme_parse_colour(const char *s, uint32_t *out) {

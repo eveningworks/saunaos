@@ -256,7 +256,7 @@ void wm_peek_draw(int mx, int my) {
     (void)mx; (void)my;
     if (!wm_peek_open) return;
     struct ugfx_surface *s = wm_surface();
-    const struct taskbar_palette *p = taskbar_palette();
+    const struct ustrip_palette *p = taskbar_palette();
     // The card is a step off the strip's own colour: lighter on the dark
     // strip, white on the light one -- a popup of the panel, not a window.
     uint32_t card = taskbar_dark() ? p->hover : p->focus;

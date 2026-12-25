@@ -18,6 +18,7 @@
 #include "base/ufontface.h"
 #include "base/uthemepath.h"
 #include "base/usetting.h"
+#include "ui/ustrip.h"
 #include "ui/ustyle.h"
 #include "ui/utheme.h"
 #include "ui/utheme_file.h"
@@ -224,6 +225,42 @@ static void classic95_lists(void) {
     utest_check(f && (UUI_COLOR(f->text, 0) & 0xFFFFFF) == 0xFFFFFF, "...and what is written on it white");
     utest_check(!ustyle_face(USTYLE_MENU_ITEM, UUI_STATE_HOVER) ? 0 : ustyle_face(USTYLE_MENU_ITEM, UUI_STATE_HOVER)->n > 0,
                 "a menu's row lights under the pointer");
+}
+
+// The taskbar and the Start menu's band, whose dots are read off its screens too.
+static void classic95_strip(void) {
+    struct utheme t;
+    load("classic-95", &t);
+    utheme_set(&t);
+    static const char *const FRONT[] = { "KKKKKKKW", "KDDDDDLW", "KDFWFWLW", "KDWFWFLW", "KLLLLLLW", "WWWWWWWW" };
+    part("the front window's button is held in over a dither", USTYLE_TASK_BUTTON, USTYLE_CHECKED, 8, 6, FRONT);
+    const struct ustyle_face *on = ustyle_face(USTYLE_TASK_BUTTON, USTYLE_CHECKED), *off = ustyle_face(USTYLE_TASK_BUTTON, 0);
+    utest_check(on && off && on->bold && on->nudge == 1 && !off->bold && !off->nudge,
+                "...its name bold and a dot down and right, the others' plain");
+    static const char *const TRAY[] = { "DDDDW", "D...W", "D...W", "WWWWW" };
+    part("the tray's box is a status bar's pane", USTYLE_TRAY, 0, 5, 4, TRAY);
+    utest_check(!ustyle_face(USTYLE_TASK_PIN, UUI_STATE_REST) && ustyle_face(USTYLE_TASK_PIN, UUI_STATE_HOVER),
+                "a pinned app is flat until it is pointed at");
+    const struct ustyle_face *side = ustyle_face(USTYLE_START_SIDE, 0);
+    utest_check(side && ustyle_metric(USTYLE_M_START_SIDE, 0) == 21 && (UUI_COLOR(side->emboss, 0) & 0xFFFFFF) == 0xFFFFFF,
+                "the Start menu's band is 21 wide, the end of its name white");
+    scale(200);
+    utest_checkf(ustyle_metric(USTYLE_M_START_SIDE, 0) == 42 && ustyle_metric(USTYLE_M_TASK_BUTTON_W, 0) == 320 &&
+                 ustyle_metric(USTYLE_M_TASKBAR_FRAME, 0) == 2, "...twice that at 200 %%, as a button is and the strip's edge is not (%d %d)",
+                 ustyle_metric(USTYLE_M_START_SIDE, 0), ustyle_metric(USTYLE_M_TASK_BUTTON_W, 0));
+    scale(100);
+    struct ustrip_buttons b;
+    ustrip_buttons(28, USTRIP_BOTTOM, 0, 0, 640, 28, 0, &b);
+    utest_checkf(ustrip_themed() && !ustrip_dark(1) && b.y == 4 && b.h == 22, "a strip of 28 has buttons of 22, 4 down (%d, %d)", b.h, b.y);
+
+    utheme_default(&t);
+    utheme_set(&t);
+    utest_check(!ustrip_themed() && ustrip_dark(1) && !ustrip_dark(0), "a theme that draws no strip leaves it to the setting");
+    utest_check(theme("wide", "[metrics]\ntaskbar_button_width=400\nstart_side=49\n[parts]\ntaskbar.button=fill FFFFFF\n"
+                      "start.button=fill FFFFFF\n", &t) == 1 && ustyle_metric(USTYLE_M_TASK_BUTTON_W, 0) == 400,
+                "a button may be 400 wide, and a band no wider than 48");
+    utest_check(!ustyle_face(USTYLE_TASK_BUTTON, USTYLE_CHECKED) && !ustyle_face(USTYLE_START_BUTTON, USTYLE_CHECKED),
+                "a theme that draws no front window's button leaves that to the taskbar");
 }
 
 // The rest of the controls. The slider, the status bar's panes and the list's
@@ -775,6 +812,7 @@ int main(int argc, char **argv) {
     classic95();
     classic95_lists();
     classic95_controls();
+    classic95_strip();
     classic95_rows();
     following();
     scaled();

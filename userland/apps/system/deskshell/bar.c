@@ -727,9 +727,10 @@ void bar_start_lit(int on) {
 // EVERY SETTING'S NEWS LANDS HERE, several times for one change: only one the
 // strip draws from redraws it.
 void bar_setting_changed(void) {
-    static uint32_t accent;
-    int changed = tb_conf_read() || accent != UTHEME_ACCENT;
-    accent = UTHEME_ACCENT;
+    // The whole theme, its accent and its parts: a themed bar draws from it.
+    static struct utheme drawn;
+    int changed = tb_conf_read() || memcmp(&drawn, utheme_current(), sizeof drawn);
+    drawn = *utheme_current();
     tray_setting_changed();
     int tray = tray_refresh();
     if (changed) bar_list_changed();

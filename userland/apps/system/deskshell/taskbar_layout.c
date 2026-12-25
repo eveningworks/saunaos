@@ -34,7 +34,7 @@ int tb_conf_read(void) {
               : is("desktop.taskbar.combine", "never") ? TB_COMBINE_NEVER : TB_COMBINE_FULL;
     c.align_center = is("desktop.taskbar.align", "center");
     c.start_center = is("desktop.start.position", "center");
-    c.dark = !is("desktop.taskbar.theme", "light");
+    c.dark = ustrip_dark(!is("desktop.taskbar.theme", "light"));
     c.start_mode = is("desktop.start.button", "text") ? TB_START_TEXT
                  : is("desktop.start.button", "both") ? TB_START_BOTH : TB_START_ICON_ONLY;
     c.attn_look = is("desktop.taskbar.attention", "stay") ? TB_ATTN_STAY
@@ -49,43 +49,7 @@ int tb_conf_read(void) {
     return changed;
 }
 
-static struct tb_palette g_pal;
-static int g_pal_for = -1;      // which theme g_pal holds
-static uint32_t g_pal_accent;   // ... and which accent
-
-static uint32_t hex(uint32_t rgb) { return ugfx_rgb((uint8_t)(rgb >> 16), (uint8_t)(rgb >> 8), (uint8_t)rgb); }
-
-// FILLED AT RUNTIME, as utheme's is: ugfx_rgb() knows the surface's pixel
-// format and a static initialiser cannot. toywm's ground is the same values.
-const struct tb_palette *tb_palette(void) {
-    uint32_t accent = UTHEME_ACCENT;
-    if (g_pal_for == tb_conf.dark && g_pal_accent == accent) return &g_pal;
-    struct tb_palette *p = &g_pal;
-    if (tb_conf.dark) {
-        p->bar_rgb = 0x1E1E22; p->edge_rgb = 0x2E2E35;
-        p->focus = hex(0x383842);
-        p->focus_edge = 0;
-        p->text_rgb = 0xE6E6E6; p->dim = hex(0x9C9CA6);
-        p->running = hex(0x8A8A94);
-        p->accent = ugfx_blend(accent, hex(0xFFFFFF), 77);
-    } else {
-        p->bar_rgb = 0xECECEC; p->edge_rgb = 0xCDCDD2;
-        p->focus = hex(0xFFFFFF);
-        p->focus_edge = hex(0xC8C8D0);
-        p->text_rgb = 0x141414; p->dim = hex(0x62626A);
-        p->running = hex(0x8C8C96);
-        p->accent = accent;
-    }
-    p->bar = hex(p->bar_rgb);
-    p->edge = hex(p->edge_rgb);
-    p->text = hex(p->text_rgb);
-    // Derived, never picked: uui_state_bg() lightens a dark ground and
-    // darkens a light one, as every control's hover does.
-    p->hover = uui_state_bg(p->bar, UUI_STATE_HOVER);
-    g_pal_for = tb_conf.dark;
-    g_pal_accent = accent;
-    return p;
-}
+const struct ustrip_palette *tb_palette(void) { return ustrip_palette(tb_conf.dark); }
 
 // --- the geometry --------------------------------------------------------------------
 
@@ -121,17 +85,11 @@ void tb_geom(struct tb_geom *g) {
     g->radius = tb_floating() ? ugfx_char_h() / 2 : 0;
     int across = vert ? g->pw : g->ph;
     if (g->radius > across / 2) g->radius = across / 2;
-    int bar_h = tb_bar_h();
-    int inset = bar_h / 12;             // 4 at the 48px default
-    if (inset < 2) inset = 2;
-    // A row's buttons are as long along a column as they are thick across a
-    // row; the column's width is its own.
-    g->btn_h = g->btn_w = bar_h - 2 * inset;
-    if (vert) g->btn_w = g->pw - 2 * inset;
-    g->btn_y = g->py + (g->ph - g->btn_h) / 2;
-    g->btn_x = g->px + (g->pw - g->btn_w) / 2;
-    // Nested corners stay concentric: the panel's radius less the inset.
-    g->btn_r = g->radius > inset ? g->radius - inset : 4;
+    struct ustrip_buttons b;
+    ustrip_buttons(tb_bar_h(), tb_edge(), g->px, g->py, g->pw, g->ph, g->radius, &b);
+    g->btn_x = b.x; g->btn_w = b.w;
+    g->btn_y = b.y; g->btn_h = b.h;
+    g->btn_r = b.r;
 }
 
 // The icon square inside a button: from the BAR, not the band -- a floating
@@ -139,6 +97,8 @@ void tb_geom(struct tb_geom *g) {
 // 48, Windows 11's size); two thirds when the icon IS the button.
 int tb_icon_size(void) {
     int s = tb_icons_only() ? tb_bar_h() * 2 / 3 : tb_bar_h() / 2;
+    // A theme's thin strip keeps the 16 px a small icon is drawn for.
+    if (ustrip_themed() && s < ugfx_px(16)) s = ugfx_px(16);
     if (s > TB_ICON_MAX) s = TB_ICON_MAX;
     if (tb_vertical()) {   // ... and by a column narrower than the row is tall
         struct tb_geom g;
@@ -180,6 +140,15 @@ static const struct uimg *start_mark(int *out_size) {
     return ico;
 }
 
+const struct ustyle_face *tb_button_face(int focused, int hovered, int pressed) {
+    unsigned st = pressed ? UUI_STATE_PRESSED : hovered ? UUI_STATE_HOVER : UUI_STATE_REST;
+    return ustyle_face(USTYLE_TASK_BUTTON, st | (focused ? USTYLE_CHECKED : 0));
+}
+
+const struct ugfx_font *tb_face_font(const struct ustyle_face *f) {
+    return ugfx_set_font(f && f->bold ? ugfx_font_session(UGFX_FONT_BOLD) : ugfx_font_current());   // font-ok: the caller puts it back
+}
+
 // Measured, not multiplied: a proportional face's word is not its cells.
 static int start_btn_w(void) {
     struct tb_geom g;
@@ -188,7 +157,9 @@ static int start_btn_w(void) {
     if (tb_vertical()) return g.btn_h;
     int size = 0;
     const struct uimg *ico = start_mark(&size);
+    const struct ugfx_font *was = tb_face_font(ustyle_face(USTYLE_START_BUTTON, UUI_STATE_REST));
     int label_w = ugfx_text_width(TB_START_LABEL);
+    ugfx_set_font(was);
     if (!ico) return label_w + 2 * TB_PAD;
     // A SQUARE, near enough -- as tall as the strip's buttons, so an
     // icon-only Start reads as a button rather than as a picture.
@@ -301,7 +272,8 @@ static int btn_floor(void) { return 3 * ugfx_char_w() + 2 * TB_PAD; }
 // A button's natural width: the label's characters, the padding AND the icon
 // column -- make_label() takes that column off the width it is handed.
 static int win_btn_w(void) {
-    int icon = tb_icon_size();
+    int icon = tb_icon_size(), themed = ustyle_metric(USTYLE_M_TASK_BUTTON_W, 0);
+    if (themed) return themed;
     // A REPRESENTATIVE glyph, not the widest: a budget for a title not yet seen.
     int per = ugfx_char_advance('n');
     if (per <= 0) per = ugfx_char_w();
@@ -415,7 +387,11 @@ static void fill_button(struct tb_button *b, int starter, int first, int members
         badge_size(num, &bw, &bh);
         label_w -= bw + TB_ICON_GAP;
     }
+    // In the weight it is drawn in: the front window's may be the bold one.
+    int focused = (row(first)->flags & (WIN_VIEW_FOCUSED | WIN_VIEW_MINIMIZED)) == WIN_VIEW_FOCUSED;
+    const struct ugfx_font *was = tb_face_font(tb_button_face(focused, 0, 0));
     b->elided = make_label(b->label, (int)sizeof b->label, name, label_w, members);
+    ugfx_set_font(was);
 }
 
 // --- the pins ---------------------------------------------------------------------------
@@ -529,7 +505,7 @@ int tb_layout(struct tb_button **bp, int *capp) {
     int vert = tb_vertical();
     int mid = (vert ? tb_told.h : tb_told.w) / 2;
     int sw = start_btn_w();
-    int lo = (vert ? g.py : g.px) + 4, hi = tray_left() - 8;
+    int lo = (vert ? g.py : g.px) + (ustrip_themed() ? 2 : 4), hi = tray_left() - 8;
     int with_group = tb_conf.start_center;
     // Start is placed first and takes its room out of the strip; the buttons
     // are sized for what is left, then placed by alignment. A centred Start

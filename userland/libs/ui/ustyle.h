@@ -78,6 +78,13 @@ enum ustyle_part {
     USTYLE_LIST,             // the frame round a list, a table, a tree, `field_frame` wide
     USTYLE_HEADER,           // a table's column title
     USTYLE_STATUS,           // a status bar's pane
+    USTYLE_TASKBAR,          // the taskbar's ground: docked, only its edge facing the desktop shows
+    USTYLE_TASK_BUTTON,      // a window's button on it: `.checked` is the window in front
+    USTYLE_TASK_PIN,         // a pinned app with no window: one without a rest state is flat
+    USTYLE_START_BUTTON,     // `.checked` while the menu is up
+    USTYLE_TRAY,             // the box round the tray and the clock
+    USTYLE_START_SIDE,       // the band down the side of the cascading Start menu, none without it;
+                             // its name in `text`, the end of it in `emboss`
     USTYLE_PART_COUNT
 };
 
@@ -107,6 +114,9 @@ enum ustyle_metric {
     USTYLE_M_PROGRESS_FRAME, // the trough's border and the gap inside it
     USTYLE_M_SLIDER_W,       // a slider's thumb
     USTYLE_M_SLIDER_H,
+    USTYLE_M_TASKBAR_FRAME,  // the taskbar's lines along the desktop: its buttons start inside them
+    USTYLE_M_TASK_BUTTON_W,  // a window's button with room to spare
+    USTYLE_M_START_SIDE,     // the Start menu's band
     USTYLE_METRIC_COUNT
 };
 
@@ -116,6 +126,7 @@ struct ustyle_face {
     const struct ustep *steps;
     uint8_t n;
     uint8_t nudge;           // the label moves this far down and right
+    uint8_t bold;            // ...in the bold weight: for a caller that measures with it (the taskbar)
     uint32_t text;           // the label's colour: read with UUI_COLOR(), it may be a role or unset
     uint32_t emboss;         // a second label a pixel down and right, under it
 };

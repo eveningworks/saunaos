@@ -23,14 +23,9 @@
 #include "base/ustartstore.h"  // the pinned apps
 #include "base/uappreg.h"
 #include "wm_winview.h"
+#include "ui/ustrip.h"
 
 int taskbar_default_h(void) { return TASKBAR_H_DEFAULT; }
-
-// A labelled button's padding either side and its icon's gap, as the shell's
-// strip draws one (deskshell's taskbar.h): the wide column's minimum below is
-// a row of them, and the shell is told the answer (WIN_STRIP_WIDE).
-#define TB_PAD      ugfx_px(12)
-#define TB_ICON_GAP ugfx_px(8)
 
 // --- style, theme and the panel's geometry ------------------------------
 
@@ -55,12 +50,13 @@ int taskbar_col_w(void) { return g_live && g_live_vert ? g_live : g_col_w; }
 // The narrowest WIDE column: a labelled row's padding, its icon, and room
 // for a few characters of the name -- less than that and a label would
 // be an icon and a letter. Measured from the row's own metrics, so it
-// moves with the height (the icon) and the font.
+// moves with the height (the icon) and the font; the shell is told the
+// answer (WIN_STRIP_WIDE).
 int taskbar_wide_min(void) {
     int inset = g_bar_h / 12 < 2 ? 2 : g_bar_h / 12;
     int per = ugfx_char_advance('n');
     if (per <= 0) per = ugfx_char_w();
-    return 2 * inset + 2 * TB_PAD + g_bar_h / 2 + TB_ICON_GAP + 6 * per;
+    return 2 * inset + 2 * USTRIP_PAD + g_bar_h / 2 + USTRIP_ICON_GAP + 6 * per;
 }
 
 int taskbar_wide_column(void) { return taskbar_vertical() && taskbar_col_w() >= taskbar_wide_min(); }
@@ -71,50 +67,15 @@ int taskbar_icons_only(void) {
 }
 enum taskbar_combine taskbar_combine(void) { return g_combine; }
 int taskbar_align_centered(void) { return g_align_center; }
-int taskbar_dark(void) { return g_dark; }
+int taskbar_dark(void) { return ustrip_dark(g_dark); }
 int taskbar_bar_h(void) { return g_bar_h; }
 int taskbar_float_on(void) { return g_float; }
 int taskbar_locked(void) { return g_locked; }
 int taskbar_start_centered(void) { return g_start_center; }
 int taskbar_floating(void) { return g_float && !g_deflated; }
 
-static struct taskbar_palette g_pal;
-static int g_pal_for = -1;   // which theme g_pal holds; -1 = not yet filled
-
-static uint32_t hex(uint32_t rgb) {
-    return ugfx_rgb((uint8_t)(rgb >> 16), (uint8_t)(rgb >> 8), (uint8_t)rgb);
-}
-
-// FILLED AT RUNTIME, as utheme's is: ugfx_rgb() knows the surface's
-// pixel format and a static initialiser cannot.
-const struct taskbar_palette *taskbar_palette(void) {
-    if (g_pal_for == g_dark) return &g_pal;
-    struct taskbar_palette *p = &g_pal;
-    uint32_t accent = UTHEME_ACCENT;
-    if (g_dark) {
-        p->bar_rgb = 0x1E1E22; p->edge_rgb = 0x2E2E35;
-        p->focus = hex(0x383842);
-        p->focus_edge = 0;
-        p->text_rgb = 0xE6E6E6; p->dim = hex(0x9C9CA6);
-        p->running = hex(0x8A8A94);
-        p->accent = ugfx_blend(accent, hex(0xFFFFFF), 77);
-    } else {
-        p->bar_rgb = 0xECECEC; p->edge_rgb = 0xCDCDD2;
-        p->focus = hex(0xFFFFFF);
-        p->focus_edge = hex(0xC8C8D0);
-        p->text_rgb = 0x141414; p->dim = hex(0x62626A);
-        p->running = hex(0x8C8C96);
-        p->accent = accent;
-    }
-    p->bar = hex(p->bar_rgb);
-    p->edge = hex(p->edge_rgb);
-    p->text = hex(p->text_rgb);
-    // Derived, never picked: uui_state_bg() lightens a dark ground and
-    // darkens a light one, as every control's hover does.
-    p->hover = uui_state_bg(p->bar, UUI_STATE_HOVER);
-    g_pal_for = g_dark;
-    return p;
-}
+// The shell's too, which draws the buttons on it (ui/ustrip.h).
+const struct ustrip_palette *taskbar_palette(void) { return ustrip_palette(ustrip_dark(g_dark)); }
 
 static enum taskbar_edge g_edge = TASKBAR_EDGE_BOTTOM;
 enum taskbar_edge taskbar_edge(void) { return g_edge; }
@@ -210,16 +171,11 @@ void taskbar_geom(struct taskbar_geom *g) {
     }
     int across = vert ? g->pw : g->ph;
     if (g->radius > across / 2) g->radius = across / 2;
-    int inset = g_bar_h / 12;             // 4 at the 48px default
-    if (inset < 2) inset = 2;
-    // A row's buttons are as long along a column as they are thick
-    // across a row; the column's width is its own (struct taskbar_geom).
-    g->btn_h = g->btn_w = g_bar_h - 2 * inset;
-    if (vert) g->btn_w = g->pw - 2 * inset;
-    g->btn_y = g->py + (g->ph - g->btn_h) / 2;
-    g->btn_x = g->px + (g->pw - g->btn_w) / 2;
-    // Nested corners stay concentric: the panel's radius less the inset.
-    g->btn_r = g->radius > inset ? g->radius - inset : 4;
+    struct ustrip_buttons b;
+    ustrip_buttons(g_bar_h, (int)g_edge, g->px, g->py, g->pw, g->ph, g->radius, &b);
+    g->btn_x = b.x; g->btn_w = b.w;
+    g->btn_y = b.y; g->btn_h = b.h;
+    g->btn_r = b.r;
 }
 
 // A floating panel DEFLATES while any window is maximized -- the one
