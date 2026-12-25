@@ -86,7 +86,10 @@ the list of what can be themed.
 - **Painted**: `fill C`, `line C` (a 1 px frame), `bevel C C` (top and
   left, bottom and right), `round N C`, `capsule C`, `gradient C C` (alone,
   or after `round N` or `capsule`), `dither C C` (a trough's checkerboard),
-  `dots C` (a focus ring), `glyph NAME C [dx dy]`, and `image FILE L T R B`
+  `dots C` (a focus ring), `rule C C` (a separator's double line), `tab A B C D`
+  (a tab's light edge, its inner light, shade and dark), `blocks C` (a
+  progress bar's), `etch C C` (a group box's double frame), `pointer LIT LIGHT SHADE DARK [DITHER]` (a slider's
+  thumb), `glyph NAME C [dx dy]`, and `image FILE L T R B`
   -- a QOI, PNG or other picture whose four borders are kept and whose
   middle is stretched. `inset N` before one draws it N px further in.
 - **Said about the label**: `text C`, `emboss C` (Windows' greyed text),
@@ -96,8 +99,12 @@ the list of what can be themed.
   serves many palettes, or `face`: the colour the widget was going to use.
 - **States**: `.hover`, `.pressed`, `.disabled`, `.checked` and
   `.checked.` with each of them; a window has `.inactive`. A state the file
-  leaves out is drawn as the nearest one it gives -- but a check box or a
-  radio button with no `.checked` draws its ticked state itself.
+  leaves out is drawn as the nearest one it gives -- but `.checked` never
+  falls back to the drawing of the part that is OFF: a check box, switch,
+  segment or toolbar button with none draws its lit state itself.
+- **`focus.checked`** is the keyboard's ring on a CHOSEN row, whose colour the
+  page's own ring may not show on. A drawn row has no edge to brighten, so
+  this is the only sign of where the keyboard is (`uui_row_ring()`).
 - **`[glyphs]`**: a name and its rows between slashes, `x` inked. (`#`
   would start a comment.) `name@125=` is the drawing for that display scale
   (100, 125, 150, 175, 200). A scale with a drawing of its own, or a whole
@@ -105,7 +112,9 @@ the list of what can be themed.
   stretched with its edges smoothed.
 - **`[metrics]`**: `frame`, `frame_fixed` (a dialog's), `checkbox`,
   `radio`, `scrollbar`, `arrow`, `caption_width`, `caption_height`,
-  `caption_gap`, `field_frame`, `focus_inset`, `titlebar_height`, in pixels
+  `caption_gap`, `field_frame`, `focus_inset`, `titlebar_height`,
+  `menu_frame`, `tab_raise`, `progress_frame`, `slider_width` and
+  `slider_height`, in pixels
   at 100 %. `name@125=` is the size at that scale: between two given it is
   in proportion, past the last it grows from it. A border whose lines are to
   stay a pixel says so with `@200=` the same number; a size with no line at
@@ -134,6 +143,26 @@ allocated while drawing. On the ASUS a labelled button is 10 us in Light and 11 
 Pictures are decoded the first time the style is DRAWN with -- the gallery
 reads every theme there is.
 
+### Roles that follow another
+
+`selection_text` (a chosen row's ink) follows `text`, `accent_soft` (the quiet
+accent wash: a badge, the caret's line, a flyout's chosen row) follows
+`selection_bg`, and `card_bg` (a card on a page) follows `field_bg`, until a
+theme gives them; `FOLLOWS[]` in `utheme_file.c` is the list. So a theme with
+a dark selection says so in two lines and its washes stay pale. A saved file
+leaves out a role that still follows. **Change a role with
+`utheme_role_set()`**, which moves its followers; which roles follow is
+remembered (`own_roles`), never read off two colours being equal.
+
+### A list's frame is a well
+
+`list` is drawn AROUND a list, and only a theme gives it. The widget's
+`set_geometry` shrinks its rect by `field_frame` and keeps the width in `well`;
+`bounds` answers with the outer rect. The rows, the scroll bar and the hit
+tests know nothing of it. Inside a well the ground is the field's, whatever
+column colour the app gave. The thumbnails, the log list and the grid have
+none.
+
 ### The theme's font
 
 `[font] face=<stem>` and `size=<8..32>` name the interface face. **It is
@@ -161,10 +190,16 @@ buttons, a button's edges, the boxes and the scroll arrows were compared with
 Windows 95 OSR2 in true colour, 0 pixels apart; in 256 colours it shows its
 DFDFDF line as C0C0C0. At 125 % and 150 % the title bar, its buttons and the
 up and down arrows are the ones it draws at 120 and 144 dpi; its check boxes
-stay 13 px there and ours grow. **The text is larger than Windows' 13 px**: 16
-at 100 %, to stand beside Light's (`docs/decisions/gui-drawing.md`). Tabs, menus, lists and the
-taskbar still have SaunaOS's shapes in its colours -- the roadmap's "Theme
-engine" has what is left.
+stay 13 px there and ours grow. Since stage 2 its lists, headers, menus, tabs,
+tooltips, progress bars, sliders, group boxes and status panes are drawn too,
+the slider, group box, header, pane, list frame and latched button read off
+the same system dot by dot. **Two things differ on purpose**: a toolbar's
+buttons are flat until the pointer is on them (Windows 95's were always
+raised, and stand in rows as loud as the page), and a SWITCH, which it did not
+have, is a check box with On or Off beside it. **The text is larger than Windows' 13 px**: 16
+at 100 %, to stand beside Light's (`docs/decisions/gui-drawing.md`). The taskbar
+and the Start menu's layout are still SaunaOS's -- the roadmap's "Theme engine"
+has what is left.
 
 ### What a theme changed is given back
 

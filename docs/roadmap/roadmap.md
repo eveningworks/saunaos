@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 16 | 8 |
 | [Storage](#storage) | 96 | 88 |
-| [The GUI](#the-gui) | 274 | 455 |
+| [The GUI](#the-gui) | 273 | 457 |
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 56 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 49 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **710** | **1190** |
+| **Total** | **709** | **1192** |
 <!-- END at-a-glance -->
 
 
@@ -568,15 +568,16 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 ### Theme engine
 
-**Status (2026-12-25; `theme:`):** last shipped: stage 1 -- a theme's `[parts]`, `[metrics]`, `[glyphs]`, `[font]` and pictures (`ui/ustyle.h`), Classic 95 with windows, buttons, check boxes, fields and scroll bars, its marks drawn for 125 % and 150 % too; and one size for the desktop (`display.scale`, `auto`) with a text size on top of it (`display.text_size`). Next: stage 2, the other widgets.
+**Status (2026-12-25; `theme:`):** last shipped: stage 2 -- a chosen row's own ink (`selection_text`) and parts for lists, menus, tabs, tooltips, progress bars, sliders, switches, toolbars, cards and status bars, all given by Classic 95. Next: stage 3, the taskbar and the Start menu.
 
-- [ ] Theme parts, stage 2: tabs, menus, lists and their selection, progress, sliders, group boxes, status bars, switches, tooltips
 - [ ] Theme parts, stage 3: the taskbar and the Start menu -- a 28 px bar, a labelled Start button, a cascading menu a theme asks for
 - [ ] Theme parts, stage 4: a Parts page in the Theme Editor -- a part, its states, its layers and a large preview
-- [ ] A selected row's TEXT has no role of its own -- Classic 95's navy selection needs white text, so its rows are pale for now
+- [ ] Hero, app and data cards and info bars take no theme part, and the file view, grid and log list no theme frame
 - [ ] A scroll bar's arrows have no pressed look and do not repeat while held
 - [ ] A check box and a radio button have no held-down look -- they switch on the press; Windows 95 greys one until it is let go
 - [ ] Deleting an imported theme leaves its picture folder behind
+
+*2 done -- [roadmap-done.md](roadmap-done.md#theme-engine)*
 
 ### Desktop visual polish
 

@@ -429,8 +429,8 @@ Appearance > Windows, `desktop.titlebar`): Blue, Light and wide, Soft
 grey, Dark and Classic, changed on every open window at once.
 
 **A theme can draw the controls too**: Settings > Appearance > Theme >
-Classic 95 turns windows, buttons, check boxes, fields and scroll bars into
-its grey bevels, in its pixel font, on its teal desktop; picking another
+Classic 95 turns windows, menus, lists, tabs, buttons, sliders, fields and
+scroll bars into its grey bevels, in its pixel font, on its teal desktop; picking another
 theme gives your wallpaper, corners and font back. A theme is a text file
 anyone can write (`docs/design/theme-design.md`).
 

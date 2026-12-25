@@ -68,7 +68,10 @@ key, and the content gives it room rather than being covered.
   fill is `UTHEME_SELECTION`, the edge a mid blend of the accent, and
   the item the keyboard is on wears the full accent edge: that rounded
   edge IS its focus ring. Draw it with `uui_select_fill()`, as
-  the grid and the playlist do; a tree asks for `UUI_SEL_ROUNDED`. A latched CONTROL is still filled solid in
+  the grid and the playlist do; a tree asks for `UUI_SEL_ROUNDED`. A theme
+  may make the selection dark, so what is written ON it takes
+  `utheme_on_selection()`'s ink, and an accent wash that is not a selection
+  (a badge, a banner) is `UTHEME_ACCENT_SOFT`. A latched CONTROL is still filled solid in
   the accent, as is the current breadcrumb chip. Hover is a quieter
   rounded grey fill, and selection outranks it.
 - **Shapes are rounded**: capsule chips (`UUI_CAPSULE`), rounded cells

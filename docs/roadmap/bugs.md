@@ -43,6 +43,7 @@ the symptoms is not a diagnosis.
 it has exonerated one this session and convicted another.
 
 
+- [ ] **RESTART ALL CAN LEAVE AN APP ON ITS OLD VERSION: IT IS ASKED TO CLOSE BEFORE ITS WINDOW IS BACK** (2026-12-25, 1 `updates_test` run in 3, under load) -- details in bugs-details.md
 - [ ] **A RESTARTED fontd IS NOT NOTICED BY PROGRAMS ALREADY RUNNING, THE COMPOSITOR INCLUDED** (2026-12-25, every time) -- details in bugs-details.md
 - [ ] **THE DEBUG CONSOLE'S `spawn` CAN HANG THE MACHINE WHILE PROCESSES QUEUE ON THE ROOT MOUNT'S LOCK** (2026-11-30, once in three such loads, KVM four vCPUs, the lock-free path off) -- details in bugs-details.md
 - [ ] **A PROGRAM THAT RUNS A SHELL ON A PTY OF ITS OWN IS KILLED BY SIGHUP WHEN IT CLOSES THE MASTER -- OVER TELNET ONLY.** -- details in bugs-details.md

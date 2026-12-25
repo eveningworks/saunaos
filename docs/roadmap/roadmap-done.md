@@ -638,6 +638,11 @@ them by title.
 - [x] ~~Emoji sequences (ZWJ families, flags, skin tones) draw as their parts~~ DONE 2026-11-18 -- the face's `ccmp` ligatures
 - [x] A numeric setting gets a spinbox but no SLIDER -- built 2026-12-15: an `int` on a range of at most 200 steps is a `uui_scale` with its value beside it
 
+### Theme engine
+
+- [x] Theme parts, stage 2: tabs, menus, lists and their selection, progress, sliders, group boxes, status bars, switches, tooltips
+- [x] A selected row's TEXT has no role of its own -- Classic 95's navy selection needs white text, so its rows are pale for now
+
 ### Desktop visual polish
 
 - [x] ~~A display scale for the whole desktop~~ DONE 2026-10-29 -- `display.scale`, 100-200%, fontd's beacon + `ugfx_px()`
