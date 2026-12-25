@@ -19,7 +19,4 @@ void idt_early_init(void);
 // `earlycrash=<key>` on the boot line faults here on purpose.
 void early_fault_point(const char *key, const char *doing);
 
-// panic_finish()'s countdown, on the early screen. 0 when there is none.
-int early_fault_countdown(int secs_left);
-
 #endif

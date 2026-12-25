@@ -753,6 +753,11 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   `entries(text)` every entry, `size(text, name)` one file's size or -1.
   One parser because five tests read a size out of `ls -l` by column, and
   the owner and group columns (2026-11-27) moved it under every one.
+- **`fail_screen.py`** -- the words on a kernel failure screen
+  (`kernel/core/fail_screen.c`), read back from a screendump: `read(im)`
+  gives the title and the lines, or None when it is not one. Exact, not
+  OCR -- every cell is compared with the kernel's own glyphs, which come
+  out of `font_ttf.c` through a few lines of C compiled on the spot.
 - **`pixel_probe.py`** -- reads exact pixel values out of screenshots,
   and tabulates the same points across several (`--compare a.png b.png
   --at 85,100 --at 215,100`), flagging which moved and which didn't.

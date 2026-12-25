@@ -2,7 +2,11 @@
 // See kernel/panic.h for the contract and panic_store.h for the record.
 #include "panic.h"
 #include "panic_store.h"
-#include "early_fault.h"
+#include "display.h"
+#include "fail_screen.h"
+#include "i8042.h"
+#include "kversion.h"
+#include "scheduler.h"
 #include "multiboot.h"
 #include "knum.h"
 #include "klog.h"
@@ -74,7 +78,7 @@ static void wait_100ms(void) {
 // ONE CORE PANICS. The first to get here owns it and stops the rest; a
 // second core faulting at the same moment halts instead of racing it to
 // the record. The owner arriving again (a fault inside its own report)
-// passes, and panic_finish() then resets.
+// passes, and panic_finish() then falls back to the plain report.
 static volatile int g_panic_core = -1;
 
 void panic_begin(void) {
@@ -98,12 +102,53 @@ int panic_owned_here(void) {
     return owner >= 0 && owner == (int)spin_cpu_index_raw();
 }
 
-void panic_finish(void) {
+// The desktop may be showing another buffer, with the pointer's plane on
+// top, or the panel may be off.
+static void show(const struct panic_report *r) {
+    display_power_set(1);
+    display_flip(0);
+    display_cursor_show(0);
+    if (!fail_screen_open("SaunaOS stopped working", FAIL_BAND_RED)) return;
+    fail_screen_line(FAIL_TEXT, "%s Files that were not saved are lost.", r->why);
+    fail_screen_gap();
+    fail_screen_line(FAIL_TEXT, "%s", r->what);
+    // A RETURN address may be the next function's first byte: the call is before it.
+    fail_screen_where(r->pc ? r->pc - 1 : r->regs[17], r->sp ? r->sp : r->regs[20], 3);
+    int pid = scheduler_current_pid();
+    char name[32];
+    if (pid && scheduler_name_of(pid, name, sizeof name))
+        fail_screen_line(FAIL_TEXT, "while running %s (pid %d) on core %u", name, pid, spin_cpu_index());
+    else
+        fail_screen_line(FAIL_TEXT, "on core %u", spin_cpu_index());
+    fail_screen_gap();
+    if (r->regs) fail_screen_regs(r->regs);
+    fail_screen_line(FAIL_DIM, "%s, up %llu s", kversion_banner(),
+                     (unsigned long long)(clocksource_now_ns() / 1000000000ULL));
+    fail_screen_gap();
+    fail_screen_line(FAIL_TEXT, "%s", panic_store_usable()
+        ? "Take a photo of this screen. If the report survives the restart, `crashlog --panics` shows it."
+        : "Take a photo of this screen: this report is not kept.");
+    // key_waiting() reads the PS/2 keyboard alone: no promise to a USB one.
+    fail_screen_done(i8042_keyboard_seen() ? "Press a key to restart now." : "");
+}
+
+// The reset, warm once: the record is in RAM, which a hard one may lose,
+// and the warm one may itself be what faulted.
+static void __attribute__((noreturn)) leave(void) {
+    static int tried;
+    if (panic_reset_warm() && !tried++) power_reset_warm();
+    power_reset_hardware();
+}
+
+void panic_finish(const struct panic_report *r) {
     panic_begin();
-    // A fault INSIDE the panic path lands here again; do not try to save
-    // or count a second time, just get the machine back.
-    static int entered;
-    if (entered++) power_reset_hardware();
+    // A fault INSIDE the panic path lands here again. The first is taken
+    // to be the save's or the screen's: neither is tried again, and the
+    // console's text, both reports in it, stands in for the screen through
+    // the same countdown or halt. After that, or once leaving, only the reset.
+    static int entered, leaving;
+    int again = entered++;
+    if (again > 1 || leaving) leave();
     // No cycle-counter NMI in the countdown, which runs with interrupts
     // off on purpose and would read as a hard lockup.
     lockup_panic_stop();
@@ -119,16 +164,17 @@ void panic_finish(void) {
     // A halt is meant to be read, so the watchdog stops; a countdown feeds
     // it, so its hard reset cannot overtake the warm one chosen here.
     if (secs == 0) watchdog_panic_stop();
-    panic_store_save();
+    if (!again) panic_store_save();
     serial_flush();
+    if (r && !again) show(r);
 
     if (secs == 0) {
-        if (!early_fault_countdown(0)) vga_present_force();
+        if (again || !fail_screen_countdown(0)) vga_present_force();
         for (;;) __asm__ volatile ("hlt");
     }
     drain_8042();
     for (int left = secs * 10; left > 0; left--) {
-        if (left % 10 == 0 && !early_fault_countdown(left / 10)) {
+        if (left % 10 == 0 && (again || !fail_screen_countdown(left / 10))) {
             vga_printf("\rRestarting in %d s -- press a key to restart now. ", left / 10);
             vga_present_force();
         }
@@ -136,7 +182,7 @@ void panic_finish(void) {
         watchdog_panic_ping();
         wait_100ms();
     }
-    if (!early_fault_countdown(-1)) {
+    if (again || !fail_screen_countdown(-1)) {
         vga_write("\nRestarting.\n");
         vga_present_force();
     }
@@ -144,6 +190,6 @@ void panic_finish(void) {
     // The firmware and GRUB get the watchdog's whole timeout (the driver
     // halts it at probe); an INIT# reset does not stop it.
     watchdog_panic_ping();
-    if (warm) power_reset_warm();
-    power_reset_hardware();
+    leaving = 1;
+    leave();
 }

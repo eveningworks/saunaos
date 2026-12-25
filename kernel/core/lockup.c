@@ -71,13 +71,13 @@ uint64_t lockup_soft_step(uint64_t stretch_ns, uint64_t since_last_ns, int guard
 
 // Both lockups end here. `lockup=warn` carries on and says it once per
 // stretch; the default panics, which keeps the report in the panic store.
-static void lockup_end(void) {
+static void lockup_end(const uint64_t *regs, const char *why, const char *what) {
     if (g_mode != MODE_PANIC) return;
     vga_set_color(VGA_WHITE, VGA_RED);
     vga_write("\n*** KERNEL PANIC: lockup detected -- see the log ***\n");
     vga_set_color(VGA_LIGHT_GREY, VGA_BLACK);
     klog_write(KLOG_CRIT "PANIC: lockup (lockup=warn reports and carries on)\n");
-    panic_finish();
+    panic_finish(&(struct panic_report){ .why = why, .what = what, .regs = regs });
 }
 
 static void hung_scan(uint64_t now) {
@@ -137,7 +137,8 @@ void lockup_tick(uint64_t *regs) {
                 "preemption off and work waiting (pid %d)\n", g_soft_ns / NS,
                 scheduler_current_pid());
     idt_report_frame(regs);
-    lockup_end();
+    lockup_end(regs, "The kernel stopped responding: one task held the processor with others waiting.",
+               "Soft lockup");
 }
 
 static void pmu_arm(void) {
@@ -162,7 +163,7 @@ int lockup_nmi(uint64_t *regs) {
     klog_printf(KLOG_CRIT "LOCKUP: hard lockup -- no interrupt taken for %llu s: the CPU is "
                 "running with interrupts off\n", (unsigned long long)((now - g_seen_tsc) / g_tsc_hz));
     idt_report_frame(regs);
-    lockup_end();
+    lockup_end(regs, "The kernel stopped responding: it stopped taking interrupts.", "Hard lockup");
     return 1;
 }
 

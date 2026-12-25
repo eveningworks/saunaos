@@ -13,6 +13,9 @@
 // each byte to the right device by its AUX bit.
 void i8042_poll(void);
 
+// 1 once the keyboard has sent a byte: there is a PS/2 one.
+int i8042_keyboard_seen(void);
+
 // Declares the PS/2 keyboard and mouse to the input core. Called from
 // kernel_main() once, after the IDT is up. See kernel/drivers/input/input.c.
 void i8042_register_sources(void);

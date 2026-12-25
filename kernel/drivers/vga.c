@@ -443,6 +443,7 @@ static void present_now(void) {
 }
 
 static void vc_redraw(struct vc *v);
+static int vc_has_grid(const struct vc *v);
 
 // Lights the screen and presents whatever VT is shown -- vga_resume()'s,
 // which must not move the screen to VT1 behind kernel/tty/vt.c's back:
@@ -458,13 +459,14 @@ void vga_present_force(void) {
     // The console draws into buffer 0; a desktop that flips may be showing
     // another, and would look frozen with the panic behind it.
     display_flip(0);
-    // A PANIC IS PRINTED ON VT1, so a text VT on screen gives way to it.
-    // Allocates nothing, so it is safe here; vt.c's state is left as it
-    // was, since the machine is stopping.
-    if (!vc_shown(VC_KERNEL)) {
-        g_fg = VC_KERNEL;
-        vc_redraw(g_fg);
-    }
+    // A PANIC IS PRINTED ON VT1, so a text VT on screen gives way to it;
+    // vt.c's state is left as it was, since the machine is stopping. All of
+    // it is drawn again: a desktop, or half a failure screen, was drawn
+    // past the console's own buffer. Allocates nothing, so it is safe here.
+    // Before the grid is there the pixels are the only copy.
+    int shown = vc_shown(VC_KERNEL);
+    g_fg = VC_KERNEL;
+    if (!shown || vc_has_grid(g_fg)) vc_redraw(g_fg);
     present_forced();
 }
 

@@ -851,14 +851,11 @@ static void isr_dispatch_body(uint64_t *regs) {
         // without this the banner reporting the panic is the one thing
         // that never makes it to the screen.
         //
-        // _force, because the ordinary present does nothing while a
-        // compositor owns the screen -- which would hide every panic
-        // that happens under a running desktop. **A RING-3 CRASH IS NOT
-        // A PANIC**: the system carries on, so it takes the ordinary
-        // present, which leaves a running desktop's screen alone (the
-        // report is in /var/crash and the klog).
+        // **A RING-3 CRASH IS NOT A PANIC**: the system carries on, and
+        // this present leaves a running desktop's screen alone (the
+        // report is in /var/crash and the klog). A panic's screen is
+        // panic_finish()'s.
         if (recoverable) vga_present();
-        else             vga_present_force();
 
         if ((cs & 3) == 3 && ring3_hook) {
             ring3_hook(vector, error_code, cs, cr2);
@@ -900,7 +897,16 @@ static void isr_dispatch_body(uint64_t *regs) {
 
         // A debugger gets the faulting frame before the machine goes.
         if ((cs & 3) == 0) kdebug_fatal(vector, regs);
-        panic_finish();
+        char what[80];
+        if (kstack_overflow)   k_strlcpy(what, "Kernel stack overflow", sizeof what);
+        else if (vector == 14) k_snprintf(what, sizeof what, "Page fault at address 0x%lx", cr2);
+        else                   k_strlcpy(what, idt_exception_name(vector), sizeof what);
+        panic_finish(&(struct panic_report){
+            .why = kstack_overflow ? "The kernel ran out of room for its own calls."
+                                   : "The kernel hit an error it cannot continue from.",
+            .what = what, .regs = regs,
+            .sp = kstack_legacy ? process_kstack_base()
+                : kstack_slot >= 0 ? scheduler_kstack_base(kstack_slot) : 0 });
     }
 
 trap_exit:

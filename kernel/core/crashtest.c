@@ -24,6 +24,8 @@
 #include "smp.h"       // ap-gp-fault: a call to another core
 #include "percpu.h"
 #include "spinlock.h"  // spin_cpu_index()
+#include "bootstage.h"  // boot-order
+#include "panic.h"      // bad-report
 
 static int g_armed = -1; // -1 = not yet decided
 
@@ -142,6 +144,35 @@ static void crash_ap_gp_fault(void) {
     klog_write("crash: ap-gp-fault needs a second core that is online\n");
 }
 
+// Past the end of a local, through a pointer the compiler cannot follow.
+static void __attribute__((noinline)) crash_stack_smash(void) {
+    char buf[16];
+    char *volatile p = buf;
+    for (int i = 0; i < 64; i++) ((volatile char *)p)[i] = 0x5A;
+}
+
+// The empty asm()s keep the last call a call: a tail jump takes this
+// function's name out of the report.
+static void __attribute__((noinline)) crash_boot_order(void) {
+    boot_require(1u << 31, "crash_boot_order()");
+    __asm__ volatile ("");
+}
+
+static void __attribute__((noinline)) crash_lock_twice(void) {
+    static struct spinlock lock;
+    spin_lock(&lock);
+    spin_lock(&lock);
+    __asm__ volatile ("");
+}
+
+// A panic whose own screen faults: the text is at an address no pointer has.
+static void crash_bad_report(void) {
+    panic_finish(&(struct panic_report){
+        .why = (const char *)0xDEADBEEFDEADBEEFULL, .what = "A report that cannot be drawn",
+        .pc = (uintptr_t)__builtin_return_address(0),
+        .sp = (uintptr_t)__builtin_frame_address(0) });
+}
+
 static const struct crash_kind g_kinds[] = {
     { "null-write",  "Write to address 0 (page fault)",        crash_null_write },
     { "null-read",   "Read from address 0 (page fault)",       crash_null_read },
@@ -152,6 +183,10 @@ static const struct crash_kind g_kinds[] = {
     { "ap-gp-fault", "The #GP on another core, in a cross-core call", crash_ap_gp_fault },
     { "kstack-overflow", "Overrun the kernel stack -- proves its guard page",
       crash_kstack_overflow },
+    { "stack-smash", "Write past a local on the stack",         crash_stack_smash },
+    { "boot-order",  "Use a subsystem before its init()",       crash_boot_order },
+    { "lock-twice",  "Take a spinlock this core already holds", crash_lock_twice },
+    { "bad-report",  "Panic with a report that faults as it is drawn", crash_bad_report },
     { "soft-lockup", "Spin with preemption off (soft lockup)",  crash_soft_lockup },
     { "hard-lockup", "Spin with interrupts off (hard lockup)",  crash_hard_lockup },
     { "hung-task",   "Park in the kernel forever (hung task)",  crash_hung_task },

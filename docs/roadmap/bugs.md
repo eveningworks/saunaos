@@ -47,6 +47,7 @@ it has exonerated one this session and convicted another.
 - [ ] **A PROGRAM THAT RUNS A SHELL ON A PTY OF ITS OWN IS KILLED BY SIGHUP WHEN IT CLOSES THE MASTER -- OVER TELNET ONLY.** -- details in bugs-details.md
 - [ ] **`delay_test`'S DISK CHECK FAILS EVERY RUN ON THE X99** (2026-11-23, 6 of 6 at 97f76a90 and on per-core run queues) -- details in bugs-details.md
 - [ ] **THE DESKTOP SHELL HARDLY EVER COUNTS AS IDLE WHILE A MACHINE'S FILES KEEP CHANGING, SO `gui sync` TIMES OUT** (2026-12-25, the ASUS over `remote.py`, nearly every ask) -- details in bugs-details.md
+- [ ] **A LOCKUP ON SEVERAL CORES NAMES THE CORE THAT WAITS, NOT THE ONE THAT IS STUCK** (2026-12-25, 2 of 2) -- details in bugs-details.md
 - [ ] **THE ASUS FLASHES A RED PANIC SCREEN FOR ~200 MS WHILE REBOOTING, THEN RESTARTS -- ITS TEXT IS LOST.** -- details in bugs-details.md
 - [ ] **A TREE OF SMALL FILES COPIES TO A QUICK-REMOVAL STICK AT UNDER 1 MB/s: EACH FILE IS 5 SMALL WRITES ON FAT32 AND 10 ON TFS3, ~30 MS EACH.** -- details in bugs-details.md
 - [ ] **ON THE ASUS A CONNECT TO THE DEV HOST'S UPDATE SERVER SOMETIMES GETS NO SYN-ACK: `cannot connect ... connection reset by peer`.** -- details in bugs-details.md

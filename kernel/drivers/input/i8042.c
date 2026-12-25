@@ -61,6 +61,9 @@ static int led_byte(uint8_t data) {
     return 1;
 }
 
+static int g_keyboard_seen;
+int i8042_keyboard_seen(void) { return g_keyboard_seen; }
+
 void i8042_poll(void) {
     // Bounded so a stuck/chattering controller can't wedge us in an
     // interrupt handler forever.
@@ -72,6 +75,7 @@ void i8042_poll(void) {
         if (status & STATUS_AUX_DATA) {
             mouse_feed_byte(data);
         } else if (!led_byte(data)) {
+            g_keyboard_seen = 1;
             keyboard_feed_byte(data);
         }
     }

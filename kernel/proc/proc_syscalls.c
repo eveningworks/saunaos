@@ -107,7 +107,11 @@ int sys_exit(struct syscall_ctx *c) {
         klog_printf(KLOG_ERR "PANIC: exit(%d) from ring 3 with no pid and no legacy "
                     "context, core %u\n", code, spin_cpu_index());
         scheduler_orphan_report("the exiting thread's slot");
-        panic_finish();
+        panic_finish(&(struct panic_report){
+            .why = "The kernel lost track of a running program.",
+            .what = "exit() from a thread with no process",
+            .pc = (uintptr_t)__builtin_return_address(0),
+            .sp = (uintptr_t)__builtin_frame_address(0) });
     }
     return 0;
 }

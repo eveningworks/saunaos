@@ -1,3 +1,4 @@
+#include "bootstage.h"
 #include "power.h"
 #include "io.h"
 #include "vga.h"
@@ -143,7 +144,9 @@ void system_poweroff(void) {
 //
 // Returns when the machine did not restart, for the caller's hard reset.
 void power_reset_warm(void) {
-    for (int i = 0; i < pci_device_count(); i++) {
+    // Before pci_init() nothing here has been switched on, and asking panics.
+    int devices = boot_subsystem_is_up(BOOT_SUB_PCI) ? pci_device_count() : 0;
+    for (int i = 0; i < devices; i++) {
         const struct pci_device *d = pci_device_at(i);
         uint16_t cmd = pci_config_read16(d, 0x04);
         if (cmd & 0x4) pci_config_write16(d, 0x04, (uint16_t)(cmd & ~0x4));

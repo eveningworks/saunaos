@@ -1,6 +1,8 @@
 #ifndef KERNEL_PANIC_H
 #define KERNEL_PANIC_H
 
+#include <stdint.h>
+
 // WHAT A KERNEL PANIC DOES AFTER IT HAS REPORTED, shared by every site
 // that used to end in `cli; hlt` forever: keep the log in the RAM store
 // (panic_store.h), then restart after `panic=<seconds>` -- Linux's
@@ -10,7 +12,16 @@
 //
 // Call it with everything REPORTED: whatever is logged after this point
 // is not in the record.
-void panic_finish(void) __attribute__((noreturn));
+//
+// `r` is what the screen says ("SaunaOS stopped working", fail_screen.h),
+// drawn once the record is safe; NULL when the caller has drawn its own.
+struct panic_report {
+    const char *why;        // a plain sentence, for anyone
+    const char *what;       // the failure's name
+    const uint64_t *regs;   // the interrupted frame (isr.asm's), or NULL
+    uint64_t pc, sp;        // where, `pc` a RETURN address; 0 takes it from `regs`
+};
+void panic_finish(const struct panic_report *r) __attribute__((noreturn));
 
 // Before the report, where one is printed: interrupts off, and every
 // other core stopped (smp_stop_others()) so nothing writes past the

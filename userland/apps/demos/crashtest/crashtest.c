@@ -52,7 +52,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#define MAX_KERNEL_KINDS 12
+#define MAX_KERNEL_KINDS 16
 
 // The ring-3 faults, performed by this program. Codes start at 1
 // because uui_button_group_take_activated() reports 0 for "nothing

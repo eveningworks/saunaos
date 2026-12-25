@@ -352,6 +352,7 @@ Full entries: [`docs/tools/tests-sweep.md`](tools/tests-sweep.md).
 - `component_test.py` -- /bin/component end to end: remove an optional component, update past it, add it back
 - `console_bleed_test.py` -- The kernel console must not paint over the desktop -- and must not lose the text
 - `console_shell_test.py` -- A `text` boot reaches a RING-3 shell prompt, and the kernel shell is
+- `crash_screen_test.py` -- A kernel panic on a running desktop fills the screen with what happened
 - `cross_gcc_test.py` -- The host's x86_64-saunaos-gcc builds a program that runs on SaunaOS
 - `cross_gxx_test.py` -- The host's x86_64-saunaos-g++ builds a C++ program that runs on SaunaOS
 - `ctrlc_test.py` -- Ctrl-C at the physical console interrupts the foreground JOB, and
@@ -602,6 +603,7 @@ Full entries: [`docs/tools/lib.md`](tools/lib.md).
 - `cffgen.py` -- write CFF-outline OpenType fonts (and a collection of
 - `components.py` -- The optional components (docs/design/software-design.md), read and checked on the host
 - `disk_guest.py` -- Is a guest running that `make iso` would pull disk.img out from under?
+- `fail_screen.py` -- The words on a kernel failure screen (kernel/core/fail_screen.c), read
 - `failure_bundle.py` -- the guest's state at a test's FIRST
 - `fresh_disk.py` -- A pristine disk image, and whether an existing one has drifted
 - `fsdeps_cache.py` -- Skip a GUI tool whose inputs are what they were when it last passed

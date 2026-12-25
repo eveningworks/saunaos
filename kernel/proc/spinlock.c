@@ -165,7 +165,10 @@ static void __attribute__((noinline)) take(struct spinlock *l, uintptr_t site, i
         panic_begin();
         klog_printf(KLOG_ERR "spinlock: core %u took %p again at %p; it took it at %p\n",
                     me, (void *)l, (void *)site, (void *)l->site);
-        panic_finish();
+        panic_finish(&(struct panic_report){
+            .why = "The kernel would have waited for itself forever.",
+            .what = "A lock was taken twice by one core",
+            .pc = site, .sp = (uintptr_t)__builtin_frame_address(0) });
     }
     uint32_t ticket = __atomic_fetch_add(&l->next, 1, __ATOMIC_RELAXED);
     uint64_t start = 0;

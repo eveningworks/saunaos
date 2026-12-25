@@ -28,5 +28,9 @@ void ubsan_emit(const char *line, uintptr_t pc) {
 
 void ubsan_abort(void) {
     klog_printf(KLOG_CRIT "UBSAN: __builtin_unreachable() was reached -- halting\n");
-    panic_finish();
+    panic_finish(&(struct panic_report){
+        .why = "The kernel hit an error it cannot continue from.",
+        .what = "__builtin_unreachable() was reached",
+        .pc = (uintptr_t)__builtin_return_address(0),
+        .sp = (uintptr_t)__builtin_frame_address(0) });
 }

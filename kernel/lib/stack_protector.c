@@ -86,5 +86,9 @@ void __stack_chk_fail(void) {
     // Same unconditional halt idt.c's non-recoverable fault path ends
     // on -- a stack-layout bug this deep is always fatal, there's no
     // "recoverable" case the way a ring-3 process fault has one.
-    panic_finish();
+    panic_finish(&(struct panic_report){
+        .why = "The kernel's memory was overwritten: a stack was damaged.",
+        .what = "Stack corruption",
+        .pc = (uintptr_t)__builtin_return_address(0),
+        .sp = (uintptr_t)__builtin_frame_address(0) });
 }

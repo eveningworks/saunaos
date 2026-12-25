@@ -1361,7 +1361,11 @@ handlers are up -- while the kernel relocates itself, sets up memory or
 looks for the graphics card -- shows "SaunaOS could not start" with what
 it was doing, the fault, the function and the registers, for a phone
 photo, then restarts; the next boot files the report as a boot of its own
-(`crashlog --panics`). `earlycrash=` on the GRUB line provokes one.
+(`crashlog --panics`). `earlycrash=` on the GRUB line provokes one. A
+panic later on, over a running desktop, fills the screen the same way
+("SaunaOS stopped working"), whichever of the kernel's checks raised it:
+a fault, a kernel stack overflow, stack corruption, a lockup, a lock
+taken twice or a subsystem used too early.
 
 **A hung machine restarts by itself and says why.** Linux's three lockup
 checks, for one CPU: a SOFT lockup (the kernel holding the CPU with

@@ -34,5 +34,11 @@ void boot_require(uint32_t sub, const char *caller) {
                 " kernel/include/kernel/bootstage.h\n",
                 caller ? caller : "(unknown caller)", sub_name(sub));
 
-    panic_finish();
+    char what[96];
+    k_snprintf(what, sizeof what, "Startup order: %s ran before %s", caller ? caller : "(unknown caller)", sub_name(sub));
+    panic_finish(&(struct panic_report){
+        .why = "A part of the kernel was used before it was ready.",
+        .what = what,
+        .pc = (uintptr_t)__builtin_return_address(0),
+        .sp = (uintptr_t)__builtin_frame_address(0) });
 }

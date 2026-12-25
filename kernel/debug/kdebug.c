@@ -11,6 +11,7 @@
 #include "kdebug_internal.h"
 #include "serial.h"
 #include "multiboot.h"
+#include "vga.h"
 #include "klog.h"
 #include "kfmt.h"
 #include "string.h"
@@ -321,8 +322,18 @@ static int fault_sig(uint64_t vector) {
     }
 }
 
+// The console's text, for whoever is at the screen while a debugger has the
+// machine: panic_finish() has yet to draw its own. BEFORE fatal_seen is set,
+// so that a fault in here stops in the debugger too -- and once.
+static void show_report(void) {
+    static int shown;
+    if (!shown++) vga_present_force();
+}
+
 void kdebug_fatal(uint64_t vector, uint64_t *regs) {
-    if (!kdb.armed || kdb.active || kdb.fatal_seen || !claim()) return;
+    if (!kdb.armed || kdb.active || kdb.fatal_seen) return;
+    show_report();
+    if (!claim()) return;
     kdb.fatal_seen = 1;
     klog_write(KLOG_CRIT "kdebug: stopped at the fault -- the panic continues when the debugger does\n");
     serial_flush();
@@ -331,6 +342,7 @@ void kdebug_fatal(uint64_t vector, uint64_t *regs) {
 
 void kdebug_panic(void) {
     if (!kdb.armed || kdb.active || kdb.fatal_seen) return;
+    show_report();
     kdb.fatal_seen = 1;
     klog_write(KLOG_CRIT "kdebug: stopped in panic_finish() -- the panic continues when the debugger does\n");
     serial_flush();

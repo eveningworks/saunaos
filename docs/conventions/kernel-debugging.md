@@ -176,9 +176,10 @@ good documentation, and the silent failure was the defect. See
 `kernel/core/early_fault.c`. The first C the kernel runs loads an IDT of
 its own (`idt_early_init()`, again in the relocated copy), so a fault
 there is a report on the serial log, in the panic store and on the
-screen instead of a triple fault and a silent reset. The screen is drawn
-straight onto GRUB's framebuffer: the console, gfx.c and the frame
-allocator may be what broke, so **nothing in that file may need them**.
+screen instead of a triple fault and a silent reset. The screen is
+`kernel/core/fail_screen.c`, a panic's too, drawn straight onto the
+framebuffer: the console, gfx.c, the frame allocator or a lock may be
+what broke, so **nothing in either file may need them**.
 Each part of the report is a step, and a fault inside one moves to the
 next.
 
@@ -192,12 +193,22 @@ before long mode, whose `ERR: n` is VGA text a graphics mode hides.
 
 `kernel/include/kernel/panic.h`. Report first -- to the log, because the
 log is what gets kept -- then call `panic_finish()`, which copies the
-log ring into the RAM store, counts down `panic=` seconds and resets. A
+log ring into the RAM store, draws "SaunaOS stopped working", counts
+down `panic=` seconds and resets. **What the screen says is the caller's
+`struct panic_report`**: a sentence for anyone, the failure's name, and
+the frame or the address it happened at. A new site gets a crash kind
+(`kernel/core/crashtest.c`) and a row in `crash_screen_test.py`. A
 new panic site that halts by itself keeps the old behaviour: the machine
 sits halted, gets power-cycled, and the record is lost. Anything logged
-AFTER the call is not in the record. The three sites today are
-`idt.c`'s fatal exception path, `__stack_chk_fail()` and
-`boot_require()`.
+AFTER the call is not in the record. **The reset runs before pci_init()
+too**: whatever it asks of a subsystem checks `boot_subsystem_is_up()`
+first, or it panics inside the panic. A fault inside the save or the
+drawing comes back here: the console's text then stands in for the
+screen, with the same countdown or halt, and a third one only resets.
+
+The text each site also prints on the console is not seen on a
+framebuffer; it is the screen where there is none, and `ktest_run.py`
+looks for its `KERNEL PANIC`.
 
 ## A TRACER NAMES ITS CHILD AT THE SPAWN; THE KERNEL RECORDS, `/bin/strace` DECODES.
 
