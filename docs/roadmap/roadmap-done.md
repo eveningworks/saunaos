@@ -642,6 +642,7 @@ them by title.
 
 - [x] Theme parts, stage 2: tabs, menus, lists and their selection, progress, sliders, group boxes, status bars, switches, tooltips
 - [x] A selected row's TEXT has no role of its own -- Classic 95's navy selection needs white text, so its rows are pale for now
+- [x] Theme parts, stage 3: the taskbar and the Start menu -- a 28 px bar, a labelled Start button, a cascading menu a theme asks for
 
 ### Desktop visual polish
 

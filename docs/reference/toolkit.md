@@ -251,6 +251,7 @@ Private seams of a split module, not for apps: `ttf_internal.h`, `uimg_jpeg_int.
 | `unotify.h` | Notifications: one call for any program, a window or none -- the compositor keeps it in the history the clock's card shows, applies Do Not Disturb and each app's own setting, and the desktop shell... |
 | `upile.h` | DEBRIS THAT FALLS, BOUNCES AND PILES UP at the bottom of a picture -- the Desktop cube's chips (apps/savers/cube/cube.c), and anything else that sheds bits onto a floor. |
 | `usolid.h` | A textured solid -- a cube, a pyramid or a ball -- that folds up out of one flat face, tumbles, and bounces around a screen. |
+| `ustrip.h` | ustrip -- the taskbar's colours, and where its buttons sit across it. |
 | `ustyle.h` | ustyle -- how a theme DRAWS the parts of the desktop: a button, a check box, a scrollbar's thumb, a window's frame. |
 | `utext.h` | utext -- a wrapped, scrollable, editable text buffer with a cursor and a selection. |
 | `utextflow.h` | utextflow -- PLAIN TEXT IN LINES, PROPORTIONALLY: where each line of a string breaks at a pixel width, where character `index` is drawn, and which index a point is nearest. |

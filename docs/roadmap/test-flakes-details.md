@@ -4,6 +4,14 @@ Each entry of [test-flakes.md](test-flakes.md) longer than a line, in full, unde
 title -- the list stays one line an entry (`check_docs.py` caps it), the evidence lives here.
 An entry deleted from the list (fixed, or its cause found) takes its block with it.
 
+### `taskbar_menu_test`'s "Floating panel toggles" AND "...and back" FAIL EVERY RUN
+
+**`taskbar_menu_test`'s "Floating panel toggles" AND "...and back" FAIL EVERY RUN.** 2026-12-26: `float=False was=False` after the
+menu's row is clicked, then `float=True was=False` after the second click, so the first click's setting
+arrives late or the first click is lost and the second one toggles. Red on a clean build of 153c12b16 and
+on the themed taskbar after it, green on 92118770. "Lock the taskbar", the same loop, passes. The report
+is polled for 4 s.
+
 ### `desktop_menu_test`'s TWO CHECKS ON NOTEPAD'S FILE MENU FAIL EVERY RUN
 
 **`desktop_menu_test`'s TWO CHECKS ON NOTEPAD'S FILE MENU FAIL EVERY RUN.** 2026-12-25, 2 of 2, on d937e3f1f as well: "the File menu opened as a surface" and "...in an app's menu too (Notepad's File)" (popup heights all 0). The test clicks where Notepad's menu bar was; since Notepad's one-row redesign there is only the ≡ button. The test needs another app with a menu bar (Image Viewer, Logs), or the ≡ menu.

@@ -430,9 +430,15 @@ grey, Dark and Classic, changed on every open window at once.
 
 **A theme can draw the controls too**: Settings > Appearance > Theme >
 Classic 95 turns windows, menus, lists, tabs, buttons, sliders, fields and
-scroll bars into its grey bevels, in its pixel font, on its teal desktop; picking another
-theme gives your wallpaper, corners and font back. A theme is a text file
+scroll bars into its grey bevels, in its pixel font, on its teal desktop, over a
+28 px taskbar with a labelled Start button and cascading menus; picking another
+theme gives your wallpaper, corners, taskbar and font back. A theme is a text file
 anyone can write (`docs/design/theme-design.md`).
+
+**Start has two layouts** (Settings > Desktop > Start > Layout,
+`desktop.start.layout`), in any theme: Panel, or Menu -- Programs, Favourites,
+Documents and Settings as menus that open beside each other. Typing in either
+one searches.
 
 **The title bar's app icon** opens the window menu (Minimize, Maximize,
 Fullscreen, Move, Size, Always on Top, Close); double-click it to close the window,

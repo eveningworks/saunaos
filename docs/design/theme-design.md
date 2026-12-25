@@ -59,6 +59,11 @@ names a stem; its `ChoiceDir=` lists all three folders, the person's as
     desktop.taskbar.theme=dark
     system.cursor.theme=graphite
 
+The settings a theme may carry are `utheme_bundle_names[]`
+(`userland/libs/ui/utheme_file.c`): looks, and the ones a look is drawn for --
+the taskbar's height, the Start button's, the menus' spacing and the Start
+menu's layout.
+
 - **A role the file leaves out is Light's.** A partial theme draws;
   a broken one degrades role by role, the cursor themes' rule.
 - **A colour is `RRGGBB`, bare**: `#` starts a comment anywhere on an
@@ -93,7 +98,8 @@ the list of what can be themed.
   -- a QOI, PNG or other picture whose four borders are kept and whose
   middle is stretched. `inset N` before one draws it N px further in.
 - **Said about the label**: `text C`, `emboss C` (Windows' greyed text),
-  `nudge N` (a pressed label's move).
+  `nudge N` (a pressed label's move), and `bold` -- which only the taskbar and
+  its Start button read, since a caller has to measure with it too.
 - **`as PART[.STATE]`** takes another line's layers first.
 - **A colour** is `RRGGBB`, a role's own key (`accent`), so one set of parts
   serves many palettes, or `face`: the colour the widget was going to use.
@@ -101,7 +107,8 @@ the list of what can be themed.
   `.checked.` with each of them; a window has `.inactive`. A state the file
   leaves out is drawn as the nearest one it gives -- but `.checked` never
   falls back to the drawing of the part that is OFF: a check box, switch,
-  segment or toolbar button with none draws its lit state itself.
+  segment, toolbar button, window button or Start button with none draws its
+  lit state itself.
 - **`focus.checked`** is the keyboard's ring on a CHOSEN row, whose colour the
   page's own ring may not show on. A drawn row has no edge to brighten, so
   this is the only sign of where the keyboard is (`uui_row_ring()`).
@@ -113,8 +120,9 @@ the list of what can be themed.
 - **`[metrics]`**: `frame`, `frame_fixed` (a dialog's), `checkbox`,
   `radio`, `scrollbar`, `arrow`, `caption_width`, `caption_height`,
   `caption_gap`, `field_frame`, `focus_inset`, `titlebar_height`,
-  `menu_frame`, `tab_raise`, `progress_frame`, `slider_width` and
-  `slider_height`, in pixels
+  `menu_frame`, `tab_raise`, `progress_frame`, `slider_width`,
+  `slider_height`, `taskbar_frame` (its lines along the desktop),
+  `taskbar_button_width` and `start_side`, in pixels
   at 100 %. `name@125=` is the size at that scale: between two given it is
   in proportion, past the last it grows from it. A border whose lines are to
   stay a pixel says so with `@200=` the same number; a size with no line at
@@ -193,13 +201,33 @@ up and down arrows are the ones it draws at 120 and 144 dpi; its check boxes
 stay 13 px there and ours grow. Since stage 2 its lists, headers, menus, tabs,
 tooltips, progress bars, sliders, group boxes and status panes are drawn too,
 the slider, group box, header, pane, list frame and latched button read off
-the same system dot by dot. **Two things differ on purpose**: a toolbar's
+the same system dot by dot. Since stage 3 the taskbar is too -- 28 px, raised
+buttons, the front window's held in over a dither, the tray in a sunken box --
+and Start is a column of cascading menus with a band down its side. **Two things differ on purpose**: a toolbar's
 buttons are flat until the pointer is on them (Windows 95's were always
 raised, and stand in rows as loud as the page), and a SWITCH, which it did not
 have, is a check box with On or Off beside it. **The text is larger than Windows' 13 px**: 16
-at 100 %, to stand beside Light's (`docs/decisions/gui-drawing.md`). The taskbar
-and the Start menu's layout are still SaunaOS's -- the roadmap's "Theme engine"
-has what is left.
+at 100 %, to stand beside Light's (`docs/decisions/gui-drawing.md`). The roadmap's "Theme engine" has what is
+left.
+
+### The taskbar and Start
+
+Two programs draw one strip (`docs/design/deskshell-design.md`), so its colours
+and where a button sits across it are one module's, `ui/ustrip.h`.
+
+- **`taskbar` takes the strip's colours over**: a theme that draws it has no
+  dark and light version, and `desktop.taskbar.theme` waits for one that does
+  not. Docked, its face is drawn past the screen's three edges, so only the
+  line along the desktop shows; floating, all of it does.
+- **`taskbar.button`** is a window's, `.checked` the one in front;
+  **`taskbar.pin`** a pinned app with no window, flat where it has no plain
+  state; **`start.button`** is `.checked` while the menu is up; **`tray`** is
+  the box round the tray and the clock.
+- **`start.side`** is the band beside the cascading Start menu, `start_side`
+  wide; its name is written in `text`, the "OS" in `emboss`.
+- **The cascading menu is a setting, not a part**: `desktop.start.layout`
+  (`panel` or `menu`) works under every theme, and Classic 95's `[apply]` picks
+  it. A layout tied to a theme's file could not be had without its colours.
 
 ### What a theme changed is given back
 

@@ -660,7 +660,9 @@ this the obvious way), not from how much history it accumulated.
 
 - **THE START MENU'S SETTINGS ARE READ ONCE PER OPEN**
   (`read_settings()`, the Desktop > Start page): `desktop.start.list`
-  (detailed | compact | grid), `start_opens`, `start_recent`,
+  (detailed | compact | grid), `desktop.start.layout` (panel | menu:
+  `start_cascade.c`, to which the list, opens and hover settings do not
+  apply), `start_opens`, `start_recent`,
   `start_hover`, `start_power`. A change applies at the next open, so
   nothing re-lays-out under the pointer. Every list style keeps the
   DETAILED height cap, and Detailed and Grid its width; COMPACT fits its

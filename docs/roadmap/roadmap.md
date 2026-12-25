@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 16 | 8 |
 | [Storage](#storage) | 96 | 88 |
-| [The GUI](#the-gui) | 273 | 457 |
+| [The GUI](#the-gui) | 273 | 458 |
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 56 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 49 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **709** | **1192** |
+| **Total** | **709** | **1193** |
 <!-- END at-a-glance -->
 
 
@@ -568,16 +568,16 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 ### Theme engine
 
-**Status (2026-12-25; `theme:`):** last shipped: stage 2 -- a chosen row's own ink (`selection_text`) and parts for lists, menus, tabs, tooltips, progress bars, sliders, switches, toolbars, cards and status bars, all given by Classic 95. Next: stage 3, the taskbar and the Start menu.
+**Status (2026-12-26; `theme:`):** last shipped: stage 3 -- parts for the taskbar, its buttons, the Start button and the tray, and Start as cascading menus (`desktop.start.layout`), all given by Classic 95. Next: stage 4, a Parts page in the Theme Editor.
 
-- [ ] Theme parts, stage 3: the taskbar and the Start menu -- a 28 px bar, a labelled Start button, a cascading menu a theme asks for
 - [ ] Theme parts, stage 4: a Parts page in the Theme Editor -- a part, its states, its layers and a large preview
+- [ ] A Run dialog -- a command line from Start and Super+R, as Windows' and KRunner's; the cascading Start has no "Run..." for want of it
 - [ ] Hero, app and data cards and info bars take no theme part, and the file view, grid and log list no theme frame
 - [ ] A scroll bar's arrows have no pressed look and do not repeat while held
 - [ ] A check box and a radio button have no held-down look -- they switch on the press; Windows 95 greys one until it is let go
 - [ ] Deleting an imported theme leaves its picture folder behind
 
-*2 done -- [roadmap-done.md](roadmap-done.md#theme-engine)*
+*3 done -- [roadmap-done.md](roadmap-done.md#theme-engine)*
 
 ### Desktop visual polish
 
@@ -616,7 +616,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 **Needs:** nothing. Collected 2026-12-15 against Windows 11 and KDE; not yet picked. Lock in Start, virtual desktops and Night light are already listed (Users and privilege; Desktop visual polish).
 
-**Status (2026-12-25; `tray:`, `start:`, `taskbar:`, `clipboard:`, `desklets:`, `focus:`, `deskshell:`):** last shipped: stage 5's last step (`deskshell-design.md`): the icons timed on the ASUS, and the desktop's menu without a repaint of the desktop under it (a794dd04d). Next: not picked.
+**Status (2026-12-26; `tray:`, `start:`, `taskbar:`, `clipboard:`, `desklets:`, `focus:`, `deskshell:`):** last shipped: Start as cascading menus (`desktop.start.layout`, `deskshell-design.md`), which Classic 95 picks; before it stage 5's last step, the icons timed on the ASUS (a794dd04d). Next: not picked.
 
 - [ ] The genie and squash minimize effects toward a taskbar on the top or a side -- they fall back to scale there
 - [ ] More desklets: a weather and a calendar desklet

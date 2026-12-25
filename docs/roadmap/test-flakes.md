@@ -31,6 +31,7 @@ marker leaves with the entry when its cause is found.
 <tool>` lists every run of a tool and when it last failed -- ask it
 before writing a rate here, and before believing an old one.
 
+- [ ] **`taskbar_menu_test`'s "Floating panel toggles" AND "...and back" FAIL EVERY RUN** (2026-12-26, on 153c12b16 alone too; cause NOT established) -- details in test-flakes-details.md
 - [ ] **`desktop_menu_test`'s TWO CHECKS ON NOTEPAD'S FILE MENU FAIL EVERY RUN** (2026-12-25, 2 of 2, on d937e3f1f as well: Notepad has no menu bar now) -- details in test-flakes-details.md
 - [ ] **`remote_test.py`: A TELNET SESSION SOMETIMES SAYS NOTHING, 3 RUNS IN 16** (2026-12-23, a different check each time; 0 of 60 bare connections and 50 syncs in a loop; cause NOT established) -- details in test-flakes-details.md
 - [ ] **`sdl_stage3_test`'s "SDL_OpenURL accepts an http: URL" FAILED 1 OF 2 RUNS, THE BROWSER'S SPAWN SAYING "no such file"** (2026-12-20) -- details in test-flakes-details.md

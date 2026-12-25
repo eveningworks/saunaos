@@ -957,7 +957,7 @@ this the obvious way), not from how much history it accumulated.
   `colour`, `saver`, `font`, `fontmono`, `winmove`, `winresize`,
   `minimize`, `seethrough`, `theme`, `placement`, `iconsize`,
   `menuspacing`, `corners`, and the panel's `tbbuttons`, `tbalign`,
-  `tbcombine`, `startbutton`, `startpos`, `startlist` -- a new picker adds a row), read
+  `tbcombine`, `startbutton`, `startpos`, `startlist`, `startlayout` -- a new picker adds a row), read
   by the app itself with
   `uschema_text_word()` -- no ABI field carries it. A painter that
   decodes anything CACHES it per page (`preview_reset()` from

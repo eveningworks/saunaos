@@ -466,7 +466,10 @@ this the obvious way), not from how much history it accumulated.
   sends `WIN_EV_FONT` itself when its `ugfx_font_recheck()` sees the
   scale move -- after fontd has republished -- re-reads the taskbar's
   height, the cursor set and the desktop's icons, and grows every normal
-  window by new/old (`wm_scale_changed()`). `tools/tests/gui/scale_test.py`.
+  window by new/old (`wm_scale_changed()`). `uapp` rechecks on that event as
+  well as on its tick: the desktop shell has no tick, and drew every
+  `ugfx_px()` at the old scale until the next sign-in.
+  `tools/tests/gui/scale_test.py`, `start_cascade_test.py`.
 
 ## THE SELECTED FONT IS THE PROCESS'S: A FUNCTION THAT SELECTS ONE PUTS BACK THE ONE IT FOUND.
 

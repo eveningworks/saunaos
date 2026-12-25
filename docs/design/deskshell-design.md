@@ -188,6 +188,26 @@ counted where a new window's place is stepped from the last.
   desklets' way): marked pixels alone left a light halo round every letter. With
   it off the menu is drawn once and nothing is blended.
 
+### Start as cascading menus (2026-12-26)
+
+With `desktop.start.layout=menu` the same surface holds a column of rows
+(`start_cascade.c`) instead of the panel; Programs, Favourites, Documents and
+Settings each open a menu beside it. KDE's Application Menu is the same choice
+beside its Launcher, and Windows' Start was only this until XP.
+
+- **A submenu is a popup of the shell's**, opened beside its row by the
+  toolkit's menus (`uui_menubar_open_beside()`), so it scrolls, turns back at
+  the screen's edge and takes the keys as every menu does. Its rows are made by
+  `menu_rows.c`, which the desktop's right-click menu uses too.
+- **A press on one is no press outside Start** (`wm_shell_over()`): it is
+  another surface, and toywm would end the menu before the shell heard it.
+- **It stands on the strip's edge** (`flush` in `struct win_shell_ground`),
+  where the panel floats a gap above it.
+- **Typing turns the column into the panel's search**, another size in the same
+  place; toywm puts Start over its button again when a frame of it has a new
+  size. Esc goes back.
+- **Documents is read off the frame**, on a worker, as the menu opens.
+
 ## The protocol
 
 All of it is refused, and logged once, from any process but the shell.
