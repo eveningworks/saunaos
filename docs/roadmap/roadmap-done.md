@@ -727,6 +727,7 @@ them by title.
 - [x] The notification pop-ups into `deskshell`, on a passive surface -- stage 3b's second half, `deskshell-design.md`
 - [x] The tray's icons, the clock and the show-desktop strip into `deskshell` (stage 4, step 5)
 - [x] The desktop's icons into `deskshell` (stage 5) -- BUILT 2026-12-23
+- [x] Time the desktop shell's icons on the ASUS against build 733fbe462, whose toywm drew them
 
 ### Accessibility
 

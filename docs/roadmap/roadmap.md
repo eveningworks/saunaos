@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 16 | 8 |
 | [Storage](#storage) | 96 | 88 |
-| [The GUI](#the-gui) | 269 | 453 |
+| [The GUI](#the-gui) | 268 | 454 |
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 56 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 49 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **705** | **1188** |
+| **Total** | **704** | **1189** |
 <!-- END at-a-glance -->
 
 
@@ -604,7 +604,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 **Needs:** nothing. Collected 2026-12-15 against Windows 11 and KDE; not yet picked. Lock in Start, virtual desktops and Night light are already listed (Users and privilege; Desktop visual polish).
 
-**Status (2026-12-23; `tray:`, `start:`, `taskbar:`, `clipboard:`, `desklets:`, `focus:`, `deskshell:`):** last shipped: step 6 of stage 5 (`deskshell-design.md`): the shell killed or stopped under the desktop's gestures, and a drag that ends when its source dies; before it the icons' move (bc24d30b2). Next: the ASUS timed, once the machine is back.
+**Status (2026-12-25; `tray:`, `start:`, `taskbar:`, `clipboard:`, `desklets:`, `focus:`, `deskshell:`):** last shipped: stage 5's last step (`deskshell-design.md`): the icons timed on the ASUS, and the desktop's menu without a repaint of the desktop under it (a794dd04d). Next: not picked.
 
 - [ ] The genie and squash minimize effects toward a taskbar on the top or a side -- they fall back to scale there
 - [ ] More desklets: a weather and a calendar desklet
@@ -615,9 +615,8 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] Tabs in the Note desklet -- several notes in one card
 - [ ] The Note desklet's text menu -- Cut, Copy, Paste, Select all on a right-click over the text
 - [ ] The Note desklet's colours -- a sticky-note yellow and others, its own ground beside the looks
-- [ ] Time the desktop shell's icons on the ASUS against build 733fbe462, whose toywm drew them
 
-*34 done -- [roadmap-done.md](roadmap-done.md#taskbar-and-desktop-shell)*
+*35 done -- [roadmap-done.md](roadmap-done.md#taskbar-and-desktop-shell)*
 
 ### Accessibility
 

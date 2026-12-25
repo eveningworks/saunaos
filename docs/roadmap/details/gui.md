@@ -517,25 +517,6 @@ applet: display settings (font size + color theme), since both already
 exist as the `fontsize`/`color` shell commands, so the applet is mostly a
 GUI wrapper around logic that's already implemented and tested.
 
-### Time the desktop shell's icons on the ASUS against build 733fbe462, whose toywm drew them
-
-Put on the roadmap 2026-12-23, the ASUS being away for some days: the last step
-of the desktop shell's stage 5 (`docs/design/deskshell-design.md`, "The bar").
-Neither build has been timed.
-
-- **Two builds**: `733fbe462`, from a worktree of it, and today's.
-- **Each with a bench that can ask it**: `tools/bench/desktop_latency.py` asks the
-  shell since bc24d30b2; for `733fbe462` run the one of `a10b0fee9`, which asks
-  toywm (`gui icons`).
-- **Each three ways**, nobody at the machine, its screensaver off, the same
-  windows and desklets: plain, `--drag` and `--band`, with `gui pacing off` and as
-  shipped.
-- **The bar**: with pacing off every answer under 12 ms at the median and no first
-  frame past a refresh, a drag and a band showing no fewer pictures than
-  `733fbe462`'s. A miss goes back to the maintainer.
-- **The first thing to look at on a miss**: `surf_seed_back()` copies the shown
-  frame round a partial one, 8 MB at 1920x1080 for each motion of a drag.
-
 ### Hex Viewer step 2: editing -- an undo log, overwrite and insert, and a decision about writing in place
 
 The grid already owns a cursor, a selection and two columns, so typing

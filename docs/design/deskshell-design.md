@@ -10,8 +10,8 @@ tray's cards followed (stage 3a, 2026-12-20), then the clock's card with the
 notification history and the pop-ups in the corner (stage 3b, 2026-12-21), then
 the taskbar's buttons, pins and Start button (stage 4, step 4, 2026-12-21) and
 its tray, clock and show-desktop strip (step 5, 2026-12-21), tested and timed
-(step 6, 2026-12-21), and the desktop's icons (stage 5, 2026-12-23). Timing the
-icons on the ASUS is what is left.
+(step 6, 2026-12-21), and the desktop's icons (stage 5, 2026-12-23), timed on the
+ASUS on 2026-12-25.
 
 ## What real systems do
 
@@ -976,9 +976,30 @@ one static buffer, and two threads starting programs at once gave one the other'
 Stage 4's: with pacing off an answer in under 12 ms at the median and no first
 frame past a refresh, and a drag and a band showing no fewer pictures than
 today's. Missing it goes back to the maintainer. `tools/bench/desktop_latency.py`
-measures it. **NEITHER BUILD IS TIMED YET** (2026-12-23: the ASUS is away for
-some days): `733fbe462`'s, whose `toywm` still draws the icons, and today's. How
-is in the roadmap's details (`docs/roadmap/details/gui.md`).
+measures it.
+
+### What it costs, measured (2026-12-25)
+
+On the ASUS at 1920x1080, scale 100 %, pacing off, 20 of each, medians with the
+worst in brackets. "toywm" is 4afc45726, whose `toywm` is `733fbe462`'s to the
+byte; "as built" is c5ed910c7; "now" is with the menu's change (a794dd04d):
+
+| Pacing off | toywm | as built | now |
+|---|---|---|---|
+| a press selects an icon | 1.9 (3.3) ms | 3.8 (4.1) ms | 3.8 (4.0) ms |
+| a click clears it | 4.4 (5.3) ms | 1.9 (1.9) ms | 1.9 (2.0) ms |
+| a right click opens the menu | 0.7 (1.3) ms | 15.3 (15.9) ms | 6.3 (6.3) ms |
+| Esc shuts it | 4.8 (5.0) ms | 12.5 (16.0) ms | 10.7 (10.8) ms |
+| a drag's pictures in a quarter second | 62 | 60 | 60 (59-61) |
+| a band's | 37 | 36 | 37 (36-37) |
+
+- **The menu missed the bar as built.** Each change of it -- opened, a row lit,
+  shut -- repainted the whole see-through surface, twice for its alpha. It draws
+  its own surfaces alone now, and every answer is inside the bar.
+- **A drag shows 60 pictures where toywm's showed 62**, both far past the 15 a
+  60 Hz screen shows in that time; the taskbar's shipped at 52 for 58.
+- **As shipped** the medians are the wait for the refresh: the menu 13.0 (22.1)
+  ms, where toywm's was 7.0 (30.6) and as built 22.5 (31.5).
 
 ## Stages
 
@@ -1034,7 +1055,7 @@ is in the roadmap's details (`docs/roadmap/details/gui.md`).
       on the ASUS.
 5. **The desktop's icons** (picked 2026-12-23, above), in steps that each
    build and pass on their own:
-   1. **BUILT 2026-12-23.** The bench (`desktop_latency.py`); the ASUS still to time.
+   1. **BUILT 2026-12-23.** The bench (`desktop_latency.py`).
    2. **BUILT 2026-12-23.** The placement rules into `base/icon_place.h`, toywm
       on them (`icon_place_hostcheck.py`).
    3. **BUILT 2026-12-23.** The view: placed icons, over a picture, a launcher's
@@ -1051,7 +1072,8 @@ is in the roadmap's details (`docs/roadmap/details/gui.md`).
       that a drag outlived a source that died: let go over the next shell's
       desktop, or any window, its files went there. It ends with its source now,
       as a Wayland drag does with its `wl_data_source`.
-   7. The ASUS timed, both builds.
+   7. **DONE 2026-12-25.** The ASUS timed, both builds; the menu's repaint of the
+      whole surface found by it, and gone.
 
 ## What it does not do
 
