@@ -17,6 +17,8 @@
 #include "base/udirs.h"
 #include "base/ufile.h"
 #include "base/ugrow.h"
+#include "base/uappend.h"
+#include "base/uescape.h"
 #include "base/upath.h"
 
 #define HOME_BIN utrash_home_bin()
@@ -94,58 +96,22 @@ void utrash_item_free(struct utrash_item *it) {
 
 // --- the info file ------------------------------------------------------
 
-static int unreserved(unsigned char c) {
-    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
-           c == '/' || c == '-' || c == '_' || c == '.' || c == '~';
-}
-
-// The info file, written in pieces: the encoded path can be three
-// times the path, and a ring-3 frame is 2 KiB.
 static int write_info(int fd, const char *path, const char *date) {
-    static const char hex[] = "0123456789ABCDEF";
-    char chunk[96];
-    int n = snprintf(chunk, sizeof chunk, "[Trash Info]\nPath=");
-    for (const unsigned char *p = (const unsigned char *)path; ; p++) {
-        if (!*p || n > (int)sizeof chunk - 4) {
-            if (write(fd, chunk, (size_t)n) != n) return 0;
-            n = 0;
-            if (!*p) break;
-        }
-        if (unreserved(*p)) {
-            chunk[n++] = (char)*p;
-        } else {
-            chunk[n++] = '%';
-            chunk[n++] = hex[*p >> 4];
-            chunk[n++] = hex[*p & 15];
-        }
-    }
-    n = snprintf(chunk, sizeof chunk, "\nDeletionDate=%s\n", date);
-    return write(fd, chunk, (size_t)n) == n;
-}
-
-static int hexval(char c) {
-    if (c >= '0' && c <= '9') return c - '0';
-    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-    return -1;
+    struct k_text t;
+    uappend_grow(&t);
+    k_append(&t, "[Trash Info]\nPath=");
+    uescape_url(&t, path);
+    k_append(&t, "\nDeletionDate=%s\n", date);
+    size_t n = t.len;
+    char *s = uappend_take(&t);
+    int ok = s && write(fd, s, n) == (ssize_t)n;
+    free(s);
+    return ok;
 }
 
 // `out` holds strlen(in) + 1: decoding never lengthens.
 static int decode(const char *in, char *out, int cap) {
-    int n = 0;
-    for (const char *p = in; *p; p++) {
-        int c = (unsigned char)*p;
-        if (c == '%') {
-            int hi = hexval(p[1]), lo = hi < 0 ? -1 : hexval(p[2]);
-            if (lo < 0) return 0;
-            c = hi * 16 + lo;
-            p += 2;
-        }
-        if (!c || n + 1 >= cap) return 0;
-        out[n++] = (char)c;
-    }
-    out[n] = '\0';
-    return n > 0 && out[0] == '/';
+    return uescape_url_decode(in, strlen(in), out, (size_t)cap) > 0 && out[0] == '/';
 }
 
 // DeletionDate is LOCAL time per the spec; every timestamp in SaunaOS is

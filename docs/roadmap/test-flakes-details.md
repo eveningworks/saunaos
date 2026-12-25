@@ -593,3 +593,7 @@ which error the read got is not in the line -- the test reports a count, not the
 a white Notepad with NO Start over it, so `open_start()`'s click had not brought it up when the picture was taken, the second
 and third time in the run. PRE-EXISTING, measured: a build of 089eed1e6 fails the same two checks 2 of 2, before the desktop's
 icons moved. The first opening, for the clear glass, is always up. `test_history.py` has no passing run on that machine.
+
+### `browser_test`'s "...with its Forward" LOSES THE ALT+RIGHT SENT RIGHT AFTER A RELAUNCH
+
+**`browser_test`'s "...with its Forward" LOSES THE ALT+RIGHT SENT RIGHT AFTER A RELAUNCH.** The browser is closed and started again, its tab comes back on the middle page of its list, and Alt+Right goes nowhere; "...and its Back" then fails with it, two entries back from where Forward should have led. 2026-12-25: 3 of 9 runs, eight of them side by side, and 1 of 8 the same way on 7568422b3's browser code, so it is older than that day's change; first seen 2026-12-23 at 1cfa7b6f. What a failed run shows: `gui key` answered `queued key`, the browser's window has the focus, its backlog and its dropped count are 0, the saved list is whole, and the browser logs no change of address, which `uui_webview_forward()` makes at once. The step alone -- a written session, a start, the key as soon as the page reports itself loaded -- lost none in 101 tries, and none in 185 with a window query before the key, so something earlier in the test is part of it. Cause NOT established.

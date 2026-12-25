@@ -431,6 +431,8 @@ def run(dbg, qmp, args, net):
     check("a click on a link follows it", st.get("url") == "file:///tests/web/table.html",
           f"url={st.get('url')}")
 
+    folder_page(dbg)
+
     go(dbg, "/tests/web/text.html")
     st = wait(dbg, loaded("file:///tests/web/text.html"))
     dbg.move(c["x"] + page[0] + page[2] // 2, c["y"] + page[1] + page[3] // 2)
@@ -475,6 +477,19 @@ def run(dbg, qmp, args, net):
         network(dbg, net, page, at, shot)
     history_survives(dbg, page)
     return finish()
+
+
+def folder_page(dbg):
+    """A folder's page of links, a name in it that a URL would misread."""
+    dbg.as_user("mkdir -p /tmp/fp; echo '<title>Odd</title>odd' > '/tmp/fp/a:b <i>#.html'")
+    url, odd = "file:///tmp/fp/", "file:///tmp/fp/a%3Ab%20%3Ci%3E%23.html"
+    go(dbg, "/tmp/fp/")
+    st = wait(dbg, lambda s: loaded(url)(s) and s.get("hrefs"))
+    hrefs = list(st.get("hrefs", {}).values())
+    check("a folder's page links a file named 'a:b <i>#.html' by its whole name", odd in hrefs, f"hrefs {hrefs}")
+    go(dbg, odd)
+    st = wait(dbg, loaded(odd))
+    check("...and that link opens it", loaded(odd)(st), f"url={st.get('url')}")
 
 
 def photos(dbg, page, at, shot):
@@ -938,9 +953,10 @@ def history_survives(dbg, page):
     check("the next launch reopens the tab on the page it showed, scrolled",
           loaded(b)(st) and st.get("tabs") == 1 and st.get("sy") == sy,
           f"url {st.get('url')} tabs {st.get('tabs')} scroll {st.get('sy')}")
-    dbg.send("gui key 0xF785 alt")
+    said = (dbg.send("gui key 0xF785 alt") or "").strip()
     st = wait(dbg, loaded(d))
-    check("...with its Forward", loaded(d)(st), f"url {st.get('url')}")
+    front = [w["title"] for w in dbg.windows() if w["focused"]]
+    check("...with its Forward", loaded(d)(st), f"url {st.get('url')} key '{said}' focused {front}")
     dbg.send("gui key 0xF784 alt")
     dbg.send("gui key 0xF784 alt")
     st = wait(dbg, loaded(a))

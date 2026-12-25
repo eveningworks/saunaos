@@ -1,14 +1,8 @@
 // ufileurl -- see base/ufileurl.h.
 #include "base/ufileurl.h"
+#include "base/uescape.h"
 #include <string.h>
 #include <strings.h>
-
-static int hexval(char c) {
-    if (c >= '0' && c <= '9') return c - '0';
-    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-    return -1;
-}
 
 int ufileurl_to_path(const char *url, char *out, size_t cap) {
     if (strncasecmp(url, "file:", 5) != 0) return -1;
@@ -23,21 +17,7 @@ int ufileurl_to_path(const char *url, char *out, size_t cap) {
         p += hl;
     }
     if (*p != '/') return -1;
-    size_t n = 0;
-    for (; *p && *p != '?' && *p != '#'; p++) {
-        char c = *p;
-        if (c == '%') {
-            int hi = hexval(p[1]), lo = hi < 0 ? -1 : hexval(p[2]);
-            if (lo < 0 || (hi | lo) == 0) return -1;
-            c = (char)(hi * 16 + lo);
-            p += 2;
-        }
-        if (n + 1 >= cap) return -1;
-        out[n++] = c;
-    }
-    if (!cap) return -1;
-    out[n] = '\0';
-    return 0;
+    return uescape_url_decode(p, strcspn(p, "?#"), out, cap) < 0 ? -1 : 0;
 }
 
 const char *ufileurl_mime(const char *path) {

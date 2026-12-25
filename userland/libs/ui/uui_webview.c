@@ -17,7 +17,9 @@
 #include <dirent.h>
 #include <sys/stat.h>
 
+#include "base/uappend.h"
 #include "base/ubulk.h"
+#include "base/uescape.h"
 #include "base/ufileurl.h"
 #include "base/umd.h"
 #include "query_abi.h"
@@ -553,41 +555,6 @@ void uui_webview_scheme_reply(struct uui_webview *v, uint32_t id, int status, co
 // THE ENGINE'S LOCAL FILES, read here because it cannot. Only for a
 // process started for a local page; a web page's gets 403 and the engine
 // shows "A web page cannot open files on this computer."
-static int html_put(char **buf, size_t *len, size_t *cap, const char *s, size_t n) {
-    if (*len + n + 1 > *cap) {
-        size_t c = *cap ? *cap * 2 : 4096;
-        while (c < *len + n + 1) c *= 2;
-        char *g = realloc(*buf, c);
-        if (!g) return 0;
-        *buf = g;
-        *cap = c;
-    }
-    memcpy(*buf + *len, s, n);
-    *len += n;
-    (*buf)[*len] = '\0';
-    return 1;
-}
-
-static int html_puts(char **buf, size_t *len, size_t *cap, const char *s) {
-    return html_put(buf, len, cap, s, strlen(s));
-}
-
-// `s` as HTML text, or (as_url) percent-escaped for an href.
-static int html_put_escaped(char **buf, size_t *len, size_t *cap, const char *s, int as_url) {
-    for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
-        char e[8];
-        const char *out = e;
-        if (as_url) {
-            if (*p <= ' ' || *p >= 0x7F || strchr("%#?\"'<>&", *p)) snprintf(e, sizeof e, "%%%02X", *p);
-            else e[0] = (char)*p, e[1] = 0;
-        } else {
-            out = *p == '&' ? "&amp;" : *p == '<' ? "&lt;" : *p == '>' ? "&gt;" : *p == '"' ? "&quot;" : 0;
-            if (!out) e[0] = (char)*p, e[1] = 0, out = e;
-        }
-        if (!html_put(buf, len, cap, out, strlen(out))) return 0;
-    }
-    return 1;
-}
 
 static int dirent_order(const void *a, const void *b) {
     const struct dirent *x = *(const struct dirent *const *)a, *y = *(const struct dirent *const *)b;
@@ -616,28 +583,27 @@ static char *dir_page(const char *path, size_t *out_len) {
     }
     closedir(d);
     qsort(ents, n, sizeof *ents, dirent_order);
-    char *buf = NULL;
-    size_t len = 0, cap = 0;
-    int ok = html_puts(&buf, &len, &cap, "<!doctype html><html><head><meta charset=\"utf-8\"><title>") &&
-             html_put_escaped(&buf, &len, &cap, path, 0) &&
-             html_puts(&buf, &len, &cap, "</title></head><body><h1>") &&
-             html_put_escaped(&buf, &len, &cap, path, 0) &&
-             html_puts(&buf, &len, &cap, "</h1><ul>");
-    if (ok && strcmp(path, "/")) ok = html_puts(&buf, &len, &cap, "<li><a href=\"../\">..</a></li>");
-    for (size_t i = 0; ok && i < n; i++) {
-        int dir = ents[i]->d_type == DT_DIR;
-        ok = html_puts(&buf, &len, &cap, "<li><a href=\"") &&
-             html_put_escaped(&buf, &len, &cap, ents[i]->d_name, 1) &&
-             html_puts(&buf, &len, &cap, dir ? "/\">" : "\">") &&
-             html_put_escaped(&buf, &len, &cap, ents[i]->d_name, 0) &&
-             html_puts(&buf, &len, &cap, dir ? "/</a></li>" : "</a></li>");
+    struct k_text t;
+    uappend_grow(&t);
+    k_append(&t, "<!doctype html><html><head><meta charset=\"utf-8\"><title>");
+    uescape_html(&t, path);
+    k_append(&t, "</title></head><body><h1>");
+    uescape_html(&t, path);
+    k_append(&t, "</h1><ul>");
+    if (strcmp(path, "/")) k_append(&t, "<li><a href=\"../\">..</a></li>");
+    for (size_t i = 0; i < n; i++) {
+        const char *slash = ents[i]->d_type == DT_DIR ? "/" : "";
+        k_append(&t, "<li><a href=\"");
+        uescape_url(&t, ents[i]->d_name);
+        k_append(&t, "%s\">", slash);
+        uescape_html(&t, ents[i]->d_name);
+        k_append(&t, "%s</a></li>", slash);
     }
-    if (ok) ok = html_puts(&buf, &len, &cap, "</ul></body></html>");
+    k_append(&t, "</ul></body></html>");
     for (size_t i = 0; i < n; i++) free(ents[i]);
     free(ents);
-    if (!ok) { free(buf); return NULL; }
-    *out_len = len;
-    return buf;
+    *out_len = t.len;
+    return uappend_take(&t);
 }
 
 static void serve_file(struct uui_webview *v, uint32_t id, const char *url) {
