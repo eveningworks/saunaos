@@ -84,6 +84,7 @@ int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "--sleep")) { sys_sleep_ms(20000); return 0; }
 
     utest_begin("accounts_test", "accounts added, changed and removed through privd", UTEST_VERDICT_FILE);
+    if (utest_spares_accounts(argc, argv)) return utest_skip(UTEST_SPARED);
     for (int i = 0; i < 3; i++) {
         g_saved[i] = slurp(FILES[i], &g_saved_n[i]);
         utest_checkf(g_saved[i] != 0, "%s is there to save", FILES[i]);

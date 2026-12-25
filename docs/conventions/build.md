@@ -499,7 +499,9 @@ this the obvious way), not from how much history it accumulated.
   AND ITS EPILOGUE IS ONE LINE IN ONE SHAPE.** `utest_begin(name, title,
   flags)`, `utest_check(ok, what)` (or `_check_detail` / `_checkf` for a
   formatted one), `utest_notef()` for a measurement that is not a check,
-  `utest_skip()` for a fixture the image was built without, and
+  `utest_skip()` for a fixture the image was built without (or, with
+  `utest_spares_accounts()`, for a test that rewrites the REAL accounts on
+  a real machine: cut off half way, one left the ASUS with no password), and
   `utest_end()` as the return value. Every line carries the test's name,
   because a spawned test's output lands in the kernel log between
   everything else the machine says and the runner scopes its FAIL search

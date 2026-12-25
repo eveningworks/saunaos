@@ -124,6 +124,7 @@ int main(int argc, char **argv) {
 
     utest_begin("passwd_test", "passwords through privd: set, check, change, remove, who may ask",
                 UTEST_VERDICT_FILE);
+    if (utest_spares_accounts(argc, argv)) return utest_skip(UTEST_SPARED);
     size_t saved_n = 0;
     char *saved = slurp(SHADOW, &saved_n);
     utest_check(saved != 0, "/etc/shadow is there to save");

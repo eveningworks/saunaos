@@ -75,9 +75,10 @@ static void say(const char *line) {
     write(g_master, line, strlen(line));
 }
 
-int main(void) {
+int main(int argc, char **argv) {
     utest_begin("ttylogin_test", "/bin/login on a terminal: no password, a wrong one, the right one",
                 UTEST_VERDICT_FILE);
+    if (utest_spares_accounts(argc, argv)) return utest_skip(UTEST_SPARED);
     upriv_passwd("user", 0, "");   // from no password, whatever an earlier run left
     // SETTING A PASSWORD TURNS AUTOMATIC SIGN-IN OFF (privd): put back what
     // it was, or every later boot of this image stops at the login screen.

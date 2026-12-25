@@ -24,6 +24,7 @@
 // A header rather than a .c for cmd.h's reason: libbase.a is on every
 // test's link line, and a program that includes this links only what
 // it calls. Not thread-safe -- report from the main thread.
+#include <cpuid.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -140,6 +141,18 @@ static inline int utest_skip(const char *why) {
     if (utest_verdict_fd >= 0) sys_close(utest_verdict_fd);
     return 0;
 }
+
+// Whether a test that rewrites the machine's REAL accounts stands down: one
+// cut off half way leaves them as they were at that moment, a password gone.
+// Only a virtual machine is taken for a throwaway (CPUID's hypervisor bit,
+// which QEMU sets under TCG and KVM alike); `--any-machine` runs it anyway.
+static inline int utest_spares_accounts(int argc, char **argv) {
+    unsigned a, b, c = 0, d;
+    for (int i = 1; i < argc; i++)
+        if (!strcmp(argv[i], "--any-machine")) return 0;
+    return !(__get_cpuid(1, &a, &b, &c, &d) && (c & (1u << 31)));
+}
+#define UTEST_SPARED "it changes the real accounts, and this is a real machine (--any-machine runs it)"
 
 // Returns the exit code: the number of failed checks. Zero checks is a
 // failure, not a pass -- an emptied table must not read as green.
