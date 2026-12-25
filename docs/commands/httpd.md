@@ -23,7 +23,9 @@ browser on another machine can read the OS's disk.
 
 `<root>` is the directory to serve, `/` by default. A request for a
 directory returns a page of links, so the whole tree is browsable from
-the top.
+the top. A file's name is text on that page whatever is in it, and its
+link opens it: `a#b.txt` is linked as `a%23b.txt`. A path in a request is
+percent-decoded, and a `?` and what follows it are not part of the path.
 
 **On its own it is one connection at a time**: accept, serve, close,
 accept again. A second client waits in the backlog rather than being
@@ -57,23 +59,24 @@ encoding: the response ends when the socket does.
 whatever is under `<root>` to anything that can reach the port. `..` is
 **refused** rather than resolved — the component is rejected outright,
 because normalise-then-check is the shape every directory-traversal bug
-has had — but that is the only protection there is. This OS has no
-users and no permissions; do not point it at `/` on a machine reachable
-by anyone you would not hand the disk to.
+has had, and it is looked for after `%2e` has been decoded. Beyond that it
+reads whatever the account that started it may read; do not point it at
+`/` on a machine reachable by anyone you would not hand those files to.
 
 ## Output
 
     $ httpd -p 8080 /etc
     httpd: serving /etc on port 8080 -- Ctrl-C to stop
-    httpd: 10.0.2.2:41234 connected
-    httpd: GET /etc/resolv.conf
+    httpd: 10.0.2.2:41234 GET /etc/resolv.conf
 
-The client's address and the path it asked for, so a server nobody is
-reaching looks different from one answering the wrong thing. Under `-1`
-neither line is printed, since fd 1 is the client.
+The client's address and the file it asked for, so a server nobody is
+reaching looks different from one answering the wrong thing. The path is
+percent-encoded, so a request cannot put a line of its own in the log.
+Under `-1` nothing is printed, since fd 1 is the client.
 
-Status codes it produces: `200`, `400` (not a GET), `403` (a path
-leaving the root, or a file it cannot open), `404`.
+Status codes it produces: `200`, `400` (not a GET, or a path with a broken
+`%` escape), `403` (a path leaving the root, or a file it cannot open),
+`404`, `414` (a path too long to be one), `500` (out of memory).
 
 ## Reaching it from outside
 

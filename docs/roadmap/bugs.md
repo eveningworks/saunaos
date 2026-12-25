@@ -43,7 +43,6 @@ the symptoms is not a diagnosis.
 it has exonerated one this session and convicted another.
 
 
-- [ ] **`httpd` WRITES FILE NAMES INTO ITS FOLDER PAGE UNESCAPED: ONE HOLDING HTML RUNS IN THE READER'S BROWSER** (2026-12-24, by reading) -- details in bugs-details.md
 - [ ] **THE DEBUG CONSOLE'S `spawn` CAN HANG THE MACHINE WHILE PROCESSES QUEUE ON THE ROOT MOUNT'S LOCK** (2026-11-30, once in three such loads, KVM four vCPUs, the lock-free path off) -- details in bugs-details.md
 - [ ] **A PROGRAM THAT RUNS A SHELL ON A PTY OF ITS OWN IS KILLED BY SIGHUP WHEN IT CLOSES THE MASTER -- OVER TELNET ONLY.** -- details in bugs-details.md
 - [ ] **`delay_test`'S DISK CHECK FAILS EVERY RUN ON THE X99** (2026-11-23, 6 of 6 at 97f76a90 and on per-core run queues) -- details in bugs-details.md

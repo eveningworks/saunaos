@@ -27,6 +27,7 @@
 #include "base/cmd.h"
 #include "base/dirsort.h"
 #include "base/uappend.h"
+#include "base/uescape.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -35,7 +36,7 @@
 
 #define USAGE        "httpd [-p <port>] [-1] [<root>]"
 #define DEFAULT_PORT 80
-#define REQ_MAX      1024
+#define REQ_MAX      32768  // a request, headers and all: twice a 4096-byte path with every byte %XX
 #define CHUNK        1024
 #define ACCEPT_LOG   1
 #define HTTPD_BACKLOG 8   // clients waiting while one is served (a browser opens several)
@@ -81,8 +82,9 @@ static void serve_error(int fd, const char *status, const char *text) {
 
 // A directory, as a page of links, built whole first: Content-Length has
 // to precede it, and a length that disagrees with the body is worse than
-// no length at all.
-static void serve_listing(int fd, const char *path) {
+// no length at all. `url` is the path as the client asked for it: the links
+// are made of that, `path` having the served root in front.
+static void serve_listing(int fd, const char *path, const char *url) {
     struct ulist_entry *ents = 0;
     int n = ulistdir(path, &ents);
     if (n < 0) { serve_error(fd, "404 Not Found", "No such directory."); return; }
@@ -92,29 +94,38 @@ static void serve_listing(int fd, const char *path) {
 
     struct k_text t;
     uappend_grow(&t);
-    k_append(&t, "<html><body><h1>%s</h1><ul>\n", path);
-    const char *sep = path[strlen(path) - 1] == '/' ? "" : "/";
-    for (int i = 0; i < n; i++)
-        k_append(&t, "<li><a href=\"%s%s%s\">%s%s</a></li>\n", path, sep, ents[i].name,
-                 ents[i].name, ents[i].is_dir ? "/" : "");
+    while (url[1] == '/') url++;   // a link starting "//" names another machine
+    k_append(&t, "<html><body><h1>");
+    uescape_html(&t, url);
+    k_append(&t, "</h1><ul>\n");
+    const char *sep = url[strlen(url) - 1] == '/' ? "" : "/";
+    for (int i = 0; i < n; i++) {
+        k_append(&t, "<li><a href=\"");
+        uescape_url(&t, url);
+        k_append(&t, "%s", sep);
+        uescape_url(&t, ents[i].name);
+        k_append(&t, "\">");
+        uescape_html(&t, ents[i].name);
+        k_append(&t, "%s</a></li>\n", ents[i].is_dir ? "/" : "");
+    }
     k_append(&t, "</ul></body></html>\n");
     free(ents);
 
     int len = (int)t.len;
     char *page = uappend_take(&t);
     if (!page) { serve_error(fd, "500 Internal Server Error", "Out of memory."); return; }
-    say(fd, "200 OK", "text/html", len);
+    say(fd, "200 OK", "text/html; charset=utf-8", len);
     write_all(fd, page, len);
     free(page);
 }
 
-static void serve_file(int fd, const char *path) {
+static void serve_file(int fd, const char *path, const char *url) {
     struct sys_stat st;
     if (sys_stat(path, &st) < 0) {
         serve_error(fd, "404 Not Found", "No such file on this machine.");
         return;
     }
-    if (st.is_dir) { serve_listing(fd, path); return; }
+    if (st.is_dir) { serve_listing(fd, path, url); return; }
 
     int in = open(path, O_RDONLY);
     if (in < 0) { serve_error(fd, "403 Forbidden", "Cannot open that."); return; }
@@ -129,28 +140,45 @@ static void serve_file(int fd, const char *path) {
     close(in);
 }
 
-// The request line only: "GET /path HTTP/1.0". Everything up to the
-// blank line is consumed so the client is not left writing into a
-// socket nobody is reading, and then discarded.
-static int read_request(int fd, char *path, size_t cap) {
-    static char req[REQ_MAX];
-    int len = 0;
-    while (len < (int)sizeof req - 1) {
-        int64_t got = read(fd, req + len, (size_t)((int)sizeof req - 1 - len));
+// The path a request asks for, its %XX decoded and its query dropped, the
+// caller's to free(). NULL: `*status` and `*why` are the answer, or
+// `*status` is NULL for a client that left without asking.
+//
+// Everything up to the blank line is consumed (REQ_MAX of it) so the client
+// is not left writing into a socket nobody is reading; only the request LINE
+// is used.
+static char *read_request(int fd, const char **status, const char **why) {
+    struct k_text req;
+    uappend_grow(&req);
+    char chunk[CHUNK];
+    *status = 0;
+    while (req.len < REQ_MAX) {
+        int64_t got = read(fd, chunk, sizeof chunk);
         if (got <= 0) break;
-        len += (int)got;
-        req[len] = 0;
-        if (strstr(req, "\r\n\r\n") || strstr(req, "\n\n")) break;
+        if (memchr(chunk, 0, (size_t)got)) {
+            uappend_free(&req);
+            *status = "400 Bad Request"; *why = "That is not a request.";
+            return 0;
+        }
+        if (!k_append_n(&req, chunk, (size_t)got)) break;   // out of memory
+        if (strstr(req.s, "\r\n\r\n") || strstr(req.s, "\n\n")) break;
     }
-    if (len <= 0) return 0;
-    req[len] = 0;
-
-    if (strncmp(req, "GET ", 4)) return -1;      // only GET is implemented
-    const char *p = req + 4;
-    size_t i = 0;
-    while (*p && *p != ' ' && *p != '\r' && *p != '\n' && i < cap - 1) path[i++] = *p++;
-    path[i] = 0;
-    return i ? 1 : -1;
+    int full = req.len >= REQ_MAX;
+    char *s = uappend_take(&req), *path = 0;
+    if (!s) {
+        *status = "500 Internal Server Error"; *why = "Out of memory.";
+    } else if (full && !strchr(s, '\n')) {
+        *status = "414 URI Too Long"; *why = "That path is too long.";
+    } else if (*s && strncmp(s, "GET ", 4)) {
+        *status = "400 Bad Request"; *why = "Only GET is served here.";
+    } else if (*s) {
+        // In place: decoding never lengthens, and the path starts 4 in.
+        long n = uescape_url_decode(s + 4, strcspn(s + 4, " \r\n?#"), s, strlen(s) + 1);
+        if (n > 0) path = s;
+        else { *status = "400 Bad Request"; *why = "That path cannot be read."; }
+    }
+    if (!path) free(s);
+    return path;
 }
 
 // `..` IS REFUSED RATHER THAN RESOLVED. This serves a subtree of a
@@ -167,6 +195,17 @@ static int path_is_safe(const char *p) {
     return 1;
 }
 
+// The path as a URL has it: a decoded one may hold a newline or an escape
+// sequence, and this goes to a terminal and a log.
+static void log_request(const char *peer, const char *full) {
+    struct k_text t;
+    uappend_grow(&t);
+    uescape_url(&t, full);
+    char *s = uappend_take(&t);
+    if (s) printf("httpd: %s GET %s\n", peer, s);
+    free(s);
+}
+
 // One request, one response. `in` and `out` are the same socket in the
 // serial mode and fds 0 and 1 under `-1`; keeping them apart is what
 // makes the handler an ordinary filter rather than a socket program.
@@ -174,21 +213,27 @@ static int path_is_safe(const char *p) {
 // `peer` is the client to name in the log line, or NULL for no line --
 // which is what `-1` passes, because fd 1 there is the client.
 static void serve_connection(int in, int out, const char *root, const char *peer) {
-    char req_path[192], full[256];
-    int rc = read_request(in, req_path, sizeof req_path);
-    if (rc <= 0) {
-        if (rc < 0) serve_error(out, "400 Bad Request", "Only GET is served here.");
+    const char *status, *why;
+    char *url = read_request(in, &status, &why), *full = 0;
+    if (!url) {
+        if (status) serve_error(out, status, why);
         return;
     }
-    if (!path_is_safe(req_path)) {
+    if (!path_is_safe(url)) {
         serve_error(out, "403 Forbidden", "That path leaves the served root.");
+        free(url);
         return;
     }
     int slash = root[strlen(root) - 1] == '/';
-    snprintf(full, sizeof full, "%s%s", root,
-             slash && req_path[0] == '/' ? req_path + 1 : req_path);
-    if (peer) printf("httpd: %s GET %s\n", peer, full);
-    serve_file(out, full);
+    if (asprintf(&full, "%s%s", root, slash ? url + 1 : url) < 0) {
+        serve_error(out, "500 Internal Server Error", "Out of memory.");
+        free(url);
+        return;
+    }
+    if (peer) log_request(peer, full);
+    serve_file(out, full, url);
+    free(full);
+    free(url);
 }
 
 int main(int argc, char **argv) {

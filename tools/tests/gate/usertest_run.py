@@ -436,7 +436,8 @@ TESTS = [
     # file and cal as children; watch and nohup on a pty. SPAWNED.
     ("smallcmd_test", None, None, None),
     # /bin/httpd -1 on a pipe: a folder's page lists every file, with names
-    # up to 250 bytes. SPAWNED: it spawns it.
+    # up to 250 bytes; names that are HTML or mean something in a URL are
+    # text on it, and each link opens its file. SPAWNED: it spawns it.
     ("httpd_test", None, None, None),
     # base/uappend.h, a text that grows as it is added to.
     ("uappend_test", 0, ["all checks passed"], None),
