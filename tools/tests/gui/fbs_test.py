@@ -19,9 +19,10 @@ WHAT IT CHECKS, and what a broken version would still pass:
   - the Password step (users D2b) left empty moves on and sets none;
   - Next on the last step ends it: the window goes and `fbs` reports
     "finished"; Skip, then Return on the question, ends it "skipped";
-  - the wizard STARTS at the recommended display scale: 1280 wide leaves
-    100%, and at 1920x1080 (QEMU's EDID says 32 cm across) opening it
-    applies 125% at once, which Skip keeps.
+  - a new machine starts at the size its screen suits, `auto`: 100% at
+    1280 wide, and 125% once the font service has started at 1920x1080
+    (QEMU's EDID says 32 cm across). The wizard stores no size until one is
+    clicked, so Skip leaves `auto`; a clicked one is kept.
 
 Geometry is the client's own report (`gui widgets`), never pixels here.
 """
@@ -31,6 +32,7 @@ RUNNER = {
 }
 
 import os
+import re
 import sys
 import time
 
@@ -52,6 +54,19 @@ check = _res.check
 
 def sh(dbg, cmd):
     return dbg.send(f"sh {cmd}")
+
+
+def restart_fontd(dbg):
+    """`service` has no restart: a stop, and once its atlas is no longer served a start."""
+    sh(dbg, "service stop fontd")
+    poll(lambda: "fontd" not in sh(dbg, "ps") or None, 10)
+    sh(dbg, "service start fontd")
+
+
+def drawn_size(dbg):
+    """The percentage the font service publishes, "" while it does not answer."""
+    m = re.search(r"size \d+px at (\d+)%", dbg.send("diag font") or "")
+    return m.group(1) if m else ""
 
 
 def setting(dbg, name):
@@ -146,8 +161,8 @@ def main():
     check("it is fullscreen and covers the screen",
           w["state"] == "fullscreen" and w["x"] == 0 and w["y"] == 0 and w["w"] >= sw and w["h"] >= sh_,
           f"{w['state']} {w['x']},{w['y']} {w['w']}x{w['h']} on {sw}x{sh_}")
-    check(f"{sw} wide recommends 100%, so the scale is left there",
-          setting(dbg, "display.scale") == "100", setting(dbg, "display.scale"))
+    check(f"{sw} wide starts at 100%, the taskbar's 48 px, and opening the wizard stores no size",
+          setting(dbg, "display.scale") == "auto" and tb == 48, f"{setting(dbg, 'display.scale')}, taskbar {tb}")
 
     # Across the middle of the taskbar's band, where the tray icons sit,
     # stepping round the wizard's own buttons by their reported rects.
@@ -214,27 +229,42 @@ def main():
         st = sh(dbg, "fbs")
         check("...and fbs reports it skipped", "skipped" in st, st.strip()[-160:])
 
-    # The recommended scale is where the wizard starts (firstboot.c's
-    # preselect_scale()), on a wider screen than the run above.
+    # A denser screen than the run above, so another size. fontd reads the
+    # screen once, as it starts (a size that changed under a person who only
+    # picked a resolution would be a surprise): hence the restart.
     orig = (sw, sh_)
     sh(dbg, "config set resolution 1920x1080")
     dbg.settle()
     try:
+        check("a new resolution alone leaves the size as it was", dbg.state()["taskbar_h"] == 48,
+              str(dbg.state()["taskbar_h"]))
+        restart_fontd(dbg)
+        # The service is asked, not the taskbar: a program that was already running
+        # keeps the stopped service's beacon (docs/roadmap/bugs.md).
+        check("the font service started at 1920x1080 picks 125%",
+              poll(lambda: drawn_size(dbg) == "125" or None, 20), drawn_size(dbg))
         sh(dbg, "fbs again")
         dbg.send(f"sh spawn {WIZARD} --boot")
         if check("at 1920x1080 the wizard opens again", wait_window(dbg, True)):
             wait_ready(dbg)
-            got = poll(lambda: setting(dbg, "display.scale") == "125" or None, 15)
-            check("...and starts at the recommended 125%, applied", got,
+            check("...and still stores no size", setting(dbg, "display.scale") == "auto",
                   setting(dbg, "display.scale"))
+            for n in (1, 2, 3):
+                click_widget(dbg, "next")
+                step_seen(dbg, n)
+            click_widget(dbg, "scale")   # the middle one of five, 150%
+            check("a size clicked on Appearance is stored and drawn at",
+                  poll(lambda: (setting(dbg, "display.scale") == "150" and drawn_size(dbg) == "150") or None, 15),
+                  f"{setting(dbg, 'display.scale')}, drawn at {drawn_size(dbg)}")
             click_widget(dbg, "skip")
             dbg.key(K_ENTER)
-            check("Skip closes it and keeps 125%",
-                  wait_window(dbg, False) and setting(dbg, "display.scale") == "125",
+            check("Skip closes it and keeps the clicked size",
+                  wait_window(dbg, False) and setting(dbg, "display.scale") == "150",
                   setting(dbg, "display.scale"))
     finally:
-        sh(dbg, "config set display.scale 100")
         sh(dbg, f"config set resolution {orig[0]}x{orig[1]}")
+        sh(dbg, "config unset display.scale")
+        restart_fontd(dbg)
         dbg.settle()
     return finish()
 

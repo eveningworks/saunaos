@@ -99,11 +99,20 @@ the list of what can be themed.
   leaves out is drawn as the nearest one it gives -- but a check box or a
   radio button with no `.checked` draws its ticked state itself.
 - **`[glyphs]`**: a name and its rows between slashes, `x` inked. (`#`
-  would start a comment.) Drawn dot for dot, doubled from 200 %, never
-  smoothed.
+  would start a comment.) `name@125=` is the drawing for that display scale
+  (100, 125, 150, 175, 200). A scale with a drawing of its own, or a whole
+  multiple of one, gets it dot for dot; any other gets the nearest,
+  stretched with its edges smoothed.
 - **`[metrics]`**: `frame`, `frame_fixed` (a dialog's), `checkbox`,
   `radio`, `scrollbar`, `arrow`, `caption_width`, `caption_height`,
-  `caption_gap`, `field_frame`, `focus_inset`, in pixels at 100 %.
+  `caption_gap`, `field_frame`, `focus_inset`, `titlebar_height`, in pixels
+  at 100 %. `name@125=` is the size at that scale: between two given it is
+  in proportion, past the last it grows from it. A border whose lines are to
+  stay a pixel says so with `@200=` the same number; a size with no line at
+  100 % is refused. `titlebar_height` holds for `caption_buttons=parts` alone,
+and a title bar is never shorter than its text. One its text made taller has
+the buttons of the largest scale whose `titlebar_height` fits it
+(`ustyle_fit()`), so they fill it as they do at that scale.
 - **`[frame] caption_buttons=parts`** draws the title bar's buttons from
   `caption.*`; `title_weight=bold` its text.
 - **Pictures** are read from the folder beside the theme with its stem's
@@ -120,7 +129,7 @@ side, 256 KB) or used up by its own borders.
 
 **It is compiled once.** A line becomes a short array of steps when the
 theme is read, and a paint walks it: no text is parsed and nothing is
-allocated while drawing. On the ASUS a labelled button is 10 us in Light and 11 in Windows
+allocated while drawing. On the ASUS a labelled button is 10 us in Light and 11 in Classic
 95, most of it the text (`/tests/widget_bench`, 2026-12-25; 11 before parts).
 Pictures are decoded the first time the style is DRAWN with -- the gallery
 reads every theme there is.
@@ -139,17 +148,21 @@ no flags, and the size it was drawn for in `lowestRecPPEM`. Such a face is
 drawn unhinted, unsmoothed and only at whole multiples of its size
 (`media/ttf.h`'s `strike`); `/usr/share/fonts/strikes/<face>-<px>.ttf` are its
 other sizes, of which fontd takes the nearest, so 125 % is a real drawing and
-not a stretched one. `tools/gen/gen_pixfont.py` makes them.
+not a stretched one. Where only a multiple is near, the text is Liberation
+Sans instead (`base/ufontface.h`). `tools/gen/gen_pixfont.py` makes them.
 
-### Windows 95
+### Classic 95
 
-`windows-95.theme` is the engine's proof: windows, buttons, check boxes,
+`classic-95.theme` is the engine's proof: windows, buttons, check boxes,
 radio buttons, fields, drop-downs, spin boxes, scroll bars and focus rings
 dot for dot, in Wine's MS Sans Serif (`data/fonts/LICENSE-Wine.txt`; no
 Microsoft artwork or font is in the tree). The frame, the title bar's
 buttons, a button's edges, the boxes and the scroll arrows were compared with
 Windows 95 OSR2 in true colour, 0 pixels apart; in 256 colours it shows its
-DFDFDF line as C0C0C0. Tabs, menus, lists and the
+DFDFDF line as C0C0C0. At 125 % and 150 % the title bar, its buttons and the
+up and down arrows are the ones it draws at 120 and 144 dpi; its check boxes
+stay 13 px there and ours grow. **The text is larger than Windows' 13 px**: 16
+at 100 %, to stand beside Light's (`docs/decisions/gui-drawing.md`). Tabs, menus, lists and the
 taskbar still have SaunaOS's shapes in its colours -- the roadmap's "Theme
 engine" has what is left.
 

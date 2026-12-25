@@ -331,7 +331,7 @@ this the obvious way), not from how much history it accumulated.
 - **THERE ARE TWO FONT FAMILIES: A PROPORTIONAL ONE FOR THE INTERFACE
   AND A FIXED-CELL ONE FOR TERMINALS AND CODE.**
   `system.font.face` and `system.font.mono`, both a face name, both
-  rasterized by `/bin/fontd` at the one shared `system.font.size`. GNOME
+  rasterized by `/bin/fontd` at the desktop's one size (`display.scale`). GNOME
   keeps `font-name` beside `monospace-font-name` and Windows pairs its
   UI font with Consolas, for the same reason: no face is good at both
   jobs, and a grid of cells drawn in a proportional face does not line
@@ -457,7 +457,7 @@ this the obvious way), not from how much history it accumulated.
 
 - **A FIXED PIXEL GOES THROUGH `ugfx_px()`; A MEASURE FROM THE FONT
   MUST NOT.** `display.scale` reaches ring 3 twice: fontd rasterizes the
-  atlas at text size x scale, so anything from `ugfx_char_h()` already
+  atlas at 14 px x scale, so anything from `ugfx_char_h()` already
   follows, and the beacon carries the percent, so a constant -- a gap, a
   pad, a radius, a band -- is written at 100% and wrapped
   (`#define TB_GAP ugfx_px(4)`). Wrapping a font-derived value scales it

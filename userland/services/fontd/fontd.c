@@ -6,8 +6,9 @@
 // host. A malformed font now crashes a restartable service instead of
 // the kernel.
 //
-// WHAT IT DOES. Reads `system.font.face` and `system.font.size` -- or the
-// font the chosen theme brings (base/uthemepath.h's utheme_font()) -- loads
+// WHAT IT DOES. Reads `system.font.face`, `system.font.mono` -- or the font
+// the chosen theme brings (base/ufontface.h) -- and the desktop's size and
+// text size (base/udisplaysize.h), loads
 // the face from /usr/share/fonts, rasterizes both weights with
 // api/font_atlas.h -- the same implementation the kernel used to run --
 // and publishes each as a public shm object every client maps read-only
@@ -34,7 +35,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
-#include <dirent.h>
 #include "rt/sys.h"
 #include "ttf.h"
 #include "font_atlas.h"
@@ -47,11 +47,12 @@
 #include "base/uconf.h"   // uconf_user_path() -- the person's display.scale
 #include "base/usetting_decl.h"   // where the declarations are, unveiled
 #include "base/uchange.h" // the settings watch and its counter
-#include "base/uthemepath.h" // the font a theme brings
+#include "base/uthemepath.h" // the theme folders, unveiled
+#include "base/ufontface.h"  // the faces, the theme's among them
+#include "base/udisplaysize.h" // display.scale
 #include "kappend.h"
 
-#define FONT_DIR   "/usr/share/fonts/"
-#define STRIKE_DIR "strikes/"   // in FONT_DIR: a pixel font's other sizes
+#define FONT_DIR   UFONT_DIR
 #define POLL_MS    250
 // A face's NAME, as its setting holds it: the ABI's value length,
 // mirrored -- 32 cut a longer stem short.
@@ -62,9 +63,11 @@
 // face cannot serve both, which is why GNOME keeps `font-name` beside
 // `monospace-font-name`.
 static char g_face[FONT_FAMILY_COUNT][FACE_MAX];
-static int  g_px[FONT_FAMILY_COUNT];   // one size for both, unless the theme brings the interface its own
-static int g_scale = 100;   // display.scale, percent: an atlas is its family's g_px * g_scale / 100
+static int  g_px[FONT_FAMILY_COUNT];   // at 100 %: one for both, unless the theme brings the interface its own
+static int g_scale = 100;   // display.scale, percent
+static int g_text = 100;    // display.text_size: an atlas is its family's g_px times both
 static int g_scale_moved;   // since the last beacon bump
+static int g_recommended;   // what `auto` means: asked once, before the sandbox shuts the query out
 static uint32_t g_generation;
 
 // One weight's object. Kept open so a republish can unlink the old name
@@ -114,41 +117,15 @@ static void unpublish(int slot) {
     p->bytes = 0;
 }
 
-// A PIXEL FONT'S FILE FOR `px`: a face whose dots are pixels at one size
-// (ttf.h's `strike`) may have others drawn for it, `strikes/<face>-<px>.ttf`,
-// and the one nearest to a whole multiple of itself is the file to use --
-// the larger of two as near. Fills `out` with its stem under FONT_DIR;
-// returns its own size, or `strike` with `out` untouched.
-static int nearest_strike(const char *face, int strike, int px, char *out, size_t cap) {
-    int best = strike, off = abs(ttf_strike_px(strike, px) - px);
-    size_t n = strlen(face);
-    DIR *d = opendir(FONT_DIR STRIKE_DIR);
-    if (!d) return strike;
-    for (struct dirent *e; (e = readdir(d)); ) {
-        if (strncmp(e->d_name, face, n) || e->d_name[n] != '-') continue;
-        char *end;
-        long s = strtol(e->d_name + n + 1, &end, 10);
-        if (s < 6 || s > 64 || strcmp(end, ".ttf")) continue;
-        int o = abs(ttf_strike_px((int)s, px) - px);
-        if (o > off || (o == off && s <= best)) continue;
-        if (snprintf(out, cap, STRIKE_DIR "%s-%ld", face, s) >= (int)cap) continue;
-        best = (int)s;
-        off = o;
-    }
-    closedir(d);
-    return best;
-}
-
 // Rasterizes one (family, weight) of its family's face and publishes it.
 // Returns 1 on success; a failure leaves the PREVIOUS object in place,
 // because a client drawing yesterday's font is better than one drawing
 // none.
-static int publish(int family, int weight) {
+static int publish_face(int family, int weight, const char *face) {
     char path[128];
     uint8_t *bytes = NULL;
     size_t len = 0;
     int synthesizing = 0;
-    const char *face = g_face[family];
     char strike[32];   // font_shm's own room for a face
     int slot = FONT_SHM_SLOT(family, weight);
 
@@ -179,9 +156,13 @@ static int publish(int family, int weight) {
         return 0;
     }
 
-    int px = g_px[family] * g_scale / 100;
+    int px = udisplaysize_px(g_px[family], g_scale, g_text);
     if (t.strike) {
-        int s = nearest_strike(face, t.strike, px, strike, sizeof strike);
+        int s = ufont_strike(face, t.strike, px, strike, sizeof strike);
+        if (!s) {   // too large for its dots: the smooth face, its own bold with it
+            free(bytes);
+            return publish_face(family, weight, strike);
+        }
         uint8_t *other = NULL;
         size_t olen = 0;
         struct ttf_font o;
@@ -292,6 +273,8 @@ static int publish(int family, int weight) {
     return 1;
 }
 
+static int publish(int family, int weight) { return publish_face(family, weight, g_face[family]); }
+
 // Drops a family's objects, so its clients fall back to the baked
 // tables. `builtin` is the sentinel for that, and it is now per family:
 // a proportional UI face beside a `builtin` monospace one is a legal
@@ -307,46 +290,34 @@ static void drop_family(int family) {
     g_face[family][0] = '\0';
 }
 
+static int read_scale(void) {
+    char v[16];
+    if (usetting_get(UDISPLAYSIZE_SETTING, v, sizeof v) <= 0) return 100;
+    return udisplaysize_pct(v, g_recommended);
+}
+
 // The settings, as they stand. Returns a BITMASK of the families whose
 // face or size moved -- a mask rather than a bool because the size is
 // shared and a change to it must republish both, while a face change
 // must republish only its own.
-
-static int read_scale(void) {
-    char v[16];
-    if (usetting_get("display.scale", v, sizeof v) <= 0) return 100;
-    int s = atoi(v);
-    return s >= 100 && s <= 200 ? s : 100;
-}
-
 static int settings_changed(void) {
     static const char *const KEY[FONT_FAMILY_COUNT] = {
         "system.font.face", "system.font.mono",
     };
     char face[FONT_FAMILY_COUNT][FACE_MAX] = {{0}};
-    int px = 0;
-
-    for (int f = 0; f < FONT_FAMILY_COUNT; f++)
-        if (usetting_get(KEY[f], face[f], sizeof face[f]) <= 0) return 0;
-    if (usetting_get_int("system.font.size", &px) < 0 || px <= 0) return 0;
 
     // THE SIZE IS SHARED -- but for a theme's font, which is the interface
     // family's alone and comes with its own.
-    int size[FONT_FAMILY_COUNT] = { px, px };
-    // One that is not on this machine is no font: the person's own stays.
-    char own[FACE_MAX], file[sizeof FONT_DIR + FACE_MAX + 8];
-    int own_px;
-    if (utheme_font(own, sizeof own, &own_px) &&
-        snprintf(file, sizeof file, "%s%s.ttf", FONT_DIR, own) < (int)sizeof file && access(file, R_OK) == 0) {
-        strlcpy(face[FONT_FAMILY_UI], own, FACE_MAX);
-        size[FONT_FAMILY_UI] = own_px;
-    }
-    int scale = read_scale();
-    int rescaled = scale != g_scale;
+    int size[FONT_FAMILY_COUNT] = { UDISPLAYSIZE_TEXT_PX, UDISPLAYSIZE_TEXT_PX };
+    if (!ufont_ui_face(face[FONT_FAMILY_UI], FACE_MAX, &size[FONT_FAMILY_UI]) ||
+        usetting_get(KEY[FONT_FAMILY_MONO], face[FONT_FAMILY_MONO], FACE_MAX) <= 0) return 0;
+    int scale = read_scale(), text = udisplaysize_text();
+    int rescaled = scale != g_scale || text != g_text;
     if (scale != g_scale) {
         g_scale = scale;
         g_scale_moved = 1;
     }
+    g_text = text;
     int mask = 0;
 
     for (int f = 0; f < FONT_FAMILY_COUNT; f++) {
@@ -386,7 +357,7 @@ static void answer_diag(void) {
     if (!g_face[FONT_FAMILY_UI][0] && !g_face[FONT_FAMILY_MONO][0]) {
         k_append(&t, "no face published -- the baked tables are in use\n");
     } else {
-        k_append(&t, "size %dpx at %d%%, generation %u\n", g_px[FONT_FAMILY_UI], g_scale, g_generation);
+        k_append(&t, "size %dpx at %d%%, text at %d%%, generation %u\n", g_px[FONT_FAMILY_UI], g_scale, g_text, g_generation);
         for (int f = 0; f < FONT_FAMILY_COUNT; f++) {
             k_append(&t, "%s: %s\n", FAMILY[f], g_face[f][0] ? g_face[f] : "builtin (baked tables)");
             for (int w = 0; w < FONT_WEIGHT_COUNT; w++) {
@@ -453,6 +424,7 @@ static void publish_and_bump(int mask) {
 
 int main(void) {
     for (int i = 0; i < FONT_SHM_SLOT_COUNT; i++) { g_pub[i].fd = -1; }
+    g_recommended = udisplaysize_recommended();
     // Refused, not run without: a font service with the machine behind
     // it is the thing this exists to avoid. The desktop falls back to
     // the baked tables, as it does with no fontd at all.

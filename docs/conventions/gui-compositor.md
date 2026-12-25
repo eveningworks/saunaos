@@ -856,7 +856,7 @@ this the obvious way), not from how much history it accumulated.
   (the first version shipped loading 0 of 6 and looked right).
   **Scaling is integer nearest-neighbour** where there is no rendering
   for the size, and the size is its own setting, not derived from
-  `font.size`. And **every SHIPPED theme is an image theme** (Classic
+  the text's. And **every SHIPPED theme is an image theme** (Classic
   and Classic bold since 2026-10-01; the default is Graphite,
   `CURSOR_THEME_DEFAULT`), painted over ONE geometry in
   `tools/gen/gen_cursors.py` -- the masks are the format's and the
@@ -1081,7 +1081,7 @@ this the obvious way), not from how much history it accumulated.
   privileged, not drawing. The one thing a client can't produce for
   itself is the font, which `WIN_REQ_FONT` maps READ-ONLY out of the
   kernel's own tables rather than copying (one instance in memory, and
-  client text can't drift from the desktop's when `font.size` changes).
+  client text can't drift from the desktop's when the size changes).
   Two widgets have no kernel-side ancestor and were written here first:
   **`uui_menubar`** (submenus nested to any depth -- a menu is const
   arrays pointing at each other, which is still the right shape now that
@@ -1261,7 +1261,7 @@ real scanout hardware does. Do not write a pixel assertion for one.
   colour ROLES read through `utheme_current()` (the `UTHEME_*` macros are
   now accessors into it, so existing sites are theme-driven for free), and
   METRICS (`utheme_pad/gap/indicator/control_h`) are functions of the font
-  so chrome scales with `font.size`. A new colour is a role, not a fresh
+  so chrome scales with the text. A new colour is a role, not a fresh
   `ugfx_rgb()`; a control's default size is a metric, not a literal. The
   split (palette vs metrics) is Qt's QPalette vs QStyle -- see
   `docs/decisions.md`. A dark mode / accent is a `utheme_set()` swap.

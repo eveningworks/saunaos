@@ -365,7 +365,7 @@ this the obvious way), not from how much history it accumulated.
   it from ring 3. One without `Type=` only describes a setting the
   kernel registered, which is what that directory did before. The test
   for which kind a new setting is: **does ring 0 do anything with the
-  value?** `system.font.size` does (the kernel rasterises with it), so
+  value?** `system.font.size` does (the kernel draws its console with it), so
   it stays a `struct setting` with an `apply`. The wallpaper does not --
   the compositor reads it on its generation poll -- so registering it in
   the kernel bought a validator and a file write, which is exactly what

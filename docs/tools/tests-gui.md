@@ -301,10 +301,10 @@ from the default (a sound card, a USB mouse, `--reboot`).
   (`config get`); an invalid computer name keeps Next on its step and a
   valid one lands in `system.hostname`; the last Next ends it
   `finished`, and Skip then Return ends a `fbs now` run `skipped`. The
-  display scale STARTS at the recommendation: 1280 wide leaves 100%, and
-  after a live switch to 1920x1080 a reopened wizard applies 125% (QEMU's
-  EDID says 32 cm), which Skip keeps -- red with the preselection taken
-  out. Geometry from `gui widgets`. In `gui_regress.py` as `fbs`.
+  desktop STARTS at the size its screen suits (`display.scale` = `auto`):
+  100% at 1280 wide, unchanged by a live switch to 1920x1080, and 125% once
+  `fontd` has started there (QEMU's EDID says 32 cm). The wizard stores no
+  size until one is clicked on Appearance, and Skip keeps a clicked one. Geometry from `gui widgets`. In `gui_regress.py` as `fbs`.
 - **`bootmgr_test.py`** -- the Boot Manager and System Settings > Boot
   menu write the real `grub.cfg`. The word list is DRAWN (a word the
   entry has has an accent checkbox, one it lacks a white one, by pixel);
@@ -456,7 +456,7 @@ from the default (a sound card, a USB mouse, `--reboot`).
   Theme Editor, in `gui_regress.py`. A live `config set desktop.theme`
   must turn a focused title bar from Light's blue to Dark's and High
   contrast's yellow by PIXEL, with a desktop pixel beside it unchanged
-  (the control), and darken an open app's page; Windows 95 must draw its two
+  (the control), and darken an open app's page; Classic 95 must draw its two
   bevels round the Calculator and leave the page its size, bring its font, and
   take both away again; then the editor: a colour
   typed into its picker changes the preview's title text, Save as writes
@@ -1972,7 +1972,9 @@ from the default (a sound card, a USB mouse, `--reboot`).
   DRAWN so (a pixel 60 rows up is the strip's colour), an open Notepad
   grows by half and stays above the taskbar, its title bar by about half;
   Settings' sample (`scale_sample`, opened with `settings display.scale`)
-  has 72 rows of its taskbar's colour; back at 100% the taskbar is 48,
+  has a title bar of the step's height, and follows when the size
+  goes back to `auto` under it (red without `slot_size_follow()`); Text size at
+  150% makes `diag font`'s line taller and leaves the taskbar; back at 100% the taskbar is 48,
   the window its old size (or two thirds of a height the work area cut)
   and the title bar exactly what it was. Positive controls (both at
   once): `read_height()` without `ugfx_px()` reddens the 150% taskbar

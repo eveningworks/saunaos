@@ -263,6 +263,7 @@ void utheme_settings_reload(void);
 
 // The window title bar's height: the font's plus the theme's padding.
 int  utheme_titlebar_h(void);
+int utheme_titlebar_h_of(const struct utheme *t);   // ...with a theme that is not the live one
 // A window's border, each side: 1, or the theme's `frame` metric --
 // `frame_fixed` for one that cannot be resized.
 int  utheme_frame_w(int fixed);

@@ -150,7 +150,7 @@ def text_left(qmp, tag, differs_from=None, timeout=8.0):
 def fontd(dbg):
     """`diag font`, parsed: what /bin/fontd itself says it published.
 
-    {'px', 'gen', 'ui': {'face', 'regular': (w, h, line, kind), 'bold':
+    {'px', 'pct', 'gen', 'ui': {'face', 'regular': (w, h, line, kind), 'bold':
     ...}, 'mono': {...}}. ASKED OF fontd, NOT THE COMPOSITOR: the
     compositor's `wm: font changed` fires on WIN_EV_FONT, when the
     SETTING moves, and fontd republishes on its own poll after that -- so
@@ -159,9 +159,9 @@ def fontd(dbg):
     """
     out = dbg.send("diag font") or ""
     r = {"raw": out.strip()}
-    m = re.search(r"size (\d+)px(?: at \d+%)?, generation (\d+)", out)
+    m = re.search(r"size (\d+)px at (\d+)%, text at \d+%, generation (\d+)", out)
     if m:
-        r["px"], r["gen"] = int(m.group(1)), int(m.group(2))
+        r["px"], r["pct"], r["gen"] = (int(v) for v in m.groups())
     fam = None
     for line in out.splitlines():
         line = line.strip()
@@ -224,8 +224,9 @@ def set_face(dbg, name, timeout=10.0):
     return set_font_setting(dbg, "system.font.face", name, timeout)
 
 
-def set_size(dbg, px, timeout=10.0):
-    return set_font_setting(dbg, "system.font.size", px, timeout)
+def set_size(dbg, pct, timeout=10.0):
+    """The desktop's one size, in per cent: its text is 14 px at 100 (base/udisplaysize.h)."""
+    return set_font_setting(dbg, "display.scale", pct, timeout)
 
 
 def set_setting(dbg, key, value):
@@ -676,9 +677,9 @@ def main():
     # face behind was why consecutive runs failed more and more checks
     # (docs/roadmap/bugs.md).
     orig = {k: config_get(dbg, k) for k in
-            ("system.font.face", "system.font.size", "desktop.wallpaper.type")}
+            ("system.font.face", "display.scale", "desktop.wallpaper.type")}
     set_setting(dbg, "desktop.wallpaper.type", "colour")
-    set_size(dbg, 14)
+    set_size(dbg, 100)
     set_face(dbg, PROP)
     mono_rep = set_face(dbg, MONO)
     mono_cell = ui_regular(mono_rep)
@@ -731,22 +732,28 @@ def main():
     # --- a size change re-rasterizes ----------------------------------
     # A loaded face has no bitmaps until fontd rasterizes it, so a new
     # size is a new atlas at THAT size.
-    big = set_size(dbg, 18)
+    big = set_size(dbg, 150)
     big_cell = ui_regular(big)
     check("a size change makes fontd re-rasterize at that size",
-          big.get("px") == 18 and big_cell is not None and prop_cell is not None
-          and big_cell[1] > prop_cell[1], f"{prop_cell} -> {big.get('px')}px {big_cell}")
+          big.get("pct") == 150 and big_cell is not None and prop_cell is not None
+          and big_cell[1] > prop_cell[1], f"{prop_cell} -> {big.get('pct')}% {big_cell}")
 
-    # A SIZE NOBODY BAKED: the setting is an INT, and it reports what
-    # was asked for rather than the console's snapped size -- 18 above
-    # is on the baked ladder and would pass either way.
-    odd = set_size(dbg, 13)
-    got = config_get(dbg, "system.font.size")
-    check("a size nobody baked (13) is accepted and rasterized at 13",
-          odd.get("px") == 13 and got == "13", f"fontd {odd.get('px')}px, setting {got!r}")
+    # BETWEEN TWO: 125% is a 17 px font, which is no size the kernel's
+    # tables are baked at, so it is drawn from the outline or not at all.
+    mid = ui_regular(set_size(dbg, 125))
+    check("125% is a size of its own, between the two",
+          mid is not None and prop_cell[1] < mid[1] < big_cell[1], f"{prop_cell} < {mid} < {big_cell}")
+
+    # THE CONSOLE'S SIZE IS THE CONSOLE'S: it moves nothing here.
+    was = config_get(dbg, "system.font.size")
+    before = fontd(dbg).get("raw")
+    set_setting(dbg, "system.font.size", 18 if was != "18" else 16)
+    check("the text console's size leaves the desktop's text alone", fontd(dbg).get("raw") == before,
+          f"{before!r} -> {fontd(dbg).get('raw')!r}")
+    set_setting(dbg, "system.font.size", was)
 
     # --- and the baked font is still there -----------------------------
-    set_size(dbg, 14)
+    set_size(dbg, 100)
     builtin_rep = set_face(dbg, "builtin")
     check("a `builtin` face is unpublished, not rasterized",
           (builtin_rep.get("ui") or {}).get("face") == "builtin",
@@ -771,10 +778,10 @@ def main():
     # wrong), and every kerning assertion would pass vacuously against
     # it -- equal is equal.
     set_face(dbg, PROP)
-    set_size(dbg, 14)
+    set_size(dbg, 100)
     check_weights_and_kerning(dbg, qmp)
 
-    # LAST, on PROP at 14 -- a TTF face fontd publishes, which is what a
+    # LAST, on PROP at 100% -- a TTF face fontd publishes, which is what a
     # fresh image boots with -- and then on `builtin`, the one case where
     # the client and ring 0 draw the same font and a hash can agree.
     check_glyph_probe(dbg)
@@ -783,8 +790,8 @@ def main():
     close_font_demo(dbg)
     if orig["desktop.wallpaper.type"]:
         set_setting(dbg, "desktop.wallpaper.type", orig["desktop.wallpaper.type"])
-    if orig["system.font.size"]:
-        set_size(dbg, orig["system.font.size"])
+    if orig["display.scale"]:
+        set_size(dbg, orig["display.scale"])
     if orig["system.font.face"]:
         set_face(dbg, orig["system.font.face"])
 

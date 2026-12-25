@@ -19,6 +19,7 @@
 #include <string.h>
 #include <dirent.h>
 #include "ui/uapp.h"
+#include "ui/ustyle.h"
 #include "ui/uui.h"
 #include "ui/uui_label.h"
 #include "ui/uui_layout.h"
@@ -272,6 +273,8 @@ static void show_page(void) {
             if (d < off) { off = d; pad = PADS[k].id; }
         }
         choose(g_pad, "titlebar_pad", pad);
+        // A style that gives its own bar a height leaves nothing to pick.
+        g_pad->disabled = g_edit.caption_style == UTHEME_CAPTION_PARTS && ustyle_metric_of(g_edit.style, USTYLE_M_TITLEBAR, 0) > 0;
     } else {
         uui_label_set_text(g_ins_title, "Desktop");
         uui_label_set_text(g_ins_desc, "Settings the theme sets when it is applied");

@@ -39,6 +39,9 @@ extern int start_menu_open;
 // numbers and they drifted. Valid whether or not the menu is open.
 void start_menu_geometry(int *out_x, int *out_y, int *out_w, int *out_h,
                          int *out_item_h);
+// Asks the compositor how tall the menu may be, which the rows are then fitted
+// to. A round trip: at an opening and when a setting moved, never in a draw.
+void start_menu_find_room(void);
 
 // What a reported row IS. The sidebar's folders and actions are always
 // present; app rows are the SELECTED folder's, or the search results

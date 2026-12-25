@@ -112,7 +112,7 @@ int uui_prefs_number(int page, const char *caption, int lo, int hi, int step, co
 
 // A font size where 0 means THE DESKTOP'S: a number over lo..hi and a
 // checkbox (`text`, "Use the desktop's size") standing for 0, which greys
-// the number and shows system.font.size in it. The box is logged as
+// the number and shows the desktop's (base/udisplaysize.h) in it. The box is logged as
 // "<name>-desktop".
 int uui_prefs_fontsize(int page, const char *caption, int lo, int hi, const char *unit, const char *text,
                        size_t field, const char *name);

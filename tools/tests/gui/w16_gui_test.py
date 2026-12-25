@@ -1344,12 +1344,12 @@ def dialogs(dbg, qmp, res):
     # font height drifted further each row (2026-10-19, on the ASUS); the
     # desktop font is made larger than w16's for this, or the two match
     # and a drift cannot show, then put back.
-    was = (sh(dbg, "config get system.font.size").strip().split() or ["16"])[-1]
-    sh(dbg, "config set system.font.size 24")
+    was = (sh(dbg, "config get display.scale").strip().split() or ["auto"])[-1]
+    sh(dbg, "config set display.scale 175")
     try:
         drift_check(dbg, res)
     finally:
-        sh(dbg, f"config set system.font.size {was}")
+        sh(dbg, f"config set display.scale {was}")
 
 
 def always_on_top(dbg, res):

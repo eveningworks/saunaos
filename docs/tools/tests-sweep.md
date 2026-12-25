@@ -1398,7 +1398,8 @@ report is ON only after `enter_gui()`").
   On demand, not in `gui_regress.py`.
 - **`font_test.py`** -- runtime fonts end to end (~33 checks): `/bin/fontd`
   rasterizes and publishes a `.ttf` from `/usr/share/fonts`, switching
-  faces reaches the screen with NO restart, a size change re-rasterizes,
+  faces reaches the screen with NO restart, a size change
+  (`display.scale`) re-rasterizes and the console's own does not,
   and the baked font still draws when the face is `builtin`. **EVERY WAIT
   IS ON fontd's GENERATION** (`diag font`), and then on the compositor's
   `font_gen` in `gui state --json` reaching it -- the `wm: font changed`

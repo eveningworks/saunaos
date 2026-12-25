@@ -8,6 +8,10 @@ An entry deleted from the list (fixed, or its cause found) takes its block with 
 
 Seen 2026-12-19 while adding the Terminal's Bell (`terminal.ui`, Options > Shell and tabs) with the labels "Taskbar, when not looking", "Taskbar and a flash of the window" and "Off": the row stacked under its caption, and the segmented control, each segment as wide as the widest label (`snug` off), ran to x 1008 in a card whose inner edge is x 993 (a 971 px window at 1280x720). Shorter labels were shipped instead; the layout itself still lets a stacked control be wider than the card's inner width. Not yet traced to `uui_prefs` or `uui_setting_row`.
 
+### A RESTARTED fontd IS NOT NOTICED BY PROGRAMS ALREADY RUNNING, THE COMPOSITOR INCLUDED
+
+**A RESTARTED fontd IS NOT NOTICED BY PROGRAMS ALREADY RUNNING, THE COMPOSITOR INCLUDED** (2026-12-25, every time): `service stop fontd`, `service start fontd` (or a crash init restarts it from), then change Size: new programs follow, the taskbar and every open window keep the old text and size until the next sign-in. `beacon_init()` (`fontd.c`) unlinks the font beacon and makes another, and a client's `beacon_map()` (`ugfx.c`) maps it once and keeps it. The old page is the stopped service's, so nothing can be written there to say so; the client would have to look again -- on init's word that the service came back, or by the object's unlinked state. Seen by `fbs_test.py`, which asks `diag font` instead of the taskbar for this reason. Read in the code, not measured on an earlier commit.
+
 ### THE DEBUG CONSOLE'S `spawn` CAN HANG THE MACHINE WHILE PROCESSES QUEUE ON THE ROOT MOUNT'S LOCK
 
 **THE DEBUG CONSOLE'S `spawn` CAN HANG THE MACHINE WHILE PROCESSES QUEUE ON THE ROOT MOUNT'S LOCK** (2026-11-30, once in three such loads, KVM four vCPUs, the lock-free path off): the kernel context spins in `kmutex_lock()` holding the kernel lock, and the mount's lock is handed to a parked waiter that needs the kernel lock to run. Not run on HEAD. 2026-12-06: the console went silent again on ONE vCPU under eight root `fsck -r /` loops (1 in 1, cause not established). Repro in `docs/roadmap/roadmap-details.md`.

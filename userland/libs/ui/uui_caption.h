@@ -27,6 +27,7 @@ struct uui_caption {
     int close_gap;  // before the close button, when it is not `gap`
     int margin;     // after the last, to the bar's end
     int size;       // the square its glyph is drawn in, centred
+    int scale;      // a theme's own buttons: the scale they are drawn for, else 0
 };
 
 // The geometry for a bar `bar_h` tall.

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Turn a bitmap font's strikes into TrueType files whose outlines are pixels.
 
-The Windows 95 theme's typeface: Wine's own stand-in for MS Sans Serif
+The Classic 95 theme's typeface: Wine's own stand-in for MS Sans Serif
 (tools/gen/data/ms_sans_serif.sfd, LGPL 2.1 or later), a font drawn dot by
 dot at 13, 16 and 20 pixels. SaunaOS draws only outline fonts, so each
 strike becomes a .ttf in which one dot is one square of 64 units and the em

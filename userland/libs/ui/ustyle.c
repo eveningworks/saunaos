@@ -25,11 +25,17 @@ enum { OP_FILL, OP_LINE, OP_BEVEL, OP_ROUND, OP_GRADIENT, OP_DITHER, OP_DOTS, OP
 #define AS_DEPTH     4      // `as` following `as`
 #define LAYERS_MAX   64     // layers read for one face, `as` and what it leads to included
 
+// The display scales a glyph or a metric may be given for, `name@125=`.
+static const int SCALE_STEP[] = { 100, 125, 150, 175, 200 };
+#define STEP_COUNT (int)(sizeof SCALE_STEP / sizeof SCALE_STEP[0])
+
 // A glyph as the runs its rows are made of: what is painted, not what is
 // written in the file.
 struct run { uint8_t x, y, w; };
 struct glyph {
     char name[24];
+    int pct;                // the display scale it is drawn for
+    int next;               // the same glyph for another scale, or -1
     int w, h, n;
     struct run *runs;
 };
@@ -52,7 +58,7 @@ struct ustep {
 struct ustyle {
     struct ustyle_face face[USTYLE_PART_COUNT][USTYLE_STATES];
     uint8_t has[USTYLE_PART_COUNT][USTYLE_STATES];   // the theme gives it, or a state it falls back to
-    int metric[USTYLE_METRIC_COUNT];                 // -1: not given
+    int metric[USTYLE_METRIC_COUNT][STEP_COUNT];     // by SCALE_STEP; -1: not given
     struct glyph *glyphs;
     int nglyph, glyph_cap;
     struct picture *pics;
@@ -86,7 +92,7 @@ static const struct { const char *name; uint8_t min, max; } METRIC[USTYLE_METRIC
     [USTYLE_M_CAPTION_W] = { "caption_width", 8, 64 }, [USTYLE_M_CAPTION_H] = { "caption_height", 8, 48 },
     [USTYLE_M_CAPTION_GAP] = { "caption_gap", 0, 16 }, [USTYLE_M_FIELD_FRAME] = { "field_frame", 1, 8 },
     [USTYLE_M_ARROW] = { "arrow", 8, 48 },
-    [USTYLE_M_FOCUS_IN] = { "focus_inset", 0, 16 },
+    [USTYLE_M_FOCUS_IN] = { "focus_inset", 0, 16 },  [USTYLE_M_TITLEBAR] = { "titlebar_height", 12, 96 },
 };
 
 // --- reading a line ----------------------------------------------------
@@ -260,6 +266,25 @@ static int read_glyph(const char *key, uint32_t klen, const char *v, uint32_t vl
     memset(&g, 0, sizeof g);
     struct run runs[GLYPH_MAX * GLYPH_MAX / 2 + GLYPH_MAX];
     int x = 0, y = 0;
+    // `name@125`: the drawing for that scale.
+    g.pct = 100;
+    g.next = -1;
+    const char *mark = memchr(key, '@', klen);
+    if (mark) {
+        char digits[8];
+        size_t n = klen - (size_t)(mark + 1 - key);
+        uint32_t pct = 0;
+        int known = 0;
+        if (n > 0 && n < sizeof digits) {
+            memcpy(digits, mark + 1, n);
+            digits[n] = '\0';
+            if (k_parse_u32(digits, &pct))
+                for (int i = 0; i < STEP_COUNT; i++) known |= (int)pct == SCALE_STEP[i];
+        }
+        if (!known) { ++*c->bad; return 0; }
+        g.pct = (int)pct;
+        klen = (uint32_t)(mark - key);
+    }
     if (klen == 0 || klen >= sizeof g.name) { ++*c->bad; return 0; }
     for (uint32_t i = 0; i <= vlen; i++) {
         if (i == vlen || v[i] == '/') {
@@ -283,6 +308,28 @@ static int read_glyph(const char *key, uint32_t klen, const char *v, uint32_t vl
     memcpy(g.name, key, klen);
     st->glyphs[st->nglyph++] = g;
     return 0;
+}
+
+// Each glyph to the next of its name, so a paint compares no names.
+static void link_glyphs(struct ustyle *st) {
+    for (int i = 0; i < st->nglyph; i++)
+        for (int j = i + 1; j < st->nglyph; j++)
+            if (!strcmp(st->glyphs[i].name, st->glyphs[j].name)) { st->glyphs[i].next = j; break; }
+}
+
+static void read_metric(struct ustyle *st, const struct etc_config_buf *buf, int m, int *bad) {
+    for (int i = 0; i < STEP_COUNT; i++) {
+        char key[32], v[16];
+        uint32_t n;
+        st->metric[m][i] = -1;
+        if (i) snprintf(key, sizeof key, "%s@%d", METRIC[m].name, SCALE_STEP[i]);
+        else strlcpy(key, METRIC[m].name, sizeof key);
+        if (!etc_config_buf_get_in(buf, "metrics", key, v, sizeof v)) continue;
+        // One for a scale is that scale's own pixels, so it may be larger.
+        if (k_parse_u32(v, &n) && n >= METRIC[m].min && (int)n <= METRIC[m].max * SCALE_STEP[i] / 100 &&
+            (i == 0 || st->metric[m][0] >= 0)) st->metric[m][i] = (int)n;
+        else ++*bad;
+    }
 }
 
 // Which state stands in for one the theme does not give, nearest first.
@@ -372,14 +419,8 @@ const struct ustyle *ustyle_from_conf(const struct etc_config_buf *buf, const ch
     int bad = 0;
     struct { struct ustyle *st; int *bad; } gc = { st, &bad };
     etc_config_buf_each_in(buf, "glyphs", read_glyph, &gc);
-    for (int m = 0; m < USTYLE_METRIC_COUNT; m++) {
-        char v[16];
-        uint32_t n;
-        st->metric[m] = -1;
-        if (!etc_config_buf_get_in(buf, "metrics", METRIC[m].name, v, sizeof v)) continue;
-        if (k_parse_u32(v, &n) && n >= METRIC[m].min && n <= METRIC[m].max) st->metric[m] = (int)n;
-        else bad++;
-    }
+    link_glyphs(st);
+    for (int m = 0; m < USTYLE_METRIC_COUNT; m++) read_metric(st, buf, m, &bad);
     for (int p = 0; p < USTYLE_PART_COUNT; p++) read_part(st, buf, p, &bad);
     if (rejected) *rejected += bad;
     st->next = g_styles;
@@ -450,9 +491,44 @@ const struct ustyle_face *ustyle_face(enum ustyle_part part, unsigned state) {
     return st->has[part][state] ? &st->face[part][state] : 0;
 }
 
-int ustyle_metric(enum ustyle_metric m, int dflt) {
-    const struct ustyle *st = utheme_current()->style;
-    return st && st->metric[m] >= 0 ? ugfx_px(st->metric[m]) : dflt;
+static int g_scale;   // ustyle_scale()'s, 0: the display's
+static int style_pct(void) { return g_scale ? g_scale : ugfx_scale_pct(); }
+
+int ustyle_scale(int pct) {
+    int was = g_scale;
+    g_scale = pct;
+    return was;
+}
+
+int ustyle_fit(enum ustyle_metric m, int px) {
+    int best = ugfx_scale_pct(), was = g_scale;
+    for (int i = 0; i < STEP_COUNT; i++) {
+        if (SCALE_STEP[i] <= best) continue;
+        ustyle_scale(SCALE_STEP[i]);
+        if (ustyle_metric(m, px + 1) <= px) best = SCALE_STEP[i];
+    }
+    ustyle_scale(was);
+    return best;
+}
+
+int ustyle_metric(enum ustyle_metric m, int dflt) { return ustyle_metric_of(utheme_current()->style, m, dflt); }
+
+int ustyle_metric_of(const struct ustyle *st, enum ustyle_metric m, int dflt) {
+    if (!st || st->metric[m][0] < 0) return dflt;
+    const int *v = st->metric[m];
+    int pct = style_pct(), lo = 0, hi = 0;
+    for (int i = 1; i < STEP_COUNT; i++) {
+        if (v[i] < 0) continue;
+        if (SCALE_STEP[i] <= pct) lo = i;
+        else if (!hi) hi = i;
+    }
+    int from = SCALE_STEP[lo];
+    // Between two given sizes, in proportion; past the last, grown from it.
+    if (hi) {
+        int span = SCALE_STEP[hi] - from;
+        return (v[lo] * (SCALE_STEP[hi] - pct) + v[hi] * (pct - from) + span / 2) / span;
+    }
+    return (v[lo] * pct + from / 2) / from;
 }
 
 // --- painting ----------------------------------------------------------
@@ -502,15 +578,37 @@ static void draw_dots(struct ugfx_surface *s, int x, int y, int w, int h, uint32
     for (int j = 1 + (w & 1); j < h - 1; j += 2) ugfx_put_pixel(s, x + w - 1, y + j, c);
 }
 
-// WHOLE PIXELS AT ANY SCALE: a glyph is drawn dot for dot, twice the size
-// from 200 % and not stretched between.
-static void draw_glyph(struct ugfx_surface *s, const struct glyph *g, int x, int y, int w, int h,
+// The drawing made for `pct`, or a whole multiple of one that is (the
+// finer of two); else the nearest, which draw_glyph() stretches.
+static const struct glyph *glyph_for(const struct ustyle *st, int ref, int pct) {
+    const struct glyph *best = 0;
+    int off = 0;
+    for (int i = ref; i >= 0; i = st->glyphs[i].next) {
+        const struct glyph *g = &st->glyphs[i];
+        int k = (pct + g->pct / 2) / g->pct, d = abs(pct - g->pct * (k < 1 ? 1 : k));
+        if (best && (d > off || (d == off && g->pct <= best->pct))) continue;
+        best = g;
+        off = d;
+    }
+    return best;
+}
+
+// WHOLE PIXELS AT ANY SCALE, never smoothed: every edge goes to the nearest
+// pixel, so a drawing made for the scale is dot for dot. An offset is cut,
+// not rounded -- a pressed glyph's one pixel is one until 200 %.
+static void draw_glyph(struct ugfx_surface *s, const struct ustyle *st, int ref, int x, int y, int w, int h,
                        const int16_t *at, uint32_t c) {
-    int k = ugfx_scale_pct() / 100;
-    if (k < 1) k = 1;
-    int gx = x + (w - g->w * k) / 2 + at[0] * k, gy = y + (h - g->h * k) / 2 + at[1] * k;
-    for (int i = 0; i < g->n; i++)
-        ugfx_fill_rect(s, gx + g->runs[i].x * k, gy + g->runs[i].y * k, g->runs[i].w * k, k, c);
+    int pct = style_pct();
+    const struct glyph *g = glyph_for(st, ref, pct);
+    int of = g->pct;
+#define EDGE(i) (((i) * pct * 2 + of) / (of * 2))
+    int gx = x + (w - EDGE(g->w)) / 2 + at[0] * pct / 100, gy = y + (h - EDGE(g->h)) / 2 + at[1] * pct / 100;
+    for (int i = 0; i < g->n; i++) {
+        const struct run *r = &g->runs[i];
+        int x0 = EDGE(r->x), y0 = EDGE(r->y);
+        ugfx_fill_rect(s, gx + x0, gy + y0, EDGE(r->x + r->w) - x0, EDGE(r->y + 1) - y0, c);
+    }
+#undef EDGE
 }
 
 // Where destination pixel `i` of `n` comes from in `src` pixels: the two
@@ -568,7 +666,7 @@ void ustyle_draw(struct ugfx_surface *s, const struct ustyle_face *f, int x, int
             ugfx_fill_rect(s, X, Y + H - 1, W, 1, b);
             ugfx_fill_rect(s, X + W - 1, Y, 1, H - 1, b);
             break;
-        case OP_GLYPH:    draw_glyph(s, &t->st->glyphs[t->ref], X, Y, W, H, t->at, a); break;
+        case OP_GLYPH:    draw_glyph(s, t->st, t->ref, X, Y, W, H, t->at, a); break;
         case OP_IMAGE:    draw_picture(s, &t->st->pics[t->ref].im, X, Y, W, H, t->at); break;
         }
     }

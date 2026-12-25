@@ -11,10 +11,12 @@
 
 ## Description
 
-Sets the em size everything is measured from. The whole interface is
-font-derived -- window sizes from each app's `default_size()`, chrome
-from `gfx_char_h()`, the desktop's column pitch from `gfx_char_w()` --
-so this reflows the UI rather than clipping it.
+Sets the text console's size, and its rows and columns with it.
+
+**The desktop is not measured from this.** It has one size of its own for
+text, controls and icons together: System Settings > Display > Size, or
+`config set display.scale 125`; Text size under it (`display.text_size`)
+enlarges the text alone.
 
 **Any size works once a face is loaded.** With a face selected from
 `/usr/share/fonts` (see `fontface`) the size is rasterized on demand, so
@@ -38,10 +40,11 @@ the console's rows and columns always happens; the clear that goes with
 it is skipped when a compositor owns the screen, because that clear ends
 in a full-screen blit over whatever the desktop has drawn.
 
-**It does not retype running clients' fonts.** Same as `fontface`: a
-window already open keeps the metrics it mapped at startup.
+**It does not change the desktop**, whose text `fontd` draws. Only a
+desktop with no `fontd`, or whose face is `builtin`, draws from the same
+tables as the console, at the console's size.
 
 ## See also
 
 `fontface`, `config set system.font.size <n>` (the same setting through
-the settings registry), `kernel/lib/font_config.c`.
+the settings registry), `fontd` (the desktop's text), `kernel/lib/font_config.c`.

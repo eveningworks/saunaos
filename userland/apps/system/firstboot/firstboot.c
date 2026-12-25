@@ -33,6 +33,7 @@
 #include "ui/uapp.h"
 #include "ui/ugfx.h"
 #include "ui/utheme.h"
+#include "base/udisplaysize.h"
 #include "base/ulog.h"
 #include "ui/uui_wizard.h"
 #include "ui/uui_layout.h"
@@ -49,7 +50,6 @@
 #include "ui/uui_focus.h"
 #include "ui/uui_route.h"
 #include "ui/uui_tiles.h"
-#include "ui/uui_scalesample.h"
 #include "base/usetting.h"
 #include "base/ukeymap.h"
 #include "base/udate.h"
@@ -73,7 +73,7 @@
 #define SET_TASKBAR  "desktop.taskbar.theme"
 #define SET_GLASS    "desktop.transparency"
 #define SET_SERVER   "update.server"
-#define SET_SCALE    "display.scale"
+#define SET_SCALE    UDISPLAYSIZE_SETTING
 
 // A PAGE, in base/ufbs.h's UFBS_PAGE_* order; the wizard's steps are the
 // pages not already answered, then Ready (g_page maps one to the other).
@@ -265,7 +265,7 @@ static void refresh_ready(void) {
              choices_label(&g_layout, g_lb_layout.selected), g_dead.checked ? "on" : "off");
     snprintf(g_ready_text[2], sizeof g_ready_text[2], "%s; network time %s",
              choices_label(&g_tz, uui_dropdown_selected(&g_dd_tz)), g_ntp_cb.checked ? "on" : "off");
-    snprintf(g_ready_text[3], sizeof g_ready_text[3], "%s scale, %s wallpaper, %s pointer, %s taskbar, transparency %s",
+    snprintf(g_ready_text[3], sizeof g_ready_text[3], "size %s, %s wallpaper, %s pointer, %s taskbar, transparency %s",
              choices_label(&g_scale, g_seg_scale.selected),
              choices_label(&g_wall, g_gal_wall.selected), choices_label(&g_cursor, g_gal_cursor.selected),
              choices_label(&g_taskbar, g_seg_taskbar.selected), g_sw_glass.on ? "on" : "off");
@@ -574,29 +574,30 @@ static int on_off(const char *setting) {
     return !strcmp(v, "on");
 }
 
-// THE RECOMMENDED SCALE IS THE STARTING POINT, as Windows' setup does:
-// on an Appearance page still to be asked, a scale nobody has moved off
-// 100% goes to uui_scale_recommended() at once -- applied, so this window
-// re-lays out at it and Skip keeps it -- and the row says why.
-static void preselect_scale(void) {
-    struct query_display d;
-    memset(&d, 0, sizeof d);
-    sys_query_record(QUERY_DISPLAY, 0, &d, sizeof d);
-    int rec = uui_scale_recommended((int)d.width, (int)d.width_mm);
-    snprintf(g_scale_hint_text, sizeof g_scale_hint_text,
-             "Recommended for this %u \xc3\x97 %u screen: %d%%. Text, windows and the pointer "
-             "grow together.", (unsigned)d.width, (unsigned)d.height, rec);
-    int cur = g_scale.current;
-    if ((g_answered & (1u << S_LOOK)) || cur < 0 || cur >= g_scale.count ||
-        strcmp(g_scale.value[cur], "100") != 0)
-        return;
-    char want[8];
-    snprintf(want, sizeof want, "%d", rec);
-    for (int i = 0; i < g_scale.count; i++)
-        if (!strcmp(g_scale.value[i], want) && i != cur) {
-            g_scale.current = i;
-            choices_apply(&g_scale, i);
+// THE SIZE STARTS AT THE ONE THE SCREEN SUITS -- `auto`, what a machine
+// nobody has set up draws at already. The page names that size instead of
+// the word, and stores a number only when one is clicked, so Skip leaves
+// the screen to decide.
+static void load_size(void) {
+    choices_load(&g_scale, SET_SCALE);
+    int was_auto = 0, n = 0;
+    char now[8];
+    snprintf(now, sizeof now, "%d", ugfx_scale_pct());
+    for (int i = 0; i < g_scale.count; i++) {
+        if (!strcmp(g_scale.value[i], UDISPLAYSIZE_AUTO)) { was_auto = i == g_scale.current; continue; }
+        if (i == g_scale.current) g_scale.current = n;
+        if (n != i) {
+            memcpy(g_scale.value[n], g_scale.value[i], sizeof g_scale.value[n]);
+            memcpy(g_scale.label[n], g_scale.label[i], sizeof g_scale.label[n]);
         }
+        n++;
+    }
+    g_scale.count = n;
+    for (int i = 0; was_auto && i < n; i++) if (!strcmp(g_scale.value[i], now)) g_scale.current = i;
+    int rec = udisplaysize_recommended();
+    if (rec) snprintf(g_scale_hint_text, sizeof g_scale_hint_text,
+                      "Recommended for this screen: %d%%. Text, controls and icons grow together.", rec);
+    else strlcpy(g_scale_hint_text, "Text, controls and icons grow together.", sizeof g_scale_hint_text);
 }
 
 static void build(void) {
@@ -609,8 +610,7 @@ static void build(void) {
     choices_load(&g_cursor, SET_CURSOR);
     choices_load(&g_taskbar, SET_TASKBAR);
     choices_load(&g_glass, SET_GLASS);
-    choices_load(&g_scale, SET_SCALE);
-    preselect_scale();
+    load_size();
 
     int cw = ugfx_char_advance('n');
 
@@ -664,7 +664,7 @@ static void build(void) {
     L_TIME = column(P_TIME, 4);
 
     // Appearance
-    caption(&c_scale, "Display scale");
+    caption(&c_scale, "Size");
     uui_segmented_init(&g_seg_scale, g_scale.ptr, g_scale.count, g_scale.current);
     hint(&g_scale_hint, g_scale_hint_text);
     caption(&c_wall, "Wallpaper");

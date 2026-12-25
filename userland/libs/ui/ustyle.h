@@ -66,7 +66,8 @@ enum ustyle_part {
 // A window behind the others takes the DISABLED slot, spelled `.inactive`.
 #define USTYLE_INACTIVE UUI_STATE_DISABLED
 
-// Sizes a theme may set in `[metrics]`, in pixels at 100 %.
+// Sizes a theme may set in `[metrics]`, in pixels at 100 %; `name@125` is
+// the size at that display scale, and one between two given is in proportion.
 enum ustyle_metric {
     USTYLE_M_FRAME,          // a window's border, each side
     USTYLE_M_FRAME_FIXED,    // ...of one that cannot be resized
@@ -79,6 +80,7 @@ enum ustyle_metric {
     USTYLE_M_FIELD_FRAME,    // a field's border: where a button inside it starts
     USTYLE_M_ARROW,          // the width of those buttons, a dropdown's and a spinbox's
     USTYLE_M_FOCUS_IN,       // how far inside a button its focus mark sits
+    USTYLE_M_TITLEBAR,       // the title bar's height, never under its text's
     USTYLE_METRIC_COUNT
 };
 
@@ -113,8 +115,17 @@ void ustyle_draw_label(struct ugfx_surface *s, const struct ustyle_face *f,
 void ustyle_draw_text(struct ugfx_surface *s, const struct ustyle_face *f,
                       int x, int y, int w, const char *text, uint32_t fg);
 
-// A metric at the current display scale, or `dflt` as given.
+// A metric at the current display scale, or `dflt` as given: the live
+// theme's, and any style's (NULL has none).
 int ustyle_metric(enum ustyle_metric m, int dflt);
+int ustyle_metric_of(const struct ustyle *st, enum ustyle_metric m, int dflt);
+
+// Parts whose room follows the TEXT -- a title bar's buttons -- take the
+// drawing that fits it. ustyle_fit() is the largest scale from the display's
+// up at which metric `m` is within `px`; ustyle_scale() draws and measures at
+// one until it is given what it returned (0: the display's).
+int ustyle_fit(enum ustyle_metric m, int px);
+int ustyle_scale(int pct);
 
 // --- the theme file's half (ui/utheme_file.c) -------------------------
 

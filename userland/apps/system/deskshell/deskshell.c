@@ -57,6 +57,7 @@ static void fit(void) {
 }
 
 static void prepare(void) {
+    start_menu_find_room();
     start_menu_changed();
     start_menu_warm();
     fit();
@@ -243,6 +244,7 @@ static void opened(uint32_t serial) {
     g_serial = serial;
     g_held = 0;
     if (start_store_stale()) start_store_load();   // pinned or launched elsewhere
+    start_menu_find_room();
     start_menu_opened();
     bar_start_lit(1);
     fit();
@@ -297,6 +299,7 @@ static void on_notify(struct uapp *a, uint32_t id, int action) { (void)a; desk_n
 static void on_start(struct uapp *a) {
     g_app = a;
     start_store_load();
+    start_menu_find_room();
     start_menu_warm();
     int w, h;
     start_menu_geometry(0, 0, &w, &h, 0);

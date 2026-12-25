@@ -5,11 +5,9 @@
 // fs_mkdir("/etc") runs before any INIT_CONFIG initcall),
 // through the shared reader/writer in kernel/lib/etc_config.c.
 //
-// `<n>` is a point size. It used to have to be one of the eight sizes
-// tools/gen/genttf.py bakes in; with a face loadable from /usr/share/fonts
-// (font_face.h) it can be ANY size, so this parses a number rather than
-// matching a name against the baked set. A second key, `font_face`,
-// records which face -- or the literal `builtin` for the baked glyphs.
+// `<n>` is a number of pixels, snapped to one of the sizes
+// tools/gen/genttf.py bakes in. `font.face` and `font.mono` record the
+// DESKTOP's faces, which /bin/fontd draws -- or the literal `builtin`.
 #include "font_config.h"
 #include "gfx.h"
 #include "font_faces.h" // the directory listing -- ring 0 parses no font
@@ -32,15 +30,6 @@
 // setting can hold and round-trip rather than an absence that reads as
 // a missing key.
 #define FACE_BUILTIN "builtin"
-
-// The size asked for, which is what the desktop draws at (fontd
-// rasterizes it); gfx_font_px() is the console's, snapped to a baked
-// size. 0 until font_config_init() has run.
-static int g_px;
-
-static int font_faces_is_builtin(void) {
-    return k_strcmp(font_faces_selected(), FACE_BUILTIN) == 0;
-}
 
 // What a machine with no `font_face` key uses, when the file is there.
 //
@@ -70,11 +59,6 @@ static int font_faces_is_builtin(void) {
 // keeps one test booting -vga virtio.
 #define MONO_DEFAULT "dejavu-sans-mono"
 
-// THE FACE IS APPLIED BEFORE THE SIZE, and the order is not cosmetic:
-// an arbitrary size (13, 32) is only rasterizable once a face is loaded,
-// so a boot that read the size first would refuse it, snap to the
-// nearest baked size, and then load the face -- leaving the machine at
-// 14px with a perfectly good rasterizer and a config file saying 13.
 void font_config_init(void) {
     char value[FONT_FACE_NAME_LEN];
 
@@ -92,30 +76,10 @@ void font_config_init(void) {
     else
         font_faces_set_selected_mono(MONO_DEFAULT);
 
-    // **A SELECTED FACE STILL HAS TO BE BUILT, AND THAT IS WHAT A
-    // MISSING SIZE KEY USED TO SKIP.** font_face_select() only loads and
-    // validates the file; the atlas is built by gfx_set_font_px(). So a
-    // machine with a `font_face` key (or the compiled-in default) and NO
-    // `font_size` key -- which is every freshly formatted disk --
-    // returned here having selected a face and built nothing, and drew
-    // with the BAKED font while `fontface` reported the face as active.
-    //
-    // It hid well because it is invisible on any disk that has ever had
-    // a size set: the key persists, so a developer's image and every
-    // test that sets a size explicitly took the other branch. What it
-    // cost was the whole runtime-font feature on a fresh image --
-    // proportional advances, kerning and bold all silently fell back,
-    // and "bold looks the same as regular" is exactly how it surfaced.
     uint32_t px = 0;
     if (etc_config_get(FONT_CONFIG_FILE, FONT_CONFIG_KEY, value, sizeof(value))
-        && k_parse_u32(value, &px) && px > 0 && gfx_set_font_px((int)px)) {
-        g_px = font_faces_is_builtin() ? gfx_font_px() : (int)px;
-    } else {
-        // No size on record: build the face at whatever size is already
-        // in effect, so the choice takes effect rather than being a
-        // stored preference nothing acts on.
-        gfx_set_font_px(gfx_font_px());
-    }
+        && k_parse_u32(value, &px) && px > 0)
+        gfx_set_font_px((int)px);
 }
 INITCALL(font_config_init, INIT_CONFIG);
 
@@ -135,7 +99,7 @@ int font_config_save_px(int px) {
                ? SETTING_SAVED : SETTING_UNSAVED;
 }
 
-int font_config_px(void) { return g_px ? g_px : gfx_font_px(); }
+int font_config_px(void) { return gfx_font_px(); }
 
 // --- the one place a font change is APPLIED for the machine ---------
 //
@@ -148,10 +112,7 @@ int font_config_px(void) { return g_px ? g_px : gfx_font_px(); }
 // business repainting the user's desktop twice.
 int font_config_apply_px(int px) {
     if (!gfx_set_font_px(px)) return SETTING_INVALID;
-    // The baked font has only its eight sizes, so with no face the
-    // snapped one is the truth; with a face, fontd draws any size.
-    g_px = font_faces_is_builtin() ? gfx_font_px() : px;
-    int r = font_config_save_px(g_px);
+    int r = font_config_save_px(gfx_font_px());   // the baked size it snapped to
     win_server_font_changed();
     return r;
 }
@@ -179,9 +140,10 @@ int font_config_save_face(const char *name) {
 
 // --- the registry descriptor (see setting.h) -------------------------
 //
-// AN INT, NOT THE BAKED LADDER: fontd rasterizes any size, so 13 is as
-// valid as 14 (it was an ENUM of the eight baked sizes, which refused
-// it). The console snaps to a baked size either way (gfx_set_font_px).
+// THE TEXT CONSOLE'S SIZE, and the desktop's only where its font is
+// `builtin`: every other desktop text is `display.scale` times a base size
+// (userland/libs/base/udisplaysize.h). An INT that snaps to the nearest
+// baked size (gfx_set_font_px).
 
 static void font_get(char *out, uint32_t out_size) {
     k_snprintf(out, out_size, "%d", font_config_px());
@@ -265,7 +227,7 @@ static const struct setting g_face_setting = {
 static const struct setting g_font_setting = {
     .who = SETTING_WHO_PERSON,
     .name   = FONT_CONFIG_KEY,
-    .label  = "Size",
+    .label  = "Console text size",
     .type   = SETTING_TYPE_INT,
     .file   = FONT_CONFIG_FILE,
     .category = "Appearance",

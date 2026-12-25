@@ -346,6 +346,7 @@ void open_group(int g);
 const char *staged_value(struct slot *sl);
 // The slot showing setting `name` on this page, or NULL.
 struct slot *slot_find(const char *name);
+void slot_size_follow(void);   // the Size slider's thumb, at a size that has just changed
 int apply_page(void);
 // A machine-wide Apply is waiting on privd's prompt (users D3b).
 int page_admin_pending(void);

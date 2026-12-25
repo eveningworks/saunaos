@@ -4,11 +4,11 @@
 #include "keyboard.h" // KEY_* codes, as delivered by WIN_EV_KEY
 #include <stddef.h>
 
-#define SLIDER_PAD_X   8  // inset so the end thumbs are not half off
-#define SLIDER_TRACK_H 4
-#define SLIDER_THUMB_W 14
-#define SLIDER_TICK_H  4
-#define SLIDER_LABEL_GAP 4
+#define SLIDER_PAD_X   ugfx_px(8)  // inset so the end thumbs are not half off
+#define SLIDER_TRACK_H ugfx_px(4)
+#define SLIDER_THUMB_W ugfx_px(14)
+#define SLIDER_TICK_H  ugfx_px(4)
+#define SLIDER_LABEL_GAP ugfx_px(4)
 
 void uui_slider_init(struct uui_slider *s, const char *const *options, int count) {
     s->x = s->y = s->w = s->h = 0;
@@ -20,6 +20,10 @@ void uui_slider_init(struct uui_slider *s, const char *const *options, int count
     // The theme's, resolved at draw (ui/utheme.h's UUI_COLOR).
     s->bg = s->fg = s->track_bg = s->fill_bg = s->thumb_bg = UUI_COLOR_UNSET;
     s->disabled = 0;
+    s->name_all = 0;
+    s->mark = 0;
+    s->mark_at = -1;
+    s->no_wheel = 0;
 }
 
 void uui_slider_set_options(struct uui_slider *s, const char *const *options, int count) {
@@ -35,8 +39,29 @@ static int track_y(const struct uui_slider *s) {
     return s->y + SLIDER_THUMB_W / 2;
 }
 
-static int track_x0(const struct uui_slider *s) { return s->x + SLIDER_PAD_X; }
-static int track_x1(const struct uui_slider *s) { return s->x + s->w - SLIDER_PAD_X; }
+static int marked(const struct uui_slider *s) {
+    return s->name_all && s->mark && s->mark_at >= 0 && s->mark_at < s->count;
+}
+
+// The widest name. MEASURED BOLD, as the chosen one is
+// drawn, so choosing another moves nothing.
+static int name_w(const struct uui_slider *s) {
+    const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
+    int widest = 0;
+    for (int i = 0; i < s->count; i++) {
+        int w = ugfx_text_width(s->options[i]);
+        if (w > widest) widest = w;
+    }
+    ugfx_set_font(was);
+    return widest;
+}
+
+static int pad_x(const struct uui_slider *s) {
+    int half = s->name_all ? (name_w(s) + 1) / 2 + 1 : 0;   // + 1: a bold glyph's ink may pass its advance
+    return half > SLIDER_PAD_X ? half : SLIDER_PAD_X;
+}
+static int track_x0(const struct uui_slider *s) { return s->x + pad_x(s); }
+static int track_x1(const struct uui_slider *s) { return s->x + s->w - pad_x(s); }
 
 // The x of stop `i`. With one stop the whole track collapses to its
 // start rather than dividing by zero -- a one-option enum is legal (a
@@ -61,11 +86,13 @@ void uui_slider_natural_size(const struct uui_slider *s, int *out_w, int *out_h)
     }
     // Wide enough that the stops are far enough apart to hit: the label
     // width is a floor, and so is one thumb per stop.
-    int by_stops = s->count * (SLIDER_THUMB_W + 8);
+    int by_stops = s->count * (SLIDER_THUMB_W + ugfx_px(8));
     int w = widest + 2 * SLIDER_PAD_X;
     if (by_stops > w) w = by_stops;
+    // Room for five at least, so that two in one column have tracks as long.
+    if (s->name_all) w = (s->count > 5 ? s->count : 5) * (name_w(s) + ugfx_px(24));
     if (out_w) *out_w = w;
-    if (out_h) *out_h = SLIDER_THUMB_W + SLIDER_LABEL_GAP + ugfx_char_h();
+    if (out_h) *out_h = SLIDER_THUMB_W + SLIDER_LABEL_GAP + ugfx_char_h() * (marked(s) ? 2 : 1);
 }
 
 void uui_slider_set_geometry(struct uui_slider *s, int x, int y, int w, int h) {
@@ -121,6 +148,26 @@ void uui_slider_draw(struct ugfx_surface *surf, const struct uui_slider *s) {
     // for named levels is the whole content.
     const char *label = s->options[sel];
     int ly = s->y + SLIDER_THUMB_W + SLIDER_LABEL_GAP;
+    if (s->name_all) {
+        uint32_t dim = uui_state_bg(fg, UUI_STATE_DISABLED);
+        for (int i = 0; i < s->count; i++) {
+            const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(i == sel ? UGFX_FONT_BOLD : UGFX_FONT_REGULAR));
+            int w = ugfx_text_width(s->options[i]);
+            ugfx_draw_string_clipped(surf, stop_x(s, i) - w / 2, ly, w, s->options[i],
+                                     s->disabled || i != sel ? dim : fg, UGFX_TRANSPARENT);
+            ugfx_set_font(was);
+        }
+        if (marked(s)) {
+            // A row of its own, so it may be wider than its stop's share;
+            // at an end stop it stands inside the widget's edge.
+            int w = ugfx_text_width(s->mark), mx = stop_x(s, s->mark_at) - w / 2;
+            if (mx + w > s->x + s->w) mx = s->x + s->w - w;
+            if (mx < s->x) mx = s->x;
+            ugfx_draw_string_clipped(surf, mx, ly + ugfx_char_h(), w, s->mark,
+                                     s->disabled ? dim : UTHEME_ACCENT, UGFX_TRANSPARENT);
+        }
+        return;
+    }
     ugfx_draw_string_clipped(surf, s->x + SLIDER_PAD_X, ly,
                               s->w - 2 * SLIDER_PAD_X, label,
                               s->disabled ? uui_state_bg(fg, UUI_STATE_DISABLED) : fg,
@@ -191,7 +238,7 @@ int uui_slider_key(struct uui_slider *s, int key) {
 }
 
 int uui_slider_wheel(struct uui_slider *s, int notches) {
-    if (s->count <= 0) return 0;
+    if (s->count <= 0 || s->no_wheel) return 0;
     int before = s->selected;
     s->selected -= notches; // wheel up = toward the end, as elsewhere
     if (s->selected < 0) s->selected = 0;

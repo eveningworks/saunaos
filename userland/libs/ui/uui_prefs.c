@@ -6,7 +6,7 @@
 
 #include "ui/uapp.h"
 #include "base/ulog.h"
-#include "base/usetting.h"
+#include "base/udisplaysize.h"
 #include "rt/sys.h"
 #include "query_abi.h"
 #include "ui/ugfx.h"
@@ -145,13 +145,6 @@ static void fit_pages(int *w, int *h, int *min_w) {
 
 static int *field_of(int b) { return (int *)((char *)g_d.edit + g_bound[b].field); }
 
-// What a font size's number shows while its box says "the desktop's".
-static int desktop_font_px(void) {
-    int px = 14;
-    usetting_get_int("system.font.size", &px);
-    return px;
-}
-
 static void bound_to_controls(void) {
     for (int b = 0; b < g_nbound; b++) {
         int v = *field_of(b);
@@ -160,7 +153,7 @@ static void bound_to_controls(void) {
         case B_NUMBER: uui_spinbox_set_value(&g_bound[b].number, v); break;
         case B_FONTSIZE:
             g_bound[b].check.checked = v == 0;
-            uui_spinbox_set_value(&g_bound[b].number, v ? v : desktop_font_px());
+            uui_spinbox_set_value(&g_bound[b].number, v ? v : udisplaysize_px(UDISPLAYSIZE_TEXT_PX, ugfx_scale_pct(), udisplaysize_text()));
             g_bound[b].number.disabled = v == 0;
             break;
         case B_CHOICE:

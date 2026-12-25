@@ -645,7 +645,7 @@ static void titlebar_strip(struct ugfx_surface *s, const struct utheme *t, int x
                            const char *title, int front) {
     uint32_t bar = front ? t->titlebar : t->titlebar_inactive;
     uint32_t ink = front ? t->titlebar_text : t->titlebar_inactive_text;
-    int ch = ugfx_char_h(), tb = ch + ugfx_px(t->titlebar_pad), r = utheme_radius(UTHEME_R_WINDOW);
+    int ch = ugfx_char_h(), tb = utheme_titlebar_h_of(t), r = utheme_radius(UTHEME_R_WINDOW);
     for (int k = 3; k >= 1; k--) uui_glass_round_rect(s, x + 2 - k, y + 3 - k, w + 2 * k, h + 2 * k, r + k, 0, 55, 0);
     uui_fill_round_rect(s, x, y, w, h, r, bar);
     ugfx_fill_rect(s, x, y + tb, w, h - tb, UTHEME_WINDOW_BG);
@@ -670,7 +670,7 @@ static void titlebar_tile(struct ugfx_surface *s, int i, int x, int y, int w, in
     }
     struct utheme t = g_bar_theme;
     utheme_titlebar(&t, choice_word(ctx, i));
-    int ch = ugfx_char_h(), in = ch / 2, tb = ch + ugfx_px(t.titlebar_pad);
+    int ch = ugfx_char_h(), in = ch / 2, tb = utheme_titlebar_h_of(&t);
     uui_fill_round_rect(s, x, y, w, h, ch / 3, desktop_colour());
     struct ugfx_clip saved;
     ugfx_clip_save(s, &saved);

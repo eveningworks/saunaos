@@ -421,18 +421,43 @@ static void measure(int cats) {
     }
 }
 
+// The tallest the card may be: the compositor's room for a popup, asked at an
+// opening (start_menu_find_room()) and never here, which every hover runs.
+static int g_room_h = 1 << 30;
+
+void start_menu_find_room(void) {
+    int x, y, w;
+    uapp_work_area(1, &x, &y, &w, &g_room_h);
+}
+
 static void layout(struct sm_layout *L) {
     int ch = ugfx_char_h();
+    L->cats = folder_count();
+    L->head_h = ch * 4 + 6;
+    L->foot_h = ch * 3 + 9;
+    L->btn = ch * 2 + 8;
     L->item_h = ch * 2 + 10;
+    // The rail does not scroll, so on a short screen its rows close up -- as
+    // far as a line of text allows -- or the footer goes under the taskbar.
+    // Less the gap the compositor keeps off the taskbar (wm_shell.c's place()).
+    int room = g_room_h - (ch / 2 + 2) - L->head_h - L->foot_h - 2 * SM_INSET;
+    if (L->cats && L->cats * L->item_h > room) {
+        L->item_h = room / L->cats;
+        if (L->item_h < ch + 4) L->item_h = ch + 4;
+    }
+    // ...and then the air round the search field and the footer's buttons.
+    for (int *band = &L->head_h; band; band = band == &L->head_h ? &L->foot_h : 0) {
+        int over = L->cats * L->item_h - room, air = *band - L->btn - 6;
+        if (over > air) over = air;
+        if (over <= 0) continue;
+        *band -= over;
+        room += over;
+    }
     // The DETAILED row sets the height cap in every list style, and the
     // width in Detailed and Grid; Compact is narrower (below).
     int det_h = ch * 4;
     L->app_h = g_cfg.list == SM_LIST_COMPACT ? L->item_h
              : g_cfg.list == SM_LIST_GRID ? sm_grid_icon() + ch + 22 : det_h;
-    L->cats = folder_count();
-    L->head_h = ch * 4 + 6;
-    L->foot_h = ch * 3 + 9;
-    L->btn = ch * 2 + 8;
 
     measure(L->cats);
     int side_label = g_m.side;
@@ -489,6 +514,7 @@ static void layout(struct sm_layout *L) {
     int biggest = g_m.biggest;
     int list_h = (biggest + L->cols - 1) / L->cols * L->app_h;
     if (list_h > SM_MAX_ROWS * det_h) list_h = SM_MAX_ROWS * det_h;
+    if (list_h > room) list_h = room;
     int content_h = side_h > list_h ? side_h : list_h;
     L->main_h = content_h + 2 * SM_INSET;
     L->pane_h = L->main_h;

@@ -429,7 +429,7 @@ Appearance > Windows, `desktop.titlebar`): Blue, Light and wide, Soft
 grey, Dark and Classic, changed on every open window at once.
 
 **A theme can draw the controls too**: Settings > Appearance > Theme >
-Windows 95 turns windows, buttons, check boxes, fields and scroll bars into
+Classic 95 turns windows, buttons, check boxes, fields and scroll bars into
 its grey bevels, in its pixel font, on its teal desktop; picking another
 theme gives your wallpaper, corners and font back. A theme is a text file
 anyone can write (`docs/design/theme-design.md`).
@@ -496,14 +496,16 @@ power draw, energy, health, the pack); "Battery low" goes up once at 10%.
 Power offers turning the screen off only, shutting
 down or nothing -- and opening it turns the screen back on.
 
-**Display scale**: Settings > Display > Screen > Scale makes the whole
+**One size for everything**: Settings > Display > Size makes the whole
 desktop 100%, 125%, 150%, 175% or 200% -- text, title bars, the
-taskbar, icons, menus, gaps and the pointer -- with a sample of a
-window and the taskbar at the chosen step and the step recommended for
-the screen. Open windows grow with it, and the pointer is redrawn art at
-every step, not the nearest whole size. First-boot setup asks too
-(Appearance), starting at the recommended step. The font size under Fonts
-is the text size at 100%.
+taskbar, icons, menus, gaps and the pointer -- with a sample window over
+the slider at the size it would be. A new machine starts at the size that
+suits its screen, worked out from its resolution and its width in
+millimetres and marked Recommended; once you pick one, yours stays. Open
+windows grow with it, and the pointer is redrawn art at every step.
+**Text size**, the slider under it, enlarges text alone: 110%, 125% or 150%.
+First-boot setup shows it too (Appearance). Notepad and Terminal can have a
+text size of their own.
 
 **System Settings** is a searchable sidebar of categories -- Display,
 Sound, Network, Appearance, Desktop, Input, Power, Time & Locale,

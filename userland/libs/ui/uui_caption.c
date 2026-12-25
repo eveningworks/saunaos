@@ -5,7 +5,7 @@
 void uui_caption_layout(int style, int bar_h, struct uui_caption *c) {
     c->size = bar_h * 5 / 8;
     c->margin = 1;
-    c->gap = c->close_gap = 0;
+    c->gap = c->close_gap = c->scale = 0;
     // Named and not given by the theme: buttons all the same.
     if (style == UTHEME_CAPTION_PARTS && !ustyle_face(USTYLE_CAPTION_CLOSE, UUI_STATE_REST)) style = UTHEME_CAPTION_QUIET;
     switch (style) {
@@ -32,11 +32,15 @@ void uui_caption_layout(int style, int bar_h, struct uui_caption *c) {
         c->margin = (bar_h - c->h) / 2 + 2;
         break;
     case UTHEME_CAPTION_PARTS:
-        // The theme's own sizes, or a preview's low bar's share of them.
+        // The theme's own sizes, or a preview's low bar's share of them. A bar
+        // made taller by its text has the buttons of the scale it is tall enough for.
+        c->scale = ustyle_fit(USTYLE_M_TITLEBAR, bar_h);
+        ustyle_scale(c->scale);
         c->h = ustyle_metric(USTYLE_M_CAPTION_H, bar_h * 3 / 4);
         c->w = ustyle_metric(USTYLE_M_CAPTION_W, c->h);
         if (c->h > bar_h - 2) { c->w = c->w * (bar_h - 2) / c->h; c->h = bar_h - 2; }
         c->close_gap = ustyle_metric(USTYLE_M_CAPTION_GAP, 0);
+        ustyle_scale(0);
         c->margin = (bar_h - c->h) / 2;
         break;
     default:   // a disc each; a preview's bar may be lower than a window's ever is
@@ -236,7 +240,12 @@ void uui_caption_draw(struct ugfx_surface *s, const struct utheme *t, const stru
             [UUI_CAPTION_CLOSE] = USTYLE_CAPTION_CLOSE, [UUI_CAPTION_RESTORE] = USTYLE_CAPTION_RESTORE,
         };
         const struct ustyle_face *f = ustyle_face(PART[kind], disabled ? UUI_STATE_DISABLED : state);
-        if (f) { ustyle_draw(s, f, x, y, c->w, c->h, t->control_bg); return; }
+        if (f) {
+            int was = ustyle_scale(c->scale);
+            ustyle_draw(s, f, x, y, c->w, c->h, t->control_bg);
+            ustyle_scale(was);
+            return;
+        }
         style = UTHEME_CAPTION_QUIET;
     }
     // A disc's glyph contrasts with the disc; every other style's sits on the

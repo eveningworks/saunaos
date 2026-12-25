@@ -52,6 +52,16 @@ struct uui_slider {
     // Settings prints the registry's `unavailable` text above the
     // control; see abi/setting_abi.h).
     int disabled;
+
+    // EVERY STOP NAMED under its tick, rather than the current one alone:
+    // for a few short names a person compares (100% 125% 150%). The app
+    // sets it before layout; the track is inset to keep the end names
+    // inside. `mark` is one stop's note under its name ("Recommended"),
+    // at `mark_at`; NULL for none.
+    int name_all;
+    const char *mark;
+    int mark_at;
+    int no_wheel;       // the page under it scrolls instead
 };
 
 void uui_slider_init(struct uui_slider *s, const char *const *options, int count);
@@ -59,7 +69,8 @@ void uui_slider_set_options(struct uui_slider *s, const char *const *options, in
 
 // The natural size wants room for the track plus the WIDEST option's
 // label underneath -- measured over every option, never just the
-// current one, or the control would resize as the user drags it.
+// current one, or the control would resize as the user drags it. With
+// `name_all`, room for all of them side by side.
 void uui_slider_natural_size(const struct uui_slider *s, int *out_w, int *out_h);
 void uui_slider_set_geometry(struct uui_slider *s, int x, int y, int w, int h);
 void uui_slider_draw(struct ugfx_surface *surf, const struct uui_slider *s);

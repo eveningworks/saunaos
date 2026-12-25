@@ -5,6 +5,7 @@
 // text when the control is a list. Which control a setting gets is
 // decided here from what its values ARE -- see pick_kind().
 #include "apps/system/settings/settings_internal.h"
+#include "base/udisplaysize.h" // the desktop's size
 #include "base/upriv.h"       // upriv_strerror
 #include "base/ushortcuts.h"  // SHORTCUT_UNBOUND
 #include "base/usetting_schema.h" // WhenUnmet= and Requires=, read from the declaration
@@ -318,22 +319,31 @@ void load_slot(struct slot *sl, int idx) {
     }
 
     const struct usaver_opt *o = opt_of(idx);
-    for (int c = 0; ; c++) {
+    // THE DESKTOP'S SIZE IS SHOWN AS A SIZE: `auto` is no stop on its slider,
+    // and while it is the value the one in effect is where the thumb stands
+    // -- not staged, so it is stored only once a person moves it.
+    int is_size = !o && !strcmp(g_name[idx], UDISPLAYSIZE_SETTING);
+    char now[SETTING_ABI_VALUE_MAX];
+    strlcpy(now, g_value[idx], sizeof now);
+    if (is_size && !strcmp(now, UDISPLAYSIZE_AUTO)) snprintf(now, sizeof now, "%d", ugfx_scale_pct());
+    int c = 0;
+    for (int at = 0; ; at++) {
         // THE RAW VALUE IS WHAT GETS STORED; the label is what is shown.
         char raw[SETTING_ABI_VALUE_MAX], disp[SETTING_ABI_LABEL_MAX];
         if (o) {
-            if (c >= o->choice_count) break;
-            strlcpy(raw, o->choice[c], sizeof raw);
+            if (at >= o->choice_count) break;
+            strlcpy(raw, o->choice[at], sizeof raw);
             usaver_display(raw, disp, sizeof disp);
         } else {
             struct setting_msg m;
             memset(&m, 0, sizeof m);
             m.op = SETTING_OP_CHOICE;
             m.index = idx;
-            m.choice = c;
+            m.choice = at;
             if (usetting_dispatch(&m) != 0) break; // past the last one
             strlcpy(raw, m.value, sizeof raw);
             strlcpy(disp, m.label, sizeof disp);
+            if (is_size && !strcmp(raw, UDISPLAYSIZE_AUTO)) continue;
         }
         if (!UGROW(sl->choice, sl->choice_cap, c + 1) || !UGROW(sl->choice_raw, sl->raw_cap, c + 1) ||
             !UGROW(sl->choice_ptr, sl->ptr_cap, c + 1)) {
@@ -342,13 +352,13 @@ void load_slot(struct slot *sl, int idx) {
         }
         strlcpy(sl->choice_raw[c], raw, sizeof sl->choice_raw[c]);
         strlcpy(sl->choice[c], disp, sizeof sl->choice[c]);
-        if (strcmp(raw, g_value[idx]) == 0) {
+        if (strcmp(raw, now) == 0) {
             sl->baseline = c;
             sl->staged = c;
         }
-        sl->choice_count = c + 1;
+        sl->choice_count = ++c;
     }
-    for (int c = 0; c < sl->choice_count; c++) sl->choice_ptr[c] = sl->choice[c];
+    for (c = 0; c < sl->choice_count; c++) sl->choice_ptr[c] = sl->choice[c];
     sl->kind = pick_kind(sl, idx);
 
     sl->radio.options = sl->choice_ptr;
@@ -360,6 +370,13 @@ void load_slot(struct slot *sl, int idx) {
     sl->combo.list.selected = sl->staged;
     uui_slider_set_options(&sl->slider, sl->choice_ptr, sl->choice_count);
     sl->slider.selected = sl->staged;
+    // Every stop named, and the wheel left to the page: a sweep past one of
+    // these would resize the desktop at the next Apply.
+    sl->slider.name_all = sl->slider.no_wheel = is_size || (!o && !strcmp(g_name[idx], UDISPLAYSIZE_TEXT_SETTING));
+    sl->slider.mark = 0;
+    int best = is_size ? udisplaysize_recommended() : 0;   // 0: the screen does not say how wide it is
+    for (c = 0; best && c < sl->choice_count; c++)
+        if (atoi(sl->choice_raw[c]) == best) { sl->slider.mark = "Recommended"; sl->slider.mark_at = c; }
     uui_segmented_init(&sl->seg, sl->choice_ptr, sl->choice_count, sl->staged);
     sl->seg.snug = 1;   // fits_segmented() measured it so
     uui_switch_init(&sl->sw, sl->on_idx >= 0 && sl->staged == sl->on_idx);
@@ -367,6 +384,15 @@ void load_slot(struct slot *sl, int idx) {
     if (sl->kind == CTRL_GALLERY) preview_attach(sl, idx);
     if (sl->kind == CTRL_COLOURS) dots_attach(sl, idx);
     set_slot_enabled(sl, idx);
+}
+
+// `auto` SHOWS THE SIZE IN EFFECT, which fontd changes AFTER the setting: a
+// slot loaded between the two has the old one. Called when the font moves.
+void slot_size_follow(void) {
+    struct slot *sl = slot_find(UDISPLAYSIZE_SETTING);
+    if (!sl || sl->staged != sl->baseline || strcmp(g_value[sl->setting], UDISPLAYSIZE_AUTO)) return;
+    for (int c = 0; c < sl->choice_count; c++)
+        if (atoi(sl->choice_raw[c]) == ugfx_scale_pct()) sl->baseline = sl->staged = sl->slider.selected = c;
 }
 
 // Widget=colours: each choice's dot from `Colour.<value>=` -- RRGGBB, or
@@ -954,42 +980,25 @@ static void draw_glass(struct ugfx_surface *s, const struct uui_custom *c) {
     preview_glass(s, c->x, c->y, c->w, c->h);
 }
 
-// DISPLAY > SCALE'S SAMPLE (mockup S2): a window and the taskbar at the
-// STAGED step, at the size they would be, and the step this screen
-// would be recommended.
-#define SET_SCALE "display.scale"
+// DISPLAY > SIZE'S SAMPLE, above its slider (mockup A, 2026-12-25): a
+// window at the STAGED step, as large as it would be.
 static struct uui_custom g_scale_sample;
 static struct uui_scalesample g_ss;
 static int g_ss_opened;
-static struct uui_label g_scale_note;
-static char g_scale_note_text[96];
+static uint32_t g_ss_gen;   // the session font it was opened for
 
 static void draw_scale(struct ugfx_surface *s, const struct uui_custom *c) {
-    struct slot *sl = slot_find(SET_SCALE);
-    int pct = sl ? atoi(staged_value(sl)) : 100, text_px = 0;
-    if (pct < 100 || pct > 200) pct = 100;
-    if (usetting_get_int("system.font.size", &text_px) < 0 || text_px <= 0) text_px = 13;
-    if (!g_ss_opened) { uui_scalesample_open(&g_ss); g_ss_opened = 1; }
-    uui_scalesample_draw(s, &g_ss, c->x, c->y, c->w, c->h, pct, text_px);
-    uapp_logf_layout("settings: scale sample %d%%\n", pct);
+    struct slot *sl = slot_find(UDISPLAYSIZE_SETTING), *tx = slot_find(UDISPLAYSIZE_TEXT_SETTING);
+    int pct = udisplaysize_pct(sl ? staged_value(sl) : "", 0);
+    int text = udisplaysize_text_pct(tx ? staged_value(tx) : "");
+    if (g_ss_opened && g_ss_gen != ugfx_font_generation()) { uui_scalesample_close(&g_ss); g_ss_opened = 0; }
+    if (!g_ss_opened) { uui_scalesample_open(&g_ss); g_ss_opened = 1; g_ss_gen = ugfx_font_generation(); }
+    uui_scalesample_draw(s, &g_ss, c->x, c->y, c->w, c->h, pct, text);
+    uapp_logf_layout("settings: scale sample %d%% text %d%%\n", pct, text);
 }
 
 static int emit_page_previews(struct uui_item *out, int n, int i) {
     const char *nm = g_slot[i].setting >= 0 ? g_name[g_slot[i].setting] : "";
-    if (!strcmp(nm, SET_SCALE)) {
-        g_scale_sample = (struct uui_custom){ .w = 0, .h = ugfx_char_h() * 13, .draw = draw_scale };
-        out[n++] = (struct uui_item){ .ops = &uui_custom_ops, .widget = &g_scale_sample,
-                                      .flags = UUI_FILL_W, .name = "scale_sample" };
-        struct query_display d;
-        memset(&d, 0, sizeof d);
-        sys_query_record(QUERY_DISPLAY, 0, &d, sizeof d);
-        snprintf(g_scale_note_text, sizeof g_scale_note_text,
-                 "Recommended for this %u \xc3\x97 %u screen: %d%%", (unsigned)d.width,
-                 (unsigned)d.height, uui_scale_recommended((int)d.width, (int)d.width_mm));
-        uui_label_init(&g_scale_note, g_scale_note_text);
-        out[n++] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_scale_note,
-                                      .flags = UUI_FILL_W, .name = "scale_note" };
-    }
     if (!strcmp(nm, SET_GLASS)) {
         g_glass = (struct uui_custom){ .w = 0, .h = ugfx_char_h() * 12, .draw = draw_glass };
         out[n++] = (struct uui_item){ .ops = &uui_custom_ops, .widget = &g_glass,
@@ -1004,7 +1013,15 @@ static int emit_page_previews(struct uui_item *out, int n, int i) {
     return n;
 }
 
-static void emit_screen(struct uui_item *out, int *n) {
+// ABOVE the row it is about, as the saver's monitor is.
+static void emit_screen(struct uui_item *out, int *n, const char *setting) {
+    if (!strcmp(setting, UDISPLAYSIZE_SETTING)) {
+        // The height is fixed by the LARGEST step, so a drag reflows nothing.
+        g_scale_sample = (struct uui_custom){ .w = 0, .h = UUI_SCALESAMPLE_TALL, .draw = draw_scale };
+        out[(*n)++] = (struct uui_item){ .ops = &uui_custom_ops, .widget = &g_scale_sample,
+                                         .flags = UUI_FILL_W, .name = "scale_sample" };
+    }
+    if (strcmp(setting, SET_RESOLUTION)) return;
     struct query_display d;
     memset(&d, 0, sizeof d);
     sys_query_record(QUERY_DISPLAY, 0, &d, sizeof d);
@@ -1062,10 +1079,10 @@ void relayout_page(void) {
     // An effect's options live in its Settings... dialog, not on the page.
     int page_slots = (g_saver_slot >= 0 && owner_uses_dialog(g_page_owner_kind))
                      ? g_saver_slot : g_slot_count;
-    if (slot_find(SET_RESOLUTION)) emit_screen(PAGE, &n);   // the page's top, as D1
     for (int i = 0; i < page_slots; i++) {
         struct slot *sl = &g_slot[i];
         if (slot_hidden(i) || slot_is_advanced(sl)) continue;   // advanced: below
+        if (sl->setting >= 0) emit_screen(PAGE, &n, g_name[sl->setting]);
         // THE SAVER GALLERY'S MONITOR, above it: the chosen saver, big.
         if (sl->setting >= 0 && sl->kind == CTRL_GALLERY && !strcmp(g_name[sl->setting], OWNER_SAVER)) {
             g_monitor = (struct uui_custom){ .w = 0, .h = ugfx_char_h() * 11, .draw = draw_monitor, .state = sl };

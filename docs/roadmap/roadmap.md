@@ -568,12 +568,12 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 ### Theme engine
 
-**Status (2026-12-25; `theme:`):** last shipped: stage 1 -- a theme's `[parts]`, `[metrics]`, `[glyphs]`, `[font]` and pictures (`ui/ustyle.h`), and Windows 95 with windows, buttons, check boxes, fields and scroll bars. Next: stage 2, the other widgets.
+**Status (2026-12-25; `theme:`):** last shipped: stage 1 -- a theme's `[parts]`, `[metrics]`, `[glyphs]`, `[font]` and pictures (`ui/ustyle.h`), Classic 95 with windows, buttons, check boxes, fields and scroll bars, its marks drawn for 125 % and 150 % too; and one size for the desktop (`display.scale`, `auto`) with a text size on top of it (`display.text_size`). Next: stage 2, the other widgets.
 
 - [ ] Theme parts, stage 2: tabs, menus, lists and their selection, progress, sliders, group boxes, status bars, switches, tooltips
 - [ ] Theme parts, stage 3: the taskbar and the Start menu -- a 28 px bar, a labelled Start button, a cascading menu a theme asks for
 - [ ] Theme parts, stage 4: a Parts page in the Theme Editor -- a part, its states, its layers and a large preview
-- [ ] A selected row's TEXT has no role of its own -- Windows 95's navy selection needs white text, so its rows are pale for now
+- [ ] A selected row's TEXT has no role of its own -- Classic 95's navy selection needs white text, so its rows are pale for now
 - [ ] A scroll bar's arrows have no pressed look and do not repeat while held
 - [ ] A check box and a radio button have no held-down look -- they switch on the press; Windows 95 greys one until it is let go
 - [ ] Deleting an imported theme leaves its picture folder behind

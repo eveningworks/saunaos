@@ -26,8 +26,16 @@ It reads these settings and republishes whenever one moves:
 |---|---|
 | `system.font.face` | the UI face (menus, labels, titles): the filename without the extension, or `builtin` |
 | `system.font.mono` | the monospace face (terminals, code), the same way |
-| `system.font.size` | the em size in pixels, shared by both |
-| `desktop.theme`, `desktop.theme_font` | the theme in use may name its own interface face and size (`[font]`, `docs/design/theme-design.md`), which then stands in for the first and third above; `desktop.theme_font=off` keeps yours |
+| `display.scale` | the desktop's size: text is 14 px at 100, both faces alike. `auto`, the default, is the size that suits the screen |
+| `display.text_size` | text alone, times that: 100, 110, 125 or 150 |
+| `desktop.theme`, `desktop.theme_font` | the theme in use may name its own interface face and size (`[font]`, `docs/design/theme-design.md`), which then stands in for the interface face, at its own size times both; `desktop.theme_font=off` keeps yours |
+
+**`auto`** is worked out once, as fontd starts, from the screen's width in
+pixels and in millimetres (`base/udisplaysize.h`): 100, 125, 150, 175 or 200.
+A screen that reports no dimensions is 100. Another resolution picked later
+does not change the size of everything there and then; the next sign-in does.
+
+`system.font.size` is the text console's (`fontsize`), and not read here.
 
 **One per session** (users D3c, as Windows runs a `fontdrvhost` per
 session): it runs as the signed-in account, so `display.scale` is that
@@ -39,7 +47,7 @@ the desktop waits for the new one.
 Ask it what it is doing with `diag font` at the serial console:
 
     # diag font
-    size 14px at 100%, generation 4
+    size 14px at 100%, text at 100%, generation 4
     ui: liberation-sans
       regular  14x15 cell, line 13, 101 glyphs, proportional
       bold     14x15 cell, line 13, 101 glyphs, proportional
@@ -52,9 +60,12 @@ The generation is bumped once every weight of a republish is in place
 move, so it is what anything waiting on a font change should wait on.
 
 A PIXEL FONT -- a face whose file says it was drawn for one size -- is
-drawn at that size, or a whole multiple of it, and never smoothed. Its other
+drawn at that size and never smoothed. Its other
 sizes are files of their own, `/usr/share/fonts/strikes/<face>-<px>.ttf`, and
-fontd takes the one nearest the size asked for, `display.scale` included.
+fontd takes the one nearest the size asked for, both sliders included. So a
+small step may look the same: wine-sans has 13, 16 and 20 px. **A size that
+only doubled dots would come near is Liberation Sans's**, smoothed, at exactly
+that size: `diag font` still names the face the settings ask for.
 
 ## Why it is a program and not part of the kernel
 

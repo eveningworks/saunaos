@@ -763,7 +763,11 @@ static void on_resize(struct uapp *a, int w, int h) {
     apply_split(a);
 }
 
-static void on_font(struct uapp *a) { apply_split(a); }
+static void on_font(struct uapp *a) {
+    ugfx_font_title();   // the header's labels hold this font: made again in place, at the new size
+    slot_size_follow();
+    apply_split(a);
+}
 
 // Every visible sidebar row, with the y a click should land on --
 // reported by the app, not re-derived in Python. `depth` is 0 for a

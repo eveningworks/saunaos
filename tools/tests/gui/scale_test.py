@@ -12,8 +12,10 @@ WHAT THIS ASSERTS THAT "THE TEXT GOT BIGGER" WOULD NOT
   desktop at 100%, is the strip's colour at 150%.
 * AN OPEN WINDOW GROWS BY THE RATIO (WM_DPICHANGED's rule), and is kept
   above the taskbar; back at 100% it is the size it was, within a pixel.
-* THE SAMPLE IS AT THE STEP: its taskbar band is 48 x scale rows of the
-  strip's colour, counted in the screendump.
+* THE SAMPLE IS AT THE STEP: its title bar is a text line and 14 px at the
+  scale, rows of its colour counted in the screendump. Left open while the
+  size goes back to `auto`, it follows the size in effect: Settings hears of
+  the setting before fontd has changed the size.
 * THE MAXIMIZE SQUARE FITS ITS DISC at both sizes (the button grows with
   the scale, as with the font): the disc flood-filled from the button's
   hit area, the glyph -- the pixels far from the disc's own colour, light
@@ -36,7 +38,9 @@ nothing reddens "the window grows by half" and the round trip after it
 100% wait at once). square_h() answering glyph_h() and square_outline()
 straddling the edge line (the maximize glyph as 9d0c6d5f3 drew it)
 reddens the 150% maximize check; at 100% the button is 18 px, where the
-two draw the same pixels. Leaves `display.scale` unset.
+two draw the same pixels. slot_size_follow() (settings/set_page.c) doing
+nothing reddens "the sample follows an automatic size". Leaves
+`display.scale` unset.
 """
 
 RUNNER = {
@@ -46,6 +50,7 @@ RUNNER = {
 
 import argparse
 import os
+import re
 import sys
 import tempfile
 
@@ -56,7 +61,12 @@ from qmp_test import QMPSession                 # noqa: E402
 import port_guard                               # noqa: E402
 from harness import Results, poll               # noqa: E402
 
-STRIP = (30, 30, 34)   # uui_scalesample's taskbar
+TITLE = (47, 92, 160)   # uui_scalesample's title bar
+
+
+def sample_title(pct):
+    """The sample's title bar at a step: uui_scalesample.c's line + K(14), the text 14 px at 100 %."""
+    return (14 * pct + 50) // 100 * 6 // 5 + (14 * pct + 50) // 100
 
 
 def rgb(v):
@@ -147,7 +157,7 @@ def main():
 
     with DebugConsole(args.sock) as dbg:
         dbg.settle()
-        for k in ("display.scale", "desktop.taskbar.height", "desktop.taskbar.float"):
+        for k in ("display.scale", "display.text_size", "desktop.taskbar.height", "desktop.taskbar.float"):
             dbg.send(f"sh config unset {k}")
         for _ in range(12):
             left = [w for w in dbg.windows() if not w.get("popup") and not w.get("dialog")]
@@ -254,15 +264,46 @@ def main():
             dbg.settle()
             s = sample()
             im = shot("sample.png")
-            x = s[0] + s[2] - 6   # the strip's right end, clear of the button
-            rows = sum(1 for y in range(s[1], s[1] + s[3]) if im.getpixel((x, y)) == STRIP)
-            res.check("Settings' sample draws the taskbar at the step: 72 rows at 150%",
-                      near(rows, 72, 1), f"{rows} strip rows in the sample at {s}")
+            def title_rows(im, s):   # mid-width: past the title, short of the X
+                return sum(1 for y in range(s[1], s[1] + s[3]) if im.getpixel((s[0] + s[2] // 2, y)) == TITLE)
+            rows, want = title_rows(im, s), sample_title(150)
+            res.check(f"Settings' sample draws its window at the step: a title bar of {want} rows at 150%",
+                      near(rows, want, 1), f"{rows} title rows in the sample at {s}")
+            set_scale(100)   # `auto`, which is 100% on this screen
+            want = sample_title(100)
+            rows = 0
+
+            def followed():
+                nonlocal rows
+                dbg.settle()
+                rows = title_rows(shot("follow.png"), sample())
+                return near(rows, want, 1)
+            res.check(f"the sample follows an automatic size: {want} rows once the desktop is back at 100%",
+                      poll(followed, 8), f"{rows} title rows")
+            set_scale(150)
+            w1 = poll(lambda: (lambda w: w if w and near(w["w"], w0["w"] * 3 // 2, 3) else None)(notepad()), 5) \
+                or notepad()
         else:
             res.check("Settings shows the scale sample", False, r)
         w = next((w for w in dbg.windows() if w["title"] == "System Settings"), None)
         if w:
             dbg.send(f"gui close {w['z']}")
+
+        # --- text alone -----------------------------------------------------
+        # `display.text_size` on top of 100%: fontd draws the text larger, and
+        # what is not text -- the taskbar's height -- stays.
+        set_scale(100)
+
+        def ui_line():
+            m = re.search(r"ui:.*?regular\s+\d+x\d+ cell, line (\d+)", dbg.send("diag font") or "", re.S)
+            return int(m.group(1)) if m else 0
+        line0 = ui_line()
+        dbg.send("sh config set display.text_size 150")
+        line1 = poll(lambda: (lambda n: n if n > line0 else None)(ui_line()), 20) or ui_line()
+        res.check("Text size 150% draws text half as large again", near(line1, line0 * 3 // 2, 2), f"line {line0} -> {line1}")
+        res.check("...and leaves the taskbar its height", dbg.taskbar()["h"] == 48, f"h {dbg.taskbar()['h']}")
+        dbg.send("sh config unset display.text_size")
+        res.check("...and back", poll(lambda: ui_line() == line0, 20), f"line {ui_line()}")
 
         # --- back to 100% ---------------------------------------------------
         t = set_scale(100)

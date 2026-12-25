@@ -2183,4 +2183,4 @@ Writing `desktop.wallpaper.type=picture` and then
 `desktop.background_colour=blue` leaves the colour as it was: the second is
 refused, and `usetting_set()`'s answer is the only sign. Set the one required
 first and the one requiring it after; undo in the opposite order
-(`utheme_apply()`; found with Windows 95's teal still there under Light).
+(`utheme_apply()`; found with Classic 95's teal still there under Light).

@@ -1,7 +1,8 @@
-// A theme's PARTS (ui/ustyle.h): the shipped Windows 95 file reads with nothing refused and its button,
+// A theme's PARTS (ui/ustyle.h): the shipped Classic 95 file reads with nothing refused and its button,
 // check box, radio button, field and scrollbar are the dots Windows draws; a theme without parts leaves
 // every widget alone; what a file gets wrong costs that part and no other; a picture is stretched between
 // its borders, and one that is missing, too big or named by a path gives the widget its own drawing back;
+// each of its marks at 125 and 150 % is Windows' own there, and one drawn for 100 % alone grows with the scale;
 // a theme saved and read again is the same style; and the pixel font is dots at its own sizes alone.
 //
 // Prints one line per check and exits with the number of failures.
@@ -10,7 +11,11 @@
 #include <string.h>
 #include "uitest.h"
 #include "ttf.h"
+#include "font_shm.h"
+#include "syscall_abi.h"
+#include "rt/sys.h"
 #include "base/ufile.h"
+#include "base/ufontface.h"
 #include "base/uthemepath.h"
 #include "base/usetting.h"
 #include "ui/ustyle.h"
@@ -51,12 +56,12 @@ static int load(const char *stem, struct utheme *t) {
     return bad;
 }
 
-static void windows95(void) {
+static void classic95(void) {
     struct utheme t;
-    int bad = load("windows-95", &t);
+    int bad = load("classic-95", &t);
     char d[64];
     snprintf(d, sizeof d, "%d line(s) refused", bad);
-    utest_check_detail(bad == 0, "the Windows 95 theme reads, every line of it", d);
+    utest_check_detail(bad == 0, "the Classic 95 theme reads, every line of it", d);
     utheme_set(&t);
 
     ground();
@@ -140,6 +145,212 @@ static void windows95(void) {
         "WLFFFKFFFFKFFFDK", "WLFKKKKKKFKFFFDK", "WLFKKKKKKFKFFFDK", "WLFKFFFFKKKFFFDK", "WLFKFFFFKFFFFFDK",
         "WLFKFFFFKFFFFFDK", "WLFKKKKKKFFFFFDK", "WLFFFFFFFFFFFFDK", "WDDDDDDDDDDDDDDK", "KKKKKKKKKKKKKKKK" };
     dots("the restore button and its two windows", 10, 10, RESTORE, 14);
+}
+
+// The display scale, as fontd's beacon gives it.
+static void scale(int pct) {
+    static struct font_beacon *b;
+    if (!b) {
+        int fd = sys_shm_open(FONT_BEACON_NAME, sizeof *b, SHM_CREATE | SHM_PUBLIC);
+        b = sys_mmap(0, sizeof *b, SYS_PROT_READ | SYS_PROT_WRITE, SYS_MAP_SHARED, fd, 0);
+        b->magic = FONT_BEACON_MAGIC;
+    }
+    b->scale_pct = (uint32_t)pct;
+    b->generation++;
+    ugfx_font_recheck();
+    utest_checkf(ugfx_scale_pct() == pct, "the display scale is %d %%", ugfx_scale_pct());
+}
+
+static void part(const char *what, enum ustyle_part p, unsigned st, int w, int h, const char *const *rows) {
+    const struct ustyle_face *f = ustyle_face(p, st);
+    ground();
+    if (f) ustyle_draw(&g_s, f, 10, 10, w, h, UTHEME_BUTTON_BG);
+    dots(what, 10, 10, rows, h);
+}
+
+// The inked box of a part's black dots in a w x h rect.
+static void black(enum ustyle_part p, unsigned st, int w, int h, int *bx, int *by, int *bw, int *bh) {
+    const struct ustyle_face *f = ustyle_face(p, st);
+    int x0 = w, y0 = h, x1 = -1, y1 = -1;
+    ground();
+    if (f) ustyle_draw(&g_s, f, 10, 10, w, h, UTHEME_BUTTON_BG);
+    for (int y = 2; y < h - 2; y++)
+        for (int x = 2; x < w - 2; x++) {
+            if (at(10 + x, 10 + y)) continue;
+            if (x < x0) x0 = x;
+            if (x > x1) x1 = x;
+            if (y < y0) y0 = y;
+            if (y > y1) y1 = y;
+        }
+    *bx = x0; *by = y0; *bw = x1 - x0 + 1; *bh = y1 - y0 + 1;
+}
+
+static int theme(const char *stem, const char *body, struct utheme *t);
+
+static void scaled(void) {
+    static const char *const MIN125[] = {
+        "WWWWWWWWWWWWWWWWWWWWK", "WLLLLLLLLLLLLLLLLLLDK", "WLFFFFFFFFFFFFFFFFFDK", "WLFFFFFFFFFFFFFFFFFDK",
+        "WLFFFFFFFFFFFFFFFFFDK", "WLFFFFFFFFFFFFFFFFFDK", "WLFFFFFFFFFFFFFFFFFDK", "WLFFFFFFFFFFFFFFFFFDK",
+        "WLFFFFFFFFFFFFFFFFFDK", "WLFFFFFFFFFFFFFFFFFDK", "WLFFFFFFFFFFFFFFFFFDK", "WLFFFFFFFFFFFFFFFFFDK",
+        "WLFFFFFFFFFFFFFFFFFDK", "WLFFFKKKKKKKKFFFFFFDK", "WLFFFKKKKKKKKFFFFFFDK", "WLFFFFFFFFFFFFFFFFFDK",
+        "WLFFFFFFFFFFFFFFFFFDK", "WDDDDDDDDDDDDDDDDDDDK", "KKKKKKKKKKKKKKKKKKKKK" };
+    static const char *const MAX125[] = {
+        "WWWWWWWWWWWWWWWWWWWWK", "WLLLLLLLLLLLLLLLLLLDK", "WLFFFFFFFFFFFFFFFFFDK", "WLFFFFFFFFFFFFFFFFFDK",
+        "WLFFKKKKKKKKKKKFFFFDK", "WLFFKKKKKKKKKKKFFFFDK", "WLFFKFFFFFFFFFKFFFFDK", "WLFFKFFFFFFFFFKFFFFDK",
+        "WLFFKFFFFFFFFFKFFFFDK", "WLFFKFFFFFFFFFKFFFFDK", "WLFFKFFFFFFFFFKFFFFDK", "WLFFKFFFFFFFFFKFFFFDK",
+        "WLFFKFFFFFFFFFKFFFFDK", "WLFFKFFFFFFFFFKFFFFDK", "WLFFKKKKKKKKKKKFFFFDK", "WLFFFFFFFFFFFFFFFFFDK",
+        "WLFFFFFFFFFFFFFFFFFDK", "WDDDDDDDDDDDDDDDDDDDK", "KKKKKKKKKKKKKKKKKKKKK" };
+    static const char *const RESTORE125[] = {
+        "WWWWWWWWWWWWWWWWWWWWK", "WLLLLLLLLLLLLLLLLLLDK", "WLFFFFFFFFFFFFFFFFFDK", "WLFFFFFFFFFFFFFFFFFDK",
+        "WLFFFFFKKKKKKKKKFFFDK", "WLFFFFFKKKKKKKKKFFFDK", "WLFFFFFKFFFFFFFKFFFDK", "WLFFFFFKFFFFFFFKFFFDK",
+        "WLFFKKKKKKKKKFFKFFFDK", "WLFFKKKKKKKKKFFKFFFDK", "WLFFKFFFFFFFKKKKFFFDK", "WLFFKFFFFFFFKFFFFFFDK",
+        "WLFFKFFFFFFFKFFFFFFDK", "WLFFKFFFFFFFKFFFFFFDK", "WLFFKKKKKKKKKFFFFFFDK", "WLFFFFFFFFFFFFFFFFFDK",
+        "WLFFFFFFFFFFFFFFFFFDK", "WDDDDDDDDDDDDDDDDDDDK", "KKKKKKKKKKKKKKKKKKKKK" };
+    static const char *const CLOSE125[] = {
+        "WWWWWWWWWWWWWWWWWWWWK", "WLLLLLLLLLLLLLLLLLLDK", "WLFFFFFFFFFFFFFFFFFDK", "WLFFFFFFFFFFFFFFFFFDK",
+        "WLFFFFFFFFFFFFFFFFFDK", "WLFFFFKKFFFFFKKFFFFDK", "WLFFFFKKKFFFKKKFFFFDK", "WLFFFFFKKKFKKKFFFFFDK",
+        "WLFFFFFFKKKKKFFFFFFDK", "WLFFFFFFFKKKFFFFFFFDK", "WLFFFFFFKKKKKFFFFFFDK", "WLFFFFFKKKFKKKFFFFFDK",
+        "WLFFFFKKKFFFKKKFFFFDK", "WLFFFFKKFFFFFKKFFFFDK", "WLFFFFFFFFFFFFFFFFFDK", "WLFFFFFFFFFFFFFFFFFDK",
+        "WLFFFFFFFFFFFFFFFFFDK", "WDDDDDDDDDDDDDDDDDDDK", "KKKKKKKKKKKKKKKKKKKKK" };
+    static const char *const UP125[] = {
+        "LLLLLLLLLLLLLLLLLLLK", "LWWWWWWWWWWWWWWWWWDK", "LWFFFFFFFFFFFFFFFFDK", "LWFFFFFFFFFFFFFFFFDK",
+        "LWFFFFFFFFFFFFFFFFDK", "LWFFFFFFFFFFFFFFFFDK", "LWFFFFFFFFFFFFFFFFDK", "LWFFFFFFFKFFFFFFFFDK",
+        "LWFFFFFFKKKFFFFFFFDK", "LWFFFFFKKKKKFFFFFFDK", "LWFFFFKKKKKKKFFFFFDK", "LWFFFKKKKKKKKKFFFFDK",
+        "LWFFFFFFFFFFFFFFFFDK", "LWFFFFFFFFFFFFFFFFDK", "LWFFFFFFFFFFFFFFFFDK", "LWFFFFFFFFFFFFFFFFDK",
+        "LWFFFFFFFFFFFFFFFFDK", "LWFFFFFFFFFFFFFFFFDK", "LDDDDDDDDDDDDDDDDDDK", "KKKKKKKKKKKKKKKKKKKK" };
+    static const char *const DOWN125[] = {
+        "LLLLLLLLLLLLLLLLLLLK", "LWWWWWWWWWWWWWWWWWDK", "LWFFFFFFFFFFFFFFFFDK", "LWFFFFFFFFFFFFFFFFDK",
+        "LWFFFFFFFFFFFFFFFFDK", "LWFFFFFFFFFFFFFFFFDK", "LWFFFFFFFFFFFFFFFFDK", "LWFFFFFFFFFFFFFFFFDK",
+        "LWFFFKKKKKKKKKFFFFDK", "LWFFFFKKKKKKKFFFFFDK", "LWFFFFFKKKKKFFFFFFDK", "LWFFFFFFKKKFFFFFFFDK",
+        "LWFFFFFFFKFFFFFFFFDK", "LWFFFFFFFFFFFFFFFFDK", "LWFFFFFFFFFFFFFFFFDK", "LWFFFFFFFFFFFFFFFFDK",
+        "LWFFFFFFFFFFFFFFFFDK", "LWFFFFFFFFFFFFFFFFDK", "LDDDDDDDDDDDDDDDDDDK", "KKKKKKKKKKKKKKKKKKKK" };
+    static const char *const MIN150[] = {
+        "WWWWWWWWWWWWWWWWWWWWWWWWK", "WLLLLLLLLLLLLLLLLLLLLLLDK", "WLFFFFFFFFFFFFFFFFFFFFFDK",
+        "WLFFFFFFFFFFFFFFFFFFFFFDK", "WLFFFFFFFFFFFFFFFFFFFFFDK", "WLFFFFFFFFFFFFFFFFFFFFFDK",
+        "WLFFFFFFFFFFFFFFFFFFFFFDK", "WLFFFFFFFFFFFFFFFFFFFFFDK", "WLFFFFFFFFFFFFFFFFFFFFFDK",
+        "WLFFFFFFFFFFFFFFFFFFFFFDK", "WLFFFFFFFFFFFFFFFFFFFFFDK", "WLFFFFFFFFFFFFFFFFFFFFFDK",
+        "WLFFFFFFFFFFFFFFFFFFFFFDK", "WLFFFFFFFFFFFFFFFFFFFFFDK", "WLFFFFFFFFFFFFFFFFFFFFFDK",
+        "WLFFFFFFFFFFFFFFFFFFFFFDK", "WLFFFFFFFFFFFFFFFFFFFFFDK", "WLFFFKKKKKKKKKKFFFFFFFFDK",
+        "WLFFFKKKKKKKKKKFFFFFFFFDK", "WLFFFFFFFFFFFFFFFFFFFFFDK", "WLFFFFFFFFFFFFFFFFFFFFFDK",
+        "WDDDDDDDDDDDDDDDDDDDDDDDK", "KKKKKKKKKKKKKKKKKKKKKKKKK" };
+    static const char *const MAX150[] = {
+        "WWWWWWWWWWWWWWWWWWWWWWWWK", "WLLLLLLLLLLLLLLLLLLLLLLDK", "WLFFFFFFFFFFFFFFFFFFFFFDK",
+        "WLFFFFFFFFFFFFFFFFFFFFFDK", "WLFFFFFFFFFFFFFFFFFFFFFDK", "WLFFFFFFFFFFFFFFFFFFFFFDK",
+        "WLFFFKKKKKKKKKKKKKKFFFFDK", "WLFFFKKKKKKKKKKKKKKFFFFDK", "WLFFFKFFFFFFFFFFFFKFFFFDK",
+        "WLFFFKFFFFFFFFFFFFKFFFFDK", "WLFFFKFFFFFFFFFFFFKFFFFDK", "WLFFFKFFFFFFFFFFFFKFFFFDK",
+        "WLFFFKFFFFFFFFFFFFKFFFFDK", "WLFFFKFFFFFFFFFFFFKFFFFDK", "WLFFFKFFFFFFFFFFFFKFFFFDK",
+        "WLFFFKFFFFFFFFFFFFKFFFFDK", "WLFFFKFFFFFFFFFFFFKFFFFDK", "WLFFFKFFFFFFFFFFFFKFFFFDK",
+        "WLFFFKKKKKKKKKKKKKKFFFFDK", "WLFFFFFFFFFFFFFFFFFFFFFDK", "WLFFFFFFFFFFFFFFFFFFFFFDK",
+        "WDDDDDDDDDDDDDDDDDDDDDDDK", "KKKKKKKKKKKKKKKKKKKKKKKKK" };
+    static const char *const RESTORE150[] = {
+        "WWWWWWWWWWWWWWWWWWWWWWWWK", "WLLLLLLLLLLLLLLLLLLLLLLDK", "WLFFFFFFFFFFFFFFFFFFFFFDK",
+        "WLFFFFFFFFFFFFFFFFFFFFFDK", "WLFFFFFFFFFFFFFFFFFFFFFDK", "WLFFFFFFFFFFFFFFFFFFFFFDK",
+        "WLFFFFFFKKKKKKKKKKFFFFFDK", "WLFFFFFFKKKKKKKKKKFFFFFDK", "WLFFFFFFKFFFFFFFFKFFFFFDK",
+        "WLFFFFFFKFFFFFFFFKFFFFFDK", "WLFFFFFFKFFFFFFFFKFFFFFDK", "WLFFKKKKKKKKKKFFFKFFFFFDK",
+        "WLFFKKKKKKKKKKFFFKFFFFFDK", "WLFFKFFFFFFFFKKKKKFFFFFDK", "WLFFKFFFFFFFFKFFFFFFFFFDK",
+        "WLFFKFFFFFFFFKFFFFFFFFFDK", "WLFFKFFFFFFFFKFFFFFFFFFDK", "WLFFKFFFFFFFFKFFFFFFFFFDK",
+        "WLFFKKKKKKKKKKFFFFFFFFFDK", "WLFFFFFFFFFFFFFFFFFFFFFDK", "WLFFFFFFFFFFFFFFFFFFFFFDK",
+        "WDDDDDDDDDDDDDDDDDDDDDDDK", "KKKKKKKKKKKKKKKKKKKKKKKKK" };
+    static const char *const CLOSE150[] = {
+        "WWWWWWWWWWWWWWWWWWWWWWWWK", "WLLLLLLLLLLLLLLLLLLLLLLDK", "WLFFFFFFFFFFFFFFFFFFFFFDK",
+        "WLFFFFFFFFFFFFFFFFFFFFFDK", "WLFFFFFFFFFFFFFFFFFFFFFDK", "WLFFFFKKFFFFFFFFFKKFFFFDK",
+        "WLFFFFKKKFFFFFFFKKKFFFFDK", "WLFFFFFKKKFFFFFKKKFFFFFDK", "WLFFFFFFKKKFFFKKKFFFFFFDK",
+        "WLFFFFFFFKKKFKKKFFFFFFFDK", "WLFFFFFFFFKKKKKFFFFFFFFDK", "WLFFFFFFFFFKKKFFFFFFFFFDK",
+        "WLFFFFFFFFKKKKKFFFFFFFFDK", "WLFFFFFFFKKKFKKKFFFFFFFDK", "WLFFFFFFKKKFFFKKKFFFFFFDK",
+        "WLFFFFFKKKFFFFFKKKFFFFFDK", "WLFFFFKKKFFFFFFFKKKFFFFDK", "WLFFFFKKFFFFFFFFFKKFFFFDK",
+        "WLFFFFFFFFFFFFFFFFFFFFFDK", "WLFFFFFFFFFFFFFFFFFFFFFDK", "WLFFFFFFFFFFFFFFFFFFFFFDK",
+        "WDDDDDDDDDDDDDDDDDDDDDDDK", "KKKKKKKKKKKKKKKKKKKKKKKKK" };
+    static const char *const UP150[] = {
+        "LLLLLLLLLLLLLLLLLLLLLLLK", "LWWWWWWWWWWWWWWWWWWWWWDK", "LWFFFFFFFFFFFFFFFFFFFFDK",
+        "LWFFFFFFFFFFFFFFFFFFFFDK", "LWFFFFFFFFFFFFFFFFFFFFDK", "LWFFFFFFFFFFFFFFFFFFFFDK",
+        "LWFFFFFFFFFFFFFFFFFFFFDK", "LWFFFFFFFFFFFFFFFFFFFFDK", "LWFFFFFFFFFKFFFFFFFFFFDK",
+        "LWFFFFFFFFKKKFFFFFFFFFDK", "LWFFFFFFFKKKKKFFFFFFFFDK", "LWFFFFFFKKKKKKKFFFFFFFDK",
+        "LWFFFFFKKKKKKKKKFFFFFFDK", "LWFFFFKKKKKKKKKKKFFFFFDK", "LWFFFFFFFFFFFFFFFFFFFFDK",
+        "LWFFFFFFFFFFFFFFFFFFFFDK", "LWFFFFFFFFFFFFFFFFFFFFDK", "LWFFFFFFFFFFFFFFFFFFFFDK",
+        "LWFFFFFFFFFFFFFFFFFFFFDK", "LWFFFFFFFFFFFFFFFFFFFFDK", "LWFFFFFFFFFFFFFFFFFFFFDK",
+        "LWFFFFFFFFFFFFFFFFFFFFDK", "LDDDDDDDDDDDDDDDDDDDDDDK", "KKKKKKKKKKKKKKKKKKKKKKKK" };
+    static const char *const DOWN150[] = {
+        "LLLLLLLLLLLLLLLLLLLLLLLK", "LWWWWWWWWWWWWWWWWWWWWWDK", "LWFFFFFFFFFFFFFFFFFFFFDK",
+        "LWFFFFFFFFFFFFFFFFFFFFDK", "LWFFFFFFFFFFFFFFFFFFFFDK", "LWFFFFFFFFFFFFFFFFFFFFDK",
+        "LWFFFFFFFFFFFFFFFFFFFFDK", "LWFFFFFFFFFFFFFFFFFFFFDK", "LWFFFFFFFFFFFFFFFFFFFFDK",
+        "LWFFFFFFFFFFFFFFFFFFFFDK", "LWFFFFKKKKKKKKKKKFFFFFDK", "LWFFFFFKKKKKKKKKFFFFFFDK",
+        "LWFFFFFFKKKKKKKFFFFFFFDK", "LWFFFFFFFKKKKKFFFFFFFFDK", "LWFFFFFFFFKKKFFFFFFFFFDK",
+        "LWFFFFFFFFFKFFFFFFFFFFDK", "LWFFFFFFFFFFFFFFFFFFFFDK", "LWFFFFFFFFFFFFFFFFFFFFDK",
+        "LWFFFFFFFFFFFFFFFFFFFFDK", "LWFFFFFFFFFFFFFFFFFFFFDK", "LWFFFFFFFFFFFFFFFFFFFFDK",
+        "LWFFFFFFFFFFFFFFFFFFFFDK", "LDDDDDDDDDDDDDDDDDDDDDDK", "KKKKKKKKKKKKKKKKKKKKKKKK" };
+    static const struct { int pct, w, h, sb; const char *const *min, *const *max, *const *restore, *const *close, *const *up, *const *down; } AT[] = {
+        { 125, 21, 19, 20, MIN125, MAX125, RESTORE125, CLOSE125, UP125, DOWN125 },
+        { 150, 25, 23, 24, MIN150, MAX150, RESTORE150, CLOSE150, UP150, DOWN150 } };
+    struct utheme t;
+    load("classic-95", &t);
+    utheme_set(&t);
+    for (int i = 0; i < 2; i++) {
+        scale(AT[i].pct);
+        utest_checkf(ustyle_metric(USTYLE_M_CAPTION_W, 0) == AT[i].w && ustyle_metric(USTYLE_M_CAPTION_H, 0) == AT[i].h &&
+                     ustyle_metric(USTYLE_M_SCROLLBAR, 0) == AT[i].sb && ustyle_metric(USTYLE_M_FRAME, 0) == 4 &&
+                     ustyle_metric(USTYLE_M_CAPTION_GAP, 0) == 2, "...where a title button is %d x %d and a frame still 4",
+                     ustyle_metric(USTYLE_M_CAPTION_W, 0), ustyle_metric(USTYLE_M_CAPTION_H, 0));
+        utest_checkf(utheme_titlebar_h() == (i ? 27 : 23), "...the title bar as tall as the real one (%d)", utheme_titlebar_h());
+        // A bar taller than its scale's, for its text: the next drawing's buttons.
+        static const int BAR[2][3] = { { 23, 26, 27 }, { 27, 29, 36 } }, WANT[2][3] = { { 21, 21, 25 }, { 25, 25, 33 } };
+        for (int k = 0; k < 3; k++) {
+            struct uui_caption c;
+            uui_caption_layout(UTHEME_CAPTION_PARTS, BAR[i][k], &c);
+            utest_checkf(c.w == WANT[i][k] && ustyle_metric(USTYLE_M_CAPTION_W, 0) == AT[i].w,
+                         "...a %d px bar's buttons are %d wide (%d), and the scale is put back", BAR[i][k], WANT[i][k], c.w);
+        }
+        struct utheme over = t;
+        utheme_titlebar(&over, "blue");
+        utest_checkf(utheme_titlebar_h_of(&over) == ugfx_char_h() + ugfx_px(16), "...and another look put on it has its own height (%d)",
+                     utheme_titlebar_h_of(&over));
+        part("...minimize", USTYLE_CAPTION_MIN, 0, AT[i].w, AT[i].h, AT[i].min);
+        part("...maximize", USTYLE_CAPTION_MAX, 0, AT[i].w, AT[i].h, AT[i].max);
+        part("...restore", USTYLE_CAPTION_RESTORE, 0, AT[i].w, AT[i].h, AT[i].restore);
+        part("...close", USTYLE_CAPTION_CLOSE, 0, AT[i].w, AT[i].h, AT[i].close);
+        part("...the arrow up", USTYLE_SCROLL_UP, 0, AT[i].sb, AT[i].sb, AT[i].up);
+        part("...the arrow down", USTYLE_SCROLL_DOWN, 0, AT[i].sb, AT[i].sb, AT[i].down);
+        int x, y, m = ustyle_metric(USTYLE_M_CHECKBOX, 0), d = ustyle_metric(USTYLE_M_RADIO, 0);
+        const struct ustyle_face *f = ustyle_face(USTYLE_CHECKBOX, USTYLE_CHECKED);
+        ground();
+        if (f) ustyle_draw(&g_s, f, 10, 10, m, m, 0);
+        int left = at(12, 10 + m / 2 + 1) == 0xFFFFFF, ink = 0;
+        for (y = 2; y < m - 2; y++) for (x = 2; x < m - 2; x++) ink += at(10 + x, 10 + y) == 0;
+        utest_checkf(left && ink * 100 / ((m - 4) * (m - 4)) >= 20, "...a tick that fills its %d px box as it does at 100 %% (%d dots)", m, ink);
+        f = ustyle_face(USTYLE_RADIO, USTYLE_CHECKED);
+        ground();
+        if (f) ustyle_draw(&g_s, f, 10, 10, d, d, UTHEME_WHITE);
+        int holes = 0;
+        for (y = 0; y < d; y++) {      // no dot of the ground inside the ring
+            int a = 0, b = d - 1;
+            while (a < d && at(10 + a, 10 + y) == BG) a++;
+            while (b >= 0 && at(10 + b, 10 + y) == BG) b--;
+            for (x = a; x <= b; x++) holes += at(10 + x, 10 + y) == BG;
+            holes += a + b != d - 1;   // and as far in on the right as on the left
+        }
+        utest_checkf(holes == 0 && at(10 + d / 2, 10) == 0x808080 && at(10 + d / 2, 10 + d - 1) == 0xFFFFFF && at(10 + d / 2, 10 + d / 2) == 0,
+                     "...a round radio button of %d px, whole, with its dot (%d)", d, holes);
+    }
+    // A theme that draws a mark for 100 % alone: it grows with everything else.
+    static const int PCT[] = { 125, 150, 175, 200 }, WIDE[] = { 11, 14, 16, 18 };
+    theme("plain", "[metrics]\nframe=4\nframe_fixed=4\nframe_fixed@200=4\narrow=10\narrow@150=20\n"
+          "[glyphs]\nbox=xxxxxxxxx/x.......x/x.......x/x.......x/x.......x/x.......x/x.......x/x.......x/xxxxxxxxx\n"
+          "[parts]\ncaption.maximize=fill FFFFFF + glyph box 000000\n", &t);
+    for (int i = 0; i < 4; i++) {
+        int x, y, w, h;
+        scale(PCT[i]);
+        black(USTYLE_CAPTION_MAX, 0, 40, 40, &x, &y, &w, &h);
+        utest_checkf(w == WIDE[i] && h == WIDE[i] && x == (40 - w) / 2 && y == (40 - h) / 2,
+                     "...a mark drawn once is %d x %d there, in the middle", w, h);
+    }
+    scale(175);
+    utest_checkf(ustyle_metric(USTYLE_M_FRAME, 0) == 7 && ustyle_metric(USTYLE_M_FRAME_FIXED, 0) == 4 && ustyle_metric(USTYLE_M_ARROW, 0) == 23,
+                 "a size grows with the scale, between the ones given and from the last (%d %d %d)",
+                 ustyle_metric(USTYLE_M_FRAME, 0), ustyle_metric(USTYLE_M_FRAME_FIXED, 0), ustyle_metric(USTYLE_M_ARROW, 0));
+    scale(125);
+    utest_checkf(ustyle_metric(USTYLE_M_ARROW, 0) == 15, "...half way between two at 125 %% (%d)", ustyle_metric(USTYLE_M_ARROW, 0));
+    utest_check(theme("odd", "[metrics]\nframe@150=6\n[glyphs]\ng@130=x\n@125=x\ng@=x\n", &t) == 4,
+                "a scale there is not, a mark with no name and a size with no 100 % are refused");
+    scale(100);
 }
 
 static const char *const HEAD = "Name=T\n[frame]\ncaption_buttons=parts\n";
@@ -227,14 +438,14 @@ static void saved(void) {
     struct utheme t, u;
     struct utheme_bundle b;
     memset(&b, 0, sizeof b);
-    load("windows-95", &t);
+    load("classic-95", &t);
     utest_check(utheme_save("/etc/themes/copy.theme", &t, &b, "x") && load("copy", &u) == 0, "a theme with parts saves and reads");
     utest_check(t.style && u.style == t.style && u.title_bold && u.caption_style == UTHEME_CAPTION_PARTS && u.titlebar_pad == 5,
                 "...as the same style, its frame and its font's weight with it");
     char face[32] = "";
     int px = 0;
     uitest_setting("desktop.theme", "copy");
-    utest_check(utheme_font(face, sizeof face, &px) && !strcmp(face, "wine-sans") && px == 13, "...and the font it names");
+    utest_check(utheme_font(face, sizeof face, &px) && !strcmp(face, "wine-sans") && px == 16, "...and the font it names");
     uitest_setting("desktop.theme_font", "off");
     utest_check(!utheme_font(face, sizeof face, &px), "which the person can turn off");
     uitest_setting("desktop.theme_font", 0);
@@ -276,13 +487,13 @@ static void given_back(void) {
     uitest_kernel_setting("desktop.shadows", "on", SETTING_ABI_TYPE_STRING, 0, 0);
     uitest_setting_requires("desktop.background_colour", "desktop.wallpaper.type", "colour");
     char v[SETTING_ABI_VALUE_MAX] = "", w[SETTING_ABI_VALUE_MAX] = "";
-    utheme_apply("windows-95");
+    utheme_apply("classic-95");
     utheme_apply("light");
     usetting_get("desktop.wallpaper.type", v, sizeof v);
     usetting_get("desktop.background_colour", w, sizeof w);
     utest_check_detail(!strcmp(v, "picture") && !strcmp(w, "plum"),
                        "a theme left gives back a setting that needs another one, too", w);
-    utheme_apply("windows-95");
+    utheme_apply("classic-95");
     usetting_get("desktop.shadows", v, sizeof v);
     utest_check(!strcmp(v, "off"), "a theme applied sets what it carries");
     uitest_setting("desktop.wallpaper.type", "picture");     // a wallpaper picked since: the colour cannot go back yet
@@ -292,7 +503,7 @@ static void given_back(void) {
     usetting_get("desktop.background_colour", w, sizeof w);
     utest_check_detail(!strcmp(w, "plum"), "...what could not be given back is, by the next theme", w);
     uitest_setting("desktop.wallpaper.type", "picture");
-    utheme_apply("windows-95");
+    utheme_apply("classic-95");
     uitest_setting("desktop.background_colour", "forest");   // the person's own pick, since
     utheme_apply("high-contrast");                           // carries shadows and transparency too
     usetting_get("desktop.wallpaper.type", v, sizeof v);
@@ -333,6 +544,16 @@ static void pixel_font(void) {
     utest_check(sizes, "the pixel font's three files say their size, and are drawn at it");
     utest_checkf(ink > 5000 && grey == 0, "...every letter in whole dots (%d inked, %d grey)", ink, grey);
     utest_checkf(tink > 5000 && twice == 0, "...and at twice the size (%d inked, %d grey)", tink, twice);
+    // Which file a size is drawn from: never one whose dots are doubled.
+    static const struct { int px, strike; const char *stem; } W[] = { { 13, 13, "" }, { 16, 16, "strikes/wine-sans-16" },
+        { 18, 20, "strikes/wine-sans-20" }, { 20, 20, "strikes/wine-sans-20" }, { 22, 20, "strikes/wine-sans-20" },
+        { 25, 0, UFONT_SMOOTH }, { 26, 0, UFONT_SMOOTH }, { 32, 0, UFONT_SMOOTH }, { 48, 0, UFONT_SMOOTH } };
+    for (int i = 0; i < (int)(sizeof W / sizeof W[0]); i++) {
+        char stem[64] = "";
+        int s = ufont_strike("wine-sans", 13, W[i].px, stem, sizeof stem);
+        utest_checkf(s == W[i].strike && !strcmp(stem, W[i].stem), "%d px is drawn from `%s` (got %d `%s`)",
+                     W[i].px, W[i].stem[0] ? W[i].stem : "wine-sans", s, stem);
+    }
     uint8_t *b = 0;
     size_t n = 0;
     struct ttf_font f;
@@ -345,7 +566,8 @@ static void pixel_font(void) {
 int main(int argc, char **argv) {
     (void)argc; (void)argv;
     uitest_begin("ustyle", "how a theme draws the parts");
-    windows95();
+    classic95();
+    scaled();
     broken_files();
     pictures();
     saved();

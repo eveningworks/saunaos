@@ -41,9 +41,7 @@ int font_config_apply_face(const char *name);
 
 int font_config_save_px(int px);
 
-// The size the desktop draws at, as `system.font.size` reports it --
-// any size with a face loaded, a baked one without (gfx_font_px() is
-// always baked: the console's).
+// The console's size, as `system.font.size` reports it: a baked one.
 int font_config_px(void);
 int font_config_save_face(const char *name);
 

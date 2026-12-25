@@ -2027,7 +2027,7 @@ application's appearance, which is the boundary `kapi.h` and
 `userland/` exist to hold. Nothing about a colour scheme needs a
 privilege level.
 
-The second is what the registry is FOR. `system.font.size` reflows every
+The second is what the registry is FOR. `display.scale` reflows every
 window on the desktop; `desktop.wallpaper` is the machine's. Those are
 the system's, and putting them somewhere a person can find them without
 knowing which app owns them is the whole value of one registry. A

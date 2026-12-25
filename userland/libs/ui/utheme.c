@@ -239,4 +239,11 @@ int utheme_frame_w(int fixed) {
     int w = ustyle_metric(USTYLE_M_FRAME, 1);
     return fixed ? ustyle_metric(USTYLE_M_FRAME_FIXED, w) : w;
 }
-int utheme_titlebar_h(void) { return ch() + ugfx_px(utheme_current()->titlebar_pad); }
+int utheme_titlebar_h_of(const struct utheme *t) {
+    int h = ch() + ugfx_px(t->titlebar_pad);
+    // The style's own height goes with the style's own bar: a look put on
+    // over the theme (utheme_titlebar()) has its own.
+    if (t->caption_style == UTHEME_CAPTION_PARTS) h = ustyle_metric_of(t->style, USTYLE_M_TITLEBAR, h);
+    return h < ch() ? ch() : h;
+}
+int utheme_titlebar_h(void) { return utheme_titlebar_h_of(utheme_current()); }

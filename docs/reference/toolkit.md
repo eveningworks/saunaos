@@ -65,6 +65,7 @@
 | `udirs.h` | THE PERSONAL FOLDERS -- Desktop, Documents, Music, Pictures, Videos, Downloads and Screenshots -- asked for BY NAME, never by path: XDG's user-dirs (`xdg-user-dir MUSIC`) and Windows' Known Folders. |
 | `udiskops.h` | A BATCH OF DISK CHANGES, queued and then run in order: create, delete, resize and format, each on one partition -- GParted's and KDE Partition Manager's pending operations. |
 | `udiskscan.h` | What is on this machine's disks, read in one pass: every whole disk (model, size, table kind), its partitions (where, what role, which block device), what is mounted on each and how full, and the v... |
+| `udisplaysize.h` | udisplaysize -- how large the desktop is drawn: ONE size for text, controls and icons, `display.scale`, and a factor on top of it for text alone, `display.text_size`. |
 | `udrive.h` | Removable drives -- USB sticks -- as the desktop shows them: each volume on a removable disk, its name, what it holds and where it is mounted; mounting one at /media/<name>; ejecting a disk; and as... |
 | `uduration.h` | A length of time typed by a person -- "2", "0.25", "90s", "1.5m", "2h", "1d" -- as whole milliseconds. |
 | `ueffect.h` | A WINDOW EFFECT'S OPTIONS -- what it declares, and what the user chose. |
@@ -84,6 +85,7 @@
 | `ufileurl.h` | A file: URL and the local path it names (RFC 8089), and the web's name for what a file is (its Content-Type) -- what a browser engine and the app that reads files for it both have to agree on. |
 | `ufind.h` | WHICH FILES A SEARCH KEEPS, beyond their name: the kind, the date band and the size band a person narrows a search by, and whether a file holds a phrase -- Explorer's search filters (kind:, date:,... |
 | `ufolderopts.h` | ufolderopts -- how files are shown and opened, in File Manager windows AND on the desktop: Explorer's Folder Options, which apply to both. |
+| `ufontface.h` | ufontface -- which FILE the interface's text comes from: what fontd rasterizes, and what anything showing that text at another size opens. |
 | `ufontfallback.h` | The FONT FALLBACK LIST: the faces tried, in order, for a character the interface face has no glyph for -- Android's fonts.xml shape, one ordered list, the first face with the character drawing it. |
 | `ugrow.h` | A GROWABLE ARRAY in one macro: UGROW(arr, cap, need) makes the typed pointer `arr` hold at least `need` elements, doubling `cap`. |
 | `ugzcmd.h` | ugzcmd -- what `gzip` and `gunzip` share: a file made into FILE.gz or back, each with the other's mode and date, and stdin to stdout. |
@@ -362,7 +364,7 @@ Private seams of a split module, not for apps: `ttf_internal.h`, `uimg_jpeg_int.
 | `uui_runask.h` | uui_runask -- "Run backup.sh?": the card that asks what to do with a program or a script before anything runs. |
 | `uui_sbar.h` | uui_sbar -- one scrollbar's STATE, for a widget to embed: the overlay bar in a reserved strip, its hover, its thumb grab and its track paging, so every scrolling view looks and behaves the same (do... |
 | `uui_scale.h` | A CONTINUOUS value on a range, dragged with the pointer -- a media player's position bar, a volume control, a percentage. |
-| `uui_scalesample.h` | A window's corner and a piece of the taskbar drawn at a DISPLAY SCALE that is not the one in effect -- what a Scale picker shows under its steps (System Settings' Display page; First-boot setup and... |
+| `uui_scalesample.h` | A text editor's window drawn at a DISPLAY SCALE that is not the one in effect -- what System Settings' Display page shows over its Size slider. |
 | `uui_scrollanim.h` | SMOOTH SCROLLING AS A DISPLACEMENT OF THE DRAWN CONTENT, easing to zero -- the widget's own position (`top`, `offset`, `scroll_offset`) still jumps exactly as it always did, so every reader of it,... |
 | `uui_scrollbar.h` | Split out of the single uwidgets.c/.h this used to be, one file per widget -- the same shape as apps/ui/, so a widget's kernel-side and ring-3 versions live at matching paths. |
 | `uui_scrollview.h` | uui_scrollview -- a viewport onto a layout that is taller than it. |

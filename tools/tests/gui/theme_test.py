@@ -10,7 +10,7 @@ What this asks, against PIXELS where the claim is "it is drawn":
      contrast's to yellow, with no restart -- while a desktop pixel far
      from any window stays what it was (the control: a whole-screen
      change would pass the first half too).
-  2. ...and reaches an open app: the Calculator's page goes dark. Windows 95
+  2. ...and reaches an open app: the Calculator's page goes dark. Classic 95
      gives it a frame of its own four dots, drawn as the theme's [parts] say,
      and the desktop the theme's font; the page keeps its size, and Light
      takes both away again.
@@ -162,19 +162,19 @@ def phase_switch(dbg, qmp, tmp, res):
     dbg.close_window("Calculator")
 
 
-def font_cell(dbg):
-    """The last cell the compositor said it draws with since it was asked."""
-    cell = ""
-    for ln in dbg.logs("wm: font changed", clear=True):
-        cell = ln.split("--")[-1].strip()
-    return cell
+def ui_face(dbg):
+    """The interface's face, as the font service publishes it."""
+    m = re.search(r"^ui: *(.+)$", dbg.send("diag font") or "", re.M)
+    return m.group(1).strip() if m else ""
 
 
-def wait_cell(dbg, timeout=10):
-    deadline, cell = time.time() + timeout, ""
-    while time.time() < deadline and not cell:
-        cell = font_cell(dbg)
-    return cell
+def wait_face(dbg, was, timeout=10):
+    """The face once it is another than `was` AND the compositor drew with it."""
+    deadline, face, heard = time.time() + timeout, was, False
+    while time.time() < deadline and (face in ("", was) or not heard):
+        face = ui_face(dbg)
+        heard = heard or bool(dbg.logs("wm: font changed", clear=True))
+    return face if heard else ""
 
 
 def phase_parts(dbg, qmp, tmp, res):
@@ -185,7 +185,7 @@ def phase_parts(dbg, qmp, tmp, res):
     wait_bar(dbg, qmp, tmp, "Calculator", LIGHT_BAR, "light2.png")
     light = dbg.window("Calculator")
 
-    sh(dbg, "config set desktop.theme windows-95")
+    sh(dbg, "config set desktop.theme classic-95")
     deadline, edge = time.time() + 8, []
     want = [(0xDF,) * 3, (0xFF,) * 3, (0,) * 3, (0x80,) * 3]
     while time.time() < deadline and edge != want:
@@ -193,7 +193,7 @@ def phase_parts(dbg, qmp, tmp, res):
         img = shot(qmp, tmp, "w95.png")
         x0, y0, x1, y1 = w["x"], w["y"], w["x"] + w["w"] - 1, w["y"] + w["h"] - 1
         edge = [img.getpixel(p) for p in ((x0, y0), (x0 + 1, y0 + 1), (x1, y1), (x1 - 1, y1 - 1))]
-    res.check("Windows 95: the frame is the theme's own two bevels", edge == want, f"{edge}")
+    res.check("Classic 95: the frame is the theme's own two bevels", edge == want, f"{edge}")
     bar = img.getpixel((x0 + w["w"] * 3 // 5, y0 + 5))
     res.check("...round a navy title bar", bar == (0, 0, 0x80), f"{bar}")
     res.check("...and the page inside keeps its size",
@@ -209,17 +209,18 @@ def phase_parts(dbg, qmp, tmp, res):
     sh(dbg, "config set desktop.transparency off")
 
     dbg.logs("wm: font changed", clear=True)
+    before = ui_face(dbg)
     sh(dbg, "config set desktop.theme_font on")
-    cell = wait_cell(dbg)
-    res.check("...and the theme's font, when it is let", cell != "", "the compositor heard of no new font")
+    face = wait_face(dbg, before)
+    res.check("...and the theme's font, when it is let", face not in ("", before), f"{before!r} -> {face!r}")
 
     sh(dbg, "config set desktop.theme light")
     got = wait_bar(dbg, qmp, tmp, "Calculator", LIGHT_BAR, "light3.png")
-    back = wait_cell(dbg)
+    back = wait_face(dbg, face)
     w = dbg.window("Calculator")
     res.check("Light again: its frame, and the font from before",
               got == LIGHT_BAR and w["content"]["x"] - w["x"] == light["content"]["x"] - light["x"] and
-              back not in ("", cell), f"bar {got}, frame {w['content']['x'] - w['x']}, font {cell!r} -> {back!r}")
+              back == before, f"bar {got}, frame {w['content']['x'] - w['x']}, font {face!r} -> {back!r}")
 
 
 def phase_editor(dbg, qmp, tmp, res):

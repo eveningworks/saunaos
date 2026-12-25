@@ -567,6 +567,7 @@ def run_screen(dbg, qmp, tmp, res):
                   f"caption={caption!r} mode={mode}")
         x, y, w, h = rect
         box = {"x": win["content"]["x"] + x, "y": win["content"]["y"] + y, "w": w, "h": h * 3 // 2}
+        box["h"] = min(box["h"], win["content"]["y"] + win["content"]["h"] - box["y"])   # what the page shows of it
         desk = tile_count(img, box, lambda p: p == DESKTOP, box=False)
         res.check("the monitor shows the desktop in miniature", desk > 2000, f"{desk} desktop px")
     finally:
