@@ -15,7 +15,8 @@
 
 // driver-none: rasterising onto whatever display.c chose
 
-static uint8_t *fb = 0;
+static uint8_t *fb = 0;        // where the kernel draws: not always the physical address
+static uint64_t fb_phys = 0;
 static uint32_t pitch = 0;
 static int width = 0;
 static int height = 0;
@@ -374,7 +375,15 @@ int gfx_init(void) {
     if (!surf.addr || !surf.width || !surf.height) return 0;
     if (surf.bpp != 32 && surf.bpp != 24) return 0;
 
-    fb = (uint8_t *)(uintptr_t)surf.addr;
+    // Through paging, never surf.addr itself: a card's memory can sit above
+    // 4 GiB, unmapped, and this runs before the IDT -- a fault here resets
+    // the machine with nothing shown.
+    fb = (uint8_t *)(uintptr_t)paging_map_framebuffer(surf.addr, (uint64_t)surf.pitch * surf.height);
+    if (!fb) {
+        klog_printf(KLOG_ERR "gfx: the framebuffer at %#lx could not be mapped -- no display\n", surf.addr);
+        return 0;
+    }
+    fb_phys = surf.addr;
     pitch = surf.pitch;
     width = (int)surf.width;
     height = (int)surf.height;
@@ -429,7 +438,7 @@ int gfx_remode(void) {
 int gfx_width(void) { return width; }
 int gfx_height(void) { return height; }
 
-uint64_t gfx_framebuffer_phys(void) { return (uint64_t)(uintptr_t)fb; }
+uint64_t gfx_framebuffer_phys(void) { return fb_phys; }
 uint32_t gfx_framebuffer_pitch(void) { return pitch; }
 uint32_t gfx_framebuffer_bpp(void) { return bpp; }
 
@@ -547,13 +556,15 @@ int gfx_set_double_buffered(int enabled) {
 // pixels touched, a handful of pixels blitted, instead of a full frame.
 int gfx_load_frame(uint64_t addr, uint32_t src_pitch, uint32_t w, uint32_t h,
                    uint8_t src_bpp, uint8_t dim) {
-    if (!addr || !gfx_set_double_buffered(1)) return 0;
+    if (!addr) return 0;
+    const uint8_t *from = (const uint8_t *)(uintptr_t)paging_map_framebuffer(addr, (uint64_t)src_pitch * h);
+    if (!from || !gfx_set_double_buffered(1)) return 0;
     int rows = (int)h < height ? (int)h : height;
     int cols = (int)w < width ? (int)w : width;
     unsigned keep = 255u - dim;
     for (int y = 0; y < height; y++) {
         uint32_t *d = back_buffer + (uint32_t)y * (uint32_t)width;
-        const uint8_t *s = (const uint8_t *)(uintptr_t)addr + (uint64_t)y * src_pitch;
+        const uint8_t *s = from + (uint64_t)y * src_pitch;
         for (int x = 0; x < width; x++) {
             uint32_t c = 0;
             if (y < rows && x < cols)

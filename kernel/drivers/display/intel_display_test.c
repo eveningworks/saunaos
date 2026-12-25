@@ -3,6 +3,7 @@
 // pure functions -- the sign-magnitude cursor position and the PWM
 // duty are the two things a wrong bit would get silently wrong on the
 // one machine that has the hardware.
+#include "paging.h"
 #include "intel_display.h"
 #include "display.h"
 #include "string.h"
@@ -65,8 +66,11 @@ KTEST("intel-display", "on the hardware a flip round trip lands in DSPSURFLIVE")
     KTEST_ASSERT_EQ(s1.pitch, (uint32_t)gfx_framebuffer_pitch());
     // Copy the console's frame across so the screen does not blink,
     // then flip there and wait (bounded) for LIVE to follow.
-    k_memcpy((void *)(uintptr_t)s1.addr, (void *)(uintptr_t)gfx_framebuffer_phys(),
-             (unsigned)(s1.pitch * s1.height));
+    uint64_t bytes = (uint64_t)s1.pitch * s1.height;
+    void *to = (void *)(uintptr_t)paging_map_framebuffer(s1.addr, bytes);
+    void *from = (void *)(uintptr_t)paging_map_framebuffer(gfx_framebuffer_phys(), bytes);
+    KTEST_ASSERT(to && from);
+    k_memcpy(to, from, (unsigned)bytes);
     KTEST_ASSERT_EQ(display_flip(1), 1);
     int live = 0;
     for (int i = 0; i < 4000000 && (live = display_scanout_live()) != 1; i++) { }

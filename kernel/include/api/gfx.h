@@ -165,9 +165,8 @@ int gfx_height(void);
 // real linear framebuffer -- what the compositor's framebuffer grant
 // (win_surface.c, WIN_REQ_FB_MAP) maps into the one ring-3 process
 // that holds the role. Only meaningful after a successful
-// gfx_init(). Since the kernel identity-maps its own memory (no
-// higher-half split), this physical address is numerically the same
-// value gfx.c's own internal pointer uses.
+// gfx_init(). NOT a pointer: a framebuffer above 4 GiB is drawn through
+// paging_map_framebuffer()'s window, never through this address.
 uint64_t gfx_framebuffer_phys(void);
 uint32_t gfx_framebuffer_pitch(void);
 uint32_t gfx_framebuffer_bpp(void);

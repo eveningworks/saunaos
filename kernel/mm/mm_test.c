@@ -5,6 +5,7 @@
 // state (the frame bitmap, the free list) that isn't exposed. They used
 // to run on every boot; now they run when asked. The rest are new, and
 // exist because the harness made them cheap to write.
+#include "display.h"
 #include "ktest.h"
 #include "fault_inject.h"
 #include "kapi.h"
@@ -100,6 +101,25 @@ KTEST("mm", "a frame above 4 GiB is reachable through the identity map") {
     }
     pmm_free_frame(phys);
     KTEST_ASSERT_EQ(bad, 0);
+}
+
+// A video card's memory above 4 GiB: used as a pointer it is unmapped,
+// and the first pixel reset the machine. Mapped only, never touched --
+// no device answers there.
+KTEST("mm", "a framebuffer above 4 GiB gets a write-combined window, once") {
+    uint64_t phys = 0x2000100000ULL, size = 3 * PAGING_HUGE_SIZE;   // 128 GiB, not 2 MiB aligned
+    if (phys < paging_identity_limit()) KTEST_SKIP("RAM reaches that address");
+    uint64_t v = (uint64_t)(uintptr_t)paging_map_framebuffer(phys, size);
+    KTEST_ASSERT(v >= UADDR_KDEV_BASE && v < UADDR_IMAGE_BASE);
+    KTEST_ASSERT_EQ(v & (PAGING_HUGE_SIZE - 1), phys & (PAGING_HUGE_SIZE - 1));
+    for (uint64_t off = 0; off < size; off += PAGING_HUGE_SIZE) {
+        uint64_t e = paging_kernel_leaf(v + off);
+        KTEST_ASSERT_EQ(e & 0x000FFFFFFFE00000ULL, (phys + off) & ~(PAGING_HUGE_SIZE - 1));
+        KTEST_ASSERT_EQ(PAGING_LEAF_WC(e, 1), display_write_combining() == PAGING_WC_PAT);
+    }
+    KTEST_ASSERT_EQ((uint64_t)(uintptr_t)paging_map_framebuffer(phys + 4096, 4096), v + 4096);
+    // Below 4 GiB the address is the pointer, as every driver there assumes.
+    KTEST_ASSERT_EQ((uint64_t)(uintptr_t)paging_map_framebuffer(0xE0000000ULL, size), 0xE0000000ULL);
 }
 
 // The kernel heap is the first PMM_ZONE_ANY consumer: a block too big

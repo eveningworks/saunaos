@@ -104,6 +104,17 @@ static uint64_t *pde_ptr(uint64_t vaddr) {
 static uint64_t g_identity_limit = (uint64_t)4 * 1024 * 1024 * 1024;
 uint64_t paging_identity_limit(void) { return g_identity_limit; }
 
+// Is every byte of [phys, phys + size) in the identity map? Below the
+// limit is not enough above 4 GiB: only usable RAM is mapped there.
+static int identity_covers(uint64_t phys, uint64_t size) {
+    if (phys + size < phys || phys + size > g_identity_limit) return 0;
+    for (uint64_t a = phys & ~(HUGE_SIZE - 1); a < phys + size; a += HUGE_SIZE) {
+        uint64_t *pdep = a >> 32 ? pde_ptr(a) : 0;
+        if (a >> 32 && (!pdep || !(*pdep & PAGE_PRESENT))) return 0;
+    }
+    return 1;
+}
+
 // One usable region from the memory map: map every 2 MiB slot that lies
 // wholly inside it and above 4 GiB, allocating a page directory per GiB
 // from DMA32 as needed. Slots are whole on purpose -- pmm manages the
@@ -842,14 +853,16 @@ uint64_t paging_memory_types_mtrr_def(void) { return g_types.def; }
 
 int paging_set_write_combining(uint64_t phys, uint64_t size) {
     if (size == 0) return PAGING_WC_NONE;
-    if (phys + size > g_identity_limit) return PAGING_WC_NONE;
 
     uint32_t edx = cpuid_edx1();
     int have_pat  = (edx >> 16) & 1u;
     int have_mtrr = (edx >> 12) & 1u;
 
     int r = PAGING_WC_NONE;
-    if (have_pat && !nopat_requested()) r = pat_apply(phys, size);
+    if (!identity_covers(phys, size)) {
+        // Mapped here, by its first caller, already of the right type.
+        if (paging_map_framebuffer(phys, size) && have_pat && !nopat_requested()) r = PAGING_WC_PAT;
+    } else if (have_pat && !nopat_requested()) r = pat_apply(phys, size);
     else if (have_mtrr) r = mtrr_apply(phys, size);
     // The registers just changed are per core: the others take the same
     // values, or they see the framebuffer with a conflicting memory type.
@@ -883,7 +896,7 @@ const char *paging_wc_name(int result) {
 // same virtual slot; a multi-slot one always gets fresh consecutive
 // slots, since mapping MMIO twice costs nothing and contiguity is what
 // the caller needs.
-#define DEV_SLOT_MAX 64
+#define DEV_SLOT_MAX 128
 static uint64_t dev_slot_phys[DEV_SLOT_MAX];
 static uint64_t dev_slot_virt[DEV_SLOT_MAX];
 static int dev_slot_count = 0;
@@ -952,5 +965,44 @@ volatile void *paging_map_device(uint64_t phys, uint64_t size) {
         }
         tlb_flush_kernel();
     }
+    return (volatile void *)(uintptr_t)(virt0 + (phys - first));
+}
+
+// A framebuffer the identity map does not reach (UEFI may put a video
+// card's memory above 4 GiB), in the device arena and write-combined.
+// Its own slots, never paging_map_device()'s shared one: two views of a
+// page with different memory types are undefined. Remembered, because
+// every mode change and frame hold asks again and the arena never frees.
+#define FB_WINDOW_MAX 4 // three scanouts to flip between, and the firmware's own
+static struct { uint64_t phys, size, virt; } fb_windows[FB_WINDOW_MAX];
+static int fb_window_count;
+
+volatile void *paging_map_framebuffer(uint64_t phys, uint64_t size) {
+    if (size == 0 || phys + size < phys) return 0;
+    if (identity_covers(phys, size)) return (volatile void *)(uintptr_t)phys;
+    if (phys >> 32 == 0) return 0; // straddles 4 GiB: no device does this
+
+    for (int i = 0; i < fb_window_count; i++)
+        if (phys >= fb_windows[i].phys && phys + size <= fb_windows[i].phys + fb_windows[i].size)
+            return (volatile void *)(uintptr_t)(fb_windows[i].virt + (phys - fb_windows[i].phys));
+    if (fb_window_count >= FB_WINDOW_MAX) return 0;
+
+    int wc = ((cpuid_edx1() >> 16) & 1u) && !nopat_requested();
+    if (wc) pat_install_wc_slot();
+    uint64_t first = phys & ~(HUGE_SIZE - 1), virt0 = 0;
+    for (uint64_t a = first; a < phys + size; a += HUGE_SIZE) {
+        uint64_t v = dev_slot_map(a);
+        if (!v) return 0;
+        if (!virt0) virt0 = v;
+        if (wc) {
+            uint64_t *pdep = pde_ptr(v);
+            *pdep = (*pdep & ~(PAGE_PCD | PAGE_PWT)) | PAGE_PAT_HUGE;
+        }
+    }
+    tlb_flush_kernel();
+    fb_windows[fb_window_count].phys = first;
+    fb_windows[fb_window_count].size = ((phys + size - first) + HUGE_SIZE - 1) & ~(HUGE_SIZE - 1);
+    fb_windows[fb_window_count].virt = virt0;
+    fb_window_count++;
     return (volatile void *)(uintptr_t)(virt0 + (phys - first));
 }

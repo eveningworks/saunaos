@@ -113,6 +113,12 @@ uint64_t paging_identity_limit(void);
 // assume it equals the BAR. Never unmapped.
 volatile void *paging_map_device(uint64_t phys, uint64_t size);
 
+// The same for a FRAMEBUFFER: the address to draw through, write-combined
+// where the CPU can. Its physical address when the identity map covers
+// it; otherwise a window in the arena, the same one for the same range.
+// NULL when it cannot be mapped. A surface's `addr` stays PHYSICAL.
+volatile void *paging_map_framebuffer(uint64_t phys, uint64_t size);
+
 // VIRTUAL PAGE 0 IS NOT MAPPED, so a kernel NULL dereference faults
 // (kernel.c unmaps it once the RSDP is found). What must still reach
 // PHYSICAL page 0 -- firmware AML naming the BIOS data area -- asks this

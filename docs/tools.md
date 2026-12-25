@@ -383,6 +383,7 @@ Full entries: [`docs/tools/tests-sweep.md`](tools/tests-sweep.md).
 - `grep_test.py` -- /bin/grep, driven through a real ring-3 shell
 - `guictl_test.py` -- /bin/guictl -- the window manager's diagnostics, asked from ring 3
 - `hdacodec_test.py` -- a ring-3 driver reads the codec graph and
+- `high_framebuffer_test.py` -- The desktop comes up when the framebuffer is above 4 GiB
 - `highmem_consume.py` -- Consume past 4 GiB from ring 3, and require the allocator's books to balance
 - `highmem_test.py` -- The frame allocator on a guest with more than 4 GiB: managed, idle, zoned
 - `hires_test.py` -- A desktop above 1280x720, and a client window that can actually fill it
