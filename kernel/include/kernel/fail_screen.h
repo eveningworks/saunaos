@@ -10,8 +10,10 @@
 // (early_fault.c) to a panic in an NMI (panic.c).
 
 #define FAIL_BAND_RED  0xA3262Eu   // a crash, and only that
+#define FAIL_BAND_AMBER 0x9A5B12u // a machine that still runs (fail_menu.h)
 #define FAIL_TEXT      0xFFFFFFu
 #define FAIL_DIM       0xB4BCCCu
+#define FAIL_AMBER     0xF0B45Au
 
 // Clears the screen and draws the band. 0 when there is no framebuffer to
 // draw on; every call below then does nothing.
@@ -20,6 +22,13 @@ int fail_screen_open(const char *title, uint32_t band);
 // One paragraph, wrapped at spaces.
 void fail_screen_line(uint32_t colour, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
 void fail_screen_gap(void);
+// The same, `label` at its start in a colour of its own.
+void fail_screen_label(uint32_t colour, const char *label, const char *text);
+// A menu's row: number, label, note (or NULL), on a bar of `bar`; 0 for none.
+void fail_screen_row(uint32_t bar, int number, const char *label, const char *note);
+// Where the next line goes, moved to `y` unless that is negative.
+int  fail_screen_y(int y);
+void fail_screen_show(void);
 
 // "in FUNCTION", and up to `max` callers found on the stack from `sp`. `pc`
 // is INSIDE the instruction, so a return address less one.

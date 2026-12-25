@@ -445,10 +445,14 @@ static void present_now(void) {
 static void vc_redraw(struct vc *v);
 static int vc_has_grid(const struct vc *v);
 
+static void (*g_lent)(void);    // vga_lend()
+static int g_lent_lost;         // the console was painted over what it drew
+
 // Lights the screen and presents whatever VT is shown -- vga_resume()'s,
 // which must not move the screen to VT1 behind kernel/tty/vt.c's back:
 // the desktop's hidden state would be left set, with VT1 showing.
 static void present_forced(void) {
+    g_lent_lost = 1;
     display_power_set(1);   // ...and an idle-dark screen comes back to show it
     splash_end(1);   // a panic is the log's, splash or not
     present_now();
@@ -473,8 +477,14 @@ void vga_present_force(void) {
 static int g_held;              // the dead desktop's last frame is on screen
 static uint64_t g_held_until;   // coarse tick when the console takes it back
 
+void vga_lend(void (*repaint)(void)) {
+    g_lent_lost = 0;
+    g_lent = repaint;
+}
+
 void vga_present(void) {
     if (!fb_mode) return;
+    if (g_lent && vc_shown(VC_KERNEL)) return;
     if (g_held) return;   // the held frame (vga_hold_begin) is the screen's
     // THE BOOT SPLASH OWNS IT (splash.h) until Esc, a text boot or the
     // compositor -- the log keeps collecting in the back buffer.
@@ -1218,6 +1228,12 @@ void vga_cursor_tick(void) {
     // A sink owns its own cursor presentation (or has none) -- nothing
     // for the physical console's blink logic to do while one's active.
     if (active_sink) return;
+    if (g_lent && vc_shown(VC_KERNEL)) {
+        // Here and not in vga_present(), which any core may be in: this is
+        // the borrower's own wait for a key.
+        if (g_lent_lost) { g_lent_lost = 0; g_lent(); }
+        return;
+    }
     if (!fb_mode) return;
     if (coarse_ticks() - cursor_last_toggle_tick < CURSOR_BLINK_TICKS) {
         clockevent_idle_wake_at_tick(cursor_last_toggle_tick + CURSOR_BLINK_TICKS);
@@ -1691,6 +1707,7 @@ int vga_vc_show(int n) {
     scheduler_preempt_disable();
     if (fb_mode) cursor_hide();   // the old screen's, wherever it was painted
     g_fg = v;
+    g_lent_lost = 1;
     v->sb.view = 0;               // a switch shows the screen, not where its history was left
     vc_redraw(v);
     scheduler_preempt_enable();

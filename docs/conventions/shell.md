@@ -104,7 +104,8 @@ this the obvious way), not from how much history it accumulated.
 - **EVERY ORDINARY BOOT REACHES A RING-3 SHELL, AND THE KERNEL SHELL IS
   THE `rescue` TARGET.** (Or one init has GIVEN UP on: with the desktop, the
   login and the console's shell each past their crash-loop limit,
-  `PR_GIVE_UP_CONSOLE` hands the console to the kernel's -- `seat_is_lost()`.)
+  `PR_GIVE_UP_CONSOLE` hands the console to the kernel's -- `seat_is_lost()`
+  -- which shows a menu before its prompt, `shell_failed_start.c`.)
   `data/etc/services.d/tosh` has NO `Target=`, so
   init starts `/bin/tosh` on a graphical boot as well as a text one --
   which is what makes the Start menu's "Exit to shell" land in ring 3

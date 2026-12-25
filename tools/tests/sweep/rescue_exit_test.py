@@ -29,7 +29,7 @@ Runs against a COPY of disk.img.
     python3 tools/tests/sweep/rescue_exit_test.py [--instance N]
 
 POSITIVE CONTROL: drop the shell_ctrl_alt_del() call from shell.c's
-next_key() -- "Ctrl+Alt+Del restarts" goes red while "a typed line runs"
+shell_next_key() -- "Ctrl+Alt+Del restarts" goes red while "a typed line runs"
 stays green.
 """
 
@@ -136,12 +136,16 @@ def main():
         # 30 s limit: until then the prompt and its advice are under the logo.
         off = re.search(r"splash: off", log)
         r.check("the splash is gone as soon as init failed", off and "nothing claimed the screen" not in log, log[-600:])
-        r.check("...and the shell's advice names init",
-                "tips shown -- /bin/init" in log and "it is missing" in log, log[-300:])
+        r.check("the menu names init", bool(poll(lambda: "failed-start menu -- /bin/init" in
+                                                 vm(inst, "exec", "dmesg -n 800"), 10, 1)), log[-300:])
         out = vm(inst, "exec", "rescue check")
         r.check("`rescue check` says a new system is needed, not a repair",
                 re.search(r"init +it is missing", out) and "live disc" in out, out[-500:])
         qmp = QMPSession(port=port_guard.instance_qmp(inst))
+        # Nothing to repair here: check, previous kernel, restart, turn off, prompt.
+        qmp.send_key("5")
+        r.check("...and its last row is the prompt, whose advice names it too",
+                bool(poll(lambda: "tips shown -- /bin/init" in vm(inst, "exec", "dmesg -n 800"), 10, 1)))
         qmp.send_text("touch")
         qmp.send_key("spc")
         qmp.send_key("slash")
@@ -154,6 +158,11 @@ def main():
         qmp.combo(["ctrl", "alt", "delete"])
         r.check("Ctrl+Alt+Del restarts", restarted_after(inst, before))
         r.check("...and that boot has no init either", poll(lambda: no_init(inst), 60, 2))
+        poll(lambda: "failed-start menu" in vm(inst, "exec", "dmesg -n 800"), 10, 1)
+        before = uptime(inst) or 0
+        qmp.combo(["ctrl", "alt", "delete"])
+        r.check("Ctrl+Alt+Del restarts from the menu too", restarted_after(inst, before))
+        poll(lambda: no_init(inst), 60, 2)
 
         # The rescue entry once: GRUB's next_entry, found by `kernel=previous`.
         before = uptime(inst) or 0

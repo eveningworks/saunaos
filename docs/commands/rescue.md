@@ -19,6 +19,31 @@ that does start but is no use, **hold Shift from power-on** (on a UEFI machine
 press Esc again and again) and pick `SaunaOS (rescue)` in the boot menu; from a running desktop, Restart has it under
 *Restart into*.
 
+**When nothing could be started, there is a menu first**, on the whole
+screen: what a quick look found, the first error, and what can be done.
+Up and Down then Enter, or the row's number:
+
+    SaunaOS could not finish starting
+
+    Neither the desktop nor the login could be started.
+    Found: 234 programs in /bin may not run
+
+    1  Repair the permissions and restart  suggested
+    2  Check everything, the disk too
+    3  Start the kernel from before the last update, once
+    4  Restart
+    5  Turn off
+    6  Command line
+
+Each row runs the `rescue` command of that meaning and shows it: `perms
+repair` (or `fsck repair`, once the check found errors on the disk) then
+`reboot`, `check`, `reboot previous`, `reboot`, `poweroff`. A repair
+restarts only when nothing it can repair is left. A row that cannot work
+is not there: a repair with nothing to repair, a previous kernel there is
+none of. When a restart was refused because the disk could not be written,
+*Restart anyway* is `reboot force`. *Command line* is the prompt. The boot menu's rescue entry goes
+straight to it, and so does a screen with no graphics.
+
 **What to try first is above the prompt**: what a quick look found and the
 command that puts it right, then four steps in order. The quick look only
 reads -- `init` itself, and the permissions -- and not the disk.

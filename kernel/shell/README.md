@@ -89,10 +89,11 @@ ring-3 processes now; see the next section.)
   append-only loop. The split is deliberate and the opposite of
   completion's for a reason -- candidate generation has no state to
   keep, whereas two copies of an editor drift, and a drifted editor
-  means the same keystroke doing different things in the two windows. The shell itself is five files (`shell.c` + `shell_fs.c` +
+  means the same keystroke doing different things in the two windows. The shell itself is these files (`shell.c` + `shell_fs.c` +
   `shell_sys.c` + `shell_path.c` + `shell_rescue.c` +
   `shell_checkup.c` (what is wrong with a system that does not start:
-  `rescue check`, `rescue perms`, the text above the prompt), sharing state
+  `rescue check`, `rescue perms`, the text above the prompt),
+  `shell_failed_start.c` (the menu when neither desktop nor login starts), sharing state
   through `shell_internal.h`); `shell_path.c` owns PATH lookup and the
   single "run this name" resolver behind both a bare typed name and
   `run`. Most everyday file commands are NOT builtins -- `cat`, `rm`,

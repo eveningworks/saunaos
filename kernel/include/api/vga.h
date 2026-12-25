@@ -146,6 +146,13 @@ void vga_present(void);
 // running desktop or it is not a panic report.
 void vga_present_force(void);
 
+// VT1's screen is somebody else's (fail_menu.c) until vga_lend(0): the
+// console collects what is written to it and shows none of it. `repaint` is
+// called, from the wait for a key at the console, when that screen is back
+// from another VT or from a desktop that came and went. vga_present_force()
+// shows the console again afterwards.
+void vga_lend(void (*repaint)(void));
+
 // Re-enables console double buffering and repaints, after the window
 // manager has been using the screen. Called on the way out of GUI mode.
 void vga_resume(void);

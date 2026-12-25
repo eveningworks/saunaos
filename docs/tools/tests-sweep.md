@@ -2266,12 +2266,18 @@ report is ON only after `enter_gui()`").
 
 - **`rescue_perms_test.py`** -- permissions that stop a boot: `/` at 0700
   and no x bit anywhere in `/bin`, a boot with no services (the control)
-  whose console the kernel's shell takes by itself, with the keyboard,
+  whose console the kernel's shell takes by itself, with the keyboard and
+  the failed-start menu (its words read off the screen by
+  `tools/lib/fail_screen.py`: the suggested repair, the arrows, the
+  numbers, a check that changes nothing; on a second such boot, with a
+  block of the disk leaked as well, the disk's repair and then the
+  permissions' by Enter alone, and the restart; and one where the desktop
+  and the shell start and die, with the first error said),
   `rescue perms repair`, and a boot with the desktop back; then `/bin` at
   0700 put right by the boot itself (`owners`) and a `/` opened further
   left alone; `rescue check` and the rescue entry's own text on a damaged
   and a healthy system, a start cut short and a missing `/home`. `--shot
-  DIR` keeps pictures of the screen. Six boots of a copy, 90 s. Its broken guest is
+  DIR` keeps pictures of the screen. Eleven boots of a copy, two and a half minutes. Its broken guest is
   stopped with `--hard`: nobody there answers the power button, and the
   failed try holds the QMP port in TIME_WAIT.
 
@@ -2280,7 +2286,7 @@ report is ON only after `enter_gui()`").
   `rescue reboot` restarts into the shell again, whose WARNING names the
   cause and whose `rescue dmesg warn` shows nothing quieter; a typed line
   runs there (the control: the shell has the keyboard), Ctrl+Alt+Del
-  restarts it, `rescue reboot previous` boots the `kernel=previous` entry
+  restarts it, from the failed-start menu too, `rescue reboot previous` boots the `kernel=previous` entry
   once and keeps GRUB's other variables (a `kernel.old` and a marker
   variable are put on the copy's ESP with mtools first), and `rescue
   poweroff` ends QEMU. A restart is judged by UPTIME FALLING,

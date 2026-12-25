@@ -161,8 +161,6 @@ static void in(enum vga_color c, const char *s) {
 #define GOOD VGA_LIGHT_GREEN
 #define HEAD VGA_LIGHT_BROWN   // VGA's yellow
 
-struct advice { const char *first, *then; };   // commands; `then` may be NULL
-
 // What is wrong with init, or NULL.
 static const char *init_trouble(void) {
     const char *p = boot_init_problem();
@@ -175,39 +173,39 @@ static const char *init_trouble(void) {
 static int no_disk(void) { return !fs_is_persistent() && !fs_is_dir("/bin"); }
 
 // What the quick look found, into `what`, and what to do; 0 for nothing.
-static int quick_look(char *what, size_t cap, struct advice *adv) {
+int shell_quick_look(char *what, size_t cap, struct shell_advice *adv) {
     if (no_disk()) {
         k_strlcpy(what, NO_DISK, cap);
-        *adv = (struct advice){ "rescue dmesg err", 0 };
+        *adv = (struct shell_advice){ "rescue dmesg err", 0 };
         return 1;
     }
     const char *init = init_trouble();
     if (init) {
         k_snprintf(what, cap, "/bin/init, which starts everything else: %s", init);
-        *adv = (struct advice){ 0, 0 };
+        *adv = (struct shell_advice){ 0, 0 };
         return 1;
     }
     struct perm_tally t = { .quiet = 1 };
     int whole = perm_scan(0, &t);
     if (t.gone) {
         k_strlcpy(what, "/bin or /lib, where the system's programs are, is missing", cap);
-        *adv = (struct advice){ 0, 0 };
+        *adv = (struct shell_advice){ 0, 0 };
         return 1;
     }
     if (!t.wrong) {
         if (whole) return 0;
         k_strlcpy(what, "not every program could be looked at", cap);
-        *adv = (struct advice){ "rescue check", 0 };
+        *adv = (struct shell_advice){ "rescue check", 0 };
         return 1;
     }
     if (t.programs) k_snprintf(what, cap, "%d program%s in /bin may not run", t.programs, t.programs == 1 ? "" : "s");
     else k_snprintf(what, cap, "%d of the system's folders and libraries missing or closed to programs", t.wrong);
-    *adv = (struct advice){ "rescue perms repair", "rescue reboot" };
+    *adv = (struct shell_advice){ "rescue perms repair", "rescue reboot" };
     return 1;
 }
 
 // No command puts a program back: the set diagnoses (shell_rescue.c).
-static void say_advice(const struct advice *a) {
+static void say_advice(const struct shell_advice *a) {
     if (!a->first) {
         vga_write("start the computer from the SaunaOS live disc and install over it\n");
         return;
@@ -225,8 +223,8 @@ void shell_rescue_tips(void) {
         { "rescue reboot previous", "the kernel before the last update, once" },
     };
     char what[160];
-    struct advice adv;
-    int found = quick_look(what, sizeof what, &adv);
+    struct shell_advice adv;
+    int found = shell_quick_look(what, sizeof what, &adv);
     vga_putc('\n');
     if (target_console_given_up())
         in(HEAD, "Neither the desktop nor the login could be started.\n");
@@ -259,18 +257,12 @@ void shell_rescue_tips(void) {
 
 enum { START_OK, START_FAILED, START_CUT, START_NO_LOG };
 
-// START_FAILED leaves the line in `out`; START_CUT is a start that never
+// From a log's text, cut up on the way. START_FAILED leaves the line in `out`; START_CUT is a start that never
 // finished: a hang, or a reset.
-static int last_start(char *out, size_t cap) {
-    uint64_t size = fs_size(LAST_LOG);
-    if (!size) return START_NO_LOG;
-    uint32_t len = size < LAST_LOOK ? (uint32_t)size : LAST_LOOK;
-    char *log = kmalloc((size_t)len + 1);
-    if (!log) return START_NO_LOG;
-    uint32_t n = 0, r;
-    while (n < len && (r = fs_read_range(LAST_LOG, n, log + n, len - n)) > 0) n += r;
-    log[n] = 0;
-    int found = n ? START_CUT : START_NO_LOG;
+// `all`: past "startup finished" too, where a desktop that was started and
+// then crashed until init gave up on it is.
+static int scan_start(char *log, char *out, size_t cap, int all) {
+    int found = START_CUT;
     for (char *at = log; *at && found == START_CUT;) {
         char *end = at;
         while (*end && *end != '\n') end++;
@@ -289,14 +281,39 @@ static int last_start(char *out, size_t cap) {
             if (k_strstr(at, "failed to start") || k_strstr(at, "is crash-looping")) {
                 k_strlcpy(out, at, cap);
                 found = START_FAILED;
-            } else if (k_strstr(at, "startup finished")) {
+            } else if (!all && k_strstr(at, "startup finished")) {
                 found = START_OK;
             }
         }
         at = next;
     }
+    return found;
+}
+
+static int last_start(char *out, size_t cap) {
+    uint64_t size = fs_size(LAST_LOG);
+    if (!size) return START_NO_LOG;
+    uint32_t len = size < LAST_LOOK ? (uint32_t)size : LAST_LOOK;
+    char *log = kmalloc((size_t)len + 1);
+    if (!log) return START_NO_LOG;
+    uint32_t n = 0, r;
+    while (n < len && (r = fs_read_range(LAST_LOG, n, log + n, len - n)) > 0) n += r;
+    log[n] = 0;
+    int found = n ? scan_start(log, out, cap, 0) : START_NO_LOG;
     kfree(log);
     return found;
+}
+
+int shell_first_error(char *out, size_t cap) {
+    uint32_t len = klog_retained_bytes(), n = 0, r;
+    uint64_t from = klog_total_bytes() - len, first = 0;
+    char *log = kmalloc((size_t)len + 1);
+    if (!log) return 0;
+    while (n < len && (r = klog_read(from + n, log + n, len - n, &first)) > 0) n += r;
+    log[n] = 0;
+    int found = scan_start(log, out, cap, 1);
+    kfree(log);
+    return found == START_FAILED;
 }
 
 static void row(const char *name) {
@@ -305,7 +322,7 @@ static void row(const char *name) {
 }
 
 // The disk's row; *adv set when a repair would help. 1 when something is wrong.
-static int check_disk(struct advice *adv) {
+int shell_check_disk(struct shell_advice *adv) {
     row("disk");
     if (!fs_is_persistent()) { vga_write("in memory, nothing to check\n"); return 0; }
     static struct fs_check_result r;   // static: one command at a time here
@@ -322,20 +339,25 @@ static int check_disk(struct advice *adv) {
     vga_set_color(shell_fg, VGA_BLACK);
     if (never) vga_printf("   %u of them cannot be repaired", never);
     vga_putc('\n');
-    *adv = bad > never ? (struct advice){ "rescue fsck repair", "rescue reboot" }
-                       : (struct advice){ "rescue fsck", 0 };
+    *adv = bad > never ? (struct shell_advice){ "rescue fsck repair", "rescue reboot" }
+                       : (struct shell_advice){ "rescue fsck", 0 };
     return 1;
 }
 
 void rescue_check(const char *args) {
-    if (args && args[0]) { vga_write("usage: rescue check\n"); return; }
+    struct shell_advice disk = { 0, 0 };
+    if (args && args[0]) vga_write("usage: rescue check\n");
+    else shell_check_all(&disk);
+}
+
+int shell_check_all(struct shell_advice *disk) {
     if (no_disk()) {
         in(BAD, "  " NO_DISK "\n\n");
         in(HEAD, "Next: ");
-        say_advice(&(struct advice){ "rescue dmesg err", 0 });
-        return;
+        say_advice(&(struct shell_advice){ "rescue dmesg err", 0 });
+        return 0;
     }
-    struct advice next = { 0, 0 }, disk = { 0, 0 };
+    struct shell_advice next = { 0, 0 };
     char what[160];
     int wrong = 0, reinstall = 0;
 
@@ -352,17 +374,18 @@ void rescue_check(const char *args) {
         vga_printf("%d wrong\n", t.wrong);
         vga_set_color(shell_fg, VGA_BLACK);
         if (t.gone) reinstall = 1;
-        else next = (struct advice){ "rescue perms repair", "rescue reboot" };
+        else next = (struct shell_advice){ "rescue perms repair", "rescue reboot" };
         wrong = 1;
     } else {
         in(whole ? GOOD : BAD, whole ? "ok\n" : "not all could be looked at\n");
         if (!whole) wrong = 1;
     }
 
-    if (check_disk(&disk)) {
+    int disk_bad = shell_check_disk(disk);
+    if (disk_bad) {
         // THE DISK FIRST: a repair of anything else writes to it, and its
         // damage may be why something is missing.
-        if (disk.first) { next = disk; reinstall = 0; }
+        if (disk->first) { next = *disk; reinstall = 0; }
         wrong = 1;
     }
 
@@ -392,9 +415,10 @@ void rescue_check(const char *args) {
 
     in(HEAD, "Next: ");
     int failed = last == START_FAILED || last == START_CUT;
-    if (reinstall) say_advice(&(struct advice){ 0, 0 });
+    if (reinstall) say_advice(&(struct shell_advice){ 0, 0 });
     else if (next.first) say_advice(&next);
-    else if (failed && !none) say_advice(&(struct advice){ "rescue reboot previous", 0 });
-    else if (failed || wrong) say_advice(&(struct advice){ "rescue dmesg err", 0 });
-    else { vga_write("nothing wrong was found.  "); say_advice(&(struct advice){ "rescue reboot", 0 }); }
+    else if (failed && !none) say_advice(&(struct shell_advice){ "rescue reboot previous", 0 });
+    else if (failed || wrong) say_advice(&(struct shell_advice){ "rescue dmesg err", 0 });
+    else { vga_write("nothing wrong was found.  "); say_advice(&(struct shell_advice){ "rescue reboot", 0 }); }
+    return disk_bad;
 }

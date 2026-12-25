@@ -1,10 +1,11 @@
 """The words on a kernel failure screen (kernel/core/fail_screen.c), read
-back from a screendump.
+back from a screendump: a crash's, or the menu of a system that did not
+start (fail_menu.c), whose marked row comes back as "> 1  Repair ...".
 
     lines = fail_screen.read(Image.open("shot.png"))   # None: no such screen
 
 Exact, not OCR: the screen is drawn with the font baked into the kernel at
-two colours on one background, so every character cell is compared with
+a few colours on a plain background, so every character cell is compared with
 what the kernel would have drawn. The glyphs come out of font_ttf.c, by
 compiling a few lines that print them.
 """
@@ -17,8 +18,8 @@ import toolpath
 
 REPO = os.path.dirname(toolpath.TOOLS)
 BACK = (0x17, 0x1C, 0x28)
-BANDS = {(0xA3, 0x26, 0x2E): "red"}
-INKS = ((255, 255, 255), (0xB4, 0xBC, 0xCC))
+BANDS = {(0xA3, 0x26, 0x2E): "red", (0x9A, 0x5B, 0x12): "amber"}
+INKS = ((255, 255, 255), (0xB4, 0xBC, 0xCC), (0xF0, 0xB4, 0x5A))
 
 DUMP = r"""
 #include <stdio.h>
@@ -91,8 +92,14 @@ def read(im):
     title = _line(im, x0, fonts()[24][1] // 2, _cells(24, band, INKS[:1]))
     size = 18 if im.height >= 1000 else 16 if im.height >= 700 else 12
     cell, out, y = _cells(size, BACK, INKS), [title or ""], tall
+    w, h, marked = _cells(size, band, INKS[:1])
+    marked[bytes(BACK) * (w * h)] = " "   # past the bar's end
     while y + cell[1] <= im.height:
-        s = _line(im, x0, y, cell)
+        if im.getpixel((x0, y)) == band:
+            s = _line(im, x0, y, (w, h, marked))
+            s = s and "> " + s
+        else:
+            s = _line(im, x0, y, cell)
         if s:
             out.append(s)
         y += cell[1] if s else 1

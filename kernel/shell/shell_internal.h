@@ -44,6 +44,22 @@ extern int history_count;
 void rescue_perms(const char *args);
 void rescue_check(const char *args);
 void shell_rescue_tips(void);   // above the first prompt: a quick look, and what to try
+// What to type about it: `then` may be NULL, `first` too (nothing here helps).
+struct shell_advice { const char *first, *then; };
+// What is wrong, into `what`, reading only and not the disk; 0 for nothing.
+int shell_quick_look(char *what, size_t cap, struct shell_advice *adv);
+// `rescue check`'s report, printed; and its disk row alone. 1 when something
+// is wrong with THE DISK, and *disk what to do: a repair and then a restart,
+// a look only when no repair helps, nothing when it could not be checked.
+int shell_check_all(struct shell_advice *disk);
+int shell_check_disk(struct shell_advice *disk);
+// The first service this start could not start, from the kernel's log.
+int shell_first_error(char *out, size_t cap);
+// shell_failed_start.c: the menu for a system with neither desktop nor
+// login. Returns for the prompt, or when it cannot be drawn.
+void shell_failed_start(void);
+// The next key at the console, decoded (shell.c).
+int shell_next_key(void);
 // shell_rescue.c: GRUB's entry for the kernel before the last update, into
 // `title` -- NULL, or why there is none to start.
 const char *shell_previous_kernel(char *title, size_t cap);

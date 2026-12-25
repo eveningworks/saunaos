@@ -78,6 +78,38 @@ void fail_screen_line(uint32_t colour, const char *fmt, ...) {
     text(line, colour, BACK);
 }
 
+void fail_screen_label(uint32_t colour, const char *label, const char *s) {
+    if (!scr.px) return;
+    int y = scr.y;
+    fail_screen_line(FAIL_TEXT, "%s%s", label, s);
+    for (int i = 0; label[i]; i++) glyph(scr.x + i * scr.font->w * scr.scale, y, label[i], colour, BACK);
+}
+
+// Its text is on the lines' own columns, so a reader of the screen
+// (tools/lib/fail_screen.py) steps through it as through them.
+void fail_screen_row(uint32_t bar, int number, const char *label, const char *note) {
+    if (!scr.px) return;
+    int cw = scr.font->w * scr.scale, gh = scr.font->h * scr.scale, tall = gh * 3 / 2;
+    int cols = ((int)scr.w - 2 * scr.x) / cw, y = scr.y + (tall - gh) / 2;
+    char line[128];
+    k_snprintf(line, sizeof line, "%d  %s%s%s", number, label, note ? "  " : "", note ? note : "");
+    uint32_t bg = bar ? bar : BACK;
+    fill((uint32_t)(scr.x - cw), (uint32_t)scr.y, (uint32_t)(scr.x + (cols < 84 ? cols + 1 : 84) * cw),
+         (uint32_t)(scr.y + tall), bg);
+    for (int i = 0; line[i] && i < cols; i++)
+        glyph(scr.x + i * cw, y, line[i], i || bar ? FAIL_TEXT : FAIL_DIM, bg);
+    scr.y += tall;
+}
+
+int fail_screen_y(int y) {
+    if (y >= 0) scr.y = y;
+    return scr.y;
+}
+
+void fail_screen_show(void) {
+    if (scr.px) display_flush(0, 0, (int)scr.w, (int)scr.h);
+}
+
 void fail_screen_gap(void) { if (scr.px) scr.y += scr.font->h * scr.scale / 2; }
 
 static int screen_open(void) {
@@ -149,7 +181,7 @@ void fail_screen_done(const char *hint) {
     if (!scr.px) return;
     scr.hint = hint;
     scr.count_y = scr.y;
-    display_flush(0, 0, (int)scr.w, (int)scr.h);
+    fail_screen_show();
 }
 
 int fail_screen_countdown(int secs_left) {

@@ -1367,6 +1367,14 @@ panic later on, over a running desktop, fills the screen the same way
 a fault, a kernel stack overflow, stack corruption, a lockup, a lock
 taken twice or a subsystem used too early.
 
+**A system that cannot finish starting offers what to do.** With neither
+the desktop nor the login up, "SaunaOS could not finish starting" fills
+the screen in amber: what a quick look found, the first error, and a menu
+worked with the arrow keys or the numbers -- the suggested repair, a full
+check, the kernel from before the last update, restart, turn off, and the
+command line last. A repair looks again before it restarts
+(`docs/commands/rescue.md`).
+
 **A hung machine restarts by itself and says why.** Linux's three lockup
 checks, for one CPU: a SOFT lockup (the kernel holding the CPU with
 preemption off for 20 s), a HARD one (no interrupt taken for 10 s, seen

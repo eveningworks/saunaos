@@ -527,7 +527,7 @@ static void shell_complete_line(void) {
 static struct termkey_state g_keys;
 static int g_refeed = -1;
 
-static int next_key(void) {
+int shell_next_key(void) {
     for (;;) {
         uint8_t mods = 0;
         int b = g_refeed >= 0 ? g_refeed : keyboard_getchar_mods(&mods);
@@ -549,7 +549,7 @@ static const char *hs_entry(void *ctx, int i) {
     return (i >= 0 && i < history_count) ? history[i] : 0;
 }
 
-static int hs_getkey(void *ctx) { (void)ctx; return next_key(); }
+static int hs_getkey(void *ctx) { (void)ctx; return shell_next_key(); }
 
 // '\r' + a full row of spaces + '\r' clears the row without needing a
 // cursor-addressing primitive, and the whole row is repainted each time
@@ -602,7 +602,7 @@ static void shell_read_line(char *buf, unsigned int len) {
     saved_current[0] = '\0';
 
     for (;;) {
-        int c = next_key();
+        int c = shell_next_key();
 
         // Fast path for the overwhelmingly common case: a printable
         // character typed at the end of the line. Skips repaint_line()
@@ -725,6 +725,10 @@ void shell_main(void) {
     // README.md). A capability an app needs gets a function on the
     // app-facing side; this is that function.
     keyboard_console_set_raw(1);
+
+    // Not for the rescue entry, which was picked to get the prompt.
+    if ((!scheduler_init_pid() || target_console_given_up()) && k_strcmp(target_get(), TARGET_RESCUE) != 0)
+        shell_failed_start();
 
     vga_set_color(VGA_LIGHT_CYAN, VGA_BLACK);
     // NOT "tosh". That is a real program -- /bin/tosh, a RING-3 shell
