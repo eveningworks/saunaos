@@ -254,8 +254,9 @@ def run_tool(name, script, disk_src, timeout, keep_logs, slot, kvm=False, where=
 
     Everything that could collide between two concurrently running
     tools is derived from `slot`: vm.py's pidfile/serial socket/QMP
-    port/VNC display (`--instance`), and the `--sock`/`--qmp-port` the
-    tool itself connects with. The disk copy is already per-tool.
+    port/VNC display (`--instance`), the `--sock`/`--qmp-port` the
+    tool itself connects with, and the disk copy: named by tool alone, two
+    checkouts running one tool at once tested each other's build.
 
     Note the `stop` below is also slot-scoped -- it used to be a bare
     `vm.py stop`, which under parallelism would have killed a sibling's
@@ -265,7 +266,7 @@ def run_tool(name, script, disk_src, timeout, keep_logs, slot, kvm=False, where=
     if not os.path.exists(tool):
         return {"rc": None, "secs": 0.0, "summary": f"no such tool: {script}", "out": ""}
 
-    img = os.path.join(tempfile.gettempdir(), f"gui_regress_{name}.img")
+    img = os.path.join(tempfile.gettempdir(), f"gui_regress_{slot}_{name}.img")
     vm = toolpath.tool("vm.py")
     inst = ["--instance", str(slot)]
 
