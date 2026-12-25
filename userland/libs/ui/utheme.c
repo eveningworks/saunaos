@@ -68,12 +68,12 @@ void utheme_default(struct utheme *out) {
     out->danger_bg    = ugfx_rgb(190, 60, 60);
     out->titlebar     = ugfx_rgb(50, 90, 160);
     out->titlebar_text = ugfx_rgb(255, 255, 255);
-    out->titlebar_inactive = ugfx_rgb(120, 120, 130);
-    out->titlebar_inactive_text = ugfx_rgb(255, 255, 255);
+    out->titlebar_inactive = ugfx_rgb(0xC6, 0xCB, 0xD5);
+    out->titlebar_inactive_text = ugfx_rgb(0x4E, 0x54, 0x62);
     out->caption_bg   = ugfx_rgb(230, 230, 235);
-    out->caption_style = UTHEME_CAPTION_DISC;
+    out->caption_style = UTHEME_CAPTION_QUIET;
     out->title_align  = UTHEME_TITLE_LEFT;
-    out->titlebar_pad = 8;
+    out->titlebar_pad = 16;
     strlcpy(out->name, "Light", sizeof out->name);
 }
 
@@ -87,6 +87,33 @@ uint32_t utheme_severity(int sev) {
     return utheme_current()->severity[sev];
 }
 
+int utheme_titlebar(struct utheme *t, const char *word) {
+    static const struct {
+        const char *word;
+        uint32_t bar, text, behind, behind_text;
+        uint8_t style, align, pad;
+    } BARS[] = {
+        { "blue",    0x325AA0, 0xFFFFFF, 0xC6CBD5, 0x4E5462, UTHEME_CAPTION_QUIET, UTHEME_TITLE_LEFT,   16 },
+        { "light",   0xDAE3F1, 0x1A1C20, 0xECEDF0, 0x6B6F79, UTHEME_CAPTION_RECT,  UTHEME_TITLE_LEFT,   16 },
+        { "grey",    0xCFD3D9, 0x232629, 0xEFF0F1, 0x6E7278, UTHEME_CAPTION_ROUND, UTHEME_TITLE_CENTER, 16 },
+        { "dark",    0x26272C, 0xF1F2F5, 0x4A4C54, 0xC2C5CC, UTHEME_CAPTION_QUIET, UTHEME_TITLE_LEFT,   16 },
+        { "classic", 0x325AA0, 0xFFFFFF, 0x78788C, 0xFFFFFF, UTHEME_CAPTION_DISC,  UTHEME_TITLE_LEFT,   8 },
+    };
+    for (unsigned i = 0; i < sizeof BARS / sizeof BARS[0]; i++) {
+        if (strcmp(word, BARS[i].word)) continue;
+        t->titlebar = BARS[i].bar;
+        t->titlebar_text = BARS[i].text;
+        t->titlebar_inactive = BARS[i].behind;
+        t->titlebar_inactive_text = BARS[i].behind_text;
+        t->caption_style = BARS[i].style;
+        t->title_align = BARS[i].align;
+        t->titlebar_pad = BARS[i].pad;
+        if (BARS[i].style == UTHEME_CAPTION_DISC) t->caption_bg = ugfx_rgb(230, 230, 235);
+        return 1;
+    }
+    return 0;
+}
+
 // The theme `desktop.theme` names, else the default. A file that is
 // missing or unreadable is the default, never an error: the desktop
 // has to draw with SOMETHING (utheme_file.h).
@@ -95,6 +122,8 @@ void utheme_init(void) {
     if (!usetting_get("desktop.theme", stem, sizeof stem) || !stem[0] ||
         !utheme_load(stem, &g_theme, 0))
         utheme_default(&g_theme);
+    char bar[SETTING_ABI_VALUE_MAX];
+    if (usetting_get("desktop.titlebar", bar, sizeof bar)) utheme_titlebar(&g_theme, bar);
     g_inited = 1;
 }
 

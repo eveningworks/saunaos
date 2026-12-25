@@ -899,6 +899,18 @@ class DebugConsole:
         self.click(r["x"] + r["w"] // 2, r["y"] + r["h"] // 2)
         return self.wait_gone(title, timeout)
 
+    def caption_button(self, title, kind):
+        """The centre of `title`'s "minimize", "maximize" or "close"
+        button, asked of the window manager's own hit test: where they sit
+        is the theme's (desktop.titlebar), so never a fixed offset."""
+        w = self.window(title)
+        y = (w["y"] + w["content"]["y"]) // 2
+        xs = [x for x in range(w["x"] + w["w"] - 2, max(w["x"], w["x"] + w["w"] - 260), -4)
+              if self.probe(x, y).get("region") == f"{kind}-button"]
+        if not xs:
+            raise LookupError(f"no {kind} button on {title!r}")
+        return (xs[0] + xs[-1]) // 2, y
+
     def close_window(self, title, timeout=5.0):
         """Ask the window titled `title` to close, the way its close button
         does, and wait until it is gone. True when it went, False when there

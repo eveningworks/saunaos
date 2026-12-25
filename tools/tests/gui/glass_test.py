@@ -192,7 +192,7 @@ def start_menu(g, res):
     def jump(p):
         return max(abs(p[i + 1] - p[i]) for i in range(len(p) - 1))
     res.check("clear: the window's edge is a sharp step through the menu",
-              jump(prof["clear"]) >= 12, f"max step={jump(prof['clear'])}")
+              jump(prof["clear"]) >= 8, f"max step={jump(prof['clear'])}")   # the hairline is a soft grey
     res.check("frosted: the same edge is spread out",
               jump(prof["frosted"]) * 3 <= jump(prof["clear"]),
               f"frosted={jump(prof['frosted'])} clear={jump(prof['clear'])}")

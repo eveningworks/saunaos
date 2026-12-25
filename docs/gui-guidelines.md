@@ -624,6 +624,12 @@ switch and a slider's thumb stay fully round
 (squared only when Controls is 0); a focus ring
 and a spin box are still square.
 
+**A title bar is quiet** (picked from mockups, 2026-12-25): 32 px, thin
+glyphs bare on the bar, a face at the Controls corner only under the
+pointer, close red only then, and the bars of windows behind PALE so the one
+in use stands out. Its buttons are `ui/uui_caption.h`'s in every style;
+anything that pictures a window draws them with it.
+
 **How a menu LOOKS: one card, for every menu.** An app's menu bar
 dropdown, its right-click menu, the desktop's, the window menu and the
 taskbar's are all `uui_menubar`, so they are one design -- Windows 11's

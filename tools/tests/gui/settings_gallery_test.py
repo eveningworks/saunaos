@@ -396,7 +396,7 @@ def scroll_to(dbg, qmp, win, key, label):
     dbg.settle()
     dbg.logs()
     dbg.wheel(-12)
-    cards, prev = {}, None
+    cards, prev, more = {}, None, 8
     for _ in range(30):
         # A glide is an animation, which keeps the app from answering a
         # sync idle (uui_anim_pending()), so settle() waits it out; the
@@ -404,7 +404,11 @@ def scroll_to(dbg, qmp, win, key, label):
         dbg.settle()
         cards = gallery_cards(dbg.logs(clear=False), key)
         if label in cards and cards == prev:
-            break
+            # Still past the page's foot: a card reported is not one on screen.
+            if cards[label]["y"] + cards[label]["h"] <= win["content"]["h"] or more == 0:
+                break
+            more -= 1
+            dbg.wheel(-4)
         prev = cards
     return cards
 
@@ -455,6 +459,10 @@ def run_windows(dbg, qmp, tmp, res):
               f"{ {k: sorted(v) for k, v in got.items()} }")
     if not ok:
         return
+    # Both are below the title bars' gallery: on screen, then the rects again.
+    scroll_to(dbg, qmp, win, "desktop.move_mode", "Outline")
+    logs = dbg.logs(clear=False)
+    got = {k: gallery_cards(logs, k) or got[k] for k in want}
     ox, oy = win["content"]["x"], win["content"]["y"]
     img = shot(dbg, qmp, win, tmp, "windows.png")
     for key in want:

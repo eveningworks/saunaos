@@ -13,6 +13,8 @@
 #include "ui/uui_menubar.h"   // uui_menu_spacing_metrics
 #include "ui/uui_popup.h"
 #include "ui/utheme.h"
+#include "ui/utheme_file.h"
+#include "ui/uui_caption.h"
 #include "base/usetting.h"
 #include "media/icon_cache.h"
 #include "base/uwallpaper.h"   // the size the desktop decodes for this screen
@@ -35,11 +37,16 @@ static int g_place_w[2], g_place_h[2];   // the size each was made for
 static void pictures_reset(void);
 static void fonts_reset(void);
 
+// The theme whose OWN title bar the bars' first card shows, by stem.
+static char g_bar_stem[UTHEME_STEM_MAX];
+static struct utheme g_bar_theme;
+
 void preview_reset(void) {
     pictures_reset();
     fonts_reset();
     uui_cursor_tiles_reset(&g_pv_cursor);
     theme_tiles_reset();
+    g_bar_stem[0] = 0;   // the theme's file may have been edited since
 }
 
 static void cursor_tile(struct ugfx_surface *s, int i, int x, int y, int w, int h, void *ctx) {
@@ -632,6 +639,47 @@ static void menuspacing_tile(struct ugfx_surface *s, int i, int x, int y, int w,
     }
 }
 
+// desktop.titlebar: the title bars of a window behind and of the one in use,
+// at their real size, drawn by what draws the real ones.
+static void titlebar_strip(struct ugfx_surface *s, const struct utheme *t, int x, int y, int w, int h,
+                           const char *title, int front) {
+    uint32_t bar = front ? t->titlebar : t->titlebar_inactive;
+    uint32_t ink = front ? t->titlebar_text : t->titlebar_inactive_text;
+    int ch = ugfx_char_h(), tb = ch + ugfx_px(t->titlebar_pad), r = utheme_radius(UTHEME_R_WINDOW);
+    for (int k = 3; k >= 1; k--) uui_glass_round_rect(s, x + 2 - k, y + 3 - k, w + 2 * k, h + 2 * k, r + k, 0, 55, 0);
+    uui_fill_round_rect(s, x, y, w, h, r, bar);
+    ugfx_fill_rect(s, x, y + tb, w, h - tb, UTHEME_WINDOW_BG);
+    struct uui_caption c;
+    uui_caption_layout(t->caption_style, tb, &c);
+    for (int k = UUI_CAPTION_MIN; k <= UUI_CAPTION_CLOSE; k++)
+        uui_caption_draw(s, t, &c, k, uui_caption_x(&c, x + w, k), y + c.y, bar, ink, UUI_STATE_REST, 0);
+    int tx = x + (tb - ch) / 2 + 2, end = uui_caption_x(&c, x + w, UUI_CAPTION_MIN) - 4, tw = ugfx_text_width(title);
+    if (t->title_align == UTHEME_TITLE_CENTER && x + (w - tw) / 2 + tw <= end) tx = x + (w - tw) / 2;
+    if (tx + tw <= end) ugfx_draw_string(s, tx, y + (tb - ch) / 2, title, ink, bar);   // whole or not at all
+}
+
+static void titlebar_tile(struct ugfx_surface *s, int i, int x, int y, int w, int h, void *ctx) {
+    // The theme's OWN bar, not the one in force: read when the page's theme
+    // changes, never per paint.
+    char want[SETTING_ABI_VALUE_MAX];
+    page_value("desktop.theme", want, sizeof want);
+    if (!want[0]) strlcpy(want, "light", sizeof want);
+    if (strcmp(g_bar_stem, want)) {
+        strlcpy(g_bar_stem, want, sizeof g_bar_stem);
+        utheme_load(want, &g_bar_theme, 0);
+    }
+    struct utheme t = g_bar_theme;
+    utheme_titlebar(&t, choice_word(ctx, i));
+    int ch = ugfx_char_h(), in = ch / 2, tb = ch + ugfx_px(t.titlebar_pad);
+    uui_fill_round_rect(s, x, y, w, h, ch / 3, desktop_colour());
+    struct ugfx_clip saved;
+    ugfx_clip_save(s, &saved);
+    ugfx_clip_intersect(s, x, y, w, h);
+    titlebar_strip(s, &t, x + in * 3 / 2, y + in, w - in * 2, h, "Help", 0);
+    titlebar_strip(s, &t, x + in / 2, y + in + tb + in, w - in * 2, h, "Files", 1);
+    ugfx_clip_restore(s, &saved);
+}
+
 // desktop.corners: a window, a selected row, a button, a scrollbar and a
 // menu at the preset's radii, in pixels; Custom at the five custom values.
 static int corner_radius(const char *preset, enum utheme_round k) {
@@ -1158,6 +1206,7 @@ static const struct {
     { "placement", placement_tile },
     { "iconsize", iconsize_tile },
     { "menuspacing", menuspacing_tile },
+    { "titlebar", titlebar_tile },
     { "corners", corners_tile },
     { "tbbuttons", tbbuttons_tile },
     { "tbalign", tbalign_tile },
@@ -1195,6 +1244,8 @@ void preview_attach(struct slot *sl, int idx) {
     int ch = ugfx_char_h();
     if (!strcmp(word, "iconsize")) sl->gallery.tile_h = ICONS_TILE_H;
     if (!strcmp(word, "menuspacing")) sl->gallery.tile_h = ch * 9;
+    // Real bars: three across, two bars and a strip of window below.
+    if (!strcmp(word, "titlebar")) { sl->gallery.min_w = ch * 11; sl->gallery.tile_h = ch * 6 + ch / 2; }
     if (!strcmp(word, "corners")) { sl->gallery.min_w = ch * 8; sl->gallery.tile_h = ch * 6; }
     // The panel's cards: a strip wide enough for three labelled buttons;
     // Combine stacks two desktops, the app list holds a menu.

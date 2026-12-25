@@ -1,5 +1,6 @@
 // See uui_themepreview.h.
 #include "ui/uui_themepreview.h"
+#include "ui/uui_caption.h"
 #include "ui/uui_primitives.h"
 #include <stddef.h>
 
@@ -60,24 +61,11 @@ void uui_themepreview_draw(struct ugfx_surface *s, const struct uui_themepreview
     uui_fill_round_rect(s, wx + 1, wy + 1, ww - 2, th, r > 1 ? r - 1 : 0, t->titlebar);
     ugfx_fill_rect(s, wx + 1, wy + 1 + th / 2, ww - 2, th - th / 2, t->titlebar);
 
-    // Caption buttons: discs on their face, or flat cells on the bar.
-    int cb = th - u / 2, cy = wy + 1 + (th - cb) / 2;
-    for (int i = 0; i < 3; i++) {
-        if (t->caption_style == UTHEME_CAPTION_RECT) {
-            // Flat cells: minimise, maximise and close as hairline glyphs.
-            int cw = cb * 3 / 2, cx = wx + ww - 1 - (3 - i) * cw;
-            int g = cb / 4 > 1 ? cb / 4 : 1, m = cx + cw / 2, my = wy + 1 + th / 2;
-            if (i == 0) ugfx_fill_rect(s, m - g, my, 2 * g + 1, 1, t->titlebar_text);
-            else if (i == 1) ugfx_draw_rect(s, m - g, my - g, 2 * g + 1, 2 * g + 1, t->titlebar_text);
-            else {
-                ugfx_draw_line(s, m - g, my - g, m + g, my + g, t->titlebar_text, 0);
-                ugfx_draw_line(s, m + g, my - g, m - g, my + g, t->titlebar_text, 0);
-            }
-        } else {
-            int cx = wx + ww - 1 - (3 - i) * (cb + u / 3) + cb / 2;
-            ugfx_fill_circle(s, cx, cy + cb / 2, cb / 2, t->caption_bg);
-        }
-    }
+    struct uui_caption c;
+    uui_caption_layout(t->caption_style, th, &c);
+    for (int k = UUI_CAPTION_MIN; k <= UUI_CAPTION_CLOSE; k++)
+        uui_caption_draw(s, t, &c, k, uui_caption_x(&c, wx + ww - 1, k), wy + 1 + c.y, t->titlebar, t->titlebar_text,
+                         UUI_STATE_REST, 0);
     int tw = ww / 3;
     int tx = t->title_align == UTHEME_TITLE_CENTER ? wx + (ww - tw) / 2 : wx + u;
     line(s, tx, wy + 1, tw, th, "File Manager", t->titlebar_text, t->titlebar, words);

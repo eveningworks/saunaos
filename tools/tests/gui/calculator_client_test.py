@@ -251,8 +251,7 @@ def run(dbg, qmp, tmp, res):
     # MAXIMIZED IS KEPT, though the app says its least size as it opens, which
     # is a second set of hints before the first frame.
     def maximize():
-        w = dbg.window(TITLE)
-        dbg.click(w["x"] + w["w"] - 40, w["y"] + 13)
+        dbg.click(*dbg.caption_button(TITLE, "maximize"))
         return dbg.window_settled(TITLE)
     big = maximize()
     dbg.close_window(TITLE)

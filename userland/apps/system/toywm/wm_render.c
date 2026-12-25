@@ -40,6 +40,7 @@
 #include "cursor_theme.h"
 #include "ui/uui.h"
 #include "ui/utheme.h"
+#include "ui/uui_caption.h"
 #include "kapi.h"
 #include "wm_log.h"
 #include "base/uregion.h"
@@ -48,19 +49,6 @@
 
 // The one screen this process composites into -- see wm_internal.h.
 struct ugfx_screen g_wm_screen;
-
-// The minimize/maximize/close title-bar buttons used to be a fixed
-// BTN_SIZE 18 -- fine back when the font was a fixed 16x16 cell, but once
-// the font became runtime-selectable (11x22 up to 20x40) that stopped
-// tracking anything. The close button in particular drew a full font
-// glyph ('x') inside that fixed 18px box, so it clipped/overflowed badly
-// at medium and large sizes. Deriving the button size from WM_TITLEBAR_H
-// (itself already font-aware) keeps all three buttons proportional to
-// whatever font is active, same fix as the taskbar buttons above.
-int btn_size(void) {
-    int s = WM_TITLEBAR_H - 6;
-    return s < 14 ? 14 : s;
-}
 
 // Which visual state a title-bar button is in. Encodes the rule
 // docs/gui-guidelines.md states for every armed control: a button that
@@ -77,24 +65,34 @@ static enum uui_state title_btn_state(int kind, int is_armed, int is_hovered) {
 }
 
 struct btn_rects title_buttons(const struct window *win) {
-    struct btn_rects r;
-    r.size = btn_size();
-    int gap = 4, margin = 6;
-    r.w = r.h = r.size;
-    r.y = win->y + (WM_TITLEBAR_H - r.size) / 2;
-    // RECTANGLES fill the bar's height and touch, flush to the corner:
-    // Windows 11's and Breeze's buttons, a wide target with no disc.
-    if (utheme_current()->caption_style == UTHEME_CAPTION_RECT) {
-        r.w = r.size * 7 / 4;
-        r.h = WM_TITLEBAR_H;
-        r.y = win->y + 1;
-        gap = 0;
-        margin = 1;
-    }
-    r.close_x = win->x + win->w - margin - r.w;
-    r.max_x = r.close_x - gap - r.w;
-    r.min_x = r.max_x - gap - r.w;
-    return r;
+    struct uui_caption c;
+    uui_caption_layout(utheme_current()->caption_style, WM_TITLEBAR_H, &c);
+    int right = win->x + win->w;
+    return (struct btn_rects){
+        .min_x = uui_caption_x(&c, right, UUI_CAPTION_MIN), .max_x = uui_caption_x(&c, right, UUI_CAPTION_MAX),
+        .close_x = uui_caption_x(&c, right, UUI_CAPTION_CLOSE),
+        // Below the hairline; a disc is centred on the bar and the line together.
+        .y = win->y + c.y + (utheme_current()->caption_style != UTHEME_CAPTION_DISC), .w = c.w, .h = c.h,
+    };
+}
+
+// The app icon's size on the bar: a line's height however tall the bar is,
+// as Windows' and Breeze's are; 0 on a bar too low to hold one.
+static int title_icon_size(void) {
+    int size = WM_TITLEBAR_H - 8;
+    if (size > ugfx_char_h()) size = ugfx_char_h();
+    return size < 10 ? 0 : size;
+}
+// The room left of it: what is above it, so it sits square in the corner.
+static int title_inset(void) {
+    int in = (WM_TITLEBAR_H - ugfx_char_h()) / 2 + 1;
+    return in < 5 ? 5 : in;
+}
+
+int title_least_w(void) {
+    struct uui_caption c;
+    uui_caption_layout(utheme_current()->caption_style, WM_TITLEBAR_H, &c);
+    return title_inset() + title_icon_size() + 6 + c.margin + 3 * c.w + 2 * c.gap;
 }
 
 // See wm_internal.h. The strip starts past the app icon and stops short
@@ -102,8 +100,8 @@ struct btn_rects title_buttons(const struct window *win) {
 // characters of each and a ceiling that stops one tab filling the bar.
 void title_tabs(const struct window *win, struct tab_rects *t) {
     t->n = win->ntabs;
-    int icon = WM_TITLEBAR_H - 8 >= 10 ? WM_TITLEBAR_H - 8 + 5 : 0;
-    int start = win->x + 5 + icon + 4;
+    int icon = title_icon_size() ? title_icon_size() + 5 : 0;
+    int start = win->x + title_inset() + icon + 4;
     struct btn_rects r = title_buttons(win);
     t->y = win->y + 4;
     t->h = WM_TITLEBAR_H - 3;
@@ -266,13 +264,13 @@ static void draw_title_tabs(const struct window *win, int idx, uint32_t bar, uin
 // than a wrong-looking one. The title simply starts where it always
 // did in that case.
 static const struct uimg *title_icon_of(const struct window *win, int *out_x, int *out_y, int *out_size) {
-    int size = WM_TITLEBAR_H - 8;
-    if (size < 10) return 0;
+    int size = title_icon_size();
+    if (!size) return 0;
     const char *name = wm_window_icon_name_of(win);
     if (!name) return 0;
     const struct uimg *ico = icon_get(name, size);
     if (!ico) return 0;
-    *out_x = win->x + 5;
+    *out_x = win->x + title_inset();
     *out_y = win->y + (WM_TITLEBAR_H - size) / 2;
     *out_size = size;
     return ico;
@@ -281,154 +279,6 @@ static const struct uimg *title_icon_of(const struct window *win, int *out_x, in
 const struct uimg *title_icon(int idx, int *out_x, int *out_y, int *out_size) {
     if (idx < 0 || idx >= window_count) return 0;
     return title_icon_of(windows[idx], out_x, out_y, out_size);
-}
-
-// Hand-drawn diagonal X, sized to fit inside a button/icon area of
-// size x size with a small margin. Uses a thickened line (a few
-// parallel diagonals) so it stays visible at both the small 14-18px
-// buttons and the larger ones on bigger font sizes, without needing
-// any glyph/font metrics.
-// --- title-bar buttons ------------------------------------------------
-//
-// A DISC PER BUTTON, with the glyph on top. Adwaita's shape, and the
-// reason it survives at this size is that a circle has no corners to
-// alias -- a small filled rectangle with a 1px outline reads as a
-// smudge, which is what the old square buttons did.
-//
-// The colours are DERIVED, not picked: the disc is the same `btnbg` the
-// square used, and hover and pressed come from uui_state_bg() shifting
-// it. That is what let the close button lose its permanent red without
-// anybody choosing a new palette -- it is a grey disc like the others
-// until you hover it, which is where the red belongs. A button that is
-// red before you touch it spends the whole session shouting about the
-// one action you least want to take by accident.
-
-// One stroke weight for all three glyphs, derived from the button so it
-// tracks the font. They were 2px, 1px and hand-drawn before, which is
-// the sort of thing that reads as "unfinished" without being nameable.
-static int btn_stroke(int size) {
-    // THIN, and thin is right here rather than a compromise. At a
-    // 14-pixel button a 2px wall around a 6px square leaves a 2px hole,
-    // so the maximize glyph stops reading as an outline and becomes a
-    // blob. Adwaita, Plasma and the Segoe MDL2 set are all hairline at
-    // this size for the same reason. It thickens on a big font, where a
-    // 1px line would disappear.
-    int t = size / 12;
-    return t < 1 ? 1 : t;
-}
-
-// **ONE CENTRE FOR THE DISC AND EVERY GLYPH, AND ODD EXTENTS AROUND
-// IT.** This is the fix for glyphs that looked a shade off inside their
-// buttons, and the cause is worth stating because it is easy to
-// reintroduce: a filled circle centres on a PIXEL (cx, cy), while a
-// rectangle placed at `(size - w) / 2` centres on a SPAN -- and those
-// two agree only when the span is even. At an 18px button the glyphs
-// sat half a pixel left of the disc, and the minimize bar sat a whole
-// row above it at every size, because `(size - t) / 2` with t = 1 is
-// always short of the middle.
-//
-// So every glyph below is drawn from cx - h to cx + h INCLUSIVE, which
-// is 2h+1 pixels wide and cannot be off-centre at any size or any font.
-static int btn_cx(int x, int size) { return x + size / 2; }
-static int btn_cy(int y, int size) { return y + size / 2; }
-
-// A bar of `thick` pixels centred on `cy`, spanning cx-h..cx+h.
-static void bar_h(int cx, int cy, int h, int thick, uint32_t color) {
-    ugfx_fill_rect(wm_surface(), cx - h, cy - thick / 2, 2 * h + 1, thick, color);
-}
-
-// The disc. Inset by a pixel so neighbouring buttons never touch, which
-// at this spacing is what makes three of them read as three.
-static void draw_btn_disc(int x, int y, int size, uint32_t bg) {
-    int r = size / 2 - 1;
-    if (r < 3) r = 3;
-    ugfx_fill_circle(wm_surface(), btn_cx(x, size), btn_cy(y, size), r, bg);
-    // AND AN ANTI-ALIASED OUTLINE OVER THE SAME CIRCLE. The fill's edge
-    // is a midpoint rasteriser's, which leaves a single-pixel spur at
-    // each of the four cardinal points -- at this size that does not
-    // read as a rough circle, it reads as a COG. Stroking the same
-    // radius with aa smooths those away, and it is one call rather than
-    // a second rasteriser.
-    ugfx_draw_circle(wm_surface(), btn_cx(x, size), btn_cy(y, size), r, bg, GEOM_AA);
-}
-
-// How far a glyph reaches from the centre. A quarter of the button, so
-// the glyph is about half its width and clears the disc's edge with the
-// stroke counted.
-static int glyph_h(int size) {
-    int h = size / 4;
-    return h < 2 ? 2 : h;
-}
-
-// A SQUARE'S CORNERS REACH sqrt(2) FURTHER than a bar's or a cross's ends, so glyph_h() put them at the
-// disc's edge from a 24px button on (a 14px square in a 23px disc). The maximize and restore squares get
-// their own reach on a `disc`: the largest whose corner clears it by size/8 -- never more than glyph_h(),
-// and the same as glyph_h() at 14 and 18px. A rectangle button has no edge to clear.
-static int square_h(int size, int disc) {
-    if (!disc) return glyph_h(size);
-    int r = size / 2 - 1;
-    if (r < 3) r = 3;
-    int m = size / 8;
-    if (m < 1) m = 1;
-    int h = glyph_h(size);
-    while (h > 2 && 2 * h * h > (r - m) * (r - m)) h--;
-    return h;
-}
-
-// A square outline whose OUTER edge is cx-h..cx+h, cy-h..cy+h, the stroke drawn inward: centred on the
-// disc at any stroke width -- a 2px stroke straddling the edge line put the square half a pixel off.
-static void square_outline(int cx, int cy, int h, int t, uint32_t color) {
-    struct ugfx_surface *s = wm_surface();
-    ugfx_fill_rect(s, cx - h, cy - h, 2 * h + 1, t, color);
-    ugfx_fill_rect(s, cx - h, cy + h - t + 1, 2 * h + 1, t, color);
-    ugfx_fill_rect(s, cx - h, cy - h, t, 2 * h + 1, color);
-    ugfx_fill_rect(s, cx + h - t + 1, cy - h, t, 2 * h + 1, color);
-}
-
-static void draw_min_icon(int x, int y, int size, uint32_t color) {
-    bar_h(btn_cx(x, size), btn_cy(y, size), glyph_h(size), btn_stroke(size), color);
-}
-
-// Maximize: a square outline at the same stroke weight, drawn as four
-// bars rather than with ugfx_draw_rect() -- that is 1px and would be
-// thinner than the other glyphs on a large font.
-static void draw_max_icon(int x, int y, int size, int disc, uint32_t color) {
-    square_outline(btn_cx(x, size), btn_cy(y, size), square_h(size, disc), btn_stroke(size), color);
-}
-
-// Restore, shown in the maximize button's place WHILE MAXIMIZED: two
-// overlapping squares, Windows' and Plasma's glyph, so the button says
-// what the next click does.
-static void draw_restore_icon(int x, int y, int size, int disc, uint32_t color) {
-    int cx = btn_cx(x, size), cy = btn_cy(y, size);
-    int h = square_h(size, disc), t = btn_stroke(size);
-    int o = (h + 1) / 2;         // the two squares are offset by this
-    int q = h - o / 2;           // each square's half-extent
-    int fx = cx - o / 2, fy = cy + o / 2;   // front: down-left
-    int bx = cx + o / 2, by = cy - o / 2;   // back: up-right
-    // The back square shows only its top and right edges, inward from its outer edge as the front's
-    // are; the rest is behind the front one.
-    ugfx_fill_rect(wm_surface(), bx - q, by - q, 2 * q + 1, t, color);
-    ugfx_fill_rect(wm_surface(), bx + q - t + 1, by - q, t, 2 * q + 1, color);
-    square_outline(fx, fy, q, t, color);
-}
-
-static void draw_close_icon(int x, int y, int size, uint32_t color) {
-    // TWO ANTI-ALIASED DIAGONALS about the same centre as everything
-    // else. It was a hand-rolled loop plotting pixels along both
-    // diagonals, which is a staircase -- and it sat next to a disc whose
-    // edge IS anti-aliased, so the one jagged thing on the button was
-    // the glyph. A stroke wider than a pixel is drawn as parallel lines,
-    // because geom has no thick-line primitive and two calls are cheaper
-    // than one.
-    int cx = btn_cx(x, size), cy = btn_cy(y, size);
-    int h = glyph_h(size), t = btn_stroke(size);
-    for (int o = -(t / 2); o <= t / 2; o++) {
-        ugfx_draw_line(wm_surface(), cx - h + o, cy - h, cx + h + o, cy + h,
-                        color, GEOM_AA);
-        ugfx_draw_line(wm_surface(), cx + h + o, cy - h, cx - h + o, cy + h,
-                        color, GEOM_AA);
-    }
 }
 
 // Anti-aliased arrow cursor -- two baked 8-bit alpha masks (outline in
@@ -1157,7 +1007,16 @@ int wm_cursor_shape_changed(int mx, int my) {
 // Windows 11 and macOS draw a single hairline, and the two-tone bevel
 // this replaced read as a raised Windows 95 panel once the corners
 // rounded.
-#define FRAME_OUTLINE UTHEME_BORDER
+// The hairline: the theme's border, softened when the bars of windows
+// behind are far lighter than it -- a dark line round a pale bar reads as a
+// box. ONE colour for both states: a focus change repaints the title bar
+// only, never the frame's sides.
+static uint32_t frame_outline(void) {
+    const struct utheme *t = utheme_current();
+    int pale = ugfx_luminance(t->titlebar_inactive) - ugfx_luminance(t->border) > 110;
+    return pale ? ugfx_blend(t->border, t->titlebar_inactive, 110) : t->border;
+}
+#define FRAME_OUTLINE frame_outline()
 
 static int corner_radius(const struct window *win) {
     if (win->state == WIN_MAXIMIZED || win->fullscreen || win->no_decor) return 0;
@@ -1359,7 +1218,7 @@ static void draw_window_chrome(struct window *win, int idx, int focused) {
     // the title is truncated against the room the icon actually left;
     // appending chrome after a truncation is this codebase's
     // most-repeated drawing bug (docs/gui-guidelines.md).
-    int text_x = win->x + 6;
+    int text_x = win->x + title_inset() + 1;
     int ix, iy, isz;
     const struct uimg *ico = title_icon_of(win, &ix, &iy, &isz);   // by the window: a ghost has no index
     if (ico) {
@@ -1396,14 +1255,6 @@ static void draw_window_chrome(struct window *win, int idx, int focused) {
                          titletext, glass ? UGFX_TRANSPARENT : titlebar);
     }
 
-    // A DISC's glyph contrasts with the disc; a RECTANGLE sits on the
-    // bar, so its glyph is the title's colour and its face appears only
-    // on hover. Derived, so a theme names one colour and not five.
-    int rect = th->caption_style == UTHEME_CAPTION_RECT;
-    uint32_t btnbg = rect ? titlebar : th->caption_bg;
-    uint32_t btnfg = rect ? titletext
-                          : ugfx_luminance(btnbg) < 128 ? ugfx_rgb(235, 235, 240) : ugfx_rgb(20, 20, 20);
-
     // Hover/press feedback for the three title-bar buttons -- see
     // wm_internal.h's title_btn_armed_win/title_hover_win comments for
     // the full press-hover-commit-on-release story. Each button gets
@@ -1416,50 +1267,20 @@ static void draw_window_chrome(struct window *win, int idx, int focused) {
     // pressed_active) drops back to the plain look, not hover -- a
     // button that's about to be canceled shouldn't look like it's still
     // being interacted with.
-    // No hand-picked tints any more: uui_state_bg() derives hover and
-    // pressed from each button's OWN base colour, so the red close
-    // button gets a lighter red and a darker red for free. The pair of
-    // constants that used to live here -- one neutral, one a
-    // specially-chosen lighter red -- existed only because a caller had
-    // no way to shift an arbitrary packed colour. See
-    // docs/gui-guidelines.md.
     int is_armed = idx >= 0 && wm_ref_is(title_btn_armed_win, win) ? UUI_STATE_PRESSED : UUI_STATE_REST;
     int is_hovered = idx >= 0 && wm_ref_is(title_hover_win, win);
 
-    // Maximize/restore: drawn muted and does nothing when the app isn't
-    // resizable -- a visibly "disabled"
-    // button rather than removing it, so the title bar layout doesn't
-    // shift between fixed and resizable apps. Still shows hover/press
-    // feedback either way (it still focuses the window on commit even
-    // when disabled -- see wm_update_title_btn_press()).
-    uint32_t max_fg = can_resize ? btnfg : ugfx_blend(btnbg, btnfg, 110);
-
-    // THE CLOSE BUTTON IS GREY UNTIL YOU HOVER IT. Red is the mark of
-    // the destructive action and it belongs on the moment you are about
-    // to take it, not on every title bar for the whole session --
-    // Windows, GNOME and KDE all moved this way. The glyph goes white on
-    // red so it stays legible against it.
-    int close_state = title_btn_state(2, is_armed, is_hovered);
-    int close_hot = (close_state != UUI_STATE_REST);
-    uint32_t close_bg = close_hot
-        ? uui_state_bg(th->danger_bg, close_state == UUI_STATE_PRESSED ? UUI_STATE_PRESSED
-                                                                      : UUI_STATE_REST)
-        : btnbg;
-
-    int states[3] = { title_btn_state(0, is_armed, is_hovered),
-                      title_btn_state(1, is_armed, is_hovered), close_state };
+    // Maximize on a window that cannot be resized is drawn muted, not left
+    // out, so the bar's layout is the same for every app. It still shows
+    // hover and press: it focuses the window (wm_update_title_btn_press()).
+    struct uui_caption c;
+    uui_caption_layout(th->caption_style, WM_TITLEBAR_H, &c);
+    int kinds[3] = { UUI_CAPTION_MIN, win->state == WIN_MAXIMIZED ? UUI_CAPTION_RESTORE : UUI_CAPTION_MAX,
+                     UUI_CAPTION_CLOSE };
     int xs[3] = { r.min_x, r.max_x, r.close_x };
-    for (int k = 0; k < 3; k++) {
-        uint32_t bg = k == 2 ? close_bg : uui_state_bg(btnbg, states[k]);
-        if (!rect) draw_btn_disc(xs[k], r.y, r.size, bg);
-        else if (bg != btnbg) ugfx_fill_rect(wm_surface(), xs[k], r.y, r.w, r.h, bg);
-    }
-    // Every glyph is centred in its button's square, whatever the shape.
-    int gx = (r.w - r.size) / 2, gy = r.y + (r.h - r.size) / 2;
-    draw_min_icon(r.min_x + gx, gy, r.size, btnfg);
-    if (win->state == WIN_MAXIMIZED) draw_restore_icon(r.max_x + gx, gy, r.size, !rect, max_fg);
-    else                             draw_max_icon(r.max_x + gx, gy, r.size, !rect, max_fg);
-    draw_close_icon(r.close_x + gx, gy, r.size, close_hot ? ugfx_rgb(255, 255, 255) : btnfg);
+    for (int k = 0; k < 3; k++)
+        uui_caption_draw(wm_surface(), th, &c, kinds[k], xs[k], r.y, titlebar, titletext,
+                         title_btn_state(k, is_armed, is_hovered), k == 1 && !can_resize);
 }
 
 // Resize grip hint in the bottom-right corner -- drawn AFTER the

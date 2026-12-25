@@ -88,7 +88,8 @@ int utheme_save(const char *path, const struct utheme *t, const struct utheme_bu
                 const char *description);
 
 // What a person picking `stem` gets: its bundle written through the
-// registry (a refused value is skipped), then `desktop.theme`. Returns
+// registry (a refused value is skipped), its own title bar
+// (`desktop.titlebar` back at "theme"), then `desktop.theme`. Returns
 // how many bundled settings were applied, or -1 when `stem` loads
 // nothing.
 int utheme_apply(const char *stem);

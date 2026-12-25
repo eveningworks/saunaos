@@ -5,8 +5,8 @@ Description=Grey pages, a blue accent and blue title bars -- SaunaOS as it ships
 # Window frame
 titlebar=325AA0
 titlebar_text=FFFFFF
-titlebar_inactive=78788C
-titlebar_inactive_text=FFFFFF
+titlebar_inactive=C6CBD5
+titlebar_inactive_text=4E5462
 caption_bg=E6E6EB
 border=3C3C3C
 
@@ -45,9 +45,9 @@ severity_error=B23A32
 severity_warning=A05C00
 
 [frame]
-caption_buttons=disc
+caption_buttons=quiet
 title_align=left
-titlebar_pad=8
+titlebar_pad=16
 
 [apply]
 desktop.corners=small

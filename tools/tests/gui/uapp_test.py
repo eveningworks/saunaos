@@ -311,10 +311,7 @@ def check_maximize(dbg, qmp, tmp, res):
         res.check("the client window survived to be maximized", False, "no window")
         return
 
-    # The maximize button is the middle of the three at the title bar's
-    # right end. Its centre comes from the WM rather than from pixel
-    # arithmetic here -- see gui_debug.py.
-    dbg.click(win["x"] + win["w"] - 40, win["y"] + 12)
+    dbg.click(*dbg.caption_button(TITLE, "maximize"))
     dbg.settle()
     time.sleep(0.8)
 
@@ -345,7 +342,7 @@ def check_maximize(dbg, qmp, tmp, res):
     # Restore, and require it to come back -- the reverse direction is a
     # resize too, and a client that only handled growth would pass
     # everything above and leave a full-screen buffer behind.
-    dbg.click(big["x"] + big["w"] - 40, big["y"] + 12)
+    dbg.click(*dbg.caption_button(TITLE, "maximize"))
     dbg.settle()
     time.sleep(0.8)
     back = dbg.window(TITLE)

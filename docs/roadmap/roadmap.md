@@ -568,7 +568,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 ### Desktop visual polish
 
-**Status (2026-12-25; `polish:`):** last shipped: round slider thumbs, toolbar selections with a button's corners, soft selections where they were solid blue, album art in its own shape, the Audio Player's playlist and the browser's start page. Next: not picked -- a Task Manager redesign, virtual desktops and Night light were offered.
+**Status (2026-12-25; `polish:`):** last shipped: the title bar -- 32 px, quiet buttons, pale behind -- and five looks of it to choose from (`desktop.titlebar`); before it round slider thumbs, soft selections and the Audio Player's cover. Next: not picked -- a Task Manager redesign, virtual desktops and Night light were offered.
 
 - [ ] Icon art above 64 px -- at 200% a large desktop icon (128) is upscaled from the 64 px master
 - [ ] Remembered window sizes are pixels: one saved at 150% reopens that size at 100%

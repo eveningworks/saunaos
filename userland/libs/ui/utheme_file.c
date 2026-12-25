@@ -175,7 +175,7 @@ static int word_of(const char *v, const char *const *words, int n, int *out) {
     return 0;
 }
 
-static const char *const CAPTION_WORD[] = { "disc", "rect" };
+static const char *const CAPTION_WORD[UTHEME_CAPTION_COUNT] = { "disc", "rect", "quiet", "round" };
 static const char *const ALIGN_WORD[] = { "left", "center" };
 #define PAD_MIN 4
 #define PAD_MAX 20
@@ -201,7 +201,7 @@ int utheme_load_path(const char *path, struct utheme *out, struct utheme_bundle 
 
     int w;
     if (etc_config_buf_get_in(buf, "frame", "caption_buttons", v, sizeof v)) {
-        if (word_of(v, CAPTION_WORD, 2, &w)) out->caption_style = (uint8_t)w; else bad++;
+        if (word_of(v, CAPTION_WORD, UTHEME_CAPTION_COUNT, &w)) out->caption_style = (uint8_t)w; else bad++;
     }
     if (etc_config_buf_get_in(buf, "frame", "title_align", v, sizeof v)) {
         if (word_of(v, ALIGN_WORD, 2, &w)) out->title_align = (uint8_t)w; else bad++;
@@ -242,7 +242,7 @@ int utheme_save(const char *path, const struct utheme *t, const struct utheme_bu
         fprintf(f, "%s=%06X\n", utheme_roles[r].key, (unsigned)(*utheme_role_ptr(&copy, r) & 0xFFFFFF));
     }
     fprintf(f, "\n[frame]\ncaption_buttons=%s\ntitle_align=%s\ntitlebar_pad=%u\n",
-            CAPTION_WORD[t->caption_style ? 1 : 0], ALIGN_WORD[t->title_align ? 1 : 0],
+            CAPTION_WORD[t->caption_style < UTHEME_CAPTION_COUNT ? t->caption_style : 0], ALIGN_WORD[t->title_align ? 1 : 0],
             (unsigned)t->titlebar_pad);
     int any = 0;
     for (int i = 0; b && i < UTHEME_BUNDLE_COUNT; i++) {
@@ -263,6 +263,8 @@ int utheme_apply(const char *stem) {
     int n = 0;
     for (int i = 0; i < UTHEME_BUNDLE_COUNT; i++)
         if (b.value[i][0] && usetting_set(utheme_bundle_names[i], b.value[i]) > 0) n++;
+    // A theme brings its own title bar; the pick of another is made after it.
+    usetting_set("desktop.titlebar", "theme");
     usetting_set("desktop.theme", stem);
     return n;
 }

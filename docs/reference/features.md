@@ -424,6 +424,10 @@ counted), and holding Super shows the numbers on the buttons.
 Super+A opens Quick Settings and Super+N the notifications and calendar,
 Windows 11's keys; the same key again closes it.
 
+**Title bars have five looks** besides the theme's own (Settings >
+Appearance > Windows, `desktop.titlebar`): Blue, Light and wide, Soft
+grey, Dark and Classic, changed on every open window at once.
+
 **The title bar's app icon** opens the window menu (Minimize, Maximize,
 Fullscreen, Move, Size, Always on Top, Close); double-click it to close the window,
 as on Windows. Double-clicking the rest of the title bar maximizes.

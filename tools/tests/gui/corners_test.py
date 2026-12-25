@@ -9,6 +9,9 @@ WHAT IT CHECKS, and what a broken version would still pass:
     the change lands in an app ALREADY OPEN (WIN_EV_SETTING ->
     utheme_settings_reload()). A radius that only read the setting at
     start would pass a test that opened the app afterwards;
+  - desktop.titlebar on About, ALREADY OPEN: Soft grey's bar is its grey
+    with no blue left, Classic's is 8 px (at 100%) lower than Blue's; the
+    page keeps its size under each;
   - a settled frame of a scrollable list at rest: with Always the bar's
     column shows the groove, with "When pointed at" plain field white.
     A pointer resting on the list would widen the bar in either mode, so
@@ -21,7 +24,7 @@ Geometry from `gui widgets`; pixels from settled screendumps.
 """
 
 RUNNER = {
-    "covers": "desktop.corners reaches an open app's button corner; desktop.scrollbars draws the groove at rest, flush with the edge",
+    "covers": "desktop.titlebar changes an open window's bar; desktop.corners reaches an open app's button corner; desktop.scrollbars draws the groove at rest, flush with the edge",
 }
 
 import os
@@ -93,6 +96,22 @@ def main():
     sm = pixel(qmp, shot, cx, cy)
     check("under Square the button's corner pixel is its edge, under Small the window behind it",
           luminance(sm) - luminance(sq) > 40, f"square {sq} small {sm}")
+
+    # The title bar's look, on the window that is open.
+    def bar(word):
+        setting(dbg, "desktop.titlebar", word)
+        now = dbg.window("About")
+        c = now["content"]
+        # Above the content's middle, just under the bar's top: clear of the title and the buttons.
+        px = pixel(qmp, shot, c["x"] + c["w"] // 2 + c["w"] // 5, now["y"] + 4)
+        return c["y"] - now["y"], (c["w"], c["h"]), px
+    blue, grey, classic = bar("blue"), bar("grey"), bar("classic")
+    check("Blue and Soft grey paint an open window's bar their own colour",
+          blue[2] == (0x32, 0x5A, 0xA0) and grey[2] == (0xCF, 0xD3, 0xD9), f"blue {blue[2]} grey {grey[2]}")
+    check("Classic's bar is 8 px lower, and the page under every bar keeps its size",
+          blue[0] == grey[0] == classic[0] + 8 and blue[1] == grey[1] == classic[1], f"{blue} {grey} {classic}")
+    dbg.send("sh config unset desktop.titlebar")
+    dbg.settle()
 
     # A scrollable list at rest: First-boot setup's keyboard layouts.
     dbg.send("sh fbs now")

@@ -221,11 +221,13 @@ static void draw_contrast(struct ugfx_surface *s, const struct uui_custom *c) {
 static struct uui_builder *g_ui;
 static struct uui_dropdown *g_caption, *g_align, *g_pad, *g_corners, *g_taskbar;
 static const struct { const char *id; int px; } PADS[] = {
-    { "compact", 4 }, { "normal", 8 }, { "roomy", 14 }, { "tall", 20 },
+    { "compact", 4 }, { "normal", 8 }, { "roomy", 16 }, { "tall", 20 },
 };
 static const char *const CORNER_WORDS[] = { "square", "small", "medium", "round" };
+// By UTHEME_CAPTION_*.
+static const char *const CAPTIONS[UTHEME_CAPTION_COUNT] = { "discs", "rectangles", "quiet", "arrows" };
 static const struct { const char *name; const char *ids[4]; } CHOICES[] = {
-    { "caption_buttons", { "discs", "rectangles" } }, { "title_align", { "left", "centred" } },
+    { "caption_buttons", { "discs", "rectangles", "quiet", "arrows" } }, { "title_align", { "left", "centred" } },
     { "titlebar_pad", { "compact", "normal", "roomy", "tall" } },
     { "corners", { "square", "small", "medium", "round" } }, { "taskbar", { "dark", "light" } },
 };
@@ -267,10 +269,16 @@ static void show_page(void) {
     } else if (frame) {
         uui_label_set_text(g_ins_title, "Window frame style");
         uui_label_set_text(g_ins_desc, "The title bar's buttons, where its title sits, and how tall it is");
-        choose(g_caption, "caption_buttons", g_edit.caption_style == UTHEME_CAPTION_RECT ? "rectangles" : "discs");
+        choose(g_caption, "caption_buttons", CAPTIONS[g_edit.caption_style < UTHEME_CAPTION_COUNT ? g_edit.caption_style : 0]);
         choose(g_align, "title_align", g_edit.title_align == UTHEME_TITLE_CENTER ? "centred" : "left");
-        const char *pad = "normal";
-        for (unsigned k = 0; k < sizeof PADS / sizeof PADS[0]; k++) if (PADS[k].px == g_edit.titlebar_pad) pad = PADS[k].id;
+        // The nearest word: a file may hold any height (Paper's is 14).
+        const char *pad = PADS[0].id;
+        int off = 1000;
+        for (unsigned k = 0; k < sizeof PADS / sizeof PADS[0]; k++) {
+            int d = PADS[k].px - g_edit.titlebar_pad;
+            if (d < 0) d = -d;
+            if (d < off) { off = d; pad = PADS[k].id; }
+        }
         choose(g_pad, "titlebar_pad", pad);
     } else {
         uui_label_set_text(g_ins_title, "Desktop");
@@ -497,8 +505,10 @@ static void on_widget(struct uapp *a, int id, int reason) {
                                 : id == ID_CORNERS ? g_corners : g_taskbar;
         const char *c = chosen(dd, NAME[id]);
         if (!c) return;
-        if (id == ID_CAPTION) g_edit.caption_style = !strcmp(c, "rectangles") ? UTHEME_CAPTION_RECT : UTHEME_CAPTION_DISC;
-        else if (id == ID_ALIGN) g_edit.title_align = !strcmp(c, "centred") ? UTHEME_TITLE_CENTER : UTHEME_TITLE_LEFT;
+        if (id == ID_CAPTION) {
+            for (int k = 0; k < UTHEME_CAPTION_COUNT; k++)
+                if (!strcmp(c, CAPTIONS[k])) g_edit.caption_style = (uint8_t)k;
+        } else if (id == ID_ALIGN) g_edit.title_align = !strcmp(c, "centred") ? UTHEME_TITLE_CENTER : UTHEME_TITLE_LEFT;
         else if (id == ID_PAD) {
             for (unsigned k = 0; k < sizeof PADS / sizeof PADS[0]; k++)
                 if (!strcmp(c, PADS[k].id)) g_edit.titlebar_pad = (uint8_t)PADS[k].px;

@@ -82,7 +82,7 @@ struct utheme {
     // default's is accent blue under white whichever way the pages go.
     uint32_t titlebar, titlebar_text;
     uint32_t titlebar_inactive, titlebar_inactive_text;
-    uint32_t caption_bg;   // a caption button's face at rest
+    uint32_t caption_bg;   // a caption DISC's face at rest
     uint8_t caption_style; // UTHEME_CAPTION_*
     uint8_t title_align;   // UTHEME_TITLE_*
     uint8_t titlebar_pad;  // px added to the font height for the bar
@@ -90,8 +90,17 @@ struct utheme {
     char name[32];         // Name=, what the gallery calls it
 };
 
-enum { UTHEME_CAPTION_DISC = 0, UTHEME_CAPTION_RECT };
+// A disc behind every glyph; flat cells as tall as the bar (Windows 11's);
+// QUIET -- bare thin glyphs, a small rounded face only under the pointer; or
+// ROUND, Breeze's arrows with a disc on close alone. Drawn by ui/uui_caption.h.
+enum { UTHEME_CAPTION_DISC = 0, UTHEME_CAPTION_RECT, UTHEME_CAPTION_QUIET, UTHEME_CAPTION_ROUND,
+       UTHEME_CAPTION_COUNT };
 enum { UTHEME_TITLE_LEFT = 0, UTHEME_TITLE_CENTER };
+
+// Puts title bar `word` on `t` -- a `desktop.titlebar` choice: "blue",
+// "light", "grey", "dark" or "classic", its colours, buttons, alignment and
+// height. 0, `t` untouched, for "theme" (the theme's own) or an unknown word.
+int utheme_titlebar(struct utheme *t, const char *word);
 
 enum utheme_severity {
     UTHEME_SEV_NONE = 0,   // ordinary text

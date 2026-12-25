@@ -24,6 +24,7 @@ extern struct ugfx_screen g_wm_screen;
 // WIN_EV_SCREEN: re-map the grant and re-lay out for the new size (wm.c).
 void wm_screen_changed(void);
 void wm_layout_changed(void); // the usable area moved: relay windows and the grid
+void wm_titlebar_changed(int was); // WM_TITLEBAR_H was `was`: every window keeps its page's size
 void wm_scale_changed(int was, int now);   // `display.scale` moved: windows grow by now/was
 
 // The drawable. Written as an accessor rather than a bare
@@ -732,8 +733,10 @@ int  wm_damage_verify_enabled(void);
 // restore rect is taken from (wm_input.c).
 void wm_window_heading_size(const struct window *w, int *ww, int *hh);
 
-struct btn_rects { int min_x, max_x, close_x, y, size, w, h; };
+struct btn_rects { int min_x, max_x, close_x, y, w, h; };
 struct btn_rects title_buttons(const struct window *win);
+// The narrowest window whose bar holds its icon and three buttons.
+int title_least_w(void);
 // A point on a window's caption buttons: 0 minimize, 1 maximize, 2
 // close, -1 none. THE ONE HIT TEST -- hover, press, release and `gui
 // probe` -- which is not title_buttons()'s drawn rects (wm_input.c).

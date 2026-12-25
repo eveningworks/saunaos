@@ -1109,6 +1109,28 @@ void wm_scale_changed(int was, int now) {
     wm_logf("wm: display scale %d%% -> %d%%\n", was, now);
 }
 
+// THE TITLE BAR'S HEIGHT MOVED (a theme, desktop.titlebar): every window
+// keeps its PAGE's size, so it is the window that grows or shrinks -- a
+// fixed-size app has no row to spare. `was` is the bar before.
+void wm_titlebar_changed(int was) {
+    int d = WM_TITLEBAR_H - was;
+    if (!d) return;
+    struct urect wa;
+    wm_workarea(&wa);
+    for (int i = 0; i < window_count; i++) {
+        struct window *w = windows[i];
+        if (w->popup || w->desklet || w->no_decor) continue;
+        if (w->saved_w > 0) w->saved_h += d;
+        if (w->fullscreen || w->snap || wm_window_maximized(w)) continue;   // wm_layout_changed(), below
+        w->h += d;
+        if (w->h > wa.h && wm_client_is_client_window(w))
+            wm_client_send_resize(w, w->w - wm_chrome_w(w), wa.h - wm_chrome_h(w));
+        if (w->y + w->h > wa.y + wa.h) w->y = wa.y + wa.h - w->h;
+        if (w->y < wa.y) w->y = wa.y;
+    }
+    wm_layout_changed();
+}
+
 void wm_layout_changed(void) {
     wm_overlay_close_others(0);
 

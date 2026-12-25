@@ -45,9 +45,9 @@ severity_error=EC7B70
 severity_warning=E8B45A
 
 [frame]
-caption_buttons=disc
+caption_buttons=quiet
 title_align=left
-titlebar_pad=8
+titlebar_pad=16
 
 [apply]
 desktop.corners=small

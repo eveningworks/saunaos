@@ -860,7 +860,7 @@ static void shipped(void) {
         { "save", 1 }, { "saveas", 2 }, { "apply", 3 }, { "revert", 4 },
     };
     static const char *const TE_IDS[][5] = {
-        { "caption_buttons", "discs", "rectangles" }, { "title_align", "left", "centred" },
+        { "caption_buttons", "quiet", "discs", "rectangles", "arrows" }, { "title_align", "left", "centred" },
         { "titlebar_pad", "compact", "normal", "roomy", "tall" },
         { "corners", "square", "small", "medium", "round" }, { "taskbar", "dark", "light" },
     };

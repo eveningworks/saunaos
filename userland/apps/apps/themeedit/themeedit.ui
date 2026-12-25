@@ -47,8 +47,10 @@ window #main app-id=themeedit resizable focus="themes pick caption_buttons title
                             row fill-w {
                                 label "Caption buttons"
                                 dropdown #caption_buttons fill-w {
+                                    item "Quiet" id=quiet
                                     item "Discs" id=discs
                                     item "Rectangles" id=rectangles
+                                    item "Arrows" id=arrows
                                 }
                             }
                             row fill-w {

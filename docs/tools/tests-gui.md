@@ -284,8 +284,9 @@ from the default (a sound card, a USB mouse, `--reboot`).
   checks; a Mute that never writes the file reddens the `/etc` check.
   `/tests/ulogset_test` covers the line store underneath (the merge,
   repeats, the filter, a saved file read back).
-- **`corners_test.py`** -- `desktop.corners` and `desktop.scrollbars`
-  by pixel: About's Close button's corner pixel is its own edge under
+- **`corners_test.py`** -- `desktop.titlebar`, `desktop.corners` and `desktop.scrollbars`
+  by pixel: an open window's bar in Blue, Soft grey and Classic, colour and
+  height, its page unmoved in size; About's Close button's corner pixel is its own edge under
   Square and the window behind it under Small, changed in the OPEN app;
   First-boot setup's layout list at rest shows the groove under Always
   and plain field under Automatically, and the bar's far column is the

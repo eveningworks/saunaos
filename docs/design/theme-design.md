@@ -49,9 +49,9 @@ names a stem; its `ChoiceDir=` lists all three folders, the person's as
     titlebar=1F3F70           # the frame's own roles
 
     [frame]
-    caption_buttons=disc      # disc | rect
+    caption_buttons=quiet     # quiet | disc | rect | round
     title_align=left          # left | center
-    titlebar_pad=8            # px added to the font height, 4..20
+    titlebar_pad=16           # px added to the font height, 4..20
 
     [apply]                   # settings applied with the theme
     desktop.taskbar.theme=dark
@@ -68,6 +68,20 @@ names a stem; its `ChoiceDir=` lists all three folders, the person's as
   skipped, not written. `config set desktop.theme dark` changes the
   palette and the frame and leaves those settings alone -- Windows'
   split between a `.theme` file and the registry values it writes.
+
+## The title bar, apart from the theme
+
+`desktop.titlebar` (Settings > Appearance > Windows, a card per look) puts
+another title bar on whatever theme is in force: Blue, Light and wide, Soft
+grey, Dark or Classic -- colours, buttons, alignment and height together
+(`utheme_titlebar()`). `theme`, the default, is the theme's own `[frame]`
+and `titlebar*` roles. **Picking a theme sets it back to `theme`**, or the
+new theme's frame would never be seen; a theme FILE is never rewritten by
+it, and the gallery's and the Theme Editor's previews show the file's.
+
+The buttons have four styles -- `quiet`, `disc`, `rect` and `round`
+(Breeze's arrows) -- and ONE drawing, `ui/uui_caption.h`: the compositor's
+windows, the cards and the theme previews all call it.
 
 ## Live switching
 

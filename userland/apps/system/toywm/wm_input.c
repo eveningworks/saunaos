@@ -1424,6 +1424,7 @@ void wm_update_drag_resize(int mx, int my, uint8_t buttons) {
             int neww = w->w, newh = w->h;
             int newx = w->x, newy = w->y;
             int min_w = MIN_CONTENT_W + wm_chrome_w(w);
+            if (window_has_chrome(w) && min_w < title_least_w()) min_w = title_least_w();
             int min_h = MIN_CONTENT_H + wm_chrome_h(w);
 
             if (resize_edges & WM_EDGE_RIGHT) {

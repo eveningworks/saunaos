@@ -21,7 +21,8 @@ WHAT THIS ASSERTS THAT "THE TEXT GOT BIGGER" WOULD NOT
   button's size inside its edge: a square's corners reach sqrt(2)
   further than the dash's or the X's ends (wm_render.c's square_h()).
   The minimize dash beside it, which that left alone, keeps the shared
-  reach (glyph_h(): 2 x size/4 + 1 wide). The default theme's discs;
+  reach (glyph_h(): 2 x size/4 + 1 wide). desktop.titlebar=classic's discs
+  (the other styles' glyphs: uitest/caption_uitest.c);
   the pointer parked off the title bar for each picture.
 
     python3 tools/lib/vm.py --disk <copy> start
@@ -156,6 +157,7 @@ def main():
             if not poll(lambda: len(dbg.windows()) < len(left), 5):
                 break
         poll(lambda: dbg.taskbar()["h"] == 48, 5)
+        dbg.send("sh config set desktop.titlebar classic")   # the style whose glyph has a disc to fit
 
         def notepad():
             return next((w for w in dbg.windows() if w.get("app_id") == "notepad"), None)
@@ -276,6 +278,7 @@ def main():
         res.check("...and its title bar too", w2["content"]["y"] - w2["y"] == title0,
                   f"title {title0} -> {w2['content']['y'] - w2['y']}")
         dbg.send("sh config unset display.scale")
+        dbg.send("sh config unset desktop.titlebar")
 
     return res.finish("scale_test")
 

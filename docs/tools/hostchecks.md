@@ -75,6 +75,8 @@ the rest in the sweep. Each stays a standalone script with its own
   `scalerec`, `sizefield`, `newpassword`, `transfers`, `wrap`, `uibuilder`, `ucrt`,
   `uvterm`), `button_corners` (a plain and an outlined button's corner
   pixel is the ground: rounded at the theme's control radius),
+  `caption` (a title bar's buttons in every style at three heights: in order,
+  centred, quiet at rest, close red only when hot, each look's title readable),
   `roundlook` (a slider's round thumb, a latched toolbar
   button's corners, the one
   soft selection, a picture's cut corners, and a playlist row chosen before

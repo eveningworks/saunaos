@@ -150,6 +150,15 @@ LIBC_OWN = ["userland/libs/libc/stat.c", "userland/libs/libc/time.c", "userland/
 # Each control: (source, before, after, cases that must go red). The edit
 # is applied to a COPY; the checked-in file is never touched.
 CONTROLS = [
+    # -- the title bar's buttons (caption) --
+    ("userland/libs/ui/uui_caption.c",
+     "    if (kind == UUI_CAPTION_CLOSE && hot) {",
+     "    if (kind == UUI_CAPTION_CLOSE) {",
+     ["caption"]),
+    ("userland/libs/ui/uui_caption.c",
+     "    int gx = x + (c->w - c->size) / 2, gy",
+     "    int gx = x, gy",
+     ["caption"]),
     # -- the shared look (roundlook): square again, solid again, scrolled past --
     ("userland/libs/ui/uui_primitives.c",
      "    uui_fill_round_rect(s, x, y, sz, sz, r, ",
