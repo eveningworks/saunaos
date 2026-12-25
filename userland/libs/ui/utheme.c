@@ -12,7 +12,7 @@
 static struct utheme g_theme;
 static int g_inited;
 // The pushed palettes' predecessors, innermost last (utheme_push()).
-static struct utheme g_saved[2];
+static struct utheme g_saved[3];   // a preview, its own preview, a selected row in it
 static int g_depth;
 
 // The default (light) palette, filled at runtime because ugfx_rgb() is
@@ -46,6 +46,8 @@ void utheme_default(struct utheme *out) {
     // appeared in eight of them and this selection tint in six.
     out->outline     = ugfx_rgb(150, 155, 165);
     out->selection_bg = ugfx_rgb(205, 220, 240);
+    out->accent_soft = out->selection_bg;
+    out->selection_text = out->text;
     out->separator   = ugfx_rgb(205, 205, 210);
     out->action[UTHEME_ACT_NONE]    = out->text;
     out->action[UTHEME_ACT_NAV]     = ugfx_rgb(47, 93, 156);
@@ -152,6 +154,31 @@ void utheme_push(const struct utheme *t) {
 
 void utheme_pop(void) {
     if (g_depth > 0) g_theme = g_saved[--g_depth];
+}
+
+uint32_t utheme_on_selection(uint32_t ink) {
+    const struct utheme *t = utheme_current();
+    return t->selection_text == t->text ? ink : t->selection_text;
+}
+
+int utheme_select_begin(void) {
+    const struct utheme *t = utheme_current();
+    if (t->selection_text == t->text) return 0;
+    if (g_depth >= (int)(sizeof g_saved / sizeof g_saved[0])) return 0;
+    struct utheme sel = *t;
+    uint32_t ink = t->selection_text;
+    // The accent with its two swapped: a badge or a bar in it stays a shape
+    // on a selection that is the accent itself.
+    sel.text = sel.text_muted = sel.accent = ink;
+    sel.accent_text = t->selection_bg;
+    for (int i = 0; i < UTHEME_ACT_COUNT; i++) sel.action[i] = ink;
+    for (int i = 0; i < UTHEME_SEV_COUNT; i++) sel.severity[i] = ink;
+    utheme_push(&sel);
+    return 1;
+}
+
+void utheme_select_end(int begun) {
+    if (begun) utheme_pop();
 }
 
 // --- metrics: derived from the font, clamped for before-font-up -------

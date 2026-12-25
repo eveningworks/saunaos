@@ -121,17 +121,18 @@ static void tree_row(struct ugfx_surface *s, int *y, const struct proc_info *p, 
     char pid[12];
     snprintf(pid, sizeof pid, "%d", (int)p->pid);
     int x = g_x + pad();
-    if (sel)
+    if (sel && !uui_row_draw(s, x - pad() / 2, *y - 1, g_w - pad(), line_h(), UTHEME_PANEL_BG, 1, 0))
         uui_fill_round_rect(s, x - pad() / 2, *y - 1, g_w - pad(), line_h(),
                             ugfx_char_h() / 4, UTHEME_SELECTION);
     uint32_t bg = sel ? UTHEME_SELECTION : UTHEME_PANEL_BG;
-    uint32_t dim = uui_state_bg(UTHEME_TEXT, UUI_STATE_DISABLED);
+    uint32_t dim = uui_state_bg(UTHEME_TEXT, UUI_STATE_DISABLED), fg = UTHEME_TEXT;
+    if (sel) { dim = utheme_on_selection(dim); fg = UTHEME_SELECTION_TEXT; }
     ugfx_draw_string(s, x, *y, pid, dim, bg);
     int nx = x + ugfx_char_advance('0') * 4 + depth * ugfx_char_advance('n') * 2;
     const char *what = doing(p);
     int ww = ugfx_text_width(what);
     ugfx_draw_string_elided(s, nx, *y, g_x + g_w - pad() - ww - ugfx_char_w() - nx, p->name,
-                            UTHEME_TEXT, bg);
+                            fg, bg);
     ugfx_draw_string(s, g_x + g_w - pad() - ww, *y, what, dim, bg);
     *y += line_h();
 }

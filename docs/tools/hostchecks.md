@@ -826,8 +826,8 @@ the rest in the sweep. Each stays a standalone script with its own
   (`/tests/uglyph_bench [PASSES]` is its sibling for `ui/uglyph.h`: a
   page of text in three faces at three sizes, first pass vs a repaint --
   a repaint as slow as the first pass is a cache that cannot hold the
-  page. `/tests/widget_bench [FILE.theme]` times a button, a check box, a
-  field and a scroll bar in a theme.)
+  page. `/tests/widget_bench [FILE.theme]` times the common controls, and
+  a list, a table and a menu with their rows, in a theme.)
   **BENCH WITH THE TREE'S FLAGS**: `-ffreestanding` implies
   `-fno-builtin`, so a small `memcpy()` that the host inlines is a call
   in the tree -- a vector load written that way made the effect twice as

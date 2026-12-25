@@ -172,6 +172,15 @@ CONTROLS = [
      "        if (SCALE_STEP[i] <= pct) lo = i;\n",
      "        if (SCALE_STEP[i] <= pct) continue;\n",
      ["ustyle"]),
+    # A chosen row's own ink, and a tab's second light line.
+    ("userland/libs/ui/utheme.c",
+     "    return t->selection_text == t->text ? ink : t->selection_text;",
+     "    return ink;",
+     ["ustyle", "themelook"]),
+    ("userland/libs/ui/ustyle.c",
+     "    ugfx_fill_rect(s, x + 1, y + 2, 1, h - 2, light);\n",
+     "",
+     ["ustyle"]),
     # The names under a slider's stops, spread over the widget rather than the track.
     ("userland/libs/ui/uui_slider.c",
      "    int half = s->name_all ? (name_w(s) + 1) / 2 + 1 : 0;",

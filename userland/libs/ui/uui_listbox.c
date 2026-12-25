@@ -84,7 +84,7 @@ void uui_listbox_draw(struct ugfx_surface *s, const struct uui_listbox *lb) {
     int text_w = lb->w - bar;
     uint32_t bg = UUI_COLOR(lb->bg, UTHEME_WHITE), fg = UUI_COLOR(lb->fg, UTHEME_TEXT);
     uint32_t sel_bg = UUI_COLOR(lb->sel_bg, UTHEME_SELECTION);
-    uint32_t sel_fg = UUI_COLOR(lb->sel_fg, UTHEME_TEXT);
+    uint32_t sel_fg = UUI_COLOR(lb->sel_fg, UTHEME_SELECTION_TEXT);
 
     ugfx_fill_rect(s, lb->x, lb->y, lb->w, lb->h, bg);
 
@@ -106,9 +106,10 @@ void uui_listbox_draw(struct ugfx_surface *s, const struct uui_listbox *lb) {
 
         uint32_t rbg = bg, rfg = fg;
         if (idx == lb->selected) { rbg = sel_bg; rfg = sel_fg; }
-        else if (idx == lb->hovered) { rbg = uui_state_bg(bg, UUI_STATE_HOVER); }
+        else if (idx == lb->hovered) { rbg = uui_row_hover_bg(bg); }
 
-        if (rbg != bg) ugfx_fill_rect(s, lb->x, ry, text_w, rh, rbg);
+        if (!uui_row_draw(s, lb->x, ry, text_w, rh, bg, idx == lb->selected, idx == lb->hovered) && rbg != bg)
+            ugfx_fill_rect(s, lb->x, ry, text_w, rh, rbg);
         ugfx_draw_string_clipped(s, lb->x + UUI_LISTBOX_PAD_X, ry + (rh - ugfx_char_h()) / 2,
                                   text_w - 8, lb->items[idx], rfg, rbg);
     }

@@ -241,7 +241,7 @@ static void put_run(struct md_ctx *c, int x, int y, const char *txt,
         } else if (st[i] & UMD_STYLE_CODE) {
             ugfx_fill_rect(c->s, x, y, adv, line_h, code_bg());
         }
-        if (sel) ugfx_fill_rect(c->s, x, y, adv, pitch, UTHEME_SELECTION);
+        if (sel) { ugfx_fill_rect(c->s, x, y, adv, pitch, UTHEME_SELECTION); fg = utheme_on_selection(fg); }
         const struct ugfx_font *was = ugfx_set_font(f);
         ugfx_draw_cp(c->s, x, y, cp, fg,
                      sel ? UTHEME_SELECTION
@@ -492,7 +492,7 @@ static int walk_as(struct md_ctx *cx, int text_w)
                     int sel = shown(&c, v + k, nx - k, x, c.pen_y, adv, lh);
                     if (s && sel) ugfx_fill_rect(s, c.ox + x, c.oy + c.pen_y, adv, lh, UTHEME_SELECTION);
                     if (s)
-                        ugfx_draw_cp(s, c.ox + x, c.oy + c.pen_y, cp, UTHEME_TEXT,
+                        ugfx_draw_cp(s, c.ox + x, c.oy + c.pen_y, cp, sel ? utheme_on_selection(UTHEME_TEXT) : UTHEME_TEXT,
                                      sel ? UTHEME_SELECTION : code_bg());
                     x += adv;
                 }
@@ -556,7 +556,7 @@ static int walk_as(struct md_ctx *cx, int text_w)
                     int sel = shown(&c, mk + k, nx - k, x, c.pen_y, adv, pitch);
                     if (s && sel) ugfx_fill_rect(s, c.ox + x, c.oy + c.pen_y, adv, pitch, UTHEME_SELECTION);
                     if (s)
-                        ugfx_draw_cp(s, c.ox + x, c.oy + c.pen_y, cp, UTHEME_ACCENT,
+                        ugfx_draw_cp(s, c.ox + x, c.oy + c.pen_y, cp, sel ? utheme_on_selection(UTHEME_ACCENT) : UTHEME_ACCENT,
                                      sel ? UTHEME_SELECTION : UTHEME_WHITE);
                     x += adv;
                 }

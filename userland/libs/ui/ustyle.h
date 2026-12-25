@@ -57,6 +57,18 @@ enum ustyle_part {
     USTYLE_CAPTION_RESTORE,
     USTYLE_CAPTION_CLOSE,
     USTYLE_FOCUS,            // the keyboard's mark round a control
+    USTYLE_ROW,              // a list's row: `.hover`, and `.checked` for the selected one
+    USTYLE_MENU,             // a menu's card, a drop-down list's
+    USTYLE_MENU_ITEM,        // its row: `.hover` under the pointer, `.disabled`
+    USTYLE_MENU_RULE,        // its separator, in the row's whole height
+    USTYLE_MENU_CHECK,       // its tick and its submenu's arrow, `.hover` on a lit row
+    USTYLE_MENU_ARROW,
+    USTYLE_MENU_TITLE,       // a menu bar's title: `.hover`, `.pressed` while its menu is open
+    USTYLE_TAB,              // `.checked` for the one in front
+    USTYLE_TAB_LINE,         // the page's top edge, under the strip
+    USTYLE_TOOLTIP,
+    USTYLE_PROGRESS,         // the trough
+    USTYLE_PROGRESS_BAR,     // what is done, drawn over the trough's inside
     USTYLE_PART_COUNT
 };
 
@@ -81,6 +93,9 @@ enum ustyle_metric {
     USTYLE_M_ARROW,          // the width of those buttons, a dropdown's and a spinbox's
     USTYLE_M_FOCUS_IN,       // how far inside a button its focus mark sits
     USTYLE_M_TITLEBAR,       // the title bar's height, never under its text's
+    USTYLE_M_MENU_FRAME,     // a menu's border: its rows start inside it
+    USTYLE_M_TAB_RAISE,      // how far the tab in front stands out of the strip, up and each side
+    USTYLE_M_PROGRESS_FRAME, // the trough's border and the gap inside it
     USTYLE_METRIC_COUNT
 };
 
@@ -90,7 +105,7 @@ struct ustyle_face {
     const struct ustep *steps;
     uint8_t n;
     uint8_t nudge;           // the label moves this far down and right
-    uint32_t text;           // the label's colour, or UUI_COLOR_UNSET
+    uint32_t text;           // the label's colour: read with UUI_COLOR(), it may be a role or unset
     uint32_t emboss;         // a second label a pixel down and right, under it
 };
 

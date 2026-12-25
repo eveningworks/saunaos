@@ -175,10 +175,9 @@ static void a_bounds(const void *w, int *x, int *y, int *ow, int *oh) {
 static void a_draw(struct ugfx_surface *s, const void *w) {
     const struct uui_permask *a = w;
     if (!a->open) return;
-    int r = uui_popup_radius(), p = gap();
+    int p = gap();
     uint32_t bg = uui_popup_bg();
-    uui_fill_round_rect(s, a->x, a->y, a->w, a->h, r, uui_popup_border());
-    uui_fill_round_rect(s, a->x + 1, a->y + 1, a->w - 2, a->h - 2, r > 1 ? r - 1 : 0, bg);
+    uui_popup_card(s, a->x, a->y, a->w, a->h);
     int x = a->x + p, y = a->y + p + 3, max = a->w - 2 * p;
     ugfx_draw_string_elided(s, x, y, max, a->title, UTHEME_TEXT, bg);
     ugfx_draw_string_elided(s, x + 1, y, max - 1, a->title, UTHEME_TEXT, bg);   // bold, as the card's host

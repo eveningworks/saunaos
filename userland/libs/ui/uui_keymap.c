@@ -309,7 +309,7 @@ static void draw_typing_key(struct ugfx_surface *s, const struct uui_keymap *k, 
         cap_bg = UTHEME_ACCENT;
         cap_fg = UTHEME_ACCENT_TEXT;
     } else if (pending) {
-        cap_bg = UTHEME_SELECTION;
+        cap_bg = UTHEME_ACCENT_SOFT;
     }
     if (i == k->pressed) cap_bg = uui_state_bg(cap_bg, UUI_STATE_PRESSED);
     else if (i == k->hover && !armed && !pending) cap_bg = uui_state_bg(cap_bg, UUI_STATE_HOVER);

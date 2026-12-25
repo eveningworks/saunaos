@@ -1142,7 +1142,7 @@ static void draw_result(struct ugfx_surface *s, const struct sm_layout *L,
     int text_x = ix + isz + 12;
     if (kind == START_ROW_MORE) {
         ugfx_draw_string_elided(s, text_x, y + (h - ch) / 2, right - text_x, label,
-                                UTHEME_ACCENT, ink_bg);
+                                fg == UTHEME_TEXT ? UTHEME_ACCENT : fg, ink_bg);
         return;
     }
     const struct uimg *ico = icon_get(kind == START_ROW_SUM ? "calculator" : start_search_icon(it),
@@ -1253,14 +1253,19 @@ void start_menu_draw(int clear, uint32_t ground) {
             // 1px edge (docs/gui-guidelines.md), and a folder's accent
             // bar, Windows 11's navigation-pane mark.
             row_bg = UTHEME_SELECTION;
-            uui_fill_round_rect(s, px, y, pw, h, pr, ugfx_blend(UTHEME_SELECTION, UTHEME_ACCENT, 110));
-            uui_fill_round_rect(s, px + 1, y + 1, pw - 2, h - 2, pr - 1, row_bg);
-            if (kind == START_ROW_CATEGORY)
+            row_fg = UTHEME_SELECTION_TEXT;
+            int themed = uui_row_draw(s, px, y, pw, h, pane_bg, 1, 0);
+            if (!themed) {
+                uui_fill_round_rect(s, px, y, pw, h, pr, ugfx_blend(UTHEME_SELECTION, UTHEME_ACCENT, 110));
+                uui_fill_round_rect(s, px + 1, y + 1, pw - 2, h - 2, pr - 1, row_bg);
+            }
+            if (kind == START_ROW_CATEGORY && !themed)
                 uui_fill_round_rect(s, px + 2, y + h / 4, 3, h / 2, UUI_CAPSULE, UTHEME_ACCENT);
         } else if (hot) {
             row_bg = on_pane ? pane_hover : side_hover;
             uui_fill_round_rect(s, px, y, pw, h, pr, row_bg);
         }
+        uint32_t row_dim = selected && i != flash_row ? utheme_on_selection(dim) : dim;
         uint32_t ink_bg = clear && (row_bg == bg || row_bg == pane_bg) ? UGFX_TRANSPARENT : row_bg;
 
         if (kind == START_ROW_SETTINGS) {
@@ -1284,7 +1289,7 @@ void start_menu_draw(int clear, uint32_t ground) {
 
         if (kind == START_ROW_SETTING || kind == START_ROW_SUM || kind == START_ROW_MORE) {
             draw_result(s, &L, result_at(item_at(&L, i - L.cats - foot_count())), kind, label,
-                        x, y, h, px + pw - 10, i == flash_row ? row_fg : dim, row_fg, ink_bg);
+                        x, y, h, px + pw - 10, i == flash_row ? row_fg : row_dim, row_fg, ink_bg);
             continue;
         }
 

@@ -122,6 +122,14 @@ uint8_t uui_arc_coverage(int r, int px, int py);
 // the focus ring. What is drawn on it blends against UTHEME_SELECTION.
 void uui_select_fill(struct ugfx_surface *s, int x, int y, int w, int h, int focused);
 
+// A LIST'S ROW as the theme draws it (its `row` part), over the row's WHOLE
+// rect: 1 when it did, and the widget draws no selection or hover of its own;
+// 0, nothing drawn, when the theme has no such part or the row is neither.
+int uui_row_draw(struct ugfx_surface *s, int x, int y, int w, int h, uint32_t ground, int selected, int hovered);
+// ...and the colour under a hovered row's text: the list's own ground when
+// the theme draws the row, else the usual step darker.
+uint32_t uui_row_hover_bg(uint32_t ground);
+
 // A slider's THUMB, `sz` across and centred on (cx, cy): a light disc, a
 // thin edge, and a core in `c` that grows under the pointer -- Windows
 // 11's. Square when desktop.corners squares the controls.

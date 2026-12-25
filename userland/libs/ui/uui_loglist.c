@@ -328,7 +328,10 @@ void uui_loglist_draw(struct ugfx_surface *s, const void *w) {
         int rx = l->x + 4, rw = c.bar_x - l->x - 6;
         // The design language's selection: a soft fill with a mid-accent
         // edge, the full accent when the list has the keyboard.
-        if (r == l->selected) {
+        int lit = r == l->selected || r == l->hovered;
+        if (lit && uui_row_draw(s, l->x, ry, c.bar_x - l->x, rh, bg, r == l->selected, r == l->hovered)) {
+            if (r == l->selected) rbg = t->selection_bg;
+        } else if (r == l->selected) {
             uint32_t edge = l->focused ? t->accent : ugfx_blend(t->field_bg, t->accent, 130);
             uui_fill_round_rect(s, rx, ry + 1, rw, rh - 2, 5, edge);
             uui_fill_round_rect(s, rx + 1, ry + 2, rw - 2, rh - 4, 4, t->selection_bg);
@@ -337,7 +340,9 @@ void uui_loglist_draw(struct ugfx_surface *s, const void *w) {
             rbg = uui_state_bg(bg, UUI_STATE_HOVER);
             uui_fill_round_rect(s, rx, ry + 1, rw, rh - 2, 5, rbg);
         }
+        int begun = r == l->selected ? utheme_select_begin() : 0;
         draw_row(s, l, &c, r, ry, rbg);
+        utheme_select_end(begun);
     }
     // The overlay bar, with every ERROR's place marked on its edge -- a
     // long log's problems are findable from the scrollbar.

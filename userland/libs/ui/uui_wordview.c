@@ -97,18 +97,19 @@ static void draw_row(struct ugfx_surface *s, const struct uui_wordview *v, int r
     int x, y, w, h, on = ROW[row].base == v->base;
     cell_rect(v, row, &x, &y, &w, &h);
     enum uui_state st = state_of(v, row);
+    uint32_t ink = on ? utheme_on_selection(t->text) : t->text;
     if (on || st != UUI_STATE_REST)
         uui_fill_round_rect(s, x, y, w, h, uui_select_radius(0), uui_state_bg(on ? t->selection_bg : t->panel_bg, st));
-    if (on) ugfx_fill_rect(s, x, y + ugfx_px(5), ugfx_px(3), h - 2 * ugfx_px(5), UTHEME_ACCENT);
+    if (on) ugfx_fill_rect(s, x, y + ugfx_px(5), ugfx_px(3), h - 2 * ugfx_px(5), utheme_on_selection(UTHEME_ACCENT));
     int ty = y + (h - ugfx_char_h()) / 2, pad = ugfx_px(12);
     char digits[UWORD_TEXT_MAX], text[UWORD_TEXT_MAX + 4];
     row_text(v, row, 1, digits);
     int neg = digits[0] == '-';
     snprintf(text, sizeof text, "%s%s", neg ? "\xE2\x88\x92" : "", digits + neg);
     const struct ugfx_font *was = on ? ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD)) : NULL;
-    ugfx_draw_string(s, x + pad, ty, ROW[row].name, on ? t->text : t->text_muted, UGFX_TRANSPARENT);
+    ugfx_draw_string(s, x + pad, ty, ROW[row].name, on ? ink : t->text_muted, UGFX_TRANSPARENT);
     if (was) ugfx_set_font(was);
-    ugfx_draw_string_elided(s, x + pad + name_w + pad, ty, w - 3 * pad - name_w, text, t->text,
+    ugfx_draw_string_elided(s, x + pad + name_w + pad, ty, w - 3 * pad - name_w, text, ink,
                             UGFX_TRANSPARENT);
 }
 

@@ -162,9 +162,9 @@ void wm_flyout_radio_row(int x, int y, int w, int h, int selected, int hot,
     int ch = ugfx_char_h();
     uint32_t bg = wm_flyout_ink();
     if (selected) {
-        uui_fill_round_rect(s, x, y, w, h, 5, ugfx_blend(UTHEME_SELECTION, UTHEME_ACCENT, 110));
-        uui_fill_round_rect(s, x + 1, y + 1, w - 2, h - 2, 4, UTHEME_SELECTION);
-        bg = UTHEME_SELECTION;
+        uui_fill_round_rect(s, x, y, w, h, 5, ugfx_blend(UTHEME_ACCENT_SOFT, UTHEME_ACCENT, 110));
+        uui_fill_round_rect(s, x + 1, y + 1, w - 2, h - 2, 4, UTHEME_ACCENT_SOFT);
+        bg = UTHEME_ACCENT_SOFT;
     } else if (hot) {
         uui_fill_round_rect(s, x, y, w, h, 5, uui_state_bg(wm_flyout_ground(), UUI_STATE_HOVER));
         bg = uui_state_bg(wm_flyout_ground(), UUI_STATE_HOVER);
@@ -172,7 +172,7 @@ void wm_flyout_radio_row(int x, int y, int w, int h, int selected, int hot,
     int d = ch * 3 / 4 + 2;                 // the radio's diameter
     int rx = x + ch / 2, ry = y + (h - d) / 2;
     uui_fill_round_rect(s, rx, ry, d, d, UUI_CAPSULE, selected ? UTHEME_ACCENT : off_grey());
-    uui_fill_round_rect(s, rx + 2, ry + 2, d - 4, d - 4, UUI_CAPSULE, selected ? UTHEME_SELECTION : UTHEME_WHITE);
+    uui_fill_round_rect(s, rx + 2, ry + 2, d - 4, d - 4, UUI_CAPSULE, selected ? UTHEME_ACCENT_SOFT : UTHEME_WHITE);
     if (selected) uui_fill_round_rect(s, rx + d / 4 + 1, ry + d / 4 + 1, d - 2 * (d / 4) - 2,
                                       d - 2 * (d / 4) - 2, UUI_CAPSULE, UTHEME_ACCENT);
     int tx = rx + d + ch / 2;

@@ -92,7 +92,7 @@ static void draw(struct ugfx_surface *s, const void *w) {
             // The soft accent fill alone: a card is big enough to read as
             // chosen without an edge, and the edge beside the focus ring
             // read as two outlines on one card.
-            fill = UTHEME_SELECTION;
+            fill = UTHEME_ACCENT_SOFT;
             uui_fill_round_rect(s, x, y, cw, ch, radius(), fill);
         } else if (hot) {
             fill = uui_state_bg(bg, UUI_STATE_HOVER);

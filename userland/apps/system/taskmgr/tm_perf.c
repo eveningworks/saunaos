@@ -445,9 +445,10 @@ static void dl_draw(struct ugfx_surface *s, const void *w) {
         int tx = sx + sw + 2 * p, avail = l->x + l->w - tx - p;
         int ty = y + p;
         const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-        ugfx_draw_string_clipped(s, tx, ty, avail, g_dev[i].name, UTHEME_TEXT, bg);
+        uint32_t fg = UTHEME_TEXT, dim = uui_state_bg(UTHEME_TEXT, UUI_STATE_DISABLED);
+        if (i == g_sel) { fg = UTHEME_SELECTION_TEXT; dim = utheme_on_selection(dim); }
+        ugfx_draw_string_clipped(s, tx, ty, avail, g_dev[i].name, fg, bg);
         ugfx_set_font(was);
-        uint32_t dim = uui_state_bg(UTHEME_TEXT, UUI_STATE_DISABLED);
         ugfx_draw_string_clipped(s, tx, ty + ch, avail, g_dev[i].line1, dim, bg);
         ugfx_draw_string_clipped(s, tx, ty + 2 * ch, avail, g_dev[i].line2, dim, bg);
     }

@@ -115,21 +115,20 @@ void uui_emojicomplete_draw(struct ugfx_surface *s, const struct uui_textbox *f)
     if (g.x < 0) g.x = 0;
     g.y = f->y + f->h + 2;
     if (g.y + g.h > s->h && f->y - 2 - g.h >= 0) g.y = f->y - 2 - g.h;
-    int r = uui_popup_radius();
-    uui_fill_round_rect(s, g.x, g.y, g.w, g.h, r, uui_popup_border());
-    uui_fill_round_rect(s, g.x + 1, g.y + 1, g.w - 2, g.h - 2, r > 1 ? r - 1 : r, uui_popup_bg());
+    uui_popup_card(s, g.x, g.y, g.w, g.h);
     for (int i = 0; i < g.n; i++) {
         int ry = g.y + pad + i * g.row_h;
         uint32_t ground = uui_popup_bg();
         if (i == g.sel) {
             ground = UTHEME_SELECTION;
-            uui_fill_round_rect(s, g.x + pad, ry, g.w - 2 * pad, g.row_h, uui_select_radius(0), ground);
+            if (!uui_row_draw(s, g.x + pad, ry, g.w - 2 * pad, g.row_h, ground, 1, 0))
+                uui_fill_round_rect(s, g.x + pad, ry, g.w - 2 * pad, g.row_h, uui_select_radius(0), ground);
         }
         int e = g.items[i], cell = g.row_h;
         uui_emojigrid_draw_entry(s, 0, e, lh, g.x + pad, ry, cell, cell);
         int tx = g.x + pad + cell + pad;
         ugfx_draw_string_clipped(s, tx, ry + (g.row_h - lh) / 2, g.x + g.w - pad - tx, d->entries[e].name,
-                                 UTHEME_TEXT, ground);
+                                 i == g.sel ? UTHEME_SELECTION_TEXT : UTHEME_TEXT, ground);
     }
     g.drawn = 1;
 }

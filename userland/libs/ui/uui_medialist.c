@@ -103,9 +103,11 @@ static void draw_row(struct ugfx_surface *s, const struct uui_medialist *m, int 
         uui_select_fill(s, rx, ry + 1, rw, rh - 2, sel && m->focused);
         ground = UTHEME_SELECTION;
     } else if (r == m->hot) {
-        ground = uui_state_bg(c_bg(m), UUI_STATE_HOVER);
-        uui_fill_round_rect(s, rx, ry + 1, rw, rh - 2, uui_select_radius(0), ground);
+        ground = uui_row_hover_bg(c_bg(m));
+        if (!uui_row_draw(s, rx, ry + 1, rw, rh - 2, c_bg(m), 0, 1))
+            uui_fill_round_rect(s, rx, ry + 1, rw, rh - 2, uui_select_radius(0), ground);
     }
+    int begun = sel || cur ? utheme_select_begin() : 0;
 
     // No `thumb` at all: no picture column, the text at the row's start.
     int th = rh - pad * 2 + 2, tw = m->thumb ? th * 16 / 9 : 0;
@@ -138,6 +140,7 @@ static void draw_row(struct ugfx_surface *s, const struct uui_medialist *m, int 
     ugfx_draw_string_clipped(s, x, y2, rx + rw - pad - x, detail,
                              uui_state_bg(UTHEME_TEXT, UUI_STATE_DISABLED), ground);
     ugfx_draw_string_clipped(s, right_x, y1, rwid, right, UTHEME_TEXT, ground);
+    utheme_select_end(begun);
 }
 
 static void ml_draw(struct ugfx_surface *s, const void *w) {

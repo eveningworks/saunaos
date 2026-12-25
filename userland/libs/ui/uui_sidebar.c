@@ -253,7 +253,7 @@ void uui_sidebar_draw(struct ugfx_surface *surf, const struct uui_sidebar *s) {
     uint32_t bg = UUI_COLOR(s->bg, ugfx_blend(UTHEME_PANEL_BG, UTHEME_WHITE, 141));
     uint32_t fg = UUI_COLOR(s->fg, UTHEME_TEXT), heading_fg = heading_colour(s);
     uint32_t sel_bg = UUI_COLOR(s->sel_bg, UTHEME_SELECTION);
-    uint32_t sel_fg = UUI_COLOR(s->sel_fg, UTHEME_TEXT);
+    uint32_t sel_fg = UUI_COLOR(s->sel_fg, UTHEME_SELECTION_TEXT);
     int rh = row_h(s);
     int vis = visible_rows(s);
     int bar = scrollbar_visible(s) ? uui_sbar_width() : 0;
@@ -288,7 +288,9 @@ void uui_sidebar_draw(struct ugfx_surface *surf, const struct uui_sidebar *s) {
         // lights up under the pointer is telling the user it can be
         // clicked, and it cannot -- which is the specific lie this
         // widget exists to avoid.
-        if (s->navview) {
+        if (uui_row_draw(surf, s->x, ry, s->w - bar, rh, bg, selected, !inert && row == s->hovered)) {
+            // The theme's own row.
+        } else if (s->navview) {
             // Rounded and inset, the selection a soft fill with the
             // accent pill at its left edge (WinUI's selection indicator).
             int in = ugfx_px(2), fx = s->x + in, fw = s->w - bar - 2 * in;
@@ -309,7 +311,7 @@ void uui_sidebar_draw(struct ugfx_surface *surf, const struct uui_sidebar *s) {
                             uui_state_bg(bg, UUI_STATE_HOVER));
         // The row's own ground, for the text and the icon's corners.
         uint32_t ground = selected ? sel_bg
-                        : (!inert && row == s->hovered) ? uui_state_bg(bg, UUI_STATE_HOVER) : bg;
+                        : (!inert && row == s->hovered) ? uui_row_hover_bg(bg) : bg;
 
         // THE HEADING'S ICON, before the label and at the label's own
         // height. ugfx_blit_alpha(), never ugfx_blit(): an icon's
@@ -345,7 +347,7 @@ void uui_sidebar_draw(struct ugfx_surface *surf, const struct uui_sidebar *s) {
             int cs = ugfx_char_h() / 2;
             uui_draw_chevron(surf, s->x + s->w - bar - UUI_SIDEBAR_PAD_X - ugfx_char_h() / 2,
                              ry + rh / 2, cs, s->rows[row].expander == UUI_SIDEBAR_EXPANDED,
-                             utheme_current()->text_muted);
+                             selected ? utheme_on_selection(utheme_current()->text_muted) : utheme_current()->text_muted);
         }
     }
 

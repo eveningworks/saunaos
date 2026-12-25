@@ -467,7 +467,7 @@ static void cell(void *ctx, int row, int col, char *out, int cap) {
 static uint32_t tint(void *ctx, int row) {
     (void)ctx;
     if (row < 0 || row >= g_row_count) return 0;
-    return g_plan.files[g_rows[row]].status == UPD_FETCHING ? UTHEME_SELECTION : 0;
+    return g_plan.files[g_rows[row]].status == UPD_FETCHING ? UTHEME_ACCENT_SOFT : 0;
 }
 
 static void collect_rows(void) {

@@ -229,7 +229,7 @@ static void draw_rows(struct uui_datacard *c, struct ugfx_surface *s) {
         const struct udata_item *it = ITEM(c, i);
         int here = present(c, i), sel = i == c->sel;
         int on = c->d->multi ? c->checked[i] || here : sel;
-        uint32_t rb = (c->d->multi ? on && !here : sel) ? UTHEME_SELECTION
+        uint32_t rb = (c->d->multi ? on && !here : sel) ? UTHEME_ACCENT_SOFT
                     : c->hot == C_ROW0 + i ? uui_state_bg(UTHEME_WHITE, UUI_STATE_HOVER) : UTHEME_WHITE;
         uui_fill_round_rect(s, r->x, r->y, r->w, r->h, p / 3, sel ? UTHEME_ACCENT : UTHEME_SEPARATOR);
         uui_fill_round_rect(s, r->x + 1, r->y + 1, r->w - 2, r->h - 2, p / 3 - 1, rb);

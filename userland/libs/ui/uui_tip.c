@@ -1,6 +1,8 @@
 // A tooltip -- see ui/uui_tip.h.
 #include "ui/uui_tip.h"
 #include "ui/uui_popup.h"
+#include "ui/ustyle.h"
+#include "ui/utheme.h"
 #include "rt/sys.h" // sys_ticks()
 
 void uui_tip_init(struct uui_tip *t) { *t = (struct uui_tip){ .key = -1 }; }
@@ -53,6 +55,16 @@ int uui_tip_tick(struct uui_tip *t, const char *text, int bx, int by, int bw, in
     return 1;
 }
 
+int uui_tip_card(struct ugfx_surface *s, int x, int y, int w, int h, uint32_t *fg, uint32_t *bg) {
+    const struct ustyle_face *f = ustyle_face(USTYLE_TOOLTIP, UUI_STATE_REST);
+    if (!f) return 0;
+    const struct utheme *t = utheme_current();
+    ustyle_draw(s, f, x, y, w, h, t->tooltip_bg);
+    *fg = UUI_COLOR(f->text, t->tooltip_text);
+    *bg = UGFX_TRANSPARENT;
+    return 1;
+}
+
 void uui_tip_draw(struct ugfx_surface *s, const struct uui_tip *t, const char *text, int bx, int by, int bw, int bh,
                   int beside, uint32_t bg, uint32_t fg, uint32_t border) {
     if (!t->shown || !text) return;
@@ -73,8 +85,10 @@ void uui_tip_draw(struct ugfx_surface *s, const struct uui_tip *t, const char *t
         if (x < 0) x = 0;
         if (y + h > s->h) y = by - h - UUI_TIP_GAP;   // no room below: flip above
     }
-    ugfx_fill_rect(s, x, y, w, h, bg);
-    ugfx_draw_rect(s, x, y, w, h, border);
+    if (!uui_tip_card(s, x, y, w, h, &fg, &bg)) {
+        ugfx_fill_rect(s, x, y, w, h, bg);
+        ugfx_draw_rect(s, x, y, w, h, border);
+    }
     ugfx_draw_string_clipped(s, x + UUI_TIP_PAD, y + UUI_TIP_PAD, w - UUI_TIP_PAD * 2, text, fg, bg);
     if (t->note)
         ugfx_draw_string_clipped(s, x + UUI_TIP_PAD, y + UUI_TIP_PAD + ugfx_char_h() + NOTE_GAP, w - UUI_TIP_PAD * 2,

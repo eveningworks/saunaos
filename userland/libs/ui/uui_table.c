@@ -299,7 +299,7 @@ static void live_order(const struct uui_table *t, unsigned char *out) {
 uint32_t uui_table_c_bg(const struct uui_table *t)      { return UUI_COLOR(t->bg, UTHEME_WHITE); }
 uint32_t uui_table_c_fg(const struct uui_table *t)      { return UUI_COLOR(t->fg, UTHEME_TEXT); }
 uint32_t uui_table_c_sel_bg(const struct uui_table *t)  { return UUI_COLOR(t->sel_bg, UTHEME_SELECTION); }
-uint32_t uui_table_c_sel_fg(const struct uui_table *t)  { return UUI_COLOR(t->sel_fg, UTHEME_TEXT); }
+uint32_t uui_table_c_sel_fg(const struct uui_table *t)  { return UUI_COLOR(t->sel_fg, UTHEME_SELECTION_TEXT); }
 uint32_t uui_table_c_head_bg(const struct uui_table *t) { return UUI_COLOR(t->head_bg, UTHEME_BUTTON_BG); }
 uint32_t uui_table_c_grid(const struct uui_table *t)    { return UUI_COLOR(t->grid, UTHEME_SEPARATOR); }
 // A header's ink is a step lighter than body text: a third of the way
@@ -1155,15 +1155,20 @@ void uui_table_draw(struct ugfx_surface *s, const struct uui_table *t) {
         uint32_t rbg = uui_table_c_bg(t), rfg = uui_table_c_fg(t);
         uint32_t tint = t->tint ? t->tint(t->ctx, idx) : 0;
         if (idx == t->selected) { rbg = uui_table_c_sel_bg(t); rfg = uui_table_c_sel_fg(t); }
-        else if (idx == t->hovered) { rbg = uui_state_bg(uui_table_c_bg(t), UUI_STATE_HOVER); }
-        else if (tint) { rbg = tint; }
+        else if (idx == t->hovered) { rbg = uui_row_hover_bg(uui_table_c_bg(t)); }
+        else if (tint) {
+            rbg = tint;   // the file view's marks are the selection's colour
+            if (tint == UTHEME_SELECTION) rfg = utheme_on_selection(rfg);
+        }
 
         // HALFWAY TO THE BACKGROUND, which is what a cut looks like on
         // every desktop. Applied after the state colours so a faded row
         // that is also selected fades from the SELECTION's text colour.
         if (t->fade && t->fade(t->ctx, idx)) rfg = ugfx_blend(rfg, rbg, 128);
 
-        if (rbg != uui_table_c_bg(t)) ugfx_fill_rect(s, t->x, ry, t->w - bar, rh, rbg);
+        if (!uui_row_draw(s, t->x, ry, t->w - bar, rh, uui_table_c_bg(t), idx == t->selected, idx == t->hovered) &&
+            rbg != uui_table_c_bg(t))
+            ugfx_fill_rect(s, t->x, ry, t->w - bar, rh, rbg);
         for (int c = 0; c < t->col_count && c < UUI_TABLE_MAX_COLS; c++) {
             if (c == lifted && t->col_mode == UUI_TABLE_COLS_COLUMN) continue;  // it travels
             uint32_t cbg = rbg, cfg = rfg;
@@ -1187,7 +1192,8 @@ void uui_table_draw(struct ugfx_surface *s, const struct uui_table *t) {
                 int fill = mw * pm / 1000;
                 if (pm > 0 && fill < 2) fill = 2;   // a sliver still says "something"
                 ugfx_fill_rect(s, mx, ry + rh - 4, mw, 2, ugfx_blend(cbg, rfg, 40));
-                ugfx_fill_rect(s, mx, ry + rh - 4, fill, 2, UTHEME_ACCENT);
+                ugfx_fill_rect(s, mx, ry + rh - 4, fill, 2,
+                               idx == t->selected ? utheme_on_selection(UTHEME_ACCENT) : UTHEME_ACCENT);
             }
         }
     }

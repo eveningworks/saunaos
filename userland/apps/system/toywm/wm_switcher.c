@@ -397,7 +397,7 @@ static void draw_entry(struct ugfx_surface *s, const struct sw_geom *g, int k) {
     int cx, cy;
     cell_rect(g, k, &cx, &cy);
     int r = uui_popup_radius() > 4 ? uui_popup_radius() - 2 : 2;
-    // THE PICK IS FILLED IN THE SELECTION AND RINGED IN THE ACCENT, two
+    // THE PICK IS FILLED IN THE ACCENT'S WASH AND RINGED IN THE ACCENT, two
     // pixels -- what Super's release (Alt's here) lands on must read
     // from across the room; a hover gets the state wash only.
     if (g_assist) {
@@ -411,7 +411,7 @@ static void draw_entry(struct ugfx_surface *s, const struct sw_geom *g, int k) {
     } else if (k == g_pick) {
         uui_fill_round_rect(s, cx, cy, g->cw, g->ch, r, UTHEME_ACCENT);
         uui_fill_round_rect(s, cx + 2, cy + 2, g->cw - 4, g->ch - 4, r > 2 ? r - 2 : 1,
-                            UTHEME_SELECTION);
+                            UTHEME_ACCENT_SOFT);
     } else if (k == g_hover) {
         uui_fill_round_rect(s, cx, cy, g->cw, g->ch, r,
                             uui_state_bg(wm_flyout_ground(), UUI_STATE_HOVER));

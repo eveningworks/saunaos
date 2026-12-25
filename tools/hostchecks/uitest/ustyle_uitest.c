@@ -1,5 +1,5 @@
 // A theme's PARTS (ui/ustyle.h): the shipped Classic 95 file reads with nothing refused and its button,
-// check box, radio button, field and scrollbar are the dots Windows draws; a theme without parts leaves
+// check box, radio button, field and scrollbar are the dots Windows draws, its tabs, menus and lists too; a theme without parts leaves
 // every widget alone; what a file gets wrong costs that part and no other; a picture is stretched between
 // its borders, and one that is missing, too big or named by a path gives the widget its own drawing back;
 // each of its marks at 125 and 150 % is Windows' own there, and one drawn for 100 % alone grows with the scale;
@@ -186,6 +186,72 @@ static void black(enum ustyle_part p, unsigned st, int w, int h, int *bx, int *b
 }
 
 static int theme(const char *stem, const char *body, struct utheme *t);
+
+// The lists, menus and tabs, whose dots are read off the same screens.
+static void classic95_lists(void) {
+    struct utheme t;
+    load("classic-95", &t);
+    utheme_set(&t);
+    static const char *const FRONT[] = { "..WWWWWW..", ".WLLLLLLK.", "WLFFFFFFDK", "WLFFFFFFDK", "WLFFFFFFDK" };
+    part("a tab: two light lines, cut corners, two dark lines, no foot", USTYLE_TAB, USTYLE_CHECKED, 10, 5, FRONT);
+    static const char *const EDGE[] = { "WWWWWW", "LLLLLL" };
+    part("...over the page's two", USTYLE_TAB_LINE, 0, 6, 2, EDGE);
+    static const char *const MENU[] = { "LLLLLLLK", "LWWWWWDK", "LWFFFFDK", "LWFFFFDK", "LDDDDDDK", "KKKKKKKK" };
+    part("a menu's card is a window's frame", USTYLE_MENU, 0, 8, 6, MENU);
+    static const char *const RULE[] = { "......", "......", "DDDDDD", "WWWWWW", "......", "......" };
+    part("...its separator a groove in the middle of its row", USTYLE_MENU_RULE, 0, 6, 6, RULE);
+    static const char *const UPRIGHT[] = { "..DW..", "..DW.." };
+    const struct ustyle_face *f = ustyle_face(USTYLE_MENU_RULE, 0);
+    ground();
+    if (f) ustyle_draw(&g_s, f, 10, 10, 6, 7, 0);
+    dots("...and one taller than wide stands up", 10, 11, UPRIGHT, 2);
+    static const char *const TIP[] = { "KKKK", "K", "K", "KKKK" };
+    part("a tooltip stands in a black line", USTYLE_TOOLTIP, 0, 4, 4, TIP);
+    static const char *const BLOCKS[] = { "NNNN..NNNN..NNNN", "NNNN..NNNN..NNNN", "NNNN..NNNN..NNNN", "NNNN..NNNN..NNNN",
+                                          "NNNN..NNNN..NNNN", "NNNN..NNNN..NNNN" };
+    f = ustyle_face(USTYLE_PROGRESS_BAR, 0);
+    ground();
+    if (f) ustyle_draw(&g_s, f, 10, 10, 13, 6, UTHEME_ACCENT);
+    dots("what is done is blocks, the last one whole", 10, 10, BLOCKS, 6);
+    static const char *const ROW[] = { "NNNN", "NNNN" };
+    part("a chosen row is navy", USTYLE_ROW, USTYLE_CHECKED, 4, 2, ROW);
+    f = ustyle_face(USTYLE_ROW, USTYLE_CHECKED);
+    utest_check(f && (UUI_COLOR(f->text, 0) & 0xFFFFFF) == 0xFFFFFF, "...and what is written on it white");
+    utest_check(!ustyle_face(USTYLE_MENU_ITEM, UUI_STATE_HOVER) ? 0 : ustyle_face(USTYLE_MENU_ITEM, UUI_STATE_HOVER)->n > 0,
+                "a menu's row lights under the pointer");
+}
+
+static void palette(const char *path, const char *stem, const char *text, struct utheme *t) {
+    uitest_file(path, text);
+    load(stem, t);
+    utheme_set(t);
+}
+
+// `selection_text` and `accent_soft` follow another role until a theme gives them.
+static void following(void) {
+    struct utheme t, u;
+    struct utheme_bundle b;
+    memset(&b, 0, sizeof b);
+    palette("/etc/themes/plainsel.theme", "plainsel", "Name=P\ntext=112233\nselection_bg=445566\n", &t);
+    utheme_set(&t);
+    utest_check((t.selection_text & 0xFFFFFF) == 0x112233 && (t.accent_soft & 0xFFFFFF) == 0x445566,
+                "a theme that names no selection text has its own text there, and its selection for a wash");
+    utest_check(utheme_on_selection(0x778899) == 0x778899 && !utheme_select_begin(), "...so nothing on a chosen row changes ink");
+    char text[4096] = "";
+    utest_check(utheme_save("/etc/themes/plainsel2.theme", &t, &b, "x") &&
+                uitest_read_file("/etc/themes/plainsel2.theme", text, sizeof text) && !strstr(text, "selection_text") &&
+                !strstr(text, "accent_soft"), "...and saved, it still names neither");
+    palette("/etc/themes/inksel.theme", "inksel", "Name=I\ntext=112233\nselection_bg=000080\nselection_text=FFFFFF\naccent_soft=AABBCC\n", &t);
+    utheme_set(&t);
+    int begun = utheme_select_begin();
+    utest_check(begun && (UTHEME_TEXT & 0xFFFFFF) == 0xFFFFFF && (utheme_current()->text_muted & 0xFFFFFF) == 0xFFFFFF &&
+                (utheme_action(UTHEME_ACT_DANGER) & 0xFFFFFF) == 0xFFFFFF, "one that does puts every ink on a chosen row in it");
+    utheme_select_end(begun);
+    utest_check((UTHEME_TEXT & 0xFFFFFF) == 0x112233 && (utheme_on_selection(0x778899) & 0xFFFFFF) == 0xFFFFFF,
+                "...and the row after it in its own");
+    utest_check(utheme_save("/etc/themes/inksel2.theme", &t, &b, "x") && load("inksel2", &u) == 0 &&
+                u.selection_text == t.selection_text && u.accent_soft == t.accent_soft, "...and saved, both come back");
+}
 
 static void scaled(void) {
     static const char *const MIN125[] = {
@@ -567,6 +633,8 @@ int main(int argc, char **argv) {
     (void)argc; (void)argv;
     uitest_begin("ustyle", "how a theme draws the parts");
     classic95();
+    classic95_lists();
+    following();
     scaled();
     broken_files();
     pictures();

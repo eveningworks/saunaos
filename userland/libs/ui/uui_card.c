@@ -86,14 +86,14 @@ static void paint(struct ugfx_surface *s, void *w) {
     ugfx_draw_string_clipped(s, tx, ty, tw, title, fg, card);
     ugfx_set_font(was);
     if (c->badge && c->badge[0] && title_w + 3 * gap() < tw) {
-        // A pill in the selection colour with accent text: a state, not a
+        // A pill in the accent's wash with accent text: a state, not a
         // control, so lighter than a filled button.
         int bx = tx + title_w + gap(), bw = ugfx_text_width(c->badge) + 2 * gap();
         if (bx + bw > tx + tw) bw = tx + tw - bx;
         uui_fill_round_rect(s, bx, ty, bw, ugfx_char_h() + 2, UUI_CAPSULE,
-                            UTHEME_SELECTION);
+                            UTHEME_ACCENT_SOFT);
         ugfx_draw_string_clipped(s, bx + gap(), ty + 1, bw - 2 * gap(), c->badge, UTHEME_ACCENT,
-                                 UTHEME_SELECTION);
+                                 UTHEME_ACCENT_SOFT);
     }
     if (has_sub(c))
         ugfx_draw_string_clipped(s, tx, ty + line_h(), tw, c->subtitle, dim, card);

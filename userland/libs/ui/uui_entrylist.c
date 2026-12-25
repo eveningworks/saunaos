@@ -106,7 +106,8 @@ static void e_draw(struct ugfx_surface *s, const void *w) {
         uint32_t bg = ground;
         if (l->hot == i) {
             bg = uui_state_bg(ground, l->armed == i && !l->armed_remove ? UUI_STATE_PRESSED : UUI_STATE_HOVER);
-            uui_fill_round_rect(s, l->x + 2, y + 1, lw - 4, h - 2, uui_select_radius(4), bg);
+            if (l->armed != i && uui_row_draw(s, l->x, y, lw, h, ground, 0, 1)) bg = uui_row_hover_bg(ground);
+            else uui_fill_round_rect(s, l->x + 2, y + 1, lw - 4, h - 2, uui_select_radius(4), bg);
         }
         int room = lw - 2 * p;
         if (l->removable && l->hot == i) {

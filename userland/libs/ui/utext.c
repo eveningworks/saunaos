@@ -705,6 +705,7 @@ static const struct ink *paint_at(struct utext *t, struct paint *p, int at) {
 void utext_draw(struct utext *t, struct ugfx_surface *s,
                  int x, int y, int w, int h,
                  uint32_t fg, uint32_t bg, uint32_t sel_bg, int show_cursor) {
+    uint32_t page_fg = fg, sel_fg = sel_bg == UTHEME_SELECTION ? utheme_on_selection(fg) : fg;
     int gx = x, gy = y, gw = gutter_px(t), box_h = h, right = x + w;
     text_box(t, &x, &y, &w, &h);
     if (gw > x - gx) gw = x - gx;
@@ -805,8 +806,9 @@ void utext_draw(struct utext *t, struct ugfx_surface *s,
             if (col < 0 && t->show_ws && (reveal_label(t, ch & UGFX_CP_VALUE) || selector_label(t, ch))) continue;
             if (col >= max_cols) break;
             while (mk < t->mark_count && t->marks[mk].end <= k) mk++;
-            uint32_t cell = row_bg;
-            if (has_sel && k >= sel_start && k < sel_end) cell = sel_bg;
+            uint32_t cell = row_bg, fg = page_fg;
+            int in_sel = has_sel && k >= sel_start && k < sel_end;
+            if (in_sel) { cell = sel_bg; fg = sel_fg; }
             else if (mk < t->mark_count && t->marks[mk].start <= k) cell = UUI_COLOR(t->marks[mk].bg, 0);
             // text-measure-ok: a fixed grid by contract -- see the top of this file
             int rx = x + col * char_w;
@@ -837,7 +839,7 @@ void utext_draw(struct utext *t, struct ugfx_surface *s,
             else {
                 const struct ink *ink = paint_at(t, &pt, k);
                 if (ink->face) ugfx_set_font(face[ink->face]);
-                ugfx_draw_cp(s, rx, ry + baseline_shift(face[ink->face], base), ch, ink->plain ? fg : ink->colour, cell);   // tagged by char_at(): U+FE0F decides
+                ugfx_draw_cp(s, rx, ry + baseline_shift(face[ink->face], base), ch, ink->plain || (in_sel && sel_fg != page_fg) ? fg : ink->colour, cell);   // tagged by char_at(): U+FE0F decides
                 if (ink->face) ugfx_set_font(base);
             }
             // text-measure-ok: a fixed grid by contract -- see the top of this file
@@ -862,7 +864,7 @@ void utext_draw(struct utext *t, struct ugfx_surface *s,
                 // text-measure-ok: same grid contract
                 int ax = x + col * char_w, cy = ry + char_h / 2;
                 int in_sel = has_sel && draw_end >= sel_start && draw_end < sel_end;
-                uint32_t ink = mix(in_sel ? sel_bg : row_bg, fg, 80);
+                uint32_t ink = mix(in_sel ? sel_bg : row_bg, in_sel ? sel_fg : fg, 80);
                 int x0 = ax + 2, x1 = ax + char_w - 3, top = ry + char_h / 4;
                 ugfx_fill_rect(s, x1, top, 1, cy - top + 1, ink);   // down...
                 ugfx_fill_rect(s, x0, cy, x1 - x0, 1, ink);         // ...and back

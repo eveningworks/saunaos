@@ -763,23 +763,32 @@ static void draw_items(struct ugfx_surface *s, struct uui_helpview *v, int regio
             uint32_t col = it->color ? 0xFF000000u | it->color : UTHEME_TEXT;
             if (it->link >= 0 && it->link == v->hover) col = ugfx_blend(col, UTHEME_TEXT, 90);
             int tw = ugfx_text_width(txt);
+            int sel1 = 0, sel2 = 0;   // the selected run, for its ink
             if (v->sel_on) {
                 int so = v->sel_a_ord, sc = v->sel_a_ch, eo = v->sel_f_ord, ec = v->sel_f_ch;
                 if (so > eo || (so == eo && sc > ec)) { int t = so; so = eo; eo = t; t = sc; sc = ec; ec = t; }
                 if (it->ord >= so && it->ord <= eo) {
                     int a = it->ord == so ? sc : 0, b = it->ord == eo ? ec : (int)strlen(txt);
                     int x1 = ix + ugfx_text_width_n(txt, a), x2 = ix + ugfx_text_width_n(txt, b);
-                    if (x2 > x1) ugfx_fill_rect(s, x1, iy, x2 - x1, it->h, UTHEME_SELECTION);
+                    if (x2 > x1) { ugfx_fill_rect(s, x1, iy, x2 - x1, it->h, UTHEME_SELECTION); sel1 = x1; sel2 = x2; }
                 }
             }
             if (v->hl[0]) {
                 int at, len;
                 if (hl_match(v->hl, txt, &at, &len)) {
                     int x1 = ix + ugfx_text_width_n(txt, at), x2 = ix + ugfx_text_width_n(txt, at + len);
-                    ugfx_fill_rect(s, x1, iy, x2 - x1, it->h, UTHEME_SELECTION);
+                    ugfx_fill_rect(s, x1, iy, x2 - x1, it->h, UTHEME_ACCENT_SOFT);
                 }
             }
             ugfx_draw_string(s, ix, iy, txt, col, UGFX_TRANSPARENT);
+            if (sel2 > sel1 && utheme_on_selection(col) != col) {
+                struct ugfx_clip was;
+                ugfx_clip_save(s, &was);
+                ugfx_clip_intersect(s, sel1, iy, sel2 - sel1, it->h);
+                ugfx_fill_rect(s, sel1, iy, sel2 - sel1, it->h, UTHEME_SELECTION);
+                ugfx_draw_string(s, ix, iy, txt, utheme_on_selection(col), UTHEME_SELECTION);
+                ugfx_clip_restore(s, &was);
+            }
             int base = iy + it->h * 4 / 5;
             if (it->ul & UL_SOLID) ugfx_fill_rect(s, ix, base + 2, tw, 1, col);
             if (it->ul & UL_DOUBLE) { ugfx_fill_rect(s, ix, base + 2, tw, 1, col); ugfx_fill_rect(s, ix, base + 4, tw, 1, col); }

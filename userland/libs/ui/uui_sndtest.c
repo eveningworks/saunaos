@@ -66,7 +66,7 @@ static void cabinet(struct ugfx_surface *s, int cx, int top, int ch, uint32_t in
 static void tile_draw(struct ugfx_surface *s, const void *w) {
     const struct uui_sndtest_tile *t = w;
     enum uui_state st = t->pressed ? UUI_STATE_PRESSED : t->hovered ? UUI_STATE_HOVER : UUI_STATE_REST;
-    uint32_t face = uui_state_bg(t->latched ? UTHEME_SELECTION : UTHEME_BUTTON_BG, st);
+    uint32_t face = uui_state_bg(t->latched ? UTHEME_ACCENT_SOFT : UTHEME_BUTTON_BG, st);
     uint32_t edge = t->latched ? UTHEME_ACCENT : UTHEME_BORDER;
     int ch = ugfx_char_h(), r = ch / 2, b = t->latched ? 2 : 1;
     uui_fill_round_rect(s, t->x, t->y, t->w, t->h, r, edge);

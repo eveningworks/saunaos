@@ -109,8 +109,7 @@ int uui_toast_draw(struct ugfx_surface *s, struct uui_toast *t,
                                  ugfx_rgb(0, 0, 0), 9, 0);
         bg = uui_popup_bg();
         fg = UTHEME_TEXT;
-        uui_fill_round_rect(s, px, py, pw, ph, r, uui_popup_border());
-        uui_fill_round_rect(s, px + 1, py + 1, pw - 2, ph - 2, r - 1, bg);
+        uui_popup_card(s, px, py, pw, ph);
         tx = px + pad * 3 / 4;
         if (icon_w(t)) {
             const struct uimg *ico = icon_get(t->icon, ugfx_char_h());

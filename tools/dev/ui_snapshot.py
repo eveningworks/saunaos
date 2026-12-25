@@ -51,7 +51,7 @@ import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
 import port_guard  # noqa: E402
 
 REPO = toolpath.REPO
-UP, ENTER, F10, RIGHT, PRTSC, ESC = "0xf780", "0x0d", "0xf793", "0xf785", "0xf888", "0x1b"
+UP, DOWN, ENTER, F10, RIGHT, PRTSC, ESC = "0xf780", "0xf781", "0x0d", "0xf793", "0xf785", "0xf888", "0x1b"
 
 
 def rect(dbg, prefix, key):
@@ -89,14 +89,15 @@ def keys(dbg, *ks):
 def open_notepad(dbg, qmp):
     dbg.spawn("/bin/wm/apps/notepad", "Untitled")
     dbg.settle(1)
-    keys(dbg, F10, RIGHT, "o")               # Edit > Options...
+    keys(dbg, F10, DOWN, DOWN, RIGHT, "o")   # the folded menu: File, Edit > Options...
 
 
 def open_files(dbg, qmp):
     w = dbg.spawn("/bin/wm/apps/files", "File Manager")
     dbg.settle(1)
-    click_in(dbg, w, wait(lambda: rect(dbg, "files", "toolbar.button 9")))   # See more
-    keys(dbg, UP, UP, ENTER)                 # Close, then Options...
+    x, y, tw, h = wait(lambda: rect(dbg, "files", "toolbar"))
+    click_in(dbg, w, (x + tw - h, y, h, h))  # the menu button, the toolbar's last
+    keys(dbg, UP, ENTER)                     # Options..., the last row
 
 
 def open_terminal(dbg, qmp):
@@ -106,7 +107,7 @@ def open_terminal(dbg, qmp):
     line = wait(lambda: dbg.logs("uterm: layout tbbtn 3 ", clear=False))
     x, y, w, h = (int(v) for v in re.search(r"tbbtn 3 (\d+) (\d+) (\d+) (\d+)", line[-1]).groups())
     dbg.click(tb["screen"]["x"] - tb["x"] + x + w // 2, tb["screen"]["y"] - tb["y"] + y + h // 2)
-    keys(dbg, UP, UP, ENTER)                 # the menu button: Exit, then Options...
+    keys(dbg, UP, UP, UP, ENTER)             # the menu button: Exit, Help, then Options...
 
 
 def open_screenshot(dbg, qmp):
@@ -247,7 +248,12 @@ def take(out, recipes, sock, qmp_port):
     allres, ok = {}, True
     try:
         for name, recipe in recipes.items():
-            allres[name] = snap(dbg, qmp, out, name, recipe)
+            try:
+                allres[name] = snap(dbg, qmp, out, name, recipe)
+            except (TypeError, KeyError, IndexError) as e:   # a rect that is not there: the others still run
+                print(f"ui_snapshot: {name}: {type(e).__name__}: {e} -- the window or its layout lines changed")
+                allres[name] = None
+                close_all(dbg)
             ok &= allres[name] is not None
             print(f"ui_snapshot: {name} {'taken' if allres[name] else 'FAILED'}", flush=True)
     finally:

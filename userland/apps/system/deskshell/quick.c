@@ -937,7 +937,7 @@ static void draw_edit_row(struct ugfx_surface *s, const struct qe_geom *e, const
     int hover = g_hold_y < 0 && g_hover == HOVER_EROW0 + i;   // nothing hovers under a drag
     if (held || i == g_sel || hover)
         uui_fill_round_rect(s, bx, ry, bw, e->row_h, 6,
-                            held || i == g_sel ? UTHEME_SELECTION : uui_state_bg(wm_flyout_ground(), UUI_STATE_HOVER));
+                            held || i == g_sel ? UTHEME_ACCENT_SOFT : uui_state_bg(wm_flyout_ground(), UUI_STATE_HOVER));
     int gx = e->x + e->pad;
     grip(s, gx, ry + (e->row_h - ugfx_char_h()) / 2 + 1, held ? UTHEME_ACCENT : wm_flyout_dim());
     // The tile's own picture, as its capsule draws it.

@@ -566,10 +566,7 @@ static int ed_commit(struct uui_filterbar *b) {
 }
 
 static void ed_draw(struct ugfx_surface *s, const struct uui_filterbar *b) {
-    int r = uui_popup_radius();
-    uui_fill_round_rect(s, b->ex, b->ey, b->ew, b->eh, r, uui_popup_border());
-    uui_fill_round_rect(s, b->ex + 1, b->ey + 1, b->ew - 2, b->eh - 2, r > 1 ? r - 1 : r,
-                        uui_popup_bg());
+    uui_popup_card(s, b->ex, b->ey, b->ew, b->eh);
     uui_dropdown_draw(s, &b->dd_field);
     uui_dropdown_draw(s, &b->dd_rel);
     if (ed_enum(b)) uui_dropdown_draw(s, &b->dd_enum);

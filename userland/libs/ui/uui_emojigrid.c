@@ -150,7 +150,7 @@ static void eg_draw(struct ugfx_surface *s, const void *w) {
     uui_control_frame(s, sx, sy, 6 * cw + 2 * pad, ch + 2 * pad, UTHEME_WHITE, UTHEME_BORDER);
     for (int t = 0; t < 6; t++) {
         int x = sx + pad + t * cw, y = sy + pad;
-        if (t == g->var_sel) uui_fill_round_rect(s, x, y, cw, ch, ugfx_px(4), UTHEME_SELECTION);
+        if (t == g->var_sel) uui_fill_round_rect(s, x, y, cw, ch, ugfx_px(4), UTHEME_ACCENT_SOFT);
         uui_emojigrid_draw_toned(s, g->face, g->var_entry, t, g->px, x, y, cw, ch);
     }
 }

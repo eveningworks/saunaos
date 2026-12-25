@@ -35,6 +35,8 @@ const struct utheme_role utheme_roles[] = {
     ROLE("accent",                 "Accent",                "Text and selection", accent),
     ROLE("accent_text",            "Text on accent",        "Text and selection", accent_text),
     ROLE("selection_bg",           "Selection",             "Text and selection", selection_bg),
+    ROLE("selection_text",         "Text on selection",     "Text and selection", selection_text),
+    ROLE("accent_soft",            "Accent wash",           "Text and selection", accent_soft),
     ROLE("find_hit",               "Search match",          "Text and selection", find_hit),
     ROLE("find_hit_current",       "Current match",         "Text and selection", find_hit_current),
     ROLE("tooltip_bg",             "Tooltip",               "Text and selection", tooltip_bg),
@@ -165,10 +167,13 @@ int utheme_load_path(const char *path, struct utheme *out, struct utheme_bundle 
     char v[SETTING_ABI_VALUE_MAX];
     if (etc_config_buf_get(buf, "Name", v, sizeof v) && v[0])
         strlcpy(out->name, v, sizeof out->name);
+    out->selection_text = out->accent_soft = UUI_COLOR_UNSET;
     for (int r = 0; r < utheme_role_count; r++) {
         if (!etc_config_buf_get(buf, utheme_roles[r].key, v, sizeof v)) continue;
         if (!utheme_parse_colour(v, utheme_role_ptr(out, r))) bad++;
     }
+    if (out->selection_text == UUI_COLOR_UNSET) out->selection_text = out->text;
+    if (out->accent_soft == UUI_COLOR_UNSET) out->accent_soft = out->selection_bg;
     // The "none" slots follow the text, as the default's do.
     out->action[UTHEME_ACT_NONE] = out->text;
     out->severity[UTHEME_SEV_NONE] = out->text;
@@ -219,6 +224,10 @@ static int save_as(const char *path, const struct utheme *t, const struct utheme
             group = utheme_roles[r].group;
             fprintf(f, "\n# %s\n", group);
         }
+        // Left out while they are another role's, so they go on following it.
+        const uint32_t *p = utheme_role_ptr(&copy, r);
+        if (p == &copy.selection_text && copy.selection_text == copy.text) continue;
+        if (p == &copy.accent_soft && copy.accent_soft == copy.selection_bg) continue;
         fprintf(f, "%s=%06X\n", utheme_roles[r].key, (unsigned)(*utheme_role_ptr(&copy, r) & 0xFFFFFF));
     }
     fprintf(f, "\n[frame]\ncaption_buttons=%s\ntitle_align=%s\ntitlebar_pad=%u\n",

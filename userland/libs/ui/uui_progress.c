@@ -3,6 +3,7 @@
 #include "ui/uui_describe.h"
 #include "ui/uui_widget.h"
 #include "ui/utheme.h"
+#include "ui/ustyle.h"
 
 // The theme's when the app left it unset, looked up per paint
 // (ui/utheme.h's UUI_COLOR), so a theme switch reaches it.
@@ -46,13 +47,29 @@ void uui_progress_natural_size(const struct uui_progress *p, int *out_w, int *ou
     *out_h = h;
 }
 
+// What is done, `x0`..`x1` of the trough's inside.
+static void draw_done(struct ugfx_surface *s, const struct uui_progress *p, const struct ustyle_face *bar,
+                      int ix, int iy, int iw, int ih, int x0, int x1) {
+    if (x1 <= x0) return;
+    if (!bar) { ugfx_fill_rect(s, ix + x0, iy, x1 - x0, ih, c_fill(p)); return; }
+    struct ugfx_clip saved;   // a bar of blocks draws its last one whole
+    ugfx_clip_save(s, &saved);
+    ugfx_clip_intersect(s, ix, iy, iw, ih);
+    ustyle_draw(s, bar, ix + x0, iy, x1 - x0, ih, c_fill(p));
+    ugfx_clip_restore(s, &saved);
+}
+
 void uui_progress_draw(struct ugfx_surface *s, const struct uui_progress *p) {
     if (p->w <= 2 || p->h <= 2) return;
-    int ix = p->x + 1, iy = p->y + 1, iw = p->w - 2, ih = p->h - 2;
-    ugfx_fill_rect(s, ix, iy, iw, ih, c_track(p));
+    const struct ustyle_face *trough = ustyle_face(USTYLE_PROGRESS, UUI_STATE_REST);
+    const struct ustyle_face *bar = ustyle_face(USTYLE_PROGRESS_BAR, UUI_STATE_REST);
+    int e = trough ? ustyle_metric(USTYLE_M_PROGRESS_FRAME, 1) : 1;
+    int ix = p->x + e, iy = p->y + e, iw = p->w - 2 * e, ih = p->h - 2 * e;
+    if (trough) ustyle_draw(s, trough, p->x, p->y, p->w, p->h, c_track(p));
+    else        ugfx_fill_rect(s, ix, iy, iw, ih, c_track(p));
+    if (iw <= 0 || ih <= 0) return;
     if (p->value >= 0) {
-        int on = iw * p->value / 1000;
-        if (on > 0) ugfx_fill_rect(s, ix, iy, on, ih, c_fill(p));
+        draw_done(s, p, bar, ix, iy, iw, ih, 0, iw * p->value / 1000);
     } else {
         // A quarter-width block entering at the left and leaving at the
         // right, clipped to the track at both ends.
@@ -60,9 +77,9 @@ void uui_progress_draw(struct ugfx_surface *s, const struct uui_progress *p) {
         int left = (iw + blk) * p->phase / BUSY_STEPS - blk;
         int x0 = left < 0 ? 0 : left;
         int x1 = left + blk > iw ? iw : left + blk;
-        if (x1 > x0) ugfx_fill_rect(s, ix + x0, iy, x1 - x0, ih, c_fill(p));
+        draw_done(s, p, bar, ix, iy, iw, ih, x0, x1);
     }
-    ugfx_draw_rect(s, p->x, p->y, p->w, p->h, c_border(p));
+    if (!trough) ugfx_draw_rect(s, p->x, p->y, p->w, p->h, c_border(p));
 }
 
 static void natural_op(const void *w, int *ow, int *oh) {

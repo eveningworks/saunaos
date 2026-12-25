@@ -65,12 +65,15 @@ static void rail_draw(struct ugfx_surface *s, const void *w) {
         int y = rail_rows_y(r) + i * rh;
         int now = i == wz->step, done = i < wz->step || i <= wz->reached;
         uint32_t bg = UTHEME_CHROME;
+        int begun = 0;
         if (now) {
             // The soft accent selection with its 1px edge
             // (docs/gui-guidelines.md, the app design language).
             uui_fill_round_rect(s, r->x, y + 2, r->w, rh - 4, rad, UTHEME_ACCENT);
             uui_fill_round_rect(s, r->x + 1, y + 3, r->w - 2, rh - 6, uui_select_radius(1), UTHEME_SELECTION);
             bg = UTHEME_SELECTION;
+            uui_row_draw(s, r->x, y + 2, r->w, rh - 4, UTHEME_CHROME, 1, 0);
+            begun = utheme_select_begin();
         }
         int dx = r->x + ugfx_char_w(), dy = y + (rh - d) / 2;
         int lit = now || i < wz->step;
@@ -94,6 +97,7 @@ static void rail_draw(struct ugfx_surface *s, const void *w) {
         ugfx_draw_string_clipped(s, tx, y + (rh - ugfx_char_h()) / 2, r->x + r->w - tx,
                                  wz->d.steps[i].title, fg, bg);
         ugfx_set_font(f);
+        utheme_select_end(begun);
     }
 }
 

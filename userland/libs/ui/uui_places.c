@@ -328,8 +328,10 @@ static void op_draw(struct ugfx_surface *s, const void *w) {
         uint32_t rbg = bg, rfg = fg;
         if (i == p->selected) rbg = UTHEME_SELECTION;
         else if (i == p->armed) rbg = uui_state_bg(bg, UUI_STATE_PRESSED);
-        else if (i == p->hot) rbg = uui_state_bg(bg, UUI_STATE_HOVER);
-        if (rbg != bg) ugfx_fill_rect(s, x, y, rw, rh, rbg);
+        else if (i == p->hot) rbg = uui_row_hover_bg(bg);
+        if (i == p->selected) rfg = UTHEME_SELECTION_TEXT;
+        if (!uui_row_draw(s, x, y, rw, rh, bg, i == p->selected, i == p->hot && i != p->armed) && rbg != bg)
+            ugfx_fill_rect(s, x, y, rw, rh, rbg);
 
         int line_y = y + (place_h() - px) / 2;
         const struct uimg *ico = r->icon ? icon_get(r->icon, px) : 0;

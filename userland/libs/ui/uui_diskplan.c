@@ -24,7 +24,7 @@ void uui_diskplan_colour(struct uui_segbar_seg *s, int role, int strong) {
         s->fill = UUI_COLOR_UNSET;   // a wash of the edge
         s->edge = UUI_ROLE(action[UTHEME_ACT_ARRANGE]);
     } else if (strong) {
-        s->fill = UUI_ROLE(selection_bg);
+        s->fill = UUI_ROLE(accent_soft);
         s->edge = UUI_ROLE(accent);
     } else {
         s->fill = UUI_ROLE(panel_bg);

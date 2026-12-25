@@ -298,7 +298,10 @@ void uui_optlist_draw(struct ugfx_surface *s, const struct uui_optlist *ol) {
 
         // Selection outranks hover; the selected edge is the focus ring.
         uint32_t row_bg = bg;
-        if (row == ol->selected) {
+        uint32_t rfg = row == ol->selected ? UTHEME_SELECTION_TEXT : fg;
+        if (uui_row_draw(s, ol->x, ry, ol->w - bar, rh, bg, row == ol->selected, row == ol->hovered)) {
+            if (row == ol->selected) row_bg = UTHEME_SELECTION;
+        } else if (row == ol->selected) {
             row_bg = UTHEME_SELECTION;
             uint32_t edge = ol->focused ? UTHEME_ACCENT
                                         : ugfx_blend(UTHEME_WHITE, UTHEME_ACCENT, 130);
@@ -315,12 +318,12 @@ void uui_optlist_draw(struct ugfx_surface *s, const struct uui_optlist *ol) {
         int ty = ry + (rh - ugfx_char_h()) / 2;
         int nx = ol->x + cols.name;
         if (it->name && right > nx)
-            ugfx_draw_string_clipped(s, nx, ty, right - nx, it->name, fg, row_bg);
+            ugfx_draw_string_clipped(s, nx, ty, right - nx, it->name, rfg, row_bg);
         draw_value(s, ol, row, fg);
         int dx = ol->x + cols.desc;
         if (it->desc && right > dx)
             ugfx_draw_string_clipped(s, dx, ty, right - dx, it->desc,
-                                     ugfx_blend(fg, row_bg, 110), row_bg);
+                                     ugfx_blend(rfg, row_bg, 110), row_bg);
     }
     ugfx_clip_restore(s, &saved);
 

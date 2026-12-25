@@ -415,6 +415,7 @@ void uui_textbox_draw(struct ugfx_surface *s, const struct uui_textbox *f0) {
     // clipped to the visible window, so a selection running off either
     // edge shows as far as the field does rather than painting over the
     // border. A selection nobody can see is not a selection.
+    int sel_x = 0, sel_w = 0;
     if (f->active && uui_edit_has_selection(&f->ed)) {
         int a, b;
         uui_edit_range(&f->ed, &a, &b);
@@ -423,9 +424,9 @@ void uui_textbox_draw(struct ugfx_surface *s, const struct uui_textbox *f0) {
         if (b > n) b = n;
         if (b > a) {
             int ax = ugfx_text_width_n(shown, a);
-            ugfx_fill_rect(s, x + pad + ax, ty,
-                            ugfx_text_width_n(shown, b) - ax,
-                            ugfx_char_h(), UUI_COLOR(f->sel_bg, UTHEME_SELECTION));
+            sel_x = x + pad + ax;
+            sel_w = ugfx_text_width_n(shown, b) - ax;
+            ugfx_fill_rect(s, sel_x, ty, sel_w, ugfx_char_h(), UUI_COLOR(f->sel_bg, UTHEME_SELECTION));
         }
     }
 
@@ -433,6 +434,17 @@ void uui_textbox_draw(struct ugfx_surface *s, const struct uui_textbox *f0) {
     // wrong: if the windowing ever miscomputes, text stops at the edge
     // rather than drawing through the border.
     ugfx_draw_string_clipped(s, x + pad, ty, w - 2 * pad, shown, fg, bg);
+    // A selection with an ink of its own: the same text again, seen through
+    // the selected run, so a glyph across its edge is cut and never moves.
+    uint32_t on = f->sel_bg == UUI_COLOR_UNSET || f->sel_bg == UUI_ROLE(selection_bg) ? utheme_on_selection(fg) : fg;
+    if (sel_w > 0 && on != fg) {
+        struct ugfx_clip was;
+        ugfx_clip_save(s, &was);
+        ugfx_clip_intersect(s, sel_x, ty, sel_w, ugfx_char_h());
+        ugfx_fill_rect(s, sel_x, ty, sel_w, ugfx_char_h(), UTHEME_SELECTION);
+        ugfx_draw_string_clipped(s, x + pad, ty, w - 2 * pad, shown, on, UTHEME_SELECTION);
+        ugfx_clip_restore(s, &was);
+    }
     if (!f->len && f->placeholder)
         ugfx_draw_string_clipped(s, x + pad + CARET_W + 1, ty, w - 2 * pad, f->placeholder,
                                  uui_state_bg(fg, UUI_STATE_DISABLED), bg);
@@ -441,7 +453,7 @@ void uui_textbox_draw(struct ugfx_surface *s, const struct uui_textbox *f0) {
         int ex, ey, es;
         eye_rect(f0, &ex, &ey, &es);
         // Shown: lit, and the struck eye -- what a click does next.
-        if (f0->revealed) uui_fill_round_rect(s, ex, ey, es, es, ugfx_px(3), UUI_COLOR(f->sel_bg, UTHEME_SELECTION));
+        if (f0->revealed) uui_fill_round_rect(s, ex, ey, es, es, ugfx_px(3), UUI_COLOR(f->sel_bg, UTHEME_ACCENT_SOFT));
         const struct uimg *eye = icon_get(f0->revealed ? "tb-hide" : "tb-show", es - ugfx_px(4));
         if (eye) ugfx_blit_tinted(s, ex + (es - eye->w) / 2, ey + (es - eye->h) / 2, eye->w, eye->h, eye->px, eye->w,
                                   f0->revealed ? UTHEME_ACCENT : uui_state_bg(fg, UUI_STATE_DISABLED));

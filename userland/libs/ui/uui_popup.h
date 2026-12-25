@@ -94,6 +94,10 @@ int uui_popup_max_h(void);   // the provider's answer, 0 for none
 int uui_popup_radius(void);
 uint32_t uui_popup_bg(void);      // a step lighter than the chrome
 uint32_t uui_popup_border(void);  // the card's hairline
+struct ugfx_surface;
+// The card itself, drawn IN a window: that ground inside that hairline, or
+// the theme's `menu` part.
+void uui_popup_card(struct ugfx_surface *s, int x, int y, int w, int h);
 
 // THE COMPOSITOR'S GLASS, for a popup drawn IN its own scene rather than
 // on a surface -- the WM's menus. When a painter is installed a menu's

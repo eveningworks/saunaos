@@ -357,7 +357,19 @@ void uui_fill_round_rect(struct ugfx_surface *s, int x, int y, int w, int h,
     }
 }
 
+int uui_row_draw(struct ugfx_surface *s, int x, int y, int w, int h, uint32_t ground, int selected, int hovered) {
+    if (!selected && !hovered) return 0;
+    const struct ustyle_face *f = ustyle_face(USTYLE_ROW, selected ? USTYLE_CHECKED : UUI_STATE_HOVER);
+    if (f) ustyle_draw(s, f, x, y, w, h, ground);
+    return f != 0;
+}
+
+uint32_t uui_row_hover_bg(uint32_t ground) {
+    return ustyle_face(USTYLE_ROW, UUI_STATE_HOVER) ? ground : uui_state_bg(ground, UUI_STATE_HOVER);
+}
+
 void uui_select_fill(struct ugfx_surface *s, int x, int y, int w, int h, int focused) {
+    if (uui_row_draw(s, x, y, w, h, UTHEME_WHITE, 1, 0)) return;
     uint32_t edge = focused ? UTHEME_ACCENT : ugfx_blend(UTHEME_WHITE, UTHEME_ACCENT, 130);
     uui_fill_round_rect(s, x, y, w, h, uui_select_radius(0), edge);
     uui_fill_round_rect(s, x + 1, y + 1, w - 2, h - 2, uui_select_radius(1), UTHEME_SELECTION);

@@ -116,6 +116,7 @@ static void draw_list(struct ugfx_surface *s, const struct uui_custom *c) {
             bg = UTHEME_SELECTION;
             uui_fill_round_rect(s, c->x + 2, y + 1, lw - 4, rh - 2, utheme_radius(UTHEME_R_SELECTION), UTHEME_ACCENT);
             uui_fill_round_rect(s, c->x + 3, y + 2, lw - 6, rh - 4, utheme_radius(UTHEME_R_SELECTION), bg);
+            uui_row_draw(s, c->x, y, lw, rh, UTHEME_PANEL_BG, 1, 0);
         }
         int tx = c->x + pad;
         if (r->role >= 0) {
@@ -125,7 +126,7 @@ static void draw_list(struct ugfx_surface *s, const struct uui_custom *c) {
             tx += sw + pad;
         }
         ugfx_draw_string_clipped(s, tx, y + (rh - ugfx_char_h()) / 2, c->x + lw - tx - pad,
-                                 r->text, UTHEME_TEXT, bg);
+                                 r->text, i == g_sel ? UTHEME_SELECTION_TEXT : UTHEME_TEXT, bg);
     }
     uui_sbar_draw(&g_sb, s, UTHEME_PANEL_BG, UTHEME_TEXT);
     ugfx_clip_restore(s, &saved);
@@ -153,13 +154,14 @@ static struct uui_item *g_colour_page, *g_frame_page, *g_desktop_page;
 struct pair { const char *role, *other, *words; int need10; };
 static const struct pair PAIRS[] = {
     { "text", "panel_bg", "on the page", 45 },        { "text", "field_bg", "in a field", 45 },
-    { "text", "selection_bg", "on a selection", 45 }, { "text_muted", "panel_bg", "on the page", 45 },
+    { "selection_text", "selection_bg", "on a selection", 45 }, { "text_muted", "panel_bg", "on the page", 45 },
     { "accent", "accent_text", "under its text", 45 }, { "accent", "panel_bg", "as a ring on the page", 30 },
     { "accent_text", "accent", "on the accent", 45 }, { "titlebar_text", "titlebar", "on the title bar", 45 },
     { "titlebar", "titlebar_text", "under the title", 45 },
     { "titlebar_inactive_text", "titlebar_inactive", "on an inactive bar", 30 },
     { "titlebar_inactive", "titlebar_inactive_text", "under an inactive title", 30 },
-    { "selection_bg", "text", "under text", 45 },      { "panel_bg", "text", "under text", 45 },
+    { "selection_bg", "selection_text", "under its text", 45 },      { "panel_bg", "text", "under text", 45 },
+    { "accent_soft", "text", "under text", 45 },
     { "field_bg", "text", "under text", 45 },          { "window_bg", "text", "under text", 45 },
     { "control_bg", "text", "under a label", 45 },     { "bar_bg", "text", "under text", 45 },
     { "chrome", "text", "under text", 45 },            { "outline", "field_bg", "as a field's edge", 30 },
@@ -471,7 +473,12 @@ static void on_widget(struct uapp *a, int id, int reason) {
     (void)reason;
     int role = g_rows[g_sel].role;
     if (role >= 0 && uui_colourpick_on_widget(g_pick, id)) {
-        *utheme_role_ptr(&g_edit, role) = g_pick->rgb;
+        uint32_t *mine = utheme_role_ptr(&g_edit, role);
+        // The text on a selection is the text until it is given its own,
+        // and the accent wash the selection.
+        if (mine == &g_edit.text && g_edit.selection_text == g_edit.text) g_edit.selection_text = g_pick->rgb;
+        if (mine == &g_edit.selection_bg && g_edit.accent_soft == g_edit.selection_bg) g_edit.accent_soft = g_pick->rgb;
+        *mine = g_pick->rgb;
         // The "none" slots follow the text, as the loader's do.
         g_edit.action[UTHEME_ACT_NONE] = g_edit.severity[UTHEME_SEV_NONE] = g_edit.text;
         edited(a);

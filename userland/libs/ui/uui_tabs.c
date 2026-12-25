@@ -3,6 +3,7 @@
 #include "ui/uui_tabs.h"
 #include "keyboard.h"
 #include "ui/utheme.h"
+#include "ui/ustyle.h"
 #include "ui/ugfx.h"
 #include "ui/uui_primitives.h"
 #include "ui/uui_anim.h"
@@ -18,6 +19,7 @@
 #define TAB_MAX_W   (ugfx_char_w() * 24)   // Windows Terminal caps a tab about here
 #define CLOSE_W     (uui_tab_close_size())
 #define NEW_W       (ugfx_char_w() * 3)
+#define TAB_LINE_H  2   // a theme's page edge, at the strip's foot
 #define BELL_SZ     (ugfx_char_h() * 7 / 8)
 #define BELL_W      (BELL_SZ + ugfx_px(3))   // the bell and its gap to the title
 
@@ -303,6 +305,31 @@ void uui_tab_new_draw(struct ugfx_surface *s, int x, int y, int w, int h, uint32
     glyph_box(s, x, y, w, h, "tb-plus", ink, lit);
 }
 
+// A tab as the theme draws it: the one in front stands out of the strip by
+// `tab_raise`, up and to each side, over the page's line. A floating strip
+// has no page to open onto, so its tabs are buttons and the chosen one is
+// held down.
+static uint32_t draw_themed(struct ugfx_surface *s, const struct uui_tabs *t, int x, int y, int w, int h,
+                            int is_sel, enum uui_state st) {
+    const struct ustyle_face *f = 0;
+    if (t->floating) f = ustyle_face(USTYLE_BUTTON, is_sel ? UUI_STATE_PRESSED : st);
+    if (f) {
+        ustyle_draw(s, f, x, y, w, h, UTHEME_PANEL_BG);
+    } else {
+        int up = ustyle_metric(USTYLE_M_TAB_RAISE, 0);
+        f = ustyle_face(USTYLE_TAB, is_sel ? USTYLE_CHECKED : (unsigned)st);
+        if (is_sel) {
+            int l = x - up < t->x ? t->x : x - up;
+            ustyle_draw(s, f, l, y, x + w + up - l, h, UTHEME_PANEL_BG);
+        } else {
+            ustyle_draw(s, f, x, y + up, w, h - up - TAB_LINE_H, UTHEME_PANEL_BG);
+        }
+    }
+    return UUI_COLOR(f->text, UTHEME_TEXT);
+}
+
+static int themed(void) { return ustyle_face(USTYLE_TAB, UUI_STATE_REST) != 0; }
+
 // Tab `i`, standing in `slot` -- the same number but in a drag.
 static void draw_one(struct ugfx_surface *s, const struct uui_tabs *t, int i, int slot) {
     int x, y, w, h;
@@ -319,7 +346,10 @@ static void draw_one(struct ugfx_surface *s, const struct uui_tabs *t, int i, in
     // is a two-unit change nobody can see, and a test measuring it
     // measures nothing (docs/gui-guidelines.md).
     uint32_t ink = UTHEME_TEXT, ground;
-    if (is_sel) {
+    if (themed()) {
+        ground = UTHEME_PANEL_BG;
+        ink = draw_themed(s, t, x, y, w, h, is_sel, st);
+    } else if (is_sel) {
         // **THE ACCENT IS ON TOP**, against the light chrome. On the
         // bottom edge it is a thin line over a terminal's black page,
         // which is where it has the least contrast of anywhere it could
@@ -430,15 +460,21 @@ static void ops_draw(struct ugfx_surface *s, const void *w) {
     // tab and then painted over by that tab's accent, so the break is a
     // consequence of the fill rather than a second calculation that has
     // to agree with it.
-    if (!t->floating)
+    const struct ustyle_face *line = ustyle_face(USTYLE_TAB_LINE, UUI_STATE_REST);
+    if (!t->floating && line)
+        ustyle_draw(s, line, t->x, t->y + t->h - TAB_LINE_H, t->w, TAB_LINE_H, UTHEME_BORDER);
+    else if (!t->floating)
         ugfx_fill_rect(s, t->x, t->y + t->h - 1, t->w, 1,
                        t->baseline ? UUI_COLOR(t->baseline, UTHEME_BORDER) : UTHEME_BORDER);
-    // The held tab last, over the ones it passes.
-    int held = uui_tabdrag_held(&t->drag, t->count);
+    // The held tab last, over the ones it passes; before it a theme's front
+    // one, which stands over its neighbours.
+    int held = uui_tabdrag_held(&t->drag, t->count), front = themed() ? t->selected : -1;
     for (int slot = 0; slot < t->count; slot++) {
         int i = uui_tabdrag_tab_at(&t->drag, t->count, slot);
-        if (i != held) draw_one(s, t, i, slot);
+        if (i != held && i != front) draw_one(s, t, i, slot);
     }
+    if (front >= 0 && front < t->count && front != held)
+        draw_one(s, t, front, uui_tabdrag_slot_of(&t->drag, t->count, front));
     if (held >= 0) draw_one(s, t, held, uui_tabdrag_slot_of(&t->drag, t->count, held));
     draw_new(s, t);
     if (uui_tabdrag_sliding(&t->drag)) uui_anim_request();

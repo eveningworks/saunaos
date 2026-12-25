@@ -552,7 +552,7 @@ static void draw_tab(struct ugfx_surface *s, const struct ep_geom *g, int i) {
     int x = g->tx + i * g->tw, y = g->ty, sel = i == g_tab;
     int r = uui_select_radius(0);
     if (sel) {
-        uui_fill_round_rect(s, x + 1, y + 1, g->tw - 2, g->th - 2, r, UTHEME_SELECTION);
+        uui_fill_round_rect(s, x + 1, y + 1, g->tw - 2, g->th - 2, r, UTHEME_ACCENT_SOFT);
         int uw = ugfx_px(16);
         uui_fill_round_rect(s, x + (g->tw - uw) / 2, y + g->th - ugfx_px(4), uw, ugfx_px(3), UUI_CAPSULE,
                             UTHEME_ACCENT);

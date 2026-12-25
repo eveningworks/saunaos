@@ -777,7 +777,7 @@ int main(void) {
     // Roles, resolved when a button draws, so a theme switch reaches them.
     for (int i = 0; i < KEYS; i++) {
         int c = NAMES[i].value;
-        if (c == '+' || c == '-' || c == '*' || c == '/') g_key[i]->bg = UUI_ROLE(selection_bg);
+        if (c == '+' || c == '-' || c == '*' || c == '/') g_key[i]->bg = UUI_ROLE(accent_soft);
         if (g_key[i]->outlined) g_key[i]->bg = UUI_ROLE(field_bg);
         if (c == '.') g_key[i]->label = g_point_label;
     }

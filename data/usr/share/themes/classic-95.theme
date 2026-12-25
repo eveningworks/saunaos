@@ -26,7 +26,9 @@ text=000000
 text_muted=404040
 accent=000080
 accent_text=FFFFFF
-selection_bg=A9B7DC
+selection_bg=000080
+selection_text=FFFFFF
+accent_soft=A9B7DC
 find_hit=FFFF00
 find_hit_current=FF8000
 tooltip_bg=FFFFE1
@@ -80,6 +82,12 @@ field_frame=2
 field_frame@200=2
 focus_inset=4
 focus_inset@200=4
+menu_frame=3
+menu_frame@200=3
+tab_raise=2
+tab_raise@200=2
+progress_frame=2
+progress_frame@200=2
 
 # Rows between slashes, x inked; `@125` is the drawing for that display size.
 [glyphs]
@@ -197,6 +205,28 @@ caption.restore.pressed=as button.pressed + glyph cap-restore 000000 1 1
 caption.close=as button + glyph cap-close 000000
 caption.close.pressed=as button.pressed + glyph cap-close 000000 1 1
 focus=dots 000000
+
+# A row is chosen edge to edge, and nothing lights under the pointer.
+row=fill face
+row.checked=fill selection_bg + text selection_text
+menu=as window
+menu.item=text 000000
+menu.item.hover=fill selection_bg + text selection_text
+menu.item.disabled=text 808080 + emboss FFFFFF
+menu.separator=rule 808080 FFFFFF
+menu.check=glyph tick 000000
+menu.check.hover=glyph tick FFFFFF
+menu.check.disabled=glyph tick FFFFFF 1 1 + glyph tick 808080
+menu.arrow=glyph right 000000
+menu.arrow.hover=glyph right FFFFFF
+menu.arrow.disabled=glyph right FFFFFF 1 1 + glyph right 808080
+menu.title=fill face
+menu.title.pressed=fill selection_bg + text selection_text
+tab=tab FFFFFF DFDFDF 808080 000000
+tab.line=rule FFFFFF DFDFDF
+tooltip=fill face + line 000000
+progress=fill C0C0C0 + bevel 808080 FFFFFF
+progress.bar=blocks face
 
 [apply]
 desktop.corners=square

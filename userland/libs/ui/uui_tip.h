@@ -47,6 +47,9 @@ int  uui_tip_tick(struct uui_tip *t, const char *text, int bx, int by, int bw, i
 // compositor gave none. A router overlay pass calls this.
 void uui_tip_draw(struct ugfx_surface *s, const struct uui_tip *t, const char *text, int bx, int by, int bw, int bh,
                   int beside, uint32_t bg, uint32_t fg, uint32_t border);
+// The card alone, as the theme draws one, with the inks its text takes. 0 --
+// nothing drawn, `fg` and `bg` untouched -- when it leaves tooltips alone.
+int  uui_tip_card(struct ugfx_surface *s, int x, int y, int w, int h, uint32_t *fg, uint32_t *bg);
 void uui_tip_hide(struct uui_tip *t);
 // Resting on something whose tip is not up yet: tick soon.
 int  uui_tip_waiting(const struct uui_tip *t);

@@ -4,6 +4,7 @@
 #include "wm_internal.h"
 #include "ui/uui.h"
 #include "ui/uui_label.h"
+#include "ui/uui_tip.h"       // uui_tip_card()
 #include "ui/uui_toolbar.h"   // UUI_TOOLTIP_DELAY_TICKS -- one delay for the desktop
 #include "ui/utheme.h"
 #include "kapi.h"
@@ -115,8 +116,11 @@ void wm_tooltip_draw(int mx, int my) {
     // A FIELD-COLOURED BOX WITH AN OUTLINE, which is what a tooltip is
     // everywhere: it must not look like a menu (those take clicks) or
     // like a window (those have chrome).
-    ugfx_fill_rect(wm_surface(), box_x, box_y, box_w, box_h, UTHEME_WHITE);
-    ugfx_draw_rect(wm_surface(), box_x, box_y, box_w, box_h, UTHEME_OUTLINE);
+    uint32_t fg = UTHEME_TEXT, bg = UTHEME_WHITE;
+    if (!uui_tip_card(wm_surface(), box_x, box_y, box_w, box_h, &fg, &bg)) {
+        ugfx_fill_rect(wm_surface(), box_x, box_y, box_w, box_h, UTHEME_WHITE);
+        ugfx_draw_rect(wm_surface(), box_x, box_y, box_w, box_h, UTHEME_OUTLINE);
+    }
 
     const char *rest = tip_text;
     char line[TIP_TEXT_MAX];
@@ -126,11 +130,9 @@ void wm_tooltip_draw(int mx, int my) {
         // tooltip cannot lie about being complete either.
         int y = box_y + 4 + n * ugfx_char_h();
         if (n == TIP_MAX_LINES - 1 && *rest)
-            ugfx_draw_string_elided(wm_surface(), box_x + 6, y, box_w - 12,
-                                    line, UTHEME_TEXT, UTHEME_WHITE);
+            ugfx_draw_string_elided(wm_surface(), box_x + 6, y, box_w - 12, line, fg, bg);
         else
-            ugfx_draw_string_clipped(wm_surface(), box_x + 6, y, box_w - 12,
-                                     line, UTHEME_TEXT, UTHEME_WHITE);
+            ugfx_draw_string_clipped(wm_surface(), box_x + 6, y, box_w - 12, line, fg, bg);
     }
 }
 

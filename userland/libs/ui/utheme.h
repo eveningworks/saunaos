@@ -58,6 +58,14 @@ struct utheme {
     // focus ring and an icon selection use. One role each, because a
     // dark mode has to move them independently.
     uint32_t selection_bg;
+    // A quiet wash of the accent under ORDINARY text: a badge, a latched
+    // tile, a partition's block. A theme that leaves it out gets its
+    // selection_bg, which is one unless it has an ink of its own.
+    uint32_t accent_soft;
+    // The text ON a selection. A theme that leaves it out gets its own
+    // `text` (a pale wash needs no other ink), never Light's: Dark's rows
+    // would go black.
+    uint32_t selection_text;
     // A DECORATIVE rule -- a table's grid lines, a divider between
     // sections. Lighter than `outline`, which edges something you can
     // click, and lighter again than `border`, which frames a window.
@@ -153,6 +161,19 @@ void utheme_default(struct utheme *out);
 void utheme_push(const struct utheme *t);
 void utheme_pop(void);
 
+// A SELECTION WITH AN INK OF ITS OWN (Windows' highlight text, KDE's
+// Selection colour set) recolours everything written on it, so a muted note
+// or a coloured word is not lost on navy. Both do nothing in a theme whose
+// `selection_text` is its `text`.
+//
+// utheme_on_selection() is one ink as it is on a selected row.
+// utheme_select_begin() pushes a palette in which every text role is that
+// ink, for a row whose painter reads the roles itself -- an app's grid cell;
+// give what it returned to utheme_select_end(), in the same function.
+uint32_t utheme_on_selection(uint32_t ink);
+int  utheme_select_begin(void);
+void utheme_select_end(int begun);
+
 // --- colour roles, spelled as the call sites already spell them ------
 //
 // Redefined from fixed `ugfx_rgb()` macros to reads of the live theme,
@@ -173,6 +194,8 @@ void utheme_pop(void);
 #define UTHEME_TAB_REST   (utheme_current()->tab_rest)
 #define UTHEME_OUTLINE    (utheme_current()->outline)
 #define UTHEME_SELECTION  (utheme_current()->selection_bg)
+#define UTHEME_ACCENT_SOFT (utheme_current()->accent_soft)
+#define UTHEME_SELECTION_TEXT (utheme_current()->selection_text)
 #define UTHEME_SEPARATOR  (utheme_current()->separator)
 
 // --- a widget's own colour, or the theme's ---------------------------

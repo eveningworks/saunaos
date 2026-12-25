@@ -289,8 +289,8 @@ static void build(void) {
         g_side_l = (struct uui_layout){ .dir = UUI_ROW, .items = g_side_items, .count = ns, .gap = 8 };
         g_btn_items[nb++] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_spacer, .flags = UUI_FILL_W };
         if (g_info.interp_found && g_info.run_alt[0]) {
-            // Outlined in the accent on the selection's tint: a real choice, not the default.
-            uui_button_init(&g_b_alt, 0, 0, 0, 0, g_info.run_alt, UUI_ROLE(selection_bg), fg, ID_RUN_ALT);
+            // Outlined in the accent on its own wash: a real choice, not the default.
+            uui_button_init(&g_b_alt, 0, 0, 0, 0, g_info.run_alt, UUI_ROLE(accent_soft), fg, ID_RUN_ALT);
             g_b_alt.outlined = 1;
             g_btn_items[nb++] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_b_alt, .id = ID_RUN_ALT,
                                                    .name = "run-alt" };

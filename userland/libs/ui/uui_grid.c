@@ -127,18 +127,22 @@ static void grid_draw(struct ugfx_surface *s, const void *w) {
         int st = 0;
         if (i == g->selected) {
             st |= UUI_GRID_SELECTED | (g->focused ? UUI_GRID_FOCUSED : 0);
-            if (g->ring) {
+            if (g->ring && !uui_row_draw(s, x + 2, y + 2, px - 4, g->cell_h - 4, uui_grid_c_bg(g), 1, 0)) {
                 int r = uui_select_radius(0);
                 uui_fill_round_rect(s, x + 2, y + 2, px - 4, g->cell_h - 4, r, UTHEME_ACCENT);
                 uui_fill_round_rect(s, x + 4, y + 4, px - 8, g->cell_h - 8, r > 2 ? r - 2 : r, UTHEME_SELECTION);
-            } else {
+            } else if (!g->ring) {
                 uui_select_fill(s, x + 2, y + 2, px - 4, g->cell_h - 4, g->focused);
             }
         } else if (i == g->hot) {
             st |= UUI_GRID_HOT;
-            uui_fill_round_rect(s, x + 2, y + 2, px - 4, g->cell_h - 4, uui_select_radius(0), uui_state_bg(uui_grid_c_bg(g), UUI_STATE_HOVER));
+            if (!uui_row_draw(s, x + 2, y + 2, px - 4, g->cell_h - 4, uui_grid_c_bg(g), 0, 1))
+                uui_fill_round_rect(s, x + 2, y + 2, px - 4, g->cell_h - 4, uui_select_radius(0), uui_state_bg(uui_grid_c_bg(g), UUI_STATE_HOVER));
         }
+        // An app's painter reads the roles itself: on a selection they are the selection's.
+        int begun = st & UUI_GRID_SELECTED ? utheme_select_begin() : 0;
         g->cell(s, g->ctx, i, x, y, px, g->cell_h, st);
+        utheme_select_end(begun);
     }
     ugfx_clip_restore(s, &saved);
     uui_scrollbar_draw_overlay(s, g->x + g->w - bar_w(), g->y, bar_w(), g->h, content_h(g), g->h,

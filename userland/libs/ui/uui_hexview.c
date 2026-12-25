@@ -304,17 +304,20 @@ static void draw_row(struct ugfx_surface *s, const struct uui_hexview *v, const 
     ugfx_draw_string(s, g->off_x, ty, offs, muted, bg);
     for (int i = 0; i < n; i++) {
         int x = cell_x(g, i) + g->cw / 2;
+        int on = cbg[i] == UTHEME_SELECTION;
+        uint32_t ink = on ? utheme_on_selection(UTHEME_TEXT) : UTHEME_TEXT;
+        uint32_t quiet = on ? utheme_on_selection(muted) : muted;
         if (i >= got) {   // the read came back short: the file changed, or a disk error
             ugfx_draw_char(s, x, ty, '?', muted, cbg[i]);
             ugfx_draw_char(s, x + g->cw, ty, '?', muted, cbg[i]);
             ugfx_draw_char(s, g->text_x + i * g->cw, ty, '?', muted, cbg[i]);
             continue;
         }
-        draw_hex2(s, x, ty, g->cw, buf[i], buf[i] ? UTHEME_TEXT : muted, cbg[i]);
+        draw_hex2(s, x, ty, g->cw, buf[i], buf[i] ? ink : quiet, cbg[i]);
         int printable = buf[i] >= 0x20 && buf[i] < 0x7F;
         // text-loop-ok: ONE BYTE, ONE CELL -- the text column is printable ASCII, '.' for the rest
         ugfx_draw_char(s, g->text_x + i * g->cw, ty, printable ? (char)buf[i] : '.',
-                       printable ? UTHEME_TEXT : muted, cbg[i]);
+                       printable ? ink : quiet, cbg[i]);
     }
 }
 

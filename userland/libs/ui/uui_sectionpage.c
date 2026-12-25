@@ -303,6 +303,7 @@ static void caption(struct ugfx_surface *s, int x, int y, int w, const char *tex
 // A selected item: the grid's soft fill with a 1px edge, the full accent
 // when the view has the keyboard (uui_fileview's selected cell).
 static void sel_fill(struct ugfx_surface *s, int x, int y, int w, int h, int focused, uint32_t fill) {
+    if (uui_row_draw(s, x, y, w, h, UTHEME_WHITE, 1, 0)) return;
     uint32_t edge = focused ? UTHEME_ACCENT : ugfx_blend(UTHEME_WHITE, UTHEME_ACCENT, 130);
     uui_fill_round_rect(s, x, y, w, h, uui_select_radius(0), edge);
     uui_fill_round_rect(s, x + 1, y + 1, w - 2, h - 2, uui_select_radius(1), fill);
@@ -340,7 +341,7 @@ void uui_sectionpage_draw(struct ugfx_surface *s, const struct uui_sectionpage *
                           uint32_t bg, int sel_live, int focused,
                           int (*lit)(const void *lit_ctx, int sec, int item), const void *lit_ctx) {
     struct geo g = geo_of(w);
-    uint32_t fg = UTHEME_TEXT, muted = utheme_current()->text_muted, sel_bg = UTHEME_SELECTION;
+    uint32_t page_fg = UTHEME_TEXT, page_muted = utheme_current()->text_muted, sel_bg = UTHEME_SELECTION;
     char buf[160];
     // Only what the clip lets through is worth asking for its words.
     int clip_y0 = -(1 << 30), clip_y1 = 1 << 30;
@@ -354,12 +355,12 @@ void uui_sectionpage_draw(struct ugfx_surface *s, const struct uui_sectionpage *
         const struct ugfx_font *was = ugfx_set_font(ugfx_font_title());
         int tw = ugfx_text_width(p->title);
         if (tw > inner) tw = inner;
-        ugfx_draw_string_clipped(s, x + g.m, y + g.top, inner, p->title, fg, bg);
+        ugfx_draw_string_clipped(s, x + g.m, y + g.top, inner, p->title, page_fg, bg);
         ugfx_set_font(was);
         int nx = x + g.m + tw + g.ch * 3 / 4;
         if (p->note && p->note[0] && nx < x + g.m + inner)
             ugfx_draw_string_elided(s, nx, y + g.top + g.title_h - g.ch - g.ch / 8,
-                                    x + g.m + inner - nx, p->note, muted, bg);
+                                    x + g.m + inner - nx, p->note, page_muted, bg);
     }
     for (int k = 0; k < p->nsec; k++) {
         const struct uui_section_def *d = &p->sec[k];
@@ -386,8 +387,10 @@ void uui_sectionpage_draw(struct ugfx_surface *s, const struct uui_sectionpage *
                 sel = sel_live && k == p->sel_sec && i == p->sel_item;
                 hov = k == p->hov_sec && i == p->hov_item;
             }
+            uint32_t fg = sel ? utheme_on_selection(page_fg) : page_fg;
+            uint32_t muted = sel ? utheme_on_selection(page_muted) : page_muted;
             if (d->kind == UUI_SECTION_TILES) {
-                uint32_t face = ugfx_blend(bg, fg, 10), ground = face;
+                uint32_t face = ugfx_blend(bg, page_fg, 10), ground = face;
                 if (sel) {
                     sel_fill(s, rx, ry, rw, rh, foc, sel_bg);
                     ground = sel_bg;
@@ -451,6 +454,6 @@ void uui_sectionpage_draw(struct ugfx_surface *s, const struct uui_sectionpage *
         int top = y + sec_top(p, &g, p->nsec);
         caption(s, x + g.m, top, inner, p->tail_caption, bg);
         if (p->tail_empty_on && p->tail_empty)
-            ugfx_draw_string_elided(s, x + g.m, top + g.cap_h + g.ch / 4, inner, p->tail_empty, muted, bg);
+            ugfx_draw_string_elided(s, x + g.m, top + g.cap_h + g.ch / 4, inner, p->tail_empty, page_muted, bg);
     }
 }

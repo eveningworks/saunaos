@@ -258,6 +258,9 @@ static void draw_button(struct ugfx_surface *s, const struct uui_appcards *v, in
                       : v->armed == i && v->armed_button && v->hot == i && v->hot_button ? UUI_STATE_PRESSED
                       : v->hot == i && v->hot_button ? UUI_STATE_HOVER : UUI_STATE_REST;
     uint32_t fill, fg, edge;
+    // An outlined button shows the ground through it; its red would be lost
+    // on a selection that is a colour.
+    if (ground == UTHEME_SELECTION && UTHEME_SELECTION_TEXT != UTHEME_TEXT) ground = UTHEME_BUTTON_BG;
     if (it->button_kind == UUI_APPCARD_BTN_ADD) {
         fill = UTHEME_ACCENT; fg = UTHEME_ACCENT_TEXT; edge = UTHEME_ACCENT;
     } else if (it->button_kind == UUI_APPCARD_BTN_REMOVE) {
@@ -289,14 +292,18 @@ static void draw_tile(struct ugfx_surface *s, int x, int y, int size, const stru
     ugfx_set_font(was);
 }
 
+// A ROW is a list's, in the selection and its ink; a CARD is big and
+// many-coloured, so its selection is the accent's wash. An ink as it is on row `i`.
+static uint32_t on_row(int sel, uint32_t ink) { return sel ? utheme_on_selection(ink) : ink; }
+
 // Selection outranks hover; a marked item wears its pending colour on the edge.
-static void item_ground(const struct uui_appcards *v, int i, uint32_t base, uint32_t *fill, uint32_t *edge) {
+static void item_ground(const struct uui_appcards *v, int i, uint32_t base, uint32_t sel, uint32_t *fill, uint32_t *edge) {
     const struct uui_appcard *it = &v->items[i];
     *fill = base;
     *edge = UTHEME_SEPARATOR;
     if (i == v->selected) {
-        *fill = UTHEME_SELECTION;
-        *edge = v->focused ? UTHEME_ACCENT : ugfx_blend(UTHEME_SELECTION, UTHEME_ACCENT, 0x80);
+        *fill = sel;
+        *edge = v->focused ? UTHEME_ACCENT : ugfx_blend(sel, UTHEME_ACCENT, 0x80);
     } else if (i == v->hot && !v->hot_button) {
         *fill = uui_state_bg(base, UUI_STATE_HOVER);
     }
@@ -309,7 +316,7 @@ static void draw_card(struct ugfx_surface *s, const struct uui_appcards *v, int 
     int x, y, w, h;
     uui_appcards_item_rect(v, i, &x, &y, &w, &h);
     uint32_t fill, edge;
-    item_ground(v, i, UTHEME_WHITE, &fill, &edge);
+    item_ground(v, i, UTHEME_WHITE, UTHEME_ACCENT_SOFT, &fill, &edge);
     int r = utheme_radius(UTHEME_R_POPUP);
     uui_fill_round_rect(s, x, y, w, h, r, edge);
     uui_fill_round_rect(s, x + 1, y + 1, w - 2, h - 2, r > 1 ? r - 1 : r, fill);
@@ -352,9 +359,11 @@ static void draw_row(struct ugfx_surface *s, const struct uui_appcards *v, int i
     int x, y, w, h;
     uui_appcards_item_rect(v, i, &x, &y, &w, &h);
     uint32_t fill, edge;
-    item_ground(v, i, UTHEME_WHITE, &fill, &edge);
-    int inset = ugfx_px(4);
-    if (fill != UTHEME_WHITE || edge != UTHEME_SEPARATOR) {
+    item_ground(v, i, UTHEME_WHITE, UTHEME_SELECTION, &fill, &edge);
+    int inset = ugfx_px(4), sel = i == v->selected;
+    if (uui_row_draw(s, x, y + 1, w, h - 2, UTHEME_WHITE, sel, 0)) {
+        // The theme's own row, edge to edge.
+    } else if (fill != UTHEME_WHITE || edge != UTHEME_SEPARATOR) {
         int r = uui_select_radius(0);
         uui_fill_round_rect(s, x + inset, y + 1, w - 2 * inset, h - 2,
                             r, edge != UTHEME_SEPARATOR ? edge : fill);
@@ -370,14 +379,17 @@ static void draw_row(struct ugfx_surface *s, const struct uui_appcards *v, int i
     const char *name = it->name ? it->name : "";
     int used = label_w(name);
     const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-    ugfx_draw_string_elided(s, nx, ty, c.bd_x - p - nx, name, UTHEME_TEXT, fill);
+    ugfx_draw_string_elided(s, nx, ty, c.bd_x - p - nx, name, on_row(sel, UTHEME_TEXT), fill);
     ugfx_set_font(was);
     if (it->kind && nx + used + p + ugfx_char_w() * 4 < c.bd_x - p)   // a kind cut to ".." says nothing
-        ugfx_draw_string_elided(s, nx + used + p, ty, c.bd_x - p - (nx + used + p), it->kind, muted(), fill);
+        ugfx_draw_string_elided(s, nx + used + p, ty, c.bd_x - p - (nx + used + p), it->kind,
+                                on_row(sel, muted()), fill);
     if (c.show_bd) draw_badge(s, c.bd_x + p, y + (h - (lh() + ugfx_px(4))) / 2, c.bd_w - 2 * p, it);
-    if (c.show_sz && it->size) ugfx_draw_string_elided(s, c.sz_x + p, ty, c.sz_w - 2 * p, it->size, muted(), fill);
+    if (c.show_sz && it->size) ugfx_draw_string_elided(s, c.sz_x + p, ty, c.sz_w - 2 * p, it->size,
+                                                   on_row(sel, muted()), fill);
     const char *st = it->pending ? it->pending : it->status;
     uint32_t sc = it->pending ? (it->pending_danger ? danger() : UTHEME_ACCENT) : UTHEME_TEXT;
+    sc = on_row(sel, sc);
     if (st) {
         if (it->pending) was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
         ugfx_draw_string_elided(s, c.st_x + p, ty, c.st_w - 2 * p, st, sc, fill);
@@ -421,7 +433,8 @@ static void draw_check_row(struct ugfx_surface *s, const struct uui_appcards *v,
         fill = uui_state_bg(UTHEME_WHITE, i == v->armed ? UUI_STATE_PRESSED : UUI_STATE_HOVER);
     if (fill != UTHEME_WHITE) {
         int inset = ugfx_px(4), r = uui_select_radius(0);
-        uui_fill_round_rect(s, x + inset, y + 1, w - 2 * inset, h - 2, r, fill);
+        if (!uui_row_draw(s, x, y + 1, w, h - 2, UTHEME_WHITE, fill == UTHEME_SELECTION, 0))
+            uui_fill_round_rect(s, x + inset, y + 1, w - 2 * inset, h - 2, r, fill);
     }
     struct uui_checkbox cb;
     memset(&cb, 0, sizeof cb);
@@ -443,7 +456,8 @@ static void draw_check_row(struct ugfx_surface *s, const struct uui_appcards *v,
     check_cols(v, &bd_w, &sz_w);
     int right = x + w - p, sz_x = right - sz_w, bd_x = sz_x - (bd_w ? bd_w + g : 0);
     int nx = tx + t + g, ty = y + (h - lh()) / 2;
-    uint32_t ink = greyed ? uui_state_bg(UTHEME_TEXT, UUI_STATE_DISABLED) : UTHEME_TEXT;
+    int sel = fill == UTHEME_SELECTION;
+    uint32_t ink = on_row(sel, greyed ? uui_state_bg(UTHEME_TEXT, UUI_STATE_DISABLED) : UTHEME_TEXT);
     const char *name = it->name ? it->name : "";
     int room = bd_x - g - nx, used = label_w(name);
     const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
@@ -454,12 +468,12 @@ static void draw_check_row(struct ugfx_surface *s, const struct uui_appcards *v,
     if (it->kind && kx + ugfx_char_w() * 4 < nx + room) {
         char kind[128];
         snprintf(kind, sizeof kind, "\xc2\xb7 %s", it->kind);
-        ugfx_draw_string_elided(s, kx, ty, nx + room - kx, kind, muted(), fill);
+        ugfx_draw_string_elided(s, kx, ty, nx + room - kx, kind, on_row(sel, muted()), fill);
     }
     if (bd_w) draw_badge(s, bd_x, y + (h - (lh() + ugfx_px(4))) / 2, bd_w, it);
     if (it->size) {
         int tw = ugfx_text_width(it->size);
-        ugfx_draw_string_clipped(s, right - tw, ty, tw, it->size, muted(), fill);
+        ugfx_draw_string_clipped(s, right - tw, ty, tw, it->size, on_row(sel, muted()), fill);
     }
 }
 

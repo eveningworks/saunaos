@@ -2,6 +2,8 @@
 // process, installed by uapp; no widget owns it.
 #include "ui/uui_popup.h"
 #include "ui/utheme.h"
+#include "ui/ustyle.h"
+#include "ui/uui_primitives.h"
 
 static const struct uui_popup_ops *g_ops;
 static void *g_ctx;
@@ -43,3 +45,11 @@ int uui_popup_radius(void) {
 
 uint32_t uui_popup_bg(void)     { return ugfx_blend(UTHEME_WHITE, UTHEME_CHROME, 40); }
 uint32_t uui_popup_border(void) { return ugfx_blend(UTHEME_SEPARATOR, UTHEME_WHITE, 48); }
+
+void uui_popup_card(struct ugfx_surface *s, int x, int y, int w, int h) {
+    const struct ustyle_face *f = ustyle_face(USTYLE_MENU, UUI_STATE_REST);
+    if (f) { ustyle_draw(s, f, x, y, w, h, uui_popup_bg()); return; }
+    int r = uui_popup_radius();
+    uui_fill_round_rect(s, x, y, w, h, r, uui_popup_border());
+    uui_fill_round_rect(s, x + 1, y + 1, w - 2, h - 2, r > 1 ? r - 1 : 0, uui_popup_bg());
+}

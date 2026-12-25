@@ -197,16 +197,19 @@ static void sc_draw(struct ugfx_surface *sf, const void *w) {
             uui_shortcuts_row_rect(s, row, &rx, &ry, &rw, &rh);
             int on = selected(s, row);
             uint32_t ground = on ? sel : bg;
-            if (on) uui_fill_round_rect(sf, rx, ry, rw, rh, uui_select_radius(0), sel);
+            uint32_t fg = on ? utheme_on_selection(UTHEME_TEXT) : UTHEME_TEXT, plus = utheme_current()->text_muted;
+            if (on) plus = utheme_on_selection(plus);
+            if (on && !uui_row_draw(sf, rx, ry, rw, rh, bg, 1, 0))
+                uui_fill_round_rect(sf, rx, ry, rw, rh, uui_select_radius(0), sel);
             for (int k = 0; k < UUI_SHORTCUT_KEYS && r->keys[k]; k++) {
                 int cx, cy, cw, ch;
                 uui_shortcuts_cap_rect(s, row, k, &cx, &cy, &cw, &ch);
                 if (k) ugfx_draw_string(sf, cx - plus_gap() - ugfx_text_width("+"), cy + pad_v(), "+",
-                                        utheme_current()->text_muted, ground);
+                                        plus, ground);
                 draw_cap(sf, cx, cy, cw, ch, r->keys[k]);
             }
             if (r->text && tx < right)
-                ugfx_draw_string_clipped(sf, tx, ry + (rh - cap_h()) / 2 + pad_v(), right - tx, r->text, UTHEME_TEXT,
+                ugfx_draw_string_clipped(sf, tx, ry + (rh - cap_h()) / 2 + pad_v(), right - tx, r->text, fg,
                                          ground);
         }
     }

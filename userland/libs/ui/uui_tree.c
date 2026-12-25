@@ -518,7 +518,7 @@ void uui_tree_draw(struct ugfx_surface *s, const struct uui_tree *t) {
         if (room < meter_w() + 6) meters = 0;
     }
     uint32_t sel_bg = UUI_COLOR(t->sel_bg, UTHEME_SELECTION);
-    uint32_t sel_fg = UUI_COLOR(t->sel_fg, UTHEME_TEXT);
+    uint32_t sel_fg = UUI_COLOR(t->sel_fg, UTHEME_SELECTION_TEXT);
 
     // The glide (ui/uui_scrollanim.h): `top` has moved; the rows are
     // drawn `disp` px from where it puts them for a few frames, plus the
@@ -555,7 +555,10 @@ void uui_tree_draw(struct ugfx_surface *s, const struct uui_tree *t) {
         }
         int selected = (node == t->selected);
         if (selected) sel_ry = ry;
-        if (rounded && (selected || node == t->hovered)) {
+        uint32_t note_fg = selected ? utheme_on_selection(muted) : muted;
+        if (uui_row_draw(s, t->x, ry, t->w - bar, rh, bg, selected, node == t->hovered)) {
+            // The theme's own row.
+        } else if (rounded && (selected || node == t->hovered)) {
             // Inset and rounded; the edge is the focus ring when focused.
             int rx = t->x + 4, rw = t->w - bar - 8;
             if (selected) {
@@ -573,7 +576,7 @@ void uui_tree_draw(struct ugfx_surface *s, const struct uui_tree *t) {
             ugfx_fill_rect(s, t->x, ry, t->w - bar, rh,
                             uui_state_bg(bg, UUI_STATE_HOVER));
         uint32_t row_bg = selected ? sel_bg
-                        : node == t->hovered ? uui_state_bg(bg, UUI_STATE_HOVER) : bg;
+                        : node == t->hovered ? uui_row_hover_bg(bg) : bg;
         // The drop target, in the accent -- the same outline the
         // fileview draws, so a drag reads the same over both.
         if (node == t->drop_node) uui_focus_ring(s, t->x, ry, t->w - bar, rh);
@@ -589,11 +592,11 @@ void uui_tree_draw(struct ugfx_surface *s, const struct uui_tree *t) {
                                     uui_state_bg(row_bg, UUI_STATE_HOVER));
             }
             uui_draw_chevron(s, ecx, ry + rh / 2, ugfx_px(9), !uui_tree_is_collapsed(t, node),
-                             ugfx_blend(fg, bg, 40));
+                             selected ? utheme_on_selection(ugfx_blend(fg, bg, 40)) : ugfx_blend(fg, bg, 40));
         } else if (t->nodes[node].depth > 0) {
             // A guide tick for a child row, so depth reads at a glance
             // without an expander to anchor it.
-            ugfx_fill_rect(s, ecx - 1, ry + rh / 2, ugfx_px(3), 1, guide);
+            ugfx_fill_rect(s, ecx - 1, ry + rh / 2, ugfx_px(3), 1, selected ? utheme_on_selection(guide) : guide);
         }
 
         // ugfx_blit_alpha(), never ugfx_blit(): an icon's corners are
@@ -636,7 +639,8 @@ void uui_tree_draw(struct ugfx_surface *s, const struct uui_tree *t) {
             const struct uimg *g = icon_get(nd->action, ugfx_char_h() - 2);
             if (g) {
                 uint32_t ink;
-                if (!uui_glyph_ink(nd->action, fg, row_bg, &ink)) ink = fg;
+                uint32_t on = selected ? utheme_on_selection(fg) : fg;
+                if (!uui_glyph_ink(nd->action, on, row_bg, &ink)) ink = on;
                 ugfx_blit_tinted(s, ax + (sz - g->w) / 2, ay + (sz - g->h) / 2, g->w, g->h,
                                  g->px, g->w, ink);
             }
@@ -656,7 +660,7 @@ void uui_tree_draw(struct ugfx_surface *s, const struct uui_tree *t) {
                                              UTHEME_ACCENT);
                 } else {
                     ugfx_draw_string(s, right, ty, nd->note,
-                                     muted, row_bg);
+                                     note_fg, row_bg);
                 }
                 right -= 6 + px;
             }
@@ -689,7 +693,7 @@ void uui_tree_draw(struct ugfx_surface *s, const struct uui_tree *t) {
         int avail = right - tx;
         if (avail > 0)
             ugfx_draw_string_elided(s, tx, ty, avail, nd->label,
-                                    node == t->drag_node ? muted : selected ? sel_fg : fg, row_bg);
+                                    node == t->drag_node ? note_fg : selected ? sel_fg : fg, row_bg);
         // The filter's matching run, marked over the label in the colour
         // Notepad marks a find hit in.
         int at = t->filter[0] ? find_ci(nd->label, t->filter) : -1;
@@ -1103,7 +1107,7 @@ static void tree_drag_draw_op(struct ugfx_surface *s, const void *w, const struc
     const struct uimg *ic = t->nodes[n].icon ? icon_get(t->nodes[n].icon, px) : 0;
     int tw = ugfx_text_width(t->drag_label), lead = ic ? px + 10 : 8;   // no icon: no room kept for one
     int gx = d->x + 12, gy = d->y + 8, gw = lead + tw + 8, gh = px + 8;
-    uint32_t sel_bg = UUI_COLOR(t->sel_bg, UTHEME_SELECTION), sel_fg = UUI_COLOR(t->sel_fg, UTHEME_TEXT);
+    uint32_t sel_bg = UUI_COLOR(t->sel_bg, UTHEME_SELECTION), sel_fg = UUI_COLOR(t->sel_fg, UTHEME_SELECTION_TEXT);
     uui_fill_round_rect(s, gx, gy, gw, gh, uui_select_radius(0), sel_bg);
     if (ic) ugfx_blit_alpha(s, gx + 4, gy + 4, ic->w, ic->h, ic->px, ic->w);
     ugfx_draw_string(s, gx + lead, gy + (gh - ugfx_char_h()) / 2, t->drag_label, sel_fg, sel_bg);

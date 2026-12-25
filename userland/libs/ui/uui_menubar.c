@@ -2,6 +2,8 @@
 #include "ui/uui_menubar.h"
 #include "ui/uui_popup.h" // each level is a popup surface when one is granted
 #include "ui/utheme.h"
+#include "ui/ustyle.h"
+#include "ui/uui_tip.h"      // uui_tip_card()
 #include "media/icon_cache.h" // row icons, as uui_toolbar draws them
 #include "base/usetting.h"   // desktop.menu_spacing
 #include "keyboard.h" // KEY_* codes, as delivered by WIN_EV_KEY
@@ -61,6 +63,9 @@ static int air_for(int sp) {
     return a < 3 ? 3 : a;
 }
 static int air(void) { return air_for(g_spacing); }   // card padding, pill inset
+// The card's border and the air inside it, on every side: where the rows
+// start. A theme that draws its own menu says how much.
+static int edge(void) { return ustyle_metric(USTYLE_M_MENU_FRAME, 1 + air()); }
 static int row_pad(void)  { return unit() + unit() / 4; } // inside the pill, either side
 static int icon_px_for(int sp) {
     int c = ugfx_char_h();
@@ -156,8 +161,7 @@ static void level_size(const struct uui_menu_item *items, int count,
                         int *out_w, int *out_h) {
     int widest = 0, widest_accel = 0, buttons = 0;
     int ns = strip_count(items, count);
-    // The 1px border and the card's air, top and bottom.
-    int h = 2 + 2 * air() + (ns ? strip_height() : 0);
+    int h = 2 * edge() + (ns ? strip_height() : 0);
 
     for (int i = ns; i < count; i++) {
         const struct uui_menu_item *it = &items[i];
@@ -179,10 +183,10 @@ static void level_size(const struct uui_menu_item *items, int count,
 
     // The arrow column is reserved whether or not this menu has a
     // submenu, so labels line up between sibling menus.
-    int w = 2 + 2 * air() + 2 * row_pad() + gutter() + widest + arrow_col();
+    int w = 2 * edge() + 2 * row_pad() + gutter() + widest + arrow_col();
     if (widest_accel) w += accel_gap() + widest_accel;
     if (buttons) w += row_btn_side() + unit();   // a label never runs under it
-    int sw = 2 + 2 * air() + ns * strip_btn_w() + (ns > 0 ? (ns - 1) * air() : 0);
+    int sw = 2 * edge() + ns * strip_btn_w() + (ns > 0 ? (ns - 1) * air() : 0);
     if (w < sw) w = sw;
     if (w < unit() * 16) w = unit() * 16; // Windows' and Plasma's floor: a card, not a tag
 
@@ -197,10 +201,10 @@ static int arrow_h(void) { return row_height() * 2 / 3; }
 // border, the air, the strip, and a scrolling level's arrows.
 static int rows_top(const struct uui_menu_level *lv) {
     int ns = strip_count(lv->items, lv->count);
-    return 1 + air() + (ns ? strip_height() : 0) + (lv->scroll ? arrow_h() : 0);
+    return edge() + (ns ? strip_height() : 0) + (lv->scroll ? arrow_h() : 0);
 }
 static int rows_bottom(const struct uui_menu_level *lv) {
-    return lv->h - 1 - air() - (lv->scroll ? arrow_h() : 0);
+    return lv->h - edge() - (lv->scroll ? arrow_h() : 0);
 }
 
 // The first row shown past the strip.
@@ -214,7 +218,7 @@ static int first_row(const struct uui_menu_level *lv) {
 // top.
 static int row_offset(const struct uui_menu_level *lv, int index) {
     int ns = strip_count(lv->items, lv->count);
-    if (index < ns) return 1 + air();
+    if (index < ns) return edge();
     int first = first_row(lv);
     if (index < first) return -1;
     int y = rows_top(lv);
@@ -256,7 +260,7 @@ static void show_row(struct uui_menu_level *lv, int index) {
 static int arrow_at(const struct uui_menu_level *lv, int dy) {
     if (!lv->scroll) return 0;
     int t = rows_top(lv), b = rows_bottom(lv);
-    int above = strip_count(lv->items, lv->count) ? 0 : air();
+    int above = strip_count(lv->items, lv->count) ? 0 : edge() - 1;
     if (dy >= t - arrow_h() - above && dy < t) return -1;
     if (dy >= b && dy < lv->h) return +1;
     return 0;
@@ -264,8 +268,8 @@ static int arrow_at(const struct uui_menu_level *lv, int dy) {
 
 // Strip button `i`'s rect relative to the popup's top-left.
 static void strip_rect(int i, int *x, int *y, int *w, int *h) {
-    *x = 1 + air() + i * (strip_btn_w() + air());
-    *y = 1 + air() + (strip_height() - row_height()) / 2;
+    *x = edge() + i * (strip_btn_w() + air());
+    *y = edge() + (strip_height() - row_height()) / 2;
     *w = strip_btn_w();
     *h = row_height();
 }
@@ -279,7 +283,7 @@ static int row_btn_rect(const struct uui_menu_level *lv, int index, int *x, int 
     int off = row_offset(lv, index);
     if (off < 0) return 0;
     int side = row_btn_side();
-    *x = lv->w - 1 - air() - air() / 2 - side;
+    *x = lv->w - edge() - air() / 2 - side;
     *y = off + (row_height() - side) / 2;
     *w = *h = side;
     return 1;
@@ -332,7 +336,7 @@ static void place(const struct uui_menubar *m, int ax, int ay, int aw, int ah,
         if (y + h > m->by + m->bh && ay - h >= m->by) y = ay - h; // flip above
     } else {
         x = ax + aw;
-        y = ay - 1 - air(); // the submenu's first row lines up with its parent row
+        y = ay - edge(); // the submenu's first row lines up with its parent row
         if (x + w > m->bx + m->bw && ax - w >= m->bx) x = ax - w; // flip left
     }
 
@@ -398,7 +402,7 @@ static void open_level(struct uui_menubar *m, int l,
     int px, py;
     // A MENU GRABS: a press outside must dismiss it and be swallowed,
     // which is the whole reason it is a surface and not a rectangle.
-    int surf = uui_popup_open(ax, side ? ay - 1 - air() : ay, aw, ah, w, h,
+    int surf = uui_popup_open(ax, side ? ay - edge() : ay, aw, ah, w, h,
                               side ? UUI_POPUP_RIGHT : UUI_POPUP_BELOW,
                               UUI_POPUP_GRAB | UUI_POPUP_GLASS, level_done, m, &px, &py);
     if (!surf) {   // in-window after all: its room is the bounds
@@ -731,19 +735,22 @@ static void draw_vchevron(struct ugfx_surface *s, int cx, int cy, int dir, uint3
 
 // The row's icon: its tint as a symbolic icon, or its own ink. A disabled
 // row's icon is drawn in the disabled ink whatever it is -- a full-colour
-// icon beside a greyed label reads as enabled.
+// icon beside a greyed label reads as enabled. `lit` is the ink of a row the
+// theme lights in a colour of its own, which a tint may not show on; 0 = none.
 static void draw_item_icon(struct ugfx_surface *s, const struct uui_menubar *m,
-                           const struct uui_menu_item *it, int x, int y, int off) {
+                           const struct uui_menu_item *it, int x, int y, int off,
+                           const struct ustyle_face *lit) {
     const struct uimg *ico = icon_get(it->icon, icon_px());
     if (!ico) return;
     if (off || it->tint) {
         uint32_t c = off ? m_disabled_fg(m)
+                   : lit && lit->text != UUI_COLOR_UNSET ? UUI_COLOR(lit->text, 0)
                    : it->tint < UTHEME_ACT_COUNT ? utheme_action((int)it->tint) : it->tint;
         ugfx_blit_tinted(s, x, y, ico->w, ico->h, ico->px, ico->w, c);
         return;
     }
-    uint32_t ink;
-    if (uui_glyph_ink(it->icon, m_fg(m), m_popup_bg(m), &ink))
+    uint32_t ink, fg = lit ? UUI_COLOR(lit->text, m_fg(m)) : m_fg(m);
+    if (uui_glyph_ink(it->icon, fg, m_popup_bg(m), &ink))
         ugfx_blit_tinted(s, x, y, ico->w, ico->h, ico->px, ico->w, ink);
     else
         ugfx_blit_alpha(s, x, y, ico->w, ico->h, ico->px, ico->w);
@@ -752,7 +759,8 @@ static void draw_item_icon(struct ugfx_surface *s, const struct uui_menubar *m,
 void uui_menubar_draw(struct ugfx_surface *s, const struct uui_menubar *m) {
     if (m->folded) return;
     ugfx_fill_rect(s, m->x, m->y, m->w, m->h, m_bar_bg(m));
-    ugfx_fill_rect(s, m->x, m->y + m->h - 1, m->w, 1, m_border(m));
+    int themed = ustyle_face(USTYLE_MENU_TITLE, UUI_STATE_REST) != 0;   // and then it has no hairline
+    if (!themed) ugfx_fill_rect(s, m->x, m->y + m->h - 1, m->w, 1, m_border(m));
 
     for (int i = 0; i < m->count; i++) {
         int x, y, w, h;
@@ -764,12 +772,28 @@ void uui_menubar_draw(struct ugfx_surface *s, const struct uui_menubar *m) {
         if (m->depth > 0 && m->open_root == i) st = UUI_STATE_PRESSED;
         else if (m->hot_root == i) st = UUI_STATE_HOVER;
 
+        if (themed) {
+            const struct ustyle_face *f = ustyle_face(USTYLE_MENU_TITLE, st);
+            ustyle_draw(s, f, x, y, w, h, m_bar_bg(m));
+            ustyle_draw_text(s, f, x + unit(), y + (h - ugfx_char_h()) / 2, w - 2 * unit() + 2,
+                             m->items[i].label, m_fg(m));
+            continue;
+        }
         uint32_t bg = uui_state_bg(m_bar_bg(m), st);
         if (st != UUI_STATE_REST) uui_fill_round_rect(s, x, y + 2, w, h - 4, pill_r(), bg);
         ugfx_draw_string_clipped(s, x + unit(), y + (h - ugfx_char_h()) / 2,
                                   w - 2 * unit() + 2, m->items[i].label,
                                   m_fg(m), bg);
     }
+}
+
+// The card both names below stand on, and its two inks.
+static uint32_t draw_tip_card(struct ugfx_surface *s, int x, int y, int w, int h, uint32_t *fg) {
+    uint32_t bg;
+    if (uui_tip_card(s, x, y, w, h, fg, &bg)) return bg;
+    uui_fill_round_rect(s, x, y, w, h, pill_r(), UTHEME_OUTLINE);
+    uui_fill_round_rect(s, x + 1, y + 1, w - 2, h - 2, pill_r() - 1, UTHEME_WHITE);
+    return UTHEME_WHITE;
 }
 
 // The hovered strip button's name, under the strip and inside the card
@@ -787,11 +811,9 @@ static void draw_strip_tip(struct ugfx_surface *s, const struct uui_menubar *m,
     int x = lx + bx, y = ly + by + bh + air() / 2;
     if (x + w > lx + lv->w - 2) x = lx + lv->w - 2 - w;
     if (x < lx + 2) x = lx + 2;
-    uint32_t bg = UTHEME_WHITE;
-    uui_fill_round_rect(s, x, y, w, h, pill_r(), UTHEME_OUTLINE);
-    uui_fill_round_rect(s, x + 1, y + 1, w - 2, h - 2, pill_r() - 1, bg);
+    uint32_t fg = m_fg(m), bg = draw_tip_card(s, x, y, w, h, &fg);
     int ty = y + (h - ugfx_char_h()) / 2;
-    ugfx_draw_string_clipped(s, x + unit(), ty, tw, it->label, m_fg(m), bg);
+    ugfx_draw_string_clipped(s, x + unit(), ty, tw, it->label, fg, bg);
     if (aw) ugfx_draw_string_clipped(s, x + unit() + tw + unit(), ty, aw, it->accel,
                                      m_accel_fg(m), bg);
 }
@@ -806,19 +828,29 @@ static void draw_row_btn(struct ugfx_surface *s, const struct uui_menubar *m,
     if (!enabled(m, it)) return;
     int hot = on_row_btn(lv, m->px - lv->x, m->py - lv->y);
     bx += lx; by += ly;
-    if (hot) uui_fill_round_rect(s, bx, by, bw, bh, pill_r(), ugfx_blend(m_hot_bg(m), m_fg(m), 28));
+    // On a row the theme lights: a button of the theme's, and the row's ink
+    // until the pointer is on it.
+    const struct ustyle_face *lit = ustyle_face(USTYLE_MENU_ITEM, UUI_STATE_HOVER);
+    const struct ustyle_face *btn = lit ? ustyle_face(USTYLE_BUTTON, UUI_STATE_HOVER) : 0;
+    if (hot && btn) { ustyle_draw(s, btn, bx, by, bw, bh, m_popup_bg(m)); lit = 0; }
+    else if (hot) uui_fill_round_rect(s, bx, by, bw, bh, pill_r(), ugfx_blend(m_hot_bg(m), m_fg(m), 28));
     struct uui_menu_item ico = { .icon = it->btn_icon };
-    draw_item_icon(s, m, &ico, bx + (bw - icon_px()) / 2, by + (bh - icon_px()) / 2, 0);
+    draw_item_icon(s, m, &ico, bx + (bw - icon_px()) / 2, by + (bh - icon_px()) / 2, 0, lit);
     if (!hot || !it->btn_tip) return;
     int tw = ugfx_text_width(it->btn_tip);
     int w = tw + 2 * unit(), h = ugfx_char_h() + 2 * air();
     int x = bx + bw - w, y = by + bh + air();
     if (y + h > ly + lv->h - 2) y = by - air() - h;
     if (x < lx + 2) x = lx + 2;
-    uui_fill_round_rect(s, x, y, w, h, pill_r(), UTHEME_OUTLINE);
-    uui_fill_round_rect(s, x + 1, y + 1, w - 2, h - 2, pill_r() - 1, UTHEME_WHITE);
-    ugfx_draw_string_clipped(s, x + unit(), y + (h - ugfx_char_h()) / 2, tw, it->btn_tip, m_fg(m),
-                             UTHEME_WHITE);
+    uint32_t fg = m_fg(m), bg = draw_tip_card(s, x, y, w, h, &fg);
+    ugfx_draw_string_clipped(s, x + unit(), y + (h - ugfx_char_h()) / 2, tw, it->btn_tip, fg, bg);
+}
+
+// A row's text: in the theme's ink for the row, or in `fg` over `bg`.
+static void row_text(struct ugfx_surface *s, const struct ustyle_face *f, int x, int y, int w,
+                     const char *text, uint32_t fg, uint32_t bg) {
+    if (f) ustyle_draw_text(s, f, x, y, w, text, fg);
+    else   ugfx_draw_string_clipped(s, x, y, w, text, fg, bg);
 }
 
 // One level, with its origin moved by (-ox, -oy): 0,0 when it is drawn
@@ -828,26 +860,30 @@ static void draw_level_at(struct ugfx_surface *s, const struct uui_menubar *m,
                            const struct uui_menu_level *lv, int ox, int oy,
                            int on_surface) {
     int lx = lv->x - ox, ly = lv->y - oy;
-    uint32_t bg = m_popup_bg(m), edge = uui_popup_border();
+    uint32_t bg = m_popup_bg(m), line = uui_popup_border();
     // What a resting row's text blends against: the ground, or -- over
     // the compositor's glass -- whatever it painted there.
     uint32_t ground = bg;
     uui_glass_painter glass = on_surface ? 0 : uui_popup_glass();
-    if (on_surface) {
+    const struct ustyle_face *card = ustyle_face(USTYLE_MENU, UUI_STATE_REST);
+    const struct ustyle_face *lit = ustyle_face(USTYLE_MENU_ITEM, UUI_STATE_HOVER);
+    if (card) {
+        ustyle_draw(s, card, lx, ly, lv->w, lv->h, bg);   // opaque, frame and all
+    } else if (on_surface) {
         // SQUARE: the compositor rounds a popup surface's corners against
         // what is really behind it, and carries this edge round the arc.
         // The ground is MARKED as glass (UUI_POPUP_GLASS_PX); the text on
         // it stays opaque, its edges blended against the tint.
         ugfx_fill_rect(s, lx, ly, lv->w, lv->h, bg | UUI_POPUP_GLASS_PX);
-        ugfx_draw_rect(s, lx, ly, lv->w, lv->h, edge);
+        ugfx_draw_rect(s, lx, ly, lv->w, lv->h, line);
     } else if (glass) {
         int r = uui_popup_radius();
         glass(s, lx, ly, lv->w, lv->h, r, bg);
-        uui_glass_round_rect(s, lx, ly, lv->w, lv->h, r, edge, 0, 255);
+        uui_glass_round_rect(s, lx, ly, lv->w, lv->h, r, line, 0, 255);
         ground = UGFX_TRANSPARENT;
     } else {
         int r = uui_popup_radius();
-        uui_fill_round_rect(s, lx, ly, lv->w, lv->h, r, edge);
+        uui_fill_round_rect(s, lx, ly, lv->w, lv->h, r, line);
         uui_fill_round_rect(s, lx + 1, ly + 1, lv->w - 2, lv->h - 2, r - 1, bg);
     }
 
@@ -858,12 +894,14 @@ static void draw_level_at(struct ugfx_surface *s, const struct uui_menubar *m,
         strip_rect(i, &bx, &by, &bw, &bh);
         bx += lx; by += ly;
         int off = (flags_of(m, it) & UUI_MI_DISABLED) != 0;
-        if (i == lv->hot && !off) uui_fill_round_rect(s, bx, by, bw, bh, pill_r(), m_hot_bg(m));
-        draw_item_icon(s, m, it, bx + (bw - icon_px()) / 2, by + (bh - icon_px()) / 2, off);
+        int hot = i == lv->hot && !off;
+        if (hot && lit) ustyle_draw(s, lit, bx, by, bw, bh, bg);
+        else if (hot) uui_fill_round_rect(s, bx, by, bw, bh, pill_r(), m_hot_bg(m));
+        draw_item_icon(s, m, it, bx + (bw - icon_px()) / 2, by + (bh - icon_px()) / 2, off, hot ? lit : 0);
     }
 
     int y = ly + rows_top(lv), bottom = ly + rows_bottom(lv);
-    int px = lx + 1 + air(), pw = lv->w - 2 - 2 * air();
+    int px = lx + edge(), pw = lv->w - 2 * edge();
     if (lv->scroll) {   // greyed at the end it cannot scroll past
         uint32_t on = m_fg(m), off = m_disabled_fg(m);
         draw_vchevron(s, lx + lv->w / 2, y - arrow_h() / 2, -1, first_row(lv) > ns ? on : off);
@@ -876,7 +914,9 @@ static void draw_level_at(struct ugfx_surface *s, const struct uui_menubar *m,
         if (y + h > bottom) break;
 
         if (is_sep(it)) {
-            ugfx_fill_rect(s, lx + 1, y + h / 2, lv->w - 2, 1, ugfx_blend(edge, bg, 96));
+            const struct ustyle_face *rule = ustyle_face(USTYLE_MENU_RULE, UUI_STATE_REST);
+            if (rule) ustyle_draw(s, rule, px, y, pw, h, bg);
+            else ugfx_fill_rect(s, lx + 1, y + h / 2, lv->w - 2, 1, ugfx_blend(line, bg, 96));
             y += h;
             continue;
         }
@@ -893,7 +933,12 @@ static void draw_level_at(struct ugfx_surface *s, const struct uui_menubar *m,
         unsigned f = flags_of(m, it);
         int off = (f & UUI_MI_DISABLED) != 0;
         uint32_t rb = ground;
-        if (i == lv->hot && !off) {
+        int hot = i == lv->hot && !off;
+        enum uui_state st = off ? UUI_STATE_DISABLED : hot ? UUI_STATE_HOVER : UUI_STATE_REST;
+        const struct ustyle_face *face = ustyle_face(USTYLE_MENU_ITEM, st);
+        if (face) {
+            ustyle_draw(s, face, px, y, pw, h, bg);
+        } else if (hot) {
             rb = m_hot_bg(m);
             uui_fill_round_rect(s, px, y, pw, h, pill_r(), rb);
         }
@@ -901,8 +946,10 @@ static void draw_level_at(struct ugfx_surface *s, const struct uui_menubar *m,
         int ty = y + (h - ugfx_char_h()) / 2;
         int gx = px + row_pad(), gy = y + (h - icon_px()) / 2;
 
-        if (f & UUI_MI_CHECKED) draw_tick(s, gx, gy, icon_px(), off ? fg : UTHEME_ACCENT);
-        else if (it->icon) draw_item_icon(s, m, it, gx, gy, off);
+        const struct ustyle_face *tick = ustyle_face(USTYLE_MENU_CHECK, st);
+        if ((f & UUI_MI_CHECKED) && tick) ustyle_draw(s, tick, gx, gy, icon_px(), icon_px(), fg);
+        else if (f & UUI_MI_CHECKED) draw_tick(s, gx, gy, icon_px(), off ? fg : UTHEME_ACCENT);
+        else if (it->icon) draw_item_icon(s, m, it, gx, gy, off, hot ? face : 0);
 
         int label_x = gx + gutter();
         int right = px + pw - row_pad() - arrow_col();
@@ -910,20 +957,21 @@ static void draw_level_at(struct ugfx_surface *s, const struct uui_menubar *m,
         if (it->btn_icon) avail -= row_btn_side() + unit();
 
         if (is_sub(it)) {
-            draw_chevron(s, right + arrow_col() / 2, y + h / 2, fg);
+            const struct ustyle_face *arrow = ustyle_face(USTYLE_MENU_ARROW, st);
+            if (arrow) ustyle_draw(s, arrow, right, y, arrow_col(), h, fg);
+            else draw_chevron(s, right + arrow_col() / 2, y + h / 2, fg);
             if (it->accel) {
                 int aw = ugfx_text_width(it->accel);
                 avail -= aw + accel_gap();
-                ugfx_draw_string_clipped(s, right - aw, ty, aw, it->accel, off ? fg : m_accel_fg(m), rb);
+                row_text(s, face, right - aw, ty, aw, it->accel, off ? fg : m_accel_fg(m), rb);
             }
         } else if (it->accel) {
             int aw = ugfx_text_width(it->accel);
             avail -= aw + accel_gap();
-            ugfx_draw_string_clipped(s, right + arrow_col() - aw, ty, aw, it->accel,
-                                      off ? fg : m_accel_fg(m), rb);
+            row_text(s, face, right + arrow_col() - aw, ty, aw, it->accel, off ? fg : m_accel_fg(m), rb);
         }
 
-        ugfx_draw_string_clipped(s, label_x, ty, avail, it->label, fg, rb);
+        row_text(s, face, label_x, ty, avail, it->label, fg, rb);
         y += h;
     }
 

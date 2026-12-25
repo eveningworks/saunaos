@@ -1556,8 +1556,10 @@ static void ic_draw(struct ugfx_surface *s, const struct uui_fileview *fv) {
         if (selected || marked) {
             int cur = selected && t->focused;
             uint32_t edge = cur ? UTHEME_ACCENT : ugfx_blend(UTHEME_WHITE, UTHEME_ACCENT, 130);
-            uui_fill_round_rect(s, x, y, cw - 2, chh - 2, uui_select_radius(0), edge);
-            uui_fill_round_rect(s, x + 1, y + 1, cw - 4, chh - 4, uui_select_radius(1), bg);
+            if (bg != UTHEME_SELECTION || !uui_row_draw(s, x, y, cw - 2, chh - 2, uui_table_c_bg(t), 1, 0)) {
+                uui_fill_round_rect(s, x, y, cw - 2, chh - 2, uui_select_radius(0), edge);
+                uui_fill_round_rect(s, x + 1, y + 1, cw - 4, chh - 4, uui_select_radius(1), bg);
+            }
             if (cur) cursor_drawn = 1;
         } else if (bg != uui_table_c_bg(t)) {
             uui_fill_round_rect(s, x, y, cw - 2, chh - 2, uui_select_radius(0), bg);
@@ -1629,6 +1631,8 @@ static void ic_draw(struct ugfx_surface *s, const struct uui_fileview *fv) {
         // identified, and Explorer and Dolphin both fade only the icon.
         if (fv_faded(fv, src)) ic_wash(s, ax, ay, aw, ah, bg);
 
+        uint32_t ink = uui_table_c_fg(t);
+        if (bg == UTHEME_SELECTION) ink = utheme_on_selection(ink);
         // Wrapped at a NAME's breaks into IC_LABEL_LINES centred lines,
         // the last ellipsized when the name runs on (ic_label_line()).
         int max_w = cw - 6;
@@ -1640,7 +1644,7 @@ static void ic_draw(struct ugfx_surface *s, const struct uui_fileview *fv) {
             int tw = ugfx_text_width(line);
             if (tw > max_w) tw = max_w;
             int lx = x + 3 + (max_w - tw) / 2;
-            ugfx_draw_string_clipped(s, lx, ly, max_w, line, uui_table_c_fg(t), bg);
+            ugfx_draw_string_clipped(s, lx, ly, max_w, line, ink, bg);
         }
     }
 

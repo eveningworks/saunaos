@@ -16,7 +16,8 @@
 #include <string.h>
 #include <unistd.h>
 
-enum { OP_FILL, OP_LINE, OP_BEVEL, OP_ROUND, OP_GRADIENT, OP_DITHER, OP_DOTS, OP_GLYPH, OP_IMAGE };
+enum { OP_FILL, OP_LINE, OP_BEVEL, OP_ROUND, OP_GRADIENT, OP_DITHER, OP_DOTS, OP_GLYPH, OP_IMAGE,
+       OP_RULE, OP_TAB, OP_BLOCKS };
 
 #define STEPS_MAX    16     // layers in one face
 #define GLYPH_MAX    32     // a glyph's side
@@ -49,7 +50,7 @@ struct picture {
 struct ustep {
     uint8_t op, inset;
     int16_t r;              // ROUND, GRADIENT: a corner, or UUI_CAPSULE
-    uint32_t a, b;
+    uint32_t a, b, c, d;
     int ref;                // GLYPH, IMAGE: an index into the style's
     int16_t at[4];          // GLYPH: an offset; IMAGE: the border kept, l t r b
     const struct ustyle *st;
@@ -80,6 +81,11 @@ static const char *const PART_NAME[USTYLE_PART_COUNT] = {
     [USTYLE_CAPTION_MIN] = "caption.minimize", [USTYLE_CAPTION_MAX] = "caption.maximize",
     [USTYLE_CAPTION_RESTORE] = "caption.restore", [USTYLE_CAPTION_CLOSE] = "caption.close",
     [USTYLE_FOCUS] = "focus",
+    [USTYLE_ROW] = "row", [USTYLE_MENU] = "menu", [USTYLE_MENU_ITEM] = "menu.item",
+    [USTYLE_MENU_RULE] = "menu.separator", [USTYLE_MENU_CHECK] = "menu.check",
+    [USTYLE_MENU_ARROW] = "menu.arrow", [USTYLE_MENU_TITLE] = "menu.title",
+    [USTYLE_TAB] = "tab", [USTYLE_TAB_LINE] = "tab.line", [USTYLE_TOOLTIP] = "tooltip",
+    [USTYLE_PROGRESS] = "progress", [USTYLE_PROGRESS_BAR] = "progress.bar",
 };
 static const char *const STATE_NAME[USTYLE_STATES] = {
     "", ".hover", ".pressed", ".disabled",
@@ -93,6 +99,8 @@ static const struct { const char *name; uint8_t min, max; } METRIC[USTYLE_METRIC
     [USTYLE_M_CAPTION_GAP] = { "caption_gap", 0, 16 }, [USTYLE_M_FIELD_FRAME] = { "field_frame", 1, 8 },
     [USTYLE_M_ARROW] = { "arrow", 8, 48 },
     [USTYLE_M_FOCUS_IN] = { "focus_inset", 0, 16 },  [USTYLE_M_TITLEBAR] = { "titlebar_height", 12, 96 },
+    [USTYLE_M_MENU_FRAME] = { "menu_frame", 1, 16 }, [USTYLE_M_TAB_RAISE] = { "tab_raise", 0, 8 },
+    [USTYLE_M_PROGRESS_FRAME] = { "progress_frame", 1, 8 },
 };
 
 // --- reading a line ----------------------------------------------------
@@ -222,6 +230,9 @@ static int parse_layer(struct ustyle *st, const struct etc_config_buf *buf, stru
     else if (!strcmp(w, "bevel"))    { s.op = OP_BEVEL;    ok = colour(l, &s.a) && colour(l, &s.b); }
     else if (!strcmp(w, "gradient")) { s.op = OP_GRADIENT; ok = colour(l, &s.a) && colour(l, &s.b); }
     else if (!strcmp(w, "dither"))   { s.op = OP_DITHER;   ok = colour(l, &s.a) && colour(l, &s.b); }
+    else if (!strcmp(w, "rule"))     { s.op = OP_RULE;     ok = colour(l, &s.a) && colour(l, &s.b); }
+    else if (!strcmp(w, "blocks"))   { s.op = OP_BLOCKS;   ok = colour(l, &s.a); }
+    else if (!strcmp(w, "tab"))      { s.op = OP_TAB;      ok = colour(l, &s.a) && colour(l, &s.b) && colour(l, &s.c) && colour(l, &s.d); }
     else if (!strcmp(w, "glyph")) {
         s.op = OP_GLYPH;
         ok = word(l, w, sizeof w) && (s.ref = glyph_find(st, w)) >= 0 && colour(l, &s.a);
@@ -645,6 +656,42 @@ static void draw_picture(struct ugfx_surface *s, const struct uimg *im, int x, i
     }
 }
 
+// Windows' separator: two lines side by side, across the middle of the rect
+// the long way.
+static void draw_rule(struct ugfx_surface *s, int x, int y, int w, int h, uint32_t a, uint32_t b) {
+    if (w >= h) {
+        ugfx_fill_rect(s, x, y + h / 2 - 1, w, 1, a);
+        ugfx_fill_rect(s, x, y + h / 2, w, 1, b);
+    } else {
+        ugfx_fill_rect(s, x + w / 2 - 1, y, 1, h, a);
+        ugfx_fill_rect(s, x + w / 2, y, 1, h, b);
+    }
+}
+
+// A property sheet's tab: two light lines at the left and top, its two top
+// corners cut, two dark ones at the right, and OPEN AT THE FOOT, where the page is. Its
+// ground is the tab's own colour, inside the cut corners.
+static void draw_tab(struct ugfx_surface *s, int x, int y, int w, int h, uint32_t face,
+                     uint32_t lit, uint32_t light, uint32_t shade, uint32_t dark) {
+    if (w < 6 || h < 3) return;
+    ugfx_fill_rect(s, x + 1, y + 1, w - 2, h - 1, face);
+    ugfx_fill_rect(s, x + 1, y + 2, 1, h - 2, light);
+    ugfx_fill_rect(s, x + 2, y + 1, w - 4, 1, light);
+    ugfx_fill_rect(s, x, y + 2, 1, h - 2, lit);
+    ugfx_put_pixel(s, x + 1, y + 1, lit);
+    ugfx_fill_rect(s, x + 2, y, w - 4, 1, lit);
+    ugfx_put_pixel(s, x + w - 2, y + 1, dark);
+    ugfx_fill_rect(s, x + w - 2, y + 2, 1, h - 2, shade);
+    ugfx_fill_rect(s, x + w - 1, y + 2, 1, h - 2, dark);
+}
+
+// A progress bar's blocks: two thirds as wide as high, two pixels apart, the
+// last one whole or cut only by the clip.
+static void draw_blocks(struct ugfx_surface *s, int x, int y, int w, int h, uint32_t c) {
+    int bw = h * 2 / 3 > 2 ? h * 2 / 3 : 2;
+    for (int i = 0; i < w; i += bw + 2) ugfx_fill_rect(s, x + i, y, bw, h, c);
+}
+
 void ustyle_draw(struct ugfx_surface *s, const struct ustyle_face *f, int x, int y, int w, int h, uint32_t face) {
     for (int k = 0; k < f->n; k++) {
         const struct ustep *t = &f->steps[k];
@@ -667,6 +714,9 @@ void ustyle_draw(struct ugfx_surface *s, const struct ustyle_face *f, int x, int
             ugfx_fill_rect(s, X + W - 1, Y, 1, H - 1, b);
             break;
         case OP_GLYPH:    draw_glyph(s, t->st, t->ref, X, Y, W, H, t->at, a); break;
+        case OP_RULE:     draw_rule(s, X, Y, W, H, a, b); break;
+        case OP_TAB:      draw_tab(s, X, Y, W, H, face, a, b, ink(t->c, face), ink(t->d, face)); break;
+        case OP_BLOCKS:   draw_blocks(s, X, Y, W, H, a); break;
         case OP_IMAGE:    draw_picture(s, &t->st->pics[t->ref].im, X, Y, W, H, t->at); break;
         }
     }

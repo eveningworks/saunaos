@@ -130,7 +130,7 @@ void uui_themepreview_draw(struct ugfx_surface *s, const struct uui_themepreview
         int ry = top + u / 2 + i * u * 3 / 2;
         if (ry + u > bottom) break;
         if (i == 3) boxed(s, wx + u / 2, ry - u / 4, side - u, u + u / 2, r / 2, t->accent, t->selection_bg);
-        line(s, wx + u, ry, side - 2 * u, u, PLACES[i], t->text, i == 3 ? t->selection_bg : t->panel_bg, words);
+        line(s, wx + u, ry, side - 2 * u, u, PLACES[i], i == 3 ? t->selection_text : t->text, i == 3 ? t->selection_bg : t->panel_bg, words);
     }
     int px = wx + 1 + side, pw = ww - 2 - side;
     ugfx_fill_rect(s, px, top + 1, pw, bottom - top - 1, t->field_bg);

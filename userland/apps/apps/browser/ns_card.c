@@ -201,9 +201,7 @@ static void c_bounds(const void *w, int *x, int *y, int *ow, int *oh) {
 static void c_draw(struct ugfx_surface *s, const void *w) {
     const struct ns_card *c = w;
     if (!c->open) return;
-    int r = uui_popup_radius();
-    uui_fill_round_rect(s, c->x, c->y, c->w, c->h, r, uui_popup_border());
-    uui_fill_round_rect(s, c->x + 1, c->y + 1, c->w - 2, c->h - 2, r > 1 ? r - 1 : 0, uui_popup_bg());
+    uui_popup_card(s, c->x, c->y, c->w, c->h);
     struct line *L = g_lines;
     int n = build(c, L), y = c->y + pad(), x = c->x + pad();
     int max = c->w - 2 * pad();

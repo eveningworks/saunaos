@@ -81,11 +81,11 @@ static int para_hit(const void *w, int cx, int cy) {
 // s[from, to) at x, on `bg`. Copied into `tmp` (the text's length + 1) for
 // a NUL: the drawing calls take a C string.
 static void run(struct ugfx_surface *s, const struct uui_para *p, char *tmp,
-                int x, int y, int max_w, int from, int to, uint32_t bg) {
+                int x, int y, int max_w, int from, int to, uint32_t fg, uint32_t bg) {
     if (to <= from || max_w <= 0) return;
     memcpy(tmp, p->text + from, (size_t)(to - from));
     tmp[to - from] = '\0';
-    ugfx_draw_string_clipped(s, x, y, max_w, tmp, UTHEME_TEXT, bg);
+    ugfx_draw_string_clipped(s, x, y, max_w, tmp, fg, bg);
 }
 
 static void para_draw(struct ugfx_surface *s, const void *w) {
@@ -112,9 +112,9 @@ static void para_draw(struct ugfx_surface *s, const void *w) {
             ugfx_fill_rect(s, xt, y, ugfx_char_advance(' '), lh, sel);
         if (to > from) ugfx_fill_rect(s, xf, y, xt - xf, lh, sel);
         int right = p->x + p->w;
-        run(s, p, tmp, x0, y, right - x0, l.start, from, bg);
-        run(s, p, tmp, xf, y, right - xf, from, to, sel);
-        run(s, p, tmp, xt, y, right - xt, to, l.end, bg);
+        run(s, p, tmp, x0, y, right - x0, l.start, from, UTHEME_TEXT, bg);
+        run(s, p, tmp, xf, y, right - xf, from, to, UTHEME_SELECTION_TEXT, sel);
+        run(s, p, tmp, xt, y, right - xt, to, l.end, UTHEME_TEXT, bg);
         if (l.last) break;
     }
     free(tmp);
