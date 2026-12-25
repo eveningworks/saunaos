@@ -116,7 +116,7 @@ struct uui_router {
     // with no bounds, a held button over a widget whose `damage` is a
     // hover's alone), `dmg_none` when one said it changed no pixel.
     // OWNED; read through uui_router_changed_rect().
-    int dmg_n, dmg_all, dmg_none, dmg_x0, dmg_y0, dmg_x1, dmg_y1;
+    int dmg_n, dmg_all, dmg_none, dmg_extra, dmg_x0, dmg_y0, dmg_x1, dmg_y1;
 };
 
 // Pointer motion past this many pixels from the press, with the button
@@ -236,6 +236,9 @@ int uui_router_wheel(struct uui_router *r, int cx, int cy, int notches,
 // Hidden items are skipped, so hiding a widget removes it from the
 // picture and from hit-testing with one flag.
 void uui_router_draw(struct uui_router *r, struct ugfx_surface *s);
+// The router's own menu (`extra`) alone, while it is open: for uapp, when the
+// menu is all that changed and stands on surfaces of its own.
+void uui_router_draw_extra(struct uui_router *r, struct ugfx_surface *s);
 // uapp's PARTIAL frame (uapp_redraw_rect()): [x0,x1) x [y0,y1) is all that
 // is repainted, so a widget wholly outside it is not drawn at all --
 // clipping it a pixel at a time would cost what the rect saves. All 0

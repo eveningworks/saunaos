@@ -94,7 +94,7 @@ int top_part_begin(struct uapp_top *t, struct uapp_surf *s, int may, struct ugfx
         s->part_w = 0;   // a whole frame's damage is measured
         *r = (struct ugfx_clip){ .x1 = s->w, .y1 = s->h };
     }
-    t->dirty = t->part = 0;
+    t->dirty = t->part = t->menu = 0;
     return part;
 }
 
@@ -143,10 +143,27 @@ static void white_release(void) {
     g_white_cap = 0;
 }
 
+// The open menu's surfaces drawn and sent, the window under them left as it is.
+static void menu_flush(struct uapp_window *w) {
+    const struct uui_menubar *m = uui_ctxmenu_menu();
+    struct ugfx_surface none = ugfx_surface_for_pixels(0, 0, 0);
+    w->top.menu = 0;
+    uui_router_draw_extra(&w->top.router, &none);
+    // STILL OWED where a level found no buffer free, or the ring was full. Its
+    // levels alone: a tooltip of the window's is not drawn here.
+    for (int l = 0; l < m->depth; l++) w->top.menu |= !SURF(m->level[l].surf).dirty;
+    present_popups((uint32_t)w->top.slot);
+    for (int l = 0; l < m->depth; l++) w->top.menu |= SURF(m->level[l].surf).dirty;
+}
+
 // Places the content and paints it: flush()'s order for the main window,
 // minus the app hooks a dialog has no equivalent of.
 void dlg_flush(struct uapp_window *w) {
-    if (!w->top.slot || (!w->top.dirty && !w->top.part)) return;
+    if (!w->top.slot) return;
+    if (!w->top.dirty && !w->top.part) {
+        if (w->top.menu) menu_flush(w);
+        return;
+    }
     struct uapp_surf *s = &SURF(w->top.slot);
     if (!surf_back(s)) return;   // still owed: drawn once a buffer is back
     struct ugfx_clip r;
@@ -599,10 +616,22 @@ void top_redraw_rect(struct uapp_top *t, int x, int y, int w, int h) {
     if (y + h > t->part_y1) t->part_y1 = y + h;
 }
 
+// THE OPEN MENU CHANGED AND NOTHING ELSE. A window that repaints only what
+// changed is not painted for it: the desktop's is the whole screen, twice over.
+// Not when a level of it found no surface and is drawn in the window.
+static int g_ctx_inline;
+static void top_menu_changed(struct uapp_top *t) {
+    const struct uui_menubar *m = uui_ctxmenu_menu();
+    for (int l = 0; l < m->depth; l++) g_ctx_inline |= !m->level[l].surf;
+    if (t != &g_app.top && t->part_ok && !g_ctx_inline && t->router.extra == uui_ctxmenu_item()) t->menu = 1;
+    else t->dirty = 1;
+}
+
 void top_changed(struct uapp_top *t) {
     int x, y, w, h;
     if (t->part_ok && uui_router_changed_rect(&t->router, &x, &y, &w, &h)) top_redraw_rect(t, x, y, w, h);
     else t->dirty = 1;
+    if (t->router.dmg_extra) top_menu_changed(t);
 }
 
 static void menu_open(struct uapp_top *t, const struct uui_edit_target *tg, int id, int x, int y) {
@@ -622,8 +651,9 @@ static void ctx_open(struct uapp_top *t, const struct uui_ctxmenu_src *src, int 
     t->router.extra = uui_ctxmenu_item();
     int w, h;
     top_size(t, &w, &h);
+    g_ctx_inline = 0;
     uui_ctxmenu_open(src, id, x, y, w, h);
-    t->dirty = 1;
+    top_menu_changed(t);
 }
 
 // The menu changed a widget's text: the app hears it as a typed change,
@@ -756,7 +786,9 @@ void top_key(struct uapp_top *t, const struct win_event *ev) {
         int tid = 0;
         int r = uui_ctxmenu_key(ev->a, &tid);
         if (r) {
-            t->dirty = 1;
+            // A row run may have changed anything; Esc and the arrows, the menu.
+            if (r == 1 && (ev->a == 0x1B || uui_ctxmenu_is_open())) top_menu_changed(t);
+            else t->dirty = 1;
             if (r == 2 && tid) t->ops->tell(t, tid, UUI_REASON_RELEASE, 1);
             return;
         }
@@ -861,7 +893,8 @@ void top_release(struct uapp_top *t, int x, int y) {
         // hears it as that widget's own change, so it can save.
         int tid = 0;
         if (uui_ctxmenu_take(&tid) && tid) t->ops->tell(t, tid, UUI_REASON_RELEASE, 1);
-        t->dirty = 1;
+        if (uui_ctxmenu_is_open()) top_menu_changed(t);   // a submenu, an arrow: no row ran
+        else t->dirty = 1;
         return;
     }
     t->ops->tell(t, id, UUI_REASON_RELEASE, changed);

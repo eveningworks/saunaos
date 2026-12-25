@@ -22,6 +22,7 @@
 #include "ui/uapp.h"
 #include "ui/uui_fileview.h"
 #include "ui/uui_fileview_desk.h"
+#include "ui/uui_ctxmenu.h"
 #include "ui/uui_label.h"
 
 #define DIR "/home/alpha"
@@ -57,6 +58,20 @@ static void on_widget(struct uapp_window *w, int id, int reason) {
     snprintf(drop_target, sizeof drop_target, "%s:%d", uui_fileview_drop_target(&fv), dg ? dg->count : -1);
 }
 
+// The window's menu, on the release, as the desktop's. The harness has no popup
+// surfaces, so it is drawn IN the window: the way that must still repaint it.
+static void on_button(struct uapp_window *w, int x, int y, unsigned buttons, int up) {
+    (void)w;
+    static int down;
+    static const struct uui_menu_item more[] = { { .label = "Small", .code = 3 }, { .label = "Large", .code = 4 } };
+    static const struct uui_menu_item rows[] = {
+        { .label = "Refresh", .code = 1 }, { .label = "Icon size", .code = 2, .sub = more, .sub_count = 2 },
+    };
+    static const struct uui_ctxmenu_src src = { .items = rows, .count = 2 };
+    if (!up) down = (buttons & 0x2) != 0;
+    else if (down) { down = 0; uapp_popup_menu(&src, 0, x, y); }
+}
+
 static void on_key(struct uapp *a, int key, unsigned mods) {
     (void)a; (void)mods;
     if (key == 'r') uapp_window_redraw(g_win);
@@ -67,7 +82,7 @@ static void on_open(struct uapp *a) {
     struct uapp_window_desc d = {
         .title = "Glass", .w = W, .h = H, .widgets = g_items, .widget_count = 1,
         .flags = UAPP_WIN_ALPHA | UAPP_WIN_PARTIAL | UAPP_WIN_FILE_DRAGS,
-        .on_draw = on_draw, .on_widget = on_widget,
+        .on_draw = on_draw, .on_widget = on_widget, .on_button = on_button,
     };
     g_win = uapp_window_open(a, &d);
 }
@@ -244,6 +259,21 @@ int main(void) {
     uitest_app_event(WIN_EV_DROP, W - 200, H - 60, 0);
     utest_checkf(drops == 2 && !strcmp(drop_target, DIR ":2"), "let go on the ground, the window is told (%s)", drop_target);
     did("a drop from outside");
+
+    // --- its menu, drawn in the window -------------------------------------------------
+    int bounded0 = bounded, frames0 = frames;
+    uitest_app_rclick_at(60, H - 120);
+    utest_check(uui_ctxmenu_is_open() && passes >= 2, "a right click opens the menu, and it is drawn");
+    did("the menu open");
+    const struct uui_menu_level *lv = &uui_ctxmenu_menu()->level[0];
+    uitest_app_move_to(lv->x + 20, lv->y + 12, 0);
+    utest_check(lv->hot == 0 && passes == 2, "a row under the pointer is lit, and drawn");
+    did("a row lit");
+    uitest_app_key(0x1B, 0);
+    utest_check(!uui_ctxmenu_is_open() && passes >= 2, "Esc shuts it, and the window is drawn without it");
+    did("the menu shut");
+    frames = frames0;
+    bounded = bounded0;
 
     utest_checkf(bounded > 20 && bounded * 10 >= frames * 7, "%d of %d inputs drew a part", bounded, frames);
     uitest_app_close();

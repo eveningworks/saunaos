@@ -1653,7 +1653,8 @@ from the default (a sound card, a USB mouse, `--reboot`).
   card (`settings: trash usage`). The SIZE limit's trimming is not
   covered: its smallest step is 5% of the volume.
 - **`desktop_menu_test.py`** -- the desktop's menus, glass, Rename and
-  Properties (26 checks; the last three are `desktop.menu_spacing`: the
+  Properties (27 checks; one counts the desktop's frames under its own open
+  menu, none; the last three are `desktop.menu_spacing`: the
   rows shrink in order, the card is DRAWN shorter -- the comfortable
   card's last row is wallpaper under the compact one -- and Notepad's
   File menu shrinks with it), from the desktop's own geometry

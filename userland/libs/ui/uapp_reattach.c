@@ -30,7 +30,7 @@ static int surf_again(struct uapp_surf *s) {
 
 static void top_again(struct uapp_top *t) {
     t->dirty = 1;
-    t->part = 0;
+    t->part = t->menu = 0;
     t->caret_sent = 0;
     if (t->cursor != WIN_CURSOR_DEFAULT) wmchan_send(WIN_REQ_CURSOR, t->slot, t->cursor, 0, 0, 0);
 }

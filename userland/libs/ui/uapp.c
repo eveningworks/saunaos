@@ -1733,7 +1733,7 @@ static int frame_owed(const struct uapp *a) {
     if (a->has_top && !a->shown) return 0;
     if (a->has_top && (a->top.dirty || a->top.part)) return 1;
     for (int i = 1; i < g_nslots; i++)
-        if (DLG(i).top.slot && SURF(i).busy_seq[SURF(i).front] && (DLG(i).top.dirty || DLG(i).top.part)) return 1;
+        if (DLG(i).top.slot && SURF(i).busy_seq[SURF(i).front] && (DLG(i).top.dirty || DLG(i).top.part || DLG(i).top.menu)) return 1;
     return 0;
 }
 
@@ -1863,7 +1863,7 @@ int uapp_pump(struct uapp *a, int timeout_ms) {
     if (g_sync_owed && (!a->has_top || (!a->top.dirty && !a->top.part)) && idle()) {
         int clean = 1;
         for (int i = 1; i < g_nslots; i++)
-            if (DLG(i).top.slot && (DLG(i).top.dirty || DLG(i).top.part)) clean = 0;
+            if (DLG(i).top.slot && (DLG(i).top.dirty || DLG(i).top.part || DLG(i).top.menu)) clean = 0;
         if (clean) {
             wmchan_send(WIN_REQ_SYNC_DONE, a->window, (int)g_sync_owed, 0, 0, 0);
             g_sync_owed = 0;

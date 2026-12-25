@@ -163,6 +163,9 @@ struct uapp_top {
     // outranks it. `part_ok`: what a widget changed may be one
     // (UAPP_HOVER_PARTIAL, UAPP_WIN_PARTIAL).
     int part_ok, part, part_x0, part_y0, part_x1, part_y1;
+    // The open menu alone is owed: it stands on surfaces of its own, and this
+    // window under it has nothing new (top_menu_changed()). A second window's.
+    int menu;
     const struct uapp_top_ops *ops;
 };
 extern const struct uapp_top_ops APP_OPS, WIN_OPS;   // uapp_window.c

@@ -111,7 +111,7 @@ static struct uui_item *owner(const struct uui_router *r) {
 // --- what an input changed (uui_router_changed_rect()) -----------------
 
 static void dmg_begin(struct uui_router *r, int all) {
-    r->dmg_n = r->dmg_none = 0;
+    r->dmg_n = r->dmg_none = r->dmg_extra = 0;
     r->dmg_all = all;
 }
 
@@ -320,6 +320,7 @@ static struct uui_router *g_dmg;
 static void note_damage(const struct uui_item *it) {
     struct uui_router *r = g_dmg;
     if (!r) return;
+    if (it == r->extra) { r->dmg_none = r->dmg_extra = 1; return; }   // the menu: uapp knows where it stands
     int x, y, w, h, said = it->ops->damage ? it->ops->damage(it->widget, &x, &y, &w, &h) : 0;
     if (!said) {
         // Something drawn over its siblings (a tip, a popup) may have come
@@ -417,7 +418,7 @@ int uui_router_motion(struct uui_router *r, int cx, int cy, unsigned buttons,
     // and wheel already give it -- and it is skipped in the walk below,
     // since hearing the move twice would light a row and clear it again.
     struct uui_item *ov = owner(r);
-    if (ov) r->dmg_all = 1;
+    if (ov && ov != r->extra) r->dmg_all = 1;   // the menu says for itself (note_damage())
     g_dmg = r;
     if (ov && motion_item(ov, cx, cy, buttons, NULL, &id)) changed = 1;
 
@@ -701,10 +702,14 @@ int uui_router_covers_layout(const struct uui_router *r, const struct uui_layout
     return 1;
 }
 
+void uui_router_draw_extra(struct uui_router *r, struct ugfx_surface *s) {
+    if (r->extra && owner(r) == r->extra) draw_overlays(s, r->extra, 1);
+}
+
 void uui_router_draw(struct uui_router *r, struct ugfx_surface *s) {
     draw_items(s, r->items, r->count);
     draw_overlays(s, r->items, r->count);
-    if (owner(r) == r->extra && r->extra) draw_overlays(s, r->extra, 1);
+    uui_router_draw_extra(r, s);
     // The ghost, above everything: what is being carried, at the pointer
     // -- unless the compositor draws it (an exported file drag, uapp.c).
     if (r->dragging && !r->ghost_elsewhere && r->grab_ops->drag_draw)

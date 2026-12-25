@@ -219,6 +219,33 @@ def check_open_by_category(dbg, res):
     close_menu(dbg)
 
 
+def check_only_the_menu(dbg, res):
+    """THE DESKTOP UNDER ITS MENU IS NOT PAINTED FOR IT: its surface is the
+    whole screen, painted twice for its alpha, and was, for every row lit --
+    15 ms a time on a laptop (2026-12-25). The shell counts its frames."""
+    dbg.send(f"gui warp {EMPTY[0]} {EMPTY[1]}")
+    dbg.settle()
+    dbg.rclick(*EMPTY)          # the press paints it: it clears the selection
+    m = dbg.ctxmenu()
+    was = dbg.json("diag start desk")["frames"]
+    lit = []
+    for label in ("Refresh", "Icon size", "Paste", "Sort by"):
+        r = row(m, label)
+        dbg.send(f"gui warp {m['x'] + 20} {r['cy']}")
+        dbg.settle()
+        lit.append(bool(dbg.ctxmenu().get("sub")))
+    dbg.key("0x1b")
+    dbg.key("0x1b")
+    dbg.settle()
+    now = dbg.json("diag start desk")["frames"]
+    res.check("rows lit, two submenus opened and the menu shut without painting the desktop",
+              lit == [False, True, False, True] and not dbg.ctxmenu().get("open") and now == was,
+              f"submenus={lit} frames {was} -> {now}")
+    close_menu(dbg)
+    dbg.send(f"gui warp {EMPTY[0]} {EMPTY[1]}")   # or the next menu opens under it
+    dbg.settle()
+
+
 def check_keyboard(dbg, res):
     dbg.rclick(*EMPTY)
     dbg.key("i")                         # the unique I: Icon size >, opened
@@ -508,6 +535,7 @@ def check_menu_spacing(dbg, qmp, res, tmp):
 def run(dbg, qmp, tmp, res):
     check_background_menu(dbg, res)
     check_open_by_category(dbg, res)
+    check_only_the_menu(dbg, res)
     check_keyboard(dbg, res)
     check_icon_menu(dbg, res)
     check_rename(dbg, res)
