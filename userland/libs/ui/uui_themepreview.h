@@ -26,6 +26,9 @@ struct uui_themepreview {
 };
 
 void uui_themepreview_init(struct uui_themepreview *p, const struct utheme *t);
+// The corners, the taskbar and the desktop's colour a theme's [apply] asks for.
+struct utheme_bundle;
+void uui_themepreview_bundle(struct uui_themepreview *p, const struct utheme_bundle *b);
 void uui_themepreview_draw(struct ugfx_surface *s, const struct uui_themepreview *p);
 
 extern const struct uui_widget_ops uui_themepreview_ops;

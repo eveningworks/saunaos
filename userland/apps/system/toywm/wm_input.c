@@ -154,7 +154,7 @@ static int title_btn_hit_test(int mx, int my, int *out_kind) {
         if (w->state == WIN_MINIMIZED) continue;
         if (!uui_hit(w->x, w->y, w->w, w->h, mx, my)) continue;
         if (!window_has_chrome(w)) return -1;      // fullscreen: nothing to press
-        if (my >= w->y + WM_TITLEBAR_H) return -1; // topmost window here, but below its title bar
+        if (my >= window_content_y(w)) return -1; // topmost window here, but below its title bar
         int kind = title_btn_at(w, mx, my);
         if (kind >= 0) { *out_kind = kind; return i; }
         int tab;
@@ -226,7 +226,7 @@ int wm_find_resize_zone(int mx, int my, int *out_edges) {
         // here, so refusing the whole bar (as this did) made the top
         // edge and both top corners unreachable. Windows and KWin carve
         // the same strip out of their own title bars.
-        if (inside && my < w->y + WM_TITLEBAR_H && !(edges & WM_EDGE_TOP) &&
+        if (inside && my < window_content_y(w) && !(edges & WM_EDGE_TOP) &&
             !(edges & (WM_EDGE_LEFT | WM_EDGE_RIGHT)))
             return -1;
 
@@ -429,7 +429,7 @@ void wm_handle_left_click(int mx, int my) {
             return;
         }
 
-        if (window_has_chrome(w) && my < w->y + WM_TITLEBAR_H) {
+        if (window_has_chrome(w) && my < window_content_y(w)) {
             // Windows/KDE-style delayed commit: mouse-down here only
             // ARMS the button (shows a pressed visual) -- the actual
             // minimize/maximize/close only happens on release, and only
@@ -1725,7 +1725,7 @@ void wm_update_content_hover(int mx, int my, uint8_t buttons) {
             // Over this window, but the title bar isn't app content -- and a
             // window without toywm's frame has none: its top rows are the
             // client's (w16's 3.1 caption and resize border).
-            if (w->popup || !window_has_chrome(w) || my >= w->y + WM_TITLEBAR_H) now = i;
+            if (w->popup || !window_has_chrome(w) || my >= window_content_y(w)) now = i;
             break; // topmost hit wins either way -- windows below are covered
         }
         if (now < 0 && wm_shelldesk_at(mx, my)) {
@@ -1783,7 +1783,7 @@ int wm_wheel_target(int mx, int my) {
         const struct window *w = windows[i];
         if (w->state == WIN_MINIMIZED || w->popup) continue;   // only a tooltip is up: it takes no input
         if (!uui_hit(w->x, w->y, w->w, w->h, mx, my)) continue;
-        if (window_has_chrome(w) && my < w->y + WM_TITLEBAR_H) return -1;
+        if (window_has_chrome(w) && my < window_content_y(w)) return -1;
         return wm_dialog_blocker(i) < 0 && wm_client_is_client_window(w) ? i : -1;
     }
     return wm_shelldesk_at(mx, my) ? wm_shelldesk_target() : -1;

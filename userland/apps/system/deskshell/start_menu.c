@@ -1437,6 +1437,8 @@ int start_menu_handle_click(int mx, int my) {
                 sb_page = z == UUI_SB_ABOVE ? -1 : 1;
                 sb_scroll_to(&L, scroll + sb_page * L.pane_rows);
                 sb_next = sys_ticks() + SB_REPEAT_DELAY;
+            } else if (z == UUI_SB_UP || z == UUI_SB_DOWN) {
+                sb_scroll_to(&L, scroll + (z == UUI_SB_UP ? -1 : 1));
             }
             hover_token = TOK_SCROLLBAR;
             sb_set_wide(1);

@@ -6,7 +6,8 @@
 // host. A malformed font now crashes a restartable service instead of
 // the kernel.
 //
-// WHAT IT DOES. Reads `system.font.face` and `system.font.size`, loads
+// WHAT IT DOES. Reads `system.font.face` and `system.font.size` -- or the
+// font the chosen theme brings (base/uthemepath.h's utheme_font()) -- loads
 // the face from /usr/share/fonts, rasterizes both weights with
 // api/font_atlas.h -- the same implementation the kernel used to run --
 // and publishes each as a public shm object every client maps read-only
@@ -33,6 +34,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
+#include <dirent.h>
 #include "rt/sys.h"
 #include "ttf.h"
 #include "font_atlas.h"
@@ -45,9 +47,11 @@
 #include "base/uconf.h"   // uconf_user_path() -- the person's display.scale
 #include "base/usetting_decl.h"   // where the declarations are, unveiled
 #include "base/uchange.h" // the settings watch and its counter
+#include "base/uthemepath.h" // the font a theme brings
 #include "kappend.h"
 
 #define FONT_DIR   "/usr/share/fonts/"
+#define STRIKE_DIR "strikes/"   // in FONT_DIR: a pixel font's other sizes
 #define POLL_MS    250
 // A face's NAME, as its setting holds it: the ABI's value length,
 // mirrored -- 32 cut a longer stem short.
@@ -58,8 +62,8 @@
 // face cannot serve both, which is why GNOME keeps `font-name` beside
 // `monospace-font-name`.
 static char g_face[FONT_FAMILY_COUNT][FACE_MAX];
-static int  g_px;
-static int g_scale = 100;   // display.scale, percent: the atlas is g_px * g_scale / 100
+static int  g_px[FONT_FAMILY_COUNT];   // one size for both, unless the theme brings the interface its own
+static int g_scale = 100;   // display.scale, percent: an atlas is its family's g_px * g_scale / 100
 static int g_scale_moved;   // since the last beacon bump
 static uint32_t g_generation;
 
@@ -110,6 +114,31 @@ static void unpublish(int slot) {
     p->bytes = 0;
 }
 
+// A PIXEL FONT'S FILE FOR `px`: a face whose dots are pixels at one size
+// (ttf.h's `strike`) may have others drawn for it, `strikes/<face>-<px>.ttf`,
+// and the one nearest to a whole multiple of itself is the file to use --
+// the larger of two as near. Fills `out` with its stem under FONT_DIR;
+// returns its own size, or `strike` with `out` untouched.
+static int nearest_strike(const char *face, int strike, int px, char *out, size_t cap) {
+    int best = strike, off = abs(ttf_strike_px(strike, px) - px);
+    size_t n = strlen(face);
+    DIR *d = opendir(FONT_DIR STRIKE_DIR);
+    if (!d) return strike;
+    for (struct dirent *e; (e = readdir(d)); ) {
+        if (strncmp(e->d_name, face, n) || e->d_name[n] != '-') continue;
+        char *end;
+        long s = strtol(e->d_name + n + 1, &end, 10);
+        if (s < 6 || s > 64 || strcmp(end, ".ttf")) continue;
+        int o = abs(ttf_strike_px((int)s, px) - px);
+        if (o > off || (o == off && s <= best)) continue;
+        if (snprintf(out, cap, STRIKE_DIR "%s-%ld", face, s) >= (int)cap) continue;
+        best = (int)s;
+        off = o;
+    }
+    closedir(d);
+    return best;
+}
+
 // Rasterizes one (family, weight) of its family's face and publishes it.
 // Returns 1 on success; a failure leaves the PREVIOUS object in place,
 // because a client drawing yesterday's font is better than one drawing
@@ -120,6 +149,7 @@ static int publish(int family, int weight) {
     size_t len = 0;
     int synthesizing = 0;
     const char *face = g_face[family];
+    char strike[32];   // font_shm's own room for a face
     int slot = FONT_SHM_SLOT(family, weight);
 
     // A family set to `builtin` publishes nothing and its clients fall
@@ -149,6 +179,23 @@ static int publish(int family, int weight) {
         return 0;
     }
 
+    int px = g_px[family] * g_scale / 100;
+    if (t.strike) {
+        int s = nearest_strike(face, t.strike, px, strike, sizeof strike);
+        uint8_t *other = NULL;
+        size_t olen = 0;
+        struct ttf_font o;
+        if (s != t.strike) snprintf(path, sizeof path, "%s%s.ttf", FONT_DIR, strike);
+        if (s != t.strike && ufile_slurp(path, 0, &other, &olen) == UFILE_OK &&
+            ttf_open(&o, other, olen) && o.strike == s) {
+            free(bytes);
+            bytes = other;
+            t = o;
+            face = strike;   // the file a client draws a rarer character from
+        } else free(other);
+        px = ttf_strike_px(t.strike, px);
+    }
+
     // Scratch for measuring the hinted glyphs (the plan) and rendering them.
     struct ttf_scratch *sc = (struct ttf_scratch *)malloc(sizeof *sc);
     if (!sc) {
@@ -158,7 +205,6 @@ static int publish(int family, int weight) {
     }
 
     struct font_atlas_plan plan;
-    int px = g_px * g_scale / 100;
     if (!font_atlas_plan(&t, px, weight, synthesizing, 0, &plan, sc)) {
         printf("fontd: %s refused at %dpx\n", face, px);
         free(sc);
@@ -284,10 +330,19 @@ static int settings_changed(void) {
         if (usetting_get(KEY[f], face[f], sizeof face[f]) <= 0) return 0;
     if (usetting_get_int("system.font.size", &px) < 0 || px <= 0) return 0;
 
-    // THE SIZE IS SHARED, so a change to it dirties every family that
-    // has a face at all.
+    // THE SIZE IS SHARED -- but for a theme's font, which is the interface
+    // family's alone and comes with its own.
+    int size[FONT_FAMILY_COUNT] = { px, px };
+    // One that is not on this machine is no font: the person's own stays.
+    char own[FACE_MAX], file[sizeof FONT_DIR + FACE_MAX + 8];
+    int own_px;
+    if (utheme_font(own, sizeof own, &own_px) &&
+        snprintf(file, sizeof file, "%s%s.ttf", FONT_DIR, own) < (int)sizeof file && access(file, R_OK) == 0) {
+        strlcpy(face[FONT_FAMILY_UI], own, FACE_MAX);
+        size[FONT_FAMILY_UI] = own_px;
+    }
     int scale = read_scale();
-    int size_moved = (px != g_px) || scale != g_scale;
+    int rescaled = scale != g_scale;
     if (scale != g_scale) {
         g_scale = scale;
         g_scale_moved = 1;
@@ -295,6 +350,8 @@ static int settings_changed(void) {
     int mask = 0;
 
     for (int f = 0; f < FONT_FAMILY_COUNT; f++) {
+        int size_moved = rescaled || size[f] != g_px[f];
+        g_px[f] = size[f];
         if (strcmp(face[f], "builtin") == 0) {
             if (g_face[f][0]) {
                 printf("fontd: %s is `builtin\' -- unpublishing\n", KEY[f]);
@@ -309,7 +366,6 @@ static int settings_changed(void) {
             mask |= 1 << f;
         }
     }
-    g_px = px;
     return mask;
 }
 
@@ -330,7 +386,7 @@ static void answer_diag(void) {
     if (!g_face[FONT_FAMILY_UI][0] && !g_face[FONT_FAMILY_MONO][0]) {
         k_append(&t, "no face published -- the baked tables are in use\n");
     } else {
-        k_append(&t, "size %dpx at %d%%, generation %u\n", g_px, g_scale, g_generation);
+        k_append(&t, "size %dpx at %d%%, generation %u\n", g_px[FONT_FAMILY_UI], g_scale, g_generation);
         for (int f = 0; f < FONT_FAMILY_COUNT; f++) {
             k_append(&t, "%s: %s\n", FAMILY[f], g_face[f][0] ? g_face[f] : "builtin (baked tables)");
             for (int w = 0; w < FONT_WEIGHT_COUNT; w++) {
@@ -372,6 +428,10 @@ static int sandbox(void) {
     // over the machine's. None as `greeter` without a config home.
     char mine[UCONF_USER_PATH_MAX];
     int has_mine = uconf_user_path("/etc/desktop.conf", mine, sizeof mine) == 1;
+    // The theme's file, wherever it is, for the font it names.
+    static char theme[UTHEME_PATH_MAX];
+    for (int i = 0; utheme_dir(i, theme, sizeof theme); i++)
+        if (unveil(theme, "r") != 0) return 0;
     return unveil("/usr/share/fonts", "r") == 0 &&
            unveil(USETTING_DECL_SHIPPED_DIR, "r") == 0 && unveil(USETTING_DECL_LOCAL_DIR, "r") == 0 &&
            unveil("/etc/desktop.conf", "r") == 0 &&   // display.scale

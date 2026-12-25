@@ -15,7 +15,7 @@
 #define SH 64
 static uint32_t g_px[SW * SH];
 static struct ugfx_surface g_s = { .pixels = g_px, .w = SW, .h = SH };
-static const char *const STYLE[UTHEME_CAPTION_COUNT] = { "discs", "rectangles", "quiet", "arrows" };
+static const char *const STYLE[UTHEME_CAPTION_COUNT] = { "discs", "rectangles", "quiet", "arrows", "parts" };
 
 static uint32_t at(int x, int y) { return g_px[y * SW + x]; }
 

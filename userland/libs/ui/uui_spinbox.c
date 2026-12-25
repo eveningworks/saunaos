@@ -1,12 +1,18 @@
 // spinbox -- see ui/uui_spinbox.h for the contract, and for why typing
 // does not change the value until it is committed.
 #include "ui/uui_spinbox.h"
+#include "ui/ustyle.h"
 #include "ui/uui_widget.h"
 #include <stdio.h>
 #include "keyboard.h" // KEY_* codes, as delivered by WIN_EV_KEY
 
 // The steppers occupy a column on the right, split in half.
-#define STEP_W 14
+#define STEP_W step_w()
+// The stepper column, its edge of the frame included.
+static int step_w(void) {
+    if (!ustyle_face(USTYLE_SPIN_UP, UUI_STATE_REST)) return 14;
+    return ustyle_metric(USTYLE_M_ARROW, 14) + ustyle_metric(USTYLE_M_FIELD_FRAME, 1);
+}
 
 static int step_of(const struct uui_spinbox *s) {
     return s->step > 0 ? s->step : 1;
@@ -170,12 +176,15 @@ void uui_spinbox_draw(struct ugfx_surface *surf, const struct uui_spinbox *s) {
     // separator.
     int sx = s->x + s->w - STEP_W;
     int r1 = uui_control_radius(1);
-    if (s->disabled) bg = uui_state_bg(bg, UUI_STATE_DISABLED);
-    uui_control_frame(surf, s->x, s->y, s->w, s->h, bg, border);
+    const struct ustyle_face *themed = ustyle_face(USTYLE_SPIN_UP, UUI_STATE_REST);
+    bg = uui_field_bg(bg, s->disabled);
+    uui_field_frame(surf, s->x, s->y, s->w, s->h, bg, border, s->disabled);
     // Rounded on the right, with the frame; its left corners are put
     // back to the field's ground, which the field itself does not paint.
-    uui_fill_round_rect(surf, sx - r1, s->y + 1, STEP_W + r1 - 1, s->h - 2, r1, step_bg);
-    ugfx_fill_rect(surf, sx - r1, s->y + 1, r1, s->h - 2, bg);
+    if (!themed) {
+        uui_fill_round_rect(surf, sx - r1, s->y + 1, STEP_W + r1 - 1, s->h - 2, r1, step_bg);
+        ugfx_fill_rect(surf, sx - r1, s->y + 1, r1, s->h - 2, bg);
+    }
     uui_textbox_draw(surf, &s->field);
 
     // THE UNIT IS DRAWN ONLY WHEN NOT EDITING. While the field has the
@@ -203,6 +212,14 @@ void uui_spinbox_draw(struct ugfx_surface *surf, const struct uui_spinbox *s) {
         // control that looks live and does nothing is worse than one
         // that says it cannot.
         int usable = !s->disabled && (up ? (s->value < s->max) : (s->value > s->min));
+        if (themed) {
+            int e = ustyle_metric(USTYLE_M_FIELD_FRAME, 1), top = (s->h - 2 * e + 1) / 2;
+            const struct ustyle_face *f = ustyle_face(up ? USTYLE_SPIN_UP : USTYLE_SPIN_DOWN,
+                !usable ? UUI_STATE_DISABLED : s->armed == which ? UUI_STATE_PRESSED
+                        : s->hovered == which ? UUI_STATE_HOVER : UUI_STATE_REST);
+            if (f) ustyle_draw(surf, f, sx, s->y + e + (up ? 0 : top), STEP_W - e, up ? top : s->h - 2 * e - top, step_bg);
+            continue;
+        }
         uint32_t face = step_bg;
         if (usable && s->armed == which) face = uui_state_bg(step_bg, UUI_STATE_PRESSED);
         else if (usable && s->hovered == which) face = uui_state_bg(step_bg, UUI_STATE_HOVER);
@@ -215,6 +232,7 @@ void uui_spinbox_draw(struct ugfx_surface *surf, const struct uui_spinbox *s) {
         arrow(surf, sx + STEP_W / 2, ry + rh / 2 - 2, up,
               usable ? fg : ugfx_blend(fg, step_bg, 187));
     }
+    if (themed) return;
     ugfx_fill_rect(surf, sx, s->y + 1, 1, s->h - 2, border);
 
     // Round the whole control, steppers included: Up/Down are the

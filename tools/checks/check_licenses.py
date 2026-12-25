@@ -261,9 +261,9 @@ def main():
                     print(f"  ok    {os.path.relpath(path, REPO)}")
 
     # --- fonts ---------------------------------------------------------
-    # data/fonts/ and its fallback/ folder (the faces /etc/fonts/fallback.conf
-    # orders), each font and each notice file named in LICENSE by its path.
-    for sub in ("", "fallback"):
+    # data/fonts/ and its fallback/ (the faces /etc/fonts/fallback.conf
+    # orders) and strikes/ (a pixel font's other sizes), each font and each notice file named in LICENSE by its path.
+    for sub in ("", "fallback", "strikes"):
         folder = os.path.join(FONTS, sub)
         if not os.path.isdir(folder):
             continue

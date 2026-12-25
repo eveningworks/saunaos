@@ -31,6 +31,8 @@ extern "C" {
 // and the menu bar invisible, because each had its own 245 or 235.
 // Default to UUI_COLOR_UNSET and resolve against a role at draw time.
 
+struct ustyle;
+
 struct utheme {
     uint32_t window_bg;    // frame fill, tab-strip / scroll-view / dialog ground
     uint32_t panel_bg;     // an app's PAGE: what uapp clears a window to
@@ -86,15 +88,21 @@ struct utheme {
     uint8_t caption_style; // UTHEME_CAPTION_*
     uint8_t title_align;   // UTHEME_TITLE_*
     uint8_t titlebar_pad;  // px added to the font height for the bar
+    uint8_t title_bold;    // the title in the bold weight
 
     char name[32];         // Name=, what the gallery calls it
+
+    // How the parts are DRAWN (ui/ustyle.h), or NULL: every widget its own
+    // way. Borrowed, and never freed, so a copy of this struct keeps it.
+    const struct ustyle *style;
 };
 
 // A disc behind every glyph; flat cells as tall as the bar (Windows 11's);
 // QUIET -- bare thin glyphs, a small rounded face only under the pointer; or
-// ROUND, Breeze's arrows with a disc on close alone. Drawn by ui/uui_caption.h.
+// ROUND, Breeze's arrows with a disc on close alone; or PARTS, whatever the
+// theme's `caption.*` parts draw. Drawn by ui/uui_caption.h.
 enum { UTHEME_CAPTION_DISC = 0, UTHEME_CAPTION_RECT, UTHEME_CAPTION_QUIET, UTHEME_CAPTION_ROUND,
-       UTHEME_CAPTION_COUNT };
+       UTHEME_CAPTION_PARTS, UTHEME_CAPTION_COUNT };
 enum { UTHEME_TITLE_LEFT = 0, UTHEME_TITLE_CENTER };
 
 // Puts title bar `word` on `t` -- a `desktop.titlebar` choice: "blue",
@@ -255,6 +263,9 @@ void utheme_settings_reload(void);
 
 // The window title bar's height: the font's plus the theme's padding.
 int  utheme_titlebar_h(void);
+// A window's border, each side: 1, or the theme's `frame` metric --
+// `frame_fixed` for one that cannot be resized.
+int  utheme_frame_w(int fixed);
 
 #ifdef __cplusplus
 }

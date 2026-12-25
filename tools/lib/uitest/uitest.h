@@ -122,6 +122,8 @@ void uitest_setting(const char *name, const char *value);
 // SETTING_ABI_TYPE_* -- an INT's SET refused outside min..max, as the
 // kernel's setting_set() refuses it.
 void uitest_kernel_setting(const char *name, const char *value, int type, int min, int max);
+// ...and a SET of `name` refused unless `other` is `value`: a declaration's Requires=.
+void uitest_setting_requires(const char *name, const char *other, const char *value);
 // A scalar kernel fact, "<provider>.<field>", as sys_query_field_get()
 // and the QUERY_PROVIDERS walk answer it.
 void uitest_fact(const char *name, unsigned long long value);

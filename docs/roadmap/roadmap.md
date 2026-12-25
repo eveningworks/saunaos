@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 16 | 8 |
 | [Storage](#storage) | 96 | 88 |
-| [The GUI](#the-gui) | 268 | 454 |
+| [The GUI](#the-gui) | 274 | 455 |
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 56 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 49 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **704** | **1189** |
+| **Total** | **710** | **1190** |
 <!-- END at-a-glance -->
 
 
@@ -566,6 +566,18 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 *22 done -- [roadmap-done.md](roadmap-done.md#runtime-font-loading--text-metrics)*
 
+### Theme engine
+
+**Status (2026-12-25; `theme:`):** last shipped: stage 1 -- a theme's `[parts]`, `[metrics]`, `[glyphs]`, `[font]` and pictures (`ui/ustyle.h`), and Windows 95 with windows, buttons, check boxes, fields and scroll bars. Next: stage 2, the other widgets.
+
+- [ ] Theme parts, stage 2: tabs, menus, lists and their selection, progress, sliders, group boxes, status bars, switches, tooltips
+- [ ] Theme parts, stage 3: the taskbar and the Start menu -- a 28 px bar, a labelled Start button, a cascading menu a theme asks for
+- [ ] Theme parts, stage 4: a Parts page in the Theme Editor -- a part, its states, its layers and a large preview
+- [ ] A selected row's TEXT has no role of its own -- Windows 95's navy selection needs white text, so its rows are pale for now
+- [ ] A scroll bar's arrows have no pressed look and do not repeat while held
+- [ ] A check box and a radio button have no held-down look -- they switch on the press; Windows 95 greys one until it is let go
+- [ ] Deleting an imported theme leaves its picture folder behind
+
 ### Desktop visual polish
 
 **Status (2026-12-25; `polish:`):** last shipped: the title bar -- 32 px, quiet buttons, pale behind -- and five looks of it to choose from (`desktop.titlebar`); before it round slider thumbs, soft selections and the Audio Player's cover. Next: not picked -- a Task Manager redesign, virtual desktops and Night light were offered.
@@ -591,14 +603,13 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] Close-all follow-ups: dialogs-first in close_batch, deferred close order, refusal logging, sweep skips
 - [ ] A USB keyboard's Caps Lock light -- the state and the PS/2 light work; USB needs a SET_REPORT output report
 - [ ] Virtual desktops -- Windows 11's Task View, KDE's; a window belongs to one, the taskbar shows the current one's
-- [ ] Artwork visual styles -- widgets and the frame drawn from a theme's nine-slice images (Aurorae, `.msstyles`)
 - [ ] Night light: a warm tint on a schedule -- KDE's Night Color; the Intel pipe's gamma table, the compositor elsewhere
 - [ ] Migrate apps' `PAD`/`GAP`/size constants to the theme metrics (`utheme_pad/gap/indicator`), so chrome scales from one owner
 - [ ] Finish the 2026-08-21 toolkit centralizations -- only System Settings and Font Demo set `desc.focus`
 - [ ] Inflate straight into the output, libdeflate's shape -- a 1080p PNG is 142 ms on the ASUS (2026-11-02), Paeth and the byte sink left
 - [ ] The CRT effect fullscreen at 1080p: Classic 54 -> 32 ms a frame on the ASUS (2026-11-02); the warp gather and glow are left
 
-*50 done -- [roadmap-done.md](roadmap-done.md#desktop-visual-polish)*
+*51 done -- [roadmap-done.md](roadmap-done.md#desktop-visual-polish)*
 
 ### Taskbar and desktop shell
 

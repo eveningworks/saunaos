@@ -319,6 +319,7 @@ static void draw_fireflies(const struct ulivewall *w, struct ugfx_surface *s) {
 static const struct { const char *word; uint32_t rgb; } PLAIN[] = {
     { "blue", 0x183c5a }, { "teal", 0x1d5b5b }, { "slate", 0x3a4350 },
     { "graphite", 0x26282c }, { "plum", 0x4a2d4f }, { "forest", 0x234a33 },
+    { "classic", 0x008080 },
 };
 
 uint32_t ulivewall_colour(const char *word) {

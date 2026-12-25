@@ -1,10 +1,13 @@
 // The caption buttons (ui/uui_caption.h).
 #include "ui/uui_caption.h"
+#include "ui/ustyle.h"
 
 void uui_caption_layout(int style, int bar_h, struct uui_caption *c) {
     c->size = bar_h * 5 / 8;
     c->margin = 1;
-    c->gap = 0;
+    c->gap = c->close_gap = 0;
+    // Named and not given by the theme: buttons all the same.
+    if (style == UTHEME_CAPTION_PARTS && !ustyle_face(USTYLE_CAPTION_CLOSE, UUI_STATE_REST)) style = UTHEME_CAPTION_QUIET;
     switch (style) {
     case UTHEME_CAPTION_RECT:
         // The bar's height and touching, flush to the corner: Windows 11's,
@@ -28,6 +31,14 @@ void uui_caption_layout(int style, int bar_h, struct uui_caption *c) {
         c->gap = ugfx_px(7);
         c->margin = (bar_h - c->h) / 2 + 2;
         break;
+    case UTHEME_CAPTION_PARTS:
+        // The theme's own sizes, or a preview's low bar's share of them.
+        c->h = ustyle_metric(USTYLE_M_CAPTION_H, bar_h * 3 / 4);
+        c->w = ustyle_metric(USTYLE_M_CAPTION_W, c->h);
+        if (c->h > bar_h - 2) { c->w = c->w * (bar_h - 2) / c->h; c->h = bar_h - 2; }
+        c->close_gap = ustyle_metric(USTYLE_M_CAPTION_GAP, 0);
+        c->margin = (bar_h - c->h) / 2;
+        break;
     default:   // a disc each; a preview's bar may be lower than a window's ever is
         c->size = bar_h - 6;
         if (c->size < 14) c->size = bar_h < 16 ? bar_h - 2 : 14;
@@ -36,12 +47,15 @@ void uui_caption_layout(int style, int bar_h, struct uui_caption *c) {
         c->margin = bar_h < 16 ? 2 : 6;
         break;
     }
+    if (style != UTHEME_CAPTION_PARTS) c->close_gap = c->gap;
     c->y = (bar_h - c->h) / 2;
 }
 
 int uui_caption_x(const struct uui_caption *c, int right, int kind) {
-    int after = kind == UUI_CAPTION_CLOSE ? 0 : kind == UUI_CAPTION_MIN ? 2 : 1;
-    return right - c->margin - c->w - after * (c->w + c->gap);
+    int x = right - c->margin - c->w;
+    if (kind != UUI_CAPTION_CLOSE) x -= c->w + c->close_gap;
+    if (kind == UUI_CAPTION_MIN) x -= c->w + c->gap;
+    return x;
 }
 
 // --- title-bar buttons ------------------------------------------------
@@ -216,6 +230,15 @@ void uui_caption_draw(struct ugfx_surface *s, const struct utheme *t, const stru
                       int x, int y, uint32_t bar, uint32_t ink, enum uui_state state, int disabled) {
     int style = t->caption_style, disc = style == UTHEME_CAPTION_DISC, round = style == UTHEME_CAPTION_ROUND;
     int hot = state == UUI_STATE_HOVER || state == UUI_STATE_PRESSED;
+    if (style == UTHEME_CAPTION_PARTS) {
+        static const enum ustyle_part PART[] = {
+            [UUI_CAPTION_MIN] = USTYLE_CAPTION_MIN, [UUI_CAPTION_MAX] = USTYLE_CAPTION_MAX,
+            [UUI_CAPTION_CLOSE] = USTYLE_CAPTION_CLOSE, [UUI_CAPTION_RESTORE] = USTYLE_CAPTION_RESTORE,
+        };
+        const struct ustyle_face *f = ustyle_face(PART[kind], disabled ? UUI_STATE_DISABLED : state);
+        if (f) { ustyle_draw(s, f, x, y, c->w, c->h, t->control_bg); return; }
+        style = UTHEME_CAPTION_QUIET;
+    }
     // A disc's glyph contrasts with the disc; every other style's sits on the
     // bar in the title's colour. Derived, so a theme names one colour, not five.
     uint32_t face = disc ? t->caption_bg : bar, fg = ink;

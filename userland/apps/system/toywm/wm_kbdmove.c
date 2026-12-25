@@ -36,8 +36,8 @@ int wm_kbdmove_start(int idx, int size) {
     if (!size) {
         // On the caption, as Windows puts it: toywm's title bar, or the top
         // of a window that draws its own.
-        int cap = WM_TITLEBAR_H < w->h ? WM_TITLEBAR_H : w->h;
-        int px = w->x + w->w / 2, py = w->y + cap / 2;
+        int cap = WM_TITLEBAR_H < w->h ? WM_TITLEBAR_H : w->h, frame = wm_frame_w(w);
+        int px = w->x + w->w / 2, py = w->y + (frame > 1 ? frame : 0) + cap / 2;
         put_pointer(&px, &py);
         wm_begin_move(idx, px, py);
         g_win = dragging;

@@ -5,6 +5,7 @@
 #include "ui/ugfx.h"
 #include "ui/uui_primitives.h"   // UUI_CAPSULE
 #include "ui/utheme_file.h"
+#include "ui/ustyle.h"
 #include "base/usetting.h"
 #include <string.h>
 
@@ -74,6 +75,8 @@ void utheme_default(struct utheme *out) {
     out->caption_style = UTHEME_CAPTION_QUIET;
     out->title_align  = UTHEME_TITLE_LEFT;
     out->titlebar_pad = 16;
+    out->title_bold = 0;
+    out->style = 0;
     strlcpy(out->name, "Light", sizeof out->name);
 }
 
@@ -232,4 +235,8 @@ void utheme_settings_reload(void) {
     g_inited = 0;   // the palette too: `desktop.theme` may have moved
 }
 
+int utheme_frame_w(int fixed) {
+    int w = ustyle_metric(USTYLE_M_FRAME, 1);
+    return fixed ? ustyle_metric(USTYLE_M_FRAME_FIXED, w) : w;
+}
 int utheme_titlebar_h(void) { return ch() + ugfx_px(utheme_current()->titlebar_pad); }

@@ -141,7 +141,6 @@ list below. The list is GENERATED; the text above it is hand-written.
 - Close-all follow-ups: dialogs-first in close_batch, deferred close order, refusal logging, sweep skips -- [details/gui.md](details/gui.md)
 - Fullscreen savers draw on the display's own buffers (`UAPP_SCANOUT`), skipping the compositor's copy -- [details/gui.md](details/gui.md)
 - A saver can animate out on wake -- asked to end with a deadline instead of killed, so Desktop cube can unfold -- [details/gui.md](details/gui.md)
-- Artwork visual styles -- [details/gui.md](details/gui.md)
 - Audit every app for square controls -- the rounded look of Paint's New picture dialog is the default -- [details/gui.md](details/gui.md)
 - Inflate straight into the output, libdeflate's shape -- a 1080p PNG is 142 ms on the ASUS (2026-11-02), Paeth and the byte sink left -- [details/gui.md](details/gui.md)
 - Firefox: what a port needs -- [details/gui.md](details/gui.md)

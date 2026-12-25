@@ -428,6 +428,12 @@ Windows 11's keys; the same key again closes it.
 Appearance > Windows, `desktop.titlebar`): Blue, Light and wide, Soft
 grey, Dark and Classic, changed on every open window at once.
 
+**A theme can draw the controls too**: Settings > Appearance > Theme >
+Windows 95 turns windows, buttons, check boxes, fields and scroll bars into
+its grey bevels, in its pixel font, on its teal desktop; picking another
+theme gives your wallpaper, corners and font back. A theme is a text file
+anyone can write (`docs/design/theme-design.md`).
+
 **The title bar's app icon** opens the window menu (Minimize, Maximize,
 Fullscreen, Move, Size, Always on Top, Close); double-click it to close the window,
 as on Windows. Double-clicking the rest of the title bar maximizes.

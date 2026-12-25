@@ -2,6 +2,10 @@
 #include "ui/uui_themepreview.h"
 #include "ui/uui_caption.h"
 #include "ui/uui_primitives.h"
+#include "ui/ustyle.h"
+#include "ui/ulivewall.h"
+#include "ui/utheme_file.h"
+#include <string.h>
 #include <stddef.h>
 
 void uui_themepreview_init(struct uui_themepreview *p, const struct utheme *t) {
@@ -10,6 +14,21 @@ void uui_themepreview_init(struct uui_themepreview *p, const struct utheme *t) {
     p->taskbar_light = 0;
     p->corner = 8;
     p->desk = ugfx_rgb(24, 60, 90);   // the plain desktop's default blue
+}
+
+static const char *bundled(const struct utheme_bundle *b, const char *name) {
+    for (int i = 0; i < UTHEME_BUNDLE_COUNT; i++)
+        if (!strcmp(utheme_bundle_names[i], name)) return b->value[i];
+    return "";
+}
+
+void uui_themepreview_bundle(struct uui_themepreview *p, const struct utheme_bundle *b) {
+    const char *corners = bundled(b, "desktop.corners");
+    p->taskbar_light = !strcmp(bundled(b, "desktop.taskbar.theme"), "light");
+    p->corner = !strcmp(corners, "square") ? 0 : !strcmp(corners, "medium") ? 10 : !strcmp(corners, "round") ? 12 : 8;
+    // An unknown word, and an empty one, is the default's own blue.
+    p->desk = ulivewall_colour(strcmp(bundled(b, "desktop.wallpaper.type"), "colour")
+                                   ? "" : bundled(b, "desktop.background_colour"));
 }
 
 // A line of text where it fits, a bar where it does not: a card is too
@@ -31,6 +50,19 @@ static void boxed(struct ugfx_surface *s, int x, int y, int w, int h, int r,
     uui_fill_round_rect(s, x + 1, y + 1, w - 2, h - 2, r > 1 ? r - 1 : 0, fill);
 }
 
+// The theme's own drawing of a part, or the box above.
+static void part(struct ugfx_surface *s, int small, enum ustyle_part which, int x, int y, int w, int h, int r,
+                 uint32_t edge, uint32_t fill) {
+    const struct ustyle_face *f = ustyle_face(which, UUI_STATE_REST);
+    if (f && small && which != USTYLE_WINDOW) {
+        // Two bevels and a glyph drawn a few pixels wide are a black smudge:
+        // one shadow edge says "raised" or "sunk" at that size.
+        ugfx_fill_rect(s, x, y, w, h, edge);
+        ugfx_fill_rect(s, x + (which == USTYLE_FIELD), y + (which == USTYLE_FIELD), w - 1, h - 1, fill);
+    } else if (f) ustyle_draw(s, f, x, y, w, h, fill);
+    else boxed(s, x, y, w, h, r, edge, fill);
+}
+
 void uui_themepreview_draw(struct ugfx_surface *s, const struct uui_themepreview *p) {
     const struct utheme *t = p->theme ? p->theme : utheme_current();
     int X = p->x, Y = p->y, W = p->w, H = p->h;
@@ -38,6 +70,7 @@ void uui_themepreview_draw(struct ugfx_surface *s, const struct uui_themepreview
     struct ugfx_clip saved;
     ugfx_clip_save(s, &saved);
     ugfx_clip_intersect(s, X, Y, W, H);
+    utheme_push(t);   // its parts, not the desktop's (ui/ustyle.h)
 
     // Scale: a "unit" is a line's height at this size; words once a
     // line is as tall as the font.
@@ -56,14 +89,25 @@ void uui_themepreview_draw(struct ugfx_surface *s, const struct uui_themepreview
 
     // The window.
     int wx = X + W / 12, wy = Y + H / 12, ww = W - W / 6, wh = H - tb - H / 12 - H / 14;
-    boxed(s, wx, wy, ww, wh, r, t->border, t->window_bg);
+    part(s, !words, USTYLE_WINDOW, wx, wy, ww, wh, r, t->border, t->window_bg);
+    if (ustyle_face(USTYLE_WINDOW, UUI_STATE_REST)) {
+        // A border of its own: everything below is drawn inside it.
+        int in = utheme_frame_w(0) - 1;
+        if (in > u) in = u;
+        wx += in; wy += in; ww -= 2 * in; wh -= 2 * in;
+        r = 0;
+    }
     int th = u + u / 2 + t->titlebar_pad * u / 28;
     uui_fill_round_rect(s, wx + 1, wy + 1, ww - 2, th, r > 1 ? r - 1 : 0, t->titlebar);
     ugfx_fill_rect(s, wx + 1, wy + 1 + th / 2, ww - 2, th - th / 2, t->titlebar);
 
     struct uui_caption c;
     uui_caption_layout(t->caption_style, th, &c);
-    for (int k = UUI_CAPTION_MIN; k <= UUI_CAPTION_CLOSE; k++)
+    if (!words && ustyle_face(USTYLE_CAPTION_CLOSE, UUI_STATE_REST)) {
+        int b = th - 2;
+        for (int k = 0; k < 3; k++)
+            part(s, 1, USTYLE_BUTTON, wx + ww - 2 - b - k * (b + 1), wy + 2, b, b, 0, t->outline, t->control_bg);
+    } else for (int k = UUI_CAPTION_MIN; k <= UUI_CAPTION_CLOSE; k++)
         uui_caption_draw(s, t, &c, k, uui_caption_x(&c, wx + ww - 1, k), wy + 1 + c.y, t->titlebar, t->titlebar_text,
                          UUI_STATE_REST, 0);
     int tw = ww / 3;
@@ -92,17 +136,20 @@ void uui_themepreview_draw(struct ugfx_surface *s, const struct uui_themepreview
     ugfx_fill_rect(s, px, top + 1, pw, bottom - top - 1, t->field_bg);
     ugfx_fill_rect(s, px, top + 1, 1, bottom - top - 1, t->separator);
     int fy = top + u;
-    boxed(s, px + u, fy, pw - 2 * u, u + u / 2, r / 2, t->outline, t->field_bg);
+    part(s, !words, USTYLE_FIELD, px + u, fy, pw - 2 * u, u + u / 2, r / 2, t->outline, t->field_bg);
     line(s, px + u + u / 2, fy, pw / 2, u + u / 2, "/usr/share/themes", t->text, t->field_bg, words);
     int ly = fy + 2 * u + u / 2;
     line(s, px + u, ly, pw * 2 / 3, u, "4 items", t->text_muted, t->field_bg, words);
     int bw = pw / 3, bh = u + u / 2, bx = px + pw - u - bw, byy = bottom - u - bh;
     if (byy > ly + u) {
-        boxed(s, bx, byy, bw, bh, r / 2, t->accent, t->accent);
-        line(s, bx + u / 2, byy, bw - u, bh, "OK", t->accent_text, t->accent, words);
-        boxed(s, bx - bw - u / 2, byy, bw, bh, r / 2, t->outline, t->control_bg);
+        const struct ustyle_face *own = ustyle_face(USTYLE_BUTTON_DEFAULT, UUI_STATE_REST);
+        uint32_t ok = own ? t->control_bg : t->accent;
+        part(s, !words, USTYLE_BUTTON_DEFAULT, bx, byy, bw, bh, r / 2, own ? t->outline : t->accent, ok);
+        line(s, bx + u / 2, byy, bw - u, bh, "OK", own ? uui_color_resolve(own->text, t->accent_text) : t->accent_text, ok, words);
+        part(s, !words, USTYLE_BUTTON, bx - bw - u / 2, byy, bw, bh, r / 2, t->outline, t->control_bg);
         line(s, bx - bw, byy, bw - u, bh, "Cancel", t->text, t->control_bg, words);
     }
+    utheme_pop();
     ugfx_clip_restore(s, &saved);
 }
 

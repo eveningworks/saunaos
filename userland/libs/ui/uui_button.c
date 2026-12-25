@@ -1,5 +1,6 @@
 // A single button's state. Split out of uui.c -- see ui/uui_button.h.
 #include "ui/uui_button.h"
+#include "ui/ustyle.h"
 #include "media/icon_cache.h"
 #include "media/uimg.h"
 
@@ -68,6 +69,15 @@ void uui_button_draw_one(struct ugfx_surface *s, const struct uui_button *b) {
     else if (b->pressed) st = UUI_STATE_PRESSED;
     else if (b->hovered) st = UUI_STATE_HOVER;
     uint32_t bg = UUI_COLOR(b->bg, UTHEME_BUTTON_BG), fg = UUI_COLOR(b->fg, UTHEME_TEXT);
+    const struct ustyle_face *sf = uui_button_face(bg, st);
+    if (sf) {
+        const struct ugfx_font *was = ugfx_font_current();
+        if (b->font) ugfx_set_font(b->font);
+        ustyle_draw(s, sf, b->x, b->y, b->w, b->h, bg);
+        if (!draw_icon(s, b, UUI_COLOR(sf->text, fg), st)) ustyle_draw_label(s, sf, b->x, b->y, b->w, b->h, b->label, fg);
+        ugfx_set_font(was);
+        return;
+    }
     if (!b->outlined) {
         uui_button_draw(s, b->x, b->y, b->w, b->h, 0, bg, fg, st);
         if (!draw_icon(s, b, fg, st)) draw_label(s, b, fg, uui_state_bg(bg, st), st);
@@ -109,7 +119,9 @@ static void btn_draw(struct ugfx_surface *s, const void *w) {
     uui_button_draw_one(s, b);
     // OUTSIDE the face, as uui_checkbox's is: an accent ring on an
     // accent-filled button (a primary action) would not show at all.
-    if (b->focused && !b->disabled) uui_focus_ring(s, b->x - 2, b->y - 2, b->w + 4, b->h + 4);
+    // A theme's `focus_inset` puts it inside instead, where Windows' is.
+    int in = ustyle_metric(USTYLE_M_FOCUS_IN, -2);
+    if (b->focused && !b->disabled) uui_focus_ring(s, b->x + in, b->y + in, b->w - 2 * in, b->h - 2 * in);
 }
 
 // --- routed pointer input, so a LONE button works --------------------

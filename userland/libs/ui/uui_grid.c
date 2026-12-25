@@ -168,6 +168,8 @@ static int grid_press(void *w, int cx, int cy, unsigned mods) {
             g->scroll -= g->h;
         } else if (zone == UUI_SB_BELOW) {
             g->scroll += g->h;
+        } else if (zone == UUI_SB_UP || zone == UUI_SB_DOWN) {
+            g->scroll += zone == UUI_SB_UP ? -ugfx_char_h() * 2 : ugfx_char_h() * 2;
         }
         clamp_scroll(g);
         return 1;

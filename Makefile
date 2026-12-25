@@ -2724,6 +2724,9 @@ seed: $(DISK_IMG) $(USERLAND_ELVES) $(KERNEL) $(LDSO) $(DYNLIBS) $(SND_PLUGINS) 
 	# files travel with them, which the fonts' own licenses require.
 	mkdir -p $(SEED_DIR)/sync/usr/share/fonts
 	cp data/fonts/*.ttf data/fonts/LICENSE-*.txt $(SEED_DIR)/sync/usr/share/fonts/
+	# A pixel font's other sizes, which fontd picks by itself (docs/commands/fontd.md).
+	mkdir -p $(SEED_DIR)/sync/usr/share/fonts/strikes
+	cp data/fonts/strikes/*.ttf $(SEED_DIR)/sync/usr/share/fonts/strikes/
 	# FALLBACK faces: what draws a character the interface face lacks
 	# (/etc/fonts/fallback.conf orders them). A folder of their own so the
 	# face picker and fontd, which list /usr/share/fonts itself, never offer

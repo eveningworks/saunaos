@@ -1,5 +1,6 @@
 // field. Split out of uwidgets.c -- see ui/uui_textbox.h.
 #include "ui/uui_textbox.h"
+#include "ui/ustyle.h"
 #include <stdlib.h>
 #include <string.h>
 #include "ui/uui_caret.h"
@@ -383,14 +384,14 @@ void uui_textbox_draw(struct ugfx_surface *s, const struct uui_textbox *f0) {
         // Derived from the field's OWN colours, never hand-picked --
         // uui_primitives.h's rule, and what keeps a greyed field greyed
         // on a dark theme as well as a light one.
-        bg = uui_state_bg(bg, UUI_STATE_DISABLED);
+        bg = uui_field_bg(bg, 1);
         fg = uui_state_bg(fg, UUI_STATE_DISABLED);
         border = uui_state_bg(border, UUI_STATE_DISABLED);
     }
     int x = f->x, y = f->y, w = f->w, h = f->h;
     // Frameless: the container framed it and painted its ground, round
     // corners and all -- a square fill here would square them again.
-    if (!f->frameless) uui_control_frame(s, x, y, w, h, bg, border);
+    if (!f->frameless) uui_field_frame(s, x, y, w, h, bg, border, f->disabled);
 
     int pad = UUI_TEXTBOX_PAD;
     int ty = y + (h - ugfx_char_h()) / 2;
@@ -454,7 +455,9 @@ void uui_textbox_draw(struct ugfx_surface *s, const struct uui_textbox *f0) {
         // next character lands, the ring says WHICH control is listening,
         // and a caret 200px away is easy to miss. Over the border rather
         // than inside it, so the field does not appear to shrink.
-        if (!f->bare) uui_focus_ring(s, x, y, w, h);
+        // A theme that draws the field says it with the caret alone, as the
+        // desktops those themes copy do: its ring would cover its edge.
+        if (!f->bare && !ustyle_face(USTYLE_FIELD, UUI_STATE_REST)) uui_focus_ring(s, x, y, w, h);
     }
 }
 

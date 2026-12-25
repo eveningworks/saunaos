@@ -456,7 +456,9 @@ from the default (a sound card, a USB mouse, `--reboot`).
   Theme Editor, in `gui_regress.py`. A live `config set desktop.theme`
   must turn a focused title bar from Light's blue to Dark's and High
   contrast's yellow by PIXEL, with a desktop pixel beside it unchanged
-  (the control), and darken an open app's page; then the editor: a colour
+  (the control), and darken an open app's page; Windows 95 must draw its two
+  bevels round the Calculator and leave the page its size, bring its font, and
+  take both away again; then the editor: a colour
   typed into its picker changes the preview's title text, Save as writes
   the person's `~/.local/share/themes/testred.theme`, and Apply makes it the desktop's -- the
   setting, the bundled settings (Paper's round corners and light taskbar)

@@ -4,6 +4,10 @@ Each entry of [test-flakes.md](test-flakes.md) longer than a line, in full, unde
 title -- the list stays one line an entry (`check_docs.py` caps it), the evidence lives here.
 An entry deleted from the list (fixed, or its cause found) takes its block with it.
 
+### `desktop_menu_test`'s TWO CHECKS ON NOTEPAD'S FILE MENU FAIL EVERY RUN
+
+**`desktop_menu_test`'s TWO CHECKS ON NOTEPAD'S FILE MENU FAIL EVERY RUN.** 2026-12-25, 2 of 2, on d937e3f1f as well: "the File menu opened as a surface" and "...in an app's menu too (Notepad's File)" (popup heights all 0). The test clicks where Notepad's menu bar was; since Notepad's one-row redesign there is only the ≡ button. The test needs another app with a menu bar (Image Viewer, Logs), or the ≡ menu.
+
 ### `screenshot_test`'S SCREEN AND WINDOW CAPTURES FAIL EVERY RUN, 7 CHECKS
 
 **`screenshot_test`'S SCREEN AND WINDOW CAPTURES FAIL EVERY RUN, 7 CHECKS.** 2026-12-24 on the dev host: the same 7 checks on a clean build of 876521a3a and twice at ddce30fb6, alone and beside other guests. A Screen capture differs from the screen as it was by 399 sampled pixels each time; in Window mode the target stays Calculator (z 1) with the pointer moved to where only Notepad (z 2) should be, the click then captures nothing, and every PrtSc after it fails, so the last five may be one failure. When it began is not known: bisect `screenshot_test` with `bisect_build.py`.

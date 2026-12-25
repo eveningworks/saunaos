@@ -1,0 +1,155 @@
+# SaunaOS theme -- docs/design/theme-design.md
+Name=Windows 95
+Description=Grey bevels, square corners and a navy title bar, dot for dot
+
+# Window frame
+titlebar=000080
+titlebar_text=FFFFFF
+titlebar_inactive=808080
+titlebar_inactive_text=C0C0C0
+caption_bg=C0C0C0
+border=404040
+
+# Pages and controls
+window_bg=C0C0C0
+panel_bg=C0C0C0
+control_bg=C0C0C0
+field_bg=FFFFFF
+bar_bg=C0C0C0
+chrome=C0C0C0
+tab_rest=A8A8A8
+outline=808080
+separator=808080
+
+# Text and selection
+text=000000
+text_muted=404040
+accent=000080
+accent_text=FFFFFF
+selection_bg=A9B7DC
+find_hit=FFFF00
+find_hit_current=FF8000
+tooltip_bg=FFFFE1
+tooltip_text=000000
+
+# Command colours: the sixteen a VGA card had
+action_nav=000080
+action_view=006060
+action_create=006000
+action_edit=800080
+action_danger=800000
+action_arrange=804000
+action_media=800000
+danger_bg=800000
+severity_error=800000
+severity_warning=804000
+
+[frame]
+caption_buttons=parts
+title_align=left
+titlebar_pad=5
+title_weight=bold
+
+[font]
+face=wine-sans
+size=13
+
+[metrics]
+frame=4
+frame_fixed=3
+caption_width=16
+caption_height=14
+caption_gap=2
+checkbox=13
+radio=12
+scrollbar=16
+arrow=16
+field_frame=2
+focus_inset=4
+
+# Rows between slashes, x inked.
+[glyphs]
+tick=......x/.....xx/x...xxx/xx.xxx./xxxxx../.xxx.../..x....
+radio-ground=............/............/....xxxx..../...xxxxxx.../..xxxxxxxx../..xxxxxxxx../..xxxxxxxx../..xxxxxxxx../...xxxxxx.../....xxxx..../............/............
+radio-dark=....xxxx..../..xx....xx../.x........../.x........../x.........../x.........../x.........../x.........../.x........../.x........../............/............
+radio-black=............/....xxxx..../..xx....xx../..x........./.x........../.x........../.x........../.x........../..x........./............/............/............
+radio-light=............/............/............/.........x../..........x./..........x./..........x./..........x./.........x../..xx....xx../....xxxx..../............
+radio-white=............/............/..........x./..........x./...........x/...........x/...........x/...........x/..........x./..........x./..xx....xx../....xxxx....
+dot=.xx./xxxx/xxxx/.xx.
+up=...x.../..xxx../.xxxxx./xxxxxxx
+down=xxxxxxx/.xxxxx./..xxx../...x...
+left=...x/..xx/.xxx/xxxx/.xxx/..xx/...x
+right=x.../xx../xxx./xxxx/xxx./xx../x...
+spin-up=..x../.xxx./xxxxx
+spin-down=xxxxx/.xxx./..x..
+cap-close=xx....xx/.xx..xx./..xxxx../...xx.../..xxxx../.xx..xx./xx....xx
+cap-min=xxxxxx/xxxxxx
+cap-max=xxxxxxxxx/xxxxxxxxx/x.......x/x.......x/x.......x/x.......x/x.......x/x.......x/xxxxxxxxx
+cap-restore=..xxxxxx/..xxxxxx/..x....x/xxxxxx.x/xxxxxx.x/x....xxx/x....x../x....x../xxxxxx..
+
+[parts]
+button=fill face + bevel FFFFFF 000000 + inset 1 bevel DFDFDF 808080
+button.pressed=fill face + bevel 000000 FFFFFF + inset 1 bevel 808080 DFDFDF + nudge 1
+button.disabled=as button + text 808080 + emboss FFFFFF
+button.default=fill C0C0C0 + line 000000 + inset 1 bevel FFFFFF 000000 + inset 2 bevel DFDFDF 808080 + text 000000
+button.default.pressed=fill C0C0C0 + line 000000 + inset 1 line 808080 + text 000000 + nudge 1
+button.default.disabled=as button.disabled + text 808080
+
+field=fill face + bevel 808080 FFFFFF + inset 1 bevel 000000 DFDFDF
+field.disabled=fill C0C0C0 + bevel 808080 FFFFFF + inset 1 bevel 000000 DFDFDF
+
+checkbox=fill FFFFFF + bevel 808080 FFFFFF + inset 1 bevel 000000 DFDFDF
+checkbox.checked=as checkbox + glyph tick 000000
+checkbox.disabled=as field.disabled + text 808080 + emboss FFFFFF
+checkbox.checked.disabled=as checkbox.disabled + glyph tick 808080
+
+radio=glyph radio-ground FFFFFF + glyph radio-dark 808080 + glyph radio-black 000000 + glyph radio-light DFDFDF + glyph radio-white FFFFFF
+radio.checked=as radio + glyph dot 000000
+radio.disabled=glyph radio-ground C0C0C0 + glyph radio-dark 808080 + glyph radio-black 000000 + glyph radio-light DFDFDF + glyph radio-white FFFFFF + text 808080 + emboss FFFFFF
+radio.checked.disabled=as radio.disabled + glyph dot 808080
+
+# A scrollbar's pieces, as a window, have their two light lines the other
+# way about from a button's.
+scroll.track=dither C0C0C0 FFFFFF
+scroll.thumb=fill C0C0C0 + bevel DFDFDF 000000 + inset 1 bevel FFFFFF 808080
+scroll.up=as scroll.thumb + glyph up 000000
+scroll.up.pressed=fill C0C0C0 + line 808080 + glyph up 000000 1 1
+scroll.up.disabled=as scroll.thumb + glyph up FFFFFF 1 1 + glyph up 808080
+scroll.down=as scroll.thumb + glyph down 000000
+scroll.down.pressed=fill C0C0C0 + line 808080 + glyph down 000000 1 1
+scroll.down.disabled=as scroll.thumb + glyph down FFFFFF 1 1 + glyph down 808080
+scroll.left=as scroll.thumb + glyph left 000000
+scroll.left.pressed=fill C0C0C0 + line 808080 + glyph left 000000 1 1
+scroll.left.disabled=as scroll.thumb + glyph left FFFFFF 1 1 + glyph left 808080
+scroll.right=as scroll.thumb + glyph right 000000
+scroll.right.pressed=fill C0C0C0 + line 808080 + glyph right 000000 1 1
+scroll.right.disabled=as scroll.thumb + glyph right FFFFFF 1 1 + glyph right 808080
+dropdown.arrow=as scroll.down
+dropdown.arrow.pressed=as scroll.down.pressed
+dropdown.arrow.disabled=as scroll.down.disabled
+spin.up=as scroll.thumb + glyph spin-up 000000
+spin.up.pressed=fill C0C0C0 + line 808080 + glyph spin-up 000000 1 1
+spin.up.disabled=as scroll.thumb + glyph spin-up FFFFFF 1 1 + glyph spin-up 808080
+spin.down=as scroll.thumb + glyph spin-down 000000
+spin.down.pressed=fill C0C0C0 + line 808080 + glyph spin-down 000000 1 1
+spin.down.disabled=as scroll.thumb + glyph spin-down FFFFFF 1 1 + glyph spin-down 808080
+
+window=fill C0C0C0 + bevel DFDFDF 000000 + inset 1 bevel FFFFFF 808080
+caption.minimize=as button + glyph cap-min 000000 -1 3
+caption.minimize.pressed=as button.pressed + glyph cap-min 000000 0 4
+caption.maximize=as button + glyph cap-max 000000
+caption.maximize.pressed=as button.pressed + glyph cap-max 000000 1 1
+caption.maximize.disabled=as button + glyph cap-max FFFFFF 1 1 + glyph cap-max 808080
+caption.restore=as button + glyph cap-restore 000000 -1 0
+caption.restore.pressed=as button.pressed + glyph cap-restore 000000 0 1
+caption.close=as button + glyph cap-close 000000 0 0
+caption.close.pressed=as button.pressed + glyph cap-close 000000 1 1
+focus=dots 000000
+
+[apply]
+desktop.corners=square
+desktop.taskbar.theme=light
+desktop.wallpaper.type=colour
+desktop.background_colour=classic
+desktop.transparency=off
+desktop.shadows=off

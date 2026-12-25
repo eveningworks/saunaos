@@ -93,6 +93,12 @@ int uui_hit(int x, int y, int w, int h, int px, int py);
 // radius (desktop.corners, ui/utheme.h) -- a text field's, a dropdown's.
 void uui_control_frame(struct ugfx_surface *s, int x, int y, int w, int h,
                        uint32_t fill, uint32_t border);
+// A FIELD'S: that frame, or the theme's `field` part -- a text field's, a
+// spinbox's, a dropdown's. uui_field_bg() is the ground the text in it is
+// drawn on, `bg` being the field's own.
+void uui_field_frame(struct ugfx_surface *s, int x, int y, int w, int h,
+                     uint32_t fill, uint32_t border, int disabled);
+uint32_t uui_field_bg(uint32_t bg, int disabled);
 // The Controls radius less `in` pixels, for a face drawn `in` inside an
 // edge -- never below 0.
 int uui_control_radius(int in);
@@ -105,6 +111,11 @@ void uui_stroke_round_rect(struct ugfx_surface *s, int x, int y, int w, int h,
                            int radius, uint32_t c);
 void uui_fill_round_rect(struct ugfx_surface *s, int x, int y, int w, int h,
                          int radius, uint32_t c);
+
+// How much of pixel (px, py) -- counted inward from a corner's outermost
+// row and column -- an `r` px corner covers, 0..255; from a table kept per
+// radius. For a shape these calls do not draw (ui/ustyle.c's gradients).
+uint8_t uui_arc_coverage(int r, int px, int py);
 
 // A SELECTED ITEM'S GROUND (docs/gui-guidelines.md): the soft fill inside
 // a 1px edge, the full accent while the keyboard is on it -- the edge IS
@@ -181,6 +192,11 @@ void uui_draw_chevron_up(struct ugfx_surface *s, int cx, int cy, int size, uint3
 // (may be NULL) in `fg`. Pressed draws a darker fill plus a 1px
 // down-right nudge of the label -- the darker fill alone reads as a
 // colour change rather than a press.
+//
+// Or the theme's `button` part (ui/ustyle.h), `button.default` on the
+// accent: uui_button_face() is the one it draws, NULL when it gives none.
+struct ustyle_face;
+const struct ustyle_face *uui_button_face(uint32_t bg, enum uui_state state);
 void uui_button_draw(struct ugfx_surface *s, int x, int y, int w, int h,
                       const char *label, uint32_t bg, uint32_t fg,
                       enum uui_state state);

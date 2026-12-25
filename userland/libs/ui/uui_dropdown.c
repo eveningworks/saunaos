@@ -1,5 +1,6 @@
 // dropdown. Split out of uwidgets.c -- see ui/uui_dropdown.h.
 #include "ui/uui_dropdown.h"
+#include "ui/ustyle.h"
 #include "ui/uui_widget.h"  // the ops table the focus ring takes
 #include "ui/uui_popup.h"
 #include "keyboard.h" // KEY_* codes, as delivered by WIN_EV_KEY
@@ -130,12 +131,23 @@ void uui_dropdown_draw(struct ugfx_surface *s, const struct uui_dropdown *d) {
     uint32_t bg = UUI_COLOR(d->bg, UTHEME_WHITE), border = UUI_COLOR(d->border, UTHEME_OUTLINE);
     uint32_t fg = UUI_COLOR(d->fg, UTHEME_TEXT);
     if (d->disabled) fg = uui_state_bg(fg, UUI_STATE_DISABLED);
-    uui_control_frame(s, d->x, d->y, d->w, d->h, bg, border);
+    uui_field_frame(s, d->x, d->y, d->w, d->h, bg, border, d->disabled);
+    const struct ustyle_face *arrow = ustyle_face(USTYLE_DROPDOWN_ARROW, d->disabled ? UUI_STATE_DISABLED
+                                                  : d->open ? UUI_STATE_PRESSED : UUI_STATE_REST);
+    int edge = ustyle_metric(USTYLE_M_FIELD_FRAME, 1), aw = arrow ? ustyle_metric(USTYLE_M_ARROW, ugfx_char_h()) : 0;
+    if (arrow) bg = uui_field_bg(bg, d->disabled);
 
     const char *label = (d->list.selected >= 0 && d->list.selected < d->list.count)
                             ? d->list.items[d->list.selected] : "";
     ugfx_draw_string_clipped(s, d->x + 6, d->y + (d->h - ugfx_char_h()) / 2,
-                              d->w - 24, label, fg, bg);
+                              arrow ? d->w - 8 - edge - aw : d->w - 24, label, fg, bg);
+    if (arrow) {
+        ustyle_draw(s, arrow, d->x + d->w - edge - aw, d->y + edge, aw, d->h - 2 * edge, UTHEME_BUTTON_BG);
+        // Inside the box, clear of the button -- Windows' own place for it.
+        if (d->focused && !d->open)
+            uui_focus_ring(s, d->x + edge + 1, d->y + edge + 1, d->w - 2 * edge - aw - 2, d->h - 2 * edge - 2);
+        return;
+    }
 
     // A caret so it reads as a dropdown rather than a text field.
     int cx = d->x + d->w - 14, cy = d->y + d->h / 2 - 2;

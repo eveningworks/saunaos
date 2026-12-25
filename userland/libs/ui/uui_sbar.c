@@ -124,6 +124,9 @@ int uui_sbar_press(struct uui_sbar *b, int cx, int cy) {
     // The trough PAGES (guidelines, point 3), keeping one line of context.
     int page = b->visible - (b->step > 0 ? b->step : 1);
     if (page < 1) page = 1;
+    // An arrow button, on a theme that draws them: one line.
+    if (z == UUI_SB_UP) return UUI_SBAR_TOOK | move_to(b, b->top - (b->step > 0 ? b->step : 1));
+    if (z == UUI_SB_DOWN) return UUI_SBAR_TOOK | move_to(b, b->top + (b->step > 0 ? b->step : 1));
     if (z == UUI_SB_ABOVE) return UUI_SBAR_TOOK | move_to(b, b->top - page);
     if (z == UUI_SB_BELOW) return UUI_SBAR_TOOK | move_to(b, b->top + page);
     return UUI_SBAR_TOOK;

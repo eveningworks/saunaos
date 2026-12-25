@@ -382,10 +382,11 @@ static inline int wm_can_own(const struct window *w) {
 // lookup), so recomputing this on every use costs nothing.
 #define WM_TITLEBAR_H utheme_titlebar_h()   // the font's height plus the theme's padding
 
-// The content area is everything below the title bar, inset by the 1px
-// border. All four are in screen coordinates / pixels.
+// The content area is everything below the title bar, inset by the
+// border (wm_frame_w()). All four are in screen coordinates / pixels.
 // What toywm's frame adds around a window's content: 0 for one that
 // draws its own (a popup, fullscreen, WIN_HINT_NO_DECOR).
+int wm_frame_w(const struct window *win);    // the border, each side
 int wm_chrome_w(const struct window *win);
 int wm_chrome_h(const struct window *win);
 int window_content_x(const struct window *win);

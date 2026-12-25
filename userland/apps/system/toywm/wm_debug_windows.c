@@ -298,7 +298,7 @@ static void cmd_probe(struct dbg_out *o, int px, int py, int json) {
         int edges = 0;
         if (wm_find_resize_zone(px, py, &edges) == i) {
             region = "resize-edge";
-        } else if (window_has_chrome(w) && py < w->y + WM_TITLEBAR_H) {
+        } else if (window_has_chrome(w) && py < window_content_y(w)) {
             static const char *const btn[] = {
                 "minimize-button", "maximize-button", "close-button"};
             int kind = title_btn_at(w, px, py);

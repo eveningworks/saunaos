@@ -742,6 +742,7 @@ Full entries: [`docs/tools/gen.md`](tools/gen.md).
 - `gen_music.py` -- the music files that ship with SaunaOS: MP3s, and
 - `gen_ne.py` -- build a Win16 (NE) executable from one NASM source
 - `gen_next_up.py` -- regenerate the "Next up" section of docs/roadmap/roadmap.md
+- `gen_pixfont.py` -- Turn a bitmap font's strikes into TrueType files whose outlines are pixels
 - `gen_roadmap.py` -- keep docs/roadmap/roadmap.md to the work NOT yet built
 - `gen_saver_thumbs.py` -- Draw each screensaver's gallery picture: data/wm/savers/<name>.jpg
 - `gen_section_tocs.py` -- a list of its sections at the top of each skill reference and each doc over 150 KB

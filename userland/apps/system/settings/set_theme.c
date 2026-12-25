@@ -22,16 +22,10 @@
 // One loaded theme per card, keyed by its stem: a card redraws on every
 // hover, and parsing a file per paint would be the slow part.
 #define TILE_CACHE 24
-static struct { char stem[UTHEME_STEM_MAX]; struct utheme t; int light_bar; int corner; } g_tile[TILE_CACHE];
+static struct { char stem[UTHEME_STEM_MAX]; struct utheme t; struct uui_themepreview p; } g_tile[TILE_CACHE];
 static int g_tile_n;
 
 void theme_tiles_reset(void) { g_tile_n = 0; }
-
-static int corner_of(const char *preset) {
-    if (!strcmp(preset, "square")) return 0;
-    if (!strcmp(preset, "round")) return 12;
-    return 8;
-}
 
 static int tile_for(const char *stem) {
     for (int i = 0; i < g_tile_n; i++) if (!strcmp(g_tile[i].stem, stem)) return i;
@@ -40,8 +34,8 @@ static int tile_for(const char *stem) {
     struct utheme_bundle b;
     strlcpy(g_tile[i].stem, stem, sizeof g_tile[i].stem);
     utheme_load(stem, &g_tile[i].t, &b);
-    g_tile[i].light_bar = !strcmp(b.value[1], "light");     // desktop.taskbar.theme
-    g_tile[i].corner = corner_of(b.value[0][0] ? b.value[0] : "small");
+    uui_themepreview_init(&g_tile[i].p, &g_tile[i].t);
+    uui_themepreview_bundle(&g_tile[i].p, &b);
     return i;
 }
 
@@ -50,10 +44,7 @@ void theme_tile(struct ugfx_surface *s, int i, int x, int y, int w, int h, void 
     if (i < 0 || i >= sl->choice_count) return;
     int k = tile_for(sl->choice_raw[i]);
     if (k < 0) return;
-    struct uui_themepreview p;
-    uui_themepreview_init(&p, &g_tile[k].t);
-    p.taskbar_light = g_tile[k].light_bar;
-    p.corner = g_tile[k].corner;
+    struct uui_themepreview p = g_tile[k].p;
     p.x = x; p.y = y; p.w = w; p.h = h;
     uui_themepreview_draw(s, &p);
 }
@@ -183,8 +174,9 @@ static void import_chosen(void *ctx, const char *path) {
     } else if (utheme_path(stem, dst, sizeof dst)) {
         snprintf(g_status, sizeof g_status, "A theme named %s is already here", stem);
     } else {
-        int ok = utheme_own_path(stem, dst, sizeof dst) && utheme_save(dst, &t, &b, "Imported");
+        int lost = 0, ok = utheme_own_path(stem, dst, sizeof dst) && utheme_import(stem, &t, &b, &lost);
         if (!ok) snprintf(g_status, sizeof g_status, "Could not write %s", dst);
+        else if (lost) snprintf(g_status, sizeof g_status, "Imported %s -- %d picture(s) could not be read", t.name, lost);
         else if (bad) snprintf(g_status, sizeof g_status, "Imported %s -- %d colour(s) were not valid and use Light's", t.name, bad);
         else snprintf(g_status, sizeof g_status, "Imported %s", t.name);
         ulogf("settings: theme import %s -> %s %s bad %d\n", path, dst, ok ? "ok" : "FAILED", bad);

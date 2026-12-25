@@ -24,6 +24,7 @@ struct uui_caption {
     int w, h;       // one button
     int y;          // its top, below the top of the bar
     int gap;        // between two
+    int close_gap;  // before the close button, when it is not `gap`
     int margin;     // after the last, to the bar's end
     int size;       // the square its glyph is drawn in, centred
 };

@@ -69,7 +69,7 @@ int ttf_open_index(struct ttf_font *f, const uint8_t *data, uint32_t len, int in
     int otto = ver == TAG('O', 'T', 'T', 'O');
     if (ver != 0x00010000u && ver != TAG('t', 'r', 'u', 'e') && !otto) return 0;
 
-    uint32_t kern_off = 0, kern_len = 0;
+    uint32_t kern_off = 0, kern_len = 0, gasp = 0, gasp_len = 0;
     uint32_t num_tables = rd_u16(f, dir + 4);
     if (num_tables == 0 || num_tables > 512) return 0;
     if (!in_range(f, dir + 12, num_tables * 16)) return 0;
@@ -89,6 +89,7 @@ int ttf_open_index(struct ttf_font *f, const uint8_t *data, uint32_t len, int in
         case TAG('h', 'h', 'e', 'a'): f->hhea = off; break;
         case TAG('m', 'a', 'x', 'p'): f->maxp = off; break;
         case TAG('k', 'e', 'r', 'n'): kern_off = off; kern_len = tlen; break;
+        case TAG('g', 'a', 's', 'p'): gasp = off; gasp_len = tlen; break;
         case TAG('n', 'a', 'm', 'e'): f->name = off; f->name_len = tlen; break;
         case TAG('O', 'S', '/', '2'): f->os2 = off; f->os2_len = tlen; break;
         case TAG('V', 'D', 'M', 'X'): f->vdmx = off; f->vdmx_len = tlen; break;
@@ -154,6 +155,15 @@ int ttf_open_index(struct ttf_font *f, const uint8_t *data, uint32_t len, int in
             }
             if (sub_len < 14) break; // a zero-length subtable would loop forever
             p += sub_len;
+        }
+    }
+    // One range, every size, no flags: see struct ttf_font's `strike`.
+    if (gasp && gasp_len >= 8 && rd_u16(f, gasp + 2) == 1 && rd_u16(f, gasp + 4) == 0xFFFF &&
+        rd_u16(f, gasp + 6) == 0) {
+        uint32_t ppem = rd_u16(f, f->head + 46);
+        if (ppem >= 6 && ppem <= 64) {
+            f->strike = (uint16_t)ppem;
+            f->no_hint = 1;
         }
     }
     find_blues(f);

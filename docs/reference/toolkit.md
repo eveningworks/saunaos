@@ -155,6 +155,7 @@
 | `utags.h` | utags -- what a sound file says about itself: title, artist, album, and an embedded picture. |
 | `utar.h` | TAR ARCHIVES, plain or gzipped, and a lone .gz file -- reading members out, listing them, and writing a new archive. |
 | `utest.h` | The harness every self-checking /tests program reports through: a banner, one line per check, and ONE epilogue line in the shape tools/tests/gate/usertest_run.py knows by default -- |
+| `uthemepath.h` | Where a `.theme` file is, and the font the chosen one names. |
 | `utmppath.h` | A SCRATCH PATH IN ONE EXPRESSION, for ring 3. |
 | `utrace.h` | strace's records (abi/trace_abi.h) as text -- the decoding half of /bin/strace, kdump's to the kernel's ktrace. |
 | `utrash.h` | THE RECYCLE BIN: a delete that can be taken back, on the freedesktop Trash specification's layout so a Linux desktop reading the same disk sees the same bin. |
@@ -248,6 +249,7 @@ Private seams of a split module, not for apps: `ttf_internal.h`, `uimg_jpeg_int.
 | `unotify.h` | Notifications: one call for any program, a window or none -- the compositor keeps it in the history the clock's card shows, applies Do Not Disturb and each app's own setting, and the desktop shell... |
 | `upile.h` | DEBRIS THAT FALLS, BOUNCES AND PILES UP at the bottom of a picture -- the Desktop cube's chips (apps/savers/cube/cube.c), and anything else that sheds bits onto a floor. |
 | `usolid.h` | A textured solid -- a cube, a pyramid or a ball -- that folds up out of one flat face, tumbles, and bounces around a screen. |
+| `ustyle.h` | ustyle -- how a theme DRAWS the parts of the desktop: a button, a check box, a scrollbar's thumb, a window's frame. |
 | `utext.h` | utext -- a wrapped, scrollable, editable text buffer with a cursor and a selection. |
 | `utextflow.h` | utextflow -- PLAIN TEXT IN LINES, PROPORTIONALLY: where each line of a string breaks at a pixel width, where character `index` is drawn, and which index a point is nearest. |
 | `utheme.h` | The ring-3 toolkit's THEME: a PALETTE (colour roles, Qt's QPalette / GTK's named colours) and METRICS (font-derived sizes and spacing, Qt's QStyle). |

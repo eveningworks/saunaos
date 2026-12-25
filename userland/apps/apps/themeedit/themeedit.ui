@@ -51,6 +51,7 @@ window #main app-id=themeedit resizable focus="themes pick caption_buttons title
                                     item "Discs" id=discs
                                     item "Rectangles" id=rectangles
                                     item "Arrows" id=arrows
+                                    item "The theme's own" id=own
                                 }
                             }
                             row fill-w {

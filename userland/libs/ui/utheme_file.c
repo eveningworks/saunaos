@@ -1,5 +1,6 @@
 // Theme files -- see ui/utheme_file.h and docs/design/theme-design.md.
 #include "ui/utheme_file.h"
+#include "ui/ustyle.h"
 #include "base/uconf.h"
 #include "base/usetting.h"
 #include "base/udatadir.h"
@@ -75,16 +76,6 @@ int utheme_parse_colour(const char *s, uint32_t *out) {
     return 1;
 }
 
-int utheme_stem_ok(const char *stem) {
-    size_t n = stem ? strlen(stem) : 0;
-    if (n == 0 || n >= UTHEME_STEM_MAX) return 0;
-    for (size_t i = 0; i < n; i++) {
-        char c = stem[i];
-        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-')) return 0;
-    }
-    return 1;
-}
-
 int utheme_stem_from_name(const char *name, char *out, size_t cap) {
     size_t n = 0;
     for (const char *p = name; *p && n + 1 < cap; p++) {
@@ -103,42 +94,6 @@ static int stem_path(const char *dir, const char *stem, char *out, size_t cap) {
     return n > 0 && (size_t)n < cap;
 }
 
-// The person's folder, or 0 for root (base/uconf.h's rule: a root
-// process never reads or writes a person's files).
-static int user_dir(char *out, size_t cap) {
-    if (geteuid() == 0) return 0;
-    char *p = udatadir_home(UTHEME_USER_DIR);
-    int ok = p && strlen(p) < cap;
-    if (ok) strlcpy(out, p, cap);
-    free(p);
-    return ok;
-}
-
-int utheme_dir(int i, char *out, size_t cap) {
-    if (i < 0) return 0;
-    if (user_dir(out, cap)) { if (i-- == 0) return 1; }
-    const char *fixed[] = { UTHEME_LOCAL_DIR, UTHEME_SHIPPED_DIR };
-    if (i >= 2) return 0;
-    strlcpy(out, fixed[i], cap);
-    return 1;
-}
-
-int utheme_path(const char *stem, char *out, size_t cap) {
-    if (!utheme_stem_ok(stem)) return 0;
-    char dir[UTHEME_PATH_MAX];
-    // THROUGH THE CONFIG CACHE, not access(): it remembers a missing file
-    // too, and the theme is read through it next anyway -- so a desktop
-    // that trusts the cache (base/uconf.h) asks the disk nothing here.
-    for (int i = 0; utheme_dir(i, dir, sizeof dir); i++) {
-        if (!stem_path(dir, stem, out, cap)) continue;
-        struct etc_config_buf buf;
-        int there = uconf_load(out, &buf);
-        etc_config_buf_free(&buf);
-        if (there) return 1;
-    }
-    return 0;
-}
-
 int utheme_is_shipped(const char *stem) {
     char p[UTHEME_PATH_MAX];
     return utheme_stem_ok(stem) && stem_path(UTHEME_SHIPPED_DIR, stem, p, sizeof p) &&
@@ -148,7 +103,7 @@ int utheme_is_shipped(const char *stem) {
 int utheme_own_path(const char *stem, char *out, size_t cap) {
     char dir[UTHEME_PATH_MAX];
     if (!utheme_stem_ok(stem)) return 0;
-    if (user_dir(dir, sizeof dir)) {
+    if (utheme_user_dir(dir, sizeof dir)) {
         char *made = udatadir_prepare(UTHEME_USER_DIR "/x");   // its folders, the person's
         free(made);
         mkdir(dir, 0755);
@@ -163,7 +118,7 @@ int utheme_own_path(const char *stem, char *out, size_t cap) {
 int utheme_is_own(const char *stem) {
     char dir[UTHEME_PATH_MAX], p[UTHEME_PATH_MAX];
     if (!utheme_stem_ok(stem)) return 0;
-    if (!user_dir(dir, sizeof dir)) {
+    if (!utheme_user_dir(dir, sizeof dir)) {
         if (geteuid() != 0) return 0;
         strlcpy(dir, UTHEME_LOCAL_DIR, sizeof dir);
     }
@@ -175,10 +130,29 @@ static int word_of(const char *v, const char *const *words, int n, int *out) {
     return 0;
 }
 
-static const char *const CAPTION_WORD[UTHEME_CAPTION_COUNT] = { "disc", "rect", "quiet", "round" };
+static const char *const CAPTION_WORD[UTHEME_CAPTION_COUNT] = { "disc", "rect", "quiet", "round", "parts" };
 static const char *const ALIGN_WORD[] = { "left", "center" };
+static const char *const WEIGHT_WORD[] = { "normal", "bold" };
 #define PAD_MIN 4
 #define PAD_MAX 20
+
+// Where the pictures of the theme at `path` are: a folder beside the file
+// with its stem -- or, `[style] pictures=`, another theme's, which is what a
+// theme saved from one with pictures names. "" when there is none.
+static void picture_dir(const char *path, const struct etc_config_buf *buf, char *out, size_t cap) {
+    char stem[UTHEME_STEM_MAX];
+    if (etc_config_buf_get_in(buf, "style", "pictures", stem, sizeof stem) && utheme_stem_ok(stem)) {
+        char dir[UTHEME_PATH_MAX];
+        for (int i = 0; utheme_dir(i, dir, sizeof dir); i++)
+            if (snprintf(out, cap, "%s/%s", dir, stem) < (int)cap && access(out, F_OK) == 0) return;
+        out[0] = '\0';
+        return;
+    }
+    size_t n = strlen(path), ext = strlen(".theme");
+    if (n <= ext || n - ext >= cap || strcmp(path + n - ext, ".theme")) { out[0] = '\0'; return; }
+    memcpy(out, path, n - ext);
+    out[n - ext] = '\0';
+}
 
 int utheme_load_path(const char *path, struct utheme *out, struct utheme_bundle *b,
                      int *rejected) {
@@ -206,6 +180,9 @@ int utheme_load_path(const char *path, struct utheme *out, struct utheme_bundle 
     if (etc_config_buf_get_in(buf, "frame", "title_align", v, sizeof v)) {
         if (word_of(v, ALIGN_WORD, 2, &w)) out->title_align = (uint8_t)w; else bad++;
     }
+    if (etc_config_buf_get_in(buf, "frame", "title_weight", v, sizeof v)) {
+        if (word_of(v, WEIGHT_WORD, 2, &w)) out->title_bold = (uint8_t)w; else bad++;
+    }
     if (etc_config_buf_get_in(buf, "frame", "titlebar_pad", v, sizeof v)) {
         uint32_t pad;
         if (k_parse_u32(v, &pad) && pad >= PAD_MIN && pad <= PAD_MAX) out->titlebar_pad = (uint8_t)pad;
@@ -213,6 +190,9 @@ int utheme_load_path(const char *path, struct utheme *out, struct utheme_bundle 
     }
     for (int i = 0; b && i < UTHEME_BUNDLE_COUNT; i++)
         etc_config_buf_get_in(buf, "apply", utheme_bundle_names[i], b->value[i], sizeof b->value[i]);
+    char dir[UTHEME_PATH_MAX];
+    picture_dir(path, buf, dir, sizeof dir);
+    out->style = ustyle_from_conf(buf, dir, &bad);
     etc_config_buf_free(buf);
     if (rejected) *rejected = bad;
     return 1;
@@ -224,8 +204,8 @@ int utheme_load(const char *stem, struct utheme *out, struct utheme_bundle *b) {
     return utheme_load_path(path, out, b, 0);
 }
 
-int utheme_save(const char *path, const struct utheme *t, const struct utheme_bundle *b,
-                const char *description) {
+static int save_as(const char *path, const struct utheme *t, const struct utheme_bundle *b,
+                   const char *description, const char *pictures) {
     char tmp[UTHEME_PATH_MAX + 8];
     if (snprintf(tmp, sizeof tmp, "%s.tmp", path) >= (int)sizeof tmp) return 0;
     FILE *f = fopen(tmp, "w");
@@ -244,6 +224,9 @@ int utheme_save(const char *path, const struct utheme *t, const struct utheme_bu
     fprintf(f, "\n[frame]\ncaption_buttons=%s\ntitle_align=%s\ntitlebar_pad=%u\n",
             CAPTION_WORD[t->caption_style < UTHEME_CAPTION_COUNT ? t->caption_style : 0], ALIGN_WORD[t->title_align ? 1 : 0],
             (unsigned)t->titlebar_pad);
+    if (t->title_bold) fputs("title_weight=bold\n", f);
+    if (pictures[0]) fprintf(f, "\n[style]\npictures=%s\n", pictures);
+    fputs(ustyle_source(t->style), f);
     int any = 0;
     for (int i = 0; b && i < UTHEME_BUNDLE_COUNT; i++) {
         if (!b->value[i][0]) continue;
@@ -256,13 +239,70 @@ int utheme_save(const char *path, const struct utheme *t, const struct utheme_bu
     return sys_rename(tmp, path) == 0;
 }
 
+int utheme_save(const char *path, const struct utheme *t, const struct utheme_bundle *b, const char *description) {
+    return save_as(path, t, b, description, ustyle_pictures(t->style));
+}
+
+int utheme_import(const char *stem, const struct utheme *t, const struct utheme_bundle *b, int *lost) {
+    char path[UTHEME_PATH_MAX], dir[UTHEME_PATH_MAX];
+    *lost = 0;
+    if (!utheme_own_path(stem, path, sizeof path)) return 0;
+    int has = ustyle_pictures(t->style)[0] != 0;
+    if (has) {
+        strlcpy(dir, path, sizeof dir);
+        dir[strlen(dir) - strlen(".theme")] = '\0';
+        mkdir(dir, 0755);   // there already is fine: the copies say what went wrong
+        *lost = ustyle_copy_pictures(t->style, dir);
+    }
+    return save_as(path, t, b, "Imported", has ? stem : "");
+}
+
+// WHAT A THEME CHANGED IS GIVEN BACK WHEN IT IS LEFT: the person's own
+// file remembers, for each setting a theme wrote, what was there before
+// and what was written. The next theme that does not name the setting puts
+// the first back -- unless the person has changed it since, which is
+// theirs. A theme after a theme keeps the value from before the first.
+// (The font needs none of this: base/uthemepath.h.)
+#define BEFORE "theme-before.conf"
+
+// Is what setting `i` holds a theme's doing? `was` is then what to give back.
+static int theme_wrote(int i, char *now, char *was, size_t cap) {
+    const char *name = utheme_bundle_names[i];
+    char wrote[SETTING_ABI_VALUE_MAX] = "";
+    uconf_get_in(BEFORE, "wrote", name, wrote, sizeof wrote);
+    return usetting_get(name, now, cap) > 0 && wrote[0] && !strcmp(wrote, now) &&
+           uconf_get_in(BEFORE, "was", name, was, cap);
+}
+
+static void give_back(int i) {
+    char now[SETTING_ABI_VALUE_MAX] = "", was[SETTING_ABI_VALUE_MAX] = "";
+    // Refused (what it Requires= is not so now): still owed, to the next theme.
+    if (theme_wrote(i, now, was, sizeof now) && usetting_set(utheme_bundle_names[i], was) <= 0) return;
+    if (uconf_get_in(BEFORE, "wrote", utheme_bundle_names[i], now, sizeof now) && now[0])
+        uconf_set_in(BEFORE, "wrote", utheme_bundle_names[i], "");
+}
+
+static int bundle_apply(int i, const char *want) {
+    const char *name = utheme_bundle_names[i];
+    char now[SETTING_ABI_VALUE_MAX] = "", was[SETTING_ABI_VALUE_MAX] = "";
+    int ours = theme_wrote(i, now, was, sizeof now);
+    if (usetting_set(name, want) <= 0) return 0;
+    if (!now[0]) return 1;
+    uconf_set_in(BEFORE, "was", name, ours ? was : now);
+    uconf_set_in(BEFORE, "wrote", name, want);
+    return 1;
+}
+
 int utheme_apply(const char *stem) {
     struct utheme t;
     struct utheme_bundle b;
     if (!utheme_load(stem, &t, &b)) return -1;
     int n = 0;
-    for (int i = 0; i < UTHEME_BUNDLE_COUNT; i++)
-        if (b.value[i][0] && usetting_set(utheme_bundle_names[i], b.value[i]) > 0) n++;
+    // Backwards, and before anything is written: a setting refuses a value
+    // while the one it Requires= does not hold (the colour, once the type is
+    // a picture again).
+    for (int i = UTHEME_BUNDLE_COUNT - 1; i >= 0; i--) if (!b.value[i][0]) give_back(i);
+    for (int i = 0; i < UTHEME_BUNDLE_COUNT; i++) if (b.value[i][0]) n += bundle_apply(i, b.value[i]);
     // A theme brings its own title bar; the pick of another is made after it.
     usetting_set("desktop.titlebar", "theme");
     usetting_set("desktop.theme", stem);

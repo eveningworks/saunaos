@@ -132,10 +132,10 @@ static void settings_published(void) {
     // drawn from it, and a damage-limited frame would leave the rest in
     // the old colours -- the font change's reason for wm_render_reset().
     struct utheme before = *utheme_current();
-    int bar = WM_TITLEBAR_H;
+    struct wm_chrome_size chrome = wm_chrome_size();
     utheme_settings_reload();
     if (memcmp(&before, utheme_current(), sizeof before)) wm_render_reset();
-    wm_titlebar_changed(bar);
+    wm_chrome_changed(chrome);
 }
 
 const char *wm_watch_path(enum wm_topic t) { return (unsigned)t < WM_TOPIC_COUNT ? PATH[t] : 0; }

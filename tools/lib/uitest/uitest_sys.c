@@ -613,6 +613,7 @@ struct setting {
     // uitest_kernel_setting()'s: listed by COUNT/INFO, as the kernel
     // registry lists its own, and an INT refused outside min..max.
     int listed, type, min, max;
+    const char *req, *req_value;   // uitest_setting_requires()'s, borrowed
 };
 static struct setting *g_settings;
 static uint32_t g_generation = 1;
@@ -645,6 +646,18 @@ void uitest_kernel_setting(const char *name, const char *value, int type, int mi
     uitest_setting(name, value);
     for (struct setting *s = g_settings; s; s = s->next)
         if (!strcmp(s->name, name)) { s->listed = 1; s->type = type; s->min = min; s->max = max; }
+}
+
+void uitest_setting_requires(const char *name, const char *other, const char *value) {
+    for (struct setting *s = g_settings; s; s = s->next)
+        if (!strcmp(s->name, name)) { s->req = other; s->req_value = value; }
+}
+
+static int unmet(const struct setting *s) {
+    const struct setting *o = g_settings;
+    if (!s->req) return 0;
+    while (o && strcmp(o->name, s->req)) o = o->next;
+    return o && strcmp(o->value, s->req_value);
 }
 
 static struct setting *listed_at(int index) {
@@ -704,6 +717,7 @@ int sys_setting(struct setting_msg *m) {
     case SETTING_OP_SET:
         while (s && strcmp(s->name, m->name)) s = s->next;
         if (!s) { g_errno = 2; return -1; }
+        if (unmet(s)) { m->result = SETTING_INVALID; return 0; }
         if (s->listed) {
             char *end = 0;
             long v = strtol(m->value, &end, 10);

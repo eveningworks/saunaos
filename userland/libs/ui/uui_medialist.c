@@ -181,6 +181,8 @@ static int ml_press(void *w, int cx, int cy, unsigned mods) {
             m->scroll -= m->h;
         } else if (zone == UUI_SB_BELOW) {
             m->scroll += m->h;
+        } else if (zone == UUI_SB_UP || zone == UUI_SB_DOWN) {
+            m->scroll += zone == UUI_SB_UP ? -ugfx_char_h() * 2 : ugfx_char_h() * 2;
         }
         clamp_scroll(m);
         return 1;

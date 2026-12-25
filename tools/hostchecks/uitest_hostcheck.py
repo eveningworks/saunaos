@@ -150,6 +150,27 @@ LIBC_OWN = ["userland/libs/libc/stat.c", "userland/libs/libc/time.c", "userland/
 # Each control: (source, before, after, cases that must go red). The edit
 # is applied to a COPY; the checked-in file is never touched.
 CONTROLS = [
+    # -- a theme's own parts (ustyle): the corner, the ground, a name, the way back --
+    ("userland/libs/ui/ustyle.c",
+     "            ugfx_fill_rect(s, X + W - 1, Y, 1, H - 1, b);",
+     "            ugfx_fill_rect(s, X + W - 1, Y + 1, 1, H - 2, b);",
+     ["ustyle"]),
+    ("userland/libs/ui/ustyle.c",
+     "    if (n == 0 || n >= sizeof st->pics[0].name || name[0] == '.') return -1;\n    for (size_t i = 0; i < n; i++) {",
+     "    if (n == 0 || n >= sizeof st->pics[0].name) return -1;\n    for (size_t i = n; i < n; i++) {",
+     ["ustyle"]),
+    ("userland/libs/ui/ustyle.c",
+     "    if (++b->read > LAYERS_MAX || ",
+     "    if (",
+     ["ustyle"]),
+    ("userland/libs/ui/utheme_file.c",
+     "    for (int i = UTHEME_BUNDLE_COUNT - 1; i >= 0; i--) if (!b.value[i][0]) give_back(i);",
+     "    for (int i = 0; i < UTHEME_BUNDLE_COUNT; i++) if (!b.value[i][0]) give_back(i);",
+     ["ustyle"]),
+    ("userland/libs/media/ttf.c",
+     "            f->strike = (uint16_t)ppem;",
+     "            f->strike = 0;",
+     ["ustyle"]),
     # -- the title bar's buttons (caption) --
     ("userland/libs/ui/uui_caption.c",
      "    if (kind == UUI_CAPTION_CLOSE && hot) {",

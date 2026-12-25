@@ -425,6 +425,8 @@ static int press(void *w, int cx, int cy, unsigned mods) {
             l->thumb_grab = cy - ty;
         } else if (z == UUI_SB_ABOVE) l->top -= visible(l);
         else if (z == UUI_SB_BELOW) l->top += visible(l);
+        else if (z == UUI_SB_UP) l->top--;
+        else if (z == UUI_SB_DOWN) l->top++;
         clamp(l);
         unfollow_if_off_end(l);
         return 1;

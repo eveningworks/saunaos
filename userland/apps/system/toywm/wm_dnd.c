@@ -203,7 +203,7 @@ static int target_under(int mx, int my) {
         if (w->state == WIN_MINIMIZED) continue;
         if (!uui_hit(w->x, w->y, w->w, w->h, mx, my)) continue;
         if (w->client_pid == g_src_pid) return SOURCE;
-        if (!w->popup && my < w->y + WM_TITLEBAR_H) return SOURCE;
+        if (!w->popup && my < window_content_y(w)) return SOURCE;
         return wm_client_is_client_window(w) ? i : SOURCE;
     }
     // The desktop itself, a client's window as well -- when there is a shell.

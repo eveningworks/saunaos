@@ -3,6 +3,7 @@
 #include "ui/uui_primitives.h"
 #include <stdlib.h>
 #include "ui/utheme.h"
+#include "ui/ustyle.h"
 #include "ui/ugfx_pix.h"
 
 #define UUI_PRESSED_NUDGE 1
@@ -126,9 +127,19 @@ void uui_draw_chevron_up(struct ugfx_surface *s, int cx, int cy, int size, uint3
         }
 }
 
+const struct ustyle_face *uui_button_face(uint32_t bg, enum uui_state state) {
+    return ustyle_face(bg == UTHEME_ACCENT ? USTYLE_BUTTON_DEFAULT : USTYLE_BUTTON, state);
+}
+
 void uui_button_draw(struct ugfx_surface *s, int x, int y, int w, int h,
                       const char *label, uint32_t bg, uint32_t fg,
                       enum uui_state state) {
+    const struct ustyle_face *f = uui_button_face(bg, state);
+    if (f) {
+        ustyle_draw(s, f, x, y, w, h, bg);
+        ustyle_draw_label(s, f, x, y, w, h, label, fg);
+        return;
+    }
     uint32_t fill = uui_state_bg(bg, state);
     uui_fill_round_rect(s, x, y, w, h, uui_control_radius(0), fill);
     uui_button_draw_label(s, x, y, w, h, label, fg, fill, state);
@@ -156,6 +167,8 @@ void uui_button_draw_label(struct ugfx_surface *s, int x, int y, int w, int h,
 // from its neighbours.
 void uui_focus_ring(struct ugfx_surface *s, int x, int y, int w, int h) {
     if (w <= 0 || h <= 0) return;
+    const struct ustyle_face *f = ustyle_face(USTYLE_FOCUS, UUI_STATE_REST);
+    if (f) { ustyle_draw(s, f, x, y, w, h, UTHEME_ACCENT); return; }
     uui_stroke_round_rect(s, x, y, w, h, uui_control_radius(0), UTHEME_ACCENT);
 }
 
@@ -180,6 +193,34 @@ static uint8_t arc_coverage(int r, int px, int py) {
         }
     }
     return (uint8_t)(in * 255 / 16);
+}
+
+// THE ARC'S COVERAGE, COMPUTED ONCE PER RADIUS: r x r bytes, row by row
+// inward from the corner. Sixteen samples a pixel on every draw was more
+// than half of what a small button cost. A radius past the table (a big
+// capsule) is computed where it is drawn; NULL there. Published whole, so
+// a second thread drawing sees a complete mask or makes its own.
+#define ARC_CACHED 24
+static const uint8_t *arc_mask(int r) {
+    static uint8_t *g_arc[ARC_CACHED + 1];
+    if (r < 1 || r > ARC_CACHED) return 0;
+    uint8_t *m = __atomic_load_n(&g_arc[r], __ATOMIC_ACQUIRE);
+    if (m) return m;
+    m = malloc((size_t)r * (size_t)r);
+    if (!m) return 0;
+    for (int py = 0; py < r; py++)
+        for (int px = 0; px < r; px++) m[py * r + px] = arc_coverage(r, px, py);
+    uint8_t *was = 0;
+    if (!__atomic_compare_exchange_n(&g_arc[r], &was, m, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+        free(m);
+        return was;
+    }
+    return m;
+}
+
+uint8_t uui_arc_coverage(int r, int px, int py) {
+    const uint8_t *m = arc_mask(r);
+    return m ? m[py * r + px] : arc_coverage(r, px, py);
 }
 
 // A requested radius resolved against the rect it has to fit in. Half
@@ -284,7 +325,7 @@ void uui_backdrop_round_rect(struct ugfx_surface *s, int x, int y, int w, int h,
             uint32_t v = mix(brow[px], c, tint_a);
             int cx = i < r ? i : (i >= w - r ? w - 1 - i : -1);
             if (cx >= 0 && cy >= 0) {
-                uint8_t cov = arc_coverage(r, cx, cy);
+                uint8_t cov = uui_arc_coverage(r, cx, cy);
                 if (cov < 255) v = mix(row[px], v, cov);
             }
             row[px] = v;
@@ -303,15 +344,15 @@ void uui_fill_round_rect(struct ugfx_surface *s, int x, int y, int w, int h,
     ugfx_fill_rect(s, x + r, y, w - 2 * r, r, c);          // between the top corners
     ugfx_fill_rect(s, x + r, y + h - r, w - 2 * r, r, c);  // and the bottom ones
 
-    for (int q = 0; q < 4; q++) {
-        for (int py = 0; py < r; py++) {
-            for (int px = 0; px < r; px++) {
-                uint8_t cov = arc_coverage(r, px, py);
-                if (!cov) continue;
-                int sx = (q & 1) ? x + w - 1 - px : x + px;
-                int sy = (q & 2) ? y + h - 1 - py : y + py;
-                ugfx_blend_pixel(s, sx, sy, c, cov);
-            }
+    const uint8_t *m = arc_mask(r);
+    for (int py = 0; py < r; py++) {
+        for (int px = 0; px < r; px++) {
+            uint8_t cov = m ? m[py * r + px] : arc_coverage(r, px, py);
+            if (!cov) continue;
+            ugfx_blend_pixel(s, x + px, y + py, c, cov);
+            ugfx_blend_pixel(s, x + w - 1 - px, y + py, c, cov);
+            ugfx_blend_pixel(s, x + px, y + h - 1 - py, c, cov);
+            ugfx_blend_pixel(s, x + w - 1 - px, y + h - 1 - py, c, cov);
         }
     }
 }
@@ -344,7 +385,7 @@ void uui_blit_round_rect(struct ugfx_surface *s, int x, int y, int w, int h,
     for (int q = 0; q < 4; q++)
         for (int py = 0; py < r; py++)
             for (int qx = 0; qx < r; qx++) {
-                uint8_t cov = arc_coverage(r, qx, py);
+                uint8_t cov = uui_arc_coverage(r, qx, py);
                 if (!cov) continue;
                 int ix = (q & 1) ? w - 1 - qx : qx, iy = (q & 2) ? h - 1 - py : py;
                 ugfx_blend_pixel(s, x + ix, y + iy, px[(size_t)iy * (size_t)stride + ix], cov);
@@ -366,8 +407,8 @@ void uui_stroke_round_rect(struct ugfx_surface *s, int x, int y, int w, int h,
     for (int q = 0; q < 4; q++) {
         for (int py = 0; py < r; py++) {
             for (int px = 0; px < r; px++) {
-                int out = arc_coverage(r, px, py);
-                int in = (px > 0 && py > 0 && r > 1) ? arc_coverage(r - 1, px - 1, py - 1) : 0;
+                int out = uui_arc_coverage(r, px, py);
+                int in = (px > 0 && py > 0 && r > 1) ? uui_arc_coverage(r - 1, px - 1, py - 1) : 0;
                 int cov = out - in;
                 if (cov <= 0) continue;
                 int sx = (q & 1) ? x + w - 1 - px : x + px;
@@ -393,6 +434,19 @@ void uui_control_frame(struct ugfx_surface *s, int x, int y, int w, int h,
     }
     uui_fill_round_rect(s, x, y, w, h, r, border);
     uui_fill_round_rect(s, x + 1, y + 1, w - 2, h - 2, uui_control_radius(1), fill);
+}
+
+void uui_field_frame(struct ugfx_surface *s, int x, int y, int w, int h,
+                     uint32_t fill, uint32_t border, int disabled) {
+    const struct ustyle_face *f = ustyle_face(USTYLE_FIELD, disabled ? UUI_STATE_DISABLED : UUI_STATE_REST);
+    if (f) ustyle_draw(s, f, x, y, w, h, fill);
+    else uui_control_frame(s, x, y, w, h, fill, border);
+}
+
+uint32_t uui_field_bg(uint32_t bg, int disabled) {
+    if (!disabled) return bg;
+    // A theme's disabled field is the page's colour (Windows'), not a wash.
+    return ustyle_face(USTYLE_FIELD, UUI_STATE_DISABLED) ? UTHEME_PANEL_BG : uui_state_bg(bg, UUI_STATE_DISABLED);
 }
 
 int uui_select_radius(int in) {

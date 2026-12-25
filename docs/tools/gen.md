@@ -368,6 +368,13 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   is fetched. `--check` fails on a stale table and only REPORTS one from
   another Unicode version. Re-run when a newer Python brings a newer
   Unicode.
+- **`gen_pixfont.py`** -- `data/fonts/wine-sans.ttf` and its sizes in
+  `data/fonts/strikes/`, from Wine's bitmap MS Sans Serif
+  (`tools/gen/data/ms_sans_serif.sfd`, LGPL): every inked dot becomes a
+  square of outline, the size goes into `lowestRecPPEM`, and a `gasp` table
+  says "no hinting, no smoothing" -- what `media/ttf.c` knows a pixel font
+  by. Needs no FontForge and fetches nothing. `--check` fails when the files
+  do not match the source.
 - **`gen_cursors.py`** -- generates the shipped cursor themes into
   `data/cursors/`, which the Makefile's `seed` target stages onto the
   image. **Into `data/`, NOT `seed/sync/`** -- that tree is gitignored

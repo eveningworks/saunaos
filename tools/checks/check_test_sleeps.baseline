@@ -21,7 +21,7 @@
 3 tools/tests/gui/charmap_test.py
 14 tools/tests/gui/clipboard_test.py
 10 tools/tests/gui/clock_settings_test.py
-10 tools/tests/gui/compositor_death_test.py
+9 tools/tests/gui/compositor_death_test.py
 13 tools/tests/gui/compositor_test.py
 5 tools/tests/sweep/console_bleed_test.py
 47 tools/tests/sweep/console_shell_test.py
@@ -61,7 +61,7 @@
 3 tools/tests/gui/fm_search_filter_test.py
 3 tools/tests/gui/fm_thumb_drag_test.py
 4 tools/tests/gui/focus_state_test.py
-9 tools/tests/gui/folder_options_test.py
+8 tools/tests/gui/folder_options_test.py
 6 tools/tests/sweep/font_test.py
 11 tools/tests/gui/forcequit_test.py
 7 tools/tests/gui/frame_pacing_test.py

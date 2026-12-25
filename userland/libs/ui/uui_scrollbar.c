@@ -1,6 +1,7 @@
 // scrollbar. Split out of uwidgets.c -- see ui/uui_scrollbar.h.
 #include "ui/uui_scrollbar.h"
 #include "ui/utheme.h"
+#include "ui/ustyle.h"
 #include "ui/uui_primitives.h"
 #include "base/ugrow.h"
 
@@ -8,12 +9,18 @@
 // scrollbar
 // ---------------------------------------------------------------------
 
+// The theme draws the bar (ui/ustyle.h), and its arrows.
+static int themed(void) { return ustyle_face(USTYLE_SCROLL_THUMB, UUI_STATE_REST) != 0; }
+static int themed_arrows(void) { return themed() && ustyle_face(USTYLE_SCROLL_UP, UUI_STATE_REST); }
+
 // The TRACK -- the part of the bar the thumb can occupy. With arrows
 // on, it is the strip between them. Everything below works in track
 // coordinates, so the arrows cost one substitution rather than a
 // special case in each function.
 static void sb_track(int y, int h, int bar_w, unsigned flags, int *ty, int *th) {
-    if (flags & UUI_SCROLLBAR_ARROWS) {
+    // A THEME THAT DRAWS ARROWS HAS THEM ON EVERY BAR, whatever the app asked
+    // for -- decided HERE, where every hit test, drag and paint agrees on it.
+    if ((flags & UUI_SCROLLBAR_ARROWS) || themed_arrows()) {
         int a = uui_scrollbar_arrow_h(bar_w);
         if (2 * a < h) { *ty = y + a; *th = h - 2 * a; return; }
         // Too short for arrows AND a track: the track wins, since a
@@ -108,7 +115,7 @@ void uui_scrollbar_natural_size(int *out_w, int *out_h) {
     // free" arriving in the toolkit rather than in a fresh app.
     int cw = ugfx_char_w();
     if (cw <= 0) cw = 8;   // a plausible cell, so the floor is 14 not 6
-    if (out_w) *out_w = cw + 6;
+    if (out_w) *out_w = ustyle_metric(USTYLE_M_SCROLLBAR, cw + 6);
     if (out_h) *out_h = 0; // no preference: as tall as its content area
 }
 
@@ -156,10 +163,39 @@ void uui_scrollbar_draw(struct ugfx_surface *s, int x, int y, int w, int h,
                                scroll_offset, track_bg, thumb_bg, flags, 0);
 }
 
+// A bar out of the theme's parts: the trough, its two arrow buttons, the
+// thumb -- across the whole strip, no inset. 0 when the theme gives none.
+static int draw_themed(struct ugfx_surface *s, int x, int y, int w, int h,
+                       int total, int visible, int offset, unsigned flags) {
+    if (!themed()) return 0;
+    int horiz = (flags & UUI_SCROLLBAR_HORIZ) != 0, fits = total <= visible;
+    int pos = horiz ? x : y, len = horiz ? w : h, thick = horiz ? h : w, tky, tkh;
+    uint32_t face = UTHEME_BUTTON_BG;
+    sb_track(pos, len, thick, flags, &tky, &tkh);
+    const struct ustyle_face *f = ustyle_face(USTYLE_SCROLL_TRACK, UUI_STATE_REST);
+    if (f) ustyle_draw(s, f, horiz ? tky : x, horiz ? y : tky, horiz ? tkh : w, horiz ? h : tkh, face);
+    if (tkh < len) {
+        int a = uui_scrollbar_arrow_h(thick);
+        unsigned st = fits ? UUI_STATE_DISABLED : UUI_STATE_REST;
+        const struct ustyle_face *lo = ustyle_face(horiz ? USTYLE_SCROLL_LEFT : USTYLE_SCROLL_UP, st);
+        const struct ustyle_face *hi = ustyle_face(horiz ? USTYLE_SCROLL_RIGHT : USTYLE_SCROLL_DOWN, st);
+        if (lo) ustyle_draw(s, lo, x, y, horiz ? a : w, horiz ? h : a, face);
+        if (hi) ustyle_draw(s, hi, horiz ? x + w - a : x, horiz ? y : y + h - a, horiz ? a : w, horiz ? h : a, face);
+    }
+    if (fits) return 1;
+    int tp, tl, ms;
+    sb_geometry(tky, tkh, total, visible, offset, &tp, &tl, &ms, flags);
+    record(s, x, y, w, h, tp, tl, tky, tkh, horiz);
+    f = ustyle_face(USTYLE_SCROLL_THUMB, (flags & UUI_SCROLLBAR_HELD) ? UUI_STATE_PRESSED : UUI_STATE_REST);
+    ustyle_draw(s, f, horiz ? tp : x, horiz ? y : tp, horiz ? tl : w, horiz ? h : tl, face);
+    return 1;
+}
+
 void uui_scrollbar_draw_styled(struct ugfx_surface *s, int x, int y, int w, int h,
                                 int total_lines, int visible_rows, int scroll_offset,
                                 uint32_t track_bg, uint32_t thumb_bg, unsigned flags,
                                 const struct uui_scrollbar_style *style) {
+    if (draw_themed(s, x, y, w, h, total_lines, visible_rows, scroll_offset, flags)) return;
     if (!style) style = &uui_scrollbar_style_default;
 
     // The track is drawn whether or not there is anything to scroll: a
@@ -288,13 +324,14 @@ uint32_t uui_scrollbar_overlay_thumb(uint32_t ground, uint32_t ink, int wide) {
 
 int uui_scrollbar_overlay_width(void) {
     int w = ugfx_char_h() - 1;
-    return w < 8 ? 8 : w;
+    return ustyle_metric(USTYLE_M_SCROLLBAR, w < 8 ? 8 : w);
 }
 
 void uui_scrollbar_draw_overlay(struct ugfx_surface *s, int x, int y, int w, int h,
                                 int total_lines, int visible_rows, int scroll_offset,
                                 uint32_t ground, uint32_t ink, int wide, unsigned flags) {
     if (total_lines <= visible_rows) return;
+    if (draw_themed(s, x, y, w, h, total_lines, visible_rows, scroll_offset, flags)) return;
     if (wide < 0) wide = 0;
     if (wide > 255) wide = 255;
     int horiz = (flags & UUI_SCROLLBAR_HORIZ) != 0;

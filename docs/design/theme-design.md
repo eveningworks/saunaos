@@ -3,8 +3,9 @@
 **Status: Built**
 
 A THEME is one file that sets every colour the desktop draws with, the
-look of the window frame, and a handful of the settings that make up a
-desktop's appearance. Picked in System Settings > Appearance, made or
+look of the window frame, a handful of the settings that make up a
+desktop's appearance and -- when it wants to -- the PIXELS of the
+controls themselves ("Parts", below). Picked in System Settings > Appearance, made or
 changed in the Theme Editor. Chosen 2026-10-12 as "B, a global theme"
 from three scopes (the canvas is linked from `docs/decisions.md`'s
 entry on it).
@@ -24,9 +25,10 @@ entry on it).
   colour; no third-party themes.
 
 SaunaOS copies KDE's and Windows' SHAPE: colour roles plus a few frame
-styles drawn in code, plus settings applied as a bundle. It does NOT
-draw from artwork (Aurorae, `.msstyles`): that is "Artwork visual
-styles" on the roadmap.
+styles drawn in code, plus settings applied as a bundle. Since 2026-12-25
+a theme may also draw the controls, with uxtheme's model of PARTS and
+STATES -- in a text file a person can read and write, where Windows has a
+compiled, signed `.msstyles` and KDE an SVG.
 
 ## The file
 
@@ -68,6 +70,97 @@ names a stem; its `ChoiceDir=` lists all three folders, the person's as
   skipped, not written. `config set desktop.theme dark` changes the
   palette and the frame and leaves those settings alone -- Windows'
   split between a `.theme` file and the registry values it writes.
+
+## Parts: a theme that draws the controls
+
+    [parts]
+    button=fill face + bevel FFFFFF 000000 + inset 1 bevel DFDFDF 808080
+    button.pressed=fill face + bevel 000000 FFFFFF + inset 1 bevel 808080 DFDFDF + nudge 1
+    checkbox.checked=as checkbox + glyph tick 000000
+    window=image frame.qoi 6 28 6 6
+
+A line is a PART, its STATE after a dot, and LAYERS painted in order.
+`userland/libs/ui/ustyle.h` is the reader and the painter; its part list is
+the list of what can be themed.
+
+- **Painted**: `fill C`, `line C` (a 1 px frame), `bevel C C` (top and
+  left, bottom and right), `round N C`, `capsule C`, `gradient C C` (alone,
+  or after `round N` or `capsule`), `dither C C` (a trough's checkerboard),
+  `dots C` (a focus ring), `glyph NAME C [dx dy]`, and `image FILE L T R B`
+  -- a QOI, PNG or other picture whose four borders are kept and whose
+  middle is stretched. `inset N` before one draws it N px further in.
+- **Said about the label**: `text C`, `emboss C` (Windows' greyed text),
+  `nudge N` (a pressed label's move).
+- **`as PART[.STATE]`** takes another line's layers first.
+- **A colour** is `RRGGBB`, a role's own key (`accent`), so one set of parts
+  serves many palettes, or `face`: the colour the widget was going to use.
+- **States**: `.hover`, `.pressed`, `.disabled`, `.checked` and
+  `.checked.` with each of them; a window has `.inactive`. A state the file
+  leaves out is drawn as the nearest one it gives -- but a check box or a
+  radio button with no `.checked` draws its ticked state itself.
+- **`[glyphs]`**: a name and its rows between slashes, `x` inked. (`#`
+  would start a comment.) Drawn dot for dot, doubled from 200 %, never
+  smoothed.
+- **`[metrics]`**: `frame`, `frame_fixed` (a dialog's), `checkbox`,
+  `radio`, `scrollbar`, `arrow`, `caption_width`, `caption_height`,
+  `caption_gap`, `field_frame`, `focus_inset`, in pixels at 100 %.
+- **`[frame] caption_buttons=parts`** draws the title bar's buttons from
+  `caption.*`; `title_weight=bold` its text.
+- **Pictures** are read from the folder beside the theme with its stem's
+  name, by FILE NAME only; `[style] pictures=STEM` names another theme's
+  folder, which is what a saved copy carries. Importing a theme copies them
+  into the person's own.
+
+**A part the file leaves out is drawn as it always was.** A theme with no
+`[parts]`, `[metrics]`, `[glyphs]` or `[font]` has no style at all
+(`utheme.style` is NULL) and every widget runs the code it ran before;
+Light and Dark are such themes. A line that does not parse costs that part
+and nothing else, and so does a picture that is missing, too large (256 px a
+side, 256 KB) or used up by its own borders.
+
+**It is compiled once.** A line becomes a short array of steps when the
+theme is read, and a paint walks it: no text is parsed and nothing is
+allocated while drawing. On the ASUS a labelled button is 10 us in Light and 11 in Windows
+95, most of it the text (`/tests/widget_bench`, 2026-12-25; 11 before parts).
+Pictures are decoded the first time the style is DRAWN with -- the gallery
+reads every theme there is.
+
+### The theme's font
+
+`[font] face=<stem>` and `size=<8..32>` name the interface face. **It is
+never written into `system.font.*`**: that is the machine's setting, and an
+administrator's. fontd, one per session, reads the chosen theme's line
+(`base/uthemepath.h`), so leaving the theme needs nothing put back.
+`desktop.theme_font` (Appearance > Fonts, on by default) is the way to keep
+one's own font with any theme. The monospace face stays the person's.
+
+**A pixel font is a `.ttf` that says so**: a `gasp` table with one range and
+no flags, and the size it was drawn for in `lowestRecPPEM`. Such a face is
+drawn unhinted, unsmoothed and only at whole multiples of its size
+(`media/ttf.h`'s `strike`); `/usr/share/fonts/strikes/<face>-<px>.ttf` are its
+other sizes, of which fontd takes the nearest, so 125 % is a real drawing and
+not a stretched one. `tools/gen/gen_pixfont.py` makes them.
+
+### Windows 95
+
+`windows-95.theme` is the engine's proof: windows, buttons, check boxes,
+radio buttons, fields, drop-downs, spin boxes, scroll bars and focus rings
+dot for dot, in Wine's MS Sans Serif (`data/fonts/LICENSE-Wine.txt`; no
+Microsoft artwork or font is in the tree). The frame, the title bar's
+buttons, a button's edges, the boxes and the scroll arrows were compared with
+Windows 95 OSR2 in true colour, 0 pixels apart; in 256 colours it shows its
+DFDFDF line as C0C0C0. Tabs, menus, lists and the
+taskbar still have SaunaOS's shapes in its colours -- the roadmap's "Theme
+engine" has what is left.
+
+### What a theme changed is given back
+
+`utheme_apply()` notes, in the person's `theme-before.conf`, what each
+`[apply]` setting held before a theme wrote it. The next theme that does not
+name the setting puts the old value back -- unless the person has changed it
+since, which is theirs. Put back in REVERSE order, before anything is
+written: `desktop.background_colour` refuses a value once the wallpaper's
+type is a picture again.
 
 ## The title bar, apart from the theme
 

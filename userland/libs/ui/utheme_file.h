@@ -18,16 +18,12 @@
 #include <stdint.h>
 #include "ui/utheme.h"
 #include "setting_abi.h"
+#include "base/uthemepath.h"   // the folders, the stem and the path
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-#define UTHEME_SHIPPED_DIR "/usr/share/themes"
-#define UTHEME_LOCAL_DIR   "/etc/themes"
-#define UTHEME_USER_DIR    "themes"   // under $XDG_DATA_HOME (base/udatadir.h)
-#define UTHEME_STEM_MAX    32
-#define UTHEME_PATH_MAX    512
 
 // Every colour role a file may set, by its key: the parser's table, the
 // writer's and the Theme Editor's list. `group` is the editor's heading.
@@ -57,17 +53,9 @@ struct utheme_bundle {
 // write their colours bare for the same reason.
 int utheme_parse_colour(const char *s, uint32_t *out);
 
-// A stem a file may be saved under: 1..UTHEME_STEM_MAX-1 of [a-z0-9-],
-// so it is a file name and a setting value at once.
-int utheme_stem_ok(const char *stem);
 // "My Paper 2" -> "my-paper-2"; 1 when the result is a stem.
 int utheme_stem_from_name(const char *name, char *out, size_t cap);
 
-// The folders a theme is looked up in, `i` from 0 in that order (the
-// person's only when there is one): 1 with `out` filled, 0 past the last.
-int utheme_dir(int i, char *out, size_t cap);
-// The file `stem` loads from: the first folder that has it. 0 when none.
-int utheme_path(const char *stem, char *out, size_t cap);
 int utheme_is_shipped(const char *stem);
 // Where a theme this process makes is written -- the person's folder, made
 // if missing, or /etc/themes for root. 0 for a bad stem or no folder.
@@ -87,8 +75,14 @@ int utheme_load_path(const char *path, struct utheme *out, struct utheme_bundle 
 int utheme_save(const char *path, const struct utheme *t, const struct utheme_bundle *b,
                 const char *description);
 
+// `t`, read from a file anywhere, as the person's own theme `stem`, with
+// the pictures beside that file copied into the folder of that name.
+// `*lost` counts those that could not be. 1 when the theme was written.
+int utheme_import(const char *stem, const struct utheme *t, const struct utheme_bundle *b, int *lost);
+
 // What a person picking `stem` gets: its bundle written through the
-// registry (a refused value is skipped), its own title bar
+// registry (a refused value is skipped) -- and what the theme before it
+// wrote there put back where this one names nothing -- its own title bar
 // (`desktop.titlebar` back at "theme"), then `desktop.theme`. Returns
 // how many bundled settings were applied, or -1 when `stem` loads
 // nothing.

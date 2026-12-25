@@ -846,6 +846,8 @@ EXCLUDED = [
                           "`spawn /tests/ucrt_bench [W H [FRAMES]]`, read dmesg"),
     ("uglyph_bench",     "a benchmark, not a test: a page of text, first pass vs repaint; "
                           "`spawn /tests/uglyph_bench [PASSES]`, read dmesg"),
+    ("widget_bench",     "a benchmark, not a test: a button, a check box, a field and a scroll bar in "
+                          "a theme; `spawn /tests/widget_bench [FILE.theme]`, read dmesg"),
     ("uimg_bench",       "a benchmark, not a test: a decode beside a first touch, and a "
                           "thumbnail scale; `spawn /tests/uimg_bench FILE [REPS]`, read dmesg"),
     ("smallfile_bench",  "a benchmark, not a test: small files phase by phase with the block "

@@ -566,7 +566,7 @@ int wm_glass_frosted_rects(struct wm_glass_rect *out, int max) {
         else if (win->popup || !frosted_on(WM_GLASS_WINDOW))
             continue;
         else if (wm_glass_titlebars() && window_has_chrome(win))
-            n = add(out, n, max, win->x + 1, win->y + 1, win->w - 2, WM_TITLEBAR_H);
+            n = add(out, n, max, win->x + wm_frame_w(win), win->y + wm_frame_w(win), win->w - wm_chrome_w(win), WM_TITLEBAR_H);
         else if (wm_glass_window_alpha(i, focus) < 255)
             n = add(out, n, max, win->x, win->y, win->w, win->h);
     }

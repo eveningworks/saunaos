@@ -375,8 +375,8 @@ static void unmap_client_window(struct window *win);
 static void adopt_content_size(struct window *win, int w, int h) {
     win->client_w = w;
     win->client_h = h;
-    win->w = window_has_chrome(win) ? w + 2 : w;
-    win->h = window_has_chrome(win) ? h + WM_TITLEBAR_H + 2 : h;
+    win->w = w + wm_chrome_w(win);
+    win->h = h + wm_chrome_h(win);
 }
 
 void wm_client_content_size(struct window *win, int w, int h) { adopt_content_size(win, w, h); }
@@ -1148,6 +1148,7 @@ static void on_window_hints(int pid, uint32_t id, unsigned flags, int min_w, int
     int idx = find_client_window(pid, id);
     if (idx < 0) return;
 
+    int was_x = window_content_x(windows[idx]), was_y = window_content_y(windows[idx]), was_frame = wm_frame_w(windows[idx]);
     windows[idx]->resizable = (flags & WIN_HINT_RESIZABLE) ? 1 : 0;
     windows[idx]->scanout_ok = (flags & WIN_HINT_SCANOUT) ? 1 : 0;
     windows[idx]->phys_keys = (flags & WIN_HINT_PHYS_KEYS) ? 1 : 0;
@@ -1163,16 +1164,21 @@ static void on_window_hints(int pid, uint32_t id, unsigned flags, int min_w, int
     if (!windows[idx]->first_w) wm_geometry_apply_state(idx);
     else windows[idx]->geom_state = 0;
 
-    // Drawing its own frame changes what the window's rect means: keep the
-    // CONTENT where it is and let the frame toywm drew go.
+    // Drawing its own frame changes what the window's rect means, and so
+    // does a theme's thinner border on a fixed-size window: keep the
+    // CONTENT where it is and let the frame toywm drew change round it.
     int no_decor = (flags & WIN_HINT_NO_DECOR) ? 1 : 0;
-    if (no_decor != windows[idx]->no_decor) {
+    if (no_decor != windows[idx]->no_decor || wm_frame_w(windows[idx]) != was_frame) {
         struct window *w = windows[idx];
+        // A window put back where it was over a desktop restart: its rect is
+        // the right one already, and only the border inside it was not.
+        int stays = w->kept && !w->first_w && no_decor == w->no_decor;
         wm_damage_window_rect(w->x, w->y, w->w, w->h);
-        int cx = window_content_x(w), cy = window_content_y(w);
         w->no_decor = no_decor;
-        w->x = no_decor ? cx : cx - 1;
-        w->y = no_decor ? cy : cy - WM_TITLEBAR_H - 1;
+        if (!stays) {
+            w->x += was_x - window_content_x(w);
+            w->y += was_y - window_content_y(w);
+        }
         adopt_content_size(w, w->client_w, w->client_h);
         // BEFORE ITS FIRST FRAME the saved geometry was restored at create,
         // for a frame toywm was going to draw; restore it again for this

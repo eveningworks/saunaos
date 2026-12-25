@@ -20,13 +20,14 @@ only to see what it says.
 
 It takes no options.
 
-It reads three settings and republishes whenever one moves:
+It reads these settings and republishes whenever one moves:
 
 | setting | meaning |
 |---|---|
 | `system.font.face` | the UI face (menus, labels, titles): the filename without the extension, or `builtin` |
 | `system.font.mono` | the monospace face (terminals, code), the same way |
 | `system.font.size` | the em size in pixels, shared by both |
+| `desktop.theme`, `desktop.theme_font` | the theme in use may name its own interface face and size (`[font]`, `docs/design/theme-design.md`), which then stands in for the first and third above; `desktop.theme_font=off` keeps yours |
 
 **One per session** (users D3c, as Windows runs a `fontdrvhost` per
 session): it runs as the signed-in account, so `display.scale` is that
@@ -50,6 +51,11 @@ The generation is bumped once every weight of a republish is in place
 (and when a family goes `builtin`); a client re-maps when it sees it
 move, so it is what anything waiting on a font change should wait on.
 
+A PIXEL FONT -- a face whose file says it was drawn for one size -- is
+drawn at that size, or a whole multiple of it, and never smoothed. Its other
+sizes are files of their own, `/usr/share/fonts/strikes/<face>-<px>.ttf`, and
+fontd takes the one nearest the size asked for, `display.scale` included.
+
 ## Why it is a program and not part of the kernel
 
 A `.ttf` is untrusted input. It arrives from the filesystem, it is
@@ -60,8 +66,8 @@ spent a decade of GDI font CVEs on before Windows 10 moved it out to
 crashes a restartable service instead of the machine.
 
 **And it is sandboxed too** (`pledge`/`unveil`, `abi/sandbox_abi.h`):
-before reading a font it narrows itself to reading `/usr/share/fonts`
-and its settings, publishing shared memory, and answering `diag font`
+before reading a font it narrows itself to reading `/usr/share/fonts`,
+the theme folders and its settings, publishing shared memory, and answering `diag font`
 -- no network, no spawn, no writing a file. `ps --sandbox` shows
 `stdio rpath shm publish settings diag`. A fontd that cannot enter its
 sandbox exits rather than parse; the desktop then draws with the baked

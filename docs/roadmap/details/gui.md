@@ -1218,20 +1218,6 @@ and a kill after a fixed deadline (around 300 ms) whatever it does -- the
 same pattern as the Leave page's refusal handling, with no way to refuse.
 Input during the animation must still reach nothing behind it.
 
-### Artwork visual styles
-
-Scope C of the theming choice (2026-10-12; the maintainer: "B for now, but
-add C to roadmap after done"). Colour themes (`docs/design/theme-design.md`) set
-every role and a few frame styles drawn in code; a VISUAL STYLE would draw
-the widgets and the window frame from the theme's own artwork --
-nine-slice images per part and state, KDE's Aurorae (SVG window
-decorations) and Windows' `.msstyles`. Every widget's draw path gains an
-image path beside its colour path, the preview (`uui_themepreview`) learns
-to draw from parts, and a theme file names a directory of them. The cost
-Windows guards against by signing styles is real here too: a broken
-artwork set is the part of a theme that breaks drawing rather than
-colours, so a missing or bad part must fall back to the code-drawn look.
-
 ### Audit every app for square controls -- the rounded look of Paint's New picture dialog is the default
 
 Asked for 2026-10-14. Paint's New picture dialog is the reference:

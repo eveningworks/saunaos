@@ -1,0 +1,137 @@
+#ifndef USTYLE_H
+#define USTYLE_H
+
+// ustyle -- how a theme DRAWS the parts of the desktop: a button, a check
+// box, a scrollbar's thumb, a window's frame. The other half of
+// ui/utheme.h, which is what colour they are.
+//
+// PARTS AND STATES, as Windows' visual styles are (uxtheme's part and state
+// ids): a widget asks for the FACE of a part in a state and paints it in a
+// rect. A theme file gives the parts it wants in `[parts]`, each a line of
+// LAYERS (docs/design/theme-design.md has the whole language):
+//
+//     button=fill C0C0C0 + bevel FFFFFF 000000 + inset 1 bevel DFDFDF 808080
+//
+// A PART THE THEME LEAVES OUT IS NULL, and the widget draws itself as it
+// always did: that is what keeps every theme without `[parts]` exactly as
+// it was, and a half-written one drawable.
+//
+// COMPILED ONCE, when the theme is read: a face is an array of steps with
+// its colours, glyph runs and pictures resolved, so a paint parses nothing
+// and looks nothing up by name. A colour that names a palette role stays a
+// ROLE REFERENCE (UUI_ROLE), so editing a palette recompiles nothing.
+//
+// STYLES ARE KEPT, NEVER FREED: a `struct utheme` is copied about by value
+// (a preview's push, a gallery's cards) with a borrowed pointer in it. Two
+// themes whose text is the same share one.
+
+#include <stddef.h>
+#include <stdint.h>
+#include "ui/ugfx.h"
+#include "ui/uui_primitives.h"   // enum uui_state
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+struct etc_config_buf;
+
+enum ustyle_part {
+    USTYLE_BUTTON,
+    USTYLE_BUTTON_DEFAULT,   // the one Enter presses
+    USTYLE_FIELD,            // a text field's box, a spinbox's, a dropdown's
+    USTYLE_CHECKBOX,         // the box alone
+    USTYLE_RADIO,            // the ring alone
+    USTYLE_DROPDOWN_ARROW,   // the button at a dropdown's end, glyph and all
+    USTYLE_SPIN_UP,
+    USTYLE_SPIN_DOWN,
+    USTYLE_SCROLL_TRACK,
+    USTYLE_SCROLL_THUMB,
+    USTYLE_SCROLL_UP,        // the arrow buttons, glyph and all
+    USTYLE_SCROLL_DOWN,
+    USTYLE_SCROLL_LEFT,
+    USTYLE_SCROLL_RIGHT,
+    USTYLE_WINDOW,           // a window's frame and ground; `.inactive`
+    USTYLE_CAPTION_MIN,      // the title bar's buttons ([frame] caption_buttons=parts)
+    USTYLE_CAPTION_MAX,
+    USTYLE_CAPTION_RESTORE,
+    USTYLE_CAPTION_CLOSE,
+    USTYLE_FOCUS,            // the keyboard's mark round a control
+    USTYLE_PART_COUNT
+};
+
+// Added to an enum uui_state: a ticked box, a chosen radio button.
+#define USTYLE_CHECKED 4u
+#define USTYLE_STATES  8u
+// A window behind the others takes the DISABLED slot, spelled `.inactive`.
+#define USTYLE_INACTIVE UUI_STATE_DISABLED
+
+// Sizes a theme may set in `[metrics]`, in pixels at 100 %.
+enum ustyle_metric {
+    USTYLE_M_FRAME,          // a window's border, each side
+    USTYLE_M_FRAME_FIXED,    // ...of one that cannot be resized
+    USTYLE_M_CHECKBOX,       // the box's edge
+    USTYLE_M_RADIO,
+    USTYLE_M_SCROLLBAR,      // a bar's thickness, and its arrows' length
+    USTYLE_M_CAPTION_W,      // a title bar button
+    USTYLE_M_CAPTION_H,
+    USTYLE_M_CAPTION_GAP,    // before the close button
+    USTYLE_M_FIELD_FRAME,    // a field's border: where a button inside it starts
+    USTYLE_M_ARROW,          // the width of those buttons, a dropdown's and a spinbox's
+    USTYLE_M_FOCUS_IN,       // how far inside a button its focus mark sits
+    USTYLE_METRIC_COUNT
+};
+
+struct ustep;
+
+struct ustyle_face {
+    const struct ustep *steps;
+    uint8_t n;
+    uint8_t nudge;           // the label moves this far down and right
+    uint32_t text;           // the label's colour, or UUI_COLOR_UNSET
+    uint32_t emboss;         // a second label a pixel down and right, under it
+};
+
+struct ustyle;
+
+// The live theme's face for a part, or NULL when it leaves the part to the
+// widget. `state` is an enum uui_state, with USTYLE_CHECKED added. A state
+// the theme does not give is the part's nearest that it does.
+const struct ustyle_face *ustyle_face(enum ustyle_part part, unsigned state);
+
+// Paints it. `face` is the control's OWN colour, what a layer's `face`
+// means -- an app's orange key stays orange in any theme.
+void ustyle_draw(struct ugfx_surface *s, const struct ustyle_face *f,
+                 int x, int y, int w, int h, uint32_t face);
+
+// The label of a part drawn by ustyle_draw(), centred: `fg` is the
+// control's own ink, used unless the face names one.
+void ustyle_draw_label(struct ugfx_surface *s, const struct ustyle_face *f,
+                       int x, int y, int w, int h, const char *label, uint32_t fg);
+
+// A string at (x, y) in the face's ink and emboss, cut to `w`.
+void ustyle_draw_text(struct ugfx_surface *s, const struct ustyle_face *f,
+                      int x, int y, int w, const char *text, uint32_t fg);
+
+// A metric at the current display scale, or `dflt` as given.
+int ustyle_metric(enum ustyle_metric m, int dflt);
+
+// --- the theme file's half (ui/utheme_file.c) -------------------------
+
+// The style a theme file describes, or NULL when it has no `[parts]` or
+// `[metrics]`. `dir` is where its pictures are ("" for none). Lines that do
+// not parse are counted in `*rejected` and their parts left out.
+const struct ustyle *ustyle_from_conf(const struct etc_config_buf *buf, const char *dir, int *rejected);
+
+// The sections it was read from, as text to write into another theme file.
+const char *ustyle_source(const struct ustyle *st);
+// The folder its pictures are in, by name; "" when it draws none.
+const char *ustyle_pictures(const struct ustyle *st);
+// Copies them into the folder `dir`; how many could not be.
+int ustyle_copy_pictures(const struct ustyle *st, const char *dir);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

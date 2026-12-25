@@ -129,6 +129,11 @@ struct ttf_font {
     int16_t blue_ref[TTF_BLUES], blue_shoot[TTF_BLUES];
     uint8_t blue_ok;
     uint8_t no_hint;           // ttf_set_hinting(f, 0): render the raw outline
+
+    // A PIXEL FONT's own size, 0 for any other: `gasp` asks for neither
+    // grid-fitting nor grey at any size, and head's lowestRecPPEM is the
+    // size its dots are pixels at. Drawn at whole multiples of that alone.
+    uint16_t strike;
 };
 
 struct ttf_edge { fx_t x0, y0, x1, y1; int dir; };
@@ -212,9 +217,17 @@ int ttf_glyph_index(const struct ttf_font *f, uint32_t codepoint);
 // monospace font stores one advance for thousands of glyphs.
 int ttf_advance_units(const struct ttf_font *f, int gid);
 
+// The whole multiple of a pixel font's `strike` nearest `px`, the larger of
+// two as near.
+static inline int ttf_strike_px(int strike, int px) {
+    int k = (px + strike / 2) / strike;
+    return (k < 1 ? 1 : k) * strike;
+}
+
 // The scale factor taking font units to pixels for a `px` em size.
 static inline fx_t ttf_scale_for_px(const struct ttf_font *f, int px) {
     if (!f->units_per_em) return 0;
+    if (f->strike) px = ttf_strike_px(f->strike, px);
     return fx_div(fx_from_int(px), fx_from_int(f->units_per_em));
 }
 

@@ -1,5 +1,6 @@
 // radio list. Split out of uwidgets.c -- see ui/uui_radio_list.h.
 #include "ui/uui_radio_list.h"
+#include "ui/ustyle.h"
 #include "keyboard.h" // KEY_* codes, as delivered by WIN_EV_KEY
 #include "ui/uui_widget.h"  // the ops table at the bottom of this file
 
@@ -24,9 +25,8 @@ static int radio_rows(const struct uui_radio_list *l) {
 // already gives its own row height, and it keeps layout font-derived
 // per docs/gui-guidelines.md. An explicit non-zero value still wins.
 static int radio_marker(const struct uui_radio_list *l) {
-    if (l->marker_size > 0) return l->marker_size;
-    int m = ugfx_char_h() - 2;
-    return m > 6 ? m : 6;
+    int m = l->marker_size > 0 ? l->marker_size : ugfx_char_h() - 2;
+    return ustyle_metric(USTYLE_M_RADIO, m > 6 || l->marker_size > 0 ? m : 6);
 }
 
 static int radio_row_h(const struct uui_radio_list *l) {
@@ -97,6 +97,15 @@ void uui_radio_list_draw(struct ugfx_surface *s, const struct uui_radio_list *l)
         // as Plasma and Windows 11 both draw it.
         int m = radio_marker(l);
         int my = cy + (radio_row_h(l) - m) / 2;
+        const struct ustyle_face *sf = ustyle_face(USTYLE_RADIO, (i == selected ? USTYLE_CHECKED : 0u) |
+                                                   (l->disabled ? UUI_STATE_DISABLED : i == hovered ? UUI_STATE_HOVER : UUI_STATE_REST));
+        if (sf) {
+            int ty = cy + (radio_row_h(l) - ugfx_char_h()) / 2, tw = ugfx_text_width(l->options[i]);
+            ustyle_draw(s, sf, cx, my, m, m, UTHEME_WHITE);
+            ustyle_draw_text(s, sf, cx + m + 6, ty, radio_col_w(l) - m - 8, l->options[i], UUI_COLOR(l->fg, UTHEME_TEXT));
+            if (l->focused && i == selected) uui_focus_ring(s, cx + m + 4, ty - 1, tw + 4, ugfx_char_h() + 2);
+            continue;
+        }
         uint32_t ring = i == selected && !l->disabled ? UTHEME_ACCENT
                       : uui_state_bg(fg, UUI_STATE_DISABLED);
         uui_fill_round_rect(s, cx, my, m, m, UUI_CAPSULE, ring);

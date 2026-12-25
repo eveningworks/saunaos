@@ -346,7 +346,7 @@ static void op_draw(struct ugfx_surface *s, const void *w) {
         bg = uui_pathbar_capsule_bg();
         uui_fill_round_rect(s, p->x, p->y, p->w, p->h, UUI_CAPSULE, bg);
     } else {
-        uui_control_frame(s, p->x, p->y, p->w, p->h, bg, UTHEME_BORDER);
+        uui_field_frame(s, p->x, p->y, p->w, p->h, bg, UTHEME_BORDER, 0);
     }
 
     struct lay l;

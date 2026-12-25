@@ -264,12 +264,20 @@ int redraw_pending = 1;
 int window_has_chrome(const struct window *win) {
     return !win->popup && !win->fullscreen && !win->no_decor;
 }
-int wm_chrome_w(const struct window *win) { return window_has_chrome(win) ? 2 : 0; }
-int wm_chrome_h(const struct window *win) { return window_has_chrome(win) ? WM_TITLEBAR_H + 2 : 0; }
-int window_content_x(const struct window *win) { return window_has_chrome(win) ? win->x + 1 : win->x; }
-int window_content_y(const struct window *win) { return window_has_chrome(win) ? win->y + WM_TITLEBAR_H + 1 : win->y; }
-int window_content_w(const struct window *win) { return window_has_chrome(win) ? win->w - 2 : win->w; }
-int window_content_h(const struct window *win) { return window_has_chrome(win) ? win->h - WM_TITLEBAR_H - 2 : win->h; }
+// The border toywm draws round a window, each side: the theme's. A theme
+// that has a wide one loses it on a MAXIMIZED window, whose edges have
+// nothing to be told apart from -- Windows hangs it off the screen there.
+int wm_frame_w(const struct window *win) {
+    if (!window_has_chrome(win)) return 0;
+    int w = utheme_frame_w(!win->resizable);
+    return w > 1 && wm_window_maximized(win) ? 0 : w;
+}
+int wm_chrome_w(const struct window *win) { return 2 * wm_frame_w(win); }
+int wm_chrome_h(const struct window *win) { return window_has_chrome(win) ? WM_TITLEBAR_H + 2 * wm_frame_w(win) : 0; }
+int window_content_x(const struct window *win) { return win->x + wm_frame_w(win); }
+int window_content_y(const struct window *win) { return window_has_chrome(win) ? win->y + WM_TITLEBAR_H + wm_frame_w(win) : win->y; }
+int window_content_w(const struct window *win) { return win->w - wm_chrome_w(win); }
+int window_content_h(const struct window *win) { return win->h - wm_chrome_h(win); }
 
 // THE FOCUSED WINDOW IS THE TOPMOST TOPLEVEL, not the topmost entry: a
 // popup sits above its parent and the parent keeps the active title
@@ -1109,20 +1117,26 @@ void wm_scale_changed(int was, int now) {
     wm_logf("wm: display scale %d%% -> %d%%\n", was, now);
 }
 
-// THE TITLE BAR'S HEIGHT MOVED (a theme, desktop.titlebar): every window
-// keeps its PAGE's size, so it is the window that grows or shrinks -- a
-// fixed-size app has no row to spare. `was` is the bar before.
-void wm_titlebar_changed(int was) {
-    int d = WM_TITLEBAR_H - was;
-    if (!d) return;
+struct wm_chrome_size wm_chrome_size(void) {
+    return (struct wm_chrome_size){ WM_TITLEBAR_H, utheme_frame_w(0), utheme_frame_w(1) };
+}
+
+// THE FRAME'S SIZE MOVED (a theme, desktop.titlebar): every window keeps
+// its PAGE's size, so it is the window that grows or shrinks -- a
+// fixed-size app has no row to spare. `was` is the frame before.
+void wm_chrome_changed(struct wm_chrome_size was) {
+    struct wm_chrome_size now = wm_chrome_size();
+    if (now.bar == was.bar && now.frame == was.frame && now.fixed == was.fixed) return;
     struct urect wa;
     wm_workarea(&wa);
     for (int i = 0; i < window_count; i++) {
         struct window *w = windows[i];
         if (w->popup || w->desklet || w->no_decor) continue;
-        if (w->saved_w > 0) w->saved_h += d;
+        int dw = 2 * (w->resizable ? now.frame - was.frame : now.fixed - was.fixed), dh = now.bar - was.bar + dw;
+        if (w->saved_w > 0) { w->saved_w += dw; w->saved_h += dh; }
         if (w->fullscreen || w->snap || wm_window_maximized(w)) continue;   // wm_layout_changed(), below
-        w->h += d;
+        w->w += dw;
+        w->h += dh;
         if (w->h > wa.h && wm_client_is_client_window(w))
             wm_client_send_resize(w, w->w - wm_chrome_w(w), wa.h - wm_chrome_h(w));
         if (w->y + w->h > wa.y + wa.h) w->y = wa.y + wa.h - w->h;
@@ -1684,24 +1698,26 @@ void wm_run(void) {
         // finds, so a boot at 150% does not grow its windows again.
         static int last_scale;
         if (!last_scale) last_scale = ugfx_scale_pct();
+        struct wm_chrome_size chrome = wm_chrome_size();
         if (ugfx_font_recheck()) {
             // The same job WIN_EV_FONT does: everything this compositor
             // draws is derived from the cell FRESH each frame, so one
             // unconditional repaint is the whole of it.
             wm_render_reset();
             wm_fonts_prepare();
-            // A SCALE CHANGE reaches no client any other way: it is a
-            // ring-3 setting, so the kernel sends no WIN_EV_FONT for it.
-            // Sent now, after fontd has published at the new size.
+            // Every client too, now that fontd HAS published: a client that
+            // draws only on its own events (the taskbar) rechecks on none.
             if (ugfx_scale_pct() != last_scale) {
                 // The taskbar FIRST: a window's new rect is kept above it.
                 taskbar_rescale();     // its height, and the work area with it
                 wm_scale_changed(last_scale, ugfx_scale_pct());
                 last_scale = ugfx_scale_pct();
-                wm_client_font_changed();
                 cursor_theme_rescale();
                 wm_layout_changed();
+            } else {
+                wm_chrome_changed(chrome);   // the title bar is as tall as its font
             }
+            wm_client_font_changed();
             wm_logf("wm: font changed -- %dx%d cell\n",
                     ugfx_char_w(), ugfx_char_h());
         }

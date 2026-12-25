@@ -40,6 +40,7 @@
 #include "cursor_theme.h"
 #include "ui/uui.h"
 #include "ui/utheme.h"
+#include "ui/ustyle.h"
 #include "ui/uui_caption.h"
 #include "kapi.h"
 #include "wm_log.h"
@@ -64,15 +65,22 @@ static enum uui_state title_btn_state(int kind, int is_armed, int is_hovered) {
     return (is_hovered && title_hover_kind == kind) ? UUI_STATE_HOVER : UUI_STATE_REST;
 }
 
+// The top the bar's contents are placed from, and its two ends: a themed
+// border is outside them, the 1px hairline counted in.
+static int bar_edge(const struct window *win) {
+    int f = wm_frame_w(win);
+    return f == 1 ? 0 : f;
+}
+
 struct btn_rects title_buttons(const struct window *win) {
     struct uui_caption c;
     uui_caption_layout(utheme_current()->caption_style, WM_TITLEBAR_H, &c);
-    int right = win->x + win->w;
+    int edge = bar_edge(win), right = win->x + win->w - edge;
     return (struct btn_rects){
         .min_x = uui_caption_x(&c, right, UUI_CAPTION_MIN), .max_x = uui_caption_x(&c, right, UUI_CAPTION_MAX),
         .close_x = uui_caption_x(&c, right, UUI_CAPTION_CLOSE),
         // Below the hairline; a disc is centred on the bar and the line together.
-        .y = win->y + c.y + (utheme_current()->caption_style != UTHEME_CAPTION_DISC), .w = c.w, .h = c.h,
+        .y = win->y + edge + c.y + (wm_frame_w(win) == 1 && utheme_current()->caption_style != UTHEME_CAPTION_DISC), .w = c.w, .h = c.h,
     };
 }
 
@@ -80,11 +88,13 @@ struct btn_rects title_buttons(const struct window *win) {
 // as Windows' and Breeze's are; 0 on a bar too low to hold one.
 static int title_icon_size(void) {
     int size = WM_TITLEBAR_H - 8;
+    if (utheme_current()->caption_style == UTHEME_CAPTION_PARTS) return WM_TITLEBAR_H - 2 < 10 ? 0 : WM_TITLEBAR_H - 2;
     if (size > ugfx_char_h()) size = ugfx_char_h();
     return size < 10 ? 0 : size;
 }
 // The room left of it: what is above it, so it sits square in the corner.
 static int title_inset(void) {
+    if (utheme_current()->caption_style == UTHEME_CAPTION_PARTS) return 2;
     int in = (WM_TITLEBAR_H - ugfx_char_h()) / 2 + 1;
     return in < 5 ? 5 : in;
 }
@@ -92,7 +102,8 @@ static int title_inset(void) {
 int title_least_w(void) {
     struct uui_caption c;
     uui_caption_layout(utheme_current()->caption_style, WM_TITLEBAR_H, &c);
-    return title_inset() + title_icon_size() + 6 + c.margin + 3 * c.w + 2 * c.gap;
+    int frame = utheme_frame_w(0);
+    return title_inset() + title_icon_size() + 6 + c.margin + 3 * c.w + c.gap + c.close_gap + (frame > 1 ? 2 * frame : 0);
 }
 
 // See wm_internal.h. The strip starts past the app icon and stops short
@@ -101,9 +112,9 @@ int title_least_w(void) {
 void title_tabs(const struct window *win, struct tab_rects *t) {
     t->n = win->ntabs;
     int icon = title_icon_size() ? title_icon_size() + 5 : 0;
-    int start = win->x + title_inset() + icon + 4;
+    int start = win->x + bar_edge(win) + title_inset() + icon + 4;
     struct btn_rects r = title_buttons(win);
-    t->y = win->y + 4;
+    t->y = win->y + wm_frame_w(win) + 3;
     t->h = WM_TITLEBAR_H - 3;
     t->close_size = uui_tab_close_size();   // uui_tabs' target, as the cross drawn in it
     if (t->close_size > t->h - 4) t->close_size = t->h - 4;
@@ -270,8 +281,8 @@ static const struct uimg *title_icon_of(const struct window *win, int *out_x, in
     if (!name) return 0;
     const struct uimg *ico = icon_get(name, size);
     if (!ico) return 0;
-    *out_x = win->x + title_inset();
-    *out_y = win->y + (WM_TITLEBAR_H - size) / 2;
+    *out_x = win->x + bar_edge(win) + title_inset();
+    *out_y = win->y + bar_edge(win) + (WM_TITLEBAR_H - size) / 2;
     *out_size = size;
     return ico;
 }
@@ -1023,6 +1034,8 @@ static int corner_radius(const struct window *win) {
     // A POPUP is the toolkit's card (ui/uui_popup.h): its widget paints
     // it square and the corners are cut here, as a window's are. Each
     // radius is its desktop.corners group's (ui/utheme.h); Square is 0.
+    // A border the theme draws has its own corners.
+    if (!win->popup && ustyle_face(USTYLE_WINDOW, UUI_STATE_REST)) return 0;
     int r = !win->popup ? utheme_radius(UTHEME_R_WINDOW)
           : win->popup_control ? utheme_radius(UTHEME_R_CONTROL) : uui_popup_radius();
     if (r <= 0) return 0;
@@ -1165,6 +1178,26 @@ static void fill_body(const struct window *win, int x, int y, int w, int h, uint
     ugfx_fill_rect(s, x, y, w, h, c);
 }
 
+// The theme's own border, drawn where it shows: four strips as wide as the
+// frame, never the ground under the title bar -- which may be glass, painted
+// already -- or under the client's pixels.
+static void draw_themed_frame(const struct window *win, const struct ustyle_face *f, int frame) {
+    struct ugfx_surface *s = wm_surface();
+    int side = win->h - 2 * frame;
+    const struct urect strip[4] = {
+        { win->x, win->y, win->w, frame }, { win->x, win->y + win->h - frame, win->w, frame },
+        { win->x, win->y + frame, frame, side }, { win->x + win->w - frame, win->y + frame, frame, side },
+    };
+    for (int i = 0; i < 4; i++) {
+        if (strip[i].w <= 0 || strip[i].h <= 0 || !clip_meets(strip[i].x, strip[i].y, strip[i].w, strip[i].h)) continue;
+        struct ugfx_clip was;
+        ugfx_clip_save(s, &was);
+        ugfx_clip_intersect(s, strip[i].x, strip[i].y, strip[i].w, strip[i].h);
+        ustyle_draw(s, f, win->x, win->y, win->w, win->h, UTHEME_BUTTON_BG);
+        ugfx_clip_restore(s, &was);
+    }
+}
+
 static void draw_window_chrome(struct window *win, int idx, int focused) {
     const struct utheme *th = utheme_current();
     uint32_t titlebar = focused ? th->titlebar : th->titlebar_inactive;
@@ -1175,25 +1208,32 @@ static void draw_window_chrome(struct window *win, int idx, int focused) {
     // GLASS TITLE BARS paint the bar over what is beneath FIRST, so the
     // body's fill must leave that band alone (wm_glass.h).
     int glass = wm_glass_titlebars() && idx >= 0;
+    int frame = wm_frame_w(win), content_y = window_content_y(win);
     if (glass) {
-        wm_glass_paint(WM_GLASS_WINDOW, win->x + 1, win->y + 1, win->w - 2, WM_TITLEBAR_H,
+        wm_glass_paint(WM_GLASS_WINDOW, win->x + frame, win->y + frame, win->w - 2 * frame, WM_TITLEBAR_H,
                        0, titlebar);
-        fill_body(win, win->x, win->y + 1 + WM_TITLEBAR_H, win->w, win->h - 1 - WM_TITLEBAR_H, winbg);
+        fill_body(win, win->x, content_y, win->w, win->y + win->h - content_y, winbg);
     } else {
         fill_body(win, win->x, win->y, win->w, win->h, winbg);
     }
 
-    // A 1px hairline in one colour, which the rounded corners continue.
-    uint32_t outline = FRAME_OUTLINE;
-    ugfx_fill_rect(wm_surface(), win->x, win->y, win->w, 1, outline);                // top
-    ugfx_fill_rect(wm_surface(), win->x, win->y, 1, win->h, outline);                // left
-    ugfx_fill_rect(wm_surface(), win->x, win->y + win->h - 1, win->w, 1, outline);   // bottom
-    ugfx_fill_rect(wm_surface(), win->x + win->w - 1, win->y, 1, win->h, outline);   // right
+    // A 1px hairline in one colour, which the rounded corners continue --
+    // or the border the theme draws.
+    const struct ustyle_face *themed = ustyle_face(USTYLE_WINDOW, focused ? UUI_STATE_REST : USTYLE_INACTIVE);
+    if (themed && frame) {
+        draw_themed_frame(win, themed, frame);
+    } else if (frame) {
+        uint32_t outline = FRAME_OUTLINE;
+        ugfx_fill_rect(wm_surface(), win->x, win->y, win->w, 1, outline);                // top
+        ugfx_fill_rect(wm_surface(), win->x, win->y, 1, win->h, outline);                // left
+        ugfx_fill_rect(wm_surface(), win->x, win->y + win->h - 1, win->w, 1, outline);   // bottom
+        ugfx_fill_rect(wm_surface(), win->x + win->w - 1, win->y, 1, win->h, outline);   // right
+    }
 
     if (!glass)
-        ugfx_fill_rect(wm_surface(), win->x + 1, win->y + 1, win->w - 2, WM_TITLEBAR_H, titlebar);
+        ugfx_fill_rect(wm_surface(), win->x + frame, win->y + frame, win->w - 2 * frame, WM_TITLEBAR_H, titlebar);
     // Everything below is in the title bar: a pass clipped away from it is done.
-    if (!clip_meets(win->x, win->y, win->w, 1 + WM_TITLEBAR_H)) return;
+    if (!clip_meets(win->x, win->y, win->w, content_y - win->y)) return;
 
     struct btn_rects r = title_buttons(win);
 
@@ -1218,7 +1258,7 @@ static void draw_window_chrome(struct window *win, int idx, int focused) {
     // the title is truncated against the room the icon actually left;
     // appending chrome after a truncation is this codebase's
     // most-repeated drawing bug (docs/gui-guidelines.md).
-    int text_x = win->x + title_inset() + 1;
+    int text_x = win->x + bar_edge(win) + title_inset() + 1;
     int ix, iy, isz;
     const struct uimg *ico = title_icon_of(win, &ix, &iy, &isz);   // by the window: a ghost has no index
     if (ico) {
@@ -1226,7 +1266,7 @@ static void draw_window_chrome(struct window *win, int idx, int focused) {
         // transparent field, and a plain blit lands its corners as
         // black squares on the title bar.
         ugfx_blit_alpha(wm_surface(), ix, iy, ico->w, ico->h, ico->px, ico->w);
-        text_x = ix + isz + 5;
+        text_x = ix + isz + (th->caption_style == UTHEME_CAPTION_PARTS ? 4 : 5);
     }
 
     if (win->ntabs > 0) {
@@ -1236,8 +1276,10 @@ static void draw_window_chrome(struct window *win, int idx, int focused) {
     // MEASURED, never `avail_px / ugfx_char_w()` (a proportional face),
     // and ELIDED when it does not fit, as KWin and Windows end a long
     // title -- `..` (ugfx_draw_string_elided()), the taskbar's mark too.
+    const struct ugfx_font *was_font = ugfx_font_current();
+    if (th->title_bold) ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
     int avail_px = r.min_x - text_x;
-    int ty = win->y + (WM_TITLEBAR_H - ugfx_char_h()) / 2;
+    int ty = win->y + bar_edge(win) + (WM_TITLEBAR_H - ugfx_char_h()) / 2;
     int tw = ugfx_text_width(shown);
     if (tw > avail_px) {
         if (avail_px > 0)
@@ -1254,6 +1296,7 @@ static void draw_window_chrome(struct window *win, int idx, int focused) {
         ugfx_draw_string(wm_surface(), text_x, ty, shown,
                          titletext, glass ? UGFX_TRANSPARENT : titlebar);
     }
+    ugfx_set_font(was_font);
 
     // Hover/press feedback for the three title-bar buttons -- see
     // wm_internal.h's title_btn_armed_win/title_hover_win comments for
@@ -1320,6 +1363,7 @@ void wm_render_window_into(struct ugfx_surface *dst, struct window *ghost, int f
 static void draw_resize_grip(const struct window *win) {
     if (win->state == WIN_MAXIMIZED) return;
     if (!win->resizable || win->no_decor) return;   // a client's own frame has its own
+    if (wm_frame_w(win) > 1) return;                // a border wide enough to take hold of
 
     // The corner the dots are anchored to. Everything below counts
     // INWARD from here, so the shape cannot drift off the frame when a
@@ -1448,7 +1492,7 @@ void wm_damage_shrink(int n) { g_damage_shrink = n > 0 ? n : 0; }
 int  wm_damage_shrink_px(void) { return g_damage_shrink > 0 ? WM_DAMAGE_SHRINK_PX : 0; }
 
 void wm_damage_titlebar(const struct window *w) {
-    wm_damage_rect(w->x, w->y, w->w, 1 + WM_TITLEBAR_H);
+    wm_damage_rect(w->x, w->y, w->w, window_content_y(w) - w->y);
 }
 
 void wm_damage_rect(int x, int y, int w, int h) {
@@ -1754,7 +1798,7 @@ static int window_opaque_rects(int j, int focus, struct urect out[3]) {
     const struct window *w = windows[j];
     if (w->popup || w->fullscreen || w->desklet || wm_glass_window_alpha(j, focus) < 255) return 0;
     int top = w->y;
-    if (wm_glass_titlebars() && window_has_chrome(w)) top = w->y + 1 + WM_TITLEBAR_H;
+    if (wm_glass_titlebars() && window_has_chrome(w)) top = window_content_y(w);
     int r = corner_radius(w);
     int bot = w->y + w->h;
     if (bot - r <= top || w->w <= 2 * r) return 0;

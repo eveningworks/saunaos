@@ -1,0 +1,356 @@
+// A theme's PARTS (ui/ustyle.h): the shipped Windows 95 file reads with nothing refused and its button,
+// check box, radio button, field and scrollbar are the dots Windows draws; a theme without parts leaves
+// every widget alone; what a file gets wrong costs that part and no other; a picture is stretched between
+// its borders, and one that is missing, too big or named by a path gives the widget its own drawing back;
+// a theme saved and read again is the same style; and the pixel font is dots at its own sizes alone.
+//
+// Prints one line per check and exits with the number of failures.
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "uitest.h"
+#include "ttf.h"
+#include "base/ufile.h"
+#include "base/uthemepath.h"
+#include "base/usetting.h"
+#include "ui/ustyle.h"
+#include "ui/utheme.h"
+#include "ui/utheme_file.h"
+#include "ui/uui_caption.h"
+#include "ui/uui_checkbox.h"
+#include "ui/uui_primitives.h"
+#include "ui/uui_scrollbar.h"
+
+#define SW 120
+#define SH 80
+#define BG 0x123456u
+static uint32_t g_px[SW * SH];
+static struct ugfx_surface g_s = { .pixels = g_px, .w = SW, .h = SH };
+static uint32_t at(int x, int y) { return g_px[y * SW + x] & 0xFFFFFFu; }
+static void ground(void) { for (int i = 0; i < SW * SH; i++) g_px[i] = BG; }
+
+// The surface at (x, y) against rows of letters: W white, L DFDFDF, F C0C0C0, D 808080, K black, N navy,
+// `.` the ground. Says the first dot that differs.
+static void dots(const char *what, int x, int y, const char *const *rows, int n) {
+    static const char KEY[] = "WLFDKN.";
+    static const uint32_t C[] = { 0xFFFFFF, 0xDFDFDF, 0xC0C0C0, 0x808080, 0, 0x000080, BG };
+    char d[96] = "";
+    int bad = 0;
+    for (int j = 0; j < n; j++)
+        for (int i = 0; rows[j][i]; i++) {
+            uint32_t want = C[strchr(KEY, rows[j][i]) - KEY], got = at(x + i, y + j);
+            if (want != got && !bad++) snprintf(d, sizeof d, "(%d,%d) is %06x, not %06x", i, j, got, want);
+        }
+    utest_check_detail(bad == 0, what, d);
+}
+
+static int load(const char *stem, struct utheme *t) {
+    int bad = -1;
+    char path[UTHEME_PATH_MAX];
+    if (!utheme_path(stem, path, sizeof path) || !utheme_load_path(path, t, 0, &bad)) return -1;
+    return bad;
+}
+
+static void windows95(void) {
+    struct utheme t;
+    int bad = load("windows-95", &t);
+    char d[64];
+    snprintf(d, sizeof d, "%d line(s) refused", bad);
+    utest_check_detail(bad == 0, "the Windows 95 theme reads, every line of it", d);
+    utheme_set(&t);
+
+    ground();
+    uui_button_draw(&g_s, 10, 10, 12, 9, "", UTHEME_BUTTON_BG, UTHEME_TEXT, UUI_STATE_REST);
+    static const char *const BUTTON[] = { ".............", ".WWWWWWWWWWWK", ".WLLLLLLLLLDK", ".WLFFFFFFFFDK",
+        ".WLFFFFFFFFDK", ".WLFFFFFFFFDK", ".WLFFFFFFFFDK", ".WLFFFFFFFFDK", ".WDDDDDDDDDDK", ".KKKKKKKKKKKK" };
+    dots("a button's four lines", 9, 9, BUTTON, 10);
+    uui_button_draw(&g_s, 10, 10, 12, 9, "", UTHEME_BUTTON_BG, UTHEME_TEXT, UUI_STATE_PRESSED);
+    static const char *const HELD[] = { "KKKKKKKKKKKW", "KDDDDDDDDDLW", "KDFFFFFFFFLW", "KDFFFFFFFFLW",
+        "KDFFFFFFFFLW", "KDFFFFFFFFLW", "KDFFFFFFFFLW", "KLLLLLLLLLLW", "WWWWWWWWWWWW" };
+    dots("...held, turned inside out", 10, 10, HELD, 9);
+    uui_button_draw(&g_s, 10, 10, 12, 9, "", UTHEME_ACCENT, UTHEME_ACCENT_TEXT, UUI_STATE_REST);
+    static const char *const ENTER[] = { "KKKKKKKKKKKK", "KWWWWWWWWWKK", "KWLLLLLLLDKK", "KWLFFFFFFDKK",
+        "KWLFFFFFFDKK", "KWLFFFFFFDKK", "KWDDDDDDDDKK", "KKKKKKKKKKKK", "KKKKKKKKKKKK" };
+    dots("...the one Enter presses, in a black line", 10, 10, ENTER, 9);
+
+    struct uui_checkbox cb;
+    memset(&cb, 0, sizeof cb);
+    cb.x = 20; cb.y = 20; cb.w = 60; cb.h = 13; cb.checked = 1;
+    cb.bg = BG;
+    ground();
+    uui_checkbox_draw(&g_s, &cb);
+    static const char *const TICKED[] = { "DDDDDDDDDDDDW", "DKKKKKKKKKKLW", "DKWWWWWWWWWLW", "DKWWWWWWWKWLW",
+        "DKWWWWWWKKWLW", "DKWKWWWKKKWLW", "DKWKKWKKKWWLW", "DKWKKKKKWWWLW", "DKWWKKKWWWWLW", "DKWWWKWWWWWLW",
+        "DKWWWWWWWWWLW", "DLLLLLLLLLLLW", "WWWWWWWWWWWWW" };
+    dots("a ticked box", 20, 20, TICKED, 13);
+
+    ground();
+    const struct ustyle_face *f = ustyle_face(USTYLE_RADIO, USTYLE_CHECKED);
+    if (f) ustyle_draw(&g_s, f, 40, 20, 12, 12, UTHEME_WHITE);
+    static const char *const CHOSEN[] = { "....DDDD....", "..DDKKKKDD..", ".DKKWWWWKKW.", ".DKWWWWWWLW.",
+        "DKWWWKKWWWLW", "DKWWKKKKWWLW", "DKWWKKKKWWLW", "DKWWWKKWWWLW", ".DKWWWWWWLW.", ".DLLWWWWLLW.",
+        "..WWLLLLWW..", "....WWWW...." };
+    dots("a chosen radio button", 40, 20, CHOSEN, 12);
+
+    ground();
+    uui_field_frame(&g_s, 10, 10, 8, 6, UTHEME_WHITE, UTHEME_OUTLINE, 0);
+    static const char *const FIELD[] = { "DDDDDDDW", "DKKKKKLW", "DKWWWWLW", "DKWWWWLW", "DLLLLLLW", "WWWWWWWW" };
+    dots("a text field's box", 10, 10, FIELD, 6);
+
+    ground();
+    uui_scrollbar_draw(&g_s, 10, 4, 16, 70, 100, 10, 0, UTHEME_CHROME, UTHEME_BUTTON_BG, 0);
+    static const char *const UP[] = { "LLLLLLLLLLLLLLLK", "LWWWWWWWWWWWWWDK", "LWFFFFFFFFFFFFDK", "LWFFFFFFFFFFFFDK",
+        "LWFFFFFFFFFFFFDK", "LWFFFFFFFFFFFFDK", "LWFFFFFKFFFFFFDK", "LWFFFFKKKFFFFFDK", "LWFFFKKKKKFFFFDK",
+        "LWFFKKKKKKKFFFDK", "LWFFFFFFFFFFFFDK", "LWFFFFFFFFFFFFDK", "LWFFFFFFFFFFFFDK", "LWFFFFFFFFFFFFDK",
+        "LDDDDDDDDDDDDDDK", "KKKKKKKKKKKKKKKK" };
+    dots("a scrollbar has its arrow, though the app asked for none", 10, 4, UP, 16);
+    int odd = 0;
+    for (int y = 22; y < 28; y++) for (int x = 10; x < 26; x++) odd += at(x, y) != ((x ^ y) & 1 ? 0xC0C0C0u : 0xFFFFFFu);
+    int even = 0;
+    for (int y = 22; y < 28; y++) for (int x = 10; x < 26; x++) even += at(x, y) != ((x ^ y) & 1 ? 0xFFFFFFu : 0xC0C0C0u);
+    utest_checkf(odd == 0 || even == 0, "...and its trough is every other dot (%d, %d)", odd, even);
+
+    struct uui_caption c;
+    uui_caption_layout(t.caption_style, 18, &c);
+    utest_checkf(c.w == 16 && c.h == 14 && c.y == 2 && uui_caption_x(&c, 100, UUI_CAPTION_CLOSE) == 82 &&
+                 uui_caption_x(&c, 100, UUI_CAPTION_MAX) == 64 && uui_caption_x(&c, 100, UUI_CAPTION_MIN) == 48,
+                 "close stands two pixels off maximize, which touches minimize (%d %d %d)",
+                 uui_caption_x(&c, 100, 0), uui_caption_x(&c, 100, 1), uui_caption_x(&c, 100, 2));
+    ground();
+    uui_caption_draw(&g_s, &t, &c, UUI_CAPTION_CLOSE, 10, 10, t.titlebar, t.titlebar_text, UUI_STATE_REST, 0);
+    static const char *const CLOSE[] = { "WWWWWWWWWWWWWWWK", "WLLLLLLLLLLLLLDK", "WLFFFFFFFFFFFFDK", "WLFFKKFFFFKKFFDK",
+        "WLFFFKKFFKKFFFDK", "WLFFFFKKKKFFFFDK", "WLFFFFFKKFFFFFDK", "WLFFFFKKKKFFFFDK", "WLFFFKKFFKKFFFDK",
+        "WLFFKKFFFFKKFFDK", "WLFFFFFFFFFFFFDK", "WLFFFFFFFFFFFFDK", "WDDDDDDDDDDDDDDK", "KKKKKKKKKKKKKKKK" };
+    dots("the close button and its cross", 10, 10, CLOSE, 14);
+    ground();
+    uui_caption_draw(&g_s, &t, &c, UUI_CAPTION_MAX, 10, 10, t.titlebar, t.titlebar_text, UUI_STATE_REST, 0);
+    static const char *const MAX[] = { "WWWWWWWWWWWWWWWK", "WLLLLLLLLLLLLLDK", "WLFKKKKKKKKKFFDK", "WLFKKKKKKKKKFFDK",
+        "WLFKFFFFFFFKFFDK", "WLFKFFFFFFFKFFDK", "WLFKFFFFFFFKFFDK", "WLFKFFFFFFFKFFDK", "WLFKFFFFFFFKFFDK",
+        "WLFKFFFFFFFKFFDK", "WLFKKKKKKKKKFFDK", "WLFFFFFFFFFFFFDK", "WDDDDDDDDDDDDDDK", "KKKKKKKKKKKKKKKK" };
+    dots("the maximize button and its box", 10, 10, MAX, 14);
+    ground();
+    uui_caption_draw(&g_s, &t, &c, UUI_CAPTION_MAX, 10, 10, t.titlebar, t.titlebar_text, UUI_STATE_PRESSED, 0);
+    static const char *const MAX_HELD[] = { "KKKKKKKKKKKKKKKW", "KDDDDDDDDDDDDDLW", "KDFFFFFFFFFFFFLW", "KDFFKKKKKKKKKFLW",
+        "KDFFKKKKKKKKKFLW", "KDFFKFFFFFFFKFLW", "KDFFKFFFFFFFKFLW", "KDFFKFFFFFFFKFLW", "KDFFKFFFFFFFKFLW",
+        "KDFFKFFFFFFFKFLW", "KDFFKFFFFFFFKFLW", "KDFFKKKKKKKKKFLW", "KLLLLLLLLLLLLLLW", "WWWWWWWWWWWWWWWW" };
+    dots("...held down, a dot right and a dot lower", 10, 10, MAX_HELD, 14);
+    ground();
+    uui_caption_draw(&g_s, &t, &c, UUI_CAPTION_RESTORE, 10, 10, t.titlebar, t.titlebar_text, UUI_STATE_REST, 0);
+    static const char *const RESTORE[] = { "WWWWWWWWWWWWWWWK", "WLLLLLLLLLLLLLDK", "WLFFFKKKKKKFFFDK", "WLFFFKKKKKKFFFDK",
+        "WLFFFKFFFFKFFFDK", "WLFKKKKKKFKFFFDK", "WLFKKKKKKFKFFFDK", "WLFKFFFFKKKFFFDK", "WLFKFFFFKFFFFFDK",
+        "WLFKFFFFKFFFFFDK", "WLFKKKKKKFFFFFDK", "WLFFFFFFFFFFFFDK", "WDDDDDDDDDDDDDDK", "KKKKKKKKKKKKKKKK" };
+    dots("the restore button and its two windows", 10, 10, RESTORE, 14);
+}
+
+static const char *const HEAD = "Name=T\n[frame]\ncaption_buttons=parts\n";
+
+static int theme(const char *stem, const char *body, struct utheme *t) {
+    char path[96], text[2048];
+    snprintf(path, sizeof path, "/etc/themes/%s.theme", stem);
+    snprintf(text, sizeof text, "%s%s", HEAD, body);
+    if (!uitest_file(path, text)) return -1;
+    int bad = load(stem, t);
+    utheme_set(t);
+    return bad;
+}
+
+static void broken_files(void) {
+    struct utheme t;
+    int bad = theme("bad", "[metrics]\nframe=400\ncheckbox=20\n[glyphs]\ng=xx/xx\nempty=../..\n[parts]\n"
+                    "button=fill 112233 + bevle 1 2\nfield=fill nothere\nradio=as radio\nscroll.thumb=fill 445566 777\n"
+                    "scroll.up=glyph nothere 000000\nfocus=inset 99 dots 000000\ncheckbox=fill 778899\n", &t);
+    utest_checkf(bad == 8, "each line that is wrong is counted: a size, an empty glyph and six parts (%d)", bad);
+    utest_check(!ustyle_face(USTYLE_BUTTON, 0) && !ustyle_face(USTYLE_FIELD, 0) && !ustyle_face(USTYLE_RADIO, 0) &&
+                !ustyle_face(USTYLE_SCROLL_THUMB, 0) && !ustyle_face(USTYLE_FOCUS, 0), "...its part is the widget's own again");
+    utest_check(ustyle_face(USTYLE_CHECKBOX, 0) && ustyle_metric(USTYLE_M_CHECKBOX, 5) == 20 &&
+                ustyle_metric(USTYLE_M_FRAME, 7) == 7, "...and the good lines beside it stand");
+    utest_check(ustyle_face(USTYLE_CHECKBOX, UUI_STATE_HOVER) != 0,
+                "a state the file leaves out is drawn as the nearest it gives");
+    theme("half", "[parts]\ncheckbox=fill FFFFFF\nradio=fill FFFFFF\n", &t);
+    utest_check(ustyle_face(USTYLE_CHECKBOX, 0) && !ustyle_face(USTYLE_CHECKBOX, USTYLE_CHECKED) &&
+                !ustyle_face(USTYLE_RADIO, USTYLE_CHECKED | UUI_STATE_HOVER), "...but a ticked box is never drawn as an unticked one");
+}
+
+// A `w` x `h` picture whose dot (x, y) is (x, y, 7), as the QOI file `path`.
+static void picture(const char *path, int w, int h, int say_w) {
+    uitest_file(path, "");
+    FILE *f = fopen(path, "wb");
+    if (!f) return;
+    unsigned char head[14] = { 'q', 'o', 'i', 'f', (unsigned char)(say_w >> 24), (unsigned char)(say_w >> 16),
+                               (unsigned char)(say_w >> 8), (unsigned char)say_w, 0, 0, 0, (unsigned char)h, 3, 0 };
+    fwrite(head, 1, sizeof head, f);
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            unsigned char p[4] = { 0xFE, (unsigned char)x, (unsigned char)y, 7 };
+            fwrite(p, 1, 4, f);
+        }
+    fwrite("\0\0\0\0\0\0\0\1", 1, 8, f);
+    fclose(f);
+}
+
+static void pictures(void) {
+    struct utheme t;
+    picture("/etc/themes/pic/b.qoi", 8, 6, 8);
+    utest_check(theme("pic", "[parts]\nbutton=image b.qoi 2 1 3 2\n", &t) == 0, "a part may be a picture");
+    ground();
+    const struct ustyle_face *f = ustyle_face(USTYLE_BUTTON, 0);
+    utest_check(f != 0, "...found in the folder named as the theme is");
+    if (f) ustyle_draw(&g_s, f, 10, 10, 40, 30, 0);
+    utest_check(at(10, 10) == 0x000007 && at(11, 10) == 0x010007 && at(49, 39) == 0x070507 && at(47, 38) == 0x050407,
+                "its borders are kept, dot for dot");
+    utest_check(at(12, 20) >> 16 == 2 && at(46, 20) >> 16 == 4 && (at(30, 11) >> 8 & 255) == 1 && (at(30, 37) >> 8 & 255) == 3,
+                "...and only what is between them is stretched");
+    ground();
+    ugfx_set_clip_rect(&g_s, 20, 15, 5, 5);
+    if (f) ustyle_draw(&g_s, f, 10, 10, 40, 30, 0);
+    ugfx_clear_clip_rect(&g_s);
+    utest_check(at(19, 17) == BG && at(25, 17) == BG && at(22, 14) == BG && at(22, 20) == BG && at(22, 17) != BG, "a clip holds it");
+
+    theme("gone", "[parts]\nbutton=image none.qoi 1 1 1 1\n", &t);
+    utest_check(!ustyle_face(USTYLE_BUTTON, 0), "a picture that is not there: the button draws itself");
+    picture("/etc/themes/huge/b.qoi", 4, 4, 1 << 20);
+    theme("huge", "[parts]\nbutton=image b.qoi 1 1 1 1\n", &t);
+    utest_check(!ustyle_face(USTYLE_BUTTON, 0), "...nor one that says it is a million wide");
+    picture("/etc/themes/thin/b.qoi", 4, 4, 4);
+    theme("thin", "[parts]\nbutton=image b.qoi 2 1 2 1\n", &t);
+    utest_check(!ustyle_face(USTYLE_BUTTON, 0), "...nor one its borders use up");
+    utest_check(theme("path", "[parts]\nbutton=image ../pic/b.qoi 1 1 1 1\nfield=image .b.qoi 1 1 1 1\n", &t) == 2,
+                "a picture is a file's name, never a path");
+    char many[1024] = "[parts]\nfield=nudge 1\nbutton=as field";
+    for (int i = 0; i < 70; i++) strcat(many, " + as field");
+    strcat(many, "\n");
+    utest_check(theme("many", many, &t) == 1 && !ustyle_face(USTYLE_BUTTON, 0) && ustyle_face(USTYLE_FIELD, 0),
+                "a line that leads to too many others is not read for ever");
+}
+
+static void saved(void) {
+    struct utheme t, u;
+    struct utheme_bundle b;
+    memset(&b, 0, sizeof b);
+    load("windows-95", &t);
+    utest_check(utheme_save("/etc/themes/copy.theme", &t, &b, "x") && load("copy", &u) == 0, "a theme with parts saves and reads");
+    utest_check(t.style && u.style == t.style && u.title_bold && u.caption_style == UTHEME_CAPTION_PARTS && u.titlebar_pad == 5,
+                "...as the same style, its frame and its font's weight with it");
+    char face[32] = "";
+    int px = 0;
+    uitest_setting("desktop.theme", "copy");
+    utest_check(utheme_font(face, sizeof face, &px) && !strcmp(face, "wine-sans") && px == 13, "...and the font it names");
+    uitest_setting("desktop.theme_font", "off");
+    utest_check(!utheme_font(face, sizeof face, &px), "which the person can turn off");
+    uitest_setting("desktop.theme_font", 0);
+    theme("evil", "[font]\nface=../../x\nsize=13\n", &t);
+    uitest_setting("desktop.theme", "evil");
+    utest_check(!utheme_font(face, sizeof face, &px), "...and a path is no font");
+    load("pic", &t);
+    utest_check(utheme_save("/etc/themes/pic2.theme", &t, &b, "x") && load("pic2", &u) == 0, "one with pictures saves too");
+    utheme_set(&u);
+    utest_check(ustyle_face(USTYLE_BUTTON, 0) != 0, "...and still finds them, under another name");
+    // From a folder that is no theme folder, as an import is.
+    picture("/tmp/got/brass/b.qoi", 8, 6, 8);
+    uitest_file("/tmp/got/brass.theme", "Name=Brass\n[parts]\nbutton=image b.qoi 1 1 1 1\nfield=image gone.qoi 1 1 1 1\n");
+    int lost = 0;
+    utest_check(utheme_load_path("/tmp/got/brass.theme", &t, &b, 0) && utheme_import("brassy", &t, &b, &lost) && lost == 1 &&
+                load("brassy", &u) == 0, "an imported theme brings its pictures, and says which it could not");
+    utheme_set(&u);
+    utest_check(ustyle_face(USTYLE_BUTTON, 0) && !ustyle_face(USTYLE_FIELD, 0), "...found again from where it now is");
+}
+
+static void left_alone(void) {
+    static const char *const OLD[] = { "light", "dark", "paper", "high-contrast" };
+    int none = 1;
+    struct utheme t;
+    for (int i = 0; i < 4; i++) none &= load(OLD[i], &t) == 0 && !t.style;
+    utest_check(none, "a theme without parts has no style at all");
+    load("light", &t);
+    utheme_set(&t);
+    utest_check(!ustyle_face(USTYLE_BUTTON, 0) && ustyle_metric(USTYLE_M_FRAME, 1) == 1 && utheme_frame_w(1) == 1,
+                "...and every widget its own look and sizes");
+}
+
+static void given_back(void) {
+    uitest_kernel_setting("desktop.corners", "round", SETTING_ABI_TYPE_STRING, 0, 0);
+    uitest_kernel_setting("desktop.taskbar.theme", "dark", SETTING_ABI_TYPE_STRING, 0, 0);
+    uitest_kernel_setting("desktop.wallpaper.type", "picture", SETTING_ABI_TYPE_STRING, 0, 0);
+    uitest_kernel_setting("desktop.background_colour", "plum", SETTING_ABI_TYPE_STRING, 0, 0);
+    uitest_kernel_setting("desktop.transparency", "on", SETTING_ABI_TYPE_STRING, 0, 0);
+    uitest_kernel_setting("desktop.shadows", "on", SETTING_ABI_TYPE_STRING, 0, 0);
+    uitest_setting_requires("desktop.background_colour", "desktop.wallpaper.type", "colour");
+    char v[SETTING_ABI_VALUE_MAX] = "", w[SETTING_ABI_VALUE_MAX] = "";
+    utheme_apply("windows-95");
+    utheme_apply("light");
+    usetting_get("desktop.wallpaper.type", v, sizeof v);
+    usetting_get("desktop.background_colour", w, sizeof w);
+    utest_check_detail(!strcmp(v, "picture") && !strcmp(w, "plum"),
+                       "a theme left gives back a setting that needs another one, too", w);
+    utheme_apply("windows-95");
+    usetting_get("desktop.shadows", v, sizeof v);
+    utest_check(!strcmp(v, "off"), "a theme applied sets what it carries");
+    uitest_setting("desktop.wallpaper.type", "picture");     // a wallpaper picked since: the colour cannot go back yet
+    utheme_apply("light");
+    uitest_setting("desktop.wallpaper.type", "colour");
+    utheme_apply("light");
+    usetting_get("desktop.background_colour", w, sizeof w);
+    utest_check_detail(!strcmp(w, "plum"), "...what could not be given back is, by the next theme", w);
+    uitest_setting("desktop.wallpaper.type", "picture");
+    utheme_apply("windows-95");
+    uitest_setting("desktop.background_colour", "forest");   // the person's own pick, since
+    utheme_apply("high-contrast");                           // carries shadows and transparency too
+    usetting_get("desktop.wallpaper.type", v, sizeof v);
+    usetting_get("desktop.background_colour", w, sizeof w);
+    utest_check(!strcmp(v, "picture") && !strcmp(w, "forest"),
+                "...and left, gives back what it changed, but not what the person changed after it");
+    utheme_apply("dark");
+    usetting_get("desktop.shadows", v, sizeof v);
+    usetting_get("desktop.transparency", w, sizeof w);
+    utest_check(!strcmp(v, "on") && !strcmp(w, "on"), "...through a second theme that set the same");
+}
+
+static int greys(struct ttf_font *f, int cp, int px, struct ttf_scratch *sc, int *ink) {
+    static uint8_t cov[64 * 64];
+    memset(cov, 0, sizeof cov);
+    int grey = 0;
+    ttf_render_glyph(f, ttf_glyph_index(f, (uint32_t)cp), px, cov, 64, 64, 2, 48, sc);
+    for (int i = 0; i < 64 * 64; i++) { grey += cov[i] && cov[i] != 255; *ink += cov[i] == 255; }
+    return grey;
+}
+
+static void pixel_font(void) {
+    static const struct { const char *path; int px; } F[] = { { "/usr/share/fonts/wine-sans.ttf", 13 },
+        { "/usr/share/fonts/strikes/wine-sans-16.ttf", 16 }, { "/usr/share/fonts/strikes/wine-sans-20.ttf", 20 } };
+    struct ttf_scratch *sc = malloc(sizeof *sc);
+    int grey = 0, ink = 0, sizes = 1, twice = 0, tink = 0;
+    for (int i = 0; sc && i < 3; i++) {
+        uint8_t *b = 0;
+        size_t n = 0;
+        struct ttf_font f;
+        if (ufile_slurp(F[i].path, 0, &b, &n) != UFILE_OK || !ttf_open(&f, b, (uint32_t)n)) { sizes = 0; continue; }
+        sizes &= f.strike == F[i].px && ttf_advance_px(&f, ttf_glyph_index(&f, 'W'), F[i].px + 1) ==
+                                        ttf_advance_px(&f, ttf_glyph_index(&f, 'W'), F[i].px);
+        for (int cp = 33; cp < 256; cp++) if (cp < 127 || cp > 160) grey += greys(&f, cp, F[i].px, sc, &ink);
+        for (int cp = 33; cp < 127; cp++) twice += greys(&f, cp, 2 * F[i].px, sc, &tink);
+        free(b);
+    }
+    utest_check(sizes, "the pixel font's three files say their size, and are drawn at it");
+    utest_checkf(ink > 5000 && grey == 0, "...every letter in whole dots (%d inked, %d grey)", ink, grey);
+    utest_checkf(tink > 5000 && twice == 0, "...and at twice the size (%d inked, %d grey)", tink, twice);
+    uint8_t *b = 0;
+    size_t n = 0;
+    struct ttf_font f;
+    utest_check(ufile_slurp("/usr/share/fonts/liberation-sans.ttf", 0, &b, &n) == UFILE_OK && ttf_open(&f, b, (uint32_t)n) &&
+                !f.strike && !f.no_hint, "an ordinary face is hinted and smoothed as ever");
+    free(b);
+    free(sc);
+}
+
+int main(int argc, char **argv) {
+    (void)argc; (void)argv;
+    uitest_begin("ustyle", "how a theme draws the parts");
+    windows95();
+    broken_files();
+    pictures();
+    saved();
+    left_alone();
+    given_back();
+    pixel_font();
+    return utest_end();
+}

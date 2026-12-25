@@ -2,6 +2,7 @@
 #include "ui/uui_checkbox.h"
 #include "ui/uui_widget.h"  // the ops table at the bottom of this file
 #include "ui/utheme.h"      // utheme_indicator() -- the box's default size
+#include "ui/ustyle.h"
 #include "keyboard.h"       // KEY_* codes, as delivered by WIN_EV_KEY
 
 #define CHECKBOX_LABEL_GAP 6
@@ -15,7 +16,7 @@
 // checkbox indicator from the font too, so "0 means the font height" is
 // the expected default, not a guess. Never returns 0.
 static int box_size(const struct uui_checkbox *cb) {
-    return cb->size > 0 ? cb->size : utheme_indicator();
+    return ustyle_metric(USTYLE_M_CHECKBOX, cb->size > 0 ? cb->size : utheme_indicator());
 }
 
 void uui_checkbox_natural_size(const struct uui_checkbox *cb, int *out_w, int *out_h) {
@@ -66,6 +67,16 @@ void uui_checkbox_draw(struct ugfx_surface *s, const struct uui_checkbox *cb) {
     }
 
     int bs = box_size(cb);
+    const struct ustyle_face *sf = ustyle_face(USTYLE_CHECKBOX, (cb->checked ? USTYLE_CHECKED : 0u) |
+                                               (cb->disabled ? UUI_STATE_DISABLED : cb->hovered ? UUI_STATE_HOVER : UUI_STATE_REST));
+    if (sf) {
+        int by = cb->y + (cb->h - bs) / 2, tx = cb->x + bs + CHECKBOX_LABEL_GAP;
+        ustyle_draw(s, sf, cb->x, by, bs, bs, UTHEME_WHITE);
+        if (!cb->label) return;
+        ustyle_draw_text(s, sf, tx, cb->y + (cb->h - ugfx_char_h()) / 2, cb->w - bs - CHECKBOX_LABEL_GAP, cb->label, base_fg);
+        if (cb->focused && !cb->disabled) uui_focus_ring(s, tx - 2, cb->y - 1, cb->w - (tx - cb->x) + 4, cb->h + 2);
+        return;
+    }
     if (cb->accent) {
         // The Controls radius, no rounder than a third of the box.
         int r = uui_control_radius(0);

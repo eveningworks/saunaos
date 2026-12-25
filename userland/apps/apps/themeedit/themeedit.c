@@ -134,17 +134,9 @@ static void draw_list(struct ugfx_surface *s, const struct uui_custom *c) {
 
 static struct uui_themepreview *g_preview;
 
-static int corner_of(const char *preset) {
-    if (!strcmp(preset, "square")) return 0;
-    if (!strcmp(preset, "round")) return 12;
-    if (!strcmp(preset, "medium")) return 10;
-    return 8;
-}
-
 static void sync_preview(void) {
     g_preview->theme = &g_edit;
-    g_preview->taskbar_light = !strcmp(g_bundle.value[1], "light");
-    g_preview->corner = corner_of(g_bundle.value[0][0] ? g_bundle.value[0] : "small");
+    uui_themepreview_bundle(g_preview, &g_bundle);
 }
 
 // --- the inspector: a colour, the frame, or the desktop ------------------
@@ -225,9 +217,9 @@ static const struct { const char *id; int px; } PADS[] = {
 };
 static const char *const CORNER_WORDS[] = { "square", "small", "medium", "round" };
 // By UTHEME_CAPTION_*.
-static const char *const CAPTIONS[UTHEME_CAPTION_COUNT] = { "discs", "rectangles", "quiet", "arrows" };
-static const struct { const char *name; const char *ids[4]; } CHOICES[] = {
-    { "caption_buttons", { "discs", "rectangles", "quiet", "arrows" } }, { "title_align", { "left", "centred" } },
+static const char *const CAPTIONS[UTHEME_CAPTION_COUNT] = { "discs", "rectangles", "quiet", "arrows", "own" };
+static const struct { const char *name; const char *ids[5]; } CHOICES[] = {
+    { "caption_buttons", { "discs", "rectangles", "quiet", "arrows", "own" } }, { "title_align", { "left", "centred" } },
     { "titlebar_pad", { "compact", "normal", "roomy", "tall" } },
     { "corners", { "square", "small", "medium", "round" } }, { "taskbar", { "dark", "light" } },
 };

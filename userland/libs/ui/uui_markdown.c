@@ -936,6 +936,8 @@ static int press(struct uui_markdown *m, int cx, int cy, unsigned mods) {
     case UUI_SB_NONE:  return 0;
     case UUI_SB_ABOVE: m->scroll -= m->h; break;
     case UUI_SB_BELOW: m->scroll += m->h; break;
+    case UUI_SB_UP:    m->scroll -= ugfx_char_h() * 2; break;
+    case UUI_SB_DOWN:  m->scroll += ugfx_char_h() * 2; break;
     case UUI_SB_THUMB: {
         int ty, th;
         uui_scrollbar_thumb_rect(m->y, m->h, m->doc_h, m->h, off, &ty, &th, bw, 0);

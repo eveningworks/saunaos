@@ -24,7 +24,10 @@ extern struct ugfx_screen g_wm_screen;
 // WIN_EV_SCREEN: re-map the grant and re-lay out for the new size (wm.c).
 void wm_screen_changed(void);
 void wm_layout_changed(void); // the usable area moved: relay windows and the grid
-void wm_titlebar_changed(int was); // WM_TITLEBAR_H was `was`: every window keeps its page's size
+// What the theme makes the chrome measure: WM_TITLEBAR_H and the two borders.
+struct wm_chrome_size { int bar, frame, fixed; };
+struct wm_chrome_size wm_chrome_size(void);
+void wm_chrome_changed(struct wm_chrome_size was); // every window keeps its page's size
 void wm_scale_changed(int was, int now);   // `display.scale` moved: windows grow by now/was
 
 // The drawable. Written as an accessor rather than a bare
@@ -185,7 +188,8 @@ int btn_size(void);
 // band is only consulted where the topmost window at that point has
 // one.
 #define RESIZE_OUTSIDE ugfx_px(8)   // at 100%; `display.scale` multiplies
-#define RESIZE_INSIDE  ugfx_px(2)
+// A theme's wide border is all of it a handle.
+#define RESIZE_INSIDE  (utheme_frame_w(0) > ugfx_px(2) ? utheme_frame_w(0) : ugfx_px(2))
 
 // Along the perpendicular axis, how far from a corner BOTH its edges
 // are live -- measured inward from the frame, with the outside band on
@@ -445,8 +449,8 @@ int  wm_damage_shrink_px(void);   // the inset to apply now, 0 when the lever is
 // for the same event); this only narrows WHERE the next repaint
 // touches, not WHETHER one happens. Defined in wm_render.c.
 void wm_damage_rect(int x, int y, int w, int h);
-// A window's whole title bar: the outline row at w->y, then the bar's
-// WM_TITLEBAR_H rows below it. Damaged as (y, WM_TITLEBAR_H) the bar's
+// A window's whole title bar: the border above it, then the bar's
+// WM_TITLEBAR_H rows. Damaged as (y, WM_TITLEBAR_H) the bar's
 // last row was never repainted -- where the active title-bar tab joins
 // the window, so a tab switch left the old tab's join behind.
 void wm_damage_titlebar(const struct window *w);
