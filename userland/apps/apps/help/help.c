@@ -746,7 +746,7 @@ int main(void) {
     if (uui_builder_error(ui)) return uui_builder_run_error(ui);
 
     uui_tree_set_on_toggle(g_tree, on_toggle, NULL);
-    g_tree->sel_style = UUI_SEL_STRONG;
+    g_tree->sel_style = UUI_SEL_ROUNDED;
     rebuild_tree();
 
     g_toolbar->item_flags = item_flags;

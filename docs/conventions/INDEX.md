@@ -32,11 +32,11 @@ Searching every area at once: `grep -rn WORD docs/conventions/`.
 | The kernel: panics, crashes and debugging | [`kernel-debugging.md`](kernel-debugging.md) | 15 |
 | GUI: the compositor and the window manager | [`gui-compositor.md`](gui-compositor.md) | 212 |
 | GUI: the toolkit and its widgets | [`gui-toolkit.md`](gui-toolkit.md) | 165 |
-| GUI: text, fonts, colours and drawing | [`gui-drawing.md`](gui-drawing.md) | 28 |
+| GUI: text, fonts, colours and drawing | [`gui-drawing.md`](gui-drawing.md) | 29 |
 | GUI: the desktop and its applications | [`gui-desktop.md`](gui-desktop.md) | 68 |
 | GUI: testing the desktop | [`gui-testing.md`](gui-testing.md) | 19 |
 | Storage, the filesystem, and /etc | [`storage.md`](storage.md) | 163 |
 | The shell, the console, and line editing | [`shell.md`](shell.md) | 53 |
 | The build, the userland layout, and releases | [`build.md`](build.md) | 83 |
 
-<!-- 1238 conventions. -->
+<!-- 1239 conventions. -->

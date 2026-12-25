@@ -51,9 +51,9 @@ extern struct uambient g_amb;
 // The cover for track `i` (-1: none): its embedded picture, else a tile
 // coloured from its title; the ambient colours follow it.
 void stage_set_track(int i);
-// The cover, scaled to `size` px square (cached per size). NULL when
-// none could be made.
-const struct uimg *stage_cover(int size);
+// The cover in ITS OWN SHAPE, as large as fits maxw x maxh (cached per
+// box). NULL when none could be made.
+const struct uimg *stage_cover(int maxw, int maxh);
 // The spectrum: `bands` levels 0..255 of what is playing now, eased so
 // a bar falls rather than blinks. Returns 1 when any level moved.
 #define STAGE_BANDS 16

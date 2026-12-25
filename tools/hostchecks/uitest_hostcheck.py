@@ -150,6 +150,19 @@ LIBC_OWN = ["userland/libs/libc/stat.c", "userland/libs/libc/time.c", "userland/
 # Each control: (source, before, after, cases that must go red). The edit
 # is applied to a COPY; the checked-in file is never touched.
 CONTROLS = [
+    # -- the shared look (roundlook): square again, solid again, scrolled past --
+    ("userland/libs/ui/uui_primitives.c",
+     "    uui_fill_round_rect(s, x, y, sz, sz, r, ",
+     "    uui_fill_round_rect(s, x, y, sz, sz, 0, ",
+     ["roundlook"]),
+    ("userland/libs/ui/uui_toolbar.c",
+     "            uui_fill_round_rect(s, x + 1, y, w - 2, h, t->round ? UUI_CAPSULE : uui_control_radius(0), bg);",
+     "            ugfx_fill_rect(s, x + 1, y, w - 2, h, bg);",
+     ["roundlook"]),
+    ("userland/libs/ui/uui_medialist.c",
+     "    if (first) uui_medialist_select(m, m->selected);",
+     "    (void)first;",
+     ["roundlook"]),
     # The page's shown text counted without its line breaks: a copy runs its lines together.
     ("userland/libs/ui/uui_markdown.c",
      "    if (c->live && !c->nl) c->nl = 1;\n",

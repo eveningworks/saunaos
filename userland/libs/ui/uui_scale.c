@@ -105,14 +105,13 @@ void uui_scale_draw(struct ugfx_surface *surf, const struct uui_scale *s) {
     uint32_t track = s->disabled ? uui_state_bg(c_track_bg(s), UUI_STATE_DISABLED) : c_track_bg(s);
     uint32_t fill  = s->disabled ? uui_state_bg(c_fill_bg(s),  UUI_STATE_DISABLED) : c_fill_bg(s);
 
-    ugfx_fill_rect(surf, x0, ty - th / 2, x1 - x0, th, track);
-    if (tx > x0) ugfx_fill_rect(surf, x0, ty - th / 2, tx - x0, th, fill);
+    int r = uui_control_radius(0) ? UUI_CAPSULE : 0;
+    uui_fill_round_rect(surf, x0, ty - th / 2, x1 - x0, th, r, track);
+    if (tx > x0) uui_fill_round_rect(surf, x0, ty - th / 2, tx - x0, th, r, fill);
 
-    uint32_t thumb = s->disabled ? uui_state_bg(c_thumb_bg(s), UUI_STATE_DISABLED)
-                   : (s->dragging || s->hovered)
-                       ? uui_state_bg(c_thumb_bg(s), UUI_STATE_HOVER)
-                       : c_thumb_bg(s);
-    ugfx_fill_rect(surf, tx - sz / 2, ty - sz / 2, sz, sz, thumb);
+    uui_knob(surf, tx, ty, sz, c_thumb_bg(s),
+             s->disabled ? UUI_STATE_DISABLED
+                         : s->dragging || s->hovered ? UUI_STATE_HOVER : UUI_STATE_REST);
 
     // Round the THUMB, as uui_slider does: the arrows move the thumb, so
     // that is where the keyboard's cursor is.

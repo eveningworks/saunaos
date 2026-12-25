@@ -67,11 +67,17 @@ key, and the content gives it room rather than being covered.
   ring-plus-label-pill, which read as two highlights on one item). The
   fill is `UTHEME_SELECTION`, the edge a mid blend of the accent, and
   the item the keyboard is on wears the full accent edge: that rounded
-  edge IS its focus ring. A latched CONTROL is still filled solid in
+  edge IS its focus ring. Draw it with `uui_select_fill()`, as
+  the grid and the playlist do; a tree asks for `UUI_SEL_ROUNDED`. A latched CONTROL is still filled solid in
   the accent, as is the current breadcrumb chip. Hover is a quieter
   rounded grey fill, and selection outranks it.
 - **Shapes are rounded**: capsule chips (`UUI_CAPSULE`), rounded cells
-  and pills, through the `uui_fill_round_rect()` wrappers.
+  and pills, through the `uui_fill_round_rect()` wrappers. A toolbar
+  button's hover, press and latch take the Controls corner -- a capsule
+  there was judged way too round (2026-12-25); a slider's thumb is
+  `uui_knob()`, a light disc with an accent core; a picture shown as a
+  card has its corners cut (`uui_blit_round_rect()`) and KEEPS ITS SHAPE --
+  a cover that is not square is fitted, never stretched.
 - **Colour carries meaning, not decoration.** Folders and places are
   coloured by KIND with an emblem (`ufiletype_icon()`, `gen_icons.py`).
   A usage bar is coloured by STATE (danger near full). Side-panel
@@ -113,7 +119,7 @@ app; one shaped around an app's data stays in that app (CLAUDE.md).
 | `uui_listbox`, `uui_table` | Rows; rows with columns, a header and sorting |
 | `uui_segbar` | A WHOLE in SEGMENTS side by side, each as wide as its share with a floor: a title, a corner note, an optional usage meter, a detail line; empty space dashed; one selected (an accent border) -- Disks' partition map |
 | `uui_appcard` | INSTALLABLE THINGS, as cards in reflowing columns, as rows with Licence, Size and Status columns, or as a framed CHECKLIST (`UUI_APPCARD_CHECKS`: a checkbox per row, a click or Space parked for the app to flip, no button -- the installer's Software step) -- one widget, three layouts: an icon tile, a name and its kind, a licence badge, a size, ONE button (Install in the accent, Remove in the danger colour) and a pending state on the item ("Will be removed"). The button's click and a double-click are parked for the app -- the Software app's cards and list |
-| `uui_grid` | Equal CELLS in rows that reflow with the width, each painted by the caller; one selected (solid accent), arrows and Page keys, a double-click or Enter parked for the app -- the Character Map's glyphs and font cards |
+| `uui_grid` | Equal CELLS in rows that reflow with the width, each painted by the caller; one selected (the soft fill), arrows and Page keys, a double-click or Enter parked for the app -- the Character Map's glyphs and font cards |
 | `uui_tree` | Rows at a DEPTH, with collapsible parents -- navigation. A `UUI_TREE_HEADER` row is a section caption; a node may carry a right-hand `note` and a usage meter; `UUI_SEL_ROUNDED` is the design language's selection (the File Manager's side column). The expander is a near-text chevron that gets a chip of its own under the pointer, and a DOUBLE-CLICK on a parent's row expands or collapses it (Explorer's, Qt's `expandsOnDoubleClick`); an app giving a double-click its own meaning sets `no_dbl_toggle` (the File Manager, which toggles itself). A node's right-click menu is the app's, through `uui_tree_set_node_menu()` -- `uui_table_set_row_menu()` for a table's row: the toolkit opens it on the release, as every context menu here |
 | `uui_fileinfo` | A file's preview and facts from `media/ufileinfo.h`: a hero (its picture on a tinted stage, else its icon; a folder's volume bar) over collapsible sections, with SLOTS for an app's own controls -- Properties, and the File Manager's details pane in `compact` form |
 | `uui_selbar` | A SELECTION's actions as a floating capsule over the content ("2 selected · 1.2M" in an accent pill, the verbs the app supplies, a close); shown only while something is selected, `UUI_FLOATING` -- the File Manager's |
@@ -122,7 +128,7 @@ app; one shaped around an app's data stays in that app (CLAUDE.md).
 | `uui_thumbstrip` | A filmstrip: one row of thumbnails, one selected (the pictures come from `media/uthumb.h`) |
 | `uui_transport` | Previous / play-pause / next, the round play button in the middle -- media (the Audio Player's stage, the Image Viewer's slideshow pill); `dark` for a dark or ambient ground |
 | `uui_video` | A playing video's picture (a `media/uvid_play.h` player the app owns): letterboxed or cropped to fill, scaled once per frame, a click and a double-click parked for the app -- the Video Player's stage, the video wallpaper |
-| `uui_medialist` | A playlist: a 16:9 picture, a title, a detail line and a length per row; a click or Enter plays; `current` drawn selected -- the Video Player's "Up next" |
+| `uui_medialist` | A playlist: a 16:9 picture (none without a `thumb` callback), a title, a detail line and a length per row; a click or Enter plays; `current` drawn selected -- the Video Player's "Up next", the Audio Player's playlist |
 | `uui_label` | A line of text the LAYOUT reserves a row for |
 | `uui_textbox`, `utext` | One line of editable text; a document |
 | `uui_transfers` | Things MOVING BYTES: a row each with a bar, "got of total", the rate and time left when given, and its action -- Cancel, Pause/Resume, Show, Retry; a row may WAIT. The Browser's downloads, the File Manager's Operations panel |
@@ -614,7 +620,8 @@ buttons, check boxes) 4, **Popups and menus** 8, **Windows** 8,
 **Selection** (a selected row, card or icon) 4, **Scrollbars** 3. Drawing
 code asks `utheme_radius(UTHEME_R_*)`, or `uui_control_frame()` /
 `uui_control_radius()` / `uui_select_radius()` -- never a literal. A
-switch stays a capsule (squared only when Controls is 0); a focus ring
+switch and a slider's thumb stay fully round
+(squared only when Controls is 0); a focus ring
 and a spin box are still square.
 
 **How a menu LOOKS: one card, for every menu.** An app's menu bar

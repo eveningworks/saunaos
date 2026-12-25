@@ -189,10 +189,7 @@ struct uui_tree {
     const struct ugfx_font *note_font;
 
     // THE SELECTION'S STYLE, the app's choice: UUI_SEL_SOFT (0, the
-    // default) is the pale wash in sel_bg/sel_fg; UUI_SEL_STRONG fills the
-    // row in the theme's accent with its text colour on it -- Windows'
-    // and Plasma's selected row, for a tree that is the window's subject.
-    // It draws no focus ring on that row: the fill is the indicator.
+    // default) is the pale wash in sel_bg/sel_fg; UUI_SEL_ROUNDED is below.
     int sel_style;
     // A node's usage METER drawn as a thin bar UNDER its label, the label's
     // width, rather than beside its note -- the File Manager's drives (the
@@ -216,7 +213,7 @@ struct uui_tree {
 // a soft fill with a 1px edge, rounded and inset from the sides; the
 // edge is the full accent while the tree has focus, and is its focus
 // ring. Hover is rounded to match.
-enum { UUI_SEL_SOFT = 0, UUI_SEL_STRONG = 1, UUI_SEL_ROUNDED = 2 };
+enum { UUI_SEL_SOFT = 0, UUI_SEL_ROUNDED = 1 };
 
 // THE EASY PATH IS THREE LINES, and it is the one most apps want:
 //

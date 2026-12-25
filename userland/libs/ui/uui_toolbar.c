@@ -392,22 +392,15 @@ static void tb_draw(struct ugfx_surface *s, const struct uui_toolbar *t) {
         else if (i == t->hot)    st = UUI_STATE_HOVER;
         if (i == t->count && uui_menubar_is_open(&t->menu)) st = UUI_STATE_PRESSED;
         uint32_t bg = uui_state_bg(base, st);
-        // Inset by a pixel when filled, or two latched neighbours read
-        // as one wide button.
         if (pill) {   // a capsule inside the track
             int in = ugfx_px(2);
             if (accent || st != UUI_STATE_REST)
                 uui_fill_round_rect(s, x + in, y + in, w - 2 * in, h - 2 * in, UUI_CAPSULE, bg);
             if (!accent && st == UUI_STATE_REST) bg = track;
-        } else if (t->round) {
-            if (accent || st != UUI_STATE_REST) uui_fill_round_rect(s, x, y, w, h, UUI_CAPSULE, bg);
-            else bg = c_bg(t);
-        } else {
-            if (accent)                     ugfx_fill_rect(s, x + 1, y, w - 2, h, bg);
-            else if (st != UUI_STATE_REST)  ugfx_fill_rect(s, x, y, w, h, bg);
+        } else if (accent || st != UUI_STATE_REST) {
+            // Inset by a pixel, or two latched neighbours touch.
+            uui_fill_round_rect(s, x + 1, y, w - 2, h, t->round ? UUI_CAPSULE : uui_control_radius(0), bg);
         }
-        if ((f & UUI_MI_CHECKED) && !accent && !pill && !t->round)
-            ugfx_draw_rect(s, x, y, w, h, c_border(t));
 
         if (it->label || (it->flags & UUI_TB_MENU)) {
             // Icon, word, chevron, left to right.

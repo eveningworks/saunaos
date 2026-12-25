@@ -1179,7 +1179,7 @@ static void answer(struct uapp *a, int code) {
 static void drive_card(struct ugfx_surface *s, void *ctx, int index, int x, int y, int w, int h, int state) {
     (void)ctx;
     int pad = ugfx_char_w(), lh = ugfx_char_h(), sel = state & UUI_GRID_SELECTED;
-    uint32_t ink = sel ? UTHEME_ACCENT_TEXT : UTHEME_TEXT, ground = sel ? UTHEME_ACCENT : uui_grid_c_bg(&g_drives);
+    uint32_t ink = UTHEME_TEXT, ground = sel ? UTHEME_SELECTION : uui_grid_c_bg(&g_drives);
     char line1[48], line2[64], size[24];
     const char *icon = "drive";
     if (index < g_scan.ndisks) {
@@ -1207,7 +1207,7 @@ static void drive_card(struct ugfx_surface *s, void *ctx, int index, int x, int 
     const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
     ugfx_draw_string_clipped(s, tx, ty, room, line1, ink, ground);
     ugfx_set_font(was);
-    ugfx_draw_string_clipped(s, tx, ty + lh + 2, room, line2, sel ? ink : uui_state_bg(UTHEME_TEXT, UUI_STATE_DISABLED),
+    ugfx_draw_string_clipped(s, tx, ty + lh + 2, room, line2, uui_state_bg(UTHEME_TEXT, UUI_STATE_DISABLED),
                              ground);
 }
 

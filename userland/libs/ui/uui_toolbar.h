@@ -148,9 +148,9 @@ struct uui_toolbar {
     // selection to read at a glance (Shapes' scene and view toggles),
     // where the grey wash barely differs from the bar. Set after init.
     int accent_latch;
-    // Every button's hover, press and latch drawn ROUNDED (a capsule), the
-    // design language's shape, for a strip with no edge of its own -- a
-    // header row's. Set after init.
+    // Every button's hover, press and latch drawn as a CAPSULE, for a strip
+    // with no edge of its own -- a header row's. Unset, they take the
+    // Controls corner, as a button does. Set after init.
     int round;
 
     // The widest label its UUI_TB_MENU buttons will ever carry, for an app

@@ -1115,7 +1115,7 @@ int main(int argc, char **argv) {
     uui_segmented_init(&g_seg, TAB_NAMES, 3, TAB_CONTENTS);
     uui_tree_init(&g_tree, 0, 0, 0, 0, g_nodes, 0);
     uui_tree_set_on_toggle(&g_tree, on_toggle, NULL);
-    g_tree.sel_style = UUI_SEL_STRONG;
+    g_tree.sel_style = UUI_SEL_ROUNDED;
     uui_textbox_init(&g_filter, "");
     g_filter.placeholder = "Type a keyword";
     uui_textbox_init(&g_find, "");

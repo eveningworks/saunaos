@@ -8,7 +8,8 @@
 // IT OWNS NO DATA, as uui_table owns none: `text` fills a row's three
 // strings while it draws, and `thumb` is a LOOKUP (media/uthumb.h's
 // uthumb_get(), which queues a miss and answers NULL -- a NULL draws a
-// placeholder, so the list fills in as the decodes land).
+// placeholder, so the list fills in as the decodes land). With no
+// `thumb` callback there is no picture column: the Audio Player's list.
 //
 // A CLICK ON A ROW PLAYS IT: armed on press, committed on the release
 // over the same row, and parked for uui_medialist_take(); Enter commits

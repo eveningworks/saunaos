@@ -17,7 +17,7 @@ uint8_t g_levels[STAGE_BANDS];
 
 static struct uimg g_cover;      // full size: decoded, or generated at GEN_SIZE
 static struct uimg g_scaled;     // ...at the size last asked for
-static int g_scaled_size;
+static int g_scaled_w, g_scaled_h;   // ...the box it was made for
 
 // Drawn LARGE and box-filtered down by uimg_scale(): a cover is shown at
 // up to ~240 px, and a tile scaled UP from a smaller one is what made
@@ -95,7 +95,7 @@ static int generate(const char *title) {
 void stage_set_track(int i) {
     uimg_free(&g_cover);
     uimg_free(&g_scaled);
-    g_scaled_size = 0;
+    g_scaled_w = g_scaled_h = 0;
     if (i < 0 || i >= g_track_count) { uambient_default(&g_amb); return; }
     char *path = pl_path(i);
     struct utags t;
@@ -108,13 +108,16 @@ void stage_set_track(int i) {
     uambient_from(&g_amb, &g_cover);
 }
 
-const struct uimg *stage_cover(int size) {
-    if (!g_cover.px || size <= 0) return 0;
-    if (g_scaled_size != size) {
+const struct uimg *stage_cover(int maxw, int maxh) {
+    if (!g_cover.px || maxw <= 0 || maxh <= 0) return 0;
+    if (g_scaled_w != maxw || g_scaled_h != maxh) {
         uimg_free(&g_scaled);
-        g_scaled_size = 0;
-        if (uimg_scale(&g_cover, size, size, &g_scaled) != 0) return 0;
-        g_scaled_size = size;
+        g_scaled_w = g_scaled_h = 0;
+        int w, h;
+        uimg_fit_size(g_cover.w, g_cover.h, maxw, maxh, UIMG_FIT_CONTAIN, &w, &h);
+        if (uimg_scale(&g_cover, w, h, &g_scaled) != 0) return 0;
+        g_scaled_w = maxw;
+        g_scaled_h = maxh;
     }
     return &g_scaled;
 }

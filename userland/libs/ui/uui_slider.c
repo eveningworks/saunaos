@@ -4,9 +4,9 @@
 #include "keyboard.h" // KEY_* codes, as delivered by WIN_EV_KEY
 #include <stddef.h>
 
-#define SLIDER_PAD_X   6  // inset so the end thumbs are not half off
+#define SLIDER_PAD_X   8  // inset so the end thumbs are not half off
 #define SLIDER_TRACK_H 4
-#define SLIDER_THUMB_W 10
+#define SLIDER_THUMB_W 14
 #define SLIDER_TICK_H  4
 #define SLIDER_LABEL_GAP 4
 
@@ -92,10 +92,11 @@ void uui_slider_draw(struct ugfx_surface *surf, const struct uui_slider *s) {
     // without counting ticks -- what every real slider draws.
     uint32_t fill = UUI_COLOR(s->fill_bg, ugfx_blend(UTHEME_ACCENT, UTHEME_WHITE, 69));
 
-    ugfx_fill_rect(surf, x0, ty - SLIDER_TRACK_H / 2, x1 - x0, SLIDER_TRACK_H, track);
+    int r = uui_control_radius(0) ? UUI_CAPSULE : 0;
+    uui_fill_round_rect(surf, x0, ty - SLIDER_TRACK_H / 2, x1 - x0, SLIDER_TRACK_H, r, track);
     // The travelled part.
     if (sx > x0)
-        ugfx_fill_rect(surf, x0, ty - SLIDER_TRACK_H / 2, sx - x0, SLIDER_TRACK_H, fill);
+        uui_fill_round_rect(surf, x0, ty - SLIDER_TRACK_H / 2, sx - x0, SLIDER_TRACK_H, r, fill);
 
     // A tick per stop, so the discreteness is VISIBLE -- a slider that
     // looked continuous and snapped would read as a bug rather than as
@@ -105,12 +106,9 @@ void uui_slider_draw(struct ugfx_surface *surf, const struct uui_slider *s) {
         ugfx_fill_rect(surf, tx, ty + SLIDER_TRACK_H, 1, SLIDER_TICK_H, track);
     }
 
-    uint32_t thumb = s->disabled ? uui_state_bg(thumb_bg, UUI_STATE_DISABLED)
-                   : (s->dragging || s->hovered)
-                       ? uui_state_bg(thumb_bg, UUI_STATE_HOVER)
-                       : thumb_bg;
-    ugfx_fill_rect(surf, sx - SLIDER_THUMB_W / 2, ty - SLIDER_THUMB_W / 2,
-                    SLIDER_THUMB_W, SLIDER_THUMB_W, thumb);
+    uui_knob(surf, sx, ty, SLIDER_THUMB_W, thumb_bg,
+             s->disabled ? UUI_STATE_DISABLED
+                         : s->dragging || s->hovered ? UUI_STATE_HOVER : UUI_STATE_REST);
 
     // The ring goes round the THUMB, not the whole control: the arrows
     // move the thumb, so that is where the keyboard's cursor is.

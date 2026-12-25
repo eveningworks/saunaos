@@ -106,6 +106,22 @@ void uui_stroke_round_rect(struct ugfx_surface *s, int x, int y, int w, int h,
 void uui_fill_round_rect(struct ugfx_surface *s, int x, int y, int w, int h,
                          int radius, uint32_t c);
 
+// A SELECTED ITEM'S GROUND (docs/gui-guidelines.md): the soft fill inside
+// a 1px edge, the full accent while the keyboard is on it -- the edge IS
+// the focus ring. What is drawn on it blends against UTHEME_SELECTION.
+void uui_select_fill(struct ugfx_surface *s, int x, int y, int w, int h, int focused);
+
+// A slider's THUMB, `sz` across and centred on (cx, cy): a light disc, a
+// thin edge, and a core in `c` that grows under the pointer -- Windows
+// 11's. Square when desktop.corners squares the controls.
+void uui_knob(struct ugfx_surface *s, int cx, int cy, int sz, uint32_t c,
+              enum uui_state state);
+
+// A PICTURE with rounded corners: ugfx_blit(), its arcs antialiased
+// against the surface -- so the caller painted under it in this pass.
+void uui_blit_round_rect(struct ugfx_surface *s, int x, int y, int w, int h,
+                         int radius, const uint32_t *px, int stride);
+
 // GLASS: `c` laid OVER what is already there, `fill_a` inside and
 // `edge_a` on a 1px rounded edge -- Windows 11's desktop selection, and
 // anything else that must tint a picture rather than hide it. Same

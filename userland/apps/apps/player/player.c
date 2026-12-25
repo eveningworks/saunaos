@@ -30,7 +30,7 @@
 #include "ui/uui_builder.h"
 #include "ui/uui_filedialog.h"
 #include "ui/uui_scale.h"
-#include "ui/uui_table.h"
+#include "ui/uui_medialist.h"
 #include "ui/uui_toolbar.h"
 #include "ui/uui_stdcmd.h"
 #include "ui/uui_transport.h"
@@ -55,7 +55,7 @@ enum {
 static struct uapp *g_app;
 static struct uui_menubar g_menu;
 static struct uui_toolbar g_tb;
-static struct uui_table g_list;
+static struct uui_medialist g_list;
 static struct uui_scale g_pos, g_vol;
 static struct uui_transport g_tp;
 static struct uui_statusbar g_status;
@@ -72,7 +72,7 @@ static char g_stat_sink[32], g_stat_fmt[64], g_stat_pos[24], g_stat_note[80];
 
 // The stage's geometry, from layout_all(), for the drawing.
 static int g_sx, g_sy, g_sw, g_sh;
-static int g_art_x, g_art_y, g_art;
+static int g_art_y, g_art, g_art_w;   // the cover's box: g_art tall, up to g_art_w wide
 static int g_title_y, g_sub_y, g_spec_y, g_spec_h, g_time_y;
 
 // --- menus, the bar, the keys ------------------------------------------------
@@ -113,7 +113,7 @@ static unsigned item_flags(int code) {
 static struct uui_item g_widgets[] = {
     { .ops = &uui_menubar_ops,   .widget = &g_menu, .id = ID_MENU,      .name = "menu" },
     { .ops = &uui_toolbar_ops,   .widget = &g_tb,   .id = ID_TOOLBAR,   .name = "toolbar" },
-    { .ops = &uui_table_ops,     .widget = &g_list, .id = ID_LIST,      .name = "list" },
+    { .ops = &uui_medialist_ops, .widget = &g_list, .id = ID_LIST,      .name = "list" },
     { .ops = &uui_scale_ops,     .widget = &g_pos,  .id = ID_POS,       .name = "pos" },
     { .ops = &uui_scale_ops,     .widget = &g_vol,  .id = ID_VOL,       .name = "vol" },
     { .ops = &uui_transport_ops, .widget = &g_tp,   .id = ID_TRANSPORT, .name = "transport" },
@@ -122,21 +122,15 @@ static struct uui_item g_widgets[] = {
 #define W_TB   1
 #define W_LIST 2
 
-// The format beside the title: a folder holding the same piece as MIDI
+// The format under the title: a folder holding the same piece as MIDI
 // and as MP3 -- this image's own -- otherwise shows two identical rows.
-static const struct uui_table_column list_cols[] = {
-    { "Title",  0, UUI_TALIGN_LEFT },
-    { "Format", 5, UUI_TALIGN_LEFT },
-    { "Length", 5, UUI_TALIGN_RIGHT },
-};
-
-static void list_cell(void *ctx, int row, int col, char *out, int cap) {
+static void list_text(void *ctx, int row, char *title, int tcap, char *detail, int dcap, char *right, int rcap) {
     (void)ctx;
-    out[0] = '\0';
     if (row < 0 || row >= g_track_count) return;
-    if (col == 0) snprintf(out, (size_t)cap, "%s", g_tracks[row].title);
-    else if (col == 1) snprintf(out, (size_t)cap, "%s", g_tracks[row].format);
-    else pl_fmt_ms(out, (size_t)cap, g_tracks[row].ms);
+    const struct pl_track *t = &g_tracks[row];
+    strlcpy(title, t->title, (size_t)tcap);
+    snprintf(detail, (size_t)dcap, "%s%s%s", t->artist, t->artist[0] && t->format[0] ? " \xc2\xb7 " : "", t->format);
+    pl_fmt_ms(right, (size_t)rcap, t->ms);
 }
 
 static void save_prefs(void) {
@@ -159,11 +153,9 @@ static void fmt_frames(char *out, size_t cap, uint64_t frames) {
     snprintf(out, cap, "%u:%02u", secs / 60, secs % 60);
 }
 
-static void show_selection(int i) {
-    g_list.selected = i;
-    int vis = uui_table_visible_rows(&g_list);
-    if (i >= 0 && i < g_list.top) g_list.top = i;
-    else if (i >= 0 && vis > 0 && i >= g_list.top + vis) g_list.top = i - vis + 1;
+static void show_current(void) {
+    g_list.current = g_cur;
+    uui_medialist_select(&g_list, g_cur);
 }
 
 static void refresh_transport(void) {
@@ -214,7 +206,7 @@ static void play_path(int i, const char *path) {
 static void play_index(int i) {
     if (i < 0 || i >= g_track_count) return;
     g_cur = i;
-    show_selection(i);
+    show_current();
     stage_set_track(i);
     char *path = pl_path(i);
     if (path) play_path(i, path);
@@ -236,10 +228,10 @@ static void step(int dir) {
 
 static void load_folder(const char *dir, const char *select) {
     pl_scan(dir, select && select[0] ? select : NULL);
-    uui_table_set_rows(&g_list, g_track_count);
+    uui_medialist_set(&g_list, g_track_count, list_text, 0, 0);
     int i = select && select[0] ? pl_index_of(select) : -1;
-    g_cur = -1;
-    if (i >= 0) { g_cur = i; show_selection(i); }
+    g_cur = i;
+    show_current();
     stage_set_track(g_cur >= 0 ? g_cur : (g_track_count ? 0 : -1));
     ulogf("player: listing %s -- %d track(s)\n", g_dir, g_track_count);
 }
@@ -312,8 +304,8 @@ static void layout_all(int cw, int ch) {
         uui_statusbar_set_geometry(&g_status, 0, ch - sb, cw, sb);
     }
     g_sx = 0; g_sy = mb + tb; g_sw = cw - pw; g_sh = ch - sb - g_sy;
-    // The playlist: a header line, then the table.
-    uui_table_ops.set_geometry(&g_list, cw - pw, g_sy + lh + pad, pw, g_sh - lh - pad);
+    // The playlist: a header line, then the list.
+    uui_medialist_ops.set_geometry(&g_list, cw - pw, g_sy + lh + pad, pw, g_sh - lh - pad);
 
     // THE STAGE, a centred column: the cover, the spectrum, the title,
     // the artist, the seek bar and its times, the transport.
@@ -328,9 +320,13 @@ static void layout_all(int cw, int ch) {
     if (g_art > g_sw * 45 / 100) g_art = g_sw * 45 / 100;
     if (g_art > lh * 18) g_art = lh * 18;
     if (g_art < lh * 3) g_art = lh * 3;
+    // A wide cover may take more of the stage's width than a square one.
+    g_art_w = g_art * 16 / 9;
+    if (g_art_w > g_sw * 2 / 3) g_art_w = g_sw * 2 / 3;
+    if (g_art_w < g_art) g_art_w = g_art;
     int y = g_sy + (g_sh - (g_art + fixed)) / 2;
     if (y < g_sy + pad) y = g_sy + pad;
-    g_art_x = g_sx + (g_sw - g_art) / 2; g_art_y = y; y += g_art + pad / 2;
+    g_art_y = y; y += g_art + pad / 2;
     g_spec_y = y; y += g_spec_h + pad / 2;
     g_title_y = y; y += big;
     g_sub_y = y; y += lh + pad * 2;
@@ -359,15 +355,16 @@ static void draw_stage(struct ugfx_surface *s) {
     uint32_t fg = ugfx_rgb(244, 245, 250), dim = ugfx_rgb(196, 200, 212);
     uint32_t bg = g_amb.centre;   // text sits near the lit middle
 
-    const struct uimg *c = stage_cover(g_art);
-    if (c) ugfx_blit(s, g_art_x, g_art_y, c->w, c->h, c->px, c->w);
+    const struct uimg *c = stage_cover(g_art_w, g_art);
+    if (c) uui_blit_round_rect(s, g_sx + (g_sw - c->w) / 2, g_art_y + (g_art - c->h) / 2, c->w, c->h,
+                               utheme_radius(UTHEME_R_POPUP), c->px, c->w);
 
     if (g_viz) {
-        int bw = g_art / STAGE_BANDS;
+        int bw = g_art / STAGE_BANDS, bx = g_sx + (g_sw - g_art) / 2;
         for (int k = 0; k < STAGE_BANDS && bw > 1; k++) {
             int h = g_levels[k] * g_spec_h / 255;
             if (h < 1) continue;            // silence draws nothing, not a dashed line
-            ugfx_fill_rect(s, g_art_x + k * bw + 1, g_spec_y + g_spec_h - h, bw - 2, h,
+            ugfx_fill_rect(s, bx + k * bw + 1, g_spec_y + g_spec_h - h, bw - 2, h,
                            ugfx_blend(g_amb.centre, fg, 170));
         }
     }
@@ -425,7 +422,6 @@ static void apply_chrome(void) {
     // The seek and volume bars on the stage: light on the dark ground.
     g_pos.track_bg = g_vol.track_bg = ugfx_blend(g_amb.edge, ugfx_rgb(255, 255, 255), 70);
     g_pos.fill_bg = g_vol.fill_bg = ugfx_rgb(244, 245, 250);
-    g_pos.thumb_bg = g_vol.thumb_bg = ugfx_rgb(244, 245, 250);
 }
 
 static void on_draw(struct uapp *a, struct uapp_draw *d) {
@@ -503,6 +499,14 @@ static void on_command(struct uapp *a, int code) {
     uapp_redraw(a);
 }
 
+// A row clicked, or Enter on it, PLAYS -- the playlist is for choosing
+// what to hear. The one playing already carries on.
+static void list_taken(struct uapp *a) {
+    int r = uui_medialist_take(&g_list);
+    if (r >= 0 && (r != g_cur || !usnd_playing())) play_index(r);
+    uapp_redraw(a);
+}
+
 static void on_widget(struct uapp *a, int id, int reason) {
     switch (id) {
     case ID_TRANSPORT:
@@ -514,10 +518,7 @@ static void on_widget(struct uapp *a, int id, int reason) {
         }
         return;
     case ID_LIST:
-        // A row clicked PLAYS -- the playlist is for choosing what to hear.
-        if (reason == UUI_REASON_RELEASE && g_list.selected >= 0 && g_list.selected != g_cur)
-            play_index(g_list.selected);
-        uapp_redraw(a);
+        list_taken(a);
         return;
     case ID_VOL:
         // LIVE, on every motion: a volume control that only acted when
@@ -550,8 +551,7 @@ static void on_key(struct uapp *a, int key, unsigned mods) {
         return;
     }
     // Up/Down move the playlist's selection WITHOUT playing; Enter plays.
-    if (key == '\n' || key == '\r') { play_index(g_list.selected); uapp_redraw(a); return; }
-    if (uui_table_key(&g_list, key)) uapp_redraw(a);
+    if (uui_medialist_ops.key(&g_list, key, mods)) list_taken(a);
 }
 
 static int on_tick(struct uapp *a) {
@@ -633,8 +633,8 @@ int main(int argc, char **argv) {
     g_status.panes[3].text = g_stat_note;  g_status.panes[3].chars = 16;
     g_status.count = 4;
 
-    uui_table_init(&g_list, 0, 0, 0, 0, list_cols, 3, list_cell, 0);
-    uui_table_set_header(&g_list, 0);
+    uui_medialist_init(&g_list);
+    g_list.bg = UUI_ROLE(field_bg);
     uui_scale_init(&g_pos, 0, 0, 0);
     g_pos.step = USND_RATE * 5;   // an arrow seeks five seconds, not 1% of the track
     uui_scale_init(&g_vol, 0, 100, usnd_volume());

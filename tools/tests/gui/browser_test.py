@@ -375,20 +375,21 @@ def run(dbg, qmp, args, net):
 
     # The start page is the engine's own file and its test pages are not:
     # a click between them is the page's navigation, not the app's.
-    text = "file:///tests/web/text.html"
+    text = "file:///tests/web/"
     st = wait(dbg, lambda s: text in s.get("hrefs", {}).values())
     i = next((k for k, h in st.get("hrefs", {}).items() if h == text), None)
     r = st.get("links", {}).get(i)
-    if check("the start page reports its Text card's link", r is not None, f"hrefs {st.get('hrefs')}"):
+    if check("the start page reports its test pages link", r is not None, f"hrefs {st.get('hrefs')}"):
         dbg.send("gui click %d %d" % (c["x"] + r[0] + r[2] // 2, c["y"] + r[1] + r[3] // 2))
         st = wait(dbg, loaded(text))
-        check("...and a click on it loads the test page", st.get("url") == text,
+        check("...and a click on it loads their folder", st.get("url") == text,
               f"url={st.get('url')} loading={st.get('loading')}")
         im = shot("start_click")
         ink = count(im, at(page), lambda p: max(p) < 90)
-        tabs = [t.get("label") for t in (window(dbg) or {}).get("tabs", [])]
-        check("...drawn, not an error page", "Text" in " ".join(map(str, tabs)) and ink > 300,
-              f"tabs {tabs} ink {ink}")
+        # An error page has ink too; only the folder's own page links its files.
+        hrefs = list(st.get("hrefs", {}).values())
+        check("...drawn, not an error page", any("/tests/web/" in h and h != text for h in hrefs) and ink > 300,
+              f"hrefs {hrefs[:4]} ink {ink}")
         dbg.send("gui key 0xF784 alt")     # Alt+Left
         wait(dbg, loaded(HOME))
 

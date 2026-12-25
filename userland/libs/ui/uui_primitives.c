@@ -316,6 +316,41 @@ void uui_fill_round_rect(struct ugfx_surface *s, int x, int y, int w, int h,
     }
 }
 
+void uui_select_fill(struct ugfx_surface *s, int x, int y, int w, int h, int focused) {
+    uint32_t edge = focused ? UTHEME_ACCENT : ugfx_blend(UTHEME_WHITE, UTHEME_ACCENT, 130);
+    uui_fill_round_rect(s, x, y, w, h, uui_select_radius(0), edge);
+    uui_fill_round_rect(s, x + 1, y + 1, w - 2, h - 2, uui_select_radius(1), UTHEME_SELECTION);
+}
+
+void uui_knob(struct ugfx_surface *s, int cx, int cy, int sz, uint32_t c, enum uui_state state) {
+    int r = uui_control_radius(0) ? UUI_CAPSULE : 0;
+    int x = cx - sz / 2, y = cy - sz / 2;
+    int live = state == UUI_STATE_HOVER || state == UUI_STATE_PRESSED;
+    int d = sz * (live ? 11 : 9) / 16;
+    if ((d ^ sz) & 1) d++;                  // the same parity, or the core sits off centre
+    uui_fill_round_rect(s, x, y, sz, sz, r, ugfx_blend(UTHEME_WHITE, UTHEME_BORDER, 140));
+    uui_fill_round_rect(s, x + 1, y + 1, sz - 2, sz - 2, r, UTHEME_WHITE);
+    uui_fill_round_rect(s, x + (sz - d) / 2, y + (sz - d) / 2, d, d, r, uui_state_bg(c, state));
+}
+
+void uui_blit_round_rect(struct ugfx_surface *s, int x, int y, int w, int h,
+                         int radius, const uint32_t *px, int stride) {
+    if (w <= 0 || h <= 0) return;
+    int r = clamp_radius(radius, w, h);
+    if (r < 1) { ugfx_blit(s, x, y, w, h, px, stride); return; }
+    ugfx_blit(s, x, y + r, w, h - 2 * r, px + (size_t)r * (size_t)stride, stride);
+    ugfx_blit(s, x + r, y, w - 2 * r, r, px + r, stride);
+    ugfx_blit(s, x + r, y + h - r, w - 2 * r, r, px + (size_t)(h - r) * (size_t)stride + r, stride);
+    for (int q = 0; q < 4; q++)
+        for (int py = 0; py < r; py++)
+            for (int qx = 0; qx < r; qx++) {
+                uint8_t cov = arc_coverage(r, qx, py);
+                if (!cov) continue;
+                int ix = (q & 1) ? w - 1 - qx : qx, iy = (q & 2) ? h - 1 - py : py;
+                ugfx_blend_pixel(s, x + ix, y + iy, px[(size_t)iy * (size_t)stride + ix], cov);
+            }
+}
+
 // A one-pixel OUTLINE of the same shape: the straight runs, then each
 // corner as the ring between the outer disc and the one a pixel inside
 // it, so it lies exactly on the edge uui_fill_round_rect() draws.

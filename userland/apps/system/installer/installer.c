@@ -197,7 +197,7 @@ static void disk_card(struct ugfx_surface *s, void *ctx, int index, int x, int y
     if (index < 0 || index >= g_nusable) return;
     const struct udisk *d = &g_scan.disks[g_usable[index]];
     int pad = ugfx_char_w(), lh = ugfx_char_h(), sel = state & UUI_GRID_SELECTED;
-    uint32_t ink = sel ? UTHEME_ACCENT_TEXT : UTHEME_TEXT, ground = sel ? UTHEME_ACCENT : uui_grid_c_bg(&g_grid);
+    uint32_t ink = UTHEME_TEXT, ground = sel ? UTHEME_SELECTION : uui_grid_c_bg(&g_grid);
     char line1[64], line2[96], size[24];
     human_size_iec(size, sizeof size, d->sectors * 512);
     snprintf(line1, sizeof line1, "%s", d->model[0] ? d->model : d->name);
@@ -213,7 +213,7 @@ static void disk_card(struct ugfx_surface *s, void *ctx, int index, int x, int y
     ugfx_draw_string_clipped(s, tx, ty, room, line1, ink, ground);
     ugfx_set_font(was);
     ugfx_draw_string_clipped(s, tx, ty + lh + 2, room, line2,
-                             sel ? ink : uui_state_bg(UTHEME_TEXT, UUI_STATE_DISABLED), ground);
+                             uui_state_bg(UTHEME_TEXT, UUI_STATE_DISABLED), ground);
 }
 
 // --- the Software step ----------------------------------------------------------

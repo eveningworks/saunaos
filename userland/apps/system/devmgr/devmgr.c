@@ -1175,7 +1175,7 @@ int main(void) {
     uui_textbox_init(&g_filter, "");
     g_filter.placeholder = "Find a device";
     uui_tree_init(&g_tree, 0, 0, 0, 0, g_nodes, 0);
-    g_tree.sel_style = UUI_SEL_STRONG;
+    g_tree.sel_style = UUI_SEL_ROUNDED;
     uui_splitter_init(&g_split, 1, 430);
     uui_props_init(&g_props);
     uui_button_init(&g_load, 0, 0, 0, 0, "Load driver", UUI_ROLE(control_bg), UUI_ROLE(text), CMD_LOAD);

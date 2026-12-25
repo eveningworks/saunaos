@@ -11,8 +11,7 @@ WHAT IT CHECKS, and what a broken version would still pass:
     (CLAUDE.md) -- a tree that reports rows and paints none passes every
     log check;
   - the ICONS are drawn: saturated pixels in the tree, which only the
-    icons have -- outside the selected row, which the Device Manager
-    fills in the accent (uui_tree's strong selection);
+    icons have -- outside the selected row, whose fill is a colour too;
   - "By connection" switches the view and KEEPS the selected device;
   - Disable on the network card: the confirm dialog opens, its Disable
     button unbinds the card -- checked through `devctl list`, an
@@ -230,7 +229,7 @@ def main():
     colour = lambda p: max(p) - min(p) > 60
     tree_ink, _ = ink(im, tree_r, dark)
     pane_ink, _ = ink(im, pane_r, dark)
-    # Every row but the selected one, which is accent-filled on purpose.
+    # Every row but the selected one, whose fill is a colour of its own.
     sel_y = c["y"] + ty + lay.get("tree.selected", 0) * lay["tree.row_h"]
     above = (tree_r[0], tree_r[1], tree_r[2], max(0, sel_y - tree_r[1]))
     below_y = sel_y + lay["tree.row_h"]
@@ -499,12 +498,12 @@ def overlay_hover(dbg, qmp, win, lay, tmp):
     tx, ty, tw, th = lay["tree"]
     dbg.send(f"gui rclick {win['x'] - 30} {c['y'] + ty + 20}")
     dbg.settle(1.0)
-    m = re.search(r"x=(-?\d+) y=(-?\d+) w=(\d+) item_h=(\d+) rows=(\d+)",
-                  dbg.send("gui ctxmenu"))
-    if not check("the desktop menu opened over the tree", m is not None, "no menu"):
+    m = dbg.ctxmenu()   # the desktop's menu is the shell's, which `gui ctxmenu` alone does not know
+    if not check("the desktop menu opened over the tree", bool(m.get("open") and m.get("rows")),
+                 f"open {m.get('open')} rows {len(m.get('rows') or [])}"):
         return
-    mx, my, mw, ih, rows = (int(v) for v in m.groups())
-    hover_y = my + ih * min(rows - 1, 5) + ih // 2
+    mx, my, mw = m["x"], m["y"], m["w"]
+    hover_y = m["rows"][min(len(m["rows"]) - 1, 5)]["cy"]
     right = c["x"] + tx + tw - 6
     band = (mx + mw + 12, c["y"] + ty, right, c["y"] + ty + th)
     if band[2] - band[0] < 20:

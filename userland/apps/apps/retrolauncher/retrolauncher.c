@@ -3020,7 +3020,7 @@ static void tile(struct ugfx_surface *s, void *ctx, int index, int x, int y, int
     (void)h;
     const struct prog *p = &g_prog[g_view[index]];
     int sel = state & UUI_GRID_SELECTED, lh = ugfx_char_h();
-    uint32_t ink = sel ? UTHEME_ACCENT_TEXT : UTHEME_TEXT, ground = sel ? UTHEME_ACCENT : uui_grid_c_bg(&g_grid);
+    uint32_t ink = UTHEME_TEXT, ground = sel ? UTHEME_SELECTION : uui_grid_c_bg(&g_grid);
     int ix = x + (w - 32) / 2, iy = y + lh / 2;
     if (p->iw) ugfx_blit_alpha(s, ix + (32 - p->iw) / 2, iy + (32 - p->ih) / 2, p->iw, p->ih, p->icon, p->iw);
     else {
@@ -3037,7 +3037,7 @@ static void tile(struct ugfx_surface *s, void *ctx, int index, int x, int y, int
     status_text(p, st, sizeof st);
     int sw = ugfx_text_width(st);
     ugfx_draw_string_clipped(s, x + (sw < w ? (w - sw) / 2 : 2), ty + lh, w - 4, st,
-                             sel ? ink : uui_state_bg(UTHEME_TEXT, UUI_STATE_DISABLED), ground);
+                             uui_state_bg(UTHEME_TEXT, UUI_STATE_DISABLED), ground);
 }
 
 static void line(struct ugfx_surface *s, int x, int *y, int w, const char *t, uint32_t col) {

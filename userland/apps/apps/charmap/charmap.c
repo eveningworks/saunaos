@@ -294,10 +294,10 @@ static void show_block(void) {
 }
 
 static void cell(struct ugfx_surface *s, void *ctx, int index, int x, int y, int w, int h, int state) {
-    (void)ctx;
+    (void)ctx; (void)state;
     struct face *f = cur();
     if (!f || index < 0 || index >= g_ncps) return;
-    uint32_t ink = (state & UUI_GRID_SELECTED) ? UTHEME_ACCENT_TEXT : UTHEME_TEXT;
+    uint32_t ink = UTHEME_TEXT;
     if (uglyph_draw(s, &f->ff.reg, g_cps[index], h * 11 / 20, x, y, w, h, ink) == UGLYPH_NO_INK)
         blank_mark(s, &f->ff.reg, g_cps[index], x, y, w, h, ink);
 }
@@ -657,7 +657,7 @@ static void card(struct ugfx_surface *s, void *ctx, int index, int x, int y, int
     struct face *f = &g_faces[index];
     int pad = ugfx_char_w(), lh = ugfx_char_h();
     int sel = state & UUI_GRID_SELECTED;
-    uint32_t ink = sel ? UTHEME_ACCENT_TEXT : UTHEME_TEXT, ground = sel ? UTHEME_ACCENT : uui_grid_c_bg(&g_cards);
+    uint32_t ink = UTHEME_TEXT, ground = sel ? UTHEME_SELECTION : uui_grid_c_bg(&g_cards);
     int aa = h * 2 / 5;
     uglyph_text(s, &f->ff.reg, "Aa", aa, x + pad, y + (h + uglyph_ascent(&f->ff.reg, aa)) / 2, ink);
     int tx = x + pad * 2 + aa * 3 / 2, room = w - (tx - x) - pad, ty = y + (h - lh * 2 - 2) / 2;
@@ -667,7 +667,7 @@ static void card(struct ugfx_surface *s, void *ctx, int index, int x, int y, int
     char sub[64];
     const char *use = !strcmp(g_ui_face, f->ff.stem) ? ", interface" : !strcmp(g_term_face, f->ff.stem) ? ", terminals" : "";
     snprintf(sub, sizeof sub, "%d style%s%s", f->nstyles, f->nstyles == 1 ? "" : "s", use);
-    ugfx_draw_string_clipped(s, tx, ty + lh + 2, room, sub, sel ? ink : uui_state_bg(UTHEME_TEXT, UUI_STATE_DISABLED),
+    ugfx_draw_string_clipped(s, tx, ty + lh + 2, room, sub, uui_state_bg(UTHEME_TEXT, UUI_STATE_DISABLED),
                              ground);
 }
 

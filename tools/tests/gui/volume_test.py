@@ -162,10 +162,11 @@ def thumb_check(g, at_100_png, moved_png):
     check("the thumb left its old position",
           before.getpixel((old_x, cy)) != after.getpixel((old_x, cy)),
           f"({old_x},{cy}) {before.getpixel((old_x, cy))} -> {after.getpixel((old_x, cy))}")
-    # Sampled ABOVE the track band, inside the thumb's square: on the
-    # band itself the fill and the thumb are both the accent, so a
-    # thumb that never moved reads the same as one that did.
-    ty = cy - half + 2
+    # Sampled ABOVE the track band, inside the thumb's accent core: on the
+    # band itself the fill and the core are both the accent, and the
+    # thumb's ring is the card's own white, so either would read the same
+    # had the thumb never moved.
+    ty = cy - half // 2
     check("...and arrived at the new one",
           before.getpixel((new_x, ty)) != after.getpixel((new_x, ty)),
           f"({new_x},{ty}) {before.getpixel((new_x, ty))} -> {after.getpixel((new_x, ty))}")

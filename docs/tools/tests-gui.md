@@ -3323,8 +3323,8 @@ runs first**: a `doom1.wad` with one
 - **`browser_test.py`** -- the Web Browser app in `gui_regress.py`: it
   opens on its start page and reports it loaded; the page's header band
   is DRAWN in its own blue with white text on it, against a control rect
-  of bare body grey; a click on its Text card loads that test page, not
-  an error page (the start page is the engine's own file and the test
+  of bare body grey; a click on its test pages link loads their folder,
+  not an error page (the start page is the engine's own file and the test
   pages are not); focused, the address bar's 2 px border stays whole
   across the field, with a white control row inside it; a typed address
   is followed and names the tab; Back

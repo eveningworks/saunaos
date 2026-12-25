@@ -46,7 +46,7 @@ void uui_medialist_set(struct uui_medialist *m, int count, uui_medialist_text_fn
 void uui_medialist_select(struct uui_medialist *m, int row) {
     if (row < -1 || row >= m->count) return;
     m->selected = row;
-    if (row < 0) return;
+    if (row < 0 || m->h <= 0) return;   // no size yet: ml_geometry() brings it into view
     int rh = uui_medialist_row_h(), top = row * rh;
     if (top < m->scroll) m->scroll = top;
     else if (top + rh > m->scroll + m->h) m->scroll = top + rh - m->h;
@@ -81,8 +81,10 @@ static void ml_natural(const void *w, int *ow, int *oh) {
 
 static void ml_geometry(void *w, int x, int y, int width, int height) {
     struct uui_medialist *m = w;
+    int first = m->h <= 0;
     m->x = x; m->y = y; m->w = width; m->h = height;
     clamp_scroll(m);
+    if (first) uui_medialist_select(m, m->selected);
 }
 
 static void ml_bounds(const void *w, int *x, int *y, int *ow, int *oh) {
@@ -98,16 +100,16 @@ static void draw_row(struct ugfx_surface *s, const struct uui_medialist *m, int 
     if (sel || cur) {
         // The design language's selection: a soft fill, a 1px edge --
         // the full accent where the keyboard is.
-        uint32_t edge = sel && m->focused ? UTHEME_ACCENT : ugfx_blend(UTHEME_WHITE, UTHEME_ACCENT, 130);
-        uui_fill_round_rect(s, rx, ry + 1, rw, rh - 2, 6, edge);
-        uui_fill_round_rect(s, rx + 1, ry + 2, rw - 2, rh - 4, uui_select_radius(0), UTHEME_SELECTION);
+        uui_select_fill(s, rx, ry + 1, rw, rh - 2, sel && m->focused);
         ground = UTHEME_SELECTION;
     } else if (r == m->hot) {
         ground = uui_state_bg(c_bg(m), UUI_STATE_HOVER);
-        uui_fill_round_rect(s, rx, ry + 1, rw, rh - 2, 6, ground);
+        uui_fill_round_rect(s, rx, ry + 1, rw, rh - 2, uui_select_radius(0), ground);
     }
 
-    int th = rh - pad * 2 + 2, tw = th * 16 / 9, tx = rx + pad / 2 + 2, ty = ry + (rh - th) / 2;
+    // No `thumb` at all: no picture column, the text at the row's start.
+    int th = rh - pad * 2 + 2, tw = m->thumb ? th * 16 / 9 : 0;
+    int tx = rx + pad / 2 + (m->thumb ? 2 : 0), ty = ry + (rh - th) / 2;
     const struct uimg *im = m->thumb ? m->thumb(m->ctx, r, tw) : 0;
     ugfx_fill_rect(s, tx, ty, tw, th, ugfx_rgb(24, 24, 30));
     if (im && im->px) {
@@ -117,7 +119,7 @@ static void draw_row(struct ugfx_surface *s, const struct uui_medialist *m, int 
         ugfx_blit(s, tx + (tw - iw) / 2, ty + (th - ih) / 2, iw, ih,
                   im->px + (size_t)oy * (size_t)im->w + (size_t)ox, im->w);
     }
-    if (cur) {
+    if (cur && m->thumb) {
         // What is playing: a play mark on its picture.
         int r3 = th / 5, cx = tx + tw / 2, cy = ty + th / 2;
         int xs[3] = { cx - r3 / 2, cx - r3 / 2, cx + r3 };

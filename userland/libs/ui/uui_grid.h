@@ -10,9 +10,9 @@
 // widened to share the leftover, so a resize reflows rather than leaving
 // a ragged right edge. Rows scroll, with the overlay scrollbar.
 //
-// THE SELECTION IS DRAWN BY THE WIDGET (a solid accent cell, the design
-// language's latched state) and the caller is told it is painting a
-// selected cell, so it can draw its content in the accent's text colour.
+// THE SELECTION IS DRAWN BY THE WIDGET (uui_select_fill(), the design
+// language's soft fill) and the caller is told it is painting a selected
+// cell: its ink is the ordinary one, its ground UTHEME_SELECTION.
 // A click selects; a DOUBLE click or Enter ACTIVATES, parked for
 // uui_grid_take(). Arrows move by one cell and one row, Page Up/Down by
 // a screenful, Home/End to the ends.
@@ -40,9 +40,8 @@ struct uui_grid {
     uui_grid_cell_fn cell;
     void *ctx;
     uint32_t bg;   // UUI_COLOR_UNSET = field_bg; a cell callback reads uui_grid_c_bg()
-    // 1: the selected cell is the selection colour inside an accent ring
-    // (the emoji picker, where a solid accent would fight colour glyphs),
-    // not the solid accent cell. A cell callback then draws its ordinary ink.
+    // 1: a 2px accent ring round the selected cell whether or not the grid
+    // has focus -- the emoji picker, where focus stays in the search field.
     int ring;
     // OWNED
     int hot, armed, activated, focused;

@@ -503,7 +503,6 @@ void uui_tree_draw(struct ugfx_surface *s, const struct uui_tree *t) {
     // there is no node-index-to-row conversion to call, and the loop
     // already has the answer.
     int sel_ry = -1;
-    int strong = t->sel_style == UUI_SEL_STRONG;
     int rounded = t->sel_style == UUI_SEL_ROUNDED;
     uint32_t muted = ugfx_blend(fg, bg, 120);
     // METERS ARE ALL OR NONE: one volume with a bar and its neighbour
@@ -518,8 +517,8 @@ void uui_tree_draw(struct ugfx_surface *s, const struct uui_tree *t) {
                  - (m->action ? action_size(t) + 4 : 0);
         if (room < meter_w() + 6) meters = 0;
     }
-    uint32_t sel_bg = strong ? UTHEME_ACCENT : UUI_COLOR(t->sel_bg, UTHEME_SELECTION);
-    uint32_t sel_fg = strong ? UTHEME_ACCENT_TEXT : UUI_COLOR(t->sel_fg, UTHEME_TEXT);
+    uint32_t sel_bg = UUI_COLOR(t->sel_bg, UTHEME_SELECTION);
+    uint32_t sel_fg = UUI_COLOR(t->sel_fg, UTHEME_TEXT);
 
     // The glide (ui/uui_scrollanim.h): `top` has moved; the rows are
     // drawn `disp` px from where it puts them for a few frames, plus the
@@ -590,7 +589,7 @@ void uui_tree_draw(struct ugfx_surface *s, const struct uui_tree *t) {
                                     uui_state_bg(row_bg, UUI_STATE_HOVER));
             }
             uui_draw_chevron(s, ecx, ry + rh / 2, ugfx_px(9), !uui_tree_is_collapsed(t, node),
-                             selected && strong ? sel_fg : ugfx_blend(fg, bg, 40));
+                             ugfx_blend(fg, bg, 40));
         } else if (t->nodes[node].depth > 0) {
             // A guide tick for a child row, so depth reads at a glance
             // without an expander to anchor it.
@@ -637,7 +636,7 @@ void uui_tree_draw(struct ugfx_surface *s, const struct uui_tree *t) {
             const struct uimg *g = icon_get(nd->action, ugfx_char_h() - 2);
             if (g) {
                 uint32_t ink;
-                if (!uui_glyph_ink(nd->action, fg, row_bg, &ink)) ink = selected && strong ? sel_fg : fg;
+                if (!uui_glyph_ink(nd->action, fg, row_bg, &ink)) ink = fg;
                 ugfx_blit_tinted(s, ax + (sz - g->w) / 2, ay + (sz - g->h) / 2, g->w, g->h,
                                  g->px, g->w, ink);
             }
@@ -657,7 +656,7 @@ void uui_tree_draw(struct ugfx_surface *s, const struct uui_tree *t) {
                                              UTHEME_ACCENT);
                 } else {
                     ugfx_draw_string(s, right, ty, nd->note,
-                                     selected && strong ? sel_fg : muted, row_bg);
+                                     muted, row_bg);
                 }
                 right -= 6 + px;
             }
@@ -735,9 +734,7 @@ void uui_tree_draw(struct ugfx_surface *s, const struct uui_tree *t) {
     // or scrolled off -- see uui_listbox.c for why an indicator that can
     // vanish is not one.
     if (t->focused) {
-        // The strong style draws NO ring on its row: the accent fill is
-        // already the mark of where focus is (Windows' and Plasma's rows).
-        if (sel_ry >= 0 && (strong || rounded)) { /* the fill or edge is the indicator */ }
+        if (sel_ry >= 0 && rounded) { /* the row's own edge is the indicator */ }
         else if (sel_ry >= 0) uui_focus_ring(s, t->x, sel_ry, t->w - bar, rh);
         else             uui_focus_ring(s, t->x, t->y, t->w, t->h);
     }
