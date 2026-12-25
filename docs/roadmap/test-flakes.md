@@ -50,7 +50,6 @@ before writing a rate here, and before believing an old one.
 - [ ] **`midi_hostcheck.py` DOES NOT BUILD ITS DRIVER** (2026-12-24, every run, not in the gate) -- details in test-flakes-details.md
 - [ ] **`screenshot_test`'S SCREEN AND WINDOW CAPTURES FAIL EVERY RUN, 7 CHECKS** (2026-12-24, 3 of 3 runs, 876521a3a among them; cause NOT established) -- details in test-flakes-details.md
 - [ ] **`w16_gui_test`: THE GUEST STOPPED ANSWERING AS peek.exe EXITED, 1 RUN OF 2** (2026-12-24; cause NOT established) -- details in test-flakes-details.md
-- [ ] **THE `page-report` KTEST "a refused report gives the frames back unreported" FAILED 1 OF 4 FULL `ktest_run`s ON ONE BUILD** (2026-12-24, its first; cause NOT established) -- details in test-flakes-details.md; `retry: ktest_run: a refused report gives the frames back unreported`
 - [ ] **THE `thread` KTEST "a ring-3 program can create, join and share with threads" FAILED 2 FULL `ktest_run`s** (2026-11-30 and 2026-12-03: `expected 0, got 2`, after a PROT_NONE fault not served) -- details in test-flakes-details.md; `retry: ktest_run: a ring-3 program can create, join and share with threads`
 - [ ] **`taskmgr_test`'s "...and High again, saved" FAILED 1 OF 3 RUNS** (2026-11-30, while virtio-balloon inflate/deflate was built: its first failure in the local history; the two runs after passed) -- details in test-flakes-details.md
 - [ ] **`taskmgr_test`'s "clicking it again REVERSES it" (the PID column's sort) FAILED 2 OF 76 RUNS** -- details in test-flakes-details.md

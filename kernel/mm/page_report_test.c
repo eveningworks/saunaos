@@ -9,6 +9,8 @@
 #include "page_report.h"
 #include "pmm.h"
 #include "ktest.h"
+#include "klog.h"
+#include "kfmt.h"
 
 #define BLOCK_BYTES ((uint64_t)PAGE_REPORT_BLOCK_FRAMES * 4096)
 #define MAX_SEEN 512
@@ -45,6 +47,17 @@ static int seen_contains(uint64_t phys) {
     return 0;
 }
 
+// THE WHOLE MACHINE'S FREE FRAMES, and the hold stops only the live walk:
+// another core may take or free a few between two reads. What a walk isolates
+// is whole blocks, so one it kept is PAGE_REPORT_BLOCK_FRAMES at least.
+#define SLACK 16
+
+static int all_back(uint64_t before, uint64_t after) {
+    int64_t d = (int64_t)after - (int64_t)before;
+    if (d) klog_printf("page-report-ktest: %ld frames free more than before the walk\n", (long)d);
+    return d >= -SLACK && d <= SLACK;
+}
+
 KTEST("page-report", "a walk hands out isolated whole blocks and gives every frame back") {
     if (!pmm_report_blocks()) KTEST_SKIP("no whole 2 MiB block under management");
     HOLD();
@@ -65,7 +78,7 @@ KTEST("page-report", "a walk hands out isolated whole blocks and gives every fra
     KTEST_ASSERT(batches > 0);
     KTEST_ASSERT(g_nseen > 0);
     KTEST_ASSERT(g_bad == 0);
-    KTEST_ASSERT(after == before);
+    KTEST_ASSERT(all_back(before, after));
     KTEST_ASSERT(!held_seen);
     KTEST_ASSERT(!held_marked);
 }
@@ -111,7 +124,7 @@ KTEST("page-report", "a refused report gives the frames back unreported") {
     page_report_release_for_test();
     KTEST_ASSERT(batches == 1);   // a refusal ends the walk
     KTEST_ASSERT(g_bad == 0);
-    KTEST_ASSERT(after == before);
+    KTEST_ASSERT(all_back(before, after));
     KTEST_ASSERT(!marked);
 }
 
@@ -135,7 +148,6 @@ KTEST("page-report", "the held count follows the marks: set by a taken report, d
     // Other cores keep allocating (the hold stops only the live walk), and
     // each allocation into a marked block clears it: up to SLACK of them
     // in the few instructions between a step and its read.
-    const uint64_t SLACK = 16;
     uint64_t marked = g_bytes / BLOCK_BYTES;
     KTEST_ASSERT(batches > 0);
     KTEST_ASSERT(zero == 0);
@@ -145,6 +157,6 @@ KTEST("page-report", "the held count follows the marks: set by a taken report, d
     // Two blocks' worth of frames cover one whole aligned block and touch
     // at most two more; each block touched loses its mark, once.
     int64_t cleared = (int64_t)held - (int64_t)after_alloc;
-    KTEST_ASSERT(cleared >= 1 && cleared <= 3 + (int64_t)SLACK);
+    KTEST_ASSERT(cleared >= 1 && cleared <= 3 + SLACK);
     KTEST_ASSERT(after_forget == 0);
 }
