@@ -381,12 +381,20 @@ void popup_close(void *ctx, int id) {
     g_app.top.dirty = 1;   // the widget that owned it repaints its own state
 }
 
+// A popup's frame is still owed: the window it belongs to draws it again. That
+// is not always the main one, which a program may be without.
+static void popup_owed(const struct uapp_surf *s) {
+    int parent = (int)s->parent;
+    if (parent > 0 && parent < g_nslots && DLG(parent).top.slot) DLG(parent).top.dirty = 1;
+    else g_app.top.dirty = 1;
+}
+
 static struct ugfx_surface *popup_surface(void *ctx, int id) {
     (void)ctx;
     if (id <= 0 || id >= g_nslots || !SURF(id).used) return 0;
     struct uapp_surf *s = &SURF(id);
     struct ugfx_surface *sf = surf_back(s);
-    if (!sf) { g_app.top.dirty = 1; return 0; }   // drawn once a buffer is back
+    if (!sf) { popup_owed(s); return 0; }   // drawn once a buffer is back
     s->dirty = 1;   // present() sends it after the toplevel
     return sf;
 }

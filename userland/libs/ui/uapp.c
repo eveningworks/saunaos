@@ -1190,7 +1190,9 @@ static void dispatch(struct uapp *a, const struct win_event *in) {
         // without knowing fonts exist -- the same deal WIN_EV_RESIZE
         // gives it, and for the same reason: an app that has never heard
         // of the thing should still behave correctly when it happens.
-        ugfx_font_init();
+        // RECHECKED, not only re-mapped: the scale is taken with it, and a
+        // program with no tick (the desktop shell) asks nowhere else.
+        if (!ugfx_font_recheck()) ugfx_font_init();
         if (d->layout) uui_layout_run(d->layout, 0, 0, a->w, a->h);
         // AFTER the re-map and the re-layout, never before: an app's
         // on_font almost always re-measures something, and measuring
