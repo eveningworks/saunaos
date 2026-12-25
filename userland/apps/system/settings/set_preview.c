@@ -1187,6 +1187,35 @@ void preview_glass(struct ugfx_surface *s, int x, int y, int w, int h) {
 
 // --- the table -----------------------------------------------------------
 
+// desktop.start.layout: Start over the taskbar -- the panel, its folders beside
+// their apps; or the column, a submenu open beside it (start_cascade.c).
+static void startlayout_tile(struct ugfx_surface *s, int i, int x, int y, int w, int h, void *ctx) {
+    static const char *const ROW[] = { "cat-all", "folder-documents", "settings", "help" };
+    static const char *const APP[] = { "calculator", "files", "notepad", "terminal" };
+    int menu = !strcmp(choice_word(ctx, i), "menu"), ch = ugfx_char_h(), pad = ch / 4, is = ch * 3 / 4;
+    struct mini_tb t = { .btn = MINI_THREE, .n = 0, .active = -1, .start_lit = 1 };
+    mini_tb_staged(&t);
+    int top = mini_tb_strip(s, x, y, w, h, ch * 3 / 2), rh = is + pad;
+    mini_tb_draw(s, x, top, w, ch * 3 / 2, &t);
+    uint32_t bg = uui_popup_bg(), ink = ugfx_blend(UTHEME_TEXT, bg, 150);
+    int cw = w * 3 / 8, mh = 4 * rh + 2 * pad, mx = x + pad, my = top - mh - (menu ? 0 : pad);
+    int second = mx + cw + (menu ? 0 : -1);
+    uui_popup_card(s, mx, my, menu ? cw : 2 * cw, mh);
+    int up = menu ? rh : 0;   // the submenu starts at its row and runs up
+    if (menu) uui_popup_card(s, second, my - up, cw, mh);
+    else ugfx_fill_rect(s, second, my + 1, 1, mh - 2, UTHEME_SEPARATOR);
+    for (int k = 0; k < 4; k++) {
+        int ry = my + pad + k * rh;
+        if (!k) uui_fill_round_rect(s, mx + 2, ry - pad / 2, cw - 4, rh, ch / 5, UTHEME_SELECTION);
+        for (int col = 0; col < 2; col++) {
+            int cx = (col ? second : mx) + pad + 1, cy = ry - (col ? up : 0);
+            const struct uimg *im = icon_get(col ? APP[k] : ROW[k], is);
+            if (im) ugfx_blit_alpha(s, cx, cy, im->w, im->h, im->px, im->w);
+            ugfx_fill_rect(s, cx + is + pad, cy + is / 2 - 1, cw / 2 - pad, 2, !col && !k ? UTHEME_SELECTION_TEXT : ink);
+        }
+    }
+}
+
 static const struct {
     const char *word;
     void (*paint)(struct ugfx_surface *, int, int, int, int, int, void *);
@@ -1217,6 +1246,7 @@ static const struct {
     { "startbutton", startbutton_tile },
     { "startpos", startpos_tile },
     { "startlist", startlist_tile },
+    { "startlayout", startlayout_tile },
 };
 
 void preview_attach(struct slot *sl, int idx) {
@@ -1255,6 +1285,7 @@ void preview_attach(struct slot *sl, int idx) {
     }
     if (!strcmp(word, "tbcombine")) sl->gallery.tile_h = ch * 7;
     if (!strcmp(word, "startlist")) sl->gallery.tile_h = ch * 12;
+    if (!strcmp(word, "startlayout")) sl->gallery.tile_h = ch * 8;
     if (!strcmp(word, "placement")) {
         struct query_display d;
         memset(&d, 0, sizeof d);

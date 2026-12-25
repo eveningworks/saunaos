@@ -128,10 +128,10 @@ int wm_shell_press(void) {
     return 1;
 }
 
-// Over the Start button, wherever the style put it, a gap off the strip and
-// inside the dock area: a centred button's menu cannot hang off an edge.
+// Over the Start button, wherever the style put it, a gap off the strip -- none
+// for a menu (`flush`) -- and inside the dock area: a centred button's menu cannot hang off an edge.
 static void place(int w, int h, int *x, int *y) {
-    int sx, sy, sw, sh, gap = ugfx_char_h() / 2 + 2;
+    int sx, sy, sw, sh, gap = g_ground.flush ? 0 : ugfx_char_h() / 2 + 2;
     taskbar_start_rect(&sx, &sy, &sw, &sh);
     struct urect a;
     wm_dock_area(&a);
@@ -182,14 +182,15 @@ void wm_shell_start_close(void) {
     damage_button();
 }
 
+// One of its menus: a popup of the shell's own that takes the pointer.
+static int is_menu(const struct window *w) {
+    return w->client_pid == g_host.pid && w->popup && w->popup_grab && !w->shell && w->state != WIN_MINIMIZED;
+}
+
 int wm_shell_key_target(void) {
     if (g_start == DOWN) return -1;
-    for (int i = window_count - 1; i >= 0; i--) {
-        const struct window *w = windows[i];
-        if (w->client_pid == g_host.pid && w->popup && w->popup_grab && !w->shell &&
-            w->state != WIN_MINIMIZED)
-            return i;
-    }
+    for (int i = window_count - 1; i >= 0; i--)
+        if (is_menu(windows[i])) return i;
     return surface_idx();
 }
 
@@ -286,14 +287,30 @@ int wm_shell_start_rect(int *x, int *y, int *w, int *h) {
 
 int wm_shell_over(int px, int py) {
     int x, y, w, h;
-    return wm_shell_start_rect(&x, &y, &w, &h) && uui_hit(x, y, w, h, px, py);
+    if (!wm_shell_start_rect(&x, &y, &w, &h)) return 0;
+    if (uui_hit(x, y, w, h, px, py)) return 1;
+    for (int i = 0; i < window_count; i++) {
+        const struct window *m = windows[i];
+        if (is_menu(m) && uui_hit(m->x, m->y, m->w, m->h, px, py)) return 1;
+    }
+    return 0;
 }
 
 void wm_shell_draw(const struct window *w) { wm_glass_draw_shell(w, &g_ground); }
 
 int wm_shell_presented(int idx, int cw, int ch) {
-    if (g_start != OPENING || !g_ready) return idx;
+    static int shown_w, shown_h;
     struct window *w = windows[idx];
+    if (g_start == UP && (cw != shown_w || ch != shown_h)) {   // its search is another size
+        wm_damage_window_rect(w->x, w->y, shown_w, shown_h);
+        place(shown_w = cw, shown_h = ch, &w->x, &w->y);
+        w->client_damage_all = 1;
+        wm_damage_window_rect(w->x, w->y, cw, ch);
+        WM_REDRAW();
+    }
+    if (g_start != OPENING || !g_ready) return idx;
+    shown_w = cw;
+    shown_h = ch;
     if (!w->open_seq) w->open_seq = wm_open_seq_for(w->client_pid);
     for (int i = idx; i < window_count - 1; i++) windows[i] = windows[i + 1];
     windows[window_count - 1] = w;   // over every window, as a popup just opened is

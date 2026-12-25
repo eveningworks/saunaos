@@ -279,3 +279,5 @@ desktop.transparency=off
 desktop.shadows=off
 desktop.taskbar.height=28
 desktop.start.button=both
+desktop.start.layout=menu
+desktop.menu_spacing=dense

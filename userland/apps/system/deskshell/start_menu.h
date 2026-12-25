@@ -3,6 +3,8 @@
 
 #include <stdint.h>
 
+struct ugfx_surface;
+
 // The Start menu popup: a CATEGORY SIDEBAR, the selected folder's apps
 // beside it, and a search field across the bottom -- KDE's Kickoff and
 // XFCE's Whisker in shape, with the search field at the foot as
@@ -39,6 +41,15 @@ extern int start_menu_open;
 // numbers and they drifted. Valid whether or not the menu is open.
 void start_menu_geometry(int *out_x, int *out_y, int *out_w, int *out_h,
                          int *out_item_h);
+// WITH `desktop.start.layout` = menu it is a column with submenus instead
+// (start_cascade.h), and every function here answers for that; a letter typed
+// into it, or its Find, turns it into the panel's search without the folders.
+int start_menu_is_column(void);
+void start_menu_find(void);
+void start_menu_release(int mx, int my);     // the left button let go
+void start_menu_draw_submenus(struct ugfx_surface *s);   // once a frame, after start_menu_draw()
+struct gui_app;
+void start_menu_launch(const struct gui_app *a);         // runs it, and into the history
 // Asks the compositor how tall the menu may be, which the rows are then fitted
 // to. A round trip: at an opening and when a setting moved, never in a draw.
 void start_menu_find_room(void);
@@ -66,6 +77,7 @@ enum start_row_kind {
     START_ROW_SETTING,
     START_ROW_SUM,
     START_ROW_MORE,
+    START_ROW_ENTRY,      // the column's: a command, or one opening a submenu
 };
 
 // Walk every row the menu currently DRAWS, in one call per row: the
@@ -109,7 +121,7 @@ const char *start_menu_category(void);
 const char *start_menu_recent_shown(int n);
 
 // The app whose row (mx, my) is on, or NULL.
-struct gui_app *start_menu_app_at(int mx, int my);
+const struct gui_app *start_menu_app_at(int mx, int my);
 
 // The compositor opened it, and closed it. shell_close() asks for the latter.
 void start_menu_opened(void);

@@ -232,11 +232,17 @@ const char *start_search_crumb(const struct ss_item *it) {
 // "cat-" and the category's first word, lowercased: Display is
 // cat-display, Time & Locale cat-time -- the folders' own icons.
 const char *start_search_icon(const struct ss_item *it) {
-    static char name[40];
     const struct usetting_index_entry *e = entry_of(it);
-    if (!e) return "settings";
+    return e ? start_search_category_icon(e->category) : "settings";
+}
+
+const struct usetting_index *start_search_settings(void) { return &g_ix; }
+uint32_t start_search_settings_gen(void) { return g_ix_gen; }
+
+const char *start_search_category_icon(const char *category) {
+    static char name[40];
     int n = snprintf(name, sizeof name, "cat-");
-    for (const char *c = e->category; *c && n < (int)sizeof name - 1; c++) {
+    for (const char *c = category; *c && n < (int)sizeof name - 1; c++) {
         char l = lower(*c);
         if (l < 'a' || l > 'z') break;
         name[n++] = l;

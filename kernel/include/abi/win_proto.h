@@ -1793,6 +1793,7 @@ struct win_shell_ground {
     int32_t  x, y, w, h;      // the band, in the window
     uint32_t tint, band, alpha;
     uint32_t argb;
+    uint32_t flush;           // it touches the taskbar: a menu, not a card with a gap
 };
 // ABOUT AN APP'S ROW (`row`): a: WIN_SHELL_*; b: for TIP, 1 for the app's name
 // and 0 for its description. The APP IS A HASH of its AppId (base/uappreg.h's

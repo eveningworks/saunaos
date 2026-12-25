@@ -45,6 +45,7 @@ static int add(struct usetting_index *ix, int kind, const char *name, const char
     }
     struct usetting_index_entry *e = &ix->e[ix->count];
     e->kind = kind;
+    e->category_order = e->page_order = 0;
     e->name = strdup(name);
     e->label = strdup(label);
     e->category = strdup(category);
@@ -82,9 +83,14 @@ int usetting_index_load(struct usetting_index *ix) {
                 if (g.label[0]) page = g.label;
                 page_desc = g.description;
             }
-            if (!has_page(ix, m.category, page) &&
-                !add(ix, USETTING_INDEX_PAGE, l.v[i], page, m.category, page, page_desc))
-                rc = -1;
+            if (!has_page(ix, m.category, page)) {
+                if (add(ix, USETTING_INDEX_PAGE, l.v[i], page, m.category, page, page_desc)) {
+                    ix->e[ix->count - 1].category_order = usetting_category_order(m.category);
+                    ix->e[ix->count - 1].page_order = usetting_group_order(m.category, m.group);
+                } else {
+                    rc = -1;
+                }
+            }
             // A setting named as its page is the page's row already (the
             // Screensaver setting on the Screensaver page): listed once.
             if (rc == 0 && strcasecmp(m.label, page) &&

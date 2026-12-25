@@ -26,6 +26,7 @@ struct usetting_index_entry {
     char *category;     // "Display"
     char *page;         // the page's label, "Screen"
     char *description;  // may be ""
+    int category_order, page_order;   // a page's: where System Settings lists it, by category first
 };
 
 struct usetting_index {

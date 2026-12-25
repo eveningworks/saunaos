@@ -36,6 +36,7 @@ static int g_mx = -1, g_my = -1;        // where the pointer is in the window
 static unsigned g_held;
 
 struct uapp *shell_app(void) { return g_app; }
+struct uapp_window *shell_window(void) { return g_win; }
 struct ugfx_surface *shell_surface(void) { return g_surface; }
 void shell_redraw(void) { if (start_menu_open) uapp_window_redraw(g_win); }
 void shell_close(void) { if (g_serial) uapp_shell_start_done(g_serial); }
@@ -54,6 +55,22 @@ static void fit(void) {
     int w, h;
     start_menu_geometry(0, 0, &w, &h, 0);
     if (g_win && (w != uapp_window_width(g_win) || h != uapp_window_height(g_win))) uapp_window_resize(g_win, w, h);
+}
+
+static int g_clear;                     // this opening is over glass (on_draw())
+
+static void ready(void) {
+    struct win_shell_ground g;
+    start_menu_ground(&g);
+    g.argb = (uint32_t)g_clear;
+    uapp_shell_start_ready(g_win, g_serial, &g);
+}
+
+void shell_refit(void) {
+    if (!g_serial) return;
+    fit();
+    ready();
+    shell_redraw();
 }
 
 static void prepare(void) {
@@ -147,7 +164,6 @@ void shell_rearm(void) { rearm(); }
 
 // OVER GLASS it is drawn twice, onto black and onto white, for its alpha
 // (ugfx_unmix()); the two are kept, so an opening makes nothing.
-static int g_clear;                     // this opening is
 static uint32_t *g_on[2];
 static size_t g_on_n;
 
@@ -182,6 +198,7 @@ static void on_draw(struct uapp_window *w, struct uapp_draw *d) {
         g_surface = to;
         start_menu_draw(0, 0);
     }
+    start_menu_draw_submenus(to);
     g_surface = 0;
 }
 
@@ -218,6 +235,7 @@ static void on_release(struct uapp_window *w, int x, int y, unsigned buttons) {
     (void)buttons;
     g_held = 0;
     start_menu_update_press(x, y, 0);
+    start_menu_release(x, y);
     moved(w, x, y, 0);
 }
 
@@ -251,10 +269,7 @@ static void opened(uint32_t serial) {
     char v[8];
     g_clear = usetting_get("desktop.transparency", v, sizeof v) && !strcmp(v, "on") &&
               room((size_t)uapp_window_width(g_win) * (size_t)uapp_window_height(g_win));
-    struct win_shell_ground g;
-    start_menu_ground(&g);
-    g.argb = (uint32_t)g_clear;
-    uapp_shell_start_ready(g_win, g_serial, &g);
+    ready();
 }
 
 static int on_event(struct uapp *a, const struct win_event *ev) {
@@ -287,7 +302,10 @@ static void on_setting(struct uapp *a) {
     cards_setting_changed();
     toasts_setting_changed();
     bar_setting_changed();
-    if (!start_menu_open) prepare();   // the list's style, the scale, the font
+    // The list's style, the scale, the font. An open menu keeps its style, and
+    // is another size at another scale.
+    if (start_menu_open) { start_menu_find_room(); shell_refit(); }
+    else prepare();
 }
 
 // The desktop hears of a setting as WIN_DESK_CONF, once the compositor has

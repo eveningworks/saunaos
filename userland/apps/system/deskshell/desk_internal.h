@@ -93,6 +93,7 @@ enum desk_verb {
 };
 void desk_do(enum desk_verb v);           // to what is selected
 void desk_open_path(const char *path);
+void desk_open_file(const char *path);     // any document, in the program its type opens in
 void desk_spawn(char *const *argv);
 void desk_launch(const char *app_id);     // an application's, by the compositor
 void desk_renamed(const char *from, const char *to);

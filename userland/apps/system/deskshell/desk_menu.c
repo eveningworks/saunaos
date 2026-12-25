@@ -2,15 +2,13 @@
 // desktop's own. The toolkit's menu (ui/uui_ctxmenu.h) on a popup of the
 // surface's, as an app's is. See desk_internal.h.
 #include "desk_internal.h"
-#include "base/ugrow.h"
+#include "menu_rows.h"
 #include "base/usetting.h"
-#include "media/icon_cache.h"
 #include "ui/utheme.h"
 #include "ui/uui_ctxmenu.h"
 #include "ui/uui_menubar.h"
 #include "ui/uui_verbs.h"
 #include "win_proto.h"
-#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -22,38 +20,13 @@ enum {
     C_WIDGET = 1000, C_APP = 100000,
 };
 
-// WHAT A ROW SAYS IS COPIED: the applications and the desklets' list are both
-// replaced while a menu may be up. Freed as the next one opens.
-static char **g_str;
-static int g_nstr, g_str_cap;
-static uint32_t *g_hash;          // an application's row and a desklet's, by code
-static int g_nhash, g_hash_cap;
-static struct uui_menu_item *g_sub[32];   // the rows allocated for this menu
-static int g_nsub;
+static struct menu_rows g_m;       // what the rows below say, freed as the next menu opens
 static struct uui_menu_item g_rows[24];
 static int g_n, g_x, g_y;
 static int g_paste, g_several;
 
-static const char *keep(const char *s) {
-    if (!s || !s[0] || !UGROW(g_str, g_str_cap, g_nstr + 1) || !(g_str[g_nstr] = strdup(s))) return 0;
-    return g_str[g_nstr++];
-}
-static int keep_hash(uint32_t h) {
-    if (!UGROW(g_hash, g_hash_cap, g_nhash + 1)) return -1;
-    g_hash[g_nhash] = h;
-    return g_nhash++;
-}
-static struct uui_menu_item *rows(int n) {
-    if (n <= 0 || g_nsub == (int)(sizeof g_sub / sizeof g_sub[0])) return 0;
-    struct uui_menu_item *r = calloc((size_t)n, sizeof *r);
-    if (r) g_sub[g_nsub++] = r;
-    return r;
-}
-static void forget(void) {
-    for (int i = 0; i < g_nstr; i++) free(g_str[i]);
-    for (int i = 0; i < g_nsub; i++) free(g_sub[i]);
-    g_nstr = g_nsub = g_nhash = g_n = 0;
-}
+static const char *keep(const char *s) { return menu_keep(&g_m, s); }
+static void forget(void) { menu_rows_forget(&g_m); g_n = 0; }
 
 static void add(const char *label, int code, const char *icon, uint32_t tint, const char *accel) {
     g_rows[g_n++] = (struct uui_menu_item){ .label = label, .accel = accel, .code = code, .icon = icon, .tint = tint };
@@ -72,38 +45,14 @@ static void branch(const char *label, int code, const char *icon, uint32_t tint,
 
 // --- its rows ----------------------------------------------------------------------
 
-// Open >: the applications by their Start folder, so no list is too long.
-static const struct uui_menu_item *open_rows(int *n) {
-    int cats = gui_app_cat_count(GUI_SHOW_DESKTOP);
-    struct uui_menu_item *c = rows(cats);
-    *n = 0;
-    for (int i = 0; c && i < cats; i++) {
-        const char *key = gui_app_cat_key(GUI_SHOW_DESKTOP, i);
-        int apps = gui_app_cat_size(GUI_SHOW_DESKTOP, key), k = 0;
-        char icon[48];
-        snprintf(icon, sizeof icon, "cat-%s", key);
-        struct uui_menu_item *r = rows(apps);
-        for (int j = 0; r && j < apps; j++) {
-            const struct gui_app *a = gui_app_cat_at(GUI_SHOW_DESKTOP, key, j);
-            const char *name = a ? keep(a->name) : 0;
-            int h = name ? keep_hash(gui_app_hash(a->app_id)) : -1;
-            if (h < 0) continue;
-            r[k++] = (struct uui_menu_item){ .label = name, .code = C_APP + h, .icon = keep(a->icon_name) };
-        }
-        const char *label = k ? keep(gui_app_cat_label(GUI_SHOW_DESKTOP, i)) : 0;
-        if (label) c[(*n)++] = (struct uui_menu_item){ .label = label, .code = C_NONE, .sub = r, .sub_count = k, .icon = keep(icon) };
-    }
-    return c;
-}
-
 static const struct uui_menu_item *widget_rows(int *n) {
     int types;
     const struct udesklet_type *t = desk_items_desklets(&types);
-    struct uui_menu_item *r = rows(types);
+    struct uui_menu_item *r = menu_rows_new(&g_m, types);
     *n = 0;
     for (int i = 0; r && i < types; i++) {
         const char *name = keep(t[i].name);
-        int h = name ? keep_hash(udesklet_type_hash(t[i].id)) : -1;
+        int h = name ? menu_keep_hash(&g_m, udesklet_type_hash(t[i].id)) : -1;
         if (h >= 0) r[(*n)++] = (struct uui_menu_item){ .label = name, .code = C_WIDGET + h, .icon = keep(t[i].icon), .tint = UTHEME_ACT_CREATE };
     }
     return r;
@@ -123,7 +72,7 @@ static void ground_rows(void) {
         { .label = "Size", .code = C_SORT + 2 }, { .label = "Date modified", .code = C_SORT + 3 },
     };
     int n;
-    const struct uui_menu_item *r = open_rows(&n);
+    const struct uui_menu_item *r = menu_app_folders(&g_m, GUI_SHOW_DESKTOP, C_APP, C_NONE, &n);
     char undo[128];
     const char *last = desk_undo_label();
     snprintf(undo, sizeof undo, "Undo: %s", last ? last : "");
@@ -193,9 +142,9 @@ static void set(const char *name, const char *value) {
 
 static int run(void *w, int code) {
     (void)w;
-    if (code >= C_APP) uapp_shell_win_ask(WIN_SHELL_WIN_LAUNCH, g_hash[code - C_APP], 0, 0, 0, 0, 0);
+    if (code >= C_APP) uapp_shell_win_ask(WIN_SHELL_WIN_LAUNCH, g_m.hash[code - C_APP], 0, 0, 0, 0, 0);
     // WHERE THE DESKTOP WAS RIGHT-CLICKED: its card's corner.
-    else if (code >= C_WIDGET) uapp_shell_win_ask(WIN_SHELL_WIN_WIDGET, g_hash[code - C_WIDGET], 0, g_x, g_y, 0, 0);
+    else if (code >= C_WIDGET) uapp_shell_win_ask(WIN_SHELL_WIN_WIDGET, g_m.hash[code - C_WIDGET], 0, g_x, g_y, 0, 0);
     else if (code == C_EDIT_WIDGETS) uapp_shell_win_ask(WIN_SHELL_WIN_WIDGET_EDIT, !(desk_told() & WIN_DESK_EDITING), 0, 0, 0, 0, 0);
     else if (code >= C_SIZE && code < C_SIZE + 3) set("desktop.icon_size", SIZE[code - C_SIZE]);
     else if (code >= C_SORT && code < C_SORT + 4) desk_items_sort(SORT[code - C_SORT]);
@@ -227,68 +176,22 @@ void desk_menu_open(int row, int x, int y) {
     uapp_popup_menu(&src, 0, x, y);
 }
 
-// EVERY PICTURE A MENU COULD SHOW, decoded before one is asked for: a first
-// opening that read a hundred files would be the slow one.
-static void warm(const struct uui_menu_item *r, int n) {
-    for (int i = 0; i < n; i++) {
-        if (r[i].icon) icon_get(r[i].icon, uui_menubar_icon_px());
-        if (r[i].sub) warm(r[i].sub, r[i].sub_count);
-    }
-}
+// Every picture a menu could show: a first opening that read a hundred files
+// would be the slow one.
 void desk_menu_warm(void) {
     if (uui_ctxmenu_is_open()) return;   // these are its rows
     forget();
     ground_rows();
-    warm(g_rows, g_n);
+    menu_rows_warm(g_rows, g_n);
     g_n = 0;
     g_several = 1;                       // the verbs, whatever row 0 is
     if (desk_item_n) icon_rows(0);
-    warm(g_rows, g_n);
+    menu_rows_warm(g_rows, g_n);
     forget();
 }
 
 // --- the report ---------------------------------------------------------------------------
 
-static char *g_out;
-static int g_len, g_cap;
-static void put(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
-static void put(const char *fmt, ...) {
-    va_list ap;
-    va_start(ap, fmt);
-    int n = vsnprintf(g_out + g_len, (size_t)(g_cap - g_len), fmt, ap);
-    va_end(ap);
-    g_len = n < 0 ? g_len : n >= g_cap - g_len ? g_cap - 1 : g_len + n;
-}
-
-// The levels open, in the shape `gui ctxmenu --json` gives the compositor's.
 int desk_menu_report(char *out, int cap, int ox, int oy) {
-    const struct uui_menubar *m = uui_ctxmenu_menu();
-    int depth = uui_ctxmenu_is_open() ? uui_menubar_depth(m) : 0;
-    g_out = out;
-    g_cap = cap;
-    g_len = 0;
-    put("\"menu\":[");
-    for (int l = 0; l < depth; l++) {
-        const struct uui_menu_level *lv = &m->level[l];
-        int x, y, w, h;
-        if (!uui_menubar_popup_rect(m, l, &x, &y, &w, &h)) break;
-        // A separator is half a row: "the item height" is the first real one's.
-        int item_h = 0, ix, iy, iw;
-        for (int i = 0; i < lv->count && !item_h; i++)
-            if (lv->items[i].label && !uui_menubar_item_rect(m, l, i, &ix, &iy, &iw, &item_h)) item_h = 0;
-        put("%s{\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,\"item_h\":%d,\"rows\":[", l ? "," : "", ox + x, oy + y, w, h, item_h);
-        for (int i = 0; i < lv->count; i++) {
-            const struct uui_menu_item *it = &lv->items[i];
-            int rx = 0, ry = 0, rw = 0, rh = 0;
-            int shown = uui_menubar_item_rect(m, l, i, &rx, &ry, &rw, &rh);
-            unsigned f = it->label ? flags(0, it->code) : 0;
-            put("%s{\"label\":\"%s\",\"x\":%d,\"y\":%d,\"w\":%d,\"cx\":%d,\"cy\":%d,\"disabled\":%s,\"checked\":%s,"
-                "\"header\":false,\"shown\":%s}", i ? "," : "", it->label ? desk_esc(it->label) : "-", ox + rx, oy + ry, rw,
-                ox + rx + rw / 2, oy + ry + rh / 2, f & UUI_MI_DISABLED ? "true" : "false",
-                f & UUI_MI_CHECKED ? "true" : "false", shown ? "true" : "false");
-        }
-        put("]}");
-    }
-    put("]");
-    return g_len;
+    return menu_rows_report(out, cap, uui_ctxmenu_is_open() ? uui_ctxmenu_menu() : 0, flags, ox, oy);
 }

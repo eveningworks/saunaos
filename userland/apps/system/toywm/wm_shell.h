@@ -73,7 +73,8 @@ void wm_shell_settings(int what, const char *piece, int last);
 void wm_shell_apps_changed(void);
 void wm_shell_pin_changed(const char *app_id, int pinned);
 
-// Start's rect while it shows, 1; its content, drawn; is the point on it.
+// Start's rect while it shows, 1; its content, drawn; is the point on it, or
+// on a submenu of its (a press there is no press outside).
 struct window;
 int  wm_shell_start_rect(int *x, int *y, int *w, int *h);
 void wm_shell_draw(const struct window *w);

@@ -357,6 +357,13 @@ void uui_menubar_open_at(struct uui_menubar *m, const struct uui_menu_item *item
 void uui_menubar_open_below(struct uui_menubar *m, const struct uui_menu_item *items,
                             int count, int ax, int ay, int aw, int ah);
 
+// As a SUBMENU OF SOMETHING ELSE'S ROW: beside the anchor rect, its first row
+// level with it, flipped to the other side at the screen's edge.
+void uui_menubar_open_beside(struct uui_menubar *m, const struct uui_menu_item *items,
+                             int count, int ax, int ay, int aw, int ah);
+// A submenu's arrow in that box, as a menu's row draws one: for such a row.
+void uui_menu_draw_arrow(struct ugfx_surface *s, int x, int y, int w, int h, int hot, uint32_t fg);
+
 // --- FOLDED: the menu bar behind a toolbar's ≡ --------------------------
 //
 // KDE's hamburger menu (KHamburgerMenu): the bar is hidden and its menus

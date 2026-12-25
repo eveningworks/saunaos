@@ -1057,7 +1057,8 @@ class DebugConsole:
         return w["screen"]["x"] + w["w"] // 2, w["screen"]["y"] + w["h"] // 2
 
     def menu(self):
-        """The Start menu's geometry, rows and apps, on the SCREEN.
+        """The Start menu's geometry, rows and apps, on the SCREEN; its open
+        submenus as `menu`, with desktop.start.layout=menu.
 
         Two programs know half each: the desktop shell lays the menu out in
         its own window (`diag start menu`), and the compositor has that window
@@ -1072,7 +1073,9 @@ class DebugConsole:
                 break   # else one of them is a message behind the other
         m["open"] = up
         ox, oy = s["rect"][:2]
-        for r in [m] + m["rows"] + [r["icon"] for r in m["rows"] if "icon" in r]:
+        levels = m.get("menu", [])   # the cascading layout's submenus, the first beside the column
+        for r in ([m] + m["rows"] + [r["icon"] for r in m["rows"] if "icon" in r] +
+                  levels + [r for lv in levels for r in lv["rows"]]):
             for k, o in (("x", ox), ("cx", ox), ("y", oy), ("cy", oy), ("thumb_y", oy)):
                 if k in r:
                     r[k] += o

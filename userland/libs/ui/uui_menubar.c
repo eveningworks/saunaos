@@ -486,6 +486,13 @@ void uui_menubar_open_below(struct uui_menubar *m, const struct uui_menu_item *i
     open_level(m, 0, items, count, ax, ay, aw, ah, 0, -1);
 }
 
+void uui_menubar_open_beside(struct uui_menubar *m, const struct uui_menu_item *items,
+                             int count, int ax, int ay, int aw, int ah) {
+    m->open_root = -1;
+    set_depth(m, 0);
+    if (items && count > 0) open_level(m, 0, items, count, ax, ay, aw, ah, 1, -1);
+}
+
 void uui_menubar_set_folded(struct uui_menubar *m, int folded) {
     if (m->folded == !!folded) return;
     uui_menubar_close(m);
@@ -723,6 +730,16 @@ static void draw_chevron(struct ugfx_surface *s, int cx, int cy, uint32_t c) {
 }
 
 // A scrolling level's arrow: up (dir < 0) or down, its point at cy's side.
+static void draw_arrow(struct ugfx_surface *s, int x, int y, int w, int h, enum uui_state st, uint32_t fg) {
+    const struct ustyle_face *arrow = ustyle_face(USTYLE_MENU_ARROW, st);
+    if (arrow) ustyle_draw(s, arrow, x, y, w, h, fg);
+    else draw_chevron(s, x + w / 2, y + h / 2, fg);
+}
+
+void uui_menu_draw_arrow(struct ugfx_surface *s, int x, int y, int w, int h, int hot, uint32_t fg) {
+    draw_arrow(s, x, y, w, h, hot ? UUI_STATE_HOVER : UUI_STATE_REST, fg);
+}
+
 static void draw_vchevron(struct ugfx_surface *s, int cx, int cy, int dir, uint32_t c) {
     int r = ugfx_char_h() / 3;
     if (r < 3) r = 3;
@@ -957,9 +974,7 @@ static void draw_level_at(struct ugfx_surface *s, const struct uui_menubar *m,
         if (it->btn_icon) avail -= row_btn_side() + unit();
 
         if (is_sub(it)) {
-            const struct ustyle_face *arrow = ustyle_face(USTYLE_MENU_ARROW, st);
-            if (arrow) ustyle_draw(s, arrow, right, y, arrow_col(), h, fg);
-            else draw_chevron(s, right + arrow_col() / 2, y + h / 2, fg);
+            draw_arrow(s, right, y, arrow_col(), h, st, fg);
             if (it->accel) {
                 int aw = ugfx_text_width(it->accel);
                 avail -= aw + accel_gap();

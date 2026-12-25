@@ -69,7 +69,7 @@ void desk_spawn(char *const *argv) {
     free(s);
 }
 
-static void open_file(const char *path) {
+void desk_open_file(const char *path) {
     struct start *s = calloc(1, sizeof *s);
     if (s && (s->open = strdup(path))) { start(s); return; }
     free(s);
@@ -122,7 +122,7 @@ void desk_open_path(const char *path) {
         char *const argv[] = { "/bin/wm/apps/files", (char *)path, (char *)path, 0 };
         desk_spawn(argv);
     } else {
-        open_file(path);
+        desk_open_file(path);
     }
 }
 

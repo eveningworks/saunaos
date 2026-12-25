@@ -6,6 +6,7 @@
 // the compositor has it (`gui shell`).
 #include "deskshell_internal.h"
 #include "start_menu.h"
+#include "start_cascade.h"
 #include "cards.h"
 #include "winlist.h"
 #include "bar.h"
@@ -49,7 +50,7 @@ static const char *kind_name(int kind) {
         [START_ROW_CATEGORY] = "category", [START_ROW_ACTION] = "action",   [START_ROW_APP] = "app",
         [START_ROW_DESC] = "desc",         [START_ROW_SEARCH] = "search",   [START_ROW_SETTINGS] = "settings",
         [START_ROW_HEADER] = "header",     [START_ROW_SETTING] = "setting", [START_ROW_SUM] = "sum",
-        [START_ROW_MORE] = "more",
+        [START_ROW_MORE] = "more",         [START_ROW_ENTRY] = "entry",
     };
     return NAME[kind];
 }
@@ -84,7 +85,9 @@ static void menu(void) {
         if (start_menu_row_icon(i, &ix, &iy, &isz)) put(",\"icon\":{\"x\":%d,\"y\":%d,\"sz\":%d}", ix, iy, isz);
         put("}");
     }
-    put("],\"apps\":[");
+    put("],\"layout\":\"%s\",", start_menu_is_column() ? "menu" : "panel");
+    if (g_len < g_cap) g_len += start_cascade_report(g_out + g_len, g_cap - g_len);
+    put(",\"apps\":[");
     int apps = gui_app_visible_count(GUI_SHOW_STARTMENU);
     for (int i = 0; i < apps; i++) {
         const struct gui_app *a = gui_app_visible_at(GUI_SHOW_STARTMENU, i);

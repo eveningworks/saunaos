@@ -62,7 +62,7 @@ sample, the format labels):
      region writes it, matching the preview line.
 
 THE PANEL (Desktop > Taskbar and Start, `Preview=tbbuttons`, `tbalign`,
-`tbcombine`, `startbutton`, `startpos`, `startlist`):
+`tbcombine`, `startbutton`, `startpos`, `startlist`, `startlayout`):
  16. all six are galleries, every card with a taskbar strip; Labelled's
      strip carries the names and Icons' does not; Centre's buttons sit
      right of Left's; a centred Start is centred; Start's Both draws more
@@ -627,7 +627,7 @@ def differ(img, a, b):
 
 def run_panel(dbg, qmp, tmp, res):
     """Desktop > Taskbar and Start (Preview=tbbuttons, tbalign, tbcombine,
-    startbutton, startpos, startlist): the panel in miniature, each card
+    startbutton, startpos, startlist, startlayout): the panel in miniature, each card
     asserted on what its strip draws against its sibling drawn the other
     way -- a painter that ignores its choice draws siblings alike."""
     pages = [
@@ -638,6 +638,7 @@ def run_panel(dbg, qmp, tmp, res):
         ("desktop.start.button", {
             "desktop.start.button": {"Text", "Icon", "Both"},
             "desktop.start.position": {"Left", "Centre"},
+            "desktop.start.layout": {"Panel", "Menu"},
             "desktop.start.list": {"Detailed", "Compact", "Grid"}}),
     ]
     found = {}

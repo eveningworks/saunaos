@@ -44,6 +44,13 @@ const char *start_search_icon(const struct ss_item *it);
 // The sum's answer as shown and copied ("2400"), "" when the query is not one.
 const char *start_search_answer(void);
 
+// The index itself, empty until it is read (start_search_warm()), and the icon
+// of a category in it, valid until the next call.
+struct usetting_index;
+const struct usetting_index *start_search_settings(void);
+uint32_t start_search_settings_gen(void);   // moves with each index read
+const char *start_search_category_icon(const char *category);
+
 // Opens a SETTING or MORE row in System Settings, or copies a SUM's
 // answer. 1 when it did something.
 int start_search_open(const struct ss_item *it, const char *query);

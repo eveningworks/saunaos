@@ -8,8 +8,10 @@
 struct gui_app;
 
 struct uapp *shell_app(void);
+struct uapp_window *shell_window(void);      // Start's: what a popup opened off a timer hangs on
 struct ugfx_surface *shell_surface(void);   // during a draw
 void shell_redraw(void);
+void shell_refit(void);                      // Start is another size now, and still up
 void shell_close(void);                      // Start is done with
 void shell_rearm(void);                      // the next tick anything waits for, asked again
 // The pointer rests on this app's row (NULL: on none): its name or its

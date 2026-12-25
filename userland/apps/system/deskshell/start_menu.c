@@ -1,6 +1,7 @@
 // See start_menu.h.
 #include "start_menu.h"
 #include "start_search.h"
+#include "start_cascade.h"
 #include "deskshell_internal.h"
 #include <stdlib.h>
 #include <string.h>
@@ -44,7 +45,11 @@ static struct {
     enum sm_opens opens;
     int hover;              // a folder opens when the pointer rests on it
     enum sm_power power;
+    int menu;               // a column with submenus, not the panel
 } g_cfg;
+static int g_find;          // ...showing the panel's search all the same
+
+int start_menu_is_column(void) { return g_cfg.menu && !g_find; }
 
 static int setting_is(const char *name, const char *want) {
     char v[16];
@@ -57,6 +62,7 @@ static void read_settings(void) {
     g_cfg.opens = setting_is("desktop.start.opens", "recent") ? SM_OPENS_RECENT
                 : setting_is("desktop.start.opens", "all") ? SM_OPENS_ALL
                 : setting_is("desktop.start.opens", "last") ? SM_OPENS_LAST : SM_OPENS_FAVOURITES;
+    g_cfg.menu = setting_is("desktop.start.layout", "menu");
     g_cfg.hover = setting_is("desktop.start.hover", "on");
     start_store_recent_on();   // off: forgets, so Recent is not a folder
     g_cfg.power = setting_is("desktop.start.power", "restart") ? SM_POWER_RESTART
@@ -433,7 +439,7 @@ void start_menu_find_room(void) {
 
 static void layout(struct sm_layout *L) {
     int ch = ugfx_char_h();
-    L->cats = folder_count();
+    L->cats = g_cfg.menu ? 0 : folder_count();   // a column's search has no folders beside it
     L->head_h = ch * 4 + 6;
     L->foot_h = ch * 3 + 9;
     L->btn = ch * 2 + 8;
@@ -460,7 +466,7 @@ static void layout(struct sm_layout *L) {
     L->app_h = g_cfg.list == SM_LIST_COMPACT ? L->item_h
              : g_cfg.list == SM_LIST_GRID ? sm_grid_icon() + ch + 22 : det_h;
 
-    measure(L->cats);
+    measure(folder_count());
     int side_label = g_m.side;
     // The folder icon's column, on the same terms as the app column's:
     // booked whether or not every folder has artwork, so a missing icon
@@ -470,6 +476,7 @@ static void layout(struct sm_layout *L) {
     // came out a narrow strip. Windows 11's Start and Kickoff are wider
     // still; this keeps the rail a comfortable column at any font.
     if (L->side_w < ch * 15) L->side_w = ch * 15;
+    if (g_cfg.menu) L->side_w = 0;
 
     // MEASURED, not counted: the column is as wide as its widest label
     // DRAWS, which on a proportional face is not its longest label times
@@ -566,7 +573,7 @@ static void search_place(const struct sm_layout *L) {
 }
 
 int start_menu_text_at(int mx, int my) {
-    if (!start_menu_open) return 0;
+    if (!start_menu_open || start_menu_is_column()) return 0;
     struct sm_layout L;
     layout(&L);
     int x, y, w, h;
@@ -628,7 +635,12 @@ static void sb_scroll_to(const struct sm_layout *L, int first) {
 void start_menu_geometry(int *out_x, int *out_y, int *out_w, int *out_h,
                          int *out_item_h) {
     struct sm_layout L;
-    layout(&L);
+    if (start_menu_is_column()) {
+        L.x = L.y = 0;
+        start_cascade_size(g_room_h, &L.w, &L.h, &L.item_h);
+    } else {
+        layout(&L);
+    }
     if (out_x) *out_x = L.x;
     if (out_y) *out_y = L.y;
     if (out_w) *out_w = L.w;
@@ -755,6 +767,7 @@ void start_menu_scroll_state(int *out_first, int *out_total) {
 
 int start_menu_wheel(int mx, int my, int notches) {
     if (!start_menu_open || !notches) return 0;
+    if (start_menu_is_column()) return start_cascade_wheel(notches);
     struct sm_layout L;
     layout(&L);
     // OVER THE MENU, not just anywhere: a notch somewhere else belongs
@@ -870,6 +883,12 @@ static int row_rect(const struct sm_layout *L, int apps, int n, const char **lab
 }
 
 int start_menu_row_count(void) {
+    if (start_menu_is_column()) {
+        const char *label;
+        int n = 0, x, y, w, h, hot, sub;
+        while (start_cascade_row(n, &label, &x, &y, &w, &h, &hot, &sub)) n++;
+        return n;
+    }
     struct sm_layout L;
     layout(&L);
     return L.cats + foot_count() + pane_visible(&L, 0) + 3;
@@ -877,6 +896,11 @@ int start_menu_row_count(void) {
 
 int start_menu_row_info(int n, const char **label, int *kind,
                         int *x, int *y, int *w, int *h, int *selected) {
+    if (start_menu_is_column()) {
+        int submenu;
+        *kind = START_ROW_ENTRY;
+        return start_cascade_row(n, label, x, y, w, h, selected, &submenu);
+    }
     struct sm_layout L;
     layout(&L);
     return row_rect(&L, pane_visible(&L, 0), n, label, kind, x, y, w, h, selected);
@@ -902,6 +926,7 @@ static void app_icon_box(const struct sm_layout *L, int x, int y, int w, int h,
 }
 
 int start_menu_row_icon(int n, int *x, int *y, int *sz) {
+    if (start_menu_is_column()) return 0;
     struct sm_layout L;
     layout(&L);
     int kind, rx, ry, rw, rh, ix, iy, isz;
@@ -941,7 +966,8 @@ static int row_at(int mx, int my) {
     return -1;
 }
 
-struct gui_app *start_menu_app_at(int mx, int my) {
+const struct gui_app *start_menu_app_at(int mx, int my) {
+    if (start_menu_is_column()) return start_cascade_app(mx, my);
     struct sm_layout L;
     layout(&L);
     int n = row_at(mx, my);
@@ -986,6 +1012,7 @@ static void track_tooltip(const struct sm_layout *L, int n) {
 
 int start_menu_hover_at(int mx, int my) {
     if (!start_menu_open) { hover_token = 0; shell_tip(0, 0, 0, 0, 0, 0); return 0; }
+    if (start_menu_is_column()) { start_cascade_hover(mx, my); return 0; }
     struct sm_layout L;
     layout(&L);
     int bx, by, bw, bh;
@@ -1078,7 +1105,9 @@ void start_menu_opened(void) {
     flash_row = -1;
     hover_token = 0;
     hover_cat = -1;
-    sel_cat = opening_folder();
+    g_find = 0;
+    if (g_cfg.menu) start_cascade_opened(g_cfg.power == SM_POWER_ALL);
+    sel_cat = g_cfg.menu ? folder_of_kind(FOLDER_ALL) : opening_folder();
     sel_row = -1;
     scroll = 0;
     // Always focused: nothing else in the popup takes text, so typing
@@ -1103,6 +1132,8 @@ void start_menu_closed(void) {
     utween_start(&sb_tw, 0, 0, 0, sb_now());   // a menu opens with the bar thin
 
     if (!start_menu_open) return;
+    if (g_cfg.menu) start_cascade_closed();
+    g_find = 0;
     shell_tip(0, 0, 0, 0, 0, 0);   // it describes a row that is about to not exist
     free(g_last_folder);
     g_last_folder = folder_label_at(sel_cat) ? strdup(folder_label_at(sel_cat)) : 0;
@@ -1156,7 +1187,12 @@ static void draw_result(struct ugfx_surface *s, const struct sm_layout *L,
     ugfx_draw_string_elided(s, text_x, top + ch + 4, right - text_x, note, note_fg, ink_bg);
 }
 
+void start_menu_draw_submenus(struct ugfx_surface *s) {
+    if (start_menu_is_column()) start_cascade_draw_submenus(s);
+}
+
 void start_menu_draw(int clear, uint32_t ground) {
+    if (start_menu_is_column()) { start_cascade_draw(shell_surface(), clear, ground); return; }
     struct sm_layout L;
     layout(&L);
     struct ugfx_surface *s = shell_surface();
@@ -1184,16 +1220,20 @@ void start_menu_draw(int clear, uint32_t ground) {
     // SQUARE, its corners the compositor's to round. The ground is the
     // compositor's too when it is glass (start_menu_ground()): left `clear`,
     // or MARKED, when text can only blend its edges against the tint.
-    if (clear) {
+    const struct ustyle_face *card = ustyle_face(USTYLE_MENU, UUI_STATE_REST);
+    int fr = card ? ustyle_metric(USTYLE_M_MENU_FRAME, 1) : 1;   // opaque and framed, as the theme's menus are
+    if (card) {
+        ustyle_draw(s, card, 0, 0, L.w, L.h, bg);
+    } else if (clear) {
         ugfx_fill_rect(s, 0, 0, L.w, L.h, ground);
     } else {
         ugfx_fill_rect(s, 0, 0, L.w, L.h, bg | WIN_GLASS_PX);
         ugfx_fill_rect(s, L.pane_x, L.main_y, L.w - 1 - L.pane_x, L.main_h, pane_bg | WIN_GLASS_PX);
     }
-    ugfx_draw_rect(s, 0, 0, L.w, L.h, edge);
-    ugfx_fill_rect(s, L.x + 1, L.main_y, L.w - 2, 1, rule);
-    ugfx_fill_rect(s, L.x + 1, L.main_y + L.main_h - 1, L.w - 2, 1, rule);
-    ugfx_fill_rect(s, L.x + L.side_w, L.main_y, 1, L.main_h, rule);
+    if (!card) ugfx_draw_rect(s, 0, 0, L.w, L.h, edge);
+    ugfx_fill_rect(s, L.x + fr, L.main_y, L.w - 2 * fr, 1, rule);
+    ugfx_fill_rect(s, L.x + fr, L.main_y + L.main_h - 1, L.w - 2 * fr, 1, rule);
+    if (L.side_w) ugfx_fill_rect(s, L.x + L.side_w, L.main_y, 1, L.main_h, rule);
     {
         // The version, quiet, where Kickoff puts the user's name.
         int fy = L.main_y + L.main_h;
@@ -1213,14 +1253,14 @@ void start_menu_draw(int clear, uint32_t ground) {
             // nothing else here that takes text, so a caret is drawn
             // unconditionally rather than following a focus that cannot
             // move. Windows 11's and Plasma's: rounded, an accent rule.
-            int fr = pr + 2;
+            int cr = pr + 2;
             const struct ustyle_face *field = ustyle_face(USTYLE_FIELD, UUI_STATE_REST);
             if (field) {
                 ustyle_draw(s, field, x, y, w, h, UTHEME_WHITE);
             } else {
-                uui_fill_round_rect(s, x, y, w, h, fr, UTHEME_OUTLINE);
-                uui_fill_round_rect(s, x + 1, y + 1, w - 2, h - 2, fr - 1, UTHEME_WHITE);
-                ugfx_fill_rect(s, x + fr, y + h - 2, w - 2 * fr, 2, UTHEME_ACCENT);
+                uui_fill_round_rect(s, x, y, w, h, cr, UTHEME_OUTLINE);
+                uui_fill_round_rect(s, x + 1, y + 1, w - 2, h - 2, cr - 1, UTHEME_WHITE);
+                ugfx_fill_rect(s, x + cr, y + h - 2, w - 2 * cr, 2, UTHEME_ACCENT);
             }
             int mr = h / 5;
             draw_magnifier(x + 10 + mr, y + h / 2 - 1, mr, ugfx_blend(fg, UTHEME_WHITE, 80));
@@ -1368,11 +1408,12 @@ void start_menu_draw(int clear, uint32_t ground) {
 
 // The ground start_menu_draw() marks, for the compositor to paint as glass.
 void start_menu_ground(struct win_shell_ground *g) {
+    if (start_menu_is_column()) { start_cascade_ground(g); return; }
     struct sm_layout L;
     layout(&L);
     uint32_t pane = uui_popup_bg();
     *g = (struct win_shell_ground){ L.pane_x, L.main_y, L.w - 1 - L.pane_x, L.main_h,
-                                    ugfx_blend(pane, UTHEME_CHROME, 128), pane, 128, 0 };
+                                    ugfx_blend(pane, UTHEME_CHROME, 128), pane, 128, 0, g_cfg.menu };
 }
 
 // Every picture an opening can show, decoded before it: an icon met first in
@@ -1394,13 +1435,14 @@ void start_menu_warm(void) {
     for (int i = 0; i < start_action_count; i++)
         if (start_actions[i].icon) icon_get(start_actions[i].icon, ch + 3);
     icon_get("tb-gear", ch + 3);
+    if (g_cfg.menu) start_cascade_warm();
 }
 
 // --- acting on a row ---------------------------------------------------
 
 // The compositor runs it, records it and gives it the focus; this process's
 // copy of the history hears of it here.
-static void launch(const struct gui_app *a) {
+void start_menu_launch(const struct gui_app *a) {
     uapp_shell_row(WIN_SHELL_OPEN, gui_app_hash(a->app_id), 0, 0, 0, 0, 0);
     if (start_store_recent_on()) start_store_record_launch(a->app_id);
 }
@@ -1434,7 +1476,7 @@ static int activate(int n) {
         struct gui_app *a; int act;
         int item = item_at(&L, n - L.cats - acts);
         pane_row(item, &a, &act);
-        if (a) launch(a);
+        if (a) start_menu_launch(a);
         else if (act >= 0) start_actions[act].on_select();
         else return query_len && start_search_open(result_at(item), query);
         return 1;
@@ -1443,7 +1485,7 @@ static int activate(int n) {
         // The header's settings button: System Settings, by its app id.
         for (int i = 0; i < gui_app_registry_count; i++)
             if (gui_app_registry[i].app_id && !k_strcmp(gui_app_registry[i].app_id, "settings")) {
-                launch(&gui_app_registry[i]);
+                start_menu_launch(&gui_app_registry[i]);
                 return 1;
             }
         return 0;
@@ -1451,8 +1493,13 @@ static int activate(int n) {
     return 0;   // the search field: clicking it changes nothing, it is always focused
 }
 
+void start_menu_release(int mx, int my) {
+    if (start_menu_open && start_menu_is_column()) start_cascade_release(mx, my);
+}
+
 int start_menu_handle_click(int mx, int my) {
     if (!start_menu_open) return 0;
+    if (start_menu_is_column()) { start_cascade_press(mx, my); return 1; }
 
     // THE BAR TAKES ITS CLICK before the rows under its right end: the
     // thumb starts a drag, the groove pages toward the click and keeps
@@ -1535,10 +1582,27 @@ static void query_changed(void) {
     redraw();
 }
 
+// BETWEEN THE COLUMN AND ITS SEARCH: another size in the same place, so the
+// compositor puts it over the button again (shell_refit()).
+static void find(int on) {
+    g_find = on;
+    hover_token = 0;
+    shell_tip(0, 0, 0, 0, 0, 0);   // of a row of the list that is going
+    search_clear();
+    query_changed();
+    sel_row = -1;
+    if (on) start_cascade_closed();
+    else start_cascade_opened(g_cfg.power == SM_POWER_ALL);
+    shell_refit();
+}
+
+void start_menu_find(void) { find(1); }
+
 // THE SELECTION STAYS where the arrows put it when it still takes one --
 // the index can arrive mid-way through a person's arrowing.
 void start_menu_refresh(void) {
     if (!start_menu_open) return;
+    if (start_menu_is_column()) start_cascade_settings_read();
     if (query_len && (sel_row < 0 || !selectable(sel_row))) {
         int to = sel_row > 0 ? step_selectable(sel_row, -1) : -1;
         sel_row = to >= 0 ? to : step_selectable(0, 1);
@@ -1560,6 +1624,12 @@ static void scroll_to_selection(const struct sm_layout *L) {
 
 int start_menu_key(int key, uint8_t mods) {
     if (!start_menu_open) return 0;
+    if (start_menu_is_column()) {
+        if (mods & (KEY_MOD_CTRL | KEY_MOD_ALT | KEY_MOD_ALTGR | KEY_MOD_SUPER)) return 0;
+        if (start_cascade_key(key)) return 1;
+        if (!IS_PRINTABLE_KEY(key)) return 1;   // Tab, Page Down, F5: nothing to do here
+        find(1);                                // a letter: the search has it, below
+    }
     struct sm_layout L;
     layout(&L);
     // THE FIELD'S OWN EDITING CHORDS: Ctrl+A/C/X/V and the word keys are
@@ -1569,7 +1639,7 @@ int start_menu_key(int key, uint8_t mods) {
         const struct ss_item *on = query_len && sel_row >= 0 ? result_at(sel_row) : 0;
         if ((key == '\n' || key == '\r') && on && on->kind == SS_SUM) {
             struct gui_app *c = gui_app_by_id(GUI_SHOW_STARTMENU, "calculator");
-            if (c) launch(c);
+            if (c) start_menu_launch(c);
             shell_close();
             redraw();
             return 1;
@@ -1598,6 +1668,8 @@ int start_menu_key(int key, uint8_t mods) {
             search_clear();
             query_changed();
             redraw();
+        } else if (g_cfg.menu) {
+            find(0);
         } else {
             shell_close();
         }
@@ -1707,6 +1779,7 @@ int start_menu_key(int key, uint8_t mods) {
 }
 
 void start_menu_update(void) {
+    if (start_menu_open && start_menu_is_column()) { start_cascade_update(); return; }
     if (start_menu_open && hover_cat >= 0 && sys_monotonic_ns() >= hover_cat_ns) {
         int f = hover_cat;
         hover_cat = -1;
@@ -1743,6 +1816,7 @@ void start_menu_update(void) {
 // and a held groove click repeats its page while the thumb has not yet
 // reached the pointer -- a press is a gesture, not an edge.
 void start_menu_update_press(int mx, int my, uint8_t buttons) {
+    if (start_menu_open && start_menu_is_column()) { start_cascade_hover(mx, my); return; }
     if (start_menu_open && g_search_drag) {
         if (!(buttons & 0x1)) { g_search_drag = 0; return; }
         uui_textbox_ops.motion(&g_search, mx, my, buttons);
@@ -1776,7 +1850,7 @@ void start_menu_update_press(int mx, int my, uint8_t buttons) {
 }
 
 int start_menu_scrollbar(int *x, int *y, int *w, int *h, int *thumb_y, int *thumb_h, int *wide) {
-    if (!start_menu_open) return 0;
+    if (!start_menu_open || start_menu_is_column()) return 0;
     struct sm_layout L;
     layout(&L);
     if (!sb_rect(&L, x, y, w, h)) return 0;
@@ -1791,6 +1865,7 @@ int start_menu_scrollbar_grow(void) { return start_menu_open ? sb_amount() : 0; 
 // flash ends, a rested-on folder opens, the bar's tween or its repeat -- or -1.
 int start_menu_next_ms(void) {
     if (!start_menu_open) return -1;
+    if (start_menu_is_column()) return start_cascade_next_ms();
     int w = -1;
     uint64_t ns = sys_monotonic_ns(), t = sys_ticks();
 #define SOONER(ms) do { int m_ = (int)(ms); if (w < 0 || m_ < w) w = m_ < 1 ? 1 : m_; } while (0)
