@@ -524,6 +524,7 @@ Full entries: [`docs/tools/hostchecks.md`](tools/hostchecks.md).
 - `trace_view_hostcheck.py` -- tools/dev/trace_view.py against a synthetic kernel trace dump, on the HOST
 - `tree_lock_hostcheck.py` -- The test lock's PreToolUse hook refuses every way a source file can be
 - `ttf_hint_hostcheck.py` -- The light autohinter against FreeType's, and the cell it sizes, on the HOST
+- `tz_hostcheck.py` -- Hold every city in /etc/timezones to tzdata, on the HOST
 - `uacpi_hostcheck.py` -- The vendored uACPI against its own test suite, on the host
 - `uadpcm_hostcheck.py` -- Check userland/libs/media/uadpcm.c (MS and IMA ADPCM) against ffmpeg, on the HOST
 - `ubinmap_hostcheck.py` -- Check lib/ubinmap (the Hex Viewer's structure decoders) and lib/ubyteval (its inspector) on the HOST

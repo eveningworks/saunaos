@@ -31,7 +31,7 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 3 -- the process model](#phase-3----the-process-model) | 22 | 56 |
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 16 | 8 |
-| [Storage](#storage) | 97 | 87 |
+| [Storage](#storage) | 96 | 88 |
 | [The GUI](#the-gui) | 267 | 453 |
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 56 | 112 |
@@ -39,7 +39,7 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 49 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **704** | **1187** |
+| **Total** | **703** | **1188** |
 <!-- END at-a-glance -->
 
 
@@ -338,9 +338,7 @@ No dependency on the phases above; ordered among themselves.
 
 ### Timezones out of the kernel
 
-- [ ] More DST rules than EU/US/none, which is what a bigger city list needs to stop being wrong about the southern hemisphere
-
-*2 done -- [roadmap-done.md](roadmap-done.md#timezones-out-of-the-kernel)*
+*3 done -- [roadmap-done.md](roadmap-done.md#timezones-out-of-the-kernel)*
 
 ### Regional formats
 

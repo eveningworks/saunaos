@@ -865,6 +865,14 @@ the rest in the sweep. Each stays a standalone script with its own
   (functions, constants and `!` in degrees and radians, why a sum has no
   answer, the previous one at full precision), then 5000 random expressions. `--positive-control` drops the precedence
   of `*` and `/` in a copy.
+- **`tz_hostcheck.py`** -- every city in `data/etc/timezones`, worked out by
+  `userland/libs/libc/tz_rules.c`, against this machine's tzdata (Python's
+  zoneinfo): each change of its clock for nine years ahead, and `mktime()`'s
+  reading of a wall clock around the next few, an hour shown twice both ways.
+  Red with nothing changed here means a government changed its rule and
+  tzdata was updated: correct the city's row, or add a rule. An older tzdata
+  than the rows were checked against is a SKIP. `--positive-control` reads
+  the southern summer as the north's in a copy. In every preflight.
 - **`heap_hostcheck.py`** -- builds `kernel/lib/heap_core.c` (malloc for
   both rings) with the host gcc and fuzzes it: millions of seeded
   `kmalloc`/`krealloc`/`kfree` steps over a few thousand live,

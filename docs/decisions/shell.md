@@ -268,8 +268,8 @@ itself caught during testing.
 
 ## Timezone city list is a database file, not a hardcoded array or a config key
 
-`/etc/timezones` (a CSV-style `name,offset_minutes,dst_rule` list,
-auto-seeded on first boot) and `/etc/saunaos.conf`'s `timezone=<city>`
+`/etc/timezones` (a CSV-style `name,offset_minutes,dst_rule,label` list,
+shipped with the OS) and `/etc/saunaos.conf`'s `timezone=<city>`
 key are deliberately two different files, not one -- the database
 (every city this build knows about) and the selection (which one is
 active) change for different reasons and at different rates, so they
@@ -278,8 +278,8 @@ purpose-built small parser (database) respectively rather than forcing
 both into `saunaos.conf`. This is also the concrete case **Build 357**'s
 "a setting with enough keys of its own gets its own file" escape hatch
 was written for -- a city list doesn't fit `key=value` shape at all.
-Editing the database only takes effect on the next boot (no live-
-reload command yet); the commit for build 367 for the full
+An edit to the database reaches each program at its next start or
+`tzset()`; the commit for build 367 for the full
 writeup and what was verified.
 
 ## Regional formats are a region plus overrides, read by libc's `setlocale()`

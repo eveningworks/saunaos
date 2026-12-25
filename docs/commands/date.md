@@ -40,4 +40,5 @@ year), `%C`, `%n`, `%t` and `%%`. `%-d` drops the padding.
 abbreviation -- this system keeps a zone's offset and its summer-time rule,
 not its abbreviations -- and `UTC` for UTC. A local time that summer time
 skips (03:30 on the last Sunday of March in Helsinki) is read an hour
-later, as libc's `mktime()` does.
+later, and one it shows twice is the first of the two, as libc's `mktime()`
+does.

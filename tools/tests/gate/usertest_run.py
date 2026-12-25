@@ -758,8 +758,8 @@ TESTS = [
     # SPAWNED: nanosleep() needs a scheduler slot, which `run` lacks.
     ("libc6_test", None, None, None),
     # The timezone conversion, which is libc's since the city database
-    # left ring 0 (api/tz.h): the offset, both DST rules and their
-    # transition days. It WRITES `system.timezone` and puts it back,
+    # left ring 0 (api/tz.h): the offset, the summer time rules and their
+    # moments of change, mktime() around them. It WRITES `system.timezone` and puts it back,
     # including on a failed check -- a test that leaves a setting behind
     # changes the machine for every later tool.
     ("utz_test", 0, None, None),

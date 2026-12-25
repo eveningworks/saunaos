@@ -1,11 +1,11 @@
 accra,0,none,Accra
-adelaide,570,none,Adelaide
-almaty,360,none,Almaty
+adelaide,570,au,Adelaide
+almaty,300,none,Almaty
 amsterdam,60,eu,Amsterdam
 anchorage,-540,us,Anchorage
 apia,780,none,Apia
 athens,120,eu,Athens
-auckland,720,none,Auckland
+auckland,720,nz,Auckland
 azores,-60,eu,Azores
 bakerisland,-720,none,Baker Island
 baku,240,none,Baku
@@ -18,10 +18,10 @@ brussels,60,eu,Brussels
 bucharest,120,eu,Bucharest
 budapest,60,eu,Budapest
 buenosaires,-180,none,Buenos Aires
-cairo,120,none,Cairo
+cairo,120,eg,Cairo
 capeverde,-60,none,Cape Verde
 caracas,-240,none,Caracas
-chatham,765,none,Chatham
+chatham,765,nz,Chatham
 chicago,-360,us,Chicago
 colombo,330,none,Colombo
 copenhagen,60,eu,Copenhagen
@@ -52,13 +52,13 @@ london,0,eu,London
 losangeles,-480,us,Los Angeles
 madrid,60,eu,Madrid
 manila,480,none,Manila
-melbourne,600,none,Melbourne
+melbourne,600,au,Melbourne
 mexicocity,-360,none,Mexico City
 midway,-660,none,Midway
 montevideo,-180,none,Montevideo
 moscow,180,none,Moscow
 nairobi,180,none,Nairobi
-newfoundland,-210,none,Newfoundland
+newfoundland,-210,us,Newfoundland
 newyork,-300,us,New York
 noumea,660,none,Noumea
 oslo,60,eu,Oslo
@@ -70,14 +70,14 @@ reykjavik,0,none,Reykjavik
 riga,120,eu,Riga
 riyadh,180,none,Riyadh
 rome,60,eu,Rome
-santiago,-240,none,Santiago
+santiago,-240,cl,Santiago
 saopaulo,-180,none,Sao Paulo
 seoul,540,none,Seoul
 singapore,480,none,Singapore
 sofia,120,eu,Sofia
 southgeorgia,-120,none,South Georgia
 stockholm,60,eu,Stockholm
-sydney,600,none,Sydney
+sydney,600,au,Sydney
 taipei,480,none,Taipei
 tallinn,120,eu,Tallinn
 tashkent,300,none,Tashkent
@@ -85,7 +85,7 @@ tehran,210,none,Tehran
 tokyo,540,none,Tokyo
 toronto,-300,us,Toronto
 utc,0,none,UTC
-vancouver,-480,us,Vancouver
+vancouver,-420,none,Vancouver
 vienna,60,eu,Vienna
 vilnius,120,eu,Vilnius
 warsaw,60,eu,Warsaw

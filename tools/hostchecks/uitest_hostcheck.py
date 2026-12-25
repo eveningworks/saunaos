@@ -142,7 +142,7 @@ ABI_UNSAFE = {
 # libc carries (the kernel has no FPU state to spare).
 # AN ARCHIVE, ahead of glibc on the link line: a member comes in only when
 # something reaches it, and then wins over glibc's symbol of that name.
-LIBC_OWN = ["userland/libs/libc/stat.c", "userland/libs/libc/time.c", "userland/libs/libc/tz.c",
+LIBC_OWN = ["userland/libs/libc/stat.c", "userland/libs/libc/time.c", "userland/libs/libc/tz.c", "userland/libs/libc/tz_rules.c",
             "userland/libs/libc/locale.c", "userland/libs/libc/printf_float.c",
             "userland/libs/libc/access.c", "userland/libs/libc/pthread.c",
             "userland/libs/libc/pwd.c", "userland/libs/libc/grp.c", "userland/libs/libc/etcdb.c"]

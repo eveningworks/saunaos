@@ -402,7 +402,8 @@ this the obvious way), not from how much history it accumulated.
   **`<time.h>` exists**, and **`time()` is UTC** -- the same reckoning
   as a file's `st.modified`, because the kernel hands out nothing else.
   `localtime()` is a real conversion: `userland/libs/libc/tz.c` reads
-  `/etc/timezones` and applies the city's offset and its DST rule,
+  `/etc/timezones` and applies the city's offset and its DST rule
+  (`tz_rules.c`, held to tzdata by `tz_hostcheck.py`),
   `tzset()` re-reads the selection, and `tz_localize()` does the same
   for the broken-down time `SYS_GETTIME` returns. That is glibc's shape.
   `clock()` is absent (a process cannot learn its own pid). The calendar

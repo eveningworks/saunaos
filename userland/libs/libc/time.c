@@ -95,26 +95,6 @@ time_t timegm(struct tm *tm) {
     return v;
 }
 
-// C's mktime, which reads its `struct tm` as LOCAL time and is the
-// inverse of localtime(). timegm() above does the calendar arithmetic;
-// this subtracts the zone.
-//
-// THE OFFSET IS TAKEN AT THE RESULT, not at the input, which is the
-// approximation every simple implementation makes: near a DST
-// transition the two can disagree by an hour, and an hour either side
-// of the changeover is genuinely ambiguous in a way `struct tm` cannot
-// express (tm_isdst is an input glibc searches on; this does not).
-time_t mktime(struct tm *tm) {
-    if (!tm) return -1;
-    time_t utc = timegm(tm);
-    if (utc == (time_t)-1) return utc;
-    time_t local = utc - tz_offset_seconds(&utc);
-    // Re-normalise against the moment actually meant, so tm_wday,
-    // tm_yday and tm_isdst describe it rather than the UTC reading.
-    localtime_r(&local, tm);
-    return local;
-}
-
 // --- strftime --------------------------------------------------------
 
 static const char *const WDAY[] = { "Sunday", "Monday", "Tuesday", "Wednesday",

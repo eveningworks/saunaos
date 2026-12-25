@@ -1,4 +1,4 @@
-// The ring-3 timezone conversion: the offset, the two DST rules, and
+// The ring-3 timezone conversion: the offset, the summer time rules, and
 // what happens when the database cannot answer.
 //
 // These rules were UNTESTED while they lived in ring 0 -- the kernel's
@@ -6,6 +6,9 @@
 // and a loaded database that a KTEST in the live kernel could not pin
 // down. In ring 3 both are ordinary inputs: the selection is a setting
 // this test writes, and the moment is a `time_t` it chooses.
+//
+// Every city against tzdata is tools/hostchecks/tz_hostcheck.py's; this is
+// the file read, the rule found by name and the conversions in ring 3.
 //
 // IT RESTORES THE SELECTION, including on a failed check. A test that
 // applies a setting changes the machine for every later tool, and this
@@ -28,6 +31,15 @@ static int local_hour(time_t utc) {
     struct tm out;
     localtime_r(&utc, &out);
     return out.tm_hour;
+}
+
+// mktime() of a wall clock's reading, in the selected city.
+static time_t wall(int y, int mo, int d, int h, int mi, int isdst) {
+    struct tm t;
+    memset(&t, 0, sizeof t);
+    t.tm_year = y - 1900; t.tm_mon = mo - 1; t.tm_mday = d;
+    t.tm_hour = h; t.tm_min = mi; t.tm_isdst = isdst;
+    return mktime(&t);
 }
 
 static int select_city(const char *name) {
@@ -79,6 +91,34 @@ int main(void) {
                     "a summer moment reports tm_isdst");
         utest_check(localtime(&(time_t){at(2026, 1, 15, 10, 0)})->tm_isdst == 0,
                     "...and a winter one does not");
+        // The changeover is a MOMENT, 01:00 UTC, not the whole day.
+        utest_checkf(local_hour(at(2026, 3, 29, 0, 59)) == 2,
+                     "a minute before the change it is still 02:59 (got %d)",
+                     local_hour(at(2026, 3, 29, 0, 59)));
+        utest_checkf(local_hour(at(2026, 3, 29, 1, 0)) == 4,
+                     "...and then 04:00 (got %d)", local_hour(at(2026, 3, 29, 1, 0)));
+        // 25 October has 03:30 twice.
+        utest_check(wall(2026, 10, 25, 3, 30, -1) == at(2026, 10, 25, 0, 30),
+                    "mktime() takes the first of an hour shown twice");
+        utest_check(wall(2026, 10, 25, 3, 30, 0) == at(2026, 10, 25, 1, 30),
+                    "...and the second when told it is not summer time");
+        utest_check(wall(2026, 3, 29, 3, 30, -1) == at(2026, 3, 29, 1, 30),
+                    "...and reads an hour that was skipped an hour later");
+    }
+
+    // --- south of the equator, summer runs over New Year ----------------
+    if (select_city("sydney")) {
+        utest_checkf(local_hour(at(2026, 1, 15, 1, 0)) == 12,
+                     "Sydney is +11 in January (got %d, wanted 12)",
+                     local_hour(at(2026, 1, 15, 1, 0)));
+        utest_checkf(local_hour(at(2026, 7, 15, 1, 0)) == 11,
+                     "...and +10 in July (got %d, wanted 11)",
+                     local_hour(at(2026, 7, 15, 1, 0)));
+        // The change is 16:00 UTC the day BEFORE Sydney's own Sunday, 5 April.
+        utest_check(wall(2026, 4, 4, 23, 0, -1) == at(2026, 4, 4, 12, 0),
+                    "mktime() is right the evening before the change");
+        utest_check(wall(2026, 4, 5, 12, 0, -1) == at(2026, 4, 5, 2, 0),
+                    "...and at noon after it");
     }
 
     // --- the US rule, which differs from the EU one by weeks ------------

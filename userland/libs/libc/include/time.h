@@ -51,8 +51,8 @@ struct tm {
     int tm_year;   // years since 1900 -- likewise
     int tm_wday;   // 0..6, Sunday first
     int tm_yday;   // 0..365
-    int tm_isdst;  // always 0: the offset is already baked in, so there
-                   // is nothing here for a caller to correct for
+    int tm_isdst;  // 1 when a local time has summer time's hour in it; to
+                   // mktime(), 0 picks the second of an hour shown twice
 };
 
 // Seconds since 1970-01-01 in the system's own reckoning (see above).

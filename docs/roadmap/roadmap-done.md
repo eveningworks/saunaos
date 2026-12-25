@@ -429,6 +429,7 @@ them by title.
 
 - [x] ~~The kernel returns UTC, not local time~~ DONE 2026-09-11 -- `SYS_GETTIME` and every filesystem timestamp
 - [x] ~~A ring-3 timezone library reading `/etc/timezones`~~ DONE 2026-09-11 -- `libs/libc/tz.c`; `kernel/lib/tz.c` went 663 lines to 58
+- [x] ~~More DST rules than EU/US/none, which is what a bigger city list needs to stop being wrong about the southern hemisphere~~ DONE 2026-12-25 -- `libs/libc/tz_rules.c`, every city held to tzdata
 
 ### Regional formats
 

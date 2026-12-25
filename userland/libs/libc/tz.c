@@ -8,7 +8,7 @@
 // what city is chosen -- including the default when nothing was ever
 // set. `/etc/timezones` is the database: one
 // "name,offset_minutes,dst,Display Name" row per city, shipped in
-// data/etc and staged by `make iso`.
+// data/etc and staged by `make iso`. `dst` names a rule in tz_rules.c.
 //
 // NOT `/etc/saunaos.conf` DIRECTLY, though that is where the registry
 // persists it. A fresh disk has no such file until something writes a
@@ -29,11 +29,10 @@
 #include <caltime.h>
 #include "rt/sys.h"
 #include "setting_abi.h"
+#include "tz_rules.h"
 
 #define DB_FILE  "/etc/timezones"
 #define TZ_SETTING "system.timezone"
-
-enum dst_rule { DST_NONE, DST_EU, DST_US };
 
 // The SELECTED city only. The whole database is read to find it and
 // then forgotten: nothing in ring 3 lists cities any more -- System
@@ -42,7 +41,7 @@ enum dst_rule { DST_NONE, DST_EU, DST_US };
 static char g_name[32] = "utc";
 static char g_label[40] = "UTC";
 static int g_offset_minutes;
-static int g_rule = DST_NONE;
+static int g_rule;              // tz_rules.h; 0 is no summer time
 static int g_loaded;
 
 // tzname/timezone/daylight, which POSIX programs read directly.
@@ -68,47 +67,17 @@ static void load_city(const char *want) {
         }
         if (!off || !dst) continue;
         if (strcasecmp(name, want) != 0) continue;
+        if (!label) dst[strcspn(dst, "\r\n")] = '\0';   // the last field, its newline still on
         size_t n = strlen(label ? label : dst);
         char *end = (label ? label : dst) + n;
         while (end > (label ? label : dst) && (end[-1] == '\n' || end[-1] == '\r')) *--end = '\0';
         strlcpy(g_name, name, sizeof g_name);
         strlcpy(g_label, label && *label ? label : name, sizeof g_label);
         g_offset_minutes = atoi(off);
-        g_rule = strcmp(dst, "eu") == 0 ? DST_EU
-               : strcmp(dst, "us") == 0 ? DST_US : DST_NONE;
+        g_rule = tz_rule_named(dst);
         break;
     }
     fclose(f);
-}
-
-// The nth Sunday of a month, and the last one -- the two shapes both
-// implemented rules are written in.
-static int nth_sunday(int year, int month, int n) {
-    int first_dow = cal_day_of_week(year, month, 1);
-    int first_sunday = 1 + ((7 - first_dow) % 7);
-    return first_sunday + (n - 1) * 7;
-}
-
-static int last_sunday(int year, int month) {
-    int last_day = cal_days_in_month(year, month);
-    return last_day - cal_day_of_week(year, month, last_day);
-}
-
-// KNOWN SIMPLIFICATION, carried over from the kernel: both rules are
-// checked against the transition DATE, not the 01:00/02:00 instant, so
-// the answer can be an hour out on the changeover day itself.
-static int eu_dst_active(int year, int month, int day) {
-    if (month > 3 && month < 10) return 1;
-    if (month < 3 || month > 10) return 0;
-    if (month == 3) return day >= last_sunday(year, 3);
-    return day < last_sunday(year, 10);
-}
-
-static int us_dst_active(int year, int month, int day) {
-    if (month > 3 && month < 11) return 1;
-    if (month < 3 || month > 11) return 0;
-    if (month == 3) return day >= nth_sunday(year, 3, 2);
-    return day < nth_sunday(year, 11, 1);
 }
 
 void tzset(void) {
@@ -119,27 +88,34 @@ void tzset(void) {
     strlcpy(m.name, TZ_SETTING, sizeof m.name);
     if (sys_setting(&m) == 0 && m.value[0]) strlcpy(want, m.value, sizeof want);
     g_offset_minutes = 0;
-    g_rule = DST_NONE;
+    g_rule = 0;
     strlcpy(g_name, want, sizeof g_name);
     strlcpy(g_label, want, sizeof g_label);
     load_city(want);
     tzname[0] = tzname[1] = g_label;
     timezone = -(long)g_offset_minutes * 60;   // POSIX counts west
-    daylight = g_rule != DST_NONE;
+    daylight = g_rule != 0;
     g_loaded = 1;
 }
 
-// Minutes EAST of UTC for a moment, DST included. The rules are keyed
-// on the UTC date, which is what the kernel's clock hands out.
+// Minutes EAST of UTC for a moment, DST included.
 static int offset_at(const time_t *t) {
     if (!g_loaded) tzset();
-    int off = g_offset_minutes;
-    if (g_rule == DST_NONE) return off;
-    struct tm utc;
-    if (!gmtime_r(t, &utc)) return off;
-    int y = utc.tm_year + 1900, m = utc.tm_mon + 1, d = utc.tm_mday;
-    int on = g_rule == DST_EU ? eu_dst_active(y, m, d) : us_dst_active(y, m, d);
-    return off + (on ? 60 : 0);
+    return tz_rule_offset(g_rule, g_offset_minutes, *t);
+}
+
+// C's mktime, which reads its `struct tm` as LOCAL time and is the inverse
+// of localtime(). `tm_isdst` is read only for an hour the clock shows
+// twice (tz_rules.h); glibc also shifts a time by it, which this does not.
+time_t mktime(struct tm *tm) {
+    if (!tm) return -1;
+    if (!g_loaded) tzset();
+    int isdst = tm->tm_isdst;           // timegm() clears it
+    time_t utc = tz_rule_from_wall(g_rule, g_offset_minutes, timegm(tm), isdst);
+    // Re-normalise against the moment actually meant, so tm_wday,
+    // tm_yday and tm_isdst describe it rather than the UTC reading.
+    localtime_r(&utc, tm);
+    return utc;
 }
 
 struct tm *localtime_r(const time_t *t, struct tm *out) {
@@ -172,8 +148,7 @@ void tz_localize(struct rtc_time *t) {
     cal_epoch_to_rtc((uint64_t)e, t);
 }
 
-// Seconds EAST of UTC at `t`, DST included -- what mktime() subtracts
-// and what a caller wanting the raw offset for a moment asks for.
+// Seconds EAST of UTC at `t`, DST included.
 // `timezone` is the standard-time offset and counts the other way.
 long tz_offset_seconds(const time_t *t) {
     if (!t) return 0;
