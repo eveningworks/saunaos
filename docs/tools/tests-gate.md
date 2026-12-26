@@ -74,7 +74,10 @@ it is saved.
   rather than leaving it in no shard. **It runs `ls /lib`
   first and stops at once, with the kernel log's loader lines, when the
   guest cannot start a dynamic program** -- otherwise every test waits
-  out its 90 s verdict deadline, three hours of silence (a7d276b7). Its
+  out its 90 s verdict deadline, three hours of silence (a7d276b7). **A
+  guest that goes away under a test** (QEMU exits when it resets) ends
+  the run there too: the test is named, with the kernel log's last lines
+  and how many tests did not run. Its
   failure path reads `rescue dmesg`, which needs no `/bin`. It fills a real gap:
   `make test` runs inside the kernel and `gui_regress.py` covers the
   windowed clients, so nothing ever ran a plain `/tests` binary except a

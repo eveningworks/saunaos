@@ -930,6 +930,7 @@ VERDICT_DONE = ("all checks passed", "FAILED --")
 # truncated verdict.
 VERDICT_TIMEOUT_S = 90.0
 VERDICT_POLL_S = 0.5
+GONE_LOG_LINES = 80    # of the kernel log, when the guest went away under a test
 
 EXIT_RE = re.compile(r"Exit code:\s*(-?\d+)")
 
@@ -953,6 +954,11 @@ def vm(args, *argv, check=True):
     return r
 
 
+def guest_gone(args):
+    """Whether QEMU has exited: with -no-reboot (vm.py) a guest that resets takes it along."""
+    return "vm: not running" in vm(args, "status", check=False).stdout
+
+
 def verdict_file(args, name):
     """The test's own verdict, polled until it terminates or the deadline.
 
@@ -961,13 +967,15 @@ def verdict_file(args, name):
     "the file is missing" shortcut -- the obvious one looked for "not
     found" in the reply and matched unrelated console text, which made
     the poll return on its FIRST read and reported passing tests as
-    truncated. The deadline is the only way out.
+    truncated. The deadline is the only way out while the guest lives; one
+    that is GONE will never write a verdict (guest_gone(), asked only while
+    there is none).
     """
     deadline = time.time() + VERDICT_TIMEOUT_S
     text = ""
     while True:
         text = read_verdict(args, name)
-        if any(d in text for d in VERDICT_DONE) or time.time() >= deadline:
+        if any(d in text for d in VERDICT_DONE) or time.time() >= deadline or guest_gone(args):
             return text
         time.sleep(VERDICT_POLL_S)
 
@@ -1105,6 +1113,17 @@ def run_all(args, selected, tmp):
                     # this fired, which turned a one-line diagnosis into
                     # an investigation.
                     problems.append(f"saw {s!r} in: {hits[0].strip()[:80]}")
+            # A DEAD GUEST ENDS THE RUN: every later test would only wait out its deadline (57 x 90 s,
+            # silently). The kernel log is all that is left of it, so its end goes into the failure.
+            if problems and guest_gone(args):
+                with open(args.serial_log, errors="replace") as f:
+                    last = f.read().splitlines()[-GONE_LOG_LINES:]
+                left = len(selected) - len(results) - 1
+                problems.insert(0, f"THE GUEST IS GONE: QEMU exited (a reset or a power-off) during "
+                                   f"this test; {left} test(s) after it did not run")
+                results.append((name, problems, out + "\n--- after the failure ---\n"
+                                f"the kernel log's last {len(last)} lines:\n" + "\n".join(last)))
+                return results
             # **ASK THE GUEST WHILE IT IS STILL THERE.** A failure here
             # used to be diagnosed afterwards, from the output alone,
             # against a machine that no longer existed -- which sent one
@@ -1242,9 +1261,20 @@ def main():
         copy_disk(src, tmp.name)
         args.disk = tmp.name
 
+    # ALWAYS LOGGED: a guest that resets leaves nothing else to read (run_all()).
+    own_log = None
+    if not args.serial_log:
+        fd, own_log = tempfile.mkstemp(prefix="usertest.", suffix=".serial")
+        os.close(fd)
+        args.serial_log = own_log
+
     # sleep_test times deadlines; host_latency.py says why.
-    with shallow_idle("usertest_run"):
-        results = run_all(args, selected, tmp)
+    try:
+        with shallow_idle("usertest_run"):
+            results = run_all(args, selected, tmp)
+    finally:
+        if own_log:
+            os.unlink(own_log)
     if results is None:
         return 2
 
