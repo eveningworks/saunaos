@@ -6,6 +6,7 @@
 #include "ui/ugfx.h"
 #include "ui/uui_primitives.h"
 #include "ui/uui_widget.h"
+#include "ui/uui_tip.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -138,6 +139,13 @@ struct uui_sidebar {
     // Off, Enter falls through to the app as it always did -- an app that
     // never reads `activated` must not lose the key.
     int enter_activates;
+    // ICONS ONLY, a rail: each row its icon, centred in a rounded cell, and
+    // its label a TOOLTIP to the right (WinUI's compact NavigationView).
+    // For a flat list of TOP rows that all have icons: a caption or an item
+    // under one has nothing to draw here. The tip needs the app's tick --
+    // uui_sidebar_tick(), and uui_sidebar_tip_waiting() to tick soon enough.
+    int icons_only;
+    struct uui_tip tip;   // OWNED, keyed by row
     // OWNED, the app's to read and clear: Enter was pressed on the
     // selected row. An arrow key ARRIVES at a row and Enter ACTIVATES
     // it, and an accordion's open TOP row needs the two told apart.
@@ -188,6 +196,11 @@ int uui_sidebar_wheel(struct uui_sidebar *s, int notches);
 // `enter_activates`, Enter sets `activated` and reports a change, so the
 // app hears it.
 int uui_sidebar_key(struct uui_sidebar *s, int key, unsigned mods);
+
+// An icons-only sidebar's tooltip: from the app's on_tick, 1 to repaint;
+// and 1 while the pointer rests on a row whose tip is not up yet.
+int uui_sidebar_tick(struct uui_sidebar *s);
+int uui_sidebar_tip_waiting(const struct uui_sidebar *s);
 
 // Row pitch and how many rows fit. Public because a debug dump wants to
 // report where a row LANDS -- a test that re-derived that in Python

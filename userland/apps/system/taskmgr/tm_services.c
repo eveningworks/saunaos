@@ -27,7 +27,8 @@
 #include "ui/uui_widget.h"
 #include "ui/uui_layout.h"
 #include "ui/uui_table.h"
-#include "ui/uui_button.h"
+#include "ui/uui_primitives.h"
+#include "ui/uui_toolbar.h"
 #include "ui/uui_label.h"
 #include "ui/uui_statusbar.h"
 #include "ui/uui_focus.h"
@@ -195,11 +196,11 @@ static const struct uui_table_column COLUMNS[] = {
     { "Description", 0,  UUI_TALIGN_LEFT  },
 };
 static struct uui_table g_table;
-static struct uui_button g_btn_start, g_btn_stop, g_btn_restart;
-static struct uui_label g_title, g_spacer, g_detail;
+static struct uui_label g_name;
 static char g_detail_text[160];
-static struct uui_statusbar g_status;
 static char g_st_count[64], g_st_msg[64];
+static unsigned long long g_st_until;   // ...the last command's answer, for a while: the details come back
+#define ST_MSG_NS 5000000000ULL
 static char g_sel_name[24];   // the selection, by NAME -- rows are re-read
 
 static void cell(void *ctx, int row, int col, char *out, int cap) {
@@ -229,6 +230,18 @@ static int compare(void *ctx, int a, int b, int col) {
     }
 }
 
+// The state's dot: running, on its way, failed, or neither.
+static uint32_t dot(void *ctx, int row, int col) {
+    (void)ctx;
+    if (col != COL_STATE || row < 0 || row >= g_nsvc) return 0;
+    const char *st = g_svc[row].state;
+    if (!strcmp(st, "running")) return utheme_action(UTHEME_ACT_CREATE);
+    if (!strcmp(st, "starting") || !strcmp(st, "stopping")) return utheme_action(UTHEME_ACT_ARRANGE);
+    if (!strcmp(st, "crash-loop") || !strcmp(st, "failed") || !strcmp(st, "no-exec"))
+        return utheme_action(UTHEME_ACT_DANGER);
+    return ugfx_blend(UTHEME_WHITE, UTHEME_TEXT, 80);
+}
+
 // A stopped or crashed service is marked, the way `service list` would
 // make you read for it -- the table's row tint, the widget's own hook.
 static uint32_t tint(void *ctx, int row) {
@@ -241,6 +254,7 @@ static uint32_t tint(void *ctx, int row) {
 
 void tm_services_select(const char *name) {
     strlcpy(g_sel_name, name, sizeof g_sel_name);
+    g_st_msg[0] = '\0';
     ulogf("taskmgr: service selected %s\n", g_sel_name);
 }
 
@@ -257,7 +271,6 @@ static void refresh_page(void) {
     uui_table_set_rows(&g_table, g_nsvc);
 
     const struct tm_service *s = selected();
-    int running = s && !strcmp(s->state, "running");
     // The selected service's state, logged on a CHANGE -- what a test
     // waits for before the next click, instead of guessing at timing.
     static char last[40];
@@ -267,9 +280,6 @@ static void refresh_page(void) {
         ulogf("taskmgr: service %s state %s\n", s->name, s->state);
         strlcpy(last, now, sizeof last);
     }
-    g_btn_start.disabled = !s || running;
-    g_btn_stop.disabled = !s || !running;
-    g_btn_restart.disabled = !s || !running;
     if (!s)
         strlcpy(g_detail_text, "Select a service to start or stop it.", sizeof g_detail_text);
     else if (s->pid > 0)
@@ -296,6 +306,7 @@ static void verb(int id) {
     if (id == ID_START) r = send_verb(INITCTL_START, s->name);
     else r = send_verb(INITCTL_STOP, s->name);
     if (id == ID_RESTART && r == INITCTL_OK) strlcpy(g_pending, s->name, sizeof g_pending);
+    g_st_until = sys_monotonic_ns() + ST_MSG_NS;
     const char *what = id == ID_START ? "Start" : id == ID_STOP ? "Stop" : "Restart";
     if (r == INITCTL_OK) snprintf(g_st_msg, sizeof g_st_msg, "%s %s: asked", what, s->name);
     else if (r < 0) snprintf(g_st_msg, sizeof g_st_msg, "%s %s: init did not answer", what, s->name);
@@ -309,6 +320,7 @@ static int on_widget(struct uapp *a, int id, int reason) {
         if (g_table.selected >= 0 && g_table.selected < g_nsvc &&
             strcmp(g_sel_name, g_svc[g_table.selected].name) != 0) {
             strlcpy(g_sel_name, g_svc[g_table.selected].name, sizeof g_sel_name);
+            g_st_msg[0] = '\0';   // the last command was another service's
             ulogf("taskmgr: service selected %s\n", g_sel_name);
         }
         refresh_page();
@@ -357,9 +369,31 @@ static int focusables(struct uui_focusable *out, int cap) {
     return 1;
 }
 
-static struct uui_item BAR_ITEMS[5];
-static struct uui_layout BAR;
-static struct uui_item PAGE_ITEMS[4];
+static unsigned flags(int code) {
+    const struct tm_service *s = selected();
+    int running = s && !strcmp(s->state, "running");
+    return !s || (code == ID_START) == running ? UUI_MI_DISABLED : 0;
+}
+
+// What the last command came to, else the selected service, then the count.
+static void status(struct uui_statusbar *s) {
+    s->count = 2;
+    s->panes[0] = (struct uui_status_pane){ g_st_msg[0] && sys_monotonic_ns() < g_st_until ? g_st_msg : g_detail_text, 0 };
+    s->panes[1] = (struct uui_status_pane){ g_st_count, 44 };
+}
+
+static void size(void) { g_table.row_h = tm_row_h(); }
+
+static const struct uui_toolbar_item BAR[] = {
+    { .code = 0, .flags = UUI_TB_CONTROL },   // the page's name
+    { "tb-play", "Start the selected service", ID_START, "Start", UUI_TB_END, 0, UTHEME_ACT_CREATE },
+    { "tb-stop", "Stop the selected service", ID_STOP, "Stop", 0, 0, UTHEME_ACT_DANGER },
+    { "tb-refresh", "Stop it, then start it again", ID_RESTART, "Restart", 0, 0, UTHEME_ACT_NAV },
+    UUI_TOOLBAR_SEP,
+    { "tb-menu", "Menu", UUI_CMD_MENU, 0, 0, 0, 0 },
+};
+static struct uui_item BAR_CONTROLS[1];
+static struct uui_item PAGE_ITEMS[1];
 static struct uui_layout PAGE;
 static struct uui_item g_root = { .ops = &uui_layout_ops, .widget = &PAGE, .name = "services" };
 
@@ -369,42 +403,19 @@ void tm_services_init(struct tm_page *page) {
     uui_table_set_compare(&g_table, compare);
     uui_table_set_sort(&g_table, COL_NAME, 1);
     uui_table_set_tint(&g_table, tint);
+    uui_table_set_dot(&g_table, dot);
 
-    uui_label_init(&g_title, "Services supervised by init");
-    g_title.font = ugfx_font_session(UGFX_FONT_BOLD);
-    uui_label_init(&g_spacer, "");
-    uui_label_init(&g_detail, g_detail_text);
-    uui_button_init(&g_btn_start, 0, 0, 0, 0, "Start", UUI_ROLE(control_bg), UUI_ROLE(text), ID_START);
-    uui_button_init(&g_btn_stop, 0, 0, 0, 0, "Stop", UUI_ROLE(control_bg), UUI_ROLE(text), ID_STOP);
-    uui_button_init(&g_btn_restart, 0, 0, 0, 0, "Restart", UUI_ROLE(control_bg), UUI_ROLE(text), ID_RESTART);
-    g_btn_start.outlined = g_btn_stop.outlined = g_btn_restart.outlined = 1;
+    tm_bar_title(&BAR_CONTROLS[0], &g_name, "Services");
 
-    BAR_ITEMS[0] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_title };
-    BAR_ITEMS[1] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_spacer, .flags = UUI_FILL_W };
-    BAR_ITEMS[2] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_btn_start,
-                                       .id = ID_START, .name = "svc_start" };
-    BAR_ITEMS[3] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_btn_stop,
-                                       .id = ID_STOP, .name = "svc_stop" };
-    BAR_ITEMS[4] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_btn_restart,
-                                       .id = ID_RESTART, .name = "svc_restart" };
-    BAR = (struct uui_layout){ .dir = UUI_ROW, .items = BAR_ITEMS, .count = 5 };
-
-    uui_statusbar_init(&g_status);
-    g_status.count = 2;
-    g_status.panes[0] = (struct uui_status_pane){ g_st_count, 0 };
-    g_status.panes[1] = (struct uui_status_pane){ g_st_msg, 28 };
-
-    PAGE_ITEMS[0] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &BAR, .flags = UUI_FILL_W };
-    PAGE_ITEMS[1] = (struct uui_item){ .ops = &uui_table_ops, .widget = &g_table, .id = ID_TABLE,
+    PAGE_ITEMS[0] = (struct uui_item){ .ops = &uui_table_ops, .widget = &g_table, .id = ID_TABLE,
                                         .name = "svctable", .flags = UUI_FILL_W | UUI_FILL_H };
-    PAGE_ITEMS[2] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_detail,
-                                        .flags = UUI_FILL_W, .name = "svcdetail" };
-    PAGE_ITEMS[3] = (struct uui_item){ .ops = &uui_statusbar_ops, .widget = &g_status,
-                                        .flags = UUI_FILL_W };
-    PAGE = (struct uui_layout){ .dir = UUI_COLUMN, .items = PAGE_ITEMS, .count = 4 };
+    PAGE = (struct uui_layout){ .dir = UUI_COLUMN, .items = PAGE_ITEMS, .count = 1 };
 
     *page = (struct tm_page){
         .label = "Services", .icon = "tb-gear", .root = &g_root,
         .open = page_open, .tick = tick, .widget = on_widget, .action = on_action, .focusables = focusables,
+        .bar = BAR, .bar_count = (int)(sizeof BAR / sizeof BAR[0]),
+        .bar_controls = BAR_CONTROLS, .bar_control_count = 1,
+        .flags = flags, .status = status, .size = size,
     };
 }

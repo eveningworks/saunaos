@@ -1832,6 +1832,7 @@ static void tb_ops_describe(const void *w, const struct uui_describe *d) {
     }
     uui_describe_str(d, "heads", heads);
     uui_describe_int(d, "selected", t->selected);
+    uui_describe_int(d, "top", t->top);   // the first row in view
     uui_describe_int(d, "shown", vcount(t));
     // The display order and what is hidden, by app column, so a test
     // reads a drop or a menu choice rather than inferring it from pixels.

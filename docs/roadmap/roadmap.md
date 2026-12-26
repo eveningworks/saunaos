@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 16 | 8 |
 | [Storage](#storage) | 96 | 88 |
-| [The GUI](#the-gui) | 275 | 459 |
+| [The GUI](#the-gui) | 274 | 460 |
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 56 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 49 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **711** | **1194** |
+| **Total** | **710** | **1195** |
 <!-- END at-a-glance -->
 
 
@@ -583,14 +583,13 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 ### Desktop visual polish
 
-**Status (2026-12-25; `polish:`):** last shipped: the title bar -- 32 px, quiet buttons, pale behind -- and five looks of it to choose from (`desktop.titlebar`); before it round slider thumbs, soft selections and the Audio Player's cover. Next: not picked -- a Task Manager redesign, virtual desktops and Night light were offered.
+**Status (2026-12-26; `polish:`):** last shipped: Task Manager on one bar -- an icon rail, a ≡, 28 px rows, Force Quit asking in a dialog; before it the title bar and its five looks (`desktop.titlebar`). Next: not picked -- virtual desktops and Night light were offered.
 
 - [ ] Icon art above 64 px -- at 200% a large desktop icon (128) is upscaled from the 64 px master
 - [ ] Remembered window sizes are pixels: one saved at 150% reopens that size at 100%
 
 - [ ] Live wallpaper previews in Settings that move -- the gallery shows one still frame per effect
 - [ ] A short web page leaves a white strip where its scroll bar would be -- `uui_webview` keeps the bar's room, unpainted by the page
-- [ ] Task Manager on one bar -- a ≡ for File/View/Help, roomier rows, Force Quit off the window's edge
 - [ ] Audit every app for square controls -- the rounded look of Paint's New picture dialog is the default
 - [ ] Settings previews: Start and taskbar layout as mini diagrams per choice -- Windows 11's Start-layout pictures
 - [ ] Settings previews: the minimize effects as looping thumbnails -- KDE's desktop-effect previews
@@ -612,7 +611,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] Inflate straight into the output, libdeflate's shape -- a 1080p PNG is 142 ms on the ASUS (2026-11-02), Paeth and the byte sink left
 - [ ] The CRT effect fullscreen at 1080p: Classic 54 -> 32 ms a frame on the ASUS (2026-11-02); the warp gather and glow are left
 
-*51 done -- [roadmap-done.md](roadmap-done.md#desktop-visual-polish)*
+*52 done -- [roadmap-done.md](roadmap-done.md#desktop-visual-polish)*
 
 ### Taskbar and desktop shell
 

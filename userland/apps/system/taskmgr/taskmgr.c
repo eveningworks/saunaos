@@ -3,6 +3,10 @@
 // shape (22H2 moved it from tabs to a rail) with KDE System Monitor's
 // tree and details pane on the Processes page.
 //
+// ONE BAR (2026-12-26): the menus fold behind its ≡, it starts with the
+// page's name -- the rail is icons only, uui_sidebar's -- and each page
+// brings its own items (struct tm_page).
+//
 // THIS FILE IS THE SHELL: the rail, the window, and the PROCESS MODEL
 // every page reads (tm_internal.h). The pages are userland/apps/system/taskmgr/,
 // one file each, and share nothing with each other but what is declared
@@ -29,6 +33,9 @@
 #include "ui/uui_layout.h"
 #include "ui/uui_sidebar.h"
 #include "ui/uui_menubar.h"
+#include "ui/uui_toolbar.h"
+#include "ui/uui_statusbar.h"
+#include "ui/uui_label.h"
 #include "ui/uui_focus.h"
 #include "ui/uui_anim.h"      // uui_anim_ms(): desktop.animations
 #include "ui/uui_builder.h"   // the menu bar, from taskmgr.ui
@@ -38,6 +45,7 @@
 #include "base/uappentry.h"
 #include "base/usaver.h"      // SCREENSAVER_DIR
 #include "ui/ulivewall.h"     // LIVEWALL_DIR
+#include "base/human.h"
 #include "base/ugrow.h"
 #include "etc_config.h"
 #include "kpath.h"
@@ -348,23 +356,27 @@ static struct uui_sidebar g_rail;
 // The menu bar, taskmgr.ui's: File, and View with Refresh now and
 // Update speed -- Windows 10's Task Manager's View menu.
 static struct uui_menubar g_menu;
-enum { CMD_REFRESH = 1, CMD_SPEED,                // CMD_SPEED + TM_SPEED_*
+enum { CMD_REFRESH = TM_CMD_REFRESH, CMD_SPEED,                // CMD_SPEED + TM_SPEED_*
        CMD_SHOW = CMD_SPEED + TM_SPEEDS };            // CMD_SHOW + TM_SHOW_*
 static const struct uui_builder_name MENU_NAMES[] = {
     { "refresh", CMD_REFRESH },
     { "speed_high", CMD_SPEED + TM_SPEED_HIGH }, { "speed_normal", CMD_SPEED + TM_SPEED_NORMAL },
     { "speed_low", CMD_SPEED + TM_SPEED_LOW }, { "speed_paused", CMD_SPEED + TM_SPEED_PAUSED },
     { "show_all", CMD_SHOW + TM_SHOW_ALL }, { "show_mine", CMD_SHOW + TM_SHOW_MINE },
-    { "show_system", CMD_SHOW + TM_SHOW_SYSTEM },
+    { "show_system", CMD_SHOW + TM_SHOW_SYSTEM }, { "details", TM_ID_DETAILS },
 };
 
-// The window is a column -- the menu bar over BODY -- and BODY the row
-// the window was before it: the rail and the page. Routed: the bar, BODY
-// and the context menu, LAST so it is hit-tested first -- its popup
-// covers whatever is under it.
+// The bar, holding the showing page's items; its ≡ opens the menus.
+static struct uui_toolbar g_tb;
+static struct uui_statusbar g_status;
+
+// The window is a column: the menu bar (folded), the bar, BODY -- the rail
+// and the page side by side -- and the status bar.
 static struct uui_item ITEMS[2];        // BODY's: the rail, the page
 static struct uui_layout BODY;
-static struct uui_item TOP_ITEMS[2];    // the bar, BODY
+static struct uui_item RAIL_ITEMS[1];   // the rail, off the bar above it
+static struct uui_layout RAIL;
+static struct uui_item TOP_ITEMS[4];
 static struct uui_layout LAYOUT;
 
 #define FOCUS_MAX 12
@@ -372,6 +384,37 @@ static struct uui_focusable g_focusables[FOCUS_MAX];
 static struct uui_focus g_focus;
 
 static struct uapp *g_app;
+
+int tm_row_h(void) { return ugfx_char_h() * 7 / 4; }
+
+void tm_bar_title(struct uui_item *it, struct uui_label *l, const char *name) {
+    uui_label_init(l, name);
+    l->bold = 1;
+    *it = (struct uui_item){ .ops = &uui_label_ops, .widget = l, .name = "pagename" };
+}
+
+// The machine's readings: every page's status bar that has no better one.
+static char g_st_count[48], g_st_cpu[24], g_st_mem[40], g_st_up[24];
+static void machine_status(struct uui_statusbar *s) {
+    snprintf(g_st_count, sizeof g_st_count, "%d processes, %d threads", g_nproc, g_threads);
+    snprintf(g_st_cpu, sizeof g_st_cpu, "CPU %u%%", g_cpu_pm / 10);
+    char u[16], t[16];
+    human_size_iec(u, sizeof u, g_mem_used);
+    human_size_iec(t, sizeof t, g_mem_total);
+    snprintf(g_st_mem, sizeof g_st_mem, "Memory %s of %s", u, t);
+    unsigned long long sec = sys_monotonic_ns() / 1000000000ULL;
+    snprintf(g_st_up, sizeof g_st_up, "Up %llu:%02llu:%02llu", sec / 3600, (sec / 60) % 60, sec % 60);
+    s->count = 4;
+    s->panes[0] = (struct uui_status_pane){ g_st_count, 0 };
+    s->panes[1] = (struct uui_status_pane){ g_st_cpu, 9 };
+    s->panes[2] = (struct uui_status_pane){ g_st_mem, 24 };
+    s->panes[3] = (struct uui_status_pane){ g_st_up, 12 };
+}
+
+static void fill_status(void) {
+    if (g_pages[g_page].status) g_pages[g_page].status(&g_status);
+    else machine_status(&g_status);
+}
 
 // Moves keyboard focus to `widget` if it is a stop on the ring.
 void tm_focus(void *widget) {
@@ -397,6 +440,7 @@ static const struct { const char *word; unsigned ms; } SPEEDS[TM_SPEEDS] = {
     [TM_SPEED_LOW] = { "low", 4000 }, [TM_SPEED_PAUSED] = { "paused", 0 },
 };
 #define TM_PAUSED_MS 60000   // nothing to do: a long wait, since 0 is no timer at all
+#define TM_TIP_MS    100     // the pointer rests on something whose tooltip is due
 
 static int g_speed = TM_SPEED_HIGH;
 static unsigned g_run_ms = TM_REFRESH_MS;   // the last speed that samples
@@ -414,6 +458,10 @@ static int glide_live(struct uapp *a) {
     return glide_on() && g_page == PAGE_PERF && a && !uapp_suspended(a);
 }
 
+// A tooltip comes up on a tick, and a tick here can be a minute away.
+static int tip_due(void) { return uui_sidebar_tip_waiting(&g_rail) || uui_tip_waiting(&g_tb.tip); }
+static unsigned g_tick_ms;   // what the timer was last set to
+
 static void arm(struct uapp *a) {
     if (!a) return;
     unsigned long long now = sys_monotonic_ns();
@@ -429,7 +477,9 @@ static void arm(struct uapp *a) {
         int g = tm_perf_glide_next_ms(now);
         if (g >= 0 && (wait < 0 || g < wait)) wait = g;
     }
-    uapp_set_tick(a, wait < 0 ? TM_PAUSED_MS : wait < 1 ? 1u : (unsigned)wait);
+    if (tip_due() && (wait < 0 || wait > TM_TIP_MS)) wait = TM_TIP_MS;
+    g_tick_ms = wait < 0 ? TM_PAUSED_MS : wait < 1 ? 1u : (unsigned)wait;
+    uapp_set_tick(a, g_tick_ms);
 }
 
 // Everything re-read, every page told. History is collected whether or
@@ -446,6 +496,7 @@ static void sample(struct uapp *a) {
     tm_perf_sample();
     for (int i = 0; i < PAGE_COUNT; i++)
         if (g_pages[i].tick) g_pages[i].tick(a, i == g_page);
+    fill_status();
     uui_layout_run(&LAYOUT, 0, 0, uapp_width(a), uapp_height(a));
     // The glide starts again from the new samples (and files its count);
     // the whole frame is repainted anyway.
@@ -457,6 +508,7 @@ static void set_speed(struct uapp *a, int sp, int save) {
     g_speed = sp;
     if (SPEEDS[sp].ms) g_run_ms = SPEEDS[sp].ms;
     tm_perf_set_interval(g_run_ms);
+    tm_perf_show_speed(sp);
     tm_procs_set_interval(g_run_ms);
     // Paused shows the newest sample at the edge: a frozen glide would
     // keep it out of sight.
@@ -468,6 +520,9 @@ static void set_speed(struct uapp *a, int sp, int save) {
     arm(a);
     if (a) uapp_redraw(a);
 }
+
+int tm_speed(void) { return g_speed; }
+void tm_set_speed(struct uapp *a, int speed) { set_speed(a, speed, 1); }
 
 static void load_speed(void) {
     char w[16];
@@ -492,6 +547,11 @@ static unsigned menu_flags(int code) {
         return code - CMD_SPEED == g_speed ? UUI_MI_CHECKED : 0;
     if (code >= CMD_SHOW && code < CMD_SHOW + TM_SHOWS)
         return code - CMD_SHOW == tm_procs_show() ? UUI_MI_CHECKED : 0;
+    // A page's own: greyed while another page shows.
+    if (code >= TM_ID_PROCS && code < TM_ID_PROCS + PAGE_COUNT * TM_ID_RANGE) {
+        const struct tm_page *p = &g_pages[g_page];
+        return (code - TM_ID_PROCS) / TM_ID_RANGE == g_page && p->flags ? p->flags(code) : UUI_MI_DISABLED;
+    }
     return 0;   // Refresh now always acts, even Paused
 }
 
@@ -500,7 +560,7 @@ static unsigned menu_flags(int code) {
 static void on_command(struct uapp *a, int code) {
     const struct tm_page *p = &g_pages[g_page];
     if (code >= TM_ID_PROCS) {
-        if (p->action && p->action(a, code)) uapp_redraw(a);
+        if (p->action && p->action(a, code)) { fill_status(); tm_relayout(); uapp_redraw(a); }
         return;
     }
     if (code == CMD_REFRESH) { refresh_now(a); return; }
@@ -519,6 +579,18 @@ static void select_page(struct uapp *a, int index) {
     ITEMS[1].widget = p->root->widget;
     ITEMS[1].name = p->root->name;
 
+    // The bar's items: set as a whole, so nothing of the last page's -- a
+    // hovered item, a tip, a control folded away -- names one of these.
+    for (int i = 0; i < g_tb.control_count; i++)   // what the strip hid is not the page's to show
+        if (g_tb.folded >> i & 1u) g_tb.controls[i].hidden = 0;
+    uui_tip_hover(&g_tb.tip, -1);
+    g_tb.hot = g_tb.tip_item = g_tb.armed = -1;
+    g_tb.folded = 0;
+    g_tb.items = p->bar;
+    g_tb.count = p->bar_count;
+    g_tb.controls = p->bar_controls;
+    g_tb.control_count = p->bar_control_count;
+
     // The ring: the rail, then the page's own stops.
     g_focusables[0] = (struct uui_focusable){ &g_rail, &uui_sidebar_ops };
     int n = 1 + (p->focusables ? p->focusables(g_focusables + 1, FOCUS_MAX - 1) : 0);
@@ -526,6 +598,7 @@ static void select_page(struct uapp *a, int index) {
     uui_focus_set(&g_focus, n > 1 ? 1 : 0);
 
     if (p->open) p->open(a);
+    fill_status();
     if (a) uui_layout_run(&LAYOUT, 0, 0, uapp_width(a), uapp_height(a));
     arm(a);   // the Performance page glides; the others need only samples
     ulogf("taskmgr: page %d\n", index);
@@ -544,7 +617,7 @@ static void on_widget(struct uapp *a, int id, int reason) {
         return;
     }
     const struct tm_page *p = &g_pages[g_page];
-    if (p->widget && p->widget(a, id, reason)) uapp_redraw(a);
+    if (p->widget && p->widget(a, id, reason)) { fill_status(); uapp_redraw(a); }
 }
 
 // taskmgr.ui's accels are uapp's; the rest is the page's.
@@ -556,6 +629,13 @@ static void on_key(struct uapp *a, int key, unsigned mods) {
 static void on_press(struct uapp *a, int x, int y, unsigned buttons) {
     const struct tm_page *p = &g_pages[g_page];
     if (p->press) p->press(a, x, y, buttons);
+}
+
+// The tooltips' clock: set going when the pointer comes to rest on
+// something, once -- a motion is not a timer request each.
+static void on_motion(struct uapp *a, int x, int y, unsigned buttons) {
+    (void)x; (void)y; (void)buttons;
+    if (g_tick_ms > TM_TIP_MS && tip_due()) arm(a);
 }
 
 static void on_release(struct uapp *a, int x, int y, unsigned buttons) {
@@ -578,6 +658,7 @@ static int on_tick(struct uapp *a) {
     }
     // A glide step alone repaints only the traces that moved.
     if (glide_live(a) && !repaint) tm_perf_glide(a, now);
+    if (uui_sidebar_tick(&g_rail)) repaint = 1;
     arm(a);
     return repaint;
 }
@@ -601,9 +682,11 @@ static void on_suspend(struct uapp *a, int suspended) {
 // Before the widgets draw and after every layout, so a resize that
 // leaves the table too narrow drops the details pane in the same frame.
 static void on_draw(struct uapp *a, struct uapp_draw *d) {
-    (void)d;
     if (g_page == PAGE_PROCS && tm_procs_fit())
         uui_layout_run(&LAYOUT, 0, 0, uapp_width(a), uapp_height(a));
+    // The rule between the rail and the page, in BODY's gap.
+    ugfx_fill_rect(d->surface, g_rail.x + g_rail.w, BODY.y, 1, BODY.h, UTHEME_SEPARATOR);
+    if (g_pages[g_page].draw) g_pages[g_page].draw(d->surface);
     uapp_log_layout(a, "taskmgr");
 }
 
@@ -625,12 +708,47 @@ static void on_open(struct uapp *a) {
 // which is known only once uapp_run() has started.
 static struct uapp_desc g_desc;
 
+// What is sized from the font in pixels, when it is known and when it changes.
+static void size_from_font(void) {
+    g_tb.pad = ugfx_char_h() / 3;
+    for (int i = 0; i < PAGE_COUNT; i++)
+        if (g_pages[i].size) g_pages[i].size();
+}
+
+// A MINIMUM, so a resize -- or a remembered size -- cannot squeeze the table
+// to nothing or fold a bar's verbs away: the rail and the page, or the
+// widest page's bar at its widest.
+static void set_minimum(void) {
+    int w = 0, h = 0;
+    uui_sidebar_ops.natural_size(&g_rail, &w, &h);
+    w += tm_procs_min_width() + uui_layout_gap(&BODY);
+    for (int i = 0; i < PAGE_COUNT; i++) {
+        static struct uui_toolbar t;   // only measured
+        t = g_tb;
+        t.items = g_pages[i].bar;
+        t.count = g_pages[i].bar_count;
+        t.controls = g_pages[i].bar_controls;
+        t.control_count = g_pages[i].bar_control_count;
+        int bar = uui_toolbar_least_width(&t) + (i == PAGE_PROCS ? tm_procs_bar_slack() : 0);
+        if (w < bar) w = bar;
+    }
+    g_desc.min_w = w;
+    g_desc.min_h = ugfx_char_h() * 16 + uui_toolbar_height(&g_tb);
+}
+
+static void on_font(struct uapp *a) {
+    size_from_font();
+    set_minimum();
+    uapp_set_min_size(a, g_desc.min_w, g_desc.min_h);
+    tm_relayout();
+}
+
 static void on_size(int *w, int *h) {
     // FROM WHAT THE WIDGETS ASK FOR, plus room for names: the table's Name
     // column stretches, so its natural width is only its title, and a
     // width fixed in widest-glyph units starved it to nothing under the
     // laptop's larger face while fitting in QEMU.
-    tm_procs_size();
+    size_from_font();
     int nw = 0, nh = 0;
     uui_layout_natural_size(&LAYOUT, &nw, &nh);
     // Room for names beyond the Name title the table asks for. Not for
@@ -640,13 +758,7 @@ static void on_size(int *w, int *h) {
     *h = ugfx_char_h() * 34;
     if (*h < nh) *h = nh;
 
-    // A MINIMUM, so a resize -- or a remembered size -- cannot squeeze the
-    // toolbar off the window: the rail, the page's toolbar, the margins.
-    int rw = 0, rh = 0;
-    uui_sidebar_ops.natural_size(&g_rail, &rw, &rh);
-    g_desc.min_w = rw + tm_procs_min_width() + 3 * uui_layout_margin(&BODY)
-                   + uui_layout_gap(&BODY);
-    g_desc.min_h = ugfx_char_h() * 16 + uui_menubar_height(&g_menu);
+    set_minimum();
 }
 
 int main(void) {
@@ -669,22 +781,38 @@ int main(void) {
                                                    .icon = g_pages[i].icon, .id = i };
     uui_sidebar_init(&g_rail, 0, 0, 0, 0, g_rail_rows, PAGE_COUNT);
     uui_sidebar_select_id(&g_rail, PAGE_PROCS);
+    g_rail.icons_only = 1;
+    g_rail.bg = UUI_ROLE(panel_bg);   // the window's own ground: the rail has a margin
+    RAIL_ITEMS[0] = (struct uui_item){ .ops = &uui_sidebar_ops, .widget = &g_rail,
+                                        .id = TM_ID_RAIL, .name = "rail", .flags = UUI_FILL_H | UUI_FILL_W };
+    RAIL = (struct uui_layout){ .dir = UUI_COLUMN, .items = RAIL_ITEMS, .count = 1, .margin = 25, .margin_unit = UUI_LH,
+                                .margin_x = 1, .margin_x_unit = UUI_LH };
 
-    ITEMS[0] = (struct uui_item){ .ops = &uui_sidebar_ops, .widget = &g_rail,
-                                   .id = TM_ID_RAIL, .name = "rail", .flags = UUI_FILL_H };
+    // The bar as page 0 has it: uapp reads its ≡ when the window opens.
+    uui_toolbar_init(&g_tb, g_pages[0].bar, g_pages[0].bar_count);
+    g_tb.controls = g_pages[0].bar_controls;
+    g_tb.control_count = g_pages[0].bar_control_count;
+    g_tb.item_flags = menu_flags;
+    g_tb.overflow = 1;
+    g_tb.accent_latch = 1;
+    uui_statusbar_init(&g_status);
+
+    ITEMS[0] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &RAIL, .flags = UUI_FILL_H };
     ITEMS[1] = (struct uui_item){ .ops = g_pages[0].root->ops, .widget = g_pages[0].root->widget,
                                    .name = g_pages[0].root->name,
                                    .flags = UUI_FILL_W | UUI_FILL_H };
-    // EDGE TO EDGE, as Help and Crash Reports are: 1,
-    // because a margin or gap at or below 0 means "the default".
-    BODY = (struct uui_layout){ .dir = UUI_ROW, .items = ITEMS, .count = 2, .margin = 1, .gap = 1 };
+    // EDGE TO EDGE, as Help and Crash Reports are: 1 hundredth of a line is
+    // 0 px, where 0 itself would mean "the default". The gap is the rule's.
+    BODY = (struct uui_layout){ .dir = UUI_ROW, .items = ITEMS, .count = 2, .margin = 1, .margin_unit = UUI_LH, .gap = 1 };
     TOP_ITEMS[0] = (struct uui_item){ .ops = &uui_menubar_ops, .widget = &g_menu,
                                        .id = TM_ID_MENU, .name = "menu", .flags = UUI_FILL_W };
-    TOP_ITEMS[1] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &BODY,
+    TOP_ITEMS[1] = (struct uui_item){ .ops = &uui_toolbar_ops, .widget = &g_tb,
+                                       .id = TM_ID_BAR, .name = "toolbar", .flags = UUI_FILL_W };
+    TOP_ITEMS[2] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &BODY,
                                        .flags = UUI_FILL_W | UUI_FILL_H };
-    // The bar on the window's edge: no margin, no gap -- 1 hundredth of a
-    // line is 0 px, where 0 itself would mean "the default".
-    LAYOUT = (struct uui_layout){ .dir = UUI_COLUMN, .items = TOP_ITEMS, .count = 2,
+    TOP_ITEMS[3] = (struct uui_item){ .ops = &uui_statusbar_ops, .widget = &g_status,
+                                       .name = "status", .flags = UUI_FILL_W };
+    LAYOUT = (struct uui_layout){ .dir = UUI_COLUMN, .items = TOP_ITEMS, .count = 4,
                                   .margin = 1, .margin_unit = UUI_LH, .gap = 1, .gap_unit = UUI_LH };
 
     g_desc = (struct uapp_desc){
@@ -695,11 +823,13 @@ int main(void) {
         .on_size = on_size,
         .flags = UAPP_RESIZABLE | UAPP_SINGLE_INSTANCE,
         .widgets = TOP_ITEMS,
-        .widget_count = 2,
+        .widget_count = 4,
         .focus = &g_focus,
         .on_draw = on_draw,
         .on_key = on_key,
         .on_press = on_press,
+        .on_motion = on_motion,
+        .on_font = on_font,
         .on_release = on_release,
         .on_widget = on_widget,
         .on_command = on_command,

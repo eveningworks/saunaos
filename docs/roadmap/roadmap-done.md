@@ -698,6 +698,7 @@ them by title.
 - [x] ~~A cheaper `ucrt`~~ DONE 2026-10-03 -- SSE2 lanes, ~3x: DOOM's window holds 57-70 fps on the ASUS with any preset
 - [x] ~~Full dirty-rect compositor~~ DONE 2026-12-10 -- measured: `gui frames` over a 200-step `damage_sweep.py --random`, 0 full-screen frames in 1606; missed damage at the taskbar glide is still open (`bugs.md`)
 - [x] Artwork visual styles -- a theme's `[parts]` draw the controls and the frame, from layers and nine-slice pictures
+- [x] ~~Task Manager on one bar~~ DONE 2026-12-26 -- an icons-only rail, a ≡ for the menus, 28 px rows, a details toggle, Force Quit in a dialog
 
 ### Taskbar and desktop shell
 

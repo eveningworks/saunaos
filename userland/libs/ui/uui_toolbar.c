@@ -16,6 +16,7 @@
 static int icon_px(const struct uui_toolbar *t) { return ugfx_char_h() + (t->compact ? -2 : 4); }
 static int btn_w(const struct uui_toolbar *t)   { return icon_px(t) + (t->compact ? 8 : 10); }
 static int btn_h(const struct uui_toolbar *t)   { return icon_px(t) + (t->compact ? 2 : 8); }
+static int inset(const struct uui_toolbar *t) { return 4 + t->pad; }   // at the strip's two ends
 static int sep_w(void)    { return 7; }
 static int chev_w(void)   { return 10; }
 
@@ -63,6 +64,8 @@ static int item_w(const struct uui_toolbar *t, const struct uui_toolbar_item *it
         struct uui_item *c = control_of(t, it);
         int w = 0, h = 0;
         if (c && absent(t, (int)(it - t->items))) return 0;
+        if (c && c->main_size > 0) return c->main_size;
+        if (c && c->main_cells > 0) return c->main_cells * ugfx_char_advance('n');
         if (c && c->ops && c->ops->natural_size) c->ops->natural_size(c->widget, &w, &h);
         return w;
     }
@@ -116,18 +119,28 @@ static int span_of(const struct uui_toolbar *t, int from, int to, int least) {
     }
     return w;
 }
+// A hosted control with UUI_FILL_W gives way BEFORE anything folds: a text
+// field, five lines' width at the least.
+static int gives_way(const struct uui_toolbar *t, const struct uui_toolbar_item *it) {
+    const struct uui_item *c = is_control(it) ? control_of(t, it) : 0;
+    return c && (c->flags & UUI_FILL_W);
+}
+static int least_w(const struct uui_toolbar *t, int i) {
+    int w = item_w(t, &t->items[i]), least = ugfx_char_h() * 5;
+    return w > least && gives_way(t, &t->items[i]) ? least : w;
+}
 static int span_w(const struct uui_toolbar *t, int from, int to) { return span_of(t, from, to, 0); }
 
 // One pass: the longest prefix that fits beside the More button, once
 // everything together does not fit without it.
 int uui_toolbar_shown(const struct uui_toolbar *t) {
     if (!t->overflow || t->vertical) return t->count;
-    int room = t->w - 8 - item_w(t, &t->more), used = 0, n = 0, fit = -1;
+    int room = t->w - 2 * inset(t) - item_w(t, &t->more), used = 0, n = 0, fit = -1;
     for (; n < t->count; n++) {
-        used += item_w(t, &t->items[n]) + gap_before(t, n);
+        used += least_w(t, n) + gap_before(t, n);
         if (fit < 0 && used > room) fit = n;
     }
-    if (used <= t->w - 8 || fit < 0) return t->count;
+    if (used <= t->w - 2 * inset(t) || fit < 0) return t->count;
     n = fit;
     while (n > 0 && is_sep_item(&t->items[n - 1])) n--;   // no dangling separator
     return n;
@@ -158,13 +171,19 @@ void uui_toolbar_natural_size(const struct uui_toolbar *t, int *out_w, int *out_
         if (out_h) *out_h = h + 4;
         return;
     }
-    int w = 4 + span_w(t, 0, t->count);
+    int w = inset(t) + span_w(t, 0, t->count);
     // The run of controls before the right-hand group keeps its room too.
     int e = 0;
     while (e < t->count && !(t->items[e].flags & UUI_TB_END)) e++;
     if (e < t->count) w += gap_before(t, e);
-    if (out_w) *out_w = w + 4;
-    if (out_h) *out_h = btn_h(t) + (t->compact ? 0 : 4);
+    if (out_w) *out_w = w + inset(t);
+    if (out_h) *out_h = btn_h(t) + (t->compact ? 0 : 4) + 2 * t->pad;
+}
+
+int uui_toolbar_least_width(const struct uui_toolbar *t) {
+    int w = 2 * inset(t);
+    for (int i = 0; i < t->count; i++) w += least_w(t, i) + gap_before(t, i);
+    return w;
 }
 
 // The first item of the right-hand group, or `count` when there is none.
@@ -190,7 +209,7 @@ int uui_toolbar_item_rect(const struct uui_toolbar *t, int i,
     int n = uui_toolbar_shown(t);
     if (i == t->count && n == t->count) return 0;   // no overflow button
     int mw = n < t->count ? item_w(t, &t->more) : 0;
-    int right = t->x + t->w - 4 - mw;               // the groups end here
+    int right = t->x + t->w - inset(t) - mw;               // the groups end here
     int ix, iw = item_w(t, item_at(t, i)), ih = btn_h(t);
     if (i == t->count) {
         ix = right;
@@ -203,7 +222,7 @@ int uui_toolbar_item_rect(const struct uui_toolbar *t, int i,
         // Packed against the right edge, never over the left group -- its
         // controls at their narrowest, as they give way first.
         int rx = right - span_w(t, e, n);
-        int least = t->x + 4 + span_of(t, 0, e, 1) + (e < n ? gap_before(t, e) : 0);
+        int least = t->x + inset(t) + span_of(t, 0, e, 1) + (e < n ? gap_before(t, e) : 0);
         if (rx < least) rx = least;
         if (i >= e) {
             ix = rx + span_w(t, e, i) + (i > e ? gap_before(t, i) : 0);
@@ -211,12 +230,14 @@ int uui_toolbar_item_rect(const struct uui_toolbar *t, int i,
             // The left group one by one: a control narrows to what is left
             // before the right-hand group (and its room), never below three
             // lines' width.
-            ix = t->x + 4;
+            ix = t->x + inset(t);
             for (int j = 0;; j++) {
                 ix += gap_before(t, j);
                 int wj = item_w(t, &t->items[j]);
                 if (is_control(&t->items[j]) && !absent(t, j)) {
                     int room = (e < t->count ? rx : t->x + t->w) - 2 * ctl_gap() - ix;
+                    if (gives_way(t, &t->items[j]))   // ...and to what follows it keeps
+                        for (int k = j + 1; k < e; k++) room -= gap_before(t, k) + least_w(t, k);
                     if (wj > room) wj = room;
                     if (wj < ctl_min_w()) wj = ctl_min_w();
                 }
@@ -226,7 +247,7 @@ int uui_toolbar_item_rect(const struct uui_toolbar *t, int i,
         }
     }
     if (x) *x = ix;
-    if (y) *y = t->y + (t->compact ? 0 : 2);
+    if (y) *y = t->y + (t->compact ? 0 : 2) + t->pad;
     if (w) *w = iw;
     if (h) *h = ih;
     return 1;

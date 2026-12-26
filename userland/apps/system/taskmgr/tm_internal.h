@@ -19,6 +19,10 @@ struct uapp;
 struct uui_item;
 struct uui_focusable;
 struct uui_menubar;
+struct uui_label;
+struct uui_statusbar;
+struct uui_toolbar_item;
+struct ugfx_surface;
 
 // How often everything is re-read, in milliseconds, at the default
 // update speed (High). Long enough that a CPU percentage is measured over
@@ -31,6 +35,8 @@ struct uui_menubar;
 // history is in -- Paused keeps the one before it.
 enum { TM_SPEED_HIGH, TM_SPEED_NORMAL, TM_SPEED_LOW, TM_SPEED_PAUSED, TM_SPEEDS };
 unsigned tm_interval_ms(void);
+int  tm_speed(void);                            // TM_SPEED_*
+void tm_set_speed(struct uapp *a, int speed);   // chosen by a person: saved
 
 // --- the process model (taskmgr.c) -------------------------------------
 //
@@ -132,12 +138,35 @@ struct tm_page {
     // `out`, at most `cap`, and counted. The first one is where focus
     // lands when the page opens.
     int (*focusables)(struct uui_focusable *out, int cap);
+    // WHAT THE ONE BAR HOLDS while the page shows, swapped into the shell's
+    // toolbar: its items, and the controls it hosts (UUI_TB_CONTROL), the
+    // page's name first (tm_bar_title()).
+    const struct uui_toolbar_item *bar;
+    int bar_count;
+    struct uui_item *bar_controls;
+    int bar_control_count;
+    // The state (UUI_MI_*) of a command in the page's id range.
+    unsigned (*flags)(int code);
+    // The status bar's panes; NULL shows the machine's (the shell's).
+    void (*status)(struct uui_statusbar *s);
+    void (*draw)(struct ugfx_surface *s);   // under the widgets: rules, a picture
+    void (*size)(void);                     // the font is known, or changed
 };
+
+// Command codes a page's bar shares with the menus.
+#define TM_CMD_REFRESH 1
+
+// The first control in a page's bar: its name, bold.
+void tm_bar_title(struct uui_item *it, struct uui_label *l, const char *name);
+// A row a pointer aims at, in the Processes and Services tables.
+int  tm_row_h(void);
 
 // Widget ids, one range per page, so a shared on_widget can dispatch by
 // range without a table of who owns what.
 #define TM_ID_RAIL     1
 #define TM_ID_MENU     2   // the menu bar
+#define TM_ID_BAR      3   // the one bar
+#define TM_ID_RANGE    100 // the ids a page has
 #define TM_ID_PROCS    100
 #define TM_ID_PERF     200
 #define TM_ID_SVC      300
@@ -148,9 +177,10 @@ void tm_focus(void *widget);
 void tm_relayout(void);            // lay the window out again, now
 
 void tm_procs_init(struct tm_page *p);
-void tm_procs_size(void);   // pins the details pane; from the shell's size hook
 int  tm_procs_fit(void);    // hides/shows the pane by width; 1 = lay out again
-int  tm_procs_min_width(void);   // the page with its whole toolbar showing
+int  tm_procs_bar_slack(void);   // how much wider its bar gets: Stop reads Continue
+int  tm_procs_min_width(void);   // the table with a usable Name column
+#define TM_ID_DETAILS (TM_ID_PROCS + 6)   // the details pane, shown or not: F9
 // View > Show: whose processes the table lists (tm_procs.c), saved in
 // TM_CONF when `save`.
 enum { TM_SHOW_ALL, TM_SHOW_MINE, TM_SHOW_SYSTEM, TM_SHOWS };
@@ -174,6 +204,7 @@ int  tm_perf_glide(struct uapp *a, unsigned long long now_ns);
 int  tm_perf_glide_next_ms(unsigned long long now_ns);   // -1: nothing moves
 // The span captions follow the update speed: every chart's interval.
 void tm_perf_set_interval(unsigned ms);
+void tm_perf_show_speed(int speed);   // the bar's Update speed follows the menu's
 void tm_procs_set_interval(unsigned ms);
 
 // --- services (tm_services.c) ------------------------------------------

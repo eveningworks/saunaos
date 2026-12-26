@@ -3115,7 +3115,10 @@ from the default (a sound card, a USB mouse, `--reboot`).
   Processes table in its Grouped, Tree and List views (the ORDER each
   gives, read from the app's `taskmgr: order` line), sorting, folding a
   parent, the filter, Stop/Continue checked through `ps`, Force Quit's
-  arm-then-commit, the Performance device list and Ethernet's connection
+  dialog (Cancel leaves the process alive, Force Quit there ends it, a
+  kind row asks nothing), the details pane's toggle and F9, the icon
+  rail's tooltip -- while Paused too, when the app ticks once a minute --
+  the Performance device list and Ethernet's connection
   log, and stopping and starting `ntpd` checked through `service list`.
   **The CPU page** (four vCPUs, the RUNNER's `vm`): a line and a legend
   entry per online CPU, as many as `lscpu`'s load lines; the swatches'
@@ -3131,8 +3134,8 @@ from the default (a sound card, a USB mouse, `--reboot`).
   with `desktop.animations` off (set live, followed through
   `on_setting`) it must report none; minimizing must log the
   `WIN_EV_SUSPENDED` arrival and `taskmgr: glide off`, restoring `glide
-  on`. View > Update speed is driven by the menu bar's own `menu.title`
-  and `menu.item` rects: Low must give the chart a 4000 ms `interval`
+  on`. View > Update speed is driven through the bar's ≡ by the menus' own
+  `menu.item` rects, and once by the bar's own switch: Low must give the chart a 4000 ms `interval`
   and be saved in `~/.config/taskmgr.conf`; Paused must freeze the chart (two
   settled frames 1.2 s apart identical); F5 must sample once while
   Paused; Normal, chosen last, must come back with the reopen near the
@@ -3142,11 +3145,11 @@ from the default (a sound card, a USB mouse, `--reboot`).
   request -- because a button names itself on press, motion and release
   and the first build acted on all of them (four signals, four requests,
   three of which timed out); removing the commit-only test reddens both.
-  An ARMED Force Quit must be dropped when folding moves the selection
-  to the parent (checked on the app's `disarmed` line, never by clicking
-  Confirm, so a broken build cannot kill the desktop); "Go to service"
-  must land on the service; and a remembered 600 px size must leave
-  Name its room and Force Quit inside the window.
+  Folding a selected child away must move the selection to its parent;
+  "Go to service" must land on the service; and a remembered 600 px size
+  must leave Name its room and the bar unfolded, Force Quit and ≡ in it.
+  Killing without the dialog, `tip_due()` answering 0 and Details not
+  saved each redden their own checks.
   **Memory that adds up**: `meminfo`'s four kinds must sum to its
   "used" (within 2%; true by construction, so it guards the printing,
   not the accounting -- the `mm` KTEST on private/shared does that);

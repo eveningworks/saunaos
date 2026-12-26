@@ -609,7 +609,8 @@ void uui_chart_draw(struct ugfx_surface *s, const struct uui_chart *c) {
     int top = p.top, bot = p.bot, ph = bot - top;
 
     int bh = body_h(c);
-    ugfx_fill_rect(s, c->x, c->y, c->w, bh, bg);
+    if (c->card) uui_fill_round_rect(s, c->x, c->y, c->w, bh, uui_control_radius(0), bg);
+    else ugfx_fill_rect(s, c->x, c->y, c->w, bh, bg);
     draw_legend(s, c);
     if (p.step) {
         for (uint32_t v = p.step; v <= p.top_val && v >= p.step; v += p.step) {
@@ -671,7 +672,9 @@ void uui_chart_draw(struct ugfx_surface *s, const struct uui_chart *c) {
     }
 
 frame:
-    if (!c->compact) {
+    if (c->card) {
+        uui_stroke_round_rect(s, c->x, c->y, c->w, bh, uui_control_radius(0), grid);
+    } else if (!c->compact) {
         ugfx_draw_line(s, c->x, c->y, c->x + c->w - 1, c->y, edge, GEOM_ALIASED);
         ugfx_draw_line(s, c->x, c->y + bh - 1, c->x + c->w - 1, c->y + bh - 1, edge, GEOM_ALIASED);
         ugfx_draw_line(s, c->x, c->y, c->x, c->y + bh - 1, edge, GEOM_ALIASED);

@@ -1,4 +1,5 @@
-// Task Manager's menu bar (taskmgr.c lays out the rest).
+// Task Manager's menus, behind the bar's ≡; Ctrl+M shows them as a menu bar
+// (taskmgr.c lays out the rest).
 // Read when the program starts -- edit this on the disk (/usr/share/ui/taskmgr.ui)
 // and reopen it. Which rows are ticked is the program's, asked each time a
 // menu draws; the language is docs/design/ui-files-design.md.
@@ -21,6 +22,8 @@ menu #bar {
             item "My processes" command=show_mine
             item "System processes" command=show_system
         }
+        separator
+        item "Details" command=details accel="F9"
     }
     menu "Help" {
         item std=keys

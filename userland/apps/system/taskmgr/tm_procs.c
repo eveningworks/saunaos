@@ -13,15 +13,14 @@
 // ROWS ARE g_proc INDEXES THROUGH A FILTER (g_rows), and the SELECTION
 // IS A PID. A table row index moves whenever a process starts or exits;
 // holding it across a refresh put the selection on whichever process
-// slid into that slot, and a Force Quit armed on one process could have
-// landed on its neighbour.
+// slid into that slot. A Force Quit keeps the pid AND the name it asked
+// about: a pid is used again.
 //
 // TWO WAYS TO END A PROCESS, as Windows separates them: Close asks the
-// window to close (the X button's handshake, which an app may decline);
-// Force Quit is SIGKILL. Both ARM on the first click and commit on the
-// second -- docs/gui-guidelines.md's press-then-commit rule standing in
-// for a confirmation dialog. Stop and Continue are SIGSTOP/SIGCONT and
-// need no confirmation: each undoes the other.
+// window to close (the X button's handshake, which an app may decline),
+// so it acts at once; Force Quit is SIGKILL and asks first, in a message
+// box naming the process. Stop and Continue are SIGSTOP/SIGCONT and need
+// no confirmation: each undoes the other.
 #include "base/upriv.h"   // root's calls, through privd
 #include <stdint.h>
 #include "base/uconf.h"   // the saved column layout
@@ -40,14 +39,15 @@
 #include "ui/uui_layout.h"
 #include "ui/uui_table.h"
 #include "ui/uui_ctxmenu.h"   // the right-click menu's source, uapp_popup_menu()
-#include "ui/uui_button.h"
+#include "ui/uui_toolbar.h"
+#include "ui/uui_msgbox.h"
+#include "ui/uui_primitives.h"
 #include "ui/uui_textbox.h"
 #include "ui/uui_segmented.h"
 #include "ui/uui_label.h"
 #include "base/uusername.h"
 #include <unistd.h>   // geteuid(): Show Mine
 #include "ui/uui_chart.h"
-#include "ui/uui_statusbar.h"
 #include "ui/uui_menubar.h"
 #include "ui/uui_focus.h"
 #include "base/human.h"
@@ -59,7 +59,9 @@
 
 enum {
     ID_TABLE = TM_ID_PROCS, ID_SEARCH, ID_VIEW, ID_STOP, ID_CLOSE, ID_KILL,
+    ID_DETAILS,
 };
+_Static_assert(ID_DETAILS == TM_ID_DETAILS, "taskmgr.ui's Details is this page's");
 // Context-menu codes. The toolbar's buttons carry the same verbs.
 enum { CMD_CLOSE = 1, CMD_STOP, CMD_CONTINUE, CMD_KILL, CMD_LOCATE, CMD_SERVICE };
 
@@ -349,23 +351,35 @@ static void apply_view(void) {
 
 static struct uui_textbox g_search;
 static struct uui_segmented g_viewsel;
-static struct uui_button g_btn_stop, g_btn_close, g_btn_kill;
-static struct uui_label g_spacer;
-static int g_armed;   // ID_CLOSE or ID_KILL while waiting for the second click
+static struct uui_label g_name;   // the page's name, first in the bar
+static struct uui_item BAR_CONTROLS[3];
 
+static struct uui_toolbar_item BAR[] = {
+    { .code = 0, .flags = UUI_TB_CONTROL },   // the page's name
+    { .code = 1, .flags = UUI_TB_CONTROL },   // the filter
+    { .code = 2, .flags = UUI_TB_CONTROL },   // Grouped, Tree, List
+    { "tb-stop", 0, ID_STOP, 0, UUI_TB_END, 0, UTHEME_ACT_ARRANGE },   // set_labels()
+    { "tb-close", "Ask the program to close", ID_CLOSE, "Close", 0, 0, 0 },
+    { "tb-power", "End the process at once", ID_KILL, "Force Quit", 0, 0, UTHEME_ACT_DANGER },
+    UUI_TOOLBAR_SEP,
+    { "tb-pane", "Show or hide the details (F9)", ID_DETAILS, 0, 0, 0, 0 },
+    { "tb-menu", "Menu", UUI_CMD_MENU, 0, 0, 0, 0 },
+};
+#define BAR_STOP 3   // its place in BAR
+
+int tm_procs_bar_slack(void) {
+    int more = ugfx_text_width("Continue") - ugfx_text_width(BAR[BAR_STOP].label);
+    return more > 0 ? more : 0;
+}
+
+static int is_stopped(const struct tm_proc *p) { return p && p->state == PROC_STATE_STOPPED; }
+
+// Stop reads Continue on a stopped process.
 static void set_labels(void) {
-    const struct tm_proc *p = row_proc(row_of_pid(g_sel_pid));
-    int stopped = p && p->state == PROC_STATE_STOPPED;
-    g_btn_stop.label  = stopped ? "Continue" : "Stop";
-    g_btn_close.label = g_armed == ID_CLOSE ? "Confirm?" : "Close";
-    g_btn_kill.label  = g_armed == ID_KILL  ? "Confirm?" : "Force Quit";
-    // Stopping the desktop, init or this window would leave nothing on
-    // screen that can continue it.
-    int self = p && (p->pid == (int)sys_getpid() || p->pid == g_desktop_pid || p->pid == 1);
-    int kind = p && p->pid <= 0;
-    g_btn_stop.disabled  = !p || self || kind;
-    g_btn_close.disabled = !p || kind;
-    g_btn_kill.disabled  = !p || kind;
+    int stopped = is_stopped(row_proc(row_of_pid(g_sel_pid)));
+    BAR[BAR_STOP].icon  = stopped ? "tb-play" : "tb-stop";
+    BAR[BAR_STOP].label = stopped ? "Continue" : "Stop";
+    BAR[BAR_STOP].tip   = stopped ? "Let the process run again" : "Pause the process where it is";
 }
 
 // --- the details pane ------------------------------------------------------
@@ -374,6 +388,9 @@ static void set_labels(void) {
 static struct uui_label g_d_title, g_d_sub;
 static struct uui_label g_d_key[DETAIL_ROWS], g_d_val[DETAIL_ROWS];
 static char g_d_title_text[TM_NAME_MAX], g_d_sub_text[48];
+static int g_details = 1;     // the pane is wanted: the bar's toggle, saved
+static int g_details_narrow;  // ...and the window has no room for it
+static struct uui_space g_d_icon = { .axis = UUI_ROW };   // where draw() paints the picture
 static char g_d_val_text[DETAIL_ROWS][TM_PATH_MAX];
 static const char *const DETAIL_KEYS[DETAIL_ROWS] = {
     "Path", "Parent", "Group", "Threads", "Status", "CPU time", "Private", "Shared", "Service",
@@ -397,6 +414,7 @@ static void track(int pid) {
     // process at 1% is a flat line on the floor.
     uui_chart_set_scale(&g_pcpu, 0);
     uui_chart_set_scale(&g_pmem, 0);
+    g_pcpu.card = g_pmem.card = 1;
     g_pcpu_val[0] = g_pmem_val[0] = '\0';
     uui_chart_set_value(&g_pcpu, g_pcpu_val);
     uui_chart_set_value(&g_pmem, g_pmem_val);
@@ -463,35 +481,23 @@ io:;
     snprintf(g_d_val_text[10], TM_PATH_MAX, "R %s  W %s", r, w);
 }
 
-// --- the status bar --------------------------------------------------------
-
-static struct uui_statusbar g_status;
-static char g_st_count[48], g_st_cpu[24], g_st_mem[40], g_st_up[24];
-
-static void fill_status(void) {
-    snprintf(g_st_count, sizeof g_st_count, "%d processes, %d threads", g_nproc, g_threads);
-    snprintf(g_st_cpu, sizeof g_st_cpu, "CPU %u%%", g_cpu_pm / 10);
-    char u[16], t[16];
-    human_size_iec(u, sizeof u, g_mem_used);
-    human_size_iec(t, sizeof t, g_mem_total);
-    snprintf(g_st_mem, sizeof g_st_mem, "Memory %s of %s", u, t);
-    unsigned long long s = sys_monotonic_ns() / 1000000000ULL;
-    snprintf(g_st_up, sizeof g_st_up, "Up %llu:%02llu:%02llu", s / 3600, (s / 60) % 60, s % 60);
-}
-
 // --- layout ----------------------------------------------------------------
 
-static struct uui_item BAR_ITEMS[6];
-static struct uui_layout BAR;
-static struct uui_item DETAIL_GRID_ITEMS[DETAIL_ROWS * 2];
-static struct uui_layout DETAIL_GRID;
-static struct uui_item DETAIL_ITEMS[5];
+static struct uui_item KEY_ITEMS[DETAIL_ROWS], VAL_ITEMS[DETAIL_ROWS];
+static struct uui_layout KEYS, VALS;       // side by side: the keys take the width they need
+static struct uui_item FACT_ITEMS[2], NAME_ITEMS[2], HEAD_ITEMS[2];
+static struct uui_layout FACTS, NAMES, HEAD;
+static struct uui_item DETAIL_ITEMS[4];
 static struct uui_layout DETAIL;
 static struct uui_item BODY_ITEMS[2];
 static struct uui_layout BODY;
-static struct uui_item PAGE_ITEMS[3];
+static struct uui_item PAGE_ITEMS[1];
 static struct uui_layout PAGE;
 static struct uui_item g_root = { .ops = &uui_layout_ops, .widget = &PAGE, .name = "procs" };
+
+static void size(void);
+static void draw(struct ugfx_surface *s);
+static void show_facts(int on);
 
 // --- refreshing ---------------------------------------------------------------
 
@@ -589,7 +595,7 @@ static void rebuild_rows(void) {
     }
     // The selection FOLLOWS ITS PID; a process that exited leaves none.
     int r = row_of_pid(g_sel_pid);
-    if (r < 0) { g_sel_pid = 0; g_armed = 0; }
+    if (r < 0) g_sel_pid = 0;
     g_table.selected = r;
     // The HOVER follows its pid too. Clearing it here blinked the
     // highlight off on every tick and every pointer move.
@@ -597,25 +603,21 @@ static void rebuild_rows(void) {
     uui_table_set_rows(&g_table, g_nrows);
     // The table may have moved the selection -- onto a folded row's
     // visible ancestor. Believe it.
-    // A move is a NEW selection: an arm aimed at the folded child must
-    // not commit against its parent, and the traces follow the new pid.
+    // A move is a NEW selection: the traces follow the new pid.
     const struct tm_proc *sp = row_proc(g_table.selected);
     int now = sp ? sp->pid : 0;
     if (now != g_sel_pid) {
-        if (g_armed) ulogf("taskmgr: disarmed, selection moved to pid %d\n", now);
-        g_armed = 0;
         g_sel_pid = now;
+        ulogf("taskmgr: selection moved to pid %d\n", now);
         tm_track_pid(now);
     }
 
     set_labels();
     fill_details();
-    fill_status();
     report_order(0);
 }
 
 static void select_pid(int pid) {
-    if (pid != g_sel_pid) g_armed = 0;
     g_sel_pid = pid;
     tm_track_pid(pid);
     g_table.selected = row_of_pid(pid);
@@ -653,6 +655,50 @@ static int signal_pid(struct uapp *a, int pid, int sig) {
     return 1;   // asked: kill_done says how it ended
 }
 
+// FORCE QUIT ASKS, and the answer is for the process it named: the
+// selection may have moved since, and the pid may be another's by then.
+static struct { int pid; char name[PROC_NAME_MAX]; } g_ask;
+
+// Is `pid` still the process that was asked about? The KERNEL's answer: the
+// table's is the last sample, and a Paused Task Manager takes none.
+static int still_named(int pid, const char *name) {
+    struct proc_info in;
+    for (int i = 0; sys_proc_info(i, &in) == 0; i++)
+        if (in.pid == pid) return strcmp(in.name, name) == 0;
+    return 0;
+}
+
+static void kill_answered(void *ctx, int code) {
+    struct uapp *a = ctx;
+    int pid = g_ask.pid;
+    if (code != 1) { ulogf("taskmgr: kept pid %d\n", pid); return; }
+    if (!still_named(pid, g_ask.name)) {
+        ulogf("taskmgr: pid %d is gone\n", pid);
+        return;
+    }
+    int r = signal_pid(a, pid, SIGKILL);
+    if (r == 0) ulogf("taskmgr: killed pid %d\n", pid);
+    else if (r < 0) ulogf("taskmgr: could not kill pid %d: %s\n", pid, strerror(sys_errno()));
+    uapp_redraw(a);
+}
+
+static void ask_kill(struct uapp *a, const struct tm_proc *p) {
+    char msg[TM_NAME_MAX + 200];
+    snprintf(msg, sizeof msg, "Force quit %s (pid %d)?\n\n%s", p->title, p->pid,
+             p->pid == g_desktop_pid ? "This is the desktop: every open window closes with it."
+                                     : "It ends at once, and anything not saved in it is lost.");
+    static const struct uui_msgbox_button BUTTONS[] = {
+        { "Force Quit", 1, UUI_MSGBOX_RETURN }, { "Cancel", 0, UUI_MSGBOX_ESCAPE },
+    };
+    struct uui_msgbox m = { .title = "Force Quit", .message = msg, .kind = UUI_MSGBOX_WARNING,
+                            .buttons = BUTTONS, .count = 2 };
+    if (uui_msgbox_is_open()) return;   // before g_ask: the one up is about another
+    g_ask.pid = p->pid;
+    strlcpy(g_ask.name, p->name, sizeof g_ask.name);
+    ulogf("taskmgr: asking to kill pid %d\n", p->pid);
+    if (!uui_msgbox_open(a, &m, kill_answered, a)) ulogf("taskmgr: could not ask about pid %d\n", p->pid);
+}
+
 static void act(struct uapp *a, int cmd) {
     const struct tm_proc *p = row_proc(row_of_pid(g_sel_pid));
     if (!p) { ulogf("taskmgr: no row selected\n"); return; }
@@ -669,11 +715,7 @@ static void act(struct uapp *a, int cmd) {
         ulogf("taskmgr: asked pid %d to close\n", pid);
         break;
     case CMD_KILL:
-        {
-            int r = signal_pid(a, pid, SIGKILL);
-            if (r == 0) ulogf("taskmgr: killed pid %d\n", pid);
-            else if (r < 0) ulogf("taskmgr: could not kill pid %d: %s\n", pid, strerror(sys_errno()));
-        }
+        ask_kill(a, p);
         break;
     case CMD_LOCATE:
         // The File Manager selects a file it is handed (docs/conventions).
@@ -687,20 +729,6 @@ static void act(struct uapp *a, int cmd) {
     }
     default: break;
     }
-    g_armed = 0;
-}
-
-// Press-then-commit for the two that end something.
-static void arm_or_commit(struct uapp *a, int id) {
-    if (g_sel_pid <= 0) return;
-    if (g_armed != id) {
-        g_armed = id;
-        ulogf("taskmgr: armed %s pid %d\n", id == ID_KILL ? "kill" : "end", g_sel_pid);
-        set_labels();
-        return;
-    }
-    act(a, id == ID_KILL ? CMD_KILL : CMD_CLOSE);
-    set_labels();
 }
 
 // --- the context menu ------------------------------------------------------------
@@ -709,7 +737,7 @@ static const struct uui_menu_item CTX_ITEMS[] = {
     UUI_MENU("Close", CMD_CLOSE, 0),
     UUI_MENU("Stop", CMD_STOP, 0),
     UUI_MENU("Continue", CMD_CONTINUE, 0),
-    UUI_MENU("Force Quit", CMD_KILL, 0),
+    UUI_MENU("Force Quit...", CMD_KILL, 0),
     UUI_MENU_SEP,
     UUI_MENU("Open file location", CMD_LOCATE, 0),
     UUI_MENU("Go to service", CMD_SERVICE, 0),
@@ -725,6 +753,17 @@ static unsigned ctx_flags(int code) {
     case CMD_LOCATE:   return p->path[0] ? 0 : UUI_MI_DISABLED;
     case CMD_SERVICE:  return tm_service_of_pid(p->pid) >= 0 ? 0 : UUI_MI_DISABLED;
     default:           return 0;
+    }
+}
+
+// The bar's: the same rules, by the button's id.
+static unsigned flags(int code) {
+    switch (code) {
+    case ID_STOP:    return ctx_flags(is_stopped(row_proc(row_of_pid(g_sel_pid))) ? CMD_CONTINUE : CMD_STOP);
+    case ID_CLOSE:   return ctx_flags(CMD_CLOSE);
+    case ID_KILL:    return ctx_flags(CMD_KILL);
+    case ID_DETAILS: return !g_details ? 0 : g_details_narrow ? UUI_MI_DISABLED : UUI_MI_CHECKED;
+    default:         return 0;
     }
 }
 
@@ -824,7 +863,14 @@ static int on_action(struct uapp *a, int code) {
     }
     case ID_CLOSE:
     case ID_KILL:
-        arm_or_commit(a, code);
+        act(a, code == ID_KILL ? CMD_KILL : CMD_CLOSE);
+        return 1;
+    case ID_DETAILS:
+        g_details = !g_details;
+        tm_procs_fit();
+        if (!uconf_set(TM_CONF, "details", g_details ? "on" : "off"))
+            ulogf("taskmgr: could not save Details to %s\n", TM_CONF);
+        ulogf("taskmgr: details %s\n", g_details ? "on" : "off");
         return 1;
     default:
         return 0;
@@ -901,26 +947,15 @@ void tm_procs_init(struct tm_page *page) {
     if (uconf_get(TM_CONF, "show", show, sizeof show))
         for (int i = 0; i < TM_SHOWS; i++)
             if (!strcmp(show, SHOW_WORDS[i])) g_show = i;
-    uui_label_init(&g_spacer, "");
-    uui_button_init(&g_btn_stop, 0, 0, 0, 0, "Stop", UUI_ROLE(control_bg), UUI_ROLE(text), ID_STOP);
-    uui_button_init(&g_btn_close, 0, 0, 0, 0, "Close", UUI_ROLE(control_bg), UUI_ROLE(text), ID_CLOSE);
-    uui_button_init(&g_btn_kill, 0, 0, 0, 0, "Force Quit", UUI_ROLE(control_bg), UUI_ROLE(text), ID_KILL);
-    g_btn_stop.outlined = g_btn_close.outlined = g_btn_kill.outlined = 1;
+    if (uconf_get(TM_CONF, "details", show, sizeof show)) g_details = strcmp(show, "off") != 0;
 
-    // The filter takes the bar's spare width, as Windows' search box
-    // does: a fixed box clipped its own hint on a larger face.
-    BAR_ITEMS[0] = (struct uui_item){ .ops = &uui_textbox_ops, .widget = &g_search,
-                                       .id = ID_SEARCH, .name = "search", .flags = UUI_FILL_W };
-    BAR_ITEMS[1] = (struct uui_item){ .ops = &uui_segmented_ops, .widget = &g_viewsel,
-                                       .id = ID_VIEW, .name = "view" };
-    BAR_ITEMS[2] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_spacer };
-    BAR_ITEMS[3] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_btn_stop,
-                                       .id = ID_STOP, .name = "btn_stop" };
-    BAR_ITEMS[4] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_btn_close,
-                                       .id = ID_CLOSE, .name = "btn_end" };
-    BAR_ITEMS[5] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_btn_kill,
-                                       .id = ID_KILL, .name = "btn_kill" };
-    BAR = (struct uui_layout){ .dir = UUI_ROW, .items = BAR_ITEMS, .count = 6 };
+    set_labels();
+    tm_bar_title(&BAR_CONTROLS[0], &g_name, "Processes");
+    BAR_CONTROLS[1] = (struct uui_item){ .ops = &uui_textbox_ops, .widget = &g_search,
+                                          .id = ID_SEARCH, .name = "search", .main_cells = 30,
+                                          .flags = UUI_FILL_W };   // the first to give way
+    BAR_CONTROLS[2] = (struct uui_item){ .ops = &uui_segmented_ops, .widget = &g_viewsel,
+                                          .id = ID_VIEW, .name = "view" };
 
     uui_label_init(&g_d_title, g_d_title_text);
     g_d_title.font = ugfx_font_session(UGFX_FONT_BOLD);
@@ -929,27 +964,32 @@ void tm_procs_init(struct tm_page *page) {
         uui_label_init(&g_d_key[i], DETAIL_KEYS[i]);
         g_d_key[i].dim = 1;
         uui_label_init(&g_d_val[i], g_d_val_text[i]);
-        DETAIL_GRID_ITEMS[2 * i] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_d_key[i] };
-        DETAIL_GRID_ITEMS[2 * i + 1] = (struct uui_item){ .ops = &uui_label_ops,
-                                                          .widget = &g_d_val[i],
-                                                          .flags = UUI_FILL_W };
+        KEY_ITEMS[i] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_d_key[i] };
+        VAL_ITEMS[i] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_d_val[i], .flags = UUI_FILL_W };
     }
-    DETAIL_GRID = (struct uui_layout){ .dir = UUI_ROW, .items = DETAIL_GRID_ITEMS, .count = 0 };
-    // A two-column grid of key and value, left-aligned: a ROW per pair
-    // would size each key to its own text and the values would not line
-    // up. UUI_GRID's cells are uniform, which is what lines them up.
-    DETAIL_GRID.dir = UUI_GRID;
-    DETAIL_GRID.cols = 2;
-    DETAIL_GRID.count = DETAIL_ROWS * 2;
+    // Two columns of one-line labels, so the pairs line up, and the values
+    // -- a path among them -- get what the keys leave.
+    KEYS = (struct uui_layout){ .dir = UUI_COLUMN, .items = KEY_ITEMS, .count = DETAIL_ROWS, .gap = 35, .gap_unit = UUI_LH };
+    VALS = (struct uui_layout){ .dir = UUI_COLUMN, .items = VAL_ITEMS, .count = DETAIL_ROWS, .gap = 35, .gap_unit = UUI_LH };
+    FACT_ITEMS[0] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &KEYS };
+    FACT_ITEMS[1] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &VALS, .flags = UUI_FILL_W };
+    FACTS = (struct uui_layout){ .dir = UUI_ROW, .items = FACT_ITEMS, .count = 2, .gap = 75, .gap_unit = UUI_LH };
+    // The process's picture (draw()) beside its name.
+    NAME_ITEMS[0] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_d_title, .flags = UUI_FILL_W };
+    NAME_ITEMS[1] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_d_sub, .flags = UUI_FILL_W };
+    NAMES = (struct uui_layout){ .dir = UUI_COLUMN, .items = NAME_ITEMS, .count = 2, .gap = 15, .gap_unit = UUI_LH };
+    HEAD_ITEMS[0] = (struct uui_item){ .ops = &uui_space_ops, .widget = &g_d_icon, .flags = UUI_FILL_H };
+    HEAD_ITEMS[1] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &NAMES, .flags = UUI_FILL_W };
+    HEAD = (struct uui_layout){ .dir = UUI_ROW, .items = HEAD_ITEMS, .count = 2, .gap = 60, .gap_unit = UUI_LH };
     track(0);
-    DETAIL_ITEMS[0] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_d_title, .flags = UUI_FILL_W };
-    DETAIL_ITEMS[1] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_d_sub, .flags = UUI_FILL_W };
-    DETAIL_ITEMS[2] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &DETAIL_GRID, .flags = UUI_FILL_W };
-    DETAIL_ITEMS[3] = (struct uui_item){ .ops = &uui_chart_ops, .widget = &g_pcpu,
+    DETAIL_ITEMS[0] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &HEAD, .flags = UUI_FILL_W };
+    DETAIL_ITEMS[1] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &FACTS, .flags = UUI_FILL_W };
+    DETAIL_ITEMS[2] = (struct uui_item){ .ops = &uui_chart_ops, .widget = &g_pcpu,
                                           .flags = UUI_FILL_W, .name = "pcpu" };
-    DETAIL_ITEMS[4] = (struct uui_item){ .ops = &uui_chart_ops, .widget = &g_pmem,
+    DETAIL_ITEMS[3] = (struct uui_item){ .ops = &uui_chart_ops, .widget = &g_pmem,
                                           .flags = UUI_FILL_W, .name = "pmem" };
-    DETAIL = (struct uui_layout){ .dir = UUI_COLUMN, .items = DETAIL_ITEMS, .count = 5 };
+    DETAIL = (struct uui_layout){ .dir = UUI_COLUMN, .items = DETAIL_ITEMS, .count = 4,
+                                  .margin = 75, .margin_unit = UUI_LH, .gap = 65, .gap_unit = UUI_LH };
 
     BODY_ITEMS[0] = (struct uui_item){ .ops = &uui_table_ops, .widget = &g_table,
                                         .id = ID_TABLE, .name = "table",
@@ -957,27 +997,25 @@ void tm_procs_init(struct tm_page *page) {
                                         .flags = UUI_FILL_W | UUI_FILL_H | UUI_TRACK_HOVER };
     BODY_ITEMS[1] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &DETAIL,
                                         .name = "details", .flags = UUI_FILL_H };
-    BODY = (struct uui_layout){ .dir = UUI_ROW, .items = BODY_ITEMS, .count = 2 };
+    BODY = (struct uui_layout){ .dir = UUI_ROW, .items = BODY_ITEMS, .count = 2, .gap = 1 };   // the gap is the rule's
 
-    uui_statusbar_init(&g_status);
-    g_status.count = 4;
-    g_status.panes[0] = (struct uui_status_pane){ g_st_count, 0 };
-    g_status.panes[1] = (struct uui_status_pane){ g_st_cpu, 9 };
-    g_status.panes[2] = (struct uui_status_pane){ g_st_mem, 24 };
-    g_status.panes[3] = (struct uui_status_pane){ g_st_up, 12 };
-
-    PAGE_ITEMS[0] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &BAR, .flags = UUI_FILL_W };
-    PAGE_ITEMS[1] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &BODY,
+    PAGE_ITEMS[0] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &BODY,
                                         .flags = UUI_FILL_W | UUI_FILL_H };
-    PAGE_ITEMS[2] = (struct uui_item){ .ops = &uui_statusbar_ops, .widget = &g_status,
-                                        .flags = UUI_FILL_W, .name = "status" };
-    PAGE = (struct uui_layout){ .dir = UUI_COLUMN, .items = PAGE_ITEMS, .count = 3 };
+    PAGE = (struct uui_layout){ .dir = UUI_COLUMN, .items = PAGE_ITEMS, .count = 1 };
 
     *page = (struct tm_page){
         .label = "Processes", .icon = "tb-details", .root = &g_root,
         .open = page_open, .tick = tick, .widget = on_widget, .action = on_action, .key = on_key,
         .press = on_press, .release = on_release, .focusables = focusables,
+        .bar = BAR, .bar_count = (int)(sizeof BAR / sizeof BAR[0]),
+        .bar_controls = BAR_CONTROLS, .bar_control_count = 3,
+        .flags = flags, .draw = draw, .size = size,
     };
+}
+
+static void show_facts(int on) {
+    HEAD_ITEMS[0].hidden = !on;
+    for (int i = 1; i < 4; i++) DETAIL_ITEMS[i].hidden = !on;
 }
 
 // RESPONSIVE, as Windows' details pane is: below the width where the
@@ -987,35 +1025,48 @@ void tm_procs_init(struct tm_page *page) {
 // the Name column to nothing (seen on the laptop's larger face).
 // Returns 1 when the caller must lay the page out again.
 int tm_procs_fit(void) {
+    // Nothing selected: the pane says so and shows no empty rows or charts.
+    int none = row_of_pid(g_sel_pid) < 0, changed = HEAD_ITEMS[0].hidden != none;
+    show_facts(!none);
     int nx, nw;
     uui_table_column_rect(&g_table, COL_NAME, &nx, &nw);
     int want = ugfx_char_advance('0') * 12;
     struct uui_item *pane = &BODY_ITEMS[1];
-    if (!pane->hidden && nw < want) { pane->hidden = 1; return 1; }
-    if (pane->hidden && nw >= want + pane->main_size + ugfx_char_w()) { pane->hidden = 0; return 1; }
-    return 0;
+    if (!pane->hidden && nw < want) g_details_narrow = 1;
+    else if (pane->hidden && nw >= want + pane->main_size + ugfx_char_w()) g_details_narrow = 0;
+    int hide = !g_details || g_details_narrow;
+    if (hide == pane->hidden) return changed;
+    pane->hidden = hide;
+    return 1;
 }
 
-// The narrowest the page can be: its whole toolbar showing -- the bar's
-// natural width (the filter asks for none) plus a usable filter -- and
-// the SHOWN columns with Name keeping tm_procs_fit()'s twelve digits.
+// The narrowest the page can be: the SHOWN columns, with Name keeping
+// tm_procs_fit()'s twelve digits.
 // There is no horizontal scroll, so a minimum below that squeezed Name to
 // its title; hiding columns from the header's menu lowers it again.
 int tm_procs_min_width(void) {
     int w = 0, h = 0;
-    uui_layout_natural_size(&BAR, &w, &h);
-    int bar = w + ugfx_char_advance('0') * 10;
     uui_table_natural_size(&g_table, &w, &h);
-    int table = w + ugfx_char_advance('0') * 12;
-    return bar > table ? bar : table;
+    return w + ugfx_char_advance('0') * 12;
 }
 
 // The details pane's width, pinned: a pane that sized itself to the
-// selected process's path would jump on every click. Called by the shell
-// from its size hook, since only then is the font known.
-void tm_procs_size(void) {
+// selected process's path would jump on every click.
+static void size(void) {
+    g_table.row_h = tm_row_h();
+    show_facts(1);   // the full pane sets the window's default height
     BODY_ITEMS[1].main_size = ugfx_char_w() * 20;
+    HEAD_ITEMS[0].main_size = ugfx_char_h() * 9 / 4;
     // Four rows each: a trend, not a reading -- the numbers are above.
+    DETAIL_ITEMS[2].main_size = ugfx_char_h() * 4;
     DETAIL_ITEMS[3].main_size = ugfx_char_h() * 4;
-    DETAIL_ITEMS[4].main_size = ugfx_char_h() * 4;
+}
+
+// The rule between the list and the pane, and the process's picture.
+static void draw(struct ugfx_surface *s) {
+    if (BODY_ITEMS[1].hidden) return;
+    ugfx_fill_rect(s, DETAIL.x, BODY.y, 1, BODY.h, UTHEME_SEPARATOR);
+    if (row_of_pid(g_sel_pid) < 0) return;
+    const struct uimg *ic = icon_of(0, row_of_pid(g_sel_pid), HEAD_ITEMS[0].main_size);
+    if (ic) ugfx_blit_alpha(s, g_d_icon.x, HEAD.y + (HEAD.h - ic->h) / 2, ic->w, ic->h, ic->px, ic->w);
 }

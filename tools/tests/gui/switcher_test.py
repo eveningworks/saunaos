@@ -162,8 +162,9 @@ def main():
             t = e["thumb"]
             if t["w"] < 16 or t["h"] < 16:
                 continue
-            px = [im.getpixel((t["x"] + t["w"] * i // 6, t["y"] + t["h"] * j // 6))
-                  for i in range(1, 6) for j in range(1, 6)]
+            # Every pixel: a grid of samples can fall between a list's rows.
+            px = [im.getpixel((x, y)) for x in range(t["x"], t["x"] + t["w"])
+                  for y in range(t["y"], t["y"] + t["h"])]
             spread = max(lum(p) for p in px) - min(lum(p) for p in px)
             if sum(lum(p) for p in px) / len(px) > 40 and spread > 30:
                 pics += 1

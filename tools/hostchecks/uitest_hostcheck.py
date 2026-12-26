@@ -738,6 +738,27 @@ CONTROLS = [
      "    if (out_h) *out_h = m->folded ? 0 : ugfx_char_h() + 7;",
      "    if (out_h) *out_h = ugfx_char_h() + 7;",
      ["onebar", "onebarapp", "appcmd", "calculator_app", "themeedit_app"]),
+    # An icons-only sidebar's tooltip that comes back after the press it answered.
+    ("userland/libs/ui/uui_sidebar.c",
+     "    uui_tip_hover(&s->tip, -1);   // answered: not again until the pointer moves to another\n",
+     "",
+     ["rail"]),
+    # ...and a sidebar with an overlay and no damage of its own: every hover
+    # repaints the window, in System Settings too.
+    ("userland/libs/ui/uui_sidebar.c",
+     "    .damage = damage_op,\n",
+     "",
+     ["rail"]),
+    # ...and its icons in their own dark ink, which a dark theme swallows.
+    ("userland/libs/ui/uui_sidebar.c",
+     "    if (uui_glyph_ink(s->rows[row].icon, fg, on ? UTHEME_SELECTION : bg, &ink))",
+     "    (void)fg; (void)on; (void)ink;\n    if (0)",
+     ["rail"]),
+    # A toolbar that folds while its text field still has room to give.
+    ("userland/libs/ui/uui_toolbar.c",
+     "        used += least_w(t, n) + gap_before(t, n);\n",
+     "        used += item_w(t, &t->items[n]) + gap_before(t, n);\n",
+     ["rail"]),
     # A code-less submenu row asked about: ≡'s titles greyed by an app that greys what it does not know.
     ("userland/libs/ui/uui_menubar.c",
      "    if (it->code == 0 && is_sub(it)) return 0;\n",

@@ -88,8 +88,11 @@ struct uui_toolbar_item {
 // A HOSTED CONTROL, not a button: `code` is its index in the toolbar's
 // `controls` (QToolBar::addWidget()). The strip places it -- set off from
 // the buttons by two half-lines, a half-line from a neighbouring control,
-// at most a button high and centred on the row, narrowed to fit before
-// the right-hand group -- and the router reaches it as the strip's child,
+// at most a button high and centred on the row, as wide as it asks or as
+// its item's `main_size`/`main_cells` pins it (a text field, which asks
+// for nothing), narrowed to fit before
+// the right-hand group; one whose item has UUI_FILL_W (a text field) gives
+// way first, to five lines' width, before any item folds -- and the router reaches it as the strip's child,
 // so it draws, takes input and focus as it would anywhere. Never in the
 // overflow menu: a folded one is hidden.
 #define UUI_TB_CONTROL 0x08
@@ -153,6 +156,10 @@ struct uui_toolbar {
     // Controls corner, as a button does. Set after init.
     int round;
 
+    // EXTRA ROOM ROUND the items, in pixels the app derives from the font:
+    // for a window whose bar is its header. Not a rail's. Set after init.
+    int pad;
+
     // The widest label its UUI_TB_MENU buttons will ever carry, for an app
     // that rewrites one ("Text", "Heading 1"): each keeps that room, so its
     // neighbours never move. NULL measures the label. Set after init.
@@ -194,6 +201,9 @@ void uui_toolbar_init(struct uui_toolbar *t,
 
 // The strip wants one row of buttons; width is every item side by side.
 void uui_toolbar_natural_size(const struct uui_toolbar *t, int *out_w, int *out_h);
+// The narrowest the strip can be with nothing folded, its UUI_FILL_W
+// controls having given all they can: for a window's minimum.
+int uui_toolbar_least_width(const struct uui_toolbar *t);
 
 // Its height alone -- what an app laying out by hand asks, and ten
 // of them wrapped natural_size() to answer it.

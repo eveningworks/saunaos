@@ -13,8 +13,8 @@ WHAT IS UNDER TEST
      grouped as an app because it has a desktop entry, nested under the
      desktop that started it.
   3. The verbs: Stop/Continue (SIGSTOP/SIGCONT, checked through `ps`, an
-     independent view) and Force Quit, which ARMS on the first click and
-     commits on the second.
+     independent view) and Force Quit, which asks in a dialog naming the
+     process: Cancel leaves it alive, Force Quit there ends it.
   4. The Performance page lists devices -- the CPU chart with a line and a
      legend entry per online CPU (as many as `lscpu` counts), two of them
      rising past 50% under two spinners -- and shows the Ethernet card's
@@ -80,6 +80,7 @@ K_DOWN = "0xf781"
 K_UP = "0xf780"
 K_BACKSPACE = "0x08"
 KEY_F5 = "0xf79b"
+KEY_F9 = "0xf79f"
 
 
 
@@ -117,7 +118,7 @@ def layout(dbg):
         m = re.search(r"taskmgr: layout (\w+) (-?\d+) (-?\d+) (\d+) (\d+)$", line)
         if m:
             out[m.group(1)] = tuple(int(v) for v in m.groups()[1:])
-        m = re.search(r"taskmgr: layout (\w+)\.(row_h|header_h|item_h|count|shown|lines|glides|interval|open) (-?\d+)$", line)
+        m = re.search(r"taskmgr: layout (\w+)\.(row_h|header_h|item_h|top|count|shown|lines|glides|interval|open) (-?\d+)$", line)
         if m:
             out[f"{m.group(1)}.{m.group(2)}"] = int(m.group(3))
         # The CPU chart's legend: what each entry SHOWS, the reading
@@ -125,13 +126,13 @@ def layout(dbg):
         m = re.search(r"taskmgr: layout perfchart\.legend_value (\d+) (\d+)%", line)
         if m:
             out[f"cpuval{m.group(1)}"] = int(m.group(2))
-        m = re.search(r"taskmgr: layout (\w+)\.(col|slot|legend) (\d+) (-?\d+) (-?\d+) (\d+) (\d+)", line)
+        m = re.search(r"taskmgr: layout (\w+)\.(col|slot|legend|button) (\d+) (-?\d+) (-?\d+) (\d+) (\d+)", line)
         if m:
             out[f"{m.group(1)}.{m.group(2)}{m.group(3)}"] = tuple(int(v) for v in m.groups()[3:])
-        # The menu bar: its titles, and each open level's rows.
-        m = re.search(r"taskmgr: layout menu\.title (\d+) (-?\d+) (-?\d+) (\d+) (\d+)", line)
+        m = re.search(r"taskmgr: layout (rail|toolbar)\.tip (.*)$", line)
         if m:
-            out[f"menu.title{m.group(1)}"] = tuple(int(v) for v in m.groups()[1:])
+            out[f"{m.group(1)}.tip"] = m.group(2)
+        # The menus: each open level's rows.
         m = re.search(r"taskmgr: layout menu\.item (\d+) (\d+) (-?\d+) (-?\d+) (\d+) (\d+)", line)
         if m:
             out[f"menu.item{m.group(1)}.{m.group(2)}"] = tuple(int(v) for v in m.groups()[2:])
@@ -335,29 +336,33 @@ def choose_speed(dbg, cx, cy, row):
     return choose_view(dbg, cx, cy, 1, row)
 
 
+# The bar's items by page (tm_procs.c's and tm_services.c's BAR), as the
+# toolbar's layout lines number them; the last is always the menu button.
+STOP, CLOSE, KILL, DETAILS, PROCS_MENU = 3, 4, 5, 7, 8
+SVC_START, SVC_STOP = 1, 2
+PERF_MENU = 5
+
+
+def button(i):
+    return _layout[f"toolbar.button{i}"]
+
+
 def choose_view(dbg, cx, cy, sub, row):
-    """View > the submenu at row `sub` (1 Update speed, 2 Show) > `row`, by
-    the menu bar's own reported rects: View is title 1, the submenus rows
-    of the View menu, their choices the rows of the level under it."""
-    lay = wait_layout(dbg, lambda l: "menu.title1" in l)
-    t = lay.get("menu.title1")
-    if not t:
+    """The menu button > View > the submenu at row `sub` (1 Update speed, 2
+    Show) > `row`, by the menus' own reported rects: the button's popup is
+    level 0 (File, View), View's rows level 1, their choices level 2."""
+    lay = wait_layout(dbg, lambda l: f"toolbar.button{PERF_MENU}" in l)
+    at = lay.get(f"toolbar.button{PERF_MENU if lay.get('page') == 1 else PROCS_MENU}")
+    for key in ("menu.item0.1", f"menu.item1.{sub}", f"menu.item2.{row}"):
+        if not at:
+            return False
+        _layout.pop(key, None)
+        dbg.send("gui click %d %d" % (cx + at[0] + at[2] // 2, cy + at[1] + at[3] // 2))
+        dbg.settle()
+        at = wait_layout(dbg, lambda l: key in l).get(key)
+    if not at:
         return False
-    _layout.pop(f"menu.item0.{sub}", None)
-    _layout.pop(f"menu.item1.{row}", None)
-    dbg.send("gui click %d %d" % (cx + t[0] + t[2] // 2, cy + t[1] + t[3] // 2))
-    dbg.settle()
-    lay = wait_layout(dbg, lambda l: f"menu.item0.{sub}" in l)
-    it = lay.get(f"menu.item0.{sub}")
-    if not it:
-        return False
-    dbg.send("gui click %d %d" % (cx + it[0] + it[2] // 2, cy + it[1] + it[3] // 2))
-    dbg.settle()
-    lay = wait_layout(dbg, lambda l: f"menu.item1.{row}" in l)
-    sp = lay.get(f"menu.item1.{row}")
-    if not sp:
-        return False
-    dbg.send("gui click %d %d" % (cx + sp[0] + sp[2] // 2, cy + sp[1] + sp[3] // 2))
+    dbg.send("gui click %d %d" % (cx + at[0] + at[2] // 2, cy + at[1] + at[3] // 2))
     dbg.settle()
     return True
 
@@ -434,6 +439,19 @@ def check_glide(dbg, qmp, win, tmp):
     mark()
     dbg.key(KEY_F5)
     check("Refresh now (F5) samples once while Paused", wait_log(dbg, "taskmgr: refreshed"))
+    # A tooltip comes up on a tick, and a Paused app ticks once a minute.
+    rail, rh = _layout["rail"], _layout["rail.row_h"]
+    _layout.pop("rail.tip", None)
+    dbg.warp_cursor(qmp, cx + rail[0] + rail[2] // 2, cy + rail[1] + rh // 2)
+    lay = wait_layout(dbg, lambda l: l.get("rail.tip") == "Processes")
+    check("...and the rail's tooltip still comes up", lay.get("rail.tip") == "Processes", f"tip={lay.get('rail.tip')}")
+    # The bar's own Update speed switch.
+    mark()
+    slot = _layout.get("speed.slot2")
+    if check("the bar holds an Update speed switch", slot):
+        dbg.send("gui click %d %d" % (cx + slot[0] + slot[2] // 2, cy + slot[1] + slot[3] // 2))
+        dbg.settle()
+        check("...and Low in it is the menu's Low", wait_log(dbg, "taskmgr: update speed low, interval 4000 ms"))
     # Normal last: the reopen below must bring it back (a persisted view
     # state is visited and restored -- docs/conventions/INDEX.md).
     mark()
@@ -491,9 +509,20 @@ def main():
         return (r[0] + r[2] // 2, r[1] + r[3] // 2)
 
     def row_y(view_index):
-        tx, ty, _, _ = _layout["table"]
-        return ty + _layout["table.header_h"] + _layout["table.row_h"] * view_index \
-            + _layout["table.row_h"] // 2
+        """The middle of a row, scrolled into view first: the list is longer
+        than the window. The wheel goes where the REAL pointer is."""
+        tx, ty, tw, th = _layout["table"]
+        rh, first = _layout["table.row_h"], ty + _layout["table.header_h"]
+        page = (ty + th - first) // rh
+        for _ in range(20):
+            layout(dbg)
+            top = _layout.get("table.top", 0)
+            if top <= view_index < top + page:
+                break
+            dbg.warp_cursor(qmp, cx + tx + tw // 2, cy + first + rh)
+            dbg.wheel(1 if view_index < top else -1)
+            wait_layout(dbg, lambda l: l.get("table.top", 0) != top, timeout=2.0)
+        return first + rh * (view_index - _layout.get("table.top", 0)) + rh // 2
 
     check("it lists more than one process", lay.get("rows", 0) >= 2, f"{lay.get('rows')} rows")
 
@@ -558,7 +587,7 @@ def main():
               order.index(desktop_pid) < order.index(victim_pid), f"order={order}")
         # Fold the desktop: its row's expander is one indent in (init is
         # depth 0, the desktop depth 1); an indent is the font's height.
-        indent = _layout["table.row_h"] - 4
+        indent = round(_layout["table.row_h"] * 4 / 7)   # tm_row_h()'s own share
         d = order.index(desktop_pid)
         mark()
         click((_layout["table.col0"][0] + 4 + indent + indent // 2, row_y(d)))
@@ -567,22 +596,17 @@ def main():
               wait_log(dbg, f"toggled pid {desktop_pid}")
               and victim_pid not in folded.get("order", []),
               f"order={folded.get('order')}")
-        # AN ARM MUST NOT FOLLOW A MOVED SELECTION. With the desktop
-        # folded, arm Force Quit on its child in List view, then go back
-        # to Tree: the table moves the selection to the desktop, and the
-        # arm must be dropped -- or the next "Confirm?" kills the desktop.
-        # Asserted on the app's disarm line, never by clicking Confirm.
+        # THE SELECTION MOVES TO THE PARENT when its row folds away: select
+        # the child in List view, then go back to Tree.
         set_view(2, "List")
         lo = wait_layout(dbg, lambda l: victim_pid in l.get("order", []))
         mark()
         click((_layout["table"][0] + 60, row_y(lo["order"].index(victim_pid))))
         wait_log(dbg, f"selected pid {victim_pid}")
-        click(centre(_layout["btn_kill"]))
-        armed = wait_log(dbg, f"armed kill pid {victim_pid}")
+        mark()
         set_view(1, "Tree")
-        check("an armed Force Quit is DROPPED when folding moves the selection",
-              armed and wait_log(dbg, f"disarmed, selection moved to pid {desktop_pid}"),
-              f"armed={armed}")
+        check("folding a selected child away moves the selection to its parent",
+              wait_log(dbg, f"selection moved to pid {desktop_pid}"))
         order = wait_layout(dbg, lambda l: l.get("viewmode") == "Tree").get("order", order)
         d = order.index(desktop_pid)
         click((_layout["table.col0"][0] + 4 + indent + indent // 2, row_y(d)))
@@ -647,8 +671,8 @@ def main():
           wait_log(dbg, f"selected pid {victim_pid}"), "`u` did not select uidemo")
 
     # --- Stop and Continue ---------------------------------------------------
-    stop = _layout.get("btn_stop")
-    if check("it reported its buttons", stop and "btn_kill" in _layout):
+    stop = _layout.get(f"toolbar.button{STOP}")
+    if check("it reported its buttons", stop and f"toolbar.button{KILL}" in _layout):
         mark()
         click(centre(stop))
         wait_log(dbg, f"stopped pid {victim_pid}")
@@ -664,19 +688,29 @@ def main():
         check("the same button now continues it", proc_state(dbg, victim_pid) not in (None, "stopped"),
               f"ps state {proc_state(dbg, victim_pid)}")
 
-        # --- Force Quit: arm, then commit ---------------------------------
-        before_count = dbg.json("gui windows --json")["count"]
-        mark()
-        click(centre(_layout["btn_kill"]))
-        wait_log(dbg, "taskmgr: armed")
-        check("one click ARMS and kills nothing",
-              dbg.json("gui windows --json")["count"] == before_count)
-        click(centre(_layout["btn_kill"]))
-        deadline = time.time() + 5.0
-        while dbg.json("gui windows --json")["count"] != before_count - 1 and time.time() < deadline:
-            time.sleep(0.05)
-        check("the second click ends the process",
-              dbg.json("gui windows --json")["count"] == before_count - 1)
+        # --- Force Quit: asked about, by name -----------------------------
+        #
+        # The box logs its layout once: a second one that is the same logs
+        # nothing, so both buttons are read from the first -- and nothing may
+        # read (and so clear) the log between the click and that.
+        rects = {}
+
+        def ask(label):
+            dbg.send("gui click %d %d" % (cx + button(KILL)[0] + 20, cy + button(KILL)[1] + 14))
+            dbg.settle()
+            for b in ("Cancel", "Force Quit"):
+                rects[b] = rects.get(b) or dbg.msgbox_button("Force Quit", b)
+            r = rects[label]
+            if not r or not dbg.wait_window("Force Quit", 10.0):
+                return False
+            dbg.click(r["x"] + r["w"] // 2, r["y"] + r["h"] // 2)
+            return dbg.wait_gone("Force Quit", 10.0)
+        check("Force Quit opens a dialog, and Cancel closes it", ask("Cancel"))
+        check("...with the process left alone", wait_log(dbg, f"kept pid {victim_pid}")
+              and proc_state(dbg, victim_pid) is not None, f"ps state {proc_state(dbg, victim_pid)}")
+        check("Force Quit in the dialog answers it", ask("Force Quit"))
+        check("...ends the process", harness.poll(lambda: proc_state(dbg, victim_pid) is None, 5.0),
+              f"ps state {proc_state(dbg, victim_pid)}")
         check("...and says so in the log", wait_log(dbg, f"killed pid {victim_pid}"))
 
     # --- the context menu's "Go to service" -----------------------------
@@ -745,17 +779,30 @@ def main():
     order = wait_layout(dbg, lambda l: -1 in l.get("order", [])).get("order", [])
     check("Processes lists Kernel, Graphics and Shared memory as rows",
           all(k in order for k in (-1, -2, -3)), f"order={order}")
-    if -1 in order and "btn_kill" in _layout:
+    if -1 in order and f"toolbar.button{KILL}" in _layout:
         mark()
         click((_layout["table"][0] + 60, row_y(order.index(-1))))
         check("the Kernel row can be selected", wait_log(dbg, "selected pid -1"))
         mark()
-        click(centre(_layout["btn_kill"]))
-        click(centre(_layout["btn_kill"]))
+        click(centre(button(KILL)))
         dbg.settle(1.0)
-        time.sleep(1.0)
-        armed = log_has(dbg, "armed kill pid -1") or log_has(dbg, "killed pid -1")
-        check("Force Quit does nothing to a kind row", not armed)
+        check("Force Quit is greyed for a kind row: nothing asked",
+              window(dbg, "Force Quit") is None and not log_has(dbg, "asking to kill"))
+
+    # --- the details pane's toggle: the bar's button, and F9 -----------------
+    def details_w():
+        return _layout["table"][2]
+    wide = details_w()
+    mark()
+    click(centre(button(DETAILS)))
+    lay = wait_layout(dbg, lambda l: l["table"][2] > wide)
+    check("the Details button hides the pane, and the table takes its room", lay["table"][2] > wide,
+          f"{wide} -> {lay['table'][2]}")
+    check("...saved", "details=off" in (dbg.send("sh cat /home/user/.config/taskmgr.conf") or ""))
+    dbg.key(KEY_F9)
+    dbg.settle()
+    lay = wait_layout(dbg, lambda l: l["table"][2] == wide)
+    check("F9 brings it back", lay["table"][2] == wide, f"{lay['table'][2]}, was {wide}")
 
     # --- View > Show: whose processes ------------------------------------------
     #
@@ -807,6 +854,11 @@ def main():
     rail = _layout.get("rail")
     rh = _layout.get("rail.row_h")
     if check("it reported its navigation rail", rail and rh):
+        # The rail is icons only: a page's name is its tooltip, on the REAL
+        # pointer's hover.
+        dbg.warp_cursor(qmp, cx + rail[0] + rail[2] // 2, cy + rail[1] + 2 * rh + rh // 2)
+        lay = wait_layout(dbg, lambda l: l.get("rail.tip") == "Services")
+        check("resting on the rail names the page", lay.get("rail.tip") == "Services", f"tip={lay.get('rail.tip')}")
         click((rail[0] + rail[2] // 2, rail[1] + rh + rh // 2))
         lay = wait_layout(dbg, lambda l: l.get("page") == 1 and "devices" in l)
         check("the rail opens Performance", lay.get("page") == 1, f"page={lay.get('page')}")
@@ -905,7 +957,7 @@ def main():
             click((st[0] + 40, y))
             check(f"clicking {SERVICE}'s row selects it", wait_log(dbg, f"service selected {SERVICE}"))
             mark()
-            click(centre(_layout["svc_stop"]))
+            click(centre(button(SVC_STOP)))
             deadline = time.time() + 5.0
             while service_state(dbg, SERVICE) != "stopped" and time.time() < deadline:
                 time.sleep(0.2)
@@ -920,16 +972,16 @@ def main():
             # Task Manager's own view must have caught up, or Start is
             # still greyed out and the click is rightly ignored.
             wait_log(dbg, f"service {SERVICE} state stopped")
-            click(centre(_layout["svc_start"]))
+            click(centre(button(SVC_START)))
             deadline = time.time() + 5.0
             while service_state(dbg, SERVICE) != "running" and time.time() < deadline:
                 time.sleep(0.2)
             ok = service_state(dbg, SERVICE) == "running"
             why = "" if ok else " | " + " ; ".join(
                 l.strip() for l in (dbg.send("sh dmesg") or "").splitlines()
-                if "taskmgr: service" in l or "taskmgr: layout svc_start" in l)[-600:]
+                if "taskmgr: service" in l)[-600:]
             check("Start brings it back", ok, f"{service_state(dbg, SERVICE)}{why} | "
-                  f"clicked svc_start at {_layout.get('svc_start')}")
+                  f"clicked svc_start at {button(SVC_START)}")
         else:
             check(f"{SERVICE} is listed and running, to stop and start", False, f"{names}")
 
@@ -1000,19 +1052,18 @@ def main():
     _layout.clear()
     dbg.spawn(TASKMGR, "Task Manager")
     narrow = wait_layout(dbg, lambda l: "table.col0" in l and "table.row_h" in l
-                         and "btn_kill" in l
+                         and f"toolbar.button{PROCS_MENU}" in l
                          and l["table.col0"][2] >= 4 * l["table.row_h"], timeout=5.0)
     w = window(dbg)
     name_w = narrow.get("table.col0", (0, 0, 0, 0))[2]
-    bk = narrow.get("btn_kill", (0, 0, 0, 0))
+    bk = [narrow.get(f"toolbar.button{i}", (0, 0, 0, 0)) for i in (KILL, PROCS_MENU)]
     check("a remembered 600 px size: Name keeps its room",
           w is not None and name_w >= 4 * narrow.get("table.row_h", 99),
           f"window {w and w['w']} px, Name {name_w} px")
-    # ...and the toolbar is all there: the window's minimum clamps a size
-    # that would push Force Quit past the edge.
-    check("...and Force Quit is inside the window",
-          w is not None and bk[0] + bk[2] <= w["content"]["w"],
-          f"Force Quit ends at {bk[0] + bk[2]} of {w and w['content']['w']}")
+    # ...and the bar is all there: the filter gives way, nothing folds.
+    check("...and Force Quit and the menu button are in the bar, inside the window",
+          w is not None and all(b[2] > 0 and b[0] + b[2] <= w["content"]["w"] for b in bk),
+          f"{bk} of {w and w['content']['w']}")
     check("...and its update speed: Normal, chosen before it closed",
           wait_log(dbg, "taskmgr: update speed normal, interval 1000 ms"))
     # High again, as every later run expects.

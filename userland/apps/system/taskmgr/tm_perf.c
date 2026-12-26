@@ -29,6 +29,8 @@
 #include "ui/uui_layout.h"
 #include "ui/uui_stackbar.h"   // Memory's composition
 #include "ui/uui_label.h"
+#include "ui/uui_segmented.h"
+#include "ui/uui_toolbar.h"
 #include "ui/uui_chart.h"
 #include "ui/uui_table.h"
 #include "ui/uui_focus.h"
@@ -41,7 +43,7 @@
 #include "query_abi.h"
 #include "apps/system/taskmgr/tm_internal.h"
 
-enum { ID_DEVICES = TM_ID_PERF, ID_CHART, ID_CONNS, ID_OPS, ID_TOP };
+enum { ID_DEVICES = TM_ID_PERF, ID_CHART, ID_CONNS, ID_OPS, ID_TOP, ID_SPEED };
 
 // The list's ORDER is not this enum's: Temperature sits under CPU when
 // the machine has a sensor (dev_of() finds a kind).
@@ -159,6 +161,7 @@ static struct dev *net_dev(const char *card) {
     uui_chart_set_interval(&d->chart, (int)tm_interval_ms());
     uui_chart_set_scale(&d->chart, 0);
     uui_chart_set_smooth(&d->chart, g_smooth);
+    d->chart.card = 1;
     return d;
 }
 
@@ -406,8 +409,7 @@ static int32_t spark_col(const struct uui_chart *c, int w) {
 }
 static void spark(struct ugfx_surface *s, int x, int y, int w, int h, const struct uui_chart *c,
                   int shift) {
-    ugfx_fill_rect(s, x, y, w, h, UTHEME_WHITE);
-    ugfx_draw_rect(s, x, y, w, h, UTHEME_OUTLINE);
+    uui_card_frame(s, x, y, w, h, uui_control_radius(0), UTHEME_SEPARATOR, UTHEME_WHITE);
     int n = c->count < SPARK_N ? c->count : SPARK_N;
     if (n < 2) return;
     int behind = c->smooth && spark_col(c, w) >= UUI_CHART_GLIDE_MIN_Q16;
@@ -439,7 +441,9 @@ static void dl_draw(struct ugfx_surface *s, const void *w) {
                     : i == l->hovered ? uui_state_bg(UTHEME_PANEL_BG, UUI_STATE_HOVER)
                     : UTHEME_PANEL_BG;
         int p = pad();
-        ugfx_fill_rect(s, l->x, y, l->w, ih - p / 2, bg);
+        if (i == g_sel) uui_select_fill(s, l->x, y, l->w, ih - p / 2, l->focused);   // its edge is the focus ring
+        else ugfx_fill_rect(s, l->x, y, l->w, ih - p / 2, UTHEME_PANEL_BG);
+        if (i != g_sel && i == l->hovered) uui_fill_round_rect(s, l->x, y, l->w, ih - p / 2, uui_select_radius(0), bg);
         int sw = spark_w(), sx = l->x + p;
         spark(s, sx, y + p, sw, ih - 2 * p, &g_dev[i].chart, g_dev[i].spark_shift);
         int tx = sx + sw + 2 * p, avail = l->x + l->w - tx - p;
@@ -452,7 +456,6 @@ static void dl_draw(struct ugfx_surface *s, const void *w) {
         ugfx_draw_string_clipped(s, tx, ty + ch, avail, g_dev[i].line1, dim, bg);
         ugfx_draw_string_clipped(s, tx, ty + 2 * ch, avail, g_dev[i].line2, dim, bg);
     }
-    if (l->focused && g_sel >= 0) uui_focus_ring(s, l->x, l->y + g_sel * ih, l->w, ih - pad() / 2);
 }
 
 static int dl_hit(const void *w, int cx, int cy) {
@@ -862,6 +865,8 @@ static struct uui_item CHART_ITEMS[2];
 static struct uui_layout CHART_ROW;
 static struct uui_item SIDE_ITEMS[7];
 static struct uui_layout SIDE;
+static struct uui_item DEVS_ITEMS[1];   // the device list, in a margin
+static struct uui_layout DEVS;
 static struct uui_item PAGE_ITEMS[2];
 static struct uui_layout PAGE;
 static struct uui_item g_root = { .ops = &uui_layout_ops, .widget = &PAGE, .name = "perf" };
@@ -898,8 +903,30 @@ static void select_dev(int i) {
     ulogf("taskmgr: subtitle %s\n", g_subtitle_text);
 }
 
+// --- its bar: the update speed, and Refresh ---
+
+static const char *const SPEED_NAMES[TM_SPEEDS] = { "High", "Normal", "Low", "Paused" };
+static struct uui_label g_name, g_speed_label;
+static struct uui_segmented g_speedsel;
+static struct uui_item BAR_CONTROLS[3];
+static const struct uui_toolbar_item BAR[] = {
+    { .code = 0, .flags = UUI_TB_CONTROL },   // the page's name
+    { .code = 1, .flags = UUI_TB_CONTROL | UUI_TB_END },
+    { .code = 2, .flags = UUI_TB_CONTROL },
+    { "tb-refresh", "Read everything again now (F5)", TM_CMD_REFRESH, "Refresh", 0, 0, UTHEME_ACT_NAV },
+    UUI_TOOLBAR_SEP,
+    { "tb-menu", "Menu", UUI_CMD_MENU, 0, 0, 0, 0 },
+};
+
+void tm_perf_show_speed(int speed) { g_speedsel.selected = speed; }
+
 static int on_widget(struct uapp *a, int id, int reason) {
-    (void)a; (void)reason;
+    (void)reason;
+    if (id == ID_SPEED) {
+        // Reported for a hover too: only a CHOICE sets it.
+        if (g_speedsel.selected >= 0 && g_speedsel.selected != tm_speed()) tm_set_speed(a, g_speedsel.selected);
+        return 1;
+    }
     if (id == ID_DEVICES) return 1;   // select_dev() already ran from the press or key
     if (id == ID_CHART || id == ID_OPS || id == ID_TOP) return 1;
     return 0;
@@ -918,9 +945,15 @@ static void page_open(struct uapp *a) {
 }
 
 static int focusables(struct uui_focusable *out, int cap) {
-    if (cap < 1) return 0;
-    out[0] = (struct uui_focusable){ &g_list, &devlist_ops };
-    return 1;
+    int n = 0;
+    if (n < cap) out[n++] = (struct uui_focusable){ &g_list, &devlist_ops };
+    if (n < cap) out[n++] = (struct uui_focusable){ &g_speedsel, &uui_segmented_ops };
+    return n;
+}
+
+// The rule between the devices and the page.
+static void draw(struct ugfx_surface *s) {
+    ugfx_fill_rect(s, DEVS.x + DEVS.w, PAGE.y, 1, PAGE.h, UTHEME_SEPARATOR);
 }
 
 void tm_perf_init(struct tm_page *page) {
@@ -930,7 +963,7 @@ void tm_perf_init(struct tm_page *page) {
 
     // Temperature only where something measures it: a firmware zone
     // (the AML interpreter) or the CPU's own sensors -- never in a guest.
-    static const struct { enum dev_kind kind; const char *name, *chart; } DEVS[] = {
+    static const struct { enum dev_kind kind; const char *name, *chart; } KINDS[] = {
         { DEV_CPU, "CPU", "Utilization, each logical CPU" },
         { DEV_TEMP, "Temperature", "Temperature, each sensor" },
         { DEV_MEM, "Memory", "In use" },
@@ -938,14 +971,15 @@ void tm_perf_init(struct tm_page *page) {
     };
     int sensors = read_therm();
     g_ndev = 0;
-    for (unsigned i = 0; i < sizeof DEVS / sizeof DEVS[0]; i++) {
-        if (DEVS[i].kind == DEV_TEMP && !sensors) continue;
+    for (unsigned i = 0; i < sizeof KINDS / sizeof KINDS[0]; i++) {
+        if (KINDS[i].kind == DEV_TEMP && !sensors) continue;
         struct dev *d = &g_dev[g_ndev++];
         memset(d, 0, sizeof *d);
-        d->kind = DEVS[i].kind;
-        strlcpy(d->name, DEVS[i].name, sizeof d->name);
-        uui_chart_init(&d->chart, DEVS[i].chart);
+        d->kind = KINDS[i].kind;
+        strlcpy(d->name, KINDS[i].name, sizeof d->name);
+        uui_chart_init(&d->chart, KINDS[i].chart);
         uui_chart_set_interval(&d->chart, (int)tm_interval_ms());
+        d->chart.card = 1;
     }
     uui_chart_set_scale(&dev_of(DEV_CPU)->chart, 100);
     dev_of(DEV_CPU)->chart.legend_widest = "100%";
@@ -985,6 +1019,7 @@ void tm_perf_init(struct tm_page *page) {
     uui_chart_init(&g_ops_chart, "Operations (darker: write)");
     uui_chart_set_interval(&g_ops_chart, (int)tm_interval_ms());
     uui_chart_set_scale(&g_ops_chart, 0);
+    g_ops_chart.card = 1;
     uui_chart_set_value(&g_ops_chart, g_ops_val);
     CHART_ITEMS[0] = (struct uui_item){ .ops = &uui_chart_ops, .widget = &g_dev[0].chart,
                                          .id = ID_CHART, .name = "perfchart",
@@ -1018,17 +1053,30 @@ void tm_perf_init(struct tm_page *page) {
     SIDE_ITEMS[6] = (struct uui_item){ .ops = &uui_table_ops, .widget = &g_toptable,
                                         .id = ID_TOP, .name = "topdisk",
                                         .flags = UUI_FILL_W | UUI_FILL_H, .hidden = 1 };
-    SIDE = (struct uui_layout){ .dir = UUI_COLUMN, .items = SIDE_ITEMS,
+    SIDE = (struct uui_layout){ .dir = UUI_COLUMN, .items = SIDE_ITEMS, .margin = 80, .margin_unit = UUI_LH,
+                                .margin_x = 100, .margin_x_unit = UUI_LH, .gap = 65, .gap_unit = UUI_LH,
                                 .count = (int)(sizeof SIDE_ITEMS / sizeof SIDE_ITEMS[0]) };
 
-    PAGE_ITEMS[0] = (struct uui_item){ .ops = &devlist_ops, .widget = &g_list, .id = ID_DEVICES,
-                                        .name = "devices", .flags = UUI_FILL_H };
+    DEVS_ITEMS[0] = (struct uui_item){ .ops = &devlist_ops, .widget = &g_list, .id = ID_DEVICES,
+                                        .name = "devices", .flags = UUI_FILL_H | UUI_FILL_W };
+    DEVS = (struct uui_layout){ .dir = UUI_COLUMN, .items = DEVS_ITEMS, .count = 1, .margin = 50, .margin_unit = UUI_LH };
+    PAGE_ITEMS[0] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &DEVS, .flags = UUI_FILL_H };
     PAGE_ITEMS[1] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &SIDE,
                                         .flags = UUI_FILL_W | UUI_FILL_H };
-    PAGE = (struct uui_layout){ .dir = UUI_ROW, .items = PAGE_ITEMS, .count = 2 };
+    PAGE = (struct uui_layout){ .dir = UUI_ROW, .items = PAGE_ITEMS, .count = 2, .gap = 1 };
+
+    tm_bar_title(&BAR_CONTROLS[0], &g_name, "Performance");
+    uui_label_init(&g_speed_label, "Update speed");
+    g_speed_label.dim = 1;
+    BAR_CONTROLS[1] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_speed_label };
+    uui_segmented_init(&g_speedsel, SPEED_NAMES, TM_SPEEDS, tm_speed());
+    BAR_CONTROLS[2] = (struct uui_item){ .ops = &uui_segmented_ops, .widget = &g_speedsel,
+                                          .id = ID_SPEED, .name = "speed" };
 
     *page = (struct tm_page){
         .label = "Performance", .icon = "tb-chart", .root = &g_root,
         .open = page_open, .tick = tick, .widget = on_widget, .focusables = focusables,
+        .bar = BAR, .bar_count = (int)(sizeof BAR / sizeof BAR[0]),
+        .bar_controls = BAR_CONTROLS, .bar_control_count = 3, .draw = draw,
     };
 }

@@ -119,6 +119,9 @@ struct uui_chart {
     // small boxed grid reads as an empty table rather than as a series.
     // Tufte's point, and what every sparkline in a dashboard does.
     int compact;
+    // A CARD: the frame's corners rounded and its edge a soft hairline, for
+    // a chart standing on a page of its own. Set after init.
+    int card;
 
     // UUI_COLOR_UNSET lets the theme answer at DRAW time -- see utheme.h
     // on why a widget must not resolve its colours when it is built.

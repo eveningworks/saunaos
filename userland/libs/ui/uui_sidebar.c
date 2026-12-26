@@ -44,6 +44,8 @@ void uui_sidebar_init(struct uui_sidebar *s, int x, int y, int w, int h,
     s->navview = 0;
     s->activated = 0;
     s->enter_activates = 0;
+    s->icons_only = 0;
+    uui_tip_init(&s->tip);
     uui_sbar_init(&s->sb);
     // The theme's, resolved at draw (ui/utheme.h's UUI_COLOR): see
     // heading_colour() for the one that is not a role of its own.
@@ -69,6 +71,7 @@ void uui_sidebar_set_rows(struct uui_sidebar *s,
     s->rows = rows;
     s->count = count;
     s->hovered = -1;
+    uui_tip_hover(&s->tip, -1);
     clamp_top(s);
     s->selected = -1;
     if (keep < 0 || !uui_sidebar_select_id(s, keep))
@@ -101,6 +104,7 @@ int uui_sidebar_select_id(struct uui_sidebar *s, int id) {
 
 int uui_sidebar_row_h(const struct uui_sidebar *s) {
     if (s->row_h > 0) return s->row_h;
+    if (s->icons_only) return ugfx_char_h() * 9 / 4;   // a square cell, near enough
     // A navigation view's rows are a pointer target first (WinUI's are
     // 36 px under 14 px text): the font's height and three quarters.
     int h = s->navview ? ugfx_char_h() * 7 / 4 : ugfx_char_h() + 6;
@@ -202,6 +206,11 @@ static int chevron_col(const struct uui_sidebar *s) {
 // its own captions, which is the bug that would be blamed on clipping.
 void uui_sidebar_natural_size(const struct uui_sidebar *s, int *out_w, int *out_h) {
     int widest = 0;
+    if (s->icons_only) {
+        if (out_w) *out_w = row_h(s) + 2 * UUI_SIDEBAR_PAD_X;
+        if (out_h) *out_h = row_h(s) * (s->count > 0 ? s->count : 1);
+        return;
+    }
     for (int i = 0; i < s->count; i++) {
         if (s->rows[i].kind == UUI_SIDEBAR_SEP) continue;
         int heading = bold_row(s, i);
@@ -249,6 +258,35 @@ static uint32_t heading_colour(const struct uui_sidebar *s) {
                      ugfx_blend(UTHEME_TEXT, utheme_current()->text_muted, 173));
 }
 
+// An icons-only row: the icon centred in a cell inset from the rail's
+// sides, the selection the design language's soft fill.
+static void cell_rect(const struct uui_sidebar *s, int ry, int w, int *x, int *y, int *cw, int *ch) {
+    *x = s->x + UUI_SIDEBAR_PAD_X;
+    *cw = w - 2 * UUI_SIDEBAR_PAD_X;
+    *y = ry + 1;
+    *ch = row_h(s) - 2;
+}
+
+static void draw_cell(struct ugfx_surface *surf, const struct uui_sidebar *s, int row, int ry, int w, uint32_t bg) {
+    int x, y, cw, ch;
+    cell_rect(s, ry, w, &x, &y, &cw, &ch);
+    if (cw <= 0 || !is_item(s, row)) return;
+    if (row == s->selected) uui_select_fill(surf, x, y, cw, ch, s->focused);
+    else if (row == s->hovered && !uui_row_draw(surf, x, y, cw, ch, bg, 0, 1))
+        uui_fill_round_rect(surf, x, y, cw, ch, uui_select_radius(0), uui_row_hover_bg(bg));
+    const struct uimg *ic = s->rows[row].icon ? icon_get(s->rows[row].icon, ugfx_char_h() + 2) : 0;
+    if (!ic) return;
+    int ix = x + (cw - ic->w) / 2, iy = y + (ch - ic->h) / 2;
+    // The icon is all the row has: a glyph takes the ink that shows on its
+    // ground, the dark theme's or a dark selection's.
+    int on = row == s->selected;
+    uint32_t ink, fg = on ? UUI_COLOR(s->sel_fg, UTHEME_SELECTION_TEXT) : UUI_COLOR(s->fg, UTHEME_TEXT);
+    if (uui_glyph_ink(s->rows[row].icon, fg, on ? UTHEME_SELECTION : bg, &ink))
+        ugfx_blit_tinted(surf, ix, iy, ic->w, ic->h, ic->px, ic->w, ink);
+    else
+        ugfx_blit_alpha(surf, ix, iy, ic->w, ic->h, ic->px, ic->w);
+}
+
 void uui_sidebar_draw(struct ugfx_surface *surf, const struct uui_sidebar *s) {
     uint32_t bg = s->well ? UTHEME_WHITE : UUI_COLOR(s->bg, ugfx_blend(UTHEME_PANEL_BG, UTHEME_WHITE, 141));
     uint32_t fg = UUI_COLOR(s->fg, UTHEME_TEXT), heading_fg = heading_colour(s);
@@ -278,6 +316,11 @@ void uui_sidebar_draw(struct ugfx_surface *surf, const struct uui_sidebar *s) {
             int inset = UUI_SIDEBAR_PAD_X * 2;
             ugfx_fill_rect(surf, s->x + inset, ry + rh / 2,
                             s->w - bar - inset * 2, 1, heading_fg);
+            continue;
+        }
+        if (s->icons_only) {
+            if (row == s->selected) sel_ry = ry;
+            draw_cell(surf, s, row, ry, s->w - bar, bg);
             continue;
         }
         int heading = bold_row(s, row);
@@ -358,7 +401,7 @@ void uui_sidebar_draw(struct ugfx_surface *surf, const struct uui_sidebar *s) {
 
     // On the selected row, or round the pane when it is scrolled off --
     // see uui_listbox.c for why an indicator that can vanish is not one.
-    if (s->focused) {
+    if (s->focused && !(s->icons_only && sel_ry >= 0)) {   // a cell's edge is its ring
         if (sel_ry >= 0) uui_row_ring(surf, s->x, sel_ry, s->w - bar, rh);
         else             uui_focus_ring(surf, s->x, s->y, s->w, s->h);
     }
@@ -381,6 +424,7 @@ static int hover(struct uui_sidebar *s, int cx, int cy) {
     int row = uui_sidebar_hit(s, cx, cy);
     if (row == s->hovered) return 0;
     s->hovered = row;
+    uui_tip_hover(&s->tip, s->icons_only ? row : -1);
     return 1;
 }
 
@@ -396,6 +440,7 @@ int uui_sidebar_press(struct uui_sidebar *s, int cx, int cy) {
     int row = uui_sidebar_hit(s, cx, cy);
     if (row < 0) return 0;
     s->selected = row;
+    uui_tip_hover(&s->tip, -1);   // answered: not again until the pointer moves to another
     return 1;
 }
 
@@ -404,7 +449,7 @@ int uui_sidebar_motion(struct uui_sidebar *s, int cx, int cy, unsigned buttons) 
     int r = uui_sbar_motion(&s->sb, cx, cy, buttons);
     if (r & UUI_SBAR_MOVED) s->top = s->sb.top;
     if (r & UUI_SBAR_TOOK) {
-        if (s->hovered != -1) { s->hovered = -1; r |= UUI_SBAR_REDRAW; }
+        if (s->hovered != -1) { s->hovered = -1; uui_tip_hover(&s->tip, -1); r |= UUI_SBAR_REDRAW; }
         return (r & (UUI_SBAR_MOVED | UUI_SBAR_REDRAW)) != 0;
     }
     if (r & UUI_SBAR_REDRAW) { hover(s, cx, cy); return 1; }
@@ -472,6 +517,43 @@ int uui_sidebar_key(struct uui_sidebar *s, int key, unsigned mods) {
     return 0;
 }
 
+// --- an icons-only sidebar's tooltip -------------------------------------
+
+// The hovered row's label and its rect; NULL when no tip belongs there.
+static const char *tip_at(const struct uui_sidebar *s, int *ry) {
+    if (!s->icons_only || !is_item(s, s->tip.key) || s->tip.key < s->top) return 0;
+    *ry = s->y + (s->tip.key - s->top) * row_h(s);
+    return s->rows[s->tip.key].label;
+}
+
+int uui_sidebar_tick(struct uui_sidebar *s) {
+    int ry = 0;
+    const char *text = tip_at(s, &ry);
+    return uui_tip_tick(&s->tip, text, s->x, ry, s->w, row_h(s), 1);
+}
+
+int uui_sidebar_tip_waiting(const struct uui_sidebar *s) {
+    int ry;
+    return uui_tip_waiting(&s->tip) && tip_at(s, &ry) != 0;
+}
+
+static void overlay_op(struct ugfx_surface *surf, const void *w) {
+    const struct uui_sidebar *s = w;
+    int ry;
+    const char *text = tip_at(s, &ry);
+    const struct utheme *th = utheme_current();
+    if (text) uui_tip_draw(surf, &s->tip, text, s->x, ry, s->w, row_h(s), 1, th->tooltip_bg, th->tooltip_text, th->outline);
+}
+
+// The sidebar's own rect, unless a tip is drawn in the window over what is
+// beside it: an overlay with no answer here repaints the whole window.
+static int damage_op(const void *w, int *x, int *y, int *dw, int *dh) {
+    const struct uui_sidebar *s = w;
+    if (s->tip.shown && !s->tip.popup) return 0;
+    *x = s->x; *y = s->y; *dw = s->w; *dh = s->h;
+    return 1;
+}
+
 // --- the ops table ------------------------------------------------------
 
 static void draw_op(struct ugfx_surface *surf, const void *w) {
@@ -500,11 +582,14 @@ static int wheel_op(void *w, int notches) { return uui_sidebar_wheel(w, notches)
 static int key_op(void *w, int key, unsigned mods) { return uui_sidebar_key(w, key, mods); }
 static void natural_op(const void *w, int *out_w, int *out_h) {
     uui_sidebar_natural_size((const struct uui_sidebar *)w, out_w, out_h);
+    if (((const struct uui_sidebar *)w)->icons_only) return;   // a rail, not a list: no well
     if (out_w) *out_w += 2 * uui_well();
     if (out_h) *out_h += 2 * uui_well();
 }
 static void set_geometry_op(void *w, int x, int y, int rw, int rh) {
-    uui_well_take(&((struct uui_sidebar *)w)->well, &x, &y, &rw, &rh);
+    struct uui_sidebar *s = w;
+    if (s->icons_only) s->well = 0;
+    else uui_well_take(&s->well, &x, &y, &rw, &rh);
     uui_sidebar_set_geometry(w, x, y, rw, rh);
 }
 
@@ -535,10 +620,15 @@ static void sb_describe(const void *w, const struct uui_describe *d) {
     uui_describe_int(d, "rows", s->count);
     uui_describe_int(d, "top", s->top);
     uui_describe_int(d, "selected", s->selected);
+    int ry;
+    const char *text = tip_at(s, &ry);
+    if (text && s->tip.shown) uui_describe_str(d, "tip", text);
 }
 
 const struct uui_widget_ops uui_sidebar_ops = {
     .draw = draw_op,
+    .draw_overlay = overlay_op,
+    .damage = damage_op,
     .accepts_focus = accepts_focus_op,
     .set_focused = set_focused_op,
     .hit = hit_op,
