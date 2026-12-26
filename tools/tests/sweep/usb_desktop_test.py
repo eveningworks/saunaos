@@ -62,7 +62,7 @@ import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
 HERE = toolpath.TOOLS
 REPO = os.path.dirname(HERE)
 from harness import Results, copy_disk, poll  # noqa: E402
-from port_guard import find_free_instance, instance_sock  # noqa: E402
+from port_guard import instance_sock, port_is_free  # noqa: E402
 from qmp_test import QMPSession  # noqa: E402
 from gui_debug import DebugConsole, enter_gui  # noqa: E402
 import filemanager_test as fm  # noqa: E402
@@ -130,6 +130,18 @@ def main():
         def drives():
             return dbg.json("gui drives --json")
 
+        def drives_when(want, timeout=10):
+            """drives() once want() holds of it, or as it stands at the end:
+            the list, the card and the shell's tray item each follow a mount
+            in their own time, up to a poll (a second) apart."""
+            last = {}
+
+            def look():
+                last["d"] = drives()
+                return want(last["d"])
+            poll(look, timeout)
+            return last["d"]
+
         def notice():
             return (dbg.json("gui state --json").get("notice") or {})
 
@@ -155,11 +167,11 @@ def main():
         # 2. plugged in: mounted, shown, and the flyout opens itself
         n0 = plug()
         mounted = poll(lambda: any(r["point"] == POINT for r in drives()["rows"]), 20)
-        d = drives()
+        d = drives_when(lambda d: d["open"] and not d["tray_hidden"])
         res.check("a stick plugged in is mounted at /media/<label> and listed",
                   mounted and d["rows"] and d["rows"][0]["title"] == LABEL, str(d)[:400])
         res.check("the tray item shows", not d["tray_hidden"], str(d)[:200])
-        res.check("the flyout opened itself", d["open"] and d["itself"], str(d)[:200])
+        res.check("the flyout opened itself", d["open"] and d["itself"], str(d))
         ls = sh(f"cat {POINT}/HELLO.TXT")
         res.check("the stick reads at its mount point", "hello from the desktop test" in ls, ls[-200:])
         shot_open = os.path.join(tmp, "open.png")
@@ -184,7 +196,7 @@ def main():
 
         # 4. Eject from the flyout
         dbg.click(d["tray"]["cx"], d["tray"]["cy"])
-        d = drives()
+        d = drives_when(lambda d: d["open"])
         res.check("a click on the tray icon opens it, not by itself", d["open"] and not d["itself"], str(d)[:200])
         dbg.logs("")   # drop what came before
         if a.positive_control:
@@ -230,31 +242,39 @@ def main():
                 dbg.logs("")
                 dbg.click(cx, cy)
                 def tree_rows():
-                    lay = fm.layout_now(dbg, win)
+                    # The newest report: the last one again when nothing was drawn since.
+                    lay = fm.layout_now(dbg, win, tries=1) or fm.last_layout()
                     return dict(lay.treerow) if lay else None
 
-                left = poll(lambda: (tree_rows() or {POINT: 1}).get(POINT) is None
-                            and POINT not in (tree_rows() or {}).values(), 15)
+                def left():
+                    rows = tree_rows()
+                    return rows and POINT not in rows.values() and not drives()["rows"]
                 res.check("its Eject button in the tree ejects it, and the row leaves",
-                          left and not drives()["rows"], str(tree_rows())[:300])
+                          poll(left, 15), str(tree_rows())[:300] + str(drives()["rows"])[:200])
                 logs = sh("dmesg")
                 res.check("the File Manager asked for the eject", "files: eject " + POINT in logs,
                           " | ".join(l for l in logs.splitlines() if "eject" in l)[-300:])
         pull(1)
 
         # 6. pulled without Eject
+        # Pulled once the COMPOSITOR's list holds it mounted -- the notice is
+        # worded from that list, the shell's rows run ahead of it, and the
+        # last stick must have left it first.
+        gone = poll(lambda: drives()["mounted"] == 0, 10)
         n2 = plug()
-        poll(lambda: any(r["point"] == POINT for r in drives()["rows"]), 20)
+        seen = poll(lambda: drives()["mounted"] == 1, 10)
         pull(n2)
         told = poll(lambda: notice().get("title") == f"{LABEL} was pulled out", 10)
-        res.check("pulled without Eject, the notice says so", told, str(notice())[:300])
+        res.check("pulled without Eject, the notice says so", gone and seen and told,
+                  f"gone {gone} seen {seen}: {notice().get('title')} | " + " | ".join(
+                      ln for ln in sh("dmesg").splitlines() if "wm: drives" in ln or "block: usb0" in ln)[-600:])
         tidy = poll(lambda: POINT not in sh("mount"), 10)
         res.check("and its mount is tidied away", tidy, sh("mount")[-300:])
 
         # 7. two volumes, one stick
         n3 = plug()
         both = poll(lambda: sum(1 for r in drives()["rows"] if r["point"].startswith("/media/TWO")) == 2, 20)
-        d = drives()
+        d = drives_when(lambda d: d["open"] and not d["tray_hidden"])
         rows = d["rows"]
         res.check("a two-volume stick's volumes are both mounted", both, str(rows)[:400])
         res.check("the header counts one stick, not two volumes", d.get("disks") == 1, str(d)[:200])
@@ -265,7 +285,7 @@ def main():
                   [r["title"] for r in rows[1:]] == ["TWOA", "TWOB"], str([r["title"] for r in rows]))
         if not d["open"]:
             dbg.click(d["tray"]["cx"], d["tray"]["cy"])
-            d = drives()
+            d = drives_when(lambda d: d["open"])
         if len(rows) == 3 and d["open"]:
             shot = os.path.join(tmp, "two.png")
             q.screenshot(shot)
@@ -298,7 +318,11 @@ def main():
         dbg = None
         subprocess.run(base + ["stop"], cwd=REPO, capture_output=True)
         started = False
-        slot = find_free_instance()
+        # Another slot: this one's ports linger a minute after its guest. EIGHT
+        # UP, not the lowest free one, which a second copy of this test may be
+        # about to start on.
+        slot = next((n for n in range(a.instance + 8, a.instance + 40, 8)
+                     if port_is_free(4445 + n) and port_is_free(5905 + n)), None)
         if slot is not None:
             base = [sys.executable, toolpath.tool("vm.py"), "--instance", str(slot)]
             r = subprocess.run(base + ["--disk", disk, "--mem", "1024", "--usb", "xhci",

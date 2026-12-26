@@ -313,10 +313,14 @@ def main():
     # host's speed: 16 MiB finished inside the fixed second this used to
     # wait, so Esc found nothing to stop and the check failed every run on
     # an idle host. Killed at once, the size costs nothing.
-    spawned = con.send("sh dmesg").count("diskmark: spawned")
+    # The LAST spawn's line, never a count of them: the ring drops the first
+    # run's as this one's arrives.
+    def last_spawn():
+        return this_run(con.send("sh dmesg")).split("\n", 1)[0]
+    spawned = last_spawn()
     choose_size_row(4)                                   # 1024 MiB
     con.click(ox + rx + rw // 2, oy + ry + rh // 2)
-    started = poll(lambda: con.send("sh dmesg").count("diskmark: spawned") > spawned, 15)
+    started = poll(lambda: last_spawn() not in ("", spawned), 15)
     check("the run to stop has started", bool(started))
     con.send("gui key 0x1b")   # Esc is Stop
     stopped = poll(lambda: "diskmark: stopped" in this_run(con.send("sh dmesg")), 30, step=1.0)
@@ -405,9 +409,16 @@ def main():
         opened = said("diskmark: folder chooser open at ")
         check("Choose folder... opens the chooser at Documents", opened[-1:] == ["/home/user/Documents"],
               f"{opened[-2:]}")
-        # The listing opens on "..": Down is the folder, Enter chooses it.
+        # The listing opens on "..": Down is the folder, Enter goes into it
+        # (as in the Open dialog), and Choose takes the folder shown.
         con.key("0xf781")
         con.key("0x0d")
+        con.settle()
+        ok = [l.split()[-4:] for l in con.send("sh dmesg").splitlines() if "filedialog: layout ok " in l]
+        dlg = con.window("Choose Test Folder")
+        if ok and dlg:
+            x, y, w, h = (int(n) for n in ok[-1])
+            con.click(dlg["content"]["x"] + x + w // 2, dlg["content"]["y"] + y + h // 2)
         con.settle()
         chosen = said("diskmark: location ")
         check("...and the folder chosen there is the location", chosen[-1:] == [folder], f"{chosen[-2:]}")

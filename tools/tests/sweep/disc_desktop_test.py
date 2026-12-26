@@ -146,6 +146,18 @@ def main():
         def drives():
             return dbg.json("gui drives --json")
 
+        def drives_when(want, timeout=10):
+            """drives() once want() holds of it, or as it stands at the end:
+            the list, the card and the shell's tray item each follow a mount
+            in their own time, up to a poll (a second) apart."""
+            last = {}
+
+            def look():
+                last["d"] = drives()
+                return want(last["d"])
+            poll(look, timeout)
+            return last["d"]
+
         def flog(match):
             """Log lines holding `match`: the File Manager's own transcript
             (filemanager_test's layout waits sweep every `files:` line into
@@ -339,14 +351,14 @@ def main():
         dbg.key(fm.K_ENTER)
         poll(lambda: mounted(), 20)
         rows = poll(lambda: [r for r in drives()["rows"] if r.get("image")], 10) or []
-        d = drives()
+        d = drives_when(lambda d: not d["tray_hidden"])
         res.check("the flyout lists the mounted image as its own row, with Open and Eject",
                   len(rows) == 1 and rows[0]["title"] == LABEL and "open" in rows[0] and "eject" in rows[0]
                   and rows[0]["point"] == POINT, str(d)[:400])
         res.check("...and the tray item shows, but the flyout did not open itself",
                   not d["tray_hidden"] and not d["open"] and d.get("self_opens") == 0, str(d)[:200])
         dbg.click(d["tray"]["cx"], d["tray"]["cy"])
-        d = drives()
+        d = drives_when(lambda d: d["open"])
         if res.check("a click on the tray icon opens it", d["open"], str(d)[:200]):
             box = (d["x"], d["y"], d["x"] + d["w"], d["y"] + d["h"])
             open_png = shot("flyout-open")
@@ -357,9 +369,9 @@ def main():
             gone = poll(lambda: not mounted() and not [r for r in drives()["rows"] if r.get("image")], 15)
             res.check("its Eject unmounts the image and the row goes", gone,
                       sh("mount")[-200:] + " | " + str(drives()["rows"])[:200])
-            res.check("the compositor asked automountd for it",
-                      any(f"eject image {POINT} asked" in ln for ln in flog("wm: drives:")),
-                      " | ".join(flog("wm: drives")[-3:]))
+            res.check("the desktop shell asked automountd for it",
+                      any(f"eject image {POINT} asked" in ln for ln in flog("deskshell: drives:")),
+                      " | ".join(flog("deskshell: drives")[-3:]))
             if drives()["open"]:
                 dbg.click(d["tray"]["cx"], d["tray"]["cy"])
             poll(lambda: not drives()["open"], 6)
@@ -368,8 +380,10 @@ def main():
             b_img = Image.open(closed_png).convert("RGB").crop(box)
             diff = ImageChops.difference(a_img, b_img).convert("L").point(lambda v: 255 if v > 24 else 0)
             changed = diff.histogram()[255] / max(1, box[2] - box[0]) / max(1, box[3] - box[1])
+            # A light card over a light window: its text, badge and lines are
+            # what differ, a tenth of it.
             res.check("the flyout was DRAWN where it said it was (its rect changes when it closes)",
-                      changed > 0.3, f"{changed:.2f} of the rect changed")
+                      changed > 0.05, f"{changed:.2f} of the rect changed")
     finally:
         if dbg:
             dbg.close()

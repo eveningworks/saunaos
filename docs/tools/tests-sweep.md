@@ -446,7 +446,7 @@ precondition from `tools/lib/preconditions.py`; missing is a SKIP),
   ZRLE check), and no Shift around a shifted character (the typing check
   read `echo vnc-typed-421`).
 - **`remote_test.py`** -- `telnetd`, `tftpd` and `remote.py` end to end
-  against a QEMU guest, including `sync --delete` (with a plain sync
+  against a QEMU guest (`--instance N`: copies run side by side), including `sync --delete` (with a plain sync
   as its control), a push to `/bin` with and without a password, and a
   whole `flash` through its restart, `/lib/libc.so` and the kernel in it:
   unchanged before, the flash's after. On demand: it boots its own guest
@@ -2019,7 +2019,7 @@ report is ON only after `enter_gui()`").
   volumes counted as one, drawn as its stick row (Eject) with each
   volume indented under it (Open; a card of its own, read from the
   pixels) and ejected whole. Last, a SECOND boot with a stick already in
-  the port, in a free slot of its own: listed, and once mounted the
+  the port, eight slots up: listed, and once mounted the
   flyout has not opened itself (`self_opens` 0). automountd is held back
   on that disk copy until the desktop is up, because QEMU otherwise
   mounts the stick first and the check could not see a flyout keyed on

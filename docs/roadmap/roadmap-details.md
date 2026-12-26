@@ -86,6 +86,7 @@ list below. The list is GENERATED; the text above it is hand-written.
 - Encryption at rest -- [details/storage.md](details/storage.md)
 - The File Manager lists a share on its UI thread, so a server that stops mid-listing freezes the window until the request times out -- [details/storage.md](details/storage.md)
 - A share that needs a password asks only in the File Manager -- another app opening a file there gets an error, with no prompt -- [details/storage.md](details/storage.md)
+- A changed setting makes every program ask for all settings again, the keyboard layouts listed once per layout -- [details/storage.md](details/storage.md)
 
 ## The GUI -- w16, DOS and Retro Launcher -- [details/gui-retro.md](details/gui-retro.md)
 

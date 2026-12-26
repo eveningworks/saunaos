@@ -55,6 +55,7 @@ that ship disabled, and takes about a minute.
 # iso` after it if that matters.
 RUNNER = {"covers": "telnetd, tftpd and tools/dev/remote.py end to end"}
 
+import argparse
 import hashlib
 import os
 import shutil
@@ -78,9 +79,9 @@ REMOTE = toolpath.tool("remote.py")
 TELNET_PORT = 2323
 TFTP_PORT = 6969
 
-# vm() passes no --instance, so the guest is slot 0 and its debug console
-# is that slot's serial socket. Named here rather than spelled, because
-# port_guard owns the mapping from a slot to its two endpoints.
+# The guest's slot (--instance): its debug console's socket and QMP port are
+# port_guard's to name, and both forwarded ports above move by it, vm.py's
+# rule for TFTP -- so several copies run side by side.
 INSTANCE = 0
 
 
@@ -102,7 +103,7 @@ DISK = None
 
 def vm(*args, timeout=180):
     disk = ["--disk", DISK] if DISK else []
-    return subprocess.run([sys.executable, VM, *disk, *args], cwd=REPO,
+    return subprocess.run([sys.executable, VM, "--instance", str(INSTANCE), *disk, *args], cwd=REPO,
                           capture_output=True, text=True, timeout=timeout)
 
 
@@ -227,7 +228,12 @@ def check_system_push(r, tmp):
 
 
 def main():
-    global DISK
+    global DISK, INSTANCE, TELNET_PORT, TFTP_PORT
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--instance", type=int, default=0, metavar="N", help="the VM slot (default: 0)")
+    INSTANCE = ap.parse_args().instance
+    TELNET_PORT += INSTANCE
+    TFTP_PORT += INSTANCE
     r = Result()
     tmp = scratch_dir("remote_test_")
     DISK = copy_disk(os.path.join(REPO, "disk.img"), os.path.join(tmp, "disk.img"))
@@ -345,6 +351,16 @@ def main():
         r.check("the replace leaves no .tftp-new or .tftp-old behind",
                 ".tftp-" not in listing.stdout,
                 listing.stdout.strip()[-300:])
+
+        # ...and a FOLDER of that name is refused, with what is in it: moving
+        # the old aside took the folder for the file it was replacing.
+        vm("exec", "mkdir -m 777 /tmp/rt_folder")
+        remote("put", over, "/tmp/rt_folder/kept.bin")
+        p = remote("put", over, "/tmp/rt_folder")
+        kept = vm("exec", "ls /tmp/rt_folder", "ls /tmp").stdout
+        r.check("a put over a folder is refused, and the folder keeps its files",
+                p.returncode != 0 and "is a folder" in p.stderr + p.stdout and "kept.bin" in kept
+                and ".tftp-" not in kept, (p.stdout + p.stderr)[-200:] + kept[-200:])
 
         # 6. OPTION NEGOTIATION (RFC 2347/2348/7440), in BOTH directions
         #    and including the fallback -- which is the half that can

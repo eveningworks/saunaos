@@ -711,3 +711,11 @@ Viewer opening `/net/photos/x.jpg` before anyone has signed in gets
 through GMountOperation); a system-wide answer is a session agent that
 smbfsd asks, as polkit's agent works. `smb login NAME` covers it from a
 shell.
+
+### A changed setting makes every program ask for all settings again, the keyboard layouts listed once per layout
+
+Measured 2026-12-27 while a stick's mount waited: after any setting changes each program reads every
+setting's INFO again, and `choice_count()` (`kernel/lib/setting.c`) numbers `keyboard.layout`'s choices
+through `kb_choice()` (`kernel/lib/keyboard_config.c`), which lists `/usr/share/kbs` from the start for
+each one. On a volume a writer held, the desktop shell's own thread waited 2.3 s for it; `toywm` reads on
+a worker. The list once per question, or the choices kept until the folder changes, would do.

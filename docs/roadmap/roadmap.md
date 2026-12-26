@@ -31,7 +31,7 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 3 -- the process model](#phase-3----the-process-model) | 22 | 56 |
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 16 | 8 |
-| [Storage](#storage) | 96 | 88 |
+| [Storage](#storage) | 97 | 88 |
 | [The GUI](#the-gui) | 276 | 462 |
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 56 | 112 |
@@ -39,7 +39,7 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 49 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **712** | **1197** |
+| **Total** | **713** | **1197** |
 <!-- END at-a-glance -->
 
 
@@ -303,6 +303,7 @@ No dependency on the phases above; ordered among themselves.
 - [ ] LBA48 addressing
 - [ ] TFS3's bitmap barrier, traded for replay reconciling the bitmaps -- a create pays one extra disk flush, a batch one
 - [ ] Mount NTFS read-only -- Disks names it since 2026-10-20 but cannot open it
+- [ ] A changed setting makes every program ask for all settings again, the keyboard layouts listed once per layout
 - [ ] A listing's size is 32 bits (`fs_list_cb`): an exFAT file of 4 GiB or more lists as 4 GiB -- `stat` is right
 - [ ] Grow the mounted system root -- the system disk is refused today; Windows' Extend Volume, `resize2fs` online
 - [ ] Disks: resize a partition a pending step creates or formats -- refused today; remove the step and queue it at the size wanted

@@ -242,7 +242,7 @@ def run(dbg, qmp, res, blank, shots=None):
 
     def click_check():
         # No settle(): Disks answers it only once the hold is over.
-        dbg.click(*lay.centre(f"toolbar.button {TB_CHECK}"))
+        dbg.click(*lay.centre(f"toolbar.button {TB_CHECK}"), settle=False)
 
     def release_volume():
         throttle(0)
