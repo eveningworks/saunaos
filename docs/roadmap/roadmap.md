@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 16 | 8 |
 | [Storage](#storage) | 96 | 88 |
-| [The GUI](#the-gui) | 273 | 458 |
+| [The GUI](#the-gui) | 275 | 459 |
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 56 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 49 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **709** | **1193** |
+| **Total** | **711** | **1194** |
 <!-- END at-a-glance -->
 
 
@@ -568,16 +568,18 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 ### Theme engine
 
-**Status (2026-12-26; `theme:`):** last shipped: stage 3 -- parts for the taskbar, its buttons, the Start button and the tray, and Start as cascading menus (`desktop.start.layout`), all given by Classic 95. Next: stage 4, a Parts page in the Theme Editor.
+**Status (2026-12-26; `theme:`):** last shipped: stage 4 -- the Theme Editor's Parts page (states, layers, a large preview) and the sizes, so all four stages are built; a scroll bar's arrow is drawn pressed. Next: not picked -- the items below.
 
-- [ ] Theme parts, stage 4: a Parts page in the Theme Editor -- a part, its states, its layers and a large preview
 - [ ] A Run dialog -- a command line from Start and Super+R, as Windows' and KRunner's; the cascading Start has no "Run..." for want of it
 - [ ] Hero, app and data cards and info bars take no theme part, and the file view, grid and log list no theme frame
-- [ ] A scroll bar's arrows have no pressed look and do not repeat while held
+- [ ] A scroll bar's arrows do not repeat while held -- one step a press; Windows repeats after a pause, and pages in the trough too
+- [ ] Theme Editor: draw a glyph and add a picture -- it picks among those the theme already has
+- [ ] Theme Editor: click a control in a sample window to edit its part
+- [ ] Theme Editor: undo -- Revert goes back to the saved file, all of it
 - [ ] A check box and a radio button have no held-down look -- they switch on the press; Windows 95 greys one until it is let go
 - [ ] Deleting an imported theme leaves its picture folder behind
 
-*3 done -- [roadmap-done.md](roadmap-done.md#theme-engine)*
+*4 done -- [roadmap-done.md](roadmap-done.md#theme-engine)*
 
 ### Desktop visual polish
 

@@ -150,15 +150,87 @@ LIBC_OWN = ["userland/libs/libc/stat.c", "userland/libs/libc/time.c", "userland/
 # Each control: (source, before, after, cases that must go red). The edit
 # is applied to a COPY; the checked-in file is never touched.
 CONTROLS = [
+    # -- a theme taken apart and written again, and the Theme Editor on it --
+    # A working copy that keeps what it drew before; a line found by the start of its name.
+    ("userland/libs/ui/ustyle.c",
+     "        empty(w);\n        if (strcmp(w->dir, dir)) {",
+     "        if (strcmp(w->dir, dir)) {",
+     ["ustyle_edit"]),
+    ("userland/libs/ui/ustyle.c",
+     "        if (q->e[i].key_len == n && !memcmp(q->e[i].key, key, n)) {",
+     "        if (!memcmp(q->e[i].key, key, n)) {",
+     ["ustyle", "ustyle_edit"]),
+    # The app: the keys a control used are the list's too; a number still typed is not saved.
+    ("userland/apps/apps/themeedit/themeedit.c",
+     "    if (!g_list_key) return;\n    g_list_key = 0;",
+     "    if (key != KEY_ARROW_DOWN && key != KEY_ARROW_UP) return;",
+     ["themeedit_app"]),
+    ("userland/apps/apps/themeedit/themeedit_parts.c",
+     "int  parts_dirty(void) { return typing() || ",
+     "int  parts_dirty(void) { return ",
+     ["themeedit_app"]),
+    # The last theme's size written into the one loaded.
+    ("userland/apps/apps/themeedit/themeedit_parts.c",
+     "    g_metric = -1;\n"
+     "    g_n = 0;\n"
+     "    commit_spins();",
+     "    commit_spins();",
+     ["themeedit_app"]),
+    # A number typed, lost to the click on another control.
+    ("userland/apps/apps/themeedit/themeedit_parts.c",
+     "(id >= ID_COLOUR && id < ID_PX)) commit_spins();",
+     "(id >= ID_COLOUR && id < ID_PX)) { }",
+     ["themeedit_app"]),
+    # ...or that click lost to the number.
+    ("userland/apps/apps/themeedit/themeedit_parts.c",
+     "unsigned st = g_card_state[card];\n        g_states.selected = card;",
+     "unsigned st = g_card_state[g_states.selected];",
+     ["themeedit_app"]),
+    # A list open taken for a choice; a colour cancelled into being; a state gone and its line still shown.
+    ("userland/apps/apps/themeedit/themeedit_parts.c",
+     "int kind = g_kind->open ? l->kind : uui_dropdown_selected(g_kind);",
+     "int kind = uui_dropdown_selected(g_kind);",
+     ["themeedit_app"]),
+    ("userland/apps/apps/themeedit/themeedit_parts.c",
+     "    if (name == g_ask_was.name && rgb == g_ask_was.rgb) strlcpy(w, g_ask_was.word, sizeof g_layer[0].colour[0]);\n"
+     "    else if (name == 0) strlcpy(w, \"face\", sizeof g_layer[0].colour[0]);\n"
+     "    else if (name > 0 && name < g_ask_roles) w[0] = '\\0';\n",
+     "    if (name == 0) strlcpy(w, \"face\", sizeof g_layer[0].colour[0]);\n",
+     ["themeedit_app"]),
+    ("userland/apps/apps/themeedit/themeedit_parts.c",
+     "    fill_cards();       // first: a state whose card went with its line is not shown\n"
+     "    ustyle_line_key(shown()->part, g_state, key, sizeof key);",
+     "    ustyle_line_key(shown()->part, g_state, key, sizeof key);\n"
+     "    fill_cards();",
+     ["themeedit_app"]),
+    # Save at the close, without the number being typed.
+    ("userland/apps/apps/themeedit/themeedit.c",
+     "    parts_commit(g_app);      // Save in",
+     "    // Save in",
+     ["themeedit_app"]),
+    # "Same as" offered a line that comes back to this one.
+    ("userland/libs/ui/ustyle_edit.c",
+     "found = leads(d, l.name, key, left);",
+     "found = !strcmp(l.name, key);",
+     ["ustyle_edit"]),
+    ("userland/libs/ui/uui_colourbutton.c",
+     "    if (q) q->change(q->ctx, q->first, q->first_rgb);\n",
+     "",
+     ["themeedit_app"]),
+    # A row moved by the keys, only picked.
+    ("userland/libs/ui/uui_orderlist.c",
+     "(mods & KEY_MOD_ALT) && cur >= 0 ? UUI_ORDER_MOVE : UUI_ORDER_PICK",
+     "UUI_ORDER_PICK",
+     ["orderlist", "themeedit_app"]),
     # -- a theme's own parts (ustyle): the corner, the ground, a name, the way back --
     ("userland/libs/ui/ustyle.c",
      "            ugfx_fill_rect(s, X + W - 1, Y, 1, H - 1, b);",
      "            ugfx_fill_rect(s, X + W - 1, Y + 1, 1, H - 2, b);",
      ["ustyle"]),
     ("userland/libs/ui/ustyle.c",
-     "    if (n == 0 || n >= sizeof st->pics[0].name || name[0] == '.') return -1;\n    for (size_t i = 0; i < n; i++) {",
-     "    if (n == 0 || n >= sizeof st->pics[0].name) return -1;\n    for (size_t i = n; i < n; i++) {",
-     ["ustyle"]),
+     "    if (n == 0 || n >= sizeof ((struct picture *)0)->name || name[0] == '.') return 0;\n    for (size_t i = 0; i < n; i++) {",
+     "    if (n == 0 || n >= sizeof ((struct picture *)0)->name) return 0;\n    for (size_t i = n; i < n; i++) {",
+     ["ustyle", "ustyle_edit"]),
     ("userland/libs/ui/ustyle.c",
      "    if (++b->read > LAYERS_MAX || ",
      "    if (",
@@ -235,8 +307,8 @@ CONTROLS = [
      "    int half = 0;",
      ["slider"]),
     ("userland/libs/base/udisplaysize.c",
-     "    if (width_px <= 0 || width_mm <= 0) return 0;",
-     "    if (width_px <= 0 || width_mm <= 0) return 125;",
+     "    if (width_px <= 0 || w_mm <= 0) return 0;",
+     "    if (width_px <= 0 || w_mm <= 0) return 125;",
      ["scalerec"]),
     ("userland/libs/ui/utheme_file.c",
      "    for (int i = UTHEME_BUNDLE_COUNT - 1; i >= 0; i--) if (!b.value[i][0]) give_back(i);",
@@ -531,7 +603,7 @@ CONTROLS = [
     ("userland/libs/ui/uui_sbar.c",
      "return b->horiz ? b->top : max_top(b) - b->top;",
      "return b->top;",
-     ["sbar", "scroll", "tree_reorder", "treebar"]),
+     ["sbar", "scroll", "tree_reorder", "treebar", "orderlist"]),
     # uui_grid's painter handed its from-the-top scroll raw, as three
     # widgets once did: the Retro Launcher's mirrored thumb.
     ("userland/libs/ui/uui_grid.c",
@@ -585,8 +657,8 @@ CONTROLS = [
     # a double-click on a row that toggles nothing -- the three picks of
     # 2026-11-25 for every uui_tree.
     ("userland/libs/ui/uui_tree.c",
-     "selected && strong ? sel_fg : ugfx_blend(fg, bg, 40));",
-     "selected && strong ? sel_fg : ugfx_blend(fg, bg, 120));",
+     "utheme_on_selection(ugfx_blend(fg, bg, 40)) : ugfx_blend(fg, bg, 40));",
+     "utheme_on_selection(ugfx_blend(fg, bg, 120)) : ugfx_blend(fg, bg, 120));",
      ["tree_expander"]),
     ("userland/libs/ui/uui_tree.c",
      "            if (node == t->exp_hot) {",
@@ -665,7 +737,7 @@ CONTROLS = [
     ("userland/libs/ui/uui_menubar.c",
      "    if (out_h) *out_h = m->folded ? 0 : ugfx_char_h() + 7;",
      "    if (out_h) *out_h = ugfx_char_h() + 7;",
-     ["onebar", "onebarapp", "appcmd", "calculator_app"]),
+     ["onebar", "onebarapp", "appcmd", "calculator_app", "themeedit_app"]),
     # A code-less submenu row asked about: ≡'s titles greyed by an app that greys what it does not know.
     ("userland/libs/ui/uui_menubar.c",
      "    if (it->code == 0 && is_sub(it)) return 0;\n",
@@ -716,7 +788,7 @@ CONTROLS = [
     ("userland/libs/ui/uapp.c",
      "        uapp_cmd_open(a);\n        cmds = 1;\n",
      "",
-     ["calculator_app"]),
+     ["calculator_app", "themeedit_app"]),
     # A submenu's value never measured: the popup no wider for it, "Speed  Pentium >" cut or overdrawn.
     ("userland/libs/ui/uui_menubar.c",
      "        if (it->accel) {                     // a submenu's too",
@@ -768,12 +840,12 @@ CONTROLS = [
     ("userland/libs/ui/uapp_window.c",
      "    if (uapp_cmd_tell(a, id)) return;",
      "",
-     ["appcmd", "confedit_app", "procmon_app", "recent"]),
+     ["appcmd", "confedit_app", "procmon_app", "recent", "themeedit_app"]),
     # A lone button's commit to on_action only, which a converted app lacks.
     ("userland/libs/ui/uapp_window.c",
      "    if (b) { if (committed) uapp_cmd_commit(a, b->code); return; }",
      "    if (b) { if (committed && d->on_action) d->on_action(a, b->code); return; }",
-     ["appcmd", "calculator_app", "newapp"]),
+     ["appcmd", "calculator_app", "newapp", "themeedit_app"]),
     # An open menu and F10 offered after the focused widget, or not at all.
     ("userland/libs/ui/uapp_window.c",
      "    if (t->ops == &APP_OPS && uapp_cmd_menu_key(uapp_of(t), ev->a, ev->mods)) { t->dirty = 1; return; }",
@@ -859,7 +931,7 @@ CONTROLS = [
     ("userland/libs/ui/uui_document.c",
      "    if (result == UUI_DOC_DONE) settled(d);\n    else stop();",
      "    stop();",
-     ["document"]),
+     ["document", "themeedit_app"]),
     # A failed save treated as a done one: the close goes on and the window closes over unsaved work.
     ("userland/libs/ui/uui_document.c",
      "    if (result == UUI_DOC_DONE) settled(d);\n    else stop();",
@@ -1094,8 +1166,8 @@ def build_app(case, bindir, name, override):
         return [], f"`uitest-app: {app}` names no directory with sources"
     out = []
     for src in srcs:
-        base, ext = os.path.splitext(os.path.basename(src))
-        obj = os.path.join(bindir, f"{name}__app__{base}.o")
+        stem, ext = os.path.splitext(os.path.basename(src))
+        obj = os.path.join(bindir, f"{name}__app__{stem}.o")
         if ext == ".cpp":
             # main() keeps C++ linkage, so it is renamed again and called from
             # a C-linkage shim with uitest_app_main's signature.
@@ -1250,6 +1322,8 @@ def run_control(n, control, cases, harness, lib, jobs, root):
     for name, (ok, out) in sorted(results.items()):
         if not ok:
             said += [f"  {line}" for line in out.splitlines() if "FAIL" in line] + [f"{name}: FAIL"]
+        if not ok and out.startswith(("compile ", "link failed")):   # red, and says nothing about the case
+            wrong.append(f"{name} did not build under the control in {where}:\n{out}")
         if name in reds and ok:
             wrong.append(f"{name} stayed GREEN under the control in {where}")
         elif name not in reds and not ok:
@@ -1282,6 +1356,13 @@ def main():
     unknown = [c for c in args.cases if c not in names]
     if unknown:
         sys.exit(f"uitest_host: no case named {', '.join(unknown)} (--list)")
+    controls = [c for c in CONTROLS if not args.cases or set(c[3]) & set(args.cases)]
+    # Every edit is looked for before anything is built, IN AN ORDINARY RUN
+    # TOO: the change that moves a control's code is the one to fix it, and
+    # nobody runs the controls for that.
+    moved = [f"{b!r} in {src}" for src, b, _, _ in controls if b not in open(os.path.join(ROOT, src)).read()]
+    if moved:
+        sys.exit("uitest_host: the code moved, fix the control: cannot find\n  " + "\n  ".join(moved))
     cases = [names[c] for c in args.cases] if args.cases else all_cases
     if args.keep:
         os.makedirs(args.keep, exist_ok=True)
@@ -1303,12 +1384,6 @@ def main():
               + (f"; FAILED: {', '.join(sorted(bad))}" if bad else ""))
         return 1 if bad else 0
 
-    controls = [c for c in CONTROLS if not args.cases or set(c[3]) & set(args.cases)]
-    # Every edit is looked for before anything is built: one that moved is
-    # said at once, and all of them together.
-    moved = [f"{b!r} in {src}" for src, b, _, _ in controls if b not in open(os.path.join(ROOT, src)).read()]
-    if moved:
-        sys.exit("uitest_host: the code moved, fix the control: cannot find\n  " + "\n  ".join(moved))
     # A case is mostly one process at a time (link, objdump, run), so the
     # controls run side by side and share the jobs.
     side = max(1, min(args.jobs // 2, len(controls)))

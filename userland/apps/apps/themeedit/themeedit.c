@@ -1,7 +1,7 @@
-// The Theme Editor: every colour of a theme, its window frame and the
-// desktop settings it carries, edited against a live preview that is
-// drawn in the theme being edited and left alone by the desktop until
-// Apply. Opened by System Settings' Customize... with the theme to edit,
+// The Theme Editor: every colour of a theme, its window frame, how it
+// draws each control and the desktop settings it carries, edited against
+// a preview drawn in the theme being edited, the desktop left alone until
+// Apply. How it draws is themeedit_parts.c's. Opened by System Settings' Customize... with the theme to edit,
 // or from the Start menu on the one in use.
 //
 // The theme file is userland/libs/ui/utheme_file.h's; the preview is
@@ -15,11 +15,12 @@
 //
 // THE WINDOW IS themeedit.ui, read at start (ui/uui_builder.h): this file
 // finds the widgets by name and keeps the behaviour.
+#include "themeedit_internal.h"
 #include <stdio.h>
 #include <string.h>
 #include <dirent.h>
 #include "ui/uapp.h"
-#include "ui/ustyle.h"
+#include "ui/ustyle_edit.h"
 #include "ui/uui.h"
 #include "ui/uui_label.h"
 #include "ui/uui_layout.h"
@@ -32,63 +33,81 @@
 #include "ui/uui_nameask.h"
 #include "ui/uui_document.h"
 #include "ui/uui_sbar.h"
+#include "ui/uui_segmented.h"
 #include "ui/utheme_file.h"
 #include "ui/ugfx.h"
+#include "base/ugrow.h"
 #include "base/ulog.h"
 #include "base/ucolour.h"
 #include "base/usetting.h"
 #include "keyboard.h"
 
-enum { ID_TOOLBAR = 1, ID_THEMES, ID_CAPTION, ID_ALIGN, ID_PAD, ID_CORNERS, ID_TASKBAR,
-       ID_PICK = 20 };
-enum { CMD_SAVE = 1, CMD_SAVEAS, CMD_APPLY, CMD_REVERT };
-
 // --- the theme being edited ---------------------------------------------
 
-static struct utheme g_edit, g_orig;
+struct utheme g_edit;
+static struct utheme g_orig;
 static struct utheme_bundle g_bundle, g_orig_bundle;
 static char g_stem[UTHEME_STEM_MAX] = "light";
 static char g_status[160];
 static char g_title[96];
 
 static int dirty(void) {
-    return memcmp(&g_edit, &g_orig, sizeof g_edit) || memcmp(&g_bundle, &g_orig_bundle, sizeof g_bundle);
+    struct utheme was = g_orig;
+    was.style = g_edit.style;      // compared by its text: parts_dirty()
+    return memcmp(&g_edit, &was, sizeof was) || parts_dirty() || memcmp(&g_bundle, &g_orig_bundle, sizeof g_bundle);
 }
 
-// --- the list on the left: every role, under its group, then the two
-// non-colour pages ------------------------------------------------------
+// --- the list on the left: the page's rows, under their groups ------------
 
-#define ROW_FRAME (-1)
-#define ROW_DESKTOP (-2)
-#define ROW_HEAD (-3)
-#define ROWS_MAX 64
-struct row { int role; const char *text; };
-static struct row g_rows[ROWS_MAX];
-static int g_nrows, g_sel = 1, g_top;
+enum { PAGE_COLOURS, PAGE_FRAME, PAGE_PARTS, PAGES };
+static const char *const PAGE_ID[PAGES] = { "colours", "frame", "parts" };
+enum { ROW_HEAD, ROW_COLOUR, ROW_FRAME, ROW_DESKTOP, ROW_PART, ROW_SIZE };
+struct row { int kind, index; const char *text; };
+// Each page keeps its own place.
+static struct view { struct row *rows; int n, cap, sel, top; } g_view[PAGES], *g_v = g_view;
 static struct uui_custom *g_list;
 static struct uui_sbar g_sb;   // the list's scrollbar (ui/uui_sbar.h)
+static struct uui_segmented *g_page;
+
+static void add_row(int page, int kind, int index, const char *text) {
+    struct view *v = &g_view[page];
+    if (!UGROW(v->rows, v->cap, v->n + 1)) return;
+    v->rows[v->n++] = (struct row){ kind, index, text };
+}
 
 static void build_rows(void) {
     const char *group = "";
-    g_nrows = 0;
-    for (int r = 0; r < utheme_role_count && g_nrows < ROWS_MAX - 4; r++) {
-        if (strcmp(group, utheme_roles[r].group)) {
-            group = utheme_roles[r].group;
-            g_rows[g_nrows++] = (struct row){ ROW_HEAD, group };
-        }
-        g_rows[g_nrows++] = (struct row){ r, utheme_roles[r].label };
+    for (int r = 0; r < utheme_role_count; r++) {
+        if (strcmp(group, utheme_roles[r].group)) add_row(PAGE_COLOURS, ROW_HEAD, 0, group = utheme_roles[r].group);
+        add_row(PAGE_COLOURS, ROW_COLOUR, r, utheme_roles[r].label);
     }
-    g_rows[g_nrows++] = (struct row){ ROW_HEAD, "Shape and desktop" };
-    g_rows[g_nrows++] = (struct row){ ROW_FRAME, "Window frame style" };
-    g_rows[g_nrows++] = (struct row){ ROW_DESKTOP, "Desktop" };
+    add_row(PAGE_FRAME, ROW_HEAD, 0, "Shape and desktop");
+    add_row(PAGE_FRAME, ROW_FRAME, 0, "Window frame style");
+    add_row(PAGE_FRAME, ROW_DESKTOP, 0, "Desktop");
+    group = "";
+    for (int p = 0; p < USTYLE_PART_COUNT; p++) {
+        if (strcmp(group, ustyle_parts[p].group)) add_row(PAGE_PARTS, ROW_HEAD, 0, group = ustyle_parts[p].group);
+        add_row(PAGE_PARTS, ROW_PART, p, ustyle_parts[p].label);
+    }
+    add_row(PAGE_PARTS, ROW_HEAD, 0, "Sizes");
+    for (int m = 0; m < USTYLE_METRIC_COUNT; m++) add_row(PAGE_PARTS, ROW_SIZE, m, ustyle_metrics[m].label);
+    for (int p = 0; p < PAGES; p++) g_view[p].sel = 1;
+}
+
+static const struct row *current(void) { return &g_v->rows[g_v->sel]; }
+static int current_role(void) { return current()->kind == ROW_COLOUR ? current()->index : -1; }
+
+// The theme says nothing of it: the control's own drawing, or size.
+static int left_out(const struct row *r) {
+    return (r->kind == ROW_PART && !parts_drawn(r->index)) || (r->kind == ROW_SIZE && !parts_size_given(r->index));
 }
 
 static int row_h(void) { return ugfx_char_h() + utheme_pad(); }
 
 static struct uui_sbar *list_sbar(void) {
     uui_sbar_place(&g_sb, g_list->x + g_list->w - uui_sbar_width(), g_list->y, g_list->h);
-    uui_sbar_set(&g_sb, g_nrows, g_list->h / row_h(), g_top);
-    g_top = g_sb.top;   // clamped there
+    uui_sbar_set(&g_sb, g_v->n, g_list->h / row_h(), g_v->top);
+    g_v->top = g_sb.top;   // clamped there
     return &g_sb;
 }
 
@@ -100,11 +119,11 @@ static void draw_list(struct ugfx_surface *s, const struct uui_custom *c) {
     int rh = row_h(), pad = utheme_pad(), sw = ugfx_char_h() * 3 / 2;
     int bar = uui_sbar_shown(list_sbar()) ? uui_sbar_width() : 0;
     int lw = c->w - bar;
-    for (int i = g_top; i < g_nrows; i++) {
-        int y = c->y + (i - g_top) * rh;
+    for (int i = g_v->top; i < g_v->n; i++) {
+        int y = c->y + (i - g_v->top) * rh;
         if (y > c->y + c->h) break;
-        const struct row *r = &g_rows[i];
-        if (r->role == ROW_HEAD) {
+        const struct row *r = &g_v->rows[i];
+        if (r->kind == ROW_HEAD) {
             const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
             ugfx_draw_string_clipped(s, c->x + pad, y + (rh - ugfx_char_h()) / 2 + 2, lw - 2 * pad,
                                      r->text, UTHEME_TEXT, UGFX_TRANSPARENT);
@@ -112,21 +131,22 @@ static void draw_list(struct ugfx_surface *s, const struct uui_custom *c) {
             continue;
         }
         uint32_t bg = UTHEME_PANEL_BG;
-        if (i == g_sel) {
+        if (i == g_v->sel) {
             bg = UTHEME_SELECTION;
             uui_fill_round_rect(s, c->x + 2, y + 1, lw - 4, rh - 2, utheme_radius(UTHEME_R_SELECTION), UTHEME_ACCENT);
             uui_fill_round_rect(s, c->x + 3, y + 2, lw - 6, rh - 4, utheme_radius(UTHEME_R_SELECTION), bg);
             uui_row_draw(s, c->x, y, lw, rh, UTHEME_PANEL_BG, 1, 0);
         }
         int tx = c->x + pad;
-        if (r->role >= 0) {
-            uint32_t v = *utheme_role_ptr(&g_edit, r->role);
+        if (r->kind == ROW_COLOUR) {
+            uint32_t v = *utheme_role_ptr(&g_edit, r->index);
             ugfx_fill_rect(s, tx, y + rh / 4, sw, rh / 2, UTHEME_OUTLINE);
             ugfx_fill_rect(s, tx + 1, y + rh / 4 + 1, sw - 2, rh / 2 - 2, v);
             tx += sw + pad;
         }
         ugfx_draw_string_clipped(s, tx, y + (rh - ugfx_char_h()) / 2, c->x + lw - tx - pad,
-                                 r->text, i == g_sel ? UTHEME_SELECTION_TEXT : UTHEME_TEXT, bg);
+                                 r->text, i == g_v->sel ? UTHEME_SELECTION_TEXT
+                                 : left_out(r) ? utheme_current()->text_muted : UTHEME_TEXT, bg);
     }
     uui_sbar_draw(&g_sb, s, UTHEME_PANEL_BG, UTHEME_TEXT);
     ugfx_clip_restore(s, &saved);
@@ -141,13 +161,13 @@ static void sync_preview(void) {
     uui_themepreview_bundle(g_preview, &g_bundle);
 }
 
-// --- the inspector: a colour, the frame, or the desktop ------------------
+// --- the inspector: a colour, the frame, the desktop, a part or a size ------------------
 
 static struct uui_label *g_ins_title, *g_ins_desc;
 static struct uui_colourpick *g_pick;
 static struct uui_custom *g_contrast;
-static struct uui_stack *g_pages;   // the inspector's three pages
-static struct uui_item *g_colour_page, *g_frame_page, *g_desktop_page;
+static struct uui_stack *g_pages, *g_middle;   // the inspector's pages; the preview, or a part
+static struct uui_item *g_colour_page, *g_frame_page, *g_desktop_page, *g_parts_page, *g_size_page, *g_desktop_view, *g_part_view;
 
 // What a role is read against, and how much contrast that needs: WCAG
 // AA's 4.5:1 for text, 3:1 for an edge or an icon a person must find.
@@ -179,7 +199,7 @@ static int role_index(const char *key) {
 }
 
 static void draw_contrast(struct ugfx_surface *s, const struct uui_custom *c) {
-    int role = g_rows[g_sel].role;
+    int role = current_role();
     if (role < 0) return;
     const char *key = utheme_roles[role].key;
     int rh = ugfx_char_h() + 4, y = c->y, any = 0;
@@ -252,13 +272,20 @@ static unsigned tb_flags(int code) {
 
 static struct uui_label *g_status_l;
 
-// Which page the inspector shows: the colour picker for a role, the
-// frame's or the desktop's dropdowns otherwise.
+// What the inspector and the middle show for the row chosen.
 static void show_page(void) {
-    int role = g_rows[g_sel].role;
-    int colour = role >= 0, frame = role == ROW_FRAME;
-    uui_stack_show(g_pages, colour ? g_colour_page : frame ? g_frame_page : g_desktop_page);
-    if (colour) {
+    int role = current_role();
+    const struct row *r = current();
+    int colour = r->kind == ROW_COLOUR, frame = r->kind == ROW_FRAME, part = r->kind == ROW_PART, size = r->kind == ROW_SIZE;
+    parts_flush();
+    uui_stack_show(g_middle, part || size ? g_part_view : g_desktop_view);
+    uui_stack_show(g_pages, colour ? g_colour_page : frame ? g_frame_page : part ? g_parts_page : size ? g_size_page : g_desktop_page);
+    if (part || size) {
+        uui_label_set_text(g_ins_title, r->text);
+        uui_label_set_text(g_ins_desc, part ? ustyle_parts[r->index].group : "Sizes");
+        if (part) parts_show(r->index);
+        else parts_show_size(r->index);
+    } else if (colour) {
         uui_label_set_text(g_ins_title, utheme_roles[role].label);
         uui_label_set_text(g_ins_desc, utheme_roles[role].group);
         uui_colourpick_set(g_pick, *utheme_role_ptr(&g_edit, role));
@@ -346,6 +373,7 @@ static void load(struct uapp *a, const char *stem) {
     strlcpy(g_stem, stem, sizeof g_stem);
     g_edit = g_orig;
     g_bundle = g_orig_bundle;
+    parts_loaded();
     sync_preview();
     show_page();
     set_title(a);
@@ -356,6 +384,7 @@ static struct uui_nameask g_ask;
 
 static int write_to(const char *stem) {
     char path[UTHEME_PATH_MAX];
+    parts_flush();
     int ok = utheme_own_path(stem, path, sizeof path) &&
              utheme_save(path, &g_edit, &g_bundle, "Made on this computer");
     ulogf("themeedit: saved %s %s\n", path, ok ? "ok" : "FAILED");
@@ -363,6 +392,7 @@ static int write_to(const char *stem) {
         strlcpy(g_stem, stem, sizeof g_stem);
         g_orig = g_edit;
         g_orig_bundle = g_bundle;
+        parts_saved();
     }
     return ok;
 }
@@ -419,6 +449,7 @@ static void saveas(struct uapp *a) {
 // first save of one asks for a name -- and answers later, in saveas_done().
 static int doc_save(struct uui_document *d, const char *path) {
     (void)d; (void)path;
+    parts_commit(g_app);      // Save in the question a close asks comes here directly
     if (!utheme_is_own(g_stem)) {
         g_apply_after_save = 0;
         g_doc_pending = 0;   // the helper started this save afresh: an old prompt is not to be cancelled now
@@ -455,7 +486,7 @@ static void apply(struct uapp *a) {
 
 // --- events -------------------------------------------------------------
 
-static void edited(struct uapp *a) {
+void edited(struct uapp *a) {
     sync_preview();
     set_title(a);
     uapp_redraw(a);
@@ -463,6 +494,8 @@ static void edited(struct uapp *a) {
 
 // The toolbar's and the menus' one door (ui/uapp.h, on_command).
 static void on_command(struct uapp *a, int code) {
+    if (parts_on_action(a, code)) return;
+    if (code != CMD_REVERT) parts_commit(a);
     if (code == CMD_SAVE) save(a);
     else if (code == CMD_SAVEAS) { g_apply_after_save = 0; saveas(a); }
     else if (code == CMD_APPLY) apply(a);
@@ -472,7 +505,7 @@ static void on_command(struct uapp *a, int code) {
 
 static void on_widget(struct uapp *a, int id, int reason) {
     (void)reason;
-    int role = g_rows[g_sel].role;
+    int role = current_role();
     if (role >= 0 && uui_colourpick_on_widget(g_pick, id)) {
         utheme_role_set(&g_edit, role, g_pick->rgb);
         // The "none" slots follow the text, as the loader's do.
@@ -480,8 +513,22 @@ static void on_widget(struct uapp *a, int id, int reason) {
         edited(a);
         return;
     }
+    if (parts_on_widget(a, id)) return;
     switch (id) {
+    case ID_PAGE: {
+        const char *want = uui_builder_choice_id(g_ui, "main", "page", g_page->selected);
+        for (int p = 0; want && p < PAGES; p++) {
+            if (strcmp(PAGE_ID[p], want) || g_v == &g_view[p]) continue;
+            parts_commit(a);
+            g_v = &g_view[p];
+            show_page();
+            ulogf("themeedit: page %s\n", want);
+            uapp_redraw(a);
+        }
+        return;
+    }
     case ID_THEMES: {
+        parts_commit(a);
         int k = uui_dropdown_selected(g_themes);
         if (k < 0 || k >= g_ntheme || !strcmp(g_theme_stems[k], g_stem)) return;
         if (dirty()) {
@@ -519,13 +566,15 @@ static void on_widget(struct uapp *a, int id, int reason) {
 }
 
 static void select_row(struct uapp *a, int i) {
-    if (i < 0 || i >= g_nrows || g_rows[i].role == ROW_HEAD) return;
-    g_sel = i;
+    if (i < 0 || i >= g_v->n || g_v->rows[i].kind == ROW_HEAD) return;
+    parts_commit(a);
+    g_v->sel = i;
     int vis = g_list->h / row_h();
-    if (g_sel < g_top) g_top = g_sel;
-    if (vis > 0 && g_sel >= g_top + vis) g_top = g_sel - vis + 1;
+    int first = i && g_v->rows[i - 1].kind == ROW_HEAD ? i - 1 : i;      // its group's name with it
+    if (first < g_v->top) g_v->top = first;
+    if (vis > 0 && g_v->sel >= g_v->top + vis) g_v->top = g_v->sel - vis + 1;
     show_page();
-    ulogf("themeedit: selected %s\n", g_rows[g_sel].text);
+    ulogf("themeedit: selected %s\n", g_v->rows[g_v->sel].text);
     uapp_redraw(a);
 }
 
@@ -539,11 +588,11 @@ static void on_press(struct uapp *a, int x, int y, unsigned buttons) {
     if (!(buttons & 1) || !in_list(x, y)) return;
     int r = uui_sbar_press(list_sbar(), x, y);
     if (r & UUI_SBAR_TOOK) {
-        g_top = g_sb.top;
+        g_v->top = g_sb.top;
         uapp_redraw(a);
         return;
     }
-    select_row(a, g_top + (y - g_list->y) / row_h());
+    select_row(a, g_v->top + (y - g_list->y) / row_h());
 }
 
 static void on_motion(struct uapp *a, int x, int y, unsigned buttons) {
@@ -551,7 +600,7 @@ static void on_motion(struct uapp *a, int x, int y, unsigned buttons) {
     g_my = y;
     int r = in_list(x, y) || g_sb.grab >= 0 ? uui_sbar_motion(list_sbar(), x, y, buttons)
                                              : uui_sbar_leave(&g_sb);
-    if (r & UUI_SBAR_MOVED) g_top = g_sb.top;
+    if (r & UUI_SBAR_MOVED) g_v->top = g_sb.top;
     if (r & (UUI_SBAR_MOVED | UUI_SBAR_REDRAW)) uapp_redraw(a);
 }
 
@@ -562,20 +611,29 @@ static void on_release(struct uapp *a, int x, int y, unsigned buttons) {
 
 static void on_wheel(struct uapp *a, int notches) {
     if (!in_list(g_mx, g_my)) return;
-    int vis = g_list->h / row_h(), top = g_top - notches * 3;   // a notch up is positive
-    if (top > g_nrows - vis) top = g_nrows - vis;
+    int vis = g_list->h / row_h(), top = g_v->top - notches * 3;   // a notch up is positive
+    if (top > g_v->n - vis) top = g_v->n - vis;
     if (top < 0) top = 0;
-    g_top = top;
+    g_v->top = top;
     uapp_redraw(a);
 }
 
-// Ctrl+S is File > Save's accel, bound by uapp.
+// on_key() hears every key, one a focused control used among them; this is
+// asked only about those left over, and Up and Down of them are the list's.
+static int g_list_key;
+static int wants_key(struct uapp *a, int key, unsigned mods) {
+    (void)a;
+    g_list_key = !mods && (key == KEY_ARROW_DOWN || key == KEY_ARROW_UP);
+    return g_list_key;
+}
+
 static void on_key(struct uapp *a, int key, unsigned mods) {
     (void)mods;
-    int step = key == KEY_ARROW_DOWN ? 1 : key == KEY_ARROW_UP ? -1 : 0;
-    if (!step) return;
-    int i = g_sel + step;
-    while (i >= 0 && i < g_nrows && g_rows[i].role == ROW_HEAD) i += step;
+    if (!g_list_key) return;
+    g_list_key = 0;
+    int step = key == KEY_ARROW_DOWN ? 1 : -1;
+    int i = g_v->sel + step;
+    while (i >= 0 && i < g_v->n && g_v->rows[i].kind == ROW_HEAD) i += step;
     select_row(a, i);
 }
 
@@ -596,6 +654,13 @@ static const struct uui_builder_name NAMES[] = {
     { "toolbar", ID_TOOLBAR }, { "themes", ID_THEMES }, { "caption_buttons", ID_CAPTION },
     { "title_align", ID_ALIGN }, { "titlebar_pad", ID_PAD }, { "corners", ID_CORNERS },
     { "taskbar", ID_TASKBAR }, { "pick", ID_PICK },
+    { "page", ID_PAGE }, { "states", ID_STATES }, { "given", ID_GIVEN }, { "layers", ID_LAYERS },
+    { "addlayer", CMD_ADD_LAYER }, { "removelayer", CMD_REMOVE_LAYER }, { "kind", ID_KIND }, { "inset", ID_INSET },
+    { "corner_shape", ID_CORNER_SHAPE }, { "corner", ID_CORNER }, { "name", ID_NAME }, { "nudge", ID_NUDGE },
+    { "line", ID_LINE }, { "at0", ID_AT }, { "at1", ID_AT + 1 }, { "at2", ID_AT + 2 }, { "at3", ID_AT + 3 },
+    { "c0", ID_COLOUR }, { "c1", ID_COLOUR + 1 }, { "c2", ID_COLOUR + 2 }, { "c3", ID_COLOUR + 3 }, { "c4", ID_COLOUR + 4 },
+    { "own100", ID_OWN }, { "own125", ID_OWN + 1 }, { "own150", ID_OWN + 2 }, { "own175", ID_OWN + 3 }, { "own200", ID_OWN + 4 },
+    { "px100", ID_PX }, { "px125", ID_PX + 1 }, { "px150", ID_PX + 2 }, { "px175", ID_PX + 3 }, { "px200", ID_PX + 4 },
     { "save", CMD_SAVE }, { "saveas", CMD_SAVEAS }, { "apply", CMD_APPLY }, { "revert", CMD_REVERT },
 };
 
@@ -624,11 +689,18 @@ int main(int argc, char **argv) {
     g_colour_page = uui_builder_page(ui, "main", "pages", "colour_page");
     g_frame_page = uui_builder_page(ui, "main", "pages", "frame_page");
     g_desktop_page = uui_builder_page(ui, "main", "pages", "desktop_page");
+    g_parts_page = uui_builder_page(ui, "main", "pages", "parts_page");
+    g_size_page = uui_builder_page(ui, "main", "pages", "size_page");
+    g_middle = uui_builder_widget(ui, "main", "middle", "stack");
+    g_desktop_view = uui_builder_page(ui, "main", "middle", "desktop_view");
+    g_part_view = uui_builder_page(ui, "main", "middle", "part_view");
+    g_page = uui_builder_widget(ui, "main", "page", "segmented");
+    for (int p = 0; p < PAGES; p++) uui_builder_choice(ui, "main", "page", PAGE_ID[p]);
     // Every choice this file means must be in the file, asked now so a
     // missing one is the error window rather than a setting that never sets.
     for (unsigned i = 0; i < sizeof CHOICES / sizeof CHOICES[0]; i++)
         for (int k = 0; k < 4 && CHOICES[i].ids[k]; k++) uui_builder_choice(ui, "main", CHOICES[i].name, CHOICES[i].ids[k]);
-    if (uui_builder_error(ui)) return uui_builder_run_error(ui);
+    if (uui_builder_error(ui) || !parts_init(ui)) return uui_builder_run_error(ui);
 
     // The two areas this file draws, sized from what they draw: the list's
     // rows, the contrast lines' four rows of (char_h + 4).
@@ -657,6 +729,7 @@ int main(int argc, char **argv) {
         .on_release = on_release,
         .on_wheel = on_wheel,
         .on_key = on_key,
+        .wants_key = wants_key,
         .on_command = on_command,
         .item_flags = tb_flags,
         .on_close = uui_document_close_all,   // "Save changes to Paper?"

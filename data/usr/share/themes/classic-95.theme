@@ -160,7 +160,7 @@ button.pressed=fill face + bevel 000000 FFFFFF + inset 1 bevel 808080 DFDFDF + n
 button.disabled=as button + text 808080 + emboss FFFFFF
 button.default=fill C0C0C0 + line 000000 + inset 1 bevel FFFFFF 000000 + inset 2 bevel DFDFDF 808080 + text 000000
 button.default.pressed=fill C0C0C0 + line 000000 + inset 1 line 808080 + text 000000 + nudge 1
-button.default.disabled=as button.disabled + text 808080
+button.default.disabled=fill C0C0C0 + bevel FFFFFF 000000 + inset 1 bevel DFDFDF 808080 + text 808080 + emboss FFFFFF
 
 field=fill face + bevel 808080 FFFFFF + inset 1 bevel 000000 DFDFDF
 field.disabled=fill C0C0C0 + bevel 808080 FFFFFF + inset 1 bevel 000000 DFDFDF

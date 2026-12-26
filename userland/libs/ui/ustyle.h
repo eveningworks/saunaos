@@ -178,6 +178,26 @@ const char *ustyle_pictures(const struct ustyle *st);
 // Copies them into the folder `dir`; how many could not be.
 int ustyle_copy_pictures(const struct ustyle *st, const char *dir);
 
+// --- the Theme Editor's half (ui/ustyle_edit.h) ------------------------
+
+// A style being CHANGED, read from the text of its sections. ONE PER
+// PROCESS, read into the same memory each time -- a colour dragged is a
+// style a frame, and ustyle_from_conf()'s are never freed -- so the pointer
+// stays the same while what it draws does not, and a `struct utheme` holding
+// it is never compared by it. NULL when the text describes no style.
+const struct ustyle *ustyle_work(const char *text, const char *dir, int *rejected);
+
+// What a theme file calls them: "button.default"; ".checked.hover", "" at
+// rest; "scrollbar", with the sizes it may be at 100 %.
+const char *ustyle_part_key(enum ustyle_part p);
+const char *ustyle_state_key(unsigned state);
+const char *ustyle_metric_key(enum ustyle_metric m, int *min, int *max);
+int ustyle_scale_step(int i);                // the scales a `name@125=` may name, 100 first; 0 past the last
+int ustyle_says_on(enum ustyle_part p);      // its `.checked` never falls back to the part that is off
+int ustyle_stand_in(unsigned state);         // the state drawn for one the theme leaves out
+const char *ustyle_dir(const struct ustyle *st);   // where its pictures are
+int ustyle_picture_name(const char *name);   // a line can name it: no space, no path
+
 #ifdef __cplusplus
 }
 #endif

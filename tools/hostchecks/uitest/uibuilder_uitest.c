@@ -858,23 +858,36 @@ static void shipped(void) {
         { "toolbar", 1 }, { "themes", 2 }, { "caption_buttons", 3 }, { "title_align", 4 }, { "titlebar_pad", 5 },
         { "corners", 6 }, { "taskbar", 7 }, { "pick", 20 },
         { "save", 1 }, { "saveas", 2 }, { "apply", 3 }, { "revert", 4 },
+        { "page", 30 }, { "states", 40 }, { "given", 41 }, { "layers", 42 }, { "addlayer", 43 }, { "removelayer", 44 },
+        { "kind", 45 }, { "inset", 46 }, { "corner_shape", 47 }, { "corner", 48 }, { "name", 49 }, { "nudge", 50 }, { "line", 51 },
+        { "at0", 60 }, { "at1", 61 }, { "at2", 62 }, { "at3", 63 },
+        { "c0", 70 }, { "c1", 71 }, { "c2", 72 }, { "c3", 73 }, { "c4", 74 },
+        { "own100", 80 }, { "own125", 81 }, { "own150", 82 }, { "own175", 83 }, { "own200", 84 },
+        { "px100", 90 }, { "px125", 91 }, { "px150", 92 }, { "px175", 93 }, { "px200", 94 },
     };
     static const char *const TE_IDS[][5] = {
         { "caption_buttons", "quiet", "discs", "rectangles", "arrows" }, { "title_align", "left", "centred" },
         { "titlebar_pad", "compact", "normal", "roomy", "tall" },
         { "corners", "square", "small", "medium", "round" }, { "taskbar", "dark", "light" },
+        { "page", "colours", "frame", "parts" },
     };
     b = uui_builder_load("themeedit", TE, (int)(sizeof TE / sizeof TE[0]));
     static const char *const TE_WIDGETS[][2] = {
         { "toolbar", "toolbar" }, { "themes", "dropdown" }, { "roles", "custom" }, { "preview", "themepreview" },
         { "inspector_title", "label" }, { "inspector_desc", "label" }, { "pick", "colourpick" },
         { "contrast", "custom" }, { "status", "label" }, { "pages", "stack" },
+        { "page", "segmented" }, { "middle", "stack" }, { "enlarged", "custom" }, { "layers", "orderlist" },
+        { "kind", "dropdown" }, { "inset", "spinbox" }, { "c0", "colourbutton" }, { "c4", "colourbutton" }, { "line", "textbox" },
+        { "own100", "checkbox" }, { "px200", "spinbox" },
     };
     for (unsigned i = 0; i < sizeof TE_WIDGETS / sizeof TE_WIDGETS[0]; i++)
         uui_builder_widget(b, "main", TE_WIDGETS[i][0], TE_WIDGETS[i][1]);
     uui_builder_page(b, "main", "pages", "colour_page");
     uui_builder_page(b, "main", "pages", "frame_page");
     uui_builder_page(b, "main", "pages", "desktop_page");
+    uui_builder_page(b, "main", "pages", "parts_page");
+    uui_builder_page(b, "main", "pages", "size_page");
+    uui_builder_page(b, "main", "middle", "part_view");
     for (unsigned i = 0; i < sizeof TE_IDS / sizeof TE_IDS[0]; i++)
         for (int k = 1; k < 5 && TE_IDS[i][k]; k++) uui_builder_choice(b, "main", TE_IDS[i][0], TE_IDS[i][k]);
     e = uui_builder_error(b);

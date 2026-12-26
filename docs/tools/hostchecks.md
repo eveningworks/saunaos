@@ -94,11 +94,17 @@ the rest in the sweep. Each stays a standalone script with its own
   Icons' washed art beside an untouched twin -- and
   `ugfx_blit_alpha_faded()`'s pixels) and
   `scroll`, `scroll_test.py`'s four rules over six widgets
-  with the thumb read from pixels; `fpsmeter` (the frame-rate readout's
+  with the thumb read from pixels; `treebar` (a sidebar's floating bar, the
+  same bar flush in its own strip on a theme that draws it, and an arrow
+  drawn pressed while held); `ustyle_edit`, `orderlist` and
+  `themeedit_app` (a theme's part taken apart and written again, the
+  reorderable list, and the Theme Editor's Parts page on them); `fpsmeter` (the frame-rate readout's
   pictures a second over two half seconds, a stall and a silent program
   as its slowest frame, the graph's length, the pill inside its size). `--positive-control` rebuilds the
   archive with each `CONTROLS` edit on a copy and requires exactly its
-  named cases red and the rest green (uui_sbar's bottom-counted offset
+  named cases red and the rest green -- red by a check, never by a control
+  that does not build -- and an ordinary run refuses a control whose code
+  has moved (uui_sbar's bottom-counted offset
   reddens `sbar` and `scroll`; uui_grid's unflipped thumb `scroll`; a
   square plain button `button_corners`; `uschema_origin()` blind to the
   person's file `confedit_app`; the tree's muted chevron, no hover chip,

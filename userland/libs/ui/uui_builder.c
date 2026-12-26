@@ -22,7 +22,9 @@
 #include "ui/uui_dropdown.h"
 #include "ui/uui_listbox.h"
 #include "ui/uui_progress.h"
+#include "ui/uui_colourbutton.h"
 #include "ui/uui_colourpick.h"
+#include "ui/uui_orderlist.h"
 #include "ui/uui_themepreview.h"
 #include "ui/uui_stack.h"
 #include "ui/uui_wizard.h"
@@ -683,6 +685,22 @@ static int build_spinbox(struct uui_builder *b, struct bwin *w, struct udecl_nod
     return no_children(b, n);
 }
 
+// Rows a person puts in order; they are the program's. rows= is how many it has room for.
+static int build_orderlist(struct uui_builder *b, struct bwin *w, struct udecl_node *n, struct uui_item *it, int dir) {
+    (void)w; (void)dir;
+    struct uui_orderlist *l = it->widget;
+    uui_orderlist_init(l);
+    if (udecl_int(&b->d, n, "rows", 1, 100, &l->show_rows) < 0) return -1;
+    return no_children(b, n);
+}
+
+// A colour and its name, which the program sets.
+static int build_colourbutton(struct uui_builder *b, struct bwin *w, struct udecl_node *n, struct uui_item *it, int dir) {
+    (void)w; (void)dir;
+    uui_colourbutton_init(it->widget);
+    return no_children(b, n);
+}
+
 // Qt Designer's PROMOTED WIDGET: a place the program fills with a widget of
 // its own (a gallery, a web view) -- it sets the item's ops and widget
 // through uui_builder_item() before the window is asked for, which refuses
@@ -771,6 +789,8 @@ static const struct btype {
     { .word = "thumbstrip", .ops = &uui_thumbstrip_ops, .size = sizeof(struct uui_thumbstrip), .build = build_thumbstrip },
     { .word = "transport", .ops = &uui_transport_ops, .size = sizeof(struct uui_transport), .build = build_transport },
     { .word = "spinbox", .ops = &uui_spinbox_ops, .size = sizeof(struct uui_spinbox), .build = build_spinbox },
+    { .word = "orderlist", .ops = &uui_orderlist_ops, .size = sizeof(struct uui_orderlist), .build = build_orderlist },
+    { .word = "colourbutton", .ops = &uui_colourbutton_ops, .size = sizeof(struct uui_colourbutton), .build = build_colourbutton },
     { .word = "tree", .ops = &uui_tree_ops, .size = sizeof(struct uui_tree), .build = build_tree },
     { .word = "app", .build = build_app },   // ops, widget: the program's
 };

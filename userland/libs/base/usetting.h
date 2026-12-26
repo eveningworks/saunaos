@@ -54,6 +54,10 @@ int usetting_get_int(const char *name, int *out);
 // SETTING_UNSAVED is "applied, and gone at the next boot".
 int usetting_set(const char *name, const char *value);
 
+// Says "a setting changed" when none did but what one NAMES did -- the theme
+// in use saved again. Setting a value to what it is announces nothing.
+void usetting_touch(void);
+
 // Every kernel setting's value, read now (a getter may read its file) into
 // the snapshot a thread trusting the config cache is answered from
 // (base/uconf.h's uconf_trust_cache()). For the thread that refreshes that

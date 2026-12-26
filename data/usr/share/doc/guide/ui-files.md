@@ -194,6 +194,8 @@ round. With nothing set to fill, a control is just as big as it needs.
 | `custom` | -- | -- | -- |
 | `colourpick` | -- | `swatch` | -- |
 | `themepreview` | -- | -- | -- |
+| `colourbutton` | -- | -- | -- |
+| `orderlist` | -- | `rows=N` (how many it has room for) | -- |
 | `segmented` | -- | `selected=N` | `item "..."` lines, or none |
 | `meter` | -- | -- | -- |
 | `chart` | its heading | -- | -- |
@@ -250,7 +252,10 @@ Some notes:
   **`loglist`**'s lines are the program's.
 - **`space size=medium`** is a fixed gap of that size in a row or a
   column, where `stretch` takes whatever is spare. **`colourpick`** and **`themepreview`** are
-  the Theme Editor's colour picker and theme preview.
+  the Theme Editor's colour picker and theme preview. **`colourbutton`**
+  is a button showing a colour, which opens a window to change it, and
+  **`orderlist`** a list whose rows you drag into another order; the
+  colour and the rows are the program's.
 
 ## Menus
 

@@ -11,7 +11,7 @@ static int pad(void)      { return ugfx_char_h() / 3 + 1; }
 static int min_card(void) { return ugfx_char_h() * 13; }
 static int tile_h(const struct uui_gallery *g) { return g->tile_h > 0 ? g->tile_h : ugfx_char_h() * 4 + 4; }
 static int label_h(void)  { return ugfx_char_h() + 8; }
-static int card_h(const struct uui_gallery *g) { return 2 * pad() + tile_h(g) + label_h(); }
+static int card_h(const struct uui_gallery *g) { return 2 * pad() + tile_h(g) + label_h() + (g->notes ? ugfx_char_h() : 0); }
 static int radius(void)   { return uui_select_radius(0); }   // the Selection group (ui/utheme.h)
 
 void uui_gallery_init(struct uui_gallery *g, const char *const *labels, int count,
@@ -116,6 +116,10 @@ static void draw(struct ugfx_surface *s, const void *w) {
         uint32_t fg = g->disabled ? ugfx_blend(UTHEME_TEXT, fill, 140) : UTHEME_TEXT;
         ugfx_draw_string_elided(s, lx, ly, avail, label, fg, fill);
         if (sel) ugfx_set_font(was);
+        const char *note = g->notes ? g->notes[i] : "";
+        int nw = ugfx_text_width(note);
+        ugfx_draw_string_elided(s, x + pad() + (nw < avail ? (avail - nw) / 2 : 0), ly + ugfx_char_h(), avail, note,
+                                utheme_current()->text_muted, fill);
         if (sel && g->focused && g->ring) uui_focus_ring(s, x - 2, y - 2, cw + 4, ch + 4);
     }
 }

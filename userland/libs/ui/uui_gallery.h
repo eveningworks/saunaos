@@ -28,6 +28,7 @@ extern "C" {
 struct uui_gallery {
     int x, y, w, h;              // content-relative
     const char *const *labels;   // caller-owned, `count` of them
+    const char *const *notes;    // caller-owned: a muted second line under each label, or NULL
     int count;
     int selected;
     int hovered;                 // OWNED, from motion

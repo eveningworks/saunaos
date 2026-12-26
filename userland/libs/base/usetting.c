@@ -709,6 +709,8 @@ int usetting_get_int(const char *name, int *out) {
     return 1;
 }
 
+void usetting_touch(void) { touch(0); }
+
 int usetting_set(const char *name, const char *value) {
     struct setting_msg m;
     memset(&m, 0, sizeof m);

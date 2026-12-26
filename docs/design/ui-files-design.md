@@ -193,6 +193,10 @@ return uapp_run(&desc);
   tested in `uibuilder_uitest.c`).
 - **An app-drawn `custom` area is sized by the app**, which owns what it
   draws (Theme Editor's role list and contrast lines).
+- **`orderlist` and `colourbutton` are the Theme Editor's**: a list whose
+  rows are dragged (or moved by Alt+Up/Down) into order, which ASKS the app
+  to move one rather than moving it, and a button that shows a colour and
+  opens the picker in a window of its own.
 - **The whole file is built at load**, every window in it, so a mistake
   in one face is reported whichever face opened. Menus are NAMED first, so a
   window's `menubar menu=` finds one declared below it, and everything is

@@ -349,6 +349,9 @@ int utheme_apply(const char *stem) {
     for (int i = 0; i < UTHEME_BUNDLE_COUNT; i++) if (b.value[i][0]) n += bundle_apply(i, b.value[i]);
     // A theme brings its own title bar; the pick of another is made after it.
     usetting_set("desktop.titlebar", "theme");
+    char now[UTHEME_STEM_MAX] = "";
+    int in_use = usetting_get("desktop.theme", now, sizeof now) && !strcmp(now, stem);
     usetting_set("desktop.theme", stem);
+    if (in_use) usetting_touch();      // the same name, its file edited: nobody would read it again
     return n;
 }

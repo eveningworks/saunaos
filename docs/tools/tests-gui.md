@@ -465,7 +465,9 @@ from the default (a sound card, a USB mouse, `--reboot`).
   setting, the bundled settings (Paper's round corners and light taskbar)
   and the REAL title bar drawn red. Its toolbar buttons are found by
   their Create-green icons: the toolbar's items are not in the layout
-  log. Types lower case only: the harness's Shift does not reach the
+  log. The Frame page's rows and the Parts page are walked too: the theme is
+  made to draw the button, which is a line in the file on Ctrl+S, and
+  applied AGAIN -- the same theme, edited -- must reach the desktop. Types lower case only: the harness's Shift does not reach the
   guest's text fields. Puts every setting back and deletes its theme.
 - **`charmap_test.py`** -- the Character Map, in `gui_regress.py`: it
   opens on the interface's font with the names loaded and the grid DRAWN

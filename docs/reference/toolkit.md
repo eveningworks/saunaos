@@ -253,6 +253,7 @@ Private seams of a split module, not for apps: `ttf_internal.h`, `uimg_jpeg_int.
 | `usolid.h` | A textured solid -- a cube, a pyramid or a ball -- that folds up out of one flat face, tumbles, and bounces around a screen. |
 | `ustrip.h` | ustrip -- the taskbar's colours, and where its buttons sit across it. |
 | `ustyle.h` | ustyle -- how a theme DRAWS the parts of the desktop: a button, a check box, a scrollbar's thumb, a window's frame. |
+| `ustyle_edit.h` | ustyle_edit -- a theme's DRAWING as something to change: the text of its `[parts]`, `[metrics]` and `[glyphs]` with a line put in or taken out, and a part's line taken apart into LAYERS and put tog... |
 | `utext.h` | utext -- a wrapped, scrollable, editable text buffer with a cursor and a selection. |
 | `utextflow.h` | utextflow -- PLAIN TEXT IN LINES, PROPORTIONALLY: where each line of a string breaks at a pixel width, where character `index` is drawn, and which index a point is nearest. |
 | `utheme.h` | The ring-3 toolkit's THEME: a PALETTE (colour roles, Qt's QPalette / GTK's named colours) and METRICS (font-derived sizes and spacing, Qt's QStyle). |
@@ -279,6 +280,7 @@ Private seams of a split module, not for apps: `ttf_internal.h`, `uimg_jpeg_int.
 | `uui_choicelist.h` | ONE CHOICE OUT OF A FEW, EACH A ROW THAT SAYS WHAT IT IS: a radio, a bold title with small tags beside it ("default", "internal"), a line of description under it, a value at the right and a badge u... |
 | `uui_clip.h` | uui_clip -- one child, drawn and clickable only inside a VIEWPORT the caller names: a panel placed in a scrolling pane that is not itself a uui_scrollview (Device Manager's uui_props), so it scroll... |
 | `uui_cliplist.h` | uui_cliplist -- a LIST OF CLIPBOARD ENTRIES: clipboard history's rows (Super+V, the emoji panel's Clipboard tab), one per copy, newest first. |
+| `uui_colourbutton.h` | uui_colourbutton -- A COLOUR AS A CONTROL: a button showing it with its name, and the window that changes it -- KDE's KColorButton, GTK's GtkColorDialogButton. |
 | `uui_colourdots.h` | uui_colourdots -- A FEW NAMED COLOURS, ONE CHOSEN: a row of round dots, each with its name beside it, the chosen one ringed in the accent -- Windows 11's accent colours and KDE's colour scheme dots. |
 | `uui_colourfield.h` | uui_colourfield -- PICKING A COLOUR BY EYE: a square of saturation (left to right) and brightness (top to bottom) at one hue, or the hue strip under it -- GTK's custom colour editor, KDE's and Krit... |
 | `uui_colourpick.h` | uui_colourpick -- ONE COLOUR, picked: by eye on a saturation and brightness square over a hue strip (ui/uui_colourfield.h), or exactly in a hex field and R, G and B fields, all following each other. |
@@ -348,6 +350,7 @@ Private seams of a split module, not for apps: `ttf_internal.h`, `uimg_jpeg_int.
 | `uui_notelist.h` | uui_notelist -- RELEASE NOTES AS ROWS: each a chip naming its kind (NEW, IMPROVED, FIXED) beside the note, wrapped and selectable; then ONE folded row for the changes nobody sees ("Under the hood -... |
 | `uui_onebar.h` | uui_onebar -- an app's half of the menu bar folded into its toolbar's ≡ (ui/uui_menubar.h, "FOLDED"): one row of commands, the menus behind the button at its right end, and Ctrl+M to bring the bar... |
 | `uui_optlist.h` | A scrolling list of OPTIONS, one per row: a checkbox, the option's name, an optional value field edited in place, and a one-line description. |
+| `uui_orderlist.h` | uui_orderlist -- ROWS WHOSE ORDER IS THE PERSON'S: a grip, a label and up to a few colour swatches, one row current. |
 | `uui_paintcanvas.h` | uui_paintcanvas -- A PICTURE TO PAINT ON, ZOOMED AND SCROLLED: the view half of a paint program. |
 | `uui_para.h` | uui_para -- A PARAGRAPH A PERSON CAN SELECT AND COPY: read-only text, word-wrapped to its width, with drag, double and triple click, Ctrl+A, Ctrl+C and the shared right-click menu (Copy, Select All... |
 | `uui_pathbar.h` | A BREADCRUMB PATH: the folder you are in as a row of buttons, one per level, each of which takes you there -- Explorer's address bar, Dolphin's URL navigator, GTK's path bar. |

@@ -278,8 +278,22 @@ is the trap, so the preview pushes and pops in one function.
   Delete (the person's own themes only;
   the theme in use falls back to Light).
 - **The Theme Editor** (`/bin/wm/apps/themeedit [stem]`): every role in
-  its group with a swatch, the window frame's style and the desktop's
-  settings on two more pages, a large preview of the theme being edited,
-  and an inspector -- the colour picker (`uui_colourpick`) with each
-  role's WCAG contrast against what it is read on. Save on a shipped
-  theme is Save as; Apply saves first.
+  its group with a swatch, a large preview of the theme being edited, and
+  an inspector -- the colour picker (`uui_colourpick`) with each role's
+  WCAG contrast against what it is read on. Two more pages: **Frame**,
+  the window frame's style, the desktop's settings and the sizes
+  (`[metrics]`); and **Parts**, every part in its group, a card per state
+  that says whether the theme draws it, one state drawn very large, and
+  its layers in a list to add, remove, reorder and edit. Under them is the
+  line as the file has it, which can be typed too: the two are one text.
+  Glyphs and pictures are picked from those the theme already has. Save on
+  a shipped theme is Save as; Apply saves first.
+- **The editor draws a style that is not a file yet**: `ustyle_work()`
+  (`ui/ustyle.h`) reads a WORKING COPY from the text being edited, pushed
+  like any preview's theme, and `ui/ustyle_edit.h` takes a part's line
+  apart into layers and writes it again: every line the reader takes comes
+  back unchanged when nothing was edited.
+- **Applying the theme already in use announces it all the same**
+  (`usetting_touch()`): the setting's value has not changed, so nothing
+  would be broadcast, and an edited theme would be "applied" with every
+  program still drawing the old one.

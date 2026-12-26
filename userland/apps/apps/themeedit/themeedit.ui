@@ -1,13 +1,16 @@
-// The Theme Editor (themeedit.c): the roles on the left, the preview in
-// the middle, and on the right an inspector for the selected row -- one
-// of three pages in a stack. The language: docs/design/ui-files-design.md. Read
-// when the program starts; edit /usr/share/ui/themeedit.ui and reopen it.
+// The Theme Editor (themeedit.c): on the left which of its three pages --
+// Colours, Frame, Parts -- and that page's rows; in the middle the
+// preview, or on Parts the chosen one's states and one of them enlarged;
+// on the right an inspector for the selected row, one of five pages in a
+// stack. The language: docs/design/ui-files-design.md. Read when the
+// program starts; edit /usr/share/ui/themeedit.ui and reopen it.
 //
-// #roles and #contrast are drawn by the app, and sized by it from its own
-// row height. The title is the app's: it names the theme being edited.
-// A dropdown item's id= is what the app reads: reorder or relabel the
-// items freely, but keep each id.
-window #main app-id=themeedit resizable focus="themes pick caption_buttons title_align titlebar_pad corners taskbar" {
+// #roles, #enlarged and #contrast are drawn by the app and sized by it
+// from its own row height; #states is its gallery. A row of #parts_page the
+// layer has no use for is hidden by its name. The title is the app's: it
+// names the theme being edited. A dropdown item's id= is what the app
+// reads: reorder or relabel the items freely, but keep each id.
+window #main app-id=themeedit resizable focus="themes page states given layers addlayer removelayer kind inset corner_shape corner name at0 at1 at2 at3 nudge c0 c1 c2 c3 c4 line own100 px100 own125 px125 own150 px150 own175 px175 own200 px200 pick caption_buttons title_align titlebar_pad corners taskbar" {
     // Edge to edge: the bars meet the window. The page below names its
     // margin -- a nested column's default is none (uui_layout.h).
     column margin=none gap=none {
@@ -23,15 +26,26 @@ window #main app-id=themeedit resizable focus="themes pick caption_buttons title
         }
         column margin=1ch fill {
             row fill {
-                // Left: which theme, and every role in it.
+                // Left: which theme, which page, and the page's rows.
                 column fill-h {
                     dropdown #themes fill-w
+                    segmented #page {
+                        item "Colours" id=colours
+                        item "Frame" id=frame
+                        item "Parts" id=parts
+                    }
                     custom #roles fill
                 }
                 // Middle: the preview takes what is left.
-                column fill {
-                    themepreview #preview fill
-                    label "The desktop keeps its own theme until Apply." fill-w
+                stack #middle fill {
+                    column #desktop_view {
+                        themepreview #preview fill
+                        label "The desktop keeps its own theme until Apply." fill-w
+                    }
+                    column #part_view {
+                        app #states fill-w
+                        custom #enlarged fill
+                    }
                 }
                 // Right: the inspector. Its pages are sized to the largest,
                 // so switching one moves nothing.
@@ -45,7 +59,7 @@ window #main app-id=themeedit resizable focus="themes pick caption_buttons title
                         }
                         column #frame_page {
                             row fill-w {
-                                label "Caption buttons"
+                                label "Caption buttons" width=14 center
                                 dropdown #caption_buttons fill-w {
                                     item "Quiet" id=quiet
                                     item "Discs" id=discs
@@ -55,14 +69,14 @@ window #main app-id=themeedit resizable focus="themes pick caption_buttons title
                                 }
                             }
                             row fill-w {
-                                label "Title"
+                                label "Title" width=14 center
                                 dropdown #title_align fill-w {
                                     item "Left" id=left
                                     item "Centred" id=centred
                                 }
                             }
                             row fill-w {
-                                label "Title bar height"
+                                label "Title bar height" width=14 center
                                 dropdown #titlebar_pad fill-w {
                                     item "Compact" id=compact
                                     item "Normal" id=normal
@@ -73,7 +87,7 @@ window #main app-id=themeedit resizable focus="themes pick caption_buttons title
                         }
                         column #desktop_page {
                             row fill-w {
-                                label "Corners"
+                                label "Corners" width=14 center
                                 dropdown #corners fill-w {
                                     item "Square" id=square
                                     item "Small" id=small
@@ -82,11 +96,99 @@ window #main app-id=themeedit resizable focus="themes pick caption_buttons title
                                 }
                             }
                             row fill-w {
-                                label "Taskbar"
+                                label "Taskbar" width=14 center
                                 dropdown #taskbar fill-w {
                                     item "Dark" id=dark
                                     item "Light" id=light
                                 }
+                            }
+                        }
+                        column #parts_page {
+                            checkbox #given "This theme draws it"
+                            orderlist #layers fill-w rows=5
+                            row {
+                                button #addlayer "Add layer"
+                                button #removelayer "Remove layer"
+                            }
+                            row #r_kind fill-w {
+                                label "Layer" width=14 center
+                                dropdown #kind fill-w
+                            }
+                            row #r_inset fill-w {
+                                label "Inset" width=14 center
+                                spinbox #inset range=0..32 unit=px
+                            }
+                            row #r_corner fill-w hidden {
+                                label "Corners" width=14 center
+                                dropdown #corner_shape fill-w {
+                                    item "Rounded" id=round
+                                    item "Fully round" id=capsule
+                                }
+                                spinbox #corner range=0..64 unit=px
+                            }
+                            row #r_name fill-w hidden {
+                                label #name_label width=14 center
+                                dropdown #name fill-w
+                            }
+                            row #r_at fill-w hidden {
+                                label #at_label width=14 center
+                                spinbox #at0 range=-64..256 unit=px
+                                spinbox #at1 range=-64..256 unit=px
+                            }
+                            row #r_at2 fill-w hidden {
+                                label "Right, bottom" width=14 center
+                                spinbox #at2 range=0..256 unit=px
+                                spinbox #at3 range=0..256 unit=px
+                            }
+                            row #r_nudge fill-w hidden {
+                                label "Moves by" width=14 center
+                                spinbox #nudge range=0..4 unit=px
+                            }
+                            // As many as the kind with the most has.
+                            row #r_c0 fill-w {
+                                label #c0_label width=14 center
+                                colourbutton #c0 fill-w
+                            }
+                            row #r_c1 fill-w {
+                                label #c1_label width=14 center
+                                colourbutton #c1 fill-w
+                            }
+                            row #r_c2 fill-w {
+                                label #c2_label width=14 center
+                                colourbutton #c2 fill-w
+                            }
+                            row #r_c3 fill-w {
+                                label #c3_label width=14 center
+                                colourbutton #c3 fill-w
+                            }
+                            row #r_c4 fill-w {
+                                label #c4_label width=14 center
+                                colourbutton #c4 fill-w
+                            }
+                            label #line_label "As written in the theme file" dim fill-w
+                            textbox #line fill-w
+                        }
+                        column #size_page {
+                            label "Each display scale can have its own size. One left out is worked out from the others." dim wrap rows=3 fill-w
+                            row {
+                                checkbox #own100 "At 100 %" width=14 center
+                                spinbox #px100 range=0..800 unit=px
+                            }
+                            row {
+                                checkbox #own125 "At 125 %" width=14 center
+                                spinbox #px125 range=0..800 unit=px
+                            }
+                            row {
+                                checkbox #own150 "At 150 %" width=14 center
+                                spinbox #px150 range=0..800 unit=px
+                            }
+                            row {
+                                checkbox #own175 "At 175 %" width=14 center
+                                spinbox #px175 range=0..800 unit=px
+                            }
+                            row {
+                                checkbox #own200 "At 200 %" width=14 center
+                                spinbox #px200 range=0..800 unit=px
                             }
                         }
                     }

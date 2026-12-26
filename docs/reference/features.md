@@ -433,7 +433,9 @@ Classic 95 turns windows, menus, lists, tabs, buttons, sliders, fields and
 scroll bars into its grey bevels, in its pixel font, on its teal desktop, over a
 28 px taskbar with a labelled Start button and cascading menus; picking another
 theme gives your wallpaper, corners, taskbar and font back. A theme is a text file
-anyone can write (`docs/design/theme-design.md`).
+anyone can write (`docs/design/theme-design.md`), and the Theme Editor changes all
+of it: colours, the window frame, sizes, and on its Parts page how each control is
+drawn in each state, layer by layer, with one drawn large.
 
 **Start has two layouts** (Settings > Desktop > Start > Layout,
 `desktop.start.layout`), in any theme: Panel, or Menu -- Programs, Favourites,

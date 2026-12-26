@@ -21,6 +21,8 @@ What this asks, against PIXELS where the claim is "it is drawn":
      desktop's: `desktop.theme` names it, the theme's bundled settings
      are written (Paper: round corners, the light taskbar), and the real
      title bars draw the new colour.
+  5. The editor's PARTS page: a button the theme had left alone is given
+     lines, saved, applied, and the editor's own buttons wear them.
 
 Everything changed is put back: the theme, the bundle's settings, the
 file in ~/.local/share/themes, the layout log.
@@ -307,30 +309,73 @@ def phase_editor(dbg, qmp, tmp, res):
         res.check("the REAL title bar draws the new title colour", reds > 20, f"{reds} red pixels")
     if ww:
         frame_page(dbg, qmp, ww, lay, res)
+        parts_page(dbg, qmp, tmp, ww, lay, greens[1], res)
+
+
+def open_page(dbg, qmp, w, lay, index, text):
+    """Page `index` of the list, and its first row, called `text`: the layout then."""
+    cx, cy = w["content"]["x"], w["content"]["y"]
+    x, y, ww, hh = lay["page"]
+    dbg.warp_cursor(qmp, cx + x + ww * (2 * index + 1) // 6, cy + y + hh // 2)
+    qmp.click()
+    dbg.settle()
+    now = {}
+    rx, ry, rw, _ = lay["roles"]
+    for dy in range(20, 80, 8):          # down past the group's heading
+        now.update(layout(dbg, "themeedit"))     # said once, when it changes
+        dbg.warp_cursor(qmp, cx + rx + rw // 3, cy + ry + dy)
+        qmp.click()
+        dbg.settle()
+        if any(f"selected {text}" in ln for ln in dbg.logs("themeedit: selected", clear=False)):
+            dbg.warp_cursor(qmp, 1260, 700)
+            dbg.settle()
+            now.update(layout(dbg, "themeedit"))
+            return now
+    return None
+
+
+def parts_page(dbg, qmp, tmp, w, lay, apply_at, res):
+    cx, cy = w["content"]["x"], w["content"]["y"]
+    now = open_page(dbg, qmp, w, lay, 2, "Button")
+    if not res.check("the Parts page lists the button", now is not None and "given" in now, f"{sorted(now or {})[:12]}"):
+        return
+    bottom = max(now[n][1] + now[n][3] for n in ("enlarged", "line", "layers", "states"))
+    res.check("...and everything on it is inside the window", bottom <= w["content"]["h"],
+              f"ends at {bottom} of {w['content']['h']}")
+    ax, ay, aw, ah = now["removelayer"]
+
+    def edge(name):
+        """The Remove layer button's edge, half way along its top."""
+        dbg.warp_cursor(qmp, 1260, 700)
+        dbg.settle()
+        return shot(qmp, tmp, name).getpixel((cx + ax + aw // 2, cy + ay))
+
+    x, y, ww, hh = now["given"]
+    dbg.warp_cursor(qmp, cx + x + hh // 2, cy + y + hh // 2)
+    qmp.click()
+    dbg.settle()
+    before = edge("parts-given.png")
+    qmp.combo(["ctrl", "s"])
+    dbg.settle()
+    text = dbg.send(f"sh cat {USER_THEMES}/{STEM}.theme") or ""
+    res.check("a part given is a line in the theme's file", "button=fill face + line outline" in text, text.strip()[-160:])
+    dbg.warp_cursor(qmp, *apply_at)
+    qmp.click()
+    dbg.settle()
+    deadline = time.time() + 8
+    after = edge("parts-applied.png")
+    while after == before and time.time() < deadline:
+        after = edge("parts-applied.png")
+    res.check("...and applied, the desktop's buttons have its outline", after != before, f"{before} -> {after}")
 
 
 def frame_page(dbg, qmp, w, lay, res):
     """The inspector's Window frame style page: its three rows stacked under
     the description, the inspector no narrower than on a colour. The page
     switch used to lay nothing out, and drew all three rows on one line."""
-    cx, cy = w["content"]["x"], w["content"]["y"]
-    rx, ry, rw, rh = lay["roles"]
-    dbg.warp_cursor(qmp, cx + rx + rw // 3, cy + ry + rh // 2)
-    dbg.wheel(-40)                       # the list's end: the frame and desktop rows
-    dbg.logs("themeedit:", clear=True)
-    picked = False
-    for y in range(cy + ry + rh - 8, cy + ry + rh // 2, -8):   # up from the bottom row
-        dbg.warp_cursor(qmp, cx + rx + rw // 3, y)
-        qmp.click()
-        dbg.settle()
-        if any("selected Window frame style" in ln for ln in dbg.logs("themeedit: selected", clear=False)):
-            picked = True
-            break
-    if not res.check("the Window frame style row can be selected", picked):
+    now = open_page(dbg, qmp, w, lay, 1, "Window frame style")
+    if not res.check("the Window frame style row can be selected", now is not None):
         return
-    dbg.warp_cursor(qmp, 1260, 700)
-    dbg.settle()
-    now = layout(dbg, "themeedit")
     rows = [now.get(n) for n in ("caption_buttons", "title_align", "titlebar_pad")]
     if not res.check("the frame page reports its three dropdowns", all(rows), f"{sorted(now)[:12]}"):
         return

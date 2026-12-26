@@ -8,6 +8,7 @@
 #include "ui/utheme_file.h"
 #include "media/uimg.h"
 #include "base/ufile.h"
+#include "base/uconf.h"
 #include "base/ugrow.h"
 #include "etc_config.h"
 #include "knum.h"
@@ -44,6 +45,7 @@ struct glyph {
 struct picture {
     char name[48];
     int state;              // 0 not read yet, 1 ready, -1 no picture
+    int used;               // a layer names it: the working copy keeps the ones no longer named
     struct uimg im;
 };
 
@@ -59,6 +61,7 @@ struct ustep {
 struct ustyle {
     struct ustyle_face face[USTYLE_PART_COUNT][USTYLE_STATES];
     uint8_t has[USTYLE_PART_COUNT][USTYLE_STATES];   // the theme gives it, or a state it falls back to
+    uint8_t own[USTYLE_PART_COUNT][USTYLE_STATES];   // ...it, itself: the face whose steps these are
     int metric[USTYLE_METRIC_COUNT][STEP_COUNT];     // by SCALE_STEP; -1: not given
     struct glyph *glyphs;
     int nglyph, glyph_cap;
@@ -157,17 +160,23 @@ static int glyph_find(const struct ustyle *st, const char *name) {
 
 // A picture is a FILE NAME in the theme's own folder: no path, no dots but
 // the extension's, so a theme cannot name a file anywhere else.
-static int picture_ref(struct ustyle *st, const char *name) {
+int ustyle_picture_name(const char *name) {
     size_t n = strlen(name);
-    if (n == 0 || n >= sizeof st->pics[0].name || name[0] == '.') return -1;
+    if (n == 0 || n >= sizeof ((struct picture *)0)->name || name[0] == '.') return 0;
     for (size_t i = 0; i < n; i++) {
         char c = name[i];
-        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.')) return -1;
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.')) return 0;
     }
-    for (int i = 0; i < st->npic; i++) if (!strcmp(st->pics[i].name, name)) return i;
+    return 1;
+}
+
+static int picture_ref(struct ustyle *st, const char *name) {
+    if (!ustyle_picture_name(name)) return -1;
+    for (int i = 0; i < st->npic; i++) if (!strcmp(st->pics[i].name, name)) { st->pics[i].used = 1; return i; }
     if (!UGROW(st->pics, st->pic_cap, st->npic + 1)) return -1;
     memset(&st->pics[st->npic], 0, sizeof st->pics[0]);
     strlcpy(st->pics[st->npic].name, name, sizeof st->pics[0].name);
+    st->pics[st->npic].used = 1;
     return st->npic++;
 }
 
@@ -179,26 +188,26 @@ struct building {
 
 static const struct ustep NO_STEP;
 
-struct section { const char *name; const char *key; size_t key_len; const char *v; uint32_t len; };
-static int find_line(const char *key, uint32_t klen, const char *v, uint32_t vlen, void *ctx) {
-    struct section *q = ctx;
-    if (klen != q->key_len || memcmp(key, q->key, klen)) return 0;
-    q->v = v;
-    q->len = vlen;
-    return 1;
+// A section's lines, found in one walk of the text: every part is asked for in
+// every state, and a search of the whole file for each was 7 ms a reading.
+struct lines { struct entry { const char *key; uint32_t key_len; struct line v; } *e; int n, cap; };
+static int keep_line(const char *key, uint32_t klen, const char *v, uint32_t vlen, void *ctx) {
+    struct lines *q = ctx;
+    if (!UGROW(q->e, q->cap, q->n + 1)) return 1;
+    q->e[q->n++] = (struct entry){ key, klen, { v, v + vlen } };
+    return 0;
 }
-static int part_line(const struct etc_config_buf *buf, const char *key, struct line *out) {
-    struct section q = { .key = key, .key_len = strlen(key) };
-    if (!etc_config_buf_each_in(buf, "parts", find_line, &q)) return 0;
-    out->p = q.v;
-    out->end = q.v + q.len;
-    return 1;
+static int find_line(const struct lines *q, const char *key, struct line *out) {   // the first, as etc_config_buf_get_in()'s
+    size_t n = strlen(key);
+    for (int i = 0; i < q->n; i++)
+        if (q->e[i].key_len == n && !memcmp(q->e[i].key, key, n)) { *out = q->e[i].v; return 1; }
+    return 0;
 }
 
-static int parse_face(struct ustyle *st, const struct etc_config_buf *buf, struct line l, struct building *b, int depth);
+static int parse_face(struct ustyle *st, const struct lines *parts, struct line l, struct building *b, int depth);
 
 // One layer, `l` at its first word. 1 when it parsed.
-static int parse_layer(struct ustyle *st, const struct etc_config_buf *buf, struct line *l,
+static int parse_layer(struct ustyle *st, const struct lines *parts, struct line *l,
                        struct building *b, int depth) {
     char w[48];
     struct ustep s = NO_STEP;
@@ -216,8 +225,8 @@ static int parse_layer(struct ustyle *st, const struct etc_config_buf *buf, stru
     if (!strcmp(w, "bold"))   { b->f.bold = 1; return 1; }
     if (!strcmp(w, "as")) {
         struct line other;
-        return depth < AS_DEPTH && word(l, w, sizeof w) && part_line(buf, w, &other) &&
-               parse_face(st, buf, other, b, depth + 1);
+        return depth < AS_DEPTH && word(l, w, sizeof w) && find_line(parts, w, &other) &&
+               parse_face(st, parts, other, b, depth + 1);
     }
     // --- something painted ---
     if (!strcmp(w, "round")) {
@@ -275,10 +284,10 @@ static int parse_layer(struct ustyle *st, const struct etc_config_buf *buf, stru
     return 1;
 }
 
-static int parse_face(struct ustyle *st, const struct etc_config_buf *buf, struct line l, struct building *b, int depth) {
+static int parse_face(struct ustyle *st, const struct lines *parts, struct line l, struct building *b, int depth) {
     char extra[2];
     for (;;) {
-        if (!parse_layer(st, buf, &l, b, depth) || word(&l, extra, sizeof extra)) return 0;
+        if (!parse_layer(st, parts, &l, b, depth) || word(&l, extra, sizeof extra)) return 0;
         while (l.p < l.end && (*l.p == ' ' || *l.p == '\t')) l.p++;
         if (l.p >= l.end) return 1;
         if (*l.p != '+') return 0;   // a word too long for extra[]
@@ -346,14 +355,16 @@ static void link_glyphs(struct ustyle *st) {
             if (!strcmp(st->glyphs[i].name, st->glyphs[j].name)) { st->glyphs[i].next = j; break; }
 }
 
-static void read_metric(struct ustyle *st, const struct etc_config_buf *buf, int m, int *bad) {
+static void read_metric(struct ustyle *st, const struct lines *metrics, int m, int *bad) {
     for (int i = 0; i < STEP_COUNT; i++) {
         char key[32], v[16];
         uint32_t n;
         st->metric[m][i] = -1;
         if (i) snprintf(key, sizeof key, "%s@%d", METRIC[m].name, SCALE_STEP[i]);
         else strlcpy(key, METRIC[m].name, sizeof key);
-        if (!etc_config_buf_get_in(buf, "metrics", key, v, sizeof v)) continue;
+        struct line l;
+        if (!find_line(metrics, key, &l)) continue;
+        snprintf(v, sizeof v, "%.*s", (int)(l.end - l.p), l.p);
         // One for a scale is that scale's own pixels, so it may be larger.
         if (k_parse_u32(v, &n) && n >= METRIC[m].min && (int)n <= METRIC[m].max * SCALE_STEP[i] / 100 &&
             (i == 0 || st->metric[m][0] >= 0)) st->metric[m][i] = (int)n;
@@ -374,25 +385,25 @@ static const uint8_t STAND_IN[USTYLE_STATES] = {
     [USTYLE_CHECKED | UUI_STATE_PRESSED] = USTYLE_CHECKED, [USTYLE_CHECKED | UUI_STATE_DISABLED] = USTYLE_CHECKED,
 };
 
-static void read_part(struct ustyle *st, const struct etc_config_buf *buf, int part, int *bad) {
+static void read_part(struct ustyle *st, const struct lines *parts, int part, int *bad) {
     for (unsigned s = 0; s < USTYLE_STATES; s++) {
         char key[64];
         struct line l;
         snprintf(key, sizeof key, "%s%s", PART_NAME[part], STATE_NAME[s]);
-        int there = part_line(buf, key, &l);
+        int there = find_line(parts, key, &l);
         if (!there && s == USTYLE_INACTIVE) {
             snprintf(key, sizeof key, "%s.inactive", PART_NAME[part]);
-            there = part_line(buf, key, &l);
+            there = find_line(parts, key, &l);
         }
         struct building b;
         memset(&b, 0, sizeof b);
         b.f.text = b.f.emboss = UUI_COLOR_UNSET;
         struct ustep *steps = 0;
-        if (there && parse_face(st, buf, l, &b, 0) && (steps = malloc(sizeof *steps * (b.f.n ? b.f.n : 1u)))) {
+        if (there && parse_face(st, parts, l, &b, 0) && (steps = malloc(sizeof *steps * (b.f.n ? b.f.n : 1u)))) {
             memcpy(steps, b.steps, sizeof *steps * b.f.n);
             b.f.steps = steps;
             st->face[part][s] = b.f;
-            st->has[part][s] = 1;
+            st->has[part][s] = st->own[part][s] = 1;
             continue;
         }
         if (there) ++*bad;
@@ -440,6 +451,21 @@ static char *source_text(const struct etc_config_buf *buf) {
     return t.p;
 }
 
+static void compile(struct ustyle *st, const struct etc_config_buf *buf, int *rejected) {
+    int bad = 0;
+    struct { struct ustyle *st; int *bad; } gc = { st, &bad };
+    etc_config_buf_each_in(buf, "glyphs", read_glyph, &gc);
+    link_glyphs(st);
+    struct lines metrics = { 0 }, parts = { 0 };
+    etc_config_buf_each_in(buf, "metrics", keep_line, &metrics);
+    etc_config_buf_each_in(buf, "parts", keep_line, &parts);
+    for (int m = 0; m < USTYLE_METRIC_COUNT; m++) read_metric(st, &metrics, m, &bad);
+    for (int p = 0; p < USTYLE_PART_COUNT; p++) read_part(st, &parts, p, &bad);
+    free(metrics.e);
+    free(parts.e);
+    if (rejected) *rejected += bad;
+}
+
 const struct ustyle *ustyle_from_conf(const struct etc_config_buf *buf, const char *dir, int *rejected) {
     static struct ustyle *g_styles;
     char *src = source_text(buf);
@@ -451,22 +477,57 @@ const struct ustyle *ustyle_from_conf(const struct etc_config_buf *buf, const ch
     if (!st) { free(src); return 0; }
     st->src = src;
     strlcpy(st->dir, dir, sizeof st->dir);
-    int bad = 0;
-    struct { struct ustyle *st; int *bad; } gc = { st, &bad };
-    etc_config_buf_each_in(buf, "glyphs", read_glyph, &gc);
-    link_glyphs(st);
-    for (int m = 0; m < USTYLE_METRIC_COUNT; m++) read_metric(st, buf, m, &bad);
-    for (int p = 0; p < USTYLE_PART_COUNT; p++) read_part(st, buf, p, &bad);
-    if (rejected) *rejected += bad;
+    compile(st, buf, rejected);
     st->next = g_styles;
     g_styles = st;
     return st;
 }
 
+// Empties `st` for another reading, its pictures kept: decoding one again
+// for every step of a colour's drag is what a drag cannot afford.
+static void empty(struct ustyle *st) {
+    for (int p = 0; p < USTYLE_PART_COUNT; p++)
+        for (unsigned s = 0; s < USTYLE_STATES; s++) if (st->own[p][s]) free((void *)st->face[p][s].steps);
+    memset(st->face, 0, sizeof st->face);
+    memset(st->has, 0, sizeof st->has);
+    memset(st->own, 0, sizeof st->own);
+    for (int i = 0; i < st->nglyph; i++) free(st->glyphs[i].runs);
+    st->nglyph = 0;
+    for (int i = 0; i < st->npic; i++) st->pics[i].used = 0;
+    st->pics_read = 0;
+    free(st->src);
+    st->src = 0;
+}
+
+const struct ustyle *ustyle_work(const char *text, const char *dir, int *rejected) {
+    static struct ustyle *w;
+    struct etc_config_buf buf;
+    if (rejected) *rejected = 0;
+    if (!etc_config_buf_copy(&buf, text, (uint32_t)strlen(text), &uconf_mem)) return 0;
+    char *src = source_text(&buf);
+    if (src && (w || (w = calloc(1, sizeof *w)))) {
+        empty(w);
+        if (strcmp(w->dir, dir)) {
+            for (int i = 0; i < w->npic; i++) if (w->pics[i].state > 0) uimg_free(&w->pics[i].im);
+            w->npic = 0;
+            strlcpy(w->dir, dir, sizeof w->dir);
+        }
+        w->src = src;
+        compile(w, &buf, rejected);
+    } else {
+        free(src);
+        src = 0;
+    }
+    etc_config_buf_free(&buf);
+    return src ? w : 0;
+}
+
 const char *ustyle_source(const struct ustyle *st) { return st ? st->src : ""; }
 
 const char *ustyle_pictures(const struct ustyle *st) {
-    if (!st || !st->npic) return "";
+    int used = 0;
+    for (int i = 0; st && i < st->npic; i++) used |= st->pics[i].used;
+    if (!used) return "";
     const char *slash = strrchr(st->dir, '/');
     return slash ? slash + 1 : st->dir;
 }
@@ -485,6 +546,20 @@ int ustyle_copy_pictures(const struct ustyle *st, const char *dir) {
     }
     return lost;
 }
+
+// --- names (ui/ustyle_edit.h) --------------------------------------------
+
+const char *ustyle_part_key(enum ustyle_part p) { return PART_NAME[p]; }
+const char *ustyle_state_key(unsigned state) { return STATE_NAME[state]; }
+const char *ustyle_metric_key(enum ustyle_metric m, int *min, int *max) {
+    if (min) *min = METRIC[m].min;
+    if (max) *max = METRIC[m].max;
+    return METRIC[m].name;
+}
+int ustyle_scale_step(int i) { return i >= 0 && i < STEP_COUNT ? SCALE_STEP[i] : 0; }
+int ustyle_says_on(enum ustyle_part p) { return says_on((int)p); }
+int ustyle_stand_in(unsigned state) { return STAND_IN[state]; }
+const char *ustyle_dir(const struct ustyle *st) { return st ? st->dir : ""; }
 
 // --- asking ------------------------------------------------------------
 
@@ -507,7 +582,7 @@ static void read_picture(const struct ustyle *st, struct picture *p) {
 // taken away again, so the widget draws itself.
 static void read_pictures(struct ustyle *st) {
     st->pics_read = 1;
-    for (int i = 0; i < st->npic; i++) read_picture(st, &st->pics[i]);
+    for (int i = 0; i < st->npic; i++) if (!st->pics[i].state) read_picture(st, &st->pics[i]);
     for (int p = 0; p < USTYLE_PART_COUNT; p++)
         for (unsigned s = 0; s < USTYLE_STATES; s++)
             for (int k = 0; st->has[p][s] && k < st->face[p][s].n; k++) {
