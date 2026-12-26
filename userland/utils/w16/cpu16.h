@@ -124,7 +124,7 @@ enum cpu16_fault {
 // at the first x87 instruction, saved into `img` only when something else
 // needs the FPU or the image -- cpu16_x87_park(). The CPU parks it before
 // every call into host code (an INT, port I/O, a BOP, a thunk, the tick,
-// a device window) and when cpu16_run() or cpu16_step() returns: libc's
+// a device window but the 3D card's) and when cpu16_run() or cpu16_step() returns: libc's
 // long double functions run on the x87 too.
 struct cpu16_x87 {
     uint8_t img[108];        // FNSAVE's image while parked; its pointer fields are the host's, unused

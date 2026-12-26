@@ -325,7 +325,7 @@ the next branch.
   (`cpu16_x87.c`): FRSTORed at the first x87 instruction after a park,
   FNSAVEd into the image only when C reads or writes it or the CPU calls
   host code -- an INT, port I/O, a BOP, a thunk, the tick, a device
-  window -- and when `cpu16_run()` or `cpu16_step()` returns. libc's long
+  window but the 3D card's -- and when `cpu16_run()` or `cpu16_step()` returns. libc's long
   double functions run on the x87, so the boundary is every call out of
   the CPU, not a list of host code that happens to use it. One CPU's
   state at a time (a second one entering parks the first).
@@ -752,8 +752,17 @@ numbers, POP r/m (5.2 million), and INT n ending its 32-bit blocks.
   hands it and the register's number to one call of the card's `wr`, as
   `jit16_port()` does a port's -- counted and left as a call-out is, the
   x87 not parked, since that `wr` is integer code (`cpu16.h`'s `mmio[]`).
-  Any other window takes the call-out. Screamer 2 streams 39 million such
+  Any other window takes the call-out, and so does any other store into
+  the card's: Glide FSTPs a triangle's vertices into its registers. Those
+  parked the x87 each time and loaded it back at the next float, 7.6
+  million times in 28 s of Shortcut, until `mmio_park()` left it live for
+  the card (2026-12-26). Screamer 2 streams 39 million such
   stores through Glide in 15 s of a race. `--jit-stats` counts them.
+- **SAHF is the host's own** (2026-12-26): a 387 compare is FCOMP, FNSTSW
+  AX, SAHF and a Jcc, and the call-out for the SAHF was Shortcut's
+  commonest, 14 million in 28 s. Its five flags are pending as an ALU's
+  are; OF, which it leaves alone, stays the host's or `c->flags`'. A host
+  whose 64-bit mode lacks SAHF (the first x86-64s) still calls out.
 - **ENTER with level 0 and POP r/m are translated in every mode**; a POP
   r/m whose address uses ESP (a 386 works it out after the pop) or which
   pops into SP is still called out.

@@ -281,7 +281,7 @@ static int decode(const uint8_t *p, uint32_t n, struct jop *o, int b16) {
         case 0x50: case 0x51: case 0x52: case 0x53: case 0x54: case 0x55: case 0x56: case 0x57:
         case 0x58: case 0x59: case 0x5A: case 0x5B: case 0x5C: case 0x5D: case 0x5E: case 0x5F:
         case 0x90: case 0x91: case 0x92: case 0x93: case 0x94: case 0x95: case 0x96: case 0x97:
-        case 0x98: case 0x99: case 0x9C: case 0xC3: case 0xC9: case 0xF5: case 0xF8: case 0xF9: case 0xFC: case 0xFD:
+        case 0x98: case 0x99: case 0x9C: case 0x9E: case 0xC3: case 0xC9: case 0xF5: case 0xF8: case 0xF9: case 0xFC: case 0xFD:
         case 0x60: case 0x61:
             break;
         case 0x68: o->imm = imm_rd(&r, o, o->o16 ? 2 : 4); break;
@@ -996,6 +996,23 @@ static int x87_ok(const struct jop *o) {
     return (o->op == 0xDF && m == 0xE0) || cpu16_x87_native((uint8_t)o->op, m, &write, &control) >= 0;
 }
 
+// Whether the host's 64-bit mode has SAHF: the first x86-64s did not.
+static int host_sahf(void) {
+    static int8_t has = -1;
+    if (has < 0) {
+        uint32_t a = 0x80000000u, b, c = 0, d;
+        __asm__("cpuid" : "+a"(a), "=b"(b), "+c"(c), "=d"(d));
+        if (a >= 0x80000001u) {
+            a = 0x80000001u, c = 0;
+            __asm__("cpuid" : "+a"(a), "=b"(b), "+c"(c), "=d"(d));
+            has = c & 1;
+        } else {
+            has = 0;
+        }
+    }
+    return has;
+}
+
 // --- wait loops ----------------------------------------------------------------------------
 
 // Register r's bytes as spin_rd and spin_wr hold them, for an operand of size w (0 byte: AL-BL, then
@@ -1103,6 +1120,7 @@ static int supported(struct jx *x, const struct jop *o) {
     // which go through the program's IDT to ring 0: all the interpreter's, called out or ending the block.
     if (x->vm && (op == 0xFA || op == 0xFB || op == 0x9C || op == 0x9D || op == 0xCF || op == 0xCC || op == 0xCD))
         return 0;
+    if (op == 0x9E) return host_sahf();
     if (x->b16)
         return pm_far_op(x, o) || pm_sreg_op(x, o) || pm_flags_op(x, o) ||
                supported16(o, x->real && x->rseg && !x->rmixed);
@@ -2023,6 +2041,13 @@ static int insn(struct jx *x, const struct jop *o) {
         ea(x, o);
         rl = greg(o->reg);
         op1(e, size_of(o, 1), 0x89, RAX, &rl);
+        return 1;
+    case 0x9E:                                               // SAHF: a 387 compare's flags. OF, the host's or
+        l = greg8(4);                                        // pending, stays as it is
+        op2(e, 2, 0x0F, 0xB6, RAX, &l);                      // movzx eax, byte [AH]
+        b1(e, 0x86); b1(e, 0xE0);                            // xchg al, ah
+        b1(e, 0x9E);                                         // sahf
+        produce(x, ALL6 & ~F_OF);
         return 1;
     case 0x98: {                                             // CWDE, CBW
         struct loc a = greg(R_AX), a8 = greg8(R_AX);

@@ -189,11 +189,18 @@ static int mmio_slot_of(const struct cpu16 *c, uint32_t at) {
     return -1;
 }
 
+// The x87 parked for a device's rd and wr (cpu16.h) -- but the 3D card's, integer and SSE code: Glide
+// FSTPs each vertex into its registers, and a park and a reload around each cost more than the store.
+static void mmio_park(struct cpu16 *c, int slot) {
+    if (slot != CPU16_MMIO_3D) cpu16_x87_park(c);
+}
+
 uint32_t cpu16_mmio_load(struct cpu16 *c, int slot, const uint8_t *p, unsigned size) {
     const struct cpu16_mmio *m = &c->mmio[slot];
     uint32_t at = (uint32_t)((uintptr_t)p - (uintptr_t)c->lin);
-    cpu16_x87_park(c);
+    mmio_park(c, slot);
     if (at - m->lo <= m->len - size) return m->rd(c, at, size);
+    cpu16_x87_park(c);                   // into the next window, whose device may be another
     uint32_t v = 0;
     for (unsigned i = 0; i < size; i++) {
         int k = mmio_slot_of(c, at + i);
@@ -205,8 +212,9 @@ uint32_t cpu16_mmio_load(struct cpu16 *c, int slot, const uint8_t *p, unsigned s
 void cpu16_mmio_store(struct cpu16 *c, int slot, uint8_t *p, uint32_t v, unsigned size) {
     const struct cpu16_mmio *m = &c->mmio[slot];
     uint32_t at = (uint32_t)((uintptr_t)p - (uintptr_t)c->lin);
-    cpu16_x87_park(c);
+    mmio_park(c, slot);
     if (at - m->lo <= m->len - size) { m->wr(c, at, v, size); return; }
+    cpu16_x87_park(c);
     for (unsigned i = 0; i < size; i++) {
         int k = mmio_slot_of(c, at + i);
         if (k >= 0) c->mmio[k].wr(c, at + i, (uint8_t)(v >> 8 * i), 1);

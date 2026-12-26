@@ -859,7 +859,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 ### Running DOS programs (the DOS layer)
 **Needs:** nothing -- `docs/design/dos-design.md`'s choices are made (2026-12-02) and stages 0, 1, 1b and 2 and the mouse are built (2026-12-03), stage 3's sound, stage 4's DPMI host, stage 5's launcher and VESA (2026-12-04), stage 6's real-mode JIT (2026-12-06), a program's own protected mode -- unreal mode and the raw switch (2026-12-07): our own layer on w16's CPU, inside `w16`.
-**Status (2026-12-26; `dos:`):** last shipped: Screamer 2 on the Voodoo, its races 35 frames a second on the ASUS (`voodoo-design.md`); before it a WfW far transfer done whole from its far site. Next: the Voodoo with Redguard, a DOS VM's own mouse, a full Global EMM Import.
+**Status (2026-12-26; `dos:`):** last shipped: four 3dfx demos' pixel modes compiled, 1.3 to 2.3 times the frames on the ASUS (`voodoo-design.md`); before it Screamer 2. Next: the card's pixel loop faster still, Redguard, a DOS VM's own mouse, a full Global EMM Import.
 
 - [ ] The DOS Sound Blaster lacks the MPU-401's intelligent mode, MIDI input, E2h's DMA identification and the ASP; recording gives silence
 - [ ] `dos16_hostcheck.py --positive-control`: 14 of 397 controls were not red (2026-12-21), seven for moved code; one mended since

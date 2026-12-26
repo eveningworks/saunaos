@@ -114,7 +114,7 @@ stops turning the registers for a new TOP and stores stop reaching memory
 mem() loses its limit check (the ASan fuzz of random code must go red);
 and in a copy of jit16_x86.c, a limit check and the arena's bound let 64
 bytes too many through, a store into translated code goes unnoticed, ADC
-loses its carry-in and INC claims to write CF, and in jit16.c a call-out
+loses its carry-in, SAHF's flags are not kept and INC claims to write CF, and in jit16.c a call-out
 runs on past the interpreter's fault (each red in `32 jit seq`) and the
 dispatcher runs blocks past the tick, which `32 jit`'s first case -- a
 translated loop polling a byte only the tick sets -- must catch; and the
@@ -231,6 +231,8 @@ CONTROLS = [
     ("jit: ADC and SBB lose the carry-in", JIT,
      "static void need_cf(struct jx *x) {\n    if (x->valid & F_CF) return;",
      "static void need_cf(struct jx *x) {\n    return;", "32 jit seq"),
+    ("jit: SAHF's flags not the program's", JIT,
+     "        produce(x, ALL6 & ~F_OF);\n        return 1;\n    case 0x98:", "        return 1;\n    case 0x98:", "32 jit seq"),
     ("jit: a call-out runs on past the interpreter's fault", "userland/utils/w16/jit16.c",
      "    if (c->fault || c->exited) { j->st.callout_exit++; return 2; }",
      "    if (c->fault || c->exited) { j->st.callout_exit++; return 0; }", "32 jit seq"),

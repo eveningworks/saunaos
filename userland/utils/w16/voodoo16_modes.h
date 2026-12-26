@@ -40,3 +40,23 @@ VOODOO16_MODE(s2_keyed, 0x84323, 0x0c000035, 0x40400, 0x00, 0x8c2615cf)
 VOODOO16_MODE(s2_constant, 0x84321, 0x0c000036, 0x40400, 0x00, 0x8c261a0f)
 VOODOO16_MODE(s2_blend, 0x84321, 0x0c000035, 0x45110, 0x00, 0x8c261ccf)
 VOODOO16_MODE(s2_blend_flat, 0x84321, 0x0400003a, 0x45110, 0x00, 0x00000000)
+
+// Shortcut (SHORTCUT.EXE), a demo: its scenes, bilinear, blended and fogged; its glows, added,
+// with no depth test.
+VOODOO16_MODE(shortcut_scene, 0x9473b, 0x0c482405, 0x45110, 0x01, 0x8ca61a0f)
+VOODOO16_MODE(shortcut_glow, 0x943fb, 0x0d422409, 0x44110, 0x01, 0x8ca61a0f)
+
+// Fucktory (FUCKTORY.EXE), a demo: its rooms and things, textured; the translucent untextured ones.
+VOODOO16_MODE(fucktory_room, 0x84761, 0x0d422409, 0x40400, 0x00, 0x8c26110f)
+VOODOO16_MODE(fucktory_alphamask, 0x94779, 0x0d422409, 0x40400, 0x00, 0x8c26110f)
+VOODOO16_MODE(fucktory_lit, 0x84761, 0x0c002429, 0x40400, 0x00, 0x8c26110f)
+VOODOO16_MODE(fucktory_blend_flat, 0x84761, 0x0542001a, 0x45110, 0x00, 0x00000000)
+VOODOO16_MODE(fucktory_blend_flat_fog, 0x94779, 0x0542001a, 0x45110, 0x00, 0x00000000)
+
+// Trip (TRIP.EXE), a demo: its scenes, bilinear over the untouched texel; the added light; the lit ones.
+VOODOO16_MODE(trip_scene, 0x94739, 0x0d420019, 0x40400, 0x00, 0x8c261a0f)
+VOODOO16_MODE(trip_glow, 0x94739, 0x0d420019, 0x44110, 0x00, 0x8c261a0f)
+VOODOO16_MODE(trip_lit, 0x94739, 0x0d422409, 0x40400, 0x00, 0x8c261a0f)
+
+// Dimension (DIMEN.EXE), a demo: its scenes, bilinear and lit.
+VOODOO16_MODE(dimension_scene, 0x84781, 0x0d426c39, 0x00410, 0x00, 0x8c261a0f)

@@ -1470,8 +1470,8 @@ the rest in the sweep. Each stays a standalone script with its own
   translated fuzz runs them again under ASan, its random code's port I/O
   flushing from inside call-outs too.
   JIT controls: a limit check and the arena's bound 64 bytes
-  late, a store into translated code missed, ADC losing its carry, INC
-  claiming CF, a call-out running on past a fault, the dispatcher running
+  late, a store into translated code missed, ADC losing its carry, SAHF's
+  flags not kept, INC claiming CF, a call-out running on past a fault, the dispatcher running
   past the tick, a device window left unasked, only the first of two asked
   (translated, or interpreted); and for 16-bit code an
   address not wrapping at 64 KiB, a push moving ESP's high word, a

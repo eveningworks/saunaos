@@ -341,7 +341,15 @@ static int32_t blend_factor(unsigned sel, int32_t sa, int32_t da, int32_t own, i
 
 // Alpha blending against the 5-6-5 pixel there (MAME's alpha_blend()).
 static inline __attribute__((always_inline)) void blend(struct col *c, struct col prefog, uint32_t fbzmode, uint32_t am, int x, int y, uint16_t dpix,
-                  const uint16_t *depth) {
+                  const uint16_t *depth, int quick) {
+    // The usual blend, source alpha over one minus it, at full alpha: the colour itself. TRAP: not over a
+    // channel at its top with dither subtraction, which takes it past 0xFF and so adds one.
+    if (quick && vbits(am, 8, 8) == 0x51 && c->a == 0xFF && !vbits(fbzmode, 18, 1) &&
+        !(vbits(fbzmode, 19, 1) && vbits(fbzmode, 8, 1) &&
+          (dpix >= 0xF800 || (dpix & 0x7E0) == 0x7E0 || (dpix & 0x1F) == 0x1F))) {
+        c->a = vbits(am, 16, 4) == 4 || vbits(am, 20, 4) == 4 ? 0xFF : 0;
+        return;
+    }
     struct col d = from565(dpix);
     int32_t da = 0xFF;
     if (vbits(fbzmode, 18, 1) && depth) d.a = da = depth[x];
@@ -378,9 +386,10 @@ static int stipple_pass(uint32_t fbzmode, int x, int y, uint32_t *stipple) {
     return *stipple >> ((y & 3) << 3 | (~x & 7)) & 1;
 }
 
-// One scanline of a triangle, pixels [startx, stopx) of row y (MAME's rasterizer()).
+// One scanline of a triangle, pixels [startx, stopx) of row y (MAME's rasterizer()). `quick`: exact
+// shortcuts too -- off in the generic span, so `dos16_check voodoo` compares them with the plain pipeline.
 static inline __attribute__((always_inline)) void span_impl(struct voodoo16 *v, const struct tri *p, uint16_t *destbase, uint16_t *depthbase, int y,
-                 int startx, int stopx, struct counts *k, uint32_t fbzmode, uint32_t cp, uint32_t am, uint32_t fogm, uint32_t texm) {
+                 int startx, int stopx, struct counts *k, uint32_t fbzmode, uint32_t cp, uint32_t am, uint32_t fogm, uint32_t texm, int quick) {
     int scry = vbits(fbzmode, 17, 1) ? p->yorigin - y : y;
     k->pin += (uint32_t)(stopx - startx);
     if (vbits(fbzmode, 0, 1)) {
@@ -446,7 +455,7 @@ static inline __attribute__((always_inline)) void span_impl(struct voodoo16 *v, 
             struct col prefog = c;
             if (vbits(fogm, 0, 1))
                 fog(v, &c, p->fogcolor, fbzmode, fogm, p->zacolor, wf, z, it.a);
-            if (vbits(am, 4, 1)) blend(&c, prefog, fbzmode, am, x, scry, dest[x], depth);
+            if (vbits(am, 4, 1)) blend(&c, prefog, fbzmode, am, x, scry, dest[x], depth, quick);
             write_pixel(k, fbzmode, dest, depth, x, scry, c, depthval);
         } while (0);
         ir += dr, ig += dg, ib += db, ia += da;
@@ -467,13 +476,13 @@ int voodoo16_generic_only;
 
 static void span_generic(struct voodoo16 *v, const struct tri *p, uint16_t *destbase, uint16_t *depthbase, int y,
                          int startx, int stopx, struct counts *k) {
-    span_impl(v, p, destbase, depthbase, y, startx, stopx, k, p->fbzmode, p->fbzcp, p->alphamode, p->fogmode, p->texmode);
+    span_impl(v, p, destbase, depthbase, y, startx, stopx, k, p->fbzmode, p->fbzcp, p->alphamode, p->fogmode, p->texmode, 0);
 }
 
 #define VOODOO16_MODE(name, fbz, cp, am, fog, tex)                                                            \
     static void span_##name(struct voodoo16 *v, const struct tri *p, uint16_t *destbase, uint16_t *depthbase,  \
                             int y, int startx, int stopx, struct counts *k) {                                  \
-        span_impl(v, p, destbase, depthbase, y, startx, stopx, k, fbz, cp, am, fog, tex);                      \
+        span_impl(v, p, destbase, depthbase, y, startx, stopx, k, fbz, cp, am, fog, tex, 1);                   \
     }
 #include "voodoo16_modes.h"
 #undef VOODOO16_MODE
@@ -801,7 +810,7 @@ void voodoo16_lfb_pixel(struct voodoo16 *v, uint16_t *dest, uint16_t *depth, int
     if (vbits(fm, 0, 1))                                // the table reads the write's depth as W's float
         fog(v, &c, unpack(v->reg[R_FOGCOLOR]), fbzmode, fm, v->reg[R_ZACOLOR], depthval,
             (int32_t)((uint32_t)z << 12), 0);
-    if (vbits(am, 4, 1)) blend(&c, prefog, fbzmode, am, x, scry, dest[x], depth);
+    if (vbits(am, 4, 1)) blend(&c, prefog, fbzmode, am, x, scry, dest[x], depth, 0);
     struct counts k = {0, 0, 0, 0, 0};
     write_pixel(&k, fbzmode, dest, depth, x, scry, c, depthval);
     v->reg[R_PIXELSOUT] += k.out;
