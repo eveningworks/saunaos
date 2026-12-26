@@ -118,9 +118,10 @@ it has exonerated one this session and convicted another.
 
 ## Reproducible
 
+- [ ] **DOS: REDGUARD'S START DIES OF A STACK FAULT AT ONE CPU SPEED** (2026-12-26, `--cycles 13292` every run, none of 403 other speeds): cause not established -- details in bugs-details.md
 - [ ] **A STACKED SEGMENTED ROW IN AN OPTIONS PAGE RUNS PAST ITS CARD'S RIGHT PADDING** (every time, seen 2026-12-19 on the Terminal's Bell with three long labels: 15 px past the inner edge) -- details in bugs-details.md
 - [ ] **`w16_hostcheck.py` DOES NOT COMPILE: `w16_internal.h` now reaches `dosfs16.h`, `dpmi16.h` and `ui/ugfx.h`, which it does not stage** (every run, measured 2026-12-15 at bd485d38f; no gate runs it) -- details in bugs-details.md
-- [ ] **`dos16_hostcheck.py --positive-control`: 10 OF ITS CONTROLS CANNOT GO RED** (5 find no code to break, 5 stay green; PRE-EXISTING, measured 2026-12-13 to 2026-12-15) -- details in bugs-details.md
+- [ ] **`dos16_hostcheck.py --positive-control`: 9 OF ITS CONTROLS CANNOT GO RED** (4 find no code to break, 5 stay green; PRE-EXISTING, measured 2026-12-13 to 2026-12-15) -- details in bugs-details.md
 - [ ] **A DOS WINDOW THAT OPENS UNDER THE POINTER LEAVES A POINTER-SIZED PATCH OF ITS OLD PIXELS WHERE THE POINTER WAS** -- details in bugs-details.md
 - [ ] **w16: THE WINDOWS TUTORIAL'S PAGES 33-37 SHOW WRITE'S OPEN DIALOG WITH A DIMMED CAPTION; 3.11 SHOWS IT LIT** (since the review round after 215423d6, measured 2026-11-16 with `wb_walk.py`: ~10,000 pixels a page, every one the dialog's caption and frame) -- details in bugs-details.md
 - [ ] **UNDER OVMF ON i440fx, THE PIIX IDE DISK'S FIRST DMA READ NEVER COMPLETES** -- details in bugs-details.md

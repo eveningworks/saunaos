@@ -240,6 +240,7 @@ static int restore(struct dos16 *d, struct snap16_r *r) {
     if (bad_arena) { snap16_bad(r, "its memory is laid out differently"); return -1; }
     // Caches made again on first use: the fetch window, the JIT's segment view, the JIT itself.
     c->x87.live = 0;
+    cpu16_x87_restored(c);
     c->fetch_host = 0;
     c->fetch_sel = 0;
     c->fetch_gen = c->desc_gen - 1;

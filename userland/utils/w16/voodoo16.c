@@ -26,7 +26,9 @@
 //
 // THERE THE PROGRAM SEES A CHIP THAT DRAWS IN NO TIME, and the drawing runs behind it: `status` says
 // busy only while a swap waits for its retrace, as that chip would (shown_wait()), never for drawing
-// left to do -- whatever could tell reads through flush(). And a swap is done up to one retrace early
+// left to do -- whatever could tell reads through flush() -- and room in the FIFO until the ring is
+// nearly full. A program too many frames ahead is held between instructions, not in a loop of its own
+// (voodoo16_hold()). And a swap is done up to one retrace early
 // (swapbuffer()), the next frame drawn meanwhile: the monitor's picture is copied at a retrace, under
 // `mu`, so what is shown and when is the same.
 #include "dos16.h"
@@ -73,7 +75,8 @@ unsigned voodoo16_trace;                                // dos16_check's --trace
 int voodoo16_threads;                                   // a card fitted from now on draws on a thread of its own
 FILE *voodoo16_record;                                  // dos16_check's --record-3d: every write, for voodoo16_replay()
 static __thread int t_render;                           // this thread is a card's render thread
-#define RING 65536u                                     // the SST-1's memory FIFO: 64K entries
+#define FIFO_MAX 65536u                                 // the SST-1's memory FIFO: 64K entries
+#define RING 524288u                                    // the render thread's: the frames voodoo16_hold() lets wait
 
 // Whether to print this access, counting it off --trace-3d's N: the render thread prints its writes.
 static int tracing(void) {
@@ -149,6 +152,7 @@ static void swap_now(struct voodoo16 *v) {
     if (__atomic_load_n(&v->swaps_pending, __ATOMIC_RELAXED)) __atomic_fetch_sub(&v->swaps_pending, 1, __ATOMIC_RELAXED);
     __atomic_fetch_add(&v->swaps, 1, __ATOMIC_RELAXED);
     __atomic_fetch_add(&v->picture_gen, 1, __ATOMIC_RELEASE);
+    if (t_render && v->settling) pthread_cond_signal(&v->cv_settled);   // under `mu` there: voodoo16_hold()'s wait
     frame_done(v);
 }
 
@@ -182,8 +186,8 @@ static void kick(struct voodoo16 *v) {
 static void catch_up(struct dos16 *d) {
     struct voodoo16 *v = d->voodoo;
     if (t_render) return;                               // the CPU thread's clock alone
+    if (pc16_before(d, v->frame_end)) return;           // no division at each of a frame's thousands of writes
     uint64_t now = pc16_now_ns(d);
-    if (now < v->frame_end) return;                     // no division at each of a frame's thousands of writes
     uint64_t len = frame_ns(v), frame = now / len;
     v->frame_end = (frame + 1) * len;
     if (frame == v->frame_seen) return;
@@ -223,10 +227,14 @@ static int settled(const struct voodoo16 *v) {
     return __atomic_load_n(&v->ring_done, __ATOMIC_ACQUIRE) == v->ring_w || __atomic_load_n(&v->parked, __ATOMIC_ACQUIRE);
 }
 
-// The CPU thread waits for settled(), at most `ns`, WOKEN BY THE RENDER THREAD as it goes idle or parks.
+// Swaps the program has written and the card has not done.
+static unsigned ahead(const struct voodoo16 *v) { return __atomic_load_n(&v->swaps_pending, __ATOMIC_RELAXED); }
+
+// The CPU thread waits for settled(), or for fewer than `swaps` waiting, at most `ns`, WOKEN BY THE RENDER
+// THREAD as it goes idle, parks or swaps.
 // Not by looking again after a short nanosleep(): SaunaOS sleeps whole milliseconds, and Screamer 2 waits
 // ~47 times a frame for a few triangles each.
-static void wait_settled(struct voodoo16 *v, uint64_t ns) {
+static void wait_settled(struct voodoo16 *v, uint64_t ns, unsigned swaps) {
     if (!ns) return;
     struct timespec ts;
     clock_gettime(CLOCK_REALTIME, &ts);                 // pthread_cond_timedwait()'s clock
@@ -235,7 +243,7 @@ static void wait_settled(struct voodoo16 *v, uint64_t ns) {
     ts.tv_nsec = (long)(ns % 1000000000ull);
     pthread_mutex_lock(&v->mu);
     v->settling = 1;
-    while (!settled(v) && pthread_cond_timedwait(&v->cv_settled, &v->mu, &ts) == 0) {}
+    while (!settled(v) && ahead(v) >= swaps && pthread_cond_timedwait(&v->cv_settled, &v->mu, &ts) == 0) {}
     v->settling = 0;
     pthread_mutex_unlock(&v->mu);
 }
@@ -249,8 +257,33 @@ static void settle(struct dos16 *d) {
     if (settled(v)) return;
     kick(v);
     uint64_t t0 = mono_ns();
-    wait_settled(v, pc16_ms_left_ns(d));
+    wait_settled(v, pc16_ms_left_ns(d), 0);
     cpu_waited(d, t0);
+}
+
+// A PROGRAM TWO FRAMES AHEAD OF THE CARD GETS A TENTH OF THE CPU until one is shown: as an emulated
+// millisecond begins, the part of it that passes with nothing run, in instructions -- waited for on the
+// wall clock while the thread draws, or at once where only a retrace is to come. NOT BY THE FIFO'S ROOM in
+// `status`, which is how the chip held a program: Glide polls that in one loop, so every interrupt of the
+// wait came there, and what the extender's handler leaves on the stack at that depth is an unset field of
+// Redguard's next vertex, read as a signalling NaN with the exception unmasked -- the game's end.
+#define HOLD_SWAPS 2
+uint32_t voodoo16_hold(struct dos16 *d) {
+    struct voodoo16 *v = d->voodoo;
+    if (!v->threaded || ahead(v) < HOLD_SWAPS) return 0;
+    uint32_t most = d->cycles - d->cycles / 10, steps = 0;
+    if (!settled(v)) {
+        kick(v);
+        uint64_t t0 = mono_ns();
+        wait_settled(v, 900000, HOLD_SWAPS);
+        uint64_t ns = mono_ns() - t0, n = ns * d->cycles / 1000000ull;
+        v->cpu_wait_ns += ns;
+        v->cpu_waits++;
+        d->stall_ns += ns;
+        steps = n < most ? (uint32_t)n : most;
+        d->stall_steps += steps;
+    }
+    return ahead(v) >= HOLD_SWAPS && settled(v) ? most : steps;
 }
 
 // Reads of status with no write between before they are a loop that waits for something the drawing
@@ -269,6 +302,7 @@ static uint32_t status(struct dos16 *d) {
     unsigned queued = v->threaded ? (unsigned)(__atomic_load_n(&v->ring_w, __ATOMIC_RELAXED) -
                                                __atomic_load_n(&v->ring_done, __ATOMIC_ACQUIRE))
                                   : v->fifo_len - v->fifo_head;
+    unsigned size = v->threaded ? RING : FIFO_MAX, room = queued + 0xFFFF < size ? 0xFFFF : queued < size ? size - queued : 0;
     unsigned busy = v->threaded ? wait != 0 : v->wait_left || queued;
     unsigned pending = __atomic_load_n(&v->swaps_pending, __ATOMIC_RELAXED);
     unsigned shown = wait ? (wait + v->shown_n - 1) / v->shown_n : 0;   // done early, but not for the program
@@ -277,7 +311,7 @@ static uint32_t status(struct dos16 *d) {
            | (uint32_t)blank << 6                       // the vertical retrace
            | (busy ? 7u : 0u) << 7                      // FBI, TMU and the chip busy behind a swap
            | (uint32_t)__atomic_load_n(&v->front, __ATOMIC_ACQUIRE) << 10   // the buffer shown
-           | (uint32_t)(queued < 0xFFFF ? 0xFFFF - queued : 0) << 12   // the memory FIFO's free entries
+           | (uint32_t)room << 12                       // the memory FIFO's free entries
            | (pending > 7 ? 7u : pending) << 28;
 }
 
@@ -595,8 +629,6 @@ static void flush(struct dos16 *d) {
     }
 }
 
-#define FIFO_MAX RING
-
 // A FIFO'd write handed to the render thread; the ring full, the CPU waits for room, as the chip's
 // FIFO made it -- letting a waiting swap go, since only this thread counts the retraces it waits for.
 // `now`: a command, which wakes it at once (kick()'s comment).
@@ -720,8 +752,8 @@ static void win_wr(struct cpu16 *c, uint32_t at, uint32_t val, unsigned size) {
     }
     catch_up(d);
     v->polls = 0;
-    unsigned chips = off >> 10 & 0xF;
-    if (off < 0x400000 && reg_of(v, off) == R_SWAP && (!chips || chips & CHIP_FBI)) {
+    unsigned chips = off >> 10 & 0xF, to = off < 0x400000 ? reg_of(v, off) : 0;
+    if (to == R_SWAP && (!chips || chips & CHIP_FBI)) {
         __atomic_fetch_add(&v->swaps_pending, 1, __ATOMIC_RELAXED);   // counted as it arrives, queued or not
         if (v->threaded && (data & 1)) {
             v->shown_n = bits(data, 1, 8) ? bits(data, 1, 8) : 1;
@@ -734,9 +766,8 @@ static void win_wr(struct cpu16 *c, uint32_t at, uint32_t val, unsigned size) {
             if (r != R_CLUTDATA && r != R_DACDATA) flush(d);
             do_write(d->voodoo, d, off, data, mask);
         } else {
-            unsigned r = off < 0x400000 ? reg_of(v, off) : 0;
-            ring_push(d, off, data, mask, r == R_TRIANGLE || r == R_FTRIANGLE || r == R_NOP || r == R_FASTFILL ||
-                                          r == R_SWAP);
+            ring_push(d, off, data, mask, to == R_TRIANGLE || to == R_FTRIANGLE || to == R_NOP || to == R_FASTFILL ||
+                                          to == R_SWAP);
         }
         return;
     }

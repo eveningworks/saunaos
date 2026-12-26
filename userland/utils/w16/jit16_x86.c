@@ -34,6 +34,7 @@
 
 #define OFF_R(i)  ((int)offsetof(struct cpu16, r) + 4 * (i))
 #define OFF_FLAGS ((int)offsetof(struct cpu16, flags))
+#define OFF_JIT_FL ((int)offsetof(struct cpu16, jit_fl))
 #define OFF_AC    ((int)offsetof(struct cpu16, ac))
 #define OFF_IP    ((int)offsetof(struct cpu16, ip))
 #define OFF_SREG(s) ((int)offsetof(struct cpu16, sreg) + 2 * (s))
@@ -91,7 +92,8 @@ static struct loc greg(int i) { return (struct loc){ 0, OFF_R(i), 0 }; }
 // An 8-bit register: AL CL DL BL, then AH CH DH BH -- the second byte of the first four.
 static struct loc greg8(int r) { return (struct loc){ 0, r < 4 ? OFF_R(r) : OFF_R(r - 4) + 1, 0 }; }
 static struct loc gwreg(int r, int w) { return w ? greg(r) : greg8(r); }
-static struct loc gflags(void) { return (struct loc){ 0, OFF_FLAGS, 0 }; }
+static struct loc gflags(void) { return (struct loc){ 0, OFF_FLAGS, 0 }; }   // but for the six in gfl()
+static struct loc gfl(void) { return (struct loc){ 0, OFF_JIT_FL, 0 }; }     // CF PF AF ZF SF OF (cpu16.h's jit_fl)
 
 // A REX prefix when one is needed: a 64-bit operand, a reg field of r8-r15, or an r8-r15 base.
 // The byte registers used here are AL, CL and DL, which a REX does not re-map.
@@ -460,6 +462,25 @@ struct fix { uint32_t at, insn; };
 
 #define JIT_LSTUBS 8                 // a block's ends' stubs: each indirect exit takes one (exit_r9())
 
+// A path emitted after the block's code (cold_emit()), which goes back into it: what an access that
+// reaches a device's window, or a store near translated code, takes. An instruction's window jumps are
+// one path, its call-out (window_callout()); a store's is the exact look at its code lines (line_test()).
+// The x87's pointers a run of x87 code owes c->x87 (x87()): the last instruction's EIP and its CS and
+// opcode, and the last memory operand's offset, held in r10 or r11, and segment.
+struct owe {
+    uint8_t ip, dp, reg;             // owed: FIP and FCS:FOP; FDP and FDS; FDP's register
+    uint8_t seg;                     // ...FDS's segment register, its selector read as FDS is stored
+    uint32_t fip, csop;
+};
+
+struct cold {
+    uint32_t at[4], back;            // the jumps here, and where the path rejoins the block
+    uint32_t insn, ip, next;
+    uint8_t n, size, fpu;            // the jumps; a store's bytes, 0 for a call-out; the x87 live before it
+    struct owe owe;                  // owed after the instruction
+    struct jop o;
+};
+
 struct jx {
     struct cpu16 *c;
     int b16;                         // 16-bit code: c->jseg's segments, SP, IP wrapping at 64 KiB
@@ -475,7 +496,7 @@ struct jx {
     struct em e;
     uint32_t epi;                    // the shared epilogue's offset
     uint16_t pend, valid;            // flags held only in the host's / flags the host's hold
-    struct seg ds, ss;
+    struct seg ds, ss, cs;           // cs: 32-bit code's reads through CS, a compiler's jump tables
     int lines;
     uint32_t cs_limit;
     uint32_t insn, ip, next;         // the instruction being made: its index, EIP, the next EIP
@@ -503,6 +524,11 @@ struct jx {
     int nout;
     struct fix win[16];              // this instruction's jumps for an access that touches a device's window
     int nwin;
+    struct cold cold[JIT_MAX_INSNS * 2];
+    int ncold;
+    int traps;                       // c->x87_traps: an exception may be pending
+    struct owe owe;                  // owed now...
+    struct owe owed[JIT_MAX_INSNS];  // ...and before each instruction, for its exit
     int fpu_live;                    // the x87's state is on the host's FPU here: entered, no call-out since
     uint32_t ips[JIT_MAX_INSNS];     // each instruction's EIP, for its exit
 };
@@ -526,43 +552,118 @@ static void jcc_win(struct jx *x, uint8_t cc) {
     x->win[x->nwin++] = (struct fix){ pos(&x->e) - 4, (uint32_t)x->insn };
 }
 
-// c->flags (the bits in `m`) from rax, which holds the host's RFLAGS.
-static void merge_rax(struct em *e, uint16_t m) {
-    b1(e, 0x25); b4(e, m);                                  // and eax, m
-    struct loc f = gflags();
-    op1(e, 1, 0x81, 4, &f); immw(e, 1, (uint16_t)~m);       // and word [flags], ~m
-    op1(e, 1, 0x09, RAX, &f);                               // or word [flags], ax
+// Whether the host's 64-bit mode has LAHF and SAHF: the first x86-64s did not.
+static int host_sahf(void) {
+    static int8_t has = -1;
+    if (has < 0) {
+        uint32_t a = 0x80000000u, b, c = 0, d;
+        __asm__("cpuid" : "+a"(a), "=b"(b), "+c"(c), "=d"(d));
+        if (a >= 0x80000001u) {
+            a = 0x80000001u, c = 0;
+            __asm__("cpuid" : "+a"(a), "=b"(b), "+c"(c), "=d"(d));
+            has = c & 1;
+        } else {
+            has = 0;
+        }
+    }
+    return has;
+}
+
+// THE PROGRAM'S SIX ARITHMETIC FLAGS LIVE IN c->jit_fl WHILE TRANSLATED CODE RUNS, as LAHF and SETO
+// leave them in AX: a store of three instructions that changes no flag, where PUSHFQ and a merge into
+// c->flags took five and a round through the stack. jit16.c moves them to c->flags and back around
+// everything in C that may look (flags_out(), flags_in()).
+
+// The host's flags in ax, that shape.
+static void flags_ax(struct em *e) {
+    if (host_sahf()) {
+        b1(e, 0x9F);                                        // lahf
+        b1(e, 0x0F); b1(e, 0x90); b1(e, 0xC0);              // seto al
+        return;
+    }
+    b1(e, 0x9C); b1(e, 0x58);                               // pushfq; pop rax
+    b1(e, 0x86); b1(e, 0xE0);                               // xchg al, ah
+    b1(e, 0xC0); b1(e, 0xE8); b1(e, 3);                     // shr al, 3: OF, FLAGS' bit 11
+    b1(e, 0x24); b1(e, 1);                                  // and al, 1
+}
+
+// c->jit_fl from a FLAGS word in `r` (a dword register, kept). Clobbers rax and the host's flags.
+static void flags_split(struct em *e, int r) {
+    if (r & 8) b1(e, 0x44);
+    b1(e, 0x89); b1(e, 0xC0 | (r & 7) << 3);                // mov eax, r
+    b1(e, 0x86); b1(e, 0xE0);                               // xchg al, ah
+    b1(e, 0xC0); b1(e, 0xE8); b1(e, 3);                     // shr al, 3
+    b1(e, 0x24); b1(e, 1);                                  // and al, 1
+    struct loc f = gfl();
+    op1(e, 1, 0x89, RAX, &f);                               // mov [jit_fl], ax
+}
+
+// The whole FLAGS word in `r` (R8 to R11): c->flags with the six. Clobbers rax and the host's flags.
+static void flags_word(struct em *e, int r) {
+    struct loc f = gflags(), l = gfl(), h = l;
+    unsigned m = r & 7;
+    h.disp++;
+    op2(e, 2, 0x0F, 0xB7, r, &f);                           // movzx r, word [flags]
+    b1(e, 0x41); b1(e, 0x81); b1(e, 0xE0 | m); b4(e, 0xFFFFu & ~(uint32_t)ALL6);   // and r, ~ALL6
+    op2(e, 2, 0x0F, 0xB6, RAX, &h);                         // movzx eax, byte [jit_fl + 1]
+    b1(e, 0x25); b4(e, ALL6 & 0xFF);                        // and eax, the low byte's five
+    b1(e, 0x41); b1(e, 0x09); b1(e, 0xC0 | m);              // or r, eax
+    op2(e, 2, 0x0F, 0xB6, RAX, &l);                         // movzx eax, byte [jit_fl]: OF
+    b1(e, 0xC1); b1(e, 0xE0); b1(e, 11);                    // shl eax, 11
+    b1(e, 0x41); b1(e, 0x09); b1(e, 0xC0 | m);              // or r, eax
+}
+
+// The flags in `m` stored from the host's, which hold them. All six: no flag changes on a host with LAHF.
+static void flags_store(struct em *e, uint16_t m) {
+    struct loc f = gfl();
+    flags_ax(e);
+    if (m != ALL6) {
+        uint32_t k = (uint32_t)(m & 0xFF) << 8 | (m & F_OF ? 1 : 0);
+        b1(e, 0x25); b4(e, k);                              // and eax, k
+        op1(e, 1, 0x81, 4, &f); immw(e, 1, (uint16_t)~k);   // and word [jit_fl], ~k
+        op1(e, 1, 0x09, RAX, &f);                           // or word [jit_fl], ax
+        return;
+    }
+    op1(e, 1, 0x89, RAX, &f);                               // mov [jit_fl], ax
 }
 
 // The pending flags written back; the host's are no longer anybody's.
 static void spill(struct jx *x) {
-    if (x->pend) {
-        b1(&x->e, 0x9C);                                    // pushfq
-        b1(&x->e, 0x58);                                    // pop rax
-        merge_rax(&x->e, x->pend);
-    }
+    if (x->pend) flags_store(&x->e, (x->pend | x->valid) == ALL6 ? ALL6 : x->pend);
     x->pend = 0;
     x->valid = 0;
 }
 
-// The host's flags from c->flags, for a reader they do not hold.
+// The host's flags from the program's, for a reader they do not hold.
 static void load_flags(struct jx *x) {
+    struct em *e = &x->e;
     spill(x);
-    struct loc f = gflags();
-    op2(&x->e, 2, 0x0F, 0xB7, RAX, &f);                     // movzx eax, word [flags]
-    b1(&x->e, 0x25); b4(&x->e, ALL6);                       // and eax, ALL6 (TF, DF, IF clear)
-    b1(&x->e, 0x50);                                        // push rax
-    b1(&x->e, 0x9D);                                        // popfq
+    struct loc f = gfl();
+    op2(e, 2, 0x0F, 0xB7, RAX, &f);                         // movzx eax, word [jit_fl]
+    if (host_sahf()) {
+        b1(e, 0x04); b1(e, 0x7F);                           // add al, 7Fh: OF when al was 1
+        b1(e, 0x9E);                                        // sahf: the rest
+    } else {
+        b1(e, 0xC0); b1(e, 0xE0); b1(e, 3);                 // shl al, 3
+        b1(e, 0x86); b1(e, 0xE0);                           // xchg al, ah
+        b1(e, 0x25); b4(e, ALL6);                           // and eax, ALL6 (TF, DF, IF clear)
+        b1(e, 0x50); b1(e, 0x9D);                           // push rax; popfq
+    }
     x->valid = ALL6;
 }
 
-// The host's CF from c->flags, for ADC, SBB, RCL, RCR, CMC.
+// The host's CF from the program's.
+static void load_cf(struct em *e) {
+    struct loc f = gfl();
+    op2(e, 1, 0x0F, 0xBA, 4, &f); b1(e, 8);                 // bt word [jit_fl], 8
+}
+
+// ...unless they hold it: for ADC, SBB, RCL, RCR and CMC, and for INC and DEC, which leave it alone and
+// so leave the host with all six.
 static void need_cf(struct jx *x) {
     if (x->valid & F_CF) return;
     spill(x);
-    struct loc f = gflags();
-    op2(&x->e, 1, 0x0F, 0xBA, 4, &f);                       // bt word [flags], 0
-    b1(&x->e, 0);
+    load_cf(&x->e);
     x->valid = F_CF;
 }
 
@@ -602,10 +703,15 @@ static void to_stub(struct jx *x, struct lstub *s) {  // the rel32 just emitted 
     else x->e.bad = 1;
 }
 
-// r15 += n, then c->steps + r15 against c->jit_stop: a JAE after it leaves once the budget is spent.
-static void budget(struct jx *x, uint32_t n) {
+// r15 += n: the instructions done. Whether the next block fits in the run is its own first check
+// (jit16_translate()).
+static void count(struct jx *x, uint32_t n) {
+    b1(&x->e, 0x49); b1(&x->e, 0x83); b1(&x->e, 0xC7); b1(&x->e, n);   // add r15, n (JIT_MAX_INSNS fits)
+}
+
+// c->steps + r15 against c->jit_stop: a JAE after it leaves once the budget is spent.
+static void budget(struct jx *x) {
     struct em *e = &x->e;
-    b1(e, 0x49); b1(e, 0x81); b1(e, 0xC7); b4(e, n);        // add r15, n
     struct loc st = { 0, OFF_STEPS, 0 }, stop = { 0, OFF_JIT_STOP, 0 };
     op_rm(e, 2, 1, (const uint8_t *)"\x8B", 1, RAX, &st);   // mov rax, [steps]
     b1(e, 0x4C); b1(e, 0x01); b1(e, 0xF8);                  // add rax, r15
@@ -623,14 +729,16 @@ static void branch(struct jx *x, uint32_t target, uint32_t n) {
     int self = target == x->start_ip;
     int idx = !self && x->nexit < JIT_EXITS ? x->nexit++ : 0xFF;
     struct lstub *s = stub(x, target, 1, idx);
-    budget(x, n);
-    to_stub(x, s);
+    count(x, n);
     // A wait loop asks at its head whether the pass changed anything; one that did not leaves. Its
-    // operands' addresses are taken from the registers at the head: none the block writes.
+    // operands' addresses are taken from the registers at the head: none the block writes. Not past the
+    // run's end, where its idle time would be the next run's.
     if (self && x->spin_ok && x->spin.nop && !(x->spin_rd & x->spin_wr) && !(x->spin_addr & x->spin_wr) && !x->b->spin &&
         (x->b->spin = malloc(sizeof *x->b->spin))) {
         *x->b->spin = x->spin;
         x->b->spin->n = n;
+        budget(x);
+        to_stub(x, s);
         b1(e, 0x48); b1(e, 0x89); b1(e, 0xDF);                    // mov rdi, rbx
         b1(e, 0x48); b1(e, 0xBE); b8(e, (uint64_t)(uintptr_t)x->b->spin);   // mov rsi, the loop
         b1(e, 0x4C); b1(e, 0x89); b1(e, 0xFA);                    // mov rdx, r15: done, not counted
@@ -672,7 +780,8 @@ static void ea(struct jx *x, const struct jop *o) {
     if (o->a16) { b1(e, 0x0F); b1(e, 0xB7); b1(e, 0xC0); }  // movzx eax, ax: 64 KiB wraps (no flags)
 }
 
-static int check_tail(struct jx *x, unsigned size, int write);
+static int check_tail(struct jx *x, unsigned size, int write, const struct cpu16_mmio *done);
+static const struct cpu16_mmio *top_window(const struct jx *x);
 
 #define OFF_TLB ((int)offsetof(struct cpu16, tlb))
 #define OFF_MMIO_JLEN(i, k) ((int)offsetof(struct cpu16, mmio) + (int)sizeof(struct cpu16_mmio) * (i) + \
@@ -747,6 +856,7 @@ static void pg_probe(struct jx *x, unsigned size, int write) {
 // (a limit below the size), and the instruction is not translated.
 static int check(struct jx *x, const struct seg *s, unsigned size, int write) {
     struct em *e = &x->e;
+    uint32_t last = x->c->lin_size - size;                  // the last arena offset it may start at
     if (s->down) {                                          // expand-down: above the limit, to the top
         if (s->top < size - 1 || s->top - (size - 1) <= s->limit) return 0;
         b1(e, 0x3D); b4(e, s->limit);                       // cmp eax, limit
@@ -757,7 +867,8 @@ static int check(struct jx *x, const struct seg *s, unsigned size, int write) {
         }
     } else {
         if (s->limit < size - 1) return 0;
-        if (s->limit != 0xFFFFFFFFu || size > 1) {
+        // Nothing to test where the arena's own bound, below, is the tighter: a flat segment's.
+        if (!(s->arena && !s->k && !x->pg && s->limit - (size - 1) >= last) && (s->limit != 0xFFFFFFFFu || size > 1)) {
             b1(e, 0x3D); b4(e, s->limit - (size - 1));     // cmp eax, limit - (size - 1)
             jcc32(x, 0x7);                                  // ja: past the limit
         }
@@ -765,14 +876,29 @@ static int check(struct jx *x, const struct seg *s, unsigned size, int write) {
     if (!s->arena) return 1;
     if (s->k) { b1(e, 0x05); b4(e, s->k); }                 // add eax, k (mod 2^32, as the linear address)
     if (x->pg) pg_probe(x, size, write);                    // ...and under paging through the TLB
-    b1(e, 0x3D); b4(e, x->c->lin_size - size);              // cmp eax, lin_size - size
+    const struct cpu16_mmio *top = top_window(x);
+    if (top) {                                              // a window up to the arena's end: one compare for both
+        b1(e, 0x3D); b4(e, top->lo - (size - 1));           // cmp eax, lo - (size - 1)
+        jcc_win(x, 0x3);                                    // jae: touches the window, or outside w16's memory
+        return check_tail(x, size, write, top);
+    }
+    b1(e, 0x3D); b4(e, last);                               // cmp eax, lin_size - size
     jcc32(x, 0x7);                                          // ja: outside w16's memory
-    return check_tail(x, size, write);
+    return check_tail(x, size, write, 0);
+}
+
+// The device window that lies at the arena's end (the 3D card's), or NULL.
+static const struct cpu16_mmio *top_window(const struct jx *x) {
+    for (int i = 0; i < CPU16_MMIO_SLOTS; i++) {
+        const struct cpu16_mmio *m = &x->c->mmio[i];
+        if (m->len && !m->live && m->lo >= 16 && m->lo + m->len == x->c->lin_size) return m;
+    }
+    return 0;
 }
 
 // What every access inside the arena checks, eax its arena offset: the device window, and for a
 // store the code lines.
-static int check_tail(struct jx *x, unsigned size, int write) {
+static int check_tail(struct jx *x, unsigned size, int write, const struct cpu16_mmio *done) {
     struct em *e = &x->e;
     for (int i = 0; i < CPU16_MMIO_SLOTS; i++) {
         // A device's window (DOS's planar VGA, a 3D card): an access touching it is the
@@ -781,7 +907,7 @@ static int check_tail(struct jx *x, unsigned size, int write) {
         // flushes every block (cpu16_set_mmio()), so a block never outlives its answer -- but a
         // live slot's check is always there, its size read as the block runs (the ET4000's).
         const struct cpu16_mmio *m = &x->c->mmio[i];
-        if (!m->len && !m->live) continue;
+        if ((!m->len && !m->live) || m == done) continue;
         uint32_t lo = m->lo - (size - 1);
         b1(e, 0x8D); b1(e, 0x88); b4(e, (uint32_t)0 - lo);  // lea ecx, [rax - (lo - (size-1))]
         if (m->live) {                                      // its size as it is now (cpu16.h's jlen)
@@ -794,37 +920,51 @@ static int check_tail(struct jx *x, unsigned size, int write) {
         jcc_win(x, 0x2);                                    // jb: overlaps the window
     }
     if (write && x->lines) {
-        // A store into a line translated code was made from: the interpreter does it, and drops them.
+        // Its line's and the next one's marks at once: a store that may touch a line translated code was
+        // made from takes the exact look, past the block (line_test()).
         b1(e, 0x89); b1(e, 0xC1);                           // mov ecx, eax
         b1(e, 0xC1); b1(e, 0xE9); b1(e, CPU16_JIT_LINE);    // shr ecx, 6
-        b1(e, 0x41); b1(e, 0x0F); b1(e, 0xB6); b1(e, 0x4C); b1(e, 0x0D); b1(e, 0);   // movzx ecx, byte [r13+rcx]
-        if (size > 1) {
-            b1(e, 0x8D); b1(e, 0x50); b1(e, size - 1);      // lea edx, [rax + size-1]
-            b1(e, 0xC1); b1(e, 0xEA); b1(e, CPU16_JIT_LINE); // shr edx, 6
-            b1(e, 0x41); b1(e, 0x0A); b1(e, 0x4C); b1(e, 0x15); b1(e, 0);           // or cl, byte [r13+rdx]
-        } else {
-            b1(e, 0x85); b1(e, 0xC9);                       // test ecx, ecx
-        }
-        const uint8_t *wmap = jit16_wmap(x->c);
-        if (!wmap || (size != 1 && size != 2 && size != 4 && size != 8)) {
-            jcc32(x, 0x5);                                  // jnz
-            return 1;
-        }
-        // ...unless no live block compiled these bytes in (j->wmap 0: data beside code, an operand
-        // read as it runs, a guarded byte) and no line is marked rewritten: the block stores it
-        // itself and runs on -- QEMU's notdirty write, which invalidates only what is there.
-        b1(e, 0x74); b1(e, 0);                              // jz: no code here
-        uint32_t skip = pos(e);
-        b1(e, 0x80); b1(e, 0xF9); b1(e, LINE_CODE);         // cmp cl, LINE_CODE
-        jcc32(x, 0x5);                                      // jne: a line a store dropped a block in
-        b1(e, 0x48); b1(e, 0xB9); b8(e, (uint64_t)(uintptr_t)wmap);   // mov rcx, wmap
-        if (size == 2) b1(e, 0x66);
-        if (size == 8) b1(e, 0x48);
-        b1(e, size == 1 ? 0x80 : 0x83); b1(e, 0x3C); b1(e, 0x01); b1(e, 0);   // cmp [rcx+rax], 0
-        jcc32(x, 0x5);                                      // jne: a block's bytes
-        e->start[skip - 1] = (uint8_t)(pos(e) - skip);
+        if (size > 1) b1(e, 0x66);
+        b1(e, 0x41); b1(e, size > 1 ? 0x83 : 0x80); b1(e, 0x7C); b1(e, 0x0D); b1(e, 0); b1(e, 0);   // cmp word|byte [r13+rcx], 0
+        b1(e, 0x0F); b1(e, 0x85); b4(e, 0);                 // jne
+        if (x->ncold == (int)(sizeof x->cold / sizeof x->cold[0])) { e->bad = 1; return 1; }
+        x->cold[x->ncold++] = (struct cold){ .at = { pos(e) - 4 }, .n = 1, .back = pos(e), .insn = x->insn, .size = (uint8_t)size };
     }
     return 1;
+}
+
+// A store of `size` bytes at arena offset eax, whose code lines may be marked: the interpreter's when it
+// lands in one translated code was made from, which it then drops.
+static void line_test(struct jx *x, unsigned size) {
+    struct em *e = &x->e;
+    b1(e, 0x89); b1(e, 0xC1);                               // mov ecx, eax
+    b1(e, 0xC1); b1(e, 0xE9); b1(e, CPU16_JIT_LINE);        // shr ecx, 6
+    b1(e, 0x41); b1(e, 0x0F); b1(e, 0xB6); b1(e, 0x4C); b1(e, 0x0D); b1(e, 0);   // movzx ecx, byte [r13+rcx]
+    if (size > 1) {
+        b1(e, 0x8D); b1(e, 0x50); b1(e, size - 1);          // lea edx, [rax + size-1]
+        b1(e, 0xC1); b1(e, 0xEA); b1(e, CPU16_JIT_LINE);    // shr edx, 6
+        b1(e, 0x41); b1(e, 0x0A); b1(e, 0x4C); b1(e, 0x15); b1(e, 0);           // or cl, byte [r13+rdx]
+    } else {
+        b1(e, 0x85); b1(e, 0xC9);                           // test ecx, ecx
+    }
+    const uint8_t *wmap = jit16_wmap(x->c);
+    if (!wmap || (size != 1 && size != 2 && size != 4 && size != 8)) {
+        jcc32(x, 0x5);                                      // jnz
+        return;
+    }
+    // ...unless no live block compiled these bytes in (j->wmap 0: data beside code, an operand
+    // read as it runs, a guarded byte) and no line is marked rewritten: the block stores it
+    // itself and runs on -- QEMU's notdirty write, which invalidates only what is there.
+    b1(e, 0x74); b1(e, 0);                                  // jz: no code here
+    uint32_t skip = pos(e);
+    b1(e, 0x80); b1(e, 0xF9); b1(e, LINE_CODE);             // cmp cl, LINE_CODE
+    jcc32(x, 0x5);                                          // jne: a line a store dropped a block in
+    b1(e, 0x48); b1(e, 0xB9); b8(e, (uint64_t)(uintptr_t)wmap);   // mov rcx, wmap
+    if (size == 2) b1(e, 0x66);
+    if (size == 8) b1(e, 0x48);
+    b1(e, size == 1 ? 0x80 : 0x83); b1(e, 0x3C); b1(e, 0x01); b1(e, 0);   // cmp [rcx+rax], 0
+    jcc32(x, 0x5);                                          // jne: a block's bytes
+    if (!e->bad) e->start[skip - 1] = (uint8_t)(pos(e) - skip);
 }
 
 // 16-bit code's checks for `size` bytes at offset eax (zero-extended, up to 4 GiB under 67) in
@@ -843,18 +983,18 @@ static int check16(struct jx *x, int sr, unsigned size, int write) {
         b1(e, 0x3D); b4(e, x->c->lin_size - size);          // cmp eax, lin_size - size
         jcc32(x, 0x7);                                      // ja: a frame outside w16's memory
     }
-    return check_tail(x, size, write);
+    return check_tail(x, size, write, 0);
 }
 
 // The checks for an access through segment register `sr`, in either kind of block.
 static int check_at(struct jx *x, int sr, unsigned size, int write) {
     if (x->b16) return check16(x, sr, size, write);
-    return check(x, sr == S_SS ? &x->ss : &x->ds, size, write);
+    return check(x, sr == S_SS ? &x->ss : sr == S_CS ? &x->cs : &x->ds, size, write);
 }
 
 // The location a checked access goes to: [base + rax].
 static struct loc at_rax(const struct jx *x, int sr) {
-    return (struct loc){ 1, 0, x->b16 ? R12 : sr == S_SS ? x->ss.reg : x->ds.reg };
+    return (struct loc){ 1, 0, x->b16 ? R12 : sr == S_SS ? x->ss.reg : sr == S_CS ? x->cs.reg : x->ds.reg };
 }
 
 // A memory operand: spilled, computed, checked. Its location for the access after.
@@ -998,23 +1138,6 @@ static int x87_ok(const struct jop *o) {
     return (o->op == 0xDF && m == 0xE0) || cpu16_x87_native((uint8_t)o->op, m, &write, &control) >= 0;
 }
 
-// Whether the host's 64-bit mode has SAHF: the first x86-64s did not.
-static int host_sahf(void) {
-    static int8_t has = -1;
-    if (has < 0) {
-        uint32_t a = 0x80000000u, b, c = 0, d;
-        __asm__("cpuid" : "+a"(a), "=b"(b), "+c"(c), "=d"(d));
-        if (a >= 0x80000001u) {
-            a = 0x80000001u, c = 0;
-            __asm__("cpuid" : "+a"(a), "=b"(b), "+c"(c), "=d"(d));
-            has = c & 1;
-        } else {
-            has = 0;
-        }
-    }
-    return has;
-}
-
 // --- wait loops ----------------------------------------------------------------------------
 
 // Register r's bytes as spin_rd and spin_wr hold them, for an operand of size w (0 byte: AL-BL, then
@@ -1111,6 +1234,14 @@ static void spin_note(struct jx *x, const struct jop *o) {
     if (!ok) x->spin_ok = 0;
 }
 
+// The reads 32-bit code makes through CS: a load, and a JMP or CALL through a table -- Watcom keeps a
+// switch's in the code (JMP CS:[EAX*4+table]).
+static int cs_reads(const struct jop *o) {
+    int op = o->op;
+    return op == 0x8A || op == 0x8B || op == 0x1B6 || op == 0x1B7 || op == 0x1BE || op == 0x1BF ||
+           (op == 0xFF && (o->reg == 2 || o->reg == 4));
+}
+
 // What can be decided before emitting anything: 0 means the block ends before this instruction.
 static int supported(struct jx *x, const struct jop *o) {
     int op = o->op;
@@ -1128,8 +1259,9 @@ static int supported(struct jx *x, const struct jop *o) {
                supported16(o, x->real && x->rseg && !x->rmixed);
     if (real_only(o) && !pm_far_op(x, o) && !pm_sreg_op(x, o) && !pm_flags_op(x, o)) return 0;
     if (o->has_modrm && o->mod != 3 && o->op != 0x8D &&
-        ((o->seg != S_DS && o->seg != S_SS) || !(o->seg == S_SS ? &x->ss : &x->ds)->ok))
-        return 0;                                    // a CS or ES operand is the interpreter's
+        ((o->seg != S_DS && o->seg != S_SS) || !(o->seg == S_SS ? &x->ss : &x->ds)->ok) &&
+        !(o->seg == S_CS && x->cs.ok && cs_reads(o)))
+        return 0;                                    // an ES operand, or a store through CS, is the interpreter's
     if (!o->has_modrm && o->seg != S_DS && o->seg != S_SS) return 0;
     // dispatch-ok: one case per x86 opcode the translator takes, a set the 386 fixed in 1985.
     switch (op) {
@@ -1170,19 +1302,24 @@ static uint16_t cc_reads(int cc) {
     return r[(cc >> 1) & 7];
 }
 
-// A two-way end: Jcc `cc` to `target`, else on to `fall`. Pending flags are written back on
-// both arms, from one PUSHFQ taken before the branch reads them.
+// A two-way end: Jcc `cc` to `target`, else on to `fall`. Pending flags are written back before it when
+// that changes none, else on both arms.
 static void two_way(struct jx *x, int cc, uint32_t target, uint32_t fall) {
     struct em *e = &x->e;
-    uint16_t m = x->pend;
-    if (cc_reads(cc) & ~x->valid) { load_flags(x); m = 0; }
-    if (m) b1(e, 0x9C);                                     // pushfq: the pending flags, for both arms
+    if (cc_reads(cc) & ~x->valid) load_flags(x);
+    if (x->pend && (x->pend | x->valid) == ALL6 && host_sahf()) {
+        flags_store(e, ALL6);
+        x->pend = 0;
+    }
+    uint16_t pend = x->pend, valid = x->valid;
     b1(e, 0x0F); b1(e, 0x80 | cc); b4(e, 0);                // jcc taken
     uint32_t j = pos(e) - 4;
-    if (m) { b1(e, 0x58); merge_rax(e, m); }
+    spill(x);
     branch(x, fall, x->insn + 1);
     patch32(e, j, pos(e));
-    if (m) { b1(e, 0x58); merge_rax(e, m); }
+    x->pend = pend;
+    x->valid = valid;
+    spill(x);
     branch(x, target, x->insn + 1);
 }
 
@@ -1290,11 +1427,39 @@ static void leave_on_status(struct jx *x) {
     }
 }
 
+// The owed pointers stored: MOVs alone, no flag changed.
+static void owe_store(struct em *e, const struct owe *w) {
+    struct loc ip = { 0, OFF_X87(fip), 0 }, csop = { 0, OFF_X87(fcs), 0 }, dp = { 0, OFF_X87(fdp), 0 }, ds = { 0, OFF_X87(fds), 0 };
+    struct loc sr = { 0, OFF_SREG(w->seg), 0 };
+    if (w->ip) {
+        op1(e, 2, 0xC7, 0, &ip); b4(e, w->fip);              // mov dword [x87.fip], EIP
+        op1(e, 2, 0xC7, 0, &csop); b4(e, w->csop);           // mov dword [x87.fcs], CS | FOP << 16
+    }
+    if (w->dp) {
+        op1(e, 2, 0x89, w->reg, &dp);                        // mov [x87.fdp], r10d|r11d
+        op2(e, 2, 0x0F, 0xB7, w->reg, &sr);                  // movzx r10d|r11d, word [sreg]: a block runs on under
+        op1(e, 1, 0x89, w->reg, &ds);                        // another selector for the same segment (jit16_sreg())
+    }
+}
+static void owe_flush(struct jx *x) {
+    owe_store(&x->e, &x->owe);
+    x->owe.ip = x->owe.dp = 0;
+}
+
+// Whether pointers may stay owed through `o`: not past the block's end, nor a call into C.
+static int owe_keeps(const struct jx *x, const struct jop *o) {
+    int op = o->op;
+    if (pm_far_op(x, o) || pm_sreg_op(x, o) || pm_flags_op(x, o)) return 0;
+    if ((op >= 0x70 && op <= 0x7F) || (op >= 0x180 && op <= 0x18F) || (op >= 0xE0 && op <= 0xEB)) return 0;
+    return op != 0xC2 && op != 0xC3 && !(op == 0xFF && o->reg >= 2 && o->reg <= 5);
+}
+
 // The call-out; `five`: with a fifth argument in r8d, `extra` (1, jit16_gpm_far()'s target) or eax as it
 // is (2, an access's arena offset); what the caller put in r9d is a sixth.
 static void callout_emit(struct jx *x, uint32_t next, uint32_t arg, int five, uint32_t extra, const void *fn) {
     struct em *e = &x->e;
     spill(x);
+    owe_flush(x);
     x->fpu_live = 0;                                          // the interpreter may have parked it
     struct loc l = { 0, OFF_IP, 0 };
     op1(e, 2, 0xC7, 0, &l); b4(e, x->ip);                     // mov dword [ip], this instruction
@@ -1326,16 +1491,22 @@ static void window_callout(struct jx *x, const struct jop *o, int ended) {
     int n = x->nwin;
     x->nwin = 0;
     if (!n) return;
-    if (ended || x->pend) {
+    if (ended || x->pend || n > 4 || x->ncold == (int)(sizeof x->cold / sizeof x->cold[0])) {
         for (int k = 0; k < n; k++) {
             if (x->nfix == (int)(sizeof x->fix / sizeof x->fix[0])) { e->bad = 1; return; }
             x->fix[x->nfix++] = x->win[k];
         }
         return;
     }
-    b1(e, 0xE9); b4(e, 0);                                    // jmp past the window's path
-    uint32_t over = pos(e) - 4;
-    for (int k = 0; k < n; k++) patch32(e, x->win[k].at, pos(e));
+    x->valid = 0;                                             // the call-out leaves none in the host's
+    struct cold *cp = &x->cold[x->ncold++];
+    *cp = (struct cold){ .n = (uint8_t)n, .back = pos(e), .insn = x->insn, .ip = x->ip, .next = x->next,
+                         .fpu = (uint8_t)x->fpu_live, .owe = x->owe, .o = *o };
+    for (int k = 0; k < n; k++) cp->at[k] = x->win[k].at;
+}
+
+static void window_path(struct jx *x, const struct jop *o, int dp) {
+    struct em *e = &x->e;
     // Every window jump leaves the arena offset in eax (check_tail()); the stores a 3D card takes by the
     // thousand a frame go to it with their value in r9d, an FST's its offset (x87()'s r10d).
     uint32_t how = (uint32_t)(size_of(o, 1) << 8 | (o->op & 0xFF));
@@ -1347,13 +1518,41 @@ static void window_callout(struct jx *x, const struct jop *o, int ended) {
         b1(e, 0x41); b1(e, 0xB9); b4(e, o->imm);              // mov r9d, imm
         callout_emit(x, x->next, how, 2, 0, (const void *)jit16_card_store);
     } else if (o->op == 0xD9 && (o->reg == 2 || o->reg == 3)) {
-        b1(e, 0x45); b1(e, 0x89); b1(e, 0xD1);                // mov r9d, r10d
+        b1(e, 0x45); b1(e, 0x89); b1(e, 0xC1 | (dp & 7) << 3);   // mov r9d, r10d|r11d
         callout_emit(x, x->next, (uint32_t)(o->seg << 8 | o->mod << 6 | o->reg << 3 | o->rm), 2, 0,
                      (const void *)jit16_card_fst);
     } else {
         callout_to(x, x->next, (uint32_t)o->op, jit16_callout);
     }
-    patch32(e, over, pos(e));
+}
+
+static void fpu_enter(struct jx *x);
+// The register the next x87 memory operand's offset goes to: not the one still owed.
+static int dp_reg(const struct owe *w) { return w->dp && w->reg == R10 ? R11 : R10; }
+
+// The block's cold paths, after its code: each done as its instruction would have there, then back.
+static void cold_emit(struct jx *x) {
+    struct em *e = &x->e;
+    for (int i = 0; i < x->ncold; i++) {
+        struct cold *cp = &x->cold[i];
+        for (int k = 0; k < cp->n; k++) patch32(e, cp->at[k], pos(e));
+        x->insn = cp->insn;
+        x->pend = x->valid = 0;
+        if (cp->size) {
+            line_test(x, cp->size);
+        } else {
+            x->ip = cp->ip;
+            x->next = cp->next;
+            x->owe = x->owed[cp->insn];
+            window_path(x, &cp->o, dp_reg(&x->owe));
+            if (cp->fpu) fpu_enter(x);                        // the block goes on with the x87 on the host's FPU
+            if (cp->owe.dp) {                                 // ...and with FDP in its register
+                struct loc dp = { 0, OFF_X87(fdp), 0 };
+                op1(e, 2, 0x8B, cp->owe.reg, &dp);
+            }
+        }
+        b1(e, 0xE9); b4(e, cp->back - (pos(e) + 4));          // jmp back
+    }
 }
 
 // MOVSD in 32-bit code (`how` jit16_movs()'s word for it), forwards, ES the segment DS is -- the flat
@@ -1366,7 +1565,7 @@ static int movsd(struct jx *x, uint32_t next, uint32_t how) {
     if (x->b16 || x->pg || !x->ds.ok || !(d->flags & CPU16_DF_LIN)) return 0;
     spill(x);                                                // before the mark: undone, the flags stay written
     uint8_t *mark = e->p;
-    int nfix = x->nfix;
+    int nfix = x->nfix, ncold = x->ncold;
     struct loc es = { 0, OFF_SREG(S_ES), 0 }, fl = { 0, OFF_FLAGS + 1, 0 }, si = greg(R_SI), di = greg(R_DI);
     x->nwin = 0;
     op1(e, 1, 0x81, 7, &es); immw(e, 1, x->c->sreg[S_DS]);   // cmp word [es], DS's selector
@@ -1398,6 +1597,7 @@ static int movsd(struct jx *x, uint32_t next, uint32_t how) {
     if (!ok) {
         e->p = mark;
         x->nfix = nfix;
+        x->ncold = ncold;
         x->nwin = 0;
         return 0;
     }
@@ -1417,6 +1617,8 @@ static int movsd(struct jx *x, uint32_t next, uint32_t how) {
 // jit16_movs(), which copies it in one piece when it can, and IN and OUT to jit16_port(), which does
 // the port's access, each with its shape decoded here.
 static void callout(struct jx *x, uint32_t next, int op, const uint8_t *p, uint32_t n) {
+    owe_flush(x);                                            // movsd()'s two paths alike
+    x->owed[x->insn] = x->owe;
     if ((op >= 0xE4 && op <= 0xE7) || (op >= 0xEC && op <= 0xEF)) {
         uint32_t k = 0;
         int o32 = !x->b16;
@@ -1456,8 +1658,7 @@ static void exit_r9(struct jx *x, uint32_t n) {
     struct loc l = { 0, OFF_IP, 0 };
     op1(e, 2, 0x89, R9, &l);                                // mov [ip], r9d
     struct lstub *s = stub(x, 0, 0, 0xFF);
-    budget(x, n);
-    to_stub(x, s);
+    count(x, n);
     b1(e, 0x48); b1(e, 0x89); b1(e, 0xDF);                  // mov rdi, rbx
     b1(e, 0x44); b1(e, 0x89); b1(e, 0xCE);                  // mov esi, r9d
     b1(e, 0x4C); b1(e, 0x89); b1(e, 0xFA);                  // mov rdx, r15: the run's count
@@ -1530,6 +1731,7 @@ static void real_flags(struct em *e, int r) {
     b1(e, 0x81); b1(e, (uint8_t)(0xC8 | (r & 7))); b4(e, 0x3000);   // or r, 3000h: V86's IOPL 3
     struct loc f = gflags();
     op1(e, 1, 0x89, r, &f);                                          // mov [flags], r16
+    flags_split(e, r);
 }
 
 // Leaves after this instruction for the interpreter, when the FLAGS in `r` set TF: it runs the next
@@ -1758,10 +1960,11 @@ static int pm_flags(struct jx *x, const struct jop *o) {
         b1(e, 0x48); b1(e, 0x89); b1(e, 0xDF);               // mov rdi, rbx
         b1(e, 0x44); b1(e, 0x89); b1(e, 0xCE);               // mov esi, r9d
         b1(e, 0xBA); b4(e, !o->o16);                         // mov edx, o32
-        b1(e, 0x48); b1(e, 0xB8); b8(e, (uint64_t)(uintptr_t)cpu16_popf);   // mov rax, cpu16_popf
+        b1(e, 0x48); b1(e, 0xB8); b8(e, (uint64_t)(uintptr_t)jit16_popf);   // mov rax, jit16_popf
         b1(e, 0xFF); b1(e, 0xD0);                            // call rax
         struct loc f = gflags();
         op2(e, 2, 0x0F, 0xB7, R9, &f);                       // movzx r9d, word [flags]
+        flags_split(e, R9);
         leave_if_tf(x, R9, 0);
         return 1;
     }
@@ -1771,6 +1974,7 @@ static int pm_flags(struct jx *x, const struct jop *o) {
     b1(e, 0x41); b1(e, 0x83); b1(e, 0xC9); b1(e, 2);         // or r9d, 2
     struct loc f = gflags();
     op1(e, 1, 0x89, R9, &f);                                 // mov [flags], r9w
+    flags_split(e, R9);
     leave_if_tf(x, R9, 0);
     return 1;
 }
@@ -1780,6 +1984,17 @@ static int pm_flags(struct jx *x, const struct jop *o) {
 // instruction leaves the block first while an exception is pending -- the interpreter raises
 // INT 75h, and the host never traps (cpu16_x87.c). The instruction and operand pointers a 387
 // keeps are stored after the checks, so an instruction left to the interpreter leaves them alone.
+static void fpu_enter(struct jx *x) {
+    struct em *e = &x->e;
+    struct loc live = { 0, OFF_X87(live), 0 };
+    op1(e, 0, 0x80, 7, &live); b1(e, 0);                     // cmp byte [x87.live], 0
+    b1(e, 0x75); b1(e, 15);                                  // jne: on the host's FPU already
+    b1(e, 0x48); b1(e, 0x89); b1(e, 0xDF);                   // mov rdi, rbx
+    b1(e, 0x48); b1(e, 0xB8); b8(e, (uint64_t)(uintptr_t)cpu16_x87_enter);   // mov rax, cpu16_x87_enter
+    b1(e, 0xFF); b1(e, 0xD0);                                // call rax
+    x->fpu_live = 1;
+}
+
 static int x87(struct jx *x, const struct jop *o) {
     struct em *e = &x->e;
     uint8_t m = (uint8_t)(o->mod << 6 | o->reg << 3 | o->rm);
@@ -1787,16 +2002,9 @@ static int x87(struct jx *x, const struct jop *o) {
     if (o->op != 0x9B && !fnstsw_ax) len = cpu16_x87_native((uint8_t)o->op, m, &write, &control);
     if (len < 0) return 0;
     spill(x);
-    if (!x->fpu_live) {
-        struct loc live = { 0, OFF_X87(live), 0 };
-        op1(e, 0, 0x80, 7, &live); b1(e, 0);                 // cmp byte [x87.live], 0
-        b1(e, 0x75); b1(e, 15);                              // jne: on the host's FPU already
-        b1(e, 0x48); b1(e, 0x89); b1(e, 0xDF);               // mov rdi, rbx
-        b1(e, 0x48); b1(e, 0xB8); b8(e, (uint64_t)(uintptr_t)cpu16_x87_enter);   // mov rax, cpu16_x87_enter
-        b1(e, 0xFF); b1(e, 0xD0);                            // call rax
-        x->fpu_live = 1;
-    }
-    if (o->op == 0x9B || (!fnstsw_ax && cpu16_x87_waits((uint8_t)o->op, m))) {
+    if (o->op == 0x9B && !x->traps) return 1;
+    if (!x->fpu_live) fpu_enter(x);
+    if (x->traps && (o->op == 0x9B || (!fnstsw_ax && cpu16_x87_waits((uint8_t)o->op, m)))) {
         b1(e, 0xDF); b1(e, 0xE0);                            // fnstsw ax
         b1(e, 0xA8); b1(e, 0x80);                            // test al, ES
         jcc32(x, 0x5);                                       // jnz: INT 75h is the interpreter's
@@ -1808,15 +2016,30 @@ static int x87(struct jx *x, const struct jop *o) {
         op1(e, 1, 0x89, RAX, &ax);                           // mov [AX], ax
         return 1;
     }
+    // A 32-bit block stores the pointers once a run of x87
+    // code; any other after each instruction.
+    int owes = !x->b16;
     if (o->mod != 3) {
+        if (!owes) owe_flush(x);                             // r10 and r11 are this one's
+        int dr = owes ? dp_reg(&x->owe) : R10;
         ea(x, o);
-        b1(e, 0x41); b1(e, 0x89); b1(e, 0xC2);               // mov r10d, eax: the offset, for FDP
+        b1(e, 0x41); b1(e, 0x89); b1(e, 0xC0 | (dr & 7));    // mov r10d|r11d, eax: the offset, for FDP
         if (!check_at(x, o->seg, (unsigned)len, write)) return 0;
         struct loc l = at_rax(x, o->seg);
+        if (o->op == 0xD9 && o->reg == 5 && !x->traps) {     // FLDCW: one that unmasks an exception is the
+            op2(e, 2, 0x0F, 0xB6, RCX, &l);                  // interpreter's (cpu16_x87.c's note_cw())
+            b1(e, 0xF6); b1(e, 0xD1);                        // movzx ecx, byte [m]; not cl
+            b1(e, 0xF6); b1(e, 0xC1); b1(e, 0x3F);           // test cl, 3Fh
+            jcc32(x, 0x5);                                   // jnz
+        }
         op1(e, 2, (uint8_t)o->op, o->reg, &l);               // ESC /reg [base + rax]
-        if (!control) {
+        if (!control && owes) {
+            x->owe.dp = 1;
+            x->owe.reg = (uint8_t)dr;
+            x->owe.seg = (uint8_t)o->seg;
+        } else if (!control) {
             struct loc dp = { 0, OFF_X87(fdp), 0 }, ds = { 0, OFF_X87(fds), 0 }, sr = { 0, OFF_SREG(o->seg), 0 };
-            op1(e, 2, 0x89, R10, &dp);                       // mov [x87.fdp], r10d
+            op1(e, 2, 0x89, dr, &dp);                        // mov [x87.fdp], r10d
             op2(e, 2, 0x0F, 0xB7, R11, &sr);                 // movzx r11d, word [sreg]
             op1(e, 1, 0x89, R11, &ds);                       // mov [x87.fds], r11w
         }
@@ -1824,10 +2047,10 @@ static int x87(struct jx *x, const struct jop *o) {
         b1(e, (uint8_t)o->op); b1(e, m);                     // ESC st(i)
     }
     if (!control) {
-        struct loc ip = { 0, OFF_X87(fip), 0 }, csop = { 0, OFF_X87(fcs), 0 };
-        op1(e, 2, 0xC7, 0, &ip); b4(e, x->ip);               // mov dword [x87.fip], EIP
-        op1(e, 2, 0xC7, 0, &csop);                           // mov dword [x87.fcs], CS | FOP << 16
-        b4(e, (uint32_t)x->c->sreg[S_CS] | (uint32_t)((o->op & 7) << 8 | m) << 16);
+        x->owe.ip = 1;
+        x->owe.fip = x->ip;
+        x->owe.csop = (uint32_t)x->c->sreg[S_CS] | (uint32_t)((o->op & 7) << 8 | m) << 16;
+        if (!owes) owe_flush(x);
     }
     return 1;
 }
@@ -1848,10 +2071,9 @@ static int shift_by(struct jx *x, const struct jop *o, int w, int sub, const str
     b1(e, 0xF6); b1(e, 0xC1); b1(e, 0x1F);                   // test cl, 31
     b1(e, 0x74); b1(e, 0);                                   // jz past
     uint32_t jz = pos(e) - 1;
-    if (sub == 2 || sub == 3) { struct loc f = gflags(); op2(e, 1, 0x0F, 0xBA, 4, &f); b1(e, 0); }
+    if (sub == 2 || sub == 3) load_cf(e);
     op1(e, w, w ? 0xD3 : 0xD2, sub, l);
-    b1(e, 0x9C); b1(e, 0x58);                                 // the result's flags, written back now
-    merge_rax(e, sub <= 3 ? (F_CF | F_OF) : ALL6);
+    flags_store(e, sub <= 3 ? (F_CF | F_OF) : ALL6);          // the result's flags, written back now
     if (!e->bad) e->start[jz] = (uint8_t)(pos(e) - (jz + 1));
     x->pend = 0;
     x->valid = 0;
@@ -1871,8 +2093,7 @@ static int shld_by(struct jx *x, const struct jop *o, int w, int op, const struc
     if (w == 1) { b1(e, 0x83); b1(e, 0xF9); b1(e, 16); jcc32(x, 0x7); }   // cmp ecx, 16; ja: the interpreter's
     op1(e, w, 0x8B, RDX, &rl);
     op2(e, w, 0x0F, (uint8_t)op, RDX, l);
-    b1(e, 0x9C); b1(e, 0x58);                                 // the result's flags, written back now
-    merge_rax(e, ALL6);
+    flags_store(e, ALL6);                                     // the result's flags, written back now
     uint32_t d = pos(e) - (jz + 1);
     if (d > 127) return 0;
     if (!e->bad) e->start[jz] = (uint8_t)d;
@@ -1925,8 +2146,9 @@ static int insn(struct jx *x, const struct jop *o) {
     if (op >= 0x40 && op <= 0x4F) {                         // INC, DEC r
         int w = size_of(o, 1);
         l = greg(op & 7);
+        need_cf(x);
         op1(e, w, 0xFF, op >= 0x48, &l);
-        produce(x, ALL6 & ~F_CF);
+        produce(x, ALL6);
         return 1;
     }
     if (op >= 0x50 && op <= 0x57) {                         // PUSH r
@@ -2009,13 +2231,13 @@ static int insn(struct jx *x, const struct jop *o) {
         else { op1(e, w, w ? 0x8B : 0x8A, RCX, &l); op1(e, w, w ? 0x89 : 0x88, RCX, &rl); }
         return 1;
     }
-    case 0x06: case 0x0E: case 0x16: case 0x1E: case 0x1A0: case 0x1A8: {   // PUSH sreg: a slot, a word
+    case 0x06: case 0x0E: case 0x16: case 0x1E: case 0x1A0: case 0x1A8: {   // PUSH sreg: zeros above it (cpu16.c's push_sreg())
         int s = op == 0x1A0 ? S_FS : op == 0x1A8 ? S_GS : op >> 3;
         struct loc sr = { 0, OFF_SREG(s), 0 };
         op2(e, 2, 0x0F, 0xB7, R9, &sr);                      // movzx r9d, word [sreg]
         if (!push_slot(x, o->o16 ? 2 : 4)) return 0;
         struct loc st = at_rax(x, S_SS);
-        op1(e, 1, 0x89, R9, &st);                            // mov word [ss:esp], r9w
+        op1(e, o->o16 ? 1 : 2, 0x89, R9, &st);               // mov [ss:esp], r9w|r9d
         set_esp_r8(x);
         return 1;
     }
@@ -2116,13 +2338,23 @@ static int insn(struct jx *x, const struct jop *o) {
         rl = greg(o->reg);
         op1(e, size_of(o, 1), 0x89, RAX, &rl);
         return 1;
-    case 0x9E:                                               // SAHF: a 387 compare's flags. OF, the host's or
-        l = greg8(4);                                        // pending, stays as it is
+    case 0x9E: {                                             // SAHF: a 387 compare's flags, written back
+        if (x->pend) {                                       // as they come; OF stays as it is
+            uint16_t of = x->valid & F_OF;
+            int all = (x->pend | x->valid) == ALL6;
+            spill(x);
+            if (all) x->valid = of;                          // (a store of all six changes no flag)
+        }
+        struct loc hi = gfl();
+        hi.disp++;
+        l = greg8(4);
         op2(e, 2, 0x0F, 0xB6, RAX, &l);                      // movzx eax, byte [AH]
-        b1(e, 0x86); b1(e, 0xE0);                            // xchg al, ah
+        op1(e, 0, 0x88, RAX, &hi);                           // mov [jit_fl + 1], al
+        b1(e, 0x88); b1(e, 0xC4);                            // mov ah, al
         b1(e, 0x9E);                                         // sahf
-        produce(x, ALL6 & ~F_OF);
+        x->valid |= ALL6 & ~F_OF;
         return 1;
+    }
     case 0x98: {                                             // CWDE, CBW
         struct loc a = greg(R_AX), a8 = greg8(R_AX);
         if (o->o16) { op2(e, 1, 0x0F, 0xBE, RCX, &a8); op1(e, 1, 0x89, RCX, &a); }
@@ -2184,7 +2416,7 @@ static int insn(struct jx *x, const struct jop *o) {
         uint32_t t = target(x, o);
         if (t > x->cs_limit) return 0;
         struct loc cx = greg(R_CX);
-        uint16_t m = x->pend;
+        spill(x);
         if (x->b16) op2(e, 2, 0x0F, 0xB7, RCX, &cx);         // movzx ecx, word [cx]
         else op1(e, 2, 0x8B, RCX, &cx);                      // mov ecx, [ecx]
         if (op == 0xE2) {
@@ -2192,17 +2424,14 @@ static int insn(struct jx *x, const struct jop *o) {
             op1(e, x->b16 ? 1 : 2, 0x89, RCX, &cx);
             if (x->b16) { b1(e, 0x0F); b1(e, 0xB7); b1(e, 0xC9); }   // movzx ecx, cx: CX alone is tested
         }
-        if (m) b1(e, 0x9C);
         b1(e, 0x67); b1(e, 0xE3); b1(e, 0);                  // jecxz
         uint32_t j = pos(e) - 1;
         // LOOP: ECX 0 falls through; JECXZ: ECX 0 branches.
         uint32_t first = op == 0xE2 ? t : x->next, second = op == 0xE2 ? x->next : t;
-        if (m) { b1(e, 0x58); merge_rax(e, m); }
         branch(x, first, x->insn + 1);
         uint32_t d = pos(e) - (j + 1);
         if (d > 127) return 0;
         if (!e->bad) e->start[j] = (uint8_t)d;
-        if (m) { b1(e, 0x58); merge_rax(e, m); }
         branch(x, second, x->insn + 1);
         return 2;
     }
@@ -2303,8 +2532,9 @@ static int insn(struct jx *x, const struct jop *o) {
         int w = size_of(o, op & 1);
         if (o->reg <= 1) {
             if (!rm_operand(x, o, w, 1, &l)) return 0;
+            need_cf(x);
             op1(e, w, w ? 0xFF : 0xFE, o->reg, &l);
-            produce(x, ALL6 & ~F_CF);
+            produce(x, ALL6);
             return 1;
         }
         if (o->reg == 3 || o->reg == 5) {                    // CALL, JMP m16:16: real mode's (supported16())
@@ -2374,8 +2604,7 @@ static int insn(struct jx *x, const struct jop *o) {
                                                              // IOPL and NT too
         int n = x->b16 && o->o16 ? 2 : 4;
         spill(x);
-        struct loc f = gflags();
-        op2(e, 2, 0x0F, 0xB7, R9, &f);                       // movzx r9d, word [flags]
+        flags_word(e, R9);
         b1(e, 0x41); b1(e, 0x81); b1(e, 0xE1); b4(e, x->real || x->c->gpm ? 0x7FD5 : 0x0FD5);   // and r9d, fmask
         b1(e, 0x41); b1(e, 0x83); b1(e, 0xC9); b1(e, 2);     // or r9d, 2: the bit that always reads 1
         if (n == 4) {                                        // PUSHFD: a 486's AC (cpu16.h's ac), bit 18
@@ -2476,7 +2705,9 @@ static int insn(struct jx *x, const struct jop *o) {
         b1(e, 0x45); b1(e, 0x85); b1(e, 0xD2);               // test r10d, r10d
         jcc32(x, 0x4);                                       // jz: 0000:0000, a fault the interpreter names
         struct loc f = gflags(), ip = stack_at(x, 0), cs = stack_at(x, 2), fl = stack_at(x, 4);
-        op2(e, 2, 0x0F, 0xB7, R11, &f);                      // movzx r11d, word [flags]
+        b1(e, 0x89); b1(e, 0xC1);                            // mov ecx, eax: the slot
+        flags_word(e, R11);
+        b1(e, 0x89); b1(e, 0xC8);                            // mov eax, ecx
         b1(e, 0x41); b1(e, 0x81); b1(e, 0xE3); b4(e, 0x7FD5);   // and r11d, 7FD5h
         b1(e, 0x41); b1(e, 0x83); b1(e, 0xCB); b1(e, 2);     // or r11d, 2
         op1(e, 1, 0xC7, 0, &ip); immw(e, 1, x->next);
@@ -2647,11 +2878,11 @@ static int is_bop(const uint8_t *p, uint32_t n) {
     return k + 1 < n ? p[k] == 0xC4 && p[k + 1] == 0xC4 : k < n && p[k] == 0xC4;
 }
 
-static int seg_setup(struct cpu16 *c, int s, struct seg *g, int reg) {
+static int seg_setup(struct cpu16 *c, int s, struct seg *g, int reg, int kind) {
     const struct cpu16_desc *d = cpu16_seg(c, s);
     memset(g, 0, sizeof *g);
     g->reg = reg;
-    if (!d || d->kind != D_DATA) return 0;
+    if (!d || d->kind != kind) return 0;
     if ((d->flags & CPU16_DF_DOWN) && !(d->flags & CPU16_DF_LIN)) return 0;   // nothing fits (cpu16_fits())
     g->limit = d->limit;
     g->down = (d->flags & CPU16_DF_DOWN) != 0;
@@ -2682,7 +2913,7 @@ uint32_t jit16_translate(struct cpu16 *c, struct jblock *b, const uint8_t *host,
     x->nfix = 0;
     b->fields = 0;
     b->nfields = 0;
-    x->nout = 0;
+    x->nout = x->ncold = 0;
     x->c = c;
     x->b = b;
     x->e = (struct em){ buf, buf, buf + cap, 0 };
@@ -2710,10 +2941,17 @@ uint32_t jit16_translate(struct cpu16 *c, struct jblock *b, const uint8_t *host,
     if (x->b16) {                                            // every segment through c->jseg, at [lin + rax]
         x->ds = x->ss = (struct seg){ .arena = 1, .base = (uint64_t)(uintptr_t)c->lin, .reg = R12 };
     } else {
-        seg_setup(c, S_DS, &x->ds, R12);
-        if (seg_setup(c, S_SS, &x->ss, R14) && !(cpu16_seg(c, S_SS)->flags & CPU16_DF_BIG)) x->ss.ok = 0;
+        seg_setup(c, S_DS, &x->ds, R12, D_DATA);
+        if (seg_setup(c, S_SS, &x->ss, R14, D_DATA) && !(cpu16_seg(c, S_SS)->flags & CPU16_DF_BIG)) x->ss.ok = 0;
+    }
+    // CS has no register of its own: DS's or SS's, where they reach the same memory.
+    if (!x->b16 && seg_setup(c, S_CS, &x->cs, R12, D_CODE)) {
+        if (x->ds.ok && x->ds.base == x->cs.base) x->cs.reg = R12;
+        else if (x->ss.ok && x->ss.base == x->cs.base) x->cs.reg = R14;
+        else x->cs.ok = 0;
     }
     x->lines = c->jit_lines != 0;
+    x->traps = c->x87_traps;
 
     // The epilogue first, so every exit's jump to it is backwards and known.
     x->epi = 0;
@@ -2748,10 +2986,9 @@ uint32_t jit16_translate(struct cpu16 *c, struct jblock *b, const uint8_t *host,
     // after it, land on the same instruction translated or not.
     {
         struct loc st = { 0, OFF_STEPS, 0 }, stop = { 0, OFF_JIT_STOP, 0 };
-        op_rm(e, 2, 1, (const uint8_t *)"\x8B", 1, RAX, &st);   // mov rax, [steps]
-        b1(e, 0x4C); b1(e, 0x01); b1(e, 0xF8);                  // add rax, r15
-        b1(e, 0x48); b1(e, 0x05); b4(e, 0);                     // add rax, ninsn
-        x->fit_at = pos(e) - 4;
+        b1(e, 0x49); b1(e, 0x8D); b1(e, 0x47); b1(e, 0);        // lea rax, [r15 + ninsn]
+        x->fit_at = pos(e) - 1;
+        op_rm(e, 2, 1, (const uint8_t *)"\x03", 1, RAX, &st);   // add rax, [steps]
         op_rm(e, 2, 1, (const uint8_t *)"\x3B", 1, RAX, &stop); // cmp rax, [jit_stop]
         b1(e, 0x0F); b1(e, 0x87); b4(e, 0);                     // ja: to the stub that runs none of it
         x->full_at = pos(e) - 4;
@@ -2761,7 +2998,7 @@ uint32_t jit16_translate(struct cpu16 *c, struct jblock *b, const uint8_t *host,
     int ended = 0;
     while (x->insn < JIT_MAX_INSNS && !ended && at < starts) {
         struct jop o;
-        if (cap - pos(e) < 1024) break;                      // room for one more and the exits
+        if (cap - pos(e) < 1024 + (uint32_t)x->ncold * 160) break;   // room for one more, the cold paths and the exits
         // What the translator lacks but the interpreter may do from inside the block: called out.
         int cop = -1, creg = -1;
         if (x->real && is_bop(host + at, avail - at)) break;   // real mode's host call: the interpreter's
@@ -2792,10 +3029,12 @@ uint32_t jit16_translate(struct cpu16 *c, struct jblock *b, const uint8_t *host,
         if (o.len > avail - at || !supported(x, &o)) { *stop_op = o.op & 0xFF; if (o.op > 0xFF) *stop_op = 0x0F, *stop_0f = o.op & 0xFF; break; }
         x->ip = x->ips[x->insn] = ip;
         x->next = x->b16 ? (ip + o.len) & 0xFFFF : ip + o.len;   // 16-bit code's next IP wraps
+        if (!owe_keeps(x, &o)) owe_flush(x);
+        x->owed[x->insn] = x->owe;
         uint8_t *mark = e->p;
         uint16_t pend = x->pend, valid = x->valid;
         int nfix = x->nfix, nls = x->nls, nexit = x->nexit, nout = x->nout;   // an end undone takes its stubs with it (LOOP)
-        int nfields = x->nfields;
+        int nfields = x->nfields, ncold = x->ncold;
         if (c->jit_smc && b->rel != JIT_NO_REL) fields_of(x, &o, b->rel + at, host + at);
         spin_note(x, &o);
         x->nwin = 0;
@@ -2810,7 +3049,9 @@ uint32_t jit16_translate(struct cpu16 *c, struct jblock *b, const uint8_t *host,
             x->nfix = nfix;
             x->nls = nls;
             x->nexit = nexit;
-            x->nout = nout;                              // a window's call-out undone with it
+            x->nout = nout;
+            x->ncold = ncold;
+            x->owe = x->owed[x->insn];
             if (clen && callable(cop, creg)) {
                 x->spin_ok = 0;
                 callout(x, x->b16 ? (ip + clen) & 0xFFFF : ip + clen, cop, host + at, clen);
@@ -2834,11 +3075,16 @@ uint32_t jit16_translate(struct cpu16 *c, struct jblock *b, const uint8_t *host,
     if (!x->insn) return 0;
     if (!ended) {                                            // fell off the end: on at the next EIP
         spill(x);
+        owe_flush(x);
         branch(x, x->b16 ? ip & 0xFFFF : ip, x->insn);
     }
 
+    uint32_t ninsn = x->insn;
+    cold_emit(x);
+    x->insn = ninsn;
+
     // The block does not fit (the check after the prologue): c->ip its start, none of it counted.
-    if (!e->bad) memcpy(e->start + x->fit_at, &x->insn, 4);
+    if (!e->bad) e->start[x->fit_at] = (uint8_t)x->insn;
     patch32(e, x->full_at, pos(e));
     {
         struct loc l = { 0, OFF_IP, 0 }, early = { 0, OFF_JIT_EARLY, 0 };
@@ -2880,6 +3126,7 @@ uint32_t jit16_translate(struct cpu16 *c, struct jblock *b, const uint8_t *host,
         if (!stub[n]) {
             stub[n] = pos(e);
             mark_early(e);
+            owe_store(e, &x->owed[n]);
             exit_imm(x, x->ips[n], n);
         }
         patch32(e, x->fix[i].at, stub[n]);

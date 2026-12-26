@@ -36,6 +36,11 @@ uint64_t pc16_now_ns(const struct dos16 *d) {
     return d->ms * 1000000ull + pos * 1000000ull / d->cycles;
 }
 
+int pc16_before(const struct dos16 *d, uint64_t ns) {
+    uint64_t pos = d->pos + (d->in_slice ? d->cpu.steps - d->slice_steps : 0), ms = d->ms * 1000000ull;
+    return ns > ms && pos * 1000000ull < (ns - ms) * d->cycles;   // floor(a / b) < n is a < n * b
+}
+
 uint64_t pc16_ms_left_ns(const struct dos16 *d) {
     if (!d->in_slice) return 0;
     uint64_t pos = d->pos + (d->cpu.steps - d->slice_steps);
@@ -733,7 +738,12 @@ enum dos16_state dos16_run_ms(struct dos16 *d, uint32_t *idle) {
     else if (!dos16_max_speed(d)) d->cycles = d->auto_386 ? DOS16_CYCLES_386CODE : DOS16_CYCLES_DEFAULT;
     else if (d->cycles < DOS16_CYCLES_MIN || d->cycles > DOS16_CYCLES_MAX) d->cycles = DOS16_CYCLES_DEFAULT;
     kbd16_tick(d);
-    if (d->voodoo) voodoo16_tick(d);                 // a swap that waited for a retrace
+    uint32_t hold = 0;                               // the start of it passes with nothing run, but interrupts come
+    if (d->voodoo) {
+        voodoo16_tick(d);                            // a swap that waited for a retrace
+        hold = voodoo16_hold(d);
+        still += hold - (uint32_t)(d->stall_steps - stall0);
+    }
     // Real-mode code is translated too (stage 6), so the JIT starts with the program, not with a DPMI
     // client's switch.
     if (!c->jit && !d->no_jit && jit16_init(c, d->jit_threshold) < 0) {
@@ -759,6 +769,10 @@ enum dos16_state dos16_run_ms(struct dos16 *d, uint32_t *idle) {
         // a window sleeps to, leaves it out -- an idle machine's memory holds still until its next event.
         if (d->pic_to && pos_at(d, d->pic_due) < next) next = pos_at(d, d->pic_due);
         if (next <= d->pos) next = d->pos + 1;
+        if (d->pos < hold) {
+            d->pos = next < hold ? next : hold;
+            continue;
+        }
         if (d->halted) {
             if (!(c->flags & F_IF)) {
                 cpu16_set_fault(c, FAULT_INT, "HLT with interrupts off: the machine would stop for good");

@@ -134,6 +134,9 @@ struct jblock {
 // block then counts from -index (jit16_x86.c's callout()).
 uint32_t jit16_callout(struct cpu16 *c, uint32_t next, uint32_t op, uint64_t done);
 
+// cpu16_popf() from a block: the popped FLAGS where translated code keeps them too.
+void jit16_popf(struct cpu16 *c, uint32_t v, int o32);
+
 // A MOVS (REP'd or not) a block calls out: jit16_callout()'s contract, done by cpu16_movs()'s one
 // copy when it can and by the interpreter when not. `how`: the size (0-2), a 32-bit address << 2,
 // REP << 3, the source's segment register << 4.

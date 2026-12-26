@@ -44,7 +44,8 @@
 //                                  --gus fits an Ultrasound; --gus-files DIR makes its instrument files
 //                                  there (guspat16.c) and gives them their drive.
 //                                  --save-at MS FILE saves a snapshot (dossnap16.h) as millisecond MS
-//                                  begins, and runs on; --restore FILE starts from one instead of FILE's
+//                                  begins (MS "markN": the first with N or more in the byte at 0:4F0h),
+//                                  and runs on; --restore FILE starts from one instead of FILE's
 //                                  start, at the millisecond it was taken; --restore-at MS FILE restores
 //                                  one over the running machine at MS, as the window does, and runs on.
 //                                  --digest prints a hash of the machine's memory at the end, and as a
@@ -264,8 +265,33 @@ static int run_to_hlt(struct cpu16 *c) {
     return ended;
 }
 
+// pc16_before() answers what pc16_now_ns() < ns does, at the borders of a step too.
+static void clock_cases(void) {
+    static struct dos16 d;
+    static const uint32_t speeds[] = { 1, 3, 4770, 25000, 66667, 400000 };
+    int bad = 0;
+    for (unsigned k = 0; k < sizeof speeds / sizeof speeds[0]; k++)
+        for (uint32_t i = 0; i < 2000; i++) {
+            d.ms = i % 7 * 12345u;
+            d.cycles = speeds[k];
+            d.in_slice = i & 1;
+            d.slice_steps = 500;
+            d.cpu.steps = 500 + i * 13 % d.cycles;
+            d.pos = d.in_slice ? 0 : i * 17 % d.cycles;
+            uint64_t now = pc16_now_ns(&d);
+            for (int off = -2; off <= 2; off++) {
+                uint64_t ns = now + (uint64_t)(int64_t)off;
+                if (off < 0 && now < 2) continue;
+                bad += pc16_before(&d, ns) != (now < ns);
+            }
+            bad += pc16_before(&d, 0) || !pc16_before(&d, now + 3600000000000ull);
+        }
+    expect(!bad, "pc16_before() agrees with the clock it shortens");
+}
+
 static void real_cases(void) {
     struct cpu16 *c;
+    clock_cases();
     // A segment is a paragraph: DS=1234h, [0010h] is linear 12350h.
     {
         static const uint8_t code[] = { 0xB8, 0x34, 0x12, 0x8E, 0xD8, 0xA1, 0x10, 0x00, 0xF4 };   // mov ax,1234h; mov ds,ax; mov ax,[10h]; hlt
@@ -520,7 +546,7 @@ static int run_file(int argc, char **argv) {
     int shape = 0, no_jit = 0, trace = 0, jit_stats = 0, last = 0, digest = 0;
     struct dos16_machine mach = { DOS16_CARD_SB16, DOS16_EMM386, DOS16_MEM_MB_DEFAULT, DOS16_CPU_486, DOS16_3D_NONE, DOS16_VIDEO_VGA,
                                   DOS16_SOUND2_NONE };
-    unsigned at_ms = 100, max_ms = 5000, every = 0, save_ms = 0;
+    unsigned at_ms = 100, max_ms = 5000, every = 0, save_ms = 0, save_mark = 0;
     const char *save_file = 0, *restore_file = 0, *over_file = 0;
     unsigned over_ms = 0;
     int shell = 0;
@@ -554,7 +580,8 @@ static int run_file(int argc, char **argv) {
         else if (!strcmp(argv[i], "--last")) last = 1;
         else if (!strcmp(argv[i], "--digest")) digest = 1;   // a hash of the first megabyte at the end
         else if (!strcmp(argv[i], "--save-at") && i + 2 < argc) {   // a snapshot as millisecond MS begins
-            save_ms = (unsigned)atoi(argv[++i]);
+            save_mark = !strncmp(argv[++i], "mark", 4);
+            save_ms = (unsigned)atoi(argv[i] + (save_mark ? 4 : 0));
             save_file = argv[++i];
         }
         else if (!strcmp(argv[i], "--restore") && i + 1 < argc) restore_file = argv[++i];   // run on from one
@@ -667,7 +694,10 @@ static int run_file(int argc, char **argv) {
     script = dos16_keys_new(keys, at_ms);
     if (!script) { printf("error no memory to type %s\n", keys); return 1; }
     for (unsigned ms = first_ms; ms < max_ms && st == DOS16_RUNNING; ms++) {
-        if (save_file && ms == save_ms && save_snapshot(save_file) < 0) { dos16_keys_free(script); return 1; }
+        if (save_file && (save_mark ? (peek32(&g_d.cpu, 0x4F0) & 0xFF) >= save_ms : ms == save_ms)) {
+            if (save_snapshot(save_file) < 0) { dos16_keys_free(script); return 1; }
+            save_file = 0;
+        }
         if (over_file && ms == over_ms) {
             if (restore_snapshot(over_file, sf2, no_jit, digest) < 0) { dos16_keys_free(script); return 1; }
             printf("restored over at %u ms, to %llu ms\n", ms, (unsigned long long)g_d.ms);

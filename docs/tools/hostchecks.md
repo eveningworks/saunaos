@@ -1425,7 +1425,9 @@ the rest in the sweep. Each stays a standalone script with its own
   (DOS's planar VGA, a 3D card), every access due at its device and a
   dword one call (the second window's load a call-out, the interpreter's own access), and the same loop with the windows closed reaching memory, then a translated loop pushing
   and storing above an expand-down segment's limit and a load below it,
-  which must fault at that instruction. `16 jit` and `16 jit seq` do
+  which must fault at that instruction. Three sequence modes run once
+  more in a build that believes the host has no LAHF in 64-bit mode.
+  `16 jit` and `16 jit seq` do
   the same in a 16-BIT code segment (a Win16 or RTM program's): the cases
   gain near calls and returns, segment loads followed by an ES operand,
   MOV from a segment register, ES overrides and loops whose block
@@ -1472,7 +1474,8 @@ the rest in the sweep. Each stays a standalone script with its own
   16-bit and a big SS (`jit_pmsreg_test()`); and in `32 jit`, INT n from
   32-bit code into a 32-bit handler going on in translated code, ES loads,
   a DS load the block leaves after, ENTER, POP r/m and a POPFD with IOPL
-  set (`jit_pm32_test()`). The
+  set (`jit_pm32_test()`), and loads and a switch's jump through tables in
+  CS (`jit_cs32_test()`). The
   translated fuzz runs them again under ASan, its random code's port I/O
   flushing from inside call-outs too.
   JIT controls: a limit check and the arena's bound 64 bytes

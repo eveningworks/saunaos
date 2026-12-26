@@ -740,6 +740,7 @@ void kbd16_tick(struct dos16 *d);
 uint64_t dos16_next_event_ms(const struct dos16 *d);
 // Emulated time now, in nanoseconds.
 uint64_t pc16_now_ns(const struct dos16 *d);
+int pc16_before(const struct dos16 *d, uint64_t ns);   // pc16_now_ns(d) < ns, without its division
 uint64_t pc16_ms_left_ns(const struct dos16 *d);     // emulated time to this millisecond's end; 0 outside a slice
 void pc16_stall(struct dos16 *d, uint64_t ns);       // the CPU waited `ns` on a device: emulated time passes
 void pc16_init(struct dos16 *d);
@@ -1114,6 +1115,7 @@ void voodoo16_free(struct dos16 *d);
 uint32_t voodoo16_cfg_read(struct dos16 *d, unsigned reg);           // the dword at `reg` (a multiple of 4)
 void voodoo16_cfg_write(struct dos16 *d, unsigned reg, uint32_t v, uint32_t mask);   // the bytes `mask` names
 void voodoo16_tick(struct dos16 *d);
+uint32_t voodoo16_hold(struct dos16 *d);         // the instructions of this millisecond that pass waiting for it
 int voodoo16_showing(const struct dos16 *d);
 // What the card has done since it was fitted (`w16 --stats`), and its picture's generation: the same
 // generation, the same picture -- the window skips taking it.

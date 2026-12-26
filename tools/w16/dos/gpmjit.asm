@@ -27,6 +27,8 @@
 ;  - a 16-bit far CALL through an LDT's selector in a hot loop, LLDT to another LDT halfway and, for the last
 ;    pass, to the same one cut short: the far site must ask the table loaded now, and its limit (one #GP)
 ;  - a translated load of a selector marked not present on the last pass: one #NP, at that MOV
+;  - DS loaded in a hot loop with one of two selectors for ONE segment, which the block goes on past, and an
+;    x87 load through it: FNSTENV's FDS is the selector DS holds, not the one the block was made under
 ;  - OUT and IN in a hot loop, CMOS's index then its data (jit16_port()), immediate and DX forms
 ;  - first, in real mode, REP MOVSB over overlapping bytes: down by one (each byte read before it is
 ;    written over), forward over the next ones (a fill: each byte read after it was written), and up by
@@ -344,6 +346,22 @@ pm32:   mov ax, SEL_D32
         cmp ebx, N * (80h + 02h)
         jne fail32
 
+        mov word [cur], s_fds           ; FDS after a load of another selector for the same segment
+        mov eax, buf_a
+        call mov32
+        mov ax, SEL_D32
+        mov ds, ax
+        mov eax, [cs_lin]
+        add eax, buf_a
+        mov esi, gdt + SEL_ALT
+        call set_lin32
+        call fds32
+        cmp ebx, N / 2 * (SEL_MOV32 + SEL_ALT)
+        jne fail32
+        call fds32_head                 ; ...and the load after it, before the loop's jump back to its head
+        cmp ebx, N / 2 * (SEL_MOV32 + SEL_ALT)
+        jne fail32
+
         jmp SEL_C16:pm16
 fail32: jmp SEL_C16:back16
 
@@ -419,6 +437,49 @@ io32:   xor ebx, ebx
         add ebx, eax
         dec ecx
         jnz .i
+        ret
+
+; EBX = the sum of FDS over N passes, DS SEL_MOV32 and SEL_ALT by turns and an FLD through it in each.
+fds32:  fninit
+        xor ebx, ebx
+        mov ecx, N
+        mov edi, SEL_ALT
+        sub esp, 28
+.x:     xor edi, SEL_ALT ^ SEL_MOV32
+        mov eax, edi
+        mov ds, ax
+        fld dword [0]
+        fstp st0
+        fnstenv [esp]
+        movzx eax, word [esp + 24]
+        add ebx, eax
+        dec ecx
+        jnz .x
+        add esp, 28
+        mov ax, SEL_D32
+        mov ds, ax
+        ret
+
+; The same with DS loaded at the loop's end: the block jumps back to its own head with the other selector.
+fds32_head:
+        xor ebx, ebx
+        mov ecx, N
+        mov edi, SEL_ALT
+        mov ds, di
+        sub esp, 28
+.x:     fld dword [0]
+        fstp st0
+        fnstenv [esp]
+        movzx eax, word [esp + 24]
+        add ebx, eax
+        xor edi, SEL_ALT ^ SEL_MOV32
+        mov eax, edi
+        mov ds, ax
+        dec ecx
+        jnz .x
+        add esp, 28
+        mov ax, SEL_D32
+        mov ds, ax
         ret
 
 ; #NP (vector 0Bh): counted, its EIP kept, and the MOV FS, AX that raised it (2 bytes) stepped over.
@@ -761,6 +822,7 @@ s_d16   db "GPMJIT: DS reloaded with a moved entry, 16-bit", 13, 10, "$"
 s_swap  db "GPMJIT: DS switched between two segments in a hot loop", 13, 10, "$"
 s_np    db "GPMJIT: #NP from a translated segment load", 13, 10, "$"
 s_io    db "GPMJIT: OUT and IN translated", 13, 10, "$"
+s_fds   db "GPMJIT: the x87's data selector after DS took another for the same segment", 13, 10, "$"
 s_same  db "GPMJIT: one selector reloaded while its entry moves, 16-bit", 13, 10, "$"
 s_far16 db "GPMJIT: 16-bit far transfers to a moved code entry", 13, 10, "$"
 s_smc16 db "GPMJIT: a 16-bit far call into code rewritten after it was translated", 13, 10, "$"

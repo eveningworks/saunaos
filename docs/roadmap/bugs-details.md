@@ -4,6 +4,10 @@ Each entry of [bugs.md](bugs.md) longer than a line, in full, under a heading th
 title -- the list stays one line an entry (`check_docs.py` caps it), the evidence lives here.
 An entry deleted from the list (fixed, or its cause found) takes its block with it.
 
+### DOS: REDGUARD'S START DIES OF A STACK FAULT AT ONE CPU SPEED
+
+`dos16_check run RGFX.EXE --manager nodpmi --3d voodoo --mem 64 --cycles 13292` stops in the game's first seconds with "stack fault at 0080:06EC: offset 4fc0+4 past the segment limit 489f". The same with aac8842a8 and with the faster translator after it, and at none of 403 other speeds. A window's Auto and full speed never stay on that number, so nobody has met it in play. An interrupt that lands on one instruction of the extender's (selector 0080h) is the likely shape, not an established one: first step, the last interrupts before the fault against a run at 13291.
+
 ### RESTART ALL CAN LEAVE AN APP ON ITS OLD VERSION: IT IS ASKED TO CLOSE BEFORE ITS WINDOW IS BACK
 
 Software > Updates > Restart all restarts the desktop, then the apps that outlived it. `ask_owed()` (`software_stale.c`) means to ask each one "once its window is on the new desktop" and tries again while nobody was asked -- but `uapp_request_close_pid()` answers 1 for "sent", never "a window was found". Asked too early, the compositor logs `wm: end task pid 69: asked 0 window(s)`, Software takes it as asked, waits five seconds and says the app is still open. Seen with eight guests running side by side; two runs alone passed. A fix needs the compositor's answer: the number of windows asked, or a request that waits for the window.
@@ -188,9 +192,9 @@ A GUI client read a session-font glyph cell as entirely BLANK once, after many f
 
 **`w16_hostcheck.py` does not compile** (2026-12-15, every run at bd485d38f): it stages `ne.c`, `ne_info.c`, `w16_names.c` and a few headers, but `w16_internal.h` includes `dosfs16.h` and `dpmi16.h`, and at its end `ui/ucrt.h`, whose `ugfx.h` wants `win_proto.h` and `geom.h` from the kernel's ABI and the ui library's own paths. Staging the two w16 headers and adding `kernel/include/abi` got as far as `geom.h`. No runner's gate runs it (its RUNNER has no `gate`), so nothing went red; the NE parser it guards is unchecked until it builds again.
 
-### `dos16_hostcheck.py --positive-control`: 10 OF ITS CONTROLS CANNOT GO RED
+### `dos16_hostcheck.py --positive-control`: 9 OF ITS CONTROLS CANNOT GO RED
 
-`dos16_hostcheck.py --positive-control`: 10 of its controls cannot go red -- 5 find no code to break ("HIMEM with no DPMI host has one", "a snapshot's waiting swap is lost on the render thread", "real mode's POPF clears V86's IOPL", "an exception's error code is not pushed", "a 286 gate pushes a 386 frame"), 3 stay green ("C:\\NUL.TXT is a file", "a status poll leaves the render thread asleep", and "c->jseg ignores the mode", green on 4cb044227 too, measured 2026-12-14). PRE-EXISTING: the first 7 measured the same on 0f0eb2927 (2026-12-13); what each still guards is unchecked until its control is repointed. Two more stay green on gpmjit (2026-12-15, the same at bd485d38f and e01d0945a): "a called-out MOV SS holds back a later trap" and "TF runs translated" -- gpmjit's single-step steps pass with either broken; why is not established
+`dos16_hostcheck.py --positive-control`: 9 of its controls cannot go red -- 4 find no code to break ("HIMEM with no DPMI host has one", "real mode's POPF clears V86's IOPL", "an exception's error code is not pushed", "a 286 gate pushes a 386 frame"), 3 stay green ("C:\\NUL.TXT is a file", "a status poll leaves the render thread asleep", and "c->jseg ignores the mode", green on 4cb044227 too, measured 2026-12-14). PRE-EXISTING: all but the last measured the same on 0f0eb2927 (2026-12-13); what each still guards is unchecked until its control is repointed. Two more stay green on gpmjit (2026-12-15, the same at bd485d38f and e01d0945a): "a called-out MOV SS holds back a later trap" and "TF runs translated" -- gpmjit's single-step steps pass with either broken; why is not established
 
 ### A DOS WINDOW THAT OPENS UNDER THE POINTER LEAVES A POINTER-SIZED PATCH OF ITS OLD PIXELS WHERE THE POINTER WAS
 

@@ -859,7 +859,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 ### Running DOS programs (the DOS layer)
 **Needs:** nothing -- `docs/design/dos-design.md`'s choices are made (2026-12-02) and stages 0, 1, 1b and 2 and the mouse are built (2026-12-03), stage 3's sound, stage 4's DPMI host, stage 5's launcher and VESA (2026-12-04), stage 6's real-mode JIT (2026-12-06), a program's own protected mode -- unreal mode and the raw switch (2026-12-07): our own layer on w16's CPU, inside `w16`.
-**Status (2026-12-26; `dos:`):** last shipped: Redguard's 3Dfx build plays, the last of the picked 3D set (`voodoo-design.md`); before it a Gravis Ultrasound beside the Sound Blaster, its instrument files made from the SoundFont (`machine.md`). Next: a DOS VM's own mouse, a full Global EMM Import, Redguard's slow map loading.
+**Status (2026-12-26; `dos:`):** last shipped: Redguard's 3Dfx build two thirds faster and its crash at the start gone (`voodoo-design.md`, `w16-jit-design.md`); before it a Gravis Ultrasound beside the Sound Blaster (`machine.md`). Next: a DOS VM's own mouse, a full Global EMM Import, Redguard's slow map loading.
 
 - [ ] The DOS Ultrasound lacks MIDI at its port, recording, and the later boards' mixer and codec (GUS MAX)
 - [ ] The DOS Sound Blaster lacks the MPU-401's intelligent mode, MIDI input, E2h's DMA identification and the ASP; recording gives silence

@@ -777,17 +777,9 @@ static void pushw(struct cpu16 *c, int w, uint32_t v) {
     else cpu16_push(c, (uint16_t)v);
 }
 
-// A segment register pushed under 66 takes four bytes of stack and writes
-// two, the slot's high word left as it was -- what the SDM lets a CPU do
-// and what recent ones do.
-static void push_sreg(struct cpu16 *c, int w, uint16_t sel) {
-    if (w == 2) {
-        sp_add(c, -4);
-        wr16(c, S_SS, sp_get(c), sel);
-    } else {
-        cpu16_push(c, sel);
-    }
-}
+// A segment register pushed as four bytes has zeros above the selector, as a Pentium writes it. The SDM
+// also lets a CPU leave the slot's high word as it was.
+static void push_sreg(struct cpu16 *c, int w, uint16_t sel) { pushw(c, w, sel); }
 static uint32_t popw(struct cpu16 *c, int w) { return w == 2 ? pop32(c) : cpu16_pop(c); }
 
 uint16_t cpu16_arg(struct cpu16 *c, unsigned byte_off) {

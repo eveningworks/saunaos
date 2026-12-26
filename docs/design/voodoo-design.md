@@ -23,7 +23,7 @@ those three games draw most (2026-12-12): on the ASUS Carmageddon's
 race 11 -> 18 frames a second, Descent II's level 26 -> 54. Screamer 2's
 plays too (2026-12-26), 35 frames a second in a race on the ASUS, and
 four demos for the card run there at 16 to 35.
-Redguard's plays too (2026-12-26), 15 frames a second in its first level
+Redguard's plays too (2026-12-26), 21 frames a second in its first level
 there. No game of the picked set needed a second TMU or `lfbMode`'s 32-bit
 and depth formats, so neither is built.
 
@@ -358,9 +358,23 @@ Engine" r1.61) where MAME is silent.
      sky's is a ramp of c86464, the world's its `FXART\FOG.INI`. Ten of
      its modes are compiled: 88 to 100% of the pixels of eight recordings,
      a third off the cycles a pixel (78 -> 52.5 in the first level), the
-     replays' hashes the same. On the ASUS, at 100% speed: 15 frames a
-     second in the ship level, the drawing 40% of the time, so the game's
-     own code is most of a frame; 7 to 16 in the palace.
+     replays' hashes the same. On the ASUS, at 100% speed: 21.4
+     frames a second in the ship level and 18.3 in a palace scene, 12.9 and
+     9.9 before the translator's code got cheaper (`w16-jit-design.md`,
+     "Less code for the same instructions"); the card draws two thirds of
+     the time in the ship level and a third in the palace.
+     TRAP, found by making it faster: at about one start in eight the game
+     died in its first film ("INT 10h has no handler"), one in twenty
+     before. Glide loads a field of a vertex the game never set, so its
+     value is whatever the stack held; while Glide polled `status` for FIFO
+     room, every interrupt came in that one loop, and what the extender's
+     handler left at that depth read as a signalling NaN with the exception
+     unmasked. So the ring holds eight FIFOs' worth and `status` always
+     shows room, and what keeps a program near the card is
+     `voodoo16_hold()`: two swaps ahead, it gets a tenth of each
+     millisecond, wherever in its code it is. `voodoo.asm`'s frames never
+     waited for check both; 404 starts at as many CPU speeds since,
+     none ended this way, and Tomb Raider keeps its 29.5.
      Its keys: a film's chapter ends at each Esc, F12 is its console
      (`load N` is map N), Enter is lost while a page turns, and an Esc
      while a level loads opens the menu behind a black picture, which a

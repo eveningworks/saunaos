@@ -27,6 +27,7 @@
 // and FNSAVE are done here in C on the parked image, and the instruction
 // and operand pointers a 387 keeps are kept beside it.
 #include "cpu16.h"
+#include "jit16.h"
 
 #include <string.h>
 
@@ -126,8 +127,26 @@ static uint16_t live_cw(void) {
     return cw;
 }
 
+// A control word the program loaded. One that unmasks an exception makes translated code look for a pending
+// one before each waiting instruction (jit16_x86.c's x87()): the blocks made without go. It stays so until
+// a flush finds them masked again (jit16_flush()).
+static void note_cw(struct cpu16 *c, uint16_t cw) {
+    if ((cw & 0x3F) == 0x3F || c->x87_traps) return;
+    c->x87_traps = 1;
+    if (c->jit) jit16_flush(c);
+}
+
+int cpu16_x87_masked(struct cpu16 *c) {
+    uint16_t cw = c->x87.live ? live_cw() : c->x87.ready ? rd16(c->x87.img, IMG_CW) : CW_INIT;
+    return (cw & 0x3F) == 0x3F;
+}
+
+void cpu16_x87_restored(struct cpu16 *c) {
+    c->x87_traps = !cpu16_x87_masked(c);
+}
+
 int cpu16_x87_fst32(struct cpu16 *c, int pop, uint32_t *v) {
-    if (!c->x87.live || (live_cw() & 0x3F) != 0x3F) return 0;
+    if (!c->x87.live || (c->x87_traps && !cpu16_x87_masked(c))) return 0;
     if (pop) __asm__ volatile("fstps %0" : "=m"(*v));    // no clobbers: ST(0) is the program's, not the compiler's
     else __asm__ volatile("fsts %0" : "=m"(*v));
     return 1;
@@ -237,6 +256,7 @@ void cpu16_x87_set_cw(struct cpu16 *c, uint16_t cw) {
     ready(&c->x87);
     wr16(c->x87.img, IMG_CW, cw);
     settle(c);
+    note_cw(c, cw);
 }
 
 void cpu16_x87_clear(struct cpu16 *c) {
@@ -299,6 +319,7 @@ void cpu16_x87_load(struct cpu16 *c, const uint8_t in[108]) {
     x->fdp = rd16(in, 20);
     x->fds = rd16(in, 24);
     settle(c);
+    note_cw(c, rd16(x->img, IMG_CW));
 }
 
 static void wr32le(uint8_t *p, unsigned at, uint32_t v) { wr16(p, at, (uint16_t)v); wr16(p, at + 2, (uint16_t)(v >> 16)); }
@@ -430,13 +451,17 @@ void cpu16_x87_op(struct cpu16 *c, uint8_t op, uint8_t modrm, int seg, uint32_t 
             return;
         }
         settle(c);
+        note_cw(c, rd16(x->img, IMG_CW));
         return;
     }
     int rd = reads_only(op, reg), dev = len && c->mmio_on && cpu16_mmio_hit(c, p, len) >= 0;
     if (len && (rd || !dev)) bounce(c, buf, p, len, 0);  // a store into a device reads nothing of it
     host_run(c, stub_of(op, modrm), buf);
     if (len && !rd) bounce(c, buf, p, len, 1);
-    if (is_control(op, modrm)) return;
+    if (is_control(op, modrm)) {
+        if (op == 0xD9 && reg == 5 && len) note_cw(c, rd16(buf, 0));   // FLDCW
+        return;
+    }
     x->fip = ip;
     x->fcs = cs;
     x->fop = (uint16_t)((op & 7) << 8 | modrm);

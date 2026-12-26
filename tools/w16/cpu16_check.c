@@ -272,6 +272,9 @@ static unsigned mem_modrm(uint8_t *b, unsigned n, unsigned reg) {
 }
 
 // The 386's 0F instructions; returns the body's length.
+static int g_sreg32;                 // the case pushes a segment register as a dword: zeros above it, as a
+                                     // Pentium's, where this host's CPU may leave the slot's high word
+
 static unsigned gen_0f(uint8_t *b, uint16_t *undef, struct regs *in) {
     unsigned n = 0;
     unsigned r = rand_reg_not_sp();
@@ -352,10 +355,17 @@ static unsigned gen_0f(uint8_t *b, uint16_t *undef, struct regs *in) {
         if (w32) { b[n++] = 0; b[n++] = 0; }
         b[n++] = 0x40;
         break;
-    default:                                              // push gs, pop it into a register
+    default:                                              // push gs, pop its word into a register
         b[n++] = 0x0F;
         b[n++] = 0xA8;
+        g_sreg32 = w32;
+        if (g_use32 && w32) b[n++] = 0x66;
         b[n++] = (uint8_t)(0x58 | r);
+        if (g_use32 && w32) {                             // lea esp, [esp + 2]: past the slot's high word
+            static const uint8_t lea[] = { 0x8D, 0x64, 0x24, 0x02 };
+            memcpy(b + n, lea, sizeof lea);
+            n += sizeof lea;
+        }
         break;
     }
     return n;
@@ -975,6 +985,23 @@ static void x87_jit_print(const uint8_t *fi, const uint8_t *fj) {
     x87_print(fj);
 }
 
+// A device's window at the arena's end (the 3D card's place, whose check translated code merges with the
+// arena's bound): the arena's own bytes, each inverted, so an access that missed the device shows.
+static uint32_t top_rd(struct cpu16 *c, uint32_t off, unsigned size) {
+    uint32_t v = 0;
+    memcpy(&v, c->lin + off, size);
+    return ~v & (uint32_t)((1ull << 8 * size) - 1);
+}
+static void top_wr(struct cpu16 *c, uint32_t off, uint32_t v, unsigned size) {
+    v = ~v;
+    memcpy(c->lin + off, &v, size);
+}
+static void top_window(struct cpu16 *c, uint32_t len) {
+    c->mmio[CPU16_MMIO_3D].rd = top_rd;
+    c->mmio[CPU16_MMIO_3D].wr = top_wr;
+    cpu16_set_mmio(c, CPU16_MMIO_3D, JARENA - len, len);
+}
+
 static int jit_differs(const struct regs *in, const uint8_t *test, unsigned len, uint16_t undef,
                        const uint8_t *fin) {
     int shape = (int)(jrnd() % 3);
@@ -1019,6 +1046,13 @@ static int jit_differs(const struct regs *in, const uint8_t *test, unsigned len,
 
     jit_case_setup(&ci, di, shape, dlim, at, code_at, len, g_arena_i, g_jidata, g_jistack, g_jicode, in, fin);
     jit_case_setup(cj, dj, shape, dlim, at, code_at, len, g_arena_j, g_jdata, g_jstack, g_jcode, in, fin);
+    if (shape == 1 && (jrnd() & 1)) {
+        // Half the time its edge lies at an operand: a register of the case, plus a little.
+        uint32_t near = JARENA - at - in->r[jrnd() % 8] - jrnd() % 16;
+        uint32_t w = (jrnd() & 1) && near - 0x40 < 0x7000 ? near : 0x40 + jrnd() % 0x4000;
+        top_window(&ci, w);
+        top_window(cj, w);
+    }
     for (int s = 0; s < 64 && ci.ip < len && !ci.fault; s++) cpu16_step(&ci);
     uint64_t before = cj->steps;
     if (jit16_run(cj, 0)) { g_jit_ran++; g_jit_insns += (unsigned)(cj->steps - before); }
@@ -1356,7 +1390,7 @@ static int jit_mmio_test(void) {
         0x75, 0xDF,                                 // jnz l
         0xF4 };                                     // hlt
     int ok = 1;
-    for (int open = 1; open >= 0; open--) {
+    for (int open = 2; open >= 0; open--) {        // 2: the card's window reaches the arena's end
         jit16_flush(c);
         memset(g_arena_j, 0, JARENA);
         memcpy(g_arena_j + 0x100, loop, sizeof loop);
@@ -1377,7 +1411,7 @@ static int jit_mmio_test(void) {
         }
         if (open) {
             cpu16_set_mmio(c, CPU16_MMIO_VGA, 0x1000, 0x100);
-            cpu16_set_mmio(c, CPU16_MMIO_3D, 0x3000, 0x100);
+            cpu16_set_mmio(c, CPU16_MMIO_3D, 0x3000, open == 2 ? JARENA - 0x3000 : 0x100);
         }
         c->sreg[S_CS] = SEL(E_CODE);
         c->sreg[S_DS] = c->sreg[S_ES] = c->sreg[S_FS] = c->sreg[S_GS] = SEL(E_DATA);
@@ -1401,7 +1435,8 @@ static int jit_mmio_test(void) {
                               g_arena_j[0x3010] == 1;
         good = good && ran > 64;                    // the loop ran translated, not only interpreted
         printf("%s jit: %s (%u byte and %u dword stores, %u byte and %u dword loads reached the devices, %llu instructions "
-               "translated)\n", good ? "ok  " : "FAIL", open ? "open device windows take every access"
+               "translated)\n", good ? "ok  " : "FAIL", open == 2 ? "device windows, one up to the arena's end, take every access"
+                                                            : open ? "open device windows take every access"
                                                             : "closed device windows take none",
                g_mmio_w, g_mmio_w4, g_mmio_r, g_mmio_r4, (unsigned long long)ran);
         ok = ok && good;
@@ -1481,10 +1516,11 @@ static int jit_card_test(void) {
         0x75, 0xE5,                                 // jnz l
         0xF4 };                                     // hlt
     int ok = 1;
-    for (int masked = 1; masked >= 0; masked--) {
+    for (int kind = 3; kind >= 0; kind--) {
+        int masked = kind & 1, top = kind >> 1;             // top: the window reaches the arena's end
         struct cpu16 *c = flat_machine(loop, sizeof loop);
         for (int k = 0; k < CPU16_MMIO_SLOTS; k++) c->mmio[k].wr = card_w;
-        cpu16_set_mmio(c, CPU16_MMIO_3D, 0x3000, 0x100);
+        cpu16_set_mmio(c, CPU16_MMIO_3D, 0x3000, top ? JARENA - 0x3000 : 0x100);
         memcpy(g_arena_j + 0x2000, masked ? "\x7F\x03" : "\x5F\x03", 2);   // PM, bit 5
         cpu16_x87_init(c);
         memset(g_card_sum, 0, sizeof g_card_sum);
@@ -1498,8 +1534,9 @@ static int jit_card_test(void) {
                    g_card_sum[1] == 64 * 0x3F800000u && g_card_sum[2] == 64 * 0x3F800000u && !(sw & 0x3800) &&
                    c->x87.fip == 0x1D && c->x87.fcs == SEL(E_CODE) && c->x87.fop == 0x11D && c->x87.fdp == 0x3018 &&
                    c->x87.fds == SEL(E_DATA) && (masked ? direct > 150 : direct > 50 && direct <= 64);
-        printf("%s jit: a constant and floats stored into the 3D card, exceptions %s (%u stores, %llu direct, "
-               "FIP %x FOP %x FDP %x, SW %04x)\n", good ? "ok  " : "FAIL", masked ? "masked" : "unmasked", g_card_n,
+        printf("%s jit: a constant and floats stored into the 3D card%s, exceptions %s (%u stores, %llu direct, "
+               "FIP %x FOP %x FDP %x, SW %04x)\n", good ? "ok  " : "FAIL", top ? " at the arena's end" : "",
+               masked ? "masked" : "unmasked", g_card_n,
                (unsigned long long)direct, c->x87.fip, c->x87.fop, c->x87.fdp, sw);
         ok = ok && good;
         cpu16_x87_init(c);
@@ -2297,6 +2334,53 @@ static int jit_pm32_test(void) {
     return 1;
 }
 
+// 32-BIT CODE'S READS THROUGH CS, translated: a load, a MOVZX and a switch's jump through a table kept in the
+// code (Watcom's shape), 200 passes. CS's base is not DS's, so a read through the wrong one finds other bytes.
+//   mov ecx,200 / L: mov eax,ecx / and eax,3 / mov esi,cs:[eax*4+D] / add edx,esi / movzx edi,byte cs:[D+4] /
+//   add edx,edi / jmp cs:[eax*4+T] / four cases: add ebx,1|2|4|8, jmp N / N: dec ecx / jnz L / hlt / D: / T:
+static int jit_cs32_test(void) {
+    static const uint8_t a[] = {
+        0xB9, 0xC8, 0x00, 0x00, 0x00, 0x89, 0xC8, 0x83, 0xE0, 0x03, 0x2E, 0x8B, 0x34, 0x85, 0x40, 0x00,
+        0x00, 0x00, 0x01, 0xF2, 0x2E, 0x0F, 0xB6, 0x3D, 0x44, 0x00, 0x00, 0x00, 0x01, 0xFA, 0x2E, 0xFF,
+        0x24, 0x85, 0x50, 0x00, 0x00, 0x00, 0x83, 0xC3, 0x01, 0xEB, 0x0F, 0x83, 0xC3, 0x02, 0xEB, 0x0A,
+        0x83, 0xC3, 0x04, 0xEB, 0x05, 0x83, 0xC3, 0x08, 0xEB, 0x00, 0x49, 0x75, 0xC8, 0xF4, 0x90, 0x90,
+        0x11, 0x00, 0x00, 0x00, 0x00, 0x22, 0x00, 0x00, 0x00, 0x00, 0x33, 0x00, 0x44, 0x00, 0x00, 0x00,
+        0x26, 0x00, 0x00, 0x00, 0x2B, 0x00, 0x00, 0x00, 0x30, 0x00, 0x00, 0x00, 0x35, 0x00, 0x00, 0x00 };
+    static struct cpu16 ci;
+    static struct cpu16_desc desc[2][CPU16_MAX_DESC];
+    struct cpu16 *cs[2] = { &ci, &g_jca };
+    memset(g_istack, 0, sizeof g_istack);
+    memset(g_jstack, 0, sizeof g_jstack);
+    uint64_t ran = 0;
+    uint32_t ended = 0;
+    for (int r = 0; r < 2; r++) {
+        struct cpu16 *c = cs[r];
+        jit_pair_setup(c, desc[r], r ? g_arena_j : g_arena_i, JARENA, 0, r, a, sizeof a);
+        const struct jit16_stats *st = r ? jit16_stats(c) : 0;
+        if (st) {
+            ran = st->run_insns;
+            ended = st->stop_op[0x8B] + st->stop_0f[0xB6] + st->stop_op[0xFF];
+        }
+        for (int k = 0; k < 1000 && !c->fault; k++) {
+            cpu16_run(c, 777);
+            if (c->fault == FAULT_LIMIT) { c->fault = 0; c->fault_why[0] = 0; }
+        }
+        if (st) {
+            ran = st->run_insns - ran;
+            ended = st->stop_op[0x8B] + st->stop_0f[0xB6] + st->stop_op[0xFF] - ended;
+        }
+    }
+    struct cpu16 *cj = &g_jca;
+    int same = ci.fault == cj->fault && ci.ip == cj->ip && ci.steps == cj->steps && ci.flags == cj->flags;
+    for (int i = 0; i < 8; i++) same = same && ci.r[i].e == cj->r[i].e;
+    int ok = same && ci.fault == FAULT_HLT && ci.r[R_BX].e == 750 && ci.r[R_DX].e == 0x9FCB49A && ran * 2 > cj->steps && !ended;
+    printf("%s jit: 32-bit code reads and jumps through tables in CS (%s, ebx %u edx %x, interpreted %u %x, "
+           "%llu instructions, %llu translated, %u blocks ended before one)\n", ok ? "ok  " : "FAIL",
+           cpu16_fault_name(cj->fault), (unsigned)cj->r[R_BX].e, (unsigned)cj->r[R_DX].e, (unsigned)ci.r[R_BX].e,
+           (unsigned)ci.r[R_DX].e, (unsigned long long)cj->steps, (unsigned long long)ran, (unsigned)ended);
+    return ok ? 0 : 1;
+}
+
 // A BLOCK'S LAST INSTRUCTION ACROSS A PAGE: MOV AX,1234h with its B8 the last byte of an arena page and
 // its immediate on the next, in a loop that rewrites the immediate's high byte every 32nd pass (through
 // ES, a data alias of the code). The block is listed on the first page only: the store, on the second,
@@ -2463,7 +2547,8 @@ int main(int argc, char **argv) {
         return jit_chain_test(0) | jit_chain_test(1) | jit_smc_test(0) | jit_smc_test(1) | jit_patch_test() |
                jit_bigss_test() | jit_pmfar_test(0) | jit_pmfar_test(1) | jit_int32_test() | jit_cross_test() |
                jit_pmsreg_test(0) | jit_pmsreg_test(1) | jit_enter_limit_test(0) |
-               jit_enter_limit_test(1) | jit_pm32_test() | jit_real_test();
+               jit_enter_limit_test(1) | jit_pm32_test() | jit_cs32_test() |
+               jit_real_test();
     }
     unsigned cases = argc > 1 ? (unsigned)atoi(argv[1]) : 100000;
     g_rng = (argc > 2 ? (uint32_t)atoi(argv[2]) : 1) * 2654435761u ^ 0x9E3779B9u;
@@ -2502,7 +2587,7 @@ int main(int argc, char **argv) {
     unsigned tick_bad = g_jit && g_use32 ? (unsigned)jit_tick_test() + (unsigned)jit_mmio_test() + (unsigned)jit_card_test() + (unsigned)jit_movsd_test() + (unsigned)jit_down_test()
                                           : 0;
     if (g_jit && !g_real) tick_bad += (unsigned)jit_chain_test(!g_use32) + (unsigned)jit_smc_test(!g_use32) +
-                                      (unsigned)(g_use32 ? jit_patch_test() + jit_pm32_test()
+                                      (unsigned)(g_use32 ? jit_patch_test() + jit_pm32_test() + jit_cs32_test()
                                                          : jit_bigss_test() + jit_pmfar_test(0) + jit_pmfar_test(1) +
                                                            jit_int32_test() + jit_cross_test() + jit_pmsreg_test(0) +
                                                            jit_pmsreg_test(1) +
@@ -2533,6 +2618,7 @@ int main(int argc, char **argv) {
         int fp = rnd() % 4 == 0;
         uint8_t fin[108], fout[108], fw16[108];
         unsigned len = 0;
+        g_sreg32 = 0;
         g_privileged = 0;
         if (g_seq) {
             for (unsigned n = 2 + rnd() % 5, tries = 0; n && tries < 200; tries++) {
@@ -2623,11 +2709,13 @@ int main(int argc, char **argv) {
 
         // The epilogue's pushf wrote the flags just below the final SP, where
         // the interpreter (which runs no epilogue) left the bytes alone.
+        int high = g_sreg32 && w16at(g_istack, TEST_SP - 2) != 0;
+        if (g_sreg32) memcpy(g_stack + TEST_SP - 2, g_istack + TEST_SP - 2, 2);
         uint16_t below = (uint16_t)(out.r[R_SP] - 2);
         if (below < CMP_STACK - 1) memcpy(g_stack + below, g_istack + below, 2);
         uint16_t fmask = (uint16_t)((F_CF | F_PF | F_AF | F_ZF | F_SF | F_DF | F_OF) & ~undef);
         int fdiff = fp && x87_differs(fout, fw16, at, len);
-        int diff = regs_differ(&out, &c) || ((out.flags ^ c.flags) & fmask)
+        int diff = high || regs_differ(&out, &c) || ((out.flags ^ c.flags) & fmask)
                 || memcmp(g_data, g_idata, 0x10000) || memcmp(g_stack, g_istack, CMP_STACK) || fdiff;
         if (diff) {
             char d[64];

@@ -12,7 +12,8 @@
 ; long enough for the JIT; plain writes with no command, then status polled until idle; status's
 ; retrace bit seen set and clear; two swaps waiting for the retrace, pending until both are done; a fill
 ; written behind a swap at the retrace waiting for it (status busy), landing in the buffer that is the
-; back one once the swap is done, not the one shown. Then the card's output on -- or, with "off" in the tail, left off so DOS's screen
+; back one once the swap is done, not the one shown; with "h" in the tail, frame after frame written
+; and none waited for, the program held a few ahead of the card with the FIFO never full. Then the card's output on -- or, with "off" in the tail, left off so DOS's screen
 ; shows. Prints "VOODOO OK" and ends with 0, or names the step that failed and ends with 1.
         bits 16
         cpu 486
@@ -30,6 +31,7 @@
         mov dword [fs:ebx + %1], %2
 %endmacro
 
+FRAMES  equ 40                          ; even: the buffers as they were
 LOOPS   equ 4000                        ; past the JIT's threshold many times over
 CARD    equ 0058h                       ; bus 0, device 0Bh, function 0: BH:BL as the PCI BIOS gives it
 LATCH   equ 80005800h                   ; the same function for CF8h
@@ -301,6 +303,7 @@ start:  mov ah, 4Ah                     ; 64 KiB for us
 .vswap: step s_vswap                    ; two swaps at the retrace: both pending, then both done
         reg_wr SWAP, 1
         reg_wr SWAP, 1
+        mov byte [fs:4F0h], 1           ; a moment for a snapshot (dos16_check --save-at mark1)
         mov eax, [fs:ebx + STATUS]
         shr eax, 28
         and eax, 7
@@ -336,6 +339,7 @@ start:  mov ah, 4Ah                     ; 64 KiB for us
         reg_wr COLOR1, 0000FFh
         reg_wr SWAP, 1
         reg_wr FILL, 0
+        mov byte [fs:4F0h], 2           ; a moment for a snapshot: the fill waits (on the CPU thread)
         test dword [fs:ebx + STATUS], 380h
         jz bad
         mov ecx, 2000000
@@ -352,7 +356,32 @@ start:  mov ah, 4Ah                     ; 64 KiB for us
         jne bad
         reg_wr SWAP, 0                  ; buffer 1 shown again for the picture
 
-        mov si, 81h                     ; "off" in the tail: DOS's screen stays
+        mov si, 81h                     ; "h" in the tail: a card on its own thread, whose program is held
+.held:  lodsb
+        cmp al, 0Dh
+        je .shown
+        cmp al, 'h'
+        jne .held
+        step s_ahead                    ; FRAMES frames of a few milliseconds, each a swap at the retrace
+        mov bp, FRAMES                  ;   written and never waited for: at no time over 3 waiting, and
+.frame: reg_wr SWAP, 1                  ;   the FIFO always said to have room
+        reg_wr COLOR1, 0000FFh
+        mov ecx, 400000
+.work:  dec ecx
+        jnz .work
+        mov eax, [fs:ebx + STATUS]
+        mov edx, eax
+        shr edx, 28
+        and dl, 7
+        cmp dl, 3
+        ja bad
+        shr eax, 12
+        cmp ax, 0FFFFh
+        jne bad
+        dec bp
+        jnz .frame
+
+.shown: mov si, 81h                     ; "off" in the tail: DOS's screen stays
 .tail:  lodsb
         cmp al, 0Dh
         je .on
@@ -438,4 +467,5 @@ s_x87    db "VOODOO: FSTP into a register", 13, 10, "$"
 s_idle  db "VOODOO: idle after plain writes", 13, 10, "$"
 s_retrace db "VOODOO: the retrace", 13, 10, "$"
 s_vswap  db "VOODOO: swaps at the retrace", 13, 10, "$"
+s_ahead  db "VOODOO: frames never waited for", 13, 10, "$"
 s_queue  db "VOODOO: a fill queued behind a swap", 13, 10, "$"

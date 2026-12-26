@@ -169,8 +169,14 @@ struct cpu16 {
     union cpu16_gpr r[8];
     uint32_t ip;                 // EIP: 16 bits unless CS is a 32-bit segment
     uint8_t cs32;                // CS's D bit, as the instruction being run found it (cpu16.c keeps it)
+    // The x87's control word may leave an exception unmasked. While clear, none can be pending, and
+    // translated code asks before no x87 instruction; setting it drops every block (cpu16_x87.c's note_cw()).
+    uint8_t x87_traps;
     uint16_t flags;
     uint16_t sreg[CPU16_SREGS];
+    // CF PF AF ZF SF OF WHILE TRANSLATED CODE RUNS, those bits of `flags` stale: FLAGS' low byte in the high
+    // byte, OF in bit 0 -- what LAHF and SETO AL leave in AX. jit16.c moves them (flags_in(), flags_out()).
+    uint16_t jit_fl;
     struct cpu16_desc *desc;     // CPU16_MAX_DESC entries; selector = index << 3 | 7
     // GDT selector 0040h (any RPL), when not 0: the BIOS data area a DPMI host gives its clients, as
     // Windows', NTVDM's and dosemu2's do -- DOS/4GW 1.97 loads it outright. Only the DOS host sets it.
@@ -582,6 +588,8 @@ void cpu16_x87_save(struct cpu16 *c, uint8_t out[108]);
 void cpu16_x87_load(struct cpu16 *c, const uint8_t in[108]);
 uint16_t cpu16_x87_status(struct cpu16 *c);
 void cpu16_x87_set_cw(struct cpu16 *c, uint16_t cw);
+int cpu16_x87_masked(struct cpu16 *c);   // every exception masked now
+void cpu16_x87_restored(struct cpu16 *c);   // the image came from a snapshot: x87_traps from its control word
 void cpu16_x87_clear(struct cpu16 *c);      // FNCLEX
 void cpu16_x87_init(struct cpu16 *c);       // FNINIT
 // The state from the host's FPU into `img` (FNSAVE, which leaves the host's FPU initialised), when

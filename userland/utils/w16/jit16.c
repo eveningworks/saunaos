@@ -285,6 +285,7 @@ static void lines_take(struct cpu16 *c, const struct jblock *b) {
 void jit16_flush(struct cpu16 *c) {
     struct jit16 *j = c->jit;
     if (!j) return;
+    if (c->x87_traps) c->x87_traps = !cpu16_x87_masked(c);   // the blocks made from here on know no other
     for (struct jblock *b = j->all, *n; b; b = n) {
         n = b->all_next;
         if (b->rel != JIT_NO_REL) {
@@ -296,10 +297,12 @@ void jit16_flush(struct cpu16 *c) {
         free(b->fields), free(b->spin);
         free(b);
     }
+    if (j->all || j->tab_used) {         // else both tables are as the last flush left them
+        memset(j->jc, 0, sizeof j->jc);
+        memset(j->tab, 0, (size_t)(j->tab_mask + 1) * sizeof *j->tab);
+    }
     j->all = 0;
     j->unlink = 0;
-    memset(j->jc, 0, sizeof j->jc);
-    memset(j->tab, 0, (size_t)(j->tab_mask + 1) * sizeof *j->tab);
     j->tab_used = 0;
     j->top = 0;
     memset(j->memo, 0, sizeof j->memo);  // a flush starts over: a test driver resets desc_gen with it
@@ -479,6 +482,28 @@ static struct jblock *jc_get(struct cpu16 *c, struct jit16 *j, uint32_t ip) {
     return b;
 }
 
+// The six arithmetic flags between c->flags and c->jit_fl, where translated code keeps them (cpu16.h):
+// in before it runs and after everything in C it calls that may read or write them, out before.
+#define FLAGS_LOW (F_CF | F_PF | F_AF | F_ZF | F_SF)
+static inline void flags_in(struct cpu16 *c) {
+    c->jit_fl = (uint16_t)((c->flags & FLAGS_LOW) << 8 | (c->flags & F_OF ? 1 : 0));
+}
+static inline void flags_out(struct cpu16 *c) {
+    c->flags = (uint16_t)((c->flags & ~(FLAGS_LOW | F_OF)) | (c->jit_fl >> 8 & FLAGS_LOW) | (c->jit_fl & 1 ? F_OF : 0));
+}
+
+// One instruction by the interpreter, for translated code.
+static void step_out(struct cpu16 *c) {
+    flags_out(c);
+    cpu16_jit_step(c);
+    flags_in(c);
+}
+
+void jit16_popf(struct cpu16 *c, uint32_t v, int o32) {
+    cpu16_popf(c, v, o32);
+    flags_in(c);
+}
+
 const uint8_t *jit16_wmap(const struct cpu16 *c) { return c->jit ? c->jit->wmap : 0; }
 
 // A far transfer or INT n that reached THE DPMI HOST'S OWN STUB (bop_cs), whose one instruction is a
@@ -496,7 +521,7 @@ static int host_stub(struct cpu16 *c, struct jit16 *j, uint64_t done) {
         !(p = cpu16_code_at(c, c->ip, &avail)) || avail < 2 || p[0] != 0xC4 || p[1] != 0xC4)
         return 0;
     c->steps += done;
-    cpu16_jit_step(c);
+    step_out(c);
     c->steps += 1 - done;
     j->st.run_insns++;
     j->st.far_bop++;
@@ -819,7 +844,7 @@ uint32_t jit16_callout(struct cpu16 *c, uint32_t next, uint32_t op, uint64_t don
     }
     j->st.callout[op & 511]++;
     uint64_t at = c->steps;
-    cpu16_jit_step(c);
+    step_out(c);
     // A FAULT IS AN INSTRUCTION RUN: run() counts the one that raised it (its ++steps comes after step()),
     // so the block counts it too (1) -- a V86 OUT that the I/O bitmap traps, every VGA write under WIN386.
     // Counted as not run (2), each left the translated run a step behind the interpreter's.
@@ -845,7 +870,9 @@ uint32_t jit16_port(struct cpu16 *c, uint32_t next, uint32_t how, uint64_t done)
     uint32_t gen = c->desc_gen;
     uint64_t dropped = j->st.invalidated + j->st.flushes, at = c->steps;
     j->st.ports++;
+    flags_out(c);                        // a device may look at the CPU (a snapshot, a stop)
     cpu16_port(c, port, w, (how & JIT_PORT_OUT) != 0);
+    flags_in(c);
     if (c->fault || c->exited) { j->st.callout_exit++; return 1; }   // c->ip the instruction's, as a call-out's
     c->ip = next;
     // An interrupt it raised, the JIT's code dropped (a VGA mode switch closing the device window), or
@@ -917,18 +944,19 @@ uint32_t jit16_far(struct cpu16 *c, uint32_t next, uint32_t op, uint64_t done) {
     c->steps += done;
     j->st.run_insns += done;
     uint32_t ip = c->ip, esp = c->r[R_SP].e, gen = c->desc_gen;
-    uint16_t flags = c->flags;
+    uint16_t flags = c->flags, fl = c->jit_fl;
     uint8_t ac = c->ac, cs32 = c->cs32, gpm = c->gpm;
     uint64_t dropped = j->st.invalidated + j->st.flushes;
     c->jit_far = 1;
     c->jit_declined = 0;
-    cpu16_jit_step(c);
+    step_out(c);
     c->jit_far = 0;
     if (c->jit_declined) {
         c->jit_declined = 0;
         c->ip = ip;
         c->r[R_SP].e = esp;
         c->flags = flags;
+        c->jit_fl = fl;
         c->ac = ac;
         j->st.far_declined++;
         return 2;
@@ -960,7 +988,9 @@ uint32_t jit16_gpm_far(struct cpu16 *c, uint32_t next, uint32_t how, uint64_t do
     c->steps += done;
     j->st.run_insns += done;
     uint64_t dropped = j->st.invalidated + j->st.flushes;
+    flags_out(c);
     cpu16_gpm_far16(c, (int)(how & 0xFF), (uint16_t)(target >> 16), (uint16_t)target, (uint16_t)(how >> 8), next);
+    flags_in(c);
     if (c->fault || c->exited) { j->st.far_declined++; return 1; }   // run, and counted (jit16_callout())
     j->st.far++;
     j->st.far_direct++;
@@ -1196,18 +1226,21 @@ int jit16_run(struct cpu16 *c, uint64_t until) {
         c->jit_early = 0;
         c->jit_from = 0;
         c->jit_exit = 0xFF;
+        flags_in(c);
         uint32_t n = b->fn(c);
+        flags_out(c);
         c->steps += n;
         j->st.runs++;
         j->st.run_insns += n;
         ran = 1;
         if (until && c->cut) break;      // an interrupt to take: a budgeted run's (cpu16_run)
-        if (c->jit_early == JIT_EARLY_FULL) {
+        if (c->jit_early == JIT_EARLY_FULL && c->steps < stop) {
             // Too few instructions left for the next block: the interpreter runs them, one at a time,
             // to the end of the run, and only the next jump looks for a block again (no jit_resume).
             full = 1;
             break;
         }
+        if (c->jit_early == JIT_EARLY_FULL) break;   // the run ended exactly at a block's end
         if (c->jit_early) {
             // Left before an instruction it could not do: the interpreter does it, then looks again.
             // `b` and every block may be gone: a call-out can flush (cpu16_set_mmio()).
@@ -1255,6 +1288,10 @@ uint32_t jit16_spin(struct cpu16 *c, struct jspin *s, uint64_t done) {
     return 1;
 }
 
+// c->jit_lines' bytes: one a line, and one past the last, which a store there reads beside its own
+// (jit16_x86.c's check_tail()).
+#define LINES_SIZE(c) (((c)->lin_size >> CPU16_JIT_LINE) + 1)
+
 int jit16_init(struct cpu16 *c, unsigned threshold) {
     struct jit16 *j = calloc(1, sizeof *j);
     if (!j) return -1;
@@ -1267,13 +1304,13 @@ int jit16_init(struct cpu16 *c, unsigned threshold) {
         j->npages = c->lin_size >> 12;
         j->page_blocks = calloc(j->npages, sizeof *j->page_blocks);
         // One byte per 64 of the arena, and a bit per byte: demand-paged like the arena itself.
-        void *lines = mmap(0, c->lin_size >> CPU16_JIT_LINE, PROT_READ | PROT_WRITE,
+        void *lines = mmap(0, LINES_SIZE(c), PROT_READ | PROT_WRITE,
                            MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
         void *smc = mmap(0, c->lin_size >> 3, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
         void *wmap = mmap(0, c->lin_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE,
                           -1, 0);
         if (!j->page_blocks || lines == MAP_FAILED || smc == MAP_FAILED || wmap == MAP_FAILED) {
-            if (lines != MAP_FAILED) munmap(lines, c->lin_size >> CPU16_JIT_LINE);
+            if (lines != MAP_FAILED) munmap(lines, LINES_SIZE(c));
             if (smc != MAP_FAILED) munmap(smc, c->lin_size >> 3);
             if (wmap != MAP_FAILED) munmap(wmap, c->lin_size);
             goto fail;
@@ -1300,7 +1337,7 @@ void jit16_free(struct cpu16 *c) {
     struct jit16 *j = c->jit;
     if (!j) return;
     jit16_flush(c);
-    if (c->jit_lines) munmap(c->jit_lines, c->lin_size >> CPU16_JIT_LINE);
+    if (c->jit_lines) munmap(c->jit_lines, LINES_SIZE(c));
     if (c->jit_smc) munmap(c->jit_smc, c->lin_size >> 3);
     if (j->wmap) munmap(j->wmap, c->lin_size);
     if (g_lin_cpu == c) { g_lin_cpu = 0; lin16_on_release = 0; }

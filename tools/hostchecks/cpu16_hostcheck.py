@@ -155,7 +155,12 @@ mode (`16 jit real`), a segment load or a far transfer leaves c->jseg or CS
 as it was, RETF n pops no arguments, POPF, PUSHF or INT n loses V86's IOPL,
 POPF or IRET setting TF runs on translated, and CLI sets IF; and real
 mode's own forms (a segment load as a paragraph, POPF) translated in 32-bit
-code too (`32 jit`: a DS loaded from SS, then read through).
+code too (`32 jit`: a DS loaded from SS, then read through); and for the
+code kept small (`32 jit seq` mostly), a device window at the arena's end
+not seen or seen a byte late, flags held in the host's shape lost at a
+rotate, an INC or a call-out, a block run that does not fit the slice, the
+x87's pointers owed and never paid, an exception unmasked unseen by a block
+without the test, and a read through CS ending the block or taking DS's base.
 
 A host whose kernel has no modify_ldt cannot run the oracle: the check
 says SKIPPED and does not claim a pass. A host whose FNSAVE no longer
@@ -224,8 +229,14 @@ CONTROLS = [
      "            b1(e, 0x3D); b4(e, s->limit - (size - 1));     // cmp eax, limit - (size - 1)",
      "            b1(e, 0x3D); b4(e, s->limit - (size - 1) + 64);", "32 jit seq"),
     ("jit: the arena's bound 64 bytes late", JIT,
-     "    b1(e, 0x3D); b4(e, x->c->lin_size - size);              // cmp eax, lin_size - size",
-     "    b1(e, 0x3D); b4(e, x->c->lin_size - size + 64);", "32 jit seq"),
+     "    b1(e, 0x3D); b4(e, last);                               // cmp eax, lin_size - size",
+     "    b1(e, 0x3D); b4(e, last + 64);", "32 jit seq"),
+    ("jit: a window at the arena's end not seen", JIT,
+     "        jcc_win(x, 0x3);                                    // jae: touches",
+     "                                                            // jae: touches", "32 jit seq"),
+    ("jit: a window at the arena's end seen a byte late", JIT,
+     "        b1(e, 0x3D); b4(e, top->lo - (size - 1));", "        b1(e, 0x3D); b4(e, top->lo - (size - 1) + 1);",
+     "32 jit seq"),
     ("jit: a store into translated code not caught", JIT, "    if (write && x->lines) {", "    if (write && 0) {",
      "32 jit seq"),
     ("jit: PUSHA's registers in the wrong slots", JIT, "stack_at(x, (int)(n * (7 - (unsigned)r)))",
@@ -235,25 +246,29 @@ CONTROLS = [
      "static void need_cf(struct jx *x) {\n    if (x->valid & F_CF) return;",
      "static void need_cf(struct jx *x) {\n    return;", "32 jit seq"),
     ("jit: SAHF's flags not the program's", JIT,
-     "        produce(x, ALL6 & ~F_OF);\n        return 1;\n    case 0x98:", "        return 1;\n    case 0x98:", "32 jit seq"),
+     "        op1(e, 0, 0x88, RAX, &hi); ", "        (void)hi; ", "32 jit seq"),
+    ("jit: a rotate's CF and OF written over the other flags", JIT,
+     "    if (m != ALL6) {\n        uint32_t k", "    if (0) {\n        uint32_t k", "32 jit seq"),
+    ("jit: a call-out sees the flags the block began with", "userland/utils/w16/jit16.c",
+     "    flags_out(c);\n    cpu16_jit_step(c);\n    flags_in(c);", "    cpu16_jit_step(c);\n    flags_in(c);", "32 jit seq"),
     ("jit: a call-out runs on past the interpreter's fault", "userland/utils/w16/jit16.c",
      "    if (c->fault || c->exited) { j->st.callout_exit++; return 1; }\n    if (c->cut || c->ip != next",
      "    if (c->fault || c->exited) { j->st.callout_exit++; return 0; }\n    if (c->cut || c->ip != next", "32 jit seq"),
     ("jit: translated code keeps the tick out", "userland/utils/w16/jit16.c",
      "    uint64_t stop = (c->steps | (CPU16_TICK_STEPS - 1)) + 1;", "    uint64_t stop = (uint64_t)-1;", "32 jit"),
     ("jit: a device window's accesses not left to the interpreter", JIT,
-     "        if (!m->len && !m->live) continue;",
-     "        continue;", "32 jit"),
+     "        if ((!m->len && !m->live) || m == done) continue;",
+     "        (void)done;\n        continue;", "32 jit"),
     ("jit: only the first device window checked", JIT,
      "    for (int i = 0; i < CPU16_MMIO_SLOTS; i++) {\n        // A device's window", 
      "    for (int i = 0; i < 1; i++) {\n        // A device's window", "32 jit"),
     ("jit card: a constant stored as another", JIT, "b1(e, 0xB9); b4(e, o->imm);              // mov r9d, imm",
      "b1(e, 0xB9); b4(e, o->imm + 1);", "32 jit"),
     ("jit card: FSTP keeps ST(0)", X87, "    if (pop) __asm__", "    if (pop < 0) __asm__", "32 jit"),
-    ("jit card: a float store with an exception unmasked done here", X87, " || (live_cw() & 0x3F) != 0x3F", "", "32 jit"),
+    ("jit card: a float store with an exception unmasked done here", X87, " || (c->x87_traps && !cpu16_x87_masked(c))", "", "32 jit"),
     ("jit card: FDP the arena's offset, not the operand's", JIT,
-     "        b1(e, 0x45); b1(e, 0x89); b1(e, 0xD1);                // mov r9d, r10d",
-     "        b1(e, 0x41); b1(e, 0x89); b1(e, 0xC1); b1(e, 0x41); b1(e, 0xFF); b1(e, 0xC1);", "32 jit"),
+     "        b1(e, 0x45); b1(e, 0x89); b1(e, 0xC1 | (dp & 7) << 3);   // mov r9d, r10d|r11d",
+     "        (void)dp; b1(e, 0x41); b1(e, 0x89); b1(e, 0xC1); b1(e, 0x41); b1(e, 0xFF); b1(e, 0xC1);", "32 jit"),
     ("jit card: float stores left to the interpreter", JIT, "o->op == 0xD9 && (o->reg == 2 || o->reg == 3)", "0", "32 jit"),
     ("jit MOVSD: backwards copied forwards", JIT,
      "    op1(e, 0, 0xF6, 0, &fl); b1(e, F_DF >> 8);               // test byte [flags + 1], DF\n    jcc_win(x, 0x5);\n",
@@ -317,12 +332,13 @@ CONTROLS = [
      "b1(e, 0x48); b1(e, 0x8D); b1(e, 0x48); b1(e, size);    // lea rcx, [rax + size]",
      "b1(e, 0x48); b1(e, 0x8D); b1(e, 0x48); b1(e, (uint8_t)(size - 64));", "16 jit seq"),
     ("jit16: a block looping on itself counts no instruction", JIT,
-     "    b1(e, 0x49); b1(e, 0x81); b1(e, 0xC7); b4(e, n);        // add r15, n",
-     "    b1(e, 0x49); b1(e, 0x81); b1(e, 0xC7); b4(e, 0 * n);", "16 jit"),
+     "b1(&x->e, 0xC7); b1(&x->e, n);   // add r15, n", "b1(&x->e, 0xC7); b1(&x->e, 0 * n);   // add r15, n", "16 jit"),
+    ("jit16: a block that does not fit in the run runs", JIT,
+     "e->start[x->fit_at] = (uint8_t)x->insn;", "e->start[x->fit_at] = 0;", "16 jit"),
     ("jit16: a block ending at 64 KiB leaves IP at 10000h", JIT,
      "branch(x, x->b16 ? ip & 0xFFFF : ip, x->insn);", "branch(x, ip, x->insn);", "16 jit"),
-    ("jit: INC claims to write CF", JIT, "        op1(e, w, 0xFF, op >= 0x48, &l);\n        produce(x, ALL6 & ~F_CF);",
-     "        op1(e, w, 0xFF, op >= 0x48, &l);\n        produce(x, ALL6);", "32 jit seq"),
+    ("jit: INC's CF not the program's", JIT, "        need_cf(x);\n        op1(e, w, 0xFF, op >= 0x48, &l);",
+     "        op1(e, w, 0xFF, op >= 0x48, &l);", "32 jit seq"),
     # The call-outs translated (SHLD/SHRD, BT, PUSHF), and MOVS copied in one piece (cpu16_movs()).
     ("jit: BT's register bit offset does not move the address", JIT,
      "            b1(e, 0x01); b1(e, 0xD0);                        // add eax, edx", "", "32 jit"),
@@ -373,12 +389,12 @@ CONTROLS = [
      "    jcc32(x, 0x5);                                            // jne: rewritten, the interpreter's", "",
      "32 jit"),
     ("jit: a store into a code line runs on over a block's compiled bytes", JIT,
-     "        jcc32(x, 0x5);                                      // jne: a block's bytes", "", "32 jit"),
+     "    jcc32(x, 0x5);                                          // jne: a block's bytes", "", "32 jit"),
     ("jit: every store into a code line leaves its block", JIT,
-     "        if (!wmap || (size != 1 && size != 2 && size != 4 && size != 8)) {",
-     "        if (1 || (size != 1 && size != 2 && size != 4 && size != 8)) {", "32 jit"),
+     "    if (!wmap || (size != 1 && size != 2 && size != 4 && size != 8)) {",
+     "    if (1 || (size != 1 && size != 2 && size != 4 && size != 8)) {", "32 jit"),
     ("jit: a store into a code line runs on where a store dropped a block", JIT,
-     "        jcc32(x, 0x5);                                      // jne: a line a store dropped a block in", "",
+     "    jcc32(x, 0x5);                                          // jne: a line a store dropped a block in", "",
      "32 jit"),
     # Operands the program rewrites, read as the block runs (cpu16_check.c's jit_smc_test()).
     ("jit: a rewritten immediate compiled in while its stores keep the block", JIT,
@@ -394,9 +410,28 @@ CONTROLS = [
     ("jit: a block dropped by a store leaves its lines unmarked (one field learnt a drop)",
      "userland/utils/w16/jit16.c", "                lines_mark(c, b, LINE_SMC);", "", "32 jit"),
     # The x87 in translated code, and its state kept on the host's FPU.
-    ("jit x87: FIP not kept", JIT, "op1(e, 2, 0xC7, 0, &ip); b4(e, x->ip);", "op1(e, 2, 0xC7, 0, &ip); b4(e, x->ip + 1);",
+    ("jit x87: FIP not kept", JIT, "op1(e, 2, 0xC7, 0, &ip); b4(e, w->fip);", "op1(e, 2, 0xC7, 0, &ip); b4(e, w->fip + 1);",
      "32 jit seq"),
-    ("jit x87: FDP after the base, not the offset", JIT, "            op1(e, 2, 0x89, R10, &dp);",
+    ("jit x87: the pointers a run owes lost at an exit", JIT, "            owe_store(e, &x->owed[n]);\n", "", "32 jit seq"),
+    ("jit x87: the pointers a run owes lost at a call-out", JIT, "    spill(x);\n    owe_flush(x);\n    x->fpu_live = 0;",
+     "    spill(x);\n    x->owe.ip = x->owe.dp = 0;\n    x->fpu_live = 0;", "32 jit seq"),
+    ("jit x87: FDP's register lost to a window's call-out", JIT,
+     "                op1(e, 2, 0x8B, cp->owe.reg, &dp);\n", "                (void)dp;\n", "32 jit seq"),
+    ("jit x87: two operands' offsets in one register", JIT,
+     "return w->dp && w->reg == R10 ? R11 : R10;", "return (void)w, R10;", "32 jit seq"),
+    ("jit x87: an FLDCW that unmasks an exception goes unseen", JIT,
+     "            jcc32(x, 0x5);                                   // jnz\n", "", "32 jit seq"),
+    ("x87: an exception unmasked by FLDENV goes unseen", X87,
+     "        note_cw(c, rd16(x->img, IMG_CW));\n        return;", "        return;", "32 jit seq"),
+    ("jit: 32-bit code's reads through CS end the block", JIT, "    return op == 0x8A || op == 0x8B ||", "    if (op != 0xD7) return 0;\n    return op == 0x8A || op == 0x8B ||",
+     "32 jit seq"),
+    ("jit: a read through CS takes DS's base", JIT, "sr == S_SS ? &x->ss : sr == S_CS ? &x->cs : &x->ds, size, write);",
+     "sr == S_SS ? &x->ss : &x->ds, size, write);", "32 jit seq"),
+    ("PUSH sreg as a dword leaves the slot's high word", CPU, "uint16_t sel) { pushw(c, w, sel); }",
+     "uint16_t sel) { cpu16_push(c, sel); if (w == 2) { uint16_t v = cpu16_pop(c); cpu16_push(c, 0x5A5A); cpu16_push(c, v); } }", "32"),
+    ("jit: PUSH sreg as a dword leaves the slot's high word", JIT, "        op1(e, o->o16 ? 1 : 2, 0x89, R9, &st);",
+     "        op1(e, 1, 0x89, R9, &st);", "32 jit seq"),
+    ("jit x87: FDP after the base, not the offset", JIT, "            op1(e, 2, 0x89, dr, &dp);",
      "            op1(e, 2, 0x89, RAX, &dp);", "16 jit seq"),
     ("jit x87: the state not entered again after a call-out", JIT,
      "    x->fpu_live = 0;                                          // the interpreter may have parked it",
@@ -408,6 +443,8 @@ CONTROLS = [
      "    if (x->live) return live_sw() & ~live_cw() & 0x3F;", "    if (x->live) return 0 & live_cw();",
      "32 jit seq"),
 ]
+# The host taken for one whose 64-bit mode lacks LAHF and SAHF (the first x86-64s): the same results.
+NO_SAHF = ("            has = c & 1;\n", "            has = 0;\n")
 # The cases in 16-bit segments, then in 32-bit ones (cpu16_check.c); then each again through the
 # JIT, one instruction a case and then sequences of them, against the interpreter; then the 16-bit
 # ones in real mode.
@@ -441,8 +478,8 @@ _RUN = {}                              # the forked workers' state: the executab
 
 
 def _one_mode(job):                    # a mode and seed of the normal run
-    mode, seed = job
-    return run(_RUN["exe"], _RUN["cases"], seed, mode)
+    mode, seed, exe = job
+    return run(_RUN[exe], _RUN["cases"], seed, mode)
 
 
 def _one_control(ctl):                 # built from the shared objects, the edited source compiled again
@@ -518,8 +555,11 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         exe = build(tmp)
         _RUN["exe"], _RUN["cases"] = exe, args.cases
-        jobs = [(mode, seed) for mode in MODES for seed in SEEDS]
-        for (mode, seed), (ok, got, _) in zip(jobs, hostcheck.run_parallel(_one_mode, jobs)):
+        os.mkdir(os.path.join(tmp, "nosahf"))
+        _RUN["nosahf"] = build(os.path.join(tmp, "nosahf"), [NO_SAHF], True, JIT)
+        jobs = [(mode, seed, "exe") for mode in MODES for seed in SEEDS]
+        jobs += [(mode, 1, "nosahf") for mode in ("16 jit seq", "32 jit seq", "16 jit seq real")]
+        for (mode, seed, which), (ok, got, _) in zip(jobs, hostcheck.run_parallel(_one_mode, jobs)):
             rc, out = got if ok else (1, str(got))   # every mode and seed side by side, read in order
             if rc == 3:
                 print("cpu16_hostcheck: SKIPPED -- the host kernel has no modify_ldt")
@@ -530,6 +570,7 @@ def main():
                 print(out[-4000:])
             label = mode.replace(" jit seq", "-bit through the JIT, sequences,").replace(
                 " jit", "-bit through the JIT,") if "jit" in mode else f"{mode}-bit"
+            label += "" if which == "exe" else " a host without LAHF,"
             print(f"  {'ok  ' if rc == 0 else 'FAIL'} {label} seed {seed}: {last}")
         # Random bytes as code under ASan/UBSan: fault or finish, never escape -- interpreted, then
         # translated, where each segment ends at a PROT_NONE page ASan cannot see past.

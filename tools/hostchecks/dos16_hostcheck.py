@@ -237,10 +237,11 @@ What it asserts:
     drawing on a thread of its own as in the window): tools/w16/dos/voodoo.asm --
     no DPMI host under `nodpmi`, the PCI BIOS, the card by its IDs, BAR0 through the BIOS and through
     CF8h/CFCh, sized and put back, initEnable gating fbiInit, the DAC's answer, fastfill, the LFB written
-    and read in 16 and 32 bits (a byte into a pixel, a dword across two), swaps immediate and two at the retrace, a fill behind a waiting swap queued until it is done, a float stored by FSTP and a register
-    hot under the JIT -- its text when it leaves the output off, translated and interpreted, its picture
-    when it turns it on (the status line's "3dfx 640x480"), a snapshot taken while the fill waits behind
-    its swap and restored (on either thread, and across them) ending as the whole run, a --record-3d
+    and read in 16 and 32 bits (a byte into a pixel, a dword across two), swaps immediate and two at the
+    retrace, a fill behind a waiting swap queued until it is done, frames never waited for held a few ahead of
+    the card with the FIFO never full, a float stored by FSTP and a register hot under the JIT -- its text when it leaves the output off, translated and interpreted, its picture
+    when it turns it on (the status line's "3dfx 640x480"), a snapshot taken while a swap waits
+    and restored (on either thread, and across them) ending as the whole run, a --record-3d
     begun at that snapshot replaying to the whole run's last picture, and "NO CARD" on a machine
     without one
   - HOSTILE FILES: mutated and truncated copies of both samples through the
@@ -624,8 +625,8 @@ CONTROLS = [
     ("a long name moves its own line's date", "command16.c", "room > 0 ? room : 0, size);", "room > 0 ? 12 : 0, size);", "dlong"),
     ("DIR's columns never move for a longer name", "command16.c", "if (w > edge && w <= DIR_EDGE_MAX) edge = w;",
      "(void)w;", "dlong"),
-    ("DIR /W's long name moves the next column", "command16.c", "(int)strlen(cellb) / 16 + 1;", "1;", "dlong"),
     ("DIR /W's full row wraps", "command16.c", "col + cells < 5 ? cells * 16 : 0", "cells * 16", "many"),
+    ("DIR /W's long name moves the next column", "command16.c", "(int)strlen(cellb) / 16 + 1;", "1;", "dlong"),
     ("DIR ignores /O", "command16.c", "    if (op->order[0] && n > 1) {", "    if (0 && op->order[0] && n > 1) {", "dirs"),
     ("the DAC ignores port 3C9h", "vgacard16.c", "            memcpy(v->dac[v->dac_w], v->dac_part, 3);\n",
      "            (void)v->dac_part;\n", "gfx1"),
@@ -828,19 +829,24 @@ CONTROLS = [
     ("CLI and STI called out in the program's own protected mode", "jit16_x86.c",
      "    if (o->op == 0xFA || o->op == 0xFB) return !x->outer;",
      "    if (!x->c->gpm && (o->op == 0xFA || o->op == 0xFB)) return 1;", "gpmcli"),
-    ("a device window's access leaves its block", "jit16_x86.c", "    if (ended || x->pend) {",
-     "    if (ended || x->pend || 1) {",
+    ("a device window's access leaves its block", "jit16_x86.c", "    if (ended || x->pend || n > 4",
+     "    if (1 || ended || x->pend || n > 4",
      "devloop"),
     ("a translated store to the card takes another register", "jit16_x86.c",
      "        struct loc r = greg(o->reg);\n        op1(e, 2, 0x8B, R9, &r); ", "        struct loc r = greg(o->reg ^ 1);\n        op1(e, 2, 0x8B, R9, &r); ",
      "voodoo"),
     ("a store to the card is the interpreter's", "jit16_x86.c", "    if (o->op == 0x89) {\n        struct loc r", "    if (0) {\n        struct loc r",
      "voodoo"),
-    ("the card's frame never ends", "voodoo16.c", "    if (now < v->frame_end) return; ", "    if (v->frame_end) return; ",
+    ("the card's frame never ends", "voodoo16.c", "    if (pc16_before(d, v->frame_end)) return; ", "    if (v->frame_end) return; ",
      "voodoo"),
     ("a swap done early is told to the program", "voodoo16.c", "    if (pending < shown) pending = shown;", "    if (shown > 99) pending = shown;",
      "voodoo"),
     ("the program sees no busy card behind a waiting swap", "voodoo16.c", "v->threaded ? wait != 0 : ", "v->threaded ? wait > 99 : ",
+     "voodoo"),
+    ("a program runs any number of frames ahead of the card", "voodoo16.c",
+     "    if (!v->threaded || ahead(v) < HOLD_SWAPS) return 0;", "    if (1) return 0;", "voodoo"),
+    ("a hold is counted and not taken", "pc16.c", "        if (d->pos < hold) {", "        if (0) {", "voodoo"),
+    ("the ring's fill is told as a FIFO short of room", "voodoo16.c", "size = v->threaded ? RING : FIFO_MAX,", "size = FIFO_MAX,",
      "voodoo"),
     ("no frame is drawn ahead of the retrace", "voodoo16.c", "    if (until > v->swap_due) until = v->swap_due; ",
      "    if (0) until = v->swap_due; ", "voodoo"),
@@ -1114,6 +1120,10 @@ CONTROLS = [
      "gpmjit"),
     ("the memo answers for a rewritten entry", "jit16.c", "    if (!m->used || m->raw != raw ||", "    if (!m->used ||",
      "gpmjit"),
+    ("the cheap clock comparison takes in its border", "pc16.c", "pos * 1000000ull < (ns - ms) * d->cycles", "pos * 1000000ull <= (ns - ms) * d->cycles",
+     "real"),
+    ("the x87's data selector is CS's", "jit16_x86.c", "            x->owe.seg = (uint8_t)o->seg;\n",
+     "            x->owe.seg = S_CS;\n", "gpmjit"),
     ("the memo outlives its generation", "jit16.c", " || m->gen != c->desc_gen) return 0;", ") return 0;", "gpmjit"),
     ("the memo is made after a load that bumped", "jit16.c",
      "    if (!j->seen || !j->seen_live || j->seen_gen != c->desc_gen) return;", "    if (!j->seen) return;", "gpmjit"),
@@ -1401,16 +1411,6 @@ SHELL = {
                           "C:\\>dir wide /w /on", " Volume in drive C is TESTDISK", " Directory of C:\\WIDE",
                           "[.]             [..]            [A_FOLDER_NAME] A_NAME_AS_LONG_AS_THIS.TXT", "B.TXT",
                           "        5 file(s)      1,246,912 bytes", "            1,073,709,056 bytes free", "C:\\>"]),
-    "DIR /P": ("many", ["--keys", "dir /b /on /p\\rx", "--ms", "6000"], "running after 6000 ms",
-                         ["F09.TXT", "F10.TXT", "F11.TXT", "F12.TXT", "F13.TXT", "F14.TXT", "F15.TXT", "F16.TXT",
-                          "F17.TXT", "F18.TXT", "F19.TXT", "F20.TXT", "F21.TXT", "F22.TXT",
-                          "Press any key to continue . . .", "(continuing C:\\)", "F23.TXT", "F24.TXT", "F25.TXT",
-                          "F26.TXT", "F27.TXT", "F28.TXT", "F29.TXT", "C:\\>"]),
-    "each drive's folder": ("dirs", ["--keys", "cls\\rd:\\rcd inner\\rc:\\rcd d:\\rcd sub\\rcd\\rd:\\rcd\\rcd c:\\r",
-                                     "--ms", "10000"], "running after 10000 ms",
-                         ["C:\\>d:", "D:\\>cd inner", "D:\\INNER>c:", "C:\\>cd d:", "D:\\INNER", "C:\\>cd sub",
-                          "C:\\SUB>cd", "C:\\SUB", "C:\\SUB>d:", "D:\\INNER>cd", "D:\\INNER", "D:\\INNER>cd c:",
-                          "C:\\SUB", "D:\\INNER>"]),
     # Two listings of six rows each, blank rows not shown: with one after each row the first would be gone.
     "DIR /W's rows are not double-spaced": ("many", ["--keys", "cls\\rdir /w /on f*.*\\rdir /w /on f*.*\\r", "--ms", "8000"],
                          "running after 8000 ms", ["F00.TXT         F01.TXT         F02.TXT         F03.TXT         F04.TXT",
@@ -1433,6 +1433,16 @@ SHELL = {
                           "       30 file(s)              0 bytes",
                           "            1,073,709,056 bytes free",
                           "C:\\>"]),
+    "DIR /P": ("many", ["--keys", "dir /b /on /p\\rx", "--ms", "6000"], "running after 6000 ms",
+                         ["F09.TXT", "F10.TXT", "F11.TXT", "F12.TXT", "F13.TXT", "F14.TXT", "F15.TXT", "F16.TXT",
+                          "F17.TXT", "F18.TXT", "F19.TXT", "F20.TXT", "F21.TXT", "F22.TXT",
+                          "Press any key to continue . . .", "(continuing C:\\)", "F23.TXT", "F24.TXT", "F25.TXT",
+                          "F26.TXT", "F27.TXT", "F28.TXT", "F29.TXT", "C:\\>"]),
+    "each drive's folder": ("dirs", ["--keys", "cls\\rd:\\rcd inner\\rc:\\rcd d:\\rcd sub\\rcd\\rd:\\rcd\\rcd c:\\r",
+                                     "--ms", "10000"], "running after 10000 ms",
+                         ["C:\\>d:", "D:\\>cd inner", "D:\\INNER>c:", "C:\\>cd d:", "D:\\INNER", "C:\\>cd sub",
+                          "C:\\SUB>cd", "C:\\SUB", "C:\\SUB>d:", "D:\\INNER>cd", "D:\\INNER", "D:\\INNER>cd c:",
+                          "C:\\SUB", "D:\\INNER>"]),
     # v86mon ends with 4Ch from V86 mode, its monitor still running: v86test after it finds bare real
     # mode, HIMEM's face, not V86 mode's SMSW and trapped POPF under a freed monitor
     "a program ending in its own V86 mode": ("v86end", ["--manager", "himem"], "ended 0",
@@ -1947,8 +1957,8 @@ def voodoo_checks(exe, files, tmp):
     fails = []
     probe = ";".join(f"{x},{y}" for x, y in VOODOO_PIXELS)
     # On the CPU thread, then on a render thread of its own as the window draws it (--3d-thread): the
-    # same steps, the same picture.
-    for extra, how in (([], "drawn on the CPU thread"), (["--3d-thread"], "drawn on its own thread")):
+    # same steps, the same picture, and with "h" the program held a few frames ahead of the card.
+    for extra, how in (([], "drawn on the CPU thread"), (["--3d-thread", "h"], "drawn on its own thread")):
         try:                                           # a render thread never woken hangs: a failure, not a stall
             out = subprocess.run([exe, "run", files["voodoo"], "--manager", "nodpmi", "--3d", "voodoo", "--probe",
                                   probe, "--jit-stats"] + extra, capture_output=True, text=True, errors="replace", timeout=120)
@@ -1967,7 +1977,8 @@ def voodoo_checks(exe, files, tmp):
                 (f"; {len(bad)} pixels wrong: " + "; ".join(bad[:4]) if bad else "")))
         elif stored < 7000:                            # 8000 in the loop, less those before it is translated
             fails.append(("voodoo", f"voodoo {how}: only {stored} of the loop's stores to the card were done in a block"))
-        elif extra and not re.search(r"^3d [1-9]\d* swaps done before their retrace$", out.stdout, re.M):
+        # One is the last frame's, let go as the run ends.
+        elif extra and not re.search(r"^3d ([2-9]|\d\d+) swaps done before their retrace$", out.stdout, re.M):
             fails.append(("voodoo", f"voodoo {how}: no frame was drawn ahead of the retrace"))
         else:
             print(f"  ok  voodoo {how}: every step, 3dfx 640x480, {len(VOODOO_PIXELS)} pixels as drawn, and "
@@ -1977,12 +1988,13 @@ def voodoo_checks(exe, files, tmp):
     # picture is the whole run's -- on either thread, and saved on the render thread, restored on the CPU's.
     base = [exe, "run", files["voodoo"], "--manager", "nodpmi", "--3d", "voodoo"]
     snap = os.path.join(tmp, "voodoo.dsnap")
-    # The render thread swaps a frame early, so its CPU gets further by then: a later time finds the fill waiting.
-    for save_x, back_x, ms, how in (([], [], 20, "on the CPU thread"),
-                                    (["--3d-thread"], ["--3d-thread"], 58, "on its own thread"),
-                                    (["--3d-thread"], [], 58, "saved on its own thread, restored on the CPU's")):
+    # Taken when the program says so, not at a time, which moves with the host's load: with the fill waiting
+    # (2), or on the render thread, which does that swap early, with the second of two swaps waiting (1).
+    for save_x, back_x, mark, how in (([], [], 2, "on the CPU thread"),
+                                      (["--3d-thread"], ["--3d-thread"], 1, "on its own thread"),
+                                      (["--3d-thread"], [], 2, "saved on its own thread, restored on the CPU's")):
         try:
-            saved = subprocess.run(base + save_x + ["--ms", str(ms + 1), "--save-at", str(ms), snap], capture_output=True,
+            saved = subprocess.run(base + save_x + ["--save-at", f"mark{mark}", snap], capture_output=True,
                                    text=True, errors="replace", timeout=120)
             out = subprocess.run(base + back_x + ["--restore", snap, "--probe", probe], capture_output=True, text=True,
                                  errors="replace", timeout=120)
@@ -1995,11 +2007,11 @@ def voodoo_checks(exe, files, tmp):
         bad = [f"({x},{y}) is {got.get((x, y), 'missing')}, not {c}" for (x, y), c in VOODOO_PIXELS.items()
                if got.get((x, y)) != c]
         if saved.returncode or out.returncode or "ended 0" not in lines or bad:
-            fails.append(("voodoosnap", f"voodoo snapshot {how}: restored at {ms} ms it ran as " + " / ".join(
+            fails.append(("voodoosnap", f"voodoo snapshot {how}: restored it ran as " + " / ".join(
                 ln for ln in lines if not ln.startswith("pixel")) + saved.stdout[-300:] +
                 (f"; {len(bad)} pixels wrong: " + "; ".join(bad[:4]) if bad else "")))
         else:
-            print(f"  ok  voodoo snapshot {how}: taken with a fill behind a waiting swap, restored, it ends as "
+            print(f"  ok  voodoo snapshot {how}: taken with a swap waiting, restored, it ends as "
                   "the whole run did")
     # --record-3d begun at that snapshot: the card's state as restored heads the file, so its replay ends
     # on the picture the whole run's recording does (without it, a bare chip draws nothing it can show).

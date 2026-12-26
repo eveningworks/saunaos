@@ -339,7 +339,8 @@ the next branch.
   memory operand through the same checks as any access, `[base+rax]`;
   FNSTSW AX into AX's slot; FWAIT as a pending check alone. A waiting
   instruction is preceded by FNSTSW and a test of ES that leaves the
-  block, so the host never traps. FIP, FCS, FOP, FDP and FDS are stored
+  block, so the host never traps (since 2026-12-26 only while an exception
+  is unmasked). FIP, FCS, FOP, FDP and FDS are stored
   after the checks, so an instruction left to the interpreter does not
   move them. `cpu16_x87_enter()` is called before the first x87
   instruction of a block and after every call-out.
@@ -486,7 +487,7 @@ a translated game took its interrupts a few instructions from where the
 interpreter did -- Monkey Island's sound parted from the interpreter's at
 25.7 s, Wolfenstein's pictures soon after. Now, QEMU's icount shape:
 
-- **The whole block fits, or none of it runs**: after the prologue,
+- **The whole block fits, or none of it runs**: at the block's head,
   `c->steps` with the run's count and the block's length against
   `c->jit_stop`, before every pass and every chained or cached jump in;
   otherwise `JIT_EARLY_FULL`, and the interpreter runs the last few
@@ -767,11 +768,9 @@ numbers, POP r/m (5.2 million), and INT n ending its 32-bit blocks.
   rewritten between, so ES's hidden descriptor is compared, not only its
   selector. Anything else, and any under paging, is `jit16_movs()`'s as
   before. 3% of Shortcut's CPU thread.
-- **Tried and dropped: the x87's pointers stored once a run of x87 code**
-  instead of at every instruction (FIP, CS, the opcode and the operand's
-  segment are constants of a 32-bit block). A prototype that did not
-  store them at all promised 2 to 5%; the exact one, which pays what it
-  owes at every exit, measured nothing in Shortcut or Trip.
+- **The x87's pointers stored once a run of x87 code** measured nothing in
+  Shortcut or Trip and was dropped then; it is in since Redguard ("Less
+  code for the same instructions", below).
 - **SAHF is the host's own** (2026-12-26): a 387 compare is FCOMP, FNSTSW
   AX, SAHF and a Jcc, and the call-out for the SAHF was Shortcut's
   commonest, 14 million in 28 s. Its five flags are pending as an ALU's
@@ -1151,6 +1150,55 @@ it a cache miss -- the same checks on the same bytes, 84 million times.
   (the far CALL's page put back by a CR3 load), and four more positive
   controls, red at their step: the entry not read, the GDT read for an
   LDT's selector, the limit not asked, the offset not compared.
+
+### Less code for the same instructions -- BUILT 2026-12-26
+
+Redguard's 3Dfx build is the first game here with a FLAT profile: ~9
+million instructions a frame spread over ~5,000 blocks, none of them hot,
+in the extender's own protected mode. Its translated code missed the
+host's instruction cache 720 times in 1,000 guest instructions, at 19
+host instructions each. So the work was the code's size, not a new case.
+
+- **Cold paths out of line** (`struct cold`, `cold_emit()`): the call-out
+  of a device window and the exact look at a code line are written after
+  the block's body; the body keeps one compare and a jump not taken. A
+  store tests its line and the next with one compare. A limit compare that
+  the arena's bound already implies is not emitted, and a window at the
+  arena's end is folded into that bound.
+- **Flags stay in the host's shape** (`c->jit_fl`: LAHF's byte and OF)
+  while translated code runs, and become FLAGS only where a run ends or
+  C reads them (`flags_in()`, `flags_out()` in `jit16.c`). A host without
+  LAHF in 64-bit mode merges into FLAGS as before. TRAP: every C function a
+  block calls that reads or writes `c->flags` goes through those two.
+- **The budget is one compare at a block's head**; the one at its end is
+  kept only for a wait loop's.
+- **No test for a pending x87 exception while all six are masked**
+  (`c->x87_traps`): nothing can become pending. TRAP: whatever changes the
+  control word goes through `note_cw()`, which drops the translations when
+  the answer changes; a translated FLDCW that would unmask leaves to it.
+- **The x87's pointers are owed** (`struct owe`): FIP, CS and the opcode
+  are constants of a 32-bit block, so they are stored once a run of x87
+  code, at every exit and before every call-out, FDP waiting in r10 or r11.
+  TRAP: FDS is no constant. In the program's own tables a block runs on
+  after DS took another selector for the same segment, back to its own head
+  too, so the selector is read as FDS is stored.
+- **32-bit code reads through CS in the block** (`cs_reads()`): loads, and
+  the JMP and CALL through a table that Watcom makes of a switch. A store
+  through CS is still the interpreter's.
+- **The 3D card's clock** asks `pc16_before()`, which needs no division, at
+  each of a frame's ~69,000 writes.
+- **Measured** on the dev host (650 million of Redguard's instructions,
+  the CPU thread alone, the same frames, triangles and pixels): 1,145 ms
+  to 555; 19.0 host instructions to 11.6 for each of the guest's, 720
+  instruction-cache misses to 178 for each 1,000. On the ASUS in the ship
+  level, over the same 20 s: 12.9 frames a second to 21.4.
+- **Tested** by `cpu16_check.c`'s random cases with a device window at the
+  arena's end, `jit_cs32_test()`, a second build that believes the host
+  has no LAHF, `gpmjit.asm`'s step on FDS, and a positive control for each
+  part in `cpu16_hostcheck.py` and `dos16_hostcheck.py`.
+- **Not done**: the jump cache's look inlined at an indirect exit (~7% of
+  the CPU's thread), registers kept in the host's across a block, and ES
+  operands in 32-bit code.
 
 ## The oracle
 
