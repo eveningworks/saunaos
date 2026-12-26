@@ -407,6 +407,14 @@ static void mode_scene(struct voodoo16 *v, const struct voodoo16_mode *m, uint64
         wr(v, R_STARTW, n % 10 ? (1u << 26) + (rnd() & 0x3FFFFFF) : (uint32_t)-(int32_t)(rnd() & 0xFFFFFF));   // a few W < 0
         wr(v, R_DWDX, rnd() % 0x20000 - 0x10000), wr(v, R_DWDY, rnd() % 0x20000 - 0x10000);
         int x = (int)(rnd() % 600), y = (int)(rnd() % 440);
+        // Some whose wide first row stays at the texture's corner while W falls: the same four texels'
+        // place in one mipmap level after another.
+        if (n % 5 == 1) {
+            wr(v, R_STARTS, 0), wr(v, R_STARTT, 0), wr(v, R_DSDX, 0), wr(v, R_DTDX, 0);
+            wr(v, R_STARTW, 1u << 26), wr(v, R_DWDX, (uint32_t)-0x5B000);
+            tri(v, x, y, x + 160, y, x, y + 40);
+            continue;
+        }
         tri(v, x, y, x + (int)(rnd() % 200) - 60, y + (int)(rnd() % 60), x + (int)(rnd() % 120) - 60,
             y + (int)(rnd() % 160));
     }

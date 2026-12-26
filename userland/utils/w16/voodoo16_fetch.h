@@ -37,19 +37,34 @@ static inline __attribute__((always_inline)) uint32_t texel(const struct voodoo1
     return (x->lookup[w & 0xFF] & 0xFFFFFF) | (w & 0xFF00) << 16;   // 8-bit alpha above an 8-bit texel
 }
 
-// The four texels mixed by u/256 across and v/256 down, a channel at a time: (a(256 - f) + bf) >> 8
-// per step, truncated after each as the chip's two stages are. SSE2, a channel a 16-bit lane, as
-// (256a + (b - a)f) >> 8: the same number, and it is under 65536, so the lanes wrapping on the way to
-// it changes nothing.
-static inline __attribute__((always_inline)) uint32_t bilinear(uint32_t c00, uint32_t c01, uint32_t c10, uint32_t c11, unsigned u, unsigned v) {
+// What a span keeps from one pixel's fetch for the next, each worked out again only when what it came
+// from changes: the level's size and place, and the four texels last filtered -- the same four for half
+// the pixels or more where a texture is drawn larger than it is. Nothing without `quick` (span_impl()'s).
+struct voodoo16_near {
+    int32_t lod, il, smax, tmax;                        // lod INT32_MIN: no level yet
+    uint32_t base;
+    int32_t s, t;                                       // the four's first, s INT32_MIN: none yet
+    __m128i left, step;                                 // 256 times the left pair; the right pair less it
+};
+
+// The four texels, columns (c00, c10) and (c01, c11), ready for bilinear().
+static inline __attribute__((always_inline)) void near_texels(struct voodoo16_near *n, uint32_t c00, uint32_t c01, uint32_t c10, uint32_t c11) {
     __m128i z = _mm_setzero_si128();
     __m128i a = _mm_unpacklo_epi32(_mm_cvtsi32_si128((int)c00), _mm_cvtsi32_si128((int)c10));   // the left pair
     __m128i b = _mm_unpacklo_epi32(_mm_cvtsi32_si128((int)c01), _mm_cvtsi32_si128((int)c11));   // the right one
+    n->left = _mm_unpacklo_epi8(z, a);
+    n->step = _mm_sub_epi16(_mm_unpacklo_epi8(b, z), _mm_unpacklo_epi8(a, z));
+}
+
+// Those mixed by u/256 across and v/256 down, a channel at a time: (a(256 - f) + bf) >> 8
+// per step, truncated after each as the chip's two stages are. SSE2, a channel a 16-bit lane, as
+// (256a + (b - a)f) >> 8: the same number, and it is under 65536, so the lanes wrapping on the way to
+// it changes nothing.
+static inline __attribute__((always_inline)) uint32_t bilinear(const struct voodoo16_near *n, unsigned u, unsigned v) {
     __m128i wu = _mm_shuffle_epi32(_mm_cvtsi32_si128((int)(u * 0x10001u)), 0);
     __m128i wv = _mm_shuffle_epi32(_mm_cvtsi32_si128((int)(v * 0x10001u)), 0);
-    __m128i d = _mm_sub_epi16(_mm_unpacklo_epi8(b, z), _mm_unpacklo_epi8(a, z));
-    __m128i rows = _mm_srli_epi16(_mm_add_epi16(_mm_unpacklo_epi8(z, a), _mm_mullo_epi16(d, wu)), 8);
-    d = _mm_sub_epi16(_mm_unpackhi_epi64(rows, rows), rows);
+    __m128i rows = _mm_srli_epi16(_mm_add_epi16(n->left, _mm_mullo_epi16(n->step, wu)), 8);
+    __m128i d = _mm_sub_epi16(_mm_unpackhi_epi64(rows, rows), rows);
     __m128i out = _mm_srli_epi16(_mm_add_epi16(_mm_slli_epi16(rows, 8), _mm_mullo_epi16(d, wv)), 8);
     return (uint32_t)_mm_cvtsi128_si32(_mm_packus_epi16(out, out));
 }
@@ -62,13 +77,13 @@ static inline int32_t to_st(double v) {
 }
 
 static inline __attribute__((always_inline)) uint32_t voodoo16_fetch_texel(const struct voodoo16_tex *x, const uint8_t *ram, uint32_t texmode, unsigned dith,
-                              double iters, double itert, double iterw, int32_t *lodp) {
+                              double iters, double itert, double iterw, int32_t *lodp, struct voodoo16_near *n, int quick) {
     int32_t s, t, lod = *lodp;
     if (vbits(texmode, 0, 1)) {                         // perspective: S/W and T/W, divided back here
         double recip = 256.0 / iterw;
         s = to_st(iters * recip);
         t = to_st(itert * recip);
-        lod -= fast_log2(iterw, 32);
+        if (!quick || x->lodmin != x->lodmax) lod -= fast_log2(iterw, 32);   // one level: clamped to it below, whatever this
     } else {
         s = to_st(iters * (1.0 / (1 << 24)));
         t = to_st(itert * (1.0 / (1 << 24)));
@@ -79,11 +94,15 @@ static inline __attribute__((always_inline)) uint32_t voodoo16_fetch_texel(const
     if (lod < x->lodmin) lod = x->lodmin;
     if (lod > x->lodmax) lod = x->lodmax;
     *lodp = lod;
-    int32_t il = lod >> 8;
-    il += (~x->lodmask >> il) & 1;                      // a split texture: this LOD on the other TMU, the next one here
-    if (il > ((x->lodmask & 0x100) ? 8 : 7)) il = (x->lodmask & 0x100) ? 8 : 7;
-    uint32_t base = x->lodoffset[il];
-    int32_t smax = x->wmask >> il, tmax = x->hmask >> il;
+    if (!quick || lod != n->lod) {
+        int32_t l = lod >> 8;
+        l += (~x->lodmask >> l) & 1;                    // a split texture: this LOD on the other TMU, the next one here
+        if (l > ((x->lodmask & 0x100) ? 8 : 7)) l = (x->lodmask & 0x100) ? 8 : 7;
+        if (l != n->il) n->s = INT32_MIN;               // another level: its own texels
+        n->lod = lod, n->il = l, n->base = x->lodoffset[l], n->smax = x->wmask >> l, n->tmax = x->hmask >> l;
+    }
+    int32_t il = n->il, smax = n->smax, tmax = n->tmax;
+    uint32_t base = n->base;
     unsigned format = vbits(texmode, 8, 4);
     int mag = vbits(texmode, 2, 1), min = vbits(texmode, 1, 1);
     if ((lod == x->lodmin && !mag) || (lod != x->lodmin && !min)) {   // point sampled
@@ -100,6 +119,8 @@ static inline __attribute__((always_inline)) uint32_t voodoo16_fetch_texel(const
     unsigned sf = (unsigned)s & 0xF0, tf = (unsigned)t & 0xF0;   // the Voodoo 1 filters on 4 bits of fraction
     s >>= 8;
     t >>= 8;
+    if (quick && s == n->s && t == n->t) return bilinear(n, sf, tf);
+    n->s = s, n->t = t;
     int32_t s1 = s + 1, t1 = t + 1;
     if (vbits(texmode, 6, 1)) {
         if (s < 0) s = s1 = 0;
@@ -113,8 +134,9 @@ static inline __attribute__((always_inline)) uint32_t voodoo16_fetch_texel(const
     s1 &= smax;
     t = (t & tmax) * (smax + 1);
     t1 = (t1 & tmax) * (smax + 1);
-    return bilinear(texel(x, ram, format, base, s, t), texel(x, ram, format, base, s1, t),
-                    texel(x, ram, format, base, s, t1), texel(x, ram, format, base, s1, t1), sf, tf);
+    near_texels(n, texel(x, ram, format, base, s, t), texel(x, ram, format, base, s1, t),
+                texel(x, ram, format, base, s, t1), texel(x, ram, format, base, s1, t1));
+    return bilinear(n, sf, tf);
 }
 
 // --- the texture combine ------------------------------------------------------------------------------

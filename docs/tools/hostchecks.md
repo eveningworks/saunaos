@@ -1214,7 +1214,7 @@ the rest in the sweep. Each stays a standalone script with its own
   fog, chroma key, and the TMU's point, bilinear, perspective, mipmap, combine, palette, NCC and
   configuration texel, big triangles' rows split between two threads leaving the same frame
   buffer as one, and each mode `voodoo16_modes.h` compiles a span for drawing random triangles as
-  the generic span does, each part with a control that breaks it; `voodoo.asm` again with `--3d-thread`,
+  the generic span does (some whose row stays at the texture's corner while the mipmap level falls), each part with a control that breaks it; `voodoo.asm` again with `--3d-thread`,
   the card drawing on its own threads as the window does; `pmdos.asm`, a 16-bit DPMI client
   as Borland's RTM is one (a copy of itself left resident, the "MS-DOS" extension, DOS calls with selectors,
   both DTAs, 0400h's processor, INT 10h's palette with ES a selector, a file read into a mode X plane, #NP

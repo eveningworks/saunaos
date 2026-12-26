@@ -2144,7 +2144,8 @@ for a card-bound Carmageddon (~13 frames a second on the ASUS).
 - **Exactness is by construction and checked anyway**: a listed mode's
   loop IS the generic one with constants -- and, since 2026-12-26, exact
   shortcuts the generic one leaves out (`span_impl()`'s `quick`: a blend
-  at full alpha is the colour itself) -- picked by an exact match of
+  at full alpha is the colour itself, a texel fetched for the pixel
+  before is still there) -- picked by an exact match of
   all five registers; `dos16_check voodoo` draws random triangles in
   every listed mode both ways and compares the buffers and counters.
 

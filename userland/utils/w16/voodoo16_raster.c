@@ -108,10 +108,22 @@ static void dither_tables(void) {
     g_dither_built = 1;
 }
 
-static inline __attribute__((always_inline)) uint16_t dither(uint32_t fbzmode, int x, int y, int r, int g, int b) {
+// Row y of the matrix in both tables, its four columns 256 bytes apart: a span finds it once.
+struct drow { const uint8_t *rb, *g; };
+
+static inline __attribute__((always_inline)) struct drow dither_row(uint32_t fbzmode, int y) {
+    unsigned m = vbits(fbzmode, 11, 1), i = (unsigned)(y & 3) * 4;
+    return (struct drow){g_dither_rb[m][i], g_dither_g[m][i]};
+}
+
+static inline __attribute__((always_inline)) uint16_t dither_in(struct drow row, uint32_t fbzmode, int x, int r, int g, int b) {
     if (!vbits(fbzmode, 8, 1)) return (uint16_t)((r >> 3) << 11 | (g >> 2) << 5 | b >> 3);
-    unsigned m = vbits(fbzmode, 11, 1), i = (unsigned)(y & 3) * 4 + (unsigned)(x & 3);
-    return (uint16_t)(g_dither_rb[m][i][r] << 11 | g_dither_g[m][i][g] << 5 | g_dither_rb[m][i][b]);
+    int at = (x & 3) * 256;
+    return (uint16_t)(row.rb[at + r] << 11 | row.g[at + g] << 5 | row.rb[at + b]);
+}
+
+static uint16_t dither(uint32_t fbzmode, int x, int y, int r, int g, int b) {
+    return dither_in(dither_row(fbzmode, y), fbzmode, x, r, g, b);
 }
 
 uint16_t voodoo16_dither(uint32_t fbzmode, int x, int y, int r, int g, int b) { return dither(fbzmode, x, y, r, g, b); }
@@ -371,9 +383,9 @@ static inline __attribute__((always_inline)) void blend(struct col *c, struct co
     c->a = clamp8((c->a * sa_s + d.a * da_s) >> 8);
 }
 
-static inline __attribute__((always_inline)) void write_pixel(struct counts *k, uint32_t fbzmode, uint16_t *dest, uint16_t *depth, int x, int y,
+static inline __attribute__((always_inline)) void write_pixel(struct counts *k, uint32_t fbzmode, struct drow row, uint16_t *dest, uint16_t *depth, int x,
                         struct col c, int32_t depthval) {
-    if (vbits(fbzmode, 9, 1)) dest[x] = dither(fbzmode, x, y, c.r, c.g, c.b);
+    if (vbits(fbzmode, 9, 1)) dest[x] = dither_in(row, fbzmode, x, c.r, c.g, c.b);
     if (vbits(fbzmode, 10, 1) && depth) depth[x] = (uint16_t)(vbits(fbzmode, 18, 1) ? c.a : depthval);
     k->out++;
 }
@@ -422,6 +434,10 @@ static inline __attribute__((always_inline)) void span_impl(struct voodoo16 *v, 
         iw0 = (double)(p->w0 + dy * p->dwdy0 + dx * p->dwdx0);
     }
     uint32_t stipple = p->stipple;
+    struct voodoo16_near near = {INT32_MIN, -1, 0, 0, 0, INT32_MIN, 0, _mm_setzero_si128(), _mm_setzero_si128()};
+    struct counts sum = {0, 0, 0, 0, 0}, *whole = k;
+    k = &sum;                                           // the span's own, in registers
+    struct drow drow = dither_row(fbzmode, scry);
     const uint8_t *dith4 = voodoo16_dither4 + (scry & 3) * 4;
     for (int x = startx; x < stopx; x++) {
         do {
@@ -443,7 +459,7 @@ static inline __attribute__((always_inline)) void span_impl(struct voodoo16 *v, 
                 tx = unpack(0x11);                      // the TMU's configuration: one TMU, revision 1
             } else if (p->textured) {
                 int32_t lod = p->lodbase;
-                uint32_t t = voodoo16_fetch_texel(p->tex, p->ram, texm, dith4[x & 3], is, itt, iw0, &lod);
+                uint32_t t = voodoo16_fetch_texel(p->tex, p->ram, texm, dith4[x & 3], is, itt, iw0, &lod, &near, quick);
                 tx = unpack(voodoo16_combine_texture(p->tex, texm, t, 0, lod));
             }
             struct col it = {iter8(ia), iter8(ir), iter8(ig), iter8(ib)}, c;
@@ -456,13 +472,14 @@ static inline __attribute__((always_inline)) void span_impl(struct voodoo16 *v, 
             if (vbits(fogm, 0, 1))
                 fog(v, &c, p->fogcolor, fbzmode, fogm, p->zacolor, wf, z, it.a);
             if (vbits(am, 4, 1)) blend(&c, prefog, fbzmode, am, x, scry, dest[x], depth, quick);
-            write_pixel(k, fbzmode, dest, depth, x, scry, c, depthval);
+            write_pixel(k, fbzmode, drow, dest, depth, x, c, depthval);
         } while (0);
         ir += dr, ig += dg, ib += db, ia += da;
         iz += (uint32_t)p->dzdx;
         iw += dw;
         if (p->textured) is += sdx, itt += tdx, iw0 += wdx;
     }
+    whole->chroma += sum.chroma, whole->afunc += sum.afunc, whole->zfunc += sum.zfunc, whole->out += sum.out;
 }
 
 // The span compiled for each mode games draw most (voodoo16_modes.h), the generic one for the rest:
@@ -812,7 +829,7 @@ void voodoo16_lfb_pixel(struct voodoo16 *v, uint16_t *dest, uint16_t *depth, int
             (int32_t)((uint32_t)z << 12), 0);
     if (vbits(am, 4, 1)) blend(&c, prefog, fbzmode, am, x, scry, dest[x], depth, 0);
     struct counts k = {0, 0, 0, 0, 0};
-    write_pixel(&k, fbzmode, dest, depth, x, scry, c, depthval);
+    write_pixel(&k, fbzmode, dither_row(fbzmode, scry), dest, depth, x, c, depthval);
     v->reg[R_PIXELSOUT] += k.out;
     __atomic_fetch_add(&v->pixels, (uint64_t)k.out, __ATOMIC_RELAXED);
 }

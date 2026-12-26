@@ -22,7 +22,7 @@ Tomb Raider's pixels a frame). The pixel loop is compiled for each mode
 those three games draw most (2026-12-12): on the ASUS Carmageddon's
 race 11 -> 18 frames a second, Descent II's level 26 -> 54. Screamer 2's
 plays too (2026-12-26), 35 frames a second in a race on the ASUS, and
-four demos for the card run there at 16 to 33.
+four demos for the card run there at 16 to 35.
 Redguard is next, bringing the 2nd TMU or an `lfbMode` format if it needs
 one.
 
@@ -359,13 +359,23 @@ Engine" r1.61) where MAME is silent.
         that, and `dos16_check voodoo` goes red on it.
      2. On the CPU's side SAHF is translated and the x87 stays live across
         the card's window (`w16-jit-design.md`).
-     Frames a second on the ASUS, 28 s from each one's start:
-     | | before | modes and blend | with the CPU's side |
-     |---|---|---|---|
-     | Shortcut | 12.9 | 18.3 | 19.9 |
-     | Fucktory | 24.5 | 30.5 | 33.1 |
-     | Trip | 11.1 | 15.9 | 16.3 |
-     | Dimension | 11.5 | 27.0 | 26.6 |
+     3. A span keeps what a pixel's fetch worked out for the next one
+        (`struct voodoo16_near`): the mipmap level's size and place, and the
+        four texels, the same as the pixel before's for 31 to 76% of the
+        pixels; no log2 for a texture of one level; the dither's row found
+        once. 11 to 22% off the drawing on the dev host. The generic span
+        keeps nothing, so `dos16_check voodoo` compares the two.
+     Frames a second on the ASUS, 28 s from each one's start; the last two
+     columns are one session's, old and new in turn, and runs of one build
+     hours apart differ by up to 3:
+     | | before | modes and blend | with the CPU's side | that again | with 3 |
+     |---|---|---|---|---|---|
+     | Shortcut | 12.9 | 18.3 | 19.9 | 18.5 | 20.5 |
+     | Fucktory | 24.5 | 30.5 | 33.1 | 29.9 | 34.6 |
+     | Trip | 11.1 | 15.9 | 16.3 | 15.9 | 16.2 |
+     | Dimension | 11.5 | 27.0 | 26.6 | 23.3 | 32.7 |
+     Shortcut and Trip wait for the emulated CPU now, not the card: it is
+     idle a third and two thirds of the time.
 
 ## The speed budget
 
