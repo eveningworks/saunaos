@@ -65,8 +65,8 @@ program's output goes where the desktop's children's goes, not to this
 terminal, and its exit status is not waited for.
 
 It asks through the desktop's diagnostic channel (`guictl.md`'s
-`spawn`), which takes one line (`DIAG_CMD_LEN` in `abi/diag_abi.h`): a
-longer COMMAND with its arguments is refused, never cut. COMMAND's path
+`spawn`), which takes one line of up to 1023 bytes (`DIAG_CMD_LEN` in
+`abi/diag_abi.h`): a longer COMMAND with its arguments is refused, never cut. COMMAND's path
 may hold no blank, quote or backslash (the desktop's `spawn` takes it as
 one bare word), and a relative one is made absolute from runuser's
 folder before it is sent. Refusals exit 1: `no desktop is running`, `no

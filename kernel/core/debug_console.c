@@ -485,7 +485,7 @@ static void dbg_cmd_lsfs(const char *arg) {
 // caller cannot be a ring-3 client: reaching a wedged service when no
 // shell is available is the whole reason a kernel-side path exists.
 static void dbg_cmd_diag(const char *name, const char *args) {
-    struct diag_msg msg;
+    static struct diag_msg msg;   // past a kernel frame; the console runs one command at a time
     k_memset(&msg, 0, sizeof msg);
     msg.type = DIAG_CMD;
     k_strlcpy(msg.name, name, DIAG_NAME_LEN);

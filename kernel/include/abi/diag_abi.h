@@ -23,8 +23,8 @@
 // all. See docs/decisions.md.
 
 #define DIAG_NAME_LEN  16   // longest provider name, including the NUL
-#define DIAG_CMD_LEN  128   // longest command, including the NUL
-#define DIAG_CHUNK    512   // reply bytes per message, excluding the NUL
+#define DIAG_CMD_LEN 1024   // longest command, including the NUL: a launch line of several paths
+#define DIAG_CHUNK   1024   // reply bytes per message, excluding the NUL; at least a command
 
 // The whole reply a provider may hand back, held by the kernel between
 // the provider that formatted it and the caller draining it. In the ABI

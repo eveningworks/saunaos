@@ -79,18 +79,16 @@ static int add_word(char *line, size_t cap, const char *w) {
     size_t n = strlen(line);
     int plain = *w != '\0' && !strpbrk(w, " '\"\\");
     char q = strchr(w, '\'') ? '"' : '\'';
-    char buf[3 * DIAG_CMD_LEN];   // anything longer is refused below anyway
-    size_t m = 0;
-    if (!plain) buf[m++] = q;
-    for (const char *p = w; *p && m + 3 < sizeof buf; p++) {
-        if (q == '"' && !plain && (*p == '"' || *p == '\\')) buf[m++] = '\\';
-        buf[m++] = *p;
-    }
-    if (!plain) buf[m++] = q;
-    if (n + 1 + m + 1 > cap) return 0;
+    if (n + 4 > cap) return 0;                            // a blank, two quotes, the NUL
     line[n++] = ' ';
-    memcpy(line + n, buf, m);
-    line[n + m] = '\0';
+    if (!plain) line[n++] = q;
+    for (const char *p = w; *p; p++) {
+        if (n + 4 > cap) return 0;                        // an escape, the byte, the last quote, the NUL
+        if (q == '"' && !plain && (*p == '"' || *p == '\\')) line[n++] = '\\';
+        line[n++] = *p;
+    }
+    if (!plain) line[n++] = q;
+    line[n] = '\0';
     return 1;
 }
 
@@ -154,7 +152,7 @@ static int run_in_desktop(int argc, char **argv, const char *path) {
     }
 
     // `spawn PATH ARGS`, the arguments split the kernel's way.
-    char line[DIAG_CMD_LEN + 1];
+    static char line[DIAG_CMD_LEN + 1];   // past what a frame should hold
     snprintf(line, sizeof line, "spawn");
     int fits = add_word(line, sizeof line, path);
     for (int i = 1; fits && i < argc; i++) fits = add_word(line, sizeof line, argv[i]);

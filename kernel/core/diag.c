@@ -21,6 +21,7 @@
 #include "syscall_abi.h"
 #include "errno.h"
 #include "vmm.h"
+#include "heap.h"    // sys_diag()'s copy is past a kernel frame
 #include "scheduler.h"
 #include <stddef.h>
 
@@ -347,16 +348,19 @@ int sys_diag(struct syscall_ctx *c) {
     // second thread of it must be able to answer for the same name.
     int pid = scheduler_current_tgid();
 
-    struct diag_msg msg;
-    if (!vmm_copy_from_user(pml4, &msg, c->a0, sizeof msg)) {
+    struct diag_msg *msg = kmalloc(sizeof *msg);
+    if (!msg) {
+        c->regs[14] = (uint64_t)(int64_t)-ENOMEM;
+    } else if (!vmm_copy_from_user(pml4, msg, c->a0, sizeof *msg)) {
         klog_write(KLOG_ERR "syscall: diag() rejected -- invalid user pointer\n");
         c->regs[14] = (uint64_t)(int64_t)-EFAULT;
     } else if (pid == 0) {
         c->regs[14] = (uint64_t)(int64_t)-EPERM;
     } else {
-        int rc = diag_request(pid, &msg);
-        if (!vmm_copy_to_user(pml4, c->a0, &msg, sizeof msg)) rc = -EFAULT;
+        int rc = diag_request(pid, msg);
+        if (!vmm_copy_to_user(pml4, c->a0, msg, sizeof *msg)) rc = -EFAULT;
         c->regs[14] = (uint64_t)(int64_t)rc;
     }
+    kfree(msg);
     return 0;
 }

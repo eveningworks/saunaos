@@ -29,7 +29,7 @@ static void msg_init(struct diag_msg *m, uint32_t type, const char *name) {
 // Leaves the registry as it was found, so a later test -- and the live
 // desktop -- see nothing.
 static void release(int pid) {
-    struct diag_msg m;
+    static struct diag_msg m;
     msg_init(&m, DIAG_RELEASE, TEST_NAME);
     diag_request(pid, &m);
 }
@@ -37,7 +37,7 @@ static void release(int pid) {
 KTEST("diag", "a name can be claimed, and only by one process") {
     release(TEST_PID); release(OTHER_PID);
 
-    struct diag_msg m;
+    static struct diag_msg m;
     msg_init(&m, DIAG_CLAIM, TEST_NAME);
     KTEST_ASSERT_EQ(diag_request(TEST_PID, &m), 1);
     KTEST_ASSERT(diag_have_provider(TEST_NAME));
@@ -58,7 +58,7 @@ KTEST("diag", "a name can be claimed, and only by one process") {
 
 KTEST("diag", "a command for a name nobody holds is refused, not queued") {
     release(TEST_PID);
-    struct diag_msg m;
+    static struct diag_msg m;
     msg_init(&m, DIAG_CMD, TEST_NAME);
     k_strlcpy(m.text, "anything", DIAG_CMD_LEN);
     // 0, not -1: "no such provider" is a refusal the console turns into
@@ -69,7 +69,7 @@ KTEST("diag", "a command for a name nobody holds is refused, not queued") {
 
 KTEST("diag", "TAKE with nothing pending answers 0, which is the normal case") {
     release(TEST_PID);
-    struct diag_msg m;
+    static struct diag_msg m;
     msg_init(&m, DIAG_CLAIM, TEST_NAME);
     KTEST_ASSERT_EQ(diag_request(TEST_PID, &m), 1);
 
@@ -85,7 +85,7 @@ KTEST("diag", "TAKE with nothing pending answers 0, which is the normal case") {
 
 KTEST("diag", "a dead provider drops its name") {
     release(TEST_PID);
-    struct diag_msg m;
+    static struct diag_msg m;
     msg_init(&m, DIAG_CLAIM, TEST_NAME);
     KTEST_ASSERT_EQ(diag_request(TEST_PID, &m), 1);
     KTEST_ASSERT(diag_have_provider(TEST_NAME));
@@ -102,7 +102,7 @@ KTEST("diag", "diag_list names the registered providers") {
     char buf[128];
     int before = diag_list(buf, sizeof buf);
 
-    struct diag_msg m;
+    static struct diag_msg m;
     msg_init(&m, DIAG_CLAIM, TEST_NAME);
     KTEST_ASSERT_EQ(diag_request(TEST_PID, &m), 1);
 

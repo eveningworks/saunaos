@@ -44,6 +44,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../lib"))
@@ -80,16 +81,15 @@ def main():
     ap.add_argument("--instance", default=None)
     args = ap.parse_args()
 
-    def run(cmd, raw=False):
+    def vm(*words):
         argv = [sys.executable, toolpath.tool("vm.py")]
         if args.instance:
             argv += ["--instance", str(args.instance)]
-        argv += ["exec"]
-        if raw:
-            argv += ["--raw"]
-        argv += [cmd]
-        r = subprocess.run(argv, cwd=REPO, capture_output=True, text=True)
+        r = subprocess.run(argv + list(words), cwd=REPO, capture_output=True, text=True)
         return r.stdout + r.stderr
+
+    def run(cmd, raw=False):
+        return vm("exec", *(["--raw"] if raw else []), cmd)
 
     print("guictl_test: the WM's diagnostics from ring 3")
 
@@ -110,10 +110,10 @@ def main():
     out = run("guictl taskbar")
     check("taskbar reports geometry", "start" in out and "x=" in out, out[:120])
 
-    # A reply longer than one WIN_DEBUG_CHUNK, so the chunk loop runs.
+    # A reply longer than one DIAG_CHUNK (1024), so the chunk loop runs.
     out = run("guictl help")
     check("a multi-chunk reply reassembles",
-          "gui subcommands" in out and "compositor" in out and len(out) > 700,
+          "gui subcommands" in out and "compositor" in out and len(out) > 1200,
           f"{len(out)} bytes")
 
     out = run("guictl nosuchthing")
@@ -153,6 +153,26 @@ def main():
               row and row.group(1) == "user" and row.group(2) == comp.group(1),
               f"ps row {row.groups() if row else None}, compositor {comp.group(1)}")
         run(f"kill {pid.group(1)}")
+    # A launch line of several long paths, whole: the program makes a file of each, the last one too.
+    # Past DIAG_CMD_LEN it is refused, not cut. From a script: the console's own line is shorter.
+    def script(line):
+        with tempfile.NamedTemporaryFile("w", suffix=".sh") as f:
+            f.write(line + "\n")
+            f.flush()
+            vm("put", f.name, "/tmp/gd.sh")
+        return run("sh /tmp/gd.sh")
+
+    files = [f"/tmp/gd-{'p' * 40}-{i}" for i in range(7)]
+    out = script("runuser --desktop touch " + " ".join(files))
+    check("runuser --desktop takes a line of 350 bytes", re.search(r"^\d+$", out, re.M), out[-160:])
+    made, deadline = "", time.time() + 20
+    while time.time() < deadline and files[-1][5:] not in made:
+        made = run("ls /tmp")
+    check("...and the program gets all of it", all(f[5:] in made for f in files), made[-160:])
+    script("rm " + " ".join(files))
+    out = script("runuser --desktop touch /tmp/gd-" + "p" * 1020)
+    check("a line past the limit is refused", "longer than the desktop takes" in out, out[-160:])
+    run("rm /tmp/gd.sh")
     out = run("runuser --desktop -u greeter true")
     check("-u another account is refused, naming whose desktop it is",
           "the desktop is user's, not greeter's" in out, out[:160])
