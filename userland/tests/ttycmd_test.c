@@ -49,13 +49,13 @@ static int start(char *const *argv, const char *path) {
     o.argv = argv;
     o.env = environ;
     o.pgid = PGID_NEW;
+    o.flags |= SPAWN_FOREGROUND;   // in front from its first read: a tcsetpgrp after the spawn lost that race
     int in = sys_dup(0), out = sys_dup(1);
     sys_dup2(g_slave, 0);
     sys_dup2(g_slave, 1);
     int pid = sys_spawn_opts(path, &o);
     sys_dup2(in, 0);  sys_close(in);
     sys_dup2(out, 1); sys_close(out);
-    if (pid > 0) sys_tcsetpgrp(g_master, pid);
     return pid;
 }
 
