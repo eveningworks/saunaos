@@ -7,47 +7,6 @@ Each block is under a heading that is its item's title, and a new item's details
 in those subsections go here too; the rest of the GUI is [gui.md](gui.md), and
 [roadmap-details.md](../roadmap-details.md) is the index over this folder.
 
-### DOS: a 3dfx Voodoo 1 for Glide games (Tomb Raider's 3Dfx build) -- an emulated card that 3dfx's own glide2x.ovl drives
-
-Asked 2026-12-11, roadmapped rather than scheduled. Tomb Raider Gold's
-eXo set (`saunaos-other/tombraider`, `TOMB3D/`) has the 3Dfx builds
-(`tomb.exe`, `tombub.exe`) and 3dfx's real DOS Glide 2 driver,
-`glide2x.ovl` -- it calls `grSstQueryBoards`/`grSstQueryHardware`, so it
-drives the card itself rather than trapping out.
-
-**Two shapes, as other emulators have them.** 86Box/PCem and DOSBox
-Staging emulate the SST-1 and run the game's own overlay (Staging's and
-DOSBox-X's emulation come from MAME's Voodoo code -- check its licence
-before taking any); DOSBox-X also offers Glide passthrough, a stub
-`glide2x.ovl` that traps each call to the emulator (OpenGlide and
-nGlide's idea). The hardware shape works for every DOS Glide game,
-including one with Glide linked in; the call shape reaches first pixels
-sooner but needs the overlay.
-
-**What the hardware shape needs in w16:** a PCI device (`INT 1Ah B1xxh`
-and ports `CF8/CFC`, vendor 121Ah device 0001h); its 4 MB window
-(registers, frame buffer, texture memory) through `cpu16`'s MMIO window,
-as the VGA's planar memory goes; DPMI's 0800h mapping that physical
-address for DOS/4GW; triangle setup and a software rasteriser (Gouraud,
-perspective-correct texturing, bilinear filtering, depth, alpha, fog,
-chroma key, dithering); and the card's picture replacing the VGA's while
-it scans out. Speed is the open question on the ASUS: 640x480 filtered
-likely wants the rasteriser on a second thread.
-
-**Picked 2026-12-11: the hardware shape in w16's own C**;
-`docs/design/voodoo-design.md` has the stages and the speed budget.
-Stage 1 is built (the card on a PCI bus, its window, its start-up, its
-picture, and the `nodpmi` memory manager glide2x.ovl needs): Tomb
-Raider's 3Dfx build finds the card, opens it at 640x480 and stops with
-"Failed to download texture to 3Dfx board", since Glide sizes texture
-memory by drawing textured triangles and reading them back. Stages 2
-(triangles) and 3 (textures) are built too (2026-12-11): it reaches its
-title and plays Demo Mode. Stage 4 (speed) is built too (2026-12-12): a
-render thread and a helper for big triangles, 10.9 to 20.4 frames a
-second on the ASUS. Snapshots keep the card (stage 5's first part,
-2026-12-12). Descent II, Carmageddon and Screamer 2 play too. Left:
-Redguard, and a second TMU if a game needs one (the rest of stage 5).
-
 ### DOS: the Voodoo's pixels generated at run time for a mode the compiled table lacks (86Box's shape) -- a game no recording has listed
 
 The pixel loop is compiled in C for each mode the swept games draw most
@@ -76,6 +35,16 @@ line per game is the cheaper way.
 menus. `jit16_card_store()` is the shape: the window's `rd` called with the
 arena offset. A status read may settle and cut the run, which the exit
 already covers. It saves CPU time; on the ASUS the drawing is the limit.
+
+### DOS: Redguard's maps take ~37 s to load on the ASUS, the machine mostly idle -- cause not established
+
+Measured 2026-12-26 (`--stats`, the island, from `load 1` at its console):
+over 25 s of the loading bar only 0.65 G instructions ran, ~26 MIPS where
+the level before it ran ~150, 17.7 s of the 25 were idle, and full speed's
+pacing lowered its count in 230 windows and raised it in 548. The bar
+moves in steps. Not established: whether the pacing takes the time a file
+read blocks for the program's own and lowers the count for it, or the game
+waits on something. First check: the same load with `--cycles` fixed high.
 
 ### DOS: Screamer 2's low-resolution software build (START65L.EXE) draws in the top 40% of the picture -- cause not established
 

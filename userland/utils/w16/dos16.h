@@ -38,6 +38,9 @@
 // IO.SYS as 0070h up to this segment (52h's ES) and MSDOS as this segment up to the first MCB, so it
 // must lie between the two: at 0050h, the BDA's DOS area, IO came out negative, about 1,024K.
 #define DOS16_DATA_SEG   0x0080u
+// IO.SYS's 0070h: the IRET that INT 1, 3 and 4 point at, as MS-DOS's MSINIT sets them (dos_data_init()).
+#define DOS16_IO_SEG     0x0070u
+#define DOS16_INTRET_OFF 0x0080u
 enum {
     DOS16_DBCS_OFF = 0x0000,    // the DBCS lead-byte table: empty (a 0000h end mark)
     DOS16_UPPER_OFF = 0x0010,   // 65h 02h/04h: the uppercase table, a count word then 128 bytes for 80h-FFh

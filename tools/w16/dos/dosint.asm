@@ -9,7 +9,8 @@
 ; 20h with the command byte 60h wrote and AAh with 55h (WIN386's keyboard driver polls for them), and
 ; raises no IRQ 1 for 20h's answer while ADh has the keyboard off; and a
 ; program with maxalloc 0 (LOADHI.COM) is loaded at the top of its block. Prints "DOSINT OK" and ends
-; with 0, or names the step that failed and ends with 1.
+; with 0, or names the step that failed and ends with 1. First, INT 1, 3 and 4 point at an IRET in
+; IO.SYS's segment 0070h, not the BIOS's F000h: Redguard reads their words through a NULL pointer.
         bits 16
         cpu 386
         org 0x100
@@ -17,6 +18,20 @@
         mov ah, 4Ah                     ; 64 KiB: the rest for LOADHI.COM
         mov bx, 1000h
         int 21h
+
+        mov dx, s_intret                ; INT 1, 3 and 4 at an IRET in IO.SYS's 0070h (MSINIT.ASM)
+        xor ax, ax
+        mov es, ax
+        cmp word [es:1 * 4 + 2], 70h
+        jne bad
+        cmp word [es:3 * 4 + 2], 70h
+        jne bad
+        cmp word [es:4 * 4 + 2], 70h
+        jne bad
+        mov si, sp
+        int 4
+        cmp si, sp
+        jne bad
 
         mov dx, s_badcall               ; past 6Ch: AL 00h, the flags as they were
         stc
@@ -310,6 +325,7 @@ lhname  db "LOADHI.COM", 0
 ltail   db 0, 13
 pblock  dw 0, ltail, 0, 5Ch, 0, 6Ch, 0
 s_ok      db "DOSINT OK$"
+s_intret  db "FAIL INT 1, 3 and 4 in segment 0070h$"
 s_badcall db "FAIL a call past 6Ch$"
 s_5f      db "FAIL 5F02h$"
 s_dosmgr  db "FAIL DOSMGR's callouts$"

@@ -65,3 +65,17 @@ VOODOO16_MODE(trip_shaded, 0x94739, 0x0d042425, 0x40400, 0x00, 0x8c261a0f)
 
 // Dimension (DIMEN.EXE), a demo: its scenes, bilinear and lit.
 VOODOO16_MODE(dimension_scene, 0x84781, 0x0d426c39, 0x00410, 0x00, 0x8c261a0f)
+
+// Redguard's 3Dfx build (RGFX.EXE): the world, bilinear in two texture formats and fogged; the sky,
+// the sea and the book, with no depth test; the colour-keyed trees, and the point-sampled labels;
+// its movies; the fade over the picture; the subtitles. The labels and the fade unfogged too.
+VOODOO16_MODE(rg_world, 0x94739, 0x0d422429, 0x40400, 0x01, 0x8c26150f)
+VOODOO16_MODE(rg_world_565, 0x94739, 0x0d422429, 0x40400, 0x01, 0x8c261a0f)
+VOODOO16_MODE(rg_nodepth, 0x943f9, 0x0d422429, 0x40400, 0x01, 0x8c26150f)
+VOODOO16_MODE(rg_keyed, 0x9473b, 0x0d422429, 0x40400, 0x01, 0x8c26150f)
+VOODOO16_MODE(rg_label, 0x943fb, 0x0d422429, 0x40400, 0x01, 0x8c261509)
+VOODOO16_MODE(rg_label_clear, 0x943fb, 0x0d422429, 0x40400, 0x00, 0x8c261509)
+VOODOO16_MODE(rg_movie, 0x943f9, 0x0d422429, 0x40400, 0x00, 0x8c26150f)
+VOODOO16_MODE(rg_fade, 0x943f9, 0x0542610a, 0x45110, 0x01, 0x00000000)
+VOODOO16_MODE(rg_fade_clear, 0x943f9, 0x0542610a, 0x45110, 0x00, 0x00000000)
+VOODOO16_MODE(rg_text, 0x947f9, 0x0c006136, 0x45110, 0x00, 0x8c26120f)

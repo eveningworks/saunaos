@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 16 | 8 |
 | [Storage](#storage) | 96 | 88 |
-| [The GUI](#the-gui) | 276 | 461 |
+| [The GUI](#the-gui) | 276 | 462 |
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 56 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 49 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **712** | **1196** |
+| **Total** | **712** | **1197** |
 <!-- END at-a-glance -->
 
 
@@ -859,7 +859,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 ### Running DOS programs (the DOS layer)
 **Needs:** nothing -- `docs/design/dos-design.md`'s choices are made (2026-12-02) and stages 0, 1, 1b and 2 and the mouse are built (2026-12-03), stage 3's sound, stage 4's DPMI host, stage 5's launcher and VESA (2026-12-04), stage 6's real-mode JIT (2026-12-06), a program's own protected mode -- unreal mode and the raw switch (2026-12-07): our own layer on w16's CPU, inside `w16`.
-**Status (2026-12-26; `dos:`):** last shipped: a Gravis Ultrasound beside the Sound Blaster, its instrument files made from the SoundFont (`machine.md`); before it Auto speed goes from a 386SX to a 486DX2 for real-mode 386 code (Second Reality). Next: Redguard, a DOS VM's own mouse, a full Global EMM Import.
+**Status (2026-12-26; `dos:`):** last shipped: Redguard's 3Dfx build plays, the last of the picked 3D set (`voodoo-design.md`); before it a Gravis Ultrasound beside the Sound Blaster, its instrument files made from the SoundFont (`machine.md`). Next: a DOS VM's own mouse, a full Global EMM Import, Redguard's slow map loading.
 
 - [ ] The DOS Ultrasound lacks MIDI at its port, recording, and the later boards' mixer and codec (GUS MAX)
 - [ ] The DOS Sound Blaster lacks the MPU-401's intelligent mode, MIDI input, E2h's DMA identification and the ASP; recording gives silence
@@ -900,12 +900,12 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] DOS snapshots survive a w16 update: named fields with versions, QEMU's VMState shape (picked 2026-12-07)
 - [ ] DOS: A: a drive with no disk in it while no image is in, so INT 24h asks "Not ready reading drive A" -- today an empty A: is no drive
 - [ ] DOS: the FCB calls raise no INT 24h for a drive with no disc (they answer FFh at once), nor do the shell's own DIR and TYPE
-- [ ] DOS: a 3dfx Voodoo 1 for Glide games (Tomb Raider's 3Dfx build) -- an emulated card that 3dfx's own glide2x.ovl drives
 - [ ] DOS: the Voodoo's pixels generated at run time for a mode the compiled table lacks (86Box's shape) -- a game no recording has listed
 - [ ] DOS: a load from the 3D card's window done in the block, as a store is -- most of what Screamer 2 still hands the interpreter
+- [ ] DOS: Redguard's maps take ~37 s to load on the ASUS, the machine mostly idle -- cause not established
 - [ ] DOS: Screamer 2's low-resolution software build (START65L.EXE) draws in the top 40% of the picture -- cause not established
 
-*65 done -- [roadmap-done.md](roadmap-done.md#running-dos-programs-the-dos-layer)*
+*66 done -- [roadmap-done.md](roadmap-done.md#running-dos-programs-the-dos-layer)*
 
 ### w16, DOS and Retro Launcher on Linux
 **Needs:** nothing -- `docs/design/linux-port-design.md` (planned 2026-12-03; its route and three other questions still to choose). The same sources built for Linux over a shim for `rt/sys.h` and a host compositor, held current by the same gate.

@@ -803,7 +803,7 @@ program (Windows 3.11's WIN.COM by default): the VGA with its megabyte and its 2
 program: a 3dfx Voodoo Graphics on a PCI bus that a DOS Glide game's own `glide2x.ovl` finds and
 starts and draws with -- Gouraud-shaded, depth-buffered, perspective-correct, bilinear-filtered and
 mipmapped textures, fog, alpha blending and the chip's dither -- its picture shown in place of the
-VGA's: the 3Dfx builds of Tomb Raider, Descent II, Carmageddon and Screamer 2 play (`docs/design/voodoo-design.md`). **32-bit
+VGA's: the 3Dfx builds of Tomb Raider, Descent II, Carmageddon, Screamer 2 and Redguard play (`docs/design/voodoo-design.md`). **32-bit
 programs**: w16 is a DPMI 0.9 host and has XMS and LIM EMS 4.0 drivers (4 to 64 MB), so DOS/4GW's
 protected-mode games run -- DOOM 1.9, Heretic, Duke Nukem 3D, **X-COM: UFO Defense**, **Star Wars: Dark Forces**, **Command & Conquer** and **Tomb Raider** play, and
 Quake's DJGPP executable runs its demos; DPMI programs that start

@@ -132,8 +132,30 @@ static int full_dos(const char *dos, char *out, size_t cap) {
     return t.cut ? E_PATH : 0;
 }
 
+// `name` cut to DOS's 8.3 field, as its NameTrans drops what is past eight and three (Redguard opens
+// MM_SLIDER.GXA for MM_SLIDE.GXA): 1, or 0 when it fits already or has more than one dot.
+static int cut83(const char *name, char out[13]) {
+    const char *dot = strchr(name, '.');
+    size_t n = dot ? (size_t)(dot - name) : strlen(name);
+    if ((dot && strchr(dot + 1, '.')) || (n <= 8 && (!dot || strlen(dot + 1) <= 3))) return 0;
+    snprintf(out, 13, "%.*s%.4s", n < 8 ? (int)n : 8, name, dot ? dot : "");
+    return 1;
+}
+
+// The folder's entry that matches `name` without case, into `out`: 1, or 0.
+static int entry_of(const char *folder, const char *name, char *out, size_t cap) {
+    DIR *d = opendir(folder);
+    struct dirent *de = 0;
+    while (d && (de = readdir(d))) if (same_ci(de->d_name, name)) break;
+    if (de) snprintf(out, cap, "%s", de->d_name);
+    if (d) closedir(d);
+    return de != 0;
+}
+
 // A full DOS path's host path, each existing component in the case the
 // disk has it; the last may be missing when `creating`. 0 or a DOS error.
+// A NAME PAST 8.3 IS ITSELF FIRST (SaunaOS's files have such names), then its cut -- but never the cut
+// for a file being created, which would write over another's.
 static int host_of(const char *full, char *out, size_t cap, int creating) {
     const char *root = drive_root(full[0]);
     if (!root) return E_DRIVE;
@@ -153,17 +175,14 @@ static int host_of(const char *full, char *out, size_t cap, int creating) {
         name[n] = 0;
         int last = !end || !end[1];
         // The entry that matches without case, if any; else the name as given.
-        const char *found = 0;
-        DIR *d = opendir(len ? out : "/");
-        struct dirent *de;
-        while (d && (de = readdir(d))) if (same_ci(de->d_name, name)) { found = de->d_name; break; }
-        if (!found && !(last && creating)) { if (d) closedir(d); return last ? E_FILE : E_PATH; }
-        if ((size_t)snprintf(out + len, cap - len, "/%s", found ? found : name) >= cap - len) {
-            if (d) closedir(d);
-            return E_PATH;
+        char found[256], cut[13];
+        const char *dir = len ? out : "/";
+        if (!entry_of(dir, name, found, sizeof found)) {
+            if (last && creating) snprintf(found, sizeof found, "%s", name);
+            else if (!cut83(name, cut) || !entry_of(dir, cut, found, sizeof found)) return last ? E_FILE : E_PATH;
         }
+        if ((size_t)snprintf(out + len, cap - len, "/%s", found) >= cap - len) return E_PATH;
         len += strlen(out + len);
-        if (d) closedir(d);
         p += n;
         while (*p == '\\') p++;
     }
@@ -590,7 +609,8 @@ static void last_name(const uint8_t *p, char out[13]) {
 // One part of a DOS name (the name or the extension) against that part of a pattern, as DOS compares
 // FCB fields: ? matches one character or the padding past the end, * the rest of the part, and a
 // space only that padding.
-static int part83(const char *pat, size_t pn, const char *name, size_t nn) {
+static int part83(const char *pat, size_t pn, const char *name, size_t nn, size_t max) {
+    if (pn > max && nn <= max) pn = max;         // past 8 or 3 a pattern is cut, as cut83() cuts a name
     for (size_t i = 0; i < pn; i++) {
         if (pat[i] == '*') return 1;
         if (i >= nn) { if (pat[i] != '?' && pat[i] != ' ') return 0; continue; }
@@ -609,13 +629,13 @@ static int match83(const char *pat, const char *name) {
     int dots = !strcmp(name, ".") || !strcmp(name, "..");
     if (!pd) {                                   // "README  ": the padding is the blank extension's
         if (!dots && strchr(name, '.')) return 0;
-        return part83(pat, strlen(pat), name, strlen(name));
+        return part83(pat, strlen(pat), name, strlen(name), 8);
     }
     if (dots) return glob83(pat, name);
     const char *nd = strrchr(name, '.');
     size_t nn = nd ? (size_t)(nd - name) : strlen(name);
     const char *ne = nd ? nd + 1 : name + nn;
-    return part83(pat, (size_t)(pd - pat), name, nn) && part83(pd + 1, strlen(pd + 1), ne, strlen(ne));
+    return part83(pat, (size_t)(pd - pat), name, nn, 8) && part83(pd + 1, strlen(pd + 1), ne, strlen(ne), 3);
 }
 
 static int glob83(const char *pat, const char *name) {
@@ -1035,8 +1055,9 @@ int w16_dos_file(struct cpu16 *c) {
             static char folder[DOS_PATH * 2];
             char *sl = strrchr(dos, '\\');
             int drive = dos[0] && dos[1] == ':';
-            char pattern[13];
-            snprintf(pattern, sizeof pattern, "%s", sl ? sl + 1 : drive ? dos + 2 : dos);
+            char pattern[13];                    // the DTA holds 12: a longer one is cut first
+            const char *last = sl ? sl + 1 : drive ? dos + 2 : dos;
+            if (strlen(last) < sizeof pattern || !cut83(last, pattern)) snprintf(pattern, sizeof pattern, "%s", last);
             // The volume-label bit: 08h alone is the label alone (DOS 3+); with other bits the label is
             // one more root entry, answered only when the pattern names it -- else a "does it exist"
             // FindFirst with attribute 3Fh finds every file (Jazz Jackrabbit's HELPME).

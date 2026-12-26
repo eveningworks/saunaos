@@ -33,7 +33,10 @@ at the end of this file, with its line in that index.
   (a chain the program overwrote fails with error 7), 4Ch, 4Dh, 50h,
   51h, 62h. **The BIOS**: INT 10h 00h (modes 2 and 3), 02h, 03h, 0Eh,
   0Fh; 11h; 12h; the hardware vectors, 1Ch, 28h, 2Fh and 33h just
-  return. A divide error is INT 0 with IP at the DIV, so a runtime that
+  return. INT 1, 3 and 4 point at an IRET in IO.SYS's segment 0070h, as
+  MS-DOS's MSINIT sets them, not at the BIOS's F000h: Redguard's menu
+  reads a missing picture's height through a NULL pointer, the word at
+  0000:0006, and F000h lines overran its table. A divide error is INT 0 with IP at the DIV, so a runtime that
   hooked it reports it; unhooked, it stops the program. SMSW reads PE
   clear. Anything else STOPS the program, naming the call and the
   program's own INT (`not implemented at 0F00:0102`).
@@ -394,7 +397,11 @@ program plus MS-DOS's tools when the reference VM is here.
 - **A search lives in the search FCB's reserved bytes** -- a tag, the
   folder's index in `dosfs16.c`'s list, the next entry, the attributes
   and whether the folder is a root -- as a handle find's lives in its
-  DTA. A find answers only names that fit 8.3, in capitals, folders only
+  DTA. A name or a pattern past 8.3 is cut to it, as MS-DOS 4.0's
+  NameTrans cuts one (Redguard opens `MM_SLIDER.GXA` for
+  `MM_SLIDE.GXA`): `cut83()`, tried after the name itself, since
+  SaunaOS's files may be longer, and never for a file being created,
+  which would write over the short one. A find answers only names that fit 8.3, in capitals, folders only
   when an extended FCB asks, no `.` or `..` in a root, and the volume
   label alone for attribute 08h. 13h and 17h gather their matches
   before deleting or renaming any, or the walk by index skips the entry

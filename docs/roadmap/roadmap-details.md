@@ -89,9 +89,9 @@ list below. The list is GENERATED; the text above it is hand-written.
 
 ## The GUI -- w16, DOS and Retro Launcher -- [details/gui-retro.md](details/gui-retro.md)
 
-- DOS: a 3dfx Voodoo 1 for Glide games (Tomb Raider's 3Dfx build) -- an emulated card that 3dfx's own glide2x.ovl drives -- [details/gui-retro.md](details/gui-retro.md)
 - DOS: the Voodoo's pixels generated at run time for a mode the compiled table lacks (86Box's shape) -- a game no recording has listed -- [details/gui-retro.md](details/gui-retro.md)
 - DOS: a load from the 3D card's window done in the block, as a store is -- most of what Screamer 2 still hands the interpreter -- [details/gui-retro.md](details/gui-retro.md)
+- DOS: Redguard's maps take ~37 s to load on the ASUS, the machine mostly idle -- cause not established -- [details/gui-retro.md](details/gui-retro.md)
 - DOS: Screamer 2's low-resolution software build (START65L.EXE) draws in the top 40% of the picture -- cause not established -- [details/gui-retro.md](details/gui-retro.md)
 - Running 16-bit Windows programs (w16) -- [details/gui-retro.md](details/gui-retro.md)
 - Running DOS programs (the DOS layer) -- [details/gui-retro.md](details/gui-retro.md)

@@ -14,7 +14,8 @@
 ; which IOCTL says is one and which takes a write. 02h and 09h write to standard output: with
 ; handle 1 made a file's (45h, 46h), their characters are that file's, not the screen's -- as an
 ; installer quietens the UNPACK it runs with NUL there. A write and a read whose buffer crosses a
-; segment's end move every byte, the part past it in the next 64K. Prints "FILES OK" and ends
+; segment's end move every byte, the part past it in the next 64K. A name past 8.3 is cut: LONGNAMES.TEXT
+; opens and finds LONGNAME.TEX (Redguard), and creating it leaves that file's bytes alone. Prints "FILES OK" and ends
 ; with 0, or names the step that failed and ends with 1. Runs in a folder of
 ; its own (the host check gives it one as C:).
         bits 16
@@ -153,6 +154,21 @@
         mov bx, ax
         mov ah, 3Eh
         int 21h
+
+        mov ax, 3D00h                   ; "A1  ": padding short of 8.3, which no cut takes away
+        mov dx, shortpad
+        int 21h
+        mov dx, s_pad
+        jc bad
+        mov bx, ax
+        mov ah, 3Eh
+        int 21h
+        mov ah, 4Eh
+        xor cx, cx
+        mov dx, shortpad
+        int 21h
+        mov dx, s_pad
+        jc bad
 
         mov word [found], 0             ; "A*." finds the four alone; each deleted as it is found
         mov ah, 4Eh
@@ -478,6 +494,65 @@
         mov dx, wrapname
         int 21h
 
+        mov ah, 3Ch                     ; LONGNAME.TEX, two bytes in it
+        xor cx, cx
+        mov dx, shortnm
+        int 21h
+        mov dx, s_long
+        jc bad
+        mov [h], ax
+        mov bx, ax
+        mov ah, 40h
+        mov cx, 2
+        mov dx, ab
+        int 21h
+        mov ah, 3Eh
+        mov bx, [h]
+        int 21h
+        mov ax, 3D00h                   ; opened by a name past 8.3
+        mov dx, longnm
+        int 21h
+        mov dx, s_long
+        jc bad
+        mov bx, ax
+        mov ah, 3Eh
+        int 21h
+        mov ah, 4Eh                     ; and found by it, and by a long extension alone
+        xor cx, cx
+        mov dx, longnm
+        int 21h
+        mov dx, s_lfind
+        jc bad
+        mov ah, 4Eh
+        xor cx, cx
+        mov dx, longext
+        int 21h
+        mov dx, s_lfind
+        jc bad
+        mov ah, 3Ch                     ; created by it: the short one keeps its two bytes
+        xor cx, cx
+        mov dx, longnm
+        int 21h
+        mov dx, s_lnew
+        jc bad
+        mov bx, ax
+        mov ah, 3Eh
+        int 21h
+        mov ah, 4Eh
+        xor cx, cx
+        mov dx, shortnm
+        int 21h
+        mov dx, s_lnew
+        jc bad
+        cmp word [80h + 1Ah], 2
+        jne bad
+        mov ah, 41h
+        mov dx, longnm
+        int 21h
+        mov ah, 41h
+        mov dx, shortnm
+        int 21h
+
         mov dx, s_ok
         mov ah, 09h
         int 21h
@@ -510,6 +585,7 @@ padded   db "TEST.TXT   ", 0
 subdir   db "SUB", 0
 names    db "SUB\A1", 0, "SUB\A2", 0, "SUB\A3", 0, "SUB\A4", 0, "SUB\B.TXT", 0, 0
 dotted   db "SUB\A1.", 0
+shortpad db "SUB\A1  ", 0
 noext    db "SUB\A*.", 0
 withext  db "SUB\B.TXT", 0
 path     db "SUB\", 0
@@ -534,6 +610,12 @@ nulname  db "C:\NUL.TXT", 0
 outname  db "STDOUT.TXT", 0
 xy       db "XY$"
 wrapname db "WRAP.BIN", 0
+shortnm  db "LONGNAME.TEX", 0
+longext  db "LONG*.TEXT", 0
+longnm   db "LONGNAMES.TEXT", 0
+s_long   db "FILES: a name past 8.3 opens its cut", 13, 10, "$"
+s_lfind  db "FILES: a pattern past 8.3 finds its cut", 13, 10, "$"
+s_lnew   db "FILES: creating a name past 8.3 leaves its cut alone", 13, 10, "$"
 s_wrap   db "FILES: a buffer across a segment's end moves whole", 13, 10, "$"
 s_stdout db "FILES: 02h and 09h write to standard output", 13, 10, "$"
 s_nul    db "FILES: C:\NUL.TXT opens the NUL device", 13, 10, "$"

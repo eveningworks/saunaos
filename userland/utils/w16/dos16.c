@@ -804,7 +804,8 @@ void dos16_row_text(const struct dos16_screen *s, int r, char *out, unsigned cap
 
 // --- DOS's data, below the first MCB ----------------------------------------------
 
-_Static_assert(DOS16_DATA_SEG > 0x0070u && DOS16_MSCD_OFF + 22 <= (DOS16_FIRST_MCB - DOS16_DATA_SEG) * 16u &&
+_Static_assert(DOS16_DATA_SEG > DOS16_IO_SEG && DOS16_INTRET_OFF < (DOS16_DATA_SEG - DOS16_IO_SEG) * 16u &&
+               DOS16_MSCD_OFF + 22 <= (DOS16_FIRST_MCB - DOS16_DATA_SEG) * 16u &&
                DOS16_MSCD_OFF >= DOS16_CLOCK_OFF + 18 && DOS16_MEDIA_OFF >= DOS16_MSCD_OFF + 22,
                "DOS's data lies above IO.SYS's 0070h and fits below the first MCB");
 
@@ -814,6 +815,14 @@ static void dos_data_init(struct dos16 *d) {
     uint8_t *base = d->mem + at(DOS16_DATA_SEG, 0);
     wr16(d, at(DOS16_DATA_SEG, DOS16_DBCS_OFF), 0);
     memset(base + DOS16_SDA_OFF, 0, 0x20);
+    // Programs lean on the SEGMENT: at the BIOS's F000h, Redguard's menu, which reads a missing picture's
+    // size through a NULL pointer (its height is the word at 0000:0006), filled 61,440 lines of a table.
+    d->mem[at(DOS16_IO_SEG, DOS16_INTRET_OFF)] = 0xCF;
+    static const uint8_t intret[] = { 1, 3, 4 };
+    for (unsigned i = 0; i < sizeof intret; i++) {
+        wr16(d, intret[i] * 4u, DOS16_INTRET_OFF);
+        wr16(d, intret[i] * 4u + 2, DOS16_IO_SEG);
+    }
     base[DOS16_CASEMAP_OFF] = 0xCB;                    // the case map: a RETF, every character as it is
     base[DOS16_MEDIA_OFF] = 0xF8;
     // The list of lists, DOS 5's layout, as far as a program reads it (MEM walks the MCBs from -2 and

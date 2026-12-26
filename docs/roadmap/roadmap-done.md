@@ -1021,6 +1021,7 @@ them by title.
 - [x] WfW's segment loads: ~14% of the host's time in real work (WinTach), each entry read, checked and parsed
 - [x] WfW's jump-cache lookups: ~8% of the host's time in real work (WinTach), one after every far transfer
 - [x] WfW's far transfers read and check CS's entry in C at every one: ~20% of the host's time in real work (WinTach)
+- [x] DOS: a 3dfx Voodoo 1 for Glide games (Tomb Raider's 3Dfx build) -- an emulated card that 3dfx's own glide2x.ovl drives
 
 
 ## Hardware

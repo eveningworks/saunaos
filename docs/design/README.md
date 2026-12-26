@@ -14,7 +14,7 @@ A staged plan per area: what exists (measured), what is missing, the order to bu
 | [netstack-design.md](netstack-design.md) | The network stack in ring 3 |
 | [w16-tasks-design.md](w16-tasks-design.md) | w16: several Windows programs in one w16 -- a shared VDM |
 
-## Partly built (23)
+## Partly built (22)
 
 *some stages built, more planned*
 
@@ -40,11 +40,10 @@ A staged plan per area: what exists (measured), what is missing, the order to bu
 | [uixx-design.md](uixx-design.md) | A C++ layer over the toolkit: `uixx` |
 | [usb-storage-design.md](usb-storage-design.md) | USB mass storage |
 | [utf8-design.md](utf8-design.md) | UTF-8 |
-| [voodoo-design.md](voodoo-design.md) | A 3dfx Voodoo Graphics card for DOS programs |
 | [w16-design.md](w16-design.md) | w16: running 16-bit Windows programs |
 | [w16-jit-design.md](w16-jit-design.md) | A JIT for w16's 32-bit code, and the executable memory it needs |
 
-## Built (32)
+## Built (33)
 
 *every stage that was going to be built is; the doc is now the record of why*
 
@@ -80,6 +79,7 @@ A staged plan per area: what exists (measured), what is missing, the order to bu
 | [umdf-design.md](umdf-design.md) | A driver in ring 3 |
 | [update-design.md](update-design.md) | Updating a machine over the network: a manifest, and a client that pulls |
 | [users-design.md](users-design.md) | Users and privilege: who a process is, and what that lets it do |
+| [voodoo-design.md](voodoo-design.md) | A 3dfx Voodoo Graphics card for DOS programs |
 | [winserver-ring3-design.md](winserver-ring3-design.md) | The window server out of the kernel |
 | [wm-ring3-design.md](wm-ring3-design.md) | The WM in ring 3 |
 
