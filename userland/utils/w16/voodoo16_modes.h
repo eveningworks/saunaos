@@ -30,3 +30,13 @@ VOODOO16_MODE(tr_blend_flat_fog, 0xb4379, 0x0542610a, 0x45110, 0x01, 0x00000000)
 // point-sampled one beside it.
 VOODOO16_MODE(d2_level, 0x84321, 0x0c002425, 0x45110, 0x09, 0x8c261b0f)
 VOODOO16_MODE(d2_point, 0x84321, 0x0c000035, 0x45110, 0x09, 0x8c261ecf)
+
+// Screamer 2's 3Dfx build (S2_3DFX.EXE): a race's ground and scenery, bilinear in two texture formats,
+// unfogged; the trees and fences, colour-keyed; the ones in one constant colour; the translucent
+// ones; the menus' untextured ones.
+VOODOO16_MODE(s2_level, 0x84321, 0x0c000035, 0x40400, 0x00, 0x8c261a0f)
+VOODOO16_MODE(s2_level_palette, 0x84321, 0x0c000035, 0x40400, 0x00, 0x8c2615cf)
+VOODOO16_MODE(s2_keyed, 0x84323, 0x0c000035, 0x40400, 0x00, 0x8c2615cf)
+VOODOO16_MODE(s2_constant, 0x84321, 0x0c000036, 0x40400, 0x00, 0x8c261a0f)
+VOODOO16_MODE(s2_blend, 0x84321, 0x0c000035, 0x45110, 0x00, 0x8c261ccf)
+VOODOO16_MODE(s2_blend_flat, 0x84321, 0x0400003a, 0x45110, 0x00, 0x00000000)

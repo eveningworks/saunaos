@@ -95,10 +95,16 @@ struct voodoo16 {
     struct voodoo16_cmd *ring;
     uint64_t retraces, park_until;                      // park_until: the retrace a parked swap waits for
     int sleeping, force, quit, parked;                  // parked: waiting for a retrace
+    uint64_t swap_due;                                  // the retrace the last swap was for: the next waits for it
     // ring_w (with done_seen, the CPU thread's last look at ring_done) and ring_done A CACHE LINE APART:
     // the render thread stores ring_done after every write it does, and on one line with ring_w each
     // push missed -- a movie's pixels, one store each, were mostly that.
     _Alignas(64) uint64_t ring_w, done_seen;
+    // The CPU thread's: the retrace at which a chip that drew in no time would have done the last swap
+    // written, and that swap's interval -- what `status` says of a waiting swap (shown_wait()).
+    uint64_t shown_due;
+    unsigned shown_n;
+    uint64_t early;                                     // swaps the render thread did before their retrace (dos16_check)
     _Alignas(64) uint64_t ring_done;
     _Alignas(64) int ring_end_;                         // nothing after ring_done on its line
     // THE HELPER that draws a big triangle's odd rows beside the render thread (voodoo16_raster.c):
@@ -125,6 +131,11 @@ struct voodoo16 {
     uint64_t table_pixels, generic_pixels;
     struct voodoo16_miss *missed;
     unsigned nmissed, capmissed, miss_last;
+    // The CPU thread waiting on cv_settled for the render thread to empty the ring or park (under `mu`,
+    // voodoo16.c's wait_settled()); last, in the struct's tail padding, so its size and old snapshots hold.
+    int settling;
+    pthread_cond_t cv_settled;
+    uint64_t frame_end;                                 // when frame_seen's frame ends (catch_up()); 0 not worked out
 };
 
 // voodoo16.c: a write dos16_check --record-3d saved, replayed with no machine -- swaps at once. A

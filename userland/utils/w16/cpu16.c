@@ -2486,7 +2486,8 @@ static void op_0f(struct cpu16 *c, struct insn *in) {
             return;                                              // protected mode (reference VM)
         }
         if (m.reg <= 3 && m.mod == 3) { undefined(c, 0x0F01); return; }
-        if (user && m.reg <= 1) {                         // sgdt, sidt: any ring may look, V86 mode too
+        if ((user || (!c->real && !own)) && m.reg <= 1) { // sgdt, sidt: any ring may look, V86 mode and a
+                                                         // DPMI client too (Screamer 2's START65H.EXE)
             const struct cpu16_table *t = m.reg ? &c->idtr : &c->gdtr;
             wr16(c, m.seg, m.off, t->limit);
             wr32(c, m.seg, m.off + 2, t->base);

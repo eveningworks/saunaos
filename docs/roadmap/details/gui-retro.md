@@ -45,8 +45,8 @@ memory by drawing textured triangles and reading them back. Stages 2
 title and plays Demo Mode. Stage 4 (speed) is built too (2026-12-12): a
 render thread and a helper for big triangles, 10.9 to 20.4 frames a
 second on the ASUS. Snapshots keep the card (stage 5's first part,
-2026-12-12). Left: a second TMU and the other DOS Glide games (the rest
-of stage 5).
+2026-12-12). Descent II, Carmageddon and Screamer 2 play too. Left:
+Redguard, and a second TMU if a game needs one (the rest of stage 5).
 
 ### DOS: the Voodoo's pixels generated at run time for a mode the compiled table lacks (86Box's shape) -- a game no recording has listed
 
@@ -69,6 +69,19 @@ the compiled scalar loop by ~7% on Carmageddon's main mode, the texel and
 fog-table reads -- scalar per pixel -- being the cost. So this pays only if
 games keep arriving whose modes nobody has recorded; until then, a table
 line per game is the cheaper way.
+
+### DOS: a load from the 3D card's window done in the block, as a store is -- most of what Screamer 2 still hands the interpreter
+
+8Bh is 53 of the 64 million call-outs of 70 s on the ASUS, its race and
+menus. `jit16_card_store()` is the shape: the window's `rd` called with the
+arena offset. A status read may settle and cut the run, which the exit
+already covers. It saves CPU time; on the ASUS the drawing is the limit.
+
+### DOS: Screamer 2's low-resolution software build (START65L.EXE) draws in the top 40% of the picture -- cause not established
+
+Seen headless 2026-12-26 under the default manager; START65H.EXE is right.
+Its VESA mode perhaps relies on the CRTC doubling lines, which is a guess:
+compare the CRTC writes with a mode set that looks right first.
 
 
 ## Running 16-bit Windows programs (w16)

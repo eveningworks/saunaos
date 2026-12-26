@@ -6,7 +6,8 @@
 ; registers. Then, through FS with a 4 GiB limit (unreal mode, as a raw-switch extender's flat selector
 ; would): status's free FIFO, fbiInit1 read back, the DAC's answer through fbiInit2 remapped; the back
 ; buffer filled green with a red square by fastfillCMD; a yellow pixel by a 16-bit LFB store and two by
-; a 32-bit one, read back through the LFB, a byte merged into a pixel and a dword across two; an immediate swap (status shows buffer 1); a float written to
+; a 32-bit one, read back through the LFB, a byte merged into a pixel and a dword across two; a loop of
+; register stores into the LFB, translated, read back; an immediate swap (status shows buffer 1); a float written to
 ; color0 by FSTP and read back, and color0 and stipple written (stipple by FSTP) and read in a loop
 ; long enough for the JIT; plain writes with no command, then status polled until idle; status's
 ; retrace bit seen set and clear; two swaps waiting for the retrace, pending until both are done; a fill
@@ -33,6 +34,7 @@ LOOPS   equ 4000                        ; past the JIT's threshold many times ov
 CARD    equ 0058h                       ; bus 0, device 0Bh, function 0: BH:BL as the PCI BIOS gives it
 LATCH   equ 80005800h                   ; the same function for CF8h
 STATUS  equ 000h
+VRETRACE equ 204h
 FBZMODE equ 110h
 LFBMODE equ 114h
 CLIPLR  equ 118h
@@ -215,6 +217,25 @@ start:  mov ah, 4Ah                     ; 64 KiB for us
         cmp word [fs:ebx + LFB + (100 * 1024 + 402) * 2], 0F800h
         jne bad
 
+        step s_stream                   ; MOV [card], reg in a loop the JIT translates: a dword, then a word
+        mov ecx, LOOPS                  ; over its upper half, 512 pixels a row from row 300, each read back
+.put:   call pixel_at
+        mov [fs:ebx + edi], eax
+        not eax
+        mov [fs:ebx + edi + 2], ax
+        dec ecx
+        jnz .put
+        mov ecx, LOOPS
+.get:   call pixel_at
+        mov edx, eax
+        not edx
+        shl edx, 16
+        mov dx, ax
+        cmp [fs:ebx + edi], edx
+        jne bad
+        dec ecx
+        jnz .get
+
         step s_swap                     ; now: buffer 1 shown (as soon as the chip gets to it)
         reg_wr SWAP, 0
         mov ecx, 2000000
@@ -282,6 +303,17 @@ start:  mov ah, 4Ah                     ; 64 KiB for us
         and eax, 7
         cmp eax, 2
         jne bad
+        mov ecx, 2000000                ; a third of the way down the frame, status polled (the drawing
+.down:  mov eax, [fs:ebx + STATUS]      ;   caught up with): still both, whatever was done early
+        cmp dword [fs:ebx + VRETRACE], 160
+        ja .third
+        dec ecx
+        jnz .down
+        jmp bad
+.third: shr eax, 28
+        and eax, 7
+        cmp eax, 2
+        jne bad
         mov ecx, 2000000
 .wait:  mov eax, [fs:ebx + STATUS]
         test eax, 70000000h
@@ -328,6 +360,16 @@ start:  mov ah, 4Ah                     ; 64 KiB for us
 .off:   say s_ok
         mov ax, 4C00h
         int 21h
+
+; ECX, 1 to LOOPS -> EDI its pixel pair's offset in the window, EAX its value.
+pixel_at:
+        mov edi, ecx
+        shr edi, 8
+        shl edi, 11
+        movzx eax, cl
+        lea edi, [edi + eax * 4 + LFB + (300 * 1024) * 2]
+        imul eax, ecx, 0A35Bh
+        ret
 
 bad:    mov dx, [cur]
         mov ah, 9
@@ -387,6 +429,7 @@ s_gate   db "VOODOO: initEnable and fbiInit1", 13, 10, "$"
 s_dac    db "VOODOO: the DAC", 13, 10, "$"
 s_fill   db "VOODOO: fastfill", 13, 10, "$"
 s_lfb    db "VOODOO: the LFB", 13, 10, "$"
+s_stream db "VOODOO: stores streamed into the LFB", 13, 10, "$"
 s_swap   db "VOODOO: swap", 13, 10, "$"
 s_x87    db "VOODOO: FSTP into a register", 13, 10, "$"
 s_idle  db "VOODOO: idle after plain writes", 13, 10, "$"

@@ -509,8 +509,8 @@ CONTROLS = [
     ("a mode's compiled span draws with another fbzColorPath", "voodoo16_raster.c",
      "stopx, k, fbz, cp, am, fog, tex);", "stopx, k, fbz, cp ^ 1u << 16, am, fog, tex);", "vraster"),
     ("bilinear weighs the columns by v", "voodoo16_fetch.h",
-     "    __m128i wu = _mm_set_epi16((short)u, (short)u, (short)u, (short)u,",
-     "    __m128i wu = _mm_set_epi16((short)v, (short)v, (short)v, (short)v,", "vraster"),
+     "__m128i wu = _mm_shuffle_epi32(_mm_cvtsi32_si128((int)(u ",
+     "__m128i wu = _mm_shuffle_epi32(_mm_cvtsi32_si128((int)((u * 0 + v) ", "vraster"),
     ("a wait loop runs every pass", "jit16.c", "    if (!same) return 0;\n    if (c->jit) c->jit->st.waits++;",
      "    if (1) return 0;\n    if (c->jit) c->jit->st.waits++;", "waitloop"),
     ("a wait loop's memory is not compared", "jit16.c",
@@ -716,6 +716,7 @@ CONTROLS = [
      "loadtest"),
     ("SGDT refused in real mode", "cpu16.c", "        if (c->real && (m.reg == 0 || m.reg == 1) && !own) {",
      "        if (0) {", "loadtest"),
+    ("SGDT refused to a DPMI client", "cpu16.c", "(user || (!c->real && !own)) && m.reg <= 1", "user && m.reg <= 1", "dpmitest"),
     ("INT 13h stops the program", "bios16.c", " [0x13] = int13,", " [0x14] = int13,", "loadtest"),
     ("a floppy read ignores the head", "bios16.c", "    uint32_t lba = (cyl * g.heads + head) * g.spt + sec - 1;",
      "    uint32_t lba = cyl * g.heads * g.spt + sec - 1;", "int13test"),
@@ -781,6 +782,18 @@ CONTROLS = [
     ("a device window's access leaves its block", "jit16_x86.c", "    if (ended || x->pend) {",
      "    if (ended || x->pend || 1) {",
      "devloop"),
+    ("a translated store to the card takes another register", "jit16.c", "v = c->r[how & 7].e;", "v = c->r[(how + 1) & 7].e;",
+     "voodoo"),
+    ("a store to the card is the interpreter's", "jit16_x86.c", "    if (o->op == 0x89) callout_emit(", "    if (0) callout_emit(",
+     "voodoo"),
+    ("the card's frame never ends", "voodoo16.c", "    if (now < v->frame_end) return; ", "    if (v->frame_end) return; ",
+     "voodoo"),
+    ("a swap done early is told to the program", "voodoo16.c", "    if (pending < shown) pending = shown;", "    if (shown > 99) pending = shown;",
+     "voodoo"),
+    ("the program sees no busy card behind a waiting swap", "voodoo16.c", "v->threaded ? wait != 0 : ", "v->threaded ? wait > 99 : ",
+     "voodoo"),
+    ("no frame is drawn ahead of the retrace", "voodoo16.c", "    if (until > v->swap_due) until = v->swap_due; ",
+     "    if (0) until = v->swap_due; ", "voodoo"),
     ("a status poll leaves the render thread asleep", "voodoo16.c", "    if (settled(v)) return;\n    kick(v);",
      "    if (settled(v)) return;", "voodoo"),
     ("5Ah answers an error", "dos16.c", "    if (attr & ~0x27) return fail(d, E_ACCESS);", "    if (attr | 1) return fail(d, 1);",
@@ -841,6 +854,8 @@ CONTROLS = [
     ("a zero page keeps what was there", "lin16.c",
      "            if (zero) { if (!zero_page(g_lin.base + off + at, n)) memset(g_lin.base + off + at, 0, n); }",
      "            if (zero) { }", "snap"),
+    ("a picture asked for before the save is drawn where the saver's window was", "dossnap16.c",
+     "    d->pic_to = 0;  ", "    d->pic_to = (struct dos16_screen *)16;  ", "snap"),
     ("the shell is not restored", "command16.c", "        *x = load_shell(r, 0);\n        if (*x) x = &(*x)->next;",
      "        struct dos16_shell *t = load_shell(r, 0);\n        if (t) free_shell(t);\n        (void)x;", "snap"),
     ("a DPMI client's interrupts go nowhere after a restore", "dossnap16.c",
@@ -1822,7 +1837,7 @@ def voodoo_checks(exe, files, tmp):
     for extra, how in (([], "drawn on the CPU thread"), (["--3d-thread"], "drawn on its own thread")):
         try:                                           # a render thread never woken hangs: a failure, not a stall
             out = subprocess.run([exe, "run", files["voodoo"], "--manager", "nodpmi", "--3d", "voodoo", "--probe",
-                                  probe] + extra, capture_output=True, text=True, errors="replace", timeout=120)
+                                  probe, "--jit-stats"] + extra, capture_output=True, text=True, errors="replace", timeout=120)
         except subprocess.TimeoutExpired:
             fails.append(("voodoo", f"voodoo {how}: still running after 120 s"))
             continue
@@ -1831,12 +1846,18 @@ def voodoo_checks(exe, files, tmp):
                for m in (re.match(r"^pixel (\d+) (\d+) ([0-9a-f]{6})$", ln) for ln in lines) if m}
         bad = [f"({x},{y}) is {got.get((x, y), 'missing')}, not {c}" for (x, y), c in VOODOO_PIXELS.items()
                if got.get((x, y)) != c]
+        stored = int((re.search(r"^jit (\d+) stores to the 3D card done in a block$", out.stdout, re.M) or [0, 0])[1])
         if out.returncode or "ended 0" not in lines or "gfx 3dfx 640x480 65536" not in lines or bad:
             fails.append(("voodoo", f"voodoo {how}: the card's picture ran as " + " / ".join(
                 ln for ln in lines if not ln.startswith("pixel")) +
                 (f"; {len(bad)} pixels wrong: " + "; ".join(bad[:4]) if bad else "")))
+        elif stored < 7000:                            # 8000 in the loop, less those before it is translated
+            fails.append(("voodoo", f"voodoo {how}: only {stored} of the loop's stores to the card were done in a block"))
+        elif extra and not re.search(r"^3d [1-9]\d* swaps done before their retrace$", out.stdout, re.M):
+            fails.append(("voodoo", f"voodoo {how}: no frame was drawn ahead of the retrace"))
         else:
-            print(f"  ok  voodoo {how}: every step, 3dfx 640x480, and {len(VOODOO_PIXELS)} pixels as drawn")
+            print(f"  ok  voodoo {how}: every step, 3dfx 640x480, {len(VOODOO_PIXELS)} pixels as drawn, and "
+                  f"{stored} stores to the card done in translated code")
     # A snapshot 20 ms in, while a fill waits behind a swap at the retrace (voodoo16.c's VOOD section):
     # restored, voodoo.com's own check that the fill lands only once the swap is done passes, and the
     # picture is the whole run's -- on either thread, and saved on the render thread, restored on the CPU's.
@@ -3196,7 +3217,8 @@ def snapshot_checks(exe, files, tmp):
         return subprocess.run([exe, "run", "SNAPTEST.COM", "--shell"] + list(args), capture_output=True, text=True,
                               errors="replace", cwd=cwd).stdout
     whole = run(one, "--ms", "6000", "--ppm", art["a.ppm"], "--every", "250", "--wav", art["a.wav"])
-    part = run(two, "--ms", "1501", "--save-at", "1500", snap)
+    # Saved while a picture is asked for and its retrace not reached, as the window nearly always is.
+    part = run(two, "--ms", "1501", "--save-at", "1500", snap, "--ppm", os.path.join(tmp, "snap-p.ppm"), "--every", "1")
     if "saved" not in part:
         return [("snap", "snaptest's snapshot was not saved:\n" + part)]
     back = run(two, "--ms", "6000", "--restore", snap, "--ppm", art["b.ppm"], "--every", "250", "--wav", art["b.wav"])

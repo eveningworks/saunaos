@@ -746,6 +746,14 @@ numbers, POP r/m (5.2 million), and INT n ending its 32-bit blocks.
   Exact for the reason leaving was: every check comes before the
   instruction changes anything. An instruction that ends its block, or
   leaves flags in the host's, still leaves (its exit as before).
+- **A MOV of a register into the 3D card's window is not the
+  interpreter's at all** (2026-12-26, `jit16_card_store()`): the window
+  jump leaves the checked arena offset in eax, so `window_callout()`
+  hands it and the register's number to one call of the card's `wr`, as
+  `jit16_port()` does a port's -- counted and left as a call-out is, the
+  x87 not parked, since that `wr` is integer code (`cpu16.h`'s `mmio[]`).
+  Any other window takes the call-out. Screamer 2 streams 39 million such
+  stores through Glide in 15 s of a race. `--jit-stats` counts them.
 - **ENTER with level 0 and POP r/m are translated in every mode**; a POP
   r/m whose address uses ESP (a 386 works it out after the pop) or which
   pops into SP is still called out.

@@ -38,21 +38,19 @@ static inline __attribute__((always_inline)) uint32_t texel(const struct voodoo1
 }
 
 // The four texels mixed by u/256 across and v/256 down, a channel at a time: (a(256 - f) + bf) >> 8
-// per step, truncated after each as the chip's two stages are. SSE2, a channel a 16-bit lane: the
-// weights sum to 256, so a lane holds at most 255 * 256.
-static inline uint32_t bilinear(uint32_t c00, uint32_t c01, uint32_t c10, uint32_t c11, unsigned u, unsigned v) {
+// per step, truncated after each as the chip's two stages are. SSE2, a channel a 16-bit lane, as
+// (256a + (b - a)f) >> 8: the same number, and it is under 65536, so the lanes wrapping on the way to
+// it changes nothing.
+static inline __attribute__((always_inline)) uint32_t bilinear(uint32_t c00, uint32_t c01, uint32_t c10, uint32_t c11, unsigned u, unsigned v) {
     __m128i z = _mm_setzero_si128();
-    __m128i px = _mm_set_epi32((int)c11, (int)c10, (int)c01, (int)c00);
-    __m128i lo = _mm_unpacklo_epi8(px, z), hi = _mm_unpackhi_epi8(px, z);   // c00 c01 | c10 c11
-    __m128i wu = _mm_set_epi16((short)u, (short)u, (short)u, (short)u, (short)(256 - u), (short)(256 - u),
-                               (short)(256 - u), (short)(256 - u));
-    lo = _mm_mullo_epi16(lo, wu);
-    hi = _mm_mullo_epi16(hi, wu);
-    __m128i rows = _mm_srli_epi16(_mm_add_epi16(_mm_unpacklo_epi64(lo, hi), _mm_unpackhi_epi64(lo, hi)), 8);
-    __m128i wv = _mm_set_epi16((short)v, (short)v, (short)v, (short)v, (short)(256 - v), (short)(256 - v),
-                               (short)(256 - v), (short)(256 - v));
-    rows = _mm_mullo_epi16(rows, wv);
-    __m128i out = _mm_srli_epi16(_mm_add_epi16(rows, _mm_unpackhi_epi64(rows, rows)), 8);
+    __m128i a = _mm_unpacklo_epi32(_mm_cvtsi32_si128((int)c00), _mm_cvtsi32_si128((int)c10));   // the left pair
+    __m128i b = _mm_unpacklo_epi32(_mm_cvtsi32_si128((int)c01), _mm_cvtsi32_si128((int)c11));   // the right one
+    __m128i wu = _mm_shuffle_epi32(_mm_cvtsi32_si128((int)(u * 0x10001u)), 0);
+    __m128i wv = _mm_shuffle_epi32(_mm_cvtsi32_si128((int)(v * 0x10001u)), 0);
+    __m128i d = _mm_sub_epi16(_mm_unpacklo_epi8(b, z), _mm_unpacklo_epi8(a, z));
+    __m128i rows = _mm_srli_epi16(_mm_add_epi16(_mm_unpacklo_epi8(z, a), _mm_mullo_epi16(d, wu)), 8);
+    d = _mm_sub_epi16(_mm_unpackhi_epi64(rows, rows), rows);
+    __m128i out = _mm_srli_epi16(_mm_add_epi16(_mm_slli_epi16(rows, 8), _mm_mullo_epi16(d, wv)), 8);
     return (uint32_t)_mm_cvtsi128_si32(_mm_packus_epi16(out, out));
 }
 
@@ -63,7 +61,7 @@ static inline int32_t to_st(double v) {
     return v < 1073741824.0 ? (int32_t)v : 1073741824;
 }
 
-static inline uint32_t voodoo16_fetch_texel(const struct voodoo16_tex *x, const uint8_t *ram, uint32_t texmode, unsigned dith,
+static inline __attribute__((always_inline)) uint32_t voodoo16_fetch_texel(const struct voodoo16_tex *x, const uint8_t *ram, uint32_t texmode, unsigned dith,
                               double iters, double itert, double iterw, int32_t *lodp) {
     int32_t s, t, lod = *lodp;
     if (vbits(texmode, 0, 1)) {                         // perspective: S/W and T/W, divided back here

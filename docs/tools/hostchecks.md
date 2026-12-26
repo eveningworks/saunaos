@@ -1144,7 +1144,8 @@ the rest in the sweep. Each stays a standalone script with its own
   read and one written through handles, an EMS page, a VESA bank, the speaker and an OPL3 note) saved
   at 1500 ms and restored in a new process, over itself 3000 ms in, and over a later state of itself,
   each compared with the whole run frame for frame, millisecond of sound for millisecond, SNAP.OUT and
-  a hash of the whole arena (`--digest`); `dpmitest` restored in protected mode -- six controls (a file
+  a hash of the whole arena (`--digest`), one saved with a picture asked for and not yet drawn;
+  `dpmitest` restored in protected mode -- seven controls (a picture's old pointer kept, a file
   reopened at its start, video memory not restored, the OPL3 restarting silent, a zero page keeping
   what was there, the shells lost, a DPMI client's interrupt hook lost), each red; `nestdpmi` saved
   with its copy nested over it and restored (a control: the chain restored without its upward links). Real mode's unit cases
@@ -1204,7 +1205,7 @@ the rest in the sweep. Each stays a standalone script with its own
   `pci16.c`; `--manager nodpmi --3d voodoo`): `voodoo.asm` -- no DPMI host under `nodpmi`, the PCI BIOS
   and the card by its IDs, BAR0 through the BIOS and through CF8h/CFCh, sized and put back, initEnable
   gating fbiInit, the DAC's answer, fastfill, the LFB in 16 and 32 bits (a byte into a pixel, a dword across two), swaps immediate and two at the
-  retrace, a fill behind a waiting swap queued until it is done (status busy), FSTP into a register and a register hot under the JIT, plain writes then status polled until idle (a sleeping render thread woken for the poll, a hang a failure after 120 s) -- its text translated and interpreted,
+  retrace, both still pending a third of the way down the frame though the render thread did one early (counted), a fill behind a waiting swap queued until it is done (status busy), FSTP into a register and a register hot under the JIT, 8,000 stores streamed into the LFB by a translated loop and read back (counted by `--jit-stats` as done in the block), plain writes then status polled until idle (a sleeping render thread woken for the poll, a hang a failure after 120 s) -- its text translated and interpreted,
   its picture's pixels with the card's output on, a recording begun from a snapshot replaying to the
   whole run's last picture, and "NO CARD" without one; and ITS DRAWING
   pixel by pixel (`dos16_check voodoo`, `tools/w16/voodoo_cases.c`, the chip driven by its registers
@@ -1274,7 +1275,7 @@ the rest in the sweep. Each stays a standalone script with its own
   coming out as the 504 Hz square its widths make once the carrier is
   averaged away. `tools/w16/dos/dpmitest.asm` covers the DPMI host and
   XMS: a 386's FLAGS, the free user vectors, an XMS block copied to and
-  back and locked, the switch as a 32-bit client, a descriptor, INT 21h
+  back and locked, the switch as a 32-bit client, SGDT and SIDT, a descriptor, INT 21h
   reflected and its results back, 0300h, IRQ 0 in protected mode, INT 1Ch
   routed up and chained down, IRQ 0 coming up while a 0301h call waits
   in real mode, a callback, a divide error caught and stepped over, an

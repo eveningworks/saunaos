@@ -2,7 +2,7 @@
 ; tools/hostchecks/dos16_hostcheck.py. In real mode: IOPL kept in FLAGS, as a 386's real mode keeps it
 ; (DOS/4GW refuses a 286), and the user vectors 60h-67h null (it looks for free ones); XMS's version, a block allocated, a copy there
 ; and back, locked for its address, freed. Then INT 2Fh 1687h and the switch as a 32-bit client, and
-; in protected mode: the version; a descriptor made over this program's memory and read through; a
+; in protected mode: the version; SGDT and SIDT, which ring 3 may run; a descriptor made over this program's memory and read through; a
 ; real-mode segment's selector; INT 21h reflected down (02h, DL a character); 0300h's INT 21h 09h
 ; printing from real-mode memory; a protected-mode IRQ 0 handler counting while the program waits
 ; in protected mode, chaining down to the BIOS; an INT 1Ch handler, which the BIOS's timer reaches
@@ -181,6 +181,15 @@ start:
         test bx, 1
         jz bad
 
+        step s_sgdt                     ; ring 3 may look at the tables: six bytes stored, no fault
+        mov byte [tabs + 5], 0EEh       ; ...the base's top byte, which no table of ours has
+        mov byte [tabs + 11], 0EEh
+        sgdt [tabs]
+        sidt [tabs + 6]
+        cmp byte [tabs + 5], 0EEh
+        je bad
+        cmp byte [tabs + 11], 0EEh
+        je bad
         step s_desc                     ; a descriptor over this segment: its bytes are ours
         xor ax, ax
         mov cx, 1
@@ -762,6 +771,7 @@ s_free    db "free vectors", 13, 10, "$"
 s_xms     db "xms", 13, 10, "$"
 s_switch  db "switch", 13, 10, "$"
 s_version db "version", 13, 10, "$"
+s_sgdt    db "sgdt", 13, 10, "$"
 s_desc    db "descriptor", 13, 10, "$"
 s_seg     db "segment", 13, 10, "$"
 s_reflect db "reflect", 13, 10, "$"
@@ -787,6 +797,7 @@ cur      dw s_386
 rmseg    dw 0
 dsel     dw 0
 csel     dw 0
+tabs     times 12 db 0
 nsel     dw 0
 nsel2    dw 0
 xh       dw 0

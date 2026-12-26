@@ -239,6 +239,7 @@ struct cpu16 {
     // the slot is `live` (cpu16_mmio_live()): its check is then compiled in even while it is closed,
     // reading jlen (len + size - 1 for an access of 1, 2 and 4 bytes, and of up to 16 in the last; 0 closed) as the block runs,
     // so a window a program opens and closes many times a second (the ET4000's banks) costs no flush.
+    // THE 3D CARD'S wr MUST NOT USE THE x87: jit16_card_store() calls it with the program's registers live.
     struct cpu16_mmio {
         uint32_t lo, len;
         uint32_t jlen[4];

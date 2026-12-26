@@ -20,8 +20,10 @@ card passed emulated time), and so does Carmageddon's (no change
 needed; its races ~13 frames a second on the ASUS, card-bound on twice
 Tomb Raider's pixels a frame). The pixel loop is compiled for each mode
 those three games draw most (2026-12-12): on the ASUS Carmageddon's
-race 11 -> 18 frames a second, Descent II's level 26 -> 54. Screamer 2 and Redguard are next, each bringing the 2nd
-TMU or an `lfbMode` format if it needs one.
+race 11 -> 18 frames a second, Descent II's level 26 -> 54. Screamer 2's
+plays too (2026-12-26), 35 frames a second in a race on the ASUS.
+Redguard is next, bringing the 2nd TMU or an `lfbMode` format if it needs
+one.
 
 ## The findings that shape the plan
 
@@ -227,7 +229,8 @@ Engine" r1.61) where MAME is silent.
    frame on screen shown from a copy until the retrace (a triple-buffered
    card's look): 22.0 against 21.2 frames a second on the ASUS, inside
    one run's spread of the next, so not worth leaving the chip's order
-   for.
+   for -- then, with drawing the limit; taken in another form 2026-12-26
+   (Screamer 2 below).
 5. **Snapshots and the rest.** The card's state in a snapshot -- BUILT
    2026-12-12: `voodoo16.c`'s `VOOD` section holds the chip's
    registers and tables, its frame buffer and texture memory, and a swap
@@ -303,6 +306,46 @@ Engine" r1.61) where MAME is silent.
      attempt that fixed only the pipeline's on/off switches gained
      nothing, because the colour combine, fog and blend were not inlined
      into the loop and so could not fold.
+   - **Screamer 2** (2026-12-26, eXo's set, `S2_3DFX.EXE` with the same
+     `glide2x.ovl`): needed no new chip feature -- the intro, the menus,
+     a race, the pause menu and its CD player run headless with
+     `--manager nodpmi --3d voodoo --mem 32`, C: holding `S2\` and the CD
+     in D:. Its keys are held, as Carmageddon's. A colour-keyed texture's
+     edge shows a fringe of the key's colour, as the bilinear filter
+     mixes it on the chip. On the ASUS the intro's race drew 7.8 frames a
+     second, and three things held it, found in this order:
+     1. None of its modes was compiled: six lines in `voodoo16_modes.h`,
+        99% of a race's pixels, 70.6 -> 38.6 cycles a pixel on the dev
+        host, the replays' hashes the same. 9.3 frames a second.
+     2. The CPU waited 44% of the time while the card was idle more than
+        half of it. It polls the chip ~47 times a frame, each a wait for a
+        few triangles, and `settle()` looked again after a 20 us
+        `nanosleep()`, which SaunaOS rounds up to a millisecond. The
+        render thread wakes it now as it goes idle or parks
+        (`cv_settled`): 1.02 ms a wait -> 0.07. 15.6 frames a second.
+     3. Glide streams its textures, ~75,000 stores a frame, each handed to
+        the interpreter: 41% of the CPU thread. A translated MOV into the
+        card's window is one call now (`jit16_card_store()`,
+        `w16-jit-design.md`). 21.3 frames a second.
+     4. The texel fetch was a call from each compiled span, its texture
+        mode not folded: inlined, and the bilinear filter's lerps one
+        multiply each, 39.7 -> 35.5 cycles a pixel on the dev host, the
+        replay's hash the same.
+     A race ran at 29.3 there then, at 100% of real time, 91% of its frames
+     exactly two retraces long and the card's thread parked 8 ms of each.
+     5. The render thread does a swap up to one retrace early and draws on
+        (`swapbuffer()`), as a triple-buffered card would. 31.9 frames a
+        second. No third buffer and no copy: the window takes its picture
+        at a retrace only, so an early swap shows no sooner, and `mu` keeps
+        one from landing while the picture is copied.
+     6. `status` no longer waits for the drawing at Glide's idle checks: it
+        tells the program of a chip that draws in no time, busy only while
+        a swap waits for its retrace (`shown_wait()`). Reading pixels or
+        any other register back still waits. 35.1 frames a second.
+     An i7-6700 runs the race at 50.0, which looks like the game's own
+     ceiling: its card's thread is idle 11 ms of each frame. Tomb Raider
+     keeps its 30 on the ASUS, 449 of 450 frames two retraces long (398
+     before). What is left on the ASUS is the drawing, 21 ms of 28.
 
 ## The speed budget
 

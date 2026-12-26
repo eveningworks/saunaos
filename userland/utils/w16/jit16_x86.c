@@ -1270,7 +1270,8 @@ static void leave_on_status(struct jx *x) {
     }
 }
 
-// The call-out; `five`: with a fifth argument, `extra` in r8d (jit16_gpm_far()'s target).
+// The call-out; `five`: with a fifth argument in r8d, `extra` (1, jit16_gpm_far()'s target) or eax as it
+// is (2, an access's arena offset).
 static void callout_emit(struct jx *x, uint32_t next, uint32_t arg, int five, uint32_t extra, const void *fn) {
     struct em *e = &x->e;
     spill(x);
@@ -1281,7 +1282,8 @@ static void callout_emit(struct jx *x, uint32_t next, uint32_t arg, int five, ui
     b1(e, 0xBE); b4(e, next);                                 // mov esi, next
     b1(e, 0xBA); b4(e, arg);                                  // mov edx, op (or a MOVS's shape)
     b1(e, 0x49); b1(e, 0x8D); b1(e, 0x8F); b4(e, x->insn);    // lea rcx, [r15 + index]: done, not counted
-    if (five) { b1(e, 0x41); b1(e, 0xB8); b4(e, extra); }    // mov r8d, extra
+    if (five == 2) { b1(e, 0x41); b1(e, 0x89); b1(e, 0xC0); } // mov r8d, eax
+    else if (five) { b1(e, 0x41); b1(e, 0xB8); b4(e, extra); }   // mov r8d, extra
     b1(e, 0x48); b1(e, 0xB8); b8(e, (uint64_t)(uintptr_t)fn);  // mov rax, jit16_callout (or jit16_movs)
     b1(e, 0xFF); b1(e, 0xD0);                                 // call rax
     b1(e, 0x49); b1(e, 0xC7); b1(e, 0xC7); b4(e, (uint32_t)-(int32_t)x->insn);   // mov r15, -index
@@ -1299,7 +1301,7 @@ static void callout_to(struct jx *x, uint32_t next, uint32_t arg, callout_fn *fn
 // so the interpreter doing it from its start is as exact. The emitted access is jumped over; the
 // window's path joins it after, flags written back on both (pend 0, or the exit as before: a block's
 // end, or flags still in the host's, leave as they did). `ended`: the instruction ends the block.
-static void window_callout(struct jx *x, int op, int ended) {
+static void window_callout(struct jx *x, const struct jop *o, int ended) {
     struct em *e = &x->e;
     int n = x->nwin;
     x->nwin = 0;
@@ -1314,7 +1316,9 @@ static void window_callout(struct jx *x, int op, int ended) {
     b1(e, 0xE9); b4(e, 0);                                    // jmp past the window's path
     uint32_t over = pos(e) - 4;
     for (int k = 0; k < n; k++) patch32(e, x->win[k].at, pos(e));
-    callout_to(x, x->next, (uint32_t)op, jit16_callout);
+    // Every window jump leaves the arena offset in eax (check_tail()); MOV's store needs no more.
+    if (o->op == 0x89) callout_emit(x, x->next, (uint32_t)(size_of(o, 1) << 8 | o->reg), 2, 0, (const void *)jit16_card_store);
+    else callout_to(x, x->next, (uint32_t)o->op, jit16_callout);
     patch32(e, over, pos(e));
 }
 
@@ -2697,7 +2701,7 @@ uint32_t jit16_translate(struct cpu16 *c, struct jblock *b, const uint8_t *host,
         spin_note(x, &o);
         x->nwin = 0;
         int r = insn(x, &o);
-        if (r && !e->bad) window_callout(x, o.op, r == 2);
+        if (r && !e->bad) window_callout(x, &o, r == 2);
         if (!r || e->bad) {                                  // undone: called out, or the block ends here
             e->p = mark;
             e->bad = 0;

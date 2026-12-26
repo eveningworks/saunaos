@@ -25,7 +25,7 @@ Searching every area at once: `grep -rn WORD docs/conventions/`.
 |---|---|---|
 | The kernel: memory | [`kernel-memory.md`](kernel-memory.md) | 39 |
 | The kernel: processes, init, signals and sandboxes | [`kernel-processes.md`](kernel-processes.md) | 63 |
-| The kernel: scheduling, waiting and locks | [`kernel-scheduling.md`](kernel-scheduling.md) | 60 |
+| The kernel: scheduling, waiting and locks | [`kernel-scheduling.md`](kernel-scheduling.md) | 61 |
 | The kernel: system calls, files and queries | [`kernel-interfaces.md`](kernel-interfaces.md) | 31 |
 | The kernel: networking | [`kernel-network.md`](kernel-network.md) | 96 |
 | The kernel: drivers, hardware and time | [`kernel-hardware.md`](kernel-hardware.md) | 144 |
@@ -39,4 +39,4 @@ Searching every area at once: `grep -rn WORD docs/conventions/`.
 | The shell, the console, and line editing | [`shell.md`](shell.md) | 53 |
 | The build, the userland layout, and releases | [`build.md`](build.md) | 83 |
 
-<!-- 1249 conventions. -->
+<!-- 1250 conventions. -->

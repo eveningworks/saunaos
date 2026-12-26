@@ -737,6 +737,7 @@ static int run_file(int argc, char **argv) {
                (unsigned long long)js->lookup_miss);
     if (js && jit_stats) printf("jit %llu MOVS copied in one piece\n", (unsigned long long)js->movs);
     if (js && jit_stats) printf("jit %llu IN and OUT done in a block\n", (unsigned long long)js->ports);
+    if (js && jit_stats) printf("jit %llu stores to the 3D card done in a block\n", (unsigned long long)js->card_stores);
     if (js && jit_stats) printf("jit %llu wait loops passed idle\n", (unsigned long long)js->waits);
     if (js && jit_stats)
         printf("jit %llu far transfers in 16-bit protected mode taken in a block (%llu without decoding, %llu on through "
@@ -783,6 +784,7 @@ static int run_file(int argc, char **argv) {
                vc.pixels ? (double)vc.draw_tsc / (double)vc.pixels : 0.0,
                vc.table_pixels + vc.generic_pixels
                    ? 100.0 * (double)vc.table_pixels / (double)(vc.table_pixels + vc.generic_pixels) : 0.0);
+        if (voodoo16_threads) printf("3d %llu swaps done before their retrace\n", (unsigned long long)vc.early);
     }
     static struct dos16_screen s;
     dos16_snapshot(&g_d, &s);

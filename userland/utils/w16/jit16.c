@@ -857,6 +857,28 @@ uint32_t jit16_port(struct cpu16 *c, uint32_t next, uint32_t how, uint64_t done)
     return 0;
 }
 
+// No x87 parked: the 3D card's wr is integer code (cpu16.h's mmio[]). Glide streams a game's textures
+// through here, Screamer 2 some 75,000 stores a frame.
+uint32_t jit16_card_store(struct cpu16 *c, uint32_t next, uint32_t how, uint64_t done, uint32_t at) {
+    struct jit16 *j = c->jit;
+    const struct cpu16_mmio *m = &c->mmio[CPU16_MMIO_3D];
+    unsigned size = 1u << (how >> 8);
+    if (m->len < size || at - m->lo > m->len - size) return jit16_callout(c, next, 0x89, done);
+    c->steps += done;                    // the card sees the time it runs at (the retrace)
+    j->st.run_insns += done;
+    uint32_t gen = c->desc_gen, v = c->r[how & 7].e;
+    uint64_t dropped = j->st.invalidated + j->st.flushes, steps = c->steps;
+    j->st.card_stores++;
+    m->wr(c, at, size == 4 ? v : v & 0xFFFF, size);
+    c->ip = next;
+    // Its stall (the ring full) eating the rest of the run, and the rest as jit16_port() leaves.
+    if (c->cut || c->desc_gen != gen || j->st.invalidated + j->st.flushes != dropped || past_fit(c, steps)) {
+        j->st.callout_exit++;
+        return 1;
+    }
+    return 0;
+}
+
 // A FAR TRANSFER IN w16's OWN PROTECTED MODE -- far CALL and JMP, RETF, IRET, and INT n where `intr`
 // only delivers (the DPMI host's) -- done by the interpreter from inside a 16-bit block, which then
 // goes on into the block for the new CS:IP through the jump cache (jit16_x86.c's pm_far(), QEMU's

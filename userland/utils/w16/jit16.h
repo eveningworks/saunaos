@@ -52,6 +52,7 @@ struct jit16_stats {
     uint64_t gpm_memo_miss;     // ...and parsed, its selector's slot made again (jit16_gpm_put())
     uint64_t waits;             // wait loops found waiting: a pass that changed nothing (jit16_spin())
     uint64_t ports;             // IN and OUT a block did through jit16_port(), not counted in callout[]
+    uint64_t card_stores;       // stores to the 3D card a block did through jit16_card_store(), nor these
 };
 
 // Turns the JIT on for `c` (whose linear arena, if any, is set already). `threshold`: how many

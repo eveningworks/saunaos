@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 16 | 8 |
 | [Storage](#storage) | 96 | 88 |
-| [The GUI](#the-gui) | 273 | 461 |
+| [The GUI](#the-gui) | 275 | 461 |
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 56 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 49 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **709** | **1196** |
+| **Total** | **711** | **1196** |
 <!-- END at-a-glance -->
 
 
@@ -859,7 +859,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 ### Running DOS programs (the DOS layer)
 **Needs:** nothing -- `docs/design/dos-design.md`'s choices are made (2026-12-02) and stages 0, 1, 1b and 2 and the mouse are built (2026-12-03), stage 3's sound, stage 4's DPMI host, stage 5's launcher and VESA (2026-12-04), stage 6's real-mode JIT (2026-12-06), a program's own protected mode -- unreal mode and the raw switch (2026-12-07): our own layer on w16's CPU, inside `w16`.
-**Status (2026-12-26; `dos:`):** last shipped: a WfW far transfer done whole from its far site, which remembers CS's entry (`jit16.c`; WinTach's work 6.47 s to 5.51 s); before it View > Reduce flicker. Next: a DOS VM's own mouse, a full Global EMM Import, the Voodoo with Screamer 2.
+**Status (2026-12-26; `dos:`):** last shipped: Screamer 2 on the Voodoo, its races 35 frames a second on the ASUS (`voodoo-design.md`); before it a WfW far transfer done whole from its far site. Next: the Voodoo with Redguard, a DOS VM's own mouse, a full Global EMM Import.
 
 - [ ] The DOS Sound Blaster lacks the MPU-401's intelligent mode, MIDI input, E2h's DMA identification and the ASP; recording gives silence
 - [ ] `dos16_hostcheck.py --positive-control`: 14 of 397 controls were not red (2026-12-21), seven for moved code; one mended since
@@ -901,6 +901,8 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] DOS: the FCB calls raise no INT 24h for a drive with no disc (they answer FFh at once), nor do the shell's own DIR and TYPE
 - [ ] DOS: a 3dfx Voodoo 1 for Glide games (Tomb Raider's 3Dfx build) -- an emulated card that 3dfx's own glide2x.ovl drives
 - [ ] DOS: the Voodoo's pixels generated at run time for a mode the compiled table lacks (86Box's shape) -- a game no recording has listed
+- [ ] DOS: a load from the 3D card's window done in the block, as a store is -- most of what Screamer 2 still hands the interpreter
+- [ ] DOS: Screamer 2's low-resolution software build (START65L.EXE) draws in the top 40% of the picture -- cause not established
 
 *65 done -- [roadmap-done.md](roadmap-done.md#running-dos-programs-the-dos-layer)*
 

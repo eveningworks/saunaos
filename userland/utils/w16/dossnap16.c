@@ -101,6 +101,7 @@ static void clear_pointers(struct dos16 *t) {
     t->voodoo = 0;
     t->xms = 0;
     t->ems = 0;
+    t->pic_to = 0;
 }
 
 static void save_desc(struct snap16_w *w, const struct dos16 *d, const struct cpu16_desc *x, const char *what) {
@@ -229,6 +230,8 @@ static int restore(struct dos16 *d, struct snap16_r *r) {
     c->lin = f->lin;
     for (int i = 0; i < CPU16_MMIO_SLOTS; i++) c->mmio[i].rd = f->mmio[i].rd, c->mmio[i].wr = f->mmio[i].wr;
     d->mem = fresh->mem;
+    d->pic_to = 0;                                    // the window asks again; an older file holds its saver's pointer
+    d->pic_ready = 0;
     d->sb.midi_sf2 = fresh->sb.midi_sf2;
     int bad_arena = c->lin_size != f->lin_size || c->lin_origin != f->lin_origin;
     free(fresh);

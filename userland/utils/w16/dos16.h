@@ -1090,6 +1090,7 @@ struct voodoo16_counts {
     uint64_t cpu_wait_ns, cpu_waits, park_ns, idle_ns;   // voodoo16_internal.h's fields of those names
     uint64_t frame_hist[VOODOO16_FRAME_BUCKETS], busy_hist[VOODOO16_BUSY_BUCKETS];
     uint64_t table_pixels, generic_pixels;       // triangles' pixels by a span compiled for their mode, or not
+    uint64_t early;                                 // swaps done before their retrace, the next frame drawn meanwhile
 };
 void voodoo16_counts(const struct dos16 *d, struct voodoo16_counts *c);
 // keyscript16.c: a script typed into the machine (`w16 --keys`, `dos16_check run --keys`) -- its syntax

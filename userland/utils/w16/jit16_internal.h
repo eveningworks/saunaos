@@ -175,6 +175,11 @@ enum { JIT_SREG_MOV, JIT_SREG_SP16, JIT_SREG_SP32, JIT_SREG_R16, JIT_SREG_R32 };
 #define JIT_PORT_OUT 0x40000u
 #define JIT_PORT_DX  0x80000u
 uint32_t jit16_port(struct cpu16 *c, uint32_t next, uint32_t how, uint64_t done);
+
+// MOV [mem], reg (89h) whose access, already checked, touches a device's window at arena offset `at`:
+// into the 3D card's it is one call of its wr, without the decoding; any other is jit16_callout()'s.
+// `how`: the register, and the size (1 word, 2 dword) << 8. Returns as jit16_callout().
+uint32_t jit16_card_store(struct cpu16 *c, uint32_t next, uint32_t how, uint64_t done, uint32_t at);
 #define JIT_SREG_BLOCK32 0x80u
 uint32_t jit16_sreg(struct cpu16 *c, uint32_t how, uint32_t sel, uint32_t val, uint32_t next);
 
