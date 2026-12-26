@@ -13,6 +13,50 @@
 static int themed(void) { return ustyle_face(USTYLE_SCROLL_THUMB, UUI_STATE_REST) != 0; }
 static int themed_arrows(void) { return themed() && ustyle_face(USTYLE_SCROLL_UP, UUI_STATE_REST); }
 
+int uui_scrollbar_themed(void) { return themed(); }
+
+static struct {
+    int listening;             // a press is being handed out: a hit test now is that press's
+    enum uui_scrollbar_zone zone;   // UUI_SB_UP or _DOWN while an arrow is held, else NONE
+    int horiz, x, y, w, h;     // the bar's strip
+    int off;                   // the pointer has left the arrow
+} g_arrow;
+
+void uui_scrollbar_press_begin(void) {
+    g_arrow.zone = UUI_SB_NONE;
+    g_arrow.listening = 1;
+}
+
+int uui_scrollbar_press_end(void) {
+    g_arrow.listening = 0;
+    return g_arrow.zone != UUI_SB_NONE;
+}
+
+int uui_scrollbar_press_over(void) {
+    int was = g_arrow.zone != UUI_SB_NONE && !g_arrow.off;
+    g_arrow.zone = UUI_SB_NONE;
+    return was;
+}
+
+int uui_scrollbar_press_motion(int px, int py, int held) {
+    if (g_arrow.zone == UUI_SB_NONE) return 0;
+    if (!held) return uui_scrollbar_press_over();   // the release was never heard
+    int a = uui_scrollbar_arrow_h(g_arrow.horiz ? g_arrow.h : g_arrow.w), x = g_arrow.x, y = g_arrow.y;
+    if (g_arrow.zone == UUI_SB_DOWN) {
+        if (g_arrow.horiz) x += g_arrow.w - a;
+        else               y += g_arrow.h - a;
+    }
+    int off = !uui_hit(x, y, g_arrow.horiz ? a : g_arrow.w, g_arrow.horiz ? g_arrow.h : a, px, py);
+    if (off == g_arrow.off) return 0;
+    g_arrow.off = off;
+    return 1;
+}
+
+static int arrow_down(int x, int y, int w, int h, int horiz, enum uui_scrollbar_zone zone) {
+    return g_arrow.zone == zone && !g_arrow.off && g_arrow.horiz == horiz &&
+           g_arrow.x == x && g_arrow.y == y && g_arrow.w == w && g_arrow.h == h;
+}
+
 // The TRACK -- the part of the bar the thumb can occupy. With arrows
 // on, it is the strip between them. Everything below works in track
 // coordinates, so the arrows cost one substitution rather than a
@@ -177,8 +221,10 @@ static int draw_themed(struct ugfx_surface *s, int x, int y, int w, int h,
     if (tkh < len) {
         int a = uui_scrollbar_arrow_h(thick);
         unsigned st = fits ? UUI_STATE_DISABLED : UUI_STATE_REST;
-        const struct ustyle_face *lo = ustyle_face(horiz ? USTYLE_SCROLL_LEFT : USTYLE_SCROLL_UP, st);
-        const struct ustyle_face *hi = ustyle_face(horiz ? USTYLE_SCROLL_RIGHT : USTYLE_SCROLL_DOWN, st);
+        unsigned up = !fits && arrow_down(x, y, w, h, horiz, UUI_SB_UP) ? UUI_STATE_PRESSED : st;
+        unsigned dn = !fits && arrow_down(x, y, w, h, horiz, UUI_SB_DOWN) ? UUI_STATE_PRESSED : st;
+        const struct ustyle_face *lo = ustyle_face(horiz ? USTYLE_SCROLL_LEFT : USTYLE_SCROLL_UP, up);
+        const struct ustyle_face *hi = ustyle_face(horiz ? USTYLE_SCROLL_RIGHT : USTYLE_SCROLL_DOWN, dn);
         if (lo) ustyle_draw(s, lo, x, y, horiz ? a : w, horiz ? h : a, face);
         if (hi) ustyle_draw(s, hi, horiz ? x + w - a : x, horiz ? y : y + h - a, horiz ? a : w, horiz ? h : a, face);
     }
@@ -255,8 +301,16 @@ enum uui_scrollbar_zone uui_scrollbar_hit(int x, int y, int w, int h,
     // Arrows answer even when everything fits, so a click on one is
     // never mistaken for a click on the track behind it.
     if (tkh < len) {
-        if (p < tky) return UUI_SB_UP;
-        if (p >= tky + tkh) return UUI_SB_DOWN;
+        enum uui_scrollbar_zone a = p < tky ? UUI_SB_UP : p >= tky + tkh ? UUI_SB_DOWN : UUI_SB_NONE;
+        if (a != UUI_SB_NONE) {
+            if (g_arrow.listening) {
+                g_arrow.zone = a;
+                g_arrow.horiz = horiz;
+                g_arrow.x = x; g_arrow.y = y; g_arrow.w = w; g_arrow.h = h;
+                g_arrow.off = 0;
+            }
+            return a;
+        }
     }
     if (total_lines <= visible_rows) return UUI_SB_NONE;
 

@@ -89,6 +89,7 @@
 #include "ui/uui_findbar.h"
 #include "ui/uui_anim.h"
 #include "ui/uui_sbar.h"
+#include "ui/uui_scrollbar.h"
 #include "ui/uui_builder.h"   // struct uui_builder_name: terminal.ui's command words
 #include <unistd.h>   // chdir/getcwd, around a new tab's spawn
 #include "keyboard.h"
@@ -368,6 +369,10 @@ static int bar_w(void) {
     return w;
 }
 
+// What the grid gives up to the bar: nothing to one that floats, the whole
+// strip to one the theme draws, which would hide the last columns for good.
+static int bar_gutter(void) { return uui_scrollbar_themed() ? bar_w() : 0; }
+
 // The Session panel's width while it is open, in the UI face for the
 // same reason as bar_w(). The grid gives it room rather than being
 // covered (docs/gui-guidelines.md's side panel).
@@ -391,12 +396,14 @@ static int grid_right(int win_w) { return win_w - panel_w(); }
 // margin (TERM_MARGIN is wider), over no text; under the pointer or a
 // drag it widens over the last column. The one place the reserved strip
 // of docs/gui-guidelines.md's rule 0 is waived, for a column of text.
-// This rect is the full bar, and the hover zone.
+// This rect is the full bar, and the hover zone. A theme's opaque bar has
+// a strip of its own at the window's edge instead (bar_gutter()).
 static void bar_rect(int win_w, int win_h, int *x, int *y, int *w, int *h) {
+    int own = bar_gutter() > 0, m = own ? 0 : g_margin;
     *w = bar_w();
-    *x = grid_right(win_w) - *w - 2;
-    *y = chrome_h() + g_margin;
-    *h = win_h - *y - g_margin;
+    *x = grid_right(win_w) - *w - (own ? 0 : 2);
+    *y = chrome_h() + m;
+    *h = win_h - *y - m;
     if (*h < 1) *h = 1;
 }
 
@@ -1277,7 +1284,7 @@ static void size_changed(int w, int h) {
     // THE GUTTER COMES OFF THE WIDTH, and default_size() adds it back --
     // the two are inverses and a bar counted in only one of them is a
     // window that opens one column narrower than it asks for.
-    int cols = (grid_right(w) - 2 * g_margin) / cw;   // the bar floats (bar_rect)
+    int cols = (grid_right(w) - 2 * g_margin - bar_gutter()) / cw;
     if (rows < 2) rows = 2;
     if (cols < 8) cols = 8;
     if (rows == g_rows && cols == g_cols) return;
@@ -2087,7 +2094,7 @@ static int on_close_cb(struct uapp *a) {
 // g_menu -- chrome_h() is safe only because both halves of it are pure
 // font arithmetic.
 static void default_size(int *w, int *h) {
-    *w = g_conf.cols * cell_w() + 2 * g_margin + panel_w();
+    *w = g_conf.cols * cell_w() + 2 * g_margin + bar_gutter() + panel_w();
     *h = g_conf.rows * cell_h() + chrome_h() + 2 * g_margin;
 }
 

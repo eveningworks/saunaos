@@ -138,6 +138,27 @@ void uui_scrollbar_draw_overlay(struct ugfx_surface *s, int x, int y, int w, int
 int uui_scrollbar_flip(int total, int visible, int offset);
 // The overlay thumb's colour at `wide` -- for a test reading its pixels.
 uint32_t uui_scrollbar_overlay_thumb(uint32_t ground, uint32_t ink, int wide);
+// The theme draws the bar: across the whole strip, trough and all, at every
+// moment -- so it covers what is under it, and a widget that lets the thin
+// bar float over its rows gives this one a strip of its own.
+int uui_scrollbar_themed(void);
+
+// --- an arrow held down (uapp's; the host harness calls them as it does) -----
+//
+// ONE POINTER, SO ONE ARROW: a press that a bar answers with UUI_SB_UP/DOWN
+// is remembered here, by the bar's rect, and every painter above draws that
+// arrow `pressed` until the button comes up -- no widget keeps it, and none
+// can leave it stuck down. As Windows does, it comes up while the pointer is
+// off it and goes down again on the way back.
+//
+// Around a primary press being handed out: begin forgets the last one, end
+// says whether an arrow went down. The other two say whether it looks
+// different now -- each 1 is a frame owed.
+void uui_scrollbar_press_begin(void);
+int  uui_scrollbar_press_end(void);
+int  uui_scrollbar_press_motion(int px, int py, int held);
+int  uui_scrollbar_press_over(void);
+
 // The overlay strip's width: a row less than a line, in the face
 // selected -- measure it in the interface face.
 int uui_scrollbar_overlay_width(void);

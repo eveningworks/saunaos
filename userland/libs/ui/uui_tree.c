@@ -3,6 +3,7 @@
 #include "ui/uui_tree.h"
 #include "ui/uui_route.h" // UUI_NOWHERE -- a drag_over's leave
 #include "ui/uui_widget.h"
+#include "ui/uui_scrollbar.h"
 #include "keyboard.h" // KEY_* codes, as delivered by WIN_EV_KEY
 #include "base/udclick.h" // a double-click toggles a branch
 #include "media/icon_cache.h" // icon_get() -- a node may carry an icon
@@ -381,17 +382,21 @@ int uui_tree_scrollbar_visible(const struct uui_tree *t) {
     return uui_tree_visible_count(t) > uui_tree_visible_rows(t);
 }
 
+// THE BAR FLOATS: a sidebar's (`bar_overlay`), unless the theme draws the
+// bar -- that one is opaque, so it takes its strip like any other.
+static int floats(const struct uui_tree *t) { return t->bar_overlay && !uui_scrollbar_themed(); }
+
 static int tree_bar_x(const struct uui_tree *t) { return t->x + t->w - uui_sbar_width(); }
-// The bar's inset from the box's top and bottom (`bar_overlay`).
+// The bar's inset from the box's top and bottom while it floats.
 static int tree_bar_inset(const struct uui_tree *t) {
-    int in = t->bar_overlay ? ugfx_px(6) : 0;
+    int in = floats(t) ? ugfx_px(6) : 0;
     return 2 * in < t->h ? in : 0;
 }
 // An overlay bar's thin thumb floats inside the rows' right margin, off the
 // box's edge (the divider beside it), as Windows 11's and GTK 4's do.
 static void tree_bar_place(const struct uui_tree *t, struct uui_sbar *b, int bw) {
-    int in = tree_bar_inset(t), side = t->bar_overlay ? ugfx_px(3) : 0;
-    b->floats = t->bar_overlay;
+    int in = tree_bar_inset(t), side = floats(t) ? ugfx_px(3) : 0;
+    b->floats = floats(t);
     uui_sbar_place(b, t->x + t->w - bw - side, t->y + in, t->h - 2 * in);
 }
 
@@ -399,7 +404,7 @@ static void tree_bar_place(const struct uui_tree *t, struct uui_sbar *b, int bw)
 // NONE for an overlay bar, which floats over them -- a sidebar whose rows
 // narrowed by a bar drawn three pixels wide had a gap beside every pill.
 static int tree_reserve(const struct uui_tree *t) {
-    return !t->bar_overlay && uui_tree_scrollbar_visible(t) ? uui_sbar_width() : 0;
+    return !floats(t) && uui_tree_scrollbar_visible(t) ? uui_sbar_width() : 0;
 }
 
 // The bar in ROWS, filled in before anything asks it.
@@ -440,7 +445,7 @@ void uui_tree_natural_size(const struct uui_tree *t, int *out_w, int *out_h) {
                 ugfx_text_width(t->nodes[i].label);
         if (w > widest) widest = w;
     }
-    if (out_w) *out_w = UUI_TREE_PAD_X * 2 + widest + (t->bar_overlay ? 0 : uui_sbar_width());
+    if (out_w) *out_w = UUI_TREE_PAD_X * 2 + widest + (floats(t) ? 0 : uui_sbar_width());
     if (out_h) *out_h = uui_tree_row_h(t) * (t->count > 0 ? t->count : 1);
 }
 
@@ -512,7 +517,7 @@ void uui_tree_draw(struct ugfx_surface *s, const struct uui_tree *t) {
     for (int n = 0; n < t->count && meters; n++) {
         const struct uui_tree_node *m = &t->nodes[n];
         if (!m->meter_on) continue;
-        int room = t->x + t->w - (t->bar_overlay ? 0 : uui_sbar_width()) - UUI_TREE_PAD_X - (rounded ? 6 : 0)
+        int room = t->x + t->w - (floats(t) ? 0 : uui_sbar_width()) - UUI_TREE_PAD_X - (rounded ? 6 : 0)
                  - (row_text_x(t, n) + ugfx_text_width(m->label) + 6)
                  - (m->note ? ugfx_text_width(m->note) + 6 : 0)
                  - (m->action ? action_size(t) + 4 : 0);
@@ -749,7 +754,7 @@ void uui_tree_draw(struct ugfx_surface *s, const struct uui_tree *t) {
 
 int uui_tree_hit(const struct uui_tree *t, int cx, int cy) {
     if (cx < t->x || cx >= t->x + t->w || cy < t->y || cy >= t->y + t->h) return -1;
-    if (!t->bar_overlay && uui_tree_scrollbar_visible(t) && cx >= tree_bar_x(t)) return -1;   // an overlay bar takes its own presses first
+    if (!floats(t) && uui_tree_scrollbar_visible(t) && cx >= tree_bar_x(t)) return -1;   // an overlay bar takes its own presses first
     // Mid-glide the rows sit `disp` px from their resting place; floor
     // division, since a row above `top` shows through a positive one.
     int rh = uui_tree_row_h(t);
@@ -805,7 +810,7 @@ int uui_tree_press(struct uui_tree *t, int cx, int cy) {
     // AN OVERLAY BAR'S STRIP LIES OVER THE ROWS' RIGHT END, and a row's
     // action button there (Eject) keeps its clicks: asked the bar first,
     // the button's right half paged the column instead.
-    if (t->bar_overlay) {
+    if (floats(t)) {
         t->action_press = action_at(t, cx, cy);
         if (t->action_press >= 0) return 1;
     }
@@ -981,7 +986,7 @@ static int tree_motion_op(void *w, int cx, int cy, unsigned buttons) {
 
 static int tree_motion_inner(struct uui_tree *t, int cx, int cy, unsigned buttons, int *bar) {
     if (t->sb.grab >= 0) { *bar = 1; return uui_tree_drag(t, cx, cy); }
-    if (t->bar_overlay && !buttons && action_at(t, cx, cy) >= 0) {
+    if (floats(t) && !buttons && action_at(t, cx, cy) >= 0) {
         // Over an action button under the overlay strip: the button lights,
         // the bar goes thin -- as a press there is the button's (above).
         int lr = uui_sbar_leave(tree_sbar(t));

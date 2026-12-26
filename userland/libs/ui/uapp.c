@@ -1354,6 +1354,7 @@ static void dispatch(struct uapp *a, const struct win_event *in) {
         // (Minesweeper flags a cell). `mods` is TWO fields
         // (WIN_MOUSE_MODS_SHIFT): the buttons now down, and the keys held.
         if (WIN_MOUSE_BUTTONS(ev->mods) & 0x1) {
+            uui_scrollbar_press_begin();
             drag_rec_press();
             top_press(&a->top, ev->a, ev->b, WIN_MOUSE_MODS(ev->mods));
             if (d->buttons && uui_button_group_press(d->buttons, ev->a, ev->b)) a->top.dirty = 1;
@@ -1367,6 +1368,9 @@ static void dispatch(struct uapp *a, const struct win_event *in) {
         // on_release still hears the press end.
         a->press_heard = 1;
         if (d->on_press) d->on_press(a, ev->a, ev->b, ev->mods);
+        // An arrow of a scroll bar went down -- also at the end of its run,
+        // where nothing scrolled and no widget asked for the frame.
+        if (uui_scrollbar_press_end()) a->top.dirty = 1;
         break;
 
     case WIN_EV_MOUSE_MOVE: {
@@ -1375,6 +1379,7 @@ static void dispatch(struct uapp *a, const struct win_event *in) {
         // Masked to the PRIMARY button, as the press is: a drag with only
         // the secondary held is hover with something else held down.
         unsigned held = ev->mods & 0x1;
+        if (uui_scrollbar_press_motion(ev->a, ev->b, held != 0)) a->top.dirty = 1;
         unsigned long long t0 = held && g_drag_rec.on ? sys_monotonic_ns() : 0;
         int was_dragging = a->top.router.count && uui_router_drag_active(&a->top.router);
         top_motion(&a->top, ev->a, ev->b, held, WIN_MOUSE_MODS(ev->mods));
@@ -1425,6 +1430,7 @@ static void dispatch(struct uapp *a, const struct win_event *in) {
             if (tell) d->on_release(a, ev->a, ev->b, ev->mods);
             break;
         }
+        if (uui_scrollbar_press_over()) a->top.dirty = 1;
         if (top_routes(&a->top)) {
             int was_dragging = uui_router_drag_active(&a->top.router);
             top_release(&a->top, ev->a, ev->b);

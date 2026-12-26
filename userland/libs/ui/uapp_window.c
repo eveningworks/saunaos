@@ -4,6 +4,7 @@
 #include "base/ugrow.h"
 #include <stdlib.h>
 #include "ui/uui_caret.h"
+#include "ui/uui_scrollbar.h"
 
 // The caret this frame drew, told to the compositor when it moved
 // (WIN_REQ_CARET_RECT) -- text-input-v3's set_cursor_rectangle.
@@ -1018,8 +1019,10 @@ void dlg_dispatch(struct uapp_window *w, const struct win_event *ev) {
         w->top.mouse_x = ev->a;
         w->top.mouse_y = ev->b;
         if (WIN_MOUSE_BUTTONS(ev->mods) & 0x1) {
+            uui_scrollbar_press_begin();   // uapp.c's dispatch() says what these are
             top_press(&w->top, ev->a, ev->b, WIN_MOUSE_MODS(ev->mods));
             if (d->on_press) d->on_press(w, ev->a, ev->b, WIN_MOUSE_BUTTONS(ev->mods));
+            if (uui_scrollbar_press_end()) w->top.dirty = 1;
         } else if (WIN_MOUSE_BUTTONS(ev->mods) &&
                  !((WIN_MOUSE_BUTTONS(ev->mods) & 0x2) && top_secondary(&w->top, ev->a, ev->b, 0)) &&
                  !((WIN_MOUSE_BUTTONS(ev->mods) & 0x4) && top_middle(&w->top, ev->a, ev->b, 0)) &&
@@ -1040,6 +1043,7 @@ void dlg_dispatch(struct uapp_window *w, const struct win_event *ev) {
         }
         w->top.mouse_x = ev->a;
         w->top.mouse_y = ev->b;
+        if (uui_scrollbar_press_motion(ev->a, ev->b, ev->mods & 0x1)) w->top.dirty = 1;
         if (d->on_motion) d->on_motion(w, ev->a, ev->b, WIN_MOUSE_BUTTONS(ev->mods));
         if (!top_routes(&w->top)) return;
         top_motion(&w->top, ev->a, ev->b, ev->mods & 0x1, WIN_MOUSE_MODS(ev->mods));
@@ -1063,6 +1067,7 @@ void dlg_dispatch(struct uapp_window *w, const struct win_event *ev) {
         if ((other & 0x4) && top_middle(&w->top, ev->a, ev->b, 1)) other &= ~0x4u;
         if (other && d->on_button) d->on_button(w, ev->a, ev->b, now, 1);
         if (rel & 0x1) {
+            if (uui_scrollbar_press_over()) w->top.dirty = 1;
             top_release(&w->top, ev->a, ev->b);
             int drop = drags ? drag_released(w->app, &w->top, was_dragging) : 0;
             if (drop && d->on_widget) d->on_widget(w, drop, UUI_REASON_DROP);

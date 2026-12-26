@@ -400,8 +400,22 @@ CONTROLS = [
      ["sectionpage"]),
     # A sidebar's overlay bar reserving a classic bar's width: a gap between the pill and the thumb.
     ("userland/libs/ui/uui_tree.c",
-     "    return !t->bar_overlay && uui_tree_scrollbar_visible(t) ? uui_sbar_width() : 0;",
+     "    return !floats(t) && uui_tree_scrollbar_visible(t) ? uui_sbar_width() : 0;",
      "    return uui_tree_scrollbar_visible(t) ? uui_sbar_width() : 0;",
+     ["treebar"]),
+    # The same bar floating under a theme that draws it: an opaque trough over a drive's free space.
+    ("userland/libs/ui/uui_tree.c",
+     "return t->bar_overlay && !uui_scrollbar_themed();",
+     "return t->bar_overlay;",
+     ["treebar"]),
+    # A scroll bar's arrow that never looks pressed; one that stays down with the pointer off it.
+    ("userland/libs/ui/uui_scrollbar.c",
+     "            if (g_arrow.listening) {",
+     "            if (0) {",
+     ["treebar"]),
+    ("userland/libs/ui/uui_scrollbar.c",
+     "    if (off == g_arrow.off) return 0;",
+     "    return 0;",
      ["treebar"]),
     # A tab's cross at half a line, the hairline diagonal it was: "way too small".
     ("userland/libs/ui/uui_tabs.c",

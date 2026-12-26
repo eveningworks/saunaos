@@ -150,7 +150,8 @@ struct uui_tree {
     int dmg_a, dmg_b;                // the hot rows a hover left and entered, -1; OWNED (the damage op)
     // A SIDEBAR'S BAR: thin at rest whatever desktop.scrollbars says (the
     // groove only under the pointer) and inset from the box's top and
-    // bottom, so it never runs flush into the chrome above or below.
+    // bottom, so it never runs flush into the chrome above or below. A theme
+    // that draws the bar gets it flush, in a strip of its own.
     int bar_overlay;
     // A DOUBLE-CLICK ON A PARENT'S ROW EXPANDS OR COLLAPSES IT -- Explorer,
     // regedit, Qt's expandsOnDoubleClick. On by default; an app giving a

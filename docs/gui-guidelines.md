@@ -381,14 +381,22 @@ stops short of it, so the thumb never covers text (chosen over a bar
 floating on the content, 2026-10-10) -- except the Terminal, whose resting
 thumb fits in its margin and whose bar widens over the last column, so
 its grid keeps that column -- and stays thin at rest even under Always
-(`UUI_SCROLLBAR_FLOATS`), or the groove would hide that column's text. A scrolling view gets all of this, and
+(`UUI_SCROLLBAR_FLOATS`), or the groove would hide that column's text; a
+sidebar's floats the same way. **A THEME THAT DRAWS THE BAR (Classic 95)
+ENDS THE FLOATING**: its trough is opaque, so a view whose bar floats asks
+`uui_scrollbar_themed()` and gives it a strip of its own, flush with the
+box's edges -- the File Manager's places hid a drive's free space. A scrolling view gets all of this, and
 points 1-5 below, by embedding `uui_sbar` (`ui/uui_sbar.h`) -- every
 list-shaped widget and the Terminal do, so they cannot drift apart.
 
 **3. The trough pages, the thumb drags, the arrows step.** A press on
 the track above the thumb goes back one visible page, below it forward
 one page, and a stepper arrow (where the app asks for them) moves one
-line. Three zones, three different amounts. A trough click that jumps
+line. Three zones, three different amounts. **An arrow held down is drawn
+pressed, and no widget has to say so**: `uui_scrollbar_hit()` answering an
+arrow during a press records it, uapp ends it at the release
+(`uui_scrollbar_press_begin()`), and it comes up while the pointer is off
+it, as in Windows. A trough click that jumps
 straight to the clicked position instead of paging is a different
 convention -- macOS offers it as an option, KDE as `scrollbarLeftClick`
 -- and this toolkit deliberately pages, so don't "fix" it to jump.

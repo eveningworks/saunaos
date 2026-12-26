@@ -9,6 +9,7 @@
 #include "base/udclick.h"
 #include "ui/utheme.h"
 #include "ui/uui_anim.h"
+#include "ui/uui_scrollbar.h"
 
 void (*uitest_report)(int ok, const char *what);
 const char *uitest_case;
@@ -165,7 +166,9 @@ int uitest_press_at(struct uitest_win *win, int x, int y) {
     win->mouse_y = y;
     int changed = 0;
     udclick_note_press();   // as uapp does
+    uui_scrollbar_press_begin();
     int id = uui_router_press(&win->router, x, y, 0, &changed);
+    uui_scrollbar_press_end();
     if (win->focus) uui_focus_click(win->focus, x, y);
     return note(win, id, changed);
 }
@@ -175,6 +178,7 @@ int uitest_motion_at(struct uitest_win *win, int x, int y, unsigned buttons) {
     win->mouse_x = x;
     win->mouse_y = y;
     int changed = 0;
+    uui_scrollbar_press_motion(x, y, buttons & 1);
     int id = uui_router_motion(&win->router, x, y, buttons, 0, &changed);
     return note(win, id, changed);
 }
@@ -184,6 +188,7 @@ int uitest_release_at(struct uitest_win *win, int x, int y) {
     win->mouse_x = x;
     win->mouse_y = y;
     int changed = 0;
+    uui_scrollbar_press_over();
     int id = uui_router_release(&win->router, x, y, &changed);
     return note(win, id, changed);
 }
