@@ -26,6 +26,7 @@
 //    which no assertion inside main() can reach.
 //
 // Prints one line per check and exits with the number of failures.
+#include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -34,6 +35,13 @@
 #include "syscall_abi.h"
 #include "tmppath.h"
 #include <heap.h>   // heap_validate(): an overflowed buffer breaks the next header
+
+#define UNSPLIT_LINES 400
+#define UNSPLIT_LINE  "w16: a program's path: 42 of 7\n"
+static void *unsplit_writer(void *f) {
+    for (int i = 0; i < UNSPLIT_LINES; i++) fprintf((FILE *)f, "%s: a program's %s: %d of %d\n", "w16", "path", 42, 7);
+    return 0;
+}
 
 static const char *p_path(void) {
     static char p[64];
@@ -164,6 +172,32 @@ int main(void) {
     // same sequence that left the file empty must now reach it at once.
     utest_check(slurp(PATH, rb, sizeof rb) == 3, "an unbuffered stream writes through");
     fclose(f);
+
+    // --- one fprintf() on an unbuffered stream is one write ----------
+    // Two threads, a stream each on one appended file: a write a
+    // character, and their lines land inside each other.
+    {
+        sys_unlink(PATH);
+        pthread_t t[2];
+        FILE *s[2];
+        for (int i = 0; i < 2; i++) {
+            s[i] = fopen(PATH, "a");
+            setvbuf(s[i], 0, _IONBF, 0);
+            pthread_create(&t[i], 0, unsplit_writer, s[i]);
+        }
+        for (int i = 0; i < 2; i++) {
+            pthread_join(t[i], 0);
+            fclose(s[i]);
+        }
+        int whole = 0, split = 0;
+        char line[64];
+        f = fopen(PATH, "r");
+        while (f && fgets(line, sizeof line, f))
+            *(strcmp(line, UNSPLIT_LINE) == 0 ? &whole : &split) += 1;
+        if (f) fclose(f);
+        utest_check(whole == 2 * UNSPLIT_LINES && split == 0,
+              "two writers' lines on unbuffered streams are whole");
+    }
 
     // --- reading, ungetc, and fgets ----------------------------------
     sys_unlink(PATH);

@@ -722,7 +722,6 @@ int sys_mkdir(struct syscall_ctx *c) {
         klog_write(KLOG_ERR "syscall: mkdir() rejected -- bad path\n");
         c->regs[14] = (uint64_t)(int64_t)err;
     } else if (fs_exists(path)) {
-        klog_write("syscall: mkdir() rejected -- already exists\n");
         c->regs[14] = (uint64_t)(int64_t)-EEXIST;
     } else if ((err = parent_dir_err(path)) != 0) {
         klog_write(err == -ENOTDIR

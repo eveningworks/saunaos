@@ -268,7 +268,7 @@ the build enforces.
 `fgets`/`fputs`/`fputc`/`getc`/`ungetc`/`fseek`/`ftell`/`rewind`/
 `fflush`/`setvbuf`/`feof`/`ferror`/`fileno`, and the `printf` family
 over them (`userland/libs/libc/stdio.c`). Buffering is the standard policy:
-unbuffered `stderr`, line-buffered on a terminal, fully buffered
+unbuffered `stderr` (a `printf()` to it still one `write()`), line-buffered on a terminal, fully buffered
 otherwise, with "is it a terminal" being Stage 0's `SYS_STAT_TTY` asked
 once per stream on first use.
 

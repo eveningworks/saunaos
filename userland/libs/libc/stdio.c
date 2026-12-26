@@ -516,8 +516,41 @@ static void stream_sink(void *ctx, const char *s, size_t n) {
     for (size_t i = 0; i < n; i++) fputc((unsigned char)s[i], f);
 }
 
+// ONE CALL IS ONE WRITE ON AN UNBUFFERED STREAM TOO, as glibc's and musl's
+// are: a write a character is a syscall a character, and another process's
+// line lands inside this one in the log.
+struct run {
+    FILE *f;
+    size_t n;
+    unsigned char b[512];
+};
+
+static void run_sink(void *ctx, const char *s, size_t n) {
+    struct run *r = (struct run *)ctx;
+    while (n) {
+        if (r->n == sizeof r->b) {
+            write_all(r->f, r->b, r->n);
+            r->n = 0;
+        }
+        size_t k = sizeof r->b - r->n < n ? sizeof r->b - r->n : n;
+        k_memcpy(r->b + r->n, s, k);
+        r->n += k;
+        s += k;
+        n -= k;
+    }
+}
+
 static int locked_vfprintf(FILE *f, const char *fmt, va_list ap) {
     if (!f || to_write(f) < 0) return -1;
+    decide_buffering(f);
+    if (unbuffered(f)) {
+        struct run r;
+        r.f = f;
+        r.n = 0;
+        size_t n = k_vcbprintf(run_sink, &r, fmt, ap);
+        write_all(f, r.b, r.n);
+        return (f->flags & F_ERR) ? -1 : (int)n;
+    }
     size_t n = k_vcbprintf(stream_sink, f, fmt, ap);
     return (f->flags & F_ERR) ? -1 : (int)n;
 }
@@ -823,9 +856,8 @@ void clearerr(FILE *f) { if (f) f->flags &= (short)~(F_EOF | F_ERR); }
 // and reporting the report.
 void perror(const char *s) {
     int e = errno;
-    if (s && *s) { fputs(s, stderr); fputs(": ", stderr); }
-    fputs(strerror(e), stderr);
-    fputc('\n', stderr);
+    int named = s && *s;
+    fprintf(stderr, "%s%s%s\n", named ? s : "", named ? ": " : "", strerror(e));
 }
 
 // C's two-choice front end to setvbuf(), with no way to report failure.
