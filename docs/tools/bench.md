@@ -95,8 +95,9 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   `perf_event_paranoid` 2. `--png` keeps the final picture. The dev
   host, 2026-12-15: 12.26 s -> 8.52 s with Windows' own far transfers in
   a block, -> 6.87 s with the program's own tables' loads by memo, 6.89 s
-  -> 6.53 s with the block after a far transfer by its site. A
-  measurement, so in no runner.
+  -> 6.53 s with the block after a far transfer by its site; 2026-12-26:
+  6.47 s -> 5.51 s with the whole transfer from its site. A measurement,
+  so in no runner.
 - **`fm_paint_bench.py`** -- what the File Manager's frames cost, against a
   guest booted by hand (`vm.py --instance N start`): a 600-file folder
   opened in Details and Large icons, ten wheel notches, a hover stepped

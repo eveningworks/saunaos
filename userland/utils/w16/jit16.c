@@ -120,7 +120,7 @@ struct jit16 {
         struct cpu16_jseg g;
     } gpm[1u << JIT_GPM_BITS];
     struct jblock *unlink;           // dropped blocks whose incoming jumps still go to them
-    uint32_t drops, invlpgs;         // blocks dropped and INVLPGs, ever: what a FAR SITE is checked by
+    uint32_t drops, invlpgs;         // blocks dropped (or a memo slot emptied) and INVLPGs, ever: a FAR SITE's check
     struct jseen {                   // the program's own protected mode's selectors as loaded in this
         uint32_t epoch;              // generation (jit16_seg_loaded()); live while it is seen_epoch
         struct cpu16_desc d;
@@ -390,7 +390,8 @@ static int seen_same(struct jit16 *j, uint16_t sel, const struct cpu16_desc *d) 
     if (e->d.kind != JSEEN_MANY && cpu16_same_hidden(&e->d, d)) return 1;
     e->d.kind = JSEEN_MANY;
     struct jgpm *m = &j->gpm[(sel >> 2) & ((1u << JIT_GPM_BITS) - 1)];
-    if (m->sel == (sel & 0xFFFC)) m->used = 0;   // the memo's slot goes with it (THE GPM MEMO)
+    if (m->sel == (sel & 0xFFFC)) m->used = 0;   // the memo's slot goes with it (THE GPM MEMO)...
+    j->drops++;                                  // ...and every far site made from it
     return 0;
 }
 
@@ -924,34 +925,76 @@ uint32_t jit16_gpm_far(struct cpu16 *c, uint32_t next, uint32_t how, uint64_t do
     return 0;
 }
 
-// THE FAR SITE (jit16_internal.h): CS's entry is read and checked at every transfer, as a 386 does; only the
-// lookup after it is remembered. A hit is what jc_get() would answer: the same CS:IP, generation, mode and
-// stack size, and no block dropped and no page invalidated since -- jc_get()'s block is live, and its slot
-// was not emptied by INVLPG. THE TRAP: the site is written only if no flush came during the lookup (a
-// DPMI host stub's BOP it ran), which frees the block holding the site.
+// The stack pointer after a far transfer whose stack work the block did, by its kind of stack: it checked
+// (jit16_x86.c's ss_kind()).
+static inline void far_sp(struct cpu16 *c, uint32_t sp) {
+    if (c->jseg_ss_big) c->r[R_SP].e = sp;
+    else c->r[R_SP].w = (uint16_t)sp;
+}
+
+// `sel`'s entry in the program's tables holds `raw` NOW: read as gpm_entry() reads it, from the table
+// loaded now and inside its limit (LGDT and LLDT bump nothing). 0 also when it is not the common case --
+// a page the soft TLB lacks, an entry across two, one a bounce buffer may hold newer -- for that to ask.
+static inline int entry_is(const struct cpu16 *c, uint16_t sel, uint64_t raw) {
+    uint32_t at = sel & 0xFFF8u, ldt = sel & 4;
+    if (at + 7 > (ldt ? c->ldt.limit : c->gdtr.limit) || cpu16_bounce_live) return 0;
+    uint32_t phys = (ldt ? c->ldt.lin : c->gdtr.base) + at;
+    if (c->pg) {
+        const struct cpu16_tlb *t = &c->tlb[(phys >> 12) & (CPU16_TLB - 1)];
+        if (t->page != (phys >> 12) + 1 || (phys & 0xFFF) > 0xFF8) return 0;
+        phys = t->frame | (phys & 0xFFF);
+    }
+    uint32_t rel = phys - c->lin_origin;
+    uint64_t now;
+    if (rel >= c->lin_size || c->lin_size - rel < 8) return 0;
+    memcpy(&now, c->lin + rel, 8);
+    return now == raw;
+}
+
+// THE FAR SITE (jit16_internal.h): CS's entry is read at every transfer, as a 386 reads it, and compared;
+// what followed from those bytes the last time -- the checks, the parse, the reach, the block -- is
+// remembered. INVARIANT: a hit is what the way below would do. The bytes, the selector with its RPL, the
+// offset and this block's own CPL and RETF rules are all cpu16_gpm_cs_to() asks; the site is made from the
+// memo's slot, in its generation (THE GPM MEMO's invariant); the block is jc_get()'s, live while none was
+// dropped, its slot not emptied by an INVLPG since. THE TRAP: the site is written only if no flush came
+// during the lookup (a DPMI host stub's BOP it ran), which frees the block holding the site.
 const uint8_t *jit16_gpm_far_to(struct cpu16 *c, uint32_t sel, uint32_t off, uint32_t sp, uint64_t done,
                                 struct jfar *site) {
     struct jit16 *j = c->jit;
+    uint8_t ssbig = c->jseg_ss_big;                 // ss_big()'s: a block runs with c->jseg synced
+    if (site->code && site->sel == sel && site->ip == off && site->gen == c->desc_gen &&
+        site->ssbig == ssbig && site->drops == j->drops && site->invlpgs == j->invlpgs &&
+        entry_is(c, (uint16_t)sel, site->raw)) {
+        c->rm[S_CS] = site->d;
+        c->jseg[S_CS] = site->g;
+        uint16_t cs = (uint16_t)((sel & 0xFFFC) | c->cpl);
+        c->sreg[S_CS] = c->segc_sel[S_CS] = c->jseg_sel[S_CS] = cs;
+        c->segc[S_CS] = &c->rm[S_CS];
+        c->fetch_gen = c->desc_gen - 1;
+        c->ip = off;
+        c->cs32 = 0;
+        c->jit_probe = 1;
+        far_sp(c, sp);
+        j->st.far++;
+        j->st.far_direct++;
+        j->st.lookup_hit++;
+        j->st.far_site++;
+        return c->steps + done >= c->jit_stop ? JIT_FAR_LEAVE : site->code;
+    }
     if (!cpu16_gpm_cs_to(c, site->ret, (uint16_t)sel, off)) return 0;
-    if (c->jseg_ss_big) c->r[R_SP].e = sp;          // the block's kind of stack: it checked (ss_kind())
-    else c->r[R_SP].w = (uint16_t)sp;
+    far_sp(c, sp);
     j->st.far++;
     j->st.far_direct++;
     jseg_sync(c);                        // CS's, and every one's if the load moved desc_gen
     if (c->steps + done >= c->jit_stop) return JIT_FAR_LEAVE;   // the run's budget, as exit_r9()'s
-    uint8_t mode = jit_mode(c), ssbig = c->jseg_ss_big;   // ss_big()'s, as jseg_sync() just made it
-    if (site->code && site->ip == c->ip && site->cs == c->sreg[S_CS] && site->gen == c->desc_gen &&
-        site->mode == mode && site->ssbig == ssbig && site->drops == j->drops && site->invlpgs == j->invlpgs) {
-        j->st.lookup_hit++;
-        j->st.far_site++;
-        return site->code;
-    }
     uint64_t flushes = j->st.flushes;
     struct jblock *b = lookup(c, j, c->ip, done);
     if (!b) return JIT_FAR_LEAVE;
-    if (j->st.flushes == flushes)
-        *site = (struct jfar){ b->code + b->reseg, c->ip, c->desc_gen, j->drops, j->invlpgs, c->sreg[S_CS], mode,
-                               ssbig, site->ret };
+    const struct jgpm *m = &j->gpm[(sel >> 2) & ((1u << JIT_GPM_BITS) - 1)];
+    if (j->st.flushes == flushes && m->used && m->sel == (sel & 0xFFFC) && m->gen == c->desc_gen)
+        *site = (struct jfar){ .code = b->code + b->reseg, .raw = m->raw, .ip = off, .gen = c->desc_gen,
+                               .drops = j->drops, .invlpgs = j->invlpgs, .sel = (uint16_t)sel,
+                               .ssbig = c->jseg_ss_big, .ret = site->ret, .g = m->g, .d = m->d };
     return b->code + b->reseg;
 }
 

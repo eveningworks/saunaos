@@ -72,17 +72,21 @@ struct jexit {
     uint8_t next_i;                  // ...and which of its exits
 };
 
-// THE FAR SITE: the block a 16-bit block's far CALL, JMP or RETF of the program's own protected mode last
-// went on into, with what jc_get() checked it by -- so the next transfer that lands on the same CS:IP in
-// the same generation goes in without the jump cache's slot or the block behind it (jit16_gpm_far_to()).
-// A block ends at its far transfer, so it has at most one. Valid while no block was dropped and no
-// INVLPG came (a CR3 load moves desc_gen); a flush frees it with its block.
+// THE FAR SITE: a 16-bit block's last far CALL, JMP or RETF of the program's own protected mode -- CS's
+// entry as it was read, what loading it made of CS, and the block it went on into with what jc_get()
+// checked it by -- so the next one to the same sel:off whose entry still holds those bytes is done from
+// here alone (jit16_gpm_far_to()). A block ends at its far transfer, so it has at most one. Valid while
+// no block was dropped and no INVLPG came (a CR3 load moves desc_gen); a flush frees it with its block.
+// Neither the mode nor CPL is kept: a block runs in the mode it was made in.
 struct jfar {
     const uint8_t *code;             // the target's way in (code + reseg), or NULL
+    uint64_t raw;                    // CS's entry's eight bytes
     uint32_t ip, gen, drops, invlpgs;
-    uint16_t cs;
-    uint8_t mode, ssbig;
+    uint16_t sel;                    // as the instruction named it: its RPL is part of the check
+    uint8_t ssbig;
     uint8_t ret;                     // a RETF's rules for CS's load (cpu16_gpm_cs_to()): set at translation
+    struct cpu16_jseg g;             // what loading it makes of CS: its reach...
+    struct cpu16_desc d;             // ...and its hidden descriptor
 };
 
 // A translated block, valid while CS, DS and SS are the selectors -- and the descriptors -- it

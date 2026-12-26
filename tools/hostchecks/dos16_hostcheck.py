@@ -170,7 +170,8 @@ What it asserts:
     the same selector after the program moved its GDT entry -- straight, after DS held another, and after
     desc_gen moved while DS held it, and DS held across the load that began a generation, away by
     a load the memo answered and back after its entry moved -- a far CALL to a moved code entry and one
-    into code rewritten after it was translated (the far site's dropped block), PUSHFD's
+    into code rewritten after it was translated (the far site's dropped block), one through an LDT switched
+    and then cut short (the far site asks the table loaded now), PUSHFD's
     IOPL 3, single-step traps through its IDT, and a trap after a MOV SS a translated block called out;
     a 32-bit loop switching DS between two segments through the null selector, a block made under the
     null DS entered by the dispatcher (an SMSW ends the one before), a 16-bit loop reloading one selector
@@ -196,7 +197,8 @@ What it asserts:
     and jump cache): tools/w16/dos/pgjit.asm, each step's code run 200 times first so it is translated --
     two pages on one soft-TLB entry, D set by a store after a read left the entry clean, a dword
     across two frames, a block jumping into a page then mapped onto other code (CR3), a 16-bit far
-    CALL and a near call into one INVLPG remapped (the far site), code changed through a second page onto its frame; at ring 3 a store into a
+    CALL into one INVLPG remapped and a CR3 load put back (the far site), a near call into one INVLPG
+    remapped, code changed through a second page onto its frame; at ring 3 a store into a
     ring-0 page (#PF 7) and CLI above IOPL every time; in V86 mode loads through a mapped page, the
     ring-0 store, and OUTs the I/O bitmap traps counted as the interpreter counts them
   - A TRANSLATED WAIT LOOP'S TIME PASSED IDLE (jit16.c's jit16_spin()): tools/w16/dos/waitloop.asm,
@@ -1051,19 +1053,25 @@ CONTROLS = [
      "    step(c);\n}", "gpmjit"),
     ("a 32-bit block runs on past a DS that changed", "jit16.c", "            c->ip = next;\n            return 3;",
      "            c->ip = next;\n            return 0;", "gpmjit"),
-    ("a lookup enters past the bases' loads", "jit16.c", "    return b->code + b->reseg;", "    return b->code + b->body;",
-     "gpmjit"),
+    ("a lookup enters past the bases' loads", "jit16.c", "    return b ? b->code + b->reseg : 0;",
+     "    return b ? b->code + b->body : 0;", "gpmjit"),
     ("a reloaded selector is skipped in the program's own tables", "jit16_x86.c", "    if (x->b16 && !x->c->gpm) {",
      "    if (x->b16) {", "gpmjit"),
     ("a far transfer's stack work in a block keeps the old SP", "jit16.c",
-     "    if (c->jseg_ss_big) c->r[R_SP].e = sp;          // the block's kind of stack: it checked (ss_kind())\n"
-     "    else c->r[R_SP].w = (uint16_t)sp;\n    j->st.far++;\n    j->st.far_direct++;",
-     "    (void)sp;\n    j->st.far++;\n    j->st.far_direct++;", "gpmjit"),
-    ("a far site outlives its generation", "jit16.c", "site->cs == c->sreg[S_CS] && site->gen == c->desc_gen &&",
-     "site->cs == c->sreg[S_CS] &&", "gpmjit"),
+     "    if (c->jseg_ss_big) c->r[R_SP].e = sp;\n    else c->r[R_SP].w = (uint16_t)sp;\n}",
+     "    (void)c;\n    (void)sp;\n}", "gpmjit"),
+    ("a far site outlives its generation", "jit16.c", "site->ip == off && site->gen == c->desc_gen &&",
+     "site->ip == off &&", "pgjit"),
     ("a far site goes into a dropped block", "jit16.c", "site->ssbig == ssbig && site->drops == j->drops &&",
      "site->ssbig == ssbig &&", "gpmjit"),
-    ("a far site outlives an INVLPG", "jit16.c", " && site->invlpgs == j->invlpgs) {", ") {", "pgjit"),
+    ("a far site outlives an INVLPG", "jit16.c", " && site->invlpgs == j->invlpgs &&", " &&", "pgjit"),
+    ("a far site does not read CS's entry", "jit16.c", "    return now == raw;", "    return now == raw || 1;", "gpmjit"),
+    ("a far site reads the GDT for an LDT's selector", "jit16.c", "(ldt ? c->ldt.lin : c->gdtr.base) + at",
+     "c->gdtr.base + at", "gpmjit"),
+    ("a far site reads past its table's limit", "jit16.c",
+     "at + 7 > (ldt ? c->ldt.limit : c->gdtr.limit) || cpu16_bounce_live", "cpu16_bounce_live", "gpmjit"),
+    ("a far site forgets the offset", "jit16.c", "site->sel == sel && site->ip == off &&", "site->sel == sel &&",
+     "gpmjit"),
     ("a far CALL called out of a block pushes no return", "cpu16.c", "    if (op == 0x9A) gpm_call(c, 0, sel, off);",
      "    if (op == 0x9A) gpm_far(c, sel, off);", "gpmjit"),
     ("a refused load in a block goes on", "jit16.c",

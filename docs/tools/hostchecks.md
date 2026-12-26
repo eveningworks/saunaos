@@ -1325,7 +1325,8 @@ the rest in the sweep. Each stays a standalone script with its own
   `tools/w16/dos/rawpm.asm` (a raw switch: its GDT, LDT, IDT and TSS, 32-bit code, a 286 and a 386
   gate, a #GP with its error code, IRQ 0 through its IDT while it HLTs) and `tools/w16/dos/gpmjit.asm`
   (its hot loops translated: DS and a far CALL's CS reloaded after the program moved their entries,
-  a far CALL into code rewritten after it was translated (the far site's dropped block),
+  a far CALL into code rewritten after it was translated (the far site's dropped block), one through an LDT
+  switched and then cut short (the far site asks the table loaded now),
   a CLI and an STI in the 32-bit loop, PUSHFD's IOPL, single-step traps, a trap after a called-out
   MOV SS), `tools/w16/dos/v86mon.asm` (rings and V86 mode under a monitor of its own: ring 3's #GPs on
   ring 0's stack, a call gate's parameters, RETF and IRET outward nulling a ring-0 DS, V86 mode's

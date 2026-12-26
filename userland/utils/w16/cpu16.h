@@ -416,6 +416,7 @@ uint8_t *cpu16_phys_ptr(struct cpu16 *c, uint32_t phys, uint32_t len);
 // an instruction lands before the next one runs. step() and an interrupt's delivery call it; a
 // snapshot calls it before reading memory.
 void cpu16_pg_commit(struct cpu16 *c);
+extern unsigned cpu16_bounce_live;       // how many wait to be: the arena's bytes may be older than theirs
 // The soft TLB emptied (cpu16.h's `tlb`): after the page tables changed under a translation, as a
 // CR3 load does it -- and after a snapshot is restored.
 void cpu16_tlb_flush(struct cpu16 *c);

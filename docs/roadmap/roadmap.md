@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 16 | 8 |
 | [Storage](#storage) | 96 | 88 |
-| [The GUI](#the-gui) | 274 | 460 |
+| [The GUI](#the-gui) | 273 | 461 |
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 56 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 49 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **710** | **1195** |
+| **Total** | **709** | **1196** |
 <!-- END at-a-glance -->
 
 
@@ -859,10 +859,10 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 ### Running DOS programs (the DOS layer)
 **Needs:** nothing -- `docs/design/dos-design.md`'s choices are made (2026-12-02) and stages 0, 1, 1b and 2 and the mouse are built (2026-12-03), stage 3's sound, stage 4's DPMI host, stage 5's launcher and VESA (2026-12-04), stage 6's real-mode JIT (2026-12-06), a program's own protected mode -- unreal mode and the raw switch (2026-12-07): our own layer on w16's CPU, inside `w16`.
-**Status (2026-12-21; `dos:`):** last shipped: View > Reduce flicker, which finds out by itself a game that blinks what it draws (Sopwith; `dos16.c`'s `dos16_steady()`, `blinkbox.asm`). Next: WfW's far transfers' own work (picked: each far site remembers CS's entry), then a DOS VM's own mouse, a full Global EMM Import, the Voodoo with Screamer 2.
+**Status (2026-12-26; `dos:`):** last shipped: a WfW far transfer done whole from its far site, which remembers CS's entry (`jit16.c`; WinTach's work 6.47 s to 5.51 s); before it View > Reduce flicker. Next: a DOS VM's own mouse, a full Global EMM Import, the Voodoo with Screamer 2.
 
 - [ ] The DOS Sound Blaster lacks the MPU-401's intelligent mode, MIDI input, E2h's DMA identification and the ASP; recording gives silence
-- [ ] `dos16_hostcheck.py --positive-control`: 14 of its 397 controls do not go red (2026-12-21), seven for code that moved
+- [ ] `dos16_hostcheck.py --positive-control`: 14 of 397 controls were not red (2026-12-21), seven for moved code; one mended since
 - [ ] No VCPI server: a DOS program that wants VCPI under EMM386 is refused (the raw and XMS switches run under HIMEM alone)
 - [ ] A DOS program's own protected mode has no task switches: a task gate, a TSS as a far target or IRET with NT stops it
 - [ ] DOS: VCPI clients (DOS/4GW) under the real EMM386 -- untried; and its upper memory for DOS=UMB and LOADHIGH
@@ -890,7 +890,6 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] DOS's selector 40h is unknown to DPMI's own calls (0006h, 000Bh) and to the DOS extension's pointers; only a segment register loads it
 - [ ] w16's JIT keeps c->jseg across a real-mode reload of the same selector value -- found by reading, not reproduced
 - [ ] w16's JIT idles only a one-block wait loop: DOOM's tic wait through a CALL and a poll of port 3DAh still spin a host core
-- [ ] WfW's far transfers read and check CS's entry in C at every one: ~20% of the host's time in real work (WinTach)
 - [ ] w16's JIT calls out LODS and STOS without REP: 14 million in WinTach's run under WfW, each the interpreter's
 - [ ] w16's JIT calls out a 32-bit block's FS and GS operands (WIN386's idle loop's, mostly); only DS and SS are compiled in
 - [ ] DOS: MSCDEX's 150Fh (a directory entry) and a driver called through its device header's own entry points
@@ -903,7 +902,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] DOS: a 3dfx Voodoo 1 for Glide games (Tomb Raider's 3Dfx build) -- an emulated card that 3dfx's own glide2x.ovl drives
 - [ ] DOS: the Voodoo's pixels generated at run time for a mode the compiled table lacks (86Box's shape) -- a game no recording has listed
 
-*64 done -- [roadmap-done.md](roadmap-done.md#running-dos-programs-the-dos-layer)*
+*65 done -- [roadmap-done.md](roadmap-done.md#running-dos-programs-the-dos-layer)*
 
 ### w16, DOS and Retro Launcher on Linux
 **Needs:** nothing -- `docs/design/linux-port-design.md` (planned 2026-12-03; its route and three other questions still to choose). The same sources built for Linux over a shim for `rt/sys.h` and a host compositor, held current by the same gate.

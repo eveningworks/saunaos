@@ -7,8 +7,8 @@
 ; frame's value; a page read until its entry is in the TLB clean, then written: D set; a dword stored
 ; across into a page mapped onto another frame, half in each; a block on one page jumping to a block on
 ; the next, that page then mapped onto a frame holding other code after a CR3 load: the new code runs;
-; a 16-bit far CALL into a code segment on a page then remapped by INVLPG alone (jit16.c's far site), and
-; a near CALL through a register into a page remapped by INVLPG: the new code runs each time; a store
+; a 16-bit far CALL into a code segment on a page then remapped by INVLPG alone, and back by a CR3 load
+; (jit16.c's far site); a near CALL through a register into a page remapped by INVLPG: the new code runs each time; a store
 ; through a second linear page onto translated code's frame: the code changes.
 ;
 ; ring 3, 16-bit, IOPL 0: CLI in a loop, every one #GP; a store loop whose last store lands on a ring-0
@@ -315,14 +315,16 @@ pm32:   mov ax, SEL_D32
         call SEL_C16:jfar16
         cmp dx, N * 6
         jne fail
-        mov eax, [pages + P_J * 4]      ; J back on its own frame
+        mov word [cur], s_cr3_16        ; J back on its own frame by a CR3 load
+        mov eax, [pages + P_J * 4]
         call pte_of
         mov ecx, eax
         or ecx, 7
         mov [es:ebx], ecx
-        mov ecx, [pages + P_J * 4]
-        sub ecx, [cs_lin]
-        invlpg [ecx]
+        call flush
+        call SEL_C16:jfar16
+        cmp dx, N * 5
+        jne fail
 
         mov word [cur], s_invlpg        ; J called through a register, then mapped onto Z by INVLPG
         mov edi, [pages + P_J * 4]
@@ -915,6 +917,7 @@ s_cross   db "PGJIT: a translated dword across two frames", 13, 10, "$"
 s_chain   db "PGJIT: a jump into a page mapped elsewhere", 13, 10, "$"
 s_invlpg  db "PGJIT: a call into a page INVLPG remapped", 13, 10, "$"
 s_invlpg16 db "PGJIT: a 16-bit far call into a page INVLPG remapped", 13, 10, "$"
+s_cr3_16  db "PGJIT: a 16-bit far call into a page a CR3 load remapped", 13, 10, "$"
 s_alias   db "PGJIT: code changed through a second page", 13, 10, "$"
 s_ring3   db "PGJIT: into ring 3", 13, 10, "$"
 s_cli     db "PGJIT: CLI at ring 3 above IOPL", 13, 10, "$"

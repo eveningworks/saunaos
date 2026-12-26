@@ -1020,6 +1020,7 @@ them by title.
 - [x] WfW's far transfers are the interpreter's whole in a block, 289 host cycles each; their share of real work is unmeasured
 - [x] WfW's segment loads: ~14% of the host's time in real work (WinTach), each entry read, checked and parsed
 - [x] WfW's jump-cache lookups: ~8% of the host's time in real work (WinTach), one after every far transfer
+- [x] WfW's far transfers read and check CS's entry in C at every one: ~20% of the host's time in real work (WinTach)
 
 
 ## Hardware

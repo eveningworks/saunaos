@@ -24,6 +24,8 @@
 ;    the routine's entry moved halfway: each reads the table (jit16_gpm_far_to(), the gate jit16_gpm_far())
 ;  - a 16-bit far CALL in a hot loop whose routine's code is rewritten halfway by a store: the block it
 ;    went on into is dropped, and the call's far site (jit16.c) must not go on into it again
+;  - a 16-bit far CALL through an LDT's selector in a hot loop, LLDT to another LDT halfway and, for the last
+;    pass, to the same one cut short: the far site must ask the table loaded now, and its limit (one #GP)
 ;  - a translated load of a selector marked not present on the last pass: one #NP, at that MOV
 ;  - OUT and IN in a hot loop, CMOS's index then its data (jit16_port()), immediate and DX forms
 ;  - first, in real mode, REP MOVSB over overlapping bytes: down by one (each byte read before it is
@@ -45,6 +47,11 @@ SEL_ALT equ 40h                         ; 32-bit data, moved to bump desc_gen
 SEL_NP equ 48h                          ; 32-bit data, marked not present on np32's last pass
 SEL_RTN16 equ 50h                       ; 16-bit code, moved from rtn16_a to rtn16_b
 SEL_GATE16 equ 58h                      ; a 286 call gate to SEL_RTN16:0
+SEL_LDTA equ 60h                        ; an LDT whose SEL_L is rtnl_a
+SEL_LDTB equ 68h                        ; ...rtnl_b
+SEL_LDTC equ 70h                        ; ...SEL_LDTB's, its limit short of SEL_L
+SEL_LGDT equ 78h                        ; 16-bit code at rtnl_a, as SEL_L in the first LDT
+SEL_L   equ SEL_LGDT | 4                ; ...the same index in the LDT: a far site that asked the GDT would go on
 N equ 200
 NS equ 1000                             ; swap32's passes: its four blocks become hot one after another
 
@@ -112,6 +119,30 @@ start:  mov ah, 4Ah
         mov eax, [cs_lin]
         add eax, rtn16_a
         mov si, gdt + SEL_RTN16
+        call set_lin
+        mov eax, [cs_lin]
+        add eax, ldt_a
+        mov si, gdt + SEL_LDTA
+        call set_lin
+        mov eax, [cs_lin]
+        add eax, ldt_b
+        mov si, gdt + SEL_LDTB
+        call set_lin
+        mov eax, [cs_lin]
+        add eax, ldt_b
+        mov si, gdt + SEL_LDTC
+        call set_lin
+        mov eax, [cs_lin]
+        add eax, rtnl_a
+        mov si, ldt_a + SEL_LGDT
+        call set_lin
+        mov eax, [cs_lin]
+        add eax, rtnl_a
+        mov si, gdt + SEL_LGDT
+        call set_lin
+        mov eax, [cs_lin]
+        add eax, rtnl_b
+        mov si, ldt_b + SEL_LGDT
         call set_lin
         mov eax, [cs_lin]
         add eax, gdt
@@ -397,6 +428,18 @@ np_trap: push ds
         add esp, 4                      ; the error code
         iretd
 
+; #GP (vector 0Dh): counted, and the 16-bit far CALL that raised it (5 bytes) stepped over.
+gp_trap: push ds
+        push eax
+        mov ax, SEL_D32
+        mov ds, ax
+        inc dword [gps]
+        add dword [esp + 12], 5         ; EIP, under EAX, DS and the error code
+        pop eax
+        pop ds
+        add esp, 4                      ; the error code
+        iretd
+
 ; EDX = the sum of N far calls' EAX.
 calls:  xor edx, edx
         mov ecx, N
@@ -492,6 +535,13 @@ pm16:   mov ax, SEL_D16
         mov word [es:cur], s_smc16      ; a far CALL whose routine's code is rewritten halfway
         call smc16
         cmp dx, N / 2 * 1 + N / 2 * 2
+        jne back16
+
+        mov word [es:cur], s_ldt16      ; a far CALL through the LDT, another LDT halfway, a short one last
+        call ldt16
+        cmp dx, N / 2 * 1 + (N / 2 - 1) * 2
+        jne back16
+        cmp dword [es:gps], 1
         jne back16
         mov word [es:cur], s_ok
 
@@ -591,6 +641,32 @@ smc16:  mov byte [es:rtn16_c + 1], 1
         jnz .l
         ret
 
+; DX = N passes of a far CALL to SEL_L:0: rtnl_a's half, rtnl_b's, and the last refused (AX 0, one #GP).
+ldt16:  mov ax, SEL_LDTA
+        lldt ax
+        xor dx, dx
+        mov cx, N
+.l:     xor ax, ax
+        call SEL_L:0
+        add dx, ax
+        mov bx, SEL_LDTB
+        cmp cx, N / 2 + 1
+        je .t
+        mov bx, SEL_LDTC
+        cmp cx, 2
+        jne .n
+.t:     lldt bx
+.n:     dec cx
+        jnz .l
+        xor ax, ax
+        lldt ax
+        ret
+
+rtnl_a: mov ax, 1
+        retf
+rtnl_b: mov ax, 2
+        retf
+
         align 64
 rtn16_c: mov ax, 1
         retf
@@ -626,11 +702,21 @@ gdt:    dq 0
         dw 000Fh, 0, 9200h, 0040h       ; 48h: 32-bit data, 16 bytes, made not present
         dw 000Fh, 0, 9A00h, 0000h       ; 50h: 16-bit code, at rtn16_a then rtn16_b
         dw 0, SEL_RTN16, 8400h, 0       ; 58h: a 286 call gate to 50h:0, DPL 0, no parameters
+        dw 007Fh, 0, 8200h, 0           ; 60h: an LDT, ldt_a
+        dw 007Fh, 0, 8200h, 0           ; 68h: ...ldt_b
+        dw 0077h, 0, 8200h, 0           ; 70h: ...ldt_b, its last entry cut off
+        dw 000Fh, 0, 9A00h, 0           ; 78h: 16-bit code, at rtnl_a
 gdt_end:
+ldt_a:  times 15 dq 0
+        dw 000Fh, 0, 9A00h, 0           ; 7Ch: 16-bit code, at rtnl_a
+ldt_b:  times 15 dq 0
+        dw 000Fh, 0, 9A00h, 0           ; ...at rtnl_b
 idt:    dq 0
         dw trap1, SEL_C32, 8E00h, 0     ; 01h: single-step, a 386 interrupt gate
         times 9 dq 0                    ; 02h-0Ah
         dw np_trap, SEL_C32, 8E00h, 0   ; 0Bh: segment not present
+        dq 0
+        dw gp_trap, SEL_C32, 8E00h, 0   ; 0Dh: general protection
 idt_end:
 gdtr:   dw gdt_end - gdt - 1
         dd 0
@@ -647,6 +733,7 @@ tf_once db 0
 cur     dw 0
 nps     dd 0
 np_eip  dd 0
+gps     dd 0
 seven   dd 7
 mv_a    db "ABCDEFGH"
 mv_b    db "ABCDEFGH"
@@ -670,4 +757,5 @@ s_io    db "GPMJIT: OUT and IN translated", 13, 10, "$"
 s_same  db "GPMJIT: one selector reloaded while its entry moves, 16-bit", 13, 10, "$"
 s_far16 db "GPMJIT: 16-bit far transfers to a moved code entry", 13, 10, "$"
 s_smc16 db "GPMJIT: a 16-bit far call into code rewritten after it was translated", 13, 10, "$"
+s_ldt16 db "GPMJIT: a 16-bit far call through an LDT switched and cut short", 13, 10, "$"
 s_movs  db "GPMJIT: REP MOVSB over overlapping bytes", 13, 10, "$"

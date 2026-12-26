@@ -240,7 +240,8 @@ _Static_assert(sizeof(struct cpu16_tlb) == 12 && offsetof(struct cpu16_tlb, fram
 
 struct bounce { uint8_t *buf; uint32_t cap, len, lin; uint8_t live, back; };
 static struct bounce g_bounce[8];
-static unsigned g_bounce_next, g_bounce_live;
+static unsigned g_bounce_next;
+unsigned cpu16_bounce_live;
 
 void cpu16_tlb_flush(struct cpu16 *c) {
     memset(c->tlb, 0, sizeof c->tlb);
@@ -316,7 +317,7 @@ static void bounce_overlap(struct cpu16 *c, uint32_t lin, uint32_t len) {
 static uint8_t *pg_span(struct cpu16 *c, uint32_t lin, uint32_t len, int write, int user, int faults, int direct) {
     uint32_t first = 0, done = 0, p = 0;
     int contiguous = 1;
-    if (g_bounce_live) bounce_overlap(c, lin, len);
+    if (cpu16_bounce_live) bounce_overlap(c, lin, len);
     while (done < len) {
         uint32_t a = lin + done, n = 0x1000 - (a & 0xFFF);
         uint32_t e = pg_xlate(c, a, write, user, &p);
@@ -356,13 +357,13 @@ static uint8_t *pg_span(struct cpu16 *c, uint32_t lin, uint32_t len, int write, 
     b->lin = lin;
     b->back = (uint8_t)(write || !faults);         // the C side's: written back whatever it did
     b->live = 1;
-    g_bounce_live++;
+    cpu16_bounce_live++;
     return b->buf;
 }
 
 static void bounce_back(struct cpu16 *c, struct bounce *b) {
     b->live = 0;
-    g_bounce_live--;
+    cpu16_bounce_live--;
     if (!b->back || !c->pg) return;
     for (uint32_t done = 0, p = 0; done < b->len;) {
         uint32_t a = b->lin + done, n = 0x1000 - (a & 0xFFF);
@@ -377,14 +378,14 @@ static void bounce_back(struct cpu16 *c, struct bounce *b) {
 }
 
 void cpu16_pg_commit(struct cpu16 *c) {
-    for (unsigned i = 0; i < 8 && g_bounce_live; i++)
+    for (unsigned i = 0; i < 8 && cpu16_bounce_live; i++)
         if (g_bounce[i].live) bounce_back(c, &g_bounce[i]);
 }
 
 // The bounce buffers of an instruction that faulted: it changes nothing.
 static void pg_drop(void) {
     for (unsigned i = 0; i < 8; i++) g_bounce[i].live = 0;
-    g_bounce_live = 0;
+    cpu16_bounce_live = 0;
 }
 
 uint8_t *cpu16_linear_ptr_rw(struct cpu16 *c, uint32_t lin, uint32_t len, int write) {
@@ -409,7 +410,7 @@ int cpu16_touch(struct cpu16 *c, uint32_t lin, uint32_t len, int write) {
 // An operand of the program's at linear `lin`: the TLB's page when it lies in one, else pg_span().
 static inline uint8_t *pg_mem(struct cpu16 *c, uint32_t lin, unsigned size, int write) {
     int user = c->cpl == 3;
-    if (__builtin_expect(g_bounce_live != 0, 0)) bounce_overlap(c, lin, size);
+    if (__builtin_expect(cpu16_bounce_live != 0, 0)) bounce_overlap(c, lin, size);
     if ((lin & 0xFFF) + size <= 0x1000) {
         uint32_t p = 0, e = pg_xlate(c, lin, write, user, &p);
         if (e) { pg_fault(c, lin, e); return g_dummy; }
@@ -433,7 +434,7 @@ static const uint8_t *gpm_entry(struct cpu16 *c, uint16_t sel) {
     if (at + 7 > limit) return 0;
     uint32_t lin = base + at, p;
     // In one page (a table 8-aligned, as every one is): the TLB's frame, without pg_span()'s walk.
-    if (c->pg && (lin & 0xFFF) <= 0xFF8 && !g_bounce_live && !pg_xlate(c, lin, 0, 0, &p)) {
+    if (c->pg && (lin & 0xFFF) <= 0xFF8 && !cpu16_bounce_live && !pg_xlate(c, lin, 0, 0, &p)) {
         const uint8_t *h = cpu16_phys_ptr(c, p, 8);
         if (h) return h;
     }
@@ -2661,17 +2662,17 @@ static void step_insn(struct cpu16 *c);
 // faulted -- and the fetch window moved with IP to its page.
 static void step(struct cpu16 *c) {
     if (__builtin_expect(c->pg, 0)) {
-        if (g_bounce_live) cpu16_pg_commit(c);         // the C side's, from outside an instruction
+        if (cpu16_bounce_live) cpu16_pg_commit(c);   // the C side's, from outside an instruction
         if (c->ip - c->fetch_lo > c->fetch_n) c->fetch_gen = c->desc_gen - 1;
         step_insn(c);
-        if (g_bounce_live) {
+        if (cpu16_bounce_live) {
             if (c->fault) pg_drop();
             else cpu16_pg_commit(c);
         }
         return;
     }
     step_insn(c);
-    if (__builtin_expect(g_bounce_live != 0, 0)) pg_drop();   // paging ended inside it: nowhere to go
+    if (__builtin_expect(cpu16_bounce_live != 0, 0)) pg_drop();  // paging ended inside it: nowhere to go
 }
 
 static void step_insn(struct cpu16 *c) {
@@ -3174,7 +3175,7 @@ void cpu16_jit_step(struct cpu16 *c) {
 }
 
 int cpu16_gpm_cs_to(struct cpu16 *c, int ret, uint16_t sel, uint32_t off) {
-    const uint8_t *e = (sel & 0xFFFC) && !g_bounce_live ? gpm_entry(c, sel) : 0;
+    const uint8_t *e = (sel & 0xFFFC) && !cpu16_bounce_live ? gpm_entry(c, sel) : 0;
     if (!e || (e[5] & 0x98) != 0x98 || (e[6] & 0x40)) return 0;   // a present 16-bit code segment, no gate
     unsigned dpl = e[5] >> 5 & 3, rpl = sel & 3u, conf = e[5] & 4;
     // gpm_ret_target()'s rules at the same ring, gpm_code_ok()'s for a CALL or JMP.
@@ -3186,7 +3187,7 @@ int cpu16_gpm_cs_to(struct cpu16 *c, int ret, uint16_t sel, uint32_t off) {
 }
 
 void cpu16_gpm_far16(struct cpu16 *c, int op, uint16_t sel, uint16_t off, uint16_t pop, uint32_t next) {
-    if (g_bounce_live) cpu16_pg_commit(c);
+    if (cpu16_bounce_live) cpu16_pg_commit(c);
     c->fault_cs = c->sreg[S_CS];                   // a fault is this instruction's, as step_insn() sets it
     c->fault_ip = c->ip;
     c->fault_sp = c->r[R_SP].e;
@@ -3194,7 +3195,7 @@ void cpu16_gpm_far16(struct cpu16 *c, int op, uint16_t sel, uint16_t off, uint16
     if (op == 0x9A) gpm_call(c, 0, sel, off);
     else if (op == 0xEA) gpm_far(c, sel, off);
     else gpm_ret(c, 0, pop);
-    if (g_bounce_live) {
+    if (cpu16_bounce_live) {
         if (c->fault) pg_drop();
         else cpu16_pg_commit(c);
     }

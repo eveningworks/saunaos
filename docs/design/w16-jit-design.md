@@ -1065,8 +1065,8 @@ over two cache lines. The lookup was cheap; there were simply many.
   then answers the block itself: the site's when its key matches, else
   the jump cache's, the site refilled. One call where there were two, and
   on a hit neither the slot nor the target's struct is read.
-- **Not a chained jump**: CS's entry is still read and checked at every
-  transfer, as a 386 does, so the transfer stays a call; and under
+- **Not a chained jump**: CS's entry is still read at every transfer, as
+  a 386 does (and checked: by its bytes since, the next section), so the transfer stays a call; and under
   paging a link may join blocks on one linear page only (`link()`), where
   the site goes anywhere.
 - **The invariant**: a site's hit is what `jc_get()` would answer. Its
@@ -1086,6 +1086,40 @@ over two cache lines. The lookup was cheap; there were simply many.
   far CALL into a page INVLPG remaps alone), and three positive controls,
   all red at their step: the generation, the drops and the INVLPGs not
   compared.
+
+### A far transfer whole from its site -- BUILT 2026-12-26
+
+What was left was the transfer itself: five functions a time
+(`cpu16_gpm_cs_to()`, `gpm_entry()`, `gpm_set_cs()`, `jit16_gpm_hit()`,
+`jseg_sync()`), ~20% of the host's time in WfW's real work and none of
+it a cache miss -- the same checks on the same bytes, 84 million times.
+
+- **What QEMU does**: `helper_lcall_protected()` reads the descriptor
+  through its softmmu TLB and makes every check at every transfer.
+  SaunaOS reads it at every transfer too, and compares it instead.
+- **Built** (`jit16.c`, "THE FAR SITE"): the site also keeps CS's entry's
+  eight bytes and what loading them made of CS -- its hidden descriptor
+  and its reach, from the memo's slot. `jit16_gpm_far_to()` reads the
+  entry through the soft TLB (`entry_is()`); the same selector, offset
+  and bytes, and it writes CS from the site and answers the block, with
+  no call made. Anything else takes the old way and refills the site.
+- **The entry is found from the table loaded NOW**, inside its limit:
+  LGDT and LLDT change what a selector means and bump no generation.
+  Where it lay the last time need not be kept -- the same bytes under
+  the same selector are the same load, wherever they were read.
+- **Neither CPL nor the mode is compared**: a block runs in the mode it
+  was made in, and its site is its own.
+- **Not emitted in the block**: the call and its compares are ~5% of the
+  time now, and inlining them would save a part of that for a second copy
+  of the TLB probe and the site's checks in the translator.
+- **Measured** on the dev host (`wfw_bench.py`, best of 3, against
+  7846a3cc9): 6.47 s to 5.51 s (-15%), the same memory digest.
+- **Tested** by `gpmjit.asm`'s new step (a far CALL through an LDT's
+  selector, LLDT to another LDT halfway, then to one cut short: one #GP;
+  the GDT holds the first LDT's entry at the same index), `pgjit.asm`'s
+  (the far CALL's page put back by a CR3 load), and four more positive
+  controls, red at their step: the entry not read, the GDT read for an
+  LDT's selector, the limit not asked, the offset not compared.
 
 ## The oracle
 
