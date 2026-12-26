@@ -55,6 +55,10 @@ shared library, because `ld-toy` maps a `.so`'s segments *file-backed*,
 so overwriting one under a running program can fault in the new bytes
 beneath the old relocations.
 
+**The last block is acknowledged once the file is in place**, so a client
+told "done" can use it at once, and a write or a rename that failed
+reaches it as an error. A put over a folder is refused (`is a folder`).
+
 **An aborted transfer changes nothing.** On a timeout, or a client that
 goes away, the partial file is removed and the original is untouched --
 which is what makes it safe to push a kernel over the one a machine

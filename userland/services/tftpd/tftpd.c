@@ -50,6 +50,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 // DIAGNOSTICS GO TO fd 2, NOT stdout. A service is spawned by init with
@@ -92,6 +93,7 @@ static void logf(const char *fmt, ...) {
 #define ERR_ACCESS    2
 #define ERR_FULL      3
 #define ERR_ILLEGAL   4
+#define ERR_EXISTS    6
 
 #define OP_OACK  6
 
@@ -298,6 +300,19 @@ static int wrbuf_add(int fd, const uint8_t *data, uint32_t len) {
     return 1;
 }
 
+// The whole file is in: under its own name, or nothing changed. 0 for that.
+// Move the old one aside, publish, then drop it. Each step is undone if the
+// next fails, so the target is never left missing on a path this code can see.
+static int publish(const char *path, const char *tmp, const char *aside) {
+    int had_old = (rename(path, aside) == 0);
+    if (rename(tmp, path) != 0) {
+        if (had_old) rename(aside, path);
+        return 0;
+    }
+    if (had_old) remove(aside);
+    return 1;
+}
+
 static void do_write(uint32_t ip, uint16_t port, const char *path,
                      uint32_t oack_len) {
     int tid = open_tid();
@@ -308,6 +323,13 @@ static void do_write(uint32_t ip, uint16_t port, const char *path,
     if (!suffixed(path, WR_SUFFIX, tmp, sizeof tmp) ||
         !suffixed(path, OLD_SUFFIX, aside, sizeof aside)) {
         send_error(tid, ip, port, ERR_ACCESS, "path too long");
+        close_tid(tid);
+        return;
+    }
+    // A FOLDER IS NOT REPLACED: publish() would move it aside, with all in it.
+    struct stat st;
+    if (stat(path, &st) == 0 && S_ISDIR(st.st_mode)) {
+        send_error(tid, ip, port, ERR_EXISTS, "is a folder");
         close_tid(tid);
         return;
     }
@@ -326,7 +348,7 @@ static void do_write(uint32_t ip, uint16_t port, const char *path,
     uint16_t expect = 1;          // the next block we want
     uint16_t acked  = 0;          // the last block we have acknowledged
     uint64_t total = 0;
-    int final = 0;
+    int final = 0, published = 0;
     memset(g_win_len, 0, sizeof g_win_len);   // block acked + 1 + i waits in g_win[i]
 
     // THE OACK REPLACES THE FIRST ACK, and only the first (RFC 2347): a
@@ -409,6 +431,21 @@ static void do_write(uint32_t ip, uint16_t port, const char *path,
             return;
         }
 
+        // THE LAST BLOCK'S ACK SAYS THE FILE IS THERE, under its own name: the
+        // client's next command may read it, and nothing after the ACK could
+        // tell it of a rename that failed.
+        if (final) {
+            int ok = wrbuf_flush(fd);
+            if (close(fd) != 0) ok = 0;
+            fd = -1;
+            published = ok && publish(path, tmp, aside);
+            if (!published) {
+                send_error(tid, ip, port, ok ? ERR_ACCESS : ERR_FULL,
+                           ok ? "could not replace the file" : "write failed");
+                break;
+            }
+        }
+
         // ACK once per window, and always on the last block.
         if (final || (uint16_t)(expect - 1 - acked) >= (uint16_t)g_window) {
             acked = (uint16_t)(expect - 1);
@@ -420,31 +457,19 @@ static void do_write(uint32_t ip, uint16_t port, const char *path,
         if (final) break;
     }
 
-    int ok = wrbuf_flush(fd);
-    close(fd);
+    if (fd >= 0) close(fd);
     close_tid(tid);
 
     // ONLY A TRANSFER THAT REACHED ITS LAST BLOCK IS PUBLISHED. The loop
     // above also breaks on a timeout and on the client's own ERROR, and
-    // neither of those has the whole file -- so `final` is the condition
-    // rather than "we stopped receiving".
-    if (!ok || !final) {
+    // neither of those has the whole file.
+    if (!published) {
         remove(tmp);
-        logf("tftpd: %s: transfer did not complete (%llu bytes) -- the "
-             "existing file is unchanged\n", path, (unsigned long long)total);
+        logf(final ? "tftpd: %s: could not write or replace the file (%llu bytes) -- it is unchanged\n"
+                   : "tftpd: %s: transfer did not complete (%llu bytes) -- the "
+                     "existing file is unchanged\n", path, (unsigned long long)total);
         return;
     }
-    // Move the old one aside, publish, then drop it. Each step is undone
-    // if the next fails, so the target is never left missing on a path
-    // this code can see.
-    int had_old = (rename(path, aside) == 0);
-    if (rename(tmp, path) != 0) {
-        if (had_old) rename(aside, path);
-        remove(tmp);
-        logf("tftpd: %s: could not replace the file\n", path);
-        return;
-    }
-    if (had_old) remove(aside);
     logf("tftpd: wrote %s, %llu bytes (blksize %u, window %u, %u stalls)\n",
          path, (unsigned long long)total, g_blksize, g_window, stalls);
     // THE OTHER HALF OF WHAT A FLASH DOES, for the tray's remote view.
