@@ -79,6 +79,7 @@
 #include "input_keys.h"   // INPUT_KEY_F10: Ctrl+F10, the lock
 #include "ui/uapp.h"
 #include "ui/ugfx.h"
+#include "ui/utheme.h"
 #include "ui/uui_toast.h"
 #include "ui/uui_button.h"
 #include "ui/uui_caret.h"     // the desktop's caret blink setting: off, the cursor is solid
@@ -943,11 +944,11 @@ static void pic_box(int gfx, int w, int h, int *bw, int *bh) {
     else if (w <= DOS16_GFX_W && h <= DOS16_GFX_H) w = DOS16_GFX_W, h = DOS16_GFX_H;
     *bw = w16_up(w);
     *bh = w16_up(h);
-    struct query_display q;
-    if (!gfx || sys_query_record(QUERY_DISPLAY, 0, &q, sizeof q) < (int)sizeof q || !q.width || !q.height) return;
-    // Room for the frame, the title bar (~26), the menu and status bars and the taskbar (~48): the work
-    // area is the WM's alone to know, so this is a margin, not a measurement.
-    int room_w = (int)q.width - ugfx_px(16), room_h = (int)q.height - bar_height() - uui_menubar_height(&g.menu) - ugfx_px(80);
+    if (!gfx) return;
+    int ax, ay, room_w, room_h;                         // clear of the taskbar, less the window round the picture
+    uapp_work_area(0, &ax, &ay, &room_w, &room_h);
+    room_w -= ugfx_px(16);
+    room_h -= utheme_titlebar_h() + 2 * utheme_frame_w(0) + uui_menubar_height(&g.menu) + bar_height();
     if (room_w <= 0 || room_h <= 0 || (*bw <= room_w && *bh <= room_h)) return;
     if ((int64_t)*bw * room_h > (int64_t)*bh * room_w) {
         *bh = (int)((int64_t)*bh * room_w / *bw);
