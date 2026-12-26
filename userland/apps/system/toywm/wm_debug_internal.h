@@ -30,6 +30,8 @@ void col_int(struct dbg_out *o, int v, int width);
 #define INJECT_MAX 64
 
 int inject_push(int x, int y, uint8_t buttons);
+int inject_room(int events);   // the queue takes that many more
+int wm_debug_injected_at(int *x, int *y);   // the last injected event's place, once: 1 when there is a new one
 int key_push(int code, uint8_t mods, int down);
 int cmd_wheel_push(int delta);
 int cmd_drag_paced(int x0, int y0, int x1, int y1, int steps, int hz);

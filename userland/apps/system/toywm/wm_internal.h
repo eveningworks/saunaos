@@ -465,6 +465,7 @@ void raise_with_dialogs(int idx);
 // The topmost TOPLEVEL (never a popup), or -1; and the window a key to
 // that toplevel actually reaches -- its topmost popup, if it has one.
 int wm_focus_index(void);
+int wm_focus_drawn_index(void);   // ...of the windows on the screen: one yet to draw its first frame passed over
 int wm_key_target(int focus);
 
 // STACKING ORDER IS NOT windows[] ORDER. windows[] is ACTIVATION order

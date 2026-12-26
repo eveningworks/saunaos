@@ -37,6 +37,12 @@ int wm_debug_work_pending(void) {
            g_wheel_head  != g_wheel_tail;
 }
 
+// A GESTURE GOES IN WHOLE OR NOT AT ALL: a press whose release found the queue
+// full is a button held for good.
+int inject_room(int events) {
+    return (g_inject_head - g_inject_tail - 1 + 2 * INJECT_MAX) % INJECT_MAX >= events;
+}
+
 int inject_push(int x, int y, uint8_t buttons) {
     int next = (g_inject_tail + 1) % INJECT_MAX;
     if (next == g_inject_head) return 0; // full
@@ -106,7 +112,9 @@ static int paced_next(int *out_x, int *out_y, uint8_t *out_buttons) {
 
 int cmd_drag_paced(int x0, int y0, int x1, int y1, int steps, int hz) {
     if (g_pdrag.steps || steps < 1 || hz < 1 || hz > 1000) return 0;
-    if (!inject_push(x0, y0, 0) || !inject_push(x0, y0, 1)) return 0;
+    if (!inject_room(2)) return 0;
+    inject_push(x0, y0, 0);
+    inject_push(x0, y0, 1);
     g_pdrag.x0 = x0; g_pdrag.y0 = y0; g_pdrag.x1 = x1; g_pdrag.y1 = y1;
     g_pdrag.i = 0;
     g_pdrag.x = x0; g_pdrag.y = y0;
@@ -134,6 +142,18 @@ static uint64_t g_taken_ns;
 uint64_t wm_debug_input_taken_ns(void) { return g_taken_ns; }
 void wm_debug_mark_input(void) { g_taken_ns = sys_monotonic_ns(); }
 
+// Where the last injected event went, for `gui sync`: the REAL pointer, which
+// it asks about otherwise, never moved there. Taken once.
+static int g_last_x, g_last_y, g_last_new;
+
+int wm_debug_injected_at(int *x, int *y) {
+    if (!g_last_new) return 0;
+    *x = g_last_x;
+    *y = g_last_y;
+    g_last_new = 0;
+    return 1;
+}
+
 int wm_debug_next_input(int *out_x, int *out_y, uint8_t *out_buttons) {
     seq_feed();
     if (g_inject_head == g_inject_tail)
@@ -142,6 +162,9 @@ int wm_debug_next_input(int *out_x, int *out_y, uint8_t *out_buttons) {
     *out_y = g_inject[g_inject_head].y;
     *out_buttons = g_inject[g_inject_head].buttons;
     g_inject_head = (g_inject_head + 1) % INJECT_MAX;
+    g_last_x = *out_x;
+    g_last_y = *out_y;
+    g_last_new = 1;
     g_taken_ns = sys_monotonic_ns();
     return 1;
 }

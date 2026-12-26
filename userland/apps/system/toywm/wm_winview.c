@@ -48,7 +48,10 @@ static int build(void) {
         g_order[k] = i;
     }
     if (!UGROW(g_rows, g_rows_cap, n ? n : 1)) return -1;
-    int f = wm_focus_index();
+    // A window has no row before its first frame, so until then the button of the
+    // one below it stays lit: not a strip with nothing lit, blinking at every
+    // window that opens and dark in the screenshot tool's picture.
+    int f = wm_focus_drawn_index();
     for (int k = 0; k < n; k++) {
         int i = g_order[k];
         const struct window *w = windows[i];

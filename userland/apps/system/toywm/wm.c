@@ -287,7 +287,7 @@ int window_content_h(const struct window *win) { return win->h - wm_chrome_h(win
 // A WINDOW A SCREENSHOT IS HIDING (WIN_SHOT_NO_SELF) IS SKIPPED, for the
 // one frame it is hidden: the capture tool opened, and so took focus,
 // moments before -- and the picture must show the window that had it.
-int wm_focus_index(void) {
+static int focus_index(int drawn) {
     int hidden = wm_render_hidden_pid();
     for (int i = window_count - 1; i >= 0; i--) {
         if (windows[i]->state == WIN_MINIMIZED || windows[i]->popup) continue;
@@ -296,10 +296,13 @@ int wm_focus_index(void) {
         // A DESKLET HAS THE KEYBOARD ONLY AFTER A PRESS IN IT: otherwise the
         // focus falls past it, as it falls to the desktop on KDE.
         if (windows[i]->desklet && !windows[i]->desklet_focus) continue;
+        if (drawn && wm_client_is_client_window(windows[i]) && !windows[i]->first_w) continue;
         return i;
     }
     return -1;
 }
+int wm_focus_index(void) { return focus_index(0); }
+int wm_focus_drawn_index(void) { return focus_index(1); }
 
 // ---- stacking (wm_internal.h's wm_stacking()) ----
 

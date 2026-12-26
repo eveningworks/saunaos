@@ -153,7 +153,7 @@ static int cmd_warp(int *x, int *y) {
 // press/press/release shape either way, so the WM sees a real edge in
 // both directions.
 static int cmd_button_click(int x, int y, unsigned mask) {
-    return inject_push(x, y, 0) &&
+    return inject_room(4) && inject_push(x, y, 0) &&
            inject_push(x, y, (uint8_t)mask) &&
            inject_push(x, y, (uint8_t)mask) &&
            inject_push(x, y, 0);
@@ -186,12 +186,13 @@ static int cmd_rclick(int x, int y) {
 static int cmd_drag(int x0, int y0, int x1, int y1, int steps) {
     if (steps < 1) steps = DRAG_STEPS;
     if (steps > DRAG_STEPS_MAX) steps = DRAG_STEPS_MAX;
-    if (!inject_push(x0, y0, 0)) return 0;
-    if (!inject_push(x0, y0, 1)) return 0;
+    if (!inject_room(steps + 3)) return 0;
+    inject_push(x0, y0, 0);
+    inject_push(x0, y0, 1);
     for (int i = 1; i <= steps; i++) {
         int x = x0 + (x1 - x0) * i / steps;
         int y = y0 + (y1 - y0) * i / steps;
-        if (!inject_push(x, y, 1)) return 0;
+        inject_push(x, y, 1);
     }
     return inject_push(x1, y1, 0);
 }

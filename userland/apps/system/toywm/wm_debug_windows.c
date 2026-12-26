@@ -395,12 +395,26 @@ int run_probe(struct dbg_out *o, char *p) {
 static uint32_t g_sync_serial, g_sync_done;
 static int g_sync_pid[4], g_sync_answered[4], g_sync_n;
 
-// The focused window and the one under the pointer -- where the last input
-// went -- and, given a TITLE, that window too: a test about a window that
-// is neither (just opened, behind another) was never waited for. And THE
-// STRIP'S SURFACE under the pointer, which the walk of the stack passes (it is
-// never in it, wm_shellbar.h) -- only there: asked always, a shell a test has
-// stopped held every sync to its timeout, and a card owed past its deadline.
+// The window at (x, y) or, where there is none, the shell's surface there.
+static const struct window *sync_at(int x, int y) {
+    // THE STRIP'S SURFACE first: the walk of the stack passes it (it is never in
+    // it, wm_shellbar.h).
+    int bar = wm_shellbar_at(x, y) ? wm_shellbar_target() : -1;
+    if (bar >= 0) return windows[bar];
+    const int *zorder = wm_stacking(0);
+    for (int z = window_count - 1; z >= 0; z--) {
+        const struct window *w = windows[zorder[z]];
+        if (w->state != WIN_MINIMIZED && uui_hit(w->x, w->y, w->w, w->h, x, y)) return w;
+    }
+    int desk = wm_shelldesk_at(x, y) ? wm_shelldesk_target() : -1;
+    return desk >= 0 ? windows[desk] : 0;
+}
+
+// The focused window, the one under the pointer, the one the last INJECTED
+// event went to (the pointer is not there) and, given a TITLE, that window: one
+// that is none of these -- just opened, behind another -- is not waited for. The
+// shell only where the input was: asked always, one a test has stopped held
+// every sync to its timeout, and a card owed past its deadline.
 static void cmd_sync(struct dbg_out *o, const char *title) {
     if (++g_sync_serial == 0) g_sync_serial = 1;
     g_sync_n = 0;
@@ -410,18 +424,10 @@ static void cmd_sync(struct dbg_out *o, const char *title) {
     int cx, cy;
     uint8_t buttons;
     wm_rawin_mouse(&cx, &cy, &buttons);
-    const int *zorder = wm_stacking(0);
-    for (int z = window_count - 1; z >= 0; z--) {
-        const struct window *w = windows[zorder[z]];
-        if (w->state == WIN_MINIMIZED || !uui_hit(w->x, w->y, w->w, w->h, cx, cy)) continue;
-        ask[1] = w;
-        break;
-    }
+    ask[1] = sync_at(cx, cy);
+    if (wm_debug_injected_at(&cx, &cy)) ask[3] = sync_at(cx, cy);
     for (int i = window_count - 1; title && title[0] && i >= 0; i--)
         if (k_strcmp(windows[i]->title, title) == 0) { ask[2] = windows[i]; break; }
-    int bar = wm_shellbar_at(cx, cy) ? wm_shellbar_target() : -1;
-    if (bar >= 0) ask[3] = windows[bar];
-    if (!ask[1] && wm_shelldesk_at(cx, cy)) ask[1] = windows[wm_shelldesk_target()];
     for (int k = 0; k < 4; k++) {
         int dup = 0;
         for (int j = 0; ask[k] && j < g_sync_n; j++) dup |= g_sync_pid[j] == ask[k]->client_pid;
