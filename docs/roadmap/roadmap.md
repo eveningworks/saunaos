@@ -802,7 +802,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 ### Running 16-bit Windows programs (w16)
 **Needs:** nothing -- a ring-3 program; `docs/design/w16-design.md` is the plan.
-**Status (2026-12-14; `w16:`, `retrolauncher:`):** last shipped: the control menus' Move and Size, 3.1's keyboard move and size -- a child's in w16's own loop, a top-level window's by toywm's keyboard move (`wm_kbdmove.c`). Next: not picked -- the items below.
+**Status (2026-12-26; `w16:`, `retrolauncher:`):** last shipped: Retro Launcher's sidebar with bold categories and section bands; before it the control menus' Move and Size, 3.1's keyboard move and size -- a child's in w16's own loop, a top-level window's by toywm's keyboard move (`wm_kbdmove.c`). Next: not picked -- the items below.
 
 - [ ] w16: a dialog template's x lands 3 px left of 3.11's -- Notepad's Page Setup at 17 where the reference has 20; y is exact
 - [ ] w16: a combo box's list reaching past its dialog's edge -- it opens upward when it cannot open down

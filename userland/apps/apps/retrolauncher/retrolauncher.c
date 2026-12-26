@@ -714,7 +714,7 @@ static void emit_cat(struct side_build *b, int c, int depth) {
     for (int k = c + 1; k < rcat_count() && !kids; k++) kids = rcat_parent(k) == c && b->shown[k];
     int closed = !kids || rcat_closed(b->s, path);   // an empty one looks closed: nothing is under it
     g_rows[b->n++] = (struct uui_tree_node){ .label = rcat_leaf(path), .depth = depth, .id = side_id(b->s, CAT_ID0 + c),
-                                             .kind = closed ? UUI_TREE_CLOSED : UUI_TREE_OPEN };
+                                             .kind = closed ? UUI_TREE_CLOSED : UUI_TREE_OPEN, .bold = 1 };
     if (!closed) emit_level(b, c, depth + 1);
 }
 
@@ -4303,6 +4303,7 @@ int main(int argc, char **argv) {
     uui_toolbar_init(&g_tb, tb_items, (int)(sizeof tb_items / sizeof tb_items[0]));
     g_tb.overflow = 1;
     uui_tree_init(&g_side, 0, 0, 0, 0, g_rows, 0);
+    g_side.header_band = 1;
     uui_tree_set_on_toggle(&g_side, cat_toggled, 0);
     uui_tree_set_reorder(&g_side, side_can_drag, side_can_insert, 0);
     uui_tree_set_row_drop(&g_side, side_can_drop_on);

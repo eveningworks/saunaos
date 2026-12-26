@@ -103,6 +103,9 @@ struct uui_tree_node {
     // asks for attention (Software's "Updates 6"), where a plain note is
     // only information. Last, for the positional-initialiser reason.
     int note_pill;
+    // The label in BOLD: a group among its members (Retro Launcher's
+    // categories). Last, for the positional-initialiser reason.
+    int bold;
 };
 
 struct uui_ctxmenu_src;   // a node's right-click menu (ui/uui_ctxmenu.h)
@@ -198,6 +201,10 @@ struct uui_tree {
     // Explorer This PC tile's bar, in a row). Wants a row tall enough:
     // row_h a few pixels past the text's. Set after init.
     int meter_under;
+    // HEADER rows as a BAND: the label in the text's own colour on a table
+    // header's ground, the row's whole width, instead of a muted caption --
+    // for a tree whose sections are long enough to scroll through.
+    int header_band;
 
     // A FILTER (uui_tree_set_filter): while one is set, a node shows only
     // if it or something under it matches, and a filtered tree is fully

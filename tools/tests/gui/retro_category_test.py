@@ -5,6 +5,8 @@ WHAT IT CHECKS, on four DOS folders -- `games1` (HELLO.COM) in Games, `mus1` and
 player in two music disks' folders) in Music disks, and `loose` (X.COM) in none:
   - the sidebar, from its `sidebar:` log line: MS-DOS lists All, Games/ over games1, Music disks/ over mus1 and
     mus2, then loose -- a category's row where its first folder would be, its folders under it;
+  - the groups stand out: the two section headings are a band across the sidebar and no row below them is, and
+    Games is drawn in heavier strokes than games1 (pixels);
   - choosing Music disks lists the two PLAY.COMs and nothing else (the list's own log line);
   - the two PLAY.COMs are named for their folders: a search for "mus2" finds one program, whose file name does
     not hold it (with the rule broken it finds none);
@@ -36,7 +38,8 @@ checks redden; make side_can_drop_on() answer 0 -- the onto-a-category drag redd
 skip for ID_SIDEBAR -- the thumb drag's listing check reddens; make in_cat() match only its own category -- the
 "choosing Games lists ... (4)" check reddens; take the '/' test out of cat_name_check() -- the "'/' is refused"
 check reddens; let side_can_drop_on() and cat_place() take a category below itself -- the "onto its own
-Arcade/Shooters is refused" check reddens.
+Arcade/Shooters is refused" check reddens; drop emit_cat()'s .bold -- the bold check reddens; drop
+g_side.header_band -- the band check reddens.
 """
 
 RUNNER = {
@@ -103,6 +106,22 @@ def click_row(dbg, index):
     rh = int(dbg.logs("retrolauncher: layout side-row-h ", clear=False)[-1].rsplit(" ", 1)[1])
     dbg.click(row_x(w), w["screen"]["y"] + index * rh + rh // 2)
     return w, rh
+
+
+def row_ink(img, w, rh, row):
+    """How heavy row `row`'s letters are: the ink in a scan line's average run of it (a bold stem is wider)."""
+    x0, y0 = w["screen"]["x"] + rh * 2, w["screen"]["y"] + row * rh
+    ground = sum(img.getpixel((w["screen"]["x"] + w["w"] - rh * 2, y0 + rh // 2))[:3])
+    ink = runs = 0
+    for y in range(y0 + 2, y0 + rh - 2):
+        was = 0
+        for x in range(x0, x0 + rh * 4):
+            d = max(0, ground - sum(img.getpixel((x, y))[:3])) / ground
+            on = d > 0.15
+            ink += d if on else 0
+            runs += on and not was
+            was = on
+    return ink / runs if runs else 0
 
 
 def row_of(rows, label):
@@ -188,6 +207,18 @@ def main():
     got = poll(lambda: (lambda s: s if s and s.get("MS-DOS") == want else None)(sidebar(dbg)), 15, 0.3) or sidebar(dbg)
     res.check("MS-DOS lists Games/ over games1, Music disks/ over mus1 and mus2, then loose",
               got is not None and got.get("MS-DOS") == want, f"sidebar {got}")
+
+    # --- how the groups look: a section heading a band across the sidebar, a category's name bold ------------------
+    w = dbg.widgets(TITLE)["folders"]
+    rh = int(dbg.logs("retrolauncher: layout side-row-h ", clear=False)[-1].rsplit(" ", 1)[1])
+    dbg.warp_cursor(qmp, 2, 2)                       # no row hovered
+    img = shot(qmp, args.tmp)
+    px = [img.getpixel((w["screen"]["x"] + w["w"] - rh * 2, w["screen"]["y"] + r * rh + rh // 2))[:3] for r in range(8)]
+    res.check("Windows 3.x and MS-DOS are a band across the sidebar; the rows below MS-DOS are not",
+              px[0] == px[2] and px[0] != px[3] and px[3] == px[4] == px[5], f"right of each row's text {px}")
+    cat, fold = row_ink(img, w, rh, 4), row_ink(img, w, rh, 5)
+    res.check("a category's name is bold: heavier strokes than its folder's", cat > fold * 1.2,
+              f"ink a run: Games {cat:.2f}, games1 {fold:.2f}")
 
     # --- a category's programs: every folder in it ---------------------------------------------------------------
     n = len(dbg.logs("retrolauncher: folder:", clear=False))

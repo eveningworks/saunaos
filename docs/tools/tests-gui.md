@@ -3851,8 +3851,9 @@ runs first**: a `doom1.wad` with one
 - **`retro_category_test.py`** -- Retro Launcher's categories, on four
   DOS folders (one in Games, two in Music disks holding a PLAY.COM each,
   one in none): the `sidebar:` line has each category where its first
-  folder would be with its folders under it; choosing Music disks lists
-  both PLAY.COMs; a search for `mus2` finds one (the two are named for
+  folder would be with its folders under it; the section headings are a
+  band across the sidebar and a category's name is bold (pixels, against
+  the rows below); choosing Music disks lists both PLAY.COMs; a search for `mus2` finds one (the two are named for
   their folders) and one for a name given in a program's settings file
   finds it; Left closes Music disks, `closed=` keeps it closed and a second
   start draws it so; Category > Games on a folder's right-click menu saves
@@ -3871,7 +3872,8 @@ runs first**: a `doom1.wad` with one
   block cut to one folder, a top-level gap keeping the category; for the
   nesting, `in_cat()` matching only its own category, the `/` test taken
   out of `cat_name_check()`, and the refusal of a category below itself
-  dropped -- each red. In `gui_regress.py`.
+  dropped; for the look, `emit_cat()`'s `.bold` and `g_side.header_band`
+  taken out -- each red. In `gui_regress.py`.
 - **`retro_cache_test.py`** -- Retro Launcher's kept `w16 --check`
   answers (`~/.cache/retrolauncher/checks`), judged from its own log
   lines (`sidebar:` when the rows change, `checked N programs, M asked of

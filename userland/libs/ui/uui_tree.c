@@ -57,6 +57,7 @@ void uui_tree_init(struct uui_tree *t, int x, int y, int w, int h,
     t->bg = t->fg = t->sel_bg = t->sel_fg = t->guide = UUI_COLOR_UNSET;
     t->note_font = 0;
     t->sel_style = UUI_SEL_SOFT;
+    t->header_band = 0;
 }
 
 // The ground when the app names none: a step lighter than the page.
@@ -433,6 +434,15 @@ static int icon_gutter(const struct uui_tree *t) {
     return 0;
 }
 
+// A row's label as it is drawn: a bold one is wider.
+static int label_w(const struct uui_tree_node *nd) {
+    if (!nd->bold) return ugfx_text_width(nd->label);
+    const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
+    int w = ugfx_text_width(nd->label);
+    ugfx_set_font(was);
+    return w;
+}
+
 // The widget WANTS room for its deepest, longest row -- measured with
 // every node counted, collapsed or not, because natural size must not
 // depend on the widget's current state any more than on where it is.
@@ -442,7 +452,7 @@ void uui_tree_natural_size(const struct uui_tree *t, int *out_w, int *out_h) {
     int widest = 0, gutter = icon_gutter(t);
     for (int i = 0; i < t->count; i++) {
         int w = t->nodes[i].depth * indent() + exp_w() + gutter +
-                ugfx_text_width(t->nodes[i].label);
+                label_w(&t->nodes[i]);
         if (w > widest) widest = w;
     }
     if (out_w) *out_w = UUI_TREE_PAD_X * 2 + widest + (floats(t) ? 0 : uui_sbar_width());
@@ -518,7 +528,7 @@ void uui_tree_draw(struct ugfx_surface *s, const struct uui_tree *t) {
         const struct uui_tree_node *m = &t->nodes[n];
         if (!m->meter_on) continue;
         int room = t->x + t->w - (floats(t) ? 0 : uui_sbar_width()) - UUI_TREE_PAD_X - (rounded ? 6 : 0)
-                 - (row_text_x(t, n) + ugfx_text_width(m->label) + 6)
+                 - (row_text_x(t, n) + label_w(m) + 6)
                  - (m->note ? ugfx_text_width(m->note) + 6 : 0)
                  - (m->action ? action_size(t) + 4 : 0);
         if (room < meter_w() + 6) meters = 0;
@@ -545,9 +555,12 @@ void uui_tree_draw(struct ugfx_surface *s, const struct uui_tree *t) {
         const struct uui_tree_node *nd = &t->nodes[node];
         if (nd->kind == UUI_TREE_HEADER) {
             // A caption, bold and muted, sitting low in its row so it
-            // reads as the head of what follows.
+            // reads as the head of what follows -- or a band, centred in it.
             const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-            int hy = ry + rh - ugfx_char_h() - 2, hx = t->x + UUI_TREE_PAD_X + 4;
+            uint32_t hbg = t->header_band ? UTHEME_BUTTON_BG : bg;
+            if (t->header_band) ugfx_fill_rect(s, t->x, ry, t->w - bar, rh, hbg);
+            int hy = t->header_band ? ry + (rh - ugfx_char_h()) / 2 : ry + rh - ugfx_char_h() - 2;
+            int hx = t->x + UUI_TREE_PAD_X + 4;
             // A heading's icon sits before its caption, outside the rows' icon gutter.
             const struct uimg *ic = nd->icon ? icon_get(nd->icon, ugfx_char_h()) : 0;
             if (ic && hx + ic->w <= t->x + t->w - bar) {
@@ -555,7 +568,7 @@ void uui_tree_draw(struct ugfx_surface *s, const struct uui_tree *t) {
                 hx += ic->w + 6;
             }
             ugfx_draw_string_elided(s, hx, hy, t->x + t->w - bar - UUI_TREE_PAD_X - hx, nd->label,
-                                    muted, bg);
+                                    t->header_band ? fg : muted, hbg);
             ugfx_set_font(was);
             continue;
         }
@@ -634,7 +647,7 @@ void uui_tree_draw(struct ugfx_surface *s, const struct uui_tree *t) {
         int under = t->meter_under && nd->meter_on;   // the bar under the label
         int mh = ugfx_px(3), lift = under ? (mh + ugfx_px(2)) / 2 + 1 : 0;
         int ty = ry + (rh - ugfx_char_h()) / 2 - lift;
-        int need = tx + ugfx_text_width(nd->label) + 6;
+        int need = tx + label_w(nd) + 6;
         // The action first, always: it is a control, the note is not.
         if (nd->action) {
             int sz = action_size(t), ax = right - sz, ay = ry + (rh - sz) / 2;
@@ -697,6 +710,7 @@ void uui_tree_draw(struct ugfx_surface *s, const struct uui_tree *t) {
         // ELIDED, always: a label longer than the pane must not run into
         // the page beside it, and one cut short says so with the mark.
         int avail = right - tx;
+        const struct ugfx_font *plain = nd->bold ? ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD)) : 0;
         if (avail > 0)
             ugfx_draw_string_elided(s, tx, ty, avail, nd->label,
                                     node == t->drag_node ? note_fg : selected ? sel_fg : fg, row_bg);
@@ -720,6 +734,7 @@ void uui_tree_draw(struct ugfx_surface *s, const struct uui_tree *t) {
                 ugfx_draw_string_clipped(s, mx, ty, mw, run, UTHEME_TEXT, FILTER_HIT_BG);
             }
         }
+        if (plain) ugfx_set_font(plain);
     }
     // THE GAP a drag would land in: a line in the accent with a dot at
     // its start, Explorer's and Dolphin's insertion mark.
