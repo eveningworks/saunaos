@@ -921,9 +921,9 @@ uint32_t jit16_far(struct cpu16 *c, uint32_t next, uint32_t op, uint64_t done) {
         jseg_sync(c);
         return 0;
     }
-    // A 32-bit block keeps DS's and SS's bases in r12 and r14, a 16-bit one the arena's: on into a
-    // block of the same size only. BY THE NEW CS'S DESCRIPTOR: INT n's delivery (pm_deliver()) sets CS
-    // and leaves c->cs32 to the next fetch.
+    // On into a block of the same size only, BY THE NEW CS'S DESCRIPTOR: INT n's delivery (pm_deliver())
+    // sets CS and leaves c->cs32 to the next fetch, and jit16_callout() takes the block's size from it -- a
+    // 32-bit block's first call-out loading DS went on with DS's old base.
     const struct cpu16_desc *to = cpu16_desc_of(c, c->sreg[S_CS]);
     if (c->cut || !to || !(to->flags & CPU16_DF_BIG) != !cs32 || c->desc_gen != gen ||
         j->st.invalidated + j->st.flushes != dropped || (c->flags & F_TF))

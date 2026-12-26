@@ -268,14 +268,17 @@ start:  mov ah, 4Ah                     ; 64 KiB for us
         dec ecx
         jnz .hot
 
-        step s_idle                     ; plain writes and no command, then status polled: idle again
-        mov ecx, 32                     ;   (a render thread asleep is woken for the poll, voodoo16.c's kick())
+        step s_idle                     ; plain writes and no command, then status polled: not busy and
+        mov ecx, 32                     ;   the memory FIFO empty again (fewer than wake a render thread by
+                                        ;   themselves: voodoo16.c's kick() does)
 .plain: mov [fs:ebx + COLOR0], ecx
         dec ecx
         jnz .plain
         mov ecx, 2000000
-.idle:  test dword [fs:ebx + STATUS], 380h
-        jz .idled
+.idle:  mov eax, [fs:ebx + STATUS]
+        and eax, 0FFFF380h
+        cmp eax, 0FFFF000h
+        je .idled
         dec ecx
         jnz .idle
         jmp bad

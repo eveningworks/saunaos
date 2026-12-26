@@ -1417,7 +1417,7 @@ the rest in the sweep. Each stays a standalone script with its own
   loop polling a byte only the tick sets, which must end, then a
   translated loop storing into and loading from two open device windows
   (DOS's planar VGA, a 3D card), every access due at its device and a
-  dword one call, and the same loop with the windows closed reaching memory, then a translated loop pushing
+  dword one call (the second window's load a call-out, the interpreter's own access), and the same loop with the windows closed reaching memory, then a translated loop pushing
   and storing above an expand-down segment's limit and a load below it,
   which must fault at that instruction. `16 jit` and `16 jit seq` do
   the same in a 16-BIT code segment (a Win16 or RTM program's): the cases

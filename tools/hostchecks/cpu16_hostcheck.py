@@ -234,11 +234,12 @@ CONTROLS = [
     ("jit: SAHF's flags not the program's", JIT,
      "        produce(x, ALL6 & ~F_OF);\n        return 1;\n    case 0x98:", "        return 1;\n    case 0x98:", "32 jit seq"),
     ("jit: a call-out runs on past the interpreter's fault", "userland/utils/w16/jit16.c",
-     "    if (c->fault || c->exited) { j->st.callout_exit++; return 2; }",
-     "    if (c->fault || c->exited) { j->st.callout_exit++; return 0; }", "32 jit seq"),
+     "    if (c->fault || c->exited) { j->st.callout_exit++; return 1; }\n    if (c->cut || c->ip != next",
+     "    if (c->fault || c->exited) { j->st.callout_exit++; return 0; }\n    if (c->cut || c->ip != next", "32 jit seq"),
     ("jit: translated code keeps the tick out", "userland/utils/w16/jit16.c",
      "    uint64_t stop = (c->steps | (CPU16_TICK_STEPS - 1)) + 1;", "    uint64_t stop = (uint64_t)-1;", "32 jit"),
-    ("jit: a device window's accesses not left to the interpreter", JIT, "        if (!m->len) continue;",
+    ("jit: a device window's accesses not left to the interpreter", JIT,
+     "        if (!m->len && !m->live) continue;",
      "        continue;", "32 jit"),
     ("jit: only the first device window checked", JIT,
      "    for (int i = 0; i < CPU16_MMIO_SLOTS; i++) {\n        // A device's window", 
@@ -248,7 +249,7 @@ CONTROLS = [
      "        if (i == 0 && m->len && off + len > m->lo && off < (uint64_t)m->lo + m->len) return i;", "32 jit"),
     # 16-bit code through the JIT, in mode `16 jit` or `16 jit seq`.
     ("jit16: a 16-bit address does not wrap at 64 KiB", JIT,
-     "    if (o->a16) { b1(e, 0x0F); b1(e, 0xB7); b1(e, 0xC0); }", "    if (0) { }", "16 jit seq"),
+     "    if (o->a16) { b1(e, 0x0F); b1(e, 0xB7); b1(e, 0xC0); }  // movzx", "    if (0) { }  // movzx", "16 jit seq"),
     ("jit16: a push moves ESP's high word too", JIT,
      "op1(&x->e, x->b16 && !x->ssbig ? 1 : 2, 0x89, R8, &sp);", "op1(&x->e, 2, 0x89, R8, &sp);", "16 jit seq"),
     # 16-bit code on a 32-bit stack (cpu16_check.c's jit_bigss_test()).
@@ -260,7 +261,7 @@ CONTROLS = [
      "16 jit"),
     # 16-bit protected mode's far transfers (jit_pmfar_test()) and a block across a page (jit_cross_test()).
     ("jit16: a far transfer's new SP not stored", "userland/utils/w16/jit16.c",
-     "    else c->r[R_SP].w = (uint16_t)sp;\n", "    else (void)sp;\n", "16 jit"),
+     "    else c->r[R_SP].w = (uint16_t)sp;\n    c->sreg[S_CS]", "    else (void)sp;\n    c->sreg[S_CS]", "16 jit"),
     ("jit16: a declined far transfer keeps what it pushed", "userland/utils/w16/jit16.c",
      "        c->r[R_SP].e = esp;\n", "        (void)esp;\n", "16 jit"),
     ("jit16: a declined far CALL tried again before the interpreter takes it", "userland/utils/w16/jit16.c",
@@ -273,8 +274,7 @@ CONTROLS = [
      "    if (b16) jseg_sync(c);\n    return 0;", "    return 0;", "16 jit"),
     # Protected mode's segment loads, flags, ENTER and POP r/m in a block (jit_pmsreg_test(), jit_pm32_test()).
     ("jit16: a segment load taken in a block leaves c->jseg as it was", "userland/utils/w16/jit16.c",
-     "    jseg_fill(c, s);                     // the others'", "    (void)0;                             // the others'",
-     "16 jit"),
+     "    if (!c->gpm || !(sel & 0xFFFC)) jseg_fill(c, s);", "    (void)0;", "16 jit"),
     ("jit16: the same-selector shortcut keeps a register whose descriptor went", JIT,
      "        b1(e, 0x0F); b1(e, 0x84); b4(e, 0);                  // je: no longer usable",
      "        b1(e, 0x0F); b1(e, 0x80); b4(e, 0);                  // je: no longer usable", "16 jit"),
@@ -289,7 +289,7 @@ CONTROLS = [
     ("jit16: ENTER's frame past SS's limit runs on in the block", JIT,
      "        if (!check_at(x, S_SS, n, 1)) return 0;\n        b1(e, 0x44)", "        b1(e, 0x44)", "16 jit"),
     ("jit: a 32-bit block runs on after DS changed under it", "userland/utils/w16/jit16.c",
-     "    if ((how & JIT_SREG_BLOCK32) && (s == S_DS", "    if (0 && (s == S_DS", "32 jit"),
+     "    } else if ((how & JIT_SREG_BLOCK32) && (s == S_DS", "    } else if (0 && (s == S_DS", "32 jit"),
     ("jit16: a segment's limit checked 64 bytes late", JIT,
      "b1(e, 0x48); b1(e, 0x8D); b1(e, 0x48); b1(e, size);    // lea rcx, [rax + size]",
      "b1(e, 0x48); b1(e, 0x8D); b1(e, 0x48); b1(e, (uint8_t)(size - 64));", "16 jit seq"),
@@ -311,7 +311,8 @@ CONTROLS = [
     ("MOVS in one piece copies down as up", CPU, "    int back = (c->flags & F_DF) != 0;\n    // AN INDEX",
      "    int back = 0;\n    // AN INDEX"),
     ("MOVS in one piece copies overlapping ranges", CPU,
-     "    if (!sp || !dp || (sp < dp + len && dp < sp + len)) return 0;", "    if (!sp || !dp) return 0;"),
+     "    if (!sp || !dp || (sp < dp + len && dp < sp + len && (back ? dp < sp : dp > sp))) return 0;",
+     "    if (!sp || !dp) return 0;"),
     # Real mode (stage 6), in mode `16 jit real`: the random cases in paragraphs, and jit_real_test().
     ("jit real: a segment load leaves c->jseg's base as it was", JIT,
      "    op1(e, 2, 0x89, r, &k);                                  // mov [jseg.k], r32\n",
@@ -326,7 +327,8 @@ CONTROLS = [
      "16 jit real"),
     ("jit real: INT n pushes FLAGS without IOPL", JIT, "b1(e, 0x41); b1(e, 0x81); b1(e, 0xE3); b4(e, 0x7FD5);",
      "b1(e, 0x41); b1(e, 0x81); b1(e, 0xE3); b4(e, 0x0FD5);", "16 jit real"),
-    ("jit real: POPF setting TF runs on translated", JIT, "        leave_if_tf(x, R9, 0);\n", "", "16 jit real"),
+    ("jit real: POPF setting TF runs on translated", JIT,
+     "        real_flags(e, R9);\n        leave_if_tf(x, R9, 0);\n", "        real_flags(e, R9);\n", "16 jit real"),
     ("jit real: IRET setting TF runs on translated", JIT, "        leave_if_tf(x, RDX, 1);\n", "", "16 jit real"),
     ("jit: real mode's own forms translated in 32-bit code", JIT,
      "    if (real_only(o) && !pm_far_op(x, o) && !pm_sreg_op(x, o) && !pm_flags_op(x, o)) return 0;\n",
@@ -451,6 +453,10 @@ def main():
                     help="break ADC, SAR, SIB and a 32-bit push in a copy of cpu16.c; the check must go RED")
     ap.add_argument("--cases", type=int, default=CASES, help="cases per seed")
     args = ap.parse_args()
+    stale = hostcheck.stale_controls([c[:3] for c in CONTROLS + [(FUZZ_CONTROL[0], CPU, FUZZ_CONTROL[0])]])
+    if stale:
+        print("\n".join(f"cpu16_hostcheck: {s}" for s in stale))
+        return 1
 
     if args.positive_control:
         # Built once into objects; each control compiles the one file it edits again and relinks,

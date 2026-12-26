@@ -183,7 +183,8 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   to an object once, in parallel), `link()` (a control's one recompiled
   file with the rest), `run_parallel()` (items in forked worker
   processes, one per core, each one's printing kept apart, results in
-  order) and `jobs()` -- `dos16_hostcheck.py` and `cpu16_hostcheck.py`
+  order), `jobs()` and `stale_controls()` (the controls whose `before` is
+  not in its file exactly once) -- `dos16_hostcheck.py` and `cpu16_hostcheck.py`
   use them (`docs/conventions/build.md`, "A check runs as fast as it can").
 - **`sleep_profile.py`** -- where a GUI suite run spent its time
   asleep. `gui_regress.py --sleep-profile DIR` puts a `sitecustomize.py`

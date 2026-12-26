@@ -480,6 +480,8 @@ static unsigned gen_body(uint8_t *b, uint16_t *undef, struct regs *in, unsigned 
         in->r[R_CX] = (uint16_t)(rnd() % 40);
         in->r[R_SI] = (uint16_t)(0x200 + rnd() % 0x7000);
         in->r[R_DI] = (uint16_t)(0x200 + rnd() % 0x7000);
+        // One in four a few bytes apart: two ranges this small overlap by chance once in 50,000 cases.
+        if (rnd() % 4 == 0) in->r[R_DI] = (uint16_t)(in->r[R_SI] + rnd() % 64 - 32);
         in->rh[R_CX] = in->rh[R_SI] = in->rh[R_DI] = 0;
         break;
     }
@@ -1328,7 +1330,7 @@ static int cs32_back_test(void) {
 // both and reading one back must reach their rd/wr every time -- the arena's bytes never -- while the
 // JIT runs the loop, a dword store as ONE call of width 4; then, the windows closed, the same loop
 // must write the arena. 0 when so.
-static unsigned g_mmio_w, g_mmio_r, g_mmio_w4;
+static unsigned g_mmio_w, g_mmio_r, g_mmio_w4, g_mmio_r4;
 static void mmio_w(struct cpu16 *c, uint32_t off, uint32_t v, unsigned size) {
     (void)c; (void)v;
     if (off == 0x1010 && size == 1) g_mmio_w++;
@@ -1337,6 +1339,7 @@ static void mmio_w(struct cpu16 *c, uint32_t off, uint32_t v, unsigned size) {
 static uint32_t mmio_r(struct cpu16 *c, uint32_t off, unsigned size) {
     (void)c;
     if (off == 0x1020 && size == 1) g_mmio_r++;
+    if (off == 0x3020 && size == 4) g_mmio_r4++;
     return 0x5A;
 }
 static int jit_mmio_test(void) {
@@ -1348,8 +1351,9 @@ static int jit_mmio_test(void) {
         0x89, 0x0D, 0x10, 0x30, 0x00, 0x00,         // mov [3010h], ecx       (the card's window)
         0x8A, 0x05, 0x20, 0x10, 0x00, 0x00,         // mov al, [1020h]        (the VGA's window)
         0x00, 0x05, 0x00, 0x20, 0x00, 0x00,         // add [2000h], al        (plain memory)
+        0x8B, 0x15, 0x20, 0x30, 0x00, 0x00,         // mov edx, [3020h]       (the card's: a call-out, not card_store())
         0x49,                                       // dec ecx
-        0x75, 0xE5,                                 // jnz l
+        0x75, 0xDF,                                 // jnz l
         0xF4 };                                     // hlt
     int ok = 1;
     for (int open = 1; open >= 0; open--) {
@@ -1386,20 +1390,20 @@ static int jit_mmio_test(void) {
         c->tick = 0;
         for (int i = 0; i < CPU16_SREGS; i++) c->segc[i] = 0;
         cpu16_desc_changed(c);
-        g_mmio_w = g_mmio_r = g_mmio_w4 = 0;
+        g_mmio_w = g_mmio_r = g_mmio_w4 = g_mmio_r4 = 0;
         uint64_t ran = jit16_stats(c)->run_insns;
         cpu16_run(c, 100000);
         ran = jit16_stats(c)->run_insns - ran;
         int done = c->fault == FAULT_HLT && c->ip == sizeof loop;
-        int good = open ? done && g_mmio_w == 64 && g_mmio_w4 == 64 && g_mmio_r == 64 && g_arena_j[0x1010] == 0 &&
+        int good = open ? done && g_mmio_w == 64 && g_mmio_w4 == 64 && g_mmio_r == 64 && g_mmio_r4 == 64 && g_arena_j[0x1010] == 0 &&
                               g_arena_j[0x3010] == 0 && g_arena_j[0x2000] == 0x80
-                        : done && g_mmio_w == 0 && g_mmio_w4 == 0 && g_mmio_r == 0 && g_arena_j[0x1010] == 1 &&
+                        : done && g_mmio_w == 0 && g_mmio_w4 == 0 && g_mmio_r == 0 && g_mmio_r4 == 0 && g_arena_j[0x1010] == 1 &&
                               g_arena_j[0x3010] == 1;
         good = good && ran > 64;                    // the loop ran translated, not only interpreted
-        printf("%s jit: %s (%u byte and %u dword stores and %u loads reached the devices, %llu instructions "
+        printf("%s jit: %s (%u byte and %u dword stores, %u byte and %u dword loads reached the devices, %llu instructions "
                "translated)\n", good ? "ok  " : "FAIL", open ? "open device windows take every access"
                                                             : "closed device windows take none",
-               g_mmio_w, g_mmio_w4, g_mmio_r, (unsigned long long)ran);
+               g_mmio_w, g_mmio_w4, g_mmio_r, g_mmio_r4, (unsigned long long)ran);
         ok = ok && good;
     }
     for (int k = 0; k < CPU16_MMIO_SLOTS; k++) {
@@ -1783,6 +1787,7 @@ static int jit_bigss_test(void) {
 // inside the block (jit16_far()). `big`: all of it on a stack whose B bit is set.
 #define E_PMB 5
 #define E_PMT 6
+#define E_SR2 7
 static int pmfar_thunk(struct cpu16 *c, uint16_t sel, uint16_t off) {
     (void)sel;
     c->r[R_DX].w = (uint16_t)(c->r[R_DX].w + 7 + off);
@@ -1877,14 +1882,16 @@ static int jit_pmfar_test(int big) {
 }
 
 // INT n FROM A 16-BIT BLOCK INTO A 32-BIT SEGMENT, delivered as pm_deliver() delivers (CS set, c->cs32
-// left to the next fetch), with DS a segment outside the arena -- which a 32-bit block compiles in, and a
-// 16-bit one reads through c->jseg -- so a 16-bit block that went on into the handler's 32-bit block
-// would store at the arena's base: mov cx,200 / L: int 62h / dec cx / jnz L / hlt; the handler
-// (E_CODE32): inc word [10h] / o16 iret.
+// left to the next fetch): mov cx,200 / L: int 62h / dec cx / jnz L / hlt; the handler (E_CODE32):
+// push ds / push dword D2 / o16 pop ds / inc word [14h] / add esp,2 / pop ds / inc word [10h] / o16 iret.
+// The o16 POP is its first call-out: a 16-bit block that went on into the handler's 32-bit block has
+// jit16_callout() take that for 16-bit code still, whose DS may change under it, and [14h] lands in the
+// old DS. Both are outside the arena, which a 32-bit block compiles in.
 static int jit_int32_test(void) {
     static const uint8_t a[] = { 0xB9, 0xC8, 0x00, 0xCD, 0x62, 0x49, 0x75, 0xFB, 0xF4 };
-    static const uint8_t h32[] = { 0x66, 0xFF, 0x05, 0x10, 0x00, 0x00, 0x00, 0x66, 0xCF };
-    static uint8_t data[2][0x100];
+    static const uint8_t h32[] = { 0x1E, 0x68, 0x3F, 0x00, 0x00, 0x00, 0x66, 0x1F, 0x66, 0xFF, 0x05, 0x14, 0x00, 0x00,
+                                   0x00, 0x83, 0xC4, 0x02, 0x1F, 0x66, 0xFF, 0x05, 0x10, 0x00, 0x00, 0x00, 0x66, 0xCF };
+    static uint8_t data[2][0x200];                     // E_DATA's, then E_SR2's
     static struct cpu16 ci;
     static struct cpu16_desc desc[2][CPU16_MAX_DESC];
     struct cpu16 *cs[2] = { &ci, &g_j16 };
@@ -1895,9 +1902,11 @@ static int jit_int32_test(void) {
         jit_pair_setup(c, desc[r], m, J16_ARENA, 1, r, a, sizeof a);
         memcpy(m + 0x3800, h32, sizeof h32);
         memset(data[r], 0, sizeof data[r]);
-        desc[r][E_DATA] = (struct cpu16_desc){ .base = data[r], .limit = sizeof data[r] - 1, .kind = D_DATA, .owner = 2 };
+        desc[r][E_DATA] = (struct cpu16_desc){ .base = data[r], .limit = 0xFF, .kind = D_DATA, .owner = 2 };
+        desc[r][E_SR2] = (struct cpu16_desc){ .base = data[r] + 0x100, .limit = 0xFF, .kind = D_DATA, .owner = 4 };
         desc[r][E_CODE32] = (struct cpu16_desc){ .base = m + 0x3800, .limit = sizeof h32 - 1, .kind = D_CODE,
                                                  .owner = 6, .flags = CPU16_DF_BIG };
+        desc[r][E_STACK].flags = CPU16_DF_BIG;
         c->intr = pmfar_int;
         c->intr_delivers = 1;
         cpu16_desc_changed(c);
@@ -1910,7 +1919,7 @@ static int jit_int32_test(void) {
         if (!r) continue;
         int same = ci.fault == g_j16.fault && ci.ip == g_j16.ip && ci.steps == g_j16.steps &&
                    !memcmp(data[0], data[1], sizeof data[0]) && !memcmp(arena[0], arena[1], J16_ARENA);
-        int ok = same && ci.fault == FAULT_HLT && w16at(data[1], 0x10) == 200;
+        int ok = same && ci.fault == FAULT_HLT && w16at(data[1], 0x10) == 200 && w16at(data[1], 0x114) == 200;
         printf("%s jit16: INT n from 16-bit code into a 32-bit segment, DS outside the arena (%s at %x, "
                "%llu instructions, [10h] %u)\n", ok ? "ok  " : "FAIL", cpu16_fault_name(g_j16.fault),
                (unsigned)g_j16.ip, (unsigned long long)g_j16.steps, w16at(data[1], 0x10));
@@ -1933,7 +1942,6 @@ static int jit_int32_test(void) {
 // ES 0 there, which the same-selector shortcut must not skip. A dword POP ES is still a call-out, which
 // must leave c->jseg true for the access after it. The last load is refused from inside the block and
 // faults where the interpreter's does. `big`: a stack whose B bit is set.
-#define E_SR2 7
 #define E_SR3 8
 #define E_SR4 9
 static int pmsreg_int(struct cpu16 *c, uint8_t n) {

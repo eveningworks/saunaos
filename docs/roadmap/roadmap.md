@@ -862,7 +862,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 **Status (2026-12-26; `dos:`):** last shipped: four 3dfx demos' pixel modes compiled and a cheaper pixel loop, 1.4 to 2.8 times the frames on the ASUS (`voodoo-design.md`); before it Screamer 2. Next: the CPU's side of Shortcut and Trip, Redguard, a DOS VM's own mouse, a full Global EMM Import.
 
 - [ ] The DOS Sound Blaster lacks the MPU-401's intelligent mode, MIDI input, E2h's DMA identification and the ASP; recording gives silence
-- [ ] `dos16_hostcheck.py --positive-control`: 14 of 397 controls were not red (2026-12-21), seven for moved code; one mended since
+- [ ] `dos16_hostcheck.py`: the control "c->jseg ignores the mode" stays green -- `pgjit.asm` no longer sees that break (2026-12-26)
 - [ ] No VCPI server: a DOS program that wants VCPI under EMM386 is refused (the raw and XMS switches run under HIMEM alone)
 - [ ] A DOS program's own protected mode has no task switches: a task gate, a TSS as a far target or IRET with NT stops it
 - [ ] DOS: VCPI clients (DOS/4GW) under the real EMM386 -- untried; and its upper memory for DOS=UMB and LOADHIGH

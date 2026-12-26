@@ -53,6 +53,7 @@ SEL_LDTC equ 70h                        ; ...SEL_LDTB's, its limit short of SEL_
 SEL_LGDT equ 78h                        ; 16-bit code at rtnl_a, as SEL_L in the first LDT
 SEL_L   equ SEL_LGDT | 4                ; ...the same index in the LDT: a far site that asked the GDT would go on
 N equ 200
+NT      equ 20000                       ; the single-step loop: some 300,000 instructions with its traps
 NS equ 1000                             ; swap32's passes: its four blocks become hot one after another
 
 start:  mov ah, 4Ah
@@ -306,18 +307,19 @@ pm32:   mov ax, SEL_D32
         cmp ebx, N * 3000h
         jne fail32
 
-        mov word [cur], s_tf            ; a trap after each instruction while TF is set
+        mov word [cur], s_tf            ; a trap after each instruction while TF is set: the loop
+        mov ecx, N                      ;   translated first, then stepped through many milliseconds, each
+        call count32                    ;   of which begins by asking for a block to run
         mov dword [traps], 0
-        mov ecx, N
+        mov ecx, NT
         pushfd
         or dword [esp], 100h
         popfd
-.t:     dec ecx
-        jnz .t
+        call count32
         pushfd
         and dword [esp], ~100h
         popfd
-        cmp dword [traps], N * 2
+        cmp dword [traps], NT * 2
         jb fail32
 
         mov word [cur], s_swap          ; DS switched between two segments inside one hot loop
@@ -365,6 +367,11 @@ sum32:  xor ebx, ebx
 
 ; EBX = NS times the dword at SEL_MOV32:0 and the one at SEL_D32:seven, DS switched between them each
 ; pass, through the null selector, as WIN386 does.
+count32:
+        dec ecx
+        jnz count32
+        ret
+
 swap32: xor ebx, ebx
         mov ecx, NS
 .w:     mov ax, SEL_MOV32

@@ -376,22 +376,22 @@ CONTROLS = [
     ("an x87 operand by its selector's value, not its register", "cpu16_x87.c",
      "        p = cpu16_ptr_sreg(c, seg, off, len, !reads_only(op, reg));",
      "        p = cpu16_ptr32(c, c->sreg[seg], off, len, !reads_only(op, reg));", "voodoo"),
-    ("HIMEM with no DPMI host has one", "dosdpmi16.c", "    if (ax == 0x1687 && !d->no_dpmi) {",
-     "    if (ax == 0x1687) {", "voodoo"),
+    ("HIMEM with no DPMI host has one", "dosdpmi16.c", "    if (ax == 0x1687 && !d->no_dpmi && !c->vm) {",
+     "    if (ax == 0x1687 && !c->vm) {", "voodoo"),
     ("CF8h's latch a byte at a time", "pci16.c", "    if (port == 0xCF8 && size == 4) {",
      "    if (port == 0xCF8 && size == 1) {", "voodoo"),
     ("a snapshot forgets the 3D card's waiting swap", "voodoo16.c", "        v->wait_left = left;\n",
      "        v->wait_left = 0;\n", "voodoosnap"),
     ("a snapshot's waiting swap is lost on the render thread", "voodoo16.c",
-     "        if (left) ring_push(v, R_SWAP * 4, 1u | left << 1, 0xFFFFFFFFu, 1);",
-     "        if (0) ring_push(v, R_SWAP * 4, 1u | left << 1, 0xFFFFFFFFu, 1);", "voodoosnap"),
+     "        if (left) ring_push(d, R_SWAP * 4, 1u | left << 1, 0xFFFFFFFFu, 1);",
+     "        if (0) ring_push(d, R_SWAP * 4, 1u | left << 1, 0xFFFFFFFFu, 1);", "voodoosnap"),
     ("a recording begun from a snapshot lacks the card's state", "voodoo16.c",
      "    if (voodoo16_record && !r->err) {", "    if (0) {", "voodooreplay"),
     ("the DAC answers nothing", "voodoo16.c", "    case 0x0B: v->dac_read = 0x79; break;\n", "", "voodoo"),
-    ("a swap at the retrace never happens", "voodoo16.c", "        v->wait_left = 0;\n        swap_now(v);\n        drain(d);",
-     "        v->wait_left = 0;\n        drain(d);", "voodoo"),
+    ("a swap at the retrace never happens", "voodoo16.c", "        passed -= v->wait_left;\n        v->wait_left = 0;\n        swap_now(v);\n",
+     "        passed -= v->wait_left;\n        v->wait_left = 0;\n", "voodoo"),
     ("the writes behind a swap are dropped once it is done", "voodoo16.c",
-     "        swap_now(v);\n        drain(d);\n    }\n}", "        swap_now(v);\n        v->fifo_head = v->fifo_len = 0;\n    }\n}",
+     "        drain(d);\n    }\n}\n\nvoid voodoo16_tick", "        v->fifo_head = v->fifo_len = 0;\n    }\n}\n\nvoid voodoo16_tick",
      "voodoo"),
     ("a byte into a pixel writes the whole pixel", "voodoo16.c", "        if (n == 2 && half != 0xFFFF) {",
      "        if (0) {", "voodoo"),
@@ -441,7 +441,8 @@ CONTROLS = [
     ("a nested client's end clears its parent's selectors", "dosdpmi16.c",
      "    if (parent) memcpy(c->desc, p->table_was, CPU16_MAX_DESC * sizeof *c->desc);",
      "    if (parent) memset(c->desc, 0, CPU16_MAX_DESC * sizeof *c->desc);", "nestdpmi"),
-    ("71h leaves AX as it was", "dos16.c", "    d->cpu.r[R_AX].w &= 0xFF00;\n", "", "filetest"),
+    ("71h leaves AX as it was", "dos16.c", "    d->cpu.r[R_AX].w &= 0xFF00;\n    bios16_ret_flag(d, F_CF, 1);\n",
+     "    bios16_ret_flag(d, F_CF, 1);\n", "filetest"),
     ("a real-mode buffer stops at its segment's end", "dosfs16.c",
      "if (c->real && off + n > 0x10000u && sel", "if (0 && sel", "filetest"),
     ("5Bh replaces a file that exists", "dosfs16.c", "unsigned act = ext ? c->r[R_DX].w : 0x10,",
@@ -466,8 +467,8 @@ CONTROLS = [
     ("8-dot cells keep a blank ninth dot", "vga16.c", "int ninth = s->dot8 || (", "int ninth = (", "fonts"),
     ("map A is map B", "vgacard16.c", "memcpy(s->font[1], v->planes[2] + map_off(map_a),",
      "memcpy(s->font[1], v->planes[2] + map_off(map_b + 0 * map_a),", "fonts"),
-    ("C:\\NUL.TXT is a file", "dosfs16.c", "        if (!strcmp(dev, DEV[i])) return DEV[i];",
-     "        if (!strcmp(dev, DEV[i])) return 0;", "filetest"),
+    ("C:\\NUL.TXT is a file", "dos16.c", "    if (kind >= 0) {                                   // a device: an entry",
+     "    if (0) {                                           // a device: an entry", "filetest"),
     ("the ROM's 8x8 font is not at F000:FA6E", "bios16.c", "    memcpy(bios + CGA_FONT_OFF, vga16_font8, 128 * 8);\n", "",
      "romfont"),
     ("a find reads '/' as part of a name", "dosfs16.c", "for (char *p = s; p && *p; p++) if (*p == '/') *p = '\\\\';",
@@ -576,7 +577,7 @@ CONTROLS = [
      "dirs"),
     ("the list of lists below IO.SYS", "dos16.c", "    d->cpu.sreg[S_ES] = (uint16_t)(DOS16_DATA_SEG + (DOS16_LOL_OFF - 0x26) / 16);",
      "    d->cpu.sreg[S_ES] = 0x0050;", "memtest"),
-    ("Alt+keypad types nothing", "kbd16.c", "            buf_put(d, d->mem[BDA(ALT_INPUT)]);\n",
+    ("Alt+keypad types nothing", "kbd16.c", "            buf_put(d, b[ALT_INPUT]);\n",
      "            (void)buf_put;\n", "edit"),
     ("a dead key never composes", "kbd16.c", "            return k->comp[i].out;", "            return 0;", "keyb"),
     ("INT 2Eh's SET reaches the caller's copy", "command16.c",
@@ -682,7 +683,8 @@ CONTROLS = [
      "(c->real || cpu16_linear_base(c, c->sreg[S_DS], &at) == 0)", "1", "pmdos"),
     ("1687h says a 386 on a 486", "dosdpmi16.c", "(c->r[R_CX].w & 0xFF00) | (c->cpu386 ? 3 : 4)",
      "(c->r[R_CX].w & 0xFF00) | 3", "cpu"),
-    ("a 386 keeps AC", "cpu16.c", "c->ac = !c->cpu386 && (v >> 18 & 1)", "c->ac = (v >> 18 & 1)", "cpu"),
+    ("a 386 keeps AC", "cpu16.c", "if (wd == 2) c->ac = !c->cpu386 && (v >> 18 & 1)",
+     "if (wd == 2) c->ac = (v >> 18 & 1)", "cpu"),
     ("PUSHFD drops AC", "cpu16.c", "(wd == 2 ? (uint32_t)c->ac << 18 : 0)", "0", "cpu"),
     ("the JIT's PUSHFD drops AC", "jit16_x86.c", "        if (n == 4) {                                        // PUSHFD",
      "        if (0) {                                        // PUSHFD", "cpu"),
@@ -800,14 +802,14 @@ CONTROLS = [
      "voodoo"),
     ("no frame is drawn ahead of the retrace", "voodoo16.c", "    if (until > v->swap_due) until = v->swap_due; ",
      "    if (0) until = v->swap_due; ", "voodoo"),
-    ("a status poll leaves the render thread asleep", "voodoo16.c", "    if (settled(v)) return;\n    kick(v);",
-     "    if (settled(v)) return;", "voodoo"),
+    ("writes with no command behind them leave the render thread asleep", "voodoo16.c",
+     "static void kick(struct voodoo16 *v) {\n", "static void kick(struct voodoo16 *v) {\n    if (v->threaded) return;\n", "voodoo"),
     ("5Ah answers an error", "dos16.c", "    if (attr & ~0x27) return fail(d, E_ACCESS);", "    if (attr | 1) return fail(d, 1);",
      "tmpfile"),
     ("5Ah adds no '\\'", "dos16.c", "    if (!sep) *tail++ = '\\\\';\n", "", "tmpfile"),
     ("5Ah tries a taken name again", "dos16.c", "tries < 1000; tries++, t++)", "tries < 1000; tries++)", "tmpfile"),
     ("a picture is taken when asked, not at the retrace", "pc16.c", "    d->pic_due = retrace_start(pc16_now_ns(d));",
-     "    d->pic_due = pc16_now_ns(d);", "midframe"),
+     "    (void)retrace_start;\n    d->pic_due = pc16_now_ns(d);", "midframe"),
     ("reduce flicker holds a retrace too few", "dos16.h", "#define DOS16_STEADY_HOLD 3", "#define DOS16_STEADY_HOLD 2", "steady"),
     ("reduce flicker waits for a pixel to settle", "dos16.c", "        k->gone[i] = (uint8_t)g; \\\n",
      "        k->gone[i] = (uint8_t)(g > 1 ? 1 : g); \\\n", "steady"),
@@ -835,8 +837,8 @@ CONTROLS = [
      "(d->kind == D_CODE && c->code_writes && !c->real && !c->gpm)",
      "(d->kind == D_CODE && c->code_writes && 0)", "dpmitest"),
     ("a DOS call's buffer through a code selector is refused", "cpu16.c",
-     "d && (d->kind == D_DATA || (d->kind == D_CODE && (!write || writable(c, d)))) && len",
-     "d && (d->kind == D_DATA || (d->kind == D_CODE && (!write || (writable(c, d) && 0)))) && len", "dpmitest"),
+     "sel_desc(c, sel);\n    uint8_t *p = d && (d->kind == D_DATA || (d->kind == D_CODE && (!write || writable(c, d)))) && len",
+     "sel_desc(c, sel);\n    uint8_t *p = d && (d->kind == D_DATA || (d->kind == D_CODE && (!write || (writable(c, d) && 0)))) && len", "dpmitest"),
     ("the DOS host leaves code selectors read-only", "dosdpmi16.c", "    c->code_writes = 1;", "    c->code_writes = 0;",
      "dpmitest"),
     ("selector 40h is no selector", "cpu16.c", "    if ((sel & 0xFFFC) == 0x40 && c->gdt40) return c->gdt40;\n", "",
@@ -869,8 +871,8 @@ CONTROLS = [
     ("XMS reports the whole arena, not the cap", "xms16.c",
      "static uint32_t free_kb(const struct dos16 *d) { return dos16_ext_room(d) >> 10; }",
      "static uint32_t free_kb(const struct dos16 *d) { (void)d; return lin16_free_bytes() >> 10; }", "memcap"),
-    ("real mode's POPF clears V86's IOPL", "cpu16.c", "c->real ? cpu16_real_flags(c, (uint16_t)v) :",
-     "c->real ? (uint16_t)((v & 0x7FD5) | 0x0002) :", "v86"),
+    ("real mode's POPF clears V86's IOPL", "cpu16.c", "if (c->real) return cpu16_real_flags(c, (uint16_t)v);",
+     "if (c->real) return (uint16_t)((v & 0x7FD5) | 0x0002);", "v86"),
     ("MOV EAX,CR0 stops the program", "cpu16.c", "                c->r[r].e = 0x00000011;",
      "                cpu16_set_fault(c, FAULT_HLT, \"cr0\");", "v86"),
     ("a real-mode load resets the limit", "cpu16.c", "    slot->base = 0;\n    slot->kind = D_DATA;",
@@ -888,8 +890,8 @@ CONTROLS = [
     ("a hardware interrupt skips the program's IDT", "dosdpmi16.c",
      "    if (c->gpm) { cpu16_irq_gpm(c, n); return; }", "    if (c->gpm) return;", "rawpm"),
     ("an exception's error code is not pushed", "cpu16.c",
-     "        if (err >= 0) push32(c, (uint32_t)err);", "        (void)err;", "rawpm"),
-    ("a 286 gate pushes a 386 frame", "cpu16.c", "    int big = type & 8;", "    int big = 1;", "rawpm"),
+     "    if (err >= 0) pushw(c, w, (uint32_t)err);", "    (void)err;", "rawpm"),
+    ("a 286 gate pushes a 386 frame", "cpu16.c", "    int big = type & 8, w", "    int big = 1, w", "rawpm"),
     ("an interrupt gate leaves IF set", "cpu16.c", "(type & 1) ? 0 : F_IF", "(type & 1) ? 0 : 0", "rawpm"),
     ("LLDT's table is never read", "cpu16.c", "        base = c->ldt.lin;\n        limit = c->ldt.limit;",
      "        base = c->gdtr.base;\n        limit = c->gdtr.limit;", "rawpm"),
@@ -947,8 +949,9 @@ CONTROLS = [
      "    if (0) {                                            // linear under paging", "pgjit"),
     ("32-bit translated code ignores paging", "jit16_x86.c", "    if (x->pg) pg_probe(x, size, write);", "    (void)0;",
      "pgjit"),
-    ("a faulting call-out is not counted", "jit16.c", "    if (c->fault || c->exited) { j->st.callout_exit++; return 1; }",
-     "    if (c->fault || c->exited) { j->st.callout_exit++; return 2; }", "pgjit"),
+    ("a faulting call-out is not counted", "jit16.c",
+     "    if (c->fault || c->exited) { j->st.callout_exit++; return 1; }\n    if (c->cut || c->ip != next",
+     "    if (c->fault || c->exited) { j->st.callout_exit++; return 2; }\n    if (c->cut || c->ip != next", "pgjit"),
     ("CONFIG.SYS is never read", "command16.c", "        read_config(d, sh);", "        (void)read_config;", "devcfg"),
     ("every menu block's drivers load", "command16.c", "            take = (m == 6 &&", "            take = 1 || (m == 6 &&",
      "devcfg"),
@@ -1070,8 +1073,8 @@ CONTROLS = [
      "gpmjit"),
     ("PUSHFD drops IOPL", "jit16_x86.c", "x->real || x->c->gpm ? 0x7FD5 : 0x0FD5", "x->real ? 0x7FD5 : 0x0FD5",
      "gpmjit"),
-    ("a called-out MOV SS holds back a later trap", "cpu16.c", "    step(c);\n    c->trap_skip = 0;\n}",
-     "    step(c);\n}", "gpmjit"),
+    ("a translated MOV SS holds back a later trap", "jit16.c", "        c->trap_skip = 0;                // SS's",
+     "                                         // SS's", "gpmjit"),
     ("a 32-bit block runs on past a DS that changed", "jit16.c", "            c->ip = next;\n            return 3;",
      "            c->ip = next;\n            return 0;", "gpmjit"),
     ("a lookup enters past the bases' loads", "jit16.c", "    return b ? b->code + b->reseg : 0;",
@@ -1864,15 +1867,17 @@ def voodoo_checks(exe, files, tmp):
         else:
             print(f"  ok  voodoo {how}: every step, 3dfx 640x480, {len(VOODOO_PIXELS)} pixels as drawn, and "
                   f"{stored} stores to the card done in translated code")
-    # A snapshot 20 ms in, while a fill waits behind a swap at the retrace (voodoo16.c's VOOD section):
+    # A snapshot taken while a fill waits behind a swap at the retrace (voodoo16.c's VOOD section):
     # restored, voodoo.com's own check that the fill lands only once the swap is done passes, and the
     # picture is the whole run's -- on either thread, and saved on the render thread, restored on the CPU's.
     base = [exe, "run", files["voodoo"], "--manager", "nodpmi", "--3d", "voodoo"]
     snap = os.path.join(tmp, "voodoo.dsnap")
-    for save_x, back_x, how in (([], [], "on the CPU thread"), (["--3d-thread"], ["--3d-thread"], "on its own thread"),
-                                (["--3d-thread"], [], "saved on its own thread, restored on the CPU's")):
+    # The render thread swaps a frame early, so its CPU gets further by then: a later time finds the fill waiting.
+    for save_x, back_x, ms, how in (([], [], 20, "on the CPU thread"),
+                                    (["--3d-thread"], ["--3d-thread"], 58, "on its own thread"),
+                                    (["--3d-thread"], [], 58, "saved on its own thread, restored on the CPU's")):
         try:
-            saved = subprocess.run(base + save_x + ["--ms", "21", "--save-at", "20", snap], capture_output=True,
+            saved = subprocess.run(base + save_x + ["--ms", str(ms + 1), "--save-at", str(ms), snap], capture_output=True,
                                    text=True, errors="replace", timeout=120)
             out = subprocess.run(base + back_x + ["--restore", snap, "--probe", probe], capture_output=True, text=True,
                                  errors="replace", timeout=120)
@@ -1885,7 +1890,7 @@ def voodoo_checks(exe, files, tmp):
         bad = [f"({x},{y}) is {got.get((x, y), 'missing')}, not {c}" for (x, y), c in VOODOO_PIXELS.items()
                if got.get((x, y)) != c]
         if saved.returncode or out.returncode or "ended 0" not in lines or bad:
-            fails.append(("voodoosnap", f"voodoo snapshot {how}: restored at 20 ms it ran as " + " / ".join(
+            fails.append(("voodoosnap", f"voodoo snapshot {how}: restored at {ms} ms it ran as " + " / ".join(
                 ln for ln in lines if not ln.startswith("pixel")) + saved.stdout[-300:] +
                 (f"; {len(bad)} pixels wrong: " + "; ".join(bad[:4]) if bad else "")))
         else:
@@ -3445,6 +3450,11 @@ def main():
     ap.add_argument("--positive-control", action="store_true",
                     help="break each check's subject in a copy of the source; each check must go RED")
     args = ap.parse_args()
+    stale = hostcheck.stale_controls([(c[0], f"{W16}/{c[1]}" if c[1] in SOURCES + HEADERS else
+                                       f"userland/libs/media/{c[1]}", c[2]) for c in CONTROLS])
+    if stale:
+        print("\n".join(f"dos16_hostcheck: {s}" for s in stale))
+        return 1
     if args.positive_control:
         # A key no section claims runs every section: correct, but the speed-up lost -- said, not silent.
         for ctl in CONTROLS:

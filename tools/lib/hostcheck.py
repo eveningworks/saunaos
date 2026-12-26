@@ -68,6 +68,21 @@ def stage(tmp, rel, dest=None, edits=(), apply=False, tool="hostcheck"):
     return dst
 
 
+def stale_controls(controls):
+    """The (name, repo path, before) positive controls whose `before` is not in the file exactly ONCE, a line
+    each: gone, the control breaks nothing; twice, stage() breaks the first, which may not be the copy
+    the check runs. A check calls it in its ordinary run: nothing runs every control."""
+    out, text = [], {}
+    for name, rel, before in controls:
+        if rel not in text:
+            with open(os.path.join(ROOT, rel)) as fh:
+                text[rel] = fh.read()
+        n = text[rel].count(before)
+        if n != 1:
+            out.append(f"the control {name!r} finds its code {n} times in {rel}, not once -- the code moved, fix the control")
+    return out
+
+
 def kappend(tmp):
     """k_append() (kernel/lib/kappend.c) over the host's vsnprintf: (sources to compile, directory to
     -I), with base/uappend.c's growing text."""
