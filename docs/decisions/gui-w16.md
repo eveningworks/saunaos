@@ -1468,6 +1468,14 @@ and lets the extender do its own switch.
   program as fast as the host goes -- it was written for a 386 or
   better and times itself by the PIT -- with `--cycles` until stage 5's
   panel gives each program its own.
+- **Auto goes past DOSBox for real-mode 386 code** (2026-12-26): a program
+  that spends its time in 32-bit instructions gets a 486DX2's speed.
+  Second Reality asks for a 486 and showed 4 to 16 new pictures a second
+  at 3000. Told by a SAMPLE, the instruction about to run at each
+  millisecond's end, not by a table of titles or the first 66h prefix met:
+  ten games and tools of the 286's years had none in any second, four
+  demos and music disks 20 to 110 in a thousand, and a "is this a 386?"
+  test is too short to count.
 
 ## A DOS program's own protected mode is a third CPU mode that reads the program's tables
 

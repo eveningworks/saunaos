@@ -10,7 +10,8 @@ w16's half of stage 5; Retro Launcher's DOS panel, which writes these
 settings and reads the record, is the other. The keys and the record's
 words are `userland/common/w16prefs.h`'s, shared with the launcher.
 
-- **Speed** (`dos_speed`): Auto is stage 4's DOSBox `cycles=auto`, the
+- **Speed** (`dos_speed`): Auto is stage 4's DOSBox `cycles=auto` with a
+  486DX2's speed for real-mode 386 code (`auto_look()`, `pc16.c`), the
   machines of the day a fixed count each (`w16_dos_speed_cycles[]`), As
   fast as it goes `max`; `w16 --cycles` still overrides it.
 - **The sound card** (`dos_sound`, `sb16.c`; the reasons are
@@ -514,7 +515,7 @@ with Runtime error 200) was the oracle for each picture.
   VGA's display start and panning are taken once a frame"); max speed's
   pacing slow up and quick down, and the machine run 40 ms ahead of the
   wall clock for its sound (the same file's "A DOS program at full speed
-  is paced on a window"); the status bar's `Speed N%`; and `--stats`'
+  is paced on a window"); the status bar's `386SX speed, N%`; and `--stats`'
   pacing and run-time lines, which found the intro's 20-100 ms
   milliseconds. Jazz's occasional demo frame with no sprites is its own:
   real MS-DOS on QEMU shows it too.

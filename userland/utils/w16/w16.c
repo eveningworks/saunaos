@@ -90,7 +90,8 @@ static const struct uargs_opt OPTS[] = {
     { "jit-threshold", 0, "N", "translate a block of protected-mode code after N arrivals at it (default 50)",
       NULL, &g_jit_threshold, 0 },
     { "cycles", 0, "N", "a DOS program's speed, over its `dos_speed` setting: `auto` runs real mode at 3000 "
-      "instructions an emulated millisecond and a protected-mode (DPMI) program as fast as the machine goes, "
+      "instructions an emulated millisecond, 26800 once the program is seen to be 32-bit code, and a "
+      "protected-mode (DPMI) program as fast as the machine goes, "
       "`max` runs everything that fast, a count from 100 to 2000000 runs everything at that", NULL, &g_cycles, 0 },
     { "trace-words", 0, "OFFS", "with --trace, log these words of the program's data segment beside each "
       "message it dispatches: hex offsets, comma-separated (a0c,21e) -- a program's own state, for "

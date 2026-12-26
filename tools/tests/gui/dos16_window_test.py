@@ -45,7 +45,7 @@ assembled at seed time into /usr/share/w16/dos), so nothing foreign is involved.
 9. **Graphics** (stage 2): vgademo.com sets mode 13h -- the window grows
    to the 640x480 4:3 picture (G3) -- and swatches of its 16x16 palette grid
    are the VGA's default DAC colours where 320x200 lands at 4:3 (x2, x2.4),
-   the status bar unchanged below, its right half `Speed N% · M fps · VGA
+   the status bar unchanged below, its right half `386SX speed, N% · M fps · VGA
    320×200, 256 colours`; a key sets mode 12h, whose 16 bars --
    written through the latches with write mode 2 -- are the EGA colours,
    pixel for pixel; a key sets text mode again, the window shrinks back to
@@ -140,7 +140,7 @@ assembled at seed time into /usr/share/w16/dos), so nothing foreign is involved.
    both floppies are mounted rw in the window's own /media/w16-<pid>/; closing the window unmounts them,
    and the copy is then in disk1.img itself, read by a second mount.
 20. **The frame-rate readout** (`frame_rate`, the maintainer's F3): the status bar's right half first says
-   "Speed N% · Text 80×25" once a second has run, N 90-100 for an idle prompt; Ctrl+F11 draws it over the picture's
+   "386SX speed, N% · Text 80×25" once a second has run, N 90-100 for an idle prompt; Ctrl+F11 draws it over the picture's
    top-left corner (a far corner of the picture unchanged) and keeps `dos_fps=on` for every program in
    ~/.config/win16.conf; typing at the prompt is pictures, so the figure the window reports rises above 0,
    and falls back to 0 once nothing changes; Ctrl+F11 again takes it away, the corner in the DOS palette's
@@ -457,7 +457,7 @@ def graphics(dbg, qmp, res, tmp):
     res.check("mode 13h's grid: each swatch the VGA's default colour at its 4:3 place, the status bar intact",
               not bad and bar not in ("000000",), "; ".join(bad[:4]) + f"; bar {bar}")
     # A graphics mode's frame rate between the speed and the mode (a text mode's bar has none: frame_rate).
-    fps_re = r"^Speed \d+% \u00b7 \d+ fps \u00b7 VGA 320\u00d7200, 256 colours$"
+    fps_re = r"^386SX speed, \d+% \u00b7 \d+ fps \u00b7 VGA 320\u00d7200, 256 colours$"
     said = poll(lambda: re.match(fps_re, status_info(dbg)), 8)
     res.check("mode 13h's status bar says its frame rate between the speed and the mode", said is not None,
               f"last said {status_info(dbg)!r}")
@@ -1995,7 +1995,7 @@ def frame_rate(dbg, qmp, res, tmp):
     try:
         # The status bar's right half: the last second's speed before the mode, once a second has passed.
         def in_range(t):                               # a reading, and one an idle prompt reaches
-            m = re.match(r"^Speed (\d+)% \u00b7 Text 80\u00d725$", t)
+            m = re.match(r"^386SX speed, (\d+)% \u00b7 Text 80\u00d725$", t)
             return t if m and 90 <= int(m.group(1)) <= 100 else None
         speed = poll(lambda: in_range(info()), 8)
         res.check("the status bar says the speed before the mode (an idle prompt keeps the wall clock's pace)",

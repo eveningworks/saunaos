@@ -1157,6 +1157,8 @@ the rest in the sweep. Each stays a standalone script with its own
   `keys.com` and `tools/w16/dos/`'s `memtest`, `keytest` (its own INT 9
   and 1Ch chained, a typed line, a waited key, 18 idle ticks), `timertest`
   (the PIT at 1000 Hz under its own INT 8, about 500 emulated ms),
+  `autospd` (Auto's speed, counted in 16-bit work: unmoved by a "386?"
+  test, a 486's after a second of 32-bit code, slow again in a child),
   `synctest` (IRQ 0 synced to the retrace, Tyrian 2000's way: one a frame
   from the control word's edge, taken at a brief unmask), `necheck` (an NE
   marked for OS/2 runs its DOS stub), `pestub`, `pestd` and `pestmsg`

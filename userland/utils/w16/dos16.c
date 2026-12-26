@@ -2064,7 +2064,7 @@ static int f4b(struct dos16 *d) {
         free(img);
         return ok(d);
     }
-    c->pe_ever = 0;                                    // a new program: auto speed waits for its own switch
+    c->pe_ever = d->auto_386 = d->auto_hits = 0;       // a new program: auto speed waits for its own code
     uint8_t pbc[14], fcbs[2][12];                      // all of it before the load reuses memory
     memcpy(pbc, p, sizeof pbc);
     p = pbc;

@@ -197,15 +197,16 @@ static struct {
     int shown_gfx, pic_w, pic_h;  // what px holds
     int box_w, box_h;             // the picture's size in the window (pic_box()); 0 before the first
     char mode_desc[48];           // the status bar's "VGA 320x200, 256 colours"
-    int speed;                    // the status bar's "Speed 99%": the last second's emulated time against the
-                                  // wall clock's, -1 before a second has passed or while none ran
+    int speed;                    // the status bar's "386SX speed, 99%": the last second's emulated time against
+                                  // the wall clock's, -1 before a second has passed or while none ran
+    const char *speed_like;       // ...and the machine whose speed it runs at (speed_like())
     uint64_t speed_ms, speed_wall;
     int bar_fps;                  // ...and its "27 fps" in a graphics mode: the pictures that changed in it
     uint64_t bar_pictures;
     struct w16_scaler sc;
     struct w16_fx fx;             // the screen effect over the picture, and where it last ran
     struct uui_statusbar sb;
-    char pane_state[200], pane_info[sizeof "Speed 100% \xC2\xB7 1000 fps \xC2\xB7 " + 48];   // + mode_desc
+    char pane_state[200], pane_info[sizeof "Pentium speed, 100% \xC2\xB7 1000 fps \xC2\xB7 " + 48];   // + mode_desc
     struct uui_button again, close;
     // THE OFFER (Windows' Program Compatibility Assistant, as an info bar): a program that wants HIMEM
     // only (dos16_refused_emm()) ends with a strip over the last screen's bottom rows offering to run it
@@ -796,12 +797,27 @@ static int on_close(struct uapp *a) {
     return 1;
 }
 
-// A running program's right pane: its speed, once a second has been measured, then its mode.
+// The machine the program runs as fast as now, in the Speed menu's short words: Auto's is what it chose,
+// "Full" as fast as the host goes, "" a --cycles count no machine has. Under g.lock.
+static const char *speed_like(void) {
+    if (dos16_max_speed(&g.d)) return "Full";
+    uint32_t n = g.d.speed == DOS16_SPEED_FIXED ? g.d.speed_cycles
+               : g.d.auto_386 ? DOS16_CYCLES_386CODE : DOS16_CYCLES_DEFAULT;
+    for (int i = W16_DOS_AUTO + 1; i < W16_DOS_MAX; i++)
+        if (w16_dos_speed_cycles[i] == n) return w16_dos_speed_short[i];
+    return "";
+}
+
+// A running program's right pane: its speed, once a second has been measured, then its mode. The machine is
+// NAMED: 100% says the clock is kept, not that the machine is fast enough for the program.
 static void running_info(void) {
     const char *mode = g.mode_desc[0] ? g.mode_desc : "Text 80\xC3\x97" "25";
+    char speed[32];
+    if (g.speed_like && g.speed_like[0]) snprintf(speed, sizeof speed, "%s speed, %d%%", g.speed_like, g.speed);
+    else snprintf(speed, sizeof speed, "Speed %d%%", g.speed);
     if (g.speed >= 0 && g.mode_gfx)
-        snprintf(g.pane_info, sizeof g.pane_info, "Speed %d%% \xC2\xB7 %d fps \xC2\xB7 %s", g.speed, g.bar_fps, mode);
-    else if (g.speed >= 0) snprintf(g.pane_info, sizeof g.pane_info, "Speed %d%% \xC2\xB7 %s", g.speed, mode);
+        snprintf(g.pane_info, sizeof g.pane_info, "%s \xC2\xB7 %d fps \xC2\xB7 %s", speed, g.bar_fps, mode);
+    else if (g.speed >= 0) snprintf(g.pane_info, sizeof g.pane_info, "%s \xC2\xB7 %s", speed, mode);
     else snprintf(g.pane_info, sizeof g.pane_info, "%s", mode);
 }
 
@@ -818,7 +834,7 @@ static void status(void) {
         snprintf(g.pane_state, sizeof g.pane_state, "%s",
                  g.himem_note == 1 ? "Running \xC2\xB7 HIMEM only from now on"
                  : g.himem_note == 2 ? "Running \xC2\xB7 HIMEM only in this window"
-                 : lock_wanted() ? "Running \xC2\xB7 Click the picture to lock the mouse" : "Running");
+                 : lock_wanted() ? "Click the picture to lock the mouse" : "Running");
         running_info();
     } else if (st == DOS16_ENDED) {
         snprintf(g.pane_state, sizeof g.pane_state, "Ended, exit code %d", g.exit_code);
@@ -1116,7 +1132,9 @@ static void speed_tick(struct uapp *a) {
     if (g.speed_wall && now - g.speed_wall < 1000000000ull) return;
     pthread_mutex_lock(&g.lock);
     uint64_t ms = g_w16_stats_emulated_ms, pictures = g_w16_stats_pictures;
+    const char *like = speed_like(), *like_was = g.speed_like;
     pthread_mutex_unlock(&g.lock);
+    g.speed_like = like;
     int was = g.speed, fps_was = g.bar_fps;
     if (!g.speed_wall || ms <= g.speed_ms) g.speed = -1;
     else {
@@ -1127,7 +1145,7 @@ static void speed_tick(struct uapp *a) {
     g.speed_ms = ms;
     g.speed_wall = now;
     g.bar_pictures = pictures;
-    if (g.speed != was || (g.mode_gfx && g.bar_fps != fps_was)) {
+    if (g.speed != was || like != like_was || (g.mode_gfx && g.bar_fps != fps_was)) {
         status();
         uapp_redraw(a);
     }

@@ -635,6 +635,29 @@ static int sti_hlt(struct dos16 *d) {
     return p && p[0] == 0xFB && p[1] == 0xF4;
 }
 
+// Auto in real mode: whether the program IS 386 code, from the instruction about to run at each
+// millisecond's end -- a sample of where its time goes, the same translated or interpreted. A game of the
+// 286's years has none, every second; Second Reality 28 to 81 in a thousand, and stutters at a 386SX's
+// speed. A "is this a 386?" test is too few to be met AUTO_HITS times. One found stays found: a change of
+// speed in a program's quiet part and back would be heard and seen.
+#define AUTO_HITS 16
+static void auto_look(struct dos16 *d) {
+    struct cpu16 *c = &d->cpu;
+    if (!(d->ms & 1023)) d->auto_hits = 0;             // before the rest: a halted program's too
+    if (d->speed != DOS16_SPEED_AUTO || d->auto_386 || d->halted || dos16_max_speed(d)) return;
+    // A PEEK, NEVER A FAULT, as sti_hlt()'s: nothing at a segment's last bytes.
+    if (cpu16_room(c, c->sreg[S_CS], c->ip, 0) < 4) return;
+    const uint8_t *p = cpu16_ptr32(c, c->sreg[S_CS], c->ip, 4, 0);
+    for (int k = 0; p && k < 4; k++) {
+        if (p[k] == 0x66) {                            // the operand-size prefix, after others or first
+            if (++d->auto_hits >= AUTO_HITS) d->auto_386 = 1;
+            return;
+        }
+        if (p[k] != 0x67 && p[k] != 0x26 && p[k] != 0x2E && p[k] != 0x36 && p[k] != 0x3E && p[k] != 0x64 &&
+            p[k] != 0x65 && p[k] != 0xF2 && p[k] != 0xF3) return;
+    }
+}
+
 // Auto is DOSBox's: real mode at the default count, protected mode as fast as it goes -- a DPMI client's,
 // or the program's own switch (unreal mode's Ultima VII included, which runs in real mode after it).
 int dos16_max_speed(const struct dos16 *d) {
@@ -701,7 +724,7 @@ enum dos16_state dos16_run_ms(struct dos16 *d, uint32_t *idle) {
     // The millisecond's instruction count, set only here, between milliseconds: pc16_now_ns() counts
     // this one's instructions at its rate.
     if (d->speed == DOS16_SPEED_FIXED) d->cycles = d->speed_cycles;
-    else if (!dos16_max_speed(d)) d->cycles = DOS16_CYCLES_DEFAULT;
+    else if (!dos16_max_speed(d)) d->cycles = d->auto_386 ? DOS16_CYCLES_386CODE : DOS16_CYCLES_DEFAULT;
     else if (d->cycles < DOS16_CYCLES_MIN || d->cycles > DOS16_CYCLES_MAX) d->cycles = DOS16_CYCLES_DEFAULT;
     kbd16_tick(d);
     if (d->voodoo) voodoo16_tick(d);                 // a swap that waited for a retrace
@@ -762,6 +785,7 @@ enum dos16_state dos16_run_ms(struct dos16 *d, uint32_t *idle) {
     else {
         audio16_end_ms(d);
         d->ms++;
+        auto_look(d);
     }
     if (d->state != DOS16_RUNNING) {
         dos16_release(d);

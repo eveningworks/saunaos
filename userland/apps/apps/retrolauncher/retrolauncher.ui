@@ -185,7 +185,7 @@ options #options title="Retro Launcher Options" size=118x30 {
     // A DOS program's machine (DOS stage 5): segments, short, as Scale's are -- the details panel names
     // each speed as the machine it is like.
     page "MS-DOS" icon=tb-terminal note="How fast a DOS program runs, the processor, cards and memory it finds. Each program can choose its own in its settings." {
-        choice #dos_speed caption="Speed" desc="Auto runs at a 386SX's pace and as fast as it goes once a program switches to 32 bits. Older games may want an older card, or 16 MB or less." key=dos_speed {
+        choice #dos_speed caption="Speed" desc="Auto runs at a 386SX's pace, at a 486DX2's when a program uses 32-bit instructions, and as fast as it goes in protected mode. Older games may want an older card, or 16 MB or less." key=dos_speed {
             item "Auto" value=auto
             item "8088" value=8088
             item "286" value=286

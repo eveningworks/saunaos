@@ -135,11 +135,13 @@ enum { DOS16_EXT_DPMI, DOS16_EXT_XMS, DOS16_EXT_EMS, DOS16_EXT_KINDS };   // the
 enum dos16_state { DOS16_RUNNING, DOS16_ENDED, DOS16_STOPPED };
 
 // The speed: instructions per emulated millisecond (DOSBox's "cycles"; 3000 is its real-mode
-// default, about a 286 at 12 MHz). AUTO is DOSBox's `cycles=auto`: that for real mode, and as fast as
-// the host goes while a DPMI program runs -- a protected-mode game was written for a 386 or better.
+// default, about a 386SX at 16 MHz). AUTO is DOSBox's `cycles=auto`: that for real mode, and as fast as
+// the host goes while a DPMI program runs -- a protected-mode game was written for a 386 or better. Ours
+// besides: a real-mode program that spends its time in 32-bit instructions gets a 486's (auto_look()).
 // "As fast as the host goes" is the window's to measure (dosapp16.c sets d->cycles a millisecond at
 // a time); a machine with no wall clock, the host check, runs MAX at DOS16_CYCLES_MAX_FIXED.
 #define DOS16_CYCLES_DEFAULT 3000u
+#define DOS16_CYCLES_386CODE 26800u         // a 486DX2 at 66 MHz, w16prefs.c's
 #define DOS16_CYCLES_MIN 100u
 #define DOS16_CYCLES_MAX 2000000u
 #define DOS16_CYCLES_MAX_FIXED 100000u
@@ -481,6 +483,8 @@ struct dos16 {
     uint64_t bus_steps;         // the steps port accesses cost (pc16_io()): the CPU stalled on the bus
     uint64_t stall_steps, stall_ns;   // waits for a device (pc16_stall()): steps passed halted, the wall time
     uint8_t speed;              // enum dos16_speed, set by the caller after dos16_init()
+    uint8_t auto_386;           // AUTO found this program to be 386 code: DOS16_CYCLES_386CODE; EXEC clears it
+    uint8_t auto_hits;          // ...the 32-bit instructions met since the last whole 1024 ms
     uint32_t speed_cycles;      // DOS16_SPEED_FIXED's
     uint64_t ms;
     uint32_t pos;

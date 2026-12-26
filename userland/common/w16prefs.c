@@ -45,7 +45,7 @@ const uint32_t w16_dos_speed_cycles[W16_DOS_SPEED_COUNT] = { 0, 300, 1500, 3000,
 const uint32_t w16_dos_mem_mb[W16_DOS_MEM_COUNT] = { 4, 8, 16, 32, 64 };
 // The canvas's S1: speed named for a machine of the day.
 const char *const w16_dos_speed_names[W16_DOS_SPEED_COUNT] = {
-    "Auto: as fast as it needs", "Like an 8088, 4.77 MHz", "Like a 286, 12 MHz", "Like a 386SX, 16 MHz",
+    "Auto: 386SX, faster for 32-bit programs", "Like an 8088, 4.77 MHz", "Like a 286, 12 MHz", "Like a 386SX, 16 MHz",
     "Like a 386DX, 33 MHz", "Like a 486DX2, 66 MHz", "Like a Pentium, 90 MHz", "As fast as it goes" };
 const char *const w16_dos_speed_short[W16_DOS_SPEED_COUNT] = { "Auto", "8088", "286", "386SX", "386DX",
                                                                "486DX2", "Pentium", "Fastest" };

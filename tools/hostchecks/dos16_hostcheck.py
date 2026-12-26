@@ -292,7 +292,7 @@ HEADERS = ["cpu16.h", "jit16.h", "jit16_internal.h", "lin16.h", "mz.h", "dos16.h
 SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"{W16}/samples/dos/keys.asm",
            f"{W16}/samples/dos/mousedemo.asm",
            "tools/w16/dos/memtest.asm",
-           "tools/w16/dos/keytest.asm", "tools/w16/dos/timertest.asm", "tools/w16/dos/filetest.asm",
+           "tools/w16/dos/keytest.asm", "tools/w16/dos/timertest.asm", "tools/w16/dos/autospd.asm", "tools/w16/dos/filetest.asm",
            "tools/w16/dos/child.asm", "tools/w16/dos/upcase.asm", "tools/w16/dos/exectest.asm",
            "tools/w16/dos/int2e.asm", "tools/w16/dos/gfxtest.asm", "tools/w16/dos/fcbtest.asm",
            "tools/w16/dos/mousetest.asm", f"{W16}/samples/dos/sbdemo.asm", "tools/w16/dos/pwmtest.asm",
@@ -509,6 +509,10 @@ CONTROLS = [
      "batch"),
     ("GOTO finds no label", "command16.c", "            if (k == wn && (wn == 8 ||", "            if (0 && (wn == 8 ||", "batch"),
     ("the PIT runs at twice its rate", "pc16.c", "#define PIT_HZ 1193182ull", "#define PIT_HZ 2386364ull", "timertest"),
+    ("Auto never looks for 386 code", "pc16.c", "        auto_look(d);", "        if (0) auto_look(d);", "autospd"),
+    ("Auto takes a 386 test for 386 code", "pc16.c", "#define AUTO_HITS 16", "#define AUTO_HITS 1", "autospd"),
+    ("a child keeps its parent's Auto speed", "dos16.c", "c->pe_ever = d->auto_386 = d->auto_hits = 0;",
+     "c->pe_ever = 0;", "autospd"),
     ("DOS's time is the host's clock", "dos16.c", "    uint32_t cs = (uint32_t)((uint64_t)bda_ticks(d)",
      "    if (d) return w16_dos_file(c) ? -1 : 0;\n    uint32_t cs = (uint32_t)((uint64_t)bda_ticks(d)", "timertest"),
     ("fastfill repeats one column's dither", "voodoo16_raster.c", "d[x] = pat[x & 3];", "d[x] = pat[0];", "vraster"),
@@ -1195,6 +1199,7 @@ EXPECT = {
     "ps2aux": ("ended 0", ["PS2 OK"], (0, 6)),
     "keytest": ("ended 0", ["Type: hi!", "Got [hi!]", "Key 3B00", "Codes 000C ticks 0012"], (4, 0)),
     "timertest": ("ended 0", ["TIMER OK"], (1, 0)),
+    "autospd": ("ended 0", ["AUTO OK"], (1, 0)),
     "synctest": ("ended 0", ["SYNC OK"], (1, 0)),
     "necheck": ("ended 0", ["NE STUB OK"], (1, 0)),
     "pestub": ("ended 0", ["PE STUB OK"], (1, 0)),
@@ -1390,7 +1395,7 @@ ARGS = {
     "int13test": ["--floppy", "@int13img"],
 }
 # ...and these again with the JIT off: translated and interpreted must agree (sec_interpreted())
-INTERPRETED = ("unreal", "rawpm", "v86mon", "pgmon", "pgjit", "gpmjit", "voodoo", "waitloop")
+INTERPRETED = ("autospd", "unreal", "rawpm", "v86mon", "pgmon", "pgjit", "gpmjit", "voodoo", "waitloop")
 # name: (emulated ms at least, at most, idle % at least) -- the clock is instructions, so these are exact
 # up to the program's own few thousand instructions
 TIMING = {
