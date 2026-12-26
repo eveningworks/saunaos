@@ -15,6 +15,8 @@ static const struct { const char *caption, *text; } HELP[] = {
                     "adds the Super VGA modes Windows 3.11's Setup offers, up to 1024x768 in 256 colours." },
     { "Sound card", "The sound card the program finds. Sound Blaster 16 suits most games; pick an older card "
                     "for a game that does not know it." },
+    { "Second sound card", "A Gravis Ultrasound beside the first card, for demos and music programs made for it. "
+                           "Choose it in the program's own sound setup too." },
     { "3D card", "A 3dfx Voodoo card, for games made for it such as Tomb Raider's 3Dfx version. Other "
                  "programs want None." },
     { "Memory", "How much memory the PC has. 16 MB suits most programs; a few large games want 32 MB." },

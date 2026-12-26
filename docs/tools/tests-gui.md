@@ -3587,7 +3587,9 @@ runs first**: a `doom1.wad` with one
   and `dos_fps=off` -- red with the readout undrawn. Then Machine > Translate code (JIT) (`jit_switch`):
   its checkmark by pixels, a click turning the JIT off live (the CPU thread's "its code dropped" line,
   `jit=off` kept, the checkmark gone), a second click on again live (`jit=on`); a window started with
-  `jit=off` keeps `jit=on` for when it is reopened without turning it on live. Then View > Reduce flicker
+  `jit=off` keeps `jit=on` for when it is reopened without turning it on live. Then Machine > Second sound
+  card (`second_sound`): Gravis Ultrasound kept as `dos_sound2=gus`, and Run again making its 190 instrument
+  files inside the sandbox, none made while it says None. Then View > Reduce flicker
   (`reduce_flicker`): blinkbox.com's box, gone for 2 retraces of every 6, is found by Auto
   (`dos_steady=on` kept) and in every one of 20 screendumps; Off is kept and lets it blink, the check's
   own control; On holds it again. `--only CASE ...` runs cases alone.

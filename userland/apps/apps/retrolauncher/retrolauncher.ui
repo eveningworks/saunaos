@@ -206,6 +206,10 @@ options #options title="Retro Launcher Options" size=118x30 {
             item "AdLib" value=adlib
             item "Speaker" value=speaker
         }
+        choice #dos_sound2 caption="Second sound card" key=dos_sound2 {
+            item "None" value=none
+            item "Ultrasound" value=gus
+        }
         choice #dos_3d caption="3D card" key=dos_3d {
             item "None" value=none
             item "Voodoo" value=voodoo

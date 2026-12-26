@@ -53,6 +53,10 @@ static int ready(const struct dos16 *d, unsigned ch, unsigned dir) {
     return !c->masked && ((c->mode >> 2) & 3) == dir;
 }
 
+uint32_t dma16_left(const struct dos16 *d, unsigned ch, int write) {
+    return ready(d, ch, write ? 1 : 2) ? d->dma.ch[ch].count + 1u : 0;
+}
+
 unsigned dma16_read(struct dos16 *d, unsigned ch, uint8_t *buf, unsigned n) {
     unsigned w = ch < 4 ? 1 : 2, done = 0;
     if (!ready(d, ch, 2)) return 0;
@@ -147,7 +151,10 @@ int dma16_port(struct dos16 *d, uint16_t port, int out, uint8_t *v) {
         return 0;
     } else return 0;
     // A program reading where a transfer is, or its terminal count, sees what the card has taken.
-    if (!out && r <= 8) sb16_advance(d, pc16_now_ns(d));
+    if (!out && r <= 8) {
+        sb16_advance(d, pc16_now_ns(d));
+        gus16_advance(d, pc16_now_ns(d));
+    }
     if (out) reg_out(d, (unsigned)ctl, r, *v);
     else *v = reg_in(d, (unsigned)ctl, r);
     return 1;

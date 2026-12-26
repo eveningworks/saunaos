@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 16 | 8 |
 | [Storage](#storage) | 96 | 88 |
-| [The GUI](#the-gui) | 275 | 461 |
+| [The GUI](#the-gui) | 276 | 461 |
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 56 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 49 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **711** | **1196** |
+| **Total** | **712** | **1196** |
 <!-- END at-a-glance -->
 
 
@@ -859,8 +859,9 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 ### Running DOS programs (the DOS layer)
 **Needs:** nothing -- `docs/design/dos-design.md`'s choices are made (2026-12-02) and stages 0, 1, 1b and 2 and the mouse are built (2026-12-03), stage 3's sound, stage 4's DPMI host, stage 5's launcher and VESA (2026-12-04), stage 6's real-mode JIT (2026-12-06), a program's own protected mode -- unreal mode and the raw switch (2026-12-07): our own layer on w16's CPU, inside `w16`.
-**Status (2026-12-26; `dos:`):** last shipped: Auto speed goes from a 386SX to a 486DX2 for real-mode 386 code (Second Reality), and the status bar names the machine; before it the CPU's side of the 3dfx demos and a file of each game's missing 3D modes (`voodoo-design.md`). Next: Redguard, a DOS VM's own mouse, a full Global EMM Import.
+**Status (2026-12-26; `dos:`):** last shipped: a Gravis Ultrasound beside the Sound Blaster, its instrument files made from the SoundFont (`machine.md`); before it Auto speed goes from a 386SX to a 486DX2 for real-mode 386 code (Second Reality). Next: Redguard, a DOS VM's own mouse, a full Global EMM Import.
 
+- [ ] The DOS Ultrasound lacks MIDI at its port, recording, and the later boards' mixer and codec (GUS MAX)
 - [ ] The DOS Sound Blaster lacks the MPU-401's intelligent mode, MIDI input, E2h's DMA identification and the ASP; recording gives silence
 - [ ] `dos16_hostcheck.py`: the control "c->jseg ignores the mode" stays green -- `pgjit.asm` no longer sees that break (2026-12-26)
 - [ ] No VCPI server: a DOS program that wants VCPI under EMM386 is refused (the raw and XMS switches run under HIMEM alone)

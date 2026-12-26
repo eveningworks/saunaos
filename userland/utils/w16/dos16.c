@@ -18,6 +18,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include "kappend.h"
 
 enum { E_FUNC = 1, E_TOO_MANY = 4, E_MCB = 7, E_MEMORY = 8, E_BLOCK = 9 };
 
@@ -302,6 +303,7 @@ int dos16_init(struct dos16 *d) {
     free(d->boot_line);
     sb16_free(d);
     voodoo16_free(d);
+    gus16_free(d);
     cdrom16_reset();                                   // the drives stay: the window's, not the machine's
     memset(d, 0, sizeof *d);
     struct cpu16 *c = &d->cpu;
@@ -331,7 +333,7 @@ int dos16_init(struct dos16 *d) {
     d->con_scan = -1;
     d->state = DOS16_RUNNING;
     dos16_set_machine(d, &(struct dos16_machine){ DOS16_CARD_SB16, DOS16_EMM386, DOS16_MEM_MB_DEFAULT, DOS16_CPU_486, DOS16_3D_NONE,
-                                                  DOS16_VIDEO_VGA });
+                                                  DOS16_VIDEO_VGA, DOS16_SOUND2_NONE });
     return 0;
 }
 
@@ -380,17 +382,21 @@ static void load_world(struct dos16 *d, uint16_t ss, uint16_t sp) {
     c->sreg[S_ES] = v[8];
 }
 
-// A copy of environment `src` (0: the first program's -- PATH, COMSPEC and BLASTER, where the Sound
-// Blaster is, as Creative's installer set it; no BLASTER for a machine without one), then the program's
+// A copy of environment `src` (0: the first program's -- PATH, COMSPEC, and where the sound cards the
+// machine has are, as their makers' installers set it: BLASTER, ULTRASND and ULTRADIR), then the program's
 // own full name after a count of 1, in a block of at least `room` bytes -- what SET has to grow into.
 static uint16_t make_env(struct dos16 *d, uint16_t src, const char *dos_path, unsigned room) {
-    char vars[96];
+    char vars[160];
     const char *bl = dos16_blaster(d);
-    int len = snprintf(vars, sizeof vars, "PATH=Z:\\%cCOMSPEC=" DOS16_COMSPEC "%c%s%s%c", 0, 0, bl[0] ? "BLASTER=" : "",
-                       bl, 0);
-    if (!bl[0]) len--;                                 // no BLASTER: COMSPEC's NUL is the last string's
+    struct k_text t;
+    K_TEXT_OVER(&t, vars);
+    k_append(&t, "PATH=Z:\\\nCOMSPEC=" DOS16_COMSPEC "\n");
+    if (bl[0]) k_append(&t, "BLASTER=%s\n", bl);
+    if (d->has_gus) k_append(&t, "ULTRASND=" GUS16_ULTRASND "\n");
+    if (d->has_gus && gus16_dir[0]) k_append(&t, "ULTRADIR=%s\n", gus16_dir);
+    size_t strings = strlen(vars) + 1;                 // ends in the block's empty string
+    for (char *p = vars; *p; p++) if (*p == '\n') *p = 0;
     const uint8_t *from = (const uint8_t *)vars;
-    size_t strings = (size_t)len + 1;                  // ends in the block's empty string
     if (src) {                                         // up to its empty string, bounded by memory and 32 KiB
         uint32_t a = at(src, 0);
         size_t i = 0;

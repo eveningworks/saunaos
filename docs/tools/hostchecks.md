@@ -1299,7 +1299,8 @@ the rest in the sweep. Each stays a standalone script with its own
   stops being, that colour, `{at X,Y}` and `{bN}` move and click the mouse
   within it, and one that never held says so at the end; Ultima VII's
   menu, name screen and Journey Onward are driven that way). The machine a program's settings
-  make (stage 5; `run --card NAME`, `--mem MB`, `--manager emm386|noems|himem|nodpmi`, `--cpu 386|486`,
+  make (stage 5; `run --card NAME`, `--gus` for a Gravis Ultrasound beside it, `--gus-files DIR` to make its
+  instrument files in DIR and mount them, `--mem MB`, `--manager emm386|noems|himem|nodpmi`, `--cpu 386|486`,
   `--video vga|et4000`, `--3d none|voodoo`, `--3d-thread` to draw on the card's own threads as the window does,
   `--trace-3d N` for the 3D card's first N accesses, `--record-3d FILE` to save every write to it
   for `dos16_check voodoo-replay FILE [--split] [--generic]` -- a bare chip replaying them, a hash of every
@@ -1311,7 +1312,10 @@ the rest in the sweep. Each stays a standalone script with its own
   `--last` for the
   last-run record's lines): `tools/w16/dos/cardtest.asm` on each sound card
   (BLASTER, the DSP's version, OPL2 against OPL3 by the status bits, the
-  MPU-401, the mixer's registers), `tools/w16/dos/emstest.asm` (EMS found
+  MPU-401, the mixer's registers), `tools/w16/dos/gustest.asm` on the Ultrasound (found, its memory and
+  read-back; a ramped tone; a 16-bit loop sent by DMA, panned left; the timer's, DMA's and voice's interrupts;
+  a snapshot sounding on sample for sample; the 190 instrument files' headers and envelopes, not made twice,
+  and a C:\ULTRASND of the user's own winning), `tools/w16/dos/emstest.asm` (EMS found
   both ways, pages mapped and remapped through the E000h frame, 50h, 57h in
   and out, names, 58h, a reallocation, XMS 08h within a 4 MB cap and less
   what EMS holds, EMS off), `tools/w16/dos/v86test.asm` under each memory

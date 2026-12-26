@@ -1,7 +1,7 @@
 // audio16.c -- what a DOS machine sounds like (dos16.h): each emulated
 // millisecond becomes DOS16_AUDIO_MS_FRAMES stereo frames at 48 kHz, the PC
 // speaker, the Sound Blaster's samples, the OPL3, the MIDI synth and the CD-ROM drive's music
-// (cdrom16.c) mixed into d->audio.frame, which the window pushes to the sound daemon and the host
+// (cdrom16.c) and an Ultrasound's voices (gus16.c) mixed into d->audio.frame, which the window pushes to the sound daemon and the host
 // check writes out.
 //
 // RENDERED UP TO NOW BEFORE EVERY CHANGE: a write to port 61h, the PIT's
@@ -45,12 +45,13 @@ static void finish_frame(struct dos16 *d, uint64_t start, uint64_t end, const in
     sb16_sample(d, end, &l, &r);
     int16_t o[2] = { 0, 0 };
     if (d->sb.opl_used && d->sb.opl) uopl_render(d->sb.opl, o, 1);
-    int32_t cl, cr;
+    int32_t cl, cr, gl, gr;
     cdrom16_sample(d, &cl, &cr);
+    gus16_sample(d, end, &gl, &gr);                   // a card of its own: past the Sound Blaster's mixer
     a->frame[2 * a->done] = clip(y + l * vg[0] / 4096 + o[0] * fg[0] / 4096 + (midi[0] >> 16) * mg[0] / 4096 +
-                                 cl * cg[0] / 4096);
+                                 cl * cg[0] / 4096 + gl);
     a->frame[2 * a->done + 1] = clip(y + r * vg[1] / 4096 + o[1] * fg[1] / 4096 + (midi[1] >> 16) * mg[1] / 4096 +
-                                     cr * cg[1] / 4096);
+                                     cr * cg[1] / 4096 + gr);
     a->done++;
 }
 
@@ -60,6 +61,7 @@ static void render_to(struct dos16 *d, uint64_t now) {
     if (now > ms0 + 1000000ull) now = ms0 + 1000000ull;
     if (a->at_ns < ms0) a->at_ns = ms0;
     sb16_advance(d, now);
+    gus16_advance(d, now);
     if (!a->used) {                                   // nothing sounds: keep the place only
         while (a->done < FRAMES && frame_end(d, a->done) <= now) a->done++;
         if (now > a->at_ns) a->at_ns = now;

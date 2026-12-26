@@ -154,7 +154,7 @@ enum { ID_MENU = 1, ID_TOOLBAR, ID_SIDEBAR, ID_GRID, ID_STATUS, ID_SCALE, ID_VER
        ID_DRV_ADD, ID_DRV_CHANGE, ID_DRV_REMOVE, ID_TABLE, ID_SEARCH,
        ID_FOL_ADD, ID_FOL_CHANGE, ID_FOL_RENAME, ID_FOL_REMOVE, ID_FOL_UP, ID_FOL_DOWN, ID_SOUNDS, ID_SOUND, ID_HELP, ID_COLORS,
        ID_WINBAR, ID_MISSING, ID_RUN_MORE, ID_RUNMENU, ID_INI, ID_DRV_TABLE, ID_DRV_TYPE, ID_DRV_LABEL,
-       ID_CD, ID_CD_LETTER, ID_ADDFILE, ID_EFFECT, ID_DOS_SPEED, ID_DOS_CPU, ID_DOS_VIDEO, ID_DOS_SOUND, ID_DOS_3D, ID_DOS_MEMORY, ID_DOS_MANAGER, ID_DOS_FULL, ID_DOS_FIT, ID_DOS_LOCK, ID_DOS_STEADY, ID_JIT, ID_DOS_JIT, ID_PROMPT,
+       ID_CD, ID_CD_LETTER, ID_ADDFILE, ID_EFFECT, ID_DOS_SPEED, ID_DOS_CPU, ID_DOS_VIDEO, ID_DOS_SOUND, ID_DOS_SOUND2, ID_DOS_3D, ID_DOS_MEMORY, ID_DOS_MANAGER, ID_DOS_FULL, ID_DOS_FIT, ID_DOS_LOCK, ID_DOS_STEADY, ID_JIT, ID_DOS_JIT, ID_PROMPT,
        ID_HELPTIP, ID_OPT_FX /* + UUI_CRTPICK_IDS */ };
 // A LONE BUTTON'S CODE is BTN + its router id: on_command hears it beside the
 // CMD_* below, so it sits between them and CMD_CAT0.
@@ -192,7 +192,7 @@ static struct uui_statusbar g_sb;
 static struct uui_dropdown g_dd[NSET];
 static struct uui_dropdown g_ddc;            // its drive C:, a folder rather than a choice
 static struct uui_dropdown g_dcd, g_dcl;     // its own CD, and the letter it is at
-#define NDOS 12                              // a DOS program's machine: DOS_SETTINGS below
+#define NDOS 13                              // a DOS program's machine: DOS_SETTINGS below
 static struct uui_dropdown g_dos[NDOS];
 static struct uui_button g_prompt;           // "Open DOS prompt here", a DOS program's footer
 // RUN IS A SPLIT BUTTON, as Windows' and KDE's are: Run, and beside it a down arrow whose menu holds
@@ -1239,6 +1239,8 @@ static const struct { const char *caption; const char *const *names, *const *dfl
       offsetof(struct w16_prefs, dos_video) },
     { "Sound card",      w16_dos_sound_names, w16_dos_sound_names, W16_DOS_SOUND_COUNT, W16K_DOS_SOUND,
       offsetof(struct w16_prefs, dos_sound) },
+    { "Second sound card", w16_dos_sound2_names, w16_dos_sound2_names, W16_DOS_SOUND2_COUNT, W16K_DOS_SOUND2,
+      offsetof(struct w16_prefs, dos_sound2) },
     { "3D card",         w16_dos_3d_names,    w16_dos_3d_names,    W16_DOS_3D_COUNT,    W16K_DOS_3D,
       offsetof(struct w16_prefs, dos_3d) },
     { "Memory",          w16_dos_mem_names,   w16_dos_mem_names,   W16_DOS_MEM_COUNT,   W16K_DOS_MEMORY,
@@ -3643,13 +3645,14 @@ static struct uui_item g_widgets[] = {
     { .ops = &uui_dropdown_ops,  .widget = &g_dos[2], .id = ID_DOS_JIT, .name = "dos-jit" },
     { .ops = &uui_dropdown_ops,  .widget = &g_dos[3], .id = ID_DOS_VIDEO, .name = "dos-video" },
     { .ops = &uui_dropdown_ops,  .widget = &g_dos[4], .id = ID_DOS_SOUND, .name = "dos-sound" },
-    { .ops = &uui_dropdown_ops,  .widget = &g_dos[5], .id = ID_DOS_3D, .name = "dos-3d" },
-    { .ops = &uui_dropdown_ops,  .widget = &g_dos[6], .id = ID_DOS_MEMORY, .name = "dos-memory" },
-    { .ops = &uui_dropdown_ops,  .widget = &g_dos[7], .id = ID_DOS_MANAGER, .name = "dos-manager" },
-    { .ops = &uui_dropdown_ops,  .widget = &g_dos[8], .id = ID_DOS_FULL, .name = "dos-full" },
-    { .ops = &uui_dropdown_ops,  .widget = &g_dos[9], .id = ID_DOS_FIT, .name = "dos-fit" },
-    { .ops = &uui_dropdown_ops,  .widget = &g_dos[10], .id = ID_DOS_LOCK, .name = "dos-lock" },
-    { .ops = &uui_dropdown_ops,  .widget = &g_dos[11], .id = ID_DOS_STEADY, .name = "dos-steady" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dos[5], .id = ID_DOS_SOUND2, .name = "dos-sound2" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dos[6], .id = ID_DOS_3D, .name = "dos-3d" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dos[7], .id = ID_DOS_MEMORY, .name = "dos-memory" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dos[8], .id = ID_DOS_MANAGER, .name = "dos-manager" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dos[9], .id = ID_DOS_FULL, .name = "dos-full" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dos[10], .id = ID_DOS_FIT, .name = "dos-fit" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dos[11], .id = ID_DOS_LOCK, .name = "dos-lock" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dos[12], .id = ID_DOS_STEADY, .name = "dos-steady" },
     { .ops = &uui_button_ops,    .widget = &g_prompt, .id = ID_PROMPT, .name = "prompt" },
     { .ops = &uui_button_ops,    .widget = &g_run,   .id = ID_RUN,     .name = "run" },
     // A setting's ? bubble: no rect of its own; while up it takes every press first.

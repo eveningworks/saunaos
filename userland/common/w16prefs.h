@@ -119,6 +119,9 @@ extern const char *const w16_dos_steady_names[W16_STEADY_COUNT];  // "Auto", "On
 // The processor a DOS program finds (DOSBox's cputype): a 486, or a 386 for a program that needs one.
 enum { W16_CPU_386, W16_CPU_486, W16_DOS_CPU_COUNT };
 extern const char *const w16_dos_cpu_names[W16_DOS_CPU_COUNT];    // "386", "486"
+// The second sound card, beside the first: none, or a Gravis Ultrasound (userland/utils/w16/gus16.c).
+enum { W16_SOUND2_NONE, W16_SOUND2_GUS, W16_DOS_SOUND2_COUNT };
+extern const char *const w16_dos_sound2_names[W16_DOS_SOUND2_COUNT];   // "None", "Gravis Ultrasound"
 // The 3D card beside the VGA: none, or a 3dfx Voodoo Graphics for Glide games (docs/design/voodoo-design.md).
 enum { W16_3D_NONE, W16_3D_VOODOO, W16_DOS_3D_COUNT };
 extern const char *const w16_dos_3d_names[W16_DOS_3D_COUNT];      // "None", "3dfx Voodoo Graphics"
@@ -166,6 +169,7 @@ struct w16_prefs {
     int dos_manager;                 // W16_MGR_*: EMS at INT 67h, and V86 mode or real mode
     int dos_cpu;                     // W16_CPU_*
     int dos_3d;                      // W16_3D_*
+    int dos_sound2;                  // W16_SOUND2_*
     int dos_video;                   // W16_VIDEO_*
     int dos_fullscreen;              // the DOS window opens fullscreen: Alt+Enter's last word, kept
     int dos_fit;                     // W16_FIT_*: how fullscreen's picture is sized
@@ -182,7 +186,7 @@ enum w16_prog_key {
     W16K_SCALE, W16K_FRAME, W16K_VERSION, W16K_ON_FAULT, W16K_TRACE, W16K_DRIVE_C, W16K_METHOD,
     W16K_FONTS, W16K_SOUNDS, W16K_HELP, W16K_COLORS, W16K_MISSING, W16K_CD, W16K_CD_LETTER, W16K_JIT,
     W16K_DOS_SPEED, W16K_DOS_SOUND, W16K_DOS_MEMORY, W16K_DOS_MANAGER, W16K_DOS_FULLSCREEN, W16K_DOS_FIT,
-    W16K_DOS_LOCK, W16K_DOS_CPU, W16K_DOS_3D, W16K_DOS_VIDEO, W16K_DOS_STEADY, W16K_FLOPPY, W16K_EFFECT, W16K_PROGRAM_END = W16K_EFFECT + UCRT_PREF_KEY_COUNT,
+    W16K_DOS_LOCK, W16K_DOS_CPU, W16K_DOS_SOUND2, W16K_DOS_3D, W16K_DOS_VIDEO, W16K_DOS_STEADY, W16K_FLOPPY, W16K_EFFECT, W16K_PROGRAM_END = W16K_EFFECT + UCRT_PREF_KEY_COUNT,
 };
 #define W16_EFFECT_BIT W16K_EFFECT
 #define W16_EFFECT_MASK (((1ull << UCRT_PREF_KEY_COUNT) - 1) << W16_EFFECT_BIT)

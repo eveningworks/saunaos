@@ -107,7 +107,7 @@ def help_tips(dbg, qmp, res):
     """Each setting's ?: one after every caption; a click opens its bubble under it, and a press elsewhere, Esc or
     a second click on the ? takes it down -- the panel then as it was, pixel for pixel."""
     from PIL import Image, ImageChops
-    want = ["Speed", "Processor", "Translate code", "Video card", "Sound card", "3D card", "Memory", "Memory manager", "Opens",
+    want = ["Speed", "Processor", "Translate code", "Video card", "Sound card", "Second sound card", "3D card", "Memory", "Memory manager", "Opens",
             "Full screen picture", "Mouse", "Scale", "Scaled by", "Screen effect", "Drive C:", "Its CD", "As drive"]
     got = poll(lambda: (lambda h: h if all(c in h for c in want) else None)(helps(dbg)), 6, 0.3) or helps(dbg)
     res.check("a DOS program's every setting has its ?", all(c in got for c in want),
@@ -277,6 +277,12 @@ def main():
     dbg.key(K_ENTER)
     conf = poll(lambda: (lambda t: t if "jit=" in t else None)(dbg.send("sh cat " + key)), 6, 0.3) or ""
     res.check("Translate code: Off chosen in the panel is HELLO.COM's own jit=off", "jit=off" in conf, conf.strip())
+    dbg.warp_cursor(qmp, jx, jy)                     # the wheel goes where the real pointer is
+    for _ in range(10):                              # the rows below what the panel shows at first
+        if "dos-lock" in dbg.widgets(TITLE):
+            break
+        qmp.wheel("down")
+        dbg.settle()
     lx, ly = dbg.widget_center("dos-lock", TITLE)
     dbg.click(lx, ly)
     for _ in range(2):                               # Default, Seamless, Locked
@@ -284,8 +290,8 @@ def main():
     dbg.key(K_ENTER)
     conf = poll(lambda: (lambda t: t if "dos_lock=" in t else None)(dbg.send("sh cat " + key)), 6, 0.3) or ""
     res.check("Mouse: Locked chosen in the panel is HELLO.COM's own dos_lock=on", "dos_lock=on" in conf, conf.strip())
-    dbg.warp_cursor(qmp, lx, ly)                     # the wheel goes where the real pointer is
-    for _ in range(10):                              # the row under Mouse: below what the panel shows at first
+    dbg.warp_cursor(qmp, lx, ly)
+    for _ in range(10):                              # the row under Mouse
         if "dos-steady" in dbg.widgets(TITLE):
             break
         qmp.wheel("down")

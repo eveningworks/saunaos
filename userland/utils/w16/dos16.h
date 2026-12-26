@@ -99,6 +99,8 @@ enum dos16_manager { DOS16_EMM386, DOS16_NOEMS, DOS16_HIMEM, DOS16_NODPMI };
 enum dos16_cpu { DOS16_CPU_486, DOS16_CPU_386 };
 // The 3D card on the PCI bus beside the VGA: none, or a 3dfx Voodoo Graphics (voodoo16.c).
 enum dos16_3d { DOS16_3D_NONE, DOS16_3D_VOODOO };
+// The second sound card, beside the first: none, or a Gravis Ultrasound (gus16.c).
+enum dos16_sound2 { DOS16_SOUND2_NONE, DOS16_SOUND2_GUS };
 // The video card: IBM's VGA with our VESA BIOS, or a Tseng ET4000 -- the same VGA and VESA BIOS, plus
 // the ET4000's own registers and 256-colour modes, which Windows 3.11's SVGA256.DRV drives (et4k16.c).
 enum dos16_video { DOS16_VIDEO_VGA, DOS16_VIDEO_ET4000 };
@@ -109,15 +111,17 @@ struct dos16_machine {
     uint8_t cpu;                // enum dos16_cpu
     uint8_t card3d;             // enum dos16_3d
     uint8_t video;              // enum dos16_video
+    uint8_t sound2;             // enum dos16_sound2
 };
 #define DOS16_MEM_MB_DEFAULT 16u
 
 // What a program used, for its last-run record (w16prefs.h's `used` lines): each kind once, in the
 // order first seen -- a video mode once per mode -- and the memory kinds' peaks (dos16_used()).
 enum dos16_use { DOS16_USE_MODE, DOS16_USE_SPEAKER, DOS16_USE_SB, DOS16_USE_FM, DOS16_USE_MIDI, DOS16_USE_MOUSE,
-                 DOS16_USE_CDAUDIO, DOS16_USE_DPMI, DOS16_USE_XMS, DOS16_USE_EMS };   // the memory kinds last
+                 DOS16_USE_CDAUDIO, DOS16_USE_DPMI, DOS16_USE_XMS, DOS16_USE_EMS,   // these three the memory kinds
+                 DOS16_USE_GUS };   // a new kind goes at the END: a snapshot holds the numbers
 enum { DOS16_EXT_DPMI, DOS16_EXT_XMS, DOS16_EXT_EMS, DOS16_EXT_KINDS };   // the memory kinds, in that order
-#define DOS16_USES (0x80 + 0x50 + DOS16_USE_EMS)   // every BIOS mode (AL's 7 bits), VESA's, every other kind once
+#define DOS16_USES (0x80 + 0x50 + DOS16_USE_EMS)   // more than one machine has; a snapshot's layout, so it stays
 
 // The mouse's IRQ 12 handler, guest code in the BIOS segment (bios16_init()), and the far pointers it
 // calls through: INT 33h's handler, then the PS/2 BIOS's (mouse16_bop() fills them in).
@@ -545,6 +549,7 @@ struct dos16 {
     uint8_t card;
     uint8_t video;              // enum dos16_video
     uint8_t no_dpmi;            // DOS16_NODPMI: INT 2Fh 1687h unanswered
+    uint8_t has_gus;            // gus16.c: an Ultrasound is fitted (padding in an older snapshot: 0)
     struct dos16_ems *ems;
     struct voodoo16 *voodoo;    // voodoo16.c: the 3D card, or NULL when none is fitted
     uint32_t pci_addr;          // pci16.c: CF8h's address latch
@@ -741,6 +746,7 @@ void pc16_beep(struct dos16 *d);
 // The PICs' line `irq` (0-15) raised (edge-triggered); a non-specific EOI to the master, and to the
 // slave with the master's cascade (an IRQ 8-15 handler's pair) when a slave line is in service.
 void pc16_irq(struct dos16 *d, int irq);
+void pc16_irq_drop(struct dos16 *d, int irq);    // the line let go before the interrupt was taken
 void pc16_eoi(struct dos16 *d);
 void pc16_eoi_slave(struct dos16 *d);
 int pc16_io(struct cpu16 *c, uint16_t port, unsigned size, int out, uint32_t *val);
@@ -768,6 +774,9 @@ int32_t pc16_speaker(const struct dos16 *d, uint64_t t0, uint64_t t1);
 int dma16_port(struct dos16 *d, uint16_t port, int out, uint8_t *v);
 unsigned dma16_read(struct dos16 *d, unsigned ch, uint8_t *buf, unsigned n);
 unsigned dma16_write(struct dos16 *d, unsigned ch, const uint8_t *buf, unsigned n);
+// The transfers left to `ch`'s terminal count; 0 when it is masked, not a channel, or not set to `write`
+// memory (or, with 0, to read it).
+uint32_t dma16_left(const struct dos16 *d, unsigned ch, int write);
 void dma16_init(struct dos16 *d);
 
 // sb16.c: the card's ports (0 when `port` is not one of them), its transfer taken up to emulated
@@ -782,6 +791,27 @@ void sb16_free(struct dos16 *d);
 void sb16_gains(const struct dos16 *d, int32_t voice[2], int32_t fm[2], int32_t master[2]);
 // The CD-ROM drive's music, through the mixer's CD level where the card has one.
 void sb16_cd_gain(const struct dos16 *d, int32_t cd[2]);
+
+// gus16.c: a Gravis Ultrasound, fitted by dos16_set_machine() and taken out with the machine; the rest as
+// the Sound Blaster's. ULTRASND is where a program finds it: port, the two DMA channels, the two IRQs.
+#define GUS16_PORT 0x240u
+#define GUS16_ULTRASND "240,3,3,5,5"
+int gus16_install(struct dos16 *d);              // 0, or -1: no memory, no card
+void gus16_free(struct dos16 *d);
+int gus16_port(struct dos16 *d, uint16_t port, int out, uint8_t *v);
+void gus16_advance(struct dos16 *d, uint64_t now_ns);
+uint64_t gus16_due(const struct dos16 *d);
+void gus16_sample(const struct dos16 *d, uint64_t t_ns, int32_t *l, int32_t *r);
+
+// Where the card's software is to a program (ULTRADIR), "" for nowhere: chosen before the first program
+// starts. gus16_drive() finds it -- the user's own C:\ULTRASND, else folder `host`, where guspat16.c's
+// instrument files are made from SoundFont `sf2` (NULL: the installed one), on a free letter (U: when it is)
+// that is none of `cds`, the CD drives'.
+extern char gus16_dir[16];
+void gus16_drive(const char *host, const char *sf2, const char *cds);
+// guspat16.c: `root`/ULTRASND/MIDI filled with General MIDI's instruments from SoundFont `sf2` (NULL: the
+// installed one), unless they are there already. 0, or -1: no SoundFont, or no room.
+int gus16_patches(const char *root, const char *sf2);
 
 // cdrom16.c: the CD-ROM drives MSCDEX serves, and their music. A drive is made by putting a disc in it
 // -- a .cue, an image, a folder, or "" for none -- and outlives the machine's reset, which stops the

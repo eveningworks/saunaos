@@ -37,6 +37,7 @@ static const char *const DOS_FIT_WORDS[] = { "fit", "whole" };
 static const char *const DOS_STEADY_WORDS[] = { "auto", "on", "off" };
 static const char *const DOS_MGR_WORDS[] = { "emm386", "noems", "himem", "nodpmi" };
 static const char *const DOS_CPU_WORDS[] = { "386", "486" };
+static const char *const DOS_SOUND2_WORDS[] = { "none", "gus" };
 static const char *const DOS_3D_WORDS[] = { "none", "voodoo" };
 static const char *const DOS_VIDEO_WORDS[] = { "vga", "et4000" };
 // Instructions per emulated millisecond, roughly as DOSBox's cycles for each machine; the 386SX is the
@@ -58,6 +59,7 @@ const char *const w16_dos_mgr_short[W16_DOS_MGR_COUNT] = { "EMM386", "EMM386 NOE
 const char *const w16_dos_fit_names[W16_FIT_COUNT] = { "Fit the screen", "Whole steps" };
 const char *const w16_dos_steady_names[W16_STEADY_COUNT] = { "Auto", "On", "Off" };
 const char *const w16_dos_cpu_names[W16_DOS_CPU_COUNT] = { "386", "486" };
+const char *const w16_dos_sound2_names[W16_DOS_SOUND2_COUNT] = { "None", "Gravis Ultrasound" };
 const char *const w16_dos_3d_names[W16_DOS_3D_COUNT] = { "None", "3dfx Voodoo Graphics" };
 const char *const w16_dos_video_names[W16_DOS_VIDEO_COUNT] = { "VGA + VESA BIOS", "Tseng ET4000" };
 
@@ -125,6 +127,8 @@ const struct upref w16_prefs_keys[] = {
     [W16K_DOS_LOCK] = UPREF_BOOL_KEY("dos_lock", struct w16_prefs, dos_lock, 0),
     [W16K_DOS_CPU] = UPREF_WORD_KEY("dos_cpu", struct w16_prefs, dos_cpu, DOS_CPU_WORDS, W16_DOS_CPU_COUNT,
                                     W16_CPU_486),
+    [W16K_DOS_SOUND2] = UPREF_WORD_KEY("dos_sound2", struct w16_prefs, dos_sound2, DOS_SOUND2_WORDS,
+                                       W16_DOS_SOUND2_COUNT, W16_SOUND2_NONE),
     [W16K_DOS_3D] = UPREF_WORD_KEY("dos_3d", struct w16_prefs, dos_3d, DOS_3D_WORDS, W16_DOS_3D_COUNT, W16_3D_NONE),
     [W16K_DOS_VIDEO] = UPREF_WORD_KEY("dos_video", struct w16_prefs, dos_video, DOS_VIDEO_WORDS, W16_DOS_VIDEO_COUNT,
                                       W16_VIDEO_VGA),

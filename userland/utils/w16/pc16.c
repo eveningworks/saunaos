@@ -73,6 +73,11 @@ void pc16_irq(struct dos16 *d, int irq) {
     pic_check(d);
 }
 
+void pc16_irq_drop(struct dos16 *d, int irq) {
+    if (irq < 8) d->pic.m.irr &= (uint8_t)~(1u << irq);
+    else d->pic.s.irr &= (uint8_t)~(1u << (irq - 8));
+}
+
 static void eoi(struct pc16_8259 *p) {
     for (int i = 0; i < 8; i++)
         if (p->isr & (1u << i)) { p->isr &= (uint8_t)~(1u << i); return; }
@@ -462,7 +467,7 @@ uint8_t pc16_cmos(uint8_t reg) {
 static uint8_t in8(struct dos16 *d, uint16_t port) {
     uint8_t v;
     if (port >= 0x3B4 && port <= 0x3DA && vga16_port_in(d, port, &v)) return v;   // the VGA's (vgacard16.c)
-    if (dma16_port(d, port, 0, &v) || sb16_port(d, port, 0, &v)) return v;
+    if (dma16_port(d, port, 0, &v) || sb16_port(d, port, 0, &v) || gus16_port(d, port, 0, &v)) return v;
     switch (port) {
     case 0x20: case 0x21: case 0xA0: case 0xA1: return pic_in(d, port);
     case 0x40: case 0x41: case 0x42: return pit_in(d, port - 0x40u);
@@ -490,7 +495,7 @@ static uint8_t in8(struct dos16 *d, uint16_t port) {
 
 static void out8(struct dos16 *d, uint16_t port, uint8_t v) {
     if (port >= 0x3B4 && port <= 0x3DA && vga16_port_out(d, port, v)) return;
-    if (dma16_port(d, port, 1, &v) || sb16_port(d, port, 1, &v)) return;
+    if (dma16_port(d, port, 1, &v) || sb16_port(d, port, 1, &v) || gus16_port(d, port, 1, &v)) return;
     switch (port) {
     case 0x20: case 0x21: case 0xA0: case 0xA1: pic_out(d, port, v); return;
     case 0x40: case 0x41: case 0x42: case 0x43: pit_out_port(d, port, v); return;
@@ -567,8 +572,9 @@ static void beep_update(struct dos16 *d) {
 }
 
 static uint64_t next_due(const struct dos16 *d) {
-    uint64_t due = pit0_due(d), sb = sb16_due(d);
+    uint64_t due = pit0_due(d), sb = sb16_due(d), gus = gus16_due(d);
     if (sb < due) due = sb;
+    if (gus < due) due = gus;
     if (d->beep_end_ns && d->beep_end_ns < due) due = d->beep_end_ns;
     if (!d->kbc.obf && (kbd_waiting(&d->kbc) || aux_waiting(&d->kbc)) && d->kbc.ready_ns < due)
         due = d->kbc.ready_ns;                       // the keyboard's or the mouse's next byte
@@ -739,6 +745,7 @@ enum dos16_state dos16_run_ms(struct dos16 *d, uint32_t *idle) {
         picture_due(d);
         pit_update(d);
         sb16_advance(d, pc16_now_ns(d));             // a block that ended raises its interrupt now
+        gus16_advance(d, pc16_now_ns(d));
         beep_update(d);
         kbc_update(d);
         int ready = pic_ack(d, 1) >= 0;

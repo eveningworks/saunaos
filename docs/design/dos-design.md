@@ -220,6 +220,7 @@ at the end of its topic's file, with its line here.
 - The FCB calls and TRUENAME as built (2026-12-03) -- [dos-design/machine.md](dos-design/machine.md)
 - The mouse as built (2026-12-03) -- [dos-design/machine.md](dos-design/machine.md)
 - Stage 3 as built (2026-12-04): sound -- [dos-design/machine.md](dos-design/machine.md)
+- The Gravis Ultrasound as built (2026-12-26) -- [dos-design/machine.md](dos-design/machine.md)
 - Stage 4 as built (2026-12-04): protected mode -- [dos-design/protected-mode.md](dos-design/protected-mode.md)
 - Stage 5 as built (2026-12-04): the machine a program's settings make -- [dos-design/window.md](dos-design/window.md)
 - Stage 5 as built (2026-12-04): Retro Launcher's DOS programs -- [dos-design/window.md](dos-design/window.md)

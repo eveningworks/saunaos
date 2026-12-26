@@ -41,6 +41,8 @@ void dos16_set_machine(struct dos16 *d, const struct dos16_machine *m) {
     } else {
         voodoo16_free(d);
     }
+    if (m->sound2 != DOS16_SOUND2_GUS) gus16_free(d);
+    else if (gus16_install(d) < 0) fprintf(stderr, "w16: no Ultrasound: no memory for it\n");
 }
 
 void dos16_used(struct dos16 *d, enum dos16_use kind, uint16_t mode) {
@@ -131,7 +133,8 @@ void dos16_emm_look(struct dos16 *d, int why) {
 size_t dos16_last_lines(const struct dos16 *d, char *out, size_t cap) {
     static const char *const word[] = { [DOS16_USE_SPEAKER] = "speaker", [DOS16_USE_SB] = "sb", [DOS16_USE_FM] = "fm",
                                         [DOS16_USE_MIDI] = "midi", [DOS16_USE_MOUSE] = "mouse", [DOS16_USE_CDAUDIO] = "cd",
-                                        [DOS16_USE_DPMI] = "dpmi", [DOS16_USE_XMS] = "xms", [DOS16_USE_EMS] = "ems" };
+                                        [DOS16_USE_DPMI] = "dpmi", [DOS16_USE_XMS] = "xms", [DOS16_USE_EMS] = "ems",
+                                        [DOS16_USE_GUS] = "gus" };
     size_t n = 0;
     char line[48];
     if (!cap) return 0;
@@ -141,7 +144,7 @@ size_t dos16_last_lines(const struct dos16 *d, char *out, size_t cap) {
         if (i < 0 && d->state != DOS16_ENDED) continue;
         if (i < 0) snprintf(line, sizeof line, "exit %d\n", d->exit_code);
         else if (k == DOS16_USE_MODE) snprintf(line, sizeof line, "used mode %x\n", d->used[i].mode);
-        else if (k >= DOS16_USE_DPMI)
+        else if (k >= DOS16_USE_DPMI && k <= DOS16_USE_EMS)
             snprintf(line, sizeof line, "used %s %u\n", word[k], (unsigned)((d->ext_peak[k - DOS16_USE_DPMI] + 1023) >> 10));
         else snprintf(line, sizeof line, "used %s\n", word[k]);
         size_t l = strlen(line);

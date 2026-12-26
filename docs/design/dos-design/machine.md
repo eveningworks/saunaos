@@ -601,8 +601,8 @@ reference VM.
   DMA identification (Creative's own diagnostics use it; its only source
   is DOSBox's reverse-engineered table, GPL-2.0+, so left out), the ASP,
   recording anything but silence, older cards (the stage 5 panel's
-  "sound card": an SB Pro or SB 2.0 by the DSP version it reports), an
-  MT-32, and a Gravis Ultrasound.
+  "sound card": an SB Pro or SB 2.0 by the DSP version it reports), and an
+  MT-32.
 - **Tests**: `sbdemo.com` (`userland/utils/w16/samples/dos/`, shipped)
   in `dos16_hostcheck.py`, a part a run, its output written with `run
   --wav` and measured -- pitch, length, peak: ADPCM's triangles to the
@@ -612,3 +612,45 @@ reference VM.
   `tools/w16/dos/pwmtest.asm`'s pulse-width speaker, with positive
   controls; and `audio_test.py`'s DOS phase, the same program in w16's
   window through soundd and QEMU's AC97, recorded on the host.
+
+## The Gravis Ultrasound as built (2026-12-26)
+
+A second card beside the Sound Blaster (`dos_sound2=gus`, off by default),
+picked by the maintainer with its instrument files; the reasons are
+`docs/decisions/gui-w16.md`, "A Gravis Ultrasound is a second card".
+
+- **The card** (`gus16.c`): the GF1 as Gravis's UltraSound SDK 2.10
+  describes it, at 240h and 340h, IRQ 5 and DMA 3, with 1 MB. Up to 32
+  voices step through that memory by themselves, 8 or 16 bits, looped
+  one way or both, each with a volume ramp and a pan; the card's rate
+  FALLS as voices are enabled (617400 Hz shared by them all). Two timers,
+  DMA both ways, and the voice, ramp, timer and DMA interrupts.
+- **Time**: every port access brings the card up to emulated now, and
+  `gus16_due()` ends a slice where the next interrupt falls. The IRQ line
+  drops when the program has read the last cause (`pc16_irq_drop()`).
+- **Port 24Ah reads back the register index** (248h's). The SDK does not
+  say so, and DOOM's DMX driver finds no card without it ("The GUS ain't
+  responding").
+- **The instrument files** (`guspat16.c`): DOOM, Heretic and every program
+  on Gravis's MIDI library load `.PAT` files named by `ULTRADIR`. 190 of
+  them -- 128 instruments, 61 drums and DOOM's `ringwhsl` -- are made from the
+  installed SoundFont on the first run with the card, small enough that a
+  song's set fits 1 MB, into `~/.local/state/win16/ultrasound`, mounted
+  as U: (or the next free letter down from Y:). `MADEFROM.TXT`, written last, names the SoundFont,
+  its size and its date: another one makes them again. A user's own
+  `C:\ULTRASND\MIDI` wins.
+- **The trap: an envelope's levels must all differ.** The usual interrupt
+  handler sets the next ramp from the last one's end; a ramp to the level
+  it is already at ends at once, its interrupt lost in the one being
+  served, and the note stays there for good. So a patch's levels fall
+  strictly, and a drum cut short to fit fades before its end.
+- **Snapshots**: the card and its megabyte are a section of their own,
+  written only when it is there; the state is not in `struct dos16`, so
+  snapshots from before it still load.
+- **Tried**: Second Reality (finds it itself), Impulse Tracker, DOOM and
+  Heretic (music and effects), and the music disks Chaotic Mind, Journey 1,
+  Progression and Ambrozia. DOOM is quieter than with General MIDI.
+- **Not built**: MIDI at the card's port, recording anything but silence,
+  the joystick port, and the later boards' mixer and codec.
+- **Tests**: `dos16_hostcheck.py`'s gus part with `tools/w16/dos/gustest.asm`
+  (`docs/tools/hostchecks.md`).

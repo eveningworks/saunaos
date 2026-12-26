@@ -188,7 +188,7 @@ RUNNER = {"name": "dos16_window",
                           "screen effect live, Alt and F10 still the program's), free resizing (4:3 on black, a "
                           "size kept across modes, maximize, View > Size), snapshots (Ctrl+F5, the Ctrl+F6 "
                           "overlay, going back to an earlier mode and running on, Delete, a restored machine "
-                          "running on with no input), Machine > Translate code (JIT) live and kept, View > Reduce flicker (Auto finding a program, Off, On), the Drives menu (a live disc swap by Ctrl+F4, Eject, Recent), the floppy "
+                          "running on with no input), Machine > Translate code (JIT) live and kept, Second sound card (kept, its instrument files made), View > Reduce flicker (Auto finding a program, Off, On), the Drives menu (a live disc swap by Ctrl+F4, Eject, Recent), the floppy "
                           "drive A: (read, written, swapped, unmounted with the window) and the "
                           "keycap sheet of the window's keys"}
 
@@ -2109,6 +2109,53 @@ def jit_switch(dbg, qmp, res, tmp):
         dbg.as_user(f"rm -f {conf}")
 
 
+def second_sound(dbg, qmp, res, tmp):
+    """Machine > Second sound card > Gravis Ultrasound: kept as dos_sound2=gus for the next run, which makes the
+    instrument files inside w16's sandbox and mounts them -- none of it done while the row says None."""
+    prog, title = "vgademo.com", "VGADEMO.COM - DOS"
+    conf, made = CONF.format(prog), "/home/user/.local/state/win16/ultrasound"
+
+    def refused():
+        return [ln for ln in dbg.send("sh dmesg").splitlines() if "refused path" in ln]
+
+    def files():
+        return dbg.as_user(f"ls {made}/ULTRASND/MIDI").count(".pat")
+
+    try:
+        dbg.as_user(f"rm -rf {made}")
+        before = refused()
+        dbg.as_user(f"printf 'scale=1\\n' > {conf}")
+        LOG.clear()
+        dbg.logs("w16-dos: layout ", clear=True)
+        win = dbg.spawn(f"/bin/w16 {DIR}/{prog}", title)
+        res.check(f"{prog} opens with no second sound card, and makes no instrument files", win is not None and
+                  files() == 0, f"window {win is not None}, {files()} files")
+        if not win:
+            return
+        menu_click(dbg, title, "menu.title 3")
+        menu_click(dbg, title, "menu.item 0 6")
+        dbg.settle()
+        qmp.screenshot(os.path.join(tmp, "dos16_sound2.png"))
+        menu_click(dbg, title, "menu.item 1 1")
+        kept = poll(lambda: "dos_sound2=gus" in dbg.as_user(f"cat {conf}"), 10)
+        res.check("Machine > Second sound card > Gravis Ultrasound is kept as dos_sound2=gus", kept,
+                  dbg.as_user(f"cat {conf}"))
+        poll(lambda: "menu.popup 0" not in layout(dbg), 6)
+        menu_click(dbg, title, "menu.title 3")
+        again = menu_click(dbg, title, "menu.item 0 11")   # Run again with these
+        if poll(lambda: dbg.window("Run again") is not None, 6):   # it still runs: Enter ends it and runs it again
+            dbg.settle()
+            dbg.key(ord("\n"))
+        n = poll(lambda: files() == 190 and "MADEFROM" in dbg.as_user(f"ls {made}/ULTRASND"), 40)
+        log = [ln for ln in refused() if ln not in before]
+        res.check("...and Run again with these makes its 190 instrument files, the sandbox refusing nothing",
+                  again and n and not log, f"clicked {again}, {files()} files, {log[:3]}")
+    finally:
+        dbg.close_window(title)
+        poll(lambda: dbg.window(title) is None, 10)
+        dbg.as_user(f"rm -f {conf}")
+
+
 def reduce_flicker(dbg, qmp, res, tmp):
     """blinkbox.com's box, gone for 2 retraces of every 6: View > Reduce flicker on Auto finds the program out,
     keeps dos_steady=on and shows the box in every screendump; Off lets it blink again; On holds it."""
@@ -2170,7 +2217,8 @@ def reduce_flicker(dbg, qmp, res, tmp):
 
 
 CASES = ["hello", "typing", "prompt", "from_files", "graphics", "svga", "dpmi", "mouse", "mouse_lock", "mouse_ps2", "fullscreen",
-         "himem_offer", "himem_prompt", "menu_resize", "snapshots", "snapshot_runs_on", "drives_keys", "drives_folders", "drives_floppy", "frame_rate", "cd_music", "jit_switch", "reduce_flicker"]
+         "himem_offer", "himem_prompt", "menu_resize", "snapshots", "snapshot_runs_on", "drives_keys", "drives_folders", "drives_floppy", "frame_rate", "cd_music", "jit_switch", "second_sound",
+         "reduce_flicker"]
 
 
 def main():
@@ -2252,6 +2300,8 @@ def main():
             drives_floppy(dbg, qmp, res, args.tmp)
         if "jit_switch" in want:
             jit_switch(dbg, qmp, res, args.tmp)
+        if "second_sound" in want:
+            second_sound(dbg, qmp, res, args.tmp)
         if "reduce_flicker" in want:
             reduce_flicker(dbg, qmp, res, args.tmp)
         if "frame_rate" in want:

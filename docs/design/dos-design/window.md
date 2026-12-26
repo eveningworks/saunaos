@@ -24,7 +24,8 @@ words are `userland/common/w16prefs.h`'s, shared with the launcher.
   DOSBox's does -- no argument bytes, nothing done; an OPL2's second bank
   is absent and its status reads bits 1-2 set. What real systems do:
   DOSBox's `sbtype` and `oplmode`, which this follows; NTVDM had the
-  speaker only.
+  speaker only. A Gravis Ultrasound goes BESIDE any of them
+  (`dos_sound2`; [machine.md](machine.md), "The Gravis Ultrasound as built").
 - **Memory** (`dos_memory`, `dosmach16.c`): XMS, DPMI's linear blocks
   and EMS draw from one budget of the arena, at most the setting's
   megabytes together; XMS 08h/88h, DPMI 0500h and EMS 42h report what is
@@ -64,8 +65,8 @@ words are `userland/common/w16prefs.h`'s, shared with the launcher.
   a 4 MB cap and less what EMS holds, EMS off), MOUNT through the shell,
   and the record's lines -- each with a positive control.
 - **Not built**: EMS's 55h/56h (map and jump or call), alternate map
-  registers and the OS functions; VCPI; the SB 1.x, SB Pro 1, Game
-  Blaster and Gravis Ultrasound; the SB Pro's output filter; a MOUNT of a
+  registers and the OS functions; VCPI; the SB 1.x, SB Pro 1 and Game
+  Blaster; the SB Pro's output filter; a MOUNT of a
   disc image or a CD-ROM drive letter (stage 5's roadmap item).
 
 ## Stage 5 as built (2026-12-04): Retro Launcher's DOS programs

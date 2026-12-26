@@ -41,6 +41,8 @@
 //                                  --wav FILE writes what it sounded like (audio16.c's frames, 48 kHz
 //                                  stereo, every millisecond run) and prints whether it used sound;
 //                                  --sf2 FILE is the SoundFont MIDI plays with.
+//                                  --gus fits an Ultrasound; --gus-files DIR makes its instrument files
+//                                  there (guspat16.c) and gives them their drive.
 //                                  --save-at MS FILE saves a snapshot (dossnap16.h) as millisecond MS
 //                                  begins, and runs on; --restore FILE starts from one instead of FILE's
 //                                  start, at the millisecond it was taken; --restore-at MS FILE restores
@@ -514,9 +516,10 @@ static int restore_snapshot(const char *file, const char *sf2, int no_jit, int d
 
 static int run_file(int argc, char **argv) {
     const char *path = argv[2], *tail = "", *keys = "", *probe = "", *ppm = 0, *mouse = "", *cells = "", *wav = 0;
-    const char *sf2 = 0, *cycles = 0, *cd = 0;
+    const char *sf2 = 0, *cycles = 0, *cd = 0, *gus_files = 0;
     int shape = 0, no_jit = 0, trace = 0, jit_stats = 0, last = 0, digest = 0;
-    struct dos16_machine mach = { DOS16_CARD_SB16, DOS16_EMM386, DOS16_MEM_MB_DEFAULT, DOS16_CPU_486, DOS16_3D_NONE, DOS16_VIDEO_VGA };
+    struct dos16_machine mach = { DOS16_CARD_SB16, DOS16_EMM386, DOS16_MEM_MB_DEFAULT, DOS16_CPU_486, DOS16_3D_NONE, DOS16_VIDEO_VGA,
+                                  DOS16_SOUND2_NONE };
     unsigned at_ms = 100, max_ms = 5000, every = 0, save_ms = 0;
     const char *save_file = 0, *restore_file = 0, *over_file = 0;
     unsigned over_ms = 0;
@@ -593,6 +596,8 @@ static int run_file(int argc, char **argv) {
             else if (!strcmp(w, "486")) mach.cpu = DOS16_CPU_486;
             else { printf("error --cpu takes 386 or 486\n"); return 1; }
         }
+        else if (!strcmp(argv[i], "--gus")) mach.sound2 = DOS16_SOUND2_GUS;   // an Ultrasound beside the card
+        else if (!strcmp(argv[i], "--gus-files") && i + 1 < argc) gus_files = argv[++i];   // its instruments, made there
         else if (!strcmp(argv[i], "--card") && i + 1 < argc) {
             static const char *const cards[] = { "sb16", "sbpro2", "sb2", "adlib", "speaker" };
             const char *w = argv[++i];
@@ -635,6 +640,7 @@ static int run_file(int argc, char **argv) {
     }
     w16_dos_start(host);
     if (cd) cdrom16_insert(&g_d, 'D', cd);
+    if (gus_files) gus16_drive(gus_files, sf2, "");
     char dos_path[1100];
     if (w16_host_to_dos(host, dos_path, sizeof dos_path) < 0) snprintf(dos_path, sizeof dos_path, "C:\\PROGRAM.EXE");
     for (char *p = dos_path; *p; p++) if (*p >= 'a' && *p <= 'z') *p = (char)(*p - 32);

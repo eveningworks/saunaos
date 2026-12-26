@@ -151,6 +151,12 @@ What it asserts:
     reads taking the bus's microsecond) must end 0 having played nothing; and
     tools/w16/dos/pwmtest.asm, RealSound's way -- counter 2's pulse width in
     mode 0 set from a 16 kHz interrupt -- must come out as its 504 Hz square
+  - THE ULTRASOUND (gus16.c, guspat16.c; `run --gus`): tools/w16/dos/gustest.asm a part a run --
+    ULTRASND, 24Ah's read-back and the card's megabyte at both ends; an 8-bit loop poked in, at 441 Hz,
+    faded by a ramp; a 16-bit one by DMA into the second bank, at 32 voices' slower rate, hard left;
+    timer 1's interrupts against the clock, a voice's end and a ramp's through register 8Fh -- a
+    snapshot of the tone sounding on sample for sample, and `--gus-files DIR`'s 190 instrument files
+    read back: sizes, loops, envelopes that always fall, and six instruments' pitch
   - THE MACHINE A PROGRAM'S SETTINGS MAKE (stage 5; dosmach16.c, ems16.c, sb16.c's card types):
     tools/w16/dos/cardtest.asm on each card (`run --card NAME`) -- BLASTER, the DSP's version, an
     OPL2 or OPL3 by its status bits, the MPU-401, the mixer's 22h and 30h; tools/w16/dos/emstest.asm
@@ -284,7 +290,7 @@ REF_IMG = os.path.join(os.path.dirname(W311), "win311-vm", "win311.img")
 W16 = "userland/utils/w16"
 SOURCES = ["cpu16.c", "cpu16_x87.c", "jit16.c", "jit16_x86.c", "lin16.c", "mz.c", "dos16.c", "bios16.c",
            "pc16.c", "kbd16.c", "dosfs16.c", "fcb16.c", "vga16.c", "vgacard16.c", "vgafont16.c", "command16.c", "conline16.c", "mouse16.c",
-           "dma16.c", "sb16.c", "audio16.c", "dosdpmi16.c", "dpmi16.c", "xms16.c", "ems16.c", "dosmach16.c",
+           "dma16.c", "sb16.c", "gus16.c", "guspat16.c", "audio16.c", "dosdpmi16.c", "dpmi16.c", "xms16.c", "ems16.c", "dosmach16.c",
            "vbe16.c", "et4k16.c", "snap16.c", "dossnap16.c", "cdrom16.c", "pci16.c", "voodoo16.c",
            "voodoo16_raster.c", "voodoo16_tmu.c", "keyscript16.c"]
 HEADERS = ["cpu16.h", "jit16.h", "jit16_internal.h", "lin16.h", "mz.h", "dos16.h", "dosfs16.h", "dpmi16.h",
@@ -296,7 +302,7 @@ SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"
            "tools/w16/dos/child.asm", "tools/w16/dos/upcase.asm", "tools/w16/dos/exectest.asm",
            "tools/w16/dos/int2e.asm", "tools/w16/dos/gfxtest.asm", "tools/w16/dos/fcbtest.asm",
            "tools/w16/dos/mousetest.asm", f"{W16}/samples/dos/sbdemo.asm", "tools/w16/dos/pwmtest.asm",
-           "tools/w16/dos/dpmitest.asm", "tools/w16/dos/emstest.asm", "tools/w16/dos/cardtest.asm",
+           "tools/w16/dos/gustest.asm", "tools/w16/dos/dpmitest.asm", "tools/w16/dos/emstest.asm", "tools/w16/dos/cardtest.asm",
            "tools/w16/dos/vbetest.asm", "tools/w16/dos/vbelfb.asm", "tools/w16/dos/et4ktest.asm", "tools/w16/dos/pmdos.asm",
            "tools/w16/dos/synctest.asm", "tools/w16/dos/necheck.asm", "tools/w16/dos/loadtest.asm",
            "tools/w16/dos/v86test.asm", "tools/w16/dos/unreal.asm", "tools/w16/dos/rawpm.asm",
@@ -356,6 +362,26 @@ CD_MEDIA = ("usnd.c", "usnd_wav.c", "usnd_flac.c", "usnd_mp3.c", "usnd_mp2.c", "
 
 # (name, file, before, after, which check must go red)
 CONTROLS = [
+    ("an Ultrasound's port 24Ah reads nothing back", "gus16.c", "if (!out) *v = g->t_index; return 1;", "return 1;", "gusD"),
+    ("the Ultrasound's rate does not fall with its voices", "gus16.c",
+     "        g->active = (uint8_t)n;\n", "        (void)n;\n", "gusL"),
+    ("the Ultrasound's 16-bit samples ignore their bank", "gus16.c",
+     "    a = (a & 0xC0000) | (a & 0x1FFFF) << 1;\n    return (int16_t)", "    a = a << 1 & (RAM - 2);\n    return (int16_t)", "gusL"),
+    ("the Ultrasound's pan does nothing", "gus16.c", "g_pan[v->pan][1]", "g_pan[7][1]", "gusL"),
+    ("the Ultrasound's DMA ends with no interrupt", "gus16.c", "    if (!(ctl & 0x20)) return 0;\n", "    return 0;\n", "gusL"),
+    ("the Ultrasound's 8-bit samples are unsigned", "gus16.c", "(int8_t)g_ram[a] * 256", "g_ram[a] * 256", "gusP"),
+    ("the Ultrasound's volume ramp never moves", "gus16.c", "            v->vol = (uint16_t)(at < 0", "            if (0) v->vol = (uint16_t)(at < 0", "gusP"),
+    ("the Ultrasound's timer runs twice as long", "gus16.c", "(i ? 320000ull : 80000ull)", "(i ? 320000ull : 160000ull)", "gusI"),
+    ("reading 8Fh leaves the voice's interrupt pending", "gus16.c",
+     "        v->ctl &= (uint8_t)~V_PENDING;\n        v->rctl", "        v->rctl", "gusI"),
+    ("an Ultrasound interrupt held by the shut latch is lost", "gus16.c",
+     "        irq_line(d, status() != 0);                    // as 4Ch's", "        // as 4Ch's", "gusI"),
+    ("a snapshot forgets the Ultrasound's memory", "gus16.c", "    snap16_get(r, g_ram, RAM);\n",
+     "    snap16_get(r, g_ram, RAM);\n    memset(g_ram, 0, RAM);\n", "gussnap"),
+    ("an instrument file's envelope stands still", "guspat16.c", "offset[1] = PEAK - 2;", "offset[1] = PEAK;", "gusfiles"),
+    ("a drum cut short sounds for good", "guspat16.c", "w->decay = 60 / left;", "w->decay = 0;", "gusfiles"),
+    ("an instrument's root forgets its tuning", "guspat16.c", "key_hz(r->root - cents / 100)", "key_hz(r->root + 1)", "gusfiles"),
+    ("the user's own C:\\ULTRASND is passed over", "gus16.c", "S_ISDIR(st.st_mode)) return;", "S_ISDIR(st.st_mode) && 0) return;", "gusfiles"),
     ("a live window's size compiled into the block", "jit16_x86.c", "        if (m->live) {", "        if (0) {", "et4kL"),
     ("the ET4000's unchained reads see chained memory", "et4k16.c",
      "        uint8_t b = v->et.window == W_PLANAR ? vga16_cell_read", "        uint8_t b = 0 ? vga16_cell_read", "et4kM"),
@@ -3315,6 +3341,111 @@ def snapshot_checks(exe, files, tmp):
     return fails
 
 
+# gustest's parts (tools/w16/dos/gustest.asm): the lines each ends with, and what it played -- a square at
+# half the volume register's scale (F00h is 2^-1), through the middle's constant power (cos 45) or hard left.
+GUS = {
+    "D": (["ULTRASND=240,3,3,5,5", "ULTRADIR=none", "GUS OK"], None),
+    "P": (["GUS OK"], (441.0, (190, 280), (8600, 8780), (8600, 8780))),       # 8-bit, 24576 high
+    "L": (["GUS OK"], (440.9, (165, 235), (5950, 6050), None)),               # 16-bit, 12000 high, at 32 voices
+    "I": (["IRQ 63 A5"], None),                # voice 3's end, voice 5's ramp's, each once
+}
+GUS_TONES = ("acpiano", "violin", "flute", "trumpet", "fngrbass", "sawwave")   # whose pitch is measured
+
+
+def patch_faults(path):
+    """What is wrong with one instrument file, read by the SDK's PATCH.H; [] for a good one."""
+    with open(path, "rb") as fh:
+        b = fh.read()
+    name = os.path.basename(path)[:-4]
+    if b[:21] != b"GF1PATCH110\0ID#000002" or len(b) < 239:
+        return [f"{name}: no patch header"]
+    out, at, n = [], 239, b[198]
+    if not 1 <= n <= 4 or struct.unpack_from("<I", b, 89)[0] != len(b) - 239 - 96 * n:
+        return [f"{name}: {n} samples, {len(b)} bytes, its header says otherwise"]
+    for i in range(n):
+        size, start, end, rate, lo, hi, root = struct.unpack_from("<IIIHIII", b, at + 8)
+        level, mode = b[at + 43:at + 49], b[at + 55]
+        wave = struct.unpack_from(f"<{size // 2}h", b, at + 96)
+        if not start <= end <= size or not lo < hi or max(map(abs, wave)) < 100:
+            out.append(f"{name} {i}: loop {start}-{end} of {size}, {lo}-{hi} mHz, peak {max(map(abs, wave))}")
+        # Every step of the envelope down from the last: two alike and DOOM's driver leaves the note sounding.
+        if any(x <= y for x, y in zip(level, level[1:])):
+            out.append(f"{name} {i}: envelope levels {list(level)} do not fall")
+        if mode & 4 and not mode & 0x20 and level[2] > 10:
+            out.append(f"{name} {i}: a drum's loop never dies away")
+        if name in GUS_TONES and mode & 4:             # the loop's own period against its root's
+            loop, want = wave[start // 2:end // 2], rate * 1000 / root
+            x = (loop * (6000 // len(loop) + 2))[:6000]
+            lags = range(max(2, int(want * 0.8)), int(want * 1.25) + 2)
+            fit = {k: sum(x[j] * x[j + k] for j in range(0, 3000)) for k in lags}
+            k = max(fit, key=fit.get)
+            if abs(k - want) > max(1, want * 0.02):
+                out.append(f"{name} {i}: its loop repeats every {k} samples, its root says {want:.1f}")
+        at += 96 + size
+    return out if at == len(b) else out + [f"{name}: {len(b) - at} bytes past its last sample"]
+
+
+def gus_checks(exe, files, tmp):
+    """The Ultrasound (gus16.c), a snapshot of it playing, and its instrument files (guspat16.c)."""
+    fails, path = [], files["gustest"]
+    for part, (want, sound) in GUS.items():
+        wav = os.path.join(tmp, f"gus-{part}.wav")
+        _, rows, _, out = run_rows(exe, [path, part, "--gus", "--ms", "4000", "--wav", wav])
+        if "ended 0" not in out.splitlines() or rows != want:
+            fails.append((f"gus{part}", f"gustest {part}: ran as\n{out}not\n" + "\n".join(want)))
+            continue
+        said = "nothing played"
+        if sound:
+            hz, (lo, hi), *peaks = sound
+            for side, ch, peak in zip("LR", wav_channels(wav), peaks):
+                m = measure(ch)
+                if not peak and not m:
+                    continue
+                if not peak or not m or abs(m[0] - hz) > 1 or not lo <= m[1] <= hi or not peak[0] <= m[2] <= peak[1]:
+                    fails.append((f"gus{part}", f"gustest {part}: channel {side} played {m}, not {hz} Hz for {lo}-{hi} ms "
+                                                f"peaking in {peak or 'silence'}"))
+                elif side == "L":
+                    said = f"{m[0]:.1f} Hz for {m[1]:.0f} ms, peak {m[2]}"
+        print(f"  ok  Ultrasound {part}: {', '.join(want)}; {said}")
+    end, rows, _, out = run_rows(exe, [path, "D"])
+    if end != "ended 1" or rows[0] != "ULTRASND=none":
+        fails.append(("gusD", f"gustest without the card found one:\n{out}"))
+    # Saved while the tone plays, and gone on with in a new process: the rest of the whole run's sound.
+    snap, a, b = (os.path.join(tmp, "gus" + x) for x in (".dsnap", "-a.wav", "-b.wav"))
+    run_rows(exe, [path, "P", "--gus", "--ms", "4000", "--save-at", "120", snap, "--wav", a])
+    _, _, _, out = run_rows(exe, [path, "P", "--gus", "--ms", "4000", "--restore", snap, "--wav", b])
+    whole, rest = (open(x, "rb").read()[44:] if os.path.exists(x) else b"" for x in (a, b))
+    if not out.startswith("restored at 120 ms") or len(rest) < 4000 or whole[-len(rest):] != rest or not any(rest):
+        fails.append(("gussnap", f"gustest P restored at 120 ms did not sound on as the whole run did:\n{out}"))
+    else:
+        print("  ok  Ultrasound: a snapshot taken while it plays sounds on, sample for sample")
+    # The instrument files: made once, each as the format says, on a drive of their own.
+    root = os.path.join(tmp, "gusfiles")
+    args = [path, "D", "--gus", "--gus-files", root, "--sf2", SF2]
+    _, rows, _, out = run_rows(exe, args)
+    midi = os.path.join(root, "ULTRASND", "MIDI")
+    pats = sorted(os.listdir(midi)) if os.path.isdir(midi) else []
+    bad = [x for p in pats for x in patch_faults(os.path.join(midi, p))]
+    size = sum(os.path.getsize(os.path.join(midi, p)) for p in pats)
+    biggest = max((os.path.getsize(os.path.join(midi, p)) for p in pats), default=0)
+    if rows[1:2] != ["ULTRADIR=U:\\ULTRASND"] or len(pats) != 128 + 61 + 1 or biggest > 40000 or bad:
+        fails.append(("gusfiles", f"instrument files: {len(pats)}, the largest {biggest} bytes, {rows[1:2]}\n  " +
+                      "\n  ".join(bad[:10])))
+    else:
+        print(f"  ok  Ultrasound: {len(pats)} instrument files, {size >> 10} KB, the largest {biggest}, on drive U:")
+        os.utime(os.path.join(midi, pats[0]), (1, 1))
+        run_rows(exe, args)
+        if os.path.getmtime(os.path.join(midi, pats[0])) != 1:
+            fails.append(("gusfiles", "the instrument files were made again with nothing changed"))
+    # The user's own C:\ULTRASND is the one a program is told of.
+    own = os.path.join(tmp, "gusown")
+    os.makedirs(os.path.join(own, "ultrasnd", "midi"), exist_ok=True)
+    _, rows, _, out = run_rows(exe, args + ["--c", own])
+    if rows[1:2] != ["ULTRADIR=C:\\ULTRASND"]:
+        fails.append(("gusfiles", f"a C:\\ULTRASND of the user's own was passed over:\n{out}"))
+    return fails
+
+
 def find_order_checks(exe, files, tmp):
     """A FIND RETURNS A FOLDER'S NAMES IN ITS OWN ORDER (dosfs16.c), as a FAT directory's slots gave them --
     Turbo Pascal 5.5's INSTALL tells its disk by the first. Files made B, C, A in a folder of their own --
@@ -3389,6 +3520,7 @@ def sections(msdos=True):
             ("et4k", lambda k: k.startswith("et4k"), _listed(lambda e, f, t: et4k_checks(e, f["et4ktest"]))),
             ("sound", lambda k: k.startswith("sound"),
              _listed(lambda e, f, t: sound_checks(e, f["sbdemo"], t, f["pwmtest"]))),
+            ("gus", lambda k: k.startswith("gus"), _listed(gus_checks)),
             ("machine", is_(*MACHINE_KEYS), _listed(machine_checks)),
             ("snapshot", lambda k: k.startswith("snap"), _listed(snapshot_checks)),
             ("cd", is_("cd"), _listed(lambda e, f, t: cd_checks(e, f["cdtest"], t))),

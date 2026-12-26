@@ -796,7 +796,8 @@ asks for CuteMouse's WheelAPI. **Sound**: a Sound Blaster 16 at
 Creative's ADPCM through DMA, its OPL3 FM synthesizer (also AdLib's at
 388h), General MIDI from its MPU-401 at 330h through the system's
 SoundFont, the PC speaker and the BIOS's beep, through the sound daemon -- or, per program, a
-Sound Blaster Pro 2, a Sound Blaster 2.0, an AdLib or the speaker alone. **A Tseng ET4000**, per
+Sound Blaster Pro 2, a Sound Blaster 2.0, an AdLib or the speaker alone, and beside it a **Gravis Ultrasound** with 1 MB,
+its instrument files made from the installed SoundFont (Second Reality, Impulse Tracker and DOOM play on it). **A Tseng ET4000**, per
 program (Windows 3.11's WIN.COM by default): the VGA with its megabyte and its 256-colour modes to
 1024x768, which Windows 3.11's own Setup's "Super VGA" displays drive. **A 3D card**, per
 program: a 3dfx Voodoo Graphics on a PCI bus that a DOS Glide game's own `glide2x.ovl` finds and

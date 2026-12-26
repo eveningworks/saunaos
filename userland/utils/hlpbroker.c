@@ -68,7 +68,7 @@
 #define LINE_MAX_BYTES 4096
 #define SETTABLE (1ull << W16K_SCALE | 1ull << W16K_DOS_SPEED | 1ull << W16K_DOS_SOUND | 1ull << W16K_DOS_MEMORY | \
                   1ull << W16K_DOS_MANAGER | 1ull << W16K_DOS_FULLSCREEN | 1ull << W16K_DOS_FIT | 1ull << W16K_DOS_LOCK | \
-                  1ull << W16K_DOS_3D | 1ull << W16K_DOS_VIDEO | 1ull << W16K_DOS_STEADY | 1ull << W16K_JIT)
+                  1ull << W16K_DOS_SOUND2 | 1ull << W16K_DOS_3D | 1ull << W16K_DOS_VIDEO | 1ull << W16K_DOS_STEADY | 1ull << W16K_JIT)
 
 static int g_child;
 static unsigned g_seq;                  // OPEN and WINHELP lines received

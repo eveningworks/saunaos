@@ -124,7 +124,7 @@ enum {
     // A drive's rows: CMD_DRIVE + DRV_* * CMD_DRIVE_STEP + one of these, or DRIVE_PICK + a Recent row.
     CMD_DRIVE = 160,
     CMD_SIZE = 200, CMD_FX = 220, CMD_FIT = 240, CMD_STEADY = 250, CMD_SPEED = 260, CMD_SOUND = 280, CMD_MEM = 300, CMD_MGR = 320,
-    CMD_3D = 340, CMD_VIDEO = 350, CMD_END = 360,
+    CMD_3D = 340, CMD_VIDEO = 350, CMD_SOUND2 = 355, CMD_END = 360,
     CMD_MOUNT = 370,
     // A folder drive's rows (fold_*): CMD_FOLD + its letter - 'C' * CMD_DRIVE_STEP + a DRIVE_* (EJECT: Remove).
     CMD_FOLD = 400,
@@ -662,6 +662,7 @@ static void own_settings(void) {
 }
 
 static int launch(void);
+static const char *cd_letters(void);
 static void choose_steady(int k);
 
 // A fresh machine with the program loaded, and its thread started. 0, or -1 with g.stop saying why.
@@ -699,7 +700,14 @@ static int start(void) {
                                                      g_w16_prefs.dos_3d == W16_3D_VOODOO ? DOS16_3D_VOODOO
                                                                                          : DOS16_3D_NONE,
                                                      g_w16_prefs.dos_video == W16_VIDEO_ET4000 ? DOS16_VIDEO_ET4000
-                                                                                               : DOS16_VIDEO_VGA });
+                                                                                               : DOS16_VIDEO_VGA,
+                                                     g_w16_prefs.dos_sound2 == W16_SOUND2_GUS ? DOS16_SOUND2_GUS
+                                                                                              : DOS16_SOUND2_NONE });
+    if (g.d.has_gus) {                                // its instrument files made the first time, then found there
+        char files[1024];
+        snprintf(files, sizeof files, "%s/ultrasound", W16_STATE_DIR);
+        gus16_drive(files, 0, cd_letters());
+    }
     keyb16_session(g.layout, sizeof g.layout);        // the thread is not running: the layout is ours to load
     keyb16_load(&g.d, g.layout);
     g.relayout = 0;
@@ -2206,6 +2214,15 @@ static char g_fold_choosing;                               // the letter the cho
 // Is `l` a CD-ROM drive's letter -- the CD row's, or one `cd_drives` names -- empty or not? Never a folder's.
 static int fold_cd_letter(char l) { return l == 'D' + g_drv[DRV_CD].index || w16_prefs_is_cd(&g_w16_prefs, l); }
 
+// Every letter fold_cd_letter() says yes to.
+static const char *cd_letters(void) {
+    static char l[W16_DRIVES + 1];
+    int n = 0;
+    for (char k = 'D'; k <= 'Y'; k++) if (fold_cd_letter(k)) l[n++] = k;
+    l[n] = 0;
+    return l;
+}
+
 // The thread's: C:-Y: into g.fold_root when the drives changed since it last looked. Under g.lock.
 static void fold_publish(void) {
     unsigned gen = w16_dos_folders_gen();
@@ -2350,10 +2367,11 @@ static struct uui_menu_item m_view[] = {
     UUI_MENU("Frame rate", CMD_FPS, "Ctrl+F11"),
 };
 static struct uui_menu_item m_speed[W16_DOS_SPEED_COUNT], m_sound[W16_DOS_SOUND_COUNT], m_mem[W16_DOS_MEM_COUNT],
-    m_mgr[W16_DOS_MGR_COUNT], m_3d[W16_DOS_3D_COUNT], m_video[W16_DOS_VIDEO_COUNT];
+    m_mgr[W16_DOS_MGR_COUNT], m_3d[W16_DOS_3D_COUNT], m_video[W16_DOS_VIDEO_COUNT],
+    m_sound2[W16_DOS_SOUND2_COUNT];
 // Speed changes the running machine; what follows its heading is the machine's to have at its next start.
 // MM_*: the rows menu_values() writes each value beside.
-enum { MM_SPEED, MM_JIT, MM_NEXT = 3, MM_VIDEO, MM_SOUND, MM_3D, MM_MEM, MM_MGR };
+enum { MM_SPEED, MM_JIT, MM_NEXT = 3, MM_VIDEO, MM_SOUND, MM_SOUND2, MM_3D, MM_MEM, MM_MGR };
 static struct uui_menu_item m_machine[] = {
     UUI_SUBMENU("Speed", m_speed),
     UUI_MENU("Translate code (JIT)", CMD_JIT, 0),
@@ -2361,6 +2379,7 @@ static struct uui_menu_item m_machine[] = {
     UUI_MENU("At the next run", CMD_NEXT, 0),
     UUI_SUBMENU("Video card", m_video),
     UUI_SUBMENU("Sound card", m_sound),
+    UUI_SUBMENU("Second sound card", m_sound2),
     UUI_SUBMENU("3D card", m_3d),
     UUI_SUBMENU("Memory", m_mem),
     UUI_SUBMENU("Memory manager", m_mgr),
@@ -2406,6 +2425,7 @@ static void menu_values(void) {
     m_machine[MM_JIT].accel = g_w16_prefs.jit && !g_w16_jit ? "When reopened" : 0;   // choose_jit()'s wait
     m_machine[MM_VIDEO].accel = w16_dos_video_names[g_w16_prefs.dos_video];
     m_machine[MM_SOUND].accel = w16_dos_sound_names[g_w16_prefs.dos_sound];
+    m_machine[MM_SOUND2].accel = w16_dos_sound2_names[g_w16_prefs.dos_sound2];
     m_machine[MM_3D].accel = w16_dos_3d_names[g_w16_prefs.dos_3d];
     m_machine[MM_MEM].accel = w16_dos_mem_names[g_w16_prefs.dos_memory];
     m_machine[MM_MGR].accel = w16_dos_mgr_short[g_w16_prefs.dos_manager];
@@ -2452,6 +2472,7 @@ static void menu_init(void) {
     list_items(m_steady, w16_dos_steady_names, W16_STEADY_COUNT, CMD_STEADY);
     list_items(m_speed, w16_dos_speed_names, W16_DOS_SPEED_COUNT, CMD_SPEED);
     list_items(m_sound, w16_dos_sound_names, W16_DOS_SOUND_COUNT, CMD_SOUND);
+    list_items(m_sound2, w16_dos_sound2_names, W16_DOS_SOUND2_COUNT, CMD_SOUND2);
     list_items(m_mem, w16_dos_mem_names, W16_DOS_MEM_COUNT, CMD_MEM);
     list_items(m_mgr, w16_dos_mgr_names, W16_DOS_MGR_COUNT, CMD_MGR);
     list_items(m_3d, w16_dos_3d_names, W16_DOS_3D_COUNT, CMD_3D);
@@ -2516,7 +2537,8 @@ static unsigned item_flags(int code) {
     else if (code >= CMD_MEM && code < CMD_MGR) on = p->dos_memory == code - CMD_MEM;
     else if (code >= CMD_MGR && code < CMD_3D) on = p->dos_manager == code - CMD_MGR;
     else if (code >= CMD_3D && code < CMD_VIDEO) on = p->dos_3d == code - CMD_3D;
-    else if (code >= CMD_VIDEO && code < CMD_END) on = p->dos_video == code - CMD_VIDEO;
+    else if (code >= CMD_VIDEO && code < CMD_SOUND2) on = p->dos_video == code - CMD_VIDEO;
+    else if (code >= CMD_SOUND2 && code < CMD_END) on = p->dos_sound2 == code - CMD_SOUND2;
     return on ? UUI_MI_CHECKED : 0;
 }
 
@@ -2622,6 +2644,7 @@ static void show_keys(struct uapp *a) {
 // The Machine menu's lists for the next run: a list's first code, its length, the setting and its key.
 static const struct { int cmd, n; int *pref; int key; } NEXT_RUN[] = {
     { CMD_SOUND, W16_DOS_SOUND_COUNT, &g_w16_prefs.dos_sound, W16K_DOS_SOUND },
+    { CMD_SOUND2, W16_DOS_SOUND2_COUNT, &g_w16_prefs.dos_sound2, W16K_DOS_SOUND2 },
     { CMD_MEM, W16_DOS_MEM_COUNT, &g_w16_prefs.dos_memory, W16K_DOS_MEMORY },
     { CMD_MGR, W16_DOS_MGR_COUNT, &g_w16_prefs.dos_manager, W16K_DOS_MANAGER },
     { CMD_3D, W16_DOS_3D_COUNT, &g_w16_prefs.dos_3d, W16K_DOS_3D },
