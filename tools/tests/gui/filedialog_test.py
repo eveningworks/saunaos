@@ -104,6 +104,8 @@ from harness import poll, Results  # noqa: E402
 NOTEPAD = "/bin/wm/apps/notepad"
 IMGVIEW = "/bin/wm/apps/imgview"
 PLAYER = "/bin/wm/apps/player"
+DISKMARK = "/bin/wm/apps/diskmark"
+TYPED_DIR = "/home/user/Music"
 CTRL_O = "0x0f"
 CTRL_S = "0x13"   # Save As, the mode where the name field is focused
 ESC = "0x1b"
@@ -905,6 +907,51 @@ def check_other_apps(dbg, res):
         close_all(dbg)
 
 
+def check_folder_typed(dbg, res):
+    """A folder chooser (Disk Mark's "Choose folder...") takes the path
+    typed into its field, over the row its list selects by itself: it
+    chose that row whatever was typed. One that is no folder is said and
+    keeps the dialog."""
+    dbg.spawn(DISKMARK, title="Disk Mark")
+    dbg.settle()
+    owner = [w for w in windows(dbg) if w.get("client_pid")][-1]
+    loc = [line.split()[-4:] for line in dbg.logs("diskmark: layout location ", clear=False)]
+    if not loc:
+        res.check("a typed folder path is chosen", False, "no location rect")
+        return
+    x, y, w, h = (int(n) for n in loc[-1])
+    click_in(dbg, owner, x + w // 2, y + h // 2)
+    for _ in range(12):
+        dbg.key("0xf781", settle=False)      # Down saturates on the last row, "Choose folder..."
+    dbg.key("0x0d")
+    dlg = wait_dialog(dbg, True)
+    dbg.settle()
+    name = fd_geom(dbg, "name")
+    if not dlg or not name:
+        res.check("a typed folder path is chosen", False, f"dialog {dlg is not None} name {name}")
+        return
+
+    def chosen():
+        return [line.split("diskmark: location ", 1)[1].strip()
+                for line in dbg.logs("diskmark: location ", clear=False)]
+    click_in(dbg, dlg, name[0] + 10, name[1] + name[3] // 2)
+    type_text(dbg, "/nosuch")
+    dbg.key("0x0d")
+    dbg.settle()
+    res.check("a typed path that is no folder keeps the chooser up",
+              dialog(dbg) is not None and not chosen(), f"chosen {chosen()}")
+    if not dialog(dbg):
+        return
+    name = fd_geom(dbg, "name")
+    click_in(dbg, dlg, name[0] + 10, name[1] + name[3] // 2)
+    dbg.key("0x01", mods="ctrl")             # Ctrl+A: over what was typed
+    type_text(dbg, TYPED_DIR)
+    dbg.key("0x0d")
+    wait_dialog(dbg, False)
+    dbg.settle()
+    res.check("a typed folder path is chosen", chosen()[-1:] == [TYPED_DIR], f"chosen {chosen()}")
+
+
 def run(dbg, res, qmp):
     dbg.send("sh config set desktop.layout_log on")
     close_all(dbg)
@@ -950,6 +997,10 @@ def run(dbg, res, qmp):
 
     print("the other two apps")
     check_other_apps(dbg, res)
+    close_all(dbg)
+
+    print("a folder's path, typed")
+    check_folder_typed(dbg, res)
     close_all(dbg)
 
     print("new folder, rename, delete")

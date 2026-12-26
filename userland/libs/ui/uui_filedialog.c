@@ -229,14 +229,18 @@ static void finish(struct uui_filedialog *fd, const char *path) {
     free(copy);
 }
 
+static void set_note(struct uui_filedialog *fd, const char *text, int can_undo);
+
 // What the OK button means, which is different in all three modes.
 // Returns 1 if the dialog is finished; 0 keeps it up (a folder was
 // entered instead, or the answer is not usable yet).
 static int commit(struct uui_filedialog *fd) {
     const char *dir = uui_fileview_dir(&fd->view);
+    const char *typed = uui_textbox_text(&fd->name);
 
-    if (fd->mode == UUI_FILEDIALOG_FOLDER) {
-        // A directory ROW is the answer if one is selected; otherwise
+    if (fd->mode == UUI_FILEDIALOG_FOLDER && !(typed && typed[0])) {
+        // Nothing typed (a typed name wins, below: a row is selected
+        // from the start). A directory ROW is the answer if one is selected; otherwise
         // the directory being shown is, which is GTK's SELECT_FOLDER
         // behaviour and what makes "choose this folder" reachable
         // without selecting anything.
@@ -246,7 +250,6 @@ static int commit(struct uui_filedialog *fd) {
         return 1;
     }
 
-    const char *typed = uui_textbox_text(&fd->name);
     char *full;
 
     if (typed && typed[0]) {
@@ -270,7 +273,10 @@ static int commit(struct uui_filedialog *fd) {
 
     struct sys_stat st;
     int exists = sys_stat(full, &st) == 0, done = 0;
-    if (exists && st.is_dir) {
+    if (fd->mode == UUI_FILEDIALOG_FOLDER) {
+        if (exists && st.is_dir) finish(fd, full), done = 1;
+        else set_note(fd, exists ? "That is a file, not a folder." : "There is no such folder.", 0);
+    } else if (exists && st.is_dir) {
         // OK ON A FOLDER ENTERS IT and keeps the dialog up, as in
         // Explorer and every GTK chooser.
         uui_fileview_set_dir(&fd->view, full);
@@ -1187,7 +1193,11 @@ static void on_close(struct uapp_window *w) {
 
 static void view_select(void *ctx, const char *path, int is_dir) {
     struct uui_filedialog *fd = (struct uui_filedialog *)ctx;
-    if (is_dir || fd->mode == UUI_FILEDIALOG_FOLDER) return;
+    if (fd->mode == UUI_FILEDIALOG_FOLDER) {     // the row is the answer now, not a path typed before it
+        uui_textbox_set_text(&fd->name, "");
+        return;
+    }
+    if (is_dir) return;
     // THE SELECTED NAME LANDS IN THE FIELD, which is what makes saving
     // over an existing file one click. The BASENAME, because the field
     // is relative to the listing.
@@ -1338,10 +1348,8 @@ struct uapp_window *uui_filedialog_open(struct uapp *a, struct uui_filedialog *f
     if (!uui_fileview_set_dir(&fd->view, start)) uui_fileview_set_dir(&fd->view, "/");
 
     // --- the foot ------------------------------------------------------
-    // THE FOLDER MODE HAS NO NAME FIELD to speak of -- the answer is the
-    // listing's own directory -- but the row stays, showing which folder
-    // OK would choose. Hiding it would leave the dialog with no text at
-    // all saying what it is about to return.
+    // In the folder mode the field starts empty: a path typed there is the
+    // answer, else the selected row, else the folder being listed.
     uui_label_init(&fd->name_label, opts->mode == UUI_FILEDIALOG_FOLDER ? "Folder:" : "File name:");
     uui_label_init(&fd->type_label, "Files of type:");
     // A path may be typed, not only a name.
