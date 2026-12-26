@@ -41,15 +41,16 @@ def main():
     args = ap.parse_args()
     out = os.path.abspath(args.out)
     os.makedirs(out, exist_ok=True)
-    list_file = os.path.join(out, "sources.txt")
+    list_file, inc_file = os.path.join(out, "sources.txt"), os.path.join(out, "includes.txt")
     if args.no_stage:
-        if not os.path.exists(list_file):
+        if not os.path.exists(inc_file):
             sys.exit(f"dos16_build: nothing staged in {out} -- run once without --no-stage")
         srcs = open(list_file).read().split("\n")
-        includes = [out, os.path.join(toolpath.REPO, "userland/libs")]
+        includes = open(inc_file).read().split("\n")
     else:
         srcs, includes = dos16_hostcheck.stage_tree(out)
         open(list_file, "w").write("\n".join(srcs))
+        open(inc_file, "w").write("\n".join(includes))
     flags = dos16_hostcheck.FLAGS if args.sanitize else FAST
     objs = hostcheck.compile_objects(os.path.join(out, "obj"), srcs, flags, includes, tool="dos16_build")
     print(hostcheck.link(out, "dos16_check", objs, flags, tool="dos16_build", libs=["m"]))

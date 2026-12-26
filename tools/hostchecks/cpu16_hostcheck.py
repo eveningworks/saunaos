@@ -147,7 +147,10 @@ a based displacement losing its base (`16 jit`), an 83's imm8 zero-extended
 learnt by a drop of its own (`32 jit`); and for the call-outs translated, BT's register bit
 offset stops moving the address and SHLD/SHRD by CL count modulo 16 (`32
 jit`), PUSHF loses OF (`16 jit`), and MOVS copied in one piece
-(cpu16_movs()) copies down as up or copies overlapping ranges; and for real
+(cpu16_movs()) copies down as up or copies overlapping ranges; for what a block does for Glide (`32
+jit`), a constant stored into the 3D card as another, FSTP keeping ST(0), a float store with an
+exception unmasked not left to the interpreter, and a MOVSD done in the block (movsd()) backwards, or
+into an ES that is not DS or holds an older descriptor; and for real
 mode (`16 jit real`), a segment load or a far transfer leaves c->jseg or CS
 as it was, RETF n pops no arguments, POPF, PUSHF or INT n loses V86's IOPL,
 POPF or IRET setting TF runs on translated, and CLI sets IF; and real
@@ -244,6 +247,26 @@ CONTROLS = [
     ("jit: only the first device window checked", JIT,
      "    for (int i = 0; i < CPU16_MMIO_SLOTS; i++) {\n        // A device's window", 
      "    for (int i = 0; i < 1; i++) {\n        // A device's window", "32 jit"),
+    ("jit card: a constant stored as another", JIT, "b1(e, 0xB9); b4(e, o->imm);              // mov r9d, imm",
+     "b1(e, 0xB9); b4(e, o->imm + 1);", "32 jit"),
+    ("jit card: FSTP keeps ST(0)", X87, "    if (pop) __asm__", "    if (pop < 0) __asm__", "32 jit"),
+    ("jit card: a float store with an exception unmasked done here", X87, " || (live_cw() & 0x3F) != 0x3F", "", "32 jit"),
+    ("jit card: FDP the arena's offset, not the operand's", JIT,
+     "        b1(e, 0x45); b1(e, 0x89); b1(e, 0xD1);                // mov r9d, r10d",
+     "        b1(e, 0x41); b1(e, 0x89); b1(e, 0xC1); b1(e, 0x41); b1(e, 0xFF); b1(e, 0xC1);", "32 jit"),
+    ("jit card: float stores left to the interpreter", JIT, "o->op == 0xD9 && (o->reg == 2 || o->reg == 3)", "0", "32 jit"),
+    ("jit MOVSD: backwards copied forwards", JIT,
+     "    op1(e, 0, 0xF6, 0, &fl); b1(e, F_DF >> 8);               // test byte [flags + 1], DF\n    jcc_win(x, 0x5);\n",
+     "    (void)fl;\n", "32 jit"),
+    ("jit MOVSD: ES taken for DS", JIT,
+     "    op1(e, 1, 0x81, 7, &es); immw(e, 1, x->c->sreg[S_DS]);   // cmp word [es], DS's selector\n    jcc_win(x, 0x5);\n",
+     "    (void)es;\n", "32 jit"),
+    ("jit MOVSD: ES's older hidden descriptor taken for DS's", JIT,
+     "        op1(e, 2, 0x81, 7, &lin); b4(e, d->lin);\n        jcc_win(x, 0x5);\n", "        (void)lin;\n", "32 jit"),
+    ("jit MOVSD: not made inline, the flags before it lost", JIT,
+     "    spill(x);                                                // before the mark: undone, the flags stay written\n"
+     "    uint8_t *mark = e->p;\n", "    uint8_t *mark = e->p;\n    spill(x);\n", "32 jit"),
+    ("jit MOVSD: always called out", JIT, "!movsd(x, next, how)", "(0 && !movsd(x, next, how)) || 1", "32 jit"),
     ("interpreter: only the first device window checked", "userland/utils/w16/cpu16.c",
      "        if (m->len && off + len > m->lo && off < (uint64_t)m->lo + m->len) return i;",
      "        if (i == 0 && m->len && off + len > m->lo && off < (uint64_t)m->lo + m->len) return i;", "32 jit"),

@@ -384,7 +384,7 @@ static uint32_t rnd(void) {
 static void mode_scene(struct voodoo16 *v, const struct voodoo16_mode *m, uint64_t seed) {
     g_rng = seed;
     for (size_t i = 0; i < FB_PIXELS; i++) v->fb[i] = (uint16_t)rnd();
-    for (size_t i = 0; i < TMU_BYTES; i++) v->tmu0.ram[i] = (uint8_t)(rnd() & 15);   // texels repeat: the key hits
+    for (size_t i = 0; i < TMU_BYTES; i++) v->tmu0.ram[i] = (uint8_t)(rnd() & 0x8F);   // texels repeat, the key hits; 1555's alpha both ways
     for (int i = 0; i < 256; i++) v->tmu0.palette[0][i] = rnd() | 0xFF000000u, v->tmu0.palette[1][i] = rnd();
     for (unsigned i = 0; i < 32; i++) wr(v, R_FOGTABLE + i, rnd());
     wr(v, R_FBIINIT3, 479u << 22);                     // Y's origin at the bottom, for fbzMode bit 17
@@ -458,6 +458,28 @@ static void lfb_pipeline(void) {
     voodoo16_chip_free(v);
 }
 
+// The report of the modes no span is compiled for: a game's own names, most pixels first, each line
+// one voodoo16_modes.h takes (its five words those the triangle was drawn in).
+static void missed_report(void) {
+    struct voodoo16_mode few = {0x84321, 0x0400003a, 0x45110, 0x02, 0}, many = {0x84321, 0x0400003a, 0x45110, 0x03, 0};
+    char got[2048];
+    struct voodoo16 *v = card();
+    mode_scene(v, &few, 1);
+    mode_scene(v, &many, 1);
+    mode_scene(v, &many, 2);
+    FILE *f = tmpfile();
+    if (!f) { check(0, "a temporary file for the report"); return; }
+    voodoo16_write_missed(v, "/home/user/DOS/My Game/START.BAT", f);
+    rewind(f);
+    got[fread(got, 1, sizeof got - 1, f)] = 0;
+    fclose(f);
+    const char *pa = strstr(got, "\nVOODOO16_MODE(my_game_1, 0x84321, 0x0400003a, 0x45110, 0x03, 0x00000000)   // "),
+               *pb = strstr(got, "\nVOODOO16_MODE(my_game_2, 0x84321, 0x0400003a, 0x45110, 0x02, 0x00000000)   // ");
+    check(v->nmissed == 2 && pa && pb && pa < pb && strstr(got, "drew 0.0%"),
+          "the report names each missing mode as a line for the table, most pixels first");
+    voodoo16_chip_free(v);
+}
+
 // The picture on the monitor folded into `hash` (FNV-1a), row by row as the video scans it out.
 static uint64_t fold_picture(const struct voodoo16 *v, uint64_t hash) {
     if (!v->rowpixels || v->rgb[v->front] >= FB_PIXELS) return hash;
@@ -468,22 +490,16 @@ static uint64_t fold_picture(const struct voodoo16 *v, uint64_t hash) {
     return hash;
 }
 
-static int by_pixels(const void *a, const void *b) {
-    uint64_t x = ((const struct voodoo16_miss *)a)->pixels, y = ((const struct voodoo16_miss *)b)->pixels;
-    return x < y ? 1 : x > y ? -1 : 0;
-}
-
 // The share of pixels a compiled span drew, and the modes that missed it, most pixels first -- each a
 // line for voodoo16_modes.h (--generic misses every mode, so it lists a game's whole set).
 static void print_modes(struct voodoo16 *v) {
     double tri = (double)(v->table_pixels + v->generic_pixels);   // triangles' pixels: not the LFB's
     printf("compiled modes %.1f%% of triangles' pixels\n", tri ? 100.0 * (double)v->table_pixels / tri : 0.0);
-    if (v->nmissed) qsort(v->missed, v->nmissed, sizeof *v->missed, by_pixels);   // NULL when none missed
+    voodoo16_sort_missed(v);
     for (unsigned i = 0; i < v->nmissed && i < 12; i++) {
-        const struct voodoo16_mode *m = &v->missed[i].mode;
-        printf("missed %5.1f%% VOODOO16_MODE(name, 0x%05x, 0x%08x, 0x%05x, 0x%02x, 0x%08x)\n",
-               tri ? 100.0 * (double)v->missed[i].pixels / tri : 0.0, m->fbzmode, m->fbzcp,
-               m->alphamode, m->fogmode, m->texmode);
+        char line[128];
+        voodoo16_mode_line(&v->missed[i].mode, "name", line, sizeof line);
+        printf("missed %5.1f%% %s\n", tri ? 100.0 * (double)v->missed[i].pixels / tri : 0.0, line);
     }
 }
 
@@ -540,6 +556,7 @@ int voodoo_cases(void) {
     lfb_pipeline();
     split_rows();
     compiled_modes();
+    missed_report();
     printf("ok %d\n", v_oks);
     return v_fails;
 }

@@ -859,7 +859,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 ### Running DOS programs (the DOS layer)
 **Needs:** nothing -- `docs/design/dos-design.md`'s choices are made (2026-12-02) and stages 0, 1, 1b and 2 and the mouse are built (2026-12-03), stage 3's sound, stage 4's DPMI host, stage 5's launcher and VESA (2026-12-04), stage 6's real-mode JIT (2026-12-06), a program's own protected mode -- unreal mode and the raw switch (2026-12-07): our own layer on w16's CPU, inside `w16`.
-**Status (2026-12-26; `dos:`):** last shipped: four 3dfx demos' pixel modes compiled and a cheaper pixel loop, 1.4 to 2.8 times the frames on the ASUS (`voodoo-design.md`); before it Screamer 2. Next: the CPU's side of Shortcut and Trip, Redguard, a DOS VM's own mouse, a full Global EMM Import.
+**Status (2026-12-26; `dos:`):** last shipped: the CPU's side of the 3dfx demos (Shortcut 19 -> 23 frames a second on the ASUS) and a file of each game's missing 3D modes (`voodoo-design.md`); before it the demos' pixel modes. Next: Redguard, a DOS VM's own mouse, a full Global EMM Import.
 
 - [ ] The DOS Sound Blaster lacks the MPU-401's intelligent mode, MIDI input, E2h's DMA identification and the ASP; recording gives silence
 - [ ] `dos16_hostcheck.py`: the control "c->jseg ignores the mode" stays green -- `pgjit.asm` no longer sees that break (2026-12-26)

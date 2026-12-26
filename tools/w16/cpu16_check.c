@@ -1414,6 +1414,176 @@ static int jit_mmio_test(void) {
     return ok ? 0 : 1;
 }
 
+// A flat 32-bit program of `n` bytes at 100h of a cleared arena, on the machine the two tests below share:
+// selectors E_CODE, E_DATA (flat) and E_STACK, windows closed.
+static struct cpu16 *flat_machine(const uint8_t *code, uint32_t n) {
+    static struct cpu16_desc desc[CPU16_MAX_DESC];
+    struct cpu16 *c = &g_jca;
+    jit16_flush(c);
+    memset(g_arena_j, 0, JARENA);
+    memcpy(g_arena_j + 0x100, code, n);
+    desc[E_CODE] = (struct cpu16_desc){ .lin = 0x80000100u, .limit = n - 1, .kind = D_CODE,
+                                        .flags = CPU16_DF_BIG | CPU16_DF_LIN, .owner = 1 };
+    desc[E_DATA] = (struct cpu16_desc){ .lin = 0x80000000u, .limit = 0xFFFFFFFFu, .kind = D_DATA,
+                                        .flags = CPU16_DF_LIN, .owner = 2 };
+    desc[E_STACK] = (struct cpu16_desc){ .base = g_jstack, .limit = 0xFFFF, .kind = D_DATA, .owner = 3,
+                                         .flags = CPU16_DF_BIG };
+    c->desc = desc;
+    c->lin = g_arena_j;
+    c->lin_size = JARENA;
+    c->lin_origin = 0x80000000u;
+    for (int k = 0; k < CPU16_MMIO_SLOTS; k++) {
+        c->mmio[k].rd = mmio_r;
+        c->mmio[k].wr = mmio_w;
+        cpu16_set_mmio(c, k, 0, 0);
+    }
+    c->sreg[S_CS] = SEL(E_CODE);
+    c->sreg[S_DS] = c->sreg[S_ES] = c->sreg[S_FS] = c->sreg[S_GS] = SEL(E_DATA);
+    c->sreg[S_SS] = SEL(E_STACK);
+    c->r[R_SP].e = 0xF000;
+    c->flags = 0x0202;
+    c->ip = 0;
+    c->cs32 = 1;
+    c->fault = 0;
+    c->tick = 0;
+    for (int i = 0; i < CPU16_SREGS; i++) c->segc[i] = 0;
+    cpu16_desc_changed(c);
+    return c;
+}
+
+static void windows_away(struct cpu16 *c) {
+    for (int k = 0; k < CPU16_MMIO_SLOTS; k++) {
+        cpu16_set_mmio(c, k, 0, 0);
+        c->mmio[k].rd = 0;
+        c->mmio[k].wr = 0;
+    }
+}
+
+// GLIDE'S STORES INTO THE CARD without the interpreter (jit16_card_store(), jit16_card_fst()): a
+// constant, a float kept and a float popped, each one wr of its four bytes; the x87's stack and pointers
+// after them the interpreter's. And with the precision exception unmasked, a float store that raises it
+// is the interpreter's again. 0 when so.
+static uint32_t g_card_sum[3];
+static unsigned g_card_n;
+static void card_w(struct cpu16 *c, uint32_t off, uint32_t v, unsigned size) {
+    (void)c;
+    if (size == 4 && off >= 0x3010 && off <= 0x3018) g_card_sum[(off - 0x3010) / 4] += v, g_card_n++;
+}
+static int jit_card_test(void) {
+    static const uint8_t loop[] = {
+        0xD9, 0x2D, 0x00, 0x20, 0x00, 0x00,         // fldcw [2000h]
+        0xB9, 0x40, 0x00, 0x00, 0x00,               // mov ecx, 64
+        0xD9, 0xE8,                                 // l: fld1
+        0xC7, 0x05, 0x10, 0x30, 0x00, 0x00, 0x03, 0x02, 0x01, 0x00,   // mov dword [3010h], 10203h
+        0xD9, 0x15, 0x14, 0x30, 0x00, 0x00,         // fst dword [3014h]
+        0xD9, 0x1D, 0x18, 0x30, 0x00, 0x00,         // fstp dword [3018h]
+        0x49,                                       // dec ecx
+        0x75, 0xE5,                                 // jnz l
+        0xF4 };                                     // hlt
+    int ok = 1;
+    for (int masked = 1; masked >= 0; masked--) {
+        struct cpu16 *c = flat_machine(loop, sizeof loop);
+        for (int k = 0; k < CPU16_MMIO_SLOTS; k++) c->mmio[k].wr = card_w;
+        cpu16_set_mmio(c, CPU16_MMIO_3D, 0x3000, 0x100);
+        memcpy(g_arena_j + 0x2000, masked ? "\x7F\x03" : "\x5F\x03", 2);   // PM, bit 5
+        cpu16_x87_init(c);
+        memset(g_card_sum, 0, sizeof g_card_sum);
+        g_card_n = 0;
+        uint64_t direct = jit16_stats(c)->card_stores;
+        cpu16_run(c, 100000);
+        direct = jit16_stats(c)->card_stores - direct;
+        uint16_t sw = cpu16_x87_status(c);
+        // The integer store is direct either way; the floats' only with every exception masked.
+        int good = c->fault == FAULT_HLT && g_card_n == 192 && g_card_sum[0] == 64 * 0x10203u &&
+                   g_card_sum[1] == 64 * 0x3F800000u && g_card_sum[2] == 64 * 0x3F800000u && !(sw & 0x3800) &&
+                   c->x87.fip == 0x1D && c->x87.fcs == SEL(E_CODE) && c->x87.fop == 0x11D && c->x87.fdp == 0x3018 &&
+                   c->x87.fds == SEL(E_DATA) && (masked ? direct > 150 : direct > 50 && direct <= 64);
+        printf("%s jit: a constant and floats stored into the 3D card, exceptions %s (%u stores, %llu direct, "
+               "FIP %x FOP %x FDP %x, SW %04x)\n", good ? "ok  " : "FAIL", masked ? "masked" : "unmasked", g_card_n,
+               (unsigned long long)direct, c->x87.fip, c->x87.fop, c->x87.fdp, sw);
+        ok = ok && good;
+        cpu16_x87_init(c);
+        windows_away(c);
+    }
+    return ok ? 0 : 1;
+}
+
+// MOVSD IN A BLOCK (jit16_x86.c's movsd()): 64 of them in a loop, forwards with ES the segment DS is, and
+// each case it must hand on -- backwards, ES another segment, ES the same selector loaded before its entry
+// changed (the program's own tables: another hidden descriptor), a destination in a device's window. The
+// copy lands where the interpreter's would, and only the first is done without jit16_movs(). 0 when so.
+static int jit_movsd_test(void) {
+    static const uint8_t loop[] = {
+        0xB9, 0x40, 0x00, 0x00, 0x00,               // mov ecx, 64
+        0xA5,                                       // l: movsd
+        0x49,                                       // dec ecx
+        0x75, 0xFC,                                 // jnz l
+        0xF4 };                                     // hlt
+    static const char *const NAME[] = { "forwards", "backwards", "ES another segment", "the program's own tables",
+                                        "ES's hidden descriptor older than DS's", "into the 3D card" };
+    int ok = 1;
+    for (int k = 0; k < 6; k++) {
+        struct cpu16 *c = flat_machine(loop, sizeof loop);
+        uint32_t es = k == 2 || k == 4 ? 0x800 : 0;             // ES's base in the arena
+        for (uint32_t i = 0; i < 64; i++) memcpy(g_arena_j + 0x4000 + 4 * i, &(uint32_t){ 0x01000193u * (i + 1) }, 4);
+        if (k == 2) {
+            c->desc[E_STACK + 1] = c->desc[E_DATA];
+            c->desc[E_STACK + 1].lin += es;
+            c->sreg[S_ES] = SEL(E_STACK + 1);
+        }
+        if (k == 3 || k == 4) {
+            c->gpm = 1;
+            c->cpl = 0;
+            for (int s = 0; s < CPU16_SREGS; s++) {
+                c->rm[s] = c->desc[cpu16_index(c->sreg[s])];
+                c->segc[s] = &c->rm[s];
+                c->segc_sel[s] = c->sreg[s];
+            }
+            c->rm[S_ES].lin += es;
+        }
+        if (k == 1) c->flags |= F_DF;
+        if (k == 5) {
+            for (int i = 0; i < CPU16_MMIO_SLOTS; i++) c->mmio[i].wr = card_w;
+            cpu16_set_mmio(c, CPU16_MMIO_3D, 0x3000, 0x100);
+        }
+        g_card_n = 0;
+        int32_t step = k == 1 ? -4 : 4;
+        uint32_t si = k == 1 ? 0x40FC : 0x4000, di = k == 5 ? 0x3000 : k == 1 ? 0x50FC : 0x5000;
+        c->r[R_SI].e = si;
+        c->r[R_DI].e = di;
+        uint64_t called = jit16_stats(c)->movs, ran = jit16_stats(c)->run_insns;
+        cpu16_run(c, 100000);
+        called = jit16_stats(c)->movs - called;
+        ran = jit16_stats(c)->run_insns - ran;
+        int there = !memcmp(g_arena_j + 0x5000 + es, g_arena_j + 0x4000, 256), inl = k == 0 || k == 3;
+        if (k == 5) there = g_card_n == 3 && !g_arena_j[0x3000] && !g_arena_j[0x30FC];   // card_w() counts three registers
+        int good = c->fault == (c->gpm ? FAULT_HALT : FAULT_HLT) && there && c->r[R_SI].e == si + (uint32_t)(64 * step) &&
+                   c->r[R_DI].e == di + (uint32_t)(64 * step) && ran > 100 && (inl || k == 5 ? !called : called > 30);
+        printf("%s jit: MOVSD %s (%llu translated, %llu called out, ESI %x EDI %x, %s)\n", good ? "ok  " : "FAIL", NAME[k],
+               (unsigned long long)ran, (unsigned long long)called, c->r[R_SI].e, c->r[R_DI].e, cpu16_fault_name(c->fault));
+        ok = ok && good;
+        c->gpm = 0;
+        for (int s = 0; s < CPU16_SREGS; s++) c->segc[s] = 0;
+        cpu16_desc_changed(c);
+        windows_away(c);
+    }
+    // One that can never pass DS's limit is not made inline: called out, it faults with the flags of the CMP
+    // before it written back.
+    static const uint8_t flags[] = { 0x39, 0xC0, 0xA5, 0xF4 };   // cmp eax, eax; movsd; hlt
+    struct cpu16 *c = flat_machine(flags, sizeof flags);
+    c->desc[E_DATA].limit = 2;
+    cpu16_desc_changed(c);
+    uint64_t ran = jit16_stats(c)->run_insns;
+    cpu16_run(c, 1000);
+    ran = jit16_stats(c)->run_insns - ran;
+    int good = c->fault && c->fault != FAULT_HLT && c->fault_ip == 2 && (c->flags & F_ZF) && ran;
+    printf("%s jit: MOVSD past DS's limit faults with the flags before it (%s, IP %x, flags %04x)\n", good ? "ok  " : "FAIL",
+           cpu16_fault_name(c->fault), c->fault_ip, c->flags);
+    ok = ok && good;
+    windows_away(c);
+    return ok ? 0 : 1;
+}
+
 // AN EXPAND-DOWN SEGMENT TRANSLATED (Comanche's stack): SS and DS one 32-bit segment whose limit is
 // 7Fh, so its valid offsets are 80h-FFFFFFFFh -- a loop pushing, popping and storing above the limit
 // runs translated, and a load at 7Ch, below it, faults at that instruction. 0 when so.
@@ -2329,7 +2499,7 @@ int main(int argc, char **argv) {
         if (jit16_init(&g_jc, 1) < 0 || jit16_init(&g_jca, 1) < 0) { fprintf(stderr, "no JIT\n"); return 2; }
         g_jrng = (argc > 2 ? (uint32_t)atoi(argv[2]) : 1) * 0x9E3779B9u | 1;
     }
-    unsigned tick_bad = g_jit && g_use32 ? (unsigned)jit_tick_test() + (unsigned)jit_mmio_test() + (unsigned)jit_down_test()
+    unsigned tick_bad = g_jit && g_use32 ? (unsigned)jit_tick_test() + (unsigned)jit_mmio_test() + (unsigned)jit_card_test() + (unsigned)jit_movsd_test() + (unsigned)jit_down_test()
                                           : 0;
     if (g_jit && !g_real) tick_bad += (unsigned)jit_chain_test(!g_use32) + (unsigned)jit_smc_test(!g_use32) +
                                       (unsigned)(g_use32 ? jit_patch_test() + jit_pm32_test()

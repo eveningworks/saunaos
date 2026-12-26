@@ -2141,6 +2141,12 @@ for a card-bound Carmageddon (~13 frames a second on the ASUS).
   (Descent II 99%+ in one), so the list grows a line or two per game:
   `voodoo-replay F --generic` prints them ready to paste, and `w16
   --stats` shows the share of pixels that took a compiled loop.
+- **The list stays in the source, and w16 writes what it lacks**
+  (picked 2026-12-26 over a generator and over a file read at build
+  time): each game that used the card leaves its missing modes in a text
+  file, as lines for the table (`voodoo16_write_missed()`). A file read
+  at run time could not make a mode fast -- the speed is GCC's, at build
+  time.
 - **Exactness is by construction and checked anyway**: a listed mode's
   loop IS the generic one with constants -- and, since 2026-12-26, exact
   shortcuts the generic one leaves out (`span_impl()`'s `quick`: a blend

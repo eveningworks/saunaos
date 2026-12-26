@@ -374,8 +374,18 @@ Engine" r1.61) where MAME is silent.
      | Fucktory | 24.5 | 30.5 | 33.1 | 29.9 | 34.6 |
      | Trip | 11.1 | 15.9 | 16.3 | 15.9 | 16.2 |
      | Dimension | 11.5 | 27.0 | 26.6 | 23.3 | 32.7 |
-     Shortcut and Trip wait for the emulated CPU now, not the card: it is
-     idle a third and two thirds of the time.
+     Then the CPU's side, and Trip's three missing modes (99% of its pixels
+     compiled, 95 before). Second by second, Shortcut waits for the card in
+     its first 15 s (drawing 94% of the time, 24 to 26 frames a second) and
+     for the emulated CPU after 20 s (5 million instructions a frame, ~14);
+     Trip waits for the CPU, a good part of it polling the card. Constants
+     and floats stored into the card's registers no longer go through the
+     interpreter, and a MOVSD is done in its block (`w16-jit-design.md`).
+     On the ASUS, old and new in turn, twice, within 2%: Shortcut 19.1 ->
+     22.6 frames a second, its frames of more than four retraces 68 -> 3;
+     Trip 15.9 -> 16.9.
+     A game's missing modes are in its `.3dmodes` file after it ends
+     (`docs/commands/w16.md`).
 
 ## The speed budget
 

@@ -24,7 +24,8 @@ What it asserts:
     alpha blending, the 4x4 dither, fog by alpha and by the table, chroma key, and the TMU:
     point sampling, wrap, bilinear, perspective, the mipmap a gradient picks, the combine,
     the palette, NCC and the TMU's configuration texel; an LFB pixel through the pipeline;
-    each compiled mode's span (voodoo16_modes.h) against the generic one on random triangles
+    each compiled mode's span (voodoo16_modes.h) against the generic one on random triangles;
+    the report of the modes with none (voodoo16_write_missed())
   - the PARSER: `mz` prints each sample's header as an independent Python
     reading of the same bytes says it should
   - the PROGRAMS, run to their end with the screen read back as text:
@@ -405,6 +406,10 @@ CONTROLS = [
      "    return i + (f - (float)i > 0.5f);", "    return i + (f - (float)i >= 0.5f);", "vraster"),
     ("the depth test LESS passes everything", "voodoo16_raster.c", "    case 1: return src < dst;",
      "    case 1: return 1;", "vraster"),
+    ("the report of missing modes lists the least drawn first", "voodoo16_raster.c",
+     "    return x < y ? 1 : x > y ? -1 : 0;", "    return x < y ? -1 : x > y ? 1 : 0;", "vraster"),
+    ("the report of missing modes names no fogMode", "voodoo16_raster.c",
+     "             m->alphamode, m->fogmode, m->texmode);", "             m->alphamode, 0u * m->fogmode, m->texmode);", "vraster"),
     ("dithering does nothing", "voodoo16_raster.c", "    if (!vbits(fbzmode, 8, 1)) return (uint16_t)",
      "    if (1 || fbzmode) return (uint16_t)", "vraster"),
     ("black fog's product clamped before it is added back (MAME's)", "voodoo16_raster.c",
@@ -790,9 +795,10 @@ CONTROLS = [
     ("a device window's access leaves its block", "jit16_x86.c", "    if (ended || x->pend) {",
      "    if (ended || x->pend || 1) {",
      "devloop"),
-    ("a translated store to the card takes another register", "jit16.c", "v = c->r[how & 7].e;", "v = c->r[(how + 1) & 7].e;",
+    ("a translated store to the card takes another register", "jit16_x86.c",
+     "        struct loc r = greg(o->reg);\n        op1(e, 2, 0x8B, R9, &r); ", "        struct loc r = greg(o->reg ^ 1);\n        op1(e, 2, 0x8B, R9, &r); ",
      "voodoo"),
-    ("a store to the card is the interpreter's", "jit16_x86.c", "    if (o->op == 0x89) callout_emit(", "    if (0) callout_emit(",
+    ("a store to the card is the interpreter's", "jit16_x86.c", "    if (o->op == 0x89) {\n        struct loc r", "    if (0) {\n        struct loc r",
      "voodoo"),
     ("the card's frame never ends", "voodoo16.c", "    if (now < v->frame_end) return; ", "    if (v->frame_end) return; ",
      "voodoo"),

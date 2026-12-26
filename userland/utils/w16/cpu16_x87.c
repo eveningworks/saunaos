@@ -126,6 +126,13 @@ static uint16_t live_cw(void) {
     return cw;
 }
 
+int cpu16_x87_fst32(struct cpu16 *c, int pop, uint32_t *v) {
+    if (!c->x87.live || (live_cw() & 0x3F) != 0x3F) return 0;
+    if (pop) __asm__ volatile("fstps %0" : "=m"(*v));    // no clobbers: ST(0) is the program's, not the compiler's
+    else __asm__ volatile("fsts %0" : "=m"(*v));
+    return 1;
+}
+
 // The parked image through the host and back, after C wrote into it: the
 // CPU's own reading of it -- tags from the registers, ES from the flags.
 static void settle(struct cpu16 *c) {

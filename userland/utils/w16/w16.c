@@ -434,6 +434,12 @@ void w16_record_last(const char *what, const char *missing, const char *more) {
     fclose(f);
 }
 
+void w16_record_modes3d(struct dos16 *d) {
+    char path[W16_PROG_PATH];
+    w16_prog_modes3d(g_exe, path, sizeof path);
+    if (path[0]) voodoo16_report_missed(d, g_exe, path);
+}
+
 static void record_fault(void) {
     char head[160], missing[sizeof g_w16.missing];
     size_t n = strcspn(g_w16_fault, "\n");

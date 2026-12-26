@@ -588,6 +588,9 @@ void cpu16_x87_init(struct cpu16 *c);       // FNINIT
 // it is live; and onto it (FRSTOR), parking any other CPU's first -- translated code calls this.
 void cpu16_x87_park_live(struct cpu16 *c);
 void cpu16_x87_enter(struct cpu16 *c);
+// FST (or FSTP: `pop`) of ST(0) as a float into *v, the state live and staying so: 1, or 0 with nothing
+// done -- parked, or an exception unmasked, which may keep the store from happening.
+int cpu16_x87_fst32(struct cpu16 *c, int pop, uint32_t *v);
 static inline void cpu16_x87_park(struct cpu16 *c) { if (c->x87.live) cpu16_x87_park_live(c); }
 // May translated code run this ESC instruction AS ITSELF on the host's FPU (jit16_x86.c)? -1 when
 // not (the environment forms, FNINIT and the other control register forms, FNSTSW AX, what a 387

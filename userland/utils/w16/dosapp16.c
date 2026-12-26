@@ -784,6 +784,7 @@ static void record_why(const char *running_why) {
     pthread_mutex_unlock(&g.lock);
     dos16_last_lines(&g.d, lines, sizeof lines);       // the thread has stopped: the machine is ours to read
     w16_record_last(what, 0, lines);
+    w16_record_modes3d(&g.d);
 }
 static void record(void) { record_why("by closing its window"); }
 

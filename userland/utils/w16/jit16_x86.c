@@ -43,6 +43,8 @@
 #define OFF_JSEG_SEL(s) ((int)offsetof(struct cpu16, jseg_sel) + 2 * (s))
 #define OFF_SS_BIG ((int)offsetof(struct cpu16, jseg_ss_big))
 #define OFF_SEGC(s) ((int)offsetof(struct cpu16, segc) + (int)sizeof(void *) * (s))
+#define OFF_SEGC_SEL(s) ((int)offsetof(struct cpu16, segc_sel) + 2 * (s))
+#define OFF_RM(s, f) ((int)offsetof(struct cpu16, rm) + (int)sizeof(struct cpu16_desc) * (s) + (int)offsetof(struct cpu16_desc, f))
 #define OFF_V86 ((int)offsetof(struct cpu16, v86))
 #define OFF_STEPS ((int)offsetof(struct cpu16, steps))
 #define OFF_JIT_STOP ((int)offsetof(struct cpu16, jit_stop))
@@ -1289,7 +1291,7 @@ static void leave_on_status(struct jx *x) {
 }
 
 // The call-out; `five`: with a fifth argument in r8d, `extra` (1, jit16_gpm_far()'s target) or eax as it
-// is (2, an access's arena offset).
+// is (2, an access's arena offset); what the caller put in r9d is a sixth.
 static void callout_emit(struct jx *x, uint32_t next, uint32_t arg, int five, uint32_t extra, const void *fn) {
     struct em *e = &x->e;
     spill(x);
@@ -1334,10 +1336,81 @@ static void window_callout(struct jx *x, const struct jop *o, int ended) {
     b1(e, 0xE9); b4(e, 0);                                    // jmp past the window's path
     uint32_t over = pos(e) - 4;
     for (int k = 0; k < n; k++) patch32(e, x->win[k].at, pos(e));
-    // Every window jump leaves the arena offset in eax (check_tail()); MOV's store needs no more.
-    if (o->op == 0x89) callout_emit(x, x->next, (uint32_t)(size_of(o, 1) << 8 | o->reg), 2, 0, (const void *)jit16_card_store);
-    else callout_to(x, x->next, (uint32_t)o->op, jit16_callout);
+    // Every window jump leaves the arena offset in eax (check_tail()); the stores a 3D card takes by the
+    // thousand a frame go to it with their value in r9d, an FST's its offset (x87()'s r10d).
+    uint32_t how = (uint32_t)(size_of(o, 1) << 8 | (o->op & 0xFF));
+    if (o->op == 0x89) {
+        struct loc r = greg(o->reg);
+        op1(e, 2, 0x8B, R9, &r);                              // mov r9d, [reg]
+        callout_emit(x, x->next, how, 2, 0, (const void *)jit16_card_store);
+    } else if (o->op == 0xC7 && !o->imm_p) {
+        b1(e, 0x41); b1(e, 0xB9); b4(e, o->imm);              // mov r9d, imm
+        callout_emit(x, x->next, how, 2, 0, (const void *)jit16_card_store);
+    } else if (o->op == 0xD9 && (o->reg == 2 || o->reg == 3)) {
+        b1(e, 0x45); b1(e, 0x89); b1(e, 0xD1);                // mov r9d, r10d
+        callout_emit(x, x->next, (uint32_t)(o->seg << 8 | o->mod << 6 | o->reg << 3 | o->rm), 2, 0,
+                     (const void *)jit16_card_fst);
+    } else {
+        callout_to(x, x->next, (uint32_t)o->op, jit16_callout);
+    }
     patch32(e, over, pos(e));
+}
+
+// MOVSD in 32-bit code (`how` jit16_movs()'s word for it), forwards, ES the segment DS is -- the flat
+// one, in a DOS extender's program: a load and a store under DS's compiled checks. Anything else goes to
+// jit16_movs() beside it, a device's window too. NOT UNDER PAGING: two TLB probes each would let a long
+// run of them outgrow the block's code. 0: not here, nothing emitted but the flags' write-back.
+static int movsd(struct jx *x, uint32_t next, uint32_t how) {
+    struct em *e = &x->e;
+    const struct cpu16_desc *d = cpu16_seg(x->c, S_DS);
+    if (x->b16 || x->pg || !x->ds.ok || !(d->flags & CPU16_DF_LIN)) return 0;
+    spill(x);                                                // before the mark: undone, the flags stay written
+    uint8_t *mark = e->p;
+    int nfix = x->nfix;
+    struct loc es = { 0, OFF_SREG(S_ES), 0 }, fl = { 0, OFF_FLAGS + 1, 0 }, si = greg(R_SI), di = greg(R_DI);
+    x->nwin = 0;
+    op1(e, 1, 0x81, 7, &es); immw(e, 1, x->c->sreg[S_DS]);   // cmp word [es], DS's selector
+    jcc_win(x, 0x5);
+    if (x->c->gpm) {
+        // The program's own tables: one selector may have been loaded twice, its entry rewritten between,
+        // so the hidden descriptors are compared, ES's having been made (cpu16.c's seg_desc()).
+        struct loc sc = { 0, OFF_SEGC(S_ES), 0 }, sel = { 0, OFF_SEGC_SEL(S_ES), 0 }, lim = { 0, OFF_RM(S_ES, limit), 0 },
+                   lin = { 0, OFF_RM(S_ES, lin), 0 }, kind = { 0, OFF_RM(S_ES, kind), 0 };
+        op_rm(e, 2, 1, (const uint8_t *)"\x83", 1, 7, &sc); b1(e, 0);   // cmp qword [segc], 0
+        jcc_win(x, 0x4);
+        op1(e, 1, 0x81, 7, &sel); immw(e, 1, x->c->sreg[S_DS]);
+        jcc_win(x, 0x5);
+        op1(e, 2, 0x81, 7, &lim); b4(e, d->limit);
+        jcc_win(x, 0x5);
+        op1(e, 2, 0x81, 7, &lin); b4(e, d->lin);
+        jcc_win(x, 0x5);
+        op1(e, 1, 0x81, 7, &kind); immw(e, 1, (uint32_t)(d->kind | d->flags << 8));
+        jcc_win(x, 0x5);
+    }
+    op1(e, 0, 0xF6, 0, &fl); b1(e, F_DF >> 8);               // test byte [flags + 1], DF
+    jcc_win(x, 0x5);
+    struct loc m = { 1, 0, x->ds.reg };
+    op1(e, 2, 0x8B, RAX, &si);                               // mov eax, [esi]
+    int ok = check(x, &x->ds, 4, 0);
+    op1(e, 2, 0x8B, R8, &m);                                 // mov r8d, [DS + rax]
+    op1(e, 2, 0x8B, RAX, &di);                               // mov eax, [edi]
+    ok = ok && check(x, &x->ds, 4, 1);
+    if (!ok) {
+        e->p = mark;
+        x->nfix = nfix;
+        x->nwin = 0;
+        return 0;
+    }
+    op1(e, 2, 0x89, R8, &m);                                 // mov [DS + rax], r8d
+    op1(e, 2, 0x83, 0, &si); b1(e, 4);                       // add dword [esi], 4
+    op1(e, 2, 0x83, 0, &di); b1(e, 4);                       // add dword [edi], 4
+    b1(e, 0xE9); b4(e, 0);                                   // jmp past the call-out
+    uint32_t over = pos(e) - 4;
+    for (int k = 0; k < x->nwin; k++) patch32(e, x->win[k].at, pos(e));
+    x->nwin = 0;
+    callout_to(x, next, how, jit16_movs);
+    patch32(e, over, pos(e));
+    return 1;
 }
 
 // The instruction at `p` (prefixes, then opcode `op`) handed to the interpreter -- a MOVS to
@@ -1371,7 +1444,8 @@ static void callout(struct jx *x, uint32_t next, int op, const uint8_t *p, uint3
         }
     }
     int w = op == 0xA5 ? 1 + o32 : 0;
-    callout_to(x, next, (uint32_t)(w | a32 << 2 | rep << 3 | seg << 4), jit16_movs);
+    uint32_t how = (uint32_t)(w | a32 << 2 | rep << 3 | seg << 4);
+    if (how != (2u | 1u << 2 | (uint32_t)S_DS << 4) || !movsd(x, next, how)) callout_to(x, next, how, jit16_movs);
 }
 
 // An indirect end (RET, JMP or CALL r/m) to r9d, `n` instructions done: straight into the block

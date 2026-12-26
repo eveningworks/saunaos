@@ -1291,6 +1291,8 @@ extern char g_w16_floppy_dir[32];                 // "/media/w16-<pid>": where t
 // w16.c: the program's last-run record (w16prefs.h): `what` ("ended", "stopped WHY"), the call it
 // lacked (or NULL), and more lines (NULL none) -- a DOS run's `exit` and `used`.
 void w16_record_last(const char *what, const char *missing, const char *more);
+struct dos16;
+void w16_record_modes3d(struct dos16 *d);        // its 3D modes no loop is compiled for (voodoo16_report_missed())
 struct w16_lheap *w16_seg_heap(struct w16 *w, uint16_t sel, int create);   // a global block's heap, or 0
 void w16_bios_refresh(struct w16 *w);               // 0040:006C, the BIOS tick count, made current
 // OpenFile's work: the handle, HFILE_ERROR (the OFSTRUCT saying why), or -1 with the fault set.

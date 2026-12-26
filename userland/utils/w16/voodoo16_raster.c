@@ -12,6 +12,7 @@
 // triangle is finished when its command's write returns, on either.
 #include "voodoo16_fetch.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -554,6 +555,46 @@ static void tally_miss(struct voodoo16 *v, const struct tri *p, uint32_t pixels)
     }
     v->miss_last = v->nmissed;
     v->missed[v->nmissed++] = (struct voodoo16_miss){key, pixels};
+}
+
+static int by_pixels(const void *a, const void *b) {
+    uint64_t x = ((const struct voodoo16_miss *)a)->pixels, y = ((const struct voodoo16_miss *)b)->pixels;
+    return x < y ? 1 : x > y ? -1 : 0;
+}
+
+void voodoo16_sort_missed(struct voodoo16 *v) {
+    if (v->nmissed) qsort(v->missed, v->nmissed, sizeof *v->missed, by_pixels);   // NULL when none missed
+}
+
+void voodoo16_mode_line(const struct voodoo16_mode *m, const char *name, char *out, size_t cap) {
+    snprintf(out, cap, "VOODOO16_MODE(%s, 0x%05x, 0x%08x, 0x%05x, 0x%02x, 0x%08x)", name, m->fbzmode, m->fbzcp,
+             m->alphamode, m->fogmode, m->texmode);
+}
+
+// The names are the program's folder's: a game's is its own, where its file may be a START.BAT.
+void voodoo16_write_missed(struct voodoo16 *v, const char *exe, FILE *f) {
+    double all = (double)(v->table_pixels + v->generic_pixels);
+    const char *end = strrchr(exe, '/'), *from = end;
+    while (from && from > exe && from[-1] != '/') from--;
+    char stem[32], name[48], line[128];
+    size_t n = 0;
+    for (; from && from < end && n < sizeof stem - 1; from++) {
+        int c = *from >= 'A' && *from <= 'Z' ? *from + 32 : *from;
+        stem[n++] = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ? (char)c : '_';
+    }
+    stem[n] = 0;
+    fprintf(f, "// 3D pixel modes of %s, its last run.\n"
+               "// Fast (compiled) modes drew %.1f%% of its triangles' pixels%s\n", exe,
+            all ? 100.0 * (double)v->table_pixels / all : 0.0, v->nmissed ? "; the slow one drew the rest:" : ": nothing is missing.");
+    if (!v->nmissed) return;
+    fprintf(f, "// To make a mode fast, add its line to userland/utils/w16/voodoo16_modes.h and build SaunaOS.\n"
+               "// Worth it from a few percent of the pixels.\n");
+    voodoo16_sort_missed(v);
+    for (unsigned i = 0; i < v->nmissed; i++) {
+        snprintf(name, sizeof name, "%s_%u", n ? stem : "game", i + 1);
+        voodoo16_mode_line(&v->missed[i].mode, name, line, sizeof line);
+        fprintf(f, "%s   // %.1f%%\n", line, 100.0 * (double)v->missed[i].pixels / all);
+    }
 }
 
 // A triangle's vertices sorted by Y (a, b, c) and its edges' dX/dY; a triangle to draw, with the rows

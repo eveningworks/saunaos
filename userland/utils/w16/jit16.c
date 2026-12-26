@@ -857,16 +857,19 @@ uint32_t jit16_port(struct cpu16 *c, uint32_t next, uint32_t how, uint64_t done)
     return 0;
 }
 
+static int in_card(const struct cpu16 *c, uint32_t at, unsigned size) {
+    const struct cpu16_mmio *m = &c->mmio[CPU16_MMIO_3D];
+    return m->len >= size && at - m->lo <= m->len - size;
+}
+
 // No x87 parked: the 3D card's wr is integer code (cpu16.h's mmio[]). Glide streams a game's textures
 // through here, Screamer 2 some 75,000 stores a frame.
-uint32_t jit16_card_store(struct cpu16 *c, uint32_t next, uint32_t how, uint64_t done, uint32_t at) {
+static uint32_t card_wr(struct cpu16 *c, uint32_t next, uint64_t done, uint32_t at, uint32_t v, unsigned size) {
     struct jit16 *j = c->jit;
     const struct cpu16_mmio *m = &c->mmio[CPU16_MMIO_3D];
-    unsigned size = 1u << (how >> 8);
-    if (m->len < size || at - m->lo > m->len - size) return jit16_callout(c, next, 0x89, done);
     c->steps += done;                    // the card sees the time it runs at (the retrace)
     j->st.run_insns += done;
-    uint32_t gen = c->desc_gen, v = c->r[how & 7].e;
+    uint32_t gen = c->desc_gen;
     uint64_t dropped = j->st.invalidated + j->st.flushes, steps = c->steps;
     j->st.card_stores++;
     m->wr(c, at, size == 4 ? v : v & 0xFFFF, size);
@@ -877,6 +880,26 @@ uint32_t jit16_card_store(struct cpu16 *c, uint32_t next, uint32_t how, uint64_t
         return 1;
     }
     return 0;
+}
+
+uint32_t jit16_card_store(struct cpu16 *c, uint32_t next, uint32_t how, uint64_t done, uint32_t at, uint32_t v) {
+    unsigned size = 1u << (how >> 8);
+    if (!in_card(c, at, size)) return jit16_callout(c, next, how & 0xFF, done);
+    return card_wr(c, next, done, at, v, size);
+}
+
+// A triangle's vertices: Glide stores each parameter with FSTP. With an exception unmasked the store may
+// not happen, and the interpreter answers that; masked, it always does.
+uint32_t jit16_card_fst(struct cpu16 *c, uint32_t next, uint32_t how, uint64_t done, uint32_t at, uint32_t off) {
+    struct cpu16_x87 *x = &c->x87;
+    uint32_t v;
+    if (!in_card(c, at, 4) || !cpu16_x87_fst32(c, (how >> 3 & 7) == 3, &v)) return jit16_callout(c, next, 0xD9, done);
+    x->fip = c->ip;
+    x->fcs = c->sreg[S_CS];
+    x->fop = (uint16_t)(1u << 8 | (how & 0xFF));
+    x->fdp = off;
+    x->fds = c->sreg[how >> 8];
+    return card_wr(c, next, done, at, v, 4);
 }
 
 // A FAR TRANSFER IN w16's OWN PROTECTED MODE -- far CALL and JMP, RETF, IRET, and INT n where `intr`

@@ -156,6 +156,11 @@ extern int voodoo16_generic_only;                      // every triangle through
 unsigned voodoo16_modes(const struct voodoo16_mode **keys);   // the compiled modes: their count, keys in *keys
 struct voodoo16 *voodoo16_chip_new(void);              // the chip at power-on, its memory zeroed; NULL no memory
 void voodoo16_chip_free(struct voodoo16 *v);
+// The modes no span is compiled for, once drawing is done: sorted, most pixels first; a mode as a line
+// of voodoo16_modes.h; and all of them so, with a heading, for program `exe` (a path).
+void voodoo16_sort_missed(struct voodoo16 *v);
+void voodoo16_mode_line(const struct voodoo16_mode *m, const char *name, char *out, size_t cap);
+void voodoo16_write_missed(struct voodoo16 *v, const char *exe, FILE *f);
 int voodoo16_split_start(struct voodoo16 *v);          // a helper thread for big triangles' rows; 0, or -1
 void voodoo16_split_stop(struct voodoo16 *v);
 void voodoo16_recompute_memory(struct voodoo16 *v);    // fbiInit1/2's buffer layout

@@ -1102,6 +1102,9 @@ void dos16_keys_ms(struct dos16_keys *k, struct dos16 *d, unsigned ms);
 int dos16_keys_stuck(const struct dos16_keys *k, char *out, size_t cap);
 void dos16_keys_free(struct dos16_keys *k);
 void voodoo16_settle(struct dos16 *d);           // all handed to the card drawn: a run's end, its last picture
+// The modes program `exe` drew in that no span is compiled for, as lines for voodoo16_modes.h, into the
+// file at `path`; no triangle drawn, no file written. The CPU thread has stopped.
+void voodoo16_report_missed(struct dos16 *d, const char *exe, const char *path);
 void voodoo16_snapshot(const struct dos16 *d, struct dos16_screen *s);
 uint32_t voodoo16_window(void);                  // BAR0: the window's linear (and physical) address; 0 none
 extern unsigned voodoo16_trace;                  // the register and config accesses still to print to stderr

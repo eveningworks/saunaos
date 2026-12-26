@@ -746,18 +746,32 @@ numbers, POP r/m (5.2 million), and INT n ending its 32-bit blocks.
   Exact for the reason leaving was: every check comes before the
   instruction changes anything. An instruction that ends its block, or
   leaves flags in the host's, still leaves (its exit as before).
-- **A MOV of a register into the 3D card's window is not the
-  interpreter's at all** (2026-12-26, `jit16_card_store()`): the window
-  jump leaves the checked arena offset in eax, so `window_callout()`
-  hands it and the register's number to one call of the card's `wr`, as
+- **A store into the 3D card's window is not the interpreter's at all**
+  (2026-12-26, `jit16_card_store()`): the window jump leaves the checked
+  arena offset in eax, so `window_callout()` hands it and the value -- a
+  register's, or a constant -- to one call of the card's `wr`, as
   `jit16_port()` does a port's -- counted and left as a call-out is, the
   x87 not parked, since that `wr` is integer code (`cpu16.h`'s `mmio[]`).
-  Any other window takes the call-out, and so does any other store into
-  the card's: Glide FSTPs a triangle's vertices into its registers. Those
-  parked the x87 each time and loaded it back at the next float, 7.6
-  million times in 28 s of Shortcut, until `mmio_park()` left it live for
-  the card (2026-12-26). Screamer 2 streams 39 million such
+  Any other window takes the call-out. Screamer 2 streams 39 million such
   stores through Glide in 15 s of a race. `--jit-stats` counts them.
+- **FST and FSTP of a float go the same way** (`jit16_card_fst()`): Glide
+  stores a triangle's vertices into the card's registers so, 11 million
+  times in 30 s of Shortcut. The helper does the store itself on the live
+  x87 and keeps its pointers. With an exception unmasked the store might
+  not happen, and it is the interpreter's. The two together: 10% less
+  work on the CPU's thread in Shortcut and in Trip, on the dev host.
+- **A MOVSD is done in the block** (2026-12-26, `movsd()`): 32-bit code,
+  forwards, ES the segment DS is, as in a DOS extender's flat program --
+  a load and a store under DS's compiled checks. TRAP: in the program's
+  own tables one selector may have been loaded twice with its entry
+  rewritten between, so ES's hidden descriptor is compared, not only its
+  selector. Anything else, and any under paging, is `jit16_movs()`'s as
+  before. 3% of Shortcut's CPU thread.
+- **Tried and dropped: the x87's pointers stored once a run of x87 code**
+  instead of at every instruction (FIP, CS, the opcode and the operand's
+  segment are constants of a 32-bit block). A prototype that did not
+  store them at all promised 2 to 5%; the exact one, which pays what it
+  owes at every exit, measured nothing in Shortcut or Trip.
 - **SAHF is the host's own** (2026-12-26): a 387 compare is FCOMP, FNSTSW
   AX, SAHF and a Jcc, and the call-out for the SAHF was Shortcut's
   commonest, 14 million in 28 s. Its five flags are pending as an ALU's

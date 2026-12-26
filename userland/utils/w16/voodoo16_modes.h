@@ -5,9 +5,10 @@
 // the TMU does not run (the colour path reads no texel, or the TMU is off). A triangle in any other
 // mode draws through the generic span, the same pixels more slowly.
 //
-// ADDING A GAME'S MODES: record it (`dos16_check run ... --record-3d F`), then `dos16_check
-// voodoo-replay F --generic` lists its modes by pixels drawn, each as a line for here; keep those
-// with a few percent of the pixels or more, and check the replay's hash is the same without --generic.
+// ADDING A GAME'S MODES: play it, and ~/.local/state/win16/<program>.3dmodes lists those it drew in
+// that are not here, most pixels first, each as a line for here (voodoo16_write_missed()); keep those
+// with a few percent of the pixels or more. To check one, record the game (`dos16_check run ...
+// --record-3d F`): `dos16_check voodoo-replay F`'s hash is the same with --generic and without.
 
 // Carmageddon's race (Voodo2C.exe): the road and cars, bilinear and fogged; the point-sampled ones;
 // the translucent ones; the untextured ones.
@@ -53,10 +54,14 @@ VOODOO16_MODE(fucktory_lit, 0x84761, 0x0c002429, 0x40400, 0x00, 0x8c26110f)
 VOODOO16_MODE(fucktory_blend_flat, 0x84761, 0x0542001a, 0x45110, 0x00, 0x00000000)
 VOODOO16_MODE(fucktory_blend_flat_fog, 0x94779, 0x0542001a, 0x45110, 0x00, 0x00000000)
 
-// Trip (TRIP.EXE), a demo: its scenes, bilinear over the untouched texel; the added light; the lit ones.
+// Trip (TRIP.EXE), a demo: its scenes, bilinear over the untouched texel; the added light; the lit
+// ones; the unlit ones, plain and blended; the ones lit by the iterated colour.
 VOODOO16_MODE(trip_scene, 0x94739, 0x0d420019, 0x40400, 0x00, 0x8c261a0f)
 VOODOO16_MODE(trip_glow, 0x94739, 0x0d420019, 0x44110, 0x00, 0x8c261a0f)
 VOODOO16_MODE(trip_lit, 0x94739, 0x0d422409, 0x40400, 0x00, 0x8c261a0f)
+VOODOO16_MODE(trip_plain, 0x94739, 0x0d040035, 0x40400, 0x00, 0x8c261a0f)
+VOODOO16_MODE(trip_blend, 0x94739, 0x0d040035, 0x1045119, 0x00, 0x8c261b0f)
+VOODOO16_MODE(trip_shaded, 0x94739, 0x0d042425, 0x40400, 0x00, 0x8c261a0f)
 
 // Dimension (DIMEN.EXE), a demo: its scenes, bilinear and lit.
 VOODOO16_MODE(dimension_scene, 0x84781, 0x0d426c39, 0x00410, 0x00, 0x8c261a0f)

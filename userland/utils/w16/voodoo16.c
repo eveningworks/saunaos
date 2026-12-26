@@ -1024,6 +1024,15 @@ void voodoo16_settle(struct dos16 *d) {
     if (d->voodoo) flush(d);
 }
 
+void voodoo16_report_missed(struct dos16 *d, const char *exe, const char *path) {
+    voodoo16_settle(d);                                 // the tally is the drawing thread's until then
+    if (!d->voodoo || !(d->voodoo->table_pixels + d->voodoo->generic_pixels)) return;
+    FILE *f = fopen(path, "w");
+    if (!f) return;
+    voodoo16_write_missed(d->voodoo, exe, f);
+    fclose(f);
+}
+
 // A recorded write replayed into a chip with no machine (dos16_check voodoo-replay): a window offset,
 // or 0xFF000000 | a configuration register.
 void voodoo16_replay(struct voodoo16 *v, uint32_t off, uint32_t data, uint32_t mask) {
