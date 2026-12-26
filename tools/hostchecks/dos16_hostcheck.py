@@ -278,6 +278,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../lib"))
 import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
@@ -620,6 +621,11 @@ CONTROLS = [
      "static uint16_t env_seg(struct dos16 *d) { return rd16(d, at(d->psp, 0x2C)); }", "shell2e"),
     ("Ctrl+Break never reaches DOS", "dos16.c", "    d->break_pending = 1;\n    return 0;", "    (void)d;\n    return 0;",
      "kbatch"),
+    ("a long name moves its own line's date", "command16.c", "room > 0 ? room : 0, size);", "room > 0 ? 12 : 0, size);", "dlong"),
+    ("DIR's columns never move for a longer name", "command16.c", "if (w > edge && w <= DIR_EDGE_MAX) edge = w;",
+     "(void)w;", "dlong"),
+    ("DIR /W's long name moves the next column", "command16.c", "(int)strlen(cellb) / 16 + 1;", "1;", "dlong"),
+    ("DIR /W's full row wraps", "command16.c", "col + cells < 5 ? cells * 16 : 0", "cells * 16", "many"),
     ("DIR ignores /O", "command16.c", "    if (op->order[0] && n > 1) {", "    if (0 && op->order[0] && n > 1) {", "dirs"),
     ("the DAC ignores port 3C9h", "vgacard16.c", "            memcpy(v->dac[v->dac_w], v->dac_part, 3);\n",
      "            (void)v->dac_part;\n", "gfx1"),
@@ -1375,6 +1381,26 @@ SHELL = {
                       " Volume in drive C is TESTDISK", " Directory of C:\\",
                       "A.TXT           BB.TXT          [DDRIVE]        [SUB]", "        4 file(s)             13 bytes",
                       "            1,073,709,056 bytes free", "C:\\>dir /on /a-d", "A.TXT", "BB.TXT", "C:\\>"]),
+    "DIR's long names": ("dlong", ["--keys", "cls\\rdir /on\\r", "--ms", "6000"], "running after 6000 ms",
+                         ["C:\\>dir /on", " Volume in drive C is TESTDISK", " Directory of C:\\",
+                          "A        TXT            3 12-13-26   7:34p",
+                          "SUB          <DIR>        12-13-26   7:34p",
+                          "W16STATS_BEFORE     2,112 12-13-26   7:34p",
+                          "W16STATS_DUKE       1,714 12-13-26   7:34p",
+                          "WIDE         <DIR>        12-13-26   7:34p",
+                          "        5 file(s)          3,829 bytes", "            1,073,709,056 bytes free", "C:\\>"]),
+    "DIR's columns move together": ("dlong", ["--keys", "cls\\rdir wide /on\\rdir wide /w /on\\r", "--ms", "8000"],
+                                    "running after 8000 ms",
+                         ["C:\\>dir wide /on", " Volume in drive C is TESTDISK", " Directory of C:\\WIDE",
+                          ".            <DIR>                12-13-26   7:34p",
+                          "..           <DIR>                12-13-26   7:34p",
+                          "A_FOLDER_NAME <DIR>               12-13-26   7:34p",
+                          "A_NAME_AS_LONG_AS_THIS.TXT 12,345 12-13-26   7:34p",
+                          "B        TXT            1,234,567 12-13-26   7:34p",
+                          "        5 file(s)      1,246,912 bytes", "            1,073,709,056 bytes free",
+                          "C:\\>dir wide /w /on", " Volume in drive C is TESTDISK", " Directory of C:\\WIDE",
+                          "[.]             [..]            [A_FOLDER_NAME] A_NAME_AS_LONG_AS_THIS.TXT", "B.TXT",
+                          "        5 file(s)      1,246,912 bytes", "            1,073,709,056 bytes free", "C:\\>"]),
     "DIR /P": ("many", ["--keys", "dir /b /on /p\\rx", "--ms", "6000"], "running after 6000 ms",
                          ["F09.TXT", "F10.TXT", "F11.TXT", "F12.TXT", "F13.TXT", "F14.TXT", "F15.TXT", "F16.TXT",
                           "F17.TXT", "F18.TXT", "F19.TXT", "F20.TXT", "F21.TXT", "F22.TXT",
@@ -1385,6 +1411,28 @@ SHELL = {
                          ["C:\\>d:", "D:\\>cd inner", "D:\\INNER>c:", "C:\\>cd d:", "D:\\INNER", "C:\\>cd sub",
                           "C:\\SUB>cd", "C:\\SUB", "C:\\SUB>d:", "D:\\INNER>cd", "D:\\INNER", "D:\\INNER>cd c:",
                           "C:\\SUB", "D:\\INNER>"]),
+    # Two listings of six rows each, blank rows not shown: with one after each row the first would be gone.
+    "DIR /W's rows are not double-spaced": ("many", ["--keys", "cls\\rdir /w /on f*.*\\rdir /w /on f*.*\\r", "--ms", "8000"],
+                         "running after 8000 ms", ["F00.TXT         F01.TXT         F02.TXT         F03.TXT         F04.TXT",
+                          "F05.TXT         F06.TXT         F07.TXT         F08.TXT         F09.TXT",
+                          "F10.TXT         F11.TXT         F12.TXT         F13.TXT         F14.TXT",
+                          "F15.TXT         F16.TXT         F17.TXT         F18.TXT         F19.TXT",
+                          "F20.TXT         F21.TXT         F22.TXT         F23.TXT         F24.TXT",
+                          "F25.TXT         F26.TXT         F27.TXT         F28.TXT         F29.TXT",
+                          "       30 file(s)              0 bytes",
+                          "            1,073,709,056 bytes free",
+                          "C:\\>dir /w /on f*.*",
+                          " Volume in drive C is TESTDISK",
+                          " Directory of C:\\",
+                          "F00.TXT         F01.TXT         F02.TXT         F03.TXT         F04.TXT",
+                          "F05.TXT         F06.TXT         F07.TXT         F08.TXT         F09.TXT",
+                          "F10.TXT         F11.TXT         F12.TXT         F13.TXT         F14.TXT",
+                          "F15.TXT         F16.TXT         F17.TXT         F18.TXT         F19.TXT",
+                          "F20.TXT         F21.TXT         F22.TXT         F23.TXT         F24.TXT",
+                          "F25.TXT         F26.TXT         F27.TXT         F28.TXT         F29.TXT",
+                          "       30 file(s)              0 bytes",
+                          "            1,073,709,056 bytes free",
+                          "C:\\>"]),
     # v86mon ends with 4Ch from V86 mode, its monitor still running: v86test after it finds bare real
     # mode, HIMEM's face, not V86 mode's SMSW and trapped POPF under a freed monitor
     "a program ending in its own V86 mode": ("v86end", ["--manager", "himem"], "ended 0",
@@ -1508,7 +1556,7 @@ def assemble(tmp):
     out["batch"] = os.path.join(tmp, "batch", "batch.bat")
     out["prompt"] = os.path.join(tmp, "prompt")
     beside("kbatch", "keys")
-    for folder in ("edit", "keyb", "dirs", "many", "shell2e", "help"):
+    for folder in ("edit", "keyb", "dirs", "dlong", "many", "shell2e", "help"):
         os.makedirs(os.path.join(tmp, folder), exist_ok=True)
         out[folder] = os.path.join(tmp, folder)
     for name, size in (("a.txt", 3), ("bb.txt", 10)):
@@ -1518,6 +1566,17 @@ def assemble(tmp):
     with open(os.path.join(tmp, "dirs", "sub", "c.txt"), "wb") as fh:
         fh.write(b"c")
     os.makedirs(os.path.join(tmp, "dirs", "DDRIVE", "inner"), exist_ok=True)
+    # DIR: names past 8.3 that fit in front of their sizes, and one that moves the columns
+    os.makedirs(os.path.join(tmp, "dlong", "wide", "a_folder_name"))
+    os.makedirs(os.path.join(tmp, "dlong", "sub"))
+    for name, size in (("a.txt", 3), ("w16stats_before", 2112), ("w16stats_duke", 1714),
+                       ("wide/b.txt", 1234567), ("wide/a_name_as_long_as_this.txt", 12345)):
+        with open(os.path.join(tmp, "dlong", name), "wb") as fh:
+            fh.write(b"x" * size)
+    when = time.mktime((2026, 12, 13, 19, 34, 0, 0, 0, -1))
+    for at, _, names in os.walk(os.path.join(tmp, "dlong"), topdown=False):
+        for p in [os.path.join(at, n) for n in names] + [at]:
+            os.utime(p, (when, when))
     for i in range(30):
         open(os.path.join(tmp, "many", f"f{i:02d}.txt"), "wb").close()
     beside("shell2e", "int2e", "child")

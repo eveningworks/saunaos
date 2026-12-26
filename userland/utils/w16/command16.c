@@ -1061,6 +1061,37 @@ static void dir_case(char *s, int lower) {
     for (; *s; s++) *s = (char)(lower ? tolower((unsigned char)*s) : toupper((unsigned char)*s));
 }
 
+// An entry's name as DIR's first columns show it: NAME     EXT where it fits 8.3, a longer one whole.
+static void dir_name(char *b, size_t cap, const char *up) {
+    char nm[DOS_PATH], ext[DOS_PATH] = "";
+    snprintf(nm, sizeof nm, "%s", up);
+    char *dot = strrchr(nm, '.');
+    if (dot && dot != nm) { snprintf(ext, sizeof ext, "%s", dot + 1); *dot = 0; }
+    if (strlen(nm) <= 8 && strlen(ext) <= 3 && !strchr(nm, '.')) snprintf(b, cap, "%-8s %-3s", nm, ext);
+    else snprintf(b, cap, "%s", up);
+}
+
+static void dir_size(char *b, size_t cap, const struct dir_ent *e) {
+    if (e->dir) snprintf(b, cap, "<DIR>");
+    else commas(e->size, b, cap);
+}
+
+#define DIR_EDGE 25                    // the column DOS's sizes end at: the name's 12, a space, the size's 12
+#define DIR_EDGE_MAX (DOS16_COLS - 19) // ...at most: the date and time after it, and no wrap
+
+// Where the sizes of a listing end: further right only for a name that leaves its size no room.
+static int dir_edge(const struct dir_ent *ents, int n) {
+    size_t edge = DIR_EDGE;
+    for (int i = 0; i < n; i++) {
+        char name[DOS_PATH + 8], size[32];
+        dir_name(name, sizeof name, ents[i].name);
+        dir_size(size, sizeof size, &ents[i]);
+        size_t w = strlen(name) + 1 + strlen(size);
+        if (w > edge && w <= DIR_EDGE_MAX) edge = w;
+    }
+    return (int)edge;
+}
+
 struct dir_total { int files; unsigned long long bytes; int folders; };
 
 // One folder's listing: its matching entries; with /S, then each folder below it. *t sums them.
@@ -1096,7 +1127,7 @@ static void dir_folder(struct dir_out *o, const struct dir_opts *op, const struc
     }
     // . and .. as DOS listed them below a root, ahead of the rest whatever the order
     int dots = strlen(s->dir) > 3 && !op->bare && match(s->pat, ".") && !(op->refuse & 0x10) && !(op->want & ~0x10);
-    int count = 0, col = 0;
+    int count = 0, col = 0, edge = dir_edge(ents, n);
     unsigned long long bytes = 0;
     if (n || dots || !op->sub) {                       // under /S, only a folder with something to list
         char shown[DOS_PATH * 2];
@@ -1111,7 +1142,7 @@ static void dir_folder(struct dir_out *o, const struct dir_opts *op, const struc
                     dir_put(o, "%-16s", i ? "[..]" : "[.]");
                     col++;
                 } else {
-                    dir_put(o, "%-12s <DIR>        ", i ? ".." : ".");
+                    dir_put(o, "%-12s %-*s ", i ? ".." : ".", edge - 13, "<DIR>");
                     dir_time(o, mt);
                 }
             }
@@ -1139,21 +1170,17 @@ static void dir_folder(struct dir_out *o, const struct dir_opts *op, const struc
         if (op->wide) {
             char cellb[DOS_PATH + 2];
             snprintf(cellb, sizeof cellb, e->dir ? "[%s]" : "%s", up);
-            dir_put(o, "%-16s", cellb);
-            if (++col == 5) { dir_put(o, "\r\n"); col = 0; }
+            int cells = (int)strlen(cellb) / 16 + 1;   // a long name takes the next columns too
+            if (col && col + cells > 5) { dir_put(o, "\r\n"); col = 0; }
+            dir_put(o, "%-*s", col + cells < 5 ? cells * 16 : 0, cellb);   // no 80th character: it would wrap
+            if ((col += cells) >= 5) { dir_put(o, "\r\n"); col = 0; }
             continue;
         }
-        // NAME     EXT: the 8.3 columns; a longer name is shown whole.
-        char nm[DOS_PATH], ext[DOS_PATH] = "";
-        snprintf(nm, sizeof nm, "%s", up);
-        char *dot = strrchr(nm, '.');
-        if (dot && dot != nm) { snprintf(ext, sizeof ext, "%s", dot + 1); *dot = 0; }
-        char name83[DOS_PATH + 8], size[32];
-        if (strlen(nm) <= 8 && strlen(ext) <= 3 && !strchr(nm, '.')) snprintf(name83, sizeof name83, "%-8s %-3s", nm, ext);
-        else snprintf(name83, sizeof name83, "%s", up);
-        if (e->dir) snprintf(size, sizeof size, "<DIR>       ");
-        else commas(e->size, size, sizeof size);
-        dir_put(o, e->dir ? "%-12s %s " : "%-12s %12s ", name83, size);
+        char name[DOS_PATH + 8], size[32];
+        dir_name(name, sizeof name, up);
+        dir_size(size, sizeof size, e);
+        int at = (int)strlen(name) < 12 ? 12 : (int)strlen(name), room = edge - at - 1;
+        dir_put(o, e->dir ? "%-12s %-*s " : "%-12s %*s ", name, room > 0 ? room : 0, size);
         dir_time(o, e->mtime);
     }
     if (op->wide && col) dir_put(o, "\r\n");

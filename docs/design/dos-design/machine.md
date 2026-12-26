@@ -195,8 +195,10 @@ mockups; I2, Terminal's tile, and System's folder not picked).
   other. A typed name runs only as `.COM`, `.EXE` or `.BAT` (`README.TXT`
   is "Bad command or file name", never code), and a wildcard matches the
   FCB way: name and extension each (`A*` is A-names with no extension,
-  `*.*` everything). `DIR` sorts by name and lists the 8.3 columns, a
-  longer name whole; its free space is 36h's.
+  `*.*` everything). `DIR` sorts by name and lists the 8.3 columns; a
+  longer name is shown whole, into the space before its size, and moves
+  the listing's columns together when that is not enough. Its free space is
+  36h's.
 - **The window**: `w16 PROG` boots the shell with the program as its
   command (`dos16_boot_shell()`), its exit code the program's; a `.BAT`
   the same. A program that cannot load (too big, not there, no DOS
