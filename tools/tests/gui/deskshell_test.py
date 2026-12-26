@@ -1008,7 +1008,7 @@ def bar_checks(dbg, qmp, res, tmp):
     if not res.check("the shell is there for the strip", bool(s), str(shell(dbg))):
         return
     dbg.spawn("/bin/wm/apps/calculator", CALC)
-    dbg.spawn("/bin/wm/apps/notepad", NOTEPAD)
+    dbg.plain_notepad()
     dbg.send("gui warp 2 2")
     dbg.settle()
     titles = lambda: sorted(b["title"] for b in dbg.taskbar()["buttons"])  # noqa: E731

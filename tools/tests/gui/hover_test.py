@@ -133,11 +133,11 @@ def main():
     state = raw("gui state")
     check("the Start menu closed again", "start_menu=0" in state, state[:120])
 
-    before = repaints()
+    before, ticks = repaints(), dbg.clock_ticks()
     for dx in (300, 400, 500, 600, 700, 800, 900, 1000):
         raw(f"gui move {dx} 300")
         dbg.settle()   # one iteration each, as above
-    gained = repaints() - before
+    gained = repaints() - before - (dbg.clock_ticks() - ticks)   # the tray clock's own are not the moves'
     check("a move over nothing does not repaint the scene", gained <= 1,
           f"{gained} scene repaints for 8 moves with no overlay open")
 

@@ -942,21 +942,6 @@ once"). Not yet seen recovering on hardware.
 **Open:** why the OUT endpoint halted. Candidates: the adapter itself under sustained transmit; `rtl_transmit()` calling `xhci_service()` when its ring is full (added 2026-09-30 for 64 KiB datagrams); the completion code that halted it (the log does not print it -- worth adding). The ASUS's RTL8153 has not shown it.
 
 
-## `gui click`s injected back to back are lost
-
-Boot a guest (`tools/lib/vm.py start`, TCG), enter the desktop, `gui spawn
-/bin/wm/apps/mines`, then send 81 `gui click X Y` debug-console
-commands at the 81 cell centres of the Beginner board without waiting
-between them (the cell centres come from the client's `mines: layout
-board`/`cell` lines). Every completed click logs a `mines: state dig`
-(or `lost`/`won`) line; count them after 15 s. Measured 2026-10-05:
-23 of 81 at `576a02d1`, 33 with the Minesweeper redesign, and 27 of 71
-with `desktop.animations` off. Not yet narrowed to the debug console's
-injection, the window server's queue or the client's event loop, and
-not tried with real input; a positive check would replay the burst
-through QMP's `input-send-event` instead of `gui click`.
-
-
 ## `tools/cost_audit.py`: syscalls and disk reads of fixed commands and an idle desktop, against a stored baseline, at every release
 
 The audit below is not a one-off: anything can grow a walk or a poll

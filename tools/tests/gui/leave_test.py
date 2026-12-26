@@ -219,8 +219,7 @@ def run(dbg, qmp, tmp):
     deadline = time.time() + 6
     while time.time() < deadline and any("Untitled" in w["title"] for w in dbg.windows()):
         time.sleep(0.3)
-    dbg.open_app("Notepad")
-    dbg.settle()
+    dbg.plain_notepad()   # its menu bar shown, which F10 walks
     for k in ("0xf793", "0xf781", "0xf781", "0xf785", "o"):   # F10, Down, Down, Right, o: Edit > Options...
         dbg.send(f"gui key {k}")
         dbg.settle(0.3)

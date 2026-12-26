@@ -113,9 +113,9 @@ def main():
             dbg.send(f"gui close {left[-1]['z']}")
             if not poll(lambda: len(dbg.windows()) < len(left), 5):
                 break
-        for app in ("Task Manager", "Notepad"):
-            dbg.open_app(app)
-            dbg.settle()
+        dbg.open_app("Task Manager")
+        dbg.settle()
+        dbg.plain_notepad()
         poll(lambda: win("Task Manager") and win("Untitled - Notepad"), 20)
         dbg.settle()
         np0 = win("Untitled - Notepad")
@@ -125,7 +125,8 @@ def main():
             return res.finish("snap_test")
 
         # --- a drag to the left edge, and Snap Assist -------------------
-        dbg.drag(tm0["x"] + 120, tm0["y"] + 8, 0, work_h // 2, 16)
+        # Right of Notepad, whose resize zone reaches a little above it.
+        dbg.drag(tm0["x"] + tm0["w"] - 200, tm0["y"] + 8, 0, work_h // 2, 16)
         tm = settled("Task Manager", lambda w: w["snap"] == "left")
         res.check("dragged to the left edge, Task Manager fills the left half",
                   tm.get("snap") == "left" and tm["x"] == 0 and tm["y"] == 0

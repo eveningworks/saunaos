@@ -13,9 +13,12 @@ last, none of which the panel ever showed.
    step and would never reach the cap -- composes no more frames a
    second than the monitor's refresh (its EDID, from `lsdisplay`), plus
    a margin for the clock.
-2. **The same drag with `gui pacing off` composes MORE than that.** The
-   positive control, built in: a drag that composed under the cap even
-   unpaced would pass check 1 without testing anything.
+2. **The cap is what held it**: passes that owed a frame and waited are
+   counted (`paced`), and the count moves during that drag and stands
+   still during the same drag with `gui pacing off`. The positive
+   control, built in: a drag with nothing to hold back would pass check 1
+   without testing anything. NOT a rate -- how fast an unpaced drag
+   composes is the host's speed.
 3. **After a quiet moment, one change waits for nothing**: the pacing
    counter (passes that owed a frame and waited) does not move across a
    single press on the title bar. A fixed frame clock would delay it.
@@ -33,7 +36,7 @@ Usage (the VM must already be up):
 
 RUNNER = {
     "name": "pacing",
-    "covers": "frames paced to the refresh: a fast drag capped, unpaced it is not, a lone press waits for nothing",
+    "covers": "frames paced to the refresh: a fast drag capped by waiting, unpaced nothing waits, a lone press waits for nothing",
     "local": "counts composed frames a second against the refresh rate",
 }
 
@@ -54,7 +57,6 @@ TITLE = "Calculator"
 SPAWN = "/bin/wm/apps/calculator"
 MOVES = 1800           # relative steps per drag, sent back to back
 MARGIN = 1.25          # frames a second over the refresh still counted as paced
-ATTEMPTS = 3           # pairs of drags, while the unpaced one cannot reach the cap
 
 
 def refresh_hz(dbg):
@@ -83,7 +85,7 @@ def drag(dbg, qmp, x, y):
     c1 = dbg.json("gui compositor --json")
     qmp.mouse_up()
     time.sleep(0.4)
-    return (frames(c1) - frames(c0)) / secs, frames(c1) - frames(c0)
+    return (frames(c1) - frames(c0)) / secs, frames(c1) - frames(c0), c1["paced"] - c0["paced"]
 
 
 def run(dbg, qmp, res):
@@ -96,32 +98,19 @@ def run(dbg, qmp, res):
         return
     x, y = win["x"] + win["w"] // 2, win["y"] + 8
     cap = hz * MARGIN
-    # THE PAIR IS MEASURED AGAIN while the unpaced drag stays under the
-    # cap, up to ATTEMPTS times: such a run tests nothing (check 2 is the
-    # precondition of check 1), and it is the HOST that decides it -- in
-    # the parallel suite, eight TCG guests share the cores, and an
-    # unpaced drag composed 73/s against a 94/s cap (2026-11-25, 1 run in
-    # ~20). Every attempt is said, so a guest that never gets there reads
-    # as that, not as pacing broken.
-    attempts = []
     try:
-        for _ in range(ATTEMPTS):
-            dbg.send("gui pacing on")
-            paced_rate, n_on = drag(dbg, qmp, x, y)
-            dbg.send("gui pacing off")
-            free_rate, n_off = drag(dbg, qmp, x, y)
-            attempts.append(f"{paced_rate:.0f}/{free_rate:.0f}")
-            if free_rate > cap:
-                break
+        dbg.send("gui pacing on")
+        paced_rate, n_on, held_on = drag(dbg, qmp, x, y)
+        dbg.send("gui pacing off")
+        free_rate, n_off, held_off = drag(dbg, qmp, x, y)
     finally:
         dbg.send("gui pacing on")   # leave the machine as found
-    if len(attempts) > 1:
-        print(f"  (paced/unpaced frames a second, by attempt: {', '.join(attempts)})")
     res.check("a fast window drag composes no more than one frame per refresh",
               n_on > 0 and paced_rate <= cap,
               f"{paced_rate:.0f}/s ({n_on} frames), cap {cap:.0f}/s")
-    res.check("...and the same drag unpaced composes more (the drag tests the cap)",
-              free_rate > cap, f"{free_rate:.0f}/s ({n_off} frames) unpaced")
+    res.check("...because frames waited for the refresh, and none waits with pacing off",
+              held_on > 0 and held_off == 0 and n_off > 0,
+              f"{held_on} waits paced, {held_off} unpaced ({n_off} frames, {free_rate:.0f}/s)")
 
     # 3. A lone change after a quiet moment.
     time.sleep(0.6)

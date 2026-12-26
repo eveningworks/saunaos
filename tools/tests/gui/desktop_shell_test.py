@@ -117,7 +117,8 @@ def file_manager(dbg):
     dbg.send("gui resize 520 340")
     dbg.settle()
     w, (x, y, aw, _) = dbg.window(fm.TITLE), desk(dbg)["area"]
-    dbg.drag(w["x"] + w["w"] // 2, w["y"] + 10, x + aw - w["w"] // 2 - 20, y + 60)
+    gx = w["w"] - 150   # the bar between its tab and its buttons
+    dbg.drag(w["x"] + gx, w["y"] + 10, x + aw - w["w"] + gx - 20, y + 60)
     dbg.settle()
     w = dbg.window(fm.TITLE)
     lay = fm.wait_layout(dbg, w, lambda l: l.dir.get(0) == ELSEWHERE)

@@ -136,6 +136,7 @@ def _first_int(text):
     m = re.search(r"\d+", text or "")
     return int(m.group()) if m else None
 OPEN_WAIT_S = 5.0     # open_app(): how long a launched app may take to map
+PLAIN_W, PLAIN_H = 575, 400   # plain_notepad()'s content
 SETTLE_TIMEOUT_S = 15.0  # give up rather than hang if the queue never empties
 PROVIDER_WAIT_S = 30.0  # json(): how long a `gui` provider not yet registered (the WM starting) is waited for
 WAIT_POLL_S = 0.05      # how often wait() asks after its ticket
@@ -361,7 +362,16 @@ class DebugConsole:
             if "is this computer's setting" in out:
                 out = self._send("sh config --machine " + command[len("sh config "):], timeout)
             return out
-        return self._send(command, timeout)
+        out = self._send(command, timeout)
+        # THE WM REFUSED IT: its queue holds a few dozen events and it takes one a
+        # pass, so input sent faster is turned away whole. Sent again once there
+        # is room -- a refusal nobody read was a click lost.
+        if command.startswith("gui "):
+            deadline = time.time() + SETTLE_TIMEOUT_S
+            while "queue full" in out and time.time() < deadline:
+                time.sleep(0.02)
+                out = self._send(command, timeout)
+        return out
 
     def _send(self, command, timeout=None):
         if self._stale:
@@ -1599,6 +1609,25 @@ class DebugConsole:
                 break
             time.sleep(0.05)
         return out
+
+    def plain_notepad(self):
+        """Open a Notepad as an ORDINARY WINDOW -- a title on its title bar,
+        a menu bar with File first, half the screen -- and return it. For a
+        test that wants any window with a menu, not Notepad's own look:
+        that keeps its tabs in the title bar and folds the menus away."""
+        from harness import poll
+        self.write_lines("/home/user/.config/notepad.conf", ["menubar=on", "tabs=toolbar"])
+        title = "Untitled - Notepad"
+        had = {w["client_pid"] for w in self.windows()}
+        new = lambda: next((w for w in self.windows() if w["title"] == title and w["client_pid"] not in had), None)  # noqa: E731
+        self.open_app("Notepad")
+        if not poll(new, SPAWN_TIMEOUT_S):
+            return None
+        self.settle(title=title)
+        self.send(f"gui resize {PLAIN_W} {PLAIN_H}")
+        poll(lambda: (new() or {"content": {"w": 0}})["content"]["w"] == PLAIN_W, 5.0)
+        self.settle(title=title)
+        return new()
 
     def prompt_policy(self, mode):
         """privd's questions: "allow" or "deny" them unseen, or "ask" (show

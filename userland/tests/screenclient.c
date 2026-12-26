@@ -82,6 +82,11 @@ static void reset_scene(void) {
     ugfx_damage_reset(&g_sc.back);
 }
 
+// The scanout on the display: the last one presented, of up to three.
+static volatile uint32_t *shown(void) {
+    return (volatile uint32_t *)(uintptr_t)(WIN_FB_VADDR + (uint64_t)g_sc.front_index * WIN_FB_BUFFER_STRIDE);
+}
+
 // One scripted command. Split out of main()'s event loop so the same
 // code can be driven WITHOUT keys -- see the `auto` mode below.
 //
@@ -266,7 +271,7 @@ static int do_cmd(int cmd) {
         // would then prove only that the write reached SOME writable
         // page. Reading the steady desktop races nothing.
         case 'r': {
-            volatile uint32_t *fb = (volatile uint32_t *)(uintptr_t)WIN_FB_VADDR;
+            volatile uint32_t *fb = shown();
             uint32_t v = 0;
             if (g_sc.bpp == 32)
                 v = fb[100u * (g_sc.pitch / 4u) + 100u] & 0x00FFFFFFu;
@@ -287,7 +292,7 @@ static int do_cmd(int cmd) {
             // this address IS the display, and a test pairs this value
             // with a screendump of the same pixel taken at the same
             // moment. Compare the two; do not assert on either alone.
-            volatile uint32_t *fb = (volatile uint32_t *)(uintptr_t)WIN_FB_VADDR;
+            volatile uint32_t *fb = shown();
             uint32_t back = 0;
             if (g_sc.bpp == 32)
                 back = fb[132u * (g_sc.pitch / 4u) + 132u] & 0x00FFFFFFu;

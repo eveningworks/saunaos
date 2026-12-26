@@ -4,37 +4,9 @@ Each entry of [test-flakes.md](test-flakes.md) longer than a line, in full, unde
 title -- the list stays one line an entry (`check_docs.py` caps it), the evidence lives here.
 An entry deleted from the list (fixed, or its cause found) takes its block with it.
 
-### `taskbar_menu_test`'s "Floating panel toggles" AND "...and back" FAIL EVERY RUN
-
-**`taskbar_menu_test`'s "Floating panel toggles" AND "...and back" FAIL EVERY RUN.** 2026-12-26: `float=False was=False` after the
-menu's row is clicked, then `float=True was=False` after the second click, so the first click's setting
-arrives late or the first click is lost and the second one toggles. Red on a clean build of 153c12b16 and
-on the themed taskbar after it, green on 92118770. "Lock the taskbar", the same loop, passes. The report
-is polled for 4 s.
-
-### `desktop_menu_test`'s TWO CHECKS ON NOTEPAD'S FILE MENU FAIL EVERY RUN
-
-**`desktop_menu_test`'s TWO CHECKS ON NOTEPAD'S FILE MENU FAIL EVERY RUN.** 2026-12-25, 2 of 2, on d937e3f1f as well: "the File menu opened as a surface" and "...in an app's menu too (Notepad's File)" (popup heights all 0). The test clicks where Notepad's menu bar was; since Notepad's one-row redesign there is only the ≡ button. The test needs another app with a menu bar (Image Viewer, Logs), or the ≡ menu.
-
-### `screenshot_test`'S SCREEN AND WINDOW CAPTURES FAIL EVERY RUN, 7 CHECKS
-
-**`screenshot_test`'S SCREEN AND WINDOW CAPTURES FAIL EVERY RUN, 7 CHECKS.** 2026-12-24 on the dev host: the same 7 checks on a clean build of 876521a3a and twice at ddce30fb6, alone and beside other guests. A Screen capture differs from the screen as it was by 399 sampled pixels each time; in Window mode the target stays Calculator (z 1) with the pointer moved to where only Notepad (z 2) should be, the click then captures nothing, and every PrtSc after it fails, so the last five may be one failure. When it began is not known: bisect `screenshot_test` with `bisect_build.py`.
-
 ### `w16_gui_test`: THE GUEST STOPPED ANSWERING AS peek.exe EXITED, 1 RUN OF 2
 
 **`w16_gui_test`: THE GUEST STOPPED ANSWERING AS peek.exe EXITED, 1 RUN OF 2.** 2026-12-24 at ddce30fb6, with eight guests up: `sh w16 /usr/share/w16/peek.exe` never gave its prompt back, and neither did anything after it on the debug console. The kernel log's last line is `sched: pid 410 dies once its threads leave the kernel (1 mid-call)` and CPU 0 was in HLT, so a thread that never left its call is SUSPECTED, not shown. The run after it passed, 385 of 385, and peek.exe alone ran 213 times on that build and 213 on 876521a3a without it, four guests at once.
-
-### `cpu16_hostcheck.py`'s "16-bit through the JIT, real seed 3" FAILS EVERY RUN, 20 OF 3514 CASES
-
-**`cpu16_hostcheck.py`'s "16-bit through the JIT, real seed 3" FAILS EVERY RUN, 20 OF 3514 CASES.** 2026-12-24 on the dev host, the same 20 on 876521a3a and with that day's changes, 1 run of each. The failing instructions listed include `66 67 0F A8` (PUSH GS with both size prefixes). Whether the JIT or the host CPU's own answer is the odd one is not known.
-
-### `midi_hostcheck.py` DOES NOT BUILD ITS DRIVER
-
-**`midi_hostcheck.py` DOES NOT BUILD ITS DRIVER.** 2026-12-24 on the dev host: the link in `build()` stops at `undefined reference to usnd_codec_ogg`, on 876521a3a and after it alike: the source list lacks the codec `usnd.c` now names.
-
-### `leave_test.py`'s `Notepad with its Options dialog open` AND THE CHECK AFTER IT FAIL
-
-**`leave_test.py`'s `Notepad with its Options dialog open` AND THE CHECK AFTER IT FAIL.** 2026-12-24 on the development laptop, once with the rescue entry's change and once on a clean build of 6dd1886e3. The test opens Notepad's Options with F10, Right, `o`, which walked the menu bar Notepad had before its redesign (1cfa7b6ff); what opens now is a window titled `Popup`, so the check that a modal dialog is asked about at shutdown never runs. The keys need the new menu's; that is likely, not established.
 
 ### `disks_test.py`'s `Escape stops Disks' own pass, and nothing is reported` FAILS
 
@@ -296,10 +268,6 @@ is polled for 4 s.
 
 **`diskmark_test.py`'s six `Choose folder` checks FAIL** (2026-12-18): red in a sweep run on the app-commands batch (6feaffe0a) and the same six red on a build of 82ee66ecf, before it, in the same worktree -- so not that change. Esc stop and F9 pass. Which part of the folder chooser the checks lose is NOT established; the folder chooser is Disk Mark's second window, which the conversion left alone.
 
-### `disks_resize_test.py`'s `the kernel says why it cannot shrink` FAILS: it expects a refusal shrinking no longer makes
-
-**`disks_resize_test.py`'s `the kernel says why it cannot shrink` FAILS** (2026-12-18, 28 passed, 1 failed): the check waits for `why=Shrinking a tfs3 volume is not built yet`, the refusal tfs3 gave before eeba558ee built shrink. The cause is read from the code, not measured on an older build; the fix is the TEST -- a shrink that now succeeds, or a refusal it still makes (a volume fsck finds a problem in).
-
 ### `paint_test.py` FAILS ONE CHECK IN ABOUT HALF ITS RUNS ALONE UNDER TCG, A DIFFERENT ONE EACH TIME.
 
 **`paint_test.py` FAILS ONE CHECK IN ABOUT HALF ITS RUNS ALONE UNDER TCG, A DIFFERENT ONE EACH TIME.** Measured 2026-11-07 on a cloud box (TCG, `gui_regress.py -k paint`): 2 runs in 3 at 60c3490 and 2 in 4 with Image Viewer's window on imgview.ui, so not that change. The checks that failed: two timing ones (`a 48-step lasso drag lands within a second`, `a 48-step drag of a gradient's end lands within a second`, both `None s`), `a corner handle scales it`, `a rectangle dragged selects it, and Delete clears it to Colour 2`; in full suite runs also `reopened from .ora, the text layer opens with its words` and `Shift+Left x5 from the end selects 'world'`. Cause NOT established; the failing checks share no code path that is known. **Re-measured 2026-11-22 night at a2f67623, three full `gui_regress.py` runs: `paint_test` 0 in 3; `test_history.py`: last failed 2026-11-18, 30 passing runs since.**
@@ -444,14 +412,6 @@ A NEW `/tests` OR `/bin` BINARY CAN FAIL TO REACH `disk.img` WITHOUT `make clean
 
 **`uitest_hostcheck.py --positive-control` FAILED 2 OF 2 RUNS on an UNCOVERED case** (2026-12-13): a case the control does not list went red under it -- `tree_reorder` under `uui_sbar.c`'s control (the ? help tips change, uncommitted), then `hiddendim` under `uui_filterbar.c`'s on a worktree of a8c30fb19 (HEAD, no change). Every control meant to turn its own cases red did. A different pair each run; **cause NOT established** (the cases run side by side, sharing one host root, is unshown).
 
-### `dos16_window_test`'s "Run with HIMEM only runs it again under HIMEM only" FAILED 1 OF 126 RUNS
-
-**`dos16_window_test`'s "Run with HIMEM only runs it again under HIMEM only" FAILED 1 OF 126 RUNS** (2026-12-13, 5d0119329): the action ran -- the program running under HIMEM only, dot for dot, the setting kept -- but the check's log line was not found: in the guest's log hlpbroker's `msyscall: mkdir() rejected -- already exists`, written as the setting was saved, landed inside it (`memory m` ... `anager HIMEM only`), so the substring did not match. Why one process's line can be split by another's is **NOT established**.
-
-### `dos16_window_test`'s JIT CHECKMARK CHECK FAILED 1 OF 2 RUNS: THE LOG NEVER SAID THE CODE WAS DROPPED
-
-**`dos16_window_test`'s "Machine > Translate code (JIT) shows its checkmark, and a click turns it off live -- the translated code dropped" FAILED 1 OF 2 RUNS** (2026-12-13, `gui_regress.py -k dos16_window` on a fresh image of 8fa4967bc plus the PS/2 mouse's auto-lock, which vgademo.com never reaches): the checkmark went and `jit=off` was kept, but the log never said "the JIT off, its code dropped" within the check's wait; the same tool on a rebuild of the same tree passed 147 of 147 right after. **Cause NOT established** -- a slow log line or a click that missed the drop are both unshown. Again on 5d0119329 (2026-12-13, a DOS-prompt change; the same image's earlier run passed it): 3 of 86 recorded runs (`test_history.py --flaky 7`). Again 2026-12-19 at 6ccccfc96 (a tools-only commit), in a `gui_regress.py -k` run of 15 tools: `mark 44 -> 0, dropped False, kept True` -- 1 of the 19 runs recorded since 2026-12-13.
-
 ### `w16_gui_test`'s "the toolbar reports its Options button" FAILED 1 OF 4 RUNS: `gui resize 1200 380` LEFT RETRO LAUNCHER 666 PX TALL
 
 **`w16_gui_test`'s "the toolbar reports its Options button" FAILED ONCE** (2026-12-19 at 6ccccfc96 plus tools-only changes to poll steps, in a `gui_regress.py -k` run of 15 tools): after `gui resize 1200 380` the six-second wait for `toolbar.button 9` in the layout log never saw it, and the window was still 1202x666 (`first_frame` 1200x640) -- the resize did not take, or was undone. 3 of 3 with `--repeat 3` straight after. Nothing in the path changed that day; **cause NOT established**. The tool has gone red in a different check about once a day since 2026-12-17 (`test_history.py w16_gui_test`).
@@ -544,10 +504,6 @@ A NEW `/tests` OR `/bin` BINARY CAN FAIL TO REACH `disk.img` WITHOUT `make clean
 
 **`damage_sweep.py --positive-control` FAILS ON ITS FIRST RUN AFTER A BOOT**: "the sweep reported nothing against a kernel that should be failing" -- measured 2026-10-28 at da8b7026 (1 of 1, `predates.py`) and on the frame-pacing work (3 of 3), while a second run on the same settled guest passed 4 of 4. A clean sweep is only trusted after a control that PASSED on that guest. Cause NOT established
 
-### `gui click`s INJECTED BACK TO BACK ARE LOST: 81 IN A ROW REACH MINESWEEPER 23-33 TIMES.
-
-**`gui click`s INJECTED BACK TO BACK ARE LOST: 81 IN A ROW REACH MINESWEEPER 23-33 TIMES.** Measured 2026-10-05 under TCG with `predates.py`: 23 of 81 at `576a02d1`, 33 with the redesign, 27 of 71 with `desktop.animations` off -- so not the app's drawing. Cause NOT established, and whether real mouse clicks can drop the same way is UNKNOWN; `mines_test.py` paces its clicks (one, then its state line) to stay clear of it. Repro in `docs/roadmap/roadmap-details.md`
-
 ### `vm.py exec` right after `vm.py start` returns NO OUTPUT for its first command.
 
 **`vm.py exec` right after `vm.py start` returns NO OUTPUT for its first command.** 3 starts in 4 on 2026-09-28 (`lsusb`, `lspci`, `devctl`), every later command fine; and `usertest_run.py`'s first test (`libc_test`) 3 runs in 3 on a UBSAN+KASAN build, where the command never reached the shell. Cause not established; a throwaway first command works around it **2026-10-31 at f72fda42: 0 starts in 4** (`lsusb` first, each on a fresh copy of disk.img) -- what changed it is NOT established, so the entry stays until it has been quiet longer
@@ -595,24 +551,9 @@ which error the read got is not in the line -- the test reports a count, not the
 
 2026-12-23, eight runs across 660872c56 and the TFTP, DHCP and download fixes on top of it, which reach no telnet code: `remote: no '__done0__' line within 15.0s`, `got: b''`. Every later telnet command in the same run answered. The test waits for init to call the service `running`, which is before its first connection has been served. Cause NOT established. Eight more runs the same day, with `remote.py`'s root pushes, two red: in one the bare socket of the `exit now` and `exit 3` checks read `b''` for its whole wait, with no `remote.py` in it, and the next connection answered; in the other the plain `sync` of "a sync without --delete deletes nothing" ended nonzero with the files right, its stderr not printed then (it is now), so that one may be something else. In a loop on one guest: 25 syncs each with the old and the new `remote.py` and 60 bare connections, none silent
 
-### `glass_test`'s "frosted: the same edge is spread out" AND "wallpaper: a window beneath does not show through" FAIL EVERY RUN
-
-2026-12-23, `gui_regress.py -k glass` and by hand: `frosted=185 clear=14` each time, 185 being the step from the wallpaper to
-a white Notepad with NO Start over it, so `open_start()`'s click had not brought it up when the picture was taken, the second
-and third time in the run. PRE-EXISTING, measured: a build of 089eed1e6 fails the same two checks 2 of 2, before the desktop's
-icons moved. The first opening, for the clear glass, is always up. `test_history.py` has no passing run on that machine.
-
 ### `browser_test`'s "...with its Forward" LOSES THE ALT+RIGHT SENT RIGHT AFTER A RELAUNCH
 
 **`browser_test`'s "...with its Forward" LOSES THE ALT+RIGHT SENT RIGHT AFTER A RELAUNCH.** The browser is closed and started again, its tab comes back on the middle page of its list, and Alt+Right goes nowhere; "...and its Back" then fails with it, two entries back from where Forward should have led. 2026-12-25: 3 of 9 runs, eight of them side by side, and 1 of 8 the same way on 7568422b3's browser code, so it is older than that day's change; first seen 2026-12-23 at 1cfa7b6f. What a failed run shows: `gui key` answered `queued key`, the browser's window has the focus, its backlog and its dropped count are 0, the saved list is whole, and the browser logs no change of address, which `uui_webview_forward()` makes at once. The step alone -- a written session, a start, the key as soon as the page reports itself loaded -- lost none in 101 tries, and none in 185 with a window query before the key, so something earlier in the test is part of it. Cause NOT established.
-
-### `shadow_test`, `snap_test` AND `icons_test` FAIL EVERY RUN, 7, 1 AND 2 CHECKS
-
-**`shadow_test`, `snap_test` AND `icons_test` FAIL EVERY RUN, 7, 1 AND 2 CHECKS.** 2026-12-25, on c31416249 built in a worktree of its own and again with the 32 px title bar: the same checks. `shadow_test` drags and focuses Calculator by a point that lies under Notepad, whose toolbar takes the press (its Open dialog is up in the failure's picture), and everything after compares the wrong windows. `snap_test`'s double-click at x + 200 on Notepad's title bar lands on or beside its tab, which the bar did not have when the check was written: the window stays snapped. `icons_test` gets no rows for the desktop's own right-click menu (`dbg.ctxmenu()`), with the pointer at 640,400. None traced further.
-
-### `desktop_drop_test`, `desktop_menu_test`, `desktop_shell_test` AND `deskshell_test` FAIL EVERY RUN, 1, 2, 1 AND 2 CHECKS
-
-**`desktop_drop_test`, `desktop_menu_test`, `desktop_shell_test` AND `deskshell_test` FAIL EVERY RUN, 1, 2, 1 AND 2 CHECKS.** 2026-12-25, under KVM, the same checks on c5ed910c7 built in a worktree of its own and with the desktop menu's change: 1 of 1 there, 2 of 2 with it (`desktop_drop_test` 2 of 2). `desktop_menu_test`'s "the File menu opened as a surface" and "in an app's menu too", and `deskshell_test`'s "a press on the strip ends Notepad's menu", open Notepad's File menu, which its redesign (1cfa7b6ff) took away -- likely the tests. The others are not traced: `desktop_drop_test`'s "without Auto arrange a drop moves the icon" (it stays at 274,16), `desktop_shell_test`'s "the File Manager stands clear of the icons" (it opened 522 wide at 60,40) and `deskshell_test`'s "a card the shell died on is owed to the next one".
 
 ### `dos16_hostcheck.py`'s "voodoo drawn on its own thread" RUNS OUT ITS 5 s ON A BUSY HOST
 

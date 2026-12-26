@@ -90,8 +90,10 @@ which is a success.
   the registry generation it published the kernel's own -- so a test that
   sets one waits on that, not a pause (`set_setting()`, `wait_settings()`).
 - **BUILT**: `gui sync <title>`: the round trip with THAT window's client
-  too -- `gui sync` alone asks only the focused window and the one under
-  the pointer, so a window that is neither was never waited for.
+  too -- `gui sync` alone asks only the focused window, the one under
+  the pointer and the one the last INJECTED event went to (2026-12-27: the
+  real pointer is not there, so a scripted click on the taskbar was never
+  waited for), so a window that is neither was never waited for.
 - **BUILT**: `gui_debug.py`'s `wait()`, `wait_window()`, `wait_widget()`,
   `wait_gone()`, falling back to polling on a WM without `gui wait`;
   `spawn()` on `wait_window(pid=)` with a 60 s default; `sync(title=)`;

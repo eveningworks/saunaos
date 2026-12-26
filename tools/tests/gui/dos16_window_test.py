@@ -758,12 +758,12 @@ def mouse_lock(dbg, qmp, res, tmp):
         dbg.settle()
         res.check("...and a press there is the program's, not a resize of its window",
                   held.get("resizing", 0) < 0, f"resizing {held.get('resizing')}")
-        other = dbg.spawn("/bin/wm/apps/notepad", "Untitled - Notepad")
+        other = dbg.plain_notepad()
         res.check("another window takes the focus", other is not None and
                   poll(lambda: not (dbg.window(title) or {}).get("focused"), 10), f"window {other}")
         if other:
             # A corner of the picture the other window does not cover.
-            corners = [(c["x"] + dx, c["y"] + dy) for dx in (24, c["w"] - 24) for dy in (24, c["h"] - 24)]
+            corners = [(c["x"] + dx, c["y"] + dy) for dx in (24, c["w"] - 24) for dy in (24, H - 24)]
             free = [(x, y) for x, y in corners if not (other["x"] <= x < other["x"] + other["w"]
                                                        and other["y"] <= y < other["y"] + other["h"])]
             res.check("...leaving a corner of the picture uncovered to click", bool(free), f"notepad {other}")

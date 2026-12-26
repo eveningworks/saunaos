@@ -291,7 +291,6 @@ list below. The list is GENERATED; the text above it is hand-written.
 - `SYS_DEV_CLAIM` HANDS OUT A DEVICE THAT A DRIVER USES WITHOUT A PCI BINDING -- the IDE controller under `ata`, the boot VGA under the display driver. -- [details/unfiled.md](details/unfiled.md)
 - `vm.py exec` right after `vm.py start` returns NO OUTPUT for its first command. -- [details/unfiled.md](details/unfiled.md)
 - THE LENOVO'S RTL8156B HALTED ITS BULK OUT ENDPOINT FIVE TIMES IN 10 MS UNDER SUSTAINED TRANSMIT -- [details/unfiled.md](details/unfiled.md)
-- `gui click`s injected back to back are lost -- [details/unfiled.md](details/unfiled.md)
 - `tools/cost_audit.py`: syscalls and disk reads of fixed commands and an idle desktop, against a stored baseline, at every release -- [details/unfiled.md](details/unfiled.md)
 - The debug console's `spawn` can hang the machine while processes queue on the root mount's lock -- [details/unfiled.md](details/unfiled.md)
 - A boot double-faults in kernel context just after `init` starts `firstboot` -- [details/unfiled.md](details/unfiled.md)

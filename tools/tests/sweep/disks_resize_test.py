@@ -135,7 +135,9 @@ def run(dbg, qmp, res, keep):
     if not chk(res, "rzbar" in lay.r, "Resize... opens the dialog with its bar"):
         print("    disks said:", [ln for ln in LOG[mark:] if "layout" not in ln])
         return
-    chk(res, said("why=Shrinking a tfs3 volume is not built yet", mark), "the kernel says why it cannot shrink")
+    info = [ln for ln in LOG[mark:] if "disks: resize info" in ln]
+    chk(res, info and " fs=tfs3 " in info[-1] and info[-1].rstrip().endswith("why="),
+        f"the kernel says a tfs3 volume can go both ways: no reason it cannot shrink ({info[-1:]})")
 
     # Layout: everything inside the box, nothing on top of anything else.
     box = lay.r["rzbox"]

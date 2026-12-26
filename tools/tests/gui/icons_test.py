@@ -723,7 +723,7 @@ def run(dbg, qmp, tmp, res):
     # records for a test that changes the machine.
     dbg.send(f"sh rm {WRAP_ENTRY}")
     time.sleep(1.2)
-    dbg.rclick(640, 400)
+    dbg.rclick(1100, 400)   # right of the windows still open
     time.sleep(0.4)
     menu = ctx()
     labels = [r["label"] for r in (menu or {}).get("rows", [])]

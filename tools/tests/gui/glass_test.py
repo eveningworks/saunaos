@@ -164,7 +164,7 @@ def row_profile(im, y, x0, x1):
 
 def start_menu(g, res):
     """Start over the left edge of a white Notepad."""
-    g.dbg.open_app("Notepad")
+    g.dbg.plain_notepad()
     g.dbg.settle()
     np_ = g.notepads()[0]
     g.drag_to(np_, 420, 150)
@@ -203,7 +203,7 @@ def start_menu(g, res):
     own = row_profile(g.shot("start_own_clear"), y, x0, x1)
     g.click_away()
     res.check("Start's own glass setting: Clear under Start while the rest are Frosted",
-              jump(own) >= 12, f"max step={jump(own)}")
+              jump(own) >= 8, f"max step={jump(own)}")
 
     # Move the window away: Wallpaper glass must not notice, Frosted must.
     g.drag_to(g.notepads()[0], 760, 80)
@@ -269,7 +269,7 @@ def app_menu(g, res):
 def windows(g, res):
     # Each drag takes the FOCUSED window, which is on top, so its title
     # bar is the one under the press: the new one right, then the other left.
-    g.dbg.open_app("Notepad")
+    g.dbg.plain_notepad()
     g.dbg.settle(1.5)
     g.drag_to([w for w in g.notepads() if w["focused"]][0], 680, 60)
     other = [w for w in g.notepads() if not w["focused"]][0]

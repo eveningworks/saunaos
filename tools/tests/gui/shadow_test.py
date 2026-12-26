@@ -58,7 +58,7 @@ def below(im, w, dx_frac, d):
 
 
 def run(dbg, qmp, tmp, res):
-    dbg.open_app("Notepad")
+    dbg.plain_notepad()
     dbg.settle(1.0)
     dbg.open_app("Calculator")
     dbg.settle(1.5)
@@ -110,7 +110,7 @@ def run(dbg, qmp, tmp, res):
     # A Toykit menu: Notepad's File menu is a popup window with a small
     # shadow. Compare the pixel just below its bottom edge before and
     # after opening it.
-    dbg.send(f"gui click {np_['x'] + 20} {np_['y'] + 31}")
+    dbg.send(f"gui click {np_['content']['x'] + 20} {np_['content']['y'] + 10}")
     dbg.settle(0.8)
     pop = [w for w in dbg.windows() if w.get("popup")]
     res.check("the File menu opened as a popup window", len(pop) == 1, f"popups={len(pop)}")
@@ -122,7 +122,7 @@ def run(dbg, qmp, tmp, res):
         before = lum(im.getpixel((x, p["y"] + p["h"] + 2)))
         res.check("the menu darkens what is just below it", under < before - 6,
                   f"before={before} with menu={under}")
-    dbg.send(f"gui click {np_['x'] + 20} {np_['y'] + 31}")
+    dbg.send(f"gui click {np_['content']['x'] + 20} {np_['content']['y'] + 10}")
     dbg.settle(0.5)
 
     # Off: the same pixel beside the same edge matches the control.
@@ -161,7 +161,7 @@ def stacked(dbg, qmp, tmp, res, single):
     """
     first = dbg.window("Untitled - Notepad")
     for _ in range(2):
-        dbg.open_app("Notepad")
+        dbg.plain_notepad()
         dbg.settle(1.5)
         top = [w for w in dbg.windows() if w["title"] == "Untitled - Notepad" and w["focused"]]
         if not top:

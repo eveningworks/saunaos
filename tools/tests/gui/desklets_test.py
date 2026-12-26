@@ -177,6 +177,9 @@ def lifetime(dbg, qmp, res):
     res.check("Undo puts it back, by the same host",
               bool(wait_for(lambda: len(desklets(dbg)) == 1, 5.0)) and host(dbg) == pid, f"{desklets(dbg)}")
 
+    # On the screen before it is in the file: killed between the two, it is not saved.
+    res.check("...and it is saved again", bool(wait_for(
+        lambda: "[desklet " in (dbg.send("sh cat /home/user/.config/desklets.conf") or ""), 5.0)))
     dbg.send(f"sh kill -9 {pid}")
     back = wait_for(lambda: host(dbg) not in (0, pid) and desklets(dbg), 20.0)
     res.check("killed, the host comes back with its desklet", bool(back), f"{dbg.json('gui desklets')}")

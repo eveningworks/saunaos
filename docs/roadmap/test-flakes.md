@@ -31,8 +31,6 @@ marker leaves with the entry when its cause is found.
 <tool>` lists every run of a tool and when it last failed -- ask it
 before writing a rate here, and before believing an old one.
 
-- [ ] **`taskbar_menu_test`'s "Floating panel toggles" AND "...and back" FAIL EVERY RUN** (2026-12-26, on 153c12b16 alone too; cause NOT established) -- details in test-flakes-details.md
-- [ ] **`desktop_menu_test`'s TWO CHECKS ON NOTEPAD'S FILE MENU FAIL EVERY RUN** (2026-12-25, 2 of 2, on d937e3f1f as well: Notepad has no menu bar now) -- details in test-flakes-details.md
 - [ ] **`remote_test.py`: A TELNET SESSION SOMETIMES SAYS NOTHING, 3 RUNS IN 16** (2026-12-23, a different check each time; 0 of 60 bare connections and 50 syncs in a loop; cause NOT established) -- details in test-flakes-details.md
 - [ ] **`sdl_stage3_test`'s "SDL_OpenURL accepts an http: URL" FAILED 1 OF 2 RUNS, THE BROWSER'S SPAWN SAYING "no such file"** (2026-12-20) -- details in test-flakes-details.md
 - [ ] **`screensaver_test`'s "cube damage on: the debris piles along the bottom" FAILED 1 OF 10 RUNS, BY 9 PIXELS** (2026-12-20) -- details in test-flakes-details.md
@@ -48,9 +46,6 @@ before writing a rate here, and before believing an old one.
 - [ ] **`animation_test`'s "glide pacing: the app's maximized frame is not held back by the glide" FAILS ON A SLOW GUEST** (2026-12-02, the Xeon runner, `gui_regress.py --remote`: a Haswell E5-2690 v3 VM at 2.6 GHz, TCG) -- details in test-flakes-details.md
 - [ ] **`w16_gui_test`'s DETAILS-PANEL CHECK FAILED 1 OF 2 FULL RUNS: RETRO LAUNCHER REPORTED NO RECT FOR RUN** (2026-12-08 at 30040297; 385/385 alone after) -- details in test-flakes-details.md
 - [ ] **THE `tty` KTEST "dash runs a background job, foregrounds it, and survives Ctrl-C" FAILED 4 OF 1012 FULL `ktest_run`s** -- details in test-flakes-details.md; `retry: ktest_run: dash runs a background job, foregrounds it, and survives Ctrl-C`
-- [ ] **`cpu16_hostcheck.py`'s "16-bit through the JIT, real seed 3" FAILS EVERY RUN, 20 OF 3514 CASES** (2026-12-24, not in the gate; cause NOT established) -- details in test-flakes-details.md
-- [ ] **`midi_hostcheck.py` DOES NOT BUILD ITS DRIVER** (2026-12-24, every run, not in the gate) -- details in test-flakes-details.md
-- [ ] **`screenshot_test`'S SCREEN AND WINDOW CAPTURES FAIL EVERY RUN, 7 CHECKS** (2026-12-24, 3 of 3 runs, 876521a3a among them; cause NOT established) -- details in test-flakes-details.md
 - [ ] **`w16_gui_test`: THE GUEST STOPPED ANSWERING AS peek.exe EXITED, 1 RUN OF 2** (2026-12-24; cause NOT established) -- details in test-flakes-details.md
 - [ ] **THE `thread` KTEST "a ring-3 program can create, join and share with threads" FAILED 2 FULL `ktest_run`s** (2026-11-30 and 2026-12-03: `expected 0, got 2`, after a PROT_NONE fault not served) -- details in test-flakes-details.md; `retry: ktest_run: a ring-3 program can create, join and share with threads`
 - [ ] **`taskmgr_test`'s "...and High again, saved" FAILED 1 OF 3 RUNS** (2026-11-30, while virtio-balloon inflate/deflate was built: its first failure in the local history; the two runs after passed) -- details in test-flakes-details.md
@@ -113,7 +108,6 @@ before writing a rate here, and before believing an old one.
 - [ ] **`sleep_test`'s deadline checks FAIL NOW AND THEN under TCG WHERE THE HOST'S IDLE STATES CANNOT BE HELD** (a Claude Code cloud container: no `/dev/cpu_dma_latency`) -- details in test-flakes-details.md
 - [ ] **`disks_test.py`'s `Escape stops Disks' own pass, and nothing is reported` FAILS EVERY RUN** (2026-12-06, 3 runs in 3 at dd7abfbe+, KVM) -- details in test-flakes-details.md
 - [ ] **`diskmark_test.py`'s six `Choose folder` checks FAIL** (2026-12-18, 1 run at 82ee66ecf and 1 at 6feaffe0a) -- details in test-flakes-details.md
-- [ ] **`disks_resize_test.py`'s `the kernel says why it cannot shrink` FAILS: it expects a refusal shrinking no longer makes** (2026-12-18, since eeba558ee) -- details in test-flakes-details.md
 - [ ] **`paint_test.py` FAILS ONE CHECK IN ABOUT HALF ITS RUNS ALONE UNDER TCG, A DIFFERENT ONE EACH TIME.** -- details in test-flakes-details.md
 - [ ] **THE FULL GUI SUITE FAILS 2-4 TOOLS A RUN AT THE DEFAULT JOBS, A DIFFERENT SET EACH TIME.** -- details in test-flakes-details.md
 - [ ] **`title_text_test`'s "two 300-byte tab labels arrive whole" read two tabs with EMPTY labels** (`got [0, 0] bytes`) -- details in test-flakes-details.md
@@ -160,9 +154,7 @@ before writing a rate here, and before believing an old one.
 ## Seen once, cause never established
 
 - [ ] **`uitest_hostcheck.py --positive-control` FAILED 2 OF 2 RUNS on an UNCOVERED case** (2026-12-13) -- details in test-flakes-details.md
-- [ ] **`dos16_window_test`'s "Run with HIMEM only runs it again under HIMEM only" FAILED 1 OF 126 RUNS** (2026-12-13, 5d0119329) -- details in test-flakes-details.md
 - [ ] **`dos16_window_test`'s SECOND OF TWO BACK-TO-BACK Escs LEFT DRIVES' MENU OPEN, 2 OF 31 RUNS** (2026-12-14 at e1f4d73e, 2026-12-21 at 120bf7be: the greyed check read `Mount None`; the test now waits on each Esc; whether a key is lost is NOT established) -- details in test-flakes-details.md
-- [ ] **`dos16_window_test`'s JIT CHECKMARK CHECK FAILED 1 OF 2 RUNS: THE LOG NEVER SAID THE CODE WAS DROPPED** (2026-12-13; 147/147 on a rebuild after; cause NOT established) -- details in test-flakes-details.md
 - [ ] **`w16_gui_test`'s "the toolbar reports its Options button" FAILED 1 OF 4 RUNS: `gui resize 1200 380` LEFT RETRO LAUNCHER 666 PX TALL** (2026-12-19 at 6ccccfc96; 3/3 after; cause NOT established) -- details in test-flakes-details.md
 - [ ] **`pins_gui_test`'s TWO UNPIN CHECKS FAILED TOGETHER ONCE IN A FULL `gui_regress.py`** (2026-12-04 at f22c9b6c: the menu opened, the pin stayed; 3/3 alone) -- details in test-flakes-details.md
 - [ ] **`sleep_test`'s "a 200ms sleep is not wildly long" failed once inside a full `preflight.sh`** (2026-12-01, 6c5ad8d4 plus the `sa_mask` change, which this test does not reach) -- details in test-flakes-details.md
@@ -177,7 +169,6 @@ before writing a rate here, and before believing an old one.
 
 ## Every run -- reproducible
 
-- [ ] **`leave_test.py`'s `Notepad with its Options dialog open` AND THE CHECK AFTER IT FAIL** (2026-12-24: 2 runs in 2, 1 of them a clean 6dd1886e3; the test's F10, Right, o are the old menu bar's) -- details in test-flakes-details.md
 - [ ] **`disks_test.py`'s `Escape stops Disks' own pass, and nothing is reported` FAILS** (2026-12-24: 9 runs in 9, 2 of them at 7463ad029; the pass ran to its end) -- details in test-flakes-details.md
 - [ ] **UNDER `gui_regress.py --kvm`, `frame_pacing_test`'S LONE PRESS COMPOSES NO FRAME IN 1 RUN IN 6** (2026-11-25, 6 runs; 0 in 4 under TCG) -- details in test-flakes-details.md
 - [ ] **UNDER `gui_regress.py --kvm`, `desktop_entries_test` AND `fm_progress_test` FAIL EVERY RUN: THEIR FIXTURES ARE SIZED FOR TCG'S SPEED** (2026-11-25, 3 runs in 3 at 9640fcea and after, the tree before stage C included; both pass under TCG) -- details in test-flakes-details.md
@@ -193,7 +184,6 @@ before writing a rate here, and before believing an old one.
 - [ ] **`usb_test.py`'s NETD phase FAILS ITS THREE LEASE CHECKS in a Claude Code cloud container** -- details in test-flakes-details.md
 - [ ] **`browser_test.py`'s `an attachment downloads, and the Downloads flyout opens for it` FAILED IN 1 FULL `gui_regress.py` RUN OF 1 at 66c66994 on 2026-10-28** (`events None`, and `...into /home/user/Downloads, byte for byte` with it) -- details in test-flakes-details.md
 - [ ] **`damage_sweep.py --positive-control` FAILS ON ITS FIRST RUN AFTER A BOOT** -- details in test-flakes-details.md
-- [ ] **`gui click`s INJECTED BACK TO BACK ARE LOST: 81 IN A ROW REACH MINESWEEPER 23-33 TIMES.** -- details in test-flakes-details.md
 - [ ] **`vm.py exec` right after `vm.py start` returns NO OUTPUT for its first command.** -- details in test-flakes-details.md
 - [ ] **`usb_test.py`'s hub phase fails: the hub, the keyboard and mouse behind it, and a keystroke through it.** **PRE-EXISTING -- measured** 2026-09-28 with `predates.py` against `66620ea8`, which fails the same four checks (exit 1 both sides). Cause not established
 - [ ] **`remote_test.py`'s two tray checks (`hidden with nobody connected`, `clicking the item opens the flyout`) failed 5 runs in 7** -- details in test-flakes-details.md
@@ -368,8 +358,5 @@ Reproduce: `make clean-disk && make iso && python3 tools/runners/ondemand_sweep.
   harness rot, not the dynamic-userland change; cause not established.
 
 Reproduce: `python3 tools/tests/sweep/ansi_cursor_test.py` (boots its own guest).
-- [ ] **`glass_test`'s "frosted: the same edge is spread out" AND "wallpaper: a window beneath does not show through" FAIL EVERY RUN** (2026-12-23, 5 of 5 on the dev laptop, 2 of them at 089eed1e6; Start is not up in the picture; cause NOT established) -- details in test-flakes-details.md
 - [ ] **`browser_test`'s "...with its Forward" LOSES THE ALT+RIGHT SENT RIGHT AFTER A RELAUNCH** (2026-12-25: 3 of 9 runs, and 1 of 8 on 7568422b3's browser; once on 2026-12-23; cause NOT established) -- details in test-flakes-details.md
-- [ ] **`shadow_test`, `snap_test` AND `icons_test` FAIL EVERY RUN, 7, 1 AND 2 CHECKS** (2026-12-25, 2 of 2 runs, c31416249 among them; two are Notepad's tabs and toolbar under old offsets, the third the desktop's own menu -- likely the tests, NOT established) -- details in test-flakes-details.md
-- [ ] **`desktop_drop_test`, `desktop_menu_test`, `desktop_shell_test` AND `deskshell_test` FAIL EVERY RUN, 1, 2, 1 AND 2 CHECKS** (2026-12-25 under KVM, on c5ed910c7 alone too; three are Notepad's old File menu, the rest NOT established) -- details in test-flakes-details.md
 - [ ] **`dos16_hostcheck.py`'s "voodoo drawn on its own thread" RUNS OUT ITS 5 s ON A BUSY HOST** (2026-12-26: 3 of 1000 runs on 7846a3cc9, 16-40 side by side; 0 of 40 alone; cause NOT established) -- details in test-flakes-details.md

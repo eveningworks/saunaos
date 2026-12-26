@@ -422,7 +422,7 @@ def sampled_diff(a, b, box, skip, origin=(0, 0)):
 def overlay_checks(dbg, disk, out, qmp, skip):
     dbg.open_app("Calculator")
     dbg.settle()
-    dbg.open_app("Notepad")
+    dbg.plain_notepad()
     dbg.settle()
     time.sleep(0.8)
     # THE BASELINE: the screen before the overlay exists. Every capture
@@ -501,16 +501,20 @@ def overlay_checks(dbg, disk, out, qmp, skip):
             check("...and it is those pixels of the frozen frame", n == 0, f"{n} differ")
 
     # --- 7. Window: the target follows the pointer from window to window
-    wins = {x["title"]: x for x in dbg.windows()}
-    calc, note = wins.get("Calculator"), next((v for k, v in wins.items() if "Untitled" in k), None)
+    # A point on a Calculator that nothing over it covers: more than one is
+    # open, and Notepad may lie exactly on the last.
+    wins = dbg.windows()   # bottom to top
+    note = next((x for x in wins if "Untitled" in x["title"]), None)
+    calc, cx, cy = None, 0, 0
+    for i, x in enumerate(wins):
+        for px, py in ((x["x"] + 8, x["y"] + 8), (x["x"] + x["w"] - 8, x["y"] + x["h"] - 8)):
+            if x["title"] == "Calculator" and not calc and not any(
+                    o["x"] <= px < o["x"] + o["w"] and o["y"] <= py < o["y"] + o["h"] for o in wins[i + 1:]):
+                calc, cx, cy = x, px, py
     c = open_overlay(dbg)
-    if check("PrtSc a third time", c is not None) and calc and note:
+    if check("PrtSc a third time, a Calculator and Notepad in sight", c is not None and calc and note):
         dbg.send("gui key w")
         dbg.settle()
-        # A point on Calculator that Notepad, opened over it, does not cover.
-        cx, cy = calc["x"] + 8, calc["y"] + 8
-        if note["x"] <= cx < note["x"] + note["w"] and note["y"] <= cy < note["y"] + note["h"]:
-            cx, cy = calc["x"] + calc["w"] - 8, calc["y"] + calc["h"] - 8
         dbg.warp_cursor(qmp, cx, cy)
         time.sleep(0.6)
         a = rect_of(layout(dbg), "selection")

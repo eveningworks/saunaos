@@ -429,13 +429,7 @@ def check_hover_and_glass(dbg, qmp, res, tmp):
 
 
 def check_app_popup_corners(dbg, qmp, res, tmp):
-    dbg.send("gui open Notepad")
-    w = None
-    for _ in range(20):
-        w = dbg.window("Untitled - Notepad")
-        if w:
-            break
-        time.sleep(0.3)
+    w = dbg.plain_notepad()
     if not w:
         res.check("app popup: Notepad opened", False)
         return
@@ -474,13 +468,7 @@ def check_app_popup_corners(dbg, qmp, res, tmp):
 def notepad_file_menu_h(dbg, qmp):
     """Open Notepad's File menu, return its popup surface's height, close
     both again. 0 when it did not open."""
-    dbg.send("gui open Notepad")
-    w = None
-    for _ in range(20):
-        w = dbg.window("Untitled - Notepad")
-        if w:
-            break
-        time.sleep(0.3)
+    w = dbg.plain_notepad()
     if not w:
         return 0
     menu = dbg.widgets("Untitled - Notepad").get("menu") or {}
