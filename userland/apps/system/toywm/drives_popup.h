@@ -13,5 +13,6 @@ void drives_frame(void);       // per frame: the list the worker read
 int  drives_tray_hidden(void); // the shell drew no item for it (wm_tray.h)
 int  drives_disk_count(void);  // sticks, not volumes
 unsigned drives_self_opens(void);   // times it opened itself since the desktop started
+int drives_mounted_count(void);     // stick volumes this list has seen mounted
 
 #endif // WM_DRIVES_POPUP_H

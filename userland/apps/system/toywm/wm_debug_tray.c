@@ -213,7 +213,9 @@ void cmd_drives(struct dbg_out *o, int json) {
     if (json) {
         // The rows and their count are the card's (`diag start cards drives`):
         // this list is read on its own clock and may be a poll behind.
-        dbg_out_printf(o, "{\"open\":%s,\"self_opens\":%u,", jbool(open), drives_self_opens());
+        // "mounted" is THIS list's: what a stick's notices are worded from.
+        dbg_out_printf(o, "{\"open\":%s,\"self_opens\":%u,\"mounted\":%d,", jbool(open), drives_self_opens(),
+                       drives_mounted_count());
         tray_json(o, WIN_CARD_DRIVES);
         dbg_out_write(o, "}\r\n");
         return;

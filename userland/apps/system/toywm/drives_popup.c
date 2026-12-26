@@ -28,6 +28,7 @@ struct nameset { char (*v)[64]; int n, cap; };
 static struct nameset g_mounted, g_plugged;
 
 static uint32_t g_event_seq;     // the newest device event already read
+static int g_list_owed;          // an event no list has been asked for since
 static unsigned g_self_opens;    // `gui drives`: a card that closed again still counted
 
 // --- name sets -------------------------------------------------------------
@@ -107,6 +108,7 @@ static void read_events(void) {
         }
         ulogf("wm: drives: %s %s\n", disk, e.kind == QUERY_DEVEV_EJECTED ? "ejected" : "removed");
     }
+    if (newest != g_event_seq) g_list_owed = 1;
     g_event_seq = newest;
 }
 
@@ -121,18 +123,17 @@ static struct list_job {
     int n;
 } g_list_job;
 static unsigned long long g_list_gen;
-static int g_list_asked;
 
 static void list_run(struct uworker_job *j) {
     struct list_job *l = (struct list_job *)j;
     l->n = udrive_list(&l->v);
 }
 
-static void ask_list(int events) {
+static void ask_list(void) {
     unsigned long long gen = sys_fs_generation();
-    if (uworker_busy(&g_list_job.job) || (g_list_asked && gen == g_list_gen && !events)) return;
+    if (uworker_busy(&g_list_job.job) || (gen == g_list_gen && !g_list_owed)) return;
     g_list_gen = gen;
-    g_list_asked = 1;
+    g_list_owed = 0;
     g_list_job.job.run = list_run;
     uworker_submit(&g_list_job.job);
 }
@@ -166,9 +167,14 @@ static int apply_list(struct udrive *v, int n) {
 // The worker's answer, when there is one. TAKEN EVERY FRAME (drives_frame()),
 // not at the once-a-second poll: a job left DONE counts as pending, and
 // `gui sync` waits for pending jobs -- every settle() waited up to a second.
+//
+// THE EVENTS FIRST, AGAIN: a list asked before a stick came may be read after
+// it and hold it, mounted -- applied with its event unread, the stick was
+// filed as old news and its card never opened.
 static int g_arrived;
 static int read_list(void) {
     if (!uworker_take(&g_list_job.job)) return 0;
+    read_events();
     struct udrive *v = g_list_job.v;
     g_list_job.v = 0;
     return apply_list(v, g_list_job.n);
@@ -177,11 +183,10 @@ static int read_list(void) {
 void drives_frame(void) { g_arrived |= read_list(); }
 
 void drives_poll(void) {
-    uint32_t seq = g_event_seq;
     read_events();
     int arrived = read_list() | g_arrived;
     g_arrived = 0;
-    ask_list(seq != g_event_seq);
+    ask_list();
 
     // OPENS ITSELF on an arrival, unless a menu or dialog is up -- the person
     // is in the middle of something, and the item is there. Asked of the
@@ -211,3 +216,4 @@ int drives_tray_hidden(void) {
     return !tray_key_rect(WIN_CARD_DRIVES, &x, &y, &w, &h);
 }
 unsigned drives_self_opens(void) { return g_self_opens; }
+int drives_mounted_count(void) { return g_mounted.n; }
