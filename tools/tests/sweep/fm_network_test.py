@@ -232,13 +232,13 @@ def main():
                 dc.key("0x0d")
                 for _ in range(30):
                     props += "\n".join(dc.logs("properties:"))
-                    if "properties: row Space=" in props:
+                    if "properties: bar " in props:
                         break
                     time.sleep(0.5)
             res.check("Properties on a share's row opens its volume page: address, state, sign-in",
                       "properties: volume /net/media share" in props
                       and f"properties: row Address=smb:{base}/media" in props
-                      and "properties: row Status=Connected" in props
+                      and "\u00b7 connected" in props and "properties: bar " in props
                       and f"properties: row Signed in as={srv.USER}" in props, props[-400:])
             for w2 in dc.windows():
                 if w2["title"].endswith(" Properties"):

@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 16 | 8 |
 | [Storage](#storage) | 97 | 88 |
-| [The GUI](#the-gui) | 274 | 470 |
+| [The GUI](#the-gui) | 273 | 471 |
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 56 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 49 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **711** | **1205** |
+| **Total** | **710** | **1206** |
 <!-- END at-a-glance -->
 
 
@@ -669,7 +669,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 **Needs:** nothing. Picked 2026-12-17 from mockups (B, one bar; then H2, Home is the folder).
 
-**Status (2026-12-27; `files:`):** last shipped: Properties in cards, with "What takes the space" for a folder, and the details pane alike (`docs/decisions/gui-desktop.md`); before it a folder chooser takes the path typed into its field, and a "Places" heading over the places column. Next: a disk's and a share's Properties in the same cards (picked).
+**Status (2026-12-27; `files:`):** last shipped: a disk's and a share's Properties in cards, the bar the whole disk and its largest folders on it (`docs/decisions/gui-desktop.md`), the details pane alike; before it Properties in cards for files and folders, with "What takes the space". Next: not picked -- the items below.
 
 - [ ] The File Manager's home page in the file chooser at ~ (F1 lists the folder there)
 - [ ] The selection bar in Image Viewer's strip and Paint's layers -- `uui_selbar` is generic; the File Manager is its one caller
@@ -726,7 +726,6 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] More details columns -- Dimensions, Created, Owner
 - [ ] A personal folder's Location: move it from its Properties, written to `~/.config/user-dirs.conf` -- Windows' Location tab
 - [ ] The left pane's menu from the keyboard -- the Menu key and Shift+F10 open it on the selected row
-- [ ] A disk's and a share's Properties in cards, with what is on the disk -- picked, A of two mockups
 - [ ] Sign in to a share from its Properties window -- the sign-in dialog lives in the File Manager today
 - [ ] Open a `.log` from the File Manager in the Log Viewer -- Notepad claims `.log` today, and two `Handles` claims have no rule
 - [ ] Resizable columns in the Log Viewer -- `uui_loglist` is its own list, not `uui_table`
@@ -748,7 +747,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] The Terminal's selection is DROPPED when the text scrolls under it, rather than following it
 - [ ] Dragging a Terminal selection past the edge scrolls only while the pointer MOVES -- autoscroll needs a tick this window has not got
 
-*53 done -- [roadmap-done.md](roadmap-done.md#desktop-productivity-apps)*
+*54 done -- [roadmap-done.md](roadmap-done.md#desktop-productivity-apps)*
 
 ### A web browser
 **Needs:** nothing for stages 0-1. `docs/design/browser-design.md` stages it; NetSurf at a pinned master commit, chosen 2026-10-12.

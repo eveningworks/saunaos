@@ -471,7 +471,25 @@ int sys_query_field_get(const char *qualified, unsigned long long *out_value, un
     return fail(-2);
 }
 
+static struct query_fsinfo g_mounts[8];
+static unsigned g_nmounts;
+
+void uitest_mount(const char *point, unsigned long long used, unsigned long long total) {
+    if (g_nmounts == sizeof g_mounts / sizeof g_mounts[0]) { uitest_report(0, "uitest_mount: room for one more"); return; }
+    struct query_fsinfo *m = &g_mounts[g_nmounts++];
+    strlcpy(m->point, point, sizeof m->point);
+    strlcpy(m->name, "tfs3", sizeof m->name);
+    m->flags = QUERY_FS_MOUNTED | QUERY_FS_PERSISTENT;
+    m->used_bytes = used;
+    m->total_bytes = total;
+}
+
 int sys_query_record(unsigned cls, unsigned index, void *out, unsigned len) {
+    if (cls == QUERY_FSINFO && g_nmounts && len >= sizeof g_mounts[0]) {
+        if (index >= g_nmounts) return 0;
+        memcpy(out, &g_mounts[index], sizeof g_mounts[0]);
+        return (int)sizeof g_mounts[0];
+    }
     if (cls == QUERY_PROVIDERS && len >= sizeof(struct query_provider_info)) {
         int p = provider_at(index);
         if (p < 0) return 0;
@@ -822,6 +840,7 @@ unsigned geteuid(void) { return uitest_euid >= 0 ? (unsigned)uitest_euid : getui
 void sys_spawn_opts_init(struct sys_spawn_opts *o) { memset(o, 0, sizeof *o); }
 int sys_spawn_opts(const char *path, const struct sys_spawn_opts *o) { (void)path; (void)o; return fail(-38); }
 int sys_spawn(const char *path, const char *args, int stdout_fd) { (void)path; (void)args; (void)stdout_fd; return fail(-38); }
+int sys_pipe(int fds[2]) { (void)fds; return fail(-38); }
 int sys_waitpid(int pid, int *out_code) { (void)pid; (void)out_code; return fail(-10); }   // ECHILD
 
 // The names a decoder shows beside a failure, for the codes a case's events

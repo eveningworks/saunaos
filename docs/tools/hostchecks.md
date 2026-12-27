@@ -133,7 +133,8 @@ the rest in the sweep. Each stays a standalone script with its own
   case's to declare**: `uitest_setting()` answers a GET by name,
   `uitest_kernel_setting()` also lists it in the kernel registry's COUNT
   and INFO (an INT refused outside its range), `uitest_fact()` a scalar
-  fact by `<provider>.<field>`, and `uitest_file()` writes any guest file
+  fact by `<provider>.<field>`, `uitest_mount()` a mounted volume, and
+  `uitest_file()` writes any guest file
   -- a declaration in `/etc/settings.d/<ns>.conf` (the tree's
   `/usr/share/settings` is left out, so no setting exists unless a case
   declares one), a person's `~/.config`. **`/etc`

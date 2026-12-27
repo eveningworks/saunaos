@@ -1215,9 +1215,11 @@ from the default (a sound card, a USB mouse, `--reboot`).
   app's `files: placemenu <kind> <path> rows a|b|-|c` line AND the popup
   laid out; Move down, Rename pin and Unpin read back from
   `~/.config/places.conf`; Properties on System opens the VOLUME page
-  (`ui/uui_volinfo.h`) whose ring is sampled all round its middle circle
-  in the window's pixels (`properties: layout ring x y d`, content-
-  relative); the details pane at `/` logs `files: details volume /
+  (`uui_fileinfo_set_volume()`), its bar sampled in the window's pixels
+  (`properties: bar x y w h`, content-relative): a folder's colour first,
+  the pale free part near its end; `/usr` is what `du` says, a big folder
+  put in `/tmp`, another volume, is not listed, and a folder's row opens its
+  own Properties; the details pane at `/` logs `files: details volume /
   button Open in Disks`; Places as ONE list -- a default unpinned and
   restored, a row DRAGGED above Home and a folder dragged from the pane
   into a gap, each read back from `~/.config/places.conf`. **A row is found
@@ -1225,7 +1227,7 @@ from the default (a sound card, a USB mouse, `--reboot`).
   dragged folder is `0pin`, the first row in any sort order; the tool turns
   on Options' Show system drives, as `/tmp`'s row is one it hides.
   `--positive-control` aims Properties at `/home/user`, a folder, which gets
-  the file page and no ring: that check reddens. Then a VOLUME dragged
+  the file page: those checks redden. Then a VOLUME dragged
   above System (the `dev:` lines and the tree) and one dragged into Places
   landing nowhere. The drag checks were shown red by `mutate.py` -- every
   gap refused in `places_can_insert()`, and volumes made undraggable in

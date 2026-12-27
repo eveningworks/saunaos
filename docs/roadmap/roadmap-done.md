@@ -857,6 +857,7 @@ them by title.
 - [x] Select and copy in the Markdown page (`uui_markdown`): Notepad's Read and the preview show text nobody can select
 - [x] Ctrl+Left and Ctrl+Right move by a word in a text field and in Notepad, with Shift selecting -- only `/bin/tosh`'s line has them
 - [x] Reorder tabs by dragging along the strip, the title bar's and the toolkit's
+- [x] ~~A disk's and a share's Properties in cards~~ DONE 2026-12-27 -- one bar with the largest folders on it (`uui_fileinfo_set_volume()`), the details pane alike
 
 ### A web browser
 

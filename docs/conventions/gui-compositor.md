@@ -2868,7 +2868,10 @@ real scanout hardware does. Do not write a pixel assertion for one.
     while you watch, and **"What takes the space"**: its largest folders
     on one bar. The folders still to read are a list that grows, the last
     found read first; what could not be read is still REPORTED ("at least
-    4.2 MB"). It is NOT single-instance:
+    4.2 MB"). **The count stays on the folder's own volume**: a mount
+    point below it is a folder, what is mounted there is not counted. A
+    MOUNT POINT itself gets the volume's page -- how full, of what, a
+    share's state -- from the same widget. It is NOT single-instance:
     two files have two sets of properties, and comparing them is why you
     open the second. **Its facts are `media/ufileinfo.h` and its view is
     `uui_fileinfo`**, the widget the File Manager's details pane draws

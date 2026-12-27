@@ -28,6 +28,8 @@ static struct todo { char *path; int sub; } *g_todo;
 static int g_ntodo, g_todo_cap;
 static struct ufi_share *g_subs;             // `name` owned here
 static int g_nsubs;
+static char (*g_mounts)[sizeof ((struct query_fsinfo *)0)->point];   // the mount points when the walk began
+static int g_nmounts;
 
 static void walk_reset(void) {
     while (g_ntodo) free(g_todo[--g_ntodo].path);
@@ -45,6 +47,23 @@ static void push(struct ufileinfo *fi, const char *path, int sub) {
     char *p = strdup(path);
     if (!p) { fi->overflow = 1; return; }
     g_todo[g_ntodo++] = (struct todo){ p, sub };
+}
+
+static void read_mounts(void) {
+    struct query_fsinfo q;
+    g_nmounts = 0;
+    QUERY_FOREACH(QUERY_FSINFO, q, i) {
+        if (!(q.flags & QUERY_FS_MOUNTED)) continue;
+        void *g = realloc(g_mounts, sizeof *g_mounts * (size_t)(g_nmounts + 1));
+        if (!g) return;
+        g_mounts = g;
+        strlcpy(g_mounts[g_nmounts++], q.point, sizeof *g_mounts);
+    }
+}
+
+static int is_mount(const char *path) {
+    for (int i = 0; i < g_nmounts; i++) if (!strcmp(g_mounts[i], path)) return 1;
+    return 0;
 }
 
 static int add_sub(const char *name) {
@@ -70,6 +89,7 @@ int ufileinfo_walk(struct ufileinfo *fi, int steps) {
             if (!k_path_join(t.path, ents[i].name, child, sizeof child)) { fi->overflow = 1; continue; }
             if (ents[i].is_dir) {
                 fi->dirs++;
+                if (is_mount(child)) continue;   // another volume's: not what this one holds
                 push(fi, child, top ? add_sub(ents[i].name) : t.sub);
             } else {
                 fi->files++;
@@ -213,6 +233,7 @@ int ufileinfo_load(struct ufileinfo *fi, const char *path, unsigned what) {
         if (what & UFI_DETAILS) fi->details = details(path, &fi->st);
     } else if (what & UFI_WALK) {
         walk_reset();
+        read_mounts();
         push(fi, path, -1);
         fi->walking = 1;
     }

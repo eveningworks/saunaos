@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The File Manager's left pane menus (userland/apps/apps/files/fm_places.c) and the
-volume card they and the details pane open (ui/uui_volinfo.h).
+volume cards they and the details pane open (ui/uui_fileinfo.h).
 
 1. **Every kind of row has its own menu** -- a named place, Recent, the
    Recycle Bin, a pin at each end of the list, a disk volume, a volume
@@ -17,22 +17,22 @@ volume card they and the details pane open (ui/uui_volinfo.h).
    back from the file.
 4. **Properties on a volume opens the volume page**: the window is
    titled "System Properties", logs the volume's rows, and DRAWS its
-   used/free ring -- track grey or the CREATE green all round the
-   middle of the ring's own box (a broken ring passes every log check).
+   bar -- its first pixels a folder's colour, its end the pale free part
+   (a blank bar passes every log check). /usr is what `du` says, a big
+   folder in /tmp is not listed, and a folder's row opens its Properties.
 5. **The details pane describes a volume's root as the volume** -- its
    card, with "Open in Disks" for its button.
 
 `--positive-control` aims step 4 at a FOLDER that is not a mount point:
-its Properties is the file page, so the ring check must go red.
+its Properties is the file page, so the checks of step 4 must go red.
 """
 
 RUNNER = {
     "name": "placesmenu",
-    "covers": "left-pane menus: one per row kind, move/rename/unpin, a volume's Properties ring, its details card",
+    "covers": "left-pane menus: one per row kind, move/rename/unpin, a volume's Properties and what fills it, its details card",
 }
 
 import argparse
-import math
 import os
 import re
 import sys
@@ -50,8 +50,7 @@ import port_guard  # noqa: E402
 from harness import Results, poll  # noqa: E402
 
 PA, PB = "/home/user/pin-a", "/home/user/pin-b"
-GREEN = (44, 122, 61)        # utheme's UTHEME_ACT_CREATE: a disk volume's meter
-TRACK = (205, 205, 210)      # utheme's separator: the ring's unused part
+BIG = "/tmp/fmplaces.big"
 
 
 def run(dbg, qmp, res, positive_control):
@@ -281,7 +280,10 @@ def run(dbg, qmp, res, positive_control):
               [x for x in after if not x.startswith("dev:")] == [x for x in before if not x.startswith("dev:")]
               and "/tmp" not in after, f"before={before} after={after}")
 
-    # 4. Properties of a volume: the volume page, ring drawn
+    # 4. Properties of a volume: the volume page, and what fills it.
+    # A copy of /tests in /tmp, another volume: a count that went into it
+    # would list tmp among the largest folders.
+    sh(f"cp -r /tests {BIG}")
     target = "/home/user" if positive_control else "/"
     title = "home Properties" if positive_control else "System Properties"
     dbg.logs("properties:")
@@ -289,35 +291,46 @@ def run(dbg, qmp, res, positive_control):
     got, pop = rclick_row(lay, row_of(lay, target))
     pick(pop, got[2] if got else "", "Properties")
     pw = dbg.wait_window(title, timeout=15) and dbg.window_settled(title)   # the WM may still fit it
-    # The log is another wire than the window list: wait for the ring's line.
+    # The log is another wire than the window list: wait for the count's last line.
     seen = []
-    poll(lambda: seen.extend(dbg.logs("properties:")) or "properties: layout ring" in "\n".join(seen),
-         10 if pw else 0, step=0.1)
+    poll(lambda: seen.extend(dbg.logs("properties:")) or "properties: space - " in "\n".join(seen),
+         30 if pw else 0, step=0.1)
+    dbg.settle(0.3)
+    seen.extend(dbg.logs("properties:"))
     logs = "\n".join(seen)
-    ring = re.findall(r"properties: layout ring (\d+) (\d+) (\d+)", logs)
+    space = {n: int(v) for n, v in re.findall(r"properties: space (.+) (\d+)$", logs, re.M)}
+    bar = re.findall(r"properties: bar (\d+) (\d+) (\d+) (\d+)$", logs, re.M)
+    rows = {n: tuple(map(int, r.split())) for n, r in re.findall(r"properties: share (.+) (\d+ \d+ \d+ \d+)$", logs, re.M)}
+    def du(path):
+        m = re.search(r"(\d+)", sh(f"du -sb {path}"))
+        return int(m.group(1)) if m else -1
     shot = os.path.join(tempfile.mkdtemp(prefix="fmplaces."), "props.png")
-    inked = total = 0
-    if pw and ring:
+    first = last = None
+    if pw and bar:
+        dbg.warp_cursor(qmp, 5, 5, settle=False)
         qmp.screenshot(shot)
-        x, y, d = (int(v) for v in ring[-1])
-        # The app's layout log is content-relative.
-        box = (pw["content"]["x"] + x, pw["content"]["y"] + y, d, d)
-        # THE ANNULUS ITSELF is track grey or the used colour: sample its
-        # middle circle, where a drawn ring cannot be anything else.
+        x, y, w, h = (int(v) for v in bar[-1])   # content-relative
         im = Image.open(shot).convert("RGB")
-        cx, cy, rm = box[0] + d / 2, box[1] + d / 2, d / 2 * 0.8
-        for k in range(72):
-            px = im.getpixel((int(cx + rm * math.cos(k * math.pi / 36)), int(cy + rm * math.sin(k * math.pi / 36))))
-            total += 1
-            if any(all(abs(px[i] - c[i]) <= 12 for i in range(3)) for c in (GREEN, TRACK)):
-                inked += 1
-    res.check("Properties on System is the volume page, its ring drawn",
+        cy = pw["content"]["y"] + y + h // 2
+        first = im.getpixel((pw["content"]["x"] + x + 3, cy))
+        last = im.getpixel((pw["content"]["x"] + x + w - w // 8, cy))
+    res.check("Properties on System is the volume page, its bar drawn: a folder's colour, then the pale free part",
               pw is not None and "properties: volume / local" in logs
-              and "properties: row Filesystem=" in logs and total and inked >= total * 9 // 10,
-              f"window={pw is not None} ring={ring[-1:] if ring else None} inked={inked}/{total} "
+              and "properties: row Filesystem=" in logs and first and first[2] > first[0] + 40
+              and min(last) > 215, f"window={pw is not None} bar={bar[-1:]} first={first} last={last} "
               f"shot={shot} logs={logs[-200:]!r}")
-    if pw:
-        dbg.close_window(title)
+    usr, big, least = du("/usr"), du(BIG), min([v for n, v in space.items() if n != "-"] or [0])
+    res.check("...what fills it: /usr as du has it, and not what is in /tmp, another volume, though it is larger than one listed",
+              space.get("usr") == usr and "tmp" not in space and big > least > 0, f"{space} du /usr {usr} {BIG} {big}")
+    if pw and "usr" in rows:
+        x, y, w, h = rows["usr"]
+        dbg.send("gui click %d %d" % (pw["content"]["x"] + x + w // 2, pw["content"]["y"] + y + h // 2))
+    res.check("...and a click on a folder opens its own Properties", "usr" in rows
+              and dbg.wait_window("usr Properties", 8) is not None, f"rows={rows}")
+    sh(f"rm -r {BIG}")
+    for t in ("usr Properties", title):
+        if any(w["title"] == t for w in dbg.windows()):
+            dbg.close_window(t)
 
     # 5. the details pane at a volume's root
     dbg.logs("files:")
@@ -346,7 +359,7 @@ def main():
     ap.add_argument("--in-gui", action="store_true")
     ap.add_argument("--logs", default=None)
     ap.add_argument("--positive-control", action="store_true",
-                    help="aim Properties at a folder: the ring check must fail")
+                    help="aim Properties at a folder: the volume checks must fail")
     args = ap.parse_args()
     port_guard.resolve_instance(args, "fm_places_menu_test")
     res = Results()

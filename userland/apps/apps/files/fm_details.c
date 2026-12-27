@@ -15,7 +15,6 @@
 #include "media/icon_cache.h"
 #include "media/ufileinfo.h"
 #include "ui/uui_fileinfo.h"
-#include "ui/uui_volinfo.h"
 #include "net/uvolinfo.h"
 #include "userfs_abi.h"
 #include "base/ulog.h"
@@ -35,13 +34,12 @@ static struct ufileinfo g_fi;
 static struct uui_fileinfo g_info;
 static char *g_fi_key;   // path + mtime it was read for (heap); NULL: no item shown
 
-// A VOLUME'S ROOT WITH NOTHING SELECTED is described as the volume -- its
-// card, shared with Properties (ui/uui_volinfo.h) -- not as a folder:
+// A VOLUME'S ROOT WITH NOTHING SELECTED is described as the volume, as
+// Properties does (uui_fileinfo_set_volume()), not as a folder:
 // what "/net/media" is, is a share of //nas/media. Re-read at most once
 // a second, since a share's state and every volume's free space move on
 // their own and this runs on every paint.
 static struct uvolinfo g_vol;
-static struct uui_volinfo g_vcard;
 static int g_vol_on;
 static unsigned long long g_vol_ns;
 
@@ -84,7 +82,7 @@ static void forget(void) {
 // picture's headers are a file read, and this runs on every paint.
 static void refresh(void) {
     static int inited;
-    if (!inited) { uui_fileinfo_init(&g_info); g_info.compact = 1; uui_volinfo_init(&g_vcard, &g_vol, 1); inited = 1; }
+    if (!inited) { uui_fileinfo_init(&g_info); g_info.compact = 1; inited = 1; }
     const struct ulist_entry *e;
     g_vol_on = 0;
     char *path = described(&e);
@@ -96,7 +94,13 @@ static void refresh(void) {
             if (!uvolinfo_load(path, &g_vol)) g_vol.point[0] = '\0';
             else if (strcmp(g_vol.point, path)) g_vol.point[0] = '\0';
         }
-        if (!strcmp(g_vol.point, path)) { g_vol_on = 1; forget(); free(path); return; }
+        if (!strcmp(g_vol.point, path)) {
+            g_vol_on = 1;
+            uui_fileinfo_set_volume(&g_info, &g_vol, 0);
+            forget();
+            free(path);
+            return;
+        }
     }
     char *key = 0;
     // The mounts' signature too: a disc image's facts say whether it is mounted.
@@ -127,8 +131,7 @@ static void refresh(void) {
 // at one width and drawn at the other ends up under the buttons.
 static int card_w(void) { return g_dw - 1; }
 static int buttons_y(void) {
-    if (g_vol_on) return g_dy + uui_volinfo_height(&g_vcard, card_w()) + 4;
-    if (g_fi_key) return g_dy + uui_fileinfo_height(&g_info, card_w()) + 4;
+    if (g_vol_on || g_fi_key) return g_dy + uui_fileinfo_height(&g_info, card_w()) + 4;
     return g_dy + PAD + (g_dw - 2 * PAD) * 3 / 5 + 10 + 3 * line_h() + 8 + 2 * line_h() + 10;
 }
 
@@ -136,7 +139,6 @@ void details_layout(int x, int y, int w, int h) {
     g_dx = x; g_dy = y; g_dw = w; g_dh = h;
     refresh();
     uui_fileinfo_set_geometry(&g_info, x + 1, y, card_w(), uui_fileinfo_height(&g_info, card_w()));
-    g_vcard.x = x + 1; g_vcard.y = y; g_vcard.w = card_w(); g_vcard.h = uui_volinfo_height(&g_vcard, card_w());
     static const char *const VERB[] = { "Open", "Disconnect", "Sign in...", "Open in Disks", "Eject" };
     // A disc image not mounted: its first verb mounts it (Open then goes there).
     g_dp_open.label = g_vol_on ? VERB[vol_act()]
@@ -243,8 +245,7 @@ void details_draw(struct ugfx_surface *s) {
     struct ugfx_clip saved;   // intersected: a partial frame's clip stays
     ugfx_clip_save(s, &saved);
     ugfx_clip_intersect(s, g_dx, g_dy, g_dw, g_dh);
-    if (g_vol_on) uui_volinfo_draw(s, &g_vcard);
-    else if (g_fi_key) uui_fileinfo_draw(s, &g_info);
+    if (g_vol_on || g_fi_key) uui_fileinfo_draw(s, &g_info);
     else draw_marked(s, bg);
     ugfx_clip_restore(s, &saved);
 }

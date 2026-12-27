@@ -52,9 +52,10 @@ void uvolinfo_name(const char *point, char *out, int cap);
 const char *uvolinfo_state_text(int state);
 // "smb://nas/media" for a share, the mount point for a volume.
 void uvolinfo_address(const struct uvolinfo *v, char *out, int cap);
-// "Network share - read-only" / "Volume - tfs3 on ata0p2".
-void uvolinfo_kind_text(const struct uvolinfo *v, char *out, int cap);
-// The facts, in display order; how many.
+// One line under its name: "Disk · tfs3 · 118.2G", "Network share on nas ·
+// connected"; `brief`, for a narrow pane, "Disk · tfs3", "On nas · connected".
+void uvolinfo_kind_text(const struct uvolinfo *v, int brief, char *out, int cap);
+// The facts beyond that line and uvolinfo_space_text(), in display order; how many.
 int uvolinfo_rows(const struct uvolinfo *v, struct uvolinfo_row *out, int cap);
 // "1.1T free of 3.6T", or "" when the size is not known.
 void uvolinfo_space_text(const struct uvolinfo *v, char *out, int cap);

@@ -5,7 +5,9 @@
 // and the File Manager's details pane show (ui/uui_fileinfo.h draws them).
 // Its type and what opens it, a picture's size and encoding from its
 // headers, a sound's tags, the volume it lives on, and -- walked a few
-// directories at a time -- a folder's recursive size.
+// directories at a time -- a folder's recursive size. The walk STAYS ON
+// THE FOLDER'S OWN VOLUME, as Nautilus' does: a mount point below it counts
+// as a folder, what is mounted there not at all (`du` goes in).
 //
 // ONE FOLDER WALK PER PROCESS: what it has still to read is this file's
 // static, so a second ufileinfo_load() of a folder restarts the walk for

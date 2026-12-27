@@ -305,7 +305,7 @@ Private seams of a split module, not for apps: `ttf_internal.h`, `uimg_jpeg_int.
 | `uui_entrylist.h` | uui_entrylist -- a scrolling list of ENTRIES, each a title with a dim line under it (a page and its address, a file and its folder), grouped under HEADINGS ("Today", "Yesterday"): a click opens an... |
 | `uui_expander.h` | AN EXPANDER CARD: a header row -- a bold title, an optional line under it, a chevron at the right -- and, while it is open, the caller's rows INSIDE the same card under a hairline: WinUI's Settings... |
 | `uui_filedialog.h` | uui_filedialog -- THE OPEN/SAVE DIALOG every app uses: a window of its own, in the File Manager's shape (one bar, the places column, the listing, the name and type rows). |
-| `uui_fileinfo.h` | uui_fileinfo -- a file's preview and facts, drawn from a struct ufileinfo (media/ufileinfo.h), in CARDS (the maintainer's A, 2026-12-27): a dark BAND with its picture or icon, its name and one line... |
+| `uui_fileinfo.h` | uui_fileinfo -- a file's preview and facts, or a mounted volume's, drawn from a struct ufileinfo (media/ufileinfo.h) or a struct uvolinfo (net/uvolinfo.h), in CARDS (the maintainer's A, 2026-12-27)... |
 | `uui_fileview.h` | --- fileview: a directory, as a widget ------------------------------- |
 | `uui_fileview_desk.h` | A DESKTOP OVER A FOLDER: uui_fileview's fourth mode (UUI_FILEVIEW_DESK), its icons standing where the person put them, over whatever picture is already on the surface. |
 | `uui_filterbar.h` | uui_filterbar -- A ROW OF FILTER PILLS, "Field relation value" ("Process is notepad", "Result is not SUCCESS", "Path begins with /home"), each with an x that removes it, then "+ Add". |
@@ -417,7 +417,6 @@ Private seams of a split module, not for apps: `ttf_internal.h`, `uimg_jpeg_int.
 | `uui_undo.h` | uui_undo -- an edit HISTORY for editable text: what Ctrl+Z and Ctrl+Y step through, for every buffer the shared edit core (ui/uui_edit.h) drives. |
 | `uui_verbs.h` | THE ICON AND COLOUR EACH VERB IS DRAWN WITH, in every menu that offers it -- the File Manager's, the desktop's -- so Copy is one picture in one colour wherever it appears (freedesktop's icon naming... |
 | `uui_video.h` | uui_video -- a playing video's picture: the frame media/uvid_play.h says is due, scaled into the widget's rect, letterboxed (`fit`) or cropped to fill it (`cover`, a wallpaper's placement). |
-| `uui_volinfo.h` | uui_volinfo -- a mounted volume's or network share's card, drawn from a struct uvolinfo (net/uvolinfo.h): its icon, name and kind, its facts as label/value rows, and how full it is. |
 | `uui_webview.h` | A WEB PAGE IN A WIDGET, drawn by another process: each view starts its own /bin/webcontent (NetSurf), which paints the page into shared memory this widget copies from, and hears the person's input... |
 | `uui_widget.h` | uui_widget_ops -- the ONE table a widget exports to be handled generically: laid out, drawn, hit-tested, focused. |
 | `uui_wizard.h` | uui_wizard -- a whole window of steps: a RAIL listing them on the left, the current step's page on the right under "STEP 2 OF 7" and its title, Back and Next in a bar along the bottom, and an optio... |

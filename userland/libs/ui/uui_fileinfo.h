@@ -1,13 +1,18 @@
 #ifndef UUI_FILEINFO_H
 #define UUI_FILEINFO_H
 
-// uui_fileinfo -- a file's preview and facts, drawn from a struct
-// ufileinfo (media/ufileinfo.h), in CARDS (the maintainer's A, 2026-12-27):
+// uui_fileinfo -- a file's preview and facts, or a mounted volume's,
+// drawn from a struct ufileinfo (media/ufileinfo.h) or a struct uvolinfo
+// (net/uvolinfo.h), in CARDS (the maintainer's A, 2026-12-27):
 // a dark BAND with its picture or icon, its name and one line about it;
 // under it a card of facts, each said once; for a folder "What takes the
 // space"; and the app's own cards, a line each that says how things are
 // and opens in place. Properties shows all of it; the File Manager's
 // details pane the COMPACT form -- the band and the card of facts.
+//
+// A VOLUME'S FIRST CARD IS HOW FULL IT IS: used and free over a bar that is
+// the whole disk, its largest folders in colour when they were counted, a
+// row each. A disc image has none: it is always full.
 //
 // TALLER THAN ITS RECT, IT SCROLLS (the wheel, ui/uui_sbar.h's bar), and
 // a card opened near the bottom scrolls itself into view.
@@ -23,6 +28,7 @@
 #include "ui/uambient.h"
 #include "ui/uui_sbar.h"
 #include "media/ufileinfo.h"
+#include "net/uvolinfo.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -50,12 +56,15 @@ struct uui_fi_card {
 
 struct uui_fileinfo {
     int x, y, w, h;
-    const struct ufileinfo *fi;     // caller-owned
+    const struct ufileinfo *fi;     // caller-owned; a volume's: its folder walk, or NULL
+    const struct uvolinfo *vi;      // caller-owned; NULL for a file or folder
     const struct uimg *preview;     // caller-owned picture, or NULL
     int compact;
     int renames;                    // the name is a control: uui_fileinfo_take_rename()
     int naming;                     // the app's field stands over the name, which is not drawn
+    const char *name, *icon;        // the band's; the facts' own
     char subtitle[96];
+    uint32_t dot;                   // a share's state, before the subtitle; 0 none
     struct uui_fi_card card[UUI_FI_CARDS];
     int ncard;
     struct ufi_share share[UUI_FI_SHARES];
@@ -75,6 +84,9 @@ void uui_fileinfo_init(struct uui_fileinfo *w);
 // Rebuild the cards from `fi` (and the summary line). A card keeps
 // whether it was open, matched by title; slots set before are kept.
 void uui_fileinfo_set(struct uui_fileinfo *w, const struct ufileinfo *fi);
+// The same for a volume. `walk`, a load of its mount point with UFI_WALK,
+// gives the folders that fill it; NULL shows used and free alone.
+void uui_fileinfo_set_volume(struct uui_fileinfo *w, const struct uvolinfo *vi, const struct ufileinfo *walk);
 // The facts' first row for a control of the app's, `label` before it.
 void uui_fileinfo_slot_row(struct uui_fileinfo *w, const char *label, int id);
 // A card that opens, with `h` for the app's controls. 0, or -1 when there is no room.
@@ -98,6 +110,8 @@ int  uui_fileinfo_name_rect(const struct uui_fileinfo *w, int *x, int *y, int *w
 // A card's heading's rect, and a folder's row's, for a test to click; 0 when there is none in view.
 int  uui_fileinfo_header_rect(const struct uui_fileinfo *w, const char *title, int *x, int *y, int *ww, int *hh);
 int  uui_fileinfo_share_rect(const struct uui_fileinfo *w, int i, int *x, int *y, int *ww, int *hh);
+// The bar of what takes the space, for a test to sample; 0 when there is none in view.
+int  uui_fileinfo_bar_rect(const struct uui_fileinfo *w, int *x, int *y, int *ww, int *hh);
 
 void uui_fileinfo_natural_size(const struct uui_fileinfo *w, int *out_w, int *out_h);
 void uui_fileinfo_set_geometry(struct uui_fileinfo *w, int x, int y, int width, int height);

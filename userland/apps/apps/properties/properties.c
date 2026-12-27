@@ -30,7 +30,6 @@
 #include "base/ulog.h"
 #include "ui/utheme.h"
 #include "ui/uui_fileinfo.h"
-#include "ui/uui_volinfo.h"
 #include "net/uvolinfo.h"
 #include "ui/uui_textbox.h"
 #include "ui/uui_dropdown.h"
@@ -534,6 +533,14 @@ static void draw_slots(struct ugfx_surface *s) {
     if (is_file() && uui_fileinfo_slot_rect(&g_info, SLOT_SUM, &x, &y, &w, &h)) draw_sum(s, x, y, w);
 }
 
+static void log_space_layout(void) {
+    int x, y, w, h;
+    for (int i = 0; i < g_info.nshare; i++)
+        if (uui_fileinfo_share_rect(&g_info, i, &x, &y, &w, &h))
+            uapp_logf_layout("properties: share %s %d %d %d %d\n", g_info.share[i].name, x, y, w, h);
+    if (uui_fileinfo_bar_rect(&g_info, &x, &y, &w, &h)) uapp_logf_layout("properties: bar %d %d %d %d\n", x, y, w, h);
+}
+
 static void on_draw(struct uapp *a, struct uapp_draw *d) {
     struct ugfx_surface *s = d->surface;
     const struct utheme *t = utheme_current();
@@ -551,9 +558,7 @@ static void on_draw(struct uapp *a, struct uapp_draw *d) {
     for (int i = 0; i < g_info.ncard; i++)
         if (uui_fileinfo_header_rect(&g_info, g_info.card[i].title, &x, &y, &w, &h))
             uapp_logf_layout("properties: section %s %d %d %d %d %d\n", g_info.card[i].title, x, y, w, h, g_info.card[i].open);
-    for (int i = 0; i < g_info.nshare; i++)
-        if (uui_fileinfo_share_rect(&g_info, i, &x, &y, &w, &h))
-            uapp_logf_layout("properties: share %s %d %d %d %d\n", g_info.share[i].name, x, y, w, h);
+    log_space_layout();
     if (uui_fileinfo_name_rect(&g_info, &x, &y, &w, &h)) uapp_logf_layout("properties: heading %d %d %d %d\n", x, y, w, h);
 }
 
@@ -570,17 +575,20 @@ static void labels_draw(struct ugfx_surface *s, const struct uui_custom *c) {
 
 // --- input -------------------------------------------------------------------
 
+// One of its largest folders was clicked: its own Properties.
+static void open_share(struct uapp *a, int k) {
+    char sub[UFI_PATH];
+    if (!k_path_join(g_fi.path, g_info.share[k].name, sub, sizeof sub) || uapp_spawn(a, "/bin/wm/apps/properties", sub) < 0)
+        status("Could not open its Properties");
+}
+
 static void on_widget(struct uapp *a, int id, int reason) {
     (void)reason;
     if (id == ID_INFO) {
         int k = uui_fileinfo_take_share(&g_info);
         if (uui_fileinfo_take_toggle(&g_info)) resize();
         if (uui_fileinfo_take_rename(&g_info)) name_start();
-        if (k >= 0) {                            // one of its folders: its own Properties
-            char sub[UFI_PATH];
-            if (!k_path_join(g_fi.path, g_info.share[k].name, sub, sizeof sub) || uapp_spawn(a, "/bin/wm/apps/properties", sub) < 0)
-                status("Could not open its Properties");
-        }
+        if (k >= 0) open_share(a, k);
         uapp_redraw(a);
         return;
     }
@@ -616,12 +624,18 @@ static void log_verdict(void) {
     ulogf("properties: row Compare=%s\n", v > 0 ? "match" : v < 0 ? "mismatch" : "none");
 }
 
+// How far a key moves the page; 0 for one that does not.
+static int scroll_key(int key) {
+    int page = g_info.h - line_h();
+    return key == KEY_PAGE_DOWN ? page : key == KEY_PAGE_UP ? -page : key == KEY_ARROW_DOWN ? 3 * line_h()
+         : key == KEY_ARROW_UP ? -3 * line_h() : key == KEY_END ? 1 << 20 : key == KEY_HOME ? -(1 << 20) : 0;
+}
+
 static void on_key(struct uapp *a, int key, unsigned mods) {
     (void)mods;
     log_verdict();
     // The page scrolls by keys no control of it had a use for.
-    int page = g_info.h - line_h(), by = key == KEY_PAGE_DOWN ? page : key == KEY_PAGE_UP ? -page : key == KEY_ARROW_DOWN ? 3 * line_h()
-           : key == KEY_ARROW_UP ? -3 * line_h() : key == KEY_END ? 1 << 20 : key == KEY_HOME ? -(1 << 20) : 0;
+    int by = scroll_key(key);
     const void *on = g_focus.current >= 0 ? g_ring[g_focus.current].widget : 0;
     if (by && on != &g_opens && on != &g_name && on != &g_cmp) uui_fileinfo_scroll(&g_info, by);
     if (key == KEY_F2) name_start();             // as in the File Manager
@@ -648,21 +662,29 @@ static int on_user(struct uapp *a, int a0, int a1) {
 
 static int wake(void *ctx) { (void)ctx; return uapp_post(g_app, POST_THUMB, 0); }
 
+// A few milliseconds of the count a tick, so the window answers and a big folder is not minutes.
+static void walk_slice(void) {
+    unsigned long long until = sys_monotonic_ns() + 12000000ull;
+    while (ufileinfo_walk(&g_fi, 1) && sys_monotonic_ns() < until) {}
+}
+
+static void log_walk(void) {
+    ulogf("properties: walk done %s %d files %d dirs %llu bytes%s\n", g_fi.path, g_fi.files,
+          g_fi.dirs, g_fi.bytes, g_fi.overflow ? " (INCOMPLETE)" : "");
+    for (int i = 0; i < g_info.nshare; i++)
+        ulogf("properties: space %s %llu\n", g_info.share[i].name, g_info.share[i].bytes);
+    ulogf("properties: space - %llu\n", g_info.rest);
+}
+
 static int on_tick(struct uapp *a) {
     (void)a;
     int changed = 0;
     if (g_fi.walking) {
-        // A few milliseconds of it a tick, so the window answers and a big folder is not minutes.
-        unsigned long long until = sys_monotonic_ns() + 12000000ull;
-        while (ufileinfo_walk(&g_fi, 1) && sys_monotonic_ns() < until) {}
+        walk_slice();
         rebuild();
         if (!g_fi.walking) {
-            ulogf("properties: walk done %s %d files %d dirs %llu bytes%s\n", g_fi.path, g_fi.files,
-                  g_fi.dirs, g_fi.bytes, g_fi.overflow ? " (INCOMPLETE)" : "");
             log_rows();
-            for (int i = 0; i < g_info.nshare; i++)
-                ulogf("properties: space %s %llu\n", g_info.share[i].name, g_info.share[i].bytes);
-            ulogf("properties: space - %llu\n", g_info.rest);
+            log_walk();
         }
         changed = 1;
     }
@@ -698,16 +720,15 @@ static void on_size(int *w, int *h) {
 //
 // A MOUNT POINT IS NOT A FOLDER HERE: given "/" or "/net/media" the
 // window describes the volume -- what it is, where it comes from, how
-// full -- as Explorer's drive sheet does, rather than a folder's name
-// and permissions (ui/uui_volinfo.h, shared with the File Manager's
-// details pane).
+// full and of what -- as Explorer's drive sheet does, rather than a folder's
+// name and permissions. ONLY A DISK'S FOLDERS ARE COUNTED (g_fi, loaded for
+// the walk alone): a share's would be read over the network.
 
-enum { VID_CARD = 1, VID_OPEN, VID_ACT, VID_COPY };
+enum { VID_INFO = 1, VID_OPEN, VID_ACT, VID_COPY };
 static struct uvolinfo g_vol;
-static struct uui_volinfo g_vcard;
 static struct uui_button g_vopen, g_vact, g_vcopy;
 static struct uui_item g_vitems[] = {
-    { .ops = &uui_volinfo_ops, .widget = &g_vcard, .id = VID_CARD, .name = "volume" },
+    { .ops = &uui_fileinfo_ops, .widget = &g_info, .id = VID_INFO, .name = "info" },
     { .ops = &uui_button_ops,  .widget = &g_vopen, .id = VID_OPEN, .name = "open" },
     { .ops = &uui_button_ops,  .widget = &g_vact,  .id = VID_ACT,  .name = "action" },
     { .ops = &uui_button_ops,  .widget = &g_vcopy, .id = VID_COPY, .name = "copy" },
@@ -720,6 +741,11 @@ static void vol_log(void) {
     int n = uvolinfo_rows(&g_vol, r, UVOL_ROWS);
     ulogf("properties: volume %s %s\n", g_vol.point, g_vol.remote ? "share" : "local");
     for (int i = 0; i < n; i++) ulogf("properties: row %s=%s\n", r[i].key, r[i].value);
+    char b[96];
+    uvolinfo_kind_text(&g_vol, 0, b, sizeof b);
+    ulogf("properties: row Kind=%s\n", b);
+    uvolinfo_space_text(&g_vol, b, sizeof b);
+    if (b[0]) ulogf("properties: row Used=%s\n", b);
 }
 
 // The second button: Disconnect for a connected share, Open in Disks for
@@ -729,12 +755,18 @@ static void vol_action(void) {
                       : g_vol.persistent ? "Open in Disks" : 0;
     g_vact.label = label ? label : "";
     g_vitems[2].hidden = !label;
+    // The keys reach only what is shown.
+    int n = 0;
+    g_vring[n++] = (struct uui_focusable){ &g_vopen, &uui_button_ops };
+    if (label) g_vring[n++] = (struct uui_focusable){ &g_vact, &uui_button_ops };
+    g_vring[n++] = (struct uui_focusable){ &g_vcopy, &uui_button_ops };
+    if (n != g_focus.count) uui_focus_init(&g_focus, g_vring, n);
 }
 
-static int vol_h(void) { return uui_volinfo_height(&g_vcard, win_w()) + bar_h(); }
+static void vol_rebuild(void) { uui_fileinfo_set_volume(&g_info, &g_vol, g_fi.ok ? &g_fi : 0); }
 
 static void vol_layout(int cw, int ch) {
-    g_vcard.x = 0; g_vcard.y = 0; g_vcard.w = cw; g_vcard.h = ch - bar_h();
+    uui_fileinfo_set_geometry(&g_info, 0, 0, cw, ch - bar_h());
     int p = utheme_pad(), by = ch - bar_h() + p, bw, bh, x = p;
     uui_button_natural_size(&g_vopen, &bw, &bh);
     uui_button_set_geometry(&g_vopen, x, by, bw, ctl_h());
@@ -758,9 +790,14 @@ static void vol_draw(struct uapp *a, struct uapp_draw *d) {
         ugfx_draw_string_elided(s, x0, by + (bar_h() - ugfx_char_h()) / 2, x1 - x0, g_status,
                                 uui_state_bg(t->text, UUI_STATE_DISABLED), t->chrome);
     uapp_log_layout(a, "properties");
-    int rx, ry, rd;
-    if (uui_volinfo_ring_rect(&g_vcard, &rx, &ry, &rd))
-        uapp_logf_layout("properties: layout ring %d %d %d\n", rx, ry, rd);
+    log_space_layout();
+}
+
+static void vol_on_widget(struct uapp *a, int id, int reason) {
+    (void)id; (void)reason;
+    int k = uui_fileinfo_take_share(&g_info);
+    if (k >= 0) open_share(a, k);
+    uapp_redraw(a);
 }
 
 static void vol_on_action(struct uapp *a, int code) {
@@ -783,45 +820,59 @@ static void vol_on_action(struct uapp *a, int code) {
     uapp_redraw(a);
 }
 
+static void vol_on_key(struct uapp *a, int key, unsigned mods) {
+    (void)mods;
+    int by = scroll_key(key);
+    if (!by) return;
+    uui_fileinfo_scroll(&g_info, by);
+    uapp_redraw(a);
+}
+
 // A share's state and every volume's free space move on their own:
 // re-read once a second, and redraw (and log) only when a fact changed.
 static int vol_on_tick(struct uapp *a) {
+    (void)a;
     static int n;
-    if (++n % 10) return 0;
+    int was_h = content_h(), counted = g_fi.walking, changed = 0;
+    if (counted) walk_slice();
     struct uvolinfo now;
-    if (!uvolinfo_load(g_vol.point, &now) || !memcmp(&now, &g_vol, sizeof now)) return 0;
-    int was_h = vol_h();
-    g_vol = now;
-    vol_action();
-    vol_log();
-    if (vol_h() != was_h) uapp_resize(a, win_w(), vol_h());
+    if (++n % 10 == 0 && uvolinfo_load(g_vol.point, &now) && memcmp(&now, &g_vol, sizeof now)) {
+        g_vol = now;
+        vol_action();
+        changed = 1;
+    }
+    if (!changed && !counted) return 0;
+    vol_rebuild();
+    if (changed) vol_log();
+    if (counted && !g_fi.walking) log_walk();
+    if (content_h() != was_h) resize();
     return 1;
 }
 
 static void vol_on_open(struct uapp *a) {
     g_app = a;
-    uapp_resize(a, win_w(), vol_h());
+    resize();
 }
 
 static void vol_on_size(int *w, int *h) {
     *w = win_w();
-    *h = vol_h();
+    vol_rebuild();
+    *h = content_h();
 }
 
 static int vol_main(void) {
     snprintf(g_title, sizeof g_title, "%s%s%s Properties", g_vol.label,
              g_vol.remote && g_vol.server[0] ? " on " : "", g_vol.remote ? g_vol.server : "");
-    uui_volinfo_init(&g_vcard, &g_vol, 0);
+    uui_fileinfo_init(&g_info);
+    if (g_vol.persistent && !g_vol.remote && !g_vol.image && ufileinfo_load(&g_fi, g_vol.point, UFI_WALK))
+        ufileinfo_walk(&g_fi, 1);                // its own folders known: the window opens at its height
+    vol_rebuild();
     uui_button_init(&g_vopen, 0, 0, 0, 0, "Open", UUI_ROLE(accent), UUI_ROLE(accent_text), VID_OPEN);
     uui_button_init(&g_vact, 0, 0, 0, 0, "", UUI_ROLE(control_bg), UUI_ROLE(text), VID_ACT);
     uui_button_init(&g_vcopy, 0, 0, 0, 0, g_vol.remote ? "Copy address" : "Copy path",
                     UUI_ROLE(control_bg), UUI_ROLE(text), VID_COPY);
     g_vact.outlined = g_vcopy.outlined = 1;
     vol_action();
-    g_vring[0] = (struct uui_focusable){ &g_vopen, &uui_button_ops };
-    g_vring[1] = (struct uui_focusable){ &g_vact, &uui_button_ops };
-    g_vring[2] = (struct uui_focusable){ &g_vcopy, &uui_button_ops };
-    uui_focus_init(&g_focus, g_vring, 3);
     vol_log();
     struct uapp_desc desc = {
         .title        = g_title,
@@ -833,6 +884,8 @@ static int vol_main(void) {
         .on_size      = vol_on_size,
         .on_open      = vol_on_open,
         .on_draw      = vol_draw,
+        .on_widget    = vol_on_widget,
+        .on_key       = vol_on_key,
         .on_action    = vol_on_action,
         .on_tick      = vol_on_tick,
     };

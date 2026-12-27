@@ -10,6 +10,8 @@
 #include "base/udate.h"
 #include "base/human.h"
 #include "media/icon_cache.h"
+#include "ui/utextflow.h"
+#include "userfs_abi.h"
 #include "win_proto.h"
 
 #define INK 0xFFFFFFu                        // on the band, whatever the theme
@@ -18,6 +20,7 @@ static int margin(const struct uui_fileinfo *w) { return ugfx_px(w->compact ? 10
 static int gap(void)   { return ugfx_px(12); }
 static int inset(const struct uui_fileinfo *w) { return ugfx_px(w->compact ? 10 : 14); }   // in a card
 static int lh(void)    { return ugfx_char_h() + utheme_gap(); }
+static int wrap_h(void) { return ugfx_char_h() + ugfx_px(2); }     // the lines of one value
 int uui_fileinfo_row_h(const struct uui_fileinfo *w) {
     return w->compact ? ugfx_char_h() + ugfx_px(10) : utheme_control_h() + ugfx_px(8);
 }
@@ -25,13 +28,14 @@ static int head_h(const struct uui_fileinfo *w) { return uui_fileinfo_row_h(w) +
 static int share_h(const struct uui_fileinfo *w) { return uui_fileinfo_row_h(w) - ugfx_px(6); }
 uint32_t uui_fileinfo_line(void) { return ugfx_blend(UTHEME_CARD, UTHEME_SEPARATOR, 130); }
 // The share bar's room: the bar is as high as the text asks, and stands clear of the first row.
-static int bar_room(void) {
+static int bar_h(void) {
     struct uui_stackbar b;
     int bw, bh;
     uui_stackbar_init(&b, 0);
     uui_stackbar_natural_size(&b, &bw, &bh);
-    return bh + ugfx_px(8);
+    return bh;
 }
+static int bar_room(void) { return bar_h() + ugfx_px(8); }
 // White text has to read on it: a light picture's colour is taken down until it does.
 static uint32_t band_ink_safe(uint32_t c) {
     while (ugfx_luminance(c) > 96) c = ugfx_blend(c, 0x000000u, 40);
@@ -137,6 +141,10 @@ void uui_fileinfo_set(struct uui_fileinfo *w, const struct ufileinfo *fi) {
     int nold = w->ncard;
     memcpy(old, w->card, sizeof old);
     w->fi = fi;
+    w->vi = 0;
+    w->name = fi->name;
+    w->icon = fi->icon;
+    w->dot = 0;
     w->ncard = 0;
     summary(w);
 
@@ -170,6 +178,38 @@ void uui_fileinfo_set(struct uui_fileinfo *w, const struct ufileinfo *fi) {
     if (w->compact) row(f, "Where", "%s", fi->dir[0] ? fi->dir : "/");
     for (int i = 0; i < nold; i++)
         if (old[i].kind == UUI_FI_FOLD && w->ncard < UUI_FI_CARDS) w->card[w->ncard++] = old[i];
+}
+
+static uint32_t state_colour(int state) {
+    int act = state == USERFS_ST_CONNECTED ? UTHEME_ACT_CREATE
+            : state == USERFS_ST_CONNECTING || state == USERFS_ST_NEED_LOGIN ? UTHEME_ACT_ARRANGE : UTHEME_ACT_DANGER;
+    return ugfx_blend(state == USERFS_ST_IDLE ? UTHEME_SEPARATOR : utheme_action(act), INK, 70);   // lighter: on the band
+}
+
+void uui_fileinfo_set_volume(struct uui_fileinfo *w, const struct uvolinfo *vi, const struct ufileinfo *walk) {
+    w->fi = walk;
+    w->vi = vi;
+    w->preview = 0;
+    w->name = vi->label;
+    w->icon = vi->image ? "drive-cd" : vi->remote ? "drive-network" : vi->persistent ? "drive" : "drive-ram";
+    w->dot = vi->remote ? state_colour(vi->state) : 0;
+    uvolinfo_kind_text(vi, w->compact, w->subtitle, sizeof w->subtitle);
+    w->ncard = w->nshare = w->nfolders = 0;
+    if (vi->total && !vi->image) {
+        add(w, UUI_FI_SPACE);
+        if (walk && !w->compact) {
+            w->nshare = ufileinfo_shares(walk, w->share, UUI_FI_SHARES, 0, &w->nfolders);
+            // What the filesystem says is used, not the files' lengths: its own needs, and what could not
+            // be read, are in the rest.
+            unsigned long long sum = 0;
+            for (int i = 0; i < w->nshare; i++) sum += w->share[i].bytes;
+            w->rest = vi->used > sum ? vi->used - sum : 0;
+        }
+    }
+    struct uui_fi_card *f = add(w, UUI_FI_FACTS);
+    struct uvolinfo_row r[UVOL_ROWS];
+    int n = uvolinfo_rows(vi, r, UVOL_ROWS);
+    for (int i = 0; i < n; i++) row(f, r[i].key, "%s", r[i].value);
 }
 
 void uui_fileinfo_slot_row(struct uui_fileinfo *w, const char *label, int id) {
@@ -273,7 +313,7 @@ int uui_fileinfo_name_rect(const struct uui_fileinfo *w, int *x, int *y, int *ww
 // The name as drawn: its width, elided to leave the pencil room.
 static int name_w(const struct uui_fileinfo *w, int room) {
     const struct ugfx_font *was = ugfx_set_font(name_font(w));
-    int nw = ugfx_text_width(w->fi ? w->fi->name : "");
+    int nw = ugfx_text_width(w->name ? w->name : "");
     ugfx_set_font(was);
     if (w->renames) room -= pencil() + ugfx_px(10);
     return nw < room ? nw : room;
@@ -312,7 +352,7 @@ static void draw_band(struct ugfx_surface *s, const struct uui_fileinfo *w) {
         draw_picture(s, w, w->x + m, over(w) ? Y + ugfx_px(12) : Y + (hh - bh) / 2, bw, bh);
     } else {
         int ic = icon_px(w), lead = w->compact ? 0 : ugfx_px(13);
-        const struct uimg *icon = icon_get(w->fi && w->fi->icon ? w->fi->icon : "file", ic);
+        const struct uimg *icon = icon_get(w->icon ? w->icon : "file", ic);
         if (icon) ugfx_blit_alpha(s, w->x + m + lead, Y + (hh - icon->h) / 2, icon->w, icon->h, icon->px, icon->w);
     }
     int x, y, room, nh = name_h(w);
@@ -320,57 +360,79 @@ static void draw_band(struct ugfx_surface *s, const struct uui_fileinfo *w) {
     int nw = name_w(w, room);
     if (!w->naming) {
         const struct ugfx_font *was = ugfx_set_font(name_font(w));
-        ugfx_draw_string_elided(s, x, y, nw, w->fi ? w->fi->name : "", INK, UGFX_TRANSPARENT);
+        ugfx_draw_string_elided(s, x, y, nw, w->name ? w->name : "", INK, UGFX_TRANSPARENT);
         ugfx_set_font(was);
         const struct uimg *p = w->renames ? icon_get("tb-rename", pencil()) : 0;
         if (p) ugfx_blit_tinted(s, x + nw + ugfx_px(10), y + (nh - p->h) / 2, p->w, p->h, p->px, p->w,
                                 ugfx_blend(a, INK, w->hot == PART_NAME ? 255 : 170));
+    }
+    if (w->dot) {
+        int d = ugfx_px(9);
+        uui_fill_round_rect(s, x, y + nh + ugfx_px(5) + (ugfx_char_h() - d) / 2, d, d, UUI_CAPSULE, w->dot);
+        x += d + ugfx_px(8);
+        room -= d + ugfx_px(8);
     }
     ugfx_draw_string_elided(s, x, y + nh + ugfx_px(5), room, w->subtitle, ugfx_blend(a, INK, 205), UGFX_TRANSPARENT);
 }
 
 // --- geometry ----------------------------------------------------------------
 
-static int card_h(const struct uui_fileinfo *w, const struct uui_fi_card *c) {
-    int rh = uui_fileinfo_row_h(w);
-    if (c->kind == UUI_FI_FACTS) return (c->nrows + (c->slot_id && !w->compact)) * rh + 2;
-    if (c->kind == UUI_FI_SPACE) return head_h(w) + bar_room() + (w->nshare + 1) * share_h(w) + 2;
-    return head_h(w) + (c->open ? c->slot_h : 0) + 2;
-}
-
-static int shown_cards(const struct uui_fileinfo *w) { return w->compact ? w->ncard > 0 : w->ncard; }
-
-int uui_fileinfo_height(const struct uui_fileinfo *w, int width) {
-    int h = band_h(w, width) + margin(w), n = shown_cards(w);
-    for (int i = 0; i < n; i++) h += card_h(w, &w->card[i]) + (i + 1 < n ? gap() : margin(w));
-    return h;
-}
-
-static int card_y(const struct uui_fileinfo *w, int i) {
-    int y = w->y - w->scroll + band_h(w, w->w) + margin(w);
-    for (int k = 0; k < i; k++) y += card_h(w, &w->card[k]) + gap();
-    return y;
-}
-
 // The facts' label column: the widest key and a gap, so a narrow pane gives the values the room a fixed one cut.
-static int key_w(const struct uui_fileinfo *w, const struct uui_fi_card *c) {
+static int key_w(const struct uui_fileinfo *w, const struct uui_fi_card *c, int width) {
     int kw = c->slot_id && c->slot_label && !w->compact ? ugfx_text_width(c->slot_label) : 0;
     for (int r = 0; r < c->nrows; r++) {
         int k = ugfx_text_width(c->key[r]);
         if (k > kw) kw = k;
     }
     kw += ugfx_px(w->compact ? 12 : 26);
-    int most = (w->w - 2 * margin(w)) / 2;
+    int most = (width - 2 * margin(w)) / 2;
     return kw < most ? kw : most;
+}
+
+static int value_w(const struct uui_fileinfo *w, const struct uui_fi_card *c, int width) {
+    int vw = width - 2 * margin(w) - 2 * inset(w) - key_w(w, c, width);
+    return vw > 0 ? vw : 1;
+}
+
+// A VOLUME'S VALUE WRAPS: an address or a server's reason ("No answer from nas") says nothing cut short.
+static int fact_h(const struct uui_fileinfo *w, const struct uui_fi_card *c, int r, int width) {
+    int n = w->vi ? utextflow_measure(c->val[r], (int)strlen(c->val[r]), value_w(w, c, width), 0) : 1;
+    return uui_fileinfo_row_h(w) + (n > 1 ? n - 1 : 0) * wrap_h();
+}
+
+// The rows under the bar: a folder each and one for the rest; a volume whose folders were not counted has none.
+static int space_rows(const struct uui_fileinfo *w) { return w->nshare ? w->nshare + 1 : 0; }
+
+static int card_h(const struct uui_fileinfo *w, const struct uui_fi_card *c, int width) {
+    if (c->kind == UUI_FI_FACTS) {
+        int h = (c->slot_id && !w->compact ? uui_fileinfo_row_h(w) : 0) + 2;
+        for (int r = 0; r < c->nrows; r++) h += fact_h(w, c, r, width);
+        return h;
+    }
+    if (c->kind == UUI_FI_SPACE)
+        return head_h(w) + bar_room() + (space_rows(w) ? space_rows(w) * share_h(w) : ugfx_px(6)) + 2;
+    return head_h(w) + (c->open ? c->slot_h : 0) + 2;
+}
+
+int uui_fileinfo_height(const struct uui_fileinfo *w, int width) {
+    int h = band_h(w, width) + margin(w);
+    for (int i = 0; i < w->ncard; i++) h += card_h(w, &w->card[i], width) + (i + 1 < w->ncard ? gap() : margin(w));
+    return h;
+}
+
+static int card_y(const struct uui_fileinfo *w, int i) {
+    int y = w->y - w->scroll + band_h(w, w->w) + margin(w);
+    for (int k = 0; k < i; k++) y += card_h(w, &w->card[k], w->w) + gap();
+    return y;
 }
 
 static int seen(const struct uui_fileinfo *w, int y, int h) { return y < w->y + w->h && y + h > w->y; }
 
 int uui_fileinfo_slot_rect(const struct uui_fileinfo *w, int id, int *x, int *y, int *ww, int *hh) {
-    for (int i = 0; i < shown_cards(w); i++) {
+    for (int i = 0; i < w->ncard; i++) {
         const struct uui_fi_card *c = &w->card[i];
         if (c->slot_id != id || w->compact) continue;
-        int facts = c->kind == UUI_FI_FACTS, lead = facts ? key_w(w, c) : 0;
+        int facts = c->kind == UUI_FI_FACTS, lead = facts ? key_w(w, c, w->w) : 0;
         if (!facts && !c->open) return 0;
         *x = w->x + margin(w) + inset(w) + lead;
         *y = card_y(w, i) + 1 + (facts ? 0 : head_h(w));
@@ -383,7 +445,7 @@ int uui_fileinfo_slot_rect(const struct uui_fileinfo *w, int id, int *x, int *y,
 }
 
 int uui_fileinfo_header_rect(const struct uui_fileinfo *w, const char *title, int *x, int *y, int *ww, int *hh) {
-    for (int i = 0; i < shown_cards(w); i++)
+    for (int i = 0; i < w->ncard; i++)
         if (w->card[i].kind == UUI_FI_FOLD && !strcmp(w->card[i].title, title)) {
             *x = w->x + margin(w); *y = card_y(w, i); *ww = w->w - 2 * margin(w); *hh = head_h(w);
             return *y >= w->y && *y + *hh <= w->y + w->h;
@@ -392,10 +454,20 @@ int uui_fileinfo_header_rect(const struct uui_fileinfo *w, const char *title, in
 }
 
 int uui_fileinfo_share_rect(const struct uui_fileinfo *w, int k, int *x, int *y, int *ww, int *hh) {
-    for (int i = 0; k >= 0 && k < w->nshare && i < shown_cards(w); i++)
+    for (int i = 0; k >= 0 && k < w->nshare && i < w->ncard; i++)
         if (w->card[i].kind == UUI_FI_SPACE) {
             *x = w->x + margin(w) + 1; *ww = w->w - 2 * margin(w) - 2; *hh = share_h(w);
             *y = card_y(w, i) + 1 + head_h(w) + bar_room() + k * *hh;
+            return *y >= w->y && *y + *hh <= w->y + w->h;
+        }
+    return 0;
+}
+
+int uui_fileinfo_bar_rect(const struct uui_fileinfo *w, int *x, int *y, int *ww, int *hh) {
+    for (int i = 0; i < w->ncard; i++)
+        if (w->card[i].kind == UUI_FI_SPACE) {
+            *x = w->x + margin(w) + inset(w); *ww = w->w - 2 * margin(w) - 2 * inset(w); *hh = bar_h();
+            *y = card_y(w, i) + 1 + head_h(w);
             return *y >= w->y && *y + *hh <= w->y + w->h;
         }
     return 0;
@@ -450,16 +522,24 @@ static void value(struct ugfx_surface *s, int x, int y, int vw, const char *k, c
 }
 
 static void draw_facts(struct ugfx_surface *s, const struct uui_fileinfo *w, const struct uui_fi_card *c, int x, int y, int cw) {
-    int rh = uui_fileinfo_row_h(w), in = inset(w), kw = key_w(w, c), mid = (rh - ugfx_char_h()) / 2, at = 0;
+    int rh = uui_fileinfo_row_h(w), in = inset(w), kw = key_w(w, c, w->w), mid = (rh - ugfx_char_h()) / 2, top = y;
     if (c->slot_id && !w->compact) {
         ugfx_draw_string_clipped(s, x + in, y + mid, kw - ugfx_px(6), c->slot_label, dim(), UTHEME_CARD);
-        at = 1;
+        y += rh;
     }
-    for (int r = 0; r < c->nrows; r++, at++) {
-        int ry = y + at * rh;
-        if (at) ugfx_fill_rect(s, x + 1, ry, cw - 2, 1, uui_fileinfo_line());
-        ugfx_draw_string_clipped(s, x + in, ry + mid, kw - ugfx_px(6), c->key[r], dim(), UTHEME_CARD);
-        value(s, x + in + kw, ry + mid, cw - 2 * in - kw, c->key[r], c->val[r], UTHEME_CARD);
+    for (int r = 0; r < c->nrows; y += fact_h(w, c, r, w->w), r++) {
+        const char *v = c->val[r];
+        int vx = x + in + kw, vw = value_w(w, c, w->w), len = (int)strlen(v);
+        if (y > top) ugfx_fill_rect(s, x + 1, y, cw - 2, 1, uui_fileinfo_line());
+        ugfx_draw_string_clipped(s, x + in, y + mid, kw - ugfx_px(6), c->key[r], dim(), UTHEME_CARD);
+        if (!w->vi) { value(s, vx, y + mid, vw, c->key[r], v, UTHEME_CARD); continue; }
+        struct utextflow_line fl = { 0 };
+        for (int ty = y + mid; !fl.last; ty += wrap_h()) {
+            char part[UUI_FI_VALUE];
+            utextflow_line(v, len, fl.next, vw, &fl);
+            snprintf(part, sizeof part, "%.*s", fl.end - fl.start, v + fl.start);
+            ugfx_draw_string_clipped(s, vx, ty, vw, part, UTHEME_TEXT, UTHEME_CARD);
+        }
     }
 }
 
@@ -468,21 +548,41 @@ static uint32_t share_colour(int i) {
     return i >= UUI_FI_SHARES ? uui_state_bg(UTHEME_SEPARATOR, UUI_STATE_PRESSED) : ROLE[i] ? utheme_action(ROLE[i]) : UTHEME_ACCENT;
 }
 
+static int nearly_full(const struct uvolinfo *v) { return v->total && v->used / 9 >= v->total / 10; }
+
+// One colour for all of a volume's used part, when nothing says what it is made of.
+static uint32_t used_colour(const struct uvolinfo *v) {
+    return utheme_action(nearly_full(v) ? UTHEME_ACT_DANGER : v->remote ? UTHEME_ACT_VIEW
+                         : !v->persistent ? UTHEME_ACT_EDIT : UTHEME_ACT_CREATE);
+}
+
 static void draw_space(struct ugfx_surface *s, const struct uui_fileinfo *w, int x, int y, int cw) {
-    int in = inset(w), ch = ugfx_char_h(), hh = head_h(w), rh = share_h(w), arrow = ch * 2 / 3;
-    const struct ufileinfo *fi = w->fi;
-    char t[40], h[16];
-    human_size(h, sizeof h, fi->bytes);
-    snprintf(t, sizeof t, "%s%s", fi->overflow ? "at least " : "", h);
+    int in = inset(w), ch = ugfx_char_h(), hh = head_h(w), rh = share_h(w), arrow = ch * 2 / 3, rows = space_rows(w);
+    const struct uvolinfo *v = w->vi;
+    char t[48], h[16], used[32];
+    human_size(h, sizeof h, v ? v->used : w->fi->bytes);
+    if (v && w->compact) {
+        char f[16];
+        human_size(f, sizeof f, uvolinfo_free(v));
+        snprintf(t, sizeof t, "%s free", f);
+    } else if (v) uvolinfo_space_text(v, t, sizeof t);
+    else snprintf(t, sizeof t, "%s%s", w->fi->overflow ? "at least " : "", h);
+    snprintf(used, sizeof used, "%s used", h);
     int tw = ugfx_text_width(t);
-    bold(s, x + in, y + (hh - ch) / 2, cw - 2 * in - tw - gap(), "What takes the space", UTHEME_TEXT, UTHEME_CARD);
-    ugfx_draw_string_clipped(s, x + cw - in - tw, y + (hh - ch) / 2, tw, t, dim(), UTHEME_CARD);
+    bold(s, x + in, y + (hh - ch) / 2, cw - 2 * in - tw - ugfx_px(8), v ? used : "What takes the space", UTHEME_TEXT, UTHEME_CARD);
+    ugfx_draw_string_clipped(s, x + cw - in - tw, y + (hh - ch) / 2, tw, t,
+                             v && nearly_full(v) ? utheme_action(UTHEME_ACT_DANGER) : dim(), UTHEME_CARD);
     struct uui_stackbar b;
     uui_stackbar_init(&b, 0);
     b.pill = 1;
     b.bg = UTHEME_CARD;
     b.x = x + in; b.y = y + hh; b.w = cw - 2 * in;
-    for (int i = 0; i <= w->nshare; i++) {
+    if (v) {
+        b.total = v->total;
+        b.track = uui_fileinfo_line();           // the free part: pale, so "Everything else" is not taken for it
+    }
+    if (v && !rows) uui_stackbar_set(&b, uui_stackbar_add(&b, "", used_colour(v)), v->used, "");
+    for (int i = 0; i < rows; i++) {
         int k = i < w->nshare, ry = y + hh + bar_room() + i * rh, dot = ugfx_px(10), mid = ry + (rh - ch) / 2;
         uint32_t bg = UTHEME_CARD, c = share_colour(k ? i : UUI_FI_SHARES);
         uui_stackbar_set(&b, uui_stackbar_add(&b, "", c), k ? w->share[i].bytes : w->rest, "");
@@ -491,8 +591,9 @@ static void draw_space(struct ugfx_surface *s, const struct uui_fileinfo *w, int
         uui_fill_round_rect(s, x + in, ry + (rh - dot) / 2, dot, dot, UUI_CAPSULE, c);
         human_size(h, sizeof h, k ? w->share[i].bytes : w->rest);
         int vw = ugfx_text_width(h), vx = x + cw - in - arrow - ugfx_px(10) - vw, nx = x + in + dot + ugfx_px(12);
-        ugfx_draw_string_elided(s, nx, mid, vx - gap() - nx, k ? w->share[i].name : w->nfolders > w->nshare ? "Everything else"
-                                : "Files in this folder", UTHEME_TEXT, bg);
+        const char *name = k ? w->share[i].name : v && w->fi->walking ? "Still counting..."
+                         : v || w->nfolders > w->nshare ? "Everything else" : "Files in this folder";
+        ugfx_draw_string_elided(s, nx, mid, vx - gap() - nx, name, UTHEME_TEXT, bg);
         ugfx_draw_string_clipped(s, vx, mid, vw, h, dim(), bg);
         if (k) uui_draw_chevron(s, x + cw - in - arrow / 2, ry + rh / 2, arrow, 0, dim());
     }
@@ -530,9 +631,9 @@ void uui_fileinfo_draw(struct ugfx_surface *s, const struct uui_fileinfo *w) {
     ugfx_fill_rect(s, w->x, w->y, w->w, w->h, bg);
     draw_band(s, w);
     int x = w->x + margin(w), cw = w->w - 2 * margin(w);
-    for (int i = 0; i < shown_cards(w); i++) {
+    for (int i = 0; i < w->ncard; i++) {
         const struct uui_fi_card *c = &w->card[i];
-        int y = card_y(w, i), h = card_h(w, c);
+        int y = card_y(w, i), h = card_h(w, c, w->w);
         if (!seen(w, y, h)) continue;
         uui_card_frame(s, x, y, cw, h, ugfx_px(8), UTHEME_SEPARATOR, UTHEME_CARD);
         if (c->kind == UUI_FI_FACTS) draw_facts(s, w, c, x, y + 1, cw);
@@ -605,7 +706,7 @@ static int fi_release(void *v, int cx, int cy) {
     clamp(w);
     // Opened near the bottom: scrolled into view, its heading first. (A window that can grow does so instead.)
     if (w->card[p].open) {
-        int foot = card_y(w, p) + card_h(w, &w->card[p]) + margin(w) - (w->y + w->h);
+        int foot = card_y(w, p) + card_h(w, &w->card[p], w->w) + margin(w) - (w->y + w->h);
         if (foot > 0) w->scroll += foot;
         int top = card_y(w, p);
         if (top < w->y) w->scroll -= w->y - top;

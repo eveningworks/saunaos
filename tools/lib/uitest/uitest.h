@@ -127,6 +127,9 @@ void uitest_setting_requires(const char *name, const char *other, const char *va
 // A scalar kernel fact, "<provider>.<field>", as sys_query_field_get()
 // and the QUERY_PROVIDERS walk answer it.
 void uitest_fact(const char *name, unsigned long long value);
+// A volume mounted at `point`, as QUERY_FSINFO lists it. Only the list: the
+// folder itself is the case's to make. None until the first call.
+void uitest_mount(const char *point, unsigned long long used, unsigned long long total);
 // Writes `text` to the guest file `path`, making its directories -- a
 // declaration in /etc/settings.d/<ns>.conf, a person's ~/.config file. /etc and
 // /home are this case's own (uitest_host.c). 1 on success.

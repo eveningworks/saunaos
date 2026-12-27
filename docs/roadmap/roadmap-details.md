@@ -103,7 +103,6 @@ list below. The list is GENERATED; the text above it is hand-written.
 
 - A faster GUI suite -- [details/gui.md](details/gui.md)
 - Desktop visual polish -- [details/gui.md](details/gui.md)
-- A disk's and a share's Properties in cards, with what is on the disk -- picked, A of two mockups -- [details/gui.md](details/gui.md)
 - Cursor themes as one file per shape holding every scale -- Xcursor's and Windows `.cur`'s shape -- [details/gui.md](details/gui.md)
 - Virtual desktops -- Windows 11's Task View, KDE's; a window belongs to one, the taskbar shows the current one's -- [details/gui.md](details/gui.md)
 - Night light: a warm tint on a schedule -- KDE's Night Color; the Intel pipe's gamma table, the compositor elsewhere -- [details/gui.md](details/gui.md)

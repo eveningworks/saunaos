@@ -97,15 +97,34 @@ void uvolinfo_address(const struct uvolinfo *v, char *out, int cap) {
     else strlcpy(out, v->point, (size_t)cap);
 }
 
-void uvolinfo_kind_text(const struct uvolinfo *v, char *out, int cap) {
+// The same in a word or two, for a line that says more.
+static const char *state_word(int state) {
+    switch (state) {
+    case USERFS_ST_IDLE:        return "not connected";
+    case USERFS_ST_CONNECTING:  return "connecting";
+    case USERFS_ST_CONNECTED:   return "connected";
+    case USERFS_ST_NEED_LOGIN:  return "needs a password";
+    case USERFS_ST_UNREACHABLE: return "no answer";
+    case USERFS_ST_FAILED:      return "failed";
+    case USERFS_ST_NO_SERVER:   return "stopped";
+    default:                    return "state unknown";
+    }
+}
+
+#define DOT " \xc2\xb7 "
+void uvolinfo_kind_text(const struct uvolinfo *v, int brief, char *out, int cap) {
+    char size[24] = "";
+    if (v->total && !brief) {
+        strlcpy(size, DOT, sizeof size);
+        human_size(size + strlen(size), (int)(sizeof size - strlen(size)), v->total);
+    }
     if (v->image)
         snprintf(out, (size_t)cap, "CD drive, read-only");
     else if (v->remote)
-        snprintf(out, (size_t)cap, "Network share%s", v->readonly ? " - read-only" : "");
-    else if (!v->persistent)
-        snprintf(out, (size_t)cap, "Volume in memory - %s", v->fs);
+        snprintf(out, (size_t)cap, "%s%s" DOT "%s", brief ? "On " : "Network share on ",
+                 v->server[0] ? v->server : "?", state_word(v->state));
     else
-        snprintf(out, (size_t)cap, "Volume - %s%s%s", v->fs, v->device[0] ? " on " : "", v->device);
+        snprintf(out, (size_t)cap, "%s" DOT "%s%s", v->persistent ? "Disk" : "In memory", v->fs, size);
 }
 
 void uvolinfo_space_text(const struct uvolinfo *v, char *out, int cap) {
@@ -158,43 +177,33 @@ int uvolinfo_rows(const struct uvolinfo *v, struct uvolinfo_row *out, int cap) {
         else
             strlcpy(b, v->source, sizeof b);
         n = row(out, n, cap, "From", b);
-        return row(out, n, cap, "Path", v->point);
+        return row(out, n, cap, "Opens at", v->point);
     }
     if (v->remote) {
         uvolinfo_address(v, b, sizeof b);
         n = row(out, n, cap, "Address", b);
         n = row(out, n, cap, "Opens at", v->point);
-        n = row(out, n, cap, "Kept", v->session ? "this session only" : "saved - opens at every start");
         // The server's own word ("SMB 3.1.1, signed") when connected;
         // its reason ("No answer from nas") when not.
-        const char *st = uvolinfo_state_text(v->state);
-        if (v->note[0]) snprintf(b, sizeof b, "%s - %s", st, v->note);
-        else strlcpy(b, st, sizeof b);
-        n = row(out, n, cap, "Status", b);
+        if (v->note[0] || v->state != USERFS_ST_CONNECTED)
+            n = row(out, n, cap, "Connection", v->note[0] ? v->note : uvolinfo_state_text(v->state));
         if (!v->session) {
-            if (!v->user[0]) strlcpy(b, "nobody (anonymous)", sizeof b);
+            if (!v->user[0]) strlcpy(b, "Nobody (anonymous)", sizeof b);
             else if (v->domain[0]) snprintf(b, sizeof b, "%s\\%s", v->domain, v->user);
             else strlcpy(b, v->user, sizeof b);
             n = row(out, n, cap, "Signed in as", b);
             if (v->user[0] && strcmp(v->user, "guest"))
-                n = row(out, n, cap, "Password", v->remembered ? "remembered" : "asked for each time");
+                n = row(out, n, cap, "Password", v->remembered ? "Remembered" : "Asked for each time");
         }
+        n = row(out, n, cap, "Kept", v->session ? "This session only" : "Opens at every start");
+        if (v->readonly) n = row(out, n, cap, "Access", "Read-only");
+        if (!v->total) n = row(out, n, cap, "Space", "Known once it connects");
     } else {
-        n = row(out, n, cap, "Mounted at", v->point);
-        snprintf(b, sizeof b, "%s, %s", v->fs, v->readonly ? "read-only" : "read-write");
+        n = row(out, n, cap, "Opens at", v->point);
+        snprintf(b, sizeof b, "%s, %s", v->fs, v->readonly ? "read-only" : "read and write");
         n = row(out, n, cap, "Filesystem", b);
         if (v->device[0]) n = row(out, n, cap, "Device", v->device);
-        n = row(out, n, cap, "Kept", v->persistent ? "on disk" : "in memory - gone at shutdown");
-    }
-    if (v->total) {
-        char u[16], f[16], t[16];
-        human_size(u, sizeof u, v->used > v->total ? v->total : v->used);
-        human_size(f, sizeof f, v->total > v->used ? v->total - v->used : 0);
-        human_size(t, sizeof t, v->total);
-        snprintf(b, sizeof b, "%s used, %s free of %s", u, f, t);
-        n = row(out, n, cap, "Space", b);
-    } else if (v->remote) {
-        n = row(out, n, cap, "Space", "known once it connects");
+        n = row(out, n, cap, "Kept", v->persistent ? "On the disk" : "In memory, gone at shutdown");
     }
     return n;
 }

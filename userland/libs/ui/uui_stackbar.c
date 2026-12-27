@@ -54,12 +54,14 @@ static void draw_pill(struct ugfx_surface *s, const struct uui_stackbar *b) {
     for (int i = 0, x0 = 0; whole && i < b->count; i++) {
         run += b->seg[i].amount;
         int x1 = (int)((uint64_t)b->w * run / whole);
+        // Beside room to spare, a part too small for its share is still a sliver, unless it is next to nothing.
+        if (whole > sum && b->seg[i].amount > whole / 10000 && x1 < x0 + 2 * hair) x1 = x0 + 2 * hair < b->w ? x0 + 2 * hair : b->w;
         struct ugfx_clip was;
         ugfx_clip_save(s, &was);
         if (x1 > x0) {
             ugfx_clip_intersect(s, b->x + x0, b->y, x1 - x0, h);
             uui_fill_round_rect(s, b->x, b->y, b->w, h, UUI_CAPSULE, b->seg[i].color);
-            if (x1 < b->w && x1 - x0 > 2 * hair) ugfx_fill_rect(s, b->x + x1 - hair, b->y, hair, h, UUI_COLOR(b->bg, UTHEME_CARD));
+            if (x1 < b->w && x1 - x0 >= 2 * hair) ugfx_fill_rect(s, b->x + x1 - hair, b->y, hair, h, UUI_COLOR(b->bg, UTHEME_CARD));
         }
         ugfx_clip_restore(s, &was);
         x0 = x1;

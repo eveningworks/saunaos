@@ -473,6 +473,26 @@ CONTROLS = [
      "                if (uui_fileview_is_marked(fv, i)) rb_select(&fv->band, i, 1);\n",
      "                continue;\n",
      ["desk"]),
+    # A folder's count that goes into what is mounted below it, as du does.
+    ("userland/libs/media/ufileinfo.c",
+     "                if (is_mount(child)) continue;",
+     "                if (0) continue;",
+     ["volinfo"]),
+    # A volume's rest that is the files beside the folders, not the filesystem's own figure.
+    ("userland/libs/ui/uui_fileinfo.c",
+     "            w->rest = vi->used > sum ? vi->used - sum : 0;\n",
+     "            w->rest = walk->bytes - sum;\n",
+     ["volinfo"]),
+    # A volume's long value cut at its row's end.
+    ("userland/libs/ui/uui_fileinfo.c",
+     "    int n = w->vi ? utextflow_measure(",
+     "    int n = 0 ? utextflow_measure(",
+     ["volinfo"]),
+    # A disk's bar full of what is used, the free part nowhere.
+    ("userland/libs/ui/uui_fileinfo.c",
+     "        b.total = v->total;\n",
+     "",
+     ["volinfo"]),
     # Tab into scrolled sums jumping back to the top.
     ("userland/libs/ui/uui_sumlist.c",
      "        l->grid.selected = top < l->count ? top : l->count - 1;\n",

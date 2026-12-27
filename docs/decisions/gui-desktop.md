@@ -3264,6 +3264,19 @@ own: the walk that finds its size has the figures. The window may grow past
 the height it opened at now that the compositor keeps a window its client
 grew inside the work area.
 
+**A disk and a share are the same widget** (2026-12-27; A of two mockups,
+over the used/free ring kept in a card). Explorer's drive sheet and its ring
+say how full a disk is and nothing about why, which is the question that
+opens the window. So the bar is the WHOLE disk, its largest folders in colour
+and the free part pale, and "Everything else" is the filesystem's own used
+figure less those folders: its metadata and what this account may not read
+are in it, and the colours add up to the figure above them. The count stays
+on one volume, as Nautilus' does -- from `/` it would otherwise add `/tmp`,
+which is memory, and `/net`, which is read over the network. For the same
+reason a share's folders are not counted; it shows used and free alone.
+`uui_volinfo`, a widget of its own, went: `uui_fileinfo_set_volume()` fills
+the same band and cards.
+
 ## Notepad has tabs, and New and Open no longer ask
 
 With one document, New and Open threw it away, so they asked first.
