@@ -403,6 +403,16 @@ void scheduler_on_thread_exit(int code) {
     if (!is_thread(current_index)) { scheduler_on_exit(code); return; }
     scheduler_preempt_disable();   // as in scheduler_on_exit(), and for its reason
 
+    // THE PROCESS DIED WHILE THIS WAS IN THE CALL: it counted us
+    // (group_defer_death()) and the last one out finishes it. Leaving as a
+    // thread would strand the leader -- a zombie nobody can reap, its files
+    // open.
+    if (procs[leader_index(current_index)].group_dying) {
+        scheduler_preempt_enable();
+        scheduler_exit_group(code);   // reports the first death's code, not this
+        return;
+    }
+
     int me = current_index;
     procs[me].exit_code = code;
     if (procs[me].detached) {

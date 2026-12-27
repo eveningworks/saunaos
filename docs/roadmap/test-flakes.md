@@ -36,7 +36,6 @@ before writing a rate here, and before believing an old one.
 - [ ] **`ktest_run` STALLED INSIDE `[tty]`'s "dash runs a background job, foregrounds it, and survives Ctrl-C", 3 TIMES IN ~640 RUNS** (2026-11-19, 2026-11-22, 2026-11-24; cause NOT established) -- details in test-flakes-details.md
 - [ ] **`browser_test` FAILED 7 OF 31 `--repeat` RUNS ON 2026-12-11, A DIFFERENT CHECK ALMOST EVERY TIME** -- details in test-flakes-details.md
 - [ ] **`w16_gui_test` (14 CHECKS) AND `dos16_window_test` (2) RED IN ONE FULL `gui_regress.py` RUN, THEN GREEN ALONE** (2026-12-13 at 351fb9a65, the JIT's per-selector `desc_gen` and PUSHA/POPA) -- details in test-flakes-details.md
-- [ ] **`w16_gui_test`'s "Cancel ends w16, the window gone and no w16 running" FAILED 4 RUNS** -- details in test-flakes-details.md
 - [ ] **`w16_gui_test`'s "a box drawn through GetDC shows while the program works without asking for a message" FAILED ONCE IN 306 RECORDED RUNS** (`test_history.py --flaky 30`: 2026-12-12, gating the DOS paging change on top of 84bed11a5, uncommitted) -- details in test-flakes-details.md
 - [ ] **`mines_test`'s "...and draws it" FAILED 2 OF 219 RECORDED RUNS** (`test_history.py --tool mines_test`: at 66c66994 on 2026-10-28 and 2aa69a07 on 2026-12-10; 3 re-runs right after the last passed) -- details in test-flakes-details.md
 - [ ] **FOUR GUI CHECKS FAILED ON THE XEON RUNNER ONLY** (start_menu, paint, desktop_menu: 1 full run each; live_wallpaper 2 of 2; 2026-12-02, `--remote xeon`) -- details in test-flakes-details.md
