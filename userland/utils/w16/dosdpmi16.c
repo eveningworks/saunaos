@@ -610,7 +610,9 @@ static int pm_mouse(struct dos16 *d) {
 static int pm_video(struct dos16 *d) {
     uint8_t ah = (uint8_t)(d->cpu.r[R_AX].w >> 8);
     if ((ah != 0x10 && ah != 0x13) || d->dpmi->bits32 || !bios16_vector_default(d, 0x10)) return 0;
+    uint16_t cf = d->cpu.flags & F_CF;                 // the service's word to its guest half, not the client's
     bios16_int(d, 0x10);
+    d->cpu.flags = (uint16_t)((d->cpu.flags & ~F_CF) | cf);
     return 1;
 }
 

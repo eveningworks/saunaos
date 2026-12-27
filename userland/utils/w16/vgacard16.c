@@ -471,26 +471,33 @@ void vga16_init(struct dos16 *d) {
     vga16_set_mode(d, 3, 1);
 }
 
-int vga16_set_mode(struct dos16 *d, uint8_t mode, int clear) {
-    const struct vmode *m = mode_of(mode);
-    if (!m) return d->video == DOS16_VIDEO_ET4000 ? et4k16_set_mode(d, mode, clear) : -1;
-    struct vga16 *v = &d->vga;
-    vbe16_reset(d);                                              // bank 0 at A000, the DAC's 6 bits, no VESA mode
+// What a mode set leaves in the registers a program can write: the mode's own table alone, whatever was there.
+static void mode_regs(struct vga16 *v, const struct vmode *m) {
     v->et.bank = 0;                                              // the ET4000's banks, its start and overflow bits
-    v->et.crtc[0x03] = v->et.crtc[0x05] = v->et.crtc[0x0F] = 0;
+    v->et.crtc[0x03] = v->et.crtc[0x04] = v->et.crtc[0x05] = v->et.crtc[0x0F] = 0;
     v->et.attr16 = 0;
     v->misc = m->misc;
     v->seq[0] = 0x03;
     memcpy(v->seq + 1, m->seq, 4);
     memcpy(v->crtc, m->crtc, sizeof v->crtc);
+    if (!(m->gc[6] & 1)) { v->crtc[0x0A] = 0x0D; v->crtc[0x0B] = 0x0E; }
+    else v->crtc[0x0A] = 0x20;
     memcpy(v->attr, m->attr, sizeof v->attr);
-    vga16_settle(d);                                             // a mode set is seen at once
     memcpy(v->gc, m->gc, sizeof v->gc);
+    v->pel_mask = 0xFF;
+    dac_load(v, m->dac);
+}
+
+int vga16_set_mode(struct dos16 *d, uint8_t mode, int clear) {
+    const struct vmode *m = mode_of(mode);
+    if (!m) return d->video == DOS16_VIDEO_ET4000 ? et4k16_set_mode(d, mode, clear) : -1;
+    struct vga16 *v = &d->vga;
+    vbe16_reset(d);                                              // bank 0 at A000, the DAC's 6 bits, no VESA mode
+    mode_regs(v, m);
+    vga16_settle(d);                                             // a mode set is seen at once
     v->attr_i = 0x20;                                            // the palette loaded: the screen shown
     v->attr_data = 0;
-    v->pel_mask = 0xFF;
     v->dac_w = v->dac_r = v->dac_c = v->dac_reading = 0;
-    dac_load(v, m->dac);
     remap(d);
     if (clear) {                                                 // through the page tables: a DOS window's
         uint8_t *w = dos16_lin(d, WIN, 0x10000), *t = dos16_lin(d, TEXT, 0x8000);   // memory is its VM's, not the card's
@@ -510,8 +517,6 @@ int vga16_set_mode(struct dos16 *d, uint8_t mode, int clear) {
     for (unsigned i = 0; i < 16; i++) dos16_wr8(d, BDA(0x50 + i), 0);   // every page's cursor home
     dos16_wr8(d, BDA(0x62), 0);
     wr16(d, BDA(0x60), m->gc[6] & 1 ? 0x0000 : 0x0D0E);
-    if (!(m->gc[6] & 1)) { v->crtc[0x0A] = 0x0D; v->crtc[0x0B] = 0x0E; }
-    else v->crtc[0x0A] = 0x20;
     dos16_wr8(d, BDA(0x65), m->cga_mode);
     dos16_wr8(d, BDA(0x66), m->cga_pal);
     dos16_wr8(d, BDA(0x84), (uint8_t)(m->rows - 1));
@@ -541,14 +546,22 @@ unsigned vga16_mode_clears(uint8_t mode, uint16_t *seg, uint16_t *fill) {
 // controller's flip-flop, its 15h registers, the graphics controller, the whole DAC, the screen shown.
 // (port, value) triples into `out`, a port with bit 15 set a read: what INT 10h's guest half replays
 // after the host set the mode (bios16.c), so a V86 monitor that traps the ports -- WIN386's display
-// driver keeps its copy of every register by trapping them -- sees the mode it asked for.
-unsigned vga16_mode_writes(const struct dos16 *d, uint8_t *out, unsigned cap) {
-    const struct vga16 *v = &d->vga;
+// driver keeps its copy of every register by trapping them -- sees the mode it asked for. Of the mode and the
+// card alone, never the registers as they are: another virtual machine may have set its own mode since.
+static unsigned mode_writes(const struct dos16 *d, uint8_t mode, uint8_t *out, unsigned cap) {
+    static struct vga16 regs;                                    // its registers alone are touched, not its planes
+    struct vga16 *v = &regs;
+    const struct vmode *m = mode_of(mode);
+    int et = !m && d->video == DOS16_VIDEO_ET4000 && et4k16_mode_size(mode, &(unsigned){ 0 }, &(unsigned){ 0 });
+    if (et) m = mode_of(0x13);
+    if (!m) return 0;
+    mode_regs(v, m);
+    if (et) et4k16_mode_regs(v, mode);
     unsigned n = 0;
 #define PUT(port, val) do { if (n < cap) { out[n * 3] = (uint8_t)(port); out[n * 3 + 1] = (uint8_t)((port) >> 8); \
                                            out[n * 3 + 2] = (uint8_t)(val); n++; } } while (0)
     uint16_t crtc = v->misc & 1 ? 0x3D4 : 0x3B4;
-    if (d->video == DOS16_VIDEO_ET4000) n = et4k16_mode_writes(d, out, cap);   // the key, its registers, the banks
+    if (d->video == DOS16_VIDEO_ET4000) n = et4k16_mode_writes(v, out, cap);   // the key, its registers, the banks
     PUT(0x3C4, 0x00); PUT(0x3C5, 0x01);                          // synchronous reset
     for (int i = 1; i < 5; i++) { PUT(0x3C4, i); PUT(0x3C5, v->seq[i]); }
     PUT(0x3C2, v->misc);
@@ -564,6 +577,21 @@ unsigned vga16_mode_writes(const struct dos16 *d, uint8_t *out, unsigned cap) {
     PUT(0x3C0, 0x20);                                            // the palette loaded: the screen shown
 #undef PUT
     return n;
+}
+
+int vga16_mode_write(const struct dos16 *d, uint8_t mode, unsigned i, uint16_t *port, uint8_t *val) {
+    static uint8_t list[1024 * 3];                               // the last mode asked about: one at a time asks for each
+    static unsigned n;
+    static int of = -1;
+    int key = d->video << 8 | mode;
+    if (key != of) {
+        n = mode_writes(d, mode, list, sizeof list / 3);
+        of = key;
+    }
+    if (i >= n) return 0;
+    *port = (uint16_t)(list[i * 3] | list[i * 3 + 1] << 8);
+    *val = list[i * 3 + 2];
+    return 1;
 }
 
 // What kind of picture the registers make.

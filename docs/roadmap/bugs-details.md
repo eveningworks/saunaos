@@ -194,24 +194,6 @@ The one control of its set that cannot go red, on pgjit: green on 4cb044227 (202
 (2026-12-27, where the other known-green ones of 2026-12-13 to 2026-12-15 were red). What pgjit still guards of `c->jseg` is unchecked
 until the control is repointed.
 
-### w16: WINDOWS 3.11 STARTED WITH A DOS PROGRAM ON ITS COMMAND LINE HAS ITS ARROW 65 ROWS BELOW A FREED POINTER
-
-`WIN WINDA.PIF` (any DOS program after WIN), the pointer freed with Ctrl+F10: Windows' arrow follows it 65
-rows lower. Plain `WIN` has it exactly underneath. `mouse16.c`'s `ps2_centre()` takes the screen's middle at
-the last INT 10h mode set, which is a 350-line mode here (175), and Windows then goes to 640x480 by the
-registers alone and puts its arrow at 240. Not established: whether it was so before the per-box mouse
-(2026-12-27) -- a DOS program there never got as far. A locked pointer, the default for Windows, is not
-affected. The likely fix: centre again when the picture's height on screen changes, not only at INT 10h.
-
-### w16: TWO DOS BOXES SETTING A MODE AT ONCE UNDER WINDOWS 3.11 SHARE ONE LIST OF REGISTER WRITES
-
-`bios16.c`'s INT 10h leaves its register writes at F000:9064 for the guest half to replay with its own OUTs,
-and every virtual machine sees the same ROM. WIN386 may switch machines in the middle of that loop, and an
-INT 10h in the other box then rewrites the list or sets its count to 0. Older than the per-box mouse (its
-font's lists are constant for this reason); found by the review of 2026-12-27, not seen in any run, the
-two-box checks included. The way out: the list handed out a chunk at a time by a BOP, from a copy kept per
-virtual machine.
-
 ### A DOS WINDOW THAT OPENS UNDER THE POINTER LEAVES A POINTER-SIZED PATCH OF ITS OLD PIXELS WHERE THE POINTER WAS
 
 **A DOS WINDOW THAT OPENS UNDER THE POINTER LEAVES A POINTER-SIZED PATCH OF ITS OLD PIXELS WHERE THE POINTER WAS** -- 2026-12-09, QEMU, HEAD's w16 as much as the change after it: `gui warp 622 88` (on a new mousedemo.com window's top row), open it, `gui warp` into the picture -- a ~20x26 patch at 618,84 still shows the row-0 text and DOS cursor cell from before the move while the rest of the row is redrawn, so `dos16_window_test --only mouse` fails both its checks from that start. Suspected: the compositor's save-under for a pointer hidden (shape none) over the window is restored stale -- NOT established. NOT REPRODUCED at 04ab2a56b (2026-12-10, std VGA, the software sprite): the same `gui warp` steps 3 times and `dos16_window_test`'s mouse case opened under the pointer once drew no patch. Found by reading the same day and closed in the commit after it: a frame that draws no sprite (the pointer hidden, the plane's, a saver) left the last save valid, so the next cursor-only move put back pixels from before the window repainted -- a mechanism that fits, not one shown to be this. Delete the entry if it is not seen again.

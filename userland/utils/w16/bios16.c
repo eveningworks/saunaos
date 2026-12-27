@@ -31,13 +31,9 @@
 #define ALT_OFF  0xD020u            // F000:D020: 1130h's 9-dot alternate tables, empty -- one 00h
 #define DPT_OFF  0xD030u            // F000:D030: INT 1Eh's diskette parameter table, a 1.44 MB drive's
 #define CGA_FONT_OFF 0xFA6Eu        // F000:FA6E: the 8x8 font's first 128 characters, at the IBM ROM's address
-#define INT10_OFF 0x9000u           // F000:9000: INT 10h's handler, its BOP then the register writes it left
+#define INT10_OFF 0x9000u           // F000:9000: INT 10h's handler, its BOP then a mode set's guest half
 #define CONFIG_OFF 0xE6F5u          // F000:E6F5: INT 15h C0h's configuration table, at the IBM ROM's address
-#define INT10_N   0x9064u           // ...their count (0 for every call but a mode set)
-#define INT10_TBL 0x9066u           // ...and 3-byte (port, value) entries up to
-#define INT10_FONT 0x9FA0u          // the font's (font_regs()), before the 8x16 font itself: never rewritten,
-                                    // for another virtual machine may be half-way through them
-#define INT10_CAP ((INT10_FONT - INT10_TBL) / 3)
+#define INT10_FONT 0x9FA0u          // the font's register writes (font_regs()), before the 8x16 font itself
 #define BDA(o)   (DOS16_BDA_SEG * 16u + (o))
 
 // Guest memory as the program sees it (dos16_lin()); where it cannot be reached -- a page the call's
@@ -105,22 +101,24 @@ void bios16_init(struct dos16 *d) {
                    "INT 09h's handler lies between the timer's and the mouse's");
     memcpy(bios + DOS16_INT09_STUB, int09, sizeof int09);
     wr16(d, 0x09 * 4, DOS16_INT09_STUB);
-    // INT 10h's: after its BOP, what a mode set does to the card, by the guest's own instructions as a VGA BIOS
-    // does it -- the register writes (vga16_mode_writes()), video memory cleared, the font into plane 2 through
-    // A000 -- so a V86 monitor sees each. WIN386's display driver keeps a font it saw loaded, and lends a
-    // windowed DOS box fewer pages than a mode has, taking one back to lend the next: a host call that needs
-    // them all at once never ends.
+    // INT 10h's: after its BOP, which leaves CF set for a mode set, what that does to the card, by the guest's own
+    // instructions as a VGA BIOS does it -- the register writes, each asked for (vga16_mode_write()), video memory
+    // cleared, the font into plane 2 through A000 -- so a V86 monitor sees each. WHERE IT HAS GOT TO IS IN ITS
+    // REGISTERS AND STACK ALONE: WIN386 may run another virtual machine's INT 10h in the middle of it.
+    // WIN386's display driver keeps a font it saw loaded, and lends a windowed DOS box fewer pages than a mode
+    // has, taking one back to lend the next: a host call that needs them all at once never ends.
 #define VIDEO(n) 0xC4, 0xC4, DOS16_BOP_VIDEO, n
     static const uint8_t int10[] = {
         0xC4, 0xC4, DOS16_BOP_INT, 0x10,                         // BOP: the service
-        0x2E, 0x83, 0x3E, INT10_N & 0xFF, INT10_N >> 8, 0x00,    // cmp word [cs:N], 0
-        0x74, 0x44,                                              // je done
+        0x73, 0x4C,                                              // jnc done
         0x50, 0x53, 0x51, 0x52, 0x56, 0x57, 0x55, 0x1E, 0x06,    // push ax bx cx dx si di bp ds es
         0x0E, 0x1F, 0xFC,                                        // push cs; pop ds; cld
-        0xBE, INT10_TBL & 0xFF, INT10_TBL >> 8,                  // mov si, TBL
-        0x8B, 0x0E, INT10_N & 0xFF, INT10_N >> 8,                // mov cx, [N]
-        0xE8, 0x2F, 0x00,                                        // call outs
-        VIDEO(0), 0xF3, 0xAB,                                    // BOP: ES:DI, AX, CX; rep stosw
+        0x31, 0xF6,                                              // xor si, si
+        VIDEO(4), 0xE3, 0x0A, 0x46,                              // reg: BOP: SI's port in DX, AL, CX; jcxz clear; inc si
+        0x49, 0x74, 0x03,                                        // dec cx; jz wr
+        0xEC, 0xEB, 0xF3,                                        // in al, dx; jmp reg
+        0xEE, 0xEB, 0xF0,                                        // wr: out dx, al; jmp reg
+        VIDEO(0), 0xF3, 0xAB,                                    // clear: BOP: ES:DI, AX, CX; rep stosw
         VIDEO(1), 0xE3, 0x19,                                    // BOP: SI, CX; jcxz pop (no font to load)
         0xE8, 0x20, 0x00,                                        // call outs: plane 2 at A000
         VIDEO(2),                                                // BOP: DS:SI, ES:DI, DX and BX of a glyph's 32 bytes, BP glyphs
@@ -137,7 +135,7 @@ void bios16_init(struct dos16 *d) {
         0xE2, 0xEF, 0xC3,                                        // cont: loop outs; ret
     };
 #undef VIDEO
-    _Static_assert(sizeof int10 == 0x63 && INT10_OFF + sizeof int10 <= INT10_N, "INT 10h's handler fits before its count");
+    _Static_assert(INT10_OFF + sizeof int10 <= INT10_FONT, "INT 10h's handler fits before the font's registers");
     _Static_assert(INT10_FONT + 90 <= FONT_OFF, "the font's register lists fit before it");
     memcpy(bios + INT10_OFF, int10, sizeof int10);
     font_regs(bios + INT10_FONT);
@@ -552,26 +550,6 @@ static int state_info(struct dos16 *d) {
 #define BL ((uint8_t)d->cpu.r[R_BX].w)
 #define BH ((uint8_t)(d->cpu.r[R_BX].w >> 8))
 
-// [off, off+len) of the BIOS segment, where the guest's code reads it: through the page tables when they
-// let a store through, else the ROM's own frame (WIN386 may map it read-only) -- the host's own table
-// never faults a call.
-static uint8_t *rom_at(struct dos16 *d, uint16_t off, uint32_t len) {
-    uint8_t *p = 0;
-    if (d->cpu.pg) {
-        uint8_t was = d->cpu.in_bop;
-        d->cpu.in_bop = 0;
-        p = cpu16_linear_ptr_rw(&d->cpu, DOS16_BIOS_SEG * 16u + off, len, 1);
-        d->cpu.in_bop = was;
-    }
-    return p ? p : d->mem + DOS16_BIOS_SEG * 16u + off;
-}
-
-static void replay_count(struct dos16 *d, uint16_t n) {
-    uint8_t *p = rom_at(d, INT10_N, 2);
-    p[0] = (uint8_t)n;
-    p[1] = (uint8_t)(n >> 8);
-}
-
 uint32_t bios16_video_at(struct dos16 *d) {
     uint8_t mode = dos16_rd8(d, BDA(0x49));
     return (mode <= 6 ? DOS16_TEXT_SEG : DOS16_GFX_SEG) * 16u;
@@ -612,6 +590,13 @@ int bios16_video(struct dos16 *d, uint8_t step) {
         c->r[R_DX].w = (uint16_t)(h < 32 ? h : 32);
         c->r[R_BX].w = (uint16_t)(32 - c->r[R_DX].w);
         c->r[R_BP].w = 256;
+    } else if (step == 4) {
+        uint16_t port = 0;
+        uint8_t val = 0;
+        int more = vga16_mode_write(d, mode, c->r[R_SI].w, &port, &val);
+        c->r[R_CX].w = (uint16_t)(!more ? 0 : port & 0x8000 ? 2 : 1);
+        c->r[R_DX].w = port & 0x7FFF;
+        c->r[R_AX].w = val;
     } else {
         c->r[R_SI].w = (uint16_t)(INT10_FONT + (step == 1 ? 0 : mode == 7 ? 60 : 30));
         c->r[R_CX].w = c->pg && !gfx_now(d) ? 10 : 0;
@@ -629,7 +614,7 @@ static int v_set_mode(struct dos16 *d) {
     if (clear) dos16_wr8(d, BDA(0x87), dos16_rd8(d, BDA(0x87)) & 0x7F);
     dos16_used(d, DOS16_USE_MODE, AL & 0x7F);
     cursor_set(d, 0, 0);
-    replay_count(d, (uint16_t)vga16_mode_writes(d, rom_at(d, INT10_TBL, INT10_CAP * 3), INT10_CAP));
+    d->cpu.flags |= F_CF;                              // the guest half has a mode to set
     return 0;
 }
 
@@ -798,7 +783,7 @@ static int int10(struct dos16 *d) {
     int (*f)(struct dos16 *) = g_int10[d->cpu.r[R_AX].w >> 8];
     int screen = bios16_has_screen(d);
     if (d->cpu.fault) return -1;
-    replay_count(d, 0);                                // nothing for the guest half to replay
+    d->cpu.flags &= (uint16_t)~F_CF;                   // nothing for the guest half (v_set_mode() sets it)
     if (!f) return bios16_not_implemented(d, 0x10);
     if (screen) return f(d);
     uint8_t card[offsetof(struct vga16, planes)];

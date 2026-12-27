@@ -117,13 +117,32 @@ static void vscreen_of(struct dos16 *d, struct dos16_vscreen *v) {
     vscreen_at(d, bda ? bda : d->mem + BDA(0), v);
 }
 
+// The PS/2 mouse's idea of the pointer: the screen's middle, where Windows puts its arrow. Windows sets its
+// mode a moment before WIN386 gives it the screen, so a machine without it is centred when it gets it.
+static void ps2_centre(struct dos16 *d) {
+    if (d->vga_away) {
+        d->mouse.centre = 1;
+        return;
+    }
+    struct dos16_vscreen v;
+    vscreen_of(d, &v);
+    d->mouse.ps2_px = (int16_t)(v.w / 2);
+    d->mouse.ps2_py = (int16_t)(v.h / 2);
+    d->mouse.centre = 0;
+}
+
 // The running virtual machine has the screen when its video memory is the card's: WIN386 gives the
 // others memory of their own to draw in.
 static void show_if_on_screen(struct dos16 *d) {
     uint32_t a = bios16_video_at(d);
     if (cpu16_peek_lin(&d->cpu, a, 1) != cpu16_phys_ptr(&d->cpu, a, 1)) return;
-    memcpy(d->mouse.shown, &d->mouse, VM_STATE);
     vscreen_of(d, &d->mouse.shown_v);
+    if (d->mouse.centre && !d->vga_away) {
+        d->mouse.centre = 0;
+        dos16_wr8(d, at(DOS16_DATA_SEG, DOS16_MOUSE_OFF) + offsetof(struct dos16_mouse, centre), 0);
+        ps2_centre(d);
+    }
+    memcpy(d->mouse.shown, &d->mouse, VM_STATE);
 }
 
 static void vm_out(struct dos16 *d) {
@@ -195,15 +214,6 @@ static void reset(struct dos16 *d) {
     full_ranges(d);
     m->x = (int16_t)((m->maxx + 1) / 2);
     m->y = (int16_t)((m->maxy + 1) / 2);
-}
-
-// The PS/2 mouse's idea of the pointer: the screen's middle -- not that of a DOS box without the screen.
-static void ps2_centre(struct dos16 *d) {
-    if (d->vga_away) return;
-    struct dos16_vscreen v;
-    vscreen_of(d, &v);
-    d->mouse.ps2_px = (int16_t)(v.w / 2);
-    d->mouse.ps2_py = (int16_t)(v.h / 2);
 }
 
 void mouse16_init(struct dos16 *d) {

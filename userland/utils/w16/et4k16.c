@@ -238,17 +238,26 @@ int et4k16_mode_size(uint8_t mode, unsigned *w, unsigned *h) {
 
 static void wr16(struct dos16 *d, uint32_t a, uint16_t v) { dos16_wr16(d, a, v); }   // the BIOS's: through the page tables
 
-int et4k16_set_mode(struct dos16 *d, uint8_t mode, int clear) {
-    const struct etmode *m = 0;
+static const struct etmode *mode_of(uint8_t mode) {
     for (unsigned i = 0; i < sizeof g_modes / sizeof g_modes[0]; i++)
-        if (g_modes[i].mode == mode) m = &g_modes[i];
-    uint8_t *vm = m ? vbe16_vram(d) : 0;
-    if (!vm || vga16_set_mode(d, 0x13, clear) < 0) return -1;
-    struct vga16 *v = &d->vga;
+        if (g_modes[i].mode == mode) return &g_modes[i];
+    return 0;
+}
+
+void et4k16_mode_regs(struct vga16 *v, uint8_t mode) {
+    const struct etmode *m = mode_of(mode);
+    if (!m) return;
     v->misc = m->misc;
     memcpy(v->crtc, m->crtc, sizeof m->crtc);
     v->et.crtc[0x05] = m->x35;
     v->et.crtc[0x0F] = m->x3f;
+}
+
+int et4k16_set_mode(struct dos16 *d, uint8_t mode, int clear) {
+    const struct etmode *m = mode_of(mode);
+    uint8_t *vm = m ? vbe16_vram(d) : 0;
+    if (!vm || vga16_set_mode(d, 0x13, clear) < 0) return -1;
+    et4k16_mode_regs(&d->vga, mode);
     vga16_settle(d);
     if (clear) memset(vm, 0, ET_MEM);
     // The BDA: the mode, and the BIOS's TTY in 8x16 cells across the screen.
@@ -263,8 +272,7 @@ int et4k16_set_mode(struct dos16 *d, uint8_t mode, int clear) {
     return 0;
 }
 
-unsigned et4k16_mode_writes(const struct dos16 *d, uint8_t *out, unsigned cap) {
-    const struct vga16 *v = &d->vga;
+unsigned et4k16_mode_writes(const struct vga16 *v, uint8_t *out, unsigned cap) {
     unsigned n = 0;
 #define PUT(port, val) do { if (n < cap) { out[n * 3] = (uint8_t)(port); out[n * 3 + 1] = (uint8_t)((port) >> 8); \
                                            out[n * 3 + 2] = (uint8_t)(val); n++; } } while (0)

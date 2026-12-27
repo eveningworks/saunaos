@@ -421,6 +421,7 @@ struct dos16_mouse {
     uint16_t ps2_owner;         // the PSP that set the handler
     uint8_t ps2_deaf;           // C200h turned reporting off: under WIN386 the mouse itself stays on
     uint8_t win_arrow;          // Windows shows its arrow over this DOS box's window: no cursor of ours
+    uint8_t centre;             // a mode set before the screen was this machine's: ps2_px, ps2_py wait for it
 
     // EVERYTHING ABOVE IS THE RUNNING PROGRAM'S, one per virtual machine under WIN386 (mouse16.c's vm_in());
     // from here down it is the machine's one mouse, and the window's.
@@ -1079,9 +1080,9 @@ unsigned vga16_mode_clears(uint8_t mode, uint16_t *seg, uint16_t *fill);
 // thing in a host call: a page Windows has not mapped yet is a #PF, which runs the call again.
 uint32_t bios16_video_at(struct dos16 *d);
 int bios16_has_screen(struct dos16 *d);
-// The registers the mode set left, as a VGA BIOS's OUTs would write them: 3-byte (port, value)
-// entries, bit 15 of the port a read; the count. INT 10h's guest half replays them (bios16.c).
-unsigned vga16_mode_writes(const struct dos16 *d, uint8_t *out, unsigned cap);
+// The `i`th of the port accesses a VGA BIOS makes to set `mode`: 1, and the port -- bit 15 set, a read -- and
+// the value; 0 past the last. INT 10h's guest half makes them (bios16.c).
+int vga16_mode_write(const struct dos16 *d, uint8_t mode, unsigned i, uint16_t *port, uint8_t *val);
 // Glyphs into character map `map` (0-7) of plane 2: n of them, h bytes each, from character `first`.
 void vga16_font_load(struct dos16 *d, unsigned map, const uint8_t *src, unsigned h, unsigned first, unsigned n);
 // Text mode with nothing in map 0 -- a snapshot from before plane 2 held the fonts: the ROM's font there.
@@ -1142,7 +1143,8 @@ void et4k16_snapshot(const struct dos16 *d, struct dos16_screen *s);
 unsigned et4k16_raw_get(const struct dos16 *d, unsigned x, unsigned y);
 void et4k16_pixel_put(struct dos16 *d, unsigned x, unsigned y, uint8_t colour);
 uint8_t et4k16_pixel_get(const struct dos16 *d, unsigned x, unsigned y);
-unsigned et4k16_mode_writes(const struct dos16 *d, uint8_t *out, unsigned cap);
+void et4k16_mode_regs(struct vga16 *v, uint8_t mode);   // one of its BIOS modes over 13h's registers
+unsigned et4k16_mode_writes(const struct vga16 *v, uint8_t *out, unsigned cap);
 
 // pci16.c: the PCI bus -- configuration mechanism 1 at ports CF8h-CFFh (1 when the port is the bus's)
 // and the PCI BIOS, INT 1Ah AH=B1h -- over a host bridge and the 3D card when one is fitted.

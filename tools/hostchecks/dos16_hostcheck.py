@@ -237,7 +237,10 @@ What it asserts:
   - THE MOUSE UNDER WINDOWS 3.11 (mouse16.c): tools/w16/dos/mousewin.asm plays WIN386 -- the instance data
     1605h declares put back puts the mouse back, 1607h's callout moves it and calls the program's handler with
     a move in every event, 1606h ends it, INT 10h's F0h and CCh change nothing. Locally, a mouse per DOS box
-    in Windows itself, number for number against Microsoft's MOUSE.COM (wfw_mouse()).
+    in Windows itself, number for number against Microsoft's MOUSE.COM, and Windows' own arrow under a free
+    pointer when a DOS program is on WIN's command line (wfw_mouse()).
+  - A MODE SET INTERRUPTED BY ANOTHER BOX'S INT 10h (bios16.c): tools/w16/dos/modenest.asm single-steps one,
+    runs mode 13h and 0Fh in the middle as another DOS box would, and what goes out to the ports is the same.
   - THE 3D CARD (voodoo16.c, pci16.c; `--manager nodpmi --3d voodoo`, and again with --3d-thread, the card
     drawing on a thread of its own as in the window): tools/w16/dos/voodoo.asm --
     no DPMI host under `nodpmi`, the PCI BIOS, the card by its IDs, BAR0 through the BIOS and through
@@ -325,7 +328,7 @@ SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"
            "tools/w16/dos/bmove.asm", "tools/w16/dos/devtest.asm", "tools/w16/dos/devchain.asm",
            "tools/w16/dos/dosint.asm", "tools/w16/dos/loadhi.asm", "tools/w16/dos/ps2aux.asm",
            "tools/w16/dos/emmwin.asm", "tools/w16/dos/dosvm.asm", "tools/w16/dos/oddeven.asm",
-           "tools/w16/dos/mousewin.asm", "tools/w16/dos/midframe.asm", f"{W16}/samples/dos/blinkbox.asm"]
+           "tools/w16/dos/mousewin.asm", "tools/w16/dos/modenest.asm", "tools/w16/dos/midframe.asm", f"{W16}/samples/dos/blinkbox.asm"]
 
 BLASTER = "BLASTER=A220 I7 D1 H5 P330 T6"           # the first environment's, where the Sound Blaster is
 SF2 = os.path.join(ROOT, "data/usr/share/soundfonts/toy-gm.sf2")   # the bank MIDI plays with
@@ -1058,8 +1061,9 @@ CONTROLS = [
      "    if (d->flags & CPU16_DF_LIN) return cpu16_linear_ptr_rw(c, d->lin + off, size, write);",
      "    if (d->flags & CPU16_DF_LIN) return cpu16_linear_ptr_rw(c, d->lin + off, size, 0 && write);", "pgmon"),
     ("a mode set leaves nothing to replay", "bios16.c",
-     "    replay_count(d, (uint16_t)vga16_mode_writes(d, rom_at(d, INT10_TBL, INT10_CAP * 3), INT10_CAP));",
-     "    replay_count(d, (uint16_t)(0 * vga16_mode_writes(d, rom_at(d, INT10_TBL, INT10_CAP * 3), INT10_CAP)));", "v86mon"),
+     "    d->cpu.flags |= F_CF;                              // the guest half has a mode to set", "", "v86mon"),
+    ("a mode's register writes are the last mode set's, whoever asks", "vgacard16.c", "    if (key != of) {",
+     "    if (i ? of < 0 : key != of) {", "modenest"),
     ("a call past 6Ch stops the program", "dos16.c", "        if (ah > 0x6C) { c->r[R_AX].w &= 0xFF00; return 0; }",
      "        (void)0;", "dosint"),
     ("INT 1, 3 and 4 left at the BIOS's F000h", "dos16.c", "intret[i] * 4u + 2, DOS16_IO_SEG);",
@@ -1293,6 +1297,7 @@ EXPECT = {
     "oddeven": ("ended 0", ["ODDEVEN OK"], (1, 0)),
     "ps2aux": ("ended 0", ["PS2 OK"], (0, 6)),
     "mousewin": ("ended 0", ["MOUSEWIN OK"], (1, 0)),
+    "modenest": ("ended 0", ["MODENEST OK"], (1, 0)),
     "keytest": ("ended 0", ["Type: hi!", "Got [hi!]", "Key 3B00", "Codes 000C ticks 0012"], (4, 0)),
     "timertest": ("ended 0", ["TIMER OK"], (1, 0)),
     "autospd": ("ended 0", ["AUTO OK"], (1, 0)),
@@ -3124,6 +3129,26 @@ def wfw_mouse(exe, tmp, fail):
             continue
         seen[what] = ours.group(1).strip()
         print(f"  ok  a DOS box in Windows 3.11, {what}: {seen[what]} and its cursor there, as MOUSE.COM's")
+    # Windows' own arrow under a free pointer (Ctrl+F10), a DOS program started from WIN's command line: Windows sets
+    # its mode before WIN386 gives it the screen, and the arrow was 65 rows below. Two runs apart by the last
+    # move alone differ by their two arrows alone, each one's tip its top left pixel.
+    dirs, cmds = [os.path.join(tmp, f"wfwmouse-{who}") for who in ("arrow", "arrow2")], []
+    for d, last in zip(dirs, ("500 430", "600 350")):
+        subprocess.run(["cp", "-r", "--reflink=auto", c, d], check=True)
+        with open(os.path.join(d, "GO.BAT"), "w", newline="") as fh:
+            fh.write("@ECHO OFF\r\nC:\r\nCD \\WINDOWS\r\nWIN WINDA.PIF\r\n")
+        cmds.append([exe, "run", os.path.join(d, "GO.BAT"), "--mem", "16", "--ms", "10500", "--ppm", d + ".ppm",
+                     "--mouse", f"9700 at 500 430 640 480;10000 at {last} 640 480"])
+    side_by_side(cmds)
+    one, two = [read_ppms(d + ".ppm")[-1:] if os.path.exists(d + ".ppm") else [] for d in dirs]
+    diff = [(i // 3 % 640, i // 3 // 640) for i in range(0, 640 * 480 * 3, 3) if one[0][1][i:i + 3] != two[0][1][i:i + 3]
+            ] if one and two and one[0][0] == two[0][0] == 640 and len(one[0][1]) == len(two[0][1]) == 921600 else []
+    tip = (min(x for x, _ in diff), min(y for _, y in diff)) if diff else None
+    if tip != (500, 350):
+        fail("wfwmouse", f"Windows 3.11 with a DOS program on its command line: its arrow is not under a free pointer -- "
+             f"the two arrows' left and top edges are {tip}, not (500, 350)")
+    else:
+        print("  ok  Windows 3.11 with a DOS program on its command line: its arrow is under a free pointer")
     if len(seen) == len(cases) - 1 and seen["the first of two"] == seen["the last of two"]:
         fail("wfwmouse", "two DOS boxes in Windows 3.11 share one mouse: both say " + seen["the first of two"])
 

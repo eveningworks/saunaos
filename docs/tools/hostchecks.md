@@ -1210,7 +1210,9 @@ the rest in the sweep. Each stays a standalone script with its own
   (`mouse16.c`): `mousewin.asm` plays WIN386 -- 1605h's instance data put back puts the mouse back, 1607h's
   callout moves it and calls the handler, 1606h ends it -- and, locally (`wfw_mouse()`), `vmmouse.asm` in
   DOS boxes full screen, started in a window, two at once, and one drawing nothing to a window and back,
-  each beside Microsoft's own MOUSE.COM: the same position, presses, handler calls and cursor; THE 3D CARD (`voodoo16.c`,
+  each beside Microsoft's own MOUSE.COM: the same position, presses, handler calls and cursor, and Windows'
+  arrow under a free pointer; A MODE SET INTERRUPTED (`bios16.c`): `modenest.asm` runs another DOS box's
+  INT 10h in the middle of one, and its port writes stay the same; THE 3D CARD (`voodoo16.c`,
   `pci16.c`; `--manager nodpmi --3d voodoo`): `voodoo.asm` -- no DPMI host under `nodpmi`, the PCI BIOS
   and the card by its IDs, BAR0 through the BIOS and through CF8h/CFCh, sized and put back, initEnable
   gating fbiInit, the DAC's answer, fastfill, the LFB in 16 and 32 bits (a byte into a pixel, a dword across two), swaps immediate and two at the
