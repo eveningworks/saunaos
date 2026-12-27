@@ -364,6 +364,9 @@ CD_MEDIA = ("usnd.c", "usnd_wav.c", "usnd_flac.c", "usnd_mp3.c", "usnd_mp2.c", "
 
 # (name, file, before, after, which check must go red)
 CONTROLS = [
+    ("a folder's names kept past a change to it", "dosfs16.c",
+     "|| changes < 0 || l->changes != changes || l->ino != st.st_ino || l->mtime != st.st_mtime) {", ") {", "real"),
+    ("a folder read again for every name", "dosfs16.c", "    if (!l || changes < 0 ||", "    if (1 || !l || changes < 0 ||", "real"),
     ("an Ultrasound's port 24Ah reads nothing back", "gus16.c", "if (!out) *v = g->t_index; return 1;", "return 1;", "gusD"),
     ("the Ultrasound's rate does not fall with its voices", "gus16.c",
      "        g->active = (uint8_t)n;\n", "        (void)n;\n", "gusL"),

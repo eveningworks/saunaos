@@ -74,12 +74,14 @@
 //   dos16_check fuzz FILE N SEED   N mutated copies through the parser, the loader and 8 ms each,
 //                                  with no drive to touch
 #include <ctype.h>
+#include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
 #include <time.h>
+#include <unistd.h>
 
 #include "cpu16.h"
 #include "jit16.h"
@@ -154,6 +156,20 @@ const char *w16_drive_root(char d) {
         return stat(drive_d, &st) == 0 && S_ISDIR(st.st_mode) ? drive_d : 0;
     }
     return (d == 'C' || d == 'c') && g_drive_c[0] ? g_drive_c : 0;
+}
+// The kernel's counter for a folder, made here of its names: moved by any of them made, gone or renamed,
+// with no clock in it (a folder's time stands still for a change in the same tick).
+long long w16_dir_changes(const char *host) {
+    DIR *d = opendir(host);
+    if (!d) return -1;
+    unsigned long long sum = 1;
+    for (struct dirent *e; (e = readdir(d)) != 0;) {
+        unsigned long long h = 14695981039346656037ull;
+        for (const char *p = e->d_name; *p; p++) h = (h ^ (unsigned char)*p) * 1099511628211ull;
+        sum += h;                                     // whatever order they come in
+    }
+    closedir(d);
+    return (long long)(sum >> 1);
 }
 int w16_drive_is_cd(char d) { return cdrom16_drive(d); }   // --cd's drive, as the app's cd_drives
 int w16_drive_label_of(char d, char *out, size_t cap) {
@@ -459,6 +475,32 @@ static void real_cases(void) {
         d.in_slice = 0;
         pc16_stall(&d, 300000);
         expect(d.cpu.steps == 8500 && d.stall_ns == 5600000, "outside a slice a wait passes no steps");
+    }
+    // A name looked up in a folder reads the folder once, found or not (dosfs16.c's listings), and a file
+    // made, renamed or deleted since is seen at the next lookup.
+    {
+        char dir[] = "/tmp/dos16-names.XXXXXX", a[64], b[64], host[256], full[256];
+        expect(mkdtemp(dir) != 0, "a folder for the names");
+        snprintf(g_drive_c, sizeof g_drive_c, "%s", dir);
+        snprintf(a, sizeof a, "%s/Alpha.Txt", dir), snprintf(b, sizeof b, "%s/Beta.Txt", dir);
+        fclose(fopen(a, "w"));
+        unsigned read0 = g_w16_listings;
+        int missed = 0, found = 0;
+        for (int i = 0; i < 50; i++) {
+            missed += w16_dos_path("C:\\NONE.TXT", host, sizeof host, 0, full, sizeof full) == 2;
+            found += w16_dos_path("C:\\ALPHA.TXT", host, sizeof host, 0, full, sizeof full) == 0 && !strcmp(host, a);
+        }
+        expect(missed == 50 && found == 50, "a name is found in the disk's case, and a missing one is not");
+        expect(g_w16_listings - read0 == 1, "a hundred lookups in a folder read it once");
+        fclose(fopen(b, "w"));
+        expect(w16_dos_path("C:\\BETA.TXT", host, sizeof host, 0, full, sizeof full) == 0 && !strcmp(host, b),
+               "a file made since is found");
+        rename(b, a);
+        expect(w16_dos_path("C:\\BETA.TXT", host, sizeof host, 0, full, sizeof full) == 2, "a file renamed since is gone");
+        unlink(a);
+        expect(w16_dos_path("C:\\ALPHA.TXT", host, sizeof host, 0, full, sizeof full) == 2, "a file deleted since is gone");
+        rmdir(dir);
+        g_drive_c[0] = 0;
     }
     printf("ok %d\n", g_oks);
 }

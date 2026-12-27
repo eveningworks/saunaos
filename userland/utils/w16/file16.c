@@ -30,6 +30,8 @@
 
 static char upper(char c) { return c >= 'a' && c <= 'z' ? (char)(c - 32) : c; }
 
+long long w16_dir_changes(const char *host) { return sys_fs_generation_of(host); }
+
 // 0 for a letter that is no drive.
 const char *w16_drive_root(char d) {
     d = upper(d);

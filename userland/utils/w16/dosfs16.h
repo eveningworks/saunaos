@@ -31,6 +31,10 @@ extern char g_w16_not_ready;
 // for a letter that is no drive), a drive's volume label (0 when it has none), and the trace.
 const char *w16_drive_root(char d);
 int w16_drive_label_of(char d, char *out, size_t cap);
+// A count that has moved once anything on this machine changed the host folder's entries; negative
+// when it cannot be told, and the folder is read again for every name looked up in it.
+long long w16_dir_changes(const char *host);
+extern unsigned g_w16_listings;                   // folders read to look a name up, counted for the host check
 // A CD-ROM drive: every write on it -- create, open to write, delete, rename, a folder made or
 // removed, attributes set -- is access denied (5), as MSCDEX and DOSBox's CD drive answer, whatever
 // backs it: an image mounts read-only, but a folder would not (Tomb Raider takes a drive that lets it

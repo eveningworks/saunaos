@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 16 | 8 |
 | [Storage](#storage) | 97 | 88 |
-| [The GUI](#the-gui) | 276 | 462 |
+| [The GUI](#the-gui) | 277 | 462 |
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 56 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 49 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **713** | **1197** |
+| **Total** | **714** | **1197** |
 <!-- END at-a-glance -->
 
 
@@ -860,7 +860,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 ### Running DOS programs (the DOS layer)
 **Needs:** nothing -- `docs/design/dos-design.md`'s choices are made (2026-12-02) and stages 0, 1, 1b and 2 and the mouse are built (2026-12-03), stage 3's sound, stage 4's DPMI host, stage 5's launcher and VESA (2026-12-04), stage 6's real-mode JIT (2026-12-06), a program's own protected mode -- unreal mode and the raw switch (2026-12-07): our own layer on w16's CPU, inside `w16`.
-**Status (2026-12-27; `dos:`):** last shipped: an SVGA program's window clear of the taskbar (a0924a352). Next: a DOS VM's own mouse, a full Global EMM Import, Redguard's slow map loading.
+**Status (2026-12-27; `dos:`):** last shipped: a name looked up in a folder already listed, Redguard's loading a fifth shorter under KVM. Next: that load measured on the ASUS, a DOS VM's own mouse, a full Global EMM Import.
 
 - [ ] The DOS Ultrasound lacks MIDI at its port, recording, and the later boards' mixer and codec (GUS MAX)
 - [ ] The DOS Sound Blaster lacks the MPU-401's intelligent mode, MIDI input, E2h's DMA identification and the ASP; recording gives silence
@@ -903,7 +903,8 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] DOS: the FCB calls raise no INT 24h for a drive with no disc (they answer FFh at once), nor do the shell's own DIR and TYPE
 - [ ] DOS: the Voodoo's pixels generated at run time for a mode the compiled table lacks (86Box's shape) -- a game no recording has listed
 - [ ] DOS: a load from the 3D card's window done in the block, as a store is -- most of what Screamer 2 still hands the interpreter
-- [ ] DOS: Redguard's maps take ~37 s to load on the ASUS, the machine mostly idle -- cause not established
+- [ ] DOS: Redguard's map loads measured again on the ASUS, ~37 s before folders were listed once (2026-12-27)
+- [ ] DOS: a find's every 4Fh lists and sorts the whole folder again (`find_next()`), so walking a big one is quadratic
 - [ ] DOS: Screamer 2's low-resolution software build (START65L.EXE) draws in the top 40% of the picture -- cause not established
 
 *66 done -- [roadmap-done.md](roadmap-done.md#running-dos-programs-the-dos-layer)*

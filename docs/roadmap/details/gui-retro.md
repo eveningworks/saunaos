@@ -36,15 +36,16 @@ menus. `jit16_card_store()` is the shape: the window's `rd` called with the
 arena offset. A status read may settle and cut the run, which the exit
 already covers. It saves CPU time; on the ASUS the drawing is the limit.
 
-### DOS: Redguard's maps take ~37 s to load on the ASUS, the machine mostly idle -- cause not established
+### DOS: Redguard's map loads measured again on the ASUS, ~37 s before folders were listed once (2026-12-27)
 
-Measured 2026-12-26 (`--stats`, the island, from `load 1` at its console):
-over 25 s of the loading bar only 0.65 G instructions ran, ~26 MIPS where
-the level before it ran ~150, 17.7 s of the 25 were idle, and full speed's
-pacing lowered its count in 230 windows and raised it in 548. The bar
-moves in steps. Not established: whether the pacing takes the time a file
-read blocks for the program's own and lowers the count for it, or the game
-waits on something. First check: the same load with `--cycles` fixed high.
+Measured 2026-12-26 on the ASUS (`--stats`, the island, from `load 1` at
+its console): ~26 MIPS where the level before ran ~150, 17.7 s of 25 idle.
+The cause, found 2026-12-27 in a KVM guest with a kernel trace: each name
+looked up listed its whole folder (`fxart`, 755 files, 2.2 ms), the run of
+milliseconds that made long was taken for a slow CPU, and the count was cut
+again before it had climbed back. There, title to ship: 7.5-8.2 s before,
+6.2-7.1 s after. File reads counted as a device's wait changed nothing.
+Left: the same `load 1` on the ASUS, which was off.
 
 ### DOS: Screamer 2's low-resolution software build (START65L.EXE) draws in the top 40% of the picture -- cause not established
 

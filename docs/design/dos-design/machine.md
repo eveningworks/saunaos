@@ -403,7 +403,12 @@ program plus MS-DOS's tools when the reference VM is here.
   NameTrans cuts one (Redguard opens `MM_SLIDER.GXA` for
   `MM_SLIDE.GXA`): `cut83()`, tried after the name itself, since
   SaunaOS's files may be longer, and never for a file being created,
-  which would write over the short one. A find answers only names that fit 8.3, in capitals, folders only
+  which would write over the short one. **A folder is listed once, not at
+  every name looked up in it** (`dosfs16.c`'s listings, DOSBox's drive
+  cache), until the kernel's count of changes to it or its own time moves:
+  a listing of Redguard's 755-file `fxart` took 2 ms, the game asks for
+  dozens of missing files in a row, and full speed's pacing took each run
+  of them for a slow CPU and cut its count. A find answers only names that fit 8.3, in capitals, folders only
   when an extended FCB asks, no `.` or `..` in a root, and the volume
   label alone for attribute 08h. 13h and 17h gather their matches
   before deleting or renaming any, or the walk by index skips the entry

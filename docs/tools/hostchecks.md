@@ -1149,7 +1149,8 @@ the rest in the sweep. Each stays a standalone script with its own
   reopened at its start, video memory not restored, the OPL3 restarting silent, a zero page keeping
   what was there, the shells lost, a DPMI client's interrupt hook lost), each red; `nestdpmi` saved
   with its copy nested over it and restored (a control: the chain restored without its upward links). Real mode's unit cases
-  (a segment is a paragraph, a word at FFFFh faults, far transfers, INT
+  (a hundred names looked up in a folder read it once, and a file made, renamed or deleted since is seen at the next;
+  a segment is a paragraph, a word at FFFFh faults, far transfers, INT
   through the vector table and a hooked vector chaining on, the BOP, A20,
   HLT as idle and a hardware interrupt waking it, protected mode's C4 C4
   still undefined); each sample's MZ header as `mz` prints it against a

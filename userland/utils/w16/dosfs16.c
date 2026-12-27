@@ -24,6 +24,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -142,14 +143,89 @@ static int cut83(const char *name, char out[13]) {
     return 1;
 }
 
+// THE NAMES OF THE FOLDERS LAST ASKED ABOUT, by name without case, as DOSBox's drive cache: a listing
+// a lookup cost 2 ms in a folder of 755 files, and Redguard asks dozens of times in a row for files that
+// are not there. Kept while neither w16_dir_changes() nor the folder's own inode and time moves (the
+// first misses what another machine does on a share, the second a change within its second). Under a
+// lock: the window's thread resolves paths beside the machine's.
+#define FOLDERS 8                          // a folder more takes the oldest one's place
+static struct listing {
+    char *host, *names;                    // the folder; its entries' names, each with its NUL
+    uint32_t *slot, nslot;                 // a name's place in `names` + 1, by its hash; a power of two
+    long long changes;
+    ino_t ino;
+    time_t mtime;
+} g_listing[FOLDERS];
+static pthread_mutex_t g_listing_lock = PTHREAD_MUTEX_INITIALIZER;
+unsigned g_w16_listings;
+
+// Where `name` is in the table, or the free slot it would take.
+static uint32_t *listing_slot(const struct listing *l, const char *name) {
+    uint32_t h = 2166136261u;
+    for (const char *p = name; *p; p++) h = (h ^ (uint8_t)upper(*p)) * 16777619u;
+    for (;; h++) {
+        uint32_t *s = &l->slot[h & (l->nslot - 1)];
+        if (!*s || same_ci(l->names + *s - 1, name)) return s;
+    }
+}
+
+static void listing_drop(struct listing *l) {
+    free(l->host), free(l->names), free(l->slot);
+    memset(l, 0, sizeof *l);
+}
+
+// The folder listed into `l`: 0, or -1 (no such folder, no memory) with it empty.
+static int listing_read(struct listing *l, const char *folder) {
+    DIR *d = opendir(folder);
+    if (!d) return -1;
+    g_w16_listings++;
+    size_t len = 0, cap = 0, n = 0;
+    int bad = 0;
+    for (struct dirent *de; !bad && (de = readdir(d)); n++) {
+        size_t k = strlen(de->d_name) + 1;
+        if (len + k > cap) {
+            size_t want = (len + k) * 2;
+            char *g = realloc(l->names, want);
+            if (!g) { bad = 1; break; }
+            l->names = g;
+            cap = want;
+        }
+        memcpy(l->names + len, de->d_name, k);
+        len += k;
+    }
+    closedir(d);
+    for (l->nslot = 16; l->nslot < n * 2; l->nslot *= 2) {}
+    if (bad || !(l->slot = calloc(l->nslot, sizeof *l->slot)) || !(l->host = strdup(folder))) {
+        listing_drop(l);
+        return -1;
+    }
+    for (size_t at = 0; at < len; at += strlen(l->names + at) + 1) {
+        uint32_t *s = listing_slot(l, l->names + at);
+        if (!*s) *s = (uint32_t)at + 1;        // of two that differ in case alone, the folder's first
+    }
+    return 0;
+}
+
 // The folder's entry that matches `name` without case, into `out`: 1, or 0.
 static int entry_of(const char *folder, const char *name, char *out, size_t cap) {
-    DIR *d = opendir(folder);
-    struct dirent *de = 0;
-    while (d && (de = readdir(d))) if (same_ci(de->d_name, name)) break;
-    if (de) snprintf(out, cap, "%s", de->d_name);
-    if (d) closedir(d);
-    return de != 0;
+    static unsigned next;
+    struct stat st;
+    // Asked BEFORE the folder is read: a change during the reading is a change since.
+    long long changes = w16_dir_changes(folder);
+    if (stat(folder, &st) != 0) return 0;
+    pthread_mutex_lock(&g_listing_lock);
+    struct listing *l = 0;
+    for (int i = 0; !l && i < FOLDERS; i++)
+        if (g_listing[i].host && !strcmp(g_listing[i].host, folder)) l = &g_listing[i];
+    if (!l || changes < 0 || l->changes != changes || l->ino != st.st_ino || l->mtime != st.st_mtime) {
+        if (!l) l = &g_listing[next++ % FOLDERS];
+        listing_drop(l);
+        if (listing_read(l, folder) == 0) l->changes = changes, l->ino = st.st_ino, l->mtime = st.st_mtime;
+    }
+    uint32_t at = l->host ? *listing_slot(l, name) : 0;
+    if (at) snprintf(out, cap, "%s", l->names + at - 1);
+    pthread_mutex_unlock(&g_listing_lock);
+    return at != 0;
 }
 
 // A full DOS path's host path, each existing component in the case the
