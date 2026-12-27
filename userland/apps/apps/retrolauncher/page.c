@@ -61,8 +61,7 @@ static int link_word(struct rpage *p, struct ugfx_surface *s, int x, int y, cons
 
 // A picture's ground: a pale rounded tile, a little darker towards its foot, on a soft shadow.
 void rpage_tile(struct ugfx_surface *s, int x, int y, int w, int h, int radius, int hot) {
-    for (int i = 3; i > 0; i--)
-        uui_glass_round_rect(s, x - i, y - i + ugfx_px(3), w + 2 * i, h + 2 * i, radius + i, 0, 16, 0);
+    uui_soft_shadow(s, x, y, w, h, radius, 3, ugfx_px(3), 16, 16);
     uint32_t top = hot ? ugfx_rgb(0xF6, 0xF9, 0xFD) : ugfx_rgb(0xEA, 0xEF, 0xF7), foot = ugfx_rgb(0xC9, 0xD3, 0xE2);
     int band = ugfx_px(4);
     struct ugfx_clip was;

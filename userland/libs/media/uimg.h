@@ -146,6 +146,12 @@ int uimg_decode(const void *data, size_t n, struct uimg *out);
 int uimg_load_info(const char *path, struct uimg_info *out);
 int uimg_load(const char *path, struct uimg *out);
 
+// A FILE THAT CAN ONLY BE A QOI WE WROTE -- a cache, a kept picture: no other
+// decoder is tried, so a file of another format put under its name reaches
+// none (docs/decisions/gui-compositor.md). Refused, before a pixel is
+// allocated, past `max_file` bytes or `max_pixels`. 0, or a negative errno.
+int uimg_load_qoi(const char *path, size_t max_file, long max_pixels, struct uimg *out);
+
 // WHICH FORMAT A FILE IS, without decoding it, by shared-mime-info's
 // rule (what KDE's and GNOME's file dialogs list by): a KNOWN EXTENSION
 // decides -- no read, so a big folder lists fast -- and a name with no

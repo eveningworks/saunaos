@@ -36,19 +36,11 @@ static struct { uint32_t id; struct uimg im; } g_thumb[CLIP_HIST_SLOTS];
 #define THUMB_FILE_MAX (64u << 20)
 
 static int thumb_decode(const char *path, struct uimg *out) {
-    uint8_t *d = 0;
-    size_t n = 0;
-    if (ufile_slurp(path, THUMB_FILE_MAX, &d, &n) != UFILE_OK) return -1;
-    struct uimg_info info;
     struct uimg full;
-    memset(&full, 0, sizeof full);
-    int rc = uimg_codec_qoi.probe(d, n) && uimg_codec_qoi.info(d, n, &info) == 0 && info.w > 0 && info.h > 0 &&
-             (long)info.w * info.h <= THUMB_SRC_MAX && uimg_codec_qoi.decode(d, n, &full) == 0 ? 0 : -1;
-    free(d);
-    if (rc) return -1;
+    if (uimg_load_qoi(path, THUMB_FILE_MAX, THUMB_SRC_MAX, &full) != 0) return -1;
     int h = uui_cliplist_thumb_h(), w = full.w * h / full.h;
     if (w > 2 * h) { w = 2 * h; h = full.h * w / full.w; }
-    rc = uimg_scale(&full, w > 0 ? w : 1, h > 0 ? h : 1, out);
+    int rc = uimg_scale(&full, w > 0 ? w : 1, h > 0 ? h : 1, out);
     uimg_free(&full);
     return rc;
 }

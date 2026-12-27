@@ -116,6 +116,9 @@ void uui_fill_round_rect(struct ugfx_surface *s, int x, int y, int w, int h,
 // row and column -- an `r` px corner covers, 0..255; from a table kept per
 // radius. For a shape these calls do not draw (ui/ustyle.c's gradients).
 uint8_t uui_arc_coverage(int r, int px, int py);
+// The same by a disc of radius `rad` round the arc's centre (r, r) -- r - 1 is
+// the inner edge of a 1px frame. Worked out each time: keep what a frame reuses.
+uint8_t uui_disc_coverage(int r, int rad, int px, int py);
 
 // A SELECTED ITEM'S GROUND (docs/gui-guidelines.md): the soft fill inside
 // a 1px edge, the full accent while the keyboard is on it -- the edge IS
@@ -181,6 +184,12 @@ void uui_blit_round_rect(struct ugfx_surface *s, int x, int y, int w, int h,
 // rule as above: the caller painted under it in this pass.
 void uui_glass_round_rect(struct ugfx_surface *s, int x, int y, int w, int h,
                           int radius, uint32_t c, uint8_t fill_a, uint8_t edge_a);
+
+// A SOFT SHADOW round a card about to be drawn at that rect: `reach` rings of
+// black, `drop` px lower than it, each laid over the last, from `outer_a` at
+// the edge towards `inner_a` by the card. A window's own is the compositor's.
+void uui_soft_shadow(struct ugfx_surface *s, int x, int y, int w, int h, int radius, int reach, int drop,
+                     uint8_t outer_a, uint8_t inner_a);
 
 // A PANE OF GLASS: inside the rounded rect, `c` laid at `tint_a` over
 // `backdrop` (ugfx.h's: a surface-sized buffer in surface coordinates --

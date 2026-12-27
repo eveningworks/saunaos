@@ -464,17 +464,13 @@ int uthumb_make(const char *path, int px) {
 }
 
 #define THUMB_FILE_MAX (256 * 1024)   // far past a 256-px QOI; a file this big is not ours
+#define THUMB_PIXELS_MAX (1024 * 1024)
 
 int uthumb_load_cached(const char *path, const struct rtc_time *mtime, int px, struct uimg *out) {
     char cache[THUMB_PATH];
     if (!path || !mtime || !cache_path(path, px, cache, sizeof cache)) return -1;
     if (!cache_fresh(cache, cal_rtc_to_epoch(mtime))) return -1;
-    uint8_t *d = 0;
-    size_t n = 0;
-    if (ufile_slurp(cache, THUMB_FILE_MAX, &d, &n) != UFILE_OK) return -1;
-    int rc = uimg_codec_qoi.probe(d, n) ? uimg_codec_qoi.decode(d, n, out) : -1;
-    free(d);
-    return rc == 0 ? 0 : -1;
+    return uimg_load_qoi(cache, THUMB_FILE_MAX, THUMB_PIXELS_MAX, out) == 0 ? 0 : -1;
 }
 
 int uthumb_sandbox(char *const *files, int n) {

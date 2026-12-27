@@ -190,6 +190,18 @@ int uimg_load(const char *path, struct uimg *out) {
     return rc;
 }
 
+int uimg_load_qoi(const char *path, size_t max_file, long max_pixels, struct uimg *out) {
+    uint8_t *d = 0;
+    size_t n = 0;
+    struct uimg_info info;
+    memset(out, 0, sizeof *out);
+    if (ufile_slurp(path, max_file, &d, &n) != UFILE_OK) return -EINVAL;
+    int rc = uimg_codec_qoi.probe(d, n) && uimg_codec_qoi.info(d, n, &info) == 0 && info.w > 0 && info.h > 0 &&
+             (long)info.w * info.h <= max_pixels ? uimg_codec_qoi.decode(d, n, out) : -EINVAL;
+    free(d);
+    return rc;
+}
+
 // --- animation -------------------------------------------------------
 
 // A still, as an animation of one frame: decoded once at open, and

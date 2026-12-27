@@ -992,23 +992,18 @@ static const struct uimg *pic_tile(struct prog *p, int w, int h) {
     return p->pic_tile.px ? &p->pic_tile : 0;
 }
 
-#define PICS_TICK_NS 6000000ll
-static long long now_ns(void) {
-    struct timespec t;
-    clock_gettime(CLOCK_MONOTONIC, &t);
-    return (long long)t.tv_sec * 1000000000 + t.tv_nsec;
-}
+#define PICS_TICK_NS 6000000u
 // 1 when the last of them was made: the rows are to be built again.
 static int pics_tick(void) {
     if (!g_pics_owed) return 0;
-    long long end = now_ns() + PICS_TICK_NS;
+    uint64_t end = sys_monotonic_ns() + PICS_TICK_NS;
     int n = 0;
     for (int i = 0; i < g_nprog; i++) {
         struct prog *p = &g_prog[i];
         struct uimg im;
         if (p->pic_row.px) { n++; continue; }
         if (pic_of(p) < 0) continue;
-        if (now_ns() > end) return 0;            // the rest at the next tick
+        if (sys_monotonic_ns() > end) return 0;            // the rest at the next tick
         if (pic_read(p, &im) < 0) continue;
         pic_row_make(p, &im);
         uimg_free(&im);

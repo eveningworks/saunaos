@@ -101,9 +101,12 @@ indexed by headline in the next section.
 
 ### The shared toolkit
 
-**Check `kernel/lib/` (through `kapi.h`) and, in ring 3,
-`docs/reference/toolkit.md` before hand-rolling a digit loop, a
-formatter, a path join or a rasteriser**; a ring-3 module goes in the
+**Before adding ANY helper, look for one that does its job** (standing
+instruction, 2026-12-27) -- `kernel/lib/` (through `kapi.h`) and, in
+ring 3, `docs/reference/toolkit.md`, then a grep of `userland/libs/`
+for the JOB (corner, clock, shrink, atomic), private `static` functions
+too: one of those is made public, not copied. Ask it again of every new
+function in the diff before the commit. A ring-3 module goes in the
 LOWEST of base < net < media < ui its needs allow. The rest -- what each
 `kernel/lib/` header hides, `k_strlcpy`, allocate and grow, shared from
 the start -- is `.claude/rules/toolkit.md`, loaded with `kernel/` and

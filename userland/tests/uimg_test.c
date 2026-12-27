@@ -37,6 +37,7 @@
 #include <stdlib.h>
 #include "rt/sys.h"
 #include "media/uimg.h"
+#include <unistd.h>
 #include "media/uimg_reduce.h"
 #include <kerrno.h>
 #include <kcrc.h>
@@ -234,6 +235,19 @@ int main(int argc, char **argv) {
     ok("uimg_mean() averages each channel of the part asked for, clipped to the picture",
        uimg_mean(&flat, 0, 0, 4, 4) == 0x336699 && uimg_mean(&q, 0, 0, 2, 1) == 0x320000 &&
            uimg_mean(&q, -3, 1, 4, 9) == 0x0000C8 && uimg_mean(&q, 2, 0, 5, 5) == 0, "a channel or an edge is wrong");
+
+    // The QOI-only load: what uimg_save() wrote comes back; a PNG under the name, a file past the bytes
+    // allowed and a picture past the pixels allowed do not.
+    struct uimg back;
+    const char *qp = "/tmp/uimg_only.qoi";
+    int wrote = uimg_save(qp, &flat, "qoi") == 0;
+    int same = wrote && uimg_load_qoi(qp, 4096, 16, &back) == 0 && back.w == 4 && back.h == 4 && back.px[5] == 0xFF336699;
+    if (same) uimg_free(&back);
+    ok("uimg_load_qoi() reads back what was saved", same, "not the picture");
+    ok("...and refuses one past its pixels or its bytes", wrote && uimg_load_qoi(qp, 4096, 15, &back) < 0 &&
+       uimg_load_qoi(qp, 8, 16, &back) < 0, "it was read");
+    ok("...and a PNG under a QOI's name", uimg_save(qp, &flat, "png") == 0 && uimg_load_qoi(qp, 4096, 16, &back) < 0, "it was decoded");
+    unlink(qp);
 
     // A two-tone image AVERAGED down must land between its two colours,
     // which nearest-neighbour cannot do -- this is the check that tells

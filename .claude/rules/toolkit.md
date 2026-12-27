@@ -8,14 +8,17 @@ paths:
 
 Loads only when a matching file is read or edited.
 
-**Check `kernel/lib/` before hand-rolling a digit loop, a formatter, a
-path join or a rasteriser.** Reachable through `kapi.h`, each with
+**Check `kernel/lib/` before writing any helper -- a digit loop, a
+formatter, a path join, a rasteriser.** Reachable through `kapi.h`, each with
 KTESTs: `string.h`, `knum.h`, `kfmt.h`, `kappend.h`, `kpath.h`, `fixed.h`, `geom.h`,
 `krandom.h`, `hid_parse.h`, `kgrapheme.h` (UAX #29 clusters -- what a caret
 steps over). **In ring 3, check
 `docs/reference/toolkit.md` first** -- every `userland/libs/{base,net,media,ui}/`
 header in one line, GENERATED from the headers (`gen_toolkit_index.py`;
-a new header needs a top comment saying what it is). **THE RING-3
+a new header needs a top comment saying what it is). **It lists headers,
+not functions: grep `userland/libs/` for the job as well, the `static`
+ones in its .c files too** -- three copies of one corner formula, two in
+the toolkit itself, were found on 2026-12-27. **THE RING-3
 TOOLKIT IS FOUR LIBRARIES IN AN ORDER, base < net < media < ui, and a
 module goes in the LOWEST its needs allow** -- strings, files, settings,
 IPC, the shell in `libbase`; DHCP/DNS/SMB in `libnet`; anything calling

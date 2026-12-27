@@ -178,18 +178,16 @@ void uui_focus_ring(struct ugfx_surface *s, int x, int y, int w, int h) {
 // uui_scrollbar.c until the taskbar's tray grew a pressed pill and
 // became its second real caller.
 
-// Coverage of pixel (px, py) -- counted inward from a corner's outer
-// edge, 0 being the outermost row/column -- by a disc of radius `r`
-// centred on the arc centre (r, r), in 0..255. Sixteen sub-samples per
-// pixel, the same arithmetic wm_render.c's window corners use; r is a
-// handful of pixels, so a corner is a few hundred compares.
-static uint8_t arc_coverage(int r, int px, int py) {
+// Sixteen sub-samples a pixel, in eighths; a corner is a handful of pixels,
+// so a few hundred compares.
+uint8_t uui_disc_coverage(int r, int rad, int px, int py) {
+    if (rad <= 0) return 0;
     int in = 0;
     for (int sy = 0; sy < 4; sy++) {
         for (int sx = 0; sx < 4; sx++) {
             int cx = 8 * px + 2 * sx + 1 - 8 * r;
             int cy = 8 * py + 2 * sy + 1 - 8 * r;
-            if (cx * cx + cy * cy <= 64 * r * r) in++;
+            if (cx * cx + cy * cy <= 64 * rad * rad) in++;
         }
     }
     return (uint8_t)(in * 255 / 16);
@@ -209,7 +207,7 @@ static const uint8_t *arc_mask(int r) {
     m = malloc((size_t)r * (size_t)r);
     if (!m) return 0;
     for (int py = 0; py < r; py++)
-        for (int px = 0; px < r; px++) m[py * r + px] = arc_coverage(r, px, py);
+        for (int px = 0; px < r; px++) m[py * r + px] = uui_disc_coverage(r, r, px, py);
     uint8_t *was = 0;
     if (!__atomic_compare_exchange_n(&g_arc[r], &was, m, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
         free(m);
@@ -220,7 +218,7 @@ static const uint8_t *arc_mask(int r) {
 
 uint8_t uui_arc_coverage(int r, int px, int py) {
     const uint8_t *m = arc_mask(r);
-    return m ? m[py * r + px] : arc_coverage(r, px, py);
+    return m ? m[py * r + px] : uui_disc_coverage(r, r, px, py);
 }
 
 // A requested radius resolved against the rect it has to fit in. Half
@@ -232,22 +230,6 @@ static int clamp_radius(int req, int w, int h) {
     int max = (w < h ? w : h) / 2;
     if (req < 0 || req > max) return max;   // UUI_CAPSULE, or clamped
     return req;
-}
-
-// Coverage of corner pixel (px, py) by a disc of radius `rad` centred on
-// the arc centre (r, r) -- arc_coverage() with the disc free to be the
-// inner edge of a 1px frame.
-static uint8_t disc_coverage(int r, int rad, int px, int py) {
-    if (rad <= 0) return 0;
-    int in = 0;
-    for (int sy = 0; sy < 4; sy++) {
-        for (int sx = 0; sx < 4; sx++) {
-            int cx = 8 * px + 2 * sx + 1 - 8 * r;
-            int cy = 8 * py + 2 * sy + 1 - 8 * r;
-            if (cx * cx + cy * cy <= 64 * rad * rad) in++;
-        }
-    }
-    return (uint8_t)(in * 255 / 16);
 }
 
 void uui_glass_round_rect(struct ugfx_surface *s, int x, int y, int w, int h,
@@ -267,8 +249,8 @@ void uui_glass_round_rect(struct ugfx_surface *s, int x, int y, int w, int h,
             int cx = i < r ? i : (i >= w - r ? w - 1 - i : -1);
             int outer, inner;
             if (cx >= 0 && cy >= 0) {
-                outer = disc_coverage(r, r, cx, cy);
-                inner = disc_coverage(r, r - 1, cx, cy);
+                outer = uui_disc_coverage(r, r, cx, cy);
+                inner = uui_disc_coverage(r, r - 1, cx, cy);
             } else {
                 outer = 255;
                 inner = (i == 0 || j == 0 || i == w - 1 || j == h - 1) ? 0 : 255;
@@ -276,6 +258,14 @@ void uui_glass_round_rect(struct ugfx_surface *s, int x, int y, int w, int h,
             int a = (fill_a * inner + edge_a * (outer - inner)) / 255;
             if (a > 0) ugfx_blend_pixel(s, x + i, y + j, c, (uint8_t)a);
         }
+    }
+}
+
+void uui_soft_shadow(struct ugfx_surface *s, int x, int y, int w, int h, int radius, int reach, int drop,
+                     uint8_t outer_a, uint8_t inner_a) {
+    for (int i = reach; i >= 1; i--) {
+        uint8_t a = (uint8_t)(outer_a + (inner_a - outer_a) * (reach - i) / reach);
+        uui_glass_round_rect(s, x - i, y - i + drop, w + 2 * i, h + 2 * i, radius + i, 0, a, 0);
     }
 }
 
@@ -347,7 +337,7 @@ void uui_fill_round_rect(struct ugfx_surface *s, int x, int y, int w, int h,
     const uint8_t *m = arc_mask(r);
     for (int py = 0; py < r; py++) {
         for (int px = 0; px < r; px++) {
-            uint8_t cov = m ? m[py * r + px] : arc_coverage(r, px, py);
+            uint8_t cov = m ? m[py * r + px] : uui_disc_coverage(r, r, px, py);
             if (!cov) continue;
             ugfx_blend_pixel(s, x + px, y + py, c, cov);
             ugfx_blend_pixel(s, x + w - 1 - px, y + py, c, cov);

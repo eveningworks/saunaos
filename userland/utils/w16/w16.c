@@ -447,7 +447,8 @@ int w16_picture_save(int which, const struct pic16_shot *s) {
     char path[W16_PROG_PATH], part[W16_PROG_PATH + 8];
     w16_prog_picture(g_exe, which, path, sizeof path);
     if (!path[0]) return -1;
-    snprintf(part, sizeof part, "%s.part", path);   // renamed over: the launcher never reads half of one
+    // Renamed over: the launcher never reads half of one.
+    snprintf(part, sizeof part, "%s.part", path);
     size_t n = (size_t)s->w * (size_t)s->h;
     struct uimg im = { .w = s->w, .h = s->h, .px = malloc(sizeof *im.px * n) };
     if (!im.px) return -1;

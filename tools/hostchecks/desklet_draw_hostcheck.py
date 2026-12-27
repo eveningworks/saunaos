@@ -123,6 +123,12 @@ void uui_glass_round_rect(struct ugfx_surface *s, int x, int y, int w, int h, in
 void uui_fill_round_rect(struct ugfx_surface *s, int x, int y, int w, int h, int r, uint32_t c) {
     uui_glass_round_rect(s, x, y, w, h, r, c, 255, 255);
 }
+void uui_soft_shadow(struct ugfx_surface *s, int x, int y, int w, int h, int r, int reach, int drop,
+                     uint8_t outer_a, uint8_t inner_a) {
+    for (int i = reach; i >= 1; i--)
+        uui_glass_round_rect(s, x - i, y - i + drop, w + 2 * i, h + 2 * i, r + i, 0,
+                             (uint8_t)(outer_a + (inner_a - outer_a) * (reach - i) / reach), 0);
+}
 
 // --- the host's geometry ------------------------------------------------
 int dk_margin(void) { return ugfx_px(10); }

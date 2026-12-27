@@ -65,13 +65,9 @@ void dk_draw_free(struct dk *k) {
     k->kept = 0;
 }
 
-// A soft shadow round the card: rings of black, faint, widening.
+// The card's soft shadow, as wide as the margin kept for it.
 static void shadow(struct ugfx_surface *s, int x, int y, int w, int h, int r) {
-    int m = dk_margin();
-    for (int i = m; i >= 1; i--) {
-        uint8_t a = (uint8_t)(6 + 4 * (m - i) / (m ? m : 1));
-        uui_glass_round_rect(s, x - i, y - i + ugfx_px(2), w + 2 * i, h + 2 * i, r + i, 0, a, 0);
-    }
+    uui_soft_shadow(s, x, y, w, h, r, dk_margin(), ugfx_px(2), 6, 10);
 }
 
 static void ground(struct dk *k, struct ugfx_surface *s) {

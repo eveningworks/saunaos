@@ -42,6 +42,7 @@
 #include "ui/utheme.h"
 #include "ui/ustyle.h"
 #include "ui/uui_caption.h"
+#include "ui/uui_primitives.h"   // uui_disc_coverage()
 #include "kapi.h"
 #include "wm_log.h"
 #include "base/uregion.h"
@@ -1044,24 +1045,6 @@ static int corner_radius(const struct window *win) {
     return r;
 }
 
-// Coverage of pixel (px, py) -- measured from the corner's outer edge,
-// 0 being the outermost row/column -- by a disc of radius `rad` centred
-// on the arc centre (r, r), in 0..255. Sixteen sub-samples per pixel; r
-// is a handful of pixels, so the whole corner is a few hundred compares.
-static uint8_t corner_coverage(int r, int rad, int px, int py) {
-    int in = 0;
-    for (int sy = 0; sy < 4; sy++) {
-        for (int sx = 0; sx < 4; sx++) {
-            // Sub-sample centre in eighths, distance to (r, r) in the
-            // same units: inside when d^2 <= (8 rad)^2.
-            int cx = 8 * px + 2 * sx + 1 - 8 * r;
-            int cy = 8 * py + 2 * sy + 1 - 8 * r;
-            if (cx * cx + cy * cy <= 64 * rad * rad) in++;
-        }
-    }
-    return (uint8_t)(in * 255 / 16);
-}
-
 static uint32_t corner_under[4][CORNER_MAX_R * CORNER_MAX_R];
 
 // The screen pixel for corner c's (px, py), px/py counted inward from
@@ -1126,8 +1109,8 @@ static void corners_round(const struct window *win) {
     if (!cov_ready[r]) {
         for (int py = 0; py < r; py++)
             for (int px = 0; px < r; px++) {
-                cov_r[py * r + px]  = corner_coverage(r, r, px, py);
-                cov_in[py * r + px] = corner_coverage(r, r - 1, px, py);
+                cov_r[py * r + px]  = uui_disc_coverage(r, r, px, py);
+                cov_in[py * r + px] = uui_disc_coverage(r, r - 1, px, py);
             }
         cov_ready[r] = 1;
     }

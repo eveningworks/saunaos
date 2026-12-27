@@ -1,18 +1,17 @@
 // pics.c -- the programs' pictures (w16prefs.h's W16_PIC_*): which one a program has, read and fitted to a tile.
 //
-// w16 WROTE THEM, a sandboxed process that ran a hostile program: they are decoded as QOI and nothing else, so
-// a file of another format under the name reaches no other decoder (uthumb_load_cached()'s rule).
+// w16 WROTE THEM, a sandboxed process that ran a hostile program: uimg_load_qoi(), and never a larger one than it keeps.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#include "base/ufile.h"
 #include "common/w16prefs.h"
 #include "ui/ugfx.h"
 #include "apps/apps/retrolauncher/pics.h"
 
-#define PIC_FILE_MAX (8u << 20)              // 720 x 480 at QOI's worst is under 2 MB
+#define PIC_PIXELS_MAX (720 * 720)           // pic16.h's largest is 720 x 480
+#define PIC_FILE_MAX (4u << 20)              // ...under 2 MB at QOI's worst
 
 int rpic_find(const char *exe, long long *stamp) {
     char path[W16_PROG_PATH];
@@ -29,14 +28,9 @@ int rpic_find(const char *exe, long long *stamp) {
 
 int rpic_load(const char *exe, int which, struct uimg *out) {
     char path[W16_PROG_PATH];
-    uint8_t *d = 0;
-    size_t n = 0;
     memset(out, 0, sizeof *out);
     w16_prog_picture(exe, which, path, sizeof path);
-    if (!path[0] || ufile_slurp(path, PIC_FILE_MAX, &d, &n) != UFILE_OK) return -1;
-    int rc = uimg_codec_qoi.probe(d, n) ? uimg_codec_qoi.decode(d, n, out) : -1;
-    free(d);
-    return rc == 0 ? 0 : -1;
+    return path[0] && uimg_load_qoi(path, PIC_FILE_MAX, PIC_PIXELS_MAX, out) == 0 ? 0 : -1;
 }
 
 int rpic_fit(const struct uimg *src, int fill, int w, int h, struct uimg *out) {
