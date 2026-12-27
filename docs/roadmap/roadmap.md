@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 16 | 8 |
 | [Storage](#storage) | 97 | 88 |
-| [The GUI](#the-gui) | 273 | 469 |
+| [The GUI](#the-gui) | 275 | 469 |
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 56 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 49 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **710** | **1204** |
+| **Total** | **712** | **1204** |
 <!-- END at-a-glance -->
 
 
@@ -584,13 +584,14 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 ### Desktop visual polish
 
-**Status (2026-12-26; `polish:`):** last shipped: Task Manager on one bar -- an icon rail, a ≡, 28 px rows, Force Quit asking in a dialog; before it the title bar and its five looks (`desktop.titlebar`). Next: not picked -- virtual desktops and Night light were offered.
+**Status (2026-12-26; `polish:`):** last shipped: Task Manager on one bar -- an icon rail, a ≡, 28 px rows, Force Quit asking in a dialog; before it the title bar and its five looks (`desktop.titlebar`). Next: the standard scroll bar (picked, B); virtual desktops and Night light were offered.
 
 - [ ] Icon art above 64 px -- at 200% a large desktop icon (128) is upscaled from the 64 px master
 - [ ] Remembered window sizes are pixels: one saved at 150% reopens that size at 100%
 
 - [ ] Live wallpaper previews in Settings that move -- the gallery shows one still frame per effect
 - [ ] A short web page leaves a white strip where its scroll bar would be -- `uui_webview` keeps the bar's room, unpainted by the page
+- [ ] The standard scroll bar, a round handle in a pale round groove -- picked, B of three mockups
 - [ ] Audit every app for square controls -- the rounded look of Paint's New picture dialog is the default
 - [ ] Settings previews: Start and taskbar layout as mini diagrams per choice -- Windows 11's Start-layout pictures
 - [ ] Settings previews: the minimize effects as looping thumbnails -- KDE's desktop-effect previews
@@ -669,7 +670,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 **Needs:** nothing. Picked 2026-12-17 from mockups (B, one bar; then H2, Home is the folder).
 
-**Status (2026-12-27; `files:`):** last shipped: Properties in cards, with "What takes the space" for a folder, and the details pane alike (`docs/decisions/gui-desktop.md`); before it a folder chooser takes the path typed into its field, and a "Places" heading over the places column. Next: the home page in the chooser, if wanted; the selection bar elsewhere.
+**Status (2026-12-27; `files:`):** last shipped: Properties in cards, with "What takes the space" for a folder, and the details pane alike (`docs/decisions/gui-desktop.md`); before it a folder chooser takes the path typed into its field, and a "Places" heading over the places column. Next: a disk's and a share's Properties in the same cards (picked), after the scroll bar (Desktop visual polish).
 
 - [ ] The File Manager's home page in the file chooser at ~ (F1 lists the folder there)
 - [ ] The selection bar in Image Viewer's strip and Paint's layers -- `uui_selbar` is generic; the File Manager is its one caller
@@ -726,6 +727,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] More details columns -- Dimensions, Created, Owner
 - [ ] A personal folder's Location: move it from its Properties, written to `~/.config/user-dirs.conf` -- Windows' Location tab
 - [ ] The left pane's menu from the keyboard -- the Menu key and Shift+F10 open it on the selected row
+- [ ] A disk's and a share's Properties in cards, with what is on the disk -- picked, A of two mockups
 - [ ] Sign in to a share from its Properties window -- the sign-in dialog lives in the File Manager today
 - [ ] Open a `.log` from the File Manager in the Log Viewer -- Notepad claims `.log` today, and two `Handles` claims have no rule
 - [ ] Resizable columns in the Log Viewer -- `uui_loglist` is its own list, not `uui_table`
