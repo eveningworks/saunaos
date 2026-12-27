@@ -1,15 +1,12 @@
 #!/usr/bin/env python3
-"""The File Manager's thumbnail RATE, and the disk cache under it.
+"""What paces the File Manager's thumbnails, and the disk cache under them.
 
-**THE ASSERTION IS A RATE, NOT A DURATION.** Thumbnails used to be
-decoded a COUNT PER TICK -- two, on a 500 ms tick -- so a folder filled
-in at four a second whatever the pictures cost, and `/usr/share/icons`
-(53 tiny QOI files, 25 KB, microseconds of real work) took thirteen
-seconds, two cells at a time. Four a second was that design's CEILING,
-by construction, so a rate above it is something it could not have
-produced however fast the host is -- where a wall-clock bound would just
-be a bet on the emulator. Measured at 24/s on TCG when this was written;
-the bar here is 8.
+**THE ASSERTION IS WHAT STARTED EACH DECODE, NOT HOW FAST THEY WENT.**
+Thumbnails used to be decoded a COUNT PER TICK -- two, on a 500 ms tick
+-- so a folder filled in at four a second whatever the pictures cost.
+Now each finished decode starts the next, and the drain report counts the
+ones a tick had to start. A bar on the rate (8/s) went red on a busy host
+with nothing wrong: 30 in 5.8 s, a night in 2026-12.
 
 It reads the app's own drain report (`userland/apps/apps/files/fm_thumbs.c` logs one
 line per drained queue). **NOT `sh dmesg`** -- the kernel ring holds a
@@ -25,7 +22,7 @@ section that navigates a shared pane somewhere else has to navigate it
 back, which is a precondition to get wrong for no gain.
 """
 
-RUNNER = {"covers": "thumbnail decode rate, and the disk cache under it"}
+RUNNER = {"covers": "what paces thumbnail decoding, and the disk cache under it"}
 
 import argparse
 import os
@@ -47,17 +44,17 @@ THUMB_CACHE = "/home/user/.cache/thumbnails"
 # (docs/reference/filesystem-layout.md).
 STALE_DIR = "/var/tmp/thumbstale"
 
-# What the old count-per-tick could reach, and the bar this asserts.
-OLD_CEILING = 4.0
-MIN_RATE = 8.0
 MIN_COUNT = 12
+# A tick may win the race to start a drain, or one after a repaint; the
+# count-per-tick this replaced started every one.
+MAX_TICKED = 2
 
 
 Result = Results
 
 
 def drain_reports(dbg, seen):
-    """Every `N thumbnail(s) in M ms, C from the cache` line so far.
+    """Every `N thumbnail(s) in M ms, C from the cache, T waited for a tick` line so far.
 
     Accumulates into `seen` because logs() CLEARS what it returns: a
     second call would otherwise find nothing and read as an app that
@@ -71,9 +68,10 @@ def drain_reports(dbg, seen):
             n = int(head.split()[0])
             ms = int(head.split(" in ")[1].split(" ms")[0])
             cached = int(head.split(", ")[1].split()[0])
+            ticked = int(head.split(", ")[2].split()[0])
         except (IndexError, ValueError):
             continue
-        out.append((n, ms, cached))
+        out.append((n, ms, cached, ticked))
     return out
 
 
@@ -115,18 +113,15 @@ def run(dbg, res):
     res.check("(the cache starts empty)", "no such file" in gone or not gone.strip(),
               f"{THUMB_CACHE} still lists: {gone.strip()[:120]}")
 
-    # --- 1. the cold pass: decode, at a rate the old design could not --
+    # --- 1. the cold pass: decode, each finished one starting the next ---
     close_all_files(dbg)
     before = len(drain_reports(dbg, seen))
     open_icons_on(dbg, ICON_DIR)
     cold = wait_drain(dbg, seen, before)
-    res.check(f"a folder of images drains at over {MIN_RATE:.0f}/s",
-              cold is not None and cold[0] >= MIN_COUNT and cold[1] > 0 and
-              cold[0] * 1000.0 / cold[1] > MIN_RATE,
-              f"drain report {cold} -- want >= {MIN_COUNT} thumbnails at over "
-              f"{MIN_RATE:.0f}/s; the count-per-tick this replaced could not "
-              f"exceed {OLD_CEILING:.0f}/s")
-    # THE CONTROL FOR THAT NUMBER: with the cache just removed, a report
+    res.check("a folder of images drains with no decode waiting for a tick",
+              cold is not None and cold[0] >= MIN_COUNT and cold[3] <= MAX_TICKED,
+              f"drain report {cold} -- want >= {MIN_COUNT} thumbnails, at most {MAX_TICKED} started by a tick")
+    # THE CONTROL: with the cache just removed, a report
     # claiming cache hits is a report being read off a previous run.
     res.check("control: the cold pass decoded, it did not read the cache",
               cold is not None and cold[2] == 0,

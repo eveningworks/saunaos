@@ -432,6 +432,7 @@ def edges(dbg, qmp, res, tmp, me, strip_btn):
         x -= BTN // 2 - 4
         return crop(qmp, tmp, name, (x, y, x + 1, y + 1)).getpixel((0, 0))
 
+    dbg.settle()   # the strip is drawn: this colour is what the rest compare with
     accent = done_px("accent")
     spots = (("right", (sw - 1, 300), lambda c: c[0] + c[2] == sw),
              ("left", (0, 300), lambda c: c[0] == 0),
@@ -464,7 +465,12 @@ def edges(dbg, qmp, res, tmp, me, strip_btn):
                   all(r == ("content", "none") for r in regions), f"{pts} over {regions}")
     c = me()["card"]
     dbg.warp_cursor(qmp, c[0] + 40, c[1] + 30)
-    qmp.drag(c[0] + 40, c[1] + 30, home[0] + 40, home[1] + 30)
+    qmp.mouse_down()
+    wait_for(lambda: dbg.state().get("dragging", -1) >= 0, 5.0)
+    dbg.warp_cursor(qmp, home[0] + 40, home[1] + 30)
+    wait_for(lambda: all(abs(a - b) <= 3 for a, b in zip(me()["card"], home)), 5.0)
+    qmp.mouse_up()
+    wait_for(lambda: dbg.state().get("dragging", -1) < 0 and done_px("home") == accent, 5.0)   # its strip is back
     ok = wait_for(lambda: all(abs(a - b) <= 3 for a, b in zip(me()["card"], home)) and me(), 5.0)
     res.check("dragged back by its card", bool(ok), f"from {c} to {home}: {me()}")
     return ok or None
@@ -548,7 +554,10 @@ def minute(dbg, qmp, res, me, strip_btn):
 
 
 def set_clock_checks(dbg, res, me):
+    # A CHANGED SETTING IS A FRAME TOO (it may be the time zone): this one's,
+    # and the dialog's before it, are over before the clock is set.
     dbg.send("sh config set system.ntp off")
+    wait_for(lambda: (lambda f: f and f[0] == f[1])(frames_in(dbg, me, 2)), 15.0)
     p0 = me()["present"]
     dbg.send('sh time -s "2026-12-20 10:20:48"')
     res.check("a clock that is set is drawn within seconds, not at the next minute",

@@ -2219,12 +2219,33 @@ def separate_tray_icons(dbg):
         _at_exit(restore)
 
 
+def wait_for_shell(dbg, timeout=10.0):
+    """Wait until the desktop SHELL's taskbar and icons are on screen; True
+    when they are, or when there are none to wait for (the sign-in screen).
+
+    They are another process's (deskshell), which starts after the compositor
+    answers: on a busy host a tool got in between, and found no clock to click
+    or an icon column still being drawn."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        s = dbg.json("gui shell")
+        if not isinstance(s, dict) or "bar" not in s or "desk" not in s:
+            return True   # a build from before the shell had them
+        if s["bar"].get("tray_rects") and s["desk"].get("shown"):
+            return True
+        if (dbg.json("gui login") or {}).get("greeter"):
+            return True
+        time.sleep(0.1)
+    return False
+
+
 def wait_for_desktop(sock, timeout=8.0):
     """Block until the ring-3 desktop is answering on the serial console,
     or `timeout` elapses. Returns True if it came up.
 
     The readiness signal is `gui state` returning a real screen -- the
-    WM only answers that once it holds the compositor role. This replaces
+    WM only answers that once it holds the compositor role -- and then the
+    shell's surfaces (wait_for_shell()). This replaces
     the fixed `time.sleep(2..3)` every GUI tool used after typing "gui":
     init starts the desktop at boot (the graphical target), so it is
     almost always already up by the time a tool connects, and a poll
@@ -2240,6 +2261,7 @@ def wait_for_desktop(sock, timeout=8.0):
             with DebugConsole(sock, timeout=1.5) as dbg:
                 st = dbg.state()
                 if isinstance(st, dict) and st.get("screen"):
+                    wait_for_shell(dbg)
                     return True
         except Exception:
             pass

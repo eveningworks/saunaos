@@ -2701,14 +2701,13 @@ from the default (a sound card, a USB mouse, `--reboot`).
   log no hit. With it on, hits are logged, the band fills with the pile,
   and a worn cube shatters and refolds. A band that differs for another
   reason would pass the second check without the first.
-- **`thumbcache_test.py`** -- the File Manager's thumbnail RATE, and the
-  disk cache under it (7 checks). **THE ASSERTION IS A RATE, NOT A
-  DURATION**: decoding used to be two per 500 ms tick, so four a second
-  was that design's CEILING by construction, and a measured rate above
-  it is something it could not have produced however fast the host is --
-  where a wall-clock bound would be a bet on the emulator. Measured at
-  24/s on TCG; the bar is 8. It reads the app's own drain report
-  (`files: N thumbnail(s) in M ms, C from the cache`) off the WIRE
+- **`thumbcache_test.py`** -- what paces the File Manager's thumbnails, and
+  the disk cache under it (7 checks). Decoding used to be two per 500 ms
+  tick; now each finished decode starts the next, and the check is that
+  no more than 2 of the folder's waited for a tick. It was a rate (over
+  8/s) until 2026-12-27, which a busy host failed with nothing wrong.
+  It reads the app's own drain report
+  (`files: N thumbnail(s) in M ms, C from the cache, T waited for a tick`) off the WIRE
   through `DebugConsole.logs()`, **never `sh dmesg`** -- the kernel ring
   holds a few hundred lines and any tool that has turned the layout log
   on fills it in about a second, so the first version of this check

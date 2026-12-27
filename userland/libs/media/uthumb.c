@@ -82,7 +82,7 @@ static int g_kick_posted;          // a wake-up is already queued
 
 // What one DRAIN cost, reported when the queue empties: the only outside
 // evidence of the rate (tools/tests/gui/thumbcache_test.py reads it).
-static unsigned g_batch, g_batch_cached;
+static unsigned g_batch, g_batch_cached, g_batch_ticked;
 static unsigned long long g_batch_t0;
 
 static int wake(void) { return g_cfg.wake ? g_cfg.wake(g_cfg.ctx) : 0; }
@@ -313,18 +313,18 @@ static struct thumb *thumb_slot(const char *path, int px) {
 }
 
 // Start the most recently WANTED pending entry -- "wanted" is the LRU
-// clock the lookup stamps, so what is on screen decodes first.
-static void thumb_start_next(void) {
-    if (g_job) return;
+// clock the lookup stamps, so what is on screen decodes first. 1 if one was.
+static int thumb_start_next(void) {
+    if (g_job) return 0;
     struct thumb *pick = 0;
     for (int i = 0; i < THUMB_MAX; i++)
         if (g_thumbs[i].state == THUMB_PENDING &&
             (!pick || g_thumbs[i].used > pick->used))
             pick = &g_thumbs[i];
-    if (!pick) return;
+    if (!pick) return 0;
 
     struct thumb_job *j = calloc(1, sizeof *j);
-    if (!j) { pick->state = THUMB_NOT_IMAGE; return; }
+    if (!j) { pick->state = THUMB_NOT_IMAGE; return 0; }
     strlcpy(j->path, pick->path, sizeof j->path);
     j->px = pick->px;
     j->src_epoch = cal_rtc_to_epoch(&pick->mtime);
@@ -346,10 +346,11 @@ static void thumb_start_next(void) {
             // window freezes for it, which beats refusing the file.
             j->rc = thumb_produce(j);
             wake();
-            return;
+            return 1;
         }
     }
     g_job_ready = 1;
+    return 1;
 }
 
 // The slot a finished job belongs to, or NULL if it was evicted or
@@ -429,17 +430,19 @@ int uthumb_posted(void) {
     thumb_start_next();
     // The queue is empty: say what the drain cost, ONCE.
     if (!g_job && g_batch) {
-        ulogf("%s: %u thumbnail(s) in %llu ms, %u from the cache\n",
+        ulogf("%s: %u thumbnail(s) in %llu ms, %u from the cache, %u waited for a tick\n",
               g_cfg.log_prefix ? g_cfg.log_prefix : "thumbs",
               g_batch, (sys_monotonic_ns() - g_batch_t0) / 1000000ull,
-              g_batch_cached);
-        g_batch = g_batch_cached = 0;
+              g_batch_cached, g_batch_ticked);
+        g_batch = g_batch_cached = g_batch_ticked = 0;
     }
     return changed;
 }
 
+// A SAFETY NET, NOT THE PACE: each finished decode starts the next. One
+// started here had waited for nothing (tools/tests/gui/thumbcache_test.py).
 int uthumb_tick(void) {
-    thumb_start_next();
+    g_batch_ticked += (unsigned)thumb_start_next();
     return 0;
 }
 

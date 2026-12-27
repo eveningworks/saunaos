@@ -395,11 +395,14 @@ def run(dbg, qmp, args, net):
         st = wait(dbg, loaded(text))
         check("...and a click on it loads their folder", st.get("url") == text,
               f"url={st.get('url')} loading={st.get('loading')}")
+        # An error page has ink too; only the folder's own page links its
+        # files -- reported after the address, so waited for by itself.
+        files = lambda s: [h for h in s.get("hrefs", {}).values() if "/tests/web/" in h and h != text]  # noqa: E731
+        st = wait(dbg, files)
         im = shot("start_click")
         ink = count(im, at(page), lambda p: max(p) < 90)
-        # An error page has ink too; only the folder's own page links its files.
         hrefs = list(st.get("hrefs", {}).values())
-        check("...drawn, not an error page", any("/tests/web/" in h and h != text for h in hrefs) and ink > 300,
+        check("...drawn, not an error page", files(st) and ink > 300,
               f"hrefs {hrefs[:4]} ink {ink}")
         dbg.send("gui key 0xF784 alt")     # Alt+Left
         wait(dbg, loaded(HOME))
