@@ -110,6 +110,17 @@ def pixel(qmp, tmp, name, x, y):
     return Image.open(p).convert("RGB").getpixel((x, y))
 
 
+def pixel_when(qmp, tmp, name, x, y, pred, timeout=10.0):
+    """pixel(), once `pred` holds of it, or as it is at the timeout. The
+    shell's report is its LAYOUT; the strip's next frame draws it, and a
+    busy host can put a screenshot between the two."""
+    deadline = time.time() + timeout
+    while True:
+        got = pixel(qmp, tmp, name, x, y)
+        if pred(got) or time.time() > deadline:
+            return got
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0],
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -160,7 +171,7 @@ def main():
         res.check("the window buttons are labelled with their titles",
                   len(btns) >= 2 and all(labelled(b) for b in btns),
                   f"{[(b['title'], b['label']) for b in btns]}")
-        corner = pixel(qmp, tmp, "classic", 2, tb["y"] + tb["h"] // 2)
+        corner = pixel_when(qmp, tmp, "classic", 2, tb["y"] + tb["h"] // 2, lambda c: c == rgb(tb["bar"]))
         res.check("the screen's bottom-left corner is the strip",
                   corner == rgb(tb["bar"]), f"{corner} vs bar {rgb(tb['bar'])}")
 
@@ -176,8 +187,8 @@ def main():
         # Inside the gap under the panel -- from the SCREEN's edge, not
         # the reported panel, so a wrong report cannot move the probe.
         gap_y = sh - 4
-        corner = pixel(qmp, tmp, "floating", 2, gap_y)
-        inside = pixel(qmp, tmp, "floating2", p["x"] + p["w"] // 2, p["y"] + 2)
+        corner = pixel_when(qmp, tmp, "floating", 2, gap_y, lambda c: c != rgb(tb["bar"]))
+        inside = pixel_when(qmp, tmp, "floating2", p["x"] + p["w"] // 2, p["y"] + 2, lambda c: c == rgb(tb["bar"]))
         res.check("the gap is not painted as strip; the panel is",
                   corner != rgb(tb["bar"]) and inside == rgb(tb["bar"]),
                   f"gap {corner}, panel {inside}, bar {rgb(tb['bar'])}")
@@ -203,7 +214,7 @@ def main():
                   maximized and tb.get("floating") is False and p["x"] == 0
                   and p["h"] == tb["h"] == 56,
                   f"maximized={maximized} floating={tb.get('floating')} panel={p}")
-        corner = pixel(qmp, tmp, "deflated", 2, gap_y)
+        corner = pixel_when(qmp, tmp, "deflated", 2, gap_y, lambda c: c == rgb(tb["bar"]))
         res.check("...and is drawn so, down to the corner",
                   corner == rgb(tb["bar"]), f"{corner} vs bar {rgb(tb['bar'])}")
         wins = dbg.windows()
@@ -243,11 +254,11 @@ def main():
         if target:
             sx, sy = target["x"] + 3, tb["btn_y"] + tb["btn_h"] // 2
             dbg.warp_cursor(qmp, 200, 200)
-            rest = pixel(qmp, tmp, "rest", sx, sy)
+            rest = pixel_when(qmp, tmp, "rest", sx, sy, lambda c: c == rgb(tb["bar"]))
             dbg.warp_cursor(qmp, target["cx"], tb["btn_y"] + tb["btn_h"] // 2)
             time.sleep(0.3)
             hov = taskbar(dbg).get("hover")
-            lit = pixel(qmp, tmp, "hover", sx, sy)
+            lit = pixel_when(qmp, tmp, "hover", sx, sy, lambda c: c != rest)
             res.check("the WM reports the button under the pointer as hovered",
                       hov == target["index"], f"hover={hov}, button index {target['index']}")
             res.check("the hovered button is drawn lit",
@@ -279,7 +290,7 @@ def main():
         # AND IT FLOATS: the two settings are independent.
         tb = set_and_wait(dbg, "desktop.taskbar.float", "on",
                           lambda t: t.get("floating") is True)
-        corner = pixel(qmp, tmp, "centred-float", 2, sh - 4)
+        corner = pixel_when(qmp, tmp, "centred-float", 2, sh - 4, lambda c: c != rgb(tb["bar"]))
         res.check("the centred icons float too",
                   tb["buttons_kind"] == "icons" and tb["panel"]["x"] == 8 and corner != rgb(tb["bar"]),
                   f"buttons {tb['buttons_kind']} panel {tb['panel']} corner {corner}")
@@ -330,7 +341,7 @@ def main():
         print("light")
         tb = set_and_wait(dbg, "desktop.taskbar.theme", "light",
                           lambda t: t.get("theme") == "light")
-        spot = pixel(qmp, tmp, "light", tb["tray_x"] - 10, tb["btn_y"] + 2)
+        spot = pixel_when(qmp, tmp, "light", tb["tray_x"] - 10, tb["btn_y"] + 2, lambda c: c == rgb(tb["bar"]))
         res.check("the light theme draws the light strip",
                   tb["bar"] == 0xECECEC and spot == (236, 236, 236), f"bar {tb['bar']:06x}, pixel {spot}")
 
@@ -361,9 +372,8 @@ def main():
             spot = (bd["x"] + 2, bd["y"] + bd["h"] // 2)
             off = (one["x"] + (bd["x"] - grp["x"]) + 2, spot[1])
             from PIL import Image
-            path = os.path.join(tmp, "badge.png")
-            qmp.screenshot(path)
-            im = Image.open(path).convert("RGB")
+            pixel_when(qmp, tmp, "badge", *spot, lambda c: c == rgb(tb["ink"]))
+            im = Image.open(os.path.join(tmp, "badge.png")).convert("RGB")
             res.check("...drawn in the strip's ink, while its window has the focus",
                       im.getpixel(spot) == rgb(tb["ink"]) and im.getpixel(off) != rgb(tb["ink"]),
                       f"badge {im.getpixel(spot)}, single {im.getpixel(off)}, ink {rgb(tb['ink'])}")

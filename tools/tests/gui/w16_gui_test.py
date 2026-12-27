@@ -1941,7 +1941,7 @@ def menuwrap(dbg, qmp, res, tmp):
     qmp.send_key("down")
     dbg.settle(0.3)
     qmp.send_key("ret")
-    ini = read(f"Height={one:03d}")
+    ini = read("Chosen=4")                                  # written last, after DrawMenuBar's WM_SIZE wrote Height=
     res.check(f"Delta > Shorten deletes two titles and DrawMenuBar gives one row back (Chosen=4, Height={one:03d})",
               "Chosen=4" in ini and f"Height={one:03d}" in ini, ini[-120:])
     dbg.settle(0.3)

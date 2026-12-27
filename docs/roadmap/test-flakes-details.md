@@ -28,10 +28,6 @@ An entry deleted from the list (fixed, or its cause found) takes its block with 
 
 **`w16_gui_test`'s "a box drawn through GetDC shows while the program works without asking for a message" FAILED ONCE IN 306 RECORDED RUNS** (`test_history.py --flaky 30`: 2026-12-12, gating the DOS paging change on top of 84bed11a5, uncommitted): the box never showed at (135,133); 2 `--repeat` runs on the same build right after passed. **Cause NOT established**; the change touches DOS's CPU paths, not a Win16 program's drawing, but that is not measured.
 
-### `w16_gui_test`'s `Delta > Shorten deletes two titles and DrawMenuBar gives one row back` [MenuWrap] FAILED 3 OF 32 RUNS WITH EIGHT w16 GUESTS SIDE BY SIDE
-
-**`w16_gui_test`'s `Delta > Shorten deletes two titles and DrawMenuBar gives one row back` [MenuWrap] FAILED 3 OF 32 RUNS WITH EIGHT w16 GUESTS SIDE BY SIDE** (2026-12-14, two `gui_regress.py -k w16 --repeat 16 -j 8` runs, 2 of 16 on a build with debug prints in w16's menu bar, then 1 of 16 with the [MenuKeys] fix (which touches only keys a journal plays); `test_history.py`: once before, 2026-11-18 at 8b9bf304+, in 239 runs). The test drops Delta's popup with a click, then presses QMP's Down, waits for a settled frame and presses Enter; the INI held no `Chosen=4` and no one-row `Height=`, so Shorten was not chosen. Whether the Down or the Enter was lost, or landed before the popup had the keyboard, is NOT established.
-
 ### `mines_test`'s "...and draws it" FAILED 2 OF 219 RECORDED RUNS
 
 **`mines_test`'s "...and draws it" FAILED 2 OF 219 RECORDED RUNS** (`test_history.py --tool mines_test`: at 66c66994 on 2026-10-28 and 2aa69a07 on 2026-12-10; 3 re-runs right after the last passed): the check reads a note's pixel and finds `(20, 20, 20)` where the first cell draws `(168, 99, 15)`. **Cause NOT established.**
