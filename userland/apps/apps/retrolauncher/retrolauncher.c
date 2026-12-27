@@ -155,7 +155,7 @@ enum { CMD_RUN = 1, CMD_ADD, CMD_REMOVE, CMD_REFRESH, CMD_CALLS,
        CMD_MOVE0 = 1 << 24 /* + a category's index: the Move to menu */,
        CMD_OTHER0 = 1 << 25 /* + a program's index: "Other programs in this folder" */ };
 enum { ID_MENU = 1, ID_TOOLBAR, ID_SIDEBAR, ID_GRID, ID_FILTER, ID_SCROLL, ID_PAGE, ID_SCALE, ID_VERSION, ID_FRAME,
-       ID_TRACE, ID_RUN, ID_DOTS, ID_METHOD, ID_FONTS, ID_OPT_FONTCARD, ID_DRIVEC,
+       ID_TRACE, ID_RUN, ID_GEAR, ID_DOTS, ID_METHOD, ID_FONTS, ID_OPT_FONTCARD, ID_DRIVEC,
        ID_DRV_ADD, ID_DRV_CHANGE, ID_DRV_REMOVE, ID_TABLE, ID_RECENT, ID_ZONE, ID_TELL, ID_SEARCH,
        ID_FOL_ADD, ID_FOL_CHANGE, ID_FOL_RENAME, ID_FOL_REMOVE, ID_FOL_UP, ID_FOL_DOWN, ID_SOUNDS, ID_SOUND, ID_HELP, ID_COLORS,
        ID_WINBAR, ID_MISSING, ID_DRV_TABLE, ID_DRV_TYPE, ID_DRV_LABEL,
@@ -198,7 +198,8 @@ static struct uui_dropdown g_ddc;            // its drive C:, a folder rather th
 static struct uui_dropdown g_dcd, g_dcl;     // its own CD, and the letter it is at
 #define NDOS 13                              // a DOS program's machine: DOS_SETTINGS below
 static struct uui_dropdown g_dos[NDOS];
-static struct uui_button g_run, g_dots;      // the page's Run, and the ⋯ beside it: everything else to do with it
+#define GEAR_BG ugfx_rgb(0x45, 0x48, 0x5C)    // on the band and on a picture, whatever the theme
+static struct uui_button g_run, g_gear, g_dots;   // the page's Run, its settings, and the ⋯: everything else to do with it
 static struct uui_button g_addfile;          // "Add file...": the DLL it cannot start without
 static struct uui_filedialog g_chooser;      // ~20 KB: file scope
 // --- reading what w16 says -----------------------------------------------------
@@ -2076,6 +2077,7 @@ static struct uui_helptip g_help;
 
 static struct uui_item g_page_items[] = {
     { .ops = &uui_button_ops,    .widget = &g_run,   .id = ID_RUN,     .name = "run" },
+    { .ops = &uui_button_ops,    .widget = &g_gear,  .id = ID_GEAR,    .name = "run-settings" },
     { .ops = &uui_button_ops,    .widget = &g_dots,  .id = ID_DOTS,    .name = "run-more" },
     { .ops = &uui_button_ops,    .widget = &g_addfile, .id = ID_ADDFILE, .name = "add-file" },
     { .ops = &uui_dropdown_ops,  .widget = &g_dd[0], .id = ID_SCALE,   .name = "scale" },
@@ -2375,6 +2377,7 @@ static void page_fill(const struct prog *p) {
     g_rpage.hero_a = p->dos ? ugfx_rgb(0x2B, 0x22, 0x42) : ugfx_rgb(0x3A, 0x47, 0x60);
     g_rpage.hero_b = p->dos ? ugfx_rgb(0x10, 0x11, 0x20) : ugfx_rgb(0x1C, 0x22, 0x30);
     g_rpage.run = p->ok || p->dos || !p->checked ? page_item(&g_run) : 0;
+    g_rpage.gear = p->ok || p->dos ? page_item(&g_gear) : 0;
     g_rpage.more = page_item(&g_dots);
     g_run.disabled = !runnable(p);               // it cannot start without the file
     if (p->dos) dos_chips(p);
@@ -3988,6 +3991,63 @@ static void command(struct uapp *a, int cmd) {
 
 static int tile_pad(void) { return ugfx_px(10); }
 static int tile_h(void) { return ugfx_px(118); }
+
+// ON THE PICTURE UNDER THE POINTER, two round buttons: its settings, and Run. The grid knows cells, not what is in
+// them, so where the pointer is comes from on_motion(), and a press counts where it began and ended on the same one.
+enum { QUICK_NONE, QUICK_GEAR, QUICK_RUN };
+static int g_mx = -1, g_my = -1, g_quick_hot, g_quick_armed;
+static int quick_shown(const struct prog *p, int which) {
+    return which == QUICK_RUN ? runnable(p) : which == QUICK_GEAR && (p->ok || p->dos);
+}
+// Button `which` of the picture at (tx, ty), `tw` wide: its left and top; the diameter.
+static int quick_at_tile(int which, int tx, int ty, int tw, int *x, int *y) {
+    int d = ugfx_px(34), m = ugfx_px(8);
+    *x = tx + tw - m - d - (which == QUICK_GEAR ? d + ugfx_px(7) : 0);
+    *y = ty + tile_h() - m - d;
+    return d;
+}
+// The one under the pointer, on either grid's lit cell.
+static int quick_hit(void) {
+    const struct uui_grid *g[] = { &g_recent, &g_grid };
+    for (int i = 0; i < 2; i++) {
+        int cx, cy, cw, ch, n = i ? g_nview : g_nrec;
+        if (item_of(g[i])->hidden || g[i]->hot < 0 || g[i]->hot >= n) continue;
+        if (!uui_grid_cell_rect(g[i], g[i]->hot, &cx, &cy, &cw, &ch)) continue;
+        const struct prog *p = &g_prog[(i ? g_view : g_rec)[g[i]->hot]];
+        for (int which = QUICK_GEAR; which <= QUICK_RUN; which++) {
+            int x, y, d = quick_at_tile(which, cx + tile_pad(), cy + tile_pad(), cw - 2 * tile_pad(), &x, &y);
+            if (quick_shown(p, which) && uui_hit(x, y, d, d, g_mx, g_my) && uui_hit(g[i]->x, g[i]->y, g[i]->w, g[i]->h, g_mx, g_my))
+                return which;
+        }
+    }
+    return QUICK_NONE;
+}
+static void quick_draw(struct ugfx_surface *s, const struct prog *p, int tx, int ty, int tw) {
+    for (int which = QUICK_GEAR; which <= QUICK_RUN; which++) {
+        if (!quick_shown(p, which)) continue;
+        int x, y, d = quick_at_tile(which, tx, ty, tw, &x, &y);
+        uint32_t bg = which == QUICK_RUN ? g_run.bg : GEAR_BG;
+        if (g_quick_hot == which) bg = uui_state_bg(bg, UUI_STATE_HOVER);
+        uui_fill_round_rect(s, x, y, d, d, UUI_CAPSULE, bg);
+        const struct uimg *ico = icon_get(which == QUICK_RUN ? "tb-play" : "tb-gear", ugfx_px(18));
+        if (ico) ugfx_blit_tinted(s, x + (d - ico->w) / 2, y + (d - ico->h) / 2, ico->w, ico->h, ico->px, ico->w, 0xFFFFFF);
+    }
+}
+static void on_motion(struct uapp *a, int x, int y, unsigned buttons) {
+    (void)buttons;
+    g_mx = x;
+    g_my = y;
+    int q = quick_hit();
+    if (q == g_quick_hot) return;
+    g_quick_hot = q;
+    uapp_redraw(a);
+}
+// What the click that activated a cell was on.
+static int quick_taken(void) {
+    int q = quick_hit(), armed = g_quick_armed;
+    g_quick_armed = QUICK_NONE;
+    return q == armed ? q : -1;                  // -1: began on one thing, ended on another
+}
 static void tile(struct ugfx_surface *s, void *ctx, int index, int x, int y, int w, int h, int state) {
     (void)h;
     const struct prog *p = &g_prog[(ctx ? g_rec : g_view)[index]];   // Home's first row has a ctx
@@ -3996,6 +4056,7 @@ static void tile(struct ugfx_surface *s, void *ctx, int index, int x, int y, int
     rpage_tile(s, tx, ty, tw, th, ugfx_px(6), state & UUI_GRID_HOT);
     const struct uimg *ico = big_picture(p, ugfx_px(64), &pic);
     if (ico) ugfx_blit_alpha(s, tx + (tw - ico->w) / 2, ty + (th - ico->h) / 2, ico->w, ico->h, ico->px, ico->w);
+    if (state & UUI_GRID_HOT) quick_draw(s, p, tx, ty, tw);
     ty += th + ugfx_px(8);
     const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
     ugfx_draw_string_elided(s, tx, ty, tw, prog_title(p), UTHEME_TEXT, UGFX_TRANSPARENT);
@@ -4024,6 +4085,18 @@ static void others_menu(void) {
     for (int i = 0; n && i < g_rpage.nhot; i++)
         if (g_rpage.hot[i].act == ACT_OTHERS)
             uapp_context_menu(g_app, rows, n, g_rpage.hot[i].x, g_rpage.hot[i].y + g_rpage.hot[i].h);
+}
+
+// The page's Settings line opened, and all of it in view as far as it fits; or shut.
+static void settings_open(int on) {
+    struct rpage_line *l = &g_rpage.line[RPAGE_SETTINGS];
+    if (!l->head) return;
+    l->open = on;
+    if (g_scroll.h <= 0) return;                 // not laid out yet: the page opens at its top
+    rpage_measure(&g_rpage, g_scroll.w, g_scroll.h);
+    uui_scrollview_content_changed(&g_scroll);
+    int top = l->y - ugfx_px(12), foot = l->y + l->h + ugfx_px(12) - g_scroll.h;
+    if (on && foot > uui_scrollview_offset(&g_scroll)) uui_scrollview_set_offset(&g_scroll, foot < top ? foot : top);
 }
 
 // A link or a chip of the page was clicked.
@@ -4055,6 +4128,7 @@ static struct uui_toolbar_item tb_items[] = {
     { "tb-mkdir", "Add a game: a folder, a .zip or a CD image", CMD_ADD_GAME, "Add game...", UUI_TB_END, 0, UTHEME_ACT_CREATE },
     UUI_TOOLBAR_SEP,
     // One bar: the menus fold behind it (uapp does it); Ctrl+M shows the menu bar.
+    { "tb-gear",  "Options: the defaults for every program, the drives, the sounds", UUI_CMD_OPTIONS, 0, 0, 0, 0 },
     { "tb-menu",  "Menu",                      UUI_CMD_MENU, 0,               0,          0, 0 },
 };
 
@@ -4227,6 +4301,7 @@ static void layout(int cw, int ch) {
     int top = mh + th + 1, body_h = ch - top;
     g_scroll.bg = g_rpage.ground = ugfx_blend(UTHEME_WINDOW_BG, UTHEME_CARD, 150);
     g_run.font = ugfx_font_session(UGFX_FONT_BOLD);
+    g_gear.bg = g_rpage.line[RPAGE_SETTINGS].open ? UTHEME_ACCENT : GEAR_BG;   // latched while they show
     g_side.tile_w = ugfx_px(29);
     g_side.tile_h = ugfx_px(22);
     g_side.icon_px = side_icon_px();
@@ -4398,6 +4473,15 @@ static void open_recent(void) {
     uui_focus_set(&g_focus, RING_SIDE);
 }
 
+// A tile clicked: on its Run, run where it is; else its page (`open`), with its settings open from the gear.
+static void quick_open(const struct prog *p, void (*open)(void)) {
+    int q = quick_taken();
+    if (!p || q < 0) return;
+    if (q == QUICK_RUN) { run(p->path); return; }
+    open();
+    if (q == QUICK_GEAR) settings_open(1);
+}
+
 // Back from a page to the list last shown, on the program left.
 static void leave_page(void) {
     char *was = strdup(g_page);
@@ -4454,7 +4538,7 @@ static void on_widget(struct uapp *a, int id, int reason) {
         sync_sel();
         if (g_grid.selected >= 0) g_recent.selected = -1;
         // Enter comes to on_key() after this: opened here, the page would be open there and Enter would run it.
-        if (uui_grid_take(&g_grid) >= 0 && reason != UUI_REASON_KEY) open_chosen();
+        if (uui_grid_take(&g_grid) >= 0 && reason != UUI_REASON_KEY) quick_open(cur(), open_chosen);
         else fill_page();                        // what the menus grey is the chosen program's
         break;
     case ID_TELL: if (uui_dialog_take_code(&g_tell) >= 0) uui_dialog_close(&g_tell); break;
@@ -4472,7 +4556,7 @@ static void on_widget(struct uapp *a, int id, int reason) {
         if (reason == UUI_REASON_MOTION || reason == UUI_REASON_WHEEL) break;
         if (g_recent.selected >= 0) select_row(-1);
         fill_page();
-        if (uui_grid_take(&g_recent) >= 0 && reason != UUI_REASON_KEY) open_recent();
+        if (uui_grid_take(&g_recent) >= 0 && reason != UUI_REASON_KEY) quick_open(cur(), open_recent);
         break;
     case ID_TABLE:
         // As the sidebar's; a column's new width is saved once, at the release.
@@ -4525,6 +4609,7 @@ static void page_menu(struct uapp *a) {
 
 static void on_button(struct uapp *a, int id) {
     if (id == ID_RUN) command(a, CMD_RUN);
+    if (id == ID_GEAR) settings_open(!g_rpage.line[RPAGE_SETTINGS].open);
     if (id == ID_DOTS) page_menu(a);
     if (id == ID_ADDFILE) pick_dll(cur());
 }
@@ -4681,6 +4766,11 @@ static void on_press(struct uapp *a, int x, int y, unsigned buttons) {
     if ((buttons & 0x1) && g_details && !g_page && uui_table_double_click(&g_table, x, y) >= 0) {
         open_chosen();
         uapp_redraw(a);
+    }
+    if (buttons & 0x1) {
+        g_mx = x;
+        g_my = y;
+        g_quick_armed = quick_hit();
     }
     g_ctx_armed = -1;
     if (!(buttons & 0x2)) return;
@@ -5007,6 +5097,8 @@ int main(int argc, char **argv) {
     retro_sounds_init();
     // The band is dark in every theme, so its buttons' colours are its own. Run's label leaves room for its triangle.
     uui_button_init(&g_run, 0, 0, 0, 0, "\xe2\x80\x83 Run", ugfx_rgb(0x2F, 0x8B, 0x4E), ugfx_rgb(255, 255, 255), BTN + ID_RUN);
+    uui_button_init(&g_gear, 0, 0, 0, 0, "Settings", GEAR_BG, ugfx_rgb(255, 255, 255), BTN + ID_GEAR);
+    g_gear.icon = "tb-gear";
     uui_button_init(&g_dots, 0, 0, 0, 0, "More", ugfx_rgb(0x45, 0x48, 0x5C), ugfx_rgb(255, 255, 255), BTN + ID_DOTS);
     g_dots.icon = "tb-more";
     uui_button_init(&g_addfile, 0, 0, 0, 0, "Add file...", UUI_ROLE(accent), UUI_ROLE(accent_text), BTN + ID_ADDFILE);
@@ -5045,6 +5137,7 @@ int main(int argc, char **argv) {
         .on_open      = on_open,
         .on_press     = on_press,
         .on_release   = on_release,
+        .on_motion    = on_motion,
         .on_focus     = on_focus,
         .on_draw      = on_draw,
         .on_widget    = on_widget,

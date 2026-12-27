@@ -18,7 +18,7 @@ struct rpage_row    { const char *caption, *sub; struct uui_item *control; int d
 struct rpage_card   { struct rpage_row row[12]; int n; };
 // A line that says what is behind it and opens in place: Settings, over the first two cards, and Files, over the
 // links and the third. `link`, beside its arrow while it is open. No `head`: not there.
-struct rpage_line   { const char *icon, *head, *text, *link; int act, open; };
+struct rpage_line   { const char *icon, *head, *text, *link; int act, open; int y, h; };   // y, h: the page's, from its top
 
 enum { RPAGE_LEFT, RPAGE_RIGHT, RPAGE_DRIVES, RPAGE_CARDS };
 enum { RPAGE_SETTINGS, RPAGE_FILES, RPAGE_LINES };
@@ -39,7 +39,7 @@ struct rpage {
     struct rpage_card card[RPAGE_CARDS];
     struct rpage_line line[RPAGE_LINES];
     struct rpage_link link[4];     int nlink;
-    struct uui_item *run, *more;           // the band's buttons; run hidden: neither shown
+    struct uui_item *run, *gear, *more;    // the band's buttons; no run: none shown; no gear: the other two
     struct uui_item *items;        int nitems;   // every control the page may show
     struct uui_helptip *help;              // the ? after a caption help_text() knows
     const char *(*help_text)(const char *caption);

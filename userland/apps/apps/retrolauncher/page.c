@@ -140,7 +140,9 @@ static int band(struct rpage *p, struct ugfx_surface *s, int y, int w) {
     if (buttons) {
         ty += ugfx_px(20);
         place(p->run, tx, ty, ugfx_px(124), bh);
-        place(p->more, tx + ugfx_px(124) + ugfx_px(8), ty, bh, bh);
+        int bx = tx + ugfx_px(124) + ugfx_px(8);
+        if (p->gear) { place(p->gear, bx, ty, bh, bh); bx += bh + ugfx_px(8); }
+        place(p->more, bx, ty, bh, bh);
         ty += bh;
     }
     if (ch) chips(p, s, tx, ty + ugfx_px(20), tw);
@@ -315,6 +317,8 @@ static int open_line(struct rpage *p, struct ugfx_surface *s, int which, int x, 
         if (s) ugfx_fill_rect(s, x + 1, y + hh, w - 2, 1, line());
         line_body(p, s, which, x, y + hh, w);
     }
+    p->line[which].y = y - p->y;
+    p->line[which].h = h;
     return h;
 }
 

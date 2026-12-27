@@ -3846,7 +3846,8 @@ runs first**: a `doom1.wad` with one
   is asked again alone, its old answer placing it meanwhile -- and keeps the
   name it was given. Controls in its header. In `gui_regress.py`.
 - **`retro_home_test.py`** -- Retro Launcher's Home (last played, newest first, over
-  the games; Esc back to it), System tools (last, closed, out of All my programs, in
+  the games; Esc back to it), the gears (on a picture, beside Run, in the bar) and
+  Run on a picture with the real pointer, System tools (last, closed, out of All my programs, in
   a search, open again at the next start), and adding a game: a .zip (its game and
   not its setup, a name refused where it is typed, unpacked to `~/DOS` without its own
   folder, a second copy beside the first), one with no program refused, a folder, a

@@ -102,6 +102,11 @@ describe; what they say of settings, helpers and categories holds.
   open in place; a verdict in plain words, the calls behind it in Details; the
   page's menu leaves out what can never apply, where a menu bar greys it; the
   last page is no longer reopened.
+- **Settings one click away** (2026-12-27, all three of the mockups): a gear
+  beside Run, latched while the line is open; a gear and Run on the picture
+  under the pointer (`quick_hit()`: the grid knows cells, so the app keeps the
+  pointer's place from `on_motion`); a gear in the bar for the launcher's own
+  Options.
 - **Add a game** (`retrolauncher/addgame.c`): a folder, a .zip or a CD image,
   chosen or dropped. The program to start is `mains.c`'s answer over the names,
   else the largest that is no setup; nothing is run or read. A .zip is unpacked

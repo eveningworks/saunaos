@@ -4,6 +4,7 @@
 WHAT IT CHECKS, on a folder of a game in Games, a folder in System, one in no category and the samples:
   - it opens on Home: "Last played" newest first (the records written here), the games below it, none of the system's;
     a click on a tile there opens its page, Enter opens and runs nothing, Esc comes back;
+  - the gears: on a picture (its page, settings open), beside Run (open and shut), in the bar (Options); Run on a picture;
   - System tools is the last row, closed, with the folder of the category System and the samples in it; All my programs
     leaves theirs out and a search from Home finds them; opened, it is open at the next start;
   - Add game..., From a .zip: a zip of one folder with a setup in it -- the name, the game (not the setup) and Games are
@@ -18,7 +19,7 @@ WHAT IT CHECKS, on a folder of a game in Games, a folder in System, one in no ca
   python3 tools/tests/gui/retro_home_test.py
 Positive control (mutate.py): make find_system() leave g_apart 0 -- the System tools checks redden; sort find_recent()
 the other way -- the order reddens; make common_top() answer 0 -- the unpacked place reddens; make rmain_pick()'s answer
-be 0 in radd_open() -- "starts with" reddens; make zone_over() answer 0 -- the drop checks redden.
+be 0 in radd_open() -- "starts with" reddens; make zone_over() answer 0 -- the drop checks redden; make quick_hit() answer 0 -- the picture's two redden.
 """
 
 RUNNER = {
@@ -139,6 +140,48 @@ def main():
     dbg.key(K_ESC)
     res.check("Esc comes back to Home", poll(lambda: page(dbg) is None and "recent" in dbg.widgets(TITLE), 6, 0.2),
               f"{sorted(dbg.widgets(TITLE))}")
+
+    # --- the quick settings: beside Run, on a picture, in the bar -----------------------------------------------------------
+    def shown(state):
+        return poll(lambda: (last(dbg, "layout line settings ") or "").startswith(state), 6, 0.2)
+
+    def press(x, y):
+        """A click of the real pointer: the buttons on a picture are there for one that rests on it."""
+        dbg.warp_cursor(qmp, x, y)
+        dbg.settle()
+        qmp.mouse_down()
+        qmp.mouse_up()
+        dbg.settle()
+    r = dbg.widgets(TITLE)["recent"]
+    cell = r["w"] // max(1, r["w"] // 180)          # the grid's columns are widened from 180
+    pad = 10
+    # From the picture's right edge: Run, then the gear, 34 across, 8 in and 7 apart.
+    right, low = r["screen"]["x"] + cell - pad - 8, r["screen"]["y"] + pad + 118 - 8 - 17
+    press(right - 34 - 7 - 17, low)
+    p = poll(lambda: page(dbg), 6, 0.2)
+    res.check("the gear on a picture opens its page with the settings open", p is not None and p["file"] == "THREE.COM"
+              and shown("open"), f"{p} {last(dbg, 'layout line settings ')}")
+    dbg.click(*dbg.widget_center("run-settings", TITLE))
+    res.check("the gear beside Run shuts them", shown("shut"), f"{last(dbg, 'layout line settings ')}")
+    dbg.click(*dbg.widget_center("run-settings", TITLE))
+    res.check("...and opens them", shown("open"), f"{last(dbg, 'layout line settings ')}")
+    dbg.key(K_ESC)
+    poll(lambda: "recent" in dbg.widgets(TITLE), 6, 0.2)
+    press(right - 17, low)
+    res.check("Run on a picture runs it, Home still shown", dbg.wait_window("THREE.COM - DOS", 10) is not None
+              and page(dbg) is None, f"{[w['title'] for w in dbg.windows()]} {page(dbg)}")
+    dbg.close_window("THREE.COM - DOS")
+    dbg.wait_gone("THREE.COM - DOS", 8)
+    dbg.warp_cursor(qmp, 4, 4)
+    tb = last(dbg, "layout toolbar.button 3 ")
+    x, y, w, h = (int(v) for v in tb.split())
+    c = dbg.window(TITLE)["content"]
+    dbg.click(c["x"] + x + w // 2, c["y"] + y + h // 2)
+    res.check("the gear in the bar opens the launcher's Options", dbg.wait_window(TITLE + " Options", 10) is not None,
+              f"{[w['title'] for w in dbg.windows()]}")
+    dbg.close_window(TITLE + " Options")
+    dbg.wait_gone(TITLE + " Options", 8)
+
     line = click_row(dbg, "All my programs")
     res.check("All my programs leaves the system's out", line and line["total"] == 3, f"{line}")
     click_row(dbg, "Home")
