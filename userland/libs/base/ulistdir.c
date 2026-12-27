@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "ulistdir.h"
+#include "base/ulog.h"
 
 #define PAGE_FIRST 8192u   // grows when one record (a long name) does not fit
 
@@ -37,9 +38,7 @@ int ulistdir_page(const char *path, uint32_t *start, char **buf, uint32_t *cap) 
 static void too_long_once(const char *name) {
     static int said;
     if (said++) return;
-    sys_eprint("ulistdir: a name longer than 255 bytes is left out of a listing: ");
-    sys_eprint(name);
-    sys_eprint("\n");
+    ulogf("ulistdir: a name longer than 255 bytes is left out of a listing: %s\n", name);
 }
 
 int ulistdir_next(const char *page, int len, int *pos, struct ulist_entry *e) {

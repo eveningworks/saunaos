@@ -85,8 +85,7 @@ def run(dbg, qmp, res):
 
     # 3. a result opens where it lives
     dbg.key(fm.K_HOME)
-    for ch in "needle-de":
-        dbg.key(ch)
+    dbg.type_ahead("needle-de")
     lay = fm.wait_layout(dbg, win, lambda l: l.selected == "needle-deep.txt") or fm.layout_now(dbg, win)
     dbg.key(fm.K_ENTER)
     opened = logged(f"files: open {ROOT}/a/b/c/needle-deep.txt", 10.0)

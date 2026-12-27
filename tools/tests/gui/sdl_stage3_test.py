@@ -65,7 +65,7 @@ class Log:
     def lines(self):
         return self.dbg.logs("sdlmisc", clear=False)[self.seen:]
 
-    def wait(self, text, timeout=10.0):
+    def wait(self, text, timeout=30.0):
         deadline = time.time() + timeout
         while time.time() < deadline:
             for ln in self.lines():
@@ -246,6 +246,16 @@ def rel_sum(log):
     return dx, dy
 
 
+def rel_wait(log, want, timeout=30.0):
+    """rel_sum() once it is `want`, or what it is when the time is up. The
+    program logs a run of motion after 300 ms of quiet, and a busy host's
+    pauses split one push into several runs: a line is not the push."""
+    deadline = time.time() + timeout
+    while rel_sum(log) != want and time.time() < deadline:
+        time.sleep(0.1)   # sleep-ok: polls the program's log for the sum, bounded
+    return rel_sum(log)
+
+
 def push(qmp, dx, n=4):
     for _ in range(n):
         qmp.move_rel(dx, 0)
@@ -268,9 +278,7 @@ def check_rel(dbg, qmp, log, res):
     at = dbg.cursor()
     log.mark()
     push(qmp, 20)
-    log.wait("rel ", 3)
-    time.sleep(0.5)   # sleep-ok: the program sums a run until 300 ms of quiet
-    dx, dy = rel_sum(log)
+    dx, dy = rel_wait(log, (80, 0))
     res.check("motion arrives as relative motion summing to what the mouse moved (80, 0)",
               (dx, dy) == (80, 0), f"summed ({dx}, {dy}); log: {log.tail()}")
     res.check("...and the pointer is held where it was", dbg.cursor() == at,
@@ -293,14 +301,14 @@ def check_rel(dbg, qmp, log, res):
     qmp.send_key("esc")
     dbg.settle()
     at = dbg.cursor()
+    log.mark()
     push(qmp, 15)
     dbg.settle()
     res.check("...and closing it resumes it: held again", dbg.cursor() == at,
               f"before {at}, after {dbg.cursor()}")
-    # That push is relative motion, logged once the run has been quiet for
-    # 300 ms: let its line land before the mark below, or it reads as
-    # motion that reached the window after it lost the focus.
-    log.wait(": rel ", 3)
+    # All of that push lands before the mark below, or it reads as motion
+    # that reached the window after it lost the focus.
+    rel_wait(log, (60, 0))
 
     # Another window takes the focus: the lock is suspended.
     log.mark()
@@ -322,10 +330,10 @@ def check_rel(dbg, qmp, log, res):
     at = dbg.cursor()
     log.mark()
     push(qmp, 10)
-    time.sleep(0.6)   # sleep-ok: the program sums a run until 300 ms of quiet
+    summed = rel_wait(log, (40, 0))
     res.check("its focus back: held again, motion relative",
-              dbg.cursor() == at and rel_sum(log) == (40, 0),
-              f"cursor {at} -> {dbg.cursor()}, summed {rel_sum(log)}; log: {log.tail()}")
+              dbg.cursor() == at and summed == (40, 0),
+              f"cursor {at} -> {dbg.cursor()}, summed {summed}; log: {log.tail()}")
     log.mark()
     qmp.send_key("r")
     log.wait("relative off ok 1")

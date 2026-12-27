@@ -61,8 +61,7 @@ def run(dbg, qmp, res):
         """Right-click the target's row and wait for its menu. Typed in
         full: "soundfonts" shares the first five letters."""
         dbg.key(fm.K_HOME)
-        for ch in "sounds":
-            dbg.key(ch)
+        dbg.type_ahead("sounds")
         l = fm.wait_layout(dbg, win, lambda l: l.selected == "sounds") or fm.layout_now(dbg, win)
         # The selected row's VIEW position: rows in name order (no "..").
         names = sorted(n.rstrip("/") for n in fm.listing(dbg, START))

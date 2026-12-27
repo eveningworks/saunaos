@@ -11,17 +11,19 @@
 #define RATE 22050
 #define HZ 750.0f
 
+// ONE WRITE A LINE: another program's line lands between two.
 static void say(const char *fmt, ...) {
-    char line[160];
+    char line[180];
+    int at = snprintf(line, sizeof line, "sdltone2: ");
+    int room = (int)sizeof line - 1 - at;   // the newline's byte kept
     va_list ap;
     va_start(ap, fmt);
-    int n = vsnprintf(line, sizeof line - 1, fmt, ap);
+    int n = vsnprintf(line + at, (size_t)room, fmt, ap);
     va_end(ap);
     if (n < 0) return;
-    if (n > (int)sizeof line - 2) n = (int)sizeof line - 2;
-    line[n] = '\n';
-    line[n + 1] = '\0';
-    sys_eprint("sdltone2: ");
+    if (n > room - 1) n = room - 1;
+    line[at + n] = '\n';
+    line[at + n + 1] = '\0';
     sys_eprint(line);
 }
 

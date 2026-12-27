@@ -40,6 +40,7 @@
 // burning CPU, not politely idle. The desktop staying responsive while
 // this one spins is itself worth watching.
 #include <stdint.h>
+#include <stdio.h>
 #include "rt/sys.h"
 #include "ui/uapp.h"
 #include "ui/ugfx.h"
@@ -72,9 +73,9 @@ static void on_key(struct uapp *a, int key, unsigned mods) {
         sys_sleep_ms(40);
         if (key == '\n' || key == '\r') {
             g_typed[g_ntyped] = '\0';
-            sys_eprint("hangclient: typed ");
-            sys_eprint(g_typed);
-            sys_eprint("\n");
+            char line[sizeof g_typed + 24];   // one write, or another program's line lands inside
+            snprintf(line, sizeof line, "hangclient: typed %s\n", g_typed);
+            sys_eprint(line);
             g_ntyped = 0;
         } else if (key >= 0x20 && key < 0x7F && g_ntyped < (int)sizeof g_typed - 1) {
             g_typed[g_ntyped++] = (char)key;

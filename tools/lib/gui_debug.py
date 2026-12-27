@@ -240,6 +240,7 @@ class DebugConsole:
         self._sync()
         import failure_bundle
         failure_bundle.register_console(self)
+        _live.add(self)
         m = re.fullmatch(r"\.vm(?:\.(\d+))?\.serial", os.path.basename(sock_path))
         if m:
             import qmp_test
@@ -1060,7 +1061,11 @@ class DebugConsole:
         at the origin lands on the window's corner and the test fails
         somewhere else entirely.
         """
-        w = self.widgets(title).get(name)
+        # A client reports its controls with its first frame, a moment after
+        # its window is up (crashtest_test, 1 run in 6).
+        deadline = time.time() + 5
+        while not (w := self.widgets(title).get(name)) and time.time() < deadline:
+            self.settle(0.1)
         if not w:
             have = ", ".join(sorted(self.widgets(title))) or "(none reported)"
             raise KeyError(f"no widget named {name!r}; this window has: {have}")
@@ -1802,6 +1807,12 @@ class DebugConsole:
         self.settle()
         return r.get("state") == "done"
 
+    def type_ahead(self, name):
+        """`name` typed into a focused list as ONE sequence. A key at a time
+        is a settle apart, and a list forgets what was typed after a second
+        (ui/uui_seek.h): under load "zt.zip" ended as "p" and opened Pictures."""
+        return self.input([f"tap {hex(ord(ch))}" for ch in name])
+
     def tap(self, k, mods="", hold_ms=0):
         """Press and release `k` (with `mods` held) in ONE WM-timed sequence,
         `hold_ms` of guest time apart."""
@@ -2047,6 +2058,25 @@ def changed_rows(rest_png, hover_png, box, threshold=1.0):
 RACE_DELAY_ENV = "SAUNAOS_RACE_DELAY_MS"
 
 
+# Every console this process still holds, weakly.
+_live = weakref.WeakSet()
+
+
+def _drop_consoles():
+    for c in list(_live):
+        c.close()
+
+
+def _at_exit(restore):
+    """`restore` run at exit, on a console of its own. THE RUN'S CONSOLES ARE
+    CLOSED FIRST: a test ended by an exception still holds its own in the
+    traceback, QEMU serves one client per socket, and each restore then
+    waited out a minute and restored nothing."""
+    atexit.register(restore)
+    atexit.unregister(_drop_consoles)
+    atexit.register(_drop_consoles)   # the last registered is the first run
+
+
 def _race_delay(sock):
     ms = os.environ.get(RACE_DELAY_ENV)
     if not ms or not ms.isdigit() or int(ms) <= 0:
@@ -2059,7 +2089,7 @@ def _race_delay(sock):
                 c.send("sh config unset desktop.test_race_delay")
         except Exception:
             pass
-    atexit.register(_restore)
+    _at_exit(_restore)
 
 
 def _enable_layout_log(sock):
@@ -2074,7 +2104,7 @@ def _enable_layout_log(sock):
                 c.send("sh config set desktop.layout_log off")
         except Exception:
             pass
-    atexit.register(_restore)
+    _at_exit(_restore)
 
 
 def _config_value(reply):
@@ -2149,7 +2179,7 @@ def _steady_caret(sock):
     with DebugConsole(sock) as c:
         restore = _hold_setting(c, "desktop.caret_blink", "off")
     if restore:
-        atexit.register(restore)
+        _at_exit(restore)
 
 
 def separate_tray_icons(dbg):
@@ -2170,7 +2200,7 @@ def separate_tray_icons(dbg):
     # On bare metal there is no socket: DebugConsole() itself becomes the
     # remote console (SAUNAOS_REMOTE_HOST), so the restore runs there too.
     if restore and (getattr(dbg, "sock_path", None) is not None or os.environ.get("SAUNAOS_REMOTE_HOST")):
-        atexit.register(restore)
+        _at_exit(restore)
 
 
 def wait_for_desktop(sock, timeout=8.0):

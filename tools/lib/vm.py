@@ -675,7 +675,9 @@ def cmd_start(args):
     # --serial-log: the LOG chardev's `logfile=` copies everything the
     # kernel logs -- the only record of a boot that dies before anything
     # connects. Nothing reading LOG_SOCK costs nothing: QEMU drops a
-    # socket chardev's output while no client is attached.
+    # socket chardev's output while no client is attached. THE COPY CAN
+    # DOUBLE A LETTER ("browserr:", a few in 300 KB of a chatty run); the
+    # socket, which the tools read, is the one to believe.
     log = getattr(args, "serial_log", None)
     if rr and rr[0] == "replay":
         # A REPLAYED WRITE EMITS WHAT THE RECORDED ONE DELIVERED, so the

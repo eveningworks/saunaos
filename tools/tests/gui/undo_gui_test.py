@@ -82,8 +82,7 @@ def run(dbg, qmp, res):
 
     def select(name):
         dbg.key(fm.K_HOME)
-        for ch in name[:3]:
-            dbg.key(ch)
+        dbg.type_ahead(name[:3])
         return fm.wait_layout(dbg, win, lambda l: l.selected == name) or fm.layout_now(dbg, win)
 
     # 1. Delete -> toast -> its Undo button

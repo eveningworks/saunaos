@@ -89,8 +89,7 @@ def setup(dbg):
 def select(dbg, win, name):
     """Type-ahead to `name` in the active pane, as a person picks a row."""
     dbg.key(fm.K_HOME)
-    for ch in name:
-        dbg.key(ch)
+    dbg.type_ahead(name)
     return fm.wait_layout(dbg, win, lambda l: l.selected == name, timeout=6.0)
 
 

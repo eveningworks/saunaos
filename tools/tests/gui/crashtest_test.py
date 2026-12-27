@@ -206,8 +206,9 @@ def crash_ux(dbg, args):
           "notice" not in (state(dbg) or {}))
     if not dlg:
         return
+    # The controls are reported with the first frame, after the window is up.
     check("the dialog offers Reopen for a desktop app",
-          "reopen" in dbg.widgets("Crash Test crashed"))
+          wait_for(lambda: "reopen" in dbg.widgets("Crash Test crashed")) is not None)
 
     dbg.click(*dbg.widget_center("all", "Crash Test crashed"))
     lst = wait_for(lambda: dbg.window("Crash Reports"))

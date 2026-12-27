@@ -8,10 +8,6 @@ An entry deleted from the list (fixed, or its cause found) takes its block with 
 
 **`w16_gui_test`: THE GUEST STOPPED ANSWERING AS peek.exe EXITED, 1 RUN OF 2.** 2026-12-24 at ddce30fb6, with eight guests up: `sh w16 /usr/share/w16/peek.exe` never gave its prompt back, and neither did anything after it on the debug console. The kernel log's last line is `sched: pid 410 dies once its threads leave the kernel (1 mid-call)` and CPU 0 was in HLT, so a thread that never left its call is SUSPECTED, not shown. The run after it passed, 385 of 385, and peek.exe alone ran 213 times on that build and 213 on 876521a3a without it, four guests at once.
 
-### `sdl_stage3_test`'s "SDL_OpenURL accepts an http: URL" FAILED 1 OF 2 RUNS, THE BROWSER'S SPAWN SAYING "no such file"
-
-**`sdl_stage3_test`'s "SDL_OpenURL accepts an http: URL" FAILED 1 OF 2 RUNS, THE BROWSER'S SPAWN SAYING "no such file".** 2026-12-20, in a whole `gui_regress.py` run with 8 guests at once: `The Web Browser did not start for http://127.0.0.1:9/: no such file or directory`, and no browser process. The `file:` URL before it had opened Notepad, and `browser_test` passed on the same build. Green with 5 guests on the next build, and in every nightly run before. `uopen_url()` spawns `/bin/wm/apps/browser` directly, so either the spawn really answered ENOENT or `sys_errno()` was an older call's. Cause not established.
-
 ### `screensaver_test`'s "cube damage on: the debris piles along the bottom" FAILED 1 OF 10 RUNS, BY 9 PIXELS
 
 **`screensaver_test`'s "cube damage on: the debris piles along the bottom" FAILED 1 OF 10 RUNS, BY 9 PIXELS** -- 2026-12-20: 1847 of 9280 pixels differed where the check wants more than a fifth (1856), in one of ten runs looked at, with eight guests up. The debris is random, and the check reads it once, at the moment the cube has refolded. Whether the pile is sometimes that small or was read too early is not established.
@@ -43,10 +39,6 @@ An entry deleted from the list (fixed, or its cause found) takes its block with 
 ### `mines_test`'s "...and draws it" FAILED 2 OF 219 RECORDED RUNS
 
 **`mines_test`'s "...and draws it" FAILED 2 OF 219 RECORDED RUNS** (`test_history.py --tool mines_test`: at 66c66994 on 2026-10-28 and 2aa69a07 on 2026-12-10; 3 re-runs right after the last passed): the check reads a note's pixel and finds `(20, 20, 20)` where the first cell draws `(168, 99, 15)`. **Cause NOT established.**
-
-### `crashtest_test`'s "the dialog offers Reopen for a desktop app" FAILS ABOUT 1 RUN IN 6
-
-**`crashtest_test`'s "the dialog offers Reopen for a desktop app" FAILS ABOUT 1 RUN IN 6** (`test_history.py --tool crashtest_test`: 10 of the last 60 runs, 2026-11-29 to 2026-12-10, at f2670ad3 through 40d89323 -- including 0cc65acc, a clean tree): always that check, always ~140 s against ~17 s for a pass, the tool then stopping on `KeyError: "no widget named 'all'; this window has: (none reported)"`. The re-run passes. **Cause NOT established**; the long time says a wait ran out before the dialog reported its widgets.
 
 ### FOUR GUI CHECKS FAILED ON THE XEON RUNNER ONLY
 
@@ -92,17 +84,13 @@ An entry deleted from the list (fixed, or its cause found) takes its block with 
 
 **`sync_test` COULD NOT REACH ITS GUEST'S QMP (`could not connect to QMP at 127.0.0.1:4450: Connection refused`) IN THE 2026-12-09 FULL RUN AT 0cc6fd4ff**, as `taskmgr_test` on 4452 in the 2026-12-08 full run at 65dcf0a04: the tool failed before any check; 4 of 4 alone straight after. Whether the guest failed to start or the port was not yet listening is NOT established.
 
-### `sdl_stage3_test`'s `SDL_OpenURL accepts an http: URL` FAILED ONCE IN 3 RUNS, AND AGAIN 2026-12-09 IN THE FULL RUN AT 0cc6fd4ff (30 of 30 alone straight after)
-
-**`sdl_stage3_test`'s `SDL_OpenURL accepts an http: URL` FAILED ONCE IN 3 RUNS, AND AGAIN 2026-12-09 IN THE FULL RUN AT 0cc6fd4ff (30 of 30 alone straight after)** (2026-11-26, the full run for `login.admin_prompt`): sdlmisc logged "The Web Browser did not start for http://127.0.0.1:9/: no such file or directory" and no browser process came; green alone on fresh images 2 of 2 straight after. Nothing in that change reaches the browser's launch. Cause NOT established.
-
 ### KEYS TYPED IN THE SAME MOMENT AS A CLICK ON A FIELD OF A uapp DIALOG WERE LOST
 
 **KEYS TYPED IN THE SAME MOMENT AS A CLICK ON A FIELD OF A uapp DIALOG WERE LOST** -- in neither field (System Settings' Set password dialog, `login_test.py`, 2026-11-25): a `gui input` click on the confirmation field then eight keys at once left it empty, every run, while with a settled frame between the click and the keys every key arrived. Seen with the debug console's injected input only; whether a person typing fast after a click can hit it is NOT established, and the cause is not either.
 
 ### `browser_test` FAILS ONE CHECK IN A FULL `gui_regress.py`, A DIFFERENT ONE EACH TIME, AND PASSES ALONE
 
-**`browser_test` FAILED ONE CHECK IN A FULL `gui_regress.py` RUN, A DIFFERENT ONE EACH TIME, THEN PASSED ALONE** (2026-12-01 at f1a68661 with Process Monitor stage 3, which the browser does not use: "...and Ctrl+W closes it, back to the first" (tabs=2); 2026-12-08, the icon cache warm (no browser code): `...and its Back` (url still table.html), green alone 2 of 2 after). Causes NOT established. The same runs' "...and the address field shows it as secure" (site 0, 2026-12-01 and the 2026-12-16 nightly) was the content process sending a flush's state before its site record: the app drew the loaded page between the two. Fixed by sending the site first (`wc_window_flush()`); a probe holding the site back 500 ms turned the check red with the old order and left it green with the new.
+**`browser_test` FAILED ONE CHECK IN A FULL `gui_regress.py` RUN, A DIFFERENT ONE EACH TIME, THEN PASSED ALONE** (2026-12-01 at f1a68661 with Process Monitor stage 3, which the browser does not use: "...and Ctrl+W closes it, back to the first" (tabs=2); 2026-12-08, the icon cache warm (no browser code): `...and its Back` (url still table.html), green alone 2 of 2 after). Causes NOT established. The same runs' "...and the address field shows it as secure" (site 0, 2026-12-01 and the 2026-12-16 nightly) was the content process sending a flush's state before its site record: the app drew the loaded page between the two. Fixed by sending the site first (`wc_window_flush()`); a probe holding the site back 500 ms turned the check red with the old order and left it green with the new. **"...with its Forward" 2 of 5 on 2026-12-27** (`--repeat 5` beside 26 other tools), then 0 of 4 with probes on the key's way in: each red run's log has one more "browser: tab ... loads 6" report between the content process's kill and `wm: closed` before the relaunch, which no green run has. Cause NOT established.
 
 ### `browser_test`'s `its card names the protocol and the certificate chain` FAILED 1 FULL RUN, THEN PASSED ALONE
 
@@ -124,17 +112,9 @@ An entry deleted from the list (fixed, or its cause found) takes its block with 
 
 **`w16_gui_test`'s "OK saves D:'s Type and Label" FAILED IN 3 OF 8 RUNS ON 2026-11-18, THEN PASSED IN 4 IN A ROW** (94ad0946+, without the grace): the file held neither value, so the Options window's clicks or its OK did not land. The check now prints the rects it used (`type`, `label`, `ok`) for the next failure; cause NOT established. Red again in the full suite at e858fbe2 (2026-11-18 evening), its rects `type (376,312 172x24) label (376,348 479x24) ok (904,570 48x32)`, the same rects as in every passing run; again in the full suite with the frame-clock change the same evening, then 378 of 378 alone. Red once in 3 `--race-delay 300` runs too (2026-11-18 night), so it may be a race with background work. Then (the check printing more) the Options window STAYED OPEN, its origin (79,56) the same at open and at the failure: the clicks went where the window was and it did not act on them. The check now prints every non-layout Options line since the D: click, to say whether Type's click registered. ("...and Run is drawn in the accent again", red beside it, was a torn widget map, fixed by `WIN_REQ_WIDGET_COMMIT`.) **Re-measured 2026-11-22 night at a2f67623, three full `gui_regress.py` runs: `w16_gui_test` 1 in 3; `test_history.py`: last failed 2026-11-22, 0 passing runs since.** **2026-11-26 at 35e5ce05: red in 1 of 2 runs alone (the same rects again), green in the full suite.** **Red again in the full suite at 165c9193+ (users D3a), the same rects.** **2026-11-28: 11 runs in 185 since 2026-11-14, last 2026-11-26; 0 in 2 alone under `--race-delay 300`, 0 in 8 parallel full w16 runs.** A passing run logs the same Options lines (`drive D is Folder`, then `CD-ROM`), so it is OK's click that goes nowhere -- as `fm_progress_test`'s Cancel and Resume do. **2026-12-06 at 57ba1789b: red in 1 of 2 runs of the w16 tool alone (the same rects), green on the re-run.**
 
-### `sdl_stage3_test`'S "SDL_OpenURL ACCEPTS AN http: URL" FAILED 3 TIMES IN 18 RUNS
-
-**`sdl_stage3_test`'S "SDL_OpenURL ACCEPTS AN http: URL" FAILED 3 TIMES IN 18 RUNS** (2026-11-18 night, 1 in 6 at 844fe308 and 2 in 6 at 013f0990 -- so it predates the widget-map work; 0 in 9 earlier that day): spawning `/bin/wm/apps/browser` failed, right after the check killed the Notepad it opened. The error carries the spawn's errno (`The Web Browser did not start for URL: REASON`) -- **only since 2026-11-24**: the glue printed `strerror(-pid)` of the -1 the spawn returns, so every REASON before read "operation not permitted" whatever happened; it reads `sys_errno()` now. Cause NOT established. **2026-11-24 at 7f4a9251+ (users stage A): 1 in 4** -- red in the full suite, green in 3 solo runs and 4 opens by hand **Re-measured 2026-11-22 night at a2f67623, three full `gui_regress.py` runs: `sdl_stage3_test` 1 in 3; `test_history.py`: last failed 2026-11-22, 2 passing runs since.**
-
 ### `w16_gui_test`'s "Options > Sound lists Windows 3.11's seven events" FAILED 1 FULL RUN, THEN PASSED ALONE
 
 **`w16_gui_test`'s "Options > Sound lists Windows 3.11's seven events" (and "the sound table reports its Play column" after it) FAILED 1 FULL `gui_regress.py` RUN, THEN PASSED ALONE** (2026-12-06 at 51bd36eb plus the DOS fullscreen change, which adds two rows to the Options window's MS-DOS page and none to Sound: `shown None`, the Sound page's table not reported after the click on its row in the page list; 385/385 alone straight after). The first failure of this check in the local history; cause NOT established.
-
-### `archive_gui_test`'s ".tar.gz: opening a member extracts it..." FAILED 1 FULL RUN
-
-**`archive_gui_test`'s ".tar.gz: opening a member extracts it to /tmp/zip-open and opens that copy" FAILED 1 FULL `gui_regress.py` RUN** (2026-12-09 at aa4694416-dirty, the 16-bit JIT far-transfer change, which touches neither the File Manager nor archives: `last=['files: layout toolbar.open 0', 'files: layout ctxmenu.open 0']`, the member's open never reported); 17 of 17 alone on a fresh image of dd6a05b4a straight after. The first failure of this check in 60 days of `test_history.py`; cause NOT established.
 
 ### `w16_gui_test`'s `Open the trace opens it in Log Viewer` FAILED 1 OF 2 RUNS ALONE UNDER `--race-delay 300`
 

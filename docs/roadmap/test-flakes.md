@@ -32,7 +32,6 @@ marker leaves with the entry when its cause is found.
 before writing a rate here, and before believing an old one.
 
 - [ ] **`remote_test.py`: A TELNET SESSION SOMETIMES SAYS NOTHING, 3 RUNS IN 16** (2026-12-23; 2026-12-27: 0 of 10 runs and 0 of 15,378 sessions; cause NOT established) -- details in test-flakes-details.md
-- [ ] **`sdl_stage3_test`'s "SDL_OpenURL accepts an http: URL" FAILED 1 OF 2 RUNS, THE BROWSER'S SPAWN SAYING "no such file"** (2026-12-20) -- details in test-flakes-details.md
 - [ ] **`screensaver_test`'s "cube damage on: the debris piles along the bottom" FAILED 1 OF 10 RUNS, BY 9 PIXELS** (2026-12-20) -- details in test-flakes-details.md
 - [ ] **`ktest_run` STALLED INSIDE `[tty]`'s "dash runs a background job, foregrounds it, and survives Ctrl-C", 3 TIMES IN ~640 RUNS** (2026-11-19, 2026-11-22, 2026-11-24; cause NOT established) -- details in test-flakes-details.md
 - [ ] **`browser_test` FAILED 7 OF 31 `--repeat` RUNS ON 2026-12-11, A DIFFERENT CHECK ALMOST EVERY TIME** -- details in test-flakes-details.md
@@ -40,7 +39,6 @@ before writing a rate here, and before believing an old one.
 - [ ] **`w16_gui_test`'s "Cancel ends w16, the window gone and no w16 running" FAILED 4 RUNS** -- details in test-flakes-details.md
 - [ ] **`w16_gui_test`'s "a box drawn through GetDC shows while the program works without asking for a message" FAILED ONCE IN 306 RECORDED RUNS** (`test_history.py --flaky 30`: 2026-12-12, gating the DOS paging change on top of 84bed11a5, uncommitted) -- details in test-flakes-details.md
 - [ ] **`mines_test`'s "...and draws it" FAILED 2 OF 219 RECORDED RUNS** (`test_history.py --tool mines_test`: at 66c66994 on 2026-10-28 and 2aa69a07 on 2026-12-10; 3 re-runs right after the last passed) -- details in test-flakes-details.md
-- [ ] **`crashtest_test`'s "the dialog offers Reopen for a desktop app" FAILS ABOUT 1 RUN IN 6** (`test_history.py --tool crashtest_test`: 10 of the last 60 runs, 2026-11-29 to 2026-12-10, at f2670ad3 through 40d89323 -- including 0cc65acc, a clean tree) -- details in test-flakes-details.md
 - [ ] **FOUR GUI CHECKS FAILED ON THE XEON RUNNER ONLY** (start_menu, paint, desktop_menu: 1 full run each; live_wallpaper 2 of 2; 2026-12-02, `--remote xeon`) -- details in test-flakes-details.md
 - [ ] **`animation_test`'s "glide pacing: the app's maximized frame is not held back by the glide" FAILS ON A SLOW GUEST** (2026-12-02, the Xeon runner, `gui_regress.py --remote`: a Haswell E5-2690 v3 VM at 2.6 GHz, TCG) -- details in test-flakes-details.md
 - [ ] **`w16_gui_test`'s DETAILS-PANEL CHECK FAILED 1 OF 2 FULL RUNS: RETRO LAUNCHER REPORTED NO RECT FOR RUN** (2026-12-08 at 30040297; 385/385 alone after) -- details in test-flakes-details.md
@@ -53,11 +51,9 @@ before writing a rate here, and before believing an old one.
 - [ ] **`browser_test`'s "...and Esc closes it" FAILED 1 FULL `gui_regress.py` RUN, THEN PASSED 3 OF 3 ALONE** (2026-11-28 at 5b3035a0, round 4 C's gate: `open 1`). Its first failure in the local history; cause NOT established.
 - [ ] **`settings_gallery_test`'s "both font settings are galleries, a card per face" FAILED 1 FULL RUN, THEN PASSED 3 OF 3 ALONE** (2026-11-28 at 5b3035a0: the interface gallery lacked `Liberation Sans`, the monospace one had it) -- details in test-flakes-details.md
 - [ ] **THE QEMU MATRIX AT c26d5ba7 FAILED THREE CELLS ONCE EACH, 1 RUN IN 2** (2026-11-22 night, `qemu_matrix.py`) -- details in test-flakes-details.md
-- [ ] **`sdl_stage3_test`'s `a scheme nothing opens is refused` FAILED ONCE** (2026-12-08, the full run for hidden files in the File Manager, which reaches no SDL or launch code): sdlmisc exited 0 with no refusal logged; green alone on fresh images 2 of 2 straight after. Cause NOT established.
 - [ ] **`gfxdemo_test`'s "the Smooth edges button turns it back on" FAILED 1 FULL `gui_regress.py` RUN** (2026-12-09 at 05240da8b, the build-stamp change, which reaches no drawing code; the first failure in the local history); 3 of 3 alone on fresh guests straight after. Cause NOT established.
 - [ ] **`w16_gui_test`'s "Ctrl+C copies the rows shown" FAILED 2 FULL `gui_regress.py` RUNS, 2026-12-02 (dbf4d4ca+) AND 2026-12-09 (0cc6fd4ff, the DOS pointer-lock change, which touches no copy path)** (`copied None`); 385 of 385 alone on a fresh image straight after. Cause NOT established.
 - [ ] **`sync_test` COULD NOT REACH ITS GUEST'S QMP (`could not connect to QMP at 127.0.0.1:4450: Connection refused`) IN THE 2026-12-09 FULL RUN AT 0cc6fd4ff** -- details in test-flakes-details.md
-- [ ] **`sdl_stage3_test`'s `SDL_OpenURL accepts an http: URL` FAILED ONCE IN 3 RUNS, AND AGAIN 2026-12-09 IN THE FULL RUN AT 0cc6fd4ff (30 of 30 alone straight after)** (2026-11-26, the full run for `login.admin_prompt`) -- details in test-flakes-details.md
 - [ ] **KEYS TYPED IN THE SAME MOMENT AS A CLICK ON A FIELD OF A uapp DIALOG WERE LOST** -- details in test-flakes-details.md
 - [ ] **`browser_test` FAILS ONE CHECK IN A FULL `gui_regress.py`, A DIFFERENT ONE EACH TIME, AND PASSES ALONE** (2026-12-01, 2026-12-08; cause NOT established; the "secure" check's two were the site record arriving after the loaded state, fixed) -- details in test-flakes-details.md
 - [ ] **`sdl_window_test`'s "...and up" FAILED 1 FULL `gui_regress.py` RUN, THEN PASSED ITS RERUN** (2026-12-01 at f1a68661 with Process Monitor stage 3: the key's down and text arrived, its up did not). Its first failure since 2026-11-17; cause NOT established.
@@ -66,9 +62,7 @@ before writing a rate here, and before believing an old one.
 - [ ] **`frameio_test`'s `...and the WM's thread read no config file for it` FAILED 1 FULL `gui_regress.py` RUN IN 3** (2026-11-22 night at a2f67623: `1 read`; the other two runs green) -- details in test-flakes-details.md
 - [ ] **`notepad_client_test`'S SECOND-CLOSE PROMPT DID NOT COME WITH THREE BUTTONS WITHIN 6 s, ONCE IN 6 FULL RUNS** (2026-11-18, 94ad0946+, the runs without settle()'s grace) -- details in test-flakes-details.md
 - [ ] **`w16_gui_test`'s "OK saves D:'s Type and Label" FAILED IN 3 OF 8 RUNS ON 2026-11-18, THEN PASSED IN 4 IN A ROW** (94ad0946+, without the grace) -- details in test-flakes-details.md
-- [ ] **`sdl_stage3_test`'S "SDL_OpenURL ACCEPTS AN http: URL" FAILED 3 TIMES IN 18 RUNS** (2026-11-18 night, 1 in 6 at 844fe308 and 2 in 6 at 013f0990 -- so it predates the widget-map work; 0 in 9 earlier that day) -- details in test-flakes-details.md
 - [ ] **`w16_gui_test`'s "Options > Sound lists Windows 3.11's seven events" FAILED 1 FULL RUN, THEN PASSED ALONE** (2026-12-06 at 51bd36eb: the Sound page's table never reported; cause NOT established) -- details in test-flakes-details.md
-- [ ] **`archive_gui_test`'s ".tar.gz: opening a member extracts it..." FAILED 1 FULL RUN** (2026-12-09: the member's open never reported; 17/17 alone after; first in 60 days; cause NOT established) -- details in test-flakes-details.md
 - [ ] **`w16_gui_test`'s `Open the trace opens it in Log Viewer` FAILED 1 OF 2 RUNS ALONE UNDER `--race-delay 300`** (2026-11-28 at e4f83752 plus this round's fixes, `--only retro_round`: `new windows set()`) -- details in test-flakes-details.md
 - [ ] **`uterm_test` dies parsing a layout line: `ValueError: invalid literal for int() with base 10: 'syscall:'`** -- details in test-flakes-details.md
 - [ ] **`fbs_test`'s "it is fullscreen and covers the screen" read First-boot setup's window as 0,0 4x28 on 1280x720** -- details in test-flakes-details.md

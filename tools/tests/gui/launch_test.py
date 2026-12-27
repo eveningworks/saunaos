@@ -168,8 +168,7 @@ def run(dbg, qmp, res):
 
     def select(name):
         dbg.key(fm.K_HOME)
-        for ch in name:
-            dbg.key(ch)
+        dbg.type_ahead(name)
         return fm.wait_layout(dbg, win, lambda l: l.selected == name) or fm.layout_now(dbg, win)
 
     # 1. Enter asks

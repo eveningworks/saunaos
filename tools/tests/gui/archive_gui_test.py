@@ -127,8 +127,7 @@ def run(dbg, qmp, res, instance):
 
     def seek(name):
         dbg.key(fm.K_HOME)
-        for ch in name:
-            dbg.key("0x2e" if ch == "." else ch)
+        dbg.type_ahead(name)
         return fm.wait_layout(dbg, win, lambda l: l.selected == name) or fm.layout_now(dbg, win) or EMPTY
 
     for archive in ARCHIVES:
