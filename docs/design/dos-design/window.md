@@ -191,6 +191,29 @@ cover in the band), and one card on Home to ask.
   all of it. `gameinfo_from=` names another server, which is how
   `retro_info_test.py` runs without the Internet.
 
+### Favourites and a category's page (2026-12-27)
+
+The redesign's last step, from mockups. KDE's Kickoff opens on favourites
+and Steam puts shelves on its Home: **F2**, a Favourites row and page in the
+sidebar and a shelf on Home, over the row alone. **K1**, a category's games
+under a heading for each sub-category, over cards for the sub-categories or
+chips to narrow by: both of those only repeat the sidebar.
+
+- **One grid, in sections.** Home's shelves and a category's groups are
+  `uui_grid`'s sections (`uui_grid_set_sections()`), so they scroll as one
+  page and one selection and one set of keys cross the headings. The cells
+  are `build_cells()`'s own list, not `g_view`: a program may be in Last
+  played, in Favourites and in the games. The selection is kept as a program
+  and the shelf it was on.
+- **Home's two shelves are one row each**, cut to the columns there are and
+  cut again as the window widens; Favourites' heading opens all of them. The
+  Details view is the plain list, with neither shelves nor groups.
+- **A star is the entry's**: `favourites=` in `retrolauncher.conf` holds
+  program paths, and an entry has the star of any program behind it, so
+  "Make this the main program" keeps it.
+- **The tile a star is clicked on stays under the pointer** (`fav_toggle()`
+  moves the scroll by what came in above it).
+
 ## Stage 5 as built (2026-12-04): Retro Launcher's DOS programs
 
 The launcher's half (`userland/apps/apps/retrolauncher/`, `dos.c` for the

@@ -146,7 +146,8 @@ def main():
     dbg.warp_cursor(qmp, 2, 2)                       # no row hovered
     img, x0, y0 = shot(qmp, args.tmp), w["screen"]["x"], w["screen"]["y"]
     # A heading's name starts past its arrow, a program's past its tile.
-    head, prog = row_ink(img, x0 + rh, y0 + 2 * rh, rh), row_ink(img, x0 + rh * 2, y0 + 3 * rh, rh)
+    head, prog = (row_ink(img, x0 + rh, row_at(dbg, "Games/")[1] - rh // 2, rh),
+                  row_ink(img, x0 + rh * 2, row_at(dbg, "Space game")[1] - rh // 2, rh))
     res.check("a category's name is bold: wider strokes than its program's", head > prog * 1.15,
               f"ink a run: Games {head:.2f}, Space game {prog:.2f}")
 
@@ -178,6 +179,8 @@ def main():
 
     # --- Category > Games on X.COM's right-click menu: Change folder..., Rename..., Category > -, |, Games --------
     def ctx(label, *path):
+        if not label.endswith(("/", ":")):           # a game's menu begins with Favourite and a line
+            path = (path[0] + 2, *path[1:])
         return pick(dbg, lambda: dbg.rclick(*row_at(dbg, label)), *path)
     n = ctx("X.COM", 2, 2)
     res.check("X.COM's right-click menu has Category, which opens the categories", n == 2, f"{n} of 2 items found")

@@ -12,6 +12,7 @@ APP = "/bin/wm/apps/retrolauncher"
 W16CONF = "/home/user/.config/win16.conf"
 STATE = "/home/user/.config/retrolauncher.conf"
 PROG_DIR = "/home/user/.config/win16"
+FIXED = ["Home", "Favourites"]             # the rows every sidebar begins with
 
 
 def last(dbg, what, since=0):
@@ -26,9 +27,9 @@ def count(dbg, what):
 
 def rows(dbg):
     """The sidebar's rows, top to bottom: "Games/" a category (its whole path), "Samples:" a folder of separate
-    programs, anything else a program. Without the first, Home, which is always there."""
+    programs, anything else a program. Without the first two, Home and Favourites, which are always there."""
     ln = last(dbg, "sidebar: ")
-    return ln.split(", ")[1:] if ln else None
+    return ln.split(", ")[len(FIXED):] if ln else None
 
 
 def wait_rows(dbg, want, timeout=8):
@@ -43,14 +44,14 @@ def row_h(dbg):
 def row_at(dbg, label):
     """The middle of row `label` on the screen, clear of its arrow. Only for a sidebar that is not scrolled."""
     w, rh = dbg.widgets(TITLE)["folders"], row_h(dbg)
-    return w["screen"]["x"] + w["w"] // 2, w["screen"]["y"] + (["Home"] + rows(dbg)).index(label) * rh + rh // 2
+    return w["screen"]["x"] + w["w"] // 2, w["screen"]["y"] + (FIXED + rows(dbg)).index(label) * rh + rh // 2
 
 
 def click_row(dbg, label):
     """Row `label` clicked; the list line (list_line()) or, for a program, its page (page()) after it."""
     n = count(dbg, "folder:")
     dbg.click(*row_at(dbg, label))
-    if not label.endswith(("/", ":")) and label not in ("Home", "All programs", "All my programs"):
+    if not label.endswith(("/", ":")) and label not in (*FIXED, "All programs", "All my programs"):
         return poll(lambda: (lambda p: p if p and p["title"] == label else None)(page(dbg)), 6, 0.2)
     return poll(lambda: list_line(dbg, "folder", n), 6, 0.2)
 
@@ -92,6 +93,32 @@ def page(dbg):
             name, *box = said[5:].split()
             d["links"][name] = tuple(int(v) for v in box)
     return d
+
+
+def shelves(dbg):
+    """The icon view's sections as last drawn, by title: note, how many cells, the first one's program ("-" out of
+    view), where its picture is on the screen, and the section's number (its heading: heading())."""
+    lines = dbg.logs("retrolauncher: layout ", clear=False)
+    at = max((i for i, ln in enumerate(lines) if "layout list " in ln), default=-1)
+    c = dbg.window(TITLE)["content"]
+    d = {}
+    for ln in lines[at:] if at >= 0 else []:
+        m = re.search(r"layout shelf (\d+) (.*)\|(.*)\|(\d+) (\S+) (-?\d+) (-?\d+) (-?\d+) (\d+)$", ln)
+        if m:
+            d[m[2]] = dict(sec=int(m[1]), note=m[3], count=int(m[4]), first=m[5],
+                           pic=(c["x"] + int(m[6]), c["y"] + int(m[7]), int(m[8]), int(m[9])))
+    return d
+
+
+def heading(dbg, title, part="heading"):
+    """The middle of section `title`'s heading on the screen, or of its "action" (Sort); None out of view."""
+    s = shelves(dbg).get(title)
+    ln = s and last(dbg, f"layout programs.{part} {s['sec']} ")
+    if not ln:
+        return None
+    c = dbg.window(TITLE)["content"]
+    x, y, w, h = (int(v) for v in ln.split())
+    return c["x"] + x + w // 2, c["y"] + y + h // 2
 
 
 def link_in_view(dbg, name):

@@ -17,6 +17,7 @@ menu #bar {
         item "Calls it imports..." command=calls
         item "Open DOS prompt here" command=prompt
         item "Rename..." command=prog_rename
+        item "Favourite" command=favourite accel="Ctrl+D"
         // The scene of the last run is another after each; the person's own is
         // chosen in the program's window, or here.
         item "Keep this picture" command=pic_keep
@@ -87,9 +88,10 @@ menu #bar {
     }
 }
 
-// The page's ⋯, beside Run. What can never apply to the program is left out of
+// The page's ⋯, beside Run, and a picture's right-click menu. What can never apply to the program is left out of
 // it, not greyed (page_menu()); traces and skipping calls are in its Details.
 menu #run {
+    item "Favourite" command=favourite
     item "Rename..." command=prog_rename
     item "Keep this picture" command=pic_keep
     item "Automatic picture" command=pic_auto

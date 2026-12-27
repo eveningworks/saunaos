@@ -735,7 +735,8 @@ def launcher(dbg, qmp, res):
     grid = dbg.widgets(retro.TITLE).get("programs")
     res.check("its program grid is there", grid is not None, "no 'programs' widget")
     if grid:
-        dbg.click(grid["screen"]["x"] + 60, grid["screen"]["y"] + 40)
+        pic = next(iter(retro.shelves(dbg).values()))["pic"]
+        dbg.click(pic[0] + 50, pic[1] + 30)
         p = poll(lambda: retro.page(dbg), 6, 0.2)
         res.check("a click on a program's tile opens its page", p is not None and p["file"] == "hello.exe", f"{p}")
         dbg.click(*dbg.widget_center("run", retro.TITLE))

@@ -140,6 +140,7 @@ struct prog {
     int stale;                       // its answer is the one kept for an older file or w16: asked again
     long long size;                  // the file's
     int entry;                       // the program whose entry it is behind; its own index: an entry (find_entries())
+    int fav;                         // a favourite; on an entry, one of those behind it counts too (find_entries())
     int solo, others;                // the one entry of its folder; how many programs are behind it
     int info, info_gen, info_auto;   // which game it is (info_of()), and what that was worked out for
     char *info_title;
@@ -161,14 +162,14 @@ enum { CMD_RUN = 1, CMD_ADD, CMD_REMOVE, CMD_REFRESH, CMD_CALLS,
        CMD_CHANGE, CMD_RENAME, CMD_UP, CMD_DOWN, CMD_VIEW_ICONS, CMD_VIEW_DETAILS,
        CMD_SORT_ASC, CMD_SORT_DESC, CMD_INSTALL, CMD_RUN_TRACE, CMD_RUN_SKIP, CMD_PROMPT,
        CMD_PROG_RENAME, CMD_CATMENU, CMD_CAT_NONE, CMD_CAT_NEW, CMD_SUBCAT, CMD_MOVEMENU, CMD_MOVE_TOP,
-       CMD_MAKE_MAIN, CMD_ONE_ENTRY, CMD_PIC_KEEP, CMD_PIC_AUTO, CMD_INFO_GET, CMD_INFO_REMOVE, CMD_INFO_FIND, CMD_ADD_GAME, CMD_GAME_FOLDER, CMD_GAME_FILE,
+       CMD_MAKE_MAIN, CMD_ONE_ENTRY, CMD_PIC_KEEP, CMD_PIC_AUTO, CMD_INFO_GET, CMD_INFO_REMOVE, CMD_INFO_FIND, CMD_FAV, CMD_ADD_GAME, CMD_GAME_FOLDER, CMD_GAME_FILE,
        CMD_SORT0 /* + a column: nine of them */,
        CMD_CAT0 = 2000 /* + a category's index (cats.c): the Category menu */,
        CMD_MOVE0 = 1 << 24 /* + a category's index: the Move to menu */,
        CMD_OTHER0 = 1 << 25 /* + a program's index: "Other programs in this folder" */ };
 enum { ID_MENU = 1, ID_TOOLBAR, ID_SIDEBAR, ID_GRID, ID_FILTER, ID_SCROLL, ID_PAGE, ID_SCALE, ID_VERSION, ID_FRAME,
        ID_TRACE, ID_RUN, ID_GEAR, ID_DOTS, ID_METHOD, ID_FONTS, ID_OPT_FONTCARD, ID_DRIVEC,
-       ID_DRV_ADD, ID_DRV_CHANGE, ID_DRV_REMOVE, ID_TABLE, ID_RECENT, ID_ZONE, ID_TELL, ID_SEARCH,
+       ID_DRV_ADD, ID_DRV_CHANGE, ID_DRV_REMOVE, ID_TABLE, ID_STAR, ID_ZONE, ID_TELL, ID_SEARCH,
        ID_FOL_ADD, ID_FOL_CHANGE, ID_FOL_RENAME, ID_FOL_REMOVE, ID_FOL_UP, ID_FOL_DOWN, ID_SOUNDS, ID_SOUND, ID_HELP, ID_COLORS,
        ID_WINBAR, ID_MISSING, ID_DRV_TABLE, ID_DRV_TYPE, ID_DRV_LABEL,
        ID_CD, ID_CD_LETTER, ID_ADDFILE, ID_EFFECT, ID_DOS_SPEED, ID_DOS_CPU, ID_DOS_VIDEO, ID_DOS_SOUND, ID_DOS_SOUND2, ID_DOS_3D, ID_DOS_MEMORY, ID_DOS_MANAGER, ID_DOS_FULL, ID_DOS_FIT, ID_DOS_LOCK, ID_DOS_STEADY, ID_JIT, ID_DOS_JIT,
@@ -203,7 +204,7 @@ static struct uui_grid g_grid;
 static struct uui_table g_table;             // the Details view of the same list
 static struct uui_textbox g_search;
 static struct uui_focus g_focus;
-static struct uui_focusable g_ring[4];       // the list (grid or table), the search box, the folders, Home's first row
+static struct uui_focusable g_ring[3];       // the list (grid or table), the search box, the folders
 #define NSET 12                              // the per-program settings: SETTINGS below
 static struct uui_dropdown g_dd[NSET];
 static struct uui_dropdown g_ddc;            // its drive C:, a folder rather than a choice
@@ -211,7 +212,8 @@ static struct uui_dropdown g_dcd, g_dcl;     // its own CD, and the letter it is
 #define NDOS 13                              // a DOS program's machine: DOS_SETTINGS below
 static struct uui_dropdown g_dos[NDOS];
 #define GEAR_BG ugfx_rgb(0x45, 0x48, 0x5C)    // on the band and on a picture, whatever the theme
-static struct uui_button g_run, g_gear, g_dots;   // the page's Run, its settings, and the ⋯: everything else to do with it
+#define STAR_GOLD ugfx_rgb(0xF2, 0xB8, 0x4B)
+static struct uui_button g_run, g_star, g_gear, g_dots;   // the page's Run, the favourite star, its settings, and the ⋯: the rest
 static struct uui_button g_addfile;          // "Add file...": the DLL it cannot start without
 static struct uui_filedialog g_chooser;      // ~20 KB: file scope
 // --- reading what w16 says -----------------------------------------------------
@@ -545,10 +547,19 @@ static int drive_entry(void *ctx, const char *path, const struct ulist_entry *e)
     return add_prog(path, *(const int *)ctx, (long long)e->size) ? 1 : -1;
 }
 
-static int g_nrec;                           // Home's first row (find_recent()): programs, by their index
+static int *g_cells, g_ncells;               // the icon view's cells (build_cells()): programs, by their index
+static int chosen_prog(void);
+static int row_of(int p);
+static char *g_kept;                         // the chosen program over find_programs(), which empties the list...
+static int g_kept_row;                       // ...and its place in it
 static void find_programs(void) {
+    if (chosen_prog() >= 0) {
+        g_kept_row = row_of(chosen_prog());
+        free(g_kept);
+        g_kept = strdup(g_prog[chosen_prog()].path);
+    }
     for (int i = 0; i < g_nprog; i++) prog_free(&g_prog[i]);
-    g_nprog = g_nasked = g_nrec = 0;
+    g_nprog = g_nasked = g_ncells = 0;
     g_settle = g_pics_owed = 1;
     g_nview = 0;                             // the list is stale: nothing is selected until build_view()
     for (int f = 0; f < g_nfolders; f++) {
@@ -613,7 +624,7 @@ static void find_programs(void) {
 enum { SYS_NONE = -1, SYS_WIN, SYS_DOS };
 static int g_filter = SYS_NONE;              // SYS_NONE: both
 static char *g_page;
-enum { ALL_ID = -1, HOME_ID = -2, SYS_ID = -3 };   // rows that are no folder, drive, category or program
+enum { ALL_ID = -1, HOME_ID = -2, SYS_ID = -3, FAV_ID = -4 };   // rows that are no folder, drive, category or program
 static int g_list_id = HOME_ID;
 static char *g_list_path;                    // ...and a folder's path: its id is its place, which moves (list_follow())
 // A CATEGORY's row (the maintainer's C1: categories you make, each folder in one; nested since 2026-12-11)
@@ -717,44 +728,14 @@ static void find_helpers(void) {
 //
 // `mains` in the launcher's state: "FILE:folder" entries between '|' -- the folder's game is FILE -- and
 // "*FILE:folder", its programs separate, FILE the game it was before. A folder without one is by the rule.
-static char **g_mains;
-static int g_nmains;
+static struct rconf_list g_mains;
 
 static int main_at(const char *dir) {
-    for (int i = 0; i < g_nmains; i++) {
-        const char *c = strchr(g_mains[i], ':');
+    for (int i = 0; i < g_mains.n; i++) {
+        const char *c = strchr(g_mains.s[i], ':');
         if (c && !strcmp(c + 1, dir)) return i;
     }
     return -1;
-}
-
-// '#' starts a comment in a setting's value and '|' parts a list, so they and '%' are written as a URL writes them.
-char *rconf_path(const char *v) {
-    struct k_text t;
-    uappend_grow(&t);
-    for (; *v; v++) k_append(&t, strchr("#|%", *v) ? "%%%02X" : "%c", (unsigned char)*v);
-    return uappend_take(&t);
-}
-void rconf_plain(char *v) {
-    char *o = v;
-    for (; *v; v++) {
-        unsigned c;
-        if (*v == '%' && sscanf(v + 1, "%2x", &c) == 1 && strchr("#|%", (int)c) && c) { *o++ = (char)c; v += 2; }
-        else *o++ = *v;
-    }
-    *o = 0;
-}
-
-static void mains_load(void) {
-    struct etc_config_buf buf;
-    char *v = uconf_load(LAUNCHER_CONF, &buf) ? uconf_buf_dup(&buf, 0, "mains") : 0;
-    for (char *e = v ? strtok(v, "|") : 0; e; e = strtok(0, "|")) {
-        char **g = strchr(e, ':') ? realloc(g_mains, sizeof *g * (size_t)(g_nmains + 1)) : 0, *c = g ? strdup(e) : 0;
-        if (g) g_mains = g;
-        if (c) { rconf_plain(c); g_mains[g_nmains++] = c; }
-    }
-    free(v);
-    etc_config_buf_free(&buf);
 }
 
 // What is said of folder `dir` is `said` from now on -- "FILE", "*FILE", or NULL: nothing, the rule decides.
@@ -763,32 +744,16 @@ static void main_set(const char *dir, const char *said) {
     if (said && asprintf(&e, "%s:%s", said, dir) < 0) return;
     int i = main_at(dir);
     if (i < 0 && !e) return;
-    if (i < 0) {
-        char **g = realloc(g_mains, sizeof *g * (size_t)(g_nmains + 1));
-        if (!g) { free(e); return; }
-        g_mains = g;
-        i = g_nmains++;
-    } else {
-        free(g_mains[i]);
-    }
-    g_mains[i] = e ? e : g_mains[--g_nmains];
-    struct k_text t;
-    uappend_grow(&t);
-    for (int k = 0; k < g_nmains; k++) {
-        char *one = rconf_path(g_mains[k]);
-        k_append(&t, "%s%s", k ? "|" : "", str(one));
-        free(one);
-    }
-    char *v = uappend_take(&t);
-    if (v && g_nmains) uconf_set(LAUNCHER_CONF, "mains", v);
-    else if (!g_nmains) uconf_unset(LAUNCHER_CONF, "mains");
-    free(v);
+    if (i >= 0) rconf_list_drop(&g_mains, i);
+    if (e) rconf_list_add(&g_mains, e);
+    free(e);
+    rconf_list_save("mains", &g_mains);
 }
 
 // What is said of folder `dir`, without the folder; NULL for nothing. Allocated.
 static char *main_said(const char *dir) {
     int i = main_at(dir);
-    return i < 0 ? 0 : strndup(g_mains[i], strcspn(g_mains[i], ":"));
+    return i < 0 ? 0 : strndup(g_mains.s[i], strcspn(g_mains.s[i], ":"));
 }
 
 // Is folder `f` a place of many programs whatever they are called -- Windows' own directory?
@@ -796,6 +761,15 @@ static int folder_is_windows(int f) {
     for (int i = 0; i < g_nprog; i++)
         if (g_prog[i].folder == f && windows_own(g_prog[i].path)) return 1;
     return 0;
+}
+
+// FAVOURITES: `favourites` in the launcher's state, the programs' paths. A star is the ENTRY's: another main program
+// for the folder keeps it, and a folder split into its programs leaves it on the one it was given.
+static struct rconf_list g_favs;
+static int fav_at(const char *path) {
+    for (int i = 0; i < g_favs.n; i++)
+        if (!strcmp(g_favs.s[i], path)) return i;
+    return -1;
 }
 
 // Each program's `entry` -- the game it is part of, itself when it is its own -- and `solo`, `others`.
@@ -815,14 +789,17 @@ static void find_entries(void) {
         int said = main_at(g_folders[f].path);
         for (int i = 0; said >= 0 && i < n && k < 0; i++) {
             size_t len = strlen(c[i].file);
-            if (!strncmp(g_mains[said], c[i].file, len) && g_mains[said][len] == ':') k = i;
+            if (!strncmp(g_mains.s[said], c[i].file, len) && g_mains.s[said][len] == ':') k = i;
         }
-        if (k < 0 && !(said >= 0 && g_mains[said][0] == '*')) k = rmain_pick(g_folders[f].path, g_folders[f].name, c, n);
+        if (k < 0 && !(said >= 0 && g_mains.s[said][0] == '*')) k = rmain_pick(g_folders[f].path, g_folders[f].name, c, n);
         if (k < 0) continue;
         for (int i = 0; i < n; i++) g_prog[at[i]].entry = at[k];
         g_prog[at[k]].solo = 1;
         g_prog[at[k]].others = n - 1;
     }
+    for (int i = 0; i < g_nprog; i++) g_prog[i].fav = fav_at(g_prog[i].path) >= 0;
+    for (int i = 0; i < g_nprog; i++)
+        if (g_prog[i].fav) g_prog[g_prog[i].entry].fav = 1;
     free(at);
     free(c);
 }
@@ -1268,7 +1245,7 @@ static void build_sidebar(void) {
     find_entries();
     find_system();
     if (g_list_id == SYS_ID && (!g_apart || sys_cat() >= 0)) g_list_id = g_apart ? sys_row() : ALL_ID;
-    int nc = rcat_count(), max = 3 + slots + nc + g_nprog;
+    int nc = rcat_count(), max = 4 + slots + nc + g_nprog;
     unsigned char *done = calloc((size_t)slots, 1), *dc = calloc((size_t)nc + 1, 1), *shown = calloc((size_t)nc + 1, 1);
     int *count = realloc(g_slot_n, sizeof *count * (size_t)slots);
     if (count) g_slot_n = count;
@@ -1285,13 +1262,14 @@ static void build_sidebar(void) {
     g_nlabels = 0;
     g_side_slots = slots;
     const char *q = uui_textbox_text(&g_search);
-    int all = 0;
+    int all = 0, favs = 0;
     memset(g_slot_n, 0, sizeof *g_slot_n * (size_t)slots);
     for (int i = 0; i < g_nprog; i++) {
         int slot = prog_slot(&g_prog[i]);
         if (slot < 0 || slot >= slots || !listed(&g_prog[i]) || !matches(&g_prog[i], q)) continue;
         g_slot_n[slot]++;
         all += !is_system(g_prog[i].folder);
+        favs += g_prog[i].fav;
     }
     for (int c = 0; c < nc; c++) {               // parents first: an empty one is listed where its parent is
         for (int j = 0; j < g_nfolders && !shown[c]; j++)
@@ -1303,6 +1281,10 @@ static void build_sidebar(void) {
     struct uui_tree_node *top_row = add_row(&b, "Home", 0, HOME_ID);
     top_row->tile = 1;
     top_row->icon = "tb-home";
+    top_row = add_row(&b, "Favourites", 0, FAV_ID);
+    add_count(top_row, favs);
+    top_row->tile = 1;
+    top_row->icon = "cat-favourites";
     top_row = add_row(&b, g_apart ? "All my programs" : "All programs", 0, ALL_ID);
     add_count(top_row, all);
     top_row->tile = 1;
@@ -1389,7 +1371,9 @@ static void choose(int id) {
         undo_drop();
         free(g_page);
         g_page = 0;
-        g_list_id = is_cat_id(id) || is_drive_id(id) || (id >= 0 && id < g_nfolders) || id == HOME_ID || id == SYS_ID ? id : ALL_ID;
+        int was = g_list_id;
+        g_list_id = is_cat_id(id) || is_drive_id(id) || (id >= 0 && id < g_nfolders) || id == HOME_ID || id == SYS_ID || id == FAV_ID ? id : ALL_ID;
+        if (g_list_id != was) g_grid.scroll = 0;     // another list, from its top
         set_str(&g_list_path, id >= 0 && id < g_nfolders ? g_folders[id].path : "");
     }
     if (open_to(id)) build_sidebar();
@@ -1398,9 +1382,12 @@ static void choose(int id) {
 
 // --- the order, the search, and the list's two views --------------------------------
 //
+// THE ICON VIEW'S CELLS ARE NOT g_view ITSELF: Home puts two shelves over it and a category parts it by its
+// sub-categories (build_cells()), so a program may have several cells; the Details table shows g_view as it is.
+//
 // ONE LIST, TWO VIEWS: g_view is the programs the folder choice and the search
 // let through, in the order g_sort says, and the icon grid and the Details table
-// both show it -- their selections are the same index, kept equal by sync_sel().
+// both show it -- their selections are the same program, kept so by sync_sel().
 
 // The Details view's columns; the Sort by menu and a header click name the same nine. Calls
 // and Stand-ins start hidden: a 1280-wide window has room for four.
@@ -1508,26 +1495,61 @@ static int view_cmp(const void *pa, const void *pb) {
 
 static int cur_index(void) { return g_details ? g_table.selected : g_grid.selected; }
 
-static struct uui_grid g_recent;
-static int g_rec[];
-static int recent_shown(void);
-// The program a command is for: the page's, else the list's choice -- or Home's first row's: one of the two has one.
-static struct prog *cur(void) {
-    if (g_page) return page_prog();
-    if (recent_shown() && g_recent.selected >= 0 && g_recent.selected < g_nrec) return &g_prog[g_rec[g_recent.selected]];
-    int i = cur_index();
-    return i >= 0 && i < g_nview ? &g_prog[g_view[i]] : 0;
+// Which of Home's shelves a cell is on, or the list itself: a program may be on all three.
+enum { SHELF_RECENT, SHELF_FAV, SHELF_LIST };
+struct shelf { int kind, id; char *title; char note[40]; };   // `id`: the list its title opens
+static struct shelf *g_shelf;
+static struct uui_grid_section *g_sec;       // ...and as the grid draws it, one for one
+static int g_nsec, g_cell_cols;              // the columns the shelves were cut to
+static char g_sort_said[40];                 // "Sort: Name"
+
+static int cell_kind(int cell) {
+    for (int k = 0; k < g_nsec; k++) {
+        if (cell < g_sec[k].count) return g_shelf[k].kind;
+        cell -= g_sec[k].count;
+    }
+    return SHELF_LIST;
 }
 
-static void select_row(int i) { g_grid.selected = g_table.selected = i; }
+// Program `p`'s cell, on `kind` if it is there; -1 when it is in none.
+static int cell_of(int p, int kind) {
+    int any = -1;
+    for (int i = 0; i < g_ncells; i++)
+        if (g_cells[i] == p) {
+            if (cell_kind(i) == kind) return i;
+            any = i;
+        }
+    return any;
+}
+
+// The list's chosen program, by its index; -1 none.
+static int chosen_prog(void) {
+    int i = cur_index();
+    return g_details ? (i >= 0 && i < g_nview ? g_view[i] : -1) : i >= 0 && i < g_ncells ? g_cells[i] : -1;
+}
+
+// Program `p`'s place in g_view, or -1.
+static int row_of(int p) {
+    for (int i = 0; p >= 0 && i < g_nview; i++) if (g_view[i] == p) return i;
+    return -1;
+}
+
+// The program a command is for: the page's, else the list's choice.
+static struct prog *cur(void) {
+    if (g_page) return page_prog();
+    int p = chosen_prog();
+    return p >= 0 ? &g_prog[p] : 0;
+}
 
 // Run can start it: a Windows 3.x program w16 read, or a DOS one, with no file it cannot start without.
 static int runnable(const struct prog *p) { return p && (p->ok || (p->dos && p->checked)) && !p->nneeds; }
 
-// Whichever view was just used moved the selection; the other follows.
+// Whichever view was just used moved the selection; the other follows, to the same program.
 static void sync_sel(void) {
-    if (g_details) g_grid.selected = g_table.selected;
-    else g_table.selected = g_grid.selected;
+    if (g_page) return;
+    int p = chosen_prog();
+    if (g_details) g_grid.selected = p < 0 ? -1 : cell_of(p, SHELF_LIST);
+    else g_table.selected = row_of(p);
 }
 
 // The table orders itself; g_view is in that order already, so the two agree.
@@ -1555,55 +1577,153 @@ static int in_shown_list(int folder, int want, int searching) {
     return folder == want || in_cat(folder, want);
 }
 
-// HOME'S FIRST ROW: what ran last, five at most, newest first.
+// --- the icon view's cells: shelves, groups, or one list ----------------------------------------------------
+//
+// HOME is what ran last, the favourites and the games, a row at most of the first two. A CATEGORY WITH
+// SUB-CATEGORIES (the maintainer's K1, 2026-12-27) is what is in itself, then each sub-category's under its heading, in the
+// sidebar's order. Every other list, and what a search found, is one section.
 #define RECENT 5
-static struct uui_grid g_recent;
-static int g_rec[RECENT];
-static void find_recent(void) {
-    int sel = g_recent.selected >= 0 && g_recent.selected < g_nrec ? g_rec[g_recent.selected] : -1;
-    g_nrec = 0;
+static const char *list_title(void);
+static int g_mx = -1, g_my = -1;             // the pointer, on_motion()'s
+
+static void add_shelf(int kind, int id, const char *title, int count, const char *note) {
+    struct shelf *h = realloc(g_shelf, sizeof *h * (size_t)(g_nsec + 1));
+    if (h) g_shelf = h;
+    struct uui_grid_section *g = realloc(g_sec, sizeof *g * (size_t)(g_nsec + 1));
+    if (g) g_sec = g;
+    if (!h || !g) return;
+    h[g_nsec] = (struct shelf){ .kind = kind, .id = id, .title = strdup(title) };
+    snprintf(h[g_nsec].note, sizeof h[g_nsec].note, "%s", note);
+    g[g_nsec++] = (struct uui_grid_section){ .count = count };
+}
+
+// The five that ran last, newest first, after the cells there are; how many.
+static int put_recent(int most) {
+    int *rec = g_cells + g_ncells, n = 0;
     for (int i = 0; i < g_nprog; i++) {
         if (!g_prog[i].last || !listed(&g_prog[i])) continue;
-        int at = g_nrec;
-        while (at > 0 && g_prog[g_rec[at - 1]].last_when < g_prog[i].last_when) at--;
-        if (at == RECENT) continue;
-        if (g_nrec < RECENT) g_nrec++;
-        for (int k = g_nrec - 1; k > at; k--) g_rec[k] = g_rec[k - 1];
-        g_rec[at] = i;
+        int at = n;
+        while (at > 0 && g_prog[rec[at - 1]].last_when < g_prog[i].last_when) at--;
+        if (at == most) continue;
+        if (n < most) n++;
+        for (int k = n - 1; k > at; k--) rec[k] = rec[k - 1];
+        rec[at] = i;
     }
-    g_recent.selected = -1;                      // it stays on its program
-    for (int k = 0; k < g_nrec; k++) if (g_rec[k] == sel) g_recent.selected = k;
+    return n;
 }
-static int recent_shown(void) { return !g_page && g_list_id == HOME_ID && g_nrec && !uui_textbox_text(&g_search)[0]; }
 
-static void build_view_keep(const char *keep) {
+// The direct sub-category of `cat` program `p` is in or below; -1: in `cat` itself.
+static int group_of(const struct prog *p, int cat) { return child_toward(cat, folder_cat(p->folder)); }
+
+static void sections_say(void);
+
+// The cells and their sections again from g_view, program `sel` chosen where `kind` says. The grid keeps its scroll.
+static void build_cells(int sel, int kind) {
+    int *c = realloc(g_cells, sizeof *c * (size_t)(g_nprog * 2 + RECENT + 1));
+    if (!c) return;
+    g_cells = c;
+    uui_grid_set_sections(&g_grid, 0, 0);
+    for (int k = 0; k < g_nsec; k++) free(g_shelf[k].title);
+    g_nsec = g_ncells = 0;
+    int lit = g_grid.hot >= 0;
+    char note[40];
+    int cols = g_cell_cols = uui_grid_columns(&g_grid), plain = g_applied[0] != 0;
+    if (g_list_id == HOME_ID && !plain) {
+        int n = put_recent(cols < RECENT ? cols : RECENT);
+        if (n) add_shelf(SHELF_RECENT, HOME_ID, "Last played", n, "");
+        g_ncells += n;
+        int *fav = g_cells + g_ncells;
+        n = 0;
+        for (int i = 0; i < g_nprog; i++) if (g_prog[i].fav && listed(&g_prog[i])) fav[n++] = i;
+        qsort(fav, (size_t)n, sizeof *fav, view_cmp);
+        snprintf(note, sizeof note, "%d program%s", n, n == 1 ? "" : "s");
+        if (n) add_shelf(SHELF_FAV, FAV_ID, "Favourites", n < cols ? n : cols, note);
+        g_ncells += n < cols ? n : cols;
+    }
+    int cat = is_cat_id(g_list_id) && !plain && !(g_apart && g_list_id == sys_row()) ? g_list_id - CAT_ID0 : -1, own = 0;
+    for (int i = 0; i < g_nview; i++)
+        if (cat < 0 || group_of(&g_prog[g_view[i]], cat) < 0) { g_cells[g_ncells++] = g_view[i]; own++; }
+    add_shelf(SHELF_LIST, g_list_id, list_title(), own, "");
+    for (int k = cat + 1; cat >= 0 && k < rcat_count(); k++) {   // a child comes after its parent in the table
+        int n = 0;
+        for (int i = 0; rcat_parent(k) == cat && i < g_nview; i++)
+            if (group_of(&g_prog[g_view[i]], cat) == k) { g_cells[g_ncells++] = g_view[i]; n++; }
+        if (!n) continue;
+        snprintf(note, sizeof note, "%d", n);
+        add_shelf(SHELF_LIST, CAT_ID0 + k, rcat_leaf(rcat_path(k)), n, note);
+    }
+    sections_say();
+    uui_grid_set_sections(&g_grid, g_sec, g_nsec);
+    uui_grid_set(&g_grid, g_ncells, g_grid.cell, 0);
+    g_grid.selected = sel < 0 ? -1 : cell_of(sel, kind);
+    if (lit) g_grid.hot = uui_grid_cell_at(&g_grid, g_mx, g_my);
+}
+
+// "54 programs", "3 of 54 match", or how a first favourite is made.
+static void list_note(char *out, size_t cap) {
+    if (g_applied[0]) snprintf(out, cap, "%d of %d match", g_nview, g_nfolder_progs);
+    else if (g_list_id == FAV_ID && !g_nview) snprintf(out, cap, "none yet: the star beside Run");
+    else snprintf(out, cap, "%d program%s", g_nview, g_nview == 1 ? "" : "s");
+}
+
+// The sections' words, their strings in g_shelf where they stay while the array does.
+static void sections_say(void) {
+    snprintf(g_sort_said, sizeof g_sort_said, "Sort: %s", COLS[g_sort].title);
+    int main = 1;                                // the list's own title comes before its groups
+    for (int k = 0; k < g_nsec; k++) {
+        struct uui_grid_section *g = &g_sec[k];
+        int list = g_shelf[k].kind == SHELF_LIST, title = list && main;
+        if (title) {
+            list_note(g_shelf[k].note, sizeof g_shelf[k].note);
+            main = 0;
+        }
+        g->title = str(g_shelf[k].title);
+        g->note = g_shelf[k].note[0] ? g_shelf[k].note : 0;
+        g->big = !list || title;
+        g->opens = g_shelf[k].kind == SHELF_FAV || (list && !title);
+        g->action = title && g_nview > 1 ? g_sort_said : 0;
+    }
+}
+
+static void list_again(const char *keep) {
     const char *q = uui_textbox_text(&g_search);
-    int want = g_page ? ALL_ID : g_list_id, old = cur_index();
-    find_recent();
+    int want = g_page ? ALL_ID : g_list_id, was = g_grid.selected;
+    int old = g_kept ? g_kept_row : row_of(chosen_prog());   // its place in the list, whatever shelf it was chosen on
+    int kind = !g_details && was >= 0 && was < g_ncells ? cell_kind(was) : SHELF_LIST;
     g_home_games = 0;
     for (int i = 0; games_cat() >= 0 && i < g_nprog && !g_home_games; i++)
         g_home_games = listed(&g_prog[i]) && in_cat(g_prog[i].folder, CAT_ID0 + games_cat());
     g_nview = g_nfolder_progs = 0;
     for (int i = 0; i < g_nprog; i++)
-        if (in_shown_list(g_prog[i].folder, want, q[0] != 0) && listed(&g_prog[i])) {
+        if ((want == FAV_ID ? g_prog[i].fav : in_shown_list(g_prog[i].folder, want, q[0] != 0)) && listed(&g_prog[i])) {
             g_nfolder_progs++;
             if (matches(&g_prog[i], q)) g_view[g_nview++] = i;
         }
     qsort(g_view, (size_t)g_nview, sizeof *g_view, view_cmp);
     snprintf(g_applied, sizeof g_applied, "%s", q);
-    uui_grid_set(&g_grid, g_nview, g_grid.cell, 0);
     apply_sort();
     uui_table_set_rows(&g_table, g_nview);
     int at = -1;
     for (int i = 0; keep && i < g_nview; i++)
         if (!strcmp(g_prog[g_view[i]].path, keep)) at = i;
     if (at < 0) at = q[0] ? (g_nview ? 0 : -1) : old >= g_nview ? g_nview - 1 : old;
-    select_row(at);
+    g_table.selected = at;
+    if (g_page) return;                          // the cells are the list's, which comes back as it was
+    int sel = at >= 0 ? g_view[at] : -1;
+    for (int i = 0; keep && i < g_nprog; i++) if (!strcmp(g_prog[i].path, keep)) sel = i;
+    build_cells(sel, kind);
+    if (sel >= 0 && g_grid.selected < 0 && at >= 0) g_grid.selected = cell_of(g_view[at], SHELF_LIST);
+}
+
+static void build_view_keep(const char *keep) {
+    list_again(keep);
+    free(g_kept);                                // `keep` may be it
+    g_kept = 0;
 }
 
 static void build_view(void) {
-    int i = cur_index();
-    build_view_keep(i >= 0 && i < g_nview ? g_prog[g_view[i]].path : 0);
+    int p = chosen_prog();
+    build_view_keep(g_kept ? g_kept : p >= 0 ? g_prog[p].path : 0);
 }
 
 // The search box changed under a key: the sidebar and the list again for what it says now. A page whose program
@@ -1662,9 +1782,9 @@ static void load_state(void) {
     uui_table_take_layout_changed(&g_table);
 }
 
-enum { RING_LIST, RING_SEARCH, RING_SIDE, RING_RECENT };
+enum { RING_LIST, RING_SEARCH, RING_SIDE };
 
-static const struct uui_item *g_ring_page[4];   // the list's item: hidden under a page, it takes no click and no Tab
+static const struct uui_item *g_ring_page[3];   // the list's item: hidden under a page, it takes no click and no Tab
 static struct uui_item *item_of(const void *widget);
 static void set_ring_list(void) {
     g_ring_page[RING_LIST] = g_details ? item_of(&g_table) : item_of(&g_grid);
@@ -1678,11 +1798,10 @@ static void focus_list(void) { uui_focus_set(&g_focus, g_page ? RING_SIDE : RING
 // Icons or Details: the selection comes along, and the keyboard stays with the list.
 static void set_details(int details) {
     if (details == g_details) return;
-    int sel = cur_index();
+    sync_sel();
     uui_focus_set(&g_focus, -1);
     g_details = details;
     set_ring_list();
-    select_row(sel);
     focus_list();
     save_state();
     log_list("view");
@@ -2199,6 +2318,7 @@ static struct uui_para g_about;              // the game's description
 static struct uui_item g_page_items[] = {
     { .ops = &uui_para_ops,      .widget = &g_about, .id = ID_ABOUT,   .name = "about" },
     { .ops = &uui_button_ops,    .widget = &g_run,   .id = ID_RUN,     .name = "run" },
+    { .ops = &uui_button_ops,    .widget = &g_star,  .id = ID_STAR,    .name = "run-star" },
     { .ops = &uui_button_ops,    .widget = &g_gear,  .id = ID_GEAR,    .name = "run-settings" },
     { .ops = &uui_button_ops,    .widget = &g_dots,  .id = ID_DOTS,    .name = "run-more" },
     { .ops = &uui_button_ops,    .widget = &g_addfile, .id = ID_ADDFILE, .name = "add-file" },
@@ -2621,6 +2741,8 @@ static void page_fill(const struct prog *p) {
     }
     g_rpage.run = p->ok || p->dos || !p->checked ? page_item(&g_run) : 0;
     g_rpage.gear = p->ok || p->dos ? page_item(&g_gear) : 0;
+    g_rpage.star = page_item(&g_star);
+    g_star.fg = g_prog[p->entry].fav ? STAR_GOLD : ugfx_rgb(255, 255, 255);
     g_rpage.more = page_item(&g_dots);
     g_run.disabled = !runnable(p);               // it cannot start without the file
     if (p->dos) dos_chips(p);
@@ -3692,7 +3814,7 @@ static const struct uui_builder_name NAMES[] = {
     { "sort_asc", CMD_SORT_ASC },     { "sort_desc", CMD_SORT_DESC },     { "make_main", CMD_MAKE_MAIN },
     { "pic_keep", CMD_PIC_KEEP },     { "pic_auto", CMD_PIC_AUTO },
     { "info_get", CMD_INFO_GET },     { "info_remove", CMD_INFO_REMOVE }, { "info_find", CMD_INFO_FIND },
-    { "one_entry", CMD_ONE_ENTRY },
+    { "one_entry", CMD_ONE_ENTRY },     { "favourite", CMD_FAV },
     { "add", CMD_ADD },               { "change", CMD_CHANGE },           { "rename", CMD_RENAME },
     { "category", CMD_CATMENU },      { "up", CMD_UP },                   { "down", CMD_DOWN },
     { "remove", CMD_REMOVE },         { "subcat", CMD_SUBCAT },           { "move_to", CMD_MOVEMENU },
@@ -3874,7 +3996,7 @@ static int is_top_game(int id) { return row_kind(id) == ROW_FOLDER && !folder_ca
 // 0 when the gap is no place for `from`.
 static int gap_place(int from, int after, int before, int *at, int *into) {
     // Among a folder's own programs, or between the drives, is no place; under its last one is after the folder.
-    if (row_kind(before) == ROW_PROG || row_kind(after) == ROW_DRIVE) return 0;
+    if (row_kind(before) == ROW_PROG || row_kind(after) == ROW_DRIVE || before == FAV_ID) return 0;
     if (row_kind(after) == ROW_PROG) after = prog_of_id(after)->folder;
     if (is_drive_id(after)) return 0;
     if (after == -1 && before == -1) return 0;           // nothing but All
@@ -4208,6 +4330,35 @@ static void game_said(const char *exe, int id) {
 }
 
 // The game information's own commands: 1 when `cmd` is one.
+// The program a command from a menu is for: the game whose folder was right-clicked, else the page's or the list's.
+static struct prog *command_prog(void) {
+    struct prog *g = g_ctx_folder >= 0 && g_ctx_folder < g_nfolders ? folder_game(g_ctx_folder) : 0;
+    return g ? g : cur();
+}
+
+// The star of `p`'s entry on or off. THE CELL IT WAS PRESSED ON STAYS WHERE IT IS: Home's shelf comes, goes or grows
+// over the list, and the list would jump under the pointer.
+static void fav_toggle(const struct prog *p) {
+    int e = p->entry, on = !g_prog[e].fav, at = g_grid.selected, x, y0, y1, w, h;
+    int held = !g_page && !g_details && at >= 0 && at < g_ncells && g_cells[at] == e && uui_grid_cell_rect(&g_grid, at, &x, &y0, &w, &h);
+    int kind = held ? cell_kind(at) : SHELF_LIST, lit = g_grid.hot >= 0;
+    for (int i = 0; !on && i < g_nprog; i++) {
+        int f = g_prog[i].entry == e ? fav_at(g_prog[i].path) : -1;
+        if (f >= 0) rconf_list_drop(&g_favs, f);
+    }
+    if (on) rconf_list_add(&g_favs, g_prog[e].path);
+    rconf_list_save("favourites", &g_favs);
+    ulogf("retrolauncher: favourite %s %s\n", on ? "on" : "off", file_name(g_prog[e].path));
+    relist();
+    build_view();
+    at = held ? cell_of(e, kind) : -1;
+    if (at < 0 || cell_kind(at) != kind) return;
+    uui_grid_cell_rect(&g_grid, at, &x, &y1, &w, &h);
+    g_grid.scroll += y1 - y0;
+    uui_grid_ops.set_geometry(&g_grid, g_grid.x, g_grid.y, g_grid.w, g_grid.h);   // ...as far as there is content
+    if (lit) g_grid.hot = uui_grid_cell_at(&g_grid, g_mx, g_my);
+}
+
 static int info_command(struct uapp *a, struct prog *p, int cmd) {
     if (cmd == CMD_INFO_GET) {                   // the card is Home's
         if (g_page || g_list_id != HOME_ID) { choose(HOME_ID); build_view(); }
@@ -4225,10 +4376,11 @@ static int info_command(struct uapp *a, struct prog *p, int cmd) {
     return 1;
 }
 
-static void command(struct uapp *a, int cmd) {
-    struct prog *p = cur();
-    if (!info_command(a, p, cmd)) switch (cmd) {
+// What is done to one program: the page's, or the list's choice. 0: not one of these.
+static int prog_command(struct prog *p, int cmd) {
+    switch (cmd) {
     case CMD_MAKE_MAIN: case CMD_ONE_ENTRY: if (p) entry_command(p, cmd); break;
+    case CMD_FAV: if (command_prog()) fav_toggle(command_prog()); break;
     case CMD_PIC_KEEP: case CMD_PIC_AUTO:
         if (!p || (item_flags(cmd) & UUI_MI_DISABLED)) break;
         ulogf("retrolauncher: picture %s %s%s\n", cmd == CMD_PIC_AUTO ? "automatic" : "kept", file_name(p->path),
@@ -4240,16 +4392,24 @@ static void command(struct uapp *a, int cmd) {
     case CMD_RUN_SKIP:  if (p && p->ok && !p->nneeds) run_as(p->path, RETRO_RUN_SKIP); break;
     case CMD_PROMPT:  if (p && p->dos) open_prompt(p); break;
     case CMD_CALLS:   if (p && p->ok) show_calls(p->path); break;
-    case CMD_VIEW_ICONS: case CMD_VIEW_DETAILS: set_details(cmd == CMD_VIEW_DETAILS); break;
-    case CMD_SORT_ASC: case CMD_SORT_DESC: g_sort_desc = cmd == CMD_SORT_DESC; build_view(); save_state(); log_list("sort"); break;
-    case CMD_GAME_FOLDER: pick_folder(PICK_GAME, -1, "Choose the game's folder", udir_home()); break;
-    case CMD_GAME_FILE:   pick_game_file(); break;
-    case CMD_ADD:    pick_folder(PICK_ADD, -1, "Add a folder of programs", udir_home()); break;
     // A game that is its whole folder is named by it, as its category menu's Rename... does.
     case CMD_PROG_RENAME:
         if (p && p->solo) rename_folder(0, p->folder);
         else if (p) ask_name(ASK_PROG, -1, p->path);
         break;
+    default: return 0;
+    }
+    return 1;
+}
+
+static void command(struct uapp *a, int cmd) {
+    struct prog *p = cur();
+    if (!info_command(a, p, cmd) && !prog_command(p, cmd)) switch (cmd) {
+    case CMD_VIEW_ICONS: case CMD_VIEW_DETAILS: set_details(cmd == CMD_VIEW_DETAILS); break;
+    case CMD_SORT_ASC: case CMD_SORT_DESC: g_sort_desc = cmd == CMD_SORT_DESC; build_view(); save_state(); log_list("sort"); break;
+    case CMD_GAME_FOLDER: pick_folder(PICK_GAME, -1, "Choose the game's folder", udir_home()); break;
+    case CMD_GAME_FILE:   pick_game_file(); break;
+    case CMD_ADD:    pick_folder(PICK_ADD, -1, "Add a folder of programs", udir_home()); break;
     case CMD_REFRESH: {
         char *keep = p ? strdup(p->path) : 0;
         find_programs();
@@ -4276,45 +4436,43 @@ static int tile_pad(void) { return ugfx_px(10); }
 static int g_tile_h;                          // 4:3 of the cell's width: layout()'s
 static int tile_h(void) { return g_tile_h; }
 
-// ON THE PICTURE UNDER THE POINTER, two round buttons: its settings, and Run. The grid knows cells, not what is in
+// ON THE PICTURE UNDER THE POINTER, three round buttons: the star, its settings, and Run. The grid knows cells, not what is in
 // them, so where the pointer is comes from on_motion(), and a press counts where it began and ended on the same one.
-enum { QUICK_NONE, QUICK_GEAR, QUICK_RUN };
-static int g_mx = -1, g_my = -1, g_quick_hot, g_quick_armed;
+enum { QUICK_NONE, QUICK_STAR, QUICK_GEAR, QUICK_RUN };
+static int g_quick_hot, g_quick_armed;
 static int quick_shown(const struct prog *p, int which) {
-    return which == QUICK_RUN ? runnable(p) : which == QUICK_GEAR && (p->ok || p->dos);
+    return which == QUICK_RUN ? runnable(p) : which == QUICK_STAR || (which == QUICK_GEAR && (p->ok || p->dos));
 }
 // Button `which` of the picture at (tx, ty), `tw` wide: its left and top; the diameter.
 static int quick_at_tile(int which, int tx, int ty, int tw, int *x, int *y) {
     int d = ugfx_px(34), m = ugfx_px(8);
-    *x = tx + tw - m - d - (which == QUICK_GEAR ? d + ugfx_px(7) : 0);
+    *x = tx + tw - m - d - (QUICK_RUN - which) * (d + ugfx_px(7));
     *y = ty + tile_h() - m - d;
     return d;
 }
-// The one under the pointer, on either grid's lit cell.
+// The one under the pointer. By where it is, not the lit cell: a press that brings the window to the front has had the
+// list rebuilt just before it.
 static int quick_hit(void) {
-    const struct uui_grid *g[] = { &g_recent, &g_grid };
-    for (int i = 0; i < 2; i++) {
-        int cx, cy, cw, ch, n = i ? g_nview : g_nrec;
-        if (item_of(g[i])->hidden || g[i]->hot < 0 || g[i]->hot >= n) continue;
-        if (!uui_grid_cell_rect(g[i], g[i]->hot, &cx, &cy, &cw, &ch)) continue;
-        const struct prog *p = &g_prog[(i ? g_view : g_rec)[g[i]->hot]];
-        for (int which = QUICK_GEAR; which <= QUICK_RUN; which++) {
-            int x, y, d = quick_at_tile(which, cx + tile_pad(), cy + tile_pad(), cw - 2 * tile_pad(), &x, &y);
-            if (quick_shown(p, which) && uui_hit(x, y, d, d, g_mx, g_my) && uui_hit(g[i]->x, g[i]->y, g[i]->w, g[i]->h, g_mx, g_my))
-                return which;
-        }
+    int cx, cy, cw, ch, cell = item_of(&g_grid)->hidden ? -1 : uui_grid_cell_at(&g_grid, g_mx, g_my);
+    if (cell < 0 || cell >= g_ncells || !uui_grid_cell_rect(&g_grid, cell, &cx, &cy, &cw, &ch)) return QUICK_NONE;
+    const struct prog *p = &g_prog[g_cells[cell]];
+    for (int which = QUICK_STAR; which <= QUICK_RUN; which++) {
+        int x, y, d = quick_at_tile(which, cx + tile_pad(), cy + tile_pad(), cw - 2 * tile_pad(), &x, &y);
+        if (quick_shown(p, which) && uui_hit(x, y, d, d, g_mx, g_my)) return which;
     }
     return QUICK_NONE;
 }
 static void quick_draw(struct ugfx_surface *s, const struct prog *p, int tx, int ty, int tw) {
-    for (int which = QUICK_GEAR; which <= QUICK_RUN; which++) {
+    static const char *const ICONS[] = { 0, "tb-star", "tb-gear", "tb-play" };
+    for (int which = QUICK_STAR; which <= QUICK_RUN; which++) {
         if (!quick_shown(p, which)) continue;
         int x, y, d = quick_at_tile(which, tx, ty, tw, &x, &y);
         uint32_t bg = which == QUICK_RUN ? g_run.bg : GEAR_BG;
         if (g_quick_hot == which) bg = uui_state_bg(bg, UUI_STATE_HOVER);
         uui_fill_round_rect(s, x, y, d, d, UUI_CAPSULE, bg);
-        const struct uimg *ico = icon_get(which == QUICK_RUN ? "tb-play" : "tb-gear", ugfx_px(18));
-        if (ico) ugfx_blit_tinted(s, x + (d - ico->w) / 2, y + (d - ico->h) / 2, ico->w, ico->h, ico->px, ico->w, 0xFFFFFF);
+        const struct uimg *ico = icon_get(ICONS[which], ugfx_px(18));
+        if (ico) ugfx_blit_tinted(s, x + (d - ico->w) / 2, y + (d - ico->h) / 2, ico->w, ico->h, ico->px, ico->w,
+                                   which == QUICK_STAR && p->fav ? STAR_GOLD : 0xFFFFFF);
     }
 }
 static void on_motion(struct uapp *a, int x, int y, unsigned buttons) {
@@ -4333,20 +4491,25 @@ static int quick_taken(void) {
     return q == armed ? q : -1;                  // -1: began on one thing, ended on another
 }
 static void tile(struct ugfx_surface *s, void *ctx, int index, int x, int y, int w, int h, int state) {
-    (void)h;
-    struct prog *p = &g_prog[(ctx ? g_rec : g_view)[index]];   // Home's first row has a ctx
+    (void)h; (void)ctx; (void)state;
+    struct prog *p = &g_prog[g_cells[index]];
+    int hot = index == g_grid.hot;               // the chosen one too, which `state` calls only selected
     int lh = ugfx_char_h(), pad = tile_pad(), th = tile_h(), tw = w - 2 * pad, tx = x + pad, ty = y + pad;
     static struct uimg pic;                      // the cell being drawn's
-    rpage_tile(s, tx, ty, tw, th, ugfx_px(6), state & UUI_GRID_HOT);
+    rpage_tile(s, tx, ty, tw, th, ugfx_px(6), hot);
     const struct uimg *own = pic_tile(p, tw, th), *ico = own ? 0 : big_picture(p, ugfx_px(64), &pic);
     if (own && p->dos) uui_blit_round_rect(s, tx, ty, own->w, own->h, ugfx_px(6), own->px, own->w);
     else if (own) ugfx_blit(s, tx + (tw - own->w) / 2, ty + (th - own->h) / 2, own->w, own->h, own->px, own->w);
     if (ico) ugfx_blit_alpha(s, tx + (tw - ico->w) / 2, ty + (th - ico->h) / 2, ico->w, ico->h, ico->px, ico->w);
-    if (state & UUI_GRID_HOT) quick_draw(s, p, tx, ty, tw);
+    if (hot) quick_draw(s, p, tx, ty, tw);
     ty += th + ugfx_px(8);
     const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-    ugfx_draw_string_elided(s, tx, ty, tw, prog_title(p), UTHEME_TEXT, UGFX_TRANSPARENT);
+    const struct uimg *star = p->fav ? icon_get("tb-star", lh * 4 / 5) : 0;
+    int nw = ugfx_text_width(prog_title(p)), room = tw - (star ? star->w + ugfx_px(6) : 0);
+    if (nw > room) nw = room;
+    ugfx_draw_string_elided(s, tx, ty, nw, prog_title(p), UTHEME_TEXT, UGFX_TRANSPARENT);
     ugfx_set_font(was);
+    if (star) ugfx_blit_tinted(s, tx + nw + ugfx_px(6), ty + (lh - star->h) / 2, star->w, star->h, star->px, star->w, STAR_GOLD);
     char st[48];
     tile_text(p, st, sizeof st);
     ty += lh + ugfx_px(1);
@@ -4423,6 +4586,7 @@ static struct uui_toolbar_item tb_items[] = {
 static unsigned item_flags(int code) {
     const struct prog *p = cur();
     if (code == CMD_RUN) return runnable(p) ? 0 : UUI_MI_DISABLED;
+    if (code == CMD_FAV) return !command_prog() ? UUI_MI_DISABLED : g_prog[command_prog()->entry].fav ? UUI_MI_CHECKED : 0;
     if (code == CMD_PROMPT) return p && p->dos ? 0 : UUI_MI_DISABLED;
     if (code == CMD_INFO_REMOVE) return rinfo_gen() ? 0 : UUI_MI_DISABLED;
     if (code == CMD_INFO_FIND) return p && rinfo_gen() ? 0 : UUI_MI_DISABLED;
@@ -4533,7 +4697,6 @@ static struct uui_item g_widgets[] = {
     { .ops = &uui_toolbar_ops,   .widget = &g_tb,    .id = ID_TOOLBAR, .name = "toolbar" },
     { .ops = &uui_tree_ops,      .widget = &g_side,  .id = ID_SIDEBAR, .name = "folders" },
     { .ops = &uui_grid_ops,      .widget = &g_grid,  .id = ID_GRID,    .name = "programs" },
-    { .ops = &uui_grid_ops,      .widget = &g_recent, .id = ID_RECENT, .name = "recent", .hidden = 1 },
     { .ops = &uui_table_ops,     .widget = &g_table, .id = ID_TABLE,   .name = "programs-table", .hidden = 1 },
     { .ops = &uui_scrollview_ops, .widget = &g_scroll, .id = ID_SCROLL,  .name = "page", .hidden = 1 },
     { .ops = &uui_textbox_ops,   .widget = &g_search, .id = ID_SEARCH, .name = "search" },
@@ -4560,10 +4723,10 @@ static int side_drag_starts(void *ctx, int id) {
 }
 
 // What is listed, over the list: its name and how many.
-static int g_head_x, g_head_y, g_head_h;     // h 0: a page is shown
-static int g_rec_y, g_rec_h;                 // "Last played", over Home's first row; h 0: not there
+static int g_head_x, g_head_y, g_head_h;     // over the Details table; the icon view's headings are its own
 static void tile(struct ugfx_surface *s, void *ctx, int index, int x, int y, int w, int h, int state);
 static const char *list_title(void) {
+    if (g_list_id == FAV_ID) return "Favourites";
     if (g_list_id < 0 && g_applied[0]) return "Search results";
     if (g_apart && g_list_id == sys_row()) return "System tools";
     if (g_list_id == HOME_ID && g_home_games) return "Games";
@@ -4616,8 +4779,6 @@ static void layout(int cw, int ch) {
     item_of(&g_scroll)->hidden = !p;
     item_of(&g_grid)->hidden = p || g_details;
     item_of(&g_table)->hidden = p || !g_details;
-    g_head_h = g_rec_h = 0;
-    item_of(&g_recent)->hidden = 1;
     int card = !p && g_list_id == HOME_ID && !uui_textbox_text(&g_search)[0] && rinfo_card_shown();
     item_of(rinfo_card())->hidden = !card;
     if (card) {                                  // over the lists, in their margins
@@ -4633,39 +4794,28 @@ static void layout(int cw, int ch) {
         uui_scrollview_ops.set_geometry(&g_scroll, lx, lt, lw, lh);
         return;
     }
-    g_head_x = lx + ugfx_px(18);
-    g_head_h = title_h();
-    int used = g_head_h + ugfx_px(24), in = ugfx_px(18) - tile_pad();
-    // The tiles start where the title does.
-    g_grid.cell_w = g_recent.cell_w = ugfx_px(180);
+    int m = ugfx_px(18), in = m - tile_pad();
+    // The tiles' pictures start where the titles do.
+    g_grid.cell_w = ugfx_px(180);
+    g_grid.head_in = tile_pad();
     g_grid.w = lw - in;
     g_tile_h = (uui_grid_cell_width(&g_grid) - 2 * tile_pad()) * 3 / 4;
-    g_grid.cell_h = g_recent.cell_h = tile_h() + 2 * ugfx_char_h() + 2 * tile_pad() + ugfx_px(12);
-    // Home's first row, while half a row of the list below it is left in view.
-    if (recent_shown() && lh >= 2 * used + g_grid.cell_h * 3 / 2) {
-        g_recent.w = lw - in;
-        int cols = uui_grid_columns(&g_recent);
-        int n = g_nrec < cols ? g_nrec : cols;
-        if (n != g_recent.count) uui_grid_set(&g_recent, n, tile, &g_recent);
-        uui_grid_ops.set_geometry(&g_recent, lx + in, lt + used, lw - in, g_grid.cell_h);
-        item_of(&g_recent)->hidden = 0;
-        g_rec_y = lt + ugfx_px(14);
-        g_rec_h = g_head_h;
-        lt += used + g_grid.cell_h;
-        lh -= used + g_grid.cell_h;
-    }
+    g_grid.cell_h = tile_h() + 2 * ugfx_char_h() + 2 * tile_pad() + ugfx_px(12);
+    if (uui_grid_columns(&g_grid) != g_cell_cols)    // Home's shelves are one row each
+        build_cells(!g_details ? chosen_prog() : -1, g_grid.selected >= 0 ? cell_kind(g_grid.selected) : SHELF_LIST);
+    uui_grid_ops.set_geometry(&g_grid, lx + in, lt, lw - in, lh);
+    g_head_x = lx + m;
     g_head_y = lt + ugfx_px(14);
-    uui_grid_ops.set_geometry(&g_grid, lx + in, lt + used, lw - in, lh - used);
+    g_head_h = title_h();
+    int used = g_head_h + ugfx_px(24);
     uui_table_ops.set_geometry(&g_table, lx, lt + used, lw, lh - used);
 }
 
 static void draw_head(struct ugfx_surface *s) {
     char n[40];
-    if (g_applied[0]) snprintf(n, sizeof n, "%d of %d match", g_nview, g_nfolder_progs);
-    else snprintf(n, sizeof n, "%d program%s", g_nview, g_nview == 1 ? "" : "s");
+    list_note(n, sizeof n);
     int room = s->w - g_head_x - ugfx_px(18), nw = ugfx_text_width(n), base = g_head_y + g_head_h - ugfx_char_h();
     const struct ugfx_font *was = ugfx_set_font(ugfx_font_title());
-    if (g_rec_h) ugfx_draw_string_elided(s, g_head_x, g_rec_y, room, "Last played", UTHEME_TEXT, uui_grid_c_bg(&g_grid));
     int tw = ugfx_text_width(list_title());
     if (tw > room - nw - ugfx_px(12)) tw = room - nw - ugfx_px(12);
     ugfx_draw_string_elided(s, g_head_x, g_head_y, tw, list_title(), UTHEME_TEXT, uui_grid_c_bg(&g_grid));
@@ -4739,7 +4889,7 @@ static void on_draw(struct uapp *a, struct uapp_draw *d) {
     ugfx_fill_rect(s, g_side.w, g_side.y, 1, g_side.h, UTHEME_SEPARATOR);
     if (!p) {
         ugfx_fill_rect(s, g_side.w + 1, g_side.y, s->w - g_side.w - 1, g_side.h, uui_grid_c_bg(&g_grid));
-        draw_head(s);
+        if (g_details) draw_head(s);
         uui_helptip_close(&g_help);          // its bubble is drawn by the router's overlay pass
     }
     uapp_log_layout(a, "retrolauncher");
@@ -4747,8 +4897,13 @@ static void on_draw(struct uapp *a, struct uapp_draw *d) {
     if (p) log_page(p);
     else uapp_logf_layout("retrolauncher: layout list %s, %d programs\n", list_title(), g_nview);
     if (!p) uapp_logf_layout("retrolauncher: layout tile %d %d\n", uui_grid_cell_width(&g_grid) - 2 * tile_pad(), tile_h());
-    if (!p) uapp_logf_layout("retrolauncher: layout recent %d %s\n", g_rec_h ? g_recent.count : 0,
-                             g_rec_h ? file_name(g_prog[g_rec[0]].path) : "-");
+    // Each section's title, note, number of cells, and its first one: the program and where its picture is.
+    for (int k = 0, first = 0; !p && !g_details && k < g_nsec; first += g_sec[k++].count) {
+        int x = 0, y = 0, w = 0, h = 0;
+        int seen = g_sec[k].count && uui_grid_cell_rect(&g_grid, first, &x, &y, &w, &h);
+        uapp_logf_layout("retrolauncher: layout shelf %d %s|%s|%d %s %d %d %d %d\n", k, g_sec[k].title, str(g_sec[k].note), g_sec[k].count,
+                         seen ? file_name(g_prog[g_cells[first]].path) : "-", x + tile_pad(), y + tile_pad(), w - 2 * tile_pad(), tile_h());
+    }
 }
 
 // --- input --------------------------------------------------------------------------
@@ -4777,24 +4932,14 @@ static void open_chosen(void) {
     uui_focus_set(&g_focus, RING_SIDE);          // the list is gone: the keys go on from its row
 }
 
-// The chosen tile of Home's first row: its page.
-static void open_recent(void) {
-    int i = g_recent.selected;
-    if (g_page || i < 0 || i >= g_nrec) return;
-    g_recent.selected = -1;
-    show_page(&g_prog[g_rec[i]]);
-    if (open_to(prog_row(&g_prog[g_rec[i]]))) build_sidebar();
-    select_current();
-    fill_page();
-    uui_focus_set(&g_focus, RING_SIDE);
-}
-
-// A tile clicked: on its Run, run where it is; else its page (`open`), with its settings open from the gear.
-static void quick_open(const struct prog *p, void (*open)(void)) {
+// A tile clicked: on its Run, run where it is; on its star, a favourite or no more; else its page, with its settings
+// open from the gear.
+static void quick_open(const struct prog *p) {
     int q = quick_taken();
     if (!p || q < 0) return;
     if (q == QUICK_RUN) { run(p->path); return; }
-    open();
+    if (q == QUICK_STAR) { fav_toggle(p); fill_page(); return; }
+    open_chosen();
     if (q == QUICK_GEAR) settings_open(1);
 }
 
@@ -4808,6 +4953,24 @@ static void leave_page(void) {
     fill_page();
     uui_focus_set(&g_focus, RING_LIST);
     log_list("back");
+}
+
+// A heading of the icon view: a title opens its own list, "Sort: Name" is the View menu's Sort by.
+static int heading_taken(struct uapp *a) {
+    int action, k = uui_grid_take_heading(&g_grid, &action), x, y, w, h;
+    if (k < 0 || k >= g_nsec) return 0;
+    if (!action) {
+        choose(g_shelf[k].id);
+        build_view(); fill_page(); log_list("folder");
+        return 1;
+    }
+    for (int i = 0; i < g_bar_n; i++)
+        for (int j = 0; j < g_bar_rows[i].sub_count; j++) {
+            const struct uui_menu_item *it = &g_bar_rows[i].sub[j];
+            if (it->sub_count && it->sub[0].code == CMD_SORT0 && uui_grid_heading_rect(&g_grid, k, 1, &x, &y, &w, &h))
+                uapp_context_menu(a, it->sub, it->sub_count, x, y + h + ugfx_px(4));
+        }
+    return 1;
 }
 
 static void on_widget(struct uapp *a, int id, int reason) {
@@ -4839,7 +5002,7 @@ static void on_widget(struct uapp *a, int id, int reason) {
         save_state();
         g_reveal = 1;
         build_sidebar(); build_view();
-        if (!g_page && g_list_id != ALL_ID && g_list_id != HOME_ID && !g_nfolder_progs) {   // a heading with none of this system's has gone too
+        if (!g_page && g_list_id != ALL_ID && g_list_id != HOME_ID && g_list_id != FAV_ID && !g_nfolder_progs) {   // a heading with none of this system's has gone too
             choose(-1);
             build_view();
         }
@@ -4852,9 +5015,9 @@ static void on_widget(struct uapp *a, int id, int reason) {
     case ID_GRID:
         if (reason == UUI_REASON_MOTION || reason == UUI_REASON_WHEEL) break;   // as the sidebar's
         sync_sel();
-        if (g_grid.selected >= 0) g_recent.selected = -1;
+        if (heading_taken(a)) break;
         // Enter comes to on_key() after this: opened here, the page would be open there and Enter would run it.
-        if (uui_grid_take(&g_grid) >= 0 && reason != UUI_REASON_KEY) quick_open(cur(), open_chosen);
+        if (uui_grid_take(&g_grid) >= 0 && reason != UUI_REASON_KEY) quick_open(cur());
         else fill_page();                        // what the menus grey is the chosen program's
         break;
     case ID_TELL: if (uui_dialog_take_code(&g_tell) >= 0) uui_dialog_close(&g_tell); break;
@@ -4867,12 +5030,6 @@ static void on_widget(struct uapp *a, int id, int reason) {
             if (path) ask_game(path);
             free(path);
         }
-        break;
-    case ID_RECENT:
-        if (reason == UUI_REASON_MOTION || reason == UUI_REASON_WHEEL) break;
-        if (g_recent.selected >= 0) select_row(-1);
-        fill_page();
-        if (uui_grid_take(&g_recent) >= 0 && reason != UUI_REASON_KEY) quick_open(cur(), open_recent);
         break;
     case ID_TABLE:
         // As the sidebar's; a column's new width is saved once, at the release.
@@ -4901,7 +5058,7 @@ static void on_widget(struct uapp *a, int id, int reason) {
 
 // The page's menu, without what can never apply to this program (a DOS one has no Windows calls, the main program is
 // not made it): the rows item_flags() greys, which in the menu bar stay, greyed. No line without rows round it.
-static void page_menu(struct uapp *a) {
+static void page_menu(struct uapp *a, int x, int y) {
     static struct uui_menu_item *rows;           // the open menu points at them
     struct uui_menu_item *g = realloc(rows, sizeof *g * (size_t)(g_run_n + 1));
     if (!g) return;
@@ -4920,13 +5077,14 @@ static void page_menu(struct uapp *a) {
         k_append(&t, "%s|", it->label);
     }
     ulogf("retrolauncher: page menu %s\n", said);
-    uapp_context_menu(a, rows, n, g_dots.x, g_dots.y + g_dots.h);
+    uapp_context_menu(a, rows, n, x, y);
 }
 
 static void on_button(struct uapp *a, int id) {
     if (id == ID_RUN) command(a, CMD_RUN);
     if (id == ID_GEAR) settings_open(!g_rpage.line[RPAGE_SETTINGS].open);
-    if (id == ID_DOTS) page_menu(a);
+    if (id == ID_DOTS) page_menu(a, g_dots.x, g_dots.y + g_dots.h);
+    if (id == ID_STAR) command(a, CMD_FAV);
     if (id == ID_ADDFILE) pick_dll(cur());
     if (id == ID_INFO_GO) rinfo_go();
     if (id == ID_INFO_NO) rinfo_not_now();
@@ -4979,7 +5137,6 @@ static void on_key(struct uapp *a, int key, unsigned mods) {
     case '\n': case '\r':                                                         // Enter runs the program shown
         if (g_page || at == RING_SEARCH) command(a, CMD_RUN);
         else if (at == RING_LIST) open_chosen();
-        else if (at == RING_RECENT) open_recent();
         break;
     case 0x01: case 0x03:                                                         // the description's: Ctrl+A, Ctrl+C
         if (g_page && g_rpage.about.on && at != RING_SEARCH) uui_para_key(&g_about, key, mods);
@@ -5094,6 +5251,7 @@ static void on_focus(struct uapp *a, int focused) {
 // opened on the release (uui_menubar_open_at()'s rule); the menu is the toolkit's
 // (uapp_context_menu()), its rows and state this app's.
 static int g_ctx_armed = -1, g_ctx_x, g_ctx_y;   // the folder, while armed
+#define CTX_TILE -2                              // ...or a picture of the icon view: the menu its page has
 
 static void on_press(struct uapp *a, int x, int y, unsigned buttons) {
     // A double click on a row of the table opens its page (the grid reports its own).
@@ -5108,14 +5266,36 @@ static void on_press(struct uapp *a, int x, int y, unsigned buttons) {
     }
     g_ctx_armed = -1;
     if (!(buttons & 0x2)) return;
+    g_ctx_x = x;
+    g_ctx_y = y;
+    int cell = item_of(&g_grid)->hidden ? -1 : uui_grid_cell_at(&g_grid, x, y);
+    if (cell >= 0 && cell < g_ncells) {
+        g_grid.selected = cell;
+        sync_sel();
+        fill_page();
+        g_ctx_armed = CTX_TILE;
+        uapp_redraw(a);
+        return;
+    }
     int row = uui_tree_hit(&g_side, x, y);
     if (row < 0 || row >= g_side.count) return;
     int f = g_rows[row].id;
     if (prog_of_id(f)) f = prog_of_id(f)->folder;    // a program's row: its folder's menu
     if ((f < 0 || f >= g_nfolders) && !is_cat_id(f)) return;   // All, or a CD-ROM drive: no folder of the list
     g_ctx_armed = f;
-    g_ctx_x = x;
-    g_ctx_y = y;
+}
+
+// A folder's menu; a game's begins with its star.
+static void folder_menu(struct uapp *a, int f) {
+    static struct uui_menu_item *rows;           // the open menu points at them
+    struct uui_menu_item *g = folder_game(f) ? realloc(rows, sizeof *g * (size_t)(g_folder_ctx_n + 2)) : 0;
+    if (g) {
+        rows = g;
+        rows[0] = (struct uui_menu_item)UUI_MENU("Favourite", CMD_FAV, 0);
+        rows[1] = (struct uui_menu_item)UUI_MENU_SEP;
+        memcpy(rows + 2, g_folder_ctx, sizeof *rows * (size_t)g_folder_ctx_n);
+    }
+    uapp_context_menu(a, g ? rows : g_folder_ctx, g_folder_ctx_n + (g ? 2 : 0), g_ctx_x, g_ctx_y);
 }
 
 static void on_release(struct uapp *a, int x, int y, unsigned buttons) {
@@ -5123,9 +5303,15 @@ static void on_release(struct uapp *a, int x, int y, unsigned buttons) {
     int f = g_ctx_armed;
     g_ctx_armed = -1;
     if (f == -1) return;
+    if (f == CTX_TILE) {
+        if (cur() && cur()->folder < g_nfolders) g_ctx_folder = cur()->folder;   // Category and Remove are for its folder
+        page_menu(a, g_ctx_x, g_ctx_y);
+        uapp_redraw(a);
+        return;
+    }
     g_ctx_folder = f;
     if (is_cat_id(f)) uapp_context_menu(a, g_cat_ctx, g_cat_ctx_n, g_ctx_x, g_ctx_y);
-    else uapp_context_menu(a, g_folder_ctx, g_folder_ctx_n, g_ctx_x, g_ctx_y);
+    else folder_menu(a, f);
     uapp_redraw(a);
 }
 
@@ -5385,15 +5571,14 @@ int main(int argc, char **argv) {
     uui_tree_set_reorder(&g_side, side_drag_starts, side_can_insert, 0);
     uui_tree_set_row_drop(&g_side, side_can_drop_on);
     rcat_load();
-    mains_load();
+    rconf_list_load("mains", &g_mains);
+    rconf_list_load("favourites", &g_favs);
     for (size_t i = 0; i < sizeof g_widgets / sizeof g_widgets[0]; i++) if (g_widgets[i].id == ID_CARD) g_widgets[i].widget = rinfo_card();
     rinfo_init(BTN + ID_INFO_GO, BTN + ID_INFO_NO, POST_INFO);
     uui_para_init(&g_about, "");
     uui_grid_init(&g_grid, 0, 0);                // the cell's size is layout()'s, with the font
     g_grid.cell = tile;
     g_grid.click_opens = 1;
-    uui_grid_init(&g_recent, 0, 0);
-    g_recent.click_opens = 1;
     uui_textbox_init(&g_search, "");
     g_search.placeholder = "Search programs";
     g_search.icon = "tb-find";
@@ -5407,9 +5592,7 @@ int main(int argc, char **argv) {
     set_ring_list();
     g_ring[RING_SEARCH] = (struct uui_focusable){ &g_search, &uui_textbox_focus_ops };
     g_ring[RING_SIDE] = (struct uui_focusable){ &g_side, &uui_tree_ops };
-    g_ring[RING_RECENT] = (struct uui_focusable){ &g_recent, &uui_grid_ops };
-    g_ring_page[RING_RECENT] = item_of(&g_recent);
-    uui_focus_init(&g_focus, g_ring, 4);
+    uui_focus_init(&g_focus, g_ring, 3);
     g_focus.page = g_ring_page;
     focus_list();
     for (int i = 0; i < NSET; i++) uui_dropdown_init(&g_dd[i], 0, 0, 0, 0, g_dd_items[i], 1);
@@ -5434,6 +5617,8 @@ int main(int argc, char **argv) {
     retro_sounds_init();
     // The band is dark in every theme, so its buttons' colours are its own. Run's label leaves room for its triangle.
     uui_button_init(&g_run, 0, 0, 0, 0, "\xe2\x80\x83 Run", ugfx_rgb(0x2F, 0x8B, 0x4E), ugfx_rgb(255, 255, 255), BTN + ID_RUN);
+    uui_button_init(&g_star, 0, 0, 0, 0, "Favourite", GEAR_BG, ugfx_rgb(255, 255, 255), BTN + ID_STAR);
+    g_star.icon = "tb-star";
     uui_button_init(&g_gear, 0, 0, 0, 0, "Settings", GEAR_BG, ugfx_rgb(255, 255, 255), BTN + ID_GEAR);
     g_gear.icon = "tb-gear";
     uui_button_init(&g_dots, 0, 0, 0, 0, "More", ugfx_rgb(0x45, 0x48, 0x5C), ugfx_rgb(255, 255, 255), BTN + ID_DOTS);

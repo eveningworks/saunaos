@@ -1403,7 +1403,7 @@ static void shipped_options(void) {
                              { "rename", 28 }, { "category", 29 }, { "up", 30 }, { "down", 31 }, { "remove", 32 },
                              { "subcat", 33 }, { "move_to", 34 }, { "install", 35 }, { "one_entry", 36 },
                              { "pic_keep", 37 }, { "pic_auto", 38 }, { "info_get", 39 }, { "info_remove", 40 },
-                             { "info_find", 41 } }, 41,
+                             { "info_find", 41 }, { "favourite", 42 } }, 42,
           { { "drive-type", "segmented" }, { "drive-label", "textbox" }, { "help-note", "label" } },
           { { "drive-type", "folder", "cd" } }, { "fontcard", "sound-table", "drives", "folder-list" },
           { "bar", "run", "category" } },

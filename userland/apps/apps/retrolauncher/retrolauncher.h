@@ -115,6 +115,12 @@ int radd_tick(void);                         // from the app's tick: a .zip's pr
 // A path as a setting's value may hold it, '#', '|' and '%' written as a URL writes them: allocated. And back, in place.
 char *rconf_path(const char *v);
 void rconf_plain(char *v);
+// A setting of such values between '|' (conf.c): `mains`, `favourites`.
+struct rconf_list { char **s; int n; };
+void rconf_list_load(const char *key, struct rconf_list *l);
+int  rconf_list_add(struct rconf_list *l, const char *s);
+void rconf_list_drop(struct rconf_list *l, int i);
+void rconf_list_save(const char *key, const struct rconf_list *l);   // empty: the setting goes
 struct w16_folder;
 struct uui_menu_item;
 int rcat_build(const struct w16_folder *f, int n);   // the table again: 1 when it changed (old indices gone)

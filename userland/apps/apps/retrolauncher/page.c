@@ -187,6 +187,7 @@ static int band(struct rpage *p, struct ugfx_surface *s, int y, int w) {
         ty += ugfx_px(20);
         place(p->run, tx, ty, ugfx_px(124), bh);
         int bx = tx + ugfx_px(124) + ugfx_px(8);
+        if (p->star) { place(p->star, bx, ty, bh, bh); bx += bh + ugfx_px(8); }
         if (p->gear) { place(p->gear, bx, ty, bh, bh); bx += bh + ugfx_px(8); }
         place(p->more, bx, ty, bh, bh);
         ty += bh;

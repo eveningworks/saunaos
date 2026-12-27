@@ -38,7 +38,7 @@ from qmp_test import QMPSession                 # noqa: E402
 import port_guard                               # noqa: E402
 from harness import Results, poll               # noqa: E402
 from retro_ui import (STATE, TITLE, W16CONF, click_row, last, list_line, open_launcher, page, pick, rows,  # noqa: E402
-                      type_search, wait_rows)
+                      shelves, type_search, wait_rows)
 
 FIX = "/home/user/hf"
 REC = "/home/user/.local/state/win16/home_user_hf_"
@@ -123,23 +123,26 @@ def main():
     if not res.check("the Retro Launcher opens", open_launcher(dbg) is not None, "no window"):
         return res.finish("retro_home_test")
 
+    def ran():
+        """Home's first shelf: how many, and the program that ran last."""
+        s = shelves(dbg).get("Last played")
+        return s and (s["count"], s["first"])
+
     # --- Home ---------------------------------------------------------------------------------------------------------
     base = ["All my programs", "THREE.COM", "Games/", "ONE.COM", "TWO.COM", "System/"]
     got = poll(lambda: rows(dbg) if len(rows(dbg) or []) == len(base) else None, 10, 0.3) or rows(dbg)
     res.check("the sidebar: a game in no category, Games, and System tools last and closed",
               got and got[0] == base[0] and got[2] == "Games/" and got[-1] == "System/" and len(got) == len(base), f"{got}")
-    res.check("Home's first row is what ran last, newest first: THREE", last(dbg, "layout recent ") == "3 THREE.COM",
-              f"{last(dbg, 'layout recent ')}")
+    res.check("Home's first row is what ran last, newest first: THREE", ran() == (3, "THREE.COM"), f"{shelves(dbg)}")
     res.check("...and under it the games: the two in Games and the one in no category",
               (last(dbg, "layout list ") or "") == "Games, 3 programs",
               f"{last(dbg, 'layout list ')}")
-    r = dbg.widgets(TITLE)["recent"]["screen"]
-    dbg.click(r["x"] + 60, r["y"] + 60)
+    pic = shelves(dbg)["Last played"]["pic"]
+    dbg.click(pic[0] + 50, pic[1] + 50)
     p = poll(lambda: page(dbg), 6, 0.2)
     res.check("a click on its first tile opens that page", p is not None and p["file"] == "THREE.COM", f"{p}")
     dbg.key(K_ESC)
-    res.check("Esc comes back to Home", poll(lambda: page(dbg) is None and "recent" in dbg.widgets(TITLE), 6, 0.2),
-              f"{sorted(dbg.widgets(TITLE))}")
+    res.check("Esc comes back to Home", poll(lambda: page(dbg) is None and ran(), 6, 0.2), f"{shelves(dbg)}")
 
     # --- the quick settings: beside Run, on a picture, in the bar -----------------------------------------------------------
     def shown(state):
@@ -152,11 +155,9 @@ def main():
         qmp.mouse_down()
         qmp.mouse_up()
         dbg.settle()
-    r = dbg.widgets(TITLE)["recent"]
-    cell = r["w"] // max(1, r["w"] // 180)          # the grid's columns are widened from 180
-    pad = 10
     # From the picture's right edge: Run, then the gear, 34 across, 8 in and 7 apart.
-    right, low = r["screen"]["x"] + cell - pad - 8, r["screen"]["y"] + pad + 118 - 8 - 17
+    pic = shelves(dbg)["Last played"]["pic"]
+    right, low = pic[0] + pic[2] - 8, pic[1] + pic[3] - 8 - 17
     press(right - 34 - 7 - 17, low)
     p = poll(lambda: page(dbg), 6, 0.2)
     res.check("the gear on a picture opens its page with the settings open", p is not None and p["file"] == "THREE.COM"
@@ -166,7 +167,7 @@ def main():
     dbg.click(*dbg.widget_center("run-settings", TITLE))
     res.check("...and opens them", shown("open"), f"{last(dbg, 'layout line settings ')}")
     dbg.key(K_ESC)
-    poll(lambda: "recent" in dbg.widgets(TITLE), 6, 0.2)
+    poll(ran, 6, 0.2)
     press(right - 17, low)
     res.check("Run on a picture runs it, Home still shown", dbg.wait_window("THREE.COM - DOS", 10) is not None
               and page(dbg) is None, f"{[w['title'] for w in dbg.windows()]} {page(dbg)}")
@@ -198,7 +199,7 @@ def main():
     dbg.close_window(TITLE)
     open_launcher(dbg)
     res.check("...and a second start has it open, on Home", poll(lambda: rows(dbg) == opened, 8, 0.3)
-              and last(dbg, "layout recent ") == "3 THREE.COM", f"{rows(dbg)}")
+              and ran() == (3, "THREE.COM"), f"{rows(dbg)}")
 
     # --- a .zip ---------------------------------------------------------------------------------------------------------
     def at(name, title=ADD):

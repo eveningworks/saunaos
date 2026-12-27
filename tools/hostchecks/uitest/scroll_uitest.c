@@ -233,6 +233,13 @@ int main(void) {
     struct uui_item git = { .ops = &uui_grid_ops, .widget = &grid, .id = 1, .name = "programs" };
     open_one(&win, &git, &ff, &focus);
     check_view(&win, &(struct view){ "Retro Launcher grid", "programs", 0, 0, 0, 0, 0, 60, 40 });
+    // ...and under headings, as Home and a category's page are.
+    static const struct uui_grid_section SEC[] = { { .title = "Games", .count = 7, .big = 1 }, { .title = "Shooters", .count = 20 },
+                                                   { .title = "Others", .count = 0 } };
+    uui_grid_set_sections(&grid, SEC, 3);
+    uui_grid_set(&grid, PROGRAMS, grid_cell, NULL);
+    grid.scroll = 0;
+    check_view(&win, &(struct view){ "Retro Launcher grid, sections", "programs", 0, 0, 0, 0, 0, 60, 40 });
     uitest_window_free(&win);
 
     // --- its Details view (ui/uui_table) ------------------------------------------

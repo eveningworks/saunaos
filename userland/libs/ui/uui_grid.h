@@ -16,6 +16,11 @@
 // A click selects; a DOUBLE click or Enter ACTIVATES, parked for
 // uui_grid_take(). Arrows move by one cell and one row, Page Up/Down by
 // a screenful, Home/End to the ends.
+//
+// SECTIONS (uui_grid_set_sections()) part the cells under headings that scroll
+// with them, each section starting a row of its own: GtkListView's section
+// headers, WinUI's grouped GridView. The cells stay ONE list, 0..count-1, so
+// the selection, the keys and uui_grid_take() know nothing of headings.
 #include <stdint.h>
 #include "ui/uui_widget.h"
 
@@ -30,6 +35,16 @@ enum { UUI_GRID_SELECTED = 1, UUI_GRID_HOT = 2, UUI_GRID_FOCUSED = 4 };
 // every draw callback: no file read, no decode.
 typedef void (*uui_grid_cell_fn)(struct ugfx_surface *s, void *ctx, int index,
                                  int x, int y, int w, int h, int state);
+
+// `count` cells under one heading. The strings are the caller's and outlive the grid's use of them.
+struct uui_grid_section {
+    const char *title;          // NULL: no heading, only a new row
+    const char *note;           // quiet, after the title: "54 programs"
+    const char *action;         // at the right edge with a down arrow, for a menu: "Sort: Name". NULL: none
+    int count;                  // the last section takes whatever is left, too
+    int big;                    // a page's title, not a group's: the title font, no line under it
+    int opens;                  // the title is a link (uui_grid_take_heading())
+};
 
 struct uui_grid {
     int x, y, w, h;
@@ -46,17 +61,28 @@ struct uui_grid {
     // 1: ONE click opens a cell (uui_grid_take()), as a page of pictures does;
     // 0, as init leaves it: a double click. Set after init.
     int click_opens;
+    int head_in;                // headings start and end this far inside the cells: where a cell's picture does
     // OWNED
     int hot, armed, activated, focused;
     int bar_hot, bar_drag, bar_grab;
     int last_click;
     uint64_t last_click_ns;
+    const struct uui_grid_section *sec;
+    int nsec;
+    int head_hot, head_armed, head_taken;   // a heading's title or action: head_part(), 0 none
 };
 
 void uui_grid_init(struct uui_grid *g, int cell_w, int cell_h);
 // The ground the grid draws on, resolved against the live theme.
 uint32_t uui_grid_c_bg(const struct uui_grid *g);
 void uui_grid_set(struct uui_grid *g, int count, uui_grid_cell_fn cell, void *ctx);
+// The cells' sections, borrowed; n 0: none. BEFORE uui_grid_set(), whose count they are of: it is what
+// brings the scroll back in range.
+void uui_grid_set_sections(struct uui_grid *g, const struct uui_grid_section *sec, int n);
+// The section whose title (one that `opens`) or action was clicked since the last call, or -1; *action says which.
+int  uui_grid_take_heading(struct uui_grid *g, int *action);
+// Where section `sec`'s title or action is; 0 when it has none or it is scrolled out of view.
+int  uui_grid_heading_rect(const struct uui_grid *g, int sec, int action, int *x, int *y, int *w, int *h);
 // Selects `index` (or -1) and scrolls it into view.
 void uui_grid_select(struct uui_grid *g, int index);
 // The cell a double-click (one click with `click_opens`) or Enter activated since the last call, or -1.
@@ -66,6 +92,9 @@ int  uui_grid_columns(const struct uui_grid *g);
 int  uui_grid_cell_width(const struct uui_grid *g);
 // Where cell `index` is on screen; 0 when it is scrolled out of view.
 int  uui_grid_cell_rect(const struct uui_grid *g, int index, int *x, int *y, int *w, int *h);
+
+// The cell at a point of the window, or -1. `hot` is only where the pointer last MOVED: uui_grid_set() forgets it.
+int  uui_grid_cell_at(const struct uui_grid *g, int cx, int cy);
 
 extern const struct uui_widget_ops uui_grid_ops;
 

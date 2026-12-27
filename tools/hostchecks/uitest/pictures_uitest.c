@@ -3,6 +3,8 @@
 //     wants two; a press that leaves the cell opens nothing;
 //   - uui_grid's wheel: a grid of tall cells moves one row a notch, not the
 //     two that skip most of what was on the screen;
+//   - uui_grid's sections: cells parted under headings that scroll with them,
+//     found by a click, stepped over by the keys, their title and action clicked;
 //   - uui_textbox's `icon`: the text, the caret and a click move right by the
 //     same amount, and without one the field is as it was;
 //   - uui_tree's picture tiles: such a row's picture is drawn, at the size the
@@ -14,6 +16,7 @@
 #include "ui/ugfx.h"
 #include "ui/utheme.h"
 #include "ui/uui_grid.h"
+#include "keyboard.h"
 #include "ui/uui_textbox.h"
 #include "ui/uui_tree.h"
 #include "ui/uui_widget.h"
@@ -52,6 +55,78 @@ static void grid_checks(void) {
     g.cell_h = 180;
     uui_grid_ops.wheel(&g, -1);
     uitest_check_int("...and over cells a view holds two of, one", g.scroll, 180);
+    uitest_window_free(&win);
+}
+
+// Three columns of 90; sections of 1, none, 5 and 4 cells: rows 0 | 1-3, 4-5 | 6-8, 9.
+static void section_checks(void) {
+    static struct uui_grid g;
+    static const struct uui_grid_section SEC[] = {
+        { .title = "All", .note = "10", .action = "Sort", .count = 1, .big = 1 },
+        { .title = "None", .count = 0, .opens = 1 },
+        { .title = "Five", .count = 5, .opens = 1 },
+        { .title = "Four", .count = 4 },
+    };
+    struct uui_item it[] = { { .ops = &uui_grid_ops, .widget = &g, .id = 1, .name = "grid" } };
+    struct uitest_win win;
+    uui_grid_init(&g, 90, 60);
+    g.click_opens = 1;
+    uui_grid_set_sections(&g, SEC, 4);
+    uui_grid_set(&g, 10, cell, 0);
+    uitest_window(&win, it, 1, 0, 300, 200);
+    uui_grid_ops.set_geometry(&g, 0, 0, 300, 200);
+    uitest_frame(&win);
+    int x, y, w, h, at[10][2], col = uui_grid_cell_width(&g), ok = 1;
+    // Each cell is where a click finds it, from the scroll that shows it, and starts its section's row.
+    for (int i = 0; i < 10; i++) {
+        uui_grid_select(&g, i);
+        ok &= uui_grid_cell_rect(&g, i, &x, &y, &w, &h) && y >= 0 && y + h <= 200;
+        at[i][0] = x;
+        at[i][1] = y + g.scroll;
+        uui_grid_ops.press(&g, x + w / 2, y + h / 2, 0);
+        uui_grid_ops.release(&g, x + w / 2, y + h / 2);
+        ok &= uui_grid_take(&g) == i;
+    }
+    utest_check_detail(ok, "sections: every cell is brought whole into view and clicked where it is", "a cell is not");
+    utest_check_detail(at[1][0] == 0 && at[4][0] == 0 && at[6][0] == 0 && at[9][0] == 0 && at[3][0] == 2 * col,
+                       "...each section starts a row of its own", "it does not");
+    utest_check_detail(at[1][1] > at[0][1] + 60 && at[6][1] > at[4][1] + 60 && at[4][1] == at[1][1] + 60,
+                       "...with room for its heading over it, and none inside it", "no room");
+
+    static const struct { int from, key, to; const char *why; } KEYS[] = {
+        { 0, KEY_ARROW_DOWN, 1, "Down over a heading, and over a section with nothing in it" },
+        { 1, KEY_ARROW_UP, 0, "...Up back" },
+        { 3, KEY_ARROW_UP, 0, "Up to a shorter row: its last" },
+        { 3, KEY_ARROW_DOWN, 5, "Down to a shorter row of its own section: its last" },
+        { 5, KEY_ARROW_DOWN, 7, "Down keeps the column" },
+        { 9, KEY_ARROW_DOWN, 9, "Down on the last row stays" },
+        { 0, KEY_PAGE_DOWN, 6, "Page Down is the rows a view holds" },
+        { 6, KEY_PAGE_DOWN, 9, "...and the last cell past the end" },
+        { 9, KEY_PAGE_UP, 1, "Page Up goes back over headings" },
+        { 9, KEY_HOME, 0, "Home" },
+    };
+    for (unsigned i = 0; i < sizeof KEYS / sizeof KEYS[0]; i++) {
+        uui_grid_select(&g, KEYS[i].from);
+        uui_grid_ops.key(&g, KEYS[i].key, 0);
+        uitest_check_int(KEYS[i].why, g.selected, KEYS[i].to);
+    }
+    uitest_check_int("the first cell brings the page's title with it", g.scroll, 0);
+
+    int action = -1;
+    ok = uui_grid_heading_rect(&g, 0, 1, &x, &y, &w, &h);
+    uui_grid_ops.press(&g, x + w / 2, y + h / 2, 0);
+    uui_grid_ops.release(&g, x + w / 2, y + h / 2);
+    utest_check_detail(ok && uui_grid_take_heading(&g, &action) == 0 && action == 1, "a heading's action is clicked", "not taken");
+    uitest_check_int("...once", uui_grid_take_heading(&g, 0), -1);
+    uui_grid_heading_rect(&g, 0, 0, &x, &y, &w, &h);
+    uui_grid_ops.press(&g, x + 2, y + 2, 0);
+    uui_grid_ops.release(&g, x + 2, y + 2);
+    uitest_check_int("a title that opens nothing is not", uui_grid_take_heading(&g, 0), -1);
+    ok = uui_grid_heading_rect(&g, 2, 0, &x, &y, &w, &h);
+    uui_grid_ops.press(&g, x + 2, y + 2, 0);
+    uui_grid_ops.release(&g, x + 2, y + 2);
+    utest_check_detail(ok && uui_grid_take_heading(&g, &action) == 2 && !action, "one that opens is", "not taken");
+    uitest_check_int("...and opens no cell", uui_grid_take(&g), -1);
     uitest_window_free(&win);
 }
 
@@ -139,6 +214,7 @@ static void tree_checks(void) {
 int main(void) {
     uitest_begin("pictures", "a grid one click opens, a field with an icon, a tree with picture tiles");
     grid_checks();
+    section_checks();
     textbox_checks();
     tree_checks();
     return uitest_end();

@@ -159,6 +159,15 @@ CONTROLS = [
      "notches * (g->cell_h * 4 > g->h ? g->cell_h : g->cell_h * 2)",
      "notches * (g->cell_h * 2)",
      ["pictures"]),
+    # A grid's sections: Down stopped by a heading; a heading's room left out of where a click lands.
+    ("userland/libs/ui/uui_grid.c",
+     "        if (r.n) return r.first + (col < r.n ? col : r.n - 1);",
+     "        if (0) return r.first + (col < r.n ? col : r.n - 1);",
+     ["pictures"]),
+    ("userland/libs/ui/uui_grid.c",
+     "int i = (at - r.body) / g->cell_h * c + col;",
+     "int i = (at - r.top) / g->cell_h * c + col;",
+     ["pictures"]),
     # A click in the field measured from where the text was without the icon.
     ("userland/libs/ui/uui_textbox.c",
      "int rel = cx - (f->x + text_left(f));\n    if (rel < 0) rel = 0;",

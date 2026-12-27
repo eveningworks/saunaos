@@ -42,7 +42,7 @@ from retro_ui import APP, PROG_DIR, STATE, TITLE, W16CONF  # noqa: E402
 
 FIX = "/home/user/cachefix"
 CACHE = "/home/user/.cache/retrolauncher/checks"
-FINAL = ["Home", "All my programs", "dosexe", "pad:", "System tools:"]   # pad's forty: a closed heading
+FINAL = ["Home", "Favourites", "All my programs", "dosexe", "pad:", "System tools:"]   # pad's forty: a closed heading
 PAD = 40                                               # past one ASK_BATCH (retrolauncher.c): an answer before the last
 N = 4 + PAD
 
@@ -128,7 +128,7 @@ def main():
     dbg.send(f"sh touch {FIX}/dosexe/DOSHELLO.EXE")
     named = start(dbg, res, "named, then changed")
     if named:
-        want = FINAL[:2] + ["My game"] + FINAL[3:]
+        want = ["My game" if r == "dosexe" else r for r in FINAL]
         res.check("a program given a name keeps it when its file changed", named[3] == want and named[1] == 1,
                   f"{named[3]}, asked {named[1]}")
     dbg.send(f"sh rm {conf}")

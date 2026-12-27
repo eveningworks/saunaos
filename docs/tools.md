@@ -267,6 +267,7 @@ Full entries: [`docs/tools/tests-gui.md`](tools/tests-gui.md).
 - `retro_cache_test.py` -- Retro Launcher keeps w16's answers: a second start asks w16 nothing, and the sidebar does not move
 - `retro_category_test.py` -- Retro Launcher's sidebar: one row per game, categories over them, and the names shown
 - `retro_dos_test.py` -- Retro Launcher's DOS programs: the system filter, a DOS program's page and settings, Run and the prompt
+- `retro_favourites_test.py` -- Retro Launcher's Favourites, Home's shelves, and a category's page under its sub-categories
 - `retro_home_test.py` -- Retro Launcher's Home, its System tools, and adding a game
 - `retro_info_test.py` -- Retro Launcher's game information: the download offered on Home, a game's page, "Not this game?", and taking it away
 - `retro_list_test.py` -- Retro Launcher's list: the Details view, the search box and the order, as a person uses them

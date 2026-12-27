@@ -85,7 +85,7 @@ the rest in the sweep. Each stays a standalone script with its own
   the list had a size in view),
   `tree_expander` (a tree's chevron in near-text ink, its hover chip as a
   pixel, a double-click toggling a row and `no_dbl_toggle` keeping it),
-  `pictures` (a grid one click opens and tall cells a notch scrolls by one
+  `pictures` (a grid in sections: its cells, keys and headings; one a click opens, and tall cells a notch scrolls by one
   row, a field's leading icon moving its text and its clicks alike, a tree's
   picture tiles),
   `iconcache` (the icon cache growing past 96 with its first pointer

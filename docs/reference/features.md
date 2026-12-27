@@ -862,14 +862,15 @@ layout in code page 437 (`KEYB` changes it), Alt with keypad digits
 too; `MOUNT X folder` gives the window's session a drive. A `.BAS` runs
 through QBasic from drive C:. Opening a DOS `.EXE`, `.COM` or `.BAT` in
 the File Manager runs it. **Retro Launcher** lists DOS and Windows 3.x programs together, or either alone,
-**one entry per game** -- its setup and other programs are on its page. It opens on **Home**: what ran last, then
+**one entry per game** -- its setup and other programs are on its page. It opens on **Home**: what ran last, your
+**favourites** (the star beside Run or on a picture, Ctrl+D), then
 the games, with DOS' and Windows' own tools folded away. **Add game...**, or a drop on the window, takes a folder, a
 `.zip` or a CD image. **Game information**, asked for once on Home, downloads the LaunchBox Games Database's MS-DOS and
 Windows 3.x part: year, maker, rating, description, box cover, and a title screen for a game never run; "Not this game?" corrects a wrong one
 (`gameinfo` in a terminal). Each program has **a page**: its picture -- its own title screen, or a scene of its last run, kept as it ran --, Run, what its last run used, and its own settings on
 one line that names what was changed (speed, named for a machine of the day, sound card,
 memory, EMS...), each with a **?** after its name whose click opens a short explanation under it. Open DOS prompt
-here is in the menu beside Run. Its folders group into **categories** you make (Folder > Category, or by dragging a folder onto one),
+here is in the menu beside Run. Its folders group into **categories** you make (Folder > Category, or by dragging a folder onto one), a category's page listing its games under each sub-category,
 nested to any depth (New sub-category..., Move to, or a category dragged onto another), each collapsible; folders
 and categories reorder by drag, and a program can be given a name of its own
 (Program > Rename). The samples are in `/usr/share/w16/dos`. **Snapshots** (Ctrl+F5) save the whole machine -- a game exactly where it

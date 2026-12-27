@@ -955,6 +955,7 @@ them by title.
 - [x] w16: Move and Size on the control menu -- 3.1's keyboard move and size, which need toywm to run a drag with no button held
 - [x] Retro Launcher: automatic pictures -- a game's own screen in place of its icon, and "Use this picture" to change it (step 2; picked)
 - [x] Retro Launcher: game information from LaunchBox's database, downloaded only when asked (step 3; picked)
+- [x] Retro Launcher: Favourites, and a category's own page (step 4; picked)
 
 ### Running DOS programs (the DOS layer)
 
