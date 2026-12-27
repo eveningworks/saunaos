@@ -290,10 +290,15 @@ int run_frames(struct dbg_out *o, char *p) {
 // FRAME PACING (wm.c): off composes a frame per input again, and
 // refresh paces without the vblank's phase, so a test can measure
 // what each step saves on the same build. `on` is the default,
-// vblank -- which is refresh wherever the display cannot say.
+// vblank -- which is refresh wherever the display cannot say. `hz N` paces
+// to that refresh: a guest whose frame costs more than the monitor's own
+// never has one to hold back.
 int run_pacing(struct dbg_out *o, char *p) {
     const char *arg = next_tok(&p);
+    int hz;
     if (!arg) {
+    } else if (k_strcmp(arg, "hz") == 0 && parse_int(next_tok(&p), &hz) && hz >= 0) {
+        wm_set_pacing_hz(hz);
     } else if (k_strcmp(arg, "on") == 0 || k_strcmp(arg, "vblank") == 0) {
         wm_set_pacing(WM_PACING_VBLANK);
     } else if (k_strcmp(arg, "refresh") == 0) {
@@ -301,7 +306,7 @@ int run_pacing(struct dbg_out *o, char *p) {
     } else if (k_strcmp(arg, "off") == 0) {
         wm_set_pacing(WM_PACING_OFF);
     } else {
-        dbg_out_write(o, "usage: gui pacing [on|vblank|refresh|off]\r\n");
+        dbg_out_write(o, "usage: gui pacing [on|vblank|refresh|off|hz N]\r\n");
         return 1;
     }
     dbg_out_printf(o, "gui: pacing %s, %u passes waited\r\n",

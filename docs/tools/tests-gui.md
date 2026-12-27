@@ -2410,9 +2410,11 @@ from the default (a sound card, a USB mouse, `--reboot`).
   REFRESH"): a Calculator window shaken by its title bar with FAST
   relative QMP motion (no sleep; `warp_cursor()` never reaches the cap)
   composes no more frames a second than the monitor's EDID refresh
-  (`lsdisplay`) plus a margin; the SAME drag after `gui pacing off`
-  composes more, which is the positive control built in; and after a
-  quiet moment a single press moves no `paced` counter. It runs under
+  (`lsdisplay`) plus a margin; the SAME drag paced to 10 Hz (`gui pacing
+  hz 10`, a refresh longer than a frame costs on any host) counts passes
+  that waited, and with `gui pacing off` none, which is the positive
+  control built in; and after a quiet moment a press on the close button
+  draws its frame and moves no `paced` counter. It runs under
   QEMU, which cannot say where the beam is; the vblank pacing is checked
   on hardware by `vblank_pacing.py`. A mutant that delays every frame
   fails the first and third. In `gui_regress.py` as `pacing`.

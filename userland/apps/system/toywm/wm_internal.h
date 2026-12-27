@@ -675,6 +675,7 @@ unsigned wm_clock_ticks(void);
 unsigned wm_frames_paced(void);
 int wm_pacing(void);
 void wm_set_pacing(int mode);
+void wm_set_pacing_hz(int hz);   // a refresh to pace to in place of the monitor's; 0: the monitor's
 
 // What the display showed (wm.c), where QUERY_VBLANK is known: frames
 // shown, frames REPLACED before a vblank showed them, and the LAG from

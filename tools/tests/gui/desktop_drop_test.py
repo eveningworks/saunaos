@@ -198,7 +198,9 @@ def run(dbg, qmp):
         d = icons(dbg)[0]
         return [n for n, _ in sorted(d.items(), key=lambda kv: (kv[1]["x"], kv[1]["y"]))
                 if d[n]["kind"] != "dir"]
-    dbg.send("sh config set desktop.sort_by size")
+    # The undo card, while it is up, is over the corner this menu's submenu
+    # opens in, and takes the click.
+    wait_for(lambda: not notice_title(dbg), timeout=30)
     dbg.rclick(*EMPTY_SPOT)
     m = dbg.ctxmenu()
     srt = next((r for r in m.get("rows", []) if r["label"] == "Sort by"), None)

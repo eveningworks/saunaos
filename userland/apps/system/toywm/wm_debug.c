@@ -219,7 +219,7 @@ static const struct dbg_cmd DEBUG_CMDS[] = {
     RUN("latency", "[reset] [--json]", "frame work, wake overshoot and ping, as distributions",
         run_latency),
     RUN("frames", "[reset]", "who asked for each full-screen frame", run_frames),
-    RUN("pacing", "[on|vblank|refresh|off]", "frame pacing, and how many passes waited for a refresh",
+    RUN("pacing", "[on|vblank|refresh|off|hz N]", "frame pacing, and how many passes waited for a refresh",
         run_pacing),
     RUN("present", "[full|hold on|off]", "the buffer-age bypass and the held present, and the buffers",
         run_present),

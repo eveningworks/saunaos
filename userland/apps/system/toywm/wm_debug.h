@@ -150,6 +150,9 @@ uint64_t wm_debug_input_taken_ns(void);
 // `gui toast`: what it posts counts as the input a watch times from.
 void wm_debug_mark_input(void);
 uint8_t wm_debug_held_buttons(void);   // `gui hold`: over the real mouse's
+// Was the pointer warped since the last ask? One move for wm_run()'s hover,
+// even to where it already was.
+int wm_debug_take_warped(void);
 // When a paced `gui drag` next moves the pointer, on the monotonic
 // clock, or 0 -- the frame loop waits no longer than that.
 uint64_t wm_debug_paced_due_ns(void);

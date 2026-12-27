@@ -1332,6 +1332,8 @@ void wm_vblank_stats_reset(void) {
 unsigned wm_frames_paced(void) { return g_frames_paced; }
 int wm_pacing(void) { return g_pacing; }
 void wm_set_pacing(int mode) { g_pacing = mode; }
+// 0: the monitor's own again, asked at the next frame.
+void wm_set_pacing_hz(int hz) { g_frame_ns = hz > 0 ? 1000000000ull / (unsigned)hz : 0; }
 
 // The tray clock's once-a-second updates, for `gui state`: a test that
 // must tell a frame it caused from the clock's own lines up on these.
@@ -1745,7 +1747,7 @@ void wm_run(void) {
                 buttons |= wm_debug_held_buttons();
             }
         }
-        int mouse_moved = (mx != prev_mx || my != prev_my);
+        int mouse_moved = (mx != prev_mx || my != prev_my) | wm_debug_take_warped();
 
         // Only on a CHANGE. This loop runs on every timer tick, so an
         // unconditional push would overflow a 32-deep queue in a

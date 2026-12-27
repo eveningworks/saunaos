@@ -129,6 +129,17 @@ static int cmd_move(int x, int y) {
 // report from the touchpad carries on from the new place -- and the
 // compositor learns about it through the ordinary raw-mouse event, with
 // no second copy of the pointer's position to keep true.
+//
+// A warp to where the pointer ALREADY IS moves nothing, and hover follows
+// movement: a menu opened under a parked pointer would never light the row
+// the warp named. So a warp counts as one move wherever it lands.
+static int g_warped;
+int wm_debug_take_warped(void) {
+    int w = g_warped;
+    g_warped = 0;
+    return w;
+}
+
 static int cmd_warp(int *x, int *y) {
     struct win_request_msg q;
     k_memset(&q, 0, sizeof q);
@@ -138,6 +149,7 @@ static int cmd_warp(int *x, int *y) {
     if (sys_win_request(&q) != 0) return 0;
     *x = q.a;   // clamped, and read back from the driver
     *y = q.b;
+    g_warped = 1;
     return 1;
 }
 
