@@ -4207,19 +4207,27 @@ static void game_said(const char *exe, int id) {
     uapp_redraw(g_app);
 }
 
-static void command(struct uapp *a, int cmd) {
-    struct prog *p = cur();
-    switch (cmd) {
-    case CMD_INFO_GET:                           // the card is Home's
+// The game information's own commands: 1 when `cmd` is one.
+static int info_command(struct uapp *a, struct prog *p, int cmd) {
+    if (cmd == CMD_INFO_GET) {                   // the card is Home's
         if (g_page || g_list_id != HOME_ID) { choose(HOME_ID); build_view(); }
         uui_textbox_set_text(&g_search, "");
         query_changed();
         rinfo_offer();
-        break;
-    case CMD_INFO_REMOVE: rinfo_remove(); info_changed(); break;
-    case CMD_INFO_FIND:
+    } else if (cmd == CMD_INFO_REMOVE) {
+        rinfo_remove();
+        info_changed();
+    } else if (cmd == CMD_INFO_FIND) {
         if (p && rinfo_gen()) raskgame_open(a, p->path, prog_title(p), p->dos, info_of(p), game_said);
-        break;
+    } else {
+        return 0;
+    }
+    return 1;
+}
+
+static void command(struct uapp *a, int cmd) {
+    struct prog *p = cur();
+    if (!info_command(a, p, cmd)) switch (cmd) {
     case CMD_MAKE_MAIN: case CMD_ONE_ENTRY: if (p) entry_command(p, cmd); break;
     case CMD_PIC_KEEP: case CMD_PIC_AUTO:
         if (!p || (item_flags(cmd) & UUI_MI_DISABLED)) break;
