@@ -223,6 +223,11 @@ Each ships on its own, and each is measured on
   "not into itself" check, and that half came back on 2026-11-04 as
   `T3_LOCK_DIRMOVE`, a lock-table entry released and retaken like any
   other ("A folder move between parents takes one lock-table entry").
+  **What this stage missed, found 2026-12-27:** a create armed the
+  mount's one rollback log and then waited for its folder, so a write let
+  in there had its block rolled back by the create, and two files shared
+  it. The log is armed past the last wait now; `fsrace_test`'s phase 3
+  (five threads making files in one folder) fails without that.
 - **Stage 4b, BUILT AND DROPPED 2026-09-24: allocating writes drop the
   volume lock.** Under 4a's exclusive inode lock, `do_write_inner()`
   dropped the volume lock for each whole-block data run -- which needed

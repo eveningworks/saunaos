@@ -174,7 +174,8 @@ TESTS = [
     # guest with one for the leg that proves the unbind.
     ("devclaim_test", None, None, None),
     # A read WITHOUT the fs lock racing a truncate that frees and reuses
-    # its blocks (fslock stage 3). SPAWNED: it runs two threads.
+    # its blocks (fslock stage 3), and five threads making files in one
+    # folder. SPAWNED: it runs threads.
     ("fsrace_test", None, None, None),
     # Opens at once, each on its own description: the pool's claim was
     # a test and a later set. SPAWNED: it runs four threads. Evidence

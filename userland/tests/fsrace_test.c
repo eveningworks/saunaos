@@ -30,6 +30,13 @@
 // records to it; at the end Z's size must be the base plus EVERY record,
 // and each record intact. A lost update shows as a short file.
 //
+// PHASE 3 IS THE NAMESPACE SIDE: five threads making small files in ONE
+// folder, each written as `.new` and renamed over the last, as a cookie jar
+// is. A create waits for its folder with the lock dropped, and what it must
+// never do is undo another thread's allocation when it runs again -- the
+// block then goes to a second file, and the first reads back as that one.
+// Every line names its writer and its round, and is read back in full.
+//
 // It must be SPAWNED, not `run` -- threads need a scheduler slot.
 #include <stdint.h>
 #include <stdio.h>
@@ -157,6 +164,65 @@ static void write_side(int secs) {
     utest_checkf(bad == 0, "every appended record reads back intact: %u bad", bad);
 }
 
+#define MAKERS 5
+static unsigned long long g_makers_end;
+
+struct maker { int id; unsigned rounds, bad, failed; char first[48]; };
+
+static void *maker(void *arg) {
+    struct maker *m = arg;
+    char path[64], tmp[72], want[96], got[128];
+    snprintf(path, sizeof path, "/var/tmp/fsrace.d/f%d", m->id);
+    snprintf(tmp, sizeof tmp, "%s.new", path);
+    want[0] = 0;
+    while (sys_monotonic_ns() < g_makers_end) {
+        for (int again = 0; again < 2; again++) {   // last round's file, then this one's
+            if (again) {
+                snprintf(want, sizeof want, "writer %d round %u, writer %d round %u, whole\n",
+                         m->id, m->rounds, m->id, m->rounds);
+                if (!put_n(tmp, (const uint8_t *)want, (uint32_t)strlen(want)) || rename(tmp, path) != 0) m->failed++;
+            }
+            if (!want[0]) continue;
+            int fd = open(path, O_RDONLY);
+            long n = fd < 0 ? -1 : read(fd, got, sizeof got - 1);
+            if (fd >= 0) close(fd);
+            got[n > 0 ? n : 0] = 0;
+            if (strcmp(got, want) && !m->bad++) strlcpy(m->first, got, sizeof m->first);
+        }
+        m->rounds++;
+    }
+    unlink(path);
+    return 0;
+}
+
+// Phase 3: the checks are its report.
+static void namespace_side(int secs) {
+    static struct maker m[MAKERS];
+    pthread_t t[MAKERS];
+    int started = 0;
+    mkdir("/var/tmp/fsrace.d", 0755);
+    g_makers_end = sys_monotonic_ns() + (unsigned long long)secs * 1000000000ull;
+    for (int i = 0; i < MAKERS; i++) {
+        m[i].id = i;
+        if (pthread_create(&t[i], NULL, maker, &m[i]) != 0) break;
+        started++;
+    }
+    unsigned rounds = 0, bad = 0, failed = 0, idle = 0;
+    const char *first = "";
+    for (int i = 0; i < started; i++) {
+        pthread_join(t[i], NULL);
+        rounds += m[i].rounds;
+        bad += m[i].bad;
+        failed += m[i].failed;
+        idle += m[i].rounds == 0;
+        if (m[i].bad && !first[0]) first = m[i].first;
+    }
+    rmdir("/var/tmp/fsrace.d");
+    utest_checkf(started == MAKERS && !idle, "%d threads made %u files in one folder", started, rounds);
+    utest_checkf(failed == 0, "every file was made and renamed: %u failed", failed);
+    utest_checkf(bad == 0, "every small file reads back as its own: %u did not, first read '%s'", bad, first);
+}
+
 int main(int argc, char **argv) {
     int secs = 3;
     for (int i = 1; i < argc; i++)
@@ -201,5 +267,6 @@ int main(int argc, char **argv) {
                  "the OTHER file's, first at offset %ld", wrong, theirs, first_bad);
 
     write_side(secs);
+    namespace_side(secs);
     return utest_end();
 }

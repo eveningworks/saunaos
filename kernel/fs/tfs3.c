@@ -938,6 +938,15 @@ static void t3_release(struct t3_state *sbi, int me, int depth) {
     }
 }
 
+// Wait for an inode lock to be let go, the volume lock dropped, and ask
+// for the op to run again. NEVER WITH THE ROLLBACK LOG ARMED: an op let in
+// here uses the mount's one log, and this op's rollback would then free
+// that op's blocks (create_entry_inner() arms it past its last wait).
+static void wait_restart(struct t3_state *sbi) {
+    if (sbi->alog.active) klog_write(KLOG_ERR "tfs3: BUG: a lock wait with the rollback log armed\n");
+    if (mount_wait(sbi, &sbi->ilock_chan) > 0) mount_op_restart(sbi);
+}
+
 // Take `ino` for this op, shared or exclusive. Returns nonzero when held
 // (or when it need not be), 0 when the op must RETURN AT ONCE -- touching
 // nothing -- because:
@@ -978,7 +987,7 @@ int t3_lock(struct t3_state *sbi, uint64_t ino, int excl) {
     }
     if (!mount_can_wait(sbi)) return excl ? 0 : 1;
     t3_release(sbi, me, depth);
-    if (mount_wait(sbi, &sbi->ilock_chan) > 0) mount_op_restart(sbi);
+    wait_restart(sbi);
     return 0;
 }
 
@@ -989,7 +998,7 @@ int t3_lock_room(struct t3_state *sbi) {
     if (!mount_can_wait(sbi)) return 0;
     int me = scheduler_current_pid();
     t3_release(sbi, me, mount_op_depth(sbi));
-    if (mount_wait(sbi, &sbi->ilock_chan) > 0) mount_op_restart(sbi);
+    wait_restart(sbi);
     return 0;
 }
 

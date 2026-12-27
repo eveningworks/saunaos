@@ -3288,6 +3288,76 @@ KTEST("tfs3", "fsck waits out an op that took an inode while its flush waited") 
     KTEST_ASSERT_EQ(reads_while_held, 0u);
 }
 
+static void side_create(void *arg) {
+    struct t3_side_op *o = arg;
+    o->pid = scheduler_current_pid();
+    o->ok = fs_touch(o->path);
+    o->done = 1;
+}
+
+// ONE ROLLBACK LOG PER MOUNT. A create that waited for its folder with the
+// log armed found another op's block in it afterwards, and rolled that
+// back: a live file's block went to the next allocation, and the file read
+// as somebody else's. Each wake below proves the create was parked, and it
+// parks again at once -- so the writes land in its wait.
+KTEST("tfs3", "a create that waits for its folder frees no block of a write let in meanwhile") {
+    struct t3_state *sbi = join_mount();
+    if (!sbi) { join_unmount(); KTEST_SKIP("could not mount a 4 MiB volume"); }
+    int was_strict = storage_sync_strict(), was_batched = storage_sync_batched();
+    storage_config_set_mode_for_test(1, 1);
+    uint64_t dino = 0, ino = 0;
+    struct t3_inode node;
+    int made = fs_mkdir(JOIN_POINT "/d") && join_inode(sbi, "/d", &dino, &node);
+    const struct mount *m = join_m();
+    unsigned last = sizeof sbi->holds / sizeof sbi->holds[0] - 1;
+    mount_lock(m);
+    sbi->holds[last].ino = dino;
+    sbi->holds[last].pid = 0x7ffffff0;
+    sbi->holds[last].depth = 1;
+    sbi->holds[last].excl = 1;
+    sbi->holds[last].used = 1;
+    mount_unlock(m);
+
+    static struct t3_side_op op;
+    k_memset((void *)&op, 0, sizeof op);
+    op.path = JOIN_POINT "/d/new";
+    int started = made && kthread_start("ktest-create", side_create, &op) > 0;
+    enum { FILES = 24 };
+    int parked = 0, wrote = 0;
+    char name[32];
+    for (int i = 0; started && i < FILES; i++) {
+        uint64_t t0 = clocksource_now_ns();
+        int woke = 0;
+        while (!woke && clocksource_now_ns() - t0 < 2000000000ull) woke = scheduler_wake(&sbi->ilock_chan, 0);
+        parked += woke > 0;
+        k_snprintf(name, sizeof name, JOIN_POINT "/w%d", i);
+        wrote += fs_write_range(name, 0, name, sizeof name) == 1;
+    }
+    mount_lock(m);
+    sbi->holds[last].used = 0;
+    scheduler_wake(&sbi->ilock_chan, 0);
+    mount_unlock(m);
+    int done = started && wait_flag(&op.done, 5000000000ull);
+
+    int freed = 0, looked = 0;
+    for (int i = 0; i < FILES; i++) {
+        k_snprintf(name, sizeof name, "/w%d", i);
+        if (!join_inode(sbi, name, &ino, &node) || !node.ptrs[0]) continue;
+        looked++;
+        uint32_t b = node.ptrs[0] - sbi->group0;
+        freed += !t3_bbm_test(sbi, b / T3_BPG, b % T3_BPG);
+    }
+    storage_config_set_mode_for_test(was_strict, was_batched);
+    join_unmount();
+
+    KTEST_ASSERT(made && started);
+    KTEST_ASSERT(done && op.ok);
+    KTEST_ASSERT_EQ(parked, (int)FILES);
+    KTEST_ASSERT_EQ(wrote, (int)FILES);
+    KTEST_ASSERT_EQ(looked, (int)FILES);
+    KTEST_ASSERT_EQ(freed, 0);
+}
+
 static void side_rename(void *arg) {
     struct t3_side_op *o = arg;
     o->pid = scheduler_current_pid();

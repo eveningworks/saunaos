@@ -1018,7 +1018,7 @@ static int split_parent(struct t3_state *sbi, const char *norm, uint64_t *out_pa
 // slots; directory growth runs as its own transaction inside
 // dirent_insert() (see its comment).
 static int create_entry_inner(struct t3_state *sbi, const char *path, uint8_t type,
-                              uint64_t *out_ino, uint64_t *out_existing);
+                              uint64_t *out_ino, uint64_t *out_existing, int *armed);
 
 // Create `path`, or 0. `out_existing`, when given, gets the inode of a
 // name that was ALREADY there (and stays 0 otherwise), so a caller that
@@ -1028,12 +1028,11 @@ static int create_entry_inner(struct t3_state *sbi, const char *path, uint8_t ty
 static int create_entry_ex(struct t3_state *sbi, const char *path, uint8_t type,
                            uint64_t *out_ino, uint64_t *out_existing) {
     if (out_existing) *out_existing = 0;
-    t3_alog_begin(sbi);
-    int ok = create_entry_inner(sbi, path, type, out_ino, out_existing);
-    if (ok) { t3_alog_commit(sbi); return 1; }
-    if (out_existing && *out_existing) { t3_alog_cancel(sbi); return 0; }   // nothing was allocated
-    t3_alog_rollback(sbi);   // as do_write()
-    return 0;
+    int armed = 0;
+    int ok = create_entry_inner(sbi, path, type, out_ino, out_existing, &armed);
+    if (ok) t3_alog_commit(sbi);
+    else if (armed) t3_alog_rollback(sbi);   // as do_write()
+    return ok;
 }
 
 static int create_entry(struct t3_state *sbi, const char *path, uint8_t type, uint64_t *out_ino) {
@@ -1041,7 +1040,7 @@ static int create_entry(struct t3_state *sbi, const char *path, uint8_t type, ui
 }
 
 static int create_entry_inner(struct t3_state *sbi, const char *path, uint8_t type,
-                              uint64_t *out_ino, uint64_t *out_existing) {
+                              uint64_t *out_ino, uint64_t *out_existing, int *armed) {
     char *const norm = sbi->pb.create_entry_inner_norm; // per-function, see t3_normalize()
     if (!sbi->mounted || !t3_normalize(sbi, path, norm)) return 0;
     uint64_t existing;
@@ -1060,6 +1059,12 @@ static int create_entry_inner(struct t3_state *sbi, const char *path, uint8_t ty
 
     uint32_t prefer_group = (uint32_t)(parent_ino / sbi->sb.ipg);
     if (!t3_lock_room(sbi)) return 0;
+    // ARMED PAST THE LAST WAIT: the log is the mount's one, so an op let in
+    // while this one waited for a lock would leave ITS blocks in it, for
+    // this op's rollback to free from under its file. Also, a wait may end
+    // with the mount gone, and then sbi is not touched again.
+    t3_alog_begin(sbi);
+    *armed = 1;
     uint64_t ino = t3_alloc_inode(sbi, prefer_group);
     if (!ino) return 0;
     // THE NEW INODE TOO, across the commit's gap: an op let in there finds
@@ -1067,8 +1072,8 @@ static int create_entry_inner(struct t3_state *sbi, const char *path, uint8_t ty
     // folder's block would build on work a failed commit takes back. A
     // number nobody holds (t3_ino_busy()) and a free slot: this cannot wait.
     if (!t3_lock(sbi, ino, 1)) return 0;
-    // Block allocations below roll back via the alloc log (armed by
-    // the create_entry() shell); the inode bit is freed by hand on
+    // Block allocations below roll back via the alloc log
+    // (create_entry_ex()); the inode bit is freed by hand on
     // each failure path since the log only tracks blocks.
 
     struct t3_inode node;
