@@ -693,7 +693,7 @@ static int corner_radius(const char *preset, enum utheme_round k) {
     r = 0;
     if (sl) r = atoi(staged_value(sl));
     else if (!usetting_get_int(KEY[k], &r)) r = utheme_radius_preset("small", k);
-    return r > 16 ? 16 : r < 0 ? 0 : r;
+    return r > 16 ? 16 : r < 0 ? UUI_CAPSULE : r;
 }
 
 static void corners_tile(struct ugfx_surface *s, int i, int x, int y, int w, int h, void *ctx) {

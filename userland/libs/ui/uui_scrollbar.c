@@ -123,11 +123,14 @@ static void fill_arrow_h(struct ugfx_surface *s, int x, int y, int w, int h,
 // hit() and the drag maths disagreeing about where the thumb is.
 static void sb_geometry(int y, int h, int total_lines, int visible_rows, int scroll_offset,
                          int *out_thumb_y, int *out_thumb_h, int *out_max_scroll,
-                         unsigned flags) {
+                         int bar_w, unsigned flags) {
     int max_scroll = total_lines > visible_rows ? total_lines - visible_rows : 0;
 
     int thumb_h = (total_lines > 0) ? h * visible_rows / total_lines : h;
-    if (thumb_h < UUI_SCROLLBAR_MIN_THUMB_H) thumb_h = UUI_SCROLLBAR_MIN_THUMB_H;
+    // The overlay bar draws its handle an inset short at each end; a
+    // theme's fills its slot.
+    int least = UUI_SCROLLBAR_MIN_THUMB_H + (themed() ? 0 : 2 * uui_scrollbar_thumb_inset(bar_w));
+    if (thumb_h < least) thumb_h = least;
     if (thumb_h > h) thumb_h = h;
 
     int track_range = h - thumb_h;
@@ -230,7 +233,7 @@ static int draw_themed(struct ugfx_surface *s, int x, int y, int w, int h,
     }
     if (fits) return 1;
     int tp, tl, ms;
-    sb_geometry(tky, tkh, total, visible, offset, &tp, &tl, &ms, flags);
+    sb_geometry(tky, tkh, total, visible, offset, &tp, &tl, &ms, thick, flags);
     record(s, x, y, w, h, tp, tl, tky, tkh, horiz);
     f = ustyle_face(USTYLE_SCROLL_THUMB, (flags & UUI_SCROLLBAR_HELD) ? UUI_STATE_PRESSED : UUI_STATE_REST);
     ustyle_draw(s, f, horiz ? tp : x, horiz ? y : tp, horiz ? tl : w, horiz ? h : tl, face);
@@ -275,7 +278,7 @@ void uui_scrollbar_draw_styled(struct ugfx_surface *s, int x, int y, int w, int 
     if (total_lines <= visible_rows) return; // it all fits -- no thumb
 
     int ty, th, ms;
-    sb_geometry(tky, tkh, total_lines, visible_rows, scroll_offset, &ty, &th, &ms, flags);
+    sb_geometry(tky, tkh, total_lines, visible_rows, scroll_offset, &ty, &th, &ms, thick, flags);
     // Inset each side so the track shows around the thumb -- that gap
     // is most of what reads as "modern" rather than "a grey block
     // filling a groove". Width-derived, so a wider bar gets a wider
@@ -315,7 +318,7 @@ enum uui_scrollbar_zone uui_scrollbar_hit(int x, int y, int w, int h,
     if (total_lines <= visible_rows) return UUI_SB_NONE;
 
     int ty, th, ms;
-    sb_geometry(tky, tkh, total_lines, visible_rows, scroll_offset, &ty, &th, &ms, flags);
+    sb_geometry(tky, tkh, total_lines, visible_rows, scroll_offset, &ty, &th, &ms, thick, flags);
     if (p < ty) return UUI_SB_ABOVE;
     if (p >= ty + th) return UUI_SB_BELOW;
     return UUI_SB_THUMB;
@@ -335,7 +338,7 @@ void uui_scrollbar_thumb_rect(int y, int h, int total_lines, int visible_rows,
     int tky, tkh, ms;
     sb_track(y, h, bar_w, flags, &tky, &tkh);
     sb_geometry(tky, tkh, total_lines, visible_rows, scroll_offset,
-                 out_thumb_y, out_thumb_h, &ms, flags);
+                 out_thumb_y, out_thumb_h, &ms, bar_w, flags);
 }
 
 int uui_scrollbar_offset_for_drag(int y, int h, int total_lines, int visible_rows,
@@ -345,7 +348,7 @@ int uui_scrollbar_offset_for_drag(int y, int h, int total_lines, int visible_row
     sb_track(y, h, bar_w, flags, &y, &h); // drag in TRACK coordinates
     // The 0 here is arbitrary: only thumb_h and max_scroll are used, and
     // the drag itself determines the new position.
-    sb_geometry(y, h, total_lines, visible_rows, 0, &ty, &th, &max_scroll, flags);
+    sb_geometry(y, h, total_lines, visible_rows, 0, &ty, &th, &max_scroll, bar_w, flags);
     if (max_scroll <= 0) return 0;
 
     int track_range = h - th;
@@ -369,15 +372,15 @@ int uui_scrollbar_offset_for_drag(int y, int h, int total_lines, int visible_row
 
 #define OVERLAY_THIN 3
 
-uint32_t uui_scrollbar_overlay_thumb(uint32_t ground, uint32_t ink, int wide) {
-    if (wide < 0) wide = 0;
-    if (wide > 255) wide = 255;
-    // At rest the outline grey; wide, a blend toward the ink.
-    return ugfx_blend(UTHEME_OUTLINE, ugfx_blend(ground, ink, 130), (uint8_t)wide);
+// What the bar's greys lean toward: the theme's outline, or the ink where the
+// ground is an app's own and the outline would vanish on it.
+static uint32_t overlay_tone(uint32_t ground, uint32_t ink) {
+    int d = ugfx_luminance(ground) - ugfx_luminance(UTHEME_OUTLINE);
+    return d > -40 && d < 40 ? ugfx_blend(ground, ink, 130) : UTHEME_OUTLINE;
 }
 
 int uui_scrollbar_overlay_width(void) {
-    int w = ugfx_char_h() - 1;
+    int w = ugfx_char_h() * 4 / 5;
     return ustyle_metric(USTYLE_M_SCROLLBAR, w < 8 ? 8 : w);
 }
 
@@ -393,34 +396,36 @@ void uui_scrollbar_draw_overlay(struct ugfx_surface *s, int x, int y, int w, int
     int tp, tl;   // the thumb along the scrolled axis -- the hit-test's own
     uui_scrollbar_thumb_rect(horiz ? x : y, horiz ? w : h, total_lines, visible_rows,
                              scroll_offset, &tp, &tl, bw, flags & UUI_SCROLLBAR_HORIZ);
-    int far = (horiz ? y + h : x + w) - 1;
 
-    // Thin: a 3 px thumb on the strip's far edge. Wide: a groove the
-    // run of the strip and EXACTLY the thumb's width -- the handle in a
-    // channel of its own size, no rim of grey beside it. Every `wide`
-    // between is the two blended, the groove fading in as it widens.
+    // Thin: a 3 px line on the strip's far edge. Wide: a pale groove and a
+    // handle of exactly its width, clear of the edge and of the strip's two
+    // ends by the inset. Every width between is the two blended, the groove
+    // fading in as it widens.
     //
-    // ALWAYS (desktop.scrollbars, the default) draws the wide SHAPE at
-    // rest and lets `wide` -- the pointer's nearness -- only darken the
-    // handle: Windows 11's "Always show scrollbars". The corners are the
-    // Scrollbars group's (desktop.corners).
-    int geo = utheme_scrollbars_always() && !(flags & UUI_SCROLLBAR_FLOATS) ? 255 : wide;
+    // ALWAYS (desktop.scrollbars, the default) draws the wide SHAPE at rest
+    // and lets `wide` -- the pointer's nearness -- only darken it.
+    int always = utheme_scrollbars_always() && !(flags & UUI_SCROLLBAR_FLOATS);
+    int geo = always ? 255 : wide;
     int r = utheme_radius(UTHEME_R_SCROLLBAR);
     int inset = uui_scrollbar_thumb_inset(bw);
     int tw = OVERLAY_THIN + (bw - 2 * inset - OVERLAY_THIN) * geo / 255;
-    // FLUSH with the strip's far edge at every width. An inset there left
-    // a one-pixel column that a widget's whole-rect focus ring painted
-    // only while the selection was scrolled away -- a gap that came and
-    // went with the scroll position.
-    int edge = far;
-    if (geo > 0) {
-        uint32_t gc = ugfx_blend(ground, ink, (uint8_t)(24 * geo / 255));
-        if (horiz) uui_fill_round_rect(s, x, edge - tw + 1, w, tw, r, gc);
-        else       uui_fill_round_rect(s, edge - tw + 1, y, tw, h, r, gc);
-    }
+    int in = inset * geo / 255;
+    int across = (horiz ? y + h : x + w) - in - tw;
+    // THE HANDLE IS DRAWN `in` SHORT OF ITS SLOT AT EACH END, and the slot is
+    // what is pressed and dragged: a pointer thrown at the strip's very end
+    // still takes it, and it moves by the pixels the pointer does.
     record(s, x, y, w, h, tp, tl, horiz ? x : y, horiz ? w : h, horiz);
-    uint32_t held = ugfx_blend(ground, ink, (flags & UUI_SCROLLBAR_HELD) ? 170 : 130);
-    uint32_t tc = ugfx_blend(UTHEME_OUTLINE, held, (uint8_t)wide);
-    if (horiz) uui_fill_round_rect(s, tp, edge - tw + 1, tl, tw, r, tc);
-    else       uui_fill_round_rect(s, edge - tw + 1, tp, tw, tl, r, tc);
+    tp += in;
+    tl -= 2 * in;
+    uint32_t tone = overlay_tone(ground, ink);
+    if (geo > 0) {
+        uint32_t gc = ugfx_blend(ground, tone, (uint8_t)((38 + 21 * wide / 255) * geo / 255));
+        if (horiz) uui_fill_round_rect(s, x + in, across, w - 2 * in, tw, r, gc);
+        else       uui_fill_round_rect(s, across, y + in, tw, h - 2 * in, r, gc);
+    }
+    // The thin line rests at the full tone: 3 px of the paler grey is lost.
+    uint32_t tc = (flags & UUI_SCROLLBAR_HELD) ? UTHEME_ACCENT
+                : ugfx_blend(ground, tone, (uint8_t)(always ? 170 + 85 * wide / 255 : 255));
+    if (horiz) uui_fill_round_rect(s, tp, across, tl, tw, r, tc);
+    else       uui_fill_round_rect(s, across, tp, tw, tl, r, tc);
 }

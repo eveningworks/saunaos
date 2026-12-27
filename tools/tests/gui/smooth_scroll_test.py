@@ -170,11 +170,12 @@ def run(dbg, qmp, res):
         res.check("the icons pane still reports its rect", pane_rect is not None)
         if pane_rect:
             px, py, pw, ph = pane_rect
-            # The overlay bar's resting thumb: 3 px on the strip's far
-            # edge, in the theme's outline grey (ui/uui_sbar.h).
-            bx = c["x"] + px + pw - 2
+            # The resting handle on the pane's white, a column inside it:
+            # two thirds of the way to the theme's outline grey
+            # (uui_scrollbar_draw_overlay()).
+            bx = c["x"] + px + pw - 7
             thumb = [y for y in range(c["y"] + py, c["y"] + py + ph)
-                     if im.getpixel((bx, y)) == (150, 155, 165)]
+                     if all(abs(a - b) <= 3 for a, b in zip(im.getpixel((bx, y)), (185, 188, 195)))]
             res.check("the thumb is on screen in its known colour", len(thumb) > 8, f"rows={len(thumb)}")
             if len(thumb) > 8:
                 ty = thumb[0] + 6

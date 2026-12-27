@@ -24,7 +24,7 @@ Geometry from `gui widgets`; pixels from settled screendumps.
 """
 
 RUNNER = {
-    "covers": "desktop.titlebar changes an open window's bar; desktop.corners reaches an open app's button corner; desktop.scrollbars draws the groove at rest, flush with the edge",
+    "covers": "desktop.titlebar changes an open window's bar; desktop.corners reaches an open app's button corner; desktop.scrollbars draws the groove at rest, clear of the edge",
 }
 
 import os
@@ -124,8 +124,8 @@ def main():
     lb = dbg.widgets("First-boot setup").get("layouts")
     if not check("the Keyboard step reports its layout list", lb is not None):
         return finish()
-    bx = lb["screen"]["x"] + lb["w"] - 4
-    by = lb["screen"]["y"] + lb["h"] - 6     # low in the bar, below the thumb at the top
+    bx = lb["screen"]["x"] + lb["w"] - 7
+    by = lb["screen"]["y"] + lb["h"] - 12    # low in the bar, below the thumb at the top
     dbg.move(10, 10)
     setting(dbg, "desktop.scrollbars", "always", machine=True)
     al = pixel(qmp, shot, bx, by)
@@ -135,8 +135,8 @@ def main():
     setting(dbg, "desktop.scrollbars", "always", machine=True)
     check("Always draws the groove at rest; When pointed at leaves the field white there",
           luminance(au) - luminance(al) > 4 and luminance(au) > 245, f"always {al} auto {au}")
-    check("the bar is flush with the list's far edge -- no column of field between",
-          abs(luminance(edge) - luminance(al)) <= 4, f"edge {edge} groove {al}")
+    check("the groove stands clear of the list's far edge: the field is white there",
+          luminance(edge) > 245, f"edge {edge} groove {al}")
     return finish()
 
 

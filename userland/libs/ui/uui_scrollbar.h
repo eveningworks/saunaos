@@ -16,6 +16,7 @@ extern "C" {
 
 // --- scrollbar --------------------------------------------------------
 
+// As drawn: the overlay bar's slot for it is an inset longer at each end.
 #define UUI_SCROLLBAR_MIN_THUMB_H 16
 
 // Optional stepper arrows at each end, as Vivaldi and the older
@@ -110,7 +111,7 @@ void uui_scrollbar_draw_styled(struct ugfx_surface *s, int x, int y, int w, int 
                                 uint32_t track_bg, uint32_t thumb_bg, unsigned flags,
                                 const struct uui_scrollbar_style *style);
 
-// The thumb is held by a drag: the overlay bar draws it darker.
+// The thumb is held by a drag: the overlay bar draws it in the accent.
 #define UUI_SCROLLBAR_HELD   0x04
 // The bar floats OVER content it does not reserve (the Terminal's last
 // column): it stays thin at rest even under desktop.scrollbars=always,
@@ -119,12 +120,14 @@ void uui_scrollbar_draw_styled(struct ugfx_surface *s, int x, int y, int w, int 
 
 // THE OVERLAY BAR, Windows 11's and Plasma's -- the Start menu's, which
 // draws through this:
-// a thin thumb on the strip's far edge at rest, and the groove with a
-// full thumb while the pointer is on the strip or a drag holds it.
+// a thin thumb on the strip's far edge at rest, and a round groove with a
+// handle its width, clear of the strip's edges, while the pointer is on the
+// strip or a drag holds it.
 // `wide` is how far between the two, 0..255, so a caller may ease it;
 // 255 on hover and 0 off is the plain version. Nothing at all is drawn
-// when everything fits. Drawn over `ground`, in `ink`'s family, so it
-// follows a dark document as well as a light one. Hit-testing and
+// when everything fits. Drawn over `ground` in greys toward the theme's
+// outline (`ink` where the two are too near), so it follows a dark
+// document as well as a light one. Hit-testing and
 // dragging are the functions below, unchanged: the strip is the target
 // whatever its look.
 void uui_scrollbar_draw_overlay(struct ugfx_surface *s, int x, int y, int w, int h,
@@ -136,8 +139,6 @@ void uui_scrollbar_draw_overlay(struct ugfx_surface *s, int x, int y, int w, int
 // returns; passing its own top draws the thumb MIRRORED and runs the track clicks and the drag backwards.
 // Embed uui_sbar, which does this inside, or call this: it is its own inverse, and clamps.
 int uui_scrollbar_flip(int total, int visible, int offset);
-// The overlay thumb's colour at `wide` -- for a test reading its pixels.
-uint32_t uui_scrollbar_overlay_thumb(uint32_t ground, uint32_t ink, int wide);
 // The theme draws the bar: across the whole strip, trough and all, at every
 // moment -- so it covers what is under it, and a widget that lets the thin
 // bar float over its rows gives this one a strip of its own.
@@ -159,7 +160,7 @@ int  uui_scrollbar_press_end(void);
 int  uui_scrollbar_press_motion(int px, int py, int held);
 int  uui_scrollbar_press_over(void);
 
-// The overlay strip's width: a row less than a line, in the face
+// The overlay strip's width: four fifths of a line, in the face
 // selected -- measure it in the interface face.
 int uui_scrollbar_overlay_width(void);
 

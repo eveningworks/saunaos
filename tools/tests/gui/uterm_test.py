@@ -56,11 +56,11 @@ SPAWN_TIMEOUT_S = 15.0
 BG = (0x23, 0x26, 0x29)
 FG = (0xFC, 0xFC, 0xFC)
 
-# The toolkit's overlay bar (ui/uui_sbar.h) over the page: its groove is
-# the page blended 24/255 toward the text, its resting thumb the theme's
-# outline grey (uui_scrollbar_draw_overlay()).
-TRACK = tuple(b + (f - b) * 24 // 255 for b, f in zip(BG, FG))
+# The toolkit's overlay bar (ui/uui_sbar.h) over the page: its resting thumb
+# is the theme's outline grey, and its groove under the pointer the page
+# blended 59/255 toward that (uui_scrollbar_draw_overlay()).
 THUMB_REST = (150, 155, 165)
+TRACK = tuple(b + (f - b) * 59 // 255 for b, f in zip(BG, THUMB_REST))
 
 HEX = {" ": "0x20", "/": "0x2f", ".": "0x2e", "-": "0x2d", "_": "0x5f", ">": "0x3e"}
 
@@ -229,7 +229,7 @@ def bar_run(qmp, tmp, name, box):
 def ink(qmp, tmp, name, box, thresh=30):
     """Non-background pixels in the box -- a proxy for how much text is
     on screen, which is all this test needs. `thresh` is how far from the
-    page a pixel must be; the scrollbar's track sits 18 units off Slate's
+    page a pixel must be; the scrollbar's track sits 27 units off Slate's
     page, so a check about the track asks for less."""
     from PIL import Image
     p = os.path.abspath(os.path.join(tmp, name))
@@ -1708,8 +1708,11 @@ def check_scrollbar(dbg, qmp, tmp, res):
     # THE GRID KEEPS THE COLUMN: the bar floats, so at rest the text runs
     # on under where the hovered bar will be -- left of the resting thumb,
     # inside the bar's rect. A grid that reserved the strip leaves that
-    # band blank. dmesg's lines are long enough to reach the last column.
+    # band blank. Two typed rows with no space in them reach the last column.
+    type_text(dbg, "w" * (2 * (layout_field(dbg, "cols") or 80)))
     under = ink(qmp, tmp, "sb_under.png", (box[0], box[1], box[2] - 6, box[3]))
+    key(dbg, "0x03")   # Ctrl-C: the line is dropped
+    dbg.settle()
     res.check("s2d. at rest the text reaches under the bar -- the grid kept the column",
               under > 20, f"{under} text px under the bar, left of its resting thumb")
 

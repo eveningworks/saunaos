@@ -250,22 +250,6 @@ work is a panel that hosts their controls (the sliders already live in
 `tray_slider_popup.c`) plus a tray item that stands for several; the
 styles themselves need nothing.
 
-### The standard scroll bar, a round handle in a pale round groove -- picked, B of three mockups
-
-Picked 2026-12-27 ("it looks too simplish now"). The figures, at the ASUS's 125%, in a 15 px strip:
-
-- handle and groove both 11 px wide with round ends, 2 px clear of the edge and of the strip's two ends;
-- groove `#eff0f3`, `#e6e8ec` under the pointer; handle `#b7bcc6`, `#949aa6` under the pointer, THE ACCENT while held. As
-  blends of the ground and the ink, so the dark theme and a coloured ground follow.
-
-All of it is `uui_scrollbar_draw_overlay()` (`libs/ui/uui_scrollbar.c`); it is flush with the strip's far edge today on
-purpose, as a one-pixel column there showed a whole-widget focus ring only while the selection was off screen -- look at the
-File Manager's `/bin` list again once the gap is back. Its corners are the setting `desktop.corners.scrollbars`, 3 px at Small:
-round ends need another default or a "round" value, in the presets too. `desktop.scrollbars=auto` still rests as a thin line;
-the bars that float (the Terminal, a sidebar) rest thin; Classic 95 draws its own (`draw_themed()`) and must not move. The kernel's
-own bar is not this one. `scrollbar_test.py`, `scroll_test.py`, `corners_test.py` and the `sbar` and `scroll` host cases read
-its pixels; the hit zones stay the whole strip. `docs/gui-guidelines.md`, "Scrollbars", point 0 says the old look.
-
 ### A disk's and a share's Properties in cards, with what is on the disk -- picked, A of two mockups
 
 Picked 2026-12-27; it is the window Properties opens for a mount point (`vol_main()`, `apps/apps/properties/properties.c`),

@@ -122,7 +122,7 @@
 - [ONE SCROLLBAR LOOK: `uui_scrollbar_draw_overlay()`](#one-scrollbar-look-uui_scrollbar_draw_overlay)
   - A scrolling view draws the OVERLAY bar
   - The column under an overlay bar is the PAGE's colour
-  - The bar is FLUSH with its strip's far edge at every width
+  - The handle is drawn an INSET INSIDE ITS SLOT, and the slot is what is pressed
   - `utheme_scrollbars_always()` changes the SHAPE, never the hover
 - [A SCROLLING VIEW EMBEDS `uui_sbar`, AND ROUTES ITS POINTER THROUGH IT FIRST](#a-scrolling-view-embeds-uui_sbar-and-routes-its-pointer-through-it-first)
   - The widget owns the position; `uui_sbar` owns the bar
@@ -1859,13 +1859,13 @@ main()'s local.
   `UUI_SCROLLBAR_HELD` while a drag holds the thumb.
 - **The column under an overlay bar is the PAGE's colour**, painted by
   the app: the bar draws only its thumb and groove.
-- **The bar is FLUSH with its strip's far edge at every width.** An inset
-  there left a one-pixel column of field that a whole-widget focus ring
-  painted only while the selection was scrolled away -- a gap that came
-  and went with the scroll position. `tools/tests/gui/corners_test.py` checks it.
+- **The handle is drawn an INSET INSIDE ITS SLOT, and the slot is what is
+  pressed**: the whole strip across, and to its very end. A test that reads
+  the bar's pixels reads the middle of the strip -- its last two columns are
+  the field's (`sbar_uitest.c`, `tools/tests/gui/corners_test.py`).
 - **`utheme_scrollbars_always()` changes the SHAPE, never the hover**:
   under Always the geometry is the wide one at rest and `wide` only
-  darkens the thumb, so a test of hover still sees it.
+  darkens the groove and the thumb, so a test of hover still sees it.
 
 ## A SCROLLING VIEW EMBEDS `uui_sbar`, AND ROUTES ITS POINTER THROUGH IT FIRST
 

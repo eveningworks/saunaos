@@ -73,10 +73,11 @@ ENTER = "0x0d"
 
 # THE OVERLAY BAR (ui/uui_scrollbar.h's uui_scrollbar_draw_overlay):
 # groove and thumb at rest under Always (the default), a thin thumb at
-# rest under Automatically, the full width under the pointer. The thumb is a blend toward the text ink, the
-# groove only a faint one, the ground the document's white -- so "a
-# thumb pixel" is anything darker than THUMB_MAX.
-THUMB_MAX = 190
+# rest under Automatically, the full width under the pointer. Thumb and
+# groove are the document's white blended toward the outline grey: the
+# thumb's brightest channel is 195 at rest, the groove's 236 under the
+# pointer, and THUMB_MAX stands between.
+THUMB_MAX = 215
 
 # Enough lines to give the thumb real travel: ~20 rows are visible, so
 # this leaves a thumb about a fifth of the track with the rest to move
@@ -110,9 +111,7 @@ class Bar:
 
     @property
     def cx(self):
-        # The overlay thumb hugs the strip's far edge, so its middle is
-        # there rather than at the strip's centre.
-        return self.x + self.w - 6
+        return self.x + self.w // 2
 
 
 def shot(qmp, tmp, name):

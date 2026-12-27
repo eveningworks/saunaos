@@ -210,7 +210,7 @@ int utheme_focus_w(void)   { return ugfx_px(2); }   // a stroke stays 1 px; the 
 
 static const int PRESET[][UTHEME_R_COUNT] = {
     /* square */ { 0, 0, 0, 0, 0 },
-    /* small  */ { 4, 8, 8, 4, 3 },                       // Windows 11's
+    /* small  */ { 4, 8, 8, 4, UUI_CAPSULE },             // Windows 11's
     /* medium */ { 4, 10, 8, 8, UUI_CAPSULE },            // the look before the setting
     /* round  */ { 8, 14, 12, 10, UUI_CAPSULE },
 };

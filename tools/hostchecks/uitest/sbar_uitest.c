@@ -13,6 +13,7 @@
 #include "uitest.h"
 #include "ui/uui_sbar.h"
 #include "ui/uui_scrollbar.h"
+#include "ui/utheme.h"
 
 #define X 200
 #define Y 40
@@ -33,6 +34,83 @@ static int thumb_y(const struct uui_sbar *b, int *th) {
                              (b->total - b->visible) - b->top, &ty, &h, b->w, 0);
     if (th) *th = h;
     return ty;
+}
+
+// --- the look: a handle in a pale groove, clear of the strip's edges --------
+#define LW 40
+#define LH 200
+#define GROUND 0xFFFFFFu
+static uint32_t g_px[LW * LH];
+static struct ugfx_surface g_look = { .pixels = g_px, .w = LW, .h = LH };
+
+// Row or column `line` of the bar drawn at the top of its content, across:
+// the first and last pixel that is not the ground, as first * 1000 + last;
+// -1 for none. `along` runs down the strip.
+static int extent(int horiz, int line, int lo, int hi, int down) {
+    int a = -1, z = -1;
+    for (int i = lo; i < hi; i++) {
+        int x = down ? line : i, y = down ? i : line;
+        if (horiz) { int t = x; x = y; y = t; }
+        if ((g_px[y * LW + x] & 0xFFFFFF) != GROUND) { if (a < 0) a = i; z = i; }
+    }
+    return a < 0 ? -1 : a * 1000 + z;
+}
+
+static void bar(int w, int len, int horiz, int wide, unsigned flags) {
+    for (int i = 0; i < LW * LH; i++) g_px[i] = GROUND;
+    int total = 100, vis = 40, off = horiz ? 0 : total - vis;
+    uui_scrollbar_draw_overlay(&g_look, 0, 0, horiz ? len : w, horiz ? w : len, total, vis, off,
+                               GROUND, UTHEME_TEXT, wide, flags | (horiz ? UUI_SCROLLBAR_HORIZ : 0));
+}
+
+static uint32_t mid(int w, int y) { return g_px[y * LW + w / 2] & 0xFFFFFF; }
+
+static void look(void) {
+    int w = uui_scrollbar_overlay_width(), in = uui_scrollbar_thumb_inset(w), edges = in * 1000 + w - in - 1;
+    uitest_setting("desktop.scrollbars", "always");
+    utheme_settings_reload();
+
+    bar(w, LH, 0, 0, 0);
+    oki("handle and groove are clear of the strip's sides", extent(0, 40, 0, w, 0), edges);
+    oki("...the groove as wide as the handle", extent(0, LH - 40, 0, w, 0), edges);
+    oki("...and clear of the strip's two ends", extent(0, w / 2, 0, LH, 1), in * 1000 + LH - in - 1);
+    // The arc's own corner pixel, of the handle at the top and the groove at the foot.
+    oki("both ends are round", (g_px[in * LW + in] & 0xFFFFFF) == GROUND &&
+                               (g_px[(LH - in - 1) * LW + in] & 0xFFFFFF) == GROUND, 1);
+    uint32_t rest = mid(w, 40), groove = mid(w, LH - 40);
+    bar(w, LH, 0, 255, 0);
+    uint32_t hover = mid(w, 40), hgroove = mid(w, LH - 40);
+    oki("under the pointer handle and groove darken", ugfx_luminance(hover) < ugfx_luminance(rest) &&
+                                                      ugfx_luminance(hgroove) < ugfx_luminance(groove), 1);
+    oki("...the handle well clear of its groove, at rest too",
+        ugfx_luminance(groove) - ugfx_luminance(rest) > 40, 1);
+    bar(w, LH, 0, 255, UUI_SCROLLBAR_HELD);
+    oki("held, the handle is the accent", (int)mid(w, 40), (int)(UTHEME_ACCENT & 0xFFFFFF));
+    oki("...and its groove is not", (int)mid(w, LH - 40), (int)hgroove);
+
+    bar(w, LW, 1, 0, 0);
+    oki("lying down, it is clear of the strip's long sides alike", extent(1, 10, 0, w, 0), edges);
+
+    // The thin line of a bar that floats, or of Automatically: on the edge,
+    // no groove -- a margin 3 px wide is all it may cover.
+    bar(w, LH, 0, 0, UUI_SCROLLBAR_FLOATS);
+    oki("a floating bar at rest is 3 px on the strip's far edge", extent(0, 40, 0, w, 0), (w - 3) * 1000 + w - 1);
+    oki("...with no groove", extent(0, LH - 40, 0, w, 0), -1);
+    bar(w, LH, 0, 255, UUI_SCROLLBAR_FLOATS);
+    oki("...and grows into the same bar", extent(0, 40, 0, w, 0), edges);
+
+    // A page as grey as the theme's outline: an app's own ground.
+    uint32_t grey = UTHEME_OUTLINE & 0xFFFFFF;
+    uui_scrollbar_draw_overlay(&g_look, 0, 0, w, LH, 100, 40, 60, grey, UTHEME_TEXT, 0, 0);
+    int d = ugfx_luminance(mid(w, 40)) - ugfx_luminance(grey);
+    oki("on a ground as grey as the outline it still shows", d > 25 || d < -25, 1);
+
+    // The slot is the target: its first and last pixel take the handle, which
+    // is drawn short of them.
+    oki("the strip's very end takes the handle", uui_scrollbar_hit(0, 0, w, LH, 100, 40, 60, w - 1, 0, 0), UUI_SB_THUMB);
+    int ty, th;
+    uui_scrollbar_thumb_rect(0, LH, 100000, 10, 0, &ty, &th, w, 0);
+    oki("a long list's handle is drawn no shorter than the least", th - 2 * in, UUI_SCROLLBAR_MIN_THUMB_H);
 }
 
 int main(int argc, char **argv) {
@@ -108,5 +186,6 @@ int main(int argc, char **argv) {
     oki("content that fits shows no bar", uui_sbar_shown(&b), 0);
     oki("...and a press there is not the bar's", uui_sbar_press(&b, bx, Y + 10), 0);
 
+    look();
     return uitest_end();
 }

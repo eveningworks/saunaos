@@ -1354,7 +1354,8 @@ static void draw_document(struct ugfx_surface *s, int focused) {
                                    utext_widest_line(T, tw, th), doc_cols(tw), T->hscroll,
                                    UTHEME_WHITE, UTHEME_TEXT,
                                    (g_hbar_hot || g_hbar_drag) ? 255 : 0,
-                                   NP_SCROLLBAR_FLAGS | UUI_SCROLLBAR_HORIZ);
+                                   NP_SCROLLBAR_FLAGS | UUI_SCROLLBAR_HORIZ |
+                                   (g_hbar_drag ? UUI_SCROLLBAR_HELD : 0));
     }
     // The splitter's band on the page's white rather than the window grey
     // -- it draws only its hairline at rest.

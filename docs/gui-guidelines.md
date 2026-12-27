@@ -368,14 +368,15 @@ clamps, and dragging back returns along the same path -- no accumulated
 drift.
 
 **0. It is the OVERLAY BAR** (`uui_scrollbar_draw_overlay()`, Windows
-11's and Plasma's, approved 2026-10-04): a groove the strip's length and
-a thumb EXACTLY its width, flush with the strip's far edge -- no rim of
-grey beside the thumb, no column of field outside it. **`desktop.scrollbars`
+11's and Plasma's; this look picked 2026-12-27): a pale round groove and a
+round thumb EXACTLY its width, both clear of the strip's far edge and of its
+two ends (`uui_scrollbar_thumb_inset()`) -- no rim of groove beside the
+thumb. Held, the thumb is the accent. **`desktop.scrollbars`
 decides when it shows**: Always (the default, Windows 11's "Always show
 scrollbars") draws groove and thumb at rest and the pointer only darkens
-the thumb; Automatically keeps a 3 px thumb at rest that widens under the
-pointer. Its corners are the Scrollbars group's (`utheme_radius()`, 3 px
-at Small). No arrows. The strip is `uui_scrollbar_overlay_width()`, a row less than
+them; Automatically keeps a 3 px thumb at rest that widens under the
+pointer. Its corners are the Scrollbars group's (`utheme_radius()`, fully round
+at Small). No arrows. The strip is `uui_scrollbar_overlay_width()`, four fifths of
 a line, measured in the interface face, and it is RESERVED: the content
 stops short of it, so the thumb never covers text (chosen over a bar
 floating on the content, 2026-10-10) -- except the Terminal, whose resting
@@ -405,7 +406,9 @@ convention -- macOS offers it as an option, KDE as `scrollbarLeftClick`
 Proportional sizing alone makes the thumb vanish on long content, and a
 0px thumb is a control you cannot grab at all.
 
-**5. The hit area and the drawn thumb are the same rectangle.** They
+**5. The hit area and the drawn thumb come from the same rectangle.** The
+thumb's slot is the target -- the whole strip across, to its very end --
+and the overlay bar draws the thumb an inset inside it on every side. They
 must come from one geometry function -- `sb_geometry()` here, which
 draw, hit-test and the drag maths all call. Two derivations is the
 classic way a scrollbar ends up drawing in one place and responding in

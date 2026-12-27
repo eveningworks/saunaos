@@ -344,7 +344,7 @@ void uui_loglist_draw(struct ugfx_surface *s, const void *w) {
         draw_row(s, l, &c, r, ry, rbg);
         utheme_select_end(begun);
     }
-    // The overlay bar, with every ERROR's place marked on its edge -- a
+    // The overlay bar, with every ERROR's place marked in its groove -- a
     // long log's problems are findable from the scrollbar.
     int n = l->set->view_count;
     uui_scrollbar_draw_overlay(s, c.bar_x, y0, c.bar_w, vh, n, visible(l),
@@ -353,10 +353,11 @@ void uui_loglist_draw(struct ugfx_surface *s, const void *w) {
                                l->thumb_grab >= 0 ? UUI_SCROLLBAR_HELD : 0);
     if (n > visible(l)) {
         uint32_t red = utheme_severity(UTHEME_SEV_ERROR);
+        int in = uui_scrollbar_thumb_inset(c.bar_w);   // inside the groove, clear of its round ends
         for (int r = 0; r < n; r++) {
             if (ulog_severity(l->set->lines[l->set->view[r]].level) != UTHEME_SEV_ERROR) continue;
-            int y = y0 + (int)((long long)r * vh / n);
-            ugfx_fill_rect(s, c.bar_x + c.bar_w - 3, y, 3, 2, red);
+            int y = y0 + 2 * in + (int)((long long)r * (vh - 4 * in - 2) / n);
+            ugfx_fill_rect(s, c.bar_x + 2 * in, y, c.bar_w - 4 * in, 2, red);
         }
     }
     ugfx_clip_restore(s, &saved);

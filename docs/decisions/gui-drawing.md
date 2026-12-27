@@ -1430,10 +1430,13 @@ text size either.
 **Always shows the wide shape at rest; hover only darkens the thumb.**
 The geometry no longer moves under the pointer, so nothing reflows and
 the thumb is a fixed target; Automatically keeps the 2026-10-04 overlay
-behaviour for anyone who preferred it. The bar sits flush with its
-strip's far edge -- an inset left a column that a whole-widget focus
-ring filled only while the selection was off-screen, which read as a
-gap that came and went with scrolling.
+behaviour for anyone who preferred it.
+
+**The bar's look, 2026-12-27.** The flat slab against the edge was "too
+simplish"; of three mockups (a slim handle with no groove, a round handle in
+a pale round groove, Windows 11's with arrows) the second was picked: clear
+of the edge and the strip's ends, in the accent while held. So Small rounds
+a scrollbar fully, though its other groups stay Windows' 4 and 8.
 
 ## A theme is a bundle of colour roles, a few code-drawn frame styles and the settings it carries -- not artwork
 

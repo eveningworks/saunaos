@@ -294,8 +294,8 @@ from the default (a sound card, a USB mouse, `--reboot`).
   height, its page unmoved in size; About's Close button's corner pixel is its own edge under
   Square and the window behind it under Small, changed in the OPEN app;
   First-boot setup's layout list at rest shows the groove under Always
-  and plain field under Automatically, and the bar's far column is the
-  groove (an inset left a one-pixel gap there). In `gui_regress.py` as
+  and plain field under Automatically, and the list's far column is
+  the field's, the groove standing clear of it. In `gui_regress.py` as
   `corners`.
 - **`fbs_test.py`** -- First-boot setup, on a guest whose image is
   pre-marked: `firstboot --boot` opens nothing, `fbs again` then makes it

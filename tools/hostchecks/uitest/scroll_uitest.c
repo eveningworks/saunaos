@@ -19,6 +19,7 @@
 #include "keyboard.h"
 #include "base/ulogset.h"
 #include "base/uemojidata.h"
+#include "ui/uui_scrollbar.h"
 #include "ui/uui_appcard.h"
 #include "ui/uui_cliplist.h"
 #include "ui/uui_sumlist.h"
@@ -34,12 +35,12 @@
 #define W 460
 #define H 320
 
-// (top, bottom) of the thumb in the strip at the rect's right edge, rows
+// (top, bottom) of the thumb down the middle of the strip at the rect's right edge, rows
 // from wy; 0 when there is none. The column's commonest colour is the
 // ground; the thumb is the longest run of anything clearly different --
 // scroll_test.py's rule, so the two agree on what "the thumb" is.
 static int thumb(struct uitest_win *win, int wx, int wy, int ww, int wh, int *t0, int *t1) {
-    int x = wx + ww - 2;
+    int x = wx + ww - uui_scrollbar_overlay_width() / 2;   // the bar stands clear of the edge
     uint32_t col[1024] = { 0 };
     int n = wh < 1024 ? wh : 1024;
     if (n <= 0) return 0;

@@ -637,6 +637,11 @@ CONTROLS = [
      "return b->horiz ? b->top : max_top(b) - b->top;",
      "return b->top;",
      ["sbar", "scroll", "tree_reorder", "treebar", "orderlist"]),
+    # The bar flush with its strip again: handle and groove against the edge.
+    ("userland/libs/ui/uui_scrollbar.c",
+     "    int in = inset * geo / 255;",
+     "    int in = 0;",
+     ["sbar"]),
     # uui_grid's painter handed its from-the-top scroll raw, as three
     # widgets once did: the Retro Launcher's mirrored thumb.
     ("userland/libs/ui/uui_grid.c",

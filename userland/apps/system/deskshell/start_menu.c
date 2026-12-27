@@ -585,7 +585,7 @@ int start_menu_text_at(int mx, int my) {
 // from the BOTTOM (a scrollback), this list from the top: sb_offset()
 // is the one conversion.
 static int sb_rect(const struct sm_layout *L, int *x, int *y, int *w, int *h) {
-    int bw = ugfx_char_h() - 1;
+    int bw = uui_scrollbar_overlay_width();
     *w = bw;
     *x = L->x + L->w - 1 - sm_pill_inset() - bw;
     *y = L->main_y + SM_INSET;

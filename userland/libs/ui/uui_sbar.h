@@ -49,7 +49,7 @@ struct uui_sbar {
 #define UUI_SBAR_REDRAW 0x4   // the bar looks different (hover, a grab)
 
 void uui_sbar_init(struct uui_sbar *b);
-// The reserved strip's width: a row less than a line, in the interface face.
+// The reserved strip's width (uui_scrollbar_overlay_width()), in the interface face.
 int  uui_sbar_width(void);
 // Where the strip is. A widget reserves it only while uui_sbar_shown().
 // The width is taken HERE, in whatever face is selected -- so place it
