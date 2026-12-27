@@ -10,8 +10,8 @@
 // unreflected and feeds the length in at the end, so the two disagree on
 // every input. `/bin/sum -a crc32` prints this one.
 //
-// Table-less, a bit at a time. The GPT header is ~92 bytes, and the one
-// caller that hashes whole files is bounded by the disk.
+// Eight bytes a step over constant tables (8 KiB): a .zip's or a PNG's
+// check is then a small part of unpacking it, where a bit at a time was half.
 
 uint32_t kcrc32(const void *data, size_t len);
 
