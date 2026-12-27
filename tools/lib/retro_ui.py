@@ -156,7 +156,8 @@ def pick(dbg, open_it, *path):
 
 
 def more_menu(dbg, *path):
-    """The page's menu beside Run, and an item of it: 0 trace, 1 skip, 2 DOS prompt (a separator counts one)."""
+    """The page's menu beside Run, and an item of it: 0 trace, 1 skip, 2 DOS prompt, 4 Rename,
+    7 main program, 8 One entry (a separator counts one)."""
     return pick(dbg, lambda: dbg.click(*dbg.widget_center("run-more", TITLE)), *path)
 
 

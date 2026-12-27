@@ -13,8 +13,9 @@ Games, `mus1` and `mus2` (a PLAY.COM each: one player in two music disks' folder
   - X.COM's right-click menu, Category > Games, puts its folder there: `folder4_cat=Games`, the row under Games/;
   - dragging: X.COM dropped ONTO the closed Music disks is in it; Music disks dragged into the gap above Games moves
     its three folders ahead as one block; Space game dragged between All and Music disks leaves Games for none;
-  - SEPARATE PROGRAMS: Show each program in its folder turns a game's row into a heading with its programs, kept as
-    `mains=*:folder`, and One entry for its folder undoes it;
+  - SEPARATE PROGRAMS: One entry for this folder unticked turns a game's row into a heading with its programs, kept
+    as `mains=*GAME:folder`; the page's Undo takes that back, and so does the item, from any of its programs' pages:
+    the game is the one it was, by the file kept, or by the rule where an older launcher kept none;
   - NESTED categories, six more folders with paths in folderN_cat (Games/Shooters, Games/Shooters/Retro, Games/RPG,
     Games, Demos, none): the sidebar nests them, a category as its full path ("Games/Shooters/"); choosing Games
     lists every program in it or below it (4, not Demos'), Games/Shooters its two; Left on Games hides everything
@@ -212,14 +213,42 @@ def main():
     p = poll(lambda: page(dbg), 6, 0.2)
     res.check("...it is behind the page's Other programs link", p is not None and "others" in p["links"], f"{p}")
     more_menu(dbg, 8)
-    res.check("Show each program in its folder: the folder is a heading over its two programs",
+    res.check("One entry for this folder unticked: the folder is a heading over its two programs",
               wait_rows(dbg, apart) is not None, f"{rows(dbg)}")
-    res.check("...and that is kept: mains=*:games1", state_has(f"*:{FIX}/games1"), cat(STATE).strip())
+    res.check("...and that is kept, with the game it was: mains=*HELLO.COM:games1",
+              state_has(f"*HELLO.COM:{FIX}/games1"), cat(STATE).strip())
+    p = page(dbg)
+    res.check("...and its page says so, with Undo", p and "undo" in p["links"]
+              and p["notices"] == ["Space game's programs are now shown separately."], f"{p}")
+    click_link(dbg, "undo")
+    ok = wait_rows(dbg, one) is not None
+    p = poll(lambda: (lambda q: q if q and not q["notices"] else None)(page(dbg)), 6, 0.2)
+    res.check("Undo: one entry again, the bar gone and nothing kept of the folder",
+              ok and p and "mains=" not in cat(STATE), f"{rows(dbg)} {page(dbg)} {cat(STATE).strip()}")
+
+    # From Setup's page: the game is the one it was, not the program the menu was opened on.
+    def setup_then_tick(why):
+        p = click_row(dbg, "SETUP.COM")
+        more_menu(dbg, 8)
+        ok = wait_rows(dbg, one) is not None
+        res.check(why, ok and p and p["file"] == "SETUP.COM", f"{rows(dbg)} {p} {cat(STATE).strip()}")
+    more_menu(dbg, 8)
+    wait_rows(dbg, apart)
+    setup_then_tick("ticked on SETUP.COM's page: Space game is the entry again, not SETUP.COM")
+    dbg.close_window(TITLE)
+    state = [ln for ln in cat(STATE).splitlines() if "=" in ln and not ln.startswith("mains=")]
+    dbg.write_lines(STATE, state + [f"mains=*:{FIX}/games1"])
+    open_launcher(dbg)
+    wait_rows(dbg, apart)
+    setup_then_tick("...and where an older launcher kept no game, the rule finds it")
+    click_row(dbg, "Space game")
+    more_menu(dbg, 8)
+    wait_rows(dbg, apart)
     # The folder listed, then one of its programs' page: the list Esc goes back to is gone once it is one entry.
     click_row(dbg, "games1:")
     click_row(dbg, "Space game")
-    more_menu(dbg, 9)
-    res.check("One entry for its folder undoes it", wait_rows(dbg, one) is not None, f"{rows(dbg)}")
+    more_menu(dbg, 8)
+    res.check("One entry for this folder ticked undoes it", wait_rows(dbg, one) is not None, f"{rows(dbg)}")
     dbg.key(K_ESC)
     res.check("...and Esc still leaves the page, for All", poll(lambda: page(dbg) is None, 6, 0.2), f"{page(dbg)}")
 

@@ -19,10 +19,9 @@ menu #bar {
         item "Rename..." command=prog_rename
         separator
         // A folder whose programs are one game has one entry (mains.c);
-        // these say otherwise.
+        // these say otherwise. The second is ticked while it has.
         item "Make this the main program" command=make_main
-        item "Show each program in its folder" command=separate
-        item "One entry for its folder" command=one_entry
+        item "One entry for this folder" command=one_entry
         separator
         item "Refresh" command=refresh accel="F5"
         separator
@@ -89,8 +88,7 @@ menu #run {
     item "Category" command=category
     separator
     item "Make this the main program" command=make_main
-    item "Show each program in its folder" command=separate
-    item "One entry for its folder" command=one_entry
+    item "One entry for this folder" command=one_entry
     separator
     item "Remove its folder from the list" command=remove
 }

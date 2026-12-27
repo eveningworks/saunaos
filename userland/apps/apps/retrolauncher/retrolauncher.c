@@ -146,7 +146,7 @@ enum { CMD_RUN = 1, CMD_ADD, CMD_REMOVE, CMD_REFRESH, CMD_CALLS,
        CMD_CHANGE, CMD_RENAME, CMD_UP, CMD_DOWN, CMD_VIEW_ICONS, CMD_VIEW_DETAILS,
        CMD_SORT_ASC, CMD_SORT_DESC, CMD_INSTALL, CMD_RUN_TRACE, CMD_RUN_SKIP, CMD_PROMPT,
        CMD_PROG_RENAME, CMD_CATMENU, CMD_CAT_NONE, CMD_CAT_NEW, CMD_SUBCAT, CMD_MOVEMENU, CMD_MOVE_TOP,
-       CMD_MAKE_MAIN, CMD_SEPARATE, CMD_ONE_ENTRY,
+       CMD_MAKE_MAIN, CMD_ONE_ENTRY,
        CMD_SORT0 /* + a column: nine of them */,
        CMD_CAT0 = 2000 /* + a category's index (cats.c): the Category menu */,
        CMD_MOVE0 = 1 << 24 /* + a category's index: the Move to menu */,
@@ -675,8 +675,8 @@ static void find_helpers(void) {
 
 // --- one entry per game (mains.c), and what the person said of a folder -----------------------------------
 //
-// `mains` in the launcher's state: "FILE:folder" entries between '|' -- the folder's game is FILE -- and "*:folder",
-// its programs separate. A folder without one is by the rule.
+// `mains` in the launcher's state: "FILE:folder" entries between '|' -- the folder's game is FILE -- and
+// "*FILE:folder", its programs separate, FILE the game it was before. A folder without one is by the rule.
 static char **g_mains;
 static int g_nmains;
 
@@ -718,11 +718,12 @@ static void mains_load(void) {
     etc_config_buf_free(&buf);
 }
 
-// Folder `dir`'s game is `file` ("*": its programs are separate), kept.
-static void main_set(const char *dir, const char *file) {
+// What is said of folder `dir` is `said` from now on -- "FILE", "*FILE", or NULL: nothing, the rule decides.
+static void main_set(const char *dir, const char *said) {
     char *e = 0;
-    if (asprintf(&e, "%s:%s", file, dir) < 0) return;
+    if (said && asprintf(&e, "%s:%s", said, dir) < 0) return;
     int i = main_at(dir);
+    if (i < 0 && !e) return;
     if (i < 0) {
         char **g = realloc(g_mains, sizeof *g * (size_t)(g_nmains + 1));
         if (!g) { free(e); return; }
@@ -731,7 +732,7 @@ static void main_set(const char *dir, const char *file) {
     } else {
         free(g_mains[i]);
     }
-    g_mains[i] = e;
+    g_mains[i] = e ? e : g_mains[--g_nmains];
     struct k_text t;
     uappend_grow(&t);
     for (int k = 0; k < g_nmains; k++) {
@@ -740,8 +741,15 @@ static void main_set(const char *dir, const char *file) {
         free(one);
     }
     char *v = uappend_take(&t);
-    if (v) uconf_set(LAUNCHER_CONF, "mains", v);
+    if (v && g_nmains) uconf_set(LAUNCHER_CONF, "mains", v);
+    else if (!g_nmains) uconf_unset(LAUNCHER_CONF, "mains");
     free(v);
+}
+
+// What is said of folder `dir`, without the folder; NULL for nothing. Allocated.
+static char *main_said(const char *dir) {
+    int i = main_at(dir);
+    return i < 0 ? 0 : strndup(g_mains[i], strcspn(g_mains[i], ":"));
 }
 
 // Is folder `f` a place of many programs whatever they are called -- Windows' own directory?
@@ -1147,10 +1155,20 @@ static int open_to(int id) {
 static void page_opened(const struct prog *p);
 static void stop_waiting(void);
 
+// A folder just shown program by program, for the bar on its page: the folder, its game's name, and what was
+// said of it before (NULL: nothing). Until another page or a list is opened.
+static char *g_undo_dir, *g_undo_name, *g_undo_said;
+static void undo_drop(void) {
+    free(g_undo_dir);
+    free(g_undo_said);
+    g_undo_dir = g_undo_said = 0;
+}
+
 // The page of program `p`, remembered for the next start.
 static void show_page(const struct prog *p) {
     if (g_page && !strcmp(g_page, p->path)) return;
     stop_waiting();
+    undo_drop();
     free(g_page);
     g_page = strdup(p->path);
     page_opened(p);
@@ -1165,6 +1183,7 @@ static void choose(int id) {
         show_page(p);
     } else {
         stop_waiting();
+        undo_drop();
         free(g_page);
         g_page = 0;
         g_list_id = is_cat_id(id) || is_drive_id(id) || (id >= 0 && id < g_nfolders) ? id : -1;
@@ -1909,7 +1928,7 @@ static const struct { const char *title; signed char rows[14]; } CARDS[2][2] = {
       { "Picture and sound", { P_DOS + 9, FX_ROW, P_DOS + 4, P_DOS + 6, P_MORE, P_DOS + 3, P_DOS + 5, P_DOS + 12,
                                P_DOS + 10, 0, 1, P_END } } },
 };
-enum { ACT_CALLS = RPAGE_ACT0, ACT_TRACE, ACT_INI, ACT_OTHERS, ACT_DRIVES };
+enum { ACT_CALLS = RPAGE_ACT0, ACT_TRACE, ACT_INI, ACT_OTHERS, ACT_DRIVES, ACT_UNDO };
 
 static struct rpage g_rpage;
 static struct uui_scrollview g_scroll;
@@ -2053,6 +2072,11 @@ static void need_notice(const struct prog *p) {
 }
 
 static void notices(const struct prog *p) {
+    static char apart[200];
+    if (g_undo_dir && p->folder >= 0 && p->folder < g_nfolders && !strcmp(g_undo_dir, g_folders[p->folder].path)) {
+        snprintf(apart, sizeof apart, "%s's programs are now shown separately.", str(g_undo_name));
+        add_notice(UTHEME_SEV_NONE, 0, apart, "Undo", ACT_UNDO, 0);
+    }
     if (p->nneeds) need_notice(p);
     if (p->checked && !p->ok && !p->dos)
         add_notice(UTHEME_SEV_WARNING, 0, p->foreign ? p->foreign : "Not a Windows 3.x program w16 can read.", 0, 0, 0);
@@ -3212,7 +3236,7 @@ static const struct uui_builder_name NAMES[] = {
     { "sort_status", CMD_SORT0 + COL_STATUS },   { "sort_folder", CMD_SORT0 + COL_FOLDER },
     { "sort_description", CMD_SORT0 + COL_DESC },
     { "sort_asc", CMD_SORT_ASC },     { "sort_desc", CMD_SORT_DESC },     { "make_main", CMD_MAKE_MAIN },
-    { "separate", CMD_SEPARATE },     { "one_entry", CMD_ONE_ENTRY },
+    { "one_entry", CMD_ONE_ENTRY },
     { "add", CMD_ADD },               { "change", CMD_CHANGE },           { "rename", CMD_RENAME },
     { "category", CMD_CATMENU },      { "up", CMD_UP },                   { "down", CMD_DOWN },
     { "remove", CMD_REMOVE },         { "subcat", CMD_SUBCAT },           { "move_to", CMD_MOVEMENU },
@@ -3562,26 +3586,63 @@ static void folder_command(int cmd) {
     }
 }
 
-// "Make this the main program", "Show each program here", "One entry for this folder": kept, and the list again.
+// "Make this the main program", and the ticked "One entry for this folder": kept, and the list again. The page
+// shown stays, whichever program's it is.
 static unsigned item_flags(int code);
-static void entry_command(const struct prog *p, int cmd) {
-    if (item_flags(cmd) & UUI_MI_DISABLED) return;
-    char *path = strdup(p->path);
-    int f = p->folder;
-    main_set(g_folders[f].path, cmd == CMD_SEPARATE ? "*" : file_name(p->path));
-    set_closed(f, 0);
+static void entries_again(int f, const char *what) {
     relist();
     build_view();
-    if (path && cmd == CMD_ONE_ENTRY && folder_game(f)) show_page(folder_game(f));
-    ulogf("retrolauncher: %s %s\n", cmd == CMD_SEPARATE ? "separate programs in" : "one entry for",
-          folder_label(&g_folders[f]));
-    free(path);
+    fill_page();
+    ulogf("retrolauncher: %s %s\n", what, folder_label(&g_folders[f]));
+}
+
+static void entry_command(const struct prog *p, int cmd) {
+    if (item_flags(cmd) & UUI_MI_DISABLED) return;
+    int f = p->folder;
+    const char *dir = g_folders[f].path;
+    struct prog *game = folder_game(f);
+    undo_drop();
+    if (cmd == CMD_MAKE_MAIN) {
+        main_set(dir, file_name(p->path));
+        entries_again(f, "one entry for");
+        return;
+    }
+    char *said = main_said(dir);
+    if (game) {                                  // apart: the game it was is kept, for the way back
+        char *apart = 0;
+        if (asprintf(&apart, "*%s", file_name(game->path)) < 0) apart = 0;
+        set_str(&g_undo_name, prog_title(game));
+        g_undo_dir = strdup(dir);
+        g_undo_said = said;
+        main_set(dir, apart ? apart : "*");
+        free(apart);
+        set_closed(f, 0);
+        uui_scrollview_set_offset(&g_scroll, 0);  // the bar with Undo is at the top
+        entries_again(f, "separate programs in");
+        return;
+    }
+    // One again: the game it was; else what the rule says; else this program, for a folder never one before.
+    main_set(dir, said && said[0] == '*' && said[1] ? said + 1 : 0);
+    free(said);
+    find_entries();
+    if (!folder_game(f)) main_set(dir, file_name(p->path));
+    entries_again(f, "one entry for");
+}
+
+// The page's Undo after a split: what was said of the folder before it, exactly.
+static void undo_split(void) {
+    for (int f = 0; g_undo_dir && f < g_nfolders; f++)
+        if (!strcmp(g_folders[f].path, g_undo_dir)) {
+            main_set(g_undo_dir, g_undo_said);
+            undo_drop();
+            entries_again(f, "one entry for");
+        }
 }
 
 static void command(struct uapp *a, int cmd) {
     struct prog *p = cur();
     switch (cmd) {
-    case CMD_MAKE_MAIN: case CMD_SEPARATE: case CMD_ONE_ENTRY: if (p) entry_command(p, cmd); break;
+    case CMD_MAKE_MAIN: case CMD_ONE_ENTRY: if (p) entry_command(p, cmd); break;
     case CMD_RUN:     if (runnable(p)) run(p->path); break;
     case CMD_RUN_TRACE: if (p && p->ok && !p->nneeds) run_as(p->path, RUN_TRACE); break;
     case CMD_RUN_SKIP:  if (p && p->ok && !p->nneeds) run_as(p->path, RUN_SKIP); break;
@@ -3660,7 +3721,7 @@ static void others_menu(void) {
 
 // A link or a chip of the page was clicked.
 static void page_acted(int act) {
-    static const char *const SAID[] = { "calls", "trace", "ini", "others", "drives" };
+    static const char *const SAID[] = { "calls", "trace", "ini", "others", "drives", "undo" };
     const struct prog *p = page_prog();
     if (!p || !act) return;
     if (act >= ACT_CALLS) ulogf("retrolauncher: page link %s\n", SAID[act - ACT_CALLS]);
@@ -3669,6 +3730,7 @@ static void page_acted(int act) {
     case ACT_TRACE:  open_trace(p); break;
     case ACT_INI:    open_ini(); break;
     case ACT_OTHERS: others_menu(); break;
+    case ACT_UNDO:   undo_split(); break;
     case ACT_DRIVES:
         g_drives_open = !g_drives_open;
         fill_page();
@@ -3702,11 +3764,16 @@ static unsigned item_flags(int code) {
     // Skipping is Run itself when nothing is missing, or the program's own setting skips already.
     if (code == CMD_RUN_SKIP && ((p->checked && p->imports == p->has) || g_cur_skips)) return UUI_MI_DISABLED;
     if (code == CMD_PROG_RENAME) return p ? 0 : UUI_MI_DISABLED;
-    // One entry for a folder's programs, or each its own: only of a folder of the list, and never Windows' own.
+    // One entry for a folder's programs, or each its own: of a folder of the list that holds more than one, and
+    // never Windows' own.
     int in = p && p->folder >= 0 && p->folder < g_nfolders ? p->folder : -1;
     if (code == CMD_MAKE_MAIN) return in >= 0 && !is_entry(p) ? 0 : UUI_MI_DISABLED;
-    if (code == CMD_SEPARATE) return in >= 0 && g_prog[p->entry].others ? 0 : UUI_MI_DISABLED;
-    if (code == CMD_ONE_ENTRY) return in >= 0 && !g_prog[p->entry].solo && !folder_is_windows(in) ? 0 : UUI_MI_DISABLED;
+    if (code == CMD_ONE_ENTRY) {
+        int n = 0;
+        for (int i = 0; in >= 0 && i < g_nprog; i++) n += g_prog[i].folder == in && listed_sys(&g_prog[i]) != SYS_NONE;
+        if (n < 2 || folder_is_windows(in)) return UUI_MI_DISABLED;
+        return folder_game(in) ? UUI_MI_CHECKED : 0;
+    }
     int f = target_folder(), folder = f >= 0 && f < g_nfolders;   // a CD-ROM drive's row is no folder
     int cat = is_cat_id(f), ncat = rcat_count();
     int catcode = code >= CMD_CAT0 && code < CMD_CAT0 + ncat, movecode = code >= CMD_MOVE0 && code < CMD_MOVE0 + ncat;
@@ -3840,7 +3907,7 @@ static void draw_head(struct ugfx_surface *s) {
 
 // What the page says and where its links are, for a test to read and click: they are drawn, not widgets.
 static void log_page(const struct prog *p) {
-    static const char *const ACTS[] = { "calls", "trace", "ini", "others", "drives" };
+    static const char *const ACTS[] = { "calls", "trace", "ini", "others", "drives", "undo" };
     static const char *const MORE[] = { "more-left", "more-right", "more-drives" };
     uapp_logf_layout("retrolauncher: layout page %s %s|%s|%s\n", file_name(p->path), g_rpage.title, g_rpage.meta,
                      g_rpage.path);

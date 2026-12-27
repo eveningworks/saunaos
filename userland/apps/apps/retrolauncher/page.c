@@ -151,8 +151,9 @@ static int band(struct rpage *p, struct ugfx_surface *s, int y, int w) {
 
 static int notice(struct rpage *p, struct ugfx_surface *s, const struct rpage_notice *n, int x, int y, int w) {
     int pad = ugfx_px(12), lh = ugfx_char_h(), lines = 0, right = 0;
-    uint32_t hue = utheme_severity(n->sev), tint = ugfx_blend(UTHEME_CARD, hue, 34);
-    const struct uimg *ico = icon_get("badge-warning", lh);
+    int plain = n->sev == UTHEME_SEV_NONE;       // something said, nothing wrong
+    uint32_t hue = plain ? UTHEME_ACCENT : utheme_severity(n->sev), tint = ugfx_blend(UTHEME_CARD, hue, 34);
+    const struct uimg *ico = plain ? 0 : icon_get("badge-warning", lh);
     int tx = x + pad + (ico ? ico->w + pad * 2 / 3 : 0);
     int bw = 0, bh = utheme_control_h();
     if (n->button) n->button->ops->natural_size(n->button->widget, &bw, &(int){ 0 });

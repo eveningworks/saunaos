@@ -3827,8 +3827,8 @@ runs first**: a `doom1.wad` with one
   (`mutate.py`) in its header. In `gui_regress.py`.
 - **`retro_category_test.py`** -- Retro Launcher's sidebar on DOS folders in
   nested categories: one entry a game, the program its folder is named for,
-  its others on its page (Make this the main program, Show each program, One
-  entry, kept as `mains=`); a category lists what is in and below it; closing, kept over a
+  its others on its page (Make this the main program, One entry for this
+  folder unticked, ticked and undone, kept as `mains=`); a category lists what is in and below it; closing, kept over a
   restart; Category, Rename, New sub-category... and Move to from the right-click
   menus; folders and categories dragged, and refused into themselves; the
   sidebar's thumb dragged with the folder listed once, not once a motion.
