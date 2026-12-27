@@ -1516,6 +1516,10 @@ def main():
     p_run.set_defaults(func=cmd_run)
 
     args = ap.parse_args()
+    # The flag SAYS the image is a copy, it makes none: without --disk the guest booted, and wrote, the real disk.img.
+    if args.throwaway_disk and os.path.realpath(args.disk) == os.path.join(toolpath.REPO, "disk.img"):
+        ap.error("--throwaway-disk makes no copy: give --disk a copy of disk.img "
+                 "(cp --reflink=auto --sparse=always disk.img COPY)")
     _apply_instance(args)
     return args.func(args)
 

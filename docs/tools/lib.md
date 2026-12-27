@@ -62,7 +62,8 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   so a host write that fails (a full `/tmp`) reaches the guest as a logged
   I/O error instead of QEMU's default silent pause; `--throwaway-disk` (an
   image nobody keeps: `gui_regress.py`'s copies) answers the guest's flushes
-  without waiting for this host's disk; `start` is ready once init logs `startup finished`,
+  without waiting for this host's disk -- it makes no copy, and is refused on
+  `disk.img` itself; `start` is ready once init logs `startup finished`,
   not when the console first answers (`docs/guides/testing.md`), `--virtio-disk` likewise -- and `--extra-disk PATH
   --extra-disk-kind virtio|ahci|nvme` puts that second disk on the
   controller a test needs; `--usb xhci|xhci+mouse` attaches an xHCI
