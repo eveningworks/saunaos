@@ -1,5 +1,5 @@
 // page.h -- A PROGRAM'S PAGE (the maintainer's B, 2026-12-27): a dark band with its picture, its name and Run,
-// what there is to say about it, its settings in cards, and where it is on the disk. The page is ONE container
+// what there is to say about it, its settings on one line and its files on another, each opening in place. The page is ONE container
 // widget inside a uui_scrollview; it places the launcher's own drop-downs and buttons and draws everything
 // round them. It knows nothing of programs: retrolauncher.c fills in texts, rows and controls (fill_page()).
 #ifndef RETROLAUNCHER_PAGE_H
@@ -15,10 +15,15 @@ struct rpage_chip   { const char *text; uint32_t dot; int act; };               
 struct rpage_notice { int sev; const char *head, *text, *link; int act; struct uui_item *button; };
 struct rpage_link   { const char *text; int act; };
 struct rpage_row    { const char *caption, *sub; struct uui_item *control; int more, dim; };   // more: behind "Show more"
-struct rpage_card   { const char *title; struct rpage_row row[12]; int n, open; };
+struct rpage_card   { struct rpage_row row[12]; int n, open; };
+// A line that says what is behind it and opens in place: Settings, over the first two cards, and Files, over the
+// links and the third. `link`, beside its arrow while it is open. No `head`: not there.
+struct rpage_line   { const char *icon, *head, *text, *link; int act, open; };
 
-enum { RPAGE_LEFT, RPAGE_RIGHT, RPAGE_DRIVES, RPAGE_CARDS };   // the third under the path, while it has rows
+enum { RPAGE_LEFT, RPAGE_RIGHT, RPAGE_DRIVES, RPAGE_CARDS };
+enum { RPAGE_SETTINGS, RPAGE_FILES, RPAGE_LINES };
 #define RPAGE_ACT_MORE 1                   // ..+ RPAGE_CARDS: the page's own "Show more"; the owner's start above
+#define RPAGE_ACT_LINE 8                   // ..+ RPAGE_LINES: a line opened or shut
 #define RPAGE_ACT0 16
 #define RPAGE_HOT 40
 #define RPAGE_HELPS 32
@@ -33,6 +38,7 @@ struct rpage {
     struct rpage_chip chip[8];     int nchip;
     struct rpage_notice notice[6]; int nnotice;
     struct rpage_card card[RPAGE_CARDS];
+    struct rpage_line line[RPAGE_LINES];
     struct rpage_link link[4];     int nlink;
     struct uui_item *run, *more;           // the band's buttons; run hidden: neither shown
     struct uui_item *items;        int nitems;   // every control the page may show
@@ -44,7 +50,6 @@ struct rpage {
     int nhot, hover, armed, taken;
     struct { const char *cap; int x, y; } helps[RPAGE_HELPS];
     int nhelp;
-    int path_y;                            // the path card's top, for the owner to scroll to
 };
 
 void rpage_init(struct rpage *p);

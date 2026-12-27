@@ -55,7 +55,7 @@ from qmp_test import QMPSession                 # noqa: E402
 import port_guard                               # noqa: E402
 from harness import Results, poll               # noqa: E402
 from retro_ui import (PROG_DIR, STATE, TITLE, W16CONF, click_link, click_row, count, more_menu, open_launcher,  # noqa: E402
-                      page, pick, row_at, row_h, rows, type_search, wait_rows)
+                      open_line, page, pick, row_at, row_h, rows, type_search, wait_rows)
 from scroll_test import shot, thumb             # noqa: E402
 
 FIX = "/home/user/catfix"
@@ -210,9 +210,10 @@ def main():
                                                                   "Music disks/"]
     res.check("a game's SETUP.COM gets no row of its own", wait_rows(dbg, one) is not None, f"{rows(dbg)}")
     click_row(dbg, "Space game")
-    p = poll(lambda: page(dbg), 6, 0.2)
-    res.check("...it is behind the page's Other programs link", p is not None and "others" in p["links"], f"{p}")
-    more_menu(dbg, 8)
+    open_line(dbg, "files")
+    p = poll(lambda: (lambda q: q if q and "others" in q["links"] else None)(page(dbg)), 6, 0.2)
+    res.check("...it is behind the page's Files, in Other programs", p is not None and "others" in p["links"], f"{p}")
+    more_menu(dbg, "One entry")
     res.check("One entry for this folder unticked: the folder is a heading over its two programs",
               wait_rows(dbg, apart) is not None, f"{rows(dbg)}")
     res.check("...and that is kept, with the game it was: mains=*HELLO.COM:games1",
@@ -229,10 +230,10 @@ def main():
     # From Setup's page: the game is the one it was, not the program the menu was opened on.
     def setup_then_tick(why):
         p = click_row(dbg, "SETUP.COM")
-        more_menu(dbg, 8)
+        more_menu(dbg, "One entry")
         ok = wait_rows(dbg, one) is not None
         res.check(why, ok and p and p["file"] == "SETUP.COM", f"{rows(dbg)} {p} {cat(STATE).strip()}")
-    more_menu(dbg, 8)
+    more_menu(dbg, "One entry")
     wait_rows(dbg, apart)
     setup_then_tick("ticked on SETUP.COM's page: Space game is the entry again, not SETUP.COM")
     dbg.close_window(TITLE)
@@ -242,12 +243,12 @@ def main():
     wait_rows(dbg, apart)
     setup_then_tick("...and where an older launcher kept no game, the rule finds it")
     click_row(dbg, "Space game")
-    more_menu(dbg, 8)
+    more_menu(dbg, "One entry")
     wait_rows(dbg, apart)
     # The folder listed, then one of its programs' page: the list Esc goes back to is gone once it is one entry.
     click_row(dbg, "games1:")
     click_row(dbg, "Space game")
-    more_menu(dbg, 8)
+    more_menu(dbg, "One entry")
     res.check("One entry for this folder ticked undoes it", wait_rows(dbg, one) is not None, f"{rows(dbg)}")
     dbg.key(K_ESC)
     res.check("...and Esc still leaves the page, for All", poll(lambda: page(dbg) is None, 6, 0.2), f"{page(dbg)}")
@@ -256,6 +257,7 @@ def main():
     def other(index, file):
         """The game's page, then its Other programs menu's item `index`, which is `file`: that one's page, or None."""
         click_row(dbg, rows(dbg)[1])
+        open_line(dbg, "files")
         pick(dbg, lambda: click_link(dbg, "others"), index)
         return poll(lambda: (lambda p: p if p and p["file"] == file else None)(page(dbg)), 6, 0.2)
     res.check("Other programs opens SETUP.COM's page", other(0, "SETUP.COM") is not None, f"{page(dbg)}")
@@ -263,7 +265,7 @@ def main():
     res.check("a click on the game's row goes back to its page", p is not None and p["file"] == "HELLO.COM", f"{page(dbg)}")
 
     # --- Rename... left as it is changes nothing: the name shown is the one offered ----------------------------------
-    more_menu(dbg, 4)
+    more_menu(dbg, "Rename")
     ok = dbg.wait_window("Rename", 10)
     dbg.key(K_ENTER)
     dbg.wait_gone("Rename", 5)
@@ -278,7 +280,7 @@ def main():
     open_launcher(dbg)
     p = other(1, "A#B.COM")
     if p:
-        more_menu(dbg, 7)
+        more_menu(dbg, "Make this")
     hashed = ["All programs", "A#B.COM", "Music disks/"]
     res.check("Make this the main program on A#B.COM makes it the folder's entry",
               p is not None and wait_rows(dbg, hashed) is not None, f"{p or page(dbg)} {rows(dbg)}")

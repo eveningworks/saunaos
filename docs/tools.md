@@ -267,6 +267,7 @@ Full entries: [`docs/tools/tests-gui.md`](tools/tests-gui.md).
 - `retro_cache_test.py` -- Retro Launcher keeps w16's answers: a second start asks w16 nothing, and the sidebar does not move
 - `retro_category_test.py` -- Retro Launcher's sidebar: one row per game, categories over them, and the names shown
 - `retro_dos_test.py` -- Retro Launcher's DOS programs: the system filter, a DOS program's page and settings, Run and the prompt
+- `retro_home_test.py` -- Retro Launcher's Home, its System tools, and adding a game
 - `retro_list_test.py` -- Retro Launcher's list: the Details view, the search box and the order, as a person uses them
 - `scale_test.py` -- the display scale (`display.scale`, fontd's
 - `sched_gui_test.py` -- Prove the desktop stays ALIVE while a ring-3 process runs

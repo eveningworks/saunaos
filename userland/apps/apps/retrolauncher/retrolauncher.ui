@@ -78,19 +78,17 @@ menu #bar {
     }
 }
 
-// The page's ⋯, beside Run: everything else to do with the program.
+// The page's ⋯, beside Run. What can never apply to the program is left out of
+// it, not greyed (page_menu()); traces and skipping calls are in its Details.
 menu #run {
-    item "Run with trace" command=run_trace
-    item "Run, skipping missing calls" command=run_skip
-    item "Open DOS prompt here" command=prompt
-    separator
     item "Rename..." command=prog_rename
     item "Category" command=category
-    separator
     item "Make this the main program" command=make_main
     item "One entry for this folder" command=one_entry
     separator
-    item "Remove its folder from the list" command=remove
+    item "Open DOS prompt here" command=prompt
+    separator
+    item "Remove from the list" command=remove
 }
 
 // A category's right-click menu in the sidebar.

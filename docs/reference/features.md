@@ -862,8 +862,10 @@ layout in code page 437 (`KEYB` changes it), Alt with keypad digits
 too; `MOUNT X folder` gives the window's session a drive. A `.BAS` runs
 through QBasic from drive C:. Opening a DOS `.EXE`, `.COM` or `.BAT` in
 the File Manager runs it. **Retro Launcher** lists DOS and Windows 3.x programs together, or either alone,
-**one entry per game** -- its setup and other programs are on its page -- and gives each program **a page**: its
-picture, Run, what its last run used, and its own settings (speed, named for a machine of the day, sound card,
+**one entry per game** -- its setup and other programs are on its page. It opens on **Home**: what ran last, then
+the games, with DOS' and Windows' own tools folded away. **Add game...**, or a drop on the window, takes a folder, a
+`.zip` or a CD image. Each program has **a page**: its picture, Run, what its last run used, and its own settings on
+one line that names what was changed (speed, named for a machine of the day, sound card,
 memory, EMS...), each with a **?** after its name whose click opens a short explanation under it. Open DOS prompt
 here is in the menu beside Run. Its folders group into **categories** you make (Folder > Category, or by dragging a folder onto one),
 nested to any depth (New sub-category..., Move to, or a category dragged onto another), each collapsible; folders
@@ -912,11 +914,10 @@ settings reach Keen, Wolfenstein 3-D and Monkey Island too. **Retro
 Launcher** lists the programs found, as pictures or a Details table, with a
 search box and an order (Name, Missing calls, Stand-ins, Last run... from a
 header click or View > Sort by); one click opens a program's page, and which Windows
-calls it uses, which w16 answers only in part and why is a window from there. The menu beside Run has
-Run with trace, or Run, skipping missing calls (answered 0, a
-choice per program and in Options too), and the page says when the last run
-went wrong (which calls were answered 0, or the call that
-stopped it and Open the trace); a program's own INI file is
+calls it uses, which w16 answers only in part and why is a window from there. The page says in
+plain words whether it should run, and when the last run went wrong; that
+window has Run with trace, Open the trace and Run, skipping missing calls
+(answered 0, a choice per program and in Options too); a program's own INI file is
 opened in Notepad or made; and a CD-ROM drive is a heading in the
 sidebar (`D: DKMMSCIE`), its Type and Label set under Options >
 Drives, where a drive can be a folder or a disc image; a program can have

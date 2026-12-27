@@ -15,6 +15,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include "keyboard.h"
 #include "media/uclip.h"
 #include "ui/uapp.h"
@@ -55,7 +56,7 @@ static char **g_mods;                        // the chips: "All", then each modu
 static int *g_mod_counts, g_nmods;
 static int *g_rows, g_nrows;                 // the calls on screen, into g_calls
 
-enum { CMD_COPY = 1, CMD_SAVE };
+enum { CMD_COPY = 1, CMD_SAVE, CMD_TRACE, CMD_SKIP, CMD_OPEN_TRACE };
 enum { ID_TOOLBAR = 1, ID_SHOW, ID_CHIPS, ID_SEARCH, ID_TABLE, ID_STATUS };
 
 static struct uapp *g_app;
@@ -311,11 +312,32 @@ static void command(struct uapp *a, int cmd) {
         uui_filedialog_open(a, &g_saver, &o, saved, 0);
         break;
     }
+    case CMD_TRACE: retro_run(g_path, RETRO_RUN_TRACE); break;
+    case CMD_SKIP:  retro_run(g_path, RETRO_RUN_SKIP); break;
+    case CMD_OPEN_TRACE: {
+        char trace[W16_PROG_PATH];
+        w16_trace_path(g_path, trace, sizeof trace);
+        uapp_spawn(a, "/bin/wm/apps/logview", trace);
+        break;
+    }
     default: break;
     }
 }
 
+// Copy and Save as always have the list to act on; a trace only once one was written, and skipping only what is missing.
+static unsigned item_flags(int code) {
+    if (code == CMD_SKIP) return g_st_counts[ST_MISSING] ? 0 : UUI_MI_DISABLED;
+    if (code != CMD_OPEN_TRACE) return 0;
+    char trace[W16_PROG_PATH];
+    w16_trace_path(g_path, trace, sizeof trace);
+    return access(trace, R_OK) == 0 ? 0 : UUI_MI_DISABLED;
+}
+
 static struct uui_toolbar_item TB[] = {
+    { "tb-play",    "Run it, every call written to a file", CMD_TRACE,      "Run with trace",         0, 0, UTHEME_ACT_CREATE },
+    { "tb-notepad", "The last run's calls, in Log Viewer",  CMD_OPEN_TRACE, "Open the trace",         0, 0, UTHEME_ACT_VIEW },
+    { "tb-forward", "Run it, answering 0 to what is missing", CMD_SKIP,     "Run, skipping missing",  0, 0, UTHEME_ACT_VIEW },
+    UUI_TOOLBAR_SEP,
     { "tb-copy", "Copy the list (Ctrl+C)", CMD_COPY, "Copy",          0, "Ctrl+C", UTHEME_ACT_VIEW },
     { "tb-save", "Save the list as text",  CMD_SAVE, "Save as text...", 0, 0,      UTHEME_ACT_EDIT },
 };
@@ -425,9 +447,9 @@ int retro_calls_main(const char *path) {
     g_path = path;
     if (!ugfx_font_init()) return 2;
     if (!load()) return 1;
-    // flags-ok: the list is always on screen, so Copy and Save as always have something to act on.
     uui_toolbar_init(&g_tb, TB, (int)(sizeof TB / sizeof TB[0]));
     g_tb.overflow = 1;
+    g_tb.item_flags = item_flags;
     // Opens on what most needs saying: the missing, else the stand-ins.
     uui_chips_init(&g_show, ST_NAMES, g_st_counts, ST_COUNT,
                    g_st_counts[ST_MISSING] ? ST_MISSING : g_st_counts[ST_PARTLY] ? ST_PARTLY : ST_ALL);

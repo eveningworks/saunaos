@@ -193,26 +193,23 @@ static int drop_width(const struct rpage *p, int w) {
             if (nw > want) want = nw;
             if (tw > cap_w) cap_w = tw;
         }
-    int most = w - 2 * ugfx_px(14) - cap_w - uui_helptip_size() - ugfx_px(18);
+    int most = w - 2 * ugfx_px(16) - cap_w - uui_helptip_size() - ugfx_px(18);
     if (most < half) most = half;
     return want < most ? want : most;
 }
 
+// The rows of card `which` from (x, y) on, on the ground an opened line draws; the height they take.
 static int card(struct rpage *p, struct ugfx_surface *s, int which, int x, int y, int w) {
     struct rpage_card *c = &p->card[which];
-    int lh = ugfx_char_h(), rh = row_h(), pad = ugfx_px(14), hidden = 0, rows = 0, subs = 0;
+    int lh = ugfx_char_h(), rh = row_h(), pad = ugfx_px(16), hidden = 0, rows = 0, subs = 0;
     for (int i = 0; i < c->n; i++) {
         hidden += c->row[i].more;
         if (c->row[i].more && !c->open) continue;
         rows++;
         subs += c->row[i].sub != 0;
     }
-    int sub_h = lh + ugfx_px(6), head = lh + ugfx_px(9), ground_y = y + head;
+    int sub_h = lh + ugfx_px(6), ground_y = y;
     int h = rows * rh + subs * sub_h + (hidden ? rh : 0);
-    if (s) {
-        bold(s, x + ugfx_px(2), y, w, c->title, UTHEME_TEXT, p->ground);
-        uui_card_frame(s, x, ground_y, w, h, ugfx_px(8), UTHEME_SEPARATOR, UTHEME_CARD);
-    }
     int dw = p->drop_w, ry = ground_y;
     for (int i = 0; i < c->n; i++) {
         const struct rpage_row *r = &c->row[i];
@@ -252,31 +249,90 @@ static int card(struct rpage *p, struct ugfx_surface *s, int which, int x, int y
             else uui_draw_chevron(s, cx, cy, ugfx_px(9), 1, UTHEME_ACCENT);
         }
     }
-    return head + h;
+    return h;
 }
 
-// --- where it is, and what else is there --------------------------------------------------------------------
+// --- a line that opens ----------------------------------------------------------------------------------------
 
-static int path_card(struct rpage *p, struct ugfx_surface *s, int x, int y, int w) {
-    int pad = ugfx_px(14), lh = ugfx_char_h(), gap = ugfx_px(14), links = 0;
-    for (int i = 0; i < p->nlink; i++) links += ugfx_text_width(p->link[i].text) + (i ? 2 * gap + 1 : 0);
-    const struct uimg *ico = icon_get("folder", lh + ugfx_px(4));
-    int tx = x + pad + (ico ? ico->w + ugfx_px(10) : 0), room = x + w - pad - links - gap - tx;
-    int two = p->nlink && room < ugfx_px(140);           // the links on a line of their own
-    int h = two ? 2 * lh + ugfx_px(34) : lh + ugfx_px(24), ty = y + ugfx_px(12);
-    if (two || !p->nlink) room = x + w - pad - tx;
-    if (s) {
-        uui_card_frame(s, x, y, w, h, ugfx_px(8), UTHEME_SEPARATOR, UTHEME_CARD);
-        if (ico) ugfx_blit_alpha(s, x + pad, ty + (lh - ico->h) / 2, ico->w, ico->h, ico->px, ico->w);
-        ugfx_draw_string_elided(s, tx, ty, room, p->path, dim(), UTHEME_CARD);
+static int line_h(void) { return utheme_control_h() + ugfx_px(20); }
+
+// The line itself: its icon, its name, what is behind it in a few words, and an arrow.
+static void line_head(struct rpage *p, struct ugfx_surface *s, int which, int x, int y, int w) {
+    const struct rpage_line *l = &p->line[which];
+    int pad = ugfx_px(16), lh = ugfx_char_h(), h = line_h(), ty = y + (h - lh) / 2, right = x + w - pad - ugfx_px(12);
+    // Before the line's own place: what is hit first is the link.
+    if (l->open && l->link) {
+        right -= ugfx_px(16) + ugfx_text_width(l->link);
+        link_word(p, s, right, ty, l->link, l->act, UTHEME_CARD);
     }
-    int lx = two ? tx : x + w - pad - links, ly = two ? ty + lh + ugfx_px(10) : ty;
-    for (int i = 0; i < p->nlink; i++) {
-        if (i) {
-            if (s) ugfx_fill_rect(s, lx + gap, ly - ugfx_px(2), 1, lh + ugfx_px(4), UTHEME_SEPARATOR);
-            lx += 2 * gap + 1;
+    int k = add_hot(p, x + 1, y + 1, w - 2, h - 2, RPAGE_ACT_LINE + which);
+    if (!s) return;
+    uint32_t bg = k >= 0 && k == p->hover ? uui_state_bg(UTHEME_CARD, UUI_STATE_HOVER) : UTHEME_CARD;
+    if (bg != UTHEME_CARD) uui_fill_round_rect(s, x + 3, y + 3, w - 6, h - 6, ugfx_px(6), bg);
+    const struct uimg *ico = icon_get(l->icon, lh + ugfx_px(3));
+    int tx = x + pad;
+    if (ico) {
+        ugfx_blit_alpha(s, tx, y + (h - ico->h) / 2, ico->w, ico->h, ico->px, ico->w);
+        tx += ico->w + ugfx_px(12);
+    }
+    const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
+    int hw = ugfx_text_width(l->head);
+    ugfx_draw_string(s, tx, ty, l->head, UTHEME_TEXT, bg);
+    ugfx_set_font(was);
+    tx += hw + ugfx_px(14);
+    ugfx_draw_string_elided(s, tx, ty, right - ugfx_px(14) - tx, l->text, dim(), bg);
+    if (l->open && l->link) link_word(p, s, right, ty, l->link, 0, bg);   // over the line's hover ground
+    uui_draw_chevron(s, x + w - pad - ugfx_px(5), y + h / 2, ugfx_px(10), l->open, UTHEME_TEXT);
+}
+
+// What an opened line shows under itself.
+static int line_body(struct rpage *p, struct ugfx_surface *s, int which, int x, int y, int w) {
+    if (which == RPAGE_SETTINGS) {
+        int two = w >= 2 * ugfx_px(COL_MIN), col = two ? w / 2 : w;
+        p->drop_w = drop_width(p, col);
+        int a = card(p, s, RPAGE_LEFT, x, y, col);
+        if (!two && s && p->card[RPAGE_RIGHT].n) ugfx_fill_rect(s, x + 1, y + a, w - 2, 1, line());
+        int b = p->card[RPAGE_RIGHT].n ? card(p, s, RPAGE_RIGHT, two ? x + col : x, two ? y : y + a, w - (two ? col : 0)) : 0;
+        int h = !two ? a + b : a > b ? a : b;
+        if (two && s) ugfx_fill_rect(s, x + col, y, 1, h, line());
+        return h;
+    }
+    int pad = ugfx_px(16), lh = ugfx_char_h(), gap = ugfx_px(14), rh = row_h(), cy = y;
+    if (s) ugfx_draw_string_elided(s, x + pad, cy + (rh - lh) / 2, w - 2 * pad, p->path, UTHEME_TEXT, UTHEME_CARD);
+    cy += rh;
+    if (p->nlink) {
+        int lx = x + pad, ty = cy + (rh - lh) / 2;
+        if (s) ugfx_fill_rect(s, x + 1, cy, w - 2, 1, line());
+        for (int i = 0; i < p->nlink; i++) {
+            if (i) {
+                if (s) ugfx_fill_rect(s, lx + gap, ty - ugfx_px(2), 1, lh + ugfx_px(4), UTHEME_SEPARATOR);
+                lx += 2 * gap + 1;
+            }
+            lx += link_word(p, s, lx, ty, p->link[i].text, p->link[i].act, UTHEME_CARD);
         }
-        lx += link_word(p, s, lx, ly, p->link[i].text, p->link[i].act, UTHEME_CARD);
+        cy += rh;
+    }
+    if (p->card[RPAGE_DRIVES].n) {
+        if (s) ugfx_fill_rect(s, x + 1, cy, w - 2, 1, line());
+        p->drop_w = drop_width(p, w);
+        cy += card(p, s, RPAGE_DRIVES, x, cy, w);
+    }
+    return cy - y;
+}
+
+static int open_line(struct rpage *p, struct ugfx_surface *s, int which, int x, int y, int w) {
+    int hh = line_h(), h = hh;
+    if (p->line[which].open) {                   // measured first: the frame is under what is in it
+        int hot = p->nhot, help = p->nhelp;
+        h += line_body(p, 0, which, x, y + hh, w);
+        p->nhot = hot;
+        p->nhelp = help;
+    }
+    if (s) uui_card_frame(s, x, y, w, h, ugfx_px(8), UTHEME_SEPARATOR, UTHEME_CARD);
+    line_head(p, s, which, x, y, w);
+    if (p->line[which].open) {
+        if (s) ugfx_fill_rect(s, x + 1, y + hh, w - 2, 1, line());
+        line_body(p, s, which, x, y + hh, w);
     }
     return h;
 }
@@ -292,17 +348,8 @@ static int walk(struct rpage *p, struct ugfx_surface *s) {
     int x = p->x + m, cw = p->view_w - 2 * m;             // the scroll bar runs in the right margin
     for (int i = 0; i < p->nnotice; i++) y += notice(p, s, &p->notice[i], x, y, cw) + ugfx_px(10);
     if (p->nnotice) y += gap - ugfx_px(10);
-    int two = cw >= 2 * ugfx_px(COL_MIN) + gap, col = two ? (cw - gap) / 2 : cw;
-    p->drop_w = drop_width(p, col);
-    if (p->card[RPAGE_LEFT].n) {
-        int a = card(p, s, RPAGE_LEFT, x, y, col);
-        if (!two) y += a + gap;
-        int b = p->card[RPAGE_RIGHT].n ? card(p, s, RPAGE_RIGHT, two ? x + cw - col : x, y, col) : 0;
-        y += (two && a > b ? a : b) + gap;
-    }
-    p->path_y = y;
-    y += path_card(p, s, x, y, cw) + gap;
-    if (p->card[RPAGE_DRIVES].n) y += card(p, s, RPAGE_DRIVES, x, y, col) + gap;
+    for (int i = 0; i < RPAGE_LINES; i++)
+        if (p->line[i].head) y += open_line(p, s, i, x, y, cw) + ugfx_px(14);
     if (p->help && p->help->key >= p->nhelp) uui_helptip_close(p->help);
     return y - p->y;
 }
@@ -411,6 +458,7 @@ static int release(void *w, int cx, int cy) {
     if (hot_at(p, cx, cy) == k) {
         int act = p->hot[k].act;
         if (act >= RPAGE_ACT_MORE && act < RPAGE_ACT_MORE + RPAGE_CARDS) p->card[act - RPAGE_ACT_MORE].open ^= 1;
+        if (act >= RPAGE_ACT_LINE && act < RPAGE_ACT_LINE + RPAGE_LINES) p->line[act - RPAGE_ACT_LINE].open ^= 1;
         p->taken = act;
     }
     return 1;

@@ -339,3 +339,4 @@ Reproduce: `make clean-disk && make iso && python3 tools/runners/ondemand_sweep.
 
 Reproduce: `python3 tools/tests/sweep/ansi_cursor_test.py` (boots its own guest).
 - [ ] **`dos16_hostcheck.py`'s "voodoo drawn on its own thread" RUNS OUT ITS 5 s ON A BUSY HOST** (2026-12-26: 3 of 1000 runs on 7846a3cc9, 16-40 side by side; 0 of 40 alone; cause NOT established) -- details in test-flakes-details.md
+- [ ] **`w16_gui_test`'s "Delta > Shorten deletes two titles" FAILED ONCE IN A `gui_regress.py` OF NINE TOOLS** (2026-12-27, 1 run; 0 of 6 alone after, two a guest; cause NOT established) -- details in test-flakes-details.md

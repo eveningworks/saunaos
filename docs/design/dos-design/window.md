@@ -89,11 +89,25 @@ describe; what they say of settings, helpers and categories holds.
 - **The page** (`retrolauncher/page.c`): one container widget in a
   `uui_scrollview`. It is given texts, rows and the launcher's own controls
   and places them; it knows nothing of programs. A band with the picture,
-  the name and Run; chips and notices; settings in two cards, the rare
-  ones behind Show more; the file's place and links. It opens on ONE click
+  the name and Run; chips and notices; a line for the settings and one for
+  the files. It opens on ONE click
   or Enter; Enter there runs, Esc goes back to the list.
 - **One list, a filter in the bar** (All, MS-DOS, Windows 3.x) for the two
   sidebar sections: a folder with both kinds was in both, twice.
+- **The simplifying round** (2026-12-27, four mockups, all as drawn): **Home** first
+  -- what ran last, then the games; **System tools** folds away what nobody
+  plays (`find_system()`: the category System, the samples, Windows' and DOS'
+  own directories, the drives) and only while there is something else to show;
+  a page's settings and files are one line each, saying what was changed, and
+  open in place; a verdict in plain words, the calls behind it in Details; the
+  page's menu leaves out what can never apply, where a menu bar greys it; the
+  last page is no longer reopened.
+- **Add a game** (`retrolauncher/addgame.c`): a folder, a .zip or a CD image,
+  chosen or dropped. The program to start is `mains.c`'s answer over the names,
+  else the largest that is no setup; nothing is run or read. A .zip is unpacked
+  on a thread into a new folder under `~/DOS` named in eight letters, which is
+  removed again if it fails or is cancelled. The whole window is one drop
+  target (`zone_ops`), stood aside while a sidebar row is dragged.
 - **Pictures** are the programs' icons enlarged by whole pixels until the
   next step takes a game's own (`docs/roadmap/roadmap.md`).
 - The toolkit gained `uui_tree`'s picture tiles, `uui_grid`'s

@@ -746,7 +746,7 @@ def launcher(dbg, qmp, res):
         dbg.settle()
         clicked = retro.click_link(dbg, "calls")
         cw = poll(lambda: next((w["title"] for w in dbg.windows() if w["title"].endswith(" - calls")), None), 10)
-        res.check("the page's Show its Windows calls opens the program's calls window", cw is not None,
+        res.check("the page's Details opens the program's calls window", cw is not None,
                   f"clicked {clicked}, windows {[w['title'] for w in dbg.windows()]}")
         if cw:
             dbg.close_window(cw)
@@ -980,12 +980,14 @@ def page_and_options(dbg, qmp, res):
     res.check("--show opens Retro Launcher on fault.exe's page", p is not None, f"windows {[w['title'] for w in dbg.windows()]}")
     if not p:
         return
-    res.check("a short window: fault.exe's Run is in view, its drives under the fold",
-              retro.in_view(dbg, "run") and not retro.link_in_view(dbg, "drives"), f"links {p['links']}")
+    retro.open_line(dbg, "settings")
+    dbg.settle()
+    res.check("a short window, its settings opened: fault.exe's Run is in view, its files under the fold",
+              retro.in_view(dbg, "run") and not retro.link_in_view(dbg, "files"), f"links {p['links']}")
     out = retro.off_page(dbg)
     res.check("nothing on the page sticks out of it or lies over another control", not out, f"{out}")
-    res.check("the wheel over the page brings its drives into view",
-              retro.scroll_to(dbg, qmp, lambda: retro.link_in_view(dbg, "drives")),
+    res.check("the wheel over the page brings its files into view",
+              retro.scroll_to(dbg, qmp, lambda: retro.link_in_view(dbg, "files")),
               f"scroll {retro.last(dbg, 'layout scroll ')}")
     res.check("the menu's Tools > Options... opens the Options window", retro.open_options(dbg) is not None,
               f"windows {[x['title'] for x in dbg.windows()]}")
@@ -2719,10 +2721,13 @@ def retro_round(dbg, qmp, res):
 
     # 2. Its page: the Missing calls setting, and the notice naming the call, whose link opens the calls window.
     p = retro.show(dbg, "/usr/share/w16/fault.exe", (1200, 640))
+    retro.open_line(dbg, "settings")
+    dbg.wait_widget(retro.TITLE, "missing")
+    p = retro.page(dbg)
     res.check("the program's page has its Missing calls setting", p is not None and "missing" in dbg.widgets(retro.TITLE),
               f"page {p}, widgets {sorted(dbg.widgets(retro.TITLE))}")
     res.check("a notice says how many missing calls the last run answered 0, and which",
-              p is not None and p["notices"] == ["1 missing call was answered 0 last time: OpenComm"], f"{p}")
+              p is not None and p["notices"] == ["Last time it asked for 1 thing SaunaOS does not have, and went on without: OpenComm"], f"{p}")
     out = retro.off_page(dbg)
     res.check("after a run that answered 0, nothing sticks out of the page or overlaps", not out, f"{out}")
     retro.click_link(dbg, "calls")
@@ -2758,11 +2763,23 @@ def retro_round(dbg, qmp, res):
         if dbg.window(card):
             dbg.close_window(card)
 
-    # 4. The menu beside Run: Run with trace, then Open the trace after the stop.
+    # 4. Its Details window: Run with trace, then Open the trace after the stop, and what the page says of it.
     sh(dbg, f"rm {LAST.format('fault')}")
     p = retro.show(dbg, "/usr/share/w16/fault.exe", (1200, 640))
     if p:
-        res.check("the page's menu beside Run has Run with trace", retro.more_menu(dbg, 0) == 1, "no such item")
+        res.check("a program w16 lacks a call of may not work, in those words", p["chips"][:1] == ["May not work"], f"{p}")
+        dbg.logs("retrolauncher-calls:", clear=True)
+        retro.click_link(dbg, "calls")
+        cw = dbg.wait_window("Fault test - calls", 10)
+
+        lay = wait_calls(dbg, lambda l: "toolbar.button0" in l and "toolbar.button1" in l)
+
+        def tool(index):
+            """The Details window's toolbar button `index`, clicked."""
+            b, c = lay.get(f"toolbar.button{index}"), dbg.window("Fault test - calls")["content"]
+            dbg.click(c["x"] + b[0] + b[2] // 2, c["y"] + b[1] + b[3] // 2) if b else None
+            return b is not None
+        res.check("its Details has Run with trace", cw is not None and tool(0), "no such button")
         stopped = fault_stops(dbg)
         last = last_of(dbg, "fault")
         trace = sh(dbg, "cat /home/user/.local/state/win16/usr_share_w16_fault.exe.trace")
@@ -2770,22 +2787,22 @@ def retro_round(dbg, qmp, res):
                   stopped and "missing USER.200 OpenComm" in last and
                   "trace /home/user/.local/state/win16/usr_share_w16_fault.exe.trace" in last and "USER.200" in trace,
                   f"stopped {stopped}, the record {last!r}, trace {trace[:120]!r}")
-        p = poll(lambda: (lambda q: q if q and "trace" in q["links"] else None)(retro.page(dbg)), 10, 0.2) or retro.page(dbg)
-        said = [n for n in (p or {"notices": []})["notices"] if n.startswith("It stopped last time: ")]
-        res.check("after the stop a notice says why, and offers Open the trace",
-                  len(said) == 1 and "OpenComm" in said[0] and "trace" in p["links"], f"{p}")
-        out = retro.off_page(dbg)
-        res.check("after a stop with a trace, nothing sticks out of the page or overlaps", not out, f"{out}")
-        # The stop's "closed unexpectedly" card may sit over the page until it times out.
+        # The stop's "closed unexpectedly" card may sit over the window until it times out.
         poll(lambda: not dbg.state().get("notice"), 20)
         before = {w["title"] for w in dbg.windows()}
-        retro.click_link(dbg, "trace")
+        tool(1)
         # The title asserted, not any new window: one is "Client" until its app names it.
         fresh = lambda: {w["title"] for w in dbg.windows()} - before
         new = poll(lambda: {t for t in fresh() if "Log" in t}, 20) or fresh()
         res.check("Open the trace opens it in Log Viewer", any("Log" in t for t in new), f"new windows {new}")
         for t in new:
             dbg.close_window(t)
+        dbg.close_window("Fault test - calls")
+        want = ["It stopped last time: It needs a serial port, which SaunaOS does not have."]
+        p = poll(lambda: (lambda q: q if q and q["notices"] == want else None)(retro.page(dbg)), 10, 0.2) or retro.page(dbg)
+        res.check("after the stop the page says what it needed, in plain words, with Details", p and p["notices"] == want, f"{p}")
+        out = retro.off_page(dbg)
+        res.check("after a stop, nothing sticks out of the page or overlaps", not out, f"{out}")
     dbg.close_window(retro.TITLE)
 
     # 5. Its INI file: Make one..., which makes it and opens Notepad; there from then on.
@@ -2795,9 +2812,11 @@ def retro_round(dbg, qmp, res):
     if p:
         before = {w["title"] for w in dbg.windows()}
         # Under the fold when the page opens on a notice: scrolled to, as a person would.
-        retro.scroll_to(dbg, qmp, lambda: retro.link_in_view(dbg, "ini"))
+        retro.scroll_to(dbg, qmp, lambda: retro.link_in_view(dbg, "files"))
         dbg.settle()                                 # the wheel glides: clicked where it comes to rest
         poll(lambda: not dbg.state().get("notice"), 20)   # the stop's "closed unexpectedly" card lies over the link
+        retro.open_line(dbg, "files")
+        dbg.settle()
         clicked = retro.click_link(dbg, "ini")
         # Notepad opens as "untitled" and names the file once it is read:
         # polled on the title asserted, not on any new window.

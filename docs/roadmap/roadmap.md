@@ -803,11 +803,11 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 ### Running 16-bit Windows programs (w16)
 **Needs:** nothing -- a ring-3 program; `docs/design/w16-design.md` is the plan.
-**Status (2026-12-27; `w16:`, `retrolauncher:`):** last shipped: Retro Launcher's redesign, step 1 of 4 -- a page per program and one entry per game (`dos-design/window.md`); before it the control menus' Move and Size. Next: step 2, automatic pictures (below).
+**Status (2026-12-27; `w16:`, `retrolauncher:`):** last shipped: Retro Launcher's redesign, step 1 of 4 -- a page per program and one entry per game (`dos-design/window.md`), then the simplifying round -- Home, settings on one line, plain verdicts, Add game... Next: step 2, automatic pictures.
 
 - [ ] Retro Launcher: automatic pictures -- a game's own screen in place of its icon, and "Use this picture" to change it (step 2; picked)
 - [ ] Retro Launcher: game information from LaunchBox's database, downloaded only when asked (step 3; picked)
-- [ ] Retro Launcher: Favourites, Recently run, and a category's own page (step 4; picked)
+- [ ] Retro Launcher: Favourites, and a category's own page (step 4; picked)
 - [ ] w16: a dialog template's x lands 3 px left of 3.11's -- Notepad's Page Setup at 17 where the reference has 20; y is exact
 - [ ] w16: a combo box's list reaching past its dialog's edge -- it opens upward when it cannot open down
 - [ ] w16: the last pixels from real 3.11 -- the menu bar's title spacing, a list box's top, Switch To... on the control menu, Fonts

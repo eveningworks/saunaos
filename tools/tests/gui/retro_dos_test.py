@@ -47,10 +47,10 @@ from qmp_test import QMPSession                 # noqa: E402
 import port_guard                               # noqa: E402
 from harness import Results, poll               # noqa: E402
 from retro_ui import (PROG_DIR, STATE, TITLE, W16CONF, choose_system, click_link, click_row, count, in_view,  # noqa: E402
-                      last, link_in_view, list_line, more_menu, open_launcher, page, row_at, rows, scroll_to, type_search, wait_rows)
+                      last, link_in_view, line_text, list_line, more_menu, open_launcher, open_line, page, row_at, rows, scroll_to, type_search, wait_rows)
 
 FIX = "/home/user/dosfix"
-K_DOWN, K_ENTER, K_ESC = "0xf781", "0x0d", "0x1b"
+K_DOWN, K_RIGHT, K_ENTER, K_ESC = "0xf781", "0xf785", "0x0d", "0x1b"
 
 
 def helps(dbg):
@@ -154,10 +154,12 @@ def main():
         dbg.send("sh " + cmd)
     dbg.write_lines(f"{FIX}/dosonly/GO.BAT", ["@ECHO OFF", "ECHO hi"])
     dbg.write_lines(f"{FIX}/dosonly/X.BAS", ["PRINT 1"])
+    rec = "/home/user/.local/state/win16/home_user_dosfix_dosonly_"
     # GO.BAT's last run, as w16 records one: what it used is a chip each on its page.
     dbg.as_user("mkdir -p /home/user/.local/state/win16")
     dbg.write_lines("/home/user/.local/state/win16/home_user_dosfix_dosonly_GO.BAT.last",
                     ["1798000000 ended", "exit 0", "used mode 13", "used mouse", "used sb", "used xms 512"])
+    dbg.send(f"sh write {rec}X.BAS.last 1798000000 stopped by closing its window")
     dbg.write_lines(f"{FIX}/windir2/WFWSYS.CFG", ["wfw"])
     dbg.write_lines(W16CONF, ["folders=4", f"folder1={FIX}/dosonly", f"folder2={FIX}/mixed", f"folder3={FIX}/windir",
                               f"folder4={FIX}/windir2"])
@@ -166,29 +168,39 @@ def main():
 
     # --- the sidebar, by system ------------------------------------------------------------------------------------
     dosonly = ["dosonly:", "GO.BAT", "HELLO.COM", "X.BAS"]
-    want = ["All programs"] + dosonly + ["mixed:", "DOSHELLO.EXE", "Hello", "windir:", "Hello", "windir2:", "Hello",
-                                         "Windows for Workgroups"]
-    res.check("All: every program of its own, no helper of Windows'", wait_rows(dbg, want, 15) is not None,
-              f"sidebar {rows(dbg)}")
+    mine = ["All my programs"] + dosonly + ["mixed:", "DOSHELLO.EXE", "Hello"]
+    res.check("All: every program of its own; Windows' own two folders are under System tools, closed",
+              wait_rows(dbg, mine + ["System tools:"], 15) is not None, f"sidebar {rows(dbg)}")
+    line = click_row(dbg, "System tools:")
+    res.check("System tools lists theirs: a Windows sample each and WIN.COM, no helper of Windows'",
+              line is not None and (line["shown"], line["total"]) == (3, 3), f"list {line}")
+    dbg.key(K_RIGHT)
+    tools = ["System tools:", "windir:", "Hello", "windir2:", "Hello", "Windows for Workgroups"]
+    res.check("...and Right opens it", wait_rows(dbg, mine + tools) is not None, f"sidebar {rows(dbg)}")
     click_row(dbg, "dosonly:")
     n = count(dbg, "system:")
     choose_system(dbg, 2)
     line = poll(lambda: list_line(dbg, "system", n), 6, 0.2)
     res.check("Windows 3.x while dosonly is listed: its row goes, and the list is All's, not an empty one",
-              line is not None and line["total"] == 3, f"list {line}")
-    want = ["All programs", "mixed:", "Hello", "windir:", "Hello", "windir2:", "Hello"]
+              line is not None and line["total"] == 1, f"list {line}")
+    want = ["All my programs", "mixed:", "Hello", "System tools:", "windir:", "Hello", "windir2:", "Hello"]
     res.check("Windows 3.x: the Windows samples alone, dosonly gone", wait_rows(dbg, want) is not None,
               f"sidebar {rows(dbg)}")
     n = count(dbg, "system:")
     choose_system(dbg, 1)
-    dos_rows = ["All programs"] + dosonly + ["mixed:", "DOSHELLO.EXE", "windir2:", "Windows for Workgroups"]
+    dos_rows = ["All my programs"] + dosonly + ["mixed:", "DOSHELLO.EXE", "System tools:", "windir2:", "Windows for Workgroups"]
     res.check("MS-DOS: dosonly's three, mixed's DOS program and windir2's WIN.COM, windir gone",
               wait_rows(dbg, dos_rows) is not None, f"sidebar {rows(dbg)}")
     line = poll(lambda: list_line(dbg, "system", n), 6, 0.2)
+    # X.BAS was closed by its window, as most games are: an end like any other.
+    p = click_row(dbg, "X.BAS")
+    res.check("a program closed by its window is not one that stopped: no notice", p is not None
+              and not any("stopped" in n for n in p["notices"])
+              and "never run" not in p["meta"], f"{p}")
     p = click_row(dbg, "GO.BAT")
     res.check("GO.BAT's page has a chip for each thing its last run used", p is not None and p["chips"] ==
               ["VGA 320x200, 256 colours", "The mouse", "Sound Blaster (digital)", "512 KB of XMS"], f"{p}")
-    res.check("...and its list has those five", line is not None and (line["shown"], line["total"]) == (5, 5),
+    res.check("...and its list has the four that are not the system's", line is not None and (line["shown"], line["total"]) == (4, 4),
               f"list {line}")
 
     # --- Windows itself: windir2's WIN.COM, named by w16, with Windows' defaults ----------------------------------
@@ -198,7 +210,7 @@ def main():
     res.check("WIN.COM's page is called Windows for Workgroups, its defaults drive C: above its folder, HIMEM only "
               "and the ET4000", got and p is not None and p["title"] == "Windows for Workgroups",
               f"page {p}, defaults {last(dbg, 'layout dos-defaults')}")
-    click_row(dbg, "All programs")                   # for the .BAS tile
+    click_row(dbg, "All my programs")                   # for the .BAS tile
 
     # --- the .BAS tile's icon: QBasic's blue screen ---------------------------------------------------------------
     g = dbg.widgets(TITLE)["programs"]
@@ -218,6 +230,11 @@ def main():
     p = click_row(dbg, "HELLO.COM")
     res.check("its row opens its page: MS-DOS, dosonly, never run", p is not None and p["file"] == "HELLO.COM"
               and all(t in p["meta"] for t in ("MS-DOS", "dosonly", "never run")), f"{p}")
+    res.check("a program's settings are one line, shut: all at their defaults",
+              line_text(dbg, "settings") == "All at their defaults" and "dos-speed" not in dbg.widgets(TITLE),
+              f"{line_text(dbg, 'settings')} {sorted(dbg.widgets(TITLE))}")
+    res.check("...and it opens in place", open_line(dbg, "settings") and dbg.wait_widget(TITLE, "dos-speed"),
+              f"{sorted(dbg.widgets(TITLE))}")
     cx, cy = dbg.widget_center("dos-speed", TITLE)
     dbg.click(cx, cy)
     for _ in range(3):                               # Default, Auto, 8088, 286
@@ -258,9 +275,12 @@ def main():
     res.check("Reduce flicker: Off chosen on the page is HELLO.COM's own dos_steady=off", "dos_steady=off" in conf, conf.strip())
     qmp.wheel("up", 40)
     dbg.settle()
-    scroll_to(dbg, qmp, lambda: link_in_view(dbg, "drives"))
+    said = line_text(dbg, "settings")
+    res.check("the line names what was changed, and only that", said == "You changed 5: 286 speed, 386 processor, "
+              "translate code off, mouse locked, reduce flicker off", f"{said!r}")
+    scroll_to(dbg, qmp, lambda: link_in_view(dbg, "files"))
     dbg.settle()
-    click_link(dbg, "drives")    # its card too, for the ?s below
+    open_line(dbg, "files")      # its drives too, for the ?s below
     v = dbg.widgets(TITLE)["page"]
     dbg.warp_cursor(qmp, v["screen"]["x"] + 6, v["screen"]["y"] + v["h"] // 2)
     qmp.wheel("up", 40)
@@ -272,6 +292,11 @@ def main():
 
     qmp.wheel("up", 40)
     dbg.settle()
+    click_link(dbg, "defaults")
+    ok = poll(lambda: line_text(dbg, "settings") == "All at their defaults", 6, 0.2)
+    conf = dbg.send("sh cat " + key)
+    res.check("Set all to default: the line says so and HELLO.COM's file keeps none of the five", ok
+              and not any(k in conf for k in ("dos_speed", "dos_cpu", "jit", "dos_lock", "dos_steady")), conf.strip())
     # --- Run, and what it used --------------------------------------------------------------------------------------
     rx, ry = dbg.widget_center("run", TITLE)
     dbg.click(rx, ry)
@@ -289,7 +314,7 @@ def main():
               and "today" in used["meta"], f"{used}")
 
     # --- the prompt -------------------------------------------------------------------------------------------------
-    more_menu(dbg, 2)
+    more_menu(dbg, "Open DOS prompt")
     p = dbg.wait_window("DOS Prompt")
     res.check("Open DOS prompt here opens a DOS Prompt", p is not None, "no 'DOS Prompt' window")
     if p is not None:
@@ -312,7 +337,7 @@ def main():
         qmp.screenshot(tmp)
         shot = Image.open(tmp).convert("RGB")
         os.unlink(tmp)
-        return tuple(shot.getpixel((x + 50, y)) for x, y in (row_at(dbg, "All programs"), row_at(dbg, "dosonly:")))
+        return tuple(shot.getpixel((x + 50, y)) for x, y in (row_at(dbg, "All my programs"), row_at(dbg, "dosonly:")))
 
     chosen = rows_seen()
     res.check("...and its row is drawn chosen, All programs' not", chosen[0] != chosen[1], f"rows {chosen}")

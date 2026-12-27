@@ -958,6 +958,10 @@ reasoning and the worked example are in `docs/conventions/gui-toolkit.md`):
   click that does nothing teaches a person the app is broken. Where the
   app knows WHY, it says so: a toolbar's `why(code)` puts the reason under
   a greyed button's tooltip ("Unmount it first", Disks).
+  **The exception is a menu made for ONE thing** -- the ⋯ of a program's page in
+  Retro Launcher: what can NEVER apply to that thing is left out (a DOS game
+  has no Windows calls), as Explorer's right-click menu does. What cannot act
+  only NOW is still greyed, and the menu bar still lists everything.
 - **Text a person reads can be selected and copied.** Drag to select,
   Ctrl+A for all, Ctrl+C to copy, a right-click menu with Copy and Select
   All, a double click for a word and a triple for the line (`uui_edit`'s,

@@ -60,6 +60,10 @@ void retro_sounds_play(int row);
 // the KIND column's, or NULL.
 enum { RETRO_CALL_WORKS, RETRO_CALL_PARTLY, RETRO_CALL_MISSING };
 struct uapp;
+// `path` run in w16: RETRO_RUN_PLAIN, or with a trace to its own .trace file, or with missing calls answered 0 (w16's
+// --trace and --skip-missing) -- this once, whatever its settings say. The pid, or below 0.
+enum { RETRO_RUN_PLAIN, RETRO_RUN_TRACE, RETRO_RUN_SKIP };
+int retro_run(const char *path, int how);
 void retro_why_open(struct uapp *a, const char *module, unsigned ordinal, const char *name, const char *kind,
                     int status);
 
@@ -84,6 +88,24 @@ struct rmain_file { const char *file; long long size; int ran; };
 int rmain_pick(const char *dir, const char *name, const struct rmain_file *f, int n);
 int rmain_like(const char *file, const char *dir, const char *name);   // how much it is called like them: 0 not, 5 the same
 int rmain_helper(const char *file);          // a setup, a sound configuration, a DOS extender: never the game
+
+// ADD A GAME (addgame.c): a folder, a .zip or a CD image made an entry, asked about in a window of its own.
+enum radd_kind { RADD_NONE, RADD_FOLDER, RADD_ZIP, RADD_IMAGE };
+enum radd_kind radd_kind_of(const char *path);
+struct radd_result {
+    enum radd_kind kind;
+    const char *path;                        // the folder its programs are in, or the image
+    const char *name, *main;                 // what it is called; the program it starts, NULL for an image
+    int cat, run;                            // into radd_open()'s `cats`; "Add and run"
+};
+typedef const char *(*radd_done_fn)(const struct radd_result *r);   // what went wrong, or NULL; the strings live until then
+struct uapp;
+// Asks about `path`; what is wrong with it, or NULL. `cats` lives as long as the window; `cat` is offered. `check` says
+// what is wrong with a name. `done` hears Add alone, after a .zip is unpacked.
+const char *radd_open(struct uapp *a, const char *path, const char *const *cats, int ncat, int cat,
+                      const char *(*check)(void *ctx, const char *name), radd_done_fn done);
+int radd_is_open(void);
+int radd_tick(void);                         // from the app's tick: a .zip's progress, and its end
 
 // THE CATEGORIES (cats.c): `folderN_cat` is a path, "Games/Shooters"; a category exists while a folder is in
 // or under it, or as an empty one kept in the launcher's state. The table is every category in order of first

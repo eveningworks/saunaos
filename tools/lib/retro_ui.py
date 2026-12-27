@@ -26,9 +26,9 @@ def count(dbg, what):
 
 def rows(dbg):
     """The sidebar's rows, top to bottom: "Games/" a category (its whole path), "Samples:" a folder of separate
-    programs, anything else a program."""
+    programs, anything else a program. Without the first, Home, which is always there."""
     ln = last(dbg, "sidebar: ")
-    return ln.split(", ") if ln else None
+    return ln.split(", ")[1:] if ln else None
 
 
 def wait_rows(dbg, want, timeout=8):
@@ -43,14 +43,14 @@ def row_h(dbg):
 def row_at(dbg, label):
     """The middle of row `label` on the screen, clear of its arrow. Only for a sidebar that is not scrolled."""
     w, rh = dbg.widgets(TITLE)["folders"], row_h(dbg)
-    return w["screen"]["x"] + w["w"] // 2, w["screen"]["y"] + rows(dbg).index(label) * rh + rh // 2
+    return w["screen"]["x"] + w["w"] // 2, w["screen"]["y"] + (["Home"] + rows(dbg)).index(label) * rh + rh // 2
 
 
 def click_row(dbg, label):
     """Row `label` clicked; the list line (list_line()) or, for a program, its page (page()) after it."""
     n = count(dbg, "folder:")
     dbg.click(*row_at(dbg, label))
-    if not label.endswith(("/", ":")) and label != "All programs":
+    if not label.endswith(("/", ":")) and label not in ("Home", "All programs", "All my programs"):
         return poll(lambda: (lambda p: p if p and p["title"] == label else None)(page(dbg)), 6, 0.2)
     return poll(lambda: list_line(dbg, "folder", n), 6, 0.2)
 
@@ -143,9 +143,10 @@ def menu_item(dbg, level, index):
     return None
 
 
-def pick(dbg, open_it, *path):
+def pick(dbg, open_it, *path, fresh=True):
     """open_it() opens a menu; then its item path[0], that submenu's path[1]... clicked. How many were."""
-    dbg.logs("retrolauncher: layout ctxmenu", clear=True)
+    if fresh:
+        dbg.logs("retrolauncher: layout ctxmenu", clear=True)
     open_it()
     for level, index in enumerate(path):
         at = poll(lambda: menu_item(dbg, level, index), 6, 0.2)
@@ -155,10 +156,34 @@ def pick(dbg, open_it, *path):
     return len(path)
 
 
-def more_menu(dbg, *path):
-    """The page's menu beside Run, and an item of it: 0 trace, 1 skip, 2 DOS prompt, 4 Rename,
-    7 main program, 8 One entry (a separator counts one)."""
-    return pick(dbg, lambda: dbg.click(*dbg.widget_center("run-more", TITLE)), *path)
+def more_menu(dbg, label):
+    """The item `label` (or what it begins with) of the page's menu beside Run; False when it is not in it. The menu
+    leaves out what never applies to the program, so an item is found by its words (page_menu())."""
+    n = count(dbg, "page menu ")
+    dbg.logs("retrolauncher: layout ctxmenu", clear=True)
+    dbg.click(*dbg.widget_center("run-more", TITLE))
+    said = poll(lambda: last(dbg, "page menu ", n), 6, 0.2) or ""
+    at = [i for i, row in enumerate(said.split("|")) if row.startswith(label)]
+    if not at:
+        dbg.key("0x1b")
+        return False
+    return pick(dbg, lambda: None, at[0], fresh=False) == 1
+
+
+def open_line(dbg, name):
+    """The page's line `name` ("settings" or "files") opened, if it is shut; whether it is open."""
+    def state():
+        ln = last(dbg, f"layout line {name} ")
+        return ln and ln.split()[0]
+    if state() == "shut":
+        click_link(dbg, name)
+    return poll(lambda: state() == "open", 6, 0.2)
+
+
+def line_text(dbg, name):
+    """What the page's line `name` says of what is behind it."""
+    ln = last(dbg, f"layout line {name} ")
+    return ln.split(" ", 1)[1] if ln and " " in ln else None
 
 
 def choose_system(dbg, index):
@@ -237,6 +262,8 @@ def off_page(dbg):
     names = sorted(boxes)
     for i, a in enumerate(names):
         for b in names[i + 1:]:
+            if {"link settings", "link files"} & {a, b}:     # a whole line, its own link in it
+                continue
             (ax, ay, aw, ah), (bx, by, bw, bh) = boxes[a], boxes[b]
             if ax < bx + bw and bx < ax + aw and ay < by + bh and by < ay + ah:
                 bad.append(f"{a} over {b}")
