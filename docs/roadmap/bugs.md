@@ -120,7 +120,7 @@ it has exonerated one this session and convicted another.
 
 - [ ] **A STACKED SEGMENTED ROW IN AN OPTIONS PAGE RUNS PAST ITS CARD'S RIGHT PADDING** (every time, seen 2026-12-19 on the Terminal's Bell with three long labels: 15 px past the inner edge) -- details in bugs-details.md
 - [ ] **`w16_hostcheck.py` DOES NOT COMPILE: `w16_internal.h` now reaches `dosfs16.h`, `dpmi16.h` and `ui/ugfx.h`, which it does not stage** (every run, measured 2026-12-15 at bd485d38f; no gate runs it) -- details in bugs-details.md
-- [ ] **`dos16_hostcheck.py --positive-control`: 9 OF ITS CONTROLS CANNOT GO RED** (4 find no code to break, 5 stay green; PRE-EXISTING, measured 2026-12-13 to 2026-12-15) -- details in bugs-details.md
+- [ ] **`dos16_hostcheck.py --positive-control`: "c->jseg ignores the mode" STAYS GREEN** (every run, PRE-EXISTING: measured 2026-12-14 on 4cb044227 and 2026-12-27 on 8f280d6fc) -- details in bugs-details.md
 - [ ] **w16: WINDOWS 3.11 STARTED WITH A DOS PROGRAM ON ITS COMMAND LINE HAS ITS ARROW 65 ROWS BELOW A FREED POINTER** (every run, measured 2026-12-27; only after Ctrl+F10) -- details in bugs-details.md
 - [ ] **w16: TWO DOS BOXES SETTING A MODE AT ONCE UNDER WINDOWS 3.11 SHARE ONE LIST OF REGISTER WRITES** (2026-12-27, read in the code, never seen) -- details in bugs-details.md
 - [ ] **A DOS WINDOW THAT OPENS UNDER THE POINTER LEAVES A POINTER-SIZED PATCH OF ITS OLD PIXELS WHERE THE POINTER WAS** -- details in bugs-details.md

@@ -1150,9 +1150,10 @@ CONTROLS = [
     ("Windows that died is still running for the mouse", "dos16.c", "    mouse16_win_died(d, psp);\n", "", "mousewin"),
     ("the 8042's F4h leaves the BIOS's handler off", "mouse16.c", "        m->ps2_deaf = 0;\n", "", "mousewin"),
     ("EGA.SYS's INT 10h calls stop the program", "bios16.c", "[0xF0 ... 0xF7] = v_absent, ", "", "mousewin"),
-    ("a faulting REP MOVSB moves SI and DI on", "cpu16.c",
-     "            wrw(c, S_ES, di, w, rdw(c, src, si, w));\n            if (c->fault) return;",
-     "            wrw(c, S_ES, di, w, rdw(c, src, si, w));", "pgmon"),
+    ("REP MOVSB moves SI on before its store can fault", "cpu16.c",
+     "            wrw(c, S_ES, di, w, rdw(c, src, si, w));",
+     "            uint32_t v = rdw(c, src, si, w);\n            idx_add(c, in, R_SI, step);\n"
+     "            wrw(c, S_ES, di, w, v);\n            idx_add(c, in, R_SI, c->fault ? 0 : -step);", "pgmon"),
     ("code is fetched by physical address", "cpu16.c", "    if (c->pg) {                                       // paging: the page IP",
      "    if (0) {                                       // paging: the page IP", "pgmon"),
     ("DOS reads buffers by physical address", "cpu16.c",

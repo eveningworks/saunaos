@@ -188,9 +188,11 @@ A GUI client read a session-font glyph cell as entirely BLANK once, after many f
 
 **`w16_hostcheck.py` does not compile** (2026-12-15, every run at bd485d38f): it stages `ne.c`, `ne_info.c`, `w16_names.c` and a few headers, but `w16_internal.h` includes `dosfs16.h` and `dpmi16.h`, and at its end `ui/ucrt.h`, whose `ugfx.h` wants `win_proto.h` and `geom.h` from the kernel's ABI and the ui library's own paths. Staging the two w16 headers and adding `kernel/include/abi` got as far as `geom.h`. No runner's gate runs it (its RUNNER has no `gate`), so nothing went red; the NE parser it guards is unchecked until it builds again.
 
-### `dos16_hostcheck.py --positive-control`: 9 OF ITS CONTROLS CANNOT GO RED
+### `dos16_hostcheck.py --positive-control`: "c->jseg ignores the mode" STAYS GREEN
 
-`dos16_hostcheck.py --positive-control`: 9 of its controls cannot go red -- 4 find no code to break ("HIMEM with no DPMI host has one", "real mode's POPF clears V86's IOPL", "an exception's error code is not pushed", "a 286 gate pushes a 386 frame"), 3 stay green ("C:\\NUL.TXT is a file", "a status poll leaves the render thread asleep", and "c->jseg ignores the mode", green on 4cb044227 too, measured 2026-12-14). PRE-EXISTING: all but the last measured the same on 0f0eb2927 (2026-12-13); what each still guards is unchecked until its control is repointed. Two more stay green on gpmjit (2026-12-15, the same at bd485d38f and e01d0945a): "a called-out MOV SS holds back a later trap" and "TF runs translated" -- gpmjit's single-step steps pass with either broken; why is not established
+The one control of its set that cannot go red, on pgjit: green on 4cb044227 (2026-12-14) and on 8f280d6fc
+(2026-12-27, where the other known-green ones of 2026-12-13 to 2026-12-15 were red). What pgjit still guards of `c->jseg` is unchecked
+until the control is repointed.
 
 ### w16: WINDOWS 3.11 STARTED WITH A DOS PROGRAM ON ITS COMMAND LINE HAS ITS ARROW 65 ROWS BELOW A FREED POINTER
 
