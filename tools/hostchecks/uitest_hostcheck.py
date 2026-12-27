@@ -640,7 +640,7 @@ CONTROLS = [
     # uui_grid's painter handed its from-the-top scroll raw, as three
     # widgets once did: the Retro Launcher's mirrored thumb.
     ("userland/libs/ui/uui_grid.c",
-     "uui_scrollbar_flip(content_h(g), g->h, g->scroll), uui_grid_c_bg(g)",
+     "uui_scrollbar_flip(uui_grid_content_h(g), g->h, g->scroll), uui_grid_c_bg(g)",
      "g->scroll, uui_grid_c_bg(g)",
      ["scroll"]),
     # Esc in an open dropdown keeps what the arrows moved to, instead of

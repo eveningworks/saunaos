@@ -10,7 +10,8 @@ category -- three of them run before:
   - another main program for the folder, and a second start, keep the star;
   - Games' page: its own program, then each sub-category's under a heading, in the sidebar's order; Down goes over a
     heading and Up back; a heading opens that sub-category, from its top; Sort: Name is a menu, and orders every group;
-  - a search is one list.
+  - a search is one list;
+  - the Details view has Home's shelves over its table, and one chosen program between them.
 
   python3 tools/tests/gui/retro_favourites_test.py [--shots DIR]
 Positive control (mutate.py): make find_entries() leave `fav` 0 -- the shelf's checks redden; take `g_grid.scroll += y1 -
@@ -188,12 +189,41 @@ def main():
     # --- another main program, a second start -----------------------------------------------------------------------------
     dbg.close_window(TITLE)
     dbg.wait_gone(TITLE, 8)
-    dbg.write_lines(STATE, [f"mains=OTHER.COM:{FIX}/SOLO", f"favourites={FIX}/SOLO/SOLO.COM|/gone/X.COM"])
+    dbg.write_lines(STATE, [f"mains=OTHER.COM:{FIX}/SOLO", "gameinfo=not-now", f"favourites={FIX}/SOLO/SOLO.COM|/gone/X.COM"])
     open_launcher(dbg)
     s = shelves(dbg).get("Favourites") or {}
     res.check("a second start has them, a folder's new main program with the old one's star, a file gone in none",
               s.get("count") == 1 and s.get("first") == "OTHER.COM", f"{shelves(dbg)}")
     shot("home")
+
+    # --- the Details view: the shelves over the table ----------------------------------------------------------------------
+    def details(on):
+        for key in ("0xf793", "V", "D" if on else "I"):
+            dbg.key(key)
+        return poll(lambda: ("programs-table" in dbg.widgets(TITLE)) == on, 6, 0.2)
+    details(True)
+    s, w = shelves(dbg), dbg.widgets(TITLE)
+    big = dbg.window(TITLE)["content"]["h"]
+    res.check("Details on Home: its shelves over the table, neither over the other", s and "Games" not in s
+              and list(s) == ["Last played", "Favourites"][:len(s)] and w["programs"]["y"] + w["programs"]["h"] <= w["programs-table"]["y"]
+              and w["programs-table"]["h"] >= 150, f"{s} in {big}: {w.get('programs')} {w.get('programs-table')}")
+    shot("home-details")
+    t = w["programs-table"]["screen"]
+    dbg.click(t["x"] + 60, t["y"] + 60)
+    n = count(dbg, "favourite ")
+    dbg.key("0x04", mods="ctrl")
+    row = poll(lambda: last(dbg, "favourite ", n), 6, 0.2)
+    dbg.key("0x04", mods="ctrl")
+    pic = shelves(dbg)["Last played"]["pic"]
+    dbg.click(pic[0] + 20, pic[1] + 20)
+    p = poll(lambda: page(dbg), 6, 0.2)
+    dbg.key(K_ESC)
+    poll(lambda: page(dbg) is None, 6, 0.2)
+    dbg.key("0x04", mods="ctrl")
+    res.check("...a command is for the row chosen last, or the picture", row and p and p["file"] == "GUNS.COM" and not row.endswith("GUNS.COM")
+              and poll(lambda: last(dbg, "favourite ") == "on GUNS.COM", 6, 0.2), f"{row}, {p and p['file']}, {last(dbg, 'favourite ')}")
+    dbg.key("0x04", mods="ctrl")
+    res.check("back among icons the games are on the page again", details(False) and "Games" in shelves(dbg), f"{shelves(dbg)}")
 
     # --- a category's page ---------------------------------------------------------------------------------------------
     click_row(dbg, "Games/")

@@ -207,7 +207,8 @@ chips to narrow by: both of those only repeat the sidebar.
   and the shelf it was on.
 - **Home's two shelves are one row each**, cut to the columns there are and
   cut again as the window widens; Favourites' heading opens all of them. The
-  Details view is the plain list, with neither shelves nor groups.
+  Details view has them over its table, as many as leave it eight rows, and
+  no groups: the table has a Folder column.
 - **A star is the entry's**: `favourites=` in `retrolauncher.conf` holds
   program paths, and an entry has the star of any program behind it, so
   "Make this the main program" keeps it.

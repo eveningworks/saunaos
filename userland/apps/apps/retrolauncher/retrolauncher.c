@@ -204,7 +204,7 @@ static struct uui_grid g_grid;
 static struct uui_table g_table;             // the Details view of the same list
 static struct uui_textbox g_search;
 static struct uui_focus g_focus;
-static struct uui_focusable g_ring[3];       // the list (grid or table), the search box, the folders
+static struct uui_focusable g_ring[4];       // the list (grid or table), the search box, the folders, the other view (set_ring_list())
 #define NSET 12                              // the per-program settings: SETTINGS below
 static struct uui_dropdown g_dd[NSET];
 static struct uui_dropdown g_ddc;            // its drive C:, a folder rather than a choice
@@ -1493,7 +1493,6 @@ static int view_cmp(const void *pa, const void *pb) {
     return g_sort_desc ? -r : r;
 }
 
-static int cur_index(void) { return g_details ? g_table.selected : g_grid.selected; }
 
 // Which of Home's shelves a cell is on, or the list itself: a program may be on all three.
 enum { SHELF_RECENT, SHELF_FAV, SHELF_LIST };
@@ -1522,10 +1521,12 @@ static int cell_of(int p, int kind) {
     return any;
 }
 
-// The list's chosen program, by its index; -1 none.
+// The list's chosen program, by its index; -1 none. In Details it is the table's or, on Home, one of the shelves' over
+// it: the other has none (sync_sel()).
 static int chosen_prog(void) {
-    int i = cur_index();
-    return g_details ? (i >= 0 && i < g_nview ? g_view[i] : -1) : i >= 0 && i < g_ncells ? g_cells[i] : -1;
+    int t = g_table.selected, c = g_grid.selected;
+    if (g_details && t >= 0) return t < g_nview ? g_view[t] : -1;
+    return c >= 0 && c < g_ncells ? g_cells[c] : -1;
 }
 
 // Program `p`'s place in g_view, or -1.
@@ -1547,9 +1548,8 @@ static int runnable(const struct prog *p) { return p && (p->ok || (p->dos && p->
 // Whichever view was just used moved the selection; the other follows, to the same program.
 static void sync_sel(void) {
     if (g_page) return;
-    int p = chosen_prog();
-    if (g_details) g_grid.selected = p < 0 ? -1 : cell_of(p, SHELF_LIST);
-    else g_table.selected = row_of(p);
+    if (!g_details) g_table.selected = row_of(chosen_prog());
+    else if (g_table.selected >= 0) g_grid.selected = -1;
 }
 
 // The table orders itself; g_view is in that order already, so the two agree.
@@ -1581,7 +1581,8 @@ static int in_shown_list(int folder, int want, int searching) {
 //
 // HOME is what ran last, the favourites and the games, a row at most of the first two. A CATEGORY WITH
 // SUB-CATEGORIES (the maintainer's K1, 2026-12-27) is what is in itself, then each sub-category's under its heading, in the
-// sidebar's order. Every other list, and what a search found, is one section.
+// sidebar's order. Every other list, and what a search found, is one section. IN DETAILS the table is the list, and the
+// grid is Home's shelves alone, over it: as many as leave the table its room (layout()).
 #define RECENT 5
 static const char *list_title(void);
 static int g_mx = -1, g_my = -1;             // the pointer, on_motion()'s
@@ -1616,6 +1617,7 @@ static int put_recent(int most) {
 static int group_of(const struct prog *p, int cat) { return child_toward(cat, folder_cat(p->folder)); }
 
 static void sections_say(void);
+static int g_shelves_fit = 2;                // in Details
 
 // The cells and their sections again from g_view, program `sel` chosen where `kind` says. The grid keeps its scroll.
 static void build_cells(int sel, int kind) {
@@ -1630,6 +1632,7 @@ static void build_cells(int sel, int kind) {
     int cols = g_cell_cols = uui_grid_columns(&g_grid), plain = g_applied[0] != 0;
     if (g_list_id == HOME_ID && !plain) {
         int n = put_recent(cols < RECENT ? cols : RECENT);
+        if (g_details && !g_shelves_fit) n = 0;
         if (n) add_shelf(SHELF_RECENT, HOME_ID, "Last played", n, "");
         g_ncells += n;
         int *fav = g_cells + g_ncells;
@@ -1637,14 +1640,15 @@ static void build_cells(int sel, int kind) {
         for (int i = 0; i < g_nprog; i++) if (g_prog[i].fav && listed(&g_prog[i])) fav[n++] = i;
         qsort(fav, (size_t)n, sizeof *fav, view_cmp);
         snprintf(note, sizeof note, "%d program%s", n, n == 1 ? "" : "s");
+        if (g_details && g_nsec >= g_shelves_fit) n = 0;
         if (n) add_shelf(SHELF_FAV, FAV_ID, "Favourites", n < cols ? n : cols, note);
         g_ncells += n < cols ? n : cols;
     }
     int cat = is_cat_id(g_list_id) && !plain && !(g_apart && g_list_id == sys_row()) ? g_list_id - CAT_ID0 : -1, own = 0;
-    for (int i = 0; i < g_nview; i++)
+    for (int i = 0; !g_details && i < g_nview; i++)
         if (cat < 0 || group_of(&g_prog[g_view[i]], cat) < 0) { g_cells[g_ncells++] = g_view[i]; own++; }
-    add_shelf(SHELF_LIST, g_list_id, list_title(), own, "");
-    for (int k = cat + 1; cat >= 0 && k < rcat_count(); k++) {   // a child comes after its parent in the table
+    if (!g_details) add_shelf(SHELF_LIST, g_list_id, list_title(), own, "");
+    for (int k = cat + 1; !g_details && cat >= 0 && k < rcat_count(); k++) {   // a child comes after its parent in the table
         int n = 0;
         for (int i = 0; rcat_parent(k) == cat && i < g_nview; i++)
             if (group_of(&g_prog[g_view[i]], cat) == k) { g_cells[g_ncells++] = g_view[i]; n++; }
@@ -1655,7 +1659,7 @@ static void build_cells(int sel, int kind) {
     sections_say();
     uui_grid_set_sections(&g_grid, g_sec, g_nsec);
     uui_grid_set(&g_grid, g_ncells, g_grid.cell, 0);
-    g_grid.selected = sel < 0 ? -1 : cell_of(sel, kind);
+    g_grid.selected = sel < 0 || (g_details && kind == SHELF_LIST) ? -1 : cell_of(sel, kind);
     if (lit) g_grid.hot = uui_grid_cell_at(&g_grid, g_mx, g_my);
 }
 
@@ -1689,7 +1693,7 @@ static void list_again(const char *keep) {
     const char *q = uui_textbox_text(&g_search);
     int want = g_page ? ALL_ID : g_list_id, was = g_grid.selected;
     int old = g_kept ? g_kept_row : row_of(chosen_prog());   // its place in the list, whatever shelf it was chosen on
-    int kind = !g_details && was >= 0 && was < g_ncells ? cell_kind(was) : SHELF_LIST;
+    int kind = was >= 0 && was < g_ncells ? cell_kind(was) : SHELF_LIST;
     g_home_games = 0;
     for (int i = 0; games_cat() >= 0 && i < g_nprog && !g_home_games; i++)
         g_home_games = listed(&g_prog[i]) && in_cat(g_prog[i].folder, CAT_ID0 + games_cat());
@@ -1712,7 +1716,8 @@ static void list_again(const char *keep) {
     int sel = at >= 0 ? g_view[at] : -1;
     for (int i = 0; keep && i < g_nprog; i++) if (!strcmp(g_prog[i].path, keep)) sel = i;
     build_cells(sel, kind);
-    if (sel >= 0 && g_grid.selected < 0 && at >= 0) g_grid.selected = cell_of(g_view[at], SHELF_LIST);
+    if (g_details && g_grid.selected >= 0) g_table.selected = -1;
+    if (!g_details && sel >= 0 && g_grid.selected < 0 && at >= 0) g_grid.selected = cell_of(g_view[at], SHELF_LIST);
 }
 
 static void build_view_keep(const char *keep) {
@@ -1782,14 +1787,17 @@ static void load_state(void) {
     uui_table_take_layout_changed(&g_table);
 }
 
-enum { RING_LIST, RING_SEARCH, RING_SIDE };
+enum { RING_LIST, RING_SEARCH, RING_SIDE, RING_SHELF };
 
-static const struct uui_item *g_ring_page[3];   // the list's item: hidden under a page, it takes no click and no Tab
+static const struct uui_item *g_ring_page[4];   // the list's item: hidden under a page, it takes no click and no Tab
 static struct uui_item *item_of(const void *widget);
 static void set_ring_list(void) {
     g_ring_page[RING_LIST] = g_details ? item_of(&g_table) : item_of(&g_grid);
-    g_ring[RING_LIST] = g_details ? (struct uui_focusable){ &g_table, &uui_table_ops }
-                                  : (struct uui_focusable){ &g_grid, &uui_grid_ops };
+    // The view that is not the list is a stop of its own: in Details Home's shelves; the table is hidden among icons.
+    g_ring_page[RING_SHELF] = g_details ? item_of(&g_grid) : item_of(&g_table);
+    struct uui_focusable grid = { &g_grid, &uui_grid_ops }, table = { &g_table, &uui_table_ops };
+    g_ring[RING_LIST] = g_details ? table : grid;
+    g_ring[RING_SHELF] = g_details ? grid : table;
 }
 
 // The keys go to the list, or to the sidebar while a page stands in its place.
@@ -1798,9 +1806,11 @@ static void focus_list(void) { uui_focus_set(&g_focus, g_page ? RING_SIDE : RING
 // Icons or Details: the selection comes along, and the keyboard stays with the list.
 static void set_details(int details) {
     if (details == g_details) return;
-    sync_sel();
+    int p = chosen_prog(), kind = g_grid.selected >= 0 ? cell_kind(g_grid.selected) : SHELF_LIST;
     uui_focus_set(&g_focus, -1);
     g_details = details;
+    build_cells(p, kind);
+    g_table.selected = g_details && g_grid.selected >= 0 ? -1 : row_of(p);
     set_ring_list();
     focus_list();
     save_state();
@@ -4777,7 +4787,7 @@ static void layout(int cw, int ch) {
         lh -= nb;
     }
     item_of(&g_scroll)->hidden = !p;
-    item_of(&g_grid)->hidden = p || g_details;
+    item_of(&g_grid)->hidden = p || (g_details && !g_nsec);
     item_of(&g_table)->hidden = p || !g_details;
     int card = !p && g_list_id == HOME_ID && !uui_textbox_text(&g_search)[0] && rinfo_card_shown();
     item_of(rinfo_card())->hidden = !card;
@@ -4801,13 +4811,22 @@ static void layout(int cw, int ch) {
     g_grid.w = lw - in;
     g_tile_h = (uui_grid_cell_width(&g_grid) - 2 * tile_pad()) * 3 / 4;
     g_grid.cell_h = tile_h() + 2 * ugfx_char_h() + 2 * tile_pad() + ugfx_px(12);
-    if (uui_grid_columns(&g_grid) != g_cell_cols)    // Home's shelves are one row each
-        build_cells(!g_details ? chosen_prog() : -1, g_grid.selected >= 0 ? cell_kind(g_grid.selected) : SHELF_LIST);
-    uui_grid_ops.set_geometry(&g_grid, lx + in, lt, lw - in, lh);
+    g_head_h = title_h();
+    int used = g_head_h + ugfx_px(24), fit = g_shelves_fit;
+    if (g_details) {                             // over a title and eight rows of the table
+        int room = lh - used - 8 * (ugfx_char_h() + ugfx_px(4)), one = used + g_grid.cell_h;
+        fit = room < one ? 0 : room / one;
+    }
+    if (uui_grid_columns(&g_grid) != g_cell_cols || fit != g_shelves_fit) {   // Home's shelves are one row each
+        g_shelves_fit = fit;
+        build_cells(chosen_prog(), g_grid.selected >= 0 ? cell_kind(g_grid.selected) : SHELF_LIST);
+        item_of(&g_grid)->hidden = g_details && !g_nsec;
+    }
+    int gh = g_details ? (g_nsec ? uui_grid_content_h(&g_grid) : 0) : lh;
+    uui_grid_ops.set_geometry(&g_grid, lx + in, lt, lw - in, gh);
+    if (g_details) { lt += gh; lh -= gh; }
     g_head_x = lx + m;
     g_head_y = lt + ugfx_px(14);
-    g_head_h = title_h();
-    int used = g_head_h + ugfx_px(24);
     uui_table_ops.set_geometry(&g_table, lx, lt + used, lw, lh - used);
 }
 
@@ -4898,7 +4917,7 @@ static void on_draw(struct uapp *a, struct uapp_draw *d) {
     else uapp_logf_layout("retrolauncher: layout list %s, %d programs\n", list_title(), g_nview);
     if (!p) uapp_logf_layout("retrolauncher: layout tile %d %d\n", uui_grid_cell_width(&g_grid) - 2 * tile_pad(), tile_h());
     // Each section's title, note, number of cells, and its first one: the program and where its picture is.
-    for (int k = 0, first = 0; !p && !g_details && k < g_nsec; first += g_sec[k++].count) {
+    for (int k = 0, first = 0; !p && k < g_nsec; first += g_sec[k++].count) {
         int x = 0, y = 0, w = 0, h = 0;
         int seen = g_sec[k].count && uui_grid_cell_rect(&g_grid, first, &x, &y, &w, &h);
         uapp_logf_layout("retrolauncher: layout shelf %d %s|%s|%d %s %d %d %d %d\n", k, g_sec[k].title, str(g_sec[k].note), g_sec[k].count,
@@ -5014,6 +5033,7 @@ static void on_widget(struct uapp *a, int id, int reason) {
     case ID_WINBAR:  if (uui_infobar_take(&g_winbar)) command(a, CMD_INSTALL); break;
     case ID_GRID:
         if (reason == UUI_REASON_MOTION || reason == UUI_REASON_WHEEL) break;   // as the sidebar's
+        if (g_details && g_grid.selected >= 0) g_table.selected = -1;   // chosen on a shelf over it
         sync_sel();
         if (heading_taken(a)) break;
         // Enter comes to on_key() after this: opened here, the page would be open there and Enter would run it.
@@ -5136,7 +5156,7 @@ static void on_key(struct uapp *a, int key, unsigned mods) {
         break;
     case '\n': case '\r':                                                         // Enter runs the program shown
         if (g_page || at == RING_SEARCH) command(a, CMD_RUN);
-        else if (at == RING_LIST) open_chosen();
+        else if (at == RING_LIST || at == RING_SHELF) open_chosen();
         break;
     case 0x01: case 0x03:                                                         // the description's: Ctrl+A, Ctrl+C
         if (g_page && g_rpage.about.on && at != RING_SEARCH) uui_para_key(&g_about, key, mods);
@@ -5592,7 +5612,7 @@ int main(int argc, char **argv) {
     set_ring_list();
     g_ring[RING_SEARCH] = (struct uui_focusable){ &g_search, &uui_textbox_focus_ops };
     g_ring[RING_SIDE] = (struct uui_focusable){ &g_side, &uui_tree_ops };
-    uui_focus_init(&g_focus, g_ring, 3);
+    uui_focus_init(&g_focus, g_ring, 4);
     g_focus.page = g_ring_page;
     focus_list();
     for (int i = 0; i < NSET; i++) uui_dropdown_init(&g_dd[i], 0, 0, 0, 0, g_dd_items[i], 1);

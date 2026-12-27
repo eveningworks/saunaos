@@ -93,6 +93,8 @@ int  uui_grid_cell_width(const struct uui_grid *g);
 // Where cell `index` is on screen; 0 when it is scrolled out of view.
 int  uui_grid_cell_rect(const struct uui_grid *g, int index, int *x, int *y, int *w, int *h);
 
+// All its rows and headings, as wide as it is: the height at which it does not scroll.
+int  uui_grid_content_h(const struct uui_grid *g);
 // The cell at a point of the window, or -1. `hot` is only where the pointer last MOVED: uui_grid_set() forgets it.
 int  uui_grid_cell_at(const struct uui_grid *g, int cx, int cy);
 
