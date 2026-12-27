@@ -34,6 +34,7 @@ struct uui_stackbar {
     // full; larger leaves the remainder as empty track.
     uint64_t total;
     int legend_cols;       // 0: no legend
+    int pill;              // 1: round ends, a hair between the parts and no border, for a card
     // UUI_COLOR_UNSET (the default) resolves against the theme at DRAW
     // time, so a theme change follows (docs/conventions/INDEX.md).
     uint32_t track, border, label_fg, value_fg, bg;

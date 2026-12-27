@@ -162,10 +162,7 @@ static int band(struct rpage *p, struct ugfx_surface *s, int y, int w) {
     int ty = y + (h - stack) / 2, py = y + (h - ph) / 2;
     p->frame_x = p->x + m; p->frame_y = py; p->frame_w = pw; p->frame_h = ph;
     if (s) {
-        int step = ugfx_px(4);
-        for (int i = 0; i < p->w; i += step)
-            ugfx_fill_rect(s, p->x + i, y, i + step > p->w ? p->w - i : step, h,
-                           ugfx_blend(p->hero_a, p->hero_b, (uint8_t)(i * 255 / p->w)));
+        uui_band_fill(s, p->x, y, p->w, h, p->hero_a, p->hero_b);
         rpage_tile(s, p->x + m, py, pw, ph, ugfx_px(6), 0);
         const struct uimg *im = p->pic;
         if (shot(p, pw, ph)) {

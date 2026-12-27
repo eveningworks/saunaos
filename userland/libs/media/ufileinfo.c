@@ -18,39 +18,87 @@
 
 #define HEAD_BYTES (64 * 1024)   // a JPEG's SOF, a PNG's IHDR and a QOI header all sit well inside it
 
-// --- the folder walk: a queue, not recursion ---------------------------------
+// --- the folder walk: a list of folders still to read, not recursion ---------
+//
+// The last one found is read first, so the list holds a branch and its
+// siblings and not a whole level of a wide tree. Each knows which of the
+// folder's own folders it is under (`sub`, -1 the folder itself).
 
-#define WALK_QUEUE 64
-static char g_queue[WALK_QUEUE][UFI_PATH];
-static int g_qhead, g_qtail, g_qcount;
+static struct todo { char *path; int sub; } *g_todo;
+static int g_ntodo, g_todo_cap;
+static struct ufi_share *g_subs;             // `name` owned here
+static int g_nsubs;
 
-static void push(struct ufileinfo *fi, const char *path) {
-    if (g_qcount >= WALK_QUEUE) { fi->overflow = 1; return; }
-    strlcpy(g_queue[g_qtail], path, UFI_PATH);
-    g_qtail = (g_qtail + 1) % WALK_QUEUE;
-    g_qcount++;
+static void walk_reset(void) {
+    while (g_ntodo) free(g_todo[--g_ntodo].path);
+    while (g_nsubs) free((char *)g_subs[--g_nsubs].name);
+}
+
+static void push(struct ufileinfo *fi, const char *path, int sub) {
+    if (g_ntodo == g_todo_cap) {
+        int cap = g_todo_cap ? 2 * g_todo_cap : 64;
+        struct todo *g = realloc(g_todo, sizeof *g * (size_t)cap);
+        if (!g) { fi->overflow = 1; return; }
+        g_todo = g;
+        g_todo_cap = cap;
+    }
+    char *p = strdup(path);
+    if (!p) { fi->overflow = 1; return; }
+    g_todo[g_ntodo++] = (struct todo){ p, sub };
+}
+
+static int add_sub(const char *name) {
+    struct ufi_share *g = realloc(g_subs, sizeof *g * (size_t)(g_nsubs + 1));
+    if (!g) return -1;
+    g_subs = g;
+    char *n = strdup(name);
+    if (!n) return -1;
+    g_subs[g_nsubs] = (struct ufi_share){ n, 0 };
+    return g_nsubs++;
 }
 
 int ufileinfo_walk(struct ufileinfo *fi, int steps) {
-    for (; steps > 0 && g_qcount > 0; steps--) {
-        char dir[UFI_PATH];
-        strlcpy(dir, g_queue[g_qhead], UFI_PATH);
-        g_qhead = (g_qhead + 1) % WALK_QUEUE;
-        g_qcount--;
+    for (; steps > 0 && g_ntodo > 0; steps--) {
+        struct todo t = g_todo[--g_ntodo];
+        int top = t.sub < 0 && !strcmp(t.path, fi->path);
         // A directory gone mid-walk is left out silently: the rest of
         // the total is still right.
         struct ulist_entry *ents = 0;
-        int n = ulistdir(dir, &ents);
+        int n = ulistdir(t.path, &ents);
         for (int i = 0; i < n; i++) {
             char child[UFI_PATH];
-            if (!k_path_join(dir, ents[i].name, child, sizeof child)) { fi->overflow = 1; continue; }
-            if (ents[i].is_dir) { fi->dirs++; push(fi, child); }
-            else { fi->files++; fi->bytes += ents[i].size; }
+            if (!k_path_join(t.path, ents[i].name, child, sizeof child)) { fi->overflow = 1; continue; }
+            if (ents[i].is_dir) {
+                fi->dirs++;
+                push(fi, child, top ? add_sub(ents[i].name) : t.sub);
+            } else {
+                fi->files++;
+                fi->bytes += ents[i].size;
+                if (t.sub >= 0) g_subs[t.sub].bytes += ents[i].size;
+            }
         }
         free(ents);
+        free(t.path);
     }
-    fi->walking = g_qcount > 0;
+    fi->walking = g_ntodo > 0;
     return fi->walking;
+}
+
+int ufileinfo_shares(const struct ufileinfo *fi, struct ufi_share *out, int most, unsigned long long *rest, int *all) {
+    int n = 0;
+    for (int i = 0; i < g_nsubs; i++) {
+        int at = n;
+        while (at > 0 && out[at - 1].bytes < g_subs[i].bytes) at--;
+        if (at >= most) continue;
+        if (n < most) n++;
+        for (int k = n - 1; k > at; k--) out[k] = out[k - 1];
+        out[at] = g_subs[i];
+    }
+    unsigned long long left = fi->bytes;
+    for (int i = 0; i < n; i++) left -= out[i].bytes;
+    if (rest) *rest = left;
+    if (all) *all = g_nsubs;
+    return n;
 }
 
 // --- the facts ---------------------------------------------------------------
@@ -164,8 +212,8 @@ int ufileinfo_load(struct ufileinfo *fi, const char *path, unsigned what) {
         }
         if (what & UFI_DETAILS) fi->details = details(path, &fi->st);
     } else if (what & UFI_WALK) {
-        g_qhead = g_qtail = g_qcount = 0;
-        push(fi, path);
+        walk_reset();
+        push(fi, path, -1);
         fi->walking = 1;
     }
     return 1;
@@ -198,9 +246,9 @@ int ufileinfo_rename(struct ufileinfo *fi, const char *newname, const char **why
     strlcpy(keep, to, sizeof keep);
     int walk = fi->st.is_dir;
     struct ufileinfo was = *fi;
-    ufileinfo_load(fi, keep, UFI_HEADERS | UFI_OPENS);
-    // A folder's count is still true under its new name.
-    if (walk) { fi->files = was.files; fi->dirs = was.dirs; fi->bytes = was.bytes;
+    // A folder's count is still true under its new name -- one still being made is begun again there.
+    ufileinfo_load(fi, keep, UFI_HEADERS | UFI_OPENS | (walk && was.walking ? UFI_WALK : 0));
+    if (walk && !was.walking) { fi->files = was.files; fi->dirs = was.dirs; fi->bytes = was.bytes;
                 fi->walking = was.walking; fi->overflow = was.overflow; }
     return 0;
 }

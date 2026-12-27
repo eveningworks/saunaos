@@ -44,8 +44,31 @@ void uui_stackbar_natural_size(const struct uui_stackbar *b, int *out_w, int *ou
     *out_h = bar_h() + (rows ? gap() + rows * row_h() : 0);
 }
 
+// Each part is the whole round bar seen through its own slice, so only the ends are round.
+static void draw_pill(struct ugfx_surface *s, const struct uui_stackbar *b) {
+    int h = bar_h(), hair = ugfx_px(2);
+    uint64_t sum = 0, run = 0;
+    for (int i = 0; i < b->count; i++) sum += b->seg[i].amount;
+    uint64_t whole = b->total > sum ? b->total : sum;
+    uui_fill_round_rect(s, b->x, b->y, b->w, h, UUI_CAPSULE, UUI_COLOR(b->track, UTHEME_SEPARATOR));
+    for (int i = 0, x0 = 0; whole && i < b->count; i++) {
+        run += b->seg[i].amount;
+        int x1 = (int)((uint64_t)b->w * run / whole);
+        struct ugfx_clip was;
+        ugfx_clip_save(s, &was);
+        if (x1 > x0) {
+            ugfx_clip_intersect(s, b->x + x0, b->y, x1 - x0, h);
+            uui_fill_round_rect(s, b->x, b->y, b->w, h, UUI_CAPSULE, b->seg[i].color);
+            if (x1 < b->w && x1 - x0 > 2 * hair) ugfx_fill_rect(s, b->x + x1 - hair, b->y, hair, h, UUI_COLOR(b->bg, UTHEME_CARD));
+        }
+        ugfx_clip_restore(s, &was);
+        x0 = x1;
+    }
+}
+
 void uui_stackbar_draw(struct ugfx_surface *s, const struct uui_stackbar *b) {
     if (b->w <= 2) return;
+    if (b->pill) { draw_pill(s, b); return; }
     int bh = bar_h();
     int ix = b->x + 1, iy = b->y + 1, iw = b->w - 2, ih = bh - 2;
     uint32_t bg = UUI_COLOR(b->bg, UTHEME_PANEL_BG);

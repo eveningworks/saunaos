@@ -2864,19 +2864,20 @@ real scanout hardware does. Do not write a pixel assertion for one.
     type (`"TXT file"`, Windows' wording, derived from the extension --
     there is no magic-number sniffing here), location, size, what opens
     it, both timestamps and the inode; a FOLDER gets a recursive count
-    instead, walked a few directories per tick so the numbers climb
-    while you watch. **The queue is fixed and a full one is REPORTED**
-    ("at least 4.2 MB"), because a floor presented as a total is a wrong
-    answer wearing a right answer's clothes. It is NOT single-instance:
+    instead, walked for a few milliseconds a tick so the numbers climb
+    while you watch, and **"What takes the space"**: its largest folders
+    on one bar. The folders still to read are a list that grows, the last
+    found read first; what could not be read is still REPORTED ("at least
+    4.2 MB"). It is NOT single-instance:
     two files have two sets of properties, and comparing them is why you
     open the second. **Its facts are `media/ufileinfo.h` and its view is
     `uui_fileinfo`**, the widget the File Manager's details pane draws
-    in its compact form, so the two cannot disagree: a hero (the picture
-    on a stage tinted by it, else the type's icon; a folder's volume
-    bar) over sections that open and close. **The window grows with
-    its sections and the widget scrolls past the screen**; an app's own
-    controls sit in a section's SLOT, placed where
-    `uui_fileinfo_slot_rect()` says and hidden when it says 0. **Rename,
+    in its compact form, so the two cannot disagree: a dark band with the
+    picture and the name over cards. **The window grows as a card opens
+    -- the compositor keeps it on the screen (`keep_in_work_area()`) --
+    and past the screen's height the widget scrolls**; an app's own
+    controls sit in a card's SLOT, placed where
+    `uui_fileinfo_slot_rect()` says and hidden when it says 0. **Rename (a click on the name, or F2),
     permission bits and Opens with apply AT ONCE** with a status line,
     as rename in place does -- no OK/Apply; the SHA-256 is computed in
     slices per tick and compared with a pasted sum.

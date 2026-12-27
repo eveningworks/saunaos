@@ -173,6 +173,10 @@ int  uui_slide_draw(struct ugfx_surface *s, int x0, int x1, int cx, int y, enum 
 void uui_knob(struct ugfx_surface *s, int cx, int cy, int sz, uint32_t c,
               enum uui_state state);
 
+// A DARK BAND across a page's top, `a` at the left to `b` at the right: a picture, a name and what to do with it
+// stand on it, in white whatever the theme (Retro Launcher's page, Properties).
+void uui_band_fill(struct ugfx_surface *s, int x, int y, int w, int h, uint32_t a, uint32_t b);
+
 // A PICTURE with rounded corners: ugfx_blit(), its arcs antialiased
 // against the surface -- so the caller painted under it in this pass.
 void uui_blit_round_rect(struct ugfx_surface *s, int x, int y, int w, int h,

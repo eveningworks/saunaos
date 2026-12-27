@@ -372,6 +372,12 @@ void uui_select_fill(struct ugfx_surface *s, int x, int y, int w, int h, int foc
     uui_fill_round_rect(s, x + 1, y + 1, w - 2, h - 2, uui_select_radius(1), UTHEME_SELECTION);
 }
 
+void uui_band_fill(struct ugfx_surface *s, int x, int y, int w, int h, uint32_t a, uint32_t b) {
+    int step = ugfx_px(4);
+    for (int i = 0; i < w; i += step)
+        ugfx_fill_rect(s, x + i, y, i + step > w ? w - i : step, h, ugfx_blend(a, b, (uint8_t)(i * 255 / w)));
+}
+
 void uui_card_frame(struct ugfx_surface *s, int x, int y, int w, int h, int radius, uint32_t edge, uint32_t ground) {
     const struct ustyle_face *f = ustyle_face(USTYLE_GROUP, UUI_STATE_REST);
     if (f) { ustyle_draw(s, f, x, y, w, h, ground); return; }

@@ -2014,7 +2014,7 @@ hardware report writes -- four readers of one list cannot disagree,
 where a pane that formats its own rows drifts from the command line the
 first time either is touched. Values wrap at spaces (four lines, then
 elide); the layout is measured once per width. Properties' and the File
-Manager's `uui_fileinfo` predates it and draws its own sections -- moving
+Manager's `uui_fileinfo` predates it and draws its own cards -- moving
 it onto `uui_props` is on the roadmap.
 
 ## A DOUBLE CLICK IS JUDGED BY `base/udclick.h`, NEVER BY A WIDGET'S OWN CONSTANT

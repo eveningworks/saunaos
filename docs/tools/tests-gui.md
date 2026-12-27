@@ -320,15 +320,18 @@ from the default (a sound card, a USB mouse, `--reboot`).
   `bootcfg`'s `*` and back. In `gui_regress.py`. Positive control: with
   the app's `ubootcfg_save()` call removed, "Save writes it" goes red.
 - **`properties_test.py`** -- Properties on a picture and a folder. The
-  hero is checked BY PIXEL (the stage is not the page grey, the picture
-  area is not flat) since a window that logs its rows can still paint a
-  blank hero; a section header opens its section; clearing Others > Read
-  changes the mode as `stat` sees it; Checksum opened at the window's
-  foot shows its button and compare field at once, a sum typed BEFORE
+  band is checked BY PIXEL (dark over a light page, the picture area not
+  flat) since a window that logs its rows can still paint a blank one;
+  all of a picture's fits with nothing to scroll; Permissions opens in
+  place and the window grows by it, on the screen; clearing Others > Read
+  changes the mode as `stat` sees it; Checksum opened
+  shows its button and compare field at once, a sum typed BEFORE
   computing compares as a match, the field is still shown after Compute,
   and Compute SHA-256 equals `sum -a sha256`; another app under Opens with lands in `~/.config/mimeapps.conf`;
-  a typed name renames the file (`ls`) and retitles the window; a
-  folder's Contains settles on the true recursive count. In
+  a click on the name makes it a field, Esc leaves it, a typed name renames
+  the file (`ls`) and retitles the window; a folder's Contains settles on the
+  true recursive count, ninety folders in a row among it, "What takes the
+  space" is `du`'s figures, and a row opens that folder's Properties. In
   `gui_regress.py`. Positive control: with `ufileinfo_chmod()`'s
   `sys_chmod` call skipped, the mode check goes red.
 - **`hover_sweep_test.py`** -- opens every Start-menu app and moves the

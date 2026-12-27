@@ -3252,6 +3252,18 @@ the widget scrolls** rather than the window running under the taskbar,
 which it did in the first build -- a click meant for the last section
 landed on the taskbar button and minimised the window.
 
+**2026-12-27: cards, not coloured sections** (A of three mockups, over a
+wide window with the picture on the left and over today's one tidied). In
+use the name showed three times and the size twice, and a small picture
+already scrolled. GNOME Files' shape: a header, then cards of rows. So a
+band with the picture and the name, which is renamed there; each fact once;
+Permissions and Checksum a line each that says how things are ("You can
+change it, others can read it") and opens in place. A folder shows its
+largest folders on a bar, as GNOME's Disk Usage does in a program of its
+own: the walk that finds its size has the figures. The window may grow past
+the height it opened at now that the compositor keeps a window its client
+grew inside the work area.
+
 ## Notepad has tabs, and New and Open no longer ask
 
 With one document, New and Open threw it away, so they asked first.

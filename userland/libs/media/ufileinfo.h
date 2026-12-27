@@ -7,9 +7,9 @@
 // headers, a sound's tags, the volume it lives on, and -- walked a few
 // directories at a time -- a folder's recursive size.
 //
-// ONE FOLDER WALK PER PROCESS: its queue and listing buffer are this
-// file's statics (a listing is 20 KB, far past a ring-3 frame), so a
-// second ufileinfo_load() of a folder restarts the walk for the new one.
+// ONE FOLDER WALK PER PROCESS: what it has still to read is this file's
+// static, so a second ufileinfo_load() of a folder restarts the walk for
+// the new one.
 
 #include <stdint.h>
 #include "rt/sys.h"
@@ -61,6 +61,12 @@ struct ufileinfo {
     // (uopen_details()). ufileinfo.c's, valid until its next load; NULL none.
     const char *details;
 };
+
+// WHAT TAKES THE SPACE in the folder being walked: each folder directly in it, with everything below.
+struct ufi_share { const char *name; unsigned long long bytes; };
+// The `most` largest, largest first, and in *rest what they leave of fi->bytes; how many were written. *all: how many
+// such folders there are, known after the walk's first step. The names live until the next walk.
+int ufileinfo_shares(const struct ufileinfo *fi, struct ufi_share *out, int most, unsigned long long *rest, int *all);
 
 // What to read beyond the stat.
 #define UFI_HEADERS 1   // a picture's headers, a sound's tags or a video's index --
