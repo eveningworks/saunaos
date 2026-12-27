@@ -269,6 +269,7 @@ Full entries: [`docs/tools/tests-gui.md`](tools/tests-gui.md).
 - `retro_dos_test.py` -- Retro Launcher's DOS programs: the system filter, a DOS program's page and settings, Run and the prompt
 - `retro_home_test.py` -- Retro Launcher's Home, its System tools, and adding a game
 - `retro_list_test.py` -- Retro Launcher's list: the Details view, the search box and the order, as a person uses them
+- `retro_pictures_test.py` -- Retro Launcher's pictures: a program's own screen in place of its icon, kept by w16 as it runs
 - `scale_test.py` -- the display scale (`display.scale`, fontd's
 - `sched_gui_test.py` -- Prove the desktop stays ALIVE while a ring-3 process runs
 - `screen_off_test.py` -- The screen off on idle (wm_idle.c, SYS_DISPLAY_POWER), as far as a

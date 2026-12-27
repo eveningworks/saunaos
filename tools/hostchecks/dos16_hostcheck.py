@@ -306,10 +306,10 @@ W16 = "userland/utils/w16"
 SOURCES = ["cpu16.c", "cpu16_x87.c", "jit16.c", "jit16_x86.c", "lin16.c", "mz.c", "dos16.c", "bios16.c",
            "pc16.c", "kbd16.c", "dosfs16.c", "fcb16.c", "vga16.c", "vgacard16.c", "vgafont16.c", "command16.c", "conline16.c", "mouse16.c",
            "dma16.c", "sb16.c", "gus16.c", "guspat16.c", "audio16.c", "dosdpmi16.c", "dpmi16.c", "xms16.c", "ems16.c", "dosmach16.c",
-           "vbe16.c", "et4k16.c", "snap16.c", "dossnap16.c", "cdrom16.c", "pci16.c", "voodoo16.c",
+           "vbe16.c", "et4k16.c", "snap16.c", "dossnap16.c", "pic16.c", "cdrom16.c", "pci16.c", "voodoo16.c",
            "voodoo16_raster.c", "voodoo16_tmu.c", "keyscript16.c"]
 HEADERS = ["cpu16.h", "jit16.h", "jit16_internal.h", "lin16.h", "mz.h", "dos16.h", "dosfs16.h", "dpmi16.h",
-           "snap16.h", "dossnap16.h", "voodoo16_internal.h", "voodoo16_fetch.h", "voodoo16_modes.h"]
+           "snap16.h", "dossnap16.h", "pic16.h", "voodoo16_internal.h", "voodoo16_fetch.h", "voodoo16_modes.h"]
 SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"{W16}/samples/dos/keys.asm",
            f"{W16}/samples/dos/mousedemo.asm",
            "tools/w16/dos/memtest.asm",
@@ -324,7 +324,7 @@ SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"
            "tools/w16/dos/v86mon.asm", "tools/w16/dos/pgmon.asm", "tools/w16/dos/pgjit.asm", "tools/w16/dos/gpmjit.asm", "tools/w16/dos/emmref.asm", "tools/w16/dos/pestub.asm",
            "tools/w16/dos/pestd.asm", "tools/w16/dos/pestmsg.asm", "tools/w16/dos/snaptest.asm",
            "tools/w16/dos/int13test.asm", "tools/w16/dos/cputest.asm", "tools/w16/dos/waitloop.asm",
-           "tools/w16/dos/latchtest.asm", "tools/w16/dos/cdtest.asm", "tools/w16/dos/pmloop.asm", "tools/w16/dos/pmidle.asm",
+           "tools/w16/dos/latchtest.asm", "tools/w16/dos/pictest.asm", "tools/w16/dos/cdtest.asm", "tools/w16/dos/pmloop.asm", "tools/w16/dos/pmidle.asm",
            "tools/w16/dos/nestdpmi.asm", "tools/w16/dos/romfont.asm", "tools/w16/dos/fonttest.asm",
            "tools/w16/dos/sshold.asm", "tools/w16/dos/findlist.asm", "tools/w16/dos/ctrlc.asm", "tools/w16/dos/findpat.asm",
            "tools/w16/dos/crit.asm", "tools/w16/dos/tsr27.asm", "tools/w16/dos/cdro.asm",
@@ -957,6 +957,10 @@ CONTROLS = [
      "            if (zero) { }", "snap"),
     ("a picture asked for before the save is drawn where the saver's window was", "dossnap16.c",
      "    d->pic_to = 0;  ", "    d->pic_to = (struct dos16_screen *)16;  ", "snap"),
+    ("a grey console is a title", "pic16.c", "score >= TITLE_SCORE &&", "", "picture"),
+    ("a moving picture is a title", "pic16.c", "p->still >= 2 &&", "", "picture"),
+    ("the goodbye is the scene", "pic16.c", "    if (p->before.px) return &p->before;\n",
+     "    if (p->now.px && p->now.score) return &p->now;\n", "picture"),
     ("the shell is not restored", "command16.c", "        *x = load_shell(r, 0);\n        if (*x) x = &(*x)->next;",
      "        struct dos16_shell *t = load_shell(r, 0);\n        if (t) free_shell(t);\n        (void)x;", "snap"),
     ("a DPMI client's interrupts go nowhere after a restore", "dossnap16.c",
@@ -1856,6 +1860,34 @@ def latch_checks(exe, path):
             fails.append(("latch", f"latchtest {tail or '(no tail)'}: {what}: pixels {got}, not {want}"))
         else:
             print(f"  ok  latch {tail or '-'}: {what}")
+    return fails
+
+
+# Retro Launcher's picture of a program (userland/utils/w16/pic16.c), over the screens a game goes through
+# (tools/w16/dos/pictest.asm): its tail, what is kept, its size, and the colours its pixels may be.
+PICTURE = {
+    "T": ("its title, not the banner, the black, the logo, the console or the goodbye", "title", (320, 200),
+          {(5, 5): {"ffff55"}, (40, 5): {"5555ff"}}),
+    "M": ("with no title, a moving scene, not the goodbye", "scene", (320, 200),
+          {(5, 5): {"0000aa", "00aa00", "00aaaa", "aa0000", "aa00aa", "aa5500"}}),
+    "X": ("a text program's screen, not the empty one it leaves", "scene", (720, 400), {(5, 5): {"ffff55"}}),
+}
+
+
+def picture_checks(exe, path, tmp):
+    fails = []
+    for tail, (what, kind, (w, h), want) in PICTURE.items():
+        ppm = os.path.join(tmp, f"picture{tail}.ppm")
+        out = subprocess.run([exe, "run", path, tail, "--ms", "60000", "--picture", ppm],
+                             capture_output=True, text=True, errors="replace").stdout
+        said = re.search(r"^picture (title|scene) \d+ ms (\d+)x(\d+)$", out, re.M)
+        px = read_ppms(ppm)[0][1] if said else b""
+        got = {at: px[(at[1] * w + at[0]) * 3:][:3].hex() for at in want}
+        if ("ended 0" not in out.splitlines() or not said or said.group(1) != kind or
+                (int(said.group(2)), int(said.group(3))) != (w, h) or any(got[at] not in want[at] for at in want)):
+            fails.append(("picture", f"pictest {tail}: {what}: {said.group(0) if said else out!r}, pixels {got}"))
+        else:
+            print(f"  ok  picture {tail}: {what}")
     return fails
 
 
@@ -3835,6 +3867,7 @@ def sections(msdos=True):
             ("pixels", is_("pixels"), sec_pixels),
             ("gfx", lambda k: k.startswith("gfx"), _listed(lambda e, f, t: gfx_checks(e, f["gfxtest"]))),
             ("latch", is_("latch"), _listed(lambda e, f, t: latch_checks(e, f["latchtest"]))),
+            ("picture", is_("picture"), _listed(lambda e, f, t: picture_checks(e, f["pictest"], t))),
             ("midframe", is_("midframe"), _listed(lambda e, f, t: midframe_checks(e, f["midframe"], t))),
             ("steady", is_("steady"), _listed(lambda e, f, t: steady_checks(e, f["blinkbox"], t))),
             ("fonts", is_("fonts"), _listed(lambda e, f, t: font_checks(e, f["fonttest"]))),

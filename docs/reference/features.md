@@ -864,7 +864,7 @@ through QBasic from drive C:. Opening a DOS `.EXE`, `.COM` or `.BAT` in
 the File Manager runs it. **Retro Launcher** lists DOS and Windows 3.x programs together, or either alone,
 **one entry per game** -- its setup and other programs are on its page. It opens on **Home**: what ran last, then
 the games, with DOS' and Windows' own tools folded away. **Add game...**, or a drop on the window, takes a folder, a
-`.zip` or a CD image. Each program has **a page**: its picture, Run, what its last run used, and its own settings on
+`.zip` or a CD image. Each program has **a page**: its picture -- its own title screen, or a scene of its last run, kept as it ran --, Run, what its last run used, and its own settings on
 one line that names what was changed (speed, named for a machine of the day, sound card,
 memory, EMS...), each with a **?** after its name whose click opens a short explanation under it. Open DOS prompt
 here is in the menu beside Run. Its folders group into **categories** you make (Folder > Category, or by dragging a folder onto one),

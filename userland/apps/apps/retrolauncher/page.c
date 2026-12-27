@@ -13,6 +13,7 @@
 #include "ui/uui_sbar.h"
 #include "ui/utheme.h"
 #include "apps/apps/retrolauncher/page.h"
+#include "apps/apps/retrolauncher/pics.h"
 #include "win_proto.h"
 
 #define INK 0xFFFFFFu                        // on the band, whatever the theme
@@ -100,6 +101,17 @@ static int chips(struct rpage *p, struct ugfx_surface *s, int x, int y, int w) {
     return cy + h - y;
 }
 
+// `shot` fitted to the pw x ph frame, made again only for another shot or another frame. 0: there is none.
+static int shot(struct rpage *p, int pw, int ph) {
+    if (!p->shot) return 0;
+    if (p->fit.px && p->fit_gen == p->shot_gen && p->fit_w == pw && p->fit_h == ph) return 1;
+    int in = p->shot_fill ? 0 : ugfx_px(10);     // a window stands on the tile, with room round it
+    p->fit_gen = p->shot_gen;
+    p->fit_w = pw;
+    p->fit_h = ph;
+    return rpic_fit(p->shot, p->shot_fill, pw - 2 * in, ph - 2 * in, &p->fit) == 0;
+}
+
 static int band(struct rpage *p, struct ugfx_surface *s, int y, int w) {
     int m = margin(), lh = ugfx_char_h(), top = ugfx_px(22);
     int want = p->view_h * 2 / 5, lo = ugfx_px(190), hi = ugfx_px(300);
@@ -127,8 +139,13 @@ static int band(struct rpage *p, struct ugfx_surface *s, int y, int w) {
             ugfx_fill_rect(s, p->x + i, y, i + step > p->w ? p->w - i : step, h,
                            ugfx_blend(p->hero_a, p->hero_b, (uint8_t)(i * 255 / p->w)));
         rpage_tile(s, p->x + m, py, pw, ph, ugfx_px(6), 0);
+        p->frame_x = p->x + m; p->frame_y = py; p->frame_w = pw; p->frame_h = ph;
         const struct uimg *im = p->pic;
-        if (im && im->px && im->w <= pw && im->h <= ph)
+        if (shot(p, pw, ph)) {
+            const struct uimg *f = &p->fit;
+            if (p->shot_fill) uui_blit_round_rect(s, p->x + m, py, pw, ph, ugfx_px(6), f->px, f->w);
+            else ugfx_blit(s, p->x + m + (pw - f->w) / 2, py + (ph - f->h) / 2, f->w, f->h, f->px, f->w);
+        } else if (im && im->px && im->w <= pw && im->h <= ph)
             ugfx_blit_alpha(s, p->x + m + (pw - im->w) / 2, py + (ph - im->h) / 2, im->w, im->h, im->px, im->w);
         ugfx_set_font(big);
         ugfx_draw_string_elided(s, tx, ty, tw, p->title, INK, UGFX_TRANSPARENT);

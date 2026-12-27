@@ -32,6 +32,9 @@ struct rpage {
     // The owner's.
     const char *title, *meta, *path;
     const struct uimg *pic;                // drawn as it is, in the middle of its frame
+    const struct uimg *shot;               // ...or this, fitted to the frame (pics.h): NULL none
+    int shot_fill;                         // ...all of it, a DOS screen's
+    unsigned shot_gen;                     // the owner's count of the shots it gave: another one, another picture
     uint32_t hero_a, hero_b;               // the band's ground, left to right
     uint32_t ground;                       // the page's: the scroll view's
     struct rpage_chip chip[8];     int nchip;
@@ -45,6 +48,8 @@ struct rpage {
     const char *(*help_text)(const char *caption);
     // The page's.
     int view_w, view_h, natural_h, drop_w;
+    struct uimg fit; int fit_w, fit_h; unsigned fit_gen;   // `shot` as last fitted
+    int frame_x, frame_y, frame_w, frame_h;                // the picture's frame as last drawn
     struct { int x, y, w, h, act; } hot[RPAGE_HOT];
     int nhot, hover, armed, taken;
     struct { const char *cap; int x, y; } helps[RPAGE_HELPS];

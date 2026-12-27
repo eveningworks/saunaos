@@ -953,6 +953,7 @@ them by title.
 - [x] w16: the JIT's blocks chained -- a direct jump patched to the next block, not a lookup between every two
 - [x] Retro Launcher: drag a folder's row onto a category, or between rows to reorder -- Folder > Category and Move up/down only
 - [x] w16: Move and Size on the control menu -- 3.1's keyboard move and size, which need toywm to run a drag with no button held
+- [x] Retro Launcher: automatic pictures -- a game's own screen in place of its icon, and "Use this picture" to change it (step 2; picked)
 
 ### Running DOS programs (the DOS layer)
 

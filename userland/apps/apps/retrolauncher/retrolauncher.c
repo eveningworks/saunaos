@@ -72,6 +72,7 @@
 #include "ui/uui_toolbar.h"
 #include "common/w16prefs.h"
 #include "apps/apps/retrolauncher/page.h"
+#include "apps/apps/retrolauncher/pics.h"
 #include "apps/apps/retrolauncher/retrolauncher.h"
 #include "base/udirs.h"
 
@@ -108,6 +109,11 @@ struct prog {
     uint32_t icon[32 * 32];
     int iw, ih;
     struct uimg small;               // the icon at a table row's height, made when first drawn
+    // Its picture (pics.h): which, -1 none; `pic_known` 0 until looked for; as a tile and a sidebar row draw it.
+    int pic_which, pic_known;
+    long long pic_stamp;
+    struct uimg pic_tile, pic_row;
+    int pic_tw, pic_th;              // the tile it was fitted to
     int last;                        // 0 never run, 1 ended, 2 stopped
     long last_when;
     char *last_text;
@@ -138,6 +144,7 @@ struct prog {
 static struct prog *g_prog;
 static int g_nprog;
 static int g_nasked;                         // programs asked of w16 since find_programs(): no answer kept
+static int g_pics_owed = 1;                  // sidebar rows whose picture is not made yet, for pics_tick()
 static int g_settle;                         // find_programs() ran: its `checked` line and cache save are owed
 static int *g_view, g_nview;                 // the programs the sidebar's choice shows
 static struct w16_prefs g_def;               // the defaults
@@ -149,7 +156,7 @@ enum { CMD_RUN = 1, CMD_ADD, CMD_REMOVE, CMD_REFRESH, CMD_CALLS,
        CMD_CHANGE, CMD_RENAME, CMD_UP, CMD_DOWN, CMD_VIEW_ICONS, CMD_VIEW_DETAILS,
        CMD_SORT_ASC, CMD_SORT_DESC, CMD_INSTALL, CMD_RUN_TRACE, CMD_RUN_SKIP, CMD_PROMPT,
        CMD_PROG_RENAME, CMD_CATMENU, CMD_CAT_NONE, CMD_CAT_NEW, CMD_SUBCAT, CMD_MOVEMENU, CMD_MOVE_TOP,
-       CMD_MAKE_MAIN, CMD_ONE_ENTRY, CMD_ADD_GAME, CMD_GAME_FOLDER, CMD_GAME_FILE,
+       CMD_MAKE_MAIN, CMD_ONE_ENTRY, CMD_PIC_KEEP, CMD_PIC_AUTO, CMD_ADD_GAME, CMD_GAME_FOLDER, CMD_GAME_FILE,
        CMD_SORT0 /* + a column: nine of them */,
        CMD_CAT0 = 2000 /* + a category's index (cats.c): the Category menu */,
        CMD_MOVE0 = 1 << 24 /* + a category's index: the Move to menu */,
@@ -237,6 +244,8 @@ static void prog_free(struct prog *p) {
     free(p->needs);
     free(p->needs_what);
     uimg_free(&p->small);
+    uimg_free(&p->pic_tile);
+    uimg_free(&p->pic_row);
     memset(p, 0, sizeof *p);
 }
 
@@ -534,7 +543,7 @@ static int g_nrec;                           // Home's first row (find_recent())
 static void find_programs(void) {
     for (int i = 0; i < g_nprog; i++) prog_free(&g_prog[i]);
     g_nprog = g_nasked = g_nrec = 0;
-    g_settle = 1;
+    g_settle = g_pics_owed = 1;
     g_nview = 0;                             // the list is stale: nothing is selected until build_view()
     for (int f = 0; f < g_nfolders; f++) {
         const char *dir = g_folders[f].path;
@@ -935,11 +944,98 @@ static void add_count(struct uui_tree_node *r, int n) {
     r->note = t;
 }
 
+// --- the programs' pictures (pics.h) -----------------------------------------------------------------------
+//
+// ONLY A PROGRAM THAT HAS RUN IS LOOKED AT: w16 writes every one of them. A tile on screen reads its own as it is
+// drawn, once; the sidebar's rows are made a few milliseconds a tick (pics_tick()), so a start waits for none.
+static int side_tile_w(void) { return ugfx_px(29); }
+static int side_tile_h(void) { return ugfx_px(22); }
+
+static int pic_of(struct prog *p) {
+    if (!p->last || !(p->checked || p->dos)) return -1;   // DOS or Windows: how it is fitted
+    if (!p->pic_known) p->pic_which = rpic_find(p->path, &p->pic_stamp);
+    p->pic_known = 1;
+    return p->pic_which;
+}
+
+static void pic_forget(struct prog *p) {
+    uimg_free(&p->pic_tile);
+    uimg_free(&p->pic_row);
+    memset(&p->pic_tile, 0, sizeof p->pic_tile);
+    memset(&p->pic_row, 0, sizeof p->pic_row);
+    p->pic_known = p->pic_tw = p->pic_th = 0;
+}
+
+// One that cannot be read is none, and is not tried again until its file changes.
+static int pic_read(struct prog *p, struct uimg *im) {
+    if (pic_of(p) < 0) return -1;
+    if (rpic_load(p->path, p->pic_which, im) == 0) return 0;
+    p->pic_which = -1;
+    return -1;
+}
+
+static void pic_row_make(struct prog *p, const struct uimg *im) {
+    if (rpic_fit(im, 1, side_tile_w(), side_tile_h(), &p->pic_row) == 0) rpic_round(&p->pic_row, ugfx_px(4));
+}
+
+static const struct uimg *pic_tile(struct prog *p, int w, int h) {
+    if (pic_of(p) < 0) return 0;
+    if (!p->pic_tile.px || p->pic_tw != w || p->pic_th != h) {
+        struct uimg im;
+        if (pic_read(p, &im) < 0) return 0;
+        int in = p->dos ? 0 : ugfx_px(8);
+        p->pic_tw = w;
+        p->pic_th = h;
+        if (rpic_fit(&im, p->dos, w - 2 * in, h - 2 * in, &p->pic_tile) < 0) p->pic_which = -1;
+        uimg_free(&im);
+    }
+    return p->pic_tile.px ? &p->pic_tile : 0;
+}
+
+#define PICS_TICK_NS 6000000ll
+static long long now_ns(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (long long)t.tv_sec * 1000000000 + t.tv_nsec;
+}
+// 1 when the last of them was made: the rows are to be built again.
+static int pics_tick(void) {
+    if (!g_pics_owed) return 0;
+    long long end = now_ns() + PICS_TICK_NS;
+    int n = 0;
+    for (int i = 0; i < g_nprog; i++) {
+        struct prog *p = &g_prog[i];
+        struct uimg im;
+        if (p->pic_row.px) { n++; continue; }
+        if (pic_of(p) < 0) continue;
+        if (now_ns() > end) return 0;            // the rest at the next tick
+        if (pic_read(p, &im) < 0) continue;
+        pic_row_make(p, &im);
+        uimg_free(&im);
+        if (!p->pic_row.px) p->pic_which = -1;   // no memory: not tried for ever
+        else n++;
+    }
+    g_pics_owed = 0;
+    ulogf("retrolauncher: pictures seen %d\n", n);   // a test waits on it
+    return 1;
+}
+// Back from a program, or a choice made: the pictures that are others now are read again.
+static void pics_changed(void) {
+    for (int i = 0; i < g_nprog; i++) {
+        long long stamp = 0;
+        struct prog *p = &g_prog[i];
+        int which = p->last ? rpic_find(p->path, &stamp) : -1;
+        if (p->pic_known && (which != p->pic_which || stamp != p->pic_stamp)) pic_forget(p);
+    }
+    g_pics_owed = 1;
+}
+
 // A program's row: its picture on a tile, and its name.
 static void add_game(struct side_build *b, struct prog *p, int depth, int id) {
     struct uui_tree_node *r = add_row(b, prog_title(p), depth, id);
     r->tile = 1;
-    if (p->dos) r->icon = retro_dos_icon(p->path);
+    if (p->pic_row.px) r->img = &p->pic_row;
+    else if (p->dos) r->icon = retro_dos_icon(p->path);
     else if (!(r->img = row_picture(p, side_icon_px()))) r->icon = "win16";
 }
 
@@ -2150,6 +2246,27 @@ static const struct uimg *big_picture(const struct prog *p, int px, struct uimg 
 static struct uimg g_big;                    // the page's: about an inch
 static const struct uimg *page_picture(const struct prog *p) { return big_picture(p, ugfx_px(96), &g_big); }
 
+// The page's own picture, whole: read for another program, or when its file changed. 1 when there is one.
+static int page_shot(const struct prog *cp) {
+    static struct uimg im;
+    static char *of;
+    static long long stamp;
+    struct prog *p = &g_prog[cp - g_prog];
+    int which = pic_of(p);
+    if (which >= 0 && of && im.px && !strcmp(of, p->path) && stamp == p->pic_stamp) return 1;
+    uimg_free(&im);
+    memset(&im, 0, sizeof im);
+    g_rpage.shot = 0;
+    if (which < 0 || pic_read(p, &im) < 0) return 0;
+    set_str(&of, p->path);
+    stamp = p->pic_stamp;
+    g_rpage.shot = &im;
+    g_rpage.shot_fill = p->dos;
+    g_rpage.shot_gen++;
+    rpic_grounds(&im, &g_rpage.hero_a, &g_rpage.hero_b);
+    return 1;
+}
+
 static void add_chip(const char *text, uint32_t dot, int act) {
     if (g_rpage.nchip < (int)(sizeof g_rpage.chip / sizeof g_rpage.chip[0]))
         g_rpage.chip[g_rpage.nchip++] = (struct rpage_chip){ text, dot, act };
@@ -2374,8 +2491,10 @@ static void page_fill(const struct prog *p) {
     g_rpage.meta = meta;
     g_rpage.path = path;
     g_rpage.pic = page_picture(p);
-    g_rpage.hero_a = p->dos ? ugfx_rgb(0x2B, 0x22, 0x42) : ugfx_rgb(0x3A, 0x47, 0x60);
-    g_rpage.hero_b = p->dos ? ugfx_rgb(0x10, 0x11, 0x20) : ugfx_rgb(0x1C, 0x22, 0x30);
+    if (!page_shot(p)) {
+        g_rpage.hero_a = p->dos ? ugfx_rgb(0x2B, 0x22, 0x42) : ugfx_rgb(0x3A, 0x47, 0x60);
+        g_rpage.hero_b = p->dos ? ugfx_rgb(0x10, 0x11, 0x20) : ugfx_rgb(0x1C, 0x22, 0x30);
+    }
     g_rpage.run = p->ok || p->dos || !p->checked ? page_item(&g_run) : 0;
     g_rpage.gear = p->ok || p->dos ? page_item(&g_gear) : 0;
     g_rpage.more = page_item(&g_dots);
@@ -3445,6 +3564,7 @@ static const struct uui_builder_name NAMES[] = {
     { "sort_status", CMD_SORT0 + COL_STATUS },   { "sort_folder", CMD_SORT0 + COL_FOLDER },
     { "sort_description", CMD_SORT0 + COL_DESC },
     { "sort_asc", CMD_SORT_ASC },     { "sort_desc", CMD_SORT_DESC },     { "make_main", CMD_MAKE_MAIN },
+    { "pic_keep", CMD_PIC_KEEP },     { "pic_auto", CMD_PIC_AUTO },
     { "one_entry", CMD_ONE_ENTRY },
     { "add", CMD_ADD },               { "change", CMD_CHANGE },           { "rename", CMD_RENAME },
     { "category", CMD_CATMENU },      { "up", CMD_UP },                   { "down", CMD_DOWN },
@@ -3952,6 +4072,12 @@ static void command(struct uapp *a, int cmd) {
     struct prog *p = cur();
     switch (cmd) {
     case CMD_MAKE_MAIN: case CMD_ONE_ENTRY: if (p) entry_command(p, cmd); break;
+    case CMD_PIC_KEEP: case CMD_PIC_AUTO:
+        if (!p || (item_flags(cmd) & UUI_MI_DISABLED)) break;
+        ulogf("retrolauncher: picture %s %s%s\n", cmd == CMD_PIC_AUTO ? "automatic" : "kept", file_name(p->path),
+              (cmd == CMD_PIC_AUTO ? rpic_automatic(p->path) : rpic_own(p->path)) < 0 ? ": it could not be" : "");
+        pics_changed();
+        break;
     case CMD_RUN:     if (runnable(p)) run(p->path); break;
     case CMD_RUN_TRACE: if (p && p->ok && !p->nneeds) run_as(p->path, RETRO_RUN_TRACE); break;
     case CMD_RUN_SKIP:  if (p && p->ok && !p->nneeds) run_as(p->path, RETRO_RUN_SKIP); break;
@@ -3990,7 +4116,8 @@ static void command(struct uapp *a, int cmd) {
 // --- drawing --------------------------------------------------------------------------
 
 static int tile_pad(void) { return ugfx_px(10); }
-static int tile_h(void) { return ugfx_px(118); }
+static int g_tile_h;                          // 4:3 of the cell's width: layout()'s
+static int tile_h(void) { return g_tile_h; }
 
 // ON THE PICTURE UNDER THE POINTER, two round buttons: its settings, and Run. The grid knows cells, not what is in
 // them, so where the pointer is comes from on_motion(), and a press counts where it began and ended on the same one.
@@ -4050,11 +4177,13 @@ static int quick_taken(void) {
 }
 static void tile(struct ugfx_surface *s, void *ctx, int index, int x, int y, int w, int h, int state) {
     (void)h;
-    const struct prog *p = &g_prog[(ctx ? g_rec : g_view)[index]];   // Home's first row has a ctx
+    struct prog *p = &g_prog[(ctx ? g_rec : g_view)[index]];   // Home's first row has a ctx
     int lh = ugfx_char_h(), pad = tile_pad(), th = tile_h(), tw = w - 2 * pad, tx = x + pad, ty = y + pad;
     static struct uimg pic;                      // the cell being drawn's
     rpage_tile(s, tx, ty, tw, th, ugfx_px(6), state & UUI_GRID_HOT);
-    const struct uimg *ico = big_picture(p, ugfx_px(64), &pic);
+    const struct uimg *own = pic_tile(p, tw, th), *ico = own ? 0 : big_picture(p, ugfx_px(64), &pic);
+    if (own && p->dos) uui_blit_round_rect(s, tx, ty, own->w, own->h, ugfx_px(6), own->px, own->w);
+    else if (own) ugfx_blit(s, tx + (tw - own->w) / 2, ty + (th - own->h) / 2, own->w, own->h, own->px, own->w);
     if (ico) ugfx_blit_alpha(s, tx + (tw - ico->w) / 2, ty + (th - ico->h) / 2, ico->w, ico->h, ico->px, ico->w);
     if (state & UUI_GRID_HOT) quick_draw(s, p, tx, ty, tw);
     ty += th + ugfx_px(8);
@@ -4143,6 +4272,9 @@ static unsigned item_flags(int code) {
     // Skipping is Run itself when nothing is missing, or the program's own setting skips already.
     if (code == CMD_RUN_SKIP && ((p->checked && p->imports == p->has) || g_cur_skips)) return UUI_MI_DISABLED;
     if (code == CMD_PROG_RENAME) return p ? 0 : UUI_MI_DISABLED;
+    // A scene is another after every run: it can be kept. One the person chose goes back to the automatic one.
+    if (code == CMD_PIC_KEEP) return p && p->pic_known && p->pic_which == W16_PIC_SCENE ? 0 : UUI_MI_DISABLED;
+    if (code == CMD_PIC_AUTO) return p && p->pic_known && p->pic_which == W16_PIC_OWN ? 0 : UUI_MI_DISABLED;
     // One entry for a folder's programs, or each its own: of a folder of the list that holds more than one, and
     // never Windows' own.
     int in = p && p->folder >= 0 && p->folder < g_nfolders ? p->folder : -1;
@@ -4302,8 +4434,8 @@ static void layout(int cw, int ch) {
     g_scroll.bg = g_rpage.ground = ugfx_blend(UTHEME_WINDOW_BG, UTHEME_CARD, 150);
     g_run.font = ugfx_font_session(UGFX_FONT_BOLD);
     g_gear.bg = g_rpage.line[RPAGE_SETTINGS].open ? UTHEME_ACCENT : GEAR_BG;   // latched while they show
-    g_side.tile_w = ugfx_px(29);
-    g_side.tile_h = ugfx_px(22);
+    g_side.tile_w = side_tile_w();
+    g_side.tile_h = side_tile_h();
     g_side.icon_px = side_icon_px();
     g_side.row_h = ugfx_px(30) > ugfx_char_h() + 6 ? ugfx_px(30) : ugfx_char_h() + 6;
     uui_tree_ops.set_geometry(&g_side, 0, top, sidew, body_h);
@@ -4334,9 +4466,11 @@ static void layout(int cw, int ch) {
     int used = g_head_h + ugfx_px(24), in = ugfx_px(18) - tile_pad();
     // The tiles start where the title does.
     g_grid.cell_w = g_recent.cell_w = ugfx_px(180);
+    g_grid.w = lw - in;
+    g_tile_h = (uui_grid_cell_width(&g_grid) - 2 * tile_pad()) * 3 / 4;
     g_grid.cell_h = g_recent.cell_h = tile_h() + 2 * ugfx_char_h() + 2 * tile_pad() + ugfx_px(12);
-    // Home's first row, while a row of the list below it is left in view.
-    if (recent_shown() && lh >= 2 * (used + g_grid.cell_h)) {
+    // Home's first row, while half a row of the list below it is left in view.
+    if (recent_shown() && lh >= 2 * used + g_grid.cell_h * 3 / 2) {
         g_recent.w = lw - in;
         int cols = uui_grid_columns(&g_recent);
         int n = g_nrec < cols ? g_nrec : cols;
@@ -4373,6 +4507,9 @@ static void log_page(const struct prog *p) {
     static const char *const LINES[] = { "settings", "files" };
     uapp_logf_layout("retrolauncher: layout page %s %s|%s|%s\n", file_name(p->path), g_rpage.title, g_rpage.meta,
                      g_rpage.path);
+    if (g_rpage.shot)
+        uapp_logf_layout("retrolauncher: layout shot %d %d %d %d\n", g_rpage.frame_x, g_rpage.frame_y, g_rpage.frame_w,
+                         g_rpage.frame_h);
     struct k_text t;
     static char line[600];
     K_TEXT_OVER(&t, line);
@@ -4431,6 +4568,7 @@ static void on_draw(struct uapp *a, struct uapp_draw *d) {
     uapp_logf_layout("retrolauncher: layout side-row-h %d\n", uui_tree_row_h(&g_side));
     if (p) log_page(p);
     else uapp_logf_layout("retrolauncher: layout list %s, %d programs\n", list_title(), g_nview);
+    if (!p) uapp_logf_layout("retrolauncher: layout tile %d %d\n", uui_grid_cell_width(&g_grid) - 2 * tile_pad(), tile_h());
     if (!p) uapp_logf_layout("retrolauncher: layout recent %d %s\n", g_rec_h ? g_recent.count : 0,
                              g_rec_h ? file_name(g_prog[g_rec[0]].path) : "-");
 }
@@ -4689,6 +4827,7 @@ static int on_tick(struct uapp *a) {
     if (take_job()) did = 1;                     // done, though its post was lost
     if (!g_job && checks_pending() && ask_next()) did = 1;   // (a --show checks its own first)
     if (settle()) did = 1;                       // a start whose answers were all kept
+    if (!checks_pending() && pics_tick()) did = 1;
     if (did) {
         relist();
         build_view();
@@ -4749,6 +4888,7 @@ static void on_focus(struct uapp *a, int focused) {
     }
     w16_folders_free(now, n);
     for (int i = 0; i < g_nprog; i++) if (g_prog[i].checked) read_last(&g_prog[i]);
+    pics_changed();
     relist();                                    // the only program ever run of a folder may be its game now
     build_view();
     fill_page();

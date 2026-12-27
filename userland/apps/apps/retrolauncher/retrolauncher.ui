@@ -17,6 +17,10 @@ menu #bar {
         item "Calls it imports..." command=calls
         item "Open DOS prompt here" command=prompt
         item "Rename..." command=prog_rename
+        // The scene of the last run is another after each; the person's own is
+        // chosen in the program's window, or here.
+        item "Keep this picture" command=pic_keep
+        item "Automatic picture" command=pic_auto
         separator
         // A folder whose programs are one game has one entry (mains.c);
         // these say otherwise. The second is ticked while it has.
@@ -82,6 +86,8 @@ menu #bar {
 // it, not greyed (page_menu()); traces and skipping calls are in its Details.
 menu #run {
     item "Rename..." command=prog_rename
+    item "Keep this picture" command=pic_keep
+    item "Automatic picture" command=pic_auto
     item "Category" command=category
     item "Make this the main program" command=make_main
     item "One entry for this folder" command=one_entry

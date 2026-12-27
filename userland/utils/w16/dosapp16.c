@@ -62,6 +62,7 @@
 #include "jit16.h"                // jit16_free(): Machine > Translate code (JIT) off
 #include "dossnap16.h"
 #include "dossnapui16.h"
+#include "pic16.h"
 #include "mz.h"
 #include "base/ucue.h"
 
@@ -120,7 +121,7 @@ enum { ID_AGAIN = 1, ID_CLOSE = 2, ID_OFFER = 3, ID_MENU = 4, ID_SNAPS, ID_SNAP_
 
 // The menu bar's commands; a list's items are its first code plus the setting's value.
 enum {
-    CMD_AGAIN = 100, CMD_LOCK, CMD_CLOSE, CMD_FULL, CMD_NEXT, CMD_RERUN, CMD_KEYS, CMD_SNAP_TAKE, CMD_SNAP_SHOW,
+    CMD_AGAIN = 100, CMD_LOCK, CMD_CLOSE, CMD_FULL, CMD_NEXT, CMD_RERUN, CMD_KEYS, CMD_PICTURE, CMD_SNAP_TAKE, CMD_SNAP_SHOW,
     CMD_DISC_NEXT, CMD_FPS, CMD_JIT,
     // A drive's rows: CMD_DRIVE + DRV_* * CMD_DRIVE_STEP + one of these, or DRIVE_PICK + a Recent row.
     CMD_DRIVE = 160,
@@ -174,6 +175,7 @@ static struct {
     // machine between milliseconds and hands the bytes over as `job`, compressed and written by a worker.
     int paused;
     int snap_req;
+    struct pic16 pic;             // the CPU thread's while it runs: Retro Launcher's picture (pic16.h)
     struct snap_job *job;
     // A DISC CHANGE for the thread to make between milliseconds (disc_deliver()): a bit a drive (DRV_*),
     // and each one's new folder -- a mount point, or W16_NO_DISC -- and its label.
@@ -284,6 +286,7 @@ static void snap_show(struct uapp *a, int on);
 static void snap_take_ask(struct uapp *a);
 static void snap_act(struct uapp *a, int what);
 static void snap_posted(struct uapp *a, int code);
+static void picture_look(void);
 static void disc_apply(void);
 static void fold_apply(void);
 static void fold_publish(void);
@@ -586,6 +589,7 @@ static void *cpu_main(void *arg) {
             uapp_post(g.a, POST_STEADY, (int)g.runs);
         int changed = shot && !dos16_screen_same(&s, &g.shot);
         w16_stats_leave();
+        if (g.d.ms % PIC16_LOOK_MS == 0) picture_look();
         pthread_mutex_lock(&g.lock);
         g_w16_stats_emulated_ms = g.d.ms;
         if (g.d.refusals != g.refusals) {             // a refusal while the machine runs on: a prompt's offer
@@ -610,6 +614,8 @@ static void *cpu_main(void *arg) {
         }
         if (st != DOS16_RUNNING) {
             pthread_mutex_unlock(&g.lock);
+            int title;
+            if (!pic16_pick(&g.pic, &title)) picture_look();   // over before a look saw anything: its last screen
             w16_stats_close(&g.d.cpu);
             snd_flush();
             uapp_post(g.a, POST_ENDED, (int)g.runs);   // the run's own: a restart's old thread is not the new one's
@@ -675,6 +681,7 @@ static int start(void) {
     snprintf(first, sizeof first, "%s", g.first_line);
     g.first_line[0] = 0;
     g.card_shot = 0;                                  // a new card's generations start again
+    pic16_init(&g.pic, g.kind != W16_DOS_PROMPT && !w16_picture_there(W16_PIC_TITLE));
     dos16_keys_free(g.keys);                          // --keys from the top each run
     g.keys = g_w16_dos_keys ? dos16_keys_new(g_w16_dos_keys, 100) : 0;
     if (g_w16_dos_keys && !g.keys) fprintf(stderr, "w16: --keys: cannot type %s\n", g_w16_dos_keys);
@@ -717,6 +724,26 @@ static int start(void) {
         return -1;
     }
     return launch();
+}
+
+// THE PROGRAM'S PICTURE: a look a second at the screen shown, on the CPU thread, which alone writes g.shot. None
+// for a prompt, nor once a title screen is kept from an earlier run -- then a run costs nothing.
+static uint32_t *screen_pixels(const struct dos16_screen *s, int *w, int *h) {
+    *w = s->gfx ? s->w : DOS16_PIX_W;
+    *h = s->gfx ? s->h : DOS16_PIX_H;
+    uint32_t *px = *w > 0 && *h > 0 ? malloc(sizeof *px * (size_t)*w * (size_t)*h) : 0;
+    if (px && s->gfx) vga16_render_gfx(s, px);
+    else if (px) vga16_render_text(s, 0, 0, px);
+    return px;
+}
+static void picture_look(void) {
+    int w, h;
+    if (!g.pic.want_title) return;
+    uint32_t *px = screen_pixels(&g.shot, &w, &h);
+    unsigned had = g.pic.title.score;
+    if (px) pic16_look(&g.pic, px, w, h, !g.shot.gfx);
+    free(px);
+    if (g.pic.title.score != had) fprintf(stderr, "w16: %s: a title screen seen\n", g.dos_path);   // a test waits on it
 }
 
 // The thread started on the machine as it is: loaded, or restored from a snapshot.
@@ -793,6 +820,8 @@ static void record_why(const char *running_why) {
     else snprintf(what, sizeof what, "ended");
     pthread_mutex_unlock(&g.lock);
     dos16_last_lines(&g.d, lines, sizeof lines);       // the thread has stopped: the machine is ours to read
+    w16_picture_end(&g.pic);
+    pic16_free(&g.pic);
     w16_record_last(what, 0, lines);
     w16_record_modes3d(&g.d);
 }
@@ -1581,6 +1610,19 @@ static void say(struct uapp *a, const char *text) {
     uapp_redraw(a);
 }
 
+// Program > Use this picture: the screen as it is shown, the program's in Retro Launcher until another is chosen.
+static void picture_use(struct uapp *a) {
+    struct pic16_shot s = { 0 };
+    int w, h;
+    pthread_mutex_lock(&g.lock);
+    uint32_t *px = screen_pixels(&g.shot, &w, &h);
+    pthread_mutex_unlock(&g.lock);
+    int ok = px && pic16_keep(&s, px, w, h) == 0 && w16_picture_save(W16_PIC_OWN, &s) == 0;
+    free(px);
+    free(s.px);
+    say(a, ok ? "Retro Launcher shows this picture from now on" : "The picture could not be kept");
+}
+
 // The program's snapshots folder made, win16/snapshots/<key> under the data folder: those three
 // levels only, as they are all that is usually missing -- udatadir_prepare() walks from the root, and
 // the sandbox logs each folder above the home it refuses -- the whole path only when the data folder
@@ -2343,6 +2385,7 @@ static char g_auto_pct[8];                            // Like the desktop's own 
 static struct uui_menu_item m_program[] = {
     UUI_MENU("Run again", CMD_AGAIN, 0),
     UUI_MENU("Lock mouse", CMD_LOCK, "Ctrl+F10"),
+    UUI_MENU("Use this picture", CMD_PICTURE, 0),
     UUI_MENU_SEP,
     UUI_MENU("Close", CMD_CLOSE, 0),
 };
@@ -2496,6 +2539,7 @@ static unsigned item_flags(int code) {
     const struct w16_prefs *p = &g_w16_prefs;
     if (code == CMD_NEXT) return UUI_MI_DISABLED;
     if (code == CMD_LOCK) return !running_now() ? UUI_MI_DISABLED : g.locked ? UUI_MI_CHECKED : 0;
+    if (code == CMD_PICTURE) return g.kind == W16_DOS_PROMPT ? UUI_MI_DISABLED : 0;   // a prompt is no entry
     if (code == CMD_SNAP_TAKE) return !running_now() || g.taking || !g.snap_dir[0] ? UUI_MI_DISABLED : 0;
     if (code == CMD_SNAP_SHOW) return !g.snap_dir[0] ? UUI_MI_DISABLED : 0;
     if (code == CMD_FPS) return g.fps_on ? UUI_MI_CHECKED : 0;
@@ -2670,6 +2714,7 @@ static void act(struct uapp *a, int code) {
     else if (code == CMD_KEYS) show_keys(a);
     else if (code == CMD_FPS) fps_toggle(a);
     else if (code == CMD_JIT) choose_jit(!g_w16_prefs.jit);
+    else if (code == CMD_PICTURE) picture_use(a);
     else if (code == CMD_SNAP_TAKE) snap_take_ask(a);
     else if (code == CMD_SNAP_SHOW) snap_show(a, 1);
     else if (code == CMD_DISC_NEXT) disc_next(a);

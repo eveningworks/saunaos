@@ -113,10 +113,45 @@ describe; what they say of settings, helpers and categories holds.
   on a thread into a new folder under `~/DOS` named in eight letters, which is
   removed again if it fails or is cancelled. The whole window is one drop
   target (`zone_ops`), stood aside while a sidebar row is dragged.
-- **Pictures** are the programs' icons enlarged by whole pixels until the
-  next step takes a game's own (`docs/roadmap/roadmap.md`).
+- **Pictures** (step 2, 2026-12-27; "Automatic pictures" below): a program's
+  own screen; its icon, enlarged by whole pixels, until it has run.
 - The toolkit gained `uui_tree`'s picture tiles, `uui_grid`'s
   `click_opens`, and an icon in `uui_textbox`.
+
+### Automatic pictures (2026-12-27)
+
+Steam and LaunchBox download cover art and RetroArch looks one up by name;
+here a program's picture is one it drew itself, so an unknown game has one
+too and nothing leaves the machine. Picked from mockups with real frames:
+**1A**, the title screen, over where you left off, new after every run;
+**2A**, whole 4:3 tiles, over low ones that cut a quarter off; and every
+program, a text one's screen and a Windows one's window too.
+
+- **The choice** (`utils/w16/pic16.c`) is made as the program runs, from a
+  look a second at 80x60. **The title** is the first graphics picture that
+  stood still for three looks in the first minute, lit over a third of its
+  area and scoring 500 or more for light, colour and detail; a later one
+  takes its place only at 1.3 times the score, so a game's map does not. Of
+  twenty DOS programs run on the host for up to 45 s, seven got a title --
+  six title screens and Lode Runner's own demo --, twelve a scene and one
+  (Pango, black till then) nothing. The score keeps out Quake's console
+  (274); Heretic's (783) was the darkest title. **The scene**, when there is no
+  title, is the liveliest look of the five before the last few: a program's
+  last picture is its "Quit?". Text counts only until the first graphics.
+- **Kept as files** beside the last-run record (`w16prefs.h`'s
+  `W16_PIC_*`): `.own.qoi`, `.title.qoi`, `.scene.qoi`, the first that is
+  there shown. A title once kept is not looked for again, so later runs do
+  no work; a scene is written at every end. A Windows program's scene is its
+  window at 1x as last drawn, looked at every two seconds at most.
+- **The person's own**: Program > Use this picture in the DOS window; "Keep
+  this picture" (a scene) and "Automatic picture" (back) in the menu beside
+  Run. A Windows program's own menus are 3.1's to the pixel, so its window
+  has no such item.
+- **The launcher reads them as QOI alone** (`retrolauncher/pics.c`): a
+  sandboxed process that ran a hostile program wrote them. A tile reads its
+  own as it is first drawn; the sidebar's are made 6 ms a tick. A DOS screen
+  fills its 4:3 tile, as the monitor stretched it; a window stands whole on
+  the pale tile. The page's band takes its two colours from the picture.
 
 ## Stage 5 as built (2026-12-04): Retro Launcher's DOS programs
 
@@ -298,7 +333,7 @@ the resize.
 
 - **The bar** is `uui_menubar` (a static tree, `item_flags` for the ticks
   and the greyed rows), a routed widget so a click that opens or shuts a
-  menu never reaches the DOS mouse. **Program**: Run again, Lock mouse
+  menu never reaches the DOS mouse. **Program**: Run again, Lock mouse, Use this picture
   (Ctrl+F10), Close. **View**: Size (Like the desktop, 100%-300%), Screen
   effect (Off, the presets, and Custom only while the program has a look of
   its own, as w16.c's control menu does), Full screen (Alt+Enter), Full

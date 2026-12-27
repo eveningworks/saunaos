@@ -1291,6 +1291,13 @@ extern char g_w16_floppy_dir[32];                 // "/media/w16-<pid>": where t
 // w16.c: the program's last-run record (w16prefs.h): `what` ("ended", "stopped WHY"), the call it
 // lacked (or NULL), and more lines (NULL none) -- a DOS run's `exit` and `used`.
 void w16_record_last(const char *what, const char *missing, const char *more);
+// The program's picture for Retro Launcher (w16prefs.h's W16_PIC_*; pic16.h chooses it): whether one is kept, one
+// kept -- 0, or -1 -- and at a run's end the one chosen. BEFORE w16_record_last(), whose file the launcher reads by.
+struct pic16;
+struct pic16_shot;
+int w16_picture_there(int which);
+int w16_picture_save(int which, const struct pic16_shot *s);
+void w16_picture_end(const struct pic16 *p);
 struct dos16;
 void w16_record_modes3d(struct dos16 *d);        // its 3D modes no loop is compiled for (voodoo16_report_missed())
 struct w16_lheap *w16_seg_heap(struct w16 *w, uint16_t sel, int create);   // a global block's heap, or 0

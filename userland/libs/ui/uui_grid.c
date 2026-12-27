@@ -30,7 +30,8 @@ int uui_grid_columns(const struct uui_grid *g) {
 }
 
 // The cell pitch after widening: the leftover shared between columns.
-static int pitch_x(const struct uui_grid *g) { return (g->w - bar_w()) / uui_grid_columns(g); }
+int uui_grid_cell_width(const struct uui_grid *g) { return (g->w - bar_w()) / uui_grid_columns(g); }
+static int pitch_x(const struct uui_grid *g) { return uui_grid_cell_width(g); }
 
 static int rows(const struct uui_grid *g) {
     int c = uui_grid_columns(g);

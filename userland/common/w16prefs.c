@@ -185,6 +185,10 @@ static void prog_file(const char *dir, const char *exe, const char *ext, char *o
 void w16_prog_conf(const char *exe, char *out, int cap) { prog_file(W16_PROG_DIR, exe, ".conf", out, cap); }
 void w16_prog_last(const char *exe, char *out, int cap) { prog_file(W16_STATE_DIR, exe, ".last", out, cap); }
 void w16_prog_modes3d(const char *exe, char *out, int cap) { prog_file(W16_STATE_DIR, exe, ".3dmodes", out, cap); }
+void w16_prog_picture(const char *exe, int which, char *out, int cap) {
+    static const char *const EXT[W16_PIC_COUNT] = { ".own.qoi", ".title.qoi", ".scene.qoi" };
+    prog_file(W16_STATE_DIR, exe, EXT[which], out, cap);
+}
 void w16_trace_path(const char *exe, char *out, int cap) { prog_file(W16_STATE_DIR, exe, ".trace", out, cap); }
 
 void w16_prog_name(const char *exe, char *out, int cap) {

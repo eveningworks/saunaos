@@ -1204,7 +1204,8 @@ the rest in the sweep. Each stays a standalone script with its own
   blinking, the cursor); the VGA a mode a run (`tools/w16/dos/gfxtest.asm`:
   13h, 12h's latches and write modes, mode X, CGA mode 4, 40 columns), each
   picture probed pixel by pixel (`run --probe "x,y;..."`, and `--ppm FILE`
-  to look at one); VESA a case a run (`tools/w16/dos/vbetest.asm`: the
+  to look at one); the picture Retro Launcher keeps of a program (`tools/w16/dos/pictest.asm`,
+  the screens a game goes through; `run --picture FILE` prints and writes the choice for any program); VESA a case a run (`tools/w16/dos/vbetest.asm`: the
   controller and mode blocks, banks 0-4, the scan line and display start, the rows the CRTC
   shows, WinFuncPtr, 16/24/32 bits, the 8-bit DAC, 102h, the linear bit) and from
   protected mode (`vbelfb.asm`: the frame buffer through DPMI 0800h, the

@@ -88,6 +88,7 @@
 #include "jit16.h"
 #include "dos16.h"
 #include "dossnap16.h"
+#include "pic16.h"
 #include "dosfs16.h"
 #include "input_keys.h"
 #include "lin16.h"
@@ -533,6 +534,37 @@ static void append_frame(const char *ppm, int first, int now) {
 }
 
 
+// --picture F: Retro Launcher's picture of the program, chosen as the window chooses it (pic16.h) from a look a
+// second, into F as a PPM, and what it was said: `picture title 5000 ms 320x200`.
+static struct pic16 g_pic;
+static unsigned g_pic_at[2];                         // when the title, and the scene's five looks, were last taken
+static void picture_look(unsigned ms) {
+    static uint32_t px[DOS16_GFX_MAX > DOS16_PIX_W * DOS16_PIX_H ? DOS16_GFX_MAX : DOS16_PIX_W * DOS16_PIX_H];
+    static struct dos16_screen s;
+    if (ms + 1 == PIC16_LOOK_MS) pic16_init(&g_pic, 1);
+    dos16_snapshot(&g_d, &s);
+    if (s.gfx) vga16_render_gfx(&s, px);
+    else vga16_render_text(&s, 0, 0, px);
+    unsigned was = g_pic.title.score;
+    pic16_look(&g_pic, px, s.gfx ? s.w : DOS16_PIX_W, s.gfx ? s.h : DOS16_PIX_H, !s.gfx);
+    if (g_pic.title.score != was) g_pic_at[0] = ms + 1;
+    if (g_pic.in_window == 1) g_pic_at[1] = ms + 1;
+}
+static void picture_end(const char *file) {
+    int title;
+    const struct pic16_shot *p = pic16_pick(&g_pic, &title);
+    if (!p) { printf("picture none\n"); return; }
+    printf("picture %s %u ms %dx%d\n", title ? "title" : "scene", g_pic_at[title ? 0 : 1], p->w, p->h);
+    FILE *f = fopen(file, "wb");
+    if (!f) return;
+    fprintf(f, "P6\n%d %d\n255\n", p->w, p->h);
+    for (int i = 0; i < p->w * p->h; i++) {
+        uint8_t rgb[3] = { (uint8_t)(p->px[i] >> 16), (uint8_t)(p->px[i] >> 8), (uint8_t)p->px[i] };
+        fwrite(rgb, 1, 3, f);
+    }
+    fclose(f);
+}
+
 // The machine as it is now into FILE, its thumbnail the picture as the window shows it.
 static int save_snapshot(const char *file) {
     static uint32_t px[DOS16_GFX_MAX > DOS16_PIX_W * DOS16_PIX_H ? DOS16_GFX_MAX : DOS16_PIX_W * DOS16_PIX_H];
@@ -585,7 +617,7 @@ static int restore_snapshot(const char *file, const char *sf2, int no_jit, int d
 
 static int run_file(int argc, char **argv) {
     const char *path = argv[2], *tail = "", *keys = "", *probe = "", *ppm = 0, *mouse = "", *cells = "", *wav = 0;
-    const char *sf2 = 0, *cycles = 0, *cd = 0, *gus_files = 0;
+    const char *sf2 = 0, *cycles = 0, *cd = 0, *gus_files = 0, *picture = 0;
     int shape = 0, no_jit = 0, trace = 0, jit_stats = 0, last = 0, digest = 0, listings = 0;
     struct dos16_machine mach = { DOS16_CARD_SB16, DOS16_EMM386, DOS16_MEM_MB_DEFAULT, DOS16_CPU_486, DOS16_3D_NONE, DOS16_VIDEO_VGA,
                                   DOS16_SOUND2_NONE };
@@ -610,6 +642,7 @@ static int run_file(int argc, char **argv) {
         else if (!strcmp(argv[i], "--every") && i + 1 < argc) every = (unsigned)atoi(argv[++i]);   // a picture each MS too
         else if (!strcmp(argv[i], "--steady") && i + 1 < argc)   // ...as Reduce flicker shows them (with --every 1)
             g_steady_mode = !strcmp(argv[++i], "on") ? DOS16_STEADY_ON : DOS16_STEADY_AUTO;
+        else if (!strcmp(argv[i], "--picture") && i + 1 < argc) picture = argv[++i];   // Retro Launcher's (pic16.h)
         else if (!strcmp(argv[i], "--mouse") && i + 1 < argc) mouse = argv[++i];
         else if (!strcmp(argv[i], "--cell") && i + 1 < argc) cells = argv[++i];
         else if (!strcmp(argv[i], "--wav") && i + 1 < argc) wav = argv[++i];   // what it sounded like
@@ -770,12 +803,14 @@ static int run_file(int argc, char **argv) {
         idle += still;
         if (dos16_max_speed(&g_d)) g_d.cycles = DOS16_CYCLES_MAX_FIXED;   // no wall clock to pace to
         if (wf && st == DOS16_RUNNING) fwrite(g_d.audio.frame, sizeof g_d.audio.frame, 1, wf);
+        if (picture && (ms + 1) % PIC16_LOOK_MS == 0) picture_look(ms);
         if (dos16_picture_taken(&g_d)) {
             if (dos16_steady(&g_steady, &g_frame, (enum dos16_steady_mode)g_steady_mode)) printf("steady from %u ms\n", ms);
             append_frame(ppm, 0, 0), asked = 0;
         }
     }
     if (asked) append_frame(ppm, 0, 1);               // the run ended before the asked picture's retrace
+    if (picture) picture_end(picture);
     char stuck[64];
     if (dos16_keys_stuck(script, stuck, sizeof stuck)) printf("%s\n", stuck);   // stopped there: said, not a silent short run
     dos16_keys_free(script);

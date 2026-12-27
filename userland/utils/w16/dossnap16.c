@@ -15,6 +15,7 @@
 #include "dosfs16.h"
 #include "jit16.h"
 #include "lin16.h"
+#include "pic16.h"
 #include "base/uinflate.h"
 
 #include <dirent.h>
@@ -331,28 +332,18 @@ static uint32_t sig(void) {
     return h;
 }
 
-// `px` (w x h) shrunk to tw x th by averaging the pixels each one covers, as 8-bit RGB.
-static void shrink(const uint32_t *px, int w, int h, int tw, int th, uint8_t *out) {
-    for (int y = 0; y < th; y++) {
-        int y0 = y * h / th, y1 = (y + 1) * h / th;
-        if (y1 <= y0) y1 = y0 + 1;
-        for (int x = 0; x < tw; x++) {
-            int x0 = x * w / tw, x1 = (x + 1) * w / tw;
-            if (x1 <= x0) x1 = x0 + 1;
-            uint32_t r = 0, g = 0, b = 0, n = 0;
-            for (int yy = y0; yy < y1 && yy < h; yy++)
-                for (int xx = x0; xx < x1 && xx < w; xx++, n++) {
-                    uint32_t p = px[yy * w + xx];
-                    r += p >> 16 & 0xFF;
-                    g += p >> 8 & 0xFF;
-                    b += p & 0xFF;
-                }
-            uint8_t *o = out + ((size_t)y * tw + x) * 3;
-            o[0] = (uint8_t)(n ? r / n : 0);
-            o[1] = (uint8_t)(n ? g / n : 0);
-            o[2] = (uint8_t)(n ? b / n : 0);
-        }
+// `px` (w x h) shrunk to tw x th, as 8-bit RGB. 0, or -1 without memory.
+static int shrink(const uint32_t *px, int w, int h, int tw, int th, uint8_t *out) {
+    uint32_t *t = malloc(sizeof *t * (size_t)tw * (size_t)th);
+    if (!t) return -1;
+    pic16_shrink(px, w, h, tw, th, t);
+    for (int i = 0; i < tw * th; i++) {
+        out[i * 3] = (uint8_t)(t[i] >> 16);
+        out[i * 3 + 1] = (uint8_t)(t[i] >> 8);
+        out[i * 3 + 2] = (uint8_t)t[i];
     }
+    free(t);
+    return 0;
 }
 
 static int write_all(int fd, const void *p, size_t n) {
@@ -378,12 +369,11 @@ int dos16_snap_write(const char *file, const uint8_t *state, size_t n, const uin
     int rc = -1;
     char tmp[sizeof((struct dos16_snap_info *)0)->file + 8];
     snprintf(tmp, sizeof tmp, "%s.part", file);
-    if (!z || !thumb) { snprintf(why, cap, "no memory to write it"); goto out; }
+    if (!z || !thumb || shrink(px, w, h, tw, th, thumb) < 0) { snprintf(why, cap, "no memory to write it"); goto out; }
     if (udeflate_level_into(state, n, UINFLATE_ZLIB, UDEFLATE_FAST, z, zcap, &zn) != 0) {
         snprintf(why, cap, "it would not compress");
         goto out;
     }
-    shrink(px, w, h, tw, th, thumb);
     struct head hd = { .format = FORMAT, .sig = sig(), .when = when, .tw = (uint16_t)tw, .th = (uint16_t)th,
                        .raw = n, .packed = zn };
     memcpy(hd.magic, MAGIC, sizeof MAGIC);

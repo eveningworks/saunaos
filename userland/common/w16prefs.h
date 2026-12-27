@@ -207,6 +207,10 @@ void w16_prog_conf(const char *exe, char *out, int cap);    // its overrides fil
 void w16_prog_last(const char *exe, char *out, int cap);    // its last-run record
 void w16_prog_modes3d(const char *exe, char *out, int cap); // its 3D modes with no compiled loop (voodoo16_write_missed())
 void w16_trace_path(const char *exe, char *out, int cap);   // where its trace goes
+// Its picture for Retro Launcher, a QOI each, the first that is there shown: the one a person chose; its title
+// screen, kept from the run that found it; a scene of its last run, until there is a title (w16's pic16.h).
+enum { W16_PIC_OWN, W16_PIC_TITLE, W16_PIC_SCENE, W16_PIC_COUNT };
+void w16_prog_picture(const char *exe, int which, char *out, int cap);
 // The name the launcher shows for a program, kept in its overrides file ("" when it has none: the
 // launcher's own); setting "" takes it away. 0, or -1 when the file could not be written.
 void w16_prog_name(const char *exe, char *out, int cap);

@@ -33,6 +33,7 @@
 #include "rt/sys.h"
 #include "query_abi.h"
 #include "sound_abi.h"   // SND_SERVER_NAME, SND_CLIENT_PREFIX: the daemon w16 may reach
+#include "media/uimg.h"
 #include "ui/uapp.h"
 #include "ui/ucrt.h"
 #include "ui/ugfx.h"
@@ -40,6 +41,7 @@
 #include "utils/w16/w16_internal.h"
 #include "utils/w16/mz.h"
 #include "utils/w16/dos16.h"   // dos16_parse_speed(): --cycles
+#include "utils/w16/pic16.h"
 #include "common/w16prefs.h"
 #include "base/ufile.h"
 #include "base/udirs.h"
@@ -435,13 +437,50 @@ void w16_record_last(const char *what, const char *missing, const char *more) {
     fclose(f);
 }
 
+int w16_picture_there(int which) {
+    char path[W16_PROG_PATH];
+    w16_prog_picture(g_exe, which, path, sizeof path);
+    return path[0] && access(path, R_OK) == 0;
+}
+
+int w16_picture_save(int which, const struct pic16_shot *s) {
+    char path[W16_PROG_PATH], part[W16_PROG_PATH + 8];
+    w16_prog_picture(g_exe, which, path, sizeof path);
+    if (!path[0]) return -1;
+    snprintf(part, sizeof part, "%s.part", path);   // renamed over: the launcher never reads half of one
+    size_t n = (size_t)s->w * (size_t)s->h;
+    struct uimg im = { .w = s->w, .h = s->h, .px = malloc(sizeof *im.px * n) };
+    if (!im.px) return -1;
+    for (size_t i = 0; i < n; i++) im.px[i] = s->px[i] | 0xFF000000u;
+    int bad = uimg_save(part, &im, "qoi") < 0 || rename(part, path) < 0;
+    uimg_free(&im);
+    if (!bad) return 0;
+    fprintf(stderr, "w16: cannot keep the picture %s: %s\n", path, uimg_last_error());
+    unlink(part);
+    return -1;
+}
+
+void w16_picture_end(const struct pic16 *p) {
+    int title;
+    const struct pic16_shot *s = pic16_pick(p, &title);
+    if (!s) return;
+    int ok = w16_picture_save(title ? W16_PIC_TITLE : W16_PIC_SCENE, s) == 0;
+    fprintf(stderr, "w16: %s: its picture is %s, %dx%d\n", g_exe, title ? "a title screen" : "a scene", s->w, s->h);
+    if (!ok || !title) return;
+    char path[W16_PROG_PATH];                    // nothing shows a scene once there is a title
+    w16_prog_picture(g_exe, W16_PIC_SCENE, path, sizeof path);
+    if (path[0]) unlink(path);
+}
+
 void w16_record_modes3d(struct dos16 *d) {
     char path[W16_PROG_PATH];
     w16_prog_modes3d(g_exe, path, sizeof path);
     if (path[0]) voodoo16_report_missed(d, g_exe, path);
 }
 
+static void picture_end(void);
 static void record_fault(void) {
+    picture_end();
     char head[160], missing[sizeof g_w16.missing];
     size_t n = strcspn(g_w16_fault, "\n");
     snprintf(head, sizeof head, "stopped %.*s", (int)(n < 150 ? n : 150), g_w16_fault);
@@ -502,20 +541,8 @@ static void on_open(struct uapp *a) {
 static uint32_t *g_virt;
 static int g_virt_w, g_virt_h;
 
-static void on_draw(struct uapp *a, struct uapp_draw *d) {
-    struct ugfx_surface *s = uapp_surface(d);
-    struct w16_wnd *win = &g_w16.win;
-    pthread_mutex_lock(&g_w16.lock);
-    struct ugfx_surface vs, *out = s;
-    if (g_w16_q != 4 || g_full) {
-        if (g_virt_w != win->w || g_virt_h != win->h) {
-            free(g_virt);
-            g_virt = calloc((size_t)win->w * win->h + 1, 4);
-            g_virt_w = g_virt ? win->w : 0;
-            g_virt_h = g_virt ? win->h : 0;
-        }
-        if (g_virt) { vs = ugfx_surface_for_pixels(g_virt, win->w, win->h); out = &vs; }
-    }
+// The main window at 1x into `out`: its frame, its menu bar, its client area. Under the w16 lock.
+static void paint_window(struct ugfx_surface *out, struct w16_wnd *win) {
     // Lit by its WM_NCACTIVATE (DefWindowProc's), inside the program's SetFocus or on toywm's focus,
     // as the popups' captions are.
     w16_frame_draw(out, win, win->active, w16_menu_open_p(&g_menu) && !g_menu_child ? HIT_SYSMENU : g_pressed);
@@ -539,6 +566,62 @@ static void on_draw(struct uapp *a, struct uapp_draw *d) {
         ugfx_blit(out, cx, cy, bw2, bh2, px, sw);
         w16_caret_draw(&g_w16, out, win, cx, cy);
     }
+}
+
+// ITS PICTURE FOR RETRO LAUNCHER: the window as it last looked, taken at most every PIC_TICKS of on_tick's 50 ms
+// and only when it was drawn since -- not at the end, when the program may have destroyed or blanked it.
+#define PIC_TICKS 40
+static struct pic16_shot g_pic;
+static int g_pic_drawn, g_pic_wait;
+static void picture_take(void) {
+    struct w16_wnd *win = &g_w16.win;
+    if (!g_pic_drawn || g_faulted) return;
+    g_pic_drawn = 0;
+    pthread_mutex_lock(&g_w16.lock);
+    int w = win->w, h = win->h;
+    uint32_t *px = w > 0 && h > 0 ? calloc((size_t)w * (size_t)h, sizeof *px) : 0;
+    if (px) {
+        struct ugfx_surface vs = ugfx_surface_for_pixels(px, w, h);
+        paint_window(&vs, win);
+    }
+    pthread_mutex_unlock(&g_w16.lock);
+    static uint32_t t[PIC16_TW * PIC16_TH];
+    unsigned lit = 0;
+    if (px) {
+        pic16_shrink(px, w, h, PIC16_TW, PIC16_TH, t);
+        pic16_score(t, &lit);
+    }
+    if (lit > 20) pic16_keep(&g_pic, px, w, h);  // an all-black window is no picture
+    free(px);
+}
+static void picture_tick(void) {
+    if (g_pic_wait > 0) { g_pic_wait--; return; }
+    if (!g_pic_drawn) return;
+    picture_take();
+    g_pic_wait = PIC_TICKS;
+}
+static void picture_end(void) {
+    if (g_pic.px) w16_picture_save(W16_PIC_SCENE, &g_pic);
+    free(g_pic.px);
+    memset(&g_pic, 0, sizeof g_pic);
+}
+
+static void on_draw(struct uapp *a, struct uapp_draw *d) {
+    struct ugfx_surface *s = uapp_surface(d);
+    struct w16_wnd *win = &g_w16.win;
+    g_pic_drawn = 1;
+    pthread_mutex_lock(&g_w16.lock);
+    struct ugfx_surface vs, *out = s;
+    if (g_w16_q != 4 || g_full) {
+        if (g_virt_w != win->w || g_virt_h != win->h) {
+            free(g_virt);
+            g_virt = calloc((size_t)win->w * win->h + 1, 4);
+            g_virt_w = g_virt ? win->w : 0;
+            g_virt_h = g_virt ? win->h : 0;
+        }
+        if (g_virt) { vs = ugfx_surface_for_pixels(g_virt, win->w, win->h); out = &vs; }
+    }
+    paint_window(out, win);
     static struct w16_scaler sc;
     if (g_full && out != s) {
         full_fit(s->w, s->h);
@@ -547,6 +630,8 @@ static void on_draw(struct uapp *a, struct uapp_draw *d) {
     } else if (out != s) {
         w16_scaler_show(&sc, s, 0, 0, g_virt, win->w, win->h);
     }
+    int cx, cy, cw, ch;
+    w16_client_rect(win, &cx, &cy, &cw, &ch);
     pthread_mutex_unlock(&g_w16.lock);
     if (!g_full) draw_effect(s, cx, cy, cw, ch);
     w16_menu_draw(&g_menu);
@@ -778,6 +863,7 @@ static int on_tick(struct uapp *a) {
     w16_wave_tick(&g_w16);
     w16_mci_tick(&g_w16);
     caret_tick(a);
+    picture_tick();
     return 0;
 }
 
@@ -862,6 +948,7 @@ static void on_resize(struct uapp *a, int w, int h) {
 static int on_close(struct uapp *a) {
     (void)a;
     if (g_faulted) end_faulted();        // closing the stopped program's window is its Close
+    picture_take();                      // as it looks now, before it is asked to go
     syscommand(SC_CLOSE);                // Alt+F4 or the taskbar: Windows' SC_CLOSE, then WM_CLOSE
     return 0;                            // the program decides, and ends itself
 }
@@ -999,6 +1086,7 @@ static int on_user(struct uapp *a, int code, int arg) {
         // RECORDED WHILE THE WINDOW STILL EXISTS: the launcher re-reads
         // this when its own window gets focus back, which is the moment
         // this one goes -- written after, it would read the run before.
+        picture_end();
         w16_record_last("ended", 0, 0);
         uapp_quit(a, g_w16.exit_code);
         return 0;

@@ -62,6 +62,8 @@ void uui_grid_select(struct uui_grid *g, int index);
 // The cell a double-click (one click with `click_opens`) or Enter activated since the last call, or -1.
 int  uui_grid_take(struct uui_grid *g);
 int  uui_grid_columns(const struct uui_grid *g);
+// A cell's width as the grid is laid out (its `w` set): for a `cell_h` that follows the width, as a picture's does.
+int  uui_grid_cell_width(const struct uui_grid *g);
 // Where cell `index` is on screen; 0 when it is scrolled out of view.
 int  uui_grid_cell_rect(const struct uui_grid *g, int index, int *x, int *y, int *w, int *h);
 
