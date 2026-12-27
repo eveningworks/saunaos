@@ -227,7 +227,9 @@ console says so (`the command was not run`; `kernel/core/diag.c`). A slow
 flush on the host stalls the guest's disk, and the compositor with it, for
 seconds. `DebugConsole.send()` asks again for up to `COMPOSITOR_STALL_S`; a
 tool that talks to the console any other way reads the reply itself, or it
-loses a key and fails a different check every time.
+loses a key and fails a different check every time. `gui_regress.py`'s
+guests no longer meet it: their images are copies, so it boots them with
+`vm.py --throwaway-disk` and a flush is answered at once.
 
 **`DebugConsole.send()` returns on a quiet period, not on completion.**
 So timing a command with it measures nothing, and output left in the

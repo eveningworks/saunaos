@@ -167,6 +167,14 @@ def _disk_format(path):
     return "qcow2" if path.endswith(".qcow2") else "raw"
 
 
+def _disk_cache(args):
+    """`--throwaway-disk`: the guest's FLUSH is answered at once instead of
+    becoming an fsync here. A dozen guests' fsyncs share this host's one
+    journal, and each took ~2 s: the guest's desktop stalled behind it, and
+    tests lost clicks. Only a crash of THIS machine could lose the image."""
+    return ",cache=unsafe" if getattr(args, "throwaway_disk", False) else ""
+
+
 def started_ok(output):
     return "vm: ready" in (output or "")
 
@@ -354,10 +362,10 @@ def cmd_start(args):
     # that never opens, a frame "waiting for the CPU"; 2026-11-14).
     if getattr(args, "disk_kind", "ide") == "ahci":
         cmd += ["-device", "ich9-ahci,id=ahci",
-                "-drive", f"file={args.disk},format={_disk_format(args.disk)},if=none,id=sata0,discard=unmap,werror=report,rerror=report",
+                "-drive", f"file={args.disk},format={_disk_format(args.disk)},if=none,id=sata0,discard=unmap,werror=report,rerror=report{_disk_cache(args)}",
                 "-device", "ide-hd,drive=sata0,bus=ahci.0"]
     elif getattr(args, "disk_kind", "ide") == "nvme":
-        cmd += ["-drive", f"file={args.disk},format={_disk_format(args.disk)},if=none,id=nvm0,discard=unmap,werror=report,rerror=report",
+        cmd += ["-drive", f"file={args.disk},format={_disk_format(args.disk)},if=none,id=nvm0,discard=unmap,werror=report,rerror=report{_disk_cache(args)}",
                 "-device", "nvme,serial=saunaos-nvme0,drive=nvm0"]
     elif rr:
         # snapshot=on: the recording's image is never written, so every
@@ -367,7 +375,7 @@ def cmd_start(args):
                 "-drive", "driver=blkreplay,if=none,image=hd0,id=hd0rr",
                 "-device", "ide-hd,drive=hd0rr,bus=ide.0,unit=0"]
     else:
-        cmd += ["-drive", f"file={args.disk},format={_disk_format(args.disk)},if=ide,discard=unmap,werror=report,rerror=report"]
+        cmd += ["-drive", f"file={args.disk},format={_disk_format(args.disk)},if=ide,discard=unmap,werror=report,rerror=report{_disk_cache(args)}"]
     if args.kvm:
         # Matches `make run KVM=1`'s flags, so what this measures is what
         # that target actually does. Off by default because /dev/kvm
@@ -1297,6 +1305,9 @@ def main():
                                   formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--iso", default="saunaos.iso")
     ap.add_argument("--disk", default="disk.img")
+    ap.add_argument("--throwaway-disk", action="store_true",
+                    help="--disk is a copy nobody keeps: the guest's flushes are not "
+                         "waited for on this host's disk")
     ap.add_argument("--boot", choices=("auto", "disk", "cd"), default="auto",
                     help="which medium to boot: the disk's own GRUB, the ISO, "
                          "or (default) whichever the image supports")

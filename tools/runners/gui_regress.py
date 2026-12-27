@@ -319,7 +319,7 @@ def run_tool(name, script, disk_src, timeout, keep_logs, slot, kvm=False, where=
         # reason was one line on vm.py's stderr that nobody read.
         boot = subprocess.run([sys.executable, vm] + inst + kvm_args +
                               EXTRA_VM_ARGS.get(name, []) +
-                              ["--disk", img, "start"],
+                              ["--disk", img, "--throwaway-disk", "start"],
                               cwd=REPO, capture_output=True, text=True,
                               timeout=120, env=boot_env)
         if boot.returncode != 0:

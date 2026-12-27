@@ -223,6 +223,9 @@ def state(dbg):
     return _st
 
 
+# THE LIMIT IS FOR A HANG, not for what is waited for: the host's disk can hold
+# a flush for 2 s and the next for 2 more, and an Esc that took over 4 s to close a
+# card had closed it. A wait that is met costs the same with any limit.
 def wait(dbg, ok, timeout=12.0):
     deadline = time.time() + timeout
     st = state(dbg)
@@ -453,7 +456,7 @@ def run(dbg, qmp, args, net):
     dbg.move(c["x"] + page[0] + page[2] // 2, c["y"] + page[1] + page[3] // 2)
     for _ in range(3):
         dbg.wheel(-1)
-    st = wait(dbg, lambda s: s.get("sy", 0) > 0, timeout=4)
+    st = wait(dbg, lambda s: s.get("sy", 0) > 0)
     check("the wheel scrolls a long page", st.get("sy", 0) > 0, f"scroll y {st.get('sy')}")
 
     dbg.send("gui key 0x14 ctrl")      # Ctrl+T
@@ -461,12 +464,12 @@ def run(dbg, qmp, args, net):
     check("Ctrl+T opens a second tab, on the start page", st.get("tabs") == 2 and st.get("cur") == 1,
           f"tabs={st.get('tabs')} cur={st.get('cur')}")
     dbg.send("gui key 0x09 ctrl")      # Ctrl+Tab, past the last: the first
-    first = wait(dbg, lambda s: s.get("cur") == 0, timeout=6).get("cur")
+    first = wait(dbg, lambda s: s.get("cur") == 0).get("cur")
     dbg.send("gui key 0x09 ctrl shift")
-    last = wait(dbg, lambda s: s.get("cur") == 1, timeout=6).get("cur")
+    last = wait(dbg, lambda s: s.get("cur") == 1).get("cur")
     check("Ctrl+Tab and Ctrl+Shift+Tab walk the tabs round", (first, last) == (0, 1), f"cur {first}, {last}")
     dbg.send("gui key 0x17 ctrl")      # Ctrl+W
-    st = wait(dbg, lambda s: s.get("tabs") == 1, timeout=6)
+    st = wait(dbg, lambda s: s.get("tabs") == 1)
     check("...and Ctrl+W closes it, back to the first", st.get("tabs") == 1 and
           st.get("url") == "file:///tests/web/text.html", f"tabs={st.get('tabs')} url={st.get('url')}")
     st = state(dbg)
@@ -661,32 +664,32 @@ def zoom_and_find(dbg, page, at, shot, c):
     tx, ty, tw, th = st["tools-right"]          # Downloads, then ☰: its right half
     dbg.send("gui click %d %d" % (c["x"] + tx + tw * 3 // 4, c["y"] + ty + th // 2))
     dbg.settle(0.5)
-    rows = wait(dbg, lambda s: MENU_ZOOM_IN in s.get("menu_items", {}), 4).get("menu_items", {})
+    rows = wait(dbg, lambda s: MENU_ZOOM_IN in s.get("menu_items", {})).get("menu_items", {})
     check("the ☰ menu opens, with its rows", MENU_ZOOM_IN in rows and MENU_FIND in rows,
           f"rows {sorted(rows)}")
     if MENU_ZOOM_IN in rows:
         x, y, w, h = rows[MENU_ZOOM_IN]
         dbg.send("gui click %d %d" % (c["x"] + x + w // 2, c["y"] + y + h // 2))
-    st = wait(dbg, lambda s: s.get("zoom") == 110 and s.get("ext_h", 0) > base["ext_h"], 6)
+    st = wait(dbg, lambda s: s.get("zoom") == 110 and s.get("ext_h", 0) > base["ext_h"])
     check("its Zoom in scales the page to 110%, and it lays out taller",
           st.get("zoom") == 110 and st.get("ext_h", 0) > base["ext_h"],
           f"zoom {st.get('zoom')} extent {base['ext_h']} -> {st.get('ext_h')}")
     dbg.send("gui key 0x30 ctrl")      # Ctrl+0
-    st = wait(dbg, lambda s: s.get("zoom") == 100 and s.get("ext_h") == base["ext_h"], 6)
+    st = wait(dbg, lambda s: s.get("zoom") == 100 and s.get("ext_h") == base["ext_h"])
     check("...and Ctrl+0 puts it back, to the same extent (round trip)",
           st.get("zoom") == 100 and st.get("ext_h") == base["ext_h"],
           f"zoom {st.get('zoom')} extent {st.get('ext_h')} vs {base['ext_h']}")
 
     _st.pop("addressbar.zoom", None)
     dbg.send("gui key 0x3d ctrl")      # Ctrl+=
-    st = wait(dbg, lambda s: s.get("zoom") == 110 and "addressbar.zoom" in s, 6)
+    st = wait(dbg, lambda s: s.get("zoom") == 110 and "addressbar.zoom" in s)
     badge = st.get("addressbar.zoom")
     check("a zoomed page shows its level in the address field", badge is not None,
           f"zoom {st.get('zoom')} badge {badge}")
     if badge:
         x, y, w, h = badge
         dbg.send("gui click %d %d" % (c["x"] + x + w // 2, c["y"] + y + h // 2))
-    st = wait(dbg, lambda s: s.get("zoom") == 100 and s.get("ext_h") == base["ext_h"], 6)
+    st = wait(dbg, lambda s: s.get("zoom") == 100 and s.get("ext_h") == base["ext_h"])
     check("...and a click on that badge resets it", st.get("zoom") == 100, f"zoom {st.get('zoom')}")
 
     # Find: "line" is in text.html eight times, ignoring case -- "Line 1" to
@@ -694,7 +697,7 @@ def zoom_and_find(dbg, page, at, shot, c):
     dbg.send("gui key 0x06 ctrl")      # Ctrl+F
     dbg.settle(0.5)
     type_text(dbg, "line")
-    st = wait(dbg, lambda s: s.get("found") == (1, 8), 6)
+    st = wait(dbg, lambda s: s.get("found") == (1, 8))
     check("Ctrl+F and a query find every match: 1 of 8", st.get("found") == (1, 8),
           f"found {st.get('found')}")
     im = shot("find_on")
@@ -705,17 +708,17 @@ def zoom_and_find(dbg, page, at, shot, c):
     lit = sum(1 for p, q in zip(a, b) if p != q)
     check("...and the matches are highlighted on the page", lit > 300, f"{lit} px changed")
     dbg.send("gui key 0x0d")
-    st = wait(dbg, lambda s: s.get("found") == (2, 8), 4)
+    st = wait(dbg, lambda s: s.get("found") == (2, 8))
     check("Enter steps to the next match", st.get("found") == (2, 8), f"found {st.get('found')}")
     for _ in range(2):
         dbg.send("gui key 0x0d shift")
-    st = wait(dbg, lambda s: s.get("found") == (8, 8), 6)
+    st = wait(dbg, lambda s: s.get("found") == (8, 8))
     check("Shift+Enter steps back, wrapping past the first to the last",
           st.get("found") == (8, 8), f"found {st.get('found')}")
     dbg.send("gui key 0x1b")
     dbg.settle(0.5)
     dbg.send("gui key 0xf786")         # Home: the last match scrolled the page
-    wait(dbg, lambda s: s.get("sy") == base.get("sy"), 4)
+    wait(dbg, lambda s: s.get("sy") == base.get("sy"))
     im = shot("find_off")
     a = im.crop((x, y, x + w, y + h)).get_flattened_data()
     diff = sum(1 for p, q in zip(a, b) if p != q)
@@ -732,21 +735,21 @@ def popups(dbg, page, at, c):
     """One popup at a time, and each closed by a click outside it."""
     blank = at((page[0] + page[2] - 60, page[1] + page[3] // 2, 0, 0))[:2]
     dbg.send("gui key j ctrl")      # Ctrl+J
-    st = wait(dbg, lambda s: s.get("dlp_open") == 1, 4)
+    st = wait(dbg, lambda s: s.get("dlp_open") == 1)
     dbg.send("gui click %d %d" % blank)
-    st = wait(dbg, lambda s: s.get("dlp_open") == 0, 4)
+    st = wait(dbg, lambda s: s.get("dlp_open") == 0)
     check("a click on the page closes the Downloads flyout", st.get("dlp_open") == 0,
           f"open {st.get('dlp_open')}")
     dbg.send("gui key j ctrl")
-    wait(dbg, lambda s: s.get("dlp_open") == 1, 4)
+    wait(dbg, lambda s: s.get("dlp_open") == 1)
     tx, ty, tw, th = state(dbg)["tools-right"]
     dbg.send("gui click %d %d" % (c["x"] + tx + tw * 3 // 4, c["y"] + ty + th // 2))
-    st = wait(dbg, lambda s: s.get("menu_open") == 1 and s.get("dlp_open") == 0, 4)
+    st = wait(dbg, lambda s: s.get("menu_open") == 1 and s.get("dlp_open") == 0)
     check("opening the menu closes the flyout: one popup at a time",
           st.get("menu_open") == 1 and st.get("dlp_open") == 0,
           f"menu {st.get('menu_open')} flyout {st.get('dlp_open')}")
     dbg.send("gui click %d %d" % blank)
-    st = wait(dbg, lambda s: s.get("menu_open") == 0, 4)
+    st = wait(dbg, lambda s: s.get("menu_open") == 0)
     check("...and a click on the page closes the menu", st.get("menu_open") == 0,
           f"menu {st.get('menu_open')}")
 
@@ -756,7 +759,7 @@ def bookmarks_and_history(dbg, page, at, shot):
     go(dbg, "/tests/web/text.html")
     wait(dbg, loaded(text))
     dbg.send("gui key 0x04 ctrl")      # Ctrl+D
-    st = wait(dbg, lambda s: s.get("bookmarked") == 1 and "addressbar.star" in s, 6)
+    st = wait(dbg, lambda s: s.get("bookmarked") == 1 and "addressbar.star" in s)
     im = shot("starred")
     star = st.get("addressbar.star")
     # The ACCENT, close: an unfilled star's outline is the muted grey,
@@ -767,7 +770,7 @@ def bookmarks_and_history(dbg, page, at, shot):
 
     _st.pop("side_row", None)
     dbg.send("gui key 0x02 ctrl")      # Ctrl+B
-    st = wait(dbg, lambda s: s.get("sidebar") == (0, 1) and s.get("side_row"), 6)
+    st = wait(dbg, lambda s: s.get("sidebar") == (0, 1) and s.get("side_row"))
     check("Ctrl+B opens the sidebar on Bookmarks, holding that page", st.get("sidebar") == (0, 1),
           f"sidebar {st.get('sidebar')}")
     st2 = state(dbg)
@@ -778,40 +781,40 @@ def bookmarks_and_history(dbg, page, at, shot):
     row = st.get("side_row", {}).get(0)
     if row:
         click_rect(dbg, at, row)
-    st = wait(dbg, loaded(text), 8)
+    st = wait(dbg, loaded(text))
     check("a click on the bookmark goes to it", st.get("url") == text, f"url {st.get('url')}")
 
     dbg.send("gui key h ctrl")         # Ctrl+H
-    st = wait(dbg, lambda s: s.get("sidebar", (0, 0))[0] == 1 and s["sidebar"][1] >= 4, 6)
+    st = wait(dbg, lambda s: s.get("sidebar", (0, 0))[0] == 1 and s["sidebar"][1] >= 4)
     check("Ctrl+H switches it to History: the pages visited, under a day's heading",
           st.get("sidebar", (0, 0))[0] == 1 and st["sidebar"][1] >= 4, f"sidebar {st.get('sidebar')}")
     search = state(dbg).get("side-search")
     if search:
         click_rect(dbg, at, search)
     type_text(dbg, "fonts")
-    st = wait(dbg, lambda s: s.get("sidebar") == (1, 2), 6)
+    st = wait(dbg, lambda s: s.get("sidebar") == (1, 2))
     check("...and its search narrows it to the one page that matches (a heading and an entry)",
           st.get("sidebar") == (1, 2), f"sidebar {st.get('sidebar')}")
     for _ in range(5):
         dbg.send("gui key 0x08")       # Backspace: the query emptied, NOT History toggled
-    st = wait(dbg, lambda s: s.get("sidebar", (0, 0))[1] >= 4, 6)
+    st = wait(dbg, lambda s: s.get("sidebar", (0, 0))[1] >= 4)
     check("...Backspace edits the search rather than toggling History",
           st.get("sidebar", (0, 0))[0] == 1 and st["sidebar"][1] >= 4, f"sidebar {st.get('sidebar')}")
 
     _st.pop("side_remove", None)
     dbg.send("gui key 0x02 ctrl")      # Ctrl+B: back to Bookmarks
-    st = wait(dbg, lambda s: s.get("sidebar") == (0, 1) and 0 in s.get("side_remove", {}), 6)
+    st = wait(dbg, lambda s: s.get("sidebar") == (0, 1) and 0 in s.get("side_remove", {}))
     rm = st.get("side_remove", {}).get(0)
     if rm:
         click_rect(dbg, at, rm)
-    st = wait(dbg, lambda s: s.get("sidebar") == (0, 0), 6)
+    st = wait(dbg, lambda s: s.get("sidebar") == (0, 0))
     st = wait(dbg, lambda s: s.get("bookmarked") == 0 or s.get("sidebar") == (0, 0), 2)
     check("the row's remove button deletes the bookmark", st.get("sidebar") == (0, 0),
           f"sidebar {st.get('sidebar')}")
     dbg.send("gui key 0x04 ctrl")      # Ctrl+D again: kept for the jar check at the end
-    wait(dbg, lambda s: s.get("bookmarked") == 1, 6)
+    wait(dbg, lambda s: s.get("bookmarked") == 1)
     dbg.send("gui key 0x02 ctrl")      # Ctrl+B on Bookmarks: closes it
-    st = wait(dbg, lambda s: s.get("page", (0,))[0] == page[0], 6)
+    st = wait(dbg, lambda s: s.get("page", (0,))[0] == page[0])
     check("...and Ctrl+B again closes the sidebar, the page wide again",
           st.get("page", (0,))[0] == page[0], f"page {st.get('page')}")
 
@@ -926,7 +929,7 @@ def history_survives(dbg, page):
     dbg.move(c["x"] + page[0] + page[2] // 2, c["y"] + page[1] + page[3] // 2)
     for _ in range(4):
         dbg.wheel(-1)
-    st = wait(dbg, lambda s: s.get("sy", 0) > 0, timeout=4)
+    st = wait(dbg, lambda s: s.get("sy", 0) > 0)
     dbg.settle(1.0)
     sy = state(dbg).get("sy", 0)
     go(dbg, "/tests/web/links.html")
@@ -1081,11 +1084,11 @@ def javascript_local(dbg, page, at, shot):
         ink = count(im, at(badge), lambda p: max(p) < 150)
         check("...in a badge that is drawn", ink > 30, f"{ink} dark px")
         click_rect(dbg, at, badge)
-        st = wait(dbg, lambda s: s.get("ask.open") == 1, 4)
+        st = wait(dbg, lambda s: s.get("ask.open") == 1)
         check("a click on the badge opens the Scripts blocked card", st.get("ask.open") == 1,
               f"ask.open {st.get('ask.open')}")
         dbg.send("gui key 0x1b")
-        st = wait(dbg, lambda s: s.get("ask.open") == 0, 4)
+        st = wait(dbg, lambda s: s.get("ask.open") == 0)
         check("...and Esc closes it", st.get("ask.open") == 0, f"ask.open {st.get('ask.open')}")
     js_global(dbg, "on")
 
@@ -1133,7 +1136,7 @@ def javascript_sites(dbg, host, page, at, shot):
         js_global(dbg, "on")
         return
     click_rect(dbg, at, badge)
-    st = wait(dbg, lambda s: s.get("ask.open") == 1 and "ask.primary" in s, 4)
+    st = wait(dbg, lambda s: s.get("ask.open") == 1 and "ask.primary" in s)
     if check("...whose card offers Allow on this site", "ask.primary" in st, f"{st.get('ask.primary')}"):
         click_rect(dbg, at, st["ask.primary"])
         st = wait(dbg, lambda s: loaded(url)(s) and s.get("js") == 1, 15)
@@ -1146,7 +1149,7 @@ def javascript_sites(dbg, host, page, at, shot):
     def card_choose(value):
         st = state(dbg)
         click_rect(dbg, at, st["addressbar.chip"])
-        st = wait(dbg, lambda s: s.get("card_open") == 1 and value in s.get("js_slot", {}), 4)
+        st = wait(dbg, lambda s: s.get("card_open") == 1 and value in s.get("js_slot", {}))
         slot = st.get("js_slot", {}).get(value)
         if slot:
             click_rect(dbg, at, slot)
@@ -1219,7 +1222,7 @@ def network(dbg, net, page, at, shot):
     check("its lock's card opens, counting the site's cookie", card and card[0] == SITE_INSECURE
           and card[1] >= 1 and _st.get("card_open") == 1, f"card {card} open {_st.get('card_open')}")
     dbg.send("gui key 0x1b")
-    st = wait(dbg, lambda s: s.get("card_open") == 0, 4)
+    st = wait(dbg, lambda s: s.get("card_open") == 0)
     check("...and Esc closes it", st.get("card_open") == 0, f"open {st.get('card_open')}")
 
     go(dbg, "toy os")
@@ -1270,7 +1273,7 @@ def network(dbg, net, page, at, shot):
               and card[2] >= 1 and card[3].startswith("TLS"), f"card {card}")
         shot("card_https")
         dbg.send("gui key 0x1b")
-        wait(dbg, lambda s: s.get("card_open") == 0, 4)
+        wait(dbg, lambda s: s.get("card_open") == 0)
         # The same server again: a POOLED connection, no handshake -- the
         # certificate comes from the host's record.
         good2 = f"https://{GATEWAY}:{net['good'].port}/net.html"
@@ -1280,7 +1283,7 @@ def network(dbg, net, page, at, shot):
         check("...and still does after a page over a reused connection",
               card and card[0] == SITE_SECURE and card[2] >= 1, f"card {card}")
         dbg.send("gui key 0x1b")
-        wait(dbg, lambda s: s.get("card_open") == 0, 4)
+        wait(dbg, lambda s: s.get("card_open") == 0)
         bad = f"https://{GATEWAY}:{net['expired'].port}/table.html"
         go(dbg, bad)
         # NetSurf's certificate page keeps the address it refused, and
@@ -1327,7 +1330,7 @@ def network(dbg, net, page, at, shot):
     if clear:
         x, y, w, h = clear
         dbg.send("gui click %d %d" % (at((x + w // 2, y + h // 2, 0, 0))[:2]))
-    st = wait(dbg, lambda s: s.get("cleared") is not None and s.get("cardinfo", (0, 1))[1] == 0, 4)
+    st = wait(dbg, lambda s: s.get("cleared") is not None and s.get("cardinfo", (0, 1))[1] == 0)
     after = st.get("cardinfo")
     dbg.send("gui key 0x1b")
     # A NEW address, so the answer is the server's and not the cache's.
@@ -1365,7 +1368,7 @@ def https_fallback(dbg, host):
     st = wait(dbg, lambda s: loaded(url)(s) and s.get("fallback"), 30)
     check("a typed host whose https does not answer falls back to http", loaded(url)(st) and
           st.get("fallback") == host, f"url {st.get('url')} fallback {st.get('fallback')}")
-    st = wait(dbg, lambda s: s.get("site") == SITE_INSECURE, 5)
+    st = wait(dbg, lambda s: s.get("site") == SITE_INSECURE)
     check("...and the address field says Not secure", st.get("site") == SITE_INSECURE, f"site {st.get('site')}")
 
     go(dbg, f"{host}/table.html")
@@ -1456,7 +1459,7 @@ def logins(dbg, host, at, shot):
           f"url {st.get('url')} done {st.get('login_done')} tabs {labels(dbg)}")
     if state(dbg).get("tabs") == 2:    # never the last tab: that closes the window
         dbg.send("gui key 0x17 ctrl")  # Ctrl+W
-        wait(dbg, lambda s: s.get("tabs") == 1, 6)
+        wait(dbg, lambda s: s.get("tabs") == 1)
 
 
 def dl_event(ev, name):
@@ -1479,7 +1482,7 @@ def guest_crc(dbg, path):
 
 def downloads(dbg, host, at, shot):
     page_before = state(dbg).get("url")
-    size = 300000
+    size = 900000   # past the 256 KB ring to webnet: a response let go mid-way must not fill it
     want = (zlib.crc32(download_bytes(size)), size)
     go(dbg, f"{host}/download/data.bin?size={size}")
     st = wait(dbg, lambda s: dl_event("done", "data.bin")(s) and s.get("dlp_open") == 1, 30)
@@ -1543,7 +1546,7 @@ def downloads(dbg, host, at, shot):
     if clear:
         x, y, w, h = clear
         dbg.send("gui click %d %d" % (at((x + w // 2, y + h // 2, 0, 0))[:2]))
-    st = wait(dbg, lambda s: s.get("dl_count") == 0, 6)
+    st = wait(dbg, lambda s: s.get("dl_count") == 0)
     check("Clear finished empties the list", st.get("dl_count") == 0, f"count {st.get('dl_count')}")
     dbg.send("gui key 0x1b")
 
@@ -1556,7 +1559,7 @@ def open_card(dbg, at):
         return None
     x, y, w, h = chip
     dbg.send("gui click %d %d" % (at((x + w // 2, y + h // 2, 0, 0))[:2]))
-    return wait(dbg, lambda s: "cardinfo" in s and s.get("card_open") == 1, 6).get("cardinfo")
+    return wait(dbg, lambda s: "cardinfo" in s and s.get("card_open") == 1).get("cardinfo")
 
 
 def finish():

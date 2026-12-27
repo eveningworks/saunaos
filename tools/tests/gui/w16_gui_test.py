@@ -2989,7 +2989,9 @@ def retro_round(dbg, qmp, res):
                 poll(lambda: not dbg.state().get("notice"), 20)
                 before = {w["title"] for w in dbg.windows()}
                 dbg.click(win["content"]["x"] + link[0] + link[2] // 2, win["content"]["y"] + link[1] + link[3] // 2)
-                new = poll(lambda: {w["title"] for w in dbg.windows()} - before, 10) or set()
+                # The title asserted, not any new window: one is "Client" until its app names it.
+                fresh = lambda: {w["title"] for w in dbg.windows()} - before
+                new = poll(lambda: {t for t in fresh() if "Log" in t}, 20) or fresh()
                 res.check("Open the trace opens it in Log Viewer", any("Log" in t for t in new), f"new windows {new}")
                 for t in new:
                     dbg.close_window(t)
