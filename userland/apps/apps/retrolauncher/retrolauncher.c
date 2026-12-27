@@ -2056,16 +2056,14 @@ static void save_settings(void) {
 
 // --- the page: what page.h shows of the program ---------------------------------------------------------
 //
-// Which settings it has, in which card: SETTINGS' index, or DOS_SETTINGS' with P_DOS. The ones past `P_MORE` wait
-// behind "Show more", open by itself when one of them is not at its default -- a program that needs a setting
-// shows that it has it.
-enum { P_DOS = 32, P_MORE = -1, P_END = -2 };
-static const signed char CARDS[2][2][14] = {
-    { { 0, 6, 4, 5, P_MORE, 1, FX_ROW, P_END },                       // Windows 3.x: its display, the program
-      { 3, 7, 10, 9, P_MORE, 8, 11, P_END } },
-    { { P_DOS + 0, P_DOS + 1, P_DOS + 7, P_DOS + 8, P_MORE, P_DOS + 2, P_DOS + 11, P_END },   // DOS: the machine,
-      { P_DOS + 9, FX_ROW, P_DOS + 4, P_DOS + 6, P_MORE, P_DOS + 3, P_DOS + 5, P_DOS + 12,    // picture and sound
-        P_DOS + 10, 0, 1, P_END } },
+// Which settings it has, in which column: SETTINGS' index, or DOS_SETTINGS' with P_DOS. All of them are there once
+// the line is open, as many on each side: a DOS program's PC on the left, how it is shown and played on the right;
+// a Windows one's look on the left, what it is told and may do on the right.
+enum { P_DOS = 32, P_END = -2 };
+static const signed char CARDS[2][2][9] = {
+    { { 0, 1, FX_ROW, 4, 6, 5, P_END }, { 3, 7, 8, 10, 9, 11, P_END } },
+    { { P_DOS + 0, P_DOS + 1, P_DOS + 7, P_DOS + 8, P_DOS + 3, P_DOS + 6, P_DOS + 4, P_DOS + 5, P_END },
+      { P_DOS + 9, P_DOS + 10, 0, 1, FX_ROW, P_DOS + 12, P_DOS + 11, P_DOS + 2, P_END } },
 };
 enum { ACT_CALLS = RPAGE_ACT0, ACT_TRACE, ACT_INI, ACT_OTHERS, ACT_DEFAULTS, ACT_UNDO };
 static const char *const ACTS[] = { "calls", "trace", "ini", "others", "defaults", "undo" };   // for a test
@@ -2260,20 +2258,14 @@ static void notices(const struct prog *p) {
 
 static struct uui_dropdown *row_box(int k) { return k >= P_DOS ? &g_dos[k - P_DOS] : &g_dd[k]; }
 
-static void fill_cards(const struct prog *p, int fresh) {
-    static int told[2];                          // opened or not once it has rows: they come with w16's answer
+static void fill_cards(const struct prog *p) {
     for (int c = 0; c < 2; c++) {
         struct rpage_card *card = &g_rpage.card[c];
-        int more = 0, set = 0;
         card->n = 0;
-        for (const signed char *k = CARDS[p->dos][c]; (p->ok || p->dos) && *k != P_END; k++) {
-            if (*k == P_MORE) { more = 1; continue; }
-            const char *cap = *k >= P_DOS ? DOS_SETTINGS[*k - P_DOS].caption : SETTINGS[(int)*k].caption;
-            set |= more && uui_dropdown_selected(row_box(*k)) > 0;
-            card->row[card->n++] = (struct rpage_row){ .caption = cap, .control = page_item(row_box(*k)), .more = more };
-        }
-        if (fresh) card->open = told[c] = 0;
-        if (!told[c] && card->n) { card->open = set; told[c] = 1; }
+        for (const signed char *k = CARDS[p->dos][c]; (p->ok || p->dos) && *k != P_END; k++)
+            card->row[card->n++] = (struct rpage_row){
+                .caption = *k >= P_DOS ? DOS_SETTINGS[*k - P_DOS].caption : SETTINGS[(int)*k].caption,
+                .control = page_item(row_box(*k)) };
     }
     struct rpage_card *d = &g_rpage.card[RPAGE_DRIVES];
     d->n = 0;
@@ -2322,7 +2314,7 @@ static void fill_lines(const struct prog *p) {
         for (int c = 0; c < 2; c++)
             for (const signed char *k = CARDS[p->dos][c]; *k != P_END; k++) {
                 char one[120];
-                if (*k == P_MORE || uui_dropdown_selected(row_box(*k)) <= 0) continue;
+                if (uui_dropdown_selected(row_box(*k)) <= 0) continue;
                 setting_words(*k, one, sizeof one);
                 k_append(&t, "%s%s", n++ ? ", " : "", one);
             }
@@ -2353,15 +2345,14 @@ static void all_defaults(const struct prog *p) {
     uint64_t mask = w16_prefs_overridden(p->path);
     for (int c = 0; c < 2; c++)
         for (const signed char *k = CARDS[p->dos][c]; *k != P_END; k++) {
-            if (*k == P_MORE) continue;
             if (*k == FX_ROW) mask &= ~W16_EFFECT_MASK;
             else mask &= ~(1ull << (*k >= P_DOS ? DOS_SETTINGS[*k - P_DOS].bit : SETTINGS[(int)*k].bit));
         }
     w16_prefs_save_program(p->path, &eff, mask);
 }
 
-// Everything the page says of its program, from what is known of it now. `fresh`: another program's page.
-static void page_fill(const struct prog *p, int fresh) {
+// Everything the page says of its program, from what is known of it now.
+static void page_fill(const struct prog *p) {
     static char title[160], meta[240], path[W16_PATH_MAX + 8], others[48];
     g_rpage.nchip = g_rpage.nnotice = g_rpage.nlink = 0;
     g_rpage.title = 0;
@@ -2389,7 +2380,7 @@ static void page_fill(const struct prog *p, int fresh) {
     if (p->dos) dos_chips(p);
     else if (p->ok) win_chips(p);
     notices(p);
-    fill_cards(p, fresh);
+    fill_cards(p);
     int n = g_prog[p->entry].others;
     if (n) {
         snprintf(others, sizeof others, "Other programs in this folder (%d)", n);
@@ -2406,12 +2397,12 @@ static void page_opened(const struct prog *p) {
     uui_scrollview_set_offset(&g_scroll, 0);
     uui_helptip_close(&g_help);
     fill_settings();
-    page_fill(page_prog(), 1);
+    page_fill(page_prog());
 }
 
 static void fill_page(void) {
     fill_settings();
-    page_fill(cur(), 0);
+    page_fill(cur());
 }
 
 static const struct prog *g_pick_prog;       // whose drive C: the chooser is for
@@ -4304,7 +4295,7 @@ static void draw_head(struct ugfx_surface *s) {
 
 // What the page says and where its links are, for a test to read and click: they are drawn, not widgets.
 static void log_page(const struct prog *p) {
-    static const char *const MORE[] = { "more-left", "more-right", "more-drives" }, *const LINES[] = { "settings", "files" };
+    static const char *const LINES[] = { "settings", "files" };
     uapp_logf_layout("retrolauncher: layout page %s %s|%s|%s\n", file_name(p->path), g_rpage.title, g_rpage.meta,
                      g_rpage.path);
     struct k_text t;
@@ -4322,8 +4313,7 @@ static void log_page(const struct prog *p) {
     for (int i = 0; i < g_rpage.nhot; i++) {
         int act = g_rpage.hot[i].act;
         uapp_logf_layout("retrolauncher: layout link %s %d %d %d %d\n",
-                         act >= ACT_CALLS ? ACTS[act - ACT_CALLS] : act >= RPAGE_ACT_LINE ? LINES[act - RPAGE_ACT_LINE]
-                                                                           : MORE[act - RPAGE_ACT_MORE], g_rpage.hot[i].x,
+                         act >= ACT_CALLS ? ACTS[act - ACT_CALLS] : LINES[act - RPAGE_ACT_LINE], g_rpage.hot[i].x,
                          g_rpage.hot[i].y, g_rpage.hot[i].w, g_rpage.hot[i].h);
     }
     for (int i = 0; i < g_rpage.nhelp; i++)
@@ -4456,7 +4446,7 @@ static void on_widget(struct uapp *a, int id, int reason) {
         fill_page(); log_list("system");
         break;
     }
-    // The page's own links and chips; "Show more" only makes it longer.
+    // The page's own links and chips; a line opened only makes it longer.
     case ID_PAGE: if (reason == UUI_REASON_RELEASE) page_acted(rpage_take(&g_rpage)); break;
     case ID_WINBAR:  if (uui_infobar_take(&g_winbar)) command(a, CMD_INSTALL); break;
     case ID_GRID:

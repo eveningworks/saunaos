@@ -181,8 +181,8 @@ static int notice(struct rpage *p, struct ugfx_surface *s, const struct rpage_no
 
 // --- a card of settings -------------------------------------------------------------------------------------
 
-// The drop-downs' width, one for every card `w` wide: what the widest asks for, hidden rows' too ("Show more"
-// moves nothing), while the longest caption keeps its room.
+// The drop-downs' width, one for every card `w` wide: what the widest asks for, while the longest
+// caption keeps its room.
 static int drop_width(const struct rpage *p, int w) {
     int want = ugfx_px(170), cap_w = 0, half = w * 45 / 100;
     for (int k = 0; k < RPAGE_CARDS; k++)
@@ -201,19 +201,13 @@ static int drop_width(const struct rpage *p, int w) {
 // The rows of card `which` from (x, y) on, on the ground an opened line draws; the height they take.
 static int card(struct rpage *p, struct ugfx_surface *s, int which, int x, int y, int w) {
     struct rpage_card *c = &p->card[which];
-    int lh = ugfx_char_h(), rh = row_h(), pad = ugfx_px(16), hidden = 0, rows = 0, subs = 0;
-    for (int i = 0; i < c->n; i++) {
-        hidden += c->row[i].more;
-        if (c->row[i].more && !c->open) continue;
-        rows++;
-        subs += c->row[i].sub != 0;
-    }
+    int lh = ugfx_char_h(), rh = row_h(), pad = ugfx_px(16), subs = 0;
+    for (int i = 0; i < c->n; i++) subs += c->row[i].sub != 0;
     int sub_h = lh + ugfx_px(6), ground_y = y;
-    int h = rows * rh + subs * sub_h + (hidden ? rh : 0);
+    int h = c->n * rh + subs * sub_h;
     int dw = p->drop_w, ry = ground_y;
     for (int i = 0; i < c->n; i++) {
         const struct rpage_row *r = &c->row[i];
-        if (r->more && !c->open) continue;
         int ch = utheme_control_h(), dx = x + w - pad - dw, cw = dx - ugfx_px(8) - (x + pad), ds = uui_helptip_size();
         int has = p->help && p->help_text && p->help_text(r->caption) && p->nhelp < RPAGE_HELPS;
         if (s) {
@@ -234,19 +228,6 @@ static int card(struct rpage *p, struct ugfx_surface *s, int which, int x, int y
         if (r->sub) {
             if (s) ugfx_draw_string_elided(s, x + pad, ry - ugfx_px(2), w - 2 * pad, r->sub, dim(), UTHEME_CARD);
             ry += sub_h;
-        }
-    }
-    if (hidden) {                                        // its last row: the settings few ever change
-        const char *t = c->open ? "Show fewer" : "Show more";
-        int k = add_hot(p, x + 1, ry + 1, w - 2, rh - 2, RPAGE_ACT_MORE + which);
-        if (s) {
-            uint32_t bg = k >= 0 && k == p->hover ? uui_state_bg(UTHEME_CARD, UUI_STATE_HOVER) : UTHEME_CARD;
-            ugfx_fill_rect(s, x + 1, ry, w - 2, 1, line());
-            if (bg != UTHEME_CARD) uui_fill_round_rect(s, x + 3, ry + 3, w - 6, rh - 6, ugfx_px(6), bg);
-            ugfx_draw_string(s, x + pad, ry + (rh - lh) / 2, t, UTHEME_ACCENT, bg);
-            int cx = x + pad + ugfx_text_width(t) + ugfx_px(12), cy = ry + rh / 2;
-            if (c->open) uui_draw_chevron_up(s, cx, cy, ugfx_px(9), UTHEME_ACCENT);
-            else uui_draw_chevron(s, cx, cy, ugfx_px(9), 1, UTHEME_ACCENT);
         }
     }
     return h;
@@ -457,7 +438,6 @@ static int release(void *w, int cx, int cy) {
     if (k < 0) return 0;
     if (hot_at(p, cx, cy) == k) {
         int act = p->hot[k].act;
-        if (act >= RPAGE_ACT_MORE && act < RPAGE_ACT_MORE + RPAGE_CARDS) p->card[act - RPAGE_ACT_MORE].open ^= 1;
         if (act >= RPAGE_ACT_LINE && act < RPAGE_ACT_LINE + RPAGE_LINES) p->line[act - RPAGE_ACT_LINE].open ^= 1;
         p->taken = act;
     }

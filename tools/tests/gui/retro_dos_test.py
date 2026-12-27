@@ -11,7 +11,7 @@ a DOS .EXE, told apart only by `w16 --check`), `windir` (the same two and a WIN.
     drive C: above its folder, HIMEM only and the Tseng ET4000 (`layout dos-defaults`);
   - the .BAS tile is drawn with QBasic's blue screen (pixels, in the list; a broken icon choice draws none);
   - a DOS program's Speed set on its page lands in ITS settings file as `dos_speed=286`, nothing else's, its
-    Processor as `dos_cpu=386`, and behind the cards' Show more its Translate code as `jit=off`, its Mouse as
+    Processor as `dos_cpu=386`, its Translate code as `jit=off`, its Mouse as
     `dos_lock=on` and its Reduce flicker as `dos_steady=off`;
   - Run starts it in a DOS window, and back in the launcher the page has a chip for what the run used ("Text" for a
     program that set no graphics mode) and says when it ran;
@@ -106,11 +106,11 @@ def help_tips(dbg, qmp, res):
               f"{changed(before, opened)} pixels changed, said {said}, the ? {lit}")
     # A press ON the bubble where it covers a drop-down reaches nothing under it: no list, no focus ring,
     # the bubble still up -- the picture exactly as it was opened.
-    bub, full = dbg.widgets(TITLE).get("helptip", {}), dbg.widgets(TITLE).get("dos-jit", {})
+    bub, full = dbg.widgets(TITLE).get("helptip", {}), dbg.widgets(TITLE).get("dos-video", {})
     ix0, iy0 = max(bub.get("x", 0), full.get("x", 0)), max(bub.get("y", 0), full.get("y", 0))
     ix1 = min(bub.get("x", 0) + bub.get("w", 0), full.get("x", 0) + full.get("w", 0))
     iy1 = min(bub.get("y", 0) + bub.get("h", 0), full.get("y", 0) + full.get("h", 0))
-    if res.check("the bubble reports where it is, over the Translate code drop-down", ix1 > ix0 and iy1 > iy0,
+    if res.check("the bubble reports where it is, over the Video card drop-down", ix1 > ix0 and iy1 > iy0,
                  f"bubble {bub}, drop-down {full}"):
         dbg.click(ox + (ix0 + ix1) // 2, oy + (iy0 + iy1) // 2)
         res.check("a press on the bubble over a dropdown opens nothing under it: the picture as it was",
@@ -249,7 +249,13 @@ def main():
     dbg.key(K_ENTER)
     conf = poll(lambda: (lambda t: t if "dos_cpu=" in t else None)(dbg.send("sh cat " + key)), 6, 0.3) or ""
     res.check("Processor: 386 chosen on the page is HELLO.COM's own dos_cpu=386", "dos_cpu=386" in conf, conf.strip())
-    res.check("Show more opens both cards", click_link(dbg, "more-left") and click_link(dbg, "more-right"), f"{page(dbg)}")
+    scroll_to(dbg, qmp, lambda: in_view(dbg, "dos-jit"))
+    # All of them at once, as many on each side: the two columns' last rows end level.
+    w = dbg.widgets(TITLE)
+    left = [w[n] for n in ("dos-manager", "dos-sound2") if n in w]
+    right = [w[n] for n in ("method", "dos-jit") if n in w]
+    res.check("the settings are all there, in two columns as long as each other", len(left) == 2 and len(right) == 2
+              and left[0]["y"] == right[0]["y"] and left[1]["y"] == right[1]["y"], f"{left} {right}")
     scroll_to(dbg, qmp, lambda: in_view(dbg, "dos-jit"))
     jx, jy = dbg.widget_center("dos-jit", TITLE)
     dbg.click(jx, jy)
@@ -277,7 +283,7 @@ def main():
     dbg.settle()
     said = line_text(dbg, "settings")
     res.check("the line names what was changed, and only that", said == "You changed 5: 286 speed, 386 processor, "
-              "translate code off, mouse locked, reduce flicker off", f"{said!r}")
+              "reduce flicker off, mouse locked, translate code off", f"{said!r}")
     scroll_to(dbg, qmp, lambda: link_in_view(dbg, "files"))
     dbg.settle()
     open_line(dbg, "files")      # its drives too, for the ?s below
@@ -285,7 +291,7 @@ def main():
     dbg.warp_cursor(qmp, v["screen"]["x"] + 6, v["screen"]["y"] + v["h"] // 2)
     qmp.wheel("up", 40)
     dbg.settle()
-    scroll_to(dbg, qmp, lambda: in_view(dbg, "dos-jit"))
+    scroll_to(dbg, qmp, lambda: in_view(dbg, "dos-video"))
     others = dbg.send(f"sh ls {PROG_DIR}")
     res.check("...and no other program's file was written", others.count(".conf") == 1, others.strip())
     help_tips(dbg, qmp, res)

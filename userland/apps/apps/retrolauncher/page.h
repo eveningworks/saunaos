@@ -14,16 +14,15 @@
 struct rpage_chip   { const char *text; uint32_t dot; int act; };                      // dot: 0 none
 struct rpage_notice { int sev; const char *head, *text, *link; int act; struct uui_item *button; };
 struct rpage_link   { const char *text; int act; };
-struct rpage_row    { const char *caption, *sub; struct uui_item *control; int more, dim; };   // more: behind "Show more"
-struct rpage_card   { struct rpage_row row[12]; int n, open; };
+struct rpage_row    { const char *caption, *sub; struct uui_item *control; int dim; };
+struct rpage_card   { struct rpage_row row[12]; int n; };
 // A line that says what is behind it and opens in place: Settings, over the first two cards, and Files, over the
 // links and the third. `link`, beside its arrow while it is open. No `head`: not there.
 struct rpage_line   { const char *icon, *head, *text, *link; int act, open; };
 
 enum { RPAGE_LEFT, RPAGE_RIGHT, RPAGE_DRIVES, RPAGE_CARDS };
 enum { RPAGE_SETTINGS, RPAGE_FILES, RPAGE_LINES };
-#define RPAGE_ACT_MORE 1                   // ..+ RPAGE_CARDS: the page's own "Show more"; the owner's start above
-#define RPAGE_ACT_LINE 8                   // ..+ RPAGE_LINES: a line opened or shut
+#define RPAGE_ACT_LINE 1                   // ..+ RPAGE_LINES: a line opened or shut; the owner's start above
 #define RPAGE_ACT0 16
 #define RPAGE_HOT 40
 #define RPAGE_HELPS 32

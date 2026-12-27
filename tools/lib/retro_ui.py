@@ -102,7 +102,7 @@ def link_in_view(dbg, name):
 
 
 def click_link(dbg, name):
-    """The page's link or chip `name` ("calls", "ini", "others", "drives", "more-left"...) clicked; False when the
+    """The page's link or chip `name` ("calls", "ini", "others", "settings"...) clicked; False when the
     page has none in view (scroll_to() with link_in_view() brings one there)."""
     box = poll(lambda: link_in_view(dbg, name), 6, 0.2)
     if not box:
