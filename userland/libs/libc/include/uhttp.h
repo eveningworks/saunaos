@@ -217,6 +217,7 @@ struct uhttp_download {
     const char *path;
     const char *sha256;            // 64 hex digits, or NULL for unchecked
     int insecure, allow_weak_entropy, max_redirects;   // as uhttp_request's
+    unsigned connect_timeout_ms, read_timeout_ms;      // ...and these: 0 waits as long as it takes
     // Bytes so far and the size the server gave (0 if none), as they
     // arrive. Called from the fetching thread.
     void (*progress)(void *ctx, unsigned long got, unsigned long total);

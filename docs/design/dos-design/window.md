@@ -153,6 +153,44 @@ program, a text one's screen and a Windows one's window too.
   fills its 4:3 tile, as the monitor stretched it; a window stands whole on
   the pale tile. The page's band takes its two colours from the picture.
 
+### Game information (2026-12-27)
+
+LaunchBox, Lutris and Playnite match a game online and store what comes
+back; here the whole list is fetched once, when asked, and **a name is
+looked up on this machine**. Picked from mockups: the page as it was with
+the game's own title screen on top, an About card under it (over a box
+cover in the band), and one card on Home to ask.
+
+- **`/bin/gameinfo` is the only program that touches it**
+  (`utils/gameinfo/`, `docs/commands/gameinfo.md`). It fetches the
+  LaunchBox Games Database (107 MB of .zip, 531 MB of XML), and a forked
+  child reads that as it inflates (`uzip_stream()`: never whole in memory
+  or on the disk) and keeps the MS-DOS and Windows 3.x games: 8,499 of
+  194,287, 7.8 MB. Another child decodes each picture. **Both are
+  pledged first**, the first with the .zip alone in view, the second with
+  no file at all: XML, JPEG and PNG from a server are hostile input. The
+  launcher reads the kept file (`common/gameinfo.h`) and QOI.
+- **The server's certificate is checked**, as nothing pins a file that
+  changes daily. A machine with no certificates cannot download it; the
+  card says why.
+- **Which game a program is** (`ginfo_match()`): its name without case,
+  punctuation, `(...)` and "the", IV as 4, against each game's names;
+  then a part of a name beside a colon or dash; then a name that begins
+  or ends with it; then the same but for its spaces. Of several, the same
+  system's, then the most rated. 43 of 43 real folders came out right.
+  **Only in the category Games and under it**: outside, the likest name
+  was a wrong one (Clock, Dos Navigator). "Find this game..." in the
+  page's menu and "Not this game?" say otherwise, kept as `games=` in
+  `retrolauncher.conf`.
+- **Pictures** are fetched a game at a time: a title screen (one of the
+  game being played, where there is none) for a game with no picture of
+  its own, the box when its page is opened. That tells the picture server
+  which game it is, and the card says so.
+- **Not now** is kept (`gameinfo=not-now`); Tools > Download game
+  information... brings the card back, Remove game information deletes
+  all of it. `gameinfo_from=` names another server, which is how
+  `retro_info_test.py` runs without the Internet.
+
 ## Stage 5 as built (2026-12-04): Retro Launcher's DOS programs
 
 The launcher's half (`userland/apps/apps/retrolauncher/`, `dos.c` for the

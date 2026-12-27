@@ -75,6 +75,8 @@ int uhttp_download(struct uhttp_download *d) {
         .insecure = d->insecure,
         .allow_weak_entropy = d->allow_weak_entropy,
         .max_redirects = d->max_redirects,
+        .connect_timeout_ms = d->connect_timeout_ms,
+        .read_timeout_ms = d->read_timeout_ms,
         .on_headers = dl_headers,
     };
     int rc = uhttp_fetch(&req);

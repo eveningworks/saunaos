@@ -20,6 +20,17 @@ struct rpage_card   { struct rpage_row row[12]; int n; };
 // links and the third. `link`, beside its arrow while it is open. No `head`: not there.
 struct rpage_line   { const char *icon, *head, *text, *link; int act, open; int y, h; };   // y, h: the page's, from its top
 
+// WHAT IS KNOWN OF THE GAME (info.h): its box, a paragraph and a few facts in a card over the lines. `on` 0: not there.
+#define RPAGE_FACTS 6
+struct rpage_about {
+    int on, open;                          // `open`: all of the paragraph, not its first lines
+    const struct uimg *box;                // the cover, drawn as it is; NULL: none, and no room kept for it
+    struct uui_item *text;                 // the paragraph, a uui_para: selected and copied
+    struct { const char *cap, *value; } fact[RPAGE_FACTS]; int nfact;
+    const char *from, *from_short;         // "From the LaunchBox Games Database"; where that has no room
+    int act_more, act_wrong;               // More, and "Not this game?"
+};
+
 enum { RPAGE_LEFT, RPAGE_RIGHT, RPAGE_DRIVES, RPAGE_CARDS };
 enum { RPAGE_SETTINGS, RPAGE_FILES, RPAGE_LINES };
 #define RPAGE_ACT_LINE 1                   // ..+ RPAGE_LINES: a line opened or shut; the owner's start above
@@ -38,6 +49,9 @@ struct rpage {
     uint32_t hero_a, hero_b;               // the band's ground, left to right
     uint32_t ground;                       // the page's: the scroll view's
     struct rpage_chip chip[8];     int nchip;
+    int rating;                            // out of 500, as stars under the name; `rated` NULL: none
+    const char *score, *rated;             // "4.4", "176 ratings, LaunchBox"
+    struct rpage_about about;
     struct rpage_notice notice[6]; int nnotice;
     struct rpage_card card[RPAGE_CARDS];
     struct rpage_line line[RPAGE_LINES];
@@ -49,7 +63,7 @@ struct rpage {
     // The page's.
     int view_w, view_h, natural_h, drop_w;
     struct uimg fit; int fit_w, fit_h; unsigned fit_gen;   // `shot` as last fitted
-    int frame_x, frame_y, frame_w, frame_h;                // the picture's frame as last drawn
+    int frame_x, frame_y, frame_w, frame_h;                // the picture's frame as last placed
     struct { int x, y, w, h, act; } hot[RPAGE_HOT];
     int nhot, hover, armed, taken;
     struct { const char *cap; int x, y; } helps[RPAGE_HELPS];
@@ -60,6 +74,7 @@ void rpage_init(struct rpage *p);
 // The page measured for a view this size, its scroll bar left room for. Call after every change of what is on
 // it, before the scroll view lays it out. 1 when its height changed.
 int  rpage_measure(struct rpage *p, int view_w, int view_h);
+int  rpage_box_w(void), rpage_box_h(void);   // the room `about.box` is to fit
 int  rpage_take(struct rpage *p);          // the `act` a click committed, once; 0 none
 
 // The ground a program's picture stands on, on its page and in the lists.

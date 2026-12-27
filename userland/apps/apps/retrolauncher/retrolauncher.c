@@ -52,7 +52,9 @@
 #include "ui/uui_filedialog.h"
 #include "ui/uui_grid.h"
 #include "ui/uui_listedit.h"
+#include "ui/uui_herocard.h"
 #include "ui/uui_menubar.h"
+#include "ui/uui_para.h"
 #include "ui/uui_ctxmenu.h"
 #include "ui/uui_stdcmd.h"   // std=options
 #include "base/udrive.h"
@@ -71,6 +73,7 @@
 #include "ui/uui_segmented.h"
 #include "ui/uui_toolbar.h"
 #include "common/w16prefs.h"
+#include "apps/apps/retrolauncher/info.h"
 #include "apps/apps/retrolauncher/page.h"
 #include "apps/apps/retrolauncher/pics.h"
 #include "apps/apps/retrolauncher/retrolauncher.h"
@@ -138,6 +141,8 @@ struct prog {
     long long size;                  // the file's
     int entry;                       // the program whose entry it is behind; its own index: an entry (find_entries())
     int solo, others;                // the one entry of its folder; how many programs are behind it
+    int info, info_gen, info_auto;   // which game it is (info_of()), and what that was worked out for
+    char *info_title;
     int asking;                      // in the batch the worker is asking of w16 (ask_next())
 };
 
@@ -156,7 +161,7 @@ enum { CMD_RUN = 1, CMD_ADD, CMD_REMOVE, CMD_REFRESH, CMD_CALLS,
        CMD_CHANGE, CMD_RENAME, CMD_UP, CMD_DOWN, CMD_VIEW_ICONS, CMD_VIEW_DETAILS,
        CMD_SORT_ASC, CMD_SORT_DESC, CMD_INSTALL, CMD_RUN_TRACE, CMD_RUN_SKIP, CMD_PROMPT,
        CMD_PROG_RENAME, CMD_CATMENU, CMD_CAT_NONE, CMD_CAT_NEW, CMD_SUBCAT, CMD_MOVEMENU, CMD_MOVE_TOP,
-       CMD_MAKE_MAIN, CMD_ONE_ENTRY, CMD_PIC_KEEP, CMD_PIC_AUTO, CMD_ADD_GAME, CMD_GAME_FOLDER, CMD_GAME_FILE,
+       CMD_MAKE_MAIN, CMD_ONE_ENTRY, CMD_PIC_KEEP, CMD_PIC_AUTO, CMD_INFO_GET, CMD_INFO_REMOVE, CMD_INFO_FIND, CMD_ADD_GAME, CMD_GAME_FOLDER, CMD_GAME_FILE,
        CMD_SORT0 /* + a column: nine of them */,
        CMD_CAT0 = 2000 /* + a category's index (cats.c): the Category menu */,
        CMD_MOVE0 = 1 << 24 /* + a category's index: the Move to menu */,
@@ -167,7 +172,7 @@ enum { ID_MENU = 1, ID_TOOLBAR, ID_SIDEBAR, ID_GRID, ID_FILTER, ID_SCROLL, ID_PA
        ID_FOL_ADD, ID_FOL_CHANGE, ID_FOL_RENAME, ID_FOL_REMOVE, ID_FOL_UP, ID_FOL_DOWN, ID_SOUNDS, ID_SOUND, ID_HELP, ID_COLORS,
        ID_WINBAR, ID_MISSING, ID_DRV_TABLE, ID_DRV_TYPE, ID_DRV_LABEL,
        ID_CD, ID_CD_LETTER, ID_ADDFILE, ID_EFFECT, ID_DOS_SPEED, ID_DOS_CPU, ID_DOS_VIDEO, ID_DOS_SOUND, ID_DOS_SOUND2, ID_DOS_3D, ID_DOS_MEMORY, ID_DOS_MANAGER, ID_DOS_FULL, ID_DOS_FIT, ID_DOS_LOCK, ID_DOS_STEADY, ID_JIT, ID_DOS_JIT,
-       ID_HELPTIP, ID_OPT_FX /* + UUI_CRTPICK_IDS */ };
+       ID_HELPTIP, ID_ABOUT, ID_CARD, ID_INFO_GO, ID_INFO_NO, ID_OPT_FX /* + UUI_CRTPICK_IDS */ };
 // A LONE BUTTON'S CODE is BTN + its router id: on_command hears it beside the
 // CMD_* below, so it sits between them and CMD_CAT0.
 #define BTN 1000
@@ -243,6 +248,7 @@ static void prog_free(struct prog *p) {
     for (int i = 0; i < p->nneeds; i++) { free(p->needs[i]); free(p->needs_what[i]); }
     free(p->needs);
     free(p->needs_what);
+    free(p->info_title);
     uimg_free(&p->small);
     uimg_free(&p->pic_tile);
     uimg_free(&p->pic_row);
@@ -722,15 +728,14 @@ static int main_at(const char *dir) {
     return -1;
 }
 
-// A path as a setting's value may hold it: '#' starts a comment there and '|' parts a list, so they and '%' are
-// written as a URL writes them. Allocated; conf_plain() is the way back, in place.
-static char *conf_path(const char *v) {
+// '#' starts a comment in a setting's value and '|' parts a list, so they and '%' are written as a URL writes them.
+char *rconf_path(const char *v) {
     struct k_text t;
     uappend_grow(&t);
     for (; *v; v++) k_append(&t, strchr("#|%", *v) ? "%%%02X" : "%c", (unsigned char)*v);
     return uappend_take(&t);
 }
-static void conf_plain(char *v) {
+void rconf_plain(char *v) {
     char *o = v;
     for (; *v; v++) {
         unsigned c;
@@ -746,7 +751,7 @@ static void mains_load(void) {
     for (char *e = v ? strtok(v, "|") : 0; e; e = strtok(0, "|")) {
         char **g = strchr(e, ':') ? realloc(g_mains, sizeof *g * (size_t)(g_nmains + 1)) : 0, *c = g ? strdup(e) : 0;
         if (g) g_mains = g;
-        if (c) { conf_plain(c); g_mains[g_nmains++] = c; }
+        if (c) { rconf_plain(c); g_mains[g_nmains++] = c; }
     }
     free(v);
     etc_config_buf_free(&buf);
@@ -770,7 +775,7 @@ static void main_set(const char *dir, const char *said) {
     struct k_text t;
     uappend_grow(&t);
     for (int k = 0; k < g_nmains; k++) {
-        char *one = conf_path(g_mains[k]);
+        char *one = rconf_path(g_mains[k]);
         k_append(&t, "%s%s", k ? "|" : "", str(one));
         free(one);
     }
@@ -946,14 +951,36 @@ static void add_count(struct uui_tree_node *r, int n) {
 
 // --- the programs' pictures (pics.h) -----------------------------------------------------------------------
 //
-// ONLY A PROGRAM THAT HAS RUN IS LOOKED AT: w16 writes every one of them. A tile on screen reads its own as it is
-// drawn, once; the sidebar's rows are made a few milliseconds a tick (pics_tick()), so a start waits for none.
+// w16 WRITES THEM AS A PROGRAM RUNS; one with none of its own has the title screen its game information names (info.h),
+// fetched the first time it is looked for. A tile on screen reads its own as it is drawn, once; the sidebar's rows are made a few milliseconds a tick (pics_tick()), so a start waits for none.
 static int side_tile_w(void) { return ugfx_px(29); }
 static int side_tile_h(void) { return ugfx_px(22); }
 
+#define PIC_INFO W16_PIC_COUNT               // a picture not w16's: the game information's
+static int games_cat(void) { return rcat_find("Games", 5); }
+
+// Which game `p` is (info.h), or -1. Looked for only in the category Games: elsewhere the likest name is a wrong one.
+static int info_of(struct prog *p) {
+    int gen = rinfo_gen(), look = is_entry(p) && games_cat() >= 0 && in_cat(p->folder, CAT_ID0 + games_cat());
+    if (!gen || !p->checked) return -1;          // whether it is DOS counts, and is w16's to say
+    look |= p->dos << 1;
+    if (p->info_gen != gen || p->info_auto != look || !p->info_title || strcmp(p->info_title, prog_title(p))) {
+        set_str(&p->info_title, prog_title(p));
+        p->info = rinfo_game(p->path, prog_title(p), p->dos, look & 1);
+        p->info_gen = gen;
+        p->info_auto = look;
+    }
+    return p->info;
+}
+
+static int pic_look(struct prog *p, long long *stamp) {
+    int which = p->last ? rpic_find(p->path, stamp) : -1;
+    return which >= 0 ? which : rinfo_picture(info_of(p), GINFO_SHOT, stamp) ? PIC_INFO : -1;
+}
+
 static int pic_of(struct prog *p) {
-    if (!p->last || !(p->checked || p->dos)) return -1;   // DOS or Windows: how it is fitted
-    if (!p->pic_known) p->pic_which = rpic_find(p->path, &p->pic_stamp);
+    if (!p->checked) return -1;                  // until then neither its last run nor its system is known
+    if (!p->pic_known) p->pic_which = pic_look(p, &p->pic_stamp);
     p->pic_known = 1;
     return p->pic_which;
 }
@@ -969,7 +996,8 @@ static void pic_forget(struct prog *p) {
 // One that cannot be read is none, and is not tried again until its file changes.
 static int pic_read(struct prog *p, struct uimg *im) {
     if (pic_of(p) < 0) return -1;
-    if (rpic_load(p->path, p->pic_which, im) == 0) return 0;
+    if ((p->pic_which == PIC_INFO ? rinfo_picture_load(info_of(p), GINFO_SHOT, im) : rpic_load(p->path, p->pic_which, im)) == 0)
+        return 0;
     p->pic_which = -1;
     return -1;
 }
@@ -1019,8 +1047,9 @@ static void pics_changed(void) {
     for (int i = 0; i < g_nprog; i++) {
         long long stamp = 0;
         struct prog *p = &g_prog[i];
-        int which = p->last ? rpic_find(p->path, &stamp) : -1;
-        if (p->pic_known && (which != p->pic_which || stamp != p->pic_stamp)) pic_forget(p);
+        if (!p->pic_known) continue;
+        int which = pic_look(p, &stamp);
+        if (which != p->pic_which || stamp != p->pic_stamp) pic_forget(p);
     }
     g_pics_owed = 1;
 }
@@ -1515,7 +1544,6 @@ static void apply_sort(void) { uui_table_set_sort(&g_table, g_sort, g_sort_desc 
 //
 // Home's list is the category called Games and what is in no category, else everything not the system's. A search from Home
 // or from All looks everywhere.
-static int games_cat(void) { return rcat_find("Games", 5); }
 static int g_home_games;                     // Games holds something: Home is it, and the games in no category yet
 static int in_shown_list(int folder, int want, int searching) {
     if (want == HOME_ID || want == ALL_ID) {
@@ -1863,7 +1891,7 @@ static void recheck(struct prog *p) {
 // was nearly all the cost. A batch's answers are shown as it ends, so a first start's list fills as it
 // goes. The post only wakes the window: a full post queue loses nothing, as on_tick() reads `done` too.
 #define ASK_BATCH 32
-enum { POST_ASKED = 1 };
+enum { POST_ASKED = 1, POST_INFO };
 struct ask_job { int n, done; const char *paths[ASK_BATCH]; struct retro_answer ans[ASK_BATCH]; };
 
 static void *ask_main(void *arg) {
@@ -2157,8 +2185,8 @@ static const signed char CARDS[2][2][9] = {
     { { P_DOS + 0, P_DOS + 1, P_DOS + 7, P_DOS + 8, P_DOS + 3, P_DOS + 6, P_DOS + 4, P_DOS + 5, P_END },
       { P_DOS + 9, P_DOS + 10, 0, 1, FX_ROW, P_DOS + 12, P_DOS + 11, P_DOS + 2, P_END } },
 };
-enum { ACT_CALLS = RPAGE_ACT0, ACT_TRACE, ACT_INI, ACT_OTHERS, ACT_DEFAULTS, ACT_UNDO };
-static const char *const ACTS[] = { "calls", "trace", "ini", "others", "defaults", "undo" };   // for a test
+enum { ACT_CALLS = RPAGE_ACT0, ACT_TRACE, ACT_INI, ACT_OTHERS, ACT_DEFAULTS, ACT_UNDO, ACT_MORE, ACT_WRONG };
+static const char *const ACTS[] = { "calls", "trace", "ini", "others", "defaults", "undo", "more", "wrong" };   // for a test
 
 static struct rpage g_rpage;
 static struct uui_scrollview g_scroll;
@@ -2166,7 +2194,10 @@ static struct uui_item g_scroll_item[1];
 static struct uui_layout g_scroll_layout = { .dir = UUI_COLUMN, .items = g_scroll_item, .count = 1 };
 static struct uui_helptip g_help;
 
+static struct uui_para g_about;              // the game's description
+
 static struct uui_item g_page_items[] = {
+    { .ops = &uui_para_ops,      .widget = &g_about, .id = ID_ABOUT,   .name = "about" },
     { .ops = &uui_button_ops,    .widget = &g_run,   .id = ID_RUN,     .name = "run" },
     { .ops = &uui_button_ops,    .widget = &g_gear,  .id = ID_GEAR,    .name = "run-settings" },
     { .ops = &uui_button_ops,    .widget = &g_dots,  .id = ID_DOTS,    .name = "run-more" },
@@ -2465,18 +2496,116 @@ static void all_defaults(const struct prog *p) {
     w16_prefs_save_program(p->path, &eff, mask);
 }
 
+// A date of the game information: "1996-01-29" as "29 January 1996"; a year alone stays one.
+static void date_words(const char *d, char *out, size_t cap) {
+    struct tm tm = { 0 };
+    if (sscanf(d, "%4d-%2d-%2d", &tm.tm_year, &tm.tm_mon, &tm.tm_mday) != 3 || tm.tm_mon < 1 || tm.tm_mon > 12) {
+        snprintf(out, cap, "%s", d);
+        return;
+    }
+    tm.tm_year -= 1900;
+    tm.tm_mon--;
+    char t[40];
+    strftime(t, sizeof t, "%d %B %Y", &tm);
+    snprintf(out, cap, "%s", t + (t[0] == '0'));
+}
+
+// "Action; Adventure" as a person lists them.
+static void list_words(const char *v, char *out, size_t cap) {
+    snprintf(out, cap, "%s", v);
+    for (char *c = out; *c; c++) if (*c == ';') *c = ',';
+}
+
+static void add_fact(const char *cap, const char *value) {
+    struct rpage_about *a = &g_rpage.about;
+    if (!value[0] || a->nfact == RPAGE_FACTS) return;
+    a->fact[a->nfact].cap = cap;
+    a->fact[a->nfact++].value = value;
+}
+
+// The box of game `i`, fitted to the page's room for it; NULL while there is none.
+static const struct uimg *box_picture(int i) {
+    static struct uimg fit;
+    static long long of;
+    static int w, h;
+    long long stamp;
+    if (!rinfo_picture(i, GINFO_BOX, &stamp)) return 0;
+    if (fit.px && of == stamp && w == rpage_box_w() && h == rpage_box_h()) return &fit;
+    struct uimg im;
+    if (rinfo_picture_load(i, GINFO_BOX, &im) < 0) return 0;
+    of = stamp;
+    int ok = rpic_fit(&im, 0, w = rpage_box_w(), h = rpage_box_h(), &fit) == 0;
+    uimg_free(&im);
+    return ok ? &fit : 0;
+}
+
+// What is known of the game `p` is: the stars and the About card, and `meta` "1996 \xb7 3D Realms \xb7 Shooter". 1 when it is.
+static int info_fill(struct prog *p, char *meta, size_t cap) {
+    static int shown_id, shown_gen;
+    static char score[8], rated[60], date[48], genres[160], players[24];
+    struct rpage_about *a = &g_rpage.about;
+    int i = info_of(p);
+    const struct ginfo_game *e = rinfo_at(i);
+    a->on = e != 0;
+    a->nfact = 0;
+    g_rpage.rated = 0;
+    if (!e) return 0;
+    if (shown_id != e->id || shown_gen != rinfo_gen()) {     // the text is read once, and keeps its selection
+        char *t = rinfo_about(i);
+        uui_para_free(&g_about);
+        uui_para_init(&g_about, t ? t : "");
+        free(t);
+        shown_id = e->id;
+        shown_gen = rinfo_gen();
+        a->open = 0;
+    }
+    if (e->votes > 0 && e->rating > 0) {
+        int tenths = (e->rating + 5) / 10;
+        g_rpage.rating = e->rating;
+        snprintf(score, sizeof score, "%d.%d", tenths / 10 % 10, tenths % 10);
+        snprintf(rated, sizeof rated, "%d rating%s, LaunchBox", e->votes, e->votes == 1 ? "" : "s");
+        g_rpage.score = score;
+        g_rpage.rated = rated;
+    }
+    date_words(e->date, date, sizeof date);
+    list_words(e->genres, genres, sizeof genres);
+    int most = atoi(e->players);
+    snprintf(players, sizeof players, most > 1 ? "Up to %d" : most == 1 ? "1" : "", most);
+    add_fact("Released", date);
+    add_fact("Developer", e->developer);
+    add_fact("Publisher", e->publisher);
+    add_fact("Genre", genres);
+    add_fact("Players", players);
+    a->text = page_item(&g_about);
+    a->box = box_picture(i);
+    a->from = "From the LaunchBox Games Database";
+    a->from_short = "From LaunchBox";
+    a->act_more = ACT_MORE;
+    a->act_wrong = ACT_WRONG;
+    const char *who = e->developer[0] ? e->developer : e->publisher;
+    struct k_text t;
+    k_text_init(&t, meta, cap);
+    if (e->date[0]) k_append(&t, "%.4s \xc2\xb7 ", e->date);
+    if (who[0]) k_append(&t, "%s \xc2\xb7 ", who);
+    if (e->genres[0]) k_append(&t, "%.*s \xc2\xb7 ", (int)strcspn(e->genres, ";"), e->genres);
+    return 1;
+}
+
 // Everything the page says of its program, from what is known of it now.
 static void page_fill(const struct prog *p) {
     static char title[160], meta[240], path[W16_PATH_MAX + 8], others[48];
     g_rpage.nchip = g_rpage.nnotice = g_rpage.nlink = 0;
     g_rpage.title = 0;
+    g_rpage.about.on = 0;
     if (!p) return;
     snprintf(title, sizeof title, "%s", prog_title(p));
     char when[40] = "";
     if (p->last) last_when_text(p->last_when, when, sizeof when);
     // A program behind a game, or in a folder of them: the folder it is in; else its category.
     const char *cat = folder_cat(p->folder), *in = is_entry(p) && p->solo ? (cat[0] ? rcat_leaf(cat) : "") : folder_name(p->folder);
-    snprintf(meta, sizeof meta, "%s%s%s \xc2\xb7 %s%s", p->dos ? "MS-DOS" : p->ok ? "Windows 3.x" : p->checked ? "Not runnable" : "Checking...",
+    char game[200];
+    if (info_fill(&g_prog[p - g_prog], game, sizeof game)) snprintf(meta, sizeof meta, "%s%s%s", game, p->last ? "last run " : "never run", when);
+    else snprintf(meta, sizeof meta, "%s%s%s \xc2\xb7 %s%s", p->dos ? "MS-DOS" : p->ok ? "Windows 3.x" : p->checked ? "Not runnable" : "Checking...",
              in[0] ? " \xc2\xb7 " : "", in, p->last ? "last run " : "never run", when);
     const char *home = udir_home();
     size_t hl = strlen(home);
@@ -2510,7 +2639,9 @@ static void page_fill(const struct prog *p) {
 
 static void page_opened(const struct prog *p) {
     (void)p;
-    g_rpage.line[RPAGE_SETTINGS].open = g_rpage.line[RPAGE_FILES].open = 0;
+    g_rpage.line[RPAGE_SETTINGS].open = g_rpage.line[RPAGE_FILES].open = g_rpage.about.open = 0;
+    uui_edit_init(&g_about.ed);                  // nothing of it selected, as page_fill() may keep the text
+    g_about.ed.flags = UUI_EDIT_READONLY;
     uui_scrollview_set_offset(&g_scroll, 0);
     uui_helptip_close(&g_help);
     fill_settings();
@@ -3560,6 +3691,7 @@ static const struct uui_builder_name NAMES[] = {
     { "sort_description", CMD_SORT0 + COL_DESC },
     { "sort_asc", CMD_SORT_ASC },     { "sort_desc", CMD_SORT_DESC },     { "make_main", CMD_MAKE_MAIN },
     { "pic_keep", CMD_PIC_KEEP },     { "pic_auto", CMD_PIC_AUTO },
+    { "info_get", CMD_INFO_GET },     { "info_remove", CMD_INFO_REMOVE }, { "info_find", CMD_INFO_FIND },
     { "one_entry", CMD_ONE_ENTRY },
     { "add", CMD_ADD },               { "change", CMD_CHANGE },           { "rename", CMD_RENAME },
     { "category", CMD_CATMENU },      { "up", CMD_UP },                   { "down", CMD_DOWN },
@@ -4063,9 +4195,31 @@ static void ask_game(const char *path) {
     uapp_redraw(g_app);
 }
 
+// The game information changed, or a program is another game now: its pictures and what the page says.
+static void info_changed(void) {
+    raskgame_follow();
+    pics_changed();
+    fill_page();
+}
+static void game_said(const char *exe, int id) {
+    rinfo_choose(exe, id);
+    info_changed();
+    uapp_redraw(g_app);
+}
+
 static void command(struct uapp *a, int cmd) {
     struct prog *p = cur();
     switch (cmd) {
+    case CMD_INFO_GET:                           // the card is Home's
+        if (g_page || g_list_id != HOME_ID) { choose(HOME_ID); build_view(); }
+        uui_textbox_set_text(&g_search, "");
+        query_changed();
+        rinfo_offer();
+        break;
+    case CMD_INFO_REMOVE: rinfo_remove(); info_changed(); break;
+    case CMD_INFO_FIND:
+        if (p && rinfo_gen()) raskgame_open(a, p->path, prog_title(p), p->dos, info_of(p), game_said);
+        break;
     case CMD_MAKE_MAIN: case CMD_ONE_ENTRY: if (p) entry_command(p, cmd); break;
     case CMD_PIC_KEEP: case CMD_PIC_AUTO:
         if (!p || (item_flags(cmd) & UUI_MI_DISABLED)) break;
@@ -4234,6 +4388,8 @@ static void page_acted(int act) {
     case ACT_INI:    open_ini(); break;
     case ACT_OTHERS: others_menu(); break;
     case ACT_UNDO:   undo_split(); break;
+    case ACT_MORE:   g_rpage.about.open ^= 1; break;
+    case ACT_WRONG:  command(g_app, CMD_INFO_FIND); break;
     case ACT_DEFAULTS: all_defaults(p); fill_page(); break;
     case RPAGE_ACT_LINE + RPAGE_FILES:           // the last thing on the page: opened, it is brought into view
         rpage_measure(&g_rpage, g_scroll.w, g_scroll.h);
@@ -4260,6 +4416,8 @@ static unsigned item_flags(int code) {
     const struct prog *p = cur();
     if (code == CMD_RUN) return runnable(p) ? 0 : UUI_MI_DISABLED;
     if (code == CMD_PROMPT) return p && p->dos ? 0 : UUI_MI_DISABLED;
+    if (code == CMD_INFO_REMOVE) return rinfo_gen() ? 0 : UUI_MI_DISABLED;
+    if (code == CMD_INFO_FIND) return p && rinfo_gen() ? 0 : UUI_MI_DISABLED;
     if ((code == CMD_CALLS || code == CMD_RUN_TRACE || code == CMD_RUN_SKIP) && !(p && p->ok))
         return UUI_MI_DISABLED;
     // A DLL it cannot start without: run it and w16 would only ask for the file the page offers.
@@ -4372,6 +4530,7 @@ static struct uui_item g_widgets[] = {
     { .ops = &uui_scrollview_ops, .widget = &g_scroll, .id = ID_SCROLL,  .name = "page", .hidden = 1 },
     { .ops = &uui_textbox_ops,   .widget = &g_search, .id = ID_SEARCH, .name = "search" },
     { .ops = &uui_infobar_ops,   .widget = &g_winbar, .id = ID_WINBAR, .hidden = 1, .name = "winbar" },
+    { .ops = &uui_herocard_ops,  .widget = 0 /* main() */, .id = ID_CARD, .name = "information", .hidden = 1 },
     // A setting's ? bubble: no rect of its own; while up it takes every press first.
     { .ops = &uui_helptip_ops,   .widget = &g_help,  .id = ID_HELPTIP, .name = "helptip" },
     // A game dropped anywhere on the window; asked before the widgets under it.
@@ -4451,6 +4610,16 @@ static void layout(int cw, int ch) {
     item_of(&g_table)->hidden = p || !g_details;
     g_head_h = g_rec_h = 0;
     item_of(&g_recent)->hidden = 1;
+    int card = !p && g_list_id == HOME_ID && !uui_textbox_text(&g_search)[0] && rinfo_card_shown();
+    item_of(rinfo_card())->hidden = !card;
+    if (card) {                                  // over the lists, in their margins
+        int m = ugfx_px(18), nw, nh;
+        uui_herocard_set_width(rinfo_card(), lw - 2 * m);
+        uui_herocard_ops.natural_size(rinfo_card(), &nw, &nh);
+        uui_herocard_ops.set_geometry(rinfo_card(), lx + m, lt + m, lw - 2 * m, nh);
+        lt += m + nh;
+        lh -= m + nh;
+    }
     if (p) {
         if (rpage_measure(&g_rpage, lw, lh)) uui_scrollview_content_changed(&g_scroll);
         uui_scrollview_ops.set_geometry(&g_scroll, lx, lt, lw, lh);
@@ -4505,6 +4674,12 @@ static void log_page(const struct prog *p) {
     if (g_rpage.shot)
         uapp_logf_layout("retrolauncher: layout shot %d %d %d %d\n", g_rpage.frame_x, g_rpage.frame_y, g_rpage.frame_w,
                          g_rpage.frame_h);
+    if (g_rpage.about.on) {
+        const struct rpage_about *a = &g_rpage.about;
+        uapp_logf_layout("retrolauncher: layout about %s box %d %d rated %s, %s\n", a->open ? "open" : "shut", a->box ? a->box->w : 0,
+                         a->box ? a->box->h : 0, g_rpage.rated ? g_rpage.score : "-", g_rpage.rated ? g_rpage.rated : "-");
+        for (int i = 0; i < a->nfact; i++) uapp_logf_layout("retrolauncher: layout fact %s: %s\n", a->fact[i].cap, a->fact[i].value);
+    }
     struct k_text t;
     static char line[600];
     K_TEXT_OVER(&t, line);
@@ -4745,6 +4920,8 @@ static void on_button(struct uapp *a, int id) {
     if (id == ID_GEAR) settings_open(!g_rpage.line[RPAGE_SETTINGS].open);
     if (id == ID_DOTS) page_menu(a);
     if (id == ID_ADDFILE) pick_dll(cur());
+    if (id == ID_INFO_GO) rinfo_go();
+    if (id == ID_INFO_NO) rinfo_not_now();
 }
 
 // Every command: the menus, the toolbar, a bound key, the right-click menu
@@ -4796,6 +4973,9 @@ static void on_key(struct uapp *a, int key, unsigned mods) {
         else if (at == RING_LIST) open_chosen();
         else if (at == RING_RECENT) open_recent();
         break;
+    case 0x01: case 0x03:                                                         // the description's: Ctrl+A, Ctrl+C
+        if (g_page && g_rpage.about.on && at != RING_SEARCH) uui_para_key(&g_about, key, mods);
+        break;
     default: break;
     }
     sync_sel();
@@ -4805,6 +4985,12 @@ static void on_key(struct uapp *a, int key, unsigned mods) {
 
 // A few programs a tick, so a big folder fills in rather than holding the
 // window shut. 0 when there was nothing left to check.
+static int info_tick(void) {
+    int what = rinfo_tick();
+    if (what & (RINFO_PICTURES | RINFO_GAMES)) info_changed();
+    return what;
+}
+
 static int on_tick(struct uapp *a) {
     int did = radd_tick();
     item_of(&g_zone)->hidden = g_zone_off && uapp_drag_active(a);
@@ -4820,6 +5006,7 @@ static int on_tick(struct uapp *a) {
         did = 1;
     }
     if (take_job()) did = 1;                     // done, though its post was lost
+    if (info_tick()) uapp_redraw(a);
     if (!g_job && checks_pending() && ask_next()) did = 1;   // (a --show checks its own first)
     if (settle()) did = 1;                       // a start whose answers were all kept
     if (!checks_pending() && pics_tick()) did = 1;
@@ -4837,6 +5024,10 @@ static void consume_show(void);
 // A batch of answers back from the worker (POST_ASKED): the list and the sidebar as they now stand.
 static int on_user(struct uapp *a, int code, int arg) {
     (void)arg;
+    if (code == POST_INFO) {
+        if (info_tick()) uapp_redraw(a);
+        return 1;
+    }
     if (code != POST_ASKED) return 0;
     if (!take_job()) return 1;                   // on_tick() took it already
     settle();
@@ -4930,7 +5121,7 @@ static void on_release(struct uapp *a, int x, int y, unsigned buttons) {
     uapp_redraw(a);
 }
 
-static void on_open(struct uapp *a) { g_app = a; }
+static void on_open(struct uapp *a) { g_app = a; rinfo_open(a); }
 
 static void default_size(int *w, int *h) {
     *w = ugfx_char_w() * 130;
@@ -5187,6 +5378,9 @@ int main(int argc, char **argv) {
     uui_tree_set_row_drop(&g_side, side_can_drop_on);
     rcat_load();
     mains_load();
+    for (size_t i = 0; i < sizeof g_widgets / sizeof g_widgets[0]; i++) if (g_widgets[i].id == ID_CARD) g_widgets[i].widget = rinfo_card();
+    rinfo_init(BTN + ID_INFO_GO, BTN + ID_INFO_NO, POST_INFO);
+    uui_para_init(&g_about, "");
     uui_grid_init(&g_grid, 0, 0);                // the cell's size is layout()'s, with the font
     g_grid.cell = tile;
     g_grid.click_opens = 1;
@@ -5283,5 +5477,6 @@ int main(int argc, char **argv) {
         .focus        = &g_focus,
     };
     int rc = uapp_run(&desc);
+    rinfo_end();
     return rc;
 }

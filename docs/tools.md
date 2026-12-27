@@ -268,6 +268,7 @@ Full entries: [`docs/tools/tests-gui.md`](tools/tests-gui.md).
 - `retro_category_test.py` -- Retro Launcher's sidebar: one row per game, categories over them, and the names shown
 - `retro_dos_test.py` -- Retro Launcher's DOS programs: the system filter, a DOS program's page and settings, Run and the prompt
 - `retro_home_test.py` -- Retro Launcher's Home, its System tools, and adding a game
+- `retro_info_test.py` -- Retro Launcher's game information: the download offered on Home, a game's page, "Not this game?", and taking it away
 - `retro_list_test.py` -- Retro Launcher's list: the Details view, the search box and the order, as a person uses them
 - `retro_pictures_test.py` -- Retro Launcher's pictures: a program's own screen in place of its icon, kept by w16 as it runs
 - `scale_test.py` -- the display scale (`display.scale`, fontd's
@@ -507,6 +508,7 @@ Full entries: [`docs/tools/hostchecks.md`](tools/hostchecks.md).
 - `failure_bundle_hostcheck.py` -- A failed check takes the guest's state once, bounded, and never waits
 - `filemanager_harness_hostcheck.py` -- filemanager_test.py's own harness, checked on the host with no guest
 - `fsdeps_cache_hostcheck.py` -- gui_regress's input cache hashes what a tool read, not when or where it was made
+- `gameinfo_hostcheck.py` -- Check how gameinfo reads LaunchBox's database and finds a game by its name, on the HOST
 - `glob_hostcheck.py` -- tolibc's fnmatch() and glob() against glibc's, on the HOST
 - `grapheme_hostcheck.py` -- Grapheme cluster boundaries (kernel/lib/kgrapheme.c) against Perl's `\X`, on the HOST
 - `hash_hostcheck.py` -- Check /lib/libhash.so's algorithms against hashlib and zlib, on the HOST

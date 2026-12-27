@@ -426,6 +426,12 @@ the rest in the sweep. Each stays a standalone script with its own
   as they are on real disks: which program is the game, and which folders are
   separate programs. `--positive-control` breaks each part of the rule in a copy, and
   every break must turn a folder red. In every preflight.
+- **`gameinfo_hostcheck.py`** -- `gameinfo`'s reading of LaunchBox's database
+  and a game found by its folder's name (`utils/gameinfo/build.c`,
+  `common/gameinfo.c`), under the sanitizers: what is kept of a small one, the
+  same file wherever the 4 KB pieces end, names and searches, damaged kept
+  files. `--zip Metadata.zip` tries 43 real folders' names on the real one.
+  `--positive-control` breaks eleven rules, each red. In every preflight.
 - **`retro_dos_hostcheck.py`** -- Retro Launcher's words for a DOS
   program's last run (`apps/apps/retrolauncher/dos.c`), against sentences
   written out in the check: the panel's video line names each graphics

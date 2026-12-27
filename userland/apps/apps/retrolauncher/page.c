@@ -8,9 +8,11 @@
 #include "media/icon_cache.h"
 #include "ui/uui_button.h"
 #include "ui/uui_label.h"
+#include "ui/uui_para.h"
 #include "ui/uui_primitives.h"
 #include "ui/uui_route.h"
 #include "ui/uui_sbar.h"
+#include "ui/utextflow.h"
 #include "ui/utheme.h"
 #include "apps/apps/retrolauncher/page.h"
 #include "apps/apps/retrolauncher/pics.h"
@@ -111,6 +113,31 @@ static int shot(struct rpage *p, int pw, int ph) {
     return rpic_fit(p->shot, p->shot_fill, pw - 2 * in, ph - 2 * in, &p->fit) == 0;
 }
 
+// Five stars, `rating` of 500 of them lit to the pixel, then the figure and who says so.
+static int stars_h(void) { return ugfx_char_h() + ugfx_px(4); }
+static void stars(const struct rpage *p, struct ugfx_surface *s, int x, int y, int w) {
+    int d = stars_h(), step = d + ugfx_px(3), lh = ugfx_char_h(), ty = y + (d - lh) / 2;
+    const struct uimg *im = icon_get("tb-star", d);
+    uint32_t ground = ugfx_blend(p->hero_a, p->hero_b, 90), gold = ugfx_rgb(0xF5, 0xB9, 0x4A);
+    for (int i = 0; im && i < 5; i++) {
+        int lit = p->rating >= (i + 1) * 100 ? im->w : p->rating <= i * 100 ? 0 : im->w * (p->rating - i * 100) / 100;
+        struct ugfx_clip was;
+        ugfx_blit_tinted(s, x + i * step, y, im->w, im->h, im->px, im->w, ugfx_blend(ground, INK, 70));
+        if (!lit) continue;
+        ugfx_clip_save(s, &was);
+        ugfx_clip_intersect(s, x + i * step, y, lit, im->h);
+        ugfx_blit_tinted(s, x + i * step, y, im->w, im->h, im->px, im->w, gold);
+        ugfx_clip_restore(s, &was);
+    }
+    int tx = x + 5 * step + ugfx_px(8), sw;
+    const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
+    sw = ugfx_text_width(p->score);
+    ugfx_draw_string_clipped(s, tx, ty, x + w - tx, p->score, INK, UGFX_TRANSPARENT);
+    ugfx_set_font(was);
+    tx += sw + ugfx_px(10);
+    ugfx_draw_string_elided(s, tx, ty, x + w - tx, p->rated, ugfx_blend(p->hero_a, INK, 150), UGFX_TRANSPARENT);
+}
+
 static int band(struct rpage *p, struct ugfx_surface *s, int y, int w) {
     int m = margin(), lh = ugfx_char_h(), top = ugfx_px(22);
     int want = p->view_h * 2 / 5, lo = ugfx_px(190), hi = ugfx_px(300);
@@ -129,16 +156,17 @@ static int band(struct rpage *p, struct ugfx_surface *s, int y, int w) {
     int hot = p->nhot;
     int ch = chips(p, 0, tx, 0, tw);                      // measured; placed for good below
     p->nhot = hot;
-    int stack = th + ugfx_px(6) + lh + (buttons ? ugfx_px(20) + bh : 0) + (ch ? ugfx_px(20) + ch : 0);
+    int rh = p->rated ? ugfx_px(9) + stars_h() : 0;
+    int stack = th + ugfx_px(6) + lh + rh + (buttons ? ugfx_px(20) + bh : 0) + (ch ? ugfx_px(20) + ch : 0);
     if (stack + 2 * top > h) h = stack + 2 * top;
     int ty = y + (h - stack) / 2, py = y + (h - ph) / 2;
+    p->frame_x = p->x + m; p->frame_y = py; p->frame_w = pw; p->frame_h = ph;
     if (s) {
         int step = ugfx_px(4);
         for (int i = 0; i < p->w; i += step)
             ugfx_fill_rect(s, p->x + i, y, i + step > p->w ? p->w - i : step, h,
                            ugfx_blend(p->hero_a, p->hero_b, (uint8_t)(i * 255 / p->w)));
         rpage_tile(s, p->x + m, py, pw, ph, ugfx_px(6), 0);
-        p->frame_x = p->x + m; p->frame_y = py; p->frame_w = pw; p->frame_h = ph;
         const struct uimg *im = p->pic;
         if (shot(p, pw, ph)) {
             const struct uimg *f = &p->fit;
@@ -153,6 +181,8 @@ static int band(struct rpage *p, struct ugfx_surface *s, int y, int w) {
                                 UGFX_TRANSPARENT);
     }
     ty += th + ugfx_px(6) + lh;
+    if (s && rh) stars(p, s, tx, ty + ugfx_px(9), tw);
+    ty += rh;
     if (buttons) {
         ty += ugfx_px(20);
         place(p->run, tx, ty, ugfx_px(124), bh);
@@ -194,6 +224,62 @@ static int notice(struct rpage *p, struct ugfx_surface *s, const struct rpage_no
     }
     if (n->button) place(n->button, x + w - pad - bw, y + (h - bh) / 2, bw, bh);
     else if (n->link) link_word(p, s, x + w - right, y + (h - lh) / 2, n->link, n->act, tint);
+    return h;
+}
+
+// --- what is known of the game -------------------------------------------------------------------------------------
+
+#define ABOUT_LINES 4                        // of the paragraph, until More
+int rpage_box_w(void) { return ugfx_px(132); }
+int rpage_box_h(void) { return ugfx_px(168); }
+
+// The facts from (x, y) on, a line between; their height.
+static int facts(const struct rpage_about *a, struct ugfx_surface *s, int x, int y, int w) {
+    int lh = ugfx_char_h(), rh = lh + ugfx_px(14), cap_w = 0;
+    for (int i = 0; i < a->nfact; i++) if (ugfx_text_width(a->fact[i].cap) > cap_w) cap_w = ugfx_text_width(a->fact[i].cap);
+    cap_w += ugfx_px(20);
+    for (int i = 0; s && i < a->nfact; i++) {
+        int ry = y + i * rh, ty = ry + (rh - lh) / 2;
+        if (i) ugfx_fill_rect(s, x, ry, w, 1, line());
+        ugfx_draw_string_clipped(s, x, ty, cap_w, a->fact[i].cap, dim(), UTHEME_CARD);
+        ugfx_draw_string_elided(s, x + cap_w, ty, w - cap_w, a->fact[i].value, UTHEME_TEXT, UTHEME_CARD);
+    }
+    return a->nfact * rh;
+}
+
+static int about(struct rpage *p, struct ugfx_surface *s, int x, int y, int w) {
+    struct rpage_about *a = &p->about;
+    struct uui_para *t = a->text->widget;
+    int pad = ugfx_px(18), gap = ugfx_px(22), lh = ugfx_char_h(), box = a->box ? rpage_box_w() + gap : 0;
+    int beside = w >= ugfx_px(660), fw = beside ? w * 3 / 10 : 0;     // the facts beside the paragraph, or under it
+    int tx = x + pad + box, tw = w - 2 * pad - box - (beside ? fw + gap : 0), widest;
+    int lines = t->len ? utextflow_measure(t->text, t->len, tw, &widest) : 0;
+    int most = a->open || lines <= ABOUT_LINES + 1 ? lines : ABOUT_LINES;   // More for one line would only move it
+    int more = lines > ABOUT_LINES + 1, ly = most * lh + (more ? ugfx_px(4) + lh : 0) + (lines ? ugfx_px(12) : 0);
+    int th = ly + lh, fh = facts(a, 0, 0, 0, fw), under = beside ? 0 : ugfx_px(12) + fh;
+    int h = th + under;
+    if (beside && fh > h) h = fh;
+    if (a->box && a->box->h > h) h = a->box->h;
+    h += 2 * pad;
+    if (s) {
+        uui_card_frame(s, x, y, w, h, ugfx_px(8), UTHEME_SEPARATOR, UTHEME_CARD);
+        if (a->box) {
+            const struct uimg *b = a->box;
+            int bx = x + pad + (rpage_box_w() - b->w) / 2;
+            uui_soft_shadow(s, bx, y + pad, b->w, b->h, ugfx_px(4), 3, ugfx_px(3), 16, 16);
+            uui_blit_round_rect(s, bx, y + pad, b->w, b->h, ugfx_px(4), b->px, b->w);
+        }
+    }
+    if (most) place(a->text, tx, y + pad, tw, most * lh);
+    t->bg = UTHEME_CARD;
+    if (more) link_word(p, s, tx, y + pad + most * lh + ugfx_px(4), a->open ? "Less" : "More", a->act_more, UTHEME_CARD);
+    int fy = y + pad + ly, wrong = ugfx_text_width("Not this game?"), sw = ugfx_text_width(a->from);
+    const char *from = a->from;
+    if (sw + ugfx_px(14) + wrong > tw) sw = ugfx_text_width(from = a->from_short);
+    if (s) ugfx_draw_string_elided(s, tx, fy, sw, from, dim(), UTHEME_CARD);
+    link_word(p, s, tx + sw + ugfx_px(14), fy, "Not this game?", a->act_wrong, UTHEME_CARD);
+    if (beside) facts(a, s, x + w - pad - fw, y + pad - ugfx_px(7), fw);
+    else facts(a, s, tx, y + pad + th + ugfx_px(12), tw);
     return h;
 }
 
@@ -349,6 +435,7 @@ static int walk(struct rpage *p, struct ugfx_surface *s) {
     int x = p->x + m, cw = p->view_w - 2 * m;             // the scroll bar runs in the right margin
     for (int i = 0; i < p->nnotice; i++) y += notice(p, s, &p->notice[i], x, y, cw) + ugfx_px(10);
     if (p->nnotice) y += gap - ugfx_px(10);
+    if (p->about.on) y += about(p, s, x, y, cw) + ugfx_px(14);
     for (int i = 0; i < RPAGE_LINES; i++)
         if (p->line[i].head) y += open_line(p, s, i, x, y, cw) + ugfx_px(14);
     if (p->help && p->help->key >= p->nhelp) uui_helptip_close(p->help);

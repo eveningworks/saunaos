@@ -15,6 +15,15 @@ extern "C" {
 // memory ran out.
 char *ucapture(const char *bin, char *const argv[]);
 
+// The same, HEARD A LINE AT A TIME as the program prints them (without the
+// '\n'), for one that says how far it is: `line` runs on this thread, so
+// call this from a worker. *pid (NULL if nobody asks) is the program's while
+// it runs and 0 when it may no longer be signalled: another thread stops it
+// with kill(). The exit status, 128 + the signal that ended it, or -1 when it
+// could not be started.
+int ucapture_lines(const char *bin, char *const argv[], volatile int *pid,
+                   void (*line)(void *ctx, char *line), void *ctx);
+
 #ifdef __cplusplus
 }
 #endif

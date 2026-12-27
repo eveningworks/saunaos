@@ -256,6 +256,7 @@ a command), and the `gui3`/`nano` aliases.
 
 ### Graphics and the desktop
 
+- [`gameinfo`](gameinfo.md)
 - [`screenshot`](screenshot.md)
 - [`scummvm`](scummvm.md)
 - [`thumb`](thumb.md)

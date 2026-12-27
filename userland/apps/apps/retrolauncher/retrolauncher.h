@@ -112,6 +112,9 @@ int radd_tick(void);                         // from the app's tick: a .zip's pr
 // appearance (folder order, then the empty ones), each after its parent; an index is good until rcat_build()
 // answers 1. A path holds no '|' or '#' (the state file's) and no empty segment (rcat_norm()).
 #define LAUNCHER_CONF "retrolauncher.conf"   // the launcher's own state: view, sort, closed and empty categories
+// A path as a setting's value may hold it, '#', '|' and '%' written as a URL writes them: allocated. And back, in place.
+char *rconf_path(const char *v);
+void rconf_plain(char *v);
 struct w16_folder;
 struct uui_menu_item;
 int rcat_build(const struct w16_folder *f, int n);   // the table again: 1 when it changed (old indices gone)

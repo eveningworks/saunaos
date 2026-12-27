@@ -198,9 +198,11 @@ int uzip_list(const char *zip_path, uzip_entry_fn fn, void *ctx, char *err, int 
     return rc < 0 ? rc : 0;
 }
 
-// THE SINK: a member's bytes as they inflate -- to a file, or to memory.
+// THE SINK: a member's bytes as they inflate -- to a file, to memory, or handed to the caller.
 struct out {
     int fd;                      // a file or a pipe, or -1 for memory
+    uzip_sink sink;              // ...or neither: the caller's
+    void *sink_ctx;
     unsigned char *buf;          // memory: grown as it fills, up to `max`
     size_t len, cap, max;
     uint32_t crc;
@@ -212,7 +214,9 @@ struct out {
 
 static int out_write(void *vctx, const uint8_t *data, size_t n) {
     struct out *o = vctx;
-    if (o->fd < 0) {
+    if (o->sink) {
+        if (o->sink(o->sink_ctx, data, n)) { o->stopped = 1; return -1; }
+    } else if (o->fd < 0) {
         if (o->len + n > o->max) { o->write_failed = 1; return -1; }
         memcpy(o->buf + o->len, data, n);   // sized from the member's own size, below
         o->len += n;
@@ -395,6 +399,23 @@ int uzip_read(const char *zip_path, const char *name, size_t max, unsigned char 
     *out = o.buf;
     *out_len = o.len;
     return 0;
+}
+
+int uzip_stream(const char *zip_path, const char *name, uzip_sink sink, void *ctx, char *err, int errcap) {
+    struct member m;
+    struct uzip_entry e;
+    unsigned char *src = 0;
+    unsigned long fsize;
+    int fd = open_zip(zip_path, &fsize, err, errcap);
+    if (fd < 0) return fd;
+    int rc = find_member(fd, fsize, name, &m, &e, err, errcap);
+    if (rc == 0) rc = member_bytes(fd, fsize, name, &m, &src, err, errcap);
+    close(fd);
+    if (rc < 0) return rc;
+    struct out o = { .fd = -1, .sink = sink, .sink_ctx = ctx, .crc = KCRC32_INIT, .total = m.usize };
+    rc = unpack(&m, src, &o, name, err, errcap);
+    free(src);
+    return rc;
 }
 
 // --- writing ----------------------------------------------------------

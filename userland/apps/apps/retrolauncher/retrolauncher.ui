@@ -21,6 +21,7 @@ menu #bar {
         // chosen in the program's window, or here.
         item "Keep this picture" command=pic_keep
         item "Automatic picture" command=pic_auto
+        item "Find this game..." command=info_find
         separator
         // A folder whose programs are one game has one entry (mains.c);
         // these say otherwise. The second is ticked while it has.
@@ -74,6 +75,10 @@ menu #bar {
     menu "Tools" {
         item "Install Windows 3.x from disks..." command=install
         separator
+        // The card on Home that offers LaunchBox's games database (info.c).
+        item "Download game information..." command=info_get
+        item "Remove game information" command=info_remove
+        separator
         item std=options
     }
     menu "Help" {
@@ -88,6 +93,7 @@ menu #run {
     item "Rename..." command=prog_rename
     item "Keep this picture" command=pic_keep
     item "Automatic picture" command=pic_auto
+    item "Find this game..." command=info_find
     item "Category" command=category
     item "Make this the main program" command=make_main
     item "One entry for this folder" command=one_entry

@@ -46,6 +46,13 @@ int uzip_extract(const char *zip_path, const char *name, const char *out_path,
 int uzip_read(const char *zip_path, const char *name, size_t max, unsigned char **out, size_t *out_len,
               char *err, int errcap);
 
+// The same member HANDED ON a few KB at a time, never whole in memory or on
+// the disk: half a gigabyte of XML read for the part that is wanted. A sink
+// answers non-zero to stop (-EINTR). WHETHER THE BYTES WERE RIGHT IS KNOWN AT
+// THE END: what a sink made of them counts only once this answers 0.
+typedef int (*uzip_sink)(void *ctx, const unsigned char *data, size_t n);
+int uzip_stream(const char *zip_path, const char *name, uzip_sink sink, void *ctx, char *err, int errcap);
+
 struct uzip_entry {
     const char *name;        // full, '/'-separated; a folder's ends in '/'
     unsigned long size, packed;
