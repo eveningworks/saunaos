@@ -40,10 +40,6 @@ An entry deleted from the list (fixed, or its cause found) takes its block with 
 
 **`animation_test`'s "glide pacing: the app's maximized frame is not held back by the glide" FAILS ON A SLOW GUEST** (2026-12-02, the Xeon runner, `gui_regress.py --remote`: a Haswell E5-2690 v3 VM at 2.6 GHz, TCG): 4 of 5 runs there, alone and with 4-14 guests, against 0 of 3 on the dev host's 4.9 GHz cores. The app's maximized frame took ~300 ms with the taskbar glide against ~180 ms without -- about the glide's whole 150 ms, which is the starvation the check was written for (~180 against ~30 ms on the ASUS before the WM paced the glide). Whether the WM's pacing leaves the app too little of a slow single CPU, or the check's absolute 75 ms bound is wrong for a guest this slow, is NOT established. Six other tools red only there were the tests' waits, fixed with the WM's ghost record (`anims_started`, `anim_last`) and longer bounds.
 
-### `w16_gui_test`'s DETAILS-PANEL CHECK FAILED 1 OF 2 FULL RUNS: RETRO LAUNCHER REPORTED NO RECT FOR RUN
-
-**`w16_gui_test`'s "after a stop with a trace: Run, its arrow, the calls button, the INI button and the footer's link all lie inside the details panel" FAILED 1 OF 2 RUNS AT 30040297** (2026-12-08, the full `gui_regress.py` on the dev host; first failure in the local history): Retro Launcher's layout report had no rect for Run (`'run': None`) while the other four lay inside the panel. The same test alone on a fresh image passed 385 of 385 minutes later. The change at that commit (FAT12/16, drive A:) touches no launcher layout; cause NOT established. Seen again 2026-12-09 at 7e09acb1 (the full run, the same `'run': None`), alone on a fresh image 385 of 385 minutes later; and at c81e4cd5 ALONE (the run after a full one), green on the next run alone: three sightings in a day, once alone. Again 2026-12-12 at b215cf4a1 (the full run, the same `'run': None`), 385 of 385 alone on a fresh image after: 4 of 58 `w16_gui_test` runs in 7 days (`test_history.py --flaky 7`).
-
 ### THE `tty` KTEST "dash runs a background job, foregrounds it, and survives Ctrl-C" FAILED 4 OF 1012 FULL `ktest_run`s
 
 **THE `tty` KTEST "dash runs a background job, foregrounds it, and survives Ctrl-C" FAILED 4 OF 1012 FULL `ktest_run`s** since 2026-11-19 (`test_history.py`), each at an unrelated commit: 9ec7741f, 96dd6494 and 6e656263+ as a stall in the test (no verdict within the run's limit, its last line the test's name -- `docs/roadmap/bugs.md`'s spinning `dash`), and 2026-12-07 at b43bd8b1, a ring-3-only change, as `expected 0, got 8` at `kernel/tty/tty_test.c:826` with `signal: pid N terminated by SIGHUP` just before. Cause NOT established; whether the stall and the exit code 8 are one fault is not known (`retry: ktest_run: dash runs a background job, foregrounds it, and survives Ctrl-C`).
@@ -163,10 +159,6 @@ An entry deleted from the list (fixed, or its cause found) takes its block with 
 ### `[win_input]` "SYS_WAIT_READY times out, wakes early, and consumes nothing" FAILED 2 RUNS IN 11 UNDER `PROFILE=debug`, THREE GUESTS AT ONCE
 
 **`[win_input]` "SYS_WAIT_READY times out, wakes early, and consumes nothing" FAILED 2 RUNS IN 11 UNDER `PROFILE=debug`, THREE GUESTS AT ONCE** (2026-11-22, `win_input_test.c`:300, the helper no longer running 400 ms after its spawn); 0 in 2 alone. Its check is time-based by design; load is the suspect, NOT established.
-
-### `w16_gui_test`'s `the toolbar reports its Options button` FAILS ABOUT 1 RUN IN 40, ONLY IN A FULL `gui_regress.py`
-
-**`w16_gui_test`'s `the toolbar reports its Options button` FAILS ABOUT 1 RUN IN 40, ONLY IN A FULL `gui_regress.py`** (`test_history.py "toolbar reports its Options"`: six failures 2026-11-14..16, then 1 in the last 40 runs, 2026-12-11 at ad76b27f; 385 of 385 alone straight after, fresh image). The report showed Retro Launcher's window up (1202x406) with no Options button among its widgets. Cause NOT established; `test_history.py --show 20261211-102056-w16_gui_test-1348181-ffe1` has the run.
 
 ### `paint_test.py`'s `a 48-step drag of a gradient's end lands within a second` FAILED 1 RUN IN 2 at 464c4212
 
@@ -367,10 +359,6 @@ A NEW `/tests` OR `/bin` BINARY CAN FAIL TO REACH `disk.img` WITHOUT `make clean
 ### `uitest_hostcheck.py --positive-control` FAILED 2 OF 2 RUNS on an UNCOVERED case
 
 **`uitest_hostcheck.py --positive-control` FAILED 2 OF 2 RUNS on an UNCOVERED case** (2026-12-13): a case the control does not list went red under it -- `tree_reorder` under `uui_sbar.c`'s control (the ? help tips change, uncommitted), then `hiddendim` under `uui_filterbar.c`'s on a worktree of a8c30fb19 (HEAD, no change). Every control meant to turn its own cases red did. A different pair each run; **cause NOT established** (the cases run side by side, sharing one host root, is unshown).
-
-### `w16_gui_test`'s "the toolbar reports its Options button" FAILED 1 OF 4 RUNS: `gui resize 1200 380` LEFT RETRO LAUNCHER 666 PX TALL
-
-**`w16_gui_test`'s "the toolbar reports its Options button" FAILED ONCE** (2026-12-19 at 6ccccfc96 plus tools-only changes to poll steps, in a `gui_regress.py -k` run of 15 tools): after `gui resize 1200 380` the six-second wait for `toolbar.button 9` in the layout log never saw it, and the window was still 1202x666 (`first_frame` 1200x640) -- the resize did not take, or was undone. 3 of 3 with `--repeat 3` straight after. Nothing in the path changed that day; **cause NOT established**. The tool has gone red in a different check about once a day since 2026-12-17 (`test_history.py w16_gui_test`).
 
 ### `pins_gui_test`'s TWO UNPIN CHECKS FAILED TOGETHER ONCE IN A FULL `gui_regress.py`
 

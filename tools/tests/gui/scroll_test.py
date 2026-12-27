@@ -46,6 +46,7 @@ HERE = toolpath.TOOLS
 from gui_debug import DebugConsole, enter_gui   # noqa: E402
 from qmp_test import QMPSession                 # noqa: E402
 import port_guard                               # noqa: E402
+import retro_ui                                 # noqa: E402
 from harness import Results, poll               # noqa: E402
 
 K_HOME, K_END = "0xf786", "0xf787"
@@ -87,7 +88,8 @@ def shot(qmp, tmp):
 
 
 def check_view(dbg, qmp, res, tmp, label, title, widget, click_at, park, keys, top_inset=0, warp=False, key_mods=""):
-    """The invariant above for one widget. `click_at` is a point inside it that focuses it; `keys` says Home and End
+    """The invariant above for one widget. `click_at` is a point inside it that focuses it, or None where a click would
+    open what it is on (the Retro Launcher's pictures); `keys` says Home and End
     reach it (the Retro Launcher's grid takes no keys, so there the view's own starting position is the independent
     fact: it opens at the TOP, and its thumb must say so). `top_inset`: rows above the track, a table's header --
     with a few rows the thumb is long, and measured from the header its centre is never near the top. `warp` parks
@@ -97,8 +99,8 @@ def check_view(dbg, qmp, res, tmp, label, title, widget, click_at, park, keys, t
     if not res.check(f"{label}: the view opens", w is not None, f"widgets {list(dbg.widgets(title))}"):
         return
     sx, sy, ww, wh = w["screen"]["x"], w["screen"]["y"] + top_inset, w["w"], w["h"] - top_inset
-    cx, cy = click_at(sx, sy, ww, wh)
-    dbg.click(cx, cy)
+    if click_at:
+        dbg.click(*click_at(sx, sy, ww, wh))
     px, py = park(sx, sy, ww, wh)
 
     def read(settle=0.6):
@@ -193,11 +195,10 @@ def main():
         for i in range(PROGRAMS):
             dbg.send(f"sh cp /usr/share/w16/hello.exe {FOLDER}/p{i:02d}.exe")
         dbg.write_lines("/home/user/.config/win16.conf", ["folders=1", f"folder1={FOLDER}"])
-        win = dbg.spawn("/bin/wm/apps/retrolauncher", "Retro Launcher")
+        win = retro_ui.open_launcher(dbg)
         if res.check("the Retro Launcher opens", win is not None, "no window"):
-            time.sleep(15)       # programs are examined a few a tick
             check_view(dbg, qmp, res, args.tmp, "Retro Launcher grid", "Retro Launcher", "programs",
-                       lambda sx, sy, w, h: (sx + 60, sy + 40), lambda sx, sy, w, h: (sx + w // 2, sy - 20), keys=False)
+                       None, lambda sx, sy, w, h: (sx + w // 2, sy + h // 2), keys=False, warp=True)
             dbg.close_window("Retro Launcher")
 
     finally:

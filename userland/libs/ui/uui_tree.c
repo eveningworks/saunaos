@@ -58,6 +58,7 @@ void uui_tree_init(struct uui_tree *t, int x, int y, int w, int h,
     t->note_font = 0;
     t->sel_style = UUI_SEL_SOFT;
     t->header_band = 0;
+    t->tile_w = t->tile_h = 0;
 }
 
 // The ground when the app names none: a step lighter than the page.
@@ -426,10 +427,11 @@ static void tree_clamp(struct uui_tree *t) {
 
 // The icon column: the text's height plus a gap, or 0 in a tree where no
 // node has an icon -- so an existing tree draws exactly as it did.
+static int is_tile(const struct uui_tree *t, int node) { return t->tile_w > 0 && t->nodes[node].tile; }
 static int row_icon_px(const struct uui_tree *t) { return t->icon_px > 0 ? t->icon_px : ugfx_char_h(); }
 static int icon_gutter(const struct uui_tree *t) {
     for (int i = 0; i < t->count; i++)
-        if (t->nodes[i].kind != UUI_TREE_HEADER &&
+        if (t->nodes[i].kind != UUI_TREE_HEADER && !is_tile(t, i) &&
             (t->nodes[i].icon || t->nodes[i].badge || t->nodes[i].swatch_on)) return row_icon_px(t) + 4;
     return 0;
 }
@@ -443,6 +445,17 @@ static int label_w(const struct uui_tree_node *nd) {
     return w;
 }
 
+// From the rows' left edge to a row's label. A tile sits where a heading one
+// level up has its label.
+static int tile_lead(const struct uui_tree *t, int node) {
+    int d = t->nodes[node].depth;
+    return (d > 1 ? d : 1) * indent() + ugfx_px(4);
+}
+static int row_lead(const struct uui_tree *t, int node, int gutter) {
+    if (is_tile(t, node)) return tile_lead(t, node) + t->tile_w + ugfx_px(8);
+    return t->nodes[node].depth * indent() + exp_w() + gutter + (t->tile_w > 0 ? ugfx_px(4) : 0);
+}
+
 // The widget WANTS room for its deepest, longest row -- measured with
 // every node counted, collapsed or not, because natural size must not
 // depend on the widget's current state any more than on where it is.
@@ -451,8 +464,7 @@ static int label_w(const struct uui_tree_node *nd) {
 void uui_tree_natural_size(const struct uui_tree *t, int *out_w, int *out_h) {
     int widest = 0, gutter = icon_gutter(t);
     for (int i = 0; i < t->count; i++) {
-        int w = t->nodes[i].depth * indent() + exp_w() + gutter +
-                label_w(&t->nodes[i]);
+        int w = row_lead(t, i, gutter) + label_w(&t->nodes[i]);
         if (w > widest) widest = w;
     }
     if (out_w) *out_w = UUI_TREE_PAD_X * 2 + widest + (floats(t) ? 0 : uui_sbar_width());
@@ -465,8 +477,7 @@ void uui_tree_natural_size(const struct uui_tree *t, int *out_w, int *out_h) {
 static int meter_w(void) { return ugfx_char_advance('0') * 4; }
 
 static int row_text_x(const struct uui_tree *t, int node) {
-    return t->x + UUI_TREE_PAD_X + t->nodes[node].depth * indent() +
-           exp_w() + icon_gutter(t);
+    return t->x + UUI_TREE_PAD_X + row_lead(t, node, icon_gutter(t));
 }
 
 // The right edge a row's note, meter and action are laid from.
@@ -612,7 +623,7 @@ void uui_tree_draw(struct ugfx_surface *s, const struct uui_tree *t) {
             }
             uui_draw_chevron(s, ecx, ry + rh / 2, ugfx_px(9), !uui_tree_is_collapsed(t, node),
                              selected ? utheme_on_selection(ugfx_blend(fg, bg, 40)) : ugfx_blend(fg, bg, 40));
-        } else if (t->nodes[node].depth > 0) {
+        } else if (t->nodes[node].depth > 0 && !is_tile(t, node)) {
             // A guide tick for a child row, so depth reads at a glance
             // without an expander to anchor it.
             ugfx_fill_rect(s, ecx - 1, ry + rh / 2, ugfx_px(3), 1, selected ? utheme_on_selection(guide) : guide);
@@ -622,7 +633,14 @@ void uui_tree_draw(struct ugfx_surface *s, const struct uui_tree *t) {
         // transparent (docs/conventions/INDEX.md).
         int tx = row_text_x(t, node);
         int isz = row_icon_px(t), ix = tx - icon_gutter(t), iy = ry + (rh - isz) / 2;
-        if (t->nodes[node].icon) {
+        if (is_tile(t, node)) {
+            int kx = t->x + UUI_TREE_PAD_X + tile_lead(t, node), ky = ry + (rh - t->tile_h) / 2;
+            const struct uimg *ic = nd->img && nd->img->px ? nd->img : nd->icon ? icon_get(nd->icon, isz) : 0;
+            uui_fill_round_rect(s, kx, ky, t->tile_w, t->tile_h, ugfx_px(4), ugfx_blend(bg, UTHEME_ACCENT, 26));
+            if (ic && ic->w <= t->tile_w && ic->h <= t->tile_h)
+                ugfx_blit_alpha(s, kx + (t->tile_w - ic->w) / 2, ky + (t->tile_h - ic->h) / 2, ic->w, ic->h, ic->px,
+                                ic->w);
+        } else if (t->nodes[node].icon) {
             const struct uimg *ic = icon_get(t->nodes[node].icon, isz);
             if (ic && ix + ic->w <= t->x + t->w - bar)
                 ugfx_blit_alpha(s, ix, ry + (rh - ic->h) / 2, ic->w, ic->h, ic->px, ic->w);
@@ -709,11 +727,11 @@ void uui_tree_draw(struct ugfx_surface *s, const struct uui_tree *t) {
         }
         // ELIDED, always: a label longer than the pane must not run into
         // the page beside it, and one cut short says so with the mark.
-        int avail = right - tx;
+        int avail = right - tx, quiet = nd->bold && t->tile_w > 0;   // among pictures a heading steps back
         const struct ugfx_font *plain = nd->bold ? ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD)) : 0;
         if (avail > 0)
             ugfx_draw_string_elided(s, tx, ty, avail, nd->label,
-                                    node == t->drag_node ? note_fg : selected ? sel_fg : fg, row_bg);
+                                    node == t->drag_node ? note_fg : selected ? sel_fg : quiet ? ugfx_blend(fg, bg, 85) : fg, row_bg);
         // The filter's matching run, marked over the label in the colour
         // Notepad marks a find hit in.
         int at = t->filter[0] ? find_ci(nd->label, t->filter) : -1;

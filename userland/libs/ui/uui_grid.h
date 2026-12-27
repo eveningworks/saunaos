@@ -43,6 +43,9 @@ struct uui_grid {
     // 1: a 2px accent ring round the selected cell whether or not the grid
     // has focus -- the emoji picker, where focus stays in the search field.
     int ring;
+    // 1: ONE click opens a cell (uui_grid_take()), as a page of pictures does;
+    // 0, as init leaves it: a double click. Set after init.
+    int click_opens;
     // OWNED
     int hot, armed, activated, focused;
     int bar_hot, bar_drag, bar_grab;
@@ -56,7 +59,7 @@ uint32_t uui_grid_c_bg(const struct uui_grid *g);
 void uui_grid_set(struct uui_grid *g, int count, uui_grid_cell_fn cell, void *ctx);
 // Selects `index` (or -1) and scrolls it into view.
 void uui_grid_select(struct uui_grid *g, int index);
-// The cell a double-click or Enter activated since the last call, or -1.
+// The cell a double-click (one click with `click_opens`) or Enter activated since the last call, or -1.
 int  uui_grid_take(struct uui_grid *g);
 int  uui_grid_columns(const struct uui_grid *g);
 // Where cell `index` is on screen; 0 when it is scrolled out of view.

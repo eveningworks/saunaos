@@ -53,7 +53,7 @@ int main(void) {
 }
 """
 
-DOT = "\xb7"
+DOT = "\u00b7"
 CASES = [
     ("", f"Text||Text"),
     ("mode 3", f"Text||Text"),
@@ -89,7 +89,7 @@ def main():
         exe = hostcheck.compile(tmp, "retro_dos_host", [src, drv], includes=[tmp], tool="retro_dos_hostcheck")
         feed = "".join(c + "\n" for c, _ in CASES) + "".join(c + "\n" for c, _ in NAMES)
         out = subprocess.run([exe], input=feed.encode("latin-1"), capture_output=True, check=True).stdout
-        got = out.decode("latin-1").split("\n")
+        got = out.decode().split("\n")
     fails = []
     for (case, want), line in zip(CASES + NAMES, got):
         if line != want:

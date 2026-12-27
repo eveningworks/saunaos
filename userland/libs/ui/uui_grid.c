@@ -206,7 +206,7 @@ static int grid_release(void *w, int cx, int cy) {
     int i = cell_at(g, cx, cy);
     if (g->armed >= 0 && i == g->armed) {
         uint64_t now = sys_monotonic_ns();
-        if (i == g->last_click && now - g->last_click_ns < udclick_ns()) {
+        if (g->click_opens || (i == g->last_click && now - g->last_click_ns < udclick_ns())) {
             g->activated = i;
             g->last_click = -1;
         } else {
@@ -221,7 +221,7 @@ static int grid_release(void *w, int cx, int cy) {
 static int grid_wheel(void *w, int notches) {
     struct uui_grid *g = w;
     int before = g->scroll;
-    g->scroll -= notches * g->cell_h * 2;
+    g->scroll -= notches * (g->cell_h * 4 > g->h ? g->cell_h : g->cell_h * 2);   // tall cells: a row, not a screenful
     clamp_scroll(g);
     return g->scroll != before;
 }

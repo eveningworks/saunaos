@@ -1,10 +1,10 @@
 // retrolauncher.c -- Retro Launcher: the Windows 3.x programs in a few folders,
 // each with its own icon and how far w16 runs it, run with a double click
-// and set up per program (docs/design/w16-design.md). The design is the
-// "Win16 Programs launcher" canvas (its old name)'s L1 and S2: folders on the left,
-// program tiles or a Details table (searched from the toolbar, sorted by a
-// header or View > Sort by), a details panel with the program's own
-// settings, and an Options window for the defaults (common/w16prefs.h, which w16 reads too).
+// and set up per program (docs/design/w16-design.md). A PAGE PER PROGRAM (the maintainer's B, 2026-12-27; Steam's
+// shape): the games in their categories on the left, one entry a game (mains.c), and the chosen one's page
+// beside them -- Run, what it last did, its own settings in cards (page.c). A category or All lists its
+// programs as tiles or a Details table instead; an Options window holds the defaults (common/w16prefs.h, which
+// w16 reads too). One bar: the menus are behind its ≡.
 //
 // THIS APP NEVER PARSES A PROGRAM. A Windows executable is hostile input;
 // `w16 --check` reads it inside w16's sandbox and answers in plain lines
@@ -12,15 +12,14 @@
 // that answer is all this reads. A folder is checked a few programs a
 // tick, so a big one fills in rather than holding the window shut.
 //
-// DOS PROGRAMS TOO (DOS stage 5, docs/design/dos-design.md): the sidebar is split by system, Windows
-// 3.x and MS-DOS, each with its own All and the folders that hold its programs (one folder list; a
-// folder holding both shows under both); a DOS program's panel has its machine's settings -- speed,
-// sound card, memory, EMS -- and what its last run used (dos.c).
+// DOS PROGRAMS TOO (DOS stage 5, docs/design/dos-design.md): one list, the bar's All / MS-DOS / Windows 3.x
+// narrowing it; a DOS program's page has its machine's settings -- speed, sound card, memory, EMS -- and what
+// its last run used (dos.c).
 //
 // `retrolauncher FILE` runs that program and exits without a window: what the
 // File Manager's Open does for an .exe (Handles= in its desktop entry).
 // `retrolauncher --calls FILE` is the window listing what it imports
-// (apps/apps/retrolauncher/calls.c), which the details panel's button opens.
+// (apps/apps/retrolauncher/calls.c), which the page's "Show its Windows calls" opens.
 #include <stdarg.h>
 #include <dirent.h>
 #include <stdio.h>
@@ -33,6 +32,7 @@
 #include "keyboard.h"
 #include "rt/sys.h"
 #include "media/icon_cache.h"
+#include "base/uappend.h"
 #include "base/uconf.h"
 #include "media/uimg.h"
 #include "base/ulistdir.h"
@@ -61,8 +61,7 @@
 #include "ui/uui_runask.h"
 #include "ui/uui_tree.h"
 #include "ui/uui_helptip.h"
-#include "ui/uui_stackbar.h"
-#include "ui/uui_statusbar.h"
+#include "ui/uui_scrollview.h"
 #include "ui/uui_focus.h"
 #include "ui/uui_table.h"
 #include "ui/uui_textbox.h"
@@ -70,18 +69,17 @@
 #include "ui/uui_segmented.h"
 #include "ui/uui_toolbar.h"
 #include "common/w16prefs.h"
+#include "apps/apps/retrolauncher/page.h"
 #include "apps/apps/retrolauncher/retrolauncher.h"
 #include "base/udirs.h"
 
-#define MISSING_SHOWN 3                      // the panel names this many; the window lists all
+#define MISSING_SHOWN 3                      // the run card names this many; the calls window lists all
 
 // A stand-in's note and the calls w16 answers that way: "CreateDC, Escape"
 // share "no printer to draw on" when w16 says the same of both.
 struct partly {
     char *names;
     char *note;
-    char *key;            // the first call's "USER.121", for its Why?
-    char *first;          // ...and its name
 };
 
 // Every string is allocated (prog_free()); `icon` is w16_icon()'s largest.
@@ -90,6 +88,7 @@ struct prog {
     char *name;                      // its description, else its file name
     char *title;                     // what its tile says: w16_short_title()
     char *custom;                    // the name given it (Program > Rename...), "" for none
+    int by_file;                     // its title is its file's name: w16 found no other
     int dup_file;                    // another program's file has its file's name (prog_title())
     char *module;
     char *foreign;                   // not a Windows 3.x program: what it is ("a DOS program")
@@ -101,9 +100,7 @@ struct prog {
     int partly;                      // ...this many of it
     struct partly *part;             // by note, `npart` of them
     int npart;
-    char *missing[MISSING_SHOWN];    // what the panel says: the name, else "USER.150"
-    char *mkey[MISSING_SHOWN];       // ...and for its What?: "USER.150", its name, its kind
-    char *mname[MISSING_SHOWN], *mkind[MISSING_SHOWN];
+    char *missing[MISSING_SHOWN];    // what is said: the name, else "USER.150"
     int nmissing;
     uint32_t icon[32 * 32];
     int iw, ih;
@@ -129,6 +126,9 @@ struct prog {
     int windows;                     // ...but Windows itself: a WIN.COM w16 named (`dos` and `description`)
     int shown;                       // ...unless --show asked for it by name
     int stale;                       // its answer is the one kept for an older file or w16: asked again
+    long long size;                  // the file's
+    int entry;                       // the program whose entry it is behind; its own index: an entry (find_entries())
+    int solo, others;                // the one entry of its folder; how many programs are behind it
     int asking;                      // in the batch the worker is asking of w16 (ask_next())
 };
 
@@ -142,19 +142,21 @@ static struct w16_folder *g_folders;         // the folders programs are listed 
 static int g_nfolders;
 static struct uapp *g_app;
 
-enum { CMD_RUN = 1, CMD_PROPS, CMD_ADD, CMD_REMOVE, CMD_REFRESH, CMD_CALLS,
+enum { CMD_RUN = 1, CMD_ADD, CMD_REMOVE, CMD_REFRESH, CMD_CALLS,
        CMD_CHANGE, CMD_RENAME, CMD_UP, CMD_DOWN, CMD_VIEW_ICONS, CMD_VIEW_DETAILS,
        CMD_SORT_ASC, CMD_SORT_DESC, CMD_INSTALL, CMD_RUN_TRACE, CMD_RUN_SKIP, CMD_PROMPT,
        CMD_PROG_RENAME, CMD_CATMENU, CMD_CAT_NONE, CMD_CAT_NEW, CMD_SUBCAT, CMD_MOVEMENU, CMD_MOVE_TOP,
+       CMD_MAKE_MAIN, CMD_SEPARATE, CMD_ONE_ENTRY,
        CMD_SORT0 /* + a column: nine of them */,
        CMD_CAT0 = 2000 /* + a category's index (cats.c): the Category menu */,
-       CMD_MOVE0 = 1 << 24 /* + a category's index: the Move to menu */ };
-enum { ID_MENU = 1, ID_TOOLBAR, ID_SIDEBAR, ID_GRID, ID_STATUS, ID_SCALE, ID_VERSION, ID_FRAME,
-       ID_TRACE, ID_RUN, ID_CALLS, ID_METHOD, ID_FONTS, ID_OPT_FONTCARD, ID_DRIVEC,
+       CMD_MOVE0 = 1 << 24 /* + a category's index: the Move to menu */,
+       CMD_OTHER0 = 1 << 25 /* + a program's index: "Other programs in this folder" */ };
+enum { ID_MENU = 1, ID_TOOLBAR, ID_SIDEBAR, ID_GRID, ID_FILTER, ID_SCROLL, ID_PAGE, ID_SCALE, ID_VERSION, ID_FRAME,
+       ID_TRACE, ID_RUN, ID_DOTS, ID_METHOD, ID_FONTS, ID_OPT_FONTCARD, ID_DRIVEC,
        ID_DRV_ADD, ID_DRV_CHANGE, ID_DRV_REMOVE, ID_TABLE, ID_SEARCH,
        ID_FOL_ADD, ID_FOL_CHANGE, ID_FOL_RENAME, ID_FOL_REMOVE, ID_FOL_UP, ID_FOL_DOWN, ID_SOUNDS, ID_SOUND, ID_HELP, ID_COLORS,
-       ID_WINBAR, ID_MISSING, ID_RUN_MORE, ID_RUNMENU, ID_INI, ID_DRV_TABLE, ID_DRV_TYPE, ID_DRV_LABEL,
-       ID_CD, ID_CD_LETTER, ID_ADDFILE, ID_EFFECT, ID_DOS_SPEED, ID_DOS_CPU, ID_DOS_VIDEO, ID_DOS_SOUND, ID_DOS_SOUND2, ID_DOS_3D, ID_DOS_MEMORY, ID_DOS_MANAGER, ID_DOS_FULL, ID_DOS_FIT, ID_DOS_LOCK, ID_DOS_STEADY, ID_JIT, ID_DOS_JIT, ID_PROMPT,
+       ID_WINBAR, ID_MISSING, ID_DRV_TABLE, ID_DRV_TYPE, ID_DRV_LABEL,
+       ID_CD, ID_CD_LETTER, ID_ADDFILE, ID_EFFECT, ID_DOS_SPEED, ID_DOS_CPU, ID_DOS_VIDEO, ID_DOS_SOUND, ID_DOS_SOUND2, ID_DOS_3D, ID_DOS_MEMORY, ID_DOS_MANAGER, ID_DOS_FULL, ID_DOS_FIT, ID_DOS_LOCK, ID_DOS_STEADY, ID_JIT, ID_DOS_JIT,
        ID_HELPTIP, ID_OPT_FX /* + UUI_CRTPICK_IDS */ };
 // A LONE BUTTON'S CODE is BTN + its router id: on_command hears it beside the
 // CMD_* below, so it sits between them and CMD_CAT0.
@@ -162,7 +164,6 @@ enum { ID_MENU = 1, ID_TOOLBAR, ID_SIDEBAR, ID_GRID, ID_STATUS, ID_SCALE, ID_VER
 #define BTN_IDS 200
 
 static struct uui_menubar g_menu;
-static struct uui_menubar g_runmenu;         // the split Run button's other ways to run
 
 // --- Windows itself on drive C: ----------------------------------------------------
 //
@@ -181,31 +182,22 @@ static void windows_check(const char *drive_c) {
     g_no_windows = stat(path, &st) != 0;
 }
 static struct uui_toolbar g_tb;
-static struct uui_tree g_side;            // the folders: each system, its categories and folders
+static struct uui_segmented g_system;        // All / MS-DOS / Windows 3.x
+static struct uui_tree g_side;               // the games, in their categories and folders
 static struct uui_grid g_grid;
 static struct uui_table g_table;             // the Details view of the same list
 static struct uui_textbox g_search;
 static struct uui_focus g_focus;
 static struct uui_focusable g_ring[3];       // the list (grid or table), the search box, the folders
-static struct uui_statusbar g_sb;
 #define NSET 12                              // the per-program settings: SETTINGS below
 static struct uui_dropdown g_dd[NSET];
 static struct uui_dropdown g_ddc;            // its drive C:, a folder rather than a choice
 static struct uui_dropdown g_dcd, g_dcl;     // its own CD, and the letter it is at
 #define NDOS 13                              // a DOS program's machine: DOS_SETTINGS below
 static struct uui_dropdown g_dos[NDOS];
-static struct uui_button g_prompt;           // "Open DOS prompt here", a DOS program's footer
-// RUN IS A SPLIT BUTTON, as Windows' and KDE's are: Run, and beside it a down arrow whose menu holds
-// the other ways to run -- two uui_buttons side by side and a uui_menubar popup, no widget of its own.
-static struct uui_button g_run, g_run_more;
-static struct uui_button g_calls;            // "Missing calls...": the calls window
-static struct uui_button g_ini;              // "Open in Notepad" or "Make one...": its INI file
+static struct uui_button g_run, g_dots;      // the page's Run, and the ⋯ beside it: everything else to do with it
 static struct uui_button g_addfile;          // "Add file...": the DLL it cannot start without
 static struct uui_filedialog g_chooser;      // ~20 KB: file scope
-static int g_panel = 1;                      // the details panel is open
-static int g_px, g_py, g_pw, g_ph;           // where it is
-static char g_st_count[40], g_st_runs[40], g_st_need[48];
-
 // --- reading what w16 says -----------------------------------------------------
 
 static const char *file_name(const char *path) {
@@ -230,10 +222,10 @@ static void prog_free(struct prog *p) {
     for (int i = 0; i < p->nused; i++) free(p->used[i]);
     free(p->used);
     for (int i = 0; i < p->nmissing; i++) {
-        free(p->missing[i]); free(p->mkey[i]); free(p->mname[i]); free(p->mkind[i]);
+        free(p->missing[i]);
     }
     for (int i = 0; i < p->npart; i++) {
-        free(p->part[i].names); free(p->part[i].note); free(p->part[i].key); free(p->part[i].first);
+        free(p->part[i].names); free(p->part[i].note);
     }
     free(p->part);
     for (int i = 0; i < p->nneeds; i++) { free(p->needs[i]); free(p->needs_what[i]); }
@@ -315,10 +307,8 @@ static void add_partly(struct prog *p, char *line) {
         p->part = g;
         p->part[i].names = strdup(name);
         p->part[i].note = strdup(note);
-        p->part[i].key = strdup(line + 12);
-        p->part[i].first = strdup(name);
-        if (!p->part[i].names || !p->part[i].note || !p->part[i].key || !p->part[i].first) {
-            free(p->part[i].names); free(p->part[i].note); free(p->part[i].key); free(p->part[i].first);
+        if (!p->part[i].names || !p->part[i].note) {
+            free(p->part[i].names); free(p->part[i].note);
             return;
         }
         p->npart++;
@@ -344,6 +334,18 @@ static void add_need(struct prog *p, const char *line) {
     if (!file || !what) { free(file); free(what); return; }
     p->needs[p->nneeds] = file;
     p->needs_what[p->nneeds++] = what;
+}
+
+// "WATZEE.EXE" and "WRITE" as a person writes them: Watzee, Write. A name with a small letter in it is left.
+static void plain_name(char *t) {
+    size_t n = t ? strlen(t) : 0;
+    int file = n > 4 && !strcasecmp(t + n - 4, ".EXE"), small = 0;
+    if (file) t[n - 4] = 0;
+    for (char *c = t; c && *c; c++) small |= *c >= 'a' && *c <= 'z';
+    if ((!file && small) || n < 4 || !t || strpbrk(t, " 0123456789")) return;
+    for (char *c = t; *c; c++)
+        if (c > t && *c >= 'A' && *c <= 'Z') *c = (char)(*c + 32);
+    if (*t >= 'a' && *t <= 'z') *t = (char)(*t - 32);
 }
 
 // `w16 --check PATH`'s lines into `p`.
@@ -394,12 +396,9 @@ static void take_answer(struct prog *p, char *out) {
                 int i = p->nmissing++;
                 char *imp = line + 13, *name = strchr(imp, ' ');
                 char *end = name ? strchr(name + 1, ' ') : 0;
-                p->missing[i] = p->mkey[i] = p->mname[i] = p->mkind[i] = 0;
-                set_str(&p->mkind[i], end ? end + 1 : "");
+                p->missing[i] = 0;
                 if (end) *end = 0;
                 if (name) *name++ = 0;
-                set_str(&p->mkey[i], imp);
-                set_str(&p->mname[i], name ? name : "?");
                 set_str(&p->missing[i], name && name[0] != '?' ? name : imp);
             }
         } else if (!strncmp(line, "needs ", 6)) {
@@ -415,10 +414,17 @@ static void take_answer(struct prog *p, char *out) {
     // A DOS program is called by its file -- unless w16 named it: Windows' own WIN.COM.
     p->windows = p->dos && described;
     if (!p->name || !p->name[0] || (p->dos && !described)) set_str(&p->name, file_name(p->path));
-    // A tile is narrow: "Microsoft Windows Notepad Application (c)1990"
-    // says "Notepad Application" there, and the panel keeps the whole name.
+    // "Microsoft Windows Notepad Application File (c)1990" is Notepad in the lists; a description that is a
+    // sentence ("Utility for easily selecting special characters.") is no name, and its file's is.
+    p->by_file = !strcmp(p->name, file_name(p->path));
     free(p->title);
     p->title = p->windows ? strdup(p->name) : w16_short_title(p->name);   // the short title drops "Windows"
+    size_t tl = strlen(str(p->title));
+    if (tl && p->title[tl - 1] == '.' && strchr(p->title, ' ')) {
+        set_str(&p->title, file_name(p->path));
+        p->by_file = 1;
+    }
+    if (!p->dos) plain_name(p->title);
     read_last(p);
 }
 
@@ -475,7 +481,7 @@ static char g_drive_name[W16_DRIVES][W16_LABEL_MAX + 4];   // "D: DKMMSCIE", wha
 static int g_prog_cap;
 
 // `path` listed under `folder`; 0 when the list could not grow.
-static int add_prog(const char *path, int folder) {
+static int add_prog(const char *path, int folder, long long size) {
     if (g_nprog == g_prog_cap) {
         int c = g_prog_cap ? g_prog_cap * 2 : 64;
         struct prog *g = realloc(g_prog, sizeof *g_prog * (size_t)c);
@@ -494,6 +500,8 @@ static int add_prog(const char *path, int folder) {
     w16_prog_name(path, given, sizeof given);
     set_str(&p->custom, given);
     p->folder = folder;
+    p->size = size;
+    p->entry = g_nprog;
     p->dos = retro_dos_by_name(path);            // an .exe is known once checked
     p->exit_code = -1;
     g_nprog++;
@@ -506,12 +514,13 @@ static int drive_entry(void *ctx, const char *path, const struct ulist_entry *e)
     if (!retro_is_program(e->name)) return 1;
     for (int i = 0; i < g_nprog; i++)
         if (!strcmp(g_prog[i].path, path)) return 1;
-    return add_prog(path, *(const int *)ctx) ? 1 : -1;
+    return add_prog(path, *(const int *)ctx, (long long)e->size) ? 1 : -1;
 }
 
+static int g_unmounted;                      // disc images automountd has not answered for
 static void find_programs(void) {
     for (int i = 0; i < g_nprog; i++) prog_free(&g_prog[i]);
-    g_nprog = g_nasked = 0;
+    g_nprog = g_nasked = g_unmounted = 0;
     g_settle = 1;
     g_nview = 0;                             // the list is stale: nothing is selected until build_view()
     for (int f = 0; f < g_nfolders; f++) {
@@ -523,7 +532,7 @@ static void find_programs(void) {
             size_t len = strlen(dir) + strlen(ents[i].name) + 2;
             char *path = malloc(len);
             if (path) snprintf(path, len, "%s/%s", dir, ents[i].name);
-            more = path && add_prog(path, f);
+            more = path && add_prog(path, f, (long long)ents[i].size);
             free(path);
         }
         free(n >= 0 ? ents : 0);
@@ -538,7 +547,7 @@ static void find_programs(void) {
         any_drive_label(&g_def, (char)('D' + i), root, label);
         if (image) {
             snprintf(g_drive_name[i], sizeof g_drive_name[i], "%c: %s", 'D' + i, label);
-            if (!image_root(i, root, point, sizeof point)) continue;   // its row, its programs once mounted
+            if (!image_root(i, root, point, sizeof point)) { g_unmounted++; continue; }   // its row, its programs once mounted
             root = point;
         }
         if (!uwalk_begin(&walk, root)) continue;
@@ -549,7 +558,7 @@ static void find_programs(void) {
     }
     // What w16 answered before, at once: the list and the sidebar right from the first frame, and
     // on_tick() asks w16 only of what is new or changed -- a changed one shown by its old answer
-    // until then, so its folder does not leave a section to come back.
+    // until then, so its row does not leave the list to come back.
     for (int i = 0; i < g_nprog; i++) {
         int current;
         char *out = retro_cache_peek(g_prog[i].path, &current);
@@ -562,38 +571,42 @@ static void find_programs(void) {
             g_prog[i].dup_file = j != i && !strcasecmp(file_name(g_prog[i].path), file_name(g_prog[j].path));
 }
 
-// --- the sidebar: each system, its All, then the folders and drives holding its programs ----------
+// --- the sidebar: every game and program, in the categories you make -------------------------------------
 //
-// ONE FOLDER LIST, TWO SECTIONS: a folder (or CD-ROM drive) is listed under MS-DOS when it holds DOS
-// programs it offers, and under Windows 3.x when it holds Windows programs or no DOS ones. A DOS program in
-// WINDOWS' OWN DIRECTORY (one holding WIN.COM or KRNL386.EXE) is Windows' helper -- EMM386, SMARTDRV, MSD --
-// and is not offered unless it was asked for by name (--show); WIN.COM itself is offered, as Windows (w16
-// names it), so that folder is listed under MS-DOS too. Not every DOS program beside a Windows one:
-// Warcraft II's game sits beside its Win16 editor stub. The maintainer's picks: no system tag per folder;
-// Windows' helpers out. A row's id is the folder's index (-1 All, DRIVE_ID0 + n a
-// drive) under Windows 3.x, and the same plus DOS_ID0 under MS-DOS; the headings' are below -1.
-#define DOS_ID0 (1 << 20)
+// ONE FOLDER LIST, ONE TREE (the maintainer's B, 2026-12-27; the two systems' sections went): a folder whose
+// programs are one game is that game's row -- its id the folder's index, so a drag or a right click means the
+// folder -- and a folder of separate programs is a heading with a row for each. The bar's All / MS-DOS /
+// Windows 3.x says which programs count (`g_filter`). A DOS program in WINDOWS' OWN DIRECTORY (one holding
+// WIN.COM or KRNL386.EXE) is Windows' helper -- EMM386, SMARTDRV, MSD -- and is not offered unless it was asked
+// for by name (--show); WIN.COM itself is offered, as Windows (w16 names it).
+//
+// THE WINDOW SHOWS A PAGE OR A LIST: `g_page` is the program whose page it is, by its path -- a re-read list
+// moves the programs -- and NULL while a heading's programs are listed (`g_list_id`, that row's id).
 enum { SYS_NONE = -1, SYS_WIN, SYS_DOS };
-static int side_id(int sys, int base) { return sys == SYS_DOS ? base + DOS_ID0 : base; }
+static int g_filter = SYS_NONE;              // SYS_NONE: both
+static char *g_page;
+static int g_page_unsaved;                   // ticks until it is written down (save_shown_page())
+static int g_list_id = -1;
+static char *g_list_path;                    // ...and a folder's path: its id is its place, which moves (list_follow())
 // A CATEGORY's row (the maintainer's C1: categories you make, each folder in one; nested since 2026-12-11)
-// is CAT_ID0 plus its index in the category table (cats.c); selecting it lists every folder in it or below it.
+// is CAT_ID0 plus its index in the category table (cats.c); selecting it lists every program in it or below it.
 #define CAT_ID0 (1 << 16)
-static int is_cat_id(int base) { return base >= CAT_ID0 && base < CAT_ID0 + rcat_count(); }
+#define PROG_ID0 (1 << 20)                   // + a program's index: a row of a folder of separate programs
+static int is_cat_id(int id) { return id >= CAT_ID0 && id < CAT_ID0 + rcat_count(); }
 static const char *folder_cat(int f) { return f >= 0 && f < g_nfolders && g_folders[f].cat ? g_folders[f].cat : ""; }
-static const char *cat_of_id(int base) { return is_cat_id(base) ? rcat_path(base - CAT_ID0) : ""; }
-// Is folder `f` in the category row `base` stands for, or below it?
-static int in_cat(int f, int base) { return is_cat_id(base) && rcat_under(folder_cat(f), cat_of_id(base)); }
-static int id_sys(int id) { return id >= DOS_ID0 - 1 ? SYS_DOS : SYS_WIN; }
-static int id_base(int id) { return id >= DOS_ID0 - 1 ? id - DOS_ID0 : id; }
+static const char *cat_of_id(int id) { return is_cat_id(id) ? rcat_path(id - CAT_ID0) : ""; }
+// Is folder `f` in the category row `id` stands for, or below it?
+static int in_cat(int f, int id) { return is_cat_id(id) && rcat_under(folder_cat(f), cat_of_id(id)); }
+static struct prog *prog_of_id(int id) { return id >= PROG_ID0 && id < PROG_ID0 + g_nprog ? &g_prog[id - PROG_ID0] : 0; }
 
-// Which section a program is listed in: DOS by its name or once w16 says so, Windows until checked,
-// neither when it is some other program (a Win32 one).
+// DOS by its name or once w16 says so, Windows until checked, neither when it is some other program (a Win32 one).
 static int prog_sys(const struct prog *p) { return p->dos ? SYS_DOS : !p->checked || p->ok ? SYS_WIN : SYS_NONE; }
 
-static struct uui_tree_node *g_rows;         // each system's heading, All, then its categories, folders, drives
-static unsigned char *g_side_in;             // per folder, then per drive: the sections it is listed in
-enum { HAS_WIN = 1, HAS_DOS = 2 };           // side_holdings(): what a folder offers
-enum { IN_WIN = 1, IN_DOS = 2 };             // ...and so where it is listed (side_listing())
+static struct uui_tree_node *g_rows;         // All, then the games, the headings and what is under them, the drives
+static char **g_labels;                      // the rows' labels, copies: an answer from w16 frees a program's title
+static int g_nlabels;
+static char (*g_counts)[8];                 // ...and a heading's count, a slot a row
+static int *g_slot_n;                        // per folder, then per drive: how many entries the filter lets through
 static int g_side_slots;
 
 // What a folder is called: its own name, else the folder's.
@@ -609,23 +622,33 @@ static const char *folder_name(int id) {
     return id >= 0 && id < g_nfolders ? folder_label(&g_folders[id]) : "";
 }
 
-// What a program is called in the lists: the name given it, else its title -- and when that is only its
-// file name and another program's file has the same name (one player in each music disk's folder),
-// its folder's name.
+// What a program is called: the name given it; for the game its folder is, the name given the folder, and for a
+// DOS one named like its folder that folder's; else its title -- and when that is only its file name and another
+// program's file has the same name (one player in each music disk's folder), its folder's name.
 static const char *prog_title(const struct prog *p) {
     if (p->custom && p->custom[0]) return p->custom;
+    if (p->solo && g_folders[p->folder].name[0]) return g_folders[p->folder].name;
+    if (p->solo && p->dos && !p->windows && rmain_like(file_name(p->path), g_folders[p->folder].path, ""))
+        return folder_name(p->folder);
     const char *t = str(p->title);
-    if (p->dup_file && !strcmp(t, file_name(p->path)) && folder_name(p->folder)[0]) return folder_name(p->folder);
+    if (p->solo && p->dup_file && (p->by_file || !p->title) && folder_name(p->folder)[0]) return folder_name(p->folder);
     return t;
 }
 
-// The slot of g_side_in a program's folder or drive is.
+// The slot a program's folder or drive is.
 static int prog_slot(const struct prog *p) { return is_drive_id(p->folder) ? g_nfolders + p->folder - DRIVE_ID0 : p->folder; }
 
-// A program as the lists show it: a DOS helper in neither (side_holdings() says which are).
+// A program as the lists show it: a DOS helper in neither system (find_helpers() says which are).
 static int listed_sys(const struct prog *p) {
     int sys = prog_sys(p);
     return sys == SYS_DOS && p->helper ? SYS_NONE : sys;
+}
+
+// Is it an entry the lists show now: a game, or a program of its own, of the chosen system?
+static int is_entry(const struct prog *p) { return p->entry == (int)(p - g_prog); }
+static int listed(const struct prog *p) {
+    int sys = listed_sys(p);
+    return is_entry(p) && sys != SYS_NONE && (g_filter == SYS_NONE || sys == g_filter);
 }
 
 // Do `a` and `b` lie in the same directory? (A CD-ROM drive's programs are anywhere below its root.)
@@ -640,25 +663,130 @@ static int windows_own(const char *path) {
     return !strcasecmp(n, "WIN.COM") || !strcasecmp(n, "KRNL386.EXE");
 }
 
-// Which DOS programs are helpers (each prog's `helper`), and what each folder and drive offers, into `has`
-// (g_nfolders + W16_DRIVES slots). An .EXE not yet checked counts for neither.
-static void side_holdings(unsigned char *has) {
-    memset(has, 0, (size_t)(g_nfolders + W16_DRIVES));
+// Which DOS programs are Windows' helpers.
+static void find_helpers(void) {
     for (int i = 0; i < g_nprog; i++) {
         struct prog *p = &g_prog[i];
-        int slot = prog_slot(p), sys = p->checked || p->dos ? prog_sys(p) : SYS_NONE;
         p->helper = 0;
-        for (int j = 0; sys == SYS_DOS && !p->shown && !p->windows && j < g_nprog && !p->helper; j++)
+        for (int j = 0; p->dos && !p->shown && !p->windows && j < g_nprog && !p->helper; j++)
             p->helper = g_prog[j].folder == p->folder && same_dir(g_prog[j].path, p->path) && windows_own(g_prog[j].path);
-        if (slot < 0 || slot >= g_nfolders + W16_DRIVES) continue;
-        has[slot] |= sys == SYS_WIN ? HAS_WIN : sys == SYS_DOS && !p->helper ? HAS_DOS : 0;
     }
 }
 
-// The sections each folder and drive is listed in, into `in`: MS-DOS when it offers DOS programs,
-// Windows 3.x when it offers Windows ones or no DOS ones. WHILE PROGRAMS ARE STILL BEING CHECKED
-// (`keep`) a folder stays in every section it is already listed in and can only gain one -- each
-// answer moved folders between the sections until the last came in.
+// --- one entry per game (mains.c), and what the person said of a folder -----------------------------------
+//
+// `mains` in the launcher's state: "FILE:folder" entries between '|' -- the folder's game is FILE -- and "*:folder",
+// its programs separate. A folder without one is by the rule.
+static char **g_mains;
+static int g_nmains;
+
+static int main_at(const char *dir) {
+    for (int i = 0; i < g_nmains; i++) {
+        const char *c = strchr(g_mains[i], ':');
+        if (c && !strcmp(c + 1, dir)) return i;
+    }
+    return -1;
+}
+
+// A path as a setting's value may hold it: '#' starts a comment there and '|' parts a list, so they and '%' are
+// written as a URL writes them. Allocated; conf_plain() is the way back, in place.
+static char *conf_path(const char *v) {
+    struct k_text t;
+    uappend_grow(&t);
+    for (; *v; v++) k_append(&t, strchr("#|%", *v) ? "%%%02X" : "%c", (unsigned char)*v);
+    return uappend_take(&t);
+}
+static void conf_plain(char *v) {
+    char *o = v;
+    for (; *v; v++) {
+        unsigned c;
+        if (*v == '%' && sscanf(v + 1, "%2x", &c) == 1 && strchr("#|%", (int)c) && c) { *o++ = (char)c; v += 2; }
+        else *o++ = *v;
+    }
+    *o = 0;
+}
+
+static void mains_load(void) {
+    struct etc_config_buf buf;
+    char *v = uconf_load(LAUNCHER_CONF, &buf) ? uconf_buf_dup(&buf, 0, "mains") : 0;
+    for (char *e = v ? strtok(v, "|") : 0; e; e = strtok(0, "|")) {
+        char **g = strchr(e, ':') ? realloc(g_mains, sizeof *g * (size_t)(g_nmains + 1)) : 0, *c = g ? strdup(e) : 0;
+        if (g) g_mains = g;
+        if (c) { conf_plain(c); g_mains[g_nmains++] = c; }
+    }
+    free(v);
+    etc_config_buf_free(&buf);
+}
+
+// Folder `dir`'s game is `file` ("*": its programs are separate), kept.
+static void main_set(const char *dir, const char *file) {
+    char *e = 0;
+    if (asprintf(&e, "%s:%s", file, dir) < 0) return;
+    int i = main_at(dir);
+    if (i < 0) {
+        char **g = realloc(g_mains, sizeof *g * (size_t)(g_nmains + 1));
+        if (!g) { free(e); return; }
+        g_mains = g;
+        i = g_nmains++;
+    } else {
+        free(g_mains[i]);
+    }
+    g_mains[i] = e;
+    struct k_text t;
+    uappend_grow(&t);
+    for (int k = 0; k < g_nmains; k++) {
+        char *one = conf_path(g_mains[k]);
+        k_append(&t, "%s%s", k ? "|" : "", str(one));
+        free(one);
+    }
+    char *v = uappend_take(&t);
+    if (v) uconf_set(LAUNCHER_CONF, "mains", v);
+    free(v);
+}
+
+// Is folder `f` a place of many programs whatever they are called -- Windows' own directory?
+static int folder_is_windows(int f) {
+    for (int i = 0; i < g_nprog; i++)
+        if (g_prog[i].folder == f && windows_own(g_prog[i].path)) return 1;
+    return 0;
+}
+
+// Each program's `entry` -- the game it is part of, itself when it is its own -- and `solo`, `others`.
+static void find_entries(void) {
+    find_helpers();
+    int *at = malloc(sizeof *at * (size_t)(g_nprog + 1));
+    struct rmain_file *c = malloc(sizeof *c * (size_t)(g_nprog + 1));
+    for (int i = 0; i < g_nprog; i++) { g_prog[i].entry = i; g_prog[i].solo = g_prog[i].others = 0; }
+    for (int f = 0; at && c && f < g_nfolders; f++) {
+        int n = 0, k = -1;
+        for (int i = 0; i < g_nprog; i++)
+            if (g_prog[i].folder == f && listed_sys(&g_prog[i]) != SYS_NONE) {
+                c[n] = (struct rmain_file){ file_name(g_prog[i].path), g_prog[i].size, g_prog[i].last != 0 };
+                at[n++] = i;
+            }
+        if (!n || folder_is_windows(f)) continue;
+        int said = main_at(g_folders[f].path);
+        for (int i = 0; said >= 0 && i < n && k < 0; i++) {
+            size_t len = strlen(c[i].file);
+            if (!strncmp(g_mains[said], c[i].file, len) && g_mains[said][len] == ':') k = i;
+        }
+        if (k < 0 && !(said >= 0 && g_mains[said][0] == '*')) k = rmain_pick(g_folders[f].path, g_folders[f].name, c, n);
+        if (k < 0) continue;
+        for (int i = 0; i < n; i++) g_prog[at[i]].entry = at[k];
+        g_prog[at[k]].solo = 1;
+        g_prog[at[k]].others = n - 1;
+    }
+    free(at);
+    free(c);
+}
+
+// The game folder `f` is, or NULL: a folder of separate programs, or of none.
+static struct prog *folder_game(int f) {
+    for (int i = 0; i < g_nprog; i++)
+        if (g_prog[i].folder == f && g_prog[i].solo) return &g_prog[i];
+    return 0;
+}
+
 static struct ask_job *g_job;
 static int checks_pending(void) {
     if (g_job) return 1;
@@ -666,30 +794,126 @@ static int checks_pending(void) {
         if (!g_prog[i].checked || g_prog[i].stale) return 1;
     return 0;
 }
-static void side_listing(unsigned char *in, int slots, int keep) {
-    side_holdings(in);
-    for (int k = 0; k < slots; k++) {
-        int has = in[k];
-        in[k] = (unsigned char)((has & HAS_DOS ? IN_DOS : 0) | (has & HAS_WIN || !(has & HAS_DOS) ? IN_WIN : 0));
-        if (keep && g_side_in && g_side_slots == slots) in[k] |= g_side_in[k];
+
+// --- the search, which the sidebar and the lists both follow ------------------------------------------
+
+static int ci_has(const char *hay, const char *needle) {
+    size_t n = strlen(needle);
+    for (; *hay; hay++)
+        if (!strncasecmp(hay, needle, n)) return 1;
+    return 0;
+}
+
+static int text_matches(const struct prog *p, const char *q) {
+    return ci_has(prog_title(p), q) || ci_has(str(p->title), q) || ci_has(str(p->name), q) ||
+           ci_has(file_name(p->path), q) || ci_has(str(p->module), q);
+}
+
+// The search matches what a person might type for an entry: its name, its description, its file name, its
+// module -- and those of the programs behind it.
+static int matches(const struct prog *p, const char *q) {
+    if (!q[0] || text_matches(p, q)) return 1;
+    for (int i = 0; p->others && i < g_nprog; i++)
+        if (g_prog[i].entry == p->entry && text_matches(&g_prog[i], q)) return 1;
+    return 0;
+}
+
+// --- open and closed headings, kept in the launcher's state (cats.c) ----------------------------------
+//
+// A category is closed when either of the old sidebar's two sections had it so ('0', '1'). A folder of separate
+// programs is open unless it is long, or as it was last left ('2' closed, '3' open).
+#define LONG_FOLDER 12
+static int cat_closed(const char *path) { return rcat_closed(0, path) || rcat_closed(1, path); }
+static int slot_closed(int slot) {
+    const char *path = slot < g_nfolders ? g_folders[slot].path : g_drive_name[slot - g_nfolders];
+    return rcat_closed(2, path) || (g_slot_n[slot] > LONG_FOLDER && !rcat_closed(3, path));
+}
+
+// Heading `id` opened or closed, kept.
+static void set_closed(int id, int closed) {
+    if (is_cat_id(id)) {
+        rcat_set_closed(0, cat_of_id(id), closed);
+        if (!closed) rcat_set_closed(1, cat_of_id(id), 0);
+        return;
     }
+    const char *path = is_drive_id(id) ? g_drive_name[id - DRIVE_ID0] : id >= 0 && id < g_nfolders ? g_folders[id].path : 0;
+    if (!path || strchr(path, '|')) return;
+    rcat_set_closed(2, path, closed);
+    rcat_set_closed(3, path, !closed);
 }
 
 static void cat_menu_follow(void);
+static void relist(void);
+static void choose(int id);
 
-// --- the categories in the sidebar: a tree of paths (cats.c) -------------------------------------------
+// --- the rows ----------------------------------------------------------------------------------------------
 //
-// A folder's row is at its category path's depth, a category's at its parent's depth + 1; under a category
-// come its folders and sub-categories in order of first appearance, then its empty sub-categories. A
-// category is listed in a section when a folder listed there is in it or below it -- or, empty, where its
-// parent is (an empty top-level one in both).
+// Under a category come its folders and sub-categories in order of first appearance, then its empty ones. At
+// the top the games in no category come first -- a tile in no heading, after one, would look like it was under
+// it -- then the headings, the CD-ROM drives last. A category is listed when something under it is, or, empty,
+// when nothing is searched for or filtered.
 
-// A section's rows being built: build_sidebar_as()'s, for emit_level() and emit_cat().
+// The rows being built: build_sidebar()'s, for emit_level() and emit_cat().
 struct side_build {
-    int s, in, n;                            // the section, its IN_ bit, the rows so far
-    const unsigned char *h;                  // each folder's and drive's sections
-    unsigned char *done_f, *done_c, *shown;  // folders and categories placed; categories listed here
+    int n;                                   // the rows so far
+    unsigned char *done_f, *done_c, *shown;  // folders and categories placed; categories listed
 };
+
+static const struct uimg *row_picture(struct prog *p, int px);
+static int side_icon_px(void) { return ugfx_px(19); }
+
+static struct uui_tree_node *add_row(struct side_build *b, const char *label, int depth, int id) {
+    g_labels[b->n] = strdup(label);
+    g_rows[b->n] = (struct uui_tree_node){ .label = g_labels[b->n] ? g_labels[b->n] : "", .depth = depth, .id = id };
+    g_nlabels = b->n + 1;
+    return &g_rows[b->n++];
+}
+
+static void add_count(struct uui_tree_node *r, int n) {
+    char *t = g_counts[r - g_rows];
+    snprintf(t, sizeof g_counts[0], "%d", n);
+    r->note = t;
+}
+
+// A program's row: its picture on a tile, and its name.
+static void add_game(struct side_build *b, struct prog *p, int depth, int id) {
+    struct uui_tree_node *r = add_row(b, prog_title(p), depth, id);
+    r->tile = 1;
+    if (p->dos) r->icon = retro_dos_icon(p->path);
+    else if (!(r->img = row_picture(p, side_icon_px()))) r->icon = "win16";
+}
+
+static int title_cmp(const void *pa, const void *pb) {
+    const struct prog *a = &g_prog[*(const int *)pa], *b = &g_prog[*(const int *)pb];
+    int r = strcasecmp(prog_title(a), prog_title(b));
+    return r ? r : strcmp(a->path, b->path);
+}
+
+// A folder of separate programs, or a drive: its heading, and a row for each while it is open.
+static void emit_slot(struct side_build *b, int slot, int depth) {
+    int id = slot < g_nfolders ? slot : DRIVE_ID0 + slot - g_nfolders;
+    const char *q = uui_textbox_text(&g_search);
+    int closed = !g_slot_n[slot] || (!q[0] && slot_closed(slot));
+    struct uui_tree_node *r = add_row(b, folder_name(id), depth, id);
+    r->kind = closed ? UUI_TREE_CLOSED : UUI_TREE_OPEN;
+    r->bold = 1;
+    add_count(r, g_slot_n[slot]);
+    int *at = closed ? 0 : malloc(sizeof *at * (size_t)g_nprog), n = 0;
+    for (int i = 0; at && i < g_nprog; i++)
+        if (prog_slot(&g_prog[i]) == slot && listed(&g_prog[i]) && matches(&g_prog[i], q)) at[n++] = i;
+    if (at) qsort(at, (size_t)n, sizeof *at, title_cmp);
+    for (int i = 0; i < n; i++) add_game(b, &g_prog[at[i]], depth + 1, PROG_ID0 + at[i]);
+    free(at);
+}
+
+// Is folder `j` in the rows: with something to show -- or empty, while nothing narrows them?
+static int folder_shown(int j) {
+    if (g_slot_n[j]) return 1;
+    if (g_filter != SYS_NONE || uui_textbox_text(&g_search)[0]) return 0;
+    for (int i = 0; i < g_nprog; i++)
+        if (g_prog[i].folder == j && listed_sys(&g_prog[i]) != SYS_NONE) return 0;
+    return 1;
+}
 
 // The child of category `p` (-1 the top) that category path `cat` is or lies below, or -1.
 static int child_toward(int p, const char *cat) {
@@ -709,200 +933,247 @@ static void emit_level(struct side_build *b, int p, int depth);
 static void emit_cat(struct side_build *b, int c, int depth) {
     b->done_c[c] = 1;
     const char *path = rcat_path(c);
-    int kids = 0;
-    for (int j = 0; j < g_nfolders && !kids; j++) kids = (b->h[j] & b->in) && rcat_under(folder_cat(j), path);
+    int kids = 0, n = 0;
+    for (int j = 0; j < g_nfolders; j++)
+        if (folder_shown(j) && rcat_under(folder_cat(j), path)) { kids = 1; n += g_slot_n[j]; }
     for (int k = c + 1; k < rcat_count() && !kids; k++) kids = rcat_parent(k) == c && b->shown[k];
-    int closed = !kids || rcat_closed(b->s, path);   // an empty one looks closed: nothing is under it
-    g_rows[b->n++] = (struct uui_tree_node){ .label = rcat_leaf(path), .depth = depth, .id = side_id(b->s, CAT_ID0 + c),
-                                             .kind = closed ? UUI_TREE_CLOSED : UUI_TREE_OPEN, .bold = 1 };
+    // An empty one looks closed: nothing is under it. A search opens every one.
+    int closed = !kids || (!uui_textbox_text(&g_search)[0] && cat_closed(path));
+    struct uui_tree_node *r = add_row(b, rcat_leaf(path), depth, CAT_ID0 + c);
+    r->kind = closed ? UUI_TREE_CLOSED : UUI_TREE_OPEN;
+    r->bold = 1;
+    add_count(r, n);
     if (!closed) emit_level(b, c, depth + 1);
 }
 
-// The rows under category `p` (-1: the section's top level) at `depth`, and at the top the CD-ROM drives last.
+static void emit_folder(struct side_build *b, int j, int depth) {
+    struct prog *game = folder_game(j);
+    b->done_f[j] = 1;
+    if (game) add_game(b, game, depth, j);
+    else emit_slot(b, j, depth);
+}
+
+// The rows under category `p` (-1: the top level) at `depth`.
 static void emit_level(struct side_build *b, int p, int depth) {
     const char *path = p >= 0 ? rcat_path(p) : "";
+    for (int j = 0; p < 0 && j < g_nfolders; j++)
+        if (folder_shown(j) && !folder_cat(j)[0] && folder_game(j)) emit_folder(b, j, depth);
     for (int j = 0; j < g_nfolders; j++) {
-        if (b->done_f[j] || !(b->h[j] & b->in)) continue;
-        if (!strcmp(folder_cat(j), path)) {
-            b->done_f[j] = 1;
-            g_rows[b->n++] = (struct uui_tree_node){ .label = folder_label(&g_folders[j]), .depth = depth,
-                                                     .id = side_id(b->s, j) };
-            continue;
-        }
+        if (b->done_f[j] || !folder_shown(j)) continue;
+        if (!strcmp(folder_cat(j), path)) { emit_folder(b, j, depth); continue; }
         int c = child_toward(p, folder_cat(j));
         if (c >= 0 && !b->done_c[c]) emit_cat(b, c, depth);
     }
     for (int c = p + 1; c < rcat_count(); c++)   // a child comes after its parent in the table
         if (rcat_parent(c) == p && b->shown[c] && !b->done_c[c]) emit_cat(b, c, depth);
     for (int d = 0; p < 0 && d < W16_DRIVES; d++)
-        if (g_drive_name[d][0] && (b->h[g_nfolders + d] & b->in))
-            g_rows[b->n++] = (struct uui_tree_node){ .label = g_drive_name[d], .id = side_id(b->s, DRIVE_ID0 + d) };
+        if (g_drive_name[d][0] && (g_slot_n[g_nfolders + d] || (g_filter == SYS_NONE && !uui_textbox_text(&g_search)[0])))
+            emit_slot(b, g_nfolders + d, 0);
 }
 
-// Row `base` chosen in section `sys`, else the innermost category above it that has a row (a closed one hides
-// what is below it). 0 when neither has.
-static int select_shown(int sys, int base) {
-    uui_tree_select_id(&g_side, side_id(sys, base));
-    if (uui_tree_selected_id(&g_side) == side_id(sys, base)) return 1;
-    int cat = is_cat_id(base);
-    char *p = strdup(cat ? cat_of_id(base) : folder_cat(base));
+static struct prog *page_prog(void) {
+    for (int i = 0; g_page && i < g_nprog; i++)
+        if (!strcmp(g_prog[i].path, g_page)) return &g_prog[i];
+    return 0;
+}
+
+// The row a program is: its folder's when it is the folder's game or behind it.
+static int prog_row(const struct prog *p) {
+    const struct prog *e = &g_prog[p->entry];
+    return e->solo ? e->folder : PROG_ID0 + p->entry;
+}
+
+// Row `id` chosen, else the innermost heading above it that has a row (a closed one hides what is below it).
+static int select_shown(int id) {
+    uui_tree_select_id(&g_side, id);
+    if (uui_tree_selected_id(&g_side) == id) return 1;
+    const struct prog *pr = prog_of_id(id);
+    if (pr) {
+        uui_tree_select_id(&g_side, pr->folder);
+        if (uui_tree_selected_id(&g_side) == pr->folder) return 1;
+        id = pr->folder;
+    }
+    int cat = is_cat_id(id), done = 0;
+    char *p = strdup(cat ? cat_of_id(id) : folder_cat(id));
     if (!p) return 0;
     if (cat) p[rcat_parent_len(p)] = 0;
-    int done = 0;
     for (; p[0] && !done; p[rcat_parent_len(p)] = 0) {
         int c = rcat_find(p, strlen(p));
         if (c < 0) continue;
-        uui_tree_select_id(&g_side, side_id(sys, CAT_ID0 + c));
-        done = uui_tree_selected_id(&g_side) == side_id(sys, CAT_ID0 + c);
+        uui_tree_select_id(&g_side, CAT_ID0 + c);
+        done = uui_tree_selected_id(&g_side) == CAT_ID0 + c;
     }
     free(p);
     return done;
 }
 
-// Rebuilt whenever g_folders, the drives or what their programs are change: the labels point into them.
-static void build_sidebar_as(int keep) {
-    int slots = g_nfolders + W16_DRIVES;
-    // The listing first: g_rows is the sidebar's, so it moves only when the rows are set from it at once.
-    int was_sel = uui_tree_selected_id(&g_side);   // before g_rows moves: the tree reads it
-    // A category chosen is held by its path: a new table may give it another index.
-    char *was_cat = is_cat_id(id_base(was_sel)) ? strdup(cat_of_id(id_base(was_sel))) : 0;
-    if (rcat_build(g_folders, g_nfolders)) {
-        cat_menu_follow();
-        if (was_cat) {
-            int c = rcat_find(was_cat, strlen(was_cat));
-            was_sel = side_id(id_sys(was_sel), c >= 0 ? CAT_ID0 + c : -1);
-        }
-    }
-    free(was_cat);
-    int nc = rcat_count();
-    unsigned char *h = malloc((size_t)slots), *done = malloc((size_t)slots), *dc = malloc((size_t)nc + 1),
-                  *shown = malloc((size_t)nc + 1);
-    struct uui_tree_node *g = h && done && dc && shown
-                            ? realloc(g_rows, sizeof *g_rows * (size_t)(2 * (2 + slots + nc))) : 0;
-    if (!g) { free(h); free(done); free(dc); free(shown); g_side_slots = 0; return; }   // follows again next time
-    side_listing(h, slots, keep);
-    free(g_side_in);
-    g_side_in = h;
-    g_rows = g;
-    g_side_slots = slots;
-    int n = 0;
-    static const struct { const char *heading, *icon, *all; int id; } SYS[] = {
-        { "Windows 3.x", "win16", "All Windows programs", -2 },
-        { "MS-DOS", "dosprompt", "All DOS programs", -3 },
-    };
-    for (int s = SYS_WIN; s <= SYS_DOS; s++) {
-        int in = s == SYS_DOS ? IN_DOS : IN_WIN;
-        g_rows[n++] = (struct uui_tree_node){ .label = SYS[s].heading, .kind = UUI_TREE_HEADER, .icon = SYS[s].icon,
-                                              .id = SYS[s].id };
-        g_rows[n++] = (struct uui_tree_node){ .label = SYS[s].all, .id = side_id(s, -1) };
-        memset(done, 0, (size_t)slots);
-        memset(dc, 0, (size_t)nc + 1);
-        for (int c = 0; c < nc; c++) {           // parents first: an empty one is listed where its parent is
-            shown[c] = 0;
-            for (int j = 0; j < g_nfolders && !shown[c]; j++)
-                shown[c] = (h[j] & in) && rcat_under(folder_cat(j), rcat_path(c));
-            if (!shown[c] && rcat_vacant(c)) shown[c] = rcat_parent(c) < 0 || shown[rcat_parent(c)];
-        }
-        struct side_build b = { s, in, n, h, done, dc, shown };
-        emit_level(&b, -1, 0);
-        n = b.n;
-    }
-    free(done);
-    free(dc);
-    free(shown);
-    uui_tree_set_nodes_keep(&g_side, g_rows, n);   // a rebuild under the checks keeps where it was scrolled
-    // The choice again by its id (an index may now be another row); a row a closed category hides is
-    // chosen through that category, anything gone through All.
-    uui_tree_select_id(&g_side, was_sel);
-    if (uui_tree_selected_id(&g_side) != was_sel && !select_shown(id_sys(was_sel), id_base(was_sel)))
-        uui_tree_select_id(&g_side, side_id(id_sys(was_sel), -1));
-    // The rows, for a test to read, when they changed: "Windows 3.x: All Windows programs, Samples; MS-DOS: ...",
-    // a category as its full path and "/" -- "Games/", "Games/Shooters/" -- before what is in it.
+// The sidebar's choice from what the window shows: the page's program, or the heading listed.
+static int g_side_said = -1;                 // the row chosen by the program itself: a row that differs is a person's choice
+static int g_side_toggled;                   // the event on its way is a heading's arrow, which opens nothing
+static void select_current(void) {
+    const struct prog *p = page_prog();
+    if (!select_shown(p ? prog_row(p) : g_list_id)) g_side.selected = -1;
+    g_side_said = uui_tree_selected_id(&g_side);
+}
+
+// THE CHOSEN ROW IS SCROLLED TO once the sidebar has a height: at the start until the checks are in (they reorder
+// the rows), and when a cleared search brings the others back. A scroll by hand ends it.
+static int g_reveal = 1;
+static void reveal_shown(void) {
+    if (!g_reveal || g_side.h <= 0) return;
+    int was = g_side.selected;
+    g_side.selected = -1;                        // choosing what is chosen already scrolls nothing
+    select_current();
+    if (g_side.selected < 0) g_side.selected = was;
+    if (!g_settle) g_reveal = 0;
+}
+
+// The rows, for a test to read, when they changed: "All programs, DOOM, Games/, Games/Shooters/, Samples:, Clock" --
+// a category as its full path and "/", a folder of separate programs or a drive with ":", before what is in it.
+static void log_rows(int n) {
     static char *was;
-    size_t cap = 64;
-    for (int i = 0; i < n; i++) cap += strlen(g_rows[i].label) + 3;
-    for (int c = 0; c < nc; c++) cap += 2 * (strlen(rcat_path(c)) + 1);
-    char *now = malloc(cap);
-    if (!now) return;
-    now[0] = 0;
+    struct k_text t;
+    uappend_grow(&t);
     for (int i = 0; i < n; i++) {
-        int head = g_rows[i].kind == UUI_TREE_HEADER, cat = is_cat_id(id_base(g_rows[i].id));
-        size_t k = strlen(now);
-        snprintf(now + k, cap - k, "%s%s%s%s", head ? (i ? "; " : "") : (g_rows[i - 1].kind == UUI_TREE_HEADER ? "" : ", "),
-                 cat ? cat_of_id(id_base(g_rows[i].id)) : g_rows[i].label, cat ? "/" : "", head ? ": " : "");
+        int cat = is_cat_id(g_rows[i].id);
+        k_append(&t, "%s%s%s", i ? ", " : "", cat ? cat_of_id(g_rows[i].id) : g_rows[i].label,
+                 cat ? "/" : g_rows[i].bold ? ":" : "");
     }
+    char *now = uappend_take(&t);
+    if (!now) return;
     if (!was || strcmp(was, now)) ulogf("retrolauncher: sidebar: %s\n", now);
     free(was);
     was = now;
 }
 
+// Rebuilt whenever the folders, the drives, the search or what a program is changes.
+static void build_sidebar(void) {
+    int slots = g_nfolders + W16_DRIVES;
+    // A category listed is held by its path: a new table may give it another index.
+    char *was_cat = is_cat_id(g_list_id) ? strdup(cat_of_id(g_list_id)) : 0;
+    if (rcat_build(g_folders, g_nfolders)) {
+        cat_menu_follow();
+        if (was_cat) {
+            int c = rcat_find(was_cat, strlen(was_cat));
+            g_list_id = c >= 0 ? CAT_ID0 + c : -1;
+        }
+    }
+    free(was_cat);
+    find_entries();
+    int nc = rcat_count(), max = 1 + slots + nc + g_nprog;
+    unsigned char *done = calloc((size_t)slots, 1), *dc = calloc((size_t)nc + 1, 1), *shown = calloc((size_t)nc + 1, 1);
+    int *count = realloc(g_slot_n, sizeof *count * (size_t)slots);
+    if (count) g_slot_n = count;
+    struct uui_tree_node *g = done && dc && shown && count ? malloc(sizeof *g * (size_t)max) : 0;
+    char **l = g ? calloc((size_t)max, sizeof *l) : 0, (*cn)[8] = l ? malloc(sizeof *cn * (size_t)max) : 0;
+    if (!cn) { free(done); free(dc); free(shown); free(g); free(l); return; }
+    for (int i = 0; i < g_nlabels; i++) free(g_labels[i]);
+    free(g_labels);
+    free(g_rows);
+    free(g_counts);
+    g_counts = cn;
+    g_labels = l;
+    g_rows = g;
+    g_nlabels = 0;
+    g_side_slots = slots;
+    const char *q = uui_textbox_text(&g_search);
+    int all = 0;
+    memset(g_slot_n, 0, sizeof *g_slot_n * (size_t)slots);
+    for (int i = 0; i < g_nprog; i++) {
+        int slot = prog_slot(&g_prog[i]);
+        if (slot < 0 || slot >= slots || !listed(&g_prog[i]) || !matches(&g_prog[i], q)) continue;
+        g_slot_n[slot]++;
+        all++;
+    }
+    for (int c = 0; c < nc; c++) {               // parents first: an empty one is listed where its parent is
+        for (int j = 0; j < g_nfolders && !shown[c]; j++)
+            shown[c] = folder_shown(j) && rcat_under(folder_cat(j), rcat_path(c));
+        if (!shown[c] && rcat_vacant(c) && g_filter == SYS_NONE && !q[0])
+            shown[c] = rcat_parent(c) < 0 || shown[rcat_parent(c)];
+    }
+    struct side_build b = { 0, done, dc, shown };
+    struct uui_tree_node *top_row = add_row(&b, "All programs", 0, -1);
+    add_count(top_row, all);
+    top_row->tile = 1;
+    top_row->icon = "cat-all";
+    emit_level(&b, -1, 0);
+    free(done);
+    free(dc);
+    free(shown);
+    uui_tree_set_nodes_keep(&g_side, g_rows, b.n);   // a rebuild under the checks keeps where it was scrolled
+    int top = g_side.top;
+    select_current();
+    g_side.top = top;
+    log_rows(b.n);
+}
+
 static void build_view(void);
-static void fill_panel(void);
+static void fill_page(void);
 static void log_list(const char *why);
 
-// A category's arrow: open or closed, kept, and the rows again.
-static void cat_toggled(void *ctx, int id, int expand) {
+// A heading's arrow: open or closed, kept, and the rows again.
+static void side_toggled(void *ctx, int id, int expand) {
     (void)ctx;
-    int base = id_base(id);
-    if (!is_cat_id(base)) return;
-    int was = uui_tree_selected_id(&g_side);
-    rcat_set_closed(id_sys(id), cat_of_id(base), !expand);
-    build_sidebar_as(0);
-    if (uui_tree_selected_id(&g_side) != was) {   // a folder closed away: its category is the choice now
-        build_view();
-        fill_panel();
-        log_list("folder");
-    }
+    g_side_toggled = 1;
+    set_closed(id, !expand);
+    build_sidebar();
     if (g_app) uapp_redraw(g_app);
 }
 
-static void build_sidebar(void) { build_sidebar_as(0); }
-
-// The checks found what some program is: the sidebar again when a folder's sections changed -- only
-// gaining sections while more answers are to come (side_listing()).
-static void sidebar_follow(void) {
-    int keep = checks_pending();
-    if (g_side_slots != g_nfolders + W16_DRIVES) { build_sidebar_as(keep); return; }
-    unsigned char *now = malloc((size_t)g_side_slots);
-    if (!now) return;
-    side_listing(now, g_side_slots, keep);
-    if (memcmp(now, g_side_in, (size_t)g_side_slots)) build_sidebar_as(keep);
-    free(now);
-}
-
-// The section shown (Windows 3.x or MS-DOS), from the sidebar's choice.
-static int cur_sys(void) { return id_sys(uui_tree_selected_id(&g_side)); }
-
-// Every closed category above row `base` -- a folder's own category too -- opened in section `at`; 1 if any was.
-static int open_to(int at, int base) {
-    int cat = is_cat_id(base), opened = 0;
-    char *p = strdup(cat ? cat_of_id(base) : folder_cat(base));
-    if (!p) return 0;
+// Every closed heading above row `id` opened; 1 if any was.
+static int open_to(int id) {
+    int opened = 0;
+    const struct prog *pr = prog_of_id(id);
+    if (pr) {
+        int slot = prog_slot(pr);
+        if (slot >= 0 && slot < g_side_slots && slot_closed(slot)) { set_closed(pr->folder, 0); opened = 1; }
+        id = pr->folder;
+    }
+    int cat = is_cat_id(id);
+    char *p = strdup(cat ? cat_of_id(id) : folder_cat(id));
+    if (!p) return opened;
     if (cat) p[rcat_parent_len(p)] = 0;
     for (; p[0]; p[rcat_parent_len(p)] = 0)
-        if (rcat_closed(at, p)) {
-            rcat_set_closed(at, p, 0);
+        if (cat_closed(p)) {
+            int c = rcat_find(p, strlen(p));
+            if (c < 0) continue;
+            set_closed(CAT_ID0 + c, 0);
             opened = 1;
         }
     free(p);
     return opened;
 }
 
-// Row `base` (a folder or a category) chosen in section `sys`, else in the other one when a folder is listed
-// only there; the closed categories above it open.
-static void select_folder_in(int sys, int base) {
-    for (int t = 0; t < 2; t++) {
-        int at = t ? !sys : sys, in = at == SYS_DOS ? IN_DOS : IN_WIN;
-        if (is_cat_id(base) || (base >= 0 && base < g_side_slots && (g_side_in[base] & in))) {
-            if (open_to(at, base)) build_sidebar_as(0);
-            break;
-        }
-    }
-    uui_tree_select_id(&g_side, side_id(sys, base));
-    if (uui_tree_selected_id(&g_side) != side_id(sys, base)) uui_tree_select_id(&g_side, side_id(!sys, base));
+static void page_opened(const struct prog *p);
+static void stop_waiting(void);
+
+// The page of program `p`, remembered for the next start.
+static void show_page(const struct prog *p) {
+    if (g_page && !strcmp(g_page, p->path)) return;
+    stop_waiting();
+    free(g_page);
+    g_page = strdup(p->path);
+    page_opened(p);
+    ulogf("retrolauncher: page %s\n", file_name(p->path));
 }
 
-static void select_folder(int base) { select_folder_in(cur_sys(), base); }
+// What row `id` stands for shown: a game's page, or what a heading holds. Its headings open.
+static void choose(int id) {
+    struct prog *p = prog_of_id(id);
+    if (!p && id >= 0 && id < g_nfolders) p = folder_game(id);
+    if (p) {
+        show_page(p);
+    } else {
+        stop_waiting();
+        free(g_page);
+        g_page = 0;
+        g_list_id = is_cat_id(id) || is_drive_id(id) || (id >= 0 && id < g_nfolders) ? id : -1;
+        set_str(&g_list_path, id >= 0 && id < g_nfolders ? g_folders[id].path : "");
+        g_page_unsaved = 20;
+    }
+    if (open_to(id)) build_sidebar();
+    select_current();
+}
 
 // --- the order, the search, and the list's two views --------------------------------
 //
@@ -911,7 +1182,7 @@ static void select_folder(int base) { select_folder_in(cur_sys(), base); }
 // both show it -- their selections are the same index, kept equal by sync_sel().
 
 // The Details view's columns; the Sort by menu and a header click name the same nine. Calls
-// and Stand-ins start hidden: with the panel open, a 1280-wide window has room for four.
+// and Stand-ins start hidden: a 1280-wide window has room for four.
 enum { COL_NAME, COL_FILE, COL_CALLS, COL_MISSING, COL_STANDINS, COL_LAST, COL_STATUS, COL_FOLDER, COL_DESC,
        COL_COUNT };
 static const struct uui_table_column COLS[COL_COUNT] = {
@@ -1000,23 +1271,11 @@ static int view_cmp(const void *pa, const void *pb) {
     return g_sort_desc ? -r : r;
 }
 
-static int ci_has(const char *hay, const char *needle) {
-    size_t n = strlen(needle);
-    for (; *hay; hay++)
-        if (!strncasecmp(hay, needle, n)) return 1;
-    return 0;
-}
-
-// The search matches what a person might type for a program: its name on the tile,
-// its description, its file name, its module.
-static int matches(const struct prog *p, const char *q) {
-    return !q[0] || ci_has(prog_title(p), q) || ci_has(str(p->title), q) || ci_has(str(p->name), q) || ci_has(file_name(p->path), q) ||
-           ci_has(str(p->module), q);
-}
-
 static int cur_index(void) { return g_details ? g_table.selected : g_grid.selected; }
 
+// The program a command is for: the page's, else the list's choice.
 static struct prog *cur(void) {
+    if (g_page) return page_prog();
     int i = cur_index();
     return i >= 0 && i < g_nview ? &g_prog[g_view[i]] : 0;
 }
@@ -1044,12 +1303,11 @@ static void apply_sort(void) { uui_table_set_sort(&g_table, g_sort, g_sort_desc 
 // stays on the program at `keep` (a path) when it is still listed; else on the first one
 // of a search, so Enter runs the top hit, and on the nearest row otherwise.
 static void build_view_keep(const char *keep) {
-    int id = uui_tree_selected_id(&g_side), sys = id_sys(id), want = id_base(id), old = cur_index();
+    int want = g_page ? -1 : g_list_id, old = cur_index();
     const char *q = uui_textbox_text(&g_search);
-    g_search.placeholder = sys == SYS_DOS ? "Search DOS programs" : "Search Windows programs";
     g_nview = g_nfolder_progs = 0;
     for (int i = 0; i < g_nprog; i++)
-        if ((want < 0 || g_prog[i].folder == want || in_cat(g_prog[i].folder, want)) && listed_sys(&g_prog[i]) == sys) {
+        if ((want < 0 || g_prog[i].folder == want || in_cat(g_prog[i].folder, want)) && listed(&g_prog[i])) {
             g_nfolder_progs++;
             if (matches(&g_prog[i], q)) g_view[g_nview++] = i;
         }
@@ -1066,16 +1324,22 @@ static void build_view_keep(const char *keep) {
 }
 
 static void build_view(void) {
-    const struct prog *p = cur();
-    build_view_keep(p ? p->path : 0);
+    int i = cur_index();
+    build_view_keep(i >= 0 && i < g_nview ? g_prog[g_view[i]].path : 0);
 }
 
-static void log_list(const char *why);
-
-// The search box changed under a key: list again for what it says now.
+// The search box changed under a key: the sidebar and the list again for what it says now. A page whose program
+// it does not match gives way to the first that does, so what is beside the list is always in it.
 static int query_changed(void) {
     if (!strcmp(uui_textbox_text(&g_search), g_applied)) return 0;
+    build_sidebar();
     build_view();
+    const struct prog *p = page_prog();
+    if (p && g_applied[0] && g_nview && !matches(&g_prog[p->entry], g_applied)) {
+        show_page(&g_prog[g_view[0]]);
+        select_current();
+    }
+    if (!g_applied[0]) g_reveal = 1;
     log_list("search");
     return 1;
 }
@@ -1086,7 +1350,7 @@ static void log_list(const char *why) {
     char line[360];
     const struct prog *sel = cur();
     int n = snprintf(line, sizeof line, "%s: %s by %s %s, %d of %d programs, selected %s", why,
-                     g_details ? "details" : "icons", COLS[g_sort].id, g_sort_desc ? "descending" : "ascending",
+                     g_page ? "page" : g_details ? "details" : "icons", COLS[g_sort].id, g_sort_desc ? "descending" : "ascending",
                      g_nview, g_nfolder_progs, sel ? file_name(sel->path) : "none");
     if (g_nview && n > 0 && (size_t)n < sizeof line) {
         const struct prog *f = &g_prog[g_view[0]], *l = &g_prog[g_view[g_nview - 1]];
@@ -1103,6 +1367,7 @@ static void save_state(void) {
     uconf_set(LAUNCHER_CONF, "view", g_details ? "details" : "icons");
     uconf_set(LAUNCHER_CONF, "sort", COLS[g_sort].id);
     uconf_set(LAUNCHER_CONF, "order", g_sort_desc ? "descending" : "ascending");
+    uconf_set(LAUNCHER_CONF, "system", g_filter == SYS_DOS ? "dos" : g_filter == SYS_WIN ? "windows" : "all");
     if (uui_table_columns_save(&g_table, cols, sizeof cols)) uconf_set(LAUNCHER_CONF, "columns", cols);
 }
 
@@ -1114,15 +1379,23 @@ static void load_state(void) {
             if (!strcmp(v, COLS[c].id)) g_sort = c;
     if (uconf_get(LAUNCHER_CONF, "order", v, sizeof v)) g_sort_desc = !strcmp(v, "descending");
     if (uconf_get(LAUNCHER_CONF, "columns", v, sizeof v)) uui_table_columns_load(&g_table, v);
+    if (uconf_get(LAUNCHER_CONF, "system", v, sizeof v))
+        g_filter = !strcmp(v, "dos") ? SYS_DOS : !strcmp(v, "windows") ? SYS_WIN : SYS_NONE;
     uui_table_take_layout_changed(&g_table);
 }
 
 enum { RING_LIST, RING_SEARCH, RING_SIDE };
 
+static const struct uui_item *g_ring_page[3];   // the list's item: hidden under a page, it takes no click and no Tab
+static struct uui_item *item_of(const void *widget);
 static void set_ring_list(void) {
+    g_ring_page[RING_LIST] = g_details ? item_of(&g_table) : item_of(&g_grid);
     g_ring[RING_LIST] = g_details ? (struct uui_focusable){ &g_table, &uui_table_ops }
                                   : (struct uui_focusable){ &g_grid, &uui_grid_ops };
 }
+
+// The keys go to the list, or to the sidebar while a page stands in its place.
+static void focus_list(void) { uui_focus_set(&g_focus, g_page ? RING_SIDE : RING_LIST); }
 
 // Icons or Details: the selection comes along, and the keyboard stays with the list.
 static void set_details(int details) {
@@ -1132,7 +1405,7 @@ static void set_details(int details) {
     g_details = details;
     set_ring_list();
     select_row(sel);
-    uui_focus_set(&g_focus, RING_LIST);
+    focus_list();
     save_state();
     log_list("view");
 }
@@ -1158,11 +1431,8 @@ static void table_cell(void *ctx, int row, int col, char *out, int cap) {
 }
 
 // Its own icon at the row's height, made once; the stand-in until it has been read.
-static const struct uimg *table_icon(void *ctx, int row, int px) {
-    (void)ctx;
-    struct prog *p = &g_prog[g_view[row]];
-    if (p->dos) return icon_get(retro_dos_icon(p->path), px);
-    if (!p->iw) return icon_get("win16", px);
+static const struct uimg *row_picture(struct prog *p, int px) {
+    if (!p->iw) return 0;
     if (p->small.h != px) {
         uimg_free(&p->small);
         struct uimg src = { .w = p->iw, .h = p->ih, .px = p->icon, .has_alpha = 1 };
@@ -1172,12 +1442,19 @@ static const struct uimg *table_icon(void *ctx, int row, int px) {
     return &p->small;
 }
 
+static const struct uimg *table_icon(void *ctx, int row, int px) {
+    (void)ctx;
+    struct prog *p = &g_prog[g_view[row]];
+    const struct uimg *own = p->dos ? 0 : row_picture(p, side_icon_px());
+    return own ? own : icon_get(p->dos ? retro_dos_icon(p->path) : "win16", px);
+}
+
 static uint32_t table_dot(void *ctx, int row, int col) {
     (void)ctx;
     return col == COL_STATUS ? badge_of(&g_prog[g_view[row]]) : 0;
 }
 
-// --- the program's own settings, in the panel ------------------------------------
+// --- the program's own settings, on its page ------------------------------------
 
 static const char *const SCALE_NAMES[W16_SCALE_COUNT] = { "Auto", "1x", "1.25x", "1.5x", "1.75x", "2x",
                                                           "2.5x", "3x" };
@@ -1232,7 +1509,7 @@ static const struct { const char *caption; const char *const *names, *const *dfl
     { "Processor",       w16_dos_cpu_names,   w16_dos_cpu_names,   W16_DOS_CPU_COUNT,   W16K_DOS_CPU,
       offsetof(struct w16_prefs, dos_cpu) },
     // SETTINGS' own "Translate code" too, the same key: a DOS program's row by its processor, saved after
-    // SETTINGS' (save_panel()), so this one is what a DOS program keeps.
+    // SETTINGS' (save_settings()), so this one is what a DOS program keeps.
     { "Translate code",  JIT_NAMES,       JIT_NAMES,       2,                   W16K_JIT,
       offsetof(struct w16_prefs, jit) },
     { "Video card",      w16_dos_video_names, w16_dos_video_names, W16_DOS_VIDEO_COUNT, W16K_DOS_VIDEO,
@@ -1308,14 +1585,19 @@ static void fill_drive_c(const struct prog *p, uint64_t mask, const struct w16_p
 // `w16 --check` once more for `p`, from nothing: after a DLL was supplied or its drive C: changed.
 // `p` emptied for a new answer, keeping what is not w16's to say.
 static void forget_answer(struct prog *p) {
-    char *path = p->path;
-    int folder = p->folder, bad = p->bad_copy, shown = p->shown;
-    p->path = 0;
+    struct prog was = *p;                        // not w16's: where it is, the name given it, what it is part of
+    p->path = p->custom = 0;
     prog_free(p);
-    p->path = path;
-    p->folder = folder;
-    p->bad_copy = bad;
-    p->shown = shown;
+    p->path = was.path;
+    p->custom = was.custom;
+    p->folder = was.folder;
+    p->bad_copy = was.bad_copy;
+    p->shown = was.shown;
+    p->entry = was.entry;
+    p->solo = was.solo;
+    p->others = was.others;
+    p->dup_file = was.dup_file;
+    p->size = was.size;
     p->exit_code = -1;                           // as add_prog() starts it, until read_last() says
 }
 
@@ -1431,6 +1713,7 @@ static void set_prog_drive_c(const struct prog *p, const char *path) {
     }
     w16_prefs_save_program(p->path, &eff, mask);
     recheck((struct prog *)p);                   // its DLLs are looked for on its drive C:
+    build_sidebar();
 }
 
 // ITS OWN CD (`cd`, `cd_letter`): None, the one it has, Choose a folder..., Choose a disc image...,
@@ -1443,7 +1726,7 @@ static char g_cdl_names[W16_DRIVES][4];
 static const char *g_cdl_items[W16_DRIVES];
 static char g_cd_info[96];                   // a DOS program's disc, under its row: "WARCRAFT2 · 16 audio tracks"
 
-// What a DOS program's disc holds, read as the panel is filled: its label, and a sheet's music.
+// What a DOS program's disc holds, read as the page is filled: its label, and a sheet's music.
 static void cd_info(const char *cd) {
     g_cd_info[0] = 0;
     struct stat st;
@@ -1509,17 +1792,15 @@ static void set_prog_cd(const struct prog *p, const char *path, char letter) {
 }
 
 // ITS OWN INI FILE: C:\WINDOWS\<its file's name>.INI on the drive C: it runs with -- where a program's
-// GetPrivateProfileString looks for a file named without a path. Found without case, as DOS found it;
-// its first lines shown. Worked out when the panel is filled, not as it paints.
+// GetPrivateProfileString looks for a file named without a path. Found without case, as DOS found it.
+// Worked out when the page is filled, not as it paints.
 static char g_ini_dos[24];                   // "C:\WINDOWS\FAULT.INI"
-static char g_ini_host[W16_PATH_MAX + 48];   // where it is, or where Make one... puts it
-static char g_ini_head[120];                 // "2 lines -- [Directory] Data=D:"
+static char g_ini_host[W16_PATH_MAX + 48];   // where it is, or where Its INI file makes it
 static int g_ini_found;
 static int g_cur_skips;                      // the program's own setting answers missing calls 0
 
 static void find_ini(const struct prog *p, const char *drive_c) {
     g_ini_found = 0;
-    g_ini_head[0] = 0;
     char stem[16] = "";
     const char *base = file_name(p->path), *dot = strrchr(base, '.');
     size_t n = dot ? (size_t)(dot - base) : strlen(base);
@@ -1537,24 +1818,9 @@ static void find_ini(const struct prog *p, const char *drive_c) {
             g_ini_found = 1;
         }
     free(k >= 0 ? ents : 0);
-    if (!g_ini_found) return;
-    FILE *f = fopen(g_ini_host, "r");
-    if (!f) return;
-    char *line = 0, head[100] = "";
-    size_t cap = 0;
-    int lines = 0;
-    while (getline(&line, &cap, f) > 0) {
-        line[strcspn(line, "\r\n")] = 0;
-        lines++;
-        size_t h = strlen(head);
-        if (line[0] && h < sizeof head - 1) snprintf(head + h, sizeof head - h, "%s%s", h ? " " : "", line);
-    }
-    free(line);
-    fclose(f);
-    snprintf(g_ini_head, sizeof g_ini_head, "%d line%s%s%s", lines, lines == 1 ? "" : "s", head[0] ? " -- " : "", head);
 }
 
-static void fill_panel(void) {
+static void fill_settings(void) {
     struct prog *p = cur();
     uint64_t mask = p ? w16_prefs_overridden(p->path) : 0;
     static struct w16_prefs eff, dflt;
@@ -1563,7 +1829,6 @@ static void fill_panel(void) {
     w16_prefs_program_defaults(&dflt, p ? p->path : 0);
     g_cur_skips = eff.missing == W16_MISSING_ZERO;
     if (p && p->ok) find_ini(p, eff.drive_c);
-    g_ini.label = g_ini_found ? "Open in Notepad" : "Make one...";
     EFFECT_NAMES[0] = "Off";
     for (int i = 0; i < UCRT_PRESET_COUNT; i++) EFFECT_NAMES[1 + i] = ucrt_preset_names[i];
     EFFECT_NAMES[FX_CUSTOM] = "Custom";
@@ -1603,7 +1868,7 @@ static void fill_panel(void) {
     fill_cd(p, mask, &eff);
 }
 
-static void save_panel(void) {
+static void save_settings(void) {
     struct prog *p = cur();
     if (!p) return;
     static struct w16_prefs eff;
@@ -1631,17 +1896,293 @@ static void save_panel(void) {
     w16_prefs_save_program(p->path, &eff, mask);
 }
 
+// --- the page: what page.h shows of the program ---------------------------------------------------------
+//
+// Which settings it has, in which card: SETTINGS' index, or DOS_SETTINGS' with P_DOS. The ones past `P_MORE` wait
+// behind "Show more", open by itself when one of them is not at its default -- a program that needs a setting
+// shows that it has it.
+enum { P_DOS = 32, P_MORE = -1, P_END = -2 };
+static const struct { const char *title; signed char rows[14]; } CARDS[2][2] = {
+    { { "Display", { 0, 6, 4, 5, P_MORE, 1, FX_ROW, P_END } },                          // Windows 3.x
+      { "Program", { 3, 7, 10, 9, P_MORE, 8, 11, P_END } } },
+    { { "Machine", { P_DOS + 0, P_DOS + 1, P_DOS + 7, P_DOS + 8, P_MORE, P_DOS + 2, P_DOS + 11, P_END } },
+      { "Picture and sound", { P_DOS + 9, FX_ROW, P_DOS + 4, P_DOS + 6, P_MORE, P_DOS + 3, P_DOS + 5, P_DOS + 12,
+                               P_DOS + 10, 0, 1, P_END } } },
+};
+enum { ACT_CALLS = RPAGE_ACT0, ACT_TRACE, ACT_INI, ACT_OTHERS, ACT_DRIVES };
+
+static struct rpage g_rpage;
+static struct uui_scrollview g_scroll;
+static struct uui_item g_scroll_item[1];
+static struct uui_layout g_scroll_layout = { .dir = UUI_COLUMN, .items = g_scroll_item, .count = 1 };
+static struct uui_helptip g_help;
+static int g_drives_open;                    // the Drives card is shown
+
+static struct uui_item g_page_items[] = {
+    { .ops = &uui_button_ops,    .widget = &g_run,   .id = ID_RUN,     .name = "run" },
+    { .ops = &uui_button_ops,    .widget = &g_dots,  .id = ID_DOTS,    .name = "run-more" },
+    { .ops = &uui_button_ops,    .widget = &g_addfile, .id = ID_ADDFILE, .name = "add-file" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dd[0], .id = ID_SCALE,   .name = "scale" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dd[1], .id = ID_METHOD,  .name = "method" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dd[2], .id = ID_EFFECT,  .name = "effect" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dd[3], .id = ID_VERSION, .name = "version" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dd[4], .id = ID_FRAME,   .name = "frame" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dd[5], .id = ID_FONTS,   .name = "fonts" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dd[6], .id = ID_COLORS,  .name = "colors" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dd[7], .id = ID_SOUND,   .name = "sound" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dd[8], .id = ID_HELP,    .name = "help" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dd[9], .id = ID_TRACE,   .name = "trace" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dd[10], .id = ID_MISSING, .name = "missing" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dd[11], .id = ID_JIT,     .name = "jit" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_ddc,   .id = ID_DRIVEC,  .name = "drive-c" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dcd,   .id = ID_CD,      .name = "its-cd" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dcl,   .id = ID_CD_LETTER, .name = "cd-letter" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dos[0], .id = ID_DOS_SPEED, .name = "dos-speed" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dos[1], .id = ID_DOS_CPU, .name = "dos-cpu" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dos[2], .id = ID_DOS_JIT, .name = "dos-jit" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dos[3], .id = ID_DOS_VIDEO, .name = "dos-video" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dos[4], .id = ID_DOS_SOUND, .name = "dos-sound" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dos[5], .id = ID_DOS_SOUND2, .name = "dos-sound2" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dos[6], .id = ID_DOS_3D, .name = "dos-3d" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dos[7], .id = ID_DOS_MEMORY, .name = "dos-memory" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dos[8], .id = ID_DOS_MANAGER, .name = "dos-manager" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dos[9], .id = ID_DOS_FULL, .name = "dos-full" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dos[10], .id = ID_DOS_FIT, .name = "dos-fit" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dos[11], .id = ID_DOS_LOCK, .name = "dos-lock" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dos[12], .id = ID_DOS_STEADY, .name = "dos-steady" },
+};
+#define NPAGE_ITEMS ((int)(sizeof g_page_items / sizeof g_page_items[0]))
+
+static struct uui_item *page_item(const void *widget) {
+    for (int i = 0; i < NPAGE_ITEMS; i++)
+        if (g_page_items[i].widget == widget) return &g_page_items[i];
+    return &g_page_items[0];                     // never: every caller names one of the table's
+}
+
+// When it last ran, as a person says it: "today, 21:48", "yesterday, 21:48", "15 November", "15 November 2025".
+static void last_when_text(long when, char *out, size_t cap) {
+    time_t tt = (time_t)when, now = time(0), before = now - 24 * 60 * 60;
+    struct tm a, b, c;
+    out[0] = 0;
+    if (!localtime_r(&tt, &a) || !localtime_r(&now, &b) || !localtime_r(&before, &c)) return;
+    char t[24];
+    if (a.tm_year == b.tm_year && a.tm_yday == b.tm_yday) strftime(t, sizeof t, "today, %H:%M", &a);
+    else if (a.tm_year == c.tm_year && a.tm_yday == c.tm_yday) strftime(t, sizeof t, "yesterday, %H:%M", &a);
+    else strftime(t, sizeof t, a.tm_year == b.tm_year ? "%d %B" : "%d %B %Y", &a);
+    snprintf(out, cap, "%s", t + (t[0] == '0'));
+}
+
+// A Windows icon enlarged by whole pixels to at most `px` high, into `out` (whose memory it reuses); a DOS
+// program's stand-in at that size.
+static const struct uimg *big_picture(const struct prog *p, int px, struct uimg *out) {
+    if (p->dos || !p->iw) return icon_get(p->dos ? retro_dos_icon(p->path) : "win16", px);
+    int k = px / p->ih > 0 ? px / p->ih : 1, w = p->iw * k, h = p->ih * k;
+    if (!out->px || out->w != w || out->h != h) {
+        uimg_free(out);
+        if (!(out->px = malloc(sizeof *out->px * (size_t)(w * h)))) return 0;
+        out->w = w;
+        out->h = h;
+        out->has_alpha = 1;
+    }
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) out->px[y * w + x] = p->icon[y / k * p->iw + x / k];
+    return out;
+}
+
+static struct uimg g_big;                    // the page's: about an inch
+static const struct uimg *page_picture(const struct prog *p) { return big_picture(p, ugfx_px(96), &g_big); }
+
+static void add_chip(const char *text, uint32_t dot, int act) {
+    if (g_rpage.nchip < (int)(sizeof g_rpage.chip / sizeof g_rpage.chip[0]))
+        g_rpage.chip[g_rpage.nchip++] = (struct rpage_chip){ text, dot, act };
+}
+
+// A DOS program's: what its last run used -- "VGA 320x200, 256 colours \xb7 the mouse" a chip each.
+static char g_chip_text[420];
+static void dos_chips(const struct prog *p) {
+    if (p->last && (p->has_exit || p->nused)) {
+        char video[200], more[200];
+        retro_dos_used(p->used, p->nused, video, sizeof video, more, sizeof more);
+        snprintf(g_chip_text, sizeof g_chip_text, "%s%s%s", video, video[0] && more[0] ? " \xc2\xb7 " : "", more);
+        for (char *t = g_chip_text; t && *t;) {
+            char *end = strstr(t, " \xc2\xb7 ");
+            if (end) { *end = 0; end += 4; }
+            if (*t >= 'a' && *t <= 'z') *t = (char)(*t - 32);
+            add_chip(t, 0, 0);
+            t = end;
+        }
+    }
+    static char ext[64], code[32];
+    if (p->extender) { snprintf(ext, sizeof ext, "32-bit, %s", p->extender); add_chip(ext, 0, 0); }
+    if (p->last == 1 && p->has_exit && p->exit_code) {
+        snprintf(code, sizeof code, "Exit code %d", p->exit_code);
+        add_chip(code, 0, 0);
+    }
+}
+
+// A Windows program's: how much of what it calls is there, and the list of it.
+static void win_chips(const struct prog *p) {
+    static char have[64];
+    int missing = p->imports - p->has;
+    if (missing) snprintf(have, sizeof have, "%d Windows call%s missing", missing, missing == 1 ? "" : "s");
+    else if (p->partly) snprintf(have, sizeof have, "Runs, %d call%s only partly there", p->partly, p->partly == 1 ? "" : "s");
+    else snprintf(have, sizeof have, "Everything it needs is there");
+    add_chip(have, missing || p->partly ? utheme_severity(UTHEME_SEV_WARNING) : ugfx_rgb(0x4F, 0xBF, 0x6B), 0);
+    add_chip("Show its Windows calls", 0, ACT_CALLS);
+}
+
+static void add_notice(int sev, const char *head, const char *text, const char *link, int act, struct uui_item *button) {
+    if (g_rpage.nnotice < (int)(sizeof g_rpage.notice / sizeof g_rpage.notice[0]))
+        g_rpage.notice[g_rpage.nnotice++] = (struct rpage_notice){ sev, head, text, link, act, button };
+}
+
+// THE FILE IT CANNOT START WITHOUT, first: what the file is, and Add file... for a DLL. The first of them;
+// once it is supplied the next shows.
+static char g_need_text[320];
+static void need_notice(const struct prog *p) {
+    const char *what = p->needs_what[0];
+    int a = !strncmp(what, "a ", 2) || !strncmp(what, "an ", 3);
+    // Add file... copies a DLL to C:\WINDOWS\SYSTEM; QBasic is looked for elsewhere, so it is said where.
+    const char *fix = p->bad_copy ? "The file chosen is not one w16 can load."
+                    : p->dos ? "SaunaOS does not include it: put it in the program's folder, or in C:\\DOS."
+                    : "SaunaOS does not include it.";
+    int n = snprintf(g_need_text, sizeof g_need_text, "Needs %s, %s%s. %s", p->needs[0], a ? "" : "the ", what, fix);
+    if (p->nneeds > 1 && n > 0 && n < (int)sizeof g_need_text)
+        snprintf(g_need_text + n, sizeof g_need_text - (size_t)n, " %d more after it.", p->nneeds - 1);
+    add_notice(UTHEME_SEV_WARNING, 0, g_need_text, 0, 0, p->dos ? 0 : page_item(&g_addfile));
+}
+
+static void notices(const struct prog *p) {
+    if (p->nneeds) need_notice(p);
+    if (p->checked && !p->ok && !p->dos)
+        add_notice(UTHEME_SEV_WARNING, 0, p->foreign ? p->foreign : "Not a Windows 3.x program w16 can read.", 0, 0, 0);
+    static char why[240], zero[300];
+    const char *trace = p->trace ? "Open the trace" : 0;
+    if (p->last == 2) {
+        if (p->last_text && p->last_text[0]) snprintf(why, sizeof why, "%s", p->last_text);
+        else if (p->stop_call) snprintf(why, sizeof why, "It called %s, which is missing.", p->stop_call);
+        else snprintf(why, sizeof why, "It did not say why.");
+        add_notice(UTHEME_SEV_ERROR, "It stopped last time", why, trace, trace ? ACT_TRACE : 0, 0);
+    }
+    if (p->nzeroed) {
+        struct k_text t;
+        K_TEXT_OVER(&t, zero);
+        k_append(&t, "%d missing call%s answered 0 last time: ", p->nzeroed, p->nzeroed == 1 ? " was" : "s were");
+        for (int i = 0; i < p->nzeroed; i++) {
+            const char *name = strchr(p->zeroed[i], ' ');
+            k_append(&t, "%s%s", i ? ", " : "", name ? name + 1 : p->zeroed[i]);
+        }
+        add_notice(UTHEME_SEV_WARNING, 0, zero, "Show its calls", ACT_CALLS, 0);
+    }
+    if (p->refused)                              // the DOS window offered to run it so (dosapp16.c)
+        add_notice(UTHEME_SEV_WARNING, 0,
+                   "It looked for EMM386 and quit. Setting its memory manager to HIMEM only may let it run.", 0, 0, 0);
+    if (p->last != 2 && trace) add_chip(trace, 0, ACT_TRACE);
+}
+
+static struct uui_dropdown *row_box(int k) { return k >= P_DOS ? &g_dos[k - P_DOS] : &g_dd[k]; }
+
+static void fill_cards(const struct prog *p, int fresh) {
+    static int told[2];                          // opened or not once it has rows: they come with w16's answer
+    for (int c = 0; c < 2; c++) {
+        struct rpage_card *card = &g_rpage.card[c];
+        int more = 0, set = 0;
+        card->title = CARDS[p->dos][c].title;
+        card->n = 0;
+        for (const signed char *k = CARDS[p->dos][c].rows; (p->ok || p->dos) && *k != P_END; k++) {
+            if (*k == P_MORE) { more = 1; continue; }
+            const char *cap = *k >= P_DOS ? DOS_SETTINGS[*k - P_DOS].caption : SETTINGS[(int)*k].caption;
+            set |= more && uui_dropdown_selected(row_box(*k)) > 0;
+            card->row[card->n++] = (struct rpage_row){ .caption = cap, .control = page_item(row_box(*k)), .more = more };
+        }
+        if (fresh) card->open = told[c] = 0;
+        if (!told[c] && card->n) { card->open = set; told[c] = 1; }
+    }
+    struct rpage_card *d = &g_rpage.card[RPAGE_DRIVES];
+    d->title = "Drives and CD";
+    d->n = 0;
+    if (!g_drives_open || !(p->ok || p->dos)) return;
+    d->row[d->n++] = (struct rpage_row){ .caption = "Drive C:", .control = page_item(&g_ddc) };
+    d->row[d->n++] = (struct rpage_row){ .caption = "Its CD", .control = page_item(&g_dcd),
+                                         .sub = p->dos && g_cd_info[0] ? g_cd_info : 0 };
+    d->row[d->n++] = (struct rpage_row){ .caption = "As drive", .control = page_item(&g_dcl), .dim = g_dcl.disabled };
+}
+
+// Everything the page says of its program, from what is known of it now. `fresh`: another program's page.
+static void page_fill(const struct prog *p, int fresh) {
+    static char title[160], meta[240], path[W16_PATH_MAX + 8], others[48];
+    g_rpage.nchip = g_rpage.nnotice = g_rpage.nlink = 0;
+    g_rpage.title = 0;
+    if (!p) return;
+    snprintf(title, sizeof title, "%s", prog_title(p));
+    char when[40] = "";
+    if (p->last) last_when_text(p->last_when, when, sizeof when);
+    // A program behind a game, or in a folder of them: the folder it is in; else its category.
+    const char *cat = folder_cat(p->folder), *in = is_entry(p) && p->solo ? (cat[0] ? rcat_leaf(cat) : "") : folder_name(p->folder);
+    snprintf(meta, sizeof meta, "%s%s%s \xc2\xb7 %s%s", p->dos ? "MS-DOS" : p->ok ? "Windows 3.x" : p->checked ? "Not runnable" : "Checking...",
+             in[0] ? " \xc2\xb7 " : "", in, p->last ? "last run " : "never run", when);
+    const char *home = udir_home();
+    size_t hl = strlen(home);
+    int tilde = hl > 1 && !strncmp(p->path, home, hl) && p->path[hl] == '/';
+    snprintf(path, sizeof path, "%s%s", tilde ? "~" : "", p->path + (tilde ? hl : 0));
+    g_rpage.title = title;
+    g_rpage.meta = meta;
+    g_rpage.path = path;
+    g_rpage.pic = page_picture(p);
+    g_rpage.hero_a = p->dos ? ugfx_rgb(0x2B, 0x22, 0x42) : ugfx_rgb(0x3A, 0x47, 0x60);
+    g_rpage.hero_b = p->dos ? ugfx_rgb(0x10, 0x11, 0x20) : ugfx_rgb(0x1C, 0x22, 0x30);
+    g_rpage.run = p->ok || p->dos || !p->checked ? page_item(&g_run) : 0;
+    g_rpage.more = page_item(&g_dots);
+    g_run.disabled = !runnable(p);               // it cannot start without the file
+    if (p->dos) dos_chips(p);
+    else if (p->ok) win_chips(p);
+    notices(p);
+    fill_cards(p, fresh);
+    int n = g_prog[p->entry].others;
+    if (n) {
+        snprintf(others, sizeof others, "Other programs in this folder (%d)", n);
+        g_rpage.link[g_rpage.nlink++] = (struct rpage_link){ others, ACT_OTHERS };
+    }
+    if (p->ok) g_rpage.link[g_rpage.nlink++] = (struct rpage_link){ "Its INI file", ACT_INI };
+    if (p->ok || p->dos)
+        g_rpage.link[g_rpage.nlink++] = (struct rpage_link){ g_drives_open ? "Hide drives and CD" : "Drives and CD...",
+                                                              ACT_DRIVES };
+}
+
+static void page_opened(const struct prog *p) {
+    (void)p;
+    g_drives_open = 0;
+    g_page_unsaved = 20;                         // a second: arrowing down the list writes once, where it stops
+    uui_scrollview_set_offset(&g_scroll, 0);
+    uui_helptip_close(&g_help);
+    fill_settings();
+    page_fill(page_prog(), 1);
+}
+
+static void save_shown_page(void) {
+    g_page_unsaved = 0;
+    char *v = g_page ? conf_path(g_page) : 0;
+    if (v) uconf_set(LAUNCHER_CONF, "page", v);
+    free(v);
+    if (!g_page) uconf_unset(LAUNCHER_CONF, "page");
+}
+
+static void fill_page(void) {
+    fill_settings();
+    page_fill(cur(), 0);
+}
+
 static const struct prog *g_pick_prog;       // whose drive C: the chooser is for
 static void prog_drive_c(const char *path) {
     for (int i = 0; i < g_nprog; i++)
         if (&g_prog[i] == g_pick_prog) set_prog_drive_c(g_pick_prog, path);
-    fill_panel();
+    fill_page();
 }
 
 static void pick_folder(int why, int row, const char *title, const char *start);
 static void pick_image(int why, int row, const char *title, const char *start);
 
-// The panel's Its CD list, or its letter, changed.
+// The page's Its CD list, or its letter, changed.
 static void cd_chosen(int letter_changed) {
     const struct prog *p = cur();
     if (!p) return;
@@ -1660,10 +2201,10 @@ static void cd_chosen(int letter_changed) {
         default: break;
         }
     }
-    fill_panel();
+    fill_page();
 }
 
-// The panel's Drive C: list changed.
+// The page's Drive C: list changed.
 static void drive_c_chosen(void) {
     const struct prog *p = cur();
     int sel = uui_dropdown_selected(&g_ddc);
@@ -1679,7 +2220,7 @@ static void drive_c_chosen(void) {
         break;
     default: break;
     }
-    fill_panel();
+    fill_page();
 }
 
 // --- actions --------------------------------------------------------------------
@@ -1833,22 +2374,57 @@ static int folders_same(const struct w16_folder *f, int n) {
     return 1;
 }
 
+// The sidebar for a list of programs read anew; a page whose program is gone gives way to All.
+// One on a disc image not mounted yet waits for it, still the page the next start opens.
+static char *g_page_wait;
+static void relist(void) {
+    if (g_page && !page_prog()) {
+        char *wait = g_unmounted ? g_page : 0;
+        if (wait) g_page = 0;
+        choose(-1);
+        if (wait) { g_page_unsaved = 0; g_page_wait = wait; }
+    }
+    build_sidebar();
+}
+
+static void stop_waiting(void) { free(g_page_wait); g_page_wait = 0; }
+
+// The mounted disc's page, unless something was opened meanwhile.
+static void page_waited(void) {
+    for (int i = 0; g_page_wait && !g_page && i < g_nprog; i++)
+        if (!strcmp(g_prog[i].path, g_page_wait)) {
+            show_page(&g_prog[i]);               // ends the wait
+            select_current();
+        }
+}
+
 // The launcher's folders changed: saved, and everything shown from them redone.
+// The folder listed, found again by its path: moved, removed, or among others now.
+static void list_follow(void) {
+    if (g_list_id < 0 || is_drive_id(g_list_id) || is_cat_id(g_list_id)) return;
+    g_list_id = -1;
+    for (int i = 0; i < g_nfolders; i++)
+        if (!strcmp(g_folders[i].path, str(g_list_path))) g_list_id = i;
+}
+
 static void folders_changed(int select) {
+    list_follow();
     w16_folders_save(g_folders, g_nfolders);
     groups_follow();
     find_programs();
-    build_sidebar();
-    select_folder(select);
+    relist();
+    if (select >= 0) choose(select);
     build_view();
-    fill_panel();
+    fill_page();
 }
 
 // Which folder a Folder command is for: the one right-clicked, else the
 // sidebar's choice (-1 for All programs).
 static int g_ctx_folder = -1;
-static int g_ctx_sys;                        // ...its row's section
-static int target_folder(void) { return g_ctx_folder >= 0 ? g_ctx_folder : id_base(uui_tree_selected_id(&g_side)); }
+static int target_folder(void) {
+    const struct prog *p = page_prog();
+    return g_ctx_folder >= 0 ? g_ctx_folder : p ? p->folder : g_list_id;
+}
 
 // --- choosing a folder, for whichever asked ----------------------------------------
 
@@ -1921,9 +2497,10 @@ static void add_dll(const char *from) {
     if (r != UFILEOP_OK) return;
     recheck(p);
     p->bad_copy = 0;
+    build_sidebar();
     for (int i = 0; i < p->nneeds; i++) p->bad_copy |= !strcasecmp(p->needs[i], need);
     ulogf("retrolauncher: needs %s: %d%s\n", file_name(p->path), p->nneeds, p->bad_copy ? ", the copy unusable" : "");
-    fill_panel();
+    fill_page();
 }
 
 static void chosen(void *ctx, const char *path) {
@@ -1972,7 +2549,7 @@ static void chosen(void *ctx, const char *path) {
     case PICK_PROG_CD: case PICK_PROG_CD_IMAGE:
         for (int i = 0; i < g_nprog; i++)
             if (&g_prog[i] == g_pick_prog) set_prog_cd(g_pick_prog, path, 0);
-        fill_panel();
+        fill_page();
         break;
     case PICK_DLL: add_dll(path); break;
     }
@@ -2044,7 +2621,6 @@ static void drive_kind_menu(int change) {
 enum { ASK_FOLDER, ASK_OPT_FOLDER, ASK_CAT_RENAME, ASK_CAT_NEW, ASK_CAT_SUB, ASK_PROG };
 static int g_ask_kind;
 static char *g_ask_path;                     // the program, or the category, by path: the list may change under the dialog
-static int g_ask_sys;                        // the section a category's row was in
 
 // Category path `parent`/`name` (`name` alone at the top), allocated.
 static char *cat_join(const char *parent, size_t plen, const char *name) {
@@ -2053,12 +2629,12 @@ static char *cat_join(const char *parent, size_t plen, const char *name) {
     return out;
 }
 
-// Category `path` chosen in section `sys`, the closed ones above it opened, and listed.
-static void show_cat(int sys, const char *path) {
+// Category `path` chosen, the closed ones above it opened, and listed.
+static void show_cat(const char *path) {
     int c = rcat_find(path, strlen(path));
-    select_folder_in(sys, c >= 0 ? CAT_ID0 + c : -1);
+    choose(c >= 0 ? CAT_ID0 + c : -1);
     build_view();
-    fill_panel();
+    fill_page();
 }
 
 // A name is kept in a settings file, where '#' starts a comment: one would cut it short. A category's
@@ -2101,7 +2677,11 @@ static void renamed(void *ctx, const char *name) {
         break;
     case ASK_FOLDER:
         if (g_pick_row >= 0 && g_pick_row < g_nfolders) {
+            // The folder is one game: the name is the game's, whatever its program was called before.
+            struct prog *game = folder_game(g_pick_row);
+            if (game && !strcmp(name, prog_title(game))) break;   // left as it was
             set_owned(&g_folders[g_pick_row].name, name);
+            if (game && game->custom && game->custom[0]) w16_prog_set_name(game->path, "");
             folders_changed(g_pick_row);
         }
         break;
@@ -2110,7 +2690,7 @@ static void renamed(void *ctx, const char *name) {
         if (to && strcmp(to, g_ask_path)) {
             rcat_move(g_folders, g_nfolders, g_ask_path, to);
             folders_changed(-1);
-            show_cat(g_ask_sys, to);
+            show_cat(to);
             ulogf("retrolauncher: renamed category %s to %s\n", g_ask_path, to);
         }
         free(to);
@@ -2121,7 +2701,7 @@ static void renamed(void *ctx, const char *name) {
         if (to) {
             int added = rcat_add_empty(to) == 1;  // one there already is chosen instead
             build_sidebar();
-            show_cat(g_ask_sys, to);
+            show_cat(to);
             if (added) ulogf("retrolauncher: new category %s\n", to);
         }
         free(to);
@@ -2143,8 +2723,9 @@ static void renamed(void *ctx, const char *name) {
                 g_prog[i].custom = own;
                 if (w16_prog_set_name(g_ask_path, name) == 0) set_str(&g_prog[i].custom, name);
                 else ulogf("retrolauncher: %s's name could not be saved\n", g_ask_path);
+                build_sidebar();
                 build_view();
-                fill_panel();
+                fill_page();
                 ulogf("retrolauncher: named %s \"%s\"\n", file_name(g_ask_path), prog_title(&g_prog[i]));
             }
         break;
@@ -2157,8 +2738,11 @@ static void rename_folder(int opt, int row) {
     if (uui_nameask_is_open(&g_ask)) return;
     g_ask_kind = opt ? ASK_OPT_FOLDER : ASK_FOLDER;
     g_pick_row = row;
-    uui_nameask_open(&g_ask, g_app, "Rename folder", "Shown in the list as (empty: the folder's own name)",
-                     folder_label(f), "Rename", name_check, renamed, 0);
+    // A folder that is one game shows the game's name: that is the one changed.
+    const struct prog *game = opt ? 0 : folder_game(row);
+    uui_nameask_open(&g_ask, g_app, game ? "Rename" : "Rename folder",
+                     "Shown in the list as (empty: the folder's own name)", game ? prog_title(game) : folder_label(f),
+                     "Rename", name_check, renamed, 0);
 }
 
 // A category's or a program's name, asked for; `row` the folder it is about, `path` the program or category.
@@ -2627,7 +3211,8 @@ static const struct uui_builder_name NAMES[] = {
     { "sort_standins", CMD_SORT0 + COL_STANDINS }, { "sort_last", CMD_SORT0 + COL_LAST },
     { "sort_status", CMD_SORT0 + COL_STATUS },   { "sort_folder", CMD_SORT0 + COL_FOLDER },
     { "sort_description", CMD_SORT0 + COL_DESC },
-    { "sort_asc", CMD_SORT_ASC },     { "sort_desc", CMD_SORT_DESC },     { "panel", CMD_PROPS },
+    { "sort_asc", CMD_SORT_ASC },     { "sort_desc", CMD_SORT_DESC },     { "make_main", CMD_MAKE_MAIN },
+    { "separate", CMD_SEPARATE },     { "one_entry", CMD_ONE_ENTRY },
     { "add", CMD_ADD },               { "change", CMD_CHANGE },           { "rename", CMD_RENAME },
     { "category", CMD_CATMENU },      { "up", CMD_UP },                   { "down", CMD_DOWN },
     { "remove", CMD_REMOVE },         { "subcat", CMD_SUBCAT },           { "move_to", CMD_MOVEMENU },
@@ -2677,6 +3262,7 @@ static void cat_menu_follow(void) {
     build_cat_menu();
     patch_cats((struct uui_menu_item *)g_bar_rows, g_bar_n);
     patch_cats(g_cat_ctx, g_cat_ctx_n);
+    patch_cats((struct uui_menu_item *)g_run_rows, g_run_n);
 }
 // retrolauncher.ui's `options #options`, its rows bound to w16prefs.c's
 // table; the font card, the sound table, the two lists and the Screen
@@ -2740,23 +3326,20 @@ static void open_options(void) {
 // --- dragging in the sidebar: folders and categories (the maintainer's picks, 2026-12-10; nested 2026-12-11) --
 //
 // A folder's or a category's row is dragged into a gap -- the gap saying where it goes and in which category --
-// or ONTO a category's row (open or closed): in it, at its end. A category takes everything below it along, its
-// folders as one block, and never goes into itself or below itself. The list's order is the folders' order in
-// win16.conf. A row's id says what it is; -1 is both All Windows programs and "no row" at an end of a gap, told
-// apart by the row on its other side.
+// or ONTO a category's row (open or closed): in it, at its end. A game's row is its folder's. A category takes
+// everything below it along, its folders as one block, and never goes into itself or below itself. The list's
+// order is the folders' order in win16.conf. A row's id says what it is; -1 is both All programs and "no row" at
+// an end of a gap, told apart by which side of the gap it is.
 //
 // WHICH CATEGORY A GAP IS IN: under a row deeper than the one below the gap -- the last row of an open category,
 // however nested -- it is the end of that row's category (the innermost open one); otherwise it is just before
 // the lower row, in that row's category.
-enum { ROW_NONE, ROW_HEAD, ROW_ALL, ROW_FOLDER, ROW_CAT, ROW_DRIVE };
+enum { ROW_NONE, ROW_FOLDER, ROW_CAT, ROW_DRIVE, ROW_PROG };
 
 static int row_kind(int id) {
-    if (id == -2 || id == -3) return ROW_HEAD;
-    int base = id_base(id);
-    if (base == -1) return ROW_ALL;
-    if (base >= 0 && base < g_nfolders) return ROW_FOLDER;
-    if (is_cat_id(base)) return ROW_CAT;
-    return is_drive_id(base) ? ROW_DRIVE : ROW_NONE;
+    if (id >= 0 && id < g_nfolders) return ROW_FOLDER;
+    if (is_cat_id(id)) return ROW_CAT;
+    return is_drive_id(id) ? ROW_DRIVE : prog_of_id(id) ? ROW_PROG : ROW_NONE;
 }
 
 static int side_can_drag(void *ctx, int id) {
@@ -2766,65 +3349,58 @@ static int side_can_drag(void *ctx, int id) {
 
 // The category a folder's or a category's row is in (-1 the top), and the row's depth.
 static int row_parent(int id) {
-    int b = id_base(id);
-    if (row_kind(id) == ROW_CAT) return rcat_parent(b - CAT_ID0);
-    const char *c = folder_cat(b);
+    if (row_kind(id) == ROW_CAT) return rcat_parent(id - CAT_ID0);
+    const char *c = folder_cat(id);
     return row_kind(id) == ROW_FOLDER && c[0] ? rcat_find(c, strlen(c)) : -1;
 }
 
 static int row_depth(int id) {
     for (int i = 0; i < g_side.count; i++)
-        if (g_rows[i].id == id) return g_rows[i].kind == UUI_TREE_HEADER ? 0 : g_rows[i].depth;
+        if (g_rows[i].id == id) return g_rows[i].depth;
     return 0;
 }
 
 // The list position after category `c`'s folders -- the folder to go before, -1 the end. An empty category's
-// is the one it is in's; the top's is the end.
-// Is folder j listed in section `sys` (any section when sys < 0)?
-static int shown_in(int j, int sys) {
-    return sys < 0 || (j < g_side_slots && (g_side_in[j] & (sys == SYS_DOS ? IN_DOS : IN_WIN)));
-}
-
-// A gap counts only the folders its SECTION lists: a category's row there sits at its first folder listed
-// there, and a folder only the other section lists is no landmark for where a drop shows.
-static int cat_end_in(int c, int sys) {
+// is the one it is in's; the top's is the end. A gap (`shown` 1) counts only the folders the sidebar lists: one
+// the system filter hides is no landmark for where a drop shows.
+static int cat_end_of(int c, int shown) {
     for (; c >= 0; c = rcat_parent(c))
         for (int j = g_nfolders - 1; j >= 0; j--)
-            if (shown_in(j, sys) && rcat_under(folder_cat(j), rcat_path(c))) return j + 1 < g_nfolders ? j + 1 : -1;
+            if ((!shown || folder_shown(j)) && rcat_under(folder_cat(j), rcat_path(c))) return j + 1 < g_nfolders ? j + 1 : -1;
     return -1;
 }
-static int cat_end(int c) { return cat_end_in(c, -1); }
+static int cat_end(int c) { return cat_end_of(c, 0); }
 
 // The list position just after row `id` (a folder, or a category's block)...
 static int after_row(int id) {
-    int k = row_kind(id), b = id_base(id);
-    if (k == ROW_FOLDER) return b + 1 < g_nfolders ? b + 1 : -1;
-    if (k == ROW_CAT) return cat_end_in(b - CAT_ID0, id_sys(id));
-    return k == ROW_ALL && g_nfolders ? 0 : -1;
+    if (row_kind(id) == ROW_FOLDER) return id + 1 < g_nfolders ? id + 1 : -1;
+    if (row_kind(id) == ROW_CAT) return cat_end_of(id - CAT_ID0, 1);
+    return id == -1 && g_nfolders ? 0 : -1;
 }
 
-// ...and just before it: -2 when no folder is there to go before (an empty category, a drive, a heading).
+// ...and just before it: -2 when no folder is there to go before (an empty category, a drive).
 static int before_row(int id) {
-    int k = row_kind(id), b = id_base(id), sys = id_sys(id);
-    if (k == ROW_FOLDER) return b;
-    for (int j = 0; k == ROW_CAT && j < g_nfolders; j++)
-        if (shown_in(j, sys) && rcat_under(folder_cat(j), cat_of_id(b))) return j;
+    if (row_kind(id) == ROW_FOLDER) return id;
+    for (int j = 0; row_kind(id) == ROW_CAT && j < g_nfolders; j++)
+        if (folder_shown(j) && rcat_under(folder_cat(j), cat_of_id(id))) return j;
     return -2;
 }
+
+// Is row `id` a game in no category: one of the rows the sidebar lists before every heading?
+static int is_top_game(int id) { return row_kind(id) == ROW_FOLDER && !folder_cat(id)[0] && folder_game(id); }
 
 // Where a gap puts what is dropped: before folder *at (-1: the list's end), in category *into (-1 none).
 // 0 when the gap is no place for `from`.
 static int gap_place(int from, int after, int before, int *at, int *into) {
-    int sys = id_sys(from);
-    // The gap above the Windows heading, after a heading or between drives: not a place. -1 above is All Windows
-    // programs unless the heading is below it.
-    if (row_kind(after) == ROW_HEAD || row_kind(after) == ROW_DRIVE || (after == -1 && before == -2)) return 0;
-    if (after != -1 && id_sys(after) != sys) return 0;
-    if (before != -1 && row_kind(before) != ROW_HEAD && id_sys(before) != sys) return 0;
-    if (after == -1 && sys != SYS_WIN) return 0;
+    // Among a folder's own programs, or between the drives, is no place; under its last one is after the folder.
+    if (row_kind(before) == ROW_PROG || row_kind(after) == ROW_DRIVE) return 0;
+    if (row_kind(after) == ROW_PROG) after = prog_of_id(after)->folder;
+    if (is_drive_id(after)) return 0;
+    if (after == -1 && before == -1) return 0;           // nothing but All
     int ka = row_kind(after), kb = row_kind(before);
     int da = ka == ROW_FOLDER || ka == ROW_CAT ? row_depth(after) : 0;
     int db = kb == ROW_FOLDER || kb == ROW_CAT ? row_depth(before) : 0;
+    if (before == -1 && after != -1 && da == 0 && ka == ROW_NONE) return 0;
     if (da > db) {                                       // under an open category's last row: at its end
         *into = row_parent(after);
         *at = after_row(after);
@@ -2833,9 +3409,15 @@ static int gap_place(int from, int after, int before, int *at, int *into) {
         *at = before_row(before);
         if (*at == -2) *at = after_row(after);
     }
+    // At the top the games come before the headings whatever the folders' order: a drop that would show
+    // somewhere else than its gap is refused.
+    if (*into < 0) {
+        int game = row_kind(from) == ROW_FOLDER && folder_game(from);
+        if (game ? !(after == -1 || is_top_game(after) || is_top_game(before)) : is_top_game(before)) return 0;
+    }
     // A category never goes into itself or below itself, nor onto another of its name.
     if (row_kind(from) != ROW_CAT) return 1;
-    const char *c = cat_of_id(id_base(from));
+    const char *c = cat_of_id(from);
     return (*into < 0 || !rcat_under(rcat_path(*into), c)) && !cat_clash(c, *into);
 }
 
@@ -2845,15 +3427,13 @@ static int side_can_insert(void *ctx, int from, int after, int before) {
     return side_can_drag(0, from) && gap_place(from, after, before, &at, &into);
 }
 
-// A folder or a category onto a category's row in its own section: in it -- a category not into itself or
-// anything below it.
+// A folder or a category onto a category's row: in it -- a category not into itself or anything below it.
 static int side_can_drop_on(void *ctx, int from, int onto) {
     (void)ctx;
-    if (row_kind(onto) != ROW_CAT || id_sys(from) != id_sys(onto)) return 0;
+    if (row_kind(onto) != ROW_CAT) return 0;
     if (row_kind(from) == ROW_FOLDER) return 1;
-    const char *c = cat_of_id(id_base(from));
-    return row_kind(from) == ROW_CAT && !rcat_under(cat_of_id(id_base(onto)), c) &&
-           !cat_clash(c, id_base(onto) - CAT_ID0);
+    const char *c = cat_of_id(from);
+    return row_kind(from) == ROW_CAT && !rcat_under(cat_of_id(onto), c) && !cat_clash(c, onto - CAT_ID0);
 }
 
 static int in_list(const int *mv, int n, int i) {
@@ -2887,11 +3467,12 @@ static int folders_place(const int *mv, int n, int at, const char *cat) {
 }
 
 // Category `from_path` and everything below it put in category `into` (-1 the top) -- its folders as one block
-// before folder `at` (-1 the end) -- and chosen in section `sys` (through a closed category it went into). Drag
-// and Move to; nothing when `into` is it or below it.
-static void cat_place(int sys, const char *from_path, int into, int at) {
+// before folder `at` (-1 the end). Drag and Move to; nothing when `into` is it or below it. What the window
+// shows stays: arranging the list opens nothing.
+static void cat_place(const char *from_path, int into, int at) {
     const char *in = into >= 0 ? rcat_path(into) : "";
     char *from = strdup(from_path), *to = from ? cat_join(in, strlen(in), rcat_leaf(from)) : 0;
+    char *listed_cat = is_cat_id(g_list_id) ? strdup(cat_of_id(g_list_id)) : 0;
     int *mv = malloc(sizeof *mv * (size_t)(g_nfolders ? g_nfolders : 1)), n = 0;
     if (from && to && mv && !rcat_under(in, from)) {
         for (int j = 0; j < g_nfolders; j++)
@@ -2900,12 +3481,16 @@ static void cat_place(int sys, const char *from_path, int into, int at) {
         if (strcmp(from, to)) rcat_move(g_folders, g_nfolders, from, to);
         ulogf("retrolauncher: moved category %s to %s\n", from, to);
         folders_changed(-1);
-        int c = rcat_find(to, strlen(to));
-        if (c >= 0 && select_shown(sys, CAT_ID0 + c)) {
+        // The category listed was this one: under its new path it still is.
+        if (listed_cat && !strcmp(listed_cat, from) && !g_page) {
+            int c = rcat_find(to, strlen(to));
+            if (c >= 0) g_list_id = CAT_ID0 + c;
+            build_sidebar();
             build_view();
-            fill_panel();
+            fill_page();
         }
     }
+    free(listed_cat);
     free(mv);
     free(from);
     free(to);
@@ -2920,30 +3505,21 @@ static void side_dropped(void) {
         int onto = uui_tree_drop_id(&g_side);
         from = uui_tree_drop_from(&g_side);
         if (!side_can_drop_on(0, from, onto)) return;
-        into = id_base(onto) - CAT_ID0;
+        into = onto - CAT_ID0;
         at = cat_end(into);                              // at its end
     }
-    int sys = id_sys(from), b = id_base(from);
     if (row_kind(from) == ROW_CAT) {
-        cat_place(sys, cat_of_id(b), into, at);
+        cat_place(cat_of_id(from), into, at);
         return;
     }
-    // A folder, chosen where it went in the section it was dragged in -- through a closed category it went into.
     char *cat = strdup(into >= 0 ? rcat_path(into) : "");
-    int to = cat ? folders_place(&b, 1, at, cat) : -1;
+    int to = cat ? folders_place(&from, 1, at, cat) : -1;
     if (to >= 0) {
         ulogf("retrolauncher: dropped folder %s in %s\n", folder_label(&g_folders[to]), cat[0] ? cat : "none");
         folders_changed(-1);
-        if (select_shown(sys, to)) {
-            build_view();
-            fill_panel();
-        }
     }
     free(cat);
 }
-
-// Which section a Folder command's row is in: the one right-clicked, else the sidebar's choice.
-static int target_sys(void) { return g_ctx_folder >= 0 ? g_ctx_sys : cur_sys(); }
 
 // The Folder menu's commands on the folder (or category) they are for -- target_folder().
 static void folder_command(int cmd) {
@@ -2953,12 +3529,14 @@ static void folder_command(int cmd) {
     case CMD_CHANGE: if (folder) pick_folder(PICK_CHANGE, f, "Choose the folder", g_folders[f].path); break;
     case CMD_RENAME:
         if (folder) rename_folder(0, f);
-        else if (cat) { g_ask_sys = target_sys(); ask_name(ASK_CAT_RENAME, -1, cat_of_id(f)); }
+        else if (cat) ask_name(ASK_CAT_RENAME, -1, cat_of_id(f));
         break;
-    case CMD_SUBCAT: if (cat) { g_ask_sys = target_sys(); ask_name(ASK_CAT_SUB, -1, cat_of_id(f)); } break;
+    case CMD_SUBCAT: if (cat) ask_name(ASK_CAT_SUB, -1, cat_of_id(f)); break;
     case CMD_UP: case CMD_DOWN: {
         int j = sibling(f, cmd == CMD_UP ? -1 : 1);
-        if (j >= 0) folders_changed(folders_move(g_folders, g_nfolders, f, j - f));
+        if (j < 0) break;
+        folders_move(g_folders, g_nfolders, f, j - f);
+        folders_changed(-1);
         break;
     }
     case CMD_CAT_NEW: if (folder) ask_name(ASK_CAT_NEW, f, 0); break;
@@ -2968,38 +3546,59 @@ static void folder_command(int cmd) {
         folders_changed(-1);
         break;
     case CMD_MOVE_TOP:                           // where it is already: nothing moves
-        if (cat && rcat_parent(f - CAT_ID0) >= 0 && !cat_clash(cat_of_id(f), -1)) cat_place(target_sys(), cat_of_id(f), -1, -1);
+        if (cat && rcat_parent(f - CAT_ID0) >= 0 && !cat_clash(cat_of_id(f), -1)) cat_place(cat_of_id(f), -1, -1);
         break;
     default:
         if (folder && (cmd == CMD_CAT_NONE || (cmd >= CMD_CAT0 && cmd < CMD_CAT0 + rcat_count()))) {
             set_owned(&g_folders[f].cat, cmd == CMD_CAT_NONE ? "" : rcat_path(cmd - CMD_CAT0));
-            folders_changed(f);
+            folders_changed(-1);
+            if (open_to(f)) build_sidebar();     // where it went is seen
         } else if (cat && cmd >= CMD_MOVE0 && cmd < CMD_MOVE0 + rcat_count()) {   // Move to: at the category's end
             int to = cmd - CMD_MOVE0;
             if (rcat_parent(f - CAT_ID0) != to && !cat_clash(cat_of_id(f), to))
-                cat_place(target_sys(), cat_of_id(f), to, cat_end(to));
+                cat_place(cat_of_id(f), to, cat_end(to));
         }
         break;
     }
 }
 
+// "Make this the main program", "Show each program here", "One entry for this folder": kept, and the list again.
+static unsigned item_flags(int code);
+static void entry_command(const struct prog *p, int cmd) {
+    if (item_flags(cmd) & UUI_MI_DISABLED) return;
+    char *path = strdup(p->path);
+    int f = p->folder;
+    main_set(g_folders[f].path, cmd == CMD_SEPARATE ? "*" : file_name(p->path));
+    set_closed(f, 0);
+    relist();
+    build_view();
+    if (path && cmd == CMD_ONE_ENTRY && folder_game(f)) show_page(folder_game(f));
+    ulogf("retrolauncher: %s %s\n", cmd == CMD_SEPARATE ? "separate programs in" : "one entry for",
+          folder_label(&g_folders[f]));
+    free(path);
+}
+
 static void command(struct uapp *a, int cmd) {
     struct prog *p = cur();
     switch (cmd) {
+    case CMD_MAKE_MAIN: case CMD_SEPARATE: case CMD_ONE_ENTRY: if (p) entry_command(p, cmd); break;
     case CMD_RUN:     if (runnable(p)) run(p->path); break;
     case CMD_RUN_TRACE: if (p && p->ok && !p->nneeds) run_as(p->path, RUN_TRACE); break;
     case CMD_RUN_SKIP:  if (p && p->ok && !p->nneeds) run_as(p->path, RUN_SKIP); break;
     case CMD_PROMPT:  if (p && p->dos) open_prompt(p); break;
     case CMD_CALLS:   if (p && p->ok) show_calls(p->path); break;
-    case CMD_PROPS:   g_panel = !g_panel; break;
     case CMD_VIEW_ICONS: case CMD_VIEW_DETAILS: set_details(cmd == CMD_VIEW_DETAILS); break;
     case CMD_SORT_ASC: case CMD_SORT_DESC: g_sort_desc = cmd == CMD_SORT_DESC; build_view(); save_state(); log_list("sort"); break;
     case CMD_ADD:    pick_folder(PICK_ADD, -1, "Add a folder of programs", udir_home()); break;
-    case CMD_PROG_RENAME: if (p) ask_name(ASK_PROG, -1, p->path); break;
+    // A game that is its whole folder is named by it, as its category menu's Rename... does.
+    case CMD_PROG_RENAME:
+        if (p && p->solo) rename_folder(0, p->folder);
+        else if (p) ask_name(ASK_PROG, -1, p->path);
+        break;
     case CMD_REFRESH: {
         char *keep = p ? strdup(p->path) : 0;
         find_programs();
-        build_sidebar();                         // a CD-ROM drive's row comes and goes with its folder
+        relist();                                // a CD-ROM drive's row comes and goes with its folder
         build_view_keep(keep);
         free(keep);
         break;
@@ -3008,571 +3607,88 @@ static void command(struct uapp *a, int cmd) {
     case CMD_INSTALL: uapp_spawn(a, WININSTALL_BIN, 0); break;
     default:
         if (cmd >= CMD_SORT0 && cmd < CMD_SORT0 + COL_COUNT) { g_sort = cmd - CMD_SORT0; build_view(); save_state(); log_list("sort"); }
-        folder_command(cmd);
+        if (cmd >= CMD_OTHER0 && cmd < CMD_OTHER0 + g_nprog) { show_page(&g_prog[cmd - CMD_OTHER0]); select_current(); }
+        else folder_command(cmd);
         break;
     }
     g_ctx_folder = -1;
-    fill_panel();
+    fill_page();
 }
 
 // --- drawing --------------------------------------------------------------------------
 
+static int tile_pad(void) { return ugfx_px(10); }
+static int tile_h(void) { return ugfx_px(118); }
 static void tile(struct ugfx_surface *s, void *ctx, int index, int x, int y, int w, int h, int state) {
     (void)ctx;
     (void)h;
     const struct prog *p = &g_prog[g_view[index]];
-    int sel = state & UUI_GRID_SELECTED, lh = ugfx_char_h();
-    uint32_t ink = UTHEME_TEXT, ground = sel ? UTHEME_SELECTION : uui_grid_c_bg(&g_grid);
-    int ix = x + (w - 32) / 2, iy = y + lh / 2;
-    if (p->iw) ugfx_blit_alpha(s, ix + (32 - p->iw) / 2, iy + (32 - p->ih) / 2, p->iw, p->ih, p->icon, p->iw);
-    else {
-        const struct uimg *ico = icon_get(p->dos ? retro_dos_icon(p->path) : "win16", 32);
-        if (ico) ugfx_blit_alpha(s, ix, iy, ico->w, ico->h, ico->px, ico->w);
-    }
-    uint32_t badge = badge_of(p);
-    ugfx_fill_rect(s, ix + 28, iy + 28, 9, 9, ground);
-    ugfx_fill_rect(s, ix + 29, iy + 29, 7, 7, badge);
-    int ty = iy + 32 + lh / 3;
-    int tw = ugfx_text_width(prog_title(p));
-    ugfx_draw_string_clipped(s, x + (tw < w ? (w - tw) / 2 : 2), ty, w - 4, prog_title(p), ink, ground);
+    int lh = ugfx_char_h(), pad = tile_pad(), th = tile_h(), tw = w - 2 * pad, tx = x + pad, ty = y + pad;
+    static struct uimg pic;                      // the cell being drawn's
+    rpage_tile(s, tx, ty, tw, th, ugfx_px(6), state & UUI_GRID_HOT);
+    const struct uimg *ico = big_picture(p, ugfx_px(64), &pic);
+    if (ico) ugfx_blit_alpha(s, tx + (tw - ico->w) / 2, ty + (th - ico->h) / 2, ico->w, ico->h, ico->px, ico->w);
+    ty += th + ugfx_px(8);
+    const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
+    ugfx_draw_string_elided(s, tx, ty, tw, prog_title(p), UTHEME_TEXT, UGFX_TRANSPARENT);
+    ugfx_set_font(was);
     char st[48];
     status_text(p, st, sizeof st);
-    int sw = ugfx_text_width(st);
-    ugfx_draw_string_clipped(s, x + (sw < w ? (w - sw) / 2 : 2), ty + lh, w - 4, st,
-                             uui_state_bg(UTHEME_TEXT, UUI_STATE_DISABLED), ground);
+    ty += lh + ugfx_px(1);
+    int bad = p->checked && (p->nneeds || p->last == 2), dot = bad ? ugfx_px(8) : 0;   // only what needs a look
+    if (dot) uui_fill_round_rect(s, tx, ty + (lh - dot) / 2, dot, dot, UUI_CAPSULE, badge_of(p));
+    int sx = tx + (dot ? dot + ugfx_px(6) : 0);
+    ugfx_draw_string_elided(s, sx, ty, tx + tw - sx, st, uui_state_bg(UTHEME_TEXT, UUI_STATE_DISABLED),
+                            UGFX_TRANSPARENT);
 }
 
-static void line(struct ugfx_surface *s, int x, int *y, int w, const char *t, uint32_t col) {
-    ugfx_draw_string_clipped(s, x, *y, w, t, col, UTHEME_PANEL_BG);
-    *y += ugfx_char_h() + 3;
+// "Other programs in this folder": every program of the game's folder but the one shown; choosing one shows it.
+static void others_menu(void) {
+    static struct uui_menu_item *rows;           // the open menu points at them
+    const struct prog *p = page_prog();
+    struct uui_menu_item *g = p ? realloc(rows, sizeof *g * (size_t)(g_nprog + 1)) : 0;
+    int n = 0;
+    if (!g) return;
+    rows = g;
+    for (int i = 0; i < g_nprog; i++)
+        if (g_prog[i].entry == p->entry && &g_prog[i] != p)
+            rows[n++] = (struct uui_menu_item)UUI_MENU(file_name(g_prog[i].path), CMD_OTHER0 + i, 0);
+    for (int i = 0; n && i < g_rpage.nhot; i++)
+        if (g_rpage.hot[i].act == ACT_OTHERS)
+            uapp_context_menu(g_app, rows, n, g_rpage.hot[i].x, g_rpage.hot[i].y + g_rpage.hot[i].h);
 }
 
-static int g_dd_y[NSET], g_ddc_y, g_dcd_y, g_dcl_y, g_dos_y[NDOS];
-#define ROW_OFF (-(1 << 20))                 // a settings row this program does not have: never in view
-static struct uui_stackbar g_bar;            // works, partly, missing
-
-// Each "Partly there" row's Why? link and each "Missing:" line's What?,
-// where they were last drawn: an x span for each word, a y per link
-// (allocated: the stand-ins' first, then the missing calls', then the
-// calls answered 0 last run); the press that armed one.
-static int g_why_x, g_why_w, g_what_x, g_what_w, *g_why_y, g_why_n, g_why_armed = -1;
-static int g_zero_at = -1;                   // the "Answered 0 last run" heading, in content pixels
-static int ini_w(void);
-static int g_ini_y = -1;                     // the INI file's two lines, where last drawn
-
-// Each setting's ? (ui/uui_helptip.h), where it was last drawn: a row's caption, and the button's
-// top-left; its key is its place here. The panel's rows are a fixed set (draw_details()'s `rows`).
-#define NHELP 32
-static struct uui_helptip g_help;
-static int view_y(void);
-static int view_h(void);
-static struct { const char *cap; int x, y; } g_helps[NHELP];
-static int g_nhelp;
-
-// The ? at (cx, cy), or -1.
-static int help_at(int cx, int cy) {
-    int d = uui_helptip_size();
-    if (cy < view_y() || cy >= view_y() + view_h()) return -1;
-    for (int i = 0; i < g_nhelp; i++)
-        if (cx >= g_helps[i].x - 2 && cx < g_helps[i].x + d + 2 && cy >= g_helps[i].y - 2 && cy < g_helps[i].y + d + 2)
-            return i;
-    return -1;
-}
-
-static void draw_link(struct ugfx_surface *s, int x, int y, int w, const char *word, int armed) {
-    uint32_t link = armed ? UTHEME_TEXT : UTHEME_ACCENT;
-    ugfx_draw_string_clipped(s, x, y, w, word, link, UTHEME_PANEL_BG);
-    ugfx_fill_rect(s, x, y + ugfx_char_h() - 1, w, 1, link);
-}
-
-// THE PANEL SCROLLS ABOVE A FOOTER that holds Run and the calls button --
-// the "Retro Launcher details scroll" canvas's B. It is drawn by hand, its
-// dropdowns placed over it, so the scrolling is the panel's own: an
-// offset, a clip, the shared bar (uui_sbar), and a dropdown shown only
-// while all of it is in view.
-static int g_panel_for = -1;                 // the grid row the panel was last scrolled for
-static int g_pscroll, g_pcontent_h;          // pixels scrolled; how tall the content was last drawn
-static struct uui_sbar g_psb;
-
-static int footer_h(void) { return ugfx_char_h() + ugfx_char_w() * 3; }
-static int view_y(void) { return g_py; }
-static int view_h(void) { return g_ph - footer_h(); }
-static int row_h(void) { return ugfx_char_h() + ugfx_char_w(); }
-// The settings' drop-downs' left edge, and the disc line's under Its CD.
-static int cd_info_x(void) { return g_px + ugfx_char_w() * 16; }
-static int scroll_max(void) { return g_pcontent_h > view_h() ? g_pcontent_h - view_h() : 0; }
-
-static void bold_line(struct ugfx_surface *s, int x, int *y, int w, const char *t, uint32_t col) {
-    const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-    line(s, x, y, w, t, col);
-    ugfx_set_font(was);
-}
-
-// THE FILE IT CANNOT START WITHOUT, first under its name -- the "w16: a missing runtime DLL"
-// canvas's C: a warning-tinted box saying what the file is, and Add file... (layout() places it at
-// g_add_y). The first of them; once it is supplied the next shows.
-static int g_add_y = -1;
-static char g_need_text[320];
-
-static int add_w(void) { return ugfx_text_width("Add file...") + ugfx_char_w() * 3; }
-
-static int draw_need(struct ugfx_surface *s, const struct prog *p, int x, int y, int w) {
-    int pad = ugfx_char_w(), lh = ugfx_char_h(), rh = p->dos ? -pad / 2 : row_h();   // a DOS program's has no button
-    const char *what = p->needs_what[0];
-    int a = !strncmp(what, "a ", 2) || !strncmp(what, "an ", 3);
-    // Add file... copies a DLL to C:\WINDOWS\SYSTEM; QBasic is looked for elsewhere, so it is said where.
-    const char *fix = p->bad_copy ? "The file chosen is not one w16 can load."
-                    : p->dos ? "SaunaOS does not include it: put it in the program's folder, or in C:\\DOS."
-                    : "SaunaOS does not include it.";
-    int n = snprintf(g_need_text, sizeof g_need_text, "Needs %s, %s%s. %s", p->needs[0], a ? "" : "the ", what, fix);
-    if (p->nneeds > 1 && n > 0 && n < (int)sizeof g_need_text)
-        snprintf(g_need_text + n, sizeof g_need_text - (size_t)n, " %d more after it.", p->nneeds - 1);
-    uint32_t hue = utheme_severity(UTHEME_SEV_WARNING), tint = ugfx_blend(UTHEME_WHITE, hue, 34);
-    const struct uimg *ico = icon_get("badge-warning", lh);
-    int tx = x + pad + (ico ? ico->w + pad : 0), tw = x + w - pad - tx, lines = 0;
-    char ln[200];
-    for (const char *t = g_need_text; *t; lines++) t = uui_label_wrap_next(t, tw, ln, sizeof ln);
-    int h = pad / 2 + lines * (lh + 2) + pad / 2 + rh + pad / 2;
-    uui_fill_round_rect(s, x, y, w, h, ugfx_px(6), ugfx_blend(tint, hue, 70));
-    uui_fill_round_rect(s, x + 1, y + 1, w - 2, h - 2, ugfx_px(5), tint);
-    if (ico) ugfx_blit_alpha(s, x + pad, y + pad / 2, ico->w, ico->h, ico->px, ico->w);
-    int ty = y + pad / 2;
-    for (const char *t = g_need_text; *t; ty += lh + 2) {
-        t = uui_label_wrap_next(t, tw, ln, sizeof ln);
-        ugfx_draw_string_clipped(s, tx, ty, tw, ln, UTHEME_TEXT, tint);
-    }
-    g_add_y = ty + pad / 2;
-    return y + h;
-}
-
-// A DOS program's part: what it is, the file it cannot start without, what its last run used and why it
-// stopped. Its settings follow, drawn as every program's are.
-static void draw_dos(struct ugfx_surface *s, const struct prog *p, int x, int *py, int w) {
-    int lh = ugfx_char_h(), y = *py;
-    uint32_t dim = uui_state_bg(UTHEME_TEXT, UUI_STATE_DISABLED);
-    char t[200];
-    const char *kind = p->foreign && p->foreign[0] ? p->foreign : "a DOS program";
-    snprintf(t, sizeof t, "%c%s%s%s", kind[0] >= 'a' && kind[0] <= 'z' ? kind[0] - 32 : kind[0], kind + 1,
-             p->extender ? " -- 32-bit, " : "", p->extender ? p->extender : "");
-    line(s, x, &y, w, t, dim);
-    if (p->nneeds) {
-        y += lh / 2;
-        y = draw_need(s, p, x, y, w);
-    }
-    // Only a record w16 wrote since it keeps one for DOS: an older one has neither line.
-    if (p->last && (p->has_exit || p->nused || p->refused)) {
-        char video[200], more[200];
-        retro_dos_used(p->used, p->nused, video, sizeof video, more, sizeof more);
-        y += lh / 2;
-        bold_line(s, x, &y, w, "What it used at its last run", utheme_action(UTHEME_ACT_EDIT));
-        line(s, x, &y, w, video, UTHEME_TEXT);
-        if (more[0]) line(s, x, &y, w, more, UTHEME_TEXT);
-        if (p->refused)   // the DOS window offered to run it so (dosapp16.c); the Memory manager row below
-            line(s, x, &y, w, "Looked for EMM386 and quit \xE2\x80\x94 may need HIMEM only",
-                 utheme_severity(UTHEME_SEV_WARNING));
-    }
-    if (p->last == 2 && p->last_text && p->last_text[0]) {
-        y += lh / 3;
-        bold_line(s, x, &y, w, "Why it stopped", utheme_severity(UTHEME_SEV_ERROR));
-        line(s, x, &y, w, p->last_text, dim);
-    }
-    *py = y;
-}
-
-// The scrolling part: what the program is, its calls, its last run, its settings.
-static void draw_details(struct ugfx_surface *s, const struct prog *p, int x, int y0, int w) {
-    int pad = ugfx_char_w(), lh = ugfx_char_h(), y = y0;
-    uint32_t dim = uui_state_bg(UTHEME_TEXT, UUI_STATE_DISABLED);
-    char t[160];
-    g_why_n = 0;                                 // no links until this program's are drawn
-    g_add_y = -1;
-    bold_line(s, x, &y, w, str(p->name), UTHEME_TEXT);
-    line(s, x, &y, w, p->path, dim);
-    if (p->ok) {
-        snprintf(t, sizeof t, "Module %s", str(p->module));
-        line(s, x, &y, w, t, dim);
-        if (p->nneeds) {
-            y += lh / 2;
-            y = draw_need(s, p, x, y, w);
-        }
-        y += lh / 2;
-        snprintf(t, sizeof t, "The %d calls it imports", p->imports);
-        bold_line(s, x, &y, w, t, utheme_action(UTHEME_ACT_EDIT));
-        int missing = p->imports - p->has, bh;
-        uui_stackbar_set(&g_bar, 0, (uint64_t)(p->has - p->partly), 0);
-        uui_stackbar_set(&g_bar, 1, (uint64_t)p->partly, 0);
-        uui_stackbar_set(&g_bar, 2, (uint64_t)missing, 0);
-        snprintf(g_bar.seg[0].value, sizeof g_bar.seg[0].value, "%d", p->has - p->partly);
-        snprintf(g_bar.seg[1].value, sizeof g_bar.seg[1].value, "%d", p->partly);
-        snprintf(g_bar.seg[2].value, sizeof g_bar.seg[2].value, "%d", missing);
-        g_bar.seg[0].color = utheme_action(UTHEME_ACT_CREATE);
-        g_bar.seg[1].color = utheme_severity(UTHEME_SEV_WARNING);
-        g_bar.seg[2].color = uui_state_bg(UTHEME_TEXT, UUI_STATE_DISABLED);
-        uui_stackbar_natural_size(&g_bar, &(int){ 0 }, &bh);
-        g_bar.x = x; g_bar.y = y; g_bar.w = w; g_bar.h = bh;
-        uui_stackbar_draw(s, &g_bar);
-        y += bh + lh / 2;
-        int *gy = realloc(g_why_y, sizeof *g_why_y * (size_t)(p->npart + p->nmissing + p->nzeroed + 1));
-        if (gy) g_why_y = gy;
-        g_why_n = gy ? p->npart + p->nmissing + p->nzeroed : 0;
-        g_what_w = ugfx_text_width("What?");
-        g_what_x = x + w - g_what_w;
-        for (int i = 0; i < p->nmissing; i++) {
-            snprintf(t, sizeof t, "Missing: %s%s", str(p->missing[i]),
-                     i == p->nmissing - 1 && missing > p->nmissing ? ", ..." : "");
-            if (p->npart + i < g_why_n) g_why_y[p->npart + i] = y;
-            draw_link(s, g_what_x, y, g_what_w, "What?", g_why_armed == p->npart + i);
-            line(s, x, &y, w - g_what_w - pad, t, dim);
-        }
-        // What w16 answers without doing, every one: the panel scrolls.
-        if (p->npart) {
-            y += lh / 3;
-            bold_line(s, x, &y, w, "Partly there", utheme_action(UTHEME_ACT_EDIT));
-            int nw = w * 2 / 5, ww = ugfx_text_width("Why?");
-            g_why_x = x + w - ww;
-            g_why_w = ww;
-            for (int i = 0; i < p->npart; i++) {
-                bold_line(s, x, &(int){ y }, nw - pad, str(p->part[i].names), UTHEME_TEXT);
-                draw_link(s, g_why_x, y, ww, "Why?", g_why_armed == i);
-                if (i < g_why_n) g_why_y[i] = y;
-                line(s, x + nw, &y, w - nw - ww - pad, str(p->part[i].note), dim);
-            }
-        }
-        // Why it stopped last time; the footer says when.
-        if (p->last == 2 && p->last_text && p->last_text[0]) {
-            y += lh / 3;
-            bold_line(s, x, &y, w, "Why it stopped", utheme_severity(UTHEME_SEV_ERROR));
-            line(s, x, &y, w, p->last_text, dim);
-        }
-        // What its last run was answered 0 for want of: the footer's "which?" scrolls here.
-        g_zero_at = -1;
-        if (p->nzeroed) {
-            y += lh / 3;
-            g_zero_at = y - y0;
-            bold_line(s, x, &y, w, "Answered 0 last run", utheme_severity(UTHEME_SEV_WARNING));
-            for (int i = 0; i < p->nzeroed; i++) {
-                int k = p->npart + p->nmissing + i;
-                if (k < g_why_n) g_why_y[k] = y;
-                draw_link(s, g_what_x, y, g_what_w, "What?", g_why_armed == k);
-                line(s, x, &y, w - g_what_w - pad, p->zeroed[i], dim);
-            }
-        }
-        // Its own INI file, and the button (placed by layout()) that opens it or makes one.
-        y += lh / 2;
-        bold_line(s, x, &y, w, "Its INI file", utheme_action(UTHEME_ACT_EDIT));
-        g_ini_y = y;
-        int bw = ini_w();
-        line(s, x, &y, w - bw - pad, g_ini_dos, UTHEME_TEXT);
-        line(s, x, &y, w - bw - pad, g_ini_found ? g_ini_head : "None yet", dim);
-    } else if (p->dos) {
-        draw_dos(s, p, x, &y, w);
-    } else if (p->checked) {
-        line(s, x, &y, w, p->foreign ? p->foreign : "Not a Windows 3.x program w16 can read.", dim);
-    }
-    y += lh / 2;
-    bold_line(s, x, &y, w, "This program's settings", utheme_action(UTHEME_ACT_EDIT));
-    // The rows this program has, in order; the others' boxes stay out of view.
-    struct { const char *cap; int *at; int dim; } rows[NSET + 3 + NDOS];
-    int nr = 0;
-    for (int i = 0; i < NSET; i++) g_dd_y[i] = ROW_OFF;
-    for (int i = 0; i < NDOS; i++) g_dos_y[i] = ROW_OFF;
-    g_ddc_y = g_dcd_y = g_dcl_y = ROW_OFF;
-    if (p->dos) {
-        for (int i = 0; i < NDOS; i++) rows[nr++] = (__typeof__(rows[0])){ DOS_SETTINGS[i].caption, &g_dos_y[i], 0 };
-        for (int i = 0; i < DOS_SHARED; i++) rows[nr++] = (__typeof__(rows[0])){ SETTINGS[i].caption, &g_dd_y[i], 0 };
-        rows[nr++] = (__typeof__(rows[0])){ "Drive C:", &g_ddc_y, 0 };
-        rows[nr++] = (__typeof__(rows[0])){ "Its CD", &g_dcd_y, 0 };
-        rows[nr++] = (__typeof__(rows[0])){ "As drive", &g_dcl_y, g_dcl.disabled };
-    } else {
-        for (int i = 0; i < NSET; i++) rows[nr++] = (__typeof__(rows[0])){ SETTINGS[i].caption, &g_dd_y[i], 0 };
-        rows[nr++] = (__typeof__(rows[0])){ "Drive C:", &g_ddc_y, 0 };
-        rows[nr++] = (__typeof__(rows[0])){ "Its CD", &g_dcd_y, 0 };
-        rows[nr++] = (__typeof__(rows[0])){ "As drive", &g_dcl_y, g_dcl.disabled };
-    }
-    int nhelp = 0;
-    for (int i = 0; i < nr; i++) {
-        *rows[i].at = y;
-        ugfx_draw_string_clipped(s, x, y + (row_h() - lh) / 2, w / 2, rows[i].cap, rows[i].dim ? dim : UTHEME_TEXT,
-                                 UTHEME_PANEL_BG);
-        // Its ? after the caption -- the bubble hangs from where it was drawn, so one up for a row that
-        // moved (a scroll, another program) comes down.
-        if (retro_setting_help(rows[i].cap) && nhelp < NHELP) {
-            int d = uui_helptip_size(), hx = x + ugfx_text_width(rows[i].cap) + ugfx_char_w() / 2;
-            int hy = y + (row_h() - d) / 2;
-            if (g_help.key == nhelp && (g_helps[nhelp].cap != rows[i].cap || g_helps[nhelp].y != hy))
-                uui_helptip_close(&g_help);
-            g_helps[nhelp] = (__typeof__(g_helps[0])){ rows[i].cap, hx, hy };
-            uui_helptip_draw_button(s, &g_help, nhelp, hx, hy);
-            nhelp++;
-        }
-        y += row_h() + pad / 2;
-        if (rows[i].at == &g_dcd_y && p->dos && g_cd_info[0]) {   // under the drop-down: what the disc holds
-            int dx = cd_info_x() + 6;                  // under the drop-down's text: uui_dropdown.c's inset
-            ugfx_draw_string_clipped(s, dx, y - pad / 4, x + w - dx, g_cd_info, dim, UTHEME_PANEL_BG);
-            y += lh + pad / 2;
-        }
-    }
-    if (g_help.key >= nhelp) uui_helptip_close(&g_help);
-    g_nhelp = nhelp;
-    g_pcontent_h = y - y0 + pad * 2;
-}
-
-// When it last ran, short: the time today, the date before.
-static void short_when(long when, char *out, size_t cap) {
-    time_t tt = (time_t)when, now = time(0);
-    struct tm a, b;
-    out[0] = 0;
-    if (!localtime_r(&tt, &a) || !localtime_r(&now, &b)) return;
-    strftime(out, cap, a.tm_year == b.tm_year && a.tm_yday == b.tm_yday ? "%H:%M" : "%Y-%m-%d", &a);
-}
-
-// THE FOOTER'S LINES beside its buttons: how it last ran, and under that a link when there is more --
-// "which?" to the calls answered 0, "Open the trace" when the run wrote one. A line that does not fit
-// `room` gives way to a shorter one rather than being cut.
-enum { LINK_NONE, LINK_WHICH, LINK_TRACE };
-struct footer { char l1[96], l2[64], link[24]; int kind; uint32_t col; };
-
-static int fits(const char *t, int room) { return ugfx_text_width(t) <= room; }
-
-static void footer_text(const struct prog *p, int room, struct footer *f) {
-    memset(f, 0, sizeof *f);
-    f->col = uui_state_bg(UTHEME_TEXT, UUI_STATE_DISABLED);
-    if (!p->last) { snprintf(f->l1, sizeof f->l1, "Not run yet"); return; }
-    char when[32];
-    short_when(p->last_when, when, sizeof when);
-    if (p->last == 2) {
-        f->col = utheme_severity(UTHEME_SEV_ERROR);
-        // Why before when: the time is the first thing to go.
-        snprintf(f->l1, sizeof f->l1, "Stopped %s: %s", when, str(p->stop_call));
-        if (p->stop_call && !fits(f->l1, room)) snprintf(f->l1, sizeof f->l1, "Stopped: %s", p->stop_call);
-        if (!p->stop_call || !fits(f->l1, room)) {
-            snprintf(f->l1, sizeof f->l1, "Stopped %s", when);
-            if (p->stop_call && !p->trace) snprintf(f->l2, sizeof f->l2, "%s", p->stop_call);
-        }
-    } else if (p->nzeroed) {
-        const char *s = p->nzeroed == 1 ? "" : "s";
-        snprintf(f->l1, sizeof f->l1, "Last run: %d missing call%s", p->nzeroed, s);
-        if (!fits(f->l1, room)) snprintf(f->l1, sizeof f->l1, "%d missing call%s", p->nzeroed, s);
-        snprintf(f->l2, sizeof f->l2, "answered 0 -- ");
-        snprintf(f->link, sizeof f->link, "which?");
-        f->kind = LINK_WHICH;
-        return;
-    } else if (p->dos && p->has_exit && p->exit_code) {
-        snprintf(f->l1, sizeof f->l1, "Ran %s, exit code %d", when, p->exit_code);
-        if (!fits(f->l1, room)) snprintf(f->l1, sizeof f->l1, "Exit code %d", p->exit_code);
-    } else {
-        snprintf(f->l1, sizeof f->l1, "Ran %s", when);
-    }
-    if (p->trace) {
-        f->l2[0] = 0;
-        snprintf(f->link, sizeof f->link, "Open the trace");
-        f->kind = LINK_TRACE;
+// A link or a chip of the page was clicked.
+static void page_acted(int act) {
+    static const char *const SAID[] = { "calls", "trace", "ini", "others", "drives" };
+    const struct prog *p = page_prog();
+    if (!p || !act) return;
+    if (act >= ACT_CALLS) ulogf("retrolauncher: page link %s\n", SAID[act - ACT_CALLS]);
+    switch (act) {
+    case ACT_CALLS:  show_calls(p->path); break;
+    case ACT_TRACE:  open_trace(p); break;
+    case ACT_INI:    open_ini(); break;
+    case ACT_OTHERS: others_menu(); break;
+    case ACT_DRIVES:
+        g_drives_open = !g_drives_open;
+        fill_page();
+        rpage_measure(&g_rpage, g_scroll.w, g_scroll.h);
+        uui_scrollview_content_changed(&g_scroll);
+        if (g_drives_open) uui_scrollview_set_offset(&g_scroll, uui_scrollview_max_offset(&g_scroll));
+        break;
+    default: break;
     }
 }
 
-// Run (with its arrow), then the calls button, in the footer: their widths, and where the
-// line beside them starts.
-static int run_w(void) { return ugfx_text_width("Run") + ugfx_char_w() * 4; }
-static int run_more_w(void) { return ugfx_char_w() * 2; }
-static const char *calls_label(const struct prog *p) {
-    return p && p->imports > p->has ? "Missing calls..." : "Calls it imports...";
-}
-static int calls_w(const struct prog *p) { return ugfx_text_width(calls_label(p)) + ugfx_char_w() * 4; }
-static int prompt_w(void) { return ugfx_text_width("Open DOS prompt here") + ugfx_char_w() * 4; }
-static int ini_w(void) {
-    int a = ugfx_text_width("Open in Notepad"), b = ugfx_text_width("Make one...");
-    return (a > b ? a : b) + ugfx_char_w() * 2;
-}
-
-// The footer's link, where it was last drawn (w 0: none), and the press that armed it.
-static int g_flink_x, g_flink_y, g_flink_w, g_flink_kind, g_flink_armed;
-static struct footer g_foot;                 // what the footer last said, for the layout log
-
-static void draw_panel(struct ugfx_surface *s) {
-    ugfx_fill_rect(s, g_px, g_py, g_pw, g_ph, UTHEME_PANEL_BG);
-    ugfx_fill_rect(s, g_px, g_py, 1, g_ph, UTHEME_SEPARATOR);
-    const struct prog *p = cur();
-    int pad = ugfx_char_w(), x = g_px + pad * 2, w = g_pw - pad * 3 - uui_sbar_width();
-    uint32_t dim = uui_state_bg(UTHEME_TEXT, UUI_STATE_DISABLED);
-    if (!p) {
-        int y = g_py + pad;
-        line(s, x, &y, w, g_nview ? "Pick a program." : "No programs here. Add a folder of them.", dim);
-        g_pcontent_h = 0;
-        g_nhelp = 0;                                 // no rows, no ?s to press
-        uui_helptip_close(&g_help);
-        return;
-    }
-    if (g_pscroll > scroll_max()) g_pscroll = scroll_max();
-    ugfx_set_clip_rect(s, g_px + 1, view_y(), g_pw - 1, view_h());
-    draw_details(s, p, x, view_y() + pad - g_pscroll, w);
-    ugfx_clear_clip_rect(s);
-    if (g_pscroll > scroll_max()) {              // the content got shorter: once more, in range
-        g_pscroll = scroll_max();
-        uapp_redraw(g_app);
-    }
-    uui_sbar_place(&g_psb, g_px + g_pw - uui_sbar_width(), view_y(), view_h());
-    uui_sbar_set(&g_psb, g_pcontent_h, view_h(), g_pscroll);
-    uui_sbar_draw(&g_psb, s, UTHEME_PANEL_BG, UTHEME_TEXT);
-    // The footer, pinned.
-    int fy = g_py + g_ph - footer_h();
-    ugfx_fill_rect(s, g_px + 1, fy, g_pw - 1, 1, UTHEME_SEPARATOR);
-    g_flink_w = 0;
-    if (p->ok || p->dos) {
-        int tx = p->dos ? g_px + pad * 4 + run_w() + prompt_w() : g_px + pad * 4 + run_w() + 1 + run_more_w() + calls_w(p);
-        int room = g_px + g_pw - pad - tx;
-        footer_text(p, room, &g_foot);
-        int lh = ugfx_char_h(), two = g_foot.l2[0] || g_foot.link[0];
-        int ty = fy + (footer_h() - lh * (two ? 2 : 1)) / 2;
-        ugfx_draw_string_clipped(s, tx, ty, room, g_foot.l1, g_foot.col, UTHEME_PANEL_BG);
-        if (two) {
-            int lx = tx + ugfx_text_width(g_foot.l2);
-            ugfx_draw_string_clipped(s, tx, ty + lh, room, g_foot.l2, uui_state_bg(UTHEME_TEXT, UUI_STATE_DISABLED),
-                                     UTHEME_PANEL_BG);
-            if (g_foot.link[0] && lx < tx + room) {
-                int lw = ugfx_text_width(g_foot.link);
-                if (lw > tx + room - lx) lw = tx + room - lx;
-                draw_link(s, lx, ty + lh, lw, g_foot.link, g_flink_armed);
-                g_flink_x = lx; g_flink_y = ty + lh; g_flink_w = lw; g_flink_kind = g_foot.kind;
-            }
-        }
-    }
-}
-
-// --- scrolling the panel: the wheel anywhere over it, and its bar ---------------
-
-static void pscroll_to(int top) {
-    g_pscroll = top < 0 ? 0 : top > scroll_max() ? scroll_max() : top;
-}
-
-static void ps_natural(const void *w, int *ow, int *oh) { (void)w; *ow = 0; *oh = 0; }
-static void ps_geometry(void *w, int x, int y, int ww, int hh) { (void)w; (void)x; (void)y; (void)ww; (void)hh; }
-static void ps_bounds(const void *w, int *x, int *y, int *ow, int *oh) {
-    (void)w;
-    *x = g_px; *y = view_y(); *ow = g_pw; *oh = view_h();
-}
-static void ps_draw(struct ugfx_surface *s, const void *w) { (void)s; (void)w; }   // draw_panel() did
-// The footer's link at (cx, cy)?
-static int on_flink(int cx, int cy) {
-    return g_flink_w && cx >= g_flink_x && cx < g_flink_x + g_flink_w && cy >= g_flink_y - 2 &&
-           cy < g_flink_y + ugfx_char_h() + 2;
-}
-static int ps_hit(const void *w, int cx, int cy) {
-    (void)w;
-    return (cx >= g_px && cx < g_px + g_pw && cy >= view_y() && cy < view_y() + view_h()) || on_flink(cx, cy);
-}
-// The link at (cx, cy) -- a "Partly there" row's Why? (its index), a
-// "Missing:" line's What? (npart + its index) -- or -1.
-static int why_at(int cx, int cy) {
-    const struct prog *p = cur();
-    if (!p || cy < view_y() || cy >= view_y() + view_h()) return -1;
-    for (int i = 0; i < g_why_n && i < p->npart + p->nmissing + p->nzeroed; i++) {
-        int x = i < p->npart ? g_why_x : g_what_x, w = i < p->npart ? g_why_w : g_what_w;
-        if (cx >= x && cx < x + w && cy >= g_why_y[i] - 2 && cy < g_why_y[i] + ugfx_char_h() + 2) return i;
-    }
-    return -1;
-}
-
-static int ps_press(void *w, int cx, int cy, unsigned mods) {
-    (void)w; (void)mods;
-    int r = uui_sbar_press(&g_psb, cx, cy);
-    if (r & UUI_SBAR_MOVED) pscroll_to(g_psb.top);
-    if (r & UUI_SBAR_TOOK) return 1;
-    int k = help_at(cx, cy);                      // a ?: armed for the release, as a link is
-    if (k >= 0) {
-        uui_helptip_press(&g_help, k);
-        uapp_redraw(g_app);
-        return 1;
-    }
-    // A link arms on the press and acts on a release over it.
-    g_flink_armed = on_flink(cx, cy);
-    g_why_armed = g_flink_armed ? -1 : why_at(cx, cy);
-    return g_why_armed >= 0 || g_flink_armed;
-}
-static int ps_motion(void *w, int cx, int cy, unsigned buttons) {
-    (void)w;
-    int r = uui_sbar_motion(&g_psb, cx, cy, buttons);
-    if (r & UUI_SBAR_MOVED) pscroll_to(g_psb.top);
-    return r != 0;
-}
-// The footer's link, released over: "which?" scrolls to the calls answered 0, "Open the trace" opens it.
-static void flink_act(const struct prog *p) {
-    if (g_flink_kind == LINK_WHICH && g_zero_at >= 0) pscroll_to(g_zero_at);
-    else if (g_flink_kind == LINK_TRACE) open_trace(p);
-    ulogf("retrolauncher: footer link %s\n", g_flink_kind == LINK_WHICH ? "which" : "trace");
-}
-
-// A call answered 0 last run, "USER.7 ExitWindows": its What?, as a missing call's.
-static void zeroed_what(const char *call) {
-    char key[32], name[64] = "";
-    snprintf(key, sizeof key, "%.*s", (int)strcspn(call, " "), call);
-    const char *sp = strchr(call, ' ');
-    if (sp) snprintf(name, sizeof name, "%s", sp + 1);
-    char *dot = strchr(key, '.');
-    if (!dot) return;
-    *dot = 0;
-    retro_why_open(g_app, key, (unsigned)strtoul(dot + 1, 0, 10), name[0] ? name : 0, 0, RETRO_CALL_MISSING);
-}
-
-static int ps_release(void *w, int cx, int cy) {
-    (void)w;
-    if (g_help.armed >= 0) {
-        int k = help_at(cx, cy), d = uui_helptip_size();
-        const char *cap = k >= 0 ? g_helps[k].cap : 0;
-        if (uui_helptip_release(&g_help, k, k >= 0 ? g_helps[k].x : 0, k >= 0 ? g_helps[k].y : 0, d, d, cap,
-                                retro_setting_help(cap)))
-            uapp_redraw(g_app);
-        if (k >= 0) ulogf("retrolauncher: help %s\n", cap);
-        return 1;
-    }
-    int armed = g_why_armed, farmed = g_flink_armed;
-    g_why_armed = -1;
-    g_flink_armed = 0;
-    const struct prog *p = cur();
-    if (farmed && p && on_flink(cx, cy)) {
-        flink_act(p);
-        return 1;
-    }
-    if (p && armed >= p->npart + p->nmissing && armed < g_why_n && why_at(cx, cy) == armed) {
-        zeroed_what(p->zeroed[armed - p->npart - p->nmissing]);
-        return 1;
-    }
-    if (armed >= 0 && p && armed < p->npart + p->nmissing && why_at(cx, cy) == armed) {
-        int part = armed < p->npart;
-        const char *key = part ? p->part[armed].key : p->mkey[armed - p->npart];
-        char module[16];
-        const char *dot = strchr(str(key), '.');
-        snprintf(module, sizeof module, "%.*s", dot ? (int)(dot - key) : 0, str(key));
-        if (dot && part) retro_why_open(g_app, module, (unsigned)strtoul(dot + 1, 0, 10), p->part[armed].first, 0,
-                                        RETRO_CALL_PARTLY);
-        else if (dot) retro_why_open(g_app, module, (unsigned)strtoul(dot + 1, 0, 10), p->mname[armed - p->npart],
-                                     p->mkind[armed - p->npart], RETRO_CALL_MISSING);
-        return 1;
-    }
-    return uui_sbar_release(&g_psb) != 0 || armed >= 0 || farmed;
-}
-static int ps_wheel(void *w, int notches) {
-    (void)w;
-    if (!scroll_max()) return 0;
-    pscroll_to(g_pscroll - notches * row_h() * 2);   // up is positive, as uui_listbox_wheel()
-    return 1;
-}
-static const struct uui_widget_ops g_pscroll_ops = {
-    .natural_size = ps_natural, .set_geometry = ps_geometry, .bounds = ps_bounds, .draw = ps_draw,
-    .hit = ps_hit, .press = ps_press, .motion = ps_motion, .release = ps_release, .wheel = ps_wheel,
+static struct uui_item g_bar_controls[] = {
+    { .ops = &uui_segmented_ops, .widget = &g_system, .id = ID_FILTER, .name = "system" },
 };
-static int g_pscroller;                      // the widget is the panel's state above; this is its handle
-
 static struct uui_toolbar_item tb_items[] = {
-    { "tb-play",    "Run the program (Enter)",   CMD_RUN,     "Run",           0, "Enter", UTHEME_ACT_CREATE },
+    { 0, 0, 0, 0, UUI_TB_CONTROL, 0, 0 },
+    { "tb-mkdir", "Add a folder of programs",  CMD_ADD,      "Add folder...", UUI_TB_END, 0, UTHEME_ACT_CREATE },
     UUI_TOOLBAR_SEP,
-    { "tb-mkdir",   "Add a folder of programs",  CMD_ADD,     "Add folder...", 0, 0,       UTHEME_ACT_CREATE },
-    { "tb-info",    "Details panel (F4)",        CMD_PROPS,   "Panel",         0, "F4",    UTHEME_ACT_VIEW },
-    { "tb-refresh", "Refresh (F5)",              CMD_REFRESH, 0,               0, "F5",    UTHEME_ACT_VIEW },
-    UUI_TOOLBAR_SEP,
-    { "tb-icons",   "Show the programs as icons", CMD_VIEW_ICONS,   0,         0, 0,       UTHEME_ACT_ARRANGE },
-    { "tb-details", "Show the programs as a list with details", CMD_VIEW_DETAILS, 0, 0, 0, UTHEME_ACT_ARRANGE },
-    UUI_TOOLBAR_SEP,
-    { "tb-gear",    "Options for every program", UUI_CMD_OPTIONS, "Options...", 0, 0,     UTHEME_ACT_EDIT },
+    // One bar: the menus fold behind it (uapp does it); Ctrl+M shows the menu bar.
+    { "tb-menu",  "Menu",                      UUI_CMD_MENU, 0,               0,          0, 0 },
 };
 
 static unsigned item_flags(int code) {
@@ -3581,11 +3697,16 @@ static unsigned item_flags(int code) {
     if (code == CMD_PROMPT) return p && p->dos ? 0 : UUI_MI_DISABLED;
     if ((code == CMD_CALLS || code == CMD_RUN_TRACE || code == CMD_RUN_SKIP) && !(p && p->ok))
         return UUI_MI_DISABLED;
-    // A DLL it cannot start without: run it and w16 would only ask for the file the panel offers.
-    if ((code == CMD_RUN || code == CMD_RUN_TRACE || code == CMD_RUN_SKIP) && p->nneeds) return UUI_MI_DISABLED;
+    // A DLL it cannot start without: run it and w16 would only ask for the file the page offers.
+    if ((code == CMD_RUN_TRACE || code == CMD_RUN_SKIP) && p->nneeds) return UUI_MI_DISABLED;
     // Skipping is Run itself when nothing is missing, or the program's own setting skips already.
     if (code == CMD_RUN_SKIP && ((p->checked && p->imports == p->has) || g_cur_skips)) return UUI_MI_DISABLED;
     if (code == CMD_PROG_RENAME) return p ? 0 : UUI_MI_DISABLED;
+    // One entry for a folder's programs, or each its own: only of a folder of the list, and never Windows' own.
+    int in = p && p->folder >= 0 && p->folder < g_nfolders ? p->folder : -1;
+    if (code == CMD_MAKE_MAIN) return in >= 0 && !is_entry(p) ? 0 : UUI_MI_DISABLED;
+    if (code == CMD_SEPARATE) return in >= 0 && g_prog[p->entry].others ? 0 : UUI_MI_DISABLED;
+    if (code == CMD_ONE_ENTRY) return in >= 0 && !g_prog[p->entry].solo && !folder_is_windows(in) ? 0 : UUI_MI_DISABLED;
     int f = target_folder(), folder = f >= 0 && f < g_nfolders;   // a CD-ROM drive's row is no folder
     int cat = is_cat_id(f), ncat = rcat_count();
     int catcode = code >= CMD_CAT0 && code < CMD_CAT0 + ncat, movecode = code >= CMD_MOVE0 && code < CMD_MOVE0 + ncat;
@@ -3608,12 +3729,13 @@ static unsigned item_flags(int code) {
         return 0;
     }
     if ((code == CMD_UP && sibling(f, -1) < 0) || (code == CMD_DOWN && sibling(f, 1) < 0)) return UUI_MI_DISABLED;
-    if (code == CMD_PROPS && g_panel) return UUI_MI_CHECKED;
-    if (code == CMD_VIEW_ICONS && !g_details) return UUI_MI_CHECKED;
-    if (code == CMD_VIEW_DETAILS && g_details) return UUI_MI_CHECKED;
-    if (code >= CMD_SORT0 && code < CMD_SORT0 + COL_COUNT && code - CMD_SORT0 == g_sort) return UUI_MI_CHECKED;
-    if ((code == CMD_SORT_ASC && !g_sort_desc) || (code == CMD_SORT_DESC && g_sort_desc)) return UUI_MI_CHECKED;
-    return 0;
+    // How a list is shown means nothing on a program's page.
+    int how = code == CMD_VIEW_ICONS || code == CMD_VIEW_DETAILS || code == CMD_SORT_ASC || code == CMD_SORT_DESC ||
+              (code >= CMD_SORT0 && code < CMD_SORT0 + COL_COUNT);
+    unsigned off = how && g_page ? UUI_MI_DISABLED : 0;
+    int on = code == CMD_VIEW_ICONS ? !g_details : code == CMD_VIEW_DETAILS ? g_details
+           : code == CMD_SORT_ASC ? !g_sort_desc : code == CMD_SORT_DESC ? g_sort_desc : how && code - CMD_SORT0 == g_sort;
+    return off | (how && on ? UUI_MI_CHECKED : 0);
 }
 
 static struct uui_item g_widgets[] = {
@@ -3622,55 +3744,12 @@ static struct uui_item g_widgets[] = {
     { .ops = &uui_tree_ops,      .widget = &g_side,  .id = ID_SIDEBAR, .name = "folders" },
     { .ops = &uui_grid_ops,      .widget = &g_grid,  .id = ID_GRID,    .name = "programs" },
     { .ops = &uui_table_ops,     .widget = &g_table, .id = ID_TABLE,   .name = "programs-table", .hidden = 1 },
-    // Under the dropdowns, so a click on one is theirs and the wheel over
-    // them (a closed dropdown takes none) scrolls the panel.
-    { .ops = &g_pscroll_ops,     .widget = &g_pscroller, .name = "details" },
-    { .ops = &uui_dropdown_ops,  .widget = &g_dd[0], .id = ID_SCALE,   .name = "scale" },
-    { .ops = &uui_dropdown_ops,  .widget = &g_dd[1], .id = ID_METHOD,  .name = "method" },
-    { .ops = &uui_dropdown_ops,  .widget = &g_dd[2], .id = ID_EFFECT,  .name = "effect" },
-    { .ops = &uui_dropdown_ops,  .widget = &g_dd[3], .id = ID_VERSION, .name = "version" },
-    { .ops = &uui_dropdown_ops,  .widget = &g_dd[4], .id = ID_FRAME,   .name = "frame" },
-    { .ops = &uui_dropdown_ops,  .widget = &g_dd[5], .id = ID_FONTS,   .name = "fonts" },
-    { .ops = &uui_dropdown_ops,  .widget = &g_dd[6], .id = ID_COLORS,  .name = "colors" },
-    { .ops = &uui_dropdown_ops,  .widget = &g_dd[7], .id = ID_SOUND,   .name = "sound" },
-    { .ops = &uui_dropdown_ops,  .widget = &g_dd[8], .id = ID_HELP,    .name = "help" },
-    { .ops = &uui_dropdown_ops,  .widget = &g_dd[9], .id = ID_TRACE,   .name = "trace" },
-    { .ops = &uui_dropdown_ops,  .widget = &g_dd[10], .id = ID_MISSING, .name = "missing" },
-    { .ops = &uui_dropdown_ops,  .widget = &g_dd[11], .id = ID_JIT,     .name = "jit" },
-    { .ops = &uui_dropdown_ops,  .widget = &g_ddc,   .id = ID_DRIVEC,  .name = "drive-c" },
-    { .ops = &uui_dropdown_ops,  .widget = &g_dcd,   .id = ID_CD,      .name = "its-cd" },
-    { .ops = &uui_dropdown_ops,  .widget = &g_dcl,   .id = ID_CD_LETTER, .name = "cd-letter" },
-    { .ops = &uui_dropdown_ops,  .widget = &g_dos[0], .id = ID_DOS_SPEED, .name = "dos-speed" },
-    { .ops = &uui_dropdown_ops,  .widget = &g_dos[1], .id = ID_DOS_CPU, .name = "dos-cpu" },
-    { .ops = &uui_dropdown_ops,  .widget = &g_dos[2], .id = ID_DOS_JIT, .name = "dos-jit" },
-    { .ops = &uui_dropdown_ops,  .widget = &g_dos[3], .id = ID_DOS_VIDEO, .name = "dos-video" },
-    { .ops = &uui_dropdown_ops,  .widget = &g_dos[4], .id = ID_DOS_SOUND, .name = "dos-sound" },
-    { .ops = &uui_dropdown_ops,  .widget = &g_dos[5], .id = ID_DOS_SOUND2, .name = "dos-sound2" },
-    { .ops = &uui_dropdown_ops,  .widget = &g_dos[6], .id = ID_DOS_3D, .name = "dos-3d" },
-    { .ops = &uui_dropdown_ops,  .widget = &g_dos[7], .id = ID_DOS_MEMORY, .name = "dos-memory" },
-    { .ops = &uui_dropdown_ops,  .widget = &g_dos[8], .id = ID_DOS_MANAGER, .name = "dos-manager" },
-    { .ops = &uui_dropdown_ops,  .widget = &g_dos[9], .id = ID_DOS_FULL, .name = "dos-full" },
-    { .ops = &uui_dropdown_ops,  .widget = &g_dos[10], .id = ID_DOS_FIT, .name = "dos-fit" },
-    { .ops = &uui_dropdown_ops,  .widget = &g_dos[11], .id = ID_DOS_LOCK, .name = "dos-lock" },
-    { .ops = &uui_dropdown_ops,  .widget = &g_dos[12], .id = ID_DOS_STEADY, .name = "dos-steady" },
-    { .ops = &uui_button_ops,    .widget = &g_prompt, .id = ID_PROMPT, .name = "prompt" },
-    { .ops = &uui_button_ops,    .widget = &g_run,   .id = ID_RUN,     .name = "run" },
-    // A setting's ? bubble: no rect of its own; while up it takes every press first.
-    { .ops = &uui_helptip_ops,   .widget = &g_help,  .id = ID_HELPTIP, .name = "helptip" },
-    { .ops = &uui_button_ops,    .widget = &g_run_more, .id = ID_RUN_MORE, .name = "run-more" },
-    { .ops = &uui_button_ops,    .widget = &g_calls, .id = ID_CALLS,   .name = "calls" },
-    { .ops = &uui_button_ops,    .widget = &g_ini,   .id = ID_INI,     .name = "ini" },
-    { .ops = &uui_button_ops,    .widget = &g_addfile, .id = ID_ADDFILE, .name = "add-file", .hidden = 1 },
-    { .ops = &uui_statusbar_ops, .widget = &g_sb,    .id = ID_STATUS,  .name = "status" },
-    { .ops = &uui_menubar_ops,   .widget = &g_runmenu, .id = ID_RUNMENU, .name = "runmenu" },
+    { .ops = &uui_scrollview_ops, .widget = &g_scroll, .id = ID_SCROLL,  .name = "page", .hidden = 1 },
     { .ops = &uui_textbox_ops,   .widget = &g_search, .id = ID_SEARCH, .name = "search" },
     { .ops = &uui_infobar_ops,   .widget = &g_winbar, .id = ID_WINBAR, .hidden = 1, .name = "winbar" },
+    // A setting's ? bubble: no rect of its own; while up it takes every press first.
+    { .ops = &uui_helptip_ops,   .widget = &g_help,  .id = ID_HELPTIP, .name = "helptip" },
 };
-#define W_WINBAR ((int)(sizeof g_widgets / sizeof g_widgets[0]) - 1)
-#define W_GRID 3    // the icons; W_TABLE, the Details view, is shown instead
-#define W_TABLE 4
-#define W_PSCROLL 5 // the panel's scrolling
-#define W_PANEL 6   // then the NSET dropdowns, drive C:, its CD and its letter
 
 static struct uui_item *item_of(const void *widget) {
     for (unsigned i = 0; i < sizeof g_widgets / sizeof g_widgets[0]; i++)
@@ -3678,201 +3757,237 @@ static struct uui_item *item_of(const void *widget) {
     return &g_widgets[0];                    // never: every caller names one of the table's
 }
 
+// What is listed, over the list: its name and how many.
+static int g_head_x, g_head_y, g_head_h;     // h 0: a page is shown
+static const char *list_title(void) {
+    return is_cat_id(g_list_id) ? rcat_leaf(cat_of_id(g_list_id)) : g_list_id >= 0 ? folder_name(g_list_id)
+         : g_filter == SYS_DOS ? "MS-DOS programs" : g_filter == SYS_WIN ? "Windows programs" : "All programs";
+}
+
+static int title_h(void) {
+    const struct ugfx_font *was = ugfx_set_font(ugfx_font_title());
+    int h = ugfx_char_h();
+    ugfx_set_font(was);
+    return h;
+}
+
+static int side_w(int cw) {
+    int w = ugfx_char_advance('0') * 32;
+    return w > cw / 3 ? cw / 3 : w;
+}
+
 static void layout(int cw, int ch) {
-    int pad = ugfx_char_w();
-    int mh = uui_menubar_height(&g_menu);
+    int pad = ugfx_px(8), mh = uui_menubar_height(&g_menu), sidew = side_w(cw);
     uui_menubar_set_geometry(&g_menu, 0, 0, cw, mh);
-    int th = uui_toolbar_height(&g_tb);
-    // The search box sits INSIDE the toolbar's strip, a few pixels off its edges, and takes at most a
-    // third of the width: the toolbar overflows into its menu before the box shrinks further.
-    int searchw = pad * 26 < cw / 3 ? pad * 26 : cw / 3, inset = th > 12 ? 3 : 0, sh = th - 2 * inset;
-    uui_toolbar_ops.set_geometry(&g_tb, 0, mh, cw - searchw - pad * 2, th);
-    uui_textbox_set_geometry(&g_search, cw - searchw - pad, mh + inset, searchw, sh);
-    int sbh = uui_statusbar_height(&g_sb);
-    uui_statusbar_set_geometry(&g_sb, 0, ch - sbh, cw, sbh);
-    int top = mh + th + 1, sidew = pad * 20, body_h = ch - sbh - top;
+    // One bar: the search box over the list it narrows, then the system, Add folder... and the menu.
+    int th = uui_toolbar_height(&g_tb) + ugfx_px(6), sh = utheme_control_h();
+    uui_textbox_set_geometry(&g_search, pad, mh + (th - sh) / 2, sidew - 2 * pad, sh);
+    uui_toolbar_ops.set_geometry(&g_tb, sidew, mh + ugfx_px(3), cw - sidew, th - ugfx_px(6));
+    int top = mh + th + 1, body_h = ch - top;
+    g_scroll.bg = g_rpage.ground = ugfx_blend(UTHEME_WINDOW_BG, UTHEME_CARD, 150);
+    g_run.font = ugfx_font_session(UGFX_FONT_BOLD);
+    g_side.tile_w = ugfx_px(29);
+    g_side.tile_h = ugfx_px(22);
+    g_side.icon_px = side_icon_px();
+    g_side.row_h = ugfx_px(30) > ugfx_char_h() + 6 ? ugfx_px(30) : ugfx_char_h() + 6;
     uui_tree_ops.set_geometry(&g_side, 0, top, sidew, body_h);
-    g_pw = g_panel ? pad * 34 : 0;
-    g_px = cw - g_pw;
-    g_py = top;
-    g_ph = body_h;
-    int lt = top, lh = body_h;
-    int winbar = g_no_windows && cur_sys() != SYS_DOS;   // DOS programs need no Windows
-    g_widgets[W_WINBAR].hidden = !winbar;
-    if (winbar) {                            // the list starts under the bar
+    reveal_shown();
+    int lx = sidew + 1, lw = cw - lx, lt = top, lh = body_h;
+    const struct prog *p = page_prog();
+    int winbar = g_no_windows && g_filter != SYS_DOS && !(p && p->dos);   // DOS programs need no Windows
+    item_of(&g_winbar)->hidden = !winbar;
+    if (winbar) {                            // the rest starts under the bar
         int nbw, nb;
         uui_infobar_ops.natural_size(&g_winbar, &nbw, &nb);
-        uui_infobar_ops.set_geometry(&g_winbar, sidew + 1, top, g_px - sidew - 1, nb);
+        uui_infobar_ops.set_geometry(&g_winbar, lx, top, lw, nb);
         lt += nb;
         lh -= nb;
     }
-    uui_grid_ops.set_geometry(&g_grid, sidew + 1, lt, g_px - sidew - 1, lh);
-    uui_table_ops.set_geometry(&g_table, sidew + 1, lt, g_px - sidew - 1, lh);
-    g_widgets[W_GRID].hidden = g_details;
-    g_widgets[W_TABLE].hidden = !g_details;
-    // The settings rows exist only beside a program, each only while all of
-    // it is in the panel's scrolled view; Run and the calls button are the
-    // footer's.
-    const struct prog *p = cur();
-    int show = g_panel && p, ok = show && p->ok, dos = show && p->dos, rh = row_h();
-    g_widgets[W_PSCROLL].hidden = !show;
-    for (int i = 0; i <= NSET + 2; i++) {
-        int y = i < NSET ? g_dd_y[i] : i == NSET ? g_ddc_y : i == NSET + 1 ? g_dcd_y : g_dcl_y;
-        g_widgets[W_PANEL + i].hidden = !show || y < view_y() || y + rh > view_y() + view_h();
-    }
-    for (int i = 0; i < NDOS; i++)
-        item_of(&g_dos[i])->hidden = !dos || g_dos_y[i] < view_y() || g_dos_y[i] + rh > view_y() + view_h();
-    item_of(&g_run_more)->hidden = item_of(&g_calls)->hidden = !ok;
-    item_of(&g_run)->hidden = !ok && !dos;
-    item_of(&g_prompt)->hidden = !dos;
-    // The INI file's button beside its two lines, while both are in view.
-    int iy = g_ini_y + ugfx_char_h() + 3 - rh / 2;
-    item_of(&g_ini)->hidden = !ok || g_ini_y < 0 || iy < view_y() || iy + rh > view_y() + view_h();
-    int needs = ok && p->nneeds;
-    item_of(&g_addfile)->hidden = !needs || g_add_y < 0 || g_add_y < view_y() || g_add_y + rh > view_y() + view_h();
-    if (!g_panel) return;
-    int dx = cd_info_x(), dw = g_pw - pad * 17 - uui_sbar_width();
-    for (int i = 0; i < NSET; i++) uui_dropdown_set_geometry(&g_dd[i], dx, g_dd_y[i], dw, rh);
-    uui_dropdown_set_geometry(&g_ddc, dx, g_ddc_y, dw, rh);
-    uui_dropdown_set_geometry(&g_dcd, dx, g_dcd_y, dw, rh);
-    uui_dropdown_set_geometry(&g_dcl, dx, g_dcl_y, dw, rh);
-    for (int i = 0; i < NDOS; i++) uui_dropdown_set_geometry(&g_dos[i], dx, g_dos_y[i], dw, rh);
-    int bw = run_w(), mw = run_more_w();
-    int by = g_py + g_ph - footer_h() + (footer_h() - rh) / 2;
-    uui_button_set_geometry(&g_run, g_px + pad * 2, by, bw, rh);
-    uui_button_set_geometry(&g_run_more, g_px + pad * 2 + bw + 1, by, mw, rh);
-    g_run.disabled = g_run_more.disabled = !runnable(p);   // it cannot start without the file
-    uui_button_set_geometry(&g_prompt, g_px + pad * 3 + bw, by, prompt_w(), rh);
-    // The missing calls, or the whole list when none are.
-    g_calls.label = calls_label(p);
-    uui_button_set_geometry(&g_calls, g_px + pad * 3 + bw + 1 + mw, by, calls_w(p), rh);
-    uui_button_set_geometry(&g_ini, g_px + g_pw - pad - uui_sbar_width() - ini_w(), iy, ini_w(), rh);
-    uui_button_set_geometry(&g_addfile, g_px + g_pw - pad * 2 - uui_sbar_width() - add_w(), g_add_y, add_w(), rh);
-}
-
-static void status(void) {
-    int runs = 0, need = 0, ok = 0;
-    if (cur_sys() == SYS_DOS) {                  // how many ran, and how many have yet to
-        for (int i = 0; i < g_nprog; i++) {
-            if (listed_sys(&g_prog[i]) != SYS_DOS) continue;
-            ok++;
-            runs += g_prog[i].last == 1;
-            need += !g_prog[i].last;
-        }
-        if (g_applied[0]) snprintf(g_st_count, sizeof g_st_count, "%d of %d match", g_nview, g_nfolder_progs);
-        else snprintf(g_st_count, sizeof g_st_count, "%d DOS program%s", ok, ok == 1 ? "" : "s");
-        snprintf(g_st_runs, sizeof g_st_runs, "%d ran", runs);
-        snprintf(g_st_need, sizeof g_st_need, "%d not run yet", need);
+    item_of(&g_scroll)->hidden = !p;
+    item_of(&g_grid)->hidden = p || g_details;
+    item_of(&g_table)->hidden = p || !g_details;
+    g_head_h = 0;
+    if (p) {
+        if (rpage_measure(&g_rpage, lw, lh)) uui_scrollview_content_changed(&g_scroll);
+        uui_scrollview_ops.set_geometry(&g_scroll, lx, lt, lw, lh);
         return;
     }
-    for (int i = 0; i < g_nprog; i++) {
-        if (!g_prog[i].ok) continue;
-        ok++;
-        if (!g_prog[i].nneeds && (g_prog[i].last == 1 || g_prog[i].has == g_prog[i].imports)) runs++;   // stand-ins run
-        else need++;
-    }
-    if (g_applied[0]) snprintf(g_st_count, sizeof g_st_count, "%d of %d match", g_nview, g_nfolder_progs);
-    else snprintf(g_st_count, sizeof g_st_count, "%d programs", ok);
-    snprintf(g_st_runs, sizeof g_st_runs, "%d ready", runs);
-    snprintf(g_st_need, sizeof g_st_need, "%d %s more of Windows", need, need == 1 ? "needs" : "need");
+    g_head_x = lx + ugfx_px(18);
+    g_head_y = lt + ugfx_px(14);
+    g_head_h = title_h();
+    int used = g_head_h + ugfx_px(24);
+    // The tiles start where the title does.
+    g_grid.cell_w = ugfx_px(180);
+    g_grid.cell_h = tile_h() + 2 * ugfx_char_h() + 2 * tile_pad() + ugfx_px(12);
+    int in = ugfx_px(18) - tile_pad();
+    uui_grid_ops.set_geometry(&g_grid, lx + in, lt + used, lw - in, lh - used);
+    uui_table_ops.set_geometry(&g_table, lx, lt + used, lw, lh - used);
 }
 
-static void on_draw(struct uapp *a, struct uapp_draw *d) {
-    struct ugfx_surface *s = d->surface;
-    // THE RIGHT-CLICKED FOLDER IS FORGOTTEN once its menu has gone without a
-    // pick (a pick's command() forgets it itself): later commands act on the
-    // selection again.
-    if (g_ctx_folder >= 0 && !uui_ctxmenu_is_open()) g_ctx_folder = -1;
-    status();
-    // Laid out on both sides of the panel: before, so a resized window's
-    // panel is drawn where it now is, not the last frame's place; after,
-    // because drawing it places the dropdown rows the boxes go on.
-    layout(s->w, s->h);
-    if (g_panel) draw_panel(s);
-    layout(s->w, s->h);
-    if (!g_panel) uui_helptip_close(&g_help);         // its bubble is drawn by the router's overlay pass
-    ugfx_fill_rect(s, 0, g_py - 1, s->w, 1, UTHEME_SEPARATOR);
-    ugfx_fill_rect(s, g_side.w, g_py, 1, g_ph, UTHEME_SEPARATOR);
-    uapp_log_layout(a, "retrolauncher");
-    // Each Why? and What? link, for a test to click (they are drawn, not widgets).
-    const struct prog *lp = cur();
-    for (int i = 0; g_panel && lp && i < g_why_n; i++) {
-        if (i < lp->npart)
-            uapp_logf_layout("retrolauncher: layout why %d %d %d %d %d\n", i, g_why_x, g_why_y[i], g_why_w,
-                             ugfx_char_h());
-        else if (i < lp->npart + lp->nmissing)
-            uapp_logf_layout("retrolauncher: layout what %d %d %d %d %d\n", i - lp->npart, g_what_x, g_why_y[i],
-                             g_what_w, ugfx_char_h());
-        else
-            uapp_logf_layout("retrolauncher: layout zeroed %d %d %d %d %d\n", i - lp->npart - lp->nmissing, g_what_x,
-                             g_why_y[i], g_what_w, ugfx_char_h());
+static void draw_head(struct ugfx_surface *s) {
+    char n[40];
+    if (g_applied[0]) snprintf(n, sizeof n, "%d of %d match", g_nview, g_nfolder_progs);
+    else snprintf(n, sizeof n, "%d program%s", g_nview, g_nview == 1 ? "" : "s");
+    int room = s->w - g_head_x - ugfx_px(18), nw = ugfx_text_width(n), base = g_head_y + g_head_h - ugfx_char_h();
+    const struct ugfx_font *was = ugfx_set_font(ugfx_font_title());
+    int tw = ugfx_text_width(list_title());
+    if (tw > room - nw - ugfx_px(12)) tw = room - nw - ugfx_px(12);
+    ugfx_draw_string_elided(s, g_head_x, g_head_y, tw, list_title(), UTHEME_TEXT, uui_grid_c_bg(&g_grid));
+    ugfx_set_font(was);
+    ugfx_draw_string_clipped(s, g_head_x + tw + ugfx_px(12), base - ugfx_px(2), nw, n,
+                             uui_state_bg(UTHEME_TEXT, UUI_STATE_DISABLED), uui_grid_c_bg(&g_grid));
+}
+
+// What the page says and where its links are, for a test to read and click: they are drawn, not widgets.
+static void log_page(const struct prog *p) {
+    static const char *const ACTS[] = { "calls", "trace", "ini", "others", "drives" };
+    static const char *const MORE[] = { "more-left", "more-right", "more-drives" };
+    uapp_logf_layout("retrolauncher: layout page %s %s|%s|%s\n", file_name(p->path), g_rpage.title, g_rpage.meta,
+                     g_rpage.path);
+    struct k_text t;
+    static char line[600];
+    K_TEXT_OVER(&t, line);
+    for (int i = 0; i < g_rpage.nchip; i++) k_append(&t, "%s%s", i ? "|" : "", g_rpage.chip[i].text);
+    uapp_logf_layout("retrolauncher: layout chips %s\n", line);
+    for (int i = 0; i < g_rpage.nnotice; i++)
+        uapp_logf_layout("retrolauncher: layout notice %s%s%s\n", g_rpage.notice[i].head ? g_rpage.notice[i].head : "",
+                         g_rpage.notice[i].head ? ": " : "", g_rpage.notice[i].text);
+    for (int i = 0; i < g_rpage.nhot; i++) {
+        int act = g_rpage.hot[i].act;
+        uapp_logf_layout("retrolauncher: layout link %s %d %d %d %d\n",
+                         act >= ACT_CALLS ? ACTS[act - ACT_CALLS] : MORE[act - RPAGE_ACT_MORE], g_rpage.hot[i].x,
+                         g_rpage.hot[i].y, g_rpage.hot[i].w, g_rpage.hot[i].h);
     }
-    uapp_logf_layout("retrolauncher: layout side-row-h %d\n", uui_tree_row_h(&g_side));
-    for (int i = 0; g_panel && i < g_nhelp; i++)            // each setting's ?, for a test to click
-        uapp_logf_layout("retrolauncher: layout help %d %d %d %d %s\n", i, g_helps[i].x, g_helps[i].y,
-                         uui_helptip_size(), g_helps[i].cap);
-    // A DOS program's: what its last run used, as the panel says it, and the footer.
-    if (g_panel && lp && lp->dos) {
-        char video[200], more[200];
-        retro_dos_used(lp->used, lp->nused, video, sizeof video, more, sizeof more);
-        uapp_logf_layout("retrolauncher: layout dos %s %s|%s|%s\n", file_name(lp->path),
-                         lp->last && (lp->has_exit || lp->nused || lp->refused) ? video : "-", more, g_foot.l1);
-        if (lp->refused) uapp_logf_layout("retrolauncher: layout dos-refused %s\n", file_name(lp->path));
-        // Its name as listed, and the defaults its panel offers: drive C:'s, the memory manager's, the video card's.
+    for (int i = 0; i < g_rpage.nhelp; i++)
+        uapp_logf_layout("retrolauncher: layout help %d %d %d %d %s\n", i, g_rpage.helps[i].x, g_rpage.helps[i].y,
+                         uui_helptip_size(), g_rpage.helps[i].cap);
+    uapp_logf_layout("retrolauncher: layout scroll %d of %d\n", uui_scrollview_offset(&g_scroll),
+                     uui_scrollview_max_offset(&g_scroll));
+    if (p->dos) {
+        // The defaults its page offers: drive C:'s, the memory manager's, the video card's.
         const char *mgr = "", *card = "";
         for (int i = 0; i < NDOS; i++) {
             if (DOS_SETTINGS[i].bit == W16K_DOS_MANAGER) mgr = g_dos_dflt[i];
             if (DOS_SETTINGS[i].bit == W16K_DOS_VIDEO) card = g_dos_dflt[i];
         }
-        uapp_logf_layout("retrolauncher: layout dos-name %s %s|%s|%s|%s\n", file_name(lp->path), prog_title(lp),
-                         g_dc_label[0], mgr, card);
+        uapp_logf_layout("retrolauncher: layout dos-defaults %s %s|%s|%s\n", file_name(p->path), g_dc_label[0], mgr, card);
+    } else if (p->ok) {
+        uapp_logf_layout("retrolauncher: layout ini %s %s\n", g_ini_found ? "found" : "none", g_ini_dos);
+        uapp_logf_layout("retrolauncher: layout needs %d %s run %s\n", p->nneeds, p->nneeds ? p->needs[0] : "-",
+                         g_run.disabled ? "greyed" : "enabled");
     }
-    // What the footer says and where its link is; the INI file it found -- for a test to read and click.
-    if (g_panel && lp && lp->ok) {
-        uapp_logf_layout("retrolauncher: layout footer-text %s|%s%s\n", g_foot.l1, g_foot.l2, g_foot.link);
-        uapp_logf_layout("retrolauncher: layout footer-link %d %d %d %d\n", g_flink_x, g_flink_y, g_flink_w,
-                         g_flink_w ? ugfx_char_h() : 0);
-        uapp_logf_layout("retrolauncher: layout panel %d %d %d %d\n", g_px, g_py, g_pw, g_ph);
-        uapp_logf_layout("retrolauncher: layout ini %s %s|%s\n", g_ini_found ? "found" : "none", g_ini_dos,
-                         g_ini_found ? g_ini_head : "None yet");
-        uapp_logf_layout("retrolauncher: layout scroll %d %d\n", g_pscroll, g_zero_at);
-        uapp_logf_layout("retrolauncher: layout needs %d %s run %s|%s\n", lp->nneeds, lp->nneeds ? lp->needs[0] : "-",
-                         g_run.disabled ? "greyed" : "enabled", lp->nneeds ? g_need_text : "");
+}
+
+static void on_draw(struct uapp *a, struct uapp_draw *d) {
+    struct ugfx_surface *s = d->surface;
+    // THE RIGHT-CLICKED FOLDER IS FORGOTTEN once its menu has gone without a
+    // pick (a pick's command() forgets it itself): later commands act on
+    // what is shown again.
+    if (g_ctx_folder >= 0 && !uui_ctxmenu_is_open()) g_ctx_folder = -1;
+    layout(s->w, s->h);
+    const struct prog *p = page_prog();
+    ugfx_fill_rect(s, 0, 0, s->w, g_side.y - 1, UTHEME_CHROME);
+    ugfx_fill_rect(s, 0, g_side.y - 1, s->w, 1, UTHEME_SEPARATOR);
+    ugfx_fill_rect(s, g_side.w, g_side.y, 1, g_side.h, UTHEME_SEPARATOR);
+    if (!p) {
+        ugfx_fill_rect(s, g_side.w + 1, g_side.y, s->w - g_side.w - 1, g_side.h, uui_grid_c_bg(&g_grid));
+        draw_head(s);
+        uui_helptip_close(&g_help);          // its bubble is drawn by the router's overlay pass
     }
+    uapp_log_layout(a, "retrolauncher");
+    uapp_logf_layout("retrolauncher: layout side-row-h %d\n", uui_tree_row_h(&g_side));
+    if (p) log_page(p);
+    else uapp_logf_layout("retrolauncher: layout list %s, %d programs\n", list_title(), g_nview);
 }
 
 // --- input --------------------------------------------------------------------------
 
+// Did this event of the sidebar's choose something to show? A row not chosen before, or a click on the chosen one
+// while something else is shown: a program behind the game that row is, or what a closed heading holds.
+static int side_chosen(int reason) {
+    int toggled = g_side_toggled, id = uui_tree_selected_id(&g_side);
+    g_side_toggled = 0;
+    if (toggled) return 0;
+    if (id != g_side_said) return 1;
+    if (reason != UUI_REASON_PRESS || g_side.press_node < 0 || g_side.press_node != g_side.selected) return 0;
+    const struct prog *own = prog_of_id(id), *p = page_prog();
+    if (!own && id >= 0 && id < g_nfolders) own = folder_game(id);
+    return own ? own != p : p || id != g_list_id;
+}
+
+// A program of the list opened: its page.
+static void open_chosen(void) {
+    const struct prog *p = cur();
+    if (g_page || !p) return;
+    show_page(p);
+    if (open_to(prog_row(p))) build_sidebar();
+    select_current();
+    fill_page();
+    uui_focus_set(&g_focus, RING_SIDE);          // the list is gone: the keys go on from its row
+}
+
+// Back from a page to the list last shown, on the program left.
+static void leave_page(void) {
+    char *was = strdup(g_page);
+    int id = g_list_id;
+    choose(id >= 0 && id < g_nfolders && folder_game(id) ? -1 : id);   // a folder that is one game now has no list
+    if (was) build_view_keep(was);
+    free(was);
+    fill_page();
+    uui_focus_set(&g_focus, RING_LIST);
+    log_list("back");
+}
+
 static void on_widget(struct uapp *a, int id, int reason) {
-    int code;
+    const struct prog *p;
     // A settings row's dropdown: the widget table knows which ids they are.
     for (int i = 0; i < NSET + NDOS; i++)
-        if (id == item_of(i < NSET ? &g_dd[i] : &g_dos[i - NSET])->id) {
-            save_panel();
-            fill_panel();
+        if (id == page_item(i < NSET ? &g_dd[i] : &g_dos[i - NSET])->id) {
+            save_settings();
+            fill_page();
             uapp_redraw(a);
             return;
         }
     switch (id) {
     case ID_SIDEBAR:
+        g_reveal = 0;
         if (reason == UUI_REASON_DROP) { side_dropped(); break; }
-        // A thumb drag's every motion lands here too, and the panel reads files: the bar and the wheel choose nothing.
+        // A thumb drag's every motion lands here too, and a page reads files: the bar and the wheel choose nothing.
         if (reason == UUI_REASON_MOTION || reason == UUI_REASON_WHEEL) break;
-        build_view(); fill_panel(); log_list("folder");
+        if (!side_chosen(reason)) break;
+        choose(uui_tree_selected_id(&g_side));
+        build_view(); fill_page(); log_list("folder");
         break;
+    case ID_FILTER: {
+        int sys = g_system.selected == 1 ? SYS_DOS : g_system.selected == 2 ? SYS_WIN : SYS_NONE;
+        if (sys == g_filter) break;
+        g_filter = sys;
+        p = page_prog();
+        if (p && sys != SYS_NONE && listed_sys(p) != sys) choose(-1);   // its row has gone: the list
+        save_state();
+        g_reveal = 1;
+        build_sidebar(); build_view();
+        if (!g_page && g_list_id != -1 && !g_nfolder_progs) {   // a heading with none of this system's has gone too
+            choose(-1);
+            build_view();
+        }
+        fill_page(); log_list("system");
+        break;
+    }
+    // The page's own links and chips; "Show more" only makes it longer.
+    case ID_PAGE: if (reason == UUI_REASON_RELEASE) page_acted(rpage_take(&g_rpage)); break;
     case ID_WINBAR:  if (uui_infobar_take(&g_winbar)) command(a, CMD_INSTALL); break;
     case ID_GRID:
         if (reason == UUI_REASON_MOTION || reason == UUI_REASON_WHEEL) break;   // as the sidebar's
         sync_sel();
-        if (g_grid.selected != g_panel_for) { g_panel_for = g_grid.selected; g_pscroll = 0; }
-        fill_panel();
-        if ((code = uui_grid_take(&g_grid)) >= 0) command(a, CMD_RUN);
+        // Enter comes to on_key() after this: opened here, the page would be open there and Enter would run it.
+        if (uui_grid_take(&g_grid) >= 0 && reason != UUI_REASON_KEY) open_chosen();
+        else fill_page();                        // what the menus grey is the chosen program's
         break;
     case ID_TABLE:
         // As the sidebar's; a column's new width is saved once, at the release.
         if (reason == UUI_REASON_MOTION || reason == UUI_REASON_WHEEL) break;
         sync_sel();
-        if (g_table.selected != g_panel_for) { g_panel_for = g_table.selected; g_pscroll = 0; }
         // A header click re-sorted the table, or a column was chosen or moved: the other view and the file follow.
         if (g_table.sort_col != g_sort || (g_table.sort_dir < 0) != g_sort_desc) {
             if (g_table.sort_col >= 0) { g_sort = g_table.sort_col; g_sort_desc = g_table.sort_dir < 0; }
@@ -3881,10 +3996,10 @@ static void on_widget(struct uapp *a, int id, int reason) {
             log_list("sort");
         }
         if (uui_table_take_layout_changed(&g_table)) save_state();
-        fill_panel();
+        fill_page();
         break;
     case ID_SEARCH:
-        if (query_changed()) fill_panel();
+        if (query_changed()) fill_page();
         break;
     case ID_DRIVEC: drive_c_chosen(); break;
     case ID_CD: cd_chosen(0); break;
@@ -3896,32 +4011,20 @@ static void on_widget(struct uapp *a, int id, int reason) {
 
 static void on_button(struct uapp *a, int id) {
     if (id == ID_RUN) command(a, CMD_RUN);
-    if (id == ID_CALLS) command(a, CMD_CALLS);
-    if (id == ID_PROMPT) command(a, CMD_PROMPT);
-    if (id == ID_INI && cur()) open_ini();
+    if (id == ID_DOTS) uapp_context_menu(a, g_run_rows, g_run_n, g_dots.x, g_dots.y + g_dots.h);
     if (id == ID_ADDFILE) pick_dll(cur());
-    // The arrow's menu, opened on its release (as a context menu is) ABOVE Run: the footer is the
-    // window's bottom edge, and a menu dropped under it would leave the window. Opened once to learn its
-    // height, then where it goes.
-    if (id == ID_RUN_MORE) {
-        int x, y, w, h;
-        uui_menubar_open_at(&g_runmenu, g_run_rows, g_run_n, g_run.x, g_run.y + g_run.h);
-        if (uui_menubar_popup_rect(&g_runmenu, 0, &x, &y, &w, &h))
-            uui_menubar_open_at(&g_runmenu, g_run_rows, g_run_n, g_run.x, g_run.y - h);
-    }
-    if (id == ID_INI) fill_panel();
 }
 
 // Every command: the menus, the toolbar, a bound key, the right-click menu
-// and the footer's buttons (BTN + their router id).
+// and the page's buttons (BTN + their router id).
 static void on_command(struct uapp *a, int code) {
     if (code >= BTN && code < BTN + BTN_IDS) on_button(a, code - BTN);
     else command(a, code);
     uapp_redraw(a);
 }
 
-// ENTER IS THE LIST'S, never Run's accel: on_key runs the program the
-// search box or the Details list shows, and the sidebar's Enter runs nothing.
+// ENTER IS on_key's, never Run's accel: on a page it runs the program, in a list it opens the chosen one's
+// page, and from the search box it runs what the search found.
 static int wants_key(struct uapp *a, int key, unsigned mods) {
     (void)a; (void)mods;
     return key == '\n' || key == '\r';
@@ -3932,20 +4035,22 @@ static void on_key(struct uapp *a, int key, unsigned mods) {
     int at = g_focus.current;
     switch (key) {
     case 0x06: uui_focus_set(&g_focus, RING_SEARCH); break;                      // Ctrl+F
-    case 27:                                                                      // Esc clears the search
-        if (at == RING_SEARCH) {
+    case 27:                                                                      // Esc clears the search, or leaves a page
+        if (at == RING_SEARCH && uui_textbox_text(&g_search)[0]) {
             uui_textbox_set_text(&g_search, "");
-            uui_focus_set(&g_focus, RING_LIST);
+            focus_list();
+        } else if (g_page) {
+            leave_page();
         }
         break;
     case '\n': case '\r':                                                         // Enter runs the program shown
-        if (at == RING_SEARCH || (g_details && at == RING_LIST)) command(a, CMD_RUN);
+        if (g_page || at == RING_SEARCH) command(a, CMD_RUN);
+        else if (at == RING_LIST) open_chosen();
         break;
     default: break;
     }
     sync_sel();
-    if (query_changed()) fill_panel();
-    else if (cur_index() != g_panel_for) { g_panel_for = cur_index(); g_pscroll = 0; fill_panel(); }
+    if (query_changed()) fill_page();
     uapp_redraw(a);
 }
 
@@ -3953,22 +4058,25 @@ static void on_key(struct uapp *a, int key, unsigned mods) {
 // window shut. 0 when there was nothing left to check.
 static int on_tick(struct uapp *a) {
     int did = 0;
+    if (g_page_unsaved && !--g_page_unsaved) save_shown_page();
     struct udrive_msg m;
     int mounted = 0;
     while (udrive_take_reply(&m)) mounted |= m.verb == UDRIVE_MOUNT_IMAGE && !m.result;
     if (mounted) {                               // a drive's disc image: its programs can be listed now
         find_programs();
-        build_sidebar();
+        relist();
+        page_waited();
         build_view();
+        fill_page();
         did = 1;
     }
     if (take_job()) did = 1;                     // done, though its post was lost
     if (!g_job && checks_pending() && ask_next()) did = 1;   // (a --show checks its own first)
     if (settle()) did = 1;                       // a start whose answers were all kept
     if (did) {
-        sidebar_follow();
+        relist();
         build_view();
-        fill_panel();
+        fill_page();
         uapp_redraw(a);
     }
     return did;
@@ -3982,9 +4090,9 @@ static int on_user(struct uapp *a, int code, int arg) {
     if (code != POST_ASKED) return 0;
     if (!take_job()) return 1;                   // on_tick() took it already
     settle();
-    sidebar_follow();
+    relist();
     build_view();
-    fill_panel();
+    fill_page();
     uapp_redraw(a);
     return 1;
 }
@@ -4002,33 +4110,32 @@ static void on_focus(struct uapp *a, int focused) {
     if (n < 0) n = 0;
     for (int i = 0; i < n; i++) rcat_norm(now[i].cat);
     if (had != g_no_windows || !folders_same(now, n)) {
-        int sel = uui_tree_selected_id(&g_side), sys = id_sys(sel), base = id_base(sel), cat = is_cat_id(base);
-        // The folder or category chosen before, by its path: where the list has it now.
-        char *path = cat ? strdup(cat_of_id(base)) : base >= 0 && base < g_nfolders ? strdup(g_folders[base].path) : 0;
+        // The category listed before, by its path, as list_follow() has a folder. A page is held by its own.
+        int cat = is_cat_id(g_list_id);
+        char *path = cat ? strdup(cat_of_id(g_list_id)) : 0;
         w16_folders_free(g_folders, g_nfolders);
         g_folders = now;
         g_nfolders = n;
         now = 0;
         n = 0;
+        if (cat) g_list_id = -1;
         folders_changed(-1);                     // the category table again too
         if (path) {
-            base = -1;
-            int c = cat ? rcat_find(path, strlen(path)) : -1;
-            if (c >= 0) base = CAT_ID0 + c;
-            for (int i = 0; !cat && i < g_nfolders; i++)
-                if (!strcmp(g_folders[i].path, path)) base = i;
+            int c = rcat_find(path, strlen(path));
+            if (c >= 0) g_list_id = CAT_ID0 + c;
             free(path);
         }
-        select_folder_in(sys, base);
-        command(a, CMD_REFRESH);
-        int now_sel = uui_tree_selected_id(&g_side);
-        const char *label = "?";
-        for (int i = 0; i < g_side.count; i++)
-            if (g_rows[i].id == now_sel && g_rows[i].kind != UUI_TREE_HEADER) label = g_rows[i].label;
-        ulogf("retrolauncher: folders read again, chosen %s\n", label);   // for a test
+        relist();
+        build_view();
+        fill_page();
+        const struct prog *p = page_prog();
+        ulogf("retrolauncher: folders read again, chosen %s\n", p ? prog_title(p) : list_title());   // for a test
     }
     w16_folders_free(now, n);
     for (int i = 0; i < g_nprog; i++) if (g_prog[i].checked) read_last(&g_prog[i]);
+    relist();                                    // the only program ever run of a folder may be its game now
+    build_view();
+    fill_page();
     uapp_redraw(a);
 }
 
@@ -4036,22 +4143,22 @@ static void on_focus(struct uapp *a, int focused) {
 // sub-category..., Rename... (everything in and under it follows), Move to. ARMED on the press and
 // opened on the release (uui_menubar_open_at()'s rule); the menu is the toolkit's
 // (uapp_context_menu()), its rows and state this app's.
-static int g_ctx_armed = -1, g_ctx_arm_sys, g_ctx_x, g_ctx_y;   // the folder, while armed
+static int g_ctx_armed = -1, g_ctx_x, g_ctx_y;   // the folder, while armed
 
 static void on_press(struct uapp *a, int x, int y, unsigned buttons) {
-    // A double click on a row of the table runs it (the grid reports its own).
-    if ((buttons & 0x1) && g_details && uui_table_double_click(&g_table, x, y) >= 0) {
-        command(a, CMD_RUN);
+    // A double click on a row of the table opens its page (the grid reports its own).
+    if ((buttons & 0x1) && g_details && !g_page && uui_table_double_click(&g_table, x, y) >= 0) {
+        open_chosen();
         uapp_redraw(a);
     }
     g_ctx_armed = -1;
     if (!(buttons & 0x2)) return;
     int row = uui_tree_hit(&g_side, x, y);
-    if (row < 0 || row >= g_side.count || g_rows[row].kind == UUI_TREE_HEADER) return;
-    int f = id_base(g_rows[row].id);
+    if (row < 0 || row >= g_side.count) return;
+    int f = g_rows[row].id;
+    if (prog_of_id(f)) f = prog_of_id(f)->folder;    // a program's row: its folder's menu
     if ((f < 0 || f >= g_nfolders) && !is_cat_id(f)) return;   // All, or a CD-ROM drive: no folder of the list
     g_ctx_armed = f;
-    g_ctx_arm_sys = id_sys(g_rows[row].id);
     g_ctx_x = x;
     g_ctx_y = y;
 }
@@ -4062,7 +4169,6 @@ static void on_release(struct uapp *a, int x, int y, unsigned buttons) {
     g_ctx_armed = -1;
     if (f == -1) return;
     g_ctx_folder = f;
-    g_ctx_sys = g_ctx_arm_sys;
     if (is_cat_id(f)) uapp_context_menu(a, g_cat_ctx, g_cat_ctx_n, g_ctx_x, g_ctx_y);
     else uapp_context_menu(a, g_folder_ctx, g_folder_ctx_n, g_ctx_x, g_ctx_y);
     uapp_redraw(a);
@@ -4071,8 +4177,8 @@ static void on_release(struct uapp *a, int x, int y, unsigned buttons) {
 static void on_open(struct uapp *a) { g_app = a; }
 
 static void default_size(int *w, int *h) {
-    *w = ugfx_char_w() * 110;
-    *h = ugfx_char_h() * 40;
+    *w = ugfx_char_w() * 130;
+    *h = ugfx_char_h() * 42;
 }
 
 // --- from elsewhere: `retrolauncher FILE` (the File Manager's Open), --show, --details ----
@@ -4130,21 +4236,28 @@ static void consume_show(void) {
         if (k < 0) k = remember_folder(line);
         if (k >= 0) {
             if (g_nfolders != had) folders_changed(k);
-            int at = -1, sys = SYS_WIN;          // shown in its own system's section
+            struct prog *p = 0;
             for (int i = 0; i < g_nprog; i++)
                 if (!strcmp(g_prog[i].path, line)) {
                     if (!g_prog[i].checked) check(&g_prog[i]);
-                    else if (g_prog[i].stale) recheck(&g_prog[i]);   // placed by w16's answer as it is now
+                    else if (g_prog[i].stale) recheck(&g_prog[i]);   // shown by w16's answer as it is now
                     g_prog[i].shown = 1;
-                    at = i;
+                    p = &g_prog[i];
                 }
+            if (p && g_filter != SYS_NONE && prog_sys(p) != g_filter) g_filter = SYS_NONE;
+            g_system.selected = g_filter == SYS_DOS ? 1 : g_filter == SYS_WIN ? 2 : 0;
+            uui_textbox_set_text(&g_search, "");
             build_sidebar();
-            if (at >= 0 && listed_sys(&g_prog[at]) == SYS_DOS) sys = SYS_DOS;
-            select_folder_in(sys, k);
+            if (p) {
+                show_page(p);
+                if (open_to(prog_row(p))) build_sidebar();
+                select_current();
+                focus_list();
+            } else {
+                choose(k);
+            }
             build_view();
-            for (int i = 0; i < g_nview; i++)
-                if (!strcmp(g_prog[g_view[i]].path, line)) select_row(i);
-            fill_panel();
+            fill_page();
         }
     }
     free(line);
@@ -4302,36 +4415,46 @@ int main(int argc, char **argv) {
     if (!options_load()) return uui_builder_run_error(g_ui);
     // HERE, not in on_open: uapp binds the rows' accel= as the window opens.
     uui_menubar_init(&g_menu, g_bar_rows, g_bar_n);
-    uui_menubar_init(&g_runmenu, 0, 0);
     uui_toolbar_init(&g_tb, tb_items, (int)(sizeof tb_items / sizeof tb_items[0]));
     g_tb.overflow = 1;
+    g_tb.edgeless = 1;                       // the bar's edge runs under the search box too: on_draw()
+    static const char *const SYSTEMS[] = { "All", "MS-DOS", "Windows 3.x" };
+    uui_segmented_init(&g_system, SYSTEMS, 3, 0);
+    g_system.snug = 1;
+    g_tb.controls = g_bar_controls;
+    g_tb.control_count = 1;
     uui_tree_init(&g_side, 0, 0, 0, 0, g_rows, 0);
-    g_side.header_band = 1;
-    uui_tree_set_on_toggle(&g_side, cat_toggled, 0);
+    g_side.sel_style = UUI_SEL_ROUNDED;
+    g_side.bar_overlay = 1;
+    uui_tree_set_on_toggle(&g_side, side_toggled, 0);
     uui_tree_set_reorder(&g_side, side_can_drag, side_can_insert, 0);
     uui_tree_set_row_drop(&g_side, side_can_drop_on);
     rcat_load();
-    uui_grid_init(&g_grid, ugfx_char_w() * 12, ugfx_char_h() * 4 + 36);
+    mains_load();
+    uui_grid_init(&g_grid, 0, 0);                // the cell's size is layout()'s, with the font
     g_grid.cell = tile;
+    g_grid.click_opens = 1;
     uui_textbox_init(&g_search, "");
     g_search.placeholder = "Search programs";
+    g_search.icon = "tb-find";
     uui_table_init(&g_table, 0, 0, 0, 0, COLS, COL_COUNT, table_cell, 0);
     uui_table_set_compare(&g_table, table_cmp);
     uui_table_set_icon(&g_table, table_icon);
     uui_table_set_dot(&g_table, table_dot);
     uui_table_set_columns_mode(&g_table, UUI_TABLE_COLS_COLUMN);
     load_state();
+    g_system.selected = g_filter == SYS_DOS ? 1 : g_filter == SYS_WIN ? 2 : 0;
     set_ring_list();
     g_ring[RING_SEARCH] = (struct uui_focusable){ &g_search, &uui_textbox_focus_ops };
     g_ring[RING_SIDE] = (struct uui_focusable){ &g_side, &uui_tree_ops };
     uui_focus_init(&g_focus, g_ring, 3);
-    uui_focus_set(&g_focus, RING_LIST);
+    g_focus.page = g_ring_page;
+    focus_list();
     for (int i = 0; i < NSET; i++) uui_dropdown_init(&g_dd[i], 0, 0, 0, 0, g_dd_items[i], 1);
     uui_dropdown_init(&g_ddc, 0, 0, 0, 0, g_dc_items, 1);
     uui_dropdown_init(&g_dcd, 0, 0, 0, 0, g_cd_items, 1);
     uui_dropdown_init(&g_dcl, 0, 0, 0, 0, g_cdl_items, 1);
     for (int i = 0; i < NDOS; i++) uui_dropdown_init(&g_dos[i], 0, 0, 0, 0, g_dos_items[i], 1);
-    uui_button_init(&g_prompt, 0, 0, 0, 0, "Open DOS prompt here", UUI_COLOR_UNSET, UUI_COLOR_UNSET, BTN + ID_PROMPT);
     static const char *const DRV_LABELS[] = { "Add drive...", "Change...", "Remove" };
     static const int DRV_CODES[] = { ID_DRV_ADD, ID_DRV_CHANGE, ID_DRV_REMOVE };
     static const char *const DRV_NAMES[] = { "drive-add", "drive-change", "drive-remove" };
@@ -4347,31 +4470,34 @@ int main(int argc, char **argv) {
                       FOL_NAMES, 6);
     g_ofolders.enabled = folder_enabled;
     retro_sounds_init();
-    uui_button_init(&g_run, 0, 0, 0, 0, "Run", UUI_ROLE(accent), UUI_ROLE(accent_text), BTN + ID_RUN);
-    uui_button_init(&g_run_more, 0, 0, 0, 0, "\xe2\x96\xbe", UUI_ROLE(accent), UUI_ROLE(accent_text), BTN + ID_RUN_MORE);
-    uui_button_init(&g_ini, 0, 0, 0, 0, "Make one...", UUI_COLOR_UNSET, UUI_COLOR_UNSET, BTN + ID_INI);
+    // The band is dark in every theme, so its buttons' colours are its own. Run's label leaves room for its triangle.
+    uui_button_init(&g_run, 0, 0, 0, 0, "\xe2\x80\x83 Run", ugfx_rgb(0x2F, 0x8B, 0x4E), ugfx_rgb(255, 255, 255), BTN + ID_RUN);
+    uui_button_init(&g_dots, 0, 0, 0, 0, "More", ugfx_rgb(0x45, 0x48, 0x5C), ugfx_rgb(255, 255, 255), BTN + ID_DOTS);
+    g_dots.icon = "tb-more";
     uui_button_init(&g_addfile, 0, 0, 0, 0, "Add file...", UUI_ROLE(accent), UUI_ROLE(accent_text), BTN + ID_ADDFILE);
-    uui_button_init(&g_calls, 0, 0, 0, 0, "Calls it imports...", UUI_COLOR_UNSET, UUI_COLOR_UNSET, BTN + ID_CALLS);
-    uui_stackbar_init(&g_bar, 3);
-    uui_sbar_init(&g_psb);
-    uui_stackbar_add(&g_bar, "Work", 0);
-    uui_stackbar_add(&g_bar, "Partly", 0);
-    uui_stackbar_add(&g_bar, "Missing", 0);
-    uui_statusbar_init(&g_sb);
-    g_sb.count = 3;
-    g_sb.panes[0].text = g_st_count; g_sb.panes[0].chars = 18;
-    g_sb.panes[1].text = g_st_runs;  g_sb.panes[1].chars = 10;
-    g_sb.panes[2].text = g_st_need;  g_sb.panes[2].chars = 26;
+    rpage_init(&g_rpage);
+    g_rpage.items = g_page_items;
+    g_rpage.nitems = NPAGE_ITEMS;
+    g_rpage.help = &g_help;
+    g_rpage.help_text = retro_setting_help;
+    g_scroll_item[0] = (struct uui_item){ .ops = &rpage_ops, .widget = &g_rpage, .id = ID_PAGE, .flags = UUI_FILL_W };
+    uui_scrollview_init(&g_scroll, &g_scroll_layout);
     uui_infobar_init(&g_winbar, "win16", "Windows is not installed on drive C:.", "Install Windows...");
     windows_check(g_def.drive_c);
     retro_cache_load(g_def.drive_c);
     find_programs();
     cat_menu_follow();
-    build_sidebar();
-    uui_tree_select_id(&g_side, -1);
+    char page[W16_PATH_MAX + 16];                // what was shown when it was last open, while it is there
+    if (uconf_get(LAUNCHER_CONF, "page", page, sizeof page) && page[0]) {
+        conf_plain(page);
+        g_page = strdup(page);
+    }
+    if (page_prog()) page_opened(page_prog());
+    g_page_unsaved = 0;
+    relist();
     g_side.top = 0;                              // chosen before the first layout: the tree had no height to scroll in
     build_view();
-    fill_panel();
+    fill_page();
     consume_show();
 
     struct uapp_desc desc = {
@@ -4379,10 +4505,8 @@ int main(int argc, char **argv) {
         .app_id       = "retrolauncher",
         .on_size      = default_size,
         .flags        = UAPP_SINGLE_INSTANCE | UAPP_RESIZABLE,
-        // From the font, as layout() is: the sidebar (20 'n'), a grid of
-        // at least one tile and a bit (16), the details panel (34) -- a
-        // fixed 640 let the panel slide over the sidebar at 1.5x.
-        .min_w        = ugfx_char_w() * (20 + 16 + 34) + 2,
+        // From the font, as layout() is: the sidebar takes a third at most, a page's settings one column.
+        .min_w        = ugfx_char_w() * 78,
         .min_h        = ugfx_char_h() * 20,
         .widgets      = g_widgets,
         .widget_count = (int)(sizeof g_widgets / sizeof g_widgets[0]),
@@ -4401,5 +4525,7 @@ int main(int argc, char **argv) {
         .wants_key    = wants_key,
         .focus        = &g_focus,
     };
-    return uapp_run(&desc);
+    int rc = uapp_run(&desc);
+    if (g_page_unsaved) save_shown_page();
+    return rc;
 }

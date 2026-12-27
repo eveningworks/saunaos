@@ -85,6 +85,9 @@ the rest in the sweep. Each stays a standalone script with its own
   the list had a size in view),
   `tree_expander` (a tree's chevron in near-text ink, its hover chip as a
   pixel, a double-click toggling a row and `no_dbl_toggle` keeping it),
+  `pictures` (a grid one click opens and tall cells a notch scrolls by one
+  row, a field's leading icon moving its text and its clicks alike, a tree's
+  picture tiles),
   `iconcache` (the icon cache growing past 96 with its first pointer
   unmoved, 300 missing names kept to a pool of 64, a deferred miss
   counted and then installed), `desk` (`uui_fileview`'s desktop mode: icons
@@ -418,6 +421,11 @@ the rest in the sweep. Each stays a standalone script with its own
   makes the folders above the file and not the file. Its positive
   control -- a lookup that skips the person's folder -- fails the order
   checks. In every preflight.
+- **`retro_mains_hostcheck.py`** -- Retro Launcher's one-entry-per-game rule
+  (`apps/apps/retrolauncher/mains.c`), over folders written out in the check
+  as they are on real disks: which program is the game, and which folders are
+  separate programs. `--positive-control` breaks each part of the rule in a copy, and
+  every break must turn a folder red. In every preflight.
 - **`retro_dos_hostcheck.py`** -- Retro Launcher's words for a DOS
   program's last run (`apps/apps/retrolauncher/dos.c`), against sentences
   written out in the check: the panel's video line names each graphics

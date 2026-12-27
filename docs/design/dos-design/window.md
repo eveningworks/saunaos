@@ -69,6 +69,36 @@ words are `userland/common/w16prefs.h`'s, shared with the launcher.
   Blaster; the SB Pro's output filter; a MOUNT of a
   disc image or a CD-ROM drive letter (stage 5's roadmap item).
 
+## Retro Launcher's layout as built (2026-12-27): a page per program
+
+The maintainer's B from the mockups, over the grid with a details panel it
+had: the games on the left in their categories, the chosen one's page
+beside them (Steam's library; Lutris, Heroic and LaunchBox are the same
+two halves). It replaces the panel and the two sections the parts below
+describe; what they say of settings, helpers and categories holds.
+
+- **One entry per game** (`retrolauncher/mains.c`): a folder is one game
+  when a program in it is named like the folder or the name given it, or
+  when it was given a name and holds at most a handful. A setup, a sound
+  configuration or an extender is never the game while there is anything
+  else. **Never merged on a guess**: a wrong merge hides programs, a wrong
+  split only lists more -- a big folder of separate programs is a
+  heading over them, closed when it is long. The person's word
+  is `mains=` in `retrolauncher.conf` (the page's ⋯ menu), and a program run
+  before outweighs the names.
+- **The page** (`retrolauncher/page.c`): one container widget in a
+  `uui_scrollview`. It is given texts, rows and the launcher's own controls
+  and places them; it knows nothing of programs. A band with the picture,
+  the name and Run; chips and notices; settings in two cards, the rare
+  ones behind Show more; the file's place and links. It opens on ONE click
+  or Enter; Enter there runs, Esc goes back to the list.
+- **One list, a filter in the bar** (All, MS-DOS, Windows 3.x) for the two
+  sidebar sections: a folder with both kinds was in both, twice.
+- **Pictures** are the programs' icons enlarged by whole pixels until the
+  next step takes a game's own (`docs/roadmap/roadmap.md`).
+- The toolkit gained `uui_tree`'s picture tiles, `uui_grid`'s
+  `click_opens`, and an icon in `uui_textbox`.
+
 ## Stage 5 as built (2026-12-04): Retro Launcher's DOS programs
 
 The launcher's half (`userland/apps/apps/retrolauncher/`, `dos.c` for the

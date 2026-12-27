@@ -3618,8 +3618,8 @@ runs first**: a `doom1.wad` with one
   Screen effect cascade, O saves `effect=off` (through hlpbroker) and the
   client is plain again -- red when the effect covers the whole window. `jit_picture`: gdi.exe's client
   with every block of its 16-bit code translated at first arrival (`--jit-threshold 1`) is the
-  interpreter's (`--no-jit`) pixel for pixel, and its `--stats` file shows code ran translated. Retro Launcher runs a tile on a double
-  click, `retrolauncher FILE` runs a program with no launcher window, and closing
+  interpreter's (`--no-jit`) pixel for pixel, and its `--stats` file shows code ran translated. Retro Launcher opens a tile's page on a
+  click and Run there runs it, `retrolauncher FILE` runs a program with no launcher window, and closing
   it records `ended`. A program's calls window (`retrolauncher --calls`) lists
   fault.exe's one missing call under two chips, every import with Show
   all, one row after a search, and copies the rows on Ctrl+C; gdi.exe's
@@ -3654,8 +3654,8 @@ runs first**: a `doom1.wad` with one
   folder's right-click Move down is saved; `retrolauncher FILE` runs
   hello.exe at once and cards fault.exe (a call missing) and a DOS
   `.exe`, `--details` names the File Manager's rows, and the File
-  Manager's right-click on fault.exe lists Show its calls; the details
-  panel scrolls above its pinned Run in a short window; the Options
+  Manager's right-click on fault.exe lists Show its calls; a program's
+  page scrolls in a short window with nothing sticking out of it; the Options
   window grows and shrinks to a floor; and a dialog caption's black line
   leaves white at both ends. Each of those goes red with its fix taken
   out. Options > Sound lists 3.11's seven events, a Play cell plays
@@ -3688,24 +3688,14 @@ runs first**: a `doom1.wad` with one
   (`wm_render.c`'s XOR) or the re-read skipped (`w16_cursor_refresh()`)
   each turn their check red. `retro_round` (2026-11-01, Retro Launcher's
   missing calls, trace, INI file and drives): `missing=zero` answers
-  fault.exe's OpenComm 0 and the `.last` record names it; the panel's
-  Missing calls row and footer ("1 missing call / answered 0 --
-  which?"), whose link scrolls to the calls; the run card's "Run,
-  skipping them"; the split Run button's arrow menu above the button, Run
-  with trace's record and the footer's Open the trace (Log Viewer, once
-  the crash card has gone from over it); the INI section's None yet, Make
-  one... and first lines; a CD-ROM drive's sidebar row and the program in
-  its subfolder; `label_d` in w16's trace; Options' When a call is
-  missing and Drives' Type and Label saved on OK -- and no footer control
-  outside the panel or over another (the overflow rule, from the
-  launcher's layout lines). Each of its checks went red under a
-  `mutate.py` break of what it covers (the setting ignored, the footer's
-  count, the link scrolling to 0, the card's button, the arrow 8 pixels
-  off, the menu left below, the trace line, the stop's call, Log Viewer
-  not spawned, the INI name, the file not made, the line count, the
-  drive row, the walk not descending, the label ignored, the Options
-  rows and the save; the calls button 200 pixels wider turns both
-  overflow checks red). `mdi` (2026-11-03, `samples/mdi.asm`, mdi16.c):
+  fault.exe's OpenComm 0 and the `.last` record names it; the page's
+  Missing calls row and its notice naming the call; the run card's "Run,
+  skipping them"; Run with trace from the menu beside Run, its record and the
+  notice's Open the trace (Log Viewer, once the crash card has gone from over
+  it); the INI file made and opened; a CD-ROM drive's heading in the sidebar and
+  the program in its subfolder; `label_d` in w16's trace; Options' When a call is
+  missing and Drives' Type and Label saved on OK -- and nothing on the page
+  outside it or over another control (`retro_ui.off_page()`). `mdi` (2026-11-03, `samples/mdi.asm`, mdi16.c):
   the last document made is active (its caption navy, the first's white),
   Ctrl+F6 activates the first, Window > Maximize gives the frame "MDI test
   - [One]" and its bar the document's box and Restore, Restore takes them
@@ -3823,94 +3813,46 @@ runs first**: a `doom1.wad` with one
   never read as "at the top". Its controls, seen red with
   `mutate.py`: the grid's draw without its flip, the log list's hit test
   without its flip, the hex grid's bar given its top mirrored. In `gui_regress.py`.
-- **`retro_dos_test.py`** -- Retro Launcher's DOS programs (DOS stage 5),
-  on a fixture of a DOS-only folder (a .COM, .BAT and .BAS), a mixed one
-  (a Windows sample and a DOS .EXE, as Warcraft II's), Windows' own (the
-  same and a `WIN.COM`) and Windows itself (the same with `SYSTEM\USER.EXE`
-  and `WFWSYS.CFG`): the sidebar's `sidebar:` log line has the DOS-only
-  folder under MS-DOS alone, the mixed one under both, Windows' own
-  under Windows 3.x alone (a DOS program there is Windows' helper) and
-  Windows itself under both; All DOS programs lists the DOS-only folder's
-  three, the mixed one's .EXE and the WIN.COM; that WIN.COM is listed as
-  "Windows for Workgroups" with its panel's defaults drive C: above its
-  folder, HIMEM only and the Tseng ET4000 (`layout dos-name`) -- shown red (2026-12-13) by
-  WIN.COM counted a helper again and by the panel without its program
-  defaults; the .BAS tile is
-  drawn in QBasic's blue (pixels); Speed chosen in the panel reaches that
-  program's own file as `dos_speed=286` and no other, Processor: 386 as
-  `dos_cpu=386`, Translate code: Off as `jit=off`, Mouse: Locked as `dos_lock=on`, Reduce flicker (scrolled
-  to): Off as `dos_steady=off`; every setting
-  has its ? (`layout help` lines), a click on Memory manager's opens its
-  bubble (pixels under it, the ? lit), a press on the bubble over the
-  Opens dropdown changes nothing, and a press elsewhere, Esc or a second
-  click on the ? each take it down, the panel then pixel for pixel as it
-  was; Run opens the DOS
-  window and the panel then says what the run used; Open DOS prompt here
-  opens a DOS Prompt. Controls (`mutate.py`): a helper let into MS-DOS
-  (`side_holdings()` marking none), every DOS program beside a Windows
-  one taken for a helper (the rule before 2026-12-10), every checked
-  program filed as Windows. In
-  `gui_regress.py`.
-- **`retro_category_test.py`** -- Retro Launcher's categories, on four
-  DOS folders (one in Games, two in Music disks holding a PLAY.COM each,
-  one in none): the `sidebar:` line has each category where its first
-  folder would be with its folders under it; the section headings are a
-  band across the sidebar and a category's name is bold (pixels, against
-  the rows below); choosing Music disks lists both PLAY.COMs; a search for `mus2` finds one (the two are named for
-  their folders) and one for a name given in a program's settings file
-  finds it; Left closes Music disks, `closed=` keeps it closed and a second
-  start draws it so; Category > Games on a folder's right-click menu saves
-  `folder4_cat=Games`; dragging -- a folder onto a closed category, a
-  category above another as a block, a folder out of its category. NESTED
-  categories on six more folders (`Games/Shooters`, `Games/Shooters/Retro`,
-  `Games/RPG`, `Games`, `Demos`, none): the sidebar nests them, a category
-  by its full path; choosing Games lists every program below it and not
-  Demos'; closing Games hides everything below it, kept over a restart;
-  Rename refuses a `/` and re-prefixes the subtree in `win16.conf`,
-  carrying its closed state; New sub-category... makes an empty row
-  (`empty=`), which Category > Demos > Old then fills; a category dragged
-  onto another nests, and onto its own child moves nothing. Controls
-  (`mutate.py`): `in_cat()` answering 0, the folder-name rule skipped,
-  `cat_closed()` ignored, `side_can_drop_on()` answering 0, a category's
-  block cut to one folder, a top-level gap keeping the category; for the
-  nesting, `in_cat()` matching only its own category, the `/` test taken
-  out of `cat_name_check()`, and the refusal of a category below itself
-  dropped; for the look, `emit_cat()`'s `.bold` and `g_side.header_band`
-  taken out -- each red. In `gui_regress.py`.
-- **`retro_cache_test.py`** -- Retro Launcher's kept `w16 --check`
-  answers (`~/.cache/retrolauncher/checks`), judged from its own log
-  lines (`sidebar:` when the rows change, `checked N programs, M asked of
-  w16` when the last answer is in) on three folders: a DOS .EXE alone, a
-  Windows sample with a `WIN.COM` and a DOS .EXE (Windows' own directory,
-  so both are its helpers), and forty .COMs so the checks take
-  more than one of the launcher's batches (`ASK_BATCH` in
-  `retrolauncher.c`, a `w16 --check FILE...` each).
-  A first start asks of all 44 and every
-  `sidebar:` line before `checked` keeps every row of the one before (a
-  folder only gains sections while checking); a second start asks of none
-  and logs ONE `sidebar:` line, the final one; a touched file is asked
-  again alone, its old answer placing it meanwhile (again one line).
-  Controls, each seen red with `mutate.py`: `retro_cache_peek()` answering
-  NULL, `side_listing()` ignoring `keep`, a stale answer dropped in
-  `find_programs()` (the gains-only one seen red again 2026-12-07 with
-  the batches). In `gui_regress.py`.
-- **`retro_list_test.py`** -- Retro Launcher's list as a person uses it,
-  on the sample programs: `view=details` in `~/.config/retrolauncher.conf`
-  opens the table; the search box filters by name and by FILE name (the
-  query `.EXE` is in no title, description or module, so it reaches only
-  the file-name term -- a first query, `wincalls`, matched the module and
-  let the control stay green), Esc clears it; a click on a header sorts and
-  a second reverses, judged from the log line the app writes (first and
-  last program with their call counts), not pixels; the selection stays on
-  its program through a re-sort and a view switch; the arrow keys move both
-  views; a double click runs, and so does Enter in the table (the list's
-  key, not Run's accel); F4 (Details panel) widens and narrows the table;
-  F1 lists the shortcuts with the View and Program rows' F4 and F5 among
-  them; the choices reach the conf and a second launch opens as left.
-  Controls, all seen red: Missing compared as Calls and the file-name term
-  of `matches()` removed (`mutate.py`), the `accel="F4"` taken off
-  `retrolauncher.ui`'s View row (F1's list; the toolbar's Panel still binds
-  F4). In `gui_regress.py`.
+- **`retro_dos_test.py`** -- Retro Launcher's DOS programs, on a fixture of a
+  DOS-only folder (a .COM, .BAT and .BAS), a mixed one (a Windows sample and a
+  DOS .EXE), Windows' own (the same and a `WIN.COM`) and Windows itself (the
+  same with `SYSTEM\USER.EXE` and `WFWSYS.CFG`): the `sidebar:` line has every
+  program of its own and no helper of Windows'; MS-DOS and Windows 3.x in the
+  bar narrow it and the list; WIN.COM is "Windows for Workgroups", its page's
+  defaults its own (`layout dos-defaults`); a .BAS tile is drawn in QBasic's
+  blue; settings chosen on a page reach that program's own file and no other;
+  every setting has its ?, whose bubble opens, takes a press and goes, the page
+  then pixel for pixel as it was; Run, and the page then says what the run used;
+  Open DOS prompt here; the chosen folder kept over a reload. Controls
+  (`mutate.py`) in its header. In `gui_regress.py`.
+- **`retro_category_test.py`** -- Retro Launcher's sidebar on DOS folders in
+  nested categories: one entry a game, the program its folder is named for,
+  its others on its page (Make this the main program, Show each program, One
+  entry, kept as `mains=`); a category lists what is in and below it; closing, kept over a
+  restart; Category, Rename, New sub-category... and Move to from the right-click
+  menus; folders and categories dragged, and refused into themselves; the
+  sidebar's thumb dragged with the folder listed once, not once a motion.
+  Also: a heading's arrow leaves the page shown, a
+  game's row goes back from a program behind it, Rename... left alone renames
+  nothing, a `#` in a main program's name survives a restart (seen red 2026-12-27 with the thumb
+  drag's). Controls in its header. In `gui_regress.py`.
+- **`retro_cache_test.py`** -- Retro Launcher's kept `w16 --check` answers
+  (`~/.cache/retrolauncher/checks`), judged from its own log lines (`sidebar:`
+  when the rows change, `checked N programs, M asked of w16` when the last answer
+  is in) on three folders, one of forty .COMs so the checks take more than one
+  batch (`ASK_BATCH`): a first start asks of all 44 and loses no row while it
+  does; a second asks of none and draws the final sidebar first; a touched file
+  is asked again alone, its old answer placing it meanwhile -- and keeps the
+  name it was given. Controls in its header. In `gui_regress.py`.
+- **`retro_list_test.py`** -- Retro Launcher's list as a person uses it, on the
+  sample programs: `view=details` in `~/.config/retrolauncher.conf` opens the
+  table; the search filters by name and by FILE name (`.EXE` is in no title), Esc
+  clears it; a click on a header sorts and a second reverses, judged from the log
+  line the app writes, not pixels; the selection stays on its program through a
+  re-sort and a view switch; the arrow keys move both views; a double click or
+  Enter opens the page, Esc comes back to the same program, Enter on the page
+  runs; F1 lists the shortcuts; the choices reach the conf and a second launch
+  opens as left. Controls in its header. In `gui_regress.py`.
 - **`fm_bigdir_test.py`** -- the File Manager on a folder of 600 files
   (`mkfiles`, from inside the guest): its own `rows` report says all 600
   (the File Manager lists no `..` row), the last file can be chosen and marked (the

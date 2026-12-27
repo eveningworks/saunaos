@@ -1,6 +1,6 @@
 // dos.c -- what Retro Launcher says of a DOS program (DOS stage 5, docs/design/dos-design.md): which
 // icon its tile has, and its last run's `used ...` lines (common/w16prefs.h) put into words -- the
-// panel's "What it used at its last run" and the tile's short second line. Text only: the panel and
+// page's words for its last run and the tile's short second line. Text only: the page and
 // its settings are retrolauncher.c's.
 #include <stdio.h>
 #include <stdlib.h>
@@ -77,12 +77,12 @@ static void add(char *out, size_t cap, const char *sep, const char *t) {
 // The sound it made, most telling first: the Sound Blaster's DSP is digital sound, the OPL music.
 static void sound_words(char *const *lines, int n, char *out, size_t cap, int full) {
     int sb = used(lines, n, "sb") != 0, fm = used(lines, n, "fm") != 0;
-    if (sb && fm) add(out, cap, " \xb7 ", full ? "Sound Blaster (digital + FM)" : "Sound Blaster");
-    else if (sb) add(out, cap, " \xb7 ", full ? "Sound Blaster (digital)" : "Sound Blaster");
-    else if (fm) add(out, cap, " \xb7 ", full ? "FM music (OPL)" : "FM music");
-    if (used(lines, n, "midi")) add(out, cap, " \xb7 ", "MIDI");
-    if (used(lines, n, "cd")) add(out, cap, " \xb7 ", "CD audio");
-    if (used(lines, n, "speaker") && (full || (!sb && !fm))) add(out, cap, " \xb7 ", "PC speaker");
+    if (sb && fm) add(out, cap, " \xc2\xb7 ", full ? "Sound Blaster (digital + FM)" : "Sound Blaster");
+    else if (sb) add(out, cap, " \xc2\xb7 ", full ? "Sound Blaster (digital)" : "Sound Blaster");
+    else if (fm) add(out, cap, " \xc2\xb7 ", full ? "FM music (OPL)" : "FM music");
+    if (used(lines, n, "midi")) add(out, cap, " \xc2\xb7 ", "MIDI");
+    if (used(lines, n, "cd")) add(out, cap, " \xc2\xb7 ", "CD audio");
+    if (used(lines, n, "speaker") && (full || (!sb && !fm))) add(out, cap, " \xc2\xb7 ", "PC speaker");
 }
 
 void retro_dos_used(char *const *lines, int n, char *video, size_t vcap, char *more, size_t mcap) {
@@ -93,7 +93,7 @@ void retro_dos_used(char *const *lines, int n, char *video, size_t vcap, char *m
         if (k >= 0 && !strstr(video, MODES[k].what)) add(video, vcap, ", then ", MODES[k].what);   // 6Ah is 102h
     }
     if (!video[0]) add(video, vcap, "", "Text");
-    if (used(lines, n, "mouse")) add(video, vcap, " \xb7 ", "the mouse");
+    if (used(lines, n, "mouse")) add(video, vcap, " \xc2\xb7 ", "the mouse");
     sound_words(lines, n, more, mcap, 1);
     static const struct { const char *word, *how; } MEM[] = { { "dpmi", "through DPMI" }, { "xms", "of XMS" },
                                                               { "ems", "of EMS" } };
@@ -105,7 +105,7 @@ void retro_dos_used(char *const *lines, int n, char *video, size_t vcap, char *m
         if (v % 1024 == 0) snprintf(t, sizeof t, "%ld MB %s", v / 1024, MEM[i].how);
         else if (v >= 1024) snprintf(t, sizeof t, "%.1f MB %s", v / 1024.0, MEM[i].how);
         else snprintf(t, sizeof t, "%ld KB %s", v, MEM[i].how);
-        add(more, mcap, " \xb7 ", t);
+        add(more, mcap, " \xc2\xb7 ", t);
     }
 }
 
@@ -119,5 +119,5 @@ void retro_dos_summary(char *const *lines, int n, char *out, size_t cap) {
         }
     add(out, cap, "", CARD_NAMES[card]);
     sound_words(lines, n, out, cap, 0);
-    if (card == CARD_TEXT && !strchr(out, '\xb7') && used(lines, n, "mouse")) add(out, cap, " \xb7 ", "mouse");
+    if (card == CARD_TEXT && !strchr(out, '\xb7') && used(lines, n, "mouse")) add(out, cap, " \xc2\xb7 ", "mouse");
 }

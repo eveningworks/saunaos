@@ -265,8 +265,8 @@ Full entries: [`docs/tools/tests-gui.md`](tools/tests-gui.md).
 - `resize_edges_test.py` -- Resize a window from all EIGHT edges and corners, not just the grip
 - `resize_stride_test.py` -- a resized window is composited at the
 - `retro_cache_test.py` -- Retro Launcher keeps w16's answers: a second start asks w16 nothing, and the sidebar does not move
-- `retro_category_test.py` -- Retro Launcher's categories: folders grouped in the sidebar, a category's programs, and the names shown
-- `retro_dos_test.py` -- Retro Launcher's DOS programs (DOS stage 5): the sidebar split by system, a DOS program's settings, Run and the prompt
+- `retro_category_test.py` -- Retro Launcher's sidebar: one row per game, categories over them, and the names shown
+- `retro_dos_test.py` -- Retro Launcher's DOS programs: the system filter, a DOS program's page and settings, Run and the prompt
 - `retro_list_test.py` -- Retro Launcher's list: the Details view, the search box and the order, as a person uses them
 - `scale_test.py` -- the display scale (`display.scale`, fontd's
 - `sched_gui_test.py` -- Prove the desktop stays ALIVE while a ring-3 process runs
@@ -521,6 +521,7 @@ Full entries: [`docs/tools/hostchecks.md`](tools/hostchecks.md).
 - `quiet_screenshot_hostcheck.py` -- A settled screenshot asks the compositor as well as comparing dumps,
 - `regex_hostcheck.py` -- tolibc's regex against glibc's, on the HOST
 - `retro_dos_hostcheck.py` -- Check Retro Launcher's words for a DOS program's last run (apps/apps/retrolauncher/dos.c), on the HOST
+- `retro_mains_hostcheck.py` -- Check which of a folder's programs Retro Launcher takes for the game (apps/apps/retrolauncher/mains.c), on the HOST
 - `settings_harness_hostcheck.py` -- settings_test.py's own wait and geometry logic, on the host, no guest
 - `smb_hostcheck.py` -- Check the SMB client (/lib/libsmb.so's protocol) against a real Samba, on the HOST
 - `teapot_hostcheck.py` -- Check Shapes' teapot mesh (userland/apps/demos/gfxdemo/teapot.c) and the depth-
@@ -630,6 +631,7 @@ Full entries: [`docs/tools/lib.md`](tools/lib.md).
 - `private_tmp.py` -- A private TMPDIR for one test tool, deleted when it returns
 - `qmp_test.py` -- Reusable helpers for driving SaunaOS in headless QEMU over QMP
 - `remote_gui.py` -- Driving the BARE-METAL machine with the tools written for a VM
+- `retro_ui.py` -- Reading and driving Retro Launcher's window, for the tests of it: rows by their NAME, the page by what it says
 - `runner_meta.py` -- What runs each test, read from the test itself
 - `serial_boot.py` -- Boot a guest whose serial console is a TCP server, and drive it
 - `serial_console.py` -- Boot a guest with COM1 as a SOCKET, and drive it as text in / text out

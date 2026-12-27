@@ -51,6 +51,8 @@ enum uui_tree_kind {
                         // drop target, and skipped by the arrow keys
 };
 
+struct uimg;   // media/uimg.h
+
 struct uui_tree_node {
     const char *label;
     // 0 for a top-level row, 1 for its children, and so on. A node is a
@@ -106,6 +108,12 @@ struct uui_tree_node {
     // The label in BOLD: a group among its members (Retro Launcher's
     // categories). Last, for the positional-initialiser reason.
     int bold;
+    // A PICTURE TILE before the label, in a tree that gives them a size
+    // (`tile_w`): `img` as it is, centred on a pale rounded tile, or `icon`
+    // in it while there is none (NULL, or its px NULL). Such a row keeps no
+    // expander column, so its tile lines up with its heading's label.
+    int tile;
+    const struct uimg *img;
 };
 
 struct uui_ctxmenu_src;   // a node's right-click menu (ui/uui_ctxmenu.h)
@@ -205,6 +213,10 @@ struct uui_tree {
     // header's ground, the row's whole width, instead of a muted caption --
     // for a tree whose sections are long enough to scroll through.
     int header_band;
+    // THE PICTURE TILES' SIZE (a node's `tile`), 0 for a tree without: a
+    // library's thumbnails, Steam's. Wants a row_h past tile_h, and draws the
+    // bold headings in a quieter ink. Set after init.
+    int tile_w, tile_h;
 
     // A FILTER (uui_tree_set_filter): while one is set, a node shows only
     // if it or something under it matches, and a filtered tree is fully

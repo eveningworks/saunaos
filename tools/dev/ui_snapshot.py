@@ -49,6 +49,7 @@ import time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../lib"))
 import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
 import port_guard  # noqa: E402
+import retro_ui  # noqa: E402
 
 REPO = toolpath.REPO
 UP, DOWN, ENTER, F10, RIGHT, PRTSC, ESC = "0xf780", "0xf781", "0x0d", "0xf793", "0xf785", "0xf888", "0x1b"
@@ -120,9 +121,7 @@ def open_screenshot(dbg, qmp):
 def open_retro(dbg, qmp):
     dbg.spawn("/bin/wm/apps/retrolauncher", "Retro Launcher")
     dbg.settle(1)
-    dbg.send("gui resize 1200 380")          # wide enough for the whole toolbar
-    time.sleep(2)
-    click_in(dbg, dbg.window("Retro Launcher"), wait(lambda: rect(dbg, "retrolauncher", "toolbar.button 9")))
+    retro_ui.open_options(dbg)
 
 
 def spawner(path, title):

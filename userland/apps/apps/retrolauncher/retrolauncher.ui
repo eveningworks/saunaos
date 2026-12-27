@@ -17,6 +17,13 @@ menu #bar {
         item "Calls it imports..." command=calls
         item "Open DOS prompt here" command=prompt
         item "Rename..." command=prog_rename
+        separator
+        // A folder whose programs are one game has one entry (mains.c);
+        // these say otherwise.
+        item "Make this the main program" command=make_main
+        item "Show each program in its folder" command=separate
+        item "One entry for its folder" command=one_entry
+        separator
         item "Refresh" command=refresh accel="F5"
         separator
         item std=quit
@@ -41,7 +48,6 @@ menu #bar {
             item "Ascending" command=sort_asc
             item "Descending" command=sort_desc
         }
-        item "Details panel" command=panel accel="F4"
     }
     // A folder's commands, then a category's, each greyed for the other
     // kind of row. A folder's right-click menu is the rows from Change
@@ -73,11 +79,20 @@ menu #bar {
     }
 }
 
-// The split Run button's other ways to run, Run first.
+// The page's ⋯, beside Run: everything else to do with the program.
 menu #run {
-    item "Run" command=run accel="Enter"
     item "Run with trace" command=run_trace
     item "Run, skipping missing calls" command=run_skip
+    item "Open DOS prompt here" command=prompt
+    separator
+    item "Rename..." command=prog_rename
+    item "Category" command=category
+    separator
+    item "Make this the main program" command=make_main
+    item "Show each program in its folder" command=separate
+    item "One entry for its folder" command=one_entry
+    separator
+    item "Remove its folder from the list" command=remove
 }
 
 // A category's right-click menu in the sidebar.
@@ -148,7 +163,7 @@ options #options title="Retro Launcher Options" size=118x30 {
             item "Hard edges, as Windows 3.1" value=hard
         }
     }
-    page "Screen effect" icon=tb-preview note="A CRT look over each program's window. A program can have its own in the details panel, or from its control menu." {
+    page "Screen effect" icon=tb-preview note="A CRT look over each program's window. A program can have its own on its page, or from its control menu." {
         // ui/uui_crtpick.h's rows: the looks, their sliders, curvature and mask.
         rows #effect
     }
@@ -182,7 +197,7 @@ options #options title="Retro Launcher Options" size=118x30 {
         // Whether drive C: has WINHELP.EXE: the program says.
         label #help-note fill-w dim wrap rows=3
     }
-    // A DOS program's machine (DOS stage 5): segments, short, as Scale's are -- the details panel names
+    // A DOS program's machine (DOS stage 5): segments, short, as Scale's are -- its page names
     // each speed as the machine it is like.
     page "MS-DOS" icon=tb-terminal note="How fast a DOS program runs, the processor, cards and memory it finds. Each program can choose its own in its settings." {
         choice #dos_speed caption="Speed" desc="Auto runs at a 386SX's pace, at a 486DX2's when a program uses 32-bit instructions, and as fast as it goes in protected mode. Older games may want an older card, or 16 MB or less." key=dos_speed {

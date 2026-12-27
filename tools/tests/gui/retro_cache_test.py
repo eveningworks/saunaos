@@ -6,24 +6,25 @@ WHAT IT CHECKS, on a fixture of three folders -- `dosexe` (a DOS .EXE alone), `m
 `w16 --check`, and `pad` (forty .COMs, so the checks take more than one of the launcher's batches (ASK_BATCH
 programs, a `w16 --check FILE...` apiece) -- from the launcher's own log lines (`sidebar:` when the rows change,
 `checked N programs, M asked of w16` when the last answer is in):
-  - a first start with nothing kept asks w16 of all 44, and while it does a folder only GAINS sections -- every
-    `sidebar:` line before the `checked` one holds every row of the line before it (each answer used to move
-    `dosexe` from Windows 3.x to MS-DOS as it came in);
-  - it ends with `dosexe` and `pad` under MS-DOS only and `mixed` under Windows 3.x only;
+  - a first start with nothing kept asks w16 of all 44, and while it does the rows are renamed in place, none lost
+    but mixed's two helpers;
+  - it ends with `dosexe` (one program: a game, named for its folder as mixed has a file of that name too), `mixed`
+    over its Windows program alone and `pad`, a heading closed for its length;
   - the answers are kept in /home/user/.cache/retrolauncher/checks;
   - a second start asks w16 of NONE, and its sidebar is the final one from its first frame: ONE `sidebar:` line;
   - a program whose file changed (touched) is asked again, alone, and its old answer places it meanwhile: again
-    ONE `sidebar:` line.
+    ONE `sidebar:` line;
+  - a program given a name (`launcher_name=`) keeps it through that: its answer read again used to drop it.
 
   python3 tools/tests/gui/retro_cache_test.py
 Positive control (mutate.py): make retro_cache_peek() answer NULL -- the second start asks w16 of all 44 and its
-check reddens; make side_listing() ignore `keep` -- the first start's gains-only check reddens; drop the `stale`
-answer in find_programs() -- the after-a-change sidebar check reddens.
+check reddens; drop the `stale` answer in find_programs() -- the after-a-change sidebar check reddens; drop `custom`
+or `dup_file` from forget_answer() -- the kept-name or the after-a-change check reddens.
 """
 
 RUNNER = {
     "name": "retrocache",
-    "covers": "Retro Launcher's kept w16 answers: a second start asks nothing and the sidebar only gains rows while checking",
+    "covers": "Retro Launcher's kept w16 answers: a second start asks nothing and rows and given names stay while checking",
 }
 
 import argparse
@@ -37,28 +38,17 @@ from gui_debug import DebugConsole, enter_gui   # noqa: E402
 from qmp_test import QMPSession                 # noqa: E402
 import port_guard                               # noqa: E402
 from harness import Results, poll               # noqa: E402
+from retro_ui import APP, PROG_DIR, STATE, TITLE, W16CONF  # noqa: E402
 
-TITLE = "Retro Launcher"
-APP = "/bin/wm/apps/retrolauncher"
 FIX = "/home/user/cachefix"
-W16CONF = "/home/user/.config/win16.conf"
 CACHE = "/home/user/.cache/retrolauncher/checks"
-FINAL = {"Windows 3.x": ["All Windows programs", "mixed"], "MS-DOS": ["All DOS programs", "dosexe", "pad"]}
+FINAL = ["All programs", "dosexe", "mixed:", "Hello", "pad:"]   # pad's forty: a closed heading
 PAD = 40                                               # past one ASK_BATCH (retrolauncher.c): an answer before the last
 N = 4 + PAD
 
 
-def rows(line):
-    """A `sidebar:` line as {section: [rows]}."""
-    out = {}
-    for part in line.split("sidebar: ", 1)[1].split("; "):
-        head, _, rs = part.partition(": ")
-        out[head.strip()] = [r.strip() for r in rs.split(", ") if r.strip()]
-    return out
-
-
-def pairs(side):
-    return {(head, r) for head, rs in side.items() for r in rs}
+def side(line):
+    return line.split("sidebar: ", 1)[1].split(", ")
 
 
 def start(dbg, res, what):
@@ -74,8 +64,8 @@ def start(dbg, res, what):
         return None
     k = next(i for i, l in enumerate(lines) if "retrolauncher: checked " in l)
     m = re.search(r"checked (\d+) programs, (\d+) asked of w16", lines[k])
-    before = [rows(l) for l in lines[:k] if "retrolauncher: sidebar: " in l]
-    after = [rows(l) for l in lines[k:] if "retrolauncher: sidebar: " in l]
+    before = [side(l) for l in lines[:k] if "retrolauncher: sidebar: " in l]
+    after = [side(l) for l in lines[k:] if "retrolauncher: sidebar: " in l]
     final = (after or before or [None])[-1]
     return before, int(m.group(2)), int(m.group(1)), final
 
@@ -97,7 +87,7 @@ def main():
                 f"cp /usr/share/w16/hello.exe {FIX}/mixed/WINHELLO.EXE",
                 f"cp /usr/share/w16/dos/helloexe.exe {FIX}/mixed/DOSHELLO.EXE",
                 f"cp /usr/share/w16/dos/hello.com {FIX}/mixed/WIN.COM", f"mkdir {FIX}/pad",
-                *(f"cp /usr/share/w16/dos/hello.com {FIX}/pad/HELLO{i}.COM" for i in range(PAD)), f"rm {CACHE}"):
+                *(f"cp /usr/share/w16/dos/hello.com {FIX}/pad/HELLO{i}.COM" for i in range(PAD)), f"rm {CACHE}", f"rm {STATE}"):
         dbg.send("sh " + cmd)
     dbg.write_lines(W16CONF, ["folders=3", f"folder1={FIX}/dosexe", f"folder2={FIX}/mixed", f"folder3={FIX}/pad"])
 
@@ -106,11 +96,10 @@ def main():
     if first:
         before, asked, total, final = first
         res.check(f"the first start asks w16 of all {N}", (asked, total) == (N, N), f"asked {asked} of {total}")
-        lost = [(i, sorted(pairs(a) - pairs(b))) for i, (a, b) in enumerate(zip(before, before[1:]), 1)
-                if pairs(a) - pairs(b)]
-        res.check("while checking, a folder only gains sections", len(before) >= 2 and not lost,
-                  f"{len(before)} lines; rows lost at {lost}")
-        res.check("...and ends with dosexe and pad under MS-DOS only, mixed under Windows 3.x only", final == FINAL,
+        shrank = [i for i, (a, b) in enumerate(zip(before, before[1:]), 1) if len(b) < len(a) - 1]
+        res.check("while checking, rows are renamed in place: only mixed's helpers leave", len(before) >= 2 and not shrank,
+                  f"{len(before)} lines, {[len(b) for b in before]} rows")
+        res.check("...and ends with dosexe (named for its folder), mixed over its Windows program alone, and pad", final == FINAL,
                   f"{final}")
     kept = dbg.send(f"sh ls {CACHE}")
     res.check("the answers are kept in the cache folder", "checks" in kept and "not" not in kept.lower(), kept.strip())
@@ -131,6 +120,18 @@ def main():
         res.check("a touched program is asked again, alone", (asked, total) == (1, N), f"asked {asked} of {total}")
         res.check("...and its old answer places it meanwhile: one sidebar line, the final one", before == [FINAL]
                   and final == FINAL, f"{before} then {final}")
+
+    # --- ...and keeps the name it was given ------------------------------------------------------------------------
+    conf = f"{PROG_DIR}/home_user_cachefix_dosexe_DOSHELLO.EXE.conf"
+    dbg.send(f"sh mkdir {PROG_DIR}")
+    dbg.write_lines(conf, ["launcher_name=My game"])
+    dbg.send(f"sh touch {FIX}/dosexe/DOSHELLO.EXE")
+    named = start(dbg, res, "named, then changed")
+    if named:
+        want = ["All programs", "My game"] + FINAL[2:]
+        res.check("a program given a name keeps it when its file changed", named[3] == want and named[1] == 1,
+                  f"{named[3]}, asked {named[1]}")
+    dbg.send(f"sh rm {conf}")
 
     for cmd in (f"rm -r {FIX}", f"rm {W16CONF}", f"rm {CACHE}"):
         dbg.send("sh " + cmd)

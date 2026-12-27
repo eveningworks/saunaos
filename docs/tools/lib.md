@@ -728,6 +728,12 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   arrived as `nt`. A string printed during a command is not the
   boundary; the prompt is. `prompt_wait=0` types at a running command
   on purpose.
+- **`retro_ui.py`** -- reads and drives Retro Launcher for its tests: the
+  sidebar's rows by name, the page as the launcher logged it (title, chips,
+  notices, links), a link or a menu item clicked, the page scrolled, Options
+  opened, and `off_page()`, which names what sticks out of the page or lies over
+  something. It needs `desktop.layout_log`, which `enter_gui()` switches on, so
+  such a test is not run with `--in-gui`.
 - **`port_guard.py`** -- refuses to start a guest on a QMP or VNC port
   another guest already holds, picks a free slot for callers that ask,
   and is where a tool that DRIVES a guest gets its `--instance N` flag

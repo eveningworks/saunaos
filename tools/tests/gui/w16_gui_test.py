@@ -31,8 +31,8 @@ file is involved.
    1.5 times with method=pixels leaving only pure colours across an edge
    and method=smooth blending them, and frame=desktop gives hello.exe
    toywm's frame with the client still the size the program asked for.
-6. **Retro Launcher**: the launcher lists the samples, a double click on
-   one runs it, and `retrolauncher FILE` runs a program with no launcher window
+6. **Retro Launcher**: the launcher lists the samples, a click on one opens
+   its page, the page's Run runs it, and `retrolauncher FILE` runs a program with no launcher window
    (the File Manager's Open for an .exe).
 8. **Dialogs and the menu bar** (dialog.exe): Alt+F, C ticks File >
    Checked off (CheckMenuItem; Checked=0 lands in DIALOG.INI), F2 is an
@@ -47,13 +47,12 @@ file is involved.
    Partly lists IsIconic; All lists every import `w16 --check` counts;
    a search narrows it to one; Ctrl+C copies the rows shown; hello.exe,
    which lacks nothing, opens on All, and gdi.exe -- nothing missing, one
-   stand-in (PlayMetaFile) -- on Partly; and the launcher's details panel
-   opens the window for the selected program.
+   stand-in (PlayMetaFile) -- on Partly.
 9. **The pointer under a capture** (hello.exe's scrolling edit): an
    I-beam over the text, an arrow over the scroll bar, and dragging the
    thumb onto the text keeps the arrow until the button is let go.
 10. **Drives and folders**: drive D: mapped to /home/user/w16d gets hello.exe's
-   D:\\HELLO.TXT; nine folders in /home/user/.config/win16.conf make thirteen sidebar rows in two sections (the
+   D:\\HELLO.TXT; nine folders in /home/user/.config/win16.conf are nine folders in the sidebar (the
    list had room for eight); a folder's right-click Move down is saved.
 11. **From the File Manager** (`retrolauncher FILE`, `--details`, the desktop
    entry's actions): hello.exe runs at once, fault.exe (a call missing)
@@ -61,20 +60,19 @@ file is involved.
    here", `from_files=ask` cards hello.exe too, `--details` names the
    rows, and the File Manager's right-click on fault.exe lists Show its
    calls under Open, which opens the calls window.
-12. **The details panel and Options** (`--show`): in a short window
-   fault.exe's Run sits in the pinned footer and its Drive C: row is
-   scrolled out; the wheel brings it into view above Run; the Options
-   window takes a bigger size, and a smaller one with its page scrolling,
-   but has a floor.
+12. **A program's page and Options** (`--show`): in a short window fault.exe's
+   Run is in view and its drives under the fold; the wheel brings them up, and
+   nothing on the page sticks out of it or lies over another control; the
+   menu's Options window takes a bigger size, and a smaller one with its page
+   scrolling, but has a floor.
 13. **Options > Sound**: Windows 3.11's seven events with no WIN.INI on
    drive C:; the first row's Play plays SaunaOS's chime, and nothing once
    the Sounds choice is Off (before OK).
 14. **Why?** on a stand-in: IsIconic's cell in fault.exe's calls window
-   and its link in the details panel each open "IsIconic - partly there"
+   opens "IsIconic - partly there"
    with its section of the calls page, and a working call's About opens
    "<name> - about"; a Missing row's What? opens "<name> - not there yet"
-   with its section of the missing calls' page, and so does the panel's
-   What? link; `w16 --why` prints a stand-in's section, a missing call's,
+   with its section of the missing calls' page; `w16 --why` prints a stand-in's section, a missing call's,
    and the made-up card for a missing call with no text or no name.
 
 15. **The coprocessor** (fpu.exe, cpu16_x87.c + win87em16.c): with _fpMath's
@@ -102,14 +100,13 @@ file is involved.
    shown by the flags, and Read Only's box as OK found it handed back in OFN_READONLY.
 
 19. **Retro Launcher's missing calls, trace, INI file and drives** (`retro_round`): `missing=zero` in
-   fault.exe's own settings answers OpenComm 0 and its record names the call; the details panel has the
-   Missing calls row and its footer says "1 missing call / answered 0 -- which?", whose link scrolls the
-   panel to them; the run card's "Run, skipping them" runs it so this once; the split Run button's arrow
-   opens its three ways to run above it, Run with trace records the trace and the stop, and the footer's
-   Open the trace opens Log Viewer; its INI file is "None yet" until Make one... makes it (and opens
-   Notepad), then its first lines; a CD-ROM drive is a sidebar row under Windows 3.x listing the program in its
-   subfolder, and w16's trace names its label_d; Options has When a call is missing, and Drives saves a
-   drive's Type and Label. No footer control sticks out of the panel or overlaps another.
+   fault.exe's own settings answers OpenComm 0 and its record names the call; its page has the Missing calls
+   setting and a notice, "1 missing call was answered 0 last time: OpenComm", and opens its calls; the run
+   card's "Run, skipping them" runs it so this once; Run with trace, in the menu beside Run, records the
+   trace and the stop, and the page's notice says so and its Open the trace opens Log Viewer; its INI file
+   is made by Make one... (which opens Notepad); a CD-ROM drive is a folder in the sidebar with the program in
+   its subfolder, and w16's trace names its label_d; Options has When a call is missing, and Drives saves a
+   drive's Type and Label. Nothing on the page sticks out of it or overlaps.
 20. **The screen effect** (`screen_effect`, w16.c + ucrt): gdi.exe at 2x with scanlines in its own
    settings keeps its 3.1 caption pixel for pixel and darkens the second screen line of every 3.1 row
    in its client, where plain the two match; Alt+Space, E opens the Screen effect cascade beside the
@@ -144,10 +141,10 @@ file is involved.
     file...): with no VBRUN300.DLL on drive C:, w16 opens "Runtime test needs a file" (drawn: its heading
     has ink, Choose file... is the accent and Cancel is not) and Cancel ends it; Choose file... on a file
     that is no DLL says so and copies nothing; on rtstub.dll it copies it to C:\\WINDOWS\\SYSTEM as
-    VBRUN300.DLL and the program starts (its message box). In Retro Launcher the same program's panel
+    VBRUN300.DLL and the program starts (its message box). In Retro Launcher the same program's page
     says "Needs VBRUN300.DLL, the Visual Basic 3.0 runtime" with Add file..., and Run is greyed -- by
-    the panel's own report and by pixel; Add file... with rtstub.dll takes the row away and Run is the
-    accent again. Positive control (mutate.py): make find_need() answer 0 -- the dialog checks redden;
+    the page's own report and by pixel; Add file... with rtstub.dll takes the notice away and Run is
+    green again. Positive control (mutate.py): make find_need() answer 0 -- the dialog checks redden;
     drop `|| needs` from layout()'s `g_run.disabled` -- the greyed-Run checks redden; drop add_dll()'s
     recheck(p) -- the row-goes checks redden.
 28. **Menus from the keyboard** (`menukeys`, menukeys.exe; barmode16.c, DefWindowProc's system keys):
@@ -211,6 +208,7 @@ import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
 from gui_debug import DebugConsole, enter_gui          # noqa: E402
 from qmp_test import QMPSession                        # noqa: E402
 import port_guard  # noqa: E402
+import retro_ui as retro  # noqa: E402
 import filemanager_test as fm  # noqa: E402
 from harness import Results, poll  # noqa: E402
 
@@ -724,55 +722,35 @@ def screen_effect(dbg, qmp, res):
     sh(dbg, f"rm {GDI_CONF}")
 
 
-def launcher(dbg, res):
-    win = dbg.spawn("/bin/wm/apps/retrolauncher", "Retro Launcher")
+def launcher(dbg, qmp, res):
+    sh(dbg, f"rm {WIN16_CONF}")
+    sh(dbg, f"rm {retro.STATE}")
+    win = retro.open_launcher(dbg)
     res.check("Retro Launcher opens", win is not None, "no window")
     if not win:
         return
-    time.sleep(3)                                 # three programs, checked a few a tick
-    # The list is by name now: narrow it to the Hello program (a window of its own), as a person would.
-    search = dbg.widgets("Retro Launcher").get("search")
-    if search:
-        dbg.click(search["screen"]["x"] + 40, search["screen"]["y"] + 10)
-        for ch in "hello":
-            dbg.send(f"gui key {ch}")
-            dbg.settle(0.1)
-    grid = dbg.widgets("Retro Launcher").get("programs")
+    # Narrowed to the one program, as a person would; Enter would open it too.
+    line = retro.type_search(dbg, "hello.exe")
+    res.check("the search lists the Hello program alone", line is not None and line["shown"] == 1, f"{line}")
+    grid = dbg.widgets(retro.TITLE).get("programs")
     res.check("its program grid is there", grid is not None, "no 'programs' widget")
     if grid:
-        g = grid["screen"]
-        before = {w["title"] for w in dbg.windows()}
-        x, y = g["x"] + 40, g["y"] + 30
-        dbg.click(x, y, settle=False)
-        dbg.click(x, y)
-        end = time.time() + 10
-        new = set()
-        while time.time() < end and not any("(Win16)" in t for t in new):
-            new = {w["title"] for w in dbg.windows()} - before - {"Retro Launcher"}
-            time.sleep(0.3)
-        res.check("a double click on a program's tile runs it", any("(Win16)" in t for t in new),
-                  f"new windows {new}")
-        for t in new:
-            dbg.close_window(t)
-        # The selected program's "missing calls" button opens its window.
-        # Polled: the launcher republishes its widgets when it redraws on
-        # getting the focus back from the program just closed.
-        btn, end = None, time.time() + 5
-        while not btn and time.time() < end:
-            btn = dbg.widgets("Retro Launcher").get("calls")
-            time.sleep(0.3)
-        if btn:
-            dbg.click(btn["screen"]["x"] + 10, btn["screen"]["y"] + 8)
-        end = time.time() + 10
-        cw = None
-        while time.time() < end and not cw:
-            cw = next((w["title"] for w in dbg.windows() if w["title"].endswith(" - calls")), None)
-            time.sleep(0.3)
-        res.check("the details panel's button opens the program's calls window", cw is not None,
-                  f"button {btn and btn['screen']}, windows {[w['title'] for w in dbg.windows()]}")
+        dbg.click(grid["screen"]["x"] + 60, grid["screen"]["y"] + 40)
+        p = poll(lambda: retro.page(dbg), 6, 0.2)
+        res.check("a click on a program's tile opens its page", p is not None and p["file"] == "hello.exe", f"{p}")
+        dbg.click(*dbg.widget_center("run", retro.TITLE))
+        ran = poll(lambda: dbg.window(HELLO_TITLE), 10)
+        res.check("the page's Run runs it", ran is not None, f"windows {[w['title'] for w in dbg.windows()]}")
+        dbg.close_window(HELLO_TITLE)
+        dbg.wait_gone(HELLO_TITLE, 10)
+        dbg.settle()
+        clicked = retro.click_link(dbg, "calls")
+        cw = poll(lambda: next((w["title"] for w in dbg.windows() if w["title"].endswith(" - calls")), None), 10)
+        res.check("the page's Show its Windows calls opens the program's calls window", cw is not None,
+                  f"clicked {clicked}, windows {[w['title'] for w in dbg.windows()]}")
         if cw:
             dbg.close_window(cw)
-    dbg.close_window("Retro Launcher")
+    dbg.close_window(retro.TITLE)
     dbg.send("gui spawn /bin/wm/apps/retrolauncher /usr/share/w16/hello.exe")
     end = time.time() + 10
     while time.time() < end and not dbg.window(HELLO_TITLE):
@@ -875,39 +853,29 @@ def drives_and_folders(dbg, res):
     for i in range(3, 10):
         sh(dbg, f"mkdir /home/user/w16f{i}")
         sh(dbg, f"append {WIN16_CONF} folder{i}=/home/user/w16f{i}")
-    dbg.logs("retrolauncher:", clear=True)
-    win = dbg.spawn("/bin/wm/apps/retrolauncher", "Retro Launcher")
+    win = retro.open_launcher(dbg)
     res.check("Retro Launcher opens on the nine folders", win is not None, "no window")
     if not win:
         return
-    lines = layout_lines(dbg, "retrolauncher", lambda a: layout_int(a, "folders.rows") is not None)
-    rows = layout_int(lines, "folders.rows")
-    # Windows 3.x's heading and All row, the nine folders (none holds a DOS program), MS-DOS's heading and All row.
-    res.check("all nine folders are listed: thirteen sidebar rows with the two sections", rows == 13, f"rows {rows}")
-    row_h = layout_int(lines, "folders.row_h") or 0
-    side = dbg.widgets("Retro Launcher").get("folders")
-    if not side or not row_h:
-        res.check("the sidebar reports where it is", False, f"{side} row_h {row_h}")
-    else:
-        # Right-click Samples (row 2, under the Windows 3.x heading and All), then Move down (the menu's
-        # sixth row: Change, Rename, Category, a line, Move up, Move down).
-        sc = side["screen"]
-        dbg.logs("retrolauncher:", clear=True)
-        dbg.rclick(sc["x"] + 40, sc["y"] + row_h * 2 + row_h // 2)
-        lines = layout_lines(dbg, "retrolauncher", lambda a: any("ctxmenu.item 0 5 " in ln for ln in a))
-        item = None
-        for ln in lines:
-            m = re.search(r"ctxmenu\.item 0 5 (-?\d+) (-?\d+) (\d+) (\d+)$", ln)
-            if m:
-                item = tuple(int(v) for v in m.groups())
-        res.check("a right-click on a folder opens its menu", item is not None, f"{len(lines)} layout lines")
-        if item:
-            c = dbg.window("Retro Launcher")["content"]
-            dbg.click(c["x"] + item[0] + item[2] // 2, c["y"] + item[1] + item[3] // 2)
-            dbg.settle()
-            conf = sh(dbg, f"cat {WIN16_CONF}")
-            res.check("Move down is saved: /home/user/Win16 first, then the samples",
-                      "folder1=/home/user/Win16" in conf and "folder2=/usr/share/w16" in conf, f"the file: {conf!r}")
+    rows = retro.rows(dbg) or []
+    want = ["Samples:", "Win16:"] + [f"w16f{n}:" for n in range(3, 10)]
+    res.check("all nine folders are listed under All programs", rows[:1] == ["All programs"]
+              and [r for r in rows if r.endswith(":")] == want, f"rows {rows}")
+    if "Samples:" in rows:
+        retro.click_row(dbg, "Samples:")
+        # Its menu: Change, Rename, Category, a line, Move up, Move down.
+        n = retro.pick(dbg, lambda: dbg.rclick(*retro.row_at(dbg, "Samples:")), 5)
+        res.check("a right-click on a folder opens its menu", n == 1, f"{n} items clicked")
+        dbg.settle()
+        conf = poll(lambda: (lambda c: c if "folder1=/home/user/Win16" in c else None)(sh(dbg, f"cat {WIN16_CONF}")), 6) \
+            or sh(dbg, f"cat {WIN16_CONF}")
+        res.check("Move down is saved: /home/user/Win16 first, then the samples",
+                  "folder1=/home/user/Win16" in conf and "folder2=/usr/share/w16" in conf, f"the file: {conf!r}")
+        # Now its neighbour moved past it: the folder listed is held by its path, not its place.
+        retro.pick(dbg, lambda: dbg.rclick(*retro.row_at(dbg, "Win16:")), 5)
+        ok = poll(lambda: "folder1=/usr/share/w16" in sh(dbg, f"cat {WIN16_CONF}"), 6)
+        res.check("another folder moved past the one listed leaves it listed", ok
+                  and (retro.last(dbg, "layout list ") or "").startswith("Samples,"), f"{retro.last(dbg, 'layout list ')}")
     dbg.close_window("Retro Launcher")
     sh(dbg, f"rm {WIN16_CONF}")
 
@@ -1004,50 +972,22 @@ def layout_rect(lines, name):
     return got
 
 
-def panel_and_options(dbg, qmp, res):
-    """The details panel scrolls above a pinned footer, and the Options
-    window resizes, its Drives list growing with it and a card under it."""
-    dbg.send(f"gui spawn {LAUNCHER_BIN} --show /usr/share/w16/fault.exe")
-    res.check("--show opens Retro Launcher", wait_title(dbg, "Retro Launcher"),
-              f"windows {[w['title'] for w in dbg.windows()]}")
-    dbg.send("gui resize 1000 380")
-    dbg.settle()
-    # POLLED ON THE ASSERTION, not read once after a second: the launcher
-    # reports no widgets at all until its window thread has laid out the
-    # resized window, and at start-up that thread is walking the drives --
-    # `widgets []` 17 runs in 46 under the parallel suite.
-    dbg.wait_widget("Retro Launcher", "run", 60)   # the WM decides when the map has it
-    short = lambda w: w if "run" in w and "drive-c" not in w else None
-    w = poll(lambda: short(dbg.widgets("Retro Launcher")), 10) or dbg.widgets("Retro Launcher")
-    res.check("a short window: fault.exe's Run is in the footer, its Drive C: row scrolled out of view",
-              "run" in w and "drive-c" not in w, f"widgets {sorted(w)}")
-    det = w.get("details")
-    if det:
-        dbg.warp_cursor(qmp, *dbg.widget_center("details", "Retro Launcher"))
-        dbg.wheel(-10)
-        above = lambda w: (w if w.get("drive-c") and w.get("run") and
-                           w["drive-c"]["y"] + w["drive-c"]["h"] <= w["run"]["y"] else None)
-        w = poll(lambda: above(dbg.widgets("Retro Launcher")), 5) or dbg.widgets("Retro Launcher")
-        dc, run = w.get("drive-c"), w.get("run")
-        res.check("the wheel over the panel scrolls Drive C: into view, above the pinned Run",
-                  dc is not None and run is not None and dc["y"] + dc["h"] <= run["y"],
-                  f"drive-c {dc} run {run}")
-    else:
-        res.check("the panel reports its scrolling area", False, f"widgets {sorted(w)}")
-    # Options, from its toolbar button (the toolbar's tenth slot, after the view buttons), once
-    # a resize has made the window wide enough for all of it and repaint.
-    dbg.logs("retrolauncher:", clear=True)
-    dbg.send("gui resize 1200 380")
-    lines = layout_lines(dbg, "retrolauncher", lambda a: layout_rect(a, "toolbar.button 9") is not None)
-    b = layout_rect(lines, "toolbar.button 9")
-    win = dbg.window("Retro Launcher")
-    if not b or not win:
-        res.check("the toolbar reports its Options button", False, f"{b} {win}")
-        dbg.close_window("Retro Launcher")
+def page_and_options(dbg, qmp, res):
+    """A program's page scrolls under the wheel when the window is short, nothing of it sticking out; and the
+    Options window resizes, its Drives list growing with it and a card under it."""
+    # Wide enough for the two cards beside each other, too short for the whole page.
+    p = retro.show(dbg, "/usr/share/w16/fault.exe", (1200, 420))
+    res.check("--show opens Retro Launcher on fault.exe's page", p is not None, f"windows {[w['title'] for w in dbg.windows()]}")
+    if not p:
         return
-    c = win["content"]
-    dbg.click(c["x"] + b[0] + b[2] // 2, c["y"] + b[1] + b[3] // 2)
-    res.check("Options... opens the Options window", wait_title(dbg, "Retro Launcher Options"),
+    res.check("a short window: fault.exe's Run is in view, its drives under the fold",
+              retro.in_view(dbg, "run") and not retro.link_in_view(dbg, "drives"), f"links {p['links']}")
+    out = retro.off_page(dbg)
+    res.check("nothing on the page sticks out of it or lies over another control", not out, f"{out}")
+    res.check("the wheel over the page brings its drives into view",
+              retro.scroll_to(dbg, qmp, lambda: retro.link_in_view(dbg, "drives")),
+              f"scroll {retro.last(dbg, 'layout scroll ')}")
+    res.check("the menu's Tools > Options... opens the Options window", retro.open_options(dbg) is not None,
               f"windows {[x['title'] for x in dbg.windows()]}")
     before = dbg.window("Retro Launcher Options")
     if before:
@@ -1080,20 +1020,10 @@ def sound_page(dbg, res):
                 return None
         return None
 
-    dbg.logs("retrolauncher", clear=True)
-    dbg.send(f"gui spawn {LAUNCHER_BIN} --show /usr/share/w16/hello.exe")
-    if not wait_title(dbg, "Retro Launcher"):
+    if not retro.show(dbg, "/usr/share/w16/hello.exe"):
         res.check("Retro Launcher opens for the Sound page", False, "")
         return
-    dbg.send("gui resize 1200 600")
-    lines = layout_lines(dbg, "retrolauncher", lambda a: layout_rect(a, "toolbar.button 9") is not None)
-    b = layout_rect(lines, "toolbar.button 9")
-    win = dbg.window("Retro Launcher")
-    if not b or not win:
-        res.check("the toolbar reports its Options button", False, f"{b} {win}")
-        dbg.close_window("Retro Launcher")
-        return
-    dbg.click(win["content"]["x"] + b[0] + b[2] // 2, win["content"]["y"] + b[1] + b[3] // 2)
+    retro.open_options(dbg)
     end = time.time() + 8
     while time.time() < end and not opt("pages"):
         time.sleep(0.3)
@@ -2382,50 +2312,6 @@ WHY_TITLE = "IsIconic - partly there"
 MISSING_TITLE = "OpenComm - not there yet"
 
 
-def why_link(dbg, res):
-    """The details panel's "Partly there" list: IsIconic's Why? link opens
-    the same window the calls window's Why? does."""
-    dbg.logs("retrolauncher", clear=True)
-    dbg.send(f"gui spawn {LAUNCHER_BIN} --show /usr/share/w16/fault.exe")
-    if not wait_title(dbg, "Retro Launcher"):
-        res.check("Retro Launcher opens for the Why? link", False, "")
-        return
-    layout_lines(dbg, "retrolauncher", lambda a: layout_rect(a, "why 0") is not None)   # drawn once
-    dbg.send("gui resize 1200 700")
-    dbg.settle()
-    time.sleep(1.5)
-    lines = dbg.logs("retrolauncher:", clear=True)   # the LAST report is after the resize
-    r, win = layout_rect(lines, "why 0"), dbg.window("Retro Launcher")
-    if not r or not win:
-        res.check("the panel reports IsIconic's Why? link", False, f"{r} {win}")
-    else:
-        dbg.logs("retrolauncher:", clear=True)
-        dbg.click(win["content"]["x"] + r[0] + r[2] // 2, win["content"]["y"] + r[1] + r[3] // 2)
-        titles = wait_titles(dbg, lambda t: WHY_TITLE in t)
-        why = [ln for ln in dbg.logs("retrolauncher:", clear=True) if ": why " in ln]
-        res.check("the panel's Why? beside IsIconic opens its explanation",
-                  WHY_TITLE in titles and any(ln.endswith("why USER.31 shown") for ln in why),
-                  f"windows {titles} log {why}")
-        dbg.close_window(WHY_TITLE)
-    # ...and the "Missing:" line's What? beside OpenComm, its explanation too.
-    dbg.logs("retrolauncher:", clear=True)
-    dbg.send("gui resize 1200 701")              # a fresh frame, so its layout is reported again
-    lines = layout_lines(dbg, "retrolauncher", lambda a: layout_rect(a, "what 0") is not None)
-    r, win = layout_rect(lines, "what 0"), dbg.window("Retro Launcher")
-    if not r or not win:
-        res.check("the panel reports OpenComm's What? link", False, f"{r} {win}")
-    else:
-        dbg.logs("retrolauncher:", clear=True)
-        dbg.click(win["content"]["x"] + r[0] + r[2] // 2, win["content"]["y"] + r[1] + r[3] // 2)
-        titles = wait_titles(dbg, lambda t: MISSING_TITLE in t)
-        why = [ln for ln in dbg.logs("retrolauncher:", clear=True) if ": why " in ln]
-        res.check("the panel's What? beside OpenComm opens its explanation",
-                  MISSING_TITLE in titles and any(ln.endswith("why USER.200 shown") for ln in why),
-                  f"windows {titles} log {why}")
-        dbg.close_window(MISSING_TITLE)
-    dbg.close_window("Retro Launcher")
-
-
 def calls(dbg, res):
     dbg.logs("retrolauncher-calls:", clear=True)
     win = dbg.spawn("/bin/wm/apps/retrolauncher --calls /usr/share/w16/fault.exe", "Fault test - calls")
@@ -2780,43 +2666,10 @@ def last_of(dbg, name):
     return sh(dbg, f"cat {LAST.format(name)}")
 
 
-def footer(lines):
-    """The newest `layout footer-text L1|L2` the launcher logged, as (l1, l2), or None."""
-    got = None
-    for ln in lines:
-        m = re.search(r": layout footer-text (.*)\|(.*)$", ln)
-        if m:
-            got = (m.group(1), m.group(2))
-    return got
-
-
-def layout_words(lines, name):
-    """The newest `layout NAME ...` line's words after the name, or None."""
-    got = None
-    for ln in lines:
-        m = re.search(r": layout " + re.escape(name) + r" (.*)$", ln)
-        if m:
-            got = m.group(1)
-    return got
-
-
 def inside(inner, outer, slack=0):
     x, y, w, h = inner
     ox, oy, ow, oh = outer
     return x >= ox - slack and y >= oy - slack and x + w <= ox + ow + slack and y + h <= oy + oh + slack
-
-
-def overlaps(a, b):
-    return a[0] < b[0] + b[2] and b[0] < a[0] + a[2] and a[1] < b[1] + b[3] and b[1] < a[1] + a[3]
-
-
-def show_launcher(dbg, path, ok):
-    """Retro Launcher opened on `path` (--show), and its layout lines until `ok` says they are enough."""
-    dbg.logs("retrolauncher", clear=True)
-    dbg.send(f"gui spawn {LAUNCHER_BIN} --show {path}")
-    if not wait_title(dbg, "Retro Launcher"):
-        return None
-    return layout_lines(dbg, "retrolauncher", ok, timeout=10.0)
 
 
 def fault_runs_on(dbg, res, what):
@@ -2851,30 +2704,9 @@ def fault_stops(dbg):
     return bool(poll(lambda: dbg.window(FAULT_TITLE) is None, 10))
 
 
-def panel_overflow(res, lines, what):
-    """No footer control or link sticks out of the details panel, none overlaps another, and the INI
-    file's button sits inside the panel too -- the overflow rule, from the launcher's own layout lines."""
-    panel = layout_words(lines, "panel")
-    if not panel:
-        res.check(f"{what}: the panel reports where it is", False, "no `layout panel` line")
-        return
-    p = tuple(int(v) for v in panel.split())
-    rects = {n: layout_rect(lines, n) for n in ("run", "run-more", "calls", "ini")}
-    link = layout_rect(lines, "footer-link")
-    if link and link[2]:
-        rects["footer-link"] = link
-    out = [n for n, r in rects.items() if r and not inside(r, p)]
-    res.check(f"{what}: Run, its arrow, the calls button, the INI button and the footer's link all lie "
-              "inside the details panel", not out and rects["run"] and rects["run-more"],
-              f"panel {p}, outside: {[(n, rects[n]) for n in out]}, rects {rects}")
-    names = [n for n in ("run", "run-more", "calls", "footer-link") if rects.get(n)]
-    clash = [(a, b) for i, a in enumerate(names) for b in names[i + 1:] if overlaps(rects[a], rects[b])]
-    res.check(f"{what}: the footer's controls do not overlap", not clash, f"{clash} {rects}")
-
-
 def retro_round(dbg, qmp, res):
     for f in (LAST.format("fault"), "/home/user/.local/state/win16/usr_share_w16_fault.exe.trace", FAULT_CONF, FAULT_INI,
-              WIN16_CONF):
+              WIN16_CONF, retro.STATE):
         sh(dbg, f"rm {f}")
 
     # 1. The program's own "Missing calls" setting: answered 0, fault.exe runs on, and its record says so.
@@ -2885,43 +2717,20 @@ def retro_round(dbg, qmp, res):
     res.check("missing=zero: OpenComm is answered 0, fault.exe runs on, and its record names the call",
               ran_on and " ended" in last and "zero USER.200 OpenComm" in last, f"ran on {ran_on}, the file {last!r}")
 
-    # 2. The details panel: the Missing calls row, the footer's count and its "which?".
-    lines = show_launcher(dbg, "/usr/share/w16/fault.exe", lambda a: footer(a) and layout_rect(a, "panel"))
-    foot = footer(lines or [])
-    # Its settings are the panel's last rows, below the fold under its calls: scrolled to, as a person would.
-    got, pnl, win = None, layout_rect(lines or [], "panel"), dbg.window("Retro Launcher")
-    if pnl and win:
-        dbg.warp_cursor(qmp, win["content"]["x"] + pnl[0] + pnl[2] // 2, win["content"]["y"] + pnl[1] + pnl[3] // 3)
-        dbg.logs("retrolauncher:", clear=True)
-        dbg.wheel(-15)
-        got = layout_lines(dbg, "retrolauncher", lambda a: layout_rect(a, "missing"), timeout=6.0)
-    res.check("the details panel has the program's Missing calls row, scrolled to",
-              got is not None and layout_rect(got, "missing") is not None, "no `missing` dropdown")
-    res.check("the footer says how many missing calls the last run answered 0, and offers which",
-              foot is not None and "1 missing call" in foot[0] and foot[1] == "answered 0 -- which?", f"footer {foot}")
-    if lines:
-        panel_overflow(res, lines, "after a run that answered 0")
-    # A short window, so the panel scrolls: which? brings "Answered 0 last run" to the top.
-    # A layout counts only once its panel FITS the short window: a frame drawn before the resize lands
-    # logs the tall window's link, below the short one, and the click then hits nothing.
-    dbg.logs("retrolauncher:", clear=True)
-    dbg.send("gui resize 1000 380")
-    win = poll(lambda: (lambda w: w if w and w["content"]["h"] <= 380 else None)(dbg.window("Retro Launcher")), 10)
-    fits = lambda a: (lambda p: win and p and p[1] + p[3] <= win["content"]["h"])(layout_rect(a, "panel"))
-    lines = layout_lines(dbg, "retrolauncher", lambda a: fits(a) and layout_rect(a, "footer-link")
-                         and layout_words(a, "scroll"))
-    link = layout_rect(lines, "footer-link")
-    if link and link[2] and win and fits(lines):
-        win = dbg.window("Retro Launcher") or win   # where it is now, if the WM moved it since
-        dbg.logs("retrolauncher:", clear=True)
-        dbg.click(win["content"]["x"] + link[0] + link[2] // 2, win["content"]["y"] + link[1] + link[3] // 2)
-        lines = layout_lines(dbg, "retrolauncher", lambda a: (layout_words(a, "scroll") or "0 -1").split()[0] != "0")
-        sc = [int(v) for v in (layout_words(lines, "scroll") or "0 -1").split()]
-        res.check("which? scrolls the panel to the calls answered 0", sc[1] > 0 and sc[0] == sc[1], f"scroll {sc}")
-    else:
-        res.check("the footer reports its which? link, inside the short window", False,
-                  f"link {link}, panel {layout_rect(lines, 'panel')}, window {win and win['content']}")
-    dbg.close_window("Retro Launcher")
+    # 2. Its page: the Missing calls setting, and the notice naming the call, whose link opens the calls window.
+    p = retro.show(dbg, "/usr/share/w16/fault.exe", (1200, 640))
+    res.check("the program's page has its Missing calls setting", p is not None and "missing" in dbg.widgets(retro.TITLE),
+              f"page {p}, widgets {sorted(dbg.widgets(retro.TITLE))}")
+    res.check("a notice says how many missing calls the last run answered 0, and which",
+              p is not None and p["notices"] == ["1 missing call was answered 0 last time: OpenComm"], f"{p}")
+    out = retro.off_page(dbg)
+    res.check("after a run that answered 0, nothing sticks out of the page or overlaps", not out, f"{out}")
+    retro.click_link(dbg, "calls")
+    cw = poll(lambda: dbg.window("Fault test - calls"), 10)
+    res.check("...and its calls open from the page", cw is not None, f"windows {[w['title'] for w in dbg.windows()]}")
+    if cw:
+        dbg.close_window("Fault test - calls")
+    dbg.close_window(retro.TITLE)
 
     # 3. The run card from the File Manager: Run, skipping them -- this once, the setting back to the default.
     sh(dbg, f"rm {FAULT_CONF}")
@@ -2949,63 +2758,47 @@ def retro_round(dbg, qmp, res):
         if dbg.window(card):
             dbg.close_window(card)
 
-    # 4. The split Run button: its menu above it, Run with trace, and Open the trace after the stop.
+    # 4. The menu beside Run: Run with trace, then Open the trace after the stop.
     sh(dbg, f"rm {LAST.format('fault')}")
-    lines = show_launcher(dbg, "/usr/share/w16/fault.exe", lambda a: layout_rect(a, "run-more") and footer(a))
-    win = dbg.window("Retro Launcher")
-    more, run = layout_rect(lines or [], "run-more"), layout_rect(lines or [], "run")
-    res.check("Run is a split button: Run and its arrow side by side, a pixel apart",
-              more is not None and run is not None and more[0] == run[0] + run[2] + 1 and more[1] == run[1],
-              f"run {run} arrow {more}")
-    if more and win:
-        c = win["content"]
-        dbg.logs("retrolauncher:", clear=True)
-        dbg.click(c["x"] + more[0] + more[2] // 2, c["y"] + more[1] + more[3] // 2)
-        lines = layout_lines(dbg, "retrolauncher", lambda a: layout_rect(a, "runmenu.item 0 2") is not None)
-        items = [layout_rect(lines, f"runmenu.item 0 {i}") for i in range(3)]
-        res.check("the arrow opens Run, Run with trace and Run, skipping missing calls, above the button",
-                  all(items) and items[2][1] + items[2][3] <= run[1], f"items {items} run {run}")
-        if items[1]:
-            dbg.click(c["x"] + items[1][0] + items[1][2] // 2, c["y"] + items[1][1] + items[1][3] // 2)
-            stopped = fault_stops(dbg)
-            last = last_of(dbg, "fault")
-            trace = sh(dbg, "cat /home/user/.local/state/win16/usr_share_w16_fault.exe.trace")
-            res.check("Run with trace writes the trace and the record names it and the call that stopped it",
-                      stopped and "missing USER.200 OpenComm" in last and
-                      "trace /home/user/.local/state/win16/usr_share_w16_fault.exe.trace" in last and "USER.200" in trace,
-                      f"stopped {stopped}, the record {last!r}, trace {trace[:120]!r}")
-            dbg.logs("retrolauncher:", clear=True)
-            dbg.send("gui resize 1200 640")
-            lines = layout_lines(dbg, "retrolauncher",
-                                 lambda a: footer(a) and footer(a)[1] == "Open the trace" and layout_rect(a, "footer-link"))
-            foot = footer(lines)
-            res.check("after the stop the footer says why, and offers Open the trace",
-                      foot is not None and "OpenComm" in foot[0] and foot[0].startswith("Stopped")
-                      and foot[1] == "Open the trace", f"footer {foot}")
-            panel_overflow(res, lines, "after a stop with a trace")
-            link, win = layout_rect(lines, "footer-link"), dbg.window("Retro Launcher")
-            if link and link[2] and win:
-                # The stop's "closed unexpectedly" card sits over the footer's corner until it times out.
-                poll(lambda: not dbg.state().get("notice"), 20)
-                before = {w["title"] for w in dbg.windows()}
-                dbg.click(win["content"]["x"] + link[0] + link[2] // 2, win["content"]["y"] + link[1] + link[3] // 2)
-                # The title asserted, not any new window: one is "Client" until its app names it.
-                fresh = lambda: {w["title"] for w in dbg.windows()} - before
-                new = poll(lambda: {t for t in fresh() if "Log" in t}, 20) or fresh()
-                res.check("Open the trace opens it in Log Viewer", any("Log" in t for t in new), f"new windows {new}")
-                for t in new:
-                    dbg.close_window(t)
-    dbg.close_window("Retro Launcher")
-
-    # 5. Its INI file: None yet and Make one..., which makes it and opens Notepad; then its first lines.
-    # The button's rect and the file's words are both `layout ini` lines: wait until the words are the last of them.
-    lines = show_launcher(dbg, "/usr/share/w16/fault.exe",
-                          lambda a: (layout_words(a, "ini") or "").startswith(("none ", "found ")) and layout_rect(a, "ini"))
-    ini, btn, win = layout_words(lines or [], "ini"), layout_rect(lines or [], "ini"), dbg.window("Retro Launcher")
-    res.check("its INI file: C:\\WINDOWS\\FAULT.INI, none yet", ini == "none C:\\WINDOWS\\FAULT.INI|None yet", f"{ini!r}")
-    if btn and win:
+    p = retro.show(dbg, "/usr/share/w16/fault.exe", (1200, 640))
+    if p:
+        res.check("the page's menu beside Run has Run with trace", retro.more_menu(dbg, 0) == 1, "no such item")
+        stopped = fault_stops(dbg)
+        last = last_of(dbg, "fault")
+        trace = sh(dbg, "cat /home/user/.local/state/win16/usr_share_w16_fault.exe.trace")
+        res.check("Run with trace writes the trace and the record names it and the call that stopped it",
+                  stopped and "missing USER.200 OpenComm" in last and
+                  "trace /home/user/.local/state/win16/usr_share_w16_fault.exe.trace" in last and "USER.200" in trace,
+                  f"stopped {stopped}, the record {last!r}, trace {trace[:120]!r}")
+        p = poll(lambda: (lambda q: q if q and "trace" in q["links"] else None)(retro.page(dbg)), 10, 0.2) or retro.page(dbg)
+        said = [n for n in (p or {"notices": []})["notices"] if n.startswith("It stopped last time: ")]
+        res.check("after the stop a notice says why, and offers Open the trace",
+                  len(said) == 1 and "OpenComm" in said[0] and "trace" in p["links"], f"{p}")
+        out = retro.off_page(dbg)
+        res.check("after a stop with a trace, nothing sticks out of the page or overlaps", not out, f"{out}")
+        # The stop's "closed unexpectedly" card may sit over the page until it times out.
+        poll(lambda: not dbg.state().get("notice"), 20)
         before = {w["title"] for w in dbg.windows()}
-        dbg.click(win["content"]["x"] + btn[0] + btn[2] // 2, win["content"]["y"] + btn[1] + btn[3] // 2)
+        retro.click_link(dbg, "trace")
+        # The title asserted, not any new window: one is "Client" until its app names it.
+        fresh = lambda: {w["title"] for w in dbg.windows()} - before
+        new = poll(lambda: {t for t in fresh() if "Log" in t}, 20) or fresh()
+        res.check("Open the trace opens it in Log Viewer", any("Log" in t for t in new), f"new windows {new}")
+        for t in new:
+            dbg.close_window(t)
+    dbg.close_window(retro.TITLE)
+
+    # 5. Its INI file: Make one..., which makes it and opens Notepad; there from then on.
+    p = retro.show(dbg, "/usr/share/w16/fault.exe", (1200, 640))
+    ini = retro.last(dbg, "layout ini ")
+    res.check("its INI file: C:\\WINDOWS\\FAULT.INI, none yet", ini == "none C:\\WINDOWS\\FAULT.INI", f"{ini!r}")
+    if p:
+        before = {w["title"] for w in dbg.windows()}
+        # Under the fold when the page opens on a notice: scrolled to, as a person would.
+        retro.scroll_to(dbg, qmp, lambda: retro.link_in_view(dbg, "ini"))
+        dbg.settle()                                 # the wheel glides: clicked where it comes to rest
+        poll(lambda: not dbg.state().get("notice"), 20)   # the stop's "closed unexpectedly" card lies over the link
+        clicked = retro.click_link(dbg, "ini")
         # Notepad opens as "untitled" and names the file once it is read:
         # polled on the title asserted, not on any new window.
         opened = lambda: {t for t in {w["title"] for w in dbg.windows()} - before
@@ -3013,17 +2806,13 @@ def retro_round(dbg, qmp, res):
         new = poll(opened, 10) or ({w["title"] for w in dbg.windows()} - before)
         made = "FAULT.INI" in sh(dbg, "ls /home/user/Win16/WINDOWS")
         res.check("Make one... makes FAULT.INI in C:\\WINDOWS and opens it in Notepad",
-                  made and any("FAULT.INI" in t or "Notepad" in t for t in new), f"made {made}, new windows {new}")
+                  made and any("FAULT.INI" in t or "Notepad" in t for t in new),
+                  f"clicked {clicked}, made {made}, new windows {new}")
         for t in new:
             dbg.close_window(t)
-    dbg.close_window("Retro Launcher")
-    sh(dbg, f"write {FAULT_INI} [Fault]")
-    sh(dbg, f"append {FAULT_INI} Key=1")
-    lines = show_launcher(dbg, "/usr/share/w16/fault.exe", lambda a: (layout_words(a, "ini") or "").startswith("found"))
-    ini = layout_words(lines or [], "ini")
-    res.check("...and once it is there, its first lines", ini == "found C:\\WINDOWS\\FAULT.INI|2 lines -- [Fault] Key=1",
-              f"{ini!r}")
-    dbg.close_window("Retro Launcher")
+        ini = poll(lambda: (lambda i: i if i and i.startswith("found") else None)(retro.last(dbg, "layout ini ")), 8, 0.3)
+        res.check("...and the page then has it", ini == "found C:\\WINDOWS\\FAULT.INI", f"{retro.last(dbg, 'layout ini ')!r}")
+    dbg.close_window(retro.TITLE)
 
     # 6. A CD-ROM drive: its own row under Windows 3.x in the sidebar, the program in its subfolder listed there.
     sh(dbg, f"mkdir {CD_ROOT}")
@@ -3032,19 +2821,11 @@ def retro_round(dbg, qmp, res):
     sh(dbg, f"write {WIN16_CONF} drive_d={CD_ROOT}")
     sh(dbg, f"append {WIN16_CONF} cd_drives=D")
     sh(dbg, f"append {WIN16_CONF} label_d=DKTEST")
-    # Windows 3.x, All Windows programs, Samples, Win16, D: (row 4), then MS-DOS, All DOS programs, DOS samples --
-    # once checked: DOS samples waits in neither section until its .EXE is known.
-    lines = show_launcher(dbg, "/usr/share/w16/fault.exe", lambda a: layout_int(a, "folders.rows") == 8)
-    rows, row_h = layout_int(lines or [], "folders.rows"), layout_int(lines or [], "folders.row_h") or 0
-    res.check("a CD-ROM drive gets its own row under Windows 3.x", rows == 8, f"rows {rows}")
-    side = dbg.widgets("Retro Launcher").get("folders")
-    if side and row_h and rows == 8:
-        dbg.logs("retrolauncher:", clear=True)
-        dbg.click(side["screen"]["x"] + 40, side["screen"]["y"] + row_h * 4 + row_h // 2)
-        got = poll(lambda: [ln for ln in dbg.logs("retrolauncher: folder:", clear=False)], 6) or []
-        res.check("...listing the program in its subfolder", any("1 of 1 programs, selected HELLO.EXE" in ln for ln in got),
-                  f"log {got}")
-    dbg.close_window("Retro Launcher")
+    retro.open_launcher(dbg)
+    rows = retro.rows(dbg) or []
+    res.check("a CD-ROM drive is a folder in the sidebar, named by its label, the program in its subfolder under it",
+              rows[-2:] == ["D: DKTEST:", "Hello"], f"the last rows {rows[-4:]}")
+    dbg.close_window(retro.TITLE)
     # w16 sees the label set for it.
     sh(dbg, "rm /home/user/w16trace.txt")
     dbg.send("gui spawn /bin/w16 --trace /home/user/w16trace.txt /usr/share/w16/hello.exe")
@@ -3057,20 +2838,10 @@ def retro_round(dbg, qmp, res):
     # 7. Options: General's "When a call is missing"; Drives' Type and Label, saved on OK. The Options
     # window is the launcher's second window: what is in it is in its layout lines, not `gui widgets`.
     sh(dbg, f"write {WIN16_CONF} drive_d={CD_ROOT}")
-    lines = show_launcher(dbg, "/usr/share/w16/fault.exe", lambda a: footer(a) is not None) or []
-    win = dbg.window("Retro Launcher")
-    # REOPENED AT ITS REMEMBERED 1200 x 640, a resize to it lays nothing out again: its first layout
-    # is the answer (waiting for a new one failed every run the size was already that).
-    if not (win and (win["content"]["w"], win["content"]["h"]) == (1200, 640) and layout_rect(lines, "toolbar.button 9")):
-        dbg.send("gui resize 1200 640")
-        lines = layout_lines(dbg, "retrolauncher", lambda a: layout_rect(a, "toolbar.button 9") is not None)
-    b, win = layout_rect(lines, "toolbar.button 9"), dbg.window("Retro Launcher")
-    if not b or not win:
-        res.check("the toolbar reports its Options button", False, f"{b} {win}")
-        dbg.close_window("Retro Launcher")
+    if not retro.show(dbg, "/usr/share/w16/fault.exe"):
+        res.check("Retro Launcher opens for its Options", False, "")
         return
-    dbg.logs("retrolauncher options", clear=True)
-    dbg.click(win["content"]["x"] + b[0] + b[2] // 2, win["content"]["y"] + b[1] + b[3] // 2)
+    retro.open_options(dbg)
     opt = layout_lines(dbg, "retrolauncher options", lambda a: layout_rect(a, "missing") and layout_rect(a, "pages"))
     res.check("Options > General has When a call is missing",
               layout_rect(opt, "missing") is not None,
@@ -3225,29 +2996,23 @@ def missing_dll(dbg, qmp, res):
 
     # --- Retro Launcher: the row, Run greyed, Add file... ------------------------------------------------
     sh(dbg, f"rm {NEEDS_DLL}")
-    dbg.logs("retrolauncher:", clear=True)
-    dbg.send(f"gui spawn {LAUNCHER_BIN} --show /usr/share/w16/needsvb.exe")
-    if not wait_title(dbg, "Retro Launcher"):
+    p = retro.show(dbg, "/usr/share/w16/needsvb.exe", (1100, 640))
+    if not p:
         res.check("Retro Launcher opens on needsvb.exe", False, "")
         return
-    dbg.send("gui resize 1100 640")
-    want = "needs 1 VBRUN300.DLL run greyed|Needs VBRUN300.DLL, the Visual Basic 3.0 runtime. SaunaOS does not include it."
-    lines = layout_lines(dbg, "retrolauncher", lambda a: any(want in ln for ln in a), 20)
-    res.check("the panel says what it needs, and Run is greyed: " + want.split("|")[1],
-              any(want in ln for ln in lines), f"{[ln for ln in lines if 'layout needs' in ln][-2:]}")
-    # The map for THIS size: the window reopens at its remembered width, and that map holds add-file
-    # too, at a place the 1100-wide frame does not draw it. The window's size changes before the
-    # client's new map arrives, so the map's own width is what says which one it is: the status bar
-    # spans the window.
-    def sized():
-        m = dbg.widgets("Retro Launcher")
-        return m if "add-file" in m and m.get("status", {}).get("w") == 1100 else None
-    w = dbg.wait_widget("Retro Launcher", "add-file") and (poll(sized, 6) or dbg.widgets("Retro Launcher"))
-    add, run = (w or {}).get("add-file"), (w or {}).get("run")
+    want = "Needs VBRUN300.DLL, the Visual Basic 3.0 runtime. SaunaOS does not include it."
+    needs = retro.last(dbg, "layout needs ")
+    res.check("the page says what it needs, and Run is greyed: " + want,
+              want in p["notices"] and needs == "1 VBRUN300.DLL run greyed", f"notices {p['notices']} needs {needs!r}")
+    w = dbg.widgets(retro.TITLE)
+    add, run = w.get("add-file"), w.get("run")
     im = shot(qmp, os.path.join(TMP, "w16_launcher_needs.png"))
-    accent = add and button_px(im, add)
-    res.check("...drawn so: Add file... is the accent, Run is not", add and run and button_px(im, run) != accent,
-              f"add {add} {accent} run {run} {run and button_px(im, run)}")
+    # Run is the page's green button; greyed, no colour of its own.
+    green = lambda c: c[1] > c[0] + 40 and c[1] > c[2] + 40
+    blue = lambda c: c[2] > c[0] + 40
+    res.check("...drawn so: Add file... is the accent, Run is not green", add and run and blue(button_px(im, add))
+              and not green(button_px(im, run)),
+              f"add {add} {add and button_px(im, add)} run {run} {run and button_px(im, run)}")
     if add:
         dbg.click(*dbg.widget_center("add-file", "Retro Launcher"))
         ok = wait_title(dbg, CHOOSE_TITLE) and choose_in_chooser(dbg, "/usr/share/w16/rtstub.dll")
@@ -3264,8 +3029,7 @@ def missing_dll(dbg, qmp, res):
                   and "add-file" not in w, f"{[ln for ln in lines if 'layout needs' in ln][-2:]} widgets {sorted(w)}")
         im = shot(qmp, os.path.join(TMP, "w16_launcher_ready.png"))
         run = w.get("run")
-        res.check("...and Run is drawn in the accent again", run and button_px(im, run) == accent,
-                  f"run {run and button_px(im, run)} accent {accent}")
+        res.check("...and Run is drawn green again", run and green(button_px(im, run)), f"run {run and button_px(im, run)}")
     dbg.close_window("Retro Launcher")
     sh(dbg, f"rm {NEEDS_DLL}")
 
@@ -3291,12 +3055,12 @@ def main():
     dbg.as_user("mkdir -p /home/user/.config/win16")
     checks = [("gdi_checks", None), ("fault", lambda: fault(dbg, res)), ("settings", lambda: settings(dbg, qmp, res)),
               ("screen_effect", lambda: screen_effect(dbg, qmp, res)),
-              ("launcher", lambda: launcher(dbg, res)), ("calls", lambda: calls(dbg, res)),
+              ("launcher", lambda: launcher(dbg, qmp, res)), ("calls", lambda: calls(dbg, res)),
               ("capture_cursor", lambda: capture_cursor(dbg, qmp, res)),
               ("drives_and_folders", lambda: drives_and_folders(dbg, res)),
               ("from_file_manager", lambda: from_file_manager(dbg, qmp, res)),
-              ("panel_and_options", lambda: panel_and_options(dbg, qmp, res)), ("sound_page", lambda: sound_page(dbg, res)),
-              ("why_link", lambda: why_link(dbg, res)), ("dialogs", lambda: dialogs(dbg, qmp, res)),
+              ("page_and_options", lambda: page_and_options(dbg, qmp, res)), ("sound_page", lambda: sound_page(dbg, res)),
+              ("dialogs", lambda: dialogs(dbg, qmp, res)),
               ("coprocessor", lambda: coprocessor(dbg, qmp, res)), ("calls_answered", lambda: calls_answered(dbg, res)),
               ("open_dialog", lambda: open_dialog(dbg, res)), ("probe", lambda: probe(dbg, res)),
               ("shapes", lambda: shapes(dbg, qmp, res, TMP)), ("own_cursor", lambda: own_cursor(dbg, qmp, res, TMP)),

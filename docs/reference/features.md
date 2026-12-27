@@ -838,10 +838,10 @@ DOSBox let it, which Descent's MIDI driver does. **Jazz Jackrabbit** plays from 
 menus into its levels with sound; a DOS program finds a **486** unless its **Processor** setting makes it
 a 386, and Borland's 16-bit programs set their palette and read files straight into video memory as on
 a PC. A program's code is translated as it runs (the JIT) unless its **Translate code** setting is off --
-Retro Launcher's Options and details panel, or a DOS window's Machine menu, which turns it off at once. **Warcraft II** (its CD version, two discs kept as `.cue` + `.img`) plays its intro off the disc and
+Retro Launcher's Options and a program's page, or a DOS window's Machine menu, which turns it off at once. **Warcraft II** (its CD version, two discs kept as `.cue` + `.img`) plays its intro off the disc and
 its **CD music** in the menus and the game: a DOS program finds **MSCDEX**, reads its disc's sectors and
 plays its audio tracks -- in the image, or WAVE, FLAC, MP3 or Ogg files beside its `.cue` -- mixed with the
-Sound Blaster by emulated time; Retro Launcher's DOS panel has the **Its CD** row, with the disc's label and
+Sound Blaster by emulated time; a program's page in Retro Launcher has the **Its CD** row, with the disc's label and
 audio tracks under it. A program that looks for
 EMM386 and quits is offered **Run with HIMEM only**, which is kept for it -- **Windows 3.1**'s standard
 mode too, which wants VCPI; typed at a DOS prompt, the offer starts the prompt
@@ -861,11 +861,11 @@ template keys -- and a DOS program types with the session's keyboard
 layout in code page 437 (`KEYB` changes it), Alt with keypad digits
 too; `MOUNT X folder` gives the window's session a drive. A `.BAS` runs
 through QBasic from drive C:. Opening a DOS `.EXE`, `.COM` or `.BAT` in
-the File Manager runs it. **Retro Launcher** lists DOS programs in an
-MS-DOS section of their own, each with its own speed (named for a machine
-of the day), sound card, memory and EMS, what its last run used, and Open
-DOS prompt here. Every setting in its panel, a DOS program's and a Windows program's, has a **?** after its
-name: a click opens a short explanation under it, and a click elsewhere or Esc closes it. Its folders group into **categories** you make (Folder > Category, or by dragging a folder onto one),
+the File Manager runs it. **Retro Launcher** lists DOS and Windows 3.x programs together, or either alone,
+**one entry per game** -- its setup and other programs are on its page -- and gives each program **a page**: its
+picture, Run, what its last run used, and its own settings (speed, named for a machine of the day, sound card,
+memory, EMS...), each with a **?** after its name whose click opens a short explanation under it. Open DOS prompt
+here is in the menu beside Run. Its folders group into **categories** you make (Folder > Category, or by dragging a folder onto one),
 nested to any depth (New sub-category..., Move to, or a category dragged onto another), each collapsible; folders
 and categories reorder by drag, and a program can be given a name of its own
 (Program > Rename). The samples are in `/usr/share/w16/dos`. **Snapshots** (Ctrl+F5) save the whole machine -- a game exactly where it
@@ -909,16 +909,16 @@ under Borland's RTM (Tyrian 2.1's demo keeps real time on that laptop), and
 since 2026-12-06 a DOS program's real-mode code, instruction for
 instruction as the interpreter would run it -- so the faster speed
 settings reach Keen, Wolfenstein 3-D and Monkey Island too. **Retro
-Launcher** lists the programs found, as icons or a Details table, with a
+Launcher** lists the programs found, as pictures or a Details table, with a
 search box and an order (Name, Missing calls, Stand-ins, Last run... from a
-header click or View > Sort by), and for each one which Windows
-calls it uses, which w16 answers only in part and why. Its Run is a split
-button -- Run with trace, or Run, skipping missing calls (answered 0, a
-choice per program and in Options too) -- the footer saying how the last
-run went (how many calls were answered 0 and which, or the call that
-stopped it and Open the trace); a program's own INI file is shown with its
-first lines, opened in Notepad or made; and a CD-ROM drive is a sidebar
-row of its own (`D: DKMMSCIE`), its Type and Label set under Options >
+header click or View > Sort by); one click opens a program's page, and which Windows
+calls it uses, which w16 answers only in part and why is a window from there. The menu beside Run has
+Run with trace, or Run, skipping missing calls (answered 0, a
+choice per program and in Options too), and the page says when the last run
+went wrong (which calls were answered 0, or the call that
+stopped it and Open the trace); a program's own INI file is
+opened in Notepad or made; and a CD-ROM drive is a heading in the
+sidebar (`D: DKMMSCIE`), its Type and Label set under Options >
 Drives, where a drive can be a folder or a disc image; a program can have
 a CD of its own (Its CD, As drive) over the drive every program has. **A program's
 Help opens in Help Viewer** (`/bin/wm/apps/hlpview`): Windows 3.x

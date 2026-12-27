@@ -1,55 +1,49 @@
 #!/usr/bin/env python3
-"""Retro Launcher's categories: folders grouped in the sidebar, a category's programs, and the names shown.
+"""Retro Launcher's sidebar: one row per game, categories over them, and the names shown.
 
-WHAT IT CHECKS, on four DOS folders -- `games1` (HELLO.COM) in Games, `mus1` and `mus2` (a PLAY.COM each: one
-player in two music disks' folders) in Music disks, and `loose` (X.COM) in none:
-  - the sidebar, from its `sidebar:` log line: MS-DOS lists All, Games/ over games1, Music disks/ over mus1 and
-    mus2, then loose -- a category's row where its first folder would be, its folders under it;
-  - the groups stand out: the two section headings are a band across the sidebar and no row below them is, and
-    Games is drawn in heavier strokes than games1 (pixels);
-  - choosing Music disks lists the two PLAY.COMs and nothing else (the list's own log line);
-  - the two PLAY.COMs are named for their folders: a search for "mus2" finds one program, whose file name does
-    not hold it (with the rule broken it finds none);
-  - a program's given name (`launcher_name=` in its settings file) is what it is called: "Space game" finds
-    HELLO.COM;
-  - Left on the chosen Music disks closes it: its folders leave the sidebar, and the launcher's state keeps it
-    closed (`closed=1:Music disks`), and a second start draws it closed;
-  - loose's right-click menu, Category > Games, puts it in Games: `folder4_cat=Games` in win16.conf and loose
-    under Games/ in the sidebar;
-  - dragging: loose dropped ONTO the closed Music disks row is in it; Music disks dragged into the gap above
-    Games moves its three folders ahead as one block; games1 dragged between All DOS and Music disks leaves
-    Games for no category, first in the list;
+WHAT IT CHECKS, on four DOS folders of one program each -- `games1` (HELLO.COM, given the name "Space game") in
+Games, `mus1` and `mus2` (a PLAY.COM each: one player in two music disks' folders) in Music disks, and `loose`
+(X.COM) in none:
+  - the rows, from the `sidebar:` log line: a game outside any category first, then Games/ over Space game and Music
+    disks/ over mus1 and mus2 -- the two PLAY.COMs named for their folders, HELLO.COM by its `launcher_name=`;
+  - a category's name is in heavier strokes than the program under it (pixels);
+  - choosing Music disks lists its two PLAY.COMs and nothing else; a search for "mus2" finds one, "space" HELLO.COM;
+  - Left on the chosen Music disks closes it: its rows leave, `closed=0:Music disks` is kept, and a second start
+    draws it closed;
+  - X.COM's right-click menu, Category > Games, puts its folder there: `folder4_cat=Games`, the row under Games/;
+  - dragging: X.COM dropped ONTO the closed Music disks is in it; Music disks dragged into the gap above Games moves
+    its three folders ahead as one block; Space game dragged between All and Music disks leaves Games for none;
+  - SEPARATE PROGRAMS: Show each program in its folder turns a game's row into a heading with its programs, kept as
+    `mains=*:folder`, and One entry for its folder undoes it;
   - NESTED categories, six more folders with paths in folderN_cat (Games/Shooters, Games/Shooters/Retro, Games/RPG,
     Games, Demos, none): the sidebar nests them, a category as its full path ("Games/Shooters/"); choosing Games
     lists every program in it or below it (4, not Demos'), Games/Shooters its two; Left on Games hides everything
     below it, kept over a second start; Rename refuses a '/' and, given Arcade, re-prefixes every folder below
-    it in win16.conf and carries its closed state (closed=1:Arcade); New sub-category... on Demos makes an empty
-    Demos/Old/ row after its last child (empty=Demos/Old), and loose2's Category > Demos > Old puts it there
+    it in win16.conf and carries its closed state (closed=0:Arcade); New sub-category... on Demos makes an empty
+    Demos/Old/ row after its last child (empty=Demos/Old), and F.COM's Category > Demos > Old puts it there
     (folder6_cat=Demos/Old, empty= gone); Demos dragged onto Arcade nests with what is under it, and Arcade
     dragged onto its own Arcade/Shooters moves nothing;
   - with 120 folders, dragging the sidebar's thumb scrolls it and lists the folder again at most twice (the press
-    and the release), not once per motion: each listing reads the panel's files, and a drag fell behind the
-    pointer on the ASUS.
+    and the release), not once per motion: a drag that listed fell behind the pointer on the ASUS.
 
   python3 tools/tests/gui/retro_category_test.py
-Positive control (mutate.py): make in_cat() answer 0 -- the Music disks list check reddens; make prog_title()
-skip the dup_file rule -- the "mus2" search reddens; make build_sidebar_as() ignore cat_closed() -- the closed
-checks redden; make side_can_drop_on() answer 0 -- the onto-a-category drag reddens; drop on_widget's MOTION/WHEEL
-skip for ID_SIDEBAR -- the thumb drag's listing check reddens; make in_cat() match only its own category -- the
-"choosing Games lists ... (4)" check reddens; take the '/' test out of cat_name_check() -- the "'/' is refused"
-check reddens; let side_can_drop_on() and cat_place() take a category below itself -- the "onto its own
-Arcade/Shooters is refused" check reddens; drop emit_cat()'s .bold -- the bold check reddens; drop
-g_side.header_band -- the band check reddens.
+Positive control (mutate.py): make prog_title() skip the dup_file rule -- the rows and the "mus2" search redden; make
+build_sidebar() ignore cat_closed() (emit_cat()'s `closed`) -- the closed checks redden; make side_can_drop_on()
+answer 0 -- the onto-a-category drag reddens; drop on_widget's MOTION/WHEEL skip for ID_SIDEBAR -- the thumb drag's
+listing check reddens; take the '/' test out of cat_name_check() -- the "'/' is refused" check reddens; let
+side_can_drop_on() and cat_place() take a category below itself -- the "onto its own Arcade/Shooters is refused" check
+reddens; drop emit_cat()'s .bold -- the bold check reddens; make main_set() save nothing -- the mains= check reddens;
+drop side_chosen()'s `toggled` -- the arrow check reddens; let conf_path() write '#' as it is -- the A#B.COM restart
+check reddens.
 """
 
 RUNNER = {
     "name": "retrocat",
-    "covers": "Retro Launcher's sidebar categories, a category's programs, and the names programs are shown by",
+    "covers": "Retro Launcher's sidebar: one row per game, categories, dragging, and the names programs are shown by",
 }
 
 import argparse
 import os
-import re
 import sys
 import tempfile
 
@@ -59,79 +53,37 @@ from gui_debug import DebugConsole, enter_gui   # noqa: E402
 from qmp_test import QMPSession                 # noqa: E402
 import port_guard                               # noqa: E402
 from harness import Results, poll               # noqa: E402
+from retro_ui import (PROG_DIR, STATE, TITLE, W16CONF, click_link, click_row, count, more_menu, open_launcher,  # noqa: E402
+                      page, pick, row_at, row_h, rows, type_search, wait_rows)
 from scroll_test import shot, thumb             # noqa: E402
 
-TITLE = "Retro Launcher"
-APP = "/bin/wm/apps/retrolauncher"
 FIX = "/home/user/catfix"
-W16CONF = "/home/user/.config/win16.conf"
-STATE = "/home/user/.config/retrolauncher.conf"
-PROG_DIR = "/home/user/.config/win16"
-K_LEFT = "0xf784"
-K_RIGHT = "0xf785"
+K_LEFT, K_RIGHT, K_ESC, K_ENTER = "0xf784", "0xf785", "0x1b", "0x0a"
 NEST = [("sh1", "Games/Shooters"), ("retro1", "Games/Shooters/Retro"), ("rpg1", "Games/RPG"), ("g1", "Games"),
-        ("demo1", "Demos"), ("loose2", None)]
-WANT_NEST = ["All DOS programs", "Games/", "Games/Shooters/", "sh1", "Games/Shooters/Retro/", "retro1", "Games/RPG/",
-             "rpg1", "g1", "Demos/", "demo1", "loose2"]
+        ("demo1", "Demos"), ("loose2", None)]              # A.COM .. F.COM in them
+WANT_NEST = ["All programs", "F.COM", "Games/", "Games/Shooters/", "A.COM", "Games/Shooters/Retro/", "B.COM",
+             "Games/RPG/", "C.COM", "D.COM", "Demos/", "E.COM"]
 MANY = 120               # folders: the thumb well under half the track, which thumb() needs
 DRAG_STEPS = 24
+BAR_IN = 4               # the floating bar stands off the sidebar's edge
 
 
-def sidebar(dbg):
-    """The newest `sidebar:` line, as {section: [rows]}."""
-    lines = dbg.logs("retrolauncher: sidebar: ", clear=False)
-    if not lines:
-        return None
-    out = {}
-    for part in lines[-1].split("sidebar: ", 1)[1].split("; "):
-        head, _, rows = part.partition(": ")
-        out[head] = rows.split(", ") if rows else []
-    return out
-
-
-def list_line(dbg, why):
-    lines = dbg.logs("retrolauncher: " + why + ":", clear=False)
-    m = re.search(r", (\d+) of (\d+) programs, selected ([^\s,]+)", lines[-1]) if lines else None
-    return (int(m[1]), int(m[2]), m[3]) if m else None
-
-
-def row_x(w):
-    """Where a sidebar row is pressed: its middle, clear of a nested row's arrow."""
-    return w["screen"]["x"] + w["w"] // 2
-
-
-def click_row(dbg, index):
-    """Clicks the sidebar's row `index` (rows in the `sidebar:` line's order, headings counted)."""
-    w = dbg.widgets(TITLE)["folders"]
-    rh = int(dbg.logs("retrolauncher: layout side-row-h ", clear=False)[-1].rsplit(" ", 1)[1])
-    dbg.click(row_x(w), w["screen"]["y"] + index * rh + rh // 2)
-    return w, rh
-
-
-def row_ink(img, w, rh, row):
-    """How heavy row `row`'s letters are: the ink in a scan line's average run of it (a bold stem is wider)."""
-    x0, y0 = w["screen"]["x"] + rh * 2, w["screen"]["y"] + row * rh
-    ground = sum(img.getpixel((w["screen"]["x"] + w["w"] - rh * 2, y0 + rh // 2))[:3])
+def row_ink(img, x0, y0, rh):
+    """How wide a row's letter strokes are from x0 on: the ink in a scan line's average run, by the row's darkest."""
+    def dark(x, y):
+        return 765 - sum(img.getpixel((x, y))[:3])
+    px = [[dark(x, y) for x in range(x0, x0 + rh * 3)] for y in range(y0 + 3, y0 + rh - 3)]
+    ground, peak = min(min(r) for r in px), max(max(r) for r in px)
     ink = runs = 0
-    for y in range(y0 + 2, y0 + rh - 2):
+    for r in px:
         was = 0
-        for x in range(x0, x0 + rh * 4):
-            d = max(0, ground - sum(img.getpixel((x, y))[:3])) / ground
+        for v in r:
+            d = (v - ground) / max(1, peak - ground)
             on = d > 0.15
             ink += d if on else 0
             runs += on and not was
             was = on
     return ink / runs if runs else 0
-
-
-def row_of(rows, label):
-    """The sidebar row of `label` in the MS-DOS list `rows` (Windows 3.x, All Windows and MS-DOS above it)."""
-    return 3 + rows.index(label)
-
-
-def wait_rows(dbg, want, timeout):
-    """The MS-DOS rows once they are `want`, else None."""
-    return poll(lambda: (lambda s: s if s and s.get("MS-DOS") == want else None)(sidebar(dbg)), timeout, 0.2)
 
 
 def nest_fix(dbg):
@@ -148,32 +100,6 @@ def nest_fix(dbg):
     dbg.write_lines(W16CONF, lines)
 
 
-def search(dbg, text):
-    """Types `text` into an emptied search box (Esc empties it); the `search` list line after it."""
-    sx, sy = dbg.widget_center("search", TITLE)
-    dbg.click(sx, sy)
-    dbg.key("0x1b")
-    dbg.click(sx, sy)
-    for ch in text:
-        dbg.key(ch, settle=False)
-    dbg.settle()
-    return poll(lambda: list_line(dbg, "search"), 6, 0.2)
-
-
-def ctx_item(dbg, level, index):
-    """The open in-app menu's item `index` at `level`, from the launcher's layout lines, as a screen point."""
-    pat = re.compile(rf"ctxmenu\.item {level} {index} (-?\d+) (-?\d+) (\d+) (\d+)$")
-    item = None
-    for ln in dbg.logs("retrolauncher: layout", clear=False):
-        m = pat.search(ln)
-        if m:
-            item = tuple(int(v) for v in m.groups())
-    if not item:
-        return None
-    c = dbg.window(TITLE)["content"]
-    return c["x"] + item[0] + item[2] // 2, c["y"] + item[1] + item[3] // 2
-
-
 def main():
     ap = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])
     port_guard.add_instance_args(ap)
@@ -187,6 +113,16 @@ def main():
         enter_gui(qmp, args.sock)
     dbg = DebugConsole(args.sock)
     print("retro_category: categories in Retro Launcher")
+
+    def cat(path):
+        return dbg.send("sh cat " + path)
+
+    def conf_keys():
+        return dict(ln.split("=", 1) for ln in cat(W16CONF).splitlines() if "=" in ln)
+
+    def state_has(want, absent=None):
+        return poll(lambda: (lambda t: want in t and not (absent and absent in t))(cat(STATE)), 6, 0.3)
+
     for cmd in (f"rm -r {FIX}", f"mkdir {FIX}", f"mkdir {FIX}/games1", f"mkdir {FIX}/mus1", f"mkdir {FIX}/mus2",
                 f"mkdir {FIX}/loose", f"cp /usr/share/w16/dos/hello.com {FIX}/games1/HELLO.COM",
                 f"cp /usr/share/w16/dos/hello.com {FIX}/mus1/PLAY.COM",
@@ -198,238 +134,239 @@ def main():
                               f"folder2={FIX}/mus1", "folder2_cat=Music disks",
                               f"folder3={FIX}/mus2", "folder3_cat=Music disks", f"folder4={FIX}/loose"])
     dbg.write_lines(f"{PROG_DIR}/home_user_catfix_games1_HELLO.COM.conf", ["launcher_name=Space game"])
-    win = dbg.spawn(APP, TITLE)
-    if not res.check("the Retro Launcher opens", win is not None, "no window"):
+    if not res.check("the Retro Launcher opens", open_launcher(dbg) is not None, "no window"):
         return res.finish("retro_category_test")
 
-    # --- the sidebar: each category where its first folder would be, its folders under it ------------------------
-    want = ["All DOS programs", "Games/", "games1", "Music disks/", "mus1", "mus2", "loose"]
-    got = poll(lambda: (lambda s: s if s and s.get("MS-DOS") == want else None)(sidebar(dbg)), 15, 0.3) or sidebar(dbg)
-    res.check("MS-DOS lists Games/ over games1, Music disks/ over mus1 and mus2, then loose",
-              got is not None and got.get("MS-DOS") == want, f"sidebar {got}")
-
-    # --- how the groups look: a section heading a band across the sidebar, a category's name bold ------------------
-    w = dbg.widgets(TITLE)["folders"]
-    rh = int(dbg.logs("retrolauncher: layout side-row-h ", clear=False)[-1].rsplit(" ", 1)[1])
+    # --- the rows: a game each, a category where its first folder would be ----------------------------------------
+    want = ["All programs", "X.COM", "Games/", "Space game", "Music disks/", "mus1", "mus2"]
+    res.check("a row a game: X.COM, Games/ over Space game, Music disks/ over mus1 and mus2",
+              wait_rows(dbg, want) is not None, f"sidebar {rows(dbg)}")
+    w, rh = dbg.widgets(TITLE)["folders"], row_h(dbg)
     dbg.warp_cursor(qmp, 2, 2)                       # no row hovered
-    img = shot(qmp, args.tmp)
-    px = [img.getpixel((w["screen"]["x"] + w["w"] - rh * 2, w["screen"]["y"] + r * rh + rh // 2))[:3] for r in range(8)]
-    res.check("Windows 3.x and MS-DOS are a band across the sidebar; the rows below MS-DOS are not",
-              px[0] == px[2] and px[0] != px[3] and px[3] == px[4] == px[5], f"right of each row's text {px}")
-    cat, fold = row_ink(img, w, rh, 4), row_ink(img, w, rh, 5)
-    res.check("a category's name is bold: heavier strokes than its folder's", cat > fold * 1.2,
-              f"ink a run: Games {cat:.2f}, games1 {fold:.2f}")
+    img, x0, y0 = shot(qmp, args.tmp), w["screen"]["x"], w["screen"]["y"]
+    # A heading's name starts past its arrow, a program's past its tile.
+    head, prog = row_ink(img, x0 + rh, y0 + 2 * rh, rh), row_ink(img, x0 + rh * 2, y0 + 3 * rh, rh)
+    res.check("a category's name is bold: wider strokes than its program's", head > prog * 1.15,
+              f"ink a run: Games {head:.2f}, Space game {prog:.2f}")
 
-    # --- a category's programs: every folder in it ---------------------------------------------------------------
-    n = len(dbg.logs("retrolauncher: folder:", clear=False))
-    click_row(dbg, 6)                                # Windows 3.x, All Windows, MS-DOS, All DOS, Games/, games1
-    line = poll(lambda: list_line(dbg, "folder") if len(dbg.logs("retrolauncher: folder:", clear=False)) > n else None,
-                6, 0.2)
+    # --- a category's programs, and the names ---------------------------------------------------------------------
+    line = click_row(dbg, "Music disks/")
     res.check("Music disks lists its two folders' PLAY.COMs and nothing else",
-              line is not None and line[0] == 2 and line[1] == 2, f"list {line}")
-
-    # --- names: a repeated file name shows its folder's; a given name is the program's ----------------------------
-    click_row(dbg, 3)                                # All DOS programs
-    got = search(dbg, "mus2")
+              line is not None and (line["shown"], line["total"]) == (2, 2), f"list {line}")
+    click_row(dbg, "All programs")
+    got = type_search(dbg, "mus2")
     res.check("a search for mus2 finds one PLAY.COM: the two are named for their folders",
-              got is not None and got[0] == 1 and got[2] == "PLAY.COM", f"search {got}")
-    got = search(dbg, "space")
+              got is not None and got["shown"] == 1 and got["selected"] == "PLAY.COM", f"search {got}")
+    got = type_search(dbg, "space")
     res.check("the name given HELLO.COM in its settings file is what it is called",
-              got is not None and got[0] == 1 and got[2] == "HELLO.COM", f"search {got}")
-    sx, sy = dbg.widget_center("search", TITLE)
-    dbg.click(sx, sy)
-    dbg.key("0x1b")
+              got is not None and got["shown"] == 1 and got["selected"] == "HELLO.COM", f"search {got}")
+    dbg.key(K_ESC)
+    wait_rows(dbg, want)
 
-    # --- closing a category: its folders leave, and it stays closed -----------------------------------------------
-    click_row(dbg, 6)
+    # --- closing a category: its rows leave, and it stays closed ---------------------------------------------------
+    click_row(dbg, "Music disks/")
     dbg.key(K_LEFT)
-    want_closed = ["All DOS programs", "Games/", "games1", "Music disks/", "loose"]
-    got = poll(lambda: (lambda s: s if s and s.get("MS-DOS") == want_closed else None)(sidebar(dbg)), 6, 0.2)
-    res.check("Left on Music disks closes it: mus1 and mus2 leave the sidebar", got is not None, f"{sidebar(dbg)}")
-    state = poll(lambda: (lambda t: t if "closed=" in t else None)(dbg.send("sh cat " + STATE)), 6, 0.3) or ""
-    res.check("...and the launcher keeps it closed: closed=1:Music disks", "closed=1:Music disks" in state,
-              state.strip())
+    shut = want[:5]
+    res.check("Left on Music disks closes it: mus1 and mus2 leave the sidebar", wait_rows(dbg, shut) is not None,
+              f"{rows(dbg)}")
+    res.check("...and the launcher keeps it closed: closed=0:Music disks", state_has("closed=0:Music disks"),
+              cat(STATE).strip())
     dbg.close_window(TITLE)
-    dbg.logs("retrolauncher:", clear=True)
-    win = dbg.spawn(APP, TITLE)
-    got = poll(lambda: (lambda s: s if s and s.get("MS-DOS") == want_closed else None)(sidebar(dbg)), 15, 0.3)
-    res.check("a second start draws Music disks closed", got is not None, f"{sidebar(dbg)}")
+    open_launcher(dbg)
+    res.check("a second start draws Music disks closed", wait_rows(dbg, shut) is not None, f"{rows(dbg)}")
 
-    # --- Category > Games on loose's right-click menu ------------------------------------------------------------
-    # loose is row 7 now: Windows 3.x, All Windows, MS-DOS, All DOS, Games/, games1, Music disks/ (closed), loose.
-    w = dbg.widgets(TITLE)["folders"]
-    rh = int(dbg.logs("retrolauncher: layout side-row-h ", clear=False)[-1].rsplit(" ", 1)[1])
-    dbg.logs("retrolauncher:", clear=True)
-    dbg.rclick(row_x(w), w["screen"]["y"] + 7 * rh + rh // 2)
-    at = poll(lambda: ctx_item(dbg, 0, 2), 6, 0.2)  # Change folder..., Rename..., Category
-    res.check("loose's right-click menu has Category", at is not None, "no menu item 2 in the layout lines")
-    if at:
-        dbg.click(*at)
-        sub = poll(lambda: ctx_item(dbg, 1, 2), 6, 0.2)   # No category, a line, Games, Music disks...
-        res.check("...which opens the categories", sub is not None, "no submenu item 2 in the layout lines")
-        if sub:
-            dbg.click(*sub)
-            conf = poll(lambda: (lambda t: t if "folder4_cat=" in t else None)(dbg.send("sh cat " + W16CONF)), 6, 0.3)
-            res.check("Category > Games is saved: folder4_cat=Games", conf is not None and "folder4_cat=Games" in conf,
-                      f"{dbg.send('sh cat ' + W16CONF).strip()}")
-            got = sidebar(dbg)
-            res.check("...and loose is listed under Games/",
-                      got is not None and got.get("MS-DOS", [])[:4] == ["All DOS programs", "Games/", "games1", "loose"],
-                      f"sidebar {got}")
-    # --- dragging: a folder onto a closed category, a category above another, a folder out of its category -----
-    # MS-DOS now: All DOS (3), Games/ (4), games1 (5), loose (6), Music disks/ (7, closed).
-    def conf_keys():
-        return dict(ln.split("=", 1) for ln in dbg.send("sh cat " + W16CONF).splitlines() if "=" in ln)
+    # --- Category > Games on X.COM's right-click menu: Change folder..., Rename..., Category > -, |, Games --------
+    def ctx(label, *path):
+        return pick(dbg, lambda: dbg.rclick(*row_at(dbg, label)), *path)
+    n = ctx("X.COM", 2, 2)
+    res.check("X.COM's right-click menu has Category, which opens the categories", n == 2, f"{n} of 2 items found")
+    ok = poll(lambda: conf_keys().get("folder4_cat") == "Games", 6, 0.3)
+    res.check("Category > Games is saved: folder4_cat=Games", ok, f"{conf_keys()}")
+    now = ["All programs", "Games/", "Space game", "X.COM", "Music disks/"]
+    res.check("...and X.COM is listed under Games/", wait_rows(dbg, now) is not None, f"sidebar {rows(dbg)}")
 
-    def drag(row, to_y, why, want_rows, want_conf):
-        w = dbg.widgets(TITLE)["folders"]
-        x, top = row_x(w), w["screen"]["y"]
-        dbg.drag(x, top + row * rh + rh // 2, x, top + to_y, steps=12)
-        ok = poll(lambda: (lambda s, c: s and s.get("MS-DOS") == want_rows and
-                           all(c.get(k) == v for k, v in want_conf.items()))(sidebar(dbg), conf_keys()), 8, 0.3)
-        res.check(why, bool(ok), f"sidebar {sidebar(dbg)}; conf {conf_keys()}")
-    drag(6, 7 * rh + rh // 2, "loose dropped onto the closed Music disks is in it: folder4_cat=Music disks",
-         ["All DOS programs", "Games/", "games1", "Music disks/"], {"folder4_cat": "Music disks"})
-    # Now: All DOS (3), Games/ (4), games1 (5), Music disks/ (6, closed).
-    drag(6, 4 * rh + 1, "Music disks dragged above Games moves its folders as one: mus1 first in the list",
-         ["All DOS programs", "Music disks/", "Games/", "games1"], {"folder1": f"{FIX}/mus1", "folder3": f"{FIX}/loose"})
-    # Now: All DOS (3), Music disks/ (4, closed), Games/ (5), games1 (6).
-    drag(6, 4 * rh + 1, "games1 dragged between All DOS and Music disks leaves Games for no category, first",
-         ["All DOS programs", "games1", "Music disks/"], {"folder1": f"{FIX}/games1"})
-    res.check("...and games1 is in no category", "folder1_cat" not in conf_keys(), f"{conf_keys()}")
+    # --- dragging: a game onto a closed category, a category above another, a game out of its category -------------
+    def drag(label, target, above, why, want_rows, want_conf):
+        """`label` dropped on `target`, or into the gap `above` it."""
+        x, y = row_at(dbg, label)
+        _, ty = row_at(dbg, target)
+        dbg.drag(x, y, x, ty - row_h(dbg) // 2 + 1 if above else ty, steps=12)
+        ok = poll(lambda: rows(dbg) == want_rows and all(conf_keys().get(k) == v for k, v in want_conf.items()), 8, 0.3)
+        res.check(why, ok, f"sidebar {rows(dbg)}; conf {conf_keys()}")
+    drag("X.COM", "Music disks/", 0, "X.COM dropped onto the closed Music disks is in it: folder4_cat=Music disks",
+         ["All programs", "Games/", "Space game", "Music disks/"], {"folder4_cat": "Music disks"})
+    drag("Music disks/", "Games/", 1, "Music disks dragged above Games moves its folders as one: mus1 first in the list",
+         ["All programs", "Music disks/", "Games/", "Space game"], {"folder1": f"{FIX}/mus1", "folder3": f"{FIX}/loose"})
+    drag("Space game", "Music disks/", 1, "Space game dragged between All and Music disks leaves Games for no category",
+         ["All programs", "Space game", "Music disks/"], {"folder1": f"{FIX}/games1"})
+    res.check("...and its folder is in no category", "folder1_cat" not in conf_keys(), f"{conf_keys()}")
+
+    # --- a folder's programs apart, and one entry again (the page's menu; a separator counts one) -------------------
+    dbg.send(f"sh cp /usr/share/w16/dos/hello.com {FIX}/games1/SETUP.COM")
+    dbg.close_window(TITLE)
+    open_launcher(dbg)
+    one, apart = ["All programs", "Space game", "Music disks/"], ["All programs", "games1:", "SETUP.COM", "Space game",
+                                                                  "Music disks/"]
+    res.check("a game's SETUP.COM gets no row of its own", wait_rows(dbg, one) is not None, f"{rows(dbg)}")
+    click_row(dbg, "Space game")
+    p = poll(lambda: page(dbg), 6, 0.2)
+    res.check("...it is behind the page's Other programs link", p is not None and "others" in p["links"], f"{p}")
+    more_menu(dbg, 8)
+    res.check("Show each program in its folder: the folder is a heading over its two programs",
+              wait_rows(dbg, apart) is not None, f"{rows(dbg)}")
+    res.check("...and that is kept: mains=*:games1", state_has(f"*:{FIX}/games1"), cat(STATE).strip())
+    # The folder listed, then one of its programs' page: the list Esc goes back to is gone once it is one entry.
+    click_row(dbg, "games1:")
+    click_row(dbg, "Space game")
+    more_menu(dbg, 9)
+    res.check("One entry for its folder undoes it", wait_rows(dbg, one) is not None, f"{rows(dbg)}")
+    dbg.key(K_ESC)
+    res.check("...and Esc still leaves the page, for All", poll(lambda: page(dbg) is None, 6, 0.2), f"{page(dbg)}")
+
+    # --- a program behind a game: its page, and back by the game's own row, which is the chosen one all along -------
+    def other(index, file):
+        """The game's page, then its Other programs menu's item `index`, which is `file`: that one's page, or None."""
+        click_row(dbg, rows(dbg)[1])
+        pick(dbg, lambda: click_link(dbg, "others"), index)
+        return poll(lambda: (lambda p: p if p and p["file"] == file else None)(page(dbg)), 6, 0.2)
+    res.check("Other programs opens SETUP.COM's page", other(0, "SETUP.COM") is not None, f"{page(dbg)}")
+    p = click_row(dbg, "Space game")
+    res.check("a click on the game's row goes back to its page", p is not None and p["file"] == "HELLO.COM", f"{page(dbg)}")
+
+    # --- Rename... left as it is changes nothing: the name shown is the one offered ----------------------------------
+    more_menu(dbg, 4)
+    ok = dbg.wait_window("Rename", 10)
+    dbg.key(K_ENTER)
+    dbg.wait_gone("Rename", 5)
+    given = cat(f"{PROG_DIR}/home_user_catfix_games1_HELLO.COM.conf")
+    res.check("Rename... pressed Enter on: Space game is still its name, its folder given none",
+              ok and rows(dbg) == one and "Space game" in given and "folder1_name" not in conf_keys(),
+              f"{ok} {rows(dbg)} {given!r} {conf_keys()}")
+
+    # --- a main program with a # in its name, which begins a comment in a settings file ---------------------------
+    dbg.send(f"sh cp /usr/share/w16/dos/hello.com {FIX}/games1/A#B.COM")
+    dbg.close_window(TITLE)
+    open_launcher(dbg)
+    p = other(1, "A#B.COM")
+    if p:
+        more_menu(dbg, 7)
+    hashed = ["All programs", "A#B.COM", "Music disks/"]
+    res.check("Make this the main program on A#B.COM makes it the folder's entry",
+              p is not None and wait_rows(dbg, hashed) is not None, f"{p or page(dbg)} {rows(dbg)}")
+    state_has("A%23B.COM")
+    dbg.close_window(TITLE)
+    open_launcher(dbg)
+    res.check("...and a second start has it so", wait_rows(dbg, hashed) is not None, f"{rows(dbg)}; {cat(STATE).strip()}")
 
     # --- nested categories: paths in folderN_cat ----------------------------------------------------------------
     dbg.close_window(TITLE)
     nest_fix(dbg)
-    dbg.logs("retrolauncher:", clear=True)
-    win = dbg.spawn(APP, TITLE)
-    rows = wait_rows(dbg, WANT_NEST, 15)
-    res.check("nested paths in win16.conf: Games/ over Games/Shooters/ over sh1 and Games/Shooters/Retro/, then "
-              "Games/RPG/ and g1, Demos/, loose2", rows is not None, f"sidebar {sidebar(dbg)}")
-
-    def choose(label):
-        n = len(dbg.logs("retrolauncher: folder:", clear=False))
-        click_row(dbg, row_of(WANT_NEST, label))
-        return poll(lambda: list_line(dbg, "folder") if len(dbg.logs("retrolauncher: folder:", clear=False)) > n
-                    else None, 6, 0.2)
-    line = choose("Games/")
+    open_launcher(dbg)
+    res.check("nested paths in win16.conf: Games/ over Games/Shooters/ over A.COM and Games/Shooters/Retro/, then "
+              "Games/RPG/ and D.COM, Demos/", wait_rows(dbg, WANT_NEST) is not None, f"sidebar {rows(dbg)}")
+    line = click_row(dbg, "Games/")
     res.check("choosing Games lists the programs of every folder in it or below it (4), not Demos'",
-              line is not None and line[:2] == (4, 4), f"list {line}")
-    line = choose("Games/Shooters/")
-    res.check("...and Games/Shooters lists sh1's and Retro's (2)", line is not None and line[:2] == (2, 2),
-              f"list {line}")
+              line is not None and (line["shown"], line["total"]) == (4, 4), f"list {line}")
+    line = click_row(dbg, "Games/Shooters/")
+    res.check("...and Games/Shooters lists A.COM and Retro's (2)",
+              line is not None and (line["shown"], line["total"]) == (2, 2), f"list {line}")
+
+    # --- a heading's arrow, clicked while the page of a game under it is shown ---------------------------------------
+    shut = ["All programs", "F.COM", "Games/", "Demos/", "E.COM"]
+    click_row(dbg, "D.COM")
+    x, y = row_at(dbg, "Games/")
+    x = dbg.widgets(TITLE)["folders"]["screen"]["x"] + row_h(dbg) // 3
+    dbg.click(x, y)
+    ok = wait_rows(dbg, shut) is not None
+    p = page(dbg)
+    res.check("Games' arrow closes it and leaves D.COM's page shown", ok and p is not None and p["title"] == "D.COM",
+              f"{rows(dbg)} {p}")
+    dbg.click(x, y)
+    wait_rows(dbg, WANT_NEST)
 
     # --- closing a parent hides everything below it, and is kept ---------------------------------------------------
-    click_row(dbg, row_of(WANT_NEST, "Games/"))
+    click_row(dbg, "Games/")
     dbg.key(K_LEFT)
-    shut = ["All DOS programs", "Games/", "Demos/", "demo1", "loose2"]
-    res.check("Left on Games closes it: its sub-categories and their folders leave the sidebar",
-              wait_rows(dbg, shut, 6) is not None, f"{sidebar(dbg)}")
+    res.check("Left on Games closes it: its sub-categories and their programs leave the sidebar",
+              wait_rows(dbg, shut) is not None, f"{rows(dbg)}")
     dbg.close_window(TITLE)
-    dbg.logs("retrolauncher:", clear=True)
-    win = dbg.spawn(APP, TITLE)
-    res.check("...and a second start draws Games closed, nothing below it", wait_rows(dbg, shut, 15) is not None,
-              f"{sidebar(dbg)}")
+    open_launcher(dbg)
+    res.check("...and a second start draws Games closed, nothing below it", wait_rows(dbg, shut) is not None,
+              f"{rows(dbg)}")
 
     # --- Rename on a category: '/' refused; the new name re-prefixes everything below it, closed kept ---------------
-    def ctx(row, level, index):
-        dbg.logs("retrolauncher:", clear=True)
-        w = dbg.widgets(TITLE)["folders"]
-        dbg.rclick(row_x(w), w["screen"]["y"] + row * rh + rh // 2)
-        at = poll(lambda: ctx_item(dbg, level, index), 6, 0.2)
-        if at:
-            dbg.click(*at)
-        return at
-
     def ask(title, text):
         """Types `text` into the name dialog `title` and presses Enter; the dialog's window if still open."""
         if not dbg.wait_window(title, 10):
             return "no dialog"
         for ch in text:
             dbg.key(ch, settle=False)
-        dbg.key("0x0a")
+        dbg.key(K_ENTER)
         return dbg.window(title)
 
-    games = row_of(shut, "Games/")
-    res.check("Games' right-click menu has Rename...", ctx(games, 0, 1) is not None, "no item 1")
+    res.check("Games' right-click menu has Rename...", ctx("Games/", 1) == 1, "no item 1")
     still = ask("Rename category", "A/B")
     res.check("a name with / in it is refused: the dialog stays open, nothing renamed",
               still not in (None, "no dialog") and conf_keys().get("folder4_cat") == "Games", f"{still}; {conf_keys()}")
     if still not in (None, "no dialog"):
         dbg.close_window("Rename category")       # as Cancel
-    ctx(games, 0, 1)
+    ctx("Games/", 1)
     ask("Rename category", "Arcade")
     want_conf = {"folder1_cat": "Arcade/Shooters", "folder2_cat": "Arcade/Shooters/Retro", "folder3_cat": "Arcade/RPG",
                  "folder4_cat": "Arcade", "folder5_cat": "Demos"}
-    ok = poll(lambda: all(conf_keys().get(k) == v for k, v in want_conf.items()) or None, 6, 0.3)
-    res.check("Rename Games to Arcade re-prefixes every folder below it in win16.conf", bool(ok), f"{conf_keys()}")
-    state = poll(lambda: (lambda t: t if "1:Arcade" in t else None)(dbg.send("sh cat " + STATE)), 6, 0.3) or ""
-    res.check("...and Arcade is closed as Games was: closed=1:Arcade", "1:Arcade" in state and "1:Games" not in state,
-              state.strip())
-    arcade = ["All DOS programs", "Arcade/", "Arcade/Shooters/", "sh1", "Arcade/Shooters/Retro/", "retro1",
-              "Arcade/RPG/", "rpg1", "g1", "Demos/", "demo1", "loose2"]
-    click_row(dbg, games)
+    ok = poll(lambda: all(conf_keys().get(k) == v for k, v in want_conf.items()), 6, 0.3)
+    res.check("Rename Games to Arcade re-prefixes every folder below it in win16.conf", ok, f"{conf_keys()}")
+    res.check("...and Arcade is closed as Games was: closed=0:Arcade", state_has("0:Arcade", "0:Games"),
+              cat(STATE).strip())
+    arcade = [r.replace("Games/", "Arcade/", 1) for r in WANT_NEST]
+    click_row(dbg, "Arcade/")
     dbg.key(K_RIGHT)
-    res.check("...and Right opens it on the re-prefixed tree", wait_rows(dbg, arcade, 6) is not None, f"{sidebar(dbg)}")
+    res.check("...and Right opens it on the re-prefixed tree", wait_rows(dbg, arcade) is not None, f"{rows(dbg)}")
 
     # --- New sub-category... makes an empty row; Category puts a folder in it -------------------------------------
-    res.check("Demos' right-click menu has New sub-category...", ctx(row_of(arcade, "Demos/"), 0, 0) is not None,
-              "no item 0")
+    res.check("Demos' right-click menu has New sub-category...", ctx("Demos/", 0) == 1, "no item 0")
     ask("New sub-category", "Old")
-    old = arcade[:11] + ["Demos/Old/", "loose2"]
+    old = arcade + ["Demos/Old/"]
     res.check("New sub-category Old shows Demos/Old/ after Demos' last child, nothing under it",
-              wait_rows(dbg, old, 6) is not None, f"{sidebar(dbg)}")
-    state = dbg.send("sh cat " + STATE)
-    res.check("...kept as an empty category: empty=Demos/Old", "empty=Demos/Old" in state, state.strip())
-    at = ctx(row_of(old, "loose2"), 0, 2)             # Change folder..., Rename..., Category
-    sub = poll(lambda: ctx_item(dbg, 1, 3), 6, 0.2) if at else None   # No category, a line, Arcade >, Demos >
-    if sub:
-        dbg.click(*sub)
-        sub = poll(lambda: ctx_item(dbg, 2, 2), 6, 0.2)  # Demos, a line, Old
-    res.check("loose2's Category menu nests: Demos > Old", sub is not None, "no level-2 item 2")
-    if sub:
-        dbg.click(*sub)
-    ok = poll(lambda: conf_keys().get("folder6_cat") == "Demos/Old" or None, 6, 0.3)
-    res.check("Category > Demos > Old puts loose2 in it: folder6_cat=Demos/Old", bool(ok), f"{conf_keys()}")
-    state = poll(lambda: (lambda t: t if "empty=" not in t else None)(dbg.send("sh cat " + STATE)), 6, 0.3)
-    res.check("...and Old is no longer kept as empty", state is not None, dbg.send("sh cat " + STATE).strip())
+              wait_rows(dbg, old) is not None, f"{rows(dbg)}")
+    res.check("...kept as an empty category: empty=Demos/Old", state_has("empty=Demos/Old"), cat(STATE).strip())
+    # Change folder..., Rename..., Category > No category, a line, Arcade >, Demos > Demos, a line, Old
+    n = ctx("F.COM", 2, 3, 2)
+    res.check("F.COM's Category menu nests: Demos > Old", n == 3, f"{n} of 3 items found")
+    ok = poll(lambda: conf_keys().get("folder6_cat") == "Demos/Old", 6, 0.3)
+    res.check("Category > Demos > Old puts F.COM's folder in it: folder6_cat=Demos/Old", ok, f"{conf_keys()}")
+    ok = poll(lambda: "empty=" not in cat(STATE), 6, 0.3)
+    res.check("...and Old is no longer kept as empty", ok, cat(STATE).strip())
 
     # --- dragging a category onto another nests it; onto its own child is refused ---------------------------------
-    nested = ["All DOS programs", "Arcade/", "Arcade/Shooters/", "sh1", "Arcade/Shooters/Retro/", "retro1",
-              "Arcade/RPG/", "rpg1", "g1", "Arcade/Demos/", "demo1", "Arcade/Demos/Old/", "loose2"]
-    drag(row_of(old, "Demos/"), row_of(old, "Arcade/") * rh + rh // 2,
-         "Demos dragged onto Arcade nests in it, Old and loose2 along: folder6_cat=Arcade/Demos/Old",
-         nested, {"folder5_cat": "Arcade/Demos", "folder6_cat": "Arcade/Demos/Old"})
-    before = conf_keys()
-    n = len(dbg.logs("retrolauncher: moved category", clear=False))
-    w = dbg.widgets(TITLE)["folders"]
-    x, top = row_x(w), w["screen"]["y"]
-    dbg.drag(x, top + row_of(nested, "Arcade/") * rh + rh // 2, x,
-             top + row_of(nested, "Arcade/Shooters/") * rh + rh // 2, steps=12)
+    nested = ["All programs"] + arcade[2:10] + ["Arcade/Demos/", "E.COM", "Arcade/Demos/Old/", "F.COM"]
+    drag("Demos/", "Arcade/", 0, "Demos dragged onto Arcade nests in it, Old and F.COM along: "
+         "folder6_cat=Arcade/Demos/Old", nested, {"folder5_cat": "Arcade/Demos", "folder6_cat": "Arcade/Demos/Old"})
+    before, n = conf_keys(), count(dbg, "moved category")
+    if rows(dbg) == nested:
+        x, y = row_at(dbg, "Arcade/")
+        dbg.drag(x, y, x, row_at(dbg, "Arcade/Shooters/")[1], steps=12)
     res.check("Arcade dragged onto its own Arcade/Shooters is refused: nothing moves",
-              conf_keys() == before and (sidebar(dbg) or {}).get("MS-DOS") == nested
-              and len(dbg.logs("retrolauncher: moved category", clear=False)) == n,
-              f"sidebar {sidebar(dbg)}; conf {conf_keys()}")
+              conf_keys() == before and rows(dbg) == nested and count(dbg, "moved category") == n,
+              f"sidebar {rows(dbg)}; conf {conf_keys()}")
 
-    # --- a thumb drag lists nothing again: every motion reaches on_widget, and the panel reads files ------------
+    # --- a thumb drag lists nothing again: every motion reaches on_widget ----------------------------------------
     dbg.close_window(TITLE)
     many = [f"{FIX}/many{i}" for i in range(MANY)]
     dbg.send("sh mkdir " + " ".join(many))
-    lines = ["folders=%d" % MANY] + [f"folder{i + 1}={d}" for i, d in enumerate(many)]
-    dbg.write_lines(W16CONF, lines)
-    dbg.logs("retrolauncher:", clear=True)
-    win = dbg.spawn(APP, TITLE)
-    w = poll(lambda: dbg.widgets(TITLE).get("folders"), 10, 0.3) if win else None
+    dbg.write_lines(W16CONF, ["folders=%d" % MANY] + [f"folder{i + 1}={d}" for i, d in enumerate(many)])
+    win = open_launcher(dbg)
+    w = dbg.widgets(TITLE).get("folders") if win else None
     sx, sy, ww, wh = (w["screen"]["x"], w["screen"]["y"], w["w"], w["h"]) if w else (0, 0, 0, 0)
-    top = thumb(shot(qmp, args.tmp), sx, sy, ww, wh) if w else None
+    top = thumb(shot(qmp, args.tmp), sx, sy, ww - BAR_IN, wh) if w else None
     if res.check(f"{MANY} folders give the sidebar a thumb to drag", top is not None, f"widget {w}"):
-        n = len(dbg.logs("retrolauncher: folder:", clear=False))
-        bx, y0 = sx + ww - 2, sy + (top[0] + top[1]) // 2
+        n = count(dbg, "folder:")
+        bx, y0 = sx + ww - 2 - BAR_IN, sy + (top[0] + top[1]) // 2
         dbg.drag(bx, y0, bx, y0 + wh // 2, steps=DRAG_STEPS)
         moved = lambda t: t is not None and t[0] > top[0] + 20   # noqa: E731
-        mid = poll(lambda: (lambda t: t if moved(t) else None)(thumb(shot(qmp, args.tmp), sx, sy, ww, wh)), 6, 0.3)
-        res.check("dragging the sidebar's thumb scrolls it", mid is not None, f"{top} -> no move")
-        relisted = len(dbg.logs("retrolauncher: folder:", clear=False)) - n
+        mid = poll(lambda: moved(thumb(shot(qmp, args.tmp), sx, sy, ww - BAR_IN, wh)), 6, 0.3)
+        res.check("dragging the sidebar's thumb scrolls it", mid, f"{top} -> no move")
+        relisted = count(dbg, "folder:") - n
         res.check(f"...and its {DRAG_STEPS} motions list the folder again at most at the press and the release",
                   relisted <= 2, f"{relisted} 'folder:' lines")
     dbg.close_window(TITLE)

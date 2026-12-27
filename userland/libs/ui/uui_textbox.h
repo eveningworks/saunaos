@@ -88,6 +88,10 @@ struct uui_textbox {
     // none. A hint, never a value: it is not in `buf`.
     const char *placeholder;
 
+    // An icon's name, drawn muted before the text inside the field: the
+    // glass of a search box ("tb-find"). NULL, as init leaves it: none.
+    const char *icon;
+
     // 1 = drawn INSIDE a container's own frame (the Start menu's search
     // field), which shows that the field is listening: no focus ring
     // here, or the frame reads as doubled. Zero, as init leaves it, is

@@ -63,7 +63,7 @@ struct uapp;
 void retro_why_open(struct uapp *a, const char *module, unsigned ordinal, const char *name, const char *kind,
                     int status);
 
-// What a program's setting is for, in a few plain sentences: its ? in the panel (help.c). NULL for a
+// What a program's setting is for, in a few plain sentences: its ? on the page (help.c). NULL for a
 // caption it does not know.
 const char *retro_setting_help(const char *caption);
 
@@ -77,6 +77,13 @@ const char *retro_dos_icon(const char *path);
 // short form, "VGA \xb7 Sound Blaster".
 void retro_dos_used(char *const *lines, int n, char *video, size_t vcap, char *more, size_t mcap);
 void retro_dos_summary(char *const *lines, int n, char *out, size_t cap);
+
+// ONE ENTRY PER GAME (mains.c): which of a folder's programs is the game. `dir` the folder, `name` the name
+// given it ("" for none); the index of the main one, or -1: separate programs, each an entry.
+struct rmain_file { const char *file; long long size; int ran; };
+int rmain_pick(const char *dir, const char *name, const struct rmain_file *f, int n);
+int rmain_like(const char *file, const char *dir, const char *name);   // how much it is called like them: 0 not, 5 the same
+int rmain_helper(const char *file);          // a setup, a sound configuration, a DOS extender: never the game
 
 // THE CATEGORIES (cats.c): `folderN_cat` is a path, "Games/Shooters"; a category exists while a folder is in
 // or under it, or as an empty one kept in the launcher's state. The table is every category in order of first
@@ -96,8 +103,8 @@ const char *rcat_leaf(const char *path);     // the last segment: the name shown
 size_t rcat_parent_len(const char *path);    // its parent's path's length, 0 at the top
 void rcat_norm(char *path);                  // "/a//b/" -> "a/b", in place
 void rcat_load(void);                        // the closed and empty ones from the launcher's state
-int rcat_closed(int sys, const char *path);  // sys: 0 Windows 3.x, 1 MS-DOS
-void rcat_set_closed(int sys, const char *path, int closed);   // kept
+int rcat_closed(int kind, const char *path); // 0 and 1 a category; a folder of programs: 2 closed, 3 open
+void rcat_set_closed(int kind, const char *path, int closed);   // kept
 int rcat_add_empty(const char *path);        // 1 when added and kept; 0 if it exists already
 // `from` and everything under it renamed to `to` -- the folders' cats, the empty and the closed ones
 // (kept); the table is not rebuilt.

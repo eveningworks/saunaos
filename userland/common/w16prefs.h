@@ -194,8 +194,8 @@ enum w16_prog_key {
 // The keys a program's own file may override, and the whole defaults table.
 extern const struct uprefs w16_prefs_defaults;
 // The short name a program goes by -- its NE description less "Microsoft "
-// and "Windows " and anything from "(c)", a version or "Copyright" on:
-// "Hearts", the launcher's tile and the Volume panel's row. Allocated.
+// and "Windows ", anything from "(c)", a version, "Copyright" or a colon
+// on, and a closing "Application": "Hearts", the launcher's row and the Volume panel's row. Allocated.
 char *w16_short_title(const char *description);
 extern const struct upref w16_prefs_keys[];
 extern const int w16_prefs_program_keys;   // the first N keys are per-program

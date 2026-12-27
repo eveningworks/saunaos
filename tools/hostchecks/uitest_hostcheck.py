@@ -150,6 +150,25 @@ LIBC_OWN = ["userland/libs/libc/stat.c", "userland/libs/libc/time.c", "userland/
 # Each control: (source, before, after, cases that must go red). The edit
 # is applied to a COPY; the checked-in file is never touched.
 CONTROLS = [
+    # -- a grid one click opens, a field with an icon, a tree with picture tiles --
+    ("userland/libs/ui/uui_grid.c",
+     "if (g->click_opens || (i == g->last_click",
+     "if ((i == g->last_click",
+     ["pictures"]),
+    ("userland/libs/ui/uui_grid.c",
+     "notches * (g->cell_h * 4 > g->h ? g->cell_h : g->cell_h * 2)",
+     "notches * (g->cell_h * 2)",
+     ["pictures"]),
+    # A click in the field measured from where the text was without the icon.
+    ("userland/libs/ui/uui_textbox.c",
+     "int rel = cx - (f->x + text_left(f));\n    if (rel < 0) rel = 0;",
+     "int rel = cx - (f->x + UUI_TEXTBOX_PAD);\n    if (rel < 0) rel = 0;",
+     ["pictures"]),
+    # The label drawn from the tile's own edge.
+    ("userland/libs/ui/uui_tree.c",
+     "return tile_lead(t, node) + t->tile_w + ugfx_px(8);",
+     "return tile_lead(t, node);",
+     ["pictures"]),
     # -- a theme taken apart and written again, and the Theme Editor on it --
     # A working copy that keeps what it drew before; a line found by the start of its name.
     ("userland/libs/ui/ustyle.c",

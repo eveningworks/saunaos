@@ -100,7 +100,7 @@ void rcat_load(void) {
     if (uconf_load(LAUNCHER_CONF, &buf)) {
         char *v = uconf_buf_dup(&buf, 0, "closed");
         for (char *e = v ? strtok(v, "|") : 0; e; e = strtok(0, "|"))
-            if ((e[0] == '0' || e[0] == '1') && e[1] == ':' && e[2]) push(&g_closed, &g_nclosed, e);
+            if (e[0] >= '0' && e[0] <= '3' && e[1] == ':' && e[2]) push(&g_closed, &g_nclosed, e);
         free(v);
         v = uconf_buf_dup(&buf, 0, "empty");
         for (char *e = v ? strtok(v, "|") : 0; e; e = strtok(0, "|")) {
@@ -112,22 +112,22 @@ void rcat_load(void) {
     etc_config_buf_free(&buf);
 }
 
-static int closed_at(int sys, const char *path) {
+static int closed_at(int kind, const char *path) {
     for (int i = 0; i < g_nclosed; i++)
-        if (g_closed[i][0] == '0' + sys && !strcmp(g_closed[i] + 2, path)) return i;
+        if (g_closed[i][0] == '0' + kind && !strcmp(g_closed[i] + 2, path)) return i;
     return -1;
 }
 
-int rcat_closed(int sys, const char *path) { return closed_at(sys, path) >= 0; }
+int rcat_closed(int kind, const char *path) { return closed_at(kind, path) >= 0; }
 
-void rcat_set_closed(int sys, const char *path, int closed) {
-    int at = closed_at(sys, path);
+void rcat_set_closed(int kind, const char *path, int closed) {
+    int at = closed_at(kind, path);
     if ((at >= 0) == !!closed) return;
     if (closed) {
         size_t n = strlen(path) + 3;
         char *e = malloc(n);
         if (!e) return;
-        snprintf(e, n, "%c:%s", '0' + sys, path);
+        snprintf(e, n, "%c:%s", '0' + kind, path);
         push(&g_closed, &g_nclosed, e);
         free(e);
     } else {

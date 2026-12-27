@@ -355,3 +355,7 @@ USB enumeration is INTERMITTENT ON BOTH TEST MACHINES. **The occurrences below w
 ### A PROCESS SPAWNED FROM THE RING-0 DEBUG CONSOLE LEAKS AN UNREAPABLE ZOMBIE
 
 A process spawned from the RING-0 debug console leaks an unreapable zombie -- `spawn` is `/bin/spawn` now and runs under the legacy loader, which has no scheduler slot, so `SYS_SPAWN` records its child's ppid as 0. Nothing waits for it and no parent death can reparent it, so the slot is held until reboot. `/bin/spawn`'s own header still claims "the child is reparented to init when this exits". The obvious fix -- parent it to init -- would BREAK `strace` at a `#` prompt, which finds its child precisely because both are pid 0; what it really needs is the legacy loader having an identity
+
+### THE "CLOSED UNEXPECTEDLY" CARD CALLS A WINDOWS 3.x PROGRAM "DOS Prompt"
+
+**A Windows 3.x program that ends on a fault gets a card titled "DOS Prompt closed unexpectedly"** (2026-12-27, `/usr/share/w16/fault.exe` run from Retro Launcher, `w16_gui_test --only retro_round`; every run). The card's second line names the program right. toywm's `crash_notice.c` titles it from a desktop entry, and `/bin/w16` is the `Exec=` of `dosprompt.desktop` (and of the hidden `dosrun.desktop`), so every program w16 runs is taken for the DOS Prompt -- the likely cause, read from the code and not tested by a change. The program's own title or file name is what a person knows it by.

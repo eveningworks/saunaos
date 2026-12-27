@@ -495,6 +495,14 @@ char *w16_short_title(const char *d) {
             c[-1] = 0;
             break;
         }
+    // "Calculator: Developed by ...", "Notepad Application File": the name is what comes first.
+    char *cut = strstr(t, ": ");
+    if (cut && cut > t) *cut = 0;
+    static const char *const TAIL[] = { " Application File", " Application" };
+    for (int i = 0; i < 2; i++) {
+        size_t n = strlen(TAIL[i]), l = strlen(t);
+        if (l > n && !strcmp(t + l - n, TAIL[i])) t[l - n] = 0;
+    }
     return t;
 }
 

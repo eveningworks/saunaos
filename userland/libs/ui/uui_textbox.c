@@ -106,6 +106,7 @@ void uui_textbox_init(struct uui_textbox *f, const char *initial) {
     f->disabled = 0;
     f->revealed = 0;
     f->placeholder = 0;
+    f->icon = 0;
     f->bare = 0;
     f->no_complete = 0;
     // Left UNSET so the theme answers at DRAW time -- see utheme.h.
@@ -198,6 +199,12 @@ void uui_textbox_natural_size(const struct uui_textbox *f, int *out_w, int *out_
     if (out_h) *out_h = ugfx_char_h() + 2 * UUI_TEXTBOX_PAD; // and this one is real
 }
 
+// Where the text starts: past the inset, and the icon where there is one.
+static int icon_px(void) { return ugfx_char_h(); }
+static int text_left(const struct uui_textbox *f) {
+    return UUI_TEXTBOX_PAD + (f->icon ? icon_px() + ugfx_px(5) : 0);
+}
+
 // THE EYE (`revealed`): a square button inside a masked field's right
 // edge, there while the field holds text -- nothing to show otherwise.
 static int eye_on(const struct uui_textbox *f) { return f->masked && f->len > 0 && !f->disabled; }
@@ -221,7 +228,7 @@ static int eye_hit(const struct uui_textbox *f, int cx, int cy) {
 // has to land inside the field rather than on its border -- and less
 // the eye.
 static int field_avail(const struct uui_textbox *f) {
-    int avail = f->w - 2 * UUI_TEXTBOX_PAD - (f->active ? CARET_W : 0);
+    int avail = f->w - text_left(f) - UUI_TEXTBOX_PAD - (f->active ? CARET_W : 0);
     if (eye_on(f)) {
         int x, y, s;
         eye_rect(f, &x, &y, &s);
@@ -298,7 +305,7 @@ int uui_textbox_index_at_x(const struct uui_textbox *f0, int cx) {
     static struct uui_textbox tmp;
     const struct uui_textbox *f = shown_field(f0, &tmp);
     int start = field_window_start(f, field_avail(f));
-    int rel = cx - (f->x + UUI_TEXTBOX_PAD);
+    int rel = cx - (f->x + text_left(f));
     if (rel < 0) rel = 0;
     int idx = start + ugfx_text_index_at_x(T(f) + start, rel);
     if (idx > f->len) idx = f->len;
@@ -311,7 +318,7 @@ int uui_textbox_index_at_x(const struct uui_textbox *f0, int cx) {
 // unmasked field: where a double click's word starts.
 static int char_at_x(const struct uui_textbox *f, int cx) {
     int start = field_window_start(f, field_avail(f));
-    int rel = cx - (f->x + UUI_TEXTBOX_PAD);
+    int rel = cx - (f->x + text_left(f));
     int idx = start + ugfx_text_char_at_x(T(f) + start, rel < 0 ? 0 : rel);
     return idx > f->len ? f->len : idx;
 }
@@ -393,7 +400,7 @@ void uui_textbox_draw(struct ugfx_surface *s, const struct uui_textbox *f0) {
     // corners and all -- a square fill here would square them again.
     if (!f->frameless) uui_field_frame(s, x, y, w, h, bg, border, f->disabled);
 
-    int pad = UUI_TEXTBOX_PAD;
+    int pad = text_left(f), room = w - pad - UUI_TEXTBOX_PAD;
     int ty = y + (h - ugfx_char_h()) / 2;
 
     // Horizontal windowing: how much text fits, and how far right the
@@ -433,7 +440,10 @@ void uui_textbox_draw(struct ugfx_surface *s, const struct uui_textbox *f0) {
     // Clipped as a safety net, not because the slice is expected to be
     // wrong: if the windowing ever miscomputes, text stops at the edge
     // rather than drawing through the border.
-    ugfx_draw_string_clipped(s, x + pad, ty, w - 2 * pad, shown, fg, bg);
+    ugfx_draw_string_clipped(s, x + pad, ty, room, shown, fg, bg);
+    const struct uimg *lead = f->icon ? icon_get(f->icon, icon_px()) : 0;
+    if (lead) ugfx_blit_tinted(s, x + UUI_TEXTBOX_PAD, y + (h - lead->h) / 2, lead->w, lead->h, lead->px, lead->w,
+                               ugfx_blend(fg, bg, 70));
     // A selection with an ink of its own: the same text again, seen through
     // the selected run, so a glyph across its edge is cut and never moves.
     uint32_t on = f->sel_bg == UUI_COLOR_UNSET || f->sel_bg == UUI_ROLE(selection_bg) ? utheme_on_selection(fg) : fg;
@@ -442,11 +452,11 @@ void uui_textbox_draw(struct ugfx_surface *s, const struct uui_textbox *f0) {
         ugfx_clip_save(s, &was);
         ugfx_clip_intersect(s, sel_x, ty, sel_w, ugfx_char_h());
         ugfx_fill_rect(s, sel_x, ty, sel_w, ugfx_char_h(), UTHEME_SELECTION);
-        ugfx_draw_string_clipped(s, x + pad, ty, w - 2 * pad, shown, on, UTHEME_SELECTION);
+        ugfx_draw_string_clipped(s, x + pad, ty, room, shown, on, UTHEME_SELECTION);
         ugfx_clip_restore(s, &was);
     }
     if (!f->len && f->placeholder)
-        ugfx_draw_string_clipped(s, x + pad + CARET_W + 1, ty, w - 2 * pad, f->placeholder,
+        ugfx_draw_string_clipped(s, x + pad + CARET_W + 1, ty, room - CARET_W - 1, f->placeholder,
                                  uui_state_bg(fg, UUI_STATE_DISABLED), bg);
 
     if (eye_on(f0)) {
@@ -512,7 +522,7 @@ int uui_textbox_edit_target(struct uui_textbox *f, int cx, int cy,
     const struct uui_textbox *d = shown_field(f, &tmp);
     int start = field_window_start(d, field_avail(d));
     int at = d->ed.cursor > start ? d->ed.cursor : start;
-    out->x = f->x + UUI_TEXTBOX_PAD + ugfx_text_width_n(T(d) + start, at - start);
+    out->x = f->x + text_left(f) + ugfx_text_width_n(T(d) + start, at - start);
     out->y = f->y + f->h;
     return 1;
 }

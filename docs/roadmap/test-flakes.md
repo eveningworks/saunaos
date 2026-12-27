@@ -40,7 +40,6 @@ before writing a rate here, and before believing an old one.
 - [ ] **`mines_test`'s "...and draws it" FAILED 2 OF 219 RECORDED RUNS** (`test_history.py --tool mines_test`: at 66c66994 on 2026-10-28 and 2aa69a07 on 2026-12-10; 3 re-runs right after the last passed) -- details in test-flakes-details.md
 - [ ] **FOUR GUI CHECKS FAILED ON THE XEON RUNNER ONLY** (start_menu, paint, desktop_menu: 1 full run each; live_wallpaper 2 of 2; 2026-12-02, `--remote xeon`) -- details in test-flakes-details.md
 - [ ] **`animation_test`'s "glide pacing: the app's maximized frame is not held back by the glide" FAILS ON A SLOW GUEST** (2026-12-02, the Xeon runner, `gui_regress.py --remote`: a Haswell E5-2690 v3 VM at 2.6 GHz, TCG) -- details in test-flakes-details.md
-- [ ] **`w16_gui_test`'s DETAILS-PANEL CHECK FAILED 1 OF 2 FULL RUNS: RETRO LAUNCHER REPORTED NO RECT FOR RUN** (2026-12-08 at 30040297; 385/385 alone after) -- details in test-flakes-details.md
 - [ ] **THE `tty` KTEST "dash runs a background job, foregrounds it, and survives Ctrl-C" FAILED 4 OF 1012 FULL `ktest_run`s** -- details in test-flakes-details.md; `retry: ktest_run: dash runs a background job, foregrounds it, and survives Ctrl-C`
 - [ ] **`w16_gui_test`: THE GUEST STOPPED ANSWERING AS peek.exe EXITED, 1 RUN OF 2** (2026-12-24; cause NOT established) -- details in test-flakes-details.md
 - [ ] **THE `thread` KTEST "a ring-3 program can create, join and share with threads" FAILED 2 FULL `ktest_run`s** (2026-11-30 and 2026-12-03: `expected 0, got 2`, after a PROT_NONE fault not served) -- details in test-flakes-details.md; `retry: ktest_run: a ring-3 program can create, join and share with threads`
@@ -78,7 +77,6 @@ before writing a rate here, and before believing an old one.
 
 ## Intermittent -- a rate, not a verdict
 
-- [ ] **`w16_gui_test`'s `the toolbar reports its Options button` FAILS ABOUT 1 RUN IN 40, ONLY IN A FULL `gui_regress.py`** (last 2026-12-11 at ad76b27f; cause NOT established) -- details in test-flakes-details.md
 - [ ] **`paint_test.py`'s `a 48-step drag of a gradient's end lands within a second` FAILED 1 RUN IN 2 at 464c4212** (2026-11-17, `gui_regress.py` with eight other tools) -- details in test-flakes-details.md
 - [ ] **`folder_options_test.py`'s double-click speed checks (`at Very fast, presses 450 ms apart are two clicks`, `at Very slow, they are a double click`) FAIL UNDER LOAD SINCE THE CHORD WORK** -- details in test-flakes-details.md
 - [ ] **`window_identity_test`'s held press on Calculator's title STARTED NO DRAG, 2 RUNS IN 175** (2026-11-14 at 3d714025, 2026-12-20 at e5041482+; cause not established) -- details in test-flakes-details.md
@@ -142,7 +140,6 @@ before writing a rate here, and before believing an old one.
 
 - [ ] **`uitest_hostcheck.py --positive-control` FAILED 2 OF 2 RUNS on an UNCOVERED case** (2026-12-13) -- details in test-flakes-details.md
 - [ ] **`dos16_window_test`'s SECOND OF TWO BACK-TO-BACK Escs LEFT DRIVES' MENU OPEN, 2 OF 31 RUNS** (2026-12-14 at e1f4d73e, 2026-12-21 at 120bf7be: the greyed check read `Mount None`; the test now waits on each Esc; whether a key is lost is NOT established) -- details in test-flakes-details.md
-- [ ] **`w16_gui_test`'s "the toolbar reports its Options button" FAILED 1 OF 4 RUNS: `gui resize 1200 380` LEFT RETRO LAUNCHER 666 PX TALL** (2026-12-19 at 6ccccfc96; 3/3 after; cause NOT established) -- details in test-flakes-details.md
 - [ ] **`pins_gui_test`'s TWO UNPIN CHECKS FAILED TOGETHER ONCE IN A FULL `gui_regress.py`** (2026-12-04 at f22c9b6c: the menu opened, the pin stayed; 3/3 alone) -- details in test-flakes-details.md
 - [ ] **`sleep_test`'s "a 200ms sleep is not wildly long" failed once inside a full `preflight.sh`** (2026-12-01, 6c5ad8d4 plus the `sa_mask` change, which this test does not reach) -- details in test-flakes-details.md
 - [ ] **`[fs]`'s "a nowait read answers from the disk cache..." FAILED 1 `ktest_run`** (2026-12-03 at aa225067, docs-only over w16; first 2026-12-02 beside three guests) -- details in test-flakes-details.md; `retry: ktest_run: a nowait read answers from the disk cache, and declines on a miss without the disk`

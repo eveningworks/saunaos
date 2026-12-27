@@ -1,5 +1,5 @@
 // help.c -- what each of a program's settings is for, in a few plain sentences: the text of the ?
-// after its caption in the panel (ui/uui_helptip.h). Text only; the panel is retrolauncher.c's.
+// after its caption on the page (ui/uui_helptip.h). Text only; the page is retrolauncher.c's.
 #include <string.h>
 #include "apps/apps/retrolauncher/retrolauncher.h"
 
