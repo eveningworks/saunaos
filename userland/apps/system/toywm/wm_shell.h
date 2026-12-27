@@ -28,6 +28,13 @@
 #define WM_SHELL_BAR   4   // the strip's surface (wm_shellbar.h)
 #define WM_SHELL_DESK  5   // the desktop's icons (wm_shelldesk.h)
 
+// HOW LONG AN OPENING WAITS, in ticks: for an answer from the shell that has
+// been told of it, and before that for a shell to be there to tell -- the last
+// one's death, the wait before the next starts and its start are not the time
+// it has to answer in. The person ends either sooner.
+#define WM_SHELL_ANSWER_TICKS 500    // 5 s
+#define WM_SHELL_THERE_TICKS  2000   // 20 s
+
 // The shell's pid, 0 while it is not running; it is wanted now (started
 // again at once, however often it has died); one of its surfaces hidden, at
 // the bottom of windows[] (renumbers windows[]).

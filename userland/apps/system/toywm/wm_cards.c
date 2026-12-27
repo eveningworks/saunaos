@@ -37,8 +37,7 @@ static int g_asked, g_shows;      // the card asked for; the one shown now
 static unsigned g_flags;
 static int g_told, g_ready, g_close_owed;
 static int g_osk = -1, g_osk_told = -1;
-static uint64_t g_deadline;
-#define OPEN_TICKS 500            // 5 s: a shell that has to start again first
+static uint64_t g_deadline;       // wm_shell.h's two
 
 int wm_cards_up(void) { return g_state != DOWN; }
 int wm_cards_asked(void) { return g_state != DOWN ? g_asked : 0; }
@@ -79,7 +78,7 @@ static void tell(void) {
     if (g_close_owed && push(0)) g_close_owed = 0;
     if (g_close_owed || g_state != OPENING || g_told || surface_idx() < 0) return;
     if (g_asked == WIN_CARD_CALENDAR) wm_notify_shell_ready();   // granted before it reads
-    g_told = push(g_asked);
+    if ((g_told = push(g_asked))) g_deadline = sys_ticks() + WM_SHELL_ANSWER_TICKS;
 }
 
 static void place(int w, int h, int *x, int *y) { wm_flyout_dock(w, h, x, y); }
@@ -114,7 +113,7 @@ void wm_cards_open(int card, unsigned flags) {
     g_flags = flags;
     if (++g_serial == 0) g_serial = 1;
     g_told = g_ready = 0;
-    g_deadline = sys_ticks() + OPEN_TICKS;
+    g_deadline = sys_ticks() + WM_SHELL_THERE_TICKS;
     if (card == WIN_CARD_CALENDAR) wm_notify_panel_opened();
     wm_shell_want();
     tell();
@@ -255,6 +254,7 @@ void wm_cards_client_gone(int pid) {
     g_corner[0] = g_corner[1] = g_corner[2] = -1;
     // ITS CARD GOES WITH IT; an opening it had not shown is owed to the next.
     if (g_state == UP) { g_state = DOWN; g_asked = g_shows = 0; }
+    g_deadline = sys_ticks() + WM_SHELL_THERE_TICKS;
     g_told = g_ready = g_close_owed = 0;
     g_osk_told = -1;
 }

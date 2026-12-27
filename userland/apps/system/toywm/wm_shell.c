@@ -40,11 +40,7 @@ static uint32_t g_serial;
 static int g_told;                // this opening has been sent
 static int g_ready;               // ...and answered: the next frame is its
 static int g_close_owed;          // a close the shell's inbox had no room for
-static uint64_t g_deadline;       // ticks
-
-// Long enough for a shell that has to be started again first. The person ends
-// it sooner: Super, Esc (wm_shell_key()) or a press (wm_shell_press()).
-#define OPEN_TICKS 500            // 5 s
+static uint64_t g_deadline;       // ticks: WM_SHELL_THERE_TICKS, then WM_SHELL_ANSWER_TICKS once told
 
 int wm_shell_is_host(int pid) { return wm_helper_is(&g_host, pid); }
 int wm_shell_host_pid(void) { return g_host.pid; }
@@ -107,6 +103,7 @@ static void tell(void) {
     if (g_close_owed || g_start != OPENING || g_told || surface_idx() < 0) return;
     g_told = push(1);
     if (!g_told) return;
+    g_deadline = sys_ticks() + WM_SHELL_ANSWER_TICKS;
     for (int i = 0; i < g_nearly; i++) wm_client_send_key(windows[surface_idx()], g_early[i].key, g_early[i].mods);
     g_nearly = 0;
 }
@@ -156,7 +153,7 @@ void wm_shell_start_open(void) {
     g_start = OPENING;
     if (++g_serial == 0) g_serial = 1;
     g_told = g_ready = g_nearly = 0;
-    g_deadline = sys_ticks() + OPEN_TICKS;
+    g_deadline = sys_ticks() + WM_SHELL_THERE_TICKS;
     wm_helper_ask_again(&g_host);
     tell();
     damage_button();
@@ -329,6 +326,7 @@ void wm_shell_client_gone(int pid) {
     // ITS MENU GOES WITH IT, but an opening it had not shown is owed to the
     // next one: the person pressed Start and has seen nothing yet.
     if (g_start == UP) { g_start = DOWN; damage_button(); }
+    g_deadline = sys_ticks() + WM_SHELL_THERE_TICKS;
     g_told = g_ready = g_close_owed = g_apps_owed = 0;   // the next one reads the entries as it starts
     wm_cards_client_gone(pid);
     wm_shellbar_client_gone(pid);

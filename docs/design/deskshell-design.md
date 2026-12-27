@@ -177,7 +177,9 @@ counted where a new window's place is stepped from the last.
   to an opening already over shows nothing.
 - **toywm says when it ends**: a press outside, Super, another popup. A shell
   that has hung cannot keep its menu up, and one that does not answer an
-  opening in 5 s has it given up.
+  opening within 5 s of being told has it given up. Before that, an opening
+  waits 20 s for a shell to be there to tell: a dead one's restart is not the
+  time the next one has to answer in.
 - **toywm's own shortcuts are matched before the key is sent**, where today the
   menu is offered it first and gives it back: a key cannot be given back across
   a process.
