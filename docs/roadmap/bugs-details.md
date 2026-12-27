@@ -4,10 +4,6 @@ Each entry of [bugs.md](bugs.md) longer than a line, in full, under a heading th
 title -- the list stays one line an entry (`check_docs.py` caps it), the evidence lives here.
 An entry deleted from the list (fixed, or its cause found) takes its block with it.
 
-### DOS: REDGUARD'S START DIES OF A STACK FAULT AT ONE CPU SPEED
-
-`dos16_check run RGFX.EXE --manager nodpmi --3d voodoo --mem 64 --cycles 13292` stops in the game's first seconds with "stack fault at 0080:06EC: offset 4fc0+4 past the segment limit 489f". The same with aac8842a8 and with the faster translator after it, and at none of 403 other speeds. A window's Auto and full speed never stay on that number, so nobody has met it in play. An interrupt that lands on one instruction of the extender's (selector 0080h) is the likely shape, not an established one: first step, the last interrupts before the fault against a run at 13291.
-
 ### RESTART ALL CAN LEAVE AN APP ON ITS OLD VERSION: IT IS ASKED TO CLOSE BEFORE ITS WINDOW IS BACK
 
 Software > Updates > Restart all restarts the desktop, then the apps that outlived it. `ask_owed()` (`software_stale.c`) means to ask each one "once its window is on the new desktop" and tries again while nobody was asked -- but `uapp_request_close_pid()` answers 1 for "sent", never "a window was found". Asked too early, the compositor logs `wm: end task pid 69: asked 0 window(s)`, Software takes it as asked, waits five seconds and says the app is still open. Seen with eight guests running side by side; two runs alone passed. A fix needs the compositor's answer: the number of windows asked, or a request that waits for the window.

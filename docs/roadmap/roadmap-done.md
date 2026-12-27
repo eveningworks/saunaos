@@ -1022,6 +1022,9 @@ them by title.
 - [x] WfW's jump-cache lookups: ~8% of the host's time in real work (WinTach), one after every far transfer
 - [x] WfW's far transfers read and check CS's entry in C at every one: ~20% of the host's time in real work (WinTach)
 - [x] DOS: a 3dfx Voodoo 1 for Glide games (Tomb Raider's 3Dfx build) -- an emulated card that 3dfx's own glide2x.ovl drives
+- [x] DOS: Redguard's map loads measured again on the ASUS, ~37 s before folders were listed once (2026-12-27)
+- [x] DOS: a find's every 4Fh lists and sorts the whole folder again (`find_next()`), so walking a big one is quadratic
+- [x] DOS: Screamer 2's low-resolution software build (START65L.EXE) draws in the top 40% of the picture -- cause not established
 
 
 ## Hardware

@@ -221,7 +221,8 @@ What it asserts:
     read through in a hot loop -- the same sums translated and interpreted, the stubs' BOPs run in blocks
   - VESA (vbe16.c): tools/w16/dos/vbetest.asm a case a run -- 4F00h's and 4F01h's
     blocks; 101h's pixels in banks 0, 1 and 4, 4F09h's palette and the BIOS's pixel; 4F06h's
-    1024-byte lines with 4F07h's start on line 480; the bank by WinFuncPtr's far call; 16, 24 and
+    1024-byte lines with 4F07h's start on line 480; the rows the CRTC shows (111h doubled to 200 as
+    Screamer 2 does it, 10Eh's own 200, 105h's 768); the bank by WinFuncPtr's far call; 16, 24 and
     32 bits a pixel; 4F08h's 8-bit DAC; the planar 102h; the linear bit kept -- and
     tools/w16/dos/vbelfb.asm, a DPMI client: the frame buffer mapped by 0800h, and 4F0Ah's
     protected-mode code copied and called for the display start, the bank (a pixel through A000
@@ -313,7 +314,7 @@ SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"
            "tools/w16/dos/int13test.asm", "tools/w16/dos/cputest.asm", "tools/w16/dos/waitloop.asm",
            "tools/w16/dos/latchtest.asm", "tools/w16/dos/cdtest.asm", "tools/w16/dos/pmloop.asm", "tools/w16/dos/pmidle.asm",
            "tools/w16/dos/nestdpmi.asm", "tools/w16/dos/romfont.asm", "tools/w16/dos/fonttest.asm",
-           "tools/w16/dos/findlist.asm", "tools/w16/dos/ctrlc.asm", "tools/w16/dos/findpat.asm",
+           "tools/w16/dos/sshold.asm", "tools/w16/dos/findlist.asm", "tools/w16/dos/ctrlc.asm", "tools/w16/dos/findpat.asm",
            "tools/w16/dos/crit.asm", "tools/w16/dos/tsr27.asm", "tools/w16/dos/cdro.asm",
            "tools/w16/dos/voodoo.asm", "tools/w16/dos/tmpfile.asm", "tools/w16/dos/devloop.asm",
            "tools/w16/dos/bmove.asm", "tools/w16/dos/devtest.asm", "tools/w16/dos/devchain.asm",
@@ -367,6 +368,17 @@ CONTROLS = [
     ("a folder's names kept past a change to it", "dosfs16.c",
      "|| changes < 0 || l->changes != changes || l->ino != st.st_ino || l->mtime != st.st_mtime) {", ") {", "real"),
     ("a folder read again for every name", "dosfs16.c", "    if (!l || changes < 0 ||", "    if (1 || !l || changes < 0 ||", "real"),
+    ("a find-next reads its folder again", "dosfs16.c", "    const struct listing *l = listing_of(f.host);\n",
+     "    for (int i = 0; i < FOLDERS; i++) listing_drop(&g_listing[i]);\n    const struct listing *l = listing_of(f.host);\n",
+     "findorder"),
+    ("an interrupt between SS's load and SP's", "pc16.c", " && !d->halted && ss_loaded(d) ?", " && !d->halted && ss_loaded(d) && 0 ?", "sshold"),
+    ("one hold in a row, spent on a look-alike", "pc16.c", "#define SS_HOLD_MAX 8", "#define SS_HOLD_MAX 1", "sshold"),
+    ("POP SS holds no interrupt back", "pc16.c", "    if (p[n - 1] == 0x17) return 1;\n", "", "sshold"),
+    ("a MOV SS from memory holds no interrupt back", "pc16.c", " && (k == 2 || p[n - k + 1] < 0xC0)) return 1;",
+     " && k == 2) return 1;", "sshold"),
+    ("a VESA mode's rows whatever the CRTC says", "vbe16.c", "    return rows ? rows : 1;", "    return rows ? d->vbe.h : 1;", "vbeD"),
+    ("a VESA mode of 200 lines shown once", "vbe16.c", "(h <= 240 ? h * 2 : h) - 1;", "h - 1;", "vbeT"),
+    ("a VESA mode's height without its bit 9", "vbe16.c", " | (end >> 3 & 0x40));", ");", "vbeG"),
     ("an Ultrasound's port 24Ah reads nothing back", "gus16.c", "if (!out) *v = g->t_index; return 1;", "return 1;", "gusD"),
     ("the Ultrasound's rate does not fall with its voices", "gus16.c",
      "        g->active = (uint8_t)n;\n", "        (void)n;\n", "gusL"),
@@ -465,9 +477,9 @@ CONTROLS = [
      "    if (back) switch_client(d, p);", "    (void)0;", "nestdpmi"),
     ("a restored chain of clients forgets which is above", "dosdpmi16.c", "        if (below) below->child = p;\n",
      "", "snapnest"),
-    ("a find's names out of the folder's order", "dosfs16.c", "    size_t n = folder_names(d, &names);\n",
-     "    size_t n = folder_names(d, &names);\n"
-     "    for (size_t i = 0; i < n / 2; i++) { char *t = names[i]; names[i] = names[n - 1 - i]; names[n - 1 - i] = t; }\n",
+    ("a find's names out of the folder's order", "dosfs16.c", "    listing_order(l, len);\n",
+     "    listing_order(l, len);\n    for (uint32_t i = 0; i < l->n / 2; i++) { uint32_t t = l->order[i]; "
+     "l->order[i] = l->order[l->n - 1 - i]; l->order[l->n - 1 - i] = t; }\n",
      "findorder"),
     ("02h and 09h write to the screen whatever handle 1 is", "dos16.c", "    if (sft_of(d, 1) < 0) {",
      "    if (1) {", "filetest"),
@@ -1254,6 +1266,7 @@ EXPECT = {
     "keytest": ("ended 0", ["Type: hi!", "Got [hi!]", "Key 3B00", "Codes 000C ticks 0012"], (4, 0)),
     "timertest": ("ended 0", ["TIMER OK"], (1, 0)),
     "autospd": ("ended 0", ["AUTO OK"], (1, 0)),
+    "sshold": ("ended 0", ["SSHOLD OK"], (1, 0)),
     "synctest": ("ended 0", ["SYNC OK"], (1, 0)),
     "necheck": ("ended 0", ["NE STUB OK"], (1, 0)),
     "pestub": ("ended 0", ["PE STUB OK"], (1, 0)),
@@ -1491,7 +1504,7 @@ ARGS = {
     "int13test": ["--floppy", "@int13img"],
 }
 # ...and these again with the JIT off: translated and interpreted must agree (sec_interpreted())
-INTERPRETED = ("autospd", "unreal", "rawpm", "v86mon", "pgmon", "pgjit", "gpmjit", "voodoo", "waitloop")
+INTERPRETED = ("autospd", "sshold", "unreal", "rawpm", "v86mon", "pgmon", "pgjit", "gpmjit", "voodoo", "waitloop")
 # name: (emulated ms at least, at most, idle % at least) -- the clock is instructions, so these are exact
 # up to the program's own few thousand instructions
 TIMING = {
@@ -1872,6 +1885,9 @@ VBE = {
                                            (10, 10): "ff0000", (1, 0): "000000", (255, 102): "000000"}),
     "vbeS": ("S", "gfx VESA 640x480 256", {(0, 0): "0000aa", (1, 0): "000000", (0, 1): "000000"}),
     "vbeF": ("F", "gfx VESA 640x480 256", {(512, 204): "0000aa", (0, 0): "000000"}),
+    "vbeD": ("D", "gfx VESA 640x200 65536", {(0, 199): "ff0000", (0, 198): "000000"}),
+    "vbeT": ("T", "gfx VESA 320x200 65536", {(0, 0): "00ff00", (1, 0): "000000"}),
+    "vbeG": ("G", "gfx VESA 1024x768 256", {(0, 767): "aa0000", (1, 767): "000000"}),
     "vbeH": ("H", "gfx VESA 640x480 65536", {(0, 0): "ff0000", (1, 0): "00ff00", (2, 0): "0000ff", (3, 0): "000000"}),
     "vbeR": ("R", "gfx VESA 640x480 16777216", {(0, 0): "112233", (1, 0): "000000"}),
     "vbeW": ("W", "gfx VESA 640x480 16777216", {(1, 0): "abcdef", (0, 0): "000000"}),
@@ -3533,7 +3549,7 @@ def find_order_checks(exe, files, tmp):
     """A FIND RETURNS A FOLDER'S NAMES IN ITS OWN ORDER (dosfs16.c), as a FAT directory's slots gave them --
     Turbo Pascal 5.5's INSTALL tells its disk by the first. Files made B, C, A in a folder of their own --
     more until the host's readdir order is not the sorted one (ext4 lists by hash) -- and findlist.com's
-    names must be that order."""
+    names must be that order, the folder read once for all of them."""
     folder = os.path.join(tmp, "findorder")
     os.makedirs(folder, exist_ok=True)
     shutil.copy(files["findlist"], os.path.join(folder, "FINDLIST.COM"))
@@ -3542,12 +3558,15 @@ def find_order_checks(exe, files, tmp):
         want = [n.upper() for n in os.listdir(folder)]
         if len(want) >= 4 and want != sorted(want):
             break
-    end, rows, _, out = run_rows(exe, [os.path.join(folder, "FINDLIST.COM")])
+    end, rows, _, out = run_rows(exe, [os.path.join(folder, "FINDLIST.COM"), "--listings"])
     if want == sorted(want):
         return [("findorder", f"the host lists the folder sorted ({want}), so the order is not tested")]
     if end != "ended 0" or rows != want:
         return [("findorder", f"findlist's names were\n{out}not, in the folder's order,\n" + "\n".join(want))]
-    print(f"  ok  a find returns the folder's own order: {', '.join(want)}")
+    if "listings 1" not in out.splitlines():
+        return [("findorder", f"a find of {len(want)} names did not read the folder once: "
+                 + next((ln for ln in out.splitlines() if ln.startswith("listings")), "no count"))]
+    print(f"  ok  a find returns the folder's own order, read once: {', '.join(want)}")
     return []
 
 

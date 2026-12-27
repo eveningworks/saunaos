@@ -293,6 +293,25 @@ static void bda_text(struct dos16 *d, unsigned w, unsigned h) {   // the BIOS's 
     wr16(d->mem + 0x43 * 4 + 2, DOS16_BIOS_SEG);
 }
 
+// The CRTC's display end and maximum scan line for a packed mode's height, as the S3's BIOS sets them:
+// a mode of 200 lines shows each twice, the rest once.
+static void crtc_height(struct dos16 *d, unsigned h) {
+    uint8_t *r = d->vga.crtc;
+    unsigned end = (h <= 240 ? h * 2 : h) - 1;
+    r[0x12] = (uint8_t)end;
+    r[0x07] = (uint8_t)((r[0x07] & ~0x42) | (end >> 7 & 0x02) | (end >> 3 & 0x40));
+    r[0x09] = (uint8_t)((r[0x09] & ~0x9F) | (h <= 240));
+}
+
+// THE ROWS SHOWN ARE THE CRTC'S, NOT THE MODE'S: Screamer 2's low-resolution build sets 640x480 and then
+// the double scan and 401 lines, for 200 rows on the whole screen.
+static unsigned rows_shown(const struct dos16 *d) {
+    const uint8_t *r = d->vga.crtc;
+    unsigned end = r[0x12] | (r[0x07] & 0x02) << 7 | (r[0x07] & 0x40) << 3;
+    unsigned rows = (end + 1) / (((r[0x09] & 0x1F) + 1u) * (r[0x09] & 0x80 ? 2u : 1u));
+    return rows ? rows : 1;
+}
+
 static int set_mode(struct dos16 *d) {                  // 02h: BX's mode; bit 14 linear, bit 15 keep memory
     uint16_t n = BX & 0x1FF;
     int clear = !(BX & 0x8000), linear = (BX & 0x4000) != 0;
@@ -316,6 +335,7 @@ static int set_mode(struct dos16 *d) {                  // 02h: BX's mode; bit 1
     if (m->bpp >= 8) {
         if (clear) memset(g_vram.lfb, 0, DOS16_VRAM);
         bda_text(d, m->w, m->h);
+        crtc_height(d, m->h);
     }
     dos16_used(d, DOS16_USE_MODE, m->n);
     mouse16_mode(d);
@@ -467,7 +487,7 @@ static inline uint32_t to_rgb(uint32_t px, unsigned bpp) {
 
 uint32_t vbe16_raw_get(const struct dos16 *d, unsigned x, unsigned y) {
     const struct vbe16 *v = &d->vbe;
-    if (!vbe16_packed(d) || x >= v->w || y >= v->h) return 0;
+    if (!vbe16_packed(d) || x >= v->w || y >= rows_shown(d)) return 0;
     unsigned bpp = bytes_pp(v->bpp);
     uint32_t at = start_of(d) * 4 + y * v->pitch + x * bpp, px = 0;
     for (unsigned i = 0; i < bpp; i++) px |= (uint32_t)*vram_at(at + i) << (8 * i);
@@ -476,7 +496,7 @@ uint32_t vbe16_raw_get(const struct dos16 *d, unsigned x, unsigned y) {
 
 void vbe16_snapshot(const struct dos16 *d, struct dos16_screen *s) {
     const struct vbe16 *v = &d->vbe;
-    unsigned w = v->w, h = v->h, bpp = bytes_pp(v->bpp);
+    unsigned w = v->w, h = rows_shown(d), bpp = bytes_pp(v->bpp);
     if ((uint64_t)w * h > DOS16_GFX_MAX) h = DOS16_GFX_MAX / w;
     s->w = (uint16_t)w;
     s->h = (uint16_t)h;
@@ -578,5 +598,7 @@ int vbe16_snap_load(struct dos16 *d, struct snap16_r *r) {
         g_vram.mapped = ~0u;                              // whatever A000 showed, the snapshot's bank now
         vbe16_bank(d, d->vbe.bank);
     }
+    // A snapshot from before a mode set its height in the CRTC holds 13h's registers, which show 200 rows.
+    if (vbe16_packed(d) && d->vga.crtc[0x09] == 0x41 && d->vga.crtc[0x12] == 0x8F) crtc_height(d, d->vbe.h);
     return r->err ? -1 : 0;
 }

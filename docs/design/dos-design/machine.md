@@ -72,7 +72,8 @@ the shell next; the clock is DOSBox's cycles, not NTVDM's wall clock.
   write that makes one deliverable mid-slice (an unmask, an EOI, the PIT's
   control-word edge) ends the slice after its instruction (`cpu16`'s
   `cut`), so a brief unmask gets it; STI;HLT is honoured (the HLT runs
-  first). `HLT` -- and a BIOS service with
+  first), and none comes between a load of SS and the next instruction,
+  which loads SP (`ss_loaded()`; Redguard's extender died of one). `HLT` -- and a BIOS service with
   nothing to give yet, which rewinds to its BOP with IF set -- ends the
   slice HALTED (`FAULT_HALT`, `cpu16_run_for()` answering 1); the machine
   then skips to its next event and counts the time as idle, and the
@@ -404,7 +405,7 @@ program plus MS-DOS's tools when the reference VM is here.
   `MM_SLIDE.GXA`): `cut83()`, tried after the name itself, since
   SaunaOS's files may be longer, and never for a file being created,
   which would write over the short one. **A folder is listed once, not at
-  every name looked up in it** (`dosfs16.c`'s listings, DOSBox's drive
+  every name looked up in it nor at every 4Fh** (`dosfs16.c`'s listings, DOSBox's drive
   cache), until the kernel's count of changes to it or its own time moves:
   a listing of Redguard's 755-file `fxart` took 2 ms, the game asks for
   dozens of missing files in a row, and full speed's pacing took each run

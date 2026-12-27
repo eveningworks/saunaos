@@ -92,8 +92,6 @@ list below. The list is GENERATED; the text above it is hand-written.
 
 - DOS: the Voodoo's pixels generated at run time for a mode the compiled table lacks (86Box's shape) -- a game no recording has listed -- [details/gui-retro.md](details/gui-retro.md)
 - DOS: a load from the 3D card's window done in the block, as a store is -- most of what Screamer 2 still hands the interpreter -- [details/gui-retro.md](details/gui-retro.md)
-- DOS: Redguard's map loads measured again on the ASUS, ~37 s before folders were listed once (2026-12-27) -- [details/gui-retro.md](details/gui-retro.md)
-- DOS: Screamer 2's low-resolution software build (START65L.EXE) draws in the top 40% of the picture -- cause not established -- [details/gui-retro.md](details/gui-retro.md)
 - Running 16-bit Windows programs (w16) -- [details/gui-retro.md](details/gui-retro.md)
 - Running DOS programs (the DOS layer) -- [details/gui-retro.md](details/gui-retro.md)
 - Retro Launcher: a CD-ROM drive's walk off the window's thread -- a whole disc's tree, and a quadratic dedup -- [details/gui-retro.md](details/gui-retro.md)

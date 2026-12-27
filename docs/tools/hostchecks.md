@@ -1150,6 +1150,7 @@ the rest in the sweep. Each stays a standalone script with its own
   what was there, the shells lost, a DPMI client's interrupt hook lost), each red; `nestdpmi` saved
   with its copy nested over it and restored (a control: the chain restored without its upward links). Real mode's unit cases
   (a hundred names looked up in a folder read it once, and a file made, renamed or deleted since is seen at the next;
+  `findlist`'s walk of a folder reads it once too, `--listings`;
   a segment is a paragraph, a word at FFFFh faults, far transfers, INT
   through the vector table and a hooked vector chaining on, the BOP, A20,
   HLT as idle and a hardware interrupt waking it, protected mode's C4 C4
@@ -1158,6 +1159,7 @@ the rest in the sweep. Each stays a standalone script with its own
   `keys.com` and `tools/w16/dos/`'s `memtest`, `keytest` (its own INT 9
   and 1Ch chained, a typed line, a waited key, 18 idle ticks), `timertest`
   (the PIT at 1000 Hz under its own INT 8, about 500 emulated ms),
+  `sshold` (two stacks swapped by three forms of an SS load under 4000 interrupts, none between SS and SP),
   `autospd` (Auto's speed, counted in 16-bit work: unmoved by a "386?"
   test, a 486's after a second of 32-bit code, slow again in a child),
   `synctest` (IRQ 0 synced to the retrace, Tyrian 2000's way: one a frame
@@ -1195,8 +1197,8 @@ the rest in the sweep. Each stays a standalone script with its own
   13h, 12h's latches and write modes, mode X, CGA mode 4, 40 columns), each
   picture probed pixel by pixel (`run --probe "x,y;..."`, and `--ppm FILE`
   to look at one); VESA a case a run (`tools/w16/dos/vbetest.asm`: the
-  controller and mode blocks, banks 0-4, the scan line and display start,
-  WinFuncPtr, 16/24/32 bits, the 8-bit DAC, 102h, the linear bit) and from
+  controller and mode blocks, banks 0-4, the scan line and display start, the rows the CRTC
+  shows, WinFuncPtr, 16/24/32 bits, the 8-bit DAC, 102h, the linear bit) and from
   protected mode (`vbelfb.asm`: the frame buffer through DPMI 0800h, the
   copied protected-mode interface's display start, bank and palette); THE TSENG ET4000 (`et4k16.c`,
   `--video et4000`): `et4ktest.asm` a case a run -- detected as VDDSVGA.386 detects it, an unknown BIOS

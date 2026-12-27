@@ -646,6 +646,24 @@ static int sti_hlt(struct dos16 *d) {
     return p && p[0] == 0xFB && p[1] == 0xF4;
 }
 
+// The instruction before this one loaded SS, by its bytes: MOV SS, or POP SS. The CPU takes no interrupt
+// before the next, which loads SP -- one between them runs on the new segment at the old stack's offset
+// (Redguard's extender's, past a small segment's limit). Asked of the bytes and not kept by the CPU
+// because a slice ends there in translated code too. Bytes that only look like one -- another
+// instruction's, or a MOV SS a few back -- hold it as well, so a real load right after them must still
+// hold and a loop beside such bytes must not for ever: SS_HOLD_MAX instructions in a row.
+#define SS_HOLD_MAX 8
+static int ss_loaded(struct dos16 *d) {
+    struct cpu16 *c = &d->cpu;
+    uint32_t n = c->ip < 7 ? c->ip : 7;                // 8Eh, ModRM, SIB and a 32-bit offset
+    const uint8_t *p = cpu16_peek_sreg(c, S_CS, c->ip - n, n);
+    if (!p) return 0;
+    if (p[n - 1] == 0x17) return 1;
+    for (uint32_t k = 2; k <= n; k++)
+        if (p[n - k] == 0x8E && (p[n - k + 1] & 0x38) == 0x10 && (k == 2 || p[n - k + 1] < 0xC0)) return 1;
+    return 0;
+}
+
 // Auto in real mode: whether the program IS 386 code, from the instruction about to run at each
 // millisecond's end -- a sample of where its time goes, the same translated or interpreted. A game of the
 // 286's years has none, every second; Second Reality 28 to 81 in a thousand, and stutters at a 386SX's
@@ -751,6 +769,7 @@ enum dos16_state dos16_run_ms(struct dos16 *d, uint32_t *idle) {
         d->no_jit = 1;                               // asked once, not every millisecond
     }
     d->pos = 0;
+    int held = 0;                                    // instructions an interrupt has waited after an SS load
     while (d->pos < d->cycles) {
         picture_due(d);
         pit_update(d);
@@ -759,7 +778,8 @@ enum dos16_state dos16_run_ms(struct dos16 *d, uint32_t *idle) {
         beep_update(d);
         kbc_update(d);
         int ready = pic_ack(d, 1) >= 0;
-        if (ready && (c->flags & F_IF) && !(sti_hlt(d) && !d->halted)) {
+        held = ready && (c->flags & F_IF) && held < SS_HOLD_MAX && !d->halted && ss_loaded(d) ? held + 1 : 0;
+        if (ready && (c->flags & F_IF) && !held && !(sti_hlt(d) && !d->halted)) {
             dosdpmi16_irq(d, (uint8_t)pic_ack(d, 0));   // real mode's vector, or a DPMI program's handler
             d->halted = 0;
             if (c->fault) break;
@@ -771,6 +791,7 @@ enum dos16_state dos16_run_ms(struct dos16 *d, uint32_t *idle) {
         if (next <= d->pos) next = d->pos + 1;
         if (d->pos < hold) {
             d->pos = next < hold ? next : hold;
+            held = 0;                                // nothing ran
             continue;
         }
         if (d->halted) {
@@ -784,6 +805,7 @@ enum dos16_state dos16_run_ms(struct dos16 *d, uint32_t *idle) {
         }
         uint32_t n = next - d->pos;
         if (ready && n > IRQ_WAIT_STEPS) n = IRQ_WAIT_STEPS;
+        if (held) n = 1;
         uint64_t before = c->steps;
         d->slice_steps = before;
         d->in_slice = 1;

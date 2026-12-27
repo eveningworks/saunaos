@@ -36,23 +36,6 @@ menus. `jit16_card_store()` is the shape: the window's `rd` called with the
 arena offset. A status read may settle and cut the run, which the exit
 already covers. It saves CPU time; on the ASUS the drawing is the limit.
 
-### DOS: Redguard's map loads measured again on the ASUS, ~37 s before folders were listed once (2026-12-27)
-
-Measured 2026-12-26 on the ASUS (`--stats`, the island, from `load 1` at
-its console): ~26 MIPS where the level before ran ~150, 17.7 s of 25 idle.
-The cause, found 2026-12-27 in a KVM guest with a kernel trace: each name
-looked up listed its whole folder (`fxart`, 755 files, 2.2 ms), the run of
-milliseconds that made long was taken for a slow CPU, and the count was cut
-again before it had climbed back. There, title to ship: 7.5-8.2 s before,
-6.2-7.1 s after. File reads counted as a device's wait changed nothing.
-Left: the same `load 1` on the ASUS, which was off.
-
-### DOS: Screamer 2's low-resolution software build (START65L.EXE) draws in the top 40% of the picture -- cause not established
-
-Seen headless 2026-12-26 under the default manager; START65H.EXE is right.
-Its VESA mode perhaps relies on the CRTC doubling lines, which is a guess:
-compare the CRTC writes with a mode set that looks right first.
-
 
 ## Running 16-bit Windows programs (w16)
 

@@ -48,6 +48,7 @@
 //                                  and runs on; --restore FILE starts from one instead of FILE's
 //                                  start, at the millisecond it was taken; --restore-at MS FILE restores
 //                                  one over the running machine at MS, as the window does, and runs on.
+//                                  --listings prints how many folders were read for a name or a find;
 //                                  --digest prints a hash of the machine's memory at the end, and as a
 //                                  snapshot is restored.
 //                                  --card sb16|sbpro2|sb2|adlib|speaker, --mem MB, --manager
@@ -585,7 +586,7 @@ static int restore_snapshot(const char *file, const char *sf2, int no_jit, int d
 static int run_file(int argc, char **argv) {
     const char *path = argv[2], *tail = "", *keys = "", *probe = "", *ppm = 0, *mouse = "", *cells = "", *wav = 0;
     const char *sf2 = 0, *cycles = 0, *cd = 0, *gus_files = 0;
-    int shape = 0, no_jit = 0, trace = 0, jit_stats = 0, last = 0, digest = 0;
+    int shape = 0, no_jit = 0, trace = 0, jit_stats = 0, last = 0, digest = 0, listings = 0;
     struct dos16_machine mach = { DOS16_CARD_SB16, DOS16_EMM386, DOS16_MEM_MB_DEFAULT, DOS16_CPU_486, DOS16_3D_NONE, DOS16_VIDEO_VGA,
                                   DOS16_SOUND2_NONE };
     unsigned at_ms = 100, max_ms = 5000, every = 0, save_ms = 0, save_mark = 0;
@@ -620,6 +621,7 @@ static int run_file(int argc, char **argv) {
         else if (!strcmp(argv[i], "--vxd-trace")) cpu16_gpm_trace = vxd_trace;   // Windows' ring 0, to stderr
         else if (!strcmp(argv[i], "--jit-stats")) jit_stats = 1;
         else if (!strcmp(argv[i], "--last")) last = 1;
+        else if (!strcmp(argv[i], "--listings")) listings = 1;
         else if (!strcmp(argv[i], "--digest")) digest = 1;   // a hash of the first megabyte at the end
         else if (!strcmp(argv[i], "--save-at") && i + 2 < argc) {   // a snapshot as millisecond MS begins
             save_mark = !strncmp(argv[++i], "mark", 4);
@@ -794,6 +796,7 @@ static int run_file(int argc, char **argv) {
     if (st == DOS16_RUNNING) printf("running after %u ms\n", max_ms);
     else if (st == DOS16_ENDED) printf("ended %d\n", g_d.exit_code);
     else printf("stopped %s\n", g_d.stop);
+    if (listings) printf("listings %u\n", g_w16_listings);
     if (last) {
         char lines[1024];
         dos16_last_lines(&g_d, lines, sizeof lines);

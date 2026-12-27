@@ -143,15 +143,17 @@ static int cut83(const char *name, char out[13]) {
     return 1;
 }
 
-// THE NAMES OF THE FOLDERS LAST ASKED ABOUT, by name without case, as DOSBox's drive cache: a listing
-// a lookup cost 2 ms in a folder of 755 files, and Redguard asks dozens of times in a row for files that
-// are not there. Kept while neither w16_dir_changes() nor the folder's own inode and time moves (the
-// first misses what another machine does on a share, the second a change within its second). Under a
-// lock: the window's thread resolves paths beside the machine's.
+// THE NAMES OF THE FOLDERS LAST ASKED ABOUT, by name without case and in a find's order, as DOSBox's
+// drive cache: a listing a lookup cost 2 ms in a folder of 755 files, and Redguard asks dozens of times
+// in a row for files that are not there; one a find-next made a big folder's walk quadratic. Kept while
+// neither w16_dir_changes() nor the folder's own inode and time moves (the first misses what another
+// machine does on a share, the second a change within its second). Under a lock: the window's thread
+// resolves paths beside the machine's.
 #define FOLDERS 8                          // a folder more takes the oldest one's place
 static struct listing {
     char *host, *names;                    // the folder; its entries' names, each with its NUL
     uint32_t *slot, nslot;                 // a name's place in `names` + 1, by its hash; a power of two
+    uint32_t *order, n;                    // each name's place in `names`, in a find's order (listing_order())
     long long changes;
     ino_t ino;
     time_t mtime;
@@ -170,8 +172,17 @@ static uint32_t *listing_slot(const struct listing *l, const char *name) {
 }
 
 static void listing_drop(struct listing *l) {
-    free(l->host), free(l->names), free(l->slot);
+    free(l->host), free(l->names), free(l->slot), free(l->order);
     memset(l, 0, sizeof *l);
+}
+
+// The folder's names IN ITS OWN ORDER, as a FAT directory's slots gave them to DOS -- an installer
+// can tell its disk by the first name (Turbo Pascal 5.5's, from both disks copied into one folder) --
+// with "." and ".." first, where every folder but a root holds them.
+static void listing_order(struct listing *l, size_t len) {
+    for (int dots = 1; dots >= 0; dots--)
+        for (size_t at = 0; at < len; at += strlen(l->names + at) + 1)
+            if (dots == (!strcmp(l->names + at, ".") || !strcmp(l->names + at, ".."))) l->order[l->n++] = (uint32_t)at;
 }
 
 // The folder listed into `l`: 0, or -1 (no such folder, no memory) with it empty.
@@ -195,7 +206,8 @@ static int listing_read(struct listing *l, const char *folder) {
     }
     closedir(d);
     for (l->nslot = 16; l->nslot < n * 2; l->nslot *= 2) {}
-    if (bad || !(l->slot = calloc(l->nslot, sizeof *l->slot)) || !(l->host = strdup(folder))) {
+    if (bad || !(l->slot = calloc(l->nslot, sizeof *l->slot)) || !(l->order = malloc((n + 1) * sizeof *l->order)) ||
+        !(l->host = strdup(folder))) {
         listing_drop(l);
         return -1;
     }
@@ -203,17 +215,17 @@ static int listing_read(struct listing *l, const char *folder) {
         uint32_t *s = listing_slot(l, l->names + at);
         if (!*s) *s = (uint32_t)at + 1;        // of two that differ in case alone, the folder's first
     }
+    listing_order(l, len);
     return 0;
 }
 
-// The folder's entry that matches `name` without case, into `out`: 1, or 0.
-static int entry_of(const char *folder, const char *name, char *out, size_t cap) {
+// The folder's listing, read again when anything in it changed; NULL when it cannot be. Under the lock.
+static const struct listing *listing_of(const char *folder) {
     static unsigned next;
     struct stat st;
     // Asked BEFORE the folder is read: a change during the reading is a change since.
     long long changes = w16_dir_changes(folder);
     if (stat(folder, &st) != 0) return 0;
-    pthread_mutex_lock(&g_listing_lock);
     struct listing *l = 0;
     for (int i = 0; !l && i < FOLDERS; i++)
         if (g_listing[i].host && !strcmp(g_listing[i].host, folder)) l = &g_listing[i];
@@ -222,7 +234,14 @@ static int entry_of(const char *folder, const char *name, char *out, size_t cap)
         listing_drop(l);
         if (listing_read(l, folder) == 0) l->changes = changes, l->ino = st.st_ino, l->mtime = st.st_mtime;
     }
-    uint32_t at = l->host ? *listing_slot(l, name) : 0;
+    return l->host ? l : 0;
+}
+
+// The folder's entry that matches `name` without case, into `out`: 1, or 0.
+static int entry_of(const char *folder, const char *name, char *out, size_t cap) {
+    pthread_mutex_lock(&g_listing_lock);
+    const struct listing *l = listing_of(folder);
+    uint32_t at = l ? *listing_slot(l, name) : 0;
     if (at) snprintf(out, cap, "%s", l->names + at - 1);
     pthread_mutex_unlock(&g_listing_lock);
     return at != 0;
@@ -902,31 +921,6 @@ static int same_name12(const char *a, const char *after) {
     return 1;
 }
 
-// The folder's names IN ITS OWN ORDER, as a FAT directory's slots gave them to DOS -- an installer
-// can tell its disk by the first name (Turbo Pascal 5.5's, from both disks copied into one folder) --
-// with "." and ".." first, where every folder but a root holds them.
-static size_t folder_names(DIR *d, char ***out) {
-    char **names = 0;
-    size_t n = 0, cap = 0, dots = 0;
-    struct dirent *de;
-    while ((de = readdir(d))) {
-        if (n == cap) {
-            char **g = realloc(names, (cap = cap ? cap * 2 : 64) * sizeof *g);
-            if (!g) break;
-            names = g;
-        }
-        if (!(names[n] = strdup(de->d_name))) break;
-        if (!strcmp(names[n], ".") || !strcmp(names[n], "..")) {
-            char *t = names[n];
-            memmove(names + dots + 1, names + dots, (n - dots) * sizeof *names);
-            names[dots++] = t;
-        }
-        n++;
-    }
-    *out = names;
-    return n;
-}
-
 // A FIND RESUMES AFTER THE NAME IT LAST RETURNED (the DTA's, at 1Eh), not merely at the next place: a
 // program that deletes each file it finds -- Ultima VII clearing GAMEDAT for a new game -- skips none,
 // as a FAT directory's entries stay where they are when one is deleted. DTA byte 15: 0 the search's
@@ -943,26 +937,24 @@ static int find_next(struct cpu16 *c) {
     char after[13] = "";
     if (f.next) last_name(p, after);
     uint32_t at = (uint32_t)(p[18] | p[19] << 8 | p[20] << 16);
-    DIR *d = opendir(f.host);
-    if (!d) return dos_err(c, 18);
-    char **names;
-    size_t n = folder_names(d, &names);
-    closedir(d);
+    pthread_mutex_lock(&g_listing_lock);
+    const struct listing *l = listing_of(f.host);
+    size_t n = l ? l->n : 0;
     size_t from = 0;                             // where this find looks first
     if (f.next) {
         from = at + 1;
-        if (after[0] && !(at < n && same_name12(names[at], after))) {
+        if (after[0] && !(at < n && same_name12(l->names + l->order[at], after))) {
             from = at;                           // the nearest name it could be: a twin further off is another
             for (size_t k = 1; k <= n; k++) {
-                if (at >= k && at - k < n && same_name12(names[at - k], after)) { from = at - k + 1; break; }
-                if (at + k < n && same_name12(names[at + k], after)) { from = at + k + 1; break; }
+                if (at >= k && at - k < n && same_name12(l->names + l->order[at - k], after)) { from = at - k + 1; break; }
+                if (at + k < n && same_name12(l->names + l->order[at + k], after)) { from = at + k + 1; break; }
             }
         }
     }
     // "*.*" matches every name, with a dot or without, as DOS's did -- a host name past 8.3 too.
     int all = !strcmp(f.pattern, "*.*"), found = 0;
     for (size_t i = from; i < n && !found; i++) {
-        const char *name = names[i];
+        const char *name = l->names + l->order[i];
         if (!all && !match83(f.pattern, name)) continue;
         char path[1100];
         struct stat st;
@@ -988,8 +980,7 @@ static int find_next(struct cpu16 *c) {
         p[16] = name_sum((const char *)p + 30);
         found = 1;
     }
-    for (size_t i = 0; i < n; i++) free(names[i]);
-    free(names);
+    pthread_mutex_unlock(&g_listing_lock);
     if (found) {                                 // AX 0, as DOS answered (undocumented; DOSBox does the same)
         c->r[R_AX].w = 0;
         dos_ok(c);

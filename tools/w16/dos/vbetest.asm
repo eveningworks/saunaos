@@ -4,6 +4,8 @@
 ;   B  101h through the 64 KiB bank: pixels in banks 0, 1 and 4, 4F09h's palette, the BIOS's pixel
 ;   S  101h with 4F06h's 1024-byte lines and 4F07h's display start on line 480
 ;   F  101h, the bank switched by a far call to 4F01h's WinFuncPtr
+;   D  111h, then the CRTC's double scan and 401 lines, as Screamer 2 sets them: 200 rows
+;   T  10Eh, 320x200, whose rows the mode itself doubles;  G  105h, whose 768 lines need the CRTC's bit 9
 ;   H  111h, 16 bits a pixel;  R  112h, 24;  W  141h, 32
 ;   8  101h with 4F08h's 8-bit DAC
 ;   P  102h, VESA's planar 800x600, through the BIOS's pixels
@@ -291,6 +293,48 @@ true32: mov bx, 0141h
         mov dword [es:4], 00ABCDEFh     ; (1,0)
         jmp done
 
+; --- D, T, G: the rows the CRTC shows -------------------------------------------------------------
+%macro crtc 2
+        mov ax, %2 << 8 | %1
+        out dx, ax
+%endmacro
+
+double: mov bx, 0111h
+        vbe 02h
+        mov al, 1
+        jne fail
+        mov dx, 3D4h
+        crtc 11h, 0Eh                   ; registers 0 to 7 writable
+        crtc 09h, 80h                   ; each line twice
+        crtc 12h, 90h                   ; the display ends after line 190h
+        crtc 07h, 1Fh
+        mov dx, 3                       ; row 199, at 199 * 1280: bank 3, offset 0E300h
+        call bank
+        mov ax, 0A000h
+        mov es, ax
+        mov word [es:0E300h], 0F800h
+        jmp done
+
+low16:  mov bx, 010Eh
+        vbe 02h
+        mov al, 1
+        jne fail
+        mov ax, 0A000h
+        mov es, ax
+        mov word [es:0], 07E0h
+        jmp done
+
+tall:   mov bx, 0105h
+        vbe 02h
+        mov al, 1
+        jne fail
+        mov dx, 11                      ; row 767, at 767 * 1024: bank 11, offset 0FC00h
+        call bank
+        mov ax, 0A000h
+        mov es, ax
+        mov byte [es:0FC00h], 4
+        jmp done
+
 ; --- 8: the DAC's eight bits --------------------------------------------------------------------
 dac8:   mov bx, 0101h
         vbe 02h
@@ -364,6 +408,12 @@ cases:  db 'I'
         dw scroll
         db 'F'
         dw winfn
+        db 'D'
+        dw double
+        db 'T'
+        dw low16
+        db 'G'
+        dw tall
         db 'H'
         dw hi16
         db 'R'

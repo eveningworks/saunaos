@@ -136,6 +136,11 @@ no VBE, and SVGA games did not run under it.
   bits at the 24-bit numbers; VESA 1.2 says 24, and a program reading
   4F01h finds either), and the planar 102h -- the VGA's own 800x600
   16-colour mode, which the BIOS also sets as INT 10h 6Ah.
+- **The rows shown are the CRTC's**, as DOSBox's S3 derives them: a mode
+  set writes its height into the display end and the maximum scan line
+  (200 lines shown twice), and `vbe16_snapshot()` reads them back. Screamer
+  2's low-resolution build sets 640x480, then the double scan and 401
+  lines -- 200 rows on the whole screen, not in its top 40%.
 - **Video memory is one shared-memory object, 8 MB, made at the first
   INT 10h AH=4Fh (a text program never pays for it) and mapped twice into
   the arena**: whole at the arena's top as the linear frame buffer, and 64 KiB
