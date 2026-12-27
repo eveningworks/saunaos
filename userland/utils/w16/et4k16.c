@@ -7,7 +7,9 @@
 // the chained 256-colour picture and the unchained one (mode X, or SVGA256.DRV's BLTSPECIAL_TSENG,
 // which turns chain-4 off to fill four pixels a byte by the map mask, or copy them by the latches) are
 // one picture: line y at the display start * 4 + y * the CRTC's offset * 8, either way. 13h on this
-// card is drawn from here too; the VGA's planes (vgacard16.c) keep the 16-colour and text modes.
+// card is drawn from here too; the VGA's planes (vgacard16.c) keep the 16-colour and text modes'
+// first 64 KiB a plane, and here are the rest, by 3CDh and 33h (et4k16_plane_cell()): WIN386 keeps its
+// screen in the second, so a full-screen DOS box's text and font do not land on it.
 //
 // WINDOWS NEEDS SysVMIn2ndBank=FALSE in [386Enh], as its Setup writes for these modes: without it
 // VDDSVGA.386 moves the system VM's screen to the second 256 KiB (CRTC 33h's bit 0) while the driver
@@ -115,6 +117,10 @@ void et4k16_window(struct dos16 *d) {
 // Unchained: offset o of the window is plane offset bank * 64 KiB + o, its four planes four bytes.
 static uint8_t *cell(const struct dos16 *d, unsigned bank, uint32_t o) {
     return vmem(d) + ((bank * BANK + o) * 4u & (ET_MEM - 1));
+}
+
+uint8_t *et4k16_plane_cell(const struct dos16 *d, unsigned bank, uint32_t off) {
+    return d->video == DOS16_VIDEO_ET4000 && bank & 3 && vbe16_lfb() ? cell(d, bank & 3, off) : 0;
 }
 
 uint32_t et4k16_mmio_rd(struct dos16 *d, uint32_t off, unsigned size) {

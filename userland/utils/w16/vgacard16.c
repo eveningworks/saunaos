@@ -242,8 +242,18 @@ static inline void cell_write(struct vga16 *v, uint8_t *cell, size_t stride, uin
     }
 }
 
-static uint8_t plane_read(struct vga16 *v, uint32_t off) { return cell_read(v, &v->planes[0][off], sizeof v->planes[0]); }
-static void plane_write(struct vga16 *v, uint32_t off, uint8_t val) { cell_write(v, &v->planes[0][off], sizeof v->planes[0], val); }
+// `planes` are the card's first bank; the ET4000's others (3CDh, 0 on a VGA) are et4k16.c's video memory.
+static uint8_t plane_read(struct dos16 *d, uint32_t off) {
+    struct vga16 *v = &d->vga;
+    uint8_t *far = v->et.bank ? et4k16_plane_cell(d, v->et.bank >> 4, off) : 0;
+    return far ? cell_read(v, far, 1) : cell_read(v, &v->planes[0][off], sizeof v->planes[0]);
+}
+static void plane_write(struct dos16 *d, uint32_t off, uint8_t val) {
+    struct vga16 *v = &d->vga;
+    uint8_t *far = v->et.bank ? et4k16_plane_cell(d, v->et.bank & 15, off) : 0;
+    if (far) cell_write(v, far, 1, val);
+    else cell_write(v, &v->planes[0][off], sizeof v->planes[0], val);
+}
 uint8_t vga16_cell_read(struct vga16 *v, const uint8_t *cell, size_t stride) { return cell_read(v, cell, stride); }
 void vga16_cell_write(struct vga16 *v, uint8_t *cell, size_t stride, uint8_t val) { cell_write(v, cell, stride, val); }
 
@@ -259,7 +269,7 @@ static uint32_t mmio_rd(struct cpu16 *c, uint32_t at, unsigned size) {
         }
         return v;
     }
-    for (unsigned i = 0; i < size; i++) v |= (uint32_t)plane_read(&d->vga, at + i - WIN) << 8 * i;
+    for (unsigned i = 0; i < size; i++) v |= (uint32_t)plane_read(d, at + i - WIN) << 8 * i;
     return v;
 }
 
@@ -274,7 +284,7 @@ static void mmio_wr(struct cpu16 *c, uint32_t at, uint32_t v, unsigned size) {
             if (at + i - WIN < 0x8000) d->mem[TEXT + at + i - WIN] = (uint8_t)(v >> 8 * i);
         return;
     }
-    for (unsigned i = 0; i < size; i++) plane_write(&d->vga, at + i - WIN, (uint8_t)(v >> 8 * i));
+    for (unsigned i = 0; i < size; i++) plane_write(d, at + i - WIN, (uint8_t)(v >> 8 * i));
 }
 
 // --- the ports -------------------------------------------------------------------
@@ -800,7 +810,8 @@ static inline unsigned raw_at(const struct dos16 *d, const struct scan *sc, unsi
     if (sc->k == K_256) return d->mem[WIN + ((line + px) & 0xFFFF)];
     if (sc->k == K_MODEX) return v->planes[px & 3][(line + px / 4) & 0xFFFF];
     unsigned a = (line + px / 8) & 0xFFFF, b = 7 - (px & 7), c = 0;
-    for (int p = 0; p < 4; p++) c |= (unsigned)(v->planes[p][a] >> b & 1) << p;
+    const uint8_t *far = y < sc->lc_row && sc->start >> 16 ? et4k16_plane_cell(d, sc->start >> 16, a) : 0;   // the ET4000's
+    for (int p = 0; p < 4; p++) c |= (unsigned)((far ? far[p] : v->planes[p][a]) >> b & 1) << p;
     return c;
 }
 
@@ -816,7 +827,8 @@ static inline uint8_t raw_index(const struct vga16 *v, int k, unsigned c) {
 // A plane byte's bit 7 - i into byte i's bit 0: pixel i of the eight, as raw_at() reads it.
 static inline uint64_t spread(uint8_t b) { return ((b * 0x8040201008040201ull) >> 7) & 0x0101010101010101ull; }
 
-static void planar_rows(const struct vga16 *v, const struct scan *sc, uint8_t *idx) {
+static void planar_rows(const struct dos16 *d, const struct scan *sc, uint8_t *idx) {
+    const struct vga16 *v = &d->vga;
     uint8_t lut[16];
     for (unsigned c = 0; c < 16; c++) lut[c] = raw_index(v, K_PLANAR, c);
     for (unsigned y = 0; y < sc->h; y++) {
@@ -824,8 +836,10 @@ static void planar_rows(const struct vga16 *v, const struct scan *sc, uint8_t *i
         unsigned line = sc->start + y * sc->off;
         for (unsigned bx = 0; bx < sc->w / 8; bx++, o += 8) {
             unsigned a = (line + bx) & 0xFFFF;
-            uint64_t q = spread(v->planes[0][a]) | spread(v->planes[1][a]) << 1 | spread(v->planes[2][a]) << 2 |
-                         spread(v->planes[3][a]) << 3;
+            const uint8_t *far = sc->start >> 16 ? et4k16_plane_cell(d, sc->start >> 16, a) : 0;
+            uint64_t q = far ? spread(far[0]) | spread(far[1]) << 1 | spread(far[2]) << 2 | spread(far[3]) << 3
+                             : spread(v->planes[0][a]) | spread(v->planes[1][a]) << 1 | spread(v->planes[2][a]) << 2 |
+                               spread(v->planes[3][a]) << 3;
             for (unsigned i = 0; i < 8; i++) o[i] = lut[q >> (8 * i) & 15];
         }
     }
@@ -891,7 +905,7 @@ void vga16_snapshot(const struct dos16 *d, struct dos16_screen *s) {
     struct scan sc;
     scan_of(d, &sc);
     s->colours = k == K_CGA2 ? 4 : k == K_CGA1 ? 2 : k == K_PLANAR ? ((v->attr[0x12] & 0x0F) == 1 ? 2 : 16) : 256;
-    if (k == K_PLANAR && !sc.pan && sc.lc_row >= sc.h && !(sc.w & 7)) planar_rows(v, &sc, s->idx);
+    if (k == K_PLANAR && !sc.pan && sc.lc_row >= sc.h && !(sc.w & 7)) planar_rows(d, &sc, s->idx);
     else
         for (unsigned y = 0; y < sc.h; y++) {
             uint8_t *o = s->idx + y * sc.w;

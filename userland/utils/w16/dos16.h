@@ -565,9 +565,10 @@ struct dos16 {
     unsigned conin_pos, conin_len;
     // DOS'S SYSTEM FILE TABLE (dos16.c): what a JFT byte names -- 0 AUX, 1 CON and 2 PRN for good, then
     // an entry per open, a file of dosfs16.c's or a device opened by name, as each open of MS-DOS's
-    // took one; `refs` the JFT entries naming it. The first DOS16_FILES are mirrored in DOS's memory
-    // as MS-DOS's two blocks (DOS16_SFT_OFF): WIN386's DOSMGR finds the entry size there.
-    struct dos16_sft { uint8_t kind, refs; uint16_t fh, owner; char name[11]; } sft[255];
+    // took one; `refs` the JFT entries naming it, `no_inherit` opened with 80h: a child program gets no
+    // handle to it. The first DOS16_FILES are mirrored in DOS's memory as MS-DOS's two blocks
+    // (DOS16_SFT_OFF): WIN386's DOSMGR finds the entry size there.
+    struct dos16_sft { uint8_t kind, refs; uint16_t fh, owner; char name[11]; uint8_t no_inherit; } sft[255];
     unsigned cds_gen;           // dosfs16.c's folders as the CDS in DOS's memory last showed them
     uint8_t sda_last[0x18];     // the SDA's swapped part as dos16.c's sda_out() last wrote it
     char cds_last[26][0x43];    // ...and each CDS entry's folder as cds_sync() last wrote it
@@ -1135,6 +1136,7 @@ int et4k16_port_in(struct dos16 *d, uint16_t port, uint8_t *v);
 int et4k16_port_out(struct dos16 *d, uint16_t port, uint8_t v);
 int et4k16_owns(const struct dos16 *d);
 void et4k16_window(struct dos16 *d);
+uint8_t *et4k16_plane_cell(const struct dos16 *d, unsigned bank, uint32_t off);   // planes 0-3's bytes there, a 16-colour mode's; NULL: bank 0, in vga16's planes
 int et4k16_set_mode(struct dos16 *d, uint8_t mode, int clear);
 int et4k16_mode_size(uint8_t mode, unsigned *w, unsigned *h);   // one of its BIOS modes' size; 0 for another
 uint32_t et4k16_mmio_rd(struct dos16 *d, uint32_t off, unsigned size);

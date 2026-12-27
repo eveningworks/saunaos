@@ -194,6 +194,10 @@ The one control of its set that cannot go red, on pgjit: green on 4cb044227 (202
 (2026-12-27, where the other known-green ones of 2026-12-13 to 2026-12-15 were red). What pgjit still guards of `c->jseg` is unchecked
 until the control is repointed.
 
+### `w16`'S DOS: WINDOWS 3.11 STOPS AT "opcode 0F A6" WITH PROCESSOR 386 AND HIMEM ALONE
+
+WIN.COM runs XBTS (0F A6) to tell an early 386 from a later one, which raises INT 6. `cpu16_gpm_exception()` gives an undefined opcode to the program only in its own protected mode or V86 mode, so under EMM386 the check gets its answer; in plain real mode w16 stops the program and names the opcode. The fix is INT 6 delivered there too when the program has its own handler, the stop kept when it has not. Seen with `--manager himem --cpu 386`; a 486 does not reach the probe.
+
 ### A DOS WINDOW THAT OPENS UNDER THE POINTER LEAVES A POINTER-SIZED PATCH OF ITS OLD PIXELS WHERE THE POINTER WAS
 
 **A DOS WINDOW THAT OPENS UNDER THE POINTER LEAVES A POINTER-SIZED PATCH OF ITS OLD PIXELS WHERE THE POINTER WAS** -- 2026-12-09, QEMU, HEAD's w16 as much as the change after it: `gui warp 622 88` (on a new mousedemo.com window's top row), open it, `gui warp` into the picture -- a ~20x26 patch at 618,84 still shows the row-0 text and DOS cursor cell from before the move while the rest of the row is redrawn, so `dos16_window_test --only mouse` fails both its checks from that start. Suspected: the compositor's save-under for a pointer hidden (shape none) over the window is restored stale -- NOT established. NOT REPRODUCED at 04ab2a56b (2026-12-10, std VGA, the software sprite): the same `gui warp` steps 3 times and `dos16_window_test`'s mouse case opened under the pointer once drew no patch. Found by reading the same day and closed in the commit after it: a frame that draws no sprite (the pointer hidden, the plane's, a saver) left the last save valid, so the next cursor-only move put back pixels from before the window repainted -- a mechanism that fits, not one shown to be this. Delete the entry if it is not seen again.
@@ -325,6 +329,8 @@ until the control is repointed.
 ### THE RATE IS 1 BOOT IN 50, AND EVERY OCCURRENCE FOLLOWED A FLASH REBOOT (2026-09-20).
 
 **THE RATE IS 1 BOOT IN 50, AND EVERY OCCURRENCE FOLLOWED A FLASH REBOOT (2026-09-20).** Measured from the ASUS's own per-boot logs, `/var/log/boot/0051..0100.log` -- 50 consecutive real boots, one failure (0099). That is the rate this entry has asked for since 2026-09-09, and it is low enough that no in-session experiment can prove a fix: 30 clean boots is not evidence against 2%.
+
+**2026-12-27: TWO BOOTS IN A ROW, AGAIN AFTER AN UPDATE'S REBOOT, AND THE MAINTAINER'S REPLUG CURED IT.** Boot 1508 healthy; it fetched a system update over the UE300 and ended in `remote.py reboot`. Boots 1509 and 1510: port 14 `arrived ENABLED (portsc 0x1203)` at SuperSpeed, `address device` failed `usb transaction error` on all three tries, the same after the automatic controller re-init, then `GAVE UP` -- the 2026-11-03 signature, and one software reboot did not clear it. At ~202 s of boot 1510 the adapter was replugged by hand: SS.Inactive, a warm reset, bound, link up at 1000M.
 
 ### USB ENUMERATION IS INTERMITTENT ON BOTH TEST MACHINES
 

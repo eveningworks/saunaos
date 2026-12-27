@@ -232,8 +232,12 @@ What it asserts:
     and 37h), an unknown BIOS mode ignored; 38h's pixels through banks 0 and 5 and a read bank apart
     from the write bank; the memory unchained -- write mode 1's latch copy, write mode 0's map mask --
     as SVGA256.DRV's blits use it; one store routine translated with the window closed, then run 2000
-    times each way; 33h's display start; 13h drawn from the same memory; the VGA card not taken for one.
-    Locally, Windows 3.11 through SVGA256.DRV at 1024x768, a window dragged bank to bank (wfw_svga()).
+    times each way; 33h's display start; 13h drawn from the same memory; 12h's planes a bank at a time, shown from the
+    second; the VGA card not taken for one.
+    Locally, Windows 3.11 through SVGA256.DRV at 1024x768, a window dragged bank to bank (wfw_svga()),
+    and its 16-colour desktop whole after a full-screen DOS box has ended (wfw_screen()).
+  - WHAT A CHILD PROGRAM INHERITS (dos16.c): tools/w16/dos/inherit.asm opens plain and with mode 80h, by
+    3Dh and 6Ch, a file and a device; 26h's PSP has all the handles, 55h's and EXEC's the plain ones alone.
   - THE MOUSE UNDER WINDOWS 3.11 (mouse16.c): tools/w16/dos/mousewin.asm plays WIN386 -- the instance data
     1605h declares put back puts the mouse back, 1607h's callout moves it and calls the program's handler with
     a move in every event, 1606h ends it, INT 10h's F0h and CCh change nothing. Locally, a mouse per DOS box
@@ -328,7 +332,7 @@ SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"
            "tools/w16/dos/bmove.asm", "tools/w16/dos/devtest.asm", "tools/w16/dos/devchain.asm",
            "tools/w16/dos/dosint.asm", "tools/w16/dos/loadhi.asm", "tools/w16/dos/ps2aux.asm",
            "tools/w16/dos/emmwin.asm", "tools/w16/dos/dosvm.asm", "tools/w16/dos/oddeven.asm",
-           "tools/w16/dos/mousewin.asm", "tools/w16/dos/modenest.asm", "tools/w16/dos/midframe.asm", f"{W16}/samples/dos/blinkbox.asm"]
+           "tools/w16/dos/mousewin.asm", "tools/w16/dos/modenest.asm", "tools/w16/dos/inherit.asm", "tools/w16/dos/midframe.asm", f"{W16}/samples/dos/blinkbox.asm"]
 
 BLASTER = "BLASTER=A220 I7 D1 H5 P330 T6"           # the first environment's, where the Sound Blaster is
 SF2 = os.path.join(ROOT, "data/usr/share/soundfonts/toy-gm.sf2")   # the bank MIDI plays with
@@ -418,6 +422,13 @@ CONTROLS = [
      "                                             : vmem(d)[wbank(v) * BANK + o];", "et4kM"),
     ("CRTC 33h's start bits ignored", "vgacard16.c", "return (uint32_t)(v->et.crtc[3] & 3) << 16 |",
      "return (uint32_t)0 << 16 |", "et4kS"),
+    ("a 16-colour mode's writes ignore the ET4000's bank", "vgacard16.c",
+     "    uint8_t *far = v->et.bank ? et4k16_plane_cell(d, v->et.bank & 15, off) : 0;", "    uint8_t *far = 0;", "et4kP"),
+    ("a 16-colour mode's reads ignore the ET4000's bank", "vgacard16.c",
+     "    uint8_t *far = v->et.bank ? et4k16_plane_cell(d, v->et.bank >> 4, off) : 0;", "    uint8_t *far = 0;", "et4kP"),
+    ("a 16-colour picture always shown from the first bank", "vgacard16.c",
+     "            const uint8_t *far = sc->start >> 16 ? et4k16_plane_cell(d, sc->start >> 16, a) : 0;",
+     "            const uint8_t *far = 0;", "et4kP"),
     ("a BIOS mode the ET4000 has not faults", "bios16.c", "        return d->video == DOS16_VIDEO_ET4000 ? 0 : bios16_not_implemented(d, 0x10);",
      "        return bios16_not_implemented(d, 0x10);", "et4kD"),
     ("a dword into the 3D card's window goes as four bytes", "cpu16.c",
@@ -553,8 +564,19 @@ CONTROLS = [
      "        for (unsigned k = 0; k < 12; k++) {\n            uint32_t a = at(fs, (uint16_t)(fo + k));",
      "        if (!cpu16_ptr(c, fs, fo, 12, 0)) break;\n        for (unsigned k = 0; k < 12; k++) {\n"
      "            uint32_t a = at(fs, (uint16_t)(fo + k));", "exectest"),
-    ("a child inherits no handles", "dos16.c", "            p[0x18 + h] = j ? *j : SFT_NONE;",
-     "            (void)j;\n            p[0x18 + h] = h < 3 ? 1 : h == 4 ? 2 : h == 3 ? 0 : SFT_NONE;", "exectest"),
+    ("a child inherits no handles", "dos16.c", "        to[h] = j && *j != SFT_NONE && !d->sft[*j].no_inherit ? *j : SFT_NONE;",
+     "        (void)j;\n        to[h] = h < 3 ? 1 : h == 4 ? 2 : h == 3 ? 0 : SFT_NONE;", "exectest"),
+    ("a child inherits a private handle", "dos16.c", "        to[h] = j && *j != SFT_NONE && !d->sft[*j].no_inherit ? *j",
+     "        to[h] = j ? *j", "inherit"),
+    ("26h's PSP loses the private handles", "dos16.c", "{ copy_psp(d, d->cpu.r[R_DX].w, 0); return 0; }",
+     "{ copy_psp(d, d->cpu.r[R_DX].w, 1); return 0; }", "inherit"),
+    ("55h's child PSP has the private handles", "dos16.c", "    if (copy_psp(d, seg, 1) < 0) return 0;",
+     "    if (copy_psp(d, seg, 0) < 0) return 0;", "inherit"),
+    ("a private open of a device is not private", "dos16.c",
+     "        keep_from_children(d, sft, mode);\n        c->r[R_AX].w = (uint16_t)h;\n        if (ah == 0x6C) c->r[R_CX].w = 1;               // opened",
+     "        c->r[R_AX].w = (uint16_t)h;\n        if (ah == 0x6C) c->r[R_CX].w = 1;               // opened", "inherit"),
+    ("6Ch's private bit read from AX", "dos16.c", ": ah == 0x6C ? c->r[R_BX].w : 0;", ": ah == 0x6C ? c->r[R_AX].w : 0;", "inherit"),
+    ("the file table does not mark a private open", "dos16.c", "(dev | (f->no_inherit ? 0x1000 : 0))", "dev", "inherit"),
     ("a pipe's reader gets the console", "command16.c",
      "    const char *rin = in[0] ? in : sh->pipe_in[0] ? sh->pipe_in : 0;", "    const char *rin = in[0] ? in : 0;",
      "batch"),
@@ -1298,6 +1320,7 @@ EXPECT = {
     "ps2aux": ("ended 0", ["PS2 OK"], (0, 6)),
     "mousewin": ("ended 0", ["MOUSEWIN OK"], (1, 0)),
     "modenest": ("ended 0", ["MODENEST OK"], (1, 0)),
+    "inherit": ("ended 0", ["INHERIT OK"], (1, 0)),
     "keytest": ("ended 0", ["Type: hi!", "Got [hi!]", "Key 3B00", "Codes 000C ticks 0012"], (4, 0)),
     "timertest": ("ended 0", ["TIMER OK"], (1, 0)),
     "autospd": ("ended 0", ["AUTO OK"], (1, 0)),
@@ -1957,6 +1980,8 @@ ET4K = {
     "et4kL": ("L", "gfx ET4000 1024x768 256", {}),
     "et4kS": ("S", "gfx ET4000 1024x768 256", {(0, 0): "ffff55", (1, 0): "000000"}),
     "et4kX": ("X", "gfx VGA 320x200 256", {(0, 0): "ff5555", (319, 199): "55ff55"}),
+    "et4kP": ("P", "gfx VGA 640x480 16", {(0, 0): "aa0000", (3, 0): "aa0000", (4, 0): "000000", (8, 0): "000000",
+                                          (639, 479): "aa0000"}),
 }
 
 
@@ -3051,14 +3076,48 @@ NO33_COM = bytes.fromhex("33C0 8EC0 26A3CC00 26A3CE00 B8004C CD21")
 PIF_386 = 441                                          # _DEFAULT.PIF's "WINDOWS 386 3.0" part
 
 
-def vm_pif(default, tail, flags):
-    """_DEFAULT.PIF made to run VMMOUSE.COM with `tail`; its 386 part's `flags` say full screen (8) or a window."""
+def vm_pif(default, tail, flags, prog=b"VMMOUSE"):
+    """_DEFAULT.PIF made to run `prog`.COM with `tail`; its 386 part's `flags` say full screen (8) or a window."""
     pif = bytearray(default)
-    for at, size, text in ((0x02, 30, b"VMMOUSE".ljust(30)), (0x24, 63, b"C:\\VMMOUSE.COM"), (0x65, 64, b""),
+    for at, size, text in ((0x02, 30, prog.ljust(30)), (0x24, 63, b"C:\\" + prog + b".COM"), (0x65, 64, b""),
                            (0xA5, 64, tail), (PIF_386 + 40, 64, tail)):
         pif[at:at + size] = text.ljust(size, b"\0")
     struct.pack_into("<I", pif, PIF_386 + 16, flags)
     return pif
+
+
+# Ends after a second and a half: INT 1Ah's ticks, 27 of them.
+QUIT_COM = bytes.fromhex("B400 CD1A 89D3 B400 CD1A 29DA 83FA1B 72F5 B8004C CD21")
+DESKTOP_311 = bytes.fromhex("c3c7cb")                  # its desktop's grey as the VGA shows it
+
+
+def wfw_screen(exe, tmp, fail):
+    """Windows 3.11's enhanced mode on the ET4000 in 16 colours, a DOS program started full screen and ended: the
+    desktop's top rows one colour again. The box's text and font went to the card's first bank, Windows' picture
+    is in the second (3CDh, CRTC 33h); on one bank, the font stayed on the desktop."""
+    if not os.path.exists(REF_IMG) or not shutil.which("mcopy"):
+        print("  --  Windows 3.11's desktop after a full-screen DOS box: SKIPPED -- the reference image or mtools is "
+              "not here")
+        return
+    d = os.path.join(tmp, "wfwscreen")
+    os.makedirs(d, exist_ok=True)
+    subprocess.run(["mcopy", "-s", "-n", "-i", REF_IMG + "@@32256", "::/WINDOWS", d], check=True, capture_output=True)
+    with open(os.path.join(d, "WINDOWS", "_DEFAULT.PIF"), "rb") as fh:
+        pif = vm_pif(fh.read(), b"", 0x2100A, b"QUIT")
+    for name, data in (("QUIT.COM", QUIT_COM), ("WINDOWS/QUIT.PIF", pif),
+                       ("GO.BAT", b"@ECHO OFF\r\nC:\r\nCD \\WINDOWS\r\nWIN QUIT.PIF\r\n")):
+        with open(os.path.join(d, name), "wb") as fh:
+            fh.write(data)
+    subprocess.run([exe, "run", os.path.join(d, "GO.BAT"), "--mem", "16", "--ms", "13000", "--video", "et4000",
+                    "--ppm", d + ".ppm"], capture_output=True)
+    w, px = read_ppms(d + ".ppm")[-1] if os.path.exists(d + ".ppm") else (0, b"")
+    top = [px[i:i + 3] for i in range(0, 640 * 60 * 3, 3)]
+    wrong = sum(p != DESKTOP_311 for p in top)
+    if w != 640 or wrong:
+        fail("wfwscreen", "Windows 3.11's desktop after a full-screen DOS box, on the ET4000: "
+             + (f"{wrong} of its top {len(top)} pixels wrong" if w == 640 else f"no desktop, the picture {w} wide"))
+    else:
+        print("  ok  Windows 3.11's desktop after a full-screen DOS box, on the ET4000: whole again")
 
 
 def wfw_mouse(exe, tmp, fail):
@@ -3754,7 +3813,7 @@ def _tyrian2000_both(exe, files, tmp, fail):     # the setup runs in the game's 
 MACHINE_KEYS = ("cards", "ems", "memcap", "v86", "refuse", "mount", "last", "cpu")
 
 
-LONG = ("tyrian", "fuzz", "pmidle", "dos4gw", "emm386", "wfw", "wfwmouse", "steady", "snapshot", "interpreted")
+LONG = ("tyrian", "fuzz", "pmidle", "dos4gw", "emm386", "wfw", "wfwmouse", "wfwscreen", "steady", "snapshot", "interpreted")
 
 
 def sections(msdos=True):
@@ -3795,6 +3854,7 @@ def sections(msdos=True):
                 ("emm386", never, lambda e, f, t, fl: emm386_real(e, t, fl)),
                 ("wfw", never, lambda e, f, t, fl: wfw_real(e, t, fl)),
                 ("wfwmouse", never, lambda e, f, t, fl: wfw_mouse(e, t, fl)),
+                ("wfwscreen", never, lambda e, f, t, fl: wfw_screen(e, t, fl)),
                 ("wfwsvga", never, lambda e, f, t, fl: wfw_svga(e, t, fl)),
                 ("dos4gw", never, lambda e, f, t, fl: extender_programs(e, t, fl)),
                 ("raw switch", never, lambda e, f, t, fl: raw_switch_extenders(e, t, fl)),

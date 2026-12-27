@@ -1204,15 +1204,17 @@ the rest in the sweep. Each stays a standalone script with its own
   `--video et4000`): `et4ktest.asm` a case a run -- detected as VDDSVGA.386 detects it, an unknown BIOS
   mode ignored, 38h's banks with a read bank apart from the write bank, the memory unchained (write mode
   1's latch copy, write mode 0's map mask), one store routine translated with the window closed then run
-  both ways (`cpu16.h`'s live slot), CRTC 33h's display start, 13h from the same memory, and the VGA card
-  not taken for one -- and, locally, Windows 3.11 set up for "Super VGA (1024x768, 256 colors)" reaching
+  both ways (`cpu16.h`'s live slot), CRTC 33h's display start, 13h from the same memory, 12h's
+  planes a bank at a time and shown from the second, and the VGA card not taken for one -- and, locally, Windows 3.11 set up for "Super VGA (1024x768, 256 colors)" reaching
   Program Manager and a window dragged bank to bank, pixel for pixel; THE MOUSE UNDER WINDOWS 3.11
   (`mouse16.c`): `mousewin.asm` plays WIN386 -- 1605h's instance data put back puts the mouse back, 1607h's
   callout moves it and calls the handler, 1606h ends it -- and, locally (`wfw_mouse()`), `vmmouse.asm` in
   DOS boxes full screen, started in a window, two at once, and one drawing nothing to a window and back,
   each beside Microsoft's own MOUSE.COM: the same position, presses, handler calls and cursor, and Windows'
   arrow under a free pointer; A MODE SET INTERRUPTED (`bios16.c`): `modenest.asm` runs another DOS box's
-  INT 10h in the middle of one, and its port writes stay the same; THE 3D CARD (`voodoo16.c`,
+  INT 10h in the middle of one, and its port writes stay the same; WHAT A CHILD INHERITS (`dos16.c`):
+  `inherit.asm` -- EXEC and 55h leave out handles opened with mode 80h, 26h does not; and, locally
+  (`wfw_screen()`), Windows' desktop whole after a full-screen DOS box on the ET4000; THE 3D CARD (`voodoo16.c`,
   `pci16.c`; `--manager nodpmi --3d voodoo`): `voodoo.asm` -- no DPMI host under `nodpmi`, the PCI BIOS
   and the card by its IDs, BAR0 through the BIOS and through CF8h/CFCh, sized and put back, initEnable
   gating fbiInit, the DAC's answer, fastfill, the LFB in 16 and 32 bits (a byte into a pixel, a dword across two), swaps immediate and two at the

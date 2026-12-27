@@ -9,6 +9,8 @@
 ;      code finds the window where the last OUT left it (cpu16.h's live slot)
 ;   S  38h with CRTC 33h's display start on line 256
 ;   X  13h on this card: chained, drawn from the same memory
+;   P  12h, 16 colours: 3CDh's banks are 64 KiB of each plane, apart from the first, and 33h's display
+;      start shows the second -- where WIN386 keeps Windows' screen while a DOS box has the first
 ; Each run checks what it can itself and ends with the number of the first check that failed (0: all
 ; passed), leaving its picture for the host check's probes. Under --video vga, D fails its check 1.
         org 100h
@@ -302,7 +304,7 @@ start2: call set38
         out dx, ax
         mov ax, 000Dh
         out dx, ax
-        mov cx, 2                       ; shown from the next retrace on, as 0Ch and 0Dh are
+shown:  mov cx, 2                       ; shown from the next retrace on, as 0Ch and 0Dh are
         mov dx, 3DAh
 .out:   in al, dx
         test al, 8
@@ -322,6 +324,50 @@ x13:    mov ax, 0013h
         mov byte [es:320 * 199 + 319], 0Ah   ; (319,199) light green
         jmp done
 
+; --- P: a 16-colour mode's banks --------------------------------------------------------------------
+p12:    mov ax, 0012h
+        int 10h
+        mov ax, 0A000h
+        mov es, ax
+        mov al, 0Fh                     ; bank 0: the first 16 pixels white
+        call mask
+        mov word [es:0], 0FFFFh
+        mov ax, 0001h                   ; write bank 1, read bank 0
+        call banks
+        mov al, 04h
+        call mask
+        mov byte [es:0], 0F0h           ; bank 1: the first four red, all else clear
+        mov byte [es:80 * 479 + 79], 01h        ; and the last
+        mov ax, 0204h                   ; read plane 2
+        mov dx, 3CEh
+        out dx, ax
+        cmp byte [es:0], 0FFh           ; bank 0 as it was
+        mov al, 1
+        jne fail
+        mov ax, 0100h                   ; read bank 1, write bank 0
+        call banks
+        cmp byte [es:0], 0F0h
+        mov al, 2
+        jne fail
+        mov al, 0Fh                     ; the latches from bank 1 written to bank 0
+        call mask
+        mov ax, 0105h
+        mov dx, 3CEh
+        out dx, ax
+        mov al, [es:0]
+        mov [es:1], al
+        mov ax, 0005h
+        out dx, ax
+        xor ax, ax
+        call banks
+        cmp byte [es:1], 0F0h
+        mov al, 3
+        jne fail
+        mov ax, 0133h                   ; shown from bank 1
+        mov dx, 3D4h
+        out dx, ax
+        jmp shown
+
 cases:  db 'D'
         dw detect
         db 'M'
@@ -332,4 +378,6 @@ cases:  db 'D'
         dw start2
         db 'X'
         dw x13
+        db 'P'
+        dw p12
         db 0

@@ -33,6 +33,7 @@ static uint8_t *jft(struct dos16 *d, unsigned h);
 static int sft_of(struct dos16 *d, unsigned h);
 static void sft_ref(struct dos16 *d, int sft);
 static void sft_init(struct dos16 *d);
+static void child_jft(struct dos16 *d, uint8_t *to);
 static void std_out(struct dos16 *d, const uint8_t *b, unsigned n);
 
 static uint32_t at(uint16_t seg, uint16_t off) { return (uint32_t)seg * 16 + off; }
@@ -509,10 +510,7 @@ static void make_psp(struct dos16 *d, uint16_t psp, uint16_t end, uint16_t env, 
     if (parent) {
         uint16_t saved = d->psp;
         d->psp = parent;
-        for (unsigned h = 0; h < 20; h++) {
-            uint8_t *j = jft(d, h);
-            p[0x18 + h] = j ? *j : SFT_NONE;
-        }
+        child_jft(d, p + 0x18);
         d->psp = saved;
     }
     put16(p + PSP_ENV, env);
@@ -1207,6 +1205,15 @@ static int sft_of(struct dos16 *d, unsigned h) {
 static int sft_kind(const struct dos16 *d, int sft) { return sft >= 0 && sft < SFT_NONE ? d->sft[sft].kind : DOS16_SFT_FREE; }
 static int sft_file(const struct dos16 *d, int sft) { return sft_kind(d, sft) == DOS16_SFT_FILE; }
 
+// The running program's first 20 handles as its child gets them (4Bh and 55h): not those opened with
+// mode 80h. Windows opens every module and font so; inherited, they left a DOS box no handle to open its program by.
+static void child_jft(struct dos16 *d, uint8_t *to) {
+    for (unsigned h = 0; h < 20; h++) {
+        const uint8_t *j = jft(d, h);
+        to[h] = j && *j != SFT_NONE && !d->sft[*j].no_inherit ? *j : SFT_NONE;
+    }
+}
+
 int dos16_handle_is_con(struct dos16 *d, unsigned h) { return sft_kind(d, sft_of(d, h)) == DOS16_SFT_CON; }
 
 // Entry `sft` as MS-DOS's SFT holds it, where its mirror is (the first DOS16_FILES): the count of
@@ -1227,13 +1234,20 @@ static void sft_mirror(struct dos16 *d, int sft) {
     int file = f->kind == DOS16_SFT_FILE || f->kind == DOS16_SFT_SHELL;
     uint16_t dev = f->kind == DOS16_SFT_CON ? 0x80D3 : f->kind == DOS16_SFT_SHELL ? 0x0040 | ('Z' - 'A')
                  : file ? 0x0042 : 0x80C0;            // a file: its drive, not written
-    put16(e + 0x05, dev);
+    put16(e + 0x05, (uint16_t)(dev | (f->no_inherit ? 0x1000 : 0)));
     if (!file) {                                       // the device's header in the chain
         put16(e + 0x07, f->kind == DOS16_SFT_CON ? DOS16_CON_OFF : DOS16_LOL_OFF + 0x22);
         put16(e + 0x09, DOS16_DATA_SEG);
     }
     memcpy(e + 0x20, f->name, 11);
     put16(e + 0x31, f->owner);
+}
+
+// An open's mode with 80h: no child program gets a handle to it (child_jft()).
+static void keep_from_children(struct dos16 *d, int sft, unsigned mode) {
+    if (sft < SFT_FILE || !(mode & 0x80)) return;
+    d->sft[sft].no_inherit = 1;
+    sft_mirror(d, sft);
 }
 
 // A free entry from 3 up taken for `kind` (a file: dosfs16.c's handle fh; `dos_name` its DOS name,
@@ -1466,6 +1480,7 @@ static int f3c(struct dos16 *d) {                      // create, open, create-n
     char name[DOS_PATH];
     int named = cpu16_str(c, c->sreg[S_DS], at, name, sizeof name) >= 0;
     int kind = named ? device_kind(name) : -1;
+    uint16_t mode = ah == 0x3D ? c->r[R_AX].w : ah == 0x6C ? c->r[R_BX].w : 0;   // before the call answers in AX
     // EMM386's device: how a program finds EMS by name -- a character device that answers IOCTL, as
     // NUL's entry does.
     if (named && ah == 0x3D && d->ems && ems16_is_device(d, name)) {
@@ -1481,11 +1496,11 @@ static int f3c(struct dos16 *d) {                      // create, open, create-n
             if (sft >= 0) d->sft[sft].kind = DOS16_SFT_FREE;
             return fail(d, E_TOO_MANY);
         }
+        keep_from_children(d, sft, mode);
         c->r[R_AX].w = (uint16_t)h;
         if (ah == 0x6C) c->r[R_CX].w = 1;               // opened
         return ok(d);
     }
-    uint16_t mode = ah == 0x3D ? c->r[R_AX].w : c->r[R_BX].w;   // before the call answers in AX
     int r = w16_dos_file(c);
     if (r < 0) return r;
     if ((c->flags & F_CF) && named && (ah == 0x3D || ah == 0x6C) && !(mode & 7) && !strcasecmp(name, DOS16_COMSPEC)) {
@@ -1494,6 +1509,7 @@ static int f3c(struct dos16 *d) {                      // create, open, create-n
             if (sft >= 0) d->sft[sft].kind = DOS16_SFT_FREE;
             return fail(d, E_TOO_MANY);
         }
+        keep_from_children(d, sft, mode);
         c->r[R_AX].w = (uint16_t)h;
         if (ah == 0x6C) c->r[R_CX].w = 1;
         return ok(d);
@@ -1501,6 +1517,7 @@ static int f3c(struct dos16 *d) {                      // create, open, create-n
     if (c->flags & F_CF) return fail(d, c->r[R_AX].w);
     int h = adopt(d, c->r[R_AX].w, named ? name : 0);
     if (h < 0) return fail(d, E_TOO_MANY);
+    keep_from_children(d, sft_of(d, (unsigned)h), mode);
     c->r[R_AX].w = (uint16_t)h;
     return ok(d);
 }
@@ -2333,7 +2350,7 @@ static int f50(struct dos16 *d) { d->psp = d->cpu.r[R_BX].w; return 0; }
 // A new PSP at DX (DEBUG's, for a program it has not loaded): the running one's copied with INT 22h-24h
 // as they are now and a table of its own for the first 20 handles, the running program its parent
 // (DOSBox's; it does not become the current PSP).
-static int copy_psp(struct dos16 *d, uint16_t seg) {
+static int copy_psp(struct dos16 *d, uint16_t seg, int child) {
     if (seg < DOS16_FIRST_MCB || seg >= DOS16_MEM_TOP - 0x10 || seg == d->psp) return -1;
     uint8_t buf[0x100];
     const uint8_t *from = dos16_lin(d, at(d->psp, 0), 0x100), *vec = from ? dos16_lin(d, 0x22 * 4, 12) : 0;
@@ -2341,10 +2358,11 @@ static int copy_psp(struct dos16 *d, uint16_t seg) {
     memcpy(buf, from, 0x100);
     memcpy(buf + PSP_INT22, vec, 12);
     put16(buf + PSP_PARENT, d->psp);
-    for (unsigned h = 0; h < 20; h++) {
+    for (unsigned h = 0; h < 20 && !child; h++) {
         uint8_t *j = jft(d, h);
         buf[0x18 + h] = j ? *j : SFT_NONE;
     }
+    if (child) child_jft(d, buf + 0x18);
     put16(buf + 0x32, 20);
     put16(buf + 0x34, 0x18);
     put16(buf + 0x36, seg);
@@ -2357,13 +2375,13 @@ static int copy_psp(struct dos16 *d, uint16_t seg) {
     return 0;
 }
 
-static int f26(struct dos16 *d) { copy_psp(d, d->cpu.r[R_DX].w); return 0; }
+static int f26(struct dos16 *d) { copy_psp(d, d->cpu.r[R_DX].w, 0); return 0; }
 
-// 55h, the child PSP: 26h's copy at DX, SI its memory size, and it becomes the current PSP (RBIL) --
-// a loader's own EXEC (Second Reality's).
+// 55h, the child PSP: 26h's copy at DX but with the handles a child gets, SI its memory size, and it becomes
+// the current PSP (RBIL) -- a loader's own EXEC (Second Reality's).
 static int f55(struct dos16 *d) {
     uint16_t seg = d->cpu.r[R_DX].w;
-    if (copy_psp(d, seg) < 0) return 0;
+    if (copy_psp(d, seg, 1) < 0) return 0;
     wr16(d, at(seg, PSP_END), d->cpu.r[R_SI].w);
     d->psp = seg;
     return 0;
