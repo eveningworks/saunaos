@@ -220,8 +220,10 @@ struct cpu16 {
     uint16_t fault_err;          // FAULT_NP's, and FAULT_SS's from a load: the selector, as the 386's error code
     uint8_t fault_limit;         // FAULT_GP/SS was an access past a segment's limit, as a 386 raises it -- not
                                  // one of w16's own (outside the arena): real mode's INT 0Dh takes only these
-    uint16_t fault_r[8], fault_sreg[CPU16_SREGS];  // the registers AS THE FAULT FOUND THEM: the
-                                                   // calls it unwinds through restore r and sreg
+    // The registers AS THE FAULT FOUND THEM: the calls it unwinds through restore r and sreg, and the
+    // rest of its instruction writes what a refused read answered into them (cpu16_fault_undo()).
+    union cpu16_gpr fault_r[8];
+    uint16_t fault_sreg[CPU16_SREGS], fault_flags;
     char fault_why[96];
     int exited;                  // the program ended (INT 21h 4Ch); exit_code says how
     int exit_code;
@@ -549,6 +551,8 @@ extern void (*cpu16_gpm_trace)(struct cpu16 *c, uint8_t n, int soft, int err);
 int cpu16_str(struct cpu16 *c, uint16_t sel, uint16_t off, char *out, unsigned cap);
 
 void cpu16_set_fault(struct cpu16 *c, int kind, const char *why);
+// The general registers but SP, and the flags, as the faulted instruction found them: before its handler runs.
+void cpu16_fault_undo(struct cpu16 *c);
 const char *cpu16_fault_name(int kind);
 
 // --- the x87 ------------------------------------------------------------------

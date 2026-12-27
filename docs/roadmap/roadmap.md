@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 16 | 8 |
 | [Storage](#storage) | 97 | 88 |
-| [The GUI](#the-gui) | 274 | 465 |
+| [The GUI](#the-gui) | 273 | 466 |
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 56 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 49 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **711** | **1200** |
+| **Total** | **710** | **1201** |
 <!-- END at-a-glance -->
 
 
@@ -860,7 +860,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 ### Running DOS programs (the DOS layer)
 **Needs:** nothing -- `docs/design/dos-design.md`'s choices are made (2026-12-02) and stages 0, 1, 1b and 2 and the mouse are built (2026-12-03), stage 3's sound, stage 4's DPMI host, stage 5's launcher and VESA (2026-12-04), stage 6's real-mode JIT (2026-12-06), a program's own protected mode -- unreal mode and the raw switch (2026-12-07): our own layer on w16's CPU, inside `w16`.
-**Status (2026-12-27; `dos:`):** last shipped: no interrupt between SS's load and SP's (Redguard's start), a VESA mode's rows from the CRTC (Screamer 2's low-resolution build), a find's folder read once; Redguard's map load on the ASUS over 34 s -> under 10. Next: a DOS VM's own mouse, a full Global EMM Import.
+**Status (2026-12-27; `dos:`):** last shipped: a mouse per DOS box in Windows 3.11, boxes that start in a window, MOUSE.COM loading, no stop with a box in the background; not run on the ASUS yet. Next: a full Global EMM Import.
 
 - [ ] The DOS Ultrasound lacks MIDI at its port, recording, and the later boards' mixer and codec (GUS MAX)
 - [ ] The DOS Sound Blaster lacks the MPU-401's intelligent mode, MIDI input, E2h's DMA identification and the ASP; recording gives silence
@@ -869,7 +869,6 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] A DOS program's own protected mode has no task switches: a task gate, a TSS as a far target or IRET with NT stops it
 - [ ] DOS: VCPI clients (DOS/4GW) under the real EMM386 -- untried; and its upper memory for DOS=UMB and LOADHIGH
 - [ ] DOS: an installed driver's character device read or written -- only IOCTL answers (EMMXXXX0's detection)
-- [ ] Windows 3.11's own enhanced mode: a DOS virtual machine's mouse -- INT 33h's state is the machine's one, not per VM
 - [ ] DOS: the video BIOS's and line editor's BDA fields are the physical BDA's, not the running VM's
 - [ ] DOS: the SFT in DOS's memory shows no size, position or clusters, and an open past FILES=30 none at all
 - [ ] Windows 3.11's own enhanced mode: SETUP run from the floppy images in a DOS window
@@ -904,7 +903,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] DOS: the Voodoo's pixels generated at run time for a mode the compiled table lacks (86Box's shape) -- a game no recording has listed
 - [ ] DOS: a load from the 3D card's window done in the block, as a store is -- most of what Screamer 2 still hands the interpreter
 
-*69 done -- [roadmap-done.md](roadmap-done.md#running-dos-programs-the-dos-layer)*
+*70 done -- [roadmap-done.md](roadmap-done.md#running-dos-programs-the-dos-layer)*
 
 ### w16, DOS and Retro Launcher on Linux
 **Needs:** nothing -- `docs/design/linux-port-design.md` (planned 2026-12-03; its route and three other questions still to choose). The same sources built for Linux over a shim for `rt/sys.h` and a host compositor, held current by the same gate.

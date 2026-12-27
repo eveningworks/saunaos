@@ -169,11 +169,12 @@ static int is_planar(const struct vga16 *v) {
 static int is_text_at_a000(const struct vga16 *v) { return !(v->seq[4] & 0x0C) && (v->gc[6] >> 2 & 3) == 1; }
 
 // The mmio window on or off as the registers now say, a graphics mode's picture copied across when it
-// changes (13h's chained bytes are mode X's planes): `planar` 1 a graphics mode's window, 2 text mode's
-// reach into plane 2 -- the fonts, which nothing copies -- decided as the window opens; 3 the text at
-// A000 (is_text_at_a000()), which copies nothing either.
+// changes (13h's chained bytes are mode X's planes; text's font, in plane 2, stays): `planar` 1 a graphics
+// mode's window, 2 text mode's reach into plane 2 -- the fonts, which nothing copies -- decided as the
+// window opens; 3 the text at A000 (is_text_at_a000()), which copies nothing either.
 static void remap(struct dos16 *d) {
     struct vga16 *v = &d->vga;
+    if (d->vga_away) return;
     if (et4k16_owns(d)) {                           // the ET4000's 256 colours: its window, over video memory
         v->planar = 0;
         et4k16_window(d);
@@ -185,11 +186,14 @@ static void remap(struct dos16 *d) {
         cpu16_set_mmio(&d->cpu, CPU16_MMIO_VGA, WIN, 0);
         vbe16_bank(d, 0);
     }
+    int was = v->chained;
+    if (v->seq[4] & 0x08) v->chained = 1;
+    else if (!(v->gc[6] & 1)) v->chained = 0;
     int p = is_planar(v) ? (v->gc[6] & 1 ? 1 : 2) : is_text_at_a000(v) ? 3 : 0;
     int planes = p == 1 || p == 2, had = v->planar == 1 || v->planar == 2;
     if (p == v->planar || (planes && had)) return;   // 1 and 2 are one window over the planes
     uint8_t *w = d->mem + WIN;
-    if (p == 1 && !had) for (uint32_t a = 0; a < 0x10000; a++) v->planes[a & 3][a >> 2] = w[a];
+    if (p == 1 && !had && was) for (uint32_t a = 0; a < 0x10000; a++) v->planes[a & 3][a >> 2] = w[a];
     else if (!planes && v->planar == 1) for (uint32_t a = 0; a < 0x10000; a++) w[a] = v->planes[a & 3][a >> 2];
     v->planar = (uint8_t)p;
     cpu16_set_mmio(&d->cpu, CPU16_MMIO_VGA, WIN, p ? 0x10000u : 0);
@@ -426,6 +430,7 @@ static void wr16(struct dos16 *d, uint32_t a, uint16_t v) { dos16_wr16(d, a, v);
 static uint32_t map_off(unsigned m) { return (m & 3) * 0x4000u + (m >> 2 & 1) * 0x2000u; }
 
 void vga16_font_load(struct dos16 *d, unsigned map, const uint8_t *src, unsigned h, unsigned first, unsigned n) {
+    if (d->vga_away) return;
     uint8_t *f = d->vga.planes[2] + map_off(map & 7);
     for (unsigned i = 0; i < n && first + i < 256; i++) {
         memcpy(f + (first + i) * 32u, src + i * h, h < 32 ? h : 32);
@@ -520,6 +525,15 @@ int vga16_set_mode(struct dos16 *d, uint8_t mode, int clear) {
     wr16(d, 0x1F * 4 + 2, DOS16_BIOS_SEG);
     mouse16_mode(d);                                             // MOUSE.COM hooks INT 10h for this
     return 0;
+}
+
+unsigned vga16_mode_clears(uint8_t mode, uint16_t *seg, uint16_t *fill) {
+    const struct vmode *m = mode_of(mode);
+    if (!m) return 0;
+    unsigned map = m->gc[6] >> 2 & 3;                            // the graphics controller's: A000, or 32 KiB at B000 or B800
+    *seg = map == 2 ? 0xB000 : map == 3 ? 0xB800 : 0xA000;
+    *fill = m->gc[6] & 1 ? 0x0000 : 0x0720;
+    return map >= 2 ? 0x4000 : 0x8000;
 }
 
 // A mode set's register writes in the order a VGA BIOS makes them: the sequencer held in reset around

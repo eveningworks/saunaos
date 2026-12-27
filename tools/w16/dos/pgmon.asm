@@ -7,9 +7,12 @@
 ; translation the page had; A set by a read (the directory's entry's too), D only by a write; a dword stored across into a page
 ; mapped elsewhere lands half in each frame and reads back whole; REP MOVSB into a page not present
 ; faults half-way and goes on from there with ECX, ESI and EDI where it stopped; code called through
-; a page mapped elsewhere runs the frame's bytes, not the ones at its own address.
+; a page mapped elsewhere runs the frame's bytes, not the ones at its own address; a load into its own
+; index register, an ADC and an XADD that fault run again on the registers and flags they started with.
 ;
-; Then V86 mode at IOPL 3, still paging: a store into a ring-0 page is #PF 7 (present, write, user);
+; Then V86 mode at IOPL 3, still paging: INT 10h sets mode 3 while only one of the text memory's pages
+; is ever present, the last one taken away to lend the next, as WIN386's display device does for a
+; windowed box -- the set must finish and the screen be blank; a store into a ring-0 page is #PF 7 (present, write, user);
 ; DOS's INT 21h 09h prints a string from a page mapped onto another frame, and 3Fh reads 8 bytes of
 ; this program's own file across into it -- DOS reaches the program's buffers through its page
 ; tables -- then into a page not present and clean: #PF 6 on DOS's own call, CR2 the buffer, the read
@@ -267,6 +270,18 @@ pm32:   mov ax, SEL_D32
         cmp eax, 12345678h
         jne fail
 
+        mov word [cur], s_undo          ; the register that indexes a load is its destination: the load
+        mov dword [pf_fix], 1           ; again after #PF from the same address
+        mov dword [pf_hits], 0
+        mov eax, [pages + P_TA * 4]
+        mov dword [es:eax + 20h], 12345678h
+        call absent
+        mov eax, [es:eax + 20h]
+        cmp eax, 12345678h
+        jne fail
+        cmp dword [pf_hits], 1
+        jne fail
+
         mov word [cur], s_v86           ; set up V86 mode's pages: TE ring 0's, read-only; TG onto TF,
         mov eax, [pages + P_TE * 4]     ; where DOS's string is, TG's own bytes all '$'
         call pte_of
@@ -286,6 +301,14 @@ pm32:   mov ax, SEL_D32
         mov ecx, [pages + P_TF * 4]
         or ecx, 7
         mov [es:ebx], ecx
+        mov eax, [pages + P_TD * 4]     ; TD and TC the program's to read, not to write
+        mov dword [es:eax], 5
+        call pte_of
+        and dword [es:ebx], ~2
+        mov eax, [pages + P_TC * 4]
+        mov dword [es:eax], 7
+        call pte_of
+        and dword [es:ebx], ~2
         call flush
         mov dword [pf_fix], 6
         mov dword [pf_hits], 0
@@ -317,6 +340,15 @@ pf:     push ds
         call pte_of
         mov ecx, [pf_fix]
         or [es:ebx], ecx
+        cmp dword [pf_hits], 200        ; no step takes so many: one that never gets on
+        ja fail
+        cmp byte [pf_lend], 0           ; one page lent at a time: the last one goes
+        je .kept
+        xchg ebx, [pf_lent]
+        test ebx, ebx
+        jz .kept
+        and dword [es:ebx], ~1
+.kept:
         call flush
         popad
         pop es
@@ -330,6 +362,10 @@ pte_of: mov ebx, eax                    ; EAX's page table entry, as a flat addr
         add ebx, [pages + P_PT * 4]
         ret
 
+absent: push ebx                        ; EAX's page not present any more
+        call pte_of
+        and dword [es:ebx], ~1
+        pop ebx
 flush:  push eax
         mov eax, cr3
         mov cr3, eax
@@ -476,7 +512,44 @@ teardown:
 
 ; --- V86 mode ----------------------------------------------------------------------------------------
         bits 16
-v86a:   mov word [cur], s_user          ; a store into ring 0's read-only page: #PF 7
+v86a:
+        mov word [cur], s_lend          ; text memory's eight pages, one of them lent at a time
+        mov ax, 0B800h
+        mov es, ax
+        mov word [es:0], 0741h
+        mov word [es:7FFEh], 0741h
+        mov bx, [offs + P_PT * 4]
+        mov cx, 8
+.away:  and dword [bx + 0B8h * 4], ~1
+        add bx, 4
+        loop .away
+        int 0FCh                        ; twice: both empty the TLB, page 0 as it was after
+        int 0FCh
+        mov dword [pf_fix], 1
+        mov dword [pf_hits], 0
+        mov byte [pf_lend], 1
+        mov ax, 3
+        int 10h
+        cmp dword [pf_hits], 8
+        jb .bad
+        cmp word [es:0], 0720h
+        jne .bad
+        cmp word [es:7FFEh], 0720h
+        jne .bad
+        mov byte [pf_lend], 0           ; all eight back
+        mov bx, [offs + P_PT * 4]
+        mov cx, 8
+.home:  or dword [bx + 0B8h * 4], 1
+        add bx, 4
+        loop .home
+        int 0FCh
+        int 0FCh
+        push ds
+        pop es
+        mov dword [pf_fix], 6
+        mov dword [pf_hits], 0
+
+        mov word [cur], s_user          ; a store into ring 0's read-only page: #PF 7
         mov bx, [offs + P_TE * 4]
         mov byte [bx], 1
         cmp dword [pf_hits], 1
@@ -484,6 +557,25 @@ v86a:   mov word [cur], s_user          ; a store into ring 0's read-only page: 
         cmp dword [pf_err], 7
         jne .bad
         cmp byte [bx], 1
+        jne .bad
+
+        mov word [cur], s_rmw           ; a read-only page: read, then #PF 7 at the write; ADC's carry
+        mov dword [pf_hits], 0          ; and XADD's register are those they started with
+        mov bx, [offs + P_TD * 4]
+        stc
+        adc dword [bx], 0
+        cmp dword [bx], 6
+        jne .bad
+        mov bx, [offs + P_TC * 4]
+        mov edx, 100h
+        cpu 486
+        xadd [bx], edx
+        cpu 386
+        cmp edx, 7
+        jne .bad
+        cmp dword [bx], 107h
+        jne .bad
+        cmp dword [pf_hits], 2
         jne .bad
 
         mov word [cur], s_dosmap        ; DOS's string through the page tables
@@ -705,6 +797,8 @@ pf_fix  dd 0
 pf_hits dd 0
 pf_err  dd 0
 pf_cr2  dd 0
+pf_lent dd 0                            ; the page table entry lent last
+pf_lend db 0
 failed  dw 0
 cur     dw 0
 pages   times N_PAGES dd 0
@@ -721,6 +815,9 @@ s_ad      db "PGMON: the accessed and dirty bits", 13, 10, "$"
 s_cross   db "PGMON: a dword across two frames", 13, 10, "$"
 s_movs    db "PGMON: REP MOVSB restarted by a page fault", 13, 10, "$"
 s_code    db "PGMON: code through a mapped page", 13, 10, "$"
+s_undo    db "PGMON: a load into its own index, run again after a page fault", 13, 10, "$"
+s_rmw     db "PGMON: ADC and XADD run again after a page fault", 13, 10, "$"
+s_lend    db "PGMON: a mode set with one page of text memory lent at a time", 13, 10, "$"
 s_v86     db "PGMON: into V86 mode", 13, 10, "$"
 s_user    db "PGMON: a store into ring 0's page", 13, 10, "$"
 s_dosmap  db "PGMON: DOS's string through the page tables", 13, 10, "$"

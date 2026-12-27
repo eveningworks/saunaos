@@ -19,7 +19,7 @@
 // The first megabyte, as a PC's.
 #define DOS16_IVT        0x0000u     // 256 far pointers
 #define DOS16_BDA_SEG    0x0040u     // the BIOS data area
-#define DOS16_FIRST_MCB  0x01B0u     // DOS's memory starts here: everything below is the IVT, BDA and DOS's data
+#define DOS16_FIRST_MCB  0x01C0u     // DOS's memory starts here: everything below is the IVT, BDA and DOS's data
 #define DOS16_MEM_TOP    0xA000u     // 640 KiB: the first paragraph past conventional memory
 #define DOS16_GFX_SEG    0xA000u     // the EGA/VGA graphics modes' window
 #define DOS16_TEXT_SEG   0xB800u     // colour text mode's page 0, and the CGA graphics modes' memory
@@ -65,7 +65,10 @@ enum {
     // page fault that halted WIN386 on its way back to DOS.
     DOS16_FCBS_OFF = 0x09FA,
     DOS16_CDS_OFF = 0x0A00,     // the current directory structure: LASTDRIVE (Z:) entries of 58h bytes
-    DOS16_DATA_END = 0x12F0,
+    // The mouse driver's state of the running virtual machine while Windows' enhanced mode runs (mouse16.c):
+    // data WIN386 was asked to keep a copy of per machine, so nothing else may lie in it.
+    DOS16_MOUSE_OFF = 0x12F0,
+    DOS16_DATA_END = 0x1400,
 };
 enum { DOS16_FILES = 30, DOS16_SFT_ENTRY = 0x3B, DOS16_CDS_ENTRY = 0x58 };
 // SHELL: COMSPEC's Z:\COMMAND.COM, which no folder holds, opened to be read -- command16_image()'s bytes,
@@ -86,6 +89,7 @@ enum {
     DOS16_BOP_CTRLC = 0x0A,  // C4 C4 0A: where a program's INT 23h returns to (dos16.c's ctrlc_ret())
     DOS16_BOP_CRIT = 0x0B,   // C4 C4 0B: where INT 24h returns to (dos16.c's crit_ret())
     DOS16_BOP_EMM = 0x0C,    // C4 C4 0C CB: our EMM386's way in and out of V86 mode for Windows (dosmach16.c)
+    DOS16_BOP_VIDEO = 0x0D,  // C4 C4 0D nn: INT 10h's guest half asking what a mode set clears and loads (bios16.c)
 };
 
 // THE MACHINE A PROGRAM'S SETTINGS CHOOSE (dos16_set_machine(), after dos16_init()): the sound card --
@@ -126,11 +130,13 @@ enum dos16_use { DOS16_USE_MODE, DOS16_USE_SPEAKER, DOS16_USE_SB, DOS16_USE_FM, 
 enum { DOS16_EXT_DPMI, DOS16_EXT_XMS, DOS16_EXT_EMS, DOS16_EXT_KINDS };   // the memory kinds, in that order
 #define DOS16_USES (0x80 + 0x50 + DOS16_USE_EMS)   // more than one machine has; a snapshot's layout, so it stays
 
-// The mouse's IRQ 12 handler, guest code in the BIOS segment (bios16_init()), and the far pointers it
-// calls through: INT 33h's handler, then the PS/2 BIOS's (mouse16_bop() fills them in).
+// The mouse's IRQ 12 handler, guest code in the BIOS segment (bios16_init()), and the routine WIN386's mouse
+// device calls with a windowed DOS box's mouse; the startup structure that asks for a copy of
+// DOS16_MOUSE_OFF per virtual machine. THE HANDLERS THEY CALL ARE PUT ON THE CALLER'S STACK, never in a
+// variable of theirs: WIN386 may switch virtual machines between the host call and the far call.
 #define DOS16_MOUSE_STUB 0x0720u
-#define DOS16_MOUSE_H33  0x0770u
-#define DOS16_MOUSE_HPS2 0x0774u
+#define DOS16_MOUSE_CALLOUT 0x08A0u         // past dosmach16.c's EMM_SWITCH
+#define DOS16_MOUSE_SIS  0x08E0u
 // Where a program's INT 23h handler returns: its BOP judges IRET, RETF with CF clear and RETF with CF set.
 // The two bytes before it are the guest's own INT 23h, which DOS runs rather than the host raising it: a V86
 // monitor must see the instruction to reflect it (cpu16.h's vm).
@@ -225,6 +231,7 @@ struct vga16 {
     uint8_t dac_part[3];
     uint8_t latch[4];
     uint8_t planar;                          // A000 the mmio window: 1 a graphics mode's planes, 2 text mode's plane 2, 3 odd/even's text (vgacard16.c)
+    uint8_t chained;                         // the picture is a chained one's (13h), its bytes in A000's own memory, not the planes
     struct vga16_latch start_l, pan_l;       // the display start (retrace's start) and panning (its end)
     // The ET4000's own registers (et4k16.c), there only on that card: 3BFh and 3D8h (the key), 3CDh's
     // banks (write in bits 0-3, read in 4-7), CRTC 30h-3Fh, the sequencer's 06h-07h, the attribute
@@ -373,6 +380,11 @@ struct dos16_shell;
 // and the PS/2 mouse itself, at the 8042's auxiliary port. Positions are the driver's VIRTUAL
 // screen's (640 wide; a 320-pixel mode's x is doubled, a text cell is 8x8). A program's handlers run
 // from the IRQ 12 stub in the BIOS segment.
+struct dos16_vscreen {          // a mode's virtual screen, and the shifts from a position to a pixel or a cell
+    uint8_t text;
+    uint8_t xshift, yshift;
+    int16_t w, h;
+};
 struct dos16_mouse {
     uint8_t used;               // a program reset the driver: the window hides the desktop's pointer
     uint8_t disabled;           // 1Fh
@@ -399,16 +411,25 @@ struct dos16_mouse {
     uint16_t gmask[32];         // 09h's graphics cursor: the screen mask, then the cursor mask
     int16_t excl[4];            // 10h's area, x1 y1 x2 y2; excl_on while it is in force
     uint8_t excl_on;
-    uint16_t page, language, warps;   // 1Dh, 22h; warps counts 04h's moves, for the window
+    uint16_t page, language;    // 1Dh, 22h
     // CuteMouse's WheelAPI: on once a program asks 11h, off at 00h's reset.
     uint8_t wheel_api;
     int16_t wheel;              // notches since a program last read them, + toward the user
-    // The PS/2 mouse: reporting on, its rate, resolution and scaling -- set by INT 15h C2h or by a
-    // program's own commands through the 8042 (D4h) -- and a command waiting for its argument.
-    uint8_t ps2_on, ps2_rate, ps2_res, ps2_scale, ps2_cmd;
     // INT 15h C2h's handler, and the packet the BIOS's IRQ 12 is gathering from port 60h for it.
     uint16_t ps2_off, ps2_seg;
     uint8_t pkt[3], pkt_n;
+    uint16_t ps2_owner;         // the PSP that set the handler
+    uint8_t ps2_deaf;           // C200h turned reporting off: under WIN386 the mouse itself stays on
+    uint8_t win_arrow;          // Windows shows its arrow over this DOS box's window: no cursor of ours
+
+    // EVERYTHING ABOVE IS THE RUNNING PROGRAM'S, one per virtual machine under WIN386 (mouse16.c's vm_in());
+    // from here down it is the machine's one mouse, and the window's.
+
+    // The PS/2 mouse: reporting on, its rate, resolution and scaling -- set by INT 15h C2h or by a
+    // program's own commands through the 8042 (D4h) -- and a command waiting for its argument.
+    uint8_t ps2_on, ps2_rate, ps2_res, ps2_scale, ps2_cmd;
+    uint8_t held;               // the buttons held, as `buttons` numbers them
+    uint16_t warps;             // 04h's moves, counted for the window
     // Where the window's pointer last was, in the virtual screen's pixels: an unlocked pointer's PS/2
     // counts are its motion there. The screen's middle after a mode set, where Windows puts its arrow.
     int16_t ps2_px, ps2_py;
@@ -416,6 +437,16 @@ struct dos16_mouse {
     int32_t ps2_ax, ps2_ay;
     uint8_t ps2_dirty;
     uint64_t ps2_next_ns;
+    // While WIN386 runs (`win`), what the window sent since a virtual machine last took IRQ 12: which one
+    // it is for is WIN386's to say. `shown` is the state above of the one that has the screen, `shown_v` its mode's.
+    uint8_t win, npend;
+    uint8_t ps2_before;         // ps2_on as WIN386 started, put back at its end
+    uint8_t pend_btn[16];       // the buttons after each change, pend_bx and pend_by the motion before it
+    int32_t pend_bx[16], pend_by[16];
+    uint16_t win_psp;           // the program that said Windows starts
+    int32_t pend_x, pend_y, pend_wheel;
+    struct dos16_vscreen shown_v;
+    uint8_t shown[DOS16_DATA_END - DOS16_MOUSE_OFF];
 };
 
 // A keyboard layout as the BIOS's INT 9 types it -- KEYB's job on DOS. kbd16.c reads it; keyb16.c
@@ -505,6 +536,7 @@ struct dos16 {
     uint8_t pic_ready;          // taken, and not yet collected (dos16_picture_taken())
     uint8_t cmos_index;
     struct vga16 vga;
+    uint8_t vga_away;           // INT 10h runs for a virtual machine without the screen: `vga` is put back after it
     struct vbe16 vbe;
     struct dos16_mouse mouse;
     struct pc16_dma dma;
@@ -835,6 +867,7 @@ void audio16_end_ms(struct dos16 *d);
 // bios16.c: the vector table, the BDA, and the BIOS services DOS's console uses.
 void bios16_init(struct dos16 *d);
 int bios16_int(struct dos16 *d, uint8_t n);      // a default vector's service; 0, or -1 with a fault set
+int bios16_video(struct dos16 *d, uint8_t step);     // DOS16_BOP_VIDEO's
 void bios16_trace_dos(struct dos16 *d, uint8_t ah);    // --trace: what a DOS call AH answered
 int bios16_vector_default(struct dos16 *d, uint8_t n);   // vector n still the BIOS's own stub: nothing hooked it
 void bios16_tty(struct dos16 *d, uint8_t ch);    // INT 10h 0Eh: the character at the cursor, then advance
@@ -997,7 +1030,10 @@ void mouse16_buttons(struct dos16 *d, unsigned held);
 void mouse16_wheel(struct dos16 *d, int notches);   // + toward the user, as the WheelAPI counts
 int mouse16_int33(struct dos16 *d);
 int mouse16_int15(struct dos16 *d);              // AH = C2h
-int mouse16_bop(struct dos16 *d, uint8_t n);     // the IRQ 12 stub's questions
+int mouse16_bop(struct dos16 *d, uint8_t n);     // the IRQ 12 stub's questions, and WIN386's callout
+void mouse16_tick(struct dos16 *d);              // INT 08h: whose cursor is on the screen, under WIN386
+void mouse16_int2f(struct dos16 *d);             // Windows' start and end, and its mouse device's questions
+void mouse16_win_died(struct dos16 *d, uint16_t psp);   // `psp` ends: Windows with it, if it never said so
 void mouse16_aux_write(struct dos16 *d, uint8_t v);   // a byte to the mouse (8042 command D4h)
 // The mouse's next report into the 8042, when its sample time has come and the port's queue is empty;
 // and when that is (UINT64_MAX: nothing to report, or it cannot go yet).
@@ -1036,6 +1072,13 @@ void vga16_settle(struct dos16 *d);   // the start and panning as written, shown
 void vga16_shown(const struct dos16 *d, unsigned *start, unsigned *pan);   // the display start and panning the picture shows
 void vga16_start_hi(struct dos16 *d, uint8_t hi);   // the ET4000's start bits 16-17 (CRTC 33h), latched as 0Ch-0Dh
 int vga16_set_mode(struct dos16 *d, uint8_t mode, int clear);
+// What a mode set of `mode` clears: the segment, the word it stores and the count, 0 for a mode not the VGA's.
+unsigned vga16_mode_clears(uint8_t mode, uint16_t *seg, uint16_t *fill);
+// The video memory the running program's mode shows, as a linear address; and whether it is the card's own --
+// 0 under WIN386 for a virtual machine without the screen, whose video memory is RAM of its own. Asked first
+// thing in a host call: a page Windows has not mapped yet is a #PF, which runs the call again.
+uint32_t bios16_video_at(struct dos16 *d);
+int bios16_has_screen(struct dos16 *d);
 // The registers the mode set left, as a VGA BIOS's OUTs would write them: 3-byte (port, value)
 // entries, bit 15 of the port a read; the count. INT 10h's guest half replays them (bios16.c).
 unsigned vga16_mode_writes(const struct dos16 *d, uint8_t *out, unsigned cap);

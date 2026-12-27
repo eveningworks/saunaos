@@ -221,7 +221,7 @@ static int bop_call(struct cpu16 *c, uint8_t n);
 // A hardware interrupt's handler (the timer's, the keyboard's, the mouse's): it never reaches DOS's state,
 // so it skips the SDA's walk -- many a second, under WIN386 each a walk through the page tables.
 static int irq_bop(struct cpu16 *c, uint8_t n) {
-    if (n == DOS16_BOP_MOUSE) return 1;
+    if (n == DOS16_BOP_MOUSE || n == DOS16_BOP_VIDEO) return 1;
     if (n != DOS16_BOP_INT) return 0;
     const uint8_t *v = cpu16_ptr(c, c->sreg[S_CS], (uint16_t)c->ip, 1, 0);
     return v && ((*v >= 0x08 && *v <= 0x0F) || (*v >= 0x70 && *v <= 0x77));
@@ -244,6 +244,12 @@ static int bop_call(struct cpu16 *c, uint8_t n) {
         if (!v) return -1;
         c->ip = (uint16_t)(c->ip + 1);
         return bios16_int(d, *v);
+    }
+    if (n == DOS16_BOP_VIDEO) {
+        const uint8_t *v = cpu16_ptr(c, c->sreg[S_CS], (uint16_t)c->ip, 1, 0);
+        if (!v) return -1;
+        c->ip = (uint16_t)(c->ip + 1);
+        return bios16_video(d, *v);
     }
     if (n == DOS16_BOP_SHELL) {
         const uint8_t *v = cpu16_ptr(c, c->sreg[S_CS], (uint16_t)c->ip, 1, 0);
@@ -2188,6 +2194,7 @@ void dos16_terminate(struct dos16 *d, uint8_t code, uint8_t how) {
         c->r[R_AX].w = 1;
         dos16_emm_switch(d);
     }
+    mouse16_win_died(d, psp);
     // A program ending inside its own V86 monitor or protected mode (INT 21h 4Ch reflected from V86 mode,
     // Ctrl-C) takes its IDT with its memory: the CPU goes back to real mode, or the next interrupt would
     // run through freed memory. A monitor that stays -- resident, or a driver's -- keeps the machine as it is.

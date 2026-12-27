@@ -724,6 +724,7 @@ static int cpu_exception(struct dos16 *d) {
         }
         c->fault = FAULT_NONE;
         c->fault_why[0] = 0;
+        cpu16_fault_undo(c);
         c->ip = c->fault_ip;
         c->r[R_SP].e = c->fault_sp;
         cpu16_irq_real(c, 0x0D);

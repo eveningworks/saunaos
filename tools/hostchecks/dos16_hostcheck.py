@@ -234,6 +234,10 @@ What it asserts:
     as SVGA256.DRV's blits use it; one store routine translated with the window closed, then run 2000
     times each way; 33h's display start; 13h drawn from the same memory; the VGA card not taken for one.
     Locally, Windows 3.11 through SVGA256.DRV at 1024x768, a window dragged bank to bank (wfw_svga()).
+  - THE MOUSE UNDER WINDOWS 3.11 (mouse16.c): tools/w16/dos/mousewin.asm plays WIN386 -- the instance data
+    1605h declares put back puts the mouse back, 1607h's callout moves it and calls the program's handler with
+    a move in every event, 1606h ends it, INT 10h's F0h and CCh change nothing. Locally, a mouse per DOS box
+    in Windows itself, number for number against Microsoft's MOUSE.COM (wfw_mouse()).
   - THE 3D CARD (voodoo16.c, pci16.c; `--manager nodpmi --3d voodoo`, and again with --3d-thread, the card
     drawing on a thread of its own as in the window): tools/w16/dos/voodoo.asm --
     no DPMI host under `nodpmi`, the PCI BIOS, the card by its IDs, BAR0 through the BIOS and through
@@ -270,6 +274,7 @@ RUNNER = {
 }
 
 import argparse
+import concurrent.futures
 import functools
 import math
 import os
@@ -320,7 +325,7 @@ SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"
            "tools/w16/dos/bmove.asm", "tools/w16/dos/devtest.asm", "tools/w16/dos/devchain.asm",
            "tools/w16/dos/dosint.asm", "tools/w16/dos/loadhi.asm", "tools/w16/dos/ps2aux.asm",
            "tools/w16/dos/emmwin.asm", "tools/w16/dos/dosvm.asm", "tools/w16/dos/oddeven.asm",
-           "tools/w16/dos/midframe.asm", f"{W16}/samples/dos/blinkbox.asm"]
+           "tools/w16/dos/mousewin.asm", "tools/w16/dos/midframe.asm", f"{W16}/samples/dos/blinkbox.asm"]
 
 BLASTER = "BLASTER=A220 I7 D1 H5 P330 T6"           # the first environment's, where the Sound Blaster is
 SF2 = os.path.join(ROOT, "data/usr/share/soundfonts/toy-gm.sf2")   # the bank MIDI plays with
@@ -707,8 +712,8 @@ CONTROLS = [
      "mouseW"),
     ("double speed never doubles", "mouse16.c", "> m->dthresh ? 2 : 1;", "> m->dthresh ? 1 : 1;", "mouseW"),
     ("double speed doubles the mickeys too", "mouse16.c", "moved(d, clamp(m->x + sx, m->minx, m->maxx), "
-     "clamp(m->y + sy, m->miny, m->maxy), mdx, mdy, mdx, mdy);", "moved(d, clamp(m->x + sx, m->minx, m->maxx), "
-     "clamp(m->y + sy, m->miny, m->maxy), mdx * k, mdy * k, mdx * k, mdy * k);", "mouseW"),
+     "clamp(m->y + sy, m->miny, m->maxy), mdx, mdy, ps2", "moved(d, clamp(m->x + sx, m->minx, m->maxx), "
+     "clamp(m->y + sy, m->miny, m->maxy), mdx * k, mdy * k, ps2", "mouseW"),
     ("the hardware cursor is drawn the software way", "mouse16.c", "        if (m->text_hw) {",
      "        if (0) {", "mouseH"),
     ("the speaker's pulse width is read now, not over the frame", "pc16.c",
@@ -1122,6 +1127,29 @@ CONTROLS = [
     ("COMSPEC's file can be written", "dos16.c", "        if (writing) return fail(d, E_ACCESS);\n", "", "dosvm"),
     ("non-contiguous frames read as contiguous", "cpu16.c", "        else if (p != first + done) contiguous = 0;",
      "        else (void)0;", "pgmon"),
+    ("a refused load leaves its answer in the register", "cpu16.c", "    memcpy(c->r, c->fault_r, sizeof c->r);\n",
+     "", "pgmon"),
+    ("a refused store leaves ADC's carry", "cpu16.c", "        if (c->fault) c->fault_flags = flags;",
+     "        if (c->fault) c->fault_flags = flags ^ flags ^ c->flags;", "pgmon"),
+    ("a mode set needs all of text memory's pages at once", "bios16.c",
+     "    return d->cpu.pg && vga16_mode_clears(mode, &seg, &fill);",
+     "    return d->cpu.pg > 1 && vga16_mode_clears(mode, &seg, &fill);", "pgmon"),
+    ("opening plane 2 for graphics writes over the font", "vgacard16.c", "    if (p == 1 && !had && was) for",
+     "    if (p == 1 && !had && was < 2) for", "fonts"),
+    ("the instance data is a copy the driver never reads", "mouse16.c",
+     "    memcpy(&d->mouse, p, VM_STATE);\n    return 0;", "    return 0;", "mousewin"),
+    ("1605h chains nothing", "mouse16.c", "    if (AX == 0x1605) win_start(d);", "    if (AX == 0x1605) (void)win_start;",
+     "mousewin"),
+    ("1607h answered without Windows", "mouse16.c", "BX == 0x000C && d->mouse.win)", "BX == 0x000C)", "mousewin"),
+    ("a windowed box's click comes without a move", "mouse16.c",
+     "    m->events |= EV_MOVE;                             // with every event, as MOUSE.COM's", "", "mousewin"),
+    ("a press is taken after the motion that followed it", "mouse16.c",
+     "    uint64_t since = m->move_ms;                      // one stretch of time, whatever pieces it comes in",
+     "    uint64_t since = m->move_ms;\n    for (int i = 1; i < m->npend; i++) { m->pend_bx[0] += m->pend_bx[i]; "
+     "m->pend_by[0] += m->pend_by[i]; m->pend_bx[i] = m->pend_by[i] = 0; }", "mousewin"),
+    ("Windows that died is still running for the mouse", "dos16.c", "    mouse16_win_died(d, psp);\n", "", "mousewin"),
+    ("the 8042's F4h leaves the BIOS's handler off", "mouse16.c", "        m->ps2_deaf = 0;\n", "", "mousewin"),
+    ("EGA.SYS's INT 10h calls stop the program", "bios16.c", "[0xF0 ... 0xF7] = v_absent, ", "", "mousewin"),
     ("a faulting REP MOVSB moves SI and DI on", "cpu16.c",
      "            wrw(c, S_ES, di, w, rdw(c, src, si, w));\n            if (c->fault) return;",
      "            wrw(c, S_ES, di, w, rdw(c, src, si, w));", "pgmon"),
@@ -1263,6 +1291,7 @@ EXPECT = {
     "dosvm": ("ended 0", ["DOSVM OK"], (1, 0)),
     "oddeven": ("ended 0", ["ODDEVEN OK"], (1, 0)),
     "ps2aux": ("ended 0", ["PS2 OK"], (0, 6)),
+    "mousewin": ("ended 0", ["MOUSEWIN OK"], (1, 0)),
     "keytest": ("ended 0", ["Type: hi!", "Got [hi!]", "Key 3B00", "Codes 000C ticks 0012"], (4, 0)),
     "timertest": ("ended 0", ["TIMER OK"], (1, 0)),
     "autospd": ("ended 0", ["AUTO OK"], (1, 0)),
@@ -1482,6 +1511,7 @@ SHELL = {
 ARGS = {
     "helloexe": ["one two"],
     # moved after it has turned the mouse on: a packet each, then one held behind A7h (ps2aux.asm)
+    "mousewin": ["--mouse", "600 btn 1;620 move 16 16;700 btn 0;2000 move 10 -5"],
     "ps2aux": ["--mouse", "300 move 10 -5;500 btn 1;900 move 3 3"],
     "ctrlc": ["t: c:", "--keys", "^ca^cb^c"],
     "crit": ["--d", "(no disc)"],                     # D: a CD-ROM drive with no disc in it
@@ -1551,10 +1581,17 @@ def stage_tree(tmp, control=None):
     return srcs + more, [tmp, os.path.join(ROOT, "userland/libs"), inc]
 
 
+def side_by_side(cmds, **how):
+    """Each command run at the same time as the others: their results, in order. For runs that share no file."""
+    how = {"capture_output": True, "text": True, "errors": "replace", **how}
+    with concurrent.futures.ThreadPoolExecutor(len(cmds)) as pool:
+        return list(pool.map(lambda cmd: subprocess.run(cmd, **how), cmds))
+
+
 def build(tmp, control=None):
     srcs, includes = stage_tree(tmp, control)
-    return hostcheck.compile(tmp, "dos16_check", srcs, flags=FLAGS, includes=includes, tool="dos16_hostcheck",
-                             libs=["m"])
+    objs = hostcheck.compile_objects(os.path.join(tmp, "obj"), srcs, FLAGS, includes, tool="dos16_hostcheck")
+    return hostcheck.link(tmp, "dos16_check", objs, FLAGS, tool="dos16_hostcheck", libs=["m"])
 
 
 def assemble(tmp):
@@ -1753,6 +1790,7 @@ FONT = {
     "": ("text 80x50 cell 8", {**FONT_BASE, (26, 392): "000000", (27, 392): "000000"}),
     "8": ("text 80x50 cell 8 dot8", {**FONT_BASE, (26, 392): "aaaaaa"}),   # 8-dot: the ninth repeats the eighth
     "M": ("text 80x50 cell 8", {**FONT_BASE, (27, 392): "ffffff"}),        # map A's solid 'A' at 0Fh
+    "G": ("text 80x50 cell 8", {**FONT_BASE, (26, 392): "000000", (27, 392): "000000"}),
 }
 
 
@@ -2611,11 +2649,10 @@ def extender_programs(exe, tmp, fail):
         shutil.copy(os.path.join(DOOM_DOS, f), d)
     newgame = DOOM_NEWGAME
     pics = {}
-    for how in ("jit", "no-jit"):
-        ppm = os.path.join(tmp, f"doom-{how}.ppm")
-        out = subprocess.run([exe, "run", os.path.join(d, "DOOM.EXE"), "--ms", "3200", "--ppm", ppm] + newgame
-                             + (["--no-jit"] if how == "no-jit" else []), capture_output=True, text=True,
-                             errors="replace")
+    ppms = {how: os.path.join(tmp, f"doom-{how}.ppm") for how in ("jit", "no-jit")}
+    for (how, ppm), out in zip(ppms.items(), side_by_side(
+            [[exe, "run", os.path.join(d, "DOOM.EXE"), "--ms", "3200", "--ppm", ppm] + newgame
+             + (["--no-jit"] if how == "no-jit" else []) for how, ppm in ppms.items()])):
         pics[how] = open(ppm, "rb").read() if os.path.exists(ppm) else b""
         if out.returncode or not out.stdout.startswith("running after"):
             fail("doom", f"DOOM ({how}) ran as\n  " + "\n  ".join(out.stdout.splitlines()[:6] + out.stderr.splitlines()[-5:]))
@@ -2706,27 +2743,29 @@ def tyrian(exe, tmp, fail):
     if not os.path.exists(os.path.join(game, "file0001.exe")) or not os.path.exists(os.path.join(TYRIAN, "tyrian.cfg")):
         print(f"  --  Tyrian: SKIPPED -- no tyrian21 and tyrian.cfg in {TYRIAN} (its files stay local)")
         return
-    d = os.path.join(tmp, "tyrian")
-    shutil.copytree(game, d)
-    for f in os.listdir(d):
-        if f.upper() != f:
-            os.rename(os.path.join(d, f), os.path.join(d, f.upper()))
-    shutil.copy(os.path.join(TYRIAN, "tyrian.cfg"), os.path.join(d, "TYRIAN.CFG"))
-    out = subprocess.run([exe, "run", os.path.join(d, "TYRIAN.EXE"), "--ms", "2500"], capture_output=True, text=True,
-                         errors="replace")
+    prog = {}
+    for how in ("start", "jit", "no-jit"):             # each run its own copy: they go side by side
+        d = os.path.join(tmp, "tyrian-" + how)
+        shutil.copytree(game, d)
+        for f in os.listdir(d):
+            if f.upper() != f:
+                os.rename(os.path.join(d, f), os.path.join(d, f.upper()))
+        shutil.copy(os.path.join(TYRIAN, "tyrian.cfg"), os.path.join(d, "TYRIAN.CFG"))
+        prog[how] = os.path.join(d, "TYRIAN.EXE")
+    # 'n' answers December's "Activate Christmas?"; any other month it skips a logo. 16 s in, the demo --
+    # its 16-bit protected-mode code through the JIT, and again interpreted: the same picture, byte for byte.
+    demo = ["--ms", "16000", "--keys", "n", "--at", "3000", "--ppm"]
+    ppms = {how: os.path.join(tmp, f"tyrian-{how}.ppm") for how in ("jit", "no-jit")}
+    out, *demos = side_by_side([[exe, "run", prog["start"], "--ms", "2500"],
+                                [exe, "run", prog["jit"], *demo, ppms["jit"], "--jit-stats"],
+                                [exe, "run", prog["no-jit"], *demo, ppms["no-jit"], "--no-jit"]])
     rows = [re.sub(r"^row \d+ ", "", ln) for ln in out.stdout.splitlines() if ln.startswith("row ")]
     if out.returncode or not out.stdout.startswith("running after") or "Welcome to... >> Tyrian v2.1 <<" not in rows:
         fail("tyrian", "Tyrian's start ran as\n  " + "\n  ".join(out.stdout.splitlines()[:8] + out.stderr.splitlines()[-5:]))
         return
     print("  ok  Tyrian: RTM loads it and its own code runs in protected mode, 2.5 s in")
-    # 'n' answers December's "Activate Christmas?"; any other month it skips a logo. 16 s in, the demo --
-    # its 16-bit protected-mode code through the JIT, and again interpreted: the same picture, byte for byte.
     pics, stats = {}, None
-    for how in ("jit", "no-jit"):
-        ppm = os.path.join(tmp, f"tyrian-{how}.ppm")
-        out = subprocess.run([exe, "run", os.path.join(d, "TYRIAN.EXE"), "--ms", "16000", "--keys", "n", "--at", "3000",
-                              "--ppm", ppm] + (["--jit-stats"] if how == "jit" else ["--no-jit"]),
-                             capture_output=True, text=True, errors="replace")
+    for (how, ppm), out in zip(ppms.items(), demos):
         pics[how] = open(ppm, "rb").read() if os.path.exists(ppm) else b""
         if how == "jit":
             stats = re.search(r"^jit (\d+) blocks, (\d+) of (\d+) instructions translated$", out.stdout, re.M)
@@ -2919,7 +2958,8 @@ def wfw_real(exe, tmp, fail):
         fh.write("@ECHO OFF\r\nC:\r\nCD \\WINDOWS\r\nWIN DOSPRMPT.PIF\r\n")
     ppm = os.path.join(tmp, "wfw_prompt.ppm")
     out = subprocess.run([exe, "run", os.path.join(d, "PR.BAT"), "--mem", "16", "--ms", "17500", "--ppm", ppm,
-                          "--every", "1000", "--keys", "{w9000}ver\\r{w1000}{alt}\\r{w4000}echo abc /w xyz\\r{w1500}{alt}\\r"],
+                          "--every", "1000", "--keys", "{w9000}ver\\r{w1000}{alt}\\r{w4000}echo abc /w xyz\\r{w1500}{alt}\\r",
+                          "--probe", ";".join(f"{x},{y}" for y in range(0, 400, 2) for x in range(0, 72, 2))],
                          capture_output=True, text=True, errors="replace").stdout
     rows = [ln.split(" ", 2)[2].rstrip() for ln in out.splitlines() if ln.startswith("row ") and ln.count(" ") >= 2]
     frames = read_ppms(ppm) if os.path.exists(ppm) else []
@@ -2931,8 +2971,12 @@ def wfw_real(exe, tmp, fail):
                 v = px[(y * 640 + x) * 3:(y * 640 + x) * 3 + 3]
                 grey += v == b"\xc3\xc7\xcb"
                 white += v == b"\xff\xff\xff"
-    if "SaunaOS DOS, version 6.22" not in rows or "abc /w xyz" not in rows or grey < 3000 or white > 1000:
+    # Full screen again its characters must be DRAWN: VDD's way to the font and back once left plane 2 empty.
+    lit = len(re.findall(r"^pixel \d+ \d+ (?!000000)", out, re.M))
+    if ("SaunaOS DOS, version 6.22" not in rows or "abc /w xyz" not in rows or grey < 3000 or white > 1000
+            or lit < 100):
         fail("wfw", f"Windows 3.11's MS-DOS Prompt in a window: its inside {grey} grey, {white} white pixels; "
+                    f"full screen again {lit} of 7200 pixels lit; "
                     "back full screen:\n  " + "\n  ".join(rows[-8:] or out.splitlines()[:8]))
     else:
         print("  ok  Windows 3.11's MS-DOS Prompt: its text into a window and back, every key typed there kept")
@@ -2992,6 +3036,95 @@ def wfw_real(exe, tmp, fail):
         fail("wfw", f"Windows 3.11's mouse: after 300 quick moves its arrow is at {tip}, not ({wx},{wy})")
     else:
         print(f"  ok  Windows 3.11's mouse: 300 moves 2 ms apart put its arrow exactly at ({wx},{wy})")
+
+
+# Microsoft's MOUSE.COM 8.20 from the same Windows 3.11 disks, and a program that takes our driver's INT 33h away
+# first, or MOUSE.COM finds a mouse and does not stay.
+MOUSE_COM = os.path.join(W311, "fi", "expanded", "MOUSE.COM")
+NO33_COM = bytes.fromhex("33C0 8EC0 26A3CC00 26A3CE00 B8004C CD21")
+PIF_386 = 441                                          # _DEFAULT.PIF's "WINDOWS 386 3.0" part
+
+
+def vm_pif(default, tail, flags):
+    """_DEFAULT.PIF made to run VMMOUSE.COM with `tail`; its 386 part's `flags` say full screen (8) or a window."""
+    pif = bytearray(default)
+    for at, size, text in ((0x02, 30, b"VMMOUSE".ljust(30)), (0x24, 63, b"C:\\VMMOUSE.COM"), (0x65, 64, b""),
+                           (0xA5, 64, tail), (PIF_386 + 40, 64, tail)):
+        pif[at:at + size] = text.ljust(size, b"\0")
+    struct.pack_into("<I", pif, PIF_386 + 16, flags)
+    return pif
+
+
+def wfw_mouse(exe, tmp, fail):
+    """Each DOS box of Windows for Workgroups 3.11's enhanced mode has a mouse of its own: tools/w16/dos/vmmouse.asm
+    in boxes full screen, started in a window, and two at once with different ranges, under our driver and under
+    Microsoft's MOUSE.COM. Position, buttons, presses and the handler's calls must be the same numbers."""
+    if not all(os.path.exists(f) for f in (REF_IMG, MOUSE_COM)) or not shutil.which("mcopy"):
+        print("  --  a mouse per DOS box in Windows 3.11: SKIPPED -- the reference image, MOUSE.COM or mtools is not "
+              "here (Microsoft's files stay local)")
+        return
+    c = os.path.join(tmp, "wfwmouse")
+    os.makedirs(c, exist_ok=True)
+    subprocess.run(["mcopy", "-s", "-n", "-i", REF_IMG + "@@32256", "::/WINDOWS", c], check=True, capture_output=True)
+    subprocess.run(["nasm", "-f", "bin", os.path.join(ROOT, "tools/w16/dos/vmmouse.asm"), "-o",
+                    os.path.join(c, "VMMOUSE.COM")], check=True)
+    shutil.copy(MOUSE_COM, c)
+    with open(os.path.join(c, "NO33.COM"), "wb") as fh:
+        fh.write(NO33_COM)
+    with open(os.path.join(c, "WINDOWS", "_DEFAULT.PIF"), "rb") as fh:
+        default = fh.read()
+    for name, tail, flags in (("FULLA", b"A", 0x2100A), ("FULLB", b"N", 0x2100A), ("WINDA", b"A", 0x21002), ("GRAPH", b"G", 0x2100A)):
+        with open(os.path.join(c, "WINDOWS", name + ".PIF"), "wb") as fh:
+            fh.write(vm_pif(default, tail, flags))
+    # The second box is the one Windows starts last and shows; Alt+Tab goes to the first, whose mouse stands
+    # where it started, with ranges of its own.
+    cases = (("full screen", "WIN FULLA.PIF", "", 10000, ""), ("started in a window", "WIN WINDA.PIF", "", 11500,
+              "{w9700}{alt}\\r"), ("graphics, to a window and back", "WIN GRAPH.PIF", "", 13500,
+              "{w9500}{alt}\\r{w2000}{alt}\\r"), ("the last of two", "WIN", "FULLA.PIF FULLB.PIF", 10000, ""),
+             ("the first of two", "WIN", "FULLA.PIF FULLB.PIF", 12000, "{w10000}{alt}\\t"))
+    # Slowly: MOUSE.COM's acceleration curve is not our double speed, and neither is at work here.
+    # The middle of every text cell below the numbers: the driver's cursor is the one that is lit, and it must
+    # be there without another move of the mouse.
+    cells = ";".join(f"{x * 9 + 4},{y * 16 + 8}" for y in range(1, 25) for x in range(80))
+    arrow = ";".join(f"{x},{y}" for y in range(0, 480, 5) for x in range(0, 640, 5))
+    slow = ";".join(f"{8600 + 100 * i} move 2 2" for i in range(8))
+    cmds = []
+    for i, (_, win, run, ms, keys) in enumerate(cases):
+        for who, pre in (("ours", ""), ("ms", "C:\\NO33.COM\r\nC:\\MOUSE.COM /Y\r\n")):
+            d = os.path.join(tmp, f"wfwmouse-{i}-{who}")
+            subprocess.run(["cp", "-r", "--reflink=auto", c, d], check=True)
+            ini = os.path.join(d, "WINDOWS", "WIN.INI")
+            with open(ini, "rb") as fh:
+                text = re.sub(rb"(?m)^run=[^\r\n]*", b"run=" + run.encode(), fh.read())
+            with open(ini, "wb") as fh:
+                fh.write(text)
+            with open(os.path.join(d, "GO.BAT"), "w", newline="") as fh:
+                fh.write(f"@ECHO OFF\r\nC:\r\n{pre}CD \\WINDOWS\r\n{win}\r\n")
+            cmds.append([exe, "run", os.path.join(d, "GO.BAT"), "--mem", "16", "--ms", str(ms), "--keys", keys,
+                         "--mouse", slow + ";9500 btn 1;9560 btn 0", "--probe", arrow if "GRAPH" in win else cells])
+    got = [(re.search(r"^row 0 VM [0-9A-F]{4} (X .*)$", o.stdout, re.M), o.stdout) for o in side_by_side(cmds)]
+    seen = {}
+    for i, (what, *_) in enumerate(cases):
+        (ours, out), (ms, ms_out) = got[2 * i], got[2 * i + 1]
+        drawn = [re.findall(r"^pixel (\d+ \d+) (?!000000)", o, re.M) for o in (out, ms_out)]
+        if what.startswith("graphics"):
+            if not drawn[0] or drawn[0] != drawn[1]:
+                fail("wfwmouse", f"a DOS box in Windows 3.11, {what}: our arrow is at {drawn[0]}, MOUSE.COM's at {drawn[1]}")
+            else:
+                print(f"  ok  a DOS box in Windows 3.11, {what}: its arrow there before the mouse moves, as MOUSE.COM's")
+            continue
+        if not ours or not ms or ours.group(1).strip() != ms.group(1).strip():
+            fail("wfwmouse", f"a DOS box in Windows 3.11, {what}: our mouse says\n  "
+                 + (ours.group(1) if ours else " / ".join(out.splitlines()[:6])) + "\nand MOUSE.COM\n  "
+                 + (ms.group(1) if ms else " / ".join(ms_out.splitlines()[:6])))
+            continue
+        if len(drawn[0]) != 1 or drawn[0] != drawn[1]:
+            fail("wfwmouse", f"a DOS box in Windows 3.11, {what}: our cursor is drawn at {drawn[0]}, MOUSE.COM's at {drawn[1]}")
+            continue
+        seen[what] = ours.group(1).strip()
+        print(f"  ok  a DOS box in Windows 3.11, {what}: {seen[what]} and its cursor there, as MOUSE.COM's")
+    if len(seen) == len(cases) - 1 and seen["the first of two"] == seen["the last of two"]:
+        fail("wfwmouse", "two DOS boxes in Windows 3.11 share one mouse: both say " + seen["the first of two"])
 
 
 # Windows 3.11 at 1024x768 (wfw_svga()): to the bottom-left corner and onto Program Manager's icon, a double
@@ -3217,11 +3350,11 @@ def sec_pmidle(exe, files, tmp, fail):
     """KERNEL's idle call (INT 2Fh 1689h) from a program's own protected mode passes its time idle, translated and
     interpreted; 1688h, the same loop, keeps the machine busy."""
     got = []
-    for tail, how in (([], "--jit-stats"), ([], "--no-jit"), (["8"], "--jit-stats")):
-        out = subprocess.run([exe, "run", files["pmidle"], *tail, "--manager", "himem", "--ms", "2000", how],
-                             capture_output=True, text=True, errors="replace", cwd=os.path.dirname(files["pmidle"])).stdout
-        m = re.search(r"^ms 2000 idle (\d+)%", out, re.M)
-        got.append(int(m.group(1)) if m and out.startswith("running after 2000 ms") else None)
+    for run in side_by_side([[exe, "run", files["pmidle"], *tail, "--manager", "himem", "--ms", "2000", how]
+                             for tail, how in (([], "--jit-stats"), ([], "--no-jit"), (["8"], "--jit-stats"))],
+                            cwd=os.path.dirname(files["pmidle"])):
+        m = re.search(r"^ms 2000 idle (\d+)%", run.stdout, re.M)
+        got.append(int(m.group(1)) if m and run.stdout.startswith("running after 2000 ms") else None)
     if None in got or got[0] < 90 or got[1] < 90 or got[2] > 5:
         fail("pmidle", f"pmidle: idle {got[0]}% translated and {got[1]}% interpreted (90 at least), "
                        f"{got[2]}% for 1688h (5 at most)")
@@ -3578,8 +3711,8 @@ def _listed(checks):                   # a helper's (key, message) list, as a se
 
 
 def sec_fuzz(exe, files, tmp, fail):
-    for name in ("hello", "helloexe"):
-        fz = subprocess.run([exe, "fuzz", files[name], "3000", "11"], capture_output=True, text=True, errors="replace")
+    runs = [(name, seed) for name in ("hello", "helloexe") for seed in ("11", "12")]   # 1500 mutations each
+    for (name, _), fz in zip(runs, side_by_side([[exe, "fuzz", files[n], "1500", seed] for n, seed in runs])):
         if fz.returncode:
             why = [ln.strip() for ln in fz.stderr.splitlines() if "ERROR:" in ln or "runtime error" in ln]
             fail("fuzz", f"{name}: a mutated file faulted the host: " + (why[0] if why else f"exit {fz.returncode}"))
@@ -3593,6 +3726,9 @@ def _tyrian2000_both(exe, files, tmp, fail):     # the setup runs in the game's 
 
 
 MACHINE_KEYS = ("cards", "ems", "memcap", "v86", "refuse", "mount", "last", "cpu")
+
+
+LONG = ("tyrian", "fuzz", "pmidle", "dos4gw", "emm386", "wfw", "wfwmouse", "steady", "snapshot", "interpreted")
 
 
 def sections(msdos=True):
@@ -3632,6 +3768,7 @@ def sections(msdos=True):
         out += [("msdos tools", never, lambda e, f, t, fl: msdos_tools(e, t, fl)),
                 ("emm386", never, lambda e, f, t, fl: emm386_real(e, t, fl)),
                 ("wfw", never, lambda e, f, t, fl: wfw_real(e, t, fl)),
+                ("wfwmouse", never, lambda e, f, t, fl: wfw_mouse(e, t, fl)),
                 ("wfwsvga", never, lambda e, f, t, fl: wfw_svga(e, t, fl)),
                 ("dos4gw", never, lambda e, f, t, fl: extender_programs(e, t, fl)),
                 ("raw switch", never, lambda e, f, t, fl: raw_switch_extenders(e, t, fl)),
@@ -3711,7 +3848,7 @@ def main():
             srcs, _RUN["includes"] = stage_tree(base)
             _RUN["objects"] = hostcheck.compile_objects(os.path.join(base, "obj"), srcs, FLAGS, _RUN["includes"],
                                                         tool="dos16_hostcheck")
-            results = hostcheck.run_parallel(_one_control, CONTROLS)
+            results = hostcheck.run_parallel(_one_control, CONTROLS, hostcheck.cores())
         red = []
         for ctl, (ok, hit, _) in zip(CONTROLS, results):
             if ok:
@@ -3723,7 +3860,11 @@ def main():
         return 0 if all(red) else 1
     with tempfile.TemporaryDirectory() as tmp:
         _RUN["exe"] = build(tmp)
-        results = hostcheck.run_parallel(_one_section, range(len(sections())))
+        # The long ones first: the check takes as long as its last section, printed in their own order.
+        labels = [s[0] for s in sections()]
+        order = sorted(range(len(labels)), key=lambda i: labels[i] not in LONG)
+        done = dict(zip(order, hostcheck.run_parallel(_one_section, order, hostcheck.cores())))
+        results = [done[i] for i in range(len(labels))]
     fails = {}
     for (label, _, _), (ok, got, printed) in zip(sections(), results):
         sys.stdout.write(printed)

@@ -137,6 +137,7 @@ uint8_t *vbe16_vram(struct dos16 *d) { return vram_ready(d) ? g_vram.lfb : 0; }
 void vbe16_bank(struct dos16 *d, uint8_t bank) {
     bank &= BANKS - 1;
     d->vbe.bank = bank;
+    if (d->vga_away) return;
     if (!g_vram.lfb || g_vram.mapped == bank) return;
     if (map_at(d->mem + WIN, BANK, bank * BANK) < 0) {   // A000 is plain memory now: the next switch tries again
         fprintf(stderr, "w16: video memory's bank %u would not map\n", bank);
@@ -322,7 +323,7 @@ static int set_mode(struct dos16 *d) {                  // 02h: BX's mode; bit 1
         return ok(d);
     }
     const struct vmode *m = mode_of(n);
-    if (!m || (linear && m->bpp < 8) || !g_vram.lfb) return failed(d);
+    if (!m || (linear && m->bpp < 8) || !g_vram.lfb || d->vga_away) return failed(d);
     // 102h is the VGA's own planar 6Ah. A packed mode starts from 13h's registers -- 256 colours,
     // chained, its DAC -- and its pixels are video memory from the display start.
     if (vga16_set_mode(d, m->bpp < 8 ? 0x6A : 0x13, clear) < 0) return failed(d);

@@ -439,7 +439,7 @@ static void told_key(int code, int down) {
 static void snap_let_go(int down) {
     static unsigned btns;
     struct dos16 *d = &g.d;
-    if (!down) btns = d->mouse.buttons;
+    if (!down) btns = d->mouse.held;
     uint8_t rep[3], rep_len = d->rep_len;
     uint64_t rep_next = d->rep_next_ms;
     memcpy(rep, d->rep_code, sizeof rep);

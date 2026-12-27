@@ -33,9 +33,11 @@
 #define CGA_FONT_OFF 0xFA6Eu        // F000:FA6E: the 8x8 font's first 128 characters, at the IBM ROM's address
 #define INT10_OFF 0x9000u           // F000:9000: INT 10h's handler, its BOP then the register writes it left
 #define CONFIG_OFF 0xE6F5u          // F000:E6F5: INT 15h C0h's configuration table, at the IBM ROM's address
-#define INT10_N   0x903Eu           // ...their count (0 for every call but a mode set)
-#define INT10_TBL 0x9040u           // ...and 3-byte (port, value) entries up to the 8x16 font
-#define INT10_CAP ((FONT_OFF - INT10_TBL) / 3)
+#define INT10_N   0x9064u           // ...their count (0 for every call but a mode set)
+#define INT10_TBL 0x9066u           // ...and 3-byte (port, value) entries up to
+#define INT10_FONT 0x9FA0u          // the font's (font_regs()), before the 8x16 font itself: never rewritten,
+                                    // for another virtual machine may be half-way through them
+#define INT10_CAP ((INT10_FONT - INT10_TBL) / 3)
 #define BDA(o)   (DOS16_BDA_SEG * 16u + (o))
 
 // Guest memory as the program sees it (dos16_lin()); where it cannot be reached -- a page the call's
@@ -48,6 +50,27 @@ static uint8_t *lin(struct dos16 *d, uint32_t a, uint32_t len) {
 static uint16_t rd16(struct dos16 *d, uint32_t a) { return dos16_rd16(d, a); }
 static void wr16(struct dos16 *d, uint32_t a, uint16_t v) {
     dos16_wr16(d, a, v);
+}
+
+// The mouse's stubs calling INT 33h's handler, 9 bytes of pushes into the stub at `stub`: push cs; push the
+// return; room for the handler's address, which BOP n fills in; test bp,bp; jz +1; retf (to the handler);
+// add sp,8.
+#define CALL33(n, stub) \
+    0x0E, 0x68, ((stub) + 27) & 0xFF, ((stub) + 27) >> 8, 0x50, 0x50, 0xC4, 0xC4, DOS16_BOP_MOUSE, n, \
+    0x85, 0xED, 0x74, 0x01, 0xCB, 0x83, 0xC4, 0x08
+
+// The font's registers for the guest half, 5 writes a list: plane 2 alone, unchained, at A000; then text's own
+// back, in colour and in mode 7.
+static void font_regs(uint8_t *p) {
+    static const uint8_t v[3][5] = { { 0x04, 0x06, 0x02, 0x00, 0x04 }, { 0x03, 0x02, 0x00, 0x10, 0x0E },
+                                     { 0x03, 0x02, 0x00, 0x10, 0x0A } };
+    static const struct { uint16_t port; uint8_t reg; } at[5] = { { 0x3C4, 2 }, { 0x3C4, 4 }, { 0x3CE, 4 }, { 0x3CE, 5 }, { 0x3CE, 6 } };
+    for (unsigned i = 0; i < 15; i++, p += 6) {
+        uint16_t port = at[i % 5].port;
+        const uint8_t e[6] = { (uint8_t)port, (uint8_t)(port >> 8), at[i % 5].reg,
+                               (uint8_t)(port + 1), (uint8_t)(port >> 8), v[i / 5][i % 5] };
+        memcpy(p, e, sizeof e);
+    }
 }
 
 void bios16_init(struct dos16 *d) {
@@ -82,52 +105,75 @@ void bios16_init(struct dos16 *d) {
                    "INT 09h's handler lies between the timer's and the mouse's");
     memcpy(bios + DOS16_INT09_STUB, int09, sizeof int09);
     wr16(d, 0x09 * 4, DOS16_INT09_STUB);
-    // INT 10h's: after its BOP, the register writes a mode set left (vga16_mode_writes()) made with the
-    // guest's own IN and OUT, as a VGA BIOS makes them, so a V86 monitor trapping the ports sees each.
+    // INT 10h's: after its BOP, what a mode set does to the card, by the guest's own instructions as a VGA BIOS
+    // does it -- the register writes (vga16_mode_writes()), video memory cleared, the font into plane 2 through
+    // A000 -- so a V86 monitor sees each. WIN386's display driver keeps a font it saw loaded, and lends a
+    // windowed DOS box fewer pages than a mode has, taking one back to lend the next: a host call that needs
+    // them all at once never ends.
+#define VIDEO(n) 0xC4, 0xC4, DOS16_BOP_VIDEO, n
     static const uint8_t int10[] = {
         0xC4, 0xC4, DOS16_BOP_INT, 0x10,                         // BOP: the service
         0x2E, 0x83, 0x3E, INT10_N & 0xFF, INT10_N >> 8, 0x00,    // cmp word [cs:N], 0
-        0x74, 0x24,                                              // je done
-        0x50, 0x51, 0x52, 0x56, 0x1E,                            // push ax cx dx si ds
-        0x0E, 0x1F,                                              // push cs; pop ds
+        0x74, 0x44,                                              // je done
+        0x50, 0x53, 0x51, 0x52, 0x56, 0x57, 0x55, 0x1E, 0x06,    // push ax bx cx dx si di bp ds es
+        0x0E, 0x1F, 0xFC,                                        // push cs; pop ds; cld
         0xBE, INT10_TBL & 0xFF, INT10_TBL >> 8,                  // mov si, TBL
         0x8B, 0x0E, INT10_N & 0xFF, INT10_N >> 8,                // mov cx, [N]
-        0xAD, 0x92, 0xAC,                                        // next: lodsw; xchg dx, ax; lodsb
+        0xE8, 0x2F, 0x00,                                        // call outs
+        VIDEO(0), 0xF3, 0xAB,                                    // BOP: ES:DI, AX, CX; rep stosw
+        VIDEO(1), 0xE3, 0x19,                                    // BOP: SI, CX; jcxz pop (no font to load)
+        0xE8, 0x20, 0x00,                                        // call outs: plane 2 at A000
+        VIDEO(2),                                                // BOP: DS:SI, ES:DI, DX and BX of a glyph's 32 bytes, BP glyphs
+        0x89, 0xD1, 0xF3, 0xA4,                                  // next: mov cx, dx; rep movsb
+        0x89, 0xD9, 0xF3, 0xAA,                                  // mov cx, bx; rep stosb
+        0x4D, 0x75, 0xF5,                                        // dec bp; jnz next
+        VIDEO(3), 0xE8, 0x0A, 0x00,                              // BOP: SI, CX; call outs: the mode's own again
+        0x07, 0x1F, 0x5D, 0x5F, 0x5E, 0x5A, 0x59, 0x5B, 0x58,    // pop es ds bp di si dx cx bx ax
+        0xCF,                                                    // done: iret
+        0xAD, 0x92, 0xAC,                                        // outs: lodsw; xchg dx, ax; lodsb
         0xF6, 0xC6, 0x80, 0x75, 0x03,                            // test dh, 80h; jnz rd
         0xEE, 0xEB, 0x04,                                        // out dx, al; jmp cont
         0x80, 0xE6, 0x7F, 0xEC,                                  // rd: and dh, 7Fh; in al, dx
-        0xE2, 0xEF,                                              // cont: loop next
-        0x1F, 0x5E, 0x5A, 0x59, 0x58,                            // pop ds si dx cx ax
-        0xCF,                                                    // done: iret
+        0xE2, 0xEF, 0xC3,                                        // cont: loop outs; ret
     };
-    _Static_assert(sizeof int10 == 0x31 && INT10_OFF + sizeof int10 <= INT10_N, "INT 10h's handler fits before its count");
+#undef VIDEO
+    _Static_assert(sizeof int10 == 0x63 && INT10_OFF + sizeof int10 <= INT10_N, "INT 10h's handler fits before its count");
+    _Static_assert(INT10_FONT + 90 <= FONT_OFF, "the font's register lists fit before it");
     memcpy(bios + INT10_OFF, int10, sizeof int10);
+    font_regs(bios + INT10_FONT);
     wr16(d, 0x10 * 4, INT10_OFF);
-    // The mouse's IRQ 12, guest code too: a program's handler is a far call from it, INT 33h's with the
-    // registers the BOP set (BP nonzero: call it), then the PS/2 BIOS's with its four words pushed once
-    // the BOP has the packet's third byte. THE 8042 IS READ WITH THE GUEST's OWN IN: under Windows'
-    // enhanced mode VKD traps ports 64h and 60h and hands the VM the mouse's byte its VxD took.
+    // The mouse's IRQ 12, guest code too: a program's handler is a far call from it -- a RETF through its
+    // address on the stack (dos16.h) -- INT 33h's with the registers the BOP set (BP nonzero: call it), then
+    // the PS/2 BIOS's with its four words pushed once the BOP has the packet's third byte. THE 8042 IS READ
+    // WITH THE GUEST'S OWN IN: under Windows' enhanced mode VKD traps ports 64h and 60h and hands the VM the
+    // mouse's byte its VxD took.
     static const uint8_t int74[] = {
         0x1E, 0x06, 0x50, 0x53, 0x51, 0x52, 0x56, 0x57, 0x55,    // push ds es ax bx cx dx si di bp
-        0xC4, 0xC4, DOS16_BOP_MOUSE, 0x00,                        // BOP: INT 33h's handler?
-        0x85, 0xED, 0x74, 0x05,                                   // test bp,bp; jz +5
-        0x2E, 0xFF, 0x1E, DOS16_MOUSE_H33 & 0xFF, DOS16_MOUSE_H33 >> 8,     // call far [cs:H33]
-        0xE4, 0x64, 0x24, 0x21, 0x3C, 0x21, 0x75, 0x16,           // in al,64h; and al,21h; cmp al,21h; jne eoi
+        CALL33(0x00, DOS16_MOUSE_STUB),                           // INT 33h's handler?
+        0xE4, 0x64, 0x24, 0x21, 0x3C, 0x21, 0x75, 0x18,           // in al,64h; and al,21h; cmp al,21h; jne eoi
         0xE4, 0x60,                                               // in al,60h: the mouse's byte
         0xC4, 0xC4, DOS16_BOP_MOUSE, 0x01,                        // BOP: a packet for the PS/2 BIOS's?
-        0x85, 0xED, 0x74, 0x0C,                                   // test bp,bp; jz +12
+        0x85, 0xED, 0x74, 0x0E,                                   // test bp,bp; jz +14
         0x50, 0x53, 0x51, 0x52,                                   // push ax bx cx dx: status, x, y, 0
-        0x2E, 0xFF, 0x1E, DOS16_MOUSE_HPS2 & 0xFF, DOS16_MOUSE_HPS2 >> 8,   // call far [cs:HPS2]
+        0x0E, 0x68, (DOS16_MOUSE_STUB + 56) & 0xFF, (DOS16_MOUSE_STUB + 56) >> 8,   // push cs; push the RETF's return
+        0x56, 0x57, 0xCB,                                         // push si; push di; retf: the handler
         0x83, 0xC4, 0x08,                                         // add sp,8
         0xB0, 0x20, 0xE6, 0xA0, 0xE6, 0x20,                       // eoi: mov al,20h; out A0h,al; out 20h,al
         0x5D, 0x5F, 0x5E, 0x5A, 0x59, 0x5B, 0x58, 0x07, 0x1F,    // pop bp di si dx cx bx ax es ds
         0xCF };
-    _Static_assert(DOS16_MOUSE_STUB + sizeof int74 <= DOS16_MOUSE_H33, "the IRQ 12 stub fits below its pointers");
+    _Static_assert(DOS16_MOUSE_STUB + sizeof int74 <= DOS16_CTRLC_STUB - 2, "INT 23h's stub lies past IRQ 12's");
     memcpy(bios + DOS16_MOUSE_STUB, int74, sizeof int74);
     wr16(d, 0x74 * 4, DOS16_MOUSE_STUB);
+    // WIN386's callout with a windowed DOS box's mouse (mouse16.c's win_callout()), its registers kept.
+    static const uint8_t callout[] = {
+        0x1E, 0x06, 0x50, 0x53, 0x51, 0x52, 0x56, 0x57, 0x55,    // push ds es ax bx cx dx si di bp
+        CALL33(0x02, DOS16_MOUSE_CALLOUT),
+        0x5D, 0x5F, 0x5E, 0x5A, 0x59, 0x5B, 0x58, 0x07, 0x1F,    // pop bp di si dx cx bx ax es ds
+        0xCB };
+    _Static_assert(DOS16_MOUSE_CALLOUT + sizeof callout <= DOS16_MOUSE_SIS, "the callout fits before the startup structure");
+    memcpy(bios + DOS16_MOUSE_CALLOUT, callout, sizeof callout);
     // INT 23h and INT 24h as DOS issues them, each returning to the BOP that judges the reply.
     static const uint8_t conc[] = { 0xCD, 0x23, 0xC4, 0xC4, DOS16_BOP_CTRLC }, crit[] = { 0xCD, 0x24, 0xC4, 0xC4, DOS16_BOP_CRIT };
-    _Static_assert(DOS16_MOUSE_HPS2 + 4 <= DOS16_CTRLC_STUB - 2, "INT 23h's stub lies past the mouse's pointers");
     _Static_assert(DOS16_CTRLC_STUB + 3 <= DOS16_CRIT_STUB - 2, "INT 24h's stub lies past INT 23h's");
     memcpy(bios + DOS16_CTRLC_STUB - 2, conc, sizeof conc);
     memcpy(bios + DOS16_CRIT_STUB - 2, crit, sizeof crit);
@@ -526,12 +572,61 @@ static void replay_count(struct dos16 *d, uint16_t n) {
     p[1] = (uint8_t)(n >> 8);
 }
 
+uint32_t bios16_video_at(struct dos16 *d) {
+    uint8_t mode = dos16_rd8(d, BDA(0x49));
+    return (mode <= 6 ? DOS16_TEXT_SEG : DOS16_GFX_SEG) * 16u;
+}
+
+int bios16_has_screen(struct dos16 *d) {
+    struct cpu16 *c = &d->cpu;
+    if (!c->pg || !c->vm) return 1;
+    uint32_t a = bios16_video_at(d);
+    const uint8_t *p = cpu16_peek_lin(c, a, 1);
+    return p ? p == cpu16_phys_ptr(c, a, 1) : cpu16_linear_ptr(c, a, 1) == cpu16_phys_ptr(c, a, 1);
+}
+
+// Under paging the guest half clears the memory (bios16_init()); without, vga16_set_mode() at once.
+static int guest_clears(struct dos16 *d, uint8_t mode) {
+    uint16_t seg, fill;
+    return d->cpu.pg && vga16_mode_clears(mode, &seg, &fill);
+}
+
+// The guest half's questions (bios16_init()), answered from the virtual machine's own BDA.
+int bios16_video(struct dos16 *d, uint8_t step) {
+    struct cpu16 *c = &d->cpu;
+    uint16_t seg = 0, fill = 0;
+    uint8_t mode = dos16_rd8(d, BDA(0x49)), keep = dos16_rd8(d, BDA(0x87)) & 0x80;
+    unsigned h = rd16(d, BDA(0x85));
+    if (c->fault) return -1;
+    if (step == 0) {
+        unsigned n = c->pg && !keep ? vga16_mode_clears(mode, &seg, &fill) : 0;
+        c->sreg[S_ES] = seg;
+        c->r[R_DI].w = 0;
+        c->r[R_AX].w = fill;
+        c->r[R_CX].w = (uint16_t)n;
+    } else if (step == 2) {
+        c->r[R_SI].w = h == 8 ? FONT8_OFF : h == 14 ? FONT14_OFF : FONT_OFF;
+        c->sreg[S_ES] = DOS16_GFX_SEG;
+        c->r[R_DI].w = 0;
+        c->r[R_AX].w = 0;
+        c->r[R_DX].w = (uint16_t)(h < 32 ? h : 32);
+        c->r[R_BX].w = (uint16_t)(32 - c->r[R_DX].w);
+        c->r[R_BP].w = 256;
+    } else {
+        c->r[R_SI].w = (uint16_t)(INT10_FONT + (step == 1 ? 0 : mode == 7 ? 60 : 30));
+        c->r[R_CX].w = c->pg && !gfx_now(d) ? 10 : 0;
+    }
+    return 0;
+}
+
 // 00h: bit 7 keeps the memory as it is. On the ET4000 a mode it has not is ignored, as a real BIOS
 // ignores it: a chipset driver probes by setting each chipset's mode and reading 0Fh back (VDDSVGA.386
 // does). The VGA card stops the program instead, naming the call -- the one sign of a mode w16 lacks.
 static int v_set_mode(struct dos16 *d) {
-    if (vga16_set_mode(d, AL & 0x7F, !(AL & 0x80)) < 0)
+    int clear = !(AL & 0x80);
+    if (vga16_set_mode(d, AL & 0x7F, clear && !guest_clears(d, AL & 0x7F)) < 0)
         return d->video == DOS16_VIDEO_ET4000 ? 0 : bios16_not_implemented(d, 0x10);
+    if (clear) dos16_wr8(d, BDA(0x87), dos16_rd8(d, BDA(0x87)) & 0x7F);
     dos16_used(d, DOS16_USE_MODE, AL & 0x7F);
     cursor_set(d, 0, 0);
     replay_count(d, (uint16_t)vga16_mode_writes(d, rom_at(d, INT10_TBL, INT10_CAP * 3), INT10_CAP));
@@ -679,7 +774,8 @@ static int v_dcc(struct dos16 *d) {                // 1Ah: the display combinati
 
 // What a VGA without the thing asked about answers: nothing, the registers as they were -- 1Ch's
 // state save, a Video7's 6Fh, a Chips & Technologies' 5Fh (Heretic asks after 6Fh), MSHERC's Hercules
-// probe EFh and EGA.SYS's FAh (QBasic asks both), DESQview's shadow buffer FEh/FFh.
+// probe EFh, EGA.SYS's FAh and its register calls F0h-F7h (QBasic asks FAh, MOUSE.COM F0h and a card's CCh),
+// DESQview's shadow buffer FEh/FFh.
 static int v_absent(struct dos16 *d) { (void)d; return 0; }
 
 #undef AL
@@ -691,19 +787,36 @@ static int (*const g_int10[256])(struct dos16 *) = {
     [0x06] = v_scroll, [0x07] = v_scroll, [0x08] = v_read_cell, [0x09] = v_write_cells, [0x0A] = v_write_cells,
     [0x0B] = v_cga_palette, [0x0C] = v_pixel_put, [0x0D] = v_pixel_get, [0x0E] = v_tty, [0x0F] = v_mode_get,
     [0x10] = palette, [0x11] = fonts, [0x12] = v_alt, [0x13] = v_string, [0x1A] = v_dcc, [0x1B] = state_info,
-    [0x1C] = v_absent, [0x4F] = vbe16_int10, [0x5F] = v_absent, [0x6F] = v_absent, [0xEF] = v_absent, [0xFA] = v_absent,
-    [0xFE] = v_absent, [0xFF] = v_absent,
+    [0x1C] = v_absent, [0x4F] = vbe16_int10, [0x5F] = v_absent, [0x6F] = v_absent, [0xCC] = v_absent, [0xEF] = v_absent,
+    [0xF0 ... 0xF7] = v_absent, [0xFA] = v_absent, [0xFE] = v_absent, [0xFF] = v_absent,
 };
 
+// A VIRTUAL MACHINE WITHOUT THE SCREEN (a windowed DOS box) must not reach the card: its registers are
+// Windows' own then. The call runs on them and they are put back; a mode set reaches Windows' display
+// driver by the guest half's OUTs, which it traps.
 static int int10(struct dos16 *d) {
-    replay_count(d, 0);                                // nothing for the guest half to replay
     int (*f)(struct dos16 *) = g_int10[d->cpu.r[R_AX].w >> 8];
-    return f ? f(d) : bios16_not_implemented(d, 0x10);
+    int screen = bios16_has_screen(d);
+    if (d->cpu.fault) return -1;
+    replay_count(d, 0);                                // nothing for the guest half to replay
+    if (!f) return bios16_not_implemented(d, 0x10);
+    if (screen) return f(d);
+    uint8_t card[offsetof(struct vga16, planes)];
+    struct vbe16 vbe = d->vbe;
+    memcpy(card, &d->vga, sizeof card);
+    d->vga_away = 1;
+    int r = f(d);
+    d->vga_away = 0;
+    memcpy(&d->vga, card, sizeof card);
+    d->vbe = vbe;
+    return r;
 }
 
 // The timer's tick (the IBM BIOS's INT 8 less its INT 1Ch and EOI, which the guest half does):
 // 40:6C counts to a day's 1800B0h ticks, then 40:70 says midnight passed.
 static int int08(struct dos16 *d) {
+    mouse16_tick(d);                                 // first: a page it needs mapped runs the tick again
+    if (d->cpu.fault) return -1;
     uint32_t t = (uint32_t)rd16(d, BDA(0x6C)) | (uint32_t)rd16(d, BDA(0x6E)) << 16;
     if (++t >= 0x1800B0u) {
         t = 0;

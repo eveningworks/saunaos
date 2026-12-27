@@ -46,9 +46,21 @@ void cpu16_set_fault(struct cpu16 *c, int kind, const char *why) {
     c->fault = kind;
     c->fault_err = 0;
     c->fault_limit = 0;
-    for (int i = 0; i < 8; i++) c->fault_r[i] = c->r[i].w;
+    memcpy(c->fault_r, c->r, sizeof c->fault_r);
+    c->fault_flags = c->flags;
     memcpy(c->fault_sreg, c->sreg, sizeof c->fault_sreg);
     snprintf(c->fault_why, sizeof c->fault_why, "%s", why);
+}
+
+// A FAULT RESTARTS ITS INSTRUCTION, so its handler must meet the registers it began with: a load
+// whose page was absent goes on to write its register, and MOV EAX,[EAX*4] restarted with that in EAX
+// reads another vector (WIN386's Simulate_Int, reflecting a background VM's INT 8 as INT 98h). SP is
+// the caller's to put back. A string instruction's SI, DI and CX stay where it had come to.
+void cpu16_fault_undo(struct cpu16 *c) {
+    uint32_t sp = c->r[R_SP].e;
+    memcpy(c->r, c->fault_r, sizeof c->r);
+    c->r[R_SP].e = sp;
+    c->flags = c->fault_flags;
 }
 
 const char *cpu16_fault_name(int kind) {
@@ -1921,9 +1933,10 @@ int cpu16_gpm_exception(struct cpu16 *c) {
     snprintf(why, sizeof why, "%s", c->fault_why);
     int kind = c->fault;
     uint16_t err = c->fault_err;
-    // A fault restarts its instruction: IP and SP as it found them (a far CALL's pushes undone).
+    // Its instruction restarts: everything as it found it (a far CALL's pushes undone).
     c->fault = FAULT_NONE;
     c->fault_why[0] = 0;
+    cpu16_fault_undo(c);
     c->ip = c->fault_ip;
     c->r[R_SP].e = c->fault_sp;
     if (__builtin_expect(cpu16_gpm_trace != 0, 0)) cpu16_gpm_trace(c, (uint8_t)k, 0, has_err ? err : -1);
@@ -2455,8 +2468,9 @@ static void op_0f(struct cpu16 *c, struct insn *in) {
         decode_modrm(c, in, &m);
         uint32_t d = rm_get(c, &m, xw), s = reg_get(c, m.reg, xw);
         uint32_t sum = alu(c, 0, d, s, xw);
+        if (m.mod != 3) rm_set(c, &m, xw, sum);           // first: refused, it leaves the register alone
         reg_set(c, m.reg, xw, d);
-        rm_set(c, &m, xw, sum);
+        if (m.mod == 3) rm_set(c, &m, xw, sum);
         return;
     }
     // dispatch-ok: one case per 0F opcode, a set the 386 fixed in 1985.
@@ -2665,7 +2679,9 @@ static void step(struct cpu16 *c) {
     if (__builtin_expect(c->pg, 0)) {
         if (cpu16_bounce_live) cpu16_pg_commit(c);   // the C side's, from outside an instruction
         if (c->ip - c->fetch_lo > c->fetch_n) c->fetch_gen = c->desc_gen - 1;
+        uint16_t flags = c->flags;
         step_insn(c);
+        if (c->fault) c->fault_flags = flags;            // an ADC whose store is refused has set CF by then
         if (cpu16_bounce_live) {
             if (c->fault) pg_drop();
             else cpu16_pg_commit(c);
@@ -2971,6 +2987,8 @@ static void step_insn(struct cpu16 *c) {
                 memcpy(c->r, saved, sizeof saved);
                 memcpy(c->sreg, sregs, sizeof sregs);  // the descriptor cache reloads by the selector
                 c->flags = flags;
+                memcpy(c->fault_r, saved, sizeof saved);   // what cpu16_fault_undo() puts back
+                c->fault_flags = flags;
             } else if (r < 0) {
                 char why[48];
                 snprintf(why, sizeof why, "host call %02Xh failed", n);
@@ -2997,9 +3015,10 @@ static void step_insn(struct cpu16 *c) {
         if (!enter_room(c, sw == 2 ? top : top & 0xFFFF, step_bytes)) return;
         pushw(c, wd, reg_get(c, R_BP, wd));
         uint32_t frame = sp_get(c);
+        uint32_t bp = reg_get(c, R_BP, sw);               // BP itself last: a refused push restarts it
         for (unsigned i = 1; i < level; i++) {
-            reg_set(c, R_BP, sw, reg_get(c, R_BP, sw) - step_bytes);
-            pushw(c, wd, rdw(c, S_SS, reg_get(c, R_BP, sw), wd));
+            bp = (bp - step_bytes) & wmask(sw);
+            pushw(c, wd, rdw(c, S_SS, bp, wd));
         }
         if (level) pushw(c, wd, frame);
         reg_set(c, R_BP, wd, frame);

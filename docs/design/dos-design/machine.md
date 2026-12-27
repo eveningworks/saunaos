@@ -13,8 +13,8 @@ at the end of this file, with its line in that index.
   word at offset FFFFh faults; A20 is on (FFFF:0010 is the HMA);
   `cpu16_run_for()` runs a slice that ends without a fault. The JIT is
   not used for DOS.
-- **Memory**: the IVT, the BDA at 0040h, the first MCB at 0100h (01B0h
-  since Windows 3.11's stage 3 put the SFT and the CDS below it), 640
+- **Memory**: the IVT, the BDA at 0040h, the first MCB at 0100h (01C0h
+  since Windows 3.11 put the SFT, the CDS and the mouse below it), 640
   KiB to A000h, B800h's text page, the BIOS segment's stubs at F000h:
   `C4 C4 01 nn CF` per vector (BOP INT nn, IRET) and the CP/M entry
   that a PSP's `CALL F01D:FEF0` reaches through INT 30h's far jump.

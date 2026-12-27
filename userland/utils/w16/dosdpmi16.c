@@ -545,6 +545,7 @@ int dosdpmi16_int2f(struct dos16 *d) {
     if (ax == 0x1680) { c->r[R_AX].w &= 0xFF00; return 0; }
     // Windows' start-up broadcast in our EMM386's V86 mode: the way out of it, as EMM386 answers.
     if (ax == 0x1605) dos16_emm_win_start(d);
+    mouse16_int2f(d);
     if (ax == 0x1607 && c->r[R_BX].w == 0x0015 && dos16_dosmgr_callout(d) == 0) return 0;
     return xms16_int2f(d);
 }
@@ -688,6 +689,7 @@ int dosdpmi16_exception(struct dos16 *d) {
     // #NP, and #SS from a load, are restarted once the handler has brought the segment in: SP as the
     // instruction found it, before a RETF's or a far CALL's pops and pushes (fault_sp is the
     // interpreter's; translated code faults only in 32-bit clients, which keep today's SP).
+    cpu16_fault_undo(c);
     int restart = c->fault == FAULT_NP || (c->fault == FAULT_SS && c->fault_err);
     uint32_t ip = c->fault_ip, sp = restart ? c->fault_sp : c->r[R_SP].e, fl = c->flags;
     uint16_t err = c->fault_err;

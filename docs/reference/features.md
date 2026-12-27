@@ -823,7 +823,8 @@ EMM386 (which hands Windows the machine as a real one does) or HIMEM only, start
 a PS/2 mouse at the emulated 8042; the pointer is locked to the window, Ctrl+F10 frees it) -- translated by the JIT
 as DOS games are, paging, V86 mode and its ring 3 too. Its **MS-DOS Prompt** runs full screen in a virtual
 machine of its own beside Windows, with our COMMAND.COM and every key, as does a DOS program named after
-`WIN`, and **Alt+Enter** puts it in a window on the Windows desktop and back, its text kept both ways; **Exit
+`WIN`, and **Alt+Enter** puts it in a window on the Windows desktop and back, its text kept both ways, and each such box, full screen or in
+a window, has a mouse of its own; **Exit
 Windows** returns to DOS, and a batch file goes on after `WIN`. Windows at rest leaves the processor idle: KERNEL's idle
 call passes its time as a HLT would.
 **A `CONFIG.SYS` on C:** loads its `DEVICE=` drivers when the window starts (and `DEVLOAD` at the prompt):

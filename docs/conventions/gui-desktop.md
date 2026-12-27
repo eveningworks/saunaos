@@ -1197,6 +1197,17 @@ in a host buffer and store it once rather than mixing its pointer with
 `wr16()`s. `pgmon.asm`'s read into an absent page shows a call run twice
 (`docs/design/dos-design.md`, "Stage 3 as built").
 
+**And a call that needs MANY VIDEO PAGES AT ONCE never gets them in a
+windowed DOS box**: WIN386's VDD lends a few, taking one back to lend the
+next, so the call faults forever, or VDD gives up on the box. Work over a
+whole screen under paging is the guest half's, with its own REP STOSW and
+OUTs (`bios16.c`'s `int10` stub; `pgmon.asm`'s "one page lent at a time").
+**A guest instruction is restarted the same way**: whatever the interpreter
+changed before the refusal goes back in `cpu16_fault_undo()`, so an
+instruction that writes a register or a flag and THEN memory is safe only
+through it -- and one that moves CX, SI and DI as it goes (REP) is not
+undone, being restarted from where it stopped.
+
 ## A WIN16 CALL'S HANDLER CARRIES ITS DOCUMENTATION BLOCK -- THE BUILD FAILS WITHOUT IT
 
 Every handler in one of w16's API tables (`{ ordinal, api_Name }`) has,

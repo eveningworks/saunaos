@@ -1025,6 +1025,7 @@ them by title.
 - [x] DOS: Redguard's map loads measured again on the ASUS, ~37 s before folders were listed once (2026-12-27)
 - [x] DOS: a find's every 4Fh lists and sorts the whole folder again (`find_next()`), so walking a big one is quadratic
 - [x] DOS: Screamer 2's low-resolution software build (START65L.EXE) draws in the top 40% of the picture -- cause not established
+- [x] Windows 3.11's own enhanced mode: a DOS virtual machine's mouse -- INT 33h's state is the machine's one, not per VM
 
 
 ## Hardware

@@ -28,6 +28,7 @@ controls side by side (`dos16_hostcheck.py` is the worked example):
 """
 import concurrent.futures
 import contextlib
+import glob
 import io
 import multiprocessing
 import os
@@ -108,6 +109,16 @@ def compile(tmp, name, sources, flags=STRICT, includes=(), tool="hostcheck", lib
 def jobs():
     """How many workers to run side by side: the host's threads."""
     return os.cpu_count() or 4
+
+
+def cores():
+    """The host's real cores, for work that fills its caches: two sanitized emulators on one core's two
+    threads finish later than one after the other."""
+    seen = set()
+    for cpu in glob.glob("/sys/devices/system/cpu/cpu[0-9]*/topology/thread_siblings_list"):
+        with open(cpu) as fh:
+            seen.add(fh.read())
+    return min(len(seen), jobs()) or jobs()
 
 
 def object_of(objdir, source):

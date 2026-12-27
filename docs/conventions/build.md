@@ -76,7 +76,7 @@
 - [A CHECK RUNS AS FAST AS IT CAN -- THERE'S ALWAYS A TRICK -- AND REPORTS PRECISELY](#a-check-runs-as-fast-as-it-can----theres-always-a-trick----and-reports-precisely)
   - Do only the work whose result is read
   - Build once, rebuild only what changed
-  - Side by side, one per core
+  - Side by side, one per core -- a REAL core for an emulator under ASan
   - Cheap setup per worker over shared mutable state
 - [FILES THAT MUST NOT BE PUBLISHED GO IN `todisk/`, AND ONLY THE DISK IMAGE TAKES THEM](#files-that-must-not-be-published-go-in-todisk-and-only-the-disk-image-takes-them)
 - [A BUILD STAMP IS A FIXED-SIZE ARRAY, NEVER A STRING LITERAL](#a-build-stamp-is-a-fixed-size-array-never-a-string-literal)
@@ -1570,7 +1570,9 @@ tricks, in the order they paid:
 - **Build once, rebuild only what changed.** `hostcheck.compile_objects()`
   compiles every source once; a control compiles the one file it edits
   and `hostcheck.link()`s -- not a full ASan build per control.
-- **Side by side, one per core.** `hostcheck.run_parallel()` runs items in
+- **Side by side, one per core -- a REAL core for an emulator under ASan.** Sixteen
+  fuzz runs on 8 cores' 16 threads took 33 s, eight took 13: `hostcheck.cores()`
+  counts cores, `jobs()` threads (right for compiling). `hostcheck.run_parallel()` runs items in
   forked worker processes, each with its own temp directory and its own
   copy of whatever it writes (a sample folder, a fixture), its printing
   kept and shown in order. Two steps that share a directory stay one item

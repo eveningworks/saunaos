@@ -603,8 +603,8 @@ static void describe_fault(struct w16 *w) {
              "CS %04X  DS %04X  SS %04X  ES %04X  IP %04X",
              file, api ? c->fault_why : cpu16_fault_name(c->fault), api ? "" : " at ", api ? "" : at,
              w->path, at, w->ne.name, d->owner, cpu16_fault_name(c->fault), c->fault_why,
-             c->fault_r[R_AX], c->fault_r[R_BX], c->fault_r[R_CX], c->fault_r[R_DX],
-             c->fault_r[R_SI], c->fault_r[R_DI], c->fault_r[R_BP], c->fault_r[R_SP],
+             c->fault_r[R_AX].w, c->fault_r[R_BX].w, c->fault_r[R_CX].w, c->fault_r[R_DX].w,
+             c->fault_r[R_SI].w, c->fault_r[R_DI].w, c->fault_r[R_BP].w, c->fault_r[R_SP].w,
              c->fault_cs, c->fault_sreg[S_DS], c->fault_sreg[S_SS], c->fault_sreg[S_ES], c->fault_ip);
     // The stack's top words, as Wine's crash dump shows them: the return
     // addresses there say who called into the fault.
@@ -615,7 +615,7 @@ static void describe_fault(struct w16 *w) {
     k_text_init(&t, g_w16_fault + len, sizeof g_w16_fault - len);
     k_append(&t, "\nstack");
     for (unsigned i = 0; i < 16 && t.len + 6 < t.cap; i++) {
-        const uint8_t *p = cpu16_ptr(mc, c->fault_sreg[S_SS], (uint16_t)(c->fault_r[R_SP] + 2 * i), 2, 0);
+        const uint8_t *p = cpu16_ptr(mc, c->fault_sreg[S_SS], (uint16_t)(c->fault_r[R_SP].w + 2 * i), 2, 0);
         if (!p) break;
         k_append(&t, " %04X", p[0] | p[1] << 8);
     }

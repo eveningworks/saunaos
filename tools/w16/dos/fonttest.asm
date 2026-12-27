@@ -8,6 +8,8 @@
 ;   8       the sequencer's clocking mode set to 8-dot cells: 81h's ninth dot repeats its eighth
 ;   M       1103h: map A (attribute bit 3) is map 1, where 1100h put a solid 'A'; the row's 'A' at 07h
 ;           stays the ROM's, one more 'A' at 0Fh is solid
+;   G       plane 2 opened at A000 with the graphics bit set too (06h = 05h) and closed again, nothing
+;           written, as WIN386's display device saves the font: the picture is the first case's
         bits 16
         org 0x100
 
@@ -48,7 +50,23 @@ start:
         or al, 1
         out dx, al
         jmp .draw
-.maps:  cmp byte [82h], 'M'
+.maps:  cmp byte [82h], 'G'
+        jne .map
+        mov dx, 3C4h
+        mov ax, 0402h
+        out dx, ax
+        mov ax, 0604h
+        out dx, ax
+        mov dx, 3CEh
+        mov ax, 0204h
+        out dx, ax
+        mov ax, 0005h
+        out dx, ax
+        mov ax, 0506h
+        out dx, ax
+        call text_again
+        jmp .draw
+.map:   cmp byte [82h], 'M'
         jne .draw
         mov ax, 1100h                   ; a solid 'A' into map 1
         mov bx, 0801h
