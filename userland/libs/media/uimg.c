@@ -338,6 +338,23 @@ int uimg_save(const char *path, const struct uimg *im, const char *format) {
 
 // --- fitting and resampling -------------------------------------------
 
+uint32_t uimg_mean(const struct uimg *im, int x, int y, int w, int h) {
+    if (x < 0) { w += x; x = 0; }
+    if (y < 0) { h += y; y = 0; }
+    if (w > im->w - x) w = im->w - x;
+    if (h > im->h - y) h = im->h - y;
+    if (!im->px || w <= 0 || h <= 0) return 0;
+    uint64_t r = 0, g = 0, b = 0, n = (uint64_t)w * (uint64_t)h;
+    for (int j = y; j < y + h; j++)
+        for (int i = x; i < x + w; i++) {
+            uint32_t p = im->px[(size_t)j * (size_t)im->w + (size_t)i];
+            r += p >> 16 & 0xFF;
+            g += p >> 8 & 0xFF;
+            b += p & 0xFF;
+        }
+    return (uint32_t)(r / n) << 16 | (uint32_t)(g / n) << 8 | (uint32_t)(b / n);
+}
+
 void uimg_fit_size(int sw, int sh, int bw, int bh, enum uimg_fit mode,
                    int *out_w, int *out_h) {
     int w = sw, h = sh;

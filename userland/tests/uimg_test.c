@@ -228,6 +228,13 @@ int main(int argc, char **argv) {
     ok("and down to the same flat colour", down_ok, "a weight is wrong");
     if (rc == 0) uimg_free(&down);
 
+    // The mean: of all of it, of a part, of a part hanging off its edges, and of nothing.
+    static uint32_t quad[4] = { 0xFF000000, 0xFF640000, 0xFF0000C8, 0xFFFFFFFF };
+    struct uimg q = { .w = 2, .h = 2, .px = quad };
+    ok("uimg_mean() averages each channel of the part asked for, clipped to the picture",
+       uimg_mean(&flat, 0, 0, 4, 4) == 0x336699 && uimg_mean(&q, 0, 0, 2, 1) == 0x320000 &&
+           uimg_mean(&q, -3, 1, 4, 9) == 0x0000C8 && uimg_mean(&q, 2, 0, 5, 5) == 0, "a channel or an edge is wrong");
+
     // A two-tone image AVERAGED down must land between its two colours,
     // which nearest-neighbour cannot do -- this is the check that tells
     // a box filter from a pixel-picker.

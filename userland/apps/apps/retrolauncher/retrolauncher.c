@@ -975,7 +975,7 @@ static int pic_read(struct prog *p, struct uimg *im) {
 }
 
 static void pic_row_make(struct prog *p, const struct uimg *im) {
-    if (rpic_fit(im, 1, side_tile_w(), side_tile_h(), &p->pic_row) == 0) rpic_round(&p->pic_row, ugfx_px(4));
+    rpic_fit(im, 1, side_tile_w(), side_tile_h(), &p->pic_row);   // all of its tile: the tree rounds it
 }
 
 static const struct uimg *pic_tile(struct prog *p, int w, int h) {

@@ -11,7 +11,6 @@ int rpic_load(const char *exe, int which, struct uimg *out);   // 0, or -1; uimg
 // `src` for a w x h tile, into `out` (freed first): `fill` stretched to all of it -- a DOS screen, whose pixels a
 // 4:3 monitor stretched so -- else whole, in its own shape, never enlarged: a window. 0, or -1.
 int rpic_fit(const struct uimg *src, int fill, int w, int h, struct uimg *out);
-void rpic_round(struct uimg *im, int r);     // its corners cut to arcs, in its alpha
 void rpic_grounds(const struct uimg *im, uint32_t *left, uint32_t *right);   // a dark band's two ends, from its colours
 int rpic_own(const char *exe);               // the last run's scene kept as the person's choice: 0, or -1
 int rpic_automatic(const char *exe);         // the person's choice forgotten: 0, or -1

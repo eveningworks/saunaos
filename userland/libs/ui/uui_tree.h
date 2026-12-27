@@ -109,7 +109,8 @@ struct uui_tree_node {
     // categories). Last, for the positional-initialiser reason.
     int bold;
     // A PICTURE TILE before the label, in a tree that gives them a size
-    // (`tile_w`): `img` as it is, centred on a pale rounded tile, or `icon`
+    // (`tile_w`): `img` as it is, centred on a pale rounded tile -- or, opaque
+    // and the tile's size, the tile itself, its corners rounded -- or `icon`
     // in it while there is none (NULL, or its px NULL). Such a row keeps no
     // expander column, so its tile lines up with its heading's label.
     int tile;

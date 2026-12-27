@@ -51,44 +51,9 @@ int rpic_fit(const struct uimg *src, int fill, int w, int h, struct uimg *out) {
     return uimg_scale(src, w, h, out);
 }
 
-// How much of pixel (x, y) is inside a corner's arc of radius r, 0-255, by 4 x 4 samples.
-static uint32_t corner_alpha(int x, int y, int r) {
-    int in = 0, full = 8 * r * 8 * r;
-    for (int j = 1; j < 8; j += 2)
-        for (int i = 1; i < 8; i += 2) {
-            int dx = 8 * r - (8 * x + i), dy = 8 * r - (8 * y + j);
-            in += dx * dx + dy * dy <= full;
-        }
-    return (uint32_t)(in * 255 / 16);
-}
-
-void rpic_round(struct uimg *im, int r) {
-    if (r > im->w / 2) r = im->w / 2;
-    if (r > im->h / 2) r = im->h / 2;
-    for (int y = 0; y < r; y++)
-        for (int x = 0; x < r; x++) {
-            uint32_t a = corner_alpha(x, y, r) << 24;
-            int at[4] = { y * im->w + x, y * im->w + im->w - 1 - x, (im->h - 1 - y) * im->w + x,
-                          (im->h - 1 - y) * im->w + im->w - 1 - x };
-            for (int k = 0; k < 4; k++) im->px[at[k]] = (im->px[at[k]] & 0xFFFFFF) | a;
-        }
-    im->has_alpha = 1;
-}
-
 // The mean colour of columns x0..x1, darkened until white text reads on it.
 static uint32_t ground(const struct uimg *im, int x0, int x1) {
-    uint64_t r = 0, g = 0, b = 0, n = 0;
-    for (int y = 0; y < im->h; y += 2)
-        for (int x = x0; x < x1; x += 2, n++) {
-            uint32_t p = im->px[y * im->w + x];
-            r += p >> 16 & 0xFF;
-            g += p >> 8 & 0xFF;
-            b += p & 0xFF;
-        }
-    if (!n) return 0x181A24;
-    int c[3] = { (int)(r / n), (int)(g / n), (int)(b / n) };
-    for (int i = 0; i < 3; i++) c[i] = c[i] * 2 / 5 + 12;
-    return ugfx_rgb((uint8_t)c[0], (uint8_t)c[1], (uint8_t)c[2]);
+    return ugfx_blend(uimg_mean(im, x0, 0, x1 - x0, im->h), 0x141414, 153);
 }
 
 void rpic_grounds(const struct uimg *im, uint32_t *left, uint32_t *right) {

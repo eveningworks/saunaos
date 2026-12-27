@@ -489,6 +489,11 @@ CONTROLS = [
      "    g.tile_w = (inner - (g.cols - 1) * g.gap) / g.cols;\n",
      "    g.tile_w = (inner - (g.cols - 1) * g.gap) / g.cols;\n    if (g.tile_w > min_w * 5 / 4) g.tile_w = min_w * 5 / 4;\n",
      ["sectionpage"]),
+    # A picture of its tile's own size blitted over the pale tile, its corners square.
+    ("userland/libs/ui/uui_tree.c",
+     "            int whole = ic && !ic->has_alpha && ic->w == t->tile_w && ic->h == t->tile_h;",
+     "            int whole = 0;",
+     ["tree_picture"]),
     # A sidebar's overlay bar reserving a classic bar's width: a gap between the pill and the thumb.
     ("userland/libs/ui/uui_tree.c",
      "    return !floats(t) && uui_tree_scrollbar_visible(t) ? uui_sbar_width() : 0;",

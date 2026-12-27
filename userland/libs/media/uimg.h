@@ -232,6 +232,10 @@ void uimg_fit_size(int sw, int sh, int bw, int bh, enum uimg_fit mode,
 // normalised once per output pixel.
 int uimg_scale(const struct uimg *src, int dw, int dh, struct uimg *out);
 
+// The mean colour of the w x h part at (x, y), 0x00RRGGBB, for a ground that
+// goes with a picture; clipped to it, 0 when nothing is left. Alpha is not weighed.
+uint32_t uimg_mean(const struct uimg *im, int x, int y, int w, int h);
+
 // The picture at `path`, shrunk to fit a bw x bh box (UIMG_FIT_CONTAIN) --
 // a THUMBNAIL. A codec with decode_reduced shrinks while it decodes, so a
 // 4K picture never costs its 33 MB of pixels; any other is decoded in full

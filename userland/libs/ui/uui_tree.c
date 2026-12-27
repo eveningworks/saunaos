@@ -636,8 +636,10 @@ void uui_tree_draw(struct ugfx_surface *s, const struct uui_tree *t) {
         if (is_tile(t, node)) {
             int kx = t->x + UUI_TREE_PAD_X + tile_lead(t, node), ky = ry + (rh - t->tile_h) / 2;
             const struct uimg *ic = nd->img && nd->img->px ? nd->img : nd->icon ? icon_get(nd->icon, isz) : 0;
-            uui_fill_round_rect(s, kx, ky, t->tile_w, t->tile_h, ugfx_px(4), ugfx_blend(bg, UTHEME_ACCENT, 26));
-            if (ic && ic->w <= t->tile_w && ic->h <= t->tile_h)
+            int whole = ic && !ic->has_alpha && ic->w == t->tile_w && ic->h == t->tile_h;
+            if (whole) uui_blit_round_rect(s, kx, ky, ic->w, ic->h, ugfx_px(4), ic->px, ic->w);
+            else uui_fill_round_rect(s, kx, ky, t->tile_w, t->tile_h, ugfx_px(4), ugfx_blend(bg, UTHEME_ACCENT, 26));
+            if (ic && !whole && ic->w <= t->tile_w && ic->h <= t->tile_h)
                 ugfx_blit_alpha(s, kx + (t->tile_w - ic->w) / 2, ky + (t->tile_h - ic->h) / 2, ic->w, ic->h, ic->px,
                                 ic->w);
         } else if (t->nodes[node].icon) {
