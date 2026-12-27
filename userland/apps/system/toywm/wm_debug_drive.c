@@ -237,12 +237,6 @@ int key_parse(const char *s, char *rest, int *out_code, uint8_t *out_mods, int *
     return 1;
 }
 
-static int cmd_key(const char *s, char *rest) {
-    int code, down;
-    uint8_t mods;
-    return key_parse(s, rest, &code, &mods, &down) && key_push(code, mods, down);
-}
-
 static int cmd_wheel(const char *s) {
     int delta;
     return parse_int(s, &delta) && delta != 0 && cmd_wheel_push(delta);
@@ -464,8 +458,12 @@ int run_drag(struct dbg_out *o, char *p) {
 }
 
 int run_key(struct dbg_out *o, char *p) {
+    int code, down;
+    uint8_t mods;
     char *k = next_tok(&p);
-    dbg_out_write(o, cmd_key(k, p) ? "gui: queued key\r\n" : "gui: bad or dropped key\r\n");
+    dbg_out_write(o, !key_parse(k, p, &code, &mods, &down) ? "gui: bad key\r\n"
+                     : key_push(code, mods, down)          ? "gui: queued key\r\n"
+                                                           : "gui: input queue full, key DROPPED\r\n");
     return 1;
 }
 

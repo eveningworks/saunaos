@@ -38,7 +38,7 @@ char *next_tok(char **p) {
 // Decimal, optionally signed -- or hex with an explicit "0x"/"0X"
 // prefix.
 //
-// The hex half is not decoration: cmd_key() (wm_debug_drive.c) has always documented
+// The hex half is not decoration: key_parse() (wm_debug_drive.c) has always documented
 // `gui key 0x1b` as the way to send an unprintable key, and every KEY_*
 // code in api/keyboard.h is written in hex, but k_parse_u32() takes
 // plain decimal only ("no prefix", per its own contract) -- so every

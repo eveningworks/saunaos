@@ -29,4 +29,7 @@ int diag_have_provider(const char *name);
 // are, which may exceed what fitted.
 int diag_list(char *out, int cap);
 
+// TEST SEAM: the asker in flight has waited long enough, as of now.
+void diag_test_expire(void);
+
 #endif

@@ -30,6 +30,7 @@
 struct provider {
     char name[DIAG_NAME_LEN];
     int  pid;
+    int  late;   // it took a command whose asker gave up: its next reply is nobody's
 };
 static struct provider g_prov[DIAG_MAX_PROVIDERS];
 
@@ -59,6 +60,7 @@ static uint64_t g_owner_until;
 // sent.
 static char g_pending[DIAG_CMD_LEN];
 static int  g_pending_valid;
+static int  g_taken;            // the provider has TAKEN it: it may be running
 static int  g_pending_unpriv;   // DIAG_F_UNPRIVILEGED for the command pending
 static uint32_t g_pending_uid;  // ...and its asker's euid, diag_msg's `uid`
 static int  g_pending_pid;      // which provider owes us the answer
@@ -74,8 +76,9 @@ static uint64_t g_await_until;
 // WEDGED one does not hang the console -- which would take the whole
 // test harness down with it, since every GUI tool arrives this way.
 //
-// A timeout is an EMPTY reply, never an unknown command: those are
-// different facts and the tools distinguish them.
+// A TIMEOUT SAYS WHETHER THE COMMAND RAN (give_up()): one the provider never
+// took is dropped and safe to ask again, one it took is not. Never "unknown
+// command", which is a different fact.
 #define DIAG_WAIT_TICKS 200u
 
 static struct provider *find(const char *name) {
@@ -83,6 +86,12 @@ static struct provider *find(const char *name) {
     for (int i = 0; i < DIAG_MAX_PROVIDERS; i++)
         if (g_prov[i].pid && k_strcmp(g_prov[i].name, name) == 0)
             return &g_prov[i];
+    return NULL;
+}
+
+static struct provider *find_pid(int pid) {
+    for (int i = 0; i < DIAG_MAX_PROVIDERS; i++)
+        if (g_prov[i].pid && g_prov[i].pid == pid) return &g_prov[i];
     return NULL;
 }
 
@@ -139,8 +148,20 @@ static void take_chunk(struct diag_msg *msg) {
     msg->flags |= (g_reply_flags & DIAG_F_UNKNOWN);
 }
 
+// Nobody waits for the command in flight any more. A TAKEN COMMAND'S ANSWER
+// STILL COMES, and with the next command already posted it was read as that
+// one's -- which was then dropped unrun. So the provider's next reply is
+// discarded (DIAG_REPLY).
+static void abandon(void) {
+    struct provider *p = find_pid(g_pending_pid);
+    if (p && g_taken && !g_reply_ready) p->late = 1;
+    g_pending_valid = 0;
+    g_taken = 0;
+}
+
 // Hands the command to `p` and returns at once.
 static int post(struct provider *p, const char *line) {
+    abandon();   // an asker that left without its answer
     k_strlcpy(g_pending, line, sizeof g_pending);
     g_pending_valid = 1;
     g_pending_pid = p->pid;
@@ -165,6 +186,17 @@ static int collect(char *out, int cap) {
     return n;
 }
 
+// The asker stops waiting: what it is told instead of an answer, into `out`.
+static int give_up(char *out, int cap) {
+    struct provider *p = find_pid(g_pending_pid);
+    const char *name = p ? p->name : "the provider";
+    klog_printf("diag: %s did not answer in time\n", name);
+    k_snprintf(out, (size_t)cap, g_taken ? "diag: %s did not answer in time\r\n"
+                                         : "diag: %s is busy -- the command was not run\r\n", name);
+    abandon();
+    return (int)k_strlen(out);
+}
+
 // THE CONSOLE'S round trip, and ONLY the console's. It waits in place
 // with `sti; hlt`, which is legal for one reason: the serial debug
 // console is not a scheduled process, so there is no trapframe to
@@ -184,13 +216,10 @@ static int wait_here(struct provider *p, const char *line, char *out, int cap) {
         clockevent_idle_halt();
     }
 
-    g_pending_valid = 0;
-    if (!g_reply_ready) {
-        klog_printf("diag: %s did not answer in time\n", p->name);
-        return 0; // empty, and deliberately NOT "unknown" -- see above
-    }
-    return collect(out, cap);
+    return g_reply_ready ? collect(out, cap) : give_up(out, cap);
 }
+
+void diag_test_expire(void) { g_await_until = 0; }
 
 int diag_request(int pid, struct diag_msg *msg) {
     if (!msg) return -1;
@@ -211,6 +240,7 @@ int diag_request(int pid, struct diag_msg *msg) {
             if (g_prov[i].pid) continue;
             k_strlcpy(g_prov[i].name, msg->name, DIAG_NAME_LEN);
             g_prov[i].pid = pid;
+            g_prov[i].late = 0;
             klog_printf("diag: %s claimed by pid %d\n", g_prov[i].name, pid);
             return 1;
         }
@@ -239,10 +269,18 @@ int diag_request(int pid, struct diag_msg *msg) {
         // Cleared on TAKE, not on reply: a second TAKE must get nothing
         // rather than run the same command twice.
         g_pending_valid = 0;
+        g_taken = 1;
+        struct provider *p = find_pid(pid);
+        if (p) p->late = 0;   // it is done with the one before, answered or not
         return 1;
     }
 
     case DIAG_REPLY: {
+        struct provider *p = find_pid(pid);
+        if (p && p->late) {
+            if (!(in_flags & DIAG_F_MORE)) p->late = 0;
+            return 1;
+        }
         if (g_pending_pid != pid) return 0;
         // APPENDED, not assigned: one message carries DIAG_CHUNK bytes
         // and a reply may be longer, so a provider sends several with
@@ -271,9 +309,10 @@ int diag_request(int pid, struct diag_msg *msg) {
             int n = collect(g_reply, (int)sizeof g_reply);
             if (n < 0) {
                 if (coarse_ticks() >= g_await_until) {
-                    klog_write("diag: provider did not answer in time\n");
-                    g_awaiting = 0; g_pending_valid = 0; g_owner = 0;
-                    msg->type = DIAG_OUT; msg->len = 0; msg->text[0] = '\0';
+                    g_awaiting = 0;
+                    g_len = give_up(g_reply, (int)sizeof g_reply);
+                    g_sent = 0;
+                    take_chunk(msg);
                     return 1;
                 }
                 // Still waiting: say so rather than handing back an empty

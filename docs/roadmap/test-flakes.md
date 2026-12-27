@@ -347,5 +347,4 @@ Reproduce: `make clean-disk && make iso && python3 tools/runners/ondemand_sweep.
   harness rot, not the dynamic-userland change; cause not established.
 
 Reproduce: `python3 tools/tests/sweep/ansi_cursor_test.py` (boots its own guest).
-- [ ] **`browser_test`'s "...with its Forward" LOSES THE ALT+RIGHT SENT RIGHT AFTER A RELAUNCH** (2026-12-25: 3 of 9 runs, and 1 of 8 on 7568422b3's browser; once on 2026-12-23; cause NOT established) -- details in test-flakes-details.md
 - [ ] **`dos16_hostcheck.py`'s "voodoo drawn on its own thread" RUNS OUT ITS 5 s ON A BUSY HOST** (2026-12-26: 3 of 1000 runs on 7846a3cc9, 16-40 side by side; 0 of 40 alone; cause NOT established) -- details in test-flakes-details.md

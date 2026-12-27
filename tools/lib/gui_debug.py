@@ -148,6 +148,10 @@ _READS = re.compile(
     r"diag start (menu|windows)$|gui shell$|gui (state|windows|widgets|probe|menu|ctxmenu|dialog|tooltip|taskbar|peek|switcher|"
     r"snaplayout|dnd|notify|quick|emoji|icons|calendar|volume|battery|thermal|remote|drives|"
     r"fb|apps|sync|wait|waited)( |$)")
+# What the console says of a command that did NOT run (kernel/core/diag.c,
+# kernel/core/debug_console.c, wm_debug*.c).
+_NOT_RUN = ("queue full", "the command was not run", "another diagnostic is in flight")
+COMPOSITOR_STALL_S = 30.0   # a host's slow flush holds the guest's disk, and the WM, for seconds
 SYNC_TIMEOUT_S = 3.0  # a client that never answers `gui sync` (not uapp) is waited out, then SETTLE_S
 
 
@@ -364,12 +368,17 @@ class DebugConsole:
                 out = self._send("sh config --machine " + command[len("sh config "):], timeout)
             return out
         out = self._send(command, timeout)
-        # THE WM REFUSED IT: its queue holds a few dozen events and it takes one a
-        # pass, so input sent faster is turned away whole. Sent again once there
-        # is room -- a refusal nobody read was a click lost.
-        if command.startswith("gui "):
-            deadline = time.time() + SETTLE_TIMEOUT_S
-            while "queue full" in out and time.time() < deadline:
+        # REFUSED, OR NEVER REACHED A STALLED WM: sent again once there is room.
+        # Its queue holds a few dozen events and it takes one a pass, so input
+        # sent faster is turned away whole; and a command it did not take in 2 s
+        # is dropped, which a WM waiting on a slow disk flush does. A refusal
+        # nobody read was a click lost. One it TOOK and answered late has run,
+        # so only a question is asked again.
+        if command.startswith(("gui ", "diag ")):
+            deadline = time.time() + (timeout or COMPOSITOR_STALL_S)
+            while time.time() < deadline and (
+                    any(why in out for why in _NOT_RUN) or
+                    ("did not answer in time" in out and _READS.match(command))):
                 time.sleep(0.02)
                 out = self._send(command, timeout)
         return out
@@ -1022,6 +1031,13 @@ class DebugConsole:
         pid = int(m.group(1))
         return bool(poll(lambda: not any(p["pid"] == pid and p["state"] != "zombie"
                                          for p in self.processes()), timeout))
+
+    def wait_process_gone(self, name, timeout=15.0):
+        """Wait until no process called exactly `name` runs. True when none
+        does. A window that closed is not a program that ended: it saves,
+        and logs, after its window has gone."""
+        from harness import poll
+        return bool(poll(lambda: not any(p["name"] == name for p in self.processes_named(name)), timeout))
 
     def processes_named(self, prefix, include_zombies=False):
         """Every process whose name starts with `prefix`. Zombies are

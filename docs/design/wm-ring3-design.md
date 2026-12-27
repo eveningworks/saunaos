@@ -1035,9 +1035,11 @@ Four things worth knowing before touching it:
   owes the answer; spinning with them off would deadlock against the
   process being waited for, and look like a hung machine rather than a
   slow one.
-- **The deadline is 2 seconds, and a timeout is an EMPTY reply, not an
-  unknown command.** Those are different facts and the tools tell them
-  apart. Without a bound a wedged compositor takes the whole test
+- **The deadline is 2 seconds, and a timeout says whether the command
+  ran** (`give_up()`, `kernel/core/diag.c`): one the compositor never took
+  is dropped and `DebugConsole.send()` asks again; a late answer to one it
+  took is discarded, not read as the next command's. Never "unknown
+  command", which is a different fact. Without a bound a wedged compositor takes the whole test
   harness down with it.
 - **The reply is chunked in BOTH directions.** One message carries
   `WIN_DEBUG_CHUNK` (512) bytes and `gui windows --json` is routinely

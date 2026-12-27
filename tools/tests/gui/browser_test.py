@@ -318,6 +318,17 @@ def forget_session(dbg):
     dbg.send(f"sh rm {SESSION}")
 
 
+def forget_old_run(dbg):
+    """Before launching the browser again, once its window is gone: drop
+    what the old process reported. IT REPORTS AFTER ITS WINDOW IS GONE, so
+    this waits for the process to end first -- its last line, the page
+    loaded and scrolled, otherwise answers for the new window's, and the
+    next key goes to whichever window has the focus."""
+    dbg.wait_process_gone("browser")
+    state(dbg)
+    _st.clear()
+
+
 def run(dbg, qmp, args, net):
     old = window(dbg)
     if old:
@@ -948,7 +959,7 @@ def history_survives(dbg, page):
     saved = dbg.send(f"sh cat {SESSION}") or ""
     check("closing the window saves its tabs' lists", gone and "tests/web/links.html" in saved and
           "tests/web/table.html" in saved, saved.strip()[-200:])
-    _st.clear()
+    forget_old_run(dbg)
     dbg.spawn(APP)
     st = wait(dbg, lambda s: loaded(b)(s) and s.get("sy", 0) > 0, 30)
     check("the next launch reopens the tab on the page it showed, scrolled",
@@ -1302,7 +1313,7 @@ def network(dbg, net, page, at, shot):
 
     # Clear, from the card, in a new window (the jar above is checked
     # first): the cookie must then no longer be SENT.
-    _st.clear()
+    forget_old_run(dbg)
     forget_session(dbg)
     dbg.spawn(APP + " --weak-entropy")
     wait(dbg, lambda s: "page" in s and loaded(HOME)(s), 30)
@@ -1343,7 +1354,7 @@ def https_fallback(dbg, host):
         dbg.send(f"gui close {win['z']}")
         dbg.settle(1.0)
     forget_session(dbg)
-    _st.clear()
+    forget_old_run(dbg)
     dbg.spawn(APP + " --weak-entropy --upgrade-local")
     wait(dbg, lambda s: "page" in s and loaded(HOME)(s), 30)
     go(dbg, f"{host}/net.html")

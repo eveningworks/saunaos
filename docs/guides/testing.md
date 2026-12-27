@@ -222,6 +222,13 @@ ordinary case, not a failure -- a kernel-space app has no toolkit behind
 it, and an app whose `uui_item`s have no `.name` has nothing to report.
 A name is what says "a test may want this".
 
+**A `gui` command the compositor did not take in 2 s was NOT RUN**, and the
+console says so (`the command was not run`; `kernel/core/diag.c`). A slow
+flush on the host stalls the guest's disk, and the compositor with it, for
+seconds. `DebugConsole.send()` asks again for up to `COMPOSITOR_STALL_S`; a
+tool that talks to the console any other way reads the reply itself, or it
+loses a key and fails a different check every time.
+
 **`DebugConsole.send()` returns on a quiet period, not on completion.**
 So timing a command with it measures nothing, and output left in the
 socket by a previous command comes back attached to the next one. Assert
