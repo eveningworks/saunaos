@@ -22,6 +22,7 @@
 #include "rt/sys.h"
 #include "net_abi.h"
 #include <string.h>
+#include <sys/stat.h>   // chmod()
 #include "tmppath.h"
 #include "base/utmppath.h"
 
@@ -291,6 +292,18 @@ int main(void) {
     utest_check(sys_pipe(pfd) == 0, "pipe() succeeds with 0 now");
     sys_close(pfd[0]);
     sys_close(pfd[1]);
+
+    // --- a spawn that fails says why, not "no such file" for all of it ---
+    utest_check(sys_spawn("/definitely/not/here", 0, -1) == -1 && sys_errno() == ENOENT,
+          "spawn() of a missing program is -1 ENOENT");
+    fd = sys_open(PROBE, SYS_O_CREAT | SYS_O_WRITE | SYS_O_TRUNC);
+    static const char text[] = "neither an ELF nor a #! line\n";
+    utest_check(fd >= 0 && sys_write(fd, text, sizeof text - 1) == (int64_t)sizeof text - 1,
+          "a text file to spawn (control)");
+    sys_close(fd);
+    utest_check(chmod(PROBE, 0755) == 0, "...marked executable (control)");
+    utest_check(sys_spawn(PROBE, 0, -1) == -1, "spawn() of a text file fails");
+    check_errno(sys_errno(), ENOEXEC, "spawn() of a text file");
 
     sys_unlink(PROBE);
 

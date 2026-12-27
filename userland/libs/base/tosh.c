@@ -823,7 +823,9 @@ void tosh_reap_jobs(struct tosh *sh) {
 static int spawn_or_script(const char *path, const char *const *argv, int argc,
                            struct sys_spawn_opts *o) {
     int pid = sys_spawn_opts(path, o);
-    if (pid > 0 || !uaccess_ok(path)) return pid;
+    // ENOEXEC ALONE is "not a program": a binary there was no memory for is
+    // not handed to a shell to read as text.
+    if (pid > 0 || sys_errno() != ENOEXEC || !uaccess_ok(path)) return pid;
 
     const char **sh_argv = malloc((size_t)(argc + 2) * sizeof *sh_argv);
     if (!sh_argv) return -1;

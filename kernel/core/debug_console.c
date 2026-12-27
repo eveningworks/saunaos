@@ -206,7 +206,7 @@ static void dbg_run_vector(const char *who, const char *vec, size_t len) {
     fd_set_kernel_tty(g_tty);
     int pid = scheduler_spawn_group(vec, vec, len, -1, -1, -1, 0, 0, 0);
     if (pid <= 0) {
-        dbg_printf("%s: could not start %s\r\n", who, vec);
+        dbg_printf("%s: could not start %s (error %d)\r\n", who, vec, -pid);
     } else {
         if (fd_kernel_tty()) tty_attach_kernel_session(fd_kernel_tty(), pid);
         int code = -1;

@@ -165,14 +165,24 @@ static uint32_t file_read(void *ctx, uint64_t off, void *buf, uint32_t len) {
     return done;
 }
 
+static void (*g_load_hook)(void);   // KTESTs: runs between a load's read and its check
+
 // Loads `path` (`fsz` bytes) into `as`. 0 or a negative errno, and
 // -EAGAIN when the file changed while it was being read: the load reads
 // by PATH, window by window, so a rename over it (System Update's way of
 // replacing a program) could otherwise hand the process half of each.
+//
+// **THE GENERATION ONLY SAYS WHERE TO LOOK.** It moves for any mount, and
+// for a write anywhere whose path shares its hash bucket, so a busy disk
+// moved it on every try and a good program did not start: what decides is
+// the file's own identity. FAT's times are whole seconds, so there a
+// same-size rewrite in place within one passes.
 static int load_file(const char *path, uint64_t fsz, uint64_t as, uint64_t *entry,
                      uint64_t *image_end, struct elf_dyn_info *dyn) {
     struct elf_source src = { path, imgcache_epoch() };   // before the first read
     uint64_t gen = fs_generation_of(path);
+    struct fs_stat_info was, now;
+    if (!fs_stat(path, &was)) return -ENOENT;
     uint64_t cap = fsz < IMAGE_WINDOW ? fsz : IMAGE_WINDOW;
     uint8_t *win = fd_bounce_alloc(&cap);
     if (!win) return -ENOMEM;
@@ -180,7 +190,13 @@ static int load_file(const char *path, uint64_t fsz, uint64_t as, uint64_t *entr
     struct elf_reader r = { file_read, &f, fsz };
     int rc = elf_load_from(&r, as, entry, image_end, dyn, &src);
     fd_bounce_free(win);
-    if (rc == 0 && fs_generation_of(path) != gen) rc = -EAGAIN;
+    if (g_load_hook) g_load_hook();
+    if (rc == 0 && (was.size != fsz ||
+                    (fs_generation_of(path) != gen &&
+                     (!fs_stat(path, &now) || now.ino != was.ino || now.size != was.size ||
+                      now.created != was.created || now.modified != was.modified ||
+                      now.modified_ns != was.modified_ns))))
+        rc = -EAGAIN;
     return rc;
 }
 
@@ -327,6 +343,8 @@ int sched_test_build_image(const char *path, uint64_t *out_as) {
     return build_elf_image(path, 0, 0, 0, out_as, &entry, &rsp, &end, &xs);
 }
 
+void sched_test_load_hook(void (*fn)(void)) { g_load_hook = fn; }
+
 void sched_test_drop_image(uint64_t as) {
     if (!as) return;
     strace_release(as);
@@ -419,9 +437,7 @@ static int build_image(const char *path, const char *argvec, size_t argvec_len,
 // for a legacy-blocking process, so a scheduler-managed one gets a real
 // argv[0]/argc too instead of the rdi=rsi=0/bare-top-of-page RSP this
 // function used to synthesize unconditionally. Returns the slot index
-// (>= 0) or -1 on any failure (no free slot, missing/unreadable file,
-// `args` too long to fit the one stack page, or the same allocation
-// failures every other ELF-loading path already handles the same way).
+// (>= 0) or a negative errno: build_image()'s, or EAGAIN with no slot.
 static volatile int g_spawn_frozen;
 static int g_frozen_said;   // one log line per freeze, not per refusal
 
@@ -435,18 +451,19 @@ int spawn_from_fs(const char *path, const char *argvec, size_t argvec_len,
                           const char *env, int want_pgid, uint64_t parent_pml4) {
     if (g_spawn_frozen && scheduler_current_pid() != scheduler_init_pid()) {
         if (!g_frozen_said++) klog_printf("spawn: %s refused -- a soft restart is under way\n", path);
-        return -1;
+        return -EAGAIN;
     }
     int slot = slot_claim();   // BEFORE build_image(), which sleeps
-    if (slot < 0) return -1;
+    if (slot < 0) return -EAGAIN;   // the process table is full, fork()'s word for it
 
     uint64_t ino = exe_ino_of(path);
     uint64_t as = 0, entry = 0, user_rsp = 0, image_end = 0;
     int exec_stack = 0;
-    if (build_image(path, argvec, argvec_len, env, &as, &entry, &user_rsp, &image_end,
-                    &exec_stack) < 0) {
+    int brc = build_image(path, argvec, argvec_len, env, &as, &entry, &user_rsp, &image_end,
+                          &exec_stack);
+    if (brc < 0) {
         slot_unclaim(slot);
-        return -1;
+        return brc;
     }
 
     // Synthesize this process's very first trapframe, at the top of its
@@ -996,6 +1013,7 @@ static int spawn_kernel(const char *path, const char *args, int pipe_idx,
         int con = detached && fd_kernel_tty() ? fd_desc_alloc(&console_fd_ops, -1) : -1;
         pid = scheduler_spawn_group(path, vec, vec_len, pipe_idx >= 0 ? pipe_idx : con,
                                     con, err, env, 0, 0);
+        if (pid < 0) pid = 0;             // "no child", to every kernel-side caller
         if (err >= 0) fd_desc_unref(err); // the child holds its own
         if (con >= 0) fd_desc_unref(con);
         // An ATTACHED one leads the kernel context's terminal session, if
@@ -1021,11 +1039,11 @@ int scheduler_spawn_group(const char *path, const char *argv, size_t argv_len,
                            const char *env, int pgid, uint64_t parent_pml4) {
     int slot = spawn_from_fs(path, argv, argv_len, pipe_idx, stdin_desc, stderr_desc,
                               env, pgid, parent_pml4);
-    if (slot < 0) return 0;
+    if (slot < 0) return slot;
     int pid = procs[slot].pid;
     // Published a moment ago, so 0 means freed under the spawn -- and its
     // thread may be running on another core with no pid (bugs.md, the
-    // boot double fault). Read once: the caller is told 0 either way.
+    // boot double fault). Read once: the caller hears ESRCH either way.
     if (!pid) slot_free_report(slot, path);
-    return pid;
+    return pid ? pid : -ESRCH;
 }

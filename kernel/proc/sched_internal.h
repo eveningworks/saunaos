@@ -705,6 +705,9 @@ int spawn_from_fs(const char *path, const char *argvec, size_t argvec_len,
 // *out_as (0 or a negative errno). sched_test_drop_image() throws it away.
 int sched_test_build_image(const char *path, uint64_t *out_as);
 void sched_test_drop_image(uint64_t as);
+// Runs `fn` after each file of an image is read and before the check that
+// it did not change meanwhile; 0 takes it out.
+void sched_test_load_hook(void (*fn)(void));
 
 // sched_exit.c
 void group_release_threads(int leader);

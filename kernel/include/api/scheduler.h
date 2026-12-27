@@ -678,6 +678,8 @@ int scheduler_spawn_env(const char *path, const char *args, int pipe_idx,
 // NUL-terminated strings, the form elf_build_argv_on_stack() takes --
 // NOT the string the wrappers above take; they split it with
 // elf_argv_from_string() on the way here.
+// THE PID, OR A NEGATIVE ERRNO saying why there is no child (the wrappers
+// above answer 0 for any of them).
 int scheduler_spawn_group(const char *path, const char *argv, size_t argv_len,
                            int pipe_idx, int stdin_desc, int stderr_desc,
                            const char *env, int pgid, uint64_t parent_pml4);

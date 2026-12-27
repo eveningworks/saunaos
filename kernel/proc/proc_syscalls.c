@@ -755,7 +755,7 @@ static int spawn_args_collect(uint64_t pml4, const struct spawn_msg *msg,
 
 int sys_spawn(struct syscall_ctx *c) {
     uint64_t pml4 = c->pml4;
-    int64_t spawn_rc = -ENOENT; // no such program, unless something below says otherwise
+    int64_t spawn_rc = -ENOENT;   // replaced by whatever stops it below, or the pid
 
     // The message struct, copied whole before anything in it is
     // trusted -- see abi/syscall_abi.h for why spawn outgrew three
@@ -930,11 +930,6 @@ int sys_spawn(struct syscall_ctx *c) {
         // reference to the DESCRIPTION is what makes it a second
         // writer, and fd_set_desc() does that. Doing both counted
         // the child twice, so the pipe never reached EOF.
-        // scheduler_spawn_piped() reports one failure value for
-        // "no such file", "not an ELF" and "no free slot" alike, so
-        // the code stays the default ENOENT rather than inventing a
-        // distinction the layer below does not make. Splitting it
-        // means giving that function a reason to return first.
         // 0 = inherit the caller's group, which is what every
         // spawn that predates process groups passes.
         // TRACING IS ARMED HERE AND CONSUMED BY THE SPAWN ITSELF.
@@ -988,7 +983,7 @@ int sys_spawn(struct syscall_ctx *c) {
         sandbox_disarm();
         cred_disarm();
         scheduler_disarm_spawn_stopped();
-        if (pid > 0) spawn_rc = pid;
+        if (pid) spawn_rc = pid;   // the child, or why there is none
         // SPAWN_FOREGROUND: the child's group in front of OUR fd 0,
         // before the child can possibly read -- it is held (above)
         // until this is done. Failure is a no-op by contract (not a
