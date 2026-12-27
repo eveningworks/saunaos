@@ -1063,9 +1063,18 @@ returns, so a single flash is not enough. The finding is WRITTEN as the
 program's `dos_steady=on`: visible in the menu, there from the next start's
 first picture, and never set over a person's Off.
 
+**A second the mouse moves in does not count** (2026-12-27). A pointer the
+game draws covers what is under it for a retrace or two, and that coming back
+is the same signature: shaking Space Quest IV's pointer turned the filter on
+(16 of 48 movements tried), it was kept, and from then on the filter hid the
+pointer's leading part -- at 4 pixels per 8 ms, 151 of the Wait sign's 474
+pixels were left in a typical picture. No pixel tells the two apart, but only
+the mouse moves a pointer; Sopwith is found at the same moment as before.
+
 **Given up:** a scrolling picture hides the signature, so a game that never
-holds its view still for a second is not found; its row in the menu is
-there for that.
+holds its view still for a second is not found, nor one whose mouse never
+rests; its row in the menu is there for that. And with the filter on, a fast
+pointer still loses its front: the filter cannot know it from a blink.
 
 ## A Win16 program's window is activated inside its own call, its caption through WM_NCACTIVATE
 

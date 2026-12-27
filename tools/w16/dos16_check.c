@@ -805,7 +805,7 @@ static int run_file(int argc, char **argv) {
         if (wf && st == DOS16_RUNNING) fwrite(g_d.audio.frame, sizeof g_d.audio.frame, 1, wf);
         if (picture && (ms + 1) % PIC16_LOOK_MS == 0) picture_look(ms);
         if (dos16_picture_taken(&g_d)) {
-            if (dos16_steady(&g_steady, &g_frame, (enum dos16_steady_mode)g_steady_mode)) printf("steady from %u ms\n", ms);
+            if (dos16_steady(&g_steady, &g_d, &g_frame, (enum dos16_steady_mode)g_steady_mode)) printf("steady from %u ms\n", ms);
             append_frame(ppm, 0, 0), asked = 0;
         }
     }

@@ -4,12 +4,6 @@ Each entry of [bugs.md](bugs.md) longer than a line, in full, under a heading th
 title -- the list stays one line an entry (`check_docs.py` caps it), the evidence lives here.
 An entry deleted from the list (fixed, or its cause found) takes its block with it.
 
-### IN SPACE QUEST IV THE MOUSE POINTER IS PARTLY MISSING WHILE IT MOVES
-
-Reported by the maintainer on 2026-12-27: "when moving the cursor (WAIT / MOVE) the cursor partly hides away". Nothing is measured yet: not whether it is in a window, full screen or both, not which machine, and not at what speed setting.
-
-To start: the game is the CD version, SCI1.1 (`docs/design/dos-design/sweeps.md`, "Space Quest IV", says how it is run, headless too). First find WHO DRAWS the pointer -- `utils/w16/mouse16.c`'s INT 33h cursor (09h sets its shape, 10h hides it in an area, `f10()`) or the game's own video driver writing the VGA -- since that decides where to look: a cursor hidden and shown again round the game's own drawing, or a frame shown while the game is between erasing and drawing it. A look at several frames in a row while the pointer moves tells the two apart: a missing part that follows the pointer's direction, or bands at the height the screen was being read. Then compare with the 6.22 VM or DOSBox: SCI's own pointer flickers on a real VGA too, if less.
-
 ### RESTART ALL CAN LEAVE AN APP ON ITS OLD VERSION: IT IS ASKED TO CLOSE BEFORE ITS WINDOW IS BACK
 
 Software > Updates > Restart all restarts the desktop, then the apps that outlived it. `ask_owed()` (`software_stale.c`) means to ask each one "once its window is on the new desktop" and tries again while nobody was asked -- but `uapp_request_close_pid()` answers 1 for "sent", never "a window was found". Asked too early, the compositor logs `wm: end task pid 69: asked 0 window(s)`, Software takes it as asked, waits five seconds and says the app is still open. Seen with eight guests running side by side; two runs alone passed. A fix needs the compositor's answer: the number of windows asked, or a request that waits for the window.

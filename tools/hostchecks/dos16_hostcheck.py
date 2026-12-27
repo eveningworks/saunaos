@@ -75,7 +75,7 @@ What it asserts:
     pictures, taken at the retrace as the window's are, never lack it
   - REDUCE FLICKER (dos16.c's dos16_steady()): samples/dos/blinkbox.asm's box, gone for 2 retraces of
     every 6, is in every picture with it on; Auto finds that program out and leaves alone a busy picture
-    with the same blink in it and a slow blink, which still shows with it on; and a line changing at every retrace goes on changing
+    with the same blink in it, any blink while the mouse moves (a drawn pointer's own signature) and a slow blink, which still shows with it on; and a line changing at every retrace goes on changing
   - TEXT AT A000 (vgacard16.c's is_text_at_a000()): tools/w16/dos/oddeven.asm, mode 3's cells read
     through odd/even's view at A000 with 07h and 06h in the graphics controller's register 6, as
     WIN386's VDD saves a DOS window's text, and one written there found at B800
@@ -909,6 +909,8 @@ CONTROLS = [
     ("reduce flicker's Auto never finds one", "dos16.c", "    return k->found;\n}\n#undef STEADY", "    return k->found = 0;\n}\n#undef STEADY",
      "steady"),
     ("reduce flicker's Auto takes any change for a blink", "dos16.c", "k->back * 8ull >= k->went * 7ull", "1", "steady"),
+    ("reduce flicker's Auto judges while the mouse moves", "dos16.c", "    int moved = d->mouse_moved;", "    int moved = 0;", "steady"),
+    ("a locked mouse's motion is not told to reduce flicker", "mouse16.c", "    if (dx || dy) d->mouse_moved = 1;\n", "", "steady"),
     ("reduce flicker's Auto counts no returns", "dos16.c", "k->back_pics >= DOS16_STEADY_PICS / 8 && k->back * 8ull >= k->went * 7ull",
      "1", "steady"),
     ("a CD-ROM drive takes a file made", "dosfs16.c", "return !e && creating && w16_drive_is_cd(f[0]) ? E_ACCESS : e;",
@@ -1911,10 +1913,11 @@ def steady_checks(exe, path, tmp):
     how often the restless line changed, and whether Auto found the program blinking what it draws."""
     fails = []
 
-    def run(tail, mode):
+    def run(tail, mode, mouse=""):
         ppm = os.path.join(tmp, "blinkbox.ppm")
         out = subprocess.run([exe, "run", path, *([tail] if tail else []), "--ms", "7000", "--every", "1", "--ppm", ppm,
-                              *(["--steady", mode] if mode else [])], capture_output=True, text=True, errors="replace").stdout
+                              *(["--steady", mode] if mode else []), *(["--mouse", mouse] if mouse else [])],
+                             capture_output=True, text=True, errors="replace").stdout
         frames = [px for w, px in read_ppms(ppm) if w == 320] if os.path.exists(ppm) else []
         box, line = (100 * 320 + 160) * 3, (130 * 320 + 160) * 3
         gone = [i for i, px in enumerate(frames) if px[box:box + 3] != b"\xff\xff\xff"]
@@ -1935,6 +1938,14 @@ def steady_checks(exe, path, tmp):
     ran, found, gone, _, n = run("", "auto")
     check(ran and found and gone and gone[-1] < n // 2, f"auto: found {found}, the box last missing in picture "
                                                         f"{gone[-1] if gone else None} of {n}")
+    # The same blink with the mouse never still for a second, by position and locked, then left alone from 3 s.
+    for how, step in (("over the window", "at {x} 50 320 200"), ("locked", "move {d} 0")):
+        def moves(end):
+            return ";".join(f"{ms} " + step.format(x=100 + i % 2 * 9, d=(-9, 9)[i % 2]) for i, ms in enumerate(range(5, end, 100)))
+        ran, found, gone, _, n = run("", "auto", moves(7000))
+        check(ran and not found and len(gone) > n // 5, f"auto does not judge while the mouse moves ({how}): found {found}")
+        ran, found, gone, _, n = run("", "auto", moves(3000))
+        check(ran and found, f"...and does once it is still ({how}): found {found}")
     ran, found, gone, _, n = run("s", "auto")
     check(ran and not found and len(gone) > n // 3, f"auto leaves a slow blink alone: found {found}, {len(gone)} of {n} without the box")
     ran, found, gone, _, n = run("b", "auto")

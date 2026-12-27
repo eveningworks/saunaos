@@ -363,6 +363,7 @@ void mouse16_at(struct dos16 *d, int x, int y, int w, int h) {
     int pdx = px - m->ps2_px, pdy = py - m->ps2_py;
     m->ps2_px = (int16_t)px;
     m->ps2_py = (int16_t)py;
+    if (pdx || pdy) d->mouse_moved = 1;
     if (m->win) { pend_move(d, pdx, pdy); return; }
     moved(d, nx, ny, (nx - m->x) * m->ratio_x / 8, (ny - m->y) * m->ratio_y / 8, pdx, pdy);
 }
@@ -384,6 +385,7 @@ static void rel_move(struct dos16 *d, int dx, int dy, int ps2) {
 }
 
 void mouse16_move(struct dos16 *d, int dx, int dy) {
+    if (dx || dy) d->mouse_moved = 1;
     if (d->mouse.win) pend_move(d, dx, dy);
     else rel_move(d, dx, dy, 1);
 }

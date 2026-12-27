@@ -585,7 +585,7 @@ static void *cpu_main(void *arg) {
         if (shot && (card || st != DOS16_RUNNING)) dos16_snapshot(&g.d, &s);   // else the retrace's, in `s` already
         // Reduce flicker, on the retraces' pictures: not the 3D card's, nor the program's last.
         if (at_retrace && shot && !card && st == DOS16_RUNNING &&
-            dos16_steady(&g.steady, &s, (enum dos16_steady_mode)g.steady_mode))
+            dos16_steady(&g.steady, &g.d, &s, (enum dos16_steady_mode)g.steady_mode))
             uapp_post(g.a, POST_STEADY, (int)g.runs);
         int changed = shot && !dos16_screen_same(&s, &g.shot);
         w16_stats_leave();

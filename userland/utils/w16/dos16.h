@@ -536,6 +536,7 @@ struct dos16 {
     uint64_t pic_due;
     uint8_t pic_ready;          // taken, and not yet collected (dos16_picture_taken())
     uint8_t cmos_index;
+    uint8_t mouse_moved;        // the mouse has moved since dos16_steady() last looked
     struct vga16 vga;
     uint8_t vga_away;           // INT 10h runs for a virtual machine without the screen: `vga` is put back after it
     struct vbe16 vbe;
@@ -684,6 +685,8 @@ int dos16_screen_same(const struct dos16_screen *a, const struct dos16_screen *b
 // AUTO LEAVES THE PICTURE ALONE UNTIL THE PROGRAM IS SEEN DOING THAT: over DOS16_STEADY_PICS pictures,
 // 7/8 of the pixels that went came back as they were (Sopwith 0.9 and up; DOOM, Keen 4 and the rest at
 // their own speed 0.3 at most -- docs/decisions/gui-w16.md). Then it is on until dos16_steady_free().
+// A second the mouse moves in does not count: a pointer the program draws covers what is under it for a
+// retrace or two, the same signature, and the filter would hide the pointer's leading part.
 #define DOS16_STEADY_HOLD 3
 #define DOS16_STEADY_PICS 70                    // a second
 #define DOS16_STEADY_AUTO_MAX (640u * 350u)     // no program of a larger mode draws in the open so
@@ -698,7 +701,7 @@ struct dos16_steady {
     uint32_t went, back;        // ...and its pixels: gone from what was shown, and come back in time
 };
 // 1 when Auto has just found the program doing it, else 0.
-int dos16_steady(struct dos16_steady *k, struct dos16_screen *s, enum dos16_steady_mode mode);
+int dos16_steady(struct dos16_steady *k, struct dos16 *d, struct dos16_screen *s, enum dos16_steady_mode mode);
 void dos16_steady_free(struct dos16_steady *k);
 
 // Reserve the arena (once) and build a powered-on machine: the IVT with a stub

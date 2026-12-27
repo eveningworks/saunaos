@@ -763,7 +763,9 @@ void dos16_steady_free(struct dos16_steady *k) {
         } \
     } while (0)
 
-int dos16_steady(struct dos16_steady *k, struct dos16_screen *s, enum dos16_steady_mode mode) {
+int dos16_steady(struct dos16_steady *k, struct dos16 *d, struct dos16_screen *s, enum dos16_steady_mode mode) {
+    int moved = d->mouse_moved;
+    d->mouse_moved = 0;
     size_t n = (size_t)s->w * s->h, px = s->gfx == 2 ? sizeof *s->rgb : sizeof *s->idx;
     int on = mode == DOS16_STEADY_ON || (mode == DOS16_STEADY_AUTO && k->found);
     if (!s->gfx || !n || mode == DOS16_STEADY_OFF || (!on && (s->gfx == 2 || n > DOS16_STEADY_AUTO_MAX))) {
@@ -787,6 +789,11 @@ int dos16_steady(struct dos16_steady *k, struct dos16_screen *s, enum dos16_stea
     else STEADY((uint8_t *)k->shown, s->idx);
     if (on) {
         memcpy(s->idx, k->shown, n * px);
+        return 0;
+    }
+    if (moved) {                                      // the second starts over
+        k->pics = k->back_pics = 0;
+        k->went = k->back = 0;
         return 0;
     }
     k->went += went, k->back += back;

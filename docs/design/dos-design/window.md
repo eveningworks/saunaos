@@ -887,6 +887,7 @@ that probably need it", which Auto answers without a list of games.
 - **Where**: View > Reduce flicker (Auto, On, Off), Retro Launcher's row under Mouse, and
   `dos16_check run ... --every 1 --steady on|auto`.
 - **Known limit**: while the picture scrolls, the scrolling hides the signature (Sopwith in flight scores
-  0.2, as DOOM does), so Auto waits for a second with the view still.
+  0.2, as DOOM does), so Auto waits for a second with the view still -- and with the mouse still, or a
+  pointer the game draws passes for a blink (`mouse_moved`; Space Quest IV, `docs/decisions/gui-w16.md`).
 - **Tests**: `samples/dos/blinkbox.asm`, a box gone for 2 retraces of 6 over a line that changes at every
-  one (`dos16_hostcheck.py`'s `steady`, five controls; `dos16_window_test.py`'s `reduce_flicker`).
+  one (`dos16_hostcheck.py`'s `steady`, with its controls; `dos16_window_test.py`'s `reduce_flicker`).
