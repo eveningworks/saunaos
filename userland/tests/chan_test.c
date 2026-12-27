@@ -362,6 +362,17 @@ int main(int argc, char **argv) {
         int a2 = uchan_client_server_alive(&to);
         utest_checkf(a1 && a2 && to.alive_shm != 0,
                      "...which is alive, the second answer from the counter (%u)", to.alive_shm);
+        // A kick puts nothing in the inbox: only the mark shows it.
+        uint32_t mark = uchan_client_mark(&to);
+        uchan_client_kick(&to);
+        unsigned long long from = sys_monotonic_ns();
+        uchan_client_wait_since(&to, mark, 20000);
+        unsigned long long ms = (sys_monotonic_ns() - from) / 1000000ull;
+        utest_checkf(ms < 20000, "a kick between the mark and the park ends the park (%llu ms of 20000)", ms);
+        from = sys_monotonic_ns();
+        uchan_client_wait_since(&to, uchan_client_mark(&to), 50);
+        ms = (sys_monotonic_ns() - from) / 1000000ull;
+        utest_checkf(ms >= 40, "...and one before the mark does not (%llu ms of 50)", ms);
         sys_kill(srv, SIGKILL);
         sys_waitpid(srv, &code);
         utest_check(!uchan_client_server_alive(&to), "...and dead the moment it is reaped");

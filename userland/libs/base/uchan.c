@@ -507,13 +507,20 @@ int uchan_client_recv(struct uchan_client *c, void *out, unsigned long cap) {
     return 1;
 }
 
-void uchan_client_wait(struct uchan_client *c, int timeout_ms) {
+uint32_t uchan_client_mark(const struct uchan_client *c) {
+    return c->ring ? __atomic_load_n(&c->ring->in_wake, __ATOMIC_SEQ_CST) : 0;
+}
+
+void uchan_client_wait_since(struct uchan_client *c, uint32_t mark, int timeout_ms) {
     if (!c->ring || timeout_ms <= 0) return;
-    uint32_t seen = c->ring->in_wake;
-    // Sampled BEFORE the emptiness test, so a message landing between
-    // the two moves the word and the wait returns at once.
     if (c->ring->in_head != c->ring->in_tail) return;
-    sys_futex_wait((void *)&c->ring->in_wake, seen, timeout_ms);
+    sys_futex_wait((void *)&c->ring->in_wake, mark, timeout_ms);
+}
+
+void uchan_client_wait(struct uchan_client *c, int timeout_ms) {
+    // The mark is taken BEFORE the emptiness test, so a message landing
+    // between the two moves the word and the wait returns at once.
+    uchan_client_wait_since(c, uchan_client_mark(c), timeout_ms);
 }
 
 void uchan_client_kick(struct uchan_client *c) {

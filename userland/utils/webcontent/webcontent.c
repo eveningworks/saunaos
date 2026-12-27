@@ -246,13 +246,18 @@ int main(int argc, char **argv) {
     static char buf[UBULK_REC_MAX];
     unsigned long long last_check = sys_monotonic_ns();
     while (!g_app_gone) {
+        uint32_t mark = ubulk_client_mark(&g_wc_app);   // before any look: net_watch() kicks
         struct ubulk_msg m;
         while (ubulk_client_recv(&g_wc_app, &m, buf, sizeof buf)) {
             if (m.type == WV_NAVIGATE || m.type == WV_RELOAD) apply_user_agent();
             wc_window_handle(&m);
         }
-        // Every fetcher's poll -- the network's records and the app's
-        // answers are both delivered there.
+        // The network's records, read even with no fetch open: NetSurf polls
+        // no fetcher then, and what was on its way for a response it let go
+        // of (one that became a download) would fill the ring with webnet
+        // waiting for room in it.
+        wc_net_pump();
+        // Every fetcher's poll: what the pump queued and the app's answers.
         fd_set r, w, e;
         int maxfd;
         fetch_fdset(&r, &w, &e, &maxfd);
@@ -272,7 +277,7 @@ int main(int argc, char **argv) {
             }
             if (!g_wc_has_net && g_net_service[0]) net_connect();
         }
-        ubulk_client_wait(&g_wc_app, due < 0 ? 1000 : due < 1 ? 1 : due);
+        ubulk_client_wait_since(&g_wc_app, mark, due < 0 ? 1000 : due < 1 ? 1 : due);
     }
     return 0;
 }

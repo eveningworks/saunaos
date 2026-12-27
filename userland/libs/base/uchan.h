@@ -223,6 +223,13 @@ int uchan_client_pending(const struct uchan_client *c);
 // until somebody happened to send).
 void uchan_client_wait(struct uchan_client *c, int timeout_ms);
 
+// For a loop another thread kicks. A kick leaves nothing in the inbox, so
+// one landing after the loop looked for the other thread's work and before
+// the park above would be slept through: take uchan_client_mark() BEFORE
+// looking, and this park returns at once if anything has moved since.
+uint32_t uchan_client_mark(const struct uchan_client *c);
+void uchan_client_wait_since(struct uchan_client *c, uint32_t mark, int timeout_ms);
+
 // Wakes a thread parked in uchan_client_wait() from ANOTHER thread of
 // the same process. The one thing a worker may do to the loop.
 void uchan_client_kick(struct uchan_client *c);

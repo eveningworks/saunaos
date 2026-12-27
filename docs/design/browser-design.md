@@ -482,7 +482,9 @@ Chosen 2026-10-13 (the Browser stage 5 canvas and two question rounds).
   connection pool, the cookie jar (`net/ucookie.h`, RFC 6265, MIT --
   amending the earlier "cookies in the app" line), the certificate
   exceptions and the downloads, so a download outlives the tab that
-  started it. Content processes and the app are its clients. A webview
+  started it. Content processes and the app are its clients; a content
+  process reads its ring on every turn of its loop, fetch or no fetch,
+  because webnet waits for room in a full one. A webview
   with no network process (Help, release notes) reaches only local
   schemes; a click on an http(s) link there is handed to the app.
 

@@ -1769,7 +1769,11 @@ int uapp_pump(struct uapp *a, int timeout_ms) {
         // or a caret flip would; -1 is uapp_run()'s park, which has none.
         uint64_t deadline = timeout_ms > 0
             ? sys_monotonic_ns() / 1000000ull + (uint64_t)timeout_ms : 0;
-        while (!uchan_client_pending(&g_wmchan) && g_post_head == g_post_tail) {
+        for (;;) {
+            // BEFORE the look at the posts: a worker's post landing after
+            // it moves this, and the park below returns at once.
+            uint32_t mark = uchan_client_mark(&g_wmchan);
+            if (uchan_client_pending(&g_wmchan) || g_post_head != g_post_tail) break;
             // ONE FRAME while something animates (ui/uui_anim.h), the
             // long park otherwise -- and the frame's wake is not "a whole
             // wait with nobody there", so the liveness check below stays
@@ -1804,7 +1808,7 @@ int uapp_pump(struct uapp *a, int timeout_ms) {
                 if (tick == 0) break;
                 if (tick < wait) wait = tick;
             }
-            uchan_client_wait(&g_wmchan, wait);
+            uchan_client_wait_since(&g_wmchan, mark, wait);
             if (g_diag_name) udiag_serve(g_diag_name, g_diag_answer);
             if (uchan_client_pending(&g_wmchan) || g_post_head != g_post_tail) break;
             if (animating) break;

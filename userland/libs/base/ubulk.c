@@ -168,10 +168,16 @@ int ubulk_client_recv(struct ubulk_client *c, struct ubulk_msg *m, void *buf, ui
     return 1;
 }
 
-void ubulk_client_wait(struct ubulk_client *c, int timeout_ms) {
+uint32_t ubulk_client_mark(const struct ubulk_client *c) { return uchan_client_mark(&c->ch); }
+
+void ubulk_client_wait_since(struct ubulk_client *c, uint32_t mark, int timeout_ms) {
     if (!c->pg) { sys_sleep_ms(timeout_ms); return; }
     if (c->pg->down.head != c->pg->down.tail) return;
-    uchan_client_wait(&c->ch, timeout_ms);
+    uchan_client_wait_since(&c->ch, mark, timeout_ms);
+}
+
+void ubulk_client_wait(struct ubulk_client *c, int timeout_ms) {
+    ubulk_client_wait_since(c, ubulk_client_mark(c), timeout_ms);
 }
 
 int ubulk_client_wait_change(struct ubulk_client *c, uint32_t *seen, int timeout_ms) {

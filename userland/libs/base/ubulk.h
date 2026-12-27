@@ -95,6 +95,10 @@ int  ubulk_client_recv(struct ubulk_client *c, struct ubulk_msg *m, void *buf, u
 
 // Parks until the server rings, another thread kicks, or `timeout_ms`.
 void ubulk_client_wait(struct ubulk_client *c, int timeout_ms);
+// The same for a loop another thread kicks (base/uchan.h): the mark is
+// taken before the loop looks for that thread's work.
+uint32_t ubulk_client_mark(const struct ubulk_client *c);
+void ubulk_client_wait_since(struct ubulk_client *c, uint32_t mark, int timeout_ms);
 // For a WATCHER THREAD beside a loop that parks on something else: parks
 // until the server has rung since `*seen` was taken (returning at once if
 // it already has), and updates `*seen`. 1 if it rang. Reads nothing, so
