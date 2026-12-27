@@ -368,6 +368,20 @@ A NEW `/tests` OR `/bin` BINARY CAN FAIL TO REACH `disk.img` WITHOUT `make clean
 
 **`sleep_test`'s "a 200ms sleep is not wildly long" failed once inside a full `preflight.sh`** (2026-12-01, 6c5ad8d4 plus the `sa_mask` change, which this test does not reach): asked 200 ms, slept 266 ms, against its `SLACK_MS`. 1 run in 4 on that tree -- `usertest_run.py -k sleep_test` passed 3 of 3 straight after. A TCG guest losing the host for ~60 ms is a candidate, not established. **AGAIN 2026-12-02 at d0311cdf: 269 ms, 1 run in 6** of the gate with its ring-3 shards beside the boot smoke test (two more guests on the host).
 
+### `[mm]`'s "pmm frame refcount frees on the last drop" FAILED 1 `ktest_run` IN 12
+
+In preflight's full run: `pmm_free_frames()` expected 30027, got 30011, at
+the comparison after the last drop; the one a few lines above it, after the
+first drop, was right. The frame's own count and its bit in the map were
+asserted right in between. Then 3 full runs and 8 of `--suite mm` passed on
+the same build, and no run recorded before it has this failure.
+
+The count is the whole machine's, so 16 frames taken by anything else in
+those few instructions would read the same; that is a guess, and who took
+them was not seen. The one kernel change since the last green run was
+`kernel/lib/kcrc.c`, which allocates nothing. Not registered for a retry: it
+is a check for leaks.
+
 ### `[fs]`'s "a nowait read answers from the disk cache..." FAILED 1 `ktest_run`
 
 **`[fs]`'s "a nowait read answers from the disk cache, and declines on a miss without the disk" FAILED 1 `ktest_run` (2026-12-03 at aa225067, a docs-only commit over a w16 change -- no kernel code; first seen 2026-12-02 at d0311cdf, beside three other guests in a trial of the faster gate)**: `FAIL: again` at `kernel/fs/tfs3_test.c`, the lock-free read straight after a locked one not answering its 64 bytes -- declined, or the block gone from the cache in between. The run before at the same kernel was clean. Cause NOT established; suspected, not shown: a desktop process holding the mount's lock exclusively, or evicting the block, in that window. **AGAIN 2026-12-03 over 440bbed7** (the DOS prompt's polish, ring-3 only): the same `again`, 1 gate run in 2 on that tree -- `ktest_run.py` straight after passed (1384/1384). **AGAIN 2026-12-03 at 8b1c3e1d** (w16's FCB calls, ring-3 only): 1 gate run in 2, `ktest_run.py` alone straight after passed (1384/1384). **AGAIN 2026-12-07 at 149155a4** (w16's HIMEM offer, HELP paging, the DOS cursor -- ring-3 only): the same `again` in preflight, `ktest_run.py` alone straight after passed (1388/1388). **AGAIN 2026-12-10 at 5fe26bf6** (Retro Launcher's helper rule, ring-3 only): the same `again` in preflight; then 11 of 11 `ktest_run.py --suite fs` and 3 of 3 full `ktest_run.py` (three guests at once) clean on the same image. **AGAIN 2026-12-10 at 58419a4e** (Retro Launcher's sidebar drags, ring-3 only): the same `again` in preflight AND its one flake retry -- the first double; the next preflight on the same commit passed. 4 of the last 20 `ktest_run`s by `test_history.py` ("history:" line). 3 of 1305 recorded `ktest_run`s by `test_history.py --flaky 30`, every sighting at a change with no kernel code (`retry: ktest_run: a nowait read answers from the disk cache, and declines on a miss without the disk`).
