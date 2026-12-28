@@ -148,3 +148,11 @@ KTEST("kpath", "a path too long is rejected, not truncated") {
     struct kpath_scratch tsc = { tiny, sizeof tiny };
     KTEST_ASSERT_EQ(k_path_normalize("/a/b", b, sizeof b, &tsc), 0);
 }
+
+KTEST("kpath", "the scratch sized for one letter resolves one letter") {
+    char b[8];
+    char sbuf[KPATH_SCRATCH_FOR(1)];
+    struct kpath_scratch sc = { sbuf, sizeof sbuf };
+    KTEST_ASSERT(k_path_resolve("/", "f", b, sizeof b, &sc));
+    KTEST_ASSERT(eq(b, "/f"));
+}

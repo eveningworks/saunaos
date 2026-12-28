@@ -59,9 +59,12 @@ struct kpath_scratch {
     size_t cap;
 };
 
+// The least scratch there is, however short the paths.
+#define KPATH_SCRATCH_MIN 8u
+
 // What a scratch must hold to resolve two paths each bounded by `n`:
-// base + '/' + input + NUL.
-#define KPATH_SCRATCH_FOR(n) (2u * (n) + 2u)
+// base + '/' + input + NUL, and never less than the least.
+#define KPATH_SCRATCH_FOR(n) (2u * (n) + KPATH_SCRATCH_MIN)
 
 // Collapses "." and ".." segments, duplicate and trailing slashes:
 // "/a/./b/../c" -> "/a/c", "//a//" -> "/a". `path` must be absolute

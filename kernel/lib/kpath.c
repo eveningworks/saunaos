@@ -76,11 +76,8 @@ static int normalize_in_place(char *scratch, char *out, size_t cap) {
     return 1;
 }
 
-// A scratch of at least two segments plus separators -- anything
-// smaller cannot hold even "/" joined to a name, and a caller that
-// passes one is a bug worth failing on rather than truncating into.
-#define KPATH_SCRATCH_MIN 8
-
+// Anything smaller than KPATH_SCRATCH_MIN is a caller's bug, worth failing on
+// rather than truncating into.
 static int scratch_ok(const struct kpath_scratch *s) {
     return s && s->buf && s->cap >= KPATH_SCRATCH_MIN;
 }
