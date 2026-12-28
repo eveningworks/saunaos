@@ -55,6 +55,14 @@ static int cancel_now(void *ctx, const char *path, uint64_t done, uint64_t total
     return 0;
 }
 
+// Cancels too, once it has seen where the file being replaced went.
+static int g_beside;
+static int look_beside(void *ctx, const char *path, uint64_t done, uint64_t total) {
+    (void)ctx; (void)path; (void)done; (void)total;
+    g_beside = exists(".b.txt.replaced");
+    return 0;
+}
+
 // Merge a folder onto its namesake, skip every file that is already there.
 static int skip_files(void *ctx, const char *src, const char *dst, char *newname, int cap) {
     (void)ctx; (void)dst; (void)newname; (void)cap;
@@ -130,6 +138,18 @@ int main(void) {
     utest_checkf(r == UFILEOP_CANCELLED && holds(DIR "/b.txt", "old"),
                  "a cancelled replace keeps the old file's bytes (r=%d)", r);
     utest_check(!exists(DIR "/.b.txt.replaced"), "...and leaves no set-aside copy");
+
+    // The same by a bare name, as `cp c.txt b.txt` gives it: the set-aside is
+    // beside the file, not in the root folder, where only root on that very
+    // disk could have put it.
+    char was[256];
+    if (getcwd(was, sizeof was) && chdir(DIR) == 0) {
+        struct ufileop_policy look = { .on_progress = look_beside };
+        r = ufileop_copy("c.txt", "b.txt", &g_s, &look);
+        utest_checkf(r == UFILEOP_CANCELLED && holds("b.txt", "old") && g_beside && !exists(".b.txt.replaced"),
+                     "...and one named without its folder is set aside beside it (r=%d, beside %d)", r, g_beside);
+        chdir(was);
+    }
 
     // A MERGE-MOVE KEEPS WHAT WAS SKIPPED: a folder moved onto one of its
     // name merges, and a file skipped at its conflict stays in the source

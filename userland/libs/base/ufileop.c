@@ -215,6 +215,12 @@ int ufileop_unique_name(const char *dir, const char *name, char *out, int cap) {
     return 0;
 }
 
+// Where `path` is, for a name beside it. A bare name (`cp x f`) is in the
+// current folder; upath_dirname() answers "/" for one.
+static char *folder_of(const char *path) {
+    return strchr(path, '/') ? upath_dirname(path) : strdup(".");
+}
+
 // The decision for a destination that exists, resolved into the path to
 // actually write. Returns the enum; on RENAME `*dst` (heap) is replaced.
 static int resolve_conflict(struct ufileop *s, const struct ufileop_policy *p,
@@ -233,7 +239,7 @@ static int resolve_conflict(struct ufileop *s, const struct ufileop_policy *p,
         report(s, p, *dst, EINVAL);
         return UFILEOP_SKIP;
     }
-    char *dir = upath_dirname(*dst), *to = dir ? upath_join(dir, newname) : 0;
+    char *dir = folder_of(*dst), *to = dir ? upath_join(dir, newname) : 0;
     free(dir);
     if (!to) { report(s, p, *dst, ENOMEM); return UFILEOP_SKIP; }
     free(*dst);
@@ -247,7 +253,7 @@ static int resolve_conflict(struct ufileop *s, const struct ufileop_policy *p,
 // NULL when there is no such name to be had or the rename fails -- the
 // caller deletes whatever a non-NULL answer names.
 static char *set_aside(const char *dst) {
-    char *dir = upath_dirname(dst), *name = 0, *out = 0;
+    char *dir = folder_of(dst), *name = 0, *out = 0;
     char uniq[ULIST_NAME_MAX];
     struct sys_stat st;
     if (dir && asprintf(&name, ".%s.replaced", k_path_basename(dst)) >= 0)
