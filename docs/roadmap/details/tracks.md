@@ -46,9 +46,11 @@ is small and follows the conventions from its first line.
   entry-counting d_off that a deletion shifts. Left out on purpose:
   `sort -V/-M/-R`, external sorting, `find -regex/-perm/-user`, setting
   the clock.
-- [ ] **Working on the box.** `diff` (unified output, Myers), `cmp`,
-  `patch` (unified input) -- enough to edit and rebuild a program without
-  leaving SaunaOS. `sed` was here until it shipped on 2026-12-28.
+- [x] **Working on the box.** DONE 2026-12-28: `diff` (plain and unified,
+  folders, what to ignore), `cmp` and `patch` (offsets, fuzz, rejects, git's
+  renames and modes), so a change can be made, kept and sent on without
+  leaving SaunaOS. The comparing is libbase's `udiff.h`, for an app that shows
+  two versions. Left out: the context and ed forms, `diff3`, `sdiff`.
 - [x] **Archives.** DONE 2026-12-24: `tar`, `gzip`, `gunzip`, `zip` and
   `unzip`. The library under them (`utar.h`, `uzip.h`, `uinflate.h`) dropped
   modes and dates, took no pipe and passed over long names unsaid; it keeps

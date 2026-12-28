@@ -12,6 +12,7 @@
 // takes no more, and uappend_take() says so. Over a buffer that is already
 // there it is K_TEXT_OVER() (kappend.h).
 
+#include <stdio.h>
 #include "kappend.h"
 #ifdef __cplusplus
 extern "C" {
@@ -24,6 +25,9 @@ void uappend_grow(struct k_text *t);
 char *uappend_take(struct k_text *t);
 // Drops an unfinished one.
 void uappend_free(struct k_text *t);
+// Everything left to read in `f`, added to a GROWING text: a pipe, or a file of
+// any size. 1, or 0 with errno.
+int uappend_stream(struct k_text *t, FILE *f);
 
 #ifdef __cplusplus
 }

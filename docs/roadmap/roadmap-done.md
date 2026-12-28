@@ -362,6 +362,7 @@ them by title.
 - [x] Archives: `tar`, `gzip`/`gunzip`, `zip`/`unzip`, with modes and dates kept, pipes, and a deflate near gzip's size
 - [x] ~~`tosh` runs whole `sh` scripts itself, with shell and exported variables kept apart~~ DONE 2026-12-28 -- POSIX's `sh` plus `local`
 - [x] What other people's scripts call: `sed`, `expr`, `od`, `tput`, and `grep` reading basic patterns as every other does
+- [x] Working on the box: `diff`, `cmp`, `patch`, checked against GNU's -- git's patches too
 
 ### SIMD & the FPU
 

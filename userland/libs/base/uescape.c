@@ -59,3 +59,45 @@ long uescape_url_decode(const char *s, size_t n, char *out, size_t cap) {
     out[len] = '\0';
     return (long)len;
 }
+
+static const char C_LETTER[] = "abtnvfr\"\\", C_CHAR[] = "\a\b\t\n\v\f\r\"\\";
+
+int uescape_name(struct k_text *t, const char *name) {
+    int plain = *name != '\0';
+    for (const char *p = name; *p; p++) if ((unsigned char)*p <= ' ' || *p == '"' || *p == '\\' || *p == 127) plain = 0;
+    if (plain) return k_append(t, "%s", name);
+    k_append_n(t, "\"", 1);
+    for (; *name; name++) {
+        const char *at = strchr(C_CHAR, *name);
+        if (at) k_append(t, "\\%c", C_LETTER[at - C_CHAR]);
+        else if ((unsigned char)*name < ' ' || *name == 127) k_append(t, "\\%03o", (unsigned)(unsigned char)*name);
+        else k_append_n(t, name, 1);
+    }
+    return k_append_n(t, "\"", 1);
+}
+
+const char *uescape_name_read(struct k_text *t, const char *s, const char *stop) {
+    if (*s != '"') {
+        size_t n = strcspn(s, stop);
+        k_append_n(t, s, n);
+        return s + n;
+    }
+    for (s++; *s != '"'; s++) {
+        if (!*s) return 0;
+        char c = *s;
+        if (c == '\\') {
+            const char *at = *++s ? strchr(C_LETTER, *s) : 0;
+            if (at) {
+                c = C_CHAR[at - C_LETTER];
+            } else {
+                int v = 0, n = 0;
+                while (n < 3 && s[n] >= '0' && s[n] <= '7') v = v * 8 + (s[n++] - '0');
+                if (n < 3 || v > 255 || !v) return 0;      // a NUL would end the name early, after any check of it
+                s += 2;
+                c = (char)v;
+            }
+        }
+        k_append_n(t, &c, 1);
+    }
+    return s + 1;
+}

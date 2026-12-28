@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sed, expr, od, grep and tput against GNU's, on the HOST: the same scripts, the same output.
+"""sed, expr, od, grep, tput, diff, cmp and patch against GNU's, on the HOST: the same scripts, the same output.
 
 Each tool is built here from userland/utils/ over tolibc's regex, under AddressSanitizer and UBSan. Every
 case of userland/tests/scripttools.cases runs with ours on the PATH and again with the host's GNU ones: both
@@ -14,7 +14,7 @@ GNU to ask. Then random sed scripts go through both seds for a few seconds.
   python3 tools/hostchecks/scripttools_hostcheck.py --positive-control
 """
 
-RUNNER = {"covers": "sed, expr, od, grep and tput against GNU's", "gate": True}
+RUNNER = {"covers": "sed, expr, od, grep, tput, diff, cmp and patch against GNU's", "gate": True}
 
 import argparse
 import concurrent.futures
@@ -36,19 +36,30 @@ NAME = "scripttools_hostcheck"
 CASES = os.path.join(ROOT, "userland/tests/scripttools.cases")
 UTILS, REGEX = "userland/utils", "userland/libs/libc/regex.c"
 TOOLS = {"sed": ["sed/sed.c", "sed/script.c", "sed/run.c"], "expr": ["expr.c"], "od": ["od.c"], "grep": ["grep.c"],
-         "tput": ["tput.c"]}
-SHARED = ["userland/libs/base/uargs.c", "userland/libs/base/ucatfiles.c", REGEX]
+         "tput": ["tput.c"], "diff": ["diff/diff.c", "diff/show.c"], "cmp": ["cmp.c"],
+         "patch": ["patch/patch.c", "patch/read.c", "patch/apply.c"]}
+SHARED = [f"userland/libs/base/{m}.c" for m in ("uargs", "ucatfiles", "udiff", "uescape", "upath", "ureplace")] + [REGEX]
 SAN = ["-fsanitize=address,undefined", "-fno-omit-frame-pointer"]
 FLAGS = ["-std=gnu11", "-g", "-O1", "-Wall", "-Wextra", "-Wno-vla-parameter", "-D_GNU_SOURCE"]
 ENV = {"HOME": "/", "LC_ALL": "C.UTF-8", "ASAN_OPTIONS": "detect_leaks=0"}
 
 # What the tools ask of the kernel, over stdio; and no folder walk, which grep's own test on the image has.
 SYS_H = """#pragma once
+#include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdint.h>
+#include <unistd.h>
 struct rtc_time { int unused; };
 static inline void sys_print(const char *s) { fputs(s, stdout); }
+static inline int sys_open(const char *p, int flags) { return open(p, flags); }
+static inline void sys_close(int fd) { close(fd); }
+static inline int sys_errno(void) { return errno; }
 static inline void sys_eprint(const char *s) { fflush(stdout); fputs(s, stderr); }
+"""
+UNISTD_H = """#pragma once
+#include_next <unistd.h>
+static inline int pledge(const char *keep, const char *none) { (void)keep; (void)none; return 0; }
 """
 NOWALK = """#include "base/uwalk.h"
 int uwalk_begin(struct uwalk *w, const char *root) { (void)w; (void)root; return 0; }
@@ -62,7 +73,7 @@ CONTROLS = [
     ("sed: a range by lines never closes", "userland/utils/sed/run.c", "if (g_line >= c->end) c->range", "if (0) c->range"),
     ("sed: D reads a new line", "userland/utils/sed/run.c", "if (then != KEEP_SPACE) {", "if (1) {"),
     ("sed: the missing newline is not owed", "userland/utils/sed/sed.c", "    else o->missing = 1;\n", ""),
-    ("sed: -i forgets the mode", "userland/utils/sed/sed.c", "g_st.st_mode & 07777", "0600"),
+    ("sed: -i forgets the mode", "userland/libs/base/ureplace.c", "st->st_mode & 07777", "0600"),
     ("sed: a bracket ends at the delimiter", "userland/utils/sed/script.c", "        if (c == '[') {", "        if (0) {"),
     ("expr: | works out both sides", "userland/utils/expr.c", "char *r = both(live && no);", "char *r = both(live);"),
     ("expr: a - b - c from the right", "userland/utils/expr.c", "l = arithmetic(l, product(live), op, live);",
@@ -71,6 +82,18 @@ CONTROLS = [
     ("od: a short unit keeps the line before's bytes", "userland/utils/od.c", "if (n < width) memset", "if (0) memset"),
     ("grep: extended without -E", "userland/utils/grep.c", "int bre = !o_E && !o_F;", "int bre = !!o_G;"),
     ("tput: rows from 0", "userland/utils/tput.c", 'printf("%ld", v + 1);', 'printf("%ld", v);'),
+    ("diff: -B joins a blank line to any hunk", "userland/utils/diff/show.c", "if (ignored(f, &c[k]) ? gap >= g_set.unified : gap", "if (gap"),
+    ("diff: a file only one folder has is passed over", "userland/utils/diff/diff.c", "at[1] += order >= 0;", "at[1] += 1;"),
+    ("diff: a missing newline is not said", "userland/utils/diff/show.c", "if (t->open_end && i == t->n - 1) puts", "if (0) puts"),
+    ("cmp: -i passes over the first file only", "userland/utils/cmp.c", "!skip(g_side[i].f, g_side[i].skip)", "!skip(g_side[i].f, i ? 0 : g_side[i].skip)"),
+    ("patch: .. is followed", "userland/utils/patch/patch.c", "up = n == 2 && !memcmp(q, \"..\", 2);", "up = 0;"),
+    ("patch: a dry run forgets what it did", "userland/utils/patch/patch.c", "    t->pretend = 1;", "    t->pretend = 0;"),
+    ("patch: a series is taken out first one first", "userland/utils/patch/patch.c", "o_reverse ? p.n - 1 - i : i", "i"),
+    ("patch: the backup is of the half-patched file", "userland/utils/patch/patch.c", "touched(to, 1)->kept = 1;", ""),
+    ("patch: the last rejects are the only ones", "userland/utils/patch/patch.c", "    file->rejected = 1;", ""),
+    ("patch: a copy is of the changed file", "userland/utils/patch/patch.c", "int before = s->copy && !s->uncopy;", "int before = 0;"),
+    ("patch: a rename keeps the old file", "userland/utils/patch/patch.c", "(gone || (moved && !s->copy))", "(gone)"),
+    ("patch: the patch's CRs go into the file", "userland/utils/patch/read.c", "return l->len - (g_crlf", "return l->len - (0"),
     ("regex: `^` is an anchor anywhere in a BRE", REGEX, "(ps->ere || at_start)", "(1 || at_start)"),
     ("regex: a character is a byte", REGEX, "    return kutf8_decode(p, left > 4 ? 4 : (int)left, len);",
      "    (void)left; *len = 1; return (unsigned char)*p;"),
@@ -82,14 +105,20 @@ CONTROLS = [
 def sources(tmp):
     """({tool: its sources}, the ones every tool has), with what stands in for the kernel written into tmp."""
     kernel_c, _ = hostcheck.kappend(tmp)
+    # The kernel's string.h is this one's names with a k_ before them.
+    hostcheck.write(tmp, "kpath_src/string.h", "#include <string.h>\n" + "".join(
+        f"#define k_{f} {f}\n" for f in ("strlen", "strcmp", "strrchr", "strlcpy", "memcpy", "memmove")))
+    kernel_c = kernel_c + [hostcheck.stage(tmp, "kernel/lib/kpath.c", dest="kpath_src/kpath.c")]
     shared = [os.path.join(ROOT, rel) for rel in SHARED] + kernel_c + [hostcheck.write(tmp, "nowalk.c", NOWALK)]
     return {t: [os.path.join(ROOT, UTILS, rel) for rel in rels] for t, rels in TOOLS.items()}, shared
 
 
 def compile_some(tmp, srcs, objdir, san, extra=()):
     hostcheck.write(tmp, "inc/rt/sys.h", SYS_H)
+    hostcheck.write(tmp, "inc/unistd.h", UNISTD_H)
     # Copied, not a -I of the folder: the kernel has a string.h of its own there.
-    hostcheck.stage(tmp, "kernel/include/api/kutf8.h", dest="inc/kutf8.h")
+    for name in ("kutf8.h", "kpath.h"):
+        hostcheck.stage(tmp, f"kernel/include/api/{name}", dest=f"inc/{name}")
     hostcheck.stage(tmp, "userland/libs/libc/include/regex.h", dest="inc/regex.h")
     includes = [os.path.join(tmp, "inc"), hostcheck.kappend(tmp)[1], os.path.join(ROOT, "userland/libs"), *extra]
     return dict(zip(srcs, hostcheck.compile_objects(os.path.join(tmp, objdir), srcs, flags=FLAGS + (SAN if san else []),
@@ -255,15 +284,26 @@ def fuzz(sed, seconds, seed):
     return n, fails
 
 
-def control_red(task):
-    """One rule broken in a copy: that file alone compiled again, the tools that have it linked again."""
-    control, tools, shared, objs = task
+def link_broken(tmp, control, tools, shared, objs):
+    """One rule broken in a copy: that file alone compiled again, the tools that have it linked again into
+    tmp/bin. (the folder, {tool: its sources} of those)."""
     path = os.path.join(ROOT, control[1])
+    broken = hostcheck.stage(tmp, control[1], dest=f"src/{control[1]}", edits=[control[2:4]], apply=True, tool=NAME)
+    mine = compile_some(tmp, [broken], "obj", True, extra=[os.path.dirname(path)])
+    has = {t: srcs for t, srcs in tools.items() if path in srcs + shared}
+    return link_all(tmp, has, shared, {**objs, path: mine[broken]}, True), has
+
+
+def whole(tmp):
+    """What link_broken() takes after the control: every tool compiled, once for all the controls."""
+    tools, shared = sources(tmp)
+    return tools, shared, compile_some(tmp, shared + [s for srcs in tools.values() for s in srcs], "obj", True)
+
+
+def control_red(task):
+    control, tools, shared, objs = task
     with tempfile.TemporaryDirectory(prefix="scripttools.") as tmp:
-        broken = hostcheck.stage(tmp, control[1], dest=f"src/{control[1]}", edits=[control[2:4]], apply=True, tool=NAME)
-        mine = compile_some(tmp, [broken], "obj", True, extra=[os.path.dirname(path)])
-        has = {t: srcs for t, srcs in tools.items() if path in srcs + shared}
-        ours = link_all(tmp, has, shared, {**objs, path: mine[broken]}, True)
+        ours, has = link_broken(tmp, control, tools, shared, objs)
         return compare(f"{ours}:/usr/bin:/bin", [c for c in read_cases()[1] if re.sub("^own: ", "", c[0]).split(":")[0] in has], "ours")
 
 
@@ -279,11 +319,10 @@ def main():
     if args.positive_control:
         red = 0
         with tempfile.TemporaryDirectory(prefix="scripttools.") as base:
-            tools, shared = sources(base)
-            objs = compile_some(base, shared + [s for srcs in tools.values() for s in srcs], "obj", True)
-            whole = compare(f"{link_all(base, tools, shared, objs, True)}:/usr/bin:/bin", read_cases()[1], "ours")
-            if whole:       # a case red already would make every control look red
-                sys.exit(f"{NAME}: fix this before asking what the cases can see:\n  " + "\n  ".join(whole))
+            tools, shared, objs = whole(base)
+            red_already = compare(f"{link_all(base, tools, shared, objs, True)}:/usr/bin:/bin", read_cases()[1], "ours")
+            if red_already:       # it would make every control look red
+                sys.exit(f"{NAME}: fix this before asking what the cases can see:\n  " + "\n  ".join(red_already))
             done = hostcheck.run_parallel(control_red, [(c, tools, shared, objs) for c in CONTROLS], workers=4)
         for c, (ok, fails, _) in zip(CONTROLS, done):
             red += bool(ok and fails)

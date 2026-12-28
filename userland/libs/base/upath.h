@@ -24,6 +24,12 @@ extern "C" {
 // memory (errno ENOMEM).
 char *upath_join(const char *dir, const char *name);
 
+// The folder `path` and every one above it that is not there yet (`mkdir -p`).
+// A folder already there is accepted, anything else in the way fails as mkdir()
+// would. 0, or -1 with errno. `*made` (NULL: not asked) says whether the last
+// one was made here, not found.
+int upath_mkdirs(const char *path, int *made);
+
 // Everything before the last component, as k_path_dirname() answers it
 // ("/a/b" -> "/a", "x" -> "/"). NULL only when out of memory.
 char *upath_dirname(const char *path);

@@ -30,7 +30,7 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 2 -- memory](#phase-2----memory) | 10 | 29 |
 | [Phase 3 -- the process model](#phase-3----the-process-model) | 22 | 56 |
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 89 |
-| [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 17 | 10 |
+| [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 16 | 11 |
 | [Storage](#storage) | 98 | 88 |
 | [The GUI](#the-gui) | 274 | 474 |
 | [Hardware](#hardware) | 133 | 211 |
@@ -39,7 +39,7 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 49 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **718** | **1213** |
+| **Total** | **717** | **1214** |
 <!-- END at-a-glance -->
 
 
@@ -270,16 +270,15 @@ Ordered within each track, unordered between them.
 - [ ] A ceiling test for each hot path found, as `tests/settingcost_test` does for one setting -- counted, never timed
 
 ### Command-line tools
-**Status (2026-12-28; `cli:`, `top:`, `tosh:`, `rescue:`):** last shipped: `sed`, `expr`, `od` and `tput`, checked against GNU's, and `grep` takes basic patterns; before it `tosh` runs `sh` scripts itself. Next: not picked -- the items below.
+**Status (2026-12-28; `cli:`, `top:`, `tosh:`, `rescue:`):** last shipped: `diff`, `cmp` and `patch`, checked against GNU's; before it `sed`, `expr`, `od` and `tput`, and `grep` takes basic patterns. Next: not picked -- the items below.
 
-- [ ] Working on the box: `diff`, `cmp`, `patch` -- gcc and make already run here
 - [ ] `awk`: the one tool other people's scripts call that there is none of -- a language of its own, over tolibc's `<regex.h>`
 - [ ] `netstat`: which sockets are open and whose -- needs a query class for sockets first
 - [ ] `traceroute` -- an ICMP error that arrives is dropped, so nothing tells the sender which hop answered
 - [ ] An `ssh` client
 - [ ] Find in `edit`, as `less` has it
 
-*8 done -- [roadmap-done.md](roadmap-done.md#command-line-tools)*
+*9 done -- [roadmap-done.md](roadmap-done.md#command-line-tools)*
 
 ### SIMD & the FPU
 **Needs:** nothing -- SSE2 is on for ring 3 and FXSAVE carries it across a switch; an AVX2 path needs the XSAVE item first.

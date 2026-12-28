@@ -25,6 +25,32 @@ char *upath_join(const char *dir, const char *name) {
     return p;
 }
 
+int upath_mkdirs(const char *path, int *made) {
+    size_t n = strlen(path);
+    if (!n) { errno = ENOENT; return -1; }   // as plain mkdir("") answers
+    char *p = malloc(n + 1);
+    if (!p) { errno = ENOMEM; return -1; }
+    memcpy(p, path, n + 1);
+    // "a/b/" would try a/b twice, the second answering EEXIST.
+    while (n > 1 && p[n - 1] == '/') p[--n] = '\0';
+    int rc = 0, last = 0;
+    for (size_t i = 1; i <= n && !rc; i++) {
+        if (p[i] != '/' && p[i] != '\0') continue;
+        char c = p[i];
+        p[i] = '\0';
+        last = mkdir(p, 0755) == 0;
+        if (!last) {
+            int e = errno;   // stat() would leave its own
+            struct stat st;
+            if (stat(p, &st) != 0 || !S_ISDIR(st.st_mode)) { errno = e; rc = -1; }
+        }
+        p[i] = c;
+    }
+    free(p);
+    if (made) *made = last;
+    return rc;
+}
+
 char *upath_dirname(const char *path) {
     size_t cap = strlen(path) + 2;   // "/" for a bare name
     char *p = malloc(cap);

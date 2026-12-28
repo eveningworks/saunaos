@@ -917,8 +917,8 @@ the rest in the sweep. Each stays a standalone script with its own
   `--positive-control` breaks ten rules, one a copy; each must go red.
   **It says nothing of this kernel's spawn, fork and signals**:
   `/tests/toshscript_test` runs the same file on the image.
-- **`scripttools_hostcheck.py`** (gate) -- `sed`, `expr`, `od`, `grep` and
-  `tput` against GNU's. Each is built here from `userland/utils/` over
+- **`scripttools_hostcheck.py`** (gate) -- `sed`, `expr`, `od`, `grep`,
+  `tput`, `diff`, `cmp` and `patch` against GNU's. Each is built here from `userland/utils/` over
   tolibc's regex, under AddressSanitizer and UBSan, and every script of
   `userland/tests/scripttools.cases` runs with ours on the PATH and again
   with the host's: both must give the output and the status the file has. A
@@ -930,6 +930,15 @@ the rest in the sweep. Each stays a standalone script with its own
   `--positive-control` breaks a rule at a time in a copy; each must go red.
   **`/tests/scripttools_test` runs the same file on the image**, which has no
   GNU to ask.
+- **`diffpatch_hostcheck.py`** (gate) -- `diff` and `patch` on random files,
+  some four thousand in four seconds on every core (`--seconds`, `--seed`),
+  with `scripttools_hostcheck.py`'s builds. A diff must have as few changed
+  lines as GNU's `diff --minimal` and make the new file in GNU's `patch` --
+  not the same text, for among equal lines several answers are right. A patch
+  put into a file edited since must leave GNU's file, rejects, messages and
+  status; the two places GNU runs two lines together at a missing newline are
+  allowed for by name. `--positive-control` breaks a rule at a time and stops
+  at the first failure.
 - **`tz_hostcheck.py`** -- every city in `data/etc/timezones`, worked out by
   `userland/libs/libc/tz_rules.c`, against this machine's tzdata (Python's
   zoneinfo): each change of its clock for nine years ahead, and `mktime()`'s

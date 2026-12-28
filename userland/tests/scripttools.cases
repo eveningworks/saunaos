@@ -1,4 +1,4 @@
-# sed, expr, od, grep and tput as scripts use them: one case from each
+# sed, expr, od, grep, tput, diff, cmp and patch as scripts use them: one case from each
 # `#### NAME` line to the next, a script, then `---- STATUS` and the output it
 # must give. Run as a file by /bin/sh in an empty folder.
 #
@@ -647,3 +647,873 @@ COLUMNS=99 tput cols; LINES=7 tput lines; TERM=dumb tput bold; echo $?; tput -T 
 1
 -1
 ^[1m^[31m
+#### diff: the plain form
+seq 1 20 > a; sed '3d;10s/.*/ten/;18a new' a > b; diff a b; echo $?; diff a a; echo $?; diff b a
+printf 'no nl' > n; printf 'no nl\n' > m; : > e; diff n m; diff e m; diff m e; diff n e; diff - a < b; echo $?
+---- 0
+3d2
+< 3
+10c9
+< 10
+---
+> ten
+18a18
+> new
+1
+0
+2a3
+> 3
+9c10
+< ten
+---
+> 10
+18d18
+< new
+1c1
+< no nl
+\ No newline at end of file
+---
+> no nl
+0a1
+> no nl
+1d0
+< no nl
+1d0
+< no nl
+\ No newline at end of file
+2a3
+> 3
+9c10
+< ten
+---
+> 10
+18d18
+< new
+1
+#### diff: the unified form
+seq 1 30 > a; sed '3d;10s/.*/ten/;18a new' a > b; printf 'x' > n; printf 'x\n' > m; : > e
+L='--label old --label new'
+diff -u $L a b; diff -U1 $L a b; diff -U0 $L a b; diff --unified=2 $L a b; diff -u $L n m; diff -u $L e m; diff -u $L m e
+---- 1
+--- old
++++ new
+@@ -1,13 +1,12 @@
+ 1
+ 2
+-3
+ 4
+ 5
+ 6
+ 7
+ 8
+ 9
+-10
++ten
+ 11
+ 12
+ 13
+@@ -16,6 +15,7 @@
+ 16
+ 17
+ 18
++new
+ 19
+ 20
+ 21
+--- old
++++ new
+@@ -2,3 +2,2 @@
+ 2
+-3
+ 4
+@@ -9,3 +8,3 @@
+ 9
+-10
++ten
+ 11
+@@ -18,2 +17,3 @@
+ 18
++new
+ 19
+--- old
++++ new
+@@ -3 +2,0 @@
+-3
+@@ -10 +9 @@
+-10
++ten
+@@ -18,0 +18 @@
++new
+--- old
++++ new
+@@ -1,5 +1,4 @@
+ 1
+ 2
+-3
+ 4
+ 5
+@@ -8,5 +7,5 @@
+ 8
+ 9
+-10
++ten
+ 11
+ 12
+@@ -17,4 +16,5 @@
+ 17
+ 18
++new
+ 19
+ 20
+--- old
++++ new
+@@ -1 +1 @@
+-x
+\ No newline at end of file
++x
+--- old
++++ new
+@@ -0,0 +1 @@
++x
+--- old
++++ new
+@@ -1 +0,0 @@
+-x
+#### diff: names and times in the header
+printf '1\n' > 'a b'; printf '2\n' > c; TZ=UTC0; export TZ
+touch -d '2026-01-02 03:04:05' 'a b' c; diff -u 'a b' c | sed 's/05\.0* [-+][0-9]*$/05/'
+diff -uN c nosuch | sed -n 's/^\(+++ nosuch.19[67][09]\).*/\1/p'; diff c nosuch; echo $?; diff nosuch nosuch2; echo $?
+---- 0
+--- "a b"	2026-01-02 03:04:05
++++ c	2026-01-02 03:04:05
+@@ -1 +1 @@
+-1
++2
++++ nosuch	1970
+2
+2
+#### diff: what is ignored
+printf 'a  b\nc \nD\n\nend\n' > a; printf 'a b\nc\nd\nend\n' > b
+for f in -b -w -i -B -bi -wB '-b -i -B' -q '-q -b -i -B' '-s -b -i -B'; do echo "== $f"; diff $f a b; echo $?; done
+printf 'a\n  \nb\n' > c; printf 'a\nb\n' > d; diff -B c d; echo $?; diff -bB c d; echo $?
+printf '1\n2\n3\n\n4\n5\n6\n7\n8\n9\n' > e; printf '1\n2\n3\n4\n5\n6\n7\n8\nnine\n' > f; diff -uB --label x --label y e f
+printf 'X\n1\n2\n3\n4\n\n5\n' > g; printf 'Y\n1\n2\n3\n4\n5\n' > h; diff -uB --label x --label y g h
+---- 1
+== -b
+3,4c3
+< D
+< 
+---
+> d
+1
+== -w
+3,4c3
+< D
+< 
+---
+> d
+1
+== -i
+1,2c1,2
+< a  b
+< c 
+---
+> a b
+> c
+4d3
+< 
+1
+== -B
+1,4c1,3
+< a  b
+< c 
+< D
+< 
+---
+> a b
+> c
+> d
+1
+== -bi
+4d3
+< 
+1
+== -wB
+3,4c3
+< D
+< 
+---
+> d
+1
+== -b -i -B
+0
+== -q
+Files a and b differ
+1
+== -q -b -i -B
+0
+== -s -b -i -B
+Files a and b are identical
+0
+2d1
+<   
+1
+0
+--- x
++++ y
+@@ -1,10 +1,9 @@
+ 1
+ 2
+ 3
+-
+ 4
+ 5
+ 6
+ 7
+ 8
+-9
++nine
+--- x
++++ y
+@@ -1,4 +1,4 @@
+-X
++Y
+ 1
+ 2
+ 3
+#### diff: letters beyond ASCII with -i
+printf 'ÄITI\nx\n' > a; printf 'äiti\nX\n' > b; diff -i a b; echo $?; diff a b; echo $?
+---- 0
+0
+1,2c1,2
+< ÄITI
+< x
+---
+> äiti
+> X
+1
+#### diff: folders
+mkdir -p a/s b/s a/only b/new b/x; echo 1 > a/s/f; echo 2 > b/s/f; echo 1 > a/gone; echo n > b/new/n; echo 1 > a/x; echo same > a/z; echo same > b/z
+diff a b; echo $?; diff -r a b; echo $?; diff -rq a b; diff -rs a b; diff -r -x f -x 'on*' a b
+diff -ruN a b | sed 's/^\([-+][-+][-+] [^	]*\)	.*/\1/'; diff a/s/f b/s; diff a/ b/
+---- 1
+Only in a: gone
+Only in b: new
+Only in a: only
+Common subdirectories: a/s and b/s
+File a/x is a regular file while file b/x is a directory
+1
+Only in a: gone
+Only in b: new
+Only in a: only
+diff -r a/s/f b/s/f
+1c1
+< 1
+---
+> 2
+File a/x is a regular file while file b/x is a directory
+1
+Only in a: gone
+Only in b: new
+Only in a: only
+Files a/s/f and b/s/f differ
+File a/x is a regular file while file b/x is a directory
+Only in a: gone
+Only in b: new
+Only in a: only
+diff -rs a/s/f b/s/f
+1c1
+< 1
+---
+> 2
+File a/x is a regular file while file b/x is a directory
+Files a/z and b/z are identical
+Only in a: gone
+Only in b: new
+File a/x is a regular file while file b/x is a directory
+diff -ruN a/gone b/gone
+--- a/gone
++++ b/gone
+@@ -1 +0,0 @@
+-1
+diff -ruN a/new/n b/new/n
+--- a/new/n
++++ b/new/n
+@@ -0,0 +1 @@
++n
+diff -ruN a/s/f b/s/f
+--- a/s/f
++++ b/s/f
+@@ -1 +1 @@
+-1
++2
+File a/x is a regular file while file b/x is a directory
+1c1
+< 1
+---
+> 2
+Only in a/: gone
+Only in b/: new
+Only in a/: only
+Common subdirectories: a/s and b/s
+File a/x is a regular file while file b/x is a directory
+#### diff: binary files
+printf 'x\0y' > a; printf 'x\0z' > b; printf 'x\0y' > c; diff a b; echo $?; diff -q a b; diff a c; echo $?; diff -a a b | od -c
+---- 0
+Binary files a and b differ
+1
+Files a and b differ
+0
+0000000   1   c   1  \n   <       x  \0   y  \n   \       N   o       n
+0000020   e   w   l   i   n   e       a   t       e   n   d       o   f
+0000040       f   i   l   e  \n   -   -   -  \n   >       x  \0   z  \n
+0000060   \       N   o       n   e   w   l   i   n   e       a   t    
+0000100   e   n   d       o   f       f   i   l   e  \n
+0000114
+#### diff: -p names the function
+printf 'int one(void)\n{\n  1\n  2\n  3\n  4\n  5\n  6\n}\n\nstatic long two_with_a_name_that_is_long(int a, int b)   \n{\n  1\n  2\n  3\n  4\n  5\n}\n' > a
+sed '8s/6/six/;17s/5/five/' a > b; diff -up --label x --label y a b; diff -U0 -p --label x --label y a b
+---- 1
+--- x
++++ y
+@@ -5,7 +5,7 @@ int one(void)
+   3
+   4
+   5
+-  6
++  six
+ }
+ 
+ static long two_with_a_name_that_is_long(int a, int b)   
+@@ -14,5 +14,5 @@ static long two_with_a_name_that_is_long
+   2
+   3
+   4
+-  5
++  five
+ }
+--- x
++++ y
+@@ -8 +8 @@ int one(void)
+-  6
++  six
+@@ -17 +17 @@ static long two_with_a_name_that_is_long
+-  5
++  five
+#### diff: --color
+printf '1\n2\n' > a; printf '1\n3\n' > b
+diff --color=always a b | od -c; diff --color=always -u --label x --label y a b | od -c; diff --color=never a b; diff --color=auto a b
+---- 1
+0000000 033   [   3   6   m   2   c   2 033   [   0   m  \n 033   [   3
+0000020   1   m   <       2 033   [   0   m  \n   -   -   -  \n 033   [
+0000040   3   2   m   >       3 033   [   0   m  \n
+0000053
+0000000 033   [   1   m   -   -   -       x 033   [   0   m  \n 033   [
+0000020   1   m   +   +   +       y 033   [   0   m  \n 033   [   3   6
+0000040   m   @   @       -   1   ,   2       +   1   ,   2       @   @
+0000060 033   [   0   m  \n       1  \n 033   [   3   1   m   -   2 033
+0000100   [   0   m  \n 033   [   3   2   m   +   3 033   [   0   m  \n
+0000120
+2c2
+< 2
+---
+> 3
+2c2
+< 2
+---
+> 3
+#### cmp: where two files part
+seq 1 20 > a; sed '3d;10s/.*/ten/' a > b; printf 'x\0\001\377 ' > c; printf 'xA\002\177~' > d
+cmp a b; echo $?; cmp a a; echo $?; cmp -s a b; echo $?; cmp -l a b; cmp -b a b; cmp -l c d; cmp -bl c d; cmp a nosuch; echo $?
+---- 0
+a b differ: byte 5, line 3
+1
+0
+1
+ 5  63  64
+ 7  64  65
+ 9  65  66
+11  66  67
+13  67  70
+15  70  71
+17  71 164
+18  12 145
+19  61 156
+20  60  12
+21  12  61
+23  61  12
+24  12  61
+25  61  62
+26  62  12
+27  12  61
+28  61  63
+29  63  12
+30  12  61
+31  61  64
+32  64  12
+33  12  61
+34  61  65
+35  65  12
+36  12  61
+37  61  66
+38  66  12
+39  12  61
+40  61  67
+41  67  12
+42  12  61
+43  61  70
+44  70  12
+45  12  61
+46  61  71
+47  71  12
+48  12  62
+49  62  60
+50  60  12
+a b differ: byte 5, line 3 is  63 3  64 4
+2   0 101
+3   1   2
+4 377 177
+5  40 176
+2   0 ^@   101 A
+3   1 ^A     2 ^B
+4 377 M-^? 177 ^?
+5  40      176 ~
+2
+#### cmp: skips, counts and standard input
+echo 1234567890 > a; echo 0034507890 > b; cmp -n 2 a a; cmp -i 2 a b; cmp -i 2 -n 3 a b; echo $?; cmp a b 2; cmp a b 5 5; cmp a b 6 6; echo $?
+cmp -i 1:3 a b; cmp - a < b; cmp a < b; cat a | cmp a -; echo $?; cat a | cmp -i 3 - a; echo $?; cmp a b 0x1 1; cmp -s a /dev/null; echo $?
+---- 0
+a b differ: byte 4, line 1
+0
+a b differ: byte 1, line 1
+a b differ: byte 1, line 1
+0
+a b differ: byte 1, line 1
+- a differ: byte 1, line 1
+a - differ: byte 1, line 1
+0
+0
+a b differ: byte 1, line 1
+1
+#### patch: in, again, and out
+seq 1 40 > f; cp f o; sed '10s/.*/ten/;30s/.*/thirty/' f > g; diff -u --label a/f --label b/f f g > p
+patch -p1 < p; echo $?; cmp f g; patch -N -p1 < p; echo $?; cat f.rej; patch -N -p1 --dry-run < p; patch -R -p1 -s < p; echo $?; cmp f o; ls
+---- 0
+patching file f
+0
+patching file f
+Reversed (or previously applied) patch detected!  Skipping patch.
+2 out of 2 hunks ignored -- saving rejects to file f.rej
+1
+--- f
++++ f
+@@ -7,7 +7,7 @@
+ 7
+ 8
+ 9
+-10
++ten
+ 11
+ 12
+ 13
+@@ -27,7 +27,7 @@
+ 27
+ 28
+ 29
+-30
++thirty
+ 31
+ 32
+ 33
+checking file f
+Reversed (or previously applied) patch detected!  Skipping patch.
+2 out of 2 hunks ignored
+0
+f
+f.rej
+g
+o
+p
+#### patch: a file that has moved on
+seq 1 40 > f; sed '10s/.*/ten/;30s/.*/thirty/' f > g; diff -u --label a/f --label b/f f g > p
+cp f o; sed '1i zero' o > f; patch -N -p1 < p; echo $?; ls; sed -n '10,12p;30,32p' f; rm f.orig
+sed '8s/.*/eight/;29s/.*/x/' o > f; patch -N -p1 < p; echo $?; sed -n '7,11p' f; cat f.rej
+sed '8s/.*/eight/' o > f; patch -N -F0 -p1 < p; echo $?; sed '8s/.*/eight/' o > f; rm f.orig; patch -N --no-backup-if-mismatch -p1 < p; ls
+---- 0
+patching file f
+Hunk #1 succeeded at 8 (offset 1 line).
+Hunk #2 succeeded at 28 (offset 1 line).
+0
+f
+f.orig
+g
+o
+p
+9
+ten
+11
+29
+thirty
+31
+patching file f
+Hunk #1 succeeded at 7 with fuzz 2.
+Hunk #2 FAILED at 27.
+1 out of 2 hunks FAILED -- saving rejects to file f.rej
+1
+7
+eight
+9
+ten
+11
+--- f
++++ f
+@@ -27,7 +27,7 @@
+ 27
+ 28
+ 29
+-30
++thirty
+ 31
+ 32
+ 33
+patching file f
+Hunk #1 FAILED at 7.
+1 out of 2 hunks FAILED -- saving rejects to file f.rej
+1
+patching file f
+Hunk #1 succeeded at 7 with fuzz 2.
+f
+f.rej
+g
+o
+p
+#### patch: new files, files that go, and empty ones
+printf -- '--- /dev/null\n+++ b/n/ew\n@@ -0,0 +1,2 @@\n+a\n+b\n' > p; patch -N -p1 < p; cat n/ew; patch -N -p1 < p; echo $?; patch -R -p1 < p; ls
+seq 1 2 > f; printf -- '--- a/f\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-1\n-2\n' > q; patch -N -p1 < q; ls; seq 1 3 > f; patch -N -p1 < q; echo $?; cat f
+printf -- '--- a/f\n+++ b/f\n@@ -1 +0,0 @@\n-3\n' > r; patch -p1 < r; test -f f; echo $?; echo 3 > f; patch -E -p1 < r; ls
+---- 0
+patching file n/ew
+a
+b
+The next patch would create the file n/ew,
+which already exists!  Skipping patch.
+1 out of 1 hunk ignored
+1
+patching file n/ew
+p
+patching file f
+p
+q
+patching file f
+Not deleting file f as content differs from patch
+1
+3
+patching file f
+0
+patching file f
+p
+q
+r
+#### patch: a folder's changes, as diff -ruN has them
+mkdir -p old/s new/s new/t; seq 1 9 > old/s/f; sed 5d old/s/f > new/s/f; echo gone > old/g; echo new > new/t/n; echo k > old/k; echo k > new/k
+diff -ruN old new > p; cd old; patch -p1 < ../p | sort; cd ..; diff -r old new; echo $?; cd old; patch -R -p1 < ../p | sort; cat g s/f
+---- 0
+patching file g
+patching file s/f
+patching file t/n
+0
+patching file g
+patching file s/f
+patching file t/n
+gone
+1
+2
+3
+4
+5
+6
+7
+8
+9
+#### patch: git's header lines
+seq 1 9 > f; echo o > o; cat > p <<'E'
+From 1234567890 Mon Sep 17 00:00:00 2001
+Subject: [PATCH] move f
+
+---
+ f => h/f2 | 2 +-
+
+diff --git a/f b/h/f2
+similarity index 90%
+rename from f
+rename to h/f2
+index 0719398..0f5d5b6 100644
+--- a/f
++++ b/h/f2
+@@ -1,4 +1,4 @@
+ 1
+-2
++two
+ 3
+ 4
+diff --git a/o b/o
+old mode 100644
+new mode 100755
+diff --git a/empty b/empty
+new file mode 100644
+index 0000000..e69de29
+diff --git a/o b/c
+similarity index 100%
+copy from o
+copy to c
+-- 
+2.40.1
+E
+patch -N -p1 < p | sed "s/'//g;s/\"//g"; echo *; cat h/f2 c; test -x o; echo $?
+---- 0
+patching file h/f2 (renamed from f)
+patching file o
+patching file empty
+patching file c (copied from o)
+c empty h o p
+1
+two
+3
+4
+5
+6
+7
+8
+9
+o
+0
+#### patch: which file
+seq 1 9 > f; mkdir a; cp f a/f; cp f x.c; cp f x.c.orig; sed 5d f > g; diff -u --label a/f --label b/f f g > p; diff -u --label x.c.orig --label x.c f g > q
+patch < p; patch -p0 < p; cmp f g; cmp a/f g; patch < q; cp a/f other; seq 1 9 > other; patch other p; cmp other g; seq 1 9 > other; patch -b -i p other; echo *
+(cd a; cp ../x.c.orig f); patch -d a -p1 < p; cmp a/f g; patch -f -p3 < p; echo $?
+mkdir n; cd n; seq 1 9 > a; sed 5d a > b; diff -u a b > p; patch -N --dry-run < p; cp b a; patch -R --dry-run < p
+---- 0
+patching file f
+patching file a/f
+patching file x.c
+patching file other
+patching file other
+a f g other other.orig p q x.c x.c.orig
+patching file f
+can't find file to patch at input line 3
+Perhaps you used the wrong -p or --strip option?
+The text leading up to this was:
+--------------------------
+|--- a/f
+|+++ b/f
+--------------------------
+No file to patch.  Skipping patch.
+1 out of 1 hunk ignored
+1
+checking file a
+checking file a
+#### patch: a name that leads out of the folder
+mkdir d; echo 1 > x; printf -- '--- ../x\n+++ ../x\n@@ -1 +1 @@\n-1\n+2\n' > p; printf -- '--- /tmp/x\n+++ /tmp/x\n@@ -1 +1 @@\n-1\n+2\n' > q
+cd d; patch -f -p0 < ../p | head -1; patch -f -p0 < ../q | head -1; cat ../x; ls
+---- 0
+Ignoring potentially dangerous file name ../x
+Ignoring potentially dangerous file name /tmp/x
+1
+#### patch: no newline at the end
+printf 'a\nb' > f; printf -- '--- a/f\n+++ b/f\n@@ -1,2 +1,2 @@\n a\n-b\n\\ No newline at end of file\n+c\n' > p; patch -p1 < p; od -c f; patch -R -p1 < p; od -c f
+---- 0
+patching file f
+0000000   a  \n   c  \n
+0000004
+patching file f
+0000000   a  \n   b
+0000003
+#### patch: a mode is kept
+seq 1 9 > f; chmod 750 f; sed 5d f > g; diff -u --label f --label f f g > p; patch < p; test -x f; echo $?; ls -l f | cut -c1-10
+---- 0
+patching file f
+0
+-rwxr-x---
+#### patch: one file twice, its rejects and its backup
+seq 1 20 > f; cp f o; sed 5d f > g; sed 7s/8/eight/ g > h; (diff -u --label f --label f f g; diff -u --label f --label f g h) > p
+patch -b < p; cmp f.orig o; cmp f h; seq 50 70 > f; patch -N < p; cat f.rej
+---- 0
+patching file f
+patching file f
+patching file f
+Hunk #1 FAILED at 2.
+1 out of 1 hunk FAILED -- saving rejects to file f.rej
+patching file f
+Hunk #1 FAILED at 4.
+1 out of 1 hunk FAILED -- saving rejects to file f.rej
+--- f
++++ f
+@@ -2,7 +2,6 @@
+ 2
+ 3
+ 4
+-5
+ 6
+ 7
+ 8
+--- f
++++ f
+@@ -4,7 +4,7 @@
+ 4
+ 6
+ 7
+-8
++eight
+ 9
+ 10
+ 11
+#### patch: a diff made against a pipe
+seq 1 9 > f; cp f o; sed 5d f | diff -u f - > p; patch f < p; echo $?; sed 5d o | diff -u - o > q; patch f < q; echo $?; cmp f o
+---- 0
+patching file f
+0
+patching file f
+0
+#### patch: git's modes, there and back
+seq 1 3 > f; printf 'diff --git a/f b/f\nold mode 100644\nnew mode 100755\n' > p; patch -p1 < p; test -x f; echo $?; patch -R -p1 < p; test -x f; echo $?
+printf 'diff --git a/s b/s\ndeleted file mode 100755\nindex 1..0\n--- a/s\n+++ /dev/null\n@@ -1 +0,0 @@\n-x\n' > q; echo x > s; patch -p1 < q; patch -R -p1 < q; test -x s; echo $?; cat s
+---- 0
+patching file f
+0
+patching file f
+1
+patching file s
+patching file s
+0
+x
+#### patch: a git copy of a file the patch changes
+printf '1\n2\n3\n' > a; printf 'diff --git a/a b/a\nindex 1..2 100644\n--- a/a\n+++ b/a\n@@ -1,3 +1,3 @@\n-1\n+one\n 2\n 3\ndiff --git a/a b/c\nsimilarity index 100%%\ncopy from a\ncopy to c\n' > p; patch -p1 < p; cat a c
+---- 0
+patching file a
+patching file c (copied from a)
+one
+2
+3
+1
+2
+3
+#### patch: the folder it runs in is never removed
+mkdir d; cd d; echo 1 > f; printf -- '--- ./f\n+++ /dev/null\n@@ -1 +0,0 @@\n-1\n' > ../p; patch -p0 < ../p > ../out; cd ..; test -d d; echo $?; test -f d/f; echo $?
+---- 0
+0
+1
+#### own: patch: links, and a line that starts with a NUL
+printf 'diff --git a/l b/l\nnew file mode 120000\nindex 0..1\n--- /dev/null\n+++ b/l\n@@ -0,0 +1 @@\n+f\n\\ No newline at end of file\n' > p; patch -p1 < p; echo $?; ls
+seq 1 5 > f; cp f o; printf -- '--- f\n+++ f\n@@ -1,5 +1,5 @@\n 1\n-2\n+two\n\0003\n-4\n+four\n 5\n' > q; patch < q 2>&1; echo $?; cmp f o
+---- 0
+b/l is a symbolic link or a submodule, and there are none here.  Skipping patch.
+1 out of 1 hunk ignored
+1
+p
+patch: line 7 of the patch does not belong in the hunk that starts on line 3
+2
+#### own: patch: a broken patch changes nothing
+seq 1 9 > f; seq 1 9 > g; cp f o; sed 5d f > h; (diff -u --label f --label f f h; printf -- '--- g\n+++ g\n@@ -1,3 +1,3 @@\n 1\n') > p; patch < p 2>&1; echo $?; cmp f o
+(diff -u --label f --label f f h; printf -- '--- g\n+++ g\n@@ -1,1 +1,1 @@\n-1\nzzz\n') > p; patch < p 2>&1; echo $?; cmp f o
+echo hello | patch 2>&1; echo $?; diff f h | patch f 2>&1; echo $?; printf '*** f\n--- f\n***************\n' | patch 2>&1; echo $?; patch < /dev/null; echo $?; ls
+---- 0
+patch: the patch ends in the middle of the hunk that starts on line 13
+2
+patch: line 15 of the patch does not belong in the hunk that starts on line 13
+2
+patch: there is no patch in the input
+2
+patch: a diff in the plain form does not say enough to apply safely: make it with diff -u
+2
+patch: line 1 starts a context diff, and only the unified form is read here: make it with diff -u
+2
+0
+f
+g
+h
+o
+p
+#### own: patch: the same file twice, in a dry run too
+seq 1 20 > f; cp f o; sed 5d f > g; sed 7s/8/eight/ g > h; (diff -u --label f --label f f g; diff -u --label f --label f g h) > p
+patch --dry-run < p; echo $?; cmp f o; patch < p; echo $?; cmp f h; patch -R < p; echo $?; cmp f o
+---- 0
+checking file f
+checking file f
+0
+patching file f
+patching file f
+0
+patching file f
+patching file f
+0
+#### own: patch: a missing newline in the rejects, CRs, and a line far away
+printf 'x\ny' > f; printf -- '--- f\n+++ f\n@@ -1,2 +1,2 @@\n a\n-b\n\\ No newline at end of file\n+c\n' > p; patch < p; cat f.rej
+seq 1 5 > g; printf -- '--- g\r\n+++ g\r\n@@ -2,2 +2,2 @@\r\n 2\r\n-3\r\n+three\r\n' > q; patch < q; od -c g
+printf -- '--- g\n+++ g\n@@ -1000000000,2 +1000000000,2 @@\n 4\n-5\n+five\n' > r; patch < r; cat g
+---- 0
+patching file f
+Hunk #1 FAILED at 1.
+1 out of 1 hunk FAILED -- saving rejects to file f.rej
+--- f
++++ f
+@@ -1,2 +1,2 @@
+ a
+-b
+\ No newline at end of file
++c
+patching file g
+Hunk #1 succeeded at 2 with fuzz 1.
+0000000   1  \n   2  \n   t   h   r   e   e  \n   4  \n   5  \n
+0000016
+patching file g
+Hunk #1 succeeded at 4 (offset -999999996 lines).
+1
+2
+three
+4
+five
+#### own: patch: a copy taken back, and git's quoted names
+echo o > o; printf 'diff --git a/o b/c\nsimilarity index 100%%\ncopy from o\ncopy to c\n' > p; patch -p1 < p; ls; patch -R -p1 < p; ls
+echo 1 > 'ä b'; printf 'diff --git "a/\\303\\244 b" "b/\\303\\244 b"\nindex 1..2 100644\n--- "a/\\303\\244 b"\n+++ "b/\\303\\244 b"\n@@ -1 +1 @@\n-1\n+2\n' > q; patch -p1 < q; cat 'ä b'
+printf 'diff --git a/em pty b/em pty\nnew file mode 100644\nindex 0000000..e69de29\n' > r; patch -p1 < r; ls
+---- 0
+patching file c (copied from o)
+c
+o
+p
+patching file c
+o
+p
+patching file "ä b"
+2
+patching file "em pty"
+em pty
+o
+p
+q
+r
+ä b
+#### own: cmp: a file that ends, and a diff that cannot be
+printf 'a\nb\n' > a; printf 'a\nb\nc' > b; : > e; cmp a b 2>&1; cmp e a 2>&1; cmp b a 2>&1; cmp -l a b 2>&1; printf 'a\nb' > c; cmp c b 2>&1; cmp a 2>&1 < /dev/null
+mkdir d; diff a 2>&1; echo $?; diff -U x a b 2>&1 | head -1; diff - d 2>&1 < a | head -1; diff a d; echo $?
+diff /dev/null a; diff a /dev/null; echo $?
+---- 0
+cmp: EOF on 'a' after byte 4, line 2
+cmp: EOF on 'e' which is empty
+cmp: EOF on 'a' after byte 4, line 2
+cmp: EOF on 'a' after byte 4
+cmp: EOF on 'c' after byte 3, in line 2
+cmp: EOF on '-' which is empty
+diff: two files or folders are needed
+Try 'diff --help' for more information.
+2
+diff: not a number of lines: 'x'
+diff: standard input cannot be compared with a folder
+2
+0a1,2
+> a
+> b
+1,2d0
+< a
+< b
+1

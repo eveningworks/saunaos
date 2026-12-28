@@ -31,6 +31,16 @@ int uescape_url(struct k_text *t, const char *path);
 // PATH AFTER THIS, never before: "%2e%2e" is "..".
 long uescape_url_decode(const char *s, size_t n, char *out, size_t cap);
 
+// A file's name in a patch or a listing read by a program: as it is, or, when a
+// blank, a quote or a control character would make it unclear, in double quotes
+// with C's escapes ("a b\tc") -- GNU's and git's.
+int uescape_name(struct k_text *t, const char *name);
+
+// The name at `s`, quoted so or plain; a plain one ends before `stop` (a string
+// of characters) or at the end. Added to `t`; what follows it, or NULL for a
+// quote that does not end or an escape that is none.
+const char *uescape_name_read(struct k_text *t, const char *s, const char *stop);
+
 #ifdef __cplusplus
 }
 #endif

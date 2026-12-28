@@ -15,7 +15,9 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include "base/uappend.h"
 #include "base/uargs.h"
+#include "base/ureplace.h"
 
 struct settings g_set = { .delim = '\n', .width = 70 };
 
@@ -29,13 +31,10 @@ static int add_script(const char *text) {
 }
 
 static int add_file(const char *path) {
-    static char buf[4096];
     FILE *f = strcmp(path, "-") ? fopen(path, "r") : stdin;
     if (!f) die(SED_BAD_SCRIPT, "%s: %s", path, strerror(errno));
     if (o_script++) k_append_n(&g_script, "\n", 1);
-    size_t n;
-    while ((n = fread(buf, 1, sizeof buf, f)) > 0) k_append_n(&g_script, buf, n);
-    if (ferror(f)) die(SED_BAD_SCRIPT, "%s: %s", path, strerror(errno));
+    if (!uappend_stream(&g_script, f)) die(SED_BAD_SCRIPT, "%s: %s", path, strerror(errno));
     if (f != stdin) fclose(f);
     if (g_script.len && g_script.s[g_script.len - 1] == '\n') g_script.s[--g_script.len] = '\0';
     return 0;
@@ -145,23 +144,11 @@ static void cannot(const char *path, const char *why) {
     g_failed = SED_NO_INPUT;
 }
 
-// -i: the new file, in the old one's folder so that rename() can put it there.
+// -i: the new file, beside the old one.
 static int begin_edit(const char *path) {
-    const char *slash = strrchr(path, '/');
-    int dir = slash ? (int)(slash + 1 - path) : 0;
-    struct k_text t;
-    uappend_grow(&t);
-    k_append(&t, "%.*ssedXXXXXX", dir, path);
-    char *tmp = must(uappend_take(&t));
-    int fd = mkstemp(tmp);
-    if (fd < 0) { cannot(path, strerror(errno)); free(tmp); return 0; }
-    g_tmp = tmp;
-    // The owner first: a change of owner may clear bits of the mode. Only
-    // root can give a file away, so a refusal leaves it the caller's.
-    if (fchown(fd, g_st.st_uid, g_st.st_gid) != 0) errno = 0;
-    // FAT32 and exFAT keep no modes, so there is none to lose.
-    if (fchmod(fd, g_st.st_mode & 07777) != 0 && errno != ENOTSUP) die(SED_IO, "%s: %s", tmp, strerror(errno));
-    g_edited = (struct out){ .f = must(fdopen(fd, "w")), .name = tmp };
+    int fd = ureplace_begin(path, &g_st, "sed", &g_tmp);
+    if (fd < 0) { cannot(path, strerror(errno)); return 0; }
+    g_edited = (struct out){ .f = must(fdopen(fd, "w")), .name = g_tmp };
     g_out = &g_edited;
     return 1;
 }
@@ -182,23 +169,6 @@ static char *backup_name(const char *path) {
     return must(uappend_take(&t));
 }
 
-// Where a rename cannot replace a file (FAT32, exFAT), the new text is
-// written into the old one. Failing halfway leaves the new file, and says so.
-static void write_over(const char *path) {
-    static char buf[4096];
-    FILE *from = fopen(g_tmp, "r"), *to = from ? fopen(path, "w") : 0;
-    size_t n;
-    int ok = to != 0;
-    while (ok && (n = fread(buf, 1, sizeof buf, from)) > 0) ok = fwrite(buf, 1, n, to) == n;
-    ok = ok && !ferror(from);
-    if (to && fclose(to) != 0) ok = 0;
-    if (from) fclose(from);
-    if (ok) { unlink(g_tmp); return; }
-    const char *kept = g_tmp;
-    g_tmp = 0;
-    die(SED_IO, "%s: %s; the new text is in %s", path, strerror(errno), kept);
-}
-
 static void end_edit(int whole) {
     int closed = fclose(g_edited.f) == 0;
     g_out = &g_stdout;
@@ -214,9 +184,10 @@ static void end_edit(int whole) {
         if (rename(g_open, old) != 0) die(SED_IO, "%s: %s", old, strerror(errno));
         free(old);
     }
-    if (rename(g_tmp, g_open) != 0) {
-        if (errno != ENOTSUP) die(SED_IO, "%s: %s", g_open, strerror(errno));
-        write_over(g_open);
+    if (ureplace_end(g_tmp, g_open) != 0) {
+        const char *kept = g_tmp;
+        g_tmp = 0;
+        die(SED_IO, "%s: %s; the new text is in %s", g_open, strerror(errno), kept);
     }
     free(g_tmp);
     g_tmp = 0;

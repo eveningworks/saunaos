@@ -503,6 +503,7 @@ Full entries: [`docs/tools/hostchecks.md`](tools/hostchecks.md).
 - `deflate_hostcheck.py` -- Check userland/libs/base/uinflate.c's compressor against Python's zlib, on the HOST
 - `des_hostcheck.py` -- Check userland/libs/base/udes.c against OpenSSL's DES, on the HOST
 - `desklet_draw_hostcheck.py` -- A desklet's frame drawn from its last one is, byte for byte, the frame drawn from nothing
+- `diffpatch_hostcheck.py` -- diff and patch on random files, on the HOST: every diff rebuilds the new file and is as short as GNU's
 - `divti3_hostcheck.py` -- Check tolibc's 128-bit division helpers against Python bignums, on the HOST
 - `dos16_hostcheck.py` -- Check w16's DOS machine headless: real mode, the MZ loader, DOS's calls and the text screen
 - `ec_hostcheck.py` -- The embedded controller's byte protocol against a simulated EC, on the host
@@ -529,7 +530,7 @@ Full entries: [`docs/tools/hostchecks.md`](tools/hostchecks.md).
 - `regex_hostcheck.py` -- tolibc's regex against glibc's, on the HOST
 - `retro_dos_hostcheck.py` -- Check Retro Launcher's words for a DOS program's last run (apps/apps/retrolauncher/dos.c), on the HOST
 - `retro_mains_hostcheck.py` -- Check which of a folder's programs Retro Launcher takes for the game (apps/apps/retrolauncher/mains.c), on the HOST
-- `scripttools_hostcheck.py` -- sed, expr, od, grep and tput against GNU's, on the HOST: the same scripts, the same output
+- `scripttools_hostcheck.py` -- sed, expr, od, grep, tput, diff, cmp and patch against GNU's, on the HOST: the same scripts, the same output
 - `settings_harness_hostcheck.py` -- settings_test.py's own wait and geometry logic, on the host, no guest
 - `smb_hostcheck.py` -- Check the SMB client (/lib/libsmb.so's protocol) against a real Samba, on the HOST
 - `teapot_hostcheck.py` -- Check Shapes' teapot mesh (userland/apps/demos/gfxdemo/teapot.c) and the depth-

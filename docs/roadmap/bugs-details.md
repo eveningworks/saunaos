@@ -4,6 +4,16 @@ Each entry of [bugs.md](bugs.md) longer than a line, in full, under a heading th
 title -- the list stays one line an entry (`check_docs.py` caps it), the evidence lives here.
 An entry deleted from the list (fixed, or its cause found) takes its block with it.
 
+### `rmdir .` REMOVES THE FOLDER IT IS RUN IN.
+
+`mkdir /tmp/q; cd /tmp/q; rmdir .` exits 0 and the folder is gone, with the
+shell still standing in it (measured 2026-12-28). POSIX: a last component of
+`.` is EINVAL, and Linux refuses it. The kernel joins the name to the working
+folder and collapses the `.` before anything looks at it, so the check belongs
+where the name is still as written -- `rmdir()` in tolibc, or the syscall.
+Found by `patch`'s review: removing `./f` went on to the folder. `patch` stops
+at `.` itself.
+
 ### A STACKED SEGMENTED ROW IN AN OPTIONS PAGE RUNS PAST ITS CARD'S RIGHT PADDING
 
 Seen 2026-12-19 while adding the Terminal's Bell (`terminal.ui`, Options > Shell and tabs) with the labels "Taskbar, when not looking", "Taskbar and a flash of the window" and "Off": the row stacked under its caption, and the segmented control, each segment as wide as the widest label (`snug` off), ran to x 1008 in a card whose inner edge is x 993 (a 971 px window at 1280x720). Shorter labels were shipped instead; the layout itself still lets a stacked control be wider than the card's inner width. Not yet traced to `uui_prefs` or `uui_setting_row`.

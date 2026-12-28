@@ -1,4 +1,5 @@
 #include "base/uappend.h"
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -34,4 +35,14 @@ char *uappend_take(struct k_text *t) {
 void uappend_free(struct k_text *t) {
     free(t->s);
     uappend_grow(t);
+}
+
+int uappend_stream(struct k_text *t, FILE *f) {
+    for (size_t n = 1; n;) {
+        if (t->cut || (t->len + 4096 >= t->cap && !t->grow(t, t->len + 4097))) { t->cut = 1; errno = ENOMEM; return 0; }
+        n = fread(t->s + t->len, 1, t->cap - t->len - 1, f);
+        t->len += n;
+        t->s[t->len] = '\0';
+    }
+    return !ferror(f);
 }

@@ -85,6 +85,7 @@ aliases.
 - [`cd`](cd.md)
 - [`chmod`](chmod.md)
 - [`chown`](chown.md)
+- [`cmp`](cmp.md)
 - [`cp`](cp.md)
 - [`df`](df.md)
 - [`dirname`](dirname.md)
@@ -363,9 +364,11 @@ aliases.
 ### Text processing
 
 - [`cut`](cut.md)
+- [`diff`](diff.md)
 - [`expr`](expr.md)
 - [`grep`](grep.md)
 - [`head`](head.md)
+- [`patch`](patch.md)
 - [`sed`](sed.md)
 - [`seq`](seq.md)
 - [`sort`](sort.md)

@@ -1125,7 +1125,7 @@ applies: job control is off, and Ctrl-C reaches the shell with its program.
 
 ## A TOOL SCRIPTS CALL ANSWERS AS GNU'S DOES, AND THE CASE FILE SAYS SO
 
-`sed`, `expr`, `od`, `grep` and `tput` are typed by scripts written against
+`sed`, `expr`, `od`, `grep`, `tput`, `diff`, `cmp` and `patch` are typed by scripts written against
 GNU's, so where POSIX and GNU part, GNU's answer is the right one. A change to
 one gets a case in `userland/tests/scripttools.cases` and
 `scripttools_hostcheck.py --record`, which writes what GNU said. **Ask

@@ -63,6 +63,7 @@
 | `udesklet_file.h` | A DESKLET TYPE'S MANIFEST: /usr/share/desklets/<id>.desklet -- a widget for the desktop described without loading its code, read by the desklet host, the desktop's Add widget menu and Software alik... |
 | `udevice.h` | THE MACHINE'S DEVICES, as one list -- what /bin/devctl prints and the Device Manager shows. |
 | `udiag.h` | A client of the diagnostic registry (abi/diag_abi.h): one command line to a provider by NAME -- `gui` is the desktop, `snd` soundd -- and its whole reply. |
+| `udiff.h` | What changed between two texts, line by line: the shortest list of lines taken out and put in that turns one into the other (Myers' O(ND), as git's and GNU diff's). |
 | `udirs.h` | THE PERSONAL FOLDERS -- Desktop, Documents, Music, Pictures, Videos, Downloads and Screenshots -- asked for BY NAME, never by path: XDG's user-dirs (`xdg-user-dir MUSIC`) and Windows' Known Folders. |
 | `udiskops.h` | A BATCH OF DISK CHANGES, queued and then run in order: create, delete, resize and format, each on one partition -- GParted's and KDE Partition Manager's pending operations. |
 | `udiskscan.h` | What is on this machine's disks, read in one pass: every whole disk (model, size, table kind), its partitions (where, what role, which block device), what is mounted on each and how full, and the v... |
@@ -139,6 +140,7 @@
 | `urecent.h` | RECENT FILES: what was opened lately, by any app, and in which -- freedesktop's recently-used.xbel and Windows' Recent Items, as one plain-text list in the person's state folder, ~/.local/state/rec... |
 | `uregion.h` | A REGION: a bounded list of disjoint rectangles, cut by subtraction -- what the compositor draws each window inside once the opaque windows above it are taken away (pixman's region32, which wlroots... |
 | `urename.h` | RENAMING MANY FILES AT ONCE: the new names a rule gives a set of names, and whether the set can be renamed as planned -- Dolphin's "Rename items", Thunar's Bulk Rename, PowerToys' PowerRename. |
+| `ureplace.h` | A file REPLACED by a new one written beside it: a full disk or a power cut leaves the old file whole. |
 | `urgn.h` | A GROWABLE REGION: any number of disjoint rectangles, with the set operations Windows' GDI regions have -- intersect, union, subtract, xor -- and offset, equality, containment. |
 | `usaver.h` | Where the savers are. |
 | `uscreen.h` | A full-screen terminal program's screen and keys: raw mode, the alternate screen, the window's size and its changes, a key read that may time out, and the frame a repaint is built in -- what curses... |

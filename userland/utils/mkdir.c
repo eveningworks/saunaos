@@ -12,6 +12,7 @@
 #include "base/cmd.h"
 #include "base/uargs.h"
 #include "base/umode.h"
+#include "base/upath.h"
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
@@ -33,38 +34,6 @@ static const struct uargs_prog PROG = {
     OPTS, 0, 0, 0, 0, 0, 0,
 };
 
-static int is_dir(const char *p) {
-    struct stat st;
-    return stat(p, &st) == 0 && S_ISDIR(st.st_mode);
-}
-
-// -p: every prefix in turn, a folder already there accepted (POSIX's
-// rule); anything else in the way fails as mkdir would. *made says
-// whether the last one was made here, not found.
-static int make_parents(const char *path, int *made) {
-    size_t n = strlen(path);
-    if (!n) { errno = ENOENT; return -1; }   // as plain mkdir("") answers
-    char *p = malloc(n + 1);
-    if (!p) { errno = ENOMEM; return -1; }
-    memcpy(p, path, n + 1);
-    // "a/b/" would try a/b twice, the second answering EEXIST.
-    while (n > 1 && p[n - 1] == '/') p[--n] = '\0';
-    int rc = 0;
-    for (size_t i = 1; i <= n && !rc; i++) {
-        if (p[i] != '/' && p[i] != '\0') continue;
-        char c = p[i];
-        p[i] = '\0';
-        *made = mkdir(p, 0755) == 0;
-        if (!*made) {
-            int e = errno;   // stat() would leave its own
-            if (!is_dir(p)) { errno = e; rc = -1; }
-        }
-        p[i] = c;
-    }
-    free(p);
-    return rc;
-}
-
 int main(int argc, char **argv) {
     struct uargs a;
     if (uargs_parse(&a, &PROG, argc, argv)) return a.status;
@@ -79,7 +48,7 @@ int main(int argc, char **argv) {
     // already exists.
     for (int i = 0; i < a.argc; i++) {
         int made = 0;
-        int rc = o_parents ? make_parents(a.argv[i], &made)
+        int rc = o_parents ? upath_mkdirs(a.argv[i], &made)
                            : (made = mkdir(a.argv[i], 0755) == 0) ? 0 : -1;
         // Against the new folder's own set-ID bits -- inherited from a
         // set-group-ID parent (vfs.c) -- which `-m 755` keeps, as chmod.
