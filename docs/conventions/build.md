@@ -893,8 +893,10 @@ this the obvious way), not from how much history it accumulated.
   number.** `VERSION` only changes via `tools/build/set_version.sh <version>`:
   `0.2.0-dev` starts a new dev round, `0.2.0` (no `-dev`) cuts a
   release. Git tags (`v<version>`) and GitHub Releases happen at real
-  releases only, cut by hand after `set_version.sh` -- see
-  `docs/decisions.md` for the full mechanics and commands.
+  releases only, cut by hand after `set_version.sh`. An ordinary release
+  is the next PATCH number (0.7.0, then 0.7.1), one with something major
+  in it the next minor (`docs/decisions/build.md`, "Releases count in
+  small steps, and 1.0 waits for its criterion").
 - **A GitHub Release's notes follow ONE shape, and it is terse.**
   `docs/guides/release-notes-template.md` is the worked example -- copy its
   shape rather than re-deriving it. **Install first**, then one `##` per

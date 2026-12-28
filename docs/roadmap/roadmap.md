@@ -34,12 +34,12 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Storage](#storage) | 98 | 88 |
 | [The GUI](#the-gui) | 274 | 474 |
 | [Hardware](#hardware) | 133 | 211 |
-| [Tooling and docs](#tooling-and-docs) | 56 | 112 |
+| [Tooling and docs](#tooling-and-docs) | 61 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 49 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **712** | **1210** |
+| **Total** | **717** | **1210** |
 <!-- END at-a-glance -->
 
 
@@ -1134,6 +1134,15 @@ Ordered cheapest first: the first two DETECT, only the third prevents.
 
 Always available to pick up, and the reason several bugs in this file
 were found at all.
+
+### Towards 1.0
+**Needs:** nothing, and no hurry: 1.0 comes when these are done, not when the count reaches it (`docs/decisions/build.md`, "Releases count in small steps, and 1.0 waits for its criterion").
+
+- [ ] Safe: every crash, hang and data-loss entry in `bugs.md` and `test-flakes.md` fixed or explained, the parked boot panic first
+- [ ] Safe: weeks of daily use on every test machine without a crash report -- the length is not picked yet
+- [ ] Safe: an update undone whole -- the kernel keeps its previous version (`kernel.old`), the programs and libraries do not
+- [ ] Stable: a written list of what is promised -- system calls, shared libraries, `.ui` files, settings -- and what is not
+- [ ] Stable: programs built for an older release, kept and run by a test on every new one
 
 ### Introspecting a running machine
 

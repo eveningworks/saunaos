@@ -8,7 +8,7 @@
 - [The scripted demo tour was REMOVED, and the ring-3 migration is why](#the-scripted-demo-tour-was-removed-and-the-ring-3-migration-is-why)
 - [Build-number scheme: fix/feature/major tiers, not dates or semver](#build-number-scheme-fixfeaturemajor-tiers-not-dates-or-semver)
 - [Versioning: semver + `-dev` suffix, not a per-change build number](#versioning-semver--dev-suffix-not-a-per-change-build-number)
-- [A release is a minor version, and 0.9 is followed by 0.10](#a-release-is-a-minor-version-and-09-is-followed-by-010)
+- [Releases count in small steps, and 1.0 waits for its criterion](#releases-count-in-small-steps-and-10-waits-for-its-criterion)
 - [A dev build shows its commit; a release shows only its version](#a-dev-build-shows-its-commit-a-release-shows-only-its-version)
 - [Repo is MIT; the baked JetBrains Mono glyph data is separately SIL OFL 1.1](#repo-is-mit-the-baked-jetbrains-mono-glyph-data-is-separately-sil-ofl-11)
 - [CI is kept for the environment, not the checks -- they duplicate `make verify` exactly](#ci-is-kept-for-the-environment-not-the-checks----they-duplicate-make-verify-exactly)
@@ -376,27 +376,39 @@ Imperative subject under ~72 characters, prefixed with the area
 every changed file is still listed with a one-line note, because that is
 what makes a commit skimmable without the diff.
 
-## A release is a minor version, and 0.9 is followed by 0.10
+## Releases count in small steps, and 1.0 waits for its criterion
 
-Settled 2026-10-17, at the 0.5.0 release, when the maintainer worried
-the numbers were "going too fast for version 1.0.0" and proposed
-counting releases in patch steps (0.5.1, 0.5.2) instead.
+Settled 2026-12-28, before the 0.7.0 release, by the maintainer: 0.7.1
+comes after 0.7.0, "so 1.0.0 is not so close". It replaces the rule of
+2026-10-17 (every release a minor version, 0.9 followed by 0.10).
 
-**What real projects do.** SemVer reserves the patch number for fixes,
-so 0.5.1 reads as a bugfix release. Pre-1.0 projects do not stop at 0.9:
-Zig is at 0.13, Hyprland at 0.45, Neovim at 0.11, and Rust went from
-0.12 to 1.0. In each, 1.0 is a declared promise -- a stable interface,
-something you can depend on -- not the number after 0.9. Ubuntu and
-Windows avoid the question with dates (24.04, 24H2).
+**What real projects do.** Strict SemVer keeps the patch number for
+fixes, but leaves everything below 1.0 to the project. Zig (0.13),
+Hyprland (0.45) and Neovim (0.11) step the minor number at each release;
+Ubuntu and Windows use dates (24.04, 24H2). In none of them is 1.0 the
+number after 0.9: it is a promise somebody decides to make.
 
-**What SaunaOS does.** Each release bumps the MINOR number and the next
-dev round opens one above it: 0.5.0, then `0.6.0-dev`, ... 0.9.0, then
-0.10.0. The patch number stays free for a fix to a release that has
-already shipped (0.5.1), which the patch-step scheme would have left
-with no number of its own. **1.0 waits for a criterion written down
-here**, not for the count to reach it; none is written yet.
-`tools/build/set_version.sh` takes any string, so nothing enforces this --
-this entry is the rule.
+**What SaunaOS does.** An ordinary release is the next PATCH number, and
+the dev round after it opens one above: 0.7.0, `0.7.1-dev`, 0.7.1,
+`0.7.2-dev`. A release with something major in it -- a new subsystem, or
+what a person would call a different desktop -- is the next MINOR one,
+0.8.0, decided at the release and not before. 0.9 is still followed by
+0.10. A fix to a release that has shipped is simply the next patch
+number, so the release notes say what it is, not the number.
+`upd_build_cmp()` compares the three numbers as numbers, so 0.7.10 is
+newer than 0.7.9. `tools/build/set_version.sh` takes any string, so
+nothing enforces this -- this entry is the rule.
+
+**1.0 is two promises, both kept before the number is used:**
+
+- **Safe for daily use** -- no known crash, hang or data loss, an update
+  that can always be gone back from, and weeks of use on every test
+  machine.
+- **Stable for programs** -- one built for 1.0 runs on every 1.x: the
+  system calls, the shared libraries and the `.ui` files only grow.
+
+The work each one needs is listed in `docs/roadmap/roadmap.md`, "Towards
+1.0". The count reaching 0.9 changes nothing about it.
 
 ## A dev build shows its commit; a release shows only its version
 
