@@ -37,6 +37,9 @@ struct tosh_job {
     int  *pid;    // npid of them, allocated
     int  npid;
     int  stopped; // suspended, rather than running in the background
+    int  done;    // finished, with `status`, and kept until it is asked for
+    int  status;
+    unsigned seq; // the order they were started in
     char *cmd;    // the command line as typed, for `jobs`; allocated
 };
 
@@ -55,6 +58,21 @@ int tosh_jobs_add(int pgid, const int *pids, int npid, const char *cmd,
 // is no such job -- including "no jobs at all", which is the answer a
 // bare `fg` gets in an empty shell.
 struct tosh_job *tosh_jobs_get(int id);
+
+// Asks after every stage of `job`, without waiting: sets `stopped`, or
+// `done` and its status, when that is what became of it.
+void tosh_job_check(struct tosh_job *job);
+
+// ...of every job. A script calls it, which has no prompt to reap at.
+void tosh_jobs_poll(void);
+
+// Before a job of `pid` is added: drops a finished one of the same pid,
+// which has come round, and the oldest finished one past a few hundred --
+// a script that never waits would keep them all.
+void tosh_jobs_forget(int pid);
+
+// The job whose last process is `pid`, or NULL.
+struct tosh_job *tosh_jobs_by_pid(int pid);
 
 // Forgets a job. Called when it exits, never when it merely stops.
 void tosh_jobs_remove(int id);

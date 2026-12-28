@@ -65,16 +65,26 @@ static const struct kline_mem ed_mem = { ed_alloc, ed_free, 0 };
 static struct uhistory   g_hist;
 static struct tosh       g_sh;
 
+static const char USAGE[] =
+    "Usage: tosh [-eux...] [FILE [ARGUMENT...]]\n"
+    "       tosh [-eux...] -c COMMANDS [NAME [ARGUMENT...]]\n"
+    "       tosh -s [ARGUMENT...]\n"
+    "The SaunaOS shell: at a prompt with no arguments, else a script's.\n"
+    "\n"
+    "  -c          run COMMANDS and exit\n"
+    "  -s          read the commands from standard input\n"
+    "  -e          stop at the first command that fails\n"
+    "  -u          a variable that is not set is an error\n"
+    "  -x          print each command before it runs\n"
+    "  -h, --help  show this text\n"
+    "\n"
+    "The language, and `set`'s other options: doc tosh\n";
+
 // Which SCREEN ROW of the last paint the caret was left on, counted from
 // the row the prompt starts on. Redrawing needs it to get back to the top
 // of a line that wrapped; erasing needs nothing, since ESC[J clears to
 // the end of the display.
 static int g_row_shown;
-
-static void out_fd1(void *ctx, const char *text, int len) {
-    (void)ctx;
-    write(1, text, (size_t)len);
-}
 
 static void put(const char *s) { write(1, s, (size_t)strlen(s)); }
 
@@ -90,7 +100,12 @@ static void put(const char *s) { write(1, s, (size_t)strlen(s)); }
 // just pressed a key.
 static char *g_prompt;
 
+// The lines typed so far of a command that is not finished -- an open
+// quote, an `if` with no `fi` -- and NULL at an ordinary prompt.
+static char *g_pending;
+
 static const char *prompt(void) {
+    if (g_pending) return "> ";
     // Sized to the directory, however deep (getcwd(NULL, 0)). Rebuilt
     // each call; uline keeps no pointer to the last one. "?" when the
     // cwd cannot be had: a "/" here once claimed a deep folder was the
@@ -205,18 +220,46 @@ static void end_line(void);
 static void fresh_prompt(void);
 static void prompt_mark(const char *mark);
 
+// Adds the line typed to what is pending: the whole of it, or NULL out of
+// memory.
+static char *with_pending(void) {
+    size_t have = g_pending ? strlen(g_pending) : 0, cap = have + (size_t)g_ed.len + 2;
+    char *text = malloc(cap);
+    if (!text) return 0;
+    strlcpy(text, g_pending ? g_pending : "", cap);
+    strlcat(text, g_ed.buf, cap);
+    strlcat(text, "\n", cap);
+    return text;
+}
+
+static void drop_pending(void) {
+    free(g_pending);
+    g_pending = 0;
+}
+
+static void run_text(const char *text) {
+    // THE TERMINAL GOES BACK TO HOW IT WAS FOR THE CHILD, and raw
+    // again afterwards. A child inherits this terminal, and a
+    // program that knows nothing about terminals -- `cat` with no
+    // arguments is the one that proves it -- needs canonical mode
+    // with echo: it is where Ctrl-D means end of input and where the
+    // person can see what they are typing. readline brackets a
+    // command exactly this way.
+    sys_tcsetattr(0, &g_tio_saved);
+    tosh_run_line(&g_sh, text);
+    sys_tty_raw(0);
+    char done[24];
+    snprintf(done, sizeof done, "D;%d", g_sh.last_status);
+    prompt_mark(done);
+}
+
 static void accept_line(void) {
     end_line();
-    if (g_ed.len > 0) {
-        uhist_add(&g_hist, g_ed.buf);
-        uhist_persist(g_ed.buf);
-        // THE TERMINAL GOES BACK TO HOW IT WAS FOR THE CHILD, and raw
-        // again afterwards. A child inherits this terminal, and a
-        // program that knows nothing about terminals -- `cat` with no
-        // arguments is the one that proves it -- needs canonical mode
-        // with echo: it is where Ctrl-D means end of input and where the
-        // person can see what they are typing. readline brackets a
-        // command exactly this way.
+    if (g_ed.len > 0 || g_pending) {
+        if (g_ed.len > 0) {
+            uhist_add(&g_hist, g_ed.buf);
+            uhist_persist(g_ed.buf);
+        }
         // WHAT A REMOTE SESSION IS DOING, so the machine's owner can
         // watch it from the tray. Dropped by the kernel unless this
         // session actually arrived over the network, so a local shell
@@ -224,12 +267,11 @@ static void accept_line(void) {
         // LINE is logged rather than the spawn because a builtin --
         // `cd`, a `config set` -- spawns nothing at all.
         sys_remote_log(QUERY_REMOTE_COMMAND, 0, g_ed.buf);
-        sys_tcsetattr(0, &g_tio_saved);
-        tosh_run_line(&g_sh, g_ed.buf);
-        sys_tty_raw(0);
-        char done[24];
-        snprintf(done, sizeof done, "D;%d", g_sh.last_status);
-        prompt_mark(done);
+        char *text = with_pending();
+        drop_pending();
+        if (!text) put("tosh: out of memory\n");
+        else if (tosh_needs_more(&g_sh, text)) g_pending = text;
+        else { run_text(text); free(text); }
     }
     if (!g_sh.exit_requested) fresh_prompt();
 }
@@ -293,10 +335,18 @@ static void reverse_search(void) {
     else redraw();
 }
 
+// `$NA` completes to this shell's own variables too, not only what it exports.
+static const char *var_get(const char *name) { return tosh_var_get(&g_sh, name); }
+static void var_each(void (*fn)(const char *name)) { tosh_var_each(&g_sh, fn); }
+
 static void complete_line(void) {
     // Reused: each run releases the last one's candidates.
     static struct completion_result r;
-    if (completion_run_env(ucomplete_env(), g_ed.buf, g_ed.cursor, &r) == 0) return;
+    static struct completion_env env;
+    env = *ucomplete_env();
+    env.getvar = var_get;
+    env.list_vars = var_each;
+    if (completion_run_env(&env, g_ed.buf, g_ed.cursor, &r) == 0) return;
 
     if (r.insert[0]) kline_insert_str(&g_ed, r.insert);
     if (r.add_space) kline_insert_str(&g_ed, " ");
@@ -399,55 +449,105 @@ static void insert_last_arg(void) {
     uline_insert_last_arg(&g_ed, uhist_last(&g_hist));
 }
 
+// --- not at a prompt ------------------------------------------------------
+//
+// `tosh -c TEXT [NAME [ARG...]]`, `tosh FILE [ARG...]`, and commands on a
+// pipe. **NONE OF THEM TOUCHES THE TERMINAL**: no raw mode, no history, no
+// job control, no prompt. A `system()` from a GUI app inherits whatever
+// terminal that has, and would leave it raw for its parent.
+
+// `tosh -c ls /bin`: the arguments joined to the command. **ONLY WHERE sh
+// COULD NOT TELL.** POSIX makes them $0, $1..., and a command that is one
+// plain word has no `$1` in it to see them with -- so this takes nothing
+// away, and the kernel's `#` shell, which splits a line and quotes
+// nothing, can still say `tosh -c echo hi > /tmp/f`.
+static char *joined(int argc, char **argv) {
+    size_t need = 1;
+    for (int i = 0; i < argc; i++) need += strlen(argv[i]) + 1;
+    char *line = malloc(need);
+    if (!line) return 0;
+    strlcpy(line, argv[0], need);
+    for (int i = 1; i < argc; i++) {
+        strlcat(line, " ", need);
+        strlcat(line, argv[i], need);
+    }
+    return line;
+}
+
+static int one_plain_word(const char *s) {
+    return *s && !strpbrk(s, " \t\n'\"\\$`|&;<>(){}*?[]#~=!");
+}
+
+static int run_command_text(int argc, char **argv) {
+    char *text = one_plain_word(argv[0]) ? joined(argc, argv) : strdup(argv[0]);
+    if (!text) { put("tosh: out of memory\n"); return TOSH_ST_ERROR; }
+    if (argc > 1 && !one_plain_word(argv[0])) {
+        g_sh.name = argv[1];
+        if (!tosh_set_params(&g_sh, argv + 2, argc - 2)) return TOSH_ST_ERROR;
+    }
+    int code = tosh_run_line(&g_sh, text);
+    free(text);
+    return code;
+}
+
+// The options before the operands, `-c` and `set`'s letters, `+x` too: the
+// index of the first operand, or -1 after saying which is wrong.
+static int options(int argc, char **argv, int *command, int *from_stdin) {
+    int i = 1;
+    for (; i < argc && (argv[i][0] == '-' || argv[i][0] == '+') && argv[i][1]; i++) {
+        if (!strcmp(argv[i], "--")) return i + 1;
+        for (const char *c = argv[i] + 1; *c; c++) {
+            if (*c == 'c') *command = 1;
+            else if (*c == 's') *from_stdin = 1;
+            else if (*c != 'i' && *c != 'l' && !tosh_set_option(&g_sh, *c, argv[i][0] == '-')) {
+                fprintf(stderr, "tosh: %s: no such option\n%s", argv[i], USAGE);
+                return -1;
+            }
+        }
+    }
+    return i;
+}
+
+// The end of a session: `trap ... EXIT`, which may run programs.
+static int leave(void) {
+    sys_tcsetattr(0, &g_tio_saved);
+    return tosh_finish(&g_sh, g_sh.exit_requested ? g_sh.exit_code : 0) & 0xff;
+}
+
 int main(int argc, char **argv) {
-    tosh_init(&g_sh, out_fd1, 0);
+    tosh_init(&g_sh, tosh_fd_sink, (void *)1L);
     static char banner[sizeof "tosh -- SaunaOS " + sizeof ubuild_version_full];
     snprintf(banner, sizeof banner, "tosh -- SaunaOS %s", ubuild_version_full);
     g_sh.banner = banner;
 
-    // --- `-c <command>`: run ONE line and exit -----------------------
-    //
-    // The non-interactive shell, which is what `system()` needs and what
-    // every real shell has. It returns BEFORE any of the interactive
-    // setup below -- no history, no raw mode, no job control, no signal
-    // handlers, and no prompt -- because none of that belongs to a shell
-    // that is about to run one command and leave.
-    //
-    // **IT MUST NOT TOUCH THE TERMINAL**, and that is the reason for the
-    // early return rather than a flag threaded through main(). A
-    // `system()` call from a GUI app has no terminal of its own; putting
-    // fd 0 in raw mode there would reconfigure whatever terminal it did
-    // inherit and leave it that way for the parent, which is the bug
-    // this shell already documents at the other end (it saves and
-    // restores the termios around every command it runs).
-    //
-    // Everything after the flag is joined back with spaces rather than
-    // requiring one quoted argument, so `tosh -c ls /bin` works as
-    // typed. A real shell would take argv[2] alone and treat the rest as
-    // $0/$1..., but there are no positional parameters here to give them
-    // to, and silently dropping them would be worse than joining them.
-    if (argc >= 3 && argv[1] && argv[1][0] == '-' && argv[1][1] == 'c' &&
-        argv[1][2] == '\0') {
-        size_t need = 1;
-        for (int i = 2; i < argc; i++) need += strlen(argv[i]) + 1;
-        char *line = malloc(need);
-        if (!line) { put("tosh: out of memory\n"); return TOSH_ST_ERROR; }
-        size_t n = 0;
-        for (int i = 2; i < argc; i++) {
-            if (i > 2) line[n++] = ' ';
-            size_t l = strlen(argv[i]);
-            memcpy(line + n, argv[i], l);
-            n += l;
+    int console = argc == 2 && !strcmp(argv[1], "--console");
+    if (argc > 1 && !console) {
+        if (!strcmp(argv[1], "-h") || !strcmp(argv[1], "--help")) { put(USAGE); return 0; }
+        int command = 0, from_stdin = 0;
+        g_sh.script = 1;
+        int at = options(argc, argv, &command, &from_stdin), code;
+        if (at < 0) return TOSH_ST_SYNTAX;
+        g_sh.err_ctx = (void *)2L;
+        if (command) {
+            if (at >= argc) { fputs("tosh: -c needs a command\n", stderr); return TOSH_ST_SYNTAX; }
+            // AN EXIT STATUS IS A BYTE: a negative one is ring 0's CRASHED.
+            code = run_command_text(argc - at, argv + at);
+            return tosh_finish(&g_sh, code) & 0xff;
         }
-        line[n] = '\0';
-        // **AN EXIT STATUS IS A BYTE.** tosh_run_line() answers a
-        // shell status (127 not found, 126 not runnable, 2 a syntax
-        // error, 128 + sig for a job signalled or stopped), never
-        // negative -- which would reach ring 0 as PROCESS_CRASHED.
-        int code = tosh_run_line(&g_sh, line);
-        free(line);
-        if (g_sh.exit_requested) return g_sh.exit_code;
-        return code < 0 ? TOSH_ST_NOEXEC : code & 0xff;
+        if (at < argc && !from_stdin) {
+            g_sh.name = argv[at];
+            if (!tosh_set_params(&g_sh, argv + at + 1, argc - at - 1)) return TOSH_ST_ERROR;
+            code = tosh_run_file(&g_sh, argv[at]);
+            return tosh_finish(&g_sh, code) & 0xff;
+        }
+        if (at < argc && !tosh_set_params(&g_sh, argv + at, argc - at)) return TOSH_ST_ERROR;
+        g_sh.script = from_stdin && !isatty(0);
+    }
+    if (!isatty(0)) {
+        g_sh.script = 1;
+        g_sh.err_ctx = (void *)2L;
+        int code = tosh_run_fd(&g_sh, 0);
+        return tosh_finish(&g_sh, code) & 0xff;
     }
 
     uhist_init(&g_hist);
@@ -544,7 +644,7 @@ int main(int argc, char **argv) {
     // THE CONSOLE'S OWN SHELL says how to get to the desktop: it is what is
     // left after Exit to shell, and all there is on a text boot. Told by who
     // starts it (services.d/tosh, login) -- a shell cannot see which it is.
-    if (argc == 2 && !strcmp(argv[1], "--console") && access("/bin/wm/system/toywm", F_OK) == 0) {
+    if (console && access("/bin/wm/system/toywm", F_OK) == 0) {
         char target[16] = "";
         usetting_get("system.default_target", target, sizeof target);
         put("Type \033[96mdesktop\033[0m to ");
@@ -571,7 +671,7 @@ int main(int argc, char **argv) {
             sys_tty_raw(0);
             free(rc);
         }
-        if (g_sh.exit_requested) return g_sh.exit_code;
+        if (g_sh.exit_requested) return leave();
     }
     fresh_prompt();
 
@@ -650,18 +750,20 @@ int main(int argc, char **argv) {
 
             case KLINE_ACCEPT:
                 accept_line();
-                if (g_sh.exit_requested) return g_sh.exit_code;   // `exit`
+                if (g_sh.exit_requested) return leave();   // `exit`
                 break;
 
             case KLINE_CANCEL:
                 end_line();
                 put("^C\n");
+                drop_pending();
                 fresh_prompt();
                 break;
 
             case KLINE_EOF:
                 put("\n");
-                return 0;
+                if (g_pending) { drop_pending(); fresh_prompt(); break; }
+                return leave();
 
             case KLINE_HISTORY_PREV: {
                 const char *e = uhist_prev(&g_hist, g_ed.buf);

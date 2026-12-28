@@ -1,0 +1,506 @@
+# Scripts that tosh and dash must run alike: the same output, the same
+# status. One case from each `#### NAME` line to the next, run as a file
+# `case.sh` with the arguments `one "two  words" three`, in an empty folder.
+# Read by tests/toshscript_test (both shells on the image) and by
+# tools/hostchecks/tosh_hostcheck.py (both built on the host).
+#
+# Not here, because tosh differs on purpose (toshlang_test has them): a
+# name like /dev/stdin is the command's own descriptor; dash's echo reads backslashes
+# (/bin/echo does not); its getopts leaves OPTARG empty where POSIX and bash
+# unset it; a failed `cd` is 2 there and bash's 1 here, and `cd ""` fails
+# as in bash rather than doing nothing; $LINENO in a
+# function counts from the function there and is the file's line here.
+#### variables
+a=1 b=$a; echo "$a$b"
+c='x  y'; echo $c; echo "$c"
+unset a; echo "[${a}]"
+a=1 sh_none= ; echo "[$sh_none]"
+X=out; X=in true; echo $X
+#### unexported stays here
+SECRET=1; env | grep -c '^SECRET='
+export SECRET; env | grep '^SECRET='
+SECRET=2; env | grep '^SECRET='
+ONCE=yes env | grep '^ONCE='; echo "[$ONCE]"
+#### what a shell starts with
+(unset PATH; echo "[${PATH-gone}]")
+[ -n "$PPID" ] && [ "$OPTIND" = 1 ] && [ "$PWD" = "$(pwd)" ] && printf '%s' "$IFS" | wc -c
+#### parameters
+echo $# "$1" "$2" $2 $0
+for a; do echo "[$a]"; done
+for a in "$@"; do echo "<$a>"; done
+for a in $@; do echo "{$a}"; done
+for a in "$*"; do echo "($a)"; done
+shift; echo $# "$1"
+shift 2; echo $#
+for a in "$@"; do echo never; done
+set -- a 'b c' ''; echo $#; for a in "$@"; do echo "[$a]"; done
+set -- "$@" end; echo $#; echo "x$@y"
+set --; echo $# "[$@]"
+set -- 1 2 3 4 5 6 7 8 9 ten; echo ${10} $10
+#### empty and joined at
+set --
+n() { echo $#; }
+n "$@"; n ""; n "$*"; n "$@" x; n ""$@; n "a$@"
+set -- ''
+n "$@"; n $@; n "$@$@"
+IFS=:; set -- a b; echo "$*"; x=$*; echo "$x"
+#### default values
+unset u; e=; s=set
+echo "[${u-d}] [${u:-d}] [${e-d}] [${e:-d}] [${s-d}] [${s:-d}]"
+echo "[${u+d}] [${u:+d}] [${e+d}] [${e:+d}] [${s+d}] [${s:+d}]"
+echo "[${u=new}] [$u] [${e:=filled}] [$e]"
+echo "${x:-"a b"} ${x:-'a b'}" "${y:-$(echo sub)}" ${z:-${s:-no}}
+echo ${none:-a   b} "${none:-a   b}"
+echo "${none:-it's}" "${none:-\}}"
+(echo ${none?gone}; echo no); echo $?
+(echo ${e:?}; echo no) 2>/dev/null; echo $?
+#### pattern removal
+f=/usr/lib/libx.so.1
+echo ${f##*/} ${f#*/} ${f%/*} ${f%%/*}. ${f%.*} ${f%%.*} ${f#/usr} ${f%nomatch}
+p='*'; g='a*b*c'; echo "${g%"$p"*}" "${g%$p*}" "${g#a'*'}"
+q='x.c y.c'; for w in $q; do echo ${w%.c}.o; done
+v=abc; echo ${#v} ${#} "${#none}" ${v#?} ${v%?} ${v#[a-b]}
+#### lengths
+v=; echo ${#v}; set -- a b c; echo ${#} ${#1}
+#### arithmetic
+echo $((1+2*3)) $(( (1+2)*3 )) $((7/2)) $((-7/2)) $((7%3)) $((-7%3))
+echo $((1<<4)) $((256>>2)) $((6&3)) $((6|3)) $((6^3)) $((~0)) $((!5)) $((!0))
+echo $((1<2)) $((2<=2)) $((1>2)) $((2>=3)) $((1==1)) $((1!=1))
+echo $((1 || 0 && 0)) $((0 && 0 || 1)) $((2 + 3 << 1 & 7 | 8 ^ 1)) $((1 - 2 - 3)) $((!0 + 1))
+echo $((1&&0)) $((1||0)) $((0||0)) $((2?10:20)) $((0?10:20)) $((0?1:0?2:3))
+x=5; echo $((x+1)) $(($x*2)) $((x=7)) $x $((x+=3)) $x $((x-=1)) $((x*=2)) $((x/=3)) $((x%=4)) $((x<<=3)) $((x|=1))
+echo $((0x1f)) $((010)) $((unset_one + 1))
+i=0; while [ $i -lt 5 ]; do i=$((i+1)); done; echo $i
+echo "$((1 + $(echo 2)))" $(( $((2)) + 1 ))
+echo $((0 && (y=5))) "[$y]" $((1 || (y=6))) "[$y]"
+#### bad arithmetic ends the script
+echo $((1/0)); echo no
+#### if
+if true; then echo a; fi
+if false; then echo a; else echo b; fi
+if false; then echo a; elif true; then echo c; else echo d; fi
+if false; then echo a; fi; echo $?
+if ! false; then echo not; fi
+if true
+then
+    if false; then echo x; else echo nested; fi
+fi
+if [ 1 -eq 1 ] && [ a = a ]; then echo both; fi
+if echo in | grep in; then echo piped; fi
+#### loops
+for i in 1 2 3; do echo -n "$i "; done; echo
+for i in; do echo never; done; echo $?
+i=0; until [ $i -ge 3 ]; do echo $i; i=$((i+1)); done
+while true; do break; done; echo out
+for i in 1 2 3 4; do [ $i = 2 ] && continue; [ $i = 4 ] && break; echo $i; done
+for a in 1 2; do for b in x y z; do [ $b = y ] && continue 2; echo $a$b; done; done
+for a in 1 2; do for b in x y; do break 2; done; done; echo $a$b
+for a in 1 2; do for b in x y; do break 9; done; done; echo $a$b
+while echo cond; do break; done
+i=0; while [ $i -lt 3 ]; do i=$((i+1)); false; done; echo $?
+for x in "a b" c; do echo "$x"; done | cat
+for x in *; do echo "$x"; done
+for i
+do echo $i
+done
+#### case
+for w in apple banana cherry 'a b' '*' ''; do
+  case $w in
+    a*le) echo fruit;;
+    banana|cherry) echo "other $w" ;;
+    "a b") echo spaced;;
+    '*') echo star;;
+    '') echo empty;;
+    *) echo never;;
+  esac
+done
+case x in (x) echo paren;; esac
+case abc in [a-c]bc) echo class; esac
+case x in y) ;; esac; echo $?
+case x in x) ;; esac; echo $?
+p='b*'; case bcd in $p) echo var;; esac
+case 'b*' in "$p") echo quoted;; esac
+case bcd in "$p") echo no;; *) echo literal;; esac
+case $(echo hi) in hi) echo subst;; esac
+case a in a) false;; esac; echo $?
+case esac in esac) echo word;; esac
+#### functions
+f() { echo "f $# $1"; return 3; echo no; }
+f a b; echo $?
+g() { f "$@"; echo "g $1"; }
+g x y z
+echo "outer $1"
+h() (cd /; pwd; v=inner)
+v=outer; h; echo $v
+r() { [ $1 -eq 0 ] && return; echo $1; r $(($1-1)); }
+r 3
+k() { v=changed; }; k; echo $v
+f() { echo again; }; f
+unset -f f; f 2>/dev/null; echo $?
+m() if true; then echo body; fi
+m
+o() { echo to-file; } > out
+o; cat out
+w() { while read l; do echo "<$l>"; done; }; printf 'a\nb\n' | w
+#### recursion and redefinition
+fact() { if [ $1 -le 1 ]; then echo 1; else echo $(($1 * $(fact $(($1-1))))); fi; }
+fact 10
+f() { echo one; f() { echo two; }; }; f; f
+f() { unset -f f; echo last; }; f; f 2>/dev/null || echo gone
+#### local
+x=global
+f() { local x; x=mine; echo $x; g; }
+g() { echo "g sees $x"; }
+f; echo $x
+h() { local x=1 y=2; echo $x$y; }; h; echo "$x[$y]"
+rec() { local n=$1; [ $n -gt 0 ] && rec $((n-1)); echo $n; }; rec 3
+e() { local HOME=/none; env | grep ^HOME=; }; HOME=/real; export HOME; e; echo $HOME
+#### environment for one command
+f() { echo "f:$V"; }; V=1; V=2 f; echo $V
+V=3 eval 'echo $V'; echo $V
+IFS=: read a b <<E
+1:2 3:4
+E
+echo "$a|$b"; echo "[$IFS]" | cat
+#### every command of a sourced file
+printf '%s\n' 'cat /dev/null' 'cat one' 'cat two' > lib; echo 1 > one; echo 2 > two
+x=$(. ./lib); echo "$x"; . ./lib | cat; x=$(eval 'cat one
+cat two'); echo "$x"; f() { cat one; cat two; }; f | cat; x=$(f); echo $x
+#### a redirected loop under set -e
+set -e; printf 'a\n\n' > f; while read l; do [ -n "$l" ] && echo "$l"; done < f; echo survived
+{ false && true; } > g; echo too; { echo x; } > /none/f; echo never
+#### exec inside a redirected function
+f() { exec 3>/dev/null; echo in; }; f > out; echo here; cat out
+echo 'exec 4>/dev/null; echo lib' > lib; . ./lib > out2; echo here; cat out2
+#### nothing to shift
+set --; shift 0; echo $?; sh_args=0; shift $#; echo ok
+#### a double dash
+cd() { echo "$#:$1"; }; cd -- x; unset -f cd; printf -- '%s\n' -a; command -- echo b
+#### command forgives only the builtin
+echo 'echo "${nope?gone}"; echo never' > lib; (command . ./lib) 2>/dev/null; echo $?
+(command eval 'x=${nope?gone}; echo never') 2>/dev/null; echo $?; command . ./missing 2>/dev/null; echo on
+#### output that cannot be written
+{ echo 1 >&- && echo wrote; } 2>/dev/null; { printf x >&- && echo wrote; } 2>/dev/null; echo end
+#### jobs in a substitution
+sleep 3 & a=$!; sleep 3 & set -- $(jobs -p); echo $#; [ "$1" = "$a" ] || [ "$2" = "$a" ] && echo listed; kill $a $!
+sleep 0.1 & sleep 0.6; jobs | grep -c Running
+#### a trapped interrupt and the background
+trap 'echo x' INT; (sleep 0.4; echo survived) & sleep 0.1; kill -INT $!; wait $!; echo $?
+#### is it still there
+sleep 5 & kill -0 $! && echo alive; kill $!; wait $!; kill -0 $! 2>/dev/null || echo gone; kill -0 $$ && echo me
+#### traps saved and put back
+trap 'echo bye' EXIT; saved=$(trap); trap - EXIT; eval "$saved"; (trap 'echo sub' EXIT; echo in); echo last
+#### a here-document in backquotes
+x=`cat <<E`; echo "[$x]"; x=`cat <<E
+in $1
+E
+`; echo "[$x]"
+#### an export before its value
+export V; V=1 true; V=2; env | grep ^V=; f() { local V; V=3; }; f; echo $V
+#### symbolic masks
+umask 022; umask -S; umask u=rwx,g=rx,o=; umask; umask g-r; umask -S; umask a+r; umask; umask = ; umask; umask 022
+#### command substitution
+echo $(echo a; echo b) "$(echo a; echo b)"
+echo `echo old` `echo \`echo nested\`` "`echo "q"`"
+x=$(printf 'a\n\n\n'); echo "[$x]"
+echo $(echo ')') $(echo "(" # comment )
+)
+y=$(case x in x) echo case;; esac); echo $y
+echo "$(echo "in $(echo "deep")")"
+x=$(exit 5); echo $?; x=$(exit 5) y=$(true); echo $?
+z=$(cat <<E
+here $1
+E
+); echo "$z"
+echo $(( $(echo 3) * 2 ))
+$(echo echo) run
+$(true); echo $?
+#### splitting
+IFS=:; p=/bin:/usr/bin::/x; for d in $p; do echo "[$d]"; done
+x=':a:'; set -- $x; echo $#
+IFS=', '; x='a, b,c ,  d,,e'; for w in $x; do echo "[$w]"; done
+IFS=; x='a b'; for w in $x; do echo "[$w]"; done
+unset IFS; x='  a  b '; for w in $x; do echo "[$w]"; done
+set -- $x""; echo $#; set -- ""$x; echo $#
+#### globs
+echo > b.txt; echo > a.txt; echo > .hid; mkdir d; echo > d/c.txt
+echo *.txt; echo */*.txt; echo ?.txt; echo [ab].txt; echo [!a].txt; echo '*'.txt "*.txt" \*.txt; echo no*match
+v='*.txt'; echo $v "$v"
+set -f; echo *.txt; set +f; echo *.txt
+echo .h*
+#### redirection
+echo one > f; echo two >> f; cat f; cat < f
+{ echo a; echo b; } > g; cat g
+{ echo err >&2; echo out; } 2>/dev/null
+{ echo err >&2; echo out; } 2>&1 | sort
+echo x > f 2>&1; cat f
+ls /none 2>/dev/null || echo failed
+cat < /none 2>/dev/null; echo $?
+exec 3> h; echo three >&3; echo more >&3; exec 3>&-; cat h
+exec 4< h; read a <&4; read b <&4; echo "$a,$b"; exec 4<&-
+if true; then echo in-if; fi > i; cat i
+for i in 1 2; do echo $i; done > j; cat j
+while read l; do echo "[$l]"; done < j
+(echo sub) > k; cat k
+> empty; cat empty; echo $?
+echo a > l; echo b 1<> l; cat l
+{ echo to3 >&3; } 3>&1
+f() { echo fn; }; f > m; cat m
+#### noclobber
+set -C; echo a > n; echo b > n; echo $?; echo c >| n; cat n; echo d >> n; cat n
+#### exec redirects the script
+exec > all; echo hidden; exec >&2; exec 2>/dev/null; cat all >&2
+#### a background job lets go of the pipe
+start=$(date +%s)
+x=$( (sleep 5) >/dev/null 2>&1 & echo a); y=$( { sleep 5; } >/dev/null 2>&1 & echo b)
+z=$(exec 3>&1 >/dev/null; echo lost; echo kept >&3); echo "$x$y$z"
+sh -c : | { exec </dev/null; cat; }
+[ $(($(date +%s) - start)) -lt 4 ] && echo quick
+#### shared input
+printf '1\n2\n3\n4\n' > in
+{ read a; read b; echo "$a $b"; cat; } < in
+while read x; do cat > rest; done < in; cat rest
+#### here-documents
+cat <<EOT
+plain $1 ${2} $(echo sub) `echo bq` $((1+1)) \$1 "quoted" 'single' \\ \n
+EOT
+cat <<'EOT'
+literal $1 `no` \$x
+EOT
+cat <<-EOT
+	tabs off
+		all of them
+	EOT
+cat <<A; cat <<B
+first
+A
+second
+B
+cat <<E | tr a-z A-Z
+piped
+E
+if true; then cat <<E; fi
+in if
+E
+f() { cat <<E
+fn $1
+E
+}
+f arg
+cat <<E
+a \
+joined
+${none:-dflt} "${none:-q}"
+E
+while read l; do echo "<$l>"; done <<E
+x
+y
+E
+#### a long here-document
+s=0123456789012345678901234567890123456789012345678901234567890123
+s=$s$s; s=$s$s; s=$s$s; s=$s$s; s=$s$s; s=$s$s; s=$s$s
+cat <<E | wc -c
+$s
+E
+read x <<E
+$s
+E
+echo ${#x}
+head -c 10 <<E
+$s$s$s
+E
+#### pipelines
+echo a | cat | cat; false | true; echo $?; true | false; echo $?; ! true | false; echo $?
+x=1; echo 2 | read x; echo $x
+echo a b | { read p q; echo "$q $p"; }
+cd / | cat; [ "$(pwd)" = / ] && echo moved
+echo in | if read l; then echo "got $l"; fi
+f() { cat; echo f; }; echo x | f | sort
+none_such_command 2>/dev/null | cat; echo $?
+#### lists
+true && echo a || echo b; false && echo a || echo b
+false || false || echo c; true && false; echo $?
+true || echo no && echo yes
+{ false; true; }; echo $?; (exit 4); echo $?
+! false && echo ok
+true &&
+echo next
+false ||
+
+echo blank
+#### comments and continuation
+echo a # comment
+echo a#b '#c' # d
+echo con\
+tinued "in \
+quotes" 'not \
+here'
+ec\
+ho word
+# only a comment
+
+echo end #
+#### quoting
+printf '%s\n' 'single $x `y` \n' "double \$x \`y\` \"q\" \\ \z" back\ slash \$x
+echo a"b"c'd'e "" '' x
+echo "a
+b"
+echo "$(echo 'a"b')" "'" '"'
+#### eval
+x='echo $y'; y=val; eval $x; eval "$x"; eval 'a=1; b=2'; echo $a$b
+eval; echo $?; false; eval; echo $?; false; eval 'echo $?'
+eval 'f() { echo evaled; }'; f
+eval "for i in 1 2; do echo \$i; done"
+eval 'if' 2>/dev/null; echo never
+#### dot
+echo 'echo "in $1"; v=set; return 3; echo no' > ./inc
+. ./inc; echo $? $v
+f() { . ./inc; echo "after $?"; }; f fnarg
+. ./none 2>/dev/null; echo never
+#### exit
+f() { exit 7; }; (f); echo $?; (exit 300); echo $?
+false; (exit); echo $?
+{ exit 9; }; echo no
+#### set -e
+set -e
+false || echo ok; if false; then :; fi; while false; do :; done; ! true; false && true
+echo before
+(false; echo no) || echo tested
+f() { false; echo "in f"; }; f || echo f; f && echo g
+false
+echo after
+#### set -e in a function
+set -e; f() { echo a; false; echo b; }; f; echo c
+#### set -e and substitution
+set -e; echo $(false) still; x=$(false); echo no
+#### set -e and a pipeline
+set -e; false | true; echo a; true | false; echo b
+#### set -e subshell
+set -e; (echo a; false; echo b); echo c
+#### set -u
+set -u; echo "${x-unset}" "$#"; echo $x; echo no
+#### set options
+set -eu; case $- in *e*) echo e;; esac; case $- in *u*) echo u;; esac; set +e; case $- in *e*) echo e;; esac; false; set -- x; echo $1; set -f -u; set +fu; echo $none.
+set -o nounset; (echo $none) 2>/dev/null; echo $?; set +o nounset; echo "$none."
+#### set -n
+echo a; set -n; echo b
+#### trap
+trap 'echo bye $?' EXIT
+trap 'echo usr1' USR1; kill -USR1 $$; echo after
+trap '' TERM; kill -TERM $$; echo alive
+trap - USR1
+(trap 'echo sub' EXIT); (true)
+exit 3
+#### trap changes the status
+trap 'exit 5' EXIT; exit 3
+#### trap in a function and a loop
+trap 'echo got; n=$((n+1))' USR1; n=0
+while [ $n -lt 3 ]; do kill -USR1 $$; done; echo $n
+#### trap interrupts wait
+trap 'echo T' USR1
+(sleep 0.2; kill -USR1 $$) & 
+sleep 2 & wait $!; echo $(($? > 128))
+#### background
+sleep 0.1 & wait; echo $?
+(exit 3) & wait $!; echo $?
+{ sleep 0.1; echo late; } & echo early; wait
+false & p=$!; true; wait $p; echo $?
+wait 99999; echo $?
+cat & wait; echo nothing-read
+for i in 1 2 3; do (exit $i) & done; wait; echo $?
+#### test
+[ -f /etc/passwd ] && echo f; [ -d / ] && echo d; [ -e /none ] || echo e
+[ "" ] || echo empty; [ x ] && echo nonempty; [ ] || echo none
+[ -n "" ] || echo n; [ -z "" ] && echo z; [ a = a ] && echo eq; [ a != b ] && echo ne
+[ 1 -lt 2 -a 2 -lt 3 ] && echo and; [ 1 -gt 2 -o 1 -eq 1 ] && echo or
+[ ! -f /none ] && echo not; [ ! a = b ] && echo not2; [ \( a = a \) ] && echo paren
+[ -f = -f ] && echo ops; [ "(" = "(" ] && echo par; [ ! = ! ] && echo bang; [ -n ] && echo one
+[ 010 -eq 10 ] && echo decimal; [ -5 -lt 3 ] && echo neg
+test 1 -eq 1; echo $?; test; echo $?
+[ x -eq 1 ] 2>/dev/null; echo $?; [ a = b; ] 2>/dev/null; echo $?
+echo > old; echo > f1; [ f1 -ef f1 ] && echo same; [ -s f1 ] && echo size; [ -r f1 ] && echo r
+#### printf
+printf '%s\n' a b c; printf '%s %s\n' a b c; printf 'x\n'
+printf '%d %5d|%-5d|%05d\n' 42 42 42 42; printf '%x %X %o %u\n' 255 255 8 7
+printf '%5s|%-5s|%.2s\n' ab ab abc; printf '%c%c\n' hello world
+printf 'a\tb\\n\101\n'; printf '%b\n' 'a\tb\0101'; printf '%%\n'; printf '%s'; echo
+printf '%*d|%.*s\n' 6 42 2 abc; printf '%d\n' 0x10 010 "'A"; printf '%b' 'x\cy'; printf 'z\n'
+printf '%.2f %e %g\n' 3.14159 1234.5 0.0001
+printf '%d\n' abc 2>/dev/null; echo $?; printf '%i\n'
+printf "%s\n" "$@"; printf '%+d % d %#x %#o\n' 5 5 255 8
+#### read
+echo 'a b c' | { read x y; echo "$x|$y"; }
+echo '  a  b  ' | { read x; echo "[$x]"; }
+printf '%s\n' 'a\b\' | { read -r x; printf '%s\n' "$x"; }
+printf 'a\\\nb\n' | { read x; echo "$x"; }
+echo 'a:b:c:' | { IFS=: read x y; echo "$x|$y"; }
+echo 'a:b:' | { IFS=: read x y; echo "$x|$y"; }
+echo ':a' | { IFS=: read x y; echo "$x|$y"; }
+echo 'a' | { read x y z; echo "$x|$y|$z"; }
+printf 'nonl' | { read x; echo "$? $x"; }
+read x < /dev/null; echo "$? [$x]"
+echo 'a\ b c' | { read x y; echo "$x|$y"; }
+printf ' x , y , z ' | { IFS=' ,' read a b c d; echo "[$a][$b][$c][$d]"; }
+#### getopts
+f() { OPTIND=1; while getopts ab:c o; do echo "$o ${OPTARG:-none}"; done; shift $((OPTIND-1)); echo "rest $*"; }
+f -a -b val -c x y; f -abval z; f -ac -- -b; f; f x -a
+g() { OPTIND=1; while getopts :a:b o "$@"; do echo "$o $OPTARG"; done; }
+g -z -a; g -b -a 1 2
+#### subshell keeps to itself
+x=1; (x=2; cd /; echo $x); echo $x; [ "$(pwd)" = / ] || echo here
+(f() { echo sub; }; f); f 2>/dev/null || echo unseen
+( ( echo deep ) ); (echo a) ; (echo b); echo $( (echo c) )
+#### command and type
+command echo hi; command -v cd; f() { :; }; command -v f; command -v none_such; echo $?
+echo() { printf 'fn\n'; }; echo x; command echo y; unset -f echo
+command . ./none 2>/dev/null; echo survived
+type none_such >/dev/null 2>&1; echo $?
+#### special builtins keep their assignment
+v=1; v=2 :; echo $v; v=3 true; echo $v
+#### readonly
+readonly r=1; echo $r; (r=2) 2>/dev/null; echo $?; (unset r) 2>/dev/null; echo $?
+r=3 2>/dev/null; echo never
+#### export
+export A=1 B; B=2; env | grep '^[AB]=' | sort; unset A; env | grep '^A='; echo $?
+x='a b'; export C=$x; echo "$C"
+#### errors in special builtins end it
+shift 9 2>/dev/null; echo never
+#### a syntax error ends it
+echo first
+if true; then echo a; done 2>/dev/null
+echo never
+#### a missing command does not
+none_such 2>/dev/null; echo $?; ./none 2>/dev/null; echo $?
+#### aliases
+alias hi='echo hello'
+hi there
+alias two='echo a; echo'
+two b
+unalias hi; hi 2>/dev/null || echo gone
+#### cd
+mkdir -p s/t; h=$(pwd); cd s/t; cd ..; [ "$PWD" = "$h/s" ] && echo pwd
+cd - >/dev/null; [ "$(pwd)" = "$h/s/t" ] && echo back; HOME=$h; cd; [ "$(pwd)" = "$h" ] && echo home
+cd /none 2>/dev/null || echo no
+#### tilde
+HOME=/h; echo ~ ~/x "~" a~ ; x=~/y:~/z; echo $x; echo ${none:-~}
+#### a script without a first line
+echo 'echo "ran $1 $#"; exit 6' > s; chmod +x s; ./s a b; echo $?
+#### umask
+umask 027; umask; umask 022; umask
+#### options loop
+while [ $# -gt 0 ]; do case $1 in one) echo O;; *\ *) echo S;; *) echo "? $1";; esac; shift; done
+#### line numbers
+echo $LINENO
+echo $LINENO; (echo $LINENO
+echo $LINENO)
+#### many turns
+i=0; s=0; while [ $i -lt 2000 ]; do i=$((i+1)); s=$((s+i)); done; echo $s
+#### descriptors across commands
+exec 5>&1; f() { echo out; echo log >&5; }; x=$(f); echo "[$x]"
+{ { echo e >&2; echo o; } 2>&1 >&3 | tr e E; } 3>&1 | sort
+cat 3<<E <&3
+from three
+E
+#### unterminated here-document
+cat <<E
+to the end

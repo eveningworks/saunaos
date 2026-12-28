@@ -51,9 +51,8 @@ writing down:
 - `heap check` distinguishes "no damage" from "nothing to check": with
   the debug mode off there are no poisoned blocks, so a bare `0 damaged`
   would be a clean bill of health it cannot give.
-- `echo` honours `-n` and no backslash escapes, because that is the one
-  part of `echo` every shell does differently and a parser that guesses
-  is worse than one that does not exist.
+- `read` in a pipeline sets nothing, because each part of one runs in a
+  shell of its own: the page says what to write instead.
 
 ## Adding a command
 
@@ -64,8 +63,8 @@ person who had it.
 
 Commands that are real but that nobody types are exempt, listed by name
 with a reason in `check_docs.py`'s `COMMAND_PAGE_EXEMPT`: `init` (pid 1,
-spawned by the kernel), `hello` (a loader fixture), `tosh` (a shell, not
-a command), and the `gui3`/`nano` aliases.
+spawned by the kernel), `hello` (a loader fixture), and the `gui3`/`nano`
+aliases.
 
 ## Every command
 
@@ -309,6 +308,32 @@ a command), and the `gui3`/`nano` aliases.
 - [`fontd`](fontd.md)
 - [`hlpbroker`](hlpbroker.md)
 - [`soundd`](soundd.md)
+
+### Shell scripts
+
+- [`break`](break.md)
+- [`command`](command.md)
+- [`continue`](continue.md)
+- [`eval`](eval.md)
+- [`exec`](exec.md)
+- [`getopts`](getopts.md)
+- [`hash`](hash.md)
+- [`local`](local.md)
+- [`printf`](printf.md)
+- [`read`](read.md)
+- [`readonly`](readonly.md)
+- [`return`](return.md)
+- [`set`](set.md)
+- [`shift`](shift.md)
+- [`source`](source.md)
+- [`test`](test.md)
+- [`times`](times.md)
+- [`tosh`](tosh.md)
+- [`trap`](trap.md)
+- [`type`](type.md)
+- [`ulimit`](ulimit.md)
+- [`umask`](umask.md)
+- [`wait`](wait.md)
 
 ### Storage
 

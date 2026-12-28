@@ -54,7 +54,7 @@
 - [A uargs FLAG HOLDS A POSITION, SO IT IS NEVER COMPARED WITH 1](#a-uargs-flag-holds-a-position-so-it-is-never-compared-with-1)
 - [THE OPERANDS uargs LEAVES ARE NOT A VECTOR FOR exec UNTIL THEY ARE CUT](#the-operands-uargs-leaves-are-not-a-vector-for-exec-until-they-are-cut)
 - [ENDING A `tosh -c` DOES NOT END WHAT IT RUNS](#ending-a-tosh--c-does-not-end-what-it-runs)
-- [tosh EXPANDS A PIPELINE JUST BEFORE IT RUNS, AND ITS VARIABLES ARE ITS ENVIRONMENT](#tosh-expands-a-pipeline-just-before-it-runs-and-its-variables-are-its-environment)
+- [tosh READS A COMMAND WHOLE, THEN RUNS IT, AND EXPANDS EACH WORD ONLY AS ITS COMMAND STARTS](#tosh-reads-a-command-whole-then-runs-it-and-expands-each-word-only-as-its-command-starts)
 - [A `/bin` TOOL A PERSON READS DATES OR SIZES FROM CALLS `setlocale(LC_ALL, "")`; A LOG, A FILENAME AND AN INPUT FORMAT STAY ISO](#a-bin-tool-a-person-reads-dates-or-sizes-from-calls-setlocalelc_all-a-log-a-filename-and-an-input-format-stay-iso)
 <!-- END HEADLINES -->
 
@@ -577,21 +577,15 @@ for the same reason.
 
 ## A BUILTIN MUST NOT SHADOW A `/bin` PROGRAM THAT DOES MORE
 
-**EVERY `/bin/tosh` BUILTIN HAS TO BE ONE** (`stage_is_builtin()` in `tosh.c` is the list): `cd`
-changes the SHELL's own directory, so a program could not do it;
-`exit` ends the shell; `export`, `unset`, `alias` and `unalias` change
-its variables and aliases; `pwd` and `help` have no `/bin` twin; and
-`jobs`/`fg`/`bg` read and write the shell's own job table, which a
-separate process could neither see nor act on. Everything else is a
-program.
-
-**The test is not "is it small" -- it is "could a program do this
-better".** The three job-control builtins pass it for a different reason
-from `cd`, and stating both is what makes the rule usable: `cd` is a
-builtin because a program cannot change its parent's state, and `fg` is
-one because a program cannot READ its parent's state. A `/bin/fg` would
-be a separate process with no view of the table and no way to hand the
-terminal over on its parent's behalf.
+**EVERY `/bin/tosh` BUILTIN HAS TO BE ONE, OR DO NO LESS THAN THE PROGRAM
+IT HIDES** (`tosh_builtins[]` in `tosh_builtin.c` is the list, and what
+`help`, Tab and the page check read). `cd`, `export`, `read` and `set`
+change the SHELL's own state, which no program could; `jobs`, `fg` and
+`wait` read its job table; `test` and `printf` have no `/bin` twin and a
+script's loop runs them every turn. `echo` is `/bin/echo`'s own code
+(`base/uecho.h`). `kill` is one because only the shell knows `%1`, and
+because `kill -TERM 0` signals the caller's group: run as a program it
+is one of those it ends (ShellSpec found that).
 
 It took three goes to learn the other half, and all three were the same
 mistake in different clothes:
@@ -637,7 +631,8 @@ run the next command OR close the window with Alt+F4.
 
 ## `/bin/tosh -c <command>` RUNS ONE LINE AND EXITS, AND TOUCHES NOTHING ELSE.
 
-The non-interactive shell, added because `system()` needed one. It
+The non-interactive shell, added because `system()` needed one, and since
+2026-12-28 the way `tosh FILE` and commands on a pipe run too. It
 returns before ALL of the interactive setup -- no history, no raw mode,
 no job control, no signal handlers, no prompt -- and that early return is
 the point rather than a shortcut: a `system()` call from a GUI app has no
@@ -646,10 +641,11 @@ reconfigure whatever terminal it inherited and leave it that way for its
 parent. That is the same hazard this shell already guards at the other
 end, saving and restoring the termios around every command it runs.
 
-Arguments after the flag are JOINED with spaces, so `tosh -c ls /bin`
-works as typed. A real shell takes `argv[2]` alone and gives the rest to
-`$0`/`$1`..., but there are no positional parameters here to give them
-to, and silently dropping them would be worse than joining them.
+**The command is POSIX's, one argument, and what follows is `$0`, `$1`...
+-- except after ONE PLAIN WORD, where they are joined to it**: `tosh -c
+ls /bin` works as typed. That takes nothing from a script, since a word
+with no `$` in it could never see `$1`; and the kernel's `#` shell, which
+splits a line itself, can still say `tosh -c echo hi > /tmp/f`.
 
 **ITS EXIT STATUS IS A SHELL'S, IN 0..255** (`TOSH_ST_*` in
 `userland/libs/base/tosh.h`): 127 for a command that was not found, 126 for
@@ -951,7 +947,7 @@ keeps the last `UHIST_MAX` lines for free.
 
 ## QUOTING IS DECIDED TWICE -- tosh's LEXER AND THE KERNEL'S SPLIT OF THE STRING FORM -- AND THE TWO MUST AGREE
 
-`/bin/tosh` splits a line ONCE (`tosh_lex()` in `userland/libs/base/tosh_lex.c`) into
+`/bin/tosh` splits a line ONCE (`userland/libs/base/tosh_parse.c`) into
 words and operators, and where a word ends is decided there for
 everything that shell runs: `"a b"` and `'a b'` are one word, `\ ` is a
 space, a quoted `|` or `>` is a character. Everything after --
@@ -993,24 +989,33 @@ Two things worth knowing. An operator needs no spaces (`ls >f`), and a
 writes a 2). And the shell's own errors go to `sh->err`: the front end's
 sink at the prompt, the command's fd 2 where a `2>` moved it
 (`nosuch 2>f`), and fd 2 in a subshell, or `x=$(typo)` would put "not
-found" in `x`. `tosh -c` with a bad line still writes the error to its
-stdout, which is its sink.
+found" in `x`. Away from a prompt (`-c`, a script) every error goes to fd 2, with the
+script's name and line.
 
 ## A COMMAND'S REDIRECTIONS ARE A MAP OF ITS OWN, AND THE SHELL'S fd 0 IS NEVER MOVED
 
-`prepare()` in `tosh.c` gives each stage of a pipeline `map[0..2]`: which
-of the shell's descriptors the stage's fd k is. The pipe is put there
-first and `<`, `>`, `2>` and `2>&1` then apply left to right, so
-`make 2>&1 | less` joins the errors to the pipe and `2>&1 >f` sends them
-where the output WAS going -- POSIX's order, and every Bourne shell's.
-`start_program()` hands the map to a spawn, `map_apply()` to a forked
-stage, and `sinks_push()` to a builtin, which prints through `sh->out`
-and `sh->err` rather than a descriptor.
+`sh->io[0..9]` (`tosh_io.c`) says which of the SHELL'S descriptors each of
+the running command's is. A stage's pipe ends go there first and `<`,
+`>`, `2>` and `2>&1` then apply left to right, so `make 2>&1 | less` joins
+the errors to the pipe and `2>&1 >f` sends them where the output WAS
+going -- POSIX's order. A loop's `< file` is the same map, in force
+around its body. A spawn is handed 0, 1 and 2 from it; a builtin prints
+through `tosh_put()`; and a process of its own -- a subshell, a program
+that needs fd 3 -- makes the map real with `tosh_io_apply()`.
 
 **fd 0 goes in the spawn's `stdin_fd` and never through the shell's
 own**: the shell's fd 0 is the terminal `SPAWN_FOREGROUND` hands over,
 and a job started while it was a file got no terminal, so Ctrl-C did not
-reach `cat < big`.
+reach `cat < big`. dash moves its descriptors and keeps a spare one on the
+terminal instead.
+
+**The price of a map is that the real descriptors are still there**, and
+it has been paid twice (2026-12-28, both found by other people's
+scripts). `/dev/stdin` and `/dev/fd/3` opened as files are the SHELL'S, so
+a redirection and `test` ask `tosh_dev_fd()` first. And a forked child
+that only noted its `>file` in the map still held its fd 1, the pipe of
+the `$( )` it was in, which then waited for it: `run_here()` applies a
+child's own redirections for real, as `exec >file` does in a script.
 
 ## A uargs FLAG HOLDS A POSITION, SO IT IS NEVER COMPARED WITH 1
 
@@ -1037,48 +1042,61 @@ child from then on. A program that starts a shell line and may have to stop
 it starts the shell with `PGID_NEW` and ends the process TREE, read before
 the first signal (`watch.c`'s `end_tree()`).
 
-## tosh EXPANDS A PIPELINE JUST BEFORE IT RUNS, AND ITS VARIABLES ARE ITS ENVIRONMENT
+## tosh READS A COMMAND WHOLE, THEN RUNS IT, AND EXPANDS EACH WORD ONLY AS ITS COMMAND STARTS
 
-The lexer (`tosh_lex.c`) only finds where words and operators are, and
-replaces aliases as it reads -- POSIX's timing, so an alias defined on a
-line applies from the NEXT line, as in bash. Everything else waits:
-`run_tokens()` in `tosh.c` expands a pipeline's words immediately before
-running it, so `cd /tmp; ls *` globs in `/tmp` and `false; echo $?`
-sees the 1. Expanding the whole line up front is the obvious version and
-gets both wrong.
+`tosh_parse()` turns one complete command -- to the end of its line, or as
+many lines as it takes -- into a tree, and `tosh_eval()` walks it; then
+the next is read. So a syntax error in a command runs none of it, and an
+alias, which is replaced while READING, applies from the next line, as in
+bash. The reader is driven by the grammar because what characters mean
+depends on it: `if` is a word in `echo if`, and a `)` ends a `case`
+pattern. A prompt asks `tosh_needs_more()` whether to read another line.
 
-**Each byte remembers where it came from** (`X_LIT`, `X_QUOTED`,
-`X_EXP` in `tosh_expand()`), because the later steps depend on it: only
-an UNQUOTED EXPANSION is split at blanks, and only an unquoted byte can
-be a glob character. The glob pattern escapes every quoted `*?[]` and
-every backslash, so `"*".c` matches only a file named `*.c`; a pattern
-that matches nothing is passed on as typed. An assignment's value and a
-redirection's file are expanded as ONE string -- never split or globbed.
+**Everything else waits**: a word keeps its quotes and `$` until its
+command starts, so `cd /tmp; ls *` globs in `/tmp` and `false; echo $?`
+sees the 1. What the reader did find out it keeps -- where each `${ }`
+and `$(( ))` ends, and each `$( )` as a tree (`struct tosh_span`) -- so
+nothing is read twice, and a typo in `rm $(find | ) *.c` is refused before
+the `rm`. **An alias is not replaced in a `$( )` of its own value** for the
+same reason: the `$( )` was read while the alias was in force.
+
+**Each byte remembers where it came from** (`X_*` in `tosh_expand.c`),
+because the later steps depend on it: only an UNQUOTED EXPANSION is split
+at IFS, and only an unquoted byte can be a pattern character. An
+assignment's value and a redirection's file are ONE string -- never split
+or globbed. **A `[` is a pattern only with its `]`**: before that rule
+every `[ -f x ]` read the current folder, and a loop was five times
+slower than dash's.
+
+**AN EXPORTED VARIABLE LIVES IN `environ` AND ONLY THERE** (`tosh_vars.c`);
+the table has the others. A child gets `environ` as it stands, and libc's
+`getenv("HOME")` cannot disagree with `$HOME`. `NAME=value cmd` is an
+exported `local` around the command.
+
+**A SCRIPT ON A PIPE IS READ A BYTE AT A TIME**, and only when the command
+being read needs another line: what follows belongs to the programs it
+starts.
+
+**NOTHING LONGJMPS.** `break`, `return`, a Ctrl-C and `exit` set
+`sh->unwind` or `sh->exit_requested`, and every loop and list asks
+`tosh_stopping()` before its next command. `tosh_fatal()` is for what
+POSIX has end a script; at a prompt it ends the line.
+
+**dash is the oracle**: `userland/tests/toshscript.cases` runs in both, on
+the image (`toshscript_test`) and on the host under a sanitizer
+(`tosh_hostcheck.py`). A new piece of the language gets a case there; what
+differs on purpose is listed at its top and checked in `toshlang_test`.
 
 **`$(cmd)` IS A FORKED SUBSHELL READ THROUGH A PIPE** (`tosh_capture()`),
-less the newlines it ends with. Four things it needs that `( list )` does
-not. **The line inside is checked with the outer one** (`lex_subst()`):
-found only when it ran, a typo in `rm $(find | ) *.c` would leave the
-`rm` running without it. **It is a job in front of the terminal while it
-runs**, or Ctrl-C reaches nobody, and it ignores Ctrl-Z, since a stopped
-one leaves the shell reading its pipe with no prompt. **With `&` the
-whole command goes to a background subshell**, because expanding is the
-shell's own work and `echo $(sleep 9) &` must give the prompt back. And
-**`x=$(cmd)`'s status is cmd's** (`sh->subst_status`). **An alias is not
-replaced in a `$( )` of its own value**, when the line is read or when
-the `$( )` runs: the word carries the aliases it came through (`via`),
-and the subshell forgets them -- `alias date='echo $(date)'` would
-otherwise fork without end. No arithmetic
-(`$((`) and no backquotes: `dash` has both.
-
-**THERE IS ONE KIND OF VARIABLE.** `NAME=value` and `export` both
-`setenv()`, and `$NAME` is `getenv()`; `NAME=value cmd` is set around
-the spawn and put back after (`env_push()`/`env_pop()`) -- a program is
-spawned, not forked, so there is no child side to set it in. `docs/decisions/shell.md` has why.
+less the newlines it ends with. **It is a job in front of the terminal
+while it runs**, or Ctrl-C reaches nobody, and it ignores Ctrl-Z, since a
+stopped one leaves the shell reading its pipe with no prompt. And
+**`x=$(cmd)`'s status is cmd's** (`sh->subst_status`).
 
 **A SUBSHELL IS A `fork()` OF tosh; A PROGRAM IS STILL A SPAWN.** `( list )`,
-`a && b &` and a builtin behind `&` fork (`subshell_fork()` in
-`tosh.c`): the copy has the tokens, aliases and variables already, and
+`a && b &`, and a builtin, function or loop behind `&` or in a pipeline
+fork (`subshell_fork()` in `tosh_proc.c`): the copy has the tree and the
+variables already, and
 ends in `subshell_exit()`, never back in the front end's loop.
 **Job control is the parent's**: with it on, both sides `setpgid()` and
 hand over the terminal (neither knows which runs first), and inside
@@ -1090,13 +1108,19 @@ was running and the list would run on. **Its output is fd 1**, not the
 front end's sink, which lives in the parent's memory. **A forked stage
 closes every other pipe end** it inherited, or a later stage never sees
 EOF. A pure-program pipeline behind `&` still spawns -- one group,
-no fork (`toshlang_test`, `toshsubshell_test`). **And `[1] pid` is
-printed after the line's `>` is undone** (`announce_bg()`), or `ls > f
+no fork (`toshlang_test`, `toshsubshell_test`). **And `[1] pid`
+goes to the terminal, not the command's fd 1** (`tosh_notice()`), or `ls > f
 &` writes it into `f`. **And a Ctrl-C ends the whole line**: a job that died of
 SIGINT stops the list, as bash does, so `sleep 9; rm x` interrupted
 never reaches the `rm` (`tools/tests/sweep/ctrlc_test.py`). **So does a
 program that exits 130 by itself**: this kernel's status is one int, so
 the shell cannot tell the two apart (bash can, with `WIFSIGNALED`).
+**With no program running there is no job to signal**: `while :; do :;
+done` was not to be stopped, since INTR is a byte while the shell's own
+group is in front. The shell catches SIGINT around a line and puts the
+terminal back to canonical mode, and `signal_char()` (`kernel/tty/ldisc.c`)
+takes the two together as "running a line". In a script none of this
+applies: job control is off, and Ctrl-C reaches the shell with its program.
 
 ## A `/bin` TOOL A PERSON READS DATES OR SIZES FROM CALLS `setlocale(LC_ALL, "")`; A LOG, A FILENAME AND AN INPUT FORMAT STAY ISO
 

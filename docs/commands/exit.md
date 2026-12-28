@@ -22,11 +22,10 @@ The status itself is not printed after a failure; `echo $?` shows it.
 A status is a byte: `exit 300` exits 44.
 
 **In a pipeline it ends nothing.** `exit | cat` runs, prints nothing and
-leaves the shell where it was — bash runs every stage of a pipeline in
-a subshell, so `exit` there leaves only the subshell, and this shell
-gives the same answer without having one. In a real subshell --
-`(exit 3)` or `exit 3 &` -- it ends that subshell with its status, and
-this shell stays.
+leaves the shell where it was: every stage of a pipeline runs in a
+subshell, and it ends that one, as `(exit 3)` and `exit 3 &` do.
+
+`trap ... EXIT` runs first (`trap.md`).
 
 `tosh -c "exit 3"` exits 3, so a script run through `tosh -c` can report
 its own status.
@@ -34,8 +33,9 @@ its own status.
 ## Exit status
 
 `n` (or the last command's status). A word that is not a number —
-`exit now` — ends nothing: the shell says `exit: now: not a number` and
-stays, because the session staying up is the safe reading of a typo.
+`exit now` — ends nothing at a prompt: the shell says `exit: now: not a
+number` and stays, because the session staying up is the safe reading of
+a typo. A script ends with status 2.
 
 ## See also
 

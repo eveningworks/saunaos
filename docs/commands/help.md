@@ -12,8 +12,8 @@
 
 **This page is the kernel shell's `help`.** `/bin/tosh` -- the shell in
 the Terminal and over `telnetd` -- has its own: its built-ins, the
-command-line syntax (pipes, redirection, `&`, quoting), its keys, and
-`doc NAME` for a command's full manual, under the line its startup
+command-line syntax (pipes, redirection, variables, loops), its keys, and
+`help NAME` for one built-in's line, `doc NAME` for a command's full manual, under the line its startup
 banner prints (`tosh -- SaunaOS 0.5.0-dev (2513429a)`, the build it is
 on).
 

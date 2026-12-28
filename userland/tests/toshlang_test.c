@@ -77,6 +77,8 @@ static const char *bg_out(const char *line) {
     return file_text();
 }
 
+static const char *val(const char *name) { return tosh_var_get(&g_sh, name); }
+
 static void touch(const char *name) {
     char p[400];
     snprintf(p, sizeof p, "%s/%s", g_dir, name);
@@ -134,7 +136,10 @@ int main(void) {
     got = out_of("/tests/argv_test '$TL_A' \\$TL_A > $F");
     utest_checkf(!strcmp(got, "argc=3|[$TL_A]|[$TL_A]"), "quoted or escaped $ stays (got '%s')", got);
     run("TL_B=plain");
-    utest_checkf(getenv("TL_B") && !strcmp(getenv("TL_B"), "plain"), "a bare NAME=value sets it");
+    got = out_of("echo $TL_B > $F; /bin/env | /bin/grep -c TL_B >> $F");
+    utest_checkf(!getenv("TL_B") && !strcmp(got, "plain|0"), "a bare NAME=value stays in the shell (got '%s')", got);
+    run("export TL_B");
+    utest_checkf(getenv("TL_B") && !strcmp(getenv("TL_B"), "plain"), "...until `export` passes it on");
     run("export TL_C=$TL_A");
     utest_checkf(getenv("TL_C") && !strcmp(getenv("TL_C"), "one two"),
                  "export NAME=$V is one value, not split");
@@ -340,8 +345,8 @@ int main(void) {
     got = out_of("/bin/echo 2 > $F; /bin/echo a2>>$F; /bin/echo 2>&1>>$F");
     utest_checkf(!strcmp(got, "2|a2|"), "a digit is a descriptor only right before the sign (got '%s')", got);
     struct { const char *line, *why; } badr[] = {
-        { "echo a 5> x", "only 0, 1 and 2" }, { "echo a 2>& x", "expected 0, 1 or 2" },
-        { "echo a 2>&", "after the redirect" }, { "echo a 2>&3", "expected 0, 1 or 2" }, { 0, 0 } };
+        { "echo a 12> x", "only 0 to 9" }, { "echo a 2>& x", "expected 0 to 9" },
+        { "echo a 2>&", "after the redirect" }, { "echo a 2>&9", "is not open" }, { 0, 0 } };
     for (int i = 0; badr[i].line; i++) {
         rc = run(badr[i].line);
         utest_checkf(rc == TOSH_ST_SYNTAX && strstr(g_out, badr[i].why), "`%s` is refused (rc %d, %s)",
@@ -374,8 +379,8 @@ int main(void) {
     got = out_of("TL_S=$(exit 7); echo $? > $F; TL_S=$(exit 7) || echo or >> $F; TL_S=x; echo $? >> $F");
     utest_checkf(!strcmp(got, "7|or|0"), "x=$(cmd)'s status is cmd's (got '%s')", got);
     got = out_of("TL_S=$(no-such-command 2> $F)");
-    utest_checkf(strstr(got, "not found") && getenv("TL_S") && !*getenv("TL_S"),
-                 "an error is not the output (got '%s', x='%s')", got, getenv("TL_S"));
+    utest_checkf(strstr(got, "not found") && val("TL_S") && !*val("TL_S"),
+                 "an error is not the output (got '%s', x='%s')", got, val("TL_S"));
     // An alias is not replaced in a `$( )` of its own value, when the line
     // is read or when the `$( )` runs -- and another alias there is.
     run("alias tl_a='/bin/echo $(tl_a)'");
@@ -392,9 +397,9 @@ int main(void) {
         for (int i = 0; i < 20000; i++) fputs("abcdefghi\n", f);
         fclose(f);
         run("TL_S=$(/bin/cat side)");
-        const char *v = getenv("TL_S");
+        const char *v = val("TL_S");
         utest_checkf(v && strlen(v) == 199999, "200 KB comes back whole (%zu bytes)", v ? strlen(v) : 0);
-        unsetenv("TL_S");
+        run("unset TL_S");
     }
     unlink(g_file);
     rc = run("echo ran > $F; echo $(echo a | )");
@@ -402,8 +407,8 @@ int main(void) {
                  "a mistake inside $( ) refuses the whole line before it runs (rc %d, %s)", rc, g_out);
     rc = run("echo $(echo a");
     utest_checkf(rc == TOSH_ST_SYNTAX && strstr(g_out, "no `)`"), "`$(` left open is refused (%s)", g_out);
-    rc = run("echo $((1 + 2))");
-    utest_checkf(rc == TOSH_ST_SYNTAX && strstr(g_out, "arithmetic"), "`$((` says what it is (%s)", g_out);
+    got = out_of("echo $((1 + 2)) > $F");
+    utest_checkf(!strcmp(got, "3"), "$(( )) counts (got '%s')", got);
     unlink("side");
     run("cd /");
 
@@ -437,6 +442,64 @@ int main(void) {
         utest_checkf(tosh_source(&g_sh, "/no/such/rc") < 0, "a missing rc file is -1");
         unlink(rc_path);
     }
+
+    // --- where dash is no oracle (toshscript_test) ----------------------
+    got = out_of("echo 'a\\tb' > $F; echo -e 'a\\x41\\0102\\\\' >> $F; echo -ne 'c\\cd' >> $F; echo -e; echo -x -e >> $F");
+    utest_checkf(!strcmp(got, "a\\tb|aAB\\|c-x -e"), "echo reads escapes with -e alone (got '%s')", got);
+    static char builtin[256];
+    snprintf(builtin, sizeof builtin, "%s", got);
+    got = out_of("/bin/echo 'a\\tb' > $F; /bin/echo -e 'a\\x41\\0102\\\\' >> $F; /bin/echo -ne 'c\\cd' >> $F; /bin/echo -x -e >> $F");
+    utest_checkf(!strcmp(got, builtin), "...and /bin/echo is the same (got '%s')", got);
+    got = out_of("/bin/env -i /bin/tosh -c 'set -u; echo $PATH' > $F");
+    utest_checkf(!strcmp(got, "/bin:/usr/bin"), "started with no PATH, a shell has one (got '%s')", got);
+    snprintf(line, sizeof line, "cd %s", g_dir);
+    run(line);
+    got = out_of("{ read a; echo \"$a\"; /bin/cat < /dev/stdin; } <<E > $F\none\ntwo\nE\n");
+    utest_checkf(!strcmp(got, "one|two"), "/dev/stdin is the command's fd 0, not the shell's (got '%s')", got);
+    got = out_of("echo x | { [ -p /dev/stdin ] && echo pipe; } > $F; [ -p /dev/stdin ] < side || echo no >> $F");
+    utest_checkf(!strcmp(got, "pipe|no"), "...and so test sees it (got '%s')", got);
+    got = out_of("{ echo five > /dev/fd/5; } 5> $F");
+    utest_checkf(!strcmp(got, "five"), "/dev/fd/5 is fd 5 (got '%s')", got);
+    got = out_of("./no-dir/x 2>&1; / 2> $F; echo $? >> $F");
+    utest_checkf(strstr(got, "is a directory|126") != 0, "a folder does not run: 126 (got '%s')", got);
+    got = out_of("(exit 300); echo $? > $F");
+    utest_checkf(!strcmp(got, "44"), "a status is a byte (got '%s')", got);
+    got = out_of("f() { echo $LINENO; }\n\nf > $F; echo $LINENO >> $F");
+    utest_checkf(!strcmp(got, "1|3"), "$LINENO is the line in the text (got '%s')", got);
+    got = out_of("cd / && cd \"\" 2> side; echo $? > $F; cd - > side; cd \"\" 2> side; pwd >> $F");
+    snprintf(want, sizeof want, "1|%s", g_dir);
+    utest_checkf(!strcmp(got, want), "cd \"\" goes nowhere, and says so (got '%s')", got);
+    // dash crashes on `kill --`.
+    got = out_of("kill -s 0 -- $$; echo $? > $F; (/bin/sleep 9 & kill -TERM -- $!; wait $!; echo $?) >> $F");
+    utest_checkf(!strcmp(got, "0|143"), "`kill -- PID` (got '%s')", got);
+    got = out_of("exec no-such-program > side; echo back > $F");
+    utest_checkf(!strcmp(got, "back"), "a mistyped exec leaves the shell and its output (got '%s')", got);
+    run("exec no-such-program > side; pwd");
+    utest_checkf(strstr(g_out, "not found") != 0, "...and says so where the errors go (%s)", g_out);
+    run("pwd");
+    utest_checkf(strstr(g_out, g_dir) != 0, "...and what comes next is seen (%s)", g_out);
+    got = out_of("cd; pwd > $F; cd - > side; cd /no/such 2> side || echo $? >> $F");
+    snprintf(want, sizeof want, "%s|1", g_dir);
+    utest_checkf(!strcmp(got, want), "cd alone goes home, and a failed one is 1 (got '%s')", got);
+    unlink("side");
+    run("cd /");
+
+    // --- a command over several lines ------------------------------------
+    struct { const char *text; int more; } open_[] = {
+        { "echo a\n", 0 }, { "if true\n", 1 }, { "if true; then echo a; fi\n", 0 }, { "echo 'a\n", 1 },
+        { "echo a |\n", 1 }, { "echo a \\\n", 1 }, { "f() {\n", 1 }, { "cat <<E\nx\n", 1 },
+        { "cat <<E\nx\nE\n", 0 }, { "echo $(\n", 1 }, { "for i in 1 2\n", 1 }, { "done\n", 0 },
+        { "echo )\n", 0 }, { "# if\n", 0 }, { "case x in\n", 1 }, { 0, 0 } };
+    for (int i = 0; open_[i].text; i++)
+        utest_checkf(tosh_needs_more(&g_sh, open_[i].text) == open_[i].more, "`%s` %s", open_[i].text,
+                     open_[i].more ? "asks for another line" : "is whole, or wrong already");
+    got = out_of("for i in 1 2\ndo\n  echo $i\ndone > $F\n");
+    utest_checkf(!strcmp(got, "1|2"), "...and runs once it is whole (got '%s')", got);
+    rc = run("f() { return 4; }\nf");
+    utest_checkf(rc == 4 && !g_sh.exit_requested, "a function's status is the line's (rc %d)", rc);
+    rc = run("${x!}; pwd");
+    utest_checkf(rc == TOSH_ST_SYNTAX && !strstr(g_out, "/\n") && !g_sh.exit_requested,
+                 "a bad `${ }` ends the line and not the session (rc %d, %s)", rc, g_out);
 
     const char *names[] = { "a.c", "b.c", ".h.c", "x.h", "sp ace.c", "out", 0 };
     for (int i = 0; names[i]; i++) {

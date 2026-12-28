@@ -3,24 +3,11 @@
 // completion LOGIC in this file, which is the point of the split.
 #include "ucomplete.h"
 #include "ulistdir.h"
+#include "base/tosh.h"
 #include "base/upath.h"
 #include "rt/sys.h"
 #include <string.h>
 #include <stdlib.h>
-
-// tosh's builtins, and only its builtins. Every other name a first word
-// can be is a program the engine finds by walking PATH.
-//
-// **THE SAME LIST tosh.c's stage_is_builtin() DISPATCHES**, and they have
-// to stay in step: a name here that tosh does not run completes to
-// something that then fails, and one it runs but does not list simply
-// never completes. A dozen or so is small enough that the list is the
-// honest mechanism; the kernel shell's ~40 needed a drift check instead
-// (shell_complete.h).
-static const char *const TOSH_BUILTINS[] = {
-    "alias", "bg", "cd", "exit", "export", "fg", "help", "jobs", "pwd",
-    "unalias", "unset", 0
-};
 
 // A WHOLE LISTING, handed to the engine's callback one name at a time.
 static void uc_list_dir(const char *path,
@@ -71,9 +58,8 @@ static enum completion_domain uc_arg_domain(struct completion_collector *c,
 
 static void *uc_alloc(uint32_t bytes) { return malloc(bytes); }
 
-// tosh's variables ARE the environment (`export` and `NAME=value` both
-// set it), so these are the whole of them. dash keeps its own table and
-// swaps in a getvar reading it (glue/histedit_shim.c).
+// The environment's variables. A shell has more of its own, and swaps in
+// hooks that read them: tosh in utils/tosh.c, dash in glue/histedit_shim.c.
 static const char *uc_getvar(const char *name) { return getenv(name); }
 
 static void uc_list_vars(void (*cb)(const char *name)) {
@@ -96,8 +82,7 @@ static void uc_list_vars(void (*cb)(const char *name)) {
     free(name);
 }
 
-static const struct completion_env UC_ENV = {
-    .commands   = TOSH_BUILTINS,
+static struct completion_env UC_ENV = {
     .path_count = upath_dir_count,
     .path_dir   = upath_dir,
     .is_dir     = uc_is_dir,
@@ -111,4 +96,15 @@ static const struct completion_env UC_ENV = {
     .shell_syntax = 1,   // tosh's and dash's lexers both quote
 };
 
-const struct completion_env *ucomplete_env(void) { return &UC_ENV; }
+// tosh's builtins, from the table it runs them by. Every other name a
+// first word can be is a program the engine finds by walking PATH.
+const struct completion_env *ucomplete_env(void) {
+    if (UC_ENV.commands) return &UC_ENV;
+    static const char *const none[] = { 0 };
+    int n = 0;
+    while (tosh_builtin_name(n)) n++;
+    const char **names = calloc((size_t)n + 1, sizeof *names);
+    for (int i = 0; names && i < n; i++) names[i] = tosh_builtin_name(i);
+    UC_ENV.commands = names ? names : none;
+    return &UC_ENV;
+}

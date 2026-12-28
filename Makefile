@@ -2571,6 +2571,8 @@ seed: $(DISK_IMG) $(USERLAND_ELVES) $(KERNEL) $(LDSO) $(DYNLIBS) $(SND_PLUGINS) 
 	# recipes, `#!/bin/sh` scripts. tosh stays the login shell and system()'s.
 	ln -f $(SEED_DIR)/sync/bin/dash $(SEED_DIR)/sync/bin/sh
 	$(foreach e,$(filter $(BUILD)/userland/tests/%,$(USERLAND_ELVES)),cp $(e) $(SEED_DIR)/sync/tests/$(call seed_name,$(e));)
+	# The scripts /tests/toshscript_test runs in tosh and in dash.
+	cp userland/tests/toshscript.cases $(SEED_DIR)/sync/tests/
 	# The PCI ID database, staged the same way the ELFs above are, and
 	# for the same reason: $(SEED_DIR)/sync is a build-staging tree that
 	# `make clean` deletes wholesale and .gitignore excludes, so nothing

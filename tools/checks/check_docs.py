@@ -627,7 +627,6 @@ OPTIONAL_BUILD_COMMANDS = {
 COMMAND_PAGE_EXEMPT = {
     "init":  "pid 1, spawned by the kernel -- nobody runs it",
     "hello": "the smallest possible ELF, a loader fixture",
-    "tosh":  "a shell, not a command -- docs/conventions/shell.md covers it",
     "gui3":  "an alias for `gui`, kept so older notes still resolve",
     "nano":  "an alias for `edit`",
     "gcc":   "the same program as `cc` (docs/commands/cc.md), under GCC's own name",
@@ -701,7 +700,9 @@ def shell_commands():
     table = re.search(r'SHELL_BUILTINS\[\] = \{(.*?)\n\};', read("kernel/shell/shell.c"), re.S)
     for m in re.finditer(r'\{ "([a-z0-9_]+)",', table.group(1) if table else ""):
         names.add(m.group(1))
-    for m in re.finditer(r'seq\(cmd, "([a-z0-9_]+)"\)', read("userland/libs/base/tosh.c")):
+    # tosh's: tosh_builtins[]. `.`, `:` and `[` are on `source`'s and `test`'s pages.
+    table = re.search(r'tosh_builtins\[\] = \{(.*?)\n\};', read("userland/libs/base/tosh_builtin.c"), re.S)
+    for m in re.finditer(r'\{ "([a-z0-9_]+)",', table.group(1) if table else ""):
         names.add(m.group(1))
     return names
 

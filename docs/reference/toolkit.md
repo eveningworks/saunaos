@@ -68,6 +68,7 @@
 | `udisplaysize.h` | udisplaysize -- how large the desktop is drawn: ONE size for text, controls and icons, `display.scale`, and a factor on top of it for text alone, `display.text_size`. |
 | `udrive.h` | Removable drives -- USB sticks -- as the desktop shows them: each volume on a removable disk, its name, what it holds and where it is mounted; mounting one at /media/<name>; ejecting a disk; and as... |
 | `uduration.h` | A length of time typed by a person -- "2", "0.25", "90s", "1.5m", "2h", "1d" -- as whole milliseconds. |
+| `uecho.h` | What `echo` prints, for /bin/echo and the shell's own: bash's rules -- `-n` no newline, `-e` read backslash escapes, `-E` do not (the default, so `echo C:\new` says what was typed), together as `-n... |
 | `ueffect.h` | A WINDOW EFFECT'S OPTIONS -- what it declares, and what the user chose. |
 | `uelfsym.h` | uelfsym -- function names for addresses in an ELF64 file on disk, and the bytes at an address: what a crash report's backtrace needs to name a frame and to check it follows a call. |
 | `uemoji.h` | Whether a character is drawn as an EMOJI or as text: its Emoji_Presentation property, from a table tools/gen/gen_emoji.py generates out of Unicode's emoji data, overridden by the variation selector... |

@@ -327,6 +327,31 @@ int main(void) {
     utest_check(at >= 0, "Ctrl-C reaches `sleep < file`: $? is 130");
     if (at > 0) mark = at;
 
+    // --- a line that starts no program ------------------------------------
+    // The interactive shell ignores SIGINT, and with no job in front the
+    // key used to be a byte nobody read: this loop could not be stopped.
+    put(master, "while :; do :; done; echo after\n");
+    sys_sleep_ms(700);
+    drain(master);
+    from = acc_len;
+    put(master, "\003");
+    at = back_in_front(master, pid, from);
+    at = at < 0 ? -1 : command(master, at, "echo s$?t\n", "s130t");
+    utest_check(at >= 0, "Ctrl-C ends `while :; do :; done`: $? is 130");
+    if (at > 0) mark = at;
+    drain(master);
+    utest_check(find_from("\nafter", from) < 0, "...and the line it is in");
+
+    // --- an unfinished command asks on ------------------------------------
+    put(master, "if true\n");
+    at = waited(master, "> ", mark, 5000);
+    utest_check(at >= 0, "`if true` prompts for the rest with `> `");
+    put(master, "then echo m$?n; fi\n");
+    at = at < 0 ? -1 : waited(master, "m0n", at, 5000);
+    utest_check(at >= 0, "...and runs when it is whole");
+    if (at > 0) mark = at;
+    if ((at = waited(master, PROMPT, mark, 5000)) > 0) mark = at;
+
     // --- $( ) -------------------------------------------------------------
     at = ctrl_c_status(master, pid, "echo Q$(/bin/sleep 30)R; echo T$?U\n");
     utest_check(at >= 0, "Ctrl-C ends a `$( )`: $? is 130");

@@ -474,6 +474,9 @@ TESTS = [
     # seven-stage pipeline past the old caps. Spawned: it spawns echo,
     # cat, env, sleep and argv_test through the shell.
     ("toshlang_test", None, None, None),
+    # Some seventy scripts, each run by /bin/tosh and by /bin/dash, whose
+    # output and status must match. Spawned: it starts both shells.
+    ("toshscript_test", None, None, None),
     # Subshells under job control: /bin/tosh on a pty, Ctrl-C and Ctrl-Z
     # on a `( list )`, fg, a group reading the terminal, `a && b &`.
     # Spawned: it spawns tosh, which spawns sleep and cat.

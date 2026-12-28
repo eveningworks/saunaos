@@ -360,6 +360,7 @@ them by title.
 - [x] ~~Everyday gaps: `2>` and `$(cmd)` in tosh, `less` find, `cp`/`mv` `-i -n -v` and several sources, `tail -f`, `df PATH`~~ DONE 2026-12-24
 - [x] The small commands: `killall`, `pkill`, `pgrep`, `watch`, `hexdump`, `uname`, `hostname`, `nohup`, `realpath`, `mktemp`, `file`, `cal`
 - [x] Archives: `tar`, `gzip`/`gunzip`, `zip`/`unzip`, with modes and dates kept, pipes, and a deflate near gzip's size
+- [x] ~~`tosh` runs whole `sh` scripts itself, with shell and exported variables kept apart~~ DONE 2026-12-28 -- POSIX's `sh` plus `local`
 
 ### SIMD & the FPU
 

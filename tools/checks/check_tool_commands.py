@@ -72,7 +72,9 @@ def known_commands():
     table = re.search(r'SHELL_BUILTINS\[\] = \{(.*?)\n\};', read("kernel/shell/shell.c"), re.S)
     for m in re.finditer(r'\{ "([a-z0-9_]+)",', table.group(1) if table else ""):
         names.add(m.group(1))
-    for m in re.finditer(r'seq\(cmd, "([a-z0-9_]+)"\)', read("userland/libs/base/tosh.c")):
+    # tosh's: tosh_builtins[]. `.`, `:` and `[` are on `source`'s and `test`'s pages.
+    table = re.search(r'tosh_builtins\[\] = \{(.*?)\n\};', read("userland/libs/base/tosh_builtin.c"), re.S)
+    for m in re.finditer(r'\{ "([a-z0-9_]+)",', table.group(1) if table else ""):
         names.add(m.group(1))
     # `rescue` dispatches its own verbs; a tool writes `rescue df`, and
     # the name that has to exist is `rescue`.

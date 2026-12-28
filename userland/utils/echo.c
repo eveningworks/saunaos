@@ -1,36 +1,25 @@
 // echo -- print the arguments, separated by single spaces.
 //
-// TWO THINGS IT DELIBERATELY DOES NOT DO.
+// A BACKSLASH IS A BACKSLASH unless `-e` says otherwise: POSIX leaves it
+// to the implementation, and here `echo C:\new` must say what was typed.
+// The shell's own echo is the same code (base/uecho.h).
 //
-// It does not interpret backslash escapes. POSIX leaves that
-// implementation-defined and the split between `echo -e`, bash's
-// builtin and /bin/echo is a well-known mess; a parser that guesses is
-// worse than one that does not exist (CLAUDE.md: a parser REJECTS
-// rather than guesses). `-n` is honoured because suppressing the
-// newline has no ambiguity and a script genuinely needs it.
-//
-// It does not re-split or collapse whitespace. argv arrives already
-// split by whoever ran it, so `echo  a   b` prints "a b" -- the same
-// answer every Unix echo gives, since the shell did the splitting.
-#include "rt/sys.h"
+// It does not re-split or collapse whitespace: `echo  a   b` prints
+// "a b" because the shell did the splitting.
+#include "base/uecho.h"
+#include <stdio.h>
+#include <stdlib.h>
 #include <unistd.h>
 
 int main(int argc, char **argv) {
-    int first = 1;
-    int newline = 1;
-
-    // Only a leading -n, and only exactly "-n": a later argument that
-    // happens to be "-n" is text, which is what a caller printing a
-    // list of flags means by it.
-    if (argc > 1 && argv[1][0] == '-' && argv[1][1] == 'n' && argv[1][2] == '\0') {
-        newline = 0;
-        first = 2;
+    size_t n;
+    char *text = uecho_text(argv, argc, &n);
+    if (!text) { fputs("echo: out of memory\n", stderr); return 1; }
+    for (size_t at = 0; at < n;) {
+        ssize_t w = write(1, text + at, n - at);
+        if (w <= 0) return 1;
+        at += (size_t)w;
     }
-
-    for (int i = first; i < argc; i++) {
-        if (i > first) write(1, " ", 1);
-        sys_print(argv[i]);
-    }
-    if (newline) write(1, "\n", 1);
+    free(text);
     return 0;
 }

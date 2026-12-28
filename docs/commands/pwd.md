@@ -6,8 +6,12 @@
 
 ## Synopsis
 
-    cd [dir], pwd
+    pwd
 
 ## Description
 
-`cd` with no argument goes to `/` — there is no `$HOME`. `..` and `.` are resolved by the kernel, so they mean the same thing everywhere.
+Prints the current folder.
+
+## See also
+
+`cd`.

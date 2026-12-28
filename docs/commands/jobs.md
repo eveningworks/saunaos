@@ -6,12 +6,13 @@
 
 ## Synopsis
 
-    jobs
+    jobs [-p]
 
 ## Description
 
 Lists the jobs this shell is keeping track of: the ones suspended with
-`Ctrl-Z`, one line each.
+`Ctrl-Z` and those behind `&`, one line each. `-p` prints only their
+pids, for `kill $(jobs -p)`.
 
     [1]+  Stopped  spin_test 900000
     [2]-  Running  spin_test 900000

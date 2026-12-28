@@ -97,3 +97,12 @@ is `kill -HUP 1` with a request behind it. `ps` for pids and groups. `Ctrl-C` at
 mechanism with no typing: it sends `INT` to the console's foreground
 group — see `docs/design/signals-design.md`. `Ctrl-Z` is `-TSTP` the same way,
 and `jobs`/`fg`/`bg` in `/bin/tosh` are `-CONT` with bookkeeping.
+
+## In tosh
+
+`tosh` has `kill` built in, for two things only a shell can do: `kill %1`
+names a job (`jobs.md`), and `kill 0` signals the shell's whole group
+without ending itself on the way. It also takes `-s NAME`, `-0` (only ask
+whether the process is there) and `-l`, which lists the names. At a
+prompt it says what it signalled, as this program does; in a script it
+prints nothing.

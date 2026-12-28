@@ -901,6 +901,19 @@ the rest in the sweep. Each stays a standalone script with its own
   (functions, constants and `!` in degrees and radians, why a sum has no
   answer, the previous one at full precision), then 5000 random expressions. `--positive-control` drops the precedence
   of `*` and `/` in a copy.
+- **`tosh_hostcheck.py`** (gate) -- the shell's scripts against dash's.
+  Both are built here, tosh's `userland/libs/base/tosh*.c` under
+  AddressSanitizer and UBSan over a small `<rt/sys.h>`
+  (`tools/hostchecks/tosh/`), dash from the vendored sources and the tables
+  the image's build generated; every case of
+  `userland/tests/toshscript.cases` runs in both and must give one output
+  and one status. Then two seconds of damaged scripts through tosh's
+  reader (`--fuzz SECONDS`). `-k NAME` runs the cases with that in their
+  name, and `--keep DIR` leaves both shells there, which is how a script
+  from elsewhere is tried: the same command under each. It takes 5 s.
+  `--positive-control` breaks ten rules, one a copy; each must go red.
+  **It says nothing of this kernel's spawn, fork and signals**:
+  `/tests/toshscript_test` runs the same file on the image.
 - **`tz_hostcheck.py`** -- every city in `data/etc/timezones`, worked out by
   `userland/libs/libc/tz_rules.c`, against this machine's tzdata (Python's
   zoneinfo): each change of its clock for nine years ahead, and `mktime()`'s

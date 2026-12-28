@@ -444,7 +444,7 @@ static void wr_reset(struct word_read *r) {
     r->exp_bad = 0;
 }
 
-// The `$` at line[i], read as tosh_lex()'s dollar() reads it: `$NAME` or
+// The `$` at line[i], read as tosh_expand.c's dollar() reads it: `$NAME` or
 // `${NAME}` is expanded, one the cursor is still in is marked for name
 // completion. Returns the index of its last byte.
 static int read_dollar(const struct completion_env *env, const char *line, int i, int cursor,
@@ -481,7 +481,7 @@ static int read_dollar(const struct completion_env *env, const char *line, int i
     return i;
 }
 
-// POSIX shell syntax, read as tosh_lex() and dash read it: a word ends at
+// POSIX shell syntax, read as tosh_parse.c and dash read it: a word ends at
 // an unquoted blank or operator, quotes and `\` are removed, and an
 // operator other than a redirection starts a new command -- so
 // `ls; ca<TAB>` completes a command, and `sort < da<TAB>` a file.
@@ -557,7 +557,7 @@ static int read_shell(const struct completion_env *env, const char *line, int cu
             w->started = 1;
             i = read_dollar(env, line, i, cursor, &r, w);
         } else if (c == '~' && vars && !w->started && (i + 1 == cursor || line[i + 1] == '/')) {
-            // `~` alone or before a `/`: $HOME, as tosh_lex()'s fill().
+            // `~` alone or before a `/`: $HOME, as tosh_expand.c's tilde().
             w->started = 1;
             const char *home = env->getvar("HOME");
             if (home) {

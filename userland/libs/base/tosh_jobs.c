@@ -7,6 +7,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include "base/ugrow.h"
+#include "rt/sys.h"
+#include "signal_abi.h"
 
 static struct tosh_job **g_jobs; // g_cap of them; NULL until first used
 static int g_cap;
@@ -61,6 +63,9 @@ int tosh_jobs_add(int pgid, const int *pids, int npid, const char *cmd,
     for (int i = 0; i < npid; i++)
         if (pids[i] > 0) j->pid[j->npid++] = pids[i];
     j->stopped = stopped;
+    j->done = j->status = 0;
+    static unsigned seq;
+    j->seq = seq++;
     if (cl) memcpy(c, cmd, cl);
     c[cl] = '\0';
     j->cmd = c;
@@ -72,6 +77,46 @@ int tosh_jobs_add(int pgid, const int *pids, int npid, const char *cmd,
 
 struct tosh_job *tosh_jobs_get(int id) {
     return slot_of(id ? id : g_current);
+}
+
+// It ASKS AFTER EACH KNOWN PID rather than scanning: this is a job
+// table, not a process table, and `ps` is the program that scans. EVERY
+// STAGE, so an earlier one that has finished is reaped rather than left a
+// zombie -- but only the LAST one decides that the job is over.
+void tosh_job_check(struct tosh_job *job) {
+    if (job->done) return;
+    for (int i = 0; i < job->npid; i++) {
+        int c = 0;
+        if (sys_waitpid_check(job->pid[i], &c) != job->pid[i]) continue;
+        if (SIGNAL_IS_STOP(c)) { job->stopped = 1; return; }
+        if (i == job->npid - 1) { job->done = 1; job->status = c; }
+    }
+}
+
+void tosh_jobs_poll(void) {
+    for (int i = 0; i < g_cap; i++) if (g_jobs[i] && g_jobs[i]->id) tosh_job_check(g_jobs[i]);
+}
+
+#define FINISHED_KEPT 256   // POSIX asks for CHILD_MAX, 25 or more
+
+void tosh_jobs_forget(int pid) {
+    struct tosh_job *same = tosh_jobs_by_pid(pid), *oldest = 0;
+    if (same && same->done) tosh_jobs_remove(same->id);
+    int finished = 0;
+    for (int i = 0; i < g_cap; i++) {
+        struct tosh_job *j = g_jobs[i];
+        if (!j || !j->id || !j->done) continue;
+        finished++;
+        if (!oldest || (int)(j->seq - oldest->seq) < 0) oldest = j;
+    }
+    if (finished > FINISHED_KEPT) tosh_jobs_remove(oldest->id);
+}
+
+struct tosh_job *tosh_jobs_by_pid(int pid) {
+    for (int i = 0; i < g_cap; i++)
+        if (g_jobs[i] && g_jobs[i]->id && g_jobs[i]->npid && g_jobs[i]->pid[g_jobs[i]->npid - 1] == pid)
+            return g_jobs[i];
+    return 0;
 }
 
 void tosh_jobs_remove(int id) {

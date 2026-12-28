@@ -31,7 +31,8 @@ names `/bin/tosh`, and the GUI Terminal and libc's `system()` start
 what the `system.shell` setting says, `/bin/tosh` unless it is changed;
 a telnet session's `login` starts the account's shell from
 `/etc/passwd` (`login.md`). Run it by name, or set `system.shell` to
-`/bin/dash`.
+`/bin/dash`. tosh runs the same scripts (`tosh.md`), and
+`/tests/toshscript_test` holds the two to one answer.
 
 **`/bin/sh` IS dash**, a hard link of `/bin/dash` in every image: the
 POSIX shell a program asks for by that

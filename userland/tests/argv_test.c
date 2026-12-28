@@ -147,12 +147,11 @@ int main(int argc, char **argv) {
     utest_checkf(n > 0 && strcmp(out, "argc=3\n[a]\n[b]\n") == 0,
                  "tosh: a redirection mid-command keeps the arguments after it (got %s)", n > 0 ? out : "nothing");
 
-    // 6. An unterminated quote runs nothing -- the shell's diagnostic
-    //    lands on the pipe (tosh reports through its stdout), so the
-    //    check is that no probe output does.
+    // 6. An unterminated quote runs nothing. The shell says so on fd 2,
+    //    so what is on its output is nothing at all.
     char *const sh3[] = { "tosh", "-c", "argv_test 'oops", 0 };
     n = collect("/bin/tosh", 0, sh3, out, sizeof out);
-    utest_checkf(n > 0 && !strstr(out, "argc="),
+    utest_checkf(n == 0,
                  "tosh: an unterminated quote runs no command (got %s)", out);
 
     // 7. A vector of most of SPAWN_ARGS_MAX arrives whole: hundreds of

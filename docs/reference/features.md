@@ -1276,9 +1276,11 @@ both shells agree about what Ctrl-A does, and the console and a Terminal
 window agree about what `ESC[4;12H` means. `/bin/tosh`, the shell every
 boot reaches, runs pipelines, `;`/`&&`/`||` lists and `( ... )`
 subshells with job control, redirects each command's output, input and
-errors (`2>`, `2>&1`),
-expands `$NAME`, `$(cmd)`, `~` and `*.c` globs, and keeps `export`ed variables and
-aliases, reading `~/.toshrc` at start. What a pipeline is made of is
+errors (`2>`, `2>&1`), and runs `sh` scripts as dash does: `if`, `for`,
+`while` and `case`, functions with `local`, `${x:-y}` and `${x%.c}`,
+`$((1+2))`, here-documents, `test`, `printf`, `read`, `getopts`, `set -eu`
+and `trap`. An unfinished command asks for its next line, and `~/.toshrc`
+is read at start. What a pipeline is made of is
 SaunaOS's own C, with GNU's everyday flags: `sort`, `uniq`, `cut`, `tr`,
 `tee`, `seq`, `head`, `tail` (`-f`), `wc` and `grep` (`-r`, `-o`, `-w`,
 `--include`) for text, `find` (tests,
