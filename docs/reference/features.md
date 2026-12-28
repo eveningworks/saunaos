@@ -923,7 +923,8 @@ window has Run with trace, Open the trace and Run, skipping missing calls
 (answered 0, a choice per program and in Options too); a program's own INI file is
 opened in Notepad or made; and a CD-ROM drive is a heading in the
 sidebar (`D: DKMMSCIE`), its Type and Label set under Options >
-Drives, where a drive can be a folder or a disc image; a program can have
+Drives, where a drive can be a folder or a disc image (mounted while the
+launcher is open, ejected as it closes); a program can have
 a CD of its own (Its CD, As drive) over the drive every program has. **A program's
 Help opens in Help Viewer** (`/bin/wm/apps/hlpview`): Windows 3.x
 `.HLP` files read by `lib/uhlp` -- text in the file's own fonts, links

@@ -462,24 +462,33 @@ int udrive_ask_mount_image_at(const char *path, const char *rel) {
     return ask_path(UDRIVE_MOUNT_IMAGE_AT, rel, path);
 }
 
-int udrive_mount_image_wait(const char *path, char *point, size_t cap, int timeout_ms) {
-    if (udrive_image_point(path, point, cap)) return 0;
-    if (udrive_ask_mount_image(path) < 0) { errno = ENOSYS; return -1; }
-    int waited = 0;
-    while (waited < timeout_ms) {
+// The answer to the `verb` just asked: 0, or -1 with its errno (ETIMEDOUT: none came).
+static int wait_reply(uint32_t verb, int timeout_ms) {
+    for (int waited = 0; waited < timeout_ms; waited += 100) {
         struct udrive_msg r;
         while (udrive_take_reply(&r)) {
-            if (r.verb != UDRIVE_MOUNT_IMAGE) continue;
+            if (r.verb != verb) continue;
             if (r.result) { errno = -r.result; return -1; }
-            if (udrive_image_point(path, point, cap)) return 0;
-            errno = ENOENT;                          // answered, and not there: unmounted since
-            return -1;
+            return 0;
         }
         uchan_client_wait(&g_client, 100);
-        waited += 100;
     }
     errno = ETIMEDOUT;
     return -1;
+}
+
+int udrive_mount_image_wait(const char *path, char *point, size_t cap, int timeout_ms) {
+    if (udrive_image_point(path, point, cap)) return 0;
+    if (udrive_ask_mount_image(path) < 0) { errno = ENOSYS; return -1; }
+    if (wait_reply(UDRIVE_MOUNT_IMAGE, timeout_ms) < 0) return -1;
+    if (udrive_image_point(path, point, cap)) return 0;
+    errno = ENOENT;                                  // answered, and not there: unmounted since
+    return -1;
+}
+
+int udrive_eject_image_wait(const char *point, int timeout_ms) {
+    if (udrive_ask_eject_image(point) < 0) { errno = ENOSYS; return -1; }
+    return wait_reply(UDRIVE_EJECT_IMAGE, timeout_ms);
 }
 
 int udrive_take_reply(struct udrive_msg *out) {

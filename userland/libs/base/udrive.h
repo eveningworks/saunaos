@@ -133,6 +133,10 @@ int udrive_ask_mount_image_at(const char *path, const char *rel);
 // and waits up to `timeout_ms` for where. 0 with the point, or -1 and errno
 // (ETIMEDOUT, or ENOSYS when no service runs).
 int udrive_mount_image_wait(const char *path, char *point, size_t cap, int timeout_ms);
+// The same for an eject: 0, or -1 and errno (EBUSY: a file on it is open).
+// A program about to EXIT asks this way: the service does nothing for a
+// client that is gone.
+int udrive_eject_image_wait(const char *point, int timeout_ms);
 // The service's next answer, if one has come: 1 with it in `out`, else 0.
 // How a refusal ("still in use") reaches the person who asked.
 int udrive_take_reply(struct udrive_msg *out);

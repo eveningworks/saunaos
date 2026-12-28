@@ -806,7 +806,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 ### Running 16-bit Windows programs (w16)
 **Needs:** nothing -- a ring-3 program; `docs/design/w16-design.md` is the plan.
-**Status (2026-12-27; `w16:`, `retrolauncher:`):** last shipped: Retro Launcher's redesign, step 4 of 4 -- Favourites, Home's shelves and a category's games under its sub-categories (`dos-design/window.md`); before it game information from LaunchBox's database. Next: not picked -- the items below.
+**Status (2026-12-28; `w16:`, `retrolauncher:`):** last shipped: closing Retro Launcher ejects the disc images it mounted, unless a program runs; before it the redesign's step 4 of 4 -- Favourites, Home's shelves and a category's games under its sub-categories (`dos-design/window.md`). Next: not picked -- the items below.
 
 - [ ] w16: a dialog template's x lands 3 px left of 3.11's -- Notepad's Page Setup at 17 where the reference has 20; y is exact
 - [ ] w16: a combo box's list reaching past its dialog's edge -- it opens upward when it cannot open down

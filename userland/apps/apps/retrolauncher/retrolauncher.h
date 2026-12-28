@@ -146,6 +146,12 @@ struct rcat_menu { struct uui_menu_item *items, *pool; int count; };
 void rcat_menu_build(struct rcat_menu *m, int code0, const struct uui_menu_item *head, int nhead,
                      const struct uui_menu_item *tail, int ntail);
 
+// A DRIVE'S DISC IMAGE (discs.c). Where `image` is mounted, into `out`; 0 when it is not yet -- and asked for,
+// the first time.
+int rdisc_root(const char *image, char *out, size_t cap);
+int rdisc_tick(void);                        // from the app's tick: 1 when one has been mounted since
+void rdisc_end(void);                        // the window has closed: the images mounted here are ejected
+
 // The window listing what `path` imports: `retrolauncher --calls PATH`.
 int retro_calls_main(const char *path);
 

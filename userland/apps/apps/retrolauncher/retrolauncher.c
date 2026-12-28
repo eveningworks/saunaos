@@ -469,23 +469,11 @@ static void check(struct prog *p) {
 }
 
 
-// A DRIVE THAT IS A DISC IMAGE: a file, an ISO 9660 image. Its folder is where it is mounted, asked of
-// automountd the first time the list is built; until it answers, the drive has a row and no programs.
+// A DRIVE THAT IS A DISC IMAGE: a file, an ISO 9660 image. Its folder is where it is mounted (discs.c),
+// asked for the first time the list is built; until it is there, the drive has a row and no programs.
 static int drive_is_image(const char *path) {
     struct stat st;
     return path[0] && stat(path, &st) == 0 && !S_ISDIR(st.st_mode) && uiso_is_image(path) == 1;
-}
-
-static char g_asked[W16_DRIVES][W16_PATH_MAX];   // each image's mount, asked once
-
-// Where drive `i`'s disc image is mounted, into `out`; 0 (and asked for) when it is not yet.
-static int image_root(int i, const char *image, char *out, size_t cap) {
-    if (udrive_image_point(image, out, cap)) return 1;
-    if (strcmp(g_asked[i], image) != 0) {
-        snprintf(g_asked[i], sizeof g_asked[i], "%s", image);
-        udrive_ask_mount_image(image);
-    }
-    return 0;
 }
 
 // A drive's label: the disc's for an image, else w16_drive_label()'s.
@@ -586,7 +574,7 @@ static void find_programs(void) {
         any_drive_label(&g_def, (char)('D' + i), root, label);
         if (image) {
             snprintf(g_drive_name[i], sizeof g_drive_name[i], "%c: %s", 'D' + i, label);
-            if (!image_root(i, root, point, sizeof point)) continue;   // its row, its programs once mounted
+            if (!rdisc_root(root, point, sizeof point)) continue;   // its row, its programs once mounted
             root = point;
         }
         if (!uwalk_begin(&walk, root)) continue;
@@ -5180,10 +5168,7 @@ static int on_tick(struct uapp *a) {
     int did = radd_tick();
     item_of(&g_zone)->hidden = g_zone_off && uapp_drag_active(a);
     if (!uapp_drag_active(a)) g_zone_off = 0;
-    struct udrive_msg m;
-    int mounted = 0;
-    while (udrive_take_reply(&m)) mounted |= m.verb == UDRIVE_MOUNT_IMAGE && !m.result;
-    if (mounted) {                               // a drive's disc image: its programs can be listed now
+    if (rdisc_tick()) {                             // a drive's disc image: its programs can be listed now
         find_programs();
         relist();
         build_view();
@@ -5692,5 +5677,6 @@ int main(int argc, char **argv) {
     };
     int rc = uapp_run(&desc);
     rinfo_end();
+    rdisc_end();
     return rc;
 }

@@ -13,13 +13,15 @@ WHAT IT CHECKS, on a folder of a game in Games, a folder in System, one in no ca
   - a zip with no program in it is refused, in words, and nothing is made;
   - a zip with a setup at its top and the game in a folder below starts the game;
   - From a folder: it stays where it is and gets the name typed; the same folder again is only shown;
-  - a CD image becomes a drive with the disc's own label, its row among the system tools;
+  - a CD image becomes a drive with the disc's own label, its row among the system tools; closing the
+    launcher ejects it -- not while a DOS window runs, and not one mounted by somebody else;
   - a .zip dragged from the desktop onto the window: the window says what a drop does, and the drop asks.
 
   python3 tools/tests/gui/retro_home_test.py
 Positive control (mutate.py): make find_system() leave g_apart 0 -- the System tools checks redden; sort find_recent()
 the other way -- the order reddens; make common_top() answer 0 -- the unpacked place reddens; make rmain_pick()'s answer
-be 0 in radd_open() -- "starts with" reddens; make zone_over() answer 0 -- the drop checks redden; make quick_hit() answer 0 -- the picture's two redden.
+be 0 in radd_open() -- "starts with" reddens; make zone_over() answer 0 -- the drop checks redden; make quick_hit() answer 0 -- the picture's two redden;
+make program_runs() answer 0, or rdisc_end() return at once -- the disc checks redden.
 """
 
 RUNNER = {
@@ -305,7 +307,32 @@ def main():
         dbg.click(*at("add_cancel"))
         res.check("...and Cancel adds nothing", dbg.wait_gone(ADD, 8) and "DARKSUN3" not in sh("ls /home/user/DOS"),
                   sh("ls /home/user/DOS"))
-    dbg.close_window(TITLE)
+
+    # --- closed: the disc it mounted goes, and no other -------------------------------------------------------------------
+    disc = "/usr/share/w16/dos/disc1.iso"
+
+    def closed(want):
+        """The launcher closed; what it said of its discs, once it has said `want` ("" for nothing: gone is enough)."""
+        dbg.logs("retrolauncher: discs", clear=True)
+        dbg.close_window(TITLE)
+        dbg.wait_gone(TITLE, 10)
+        if not want:
+            return poll(lambda: "retrolauncher" not in sh("ps"), 10, 0.2) and not dbg.logs("retrolauncher: discs", clear=False)
+        return poll(lambda: any(want in x for x in dbg.logs("retrolauncher: discs", clear=False)), 10, 0.2)
+
+    def mounted():
+        return disc in sh("mount")
+    res.check("the disc is mounted while the launcher is open", mounted(), sh("mount"))
+    res.check("closing the launcher ejects the disc it mounted", closed("1 asked, 1 ejected") and not mounted(), sh("mount"))
+    if res.check("the launcher opens again, and mounts it again", open_launcher(dbg) is not None and poll(mounted, 10, 0.2), sh("mount")):
+        dos = dbg.spawn("/bin/w16 --prompt /usr/share/w16/dos", "DOS Prompt")
+        res.check("closed while a DOS window runs, it leaves the disc", dos is not None and closed("0 ejected, a program runs")
+                  and mounted(), sh("mount"))
+        dbg.close_window("DOS Prompt")
+        dbg.wait_gone("DOS Prompt", 10)
+        res.check("a disc mounted before it opened is not its to eject", open_launcher(dbg) is not None and closed("")
+                  and mounted(), sh("mount"))
+    sh("umount /media/" + next((ln.split("/media/")[1].split()[0] for ln in sh("mount").splitlines() if disc in ln), "none"))
     for cmd in (f"rm -r {FIX}", "rm -r /home/user/DOS", "rm /home/user/Desktop/DARKSUN.zip", f"rm {W16CONF}", f"rm {STATE}"):
         sh(cmd)
     dbg.close()
