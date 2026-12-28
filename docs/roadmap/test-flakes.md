@@ -31,6 +31,7 @@ marker leaves with the entry when its cause is found.
 <tool>` lists every run of a tool and when it last failed -- ask it
 before writing a rate here, and before believing an old one.
 
+- [ ] **THE `sched` KTEST "RT runs before every fair process: best priority, then FIFO order" FAILED 1 OF 5 RUNS ON QEMU 8.2** (2026-12-28, the matrix; 6.2 and 7.2 passed; cause NOT established) -- details in test-flakes-details.md
 - [ ] **`update_test`'s "the soft restart applies the list and starts init again" FAILED 1 OF 2 RUNS** (2026-12-28; 0 of 292 soft restarts in a loop; cause NOT established) -- details in test-flakes-details.md
 - [ ] **`remote_test.py`: A TELNET SESSION SOMETIMES SAYS NOTHING, 3 RUNS IN 16** (2026-12-23; 2026-12-27: 0 of 10 runs and 0 of 15,378 sessions; cause NOT established) -- details in test-flakes-details.md
 - [ ] **`screensaver_test`'s "cube damage on: the debris piles along the bottom" FAILED 1 OF 10 RUNS, BY 9 PIXELS** (2026-12-20) -- details in test-flakes-details.md
@@ -43,7 +44,7 @@ before writing a rate here, and before believing an old one.
 - [ ] **`animation_test`'s "glide pacing: the app's maximized frame is not held back by the glide" FAILS ON A SLOW GUEST** (2026-12-02, the Xeon runner, `gui_regress.py --remote`: a Haswell E5-2690 v3 VM at 2.6 GHz, TCG) -- details in test-flakes-details.md
 - [ ] **THE `tty` KTEST "dash runs a background job, foregrounds it, and survives Ctrl-C" FAILED 4 OF 1012 FULL `ktest_run`s** -- details in test-flakes-details.md; `retry: ktest_run: dash runs a background job, foregrounds it, and survives Ctrl-C`
 - [ ] **`w16_gui_test`: THE GUEST STOPPED ANSWERING AS peek.exe EXITED, 1 RUN OF 2** (2026-12-24; cause NOT established) -- details in test-flakes-details.md
-- [ ] **THE `thread` KTEST "a ring-3 program can create, join and share with threads" FAILED 2 FULL `ktest_run`s** (2026-11-30 and 2026-12-03: `expected 0, got 2`, after a PROT_NONE fault not served) -- details in test-flakes-details.md; `retry: ktest_run: a ring-3 program can create, join and share with threads`
+- [ ] **THE `thread` KTEST "a ring-3 program can create, join and share with threads" FAILED 3 FULL `ktest_run`s** (2026-11-30, 12-03 and 12-28: `expected 0, got 2`) -- details in test-flakes-details.md; `retry: ktest_run: a ring-3 program can create, join and share with threads`
 - [ ] **`taskmgr_test`'s "...and High again, saved" FAILED 1 OF 3 RUNS** (2026-11-30, while virtio-balloon inflate/deflate was built: its first failure in the local history; the two runs after passed) -- details in test-flakes-details.md
 - [ ] **`taskmgr_test`'s "clicking it again REVERSES it" (the PID column's sort) FAILED 2 OF 76 RUNS** -- details in test-flakes-details.md
 - [ ] **`taskmgr_test`'s "Paused is chosen" AND `w16_gui_test`'s "...onto the main window below it" EACH FAILED 1 FULL RUN, THEN PASSED ALONE** (2026-11-28; cause NOT established) -- details in test-flakes-details.md

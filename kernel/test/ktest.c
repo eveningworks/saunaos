@@ -57,6 +57,11 @@ void ktest_fail_eq(struct ktest_ctx *ctx, const char *expr, int64_t got, int64_t
     vga_putc('\n');
 }
 
+void ktest_note(const char *line) {
+    vga_write("\n    NOTE: ");
+    vga_write(line);
+}
+
 void ktest_skip(struct ktest_ctx *ctx, const char *reason) {
     ctx->skipped = 1;
     ctx->skip_reason = reason;

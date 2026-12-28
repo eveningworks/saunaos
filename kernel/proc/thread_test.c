@@ -15,8 +15,10 @@
 #include "fs.h"
 #include "proc_info.h"
 #include "string.h" // k_strcmp -- a thread carries its leader's name; k_memset
+#include "heap.h"
 
 #define THREAD_TEST_PATH "/tests/thread_test"
+#define THREAD_TEST_OUT  "/tmp/thread_test.out"
 #define HEAPRACE_PATH    "/tests/heaprace_test"
 
 // A HANG GUARD, NOT A DEADLINE: under PROFILE=debug (KASAN and UBSAN in
@@ -77,15 +79,34 @@ static const struct observed *observed_run(void) {
     return &g_obs;
 }
 
+// The run's failed checks, said in the report: the exit code only counts them.
+static void say_failed_checks(void) {
+    enum { CAP = 32768 };
+    char *buf = kmalloc(CAP);
+    if (!buf) return;
+    uint32_t n = fs_read_into(THREAD_TEST_OUT, buf, CAP);
+    buf[n] = '\0';
+    for (char *l = buf; *l; ) {
+        char *end = l;
+        while (*end && *end != '\n') end++;
+        int more = *end != 0;
+        *end = '\0';
+        if (k_strstr(l, ": FAIL")) ktest_note(l);
+        l = end + more;
+    }
+    if (!n) ktest_note("no " THREAD_TEST_OUT " to read");
+    kfree(buf);
+}
+
 KTEST("thread", "a ring-3 program can create, join and share with threads") {
     if (!fs_exists(THREAD_TEST_PATH)) KTEST_SKIP("no " THREAD_TEST_PATH " on this boot");
     const struct observed *o = observed_run();
     KTEST_ASSERT(o->spawned);
     KTEST_ASSERT(o->exited);
     // The exit code is the number of failed checks. The child names
-    // each one on its own stdout and in /tmp/thread_test.out, so a
-    // failure here is diagnosable from `dmesg` rather than only
-    // countable.
+    // each one on its own stdout and in /tmp/thread_test.out; the
+    // report repeats them.
+    if (o->code) say_failed_checks();
     KTEST_ASSERT_EQ(o->code, 0);
 }
 

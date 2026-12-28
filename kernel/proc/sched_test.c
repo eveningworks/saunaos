@@ -436,6 +436,13 @@ KTEST("sched", "RT runs before every fair process: best priority, then FIFO orde
     scheduler_preempt_enable();
 
     if (!ok) KTEST_SKIP("no free process slots to fabricate");
+    // Which slot a wrong pick was: one of the four, or a process outside the test.
+    if (picks[0] != s[1] || picks[1] != s[0] || picks[2] != s[2]) {
+        char line[96];
+        k_snprintf(line, sizeof line, "slots %d %d %d %d, picked %d %d %d", s[0], s[1], s[2], s[3],
+                   picks[0], picks[1], picks[2]);
+        ktest_note(line);
+    }
     KTEST_ASSERT_EQ(picks[0], s[1]);
     KTEST_ASSERT_EQ(picks[1], s[0]);
     KTEST_ASSERT_EQ(picks[2], s[2]);
