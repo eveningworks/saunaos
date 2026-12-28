@@ -134,9 +134,9 @@ void uapp_std_about(struct uapp *a) {
     g_about.line_p.wrap_chars = 48;
     uui_label_init(&g_about.version_l, g_about.version);
     g_about.version_l.dim = 1;
-    uui_button_init(&g_about.copy_b, 0, 0, 0, 0, "Copy version", UUI_COLOR_UNSET, UUI_COLOR_UNSET, ID_COPY);
+    uui_button_set(&g_about.copy_b, "Copy version", ID_COPY);
     g_about.copy_b.outlined = 1;
-    uui_button_init(&g_about.close_b, 0, 0, 0, 0, "Close", UUI_COLOR_UNSET, UUI_COLOR_UNSET, ID_CLOSE);
+    uui_button_set(&g_about.close_b, "Close", ID_CLOSE);
     g_about.close_b.outlined = 1;
     uui_button_set_default(&g_about.close_b, 1);
     g_about.buttons[0] = (struct uui_item)UUI_ITEM(button, g_about.copy_b, "copy", .id = ID_COPY);
@@ -295,7 +295,7 @@ void uapp_std_keys(struct uapp *a) {
     uui_table_init(&g_keys.list, 0, 0, 0, 0, KEY_COLS, 3, keys_cell, 0);
     g_keys.list.row_h = uui_keysheet_cap_h() + ugfx_px(6);
     keys_refilter();
-    uui_button_init(&g_keys.close_b, 0, 0, 0, 0, "Close", UUI_COLOR_UNSET, UUI_COLOR_UNSET, ID_CLOSE);
+    uui_button_set(&g_keys.close_b, "Close", ID_CLOSE);
     g_keys.close_b.outlined = 1;
     uui_button_set_default(&g_keys.close_b, 1);
     // Close CENTRED, as every dialog's button row (docs/gui-guidelines.md).

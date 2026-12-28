@@ -470,8 +470,7 @@ static void tb_draw(struct ugfx_surface *s, const struct uui_toolbar *t) {
         } else {
             // The icon cache's missing-file rule: a letter, never an error.
             char c[2] = { it->tip ? it->tip[0] : '?', 0 };
-            ugfx_draw_string(s, x + (w - ugfx_text_width(c)) / 2,
-                              y + (h - ugfx_char_h()) / 2, c, ink, bg);
+            ugfx_draw_string_centred(s, x, y + (h - ugfx_char_h()) / 2, w, c, ink, bg);
         }
     }
 }

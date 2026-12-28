@@ -1229,9 +1229,9 @@ void upd_page_init(void) {
     g_page.margin = pad;
     g_page.gap = ugfx_char_h() / 2;
     uui_herocard_init(&g_hero);
-    uui_button_init(&g_hero.button[0], 0, 0, 0, 0, "Files...", UUI_COLOR_UNSET, UUI_ROLE(text), ID_FILES);
+    uui_button_set(&g_hero.button[0], "Files...", ID_FILES);
     g_hero.button[0].outlined = 1;
-    uui_button_init(&g_hero.button[1], 0, 0, 0, 0, "Cancel", UUI_COLOR_UNSET, UUI_ROLE(text), ID_MAIN);
+    uui_button_set(&g_hero.button[1], "Cancel", ID_MAIN);
     uui_infobar_init(&g_boot_bar, "tb-info", g_boot_text, "Update boot loader...");
     uui_label_init(&g_stale_head, g_stale_head_text);
     g_stale_head.font = ugfx_font_session(UGFX_FONT_BOLD);
@@ -1267,7 +1267,7 @@ void upd_page_init(void) {
     // The dialogs.
     uui_dialog_init(&upd_dialog);
     uui_textbox_init(&g_edit, g_server);
-    uui_button_init(&g_test, 0, 0, 0, 0, "Test", UUI_ROLE(control_bg), UUI_ROLE(text), ID_TEST);
+    uui_button_set(&g_test, "Test", ID_TEST);
     g_test.outlined = 1;
     uui_label_init(&g_addr_key, "Address");
     uui_label_init(&g_recent_key, "Recent");

@@ -1204,9 +1204,7 @@ static void drive_card(struct ugfx_surface *s, void *ctx, int index, int x, int 
     const struct uimg *ico = icon_get(icon, px);
     if (ico) ugfx_blit_alpha(s, x + pad, y + (h - ico->h) / 2, ico->w, ico->h, ico->px, ico->w);
     int tx = x + pad * 2 + px, room = w - (tx - x) - pad, ty = y + (h - lh * 2 - 2) / 2;
-    const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-    ugfx_draw_string_clipped(s, tx, ty, room, line1, ink, ground);
-    ugfx_set_font(was);
+    ugfx_draw_string_font(s, ugfx_font_session(UGFX_FONT_BOLD), tx, ty, room, line1, ink, ground);
     ugfx_draw_string_clipped(s, tx, ty + lh + 2, room, line2, uui_state_bg(UTHEME_TEXT, UUI_STATE_DISABLED),
                              ground);
 }
@@ -1676,13 +1674,14 @@ int main(int argc, char **argv) {
     uui_textbox_init(&g_name, "");
     g_name.placeholder = "Name (optional)";
     uui_segmented_init(&g_fs, FS_CHOICES, 3, 0);
-    uui_button_init(&g_create, 0, 0, 0, 0, "Create", UUI_ROLE(accent), UUI_ROLE(accent_text), CMD_CREATE);
+    uui_button_set(&g_create, "Create", CMD_CREATE);
+    uui_button_set_default(&g_create, 1);
     uui_dialog_init(&g_ask);
     uui_stages_init(&g_stages);
     uui_steplist_init(&g_pending, UUI_STEPLIST_REMOVE);
     uui_steplist_init(&g_run, UUI_STEPLIST_STATE);
-    uui_button_init(&g_clear, 0, 0, 0, 0, "Clear all", UUI_ROLE(control_bg), UUI_ROLE(text), CMD_CLEAR);
-    uui_button_init(&g_unmount, 0, 0, 0, 0, "Unmount", UUI_ROLE(control_bg), UUI_ROLE(text), CMD_MOUNT);   // shown for a mounted one: Mount unmounts
+    uui_button_set(&g_clear, "Clear all", CMD_CLEAR);
+    uui_button_set(&g_unmount, "Unmount", CMD_MOUNT);   // shown for a mounted one: Mount unmounts
     uui_statusbar_init(&g_sb);
     g_sb.count = 4;
     g_sb.panes[0].text = g_note;     g_sb.panes[0].chars = 0;

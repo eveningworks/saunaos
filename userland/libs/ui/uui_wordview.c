@@ -126,8 +126,8 @@ static void draw_bit(struct ugfx_surface *s, const struct uui_wordview *v, int b
         uui_fill_round_rect(s, x + 2, y + 1, w - 4, h - 2, ugfx_px(2), face);
     }
     const char *digit = on ? "1" : "0";
-    ugfx_draw_string(s, x + (w - ugfx_text_width(digit)) / 2, y + (h - ugfx_char_h()) / 2, digit,
-                     on ? t->accent_text : lit ? t->text_muted : off, UGFX_TRANSPARENT);
+    ugfx_draw_string_centred(s, x, y + (h - ugfx_char_h()) / 2, w, digit,
+                             on ? t->accent_text : lit ? t->text_muted : off, UGFX_TRANSPARENT);
     if (bit % 8 != 7 && bit % 32) return;
     // Its number: under a byte's first bit, and under each line's last.
     char n[4];

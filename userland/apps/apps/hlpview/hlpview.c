@@ -690,7 +690,7 @@ static void buttons_rebuild(struct uapp *a) {
     }
     for (int i = 0; i < g_nmb && g_nbw < n; i++) {
         if (g_mb[i].file != g_cf) continue;
-        uui_button_init(&g_bw[g_nbw], 0, 0, 0, 0, g_mb[i].caption, UUI_ROLE(control_bg), UUI_ROLE(text), MB_CODE + i);
+        uui_button_set(&g_bw[g_nbw], g_mb[i].caption, MB_CODE + i);
         g_bw[g_nbw].outlined = 1;
         g_bw[g_nbw].disabled = g_mb[i].disabled;
         g_bi[g_nbw] = (struct uui_item)UUI_ITEM(button, g_bw[g_nbw], 0, .id = MB_CODE + i, .flags = UUI_FILL_W);

@@ -155,6 +155,9 @@ the rest in the sweep. Each stays a standalone script with its own
   `alphawin` (a second window that is see-through, repaints a part and takes part
   in file drags, the desktop's view in it: every frame against a whole repaint,
   all 32 bits; the drag slot is clipboardd's page, made by the case),
+  `shortforms` (`UUI_ITEM()`, `uui_button_set()`, text in another font,
+  centred or right-aligned, `uui_ask()`: each against the long form it
+  replaces, the font put back, and nothing drawn past a box narrower than its ".." mark),
   `hello_app` (uapp's defaults on the smallest app: the size, the ground
   under it, who may skip that, a label nobody initialised, and the logged
   reason for a window that did not open),

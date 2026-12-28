@@ -127,7 +127,11 @@ int ugfx_draw_string_elided(struct ugfx_surface *s, int x, int y, int max_w,
     // two character widths.
     int mark = ugfx_text_width("..");
     int cut_w = max_w - mark;
-    if (cut_w < 0) cut_w = 0;
+    // No room for the mark itself: what fits, and nothing past the box.
+    if (cut_w < 0) {
+        ugfx_draw_string_clipped(s, x, y, max_w, str, color, bg);
+        return 1;
+    }
     int n = ugfx_text_fit_chars(str, cut_w);
     char buf[256];
     if (n > (int)sizeof buf - 1) n = uutf8_cut(str, n, (int)sizeof buf - 1);
@@ -137,6 +141,39 @@ int ugfx_draw_string_elided(struct ugfx_surface *s, int x, int y, int max_w,
     ugfx_draw_string_clipped(s, x, y, cut_w, buf, color, bg);
     ugfx_draw_string_clipped(s, x + drawn, y, mark, "..", color, bg);
     return 1;
+}
+
+int ugfx_draw_string_font(struct ugfx_surface *s, const struct ugfx_font *font, int x, int y, int max_w,
+                          const char *str, uint32_t color, uint32_t bg) {
+    const struct ugfx_font *was = ugfx_set_font(font);
+    int cut = ugfx_draw_string_elided(s, x, y, max_w, str, color, bg);
+    ugfx_set_font(was);
+    return cut;
+}
+
+int ugfx_text_width_font(const struct ugfx_font *font, const char *str) {
+    const struct ugfx_font *was = ugfx_set_font(font);
+    int w = ugfx_text_width(str);
+    ugfx_set_font(was);
+    return w;
+}
+
+// `num`/2 of the room to spare goes before the text.
+static int draw_aligned(struct ugfx_surface *s, int x, int y, int w, const char *str,
+                        uint32_t color, uint32_t bg, int num) {
+    if (!str) return 0;
+    int room = w - ugfx_text_width(str), in = room > 0 ? room * num / 2 : 0;
+    return ugfx_draw_string_clipped(s, x + in, y, w - in, str, color, bg);
+}
+
+int ugfx_draw_string_centred(struct ugfx_surface *s, int x, int y, int w,
+                             const char *str, uint32_t color, uint32_t bg) {
+    return draw_aligned(s, x, y, w, str, color, bg, 1);
+}
+
+int ugfx_draw_string_right(struct ugfx_surface *s, int x, int y, int w,
+                           const char *str, uint32_t color, uint32_t bg) {
+    return draw_aligned(s, x, y, w, str, color, bg, 2);
 }
 
 int ugfx_text_elide(char *dst, int cap, const char *src, int max_w) {

@@ -2699,7 +2699,7 @@ int main(int argc, char **argv) {
     uui_pathbar_set_scheme(&g_path, "search:/", "Search results", "tb-find");
     uui_pathbar_set_scheme(&g_path, FM_ARC "/", "Archive", "file-archive");
     uui_segmented_init(&g_scope_seg, g_scope_names, 3, 0);
-    uui_button_init(&g_search_stop, 0, 0, 0, 0, "Stop", UUI_ROLE(control_bg), UUI_ROLE(text), FM_BTN + ID_SEARCH_STOP);
+    uui_button_set(&g_search_stop, "Stop", FM_BTN + ID_SEARCH_STOP);
     uui_toolbar_init(&g_filter_bar, filter_items, (int)(sizeof filter_items / sizeof filter_items[0]));
     g_filter_bar.edgeless = 1;
     g_filter_bar.accent_latch = 1;   // a filter in force reads at a glance
@@ -2716,8 +2716,8 @@ int main(int argc, char **argv) {
     // The places are the file chooser's (ui/uui_filedialog.c) -- one
     // idea of where Documents is.
     places_build();
-    uui_button_init(&g_dp_open, 0, 0, 0, 0, "Open", UUI_ROLE(control_bg), UUI_ROLE(text), FM_BTN + ID_DP_OPEN);
-    uui_button_init(&g_dp_props, 0, 0, 0, 0, "Properties", UUI_ROLE(control_bg), UUI_ROLE(text), FM_BTN + ID_DP_PROPS);
+    uui_button_set(&g_dp_open, "Open", FM_BTN + ID_DP_OPEN);
+    uui_button_set(&g_dp_props, "Properties", FM_BTN + ID_DP_PROPS);
     // NO ITEMS: a context menu has no bar strip, so Left/Right have no
     // titles to walk out into (ui/uui_menubar.h).
     uui_menubar_init(&g_ctx, 0, 0);

@@ -11,7 +11,7 @@
 
 void uui_colourbutton_init(struct uui_colourbutton *c) {
     memset(c, 0, sizeof *c);
-    uui_button_init(&c->b, 0, 0, 0, 0, "", UUI_ROLE(control_bg), UUI_ROLE(text), 0);
+    uui_button_set(&c->b, "", 0);
 }
 
 void uui_colourbutton_set(struct uui_colourbutton *c, const char *name, uint32_t rgb) {
@@ -153,8 +153,9 @@ void uui_colourask_open(struct uui_colourask *q, struct uapp *a, const char *tit
     uui_dropdown_set_selected(&q->from, name + 1);
     uui_colourpick_init(&q->pick, CA_PICK, name >= 0 ? names[name].rgb : rgb);
     uui_colourpick_show_swatch(&q->pick, 1);
-    uui_button_init(&q->ok, 0, 0, 0, 0, "OK", UUI_ROLE(accent), UUI_ROLE(accent_text), CA_OK);
-    uui_button_init(&q->cancel, 0, 0, 0, 0, "Cancel", UUI_ROLE(control_bg), UUI_ROLE(text), CA_CANCEL);
+    uui_button_set(&q->ok, "OK", CA_OK);
+    uui_button_set_default(&q->ok, 1);
+    uui_button_set(&q->cancel, "Cancel", CA_CANCEL);
     q->btns[0] = (struct uui_item)UUI_ITEM(button, q->cancel, "colourask_cancel", .id = CA_CANCEL);
     q->btns[1] = (struct uui_item)UUI_ITEM(button, q->ok, "colourask_ok", .id = CA_OK);
     q->btn_row = (struct uui_layout){ .dir = UUI_ROW, .items = q->btns, .count = 2 };

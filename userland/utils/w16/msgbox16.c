@@ -92,8 +92,7 @@ void w16_stop_sign(struct ugfx_surface *s, int x, int y) {
     }
     const char *t = "STOP";
     if (ugfx_text_width(t) <= ICON - 4)
-        ugfx_draw_string(s, x + (ICON - ugfx_text_width(t)) / 2, y + (ICON - ugfx_char_h()) / 2, t,
-                         rgb(0xFFFFFF), UGFX_TRANSPARENT);
+        ugfx_draw_string_centred(s, x, y + (ICON - ugfx_char_h()) / 2, ICON, t, rgb(0xFFFFFF), UGFX_TRANSPARENT);
 }
 
 static void button(struct ugfx_surface *s, const struct w16_msgbox *b, const char *label) {

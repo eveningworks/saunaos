@@ -237,9 +237,7 @@ static void draw_frame(struct ugfx_surface *s, const struct uui_dialog *d) {
     int tx = text_x(d), tw = d->x + d->w - pad() - tx;
     int y = d->y + pad();
     if (d->title) {
-        const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-        ugfx_draw_string_clipped(s, tx, y, tw, d->title, UTHEME_TEXT, bg);
-        ugfx_set_font(was);
+        ugfx_draw_string_font(s, ugfx_font_session(UGFX_FONT_BOLD), tx, y, tw, d->title, UTHEME_TEXT, bg);
     }
     y += line_h();
     uint32_t dim = uui_state_bg(UTHEME_TEXT, UUI_STATE_DISABLED);

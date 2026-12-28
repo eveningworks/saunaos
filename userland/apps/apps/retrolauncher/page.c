@@ -32,9 +32,7 @@ static uint32_t line(void) { return ugfx_blend(UTHEME_CARD, UTHEME_SEPARATOR, 13
 static uint32_t dim(void) { return uui_state_bg(UTHEME_TEXT, UUI_STATE_DISABLED); }
 
 static void bold(struct ugfx_surface *s, int x, int y, int w, const char *t, uint32_t fg, uint32_t bg) {
-    const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-    ugfx_draw_string_elided(s, x, y, w, t, fg, bg);
-    ugfx_set_font(was);
+    ugfx_draw_string_font(s, ugfx_font_session(UGFX_FONT_BOLD), x, y, w, t, fg, bg);
 }
 
 // A clickable place; its index, to ask whether the pointer is on it.

@@ -29,9 +29,7 @@ void uui_helptip_draw_button(struct ugfx_surface *s, const struct uui_helptip *h
 
 // The bubble's size for its title and text: the text wrapped to text_w().
 static void bubble_size(const struct uui_helptip *h, int *w, int *hh) {
-    const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-    int tw = ugfx_text_width(h->title ? h->title : "");
-    ugfx_set_font(was);
+    int tw = ugfx_text_width_font(ugfx_font_session(UGFX_FONT_BOLD), h->title ? h->title : "");
     int widest = 0, n = h->text ? utextflow_measure(h->text, (int)strlen(h->text), text_w(), &widest) : 0;
     int inner = widest > tw ? widest : tw;
     if (inner > text_w()) inner = text_w();

@@ -337,8 +337,7 @@ static void on_size(int *w, int *h) {
 static void on_open(struct uapp *a) {
     (void)a;
     for (int i = 0; i < BTN_COUNT; i++) {
-        uui_button_init(&g.buttons[i], 0, 0, 0, 0, BTN_LABELS[i],
-                        UUI_ROLE(control_bg), UUI_ROLE(text), i + 1);
+        uui_button_set(&g.buttons[i], BTN_LABELS[i], i + 1);
     }
     uui_button_group_init(&g.group, g.buttons, BTN_COUNT);
 

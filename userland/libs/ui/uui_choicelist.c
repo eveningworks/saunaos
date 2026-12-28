@@ -41,9 +41,7 @@ void uui_choicelist_natural_size(const struct uui_choicelist *l, int *out_w, int
     int w = 0;
     for (int i = 0; i < l->count; i++) {
         const struct uui_choice *c = &l->items[i];
-        const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-        int top = ugfx_text_width(c->title ? c->title : "");
-        ugfx_set_font(was);
+        int top = ugfx_text_width_font(ugfx_font_session(UGFX_FONT_BOLD), c->title ? c->title : "");
         top += tags_w(c->tags);
         int desc = c->desc ? ugfx_text_width(c->desc) : 0;
         if (c->badge) desc += ugfx_text_width(c->badge) + ugfx_char_w() * 2;

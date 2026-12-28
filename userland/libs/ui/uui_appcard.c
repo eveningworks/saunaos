@@ -122,9 +122,7 @@ int uui_appcards_item_rect(const struct uui_appcards *v, int i, int *x, int *y, 
 
 // A button is as wide as its label, in the bold face it is drawn in.
 static int label_w(const char *t) {
-    const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-    int w = ugfx_text_width(t);
-    ugfx_set_font(was);
+    int w = ugfx_text_width_font(ugfx_font_session(UGFX_FONT_BOLD), t);
     return w;
 }
 
@@ -286,8 +284,7 @@ static void draw_tile(struct ugfx_surface *s, int x, int y, int size, const stru
     uui_fill_round_rect(s, x, y, size, size, ugfx_px(8), it->tile ? it->tile : UTHEME_ACCENT);
     const char *g = it->glyph ? it->glyph : "";
     const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-    int tw = ugfx_text_width(g);
-    ugfx_draw_string_clipped(s, x + (size - tw) / 2, y + (size - lh()) / 2, size, g, UTHEME_ACCENT_TEXT,
+    ugfx_draw_string_centred(s, x, y + (size - lh()) / 2, size, g, UTHEME_ACCENT_TEXT,
                              it->tile ? it->tile : UTHEME_ACCENT);
     ugfx_set_font(was);
 }
@@ -378,9 +375,8 @@ static void draw_row(struct ugfx_surface *s, const struct uui_appcards *v, int i
     // Name, then the kind in the muted colour after it.
     const char *name = it->name ? it->name : "";
     int used = label_w(name);
-    const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-    ugfx_draw_string_elided(s, nx, ty, c.bd_x - p - nx, name, on_row(sel, UTHEME_TEXT), fill);
-    ugfx_set_font(was);
+    ugfx_draw_string_font(s, ugfx_font_session(UGFX_FONT_BOLD), nx, ty, c.bd_x - p - nx, name,
+                          on_row(sel, UTHEME_TEXT), fill);
     if (it->kind && nx + used + p + ugfx_char_w() * 4 < c.bd_x - p)   // a kind cut to ".." says nothing
         ugfx_draw_string_elided(s, nx + used + p, ty, c.bd_x - p - (nx + used + p), it->kind,
                                 on_row(sel, muted()), fill);
@@ -391,9 +387,8 @@ static void draw_row(struct ugfx_surface *s, const struct uui_appcards *v, int i
     uint32_t sc = it->pending ? (it->pending_danger ? danger() : UTHEME_ACCENT) : UTHEME_TEXT;
     sc = on_row(sel, sc);
     if (st) {
-        if (it->pending) was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-        ugfx_draw_string_elided(s, c.st_x + p, ty, c.st_w - 2 * p, st, sc, fill);
-        if (it->pending) ugfx_set_font(was);
+        ugfx_draw_string_font(s, it->pending ? ugfx_font_session(UGFX_FONT_BOLD) : ugfx_font_current(), c.st_x + p, ty,
+                              c.st_w - 2 * p, st, sc, fill);
     }
     draw_button(s, v, i, fill);
 }
@@ -460,9 +455,7 @@ static void draw_check_row(struct ugfx_surface *s, const struct uui_appcards *v,
     uint32_t ink = on_row(sel, greyed ? uui_state_bg(UTHEME_TEXT, UUI_STATE_DISABLED) : UTHEME_TEXT);
     const char *name = it->name ? it->name : "";
     int room = bd_x - g - nx, used = label_w(name);
-    const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-    ugfx_draw_string_elided(s, nx, ty, room, name, ink, fill);
-    ugfx_set_font(was);
+    ugfx_draw_string_font(s, ugfx_font_session(UGFX_FONT_BOLD), nx, ty, room, name, ink, fill);
     // "· kind" after the name, in the muted colour; a kind cut to ".." says nothing.
     int kx = nx + used + ugfx_text_width(" ");
     if (it->kind && kx + ugfx_char_w() * 4 < nx + room) {

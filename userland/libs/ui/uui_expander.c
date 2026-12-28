@@ -31,9 +31,7 @@ static int header_h(const struct uui_expander *e) {
 
 static void natural(const void *w, int *ow, int *oh) {
     const struct uui_expander *e = w;
-    const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-    int tw = ugfx_text_width(e->title ? e->title : "");
-    ugfx_set_font(was);
+    int tw = ugfx_text_width_font(ugfx_font_session(UGFX_FONT_BOLD), e->title ? e->title : "");
     *ow = 2 * pad_x() + tw + 2 * ugfx_char_h();
     *oh = header_h(e);
     if (shows_body(e)) {
@@ -99,10 +97,8 @@ static void paint(struct ugfx_surface *s, void *w) {
     int tx = e->x + pad_x(), tw = e->w - 2 * pad_x() - cw;
     int ty = e->y + (hh - line_h() * (has_sub(e) ? 2 : 1)) / 2;
     if (tw > 0) {
-        const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-        ugfx_draw_string_clipped(s, tx, ty, tw, e->title ? e->title : "",
-                                 e->disabled ? dim : fg, card);
-        ugfx_set_font(was);
+        ugfx_draw_string_font(s, ugfx_font_session(UGFX_FONT_BOLD), tx, ty, tw, e->title ? e->title : "",
+                              e->disabled ? dim : fg, card);
         if (has_sub(e))
             ugfx_draw_string_clipped(s, tx, ty + line_h(), tw, e->subtitle, dim, card);
     }

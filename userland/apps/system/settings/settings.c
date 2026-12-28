@@ -932,10 +932,10 @@ int main(int argc, char **argv) {
         g_slot[i].slider.bg = UUI_COLOR_UNSET;
         g_slot[i].slider.fg = UUI_ROLE(text);
     }
-    uui_button_init(&g_test_btn, 0, 0, 0, 0, "Test", UUI_ROLE(control_bg), UUI_ROLE(text), ID_TEST);
-    uui_button_init(&g_opts_btn, 0, 0, 0, 0, "Settings...", UUI_ROLE(control_bg), UUI_ROLE(text), ID_OPTS);
-    uui_button_init(&g_opts_ok, 0, 0, 0, 0, "OK", UUI_ROLE(control_bg), UUI_ROLE(text), ID_OPTS_OK);
-    uui_button_init(&g_opts_cancel, 0, 0, 0, 0, "Cancel", UUI_ROLE(control_bg), UUI_ROLE(text), ID_OPTS_CANCEL);
+    uui_button_set(&g_test_btn, "Test", ID_TEST);
+    uui_button_set(&g_opts_btn, "Settings...", ID_OPTS);
+    uui_button_set(&g_opts_ok, "OK", ID_OPTS_OK);
+    uui_button_set(&g_opts_cancel, "Cancel", ID_OPTS_CANCEL);
     uui_expander_init(&g_advanced_exp, "Advanced", 0, 0);
     uui_dialog_init(&g_ask);
     sysinfo_init();
@@ -950,8 +950,9 @@ int main(int argc, char **argv) {
     startup_init();
 
     // Apply is the PRIMARY action, so it wears the accent.
-    uui_button_init(&g_reset, 0, 0, 0, 0, "Reset", UUI_ROLE(control_bg), UUI_ROLE(text), ID_RESET);
-    uui_button_init(&g_apply, 0, 0, 0, 0, "Apply", UUI_ROLE(accent), UUI_ROLE(accent_text), ID_APPLY);
+    uui_button_set(&g_reset, "Reset", ID_RESET);
+    uui_button_set(&g_apply, "Apply", ID_APPLY);
+    uui_button_set_default(&g_apply, 1);
     uui_changebar_init(&g_bar, g_bar_text,
                        (struct uui_item)UUI_ITEM(button, g_reset, "reset",
                                           .id = ID_RESET),
@@ -985,8 +986,7 @@ int main(int argc, char **argv) {
                                            .flags = UUI_FILL_H);
     ITEMS_HEADLINE[2] = (struct uui_item)UUI_ITEM(label, g_page_title, "title",
                                            .flags = UUI_FILL_W | UUI_FILL_H);
-    uui_button_init(&g_keys_restore, 0, 0, 0, 0, "Restore defaults", UUI_ROLE(control_bg), UUI_ROLE(text),
-                    ID_KEYS_RESTORE);
+    uui_button_set(&g_keys_restore, "Restore defaults", ID_KEYS_RESTORE);
     ITEMS_HEADLINE[3] = (struct uui_item)UUI_ITEM(button, g_keys_restore, "keys_restore",
                                            .id = ID_KEYS_RESTORE, .hidden = 1);
     HEADLINE = (struct uui_layout){ .dir = UUI_ROW, .items = ITEMS_HEADLINE, .count = 4 };

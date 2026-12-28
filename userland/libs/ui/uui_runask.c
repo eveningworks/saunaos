@@ -266,10 +266,12 @@ static void build(void) {
     g_always.checked = 0;
 
     uui_button_init(&g_b_edit, 0, 0, 0, 0, "Open in Notepad", UUI_ROLE(control_bg), fg, ID_EDIT);
-    uui_button_init(&g_b_term, 0, 0, 0, 0, "Run in Terminal", UUI_ROLE(accent), UUI_ROLE(accent_text), ID_TERMINAL);
+    uui_button_set(&g_b_term, "Run in Terminal", ID_TERMINAL);
+    uui_button_set_default(&g_b_term, 1);
     uui_button_init(&g_b_run, 0, 0, 0, 0, "Run", UUI_ROLE(control_bg), fg, ID_RUN);
     uui_button_init(&g_b_cancel, 0, 0, 0, 0, "Cancel", UUI_ROLE(control_bg), fg, ID_CANCEL);
-    uui_button_init(&g_b_allow, 0, 0, 0, 0, "Allow running, and run", UUI_ROLE(accent), UUI_ROLE(accent_text), ID_ALLOW);
+    uui_button_set(&g_b_allow, "Allow running, and run", ID_ALLOW);
+    uui_button_set_default(&g_b_allow, 1);
     g_b_term.disabled = g_b_run.disabled = !g_info.interp_found;
 
     int nb = 0, nf = 0;
@@ -277,7 +279,8 @@ static void build(void) {
         // Its own two buttons in a row under what it says; at the foot its
         // other way to run (when it has one), Run (the default) and Cancel
         // -- or, when it cannot run, Close alone.
-        uui_button_init(&g_b_run, 0, 0, 0, 0, "Run", UUI_ROLE(accent), UUI_ROLE(accent_text), ID_RUN);
+        uui_button_set(&g_b_run, "Run", ID_RUN);
+        uui_button_set_default(&g_b_run, 1);
         g_b_cancel.label = g_info.interp_found ? "Cancel" : "Close";
         int ns = 0;
         for (int i = 0; i < 2 && g_info.interp_found; i++) {

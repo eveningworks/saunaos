@@ -1355,7 +1355,7 @@ struct uapp_window *uui_filedialog_open(struct uapp *a, struct uui_filedialog *f
     // A path may be typed, not only a name.
     uui_textbox_init_max(&fd->name, opts->initial_name ? opts->initial_name : "", UUI_TEXTBOX_PATH_MAX);
     uui_label_init(&fd->note, fd->note_text);
-    uui_button_init(&fd->undo, 0, 0, 0, 0, "Undo", UUI_ROLE(control_bg), UUI_ROLE(text), ID_UNDO);
+    uui_button_set(&fd->undo, "Undo", ID_UNDO);
     uui_menubar_init(&fd->menu, 0, 0);   // no bar: a context menu (ui/uui_menubar.h)
     fd->menu.item_flags = ctx_flags;
     fd->menu_armed = 0;
@@ -1365,8 +1365,9 @@ struct uapp_window *uui_filedialog_open(struct uapp *a, struct uui_filedialog *f
     const char *ok_label = opts->mode == UUI_FILEDIALOG_SAVE   ? "Save"
                          : opts->mode == UUI_FILEDIALOG_FOLDER ? "Choose"
                                                                : "Open";
-    uui_button_init(&fd->ok, 0, 0, 0, 0, ok_label, UUI_ROLE(accent), UUI_ROLE(accent_text), ID_OK);
-    uui_button_init(&fd->cancel, 0, 0, 0, 0, "Cancel", UUI_ROLE(control_bg), UUI_ROLE(text), ID_CANCEL);
+    uui_button_set(&fd->ok, ok_label, ID_OK);
+    uui_button_set_default(&fd->ok, 1);
+    uui_button_set(&fd->cancel, "Cancel", ID_CANCEL);
 
     // --- the widgets, in drawing order (layout() places them) ----------
     struct uui_item *it = fd->items;

@@ -385,8 +385,7 @@ static void about_draw(struct uapp *a, struct uapp_draw *d) {
             continue;
         }
         if (r->label[0])
-            ugfx_draw_string_clipped(s, text_x + (lab - ugfx_text_width(r->label)), ry,
-                                     lab, r->label, UTHEME_BORDER, UTHEME_PANEL_BG);
+            ugfx_draw_string_right(s, text_x, ry, lab, r->label, UTHEME_BORDER, UTHEME_PANEL_BG);
         int vx = r->label[0] ? text_x + lab + label_gap() : text_x;
         ugfx_draw_string_clipped(s, vx, ry, right - vx, r->value,
                                  r->warn ? UTHEME_ACCENT : UTHEME_TEXT, UTHEME_PANEL_BG);
@@ -407,8 +406,8 @@ static void on_action(struct uapp *a, int code) {
 }
 
 int main(void) {
-    uui_button_init(&g_copy, 0, 0, 0, 0, g_copy_label, UUI_ROLE(control_bg), UUI_ROLE(text), ID_COPY);
-    uui_button_init(&g_close, 0, 0, 0, 0, "Close", UUI_ROLE(control_bg), UUI_ROLE(text), ID_CLOSE);
+    uui_button_set(&g_copy, g_copy_label, ID_COPY);
+    uui_button_set(&g_close, "Close", ID_CLOSE);
     g_copy.outlined = g_close.outlined = 1;
     uui_focus_init(&g_focus, g_focusables, 2);
     struct uapp_desc desc = {

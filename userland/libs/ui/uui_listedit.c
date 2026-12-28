@@ -30,7 +30,7 @@ void uui_listedit_init(struct uui_listedit *l, const struct uui_table_column *co
     uui_table_init(&l->table, 0, 0, 0, 0, cols, ncols, cell, ctx);
     l->items[0] = (struct uui_item)UUI_ITEM(table, l->table, table_name, .id = table_id);
     for (int i = 0; i < nbtn; i++) {
-        uui_button_init(&l->btn[i], 0, 0, 0, 0, labels[i], UUI_COLOR_UNSET, UUI_COLOR_UNSET, codes[i]);
+        uui_button_set(&l->btn[i], labels[i], codes[i]);
         l->btn[i].outlined = 1;
         l->items[1 + i] = (struct uui_item)UUI_ITEM(button, l->btn[i], names ? names[i] : 0, .id = codes[i]);
     }

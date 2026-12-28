@@ -208,9 +208,7 @@ static void disk_card(struct ugfx_surface *s, void *ctx, int index, int x, int y
     const struct uimg *ico = icon_get("drive", px);
     if (ico) ugfx_blit_alpha(s, x + pad, y + (h - ico->h) / 2, ico->w, ico->h, ico->px, ico->w);
     int tx = x + pad * 2 + px, room = w - (tx - x) - pad, ty = y + (h - lh * 2 - 2) / 2;
-    const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-    ugfx_draw_string_clipped(s, tx, ty, room, line1, ink, ground);
-    ugfx_set_font(was);
+    ugfx_draw_string_font(s, ugfx_font_session(UGFX_FONT_BOLD), tx, ty, room, line1, ink, ground);
     ugfx_draw_string_clipped(s, tx, ty + lh + 2, room, line2,
                              uui_state_bg(UTHEME_TEXT, UUI_STATE_DISABLED), ground);
 }

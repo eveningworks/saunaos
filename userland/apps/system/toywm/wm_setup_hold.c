@@ -155,10 +155,8 @@ void wm_setup_hold_draw(struct ugfx_surface *s) {
     const char *label = g_hold == HOLD_SHUTDOWN ? g_down.line
                       : g_hold == HOLD_SETUP ? "Loading setup..." : "Loading desktop...";
     const struct ugfx_font *was = ugfx_set_font(ugfx_font_mono(UGFX_FONT_REGULAR));
-    ugfx_draw_string(s, (screen_w - ugfx_text_width(label)) / 2, l.label_y, label,
-                     rgb_of(SPLASH_TEXT), bg);
+    ugfx_draw_string_centred(s, 0, l.label_y, screen_w, label, rgb_of(SPLASH_TEXT), bg);
     if (g_hold == HOLD_SHUTDOWN && g_down.detail[0])
-        ugfx_draw_string(s, (screen_w - ugfx_text_width(g_down.detail)) / 2, l.detail_y,
-                         g_down.detail, rgb_of(SPLASH_DIM), bg);
+        ugfx_draw_string_centred(s, 0, l.detail_y, screen_w, g_down.detail, rgb_of(SPLASH_DIM), bg);
     ugfx_set_font(was);
 }

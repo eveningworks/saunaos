@@ -625,9 +625,7 @@ static void layout(void) {
         struct net_card c;
         net_card(&c);
         int pad = u() * 2, icon = net_icon_px(), kw = 0, vw = 0;
-        const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-        int tw = ugfx_text_width(c.title);
-        ugfx_set_font(was);
+        int tw = ugfx_text_width_font(ugfx_font_session(UGFX_FONT_BOLD), c.title);
         int sw = ugfx_text_width(c.sub);
         for (int i = 0; i < c.rows; i++) {
             int k = ugfx_text_width(c.key[i]), v = ugfx_text_width(c.val[i]);
@@ -863,9 +861,7 @@ void wm_login_draw(int mx, int my) {
         if (ci) ugfx_blit_tinted(s, cr->x + pad, hy + (head - ci->h) / 2, ci->w, ci->h, ci->px, ci->w, WHITE);
         int tx = cr->x + pad + icon + u(), tw = cr->x + cr->w - pad - tx;
         int ty = hy + (head - (ch * 2 + ugfx_px(2))) / 2;
-        const struct ugfx_font *bold = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-        ugfx_draw_string_clipped(s, tx, ty, tw, c.title, WHITE, UGFX_TRANSPARENT);
-        ugfx_set_font(bold);
+        ugfx_draw_string_font(s, ugfx_font_session(UGFX_FONT_BOLD), tx, ty, tw, c.title, WHITE, UGFX_TRANSPARENT);
         ugfx_draw_string_clipped(s, tx, ty + ch + ugfx_px(2), tw, c.sub, SOFT, UGFX_TRANSPARENT);
         if (c.rows) {
             int ry = hy + head + u();

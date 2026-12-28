@@ -73,10 +73,11 @@ int theme_emit_after(struct uui_item *out, int n, int i, struct uui_focusable *f
     if (g_slot[i].setting < 0 || strcmp(g_name[g_slot[i].setting], SET_THEME)) return n;
     char stem[UTHEME_STEM_MAX];
     picked(stem, sizeof stem);
-    uui_button_init(&g_customize, 0, 0, 0, 0, "Customize...", UUI_ROLE(accent), UUI_ROLE(accent_text), ID_TH_CUSTOMIZE);
-    uui_button_init(&g_saveas, 0, 0, 0, 0, "Save as new theme...", UUI_ROLE(control_bg), UUI_ROLE(text), ID_TH_SAVEAS);
-    uui_button_init(&g_import, 0, 0, 0, 0, "Import a theme file...", UUI_ROLE(control_bg), UUI_ROLE(text), ID_TH_IMPORT);
-    uui_button_init(&g_delete, 0, 0, 0, 0, "Delete", UUI_ROLE(control_bg), UUI_ROLE(text), ID_TH_DELETE);
+    uui_button_set(&g_customize, "Customize...", ID_TH_CUSTOMIZE);
+    uui_button_set_default(&g_customize, 1);
+    uui_button_set(&g_saveas, "Save as new theme...", ID_TH_SAVEAS);
+    uui_button_set(&g_import, "Import a theme file...", ID_TH_IMPORT);
+    uui_button_set(&g_delete, "Delete", ID_TH_DELETE);
     // A shipped theme is not this page's to delete.
     g_delete.disabled = !utheme_is_own(stem);
     struct uui_button *b[4] = { &g_customize, &g_saveas, &g_import, &g_delete };

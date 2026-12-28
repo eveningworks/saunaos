@@ -88,8 +88,8 @@ static void rail_draw(struct ugfx_surface *s, const void *w) {
         } else {
             char n[4];
             snprintf(n, sizeof n, "%d", i + 1);
-            ugfx_draw_string(s, dx + (d - ugfx_text_width(n)) / 2, dy + (d - ugfx_char_h()) / 2, n,
-                             lit ? UTHEME_ACCENT_TEXT : UTHEME_TEXT, lit ? UTHEME_ACCENT : UTHEME_WHITE);
+            ugfx_draw_string_centred(s, dx, dy + (d - ugfx_char_h()) / 2, d, n,
+                                     lit ? UTHEME_ACCENT_TEXT : UTHEME_TEXT, lit ? UTHEME_ACCENT : UTHEME_WHITE);
         }
         int tx = dx + d + ugfx_char_w();
         const struct ugfx_font *f = ugfx_set_font(now ? ugfx_font_session(UGFX_FONT_BOLD) : 0);
@@ -278,8 +278,9 @@ void uui_wizard_init(struct uui_wizard *w, const struct uui_wizard_desc *d) {
     uui_label_init(&w->note_l, "");
     uui_label_set_wrap(&w->note_l, 2);
     uui_label_init(&w->spacer, "");
-    uui_button_init(&w->back, 0, 0, 0, 0, "Back", UUI_ROLE(control_bg), UUI_ROLE(text), UUI_WIZARD_BACK);
-    uui_button_init(&w->next, 0, 0, 0, 0, "Next", UUI_ROLE(accent), UUI_ROLE(accent_text), UUI_WIZARD_NEXT);
+    uui_button_set(&w->back, "Back", UUI_WIZARD_BACK);
+    uui_button_set(&w->next, "Next", UUI_WIZARD_NEXT);
+    uui_button_set_default(&w->next, 1);
     uui_button_init(&w->skip, 0, 0, 0, 0, d->skip ? d->skip : "", UUI_ROLE(chrome),
                     utheme_action(UTHEME_ACT_NAV), UUI_WIZARD_SKIP);
     w->back.outlined = w->next.outlined = 1;

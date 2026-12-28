@@ -38,9 +38,7 @@ void uui_capsule_natural_size(const struct uui_capsule *p, int *out_w, int *out_
         ugfx_set_font(was);
     }
     if (p->status) {
-        const struct ugfx_font *was = ugfx_set_font(ugfx_font_caption());
-        int sw = ugfx_text_width(p->status);
-        ugfx_set_font(was);
+        int sw = ugfx_text_width_font(ugfx_font_caption(), p->status);
         if (sw > tw) tw = sw;
     }
     // The draw's own margins: text from `cell + h/8`, 4 short of the end
@@ -117,8 +115,7 @@ void uui_capsule_draw(struct ugfx_surface *s, const struct uui_capsule *p) {
         p->draw_icon(s, ix, iy, isz, ink, p->icon_ctx);
     } else if (p->glyph) {
         const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-        ugfx_draw_string(s, ix + (isz - ugfx_text_width(p->glyph)) / 2, p->y + (p->h - ugfx_char_h()) / 2,
-                         p->glyph, ink, UGFX_TRANSPARENT);
+        ugfx_draw_string_centred(s, ix, p->y + (p->h - ugfx_char_h()) / 2, isz, p->glyph, ink, UGFX_TRANSPARENT);
         ugfx_set_font(was);
     } else if (p->icon) {
         const struct uimg *ico = icon_get(p->icon, isz);
@@ -132,14 +129,10 @@ void uui_capsule_draw(struct ugfx_surface *s, const struct uui_capsule *p) {
     int th = title_h(), sh = p->status ? status_h() : 0;
     int ty = p->y + (p->h - th - sh) / 2;
     if (p->title && room > 0) {
-        const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-        ugfx_draw_string_clipped(s, tx, ty, room, p->title, ink, UGFX_TRANSPARENT);
-        ugfx_set_font(was);
+        ugfx_draw_string_font(s, ugfx_font_session(UGFX_FONT_BOLD), tx, ty, room, p->title, ink, UGFX_TRANSPARENT);
     }
     if (p->status && room > 0) {
-        const struct ugfx_font *was = ugfx_set_font(ugfx_font_caption());
-        ugfx_draw_string_clipped(s, tx, ty + th, room, p->status, dim, UGFX_TRANSPARENT);
-        ugfx_set_font(was);
+        ugfx_draw_string_font(s, ugfx_font_caption(), tx, ty + th, room, p->status, dim, UGFX_TRANSPARENT);
     }
     if (p->focused && !p->disabled)
         uui_focus_ring(s, p->x - 2, p->y - 2, p->w + 4, p->h + 4);

@@ -59,6 +59,12 @@ typedef void (*uui_msgbox_fn)(void *ctx, int code);
 // or the compositor refused.
 int uui_msgbox_open(struct uapp *a, const struct uui_msgbox *m, uui_msgbox_fn done, void *ctx);
 
+// A QUESTION WITH ONE WAY TO SAY YES: `verb` ("Delete") is the button Enter
+// takes and the window's title, Cancel is Esc's. `done` hears 1 for the
+// verb and nothing else; 0 or UUI_MSGBOX_CLOSED is a no. A title of its
+// own, another badge or a third button is uui_msgbox_open()'s.
+int uui_ask(struct uapp *a, const char *message, const char *verb, uui_msgbox_fn done, void *ctx);
+
 // Opens it and WAITS, pumping `a` (uapp_pump()) until it is answered --
 // for a program on uapp's step API with its own loop (SDL's driver).
 // NEVER FROM INSIDE A uapp CALLBACK: the pump would run within the

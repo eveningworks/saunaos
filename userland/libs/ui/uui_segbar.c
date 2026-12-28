@@ -121,9 +121,8 @@ static void sb_draw(struct ugfx_surface *s, const void *w) {
         if (tw < 4) continue;
         int cw = g->corner ? ugfx_text_width(g->corner) : 0;
         if (cw > tw / 2) cw = 0;   // no room: the title keeps it
-        const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-        ugfx_draw_string_clipped(s, tx, y + pad, tw - (cw ? cw + pad : 0), g->title ? g->title : "", UTHEME_TEXT, ground);
-        ugfx_set_font(was);
+        ugfx_draw_string_font(s, ugfx_font_session(UGFX_FONT_BOLD), tx, y + pad, tw - (cw ? cw + pad : 0),
+                              g->title ? g->title : "", UTHEME_TEXT, ground);
         if (cw) ugfx_draw_string_clipped(s, tx + tw - cw, y + pad, cw, g->corner, UTHEME_TEXT, ground);
         if (g->used_pct >= 0 && h >= lh * 3) {
             int my = y + h / 2 - 2, used = tw * (g->used_pct > 100 ? 100 : g->used_pct) / 100;

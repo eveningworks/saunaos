@@ -242,11 +242,10 @@ void startup_init(void) {
                          "Boot another entry once; the restart after uses the default.",
                          (struct uui_item){ 0 });
     g_su_list = (struct uui_custom){ .draw = draw_list };
-    uui_button_init(&g_su_open, 0, 0, 0, 0, "Open Boot Manager", UUI_ROLE(control_bg), UUI_ROLE(text), ID_SU_OPEN);
+    uui_button_set(&g_su_open, "Open Boot Manager", ID_SU_OPEN);
 
-    uui_button_init(&g_su_fbs_now, 0, 0, 0, 0, "Run it now", UUI_ROLE(control_bg), UUI_ROLE(text), ID_SU_FBS_NOW);
-    uui_button_init(&g_su_fbs_again, 0, 0, 0, 0, "At the next restart", UUI_ROLE(control_bg), UUI_ROLE(text),
-                    ID_SU_FBS_AGAIN);
+    uui_button_set(&g_su_fbs_now, "Run it now", ID_SU_FBS_NOW);
+    uui_button_set(&g_su_fbs_again, "At the next restart", ID_SU_FBS_AGAIN);
     g_su_fbs_items[0] = (struct uui_item)UUI_ITEM(button, g_su_fbs_now, "su_fbs_now",
                                            .id = ID_SU_FBS_NOW);
     g_su_fbs_items[1] = (struct uui_item)UUI_ITEM(button, g_su_fbs_again, "su_fbs_again",

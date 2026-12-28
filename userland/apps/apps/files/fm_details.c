@@ -211,9 +211,7 @@ static void draw_marked(struct ugfx_surface *s, uint32_t bg) {
     else if (in_archive(fv) && one) snprintf(title, sizeof title, "%s", one);   // a member: its name
     else snprintf(title, sizeof title, "Nothing selected");
     int y = by + bh + 10;
-    const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-    ugfx_draw_string_clipped(s, bx, y, bw, title, UTHEME_TEXT, bg);
-    ugfx_set_font(was);
+    ugfx_draw_string_font(s, ugfx_font_session(UGFX_FONT_BOLD), bx, y, bw, title, UTHEME_TEXT, bg);
     y += 3 * line_h() + 8;
     unsigned long long bytes = marks ? fm_marked_bytes(fv) : 0;
     const struct ulist_entry *sel = uui_fileview_selected_entry(fv);

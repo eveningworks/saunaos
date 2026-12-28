@@ -196,8 +196,9 @@ void uui_renamer_open(struct uapp *a, const char *dir, char (*names)[URENAME_NAM
     uui_label_init(&g_spacer, "");
     uui_table_init(&g_table, 0, 0, 0, 0, COLS, 2, cell, 0);
     uui_table_set_heat(&g_table, heat);
-    uui_button_init(&g_ok, 0, 0, 0, 0, "Rename", UUI_ROLE(accent), UUI_ROLE(accent_text), RN_OK);
-    uui_button_init(&g_cancel, 0, 0, 0, 0, "Cancel", UUI_ROLE(control_bg), UUI_ROLE(text), RN_CANCEL);
+    uui_button_set(&g_ok, "Rename", RN_OK);
+    uui_button_set_default(&g_ok, 1);
+    uui_button_set(&g_cancel, "Cancel", RN_CANCEL);
 
     g_num_items[0] = item(&uui_label_ops, &g_l_name, 0, 0, 0);
     g_num_items[1] = item(&uui_textbox_ops, &g_pattern, RN_PATTERN, "pattern", UUI_FILL_W);

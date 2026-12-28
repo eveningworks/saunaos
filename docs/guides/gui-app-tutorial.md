@@ -43,7 +43,8 @@ int main(void) {
 What it does not say, the library answers: a window with no size opens at
 `UAPP_DEFAULT_COLS` by `UAPP_DEFAULT_ROWS` characters, `on_draw` finds the
 theme's background already painted, and `uapp_text()` draws in the theme's
-colours. A window that cannot open says why in the log
+colours (`uapp_text_centred()` and `uapp_text_right()` place it in a
+width). A window that cannot open says why in the log
 (`uapp: no window for "Hello": ...`), which a program started from Terminal
 prints there too. Fixed positions like `20, 20` are for a demo: a real
 window lays its widgets out, as Counter below does.
@@ -113,17 +114,17 @@ inside a column of label, bar and row:
 
 ```c
 static struct uui_item g_row_items[] = {
-    { .ops = &uui_button_ops, .widget = &g_add,   .id = ID_ADD,   .name = "add" },
-    { .ops = &uui_button_ops, .widget = &g_reset, .id = ID_RESET, .name = "reset" },
+    UUI_ITEM(button, g_add, "add", .id = ID_ADD),
+    UUI_ITEM(button, g_reset, "reset", .id = ID_RESET),
 };
 static struct uui_layout g_row = {
     .dir = UUI_ROW, .items = g_row_items,
     .count = sizeof g_row_items / sizeof g_row_items[0],
 };
 static struct uui_item g_items[] = {
-    { .ops = &uui_label_ops,  .widget = &g_label, .name = "label" },
-    { .ops = &uui_custom_ops, .widget = &g_bar,   .name = "bar", .flags = UUI_FILL_W | UUI_FILL_H },
-    { .ops = &uui_layout_ops, .widget = &g_row,   .name = "row" },
+    UUI_ITEM(label, g_label, "label"),
+    UUI_ITEM(custom, g_bar, "bar", .flags = UUI_FILL_W | UUI_FILL_H),
+    UUI_ITEM(layout, g_row, "row"),
 };
 static struct uui_layout g_root = {
     .dir = UUI_COLUMN, .items = g_items,
@@ -131,6 +132,9 @@ static struct uui_layout g_root = {
 };
 ```
 
+- **`UUI_ITEM(type, widget, name, ...)`** is `{ .ops = &uui_type_ops,
+  .widget = &widget, .name = name, ... }`, any other field after the name.
+  A widget type of your own writes the struct out.
 - **Derive counts with `sizeof`**, never write `.count = 3`: a literal
   that drifts from the array sends the toolkit past its end.
 - `UUI_FILL_W` / `UUI_FILL_H` let the bar take the room left over when
@@ -230,8 +234,8 @@ int main(void) {
     if (!ugfx_font_init()) return 2;   // metrics come from the font
 
     uui_label_init(&g_label, g_text);
-    uui_button_init(&g_add, 0, 0, 0, 0, "+1", UTHEME_BUTTON_BG, UTHEME_TEXT, ID_ADD);
-    uui_button_init(&g_reset, 0, 0, 0, 0, "Reset", UTHEME_BUTTON_BG, UTHEME_TEXT, ID_RESET);
+    uui_button_set(&g_add, "+1", ID_ADD);
+    uui_button_set(&g_reset, "Reset", ID_RESET);
     g_add.outlined = g_reset.outlined = 1;
 
     g_bar.w = ugfx_text_width("Clicked 10 times") * 2;   // font-derived
@@ -254,7 +258,9 @@ int main(void) {
 
 - **`ugfx_font_init()` before any measurement.** Without it every
   text width and line height is 0 and the window collapses silently.
-- **Geometry `0, 0, 0, 0`**: the layout assigns it. The window's size is
+- **A button says its label and its code**; the layout gives it its place
+  and the theme its colours (`uui_button_set_default(&b, 1)` for the one
+  Enter means, `uui_button_init()` for colours of its own). The window's size is
   the layout's natural size -- nothing here is a pixel constant, so the
   app reflows with the session font. An app with no layout sizes itself
   with `on_size`, from `ugfx_char_h()` and `ugfx_text_width()` -- or

@@ -45,8 +45,8 @@ int uui_filterbar_init(struct uui_filterbar *b, const struct uui_filter_field *f
     uui_dropdown_init(&b->dd_field, 0, 0, 0, 0, NULL, 0);
     uui_dropdown_init(&b->dd_rel, 0, 0, 0, 0, REL_NAMES, UUI_FILTER_RELS);
     uui_dropdown_init(&b->dd_enum, 0, 0, 0, 0, NULL, 0);
-    uui_button_init(&b->ok, 0, 0, 0, 0, "Add", UUI_COLOR_UNSET, UUI_COLOR_UNSET, 0);
-    uui_button_init(&b->cancel, 0, 0, 0, 0, "Cancel", UUI_COLOR_UNSET, UUI_COLOR_UNSET, 0);
+    uui_button_set(&b->ok, "Add", 0);
+    uui_button_set(&b->cancel, "Cancel", 0);
     uui_button_set_default(&b->ok, 1);
     b->ok.outlined = b->cancel.outlined = 1;
     // A value is as long as a path can be: the file system's bound, not one made up.
@@ -216,9 +216,7 @@ static int remove_w(void) { return ugfx_char_h(); }
 static int pad_r(void) { return ugfx_px(3); }
 
 static int bold_width(const char *s) {
-    const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-    int w = ugfx_text_width(s);
-    ugfx_set_font(was);
+    int w = ugfx_text_width_font(ugfx_font_session(UGFX_FONT_BOLD), s);
     return w;
 }
 
@@ -373,9 +371,7 @@ static void draw_pill(struct ugfx_surface *s, const struct uui_filterbar *b, int
         room -= pw;
     }
     if (room > 0) {
-        const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-        ugfx_draw_string_elided(s, tx, ty, room, f->value, text, face);
-        ugfx_set_font(was);
+        ugfx_draw_string_font(s, ugfx_font_session(UGFX_FONT_BOLD), tx, ty, room, f->value, text, face);
     }
 
     int hot = (b->hovered == i || b->armed == i) &&

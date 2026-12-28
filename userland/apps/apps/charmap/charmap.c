@@ -568,9 +568,8 @@ static void draw_detail(struct ugfx_surface *s, int cw) {
         blank_mark(s, &f->ff.reg, cp, tx, ty, tile, tile, ugfx_rgb(255, 255, 255));
     int x = tx + tile + pad * 2, room = g_copy.x - x - pad * 2;
     const char *name = uunicode_name(cp);
-    const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-    ugfx_draw_string_clipped(s, x, ty, room, name ? name : "(no name)", UTHEME_TEXT, panel);
-    ugfx_set_font(was);
+    ugfx_draw_string_font(s, ugfx_font_session(UGFX_FONT_BOLD), x, ty, room, name ? name : "(no name)", UTHEME_TEXT,
+                          panel);
     char u[5], hex[16] = "", line[160];
     int n = uunicode_utf8(cp, u);
     for (int i = 0; i < n; i++) snprintf(hex + i * 3, sizeof hex - (size_t)i * 3, "%02X ", (unsigned char)u[i]);
@@ -600,9 +599,7 @@ static void draw_emoji_detail(struct ugfx_surface *s, int cw) {
     uui_fill_round_rect(s, tx, ty, tile, tile, 8, ugfx_rgb(29, 36, 51));
     uui_emojigrid_draw_entry(s, g_egrid.face, uui_emojigrid_focused(&g_egrid), tile * 2 / 3, tx, ty, tile, tile);
     int x = tx + tile + pad * 2, room = g_copy.x - x - pad * 2;
-    const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-    ugfx_draw_string_clipped(s, x, ty, room, e->name, UTHEME_TEXT, panel);
-    ugfx_set_font(was);
+    ugfx_draw_string_font(s, ugfx_font_session(UGFX_FONT_BOLD), x, ty, room, e->name, UTHEME_TEXT, panel);
     // Every code point and byte of a sequence, as many as the line holds;
     // the drawing clips what does not fit.
     char cps[96], hex[96], line[240];
@@ -661,9 +658,7 @@ static void card(struct ugfx_surface *s, void *ctx, int index, int x, int y, int
     int aa = h * 2 / 5;
     uglyph_text(s, &f->ff.reg, "Aa", aa, x + pad, y + (h + uglyph_ascent(&f->ff.reg, aa)) / 2, ink);
     int tx = x + pad * 2 + aa * 3 / 2, room = w - (tx - x) - pad, ty = y + (h - lh * 2 - 2) / 2;
-    const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-    ugfx_draw_string_clipped(s, tx, ty, room, f->ff.family, ink, ground);
-    ugfx_set_font(was);
+    ugfx_draw_string_font(s, ugfx_font_session(UGFX_FONT_BOLD), tx, ty, room, f->ff.family, ink, ground);
     char sub[64];
     const char *use = !strcmp(g_ui_face, f->ff.stem) ? ", interface" : !strcmp(g_term_face, f->ff.stem) ? ", terminals" : "";
     snprintf(sub, sizeof sub, "%d style%s%s", f->nstyles, f->nstyles == 1 ? "" : "s", use);
@@ -906,12 +901,14 @@ int main(void) {
     uui_grid_init(&g_cards, ugfx_char_w() * 28, ugfx_char_h() * 4);
     uui_grid_set(&g_cards, g_nfaces, card, 0);
     g_cards.bg = UUI_ROLE(panel_bg);
-    uui_button_init(&g_copy, 0, 0, 0, 0, "Copy", UUI_ROLE(accent), UUI_ROLE(accent_text), ID_COPY);
-    uui_button_init(&g_add, 0, 0, 0, 0, "Add to text", UUI_ROLE(control_bg), UUI_ROLE(text), ID_ADD);
-    uui_button_init(&g_copy_all, 0, 0, 0, 0, "Copy all", UUI_ROLE(control_bg), UUI_ROLE(text), ID_COPY_ALL);
-    uui_button_init(&g_clear, 0, 0, 0, 0, "Clear", UUI_ROLE(control_bg), UUI_ROLE(text), ID_CLEAR);
-    uui_button_init(&g_use_ui, 0, 0, 0, 0, "Use for the interface", UUI_ROLE(accent), UUI_ROLE(accent_text), ID_USE_UI);
-    uui_button_init(&g_use_mono, 0, 0, 0, 0, "Use for terminals", UUI_ROLE(control_bg), UUI_ROLE(text), ID_USE_MONO);
+    uui_button_set(&g_copy, "Copy", ID_COPY);
+    uui_button_set_default(&g_copy, 1);
+    uui_button_set(&g_add, "Add to text", ID_ADD);
+    uui_button_set(&g_copy_all, "Copy all", ID_COPY_ALL);
+    uui_button_set(&g_clear, "Clear", ID_CLEAR);
+    uui_button_set(&g_use_ui, "Use for the interface", ID_USE_UI);
+    uui_button_set_default(&g_use_ui, 1);
+    uui_button_set(&g_use_mono, "Use for terminals", ID_USE_MONO);
     // The interface's face first, as GNOME Characters opens on the system font.
     read_usage();
     int first = 0;

@@ -147,10 +147,8 @@ static void bi_draw(struct ugfx_surface *s, const void *w) {
     char head[48];
     if (bi->have) snprintf(head, sizeof head, "Value at 0x%llX", (unsigned long long)bi->at);
     else snprintf(head, sizeof head, "Value");
-    const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-    ugfx_draw_string_clipped(s, bi->x + l.pad, l.head_y, bi->seg.x - bi->x - 2 * l.pad, head,
-                             utheme_action(UTHEME_ACT_VIEW), bg);
-    ugfx_set_font(was);
+    ugfx_draw_string_font(s, ugfx_font_session(UGFX_FONT_BOLD), bi->x + l.pad, l.head_y,
+                          bi->seg.x - bi->x - 2 * l.pad, head, utheme_action(UTHEME_ACT_VIEW), bg);
     bi->seg.selected = bi->big_endian;
     bi->seg.disabled = !bi->have;
     bi->seg.hovered = bi->hot == P_SEG0 ? 0 : bi->hot == P_SEG1 ? 1 : -1;
@@ -182,9 +180,8 @@ static void bi_draw(struct ugfx_surface *s, const void *w) {
         if (bi->hot == P_GOTO) ugfx_fill_rect(s, l.link_x + 2, l.link_y + l.lh - 1, l.link_w - 4, 1, link);
     }
 
-    was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-    ugfx_draw_string_clipped(s, l.card_x, l.sel_y, l.card_w, "Selection", utheme_action(UTHEME_ACT_EDIT), bg);
-    ugfx_set_font(was);
+    ugfx_draw_string_font(s, ugfx_font_session(UGFX_FONT_BOLD), l.card_x, l.sel_y, l.card_w, "Selection",
+                          utheme_action(UTHEME_ACT_EDIT), bg);
     card(s, l.card_x, l.card2_y, l.card_w, l.card2_h);
     int lx = l.card_x + l.pad / 2, lw = l.card_w - l.pad, ly = l.card2_y + l.pad / 2;
     char range[96], prev[64] = "";

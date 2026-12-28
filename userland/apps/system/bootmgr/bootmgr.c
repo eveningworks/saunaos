@@ -686,9 +686,7 @@ static void layout_all(int cw, int ch) {
 }
 
 static void caption(struct ugfx_surface *s, int x, int y, int w, const char *t, uint32_t c, uint32_t bg) {
-    const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-    ugfx_draw_string_clipped(s, x, y, w, t, c, bg);
-    ugfx_set_font(was);
+    ugfx_draw_string_font(s, ugfx_font_session(UGFX_FONT_BOLD), x, y, w, t, c, bg);
 }
 
 static void draw_entries(struct ugfx_surface *s, int cw) {
@@ -942,8 +940,9 @@ int main(int argc, char **argv) {
     g_text.show_caret = 1;
     g_text.editable = 1;   // its keys are text_key()'s; the menu edits too
     utext_set_wrap(&g_text.tb, UTEXT_WRAP_OFF);
-    uui_button_init(&g_save, 0, 0, 0, 0, "Save", UUI_ROLE(accent), UUI_ROLE(accent_text), CMD_SAVE);
-    uui_button_init(&g_revert, 0, 0, 0, 0, "Revert", UUI_ROLE(control_bg), UUI_ROLE(text), CMD_REVERT);
+    uui_button_set(&g_save, "Save", CMD_SAVE);
+    uui_button_set_default(&g_save, 1);
+    uui_button_set(&g_revert, "Revert", CMD_REVERT);
     g_revert.outlined = 1;
     uui_dialog_init(&g_ask);
     set_hidden(ID_TEXT, 1);

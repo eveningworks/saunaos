@@ -292,7 +292,7 @@ static void draw_item(struct ugfx_surface *s, const struct uui_fileview *fv, con
         char initial[2] = { it.glyph ? it.glyph : name[0], 0 };
         ugfx_fill_rect(s, ix, y, px, px, tile);
         ugfx_draw_rect(s, ix, y, px, px, ink);
-        ugfx_draw_string(s, ix + (px - ugfx_text_width(initial)) / 2, y + (px - ugfx_char_h()) / 2, initial, ink, tile);
+        ugfx_draw_string_centred(s, ix, y + (px - ugfx_char_h()) / 2, px, initial, ink, tile);
     }
     if (!renames(fv, e) && !(carried && fv->drop_row >= 0))
         draw_caption(s, left + 2, y + px + 4, col_w(fv) - 4, name, fv->single_click && hovered);

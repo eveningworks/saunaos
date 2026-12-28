@@ -581,6 +581,21 @@ int ugfx_text_width_n(const char *str, int n);
 int ugfx_draw_string_elided(struct ugfx_surface *s, int x, int y, int max_w,
                             const char *str, uint32_t color, uint32_t bg);
 
+// ...in `font` (NULL: the session's regular face), the selected one put
+// back -- and the width a string has in it. THE ARGUMENTS ARE WORKED OUT
+// BEFORE THE FONT IS SELECTED: a `y` centred by ugfx_char_h() is the old
+// font's, so text placed by its own font's size selects it by hand.
+int ugfx_draw_string_font(struct ugfx_surface *s, const struct ugfx_font *font, int x, int y, int max_w,
+                          const char *str, uint32_t color, uint32_t bg);
+int ugfx_text_width_font(const struct ugfx_font *font, const char *str);
+
+// In the middle of the `w` pixels from `x`, or against their right end.
+// Text wider than that starts at `x` and is cut at the end. 1 if it fitted.
+int ugfx_draw_string_centred(struct ugfx_surface *s, int x, int y, int w,
+                             const char *str, uint32_t color, uint32_t bg);
+int ugfx_draw_string_right(struct ugfx_surface *s, int x, int y, int w,
+                           const char *str, uint32_t color, uint32_t bg);
+
 // The same rule into a BUFFER, for text measured now and drawn later --
 // a title inside a sentence that must keep its end: `src` as it fits in
 // `max_w` pixels and `cap` bytes, ending in `..` when cut, and keeping

@@ -196,7 +196,7 @@ static void build(void) {
     int nf = 0, first_focus = 0;
     for (int i = 0; i < g_count; i++) {
         struct uui_button *b = &g_b[i].b;
-        uui_button_init(b, 0, 0, 0, 0, g_b[i].label, UUI_COLOR_UNSET, UUI_COLOR_UNSET, ID_BUTTON + i);
+        uui_button_set(b, g_b[i].label, ID_BUTTON + i);
         b->outlined = 1;
         uui_button_set_default(b, (g_b[i].flags & UUI_MSGBOX_RETURN) != 0);
         if (g_b[i].flags & UUI_MSGBOX_RETURN) first_focus = i;
@@ -270,6 +270,13 @@ int uui_msgbox_open(struct uapp *a, const struct uui_msgbox *m, uui_msgbox_fn do
     g_ctx = ctx;
     ulogf("msgbox: '%s' with %d button(s)\n", g_title, g_count);
     return 1;
+}
+
+int uui_ask(struct uapp *a, const char *message, const char *verb, uui_msgbox_fn done, void *ctx) {
+    const struct uui_msgbox_button b[] = { { verb, 1, UUI_MSGBOX_RETURN }, { "Cancel", 0, UUI_MSGBOX_ESCAPE } };
+    const struct uui_msgbox m = { .title = verb, .message = message, .kind = UUI_MSGBOX_WARNING,
+                                  .buttons = b, .count = 2 };
+    return uui_msgbox_open(a, &m, done, ctx);
 }
 
 static int g_answered, g_answer;

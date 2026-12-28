@@ -491,6 +491,25 @@ CONTROLS = [
      "    if (a->w <= 0) a->w = UAPP_DEFAULT_COLS * ugfx_char_advance('n');\n",
      "    if (a->w <= 0) return 0;\n",
      ["hello_app"]),
+    # The short forms: a font not put back; centred text measured from the wrong end of its box;
+    # a question whose Cancel is a yes.
+    ("userland/libs/ui/ugfx_text.c",
+     "    int cut = ugfx_draw_string_elided(s, x, y, max_w, str, color, bg);\n    ugfx_set_font(was);\n",
+     "    int cut = ugfx_draw_string_elided(s, x, y, max_w, str, color, bg);\n    (void)was;\n",
+     ["shortforms"]),
+    # A cut line's mark drawn past a box narrower than the mark.
+    ("userland/libs/ui/ugfx_text.c",
+     "    if (cut_w < 0) {\n",
+     "    if (cut_w < 0) cut_w = 0;\n    if (0) {\n",
+     ["shortforms"]),
+    ("userland/libs/ui/ugfx_text.c",
+     "in = room > 0 ? room * num / 2 : 0;",
+     "in = room * num / 2;",
+     ["shortforms"]),
+    ("userland/libs/ui/uui_msgbox.c",
+     '{ "Cancel", 0, UUI_MSGBOX_ESCAPE } };\n    const struct uui_msgbox m',
+     '{ "Cancel", 1, UUI_MSGBOX_ESCAPE } };\n    const struct uui_msgbox m',
+     ["shortforms"]),
     # A folder's count that goes into what is mounted below it, as du does.
     ("userland/libs/media/ufileinfo.c",
      "                if (is_mount(child)) continue;",

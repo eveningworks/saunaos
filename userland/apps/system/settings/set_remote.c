@@ -175,7 +175,7 @@ void remote_init(void) {
     uui_textbox_init(&g_vnc_pw, "");
     g_vnc_pw.masked = 1;
     g_vnc_pw.placeholder = "No password";
-    uui_button_init(&g_vnc_pw_rm, 0, 0, 0, 0, "Remove", UUI_ROLE(control_bg), UUI_ROLE(text), ID_RD_PW_RM);
+    uui_button_set(&g_vnc_pw_rm, "Remove", ID_RD_PW_RM);
     g_vnc_pw_rm.disabled = 1;
     g_vnc_pw_items[0] = (struct uui_item)UUI_ITEM(textbox, g_vnc_pw, "rd_vnc_pw", .id = ID_RD_PW,
                                            .flags = UUI_FILL_W);
@@ -246,7 +246,7 @@ void remote_init(void) {
     g_add_addr.placeholder = "Address or subnet, 192.168.1.0/24";
     uui_textbox_init(&g_add_label, "");
     g_add_label.placeholder = "Name (optional)";
-    uui_button_init(&g_add_b, 0, 0, 0, 0, "Add", UUI_ROLE(control_bg), UUI_ROLE(text), ID_RD_ADD);
+    uui_button_set(&g_add_b, "Add", ID_RD_ADD);
     g_add_items[0] = (struct uui_item)UUI_ITEM(textbox, g_add_addr, "rd_add_addr",
                                         .id = ID_RD_ADD_ADDR, .flags = UUI_FILL_W);
     g_add_items[1] = (struct uui_item)UUI_ITEM(textbox, g_add_label, "rd_add_label",

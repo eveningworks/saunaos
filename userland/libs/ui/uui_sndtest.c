@@ -144,8 +144,7 @@ void uui_sndtest_init(struct uui_sndtest *t, int code_base) {
     t->playing = -1;
     t->tile[0].label = LABEL[UUI_SNDTEST_LEFT];
     t->tile[1].label = LABEL[UUI_SNDTEST_RIGHT];
-    uui_button_init(&t->both, 0, 0, 0, 0, LABEL[UUI_SNDTEST_BOTH], UUI_ROLE(control_bg), UUI_ROLE(text),
-                    code_base + UUI_SNDTEST_BOTH);
+    uui_button_set(&t->both, LABEL[UUI_SNDTEST_BOTH], code_base + UUI_SNDTEST_BOTH);
     t->both.outlined = 1;
     strlcpy(t->status, IDLE, sizeof t->status);
     uui_label_init(&t->status_l, t->status);

@@ -321,11 +321,9 @@ static void op_draw(struct ugfx_surface *s, const void *w) {
             // The rule and the caption over the devices, the sticks or the shares.
             int ry = y - gap_h();
             ugfx_fill_rect(s, x + 6, ry + 4, rw - 12, 1, UTHEME_SEPARATOR);
-            const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-            ugfx_draw_string_clipped(s, x + 6, ry + 9, rw - 12,
-                                     i == p->network ? "Network" : removable_head ? "Removable"
+            ugfx_draw_string_font(s, ugfx_font_session(UGFX_FONT_BOLD), x + 6, ry + 9, rw - 12,
+                                  i == p->network ? "Network" : removable_head ? "Removable"
                                                                              : "This computer", dim, bg);
-            ugfx_set_font(was);
         }
         uint32_t rbg = bg, rfg = fg;
         if (i == p->selected) rbg = UTHEME_SELECTION;

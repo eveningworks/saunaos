@@ -308,8 +308,7 @@ static void on_draw(struct uapp *a, struct uapp_draw *d) {
         // Straight to the window: no sheet is drawn over this.
         ugfx_fill(win, ugfx_rgb(0, 0, 0));
         const char *t = st->failed ? "DOOM could not start." : "Loading...";
-        ugfx_draw_string(win, (uapp_width(a) - ugfx_text_width(t)) / 2, uapp_height(a) / 2,
-                         t, ugfx_rgb(200, 40, 40), UGFX_TRANSPARENT);
+        ugfx_draw_string_centred(win, 0, uapp_height(a) / 2, uapp_width(a), t, ugfx_rgb(200, 40, 40), UGFX_TRANSPARENT);
         return;
     }
 

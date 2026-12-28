@@ -170,9 +170,7 @@ static void log_layout(const struct uui_datacard *c) {
 // --- drawing ------------------------------------------------------------------
 
 static void bold(const char *t, struct ugfx_surface *s, int x, int y, int w, uint32_t bg) {
-    const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-    ugfx_draw_string_elided(s, x, y, w, t, UTHEME_TEXT, bg);
-    ugfx_set_font(was);
+    ugfx_draw_string_font(s, ugfx_font_session(UGFX_FONT_BOLD), x, y, w, t, UTHEME_TEXT, bg);
 }
 
 static void dim(const char *t, struct ugfx_surface *s, int x, int y, int w, uint32_t bg) {

@@ -174,9 +174,10 @@ void raskgame_open(struct uapp *a, const char *exe, const char *name, int dos, i
     g_query.placeholder = "The game's name";
     uui_choicelist_init(&g_list, g_row, 0, -1);
     uui_scrollview_init(&g_view, &g_list_layout);
-    uui_button_init(&g_use, 0, 0, 0, 0, "Use this game", UUI_ROLE(accent), UUI_ROLE(accent_text), W_USE);
-    uui_button_init(&g_none, 0, 0, 0, 0, "No information", UUI_ROLE(control_bg), UUI_ROLE(text), W_NONE);
-    uui_button_init(&g_cancel, 0, 0, 0, 0, "Cancel", UUI_ROLE(control_bg), UUI_ROLE(text), W_CANCEL);
+    uui_button_set(&g_use, "Use this game", W_USE);
+    uui_button_set_default(&g_use, 1);
+    uui_button_set(&g_none, "No information", W_NONE);
+    uui_button_set(&g_cancel, "Cancel", W_CANCEL);
     look(e ? e->id : -1);
     g_ring[0] = (struct uui_focusable){ &g_query, &uui_textbox_focus_ops };
     g_ring[1] = (struct uui_focusable){ &g_list, &uui_choicelist_ops };

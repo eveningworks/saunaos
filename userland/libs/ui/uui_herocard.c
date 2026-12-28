@@ -153,9 +153,8 @@ static void hc_draw(struct ugfx_surface *s, const void *w) {
     const struct uimg *im = c->icon ? icon_get(c->icon, is) : 0;
     if (im) ugfx_blit_alpha(s, ix, c->icon_y, im->w, im->h, im->px, im->w);
     int lh = ugfx_char_h(), top = c->detail.y - lh - 2;
-    const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-    ugfx_draw_string_elided(s, c->text_x, top, c->text_w, c->title, UTHEME_TEXT, face);
-    ugfx_set_font(was);
+    ugfx_draw_string_font(s, ugfx_font_session(UGFX_FONT_BOLD), c->text_x, top, c->text_w, c->title, UTHEME_TEXT,
+                          face);
     if (c->show_bar) uui_progress_draw(s, &c->bar);
 }
 

@@ -406,10 +406,8 @@ static void draw_panel(struct ugfx_surface *s, int cw) {
     char count[16];
     snprintf(count, sizeof count, "%d", g_track_count);
     int cwid = ugfx_text_width(count);
-    const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-    ugfx_draw_string_clipped(s, x + pad, g_sy + pad / 2, cw - x - pad * 3 - cwid, head,
-                             UTHEME_TEXT, g_amb.panel);
-    ugfx_set_font(was);
+    ugfx_draw_string_font(s, ugfx_font_session(UGFX_FONT_BOLD), x + pad, g_sy + pad / 2, cw - x - pad * 3 - cwid,
+                          head, UTHEME_TEXT, g_amb.panel);
     ugfx_draw_string_clipped(s, cw - pad - cwid, g_sy + pad / 2, cwid, count,
                              uui_state_bg(UTHEME_TEXT, UUI_STATE_DISABLED), g_amb.panel);
     (void)lh;

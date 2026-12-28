@@ -61,8 +61,9 @@ void uui_nameask_open(struct uui_nameask *q, struct uapp *a, const char *title,
     uui_label_init(&q->err, "");
     q->err.fg = UUI_ROLE(severity[UTHEME_SEV_ERROR]);
     uui_label_init(&q->gap, "");
-    uui_button_init(&q->ok, 0, 0, 0, 0, ok_label, UUI_ROLE(accent), UUI_ROLE(accent_text), NA_OK);
-    uui_button_init(&q->cancel, 0, 0, 0, 0, "Cancel", UUI_ROLE(control_bg), UUI_ROLE(text), NA_CANCEL);
+    uui_button_set(&q->ok, ok_label, NA_OK);
+    uui_button_set_default(&q->ok, 1);
+    uui_button_set(&q->cancel, "Cancel", NA_CANCEL);
     q->btns[0] = (struct uui_item)UUI_ITEM(label, q->gap, 0, .flags = UUI_FILL_W);
     q->btns[1] = (struct uui_item)UUI_ITEM(button, q->cancel, "nameask_cancel", .id = NA_CANCEL);
     q->btns[2] = (struct uui_item)UUI_ITEM(button, q->ok, "nameask_ok", .id = NA_OK);

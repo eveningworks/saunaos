@@ -439,9 +439,10 @@ const char *radd_open(struct uapp *a, const char *path, const char *const *cats,
         }
     uui_dropdown_init(&g_main, 0, 0, 0, 0, g_prog_names, g_nprogs);
     uui_dropdown_set_selected(&g_main, m < 0 ? 0 : m);
-    uui_button_init(&g_add, 0, 0, 0, 0, "Add", UUI_ROLE(accent), UUI_ROLE(accent_text), W_ADD);
-    uui_button_init(&g_addrun, 0, 0, 0, 0, "Add and run", UUI_ROLE(control_bg), UUI_ROLE(text), W_ADD_RUN);
-    uui_button_init(&g_cancel, 0, 0, 0, 0, "Cancel", UUI_ROLE(control_bg), UUI_ROLE(text), W_CANCEL);
+    uui_button_set(&g_add, "Add", W_ADD);
+    uui_button_set_default(&g_add, 1);
+    uui_button_set(&g_addrun, "Add and run", W_ADD_RUN);
+    uui_button_set(&g_cancel, "Cancel", W_CANCEL);
     enable(1);
     int image = g_kind == RADD_IMAGE, n = 0;
     g_items[0].hidden = g_items[1].hidden = g_items[2].hidden = g_items[4].hidden = image;

@@ -439,9 +439,7 @@ static int icon_gutter(const struct uui_tree *t) {
 // A row's label as it is drawn: a bold one is wider.
 static int label_w(const struct uui_tree_node *nd) {
     if (!nd->bold) return ugfx_text_width(nd->label);
-    const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-    int w = ugfx_text_width(nd->label);
-    ugfx_set_font(was);
+    int w = ugfx_text_width_font(ugfx_font_session(UGFX_FONT_BOLD), nd->label);
     return w;
 }
 

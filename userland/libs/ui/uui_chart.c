@@ -343,9 +343,8 @@ static void draw_legend(struct ugfx_surface *s, const struct uui_chart *c) {
             ugfx_draw_string_clipped(s, nx, ty, L.name_w + 1, c->lines[k].name, ink, bg);
         if (c->lines[k].value) {
             int vx = nx + L.name_w + L.gap;
-            const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-            ugfx_draw_string_clipped(s, vx, ty, x + w - vx, c->lines[k].value, ink, bg);
-            ugfx_set_font(was);
+            ugfx_draw_string_font(s, ugfx_font_session(UGFX_FONT_BOLD), vx, ty, x + w - vx, c->lines[k].value, ink,
+                                  bg);
         }
     }
 }

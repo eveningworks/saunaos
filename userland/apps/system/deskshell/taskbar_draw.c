@@ -113,8 +113,7 @@ static void draw_badge(struct ugfx_surface *s, const struct tb_button *tb, int p
     uui_fill_round_rect(s, bx - ring, by - ring, bw + 2 * ring, bh + 2 * ring, UUI_CAPSULE, under);
     uui_fill_round_rect(s, bx, by, bw, bh, UUI_CAPSULE, fill);
     const struct ugfx_font *was = ugfx_set_font(ugfx_font_caption());
-    int tw = ugfx_text_width(num);
-    ugfx_draw_string_clipped(s, bx + (bw - tw) / 2, by + (bh - ugfx_char_h()) / 2, bw, num, under, fill);
+    ugfx_draw_string_centred(s, bx, by + (bh - ugfx_char_h()) / 2, bw, num, under, fill);
     ugfx_set_font(was);
 }
 
@@ -373,9 +372,7 @@ void tb_draw(struct ugfx_surface *s, uint64_t now) {
         uui_fill_round_rect(s, bx - 1, by - 1, bw + 2, bh + 2, UUI_CAPSULE, ink_bg(p->bar));
         uui_fill_round_rect(s, bx, by, bw, bh, UUI_CAPSULE, p->accent);
         const struct ugfx_font *was = ugfx_set_font(ugfx_font_caption());
-        int tw = ugfx_text_width(num);
-        ugfx_draw_string_clipped(s, bx + (bw - tw) / 2, by + (bh - ugfx_char_h()) / 2, bw, num, UTHEME_WHITE,
-                                 p->accent);
+        ugfx_draw_string_centred(s, bx, by + (bh - ugfx_char_h()) / 2, bw, num, UTHEME_WHITE, p->accent);
         ugfx_set_font(was);
     }
     draw_overflow(s, &g, p, light);

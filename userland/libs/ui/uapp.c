@@ -733,6 +733,14 @@ void uapp_text(struct uapp_draw *d, int x, int y, const char *s) {
     ugfx_draw_string_clipped(d->surface, x, y, d->surface->w - x, s, d->fg, d->bg);
 }
 
+void uapp_text_centred(struct uapp_draw *d, int x, int y, int w, const char *s) {
+    ugfx_draw_string_centred(d->surface, x, y, w, s, d->fg, d->bg);
+}
+
+void uapp_text_right(struct uapp_draw *d, int x, int y, int w, const char *s) {
+    ugfx_draw_string_right(d->surface, x, y, w, s, d->fg, d->bg);
+}
+
 // --- event dispatch ---------------------------------------------------
 
 // THE CLIPBOARD IS POLLED, NOT BROADCAST, and that is a consequence of

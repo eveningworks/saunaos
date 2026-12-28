@@ -25,9 +25,9 @@ void dos_snapui_init(struct dos_snapui *u, int id_restore, int id_delete, int id
     u->strip.sel = ugfx_rgb(120, 160, 230);           // the accent the mockup's ring has, light on the dark
     u->strip.aspect_w = 4;
     u->strip.aspect_h = 3;
-    uui_button_init(&u->restore, 0, 0, 0, 0, "Go back to this moment", UUI_COLOR_UNSET, UUI_COLOR_UNSET, id_restore);
-    uui_button_init(&u->del, 0, 0, 0, 0, "Delete", UUI_COLOR_UNSET, UUI_COLOR_UNSET, id_delete);
-    uui_button_init(&u->back, 0, 0, 0, 0, "Back to the program", UUI_COLOR_UNSET, UUI_COLOR_UNSET, id_back);
+    uui_button_set(&u->restore, "Go back to this moment", id_restore);
+    uui_button_set(&u->del, "Delete", id_delete);
+    uui_button_set(&u->back, "Back to the program", id_back);
     u->restore.outlined = u->del.outlined = u->back.outlined = 1;
     uui_button_set_default(&u->restore, 1);
 }

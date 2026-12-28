@@ -938,9 +938,7 @@ static void draw_detail_head(struct ugfx_surface *s, int cw) {
     if (im) ugfx_blit_alpha(s, x, y, im->w, im->h, im->px, im->w);
     else uui_fill_round_rect(s, x, y, t, t, ugfx_px(8), tile.tile);
     int nx = x + t + pad, nw = cw - pad * 2 - nx;
-    const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-    ugfx_draw_string_elided(s, nx, y, nw, c->name, UTHEME_TEXT, UTHEME_PANEL_BG);
-    ugfx_set_font(was);
+    ugfx_draw_string_font(s, ugfx_font_session(UGFX_FONT_BOLD), nx, y, nw, c->name, UTHEME_TEXT, UTHEME_PANEL_BG);
     char line[96];
     snprintf(line, sizeof line, "%s%s%s", c->project[0] ? c->project : ucomponent_category_label(c->category),
              " \xc2\xb7 ", installed(i) ? "installed" : "not installed");
@@ -1153,14 +1151,15 @@ int main(int argc, char **argv) {
     g_search.placeholder = "Search apps";
     uui_switch_init(&g_gpl, 1);
     g_gpl.on_text = g_gpl.off_text = "Show GPL-licensed apps";
-    uui_button_init(&g_check, 0, 0, 0, 0, "Check server", UUI_COLOR_UNSET, UUI_ROLE(text), CMD_CHECK);
+    uui_button_set(&g_check, "Check server", CMD_CHECK);
     g_check.outlined = 1;
-    uui_button_init(&g_show, 0, 0, 0, 0, "Show them", UUI_COLOR_UNSET, UUI_ROLE(text), CMD_SHOW_GPL);
+    uui_button_set(&g_show, "Show them", CMD_SHOW_GPL);
     g_show.outlined = 1;
-    uui_button_init(&g_discard, 0, 0, 0, 0, "Discard", UUI_COLOR_UNSET, UUI_ROLE(text), CMD_DISCARD);
+    uui_button_set(&g_discard, "Discard", CMD_DISCARD);
     g_discard.outlined = 1;
-    uui_button_init(&g_apply, 0, 0, 0, 0, "Apply changes", UUI_ROLE(accent), UUI_ROLE(accent_text), CMD_APPLY);
-    uui_button_init(&g_detail_btn, 0, 0, 0, 0, "Remove", UUI_COLOR_UNSET, UUI_ROLE(text), CMD_DETAIL);
+    uui_button_set(&g_apply, "Apply changes", CMD_APPLY);
+    uui_button_set_default(&g_apply, 1);
+    uui_button_set(&g_detail_btn, "Remove", CMD_DETAIL);
     g_detail_btn.outlined = 1;
     uui_tree_init(&g_cats, 0, 0, 0, 0, 0, 0);
     g_cats.sel_style = UUI_SEL_ROUNDED;

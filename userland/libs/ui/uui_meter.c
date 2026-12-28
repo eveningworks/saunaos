@@ -293,9 +293,7 @@ void uui_meter_draw(struct ugfx_surface *s, const struct uui_meter *m) {
     // (docs/gui-guidelines.md).
     uint32_t dim = ugfx_blend(m_fg(m), m_bg(m), 110);
     if (m->caption) {
-        const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-        ugfx_draw_string_clipped(s, x, y, inner, m->caption, dim, m_bg(m));
-        ugfx_set_font(was);
+        ugfx_draw_string_font(s, ugfx_font_session(UGFX_FONT_BOLD), x, y, inner, m->caption, dim, m_bg(m));
         y += line;
     }
 

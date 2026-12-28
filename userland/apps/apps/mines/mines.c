@@ -707,8 +707,7 @@ static void draw_counter(struct ugfx_surface *s, int x, int y, int w, int h, int
     t[3] = '\0';
     uui_fill_round_rect(s, x, y, w, h, 6, box);
     const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-    int tw = ugfx_text_width(t);
-    ugfx_draw_string(s, x + (w - tw) / 2, y + (h - ugfx_char_h()) / 2, t, lit, box);
+    ugfx_draw_string_centred(s, x, y + (h - ugfx_char_h()) / 2, w, t, lit, box);
     ugfx_set_font(was);
 }
 
@@ -778,8 +777,7 @@ static void draw_number(struct ugfx_surface *s, int x, int y, int c, int n, uint
     uint32_t ink = ugfx_blend(bg, ugfx_rgb(rgb[0], rgb[1], rgb[2]), (uint8_t)alpha);
     char t[2] = { (char)('0' + n), '\0' };
     const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-    int tw = ugfx_text_width(t);
-    ugfx_draw_string(s, x + (c - tw) / 2, y + (c - ugfx_char_h()) / 2, t, ink, bg);
+    ugfx_draw_string_centred(s, x, y + (c - ugfx_char_h()) / 2, c, t, ink, bg);
     ugfx_set_font(was);
 }
 

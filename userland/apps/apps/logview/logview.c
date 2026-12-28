@@ -463,9 +463,8 @@ static void draw_details(struct ugfx_surface *s, int cw) {
     }
     const struct ulog_line *l = &g_set.lines[i];
     int sev = ulog_severity(l->level);
-    const struct ugfx_font *was = ugfx_set_font(ugfx_font_mono(UGFX_FONT_BOLD));
-    ugfx_draw_string_elided(s, x, y, w, l->text, sev ? utheme_severity(sev) : t->text, bg);
-    ugfx_set_font(was);
+    ugfx_draw_string_font(s, ugfx_font_mono(UGFX_FONT_BOLD), x, y, w, l->text, sev ? utheme_severity(sev) : t->text,
+                          bg);
 
     char when[48], lvl[24], src[64], seen[96];
     if (l->stamped) snprintf(when, sizeof when, "%u.%02u s after boot", l->cs / 100, l->cs % 100);

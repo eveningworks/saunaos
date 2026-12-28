@@ -930,9 +930,7 @@ static void draw_header(struct ugfx_surface *s) {
     }
 
     // The name, and its type under it.
-    const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-    ugfx_draw_string_elided(s, x, y, w, d->name, t->text, t->panel_bg);
-    ugfx_set_font(was);
+    ugfx_draw_string_font(s, ugfx_font_session(UGFX_FONT_BOLD), x, y, w, d->name, t->text, t->panel_bg);
     y += ch + pad / 2;
     ugfx_draw_string_clipped(s, x, y, w, udevice_type_name(d->type), t->outline, t->panel_bg);
     y += ch + pad;
@@ -1178,8 +1176,8 @@ int main(void) {
     g_tree.sel_style = UUI_SEL_ROUNDED;
     uui_splitter_init(&g_split, 1, 430);
     uui_props_init(&g_props);
-    uui_button_init(&g_load, 0, 0, 0, 0, "Load driver", UUI_ROLE(control_bg), UUI_ROLE(text), CMD_LOAD);
-    uui_button_init(&g_unload, 0, 0, 0, 0, "Unload driver", UUI_ROLE(control_bg), UUI_ROLE(text), CMD_UNLOAD);
+    uui_button_set(&g_load, "Load driver", CMD_LOAD);
+    uui_button_set(&g_unload, "Unload driver", CMD_UNLOAD);
     uui_dropdown_init(&g_mods, 0, 0, 0, 0, g_mod_items, 0);
     // The mockup's look: outlined buttons, and the selected device in
     // the accent -- both opt-in styles of the toolkit.

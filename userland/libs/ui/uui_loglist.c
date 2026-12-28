@@ -152,11 +152,6 @@ static void fmt_time(const struct ulog_line *ln, char *out, int cap) {
     else out[0] = 0;
 }
 
-static int draw_right(struct ugfx_surface *s, int x, int y, int w, const char *t, uint32_t fg, uint32_t bg) {
-    int tw = ugfx_text_width(t);
-    return ugfx_draw_string_clipped(s, x + (tw < w ? w - tw : 0), y, w, t, fg, bg);
-}
-
 static void draw_row(struct ugfx_surface *s, const struct uui_loglist *l, const struct cols *c,
                      int r, int ry, uint32_t bg) {
     const struct ulog_line *ln = &l->set->lines[l->set->view[r]];
@@ -165,7 +160,7 @@ static void draw_row(struct ugfx_surface *s, const struct uui_loglist *l, const 
     char t[16];
     const struct ugfx_font *was = ugfx_set_font(ugfx_font_mono(UGFX_FONT_REGULAR));
     fmt_time(ln, t, sizeof t);
-    draw_right(s, c->time_x, ty, c->time_w, t, muted, bg);
+    ugfx_draw_string_right(s, c->time_x, ty, c->time_w, t, muted, bg);
     ugfx_set_font(was);
 
     int sev = ulog_severity(ln->level);
@@ -276,7 +271,7 @@ static void draw_timeline(struct ugfx_surface *s, const struct uui_loglist *l) {
     uint32_t muted = ugfx_blend(t->text, t->panel_bg, 140);
     ugfx_draw_string_clipped(s, px, py + ph + 8, pw / 2, "0", muted, t->panel_bg);
     fmt_span(span, lbl, sizeof lbl);
-    draw_right(s, px + pw / 2, py + ph + 8, pw / 2, lbl, muted, t->panel_bg);
+    ugfx_draw_string_right(s, px + pw / 2, py + ph + 8, pw / 2, lbl, muted, t->panel_bg);
     if (l->range_lo || l->range_hi) {
         char a[16], b[16];
         snprintf(a, sizeof a, "%u.%02u", l->range_lo / 100, l->range_lo % 100);
@@ -302,7 +297,7 @@ void uui_loglist_draw(struct ugfx_surface *s, const void *w) {
     ugfx_fill_rect(s, l->x, hy, l->w, rh, hbg);
     ugfx_fill_rect(s, l->x, hy + rh - 1, l->w, 1, t->separator);
     const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-    draw_right(s, c.time_x, ty, c.time_w, "Time", hfg, hbg);
+    ugfx_draw_string_right(s, c.time_x, ty, c.time_w, "Time", hfg, hbg);
     ugfx_draw_string_clipped(s, c.lvl_x, ty, c.lvl_w, "Level", hfg, hbg);
     ugfx_draw_string_clipped(s, c.src_x, ty, c.src_w, "Source", hfg, hbg);
     ugfx_draw_string_clipped(s, c.msg_x, ty, c.msg_w, "Message", hfg, hbg);

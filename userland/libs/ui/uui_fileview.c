@@ -1621,9 +1621,8 @@ static void ic_draw(struct ugfx_surface *s, const struct uui_fileview *fv) {
                 // files are missing rather than merely unthemed.
                 ugfx_fill_rect(s, ix, y + 2, px, px, ugfx_rgb(60, 90, 130));
                 char initial[2] = { name[0] ? name[0] : '?', 0 };
-                ugfx_draw_string(s, ix + (px - ugfx_text_width(initial)) / 2,
-                                  y + 2 + (px - ugfx_char_h()) / 2, initial,
-                                  ugfx_rgb(230, 230, 235), ugfx_rgb(60, 90, 130));
+                ugfx_draw_string_centred(s, ix, y + 2 + (px - ugfx_char_h()) / 2, px, initial,
+                                         ugfx_rgb(230, 230, 235), ugfx_rgb(60, 90, 130));
             }
         }
 

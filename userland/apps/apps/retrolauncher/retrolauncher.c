@@ -5643,7 +5643,8 @@ int main(int argc, char **argv) {
     g_gear.icon = "tb-gear";
     uui_button_init(&g_dots, 0, 0, 0, 0, "More", ugfx_rgb(0x45, 0x48, 0x5C), ugfx_rgb(255, 255, 255), BTN + ID_DOTS);
     g_dots.icon = "tb-more";
-    uui_button_init(&g_addfile, 0, 0, 0, 0, "Add file...", UUI_ROLE(accent), UUI_ROLE(accent_text), BTN + ID_ADDFILE);
+    uui_button_set(&g_addfile, "Add file...", BTN + ID_ADDFILE);
+    uui_button_set_default(&g_addfile, 1);
     rpage_init(&g_rpage);
     g_rpage.items = g_page_items;
     g_rpage.nitems = NPAGE_ITEMS;

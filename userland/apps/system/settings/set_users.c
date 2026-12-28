@@ -117,7 +117,7 @@ static void others_load(const char *me) {
         uui_dropdown_init(&o->type, 0, 0, 0, 0, 0, 0);
         uui_dropdown_set_items(&o->type, TYPE_NAMES, 2);
         uui_dropdown_set_selected(&o->type, o->admin);
-        uui_button_init(&o->remove, 0, 0, 0, 0, "Remove...", UUI_ROLE(control_bg), UUI_ROLE(text), id + 1);
+        uui_button_set(&o->remove, "Remove...", id + 1);
         snprintf(o->names[0], sizeof o->names[0], "users_type.%s", o->name);
         snprintf(o->names[1], sizeof o->names[1], "users_remove.%s", o->name);
         o->ctl[0] = (struct uui_item)UUI_ITEM(dropdown, o->type, o->names[0], .id = id);
@@ -137,9 +137,9 @@ static void others_load(const char *me) {
 }
 
 void users_init(void) {
-    uui_button_init(&g_set_b, 0, 0, 0, 0, "Set password...", UUI_ROLE(control_bg), UUI_ROLE(text), ID_US_SET);
-    uui_button_init(&g_change_b, 0, 0, 0, 0, "Change...", UUI_ROLE(control_bg), UUI_ROLE(text), ID_US_CHANGE);
-    uui_button_init(&g_remove_b, 0, 0, 0, 0, "Remove...", UUI_ROLE(control_bg), UUI_ROLE(text), ID_US_REMOVE);
+    uui_button_set(&g_set_b, "Set password...", ID_US_SET);
+    uui_button_set(&g_change_b, "Change...", ID_US_CHANGE);
+    uui_button_set(&g_remove_b, "Remove...", ID_US_REMOVE);
     g_pw_btn_row = (struct uui_layout){ .dir = UUI_ROW, .items = g_pw_btns, .count = 1 };
     uui_setting_row_init(&g_acct_row, g_real, g_acct_desc, (struct uui_item){ 0 });
     uui_setting_row_init(&g_pw_row, "Password", g_pw_desc,
@@ -147,7 +147,7 @@ void users_init(void) {
     uui_dropdown_init(&g_ap_dd, 0, 0, 0, 0, 0, 0);
     uui_setting_row_init(&g_ap_row, "When an app needs administrator rights", "",
                          (struct uui_item)UUI_ITEM(dropdown, g_ap_dd, "users_admin_prompt", .id = ID_US_ADMIN));
-    uui_button_init(&g_add_b, 0, 0, 0, 0, "Add account...", UUI_ROLE(control_bg), UUI_ROLE(text), ID_US_ADD);
+    uui_button_set(&g_add_b, "Add account...", ID_US_ADD);
     uui_setting_row_init(&g_oth_head, "Other accounts", "",
                          (struct uui_item)UUI_ITEM(button, g_add_b, "users_add", .id = ID_US_ADD));
     uui_switch_init(&g_auto_sw, 0);
@@ -391,9 +391,9 @@ static void users_open_dialog(struct uapp *a, int mode) {
     uui_label_init(&g_ud_msg, g_ud_msg_text);
     g_ud_msg.fg = utheme_severity(UTHEME_SEV_ERROR);
     uui_label_init(&g_ud_gap, "");
-    uui_button_init(&g_ud_ok, 0, 0, 0, 0, mode == U_REMOVE ? "Remove" : mode == U_SET ? "Set" : "Change",
-                    UUI_ROLE(accent), UUI_ROLE(accent_text), UD_OK);
-    uui_button_init(&g_ud_cancel, 0, 0, 0, 0, "Cancel", UUI_ROLE(control_bg), UUI_ROLE(text), UD_CANCEL);
+    uui_button_set(&g_ud_ok, mode == U_REMOVE ? "Remove" : mode == U_SET ? "Set" : "Change", UD_OK);
+    uui_button_set_default(&g_ud_ok, 1);
+    uui_button_set(&g_ud_cancel, "Cancel", UD_CANCEL);
     int cap = ugfx_text_width("Current password") + ugfx_char_w();
 
     UD_CUR[0] = (struct uui_item)UUI_ITEM(label, g_cur_l, 0, .main_size = cap);
@@ -548,8 +548,9 @@ static void users_open_add(struct uapp *a) {
     uui_label_init(&g_ad_msg, g_ad_msg_text);
     g_ad_msg.fg = utheme_severity(UTHEME_SEV_ERROR);
     uui_label_init(&g_ad_gap, "");
-    uui_button_init(&g_ad_ok, 0, 0, 0, 0, "Add", UUI_ROLE(accent), UUI_ROLE(accent_text), AD_ADD);
-    uui_button_init(&g_ad_cancel, 0, 0, 0, 0, "Cancel", UUI_ROLE(control_bg), UUI_ROLE(text), AD_CANCEL);
+    uui_button_set(&g_ad_ok, "Add", AD_ADD);
+    uui_button_set_default(&g_ad_ok, 1);
+    uui_button_set(&g_ad_cancel, "Cancel", AD_CANCEL);
     AD_BTNS[0] = (struct uui_item)UUI_ITEM(label, g_ad_gap, 0, .flags = UUI_FILL_W);
     AD_BTNS[1] = (struct uui_item)UUI_ITEM(button, g_ad_ok, "users_add_ok", .id = AD_ADD);
     AD_BTNS[2] = (struct uui_item)UUI_ITEM(button, g_ad_cancel, "users_add_cancel", .id = AD_CANCEL);
@@ -654,8 +655,9 @@ static void users_open_remove(struct uapp *a, const struct other *o) {
     g_rm_files.selected = 0;
     g_rm_files.hovered = g_rm_files.armed_prev = -1;
     g_rm_files.bg = g_rm_files.fg = UUI_COLOR_UNSET;
-    uui_button_init(&g_rm_ok, 0, 0, 0, 0, "Remove", UUI_ROLE(accent), UUI_ROLE(accent_text), AD_RM_OK);
-    uui_button_init(&g_rm_cancel, 0, 0, 0, 0, "Cancel", UUI_ROLE(control_bg), UUI_ROLE(text), AD_RM_CANCEL);
+    uui_button_set(&g_rm_ok, "Remove", AD_RM_OK);
+    uui_button_set_default(&g_rm_ok, 1);
+    uui_button_set(&g_rm_cancel, "Cancel", AD_RM_CANCEL);
     RM_BTNS[0] = (struct uui_item)UUI_ITEM(label, g_rm_gap, 0, .flags = UUI_FILL_W);
     RM_BTNS[1] = (struct uui_item)UUI_ITEM(button, g_rm_ok, "users_remove_ok", .id = AD_RM_OK);
     RM_BTNS[2] = (struct uui_item)UUI_ITEM(button, g_rm_cancel, "users_remove_cancel", .id = AD_RM_CANCEL);

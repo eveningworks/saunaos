@@ -312,9 +312,7 @@ int uui_fileinfo_name_rect(const struct uui_fileinfo *w, int *x, int *y, int *ww
 
 // The name as drawn: its width, elided to leave the pencil room.
 static int name_w(const struct uui_fileinfo *w, int room) {
-    const struct ugfx_font *was = ugfx_set_font(name_font(w));
-    int nw = ugfx_text_width(w->name ? w->name : "");
-    ugfx_set_font(was);
+    int nw = ugfx_text_width_font(name_font(w), w->name ? w->name : "");
     if (w->renames) room -= pencil() + ugfx_px(10);
     return nw < room ? nw : room;
 }
@@ -359,9 +357,7 @@ static void draw_band(struct ugfx_surface *s, const struct uui_fileinfo *w) {
     text_at(w, &x, &y, &room);
     int nw = name_w(w, room);
     if (!w->naming) {
-        const struct ugfx_font *was = ugfx_set_font(name_font(w));
-        ugfx_draw_string_elided(s, x, y, nw, w->name ? w->name : "", INK, UGFX_TRANSPARENT);
-        ugfx_set_font(was);
+        ugfx_draw_string_font(s, name_font(w), x, y, nw, w->name ? w->name : "", INK, UGFX_TRANSPARENT);
         const struct uimg *p = w->renames ? icon_get("tb-rename", pencil()) : 0;
         if (p) ugfx_blit_tinted(s, x + nw + ugfx_px(10), y + (nh - p->h) / 2, p->w, p->h, p->px, p->w,
                                 ugfx_blend(a, INK, w->hot == PART_NAME ? 255 : 170));
@@ -497,14 +493,10 @@ void uui_fileinfo_set_geometry(struct uui_fileinfo *w, int x, int y, int width, 
 // --- drawing the cards ---------------------------------------------------------
 
 static void bold(struct ugfx_surface *s, int x, int y, int w, const char *t, uint32_t fg, uint32_t bg) {
-    const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-    ugfx_draw_string_elided(s, x, y, w, t, fg, bg);
-    ugfx_set_font(was);
+    ugfx_draw_string_font(s, ugfx_font_session(UGFX_FONT_BOLD), x, y, w, t, fg, bg);
 }
 static int bold_w(const char *t) {
-    const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-    int n = ugfx_text_width(t);
-    ugfx_set_font(was);
+    int n = ugfx_text_width_font(ugfx_font_session(UGFX_FONT_BOLD), t);
     return n;
 }
 

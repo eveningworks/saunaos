@@ -204,13 +204,11 @@ static void draw_head(struct ugfx_surface *s, const struct uui_custom *c) {
     if (ic) ugfx_blit_alpha(s, x + (w - ic->w) / 2, y, ic->w, ic->h, ic->px, ic->w);
     y += logo() + 4;
     const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-    int tw = ugfx_text_width(g_title);
-    ugfx_draw_string_clipped(s, x + (w - tw) / 2, y, w, g_title, UTHEME_TEXT, UTHEME_PANEL_BG);
+    ugfx_draw_string_centred(s, x, y, w, g_title, UTHEME_TEXT, UTHEME_PANEL_BG);
     ugfx_set_font(was);
     y += ugfx_char_h() + 4;
     const char *tag = "An x86-64 hobby operating system";
-    tw = ugfx_text_width(tag);
-    ugfx_draw_string_clipped(s, x + (w - tw) / 2, y, w, tag,
+    ugfx_draw_string_centred(s, x, y, w, tag,
                              uui_state_bg(UTHEME_TEXT, UUI_STATE_DISABLED), UTHEME_PANEL_BG);
 }
 
@@ -308,8 +306,9 @@ void sysinfo_rename_open(struct uapp *a) {
     uui_label_init(&g_rn_err, "");
     g_rn_err.fg = UUI_ROLE(severity[UTHEME_SEV_ERROR]);
     uui_label_init(&g_rn_gap, "");
-    uui_button_init(&g_rn_ok, 0, 0, 0, 0, "Rename", UUI_ROLE(accent), UUI_ROLE(accent_text), RN_OK);
-    uui_button_init(&g_rn_cancel, 0, 0, 0, 0, "Cancel", UUI_ROLE(control_bg), UUI_ROLE(text), RN_CANCEL);
+    uui_button_set(&g_rn_ok, "Rename", RN_OK);
+    uui_button_set_default(&g_rn_ok, 1);
+    uui_button_set(&g_rn_cancel, "Cancel", RN_CANCEL);
     RN_BTNS[0] = (struct uui_item)UUI_ITEM(label, g_rn_gap, 0, .flags = UUI_FILL_W);
     RN_BTNS[1] = (struct uui_item)UUI_ITEM(button, g_rn_cancel, "rename_cancel", .id = RN_CANCEL);
     RN_BTNS[2] = (struct uui_item)UUI_ITEM(button, g_rn_ok, "rename_ok", .id = RN_OK);
@@ -343,12 +342,12 @@ void sysinfo_init(void) {
     g_si_hw = (struct uui_custom){ .draw = draw_hw };
     g_si_head = (struct uui_custom){ .draw = draw_head };
     sysinfo_name_refresh();
-    uui_button_init(&g_si_rename, 0, 0, 0, 0, "Rename...", UUI_ROLE(control_bg), UUI_ROLE(text), ID_SI_RENAME);
+    uui_button_set(&g_si_rename, "Rename...", ID_SI_RENAME);
     uui_setting_row_init(&g_si_name, "Computer name", g_si_name_text,
                          (struct uui_item)UUI_ITEM(button, g_si_rename, "si_rename",
                                             .id = ID_SI_RENAME));
-    uui_button_init(&g_si_devmgr, 0, 0, 0, 0, "Open Device Manager", UUI_ROLE(control_bg), UUI_ROLE(text), ID_SI_DEVMGR);
-    uui_button_init(&g_si_copy, 0, 0, 0, 0, "Copy to clipboard", UUI_ROLE(control_bg), UUI_ROLE(text), ID_SI_COPY);
+    uui_button_set(&g_si_devmgr, "Open Device Manager", ID_SI_DEVMGR);
+    uui_button_set(&g_si_copy, "Copy to clipboard", ID_SI_COPY);
     uui_checkbox_init(&g_si_debug_cb, 0, 0, 0, 0, UUI_ROLE(card_bg), UUI_ROLE(text));
     uui_setting_row_init(&g_si_debug, "Kernel and debugging settings",
                          "List the kernel and diagnostics pages in the sidebar",

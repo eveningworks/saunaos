@@ -17,7 +17,7 @@ void uui_infobar_init(struct uui_infobar *b, const char *icon, const char *text,
 }
 
 void uui_infobar_set_second(struct uui_infobar *b, const char *label) {
-    uui_button_init(&b->second, 0, 0, 0, 0, label, UUI_COLOR_UNSET, UUI_COLOR_UNSET, 0);
+    uui_button_set(&b->second, label, 0);
     b->second.outlined = 1;
 }
 

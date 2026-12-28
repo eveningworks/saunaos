@@ -58,8 +58,9 @@ static void on_close(struct uapp_window *w) { (void)w; uui_docdialog_close(); }
 
 static void build(void) {
     uui_markdown_init(&g_md);
-    uui_button_init(&g_copy, 0, 0, 0, 0, "Copy", UUI_COLOR_UNSET, UUI_COLOR_UNSET, DD_COPY);
-    uui_button_init(&g_close, 0, 0, 0, 0, "Close", UUI_ROLE(accent), UUI_ROLE(accent_text), DD_CLOSE);
+    uui_button_set(&g_copy, "Copy", DD_COPY);
+    uui_button_set(&g_close, "Close", DD_CLOSE);
+    uui_button_set_default(&g_close, 1);
     uui_label_init(&g_spacer, "");
     g_btn_items[0] = item(&uui_label_ops, &g_note, 0, "note", 0);
     g_btn_items[1] = item(&uui_label_ops, &g_spacer, 0, 0, UUI_FILL_W);

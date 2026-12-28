@@ -94,9 +94,7 @@ void uui_fontsample_draw(struct ugfx_surface *s, struct uui_fontface *f, int sty
     }
     // The baked face has one size, so it is shown at that size.
     int base = y + (h + ch) / 2;
-    const struct ugfx_font *was = ugfx_set_font(ugfx_font_baked());
-    int aw = ugfx_text_width("Aa");
-    ugfx_set_font(was);
+    int aw = ugfx_text_width_font(ugfx_font_baked(), "Aa");
     line(s, 0, "Aa", ch, x + pad, base, w - 2 * pad, fg, bg);
     line(s, 0, SAMPLE, ch, x + pad + aw + pad, base, w - 3 * pad - aw, soft, bg);
 }

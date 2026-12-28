@@ -41,6 +41,11 @@ struct uui_button {
 void uui_button_init(struct uui_button *b, int x, int y, int w, int h,
                       const char *label, uint32_t bg, uint32_t fg, int code);
 
+// A button a layout places, in the theme's colours: what most are.
+static inline void uui_button_set(struct uui_button *b, const char *label, int code) {
+    uui_button_init(b, 0, 0, 0, 0, label, UUI_ROLE(control_bg), UUI_ROLE(text), code);
+}
+
 // The DEFAULT button's look -- the accent face, what Enter means in a
 // dialog -- or, with 0, an ordinary control's. Roles, so a theme switch
 // follows.

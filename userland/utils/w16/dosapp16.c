@@ -2657,12 +2657,10 @@ static void ask_restart(struct uapp *a) {
         restart(a);
         return;
     }
-    static const struct uui_msgbox_button b[] = { { "Run again", 1, UUI_MSGBOX_RETURN },
-                                                  { "Cancel", 0, UUI_MSGBOX_ESCAPE } };
     static char msg[200];
     snprintf(msg, sizeof msg, "%s is still running. Running it again ends it first, and anything it has not "
              "saved is lost.", g.kind == W16_DOS_PROMPT ? "The DOS prompt" : g.title);
-    uui_msgbox_open(a, &(struct uui_msgbox){ "Run again", msg, UUI_MSGBOX_WARNING, b, 2, 0 }, restart_answered, a);
+    uui_ask(a, msg, "Run again", restart_answered, a);
 }
 
 // Help > Keys in this window: the window's own keys as keycaps (uui_shortcuts, the maintainer's K1).
@@ -2900,8 +2898,8 @@ int w16_dos_run(const char *path, const char *prog, const uint8_t *img, uint32_t
 
     ugfx_font_init();
     uui_statusbar_init(&g.sb);
-    uui_button_init(&g.again, 0, 0, 0, 0, "Run again", UUI_COLOR_UNSET, UUI_COLOR_UNSET, ID_AGAIN);
-    uui_button_init(&g.close, 0, 0, 0, 0, "Close", UUI_COLOR_UNSET, UUI_COLOR_UNSET, ID_CLOSE);
+    uui_button_set(&g.again, "Run again", ID_AGAIN);
+    uui_button_set(&g.close, "Close", ID_CLOSE);
     g.again.outlined = g.close.outlined = 1;
     uui_button_set_default(&g.close, 1);
     g.items[0] = (struct uui_item)UUI_ITEM(button, g.again, "again", .id = ID_AGAIN, .hidden = 1);

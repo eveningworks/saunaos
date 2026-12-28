@@ -28,9 +28,7 @@ struct lay { int px, pw, x[16], w[16], cx, cw, total, compact, detail; };
 #define MAX_ACTIONS 16
 
 static int bold_w(const char *s) {
-    const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-    int w = ugfx_text_width(s);
-    ugfx_set_font(was);
+    int w = ugfx_text_width_font(ugfx_font_session(UGFX_FONT_BOLD), s);
     return w;
 }
 

@@ -251,16 +251,6 @@ void calendar_poll_config(void) {
 // ---------------------------------------------------------------------
 // Drawing
 
-static void draw_centred(int x, int y, int w, const char *s, uint32_t fg, uint32_t bg) {
-    int tw = ugfx_text_width(s);
-    int tx = x + (w - tw) / 2;
-    if (tx < x) tx = x;
-    // Clipped to the box it was centred in -- an unclipped string in a
-    // fixed box is the bug docs/gui-guidelines.md says has shipped
-    // twice.
-    ugfx_draw_string_clipped(wm_surface(), tx, y, x + w - tx, s, fg, bg);
-}
-
 // THE HOVERED TOKEN, compared by the card table (cards.c), which draws the
 // card again when it moves: the `<`/`>` hover is never read from the live
 // pointer inside the draw.
@@ -377,7 +367,7 @@ void calendar_draw(int mx, int my) {
     k_snprintf(title, sizeof title, "%s %d",
                calendar_month_name(g.view_month), g.view_year);
     const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-    draw_centred(g.title_x, g.title_y + (g.header_h - ugfx_char_h()) / 2, g.title_w,
+    ugfx_draw_string_centred(wm_surface(), g.title_x, g.title_y + (g.header_h - ugfx_char_h()) / 2, g.title_w,
                  title, fg, over_title ? hover_bg : bg);
     ugfx_set_font(was);
 
@@ -385,7 +375,7 @@ void calendar_draw(int mx, int my) {
     int text_dy = (g.cell_h - ugfx_char_h()) / 2;
     for (int c = 0; c < 7; c++) {
         const char *label = g_day_names[(c + week_first) % 7];
-        draw_centred(g.grid_x + c * g.cell_w, g.grid_y + text_dy, g.cell_w, label, dim, bg);
+        ugfx_draw_string_centred(wm_surface(), g.grid_x + c * g.cell_w, g.grid_y + text_dy, g.cell_w, label, dim, bg);
     }
 
     // --- six rows: the neighbouring months greyed, the week numbers
@@ -399,7 +389,7 @@ void calendar_draw(int mx, int my) {
             // week, its second on a Sunday one, its third on a Saturday.
             char wk[4];
             k_snprintf(wk, sizeof wk, "%d", cal_iso_week(row_start + (7 - week_first) % 7));
-            draw_centred(g.week_x, cy + text_dy, g.week_w, wk, dim, bg);
+            ugfx_draw_string_centred(wm_surface(), g.week_x, cy + text_dy, g.week_w, wk, dim, bg);
         }
         for (int col = 0; col < 7; col++) {
             int64_t day = row_start + col;
@@ -417,7 +407,7 @@ void calendar_draw(int mx, int my) {
             char num[3];
             k_snprintf(num, sizeof num, "%d", d);
             if (cell_bg != bg) was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-            draw_centred(cx, cy + text_dy, g.cell_w, num, cell_fg, cell_bg);
+            ugfx_draw_string_centred(wm_surface(), cx, cy + text_dy, g.cell_w, num, cell_fg, cell_bg);
             if (cell_bg != bg) ugfx_set_font(was);
         }
     }

@@ -219,8 +219,9 @@ void w16_needdll_open(struct uapp *a, const struct ne_module *pre, const char *m
     n->top_items[0] = (struct uui_item)UUI_ITEM(image, n->icon, 0, .main_size = ch * 3);
     n->top_items[1] = (struct uui_item)UUI_ITEM(layout, n->text, 0, .flags = UUI_FILL_W);
     n->top = (struct uui_layout){ .dir = UUI_ROW, .items = n->top_items, .count = 2 };
-    uui_button_init(&n->choose, 0, 0, 0, 0, "Choose file...", UUI_ROLE(accent), UUI_ROLE(accent_text), ND_CHOOSE);
-    uui_button_init(&n->cancel, 0, 0, 0, 0, "Cancel", UUI_ROLE(control_bg), UUI_ROLE(text), ND_CANCEL);
+    uui_button_set(&n->choose, "Choose file...", ND_CHOOSE);
+    uui_button_set_default(&n->choose, 1);
+    uui_button_set(&n->cancel, "Cancel", ND_CANCEL);
     n->btn_items[0] = (struct uui_item)UUI_ITEM(label, n->gap, 0, .flags = UUI_FILL_W);
     n->btn_items[1] = (struct uui_item)UUI_ITEM(button, n->choose, "needdll_choose", .id = ND_CHOOSE);
     n->btn_items[2] = (struct uui_item)UUI_ITEM(button, n->cancel, "needdll_cancel", .id = ND_CANCEL);

@@ -716,8 +716,8 @@ static void draw_item(int id, int pos, int len, int a, int alen, void *vctx) {
         int y = gm->btn_y + (gm->btn_h - pitch - ch) / 2;
         // Right-aligned, both lines, against the screen edge. The date last:
         // its cell's empty top may cover the time's empty tail.
-        ugfx_draw_string_clipped(s, x + w - ugfx_text_width(it->text), y, w, it->text, p->text, bg);
-        ugfx_draw_string_clipped(s, x + w - ugfx_text_width(g.date), y + pitch, w, g.date, p->dim, bg);
+        ugfx_draw_string_right(s, x, y, w, it->text, p->text, bg);
+        ugfx_draw_string_right(s, x, y + pitch, w, g.date, p->dim, bg);
         return;
     }
     ugfx_draw_string_clipped(s, x, gm->btn_y + (gm->btn_h - ch) / 2, w, it->text, p->text, bg);

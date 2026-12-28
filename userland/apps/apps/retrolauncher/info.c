@@ -320,8 +320,9 @@ void rinfo_init(int go_code, int no_code, int post) {
     g_post = post;
     g_file = ginfo_file();
     uui_herocard_init(&g_card);
-    uui_button_init(&g_card.button[0], 0, 0, 0, 0, 0, UUI_ROLE(accent), UUI_ROLE(accent_text), go_code);
-    uui_button_init(&g_card.button[1], 0, 0, 0, 0, 0, UUI_ROLE(control_bg), UUI_ROLE(text), no_code);
+    uui_button_set(&g_card.button[0], 0, go_code);
+    uui_button_set_default(&g_card.button[0], 1);
+    uui_button_set(&g_card.button[1], 0, no_code);
     said_load();
     db_load();
     char v[16];

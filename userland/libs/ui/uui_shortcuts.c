@@ -450,7 +450,7 @@ int uui_shortcuts_open(struct uapp *a, const struct uui_shortcuts_sheet *sh) {
     g_sw.body = (struct uui_layout){ .dir = UUI_COLUMN, .items = g_sw.body_items, .count = nb, .gap = 2 * margin() };
 
     uui_label_init(&g_sw.spacer, "");
-    uui_button_init(&g_sw.close, 0, 0, 0, 0, "Close", UUI_COLOR_UNSET, UUI_COLOR_UNSET, ID_CLOSE);
+    uui_button_set(&g_sw.close, "Close", ID_CLOSE);
     g_sw.close.outlined = 1;
     uui_button_set_default(&g_sw.close, 1);
     g_sw.foot_items[0] = (struct uui_item)UUI_ITEM(label, g_sw.spacer, 0, .flags = UUI_FILL_W);

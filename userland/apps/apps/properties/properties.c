@@ -867,10 +867,10 @@ static int vol_main(void) {
     if (g_vol.persistent && !g_vol.remote && !g_vol.image && ufileinfo_load(&g_fi, g_vol.point, UFI_WALK))
         ufileinfo_walk(&g_fi, 1);                // its own folders known: the window opens at its height
     vol_rebuild();
-    uui_button_init(&g_vopen, 0, 0, 0, 0, "Open", UUI_ROLE(accent), UUI_ROLE(accent_text), VID_OPEN);
-    uui_button_init(&g_vact, 0, 0, 0, 0, "", UUI_ROLE(control_bg), UUI_ROLE(text), VID_ACT);
-    uui_button_init(&g_vcopy, 0, 0, 0, 0, g_vol.remote ? "Copy address" : "Copy path",
-                    UUI_ROLE(control_bg), UUI_ROLE(text), VID_COPY);
+    uui_button_set(&g_vopen, "Open", VID_OPEN);
+    uui_button_set_default(&g_vopen, 1);
+    uui_button_set(&g_vact, "", VID_ACT);
+    uui_button_set(&g_vcopy, g_vol.remote ? "Copy address" : "Copy path", VID_COPY);
     g_vact.outlined = g_vcopy.outlined = 1;
     vol_action();
     vol_log();
@@ -914,10 +914,11 @@ int main(int argc, char **argv) {
     for (int i = 0; i < 9; i++)
         uui_checkbox_init(&g_perm[i], 0, 0, 0, i % 3 == 2 && g_fi.st.is_dir ? "Enter" : labels[i % 3], UUI_ROLE(card_bg), UUI_COLOR_UNSET);
     for (int i = 0; i < 9; i++) g_perm[i].accent = 1;
-    uui_button_init(&g_sum, 0, 0, 0, 0, "Compute", UUI_ROLE(control_bg), UUI_ROLE(text), ID_SUM);
-    uui_button_init(&g_open, 0, 0, 0, 0, "Open", UUI_ROLE(accent), UUI_ROLE(accent_text), ID_OPEN);
-    uui_button_init(&g_show, 0, 0, 0, 0, "Show in Files", UUI_ROLE(control_bg), UUI_ROLE(text), ID_SHOW);
-    uui_button_init(&g_copy, 0, 0, 0, 0, "Copy path", UUI_ROLE(control_bg), UUI_ROLE(text), ID_COPY);
+    uui_button_set(&g_sum, "Compute", ID_SUM);
+    uui_button_set(&g_open, "Open", ID_OPEN);
+    uui_button_set_default(&g_open, 1);
+    uui_button_set(&g_show, "Show in Files", ID_SHOW);
+    uui_button_set(&g_copy, "Copy path", ID_COPY);
     g_sum.outlined = g_show.outlined = g_copy.outlined = 1;
     sync_controls();
     rebuild();

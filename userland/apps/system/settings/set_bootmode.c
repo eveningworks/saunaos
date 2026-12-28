@@ -121,7 +121,8 @@ int bootmode_fit(void) { return g_bm_ok && uui_setting_row_fit(&g_bm_row); }
 void bootmode_init(void) {
     uui_dropdown_init(&g_bm_pick, 0, 0, 0, 0, g_bm_items, 0);
     uui_label_init(&g_bm_now_l, "");
-    uui_button_init(&g_bm_restart, 0, 0, 0, 0, "Restart", UUI_ROLE(accent), UUI_ROLE(accent_text), ID_BM_RESTART);
+    uui_button_set(&g_bm_restart, "Restart", ID_BM_RESTART);
+    uui_button_set_default(&g_bm_restart, 1);
     uui_setting_row_init(&g_bm_row, "Resolution",
                          "This display is set when the computer starts. A new size is tried once; "
                          "if you do not keep it, the old one comes back.",

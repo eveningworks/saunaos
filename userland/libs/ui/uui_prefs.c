@@ -540,9 +540,10 @@ int uui_prefs_open(struct uapp *a) {
     g_note.dim = 1;
     uui_label_set_wrap(&g_note, 1);   // grown to its text by on_draw's fit
     uui_label_init(&g_spacer, "");
-    uui_button_init(&g_defaults, 0, 0, 0, 0, "Defaults", UUI_ROLE(control_bg), UUI_ROLE(text), ID_DEFAULTS);
-    uui_button_init(&g_ok, 0, 0, 0, 0, "OK", UUI_ROLE(accent), UUI_ROLE(accent_text), ID_OK);
-    uui_button_init(&g_cancel, 0, 0, 0, 0, "Cancel", UUI_ROLE(control_bg), UUI_ROLE(text), ID_CANCEL);
+    uui_button_set(&g_defaults, "Defaults", ID_DEFAULTS);
+    uui_button_set(&g_ok, "OK", ID_OK);
+    uui_button_set_default(&g_ok, 1);
+    uui_button_set(&g_cancel, "Cancel", ID_CANCEL);
 
     g_focusables[0] = (struct uui_focusable){ &g_pages, &uui_sidebar_ops };
     g_focusables[1] = (struct uui_focusable){ &g_ok, &uui_button_ops };

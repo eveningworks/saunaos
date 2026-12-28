@@ -37,8 +37,7 @@ void term_panel_init(void) {
         "panel-intr", "panel-eof", "panel-kill",
     };
     for (int i = 0; i < TERM_PANEL_BUTTONS; i++) {
-        uui_button_init(&g_btn[i], 0, 0, 0, 0, labels[i], UUI_ROLE(control_bg), UUI_ROLE(text),
-                        TERM_PANEL_CODE_BASE + i);
+        uui_button_set(&g_btn[i], labels[i], TERM_PANEL_CODE_BASE + i);
         g_items[i] = (struct uui_item)UUI_ITEM(button, g_btn[i], names[i],
                                         .id = TERM_PANEL_ID_BASE + i);
     }

@@ -1242,6 +1242,9 @@ struct ugfx_surface *uapp_surface(struct uapp_draw *d);
 // A line of text in the theme's colours, cut at the window's right edge.
 // Text in a box of its own is ugfx_draw_string_clipped().
 void uapp_text(struct uapp_draw *d, int x, int y, const char *s);
+// ...in the middle of the `w` pixels from `x`, or against their right end.
+void uapp_text_centred(struct uapp_draw *d, int x, int y, int w, const char *s);
+void uapp_text_right(struct uapp_draw *d, int x, int y, int w, const char *s);
 
 // --- the step API, and why it came back --------------------------------
 //

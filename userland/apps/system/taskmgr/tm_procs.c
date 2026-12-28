@@ -687,16 +687,11 @@ static void ask_kill(struct uapp *a, const struct tm_proc *p) {
     snprintf(msg, sizeof msg, "Force quit %s (pid %d)?\n\n%s", p->title, p->pid,
              p->pid == g_desktop_pid ? "This is the desktop: every open window closes with it."
                                      : "It ends at once, and anything not saved in it is lost.");
-    static const struct uui_msgbox_button BUTTONS[] = {
-        { "Force Quit", 1, UUI_MSGBOX_RETURN }, { "Cancel", 0, UUI_MSGBOX_ESCAPE },
-    };
-    struct uui_msgbox m = { .title = "Force Quit", .message = msg, .kind = UUI_MSGBOX_WARNING,
-                            .buttons = BUTTONS, .count = 2 };
     if (uui_msgbox_is_open()) return;   // before g_ask: the one up is about another
     g_ask.pid = p->pid;
     strlcpy(g_ask.name, p->name, sizeof g_ask.name);
     ulogf("taskmgr: asking to kill pid %d\n", p->pid);
-    if (!uui_msgbox_open(a, &m, kill_answered, a)) ulogf("taskmgr: could not ask about pid %d\n", p->pid);
+    if (!uui_ask(a, msg, "Force Quit", kill_answered, a)) ulogf("taskmgr: could not ask about pid %d\n", p->pid);
 }
 
 static void act(struct uapp *a, int cmd) {

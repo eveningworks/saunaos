@@ -72,9 +72,7 @@ void wm_flyout_hero(int x, int y, int w, uint32_t badge, const char *icon,
     int tx = bx + m.badge + m.pad * 3 / 4;
     int ty = by + (m.badge - 2 * ch - 2) / 2;
     int tw = x + w - tx;
-    const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-    ugfx_draw_string_elided(s, tx, ty, tw, title, UTHEME_TEXT, wm_flyout_ink());
-    ugfx_set_font(was);
+    ugfx_draw_string_font(s, ugfx_font_session(UGFX_FONT_BOLD), tx, ty, tw, title, UTHEME_TEXT, wm_flyout_ink());
     if (sub && sub[0])
         ugfx_draw_string_elided(s, tx, ty + ch + 2, tw, sub, wm_flyout_dim(), wm_flyout_ink());
 }
@@ -84,9 +82,8 @@ void wm_flyout_rule(int x, int y, int w) {
 }
 
 void wm_flyout_caption(int x, int y, int w, const char *text) {
-    const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-    ugfx_draw_string_clipped(wm_surface(), x, y, w, text, wm_flyout_dim(), wm_flyout_ink());
-    ugfx_set_font(was);
+    ugfx_draw_string_font(wm_surface(), ugfx_font_session(UGFX_FONT_BOLD), x, y, w, text, wm_flyout_dim(),
+                          wm_flyout_ink());
 }
 
 void wm_flyout_kv(int x, int y, int w, int key_w, const char *key, const char *val) {

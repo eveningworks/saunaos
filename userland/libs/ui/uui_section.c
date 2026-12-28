@@ -57,10 +57,8 @@ static void paint(struct ugfx_surface *s, void *w) {
     const struct uui_section *sc = w;
     int cy = uui_section_card_y(sc), ch = sc->y + sc->h - cy;
     if (has_title(sc)) {
-        const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-        ugfx_draw_string_clipped(s, sc->x + ugfx_px(2), sc->y, sc->w, sc->title,
-                                 UTHEME_TEXT, UTHEME_PANEL_BG);
-        ugfx_set_font(was);
+        ugfx_draw_string_font(s, ugfx_font_session(UGFX_FONT_BOLD), sc->x + ugfx_px(2), sc->y, sc->w, sc->title,
+                              UTHEME_TEXT, UTHEME_PANEL_BG);
     }
     if (ch <= 2) return;
     int r = 2 * uui_control_radius(0);   // a card: Windows 11's 8 over a control's 4

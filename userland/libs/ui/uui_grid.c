@@ -207,9 +207,8 @@ static void draw_heading(const struct uui_grid *g, struct ugfx_surface *s, const
     uint32_t bg = uui_grid_c_bg(g), dim = uui_state_bg(UTHEME_TEXT, UUI_STATE_DISABLED);
     int x, y, w, h, lh = ugfx_char_h();
     part_rect(g, r, 0, &x, &y, &w, &h);
-    const struct ugfx_font *was = ugfx_set_font(sec->big ? ugfx_font_title() : ugfx_font_session(UGFX_FONT_BOLD));
-    ugfx_draw_string_elided(s, x, y, w, sec->title, g->head_hot == head_part(r->s, 0) ? UTHEME_ACCENT : UTHEME_TEXT, bg);
-    ugfx_set_font(was);
+    ugfx_draw_string_font(s, sec->big ? ugfx_font_title() : ugfx_font_session(UGFX_FONT_BOLD), x, y, w, sec->title,
+                          g->head_hot == head_part(r->s, 0) ? UTHEME_ACCENT : UTHEME_TEXT, bg);
     if (sec->note) ugfx_draw_string_clipped(s, x + w + ugfx_px(12), y + h - lh - (sec->big ? ugfx_px(2) : 0),
                                             ugfx_text_width(sec->note), sec->note, dim, bg);
     if (!sec->big) ugfx_fill_rect(s, x, g->y + r->body - g->scroll - 1, g->w - bar_w() - 2 * g->head_in, 1,

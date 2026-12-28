@@ -162,9 +162,7 @@ static void key_value(struct ugfx_surface *s, int x, int *y, int kw, int w,
                       const char *k, const char *v, const struct ugfx_font *vfont) {
     uint32_t dim = uui_state_bg(UTHEME_TEXT, UUI_STATE_DISABLED);
     ugfx_draw_string(s, x, *y, k, dim, UGFX_TRANSPARENT);
-    const struct ugfx_font *was = ugfx_set_font(vfont);
-    ugfx_draw_string_elided(s, x + kw, *y, w - kw, v, UTHEME_TEXT, UGFX_TRANSPARENT);
-    ugfx_set_font(was);
+    ugfx_draw_string_font(s, vfont, x + kw, *y, w - kw, v, UTHEME_TEXT, UGFX_TRANSPARENT);
     *y += ugfx_char_h() + ugfx_char_h() / 3;
 }
 
@@ -302,9 +300,7 @@ static void on_draw_over(struct uapp *a, struct uapp_draw *d) {
         int x = g_body->x + 2 * pad, y = g_body->y + pad, w = g_body->w - 4 * pad;
         char t[96];
         snprintf(t, sizeof t, "%s quit unexpectedly", r->name);
-        const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-        ugfx_draw_string_elided(s, x, y, w, t, UTHEME_TEXT, UGFX_TRANSPARENT);
-        ugfx_set_font(was);
+        ugfx_draw_string_font(s, ugfx_font_session(UGFX_FONT_BOLD), x, y, w, t, UTHEME_TEXT, UGFX_TRANSPARENT);
         y += ugfx_char_h() + ugfx_char_h() / 2;
         if (r->headline[0])
             snprintf(t, sizeof t, "%s", r->headline);
@@ -329,9 +325,7 @@ static void on_draw_over(struct uapp *a, struct uapp_draw *d) {
                          uui_state_bg(UTHEME_TEXT, UUI_STATE_DISABLED), UGFX_TRANSPARENT);
         return;
     }
-    const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-    ugfx_draw_string_elided(s, x, y, w, r->name, UTHEME_TEXT, UGFX_TRANSPARENT);
-    ugfx_set_font(was);
+    ugfx_draw_string_font(s, ugfx_font_session(UGFX_FONT_BOLD), x, y, w, r->name, UTHEME_TEXT, UGFX_TRANSPARENT);
     draw_details(s, r, x, y + ugfx_char_h(), w);
 }
 

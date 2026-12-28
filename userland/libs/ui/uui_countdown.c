@@ -123,7 +123,8 @@ static void build(void) {
     }
     g_text_l = (struct uui_layout){ .dir = UUI_COLUMN, .items = g_text_items, .count = nt, .gap = 8 };
 
-    uui_button_init(&g_b_primary, 0, 0, 0, 0, g_spec.primary_label, UUI_ROLE(accent), UUI_ROLE(accent_text), ID_PRIMARY);
+    uui_button_set(&g_b_primary, g_spec.primary_label, ID_PRIMARY);
+    uui_button_set_default(&g_b_primary, 1);
     int nb = 0, nf = 0;
     g_btn_items[nb++] = (struct uui_item)UUI_ITEM(label, g_spacer, 0, .flags = UUI_FILL_W);
     if (g_spec.other_label) {
