@@ -311,6 +311,11 @@ Counter` (the `Name=`, exactly). What `ulogf()` printed is in `dmesg`:
 [5.21] counter: count 2
 ```
 
+After the first boot, an edit does not need another one: with a guest
+from `tools/t vm start` (or a real machine, `--host`), `tools/t app_push
+counter` builds the program, sends what changed and starts it again
+(`docs/tools/dev.md`).
+
 ## 8. Rules that bite
 
 `docs/gui-guidelines.md` is binding for anything drawn; the ones that

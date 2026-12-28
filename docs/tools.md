@@ -76,6 +76,7 @@ replace `dirname(dirname(__file__))`, whose depth is now per folder.
 | Does my window look the same as before -- every rect, every pixel? | `ui_snapshot.py boot OUT` before and after, then `compare` -- takes each twice to show the noise |
 | Is it safe to push and publish? | `preflight.sh` on the commit (**stop your `vm.py` guest or `make run` first**) |
 | Has the on-demand half rotted? | `ondemand_sweep.py` -- everything in `tests/sweep/` and the non-gate host checks |
+| See my edit to ONE program, now? | `app_push.py NAME` -- built, sent and started again on a `vm.py` guest, or `--host <ip>` |
 | Drive the BARE-METAL machine | `remote.py` (`exec`/`put`/`get`/`sync`/`flash`/`screenshot`/`shell`) |
 | Let a machine PULL a build | `update_server.py` (a user service: `/dev` live, `/stable` = `--publish`ed) |
 | Run the GUI TOOLS on it | `gui_regress.py --host <ip>`, over `remote_gui.py` |
@@ -135,6 +136,7 @@ Full entries: [`docs/tools/tests-gui.md`](tools/tests-gui.md).
 
 - `above_test.py` -- Always on Top: stacked over the rest, focus unchanged
 - `animation_test.py` -- Window animations (userland/apps/system/toywm/wm_anim.c) and `desktop.animations`
+- `app_push_test.py` -- tools/dev/app_push.py puts this build's program on a running guest, and that is what runs
 - `archive_gui_test.py` -- Archives in the File Manager: a .zip and a .tar.gz as folders, and
 - `attention_test.py` -- a window asking for attention
 - `bad_present_test.py` -- a refused buffer replacement keeps the
@@ -654,6 +656,7 @@ Full entries: [`docs/tools/dev.md`](tools/dev.md).
 
 - `acpi_dump.py` -- Pull an ACPI table out of a running guest, and prove it arrived intact
 - `aml_walk.py` -- Walk a DSDT dump on the host and say how its PCI interrupt routing is
+- `app_push.py` -- Build ONE program, send what differs to a running machine, and start it again
 - `backup_repo.sh` -- Take a complete, restore-tested backup of the GitHub repository
 - `bisect_build.py` -- Which commit broke it? `git bisect run` in a SCRATCH WORKTREE, each
 - `code_identity.py` -- Do two builds contain the same code? The check after a source-tree move
@@ -673,7 +676,6 @@ Full entries: [`docs/tools/dev.md`](tools/dev.md).
 - `setup_machine.sh` -- setup_machine.sh -- make another machine a SaunaOS development box like
 - `trace_view.py` -- A kernel event trace dump (`trace dump FILE`) as Chrome Trace Event JSON
 - `tree_move.py` -- Move source paths and rewrite every reference to them, from a mapping table
-- `ui_push.py` -- Send an edited window file (.ui) to a running guest and restart its program
 - `ui_snapshot.py` -- Every rect and every pixel of a window, to compare two builds of it
 - `update_server.py` -- Serve SaunaOS builds to machines running /bin/update, on three channels
 - `wait_for.sh` -- Wait for a PID to exit, or for a file to appear -- with a MANDATORY

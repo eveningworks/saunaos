@@ -395,23 +395,41 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   at. Getting the file out of a VM: `vm.py get /tmp/k.ktrace` (`lib.md`).
   Its check is `hostchecks/trace_view_hostcheck.py`, against a dump the
   tree's own C writes.
-- **`ui_push.py`** -- an edited window file (`.ui`) into a running
-  `vm.py` guest, and its program restarted to read it: `tools/t ui_push
-  calculator` (the tracked file beside the source) or `tools/t ui_push
-  PATH.ui --instance N` (an edited copy anywhere; the program is still
-  found by the file's name, two or three folders under `userland/apps/`,
-  with `INSTALL_AS` honoured). It copies the file to `/usr/share/ui/`,
-  closes every window of the program's processes, waits until they are
-  GONE, starts it again and prints the builder's own line -- window and
-  widget counts and the time, or the file's first error with its line.
-  Two traps it encodes: a single-instance program started while its old
-  window is still up only raises that window, built from the old file,
-  so the edit looks like it did nothing; and the load's "built" line is
-  NOT the verdict -- a name or type the program looks up and the file
-  lacks is found after it, and opens the builder's error window (app id
-  `uierror`, exit 1). Windows are matched by PID, never title (two
-  Calculators share one). `--no-restart` copies only. Live reload was
-  deferred for it (`docs/design/ui-files-design.md`, stage 2).
+- **`app_push.py`** -- the edit-and-look loop: build ONE program, send
+  what differs to a running machine, start it again. `tools/t app_push
+  calculator` (the `vm.py` guest in slot 0; `--instance N` for another),
+  `--host <asus-ip>` for a real machine (signed in to as `remote.py`
+  does), `app_push PATH.ui` for an edited copy of a window file anywhere.
+  A name is the program's, on the machine or in the tree; one that is two
+  programs (`echo`) is refused, naming them (`utils/echo`). `make` builds
+  the ELF and the libraries it links; they and the program's `.ui` files
+  are compared by SHA-256 as the image has them, without debug
+  information, and only what differs is sent, through `remote.py`'s
+  checked push. Calculator in a KVM guest: about 4 s from the save to the
+  window, 2.5 s when a library restarts it.
+  **What happens next depends on the program.** One with windows is asked
+  to close and started again; a window that asks first leaves it running,
+  exit 1. One running with none (a service, the compositor, the desktop
+  shell) is replaced on the disk and runs on: `--restart` restarts
+  everything above the kernel. A command is just replaced. Nothing is
+  started at the login screen.
+  **A library that differs restarts the machine softly** (`reboot
+  --soft`), because a file in `/lib` is never replaced under running
+  programs (`docs/conventions/storage.md`): that closes every program,
+  unsaved work with it. `--no-restart` leaves it waiting instead. Only
+  this program is rebuilt, so a changed struct or signature in a library
+  header still wants `make iso`; so do the kernel, icons, settings and
+  Start-menu entries, which it never sends. A `make run` window has no
+  port to push through.
+  Traps it encodes: a single-instance program started while its old
+  PROCESS lives only raises the old window, so the edit looks like it did
+  nothing; the restart is judged by the new files' digests, not by a
+  prompt, which the old system answers too; the builder's "built" line is
+  NOT the verdict -- a name the program looks up and its file lacks is
+  found after it, and opens the builder's error window (app id
+  `uierror`, exit 1); and that line is read from `dmesg`, since a guest's
+  log port has one reader. It replaced `ui_push.py` (2026-12-28), which
+  sent `.ui` files alone. Its check: `tests/gui/app_push_test.py`.
 - **`ui_snapshot.py`** -- every rect and pixel of a window, to compare
   two builds: the measurement behind each "converted to a `.ui` file,
   identical to the C" claim, which every conversion had re-derived as a

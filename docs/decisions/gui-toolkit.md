@@ -2628,7 +2628,8 @@ have hot reload (Qt Quick, Flutter, Android Studio's Apply Changes), and
 each needs a debug tool attached.
 
 **Decided (2026-11-05): a host tool, and live reload deferred.**
-`tools/dev/ui_push.py` copies the file to the guest, closes the
+`tools/dev/ui_push.py` (since 2026-12-28 `app_push.py`, which sends the
+program too) copies the file to the guest, closes the
 program's windows, waits until they are gone and starts it again, in
 about a second, with no OS change. Live reload would have needed a
 compositor event telling a client its file changed (only the compositor

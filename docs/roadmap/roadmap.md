@@ -29,17 +29,17 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 1 -- the system runs itself](#phase-1----the-system-runs-itself) | 3 | 102 |
 | [Phase 2 -- memory](#phase-2----memory) | 10 | 29 |
 | [Phase 3 -- the process model](#phase-3----the-process-model) | 22 | 56 |
-| [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 88 |
+| [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 47 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 16 | 8 |
 | [Storage](#storage) | 97 | 88 |
-| [The GUI](#the-gui) | 275 | 473 |
+| [The GUI](#the-gui) | 274 | 474 |
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 56 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 49 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **712** | **1208** |
+| **Total** | **712** | **1209** |
 <!-- END at-a-glance -->
 
 
@@ -209,6 +209,7 @@ everything libc-shaped is waiting on it. Full plan and staging:
 
 Staged in `docs/design/dynlink-design.md`, including the case against.
 
+- [ ] A library folder named for one run: `LD_LIBRARY_PATH` in `ld-toy.so` -- a program on a new `libui.so` while the rest keep theirs
 - [ ] Lazy symbol binding (PLT/GOT-style)
 - [ ] Versioning, or a written decision to ignore it while there's one consumer of every library
 
@@ -538,7 +539,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 ### Window files: widgets declared in a .ui file
 **Needs:** `docs/design/ui-files-design.md`, which stages it.
 
-- [ ] Live reload: a window rebuilds when its `.ui` file is saved -- deferred 2026-11-05 for `tools/dev/ui_push.py`
+- [ ] Live reload: a window rebuilds when its `.ui` file is saved -- deferred 2026-11-05 for a push tool, now `tools/dev/app_push.py`
 - [ ] A compiled option: a host tool turning `.ui` into C, for build-time errors and no read at start
 - [ ] More `.ui` types: `tabs`, `scrollview`, `splitter` -- `spinbox`, `tree` and `app` in a window BUILT 2026-11-07
 - [ ] Convert more programs to `.ui` files, smallest windows first
@@ -692,15 +693,14 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 **Needs:** nothing. Picked 2026-12-18: proposals 1 and 3 of [app-commands-design.md](../design/app-commands-design.md), then standard commands, tests from `newapp` and `uui_document`; designed first, built in a later session.
 
-**Status (2026-12-28; `commands:`):** last shipped: the short forms (`UUI_ITEM()` and five more), every app on them; before it safe defaults, `uapp_text()` and the Hello demo. Next, picked for later in this order: one-command app push, more `.ui` types ("Window files", above), the visual designer.
+**Status (2026-12-28; `commands:`):** last shipped: one-command app push, `tools/dev/app_push.py`, for guests and real machines; before it the short forms (`UUI_ITEM()` and five more), every app on them. Next, picked for later in this order: more `.ui` types ("Window files", above), the visual designer.
 
-- [ ] One-command app push: build one program, copy it into the running guest, restart it -- `tools/dev/ui_push.py` for C
 - [ ] A visual window designer: widgets placed with the mouse, saved as a `.ui` file -- Qt Designer's job; mockups first
 - [ ] The File Manager's keys bound from its rows -- its menus are popups, so none binds; Win32's accelerator table (`desc.accels`)
 - [ ] An open in-window `uui_dialog` holds back the accelerators -- today each app's `wants_key` does (Software, Disk Mark)
 - [ ] An accel's Shift twin and Enter's 0x0D -- the old key tables took `r` and `R`, and `"Enter"` binds 0x0A only
 
-*15 done -- [roadmap-done.md](roadmap-done.md#simpler-c-gui-apps)*
+*16 done -- [roadmap-done.md](roadmap-done.md#simpler-c-gui-apps)*
 
 ### Updates in Software
 

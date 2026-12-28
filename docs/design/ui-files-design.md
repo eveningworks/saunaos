@@ -11,7 +11,7 @@ Viewer, Disk Mark, Image Viewer, Help and Install SaunaOS -- seven more programs
 five programs' Options windows -- Notepad, the File Manager, the
 Terminal, Screenshot and Retro Launcher (each `<program>.ui` beside its
 source). Stage 2 is deferred
-for a host tool, `tools/dev/ui_push.py`. The rest of the stages below are PLANNED. Why it is shaped like this, against the
+for a host tool, `tools/dev/app_push.py`. The rest of the stages below are PLANNED. Why it is shaped like this, against the
 other ways it could have gone, is `docs/decisions/gui-toolkit.md`, "A window's
 widgets can live in a .ui file, read when the program starts".
 
@@ -231,7 +231,7 @@ widgets, a few KB for Crash Reports.
 1. **BUILT: read at run time** -- the language, the builder, nine
    types, Crash Reports.
 2. **Live reload** -- DEFERRED 2026-11-05: restarting the program is
-   what GtkBuilder, `.rc` and `uic` all need, and `tools/dev/ui_push.py`
+   what GtkBuilder, `.rc` and `uic` all need, and `tools/dev/app_push.py`
    does it in about a second (copy, close, wait for the window to go,
    start, print the builder's line). Kept for if editing on the OS
    itself becomes common. The shape it would take (GTK Inspector's and

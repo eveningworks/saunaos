@@ -235,6 +235,39 @@ file regenerated when either directory's generation moves, read with one
 open. `tests/settingcost_test` holds today's ceilings.
 
 
+## A library folder named for one run: `LD_LIBRARY_PATH` in `ld-toy.so`
+
+Asked for 2026-12-28, beside `app_push.py`, which has to restart the
+machine softly when a library changed: a file in `/lib` is never replaced
+under running programs (`docs/conventions/storage.md`). With a folder of
+its own for one run, only the program under test maps the new library.
+
+**What real systems do.** glibc and musl read `LD_LIBRARY_PATH`, a colon
+list searched before the system folders, and ignore it for a privileged
+program (`AT_SECURE`); `meson devenv` sets it to run an app against an
+uninstalled build. `DT_RUNPATH` writes the folder into the program
+instead. Windows looks in the program's own folder first, which is also
+how DLL planting works.
+
+**What it touches here.** `load_object()` (`userland/libs/ldso/ldso.c`)
+puts `/lib/` before every bare name; a name with a `/` is taken as given.
+The search goes there, so `dlopen()` gets it too, and the environment has
+to be read before the first library is loaded.
+
+- **Elevation has to drop the variable.** There are no setuid programs, so
+  no `AT_SECURE`: `sudo`, privd's spawn and `runuser` are where it would
+  cross into root.
+- **A fresh folder for each push.** A mapping names a path, not an inode,
+  so a library replaced in the development folder is the same trap as one
+  in `/lib`.
+- **Its pages are private.** `imgcache_path_ok()` shares only `/bin`,
+  `/lib` and `/tests`; do not widen it to a folder a user writes.
+- **A sandboxed program** has to unveil the folder before it can
+  `dlopen()` from it.
+
+Then `app_push.py` could offer it in place of the restart.
+
+
 ## `timezones`, `locales`, `sysusers.conf` into `/usr/share`, `/etc` keeping overrides -- Linux's zoneinfo, i18n, sysusers.d
 
 Put on the roadmap 2026-12-16, beside the settings declarations' move

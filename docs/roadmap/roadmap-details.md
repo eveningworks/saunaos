@@ -49,6 +49,7 @@ list below. The list is GENERATED; the text above it is hand-written.
 - A scripting language -- [details/phase-4.md](details/phase-4.md)
 - POSIX compatibility -- [details/phase-4.md](details/phase-4.md)
 - A compiled index of `/usr/share/settings`, so a new process does not parse every declaration -- GSettings' `gschemas.compiled` -- [details/phase-4.md](details/phase-4.md)
+- A library folder named for one run: `LD_LIBRARY_PATH` in `ld-toy.so` -- [details/phase-4.md](details/phase-4.md)
 - `timezones`, `locales`, `sysusers.conf` into `/usr/share`, `/etc` keeping overrides -- Linux's zoneinfo, i18n, sysusers.d -- [details/phase-4.md](details/phase-4.md)
 - Runtime + interop -- [details/phase-4.md](details/phase-4.md)
 - Dynamic linking / shared libraries -- [details/phase-4.md](details/phase-4.md)
