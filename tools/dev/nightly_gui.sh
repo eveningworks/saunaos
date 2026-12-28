@@ -16,6 +16,7 @@
 #
 #   tools/dev/nightly_gui.sh            # run it now (what the timer runs)
 #   tools/dev/nightly_gui.sh --status   # the last night: commit, verdict, failures, logs
+#   tools/dev/nightly_gui.sh --full-next  # the next run skips nothing, as Sunday's (a release)
 #   tools/dev/nightly_gui.sh --install  # install and start the 03:00 timer
 #   tools/dev/nightly_gui.sh --uninstall
 set -u
@@ -29,6 +30,9 @@ case "${1:-}" in
 --status)
     if [ -f "$STATE/latest.txt" ]; then cat "$STATE/latest.txt"; else echo "nightly_gui: no night recorded yet"; fi
     exit 0 ;;
+--full-next)
+    mkdir -p "$STATE" && touch "$STATE/full-next" && echo "nightly_gui: the next run is --full"
+    exit $? ;;
 --install)
     mkdir -p "$UNITS"
     for u in saunaos-nightly-gui.service saunaos-nightly-gui.timer; do
@@ -43,7 +47,7 @@ case "${1:-}" in
     systemctl --user daemon-reload
     exit 0 ;;
 "") ;;
-*) sed -n '2,20p' "$0"; exit 2 ;;
+*) sed -n '2,21p' "$0"; exit 2 ;;
 esac
 
 mkdir -p "$STATE"
@@ -73,10 +77,11 @@ rm -rf "$TREE/seed/sync" "$TREE/seed/once"
 if (cd "$TREE" && make -s "${ports[@]}" iso >> "$out" 2>&1); then
     rm -rf "$logs"
     full=""
-    [ "$(date +%u)" = 7 ] && full=--full
+    if [ "$(date +%u)" = 7 ] || [ -f "$STATE/full-next" ]; then full=--full; fi
     note "gui_regress ${full:-(cached)}"
     (cd "$TREE" && python3 tools/runners/gui_regress.py $full --first-slot 16 --logs "$logs") >> "$out" 2>&1
     rc=$?
+    rm -f "$STATE/full-next"    # asked for once; a failed build keeps it for the next night
     [ $rc -eq 0 ] && result=PASS
 else
     note "make iso failed -- see $out"

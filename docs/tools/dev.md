@@ -104,6 +104,8 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   days under `~/.local/share/saunaos/nightly/`). Each tool's run also lands
   in `test_history.py`. Why not per change: a run of all ~176 tools
   takes ~17 minutes (CLAUDE.md).
+  `--full-next` makes the coming night skip nothing, as Sunday's run does:
+  asked for before a release.
 - **`dos16_build.py`** -- a fast `dos16_check` (the DOS machine on the
   host) from the tree as it stands: `dos16_hostcheck.py`'s own sources at
   -O2, no sanitizers, compiled in parallel into `build/dos16/` (or

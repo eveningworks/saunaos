@@ -83,9 +83,9 @@ a real release (rare, and usually an explicit decision, not something
 a routine feature/fix triggers on its own):
 ```
 tools/build/set_version.sh 0.2.0-dev   # starts a new dev round -- rewrites VERSION only
-tools/build/set_version.sh 0.2.0       # cuts a release -- rewrites VERSION AND stamps
-                                  # CHANGELOG.md's [Unreleased] as "## [0.2.0] - <date>",
-                                  # opening a fresh empty [Unreleased] above it
+tools/build/set_version.sh 0.2.0       # cuts a release -- rewrites VERSION only; which
+                                  # number is next: docs/decisions/build.md, "Releases
+                                  # count in small steps, and 1.0 waits for its criterion"
 ```
 Rebuild after either (`make all && make iso`) so `version.h` picks up
 the change, and re-run the boot smoke test.
@@ -100,6 +100,8 @@ Beside it, `python3 tools/tests/sweep/native_corpus_test.py --kvm
 --full` -- the machine's own GCC against the cross compiler over the
 whole corpus (`docs/design/cc-design.md`, stage 5). It runs for hours, so start
 it the evening before; a new disagreement is a report, as the matrix's.
+The whole GUI suite goes the same night: `tools/dev/nightly_gui.sh
+--full-next`, once what is to be released is pushed.
 
 Why at a release specifically: the ISOs you are about to publish will
 be booted by people on whatever QEMU their distro ships, which is
