@@ -6,9 +6,7 @@
 // WHY THIS IS IN THE LIBRARY AND NOT INSIDE /bin/grep. tolibc's bar is
 // the OPPOSITE of the rest of this project (see docs/design/libc-design.md):
 // complete rather than second-real-caller, because its audience is code
-// not yet written. `grep` is the first caller; `sed` and `awk` are the
-// obvious next ones, and a matcher private to one command is a matcher
-// they would each reimplement.
+// not yet written. `grep`, `sed`, `expr` and the pager's search share it.
 //
 // THE ENGINE IS A THOMPSON NFA, SIMULATED. It tracks a SET of active
 // states rather than backtracking, so matching is O(pattern x text) and
@@ -23,16 +21,19 @@
 //   - **Submatch positions are not full POSIX.** The overall match
 //     (pmatch[0]) is leftmost-longest, which is POSIX's rule. Group
 //     positions come from whichever thread produced that match, which
-//     is leftmost-first (Perl's rule) where the two disagree. Getting
-//     true POSIX submatch disambiguation out of an NFA simulation is a
-//     genuinely hard problem and no caller here needs it.
+//     is leftmost-first (Perl's rule) where the two disagree:
+//     `(v|version)(.*)` puts "v" in the first group. glibc, GNU sed and
+//     bash answer the same, and scripts are written against those.
 //   - **No back-references** (`\1` inside a pattern). They are what
 //     makes matching NP-hard and are precisely what an NFA cannot do;
-//     POSIX puts them in BRE only, and regcomp() reports REG_BADPAT.
-//   - **No collating elements or equivalence classes** (`[[.a.]]`,
-//     `[[=a=]]`). Named classes (`[[:digit:]]`) ARE supported.
-//   - **Single-byte only.** This system has no Unicode anywhere else
-//     either; a byte is a character.
+//     POSIX puts them in BRE only, and regcomp() reports REG_ESUBREG.
+//   - **Collating elements and equivalence classes of ONE character
+//     only** (`[[.-.]]`, `[[=a=]]`): no locale here has longer ones.
+//
+// A CHARACTER IS UTF-8's, whatever setlocale() was told: `.` matches a
+// whole letter and `[à-ö]` is a range of code points. A byte that starts
+// no sequence is one character, its Latin-1 letter (api/kutf8.h), so
+// nothing in a binary file goes unmatched.
 
 #include <stddef.h>
 #include <sys/types.h>
@@ -66,7 +67,8 @@ typedef struct {
 // by the CALLER, and need not end in a NUL -- BSD's and glibc's extension.
 // Offsets come back from `string`. What makes finding EVERY match in a long
 // line linear: without it each call measures the rest of the line first.
-// `^` matches at rm_so unless REG_NOTBOL is given (BSD's reading).
+// `^` matches at rm_so unless REG_NOTBOL is given (BSD's reading); with it,
+// `\b` still sees the character before rm_so.
 #define REG_STARTEND 0x04
 
 // Return codes. REG_NOMATCH is 1 rather than 0 because 0 is success.
@@ -85,17 +87,15 @@ typedef struct {
 #define REG_BADRPT   13
 
 // BRE vs ERE, since the difference is pure lexis and trips everyone:
-// without REG_EXTENDED, `+ ? |` are ORDINARY characters and grouping
-// and intervals are spelled `\( \) \{ \}`. With it, those are the
-// operators and a backslash makes them literal. `/bin/grep` passes
-// REG_EXTENDED, which is a deliberate divergence from POSIX's grep --
-// BRE's escaping rules are decades of compatibility baggage this OS has
-// no reason to inherit (CLAUDE.md's "copy the SHAPE, not the size").
+// without REG_EXTENDED, `( ) { } | + ?` are ORDINARY characters, and it is
+// `\( \) \{ \} \| \+ \?` that group, count and choose (the last three
+// GNU's). With it, those are the operators and a backslash makes them
+// literal. `grep`, `sed` and `expr` are BRE unless told -E.
 //
-// One documented simplification in BRE mode: `^` is an anchor at the
-// start of the pattern or immediately after `\(`, and `$` at the end or
-// immediately before `\)`; elsewhere both are literal. POSIX words it
-// slightly more broadly.
+// In BRE `^` is an anchor where a branch starts (the pattern, after `\(`
+// or `\|`), `$` where one ends, and either is a literal elsewhere; a `*`
+// with nothing before it is a literal too. GNU's \w \W \s \S \b \B \< \>
+// \` and \' are in both, and a backslash in a bracket is a backslash.
 int    regcomp(regex_t *preg, const char *pattern, int cflags);
 int    regexec(const regex_t *preg, const char *string,
                size_t nmatch, regmatch_t pmatch[], int eflags);

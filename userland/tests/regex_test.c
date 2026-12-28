@@ -69,9 +69,8 @@ int main(void) {
         }
     }
 
-    // BRE, which the table above does not cover because grep uses ERE.
-    // The point is only that the dialect switch works: in BRE `+` is a
-    // literal and grouping is spelled \( \).
+    // BRE, which the table above does not cover: only that the dialect
+    // switch works. scripttools.cases has it at length, through sed and expr.
     {
         regex_t re;
         run++;

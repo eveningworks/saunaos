@@ -1432,7 +1432,7 @@ only pattern matching in this OS was `strstr`.
 to the command. That is against this project's usual bar (a second real
 caller, not a plausible one) and *with* tolibc's, which is deliberately
 the opposite: complete rather than minimal, because its audience is code
-not yet written (`docs/design/libc-design.md`). `sed` and `awk` are the obvious
+not yet written (`docs/design/libc-design.md`). `sed` and `awk` were the obvious
 next callers and would each have reimplemented it.
 
 **The engine is a Thompson NFA, simulated, not a backtracker.** A
@@ -1454,12 +1454,22 @@ it is what makes `{n,m}` a `memcpy` of an instruction range instead of a
 rewrite of every jump target inside it. Interval expressions are where
 regex implementations classically get this wrong.
 
-**`grep` speaks ERE and there is no `-E`.** POSIX grep is BRE — `+ ? |`
-literal, grouping spelled `\( \)` — because grep predates the extended
-syntax and could not break existing scripts. That is compatibility
-baggage this OS has no reason to inherit. `regcomp()` implements BRE
-anyway, because it is a lexical difference of about twenty lines and a
-POSIX function whose default mode errors would be a worse lie.
+**`regcomp()` reads both syntaxes**, POSIX's basic and extended, since the
+difference is lexical and a POSIX function whose default mode errors would
+be a lie. Which one `grep` takes is `docs/decisions/shell.md`, "grep reads
+basic expressions, as sed and expr do".
+
+**A character is UTF-8's, in every locale.** The engine decoded bytes until
+2026-12-28, from when nothing here knew UTF-8, and `s/./x/` then left half a
+letter behind. glibc asks the locale; here text is UTF-8 whatever
+`setlocale()` was told (`docs/design/utf8-design.md`), and a byte that
+starts no sequence is a character of its own, so a binary file still
+matches.
+
+**A group holds what the first arm that fits took, not the longest**:
+`(v|version)(.*)` puts "v" in the first. POSIX says the longest. glibc, GNU
+sed and bash all give the first, and it is they that scripts are written
+against.
 
 ## An oracle that shares no code is how an expectation gets checked
 

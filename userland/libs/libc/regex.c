@@ -15,8 +15,9 @@
 //      added twice, which is the entire reason this cannot blow up --
 //      the thread list is bounded by the program length, so the work
 //      is O(pattern x text) whatever the input.
-//   3. Character classes are 256-bit bitmaps, so `[a-z0-9_]` and
-//      `[[:alpha:]]` and `.` all cost one array lookup.
+//   3. A step is one CHARACTER, decoded as UTF-8: `.` is a whole letter
+//      and never half of one. A class is a bitmap for ASCII, so `[a-z0-9_]`
+//      and `[[:alpha:]]` cost one lookup, and ranges above it.
 //
 // WHY NOT BACKTRACKING, which is shorter to write: `(a*)*b` against
 // thirty `a`s takes a backtracking engine longer than the age of the
@@ -29,6 +30,7 @@
 #include <string.h>
 #include <ctype.h>
 #include <stdint.h>
+#include "kutf8.h"
 
 // Bounds. The program and the classes GROW to fit the pattern; these
 // are ceilings, and a pattern past one is REFUSED (REG_ESPACE) rather
@@ -41,28 +43,43 @@
 #define MAX_CLASS  65535  // distinct bracket expressions; an inst's cls is 16 bits
 
 enum {
-    I_CHAR,   // match one byte, ch
-    I_CLASS,  // match one byte in classes[cls]
+    I_CHAR,   // match one character, x
+    I_CLASS,  // match one character in classes[cls]
     I_SPLIT,  // try pc+x first, then pc+y
     I_JMP,    // pc += x
     I_SAVE,   // record the current position in slot x
     I_BOL,    // assert start of string (or line, under REG_NEWLINE)
     I_EOL,    // assert end of string (or line)
+    I_WORDB,  // GNU's assertions: a word's edge, \b
+    I_NWORDB, // not one, \B
+    I_WORDL,  // a word starts here, \<
+    I_WORDR,  // a word ends here, \>
+    I_BUFL,   // the string's start, \`, whatever REG_NEWLINE says
+    I_BUFR,   // its end, \'
     I_MATCH,
 };
 
 struct inst {
     uint8_t  op;
-    uint8_t  ch;
     uint16_t cls;
     int32_t  x, y;   // RELATIVE offsets; see the top comment
 };
 
+struct cset {
+    uint8_t ascii[16];   // `negate` is already in it
+    uint8_t negate;      // for the rest, which are looked up as they come
+    uint8_t named;       // which NAMED ones hold letters above ASCII: a bit each
+    int first, n;        // its ranges
+};
+struct range { uint32_t lo, hi; };
+
 struct prog {
     struct inst *code;
     int len, cap;
-    uint8_t (*classes)[32];  // 256-bit bitmaps
+    struct cset *classes;
     int nclass, class_cap;
+    struct range *ranges;    // every class's, one after the other
+    int nrange, range_cap;
     int ngroups;
     int cflags;
 };
@@ -77,6 +94,8 @@ struct parser {
     int err;
     int ere;            // REG_EXTENDED
     int icase;
+    int at_start;       // nothing yet in this branch: where BRE's `^` is an anchor
+    int asserted;       // the last atom was an assertion, which takes no repetition
 };
 
 // Room for k more instructions. A `struct inst *` into the program is
@@ -95,16 +114,27 @@ static int reserve(struct parser *ps, int k) {
     return 0;
 }
 
-static int emit(struct parser *ps, uint8_t op, uint8_t ch, uint16_t cls) {
+static int emit(struct parser *ps, uint8_t op, int32_t x, uint16_t cls) {
     if (reserve(ps, 1) < 0) return -1;
     int at = ps->prog->len++;
     struct inst *i = &ps->prog->code[at];
-    i->op = op; i->ch = ch; i->cls = cls; i->x = 0; i->y = 0;
+    i->op = op; i->cls = cls; i->x = x; i->y = 0;
     return at;
 }
 
-static void bit_set(uint8_t *bm, int c) { bm[(c >> 3) & 31] |= (uint8_t)(1 << (c & 7)); }
-static int  bit_get(const uint8_t *bm, int c) { return (bm[(c >> 3) & 31] >> (c & 7)) & 1; }
+static void ascii_set(struct cset *c, uint32_t ch) { c->ascii[ch >> 3] |= (uint8_t)(1 << (ch & 7)); }
+
+// The character at `p`, which has `left` bytes, and its length.
+static uint32_t char_at(const char *p, size_t left, int *len) {
+    if ((unsigned char)*p < 0x80) { *len = 1; return (unsigned char)*p; }
+    return kutf8_decode(p, left > 4 ? 4 : (int)left, len);
+}
+static uint32_t next_char(struct parser *ps) {
+    int len;
+    uint32_t c = char_at(ps->p, (size_t)(ps->end - ps->p), &len);
+    ps->p += len;
+    return c;
+}
 
 // A pointer into classes is stale after this, as into the program.
 static int new_class(struct parser *ps) {
@@ -113,36 +143,89 @@ static int new_class(struct parser *ps) {
     if (pr->nclass == pr->class_cap) {
         int cap = pr->class_cap ? 2 * pr->class_cap : 8;
         if (cap > MAX_CLASS) cap = MAX_CLASS;
-        uint8_t (*c)[32] = realloc(pr->classes, (size_t)cap * 32);
+        struct cset *c = realloc(pr->classes, (size_t)cap * sizeof *c);
         if (!c) { ps->err = REG_ESPACE; return -1; }
         pr->classes = c;
         pr->class_cap = cap;
     }
-    int idx = ps->prog->nclass++;
-    memset(ps->prog->classes[idx], 0, 32);
+    int idx = pr->nclass++;
+    memset(&pr->classes[idx], 0, sizeof pr->classes[idx]);
+    pr->classes[idx].first = pr->nrange;
     return idx;
 }
 
-// Case folding is applied AT COMPILE TIME, by widening the class or by
-// emitting a two-element class for a literal. Doing it in the VM would
-// mean a tolower() per byte per thread; doing it here costs nothing at
-// match time and keeps the simulation loop honest.
-static void class_add_folded(struct parser *ps, uint8_t *bm, int c) {
-    bit_set(bm, c);
-    if (ps->icase) {
-        if (isalpha((unsigned char)c)) {
-            bit_set(bm, tolower(c));
-            bit_set(bm, toupper(c));
-        }
+// `lo` to `hi` into a class. ASCII is folded here, so matching it stays one
+// lookup; above it, in_class() asks for both cases.
+static int class_add(struct parser *ps, int idx, uint32_t lo, uint32_t hi) {
+    struct prog *pr = ps->prog;
+    struct cset *c = &pr->classes[idx];
+    for (uint32_t ch = lo; ch <= hi && ch < 0x80; ch++) {
+        ascii_set(c, ch);
+        if (ps->icase) { ascii_set(c, (uint32_t)tolower((int)ch)); ascii_set(c, (uint32_t)toupper((int)ch)); }
     }
+    if (hi < 0x80) return 0;
+    if (pr->nrange == pr->range_cap) {
+        int cap = pr->range_cap ? 2 * pr->range_cap : 8;
+        struct range *r = realloc(pr->ranges, (size_t)cap * sizeof *r);
+        if (!r) { ps->err = REG_ESPACE; return -1; }
+        pr->ranges = r;
+        pr->range_cap = cap;
+    }
+    pr->ranges[pr->nrange++] = (struct range){ lo, hi };
+    c->n++;
+    return 0;
 }
 
-static const struct { const char *name; int (*fn)(int); } NAMED[] = {
-    { "alpha", isalpha }, { "digit", isdigit }, { "alnum", isalnum },
-    { "space", isspace }, { "upper", isupper }, { "lower", islower },
-    { "punct", ispunct }, { "print", isprint }, { "graph", isgraph },
-    { "cntrl", iscntrl }, { "blank", NULL },    { "xdigit", isxdigit },
+enum { L_LETTER = 1, L_UPPER = 2, L_LOWER = 4, L_PRINT = 8 };   // a cset's `named`
+
+static const struct { const char *name; int (*fn)(int); uint8_t above; } NAMED[] = {
+    { "alpha", isalpha, L_LETTER }, { "digit", isdigit, 0 }, { "alnum", isalnum, L_LETTER },
+    { "space", isspace, 0 }, { "upper", isupper, L_UPPER }, { "lower", islower, L_LOWER },
+    { "punct", ispunct, 0 }, { "print", isprint, L_PRINT }, { "graph", isgraph, L_PRINT },
+    { "cntrl", iscntrl, 0 }, { "blank", NULL, 0 }, { "xdigit", isxdigit, 0 },
 };
+
+static int in_class(const struct prog *pr, const struct cset *c, uint32_t ch) {
+    if (ch < 0x80) return (c->ascii[ch >> 3] >> (ch & 7)) & 1;
+    uint32_t up = kutf8_toupper(ch), low = kutf8_tolower(ch);
+    int in = ((c->named & L_LETTER) && kutf8_isalnum(ch)) || ((c->named & L_UPPER) && low != ch) ||
+             ((c->named & L_LOWER) && up != ch) || ((c->named & L_PRINT) && ch >= 0xA0);
+    int fold = pr->cflags & REG_ICASE;
+    for (int i = c->first; !in && i < c->first + c->n; i++) {
+        const struct range *r = &pr->ranges[i];
+        in = (ch >= r->lo && ch <= r->hi) ||
+             (fold && ((up >= r->lo && up <= r->hi) || (low >= r->lo && low <= r->hi)));
+    }
+    return in != c->negate;
+}
+
+static int is_word(uint32_t c) { return c < 0x80 ? isalnum((int)c) || c == '_' : kutf8_isalnum(c); }
+
+// Every character `want` says, of ASCII; the class's `negate` is put in.
+static void class_done(struct cset *c, int negate) {
+    c->negate = (uint8_t)negate;
+    if (negate) for (int i = 0; i < 16; i++) c->ascii[i] = (uint8_t)~c->ascii[i];
+}
+
+// A character as it is, or either case of it.
+static int emit_char(struct parser *ps, uint32_t c) {
+    if (!ps->icase || (kutf8_toupper(c) == c && kutf8_tolower(c) == c)) return emit(ps, I_CHAR, (int32_t)c, 0);
+    int idx = new_class(ps);
+    if (idx < 0 || class_add(ps, idx, c, c) < 0) return -1;
+    return emit(ps, I_CLASS, 0, (uint16_t)idx);
+}
+
+// One character of a bracket: itself, or `[.x.]` or `[=x=]`, which is how a
+// script writes a hyphen it cannot misplace. The C locale has no longer ones.
+static uint32_t bracket_char(struct parser *ps) {
+    if (*ps->p != '[' || ps->end - ps->p < 2 || (ps->p[1] != '.' && ps->p[1] != '=')) return next_char(ps);
+    char kind = ps->p[1];
+    ps->p += 2;
+    uint32_t c = ps->p < ps->end ? next_char(ps) : 0;
+    if (ps->end - ps->p < 2 || ps->p[0] != kind || ps->p[1] != ']') { ps->err = REG_ECOLLATE; return 0; }
+    ps->p += 2;
+    return c;
+}
 
 // `[...]`. The cursor is just past '['. POSIX's awkward corners are all
 // here: a ']' first in the set is a literal, a '-' first or last is a
@@ -150,8 +233,6 @@ static const struct { const char *name; int (*fn)(int); } NAMED[] = {
 static int parse_bracket(struct parser *ps) {
     int idx = new_class(ps);
     if (idx < 0) return -1;
-    uint8_t *bm = ps->prog->classes[idx];
-
     int negate = 0;
     if (ps->p < ps->end && *ps->p == '^') { negate = 1; ps->p++; }
 
@@ -172,10 +253,13 @@ static int parse_bracket(struct parser *ps) {
             for (size_t k = 0; k < sizeof NAMED / sizeof NAMED[0]; k++) {
                 if (strlen(NAMED[k].name) != n || memcmp(NAMED[k].name, s, n) != 0) continue;
                 found = 1;
-                for (int c = 0; c < 256; c++) {
-                    int in = NAMED[k].fn ? NAMED[k].fn(c) : (c == ' ' || c == '\t');
-                    if (in) bit_set(bm, c);
-                }
+                // Either case, folded, is every letter.
+                int (*fn)(int) = NAMED[k].fn;
+                if (ps->icase && (fn == isupper || fn == islower)) fn = isalpha;
+                struct cset *cs = &ps->prog->classes[idx];
+                for (int c = 0; c < 0x80; c++)
+                    if (fn ? fn(c) : (c == ' ' || c == '\t')) ascii_set(cs, (uint32_t)c);
+                cs->named |= fn == isalpha ? L_LETTER : NAMED[k].above;
                 break;
             }
             if (!found) { ps->err = REG_ECTYPE; return -1; }
@@ -183,31 +267,22 @@ static int parse_bracket(struct parser *ps) {
             continue;
         }
 
-        int lo = (unsigned char)*ps->p++;
-        // A backslash inside a bracket is LITERAL in POSIX. GNU treats
-        // \] and \\ as escapes and enough patterns rely on it that
-        // refusing would be unhelpful; both readings agree on
-        // everything else.
-        if (lo == '\\' && ps->p < ps->end) lo = (unsigned char)*ps->p++;
-
-        if (ps->p + 1 < ps->end && *ps->p == '-' && ps->p[1] != ']') {
+        // A backslash in a bracket is an ordinary character, in POSIX and
+        // in glibc: `[\]]` is a backslash, then a `]`.
+        uint32_t lo = bracket_char(ps), hi = lo;
+        if (!ps->err && ps->p + 1 < ps->end && *ps->p == '-' && ps->p[1] != ']') {
             ps->p++;
-            int hi = (unsigned char)*ps->p++;
-            if (hi == '\\' && ps->p < ps->end) hi = (unsigned char)*ps->p++;
-            if (hi < lo) { ps->err = REG_ERANGE; return -1; }
-            for (int c = lo; c <= hi; c++) class_add_folded(ps, bm, c);
-        } else {
-            class_add_folded(ps, bm, lo);
+            hi = bracket_char(ps);
+            if (!ps->err && hi < lo) { ps->err = REG_ERANGE; return -1; }
         }
+        if (ps->err || class_add(ps, idx, lo, hi) < 0) return -1;
     }
 
-    if (negate) {
-        for (int i = 0; i < 32; i++) bm[i] = (uint8_t)~bm[i];
-        // A negated class never matches a newline under REG_NEWLINE --
-        // POSIX says so, and it is what makes a line-oriented tool work
-        // on a buffer that still has its separators in it.
-        if (ps->prog->cflags & REG_NEWLINE) bm[('\n' >> 3) & 31] &= (uint8_t)~(1 << ('\n' & 7));
-    }
+    class_done(&ps->prog->classes[idx], negate);
+    // A negated class never matches a newline under REG_NEWLINE --
+    // POSIX says so, and it is what makes a line-oriented tool work
+    // on a buffer that still has its separators in it.
+    if (negate && (ps->prog->cflags & REG_NEWLINE)) ps->prog->classes[idx].ascii['\n' >> 3] &= (uint8_t)~(1 << ('\n' & 7));
     return idx;
 }
 
@@ -236,10 +311,42 @@ static int at_brace_open(struct parser *ps) {
     return *ps->p == '\\' && ps->p + 1 < ps->end && ps->p[1] == '{';
 }
 
+// \w and \s, and \W and \S for what they are not (GNU's).
+static int emit_named(struct parser *ps, char e) {
+    int idx = new_class(ps);
+    if (idx < 0) return -1;
+    struct cset *cs = &ps->prog->classes[idx];
+    int word = e == 'w' || e == 'W';
+    for (uint32_t c = 0; c < 0x80; c++)
+        if (word ? is_word(c) : isspace((int)c)) ascii_set(cs, c);
+    if (word) cs->named = L_LETTER;
+    class_done(cs, e == 'W' || e == 'S');
+    return emit(ps, I_CLASS, 0, (uint16_t)idx);
+}
+
+static int assertion(char e) {
+    switch (e) {
+    case 'b':  return I_WORDB;
+    case 'B':  return I_NWORDB;
+    case '<':  return I_WORDL;
+    case '>':  return I_WORDR;
+    case '`':  return I_BUFL;
+    case '\'': return I_BUFR;
+    default:   return -1;
+    }
+}
+
+// In BRE a `$` is an anchor only where a branch ends.
+static int bre_branch_ends(struct parser *ps) {
+    return ps->p >= ps->end || at_alternation(ps) || at_group_close(ps);
+}
+
 // One atom, leaving its code at [start, prog->len).
 static int parse_atom(struct parser *ps) {
     if (ps->p >= ps->end) return ps->prog->len;
-    int start = ps->prog->len;
+    int start = ps->prog->len, at_start = ps->at_start;
+    ps->at_start = 0;
+    ps->asserted = 0;
 
     if (at_group_open(ps)) {
         ps->p += ps->ere ? 1 : 2;
@@ -251,6 +358,8 @@ static int parse_atom(struct parser *ps) {
         if (parse_alt(ps) < 0) return -1;
         if (!at_group_close(ps)) { ps->err = REG_EPAREN; return -1; }
         ps->p += ps->ere ? 1 : 2;
+        ps->at_start = 0;
+        ps->asserted = 0;
         if (emit(ps, I_SAVE, 0, 0) < 0) return -1;
         ps->prog->code[ps->prog->len - 1].x = 2 * g + 1;
         return start;
@@ -270,10 +379,8 @@ static int parse_atom(struct parser *ps) {
         ps->p++;
         int idx = new_class(ps);
         if (idx < 0) return -1;
-        memset(ps->prog->classes[idx], 0xFF, 32);
-        if (ps->prog->cflags & REG_NEWLINE) {
-            ps->prog->classes[idx][('\n' >> 3) & 31] &= (uint8_t)~(1 << ('\n' & 7));
-        }
+        if (ps->prog->cflags & REG_NEWLINE) ascii_set(&ps->prog->classes[idx], '\n');
+        class_done(&ps->prog->classes[idx], 1);
         if (emit(ps, I_CLASS, 0, (uint16_t)idx) < 0) return -1;
         return start;
     }
@@ -284,60 +391,43 @@ static int parse_atom(struct parser *ps) {
         // A back-reference is what an NFA fundamentally cannot do -- it
         // is the feature that makes matching NP-hard. Refused by name
         // rather than silently treated as a literal digit.
-        if (e >= '1' && e <= '9') { ps->err = REG_BADPAT; return -1; }
-        ps->p += 2;
-        int ch;
+        if (e >= '1' && e <= '9') { ps->err = REG_ESUBREG; return -1; }
+        ps->p++;
+        uint32_t ch = next_char(ps);
+        if (e == 'w' || e == 'W' || e == 's' || e == 'S') return emit_named(ps, e) < 0 ? -1 : start;
+        int as = assertion(e);
+        if (as >= 0) {
+            ps->asserted = 1;
+            return emit(ps, (uint8_t)as, 0, 0) < 0 ? -1 : start;
+        }
         switch (e) {
         case 'n': ch = '\n'; break;
         case 't': ch = '\t'; break;
         case 'r': ch = '\r'; break;
         case 'f': ch = '\f'; break;
         case 'v': ch = '\v'; break;
-        default:  ch = (unsigned char)e; break;
+        default:  break;
         }
-        if (ps->icase && isalpha(ch)) {
-            int idx = new_class(ps);
-            if (idx < 0) return -1;
-            class_add_folded(ps, ps->prog->classes[idx], ch);
-            if (emit(ps, I_CLASS, 0, (uint16_t)idx) < 0) return -1;
-        } else if (emit(ps, I_CHAR, (uint8_t)ch, 0) < 0) return -1;
-        return start;
+        return emit_char(ps, ch) < 0 ? -1 : start;
     }
 
-    if (c == '^') {
-        // ERE: always an anchor. BRE: only at the start of the pattern
-        // or right after \( -- see regex.h's note.
+    // ERE: always an anchor. BRE: `^` where a branch starts, `$` where one
+    // ends, and an ordinary character anywhere else.
+    if (c == '^' && (ps->ere || at_start)) {
         ps->p++;
-        if (emit(ps, I_BOL, 0, 0) < 0) return -1;
-        return start;
+        ps->asserted = 1;
+        return emit(ps, I_BOL, 0, 0) < 0 ? -1 : start;
     }
     if (c == '$') {
         ps->p++;
-        if (emit(ps, I_EOL, 0, 0) < 0) return -1;
-        return start;
+        if (ps->ere || bre_branch_ends(ps)) {
+            ps->asserted = 1;
+            return emit(ps, I_EOL, 0, 0) < 0 ? -1 : start;
+        }
+        return emit(ps, I_CHAR, '$', 0) < 0 ? -1 : start;
     }
 
-    ps->p++;
-    if (ps->icase && isalpha((unsigned char)c)) {
-        int idx = new_class(ps);
-        if (idx < 0) return -1;
-        class_add_folded(ps, ps->prog->classes[idx], (unsigned char)c);
-        if (emit(ps, I_CLASS, 0, (uint16_t)idx) < 0) return -1;
-    } else if (emit(ps, I_CHAR, (uint8_t)(unsigned char)c, 0) < 0) return -1;
-    return start;
-}
-
-// Copy [from, to) to the end of the program. Legal only because jumps
-// are RELATIVE -- with absolute targets this would need every jump in
-// the range rewritten, which is the bug `{n,m}` implementations are
-// famous for.
-static int dup_range(struct parser *ps, int from, int to) {
-    int n = to - from;
-    if (reserve(ps, n) < 0) return -1;
-    memcpy(&ps->prog->code[ps->prog->len], &ps->prog->code[from],
-           (size_t)n * sizeof(struct inst));
-    ps->prog->len += n;
-    return 0;
+    return emit_char(ps, next_char(ps)) < 0 ? -1 : start;
 }
 
 // Wrap [start, len) in the repetition `c` describes.
@@ -352,7 +442,7 @@ static int apply_repeat(struct parser *ps, int start, char kind) {
                 (size_t)n * sizeof(struct inst));
         ps->prog->len++;
         struct inst *sp = &ps->prog->code[start];
-        sp->op = I_SPLIT; sp->ch = 0; sp->cls = 0;
+        sp->op = I_SPLIT; sp->cls = 0;
         sp->x = 1;        // into the atom
         sp->y = n + 1;    // past it
         return 0;
@@ -363,10 +453,10 @@ static int apply_repeat(struct parser *ps, int start, char kind) {
                 (size_t)n * sizeof(struct inst));
         ps->prog->len += 2;
         struct inst *sp = &ps->prog->code[start];
-        sp->op = I_SPLIT; sp->ch = 0; sp->cls = 0;
+        sp->op = I_SPLIT; sp->cls = 0;
         sp->x = 1; sp->y = n + 2;
         struct inst *jp = &ps->prog->code[start + 1 + n];
-        jp->op = I_JMP; jp->ch = 0; jp->cls = 0;
+        jp->op = I_JMP; jp->cls = 0;
         jp->x = -(n + 1); jp->y = 0;
         return 0;
     }
@@ -381,7 +471,9 @@ static int apply_repeat(struct parser *ps, int start, char kind) {
     return -1;
 }
 
-// `{n,m}` / `{n,}` / `{n}` by duplication.
+// `{n,m}` / `{n,}` / `{,m}` / `{n}` by duplication: a memcpy, because jumps
+// are RELATIVE. With absolute targets every jump in the copy would need
+// rewriting, which is what `{n,m}` implementations are famous for getting wrong.
 static int apply_interval(struct parser *ps, int start) {
     ps->p += ps->ere ? 1 : 2;   // past '{' or '\{'
     int lo = 0, hi = -1, digits = 0;
@@ -390,7 +482,7 @@ static int apply_interval(struct parser *ps, int start) {
         digits++;
         if (lo > 255) { ps->err = REG_BADBR; return -1; }
     }
-    if (!digits) { ps->err = REG_BADBR; return -1; }
+    if (!digits && (ps->p >= ps->end || *ps->p != ',')) { ps->err = REG_BADBR; return -1; }
     if (ps->p < ps->end && *ps->p == ',') {
         ps->p++;
         if (ps->p < ps->end && isdigit((unsigned char)*ps->p)) {
@@ -447,7 +539,6 @@ static int apply_interval(struct parser *ps, int start) {
         }
     }
     free(atom);
-    (void)dup_range; // kept for readability of the relative-jump argument
     return rc;
 }
 
@@ -459,8 +550,8 @@ static int parse_piece(struct parser *ps) {
     // rather than guesses.
     //
     // BRE is the exception and it is not an inconsistency: there, `*`
-    // at the start of an expression or right after `\(` IS a literal
-    // by specification, so nothing is being guessed.
+    // at the start of a branch, or after the `^` that starts one, IS a
+    // literal by specification, so nothing is being guessed.
     if (ps->ere && ps->p < ps->end &&
         (*ps->p == '*' || *ps->p == '+' || *ps->p == '?')) {
         ps->err = REG_BADRPT;
@@ -468,6 +559,7 @@ static int parse_piece(struct parser *ps) {
     }
     int start = parse_atom(ps);
     if (start < 0) return -1;
+    if (ps->asserted && !ps->ere) return 0;   // BRE's `^*` is an anchor and a literal `*`
     for (;;) {
         if (ps->p >= ps->end) return 0;
         char c = *ps->p;
@@ -481,6 +573,11 @@ static int parse_piece(struct parser *ps) {
             if (apply_repeat(ps, start, '*') < 0) return -1;
             continue;
         }
+        if (!ps->ere && c == '\\' && ps->p + 1 < ps->end && (ps->p[1] == '+' || ps->p[1] == '?')) {
+            ps->p += 2;       // GNU's
+            if (apply_repeat(ps, start, ps->p[-1]) < 0) return -1;
+            continue;
+        }
         if (at_brace_open(ps)) {
             if (apply_interval(ps, start) < 0) return -1;
             continue;
@@ -490,6 +587,7 @@ static int parse_piece(struct parser *ps) {
 }
 
 static int parse_concat(struct parser *ps) {
+    ps->at_start = 1;
     while (ps->p < ps->end && !at_alternation(ps) && !at_group_close(ps)) {
         if (parse_piece(ps) < 0) return -1;
     }
@@ -508,14 +606,12 @@ static int parse_alt(struct parser *ps) {
                 (size_t)left * sizeof(struct inst));
         ps->prog->len++;
         struct inst *sp = &ps->prog->code[start];
-        sp->op = I_SPLIT; sp->ch = 0; sp->cls = 0;
+        sp->op = I_SPLIT; sp->cls = 0;
         sp->x = 1; sp->y = left + 2;
         int jat = emit(ps, I_JMP, 0, 0);
         if (jat < 0) return -1;
-        int rstart = ps->prog->len;
         if (parse_concat(ps) < 0) return -1;
         ps->prog->code[jat].x = ps->prog->len - jat;
-        (void)rstart;
     }
     return 0;
 }
@@ -531,109 +627,91 @@ struct tlist {
     int gen;
 };
 
+// Work the closure has left: a pc to visit, or (pc < 0) a slot to put back.
+struct todo { int pc, slot, old; };
+
 struct vm {
     const struct prog *prog;
     const char *s;
     size_t len;
+    int before;          // the character before s[0], -1 for none: what \b and ^ see there
     int eflags;
     int nslots;
-    int *stack;    // explicit, so epsilon closure is not recursive
+    struct todo *stack;  // explicit, so epsilon closure is not recursive
 };
+
+// The character ending at byte `at` of `s`.
+static int char_before(const char *s, size_t at) {
+    int len, back = at < 4 ? (int)at : 4;
+    const char *from = s + at - back;
+    int start = kutf8_prev(from, back);
+    return (int)char_at(from + start, (size_t)(back - start), &len);
+}
+
+static int word_at(int c) { return c >= 0 && is_word((uint32_t)c); }
+
+// Does the assertion `op` hold at `sp`?
+static int holds(const struct vm *vm, int op, size_t sp) {
+    int len, prev = sp > 0 ? char_before(vm->s, sp) : vm->before;
+    int next = sp < vm->len ? (int)char_at(vm->s + sp, vm->len - sp, &len) : -1;
+    int lines = vm->prog->cflags & REG_NEWLINE;
+    int first = sp == 0 && !(vm->eflags & REG_NOTBOL), last = sp == vm->len && !(vm->eflags & REG_NOTEOL);
+    switch (op) {
+    case I_BOL:    return first || (lines && prev == '\n');
+    case I_EOL:    return last || (lines && next == '\n');
+    case I_BUFL:   return first;
+    case I_BUFR:   return last;
+    case I_WORDB:  return word_at(prev) != word_at(next);
+    case I_NWORDB: return word_at(prev) == word_at(next);
+    case I_WORDL:  return !word_at(prev) && word_at(next);
+    default:       return word_at(prev) && !word_at(next);
+    }
+}
 
 // Adds `pc` and everything reachable from it through epsilon
 // transitions. ITERATIVE ON PURPOSE: the recursive form is the obvious
 // one and its depth is the program length, against a 2 KiB ring-3 frame
 // budget -- a 2000-instruction pattern would walk off the stack.
+//
+// `caps` is one array the branches share, so what an I_SAVE sets is put
+// back once everything after it has been followed: the branch beside it
+// must not see a group it never entered.
 static void addthread(struct vm *vm, struct tlist *l, int pc, int *caps, size_t sp) {
     int top = 0;
-    vm->stack[top++] = pc;
-    int save_slot = -1, save_old = 0;
-    (void)save_slot; (void)save_old;
-
+    vm->stack[top++] = (struct todo){ pc, 0, 0 };
     while (top > 0) {
-        int cur = vm->stack[--top];
-        if (cur < 0 || cur >= vm->prog->len) continue;
-        if (l->seen[cur] == l->gen) continue;
-        l->seen[cur] = l->gen;
+        struct todo t = vm->stack[--top];
+        if (t.pc < 0) { caps[t.slot] = t.old; continue; }
+        if (t.pc >= vm->prog->len || l->seen[t.pc] == l->gen) continue;
+        l->seen[t.pc] = l->gen;
 
-        const struct inst *in = &vm->prog->code[cur];
+        const struct inst *in = &vm->prog->code[t.pc];
         switch (in->op) {
         case I_JMP:
-            vm->stack[top++] = cur + in->x;
+            vm->stack[top++] = (struct todo){ t.pc + in->x, 0, 0 };
             break;
         case I_SPLIT:
             // y pushed first so x is popped first -- x is the preferred
             // branch, and preference is what makes `a*` greedy.
-            vm->stack[top++] = cur + in->y;
-            vm->stack[top++] = cur + in->x;
+            vm->stack[top++] = (struct todo){ t.pc + in->y, 0, 0 };
+            vm->stack[top++] = (struct todo){ t.pc + in->x, 0, 0 };
             break;
-        case I_SAVE: {
+        case I_SAVE:
             if (in->x < vm->nslots) {
-                int old = caps[in->x];
+                vm->stack[top++] = (struct todo){ -1, in->x, caps[in->x] };
                 caps[in->x] = (int)sp;
-                // Follow through with the slot set, then restore -- the
-                // caller's array is shared with the sibling branches.
-                int save_top = top;
-                vm->stack[top++] = cur + 1;
-                while (top > save_top) {
-                    int nxt = vm->stack[--top];
-                    if (nxt < 0 || nxt >= vm->prog->len) continue;
-                    if (l->seen[nxt] == l->gen) continue;
-                    l->seen[nxt] = l->gen;
-                    const struct inst *ni = &vm->prog->code[nxt];
-                    if (ni->op == I_JMP) { vm->stack[top++] = nxt + ni->x; continue; }
-                    if (ni->op == I_SPLIT) {
-                        vm->stack[top++] = nxt + ni->y;
-                        vm->stack[top++] = nxt + ni->x;
-                        continue;
-                    }
-                    if (ni->op == I_SAVE) {
-                        if (ni->x < vm->nslots) caps[ni->x] = (int)sp;
-                        vm->stack[top++] = nxt + 1;
-                        continue;
-                    }
-                    if (ni->op == I_BOL) {
-                        int bol = (sp == 0 && !(vm->eflags & REG_NOTBOL)) ||
-                                  ((vm->prog->cflags & REG_NEWLINE) && sp > 0 &&
-                                   vm->s[sp - 1] == '\n');
-                        if (bol) vm->stack[top++] = nxt + 1;
-                        continue;
-                    }
-                    if (ni->op == I_EOL) {
-                        int eol = (sp == vm->len && !(vm->eflags & REG_NOTEOL)) ||
-                                  ((vm->prog->cflags & REG_NEWLINE) && sp < vm->len &&
-                                   vm->s[sp] == '\n');
-                        if (eol) vm->stack[top++] = nxt + 1;
-                        continue;
-                    }
-                    struct thread *th = &l->t[l->n++];
-                    th->pc = nxt;
-                    memcpy(th->caps, caps, sizeof(int) * (size_t)vm->nslots);
-                }
-                caps[in->x] = old;
-            } else {
-                vm->stack[top++] = cur + 1;
             }
+            vm->stack[top++] = (struct todo){ t.pc + 1, 0, 0 };
             break;
-        }
-        case I_BOL: {
-            int bol = (sp == 0 && !(vm->eflags & REG_NOTBOL)) ||
-                      ((vm->prog->cflags & REG_NEWLINE) && sp > 0 && vm->s[sp - 1] == '\n');
-            if (bol) vm->stack[top++] = cur + 1;
-            break;
-        }
-        case I_EOL: {
-            int eol = (sp == vm->len && !(vm->eflags & REG_NOTEOL)) ||
-                      ((vm->prog->cflags & REG_NEWLINE) && sp < vm->len && vm->s[sp] == '\n');
-            if (eol) vm->stack[top++] = cur + 1;
-            break;
-        }
-        default: {
+        case I_CHAR: case I_CLASS: case I_MATCH: {
             struct thread *th = &l->t[l->n++];
-            th->pc = cur;
+            th->pc = t.pc;
             memcpy(th->caps, caps, sizeof(int) * (size_t)vm->nslots);
             break;
         }
+        default:
+            if (holds(vm, in->op, sp)) vm->stack[top++] = (struct todo){ t.pc + 1, 0, 0 };
+            break;
         }
     }
 }
@@ -670,7 +748,7 @@ int regcomp(regex_t *preg, const char *pattern, int cflags) {
     if (!ps.err) emit(&ps, I_MATCH, 0, 0);
 
     if (ps.err) {
-        free(pr->code); free(pr->classes); free(pr);
+        free(pr->code); free(pr->classes); free(pr->ranges); free(pr);
         return ps.err;
     }
 
@@ -685,6 +763,7 @@ void regfree(regex_t *preg) {
     struct prog *pr = preg->re_prog;
     free(pr->code);
     free(pr->classes);
+    free(pr->ranges);
     free(pr);
     preg->re_prog = NULL;
     preg->re_nsub = 0;
@@ -695,7 +774,10 @@ int regexec(const regex_t *preg, const char *string,
     if (!preg || !preg->re_prog || !string) return REG_NOMATCH;
     const struct prog *pr = preg->re_prog;
 
-    int nslots = 2 * (pr->ngroups + 1);
+    // Only the groups somebody asked for are followed.
+    int nslots = 2;
+    if (pmatch && nmatch > 1 && !(pr->cflags & REG_NOSUB))
+        nslots = 2 * (int)(nmatch < (size_t)pr->ngroups + 1 ? nmatch : (size_t)pr->ngroups + 1);
     if (nslots > MAX_SLOTS) nslots = MAX_SLOTS;
 
     size_t base = 0, len;
@@ -707,19 +789,23 @@ int regexec(const regex_t *preg, const char *string,
     } else {
         len = strlen(string);
     }
+    size_t n = (size_t)pr->len;
     struct tlist a = {0}, b = {0};
-    a.t = calloc((size_t)pr->len, sizeof(struct thread));
-    b.t = calloc((size_t)pr->len, sizeof(struct thread));
-    a.seen = calloc((size_t)pr->len, sizeof(int));
-    b.seen = calloc((size_t)pr->len, sizeof(int));
-    int *stack = calloc((size_t)pr->len * 2 + 8, sizeof(int));
+    a.t = calloc(n, sizeof(struct thread));
+    b.t = calloc(n, sizeof(struct thread));
+    a.seen = calloc(n, sizeof(int));
+    b.seen = calloc(n, sizeof(int));
+    struct todo *stack = calloc(2 * n + 2, sizeof *stack);   // a state is visited once, and leaves two at most
     int caps[MAX_SLOTS];
     if (!a.t || !b.t || !a.seen || !b.seen || !stack) {
         free(a.t); free(b.t); free(a.seen); free(b.seen); free(stack);
         return REG_ESPACE;
     }
 
-    struct vm vm = { .prog = pr, .s = string, .len = len,
+    // A search going on from inside a line (REG_NOTBOL with REG_STARTEND)
+    // still sees the character it goes on after, as FreeBSD's does.
+    int before = base > 0 && (eflags & REG_NOTBOL) ? char_before(string - base, base) : -1;
+    struct vm vm = { .prog = pr, .s = string, .len = len, .before = before,
                      .eflags = eflags, .nslots = nslots, .stack = stack };
 
     int matched = 0;
@@ -730,7 +816,8 @@ int regexec(const regex_t *preg, const char *string,
     clist->n = 0; clist->gen = 1;
     nlist->gen = 1;
 
-    for (size_t sp = 0; ; sp++) {
+    int step;
+    for (size_t sp = 0; ; sp += (size_t)step) {
         // A new start position is only worth trying while nothing has
         // matched yet. Once something has, every later start is further
         // right and cannot be leftmost -- which is what makes the
@@ -745,19 +832,20 @@ int regexec(const regex_t *preg, const char *string,
 
         nlist->n = 0;
         nlist->gen++;
-        int ch = (sp < len) ? (unsigned char)string[sp] : -1;
+        step = 1;
+        int64_t ch = sp < len ? (int64_t)char_at(string + sp, len - sp, &step) : -1;
 
         for (int i = 0; i < clist->n; i++) {
             struct thread *th = &clist->t[i];
             const struct inst *in = &pr->code[th->pc];
             switch (in->op) {
             case I_CHAR:
-                if (ch >= 0 && (uint8_t)ch == in->ch)
-                    addthread(&vm, nlist, th->pc + 1, th->caps, sp + 1);
+                if (ch == in->x)
+                    addthread(&vm, nlist, th->pc + 1, th->caps, sp + (size_t)step);
                 break;
             case I_CLASS:
-                if (ch >= 0 && bit_get(pr->classes[in->cls], ch))
-                    addthread(&vm, nlist, th->pc + 1, th->caps, sp + 1);
+                if (ch >= 0 && in_class(pr, &pr->classes[in->cls], (uint32_t)ch))
+                    addthread(&vm, nlist, th->pc + 1, th->caps, sp + (size_t)step);
                 break;
             case I_MATCH:
                 // Leftmost-longest: a match starting earlier always
@@ -798,7 +886,7 @@ static const char *ERRTEXT[] = {
     [REG_ECOLLATE] = "invalid collating element",
     [REG_ECTYPE]   = "invalid character class name",
     [REG_EESCAPE]  = "trailing backslash",
-    [REG_ESUBREG]  = "invalid back reference",
+    [REG_ESUBREG]  = "a back-reference (\\1) in a pattern is not supported",
     [REG_EBRACK]   = "unmatched [",
     [REG_EPAREN]   = "unmatched ( or )",
     [REG_EBRACE]   = "unmatched { or }",

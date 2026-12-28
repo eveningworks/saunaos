@@ -138,24 +138,18 @@ static int make_plain(struct pager *p, const char *raw, int n) {
     return o;
 }
 
-// Is this byte the second or a later one of a UTF-8 character?
-static int in_char(char c) { return ((unsigned char)c & 0xC0) == 0x80; }
-
 // The first match in p->plain at or after `from`. An EMPTY match (`x*`)
-// is no place to go to and nothing to mark. The engine matches BYTES, so
-// `.` may take half an "ä": a match is widened to whole characters.
+// is no place to go to and nothing to mark, and is stepped over by a whole
+// character, or the search would go on from the middle of an "ä".
 static int next_match(struct pager *p, int n, int from, int *s, int *e) {
     while (from < n) {
         regmatch_t m = { from, n };
         if (regexec(&p->re, p->plain, 1, &m, REG_STARTEND | (from ? REG_NOTBOL : 0)) != 0) return 0;
         *s = (int)m.rm_so;
         *e = (int)m.rm_eo;
-        if (*e > *s) {
-            while (*s > from && in_char(p->plain[*s])) --*s;
-            while (*e < n && in_char(p->plain[*e])) ++*e;
-            return 1;
-        }
-        from = *s + 1;
+        if (*e > *s) return 1;
+        if (*s >= n) return 0;
+        from = kutf8_next(p->plain, n, *s);
     }
     return 0;
 }
