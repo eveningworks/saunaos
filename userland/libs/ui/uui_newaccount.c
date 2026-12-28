@@ -21,13 +21,10 @@ void uui_newaccount_init(struct uui_newaccount *a) {
     uui_textbox_set_max(&a->name, 32);
     uui_segmented_init(&a->type, TYPES, 2, 0);
     uui_newpassword_init(&a->pw, "Password", "Confirm");
-    a->kids[0] = (struct uui_item){ .ops = &uui_textbox_ops, .widget = &a->full, .flags = UUI_FILL_W,
-                                    .name = "newacct_full" };
-    a->kids[1] = (struct uui_item){ .ops = &uui_textbox_ops, .widget = &a->name, .flags = UUI_FILL_W,
-                                    .name = "newacct_name" };
-    a->kids[2] = (struct uui_item){ .ops = &uui_segmented_ops, .widget = &a->type, .name = "newacct_type" };
-    a->kids[3] = (struct uui_item){ .ops = &uui_newpassword_ops, .widget = &a->pw, .flags = UUI_FILL_W,
-                                    .name = "newacct_password" };
+    a->kids[0] = (struct uui_item)UUI_ITEM(textbox, a->full, "newacct_full", .flags = UUI_FILL_W);
+    a->kids[1] = (struct uui_item)UUI_ITEM(textbox, a->name, "newacct_name", .flags = UUI_FILL_W);
+    a->kids[2] = (struct uui_item)UUI_ITEM(segmented, a->type, "newacct_type");
+    a->kids[3] = (struct uui_item)UUI_ITEM(newpassword, a->pw, "newacct_password", .flags = UUI_FILL_W);
 }
 
 void uui_newaccount_changed(struct uui_newaccount *a) {

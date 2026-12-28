@@ -20,8 +20,8 @@ void uui_expander_set_body(struct uui_expander *e, struct uui_item *items, int c
     // ONE PIXEL between rows, the hairline's, as uui_section's body.
     e->body = (struct uui_layout){ .dir = UUI_COLUMN, .items = items, .count = count,
                                    .gap = 1, .gap_unit = UUI_PX };
-    e->kid = (struct uui_item){ .ops = &uui_layout_ops, .widget = &e->body,
-                                .flags = UUI_FILL_W };
+    e->kid = (struct uui_item)UUI_ITEM(layout, e->body, 0,
+                                .flags = UUI_FILL_W);
 }
 
 static int shows_body(const struct uui_expander *e) { return e->open && e->body.count > 0; }

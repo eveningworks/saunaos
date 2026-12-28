@@ -46,7 +46,7 @@ static int put(struct uui_notelist *l, int i, const struct uui_note *n) {
         snprintf(l->chip[i], sizeof l->chip[i], "%s", KIND_WORD[n->kind]);
     else
         snprintf(l->chip[i], sizeof l->chip[i], "%s", n->area ? n->area : "");
-    l->items[i] = (struct uui_item){ .ops = &uui_para_ops, .widget = &l->para[i] };
+    l->items[i] = (struct uui_item)UUI_ITEM(para, l->para[i], 0);
     return ok;
 }
 

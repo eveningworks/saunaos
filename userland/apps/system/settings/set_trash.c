@@ -69,10 +69,10 @@ int trash_emit_after(struct uui_item *out, int n, int i) {
     g_row.title = "What the bins hold now";
     g_row.desc = "";
     g_row.stacked = 1;
-    g_row.control = (struct uui_item){ .ops = &uui_custom_ops, .widget = &g_table,
-                                       .flags = UUI_FILL_W, .name = "trash_usage" };
-    out[n++] = (struct uui_item){ .ops = &uui_setting_row_ops, .widget = &g_row,
-                                  .flags = UUI_FILL_W, .name = "trash_card" };
+    g_row.control = (struct uui_item)UUI_ITEM(custom, g_table, "trash_usage",
+                                       .flags = UUI_FILL_W);
+    out[n++] = (struct uui_item)UUI_ITEM(setting_row, g_row, "trash_card",
+                                  .flags = UUI_FILL_W);
     return n;
 }
 

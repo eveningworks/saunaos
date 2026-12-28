@@ -286,18 +286,18 @@ void uui_wizard_init(struct uui_wizard *w, const struct uui_wizard_desc *d) {
 
     w->left_items[0] = (struct uui_item){ .ops = &RAIL_OPS, .widget = &w->rail,
                                           .flags = UUI_FILL_W | UUI_FILL_H, .name = "rail" };
-    w->left_items[1] = (struct uui_item){ .ops = &uui_button_ops, .widget = &w->skip,
-                                          .id = UUI_WIZARD_SKIP, .name = "skip",
-                                          .hidden = !d->skip };
+    w->left_items[1] = (struct uui_item)UUI_ITEM(button, w->skip, "skip",
+                                          .id = UUI_WIZARD_SKIP,
+                                          .hidden = !d->skip);
     w->left = (struct uui_layout){ .dir = UUI_COLUMN, .items = w->left_items, .count = 2,
                                    .margin = ugfx_char_w() * 2, .gap = ugfx_char_h() };
 
-    w->body_items[0] = (struct uui_item){ .ops = &uui_label_ops, .widget = &w->count_l,
-                                          .flags = UUI_FILL_W, .name = "count" };
-    w->body_items[1] = (struct uui_item){ .ops = &uui_label_ops, .widget = &w->title_l,
-                                          .flags = UUI_FILL_W, .name = "title" };
-    w->body_items[2] = (struct uui_item){ .ops = &uui_label_ops, .widget = &w->note_l,
-                                          .flags = UUI_FILL_W, .name = "note" };
+    w->body_items[0] = (struct uui_item)UUI_ITEM(label, w->count_l, "count",
+                                          .flags = UUI_FILL_W);
+    w->body_items[1] = (struct uui_item)UUI_ITEM(label, w->title_l, "title",
+                                          .flags = UUI_FILL_W);
+    w->body_items[2] = (struct uui_item)UUI_ITEM(label, w->note_l, "note",
+                                          .flags = UUI_FILL_W);
     for (int i = 0; i < w->d.count; i++) {
         w->page_items[i] = w->d.steps[i].page;
         w->page_items[i].flags = UUI_FILL_W | UUI_FILL_H;
@@ -312,37 +312,37 @@ void uui_wizard_init(struct uui_wizard *w, const struct uui_wizard_desc *d) {
     // Asks for the page's full height (capped at it), so a wizard sized
     // from its natural size opens as tall as before, not ten rows.
     uui_scrollview_set_preferred_rows(&w->scroll, 10000);
-    w->body_items[3] = (struct uui_item){ .ops = &uui_scrollview_ops, .widget = &w->scroll,
-                                          .flags = UUI_FILL_W | UUI_FILL_H, .name = "page" };
+    w->body_items[3] = (struct uui_item)UUI_ITEM(scrollview, w->scroll, "page",
+                                          .flags = UUI_FILL_W | UUI_FILL_H);
     w->body = (struct uui_layout){ .dir = UUI_COLUMN, .items = w->body_items, .count = 4,
                                    .margin = page_pad(), .gap = ugfx_char_h() / 2 };
 
-    w->bar_items[0] = (struct uui_item){ .ops = &uui_label_ops, .widget = &w->spacer,
-                                         .flags = UUI_FILL_W };
-    w->bar_items[1] = (struct uui_item){ .ops = &uui_button_ops, .widget = &w->back,
-                                         .id = UUI_WIZARD_BACK, .name = "back" };
-    w->bar_items[2] = (struct uui_item){ .ops = &uui_button_ops, .widget = &w->next,
-                                         .id = UUI_WIZARD_NEXT, .name = "next" };
+    w->bar_items[0] = (struct uui_item)UUI_ITEM(label, w->spacer, 0,
+                                         .flags = UUI_FILL_W);
+    w->bar_items[1] = (struct uui_item)UUI_ITEM(button, w->back, "back",
+                                         .id = UUI_WIZARD_BACK);
+    w->bar_items[2] = (struct uui_item)UUI_ITEM(button, w->next, "next",
+                                         .id = UUI_WIZARD_NEXT);
     w->bar = (struct uui_layout){ .dir = UUI_ROW, .items = w->bar_items, .count = 3,
                                   .margin = ugfx_char_w() * 2 };
 
-    w->main_items[0] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &w->body,
-                                          .flags = UUI_FILL_W | UUI_FILL_H };
-    w->main_items[1] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &w->bar,
-                                          .flags = UUI_FILL_W };
+    w->main_items[0] = (struct uui_item)UUI_ITEM(layout, w->body, 0,
+                                          .flags = UUI_FILL_W | UUI_FILL_H);
+    w->main_items[1] = (struct uui_item)UUI_ITEM(layout, w->bar, 0,
+                                          .flags = UUI_FILL_W);
     w->main = (struct uui_layout){ .dir = UUI_COLUMN, .items = w->main_items, .count = 2,
                                    .margin = 1, .gap = 1 };
 
-    w->root_items[0] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &w->left,
-                                          .flags = UUI_FILL_H, .main_size = rail_w() };
-    w->root_items[1] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &w->main,
-                                          .flags = UUI_FILL_W | UUI_FILL_H };
+    w->root_items[0] = (struct uui_item)UUI_ITEM(layout, w->left, 0,
+                                          .flags = UUI_FILL_H, .main_size = rail_w());
+    w->root_items[1] = (struct uui_item)UUI_ITEM(layout, w->main, 0,
+                                          .flags = UUI_FILL_W | UUI_FILL_H);
     w->root = (struct uui_layout){ .dir = UUI_ROW, .items = w->root_items, .count = 2,
                                    .margin = 1, .gap = 1 };
-    w->inner = (struct uui_item){ .ops = &uui_layout_ops, .widget = &w->root,
-                                  .flags = UUI_FILL_W | UUI_FILL_H };
-    w->self_item = (struct uui_item){ .ops = &uui_wizard_ops, .widget = w,
-                                      .flags = UUI_FILL_W | UUI_FILL_H, .name = "wizard" };
+    w->inner = (struct uui_item)UUI_ITEM(layout, w->root, 0,
+                                  .flags = UUI_FILL_W | UUI_FILL_H);
+    w->self_item = (struct uui_item)UUI_ITEM(wizard, *w, "wizard",
+                                      .flags = UUI_FILL_W | UUI_FILL_H);
     show(w, 0);
 }
 

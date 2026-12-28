@@ -22,17 +22,17 @@ enum { W_USE = 1, W_NONE, W_CANCEL, W_QUERY, W_VIEW, W_LIST };
 static struct uapp_window *g_win;
 static struct uui_textbox g_query;
 static struct uui_choicelist g_list;
-static struct uui_item g_list_item[1] = { { .ops = &uui_choicelist_ops, .widget = &g_list, .id = W_LIST, .name = "game_list",
-                                            .flags = UUI_FILL_W } };
+static struct uui_item g_list_item[1] = { UUI_ITEM(choicelist, g_list, "game_list", .id = W_LIST,
+                                            .flags = UUI_FILL_W) };
 static struct uui_layout g_list_layout = { .dir = UUI_COLUMN, .items = g_list_item, .count = 1 };
 static struct uui_scrollview g_view;
 static struct uui_button g_use, g_none, g_cancel;
 static struct uui_item g_items[] = {
-    { .ops = &uui_textbox_ops,    .widget = &g_query,  .id = W_QUERY,  .name = "game_query" },
-    { .ops = &uui_scrollview_ops, .widget = &g_view,   .id = W_VIEW,   .name = "game_view" },
-    { .ops = &uui_button_ops,     .widget = &g_use,    .id = W_USE,    .name = "game_use" },
-    { .ops = &uui_button_ops,     .widget = &g_none,   .id = W_NONE,   .name = "game_none" },
-    { .ops = &uui_button_ops,     .widget = &g_cancel, .id = W_CANCEL, .name = "game_cancel" },
+    UUI_ITEM(textbox, g_query, "game_query", .id = W_QUERY),
+    UUI_ITEM(scrollview, g_view, "game_view", .id = W_VIEW),
+    UUI_ITEM(button, g_use, "game_use", .id = W_USE),
+    UUI_ITEM(button, g_none, "game_none", .id = W_NONE),
+    UUI_ITEM(button, g_cancel, "game_cancel", .id = W_CANCEL),
 };
 static struct uui_focusable g_ring[5];
 static struct uui_focus g_focus;

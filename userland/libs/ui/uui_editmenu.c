@@ -31,9 +31,7 @@ static int g_target_id;
 static int g_inited;
 static int g_clip_text;   // read once at open: the flags run every draw
 
-static struct uui_item g_item = {
-    .ops = &uui_menubar_ops, .widget = &g_menu, .id = UUI_EDITMENU_ID, .name = "editmenu",
-};
+static struct uui_item g_item = UUI_ITEM(menubar, g_menu, "editmenu", .id = UUI_EDITMENU_ID);
 
 struct uui_item *uui_editmenu_item(void) { return &g_item; }
 

@@ -178,21 +178,21 @@ static const struct uui_builder_name MENU_NAMES[] = {
 // asked first; the dialog LAST: an open one is on top, and the router
 // asks the last item first.
 static struct uui_item g_widgets[] = {
-    { .ops = &uui_menubar_ops,   .widget = &g_menu,    .id = ID_MENU,    .name = "menu" },
-    { .ops = &uui_toolbar_ops,   .widget = &g_tb,      .id = ID_TOOLBAR, .name = "toolbar" },
-    { .ops = &uui_segmented_ops, .widget = &g_view,    .id = ID_VIEW,    .name = "view" },
-    { .ops = &uui_textbox_ops,   .widget = &g_filter,  .id = ID_FILTER,  .name = "filter" },
-    { .ops = &uui_tree_ops,      .widget = &g_tree,    .id = ID_TREE,    .name = "tree" },
-    { .ops = &uui_splitter_ops,  .widget = &g_split,   .id = ID_SPLIT,   .name = "split" },
-    { .ops = &uui_props_ops,     .widget = &g_props,   .id = ID_PROPS,   .name = "props" },
-    { .ops = &uui_clip_ops,      .widget = &g_fmt_clip, .name = "sndfmt_clip", .hidden = 1 },
-    { .ops = &uui_clip_ops,      .widget = &g_net_clip, .name = "netadapter_clip", .hidden = 1 },
-    { .ops = &uui_dropdown_ops,  .widget = &g_mods,    .id = ID_MODS,    .name = "mods",   .hidden = 1 },
-    { .ops = &uui_button_ops,    .widget = &g_load,    .id = ID_LOAD,    .name = "load",   .hidden = 1 },
-    { .ops = &uui_button_ops,    .widget = &g_unload,  .id = ID_UNLOAD,  .name = "unload", .hidden = 1 },
-    { .ops = &uui_checkbox_ops,  .widget = &g_keep,    .id = ID_KEEP,    .name = "keep" },
-    { .ops = &uui_statusbar_ops, .widget = &g_status,  .id = ID_STATUS,  .name = "status" },
-    { .ops = &uui_dialog_ops,    .widget = &g_ask,     .id = ID_ASK,     .name = "ask" },
+    UUI_ITEM(menubar, g_menu, "menu", .id = ID_MENU),
+    UUI_ITEM(toolbar, g_tb, "toolbar", .id = ID_TOOLBAR),
+    UUI_ITEM(segmented, g_view, "view", .id = ID_VIEW),
+    UUI_ITEM(textbox, g_filter, "filter", .id = ID_FILTER),
+    UUI_ITEM(tree, g_tree, "tree", .id = ID_TREE),
+    UUI_ITEM(splitter, g_split, "split", .id = ID_SPLIT),
+    UUI_ITEM(props, g_props, "props", .id = ID_PROPS),
+    UUI_ITEM(clip, g_fmt_clip, "sndfmt_clip", .hidden = 1),
+    UUI_ITEM(clip, g_net_clip, "netadapter_clip", .hidden = 1),
+    UUI_ITEM(dropdown, g_mods, "mods", .id = ID_MODS, .hidden = 1),
+    UUI_ITEM(button, g_load, "load", .id = ID_LOAD, .hidden = 1),
+    UUI_ITEM(button, g_unload, "unload", .id = ID_UNLOAD, .hidden = 1),
+    UUI_ITEM(checkbox, g_keep, "keep", .id = ID_KEEP),
+    UUI_ITEM(statusbar, g_status, "status", .id = ID_STATUS),
+    UUI_ITEM(dialog, g_ask, "ask", .id = ID_ASK),
 };
 
 // The ring is REBUILT when the pane's controls come and go: the Format
@@ -1198,10 +1198,8 @@ int main(void) {
 
     uui_sndformat_init(&g_fmt, ID_SNDFMT);
     uui_netadapter_init(&g_net, ID_NETADP);
-    uui_clip_init(&g_fmt_clip, (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_fmt.col,
-                                                  .name = "sndfmt" });
-    uui_clip_init(&g_net_clip, (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_net.col,
-                                                  .name = "netadapter" });
+    uui_clip_init(&g_fmt_clip, (struct uui_item)UUI_ITEM(layout, g_fmt.col, "sndfmt"));
+    uui_clip_init(&g_net_clip, (struct uui_item)UUI_ITEM(layout, g_net.col, "netadapter"));
     build_focus();
 
     struct uapp_desc desc = {

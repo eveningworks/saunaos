@@ -1370,12 +1370,10 @@ struct uapp_window *uui_filedialog_open(struct uapp *a, struct uui_filedialog *f
 
     // --- the widgets, in drawing order (layout() places them) ----------
     struct uui_item *it = fd->items;
-    it[W_NAV]    = (struct uui_item){ .ops = &uui_toolbar_ops, .widget = &fd->nav, .id = ID_NAV, .name = "nav" };
-    it[W_PATH]   = (struct uui_item){ .ops = &uui_pathbar_ops, .widget = &fd->path, .id = ID_PATH, .name = "path" };
-    it[W_SEARCH] = (struct uui_item){ .ops = &uui_textbox_ops, .widget = &fd->search, .id = ID_SEARCH,
-                                      .name = "search", .hidden = 1 };
-    it[W_TOOLS]  = (struct uui_item){ .ops = &uui_toolbar_ops, .widget = &fd->tools, .id = ID_TOOLS,
-                                      .name = "tools" };
+    it[W_NAV]    = (struct uui_item)UUI_ITEM(toolbar, fd->nav, "nav", .id = ID_NAV);
+    it[W_PATH]   = (struct uui_item)UUI_ITEM(pathbar, fd->path, "path", .id = ID_PATH);
+    it[W_SEARCH] = (struct uui_item)UUI_ITEM(textbox, fd->search, "search", .id = ID_SEARCH, .hidden = 1);
+    it[W_TOOLS]  = (struct uui_item)UUI_ITEM(toolbar, fd->tools, "tools", .id = ID_TOOLS);
     g_places_ops = uui_tree_ops;
     g_places_ops.key = places_key;
     g_search_ops = uui_textbox_focus_ops;
@@ -1383,30 +1381,22 @@ struct uapp_window *uui_filedialog_open(struct uapp *a, struct uui_filedialog *f
     g_enter_taken = 0;
     it[W_PLACES] = (struct uui_item){ .ops = &g_places_ops, .widget = &fd->tree, .id = ID_PLACES,
                                       .name = "places" };
-    it[W_VIEW]   = (struct uui_item){ .ops = &uui_fileview_ops, .widget = &fd->view, .id = ID_VIEW,
-                                      .name = "view" };
-    it[W_NOTE]   = (struct uui_item){ .ops = &uui_label_ops, .widget = &fd->note, .name = "note" };
-    it[W_UNDO]   = (struct uui_item){ .ops = &uui_button_ops, .widget = &fd->undo, .id = ID_UNDO,
-                                      .name = "undo" };
-    it[W_NAMELABEL] = (struct uui_item){ .ops = &uui_label_ops, .widget = &fd->name_label,
-                                         .name = "namelabel" };
-    it[W_NAME]   = (struct uui_item){ .ops = &uui_textbox_ops, .widget = &fd->name, .id = ID_NAME,
-                                      .name = "name" };
+    it[W_VIEW]   = (struct uui_item)UUI_ITEM(fileview, fd->view, "view", .id = ID_VIEW);
+    it[W_NOTE]   = (struct uui_item)UUI_ITEM(label, fd->note, "note");
+    it[W_UNDO]   = (struct uui_item)UUI_ITEM(button, fd->undo, "undo", .id = ID_UNDO);
+    it[W_NAMELABEL] = (struct uui_item)UUI_ITEM(label, fd->name_label, "namelabel");
+    it[W_NAME]   = (struct uui_item)UUI_ITEM(textbox, fd->name, "name", .id = ID_NAME);
     // THE TYPE ROW IS HIDDEN WHEN THERE ARE NO FILTERS rather than
     // absent: a combo with nothing in it is a control that reads as
     // broken, and an app that opens anything has no types to offer.
-    it[W_TYPELABEL] = (struct uui_item){ .ops = &uui_label_ops, .widget = &fd->type_label,
-                                         .name = "typelabel", .hidden = fd->filter_count == 0 };
-    it[W_TYPE]   = (struct uui_item){ .ops = &uui_dropdown_ops, .widget = &fd->type, .id = ID_TYPE,
-                                      .name = "type", .hidden = fd->filter_count == 0 };
-    it[W_OK]     = (struct uui_item){ .ops = &uui_button_ops, .widget = &fd->ok, .id = ID_OK, .name = "ok" };
-    it[W_CANCEL] = (struct uui_item){ .ops = &uui_button_ops, .widget = &fd->cancel, .id = ID_CANCEL,
-                                      .name = "cancel" };
+    it[W_TYPELABEL] = (struct uui_item)UUI_ITEM(label, fd->type_label, "typelabel", .hidden = fd->filter_count == 0);
+    it[W_TYPE]   = (struct uui_item)UUI_ITEM(dropdown, fd->type, "type", .id = ID_TYPE, .hidden = fd->filter_count == 0);
+    it[W_OK]     = (struct uui_item)UUI_ITEM(button, fd->ok, "ok", .id = ID_OK);
+    it[W_CANCEL] = (struct uui_item)UUI_ITEM(button, fd->cancel, "cancel", .id = ID_CANCEL);
     // THE OVERLAYS COME LAST: the question is a modal over the window, so
     // it is the last of all (ui/uui_dialog.h).
-    it[W_MENU]   = (struct uui_item){ .ops = &uui_menubar_ops, .widget = &fd->menu, .id = ID_CTX,
-                                      .name = "ctxmenu" };
-    it[W_ASK]    = (struct uui_item){ .ops = &uui_dialog_ops, .widget = &fd->ask, .id = ID_ASK, .name = "ask" };
+    it[W_MENU]   = (struct uui_item)UUI_ITEM(menubar, fd->menu, "ctxmenu", .id = ID_CTX);
+    it[W_ASK]    = (struct uui_item)UUI_ITEM(dialog, fd->ask, "ask", .id = ID_ASK);
     set_note(fd, "", 0);
 
     // Tab order: the bar first, then the column and the list, then the

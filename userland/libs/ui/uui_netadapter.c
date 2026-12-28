@@ -26,38 +26,38 @@ void uui_netadapter_init(struct uui_netadapter *n, int id_base) {
     uui_dropdown_set_items(&n->mod_dd, n->mod_ptr, 4);
     uui_setting_row_init(&n->speed_r, "Link speed",
                          "The rates the card offers when it negotiates with the switch.",
-                         (struct uui_item){ .ops = &uui_dropdown_ops, .widget = &n->speed_dd,
-                                            .id = id_base + ID_SPEED, .name = "netadapter_speed" });
+                         (struct uui_item)UUI_ITEM(dropdown, n->speed_dd, "netadapter_speed",
+                                            .id = id_base + ID_SPEED));
     uui_setting_row_init(&n->eee_r, "Energy Efficient Ethernet", n->eee_desc,
-                         (struct uui_item){ .ops = &uui_switch_ops, .widget = &n->eee_sw,
-                                            .id = id_base + ID_EEE, .name = "netadapter_eee" });
+                         (struct uui_item)UUI_ITEM(switch, n->eee_sw, "netadapter_eee",
+                                            .id = id_base + ID_EEE));
     uui_setting_row_init(&n->flow_r, "Flow control",
                          "Pause frames when a buffer on either side fills.",
-                         (struct uui_item){ .ops = &uui_dropdown_ops, .widget = &n->flow_dd,
-                                            .id = id_base + ID_FLOW, .name = "netadapter_flow" });
+                         (struct uui_item)UUI_ITEM(dropdown, n->flow_dd, "netadapter_flow",
+                                            .id = id_base + ID_FLOW));
     uui_setting_row_init(&n->mod_r, "Interrupt moderation",
                          "Fewer interrupts for less CPU, at the cost of a little latency.",
-                         (struct uui_item){ .ops = &uui_dropdown_ops, .widget = &n->mod_dd,
-                                            .id = id_base + ID_MOD, .name = "netadapter_mod" });
+                         (struct uui_item)UUI_ITEM(dropdown, n->mod_dd, "netadapter_mod",
+                                            .id = id_base + ID_MOD));
 }
 
 static void build(struct uui_netadapter *n) {
     uint32_t c = n->loaded ? (uint32_t)n->d.link_caps : 0;
-    n->foot_it[0] = (struct uui_item){ .ops = &uui_button_ops, .widget = &n->reset_b,
-                                       .id = n->id_base + ID_RESET, .name = "netadapter_reset",
-                                       .hidden = !c };
-    n->foot_it[1] = (struct uui_item){ .ops = &uui_label_ops, .widget = &n->note_l,
-                                       .flags = UUI_FILL_W, .name = "netadapter_note" };
+    n->foot_it[0] = (struct uui_item)UUI_ITEM(button, n->reset_b, "netadapter_reset",
+                                       .id = n->id_base + ID_RESET,
+                                       .hidden = !c);
+    n->foot_it[1] = (struct uui_item)UUI_ITEM(label, n->note_l, "netadapter_note",
+                                       .flags = UUI_FILL_W);
     n->foot = (struct uui_layout){ .dir = UUI_ROW, .items = n->foot_it, .count = 2 };
-    n->col_it[0] = (struct uui_item){ .ops = &uui_setting_row_ops, .widget = &n->speed_r,
-                                      .flags = UUI_FILL_W, .hidden = !(c & NET_LINK_RATES) };
-    n->col_it[1] = (struct uui_item){ .ops = &uui_setting_row_ops, .widget = &n->eee_r,
-                                      .flags = UUI_FILL_W, .hidden = !(c & NET_LINK_EEE) };
-    n->col_it[2] = (struct uui_item){ .ops = &uui_setting_row_ops, .widget = &n->flow_r,
-                                      .flags = UUI_FILL_W, .hidden = !(c & NET_LINK_FLOW) };
-    n->col_it[3] = (struct uui_item){ .ops = &uui_setting_row_ops, .widget = &n->mod_r,
-                                      .flags = UUI_FILL_W, .hidden = !(c & NET_LINK_MODERATION) };
-    n->col_it[4] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &n->foot, .flags = UUI_FILL_W };
+    n->col_it[0] = (struct uui_item)UUI_ITEM(setting_row, n->speed_r, 0,
+                                      .flags = UUI_FILL_W, .hidden = !(c & NET_LINK_RATES));
+    n->col_it[1] = (struct uui_item)UUI_ITEM(setting_row, n->eee_r, 0,
+                                      .flags = UUI_FILL_W, .hidden = !(c & NET_LINK_EEE));
+    n->col_it[2] = (struct uui_item)UUI_ITEM(setting_row, n->flow_r, 0,
+                                      .flags = UUI_FILL_W, .hidden = !(c & NET_LINK_FLOW));
+    n->col_it[3] = (struct uui_item)UUI_ITEM(setting_row, n->mod_r, 0,
+                                      .flags = UUI_FILL_W, .hidden = !(c & NET_LINK_MODERATION));
+    n->col_it[4] = (struct uui_item)UUI_ITEM(layout, n->foot, 0, .flags = UUI_FILL_W);
     n->col = (struct uui_layout){ .dir = UUI_COLUMN, .items = n->col_it, .count = 5 };
 }
 
@@ -109,7 +109,7 @@ void uui_netadapter_load(struct uui_netadapter *n, const struct query_netdev *d)
 
 struct uui_item uui_netadapter_item(struct uui_netadapter *n) {
     if (!n->col.items) build(n);
-    return (struct uui_item){ .ops = &uui_layout_ops, .widget = &n->col, .flags = UUI_FILL_W };
+    return (struct uui_item)UUI_ITEM(layout, n->col, 0, .flags = UUI_FILL_W);
 }
 
 int uui_netadapter_rows(struct uui_netadapter *n, struct uui_item *out) {

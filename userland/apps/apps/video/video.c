@@ -254,15 +254,15 @@ static const struct uui_widget_ops pill_ops = {
 // The routed widgets, in PAINT ORDER. `.name` is what the layout log
 // reports each as.
 static struct uui_item g_widgets[] = {
-    { .ops = &uui_menubar_ops,    .widget = &g_menu, .id = ID_MENU,      .name = "menu" },
-    { .ops = &uui_toolbar_ops,    .widget = &g_tb,   .id = ID_TOOLBAR,   .name = "toolbar" },
-    { .ops = &uui_video_ops,      .widget = &g_vid,  .id = ID_VIDEO,     .name = "video" },
-    { .ops = &uui_medialist_ops,  .widget = &g_list, .id = ID_LIST,      .name = "list",
-      .flags = UUI_TRACK_HOVER },
+    UUI_ITEM(menubar, g_menu, "menu", .id = ID_MENU),
+    UUI_ITEM(toolbar, g_tb, "toolbar", .id = ID_TOOLBAR),
+    UUI_ITEM(video, g_vid, "video", .id = ID_VIDEO),
+    UUI_ITEM(medialist, g_list, "list", .id = ID_LIST,
+      .flags = UUI_TRACK_HOVER),
     { .ops = &pill_ops,           .widget = &g_pill, .id = ID_PILL,      .name = "pill" },
-    { .ops = &uui_scale_ops,      .widget = &g_pos,  .id = ID_POS,       .name = "pos" },
-    { .ops = &uui_scale_ops,      .widget = &g_vol,  .id = ID_VOL,       .name = "vol" },
-    { .ops = &uui_transport_ops,  .widget = &g_tp,   .id = ID_TRANSPORT, .name = "transport" },
+    UUI_ITEM(scale, g_pos, "pos", .id = ID_POS),
+    UUI_ITEM(scale, g_vol, "vol", .id = ID_VOL),
+    UUI_ITEM(transport, g_tp, "transport", .id = ID_TRANSPORT),
 };
 #define W_MENU 0
 #define W_TB   1

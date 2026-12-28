@@ -168,23 +168,23 @@ void uui_sizepick_init(struct uui_sizepick *p, int id_base,
     p->h_l = (struct uui_custom){ .w = lw, .h = utheme_control_h(), .draw = draw_text, .state = (void *)"Height" };
     uui_spinbox_init(&p->wbox, w, 1, max, 1, "px");
     uui_spinbox_init(&p->hbox, h, 1, max, 1, "px");
-    p->w_it[0] = (struct uui_item){ .ops = &uui_custom_ops, .widget = &p->w_l };
-    p->w_it[1] = (struct uui_item){ .ops = &uui_spinbox_ops, .widget = &p->wbox, .id = id_base + ID_W, .name = "width" };
-    p->h_it[0] = (struct uui_item){ .ops = &uui_custom_ops, .widget = &p->h_l };
-    p->h_it[1] = (struct uui_item){ .ops = &uui_spinbox_ops, .widget = &p->hbox, .id = id_base + ID_H, .name = "height" };
+    p->w_it[0] = (struct uui_item)UUI_ITEM(custom, p->w_l, 0);
+    p->w_it[1] = (struct uui_item)UUI_ITEM(spinbox, p->wbox, "width", .id = id_base + ID_W);
+    p->h_it[0] = (struct uui_item)UUI_ITEM(custom, p->h_l, 0);
+    p->h_it[1] = (struct uui_item)UUI_ITEM(spinbox, p->hbox, "height", .id = id_base + ID_H);
     p->w_row = (struct uui_layout){ .dir = UUI_ROW, .items = p->w_it, .count = 2 };
     p->h_row = (struct uui_layout){ .dir = UUI_ROW, .items = p->h_it, .count = 2 };
-    p->side_it[0] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &p->w_row };
-    p->side_it[1] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &p->h_row };
+    p->side_it[0] = (struct uui_item)UUI_ITEM(layout, p->w_row, 0);
+    p->side_it[1] = (struct uui_item)UUI_ITEM(layout, p->h_row, 0);
     p->side = (struct uui_layout){ .dir = UUI_COLUMN, .items = p->side_it, .count = 2 };
     p->top_it[0] = (struct uui_item){ .ops = &cards_ops, .widget = &p->cards, .id = id_base + ID_CARDS, .name = "sizes" };
-    p->top_it[1] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &p->side };
+    p->top_it[1] = (struct uui_item)UUI_ITEM(layout, p->side, 0);
     p->top = (struct uui_layout){ .dir = UUI_ROW, .items = p->top_it, .count = 2 };
     p->selected = match(p, w, h);
 }
 
 struct uui_item uui_sizepick_item(struct uui_sizepick *p) {
-    return (struct uui_item){ .ops = &uui_layout_ops, .widget = &p->top, .flags = UUI_FILL_W };
+    return (struct uui_item)UUI_ITEM(layout, p->top, 0, .flags = UUI_FILL_W);
 }
 
 int uui_sizepick_focusables(struct uui_sizepick *p, struct uui_focusable *out, int max) {

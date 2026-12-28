@@ -82,12 +82,11 @@ int theme_emit_after(struct uui_item *out, int n, int i, struct uui_focusable *f
     struct uui_button *b[4] = { &g_customize, &g_saveas, &g_import, &g_delete };
     static const char *const NAMES[4] = { "theme_customize", "theme_saveas", "theme_import", "theme_delete" };
     for (int k = 0; k < 4; k++) {
-        g_row_items[k] = (struct uui_item){ .ops = &uui_button_ops, .widget = b[k], .id = b[k]->code,
-                                            .name = NAMES[k] };
+        g_row_items[k] = (struct uui_item)UUI_ITEM(button, *b[k], NAMES[k], .id = b[k]->code);
         focus[(*fc)++] = (struct uui_focusable){ b[k], &uui_button_ops };
     }
     g_row = (struct uui_layout){ .dir = UUI_ROW, .items = g_row_items, .count = 4 };
-    out[n++] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_row };
+    out[n++] = (struct uui_item)UUI_ITEM(layout, g_row, 0);
     return n;
 }
 

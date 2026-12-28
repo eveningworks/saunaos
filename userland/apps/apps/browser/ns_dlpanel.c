@@ -19,8 +19,7 @@ static int foot_h(void) { return ugfx_char_h() + 14; }
 void ns_dlpanel_init(struct ns_dlpanel *p, int list_id) {
     memset(p, 0, sizeof *p);
     uui_transfers_init(&p->list);
-    p->child = (struct uui_item){ .ops = &uui_transfers_ops, .widget = &p->list, .id = list_id,
-                                  .name = "downloads" };
+    p->child = (struct uui_item)UUI_ITEM(transfers, p->list, "downloads", .id = list_id);
 }
 
 static void place(struct ns_dlpanel *p, int right, int top, int bw, int bh) {

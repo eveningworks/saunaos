@@ -438,13 +438,13 @@ int uui_shortcuts_open(struct uapp *a, const struct uui_shortcuts_sheet *sh) {
     uui_shortcuts_init(&g_sw.sheet, sh->groups, sh->count);
     g_sw.sheet.bg = UUI_ROLE(field_bg);
     int nb = 0;
-    g_sw.body_items[nb++] = (struct uui_item){ .ops = &uui_shortcuts_ops, .widget = &g_sw.sheet,
-                                               .flags = UUI_FILL_W, .name = "shortcuts" };
+    g_sw.body_items[nb++] = (struct uui_item)UUI_ITEM(shortcuts, g_sw.sheet, "shortcuts",
+                                               .flags = UUI_FILL_W);
     if (g_sw.has_note) {
         g_sw.note.bg = UUI_ROLE(field_bg);
         g_sw.note.wrap_chars = 52;
-        g_sw.body_items[nb++] = (struct uui_item){ .ops = &uui_para_ops, .widget = &g_sw.note,
-                                                   .flags = UUI_FILL_W, .name = "note" };
+        g_sw.body_items[nb++] = (struct uui_item)UUI_ITEM(para, g_sw.note, "note",
+                                                   .flags = UUI_FILL_W);
     }
     // The note a rule's width below the sheet: a gap of two margins, the rule in its middle.
     g_sw.body = (struct uui_layout){ .dir = UUI_COLUMN, .items = g_sw.body_items, .count = nb, .gap = 2 * margin() };
@@ -453,12 +453,11 @@ int uui_shortcuts_open(struct uapp *a, const struct uui_shortcuts_sheet *sh) {
     uui_button_init(&g_sw.close, 0, 0, 0, 0, "Close", UUI_COLOR_UNSET, UUI_COLOR_UNSET, ID_CLOSE);
     g_sw.close.outlined = 1;
     uui_button_set_default(&g_sw.close, 1);
-    g_sw.foot_items[0] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_sw.spacer, .flags = UUI_FILL_W };
-    g_sw.foot_items[1] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_sw.close, .id = ID_CLOSE,
-                                            .name = "close" };
+    g_sw.foot_items[0] = (struct uui_item)UUI_ITEM(label, g_sw.spacer, 0, .flags = UUI_FILL_W);
+    g_sw.foot_items[1] = (struct uui_item)UUI_ITEM(button, g_sw.close, "close", .id = ID_CLOSE);
     g_sw.foot = (struct uui_layout){ .dir = UUI_ROW, .items = g_sw.foot_items, .count = 2, .gap = ugfx_px(8) };
-    g_sw.root_items[0] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_sw.body, .flags = UUI_FILL_W | UUI_FILL_H };
-    g_sw.root_items[1] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_sw.foot, .flags = UUI_FILL_W };
+    g_sw.root_items[0] = (struct uui_item)UUI_ITEM(layout, g_sw.body, 0, .flags = UUI_FILL_W | UUI_FILL_H);
+    g_sw.root_items[1] = (struct uui_item)UUI_ITEM(layout, g_sw.foot, 0, .flags = UUI_FILL_W);
     g_sw.root = (struct uui_layout){ .dir = UUI_COLUMN, .items = g_sw.root_items, .count = 2,
                                      .margin = margin(), .gap = 2 * margin() };
     g_sw.focusables[0] = (struct uui_focusable){ &g_sw.close, &uui_button_ops };

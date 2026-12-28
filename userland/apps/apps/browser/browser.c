@@ -1134,57 +1134,48 @@ int main(int argc, char **argv) {
     g_address.placeholder = "Type a web address or a path";
     uui_focus_init(&g_focus, g_focusables, (int)(sizeof g_focusables / sizeof g_focusables[0]));
 
-    ROW[0] = (struct uui_item){ .ops = &uui_toolbar_ops, .widget = &g_tools, .id = ID_TOOLS,
-                                .name = "tools" };
+    ROW[0] = (struct uui_item)UUI_ITEM(toolbar, g_tools, "tools", .id = ID_TOOLS);
     ns_addr_init(&g_addr, &g_address, ID_ADDRESS, "address");
     g_addr.show_star = 1;
     if (!new_tab()) return 1;   // after the address frame: showing a tab syncs it
     ROW[1] = (struct uui_item){ .ops = &ns_addr_ops, .widget = &g_addr, .id = ID_ADDRBAR,
                                 .name = "addressbar", .flags = UUI_FILL_W };
-    ROW[2] = (struct uui_item){ .ops = &uui_toolbar_ops, .widget = &g_tools_r, .id = ID_TOOLS_R,
-                                .name = "tools-right" };
+    ROW[2] = (struct uui_item)UUI_ITEM(toolbar, g_tools_r, "tools-right", .id = ID_TOOLS_R);
     ROW_L = (struct uui_layout){ .dir = UUI_ROW, .items = ROW, .count = 3, .gap = 4, .margin = 3 };
-    ITEMS[0] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &ROW_L, .flags = UUI_FILL_W };
+    ITEMS[0] = (struct uui_item)UUI_ITEM(layout, ROW_L, 0, .flags = UUI_FILL_W);
     uui_segmented_init(&g_side_tabs, SIDE_TABS, 2, NS_MARKS_BOOKMARKS);
     uui_textbox_init(&g_side_search, "");
     g_side_search.placeholder = "Search";
     uui_entrylist_init(&g_side_list, NULL);
-    SIDE[0] = (struct uui_item){ .ops = &uui_segmented_ops, .widget = &g_side_tabs, .id = ID_SIDE_TABS,
-                                 .name = "side-tabs" };
-    SIDE[1] = (struct uui_item){ .ops = &uui_textbox_ops, .widget = &g_side_search, .id = ID_SIDE_SEARCH,
-                                 .name = "side-search", .flags = UUI_FILL_W };
-    SIDE[2] = (struct uui_item){ .ops = &uui_entrylist_ops, .widget = &g_side_list, .id = ID_SIDE_LIST,
-                                 .name = "side-list", .flags = UUI_FILL_W | UUI_FILL_H };
+    SIDE[0] = (struct uui_item)UUI_ITEM(segmented, g_side_tabs, "side-tabs", .id = ID_SIDE_TABS);
+    SIDE[1] = (struct uui_item)UUI_ITEM(textbox, g_side_search, "side-search", .id = ID_SIDE_SEARCH, .flags = UUI_FILL_W);
+    SIDE[2] = (struct uui_item)UUI_ITEM(entrylist, g_side_list, "side-list", .id = ID_SIDE_LIST, .flags = UUI_FILL_W | UUI_FILL_H);
     SIDE_L = (struct uui_layout){ .dir = UUI_COLUMN, .items = SIDE, .count = 3, .gap = 6, .margin = 6 };
-    PAGE_ROW[0] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &SIDE_L, .flags = UUI_FILL_H,
-                                     .hidden = 1 };
+    PAGE_ROW[0] = (struct uui_item)UUI_ITEM(layout, SIDE_L, 0, .flags = UUI_FILL_H,
+                                     .hidden = 1);
     PAGE_ROW[1] = (struct uui_item){ .ops = &uui_webview_ops, .widget = active(), .id = ID_PAGE,
                                      .name = "page", .flags = UUI_FILL_W | UUI_FILL_H };
     PAGE_L = (struct uui_layout){ .dir = UUI_ROW, .items = PAGE_ROW, .count = 2, .margin = 1 };
-    ITEMS[1] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &PAGE_L,
-                                  .flags = UUI_FILL_W | UUI_FILL_H };
+    ITEMS[1] = (struct uui_item)UUI_ITEM(layout, PAGE_L, 0,
+                                  .flags = UUI_FILL_W | UUI_FILL_H);
     // Edge to edge: a margin of 0 means "the default", a character cell,
     // which framed the page in panel grey -- 1 is the least there is.
     ROOT_L = (struct uui_layout){ .dir = UUI_COLUMN, .items = ITEMS, .count = 2, .margin = 1 };
     // Drawn in this order and hit-tested in reverse: the menu's popup is
     // offered every press first anyway (an overlay), and the find bar
     // draws over the page and takes a press on it before the page does.
-    g_widgets[W_CTX] = (struct uui_item){ .ops = &uui_menubar_ops, .widget = &g_ctx, .id = ID_CTX,
-                                          .name = "menu" };
-    g_widgets[W_ROOT] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &ROOT_L };
-    g_widgets[W_FIND] = (struct uui_item){ .ops = &uui_findbar_ops, .widget = &g_find, .id = ID_FIND,
-                                           .name = "find", .hidden = 1 };
+    g_widgets[W_CTX] = (struct uui_item)UUI_ITEM(menubar, g_ctx, "menu", .id = ID_CTX);
+    g_widgets[W_ROOT] = (struct uui_item)UUI_ITEM(layout, ROOT_L, 0);
+    g_widgets[W_FIND] = (struct uui_item)UUI_ITEM(findbar, g_find, "find", .id = ID_FIND, .hidden = 1);
     g_widgets[W_CARD] = (struct uui_item){ .ops = &ns_card_ops, .widget = &g_card, .id = ID_CARD,
                                            .name = "card" };
-    g_widgets[W_ASK] = (struct uui_item){ .ops = &uui_permask_ops, .widget = &g_ask, .id = ID_ASK,
-                                          .name = "ask" };
+    g_widgets[W_ASK] = (struct uui_item)UUI_ITEM(permask, g_ask, "ask", .id = ID_ASK);
     ns_dlpanel_init(&g_dlp, ID_DLLIST);
     g_widgets[W_DLP] = (struct uui_item){ .ops = &ns_dlpanel_ops, .widget = &g_dlp, .id = ID_DLPANEL,
                                           .name = "dlpanel" };
     // LAST: a modal is offered every press first, and draws over all.
     uui_dialog_init(&g_dialog);
-    g_widgets[W_DIALOG] = (struct uui_item){ .ops = &uui_dialog_ops, .widget = &g_dialog, .id = ID_DIALOG,
-                                             .name = "dialog" };
+    g_widgets[W_DIALOG] = (struct uui_item)UUI_ITEM(dialog, g_dialog, "dialog", .id = ID_DIALOG);
     uui_menubar_init(&g_ctx, 0, 0);   // no bar of its own: open_below() supplies the rows
     uui_findbar_init(&g_find);
     g_find.pill = 1;

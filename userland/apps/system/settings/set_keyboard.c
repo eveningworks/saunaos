@@ -181,24 +181,24 @@ int kbd_emit_slot(struct uui_item *out, int n, int i, struct uui_focusable *focu
     if (i == s_active) return n;          // the taskbar's, not the page's
     if (i != s_list) return -1;
     int fid = g_slot[i].setting, at = n;
-    KB_BTNS[0] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_kb_add, .id = ID_KB_ADD, .name = "kb_add" };
-    KB_BTNS[1] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_kb_remove, .id = ID_KB_REMOVE, .name = "kb_remove" };
-    KB_BTNS[2] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_kb_gap, .flags = UUI_FILL_W };
-    KB_BTNS[3] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_kb_up, .id = ID_KB_UP, .name = "kb_up" };
-    KB_BTNS[4] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_kb_down, .id = ID_KB_DOWN, .name = "kb_down" };
+    KB_BTNS[0] = (struct uui_item)UUI_ITEM(button, g_kb_add, "kb_add", .id = ID_KB_ADD);
+    KB_BTNS[1] = (struct uui_item)UUI_ITEM(button, g_kb_remove, "kb_remove", .id = ID_KB_REMOVE);
+    KB_BTNS[2] = (struct uui_item)UUI_ITEM(label, g_kb_gap, 0, .flags = UUI_FILL_W);
+    KB_BTNS[3] = (struct uui_item)UUI_ITEM(button, g_kb_up, "kb_up", .id = ID_KB_UP);
+    KB_BTNS[4] = (struct uui_item)UUI_ITEM(button, g_kb_down, "kb_down", .id = ID_KB_DOWN);
     g_kb_btn_row = (struct uui_layout){ .dir = UUI_ROW, .items = KB_BTNS, .count = 5 };
     // Rows enough for the whole list: it is at most eight long.
     g_kb_list.h = (g_ncodes < 3 ? 3 : g_ncodes) * uui_listbox_row_h(&g_kb_list) + 4;
-    KB_COL[0] = (struct uui_item){ .ops = &uui_listbox_ops, .widget = &g_kb_list, .id = ID_KB_LIST,
-                                   .flags = UUI_FILL_W, .main_size = g_kb_list.h, .name = "kb_list" };
-    KB_COL[1] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_kb_btn_row, .flags = UUI_FILL_W };
+    KB_COL[0] = (struct uui_item)UUI_ITEM(listbox, g_kb_list, "kb_list", .id = ID_KB_LIST,
+                                   .flags = UUI_FILL_W, .main_size = g_kb_list.h);
+    KB_COL[1] = (struct uui_item)UUI_ITEM(layout, g_kb_btn_row, 0, .flags = UUI_FILL_W);
     g_kb_col = (struct uui_layout){ .dir = UUI_COLUMN, .items = KB_COL, .count = 2 };
     g_kb_row.title = g_label[fid];
     g_kb_row.desc = g_desc[fid];
     g_kb_row.stacked = 1;
-    g_kb_row.control = (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_kb_col, .flags = UUI_FILL_W };
-    out[n++] = (struct uui_item){ .ops = &uui_setting_row_ops, .widget = &g_kb_row,
-                                  .flags = UUI_FILL_W, .name = "kb_layouts" };
+    g_kb_row.control = (struct uui_item)UUI_ITEM(layout, g_kb_col, 0, .flags = UUI_FILL_W);
+    out[n++] = (struct uui_item)UUI_ITEM(setting_row, g_kb_row, "kb_layouts",
+                                  .flags = UUI_FILL_W);
     focus[(*nfocus)++] = (struct uui_focusable){ &g_kb_list, &uui_listbox_focus_ops };
     if (!g_kb_add.disabled) focus[(*nfocus)++] = (struct uui_focusable){ &g_kb_add, &uui_button_ops };
     if (!g_kb_remove.disabled) focus[(*nfocus)++] = (struct uui_focusable){ &g_kb_remove, &uui_button_ops };
@@ -214,20 +214,20 @@ int kbd_emit_after(struct uui_item *out, int n, int i, struct uui_focusable *foc
     int at = n;
     int kw = 0, kh = 0;
     uui_keymap_natural_size(&g_kb_view, &kw, &kh);
-    KB_TRY[0] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_kb_try_l };
-    KB_TRY[1] = (struct uui_item){ .ops = &uui_textbox_ops, .widget = &g_kb_try, .id = ID_KB_TRY,
-                                   .flags = UUI_FILL_W, .name = "kb_try" };
+    KB_TRY[0] = (struct uui_item)UUI_ITEM(label, g_kb_try_l, 0);
+    KB_TRY[1] = (struct uui_item)UUI_ITEM(textbox, g_kb_try, "kb_try", .id = ID_KB_TRY,
+                                   .flags = UUI_FILL_W);
     g_kb_try_row = (struct uui_layout){ .dir = UUI_ROW, .items = KB_TRY, .count = 2 };
-    KB_PCOL[0] = (struct uui_item){ .ops = &uui_keymap_ops, .widget = &g_kb_view, .flags = UUI_FILL_W,
-                                    .main_size = kh, .name = "kb_preview" };
-    KB_PCOL[1] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_kb_try_row, .flags = UUI_FILL_W };
+    KB_PCOL[0] = (struct uui_item)UUI_ITEM(keymap, g_kb_view, "kb_preview", .flags = UUI_FILL_W,
+                                    .main_size = kh);
+    KB_PCOL[1] = (struct uui_item)UUI_ITEM(layout, g_kb_try_row, 0, .flags = UUI_FILL_W);
     g_kb_pcol = (struct uui_layout){ .dir = UUI_COLUMN, .items = KB_PCOL, .count = 2 };
     g_kb_prev_row.title = g_kb_prev_title;
     g_kb_prev_row.desc = "Shift above, AltGr in blue; a dashed key is a dead key. Try it types with this layout";
     g_kb_prev_row.stacked = 1;
-    g_kb_prev_row.control = (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_kb_pcol, .flags = UUI_FILL_W };
-    out[n++] = (struct uui_item){ .ops = &uui_setting_row_ops, .widget = &g_kb_prev_row,
-                                  .flags = UUI_FILL_W, .name = "kb_preview_card" };
+    g_kb_prev_row.control = (struct uui_item)UUI_ITEM(layout, g_kb_pcol, 0, .flags = UUI_FILL_W);
+    out[n++] = (struct uui_item)UUI_ITEM(setting_row, g_kb_prev_row, "kb_preview_card",
+                                  .flags = UUI_FILL_W);
     focus[(*nfocus)++] = (struct uui_focusable){ &g_kb_try, &uui_textbox_ops };
     page_join(at, n, g_slot[i].section);
     return n;
@@ -335,15 +335,15 @@ static void kp_open(struct uapp *a) {
     uui_label_init(&g_kp_gap, "");
     kp_filter();
     int rh = uui_listbox_row_h(&g_kp_list);
-    KP[0] = (struct uui_item){ .ops = &uui_textbox_ops, .widget = &g_kp_find, .id = KP_FIND,
-                               .flags = UUI_FILL_W, .name = "kp_find" };
-    KP[1] = (struct uui_item){ .ops = &uui_listbox_ops, .widget = &g_kp_list, .id = KP_LIST,
-                               .flags = UUI_FILL_W, .main_size = rh * 8 + 4, .name = "kp_list" };
-    KP_BTNS[0] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_kp_gap, .flags = UUI_FILL_W };
-    KP_BTNS[1] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_kp_cancel, .id = KP_CANCEL, .name = "kp_cancel" };
-    KP_BTNS[2] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_kp_add, .id = KP_ADD, .name = "kp_add" };
+    KP[0] = (struct uui_item)UUI_ITEM(textbox, g_kp_find, "kp_find", .id = KP_FIND,
+                               .flags = UUI_FILL_W);
+    KP[1] = (struct uui_item)UUI_ITEM(listbox, g_kp_list, "kp_list", .id = KP_LIST,
+                               .flags = UUI_FILL_W, .main_size = rh * 8 + 4);
+    KP_BTNS[0] = (struct uui_item)UUI_ITEM(label, g_kp_gap, 0, .flags = UUI_FILL_W);
+    KP_BTNS[1] = (struct uui_item)UUI_ITEM(button, g_kp_cancel, "kp_cancel", .id = KP_CANCEL);
+    KP_BTNS[2] = (struct uui_item)UUI_ITEM(button, g_kp_add, "kp_add", .id = KP_ADD);
     g_kp_btn_row = (struct uui_layout){ .dir = UUI_ROW, .items = KP_BTNS, .count = 3 };
-    KP[2] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_kp_btn_row, .flags = UUI_FILL_W };
+    KP[2] = (struct uui_item)UUI_ITEM(layout, g_kp_btn_row, 0, .flags = UUI_FILL_W);
     g_kp_layout = (struct uui_layout){ .dir = UUI_COLUMN, .items = KP, .count = 3 };
     int nf = 0;
     KP_FOCUS[nf++] = (struct uui_focusable){ &g_kp_find, &uui_textbox_ops };

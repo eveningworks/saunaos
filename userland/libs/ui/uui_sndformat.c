@@ -35,34 +35,33 @@ static int caption_w(void) {
 
 static void build(struct uui_sndformat *s) {
     int cw = caption_w();
-    s->rate_row_it[0] = (struct uui_item){ .ops = &uui_label_ops, .widget = &s->rate_l, .main_size = cw };
-    s->rate_row_it[1] = (struct uui_item){ .ops = &uui_dropdown_ops, .widget = &s->rate_dd,
-                                           .id = s->id_base + ID_RATE, .name = "sndfmt_rate" };
+    s->rate_row_it[0] = (struct uui_item)UUI_ITEM(label, s->rate_l, 0, .main_size = cw);
+    s->rate_row_it[1] = (struct uui_item)UUI_ITEM(dropdown, s->rate_dd, "sndfmt_rate",
+                                           .id = s->id_base + ID_RATE);
     s->rate_row = (struct uui_layout){ .dir = UUI_ROW, .items = s->rate_row_it, .count = 2 };
 
     for (int i = 0; i < s->nallow; i++)
-        s->allow_grid_it[i] = (struct uui_item){ .ops = &uui_checkbox_ops, .widget = &s->allow[i],
-                                                 .id = s->id_base + ID_ALLOW + i,
-                                                 .name = s->allow_name[i] };
+        s->allow_grid_it[i] = (struct uui_item)UUI_ITEM(checkbox, s->allow[i], s->allow_name[i],
+                                                 .id = s->id_base + ID_ALLOW + i);
     // THREE ACROSS: a Device Manager pane is ~460 px, and a card with all
     // eleven rates (the G6) still makes only four rows.
     s->allow_grid = (struct uui_layout){ .dir = UUI_GRID, .cols = 3, .items = s->allow_grid_it,
                                          .count = s->nallow };
-    s->allow_row_it[0] = (struct uui_item){ .ops = &uui_label_ops, .widget = &s->allow_l, .main_size = cw };
-    s->allow_row_it[1] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &s->allow_grid };
+    s->allow_row_it[0] = (struct uui_item)UUI_ITEM(label, s->allow_l, 0, .main_size = cw);
+    s->allow_row_it[1] = (struct uui_item)UUI_ITEM(layout, s->allow_grid, 0);
     s->allow_row = (struct uui_layout){ .dir = UUI_ROW, .items = s->allow_row_it, .count = 2 };
 
-    s->bits_row_it[0] = (struct uui_item){ .ops = &uui_label_ops, .widget = &s->bits_l, .main_size = cw };
-    s->bits_row_it[1] = (struct uui_item){ .ops = &uui_dropdown_ops, .widget = &s->bits_dd,
-                                           .id = s->id_base + ID_BITS, .name = "sndfmt_bits" };
+    s->bits_row_it[0] = (struct uui_item)UUI_ITEM(label, s->bits_l, 0, .main_size = cw);
+    s->bits_row_it[1] = (struct uui_item)UUI_ITEM(dropdown, s->bits_dd, "sndfmt_bits",
+                                           .id = s->id_base + ID_BITS);
     s->bits_row = (struct uui_layout){ .dir = UUI_ROW, .items = s->bits_row_it, .count = 2 };
 
-    s->col_it[0] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &s->rate_row };
-    s->col_it[1] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &s->allow_row,
-                                      .hidden = !s->f.match || !s->nallow };
-    s->col_it[2] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &s->bits_row };
-    s->col_it[3] = (struct uui_item){ .ops = &uui_label_ops, .widget = &s->now_l,
-                                      .flags = UUI_FILL_W, .name = "sndfmt_now" };
+    s->col_it[0] = (struct uui_item)UUI_ITEM(layout, s->rate_row, 0);
+    s->col_it[1] = (struct uui_item)UUI_ITEM(layout, s->allow_row, 0,
+                                      .hidden = !s->f.match || !s->nallow);
+    s->col_it[2] = (struct uui_item)UUI_ITEM(layout, s->bits_row, 0);
+    s->col_it[3] = (struct uui_item)UUI_ITEM(label, s->now_l, "sndfmt_now",
+                                      .flags = UUI_FILL_W);
     s->col = (struct uui_layout){ .dir = UUI_COLUMN, .items = s->col_it, .count = 4 };
 }
 
@@ -152,7 +151,7 @@ void uui_sndformat_load(struct uui_sndformat *s, const struct query_sound *q) {
 
 struct uui_item uui_sndformat_item(struct uui_sndformat *s) {
     if (!s->col.items) build(s);
-    return (struct uui_item){ .ops = &uui_layout_ops, .widget = &s->col, .flags = UUI_FILL_W };
+    return (struct uui_item)UUI_ITEM(layout, s->col, 0, .flags = UUI_FILL_W);
 }
 
 int uui_sndformat_focusables(struct uui_sndformat *s, struct uui_focusable *out, int max) {

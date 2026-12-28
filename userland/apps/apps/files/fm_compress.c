@@ -27,7 +27,7 @@ static const char *const LEVELS[] = { "Store", "Fast", "Normal", "Best" };
 static const int LEVEL_VALUE[] = { 0, UDEFLATE_FAST, UDEFLATE_NORMAL, UDEFLATE_BEST };
 
 static struct uui_form g_form;
-static struct uui_item g_form_item = { .ops = &uui_form_ops, .widget = &g_form, .name = "compress" };
+static struct uui_item g_form_item = UUI_ITEM(form, g_form, "compress");
 static int g_row_name, g_row_format, g_row_level, g_row_note;
 static int g_seen_edits = -1;
 static char g_note[FM_LINE_MAX];

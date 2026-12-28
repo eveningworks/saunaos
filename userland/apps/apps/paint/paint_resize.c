@@ -59,7 +59,7 @@ static struct uui_custom label(const char *t, int w) {
 
 static void row(struct uui_layout *l, struct uui_item *it, struct uui_custom *lab,
                 const struct uui_widget_ops *ops, void *w, int id, const char *name) {
-    it[0] = (struct uui_item){ .ops = &uui_custom_ops, .widget = lab };
+    it[0] = (struct uui_item)UUI_ITEM(custom, *lab, 0);
     it[1] = (struct uui_item){ .ops = ops, .widget = w, .id = id, .name = name };
     *l = (struct uui_layout){ .dir = UUI_ROW, .items = it, .count = 2 };
 }
@@ -161,22 +161,22 @@ void resize_open(struct uapp *a, int canvas_tab) {
     row(&g_cw_row, g_cw_it, &g_l_cw, &uui_spinbox_ops, &g_cw, CS_W, "cwidth");
     row(&g_ch_row, g_ch_it, &g_l_ch, &uui_spinbox_ops, &g_ch, CS_H, "cheight");
     row(&g_an_row, g_an_it, &g_l_anchor, &uui_anchor_ops, &g_anchor, CS_ANCHOR, "anchor");
-    g_p1_it[0] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_by_row };
-    g_p1_it[1] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_rw_row };
-    g_p1_it[2] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_rh_row };
-    g_p1_it[3] = (struct uui_item){ .ops = &uui_checkbox_ops, .widget = &g_keep, .id = RS_KEEP, .name = "keep" };
-    g_p1_it[4] = (struct uui_item){ .ops = &uui_custom_ops, .widget = &g_rnote };
+    g_p1_it[0] = (struct uui_item)UUI_ITEM(layout, g_by_row, 0);
+    g_p1_it[1] = (struct uui_item)UUI_ITEM(layout, g_rw_row, 0);
+    g_p1_it[2] = (struct uui_item)UUI_ITEM(layout, g_rh_row, 0);
+    g_p1_it[3] = (struct uui_item)UUI_ITEM(checkbox, g_keep, "keep", .id = RS_KEEP);
+    g_p1_it[4] = (struct uui_item)UUI_ITEM(custom, g_rnote, 0);
     g_p1 = (struct uui_layout){ .dir = UUI_COLUMN, .items = g_p1_it, .count = 5 };
-    g_p2_it[0] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_cw_row };
-    g_p2_it[1] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_ch_row };
-    g_p2_it[2] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_an_row };
-    g_p2_it[3] = (struct uui_item){ .ops = &uui_infonote_ops, .widget = &g_cnote, .name = "cnote" };
+    g_p2_it[0] = (struct uui_item)UUI_ITEM(layout, g_cw_row, 0);
+    g_p2_it[1] = (struct uui_item)UUI_ITEM(layout, g_ch_row, 0);
+    g_p2_it[2] = (struct uui_item)UUI_ITEM(layout, g_an_row, 0);
+    g_p2_it[3] = (struct uui_item)UUI_ITEM(infonote, g_cnote, "cnote");
     g_p2 = (struct uui_layout){ .dir = UUI_COLUMN, .items = g_p2_it, .count = 4 };
-    g_col_it[0] = (struct uui_item){ .ops = &uui_tabs_ops, .widget = &g_tabs, .id = RS_TABS,
-                                     .flags = UUI_FILL_W, .name = "resizetabs" };
-    g_col_it[1] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_p1, .flags = UUI_FILL_H };
+    g_col_it[0] = (struct uui_item)UUI_ITEM(tabs, g_tabs, "resizetabs", .id = RS_TABS,
+                                     .flags = UUI_FILL_W);
+    g_col_it[1] = (struct uui_item)UUI_ITEM(layout, g_p1, 0, .flags = UUI_FILL_H);
     g_col = (struct uui_layout){ .dir = UUI_COLUMN, .items = g_col_it, .count = 2 };
-    g_body = (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_col, .name = "resizebody" };
+    g_body = (struct uui_item)UUI_ITEM(layout, g_col, "resizebody");
 
     // Sized for the TALLER page, so switching tabs moves nothing.
     int w1, h1, w2, h2, tw, th;

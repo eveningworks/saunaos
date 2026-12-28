@@ -53,26 +53,23 @@ void uui_colourpick_init(struct uui_colourpick *c, int id_base, uint32_t rgb) {
     uui_textbox_init(&c->b, "");
     int num_w = ugfx_text_width("255") + pad * 2;
     struct uui_item *f = c->field_it;
-    f[0] = (struct uui_item){ .ops = &uui_custom_ops, .widget = &c->hex_l };
-    f[1] = (struct uui_item){ .ops = &uui_textbox_ops, .widget = &c->hex, .id = id_base + ID_HEX, .flags = UUI_FILL_W,
-                              .main_size = ugfx_text_width("FFFFFF") + pad * 2, .name = "colour_hex" };
-    f[2] = (struct uui_item){ .ops = &uui_custom_ops, .widget = &c->r_l };
-    f[3] = (struct uui_item){ .ops = &uui_textbox_ops, .widget = &c->r, .id = id_base + ID_R, .main_size = num_w,
-                              .name = "colour_r" };
-    f[4] = (struct uui_item){ .ops = &uui_custom_ops, .widget = &c->g_l };
-    f[5] = (struct uui_item){ .ops = &uui_textbox_ops, .widget = &c->g, .id = id_base + ID_G, .main_size = num_w,
-                              .name = "colour_g" };
-    f[6] = (struct uui_item){ .ops = &uui_custom_ops, .widget = &c->b_l };
-    f[7] = (struct uui_item){ .ops = &uui_textbox_ops, .widget = &c->b, .id = id_base + ID_B, .main_size = num_w,
-                              .name = "colour_b" };
+    f[0] = (struct uui_item)UUI_ITEM(custom, c->hex_l, 0);
+    f[1] = (struct uui_item)UUI_ITEM(textbox, c->hex, "colour_hex", .id = id_base + ID_HEX, .flags = UUI_FILL_W,
+                              .main_size = ugfx_text_width("FFFFFF") + pad * 2);
+    f[2] = (struct uui_item)UUI_ITEM(custom, c->r_l, 0);
+    f[3] = (struct uui_item)UUI_ITEM(textbox, c->r, "colour_r", .id = id_base + ID_R, .main_size = num_w);
+    f[4] = (struct uui_item)UUI_ITEM(custom, c->g_l, 0);
+    f[5] = (struct uui_item)UUI_ITEM(textbox, c->g, "colour_g", .id = id_base + ID_G, .main_size = num_w);
+    f[6] = (struct uui_item)UUI_ITEM(custom, c->b_l, 0);
+    f[7] = (struct uui_item)UUI_ITEM(textbox, c->b, "colour_b", .id = id_base + ID_B, .main_size = num_w);
     c->field_row = (struct uui_layout){ .dir = UUI_ROW, .items = c->field_it, .count = 8, .gap = pad / 2 };
-    c->col_it[0] = (struct uui_item){ .ops = &uui_custom_ops, .widget = &c->swatch, .flags = UUI_FILL_W,
-                                      .hidden = 1, .name = "colour_swatch" };
-    c->col_it[1] = (struct uui_item){ .ops = &uui_colourfield_ops, .widget = &c->square, .id = id_base + ID_SQUARE,
-                                      .flags = UUI_FILL_W, .name = "colour_square" };
-    c->col_it[2] = (struct uui_item){ .ops = &uui_colourfield_ops, .widget = &c->hue, .id = id_base + ID_HUE,
-                                      .flags = UUI_FILL_W, .name = "colour_hue" };
-    c->col_it[3] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &c->field_row, .flags = UUI_FILL_W };
+    c->col_it[0] = (struct uui_item)UUI_ITEM(custom, c->swatch, "colour_swatch", .flags = UUI_FILL_W,
+                                      .hidden = 1);
+    c->col_it[1] = (struct uui_item)UUI_ITEM(colourfield, c->square, "colour_square", .id = id_base + ID_SQUARE,
+                                      .flags = UUI_FILL_W);
+    c->col_it[2] = (struct uui_item)UUI_ITEM(colourfield, c->hue, "colour_hue", .id = id_base + ID_HUE,
+                                      .flags = UUI_FILL_W);
+    c->col_it[3] = (struct uui_item)UUI_ITEM(layout, c->field_row, 0, .flags = UUI_FILL_W);
     c->col = (struct uui_layout){ .dir = UUI_COLUMN, .items = c->col_it, .count = 4 };
     uui_colourpick_set(c, rgb);
 }
@@ -91,7 +88,7 @@ void uui_colourpick_set(struct uui_colourpick *c, uint32_t rgb) {
 }
 
 struct uui_item uui_colourpick_item(struct uui_colourpick *c) {
-    return (struct uui_item){ .ops = &uui_layout_ops, .widget = &c->col, .flags = UUI_FILL_W };
+    return (struct uui_item)UUI_ITEM(layout, c->col, 0, .flags = UUI_FILL_W);
 }
 
 int uui_colourpick_focusables(struct uui_colourpick *c, struct uui_focusable *out, int max) {

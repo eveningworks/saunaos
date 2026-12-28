@@ -105,20 +105,20 @@ static struct uui_statusbar g_status;
 static struct uui_dialog g_dlg;
 static struct uui_textbox g_field;   // the edit dialog's body
 
-static struct uui_item g_field_item = { .ops = &uui_textbox_ops, .widget = &g_field, .name = "value" };
+static struct uui_item g_field_item = UUI_ITEM(textbox, g_field, "value");
 
 // The dialog LAST: an open one is on top, and the router asks the last
 // item first. The find field after the toolbar it is drawn over.
 static struct uui_item g_widgets[] = {
-    { .ops = &uui_menubar_ops,   .widget = &g_menu,    .id = ID_MENU,    .name = "menu" },
-    { .ops = &uui_toolbar_ops,   .widget = &g_tb,      .id = ID_TOOLBAR, .name = "toolbar" },
-    { .ops = &uui_textbox_ops,   .widget = &g_find,    .id = ID_FIND,    .name = "find" },
-    { .ops = &uui_tree_ops,      .widget = &g_tree,    .id = ID_TREE,    .name = "tree" },
-    { .ops = &uui_splitter_ops,  .widget = &g_split,   .id = ID_SPLIT,   .name = "split" },
-    { .ops = &uui_table_ops,     .widget = &g_table,   .id = ID_TABLE,   .name = "values" },
-    { .ops = &uui_props_ops,     .widget = &g_details, .id = ID_DETAILS, .name = "details" },
-    { .ops = &uui_statusbar_ops, .widget = &g_status,  .id = ID_STATUS,  .name = "status" },
-    { .ops = &uui_dialog_ops,    .widget = &g_dlg,     .id = ID_DIALOG,  .name = "dialog" },
+    UUI_ITEM(menubar, g_menu, "menu", .id = ID_MENU),
+    UUI_ITEM(toolbar, g_tb, "toolbar", .id = ID_TOOLBAR),
+    UUI_ITEM(textbox, g_find, "find", .id = ID_FIND),
+    UUI_ITEM(tree, g_tree, "tree", .id = ID_TREE),
+    UUI_ITEM(splitter, g_split, "split", .id = ID_SPLIT),
+    UUI_ITEM(table, g_table, "values", .id = ID_TABLE),
+    UUI_ITEM(props, g_details, "details", .id = ID_DETAILS),
+    UUI_ITEM(statusbar, g_status, "status", .id = ID_STATUS),
+    UUI_ITEM(dialog, g_dlg, "dialog", .id = ID_DIALOG),
 };
 
 static struct uui_focusable g_focusables[] = {

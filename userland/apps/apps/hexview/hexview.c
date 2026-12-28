@@ -628,13 +628,13 @@ static const char *why(int code) {
 }
 
 static struct uui_item g_widgets[] = {
-    { .ops = &uui_menubar_ops,     .widget = &g_menu,     .id = ID_MENU,     .name = "menu" },
-    { .ops = &uui_toolbar_ops,     .widget = &g_tb,       .id = ID_TOOLBAR,  .name = "toolbar" },
-    { .ops = &uui_segmented_ops,   .widget = &g_findmode, .id = ID_FINDMODE, .name = "findmode", .hidden = 1 },
-    { .ops = &uui_findbar_ops,     .widget = &g_find,     .id = ID_FIND,     .name = "find", .hidden = 1 },
-    { .ops = &uui_tree_ops,        .widget = &g_tree,     .id = ID_TREE,     .name = "structure" },
-    { .ops = &uui_hexview_ops,     .widget = &g_grid,     .id = ID_GRID,     .name = "grid" },
-    { .ops = &uui_byteinspect_ops, .widget = &g_insp,     .id = ID_INSPECT,  .name = "inspector" },
+    UUI_ITEM(menubar, g_menu, "menu", .id = ID_MENU),
+    UUI_ITEM(toolbar, g_tb, "toolbar", .id = ID_TOOLBAR),
+    UUI_ITEM(segmented, g_findmode, "findmode", .id = ID_FINDMODE, .hidden = 1),
+    UUI_ITEM(findbar, g_find, "find", .id = ID_FIND, .hidden = 1),
+    UUI_ITEM(tree, g_tree, "structure", .id = ID_TREE),
+    UUI_ITEM(hexview, g_grid, "grid", .id = ID_GRID),
+    UUI_ITEM(byteinspect, g_insp, "inspector", .id = ID_INSPECT),
 };
 #define W_FINDMODE 2
 #define W_FIND 3

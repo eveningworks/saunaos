@@ -7,9 +7,7 @@ static struct uui_ctxmenu_src g_src;   // valid while the menu is open
 static int g_target_id;
 static int g_inited;
 
-static struct uui_item g_item = {
-    .ops = &uui_menubar_ops, .widget = &g_menu, .id = UUI_CTXMENU_ID, .name = "ctxmenu",
-};
+static struct uui_item g_item = UUI_ITEM(menubar, g_menu, "ctxmenu", .id = UUI_CTXMENU_ID);
 
 struct uui_item *uui_ctxmenu_item(void) { return &g_item; }
 

@@ -115,29 +115,29 @@ static void build(void) {
     uui_progress_set(&g_bar, 1000);
 
     int nt = 0;
-    g_text_items[nt++] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_l_title, .flags = UUI_FILL_W, .name = "title" };
-    g_text_items[nt++] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_l_text, .flags = UUI_FILL_W, .name = "text" };
+    g_text_items[nt++] = (struct uui_item)UUI_ITEM(label, g_l_title, "title", .flags = UUI_FILL_W);
+    g_text_items[nt++] = (struct uui_item)UUI_ITEM(label, g_l_text, "text", .flags = UUI_FILL_W);
     if (g_spec.seconds > 0) {
-        g_text_items[nt++] = (struct uui_item){ .ops = &uui_progress_ops, .widget = &g_bar, .flags = UUI_FILL_W, .name = "bar" };
-        g_text_items[nt++] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_l_left, .flags = UUI_FILL_W, .name = "left" };
+        g_text_items[nt++] = (struct uui_item)UUI_ITEM(progress, g_bar, "bar", .flags = UUI_FILL_W);
+        g_text_items[nt++] = (struct uui_item)UUI_ITEM(label, g_l_left, "left", .flags = UUI_FILL_W);
     }
     g_text_l = (struct uui_layout){ .dir = UUI_COLUMN, .items = g_text_items, .count = nt, .gap = 8 };
 
     uui_button_init(&g_b_primary, 0, 0, 0, 0, g_spec.primary_label, UUI_ROLE(accent), UUI_ROLE(accent_text), ID_PRIMARY);
     int nb = 0, nf = 0;
-    g_btn_items[nb++] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_spacer, .flags = UUI_FILL_W };
+    g_btn_items[nb++] = (struct uui_item)UUI_ITEM(label, g_spacer, 0, .flags = UUI_FILL_W);
     if (g_spec.other_label) {
         uui_button_init(&g_b_other, 0, 0, 0, 0, g_spec.other_label, UUI_ROLE(control_bg), fg, ID_OTHER);
-        g_btn_items[nb++] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_b_other, .id = ID_OTHER, .name = "other" };
+        g_btn_items[nb++] = (struct uui_item)UUI_ITEM(button, g_b_other, "other", .id = ID_OTHER);
     }
-    g_btn_items[nb++] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_b_primary, .id = ID_PRIMARY, .name = "primary" };
+    g_btn_items[nb++] = (struct uui_item)UUI_ITEM(button, g_b_primary, "primary", .id = ID_PRIMARY);
     g_focusables[nf++] = (struct uui_focusable){ &g_b_primary, &uui_button_ops };
     if (g_spec.other_label) g_focusables[nf++] = (struct uui_focusable){ &g_b_other, &uui_button_ops };
     g_btn_l = (struct uui_layout){ .dir = UUI_ROW, .items = g_btn_items, .count = nb, .gap = 8 };
 
-    g_root_items[0] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_text_l, .flags = UUI_FILL_W };
-    g_root_items[1] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_gap, .flags = UUI_FILL_H };
-    g_root_items[2] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_btn_l, .flags = UUI_FILL_W };
+    g_root_items[0] = (struct uui_item)UUI_ITEM(layout, g_text_l, 0, .flags = UUI_FILL_W);
+    g_root_items[1] = (struct uui_item)UUI_ITEM(label, g_gap, 0, .flags = UUI_FILL_H);
+    g_root_items[2] = (struct uui_item)UUI_ITEM(layout, g_btn_l, 0, .flags = UUI_FILL_W);
     g_root_l = (struct uui_layout){ .dir = UUI_COLUMN, .items = g_root_items, .count = 3, .margin = 16, .gap = 14 };
     uui_focus_init(&g_focus, g_focusables, nf);
     uui_focus_set(&g_focus, 0);

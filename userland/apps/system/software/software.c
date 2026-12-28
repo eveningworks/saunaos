@@ -258,22 +258,22 @@ static char g_banner[128], g_foot_head[24], g_foot_text[256];
 static int g_body_y, g_body_h, g_side_w, g_pane_x, g_foot_y, g_banner_y;
 
 static struct uui_item g_widgets[] = {
-    { .ops = &uui_menubar_ops,   .widget = &g_menu,       .id = ID_MENU,    .name = "menu" },
-    { .ops = &uui_textbox_ops,   .widget = &g_search,     .id = ID_SEARCH,  .name = "search" },
-    { .ops = &uui_switch_ops,    .widget = &g_gpl,        .id = ID_GPL,     .name = "gpl" },
-    { .ops = &uui_button_ops,    .widget = &g_check,      .id = ID_CHECK,   .name = "check" },
-    { .ops = &uui_tree_ops,      .widget = &g_cats,       .id = ID_CATS,    .name = "cats" },
-    { .ops = &uui_appcards_ops,  .widget = &g_view_w,     .id = ID_CARDS,   .name = "cards" },
-    { .ops = &uui_props_ops,     .widget = &g_props,      .id = ID_PROPS,   .name = "details", .hidden = 1 },
-    { .ops = &uui_button_ops,    .widget = &g_detail_btn, .id = ID_DETAIL_BTN, .name = "detailbutton", .hidden = 1 },
-    { .ops = &uui_button_ops,    .widget = &g_show,       .id = ID_SHOW_GPL, .name = "showgpl", .hidden = 1 },
-    { .ops = &uui_button_ops,    .widget = &g_discard,    .id = ID_DISCARD, .name = "discard", .hidden = 1 },
-    { .ops = &uui_button_ops,    .widget = &g_apply,      .id = ID_APPLY,   .name = "apply", .hidden = 1 },
+    UUI_ITEM(menubar, g_menu, "menu", .id = ID_MENU),
+    UUI_ITEM(textbox, g_search, "search", .id = ID_SEARCH),
+    UUI_ITEM(switch, g_gpl, "gpl", .id = ID_GPL),
+    UUI_ITEM(button, g_check, "check", .id = ID_CHECK),
+    UUI_ITEM(tree, g_cats, "cats", .id = ID_CATS),
+    UUI_ITEM(appcards, g_view_w, "cards", .id = ID_CARDS),
+    UUI_ITEM(props, g_props, "details", .id = ID_PROPS, .hidden = 1),
+    UUI_ITEM(button, g_detail_btn, "detailbutton", .id = ID_DETAIL_BTN, .hidden = 1),
+    UUI_ITEM(button, g_show, "showgpl", .id = ID_SHOW_GPL, .hidden = 1),
+    UUI_ITEM(button, g_discard, "discard", .id = ID_DISCARD, .hidden = 1),
+    UUI_ITEM(button, g_apply, "apply", .id = ID_APPLY, .hidden = 1),
     // The Updates page, in the cards' place while its row is chosen (software_updates.c).
-    { .ops = &uui_scrollview_ops, .widget = &upd_page_view, .id = UPD_ID_PAGE, .name = "updates", .hidden = 1 },
-    { .ops = &uui_statusbar_ops, .widget = &g_sb,         .id = ID_STATUS,  .name = "status" },
-    { .ops = &uui_dialog_ops,    .widget = &g_ask,        .id = ID_DIALOG,  .name = "dialog" },
-    { .ops = &uui_dialog_ops,    .widget = &upd_dialog,   .id = UPD_ID_DIALOG, .name = "updatedialog" },
+    UUI_ITEM(scrollview, upd_page_view, "updates", .id = UPD_ID_PAGE, .hidden = 1),
+    UUI_ITEM(statusbar, g_sb, "status", .id = ID_STATUS),
+    UUI_ITEM(dialog, g_ask, "dialog", .id = ID_DIALOG),
+    UUI_ITEM(dialog, upd_dialog, "updatedialog", .id = UPD_ID_DIALOG),
 };
 enum { W_GPL = 2, W_CARDS = 5, W_PROPS, W_DETAIL_BTN, W_SHOW, W_DISCARD, W_APPLY, W_UPDATES };
 
@@ -528,7 +528,7 @@ static struct {
 } g_job;
 enum { JOB_CHECK = 1, JOB_APPLY };
 static struct uui_steplist g_run;
-static struct uui_item g_run_item = { .ops = &uui_table_ops, .widget = &g_run.table, .id = ID_RUN, .name = "applysteps" };
+static struct uui_item g_run_item = UUI_ITEM(table, g_run.table, "applysteps", .id = ID_RUN);
 static char g_check_why[160];
 static int g_check_rc = 1;           // 1: not checked yet
 

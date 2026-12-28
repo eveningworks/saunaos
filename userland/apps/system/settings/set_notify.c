@@ -101,21 +101,20 @@ int notify_emit_after(struct uui_item *out, int n, int i, struct uui_focusable *
     int rows = g_napps < 3 ? 3 : g_napps > 8 ? 8 : g_napps;   // past eight it scrolls
     g_list.h = rows * uui_listbox_row_h(&g_list) + 4;
     if (g_napps) {
-        COL[0] = (struct uui_item){ .ops = &uui_listbox_ops, .widget = &g_list, .id = ID_NF_LIST,
-                                    .flags = UUI_FILL_W, .main_size = g_list.h, .name = "nf_apps" };
-        COL[1] = (struct uui_item){ .ops = &uui_segmented_ops, .widget = &g_mode, .id = ID_NF_MODE,
-                                    .name = "nf_mode" };
+        COL[0] = (struct uui_item)UUI_ITEM(listbox, g_list, "nf_apps", .id = ID_NF_LIST,
+                                    .flags = UUI_FILL_W, .main_size = g_list.h);
+        COL[1] = (struct uui_item)UUI_ITEM(segmented, g_mode, "nf_mode", .id = ID_NF_MODE);
         g_col = (struct uui_layout){ .dir = UUI_COLUMN, .items = COL, .count = 2 };
     } else {
-        COL[0] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_empty, .name = "nf_none" };
+        COL[0] = (struct uui_item)UUI_ITEM(label, g_empty, "nf_none");
         g_col = (struct uui_layout){ .dir = UUI_COLUMN, .items = COL, .count = 1 };
     }
     g_row.title = "Apps";
     g_row.desc = "Choose an app, then whether its notifications show, go to the bell's history only, or are dropped";
     g_row.stacked = 1;
-    g_row.control = (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_col, .flags = UUI_FILL_W };
-    out[n++] = (struct uui_item){ .ops = &uui_setting_row_ops, .widget = &g_row,
-                                  .flags = UUI_FILL_W, .name = "nf_apps_card" };
+    g_row.control = (struct uui_item)UUI_ITEM(layout, g_col, 0, .flags = UUI_FILL_W);
+    out[n++] = (struct uui_item)UUI_ITEM(setting_row, g_row, "nf_apps_card",
+                                  .flags = UUI_FILL_W);
     if (g_napps) {
         focus[(*nfocus)++] = (struct uui_focusable){ &g_list, &uui_listbox_focus_ops };
         focus[(*nfocus)++] = (struct uui_focusable){ &g_mode, &uui_segmented_ops };

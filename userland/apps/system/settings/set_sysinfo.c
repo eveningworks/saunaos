@@ -310,16 +310,16 @@ void sysinfo_rename_open(struct uapp *a) {
     uui_label_init(&g_rn_gap, "");
     uui_button_init(&g_rn_ok, 0, 0, 0, 0, "Rename", UUI_ROLE(accent), UUI_ROLE(accent_text), RN_OK);
     uui_button_init(&g_rn_cancel, 0, 0, 0, 0, "Cancel", UUI_ROLE(control_bg), UUI_ROLE(text), RN_CANCEL);
-    RN_BTNS[0] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_rn_gap, .flags = UUI_FILL_W };
-    RN_BTNS[1] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_rn_cancel, .id = RN_CANCEL, .name = "rename_cancel" };
-    RN_BTNS[2] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_rn_ok, .id = RN_OK, .name = "rename_ok" };
+    RN_BTNS[0] = (struct uui_item)UUI_ITEM(label, g_rn_gap, 0, .flags = UUI_FILL_W);
+    RN_BTNS[1] = (struct uui_item)UUI_ITEM(button, g_rn_cancel, "rename_cancel", .id = RN_CANCEL);
+    RN_BTNS[2] = (struct uui_item)UUI_ITEM(button, g_rn_ok, "rename_ok", .id = RN_OK);
     RN_BTN_ROW = (struct uui_layout){ .dir = UUI_ROW, .items = RN_BTNS, .count = 3 };
-    RN[0] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_rn_caption };
-    RN[1] = (struct uui_item){ .ops = &uui_textbox_ops, .widget = &g_rn_field, .id = RN_FIELD,
-                               .flags = UUI_FILL_W, .name = "rename_field" };
-    RN[2] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_rn_hint, .flags = UUI_FILL_W };
-    RN[3] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_rn_err, .flags = UUI_FILL_W, .name = "rename_error" };
-    RN[4] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &RN_BTN_ROW, .flags = UUI_FILL_W };
+    RN[0] = (struct uui_item)UUI_ITEM(label, g_rn_caption, 0);
+    RN[1] = (struct uui_item)UUI_ITEM(textbox, g_rn_field, "rename_field", .id = RN_FIELD,
+                               .flags = UUI_FILL_W);
+    RN[2] = (struct uui_item)UUI_ITEM(label, g_rn_hint, 0, .flags = UUI_FILL_W);
+    RN[3] = (struct uui_item)UUI_ITEM(label, g_rn_err, "rename_error", .flags = UUI_FILL_W);
+    RN[4] = (struct uui_item)UUI_ITEM(layout, RN_BTN_ROW, 0, .flags = UUI_FILL_W);
     RN_LAYOUT = (struct uui_layout){ .dir = UUI_COLUMN, .items = RN, .count = 5 };
     RN_FOCUS[0] = (struct uui_focusable){ &g_rn_field, &uui_textbox_focus_ops };
     RN_FOCUS[1] = (struct uui_focusable){ &g_rn_cancel, &uui_button_ops };
@@ -345,15 +345,15 @@ void sysinfo_init(void) {
     sysinfo_name_refresh();
     uui_button_init(&g_si_rename, 0, 0, 0, 0, "Rename...", UUI_ROLE(control_bg), UUI_ROLE(text), ID_SI_RENAME);
     uui_setting_row_init(&g_si_name, "Computer name", g_si_name_text,
-                         (struct uui_item){ .ops = &uui_button_ops, .widget = &g_si_rename,
-                                            .id = ID_SI_RENAME, .name = "si_rename" });
+                         (struct uui_item)UUI_ITEM(button, g_si_rename, "si_rename",
+                                            .id = ID_SI_RENAME));
     uui_button_init(&g_si_devmgr, 0, 0, 0, 0, "Open Device Manager", UUI_ROLE(control_bg), UUI_ROLE(text), ID_SI_DEVMGR);
     uui_button_init(&g_si_copy, 0, 0, 0, 0, "Copy to clipboard", UUI_ROLE(control_bg), UUI_ROLE(text), ID_SI_COPY);
     uui_checkbox_init(&g_si_debug_cb, 0, 0, 0, 0, UUI_ROLE(card_bg), UUI_ROLE(text));
     uui_setting_row_init(&g_si_debug, "Kernel and debugging settings",
                          "List the kernel and diagnostics pages in the sidebar",
-                         (struct uui_item){ .ops = &uui_checkbox_ops, .widget = &g_si_debug_cb,
-                                            .id = ID_SI_DEBUG, .name = "si_debug" });
+                         (struct uui_item)UUI_ITEM(checkbox, g_si_debug_cb, "si_debug",
+                                            .id = ID_SI_DEBUG));
 }
 
 // "Key: value" lines, as KDE's Copy to Clipboard gives them.

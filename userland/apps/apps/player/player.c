@@ -111,12 +111,12 @@ static unsigned item_flags(int code) {
 
 // The routed widgets. `.name` is what the layout log reports each as.
 static struct uui_item g_widgets[] = {
-    { .ops = &uui_menubar_ops,   .widget = &g_menu, .id = ID_MENU,      .name = "menu" },
-    { .ops = &uui_toolbar_ops,   .widget = &g_tb,   .id = ID_TOOLBAR,   .name = "toolbar" },
-    { .ops = &uui_medialist_ops, .widget = &g_list, .id = ID_LIST,      .name = "list" },
-    { .ops = &uui_scale_ops,     .widget = &g_pos,  .id = ID_POS,       .name = "pos" },
-    { .ops = &uui_scale_ops,     .widget = &g_vol,  .id = ID_VOL,       .name = "vol" },
-    { .ops = &uui_transport_ops, .widget = &g_tp,   .id = ID_TRANSPORT, .name = "transport" },
+    UUI_ITEM(menubar, g_menu, "menu", .id = ID_MENU),
+    UUI_ITEM(toolbar, g_tb, "toolbar", .id = ID_TOOLBAR),
+    UUI_ITEM(medialist, g_list, "list", .id = ID_LIST),
+    UUI_ITEM(scale, g_pos, "pos", .id = ID_POS),
+    UUI_ITEM(scale, g_vol, "vol", .id = ID_VOL),
+    UUI_ITEM(transport, g_tp, "transport", .id = ID_TRANSPORT),
 };
 #define W_MENU 0
 #define W_TB   1

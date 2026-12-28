@@ -39,8 +39,8 @@ void term_panel_init(void) {
     for (int i = 0; i < TERM_PANEL_BUTTONS; i++) {
         uui_button_init(&g_btn[i], 0, 0, 0, 0, labels[i], UUI_ROLE(control_bg), UUI_ROLE(text),
                         TERM_PANEL_CODE_BASE + i);
-        g_items[i] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_btn[i],
-                                        .id = TERM_PANEL_ID_BASE + i, .name = names[i] };
+        g_items[i] = (struct uui_item)UUI_ITEM(button, g_btn[i], names[i],
+                                        .id = TERM_PANEL_ID_BASE + i);
     }
     // Force quit is the one that loses work: outlined in the danger role.
     g_btn[TERM_PANEL_KILL].outlined = 1;

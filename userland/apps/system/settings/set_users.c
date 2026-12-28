@@ -120,16 +120,13 @@ static void others_load(const char *me) {
         uui_button_init(&o->remove, 0, 0, 0, 0, "Remove...", UUI_ROLE(control_bg), UUI_ROLE(text), id + 1);
         snprintf(o->names[0], sizeof o->names[0], "users_type.%s", o->name);
         snprintf(o->names[1], sizeof o->names[1], "users_remove.%s", o->name);
-        o->ctl[0] = (struct uui_item){ .ops = &uui_dropdown_ops, .widget = &o->type, .id = id,
-                                       .name = o->names[0] };
-        o->ctl[1] = (struct uui_item){ .ops = &uui_button_ops, .widget = &o->remove, .id = id + 1,
-                                       .name = o->names[1] };
+        o->ctl[0] = (struct uui_item)UUI_ITEM(dropdown, o->type, o->names[0], .id = id);
+        o->ctl[1] = (struct uui_item)UUI_ITEM(button, o->remove, o->names[1], .id = id + 1);
         o->ctl_row = (struct uui_layout){ .dir = UUI_ROW, .items = o->ctl, .count = 2 };
         uui_setting_row_init(&o->row, o->real, o->desc,
-                             (struct uui_item){ .ops = &uui_layout_ops, .widget = &o->ctl_row,
-                                                .name = "users_other_controls" });
-        g_oth_items[g_noth] = (struct uui_item){ .ops = &uui_setting_row_ops, .widget = &o->row,
-                                                 .flags = UUI_FILL_W, .name = "users_other" };
+                             (struct uui_item)UUI_ITEM(layout, o->ctl_row, "users_other_controls"));
+        g_oth_items[g_noth] = (struct uui_item)UUI_ITEM(setting_row, o->row, "users_other",
+                                                 .flags = UUI_FILL_W);
         g_noth++;
     }
     uusers_free(u, n);
@@ -146,21 +143,17 @@ void users_init(void) {
     g_pw_btn_row = (struct uui_layout){ .dir = UUI_ROW, .items = g_pw_btns, .count = 1 };
     uui_setting_row_init(&g_acct_row, g_real, g_acct_desc, (struct uui_item){ 0 });
     uui_setting_row_init(&g_pw_row, "Password", g_pw_desc,
-                         (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_pw_btn_row,
-                                            .name = "users_pw_buttons" });
+                         (struct uui_item)UUI_ITEM(layout, g_pw_btn_row, "users_pw_buttons"));
     uui_dropdown_init(&g_ap_dd, 0, 0, 0, 0, 0, 0);
     uui_setting_row_init(&g_ap_row, "When an app needs administrator rights", "",
-                         (struct uui_item){ .ops = &uui_dropdown_ops, .widget = &g_ap_dd, .id = ID_US_ADMIN,
-                                            .name = "users_admin_prompt" });
+                         (struct uui_item)UUI_ITEM(dropdown, g_ap_dd, "users_admin_prompt", .id = ID_US_ADMIN));
     uui_button_init(&g_add_b, 0, 0, 0, 0, "Add account...", UUI_ROLE(control_bg), UUI_ROLE(text), ID_US_ADD);
     uui_setting_row_init(&g_oth_head, "Other accounts", "",
-                         (struct uui_item){ .ops = &uui_button_ops, .widget = &g_add_b, .id = ID_US_ADD,
-                                            .name = "users_add" });
+                         (struct uui_item)UUI_ITEM(button, g_add_b, "users_add", .id = ID_US_ADD));
     uui_switch_init(&g_auto_sw, 0);
     uui_setting_row_init(&g_auto_row, "Sign in automatically",
                          "Start the desktop at boot without the login screen",
-                         (struct uui_item){ .ops = &uui_switch_ops, .widget = &g_auto_sw, .id = ID_US_AUTO,
-                                            .name = "users_autologin" });
+                         (struct uui_item)UUI_ITEM(switch, g_auto_sw, "users_autologin", .id = ID_US_AUTO));
 }
 
 // The page opened again: whether there is a password is asked afresh.
@@ -187,14 +180,11 @@ void users_load(void) {
              : g_has_pw == 0 ? "Not set -- this account signs in without one"
              : "Unknown -- privd did not answer");
     if (g_has_pw == 1) {
-        g_pw_btns[0] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_change_b, .id = ID_US_CHANGE,
-                                          .name = "users_change" };
-        g_pw_btns[1] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_remove_b, .id = ID_US_REMOVE,
-                                          .name = "users_remove" };
+        g_pw_btns[0] = (struct uui_item)UUI_ITEM(button, g_change_b, "users_change", .id = ID_US_CHANGE);
+        g_pw_btns[1] = (struct uui_item)UUI_ITEM(button, g_remove_b, "users_remove", .id = ID_US_REMOVE);
         g_pw_btn_row.count = 2;
     } else {
-        g_pw_btns[0] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_set_b, .id = ID_US_SET,
-                                          .name = "users_set" };
+        g_pw_btns[0] = (struct uui_item)UUI_ITEM(button, g_set_b, "users_set", .id = ID_US_SET);
         g_pw_btn_row.count = 1;
     }
     char who[64] = "";
@@ -230,15 +220,15 @@ int users_emit_slot(struct uui_item *out, int n, int i, struct uui_focusable *fo
     if (strcmp(g_name[g_slot[i].setting], SET_AUTOLOGIN)) return -1;
     if (g_has_pw < 0) users_load();
     int at = n;
-    out[n++] = (struct uui_item){ .ops = &uui_setting_row_ops, .widget = &g_acct_row,
-                                  .flags = UUI_FILL_W, .name = "users_account" };
-    out[n++] = (struct uui_item){ .ops = &uui_setting_row_ops, .widget = &g_pw_row,
-                                  .flags = UUI_FILL_W, .name = "users_password" };
+    out[n++] = (struct uui_item)UUI_ITEM(setting_row, g_acct_row, "users_account",
+                                  .flags = UUI_FILL_W);
+    out[n++] = (struct uui_item)UUI_ITEM(setting_row, g_pw_row, "users_password",
+                                  .flags = UUI_FILL_W);
     for (int k = 0; k < g_pw_btn_row.count; k++)
         focus[(*nfocus)++] = (struct uui_focusable){ g_pw_btns[k].widget, &uui_button_ops };
     page_join(at, n, "Your account");
-    out[n++] = (struct uui_item){ .ops = &uui_setting_row_ops, .widget = &g_auto_row,
-                                  .flags = UUI_FILL_W, .name = "users_auto" };
+    out[n++] = (struct uui_item)UUI_ITEM(setting_row, g_auto_row, "users_auto",
+                                  .flags = UUI_FILL_W);
     focus[(*nfocus)++] = (struct uui_focusable){ &g_auto_sw, &uui_switch_ops };
     page_join(n - 1, n, g_slot[i].section);
     return n;
@@ -251,15 +241,15 @@ int users_emit_slot(struct uui_item *out, int n, int i, struct uui_focusable *fo
 int users_emit_after(struct uui_item *out, int n, int i, struct uui_focusable *focus, int *nfocus) {
     if (i != g_slot_count - 1 || slot_named(SET_AUTOLOGIN) < 0) return n;
     if (g_ap_slot >= 0) {
-        out[n++] = (struct uui_item){ .ops = &uui_setting_row_ops, .widget = &g_ap_row,
-                                      .flags = UUI_FILL_W, .name = "users_admin" };
+        out[n++] = (struct uui_item)UUI_ITEM(setting_row, g_ap_row, "users_admin",
+                                      .flags = UUI_FILL_W);
         focus[(*nfocus)++] = (struct uui_focusable){ &g_ap_dd, &uui_dropdown_ops };
         page_join(n - 1, n, g_slot[g_ap_slot].section);
     }
     // The people below it stay a card each, as Windows 11's Other users are:
     // the list is one item however long, and a section's rows are page items.
-    out[n++] = (struct uui_item){ .ops = &uui_setting_row_ops, .widget = &g_oth_head,
-                                  .flags = UUI_FILL_W, .name = "users_others" };
+    out[n++] = (struct uui_item)UUI_ITEM(setting_row, g_oth_head, "users_others",
+                                  .flags = UUI_FILL_W);
     page_join(n - 1, n, "Other people");
     if (*nfocus < FOCUS_MAX) focus[(*nfocus)++] = (struct uui_focusable){ &g_add_b, &uui_button_ops };
     else ulogf("settings: users: focus ring full at Add account\n");
@@ -267,8 +257,7 @@ int users_emit_after(struct uui_item *out, int n, int i, struct uui_focusable *f
         // ONE item for every row (a column), so the page's own fixed list
         // holds any number of people; the focus ring is fixed too, and a
         // row past its end is still clicked, never tabbed to.
-        out[n++] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_oth_col, .flags = UUI_FILL_W,
-                                      .name = "users_other_list" };
+        out[n++] = (struct uui_item)UUI_ITEM(layout, g_oth_col, "users_other_list", .flags = UUI_FILL_W);
         for (int i = 0; i < g_noth; i++) {
             if (*nfocus + 2 > FOCUS_MAX) { ulogf("settings: users: focus ring full at row %d\n", i); break; }
             focus[(*nfocus)++] = (struct uui_focusable){ &g_oth[i].type, &uui_dropdown_ops };
@@ -407,28 +396,26 @@ static void users_open_dialog(struct uapp *a, int mode) {
     uui_button_init(&g_ud_cancel, 0, 0, 0, 0, "Cancel", UUI_ROLE(control_bg), UUI_ROLE(text), UD_CANCEL);
     int cap = ugfx_text_width("Current password") + ugfx_char_w();
 
-    UD_CUR[0] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_cur_l, .main_size = cap };
-    UD_CUR[1] = (struct uui_item){ .ops = &uui_textbox_ops, .widget = &g_cur, .flags = UUI_FILL_W,
-                                   .id = UD_CURRENT, .name = "users_current" };
+    UD_CUR[0] = (struct uui_item)UUI_ITEM(label, g_cur_l, 0, .main_size = cap);
+    UD_CUR[1] = (struct uui_item)UUI_ITEM(textbox, g_cur, "users_current", .flags = UUI_FILL_W,
+                                   .id = UD_CURRENT);
     UD_CUR_ROW = (struct uui_layout){ .dir = UUI_ROW, .items = UD_CUR, .count = 2 };
-    UD_BTNS[0] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_ud_gap, .flags = UUI_FILL_W };
-    UD_BTNS[1] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_ud_ok, .id = UD_OK, .name = "users_ok" };
-    UD_BTNS[2] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_ud_cancel, .id = UD_CANCEL,
-                                    .name = "users_cancel" };
+    UD_BTNS[0] = (struct uui_item)UUI_ITEM(label, g_ud_gap, 0, .flags = UUI_FILL_W);
+    UD_BTNS[1] = (struct uui_item)UUI_ITEM(button, g_ud_ok, "users_ok", .id = UD_OK);
+    UD_BTNS[2] = (struct uui_item)UUI_ITEM(button, g_ud_cancel, "users_cancel", .id = UD_CANCEL);
     UD_BTN_ROW = (struct uui_layout){ .dir = UUI_ROW, .items = UD_BTNS, .count = 3 };
     int n = 0, nf = 0;
     if (mode != U_SET) {
-        UD[n++] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &UD_CUR_ROW, .flags = UUI_FILL_W };
+        UD[n++] = (struct uui_item)UUI_ITEM(layout, UD_CUR_ROW, 0, .flags = UUI_FILL_W);
         UD_FOCUS[nf++] = (struct uui_focusable){ &g_cur, &uui_textbox_focus_ops };
     }
     if (mode != U_REMOVE) {
-        UD[n++] = (struct uui_item){ .ops = &uui_newpassword_ops, .widget = &g_np, .flags = UUI_FILL_W,
-                                     .id = UD_NEW, .name = "users_new" };
+        UD[n++] = (struct uui_item)UUI_ITEM(newpassword, g_np, "users_new", .flags = UUI_FILL_W,
+                                     .id = UD_NEW);
         nf += uui_newpassword_focusables(&g_np, &UD_FOCUS[nf]);
     }
-    UD[n++] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_ud_msg, .flags = UUI_FILL_W,
-                                 .name = "users_message" };
-    UD[n++] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &UD_BTN_ROW, .flags = UUI_FILL_W };
+    UD[n++] = (struct uui_item)UUI_ITEM(label, g_ud_msg, "users_message", .flags = UUI_FILL_W);
+    UD[n++] = (struct uui_item)UUI_ITEM(layout, UD_BTN_ROW, 0, .flags = UUI_FILL_W);
     UD_FOCUS[nf++] = (struct uui_focusable){ &g_ud_ok, &uui_button_ops };
     UD_FOCUS[nf++] = (struct uui_focusable){ &g_ud_cancel, &uui_button_ops };
     UD_LAYOUT = (struct uui_layout){ .dir = UUI_COLUMN, .items = UD, .count = n };
@@ -563,16 +550,13 @@ static void users_open_add(struct uapp *a) {
     uui_label_init(&g_ad_gap, "");
     uui_button_init(&g_ad_ok, 0, 0, 0, 0, "Add", UUI_ROLE(accent), UUI_ROLE(accent_text), AD_ADD);
     uui_button_init(&g_ad_cancel, 0, 0, 0, 0, "Cancel", UUI_ROLE(control_bg), UUI_ROLE(text), AD_CANCEL);
-    AD_BTNS[0] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_ad_gap, .flags = UUI_FILL_W };
-    AD_BTNS[1] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_ad_ok, .id = AD_ADD, .name = "users_add_ok" };
-    AD_BTNS[2] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_ad_cancel, .id = AD_CANCEL,
-                                    .name = "users_add_cancel" };
+    AD_BTNS[0] = (struct uui_item)UUI_ITEM(label, g_ad_gap, 0, .flags = UUI_FILL_W);
+    AD_BTNS[1] = (struct uui_item)UUI_ITEM(button, g_ad_ok, "users_add_ok", .id = AD_ADD);
+    AD_BTNS[2] = (struct uui_item)UUI_ITEM(button, g_ad_cancel, "users_add_cancel", .id = AD_CANCEL);
     AD_BTN_ROW = (struct uui_layout){ .dir = UUI_ROW, .items = AD_BTNS, .count = 3 };
-    AD[0] = (struct uui_item){ .ops = &uui_newaccount_ops, .widget = &g_na, .flags = UUI_FILL_W,
-                               .name = "users_newaccount" };
-    AD[1] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_ad_msg, .flags = UUI_FILL_W,
-                               .name = "users_add_message" };
-    AD[2] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &AD_BTN_ROW, .flags = UUI_FILL_W };
+    AD[0] = (struct uui_item)UUI_ITEM(newaccount, g_na, "users_newaccount", .flags = UUI_FILL_W);
+    AD[1] = (struct uui_item)UUI_ITEM(label, g_ad_msg, "users_add_message", .flags = UUI_FILL_W);
+    AD[2] = (struct uui_item)UUI_ITEM(layout, AD_BTN_ROW, 0, .flags = UUI_FILL_W);
     AD_LAYOUT = (struct uui_layout){ .dir = UUI_COLUMN, .items = AD, .count = 3 };
     int nf = uui_newaccount_focusables(&g_na, AD_FOCUS);
     AD_FOCUS[nf++] = (struct uui_focusable){ &g_ad_ok, &uui_button_ops };
@@ -672,19 +656,14 @@ static void users_open_remove(struct uapp *a, const struct other *o) {
     g_rm_files.bg = g_rm_files.fg = UUI_COLOR_UNSET;
     uui_button_init(&g_rm_ok, 0, 0, 0, 0, "Remove", UUI_ROLE(accent), UUI_ROLE(accent_text), AD_RM_OK);
     uui_button_init(&g_rm_cancel, 0, 0, 0, 0, "Cancel", UUI_ROLE(control_bg), UUI_ROLE(text), AD_RM_CANCEL);
-    RM_BTNS[0] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_rm_gap, .flags = UUI_FILL_W };
-    RM_BTNS[1] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_rm_ok, .id = AD_RM_OK,
-                                    .name = "users_remove_ok" };
-    RM_BTNS[2] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_rm_cancel, .id = AD_RM_CANCEL,
-                                    .name = "users_remove_cancel" };
+    RM_BTNS[0] = (struct uui_item)UUI_ITEM(label, g_rm_gap, 0, .flags = UUI_FILL_W);
+    RM_BTNS[1] = (struct uui_item)UUI_ITEM(button, g_rm_ok, "users_remove_ok", .id = AD_RM_OK);
+    RM_BTNS[2] = (struct uui_item)UUI_ITEM(button, g_rm_cancel, "users_remove_cancel", .id = AD_RM_CANCEL);
     RM_BTN_ROW = (struct uui_layout){ .dir = UUI_ROW, .items = RM_BTNS, .count = 3 };
-    RM[0] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_rm_text, .flags = UUI_FILL_W,
-                               .name = "users_remove_text" };
-    RM[1] = (struct uui_item){ .ops = &uui_radio_list_ops, .widget = &g_rm_files, .id = AD_KEEP,
-                               .name = "users_remove_files" };
-    RM[2] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_rm_msg, .flags = UUI_FILL_W,
-                               .name = "users_remove_message" };
-    RM[3] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &RM_BTN_ROW, .flags = UUI_FILL_W };
+    RM[0] = (struct uui_item)UUI_ITEM(label, g_rm_text, "users_remove_text", .flags = UUI_FILL_W);
+    RM[1] = (struct uui_item)UUI_ITEM(radio_list, g_rm_files, "users_remove_files", .id = AD_KEEP);
+    RM[2] = (struct uui_item)UUI_ITEM(label, g_rm_msg, "users_remove_message", .flags = UUI_FILL_W);
+    RM[3] = (struct uui_item)UUI_ITEM(layout, RM_BTN_ROW, 0, .flags = UUI_FILL_W);
     RM_LAYOUT = (struct uui_layout){ .dir = UUI_COLUMN, .items = RM, .count = 4 };
     RM_FOCUS[0] = (struct uui_focusable){ &g_rm_files, &uui_radio_list_ops };
     RM_FOCUS[1] = (struct uui_focusable){ &g_rm_ok, &uui_button_ops };

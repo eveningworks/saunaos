@@ -54,7 +54,8 @@ TABLE_RE = re.compile(
     r"const\s+struct\s+uui_widget_ops\s+(\w+)\s*=\s*\{(.*?)\n\};", re.S)
 SLOT_RE = re.compile(r"\.(\w+)\s*=")
 DESC_RE = re.compile(r"struct\s+uapp_desc\s+\w+\s*=\s*\{(.*?)\n\s*\};", re.S)
-OPS_USE_RE = re.compile(r"&(uui_\w+_ops)\b")
+# The table by its address, or by its type's word in a UUI_ITEM().
+OPS_USE_RE = re.compile(r"&(uui_\w+_ops)\b|\bUUI_ITEM\(\s*(\w+)")
 COMMENT_RE = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
 
 
@@ -101,7 +102,7 @@ def check_app(path, capable):
     if re.search(r"\.focus\s*=", src) or re.search(r"\.on_key\s*=", src):
         return []
 
-    used = sorted({t for t in OPS_USE_RE.findall(src) if t in capable})
+    used = sorted({t for t in (a or f"uui_{b}_ops" for a, b in OPS_USE_RE.findall(src)) if t in capable})
     return [(path, used)] if used else []
 
 

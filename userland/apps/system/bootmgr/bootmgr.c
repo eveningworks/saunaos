@@ -113,20 +113,20 @@ static const struct uui_toolbar_item tb_items[] = {
 // The dialog LAST: an open one is on top, and the router asks the last
 // item first. The dropdowns after the controls their popups cover.
 static struct uui_item g_widgets[] = {
-    { .ops = &uui_menubar_ops,   .widget = &g_menu,    .id = ID_MENU,    .name = "menu" },
-    { .ops = &uui_toolbar_ops,   .widget = &g_tb,      .id = ID_TB,      .name = "toolbar" },
-    { .ops = &uui_segmented_ops, .widget = &g_view,    .id = ID_VIEW,    .name = "view" },
-    { .ops = &uui_tree_ops,      .widget = &g_tree,    .id = ID_TREE,    .name = "entries" },
-    { .ops = &uui_spinbox_ops,   .widget = &g_timeout, .id = ID_TIMEOUT, .name = "timeout" },
-    { .ops = &uui_textbox_ops,   .widget = &g_title,   .id = ID_TITLE,   .name = "title" },
-    { .ops = &uui_optlist_ops,   .widget = &g_words,   .id = ID_WORDS,   .name = "words" },
-    { .ops = &uui_button_ops,    .widget = &g_revert,  .id = ID_REVERT,  .name = "revert" },
-    { .ops = &uui_button_ops,    .widget = &g_save,    .id = ID_SAVE,    .name = "save" },
-    { .ops = &uui_textview_ops,  .widget = &g_text,    .id = ID_TEXT,    .name = "text" },
-    { .ops = &uui_statusbar_ops, .widget = &g_status,  .id = ID_STATUS,  .name = "status" },
-    { .ops = &uui_dropdown_ops,  .widget = &g_kernel,  .id = ID_KERNEL,  .name = "kernel" },
-    { .ops = &uui_dropdown_ops,  .widget = &g_next,    .id = ID_NEXT,    .name = "next" },
-    { .ops = &uui_dialog_ops,    .widget = &g_ask,     .id = ID_ASK,     .name = "ask" },
+    UUI_ITEM(menubar, g_menu, "menu", .id = ID_MENU),
+    UUI_ITEM(toolbar, g_tb, "toolbar", .id = ID_TB),
+    UUI_ITEM(segmented, g_view, "view", .id = ID_VIEW),
+    UUI_ITEM(tree, g_tree, "entries", .id = ID_TREE),
+    UUI_ITEM(spinbox, g_timeout, "timeout", .id = ID_TIMEOUT),
+    UUI_ITEM(textbox, g_title, "title", .id = ID_TITLE),
+    UUI_ITEM(optlist, g_words, "words", .id = ID_WORDS),
+    UUI_ITEM(button, g_revert, "revert", .id = ID_REVERT),
+    UUI_ITEM(button, g_save, "save", .id = ID_SAVE),
+    UUI_ITEM(textview, g_text, "text", .id = ID_TEXT),
+    UUI_ITEM(statusbar, g_status, "status", .id = ID_STATUS),
+    UUI_ITEM(dropdown, g_kernel, "kernel", .id = ID_KERNEL),
+    UUI_ITEM(dropdown, g_next, "next", .id = ID_NEXT),
+    UUI_ITEM(dialog, g_ask, "ask", .id = ID_ASK),
 };
 #define W_COUNT ((int)(sizeof g_widgets / sizeof g_widgets[0]))
 

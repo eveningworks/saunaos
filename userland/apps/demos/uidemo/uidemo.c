@@ -727,14 +727,14 @@ static void on_key(struct uapp *a, int key, unsigned mods) {
 // dropdown declares an overlay of its own, so its OPEN POPUP outranks
 // everything regardless of where it sits in this array.
 static struct uui_item ITEMS[] = {
-    { .ops = &uui_button_group_ops, .widget = &g.group, .id = ID_BUTTONS },
-    { .ops = &uui_checkbox_ops, .widget = &g.chk[0], .id = ID_CHK_ALPHA, .name = "chk_alpha" },
-    { .ops = &uui_checkbox_ops, .widget = &g.chk[1], .id = ID_CHK_BETA },
-    { .ops = &uui_radio_list_ops, .widget = &g.radio, .id = ID_RADIO, .name = "radio" },
-    { .ops = &uui_textbox_ops, .widget = &g.textbox, .id = ID_TEXTBOX, .name = "textbox" },
-    { .ops = &uui_listbox_ops, .widget = &g.list, .id = ID_LISTBOX, .name = "listbox" },
-    { .ops = &uui_textview_ops, .widget = &g.view, .id = ID_VIEW, .name = "scrollback" },
-    { .ops = &uui_dropdown_ops, .widget = &g.dropdown, .id = ID_DROPDOWN, .name = "dropdown" },
+    UUI_ITEM(button_group, g.group, 0, .id = ID_BUTTONS),
+    UUI_ITEM(checkbox, g.chk[0], "chk_alpha", .id = ID_CHK_ALPHA),
+    UUI_ITEM(checkbox, g.chk[1], 0, .id = ID_CHK_BETA),
+    UUI_ITEM(radio_list, g.radio, "radio", .id = ID_RADIO),
+    UUI_ITEM(textbox, g.textbox, "textbox", .id = ID_TEXTBOX),
+    UUI_ITEM(listbox, g.list, "listbox", .id = ID_LISTBOX),
+    UUI_ITEM(textview, g.view, "scrollback", .id = ID_VIEW),
+    UUI_ITEM(dropdown, g.dropdown, "dropdown", .id = ID_DROPDOWN),
 };
 
 int main(void) {

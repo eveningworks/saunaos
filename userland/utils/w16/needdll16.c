@@ -204,35 +204,30 @@ void w16_needdll_open(struct uapp *a, const struct ne_module *pre, const char *m
         uui_label_init(&n->key_l[i], KV_KEYS[i]);
         n->key_l[i].dim = 1;
         uui_label_init(&n->val_l[i], n->val[i]);
-        n->kv_items[i][0] = (struct uui_item){ .ops = &uui_label_ops, .widget = &n->key_l[i], .main_size = key_w + cw * 2 };
-        n->kv_items[i][1] = (struct uui_item){ .ops = &uui_label_ops, .widget = &n->val_l[i], .flags = UUI_FILL_W,
-                                               .name = i == KV_FILE ? "needdll_file" : i == KV_TO ? "needdll_to" : 0 };
+        n->kv_items[i][0] = (struct uui_item)UUI_ITEM(label, n->key_l[i], 0, .main_size = key_w + cw * 2);
+        n->kv_items[i][1] = (struct uui_item)UUI_ITEM(label, n->val_l[i], i == KV_FILE ? "needdll_file" : i == KV_TO ? "needdll_to" : 0, .flags = UUI_FILL_W);
         n->kv_row[i] = (struct uui_layout){ .dir = UUI_ROW, .items = n->kv_items[i], .count = 2 };
-        n->kv_rows[rows++] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &n->kv_row[i], .flags = UUI_FILL_W };
+        n->kv_rows[rows++] = (struct uui_item)UUI_ITEM(layout, n->kv_row[i], 0, .flags = UUI_FILL_W);
     }
     n->kv = (struct uui_layout){ .dir = UUI_COLUMN, .items = n->kv_rows, .count = rows, .gap = ch / 4,
                                  .gap_unit = 0 };
-    n->text_items[0] = (struct uui_item){ .ops = &uui_label_ops, .widget = &n->head_l, .name = "needdll_head" };
-    n->text_items[1] = (struct uui_item){ .ops = &uui_label_ops, .widget = &n->body_l, .flags = UUI_FILL_W,
-                                          .name = "needdll_body" };
-    n->text_items[2] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &n->kv, .flags = UUI_FILL_W };
-    n->text_items[3] = (struct uui_item){ .ops = &uui_label_ops, .widget = &n->note_l, .flags = UUI_FILL_W,
-                                          .name = "needdll_note" };
+    n->text_items[0] = (struct uui_item)UUI_ITEM(label, n->head_l, "needdll_head");
+    n->text_items[1] = (struct uui_item)UUI_ITEM(label, n->body_l, "needdll_body", .flags = UUI_FILL_W);
+    n->text_items[2] = (struct uui_item)UUI_ITEM(layout, n->kv, 0, .flags = UUI_FILL_W);
+    n->text_items[3] = (struct uui_item)UUI_ITEM(label, n->note_l, "needdll_note", .flags = UUI_FILL_W);
     n->text = (struct uui_layout){ .dir = UUI_COLUMN, .items = n->text_items, .count = 4 };
-    n->top_items[0] = (struct uui_item){ .ops = &uui_image_ops, .widget = &n->icon, .main_size = ch * 3 };
-    n->top_items[1] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &n->text, .flags = UUI_FILL_W };
+    n->top_items[0] = (struct uui_item)UUI_ITEM(image, n->icon, 0, .main_size = ch * 3);
+    n->top_items[1] = (struct uui_item)UUI_ITEM(layout, n->text, 0, .flags = UUI_FILL_W);
     n->top = (struct uui_layout){ .dir = UUI_ROW, .items = n->top_items, .count = 2 };
     uui_button_init(&n->choose, 0, 0, 0, 0, "Choose file...", UUI_ROLE(accent), UUI_ROLE(accent_text), ND_CHOOSE);
     uui_button_init(&n->cancel, 0, 0, 0, 0, "Cancel", UUI_ROLE(control_bg), UUI_ROLE(text), ND_CANCEL);
-    n->btn_items[0] = (struct uui_item){ .ops = &uui_label_ops, .widget = &n->gap, .flags = UUI_FILL_W };
-    n->btn_items[1] = (struct uui_item){ .ops = &uui_button_ops, .widget = &n->choose, .id = ND_CHOOSE,
-                                         .name = "needdll_choose" };
-    n->btn_items[2] = (struct uui_item){ .ops = &uui_button_ops, .widget = &n->cancel, .id = ND_CANCEL,
-                                         .name = "needdll_cancel" };
+    n->btn_items[0] = (struct uui_item)UUI_ITEM(label, n->gap, 0, .flags = UUI_FILL_W);
+    n->btn_items[1] = (struct uui_item)UUI_ITEM(button, n->choose, "needdll_choose", .id = ND_CHOOSE);
+    n->btn_items[2] = (struct uui_item)UUI_ITEM(button, n->cancel, "needdll_cancel", .id = ND_CANCEL);
     n->btns = (struct uui_layout){ .dir = UUI_ROW, .items = n->btn_items, .count = 3 };
-    n->items[0] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &n->top, .flags = UUI_FILL_W | UUI_FILL_H };
-    n->items[1] = (struct uui_item){ .ops = &uui_label_ops, .widget = &n->gap };
-    n->items[2] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &n->btns, .flags = UUI_FILL_W };
+    n->items[0] = (struct uui_item)UUI_ITEM(layout, n->top, 0, .flags = UUI_FILL_W | UUI_FILL_H);
+    n->items[1] = (struct uui_item)UUI_ITEM(label, n->gap, 0);
+    n->items[2] = (struct uui_item)UUI_ITEM(layout, n->btns, 0, .flags = UUI_FILL_W);
     n->root = (struct uui_layout){ .dir = UUI_COLUMN, .items = n->items, .count = 3 };
     n->focus_items[0] = (struct uui_focusable){ &n->choose, &uui_button_ops };
     n->focus_items[1] = (struct uui_focusable){ &n->cancel, &uui_button_ops };

@@ -28,7 +28,7 @@ void uui_card_init(struct uui_card *c, const char *title, const char *subtitle,
     *c = (struct uui_card){ .title = title, .subtitle = subtitle };
     c->kids[0] = header;
     c->body = (struct uui_layout){ .dir = UUI_COLUMN, .items = items, .count = count };
-    c->kids[1] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &c->body, .flags = UUI_FILL_W };
+    c->kids[1] = (struct uui_item)UUI_ITEM(layout, c->body, 0, .flags = UUI_FILL_W);
 }
 
 static void natural(const void *w, int *ow, int *oh) {

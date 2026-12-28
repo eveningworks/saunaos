@@ -119,14 +119,14 @@ static struct uui_statusbar g_status;
 
 // The filter bar after the table: its editor is an overlay over the rows.
 static struct uui_item g_widgets[] = {
-    { .ops = &uui_menubar_ops,   .widget = &g_menu,       .id = ID_MENU,    .name = "menu" },
-    { .ops = &uui_toolbar_ops,   .widget = &g_tb,         .id = ID_TOOLBAR, .name = "toolbar" },
-    { .ops = &uui_chips_ops,     .widget = &g_chips,      .id = ID_CHIPS,   .name = "chips" },
-    { .ops = &uui_findbar_ops,   .widget = &g_find,       .id = ID_FIND,    .name = "find", .hidden = 1 },
-    { .ops = &uui_table_ops,     .widget = &g_table,      .id = ID_TABLE,   .name = "events" },
-    { .ops = &uui_props_ops,     .widget = &g_props,      .id = ID_PROPS,   .name = "properties" },
-    { .ops = &uui_statusbar_ops, .widget = &g_status,     .id = ID_STATUS,  .name = "status" },
-    { .ops = &uui_filterbar_ops, .widget = &g_pm_filters, .id = ID_FILTERS, .name = "filters" },
+    UUI_ITEM(menubar, g_menu, "menu", .id = ID_MENU),
+    UUI_ITEM(toolbar, g_tb, "toolbar", .id = ID_TOOLBAR),
+    UUI_ITEM(chips, g_chips, "chips", .id = ID_CHIPS),
+    UUI_ITEM(findbar, g_find, "find", .id = ID_FIND, .hidden = 1),
+    UUI_ITEM(table, g_table, "events", .id = ID_TABLE),
+    UUI_ITEM(props, g_props, "properties", .id = ID_PROPS),
+    UUI_ITEM(statusbar, g_status, "status", .id = ID_STATUS),
+    UUI_ITEM(filterbar, g_pm_filters, "filters", .id = ID_FILTERS),
 };
 #define W_FIND  3
 #define W_PROPS 5

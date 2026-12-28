@@ -301,6 +301,16 @@ struct uui_item {
     int main_cells;
 };
 
+// AN ITEM OF ONE OF THE TOOLKIT'S OWN TYPES, for an array or a
+// (struct uui_item) literal: the type's word, the widget itself, its name
+// (0 for one no log or test asks for), then any other field.
+//
+//     UUI_ITEM(button, g_ok, "ok", .id = ID_OK),
+//
+// A widget type of the app's own writes the struct out.
+#define UUI_ITEM(type, w, nm, ...) \
+    { .ops = &uui_##type##_ops, .widget = &(w), .name = nm, ##__VA_ARGS__ }
+
 // Stretch to the container's cross-axis size instead of taking the
 // natural one. A row of buttons under a wide panel usually wants
 // UUI_FILL_W; a fixed-size control does not.

@@ -393,40 +393,40 @@ static void add_taken(void) {
 // --- pages -------------------------------------------------------------------
 
 static struct uui_item g_chars_items[] = {
-    { .ops = &uui_sidebar_ops,   .widget = &g_rail,     .id = ID_RAIL,     .name = "rail" },
-    { .ops = &uui_textbox_ops,   .widget = &g_search,   .id = ID_SEARCH,   .name = "search" },
-    { .ops = &uui_segmented_ops, .widget = &g_chips,    .id = ID_FONT,     .name = "fonts" },
-    { .ops = &uui_dropdown_ops,  .widget = &g_fontlist, .id = ID_FONTLIST, .name = "fontlist" },
-    { .ops = &uui_grid_ops,      .widget = &g_grid,     .id = ID_GRID,     .name = "grid" },
-    { .ops = &uui_button_ops,    .widget = &g_copy,     .id = ID_COPY,     .name = "copy" },
-    { .ops = &uui_button_ops,    .widget = &g_add,      .id = ID_ADD,      .name = "add" },
-    { .ops = &uui_button_ops,    .widget = &g_copy_all, .id = ID_COPY_ALL, .name = "copyall" },
-    { .ops = &uui_button_ops,    .widget = &g_clear,    .id = ID_CLEAR,    .name = "clear" },
+    UUI_ITEM(sidebar, g_rail, "rail", .id = ID_RAIL),
+    UUI_ITEM(textbox, g_search, "search", .id = ID_SEARCH),
+    UUI_ITEM(segmented, g_chips, "fonts", .id = ID_FONT),
+    UUI_ITEM(dropdown, g_fontlist, "fontlist", .id = ID_FONTLIST),
+    UUI_ITEM(grid, g_grid, "grid", .id = ID_GRID),
+    UUI_ITEM(button, g_copy, "copy", .id = ID_COPY),
+    UUI_ITEM(button, g_add, "add", .id = ID_ADD),
+    UUI_ITEM(button, g_copy_all, "copyall", .id = ID_COPY_ALL),
+    UUI_ITEM(button, g_clear, "clear", .id = ID_CLEAR),
     // Last: its popup paints over the grid.
-    { .ops = &uui_dropdown_ops,  .widget = &g_block,    .id = ID_BLOCK,    .name = "block" },
+    UUI_ITEM(dropdown, g_block, "block", .id = ID_BLOCK),
 };
 #define W_CHIPS    2
 #define W_FONTLIST 3
 #define W_USE_MONO 4
 
 static struct uui_item g_emoji_items[] = {
-    { .ops = &uui_sidebar_ops,   .widget = &g_rail,     .id = ID_RAIL,     .name = "rail" },
-    { .ops = &uui_textbox_ops,   .widget = &g_esearch,  .id = ID_ESEARCH,  .name = "esearch" },
-    { .ops = &uui_emojigrid_ops, .widget = &g_egrid,    .id = ID_EGRID,    .name = "egrid" },
-    { .ops = &uui_button_ops,    .widget = &g_copy,     .id = ID_COPY,     .name = "copy" },
-    { .ops = &uui_button_ops,    .widget = &g_add,      .id = ID_ADD,      .name = "add" },
-    { .ops = &uui_button_ops,    .widget = &g_copy_all, .id = ID_COPY_ALL, .name = "copyall" },
-    { .ops = &uui_button_ops,    .widget = &g_clear,    .id = ID_CLEAR,    .name = "clear" },
+    UUI_ITEM(sidebar, g_rail, "rail", .id = ID_RAIL),
+    UUI_ITEM(textbox, g_esearch, "esearch", .id = ID_ESEARCH),
+    UUI_ITEM(emojigrid, g_egrid, "egrid", .id = ID_EGRID),
+    UUI_ITEM(button, g_copy, "copy", .id = ID_COPY),
+    UUI_ITEM(button, g_add, "add", .id = ID_ADD),
+    UUI_ITEM(button, g_copy_all, "copyall", .id = ID_COPY_ALL),
+    UUI_ITEM(button, g_clear, "clear", .id = ID_CLEAR),
     // Last: its popup paints over the grid.
-    { .ops = &uui_dropdown_ops,  .widget = &g_egroup,   .id = ID_EGROUP,   .name = "egroup" },
+    UUI_ITEM(dropdown, g_egroup, "egroup", .id = ID_EGROUP),
 };
 
 static struct uui_item g_fonts_items[] = {
-    { .ops = &uui_sidebar_ops, .widget = &g_rail,     .id = ID_RAIL,     .name = "rail" },
-    { .ops = &uui_grid_ops,    .widget = &g_cards,    .id = ID_CARDS,    .name = "cards" },
-    { .ops = &uui_textbox_ops, .widget = &g_sample,   .id = ID_SAMPLE,   .name = "sample" },
-    { .ops = &uui_button_ops,  .widget = &g_use_ui,   .id = ID_USE_UI,   .name = "useui" },
-    { .ops = &uui_button_ops,  .widget = &g_use_mono, .id = ID_USE_MONO, .name = "usemono" },
+    UUI_ITEM(sidebar, g_rail, "rail", .id = ID_RAIL),
+    UUI_ITEM(grid, g_cards, "cards", .id = ID_CARDS),
+    UUI_ITEM(textbox, g_sample, "sample", .id = ID_SAMPLE),
+    UUI_ITEM(button, g_use_ui, "useui", .id = ID_USE_UI),
+    UUI_ITEM(button, g_use_mono, "usemono", .id = ID_USE_MONO),
 };
 
 static void show_page(struct uapp *a, int page) {

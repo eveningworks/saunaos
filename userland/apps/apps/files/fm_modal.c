@@ -22,8 +22,7 @@
 // code gates on "is something modal up" in several places.
 enum modal_kind g_modal;
 static struct uui_textbox g_field;
-static struct uui_item g_field_item = { .ops = &uui_textbox_ops, .widget = &g_field,
-                                        .name = "prompt" };
+static struct uui_item g_field_item = UUI_ITEM(textbox, g_field, "prompt");
 static int g_modal_cmd;          // what to do when it commits
 static char g_modal_row[FM_LINE_MAX];
 static const char *const g_modal_rows[] = { g_modal_row };

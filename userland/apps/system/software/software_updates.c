@@ -148,37 +148,37 @@ static char g_server_val_text[UPD_URL_MAX + 4], g_chan_text[48];
 static struct uui_link g_server_link, g_chan_link, g_verify_link;
 
 static struct uui_item g_since_items[] = {
-    { .ops = &uui_label_ops, .widget = &g_notes_head, .name = "noteshead" },
-    { .ops = &uui_label_ops, .widget = &g_notes_since, .name = "notessince", .flags = UUI_FILL_W },
+    UUI_ITEM(label, g_notes_head, "noteshead"),
+    UUI_ITEM(label, g_notes_since, "notessince", .flags = UUI_FILL_W),
 };
 static struct uui_layout g_since_row = {
     .dir = UUI_ROW, .items = g_since_items, .count = 2,
 };
 static struct uui_item g_link_items[] = {
-    { .ops = &uui_label_ops, .widget = &g_server_key, .name = "serverkey" },
-    { .ops = &uui_label_ops, .widget = &g_server_val, .name = "server" },
-    { .ops = &uui_link_ops,  .widget = &g_server_link, .id = ID_SERVER_LINK, .name = "changeserver" },
-    { .ops = &uui_label_ops, .widget = &g_chan_key, .name = "channelkey" },
-    { .ops = &uui_label_ops, .widget = &g_chan_val, .name = "channel" },
-    { .ops = &uui_link_ops,  .widget = &g_chan_link, .id = ID_CHANNEL_LINK, .name = "changechannel" },
-    { .ops = &uui_link_ops,  .widget = &g_verify_link, .id = ID_VERIFY_LINK, .name = "verify" },
+    UUI_ITEM(label, g_server_key, "serverkey"),
+    UUI_ITEM(label, g_server_val, "server"),
+    UUI_ITEM(link, g_server_link, "changeserver", .id = ID_SERVER_LINK),
+    UUI_ITEM(label, g_chan_key, "channelkey"),
+    UUI_ITEM(label, g_chan_val, "channel"),
+    UUI_ITEM(link, g_chan_link, "changechannel", .id = ID_CHANNEL_LINK),
+    UUI_ITEM(link, g_verify_link, "verify", .id = ID_VERIFY_LINK),
 };
 static struct uui_layout g_link_row = {
     .dir = UUI_ROW, .items = g_link_items, .count = sizeof g_link_items / sizeof g_link_items[0],
 };
 enum { P_BOOT, P_HERO, P_STALE_HEAD, P_STALE, P_NOTES_HEAD, P_NOTES_EMPTY, P_NOTES, P_LINKS };
 static struct uui_item g_page_items[] = {
-    [P_BOOT]        = { .ops = &uui_infobar_ops, .widget = &g_boot_bar, .id = ID_BOOTBAR, .name = "bootbar",
-                        .flags = UUI_FILL_W, .hidden = 1 },
-    [P_HERO]        = { .ops = &uui_herocard_ops, .widget = &g_hero, .name = "hero", .flags = UUI_FILL_W },
-    [P_STALE_HEAD]  = { .ops = &uui_label_ops, .widget = &g_stale_head, .name = "stalehead", .hidden = 1 },
-    [P_STALE]       = { .ops = &uui_actionlist_ops, .widget = &g_stale_list, .id = ID_STALE, .name = "stale",
-                        .flags = UUI_FILL_W, .hidden = 1 },
-    [P_NOTES_HEAD]  = { .ops = &uui_layout_ops, .widget = &g_since_row, .flags = UUI_FILL_W },
-    [P_NOTES_EMPTY] = { .ops = &uui_label_ops, .widget = &g_notes_empty, .name = "notesempty" },
-    [P_NOTES]       = { .ops = &uui_notelist_ops, .widget = &g_notes, .id = ID_NOTES, .name = "notes",
-                        .flags = UUI_FILL_W, .hidden = 1 },
-    [P_LINKS]       = { .ops = &uui_layout_ops, .widget = &g_link_row },
+    [P_BOOT]        = UUI_ITEM(infobar, g_boot_bar, "bootbar", .id = ID_BOOTBAR,
+                        .flags = UUI_FILL_W, .hidden = 1),
+    [P_HERO]        = UUI_ITEM(herocard, g_hero, "hero", .flags = UUI_FILL_W),
+    [P_STALE_HEAD]  = UUI_ITEM(label, g_stale_head, "stalehead", .hidden = 1),
+    [P_STALE]       = UUI_ITEM(actionlist, g_stale_list, "stale", .id = ID_STALE,
+                        .flags = UUI_FILL_W, .hidden = 1),
+    [P_NOTES_HEAD]  = UUI_ITEM(layout, g_since_row, 0, .flags = UUI_FILL_W),
+    [P_NOTES_EMPTY] = UUI_ITEM(label, g_notes_empty, "notesempty"),
+    [P_NOTES]       = UUI_ITEM(notelist, g_notes, "notes", .id = ID_NOTES,
+                        .flags = UUI_FILL_W, .hidden = 1),
+    [P_LINKS]       = UUI_ITEM(layout, g_link_row, 0),
 };
 static struct uui_layout g_page = {
     .dir = UUI_COLUMN, .items = g_page_items, .count = sizeof g_page_items / sizeof g_page_items[0],
@@ -203,16 +203,16 @@ static char g_files_label[24] = "Files";
 static struct uui_tab g_tab_list[2] = { { .label = g_files_label }, { .label = "Log" } };
 static struct uui_tabs g_tabs;
 static struct uui_item g_files_items[] = {
-    { .ops = &uui_tabs_ops,     .widget = &g_tabs, .id = ID_TABS, .name = "filetabs", .flags = UUI_FILL_W },
-    { .ops = &uui_table_ops,    .widget = &g_table, .id = ID_TABLE, .name = "files",
-      .flags = UUI_FILL_W | UUI_FILL_H },
-    { .ops = &uui_textview_ops, .widget = &g_log, .id = ID_LOGVIEW, .name = "log",
-      .flags = UUI_FILL_W | UUI_FILL_H, .hidden = 1 },
+    UUI_ITEM(tabs, g_tabs, "filetabs", .id = ID_TABS, .flags = UUI_FILL_W),
+    UUI_ITEM(table, g_table, "files", .id = ID_TABLE,
+      .flags = UUI_FILL_W | UUI_FILL_H),
+    UUI_ITEM(textview, g_log, "log", .id = ID_LOGVIEW,
+      .flags = UUI_FILL_W | UUI_FILL_H, .hidden = 1),
 };
 static struct uui_layout g_files_col = {
     .dir = UUI_COLUMN, .gap = 1, .items = g_files_items, .count = 3,
 };
-static struct uui_item g_files_item = { .ops = &uui_layout_ops, .widget = &g_files_col, .name = "filesbody" };
+static struct uui_item g_files_item = UUI_ITEM(layout, g_files_col, "filesbody");
 static const struct uui_table_column COLS[] = {
     { "File", 0, UUI_TALIGN_LEFT },
     { "Size", 8, UUI_TALIGN_RIGHT },
@@ -225,8 +225,8 @@ static struct uui_choicelist g_choices;
 static struct uui_choice *g_choice;
 static struct choice_row *g_choice_row;
 static int g_choice_cap, g_choice_row_cap;
-static struct uui_item g_choices_item = { .ops = &uui_choicelist_ops, .widget = &g_choices,
-                                          .id = ID_CHOICES, .name = "channels" };
+static struct uui_item g_choices_item = UUI_ITEM(choicelist, g_choices, "channels",
+                                          .id = ID_CHOICES);
 
 // The server dialog's body: the address and Test, the recent ones, and what Test found.
 static struct uui_textbox g_edit;
@@ -238,26 +238,26 @@ static struct uui_choice g_server_rows[UPD_RECENT_MAX + 1];
 static char g_recent_urls[UPD_RECENT_MAX + 1][UPD_URL_MAX];
 static struct uui_item g_addr_items[] = {
     // FILL_H: the field takes the row's height, the Test button's.
-    { .ops = &uui_textbox_ops, .widget = &g_edit, .id = ID_SERVER_EDIT, .name = "serveredit",
-      .flags = UUI_FILL_W | UUI_FILL_H },
-    { .ops = &uui_button_ops,  .widget = &g_test, .id = ID_TEST, .name = "test" },
+    UUI_ITEM(textbox, g_edit, "serveredit", .id = ID_SERVER_EDIT,
+      .flags = UUI_FILL_W | UUI_FILL_H),
+    UUI_ITEM(button, g_test, "test", .id = ID_TEST),
 };
 static struct uui_layout g_addr_row = {
     .dir = UUI_ROW, .items = g_addr_items, .count = sizeof g_addr_items / sizeof g_addr_items[0],
 };
 static struct uui_item g_srv_items[] = {
-    { .ops = &uui_label_ops,      .widget = &g_addr_key },
-    { .ops = &uui_layout_ops,     .widget = &g_addr_row, .flags = UUI_FILL_W },
-    { .ops = &uui_label_ops,      .widget = &g_recent_key },
-    { .ops = &uui_choicelist_ops, .widget = &g_servers, .id = ID_SERVERS, .name = "servers",
-      .flags = UUI_FILL_W },
-    { .ops = &uui_label_ops,      .widget = &g_test_line, .name = "testresult", .flags = UUI_FILL_W },
-    { .ops = &uui_label_ops,      .widget = &g_test_line2, .name = "testdetail", .flags = UUI_FILL_W },
+    UUI_ITEM(label, g_addr_key, 0),
+    UUI_ITEM(layout, g_addr_row, 0, .flags = UUI_FILL_W),
+    UUI_ITEM(label, g_recent_key, 0),
+    UUI_ITEM(choicelist, g_servers, "servers", .id = ID_SERVERS,
+      .flags = UUI_FILL_W),
+    UUI_ITEM(label, g_test_line, "testresult", .flags = UUI_FILL_W),
+    UUI_ITEM(label, g_test_line2, "testdetail", .flags = UUI_FILL_W),
 };
 static struct uui_layout g_srv_col = {
     .dir = UUI_COLUMN, .gap = 4, .items = g_srv_items, .count = sizeof g_srv_items / sizeof g_srv_items[0],
 };
-static struct uui_item g_srv_item = { .ops = &uui_layout_ops, .widget = &g_srv_col, .name = "serverbody" };
+static struct uui_item g_srv_item = UUI_ITEM(layout, g_srv_col, "serverbody");
 
 static void refresh(struct uapp *a);
 static void show_notes(void);

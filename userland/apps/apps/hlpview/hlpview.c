@@ -693,7 +693,7 @@ static void buttons_rebuild(struct uapp *a) {
         uui_button_init(&g_bw[g_nbw], 0, 0, 0, 0, g_mb[i].caption, UUI_ROLE(control_bg), UUI_ROLE(text), MB_CODE + i);
         g_bw[g_nbw].outlined = 1;
         g_bw[g_nbw].disabled = g_mb[i].disabled;
-        g_bi[g_nbw] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_bw[g_nbw], .id = MB_CODE + i, .flags = UUI_FILL_W };
+        g_bi[g_nbw] = (struct uui_item)UUI_ITEM(button, g_bw[g_nbw], 0, .id = MB_CODE + i, .flags = UUI_FILL_W);
         g_nbw++;
     }
     BTN_L = (struct uui_layout){ .dir = UUI_COLUMN, .items = g_bi, .count = g_nbw, .gap = 4 };
@@ -1136,40 +1136,40 @@ int main(int argc, char **argv) {
     uui_focus_init(&g_focus, g_focusables, (int)(sizeof g_focusables / sizeof g_focusables[0]));
     uui_focus_set(&g_focus, 2);
 
-    LEFT[0] = (struct uui_item){ .ops = &uui_segmented_ops, .widget = &g_seg, .id = ID_TABS, .name = "tabs" };
-    LEFT[1] = (struct uui_item){ .ops = &uui_tree_ops, .widget = &g_tree, .id = ID_TREE, .name = "tree",
-                                 .flags = UUI_FILL_W | UUI_FILL_H };
-    LEFT[2] = (struct uui_item){ .ops = &uui_textbox_ops, .widget = &g_filter, .id = ID_FILTER, .name = "filter",
-                                 .flags = UUI_FILL_W, .hidden = 1 };
-    LEFT[3] = (struct uui_item){ .ops = &uui_listbox_ops, .widget = &g_kwlist, .id = ID_KEYWORDS, .name = "keywords",
-                                 .flags = UUI_FILL_W | UUI_FILL_H, .hidden = 1 };
-    LEFT[4] = (struct uui_item){ .ops = &uui_listbox_ops, .widget = &g_topics, .id = ID_TOPICS, .name = "topics",
-                                 .flags = UUI_FILL_W, .hidden = 1 };
-    LEFT[5] = (struct uui_item){ .ops = &uui_textbox_ops, .widget = &g_find, .id = ID_FIND, .name = "find",
-                                 .flags = UUI_FILL_W, .hidden = 1 };
-    LEFT[6] = (struct uui_item){ .ops = &uui_listbox_ops, .widget = &g_found, .id = ID_FOUND, .name = "found",
-                                 .flags = UUI_FILL_W | UUI_FILL_H, .hidden = 1 };
-    LEFT[7] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &BTN_L, .name = "macro-buttons",
-                                 .flags = UUI_FILL_W, .hidden = 1 };
+    LEFT[0] = (struct uui_item)UUI_ITEM(segmented, g_seg, "tabs", .id = ID_TABS);
+    LEFT[1] = (struct uui_item)UUI_ITEM(tree, g_tree, "tree", .id = ID_TREE,
+                                 .flags = UUI_FILL_W | UUI_FILL_H);
+    LEFT[2] = (struct uui_item)UUI_ITEM(textbox, g_filter, "filter", .id = ID_FILTER,
+                                 .flags = UUI_FILL_W, .hidden = 1);
+    LEFT[3] = (struct uui_item)UUI_ITEM(listbox, g_kwlist, "keywords", .id = ID_KEYWORDS,
+                                 .flags = UUI_FILL_W | UUI_FILL_H, .hidden = 1);
+    LEFT[4] = (struct uui_item)UUI_ITEM(listbox, g_topics, "topics", .id = ID_TOPICS,
+                                 .flags = UUI_FILL_W, .hidden = 1);
+    LEFT[5] = (struct uui_item)UUI_ITEM(textbox, g_find, "find", .id = ID_FIND,
+                                 .flags = UUI_FILL_W, .hidden = 1);
+    LEFT[6] = (struct uui_item)UUI_ITEM(listbox, g_found, "found", .id = ID_FOUND,
+                                 .flags = UUI_FILL_W | UUI_FILL_H, .hidden = 1);
+    LEFT[7] = (struct uui_item)UUI_ITEM(layout, BTN_L, "macro-buttons",
+                                 .flags = UUI_FILL_W, .hidden = 1);
     LEFT_L = (struct uui_layout){ .dir = UUI_COLUMN, .items = LEFT, .count = 8, .gap = 6 };
 
-    RIGHT[0] = (struct uui_item){ .ops = &uui_helpview_ops, .widget = &g_view, .id = ID_VIEW, .name = "view",
-                                  .flags = UUI_FILL_W | UUI_FILL_H };
+    RIGHT[0] = (struct uui_item)UUI_ITEM(helpview, g_view, "view", .id = ID_VIEW,
+                                  .flags = UUI_FILL_W | UUI_FILL_H);
     RIGHT_L = (struct uui_layout){ .dir = UUI_COLUMN, .items = RIGHT, .count = 1 };
 
-    BODY[0] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &LEFT_L, .flags = UUI_FILL_H };
-    BODY[1] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &RIGHT_L, .flags = UUI_FILL_W | UUI_FILL_H };
+    BODY[0] = (struct uui_item)UUI_ITEM(layout, LEFT_L, 0, .flags = UUI_FILL_H);
+    BODY[1] = (struct uui_item)UUI_ITEM(layout, RIGHT_L, 0, .flags = UUI_FILL_W | UUI_FILL_H);
     BODY_L = (struct uui_layout){ .dir = UUI_ROW, .items = BODY, .count = 2, .margin = 6, .gap = 6 };
 
-    ITEMS[0] = (struct uui_item){ .ops = &uui_toolbar_ops, .widget = &g_tb, .id = ID_TOOLBAR, .name = "toolbar",
-                                  .flags = UUI_FILL_W };
-    ITEMS[1] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &BODY_L, .flags = UUI_FILL_W | UUI_FILL_H };
-    ITEMS[2] = (struct uui_item){ .ops = &uui_statusbar_ops, .widget = &g_bar, .name = "status", .flags = UUI_FILL_W };
+    ITEMS[0] = (struct uui_item)UUI_ITEM(toolbar, g_tb, "toolbar", .id = ID_TOOLBAR,
+                                  .flags = UUI_FILL_W);
+    ITEMS[1] = (struct uui_item)UUI_ITEM(layout, BODY_L, 0, .flags = UUI_FILL_W | UUI_FILL_H);
+    ITEMS[2] = (struct uui_item)UUI_ITEM(statusbar, g_bar, "status", .flags = UUI_FILL_W);
     ROOT_L = (struct uui_layout){ .dir = UUI_COLUMN, .items = ITEMS, .count = 3, .margin = 1, .gap = 1 };
-    static struct uui_item root = { .ops = &uui_layout_ops, .widget = &ROOT_L };
+    static struct uui_item root = UUI_ITEM(layout, ROOT_L, 0);
     // The History list drops over everything, so it goes first (a popup's place in the order).
     static struct uui_item widgets[2];
-    widgets[0] = (struct uui_item){ .ops = &uui_menubar_ops, .widget = &g_hmenu, .id = ID_HISTMENU, .name = "history" };
+    widgets[0] = (struct uui_item)UUI_ITEM(menubar, g_hmenu, "history", .id = ID_HISTMENU);
     widgets[1] = root;
 
     struct uapp_desc desc = {

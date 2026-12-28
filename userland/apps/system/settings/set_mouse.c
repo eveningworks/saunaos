@@ -102,8 +102,8 @@ int mouse_emit_after(struct uui_item *out, int n, int i) {
     g_row.desc = "Double-click the folder to open or close it, at the speed chosen above.";
     g_row.control = (struct uui_item){ .ops = &dclick_test_ops, .widget = &g_test,
                                        .name = "dclick_test" };
-    out[n++] = (struct uui_item){ .ops = &uui_setting_row_ops, .widget = &g_row,
-                                  .flags = UUI_FILL_W, .name = "dclick_card" };
+    out[n++] = (struct uui_item)UUI_ITEM(setting_row, g_row, "dclick_card",
+                                  .flags = UUI_FILL_W);
     page_join(n - 1, n, g_slot[i].section);   // the speed it tests
     return n;
 }

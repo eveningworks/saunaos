@@ -143,12 +143,12 @@ static struct uui_button g_add, g_addrun, g_cancel;
 static struct uui_focusable g_ring[6];
 static struct uui_focus g_focus;
 static struct uui_item g_items[] = {
-    { .ops = &uui_textbox_ops,  .widget = &g_name,   .id = W_NAME,    .name = "add_name" },
-    { .ops = &uui_dropdown_ops, .widget = &g_cat,    .id = W_CAT,     .name = "add_category" },
-    { .ops = &uui_dropdown_ops, .widget = &g_main,   .id = W_MAIN,    .name = "add_main" },
-    { .ops = &uui_button_ops,   .widget = &g_add,    .id = W_ADD,     .name = "add_ok" },
-    { .ops = &uui_button_ops,   .widget = &g_addrun, .id = W_ADD_RUN, .name = "add_run" },
-    { .ops = &uui_button_ops,   .widget = &g_cancel, .id = W_CANCEL,  .name = "add_cancel" },
+    UUI_ITEM(textbox, g_name, "add_name", .id = W_NAME),
+    UUI_ITEM(dropdown, g_cat, "add_category", .id = W_CAT),
+    UUI_ITEM(dropdown, g_main, "add_main", .id = W_MAIN),
+    UUI_ITEM(button, g_add, "add_ok", .id = W_ADD),
+    UUI_ITEM(button, g_addrun, "add_run", .id = W_ADD_RUN),
+    UUI_ITEM(button, g_cancel, "add_cancel", .id = W_CANCEL),
 };
 static char g_facts[200], g_note[400], g_wrong[200];
 static radd_done_fn g_done;

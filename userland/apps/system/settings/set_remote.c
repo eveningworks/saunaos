@@ -177,69 +177,67 @@ void remote_init(void) {
     g_vnc_pw.placeholder = "No password";
     uui_button_init(&g_vnc_pw_rm, 0, 0, 0, 0, "Remove", UUI_ROLE(control_bg), UUI_ROLE(text), ID_RD_PW_RM);
     g_vnc_pw_rm.disabled = 1;
-    g_vnc_pw_items[0] = (struct uui_item){ .ops = &uui_textbox_ops, .widget = &g_vnc_pw, .id = ID_RD_PW,
-                                           .flags = UUI_FILL_W, .name = "rd_vnc_pw" };
-    g_vnc_pw_items[1] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_vnc_pw_rm,
-                                           .id = ID_RD_PW_RM, .name = "rd_vnc_pw_rm" };
+    g_vnc_pw_items[0] = (struct uui_item)UUI_ITEM(textbox, g_vnc_pw, "rd_vnc_pw", .id = ID_RD_PW,
+                                           .flags = UUI_FILL_W);
+    g_vnc_pw_items[1] = (struct uui_item)UUI_ITEM(button, g_vnc_pw_rm, "rd_vnc_pw_rm",
+                                           .id = ID_RD_PW_RM);
     g_vnc_pw_l = (struct uui_layout){ .dir = UUI_ROW, .items = g_vnc_pw_items, .count = 2 };
     uui_setting_row_init(&g_vnc_port_row, "Port", "5900 is VNC's own.",
-                         (struct uui_item){ .ops = &uui_spinbox_ops, .widget = &g_vnc_port,
-                                            .id = ID_RD_PORT, .name = "rd_vnc_port" });
+                         (struct uui_item)UUI_ITEM(spinbox, g_vnc_port, "rd_vnc_port",
+                                            .id = ID_RD_PORT));
     uui_setting_row_init(&g_vnc_pw_row, "Password", "Required: with none, every viewer is refused. "
                          "Type a new one to change it.",
-                         (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_vnc_pw_l,
-                                            .flags = UUI_FILL_W, .name = "rd_vnc_pw_line" });
+                         (struct uui_item)UUI_ITEM(layout, g_vnc_pw_l, "rd_vnc_pw_line",
+                                            .flags = UUI_FILL_W));
     g_vnc_port_row.flat = g_vnc_pw_row.flat = 1;
     g_vnc_pw_row.stacked = 1;
     uui_dropdown_init(&g_enc_dd, 0, 0, 0, 0, ENC, 3);
     uui_setting_row_init(&g_enc_row, "Encryption", g_enc_desc,
-                         (struct uui_item){ .ops = &uui_dropdown_ops, .widget = &g_enc_dd,
-                                            .id = ID_RD_ENC, .name = "rd_enc" });
+                         (struct uui_item)UUI_ITEM(dropdown, g_enc_dd, "rd_enc",
+                                            .id = ID_RD_ENC));
     g_enc_row.flat = 1;
     g_enc_row.stacked = 1;
     uui_label_init(&g_vnc_note, "For TigerVNC, RealVNC, Remmina and macOS Screen Sharing. "
                                 "Without encryption VNC checks only the first 8 characters of "
                                 "the password, and the picture crosses the network as it is.");
     uui_label_set_wrap(&g_vnc_note, 4);
-    g_vnc_body[0] = (struct uui_item){ .ops = &uui_setting_row_ops, .widget = &g_vnc_port_row,
-                                       .flags = UUI_FILL_W, .name = "rd_vnc_port_row" };
-    g_vnc_body[1] = (struct uui_item){ .ops = &uui_setting_row_ops, .widget = &g_vnc_pw_row,
-                                       .flags = UUI_FILL_W, .name = "rd_vnc_pw_row" };
-    g_vnc_body[2] = (struct uui_item){ .ops = &uui_setting_row_ops, .widget = &g_enc_row,
-                                       .flags = UUI_FILL_W, .name = "rd_enc_row" };
-    g_vnc_body[3] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_vnc_note,
-                                       .flags = UUI_FILL_W, .name = "rd_vnc_note" };
+    g_vnc_body[0] = (struct uui_item)UUI_ITEM(setting_row, g_vnc_port_row, "rd_vnc_port_row",
+                                       .flags = UUI_FILL_W);
+    g_vnc_body[1] = (struct uui_item)UUI_ITEM(setting_row, g_vnc_pw_row, "rd_vnc_pw_row",
+                                       .flags = UUI_FILL_W);
+    g_vnc_body[2] = (struct uui_item)UUI_ITEM(setting_row, g_enc_row, "rd_enc_row",
+                                       .flags = UUI_FILL_W);
+    g_vnc_body[3] = (struct uui_item)UUI_ITEM(label, g_vnc_note, "rd_vnc_note",
+                                       .flags = UUI_FILL_W);
     uui_card_init(&g_vnc, "VNC", g_vnc_sub,
-                  (struct uui_item){ .ops = &uui_switch_ops, .widget = &g_vnc_sw, .id = ID_RD_VNC,
-                                     .name = "rd_vnc" },
+                  (struct uui_item)UUI_ITEM(switch, g_vnc_sw, "rd_vnc", .id = ID_RD_VNC),
                   g_vnc_body, 4);
 
     uui_switch_init(&g_rdp_sw, 0);
     g_rdp_sw.disabled = 1;
     uui_label_init(&g_rdp_note, "Not built yet. RDP is planned after encryption for VNC.");
     uui_label_set_wrap(&g_rdp_note, 3);
-    g_rdp_body[0] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_rdp_note,
-                                       .flags = UUI_FILL_W, .name = "rd_rdp_note" };
+    g_rdp_body[0] = (struct uui_item)UUI_ITEM(label, g_rdp_note, "rd_rdp_note",
+                                       .flags = UUI_FILL_W);
     uui_card_init(&g_rdp, "RDP", "Windows Remote Desktop",
-                  (struct uui_item){ .ops = &uui_switch_ops, .widget = &g_rdp_sw, .id = ID_RD_RDP,
-                                     .name = "rd_rdp" },
+                  (struct uui_item)UUI_ITEM(switch, g_rdp_sw, "rd_rdp", .id = ID_RD_RDP),
                   g_rdp_body, 1);
-    g_cards_items[0] = (struct uui_item){ .ops = &uui_card_ops, .widget = &g_vnc,
-                                          .flags = UUI_FILL_W, .name = "rd_vnc_card" };
-    g_cards_items[1] = (struct uui_item){ .ops = &uui_card_ops, .widget = &g_rdp,
-                                          .flags = UUI_FILL_W, .name = "rd_rdp_card" };
+    g_cards_items[0] = (struct uui_item)UUI_ITEM(card, g_vnc, "rd_vnc_card",
+                                          .flags = UUI_FILL_W);
+    g_cards_items[1] = (struct uui_item)UUI_ITEM(card, g_rdp, "rd_rdp_card",
+                                          .flags = UUI_FILL_W);
     g_cards = (struct uui_layout){ .dir = UUI_ROW, .items = g_cards_items, .count = 2 };
 
     uui_dropdown_init(&g_when_dd, 0, 0, 0, 0, WHEN, 3);
     uui_dropdown_init(&g_from_dd, 0, 0, 0, 0, FROM, 2);
     uui_setting_row_init(&g_when_row, "When someone connects",
                          "The password is checked first, whichever you pick.",
-                         (struct uui_item){ .ops = &uui_dropdown_ops, .widget = &g_when_dd,
-                                            .id = ID_RD_WHEN, .name = "rd_when" });
+                         (struct uui_item)UUI_ITEM(dropdown, g_when_dd, "rd_when",
+                                            .id = ID_RD_WHEN));
     uui_setting_row_init(&g_from_row, "Allow connections from",
                          "This network: only addresses on a network this machine's cards are on.",
-                         (struct uui_item){ .ops = &uui_dropdown_ops, .widget = &g_from_dd,
-                                            .id = ID_RD_FROM, .name = "rd_from" });
+                         (struct uui_item)UUI_ITEM(dropdown, g_from_dd, "rd_from",
+                                            .id = ID_RD_FROM));
 
     uui_actionlist_init(&g_trusted, g_trusted_rows, 0,
                         "No trusted addresses: everyone is asked about, unless "
@@ -249,16 +247,16 @@ void remote_init(void) {
     uui_textbox_init(&g_add_label, "");
     g_add_label.placeholder = "Name (optional)";
     uui_button_init(&g_add_b, 0, 0, 0, 0, "Add", UUI_ROLE(control_bg), UUI_ROLE(text), ID_RD_ADD);
-    g_add_items[0] = (struct uui_item){ .ops = &uui_textbox_ops, .widget = &g_add_addr,
-                                        .id = ID_RD_ADD_ADDR, .flags = UUI_FILL_W, .name = "rd_add_addr" };
-    g_add_items[1] = (struct uui_item){ .ops = &uui_textbox_ops, .widget = &g_add_label,
-                                        .id = ID_RD_ADD_LABEL, .flags = UUI_FILL_W, .name = "rd_add_label" };
-    g_add_items[2] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_add_b,
-                                        .id = ID_RD_ADD, .name = "rd_add" };
+    g_add_items[0] = (struct uui_item)UUI_ITEM(textbox, g_add_addr, "rd_add_addr",
+                                        .id = ID_RD_ADD_ADDR, .flags = UUI_FILL_W);
+    g_add_items[1] = (struct uui_item)UUI_ITEM(textbox, g_add_label, "rd_add_label",
+                                        .id = ID_RD_ADD_LABEL, .flags = UUI_FILL_W);
+    g_add_items[2] = (struct uui_item)UUI_ITEM(button, g_add_b, "rd_add",
+                                        .id = ID_RD_ADD);
     g_add_row_l = (struct uui_layout){ .dir = UUI_ROW, .items = g_add_items, .count = 3 };
     uui_setting_row_init(&g_add_row, "Add a trusted address", NULL,
-                         (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_add_row_l,
-                                            .flags = UUI_FILL_W, .name = "rd_add_row" });
+                         (struct uui_item)UUI_ITEM(layout, g_add_row_l, "rd_add_row",
+                                            .flags = UUI_FILL_W));
     g_add_row.stacked = 1;
 
     uui_actionlist_init(&g_conn, g_sess_rows, 0, "Nobody is connected.");
@@ -304,32 +302,32 @@ void remote_load(void) {
 }
 
 int remote_emit(struct uui_item *out, int n, struct uui_focusable *focus, int *nfocus) {
-    out[n++] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_cards,
-                                  .flags = UUI_FILL_W, .name = "rd_cards" };
+    out[n++] = (struct uui_item)UUI_ITEM(layout, g_cards, "rd_cards",
+                                  .flags = UUI_FILL_W);
     focus[(*nfocus)++] = (struct uui_focusable){ &g_vnc_sw, &uui_switch_ops };
     focus[(*nfocus)++] = (struct uui_focusable){ &g_vnc_port, &uui_spinbox_ops };
     focus[(*nfocus)++] = (struct uui_focusable){ &g_vnc_pw, &uui_textbox_focus_ops };
     focus[(*nfocus)++] = (struct uui_focusable){ &g_vnc_pw_rm, &uui_button_ops };
     focus[(*nfocus)++] = (struct uui_focusable){ &g_enc_dd, &uui_dropdown_ops };
     int at = n;
-    out[n++] = (struct uui_item){ .ops = &uui_setting_row_ops, .widget = &g_when_row,
-                                  .flags = UUI_FILL_W, .name = "rd_when_row" };
+    out[n++] = (struct uui_item)UUI_ITEM(setting_row, g_when_row, "rd_when_row",
+                                  .flags = UUI_FILL_W);
     focus[(*nfocus)++] = (struct uui_focusable){ &g_when_dd, &uui_dropdown_ops };
-    out[n++] = (struct uui_item){ .ops = &uui_setting_row_ops, .widget = &g_from_row,
-                                  .flags = UUI_FILL_W, .name = "rd_from_row" };
+    out[n++] = (struct uui_item)UUI_ITEM(setting_row, g_from_row, "rd_from_row",
+                                  .flags = UUI_FILL_W);
     focus[(*nfocus)++] = (struct uui_focusable){ &g_from_dd, &uui_dropdown_ops };
     page_join(at, n, "Access");
     at = n;
-    out[n++] = (struct uui_item){ .ops = &uui_actionlist_ops, .widget = &g_trusted, .id = ID_RD_TRUSTED,
-                                  .flags = UUI_FILL_W | UUI_TRACK_HOVER, .name = "rd_trusted" };
-    out[n++] = (struct uui_item){ .ops = &uui_setting_row_ops, .widget = &g_add_row,
-                                  .flags = UUI_FILL_W, .name = "rd_add_row" };
+    out[n++] = (struct uui_item)UUI_ITEM(actionlist, g_trusted, "rd_trusted", .id = ID_RD_TRUSTED,
+                                  .flags = UUI_FILL_W | UUI_TRACK_HOVER);
+    out[n++] = (struct uui_item)UUI_ITEM(setting_row, g_add_row, "rd_add_row",
+                                  .flags = UUI_FILL_W);
     focus[(*nfocus)++] = (struct uui_focusable){ &g_add_addr, &uui_textbox_focus_ops };
     focus[(*nfocus)++] = (struct uui_focusable){ &g_add_label, &uui_textbox_focus_ops };
     focus[(*nfocus)++] = (struct uui_focusable){ &g_add_b, &uui_button_ops };
     page_join(at, n, "Trusted viewers");
-    out[n++] = (struct uui_item){ .ops = &uui_actionlist_ops, .widget = &g_conn, .id = ID_RD_CONN,
-                                  .flags = UUI_FILL_W | UUI_TRACK_HOVER, .name = "rd_conn" };
+    out[n++] = (struct uui_item)UUI_ITEM(actionlist, g_conn, "rd_conn", .id = ID_RD_CONN,
+                                  .flags = UUI_FILL_W | UUI_TRACK_HOVER);
     page_join(n - 1, n, "Connected");
     return n;
 }

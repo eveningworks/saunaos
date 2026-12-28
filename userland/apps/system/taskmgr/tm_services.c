@@ -395,7 +395,7 @@ static const struct uui_toolbar_item BAR[] = {
 static struct uui_item BAR_CONTROLS[1];
 static struct uui_item PAGE_ITEMS[1];
 static struct uui_layout PAGE;
-static struct uui_item g_root = { .ops = &uui_layout_ops, .widget = &PAGE, .name = "services" };
+static struct uui_item g_root = UUI_ITEM(layout, PAGE, "services");
 
 void tm_services_init(struct tm_page *page) {
     uui_table_init(&g_table, 0, 0, 100, 100, COLUMNS,
@@ -407,8 +407,7 @@ void tm_services_init(struct tm_page *page) {
 
     tm_bar_title(&BAR_CONTROLS[0], &g_name, "Services");
 
-    PAGE_ITEMS[0] = (struct uui_item){ .ops = &uui_table_ops, .widget = &g_table, .id = ID_TABLE,
-                                        .name = "svctable", .flags = UUI_FILL_W | UUI_FILL_H };
+    PAGE_ITEMS[0] = (struct uui_item)UUI_ITEM(table, g_table, "svctable", .id = ID_TABLE, .flags = UUI_FILL_W | UUI_FILL_H);
     PAGE = (struct uui_layout){ .dir = UUI_COLUMN, .items = PAGE_ITEMS, .count = 1 };
 
     *page = (struct tm_page){

@@ -225,15 +225,15 @@ int clock_emit_after(struct uui_item *out, int n, int i,
     if (g_clock_page && !strcmp(nm, SET_NTP)) {
         g_clock_row.title = "Set the date and time manually";
         g_clock_row.desc = g_clock_desc;
-        g_clock_row.control = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_clock_btn,
-                                                 .id = ID_CLOCK_CHANGE, .name = "clock_change" };
-        out[n++] = (struct uui_item){ .ops = &uui_setting_row_ops, .widget = &g_clock_row,
-                                      .flags = UUI_FILL_W };
+        g_clock_row.control = (struct uui_item)UUI_ITEM(button, g_clock_btn, "clock_change",
+                                                 .id = ID_CLOCK_CHANGE);
+        out[n++] = (struct uui_item)UUI_ITEM(setting_row, g_clock_row, 0,
+                                      .flags = UUI_FILL_W);
         if (!g_ntp_on) focus[(*nfocus)++] = (struct uui_focusable){ &g_clock_btn, &uui_button_ops };
     }
     if (g_region_page && !strcmp(nm, SET_REGION))
-        out[n++] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_region_preview,
-                                      .flags = UUI_FILL_W, .name = "region_preview" };
+        out[n++] = (struct uui_item)UUI_ITEM(label, g_region_preview, "region_preview",
+                                      .flags = UUI_FILL_W);
     return n;
 }
 
@@ -242,8 +242,8 @@ int clock_emit_top(struct uui_item *out, int n) {
     if (!g_clock_page) return n;
     g_clock_view.h = clock_view_height();
     g_clock_view.w = 0;
-    out[n++] = (struct uui_item){ .ops = &uui_custom_ops, .widget = &g_clock_view,
-                                  .flags = UUI_FILL_W, .name = "clock_view" };
+    out[n++] = (struct uui_item)UUI_ITEM(custom, g_clock_view, "clock_view",
+                                  .flags = UUI_FILL_W);
     return n;
 }
 
@@ -380,26 +380,26 @@ void clock_open_dialog(struct uapp *a) {
     int cap_w = ugfx_text_width("Date") > ugfx_text_width("Time")
                 ? ugfx_text_width("Date") : ugfx_text_width("Time");
 
-    CD_DATE[0] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_cd_date_l, .main_size = cap_w + pad() };
-    CD_DATE[1] = (struct uui_item){ .ops = &uui_spinbox_ops, .widget = &g_cd_day, .id = CD_DAY, .name = "clock_day" };
-    CD_DATE[2] = (struct uui_item){ .ops = &uui_dropdown_ops, .widget = &g_cd_month, .id = CD_MONTH, .name = "clock_month" };
-    CD_DATE[3] = (struct uui_item){ .ops = &uui_spinbox_ops, .widget = &g_cd_year, .id = CD_YEAR, .name = "clock_year" };
-    CD_TIME[0] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_cd_time_l, .main_size = cap_w + pad() };
-    CD_TIME[1] = (struct uui_item){ .ops = &uui_spinbox_ops, .widget = &g_cd_hour, .id = CD_HOUR, .name = "clock_hour" };
-    CD_TIME[2] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_cd_sep1 };
-    CD_TIME[3] = (struct uui_item){ .ops = &uui_spinbox_ops, .widget = &g_cd_min, .id = CD_MIN, .name = "clock_minute" };
-    CD_TIME[4] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_cd_sep2 };
-    CD_TIME[5] = (struct uui_item){ .ops = &uui_spinbox_ops, .widget = &g_cd_sec, .id = CD_SEC, .name = "clock_second" };
-    CD_BTNS[0] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_cd_gap, .flags = UUI_FILL_W };
-    CD_BTNS[1] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_cd_cancel, .id = CD_CANCEL, .name = "clock_cancel" };
-    CD_BTNS[2] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_cd_set, .id = CD_SET, .name = "clock_set" };
+    CD_DATE[0] = (struct uui_item)UUI_ITEM(label, g_cd_date_l, 0, .main_size = cap_w + pad());
+    CD_DATE[1] = (struct uui_item)UUI_ITEM(spinbox, g_cd_day, "clock_day", .id = CD_DAY);
+    CD_DATE[2] = (struct uui_item)UUI_ITEM(dropdown, g_cd_month, "clock_month", .id = CD_MONTH);
+    CD_DATE[3] = (struct uui_item)UUI_ITEM(spinbox, g_cd_year, "clock_year", .id = CD_YEAR);
+    CD_TIME[0] = (struct uui_item)UUI_ITEM(label, g_cd_time_l, 0, .main_size = cap_w + pad());
+    CD_TIME[1] = (struct uui_item)UUI_ITEM(spinbox, g_cd_hour, "clock_hour", .id = CD_HOUR);
+    CD_TIME[2] = (struct uui_item)UUI_ITEM(label, g_cd_sep1, 0);
+    CD_TIME[3] = (struct uui_item)UUI_ITEM(spinbox, g_cd_min, "clock_minute", .id = CD_MIN);
+    CD_TIME[4] = (struct uui_item)UUI_ITEM(label, g_cd_sep2, 0);
+    CD_TIME[5] = (struct uui_item)UUI_ITEM(spinbox, g_cd_sec, "clock_second", .id = CD_SEC);
+    CD_BTNS[0] = (struct uui_item)UUI_ITEM(label, g_cd_gap, 0, .flags = UUI_FILL_W);
+    CD_BTNS[1] = (struct uui_item)UUI_ITEM(button, g_cd_cancel, "clock_cancel", .id = CD_CANCEL);
+    CD_BTNS[2] = (struct uui_item)UUI_ITEM(button, g_cd_set, "clock_set", .id = CD_SET);
     CD_DATE_ROW = (struct uui_layout){ .dir = UUI_ROW, .items = CD_DATE, .count = 4 };
     CD_TIME_ROW = (struct uui_layout){ .dir = UUI_ROW, .items = CD_TIME, .count = 6 };
     CD_BTN_ROW = (struct uui_layout){ .dir = UUI_ROW, .items = CD_BTNS, .count = 3 };
-    CD[0] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &CD_DATE_ROW };
-    CD[1] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &CD_TIME_ROW };
-    CD[2] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_cd_note, .flags = UUI_FILL_W };
-    CD[3] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &CD_BTN_ROW, .flags = UUI_FILL_W };
+    CD[0] = (struct uui_item)UUI_ITEM(layout, CD_DATE_ROW, 0);
+    CD[1] = (struct uui_item)UUI_ITEM(layout, CD_TIME_ROW, 0);
+    CD[2] = (struct uui_item)UUI_ITEM(label, g_cd_note, 0, .flags = UUI_FILL_W);
+    CD[3] = (struct uui_item)UUI_ITEM(layout, CD_BTN_ROW, 0, .flags = UUI_FILL_W);
     CD_LAYOUT = (struct uui_layout){ .dir = UUI_COLUMN, .items = CD, .count = 4 };
 
     int nf = 0;

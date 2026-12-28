@@ -16,8 +16,8 @@ void uui_section_init(struct uui_section *sc, const char *title,
     // a few, and the rows carry their own padding.
     sc->body = (struct uui_layout){ .dir = UUI_COLUMN, .items = items, .count = count,
                                     .gap = 1, .gap_unit = UUI_PX };
-    sc->kid = (struct uui_item){ .ops = &uui_layout_ops, .widget = &sc->body,
-                                 .flags = UUI_FILL_W };
+    sc->kid = (struct uui_item)UUI_ITEM(layout, sc->body, 0,
+                                 .flags = UUI_FILL_W);
 }
 
 int uui_section_card_y(const struct uui_section *sc) { return sc->y + head_h(sc); }

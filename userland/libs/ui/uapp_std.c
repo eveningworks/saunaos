@@ -139,25 +139,21 @@ void uapp_std_about(struct uapp *a) {
     uui_button_init(&g_about.close_b, 0, 0, 0, 0, "Close", UUI_COLOR_UNSET, UUI_COLOR_UNSET, ID_CLOSE);
     g_about.close_b.outlined = 1;
     uui_button_set_default(&g_about.close_b, 1);
-    g_about.buttons[0] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_about.copy_b, .id = ID_COPY,
-                                            .name = "copy" };
-    g_about.buttons[1] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_about.close_b, .id = ID_CLOSE,
-                                            .name = "close" };
+    g_about.buttons[0] = (struct uui_item)UUI_ITEM(button, g_about.copy_b, "copy", .id = ID_COPY);
+    g_about.buttons[1] = (struct uui_item)UUI_ITEM(button, g_about.close_b, "close", .id = ID_CLOSE);
     g_about.row = (struct uui_layout){ .dir = UUI_ROW, .items = g_about.buttons, .count = 2, .gap = ugfx_px(16) };
     int n = 0;
-    g_about.items[n++] = (struct uui_item){ .ops = &uui_custom_ops, .widget = &g_about.picture, .flags = UUI_CENTER,
-                                            .name = "icon" };
-    g_about.items[n++] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_about.name_l, .flags = UUI_CENTER,
-                                            .name = "name" };
+    g_about.items[n++] = (struct uui_item)UUI_ITEM(custom, g_about.picture, "icon", .flags = UUI_CENTER);
+    g_about.items[n++] = (struct uui_item)UUI_ITEM(label, g_about.name_l, "name", .flags = UUI_CENTER);
     if (g_about.line[0])
-        g_about.items[n++] = (struct uui_item){ .ops = &uui_para_ops, .widget = &g_about.line_p,
-                                                .flags = UUI_CENTER, .name = "line" };
-    g_about.items[n++] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_about.version_l,
-                                            .flags = UUI_CENTER, .name = "version" };
+        g_about.items[n++] = (struct uui_item)UUI_ITEM(para, g_about.line_p, "line",
+                                                .flags = UUI_CENTER);
+    g_about.items[n++] = (struct uui_item)UUI_ITEM(label, g_about.version_l, "version",
+                                            .flags = UUI_CENTER);
     g_about.body = (struct uui_layout){ .dir = UUI_COLUMN, .items = g_about.items, .count = n, .gap = ugfx_px(8) };
     // The buttons a step further down than the lines are apart.
-    g_about.top[0] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_about.body, .flags = UUI_FILL_W };
-    g_about.top[1] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_about.row, .flags = UUI_CENTER };
+    g_about.top[0] = (struct uui_item)UUI_ITEM(layout, g_about.body, 0, .flags = UUI_FILL_W);
+    g_about.top[1] = (struct uui_item)UUI_ITEM(layout, g_about.row, 0, .flags = UUI_CENTER);
     g_about.root = (struct uui_layout){ .dir = UUI_COLUMN, .items = g_about.top, .count = 2,
                                         .margin = ugfx_px(20), .gap = ugfx_px(28) };
     g_about.ring[0] = (struct uui_focusable){ &g_about.copy_b, &uui_button_ops };
@@ -303,14 +299,13 @@ void uapp_std_keys(struct uapp *a) {
     g_keys.close_b.outlined = 1;
     uui_button_set_default(&g_keys.close_b, 1);
     // Close CENTRED, as every dialog's button row (docs/gui-guidelines.md).
-    g_keys.foot[0] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_keys.close_b, .id = ID_CLOSE,
-                                        .name = "close" };
+    g_keys.foot[0] = (struct uui_item)UUI_ITEM(button, g_keys.close_b, "close", .id = ID_CLOSE);
     g_keys.row = (struct uui_layout){ .dir = UUI_ROW, .items = g_keys.foot, .count = 1 };
-    g_keys.items[0] = (struct uui_item){ .ops = &uui_textbox_ops, .widget = &g_keys.filter, .id = ID_FILTER,
-                                         .flags = UUI_FILL_W | UUI_CONTROL_H, .name = "filter" };
-    g_keys.items[1] = (struct uui_item){ .ops = &uui_table_ops, .widget = &g_keys.list, .id = ID_LIST,
-                                         .flags = UUI_FILL_W | UUI_FILL_H, .name = "list" };
-    g_keys.items[2] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_keys.row, .flags = UUI_CENTER };
+    g_keys.items[0] = (struct uui_item)UUI_ITEM(textbox, g_keys.filter, "filter", .id = ID_FILTER,
+                                         .flags = UUI_FILL_W | UUI_CONTROL_H);
+    g_keys.items[1] = (struct uui_item)UUI_ITEM(table, g_keys.list, "list", .id = ID_LIST,
+                                         .flags = UUI_FILL_W | UUI_FILL_H);
+    g_keys.items[2] = (struct uui_item)UUI_ITEM(layout, g_keys.row, 0, .flags = UUI_CENTER);
     g_keys.root = (struct uui_layout){ .dir = UUI_COLUMN, .items = g_keys.items, .count = 3,
                                        .margin = ugfx_px(14), .gap = ugfx_px(12) };
     g_keys.ring[0] = (struct uui_focusable){ &g_keys.filter, &uui_textbox_focus_ops };

@@ -51,9 +51,9 @@ static char g_status[96] = "ready";
 static struct uui_label g_label;
 
 static struct uui_item g_items[] = {
-    { .ops = &uui_optlist_ops, .widget = &g_list, .id = ID_OPTIONS,
-      .flags = UUI_FILL_W | UUI_FILL_H, .name = "options" },
-    { .ops = &uui_label_ops, .widget = &g_label, .flags = UUI_FILL_W, .name = "status" },
+    UUI_ITEM(optlist, g_list, "options", .id = ID_OPTIONS,
+      .flags = UUI_FILL_W | UUI_FILL_H),
+    UUI_ITEM(label, g_label, "status", .flags = UUI_FILL_W),
 };
 static struct uui_layout g_root = {
     .dir = UUI_COLUMN, .items = g_items,

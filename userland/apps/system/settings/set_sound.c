@@ -70,16 +70,16 @@ int snd_emit_after(struct uui_item *out, int n, int i,
     g_test_row.desc = "Plays a chime once a second on the side you choose, at the volume above.";
     g_test_row.control = uui_sndtest_item(&g_test);
     g_test_row.stacked = 1;
-    out[n++] = (struct uui_item){ .ops = &uui_setting_row_ops, .widget = &g_test_row,
-                                  .flags = UUI_FILL_W, .name = "sndtest_card" };
+    out[n++] = (struct uui_item)UUI_ITEM(setting_row, g_test_row, "sndtest_card",
+                                  .flags = UUI_FILL_W);
     *nfocus += uui_sndtest_focusables(&g_test, focus + *nfocus, UUI_SNDTEST_IDS);
     g_fmt_row.title = "Format";
     g_fmt_row.desc = "What the card is sent. Other formats are converted to it. "
                      "A change applies from the next sound.";
     g_fmt_row.control = uui_sndformat_item(&g_fmt);
     g_fmt_row.stacked = 1;
-    out[n++] = (struct uui_item){ .ops = &uui_setting_row_ops, .widget = &g_fmt_row,
-                                  .flags = UUI_FILL_W, .name = "sndfmt_card" };
+    out[n++] = (struct uui_item)UUI_ITEM(setting_row, g_fmt_row, "sndfmt_card",
+                                  .flags = UUI_FILL_W);
     *nfocus += uui_sndformat_focusables(&g_fmt, focus + *nfocus, UUI_SNDFORMAT_IDS);
     page_join(at, n, g_card_label);   // both are about the card in use
     return n;

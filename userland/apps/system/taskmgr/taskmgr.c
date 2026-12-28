@@ -783,8 +783,8 @@ int main(void) {
     uui_sidebar_select_id(&g_rail, PAGE_PROCS);
     g_rail.icons_only = 1;
     g_rail.bg = UUI_ROLE(panel_bg);   // the window's own ground: the rail has a margin
-    RAIL_ITEMS[0] = (struct uui_item){ .ops = &uui_sidebar_ops, .widget = &g_rail,
-                                        .id = TM_ID_RAIL, .name = "rail", .flags = UUI_FILL_H | UUI_FILL_W };
+    RAIL_ITEMS[0] = (struct uui_item)UUI_ITEM(sidebar, g_rail, "rail",
+                                        .id = TM_ID_RAIL, .flags = UUI_FILL_H | UUI_FILL_W);
     RAIL = (struct uui_layout){ .dir = UUI_COLUMN, .items = RAIL_ITEMS, .count = 1, .margin = 25, .margin_unit = UUI_LH,
                                 .margin_x = 1, .margin_x_unit = UUI_LH };
 
@@ -797,21 +797,20 @@ int main(void) {
     g_tb.accent_latch = 1;
     uui_statusbar_init(&g_status);
 
-    ITEMS[0] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &RAIL, .flags = UUI_FILL_H };
+    ITEMS[0] = (struct uui_item)UUI_ITEM(layout, RAIL, 0, .flags = UUI_FILL_H);
     ITEMS[1] = (struct uui_item){ .ops = g_pages[0].root->ops, .widget = g_pages[0].root->widget,
                                    .name = g_pages[0].root->name,
                                    .flags = UUI_FILL_W | UUI_FILL_H };
     // EDGE TO EDGE, as Help and Crash Reports are: 1 hundredth of a line is
     // 0 px, where 0 itself would mean "the default". The gap is the rule's.
     BODY = (struct uui_layout){ .dir = UUI_ROW, .items = ITEMS, .count = 2, .margin = 1, .margin_unit = UUI_LH, .gap = 1 };
-    TOP_ITEMS[0] = (struct uui_item){ .ops = &uui_menubar_ops, .widget = &g_menu,
-                                       .id = TM_ID_MENU, .name = "menu", .flags = UUI_FILL_W };
-    TOP_ITEMS[1] = (struct uui_item){ .ops = &uui_toolbar_ops, .widget = &g_tb,
-                                       .id = TM_ID_BAR, .name = "toolbar", .flags = UUI_FILL_W };
-    TOP_ITEMS[2] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &BODY,
-                                       .flags = UUI_FILL_W | UUI_FILL_H };
-    TOP_ITEMS[3] = (struct uui_item){ .ops = &uui_statusbar_ops, .widget = &g_status,
-                                       .name = "status", .flags = UUI_FILL_W };
+    TOP_ITEMS[0] = (struct uui_item)UUI_ITEM(menubar, g_menu, "menu",
+                                       .id = TM_ID_MENU, .flags = UUI_FILL_W);
+    TOP_ITEMS[1] = (struct uui_item)UUI_ITEM(toolbar, g_tb, "toolbar",
+                                       .id = TM_ID_BAR, .flags = UUI_FILL_W);
+    TOP_ITEMS[2] = (struct uui_item)UUI_ITEM(layout, BODY, 0,
+                                       .flags = UUI_FILL_W | UUI_FILL_H);
+    TOP_ITEMS[3] = (struct uui_item)UUI_ITEM(statusbar, g_status, "status", .flags = UUI_FILL_W);
     LAYOUT = (struct uui_layout){ .dir = UUI_COLUMN, .items = TOP_ITEMS, .count = 4,
                                   .margin = 1, .margin_unit = UUI_LH, .gap = 1, .gap_unit = UUI_LH };
 

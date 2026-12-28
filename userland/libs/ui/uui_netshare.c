@@ -35,7 +35,7 @@ static void prepare(struct uui_netshare *n, struct uui_dialog *d, int kind) {
     n->kind = kind;
     n->rows[0] = n->row;
     uui_form_init(&n->form);
-    n->item = (struct uui_item){ .ops = &uui_form_ops, .widget = &n->form, .name = "netshare" };
+    n->item = (struct uui_item)UUI_ITEM(form, n->form, "netshare");
 }
 
 void uui_netshare_add(struct uui_netshare *n, struct uui_dialog *d) {

@@ -463,7 +463,7 @@ static struct {
     int rc, err;                   // the worker's answer, read after EV_CHECK_DONE
 } g_job;
 static struct uui_stages g_stages;
-static struct uui_item g_stages_item = { .ops = &uui_stages_ops, .widget = &g_stages, .name = "stages" };
+static struct uui_item g_stages_item = UUI_ITEM(stages, g_stages, "stages");
 static struct uapp *g_app;
 
 // APPLY: THE WORKER'S OWN COPY OF THE STEPS, so nothing the window does
@@ -478,7 +478,7 @@ static struct {
     struct uui_step *rows;         // Apply's list, with each step's state
 } g_apply;
 static struct uui_steplist g_run;
-static struct uui_item g_run_item = { .ops = &uui_table_ops, .widget = &g_run.table, .id = ID_RUN, .name = "applysteps" };
+static struct uui_item g_run_item = UUI_ITEM(table, g_run.table, "applysteps", .id = ID_RUN);
 static char g_apply_note[160];
 
 static int check_running(void) { return g_job.running; }
@@ -1017,19 +1017,19 @@ static void rz_open(struct uapp *a) {
     g_rz_cap = (struct uui_custom){ .w = ugfx_char_w() * 40, .h = ugfx_char_h() + 2, .draw = rz_caption };
     g_rz_lsize = (struct uui_custom){ .w = lw, .h = ch, .draw = rz_text, .state = (void *)"New size" };
     g_rz_lafter = (struct uui_custom){ .w = lw, .h = ch, .draw = rz_text, .state = (void *)"Free space after" };
-    g_rz_size_it[0] = (struct uui_item){ .ops = &uui_custom_ops, .widget = &g_rz_lsize };
-    g_rz_size_it[1] = (struct uui_item){ .ops = &uui_sizefield_ops, .widget = &g_rz_size, .id = ID_RZ_SIZE, .name = "rzsize" };
-    g_rz_after_it[0] = (struct uui_item){ .ops = &uui_custom_ops, .widget = &g_rz_lafter };
-    g_rz_after_it[1] = (struct uui_item){ .ops = &uui_sizefield_ops, .widget = &g_rz_after, .id = ID_RZ_AFTER, .name = "rzafter" };
+    g_rz_size_it[0] = (struct uui_item)UUI_ITEM(custom, g_rz_lsize, 0);
+    g_rz_size_it[1] = (struct uui_item)UUI_ITEM(sizefield, g_rz_size, "rzsize", .id = ID_RZ_SIZE);
+    g_rz_after_it[0] = (struct uui_item)UUI_ITEM(custom, g_rz_lafter, 0);
+    g_rz_after_it[1] = (struct uui_item)UUI_ITEM(sizefield, g_rz_after, "rzafter", .id = ID_RZ_AFTER);
     g_rz_size_row = (struct uui_layout){ .dir = UUI_ROW, .items = g_rz_size_it, .count = 2 };
     g_rz_after_row = (struct uui_layout){ .dir = UUI_ROW, .items = g_rz_after_it, .count = 2 };
-    g_rz_col_it[0] = (struct uui_item){ .ops = &uui_resizebar_ops, .widget = &g_rz_bar, .id = ID_RZ_BAR,
-                                        .flags = UUI_FILL_W, .name = "rzbar" };
-    g_rz_col_it[1] = (struct uui_item){ .ops = &uui_custom_ops, .widget = &g_rz_cap, .flags = UUI_FILL_W, .name = "rzcaption" };
-    g_rz_col_it[2] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_rz_size_row };
-    g_rz_col_it[3] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_rz_after_row };
+    g_rz_col_it[0] = (struct uui_item)UUI_ITEM(resizebar, g_rz_bar, "rzbar", .id = ID_RZ_BAR,
+                                        .flags = UUI_FILL_W);
+    g_rz_col_it[1] = (struct uui_item)UUI_ITEM(custom, g_rz_cap, "rzcaption", .flags = UUI_FILL_W);
+    g_rz_col_it[2] = (struct uui_item)UUI_ITEM(layout, g_rz_size_row, 0);
+    g_rz_col_it[3] = (struct uui_item)UUI_ITEM(layout, g_rz_after_row, 0);
     g_rz_col = (struct uui_layout){ .dir = UUI_COLUMN, .items = g_rz_col_it, .count = 4 };
-    g_rz_body = (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_rz_col, .name = "rzbody" };
+    g_rz_body = (struct uui_item)UUI_ITEM(layout, g_rz_col, "rzbody");
     int bw, bh;
     uui_layout_ops.natural_size(&g_rz_col, &bw, &bh);
     if (bw < ugfx_char_w() * 52) bw = ugfx_char_w() * 52;
@@ -1375,19 +1375,19 @@ static struct uui_toolbar_item tb_items[] = {   // not const: Mount's label foll
 static char g_apply_label[32];
 
 static struct uui_item g_widgets[] = {
-    { .ops = &uui_menubar_ops,   .widget = &g_menu,   .id = ID_MENU,    .name = "menu" },
-    { .ops = &uui_toolbar_ops,   .widget = &g_tb,     .id = ID_TOOLBAR, .name = "toolbar" },
-    { .ops = &uui_grid_ops,      .widget = &g_drives, .id = ID_DRIVES,  .name = "drives" },
-    { .ops = &uui_segbar_ops,    .widget = &g_map,    .id = ID_MAP,     .name = "map" },
-    { .ops = &uui_sizefield_ops, .widget = &g_size,   .id = ID_SIZE,    .name = "size",   .hidden = 1 },
-    { .ops = &uui_textbox_ops,   .widget = &g_name,   .id = ID_NAME,    .name = "name",   .hidden = 1 },
-    { .ops = &uui_segmented_ops, .widget = &g_fs,     .id = ID_FS,      .name = "fs",     .hidden = 1 },
-    { .ops = &uui_button_ops,    .widget = &g_create, .id = ID_CREATE,  .name = "create", .hidden = 1 },
-    { .ops = &uui_table_ops,     .widget = &g_pending.table, .id = ID_PENDING, .name = "pending", .hidden = 1 },
-    { .ops = &uui_button_ops,    .widget = &g_clear,  .id = ID_CLEAR,   .name = "clearall", .hidden = 1 },
-    { .ops = &uui_button_ops,    .widget = &g_unmount, .id = ID_UNMOUNT, .name = "noteunmount", .hidden = 1 },
-    { .ops = &uui_statusbar_ops, .widget = &g_sb,     .id = ID_STATUS,  .name = "status" },
-    { .ops = &uui_dialog_ops,    .widget = &g_ask,    .id = ID_DIALOG,  .name = "dialog" },
+    UUI_ITEM(menubar, g_menu, "menu", .id = ID_MENU),
+    UUI_ITEM(toolbar, g_tb, "toolbar", .id = ID_TOOLBAR),
+    UUI_ITEM(grid, g_drives, "drives", .id = ID_DRIVES),
+    UUI_ITEM(segbar, g_map, "map", .id = ID_MAP),
+    UUI_ITEM(sizefield, g_size, "size", .id = ID_SIZE, .hidden = 1),
+    UUI_ITEM(textbox, g_name, "name", .id = ID_NAME, .hidden = 1),
+    UUI_ITEM(segmented, g_fs, "fs", .id = ID_FS, .hidden = 1),
+    UUI_ITEM(button, g_create, "create", .id = ID_CREATE, .hidden = 1),
+    UUI_ITEM(table, g_pending.table, "pending", .id = ID_PENDING, .hidden = 1),
+    UUI_ITEM(button, g_clear, "clearall", .id = ID_CLEAR, .hidden = 1),
+    UUI_ITEM(button, g_unmount, "noteunmount", .id = ID_UNMOUNT, .hidden = 1),
+    UUI_ITEM(statusbar, g_sb, "status", .id = ID_STATUS),
+    UUI_ITEM(dialog, g_ask, "dialog", .id = ID_DIALOG),
 };
 #define W_FORM 4   // ..7
 #define W_PENDING 8

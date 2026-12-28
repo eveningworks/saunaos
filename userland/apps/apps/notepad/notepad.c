@@ -293,7 +293,7 @@ static const struct uui_toolbar_item tb_markdown[] = {
 };
 static const char *const VIEWS[] = { "Edit", "Split", "Read" };   // VIEW_*
 static struct uui_item g_tb_controls[] = {
-    { .ops = &uui_segmented_ops, .widget = &g_view, .id = ID_VIEW, .name = "view" },
+    UUI_ITEM(segmented, g_view, "view", .id = ID_VIEW),
 };
 
 // --- the file chooser and the close-several-tabs question -------------
@@ -320,15 +320,15 @@ static const char *g_ask_rows[1];
 // In DRAW order; input is offered in the reverse. `.name` is what the
 // layout log reports (ui/uui_describe.h), and tests read "markdown".
 static struct uui_item g_widgets[] = {
-    { .ops = &uui_menubar_ops,   .widget = &g_menu,      .id = ID_MENU,    .name = "menu" },
-    { .ops = &uui_toolbar_ops,   .widget = &g_tb,        .id = ID_TOOLBAR, .name = "toolbar" },
-    { .ops = &uui_tabs_ops,      .widget = &g_tabs,      .id = ID_TABS,    .name = "tabs" },
-    { .ops = &uui_statusbar_ops, .widget = &g_statusbar, .id = ID_STATUS,  .name = "status" },
-    { .ops = &uui_markdown_ops,  .widget = &g_md,        .id = ID_MD,      .name = "markdown", .hidden = 1 },
-    { .ops = &uui_splitter_ops,  .widget = &g_split,     .id = ID_SPLIT,   .name = "split",    .hidden = 1 },
-    { .ops = &uui_findbar_ops,   .widget = &g_find,      .id = ID_FIND,    .name = "find",     .hidden = 1 },
+    UUI_ITEM(menubar, g_menu, "menu", .id = ID_MENU),
+    UUI_ITEM(toolbar, g_tb, "toolbar", .id = ID_TOOLBAR),
+    UUI_ITEM(tabs, g_tabs, "tabs", .id = ID_TABS),
+    UUI_ITEM(statusbar, g_statusbar, "status", .id = ID_STATUS),
+    UUI_ITEM(markdown, g_md, "markdown", .id = ID_MD, .hidden = 1),
+    UUI_ITEM(splitter, g_split, "split", .id = ID_SPLIT, .hidden = 1),
+    UUI_ITEM(findbar, g_find, "find", .id = ID_FIND, .hidden = 1),
     // LAST: an overlay is offered every press first.
-    { .ops = &uui_dialog_ops,    .widget = &g_ask,       .id = ID_ASK,     .name = "ask-save" },
+    UUI_ITEM(dialog, g_ask, "ask-save", .id = ID_ASK),
 };
 
 // By ID, never by index (docs/conventions/INDEX.md).

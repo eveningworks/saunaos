@@ -85,8 +85,7 @@ void ns_addr_init(struct ns_addr *a, struct uui_textbox *field, int field_id, co
     memset(a, 0, sizeof *a);
     field->bare = 1;
     field->frameless = 1;   // the frame and ground are this widget's, 2 px when focused
-    a->field = (struct uui_item){ .ops = &uui_textbox_ops, .widget = field, .id = field_id,
-                                  .name = field_name };
+    a->field = (struct uui_item)UUI_ITEM(textbox, *field, field_name, .id = field_id);
     a->zoom = 100;
 }
 

@@ -869,7 +869,7 @@ static struct uui_item DEVS_ITEMS[1];   // the device list, in a margin
 static struct uui_layout DEVS;
 static struct uui_item PAGE_ITEMS[2];
 static struct uui_layout PAGE;
-static struct uui_item g_root = { .ops = &uui_layout_ops, .widget = &PAGE, .name = "perf" };
+static struct uui_item g_root = UUI_ITEM(layout, PAGE, "perf");
 
 static int ops_shown(void) { return !CHART_ITEMS[1].hidden; }
 
@@ -990,18 +990,18 @@ void tm_perf_init(struct tm_page *page) {
     g_title.font = ugfx_font_session(UGFX_FONT_BOLD);
     uui_label_init(&g_subtitle, g_subtitle_text);
     uui_label_init(&g_spacer, "");
-    HEAD_ITEMS[0] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_title, .name = "perftitle" };
-    HEAD_ITEMS[1] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_spacer, .flags = UUI_FILL_W };
-    HEAD_ITEMS[2] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_subtitle };
+    HEAD_ITEMS[0] = (struct uui_item)UUI_ITEM(label, g_title, "perftitle");
+    HEAD_ITEMS[1] = (struct uui_item)UUI_ITEM(label, g_spacer, 0, .flags = UUI_FILL_W);
+    HEAD_ITEMS[2] = (struct uui_item)UUI_ITEM(label, g_subtitle, 0);
     HEAD = (struct uui_layout){ .dir = UUI_ROW, .items = HEAD_ITEMS, .count = 3 };
 
     for (int i = 0; i < STATS; i++) {
         uui_label_init(&g_key[i], "");
         g_key[i].dim = 1;
         uui_label_init(&g_val[i], "");
-        STAT_ITEMS[2 * i] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_key[i] };
-        STAT_ITEMS[2 * i + 1] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_val[i],
-                                                   .flags = UUI_FILL_W };
+        STAT_ITEMS[2 * i] = (struct uui_item)UUI_ITEM(label, g_key[i], 0);
+        STAT_ITEMS[2 * i + 1] = (struct uui_item)UUI_ITEM(label, g_val[i], 0,
+                                                   .flags = UUI_FILL_W);
     }
     // Four columns -- key, value, key, value -- so twelve facts take six
     // rows and leave the chart its height.
@@ -1012,7 +1012,7 @@ void tm_perf_init(struct tm_page *page) {
                    (int)(sizeof CONN_COLS / sizeof CONN_COLS[0]), conn_cell, 0);
     uui_table_set_seek_col(&g_conntable, 3);
 
-    SIDE_ITEMS[0] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &HEAD, .flags = UUI_FILL_W };
+    SIDE_ITEMS[0] = (struct uui_item)UUI_ITEM(layout, HEAD, 0, .flags = UUI_FILL_W);
     // The chart slot is a ROW: one chart, and on the Disk page a second
     // beside it -- operations a second, which bytes alone do not show (a
     // poller reading 4 KiB 300 times a second is 1.2 MB/s and 300 ops).
@@ -1021,15 +1021,15 @@ void tm_perf_init(struct tm_page *page) {
     uui_chart_set_scale(&g_ops_chart, 0);
     g_ops_chart.card = 1;
     uui_chart_set_value(&g_ops_chart, g_ops_val);
-    CHART_ITEMS[0] = (struct uui_item){ .ops = &uui_chart_ops, .widget = &g_dev[0].chart,
-                                         .id = ID_CHART, .name = "perfchart",
-                                         .flags = UUI_FILL_W | UUI_FILL_H };
-    CHART_ITEMS[1] = (struct uui_item){ .ops = &uui_chart_ops, .widget = &g_ops_chart,
-                                         .id = ID_OPS, .name = "perfops", .flags = UUI_FILL_W,
-                                         .hidden = 1 };
+    CHART_ITEMS[0] = (struct uui_item)UUI_ITEM(chart, g_dev[0].chart, "perfchart",
+                                         .id = ID_CHART,
+                                         .flags = UUI_FILL_W | UUI_FILL_H);
+    CHART_ITEMS[1] = (struct uui_item)UUI_ITEM(chart, g_ops_chart, "perfops",
+                                         .id = ID_OPS, .flags = UUI_FILL_W,
+                                         .hidden = 1);
     CHART_ROW = (struct uui_layout){ .dir = UUI_ROW, .items = CHART_ITEMS, .count = 2 };
-    SIDE_ITEMS[1] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &CHART_ROW,
-                                        .flags = UUI_FILL_W };
+    SIDE_ITEMS[1] = (struct uui_item)UUI_ITEM(layout, CHART_ROW, 0,
+                                        .flags = UUI_FILL_W);
     uui_stackbar_init(&g_comp, 2);
     uui_stackbar_add(&g_comp, "Apps and services", 0);
     uui_stackbar_add(&g_comp, "Shared (window buffers)", 0);
@@ -1037,22 +1037,19 @@ void tm_perf_init(struct tm_page *page) {
     uui_stackbar_add(&g_comp, "Kernel", 0);
     uui_stackbar_add(&g_comp, "Lent to host", 0);
     g_comp.count = COMP_LENT;   // the fifth only while lent memory counts in the total
-    SIDE_ITEMS[2] = (struct uui_item){ .ops = &uui_stackbar_ops, .widget = &g_comp,
-                                        .name = "memcomp", .flags = UUI_FILL_W, .hidden = 1 };
-    SIDE_ITEMS[3] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &STATS_GRID,
-                                        .name = "perfstats", .flags = UUI_FILL_W };
-    SIDE_ITEMS[4] = (struct uui_item){ .ops = &uui_table_ops, .widget = &g_conntable,
-                                        .id = ID_CONNS, .name = "connlog",
-                                        .flags = UUI_FILL_W | UUI_FILL_H, .hidden = 1 };
+    SIDE_ITEMS[2] = (struct uui_item)UUI_ITEM(stackbar, g_comp, "memcomp", .flags = UUI_FILL_W, .hidden = 1);
+    SIDE_ITEMS[3] = (struct uui_item)UUI_ITEM(layout, STATS_GRID, "perfstats", .flags = UUI_FILL_W);
+    SIDE_ITEMS[4] = (struct uui_item)UUI_ITEM(table, g_conntable, "connlog",
+                                        .id = ID_CONNS,
+                                        .flags = UUI_FILL_W | UUI_FILL_H, .hidden = 1);
     uui_label_init(&g_toplabel, "Top disk users");
     g_toplabel.font = ugfx_font_session(UGFX_FONT_BOLD);
     uui_table_init(&g_toptable, 0, 0, 100, 100, TOP_COLS,
                    (int)(sizeof TOP_COLS / sizeof TOP_COLS[0]), top_cell, 0);
-    SIDE_ITEMS[5] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_toplabel,
-                                        .name = "toplabel", .hidden = 1 };
-    SIDE_ITEMS[6] = (struct uui_item){ .ops = &uui_table_ops, .widget = &g_toptable,
-                                        .id = ID_TOP, .name = "topdisk",
-                                        .flags = UUI_FILL_W | UUI_FILL_H, .hidden = 1 };
+    SIDE_ITEMS[5] = (struct uui_item)UUI_ITEM(label, g_toplabel, "toplabel", .hidden = 1);
+    SIDE_ITEMS[6] = (struct uui_item)UUI_ITEM(table, g_toptable, "topdisk",
+                                        .id = ID_TOP,
+                                        .flags = UUI_FILL_W | UUI_FILL_H, .hidden = 1);
     SIDE = (struct uui_layout){ .dir = UUI_COLUMN, .items = SIDE_ITEMS, .margin = 80, .margin_unit = UUI_LH,
                                 .margin_x = 100, .margin_x_unit = UUI_LH, .gap = 65, .gap_unit = UUI_LH,
                                 .count = (int)(sizeof SIDE_ITEMS / sizeof SIDE_ITEMS[0]) };
@@ -1060,18 +1057,18 @@ void tm_perf_init(struct tm_page *page) {
     DEVS_ITEMS[0] = (struct uui_item){ .ops = &devlist_ops, .widget = &g_list, .id = ID_DEVICES,
                                         .name = "devices", .flags = UUI_FILL_H | UUI_FILL_W };
     DEVS = (struct uui_layout){ .dir = UUI_COLUMN, .items = DEVS_ITEMS, .count = 1, .margin = 50, .margin_unit = UUI_LH };
-    PAGE_ITEMS[0] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &DEVS, .flags = UUI_FILL_H };
-    PAGE_ITEMS[1] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &SIDE,
-                                        .flags = UUI_FILL_W | UUI_FILL_H };
+    PAGE_ITEMS[0] = (struct uui_item)UUI_ITEM(layout, DEVS, 0, .flags = UUI_FILL_H);
+    PAGE_ITEMS[1] = (struct uui_item)UUI_ITEM(layout, SIDE, 0,
+                                        .flags = UUI_FILL_W | UUI_FILL_H);
     PAGE = (struct uui_layout){ .dir = UUI_ROW, .items = PAGE_ITEMS, .count = 2, .gap = 1 };
 
     tm_bar_title(&BAR_CONTROLS[0], &g_name, "Performance");
     uui_label_init(&g_speed_label, "Update speed");
     g_speed_label.dim = 1;
-    BAR_CONTROLS[1] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_speed_label };
+    BAR_CONTROLS[1] = (struct uui_item)UUI_ITEM(label, g_speed_label, 0);
     uui_segmented_init(&g_speedsel, SPEED_NAMES, TM_SPEEDS, tm_speed());
-    BAR_CONTROLS[2] = (struct uui_item){ .ops = &uui_segmented_ops, .widget = &g_speedsel,
-                                          .id = ID_SPEED, .name = "speed" };
+    BAR_CONTROLS[2] = (struct uui_item)UUI_ITEM(segmented, g_speedsel, "speed",
+                                          .id = ID_SPEED);
 
     *page = (struct tm_page){
         .label = "Performance", .icon = "tb-chart", .root = &g_root,

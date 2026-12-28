@@ -182,10 +182,10 @@ static void on_widget(struct uapp *a, int id, int reason) {
 }
 
 static struct uui_item ITEMS[] = {
-    { .ops = &uui_button_group_ops, .widget = &g_r3, .id = 1 },
-    { .ops = &uui_button_group_ops, .widget = &g_dk, .id = 4 },
-    { .ops = &uui_button_group_ops, .widget = &g_k0, .id = 2 },
-    { .ops = &uui_statusbar_ops,    .widget = &g_status, .id = 3 },
+    UUI_ITEM(button_group, g_r3, 0, .id = 1),
+    UUI_ITEM(button_group, g_dk, 0, .id = 4),
+    UUI_ITEM(button_group, g_k0, 0, .id = 2),
+    UUI_ITEM(statusbar, g_status, 0, .id = 3),
 };
 
 static void build(void) {

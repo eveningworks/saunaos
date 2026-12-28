@@ -109,7 +109,7 @@ static void hc_geometry(void *w, int x, int y, int ww, int hh) {
     c->detail.bg = face_colour();
     int dl = detail_lines(c, c->text_w);
     uui_para_ops.set_geometry(&c->detail, c->text_x, top + lh + 2, c->text_w, dl * lh);
-    c->items[c->nitems++] = (struct uui_item){ .ops = &uui_para_ops, .widget = &c->detail };
+    c->items[c->nitems++] = (struct uui_item)UUI_ITEM(para, c->detail, 0);
     if (c->show_bar)
         uui_progress_ops.set_geometry(&c->bar, c->text_x, top + lh + 2 + dl * lh + lh / 2, c->text_w, bar_h());
     // The buttons right-aligned, [1] at the edge.
@@ -124,8 +124,8 @@ static void hc_geometry(void *w, int x, int y, int ww, int hh) {
     }
     for (int i = 0; i < 2; i++)
         if (c->button[i].label)
-            c->items[c->nitems++] = (struct uui_item){ .ops = &uui_button_ops, .widget = &c->button[i],
-                                                       .id = c->button[i].code };
+            c->items[c->nitems++] = (struct uui_item)UUI_ITEM(button, c->button[i], 0,
+                                                       .id = c->button[i].code);
 }
 
 static void hc_bounds(const void *w, int *x, int *y, int *ow, int *oh) {

@@ -336,44 +336,44 @@ static const char *const SHFILL[] = { "No fill", "Fill: Colour 2", "Fill: Colour
 static const char *const SHWIDTHS[] = { "1 px", "2 px", "3 px", "5 px", "8 px", "12 px", "20 px", "32 px" };
 
 static struct uui_item g_widgets[] = {
-    { .ops = &uui_toolbar_ops,       .widget = &g_bar,       .id = ID_BAR,     .name = "bar" },
-    { .ops = &uui_toolbar_ops,       .widget = &g_rail,      .id = ID_RAIL,    .name = "rail" },
-    { .ops = &uui_paintcanvas_ops,   .widget = &g_canvas,    .id = ID_CANVAS,  .name = "canvas" },
+    UUI_ITEM(toolbar, g_bar, "bar", .id = ID_BAR),
+    UUI_ITEM(toolbar, g_rail, "rail", .id = ID_RAIL),
+    UUI_ITEM(paintcanvas, g_canvas, "canvas", .id = ID_CANVAS),
     { 0 },   // the colour picker: uui_colourpick_item(), set in main()
-    { .ops = &uui_swatches_ops,      .widget = &g_recent,    .id = ID_RECENT,  .name = "recent" },
-    { .ops = &uui_swatches_ops,      .widget = &g_palette,   .id = ID_PALETTE, .name = "palette" },
-    { .ops = &uui_layout_ops,        .widget = &g_brush_col, .name = "brushrows" },
-    { .ops = &uui_togglebar_ops,     .widget = &g_kinds,     .id = ID_KIND,    .name = "brushkind" },
-    { .ops = &uui_statusbar_ops,     .widget = &g_sb,        .id = ID_STATUS,  .name = "status" },
+    UUI_ITEM(swatches, g_recent, "recent", .id = ID_RECENT),
+    UUI_ITEM(swatches, g_palette, "palette", .id = ID_PALETTE),
+    UUI_ITEM(layout, g_brush_col, "brushrows"),
+    UUI_ITEM(togglebar, g_kinds, "brushkind", .id = ID_KIND),
+    UUI_ITEM(statusbar, g_sb, "status", .id = ID_STATUS),
     // The text bar: over the canvas, so after it; hidden with no box open.
-    { .ops = &uui_custom_ops,        .widget = &g_textbar_card, .name = "textbar", .hidden = 1 },
+    UUI_ITEM(custom, g_textbar_card, "textbar", .hidden = 1),
     { 0 },   // the font picker: uui_fontpick_item(), set in main()
-    { .ops = &uui_togglebar_ops,     .widget = &g_textfill,  .id = ID_TEXTFILL, .name = "textfill", .hidden = 1 },
-    { .ops = &uui_tabs_ops,          .widget = &g_ptabs,     .id = ID_PTABS,   .name = "paneltabs" },
-    { .ops = &uui_toolbar_ops,       .widget = &g_lbar,      .id = ID_LBAR,    .name = "layerbar", .hidden = 1 },
-    { .ops = &uui_layerlist_ops,     .widget = &g_layerlist, .id = ID_LAYERS,  .name = "layers", .hidden = 1 },
-    { .ops = &uui_scale_ops,         .widget = &g_lopacity,  .id = ID_LOPACITY, .name = "opacity", .hidden = 1 },
-    { .ops = &uui_infonote_ops,      .widget = &g_lnote,     .name = "layernote", .hidden = 1 },
-    { .ops = &uui_custom_ops,        .widget = &g_shapebar_card, .name = "shapebar", .hidden = 1 },
-    { .ops = &uui_togglebar_ops,     .widget = &g_shgal,     .id = ID_SHGAL,   .name = "shapegallery", .hidden = 1 },
-    { .ops = &uui_dropdown_ops,      .widget = &g_shout,     .id = ID_SHOUT,   .name = "shapeoutline", .hidden = 1 },
-    { .ops = &uui_dropdown_ops,      .widget = &g_shfill,    .id = ID_SHFILL,  .name = "shapefill", .hidden = 1 },
-    { .ops = &uui_dropdown_ops,      .widget = &g_shwidth,   .id = ID_SHWIDTH, .name = "shapewidth", .hidden = 1 },
-    { .ops = &uui_togglebar_ops,     .widget = &g_shaa,      .id = ID_SHAA,    .name = "shapesmooth", .hidden = 1 },
-    { .ops = &uui_custom_ops,        .widget = &g_selbar_card, .name = "selectbar", .hidden = 1 },
-    { .ops = &uui_togglebar_ops,     .widget = &g_selkind,   .id = ID_SELKIND, .name = "selectkind", .hidden = 1 },
-    { .ops = &uui_segmented_ops,     .widget = &g_selmode,   .id = ID_SELMODE, .name = "selectmode", .hidden = 1 },
-    { .ops = &uui_dropdown_ops,      .widget = &g_seltol,    .id = ID_SELTOL,  .name = "selecttolerance", .hidden = 1 },
-    { .ops = &uui_toolbar_ops,       .widget = &g_selact,    .id = ID_SELACT,  .name = "selectactions", .hidden = 1 },
-    { .ops = &uui_custom_ops,        .widget = &g_gradbar_card, .name = "gradientbar", .hidden = 1 },
-    { .ops = &uui_segmented_ops,     .widget = &g_gfill,     .id = ID_GFILL,   .name = "fillkind", .hidden = 1 },
-    { .ops = &uui_togglebar_ops,     .widget = &g_gshape,    .id = ID_GSHAPE,  .name = "gradientshape", .hidden = 1 },
-    { .ops = &uui_segmented_ops,     .widget = &g_gmode,     .id = ID_GMODE,   .name = "gradientmode", .hidden = 1 },
-    { .ops = &uui_togglebar_ops,     .widget = &g_gdither,   .id = ID_GDITHER, .name = "gradientdither", .hidden = 1 },
+    UUI_ITEM(togglebar, g_textfill, "textfill", .id = ID_TEXTFILL, .hidden = 1),
+    UUI_ITEM(tabs, g_ptabs, "paneltabs", .id = ID_PTABS),
+    UUI_ITEM(toolbar, g_lbar, "layerbar", .id = ID_LBAR, .hidden = 1),
+    UUI_ITEM(layerlist, g_layerlist, "layers", .id = ID_LAYERS, .hidden = 1),
+    UUI_ITEM(scale, g_lopacity, "opacity", .id = ID_LOPACITY, .hidden = 1),
+    UUI_ITEM(infonote, g_lnote, "layernote", .hidden = 1),
+    UUI_ITEM(custom, g_shapebar_card, "shapebar", .hidden = 1),
+    UUI_ITEM(togglebar, g_shgal, "shapegallery", .id = ID_SHGAL, .hidden = 1),
+    UUI_ITEM(dropdown, g_shout, "shapeoutline", .id = ID_SHOUT, .hidden = 1),
+    UUI_ITEM(dropdown, g_shfill, "shapefill", .id = ID_SHFILL, .hidden = 1),
+    UUI_ITEM(dropdown, g_shwidth, "shapewidth", .id = ID_SHWIDTH, .hidden = 1),
+    UUI_ITEM(togglebar, g_shaa, "shapesmooth", .id = ID_SHAA, .hidden = 1),
+    UUI_ITEM(custom, g_selbar_card, "selectbar", .hidden = 1),
+    UUI_ITEM(togglebar, g_selkind, "selectkind", .id = ID_SELKIND, .hidden = 1),
+    UUI_ITEM(segmented, g_selmode, "selectmode", .id = ID_SELMODE, .hidden = 1),
+    UUI_ITEM(dropdown, g_seltol, "selecttolerance", .id = ID_SELTOL, .hidden = 1),
+    UUI_ITEM(toolbar, g_selact, "selectactions", .id = ID_SELACT, .hidden = 1),
+    UUI_ITEM(custom, g_gradbar_card, "gradientbar", .hidden = 1),
+    UUI_ITEM(segmented, g_gfill, "fillkind", .id = ID_GFILL, .hidden = 1),
+    UUI_ITEM(togglebar, g_gshape, "gradientshape", .id = ID_GSHAPE, .hidden = 1),
+    UUI_ITEM(segmented, g_gmode, "gradientmode", .id = ID_GMODE, .hidden = 1),
+    UUI_ITEM(togglebar, g_gdither, "gradientdither", .id = ID_GDITHER, .hidden = 1),
     // The menu bar after the bars: its popups must be on top of them.
-    { .ops = &uui_menubar_ops,       .widget = &g_menu,      .id = ID_MENU,    .name = "menu" },
-    { .ops = &uui_dialog_ops,        .widget = &g_ask,       .id = ID_ASK,     .name = "ask" },
-    { .ops = &uui_dialog_ops,        .widget = &g_newdlg,    .id = ID_NEWDLG,  .name = "newdlg" },
+    UUI_ITEM(menubar, g_menu, "menu", .id = ID_MENU),
+    UUI_ITEM(dialog, g_ask, "ask", .id = ID_ASK),
+    UUI_ITEM(dialog, g_newdlg, "newdlg", .id = ID_NEWDLG),
     { 0 },   // Resize: paint_resize.c's dialog, set in main()
 };
 enum { W_PICK = 3, W_PANEL_FIRST = 3, W_PANEL_LAST = 7, W_TEXTBAR = 9, W_FONTPICK = 10, W_TEXTFILL = 11,
@@ -450,18 +450,16 @@ static void brush_rows_init(void) {
     g_size.step = 1;
     uui_scale_init(&g_extra, 0, 100, 30);
     g_extra.step = 1;
-    g_size_it[0] = (struct uui_item){ .ops = &uui_custom_ops, .widget = &g_size_l };
-    g_size_it[1] = (struct uui_item){ .ops = &uui_scale_ops, .widget = &g_size, .id = ID_SIZE, .flags = UUI_FILL_W,
-                                      .name = "size" };
-    g_size_it[2] = (struct uui_item){ .ops = &uui_custom_ops, .widget = &g_size_v };
-    g_extra_it[0] = (struct uui_item){ .ops = &uui_custom_ops, .widget = &g_extra_l };
-    g_extra_it[1] = (struct uui_item){ .ops = &uui_scale_ops, .widget = &g_extra, .id = ID_EXTRA, .flags = UUI_FILL_W,
-                                       .name = "brushextra" };
-    g_extra_it[2] = (struct uui_item){ .ops = &uui_custom_ops, .widget = &g_extra_v };
+    g_size_it[0] = (struct uui_item)UUI_ITEM(custom, g_size_l, 0);
+    g_size_it[1] = (struct uui_item)UUI_ITEM(scale, g_size, "size", .id = ID_SIZE, .flags = UUI_FILL_W);
+    g_size_it[2] = (struct uui_item)UUI_ITEM(custom, g_size_v, 0);
+    g_extra_it[0] = (struct uui_item)UUI_ITEM(custom, g_extra_l, 0);
+    g_extra_it[1] = (struct uui_item)UUI_ITEM(scale, g_extra, "brushextra", .id = ID_EXTRA, .flags = UUI_FILL_W);
+    g_extra_it[2] = (struct uui_item)UUI_ITEM(custom, g_extra_v, 0);
     g_size_row = (struct uui_layout){ .dir = UUI_ROW, .items = g_size_it, .count = 3 };
     g_extra_row = (struct uui_layout){ .dir = UUI_ROW, .items = g_extra_it, .count = 3 };
-    g_brush_it[0] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_size_row, .flags = UUI_FILL_W };
-    g_brush_it[1] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_extra_row, .flags = UUI_FILL_W };
+    g_brush_it[0] = (struct uui_item)UUI_ITEM(layout, g_size_row, 0, .flags = UUI_FILL_W);
+    g_brush_it[1] = (struct uui_item)UUI_ITEM(layout, g_extra_row, 0, .flags = UUI_FILL_W);
     g_brush_col = (struct uui_layout){ .dir = UUI_COLUMN, .items = g_brush_it, .count = 2 };
     uui_togglebar_init(&g_kinds, kind_items, BRUSH_COUNT);
 }
@@ -858,16 +856,15 @@ static void open_new_dialog(void) {
     g_bg_seg.chips = g_bg_chips;
     g_bg_label = (struct uui_custom){ .w = ugfx_text_width("Background") + ugfx_char_w(),
                                       .h = utheme_control_h(), .draw = draw_label, .state = (void *)"Background" };
-    g_bg_it[0] = (struct uui_item){ .ops = &uui_custom_ops, .widget = &g_bg_label };
-    g_bg_it[1] = (struct uui_item){ .ops = &uui_segmented_ops, .widget = &g_bg_seg, .id = ID_NEW_BG,
-                                    .name = "background" };
+    g_bg_it[0] = (struct uui_item)UUI_ITEM(custom, g_bg_label, 0);
+    g_bg_it[1] = (struct uui_item)UUI_ITEM(segmented, g_bg_seg, "background", .id = ID_NEW_BG);
     g_bg_row = (struct uui_layout){ .dir = UUI_ROW, .items = g_bg_it, .count = 2 };
     uui_infonote_init(&g_bg_note, "Colour 2 is the side panel's second colour. Transparent shows as a checkerboard.");
     g_new_it[0] = uui_sizepick_item(&g_sizepick);
-    g_new_it[1] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_bg_row };
-    g_new_it[2] = (struct uui_item){ .ops = &uui_infonote_ops, .widget = &g_bg_note, .name = "bgnote" };
+    g_new_it[1] = (struct uui_item)UUI_ITEM(layout, g_bg_row, 0);
+    g_new_it[2] = (struct uui_item)UUI_ITEM(infonote, g_bg_note, "bgnote");
     g_new_col = (struct uui_layout){ .dir = UUI_COLUMN, .items = g_new_it, .count = 3 };
-    g_new_body = (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_new_col, .name = "new" };
+    g_new_body = (struct uui_item)UUI_ITEM(layout, g_new_col, "new");
     static const struct uui_dialog_button btns[] = {
         { "Cancel", NEW_CANCEL, 0 }, { "Create", NEW_CREATE, UUI_DLG_PRIMARY },
     };

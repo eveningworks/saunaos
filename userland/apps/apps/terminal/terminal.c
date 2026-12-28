@@ -332,13 +332,13 @@ enum { QUIT_YES = 1, QUIT_NO };
 enum { W_CTX, W_MENU, W_TABS, W_TB, W_FIND, W_PANEL0, W_QUIT = W_PANEL0 + TERM_PANEL_BUTTONS,
        W_COUNT };
 static struct uui_item g_widgets[W_COUNT] = {
-    [W_CTX]  = { .ops = &uui_menubar_ops, .widget = &g_ctx,   .id = ID_CTX,  .name = "ctx" },
-    [W_MENU] = { .ops = &uui_menubar_ops, .widget = &g_menu,  .id = ID_MENU, .name = "menu" },
-    [W_TABS] = { .ops = &uui_tabs_ops,    .widget = &g_strip, .id = ID_TABS, .name = "tabs" },
-    [W_TB]   = { .ops = &uui_toolbar_ops, .widget = &g_tb,    .id = ID_TB,   .name = "tb" },
-    [W_FIND] = { .ops = &uui_findbar_ops, .widget = &g_find,  .id = ID_FIND, .name = "find" },
+    [W_CTX]  = UUI_ITEM(menubar, g_ctx, "ctx", .id = ID_CTX),
+    [W_MENU] = UUI_ITEM(menubar, g_menu, "menu", .id = ID_MENU),
+    [W_TABS] = UUI_ITEM(tabs, g_strip, "tabs", .id = ID_TABS),
+    [W_TB]   = UUI_ITEM(toolbar, g_tb, "tb", .id = ID_TB),
+    [W_FIND] = UUI_ITEM(findbar, g_find, "find", .id = ID_FIND),
     // W_PANEL0.. are term_panel_item(), copied in on_open
-    [W_QUIT] = { .ops = &uui_dialog_ops, .widget = &g_quit_ask, .id = ID_QUIT_ASK, .name = "quit-ask" },
+    [W_QUIT] = UUI_ITEM(dialog, g_quit_ask, "quit-ask", .id = ID_QUIT_ASK),
 };
 
 static struct uapp *g_app;

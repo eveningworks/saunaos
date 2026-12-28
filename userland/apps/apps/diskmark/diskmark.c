@@ -317,8 +317,8 @@ static struct uui_toolbar *g_tb;
 static struct uui_dropdown *g_size;
 static struct uui_dialog *g_dlg;
 static struct uui_sizefield g_sf;
-static struct uui_item g_sf_item = { .ops = &uui_sizefield_ops, .widget = &g_sf,
-                                     .id = ID_SIZEFIELD, .name = "customsize" };
+static struct uui_item g_sf_item = UUI_ITEM(sizefield, g_sf, "customsize",
+                                     .id = ID_SIZEFIELD);
 static struct uui_meter *g_meter[PROFILES];
 static struct uui_chart *g_chart;
 static struct uui_table *g_hist;

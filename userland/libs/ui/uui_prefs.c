@@ -466,8 +466,8 @@ static void build_cards(void) {
             for (int k = 0; k < g_row[i].n; k++) g_row[i].items[k].flags |= UUI_CENTER;   // a box beside a field
             g_row[i].ctl = (struct uui_layout){ .dir = UUI_ROW, .items = g_row[i].items, .count = g_row[i].n,
                                                 .gap = 8, .gap_unit = UUI_PX };
-            ctl = (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_row[i].ctl,
-                                     .flags = g_row[i].items[0].flags & UUI_FILL_W };
+            ctl = (struct uui_item)UUI_ITEM(layout, g_row[i].ctl, 0,
+                                     .flags = g_row[i].items[0].flags & UUI_FILL_W);
         }
         uui_setting_row_init(&g_row[i].sr, g_row[i].title, g_row[i].desc, ctl);
         g_row[i].sr.flat = 1;
@@ -477,26 +477,26 @@ static void build_cards(void) {
         // width, go under the row's text rather than beside it.
         g_row[i].sr.stacked = g_row[i].items[0].ops == &uui_gallery_ops ||
                               (!g_row[i].title[0] && (ctl.flags & UUI_FILL_W));
-        g_sec_items[i] = (struct uui_item){ .ops = &uui_setting_row_ops, .widget = &g_row[i].sr,
-                                            .flags = UUI_FILL_W };
+        g_sec_items[i] = (struct uui_item)UUI_ITEM(setting_row, g_row[i].sr, 0,
+                                            .flags = UUI_FILL_W);
     }
     for (int s = 0; s < g_nsec; s++) {
         int r = g_sec[s].alone;
         if (r >= 0) {
             uui_label_init(&g_row[r].cap, g_row[r].title);
             g_row[r].cap.font = ugfx_font_session(UGFX_FONT_BOLD);
-            g_row[r].alone_items[0] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_row[r].cap,
-                                                         .flags = UUI_FILL_W, .hidden = !g_row[r].title[0] };
+            g_row[r].alone_items[0] = (struct uui_item)UUI_ITEM(label, g_row[r].cap, 0,
+                                                         .flags = UUI_FILL_W, .hidden = !g_row[r].title[0]);
             g_row[r].alone_items[1] = g_row[r].items[0];
             g_row[r].alone_items[1].flags |= UUI_FILL_W;
             g_row[r].alone = (struct uui_layout){ .dir = UUI_COLUMN, .items = g_row[r].alone_items, .count = 2,
                                                   .gap = 4, .gap_unit = UUI_PX };
-            g_page_items[2 + s] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_row[r].alone,
-                                                     .flags = UUI_FILL_W | UUI_FILL_H };
+            g_page_items[2 + s] = (struct uui_item)UUI_ITEM(layout, g_row[r].alone, 0,
+                                                     .flags = UUI_FILL_W | UUI_FILL_H);
         } else {
             uui_section_init(&g_sec[s].sc, g_sec[s].title, &g_sec_items[g_sec[s].first], g_sec[s].count);
-            g_page_items[2 + s] = (struct uui_item){ .ops = &uui_section_ops, .widget = &g_sec[s].sc,
-                                                     .flags = UUI_FILL_W };
+            g_page_items[2 + s] = (struct uui_item)UUI_ITEM(section, g_sec[s].sc, 0,
+                                                     .flags = UUI_FILL_W);
         }
     }
 }
@@ -547,10 +547,10 @@ int uui_prefs_open(struct uapp *a) {
     g_focusables[0] = (struct uui_focusable){ &g_pages, &uui_sidebar_ops };
     g_focusables[1] = (struct uui_focusable){ &g_ok, &uui_button_ops };
     g_focusables[2] = (struct uui_focusable){ &g_cancel, &uui_button_ops };
-    g_page_items[0] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_heading,
-                                         .flags = UUI_FILL_W, .name = "heading" };
-    g_page_items[1] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_note,
-                                         .flags = UUI_FILL_W, .name = "note" };
+    g_page_items[0] = (struct uui_item)UUI_ITEM(label, g_heading, "heading",
+                                         .flags = UUI_FILL_W);
+    g_page_items[1] = (struct uui_item)UUI_ITEM(label, g_note, "note",
+                                         .flags = UUI_FILL_W);
     build_cards();
     int first = g_d.first_page >= 0 && g_d.first_page < g_d.page_count ? g_d.first_page : 0;
     show_page(first);
@@ -558,32 +558,32 @@ int uui_prefs_open(struct uapp *a) {
 
     g_page_l = (struct uui_layout){ .dir = UUI_COLUMN, .items = g_page_items, .count = 2 + g_nsec,
                                     .margin = 16, .gap = 12, .gap_unit = UUI_PX };
-    g_body_items[0] = (struct uui_item){ .ops = &uui_sidebar_ops, .widget = &g_pages, .id = ID_PAGES,
-                                         .flags = UUI_FILL_H, .name = "pages",
-                                         .main_size = ugfx_char_advance('n') * 22 };
+    g_body_items[0] = (struct uui_item)UUI_ITEM(sidebar, g_pages, "pages", .id = ID_PAGES,
+                                         .flags = UUI_FILL_H,
+                                         .main_size = ugfx_char_advance('n') * 22);
     uui_scrollview_init(&g_page_sv, &g_page_l);
     g_page_sv.bg = UUI_ROLE(panel_bg);   // one grey under sidebar and cards, as System Settings
-    g_body_items[1] = (struct uui_item){ .ops = &uui_scrollview_ops, .widget = &g_page_sv,
-                                         .flags = UUI_FILL_W | UUI_FILL_H, .name = "page" };
+    g_body_items[1] = (struct uui_item)UUI_ITEM(scrollview, g_page_sv, "page",
+                                         .flags = UUI_FILL_W | UUI_FILL_H);
     // ONE PAGE HAS NO SIDEBAR -- nothing to choose between (KDE's one-page
     // Configure dialogs): the page alone, and the ring starts after it.
     int one = g_d.page_count == 1;
     g_body_l = (struct uui_layout){ .dir = UUI_ROW, .items = g_body_items + one, .count = 2 - one,
                                     .margin = 1 };
-    g_button_items[0] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_defaults,
-                                           .id = ID_DEFAULTS, .name = "defaults" };
-    g_button_items[1] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_spacer,
-                                           .flags = UUI_FILL_W };
-    g_button_items[2] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_ok,
-                                           .id = ID_OK, .name = "ok" };
-    g_button_items[3] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_cancel,
-                                           .id = ID_CANCEL, .name = "cancel" };
+    g_button_items[0] = (struct uui_item)UUI_ITEM(button, g_defaults, "defaults",
+                                           .id = ID_DEFAULTS);
+    g_button_items[1] = (struct uui_item)UUI_ITEM(label, g_spacer, 0,
+                                           .flags = UUI_FILL_W);
+    g_button_items[2] = (struct uui_item)UUI_ITEM(button, g_ok, "ok",
+                                           .id = ID_OK);
+    g_button_items[3] = (struct uui_item)UUI_ITEM(button, g_cancel, "cancel",
+                                           .id = ID_CANCEL);
     g_button_l = (struct uui_layout){ .dir = UUI_ROW, .items = g_button_items, .count = 4,
                                       .margin = 10 };
-    g_root_items[0] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_body_l,
-                                         .flags = UUI_FILL_W | UUI_FILL_H };
-    g_root_items[1] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_button_l,
-                                         .flags = UUI_FILL_W };
+    g_root_items[0] = (struct uui_item)UUI_ITEM(layout, g_body_l, 0,
+                                         .flags = UUI_FILL_W | UUI_FILL_H);
+    g_root_items[1] = (struct uui_item)UUI_ITEM(layout, g_button_l, 0,
+                                         .flags = UUI_FILL_W);
     g_root_l = (struct uui_layout){ .dir = UUI_COLUMN, .items = g_root_items, .count = 2,
                                     .margin = 1, .gap = 1 };
     uui_focus_init(&g_focus, g_focusables + one, g_nfocus - one);

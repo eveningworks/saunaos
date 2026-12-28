@@ -79,18 +79,15 @@ void bootmode_page_opened(void) {
 
 int bootmode_emit_slot(struct uui_item *out, int n, int i, struct uui_focusable *focus, int *nfocus) {
     if (!g_bm_ok || g_slot[i].setting < 0 || strcmp(g_name[g_slot[i].setting], SET_RESOLUTION)) return -1;
-    g_bm_ctl[0] = (struct uui_item){ .ops = &uui_dropdown_ops, .widget = &g_bm_pick, .id = ID_BM_SIZE,
-                                     .name = "bm_size" };
-    g_bm_ctl[1] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_bm_now_l, .flags = UUI_FILL_W | UUI_FILL_H,
-                                     .name = "bm_now" };
-    g_bm_ctl[2] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_bm_restart, .id = ID_BM_RESTART,
-                                     .name = "bm_restart" };
+    g_bm_ctl[0] = (struct uui_item)UUI_ITEM(dropdown, g_bm_pick, "bm_size", .id = ID_BM_SIZE);
+    g_bm_ctl[1] = (struct uui_item)UUI_ITEM(label, g_bm_now_l, "bm_now", .flags = UUI_FILL_W | UUI_FILL_H);
+    g_bm_ctl[2] = (struct uui_item)UUI_ITEM(button, g_bm_restart, "bm_restart", .id = ID_BM_RESTART);
     g_bm_ctl_l = (struct uui_layout){ .dir = UUI_ROW, .items = g_bm_ctl, .count = 3, .gap = 10 };
     g_bm_row.title = g_label[g_slot[i].setting];
     g_bm_row.stacked = 1;
-    g_bm_row.control = (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_bm_ctl_l, .flags = UUI_FILL_W };
-    out[n++] = (struct uui_item){ .ops = &uui_setting_row_ops, .widget = &g_bm_row,
-                                  .flags = UUI_FILL_W, .name = "bm_row" };
+    g_bm_row.control = (struct uui_item)UUI_ITEM(layout, g_bm_ctl_l, 0, .flags = UUI_FILL_W);
+    out[n++] = (struct uui_item)UUI_ITEM(setting_row, g_bm_row, "bm_row",
+                                  .flags = UUI_FILL_W);
     focus[(*nfocus)++] = (struct uui_focusable){ &g_bm_pick, &uui_dropdown_ops };
     if (!g_bm_restart.disabled) focus[(*nfocus)++] = (struct uui_focusable){ &g_bm_restart, &uui_button_ops };
     return n;

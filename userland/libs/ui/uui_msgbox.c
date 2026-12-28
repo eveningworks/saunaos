@@ -189,8 +189,8 @@ static void build(void) {
     }
     g_para.wrap_chars = 52;
     g_para.bg = UUI_ROLE(field_bg);
-    g_body_items[nb++] = (struct uui_item){ .ops = &uui_para_ops, .widget = &g_para,
-                                            .flags = UUI_FILL_W, .name = "message" };
+    g_body_items[nb++] = (struct uui_item)UUI_ITEM(para, g_para, "message",
+                                            .flags = UUI_FILL_W);
     g_body_l = (struct uui_layout){ .dir = UUI_ROW, .items = g_body_items, .count = nb, .gap = ugfx_px(14) };
 
     int nf = 0, first_focus = 0;
@@ -200,17 +200,17 @@ static void build(void) {
         b->outlined = 1;
         uui_button_set_default(b, (g_b[i].flags & UUI_MSGBOX_RETURN) != 0);
         if (g_b[i].flags & UUI_MSGBOX_RETURN) first_focus = i;
-        g_foot_items[nf++] = (struct uui_item){ .ops = &uui_button_ops, .widget = b,
-                                                .id = ID_BUTTON + i, .name = g_b[i].label };
+        g_foot_items[nf++] = (struct uui_item)UUI_ITEM(button, *b, g_b[i].label,
+                                                .id = ID_BUTTON + i);
         g_focusables[i] = (struct uui_focusable){ b, &uui_button_ops };
     }
     g_foot_l = (struct uui_layout){ .dir = UUI_ROW, .items = g_foot_items, .count = nf, .gap = ugfx_px(8) };
 
-    g_root_items[0] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_body_l, .flags = UUI_FILL_W | UUI_FILL_H };
+    g_root_items[0] = (struct uui_item)UUI_ITEM(layout, g_body_l, 0, .flags = UUI_FILL_W | UUI_FILL_H);
     // CENTRED, NO SPACER: a spacer-pushed row came out 29 px from the left
     // edge and 7 from the right (docs/gui-guidelines.md, "A DIALOG'S
     // BUTTON ROW IS CENTRED").
-    g_root_items[1] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_foot_l, .flags = UUI_CENTER };
+    g_root_items[1] = (struct uui_item)UUI_ITEM(layout, g_foot_l, 0, .flags = UUI_CENTER);
     // A root layout has no "none" margin (<= 0 is the default), so the two
     // bands are one margin round everything and a gap of two between --
     // w_draw() splits the gap.

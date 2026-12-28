@@ -24,10 +24,8 @@ void uui_newpassword_init(struct uui_newpassword *p, const char *label, const ch
     p->confirm_label = confirm_label;
     masked(&p->field);
     masked(&p->confirm);
-    p->kids[0] = (struct uui_item){ .ops = &uui_textbox_ops, .widget = &p->field, .flags = UUI_FILL_W,
-                                    .name = "newpw_field" };
-    p->kids[1] = (struct uui_item){ .ops = &uui_textbox_ops, .widget = &p->confirm, .flags = UUI_FILL_W,
-                                    .name = "newpw_confirm" };
+    p->kids[0] = (struct uui_item)UUI_ITEM(textbox, p->field, "newpw_field", .flags = UUI_FILL_W);
+    p->kids[1] = (struct uui_item)UUI_ITEM(textbox, p->confirm, "newpw_confirm", .flags = UUI_FILL_W);
 }
 
 enum uui_newpassword_state uui_newpassword_state(const struct uui_newpassword *p) {

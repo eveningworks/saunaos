@@ -352,12 +352,12 @@ enum { RING_TABLE = 0, RING_SEARCH };
 static struct uui_focus g_focus;
 
 static struct uui_item g_widgets[] = {
-    { .ops = &uui_toolbar_ops,   .widget = &g_tb,     .id = ID_TOOLBAR, .name = "toolbar" },
-    { .ops = &uui_chips_ops,     .widget = &g_show,   .id = ID_SHOW,    .name = "show" },
-    { .ops = &uui_chips_ops,     .widget = &g_chips,  .id = ID_CHIPS,   .name = "modules" },
-    { .ops = &uui_textbox_ops,   .widget = &g_search, .id = ID_SEARCH,  .name = "search" },
-    { .ops = &uui_table_ops,     .widget = &g_table,  .id = ID_TABLE,   .name = "calls" },
-    { .ops = &uui_statusbar_ops, .widget = &g_sb,     .id = ID_STATUS,  .name = "status" },
+    UUI_ITEM(toolbar, g_tb, "toolbar", .id = ID_TOOLBAR),
+    UUI_ITEM(chips, g_show, "show", .id = ID_SHOW),
+    UUI_ITEM(chips, g_chips, "modules", .id = ID_CHIPS),
+    UUI_ITEM(textbox, g_search, "search", .id = ID_SEARCH),
+    UUI_ITEM(table, g_table, "calls", .id = ID_TABLE),
+    UUI_ITEM(statusbar, g_sb, "status", .id = ID_STATUS),
 };
 
 // --- the window --------------------------------------------------------------------

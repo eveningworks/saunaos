@@ -208,17 +208,15 @@ int startup_emit(struct uui_item *out, int n, struct uui_focusable *focus, int *
     int at = n;
     for (int i = 0; i < 3; i++) {
         g_su_row[i].control = (struct uui_item){ .ops = ops[i], .widget = w[i], .id = ids[i], .name = names[i] };
-        out[n++] = (struct uui_item){ .ops = &uui_setting_row_ops, .widget = &g_su_row[i], .flags = UUI_FILL_W };
+        out[n++] = (struct uui_item)UUI_ITEM(setting_row, g_su_row[i], 0, .flags = UUI_FILL_W);
         focus[(*nfocus)++] = (struct uui_focusable){ w[i], ops[i] };
     }
     page_join(at, n, g_page_title_text);
-    out[n++] = (struct uui_item){ .ops = &uui_custom_ops, .widget = &g_su_list, .flags = UUI_FILL_W,
-                                  .name = "su_list" };
+    out[n++] = (struct uui_item)UUI_ITEM(custom, g_su_list, "su_list", .flags = UUI_FILL_W);
     page_join(n - 1, n, "Entries");
-    out[n++] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_su_open, .id = ID_SU_OPEN,
-                                  .name = "su_open" };
+    out[n++] = (struct uui_item)UUI_ITEM(button, g_su_open, "su_open", .id = ID_SU_OPEN);
     focus[(*nfocus)++] = (struct uui_focusable){ &g_su_open, &uui_button_ops };
-    out[n++] = (struct uui_item){ .ops = &uui_setting_row_ops, .widget = &g_su_row[3], .flags = UUI_FILL_W };
+    out[n++] = (struct uui_item)UUI_ITEM(setting_row, g_su_row[3], 0, .flags = UUI_FILL_W);
     page_join(n - 1, n, "Setup");
     focus[(*nfocus)++] = (struct uui_focusable){ &g_su_fbs_now, &uui_button_ops };
     focus[(*nfocus)++] = (struct uui_focusable){ &g_su_fbs_again, &uui_button_ops };
@@ -249,11 +247,11 @@ void startup_init(void) {
     uui_button_init(&g_su_fbs_now, 0, 0, 0, 0, "Run it now", UUI_ROLE(control_bg), UUI_ROLE(text), ID_SU_FBS_NOW);
     uui_button_init(&g_su_fbs_again, 0, 0, 0, 0, "At the next restart", UUI_ROLE(control_bg), UUI_ROLE(text),
                     ID_SU_FBS_AGAIN);
-    g_su_fbs_items[0] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_su_fbs_now,
-                                           .id = ID_SU_FBS_NOW, .name = "su_fbs_now" };
-    g_su_fbs_items[1] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_su_fbs_again,
-                                           .id = ID_SU_FBS_AGAIN, .name = "su_fbs_again" };
+    g_su_fbs_items[0] = (struct uui_item)UUI_ITEM(button, g_su_fbs_now, "su_fbs_now",
+                                           .id = ID_SU_FBS_NOW);
+    g_su_fbs_items[1] = (struct uui_item)UUI_ITEM(button, g_su_fbs_again, "su_fbs_again",
+                                           .id = ID_SU_FBS_AGAIN);
     g_su_fbs_l = (struct uui_layout){ .dir = UUI_ROW, .items = g_su_fbs_items, .count = 2 };
     uui_setting_row_init(&g_su_row[3], "First-boot setup", g_su_fbs_desc,
-                         (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_su_fbs_l });
+                         (struct uui_item)UUI_ITEM(layout, g_su_fbs_l, 0));
 }

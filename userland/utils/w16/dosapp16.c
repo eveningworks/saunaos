@@ -2904,28 +2904,25 @@ int w16_dos_run(const char *path, const char *prog, const uint8_t *img, uint32_t
     uui_button_init(&g.close, 0, 0, 0, 0, "Close", UUI_COLOR_UNSET, UUI_COLOR_UNSET, ID_CLOSE);
     g.again.outlined = g.close.outlined = 1;
     uui_button_set_default(&g.close, 1);
-    g.items[0] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g.again, .id = ID_AGAIN, .hidden = 1,
-                                    .name = "again" };
-    g.items[1] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g.close, .id = ID_CLOSE, .hidden = 1,
-                                    .name = "close" };
+    g.items[0] = (struct uui_item)UUI_ITEM(button, g.again, "again", .id = ID_AGAIN, .hidden = 1);
+    g.items[1] = (struct uui_item)UUI_ITEM(button, g.close, "close", .id = ID_CLOSE, .hidden = 1);
     uui_infobar_init(&g.offer, "tb-info", "", "Run with HIMEM only");
     g.offer.closable = g.offer.help = 1;
-    g.items[2] = (struct uui_item){ .ops = &uui_infobar_ops, .widget = &g.offer, .id = ID_OFFER, .hidden = 1,
-                                    .name = "offer" };
+    g.items[2] = (struct uui_item)UUI_ITEM(infobar, g.offer, "offer", .id = ID_OFFER, .hidden = 1);
     disc_init();
     g.fps_on = g_w16_prefs.dos_fps;                   // every program's (hlpbroker's DEFAULT)
     menu_init();
     g.menu.item_flags = item_flags;
-    g.items[3] = (struct uui_item){ .ops = &uui_menubar_ops, .widget = &g.menu, .id = ID_MENU, .name = "menu" };
+    g.items[3] = (struct uui_item)UUI_ITEM(menubar, g.menu, "menu", .id = ID_MENU);
     dos_snapui_init(&g.snap, ID_SNAP_RESTORE, ID_SNAP_DELETE, ID_SNAP_BACK);
-    g.items[IT_SNAPS] = (struct uui_item){ .ops = &uui_thumbstrip_ops, .widget = &g.snap.strip, .id = ID_SNAPS,
-                                           .hidden = 1, .name = "snapshots" };
-    g.items[IT_SNAPS + 1] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g.snap.restore,
-                                               .id = ID_SNAP_RESTORE, .hidden = 1, .name = "snap-restore" };
-    g.items[IT_SNAPS + 2] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g.snap.del, .id = ID_SNAP_DELETE,
-                                               .hidden = 1, .name = "snap-delete" };
-    g.items[IT_SNAPS + 3] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g.snap.back, .id = ID_SNAP_BACK,
-                                               .hidden = 1, .name = "snap-back" };
+    g.items[IT_SNAPS] = (struct uui_item)UUI_ITEM(thumbstrip, g.snap.strip, "snapshots", .id = ID_SNAPS,
+                                           .hidden = 1);
+    g.items[IT_SNAPS + 1] = (struct uui_item)UUI_ITEM(button, g.snap.restore, "snap-restore",
+                                               .id = ID_SNAP_RESTORE, .hidden = 1);
+    g.items[IT_SNAPS + 2] = (struct uui_item)UUI_ITEM(button, g.snap.del, "snap-delete", .id = ID_SNAP_DELETE,
+                                               .hidden = 1);
+    g.items[IT_SNAPS + 3] = (struct uui_item)UUI_ITEM(button, g.snap.back, "snap-back", .id = ID_SNAP_BACK,
+                                               .hidden = 1);
     // Each program's snapshots in a folder of its own, named as its settings are (w16_prog_key()).
     char key[W16_PATH_MAX];
     w16_prog_key(path, key, sizeof key);

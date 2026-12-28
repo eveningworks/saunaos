@@ -279,8 +279,8 @@ enum { ID_COPY = 1, ID_CLOSE };
 static char g_copy_label[24] = "Copy to clipboard";
 static struct uui_button g_copy, g_close;
 static struct uui_item g_widgets[] = {
-    { .ops = &uui_button_ops, .widget = &g_copy,  .id = ID_COPY,  .name = "copy" },
-    { .ops = &uui_button_ops, .widget = &g_close, .id = ID_CLOSE, .name = "close" },
+    UUI_ITEM(button, g_copy, "copy", .id = ID_COPY),
+    UUI_ITEM(button, g_close, "close", .id = ID_CLOSE),
 };
 static struct uui_focusable g_focusables[] = {
     { &g_copy,  &uui_button_ops },

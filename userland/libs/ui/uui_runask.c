@@ -250,13 +250,13 @@ static void build(void) {
     g_l_warn.rows = 2;
     uui_label_init(&g_spacer, "");
     uui_label_init(&g_gap, "");
-    g_text_items[0] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_l_what, .flags = UUI_FILL_W, .name = "what" };
-    g_text_items[1] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_l_sub, .flags = UUI_FILL_W, .name = "sub" };
-    g_text_items[2] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_l_warn, .flags = UUI_FILL_W, .name = "warn" };
+    g_text_items[0] = (struct uui_item)UUI_ITEM(label, g_l_what, "what", .flags = UUI_FILL_W);
+    g_text_items[1] = (struct uui_item)UUI_ITEM(label, g_l_sub, "sub", .flags = UUI_FILL_W);
+    g_text_items[2] = (struct uui_item)UUI_ITEM(label, g_l_warn, "warn", .flags = UUI_FILL_W);
     g_text_l = (struct uui_layout){ .dir = UUI_COLUMN, .items = g_text_items, .count = 3, .gap = 4 };
-    g_hero_items[0] = (struct uui_item){ .ops = &uui_image_ops, .widget = &g_icon, .name = "icon",
-                                         .main_size = ch * 2 + 8 };
-    g_hero_items[1] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_text_l, .flags = UUI_FILL_W };
+    g_hero_items[0] = (struct uui_item)UUI_ITEM(image, g_icon, "icon",
+                                         .main_size = ch * 2 + 8);
+    g_hero_items[1] = (struct uui_item)UUI_ITEM(layout, g_text_l, 0, .flags = UUI_FILL_W);
     g_hero_l = (struct uui_layout){ .dir = UUI_ROW, .items = g_hero_items, .count = 2, .gap = 12 };
 
     int nhead = is_x_face() ? 0 : g_info.head_lines;
@@ -283,23 +283,21 @@ static void build(void) {
         for (int i = 0; i < 2 && g_info.interp_found; i++) {
             if (!g_info.side[i][0]) continue;
             uui_button_init(&g_b_side[i], 0, 0, 0, 0, g_info.side[i], UUI_ROLE(control_bg), fg, ID_SIDE1 + i);
-            g_side_items[ns++] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_b_side[i], .id = ID_SIDE1 + i,
-                                                    .name = i ? "side2" : "side1" };
+            g_side_items[ns++] = (struct uui_item)UUI_ITEM(button, g_b_side[i], i ? "side2" : "side1", .id = ID_SIDE1 + i);
         }
         g_side_l = (struct uui_layout){ .dir = UUI_ROW, .items = g_side_items, .count = ns, .gap = 8 };
-        g_btn_items[nb++] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_spacer, .flags = UUI_FILL_W };
+        g_btn_items[nb++] = (struct uui_item)UUI_ITEM(label, g_spacer, 0, .flags = UUI_FILL_W);
         if (g_info.interp_found && g_info.run_alt[0]) {
             // Outlined in the accent on its own wash: a real choice, not the default.
             uui_button_init(&g_b_alt, 0, 0, 0, 0, g_info.run_alt, UUI_ROLE(accent_soft), fg, ID_RUN_ALT);
             g_b_alt.outlined = 1;
-            g_btn_items[nb++] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_b_alt, .id = ID_RUN_ALT,
-                                                   .name = "run-alt" };
+            g_btn_items[nb++] = (struct uui_item)UUI_ITEM(button, g_b_alt, "run-alt", .id = ID_RUN_ALT);
         }
         if (g_info.interp_found) {
-            g_btn_items[nb++] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_b_run, .id = ID_RUN, .name = "run" };
+            g_btn_items[nb++] = (struct uui_item)UUI_ITEM(button, g_b_run, "run", .id = ID_RUN);
             g_focusables[nf++] = (struct uui_focusable){ &g_b_run, &uui_button_ops };
         }
-        g_btn_items[nb++] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_b_cancel, .id = ID_CANCEL, .name = "cancel" };
+        g_btn_items[nb++] = (struct uui_item)UUI_ITEM(button, g_b_cancel, "cancel", .id = ID_CANCEL);
         g_focusables[nf++] = (struct uui_focusable){ &g_b_cancel, &uui_button_ops };
         if (g_info.interp_found && g_info.run_alt[0])
             g_focusables[nf++] = (struct uui_focusable){ &g_b_alt, &uui_button_ops };
@@ -307,36 +305,36 @@ static void build(void) {
         g_btn_l = (struct uui_layout){ .dir = UUI_ROW, .items = g_btn_items, .count = nb, .gap = 8 };
         g_peek.lines = g_info.head_lines;
         int nr = 0;
-        g_root_items[nr++] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_hero_l, .flags = UUI_FILL_W };
+        g_root_items[nr++] = (struct uui_item)UUI_ITEM(layout, g_hero_l, 0, .flags = UUI_FILL_W);
         if (g_peek.lines)
             g_root_items[nr++] = (struct uui_item){ .ops = &g_peek_ops, .widget = &g_peek, .flags = UUI_FILL_W, .name = "head" };
-        if (ns) g_root_items[nr++] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_side_l };
+        if (ns) g_root_items[nr++] = (struct uui_item)UUI_ITEM(layout, g_side_l, 0);
         if (g_info.interp_found && g_always_text[0]) {
-            g_root_items[nr++] = (struct uui_item){ .ops = &uui_checkbox_ops, .widget = &g_always, .id = ID_ALWAYS, .name = "always" };
+            g_root_items[nr++] = (struct uui_item)UUI_ITEM(checkbox, g_always, "always", .id = ID_ALWAYS);
             g_focusables[nf++] = (struct uui_focusable){ &g_always, &uui_checkbox_ops };
         }
-        g_root_items[nr++] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_gap, .flags = UUI_FILL_H };
-        g_root_items[nr++] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_btn_l,
-                                                .flags = centre_if_only_buttons() };
+        g_root_items[nr++] = (struct uui_item)UUI_ITEM(label, g_gap, 0, .flags = UUI_FILL_H);
+        g_root_items[nr++] = (struct uui_item)UUI_ITEM(layout, g_btn_l, 0,
+                                                .flags = centre_if_only_buttons());
         g_root_l = (struct uui_layout){ .dir = UUI_COLUMN, .items = g_root_items, .count = nr, .margin = 14, .gap = 12 };
         uui_focus_init(&g_focus, g_focusables, nf);
         uui_focus_set(&g_focus, 0);
         return;
     }
     if (g_info.kind == ULAUNCH_SCRIPT) {
-        g_btn_items[nb++] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_b_edit, .id = ID_EDIT, .name = "edit" };
+        g_btn_items[nb++] = (struct uui_item)UUI_ITEM(button, g_b_edit, "edit", .id = ID_EDIT);
     }
-    g_btn_items[nb++] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_spacer, .flags = UUI_FILL_W };
+    g_btn_items[nb++] = (struct uui_item)UUI_ITEM(label, g_spacer, 0, .flags = UUI_FILL_W);
     if (is_x_face()) {
-        g_btn_items[nb++] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_b_allow, .id = ID_ALLOW, .name = "allow" };
+        g_btn_items[nb++] = (struct uui_item)UUI_ITEM(button, g_b_allow, "allow", .id = ID_ALLOW);
         g_focusables[nf++] = (struct uui_focusable){ &g_b_allow, &uui_button_ops };
     } else {
-        g_btn_items[nb++] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_b_term, .id = ID_TERMINAL, .name = "terminal" };
-        g_btn_items[nb++] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_b_run, .id = ID_RUN, .name = "run" };
+        g_btn_items[nb++] = (struct uui_item)UUI_ITEM(button, g_b_term, "terminal", .id = ID_TERMINAL);
+        g_btn_items[nb++] = (struct uui_item)UUI_ITEM(button, g_b_run, "run", .id = ID_RUN);
         g_focusables[nf++] = (struct uui_focusable){ &g_b_term, &uui_button_ops };
         g_focusables[nf++] = (struct uui_focusable){ &g_b_run, &uui_button_ops };
     }
-    g_btn_items[nb++] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_b_cancel, .id = ID_CANCEL, .name = "cancel" };
+    g_btn_items[nb++] = (struct uui_item)UUI_ITEM(button, g_b_cancel, "cancel", .id = ID_CANCEL);
     int cancel_at = nf;
     g_focusables[nf++] = (struct uui_focusable){ &g_b_cancel, &uui_button_ops };
     if (g_info.kind == ULAUNCH_SCRIPT)
@@ -344,16 +342,16 @@ static void build(void) {
     g_btn_l = (struct uui_layout){ .dir = UUI_ROW, .items = g_btn_items, .count = nb, .gap = 8 };
 
     int nr = 0;
-    g_root_items[nr++] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_hero_l, .flags = UUI_FILL_W };
+    g_root_items[nr++] = (struct uui_item)UUI_ITEM(layout, g_hero_l, 0, .flags = UUI_FILL_W);
     if (nhead)
         g_root_items[nr++] = (struct uui_item){ .ops = &g_peek_ops, .widget = &g_peek, .flags = UUI_FILL_W, .name = "head" };
     if (!is_x_face()) {
-        g_root_items[nr++] = (struct uui_item){ .ops = &uui_checkbox_ops, .widget = &g_always, .id = ID_ALWAYS, .name = "always" };
+        g_root_items[nr++] = (struct uui_item)UUI_ITEM(checkbox, g_always, "always", .id = ID_ALWAYS);
         g_focusables[nf++] = (struct uui_focusable){ &g_always, &uui_checkbox_ops };
     }
-    g_root_items[nr++] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_gap, .flags = UUI_FILL_H };
-    g_root_items[nr++] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &g_btn_l,
-                                            .flags = centre_if_only_buttons() };
+    g_root_items[nr++] = (struct uui_item)UUI_ITEM(label, g_gap, 0, .flags = UUI_FILL_H);
+    g_root_items[nr++] = (struct uui_item)UUI_ITEM(layout, g_btn_l, 0,
+                                            .flags = centre_if_only_buttons());
     g_root_l = (struct uui_layout){ .dir = UUI_COLUMN, .items = g_root_items, .count = nr, .margin = 14, .gap = 12 };
 
     uui_focus_init(&g_focus, g_focusables, nf);

@@ -1776,9 +1776,8 @@ int uui_builder_run_error(struct uui_builder *b) {
     uui_label_init(&what, e ? e : "(no error)");
     what.wrap = 1;
     what.rows = 4;
-    items[0] = (struct uui_item){ .ops = &uui_label_ops, .widget = &head, .flags = UUI_FILL_W };
-    items[1] = (struct uui_item){ .ops = &uui_label_ops, .widget = &what, .flags = UUI_FILL_W | UUI_FILL_H,
-                                  .name = "error" };
+    items[0] = (struct uui_item)UUI_ITEM(label, head, 0, .flags = UUI_FILL_W);
+    items[1] = (struct uui_item)UUI_ITEM(label, what, "error", .flags = UUI_FILL_W | UUI_FILL_H);
     root = (struct uui_layout){ .dir = UUI_COLUMN, .items = items, .count = 2 };
     struct uapp_desc desc = {
         .title = "Broken window file", .app_id = "uierror", .cells_w = 64, .cells_h = 8,

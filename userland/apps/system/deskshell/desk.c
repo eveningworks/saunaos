@@ -240,7 +240,7 @@ static void make(struct uapp *a, int w, int h) {
     g_view.desk = &g_desk;
     g_view.on_open = on_open;
     uui_fileview_set_mode(&g_view, UUI_FILEVIEW_DESK);
-    g_items[0] = (struct uui_item){ .ops = &uui_fileview_ops, .widget = &g_view, .name = "desktop", .id = VIEW };
+    g_items[0] = (struct uui_item)UUI_ITEM(fileview, g_view, "desktop", .id = VIEW);
     g_focusable[0] = (struct uui_focusable){ &g_view, &uui_fileview_ops };
     uui_focus_init(&g_focus, g_focusable, 1);
     uui_focus_set(&g_focus, 0);

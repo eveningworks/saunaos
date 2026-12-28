@@ -29,17 +29,17 @@ enum { ID_ADD = 1, ID_RESET };
 // A ROW of the two buttons, inside a COLUMN of label, bar and row. The
 // row is itself an item of the column, which is how layouts nest.
 static struct uui_item g_row_items[] = {
-    { .ops = &uui_button_ops, .widget = &g_add,   .id = ID_ADD,   .name = "add" },
-    { .ops = &uui_button_ops, .widget = &g_reset, .id = ID_RESET, .name = "reset" },
+    UUI_ITEM(button, g_add, "add", .id = ID_ADD),
+    UUI_ITEM(button, g_reset, "reset", .id = ID_RESET),
 };
 static struct uui_layout g_row = {
     .dir = UUI_ROW, .items = g_row_items,
     .count = sizeof g_row_items / sizeof g_row_items[0],
 };
 static struct uui_item g_items[] = {
-    { .ops = &uui_label_ops,  .widget = &g_label, .name = "label" },
-    { .ops = &uui_custom_ops, .widget = &g_bar,   .name = "bar", .flags = UUI_FILL_W | UUI_FILL_H },
-    { .ops = &uui_layout_ops, .widget = &g_row,   .name = "row" },
+    UUI_ITEM(label, g_label, "label"),
+    UUI_ITEM(custom, g_bar, "bar", .flags = UUI_FILL_W | UUI_FILL_H),
+    UUI_ITEM(layout, g_row, "row"),
 };
 static struct uui_layout g_root = {
     .dir = UUI_COLUMN, .items = g_items,

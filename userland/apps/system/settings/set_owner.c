@@ -198,14 +198,12 @@ void relayout_dialog(int content_w) {
         }
     }
 
-    DLG_ROW_ITEMS[0] = (struct uui_item){ .ops = &uui_button_ops,
-                                          .widget = &g_opts_ok, .id = ID_OPTS_OK };
-    DLG_ROW_ITEMS[1] = (struct uui_item){ .ops = &uui_button_ops,
-                                          .widget = &g_opts_cancel, .id = ID_OPTS_CANCEL };
+    DLG_ROW_ITEMS[0] = (struct uui_item)UUI_ITEM(button, g_opts_ok, 0, .id = ID_OPTS_OK);
+    DLG_ROW_ITEMS[1] = (struct uui_item)UUI_ITEM(button, g_opts_cancel, 0, .id = ID_OPTS_CANCEL);
     DLG_ROW = (struct uui_layout){ .dir = UUI_ROW, .items = DLG_ROW_ITEMS,
                                    .count = 2, .margin = 0 };
-    DLG[n++] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &DLG_ROW,
-                                  .id = 0, .flags = UUI_FILL_W };
+    DLG[n++] = (struct uui_item)UUI_ITEM(layout, DLG_ROW, 0,
+                                  .id = 0, .flags = UUI_FILL_W);
 
     DLG_LAYOUT = (struct uui_layout){ .dir = UUI_COLUMN, .items = DLG,
                                       .count = n, .margin = 0 };

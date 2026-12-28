@@ -825,8 +825,8 @@ static int group_sections(int from, int n) {
         }
         struct uui_section *sc = &g_sec[nsec++];
         uui_section_init(sc, strcmp(t, g_page_title_text) ? t : "", &g_sec_rows[at], nrows - at);
-        PAGE[w++] = (struct uui_item){ .ops = &uui_section_ops, .widget = sc,
-                                       .flags = UUI_FILL_W, .name = "section" };
+        PAGE[w++] = (struct uui_item)UUI_ITEM(section, *sc, "section",
+                                       .flags = UUI_FILL_W);
     }
     for (int k = from; k < n; k++) g_item_sec[k] = 0;
     return w;
@@ -879,8 +879,8 @@ static struct uui_item slot_control(struct slot *sl, int i, struct uui_focusable
     case CTRL_SCALE:
         // The slider and its readout in a row; the SLIDER carries the id
         // and the focus, the row is what the card places.
-        sl->scale_items[0] = (struct uui_item){ .ops = &uui_scale_ops, .widget = &sl->scale,
-                                                .id = ID_CONTROL_BASE + i, .flags = UUI_FILL_W };
+        sl->scale_items[0] = (struct uui_item)UUI_ITEM(scale, sl->scale, 0,
+                                                .id = ID_CONTROL_BASE + i, .flags = UUI_FILL_W);
         // The readout as wide as the LONGEST value, so a drag never
         // reflows the row under the pointer.
         {
@@ -888,12 +888,12 @@ static struct uui_item slot_control(struct slot *sl, int i, struct uui_focusable
             int idx = sl->setting;
             snprintf(widest, sizeof widest, "%ld %s", sl->scale.max < -sl->scale.min ?
                      sl->scale.min : sl->scale.max, idx >= 0 ? g_unit[idx] : "");
-            sl->scale_items[1] = (struct uui_item){ .ops = &uui_label_ops, .widget = &sl->scale_lbl,
-                                                    .main_size = ugfx_text_width(widest) + ugfx_char_w() };
+            sl->scale_items[1] = (struct uui_item)UUI_ITEM(label, sl->scale_lbl, 0,
+                                                    .main_size = ugfx_text_width(widest) + ugfx_char_w());
         }
         sl->scale_row = (struct uui_layout){ .dir = UUI_ROW, .items = sl->scale_items, .count = 2 };
-        it = (struct uui_item){ .ops = &uui_layout_ops, .widget = &sl->scale_row,
-                                .flags = UUI_FILL_W };
+        it = (struct uui_item)UUI_ITEM(layout, sl->scale_row, 0,
+                                .flags = UUI_FILL_W);
         *f = (struct uui_focusable){ &sl->scale, &uui_scale_ops };
         return it;
     default:             it.ops = &uui_radio_list_ops;  it.widget = &sl->radio;  break;
@@ -927,8 +927,8 @@ int emit_slot(struct uui_item *out, int n, int i,
     }
     r->stacked = sl->kind == CTRL_RADIO || sl->kind == CTRL_GALLERY;
     r->changed = sl->setting >= 0 && sl->staged != sl->baseline;
-    out[n++] = (struct uui_item){ .ops = &uui_setting_row_ops, .widget = r,
-                                  .flags = UUI_FILL_W };
+    out[n++] = (struct uui_item)UUI_ITEM(setting_row, *r, 0,
+                                  .flags = UUI_FILL_W);
     g_page_captions++;
     return n;
 }
@@ -1001,14 +1001,14 @@ static int emit_page_previews(struct uui_item *out, int n, int i) {
     const char *nm = g_slot[i].setting >= 0 ? g_name[g_slot[i].setting] : "";
     if (!strcmp(nm, SET_GLASS)) {
         g_glass = (struct uui_custom){ .w = 0, .h = ugfx_char_h() * 12, .draw = draw_glass };
-        out[n++] = (struct uui_item){ .ops = &uui_custom_ops, .widget = &g_glass,
-                                      .flags = UUI_FILL_W, .name = "glass_sample" };
+        out[n++] = (struct uui_item)UUI_ITEM(custom, g_glass, "glass_sample",
+                                      .flags = UUI_FILL_W);
     }
     if (!strcmp(nm, SET_PLACEMENT) && preview_placement_same()) {
         uui_label_init(&g_place_note, "This picture is the screen's shape, so both look the same.");
         uui_label_set_wrap(&g_place_note, 2);
-        out[n++] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_place_note,
-                                      .flags = UUI_FILL_W, .name = "placement_note" };
+        out[n++] = (struct uui_item)UUI_ITEM(label, g_place_note, "placement_note",
+                                      .flags = UUI_FILL_W);
     }
     return n;
 }
@@ -1018,8 +1018,8 @@ static void emit_screen(struct uui_item *out, int *n, const char *setting) {
     if (!strcmp(setting, UDISPLAYSIZE_SETTING)) {
         // The height is fixed by the LARGEST step, so a drag reflows nothing.
         g_scale_sample = (struct uui_custom){ .w = 0, .h = UUI_SCALESAMPLE_TALL, .draw = draw_scale };
-        out[(*n)++] = (struct uui_item){ .ops = &uui_custom_ops, .widget = &g_scale_sample,
-                                         .flags = UUI_FILL_W, .name = "scale_sample" };
+        out[(*n)++] = (struct uui_item)UUI_ITEM(custom, g_scale_sample, "scale_sample",
+                                         .flags = UUI_FILL_W);
     }
     if (strcmp(setting, SET_RESOLUTION)) return;
     struct query_display d;
@@ -1028,8 +1028,8 @@ static void emit_screen(struct uui_item *out, int *n, const char *setting) {
     g_screen_ps.panel_w = (int)d.native_width;
     g_screen_ps.panel_h = (int)d.native_height;
     g_screen = (struct uui_custom){ .w = 0, .h = ugfx_char_h() * 12, .draw = draw_screen };
-    out[(*n)++] = (struct uui_item){ .ops = &uui_custom_ops, .widget = &g_screen,
-                                     .flags = UUI_FILL_W, .name = "screen_monitor" };
+    out[(*n)++] = (struct uui_item)UUI_ITEM(custom, g_screen, "screen_monitor",
+                                     .flags = UUI_FILL_W);
 }
 
 void relayout_page(void) {
@@ -1049,31 +1049,31 @@ void relayout_page(void) {
         static struct uui_layout si_row;
         g_si_head.h = sysinfo_head_height();
         g_si_head.w = 0;
-        PAGE[n++] = (struct uui_item){ .ops = &uui_custom_ops, .widget = &g_si_head,
-                                       .flags = UUI_FILL_W };
+        PAGE[n++] = (struct uui_item)UUI_ITEM(custom, g_si_head, 0,
+                                       .flags = UUI_FILL_W);
         sysinfo_name_refresh();
-        PAGE[n++] = (struct uui_item){ .ops = &uui_setting_row_ops, .widget = &g_si_name,
-                                       .flags = UUI_FILL_W };
+        PAGE[n++] = (struct uui_item)UUI_ITEM(setting_row, g_si_name, 0,
+                                       .flags = UUI_FILL_W);
         FOCUS[FOCUS_COUNT++] = (struct uui_focusable){ &g_si_rename, &uui_button_ops };
         g_si_sw = (struct uui_custom){ .h = sysinfo_rows_height(0), .draw = g_si_sw.draw };
-        PAGE[n++] = (struct uui_item){ .ops = &uui_custom_ops, .widget = &g_si_sw,
-                                       .flags = UUI_FILL_W, .name = "si_software" };
+        PAGE[n++] = (struct uui_item)UUI_ITEM(custom, g_si_sw, "si_software",
+                                       .flags = UUI_FILL_W);
         page_join(n - 1, n, "Software");
         g_si_hw = (struct uui_custom){ .h = sysinfo_rows_height(1), .draw = g_si_hw.draw };
-        PAGE[n++] = (struct uui_item){ .ops = &uui_custom_ops, .widget = &g_si_hw,
-                                       .flags = UUI_FILL_W, .name = "si_hardware" };
+        PAGE[n++] = (struct uui_item)UUI_ITEM(custom, g_si_hw, "si_hardware",
+                                       .flags = UUI_FILL_W);
         page_join(n - 1, n, "Hardware");
-        si_btns[0] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_si_devmgr,
-                                        .id = ID_SI_DEVMGR, .name = "si_devmgr" };
-        si_btns[1] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_si_copy,
-                                        .id = ID_SI_COPY, .name = "si_copy" };
+        si_btns[0] = (struct uui_item)UUI_ITEM(button, g_si_devmgr, "si_devmgr",
+                                        .id = ID_SI_DEVMGR);
+        si_btns[1] = (struct uui_item)UUI_ITEM(button, g_si_copy, "si_copy",
+                                        .id = ID_SI_COPY);
         si_row = (struct uui_layout){ .dir = UUI_ROW, .items = si_btns, .count = 2 };
-        PAGE[n++] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &si_row };
+        PAGE[n++] = (struct uui_item)UUI_ITEM(layout, si_row, 0);
         FOCUS[FOCUS_COUNT++] = (struct uui_focusable){ &g_si_devmgr, &uui_button_ops };
         FOCUS[FOCUS_COUNT++] = (struct uui_focusable){ &g_si_copy, &uui_button_ops };
         g_si_debug_cb.checked = g_show_debug;
-        PAGE[n++] = (struct uui_item){ .ops = &uui_setting_row_ops, .widget = &g_si_debug,
-                                       .flags = UUI_FILL_W };
+        PAGE[n++] = (struct uui_item)UUI_ITEM(setting_row, g_si_debug, 0,
+                                       .flags = UUI_FILL_W);
         FOCUS[FOCUS_COUNT++] = (struct uui_focusable){ &g_si_debug_cb, &uui_checkbox_ops };
     }
     // An effect's options live in its Settings... dialog, not on the page.
@@ -1086,8 +1086,8 @@ void relayout_page(void) {
         // THE SAVER GALLERY'S MONITOR, above it: the chosen saver, big.
         if (sl->setting >= 0 && sl->kind == CTRL_GALLERY && !strcmp(g_name[sl->setting], OWNER_SAVER)) {
             g_monitor = (struct uui_custom){ .w = 0, .h = ugfx_char_h() * 11, .draw = draw_monitor, .state = sl };
-            PAGE[n++] = (struct uui_item){ .ops = &uui_custom_ops, .widget = &g_monitor,
-                                           .flags = UUI_FILL_W, .name = "saver_monitor" };
+            PAGE[n++] = (struct uui_item)UUI_ITEM(custom, g_monitor, "saver_monitor",
+                                           .flags = UUI_FILL_W);
         }
         // A page's own card for the slot comes first, and is never in a
         // section: it ends any open one by being emitted after it.
@@ -1113,23 +1113,23 @@ void relayout_page(void) {
         n = emit_page_previews(PAGE, n, i);
         // Test, under the saver it previews (Windows puts Preview there).
         if (g_test_has && sl->setting >= 0 && strcmp(g_name[sl->setting], OWNER_SAVER) == 0) {
-            PAGE[n++] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_test_btn,
-                                           .id = ID_TEST };
+            PAGE[n++] = (struct uui_item)UUI_ITEM(button, g_test_btn, 0,
+                                           .id = ID_TEST);
             FOCUS[FOCUS_COUNT++] = (struct uui_focusable){ &g_test_btn, &uui_button_ops };
         }
         // Settings..., under the effect it configures -- only when there
         // is something to configure.
         if (sl->setting >= 0 && owner_uses_dialog(owner_kind(sl->setting)) &&
             g_saver.opt_count > 0) {
-            PAGE[n++] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_opts_btn,
-                                           .id = ID_OPTS };
+            PAGE[n++] = (struct uui_item)UUI_ITEM(button, g_opts_btn, 0,
+                                           .id = ID_OPTS);
             FOCUS[FOCUS_COUNT++] = (struct uui_focusable){ &g_opts_btn, &uui_button_ops };
         }
     }
     n = group_sections(0, n);
-    PAGE[n++] = (struct uui_item){ .ops = &uui_expander_ops, .widget = &g_advanced_exp,
+    PAGE[n++] = (struct uui_item)UUI_ITEM(expander, g_advanced_exp, "advanced",
                                    .id = ID_ADVANCED, .hidden = !g_advanced_has,
-                                   .flags = UUI_FILL_W, .name = "advanced" };
+                                   .flags = UUI_FILL_W);
     if (g_advanced_has)
         FOCUS[FOCUS_COUNT++] = (struct uui_focusable){ &g_advanced_exp, &uui_expander_ops };
     // Its rows, flat, in the card -- after it in the focus ring too.
@@ -1145,8 +1145,8 @@ void relayout_page(void) {
     // change never hides the row it was made on (settings.c places it).
     g_bar_room = (struct uui_space){ .v = 400, .unit = UUI_LH, .axis = UUI_COLUMN };
     g_bar_room_at = n;
-    PAGE[n++] = (struct uui_item){ .ops = &uui_space_ops, .widget = &g_bar_room,
-                                   .hidden = !g_bar_room_shown };
+    PAGE[n++] = (struct uui_item)UUI_ITEM(space, g_bar_room, 0,
+                                   .hidden = !g_bar_room_shown);
     PAGE_COUNT = n;
     PAGE_LAYOUT.count = n;
     focus_ring_close();   // settings.c: the Apply bar's buttons, then init

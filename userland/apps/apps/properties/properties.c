@@ -91,26 +91,26 @@ static void status(const char *fmt, ...) {
 // --- the widgets, as routed items --------------------------------------------
 
 static struct uui_item g_items[] = {
-    { .ops = &uui_fileinfo_ops, .widget = &g_info, .id = ID_INFO, .name = "info" },
+    UUI_ITEM(fileinfo, g_info, "info", .id = ID_INFO),
     // The slots' labels, drawn over the widget's ground (custom: no hit).
-    { .ops = &uui_custom_ops,   .widget = &g_labels },
-    { .ops = &uui_textbox_ops,  .widget = &g_name, .id = ID_NAME, .name = "name" },
-    { .ops = &uui_checkbox_ops, .widget = &g_perm[0], .id = ID_PERM + 0, .name = "perm0" },
-    { .ops = &uui_checkbox_ops, .widget = &g_perm[1], .id = ID_PERM + 1, .name = "perm1" },
-    { .ops = &uui_checkbox_ops, .widget = &g_perm[2], .id = ID_PERM + 2, .name = "perm2" },
-    { .ops = &uui_checkbox_ops, .widget = &g_perm[3], .id = ID_PERM + 3, .name = "perm3" },
-    { .ops = &uui_checkbox_ops, .widget = &g_perm[4], .id = ID_PERM + 4, .name = "perm4" },
-    { .ops = &uui_checkbox_ops, .widget = &g_perm[5], .id = ID_PERM + 5, .name = "perm5" },
-    { .ops = &uui_checkbox_ops, .widget = &g_perm[6], .id = ID_PERM + 6, .name = "perm6" },
-    { .ops = &uui_checkbox_ops, .widget = &g_perm[7], .id = ID_PERM + 7, .name = "perm7" },
-    { .ops = &uui_checkbox_ops, .widget = &g_perm[8], .id = ID_PERM + 8, .name = "perm8" },
-    { .ops = &uui_button_ops,   .widget = &g_sum,  .id = ID_SUM,  .name = "sum" },
-    { .ops = &uui_textbox_ops,  .widget = &g_cmp,  .id = ID_CMP,  .name = "compare" },
-    { .ops = &uui_button_ops,   .widget = &g_open, .id = ID_OPEN, .name = "open" },
-    { .ops = &uui_button_ops,   .widget = &g_show, .id = ID_SHOW, .name = "show" },
-    { .ops = &uui_button_ops,   .widget = &g_copy, .id = ID_COPY, .name = "copy" },
+    UUI_ITEM(custom, g_labels, 0),
+    UUI_ITEM(textbox, g_name, "name", .id = ID_NAME),
+    UUI_ITEM(checkbox, g_perm[0], "perm0", .id = ID_PERM + 0),
+    UUI_ITEM(checkbox, g_perm[1], "perm1", .id = ID_PERM + 1),
+    UUI_ITEM(checkbox, g_perm[2], "perm2", .id = ID_PERM + 2),
+    UUI_ITEM(checkbox, g_perm[3], "perm3", .id = ID_PERM + 3),
+    UUI_ITEM(checkbox, g_perm[4], "perm4", .id = ID_PERM + 4),
+    UUI_ITEM(checkbox, g_perm[5], "perm5", .id = ID_PERM + 5),
+    UUI_ITEM(checkbox, g_perm[6], "perm6", .id = ID_PERM + 6),
+    UUI_ITEM(checkbox, g_perm[7], "perm7", .id = ID_PERM + 7),
+    UUI_ITEM(checkbox, g_perm[8], "perm8", .id = ID_PERM + 8),
+    UUI_ITEM(button, g_sum, "sum", .id = ID_SUM),
+    UUI_ITEM(textbox, g_cmp, "compare", .id = ID_CMP),
+    UUI_ITEM(button, g_open, "open", .id = ID_OPEN),
+    UUI_ITEM(button, g_show, "show", .id = ID_SHOW),
+    UUI_ITEM(button, g_copy, "copy", .id = ID_COPY),
     // The dropdown LAST: its open list is drawn over what lies below it.
-    { .ops = &uui_dropdown_ops, .widget = &g_opens, .id = ID_OPENS, .name = "opens" },
+    UUI_ITEM(dropdown, g_opens, "opens", .id = ID_OPENS),
 };
 #define N_ITEMS ((int)(sizeof g_items / sizeof g_items[0]))
 
@@ -728,10 +728,10 @@ enum { VID_INFO = 1, VID_OPEN, VID_ACT, VID_COPY };
 static struct uvolinfo g_vol;
 static struct uui_button g_vopen, g_vact, g_vcopy;
 static struct uui_item g_vitems[] = {
-    { .ops = &uui_fileinfo_ops, .widget = &g_info, .id = VID_INFO, .name = "info" },
-    { .ops = &uui_button_ops,  .widget = &g_vopen, .id = VID_OPEN, .name = "open" },
-    { .ops = &uui_button_ops,  .widget = &g_vact,  .id = VID_ACT,  .name = "action" },
-    { .ops = &uui_button_ops,  .widget = &g_vcopy, .id = VID_COPY, .name = "copy" },
+    UUI_ITEM(fileinfo, g_info, "info", .id = VID_INFO),
+    UUI_ITEM(button, g_vopen, "open", .id = VID_OPEN),
+    UUI_ITEM(button, g_vact, "action", .id = VID_ACT),
+    UUI_ITEM(button, g_vcopy, "copy", .id = VID_COPY),
 };
 #define N_VITEMS ((int)(sizeof g_vitems / sizeof g_vitems[0]))
 static struct uui_focusable g_vring[3];

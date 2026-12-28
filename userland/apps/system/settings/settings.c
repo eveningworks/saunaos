@@ -953,10 +953,10 @@ int main(int argc, char **argv) {
     uui_button_init(&g_reset, 0, 0, 0, 0, "Reset", UUI_ROLE(control_bg), UUI_ROLE(text), ID_RESET);
     uui_button_init(&g_apply, 0, 0, 0, 0, "Apply", UUI_ROLE(accent), UUI_ROLE(accent_text), ID_APPLY);
     uui_changebar_init(&g_bar, g_bar_text,
-                       (struct uui_item){ .ops = &uui_button_ops, .widget = &g_reset,
-                                          .id = ID_RESET, .name = "reset" },
-                       (struct uui_item){ .ops = &uui_button_ops, .widget = &g_apply,
-                                          .id = ID_APPLY, .name = "apply" });
+                       (struct uui_item)UUI_ITEM(button, g_reset, "reset",
+                                          .id = ID_RESET),
+                       (struct uui_item)UUI_ITEM(button, g_apply, "apply",
+                                          .id = ID_APPLY));
     g_toast.style = UUI_TOAST_PILL;
 
     PAGE_LAYOUT = (struct uui_layout){ .dir = UUI_COLUMN, .items = PAGE, .count = 0 };
@@ -966,46 +966,45 @@ int main(int argc, char **argv) {
     PAGE_SCROLL.bg = UUI_ROLE(panel_bg);
     uui_scrollview_set_preferred_rows(&PAGE_SCROLL, 14);
 
-    ITEMS_LEFT[0] = (struct uui_item){ .ops = &uui_textbox_ops, .widget = &g_search,
-                                       .id = ID_SEARCH, .flags = UUI_FILL_W, .name = "search" };
-    ITEMS_LEFT[1] = (struct uui_item){ .ops = &uui_sidebar_ops, .widget = &g_tree,
-                                       .id = ID_TREE, .flags = UUI_FILL_W | UUI_FILL_H,
-                                       .name = "tree" };
+    ITEMS_LEFT[0] = (struct uui_item)UUI_ITEM(textbox, g_search, "search",
+                                       .id = ID_SEARCH, .flags = UUI_FILL_W);
+    ITEMS_LEFT[1] = (struct uui_item)UUI_ITEM(sidebar, g_tree, "tree",
+                                       .id = ID_TREE, .flags = UUI_FILL_W | UUI_FILL_H);
     LEFT_LAYOUT = (struct uui_layout){ .dir = UUI_COLUMN, .items = ITEMS_LEFT, .count = 2 };
 
-    ITEMS_BODY[0] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &LEFT_LAYOUT,
-                                       .flags = UUI_FILL_H };
-    ITEMS_BODY[1] = (struct uui_item){ .ops = &uui_splitter_ops, .widget = &g_side_split,
-                                       .id = ID_SIDE_SPLIT, .flags = UUI_FILL_H, .name = "split" };
+    ITEMS_BODY[0] = (struct uui_item)UUI_ITEM(layout, LEFT_LAYOUT, 0,
+                                       .flags = UUI_FILL_H);
+    ITEMS_BODY[1] = (struct uui_item)UUI_ITEM(splitter, g_side_split, "split",
+                                       .id = ID_SIDE_SPLIT, .flags = UUI_FILL_H);
     // The header over the page: crumb, chevron and title in a row, the
     // description under them. Hidden pieces take no room (a category of
     // one page has no crumb).
-    ITEMS_HEADLINE[0] = (struct uui_item){ .ops = &uui_link_ops, .widget = &g_page_crumb,
-                                           .id = ID_CRUMB, .flags = UUI_FILL_H, .name = "crumb" };
-    ITEMS_HEADLINE[1] = (struct uui_item){ .ops = &uui_custom_ops, .widget = &g_crumb_chev,
-                                           .flags = UUI_FILL_H };
-    ITEMS_HEADLINE[2] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_page_title,
-                                           .flags = UUI_FILL_W | UUI_FILL_H, .name = "title" };
+    ITEMS_HEADLINE[0] = (struct uui_item)UUI_ITEM(link, g_page_crumb, "crumb",
+                                           .id = ID_CRUMB, .flags = UUI_FILL_H);
+    ITEMS_HEADLINE[1] = (struct uui_item)UUI_ITEM(custom, g_crumb_chev, 0,
+                                           .flags = UUI_FILL_H);
+    ITEMS_HEADLINE[2] = (struct uui_item)UUI_ITEM(label, g_page_title, "title",
+                                           .flags = UUI_FILL_W | UUI_FILL_H);
     uui_button_init(&g_keys_restore, 0, 0, 0, 0, "Restore defaults", UUI_ROLE(control_bg), UUI_ROLE(text),
                     ID_KEYS_RESTORE);
-    ITEMS_HEADLINE[3] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_keys_restore,
-                                           .id = ID_KEYS_RESTORE, .hidden = 1, .name = "keys_restore" };
+    ITEMS_HEADLINE[3] = (struct uui_item)UUI_ITEM(button, g_keys_restore, "keys_restore",
+                                           .id = ID_KEYS_RESTORE, .hidden = 1);
     HEADLINE = (struct uui_layout){ .dir = UUI_ROW, .items = ITEMS_HEADLINE, .count = 4 };
-    ITEMS_RIGHT[0] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &HEADLINE,
-                                        .flags = UUI_FILL_W };
-    ITEMS_RIGHT[1] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_page_desc,
-                                        .flags = UUI_FILL_W, .name = "desc" };
-    ITEMS_RIGHT[2] = (struct uui_item){ .ops = &uui_scrollview_ops, .widget = &PAGE_SCROLL,
-                                        .id = ID_PAGE, .name = "page",
-                                        .flags = UUI_FILL_W | UUI_FILL_H };
+    ITEMS_RIGHT[0] = (struct uui_item)UUI_ITEM(layout, HEADLINE, 0,
+                                        .flags = UUI_FILL_W);
+    ITEMS_RIGHT[1] = (struct uui_item)UUI_ITEM(label, g_page_desc, "desc",
+                                        .flags = UUI_FILL_W);
+    ITEMS_RIGHT[2] = (struct uui_item)UUI_ITEM(scrollview, PAGE_SCROLL, "page",
+                                        .id = ID_PAGE,
+                                        .flags = UUI_FILL_W | UUI_FILL_H);
     RIGHT_LAYOUT = (struct uui_layout){ .dir = UUI_COLUMN, .items = ITEMS_RIGHT, .count = 3,
                                         .gap = 50, .gap_unit = UUI_LH };
-    ITEMS_BODY[2] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &RIGHT_LAYOUT,
-                                       .flags = UUI_FILL_W | UUI_FILL_H };
+    ITEMS_BODY[2] = (struct uui_item)UUI_ITEM(layout, RIGHT_LAYOUT, 0,
+                                       .flags = UUI_FILL_W | UUI_FILL_H);
     BODY_LAYOUT = (struct uui_layout){ .dir = UUI_ROW, .items = ITEMS_BODY, .count = 3 };
 
-    ITEMS[0] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &BODY_LAYOUT,
-                                  .id = ID_BODY, .flags = UUI_FILL_W | UUI_FILL_H };
+    ITEMS[0] = (struct uui_item)UUI_ITEM(layout, BODY_LAYOUT, 0,
+                                  .id = ID_BODY, .flags = UUI_FILL_W | UUI_FILL_H);
     uui_splitter_init(&g_side_split, 1, SIDE_SPLIT_DEFAULT);
     // NO DIVIDING LINE (mockup A): the sidebar and the page share the
     // window's ground; the band still drags, and tints under the pointer.
@@ -1020,11 +1019,11 @@ int main(int argc, char **argv) {
     }
     LAYOUT = (struct uui_layout){ .dir = UUI_COLUMN, .items = ITEMS,
                                   .count = (int)(sizeof ITEMS / sizeof ITEMS[0]) };
-    ROOT[0] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &LAYOUT };
-    ROOT[ROOT_BAR] = (struct uui_item){ .ops = &uui_changebar_ops, .widget = &g_bar,
-                                        .hidden = 1, .name = "applybar" };
-    ROOT[2] = (struct uui_item){ .ops = &uui_dialog_ops, .widget = &g_ask,
-                                 .id = ID_ASK, .name = "ask" };
+    ROOT[0] = (struct uui_item)UUI_ITEM(layout, LAYOUT, 0);
+    ROOT[ROOT_BAR] = (struct uui_item)UUI_ITEM(changebar, g_bar, "applybar",
+                                        .hidden = 1);
+    ROOT[2] = (struct uui_item)UUI_ITEM(dialog, g_ask, "ask",
+                                 .id = ID_ASK);
 
     struct uapp_desc desc = {
         .title = "System Settings",

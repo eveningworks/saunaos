@@ -54,17 +54,17 @@ void uui_fontpick_init(struct uui_fontpick *p, int id_base, const char *family, 
     sync_style(p);
     // ONE HEIGHT FOR THE ROW: each stretched to it, so the list, the
     // number and the toggles line up top and bottom.
-    p->it[0] = (struct uui_item){ .ops = &uui_dropdown_ops, .widget = &p->family, .id = id_base + ID_FAMILY,
-                                  .flags = UUI_FILL_H, .name = "fontfamily" };
-    p->it[1] = (struct uui_item){ .ops = &uui_spinbox_ops, .widget = &p->size, .id = id_base + ID_SIZE,
-                                  .flags = UUI_FILL_H, .name = "fontsize" };
-    p->it[2] = (struct uui_item){ .ops = &uui_togglebar_ops, .widget = &p->style, .id = id_base + ID_STYLE,
-                                  .flags = UUI_FILL_H, .name = "fontstyle" };
+    p->it[0] = (struct uui_item)UUI_ITEM(dropdown, p->family, "fontfamily", .id = id_base + ID_FAMILY,
+                                  .flags = UUI_FILL_H);
+    p->it[1] = (struct uui_item)UUI_ITEM(spinbox, p->size, "fontsize", .id = id_base + ID_SIZE,
+                                  .flags = UUI_FILL_H);
+    p->it[2] = (struct uui_item)UUI_ITEM(togglebar, p->style, "fontstyle", .id = id_base + ID_STYLE,
+                                  .flags = UUI_FILL_H);
     p->row = (struct uui_layout){ .dir = UUI_ROW, .items = p->it, .count = 3, .margin = 1 };
 }
 
 struct uui_item uui_fontpick_item(struct uui_fontpick *p) {
-    return (struct uui_item){ .ops = &uui_layout_ops, .widget = &p->row };
+    return (struct uui_item)UUI_ITEM(layout, p->row, 0);
 }
 
 int uui_fontpick_focusables(struct uui_fontpick *p, struct uui_focusable *out, int max) {

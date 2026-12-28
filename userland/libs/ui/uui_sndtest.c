@@ -160,31 +160,31 @@ struct uui_item uui_sndtest_item(struct uui_sndtest *t) {
         t->meter[k] = (struct uui_custom){ .w = ch / 2, .h = ch * 5, .draw = draw_meter,
                                            .state = &t->level[k] };
     for (int k = 0; k < 6; k++) t->pad[k] = (struct uui_custom){ .w = 0, .h = 0 };
-    t->mid_it[0] = (struct uui_item){ .ops = &uui_custom_ops, .widget = &t->pad[4], .flags = UUI_FILL_H };
-    t->mid_it[1] = (struct uui_item){ .ops = &uui_button_ops, .widget = &t->both,
-                                      .id = t->code_base + UUI_SNDTEST_BOTH, .name = "sndtest_both" };
-    t->mid_it[2] = (struct uui_item){ .ops = &uui_custom_ops, .widget = &t->pad[5], .flags = UUI_FILL_H };
+    t->mid_it[0] = (struct uui_item)UUI_ITEM(custom, t->pad[4], 0, .flags = UUI_FILL_H);
+    t->mid_it[1] = (struct uui_item)UUI_ITEM(button, t->both, "sndtest_both",
+                                      .id = t->code_base + UUI_SNDTEST_BOTH);
+    t->mid_it[2] = (struct uui_item)UUI_ITEM(custom, t->pad[5], 0, .flags = UUI_FILL_H);
     t->mid = (struct uui_layout){ .dir = UUI_COLUMN, .items = t->mid_it, .count = 3 };
     int n = 0;
-    t->row_it[n++] = (struct uui_item){ .ops = &uui_custom_ops, .widget = &t->pad[0], .flags = UUI_FILL_W };
-    t->row_it[n++] = (struct uui_item){ .ops = &uui_custom_ops, .widget = &t->meter[0], .name = "sndtest_meter_l" };
+    t->row_it[n++] = (struct uui_item)UUI_ITEM(custom, t->pad[0], 0, .flags = UUI_FILL_W);
+    t->row_it[n++] = (struct uui_item)UUI_ITEM(custom, t->meter[0], "sndtest_meter_l");
     t->row_it[n++] = (struct uui_item){ .ops = &tile_ops, .widget = &t->tile[0],
                                         .id = t->code_base + UUI_SNDTEST_LEFT, .name = "sndtest_left" };
-    t->row_it[n++] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &t->mid, .flags = UUI_FILL_H };
+    t->row_it[n++] = (struct uui_item)UUI_ITEM(layout, t->mid, 0, .flags = UUI_FILL_H);
     t->row_it[n++] = (struct uui_item){ .ops = &tile_ops, .widget = &t->tile[1],
                                         .id = t->code_base + UUI_SNDTEST_RIGHT, .name = "sndtest_right" };
-    t->row_it[n++] = (struct uui_item){ .ops = &uui_custom_ops, .widget = &t->meter[1], .name = "sndtest_meter_r" };
-    t->row_it[n++] = (struct uui_item){ .ops = &uui_custom_ops, .widget = &t->pad[1], .flags = UUI_FILL_W };
+    t->row_it[n++] = (struct uui_item)UUI_ITEM(custom, t->meter[1], "sndtest_meter_r");
+    t->row_it[n++] = (struct uui_item)UUI_ITEM(custom, t->pad[1], 0, .flags = UUI_FILL_W);
     t->row = (struct uui_layout){ .dir = UUI_ROW, .items = t->row_it, .count = n };
     n = 0;
-    t->foot_it[n++] = (struct uui_item){ .ops = &uui_custom_ops, .widget = &t->pad[2], .flags = UUI_FILL_W };
-    t->foot_it[n++] = (struct uui_item){ .ops = &uui_label_ops, .widget = &t->status_l, .name = "sndtest_status" };
-    t->foot_it[n++] = (struct uui_item){ .ops = &uui_custom_ops, .widget = &t->pad[3], .flags = UUI_FILL_W };
+    t->foot_it[n++] = (struct uui_item)UUI_ITEM(custom, t->pad[2], 0, .flags = UUI_FILL_W);
+    t->foot_it[n++] = (struct uui_item)UUI_ITEM(label, t->status_l, "sndtest_status");
+    t->foot_it[n++] = (struct uui_item)UUI_ITEM(custom, t->pad[3], 0, .flags = UUI_FILL_W);
     t->foot = (struct uui_layout){ .dir = UUI_ROW, .items = t->foot_it, .count = n };
-    t->col_it[0] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &t->row, .flags = UUI_FILL_W };
-    t->col_it[1] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &t->foot, .flags = UUI_FILL_W };
+    t->col_it[0] = (struct uui_item)UUI_ITEM(layout, t->row, 0, .flags = UUI_FILL_W);
+    t->col_it[1] = (struct uui_item)UUI_ITEM(layout, t->foot, 0, .flags = UUI_FILL_W);
     t->col = (struct uui_layout){ .dir = UUI_COLUMN, .items = t->col_it, .count = 2 };
-    return (struct uui_item){ .ops = &uui_layout_ops, .widget = &t->col, .flags = UUI_FILL_W };
+    return (struct uui_item)UUI_ITEM(layout, t->col, 0, .flags = UUI_FILL_W);
 }
 
 int uui_sndtest_focusables(struct uui_sndtest *t, struct uui_focusable *out, int max) {

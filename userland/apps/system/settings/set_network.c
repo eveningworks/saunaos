@@ -29,11 +29,11 @@ void adapters_init(void) {
     uui_button_init(&g_dm_b, 0, 0, 0, 0, "Open in Device Manager", UUI_ROLE(control_bg), UUI_ROLE(text),
                     ID_NA_DEVMGR);
     uui_setting_row_init(&g_card_row, "Adapter", "The network card these settings are for.",
-                         (struct uui_item){ .ops = &uui_dropdown_ops, .widget = &g_card_dd,
-                                            .id = ID_NA_CARD, .name = "na_card" });
+                         (struct uui_item)UUI_ITEM(dropdown, g_card_dd, "na_card",
+                                            .id = ID_NA_CARD));
     uui_setting_row_init(&g_conn_row, "Connection", g_conn,
-                         (struct uui_item){ .ops = &uui_button_ops, .widget = &g_dm_b,
-                                            .id = ID_NA_DEVMGR, .name = "na_devmgr" });
+                         (struct uui_item)UUI_ITEM(button, g_dm_b, "na_devmgr",
+                                            .id = ID_NA_DEVMGR));
     uui_label_init(&g_none_l, "There are no network cards.");
 }
 
@@ -89,17 +89,17 @@ void adapters_load(void) {
 
 int adapters_emit(struct uui_item *out, int n, struct uui_focusable *focus, int *nfocus) {
     if (!g_ncards) {
-        out[n++] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_none_l, .flags = UUI_FILL_W };
+        out[n++] = (struct uui_item)UUI_ITEM(label, g_none_l, 0, .flags = UUI_FILL_W);
         return n;
     }
     // ONE CARD: which card, its link, and the driver's settings for it --
     // the page's one topic, so no heading. Restore defaults under it.
     int at = n;
-    out[n++] = (struct uui_item){ .ops = &uui_setting_row_ops, .widget = &g_card_row,
-                                  .flags = UUI_FILL_W, .name = "na_card_row" };
+    out[n++] = (struct uui_item)UUI_ITEM(setting_row, g_card_row, "na_card_row",
+                                  .flags = UUI_FILL_W);
     focus[(*nfocus)++] = (struct uui_focusable){ &g_card_dd, &uui_dropdown_ops };
-    out[n++] = (struct uui_item){ .ops = &uui_setting_row_ops, .widget = &g_conn_row,
-                                  .flags = UUI_FILL_W, .name = "na_conn_row" };
+    out[n++] = (struct uui_item)UUI_ITEM(setting_row, g_conn_row, "na_conn_row",
+                                  .flags = UUI_FILL_W);
     focus[(*nfocus)++] = (struct uui_focusable){ &g_dm_b, &uui_button_ops };
     n += uui_netadapter_rows(&g_na, &out[n]);
     page_join(at, n, g_page_title_text);

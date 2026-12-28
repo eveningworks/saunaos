@@ -75,7 +75,7 @@ static const struct uui_toolbar_item TOOLBAR[] = {
 
 static struct uui_toolbar g_tb;
 static struct uui_item g_items[] = {
-    { .ops = &uui_toolbar_ops, .widget = &g_tb, .id = ID_TOOLBAR, .name = "toolbar" },
+    UUI_ITEM(toolbar, g_tb, "toolbar", .id = ID_TOOLBAR),
 };
 
 static struct uapp_desc g_desc;

@@ -32,7 +32,7 @@ void uui_signin_open(struct uui_signin *s, struct uui_dialog *d, const struct uu
     memset(s, 0, sizeof *s);
     s->dlg = d;
     uui_form_init(&s->form);
-    s->item = (struct uui_item){ .ops = &uui_form_ops, .widget = &s->form, .name = "signin" };
+    s->item = (struct uui_item)UUI_ITEM(form, s->form, "signin");
     snprintf(s->title, sizeof s->title, "%s", spec->title ? spec->title : "Sign in");
     for (int i = 0; i < 3 && spec->lines[i]; i++) {
         snprintf(s->lines[i], sizeof s->lines[i], "%s", spec->lines[i]);

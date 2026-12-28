@@ -155,16 +155,16 @@ void uui_colourask_open(struct uui_colourask *q, struct uapp *a, const char *tit
     uui_colourpick_show_swatch(&q->pick, 1);
     uui_button_init(&q->ok, 0, 0, 0, 0, "OK", UUI_ROLE(accent), UUI_ROLE(accent_text), CA_OK);
     uui_button_init(&q->cancel, 0, 0, 0, 0, "Cancel", UUI_ROLE(control_bg), UUI_ROLE(text), CA_CANCEL);
-    q->btns[0] = (struct uui_item){ .ops = &uui_button_ops, .widget = &q->cancel, .id = CA_CANCEL, .name = "colourask_cancel" };
-    q->btns[1] = (struct uui_item){ .ops = &uui_button_ops, .widget = &q->ok, .id = CA_OK, .name = "colourask_ok" };
+    q->btns[0] = (struct uui_item)UUI_ITEM(button, q->cancel, "colourask_cancel", .id = CA_CANCEL);
+    q->btns[1] = (struct uui_item)UUI_ITEM(button, q->ok, "colourask_ok", .id = CA_OK);
     q->btn_row = (struct uui_layout){ .dir = UUI_ROW, .items = q->btns, .count = 2 };
     int n = 0, f = 0;
     if (count) {
-        q->items[n++] = (struct uui_item){ .ops = &uui_dropdown_ops, .widget = &q->from, .id = CA_FROM, .flags = UUI_FILL_W, .name = "colourask_from" };
+        q->items[n++] = (struct uui_item)UUI_ITEM(dropdown, q->from, "colourask_from", .id = CA_FROM, .flags = UUI_FILL_W);
         q->focus_items[f++] = (struct uui_focusable){ &q->from, &uui_dropdown_focus_ops };
     }
     q->items[n++] = uui_colourpick_item(&q->pick);
-    q->items[n++] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &q->btn_row, .flags = UUI_CENTER };
+    q->items[n++] = (struct uui_item)UUI_ITEM(layout, q->btn_row, 0, .flags = UUI_CENTER);
     q->layout = (struct uui_layout){ .dir = UUI_COLUMN, .items = q->items, .count = n };
     f += uui_colourpick_focusables(&q->pick, q->focus_items + f, UUI_COLOURPICK_FOCUSABLES);
     q->focus_items[f++] = (struct uui_focusable){ &q->cancel, &uui_button_ops };

@@ -493,7 +493,7 @@ static struct uui_item BODY_ITEMS[2];
 static struct uui_layout BODY;
 static struct uui_item PAGE_ITEMS[1];
 static struct uui_layout PAGE;
-static struct uui_item g_root = { .ops = &uui_layout_ops, .widget = &PAGE, .name = "procs" };
+static struct uui_item g_root = UUI_ITEM(layout, PAGE, "procs");
 
 static void size(void);
 static void draw(struct ugfx_surface *s);
@@ -951,11 +951,11 @@ void tm_procs_init(struct tm_page *page) {
 
     set_labels();
     tm_bar_title(&BAR_CONTROLS[0], &g_name, "Processes");
-    BAR_CONTROLS[1] = (struct uui_item){ .ops = &uui_textbox_ops, .widget = &g_search,
-                                          .id = ID_SEARCH, .name = "search", .main_cells = 30,
-                                          .flags = UUI_FILL_W };   // the first to give way
-    BAR_CONTROLS[2] = (struct uui_item){ .ops = &uui_segmented_ops, .widget = &g_viewsel,
-                                          .id = ID_VIEW, .name = "view" };
+    BAR_CONTROLS[1] = (struct uui_item)UUI_ITEM(textbox, g_search, "search",
+                                          .id = ID_SEARCH, .main_cells = 30,
+                                          .flags = UUI_FILL_W);   // the first to give way
+    BAR_CONTROLS[2] = (struct uui_item)UUI_ITEM(segmented, g_viewsel, "view",
+                                          .id = ID_VIEW);
 
     uui_label_init(&g_d_title, g_d_title_text);
     g_d_title.font = ugfx_font_session(UGFX_FONT_BOLD);
@@ -964,30 +964,30 @@ void tm_procs_init(struct tm_page *page) {
         uui_label_init(&g_d_key[i], DETAIL_KEYS[i]);
         g_d_key[i].dim = 1;
         uui_label_init(&g_d_val[i], g_d_val_text[i]);
-        KEY_ITEMS[i] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_d_key[i] };
-        VAL_ITEMS[i] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_d_val[i], .flags = UUI_FILL_W };
+        KEY_ITEMS[i] = (struct uui_item)UUI_ITEM(label, g_d_key[i], 0);
+        VAL_ITEMS[i] = (struct uui_item)UUI_ITEM(label, g_d_val[i], 0, .flags = UUI_FILL_W);
     }
     // Two columns of one-line labels, so the pairs line up, and the values
     // -- a path among them -- get what the keys leave.
     KEYS = (struct uui_layout){ .dir = UUI_COLUMN, .items = KEY_ITEMS, .count = DETAIL_ROWS, .gap = 35, .gap_unit = UUI_LH };
     VALS = (struct uui_layout){ .dir = UUI_COLUMN, .items = VAL_ITEMS, .count = DETAIL_ROWS, .gap = 35, .gap_unit = UUI_LH };
-    FACT_ITEMS[0] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &KEYS };
-    FACT_ITEMS[1] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &VALS, .flags = UUI_FILL_W };
+    FACT_ITEMS[0] = (struct uui_item)UUI_ITEM(layout, KEYS, 0);
+    FACT_ITEMS[1] = (struct uui_item)UUI_ITEM(layout, VALS, 0, .flags = UUI_FILL_W);
     FACTS = (struct uui_layout){ .dir = UUI_ROW, .items = FACT_ITEMS, .count = 2, .gap = 75, .gap_unit = UUI_LH };
     // The process's picture (draw()) beside its name.
-    NAME_ITEMS[0] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_d_title, .flags = UUI_FILL_W };
-    NAME_ITEMS[1] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_d_sub, .flags = UUI_FILL_W };
+    NAME_ITEMS[0] = (struct uui_item)UUI_ITEM(label, g_d_title, 0, .flags = UUI_FILL_W);
+    NAME_ITEMS[1] = (struct uui_item)UUI_ITEM(label, g_d_sub, 0, .flags = UUI_FILL_W);
     NAMES = (struct uui_layout){ .dir = UUI_COLUMN, .items = NAME_ITEMS, .count = 2, .gap = 15, .gap_unit = UUI_LH };
-    HEAD_ITEMS[0] = (struct uui_item){ .ops = &uui_space_ops, .widget = &g_d_icon, .flags = UUI_FILL_H };
-    HEAD_ITEMS[1] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &NAMES, .flags = UUI_FILL_W };
+    HEAD_ITEMS[0] = (struct uui_item)UUI_ITEM(space, g_d_icon, 0, .flags = UUI_FILL_H);
+    HEAD_ITEMS[1] = (struct uui_item)UUI_ITEM(layout, NAMES, 0, .flags = UUI_FILL_W);
     HEAD = (struct uui_layout){ .dir = UUI_ROW, .items = HEAD_ITEMS, .count = 2, .gap = 60, .gap_unit = UUI_LH };
     track(0);
-    DETAIL_ITEMS[0] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &HEAD, .flags = UUI_FILL_W };
-    DETAIL_ITEMS[1] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &FACTS, .flags = UUI_FILL_W };
-    DETAIL_ITEMS[2] = (struct uui_item){ .ops = &uui_chart_ops, .widget = &g_pcpu,
-                                          .flags = UUI_FILL_W, .name = "pcpu" };
-    DETAIL_ITEMS[3] = (struct uui_item){ .ops = &uui_chart_ops, .widget = &g_pmem,
-                                          .flags = UUI_FILL_W, .name = "pmem" };
+    DETAIL_ITEMS[0] = (struct uui_item)UUI_ITEM(layout, HEAD, 0, .flags = UUI_FILL_W);
+    DETAIL_ITEMS[1] = (struct uui_item)UUI_ITEM(layout, FACTS, 0, .flags = UUI_FILL_W);
+    DETAIL_ITEMS[2] = (struct uui_item)UUI_ITEM(chart, g_pcpu, "pcpu",
+                                          .flags = UUI_FILL_W);
+    DETAIL_ITEMS[3] = (struct uui_item)UUI_ITEM(chart, g_pmem, "pmem",
+                                          .flags = UUI_FILL_W);
     DETAIL = (struct uui_layout){ .dir = UUI_COLUMN, .items = DETAIL_ITEMS, .count = 4,
                                   .margin = 75, .margin_unit = UUI_LH, .gap = 65, .gap_unit = UUI_LH };
 
@@ -995,12 +995,11 @@ void tm_procs_init(struct tm_page *page) {
                                         .id = ID_TABLE, .name = "table",
                                         // The hover follows its pid across a rebuild.
                                         .flags = UUI_FILL_W | UUI_FILL_H | UUI_TRACK_HOVER };
-    BODY_ITEMS[1] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &DETAIL,
-                                        .name = "details", .flags = UUI_FILL_H };
+    BODY_ITEMS[1] = (struct uui_item)UUI_ITEM(layout, DETAIL, "details", .flags = UUI_FILL_H);
     BODY = (struct uui_layout){ .dir = UUI_ROW, .items = BODY_ITEMS, .count = 2, .gap = 1 };   // the gap is the rule's
 
-    PAGE_ITEMS[0] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &BODY,
-                                        .flags = UUI_FILL_W | UUI_FILL_H };
+    PAGE_ITEMS[0] = (struct uui_item)UUI_ITEM(layout, BODY, 0,
+                                        .flags = UUI_FILL_W | UUI_FILL_H);
     PAGE = (struct uui_layout){ .dir = UUI_COLUMN, .items = PAGE_ITEMS, .count = 1 };
 
     *page = (struct tm_page){

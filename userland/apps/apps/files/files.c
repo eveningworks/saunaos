@@ -200,8 +200,8 @@ static int g_apply_all = -1;
 // THE CONFLICT CARD'S BODY: the two files side by side (ui/uui_compare.h)
 // and its "Do the same for the rest" box, which is what sets g_apply_all.
 static struct uui_compare g_cmp;
-static struct uui_item g_cmp_item = { .ops = &uui_compare_ops, .widget = &g_cmp,
-                                      .id = ID_COMPARE, .name = "compare" };
+static struct uui_item g_cmp_item = UUI_ITEM(compare, g_cmp, "compare",
+                                      .id = ID_COMPARE);
 
 static void answer_conflict(int code);   // defined with the dialog
 static void answer_dialog(int code);
@@ -602,36 +602,36 @@ static unsigned selbar_flags(int code) {
 // popup made a click on a View item ALSO select the folder-tree row
 // under it (CLAUDE.md's exact rule; the tree made it visible).
 struct uui_item g_widgets[] = {
-    { .ops = &uui_toolbar_ops, .widget = &g_nav, .id = ID_NAV, .name = "nav" },
-    { .ops = &uui_pathbar_ops, .widget = &g_path, .id = ID_PATH, .name = "path" },
-    { .ops = &uui_textbox_ops, .widget = &g_search, .id = ID_SEARCH, .name = "search" },
-    { .ops = &uui_toolbar_ops, .widget = &g_toolbar, .id = ID_TOOLBAR, .name = "toolbar" },
-    { .ops = &uui_places_ops, .widget = &g_places, .id = ID_PLACES, .name = "places" },
-    { .ops = &uui_button_ops, .widget = &g_dp_open, .id = ID_DP_OPEN, .name = "dpopen", .hidden = 1 },
-    { .ops = &uui_button_ops, .widget = &g_dp_props, .id = ID_DP_PROPS, .name = "dpprops", .hidden = 1 },
-    { .ops = &uui_fileview_ops, .widget = &g_pane[0], .id = ID_LEFT, .name = "left" },
-    { .ops = &uui_fileview_ops, .widget = &g_pane[1], .id = ID_RIGHT, .name = "right" },
-    { .ops = &uui_tree_ops, .widget = &g_tree, .id = ID_TREE, .name = "tree" },
-    { .ops = &uui_splitter_ops, .widget = &g_tree_split, .id = ID_TREE_SPLIT, .name = "treesplit" },
-    { .ops = &uui_splitter_ops, .widget = &g_pane_split, .id = ID_PANE_SPLIT, .name = "panesplit" },
+    UUI_ITEM(toolbar, g_nav, "nav", .id = ID_NAV),
+    UUI_ITEM(pathbar, g_path, "path", .id = ID_PATH),
+    UUI_ITEM(textbox, g_search, "search", .id = ID_SEARCH),
+    UUI_ITEM(toolbar, g_toolbar, "toolbar", .id = ID_TOOLBAR),
+    UUI_ITEM(places, g_places, "places", .id = ID_PLACES),
+    UUI_ITEM(button, g_dp_open, "dpopen", .id = ID_DP_OPEN, .hidden = 1),
+    UUI_ITEM(button, g_dp_props, "dpprops", .id = ID_DP_PROPS, .hidden = 1),
+    UUI_ITEM(fileview, g_pane[0], "left", .id = ID_LEFT),
+    UUI_ITEM(fileview, g_pane[1], "right", .id = ID_RIGHT),
+    UUI_ITEM(tree, g_tree, "tree", .id = ID_TREE),
+    UUI_ITEM(splitter, g_tree_split, "treesplit", .id = ID_TREE_SPLIT),
+    UUI_ITEM(splitter, g_pane_split, "panesplit", .id = ID_PANE_SPLIT),
     // OVER THE PANES, so it is hit first; FLOATING, so the row under it
     // does not light as the pointer crosses it (ui/uui_route.h).
-    { .ops = &uui_selbar_ops, .widget = &g_selbar, .id = ID_SELBAR, .flags = UUI_FLOATING, .name = "selbar" },
-    { .ops = &uui_transfers_ops, .widget = &g_ops, .id = ID_OPS, .hidden = 1, .name = "ops" },
-    { .ops = &uui_button_ops, .widget = &g_toast_btn, .id = ID_TOAST, .hidden = 1 },
-    { .ops = &uui_button_ops, .widget = &g_toast_x, .id = ID_TOAST_X, .hidden = 1 },
-    { .ops = &uui_segmented_ops, .widget = &g_scope_seg, .id = ID_SCOPE, .hidden = 1, .name = "scope" },
-    { .ops = &uui_button_ops, .widget = &g_search_stop, .id = ID_SEARCH_STOP, .hidden = 1 },
-    { .ops = &uui_toolbar_ops, .widget = &g_filter_bar, .id = ID_FILTERS, .hidden = 1, .name = "filters" },
-    { .ops = &uui_infobar_ops, .widget = &g_netbar, .id = ID_NETBAR, .hidden = 1, .name = "netbar" },
-    { .ops = &uui_textbox_ops, .widget = &g_addr[0], .id = ID_ADDR_L, .name = "addr0" },
-    { .ops = &uui_textbox_ops, .widget = &g_addr[1], .id = ID_ADDR_R, .name = "addr1" },
+    UUI_ITEM(selbar, g_selbar, "selbar", .id = ID_SELBAR, .flags = UUI_FLOATING),
+    UUI_ITEM(transfers, g_ops, "ops", .id = ID_OPS, .hidden = 1),
+    UUI_ITEM(button, g_toast_btn, 0, .id = ID_TOAST, .hidden = 1),
+    UUI_ITEM(button, g_toast_x, 0, .id = ID_TOAST_X, .hidden = 1),
+    UUI_ITEM(segmented, g_scope_seg, "scope", .id = ID_SCOPE, .hidden = 1),
+    UUI_ITEM(button, g_search_stop, 0, .id = ID_SEARCH_STOP, .hidden = 1),
+    UUI_ITEM(toolbar, g_filter_bar, "filters", .id = ID_FILTERS, .hidden = 1),
+    UUI_ITEM(infobar, g_netbar, "netbar", .id = ID_NETBAR, .hidden = 1),
+    UUI_ITEM(textbox, g_addr[0], "addr0", .id = ID_ADDR_L),
+    UUI_ITEM(textbox, g_addr[1], "addr1", .id = ID_ADDR_R),
     // LAST, so it is hit-tested FIRST: input order is the reverse of
     // draw order, and its popup covers whatever is under it.
-    { .ops = &uui_menubar_ops, .widget = &g_ctx, .id = ID_CTX, .name = "ctxmenu" },  // not "ctx": the app's own `ctx <open>` line keeps that key
+    UUI_ITEM(menubar, g_ctx, "ctxmenu", .id = ID_CTX),  // not "ctx": the app's own `ctx <open>` line keeps that key
     // LAST OF ALL: a modal has to be offered every press before
     // anything else, and it draws over everything.
-    { .ops = &uui_dialog_ops, .widget = &g_dialog, .id = ID_DIALOG },
+    UUI_ITEM(dialog, g_dialog, 0, .id = ID_DIALOG),
 };
 const int g_widget_count = (int)(sizeof g_widgets / sizeof g_widgets[0]);
 
