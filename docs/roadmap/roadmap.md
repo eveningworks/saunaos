@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 89 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 16 | 11 |
 | [Storage](#storage) | 98 | 88 |
-| [The GUI](#the-gui) | 274 | 474 |
+| [The GUI](#the-gui) | 273 | 475 |
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 61 | 113 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 48 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **716** | **1214** |
+| **Total** | **715** | **1215** |
 <!-- END at-a-glance -->
 
 
@@ -908,12 +908,15 @@ The desktop is in ring 3 already. These are what it still lacks.
 *70 done -- [roadmap-done.md](roadmap-done.md#running-dos-programs-the-dos-layer)*
 
 ### w16, DOS and Retro Launcher on Linux
-**Needs:** nothing -- `docs/design/linux-port-design.md` (planned 2026-12-03; its route and three other questions still to choose). The same sources built for Linux over a shim for `rt/sys.h` and a host compositor, held current by the same gate.
+**Status (2026-12-29; `linux:`):** last shipped: stage 0 -- `w16` runs DOS and Windows programs natively, headless. Next: stage 1, SDL3 windows.
 
-- [ ] Linux stage 0: the shim -- `rt/sys.h` on Linux, grown from the GUI test harness's stubs; `w16` runs DOS and Win16 samples headless
+**Needs:** nothing -- `docs/design/linux-port-design.md`. The same sources built for Linux over a shim for `rt/sys.h` and a host compositor, held current by the same gate.
+
 - [ ] Linux stage 1: the host compositor -- each `uapp` window an SDL3 window, input back, popups and dialogs as their own windows
-- [ ] Linux stage 2: fonts, sound and settings on the shim, Retro Launcher spawning `w16`, desktop entries
+- [ ] Linux stage 2: sound, disc images (udisks2), `unveil` as Landlock, Retro Launcher spawning `w16`, desktop entries
 - [ ] Linux stage 3: kept current -- the Linux build and its smoke test in preflight, no platform `#ifdef`s in programs, AUR packages
+
+*1 done -- [roadmap-done.md](roadmap-done.md#w16-dos-and-retro-launcher-on-linux)*
 
 
 ## Hardware

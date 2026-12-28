@@ -3245,10 +3245,12 @@ struct sys_rlimit {
                              // Never 0; -errno for a bad path.
 #define SYS_RENAME2 139      // RDI = old path, RSI = new path, RDX =
                              // RENAME2_* flags. 0 flags is SYS_RENAME.
-                             // RENAME2_REPLACE replaces an existing FILE
-                             // (POSIX rename(2)); -ENOTSUP where the
-                             // filesystem cannot do it atomically, and
-                             // -EISDIR for a directory on either side.
+                             // RENAME2_REPLACE replaces what is there, as
+                             // POSIX rename(2): a file over a file, or a
+                             // directory over an EMPTY one (-ENOTEMPTY);
+                             // -EISDIR or -ENOTDIR for one over the other,
+                             // -ENOTSUP where the filesystem cannot replace
+                             // a file atomically.
 #define RENAME2_REPLACE 0x1
 
 #define SYS_FS_CHECK 140     // RDI = a path on the volume, RSI = FSCK_*

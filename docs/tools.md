@@ -521,6 +521,7 @@ Full entries: [`docs/tools/hostchecks.md`](tools/hostchecks.md).
 - `icon_place_hostcheck.py` -- Check userland/libs/base/icon_place.c -- where each icon of a
 - `indeo3_hostcheck.py` -- Check userland/libs/media/uvid_indeo3.c (Indeo Video 3) against FFmpeg, on the HOST
 - `libc_fmt_hostcheck.py` -- tolibc's printf, sscanf, strtod and strtold against glibc's, on the HOST
+- `linux_shim_hostcheck.py` -- SaunaOS's programs on Linux: the shim held to SaunaOS's own tests, and
 - `mediaparse_hostcheck.py` -- The kernel's removable-media parsers against a hostile stick, on the host
 - `menuconfig_hostcheck.py` -- Check `make menuconfig` (tools/build/menuconfig.py) on the host
 - `midi_hostcheck.py` -- Check the MIDI codec and SoundFont synth on the HOST, against FluidSynth

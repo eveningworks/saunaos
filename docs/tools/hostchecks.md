@@ -1924,3 +1924,17 @@ the rest in the sweep. Each stays a standalone script with its own
   `--positive-control` runs the else branch for a true condition (the table
   must fail) and an unterminated string read past its end (the fuzz must
   crash). In `preflight.sh`.
+- **`linux_shim_hostcheck.py`** (gate) -- SaunaOS's programs as native Linux
+  processes (`docs/design/linux-port-design.md`): `make linux linux-tests`,
+  then the `/tests` programs that ask what a program asks of a kernel
+  (files, threads, channels, signals, libc), and `w16` under `linux/host/`'s
+  headless desktop, judged by its exit line and its pixels. Each runs over a
+  root of its own, which is a session of its own. `linux/tests/shim_test.c`
+  adds what those cannot ask: where a path leads with the host's files in
+  reach, whose a shared name is, a join racing a thread's start; and
+  `orphan` kills the desktop under a program. **`EXPECTED` names the
+  checks Linux cannot pass, by their words, and one that passes is an error
+  too**; `MAY` is for one that turns on the host filesystem's listing order.
+  `--keep DIR` leaves logs and frames; `--programs` prints what `linux/linux.mk`
+  builds for it. `--positive-control` patches a copy of the shim five ways,
+  one of them a syscall nobody answers, which must stop the BUILD by name.

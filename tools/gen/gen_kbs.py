@@ -53,6 +53,7 @@ Usage:
     python3 tools/gen/gen_kbs.py de              # one layout to stdout
     python3 tools/gen/gen_kbs.py de --write      # into seed/sync/usr/share/kbs/de
     python3 tools/gen/gen_kbs.py --all --write   # every layout; prunes the rest
+    python3 tools/gen/gen_kbs.py --all --write --out DIR   # ...into DIR (linux/stage_root.sh)
     python3 tools/gen/gen_kbs.py --check         # does each fit the format?
     python3 tools/gen/gen_kbs.py --choices       # the Choice.<name>= lines
 
@@ -389,10 +390,12 @@ def generate(layout):
     return "\n".join(lines) + "\n", problems
 
 
+OUT_DIR = os.path.join("seed", "sync", "usr", "share", "kbs")   # --out DIR replaces it
+
+
 def write(layout, content):
-    out_dir = os.path.join("seed", "sync", "usr", "share", "kbs")
-    os.makedirs(out_dir, exist_ok=True)
-    out_path = os.path.join(out_dir, layout)
+    os.makedirs(OUT_DIR, exist_ok=True)
+    out_path = os.path.join(OUT_DIR, layout)
     with open(out_path, "w", encoding="ascii") as f:
         f.write(content)
     return out_path
@@ -402,15 +405,19 @@ def prune():
     """Removes staged layouts no longer in LAYOUTS: the directory's
     listing IS the Settings choice list. (An existing disk.img keeps its
     copy -- the seed sync adds and replaces, never deletes.)"""
-    out_dir = os.path.join("seed", "sync", "usr", "share", "kbs")
-    for name in os.listdir(out_dir) if os.path.isdir(out_dir) else ():
+    for name in os.listdir(OUT_DIR) if os.path.isdir(OUT_DIR) else ():
         if name not in LAYOUTS:
-            os.remove(os.path.join(out_dir, name))
+            os.remove(os.path.join(OUT_DIR, name))
             print(f"gen_kbs: removed retired layout {name}", file=sys.stderr)
 
 
 def main():
+    global OUT_DIR
     args = sys.argv[1:]
+    if "--out" in args[:-1]:
+        at = args.index("--out")
+        OUT_DIR = args[at + 1]
+        del args[at:at + 2]
     if "--choices" in args:
         for name in sorted(LAYOUTS, key=lambda n: LAYOUTS[n]):
             print(f"Choice.{name}={LAYOUTS[name]}")
@@ -438,7 +445,7 @@ def main():
         if "--write" in args:
             prune()
             print(f"gen_kbs: wrote {len(LAYOUTS) - failed} layouts to "
-                  "seed/sync/usr/share/kbs", file=sys.stderr)
+                  f"{OUT_DIR}", file=sys.stderr)
         if failed:
             return 1
         return 1 if (bad and "--check" in args) else 0

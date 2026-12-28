@@ -2431,6 +2431,9 @@ $(KERNEL): $(ASM_OBJECTS) $(C_OBJECTS) $(KRELOCS_O) $(KRELOCS_C) $(KSYMS_O) $(KS
 
 # FILES only, and not the live image's staging copy: a seeded /etc has
 # directories named services.d and mounts.d, which make cannot include.
+# SaunaOS programs for Linux: `make linux`.
+include linux/linux.mk
+
 -include $(shell find $(BUILD) -path $(BUILD)/live-seed -prune -o -name '*.d' -type f -print 2>/dev/null)
 
 # Only created if it doesn't already exist -- see DISK_IMG's comment

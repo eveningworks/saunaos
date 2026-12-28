@@ -1039,6 +1039,10 @@ them by title.
 - [x] DOS: Screamer 2's low-resolution software build (START65L.EXE) draws in the top 40% of the picture -- cause not established
 - [x] Windows 3.11's own enhanced mode: a DOS virtual machine's mouse -- INT 33h's state is the machine's one, not per VM
 
+### w16, DOS and Retro Launcher on Linux
+
+- [x] Linux stage 0: the shim -- SaunaOS's syscalls answered on Linux under the same objects; `w16` runs DOS and Win16 samples headless
+
 
 ## Hardware
 

@@ -227,6 +227,18 @@ make iso NOGPL=1                         #   build's DOOM would stay on disk.img
 `tools/runners/preflight.sh` builds `NOGPL=1` on every run and fails if anything
 at all was compiled from a GPL-only port, so the option cannot rot.
 
+## Building for Linux
+
+```
+make linux    # w16 and fontd as native Linux programs, in build/linux/root/
+build/linux/root/bin/saunaos-host --frames /tmp --seconds 5 /bin/w16 /usr/share/w16/hello.exe
+```
+
+Headless for now: the window's last frame is `/tmp/window-0.ppm`. A program's
+path may be SaunaOS's (`/usr/share/w16/...`) or the host's own
+(`/home/you/games/doom/DOOM.EXE`), and DOS takes 64 characters of it.
+`docs/design/linux-port-design.md` says how it works.
+
 ## Using it
 
 Type `help` at the prompt, then `doc <command>` for the page — those

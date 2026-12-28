@@ -5,29 +5,9 @@
 #include "rt/sys.h"
 #include "clock_abi.h"   // the clock page sys_monotonic_ns() reads
 
-// SYSCALL with the SysV-ish register convention the kernel's
-// dispatcher uses: number in RAX, arguments in RDI/RSI/RDX, result in
-// RAX (see kernel/proc/syscall.c). The instruction itself overwrites
-// RCX (the return address) and R11 (RFLAGS), hence the clobbers. It is
-// the kernel's only syscall entry: `int $0x80` was retired, and a program
-// still using it dies with a crash report that says so (idt.c).
-//
-// "memory" in the clobber list is not decoration: several of these hand
-// the kernel a pointer it writes THROUGH (sys_read, sys_listdir,
-// sys_wait_event), and without it the compiler is free to keep a stale
-// copy of that memory in a register across the call. Getting this wrong
-// in one of the twenty hand-copied versions of this stub would have
-// produced a bug visible only under optimisation.
-static inline int64_t syscall3(uint64_t num, uint64_t a1, uint64_t a2, uint64_t a3) {
-    int64_t ret;
-    __asm__ volatile (
-        "syscall"
-        : "=a"(ret)
-        : "a"(num), "D"(a1), "S"(a2), "d"(a3)
-        : "rcx", "r11", "memory"
-    );
-    return ret;
-}
+// The instruction itself is rt/syscall_entry.h's, the one line of ring 3
+// that knows how a kernel is entered.
+#include "rt/syscall_entry.h"
 
 static inline int64_t syscall2(uint64_t num, uint64_t a1, uint64_t a2) {
     return syscall3(num, a1, a2, 0);

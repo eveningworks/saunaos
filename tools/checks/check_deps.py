@@ -32,7 +32,7 @@ So this tool checks the property directly, per build directory:
         pick one object in it
         pick a repo header that object's .d says it depends on
         touch that header
-    run `make all -n` ONCE
+    run `make all linux linux-tests -n` ONCE
     every picked object must appear in what make says it would rebuild
 
 Directories are discovered from `build/` rather than listed here, so a
@@ -149,7 +149,7 @@ def main():
     try:
         for header in saved:
             os.utime(os.path.join(REPO, header), None)
-        r = subprocess.run(["make", "all", "-n"], cwd=REPO,
+        r = subprocess.run(["make", "all", "linux", "linux-tests", "-n"], cwd=REPO,
                            capture_output=True, text=True)
         planned = r.stdout + r.stderr
     finally:

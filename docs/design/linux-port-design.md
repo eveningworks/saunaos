@@ -1,12 +1,13 @@
 # w16, the DOS layer and Retro Launcher on Linux
 
-**Status: Planned**
+**Status: Partly built**
 
 Asked 2026-12-03: what would it take to run SaunaOS's retro stack -- `w16`
 (16-bit Windows programs), the DOS layer inside it, and Retro Launcher --
 on CachyOS under KDE Plasma, and how both versions would stay current?
-This is the plan, staged; nothing is chosen or built yet (below, "Still to
-choose").
+Chosen 2026-12-28: the ABI shim (route 1), windows by SDL3, and our own C
+library. Stage 0 is built: `w16` runs DOS and Windows programs natively,
+headless (`make linux`, "What stage 0 is", below).
 
 ## The finding that shapes the plan
 
@@ -79,27 +80,67 @@ it is on.
    built twice. Retro Launcher alone (about 4,000 lines then) would be a
    modest rewrite, but then it is two programs.
 
-## How it fits together (route 1)
+## What stage 0 is
+
+**The programs are not even recompiled.** `rt/sys.c` enters the kernel
+through one instruction, alone in `rt/syscall_entry.h`; the Linux build puts
+`linux/include/` first on the include path, where that header calls
+`lx_dispatch()` instead. So a Linux program is the ordinary build's own
+objects and archives -- its `.o` files, `libui.a` .. `libbase.a`, `libc.a`,
+`crt0.o`, on `rt/link.ld` -- with one object swapped and `linux/shim/` added.
+Linux's start-up stack, `-errno` returns and errno numbers are SaunaOS's.
 
 ```
-  KDE Plasma (Wayland)
-     │  SDL3 windows, input, audio (the system's SDL3, not the vendored port)
-  ┌──┴──────────────────────────────────────────────┐
-  │ saunaos-host  -- the host compositor            │  ← NEW: uitest_app.c grown up
-  │   serves win_proto.h: CREATE, PRESENT -> a      │
-  │   window's texture; POPUP/DIALOG/NOTICE -> a    │
-  │   window of their own; keys and pointer back    │
-  ├─────────────────────────────────────────────────┤
-  │ the shim  -- rt/sys.h on Linux                  │  ← NEW: uitest_sys.c grown up
-  │   files (a SaunaOS root under ~/.local/share),  │
-  │   futex, threads, shm (memfd), spawn, sound,    │
-  │   settings (~/.config), unveil -> Landlock      │
-  ├─────────────────────────────────────────────────┤
-  │ libbase · libmedia · libui · tolibc  (UNCHANGED)│
-  ├─────────────────────────────────────────────────┤
-  │ w16 (+ DOS) · Retro Launcher · fontd (UNCHANGED)│
-  └─────────────────────────────────────────────────┘
+  w16 (+ DOS) · Retro Launcher · fontd            the same objects
+  libui · libmedia · libbase · tolibc             the same objects
+  rt/sys.c                                        the same source
+  ── rt/syscall_entry.h ──────────────────────────────────────────
+  SaunaOS: `syscall`          │ Linux: linux/shim/     <- NEW
+  the kernel · toywm          │   table.c: abi/syscall_rows.h -> a handler
+                              │   file, mem, proc, misc, path
+                              │ linux/host/            <- NEW
+                              │   the desktop's half: win_proto.h served
+                              │   (headless; SDL3 windows are stage 1)
 ```
+
+- **The kernel's own rows are the dispatch table.** `linux/shim/answers.h`
+  names each row's handler, or `LX_LATER` (said once on stderr) or
+  `LX_NEVER`. A syscall added to SaunaOS and not named there fails to
+  COMPILE -- which also covers a call made by number (`sys_call()`), as a
+  link failure would not. A query class nobody answers says so too.
+- **tolibc, not glibc.** It links as it is, and no struct differs. SDL3
+  needs glibc, so the windows are the host process's, never a program's.
+- **The root is the session** (`linux/shim/path.c`): SaunaOS's own names
+  (`/usr`, `/etc`, `/bin`) are under the folder above the program that holds
+  `.saunaos-root`, everything else is the host's, and the host's own `/usr`
+  is `/host/usr`. The environment carries neither, since a SaunaOS program
+  may start another with an empty one.
+- **Shared memory is a file held by `flock()`** (`linux/shim/mem.c`): the
+  lock lives exactly as long as a descriptor or mapping does, which is a
+  SaunaOS object's lifetime, a crash included.
+- **Settings the kernel registers** (the fonts, the keyboard) are declared
+  by `linux/etc/settings.d/system.conf`, the machine's own override layer.
+- **`SAUNAOS_TRACE=1`** writes every call and its result to stderr.
+
+**The conformance test is SaunaOS's own**: `linux_shim_hostcheck.py` runs
+the `/tests` programs that judge the kernel against the shim, and `w16`'s
+frames by pixel, in about five seconds.
+
+- **A desktop that dies takes its programs along**: `saunaos-host` serves
+  from a child it watches, whose reap moves the session's change counter;
+  a program waits 15 s for a desktop to return, as on SaunaOS, and closes.
+- **The time zone is the host's**, by its city's row in `/etc/timezones`; a
+  city that file lacks reads as UTC.
+
+**What it does not do yet**: hold a sandbox. `pledge` and `unveil` answer
+yes and keep nothing out, so a program run by `w16` reaches what the person
+can. Landlock comes before anything is packaged.
+
+**Disc images** (found 2026-12-28, not in the first plan): SaunaOS's kernel
+mounts a CD or floppy image for `w16`; on Linux the host asks udisks2 for a
+loop device, which a person at the machine may do without root. Untried.
+
+## How it fits together
 
 - **One process per program, as on SaunaOS.** Retro Launcher spawns
   `w16` through `sys_spawn`, which the shim answers with `posix_spawn` of
@@ -135,7 +176,7 @@ commits, held by the same gate:
    opens its grid; a frame is compared. A change that breaks Linux fails
    the gate a change that breaks SaunaOS fails.
 3. **Drift announces itself.** A new `sys_*` call without a shim answer
-   fails the Linux LINK; a new compositor request without a host answer
+   fails the Linux build, by name; a new compositor request without a host answer
    takes the refusal path `uapp` already has for each request, so the
    program degrades rather than breaks.
 4. **Releases come from the same tags**: an AUR `-git` package tracks
@@ -146,33 +187,21 @@ host answer, or lives with its refusal.
 
 ## Stages
 
-- **Stage 0: the shim.** `uitest_sys.c`'s stubs moved into a real
-  `rt/sys.h` for Linux that answers every call the three programs reach
-  (files over a mapped root, threads, futexes, memfd shared memory,
-  spawn, settings); `w16` links and runs a DOS and a Win16 sample with a
-  headless compositor. Already true of the core; this makes it true of
-  the whole program.
+- **Stage 0: the shim.** Done 2026-12-28 (above): files over a mapped
+  root, threads, futexes, shared memory, spawn, signals, settings, `fontd`,
+  and a headless host.
 - **Stage 1: the host compositor.** One SDL3 window per `uapp` window,
   PRESENT as a texture, keys by position and the pointer back, resize,
   focus; popups, dialogs and notices as windows of their own; the
   clipboard to Wayland's. `w16` playable on KDE.
-- **Stage 2: the rest of a desktop.** `fontd` on the shim, sound through
-  SDL3, Retro Launcher spawning `w16`, `.desktop` entries for both,
+- **Stage 2: the rest of a desktop.** Sound through SDL3, disc images
+  through udisks2, `unveil` as Landlock, Retro Launcher spawning `w16`, `.desktop` entries for both,
   settings under `~/.config/saunaos`.
 - **Stage 3: kept current.** The Linux build and its smoke test in
   preflight, the platform-`#ifdef` check, the AUR packages.
 
 ## Still to choose
 
-- **The route**: the ABI shim (recommended), a second `libui` backend,
-  or native Qt front ends.
-- **The C library**: tolibc built for Linux over the shim (programs see
-  exactly SaunaOS's libc; the shim is their only syscall layer), or glibc
-  with tolibc's differing structs overridden as `uitest_sys.c` does
-  (`opendir`/`readdir`) -- less to build, a trap per struct.
-- **Windows of their own**: SDL3 (simpler, also macOS and Windows later)
-  or Wayland directly (fractional scaling and the clipboard exact on
-  Plasma, Linux only).
 - **What else rides along**: the shim runs any SaunaOS program, so the
   Text Editor or Image Viewer could follow for free -- or the port
   stays the retro stack's.

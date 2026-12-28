@@ -4,17 +4,16 @@
 
 A staged plan per area: what exists (measured), what is missing, the order to build it in, and often the case against. Read the one for an area before changing it. Each doc's first line says how far it got; its stage headings say which stages.
 
-## Planned (3)
+## Planned (2)
 
 *designed, nothing built*
 
 | Document | About |
 |---|---|
-| [linux-port-design.md](linux-port-design.md) | w16, the DOS layer and Retro Launcher on Linux |
 | [netstack-design.md](netstack-design.md) | The network stack in ring 3 |
 | [w16-tasks-design.md](w16-tasks-design.md) | w16: several Windows programs in one w16 -- a shared VDM |
 
-## Partly built (22)
+## Partly built (23)
 
 *some stages built, more planned*
 
@@ -29,6 +28,7 @@ A staged plan per area: what exists (measured), what is missing, the order to bu
 | [gui-unittest-design.md](gui-unittest-design.md) | GUI unit tests: the toolkit and its apps tested in-process, KTEST-style |
 | [input-policy-design.md](input-policy-design.md) | Keyboard layouts and pointer acceleration: which side of the line |
 | [kdebug-design.md](kdebug-design.md) | A kernel debugger |
+| [linux-port-design.md](linux-port-design.md) | w16, the DOS layer and Retro Launcher on Linux |
 | [pagecache-design.md](pagecache-design.md) | A write-back page cache, and the `fsync()` that makes it safe |
 | [procmon-design.md](procmon-design.md) | Process Monitor: what every process asked the system, live |
 | [remote-desktop-design.md](remote-desktop-design.md) | Remote desktop: VNC and RDP servers |
