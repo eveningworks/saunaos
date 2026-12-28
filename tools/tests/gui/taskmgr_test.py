@@ -245,7 +245,7 @@ def proc_state(dbg, pid):
 
 
 def service_state(dbg, name):
-    for line in (dbg.send("sh service list") or "").splitlines():
+    for line in (dbg.send("sh service --all") or "").splitlines():
         f = line.split()
         if f and f[0] == name:
             return f[1]
@@ -947,7 +947,7 @@ def main():
                           and "svctable.row_h" in l)
         check("the rail opens Services, listing init's services",
               lay.get("page") == 2 and lay.get("svc_count", 0) >= 5, f"{lay.get('svc_count')} services")
-        names = sorted(line.split()[0] for line in (dbg.send("sh service list") or "").splitlines()
+        names = sorted(line.split()[0] for line in (dbg.send("sh service --all") or "").splitlines()
                        if line and not line.startswith("#") and len(line.split()) > 2)
         if SERVICE in names and service_state(dbg, SERVICE) == "running":
             st = _layout["svctable"]

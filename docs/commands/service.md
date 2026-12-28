@@ -6,8 +6,12 @@
 
 ## Synopsis
 
-    service [list] | status <name> | start <name> | stop <name> | 
-                  enable <name> | disable <name> | reload
+    service [OPTION]... [COMMAND [NAME]]
+
+## Options
+
+- `-a`, `--all` -- with `list`: the finished and unused services too.
+- `-h`, `--help` -- the usage.
 
 ## Description
 
@@ -21,22 +25,33 @@ it for now*, and which nothing could report on afterwards.
 
 | Command | What it does |
 |---|---|
-| `service` / `service list` | Every service init knows about, one line each |
+| `service` / `service list` | What runs, and what is down with something wrong, one line each |
+| `service --all` | Every service init knows about |
 | `service status <name>` | That one service, plus its `Description=` |
 | `service start <name>` | Start it now, clearing every reason it was down |
 | `service stop <name>` | `SIGTERM` it and keep it down until somebody says otherwise |
+| `service enable <name>` / `service disable <name>` | Turn it on or off across restarts (below) |
 | `service reload` | Make init re-read `/etc/services.d` immediately |
 
 A line reads:
 
     # NAME             STATE       PID  FAILS  READY    EXEC
     toywm              running       2      0  yes      /bin/wm/system/toywm
-    tmpfs              done          0      0  -        /bin/mount
+    ntpd               stopped       -      0  -        /bin/ntpd
+    12 finished or not in use: service --all
+
+**What a plain list leaves out** is down with nothing wrong: `done`,
+`exited`, `template`, `held` and `disabled`. It counts them, and any other
+state is listed, so a failure is never what is missing (systemctl's rule:
+inactive units need `--all`, failed ones do not). A service with no
+process has `-` for its `PID`.
 
 `STATE` is one word for why the service is where it is: `running`,
 `stopped` (somebody asked for it to be down), `exited` (it returned 0
 and its policy says that means stop), `crash-loop` (given up on),
-`disabled` (its descriptor is gone), `waiting` (a restart backoff is
+`disabled` (its descriptor is gone), `held` (it is started by signing in
+or out: the login screen while somebody is signed in, the desktop while
+nobody is; `service status` says which), `waiting` (a restart backoff is
 running, or something it is ordered after is not ready yet), `done` (a
 `Restart=no` service that has had its one run and returned 0), `failed`
 (the same, but it returned something else), `no-exec` (a descriptor with
@@ -182,8 +197,8 @@ program started with `spawn` is nobody's service and does not appear.
 
 ## Exit status
 
-0 when the request was accepted or the listing printed, 1 for an unknown
-service name, a machine with no init, or a status init would not
+0 when the request was accepted or the listing printed, 2 for bad usage,
+1 for an unknown service name, a machine with no init, or a status init would not
 publish (it waits for a settled pass, so a machine whose services are
 all crash-looping can answer late).
 

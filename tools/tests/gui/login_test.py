@@ -524,6 +524,10 @@ def main():
             ho, cr = compositor_log(dbg)
             check("...handed over too: the login screen held until the desktop drew", ho >= 2 and cr == 0,
                   f"handed over {ho}, console restored {cr}")
+            gr = poll(lambda: (lambda t: t if " held " in t else None)(
+                dbg.send("sh service status greeter") or ""), 10, 0.5)
+            check("...and `service` has the login screen held until a sign-out",
+                  bool(gr) and "starts when you sign out" in gr, str(gr)[:160])
             ps = dbg.send("sh ps --user") or ""
             row = [ln for ln in ps.splitlines() if re.search(r"\btoywm\b", ln)]
             check("...its compositor running as user", bool(row) and all(re.search(r"\buser\b", r) for r in row),

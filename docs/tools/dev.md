@@ -419,7 +419,9 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   unsaved work with it. `--no-restart` leaves it waiting instead. Only
   this program is rebuilt, so a changed struct or signature in a library
   header still wants `make iso`; so do the kernel, icons, settings and
-  Start-menu entries, which it never sends. A `make run` window has no
+  Start-menu entries, which it never sends. Start the guest BEFORE the
+  edit: `vm.py start` refuses an image older than the source, unless
+  `SAUNAOS_ALLOW_STALE_ISO=1` says that is meant. A `make run` window has no
   port to push through.
   Traps it encodes: a single-instance program started while its old
   PROCESS lives only raises the old window, so the edit looks like it did

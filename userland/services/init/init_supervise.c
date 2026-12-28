@@ -380,10 +380,26 @@ static int may_start(const struct service *s) {
     if (s->restart == SVC_RESTART_NO && s->started_once) return 0;
     if (s->stopped) return 0;       // it asked to stay down
     if (s->admin_stopped) return 0; // somebody else asked it to
-    if (s->no_session && g_session[0]) return 0;   // the greeter, during a session
-    if (s->user_session && !g_session[0] && !has_no_session_form(s)) return 0;
-    if (s->user_session && g_session[0] && !has_no_session_form(s) && greeter_up()) return 0;
-    return 1;
+    return !held_by_session(s);
+}
+
+// Down only because of who is signed in, and started when that changes.
+int held_by_session(const struct service *s) {
+    if (s->no_session) return g_session[0] != 0;   // the greeter, during a session
+    if (!s->user_session || has_no_session_form(s)) return 0;
+    return !g_session[0] || greeter_up();
+}
+
+// Ordered after a service the session holds down (First-boot setup after the
+// desktop, at the login screen). Recursion ends: build_order() left no cycle.
+int waits_on_held(const struct service *s) {
+    int idx = (int)(s - g_svc);
+    for (int j = 0; j < g_svc_count; j++) {
+        const struct service *dep = &g_svc[j];
+        if (*edge(j, idx) && !dep->pid && svc_gates_dependents(dep) &&
+            (held_by_session(dep) || waits_on_held(dep))) return 1;
+    }
+    return 0;
 }
 
 // NOBODY IS LEFT TO OWN THE SCREEN: of the seat's services (the desktop,
@@ -426,7 +442,11 @@ int start_due(void) {
         // notify service that is slow does not delay an unrelated one,
         // for the same reason a backoff does not: this is an ordering
         // constraint, not a boot phase.
-        if (svc_waiting_on_deps(g_order[oi])) { pending++; continue; }
+        // NOT PENDING behind a held service: that ends with somebody
+        // signing in, which wakes the loop itself. Counted, it kept init
+        // polling at the login screen, its startup never finished and its
+        // status never published.
+        if (svc_waiting_on_deps(g_order[oi])) { pending += !waits_on_held(s); continue; }
         start_service(s);
         if (!s->pid && !s->gave_up) pending++;
     }

@@ -622,9 +622,27 @@ def main():
                   "toywm" in out and "running" in out, out.strip()[:70])
             if tmp:
                 last = f"bulk{BULK_SERVICES - 1:02d}"
+                every = vm.sh("service --all")
                 check(f"...and all {BULK_SERVICES} bulk services, past the 64 a fixed table held",
-                      last in out and "too many services" not in vm.sh("dmesg"),
-                      f"{last} {'listed' if last in out else 'missing'}")
+                      last in every and "too many services" not in vm.sh("dmesg"),
+                      f"{last} {'listed' if last in every else 'missing'}")
+
+            # A plain list is what runs and what is wrong; the rest is counted.
+            def rows(text):
+                return {f[0]: f for f in map(str.split, text.splitlines())
+                        if len(f) > 5 and not f[0].startswith("#")}
+            shown, every = rows(out), rows(vm.sh("service --all"))
+            hidden = set(every) - set(shown)
+            quiet = {"done", "exited", "template", "held", "disabled"}
+            check("...leaves out exactly the finished and unused ones, and counts them",
+                  hidden and hidden == {n for n, f in every.items() if f[1] in quiet}
+                  and f"{len(hidden)} finished or not in use" in out, f"hidden {sorted(hidden)}")
+            check("...and one with no process has a dash for its pid",
+                  every and all((f[2] == "-") == (f[1] != "running") for f in every.values()),
+                  str({n: f[1:3] for n, f in every.items() if (f[2] == "-") != (f[1] != "running")}))
+            out = vm.sh("service status greeter")
+            check("the login screen is held while somebody is signed in, and says until when",
+                  " held " in out and "starts when you sign out" in out, out.strip()[:120])
 
             out = vm.sh("service status toywm")
             check("`service status` reports the description too",
@@ -861,6 +879,27 @@ def main():
                   nrdep_started is not None and nr_timeout is not None
                   and nrdep_started >= nr_timeout,
                   f"timeout {nr_timeout}, nrdep started {nrdep_started}")
+
+        # A START THAT ENDS AT THE LOGIN SCREEN, last because it leaves the
+        # guest there. The desktop cannot start until somebody signs in, and
+        # neither can what is ordered after it: counted as still starting,
+        # they kept init polling, `startup finished` unsaid and no status
+        # published -- so an answer at all is half of what this checks.
+        vm.sh("sh -c 'echo autologin= > /etc/login.conf'")
+        vm.sh("reboot --soft")
+        deadline = time.time() + 30
+        rows = {}
+        while time.time() < deadline and rows.get("greeter") != "running":
+            time.sleep(0.5)   # sleep-ok: the poll's own interval
+            rows = {f[0]: f[1] for f in map(str.split, vm.sh("service --all").splitlines())
+                    if len(f) > 5 and not f[0].startswith("#")}
+        check("at the login screen `service` answers: the greeter runs, the desktop is held",
+              rows.get("greeter") == "running" and rows.get("toywm") == "held", str(rows)[:200])
+        check("...with what is ordered after the desktop, none of it \"starting\"",
+              rows.get("firstboot") == "held" and "starting" not in rows.values(),
+              str({n: s for n, s in rows.items() if s in ("held", "starting")}))
+        said = vm.sh("dmesg").rpartition("applying the staged update")[2]
+        check("...and init calls its startup finished", "init: startup finished" in said, said[-120:])
 
     finally:
         vm.run("stop", check_rc=False)

@@ -276,6 +276,8 @@ int has_no_session_form(const struct service *s);
 const char *form_exec(const struct service *s);
 const char *form_args(const struct service *s);
 int greeter_up(void);
+int held_by_session(const struct service *s);   // these two: init_supervise.c
+int waits_on_held(const struct service *s);
 int session_begin(const char *name);
 int session_lock(int from, const char *how);
 void session_end(void);

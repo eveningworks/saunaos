@@ -33,7 +33,7 @@
 // prints "requested" and leaves the operator to run `ps`.
 #include <stdint.h>
 #include "rt/sys.h"
-#include "base/cmd.h"
+#include "base/uargs.h"
 #include <stdio.h>
 #include <string.h>
 #include "etc_config.h"
@@ -63,6 +63,34 @@
 // exiting and saying what it found.
 #define SETTLE_MS    3000
 #define SETTLE_STEP  50
+
+static int g_all;
+
+static const struct uargs_opt OPTS[] = {
+    { "all", 'a', 0, "with list: the finished and unused services too", &g_all, 0, 0 },
+    { 0 },
+};
+
+static const struct uargs_cmd CMDS[] = {
+    { "list",    0,      "what runs, and what is down with something wrong (also a bare service)" },
+    { "status",  "NAME", "one service, and what it is for" },
+    { "start",   "NAME", "start it now" },
+    { "stop",    "NAME", "stop it, and keep it down until a start or a restart" },
+    { "enable",  "NAME", "start it now and at every boot" },
+    { "disable", "NAME", "do not start it at boot; a running copy stays" },
+    { "reload",  0,      "have init read /etc/services.d again" },
+    { 0 },
+};
+
+static const struct uargs_prog PROG = {
+    .name = "service",
+    .usage = "[OPTION]... [COMMAND [NAME]]",
+    .summary = "Start, stop and inspect the services init supervises.",
+    .opts = OPTS,
+    .cmds = CMDS,
+    .notes = "Exit status: 0 done, 1 failed, 2 bad usage.",
+    .shorts_after_command = 1,
+};
 
 // The whole status file, read at its own size: init grows it to every
 // service it supervises. Replaced (and the old freed) by each read.
@@ -243,6 +271,18 @@ static int send_request(const char *verb, const char *name) {
     return 1;
 }
 
+// Why a held service is down, and what starts it: Session=none is the
+// login screen's kind (data/etc/services.d/README.md), any other the desktop's.
+static void print_held(const char *line, const char *name) {
+    char state[32], path[96], session[16];
+    field(line, 1, state, sizeof state);
+    if (strcmp(state, "held") != 0) return;
+    snprintf(path, sizeof path, SERVICES_DIR "/%s", name);
+    int login = uconf_get(path, "Session", session, sizeof session) && strcmp(session, "none") == 0;
+    printf("  held: starts when %s\n", login ? "you sign out" : "somebody signs in");
+    fflush(stdout);
+}
+
 // Waits until `name`'s state stops being `from`, then reports the line.
 // Reports either way at the deadline: "it did not change" is the answer
 // to a request that could not be honoured, and it is more useful than
@@ -257,7 +297,7 @@ static void settle_and_report(const char *name, const char *from) {
 
     const char *status = read_status();
     const char *line = status ? status_line(status, name) : 0;
-    if (line) print_line(line);
+    if (line) { print_line(line); print_held(line, name); }
     else sys_print("service: init published no status for it\n");
 }
 
@@ -284,13 +324,37 @@ static void explain_no_status(void) {
               "back -- try again in a moment.\n");
 }
 
+// Down with nothing wrong: a job that ran, a template, one the session
+// holds down, one switched off. Every OTHER word is listed, one this
+// program does not know included -- a failure is never what is left out.
+static int out_of_use(const char *line) {
+    static const char *const QUIET[] = { "done", "exited", "template", "held", "disabled" };
+    char state[32];
+    field(line, 1, state, sizeof state);
+    for (unsigned i = 0; i < sizeof QUIET / sizeof QUIET[0]; i++)
+        if (strcmp(state, QUIET[i]) == 0) return 1;
+    return 0;
+}
+
 static int cmd_list(void) {
     const char *status = read_status();
     if (!status) {
         explain_no_status();
         return 1;
     }
-    sys_print(status);
+    if (g_all) {
+        sys_print(status);
+        return 0;
+    }
+    int left_out = 0;
+    for (const char *p = status; *p; ) {
+        const char *end = strchr(p, '\n');
+        if (*p != '#' && out_of_use(p)) left_out++;
+        else printf("%.*s\n", end ? (int)(end - p) : (int)strlen(p), p);
+        if (!end) break;
+        p = end + 1;
+    }
+    if (left_out) printf("%d finished or not in use: service --all\n", left_out);
     return 0;
 }
 
@@ -327,6 +391,7 @@ static int cmd_status(const char *name) {
     }
     print_line(line);
     print_description(name);
+    print_held(line, name);
     return 0;
 }
 
@@ -439,9 +504,16 @@ static int cmd_disable(const char *name) {
 }
 
 int main(int argc, char **argv) {
-    if (argc < 2 || strcmp(argv[1], "list") == 0) return cmd_list();
+    struct uargs a;
+    if (uargs_parse(&a, &PROG, argc, argv)) return a.status;
+    const char *cmd = a.argc ? a.argv[0] : "list";
+    int alone = strcmp(cmd, "list") == 0 || strcmp(cmd, "reload") == 0;
+    if (alone && a.argc > 1) return uargs_error(&PROG, "'%s' takes no arguments", cmd);
+    if (!alone && a.argc != 2) return uargs_error(&PROG, "'%s' takes one NAME", cmd);
+    if (g_all && strcmp(cmd, "list") != 0) return uargs_error(&PROG, "--all goes with list");
 
-    if (strcmp(argv[1], "reload") == 0) {
+    if (strcmp(cmd, "list") == 0) return cmd_list();
+    if (strcmp(cmd, "reload") == 0) {
         int pid = init_pid();
         if (pid <= 0) {
             sys_print("service: init is not running\n");
@@ -458,41 +530,30 @@ int main(int argc, char **argv) {
         return 0;
     }
 
-    if (argc < 3) {
-        cmd_usage("service [list] | status <name> | start <name> | stop <name> | "
-                  "enable <name> | disable <name> | reload");
-        return 1;
-    }
-
-    if (strcmp(argv[1], "status") == 0) return cmd_status(argv[2]);
-    if (strcmp(argv[1], "enable") == 0)  return cmd_enable(argv[2]);
-    if (strcmp(argv[1], "disable") == 0) return cmd_disable(argv[2]);
-
-    int start = strcmp(argv[1], "start") == 0;
-    if (!start && strcmp(argv[1], "stop") != 0) {
-        cmd_usage("service [list] | status <name> | start <name> | stop <name> | "
-                  "enable <name> | disable <name> | reload");
-        return 1;
-    }
+    const char *name = a.argv[1];
+    if (strcmp(cmd, "status") == 0)  return cmd_status(name);
+    if (strcmp(cmd, "enable") == 0)  return cmd_enable(name);
+    if (strcmp(cmd, "disable") == 0) return cmd_disable(name);
+    int start = strcmp(cmd, "start") == 0;
 
     // READ THE STATE FIRST, because the wait below is for it to CHANGE.
     // A service already in the state being asked for has nothing to
     // wait for, and saying so beats three seconds of silence.
     char before[32];
-    state_of(argv[2], before, sizeof before);
+    state_of(name, before, sizeof before);
     if (!before[0]) {
         char msg[128];
-        snprintf(msg, sizeof msg, "service: init supervises no service called %s\n", argv[2]);
+        snprintf(msg, sizeof msg, "service: init supervises no service called %s\n", name);
         sys_print(msg);
         return 1;
     }
     if (start && strcmp(before, "running") == 0) {
         sys_print("service: already running\n");
-        return cmd_status(argv[2]);
+        return cmd_status(name);
     }
     if (!start && strcmp(before, "running") != 0) {
         sys_print("service: not running\n");
-        return cmd_status(argv[2]);
+        return cmd_status(name);
     }
 
     // THE CHANNEL FIRST, the file and the doorbell if there is none.
@@ -501,7 +562,7 @@ int main(int argc, char **argv) {
     // "stop" means a SIGTERM the service obeys when it chooses to.
     const char *verb = start ? "start" : "stop";
     int result = INITCTL_OK;
-    if (send_over_channel(verb, argv[2], &result)) {
+    if (send_over_channel(verb, name, &result)) {
         if (result == INITCTL_NO_SUCH) {
             sys_print("service: no service by that name\n");
             return 1;
@@ -510,9 +571,9 @@ int main(int argc, char **argv) {
             sys_print("service: init refused the request\n");
             return 1;
         }
-    } else if (!send_request(verb, argv[2])) {
+    } else if (!send_request(verb, name)) {
         return 1;
     }
-    settle_and_report(argv[2], before);
+    settle_and_report(name, before);
     return 0;
 }

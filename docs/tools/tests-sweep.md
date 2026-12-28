@@ -791,7 +791,9 @@ precondition from `tools/lib/preconditions.py`; missing is a SKIP),
   desktop is init's child, a service that cannot start is given up on
   without taking the desktop with it, killing the desktop brings it back
   with no shell involved, and `After=`/`Before=` decide the order the
-  services are spawned in, and `Ready=notify` makes `After=` wait for a
+  services are spawned in, a plain `service` leaves out what is finished
+  or unused, a start that ends at the login screen settles (the desktop
+  and what follows it `held`), and `Ready=notify` makes `After=` wait for a
   service to be USABLE rather than merely spawned. **The readiness
   checks assert on dmesg TIMESTAMPS, not on log order** -- the desktop
   announces itself about 300 ms after it is spawned, and a service

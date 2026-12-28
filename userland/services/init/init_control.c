@@ -325,12 +325,16 @@ static const char *svc_state(const struct service *s) {
     if (s->pid)                                       return "running";
     if (s->disabled)                                  return "disabled";
     if (s->tty_vt)                                    return "template";
+    // Before "stopped": a session's start and end stop these by the same
+    // flag, and clear it when the other comes.
+    if (!s->gave_up && held_by_session(s))            return "held";
     if (s->admin_stopped)                             return "stopped";
     if (s->gave_up)                                   return "crash-loop";
     if (!s->exec[0])                                  return "no-exec";
     if (s->stopped)                                   return "exited";
     if (s->restart == SVC_RESTART_NO && s->started_once)
         return s->last_exit == 0 ? "done" : "failed";
+    if (waits_on_held(s))                             return "held";
     if (s->due_ms > now_ms())                         return "waiting";
     return "starting";
 }
@@ -386,15 +390,22 @@ static int status_printf(int *n, const char *fmt, ...) {
     }
 }
 
+// One row. NO PROCESS IS A DASH, not a pid of 0; both readers (service.c,
+// Task Manager) split on blanks and atoi() it, which is 0 again.
+static int status_row(int *n, const char *name, const char *state, int pid, int fails,
+                      const char *ready, const char *exec) {
+    char num[12] = "-";
+    if (pid) snprintf(num, sizeof num, "%d", pid);
+    return status_printf(n, "%-18s %-10s %4s %6d  %-7s  %s\n", name, state, num, fails, ready, exec);
+}
+
 void write_status(int settled) {
     if (!g_publish || !settled) return;
 
     int n = 0, ok = status_printf(&n, "# NAME             STATE       PID  FAILS  READY    EXEC\n");
     for (int i = 0; i < g_svc_count && ok; i++) {
         struct service *s = &g_svc[i];
-        ok = status_printf(&n, "%-18s %-10s %4d %6d  %-7s  %s\n",
-                           s->name, svc_state(s), s->pid, s->fast_failures,
-                           svc_ready(s), s->exec);
+        ok = status_row(&n, s->name, svc_state(s), s->pid, s->fast_failures, svc_ready(s), s->exec);
     }
     // A TEMPLATE'S INSTANCES, one row per VT that has a shell to keep.
     struct service *vt = vt_template();
@@ -403,9 +414,8 @@ void write_status(int settled) {
         if (!v->wanted) continue;
         char name[SVC_NAME_MAX + 8];
         snprintf(name, sizeof name, "%s@tty%d", vt->name, k);
-        ok = status_printf(&n, "%-18s %-10s %4d %6d  %-7s  %s\n", name,
-                           v->pid ? "running" : v->gave_up ? "crash-loop" : "waiting",
-                           v->pid, v->fast_failures, "-", vt->exec);
+        ok = status_row(&n, name, v->pid ? "running" : v->gave_up ? "crash-loop" : "waiting",
+                        v->pid, v->fast_failures, "-", vt->exec);
     }
     if (!ok) {
         static int said;
