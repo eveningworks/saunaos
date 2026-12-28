@@ -729,6 +729,10 @@ int uapp_request_close_pid(struct uapp *a, int pid) {
 
 struct ugfx_surface *uapp_surface(struct uapp_draw *d) { return d->surface; }
 
+void uapp_text(struct uapp_draw *d, int x, int y, const char *s) {
+    ugfx_draw_string_clipped(d->surface, x, y, d->surface->w - x, s, d->fg, d->bg);
+}
+
 // --- event dispatch ---------------------------------------------------
 
 // THE CLIPBOARD IS POLLED, NOT BROADCAST, and that is a consequence of
@@ -1528,7 +1532,7 @@ static void send_hints(struct uapp *a) {
                    UAPP_FULLSCREEN == WIN_HINT_FULLSCREEN,
                    "uapp's flags are sent to TWS as its hints");
     wmchan_send(WIN_REQ_HINTS, a->window,
-                (int)((desc->flags & ~(UAPP_POLL | UAPP_NO_TOPLEVEL | UAPP_EVERY_RELEASE | UAPP_NO_SETLOCALE)) | (desc->on_phys_key ? WIN_HINT_PHYS_KEYS : 0)),
+                (int)((desc->flags & ~(UAPP_POLL | UAPP_NO_TOPLEVEL | UAPP_EVERY_RELEASE | UAPP_NO_SETLOCALE | UAPP_OPAQUE)) | (desc->on_phys_key ? WIN_HINT_PHYS_KEYS : 0)),
                 a->min_w ? a->min_w : desc->min_w, a->min_h ? a->min_h : desc->min_h, 0);
 }
 
@@ -1561,20 +1565,21 @@ static int open_toplevel(struct uapp *a, int first) {
         cmds = 1;
         uui_layout_natural_size(desc->layout, &a->w, &a->h);
     }
-    if (a->w <= 0 || a->h <= 0) return 0;
+    if (a->w <= 0) a->w = UAPP_DEFAULT_COLS * ugfx_char_advance('n');
+    if (a->h <= 0) a->h = UAPP_DEFAULT_ROWS * ugfx_char_h();
     clamp_to_screen(&a->w, &a->h);
 
     // THE CLIENT ALLOCATES, AND PROPOSES ITS OWN SLOT -- which is what
     // lets the buffers be NAMED, granted and mapped before anyone has
     // answered. One toplevel per process, so the proposal is always 0;
     // its popups take the slots above (popup_open()).
-    if (!bufs_create(TOPLEVEL, a->w, a->h)) return 0;
+    if (!bufs_create(TOPLEVEL, a->w, a->h)) return no_window(desc->title, "out of memory for its pixels");
 
     // The x/y an app used to ask for are GONE from this message: the
     // compositor has always placed windows itself (a cascade), and a
     // field nobody reads is a field that eventually gets believed.
     int slot = wmchan_call(WIN_REQ_CREATE, 0, a->w, a->h, 0, desc->app_id, -1);
-    if (slot < 0) { bufs_release(TOPLEVEL); return 0; }
+    if (slot < 0) { bufs_release(TOPLEVEL); return no_window(desc->title, "the desktop refused it"); }
     a->window = (uint32_t)slot;
     a->top.slot = a->window;
     a->top.ops = &APP_OPS;
@@ -1644,7 +1649,7 @@ int uapp_open(struct uapp **out, const struct uapp_desc *desc) {
     // and WIN_REQ_FONT needs a registered server rather than a window,
     // so the order is legal. (Calculator worked this out the hard way --
     // see its comment on why it cannot create-then-resize.)
-    if (!ugfx_font_init()) return 0;
+    if (!ugfx_font_init()) return no_window(desc->title, "no font to size it by");
 
     // **NO COMPOSITOR CHANNEL, NO WINDOW.** The pixels are this
     // process's own memory and the compositor gets at them only because
@@ -1652,7 +1657,7 @@ int uapp_open(struct uapp **out, const struct uapp_desc *desc) {
     // would open, draw, present and never appear. Refusing here is the
     // loud version of that, and it is what stage 6 does anyway: no
     // compositor, no window.
-    if (comp_pid() <= 0) return 0;
+    if (comp_pid() <= 0) return no_window(desc->title, "no desktop is running");
     uui_popup_set_provider(&g_popup_ops, a);
     if (desc->on_tick && !(desc->flags & UAPP_POLL))
         a->tick_ms = desc->tick_ms ? desc->tick_ms : UAPP_TICK_DEFAULT_MS;

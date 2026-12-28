@@ -660,7 +660,7 @@ int main(void) {
     struct uapp_desc desc = {
         .title = "Cube",
         .app_id = "saver-cube",
-        .flags = UAPP_RESIZABLE,
+        .flags = UAPP_RESIZABLE | UAPP_OPAQUE,
         .w = 640, .h = 480,
         .tick_ms = 33,
         .on_open = on_open,

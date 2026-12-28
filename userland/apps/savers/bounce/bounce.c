@@ -109,7 +109,7 @@ int main(void) {
     struct uapp_desc desc = {
         .title = "Bounce",
         .app_id = "saver-bounce",
-        .flags = UAPP_RESIZABLE,
+        .flags = UAPP_RESIZABLE | UAPP_OPAQUE,
         .w = 640, .h = 480,
         .tick_ms = 16,
         .on_open = on_open,

@@ -254,10 +254,10 @@ this the obvious way), not from how much history it accumulated.
   `component.mk`) with no Makefile edit, and
   the setting's choice list IS that directory (`choice_dir`), so
   dropping one in gives it a row in System Settings. Three things bite.
-  **A saver must declare a non-zero `w`/`h`**: `uapp_open()` refuses a
-  window with no size at all, and the symptom is a saver that quietly
-  stays a small box in the corner. (`UAPP_RESIZABLE` is no longer what
-  gets it fullscreen: a client's own request is honoured either way.)
+  **A saver that animates says `UAPP_OPAQUE`**: it paints the whole
+  screen itself, and without it uapp fills the screen first, every
+  frame. (`UAPP_RESIZABLE` is no longer what gets it fullscreen: a
+  client's own request is honoured either way.)
   **It is KILLED, never asked**, because `wm_request_close()` may be
   refused and this is the one window where that must not be possible.
   And **the timeout of zero is the enable**, so there is no second

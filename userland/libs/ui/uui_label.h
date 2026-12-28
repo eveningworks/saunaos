@@ -31,7 +31,7 @@ extern "C" {
 struct uui_label {
     int x, y, w, h;
     const char *text;   // caller-owned; NULL draws nothing
-    uint32_t fg, bg;    // UUI_COLOR_UNSET = the theme's text / page
+    uint32_t fg, bg;    // UUI_COLOR_UNSET = the theme's text / page; so are both 0, a zeroed label
     // A HINT'S GREY: `fg` faded the way a disabled control's text is,
     // worked out at draw so it follows a theme switch -- never store
     // uui_state_bg(UTHEME_TEXT, ...) in `fg`, which freezes it.

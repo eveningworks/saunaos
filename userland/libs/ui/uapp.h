@@ -142,6 +142,16 @@ struct uui_focus;   // ui/uui_focus.h -- desc.focus is a pointer, so a
 // still repaints the whole window. Opt-in: an app's
 // on_draw must paint correctly under a partial frame's clip.
 #define UAPP_HOVER_PARTIAL 0x1000
+// on_draw STORES EVERY PIXEL ITSELF, so nothing is cleared under it --
+// Qt's WA_OpaquePaintEvent. For an app that repaints often (a saver, a
+// video, an emulated screen): without it each frame is written twice. No
+// use to an app with widgets or a layout, whose ground is always painted.
+// UAPP_SCANOUT implies it. uapp's own; never sent to TWS.
+#define UAPP_OPAQUE 0x2000
+
+// The content size of an app that names none, in character cells.
+#define UAPP_DEFAULT_COLS 60
+#define UAPP_DEFAULT_ROWS 16
 
 // The drawing context handed to on_draw. Carries the surface AND the
 // theme defaults, which is what takes ugfx_draw_string()'s six
@@ -179,7 +189,8 @@ struct uapp_desc {
     // kernel's gui_app::default_size() -- a callback that derives it
     // from the font, so a window is sized for the font it opens under.
     // Precedence is on_size, then layout, then w/h; all three run AFTER
-    // the font is available.
+    // the font is available. A side none of them gives is
+    // UAPP_DEFAULT_COLS or UAPP_DEFAULT_ROWS.
     int w, h;
     void (*on_size)(int *w, int *h);
     // ...or in CHARACTER CELLS, Win32's dialog units: cells_w advances
@@ -288,8 +299,8 @@ struct uapp_desc {
     // passed it -- every check read the app's log, and the widgets were
     // live, hit-testable and invisible.)
     //
-    // With no widgets and no layout, nothing is cleared for you and this
-    // owns the whole surface, exactly as before.
+    // With no widgets and no layout the ground is painted for you all the
+    // same, unless UAPP_OPAQUE says this stores every pixel.
     void (*on_draw)(struct uapp *a, struct uapp_draw *d);
 
     // Painting that must land ON TOP of the widgets -- a readout over a
@@ -1226,16 +1237,11 @@ int uapp_width(const struct uapp *a);
 int uapp_height(const struct uapp *a);
 
 // --- drawing ----------------------------------------------------------
-//
-// Just the surface, for now. A `uapp_text(d, x, y, s)` taking the
-// context's theme defaults -- the thing that would cut
-// ugfx_draw_string()'s six arguments to three -- was written and then
-// removed before landing: every client today draws with its own
-// palette rather than the theme's, so it had no callers. It comes back
-// with stage 1c's default on_draw, which is the caller that wants it.
-// Same bar that had gfx_text_index_at_x() written, unused and deleted
-// (see kernel/include/api/gfx.h).
+
 struct ugfx_surface *uapp_surface(struct uapp_draw *d);
+// A line of text in the theme's colours, cut at the window's right edge.
+// Text in a box of its own is ugfx_draw_string_clipped().
+void uapp_text(struct uapp_draw *d, int x, int y, const char *s);
 
 // --- the step API, and why it came back --------------------------------
 //

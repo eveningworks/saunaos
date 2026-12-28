@@ -67,7 +67,7 @@ int main(int argc, char **argv) {
     struct uapp_desc desc = {
         .title = "Video wallpaper",
         .app_id = "wallpaper",
-        .flags = UAPP_RESIZABLE,
+        .flags = UAPP_RESIZABLE | UAPP_OPAQUE,
         .w = 320, .h = 180,
         .tick_ms = tick ? tick : 10,
         .on_draw = on_draw,

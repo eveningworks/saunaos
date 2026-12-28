@@ -141,7 +141,7 @@ int main(void) {
     struct uapp_desc desc = {
         .title = "Matrix",
         .app_id = "saver-matrix",
-        .flags = UAPP_RESIZABLE,
+        .flags = UAPP_RESIZABLE | UAPP_OPAQUE,
         .w = 640, .h = 480,
         .tick_ms = 60,
         .on_open = on_open,

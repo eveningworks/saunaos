@@ -838,7 +838,10 @@ is the instructive one -- the design predicted for three stages that
 Terminal would need it because Terminal BLOCKS inside a command, and
 porting it showed the requirement was to PAINT at a chosen moment
 (`uapp_flush()`, one line), not to own the loop. "This app blocks" and
-"this app needs the loop" are not the same requirement.
+"this app needs the loop" are not the same requirement. (`uapp_text()`
+came back 2026-12-28 with the caller it lacked: once uapp paints the
+ground itself, an app that draws in the theme's colours is the short
+one to write.)
 
 Full design and staging: `docs/design/uapp-design.md`.
 

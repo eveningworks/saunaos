@@ -5,13 +5,9 @@
 #include "base/uutf8.h"   // cutting a line between characters
 
 void uui_label_init(struct uui_label *l, const char *text) {
-    l->x = l->y = l->w = l->h = 0;
-    l->text = text;
-    l->fg = l->bg = UUI_COLOR_UNSET; // the theme's text and page, resolved at draw
-    l->dim = 0;
-    l->rows = 1;
-    l->wrap = 0;
-    l->bold = 0;
+    // THE WHOLE STRUCT: `font` left as the stack had it is a wild pointer.
+    // fg and bg are the theme's text and page, resolved at draw.
+    *l = (struct uui_label){ .text = text, .fg = UUI_COLOR_UNSET, .bg = UUI_COLOR_UNSET, .rows = 1 };
 }
 
 void uui_label_set_wrap(struct uui_label *l, int rows) {
@@ -144,7 +140,11 @@ void uui_label_draw(struct ugfx_surface *s, const struct uui_label *l) {
 
 static void uui_label_draw_body(struct ugfx_surface *s, const struct uui_label *l) {
     if (!l->text || !l->text[0]) return;
-    uint32_t fg = UUI_COLOR(l->fg, UTHEME_TEXT), bg = UUI_COLOR(l->bg, UTHEME_PANEL_BG);
+    // BOTH ZERO IS A LABEL NOBODY INITIALISED (black ink on black is no
+    // one's choice), so it takes the theme's as an unset one does.
+    int unset = !l->fg && !l->bg;
+    uint32_t fg = unset ? UTHEME_TEXT : UUI_COLOR(l->fg, UTHEME_TEXT);
+    uint32_t bg = unset ? UTHEME_PANEL_BG : UUI_COLOR(l->bg, UTHEME_PANEL_BG);
     if (l->dim) fg = uui_state_bg(fg, UUI_STATE_DISABLED);
     if (!l->wrap) {
         // **CENTRED IN WHATEVER HEIGHT IT WAS GIVEN.** A label's box is

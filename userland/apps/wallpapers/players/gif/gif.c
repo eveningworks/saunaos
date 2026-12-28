@@ -69,7 +69,7 @@ int main(int argc, char **argv) {
     struct uapp_desc desc = {
         .title = "Animated wallpaper",
         .app_id = "wallpaper",
-        .flags = UAPP_RESIZABLE,
+        .flags = UAPP_RESIZABLE | UAPP_OPAQUE,
         .w = 320, .h = 180,
         .tick_ms = delay < 20 ? 100 : (unsigned)delay,
         .on_tick = on_tick,

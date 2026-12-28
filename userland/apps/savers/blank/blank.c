@@ -28,11 +28,8 @@ int main(void) {
         // saver that quietly stayed a 640x480 box in the corner is what
         // that refusal looks like from out here.
         .flags = UAPP_RESIZABLE,
-        // A SIZE NOBODY SEES. uapp_open() refuses a window with no
-        // dimensions, and on_open asks for fullscreen on the very first
-        // frame -- so this is what the buffer is created at and what the
-        // compositor immediately replaces. It has to be non-zero and it
-        // does not have to be anything else.
+        // A SIZE NOBODY SEES: on_open asks for fullscreen on the very
+        // first frame, so the compositor replaces it at once.
         .w = 640, .h = 480,
         .app_id = "saver-blank",
         .on_open = on_open,

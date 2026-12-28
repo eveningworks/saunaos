@@ -796,6 +796,7 @@ them by title.
 - [x] A right-click menu in the Terminal (Copy, Paste, Select all, Find) -- Konsole's and Windows Terminal's
 - [x] The other menu apps onto `on_command` -- Files, Terminal, Retro Launcher, Task Manager and the rest of `grep -l uui_menubar_take_code`
 - [x] Software's own About (a `uui_dialog` in its window) onto `std=about`
+- [x] Safe defaults: a window with no size, no ground or a zeroed label is drawn right, a refused one says why, `uapp_text()`
 
 ### Updates in Software
 

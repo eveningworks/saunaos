@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 16 | 8 |
 | [Storage](#storage) | 97 | 88 |
-| [The GUI](#the-gui) | 273 | 471 |
+| [The GUI](#the-gui) | 275 | 472 |
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 56 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 49 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **710** | **1206** |
+| **Total** | **712** | **1207** |
 <!-- END at-a-glance -->
 
 
@@ -692,13 +692,15 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 **Needs:** nothing. Picked 2026-12-18: proposals 1 and 3 of [app-commands-design.md](../design/app-commands-design.md), then standard commands, tests from `newapp` and `uui_document`; designed first, built in a later session.
 
-**Status (2026-12-19; `commands:`):** last shipped: every menu app on `on_command` -- the Terminal with a right-click menu, Help Viewer, the Browser, Files, Retro Launcher and eleven more, a Help menu (shortcuts, About) in each, Software's About as `std=about`; before it Notepad and Paint (82ee66ecf). Next: not picked -- the items below.
+**Status (2026-12-28; `commands:`):** last shipped: safe defaults -- a size, a ground, a zeroed label's colours, a logged reason, `uapp_text()` and the Hello demo; before it every menu app on `on_command`. Next, picked for later in this order: one-command app push, more `.ui` types ("Window files", above), the visual designer.
 
+- [ ] One-command app push: build one program, copy it into the running guest, restart it -- `tools/dev/ui_push.py` for C
+- [ ] A visual window designer: widgets placed with the mouse, saved as a `.ui` file -- Qt Designer's job; mockups first
 - [ ] The File Manager's keys bound from its rows -- its menus are popups, so none binds; Win32's accelerator table (`desc.accels`)
 - [ ] An open in-window `uui_dialog` holds back the accelerators -- today each app's `wants_key` does (Software, Disk Mark)
 - [ ] An accel's Shift twin and Enter's 0x0D -- the old key tables took `r` and `R`, and `"Enter"` binds 0x0A only
 
-*13 done -- [roadmap-done.md](roadmap-done.md#simpler-c-gui-apps)*
+*14 done -- [roadmap-done.md](roadmap-done.md#simpler-c-gui-apps)*
 
 ### Updates in Software
 

@@ -392,6 +392,8 @@ UAPP_HIDDEN void dlg_flush(struct uapp_window *w);
 UAPP_HIDDEN int  dlg_create(struct uapp_window *w, int slot, int timeout_ms);
 UAPP_HIDDEN void dlg_declare(struct uapp_window *w, int slot);
 UAPP_HIDDEN void dlg_dispatch(struct uapp_window *w, const struct win_event *ev);
+// Logs why a window did not open; answers 0, the failure to hand back.
+UAPP_HIDDEN int  no_window(const char *title, const char *why);
 UAPP_HIDDEN void top_paint(struct uapp_top *t, struct ugfx_surface *s, struct uui_layout *layout,
                            struct uapp *a, struct uapp_window *dlg, uint32_t ground);
 // What the router's last input changed, owed as a partial frame when it is

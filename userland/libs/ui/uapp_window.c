@@ -29,7 +29,11 @@ static void caret_report(struct uapp_top *t, const struct ugfx_surface *s) {
 void top_paint(struct uapp_top *t, struct ugfx_surface *s, struct uui_layout *layout,
                       struct uapp *a, struct uapp_window *dlg, uint32_t ground) {
     uui_caret_frame_begin();
-    if (layout || t->router.count || (dlg && (dlg->desc.flags & UAPP_WIN_ALPHA))) ugfx_fill(s, ground);
+    // WHO PAINTS IT ALL ITSELF: an app that says so, and a second window
+    // with an on_draw -- unless it has widgets, or a ground to unmix.
+    int whole = a ? a->desc->on_draw && (a->desc->flags & (UAPP_OPAQUE | UAPP_SCANOUT))
+                  : dlg && dlg->desc.on_draw && !(dlg->desc.flags & UAPP_WIN_ALPHA);
+    if (layout || t->router.count || !whole) ugfx_fill(s, ground);
     // The window's own pixels go AFTER that ground and before its widgets,
     // a dialog's as the main window's.
     if (a && a->desc->on_draw) {
@@ -53,6 +57,11 @@ void top_paint(struct uapp_top *t, struct ugfx_surface *s, struct uui_layout *la
         dlg->desc.on_draw_over(dlg, &d);
     }
     caret_report(t, s);
+}
+
+int no_window(const char *title, const char *why) {
+    ulogf("uapp: no window for \"%s\": %s\n", title ? title : "", why);
+    return 0;
 }
 
 // --- dialog windows: a second toplevel (ui/uapp.h) -------------------
@@ -236,7 +245,9 @@ void dlg_declare(struct uapp_window *d, int slot) {
 }
 
 struct uapp_window *uapp_window_open(struct uapp *a, const struct uapp_window_desc *desc) {
-    if (!a || !desc || desc->w <= 0 || desc->h <= 0 || comp_pid() <= 0) return 0;
+    if (!a || !desc) return 0;
+    if (desc->w <= 0 || desc->h <= 0) { no_window(desc->title, "it names no size"); return 0; }
+    if (comp_pid() <= 0) { no_window(desc->title, "no desktop is running"); return 0; }
     // A QUESTION ASKED AS THE DESKTOP WENT is opened on the next one, not
     // lost: the loop has not noticed yet.
     if (!uchan_client_server_alive(&g_wmchan) && !uapp_reattach(a)) return 0;
@@ -244,8 +255,7 @@ struct uapp_window *uapp_window_open(struct uapp *a, const struct uapp_window_de
     clamp_to_screen(&w, &h);
     int slot = uapp_slot_free();
     struct uapp_surf *s = slot > 0 ? &SURF(slot) : 0;
-    if (!s) return 0;
-    if (!bufs_create(s, w, h)) return 0;
+    if (!s || !bufs_create(s, w, h)) { no_window(desc->title, "out of memory for its pixels"); return 0; }
 
     struct uapp_window *d = &DLG(slot);
     free(d->title);
@@ -260,6 +270,7 @@ struct uapp_window *uapp_window_open(struct uapp *a, const struct uapp_window_de
     if (!dlg_create(d, slot, UAPP_CALL_TIMEOUT_MS)) {
         bufs_release(s);
         d->top.slot = 0;
+        no_window(desc->title, "the desktop refused it");
         return 0;
     }
 

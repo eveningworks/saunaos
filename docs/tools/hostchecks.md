@@ -155,6 +155,9 @@ the rest in the sweep. Each stays a standalone script with its own
   `alphawin` (a second window that is see-through, repaints a part and takes part
   in file drags, the desktop's view in it: every frame against a whole repaint,
   all 32 bits; the drag slot is clipboardd's page, made by the case),
+  `hello_app` (uapp's defaults on the smallest app: the size, the ground
+  under it, who may skip that, a label nobody initialised, and the logged
+  reason for a window that did not open),
   `mines_app`, `confedit_app` (the Configuration Editor over a declared
   registry: From for each of its four answers, an edit read back from BOTH
   files' bytes, a refused value keeping the dialog, Reset, both panes

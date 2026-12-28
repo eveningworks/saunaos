@@ -457,7 +457,7 @@ int ulivewall_main(const char *name) {
     struct uapp_desc desc = {
         .title = "Live wallpaper",
         .app_id = "wallpaper",
-        .flags = UAPP_RESIZABLE,
+        .flags = UAPP_RESIZABLE | UAPP_OPAQUE,
         .w = 320, .h = 180,
         .tick_ms = 66,   // ~15 frames a second: smooth for slow motion, cheap
         .on_tick = on_tick,

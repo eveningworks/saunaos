@@ -23,6 +23,31 @@ What it looks like after three clicks:
     │ [ +1 ] [ Reset ]           │
     └────────────────────────────┘
 
+## The smallest app
+
+`userland/apps/demos/hello/hello.c`, the whole of it:
+
+```c
+#include "ui/uapp.h"
+
+static void draw(struct uapp *a, struct uapp_draw *d) {
+    (void)a;
+    uapp_text(d, 20, 20, "Hello, SaunaOS!");
+}
+
+int main(void) {
+    return uapp_run(&(struct uapp_desc){ .title = "Hello", .on_draw = draw });
+}
+```
+
+What it does not say, the library answers: a window with no size opens at
+`UAPP_DEFAULT_COLS` by `UAPP_DEFAULT_ROWS` characters, `on_draw` finds the
+theme's background already painted, and `uapp_text()` draws in the theme's
+colours. A window that cannot open says why in the log
+(`uapp: no window for "Hello": ...`), which a program started from Terminal
+prints there too. Fixed positions like `20, 20` are for a demo: a real
+window lays its widgets out, as Counter below does.
+
 ## What an app is here
 
 A GUI app is an ordinary **ring-3 process**, dynamically linked against
