@@ -11,9 +11,9 @@
 
 ## Options
 
-- `-E`, `--extended-regexp` -- PATTERN is an extended regular expression (the default).
+- `-E`, `--extended-regexp` -- PATTERN is an extended regular expression: `( ) | + ? { }` are operators.
 - `-F`, `--fixed-strings` -- PATTERN is a plain string, no operators.
-- `-G`, `--basic-regexp` -- PATTERN is a basic regular expression.
+- `-G`, `--basic-regexp` -- PATTERN is a basic regular expression (the default).
 - `-e`, `--regexp` PATTERN -- match PATTERN; may be repeated, and a line matching any is selected.
 - `-i`, `--ignore-case` -- ignore case.
 - `-v`, `--invert-match` -- select the lines that do NOT match.
@@ -46,7 +46,7 @@ standard input -- which is what makes `dmesg | grep usb` work -- or, with
 
     grep -rn TODO src
     grep -rl --include='*.c' kmalloc .
-    grep -ow '[0-9]+ KiB' log.txt
+    grep -ow '[0-9]\+ KiB' log.txt
 
 With several files, or with `-r` on a folder, each line starts with the
 file it came from (`-H` and `-h` decide it either way). Several `-e`
@@ -78,35 +78,34 @@ NFA. It has no input that makes it slow: `(a*)*b` against a long run of `a`
 is linear here and is the case that hangs a backtracking engine. A line may
 be any length.
 
-## The syntax is ERE, not BRE
+## The syntax
 
-**This is a deliberate divergence from POSIX grep.** POSIX grep speaks Basic
-Regular Expressions, where `+ ? |` are literal characters and grouping is
-spelled `\( \)`. Those rules exist because grep predates the extended syntax
-and could not break the scripts already written against it -- compatibility
-baggage this OS has no reason to inherit.
+PATTERN is a **basic** regular expression, as in every other grep and in
+`sed`: the operators `( ) { } | + ?` are written with a backslash, and without
+one are ordinary characters. With `-E` it is the other way round, which reads
+better when there are several:
 
-So here, `+ ? | ( )` are operators and a backslash makes them literal:
+| `grep` | `grep -E` | Matches |
+|---|---|---|
+| `^fs:` | `^fs:` | lines beginning `fs:` |
+| `[0-9]\+` | `[0-9]+` | one or more digits |
+| `\.qoi$` | `\.qoi$` | lines ending in `.qoi` |
+| `a\{2,3\}` | `a{2,3}` | two or three `a`s |
+| `[[:digit:]]` | `[[:digit:]]` | a digit, by class name |
+| `f(x)` | `f\(x\)` | the text `f(x)` |
 
-| Pattern | Matches |
-|---|---|
-| `^fs:` | lines beginning `fs:` |
-| `[0-9]+` | one or more digits |
-| `(ata\|virtio)` | either word |
-| `\.qoi$` | lines ending in `.qoi` |
-| `a{2,3}` | two or three `a`s |
-| `[[:digit:]]` | a digit, by class name |
+`\w` is a letter, digit or `_`, `\s` a blank, `\b` a word's edge, `\<` and
+`\>` its start and end. A character is a whole letter: `.` matches `ö`.
 
-`-E` is accepted and changes nothing, so `grep -E` from a script or a habit
-works. `-G` asks for BRE and `-F` for a fixed string, as in GNU grep; the last
-of the three wins. What still differs: a GNU script relying on BRE's literal
-`+` or `?` without `-G`. Back-references (`\1`) are refused in both.
+`-F` takes PATTERN as plain text. `-E`, `-F` and `-G` exclude one another.
+Either of two words is `grep 'ata\|virtio'`, or `grep -E 'ata|virtio'`.
+Back-references (`\1`) are refused in both syntaxes.
 
 ## Traps
 
 **Quote a pattern with `|` in it.** `/bin/tosh` treats an unquoted `|`
-as a pipe, so `grep -c (a|b) f` runs `grep -c (a` piped into `b) f`.
-Written `grep -c "(a|b)" f` it reaches grep as one argument, as it
+as a pipe, so `grep -c a\|b f` hands grep a bare `|`, an ordinary
+character. Written `grep -c 'a\|b' f` the backslash reaches grep, as it
 would in any shell.
 
 **`grep -v` inverts the match, not the exit status.** A `-v` that prints

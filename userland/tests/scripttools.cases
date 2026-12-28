@@ -1,0 +1,649 @@
+# sed, expr, od, grep and tput as scripts use them: one case from each
+# `#### NAME` line to the next, a script, then `---- STATUS` and the output it
+# must give. Run as a file by /bin/sh in an empty folder.
+#
+# The answers are GNU's, written here by tools/hostchecks/scripttools_hostcheck.py
+# --record, which also checks that they still are. A name starting `own:` has no
+# such oracle -- tput's terminal is ours, and a few answers differ on purpose.
+# /tests/scripttools_test runs the same file on the image.
+#### sed: s, its flags and its groups
+printf 'foo bar foo\nnone\n' > f
+sed 's/foo/X/' f; sed 's/foo/X/g' f; sed 's/foo/X/2' f; sed -n 's/foo/X/gp' f
+sed 's/\(f\)\(oo\)/\2\1/g; s/n/[&]/2' f; sed 's/FOO/x/I' f; echo aaaa | sed 's/a/b/2g'
+---- 0
+X bar foo
+none
+X bar X
+none
+foo bar X
+none
+X bar X
+oof bar oof
+no[n]e
+x bar foo
+none
+abbb
+#### sed: another delimiter, and the delimiter in a bracket
+echo /usr/bin/x | sed 's|/|:|g'; echo /usr/bin/x | sed 's/[/]/:/g'; echo a,b | sed 's,\,,;,'
+echo 'a|b' | sed 's|a\|b|X|'; printf '%s\n' 'a/b\c' | sed 's/[\/]/X/g'; printf 'an\\b\n' | sed 's/[\\n]/X/g'; echo a-c.b | sed 's/[[.a.]-b]/x/g;s/[[.-.]]/_/'
+---- 0
+:usr:bin:x
+:usr:bin:x
+a;b
+X
+aXbXc
+aXXb
+x_c.x
+#### sed: an empty match
+echo abc | sed 's/x*/-/g'; echo baaac | sed 's/a*/x/g'; echo abc | sed 's/$/!/;s/^/>/'
+---- 0
+-a-b-c-
+xbxcx
+>abc!
+#### sed: case, newlines and escapes in a replacement
+echo 'hello world' | sed 's/\w\w*/\u&/g; s/o/\n/2; s/l\(.\)/\U&\E\1/'
+echo 'hello world' | sed 's/.*/\U&/;s/\(H\)\(.*\)/\1\L\2/;s/ /\t/;s/w/\x41\o102\d067/'
+echo ab | sed 's/a/x\
+y/'
+---- 0
+HeLLlo W
+rld
+Hello	ABCorld
+x
+yb
+#### sed: -E
+echo 'v1.2 version 3' | sed -E 's/(v|version)([0-9. ]+)/<\1|\2>/g; s/v{1,2}|z+/_/'
+echo 'version1' | sed -E 's/(v|version)(.*)/\1-\2/'
+---- 0
+<_|1.2 ><version| 3>
+v-ersion1
+#### sed: an arm not taken, and `^` and `$` where they are characters
+echo b | sed -E 's/(a)|b/[\1]/'; echo b | sed 's/\(\(a\)\|b\)/[\1\2]/'; echo 'a^b$c*' | sed 's/a^b$c/x/;s/^*//;s/x\(*\)$/<\1>/'
+---- 0
+[]
+[b]
+<*>
+#### sed: addresses
+seq 12 > n
+for a in 3 '$' 2,4 '4,2' '/1/' '/^1$/,/3/' '2,/1/' '0,/1/' '1~4' '2,+2' '5,~4' '4,~4' '3!' '2,11!' '/2/,+1!'; do echo "$a:" $(sed -n "${a}p" n); done
+---- 0
+3: 3
+$: 12
+2,4: 2 3 4
+4,2: 4
+/1/: 1 10 11 12
+/^1$/,/3/: 1 2 3
+2,/1/: 2 3 4 5 6 7 8 9 10
+0,/1/: 1
+1~4: 1 5 9
+2,+2: 2 3 4
+5,~4: 5 6 7 8
+4,~4: 4 5 6 7 8
+3!: 1 2 4 5 6 7 8 9 10 11 12
+2,11!: 1 12
+/2/,+1!: 1 4 5 6 7 8 9 10 11
+#### sed: a block, nested, and the last regex again
+seq 9 | sed -n '2,8{/[357]/!{p};/5/{s//five/;p;}}'
+seq 5 | sed -n '/2/,/4/{//!p}'
+---- 0
+2
+4
+five
+6
+8
+3
+#### sed: d, D, n, N, P and the hold space
+seq 6 | sed 'n;d'; seq 5 | sed '$!N;s/\n/+/'; seq 4 | sed '1!G;h;$!d'; seq 5 | sed '$!N;$!D'
+printf 'a\na\nb\nb\nc\n' | sed '$!N;/^\(.*\)$/!b;P;D' ; seq 3 | sed 'x;G;1d'; seq 3 | sed 'H;$!d;x;s/\n/,/g'
+---- 0
+1
+3
+5
+1+2
+3+4
+5
+4
+3
+2
+1
+4
+5
+a
+a
+b
+b
+c
+1
+2
+2
+3
+,1,2,3
+#### sed: labels
+seq 5 | sed ':a;N;$!ba;s/\n/ /g'; seq 5 | sed ':a;$!{N;ba};s/\n/,/g'
+echo 1234567 | sed ':a;s/\B[0-9]\{3\}\>/,&/;ta'; printf 'a\nb\n' | sed 's/a/x/;T;s/$/!/'
+printf 'x\n' | sed 's/^.\{1,5\}$/ &/;tq;s/$/no/;:q'
+---- 0
+1 2 3 4 5
+1,2,3,4,5
+1,234,567
+x!
+b
+ x
+#### sed: a, i and c
+seq 3 > n
+sed '2a after' n; sed '2i\
+before\
+  two lines' n; sed '2c\changed' n; sed '1,2c once' n; sed '2,3!c new' n; sed '$a\  kept blanks' n
+sed -e '1a\' -e 'from the next -e' n; sed 'a a\tb' n; sed '1{a one
+d}' n
+---- 0
+1
+2
+after
+3
+1
+before
+  two lines
+2
+3
+1
+changed
+3
+once
+3
+new
+2
+3
+1
+2
+3
+  kept blanks
+1
+from the next -e
+2
+3
+1
+a	b
+2
+a	b
+3
+a	b
+one
+2
+3
+#### sed: r, R, w, W
+seq 3 > n; printf 'x\ny\n' > m
+sed '1r m' n; sed 'R m' n; sed '1r nosuch' m; sed -n '/2/w out' n; cat out; sed 's/1/one/w sub' n > all; cat sub all
+sed '1!{x;p;x;w seen
+d;}' n; cat seen
+---- 0
+1
+x
+y
+2
+3
+1
+x
+2
+y
+3
+x
+y
+2
+one
+one
+2
+3
+1
+
+
+2
+3
+#### sed: y, l, = and z
+printf '%s\n' 'abc\' | sed 'y/abc\\/x\ny\//'; printf 'a\tb\\\001\n' | sed -n l; seq 2 | sed =; seq 2 | sed 'z;s/^$/e/'
+printf '%080d\n' 0 | sed -n l; printf '%030d\n' 0 | sed -n 'l 12'; echo 'päivä' | sed 'y/ä/a/'
+---- 0
+x
+y/
+a\tb\\\001$
+1
+1
+2
+2
+e
+e
+000000000000000000000000000000000000000000000000000000000000000000000\
+00000000000$
+00000000000\
+00000000000\
+00000000$
+paiva
+#### sed: q and its status
+seq 9 | sed 3q; seq 9 | sed -n '2{p;q7}'; echo $?; seq 9 | sed '2Q 4'; echo $?
+---- 0
+1
+2
+3
+2
+7
+1
+4
+#### sed: several files, -s, and the end of the last
+printf '1\n2\n' > a; printf '3\n4' > b; : > e
+sed -n '$p' a b; sed -s -n '$p' a b; sed -n '$=' a b e; sed '$d' a b; sed p b; echo; sed -s 1F a b; echo
+sed 1d a nosuch b 2>/dev/null; echo " $?"
+---- 0
+42
+44
+1
+2
+3
+3
+3
+4
+4
+a
+1
+2
+b
+3
+4
+2
+3
+4 2
+#### sed: -i
+seq 3 > a; seq 3 > b; chmod 700 a; chmod 600 b
+sed -i 's/2/two/;1i top' a b; cat a b; sed -i.bak '$d' a; cat a a.bak; sed -n -i 1p b; cat b; ls; [ -x a ] && [ ! -x b ] && echo 'the mode is kept'
+mkdir old; sed -i'old/*.keep' 1d a; ls old; cat a
+---- 0
+top
+1
+two
+3
+top
+1
+two
+3
+top
+1
+two
+top
+1
+two
+3
+top
+a
+a.bak
+b
+the mode is kept
+a.keep
+1
+two
+#### sed: -z, -f and #n
+printf 'a\0b\0' | sed -z 's/^/>/' | tr '\0' '\n'; seq 3 | sed -z 's/\n/,/g'; echo
+printf '#n\n# a comment\n/2/ { p\n  s/2/two/ ; p }\n' > s; seq 3 | sed -f s
+---- 0
+>a
+>b
+1,2,3,
+2
+two
+#### sed: characters, not bytes
+echo 'päivää' | sed 's/./x/g'; echo 'päivää' | sed 's/ä*$//;s/\(p\)\(.\)/\2\1/'; echo 'äÖ' | sed 's/.*/\U&/;s/Ä/\l&/'
+echo 'yö' | sed 's/[^a-z]/_/;s/$/ö/;s/ö/(&)/'; echo 'ÄÄNI' | sed 's/ää/y/I'
+---- 0
+xxxxxx
+äpiv
+äÖ
+y_(ö)
+yNI
+#### sed: scripts of other people's
+echo '  trim me  ' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//'; echo /a/b/c.tar.gz | sed 's,.*/,,;s/\..*//'
+echo 'X/a/b/c' | sed '/^X\(.*[^/]\)\/\/*[^/][^/]*\/*$/{ s//\1/; q; }'
+printf 'key = value # note\n# all\n\n' | sed -e 's/#.*//' -e 's/[[:blank:]]*$//' -e '/^$/d'
+printf '\033[1mbold\033[0m\n' | sed 's/\x1b\[[0-9;]*m//g'; echo "it's" | sed "s/'/'\\\\''/g"
+printf 'a b\n' | sed -e "s/'/'\\\\''/g;s/^/'/;s/\$/'/"
+---- 0
+trim me
+c
+/a/b
+key = value
+bold
+it'\''s
+'a b'
+#### own: sed: a range of letters above ASCII
+echo 'yöpäivä' | sed 's/[à-ö]/(&)/g'
+---- 0
+y(ö)p(ä)iv(ä)
+#### own: sed: what scripts look for in it
+sed --help | grep -c -e '-i\[SUFFIX]'; sed --version | grep -c GNU
+---- 0
+1
+1
+#### own: sed: what is refused
+for s in k 's/a/' 's/a/\1/' '{p' 'p}' 'bx' '1,p' 'y/ab/c/' 's/\(a/b/' 's/\(a\)\1/x/' 'e' '0p'; do echo x | sed "$s"; echo $?; done
+---- 0
+1
+1
+1
+1
+1
+1
+1
+1
+1
+1
+1
+1
+#### expr: arithmetic
+expr 1 + 2; expr 7 - 10; expr 6 \* 7; expr 17 / 5; expr 17 % 5; expr -7 / 2; expr -7 % 2; expr 2 + 3 \* 4; expr \( 2 + 3 \) \* 4
+expr 10 - 3 - 2; expr 5 - 5; echo $?; expr 1 + 1 > /dev/null; echo $?
+---- 0
+3
+-3
+42
+3
+2
+-3
+-1
+14
+20
+5
+0
+1
+0
+#### expr: comparison
+expr 10 \> 9; expr a10 \> a9; expr 01 = 1; expr abc = abc; expr abc != abd; expr 2 \<= 2; expr 3 == 4; echo $?; expr b \< a; expr 1 + 1 = 2
+---- 0
+1
+0
+1
+1
+1
+1
+0
+1
+0
+1
+#### expr: | and &
+expr 0 \| 5; expr '' \| 0; echo $?; expr 3 \| 5; expr 3 \& 0; expr 3 \& 4; expr 1 \| 1 / 0; expr 0 \& 1 / 0; expr 00 \| x
+---- 0
+5
+0
+1
+3
+0
+3
+1
+0
+x
+#### expr: a pattern
+expr abc : 'a.c'; expr abc : b; echo $?; expr key=val : '\([^=]*\)='; expr key=val : '[^=]*=\(.*\)'; expr abc : '\(x\)'; echo $?
+expr 'a|b' : 'a|b'; expr ab : 'x\|a'; expr 12ab : '[0-9]*'; expr /a/b/c : '.*/\(.*\)'; expr '*a' : '*a'; expr aab : '^a*'; expr foo.sh : '\(.*\).sh'
+---- 0
+3
+0
+1
+key
+val
+
+1
+3
+1
+2
+c
+2
+2
+foo
+#### expr: words that are functions
+expr length hello; expr substr hello 2 3; expr substr hello 0 3; expr index hello lo; expr index hello z; expr match abc 'a\(.\)'; expr + length; expr length + length
+expr length päivä; expr substr päivä 2 3; expr päivä : 'p.*ä'
+---- 0
+5
+ell
+
+3
+0
+b
+length
+6
+5
+äiv
+5
+#### expr: what is wrong
+for e in '1 +' '1 / 0' 'a + 1' '( 1' '1 )' '1 2' ''; do expr $e 2> /dev/null; echo $?; done; expr -- 1 + 1; expr -5 + 3
+---- 0
+2
+2
+2
+2
+2
+2
+2
+2
+-2
+#### od: each type
+printf 'abcdefgh\0\001\n\377\n~\177z' > b
+for o in '' -c -b -d -x -o -s -i -l -ta -tx1 '-t x1z' -tu1 -td1 '-t xL' '-tx1 -c' '-c -tx1' '-td2 -tx1' -tx1x4z '-t u8o1' '-tf4 -tx1' -tfD; do echo "$o:"; od $o b; done
+---- 0
+:
+0000000 061141 062143 063145 064147 000400 177412 077012 075177
+0000020
+-c:
+0000000   a   b   c   d   e   f   g   h  \0 001  \n 377  \n   ~ 177   z
+0000020
+-b:
+0000000 141 142 143 144 145 146 147 150 000 001 012 377 012 176 177 172
+0000020
+-d:
+0000000 25185 25699 26213 26727   256 65290 32266 31359
+0000020
+-x:
+0000000 6261 6463 6665 6867 0100 ff0a 7e0a 7a7f
+0000020
+-o:
+0000000 061141 062143 063145 064147 000400 177412 077012 075177
+0000020
+-s:
+0000000  25185  25699  26213  26727    256   -246  32266  31359
+0000020
+-i:
+0000000  1684234849  1751606885   -16121600  2055175690
+0000020
+-l:
+0000000  7523094288207667809  8826912380363079936
+0000020
+-ta:
+0000000   a   b   c   d   e   f   g   h nul soh  nl del  nl   ~ del   z
+0000020
+-tx1:
+0000000 61 62 63 64 65 66 67 68 00 01 0a ff 0a 7e 7f 7a
+0000020
+-t x1z:
+0000000 61 62 63 64 65 66 67 68 00 01 0a ff 0a 7e 7f 7a  >abcdefgh.....~.z<
+0000020
+-tu1:
+0000000  97  98  99 100 101 102 103 104   0   1  10 255  10 126 127 122
+0000020
+-td1:
+0000000   97   98   99  100  101  102  103  104    0    1   10   -1   10  126  127  122
+0000020
+-t xL:
+0000000 6867666564636261 7a7f7e0aff0a0100
+0000020
+-tx1 -c:
+0000000  61  62  63  64  65  66  67  68  00  01  0a  ff  0a  7e  7f  7a
+          a   b   c   d   e   f   g   h  \0 001  \n 377  \n   ~ 177   z
+0000020
+-c -tx1:
+0000000   a   b   c   d   e   f   g   h  \0 001  \n 377  \n   ~ 177   z
+         61  62  63  64  65  66  67  68  00  01  0a  ff  0a  7e  7f  7a
+0000020
+-td2 -tx1:
+0000000  25185  25699  26213  26727    256   -246  32266  31359
+         61 62  63 64  65 66  67 68  00 01  0a ff  0a 7e  7f 7a
+0000020
+-tx1x4z:
+0000000 61 62 63 64 65 66 67 68 00 01 0a ff 0a 7e 7f 7a
+           64636261    68676665    ff0a0100    7a7f7e0a  >abcdefgh.....~.z<
+0000020
+-t u8o1:
+0000000             7523094288207667809             8826912380363079936
+        141 142 143 144 145 146 147 150 000 001 012 377 012 176 177 172
+0000020
+-tf4 -tx1:
+0000000   1.6777999e+22    4.371022e+24  -1.8343866e+38   3.3164802e+35
+         61  62  63  64  65  66  67  68  00  01  0a  ff  0a  7e  7f  7a
+0000020
+-tfD:
+0000000   8.540883223036124e+194  1.1433023633577607e+282
+0000020
+#### od: offsets, lengths and widths
+seq 20 > b
+od -An -tx1 b; od -Ad -tx1 b; od -Ax -tx1 b; od -j3 -N5 -c b; od -An -vtx1 -w1 -N3 b; od -w8 -c b; od -w -tx1 b; od -N0 b; od -j 0x10 -N 1b -tx1 b
+od -An -N4 -tu4 b; printf ab | od -An -tx4; printf ABCDEFGHIJKLMNOPabc | od -An -tx4
+---- 0
+ 31 0a 32 0a 33 0a 34 0a 35 0a 36 0a 37 0a 38 0a
+ 39 0a 31 30 0a 31 31 0a 31 32 0a 31 33 0a 31 34
+ 0a 31 35 0a 31 36 0a 31 37 0a 31 38 0a 31 39 0a
+ 32 30 0a
+0000000 31 0a 32 0a 33 0a 34 0a 35 0a 36 0a 37 0a 38 0a
+0000016 39 0a 31 30 0a 31 31 0a 31 32 0a 31 33 0a 31 34
+0000032 0a 31 35 0a 31 36 0a 31 37 0a 31 38 0a 31 39 0a
+0000048 32 30 0a
+0000051
+000000 31 0a 32 0a 33 0a 34 0a 35 0a 36 0a 37 0a 38 0a
+000010 39 0a 31 30 0a 31 31 0a 31 32 0a 31 33 0a 31 34
+000020 0a 31 35 0a 31 36 0a 31 37 0a 31 38 0a 31 39 0a
+000030 32 30 0a
+000033
+0000003  \n   3  \n   4  \n
+0000010
+ 31
+ 0a
+ 32
+0000000   1  \n   2  \n   3  \n   4  \n
+0000010   5  \n   6  \n   7  \n   8  \n
+0000020   9  \n   1   0  \n   1   1  \n
+0000030   1   2  \n   1   3  \n   1   4
+0000040  \n   1   5  \n   1   6  \n   1
+0000050   7  \n   1   8  \n   1   9  \n
+0000060   2   0  \n
+0000063
+0000000 31 0a 32 0a 33 0a 34 0a 35 0a 36 0a 37 0a 38 0a 39 0a 31 30 0a 31 31 0a 31 32 0a 31 33 0a 31 34
+0000040 0a 31 35 0a 31 36 0a 31 37 0a 31 38 0a 31 39 0a 32 30 0a
+0000063
+0000000
+0000020 39 0a 31 30 0a 31 31 0a 31 32 0a 31 33 0a 31 34
+0000040 0a 31 35 0a 31 36 0a 31 37 0a 31 38 0a 31 39 0a
+0000060 32 30 0a
+0000063
+  171051569
+ 00006261
+ 44434241 48474645 4c4b4a49 504f4e4d
+ 00636261
+#### od: repeated lines and several files
+head -c 64 /dev/zero > z; echo end > e; od -tx1 z e; od -v -tx1 z; od -c e nosuch e 2>/dev/null; echo $?; cat e | od -c - e; printf abcd | { od -An -N1 -c; od -An -N2 -c; }
+printf hello | od -A n -t x1 | tr -d ' \n'; echo; od -j 99 e 2>/dev/null; echo $?
+---- 0
+0000000 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+*
+0000100 65 6e 64 0a
+0000104
+0000000 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0000020 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0000040 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0000060 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0000100
+0000000   e   n   d  \n   e   n   d  \n
+0000010
+1
+0000000   e   n   d  \n   e   n   d  \n
+0000010
+   a
+   b   c
+68656c6c6f
+1
+#### grep: basic expressions
+printf 'a+b\naab\n(x)\nx|y\na{2}\nfoo bar\n' > f
+grep 'a+b' f; grep 'a\+b' f; grep '(x)' f; grep '\(x\)' f; grep 'x|y' f; grep 'foo\|aab' f; grep 'a\{2\}' f; grep 'a{2}' f; grep -c '^*' f; grep 'b$\|^x' f
+---- 0
+a+b
+aab
+(x)
+(x)
+x|y
+x|y
+aab
+foo bar
+aab
+a{2}
+0
+a+b
+aab
+x|y
+#### grep: -E, -F and two at once
+printf 'a+b\naab\ncat\ndog\n' > f
+grep -E 'a+b' f; grep -E 'cat|dog' f; grep -F 'a+b' f; grep -E -G 'a+b' f 2>/dev/null; echo $?; grep -F -E 'a+b' f 2>/dev/null; echo $?
+---- 0
+aab
+cat
+dog
+a+b
+2
+2
+#### grep: words and characters
+printf 'foobar foo\nyö päivä\n' > f
+grep -o '\bfoo\b' f; grep -o '\<.' f; grep -ow 'foo' f; grep -o '[^ ]*ö' f; grep -c '^..$' f; echo $?; grep -oi 'PÄIV.' f; grep -E -o '\w+$' f; echo 'öx' | grep -o '[^ö]*'
+---- 0
+foo
+f
+f
+y
+p
+foo
+yö
+0
+1
+päivä
+foo
+päivä
+x
+#### own: tput: this terminal
+t() { tput "$@" | tr '\033' '^'; echo " $?"; }
+for c in sgr0 bold rev smso rmso clear el ed home civis cnorm smcup md me; do t $c; done
+t setaf 1; t setaf 9; t setab 4; t cup 0 5; t cuu 3; t AF 2; tput colors; tput Co
+tput smul; echo $?; tput nosuch 2>/dev/null; echo $?; tput cup 1 2>/dev/null; echo $?; tput 2>/dev/null; echo $?
+COLUMNS=99 tput cols; LINES=7 tput lines; TERM=dumb tput bold; echo $?; tput -T dumb colors; printf 'bold\nsetaf 1\n' | tput -S | tr '\033' '^'; echo
+---- 0
+^[0m 0
+^[1m 0
+^[7m 0
+^[7m 0
+^[27m 0
+^[H^[2J 0
+^[K 0
+^[J 0
+^[H 0
+^[?25l 0
+^[?25h 0
+^[?1049h 0
+^[1m 0
+^[0m 0
+^[31m 0
+^[91m 0
+^[44m 0
+^[1;6H 0
+^[3A 0
+^[32m 0
+16
+16
+1
+4
+2
+2
+99
+7
+1
+-1
+^[1m^[31m

@@ -1,6 +1,5 @@
 // /bin/grep run as a child, its output on a pipe, against what GNU grep
-// 3.11 printed for the same fixture and input (with -E where SaunaOS's
-// ERE default and GNU's BRE one differ).
+// 3.11 printed for the same fixture and input.
 //
 // What only the machine has: the folder walk (-r, --include,
 // --exclude-dir), a binary file, a line far past the old 1 KiB buffer,
@@ -110,12 +109,13 @@ static void matching(void) {
     expect(A("-onw", "f.o", "a.txt"), 0, 0, "1:foo\n2:foo\n4:foo\n", "-o -n -w");
     expect(A("-ow", "x[a-z ]*"), "x y_z\n", 0, "x\n", "-w takes a shorter match that ends at a word edge");
     expect(A("-ow", "@x"), "@x@x x@x\n", 0, "@x\n", "-w: a word character before the match refuses it");
-    expect(A("fo+", "a.txt"), 0, 0, "foo\nxfoo foo-x\nlast foo\n", "ERE without -E");
-    expect(A("-E", "fo+", "a.txt"), 0, 0, "foo\nxfoo foo-x\nlast foo\n", "-E changes nothing");
+    expect(A("fo+", "a.txt"), 0, 1, "", "without -E, + is a character");
+    expect(A("fo\\+", "a.txt"), 0, 0, "foo\nxfoo foo-x\nlast foo\n", "...and \\+ repeats");
+    expect(A("-E", "fo+", "a.txt"), 0, 0, "foo\nxfoo foo-x\nlast foo\n", "-E: + repeats");
     expect(A("-F", "a.b"), "a.b\naxb\n", 0, "a.b\n", "-F: a dot is a dot");
     expect(A("-Fw", "a.b"), "a.bc a.b\n", 0, "a.bc a.b\n", "-F -w");
-    expect(A("-G", "a+b"), "a+b\naab\n", 0, "a+b\n", "-G: BRE, where + is a literal");
-    expect(A("a+b"), "a+b\naab\n", 0, "aab\n", "ERE: + repeats");
+    expect(A("-G", "a+b"), "a+b\naab\n", 0, "a+b\n", "-G is the default");
+    expect(A("-E", "-F", "a"), "a\n", 2, "", "-E and -F together are a usage error");
     expect(A("-G", "-e", "zz", "-e", "^a"), "ab\nba\n", 0, "ab\n", "-G with two patterns keeps the second's anchor");
     expect(A("-Gow", "fo*"), "foox foo\n", 0, "foo\n", "-G -w -o");
     expect(A("-e", "foo", "-e", "bar", "a.txt"), 0, 0, "foo\nxfoo foo-x\nFOO bar\nlast foo\n", "-e twice: either");

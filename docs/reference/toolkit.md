@@ -39,6 +39,7 @@
 | `ubytes.h` | Little-endian fields out of a byte buffer, and a read at an offset that does not come back short -- what every parser of an on-disk format here starts by writing (zip, WAD, RIFF/WAV, SoundFont). |
 | `ubyteval.h` | THE BYTES AT AN OFFSET, READ AS VALUES -- a hex viewer's data inspector (HxD's, ImHex's, 010 Editor's): binary, signed and unsigned integers of each width, floats, a UTF-8 character, the value as a... |
 | `ucapture.h` | ucapture -- run a program and take what it prints: popen("r") without a shell. |
+| `ucatfiles.h` | The FILEs of a command line read as ONE stream, one after the other, "-" being standard input: what `hexdump a b` and `od a b` show. |
 | `uchan.h` | uchan -- a message channel between two ring-3 processes. |
 | `uchan_page.h` | uchan -- the shared page layout for a message channel between two ring-3 processes. |
 | `uchange.h` | The machine's change counters, read from the clock page with no syscall (abi/clock_abi.h): "did anything change since I last looked?" for a loop that wakes anyway -- a compositor frame, a server's... |

@@ -46,9 +46,9 @@ is small and follows the conventions from its first line.
   entry-counting d_off that a deletion shifts. Left out on purpose:
   `sort -V/-M/-R`, external sorting, `find -regex/-perm/-user`, setting
   the clock.
-- [ ] **Working on the box.** `sed` over `<regex.h>` (s, d, p, -n, -i,
-  -E), `diff` (unified output, Myers), `cmp`, `patch` (unified input) --
-  enough to edit and rebuild a program without leaving SaunaOS.
+- [ ] **Working on the box.** `diff` (unified output, Myers), `cmp`,
+  `patch` (unified input) -- enough to edit and rebuild a program without
+  leaving SaunaOS. `sed` was here until it shipped on 2026-12-28.
 - [x] **Archives.** DONE 2026-12-24: `tar`, `gzip`, `gunzip`, `zip` and
   `unzip`. The library under them (`utar.h`, `uzip.h`, `uinflate.h`) dropped
   modes and dates, took no pipe and passed over long names unsaid; it keeps

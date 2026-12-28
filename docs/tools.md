@@ -529,6 +529,7 @@ Full entries: [`docs/tools/hostchecks.md`](tools/hostchecks.md).
 - `regex_hostcheck.py` -- tolibc's regex against glibc's, on the HOST
 - `retro_dos_hostcheck.py` -- Check Retro Launcher's words for a DOS program's last run (apps/apps/retrolauncher/dos.c), on the HOST
 - `retro_mains_hostcheck.py` -- Check which of a folder's programs Retro Launcher takes for the game (apps/apps/retrolauncher/mains.c), on the HOST
+- `scripttools_hostcheck.py` -- sed, expr, od, grep and tput against GNU's, on the HOST: the same scripts, the same output
 - `settings_harness_hostcheck.py` -- settings_test.py's own wait and geometry logic, on the host, no guest
 - `smb_hostcheck.py` -- Check the SMB client (/lib/libsmb.so's protocol) against a real Samba, on the HOST
 - `teapot_hostcheck.py` -- Check Shapes' teapot mesh (userland/apps/demos/gfxdemo/teapot.c) and the depth-

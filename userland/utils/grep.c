@@ -4,12 +4,9 @@
 // A front end over tolibc's <regex.h> (userland/libs/libc/regex.c): the
 // matching is there; what is here is lines, files, the walk and the flags.
 //
-// **ERE BY DEFAULT, NOT BRE -- A DELIBERATE DIVERGENCE FROM POSIX.** POSIX
-// grep is BRE, where `+ ? |` are literals, because grep predates the
-// extended syntax and could not break the scripts written against it.
-// -E is accepted and changes nothing, so a GNU habit or script runs; -G
-// asks for BRE and -F for fixed strings, as GNU's do. What differs: a
-// GNU BRE pattern relying on a literal `+` or `?` without -G.
+// A pattern is a BASIC expression unless -E: `\(`, `\|`, `\+` are operators
+// and `(`, `|`, `+` themselves, as in every other grep and in sed
+// (docs/decisions/shell.md, "grep reads basic expressions, as sed does").
 //
 // **-w WRAPS THE PATTERN; IT DOES NOT CHECK THE MATCH AFTERWARDS.** The
 // pattern P becomes `(^|[^[:alnum:]_])(P)([^[:alnum:]_]|$)` and the NFA
@@ -30,6 +27,7 @@
 #include "base/uargs.h"
 #include "base/uwalk.h"
 #include "base/uappend.h"
+#include "base/uutf8.h"
 
 struct strlist { char **v; int n, cap; };
 
@@ -69,9 +67,9 @@ static int o_E, o_F, o_G, o_e, o_i, o_v, o_w, o_c, o_l, o_L, o_o, o_q, o_s,
            o_n, o_H, o_h, o_r, o_R, o_a, o_I;
 
 static const struct uargs_opt OPTS[] = {
-    { "extended-regexp", 'E', 0, "PATTERN is an extended regular expression (the default)", &o_E, 0, 0 },
+    { "extended-regexp", 'E', 0, "PATTERN is an extended regular expression: ( ) | + ? { } are operators", &o_E, 0, 0 },
     { "fixed-strings", 'F', 0, "PATTERN is a plain string, no operators", &o_F, 0, 0 },
-    { "basic-regexp", 'G', 0, "PATTERN is a basic regular expression", &o_G, 0, 0 },
+    { "basic-regexp", 'G', 0, "PATTERN is a basic regular expression (the default)", &o_G, 0, 0 },
     { "regexp", 'e', "PATTERN", "match PATTERN; may be repeated, and a line matching any is selected", &o_e, 0, add_pattern },
     { "ignore-case", 'i', 0, "ignore case", &o_i, 0, 0 },
     { "invert-match", 'v', 0, "select the lines that do NOT match", &o_v, 0, 0 },
@@ -98,14 +96,14 @@ static const struct uargs_opt OPTS[] = {
 static const struct uargs_prog PROG = {
     .name = "grep",
     .usage = "[OPTION]... PATTERN [FILE]...\n[OPTION]... -e PATTERN... [FILE]...",
-    .summary = "Print the lines of each FILE that match PATTERN, an extended regular expression.\n"
+    .summary = "Print the lines of each FILE that match PATTERN, a basic regular expression.\n"
                "With no FILE, read standard input -- or with -r, the current folder; - is\n"
                "standard input.",
     .opts = OPTS,
     .notes = "Exit status: 0 if a line was selected, 1 if none was, 2 on an error (with -q,\n"
              "0 whenever a line was selected). A file with a NUL byte is binary: a match\n"
              "there is reported, not printed, unless -a.\n"
-             "  grep -rn TODO src    grep -rl --include='*.c' kmalloc .    dmesg | grep -i usb",
+             "  grep -rn TODO src    grep -rl --include='*.c' kmalloc .    grep -E 'cat|dog' pets",
 };
 
 static regex_t g_re;
@@ -160,14 +158,18 @@ static void print_matches(const struct file *f, const char *line, size_t len) {
         int eol = piece_flags(off, seglen, len) & REG_NOTEOL;
         while (s <= seglen) {
             regmatch_t m[3];
-            if (regexec(&g_re, seg + s, 3, m, (off || s ? REG_NOTBOL : 0) | eol) != 0) break;
-            size_t ms = s + (size_t)m[g_group].rm_so, me = s + (size_t)m[g_group].rm_eo;
+            m[0].rm_so = (regoff_t)s;   // from there on, with what is before it still seen by \b
+            m[0].rm_eo = (regoff_t)seglen;
+            if (regexec(&g_re, seg, 3, m, REG_STARTEND | (off || s ? REG_NOTBOL : 0) | eol) != 0) break;
+            size_t ms = (size_t)m[g_group].rm_so, me = (size_t)m[g_group].rm_eo;
             if (me > ms) {   // an empty match prints nothing, as GNU's
                 prefix(f);
                 fwrite(seg + ms, 1, me - ms, stdout);
                 putchar('\n');
             }
-            s = me > ms ? me : ms + 1;
+            int step = 0;           // over a whole character: half of one is another letter
+            if (me == ms && ms < seglen) uutf8_decode(seg + ms, (int)(seglen - ms < 4 ? seglen - ms : 4), &step);
+            s = me > ms ? me : ms + (step > 0 ? (size_t)step : 1);
         }
         off += seglen + 1;
     } while (off <= len);
@@ -366,10 +368,8 @@ int main(int argc, char **argv) {
         if (add_pattern(a.argv[ai++])) return uargs_error(&PROG, "out of memory");
     }
     if (o_R) o_r = o_R;
-    // The last of -E, -F and -G wins (a flag holds its position).
-    int bre = o_G > o_E && o_G > o_F;
-    o_F = o_F > o_E && o_F > o_G;
-    if (o_F) bre = 0;   // a fixed string is escaped for ERE
+    if (!!o_E + !!o_F + !!o_G > 1) return uargs_error(&PROG, "-E, -F and -G are three readings of PATTERN: give one");
+    int bre = !o_E && !o_F;   // a fixed string is escaped for ERE
     int cflags = (bre ? 0 : REG_EXTENDED) | (o_i ? REG_ICASE : 0);
 
     // Each pattern alone first, so an error names the pattern that has it.

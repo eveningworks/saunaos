@@ -1284,16 +1284,16 @@ and `trap`. An unfinished command asks for its next line, and `~/.toshrc`
 is read at start. What a pipeline is made of is
 SaunaOS's own C, with GNU's everyday flags: `sort`, `uniq`, `cut`, `tr`,
 `tee`, `seq`, `head`, `tail` (`-f`), `wc` and `grep` (`-r`, `-o`, `-w`,
-`--include`) for text, `find` (tests,
+`--include`), `sed` (every POSIX command, `-i`, `-E`), `expr` and `od` for text, `find` (tests,
 `-o`, `-exec ... +`, `-delete`), `xargs`, `du`, `basename`, `dirname`,
 `rmdir`, `which`, `file`, `hexdump`, `realpath` and `mktemp` for files,
 `tar`, `gzip`, `gunzip`, `zip` and `unzip` for archives, with dates and
 permissions kept, through pipes too,
 `killall`, `pkill`, `pgrep`, `nohup` and `watch` for programs, `desktop` to
 start the desktop from the console, `uname`,
-`hostname` and `cal`, `cp` and `mv` with several sources and
-`-i`, `-n` and `-v`, `less` with `/` find, `date` for the clock -- `cut -c` and `tr`
-count UTF-8 characters, not bytes. Adding a program is a
+`hostname`, `cal` and `tput`, `cp` and `mv` with several sources and
+`-i`, `-n` and `-v`, `less` with `/` find, `date` for the clock -- `cut -c`, `tr`,
+`sed` and `grep` count UTF-8 characters, not bytes. Adding a program is a
 `.c` file with no Makefile edit. Beside that sits **tolibc**
 ([docs/design/libc-design.md](../design/libc-design.md)) — stdio, math, time,
 dirent, setjmp and scanf — which is the one part of this tree that aims

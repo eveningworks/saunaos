@@ -70,12 +70,18 @@ static void row(const char *left, const char *help, int col) {
     wrapped(help, col);
 }
 
+// "[SUFFIX]": an option whose value may be left out.
+static int may_lack(const struct uargs_opt *o) { return o->arg && o->arg[0] == '['; }
+
 static void opt_left(const struct uargs_opt *o, char *buf, int cap) {
     char lng[96] = "";
-    if (o->name)
+    if (o->name && may_lack(o))
+        snprintf(lng, sizeof lng, "--%s[=%s", o->name, o->arg + 1);
+    else if (o->name)
         snprintf(lng, sizeof lng, "--%s%s%s", o->name, o->arg ? "=" : "", o->arg ? o->arg : "");
-    if (o->shortc && o->name) snprintf(buf, (size_t)cap, "-%c, %s", o->shortc, lng);
-    else if (o->shortc) snprintf(buf, (size_t)cap, "-%c%s%s", o->shortc, o->arg ? " " : "", o->arg ? o->arg : "");
+    // "-i[SUFFIX], --in-place[=SUFFIX]", as GNU's: scripts look for it there.
+    if (o->shortc && o->name) snprintf(buf, (size_t)cap, "-%c%s, %s", o->shortc, may_lack(o) ? o->arg : "", lng);
+    else if (o->shortc) snprintf(buf, (size_t)cap, "-%c%s%s", o->shortc, o->arg && !may_lack(o) ? " " : "", o->arg ? o->arg : "");
     else snprintf(buf, (size_t)cap, "    %s", lng);
 }
 
@@ -200,7 +206,7 @@ int uargs_parse(struct uargs *a, const struct uargs_prog *p, int argc, char **ar
             if (!o) { a->status = uargs_error(p, "unknown option '%s'", s); return 1; }
             if (!o->arg && eq) { a->status = uargs_error(p, "option '--%s' takes no value", o->name); return 1; }
             const char *val = eq ? eq + 1 : 0;
-            if (o->arg && !val) {
+            if (o->arg && !val && !may_lack(o)) {
                 if (i + 1 >= argc) { a->status = uargs_error(p, "option '--%s' needs a value (--%s=%s)", o->name, o->name, o->arg); return 1; }
                 val = argv[++i];
             }
@@ -214,8 +220,8 @@ int uargs_parse(struct uargs *a, const struct uargs_prog *p, int argc, char **ar
                 if (!o) { a->status = uargs_error(p, "unknown option '-%c'", s[j]); return 1; }
                 if (!o->arg) { set(a, o, ++seen, 0, p); continue; }
                 // A value: the rest of this word, or the next one.
-                const char *val = s[j + 1] ? s + j + 1 : (i + 1 < argc ? argv[++i] : 0);
-                if (!val) { a->status = uargs_error(p, "option '-%c' needs a value (%s)", o->shortc, o->arg); return 1; }
+                const char *val = s[j + 1] ? s + j + 1 : may_lack(o) ? 0 : (i + 1 < argc ? argv[++i] : 0);
+                if (!val && !may_lack(o)) { a->status = uargs_error(p, "option '-%c' needs a value (%s)", o->shortc, o->arg); return 1; }
                 if (set(a, o, ++seen, val, p)) return 1;
                 break;
             }

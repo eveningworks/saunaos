@@ -634,7 +634,10 @@ the rest in the sweep. Each stays a standalone script with its own
   straddling control is half routable. Seconds, no guest.
 - **`regex_hostcheck.py`** -- compiles `userland/tests/regex_cases.h`
   twice, once against the real `userland/libs/libc/regex.c` and once against
-  the host's glibc `<regex.h>`, and compares.
+  the host's glibc `<regex.h>`, and compares. Then random patterns, basic
+  and extended, over ASCII and not, go through both for three seconds
+  (`--fuzz SECONDS`, 0 for none), close to a million of them, the groups
+  compared as well where glibc's own answer is one to go by.
 
   **It catches what a self-test structurally cannot: an expected value
   that is simply wrong.** `/tests/regex_test` asserts that the engine
@@ -914,6 +917,19 @@ the rest in the sweep. Each stays a standalone script with its own
   `--positive-control` breaks ten rules, one a copy; each must go red.
   **It says nothing of this kernel's spawn, fork and signals**:
   `/tests/toshscript_test` runs the same file on the image.
+- **`scripttools_hostcheck.py`** (gate) -- `sed`, `expr`, `od`, `grep` and
+  `tput` against GNU's. Each is built here from `userland/utils/` over
+  tolibc's regex, under AddressSanitizer and UBSan, and every script of
+  `userland/tests/scripttools.cases` runs with ours on the PATH and again
+  with the host's: both must give the output and the status the file has. A
+  name starting `own:` has no such oracle. Then random `sed` scripts through
+  both seds for three seconds, some twelve thousand (`--fuzz SECONDS`).
+  `--record` writes GNU's answers into the file after a new case, `-k NAME`
+  runs the cases with that in their name, and `--keep DIR` leaves the tools
+  there, which is how somebody else's script is tried with them.
+  `--positive-control` breaks a rule at a time in a copy; each must go red.
+  **`/tests/scripttools_test` runs the same file on the image**, which has no
+  GNU to ask.
 - **`tz_hostcheck.py`** -- every city in `data/etc/timezones`, worked out by
   `userland/libs/libc/tz_rules.c`, against this machine's tzdata (Python's
   zoneinfo): each change of its clock for nine years ahead, and `mktime()`'s

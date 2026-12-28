@@ -418,6 +418,9 @@ TESTS = [
     # visit (find -delete, du), the shell's lookup (which), spawning
     # (find -exec, xargs). SPAWNED: it spawns them and waits.
     ("pipecore_test", None, None, None),
+    # sed, expr, od, grep and tput: some thirty scripts under /bin/sh, whose
+    # output must be the one GNU's tools give. Spawned: it starts the shell.
+    ("scripttools_test", None, None, None),
     # /bin/grep's flags against GNU grep 3.11's output: -r and the
     # globs over a fixture tree, a binary file, a 3 KB line, exit codes.
     # SPAWNED: it spawns grep and waits.

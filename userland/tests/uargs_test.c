@@ -11,7 +11,8 @@
 #include "base/utest.h"
 
 static int f_one, f_cols, f_force, f_h, n_verbose;
-static const char *v_file, *v_port;
+static const char *v_file, *v_port, *v_keep;
+static int f_keep;
 
 static const struct uargs_opt OPTS[] = {
     { 0,       '1', 0,      "one", &f_one, 0, 0 },
@@ -20,6 +21,7 @@ static const struct uargs_opt OPTS[] = {
     { "file",  0,   "CFG",  "file", 0, &v_file, 0 },
     { "port",  'p', "PORT", "port", 0, &v_port, 0 },
     { "verbose", 'v', 0,    "more", &n_verbose, 0, 0 },
+    { "keep",  'i', "[SUFFIX]", "keep", &f_keep, &v_keep, 0 },
     { 0 },
 };
 static const struct uargs_prog PLAIN = { .name = "t", .usage = "[OPTION]... [X]", .opts = OPTS, .counted = "v" };
@@ -38,8 +40,8 @@ static struct uargs a;
 
 static int run(const struct uargs_prog *p, int n, const char **words) {
     static char *argv[16];
-    f_one = f_cols = f_force = f_h = n_verbose = 0;
-    v_file = v_port = 0;
+    f_one = f_cols = f_force = f_h = n_verbose = f_keep = 0;
+    v_file = v_port = v_keep = 0;
     argv[0] = "t";
     for (int i = 0; i < n; i++) argv[i + 1] = (char *)words[i];
     return uargs_parse(&a, p, n + 1, argv);
@@ -64,6 +66,12 @@ int main(void) {
                 "a long value as --name=V and --name V");
     utest_check(RUN(&PLAIN, "-p80") == 0 && !strcmp(v_port, "80") && RUN(&PLAIN, "-1p", "81") == 0 &&
                 f_one && !strcmp(v_port, "81"), "a short value glued, or the next word after a bundle");
+    utest_check(RUN(&PLAIN, "-i", "x") == 0 && f_keep && !v_keep && a.argc == 1 &&
+                RUN(&PLAIN, "--keep", "x") == 0 && f_keep && !v_keep && a.argc == 1,
+                "a value in brackets may be left out, and the next word is not taken for it");
+    utest_check(RUN(&PLAIN, "-1i.bak") == 0 && f_one && v_keep && !strcmp(v_keep, ".bak") &&
+                RUN(&PLAIN, "--keep=.old") == 0 && !strcmp(v_keep, ".old"),
+                "...and is the rest of the same word when it is there");
     utest_check(RUN(&PLAIN, "x", "--force") == 0 && f_force && a.argc == 1, "options after a positional (no commands)");
     utest_check(RUN(&PLAIN, "--", "-1") == 0 && !f_one && a.argc == 1 && !strcmp(a.argv[0], "-1"),
                 "-- ends the options");

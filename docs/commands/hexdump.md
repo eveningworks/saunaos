@@ -27,7 +27,7 @@ what does not print.
     00000010  02 00 3e 00 01 00 00 00  00 40 00 00 80 00 00 00  |..>......@......|
     00000020
 
-N is decimal, `0x` hexadecimal, or ends in `k` or `M` (1024s). Lines equal to
+N is decimal, `0x` hexadecimal, or ends in `b` (512), `k`, `M` or `G` (1024s). Lines equal to
 the one before are one `*`. The last line is the length.
 
 This is `hexdump -C` elsewhere; BSD's default of 16-bit words is not offered.

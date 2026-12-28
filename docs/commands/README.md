@@ -104,6 +104,7 @@ aliases.
 - [`mkfiles`](mkfiles.md)
 - [`mktemp`](mktemp.md)
 - [`mv`](mv.md)
+- [`od`](od.md)
 - [`open`](open.md)
 - [`owners`](owners.md)
 - [`pwd`](pwd.md)
@@ -329,6 +330,7 @@ aliases.
 - [`test`](test.md)
 - [`times`](times.md)
 - [`tosh`](tosh.md)
+- [`tput`](tput.md)
 - [`trap`](trap.md)
 - [`type`](type.md)
 - [`ulimit`](ulimit.md)
@@ -361,8 +363,10 @@ aliases.
 ### Text processing
 
 - [`cut`](cut.md)
+- [`expr`](expr.md)
 - [`grep`](grep.md)
 - [`head`](head.md)
+- [`sed`](sed.md)
 - [`seq`](seq.md)
 - [`sort`](sort.md)
 - [`tail`](tail.md)

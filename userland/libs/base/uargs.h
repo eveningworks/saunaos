@@ -23,7 +23,11 @@ extern "C" {
 struct uargs_opt {
     const char *name;      // long name without "--", or NULL
     char shortc;           // 0 for none
-    const char *arg;       // the value's placeholder ("CFG"); NULL for a flag
+    // The value's placeholder ("CFG"); NULL for a flag. In brackets,
+    // "[SUFFIX]", the value may be left out, and is then only ever the rest
+    // of the same word: `sed -i.bak`, `--in-place=.bak` (GNU's rule). `flag`
+    // says it was given, `value` is set only when there was one.
+    const char *arg;
     const char *help;      // one line
     // A flag is set to the POSITION of its last occurrence among the
     // options (1-based, each letter of `-in` its own), 0 when absent --

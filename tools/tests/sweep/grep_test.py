@@ -161,11 +161,11 @@ def main():
     check("a bracketed alternative works (see the note on `|` above)",
           lines is not None and lines[0] == "2", f"got {lines!r}, expected 2")
 
-    lines = run(term, dbg, f"grep -c ^0[0-9]+ {FIXTURE}")
+    lines = run(term, dbg, f"grep -E -c ^0[0-9]+ {FIXTURE}")
     check("a class with + works", lines is not None and lines[0] == "401",
           f"got {lines!r}")
 
-    lines = run(term, dbg, f"grep -c ^0{{3}}1 {FIXTURE}")
+    lines = run(term, dbg, f"grep -E -c ^0{{3}}1 {FIXTURE}")
     check("an interval {n} works", lines is not None and lines[0] == "1",
           f"got {lines!r}, expected 1")
 
