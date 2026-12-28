@@ -135,7 +135,7 @@ int signal_send(int pid, int sig) {
 int signal_send_group(int pgid, int sig) { return signal_send_group_may(pgid, sig, 0, 0); }
 
 int signal_send_group_may(int pgid, int sig, int (*may)(int pid), int *denied) {
-    if (pgid < 1 || !SIGNAL_VALID(sig)) return 0;
+    if (pgid < 1 || (sig && !SIGNAL_VALID(sig))) return 0;
 
     // BY SLOT, not by pid, and taking the pid from the report: a slot's
     // index is not its pid once slots are reused, and assuming otherwise
@@ -151,7 +151,7 @@ int signal_send_group_may(int pgid, int sig, int (*may)(int pid), int *denied) {
         if (info.pid == 0) continue;
         if (scheduler_pgid(info.pid) != pgid) continue;
         if (may && !may(info.pid)) { if (denied) (*denied)++; continue; }
-        if (signal_send(info.pid, sig)) reached++;
+        if (sig ? signal_send(info.pid, sig) : scheduler_pid_alive(info.pid)) reached++;
     }
     return reached;
 }

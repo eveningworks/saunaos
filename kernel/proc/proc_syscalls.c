@@ -85,6 +85,10 @@ SYSCALL_HANDLER sys_do_proc_info(uint64_t *regs, uint64_t rdi, uint64_t rsi) {
 
 int sys_exit(struct syscall_ctx *c) {
     int code = (int)c->a0;
+    // A STATUS IS A BYTE, as on every Unix. Above that are the codes
+    // waitpid() reports a STOP with (SIGNAL_STOP_BASE), so `exit(300)`
+    // read as a child stopped by signal 44, which nobody then reaped.
+    if (code > 0xff) code &= 0xff;
     if (scheduler_current_pid()) {
         // Scheduler-managed process (spawned by scheduler_demo_run(),
         // see scheduler.c) -- hand its CPU slot to the next ready
@@ -527,12 +531,13 @@ int sys_kill(struct syscall_ctx *c) {
         return 0;
     }
     int reached = target < 0 ? signal_send_group_may(-target, sig, priv_may_signal, &denied)
-                              : signal_send(target, sig);
+                              : sig ? signal_send(target, sig)
+                              : scheduler_pid_alive(target);   // `kill -0`: is it there?
     if (!reached && denied) {
         c->regs[14] = (uint64_t)(int64_t)-EPERM;
         return 0;
     }
-    if (reached) {
+    if (reached && sig) {
         klog_printf("syscall: kill(%s %d, SIG%s) by pid %d\n",
                     target < 0 ? "pgid" : "pid",
                     target < 0 ? -target : target,

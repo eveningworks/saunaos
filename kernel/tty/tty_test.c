@@ -773,6 +773,43 @@ KTEST("tty", "INTR reaches the owner's own group only in a kernel-led session") 
     KTEST_ASSERT(pending & (1u << SIGINT));
 }
 
+KTEST("tty", "INTR reaches a shell running a line of its own, and not one at its prompt") {
+    // `while :; do :; done` has no job in front to signal. The shell says
+    // it is running a line by catching SIGINT with the terminal canonical
+    // (ldisc.c's signal_char()); raw, the editor wants the byte. The
+    // guard is the test above's.
+    struct tty *t = scratch(TTY_ISIG);
+    if (!t) KTEST_SKIP("no free terminal slot");
+    uint64_t tf[SCHED_TF_SLOTS] = {0};
+    scheduler_preempt_disable();
+    int idx = scheduler_test_park(tf, tf, SCHED_WAIT_EVENT);
+    if (idx < 0) { scheduler_preempt_enable(); tty_destroy(t); KTEST_SKIP("no free slot"); }
+    int pid = scheduler_slot_pid(idx);
+    struct k_sigaction caught = { .handler = 0x1000, .restorer = 0x1000 };
+    scheduler_signal_set_action(pid, SIGINT, &caught, 0);
+    tty_set_owner(t, pid);
+
+    char buf[4];
+    tty_input(t, 0x03, 0);
+    unsigned at_prompt = tty_read(t, buf, sizeof buf);
+    uint32_t before = scheduler_signal_pending(pid);
+
+    t->tio.lflag |= TTY_ICANON;
+    tty_input(t, 0x03, 0);
+    unsigned running = tty_read(t, buf, sizeof buf);
+    uint32_t after = scheduler_signal_pending(pid);
+
+    scheduler_test_release(idx);
+    (void)scheduler_test_take_resched();
+    scheduler_preempt_enable();
+    tty_destroy(t);
+
+    KTEST_ASSERT_EQ((int)at_prompt, 1);
+    KTEST_ASSERT(!(before & (1u << SIGINT)));
+    KTEST_ASSERT_EQ((int)running, 0);
+    KTEST_ASSERT(after & (1u << SIGINT));
+}
+
 #define SESSION_TEST_PATH "/tests/session_test"
 #define SESSION_TIMEOUT_TICKS 600
 

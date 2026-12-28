@@ -93,10 +93,8 @@
 
 #define SIGNAL_MAX 31
 
-// 1 if `s` is a signal number this kernel will accept anywhere. Signal 0
-// is deliberately NOT valid here: POSIX's `kill(pid, 0)` existence probe
-// has no caller in this tree, and accepting it would mean every send
-// path carrying a "send nothing" case.
+// 1 if `s` is a signal number. 0 is not one: SYS_KILL alone takes it, as
+// POSIX's question whether a process is there, and sends nothing.
 #define SIGNAL_VALID(s) ((s) >= 1 && (s) <= SIGNAL_MAX)
 
 // --- dispositions -----------------------------------------------------

@@ -144,6 +144,11 @@ static void erase_last(struct tty *t) {
     if (caret) echo_erase(t);
 }
 
+static int catches(int pid, int sig) {
+    struct k_sigaction a;
+    return scheduler_signal_action(pid, sig, &a) && SIG_IS_HANDLER(a.handler);
+}
+
 // A SIGNAL-GENERATING CHARACTER arrived on a terminal with ISIG set --
 // INTR (^C) or SUSP (^Z). Returns 1 if it was CONSUMED, 0 if the caller
 // should deliver it as an ordinary byte.
@@ -179,7 +184,17 @@ static int signal_char(struct tty *t, int sig) {
     if (!t->owner_pid || !t->fg_pgid) return 0;
     if (t->fg_pgid == scheduler_pgid(t->owner_pid)) {
         // The owner's own group in front. On a pty or the console that
-        // is a shell at its prompt, and both characters stay bytes.
+        // is a shell at its prompt, and both characters stay bytes --
+        // UNLESS IT IS RUNNING A LINE THAT STARTED NO PROGRAM, as `while
+        // :; do :; done` never does: a shell gives the terminal back its
+        // canonical mode around a line and catches SIGINT meanwhile, and
+        // the two together are how that shows. At the prompt its editor
+        // has the terminal raw.
+        if (sig == SIGINT && (t->tio.lflag & TTY_ICANON) && catches(t->owner_pid, sig)) {
+            signal_send_group(t->fg_pgid, sig);
+            tty_ldisc_discard_line(t);
+            return 1;
+        }
         //
         // IN A KERNEL-LED SESSION (the serial debug console) the owner is
         // the COMMAND, and INTR must stop it -- but only INTR: a stopped

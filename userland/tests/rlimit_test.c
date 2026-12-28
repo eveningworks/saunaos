@@ -21,7 +21,7 @@ static int child_main(void) {
     struct rlimit rl;
     if (getrlimit(RLIMIT_DATA, &rl) != 0 || rl.rlim_cur == RLIM_INFINITY) return 254;
     if (malloc((size_t)(rl.rlim_cur + 8 * MIB))) return 255;
-    return (int)(rl.rlim_cur / MIB);
+    return (int)(rl.rlim_cur / (2 * MIB));      // halved: a status is a byte
 }
 
 static int run_child(void) {
@@ -86,8 +86,8 @@ int main(int argc, char **argv) {
 
     // A child starts under our limit and is held to it, not just told it.
     int code = run_child();
-    utest_checkf(code == 160, "a spawned child inherits the limit and its malloc past it is NULL "
-                 "(exit %d; 255 = it was given)", code);
+    utest_checkf(code == 80, "a spawned child inherits the limit and its malloc past it is NULL "
+                 "(half its MiB: %d; 255 = it was given)", code);
 
     // Anyone may lower and raise the soft limit within the hard one;
     // only init may raise the hard one.
@@ -100,7 +100,7 @@ int main(int argc, char **argv) {
     utest_check(getrlimit(RLIMIT_DATA, &rl) == 0 && rl.rlim_max == 256 * MIB,
                 "...and left it where it was");
     code = run_child();
-    utest_checkf(code == 256, "a child spawned after the change gets the new limit (exit %d)", code);
+    utest_checkf(code == 128, "a child spawned after the change gets the new limit (half its MiB: %d)", code);
 
     return utest_end();
 }
