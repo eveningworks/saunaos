@@ -28,7 +28,9 @@ WHAT IT CHECKS, and what a broken version would still pass:
     log says so and its window is back -- and the section goes;
   - the desktop and Notepad both replaced while they run: one press of Restart
     all restarts the desktop, and Notepad after it, though Notepad stays open
-    across the desktop's restart and is by then init's child;
+    across the desktop's restart and is by then init's child. Held still
+    meanwhile, so its window comes back late: the compositor answering 1
+    (`req_close_pid()`) whatever it found reddens three checks;
   - Verify all files reads every file (update.log says so) and finds them
     as installed, and the Check again after it trusts the stat cache --
     so neither a plain check behind the link nor a flag that stuck passes.
@@ -251,7 +253,11 @@ def restart_all(dbg, seen):
     """The desktop AND an app replaced while both run, one press of Restart
     all. The app outlives its desktop (ui/uapp_reattach.c), so it is still the
     old version then -- and init's child, no longer the desktop's: it must be
-    restarted after it, by a page that was itself open across the restart."""
+    restarted after it, by a page that was itself open across the restart.
+
+    NOTEPAD IS HELD STILL (SIGSTOP) until the page has asked for a window that
+    is not there: an app that finds its way back later than the page does,
+    which a loaded machine made of 1 run in 3."""
     def pid_of(name):
         return next((p["pid"] for p in dbg.processes_named(name)), None)
     dbg.send(f"gui spawn {NOTEPAD}")
@@ -274,11 +280,18 @@ def restart_all(dbg, seen):
     dbg.settle()
     r = layout_rect(dbg, dbg.widgets(TITLE), "hero", "button 1")
     mark = len(LINES)
+    dbg.send(f"sh kill -STOP {old['notepad']}")
     dbg.click(r[0] + r[2] // 2, r[1] + r[3] // 2, settle=False)     # Restart all
 
-    def done():
+    def said(what):
         LINES.extend(dbg.logs("updates:", clear=True))
-        return any("started again as pid" in ln for ln in LINES[mark:])
+        return any(what in ln for ln in LINES[mark:])
+
+    def done():
+        return said("started again as pid")
+    early = poll(lambda: said("has no window to ask yet"), 40, 0.5)
+    dbg.send(f"sh kill -CONT {old['notepad']}")
+    check("an app not back on the new desktop yet is not taken as asked", bool(early), f"{LINES[mark:]}")
     ok = poll(done, 60, 0.5)
     got = [ln for ln in LINES[mark:] if "restart" in ln or "started again" in ln]
     now = {n: pid_of(n) for n in old}

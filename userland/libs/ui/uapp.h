@@ -1210,8 +1210,9 @@ void uapp_busy_begin(struct uapp *a);
 void uapp_busy_end(struct uapp *a);
 
 // Asks the WM to close every window owned by `pid` -- the POLITE way to
-// end another process, which it may refuse. Returns 1 if at least one
-// window was asked, 0 if that pid has none. See sys_kill() for the half
+// end another process, which it may refuse. Returns how many windows were
+// asked, 0 if that pid has none (yet: an app on its way back to a restarted
+// desktop has none either), -1 with no answer. See sys_kill() for the half
 // that cannot be refused.
 int uapp_request_close_pid(struct uapp *a, int pid);
 

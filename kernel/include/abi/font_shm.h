@@ -114,12 +114,18 @@ struct font_shm {
 // arrives BEFORE the new atlas exists. A client that re-opened then
 // would map the old object again and stay there. Polling a word has no
 // ordering to get wrong. This is `/bin/soundd`'s beacon, same shape.
+//
+// WRITTEN IN PLACE BY ONE fontd, THOUGH: init starts another at a crash, a
+// `service stop` and a sign-in, and that one makes a beacon of its own
+// behind the name while the old page stays mapped and silent. `server` says
+// which fontd a page is, and the compositor looks again by name when the shm
+// namespace moves (ugfx_font_relook()), then tells its clients.
 #define FONT_BEACON_NAME  "font.beacon"
 #define FONT_BEACON_MAGIC 0x464E4243u // 'FNBC'
 
 struct font_beacon {
     uint32_t magic;      // FONT_BEACON_MAGIC
-    uint32_t generation; // bumped AFTER every weight has been republished
+    uint32_t generation; // bumped AFTER every weight has been republished; 0: this fontd is still at its first
     // THE DISPLAY SCALE, in percent (`display.scale`): the atlas is
     // already rasterized at the text size times this, and every fixed
     // pixel a client draws -- a border, a gap, a radius -- is multiplied
@@ -127,6 +133,7 @@ struct font_beacon {
     // `builtin` face publishes no atlas and still has a scale. 0 from a
     // fontd that predates it, which a reader takes as 100.
     uint32_t scale_pct;
+    uint32_t server;     // the fontd that writes this page: its pid
 };
 
 #endif

@@ -16,6 +16,8 @@ WHAT THIS ASSERTS THAT "THE TEXT GOT BIGGER" WOULD NOT
   scale, rows of its colour counted in the screendump. Left open while the
   size goes back to `auto`, it follows the size in effect: Settings hears of
   the setting before fontd has changed the size.
+* A RESTARTED fontd IS FOLLOWED by what was already running: the taskbar (the
+  compositor's), and Notepad's own menu bar (a client's).
 * THE MAXIMIZE SQUARE FITS ITS DISC at both sizes (the button grows with
   the scale, as with the font): the disc flood-filled from the button's
   hit area, the glyph -- the pixels far from the disc's own colour, light
@@ -39,7 +41,9 @@ nothing reddens "the window grows by half" and the round trip after it
 straddling the edge line (the maximize glyph as 9d0c6d5f3 drew it)
 reddens the 150% maximize check; at 100% the button is 18 px, where the
 two draw the same pixels. slot_size_follow() (settings/set_page.c) doing
-nothing reddens "the sample follows an automatic size". Leaves
+nothing reddens "the sample follows an automatic size", and
+ugfx_font_relook() doing nothing the two after "a restarted font
+service". Leaves
 `display.scale` unset.
 """
 
@@ -304,6 +308,25 @@ def main():
         res.check("...and leaves the taskbar its height", dbg.taskbar()["h"] == 48, f"h {dbg.taskbar()['h']}")
         dbg.send("sh config unset display.text_size")
         res.check("...and back", poll(lambda: ui_line() == line0, 20), f"line {ui_line()}")
+
+        # --- a font service started again -----------------------------------
+        def client_rows():
+            """Notepad's widgets' heights, as Notepad laid them out."""
+            np = notepad()
+            return {n: v["h"] for n, v in dbg.widgets(np["title"]).items() if v["h"] > 0}
+        dbg.settle()
+        rows0 = client_rows()
+        dbg.send("sh service stop fontd")
+        poll(lambda: "fontd" not in (dbg.send("sh ps") or "fontd"), 10)
+        dbg.send("sh service start fontd")
+        poll(ui_line, 20)
+        t = set_scale(150)
+        res.check("a restarted font service: the taskbar still follows the size", t["h"] == 72, f"h {t['h']}")
+
+        def grown():
+            now = client_rows()
+            return [n for n in rows0 if n in now and rows0[n] < 60 and near(now[n], rows0[n] * 3 // 2, 3)]
+        res.check("...and so does an app that was open", bool(poll(grown, 10)), f"{rows0} -> {client_rows()}")
 
         # --- back to 100% ---------------------------------------------------
         t = set_scale(100)

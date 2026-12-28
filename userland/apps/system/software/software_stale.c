@@ -40,6 +40,8 @@ struct prog {
     char name[64], icon[48];
     int *pid;               // its processes: two windows of an app may be two
     int npid, pid_cap;
+    int nasked;             // the first of pid[]: asked to close, or gone before that
+    int said_none;          // logged once that one has no window to ask
     unsigned long long asked_ns;   // S_CLOSING: when
     int owed;               // to be restarted once the desktop has (stale_restart_all())
 };
@@ -186,11 +188,28 @@ int stale_refresh(struct uapp *a) {
 
 int stale_count(void) { return g_nprog; }
 
-static void restart_app(struct uapp *a, struct prog *p) {
+// Asks each process not asked yet. One with no window stays unasked, for the
+// next tick: it may be on its way back to a restarted desktop. NEVER KILLED
+// for having none, since it may have something to save. Returns how many were
+// asked now.
+static int ask_pids(struct uapp *a, struct prog *p) {
     int asked = 0;
-    for (int i = 0; i < p->npid; i++) asked += uapp_request_close_pid(a, p->pid[i]) > 0;
-    // No window to ask: nothing it could be saving, and nothing else stops it.
-    if (!asked) for (int i = 0; i < p->npid; i++) sys_kill(p->pid[i], SIGTERM);
+    for (int i = p->nasked; i < p->npid; i++) {
+        int pid = p->pid[i], took = uapp_request_close_pid(a, pid) > 0;
+        if (!took && alive(pid)) {
+            if (!p->said_none++) ulogf("updates: %s (pid %d) has no window to ask yet\n", p->path, pid);
+            continue;
+        }
+        asked += took;
+        p->pid[i] = p->pid[p->nasked];
+        p->pid[p->nasked++] = pid;
+    }
+    return asked;
+}
+
+static void restart_app(struct uapp *a, struct prog *p) {
+    p->nasked = p->said_none = 0;
+    int asked = ask_pids(a, p);
     p->state = S_CLOSING;
     p->asked_ns = sys_monotonic_ns();
     ulogf("updates: restarting %s (%d process%s, %d asked)\n", p->path, p->npid,
@@ -228,7 +247,10 @@ void stale_restart_all(struct uapp *a) {
         if (g_prog[i].kind != K_DESKTOP) continue;
         int ok = leave(uleave_restart_desktop, "desktop restart");
         g_owed_until = sys_monotonic_ns() + OWED_NS;
-        for (int k = 0; k < g_nprog; k++) g_prog[k].owed = ok && g_prog[k].kind == K_APP;
+        for (int k = 0; k < g_nprog; k++) {
+            g_prog[k].owed = ok && g_prog[k].kind == K_APP;
+            g_prog[k].nasked = g_prog[k].said_none = 0;
+        }
         return;
     }
     for (int i = 0; i < g_nprog; i++)
@@ -237,8 +259,6 @@ void stale_restart_all(struct uapp *a) {
 }
 
 // The apps owed a restart, each asked once its window is on the new desktop.
-// ASKED AND NEVER KILLED: one with no window yet is on its way back, and may
-// have something to save.
 static void ask_owed(struct uapp *a, unsigned long long now) {
     for (int i = 0; i < g_nprog; i++)
         for (int k = 0; g_prog[i].kind == K_DESKTOP && k < g_prog[i].npid; k++)
@@ -246,9 +266,8 @@ static void ask_owed(struct uapp *a, unsigned long long now) {
     for (int i = 0; i < g_nprog; i++) {
         struct prog *p = &g_prog[i];
         if (!p->owed) continue;
-        int asked = 0;
-        for (int k = 0; k < p->npid; k++) asked += uapp_request_close_pid(a, p->pid[k]) > 0;
-        if (!asked) continue;
+        int asked = ask_pids(a, p);
+        if (!p->nasked) continue;
         p->owed = 0;
         p->state = S_CLOSING;
         p->asked_ns = now;
@@ -270,6 +289,7 @@ int stale_tick(struct uapp *a) {
     for (int i = 0; i < g_nprog; i++) {
         struct prog *p = &g_prog[i];
         if (p->state != S_CLOSING) continue;
+        if (ask_pids(a, p)) p->asked_ns = now;   // another of its windows is back
         int left = 0;
         for (int k = 0; k < p->npid; k++) left += alive(p->pid[k]);
         if (left) {

@@ -81,7 +81,7 @@ struct published {
 };
 static struct published g_pub[FONT_SHM_SLOT_COUNT];
 
-// The beacon: one page, created once, written IN PLACE. It is how a
+// The beacon: one page, created once per fontd, written IN PLACE. It is how a
 // client notices a republish at all -- see abi/font_shm.h on why the
 // atlas objects themselves cannot say.
 static struct font_beacon *g_beacon;
@@ -98,6 +98,7 @@ static void beacon_init(void) {
     g_beacon = (struct font_beacon *)p;
     g_beacon->generation = 0;
     g_beacon->scale_pct = 100;
+    g_beacon->server = (uint32_t)sys_getpid();
     g_beacon->magic = FONT_BEACON_MAGIC;
 }
 
@@ -443,7 +444,9 @@ int main(void) {
 
     beacon_init();
     int mask = settings_changed();
-    if (mask || g_scale_moved) publish_and_bump(mask);
+    publish_and_bump(mask);
+    // Nothing to publish is an answer too: a generation of 0 says "not yet".
+    if (!g_generation) { g_generation = 1; beacon_bump(); }
 
     // READY EVEN WITH NOTHING PUBLISHED. A machine whose face is
     // `builtin`, or whose font file is missing, still has a working

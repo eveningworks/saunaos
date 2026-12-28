@@ -685,8 +685,10 @@ struct win_event {
                            // place that arithmetic is written down.
 
 #define WIN_REQ_CLOSE_PID  12 // a: the pid whose window(s) should be
-                           // ASKED to close. Returns 1 if at least one
-                           // window was asked, 0 if that pid has none.
+                           // ASKED to close. With `b` 1 it is answered:
+                           // `a`, how many were asked, 0 if that pid has
+                           // none. 0 from an app older than the answer,
+                           // whose next call would take it for its own.
                            //
                            // Task Manager's "End Task": the polite half
                            // of ending a process, as against SYS_KILL's

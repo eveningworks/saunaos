@@ -464,8 +464,9 @@ this the obvious way), not from how much history it accumulated.
   twice. A 1 px STROKE stays 1 px (the window frame, a control's
   border). A ring-3 setting reaches no client by the kernel, so the WM
   sends `WIN_EV_FONT` itself when its `ugfx_font_recheck()` sees the
-  scale move -- after fontd has republished -- re-reads the taskbar's
-  height, the cursor set and the desktop's icons, and grows every normal
+  scale move, or another fontd in the old one's place
+  (`ugfx_font_relook()`) -- after fontd has republished -- re-reads the
+  taskbar's height, the cursor set and the desktop's icons, and grows every normal
   window by new/old (`wm_scale_changed()`). `uapp` rechecks on that event as
   well as on its tick: the desktop shell has no tick, and drew every
   `ugfx_px()` at the old scale until the next sign-in.

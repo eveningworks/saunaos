@@ -1704,6 +1704,7 @@ void wm_run(void) {
         static int last_scale;
         if (!last_scale) last_scale = ugfx_scale_pct();
         struct wm_chrome_size chrome = wm_chrome_size();
+        ugfx_font_relook();   // a font service started again
         if (ugfx_font_recheck()) {
             // The same job WIN_EV_FONT does: everything this compositor
             // draws is derived from the cell FRESH each frame, so one

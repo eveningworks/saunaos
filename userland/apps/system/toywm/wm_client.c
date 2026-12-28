@@ -1248,7 +1248,7 @@ int wm_end_task(int pid) {
     int n = 0;
     for (int i = 0; i < window_count; i++)
         n += windows[i]->client_pid == pid && !windows[i]->popup;   // a menu: nothing to ask
-    if (n == 0) { wm_logf("wm: end task pid %d: asked 0 window(s)\n", pid); return 0; }
+    if (n == 0) return 0;   // not logged: a caller may ask until there is one
     uint32_t *seq = malloc((size_t)n * sizeof *seq);
     if (!seq) return 0;
     int k = 0;
@@ -2164,8 +2164,15 @@ static void req_close_pid(int from, struct wmchan_msg *m) {
     // NOT about the sender's own window: it names another
     // process. Unprivileged, as it was through the kernel, and
     // strictly weaker than SYS_KILL -- every window it reaches
-    // is ASKED, and may refuse.
-    wm_end_task(m->a);
+    // is ASKED, and may refuse. Answered, if `b` says so, with how
+    // many it asked: 0 is an app whose window is not on this desktop yet.
+    int asked = wm_end_task(m->a);
+    if (!m->b) return;
+    struct wmchan_msg r;
+    k_memset(&r, 0, sizeof r);
+    r.type = WIN_REQ_CLOSE_PID;
+    r.a = asked;
+    uchan_server_reply(&g_chan, from, &r, sizeof r);
 }
 
 // one-way: nothing is sent back

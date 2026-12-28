@@ -712,17 +712,13 @@ int uapp_set_title(struct uapp *a, const char *title) {
 // wm_request_close() for all of them. sys_kill() is the half that
 // cannot be refused.
 //
-// Returns 1 if at least one window was asked, 0 if that pid has none
-// (a process with no window is not an error -- it simply cannot be
-// asked this way, and the caller should say so rather than appear to
-// have done something).
+// Returns how many windows were asked, 0 if that pid has none (a process
+// with no window is not an error -- it simply cannot be asked this way,
+// and the caller should say so rather than appear to have done
+// something), or -1 with no answer from the desktop.
 int uapp_request_close_pid(struct uapp *a, int pid) {
     (void)a; // not about this app's own window
-    // FIRE AND FORGET, so the 1 here means "asked", not "a window was
-    // found" -- the compositor owns the list and this side cannot see
-    // it. The caller reports the ask; Task Manager's own list is what
-    // tells the user whether anything went.
-    return wmchan_send(WIN_REQ_CLOSE_PID, 0, pid, 0, 0, 0);
+    return wmchan_call(WIN_REQ_CLOSE_PID, 0, pid, 1, 0, 0, -1);
 }
 
 // --- public: drawing --------------------------------------------------
@@ -1203,7 +1199,9 @@ static void dispatch(struct uapp *a, const struct win_event *in) {
         // gives it, and for the same reason: an app that has never heard
         // of the thing should still behave correctly when it happens.
         // RECHECKED, not only re-mapped: the scale is taken with it, and a
-        // program with no tick (the desktop shell) asks nowhere else.
+        // program with no tick (the desktop shell) asks nowhere else. By
+        // name first: the font service may be another one than it was.
+        ugfx_font_relook();
         if (!ugfx_font_recheck()) ugfx_font_init();
         if (d->layout) uui_layout_run(d->layout, 0, 0, a->w, a->h);
         // AFTER the re-map and the re-layout, never before: an app's

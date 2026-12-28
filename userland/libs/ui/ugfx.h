@@ -300,6 +300,12 @@ int ugfx_font_init(void);
 // app may ask every frame; uapp does. See abi/font_shm.h's beacon.
 int ugfx_font_recheck(void);
 
+// The beacon looked for again BY NAME, for a font service that was started
+// again since; the next ugfx_font_recheck() then answers 1. Costs a read
+// while no shm name has moved. The compositor's, every frame, and uapp's on
+// the WIN_EV_FONT it sends.
+void ugfx_font_relook(void);
+
 // The face /bin/fontd published for the session's regular UI font, or
 // NULL when this client draws the kernel's baked tables instead (no
 // fontd, or a `builtin` face). /bin/font uses it to tell "different

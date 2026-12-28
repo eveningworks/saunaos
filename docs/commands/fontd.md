@@ -59,6 +59,10 @@ The generation is bumped once every weight of a republish is in place
 (and when a family goes `builtin`); a client re-maps when it sees it
 move, so it is what anything waiting on a font change should wait on.
 
+**Started again** (after a crash, or `service stop fontd` and `service
+start fontd`), it is taken up by the desktop and every open window once it
+has published; until then they keep drawing with the fonts they had.
+
 A PIXEL FONT -- a face whose file says it was drawn for one size -- is
 drawn at that size and never smoothed. Its other
 sizes are files of their own, `/usr/share/fonts/strikes/<face>-<px>.ttf`, and

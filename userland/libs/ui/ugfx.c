@@ -10,6 +10,7 @@
 #include "font_ttf.h" // font_ttf_slot(): the slot layout both rings share
 #include "base/ulog.h"  // which source a client got its glyphs from
 #include "ui/ugfx_glyph.h" // characters past the atlas
+#include "base/uchange.h"    // has an shm name moved: another font service
 #include "base/uemoji.h"     // which of them are drawn as emoji
 #include "kgrapheme.h"       // which characters of a cluster are marks
 #include "font_face.h" // FONT_BOLD_SUFFIX: the file a bold slot came from
@@ -426,19 +427,52 @@ static void fontd_unmap(int slot) {
 // mmap start failing (see fontd_unmap below).
 #define MAP_BAD(p) ((p) == 0 || (p) == (void *)(intptr_t)-1)
 
-static void beacon_map(void) {
-    if (g_beacon) return;
+// 0 for none, with *unready set when there is one that is still being made.
+static const struct font_beacon *beacon_open(int *unready) {
+    *unready = 0;
     int fd = sys_shm_open(FONT_BEACON_NAME, 0, 0);
-    if (fd < 0) return;
+    if (fd < 0) return 0;
     void *p = sys_mmap(0, sizeof(struct font_beacon), SYS_PROT_READ,
                        SYS_MAP_SHARED, fd, 0);
     sys_close(fd);
-    if (MAP_BAD(p)) return;
+    if (MAP_BAD(p)) return 0;
     const struct font_beacon *b = (const struct font_beacon *)p;
-    if (b->magic != FONT_BEACON_MAGIC) { sys_munmap(p, sizeof *b); return; }
-    g_beacon = b;
-    g_seen_beacon = b->generation;
+    if (b->magic != FONT_BEACON_MAGIC) { sys_munmap(p, sizeof *b); *unready = 1; return 0; }
+    return b;
+}
+
+static void beacon_unmap(const struct font_beacon *b) { sys_munmap((void *)(uintptr_t)b, sizeof *b); }
+
+static void beacon_map(void) {
+    int unready;
+    if (g_beacon || !(g_beacon = beacon_open(&unready))) return;
+    g_seen_beacon = g_beacon->generation;
     g_scale = beacon_scale();
+}
+
+// Another fontd's beacon, held until it has published: taken at once, its
+// atlases are not there yet and everything would draw in the baked font.
+static const struct font_beacon *g_next;
+static int g_beacon_new;      // taken since the last recheck
+
+void ugfx_font_relook(void) {
+    static uint32_t looked;   // uchange_shm() at the last look by name
+    if (!g_beacon) return;    // ugfx_font_recheck() finds the first
+    uint32_t names = uchange_shm();
+    if (names != looked) {
+        int unready;
+        const struct font_beacon *b = beacon_open(&unready);
+        if (!unready) looked = names;
+        if (b && b->server != (g_next ? g_next : g_beacon)->server) {
+            if (g_next) beacon_unmap(g_next);
+            g_next = b;
+        } else if (b) beacon_unmap(b);
+    }
+    if (!g_next || !*(const volatile uint32_t *)&g_next->generation) return;
+    beacon_unmap(g_beacon);
+    g_beacon = g_next;
+    g_next = 0;
+    g_beacon_new = 1;
 }
 
 static int map_fontd_font(int slot, struct ugfx_font *out) {
@@ -610,8 +644,10 @@ int ugfx_font_recheck(void) {
     beacon_map();
     if (!g_beacon) return 0;
     // A SCALE CHANGE IS A CHANGE even where no atlas moved (a `builtin`
-    // face publishes none): every fixed measure moved with it.
-    if (beacon_scale() != g_scale) {
+    // face publishes none): every fixed measure moved with it. So is another
+    // font service, whose generations count from the start again.
+    if (g_beacon_new || beacon_scale() != g_scale) {
+        g_beacon_new = 0;
         g_scale = beacon_scale();
         g_seen_beacon = g_beacon->generation;
         g_tried_gen = g_beacon->generation;

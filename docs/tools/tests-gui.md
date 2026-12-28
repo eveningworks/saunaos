@@ -2003,7 +2003,9 @@ from the default (a sound card, a USB mouse, `--reboot`).
   goes back to `auto` under it (red without `slot_size_follow()`); Text size at
   150% makes `diag font`'s line taller and leaves the taskbar; back at 100% the taskbar is 48,
   the window its old size (or two thirds of a height the work area cut)
-  and the title bar exactly what it was. Positive controls (both at
+  and the title bar exactly what it was. **fontd started again** is still
+  followed, by the taskbar and by the open Notepad's own toolbar (red
+  without `ugfx_font_relook()`). Positive controls (both at
   once): `read_height()` without `ugfx_px()` reddens the 150% taskbar
   checks; `wm_scale_changed()` doing nothing reddens the window's growth
   and its round trip. In `gui_regress.py`.
@@ -3122,6 +3124,8 @@ from the default (a sound card, a USB mouse, `--reboot`).
   **Restart all**: the desktop's file and Notepad's both replaced while they
   run, one press; the desktop restarts with the page still open, and then
   Notepad, which outlived it as init's child and is asked, never killed.
+  Notepad is held with SIGSTOP until the page has asked for a window that is
+  not there yet, so an app that comes back late is tried every run.
 - **`taskmgr_test.py`** -- the ring-3 Task Manager's three pages: the
   Processes table in its Grouped, Tree and List views (the ORDER each
   gives, read from the app's `taskmgr: order` line), sorting, folding a

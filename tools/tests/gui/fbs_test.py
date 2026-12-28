@@ -239,10 +239,10 @@ def main():
         check("a new resolution alone leaves the size as it was", dbg.state()["taskbar_h"] == 48,
               str(dbg.state()["taskbar_h"]))
         restart_fontd(dbg)
-        # The service is asked, not the taskbar: a program that was already running
-        # keeps the stopped service's beacon (docs/roadmap/bugs.md).
         check("the font service started at 1920x1080 picks 125%",
               poll(lambda: drawn_size(dbg) == "125" or None, 20), drawn_size(dbg))
+        check("...and the desktop already running takes it",
+              poll(lambda: dbg.state()["taskbar_h"] == 60 or None, 20), str(dbg.state()["taskbar_h"]))
         sh(dbg, "fbs again")
         dbg.send(f"sh spawn {WIZARD} --boot")
         if check("at 1920x1080 the wizard opens again", wait_window(dbg, True)):

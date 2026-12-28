@@ -4,17 +4,9 @@ Each entry of [bugs.md](bugs.md) longer than a line, in full, under a heading th
 title -- the list stays one line an entry (`check_docs.py` caps it), the evidence lives here.
 An entry deleted from the list (fixed, or its cause found) takes its block with it.
 
-### RESTART ALL CAN LEAVE AN APP ON ITS OLD VERSION: IT IS ASKED TO CLOSE BEFORE ITS WINDOW IS BACK
-
-Software > Updates > Restart all restarts the desktop, then the apps that outlived it. `ask_owed()` (`software_stale.c`) means to ask each one "once its window is on the new desktop" and tries again while nobody was asked -- but `uapp_request_close_pid()` answers 1 for "sent", never "a window was found". Asked too early, the compositor logs `wm: end task pid 69: asked 0 window(s)`, Software takes it as asked, waits five seconds and says the app is still open. Seen with eight guests running side by side; two runs alone passed. A fix needs the compositor's answer: the number of windows asked, or a request that waits for the window.
-
 ### A STACKED SEGMENTED ROW IN AN OPTIONS PAGE RUNS PAST ITS CARD'S RIGHT PADDING
 
 Seen 2026-12-19 while adding the Terminal's Bell (`terminal.ui`, Options > Shell and tabs) with the labels "Taskbar, when not looking", "Taskbar and a flash of the window" and "Off": the row stacked under its caption, and the segmented control, each segment as wide as the widest label (`snug` off), ran to x 1008 in a card whose inner edge is x 993 (a 971 px window at 1280x720). Shorter labels were shipped instead; the layout itself still lets a stacked control be wider than the card's inner width. Not yet traced to `uui_prefs` or `uui_setting_row`.
-
-### A RESTARTED fontd IS NOT NOTICED BY PROGRAMS ALREADY RUNNING, THE COMPOSITOR INCLUDED
-
-**A RESTARTED fontd IS NOT NOTICED BY PROGRAMS ALREADY RUNNING, THE COMPOSITOR INCLUDED** (2026-12-25, every time): `service stop fontd`, `service start fontd` (or a crash init restarts it from), then change Size: new programs follow, the taskbar and every open window keep the old text and size until the next sign-in. `beacon_init()` (`fontd.c`) unlinks the font beacon and makes another, and a client's `beacon_map()` (`ugfx.c`) maps it once and keeps it. The old page is the stopped service's, so nothing can be written there to say so; the client would have to look again -- on init's word that the service came back, or by the object's unlinked state. Seen by `fbs_test.py`, which asks `diag font` instead of the taskbar for this reason. Read in the code, not measured on an earlier commit.
 
 ### THE DEBUG CONSOLE'S `spawn` CAN HANG THE MACHINE WHILE PROCESSES QUEUE ON THE ROOT MOUNT'S LOCK
 
