@@ -158,6 +158,28 @@ __attribute__((noinline)) static void keeps_file(void) {
           "cp -p keeps the date to the nanosecond, the mode and the owner");
 }
 
+// touch's -d, -r and -c, and that an option is never taken for a file's
+// name: `touch --help` once made a file called --help.
+__attribute__((noinline)) static void touches(void) {
+    int code = run(A("touch", "-d", "2001-09-09T01:46:40Z", "t1"));
+    CHECK(code == 0 && old("t1") && at("t1").st_mtim.tv_nsec == 0, "touch -d creates a file with that date");
+    age("t1");
+    code = run(A("touch", "-r", "t1", "t2"));
+    CHECK(code == 0 && old("t2") && at("t2").st_mtim.tv_nsec == OLD_NS, "touch -r gives another file's date, to the nanosecond");
+    code = run(A("touch", "t2"));
+    CHECK(code == 0 && at("t2").st_mtime > OLD, "a plain touch dates a file now");
+    code = run(A("touch", "-c", "t3"));
+    CHECK(code == 0 && access("t3", F_OK) != 0, "touch -c creates nothing");
+    code = run(A("touch", "-d", "soon", "t3"));
+    CHECK(code == 1 && strstr(g_err, "invalid date 'soon'") && access("t3", F_OK) != 0, "a date it cannot read is refused, and nothing made");
+    code = run(A("touch", "--help"));
+    CHECK(code == 0 && strstr(g_out, "Usage: touch") && access("--help", F_OK) != 0, "touch --help is the help, not a file");
+    code = run(A("touch", "-z", "t3"));
+    CHECK(code == 2 && access("-z", F_OK) != 0 && access("t3", F_OK) != 0, "an unknown option is refused, and nothing made");
+    code = run(A("touch", "--", "-z"));
+    CHECK(code == 0 && access("-z", F_OK) == 0, "after -- a name may start with a dash");
+}
+
 // On the disk: a RAM disk has no hard links.
 #define T "/var/tmp/filecmd.d"
 
@@ -326,6 +348,7 @@ int main(void) {
     if (chdir(g_dir) != 0) { utest_check(0, "a folder to work in"); return utest_end(); }
     copies();
     keeps_file();
+    touches();
     keeps_fat();
     keeps_tree();
     keeps_not_mine();
