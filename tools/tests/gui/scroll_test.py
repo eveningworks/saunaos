@@ -54,10 +54,11 @@ PROGRAMS = 60
 FOLDER = "/home/user/w16many"
 
 
-def thumb(im, wx, wy, ww, wh):
+def thumb(im, wx, wy, ww, wh, inset=7):
     """(top, bottom) of the scrollbar thumb at the right edge of the widget's rect, or None. The column's commonest
-    colour is the ground; the thumb is the longest run of anything clearly different."""
-    x = min(wx + ww - 7, im.width - 1)      # inside the handle, which stands clear of the edge
+    colour is the ground; the thumb is the longest run of anything clearly different. `inset`: how far in from the
+    edge to look -- inside the handle, which stands clear of it; 2 for a FLOATING bar's thin line, flush with it."""
+    x = min(wx + ww - inset, im.width - 1)
     col = [im.getpixel((x, y)) for y in range(wy, min(wy + wh, im.height))]
     ground = Counter(col).most_common(1)[0][0]
     best = None

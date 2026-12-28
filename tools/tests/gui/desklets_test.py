@@ -371,9 +371,10 @@ def run(dbg, qmp, res, tmp):
     dl = me()
     pts = [(dl["x"] + MARGIN + dx, dl["y"] + MARGIN + dy)
            for dy in range(10, dl["h"] - 2 * MARGIN - 10, 12) for dx in range(10, dl["w"] - 2 * MARGIN - 10, 12)]
-    def uncovered(np):
+    def uncovered(np, edge=16):   # clear of the border too: a press just outside it takes the resize edge
         return [(x, y) for x, y in pts
-                if not (np["x"] <= x < np["x"] + np["w"] and np["y"] <= y < np["y"] + np["h"])]
+                if not (np["x"] - edge <= x < np["x"] + np["w"] + edge and
+                        np["y"] - edge <= y < np["y"] + np["h"] + edge)]
     free = uncovered(np)
     if not free:   # a big screen's Notepad covers it all: dragged aside by its title bar
         tx, ty = np["x"] + 200, np["y"] + 10

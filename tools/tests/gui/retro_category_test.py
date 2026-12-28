@@ -392,13 +392,13 @@ def main():
     win = open_launcher(dbg)
     w = dbg.widgets(TITLE).get("folders") if win else None
     sx, sy, ww, wh = (w["screen"]["x"], w["screen"]["y"], w["w"], w["h"]) if w else (0, 0, 0, 0)
-    top = thumb(shot(qmp, args.tmp), sx, sy, ww - BAR_IN, wh) if w else None
+    top = thumb(shot(qmp, args.tmp), sx, sy, ww - BAR_IN, wh, inset=2) if w else None
     if res.check(f"{MANY} folders give the sidebar a thumb to drag", top is not None, f"widget {w}"):
         n = count(dbg, "folder:")
         bx, y0 = sx + ww - 2 - BAR_IN, sy + (top[0] + top[1]) // 2
         dbg.drag(bx, y0, bx, y0 + wh // 2, steps=DRAG_STEPS)
         moved = lambda t: t is not None and t[0] > top[0] + 20   # noqa: E731
-        mid = poll(lambda: moved(thumb(shot(qmp, args.tmp), sx, sy, ww - BAR_IN, wh)), 6, 0.3)
+        mid = poll(lambda: moved(thumb(shot(qmp, args.tmp), sx, sy, ww - BAR_IN, wh, inset=2)), 6, 0.3)
         res.check("dragging the sidebar's thumb scrolls it", mid, f"{top} -> no move")
         relisted = count(dbg, "folder:") - n
         res.check(f"...and its {DRAG_STEPS} motions list the folder again at most at the press and the release",

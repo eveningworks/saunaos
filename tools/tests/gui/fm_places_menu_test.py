@@ -312,7 +312,8 @@ def run(dbg, qmp, res, positive_control):
         x, y, w, h = (int(v) for v in bar[-1])   # content-relative
         im = Image.open(shot).convert("RGB")
         cy = pw["content"]["y"] + y + h // 2
-        first = im.getpixel((pw["content"]["x"] + x + 3, cy))
+        # The largest folder's blue, anywhere in the first few pixels: a small one is a 2 px sliver, then a gap.
+        first = max((im.getpixel((pw["content"]["x"] + x + i, cy)) for i in range(8)), key=lambda p: p[2] - p[0])
         last = im.getpixel((pw["content"]["x"] + x + w - w // 8, cy))
     res.check("Properties on System is the volume page, its bar drawn: a folder's colour, then the pale free part",
               pw is not None and "properties: volume / local" in logs
