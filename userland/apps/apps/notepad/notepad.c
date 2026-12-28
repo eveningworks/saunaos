@@ -918,7 +918,7 @@ static void status_panes(int cw) {
         if (wide >= 82) pane(g_tabw, 6);
     }
     pane(g_eol, 5);
-    if (wide >= 60) pane(g_zoom, 7);   // clear of the resize grip
+    if (wide >= 60) pane(g_zoom, 5);
 }
 
 static int font_px(void) { return g_conf.font_size ? g_conf.font_size : ugfx_font_session_px(); }

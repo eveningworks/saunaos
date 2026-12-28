@@ -17,7 +17,7 @@ enum wm_stage {
     WMS_ICONS,     // the desktop's icon grid over it
     WMS_SHADOW,
     WMS_GLASS,     // blur and tint behind see-through surfaces
-    WMS_CHROME,    // title bars, frames, corners, the resize grip
+    WMS_CHROME,    // title bars, frames, corners
     WMS_CLIENT,    // a window's own pixels blitted from its buffer
     WMS_TASKBAR,
     WMS_OVERLAY,   // the Start menu, flyouts, menus, animations, a drag's ghost

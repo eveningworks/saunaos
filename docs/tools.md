@@ -262,7 +262,7 @@ Full entries: [`docs/tools/tests-gui.md`](tools/tests-gui.md).
 - `recent_gui_test.py` -- Recent in the File Manager (base/urecent.h, fm_recent.c), checked
 - `remote_apply_test.py` -- remote desktop is asked for once per Apply (users D3b2a)
 - `rename_gui_test.py` -- Rename many in the File Manager (base/urename.h, ui/uui_renamer.h),
-- `resize_edges_test.py` -- Resize a window from all EIGHT edges and corners, not just the grip
+- `resize_edges_test.py` -- Resize a window from all EIGHT edges and corners, and draw nothing on them
 - `resize_stride_test.py` -- a resized window is composited at the
 - `retro_cache_test.py` -- Retro Launcher keeps w16's answers: a second start asks w16 nothing, and the sidebar does not move
 - `retro_category_test.py` -- Retro Launcher's sidebar: one row per game, categories over them, and the names shown

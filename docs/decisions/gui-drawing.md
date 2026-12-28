@@ -207,7 +207,7 @@ window's content with the frame's damage box) was written against the
 words, not the behaviour, so a frame whose damage grazed a window's
 border without reaching its content handed that app's `on_draw()` an
 UNCLIPPED screen. That was the damage sweep's long-standing "20 px"
-violation (the resize grip buried by a clock-tick frame) and the
+violation (the resize dots of the time buried by a clock-tick frame) and the
 intermittent 76k-px resize one; the recorded known-issue's own probe
 detail turned out to be wrong, a fresh reminder to measure before
 fixing. The rule worth keeping: the two states are different operations

@@ -328,7 +328,7 @@ this the obvious way), not from how much history it accumulated.
   neither KWin nor Mutter has a fixed cap. `WIN_CLIENT_MAX_W/H`
   (`abi/win_proto.h`) bites only when the display cannot be asked, and
   must equal `DISPLAY_MAX_W/H` (`kernel/drivers/display/display.c`): a
-  cap below the screen breaks maximize and the resize grip SILENTLY --
+  cap below the screen breaks maximize and resizing SILENTLY --
   full-size chrome around a stale buffer, nothing logged. It was
   1920x1080 until 2026-10-04 for a contiguity reason that had gone on
   2026-09-08 (buffers are shm objects), and a 2560x1440 desktop hit it.

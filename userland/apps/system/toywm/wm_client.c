@@ -1198,7 +1198,7 @@ static void on_window_hints(int pid, uint32_t id, unsigned flags, int min_w, int
         if (w->y < wa.y) w->y = wa.y;
     }
 
-    // The resize grip appears or disappears with this, so the chrome
+    // Maximize greys or comes back with this, so the chrome
     // has to be repainted -- the frame only, not the content.
     wm_damage_window_rect(windows[idx]->x, windows[idx]->y, windows[idx]->w, windows[idx]->h);
     WM_REDRAW();

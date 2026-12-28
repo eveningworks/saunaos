@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Resize a window from all EIGHT edges and corners, not just the grip.
+"""Resize a window from all EIGHT edges and corners, and draw nothing on them.
 
 **WHAT A BROKEN VERSION STILL PASSES, and why this asserts geometry
 rather than "it resized".** Until 2026-09-16 only the right and bottom
@@ -26,7 +26,9 @@ RUNNER = {"name": "resizeedges", "covers": "all eight resize edges, and their cu
 import argparse
 import os
 import sys
+import tempfile
 
+from PIL import Image
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../lib"))
 import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
@@ -246,6 +248,32 @@ def check_band_is_bounded(con, qmp, failures):
                         f"expected {DebugConsole.CURSOR_H}")
 
 
+def check_corner_is_the_apps(con, qmp, failures):
+    """Nothing of the WM's is drawn on the content in the bottom-right corner.
+
+    Six dots stood there until 2026-12-28, over whatever the app had put
+    in its corner (a scroll bar, a status bar's last pane). The client
+    fills its window with one colour, so its corner is that colour -- the
+    sampled square starts 4 px in, clear of the frame and the rounding.
+    """
+    w = reset_window(con, qmp)
+    if w is None:
+        failures.append("corner: no window")
+        return
+    con.warp_cursor(qmp, 5, 5)
+    with tempfile.TemporaryDirectory() as tmp:
+        shot = os.path.join(tmp, "corner.png")
+        qmp.screenshot(shot)
+        im = Image.open(shot).convert("RGB")
+    right, bottom = w["x"] + w["w"] - 1, w["y"] + w["h"] - 1
+    ground = im.getpixel((right - 40, bottom - 40))
+    marks = [(dx, dy) for dy in range(4, 16) for dx in range(4, 16)
+             if im.getpixel((right - dx, bottom - dy)) != ground]
+    if marks:
+        failures.append(f"corner: {len(marks)} pixels are not the app's {ground}, "
+                        f"the first {marks[0]} px in from the corner")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -270,6 +298,7 @@ def main():
             run_case(con, qmp, case, failures, args.positive_control)
         check_titlebar_still_drags(con, qmp, failures)
         check_band_is_bounded(con, qmp, failures)
+        check_corner_is_the_apps(con, qmp, failures)
     finally:
         con.close()
 
@@ -279,7 +308,7 @@ def main():
             print("  " + f)
         return 1
     print(f"resize_edges_test: PASS -- all {len(CASES)} directions resize, "
-          f"show the right cursor, and leave the title bar draggable")
+          f"show the right cursor, leave the title bar draggable and the corner the app's")
     return 0
 
 

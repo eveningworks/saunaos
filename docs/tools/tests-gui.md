@@ -3200,7 +3200,8 @@ from the default (a sound card, a USB mouse, `--reboot`).
   disabled a brand-new window is frontmost too, so the title-only
   version of that check stayed green through the positive control.
 - **`resize_edges_test.py`** -- a window resizes from all EIGHT edges
-  and corners, and each one shows the right cursor. 8 cases, each
+  and corners, each one shows the right cursor, and the bottom-right
+  corner's pixels are the app's own. 8 cases, each
   naming the dimensions that must CHANGE *and* the ones that must be
   ANCHORED -- the second half is what has teeth, because pinning the
   wrong corner moves a window without resizing it and looks almost

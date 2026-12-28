@@ -1854,7 +1854,7 @@ there first.
 **Modality is a press redirect, not a disabled window.** Win32 disables
 the owner HWND; here `wm_dialog_blocker()` is asked at the top of the
 window walk in `wm_handle_left_click()` and the dialog is raised
-instead. One place, so the title bar, the resize grip and the content
+instead. One place, so the title bar, the resize edges and the content
 are all covered by the same answer -- and a window that could be dragged
 away from its own modal is how the two end up on opposite sides of the
 screen with nothing to say they are related.

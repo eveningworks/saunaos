@@ -1309,29 +1309,6 @@ static void draw_window_chrome(struct window *win, int idx, int focused) {
                          title_btn_state(k, is_armed, is_hovered), k == 1 && !can_resize);
 }
 
-// Resize grip hint in the bottom-right corner -- drawn AFTER the
-// content (paint_window()), not in draw_window_chrome(): its pixels sit
-// inside the content area, which the client's blit would cover. Not
-// shown when maximized or when the window isn't resizable.
-// A DIAGONAL OF DOTS, six of them in a 3-2-1 triangle stepping up from
-// the corner -- the macOS and GTK grip. It replaced an L of two solid
-// bars, which read as half a crosshair: two axis-aligned strokes say
-// "here is a corner", and a corner is not what the control does. The
-// diagonal says which way to drag, which is the whole message.
-//
-// **DOTS RATHER THAN SOLID DIAGONAL LINES**, and that is the reason it
-// survives at this size. A 1px diagonal on an unantialiased raster is a
-// staircase, and three of them next to a scrollbar's down-arrow -- which
-// sits directly above this on any scrollable window -- read as a smudge
-// competing with a control. Discrete dots read as TEXTURE, which is
-// what a grip should be: findable when looked for, invisible when not.
-#define GRIP_DOT   2   // px, square
-#define GRIP_STEP  3   // px between dot origins -- one clear pixel between
-#define GRIP_INSET 3   // px from the frame's outer edge to the first dot
-#define GRIP_ROWS  3
-
-static void draw_resize_grip(const struct window *win);
-
 void wm_render_window_into(struct ugfx_surface *dst, struct window *ghost, int focused) {
     g_wm_surface_override = dst;
     ugfx_clear_clip_rect(dst);
@@ -1339,32 +1316,7 @@ void wm_render_window_into(struct ugfx_surface *dst, struct window *ghost, int f
     if (wm_client_is_client_window(ghost) && ghost->client_buf)
         ugfx_blit(dst, window_content_x(ghost), window_content_y(ghost),
                   ghost->client_w, ghost->client_h, ghost->client_buf, ghost->client_w);
-    draw_resize_grip(ghost);
     g_wm_surface_override = 0;
-}
-
-static void draw_resize_grip(const struct window *win) {
-    if (win->state == WIN_MAXIMIZED) return;
-    if (!win->resizable || win->no_decor) return;   // a client's own frame has its own
-    if (wm_frame_w(win) > 1) return;                // a border wide enough to take hold of
-
-    // The corner the dots are anchored to. Everything below counts
-    // INWARD from here, so the shape cannot drift off the frame when a
-    // window is at the screen edge.
-    int right = win->x + win->w - GRIP_INSET - GRIP_DOT;
-    int bottom = win->y + win->h - GRIP_INSET - GRIP_DOT;
-
-    for (int row = 0; row < GRIP_ROWS; row++) {
-        // Row 0 is the bottom one and is the longest: the triangle's
-        // hypotenuse runs from bottom-left to top-right, which is the
-        // direction the drag goes.
-        for (int col = 0; col + row < GRIP_ROWS; col++) {
-            ugfx_fill_rect(wm_surface(),
-                           right - col * GRIP_STEP,
-                           bottom - row * GRIP_STEP,
-                           GRIP_DOT, GRIP_DOT, UTHEME_BORDER);
-        }
-    }
 }
 
 // One control's ground on the strip: rounded, and ringed by a 1px
@@ -1673,7 +1625,7 @@ static void clip_to_window_content(const struct window *w, int has_damage) {
 
 // Does this window's current rect overlap the accumulated damage box at
 // all? Used by wm_render_frame() (Phase 3, see docs/decisions.md) to
-// skip a whole window's chrome/on_draw()/resize-grip work, not just the
+// skip a whole window's chrome/on_draw() work, not just the
 // pixels it would have touched -- gfx_set_clip_rect() already drops
 // those pixel writes for free, but the CALLS themselves (an app's
 // on_draw() walking its own widgets/content) still cost real CPU even
@@ -1835,7 +1787,7 @@ int wm_desklet_covered(int i) {
 }
 
 // THE WINDOW'S PIXELS, under whatever clip is set: shadow, chrome,
-// content, grip and corners. draw_one_window() decides where.
+// content and corners. draw_one_window() decides where.
 static void paint_window(int i, int focus, int has_damage) {
     if (windows[i]->desklet) {
         // ARGB over the scene, blurred beneath when it asked -- the scene's
@@ -1845,7 +1797,7 @@ static void paint_window(int i, int focus, int has_damage) {
         return;
     }
     if (windows[i]->popup || windows[i]->fullscreen) {
-        // NO CHROME, NO CORNERS, NO GRIP.
+        // NO CHROME, NO CORNERS.
         // A menu's small shadow, under it (wm_shadow.h); a fullscreen
         // window has nothing beside it to shadow.
         if (windows[i]->popup && !windows[i]->no_decor) {
@@ -1895,15 +1847,14 @@ static void paint_window(int i, int focus, int has_damage) {
     if (wm_client_is_client_window(windows[i])) {
         // The client's pixels, blitted, clipped to the content area so a
         // client reporting a size larger than its window cannot paint
-        // over the chrome. The chrome and the grip are the WM's.
+        // over the chrome, which is the WM's.
         clip_to_window_content(windows[i], has_damage);
         wm_client_draw(windows[i]);
         apply_scene_clip(has_damage);
     }
-    draw_resize_grip(windows[i]); // after the content -- see its own comment
     if (alpha < 255)
         wm_glass_window_end(windows[i]->x, windows[i]->y, windows[i]->w, windows[i]->h, alpha);
-    corners_round(windows[i]);    // last: the arc cuts chrome, content and grip alike
+    corners_round(windows[i]);    // last: the arc cuts chrome and content alike
     // A window that cast no shadow cleared nothing of the record under
     // it (wm_shadow.h); a shadow cleared it already.
     if (!shadowed)

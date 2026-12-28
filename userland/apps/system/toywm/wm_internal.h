@@ -41,7 +41,7 @@ extern struct ugfx_surface *g_wm_surface_override;
 static inline struct ugfx_surface *wm_surface(void) {
     return g_wm_surface_override ? g_wm_surface_override : &g_wm_screen.back;
 }
-// Draws `ghost`'s chrome, content and grip into `dst` at the ghost's
+// Draws `ghost`'s chrome and content into `dst` at the ghost's
 // own x/y (0, 0 for a snapshot). wm_render.c.
 void wm_render_window_into(struct ugfx_surface *dst, struct window *ghost, int focused);
 
