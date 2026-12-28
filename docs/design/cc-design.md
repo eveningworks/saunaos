@@ -767,7 +767,10 @@ default, as on Linux; `-static-libstdc++ -static-libgcc` opts out, and
   `NOGPL=1`. A checkout with no toolchain builds no C++ program to need
   them.
 - **The compiler on the machine is unchanged**: stage 3 is configured
-  `--disable-shared`, so its `g++` links libstdc++ statically.
+  `--disable-shared`, so its `g++` links libstdc++ statically. The cross
+  build's libgcc keeps the unwinder in a `libgcc_eh.a` of its own, which such
+  a driver never names, so the native build merges it back into `libgcc.a`
+  (2026-12-28: until then a rebuilt compiler linked no C++ program).
 - **Tests**: `cross_gxx_test.py` checks the default build's `NEEDED`
   names both libraries and runs it, the `-static-libstdc++ -static-libgcc`
   build and the `-static` one on a guest, each line for line against the

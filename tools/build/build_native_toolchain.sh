@@ -127,7 +127,7 @@ want=$( {
     cat "$0" "$TC"/patches/binutils/*.patch "$TC"/patches/gcc/*.patch
     echo "${LIB_CONF[@]}" "${BINUTILS_CONF[@]}" "${GCC_CONF[@]}"
     cat "$CROSS/.saunaos-toolchain" 2>/dev/null || true
-    cat "$SYSROOT"/usr/lib/*.a "$SYSROOT"/usr/lib/*.o
+    cat "$SYSROOT"/usr/lib/libc*.a "$SYSROOT"/usr/lib/*.o   # all it links: a toolkit edit is not the compiler's
 } | sha256sum | cut -d' ' -f1)
 if [ $FORCE = 0 ] && [ -x "$OUT/usr/bin/gcc" ] && [ -f "$STAMP" ] &&
    [ "$(cat "$STAMP")" = "$want" ]; then
@@ -249,6 +249,15 @@ for f in "$CROSS/lib/gcc/$TARGET/$GCCVER"/*.a "$CROSS/lib/gcc/$TARGET/$GCCVER"/*
     [ -e "$f" ] && cp "$f" "$U/lib/gcc/$TARGET/$GCCVER/"
 done
 [ -f "$U/lib/gcc/$TARGET/$GCCVER/libgcc.a" ] || die "the cross prefix has no libgcc.a"
+# THE UNWINDER GOES BACK INTO libgcc.a: the cross GCC is built --enable-shared,
+# which moves it to libgcc_eh.a, and this one --disable-shared, whose driver
+# names -lgcc alone -- without it no C++ program links (_Unwind_Resume).
+if [ -f "$U/lib/gcc/$TARGET/$GCCVER/libgcc_eh.a" ]; then
+    (cd "$U/lib/gcc/$TARGET/$GCCVER" && printf '%s\n' "OPEN libgcc.a" "ADDLIB libgcc_eh.a" SAVE END |
+        "$CROSS/bin/$TARGET-ar" -M) || die "could not merge libgcc_eh.a into libgcc.a"
+fi
+"$CROSS/bin/$TARGET-nm" "$U/lib/gcc/$TARGET/$GCCVER/libgcc.a" 2>/dev/null | grep ' T _Unwind_Resume$' >/dev/null ||
+    die "libgcc.a has no unwinder: C++ programs would not link on the machine"
 for f in "$CROSS/$TARGET/lib"/*.a "$CROSS/$TARGET/lib"/*.modules.json; do
     [ -e "$f" ] && cp "$f" "$U/lib/"
 done

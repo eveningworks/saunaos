@@ -54,6 +54,10 @@ HEAD=$(git rev-parse HEAD)
 REMOTE=$(git ls-remote origin "refs/tags/$TAG^{}" | cut -f1)
 [ -n "$REMOTE" ] || die "origin has no $TAG (git push origin $TAG)"
 [ "$REMOTE" = "$HEAD" ] || die "origin's $TAG is $REMOTE, not HEAD"
+if [ -x toolchain/native/usr/bin/gcc ]; then
+    cmp -s toolchain/local/.saunaos-toolchain toolchain/native/.built-with ||
+        die "the compiler on the images is older than the cross toolchain (make native-toolchain, then rebuild the images)"
+fi
 BUILT=$(sed -n 's/^#define SAUNAOS_BUILD_ID "\(.*\)"$/\1/p' kernel/include/api/version.h)
 [ "$BUILT" = "$(git rev-parse --short HEAD)" ] ||
     die "the build is of $BUILT, not of HEAD ($(git rev-parse --short HEAD)) -- rebuild"

@@ -1368,6 +1368,14 @@ compiles on the machine and fails right after a libc fix should check
 this first: `ls -l toolchain/native/usr/bin/ar` older than
 `build/sysroot/usr/lib/libc.a` is the stale case.
 
+**The same goes for a toolchain patch**: `make toolchain` alone leaves the
+machine's compiler on the old one, and an image carried a compiler two
+days behind its cross twin from 2026-11-19 to 2026-12-28 (no heap
+trampolines, another canary). The seed step now warns, and
+`release_assets.sh` refuses, when `toolchain/native/.built-with` is not the
+cross toolchain's stamp. Run `make native-toolchain` after a patch: about
+14 minutes for both compilers, seconds when nothing changed.
+
 ## A LINK WITH `link.ld` OR `link-dyn.ld` PASSES `--eh-frame-hdr`, OR ITS PT_GNU_EH_FRAME POINTS AT ADDRESS 0
 
 Both scripts declare a `PT_GNU_EH_FRAME` (for `dl_iterate_phdr()` and an

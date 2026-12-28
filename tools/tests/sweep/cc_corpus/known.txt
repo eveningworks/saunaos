@@ -8,12 +8,6 @@
 # checked by the object comparison, not here.
 
 # -- built, and the test's own check fails ----------------------------------
-# Nested functions call through a trampoline on the stack, which is not
-# executable here.
-t_20000822-1  a nested function's trampoline runs on the non-executable stack
-t_nestfunc-3  a nested function's trampoline runs on the non-executable stack
-t_nestfunc-5  a nested function's trampoline runs on the non-executable stack
-t_nestfunc-6  a nested function's trampoline runs on the non-executable stack
 # std::use_facet<ctype<wchar_t>> throws std::bad_cast: no wide-character
 # facet in this libstdc++'s locale model.
 l_28_regex__algorithms__regex_replace__wchar_t__pr83601  no ctype<wchar_t> facet: std::bad_cast

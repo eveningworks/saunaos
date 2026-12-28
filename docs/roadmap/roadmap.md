@@ -34,12 +34,12 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Storage](#storage) | 98 | 88 |
 | [The GUI](#the-gui) | 274 | 474 |
 | [Hardware](#hardware) | 133 | 211 |
-| [Tooling and docs](#tooling-and-docs) | 61 | 112 |
+| [Tooling and docs](#tooling-and-docs) | 61 | 113 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 49 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **717** | **1210** |
+| **Total** | **717** | **1211** |
 <!-- END at-a-glance -->
 
 
@@ -1248,9 +1248,9 @@ the design doc says why in its first section.
 - [ ] The wide-string and wide-I/O families in tolibc, so libstdc++ can be built with `wchar_t` (`std::wstring`, `std::wcout`)
 - [ ] An in-tree C++ program -- the build compiles C only; a `.cpp` component needs the cross toolchain, which is optional
 - [ ] A debugger for ring-3 programs -- `ptrace`'s job, or the kdebug stub's protocol aimed at one pid, gdbserver's shape
-- [ ] GCC on the machine rebuilt with the 2026-11-19 specs (heap trampolines, the `%fs:0x28` guard) -- `make native-toolchain`
+- [ ] The machine's `g++` links the shared libstdc++ and libgcc_s, as the cross one does -- `--enable-shared` for the native GCC
 
-*24 done -- [roadmap-done.md](roadmap-done.md#programming-on-the-machine)*
+*25 done -- [roadmap-done.md](roadmap-done.md#programming-on-the-machine)*
 
 ### The source tree by role, with manifests and named libraries
 **Needs:** nothing -- the plan is `docs/design/tree-design.md` (2026-11-04): a role-based tree under `kernel/` and `userland/`, a manifest per component, `libuapp` split by a dependency order. Source paths only; nothing on the disk moves.

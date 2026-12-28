@@ -100,6 +100,8 @@ Beside it, `python3 tools/tests/sweep/native_corpus_test.py --kvm
 --full` -- the machine's own GCC against the cross compiler over the
 whole corpus (`docs/design/cc-design.md`, stage 5). It runs for hours, so start
 it the evening before; a new disagreement is a report, as the matrix's.
+Run `make native-toolchain` and `make iso` before it: it compares the two
+compilers this checkout HAS, and a stale one on the image fails every case.
 The whole GUI suite goes the same night: `tools/dev/nightly_gui.sh
 --full-next`, once what is to be released is pushed.
 

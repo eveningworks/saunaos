@@ -1888,6 +1888,10 @@ toolchain: $(SDK_STAMP)
 # compiler into the same tree because its build deletes that tree.
 # docs/decisions/build.md, "The compiler on the machine is opt-in, staged
 # as /usr, and never in a NOGPL image".
+# .built-with is the cross toolchain's stamp: a later `make toolchain` with new
+# patches leaves this compiler BEHIND, still working and generating other code
+# (the image shipped one for five weeks). The seed step says so and
+# release_assets.sh refuses.
 NATIVE_TC ?= toolchain/native
 .PHONY: native-toolchain
 native-toolchain: toolchain
@@ -1895,6 +1899,7 @@ native-toolchain: toolchain
 	$(if $(call extra_on,native-make),SAUNAOS_LICENSE=$(LICENSE) python3 tools/fetch/fetch_extras.py --only native-make,@true)
 	tools/build/build_native_toolchain.sh --cross $(TOOLCHAIN) --sysroot $(SYSROOT)
 	tools/build/build_native_make.sh --cross $(TOOLCHAIN) --sysroot $(SYSROOT)
+	cp $(TOOLCHAIN)/.saunaos-toolchain $(NATIVE_TC)/.built-with
 
 # SCUMMVM (docs/design/sdl-design.md, stage 4): ScummVM on its SDL2 backend,
 # cross-built by the toolchain above from a pinned tarball into a staged
@@ -2527,7 +2532,9 @@ seed: $(DISK_IMG) $(USERLAND_ELVES) $(KERNEL) $(LDSO) $(DYNLIBS) $(SND_PLUGINS) 
 	$(if $(filter 1,$(NOGPL)),@true,@if [ -x $(NATIVE_TC)/usr/bin/gcc ]; then \
 	    echo "seed: the native toolchain ($(NATIVE_TC)) goes in /usr"; \
 	    cp -r --preserve=links $(NATIVE_TC)/usr/. $(SEED_DIR)/sync/usr/; \
-	    cp $(SYSROOT)/usr/bin/sdl2-config $(SEED_DIR)/sync/usr/bin/; fi)
+	    cp $(SYSROOT)/usr/bin/sdl2-config $(SEED_DIR)/sync/usr/bin/; \
+	    cmp -s $(TOOLCHAIN)/.saunaos-toolchain $(NATIVE_TC)/.built-with || \
+	        echo "seed: WARNING: the native compiler is older than the cross toolchain -- run make native-toolchain"; fi)
 	# The shared C++ runtime, when this checkout's cross toolchain has one
 	# (`make toolchain`) and NOGPL is off: /lib/libstdc++.so.6 and
 	# /lib/libgcc_s.so.1, which every C++ program it builds links by

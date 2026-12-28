@@ -1411,6 +1411,7 @@ them by title.
 - [x] ~~cc1 and cc1plus crash (SIGSEGV) on three corpus sources~~ DONE 2026-11-11 -- tolibc's `fputc()` overran a full buffer
 - [x] ~~`std::filesystem`'s operations: hard links, and the tests that abort~~ DONE 2026-11-11 -- bar `create_directories` (`..` by name)
 - [x] ~~`/dev/urandom`, and `long double` in `from_chars`/`std::stold`~~ DONE 2026-11-11 -- exact `strtold`, `uselocale()`
+- [x] GCC on the machine rebuilt with the 2026-11-19 specs (heap trampolines, the `%fs:0x28` guard) -- `make native-toolchain`
 
 ### The source tree by role, with manifests and named libraries
 

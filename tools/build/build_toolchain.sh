@@ -85,10 +85,11 @@ GCC_CONF=(--target="$TARGET" --prefix="$PREFIX"
 # that gained <math.h>'s C99 half left libstdc++ configured without it
 # and "up to date". The headers count by content; libc.a by the NAMES it
 # defines, which is all a link test asks, so an ordinary libc edit does
-# not cost a rebuild and a new function does.
+# not cost a rebuild and a new function does. NOT saunaos/version.h: it
+# holds the commit's id, so every commit was a full rebuild of two GCCs.
 sdk_key() {
     [ -d "$SYSROOT/usr/include" ] || return 0
-    (cd "$SYSROOT/usr/include" && find . -type f -print0 | sort -z | xargs -0 sha256sum)
+    (cd "$SYSROOT/usr/include" && find . -type f ! -path ./saunaos/version.h -print0 | sort -z | xargs -0 sha256sum)
     [ -f "$SYSROOT/usr/lib/libc.a" ] &&
         nm --defined-only -g "$SYSROOT/usr/lib/libc.a" 2>/dev/null | awk 'NF == 3 { print $3 }' | sort -u
 }
