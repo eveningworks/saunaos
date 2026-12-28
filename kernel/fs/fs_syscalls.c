@@ -870,9 +870,11 @@ static int stat_fill(const char *path, struct sys_stat *res, uint32_t *uid, uint
     k_memset(&out, 0, sizeof out);
     out.is_dir = st.is_dir;
     if (!out.is_dir) out.size = st.size;
-    if (fs_has(FS_CAP_INODES)) out.flags |= SYS_STAT_INODES;
-    if (fs_has(FS_CAP_MODE))   out.flags |= SYS_STAT_MODE;
-    if (!out.is_dir && fs_path_has(path, FS_CAP_DEVICES)) out.flags |= SYS_STAT_CHR;
+    // THE PATH'S OWN DISK, not the root's (fs_has()): a stick has no modes.
+    uint32_t caps = fs_path_caps(path);
+    if (caps & FS_CAP_INODES) out.flags |= SYS_STAT_INODES;
+    if (caps & FS_CAP_MODE)   out.flags |= SYS_STAT_MODE;
+    if (!out.is_dir && (caps & FS_CAP_DEVICES)) out.flags |= SYS_STAT_CHR;
 
     out.ino = st.ino;
     // Epoch is kernel-internal (fs.h); civil time crosses the
@@ -1011,7 +1013,9 @@ static int sys_futimens_held(struct syscall_ctx *c, struct open_file *f) {
     // "Now" is a writer's; any other time, the owner's (utimensat(2)).
     int err = t == FS_MTIME_NOW ? (fd_mode_writes(f->file.mode) ? 0 : fsperm_may_touch(f->file.name))
                                 : fsperm_may_own(f->file.name);
-    c->regs[14] = (uint64_t)(int64_t)(err ? err : fs_set_mtime(f->file.name, t, (uint32_t)c->a2));
+    // A file being written is settled at its close, its date with it.
+    if (!err) err = (fd_mode_writes(f->file.mode) ? fs_set_mtime_deferred : fs_set_mtime)(f->file.name, t, (uint32_t)c->a2);
+    c->regs[14] = (uint64_t)(int64_t)err;
     return 0;
 }
 

@@ -1423,10 +1423,12 @@ KTEST("fs", "set_mtime sets an exact time, and now") {
     KTEST_ASSERT(fs_stat(p, &st));
     uint64_t made = st.modified;
 
+    uint64_t listed = fs_generation_of("/");
     KTEST_ASSERT_EQ(fs_set_mtime(p, 1000000000ull, 0), 0);   // 2001-09-09
     KTEST_ASSERT(fs_stat(p, &st));
     KTEST_ASSERT_EQ(st.modified, 1000000000ull);
     KTEST_ASSERT(fs_exists(p));
+    KTEST_ASSERT(fs_generation_of("/") != listed);   // an open listing shows the date
 
     KTEST_ASSERT_EQ(fs_set_mtime(p, FS_MTIME_NOW, 0), 0);
     KTEST_ASSERT(fs_stat(p, &st));

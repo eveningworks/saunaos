@@ -9,6 +9,7 @@
 #include <stdint.h>
 
 int fs_touch_deferred(const char *path);
+int fs_set_mtime_deferred(const char *path, uint64_t epoch, uint32_t nsec);
 int fs_create_excl_deferred(const char *path);
 int fs_write_deferred(const char *path, const char *data, int append);
 int fs_write_range_deferred(const char *path, uint64_t offset, const void *buf, uint32_t len);

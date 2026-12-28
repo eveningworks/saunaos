@@ -6,7 +6,8 @@
 #include <stdlib.h>   // malloc -- the copy buffer, sized to the file
 #include <errno.h>
 #include <sys/stat.h>
-#include <unistd.h>   // chown
+#include <unistd.h>   // chown, link
+#include <fcntl.h>    // AT_FDCWD
 #include "syscall_abi.h" // SYS_WRITE_MAX
 #include "base/ugrow.h"
 #include "base/upath.h"
@@ -34,19 +35,139 @@ static void landed(const struct ufileop_policy *p, const char *src, const char *
     if (p && p->on_done) p->on_done(p->ctx, src, dst);
 }
 
-// `keep_owner`: the source's owner, and its permission bits where its disk
-// keeps them (SYS_STAT_MODE) -- a type's default copied over would strip
-// a program's exec bit. libc's chown/stat: the runtime's sys_chown and
-// sys_statx are not every program's to lend a library.
-static void take_owner(struct ufileop *s, const struct ufileop_policy *p,
-                       const char *src, const char *dst) {
-    if (!p || !p->keep_owner) return;
+// --- what is kept -----------------------------------------------------
+
+// Not a failure under `keep`: this disk has nowhere for it, or it is not
+// this account's to set.
+static int cannot_keep(int err) { return err == EPERM || err == EACCES || err == ENOTSUP; }
+
+static int wants_attrs(const struct ufileop_policy *p) {
+    return p && (p->keep & (UFILEOP_KEEP_TIME | UFILEOP_KEEP_MODE | UFILEOP_KEEP_OWNER));
+}
+
+// The source's attributes; `on` stays 0 when nothing is to be kept. libc's
+// stat: the runtime's sys_statx is not every program's to lend a library.
+static struct ufileop_attr read_attrs(struct ufileop *s, const struct ufileop_policy *p, const char *src) {
+    struct ufileop_attr a = { 0 };
     struct stat st;
     struct sys_stat ss;
-    if (stat(src, &st) != 0 || sys_stat(src, &ss) != 0) { report(s, p, src, errno); return; }
-    if (chown(dst, st.st_uid, st.st_gid) != 0 ||
-        ((ss.flags & SYS_STAT_MODE) && chmod(dst, st.st_mode & 07777) != 0))
+    if (!wants_attrs(p)) return a;
+    if (stat(src, &st) != 0) { report(s, p, src, errno); return a; }
+    a.on = 1;
+    // A type's default copied over would strip a program's exec bit.
+    a.has_mode = (p->keep & UFILEOP_KEEP_MODE) && sys_stat(src, &ss) == 0 && (ss.flags & SYS_STAT_MODE);
+    a.has_owner = (p->keep & UFILEOP_KEEP_OWNER) != 0;
+    a.mode = st.st_mode & 07777;
+    a.uid = st.st_uid;
+    a.gid = st.st_gid;
+    a.sec = st.st_mtim.tv_sec;
+    a.nsec = st.st_mtim.tv_nsec;
+    return a;
+}
+
+// Does the source keep others from reading what a new file or folder would
+// let them? Its copy is MADE closed, by the umask, and opened by
+// set_owner_mode(): closing it after would leave a moment to open it in.
+static int is_private(const struct ufileop_attr *a) {
+    return a->on && a->has_mode && (a->mode & 0044) != 0044;
+}
+
+// `fd` is a file still open for writing, or -1 for `dst` by path. A file's
+// is always the first: on a stick its close settles the date with the
+// data, where a change by path is a flush of its own.
+static void set_time(struct ufileop *s, const struct ufileop_policy *p,
+                     const struct ufileop_attr *a, const char *dst, int fd) {
+    if (!a->on || !(p->keep & UFILEOP_KEEP_TIME) || a->sec <= 0) return;   // 0: a disk that did not know
+    struct timespec t[2] = { { .tv_sec = a->sec, .tv_nsec = a->nsec },
+                             { .tv_sec = a->sec, .tv_nsec = a->nsec } };
+    int rc = fd >= 0 ? futimens(fd, t) : utimensat(AT_FDCWD, dst, t, 0);
+    if (rc != 0 && !cannot_keep(errno)) report(s, p, dst, errno);
+}
+
+// The owner and then the mode: giving a file away may clear its set-id
+// bits. Neither dates the file, so the time may be set before them.
+static void set_owner_mode(struct ufileop *s, const struct ufileop_policy *p,
+                           const struct ufileop_attr *a, const char *dst) {
+    if (!a->on) return;
+    int must = p->keep & UFILEOP_KEEP_MUST;
+    uint32_t mode = a->mode;
+    if (a->has_owner && chown(dst, a->uid, a->gid) != 0) {
+        if (must || !cannot_keep(errno)) report(s, p, dst, errno);
+        // Its group, where the caller is in it. NEVER THE SET-ID BITS on a
+        // file that is now somebody else's.
+        if (chown(dst, (uid_t)-1, a->gid) != 0) mode &= 01777;
+        else mode &= 03777;
+    }
+    if (a->has_mode && chmod(dst, mode) != 0 &&
+        (must || !cannot_keep(errno)))
         report(s, p, dst, errno);
+}
+
+static void set_folder_attrs(struct ufileop *s, const struct ufileop_policy *p,
+                             const struct ufileop_attr *a, const char *dst) {
+    set_time(s, p, a, dst, -1);
+    set_owner_mode(s, p, a, dst);
+}
+
+// Is no other disk mounted inside `s->tree`? AN INODE NUMBER NAMES A FILE
+// ON ONE DISK ONLY, and st_dev is always 0 here, so in a tree over two
+// disks a match may be another file altogether. Asked at the first file
+// with two names; "cannot tell" is no.
+static int on_one_disk(struct ufileop *s) {
+    if (s->one_disk) return s->one_disk > 0;
+    s->one_disk = -1;
+    char *root = realpath(s->tree, NULL);
+    if (!root) return 0;
+    size_t n = strlen(root);
+    while (n > 1 && root[n - 1] == '/') n--;
+    int inside = 0, seen = 0;
+    struct query_fsinfo fs;
+    QUERY_FOREACH(QUERY_FSINFO, fs, i) {
+        if (!(fs.flags & QUERY_FS_MOUNTED)) continue;
+        seen = 1;
+        size_t m = strlen(fs.point);
+        // A name cut at the record's length counts as inside.
+        if (n == 1 ? m > 1 : strncmp(fs.point, root, n) == 0 && fs.point[n] == '/') inside = 1;
+        if (m + 1 >= sizeof fs.point) inside = 1;
+    }
+    free(root);
+    if (seen && !inside) s->one_disk = 1;
+    return s->one_disk > 0;
+}
+
+static uint64_t inode_of(const char *path) {
+    struct stat st;
+    return stat(path, &st) == 0 ? st.st_ino : 0;
+}
+
+// The copy already made of `src`'s file under another name, or NULL. Asked
+// by the inode alone: a move has unlinked the names before this one.
+static struct ufileop_link *link_find(struct ufileop *s, const struct stat *st) {
+    for (int i = 0; i < s->nlinks; i++)
+        if (s->links[i].ino == st->st_ino) return &s->links[i];
+    return 0;
+}
+
+// One more name met. FORGOTTEN AT THE LAST: a move then frees the inode,
+// and its number may be another file's.
+static void link_met(struct ufileop *s, struct ufileop_link *l) {
+    if (--l->left) return;
+    free(l->dst);
+    *l = s->links[--s->nlinks];
+}
+
+static void link_remember(struct ufileop *s, const struct stat *st, const char *dst) {
+    if (!on_one_disk(s) || !UGROW(s->links, s->links_cap, s->nlinks + 1)) return;   // the next name is a copy, then
+    char *d = strdup(dst);
+    if (!d) return;
+    s->links[s->nlinks++] = (struct ufileop_link){ st->st_ino, inode_of(dst), (unsigned)st->st_nlink - 1, d };
+}
+
+static void links_free(struct ufileop *s) {
+    while (s->nlinks) free(s->links[--s->nlinks].dst);
+    free(s->links);
+    s->links = 0;
+    s->links_cap = 0;
 }
 
 // --- helpers ----------------------------------------------------------
@@ -165,6 +286,10 @@ static int copy_file(struct ufileop *s, const struct ufileop_policy *p,
                      const char *src, const char *dst, int *copied) {
     int in = sys_open(src, 0);
     if (in < 0) { report(s, p, src, sys_errno()); return 1; }
+    struct ufileop_attr attr = read_attrs(s, p, src);
+    struct stat id;
+    int linked = s->tree && stat(src, &id) == 0;
+    struct ufileop_link *twin = linked ? link_find(s, &id) : 0;
 
     // A REPLACE SETS THE OLD FILE ASIDE rather than truncating it: a copy
     // that is cancelled or fails halfway puts it back, so the person who
@@ -173,9 +298,26 @@ static int copy_file(struct ufileop *s, const struct ufileop_policy *p,
     struct sys_stat dst_st;
     if (sys_stat(dst, &dst_st) == 0 && !dst_st.is_dir) aside = set_aside(dst);
 
+    // Another name of a file already copied is a name there too; where the
+    // disk has no links (FAT), a copy as before. NOT BY ITS PATH ALONE: a
+    // later file of the tree may have replaced that copy (Keep both gave it
+    // the name, Replace took it), and this would name the wrong contents.
+    if (twin && inode_of(twin->dst) == twin->dst_ino && link(twin->dst, dst) == 0) {
+        link_met(s, twin);
+        sys_close(in);
+        if (aside) sys_unlink(aside);
+        free(aside);
+        if (copied) *copied = 1;
+        landed(p, src, dst);
+        return 1;
+    }
+
+    mode_t mask = is_private(&attr) ? umask(077) : 0;
     int out = sys_open(dst, SYS_O_WRITE | SYS_O_CREAT | SYS_O_TRUNC);
+    int out_err = sys_errno();
+    if (is_private(&attr)) umask(mask);
     if (out < 0) {
-        report(s, p, dst, sys_errno());
+        report(s, p, dst, out_err);
         sys_close(in);
         if (aside) sys_rename(aside, dst);
         free(aside);
@@ -211,6 +353,7 @@ static int copy_file(struct ufileop *s, const struct ufileop_policy *p,
 
     free(big);
     sys_close(in);
+    if (keep_going && whole) set_time(s, p, &attr, dst, out);
     sys_close(out);
     // A CANCELLED OR FAILED COPY LEAVES A PARTIAL FILE, and it is removed
     // rather than left: half a file with the right name is worse than no
@@ -223,7 +366,9 @@ static int copy_file(struct ufileop *s, const struct ufileop_policy *p,
     }
     if (aside) sys_unlink(aside);
     free(aside);
-    take_owner(s, p, src, dst);
+    set_owner_mode(s, p, &attr, dst);
+    if (twin) link_met(s, twin);
+    else if (linked && id.st_nlink > 1) link_remember(s, &id, dst);
     if (copied) *copied = 1;
     landed(p, src, dst);
     return keep_going;
@@ -232,10 +377,12 @@ static int copy_file(struct ufileop *s, const struct ufileop_policy *p,
 // --- trees ------------------------------------------------------------
 
 // Takes `src` and `dst` (heap; `dst` may be NULL) whatever it answers.
+// `attr` is what `dst` is given once the walk is over, NULL for nothing.
 static int queue_push(struct ufileop *s, const struct ufileop_policy *p,
-                       char *src, char *dst) {
+                       char *src, char *dst, const struct ufileop_attr *attr) {
     if (!src || !UGROW(s->qsrc, s->qcap_src, s->qtail + 1) ||
-        !UGROW(s->qdst, s->qcap_dst, s->qtail + 1)) {
+        !UGROW(s->qdst, s->qcap_dst, s->qtail + 1) ||
+        !UGROW(s->qattr, s->qcap_attr, s->qtail + 1)) {
         report(s, p, src ? src : "", ENOMEM);
         free(src);
         free(dst);
@@ -243,6 +390,7 @@ static int queue_push(struct ufileop *s, const struct ufileop_policy *p,
     }
     s->qsrc[s->qtail] = src;
     s->qdst[s->qtail] = dst;
+    s->qattr[s->qtail] = attr ? *attr : (struct ufileop_attr){ 0 };
     s->qtail++;
     return 1;
 }
@@ -251,9 +399,32 @@ static void queue_free(struct ufileop *s) {
     for (int i = 0; i < s->qtail; i++) { free(s->qsrc[i]); free(s->qdst[i]); }
     free(s->qsrc);
     free(s->qdst);
+    free(s->qattr);
     s->qsrc = 0;
     s->qdst = 0;
-    s->qhead = s->qtail = s->qcap_src = s->qcap_dst = 0;
+    s->qattr = 0;
+    s->qhead = s->qtail = s->qcap_src = s->qcap_dst = s->qcap_attr = 0;
+}
+
+// Makes the folder `dst` for `src`, or finds it there. Answers 0 when it
+// can be neither, having said so. `*attr` is what it is to be given AFTER
+// its contents: each one copied in dates the folder, and one its source
+// may not write to could not be filled.
+static int make_folder(struct ufileop *s, const struct ufileop_policy *p,
+                       const char *src, const char *dst, struct ufileop_attr *attr) {
+    *attr = read_attrs(s, p, src);
+    mode_t mask = is_private(attr) ? umask(077) : 0;
+    int made = sys_mkdir(dst) >= 0, err = sys_errno();
+    if (is_private(attr)) umask(mask);
+    if (!made && err != EEXIST) { report(s, p, dst, err); return 0; }
+    struct sys_stat there;
+    if (!made && (!p || !(p->keep & UFILEOP_KEEP_MERGED))) attr->on = 0;
+    // A STICK'S OWN ROOT is a folder that is there, and its owner and mode
+    // are the whole stick's: set, they would shut its person out of it.
+    else if (!made && (sys_stat(dst, &there) != 0 || !(there.flags & SYS_STAT_MODE)))
+        attr->has_mode = attr->has_owner = 0;
+    landed(p, src, dst);
+    return 1;
 }
 
 // `move`: each file's source is deleted as soon as its copy has landed,
@@ -264,14 +435,12 @@ static void queue_free(struct ufileop *s) {
 static int copy_tree(struct ufileop *s, const struct ufileop_policy *p,
                       const char *src, const char *dst, int move) {
     s->qhead = s->qtail = 0;
-    if (sys_mkdir(dst) < 0 && sys_errno() != EEXIST) {
-        report(s, p, dst, sys_errno());
-        return 1;
-    }
-    take_owner(s, p, src, dst);
-    landed(p, src, dst);
+    s->tree = p && (p->keep & UFILEOP_KEEP_LINKS) ? src : 0;
+    s->one_disk = 0;
+    struct ufileop_attr attr;
+    if (!make_folder(s, p, src, dst, &attr)) return 1;
     char *dst_copy = strdup(dst);
-    if (!dst_copy || !queue_push(s, p, strdup(src), dst_copy)) {
+    if (!dst_copy || !queue_push(s, p, strdup(src), dst_copy, &attr)) {
         if (!dst_copy) report(s, p, dst, ENOMEM);
         queue_free(s);
         return 1;
@@ -298,14 +467,12 @@ static int copy_tree(struct ufileop *s, const struct ufileop_policy *p,
             } else if (ents[i].is_dev) {
                 report(s, p, sp, ENOTSUP);   // no node can be made, and its contents never end
             } else if (ents[i].is_dir) {
-                if (sys_mkdir(dp) < 0 && sys_errno() != EEXIST) {
-                    report(s, p, dp, sys_errno());
-                } else {
-                    take_owner(s, p, sp, dp);
-                    landed(p, sp, dp);
+                if (make_folder(s, p, sp, dp, &attr)) {
                     if (!p || !p->enter_dir || p->enter_dir(p->ctx, sp)) {
-                        queue_push(s, p, sp, dp);   // the queue owns both now
+                        queue_push(s, p, sp, dp, &attr);   // the queue owns both now
                         sp = dp = 0;
+                    } else {
+                        set_folder_attrs(s, p, &attr, dp);
                     }
                 }
             } else {
@@ -318,6 +485,10 @@ static int copy_tree(struct ufileop *s, const struct ufileop_policy *p,
         }
         free(ents);
     }
+    // DEEPEST FIRST, as remove_tree() goes: a folder closed to its own
+    // account would hide the ones inside it. After a cancel too, or what
+    // was made closed (is_private()) stays so.
+    for (int i = s->qtail - 1; i >= 0; i--) set_folder_attrs(s, p, &s->qattr[i], s->qdst[i]);
     queue_free(s);
     return 1;
 }
@@ -330,7 +501,7 @@ static int remove_tree(struct ufileop *s, const struct ufileop_policy *p,
     // destination half is unused, which is cheaper than a second array
     // for a walk that is otherwise identical.
     s->qhead = s->qtail = 0;
-    if (!queue_push(s, p, strdup(root), 0)) { queue_free(s); return 1; }
+    if (!queue_push(s, p, strdup(root), 0, 0)) { queue_free(s); return 1; }
 
     for (int read = 0; read < s->qtail && !s->cancelled; read++) {
         const char *dir = s->qsrc[read];   // stays put while the queue grows
@@ -348,7 +519,7 @@ static int remove_tree(struct ufileop *s, const struct ufileop_policy *p,
                 continue;
             }
             if (ents[i].is_dir) {
-                queue_push(s, p, path, 0);   // the queue owns it now
+                queue_push(s, p, path, 0, 0);   // the queue owns it now
                 continue;
             }
             int go_on = 1;
@@ -373,12 +544,16 @@ static int remove_tree(struct ufileop *s, const struct ufileop_policy *p,
 
 // --- the public operations --------------------------------------------
 
-static int finish(const struct ufileop *s) {
+static int finish(struct ufileop *s) {
+    links_free(s);
     if (s->cancelled) return UFILEOP_CANCELLED;
     return s->failed ? UFILEOP_FAILED : UFILEOP_OK;
 }
 
-static void begin(struct ufileop *s) { s->cancelled = s->failed = 0; }
+static void begin(struct ufileop *s) {
+    s->cancelled = s->failed = 0;
+    s->tree = 0;
+}
 
 int ufileop_copy(const char *src, const char *dst_arg, struct ufileop *s,
                   const struct ufileop_policy *p) {

@@ -124,6 +124,125 @@ static void copies(void) {
     CHECK(code == 2, "cp with one name is a usage error");
 }
 
+enum { OLD = 1000000000, OLD_NS = 123456789 };   // 2001-09-09
+
+static void age(const char *p) {
+    struct timespec t[2] = { { .tv_sec = OLD, .tv_nsec = OLD_NS }, { .tv_sec = OLD, .tv_nsec = OLD_NS } };
+    utimensat(AT_FDCWD, p, t, 0);
+}
+
+static struct stat at(const char *p) {
+    struct stat st;
+    memset(&st, 0, sizeof st);
+    stat(p, &st);
+    return st;
+}
+
+static int old(const char *p) { return at(p).st_mtime == OLD; }
+
+// What cp -p, cp -a and a move to another disk keep, and a plain cp does
+// not. The folder is dated and closed (0555) in the source: a copy that set
+// either BEFORE the files went in would be dated now, or empty.
+__attribute__((noinline)) static void keeps_file(void) {
+    int code;
+    put("k", "kept", O_TRUNC);
+    chown("k", 1000, 1000);
+    chmod("k", 0640);
+    age("k");
+    code = run(A("cp", "k", "k1"));
+    CHECK(code == 0 && !old("k1") && at("k1").st_uid == getuid(), "a plain cp is dated now, and its maker's");
+    code = run(A("cp", "-p", "k", "k2"));
+    struct stat s = at("k2");
+    CHECK(code == 0 && holds("k2", "kept") && s.st_mtime == OLD && s.st_mtim.tv_nsec == OLD_NS &&
+          (s.st_mode & 07777) == 0640 && s.st_uid == 1000 && s.st_gid == 1000,
+          "cp -p keeps the date to the nanosecond, the mode and the owner");
+}
+
+// On the disk: a RAM disk has no hard links.
+#define T "/var/tmp/filecmd.d"
+
+// /boot is FAT32, which has no permission bits: what stat makes up for it
+// is not the file's to keep, and must not undo the person's umask.
+__attribute__((noinline)) static void keeps_fat(void) {
+    mode_t mask = umask(077);
+    int code = run(A("cp", "-p", "/boot/grub/grub.cfg", "g"));
+    umask(mask);
+    CHECK(code == 0 && at("g").st_mtime == at("/boot/grub/grub.cfg").st_mtime && !(at("g").st_mode & 0077),
+          "cp -p from a FAT disk keeps the date, and the mode is the umask's");
+}
+
+__attribute__((noinline)) static void keeps_tree(void) {
+    int code;
+    run(A("rm", "-rf", T));
+    mkdir(T, 0755);
+    mkdir(T "/kt", 0755);
+    mkdir(T "/kt/sub", 0755);
+    put(T "/kt/sub/one", "same", O_TRUNC);
+    int two = link(T "/kt/sub/one", T "/kt/two");
+    age(T "/kt/two");
+    age(T "/kt/sub");
+    chmod(T "/kt/sub", 0555);
+    age(T "/kt");
+    code = run(A("cp", "-a", T "/kt", T "/ka"));
+    CHECK(code == 0 && two == 0 && old(T "/ka") && old(T "/ka/sub") && (at(T "/ka/sub").st_mode & 07777) == 0555 &&
+          old(T "/ka/two") && holds(T "/ka/sub/one", "same"),
+          "cp -a keeps the folders' dates and modes, their files in them");
+    CHECK(at(T "/ka/two").st_ino == at(T "/ka/sub/one").st_ino && at(T "/ka/two").st_nlink == 2,
+          "...and two names of one file are one file there");
+    code = run(A("cp", "-rp", T "/kt", T "/kp"));
+    CHECK(code == 0 && old(T "/kp/two") && at(T "/kp/two").st_ino != at(T "/kp/sub/one").st_ino &&
+          holds(T "/kp/two", "same"), "cp -rp makes them two");
+
+    // A RAM disk mounted inside the tree: an inode number says nothing
+    // across the two, so no name is linked to another -- and all are there.
+    mkdir(T "/kt/disk", 0755);
+    int up = run(A("mount", "-t", "ramfs", "none", T "/kt/disk"));
+    for (int i = 0; i < 40; i++) {
+        char p[64], text[8];
+        snprintf(p, sizeof p, T "/kt/disk/f%d", i);
+        snprintf(text, sizeof text, "n%d", i);
+        put(p, text, O_TRUNC);
+    }
+    code = run(A("cp", "-a", T "/kt", T "/kd"));
+    int right = 0;
+    for (int i = 0; i < 40; i++) {
+        char p[64], text[8];
+        snprintf(p, sizeof p, T "/kd/disk/f%d", i);
+        snprintf(text, sizeof text, "n%d", i);
+        right += holds(p, text);
+    }
+    CHECK(up == 0 && code == 0 && right == 40 && at(T "/kd/two").st_nlink == 1 && holds(T "/kd/two", "same"),
+          "cp -a over two disks links nothing, and every file is its own");
+    run(A("umount", T "/kt/disk"));
+}
+
+// Another account, which may not give a file away: the copy is its own,
+// without a word, and the set-id bit does not come along.
+__attribute__((noinline)) static void keeps_not_mine(void) {
+    int code;
+    char to[64], from[160];
+    snprintf(from, sizeof from, "%s/ks", g_dir);
+    snprintf(to, sizeof to, "/home/user/filecmd-%d", getpid());
+    put("ks", "set", O_TRUNC);
+    chmod("ks", 04755);
+    age("ks");
+    code = run(A("runuser", "-u", "user", "cp", "-p", from, to));
+    struct stat s = at(to);
+    CHECK(code == 0 && !g_err[0] && s.st_mtime == OLD && s.st_uid == 1000 && (s.st_mode & 07777) == 0755,
+          "cp -p by an account that may not set the owner: its own file, dated, no set-id bit");
+    unlink(to);
+}
+
+// Between two disks a move is a copy; this one's has no hard links, so the
+// second name has to become a file of its own.
+__attribute__((noinline)) static void keeps_move(void) {
+    int code = run(A("mv", T "/ka", "km"));
+    CHECK(code == 0 && !there(T "/ka") && old("km") && old("km/sub") &&
+          (at("km/sub").st_mode & 07777) == 0555 && old("km/two") && holds("km/two", "same") &&
+          holds("km/sub/one", "same"), "mv to another disk keeps dates and modes, and both names' contents");
+    run(A("rm", "-rf", T));
+}
+
 static void moves(void) {
     int code;
     mkdir("t", 0755);
@@ -206,6 +325,11 @@ int main(void) {
     mkdir(g_dir, 0755);
     if (chdir(g_dir) != 0) { utest_check(0, "a folder to work in"); return utest_end(); }
     copies();
+    keeps_file();
+    keeps_fat();
+    keeps_tree();
+    keeps_not_mine();
+    keeps_move();
     moves();
     rest();
     follows();

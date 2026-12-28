@@ -15,6 +15,7 @@ struct ufilecmd {
     // The options as uargs leaves them, 0 or a position: of -i and -n the
     // LAST on the line wins, as in coreutils.
     int ask, keep, verbose;
+    int attrs;              // UFILEOP_KEEP_*: what a copy takes from its source
     // ufileop_copy or ufileop_move.
     int (*one)(const char *src, const char *dst, struct ufileop *s,
                const struct ufileop_policy *p);

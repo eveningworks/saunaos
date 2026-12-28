@@ -12,6 +12,8 @@
 ## Options
 
 - `-r`, `-R`, `--recursive` -- copy folders and everything in them.
+- `-p`, `--preserve` -- keep the date, permissions and owner.
+- `-a`, `--archive` -- a whole folder as it is: `-r`, `-p` and hard links.
 - `-i`, `--interactive` -- ask before replacing a file.
 - `-n`, `--no-clobber` -- never replace a file.
 - `-v`, `--verbose` -- print each file as it is copied.
@@ -57,6 +59,29 @@ tree, and reads each directory whole before copying it
 (`base/ulistdir.h`), so neither a folder count, a big directory nor a
 long name cuts a copy short.
 
-Nothing is preserved but the contents: the copy belongs to whoever made
+## What a copy keeps: `-p` and `-a`
+
+Without them, nothing but the contents: the copy belongs to whoever made
 it, with a new file's permissions and the date of the copy.
-[`tar`](tar.md) keeps dates and permissions.
+
+`cp -p notes.txt backup.txt` keeps the modification date, the permissions
+and the owner. `cp -a photos /media/STICK` does it for a whole folder, the
+folders' own dates too, and a file with two names (`ln.md`) arrives as one
+file with two names where `-rp` makes two files. A folder that is already
+at DEST takes its source's date and permissions as well.
+
+**What cannot be kept is left out without a message**, as GNU `cp` does:
+
+- **The owner**, unless you are root: only root gives a file away, so the
+  copy is yours. A set-id bit is dropped with it.
+- **Permissions and owner on FAT32 and exFAT**, which store neither. The
+  date is kept -- to two seconds on FAT32, which has no finer.
+- **The date on a network share**, which cannot be told one.
+- **Hard links** on a disk without them (a stick, `/tmp`), or when another
+  disk is mounted inside the folder being copied: each name is a file.
+
+A copy of a file others may not read is closed to them from the start,
+not only once it is done.
+
+The File Manager's Copy keeps the date and nothing else, as Windows
+Explorer's and KDE's Dolphin's do; its Move, like `mv`, keeps everything.

@@ -822,6 +822,9 @@ static void *worker_main(void *arg) {
         .on_conflict = worker_conflict,
         .on_progress = worker_progress,
         .on_error = worker_error,
+        // A copy keeps its date, as Explorer's and Dolphin's do, and is
+        // its maker's; a move to another disk keeps what a rename would.
+        .keep = g_job_op == CMD_COPY ? UFILEOP_KEEP_TIME : UFILEOP_KEEP_ALL,
     };
 
     count_job();

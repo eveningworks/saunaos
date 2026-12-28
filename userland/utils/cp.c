@@ -1,4 +1,4 @@
-// cp -- copy files, or trees with -r.
+// cp -- copy files, or trees with -r; as they are with -p and -a.
 //
 // A FRONT END over base/ufileop.h, which owns the copy loop and the tree
 // walk, through base/ufilecmd.h, which mv shares. This file is what only
@@ -19,11 +19,13 @@
 // ~64 KB of working state, at file scope because a ring-3 frame holds
 // 2 KiB (USERLAND_CFLAGS).
 static struct ufilecmd g_cmd;
-static int g_tree;
+static int g_tree, g_preserve, g_archive;
 
 static const struct uargs_opt OPTS[] = {
     { "recursive", 'r', 0, "copy folders and everything in them", &g_tree, 0, 0 },
     { 0, 'R', 0, "the same as -r", &g_tree, 0, 0 },
+    { "preserve", 'p', 0, "keep the date, permissions and owner", &g_preserve, 0, 0 },
+    { "archive", 'a', 0, "a whole folder as it is: -r, -p and hard links", &g_archive, 0, 0 },
     { "interactive", 'i', 0, "ask before replacing a file", &g_cmd.ask, 0, 0 },
     { "no-clobber", 'n', 0, "never replace a file", &g_cmd.keep, 0, 0 },
     { "verbose", 'v', 0, "print each file as it is copied", &g_cmd.verbose, 0, 0 },
@@ -65,6 +67,10 @@ int main(int argc, char **argv) {
     struct uargs a;
     if (uargs_parse(&a, &PROG, argc, argv)) return a.status;
     if (a.argc < 2) return uargs_error(&PROG, "wants a source and a destination");
+    if (g_archive) g_tree = 1;
+    if (g_preserve || g_archive)
+        g_cmd.attrs = UFILEOP_KEEP_TIME | UFILEOP_KEEP_MODE | UFILEOP_KEEP_OWNER | UFILEOP_KEEP_MERGED;
+    if (g_archive) g_cmd.attrs |= UFILEOP_KEEP_LINKS;
     g_cmd.name = "cp";
     g_cmd.one = ufileop_copy;
     g_cmd.refuse = refuse;

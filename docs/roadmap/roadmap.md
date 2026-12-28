@@ -29,9 +29,9 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 1 -- the system runs itself](#phase-1----the-system-runs-itself) | 3 | 102 |
 | [Phase 2 -- memory](#phase-2----memory) | 10 | 29 |
 | [Phase 3 -- the process model](#phase-3----the-process-model) | 22 | 56 |
-| [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 47 | 88 |
+| [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 89 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 16 | 8 |
-| [Storage](#storage) | 97 | 88 |
+| [Storage](#storage) | 98 | 88 |
 | [The GUI](#the-gui) | 274 | 474 |
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 56 | 112 |
@@ -39,7 +39,7 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 49 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **712** | **1209** |
+| **Total** | **712** | **1210** |
 <!-- END at-a-glance -->
 
 
@@ -188,7 +188,6 @@ everything libc-shaped is waiting on it. Full plan and staging:
 - [ ] `MAP_SHARED` over a regular file -- only a shared-memory object maps shared today
 - [ ] `sigaltstack()`, and a handler's `ucontext_t` whose registers it may change -- what a JIT's fault handler needs
 - [ ] POSIX `shm_open(3)` in tolibc, which needs `ftruncate` on an shm fd -- a size is fixed at creation today
-- [ ] Setting a file's time on FAT32 and exFAT -- TFS3 and ramfs only today (ENOTSUP)
 - [ ] `flock()`, OFD locks (`F_OFD_SETLK`) and `F_SETLKW` deadlock detection -- fcntl's POSIX locks only today
 - [ ] `alarm()` and `SIGALRM` -- a per-process one-shot timer that raises a signal; GCC's fixincludes is built without it
 - [ ] `printf`/`strtod` honouring `LC_NUMERIC`'s decimal point -- tolibc's always use `.`; only `localeconv()` reports the region's
@@ -203,7 +202,7 @@ everything libc-shaped is waiting on it. Full plan and staging:
 - [ ] Signal dispositions shared by a thread group, as POSIX has them -- per thread here, inherited at create
 - [ ] Audit every `scheduler_current_pid()` that decides a PERMISSION -- shared memory asked the thread, not the process, until 2026-10-13
 
-*28 done -- [roadmap-done.md](roadmap-done.md#runtime--interop)*
+*29 done -- [roadmap-done.md](roadmap-done.md#runtime--interop)*
 
 ### Dynamic linking / shared libraries
 
@@ -271,7 +270,7 @@ Ordered within each track, unordered between them.
 - [ ] A ceiling test for each hot path found, as `tests/settingcost_test` does for one setting -- counted, never timed
 
 ### Command-line tools
-**Status (2026-12-28; `cli:`, `top:`, `tosh:`, `rescue:`):** last shipped: `service` lists what runs and what is wrong, the rest behind `--all`, and says `held` for the login screen; before it `desktop`, back from the console after Exit to shell or on a text boot, and the console's tip about it. Next: not picked -- the items below.
+**Status (2026-12-28; `cli:`, `top:`, `tosh:`, `rescue:`):** last shipped: `cp -p` and `cp -a`, and dates kept by the File Manager's copies and on FAT32 and exFAT; before it `service` lists what runs and what is wrong, the rest behind `--all`. Next: not picked -- the items below.
 
 - [ ] Working on the box: `sed` over tolibc's `<regex.h>`, `diff`, `cmp`, `patch` -- gcc and make already run here
 - [ ] `netstat`: which sockets are open and whose -- needs a query class for sockets first
@@ -412,6 +411,7 @@ No dependency on the phases above; ordered among themselves.
 ### TFS3: an inode layer
 
 - [ ] Unlink-while-open
+- [ ] Hard links on the RAM disk, as Linux's tmpfs has -- low: a ramfs node is its name; `tar`, `cp -a` and `mv` copy instead
 - [ ] A name past 255 bytes of UTF-8 (exFAT, SMB) in a `ulistdir()` listing -- left out and said once; `readdir()` returns it whole
 - [ ] Retire `SYS_LISTDIR`/`SYS_LISTDIR_AT` -- only their two tests still call them
 - [ ] Symlink IMPLEMENTATION (create/read, backend-internal resolve loop with an ELOOP-style hop cap)

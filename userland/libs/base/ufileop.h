@@ -102,10 +102,40 @@ struct ufileop_policy {
     // NULL leaves nothing out.
     int (*leave_out)(void *ctx, const char *src, int is_dir);
 
-    // Give each file and folder made the SOURCE's owner and permission
-    // bits (`cp -a`, rsync's -ogp) -- root's to ask for, and a failure
-    // is reported like any other. 0 leaves them the creator's, as `cp`.
-    int keep_owner;
+    // What a copy takes from its source beside the bytes: UFILEOP_KEEP_*,
+    // or 0 for a file that is its creator's and dated now, as `cp`'s is.
+    // What the destination cannot hold (a FAT stick's owner) or the
+    // caller may not set (another account's file, unless root) is left
+    // out without a word, as GNU cp does; see KEEP_MUST. A move that has
+    // to copy asks for all of them: a rename would have kept them.
+    int keep;
+};
+
+enum {
+    UFILEOP_KEEP_TIME   = 1,
+    UFILEOP_KEEP_MODE   = 2,    // the permission bits, where the source's disk has any
+    UFILEOP_KEEP_OWNER  = 4,
+    UFILEOP_KEEP_LINKS  = 8,    // two names of one file in the tree stay one file
+                                // -- unless another disk is mounted inside it
+    UFILEOP_KEEP_ALL    = 15,
+    UFILEOP_KEEP_MERGED = 16,   // a folder that was ALREADY there takes its source's too
+    UFILEOP_KEEP_MUST   = 32,   // a refused owner or mode is an error (an installer's)
+};
+
+// A folder's, read before the walk: a move empties its source.
+struct ufileop_attr {
+    int on;
+    int has_mode, has_owner;
+    uint32_t mode, uid, gid;
+    int64_t sec;
+    long nsec;
+};
+
+// The first copy of a file with several names, until all have been met.
+struct ufileop_link {
+    uint64_t ino, dst_ino;
+    unsigned left;
+    char *dst;
 };
 
 // The working state. Caller-owned; see the header comment for why.
@@ -122,7 +152,15 @@ struct ufileop {
     // Each entry is a heap path sized to fit (a removal's `qdst` is NULL).
     char **qsrc;
     char **qdst;
-    int qhead, qtail, qcap_src, qcap_dst;
+    struct ufileop_attr *qattr;
+    int qhead, qtail, qcap_src, qcap_dst, qcap_attr;
+
+    // UFILEOP_KEEP_LINKS, one operation's. `tree` is the source's root while
+    // its links may be told by inode, NULL otherwise.
+    const char *tree;
+    int one_disk;                 // of `tree`: 0 not asked yet
+    struct ufileop_link *links;
+    int nlinks, links_cap;
 
     // Set when a policy callback asked to stop, so the walk unwinds
     // without every level having to check a return value.

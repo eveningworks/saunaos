@@ -101,7 +101,7 @@ int fchmod(int fd, mode_t mode);
 #define S_ISVTX 01000
 
 struct stat {
-    dev_t     st_dev;      // always 0 -- one volume per path tree
+    dev_t     st_dev;      // always 0: st_ino alone does not name a file across two disks
     ino_t     st_ino;      // the filesystem's own, where it has them
     mode_t    st_mode;     // type bits | permission bits
     nlink_t   st_nlink;
@@ -139,7 +139,7 @@ struct stat {
 // descriptor with an absolute path (a relative one against another
 // directory is ENOTSUP: there is no openat() family). `flags` must be 0.
 // 0, or -1 with errno; ENOTSUP from a filesystem that cannot be told a
-// time (FAT32, exFAT).
+// time (a disc, a network share). FAT32 keeps it to two seconds, exFAT to one.
 int utimensat(int dirfd, const char *path, const struct timespec times[2], int flags);
 int futimens(int fd, const struct timespec times[2]);
 

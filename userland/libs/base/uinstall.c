@@ -560,7 +560,8 @@ static int leave_out(void *ctx, const char *src, int is_dir) {
 static int copy_system(struct run *r) {
     const struct ufileop_policy pol = {
         .ctx = r, .on_conflict = 0, .on_progress = copy_progress, .on_error = copy_error,
-        .enter_dir = enter_dir, .leave_out = leave_out, .keep_owner = 1,
+        .enter_dir = enter_dir, .leave_out = leave_out, 
+        .keep = UFILEOP_KEEP_OWNER | UFILEOP_KEEP_MODE | UFILEOP_KEEP_MERGED | UFILEOP_KEEP_MUST,
     };
     int n = list_root();
     if (n < 0) return fail(r, "/", sys_errno());

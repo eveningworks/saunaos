@@ -62,6 +62,34 @@ static int skip_files(void *ctx, const char *src, const char *dst, char *newname
     return sys_stat(src, &st) == 0 && st.is_dir ? UFILEOP_OVERWRITE : UFILEOP_SKIP;
 }
 
+// Keep both for the first conflict, Replace for the rest.
+static int g_asked;
+static int both_then_replace(void *ctx, const char *src, const char *dst, char *newname, int cap) {
+    (void)ctx; (void)dst;
+    struct sys_stat st;
+    if (sys_stat(src, &st) == 0 && st.is_dir) return UFILEOP_OVERWRITE;
+    if (g_asked++) return UFILEOP_OVERWRITE;
+    snprintf(newname, (size_t)cap, "a (1)");
+    return UFILEOP_RENAME;
+}
+
+// A file with two names, `a` and `z`, whose copy Keep both puts at `a (1)`
+// -- where the tree's own `a (1)` then replaces it. `z` must not become a
+// name of THAT.
+static void links_after_replace(void) {
+    sys_mkdir(DIR "/ls");
+    sys_mkdir(DIR "/ld");
+    sys_mkdir(DIR "/ld/ls");
+    make(DIR "/ls/a", "mine");
+    make(DIR "/ls/a (1)", "other");
+    int linked = link(DIR "/ls/a", DIR "/ls/z");
+    make(DIR "/ld/ls/a", "there");
+    struct ufileop_policy p = { .on_conflict = both_then_replace, .keep = UFILEOP_KEEP_ALL };
+    int r = ufileop_copy(DIR "/ls", DIR "/ld", &g_s, &p);
+    utest_checkf(linked == 0 && r == UFILEOP_OK && g_asked == 2 && holds(DIR "/ld/ls/a (1)", "other") &&
+                 holds(DIR "/ld/ls/z", "mine"), "a second name is not linked to a copy since replaced (r=%d, asked %d)", r, g_asked);
+}
+
 int main(void) {
     utest_begin("ufileop_test", "tree walks past 64 folders, move-with-replace, name checks",
                 UTEST_VERDICT_FILE);
@@ -124,6 +152,8 @@ int main(void) {
     n = count_files(DIR "/moved");
     utest_checkf(r == UFILEOP_OK && n == DIRS && !exists(DIR "/src"),
                  "a tree of %d folders moves whole (r=%d, %d files)", DIRS, r, n);
+
+    links_after_replace();
 
     static const struct { const char *name; int ok; } names[] = {
         { "a.txt", 1 }, { ".hidden", 1 }, { "a..b", 1 }, { "", 0 }, { ".", 0 },

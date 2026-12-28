@@ -382,14 +382,18 @@ int exf_parent(struct exfat_state *x, const char *path, struct exf_node *dir, co
 // 7.4.8: DOS-style local fields, 2 s resolution plus a 10 ms increment,
 // and an offset from UTC. Written as UTC with the offset marked valid, so
 // another system shows the right local time.
+uint32_t exf_stamp(const struct rtc_time *t, uint8_t *ten_ms, uint8_t *utc) {
+    uint32_t year = t->year < 1980 ? 1980 : t->year > 2107 ? 2107 : t->year;
+    if (ten_ms) *ten_ms = (uint8_t)((t->second & 1) * 100);
+    if (utc) *utc = 0x80;   // valid, +0
+    return (year - 1980) << 25 | (uint32_t)t->month << 21 | (uint32_t)t->day << 16 |
+           (uint32_t)t->hour << 11 | (uint32_t)t->minute << 5 | (t->second / 2);
+}
+
 uint32_t exf_now(uint8_t *ten_ms, uint8_t *utc) {
     struct rtc_time t;
     ktime_read(&t);
-    uint32_t year = t.year < 1980 ? 1980 : t.year > 2107 ? 2107 : t.year;
-    if (ten_ms) *ten_ms = (uint8_t)((t.second & 1) * 100);
-    if (utc) *utc = 0x80;   // valid, +0
-    return (year - 1980) << 25 | (uint32_t)t.month << 21 | (uint32_t)t.day << 16 |
-           (uint32_t)t.hour << 11 | (uint32_t)t.minute << 5 | (t.second / 2);
+    return exf_stamp(&t, ten_ms, utc);
 }
 
 static uint64_t to_epoch(uint32_t ts, uint8_t ten_ms, uint8_t utc) {
@@ -909,6 +913,7 @@ const struct fs_ops exfat_ops = {
     .read_range_begin = exfat_read_range_begin,
     .read_range_step = exfat_read_range_step,
     .rename = exfat_rename,
+    .set_mtime = exfat_set_mtime,
     .truncate = exfat_truncate,
     .is_dir = exfat_is_dir,
     .exists = exfat_exists,

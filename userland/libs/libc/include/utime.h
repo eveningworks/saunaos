@@ -3,8 +3,8 @@
 // **THE MODIFICATION TIME IS SET; THERE IS NO ACCESS TIME TO SET.**
 // stat mirrors st_mtime into st_atime (<sys/stat.h>), so `actime` is
 // accepted and has nowhere to go -- the `noatime` shape. SYS_UTIME does
-// the work, and only tfs3 can be told a time: on FAT32, exFAT and the
-// rest this is -1 with ENOTSUP, the answer of a filesystem without the
+// the work; FAT keeps it to two seconds, and on a disc or a network share
+// this is -1 with ENOTSUP, the answer of a filesystem without the
 // capability. utimes() (<sys/time.h>) is the same with a timeval.
 #ifndef _UTIME_H
 #define _UTIME_H

@@ -963,6 +963,11 @@ Windows program a dialog's control-menu box works as 3.1's did, and the
 mouse wheel, which 3.1 never had, scrolls lists, drop-downs and
 documents.
 
+**A copy can keep what the file was**: `cp -p` its date, permissions and
+owner, `cp -a` a whole folder with its hard links; the File Manager's
+copies keep their dates, on FAT32 and exFAT sticks too, and a move to
+another disk keeps everything that disk can hold.
+
 **The File Manager** opens in Home, in large icons with thumbnails
 (Options: Home, Last folder or System). **The home folder is drawn as a
 page**: its title, its folders as tiles saying how much each holds, the

@@ -30,5 +30,6 @@ int main(int argc, char **argv) {
     if (a.argc < 2) return uargs_error(&PROG, "wants a source and a destination");
     g_cmd.name = "mv";
     g_cmd.one = ufileop_move;
+    g_cmd.attrs = UFILEOP_KEEP_ALL;   // to another disk it is a copy, and still a move
     return ufilecmd_run(&g_cmd, a.argv, a.argc);
 }

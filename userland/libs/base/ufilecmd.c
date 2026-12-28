@@ -81,6 +81,7 @@ int ufilecmd_run(struct ufilecmd *c, char *const *arg, int n) {
         .on_error = on_error,
         .on_conflict = c->ask || c->keep ? on_conflict : 0,
         .on_done = c->verbose ? on_done : 0,
+        .keep = c->attrs,
     };
     for (int i = 0; i < n - 1; i++) trim_folder(arg[i]);
     for (int i = 0; i < n - 1; i++) {

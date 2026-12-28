@@ -18,6 +18,7 @@
 #include "klog.h"
 #include "kfmt.h"
 #include "errno.h"
+#include "caltime.h"
 
 // ---- the allocation bitmap ------------------------------------------------
 
@@ -469,6 +470,22 @@ int exfat_truncate(void *st, const char *path, uint64_t size) {
     n.s.length = size;
     touch_times(&n);
     return store(x, &n);
+}
+
+int exfat_set_mtime(void *st, const char *path, uint64_t epoch, uint32_t nsec) {
+    struct exfat_state *x = st;
+    struct exf_node n;
+    (void)nsec;
+    if (!x->mounted || !exf_lookup(x, path, &n)) return -ENOENT;
+    if (!n.loc.count) return -ENOTSUP;   // the root: no entry, so no date
+    if (epoch == FS_MTIME_NOW) {
+        touch_times(&n);
+    } else {
+        struct rtc_time t;
+        cal_epoch_to_rtc(epoch, &t);
+        n.mod = exf_stamp(&t, &n.mod_10ms, &n.mod_utc);
+    }
+    return store(x, &n) ? 0 : -EIO;
 }
 
 static int dir_empty(struct exfat_state *x, struct exf_node *d) {

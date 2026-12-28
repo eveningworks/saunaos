@@ -857,14 +857,18 @@ static int lookup(struct fat32_state *sbi, const char *path, struct dirent_info 
 // (api/tz.h). That is Linux's `tz=UTC` vfat mount option, made the only
 // behaviour rather than an option: the alternative is asking a ring-3
 // service for an offset from inside a filesystem write.
+static void rtc_to_fat(const struct rtc_time *t, uint16_t *out_date, uint16_t *out_time) {
+    uint32_t year = t->year;
+    if (year < 1980) year = 1980;
+    if (year > 2107) year = 2107; // FAT's 7-bit year field ends here
+    *out_date = (uint16_t)(((year - 1980) << 9) | ((uint32_t)t->month << 5) | t->day);
+    *out_time = (uint16_t)(((uint32_t)t->hour << 11) | ((uint32_t)t->minute << 5) | (t->second / 2));
+}
+
 static void now_fat(uint16_t *out_date, uint16_t *out_time) {
     struct rtc_time t;
     ktime_read(&t);
-    uint32_t year = t.year;
-    if (year < 1980) year = 1980;
-    if (year > 2107) year = 2107; // FAT's 7-bit year field ends here
-    *out_date = (uint16_t)(((year - 1980) << 9) | ((uint32_t)t.month << 5) | t.day);
-    *out_time = (uint16_t)(((uint32_t)t.hour << 11) | ((uint32_t)t.minute << 5) | (t.second / 2));
+    rtc_to_fat(&t, out_date, out_time);
 }
 
 static uint64_t fat_to_epoch(uint16_t date, uint16_t time) {
@@ -2139,6 +2143,25 @@ static int fat32_del(void *st, const char *path) {
     return fat_sync(sbi);
 }
 
+// fs_ops.set_mtime, to the two seconds the format keeps.
+static int fat32_set_mtime(void *st, const char *path, uint64_t epoch, uint32_t nsec) {
+    struct fat32_state *sbi = st;
+    struct dirent_info e;
+    (void)nsec;
+    if (path[0] == '\0' || k_strcmp(path, "/") == 0) return -ENOTSUP;   // the root: no entry, so no date
+    if (!sbi->v.mounted || !lookup(sbi, path, &e)) return -ENOENT;
+    uint16_t date, time;
+    if (epoch == FS_MTIME_NOW) {
+        now_fat(&date, &time);
+    } else {
+        struct rtc_time t;
+        cal_epoch_to_rtc(epoch, &t);
+        rtc_to_fat(&t, &date, &time);
+    }
+    if (!ent_patch(sbi, &e.loc, e.cluster, e.size, &date, &time)) return -EIO;
+    return fat_sync(sbi) ? 0 : -EIO;
+}
+
 static int fat32_rename(void *st, const char *oldpath, const char *newpath) {
     struct fat32_state *sbi = st;
     if (!sbi->v.mounted) return 0;
@@ -2396,6 +2419,7 @@ const struct fs_ops fat32_ops = {
     .read_range_begin = fat32_read_range_begin,
     .read_range_step = fat32_read_range_step,
     .rename = fat32_rename,
+    .set_mtime = fat32_set_mtime,
     .truncate = fat32_truncate,
     .is_dir = fat32_is_dir,
     .exists = fat32_exists,
@@ -2435,6 +2459,7 @@ const struct fs_ops fat_ops = {
     .read_range_begin = fat32_read_range_begin,
     .read_range_step = fat32_read_range_step,
     .rename = fat32_rename,
+    .set_mtime = fat32_set_mtime,
     .truncate = fat32_truncate,
     .is_dir = fat32_is_dir,
     .exists = fat32_exists,

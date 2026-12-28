@@ -7,6 +7,7 @@
 // after all of it. The host's fsck.exfat judges the same code on a real
 // image: tools/hostchecks/exfat_hostcheck.py.
 #include "ktest.h"
+#include "errno.h"
 #include "exfat.h"
 #include "fs.h"
 #include "block.h"
@@ -183,6 +184,31 @@ KTEST("exfat", "directories nest, rename moves, delete frees, and a contiguous f
     KTEST_ASSERT(!rm_full && rm_sub);
     KTEST_ASSERT(l.saw_dir);
     KTEST_ASSERT(ok);
+}
+
+KTEST("exfat", "set_mtime: an odd second in the past, a file and a folder, the set still whole") {
+    if (!fresh()) KTEST_SKIP("no 64 MiB for a test volume");
+    F()->write(ST, "/a.txt", "a", 0);
+    F()->mkdir(ST, "/d");
+    struct fs_stat_info was, a, d, now;
+    F()->stat(ST, "/a.txt", &was);
+    int ra = F()->set_mtime(ST, "/a.txt", 1000000001ull, 0);   // 2001-09-09 01:46:41
+    int rd = F()->set_mtime(ST, "/d", 1000000000ull, 0);
+    int sa = F()->stat(ST, "/a.txt", &a), sd = F()->stat(ST, "/d", &d);
+    int gone = F()->set_mtime(ST, "/nope", 1, 0), root = F()->set_mtime(ST, "/", 1, 0);
+    int rn = F()->set_mtime(ST, "/a.txt", FS_MTIME_NOW, 0);
+    F()->stat(ST, "/a.txt", &now);
+    done();
+    KTEST_ASSERT_EQ(ra, 0);
+    KTEST_ASSERT_EQ(rd, 0);
+    KTEST_ASSERT(sa && sd);   // a set whose checksum is wrong does not stat
+    KTEST_ASSERT_EQ(a.modified, 1000000001ull);
+    KTEST_ASSERT_EQ(a.created, was.created);
+    KTEST_ASSERT_EQ(a.size, was.size);
+    KTEST_ASSERT_EQ(d.modified, 1000000000ull);
+    KTEST_ASSERT_EQ(gone, -ENOENT);
+    KTEST_ASSERT_EQ(root, -ENOTSUP);
+    KTEST_ASSERT(rn == 0 && now.modified >= was.modified);
 }
 
 KTEST("exfat", "a directory that outgrows its cluster keeps every name") {

@@ -140,6 +140,8 @@ int exf_parent(struct exfat_state *x, const char *path, struct exf_node *dir, co
 int exf_find(struct exfat_state *x, struct exf_stream *dir, const char *name, struct exf_node *out);
 int exf_utf8_to16(const char *in, uint16_t *out, int cap);
 void exf_node_from_set(struct exf_node *n, const uint8_t *set);
+struct rtc_time;
+uint32_t exf_stamp(const struct rtc_time *t, uint8_t *ten_ms, uint8_t *utc);
 uint32_t exf_now(uint8_t *ten_ms, uint8_t *utc);
 uint32_t exf_le32(const uint8_t *p);
 uint64_t exf_le64(const uint8_t *p);
@@ -158,6 +160,7 @@ int exfat_mkdir(void *st, const char *path);
 int exfat_del(void *st, const char *path);
 int exfat_write_range(void *st, const char *path, uint64_t offset, const void *buf, uint32_t len);
 int exfat_rename(void *st, const char *oldpath, const char *newpath);
+int exfat_set_mtime(void *st, const char *path, uint64_t epoch, uint32_t nsec);
 int exfat_truncate(void *st, const char *path, uint64_t size);
 
 // ---- exfat_format.c ------------------------------------------------------

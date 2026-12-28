@@ -12,7 +12,8 @@ app's own report and by pixel:
    control -- the pointer on a cell beside the card -- lights one.
 5. **The last row scrolls clear of the card**: wheeled to the end with the bar up, the
    last cell's bottom is above the card's top (the listing's tail room).
-6. **Copy puts the two on the clipboard**: Ctrl+V in another folder pastes both.
+6. **Copy puts the two on the clipboard**: Ctrl+V in another folder pastes both, a
+   file from the build still dated by it.
 7. **Delete sends them to the Recycle Bin** (the card's question answered with Enter).
 8. **The close lets go**: the bar goes and nothing is selected.
 
@@ -29,6 +30,7 @@ RUNNER = {
 
 import argparse
 import os
+import re
 import sys
 import tempfile
 import time
@@ -76,7 +78,8 @@ def run(dbg, qmp, res, tmp):
     dbg.user_dir(ROOT)
     dbg.user_dir(DEST)
     dbg.user_dir(MANY)
-    dbg.write_lines(f"{ROOT}/alpha.txt", ["one"])
+    # Dated by the build: a copy made now is told from one that kept its date.
+    dbg.as_user(f"cp -p /etc/os-release {ROOT}/alpha.txt")
     dbg.write_lines(f"{ROOT}/beta.txt", ["two"])
     sh(f"mkfiles {MANY} 60")
     dbg.write_lines(fm.FILES_CONF, ["panes=1", "tree=0", "left_view=large", "details_pane=0"])
@@ -142,6 +145,9 @@ def run(dbg, qmp, res, tmp):
     pasted = wait(lambda: sorted(fm.listing(dbg, DEST)) == ["alpha.txt", "beta.txt"])
     res.check("the bar's Copy put both on the clipboard: Ctrl+V pastes them elsewhere", r is not None and pasted,
               f"button={r} dest={fm.listing(dbg, DEST)}")
+    dates = [re.findall(r"modified:\s*(.+)", dbg.as_user(f"stat {d}/alpha.txt") or "") for d in (ROOT, DEST)]
+    built = re.findall(r"modified:\s*(.+)", dbg.send("sh stat /etc/os-release") or "")
+    res.check("...and the copy keeps its date", built and dates == [built, built], f"built {built}, {dates}")
 
     # 4. + 5. The big folder: cells run under the card.
     dbg.key(fm.K_CTRL_L)

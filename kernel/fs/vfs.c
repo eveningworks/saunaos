@@ -1245,11 +1245,12 @@ int fs_rename(const char *oldpath, const char *newpath) {
     return ok;
 }
 
-int fs_path_has(const char *path, uint32_t cap) {
+uint32_t fs_path_caps(const char *path) {
     struct resolved r;
-    if (!resolve(path, &r)) return 0;
-    return (r.m->fs->caps & cap) == cap;
+    return resolve(path, &r) ? r.m->fs->caps : 0;
 }
+
+int fs_path_has(const char *path, uint32_t cap) { return (fs_path_caps(path) & cap) == cap; }
 
 int fs_rename_replace(const char *oldpath, const char *newpath) {
     struct resolved a, b;
@@ -1444,13 +1445,33 @@ int fs_chmod(const char *path, uint16_t mode) {
     return rc;
 }
 
-int fs_set_mtime(const char *path, uint64_t epoch, uint32_t nsec) {
+static int set_mtime_with(const char *path, uint64_t epoch, uint32_t nsec,
+                          int (*fin)(const struct resolved *, int)) {
     struct resolved r;
     if (!resolve(path, &r)) return -ENOENT;
     if (!r.m->fs->set_mtime) return -ENOTSUP;
+    if (!writable(&r, "a new date", path)) return -EROFS;
     int rc = FS_OP(r.m, r.gen, set_mtime, r.sub, epoch, nsec);
-    if (rc == 0) settle(&r, 1);
+    if (rc == 0) {
+        fin(&r, 1);
+        // changed() but for the image cache, whose bytes this leaves alone:
+        // a listing shows the date, and a copied folder gets its own long
+        // after the last file that went into it.
+        uint64_t self, parent;
+        bumped(1);
+        fswatch_hash(path, &self, &parent);
+        fswatch_note(self, parent);
+        dirgen_note(self, parent);
+    }
     return rc;
+}
+
+int fs_set_mtime(const char *path, uint64_t epoch, uint32_t nsec) {
+    return set_mtime_with(path, epoch, nsec, settle);
+}
+
+int fs_set_mtime_deferred(const char *path, uint64_t epoch, uint32_t nsec) {
+    return set_mtime_with(path, epoch, nsec, owe);
 }
 
 // THE ROOT's usage. `df` reports every mount by walking the mount table

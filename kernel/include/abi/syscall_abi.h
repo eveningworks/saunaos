@@ -2465,7 +2465,7 @@ struct acpi_eval_msg {
 
 // RDI = path, RSI = the new modification time in UTC epoch seconds, or
 // SYS_UTIME_NOW for the clock a write stamps with. Returns 0, or -ENOENT,
-// -ENOTSUP for a filesystem that cannot be told a time (only tfs3 can),
+// -ENOTSUP for a filesystem that cannot be told a time (a disc, a share),
 // or -EFAULT. POSIX's utime()/utimes() and `touch`: there is no access
 // time to set -- stat mirrors mtime into it.
 #define SYS_UTIME 158

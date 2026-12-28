@@ -379,7 +379,7 @@ int fs_chown(const char *path, uint32_t uid, uint32_t gid);
 // Set `path`'s modification time to `epoch` (UTC seconds), or to now
 // with FS_MTIME_NOW -- `touch`, and make's way of saying "out of date".
 // Returns 0, or -ENOENT, or -ENOTSUP for a filesystem that cannot be told
-// a time (only tfs3 can today). There is no access time to set: stat
+// a time (iso9660, a network share). There is no access time to set: stat
 // mirrors mtime into it (<sys/stat.h>).
 #define FS_MTIME_NOW ((uint64_t)-1)
 // `nsec` is the nanoseconds within that second (ignored with FS_MTIME_NOW).
@@ -415,6 +415,7 @@ int fs_has(uint32_t cap);
 // fs_has() for the mount that holds `path` rather than the root -- the
 // question to ask before an op on /boot or /tmp. 0 for a bad path.
 int fs_path_has(const char *path, uint32_t cap);
+uint32_t fs_path_caps(const char *path);   // all of them; 0 for a path on no mount
 
 // Hardlink: a second name for an existing file. Returns 1 on success,
 // 0 on failure -- including "the active filesystem has no hardlinks"

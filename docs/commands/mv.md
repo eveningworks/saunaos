@@ -30,4 +30,6 @@ over a file.
 **A file already at DEST is replaced**: set aside, dropped once the move
 has landed, put back if it fails. That is two renames, not one, so for a
 moment there is no file by that name. A move the filesystem cannot do as
-a rename (another volume) copies, then deletes.
+a rename (another volume) copies, then deletes; the copy keeps the date,
+permissions and owner as far as that volume can hold them, and two names
+of one file stay one (`cp.md`, `-a`).

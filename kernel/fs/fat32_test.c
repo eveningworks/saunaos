@@ -30,6 +30,7 @@
 // than reading back as the constant that was written), the DIRECTORY
 // THAT OUTGROWS A CLUSTER, and PROBE-WHILE-MOUNTED.
 #include "ktest.h"
+#include "errno.h"
 #include "fat32.h"
 #include "fs_ident.h"
 #include "fs.h"
@@ -234,6 +235,28 @@ KTEST("fat32", "a short-named file is written, read back and deleted") {
 
     KTEST_ASSERT(F()->del(ST, "/hello.txt"));
     KTEST_ASSERT(!F()->exists(ST, "/hello.txt"));
+    restore();
+}
+
+KTEST("fat32", "set_mtime: a date in the past, to two seconds, and nothing else of the entry") {
+    if (!fresh()) { KTEST_SKIP("could not allocate a 512 KiB test volume"); }
+    KTEST_ASSERT(F()->write(ST, "/a long name.txt", "fat32", 0));
+    KTEST_ASSERT(F()->mkdir(ST, "/d"));
+    struct fs_stat_info was, a, d, now;
+    KTEST_ASSERT(F()->stat(ST, "/a long name.txt", &was));
+    KTEST_ASSERT_EQ(F()->set_mtime(ST, "/a long name.txt", 1000000001ull, 5), 0);   // 2001-09-09 01:46:41
+    KTEST_ASSERT_EQ(F()->set_mtime(ST, "/d", 1000000000ull, 0), 0);
+    KTEST_ASSERT(F()->stat(ST, "/a long name.txt", &a) && F()->stat(ST, "/d", &d));
+    KTEST_ASSERT_EQ(a.modified, 1000000000ull);   // the even second below
+    KTEST_ASSERT_EQ(d.modified, 1000000000ull);
+    KTEST_ASSERT(a.created == was.created && a.size == was.size && a.ino == was.ino);
+    KTEST_ASSERT_EQ(F()->set_mtime(ST, "/a long name.txt", 1, 0), 0);
+    KTEST_ASSERT(F()->stat(ST, "/a long name.txt", &a));
+    KTEST_ASSERT(a.modified >= 315532800ull && a.modified < 347155200ull);   // 1970 is before FAT's 1980
+    KTEST_ASSERT_EQ(F()->set_mtime(ST, "/a long name.txt", FS_MTIME_NOW, 0), 0);
+    KTEST_ASSERT(F()->stat(ST, "/a long name.txt", &now) && now.modified >= was.modified);
+    KTEST_ASSERT_EQ(F()->set_mtime(ST, "/nope", 1, 0), -ENOENT);
+    KTEST_ASSERT_EQ(F()->set_mtime(ST, "/", 1, 0), -ENOTSUP);
     restore();
 }
 
