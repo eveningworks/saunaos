@@ -31,6 +31,7 @@ marker leaves with the entry when its cause is found.
 <tool>` lists every run of a tool and when it last failed -- ask it
 before writing a rate here, and before believing an old one.
 
+- [ ] **`update_test`'s "the soft restart applies the list and starts init again" FAILED 1 OF 2 RUNS** (2026-12-28; 0 of 292 soft restarts in a loop; cause NOT established) -- details in test-flakes-details.md
 - [ ] **`remote_test.py`: A TELNET SESSION SOMETIMES SAYS NOTHING, 3 RUNS IN 16** (2026-12-23; 2026-12-27: 0 of 10 runs and 0 of 15,378 sessions; cause NOT established) -- details in test-flakes-details.md
 - [ ] **`screensaver_test`'s "cube damage on: the debris piles along the bottom" FAILED 1 OF 10 RUNS, BY 9 PIXELS** (2026-12-20) -- details in test-flakes-details.md
 - [ ] **`ktest_run` STALLED INSIDE `[tty]`'s "dash runs a background job, foregrounds it, and survives Ctrl-C", 3 TIMES IN ~640 RUNS** (2026-11-19, 2026-11-22, 2026-11-24; cause NOT established) -- details in test-flakes-details.md
@@ -50,7 +51,6 @@ before writing a rate here, and before believing an old one.
 - [ ] **THE QEMU MATRIX AT c26d5ba7 FAILED THREE CELLS ONCE EACH, 1 RUN IN 2** (2026-11-22 night, `qemu_matrix.py`) -- details in test-flakes-details.md
 - [ ] **`gfxdemo_test`'s "the Smooth edges button turns it back on" FAILED 1 FULL `gui_regress.py` RUN** (2026-12-09 at 05240da8b, the build-stamp change, which reaches no drawing code; the first failure in the local history); 3 of 3 alone on fresh guests straight after. Cause NOT established.
 - [ ] **`w16_gui_test`'s "Ctrl+C copies the rows shown" FAILED 2 FULL `gui_regress.py` RUNS, 2026-12-02 (dbf4d4ca+) AND 2026-12-09 (0cc6fd4ff, the DOS pointer-lock change, which touches no copy path)** (`copied None`); 385 of 385 alone on a fresh image straight after. Cause NOT established.
-- [ ] **`sync_test` COULD NOT REACH ITS GUEST'S QMP (`could not connect to QMP at 127.0.0.1:4450: Connection refused`) IN THE 2026-12-09 FULL RUN AT 0cc6fd4ff** -- details in test-flakes-details.md
 - [ ] **KEYS TYPED IN THE SAME MOMENT AS A CLICK ON A FIELD OF A uapp DIALOG WERE LOST** -- details in test-flakes-details.md
 - [ ] **`sdl_window_test`'s "...and up" FAILED 1 FULL `gui_regress.py` RUN, THEN PASSED ITS RERUN** (2026-12-01 at f1a68661 with Process Monitor stage 3: the key's down and text arrived, its up did not). Its first failure since 2026-11-17; cause NOT established.
 - [ ] **`browser_test`'s `its card names the protocol and the certificate chain` FAILED 1 FULL RUN, THEN PASSED ALONE** (2026-12-10 at d3ef23c9: the card never reported; cause NOT established) -- details in test-flakes-details.md

@@ -297,7 +297,20 @@ class Manifest:
             built = datetime.datetime.fromtimestamp(newest).strftime("%Y-%m-%d %H:%M")
             head = ["# SaunaOS update manifest", f"# version {_version()}",
                     f"# built {built}", f"# commit {_build_id()}"]
+            head += [f"# dir {_quote(d)}" for d in self._empty_dirs()]
             return "\n".join(head + sorted(lines, key=_line_path)) + "\n", files
+
+    def _empty_dirs(self):
+        """The folders the build ships with nothing in them, which no file
+        line would make. Not /home: a folder there is the person's own."""
+        out = []
+        for root, dirs, names in os.walk(self.staging):
+            rel = os.path.relpath(root, self.staging).replace(os.sep, "/")
+            if rel == ".":
+                dirs[:] = [d for d in dirs if d != "home"]
+            elif not dirs and not names:
+                out.append(f"/{rel}")
+        return sorted(out)
 
     def snapshot(self):
         if os.path.exists(SEEDING) and os.path.realpath(self.staging) == os.path.realpath(

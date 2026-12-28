@@ -144,10 +144,6 @@ A DHCP exchange that NOTHING ANSWERS parked the client forever in `sys_recvfrom`
 
 **w16: DK'S TIEDE DID NOT QUIT FROM THE CONTROL MENU, ONCE, ON THE ASUS AT 1615174c** (2026-11-01, boot 864): after three of its panels were opened and closed, two control-menu popups closed (`wm: closed Popup` at 204.45 and 206.00 s) and the main window stayed until it was killed half an hour later. That run was untraced. Ten later runs on the same build quit every way tried -- the menu's Close early and late, a double-click on the box, after the same three panels, from a dead telnet shell, and the maintainer's own traced try. Whether Close was ever chosen in that run is NOT established
 
-### SYSTEM UPDATE DOES NOT CREATE A DIRECTORY THAT SHIPS EMPTY.
-
-**SYSTEM UPDATE DOES NOT CREATE A DIRECTORY THAT SHIPS EMPTY.** The manifest lists FILES and `upd.c` makes only a file's parent directories, so a directory a build adds with nothing in it never reaches an updated machine. Measured 2026-10-16: `/etc/realtime.d` (725cedd3) was absent on the ASUS after its update, and `prio_test` could not write its entry; it now ships a comment-only `README`. A freshly seeded image is not affected. A new empty directory in `docs/reference/filesystem-layout.md` should ship a file until the manifest carries directories
-
 ### `update` OVER A TELNET SESSION HUNG AFTER FETCHING THE NOTES, IN `block(tty)`, FOR OVER TEN MINUTES.
 
 **`update` OVER A TELNET SESSION HUNG AFTER FETCHING THE NOTES, IN `block(tty)`, FOR OVER TEN MINUTES.** 2026-10-06 on the ASUS, `remote.py exec "update --from .../stable"` from a build not in the server's list (so the notes were the whole history, ~16 KB): the server logged `/stable/manifest` and `/stable/notes` and nothing after, `ps` showed `update` in `block(tty)` with 2 s of CPU, the telnetd in `block(net)`, and `remote.py` idle waiting for output. Killed, the same update with its output sent to a file finished at once, and `update --check` -- which prints the same notes the same way -- did not hang. 1 in 2; cause not established. `show_notes()` only measures the terminal with an ioctl (`upager_term()`), so it is not a size query waiting on a reply.
@@ -213,10 +209,6 @@ WIN.COM runs XBTS (0F A6) to tell an early 386 from a later one, which raises IN
 ### `usb_test.py`'s `replugging the NIC does not leak frames` FAILS: free frames drop by 2 on the first unplug and 2 on the third, then hold
 
 **`usb_test.py`'s `replugging the NIC does not leak frames` FAILS: free frames drop by 2 on the first unplug and 2 on the third, then hold** (`[507478, 507476, 507476, 507474, 507474, 507474]` -- 4 against the check's allowance of 2). Measured 2026-10-24: 2 runs in 2 at `HEAD` 5733c9aa and 4 in 4 on the multi-controller tree after it, the same shape every time. It settles rather than growing per replug, so it may be a one-off allocation the check's first-cycle allowance does not cover, or a bounded leak; cause NOT established.
-
-### A FRESH BOOT SOMETIMES STARTS TWO COMPOSITORS: the second revokes the first's framebuffer and the first page-faults on it
-
-**A FRESH BOOT SOMETIMES STARTS TWO COMPOSITORS: the second revokes the first's framebuffer and the first page-faults on it** (`win_surface: revoked the framebuffer from pid 19`, then `RING-3 CRASH: Page fault` in toywm and a crash report), and every app the tool then spawns reports "no window". Seen 2026-10-23 on 2 of about 12 fresh-image boots under `vm.py start` followed by a tool's `enter_gui()`: `init: toywm is ready` at 3.96 s, `gui3: ring-3 desktop started` at 4.10 s. That `enter_gui()` typed `gui` before it could see init's desktop is the likely shape, NOT established.
 
 ### w16: A PROGRAM'S CW_USEDEFAULT WINDOW OPENS 632x408, AND REAL 3.11 OPENED PAINTBRUSH AT 0,0 636x408.
 

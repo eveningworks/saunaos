@@ -8,6 +8,8 @@ WHAT IT PROVES, each against an INDEPENDENT reader (`sum`, `cat`,
   2. A damaged binary and a missing document are both found -- the
      second as NEW -- and installed in place: `sum` then agrees with the
      manifest's crc32.
+  2b. A folder that ships EMPTY (`# dir` in the manifest) and is missing
+     here is made by the next update.
   3. A file the SERVER corrupts in transit is refused, and the machine is
      left exactly as it was: the old file, and no `.upd` behind.
   4. A damaged LIBRARY is not replaced under the running system: it is
@@ -412,6 +414,20 @@ def main():
             c.ok(f"sum agrees with the manifest for {path}",
                  got is not None and got[0] == srv.crc(path), f"sum {got} manifest {srv.crc(path)}")
 
+        # 2b. a folder that ships EMPTY has no file line to bring it
+        gone = "/etc/win16"
+        head = [ln for ln in update_server.Manifest(os.path.join(ROOT, "seed", "sync"))
+                .build()[0].splitlines() if ln.startswith("# dir ")]
+        c.ok("the manifest lists the folders that ship empty, none of a home's",
+             f"# dir {gone}" in head and not any("/home" in ln for ln in head), head)
+        sh.run(f"rm -r {gone}")
+        c.ok("the empty folder is gone before the update", "no such" in sh.run(f"ls {gone}").lower())
+        sh.run("truncate -s 100 /bin/hello")
+        out = sh.run(f"update -y -vv --from {url}", timeout=600)
+        c.ok("an update makes a folder that ships empty",
+             f"{gone}: folder made" in out and "no such" not in sh.run(f"ls {gone}").lower(),
+             out.strip()[-300:])
+
         # 3. a corrupted transfer changes nothing
         sh.run("truncate -s 100 /bin/hello")
         srv.tamper = None if args.positive_control else "/bin/hello"
@@ -460,9 +476,11 @@ def main():
             if len(after) == 2 and "init: startup finished" in after[1]:
                 break
         after = log.split("poweroff: soft restart", 1)
-        c.ok("the soft restart applies the list and starts init again",
-             len(after) == 2 and "applied 1 staged file" in after[1]
-             and "init: startup finished" in after[1], log.strip()[-400:])
+        good = (len(after) == 2 and "applied 1 staged file" in after[1]
+                and "init: startup finished" in after[1])
+        # Which program init is waiting for, and in what state (test-flakes.md).
+        c.ok("the soft restart applies the list and starts init again", good,
+             log.strip()[-400:] + ("" if good else "\n" + sh.run("ps", timeout=30)))
         c.ok("...without restarting the machine (QEMU runs with -no-reboot)",
              os.path.exists(pidfile) and os.path.exists(f"/proc/{open(pidfile).read().strip()}"))
         got = summed(sh, "/lib/libhello.so")

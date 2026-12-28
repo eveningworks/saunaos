@@ -94,7 +94,6 @@ it has exonerated one this session and convicted another.
 - [ ] **A KVM GUEST SLOWS DOWN OVER HOURS OF COMPILING: THE SAME LIBSTDC++ TESTS BUILD AT 1.8 s EACH ON A FRESH GUEST AND ~14 s LATE IN A LONG RUN.** -- details in bugs-details.md
 - [ ] **`fstorture_test.py`: AFTER A FAT32 POWER CUT A REPLACED FILE READ BACK 0 BYTES, WHICH NO VERSION WAS** (`/mnt/fst/cut-23530604/c12`, seed 235306, cut 4) -- details in bugs-details.md
 - [ ] **w16: DK'S TIEDE DID NOT QUIT FROM THE CONTROL MENU, ONCE, ON THE ASUS AT 1615174c** (2026-11-01, boot 864) -- details in bugs-details.md
-- [ ] **SYSTEM UPDATE DOES NOT CREATE A DIRECTORY THAT SHIPS EMPTY.** -- details in bugs-details.md
 - [ ] **`update` OVER A TELNET SESSION HUNG AFTER FETCHING THE NOTES, IN `block(tty)`, FOR OVER TEN MINUTES.** -- details in bugs-details.md
 
 - [ ] **A DESKTOP CUBE CAPTURE SHOWED THE SAVER'S OWN "Cube" TASKBAR BUTTON** -- details in bugs-details.md
@@ -127,7 +126,6 @@ it has exonerated one this session and convicted another.
 - [ ] **w16: THE WINDOWS TUTORIAL'S PAGES 33-37 SHOW WRITE'S OPEN DIALOG WITH A DIMMED CAPTION; 3.11 SHOWS IT LIT** (since the review round after 215423d6, measured 2026-11-16 with `wb_walk.py`: ~10,000 pixels a page, every one the dialog's caption and frame) -- details in bugs-details.md
 - [ ] **UNDER OVMF ON i440fx, THE PIIX IDE DISK'S FIRST DMA READ NEVER COMPLETES** -- details in bugs-details.md
 - [ ] **`usb_test.py`'s `replugging the NIC does not leak frames` FAILS: free frames drop by 2 on the first unplug and 2 on the third, then hold** (`[507478, 507476, 507476, 507474, 507474, 507474]` -- 4 against the check's allowance of 2) -- details in bugs-details.md
-- [ ] **A FRESH BOOT SOMETIMES STARTS TWO COMPOSITORS: the second revokes the first's framebuffer and the first page-faults on it** (`win_surface: revoked the framebuffer from pid 19`, then `RING-3 CRASH: Page fault` in toywm and a crash report) -- details in bugs-details.md
 - [ ] **w16: A PROGRAM'S CW_USEDEFAULT WINDOW OPENS 632x408, AND REAL 3.11 OPENED PAINTBRUSH AT 0,0 636x408.** -- details in bugs-details.md
 - [ ] **w16: A DROPPED COMBO BOX IN THE OPEN DIALOG MISHANDLES KEYS -- Enter does not close the file-type list, and the drive list's Down did not move once.** -- details in bugs-details.md
 - [ ] **WITH NO SOUND DAEMON, A FILE'S FIRST ~50 ms IS CUT: A 20 ms BURST, A 20 ms GAP, THEN THE REST.** -- details in bugs-details.md

@@ -230,6 +230,15 @@ static int path_is_plain(const char *path) {
     return 1;
 }
 
+// A manifest's quoted path, unquoted in place. 0, or -1 for one refused.
+static int take_path(char *path) {
+    if (path[0] != '/' || unquote(path) != 0) return -1;
+    size_t n = strlen(path);
+    if (strstr(path, "/../") || (n >= 3 && !strcmp(path + n - 3, "/..")))
+        return -1;   // a path that climbs out is refused, not normalised
+    return path_is_plain(path) ? 0 : -1;
+}
+
 // `<crc> <size> <path> [opts]`, opts a comma list of new-only, kernel,
 // kernel-gz and src=<server path>. <path> is URL-quoted -- some names
 // have spaces -- and stays quoted as the request path. A line this
@@ -251,10 +260,7 @@ static int parse_line(char *line, struct upd_file *f) {
     f->crc = (uint32_t)c;
     f->size = n;
     snprintf(f->src, sizeof f->src, "%s", path);
-    if (unquote(path) != 0) return -1;
-    if (strstr(path, "/../") || !strcmp(path + strlen(path) - (strlen(path) >= 3 ? 3 : 0), "/.."))
-        return -1;   // a path that climbs out is refused, not normalised
-    if (!path_is_plain(path)) return -1;
+    if (take_path(path) != 0) return -1;
     snprintf(f->path, sizeof f->path, "%s", path);
     if (opts) {
         char *s2 = 0;
@@ -1436,6 +1442,28 @@ int upd_apply(struct upd_plan *p, const struct upd_hooks *h) {
     return rc;
 }
 
+// THE FOLDERS THAT SHIP EMPTY, one `# dir <path>` each: a file line brings
+// its own folder, so nothing else would make these. A comment to an updater
+// from before them, which skips it. Made root's, 0755; `owners` gives a
+// daemon's its own at the next boot. One that cannot be made is said and
+// costs the update nothing.
+static void make_dirs(const struct upd_plan *p, const struct upd_hooks *h) {
+    for (const char *l = p->manifest; l && *l; ) {
+        size_t len = strcspn(l, "\r\n");
+        char dir[UPD_PATH_MAX];
+        if (!strncmp(l, "# dir ", 6) && len - 6 < sizeof dir) {
+            memcpy(dir, l + 6, len - 6);
+            dir[len - 6] = '\0';
+            if (take_path(dir) == 0 && strncmp(dir, "/boot/", 6) && !exists(dir, 0)) {
+                if (mkdir_parents(dir) == 0 && mkdir(dir, 0755) == 0) say(h, "%s: folder made", dir);
+                else problem(h, "%s: cannot create the folder", dir);
+            }
+        }
+        l += len;
+        l += strspn(l, "\r\n");
+    }
+}
+
 static int apply_run(struct upd_plan *p, const struct upd_hooks *h) {
     p->done_bytes = 0;
     p->at_boot = 0;
@@ -1485,7 +1513,8 @@ static int apply_run(struct upd_plan *p, const struct upd_hooks *h) {
         }
     }
 
-    // Everything is here and verified: only renames from now on.
+    // Everything is here and verified: only folders and renames from now on.
+    make_dirs(p, h);
     if (at_boot) {
         if (write_pending(p, h) != 0) {
             discard_staged(p);

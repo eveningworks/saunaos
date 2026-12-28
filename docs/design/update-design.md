@@ -190,7 +190,10 @@ imported from `remote.py`'s `USERLAND_TREES` so push and pull agree),
 setup's marker, so an UPDATED machine counts as set up and never shows the
 new-machine wizard), and `kernel` / `kernel-gz` with a `src=` -- the kernel is listed as the
 ELF and the gzipped image, and the client picks by what its own GRUB
-records (`/boot/grub/core.modules`), as `remote.py flash` does. The
+records (`/boot/grub/core.modules`), as `remote.py flash` does. A folder
+that ships EMPTY is a `# dir <path>` line in the header, made before the
+renames: an updater from before 2026-12-28 reads it as a comment, so the
+format did not change for it. `/home`'s are left out, the person's own. The
 server GENERATES it from `seed/sync` per request and answers 503 while
 the staging tree is older than the build.
 

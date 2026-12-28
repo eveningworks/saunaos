@@ -4,6 +4,10 @@ Each entry of [test-flakes.md](test-flakes.md) longer than a line, in full, unde
 title -- the list stays one line an entry (`check_docs.py` caps it), the evidence lives here.
 An entry deleted from the list (fixed, or its cause found) takes its block with it.
 
+### `update_test`'s "the soft restart applies the list and starts init again" FAILED 1 OF 2 RUNS
+
+**`update_test`'s "the soft restart applies the list and starts init again" FAILED 1 OF 2 RUNS.** 2026-12-28, one guest, TCG: the staged library was applied, init started again and wrote `init: started owners as pid 54` and `init: reaped orphan pid 26 (code 143)` at 4.33 s, then nothing for the check's 120 s -- `init: startup finished` never came, while the debug console answered and every later check passed. **Not reproduced**: 0 of 292 soft restarts on six guests side by side (94 plain, 105 with `dmesg` asked for without a pause, 93 each applying a staged library), and the test's next run passed. `owners` is also the program in the parked boot panic ("A BOOT DOUBLE-FAULTS IN KERNEL CONTEXT"), which may or may not be related. The check now prints `ps` when it fails: whether `owners` is still there, and in what state, is the first question.
+
 ### `w16_gui_test`: THE GUEST STOPPED ANSWERING AS peek.exe EXITED, 1 RUN OF 2
 
 **`w16_gui_test`: THE GUEST STOPPED ANSWERING AS peek.exe EXITED, 1 RUN OF 2.** 2026-12-24 at ddce30fb6, with eight guests up: `sh w16 /usr/share/w16/peek.exe` never gave its prompt back, and neither did anything after it on the debug console. The kernel log's last line is `sched: pid 410 dies once its threads leave the kernel (1 mid-call)` and CPU 0 was in HLT, so a thread that never left its call is SUSPECTED, not shown. The run after it passed, 385 of 385, and peek.exe alone ran 213 times on that build and 213 on 876521a3a without it, four guests at once.
@@ -67,10 +71,6 @@ An entry deleted from the list (fixed, or its cause found) takes its block with 
 ### THE QEMU MATRIX AT c26d5ba7 FAILED THREE CELLS ONCE EACH, 1 RUN IN 2
 
 **THE QEMU MATRIX AT c26d5ba7 FAILED THREE CELLS ONCE EACH, 1 RUN IN 2** (2026-11-22 night, `qemu_matrix.py`): QEMU 6.2's KTEST suite failed one test and QEMU 8.2's gave no verdict within 120 s (its normal run is 93 s), both green on a re-run; QEMU 7.2's ring-3 suite could not spawn `/tests/fscheck_test` (`no such file or directory`) from a copy of the image 6.2 and 8.2 ran it from, green on a re-run. Which KTEST failed is NOT known: the ring-3 run overwrote its log (fixed -- the logs are named by suite now). Causes NOT established; 8.2's missing verdict was likely `ktest_run`'s 120 s deadline, which the suite (106-113 s on 6.2/7.2/8.2 at 11a5b1ca) outgrew -- the matrix passes its own deadline since 4721934d.
-
-### `sync_test` COULD NOT REACH ITS GUEST'S QMP (`could not connect to QMP at 127.0.0.1:4450: Connection refused`) IN THE 2026-12-09 FULL RUN AT 0cc6fd4ff
-
-**`sync_test` COULD NOT REACH ITS GUEST'S QMP (`could not connect to QMP at 127.0.0.1:4450: Connection refused`) IN THE 2026-12-09 FULL RUN AT 0cc6fd4ff**, as `taskmgr_test` on 4452 in the 2026-12-08 full run at 65dcf0a04: the tool failed before any check; 4 of 4 alone straight after. Whether the guest failed to start or the port was not yet listening is NOT established.
 
 ### KEYS TYPED IN THE SAME MOMENT AS A CLICK ON A FIELD OF A uapp DIALOG WERE LOST
 
