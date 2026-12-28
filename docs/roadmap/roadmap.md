@@ -277,7 +277,7 @@ Ordered within each track, unordered between them.
 - [ ] `traceroute` -- an ICMP error that arrives is dropped, so nothing tells the sender which hop answered
 - [ ] An `ssh` client
 - [ ] Find in `edit`, as `less` has it
-- [ ] Scripts in `tosh`, how far not picked: `source FILE`, then maybe `if`/`for`/`while` -- `/bin/sh` (dash) runs `#!/bin/sh` files already
+- [ ] `tosh` runs whole `sh` scripts itself, with shell and exported variables kept apart -- picked 2026-12-28
 
 *6 done -- [roadmap-done.md](roadmap-done.md#command-line-tools)*
 
