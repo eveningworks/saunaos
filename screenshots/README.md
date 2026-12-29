@@ -1,6 +1,6 @@
 # screenshots/
 
-**Only `readme/` lives here**: the two images `README.md` embeds, a
+**Only `readme/` lives here**: the images `README.md` embeds, a
 maintained asset -- retake them in place when the desktop changes enough
 that they misrepresent it.
 

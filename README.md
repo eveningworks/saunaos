@@ -39,11 +39,15 @@
 > you care about.
 
 <p align="center">
-  <img src="screenshots/readme/desktop.png" alt="SaunaOS desktop: the Start menu open on All Apps over the Image Viewer, the File Manager, DOOM and a Terminal running about and df" width="98%">
+  <img src="screenshots/readme/desktop.png" alt="SaunaOS desktop: the Start menu open over the Image Viewer, the File Manager's Home page, DOOM and a Terminal running about and df" width="98%">
 </p>
 <p align="center">
-  <img src="screenshots/readme/apps.png" alt="SaunaOS apps: a shaded teapot in Shapes, the Audio Player, Minesweeper, the Calculator and the Device Manager" width="49%">
-  <img src="screenshots/readme/multitasking.png" alt="Four windows snapped into quarters: ScummVM playing Lure of the Temptress, Task Manager's CPU graph with a line per core, Notepad showing Finnish, Greek, Ukrainian, Japanese, Chinese, Korean and emoji, and the Hex Viewer reading an ELF program" width="49%">
+  <img src="screenshots/readme/apps.png" alt="SaunaOS apps: Notepad's reading view of a Markdown file, the Audio Player playing, the scientific Calculator with its history, a shaded teapot in Shapes, and the Clock, System and Note widgets on the desktop" width="49%">
+  <img src="screenshots/readme/multitasking.png" alt="Four windows in quarters: ScummVM playing Lure of the Temptress, Task Manager's CPU graph with a line per core, Notepad showing Finnish, Greek, Ukrainian, Japanese, Chinese, Korean and emoji, and the Hex Viewer reading an ELF program" width="49%">
+</p>
+<p align="center">
+  <img src="screenshots/readme/retro.png" alt="DOS programs: Retro Launcher's page for DOOM, with Tyrian, Commander Keen 4 and DOOM each running in a window, and a DOS prompt listing its commands" width="49%">
+  <img src="screenshots/readme/classic95.png" alt="The Classic 95 theme: grey bevelled windows on a teal desktop, cascading Start menus, the File Manager, Paint, Notepad, Minesweeper and the Calculator" width="49%">
 </p>
 
 <p align="center">
@@ -73,18 +77,27 @@ that turned out wrong. It boots on real hardware and under QEMU.
   running transaction every operation shares, and a kernel thread that
   commits it in the background), with `fsck` and
   grow/shrink, beside FAT32 and exFAT, over IDE, AHCI, NVMe, virtio or a
-  USB stick; SMB shares mount too. It **installs itself** to another disk
+  USB stick; SMB shares and CD images mount too. It **installs itself** to another disk
   and **updates itself** from a build server, where optional parts --
   DOOM, the web engine, the compiler, the demos -- can be removed and
   added back (the Software app, `component`).
 - **A desktop outside the kernel** — the window manager and every app run in
   ring 3: a **web browser** (NetSurf, with JavaScript, one sandboxed process
-  per tab), a file manager, a tabbed terminal, Paint, Notepad, an image
-  viewer, audio and video players, a character map, Disks, a task manager,
-  System Settings, Minesweeper and **DOOM** -- and **Windows 3.1 programs**
-  (Program Manager, Write, Paintbrush, Solitaire, Hearts, Calculator) on
-  an emulated 16-bit CPU. Text is UTF-8 throughout, with colour emoji
-  and Chinese, Japanese and Korean.
+  per tab), a file manager, a tabbed terminal, Notepad, Paint, a scientific
+  and programmer's calculator, an image viewer, audio and video players,
+  Disks, a task manager, a Process Monitor that shows every call a program
+  makes, and System Settings. Widgets, clipboard history, and themes that
+  draw every control, **Classic 95** among them. Text is UTF-8 throughout,
+  with colour emoji and Chinese, Japanese and Korean.
+- **DOS and Windows 3.1 programs** — on an emulated 16- and 32-bit x86 whose
+  code is translated to native as it runs, with VGA and SVGA, Sound
+  Blaster, OPL3, General MIDI, CD images and a 3dfx Voodoo. **Retro
+  Launcher** keeps them as a library with pictures and settings. **DOOM**
+  runs natively too.
+- **Accounts and permissions** — a login screen, a lock screen and several
+  people, each with files and settings of their own. The kernel checks every
+  file's owner and mode, the desktop runs as an ordinary account, and a
+  system change asks first, in a dialog or through `sudo`.
 - **A compiler on the machine** — GCC, binutils and GNU make run on
   SaunaOS itself, against an SDK in `/usr/include` and `/usr/lib`; SDL 2
   and SDL 3 programs open real windows, and **ScummVM** plays classic
@@ -92,6 +105,9 @@ that turned out wrong. It boots on real hardware and under QEMU.
 - **Networking** — IPv4, ICMP, UDP and TCP on seven NIC drivers, with DHCP,
   DNS, `wget`, an `httpd` serving the machine's own files, and a VNC
   server for remote desktop.
+- **A shell that runs scripts** — functions, loops, `case`, here-documents
+  and job control, with `sed`, `grep`, `find`, `diff`, `tar`, `top` and the
+  rest of the everyday tools, all written here.
 - **USB, display and sound** — xHCI with hubs, report-descriptor HID and
   mass storage (BOT and UAS), an
   Intel driver that programs the panel's mode itself, and AC'97, HD Audio
@@ -157,7 +173,8 @@ current version is in [VERSION](VERSION); tagged builds are on
 processor core; the shell; five filesystems (TFS3, FAT32, exFAT,
 ramfs, and ISO 9660 for CD images), SMB shares, partitions with
 resize, and an installer; the ring-3 desktop and its
-apps; processes with pipes, signals, threads, job control, `mmap` and
+apps; DOS and Windows 3.1 programs; user accounts with a login screen and
+enforced file permissions; processes with pipes, signals, threads, job control, `mmap` and
 dynamic linking; per-process sandboxes for the programs that parse
 untrusted input; loadable kernel modules; pseudo-terminals; USB with
 hubs, hot-plug, HID, mass storage, Ethernet and audio; sound on three device classes,
@@ -169,8 +186,9 @@ machine's own files.
 **Known gaps:**
 
 - **No Secure Boot** — UEFI boots through an unsigned GRUB, so it must be off.
-- **Most system calls still take one kernel lock** — programs run on every core, and the clocks, pipes, `lseek` and ramfs reads and writes run in parallel, but a disk filesystem's calls and most others run one at a time.
-- **No privilege model** — no user accounts or permission checks.
+- **Many system calls still take one kernel lock** — programs run on every core, and the clocks, pipes, ramfs and reads of cached files run in parallel, but disk writes, reads that miss the cache and most other calls run one at a time.
+- **Hardening that is missing** — no Meltdown or Spectre mitigations, and no address randomisation for programs (the kernel has it).
+- **One session at a time** — several accounts, but no switching between people who are both signed in.
 - Swap that pages nothing out yet.
 
 [docs/roadmap/roadmap.md](docs/roadmap/roadmap.md) tracks all of it, and
