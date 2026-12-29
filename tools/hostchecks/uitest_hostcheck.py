@@ -150,6 +150,12 @@ LIBC_OWN = ["userland/libs/libc/stat.c", "userland/libs/libc/time.c", "userland/
 # Each control: (source, before, after, cases that must go red). The edit
 # is applied to a COPY; the checked-in file is never touched.
 CONTROLS = [
+    # The Options window sized by the page and the sidebar alone, the scroll
+    # bar's strip forgotten: a stacked segmented row past its card's padding.
+    ("userland/libs/ui/uui_prefs.c",
+     "        uui_layout_natural_size(&g_root_l, &nw, 0);",
+     "        uui_layout_natural_size(&g_page_l, &nw, 0);\n        nw += ugfx_char_advance('n') * 22 + 2;",
+     ["prefswidth"]),
     # -- a grid one click opens, a field with an icon, a tree with picture tiles --
     ("userland/libs/ui/uui_grid.c",
      "if (g->click_opens || (i == g->last_click",

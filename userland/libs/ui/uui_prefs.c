@@ -125,22 +125,24 @@ static void show_page(int page) {
 // off the window's edge. Leaves no page shown; the caller picks one.
 //
 // Measured through the PAGE's own layout, not the scroll view around it,
-// whose natural height is a few rows by design. `*min_w` gets the widest
-// page's own width: under it a row would be cut, where height only scrolls.
+// whose natural height is a few rows by design. The WIDTH is the whole
+// window's: the sidebar, the gap and the scroll bar's strip beside the page
+// are the body layout's to count -- added up here, the strip was forgotten
+// and a card's row ran past its padding once the page scrolled. `*min_w`
+// gets the widest: under it a row would be cut, where height only scrolls.
 static void fit_pages(int *w, int *h, int *min_w) {
-    int side = g_d.page_count > 1 ? ugfx_char_advance('n') * 22 + 2 : 2, bw = 0, bh = 0;
-    uui_layout_natural_size(&g_button_l, &bw, &bh);
+    int bh = 0;
+    uui_layout_natural_size(&g_button_l, 0, &bh);
     for (int p = 0; p < g_d.page_count; p++) {
         show_page(p);
         int nw = 0, nh = 0;
-        uui_layout_natural_size(&g_page_l, &nw, &nh);
-        nw += side;
+        uui_layout_natural_size(&g_page_l, 0, &nh);
+        uui_layout_natural_size(&g_root_l, &nw, 0);
         nh += bh + 4;
         if (nw > *w) *w = nw;
         if (nh > *h) *h = nh;
         if (nw > *min_w) *min_w = nw;
     }
-    if (bw > *min_w) *min_w = bw;
 }
 
 static int *field_of(int b) { return (int *)((char *)g_d.edit + g_bound[b].field); }
