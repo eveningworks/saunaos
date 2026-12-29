@@ -7,10 +7,12 @@
 // flags on send/recv: each is refused rather than ignored.
 #include <sys/socket.h>
 #include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <errno.h>
 #include <string.h>
 #include "rt/sys.h"
 #include "net_abi.h"
+#include "syscall_abi.h"
 
 int socket(int domain, int type, int protocol) {
     if (domain != AF_INET) { errno = EAFNOSUPPORT; return -1; }
@@ -68,6 +70,46 @@ int accept(int fd, struct sockaddr *sa, socklen_t *len) {
     int c = sys_accept(fd, &ip, &port, 0);
     if (c >= 0) pack(sa, len, ip, port);
     return c;
+}
+
+// THROUGH sys_call(), not a wrapper in rt/: libc finds those in the
+// program's own runtime, and one built earlier has none (prctl.c).
+//
+// POSIX's (level, name) as the kernel's one number, or 0.
+static int net_opt(int level, int name) {
+    static const struct { int level, name, opt; } map[] = {
+        { SOL_SOCKET,  SO_KEEPALIVE,  NET_OPT_KEEPALIVE },
+        { IPPROTO_TCP, TCP_KEEPIDLE,  NET_OPT_KEEPIDLE },
+        { IPPROTO_TCP, TCP_KEEPINTVL, NET_OPT_KEEPINTVL },
+        { IPPROTO_TCP, TCP_KEEPCNT,   NET_OPT_KEEPCNT },
+    };
+    for (size_t i = 0; i < sizeof map / sizeof map[0]; i++)
+        if (map[i].level == level && map[i].name == name) return map[i].opt;
+    return 0;
+}
+
+int setsockopt(int fd, int level, int name, const void *val, socklen_t len) {
+    int v;
+    if (!val || len < sizeof v) { errno = EINVAL; return -1; }
+    memcpy(&v, val, sizeof v);
+    int opt = net_opt(level, name);
+    // An on/off option is on for any nonzero int, as POSIX has it.
+    if (opt == NET_OPT_KEEPALIVE) v = v != 0;
+    int64_t rc = sys_call(SYS_SOCK_SETOPT, (uint64_t)(int64_t)fd, (uint64_t)opt,
+                          (uint64_t)(int64_t)v);
+    if (rc < 0) { errno = (int)-rc; return -1; }
+    return 0;
+}
+
+int getsockopt(int fd, int level, int name, void *val, socklen_t *len) {
+    if (!val || !len) { errno = EINVAL; return -1; }
+    int64_t rc = sys_call(SYS_SOCK_GETOPT, (uint64_t)(int64_t)fd,
+                          (uint64_t)net_opt(level, name), 0);
+    if (rc < 0) { errno = (int)-rc; return -1; }
+    int v = (int)rc;
+    if (*len > sizeof v) *len = sizeof v;
+    memcpy(val, &v, *len);   // truncated to the caller's length, as POSIX says
+    return 0;
 }
 
 ssize_t send(int fd, const void *buf, size_t n, int flags) {

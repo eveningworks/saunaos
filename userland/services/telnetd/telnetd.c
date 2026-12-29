@@ -35,6 +35,9 @@
 #include <string.h>
 #include <stdlib.h>
 #include <unistd.h>
+#include <sys/socket.h>
+#include <netinet/in.h>    // IPPROTO_TCP
+#include <netinet/tcp.h>
 
 #define USAGE "telnetd  (run by inetd: inetd -p 23 /bin/telnetd)"
 
@@ -266,9 +269,33 @@ static int start_shell(void) {
     return pid;
 }
 
+// A CLIENT THAT VANISHES says nothing: a pulled cable or a sleeping laptop
+// sends no FIN, and the read below would wait for ever holding one of
+// inetd's few sessions. Asked after a minute of silence, given up a minute
+// later -- Linux's telnetd keeps alive too, at the system's two hours.
+#define KEEP_IDLE_S  60
+#define KEEP_INTVL_S 10
+#define KEEP_CNT     6
+
+static void keep_alive(void) {
+    static const struct { int level, name, value; } opts[] = {
+        { IPPROTO_TCP, TCP_KEEPIDLE,  KEEP_IDLE_S },
+        { IPPROTO_TCP, TCP_KEEPINTVL, KEEP_INTVL_S },
+        { IPPROTO_TCP, TCP_KEEPCNT,   KEEP_CNT },
+        { SOL_SOCKET,  SO_KEEPALIVE,  1 },
+    };
+    for (size_t i = 0; i < sizeof opts / sizeof opts[0]; i++)
+        if (setsockopt(g_sock_in, opts[i].level, opts[i].name, &opts[i].value,
+                       sizeof opts[i].value) < 0) {
+            cmd_fail("telnetd", "keepalive");   // still a session, as before
+            return;
+        }
+}
+
 int main(int argc, char **argv) {
     if (argc > 1) { cmd_usage(USAGE); return 1; }
     (void)argv;
+    keep_alive();
 
     // OFFERED, NOT ASSUMED. WILL ECHO and WILL SGA together are what put
     // a client in character-at-a-time mode, which is the mode the shell

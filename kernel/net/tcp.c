@@ -152,6 +152,11 @@ struct tcp_conn {
     // update would leave both ends waiting for ever (RFC 9293 3.8.6.1).
     uint64_t persist_at_ns; // 0 when not probing
     uint32_t persist_ms;
+    // KEEPALIVE: the next probe of a silent peer, or 0. Every segment from
+    // the peer puts it off by the idle time and forgets the probes.
+    struct tcp_keepalive ka;
+    uint64_t ka_at_ns;
+    int ka_probes;         // sent since the peer was last heard
     int retries;
     uint8_t fin_queued;    // the caller closed; send FIN once the data is out
     uint8_t peer_fin;      // the peer is done sending
@@ -443,6 +448,39 @@ static void arm_persist(struct tcp_conn *c) {
     c->persist_at_ns = clocksource_now_ns() + (uint64_t)c->persist_ms * 1000000ull;
 }
 
+// The peer was heard, or keepalive was just asked for: silence counts
+// from here.
+static void ka_restart(struct tcp_conn *c) {
+    c->ka_probes = 0;
+    c->ka_at_ns = c->ka.on ? clocksource_now_ns() + (uint64_t)c->ka.idle_s * 1000000000ull : 0;
+}
+
+// The probe is due. It is the zero-window probe's segment, one byte behind
+// snd_una, which any live peer answers with an ACK (RFC 9293 3.8.4).
+static void ka_tick(struct tcp_conn *c, uint64_t now) {
+    if (c->state == TCP_STATE_SYN_SENT || c->state == TCP_STATE_SYN_RCVD) {
+        ka_restart(c);     // the handshake's own retries end it
+        return;
+    }
+    if (c->state != TCP_STATE_ESTABLISHED && c->state != TCP_STATE_CLOSE_WAIT) {
+        c->ka_at_ns = 0;   // a FIN and an orphan have timers of their own
+        return;
+    }
+    // Bytes in flight: the retransmissions are the question already, and
+    // give up sooner.
+    if (c->snd_nxt != c->snd_una) { ka_restart(c); return; }
+    if (c->ka_probes >= c->ka.cnt) {
+        send_segment(c, TH_RST | TH_ACK, c->snd_nxt, 0, 0);   // it may only be slow
+        c->reset = 1;
+        c->state = TCP_STATE_CLOSED;
+        c->ka_at_ns = c->rto_at_ns = c->persist_at_ns = 0;
+        return;
+    }
+    c->ka_probes++;
+    c->ka_at_ns = now + (uint64_t)c->ka.intvl_s * 1000000000ull;
+    send_segment(c, TH_ACK, c->snd_una - 1, 0, 0);
+}
+
 // The connection just reached ESTABLISHED: RFC 5681's starting point.
 static void cc_init(struct tcp_conn *c) {
     c->cwnd = TCP_INIT_CWND_SEGS * c->snd_mss;
@@ -704,6 +742,8 @@ uint64_t tcp_next_deadline(void) {
             when = c->persist_at_ns;
         if (c->orphan && (!when || c->linger_at_ns < when))
             when = c->linger_at_ns;
+        if (c->ka_at_ns && (!when || c->ka_at_ns < when))
+            when = c->ka_at_ns;
         if (!when) continue;
         if (!best || when < best) best = when;
     }
@@ -736,6 +776,8 @@ static void tcp_tick_locked(void) {
                                                                 : c->persist_ms * 2;
             c->persist_at_ns = now + (uint64_t)c->persist_ms * 1000000ull;
         }
+
+        if (c->ka_at_ns && now >= c->ka_at_ns) ka_tick(c, now);
 
         // An -EAGAIN from ARP left the segment unsent; retrying is the
         // same act as retransmitting, so there is one path for both.
@@ -941,6 +983,8 @@ static int tcp_input_locked(struct net_device *dev, uint32_t src_ip, uint32_t ds
         if (c->pending) tcp_release_locked(c->idx);   // see backlog_depth()
         return 1;
     }
+
+    if (c->ka_at_ns) ka_restart(c);
 
     if (c->state == TCP_STATE_SYN_SENT) {
         // AN ACK FOR SOMETHING WE NEVER SENT IS ANSWERED WITH A RESET at
@@ -1185,6 +1229,31 @@ int tcp_accept(int idx) {
     int r = tcp_accept_locked(idx);
     scheduler_preempt_enable();
     return r;
+}
+
+void tcp_set_keepalive(int idx, const struct tcp_keepalive *ka) {
+    scheduler_preempt_disable();
+    struct tcp_conn *c = conn_at(idx);
+    if (c) {
+        c->ka = *ka;
+        ka_restart(c);
+    }
+    scheduler_preempt_enable();
+}
+
+void tcp_test_view(int idx, struct tcp_test_view *out) {
+    const struct tcp_conn *c = conn_at(idx);
+    k_memset(out, 0, sizeof *out);
+    if (!c) return;
+    out->snd_nxt = c->snd_nxt;
+    out->rcv_nxt = c->rcv_nxt;
+    out->ka_armed = c->ka_at_ns != 0;
+    out->ka_probes = c->ka_probes;
+}
+
+void tcp_test_age_keepalive(int idx, uint64_t ns) {
+    struct tcp_conn *c = conn_at(idx);
+    if (c && c->ka_at_ns) c->ka_at_ns = c->ka_at_ns > ns ? c->ka_at_ns - ns : 1;
 }
 
 int tcp_send(int idx, const void *buf, uint32_t len) {

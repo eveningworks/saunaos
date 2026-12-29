@@ -3,6 +3,7 @@
 // The stack itself is socket.c, tcp.c and friends; this is its syscall
 // face, as net/socket.c is Linux's.
 #include "syscalls.h"
+#include "syscall_abi.h" // SYS_RETRY
 #include "errno.h"
 #include "klog.h"
 #include "heap.h"
@@ -371,6 +372,21 @@ int sys_listen(struct syscall_ctx *c) {
     int sock = sock_of_fd(c, (int)c->a0);
     if (sock < 0) { c->regs[14] = (uint64_t)(int64_t)-EBADF; return 0; }
     c->regs[14] = (uint64_t)(int64_t)net_sock_listen(sock, (int)c->a1);
+    return 0;
+}
+
+int sys_sock_setopt(struct syscall_ctx *c) {
+    int sock = sock_of_fd(c, (int)c->a0);
+    int rc = sock < 0 ? -EBADF : net_sock_setopt(sock, (int)c->a1, (int)c->a2);
+    // A reader parked before this parked without the new deadline.
+    if (rc == 0) scheduler_wake(net_wait_chan(), SYS_RETRY);
+    c->regs[14] = (uint64_t)(int64_t)rc;
+    return 0;
+}
+
+int sys_sock_getopt(struct syscall_ctx *c) {
+    int sock = sock_of_fd(c, (int)c->a0);
+    c->regs[14] = (uint64_t)(int64_t)(sock < 0 ? -EBADF : net_sock_getopt(sock, (int)c->a1));
     return 0;
 }
 

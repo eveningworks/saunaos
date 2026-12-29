@@ -56,6 +56,7 @@ struct socket {
     uint16_t seq;           // ICMP: the last sequence actually sent
     int tcp;                // a stream socket's connection block, else -1
     uint64_t deadline_ns;   // a blocked receive's ceiling; 0 = none
+    struct tcp_keepalive ka; // a stream's; kept here so it may be set before connect()
     uint32_t local_addr;    // UDP: 0 means any
     uint16_t local_port;    // UDP: 0 means unbound
     // The destination this socket last made a connection-log record
@@ -188,6 +189,8 @@ int net_sock_open(int domain, int type, int protocol) {
     s->proto = (uint8_t)protocol;
     s->id = (uint16_t)(SOCK_ID_BASE + i);
     s->tcp = -1;
+    s->ka = (struct tcp_keepalive){ 0, NET_KEEPIDLE_DEFAULT, NET_KEEPINTVL_DEFAULT,
+                                    NET_KEEPCNT_DEFAULT };
     return i;
 }
 
@@ -225,6 +228,7 @@ int net_sock_connect(int sock, uint32_t ip, uint16_t port) {
     int rc = tcp_connect(idx, ip, port);
     if (rc < 0) { tcp_release(idx); return rc; }
     s->tcp = idx;
+    if (s->ka.on) tcp_set_keepalive(idx, &s->ka);
     // LOGGED AT THE OPEN, not when the handshake finishes: a SYN that
     // nothing answers is exactly the connection somebody reading this
     // log is looking for.
@@ -278,6 +282,8 @@ int net_sock_accept(int sock) {
         n->id = (uint16_t)(SOCK_ID_BASE + i);
         n->local_port = s->local_port;
         n->tcp = conn;
+        n->ka = s->ka;
+        if (n->ka.on) tcp_set_keepalive(conn, &n->ka);
 
         uint32_t peer_ip = 0;
         uint16_t peer_port = 0;
@@ -292,6 +298,39 @@ int net_sock_accept(int sock) {
     // connection this machine has silently forgotten.
     tcp_close(conn);
     return -ENOMEM;
+}
+
+// Where an option's number lives, and its range -- NULL when this kind of
+// socket does not have it.
+static int *opt_slot(struct socket *s, int opt, int *lo, int *hi) {
+    if (s->proto != IP_PROTO_TCP) return NULL;
+    *lo = 1;
+    *hi = NET_KEEP_S_MAX;
+    switch (opt) {
+    case NET_OPT_KEEPALIVE: *lo = 0; *hi = 1; return &s->ka.on;
+    case NET_OPT_KEEPIDLE:  return &s->ka.idle_s;
+    case NET_OPT_KEEPINTVL: return &s->ka.intvl_s;
+    case NET_OPT_KEEPCNT:   *hi = NET_KEEP_CNT_MAX; return &s->ka.cnt;
+    }
+    return NULL;
+}
+
+int net_sock_setopt(int sock, int opt, int value) {
+    struct socket *s = sock_at(sock);
+    if (!s) return -EBADF;
+    int lo, hi, *slot = opt_slot(s, opt, &lo, &hi);
+    if (!slot) return -ENOPROTOOPT;
+    if (value < lo || value > hi) return -EINVAL;
+    *slot = value;
+    if (s->tcp >= 0) tcp_set_keepalive(s->tcp, &s->ka);
+    return 0;
+}
+
+int net_sock_getopt(int sock, int opt) {
+    struct socket *s = sock_at(sock);
+    if (!s) return -EBADF;
+    int lo, hi, *slot = opt_slot(s, opt, &lo, &hi);
+    return slot ? *slot : -ENOPROTOOPT;
 }
 
 void net_sock_peer(int sock, uint32_t *out_ip, uint16_t *out_port) {

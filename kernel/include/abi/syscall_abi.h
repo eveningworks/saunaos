@@ -2329,6 +2329,15 @@ struct sys_statx {
 #define SYS_TCGETATTR2 180
 #define SYS_TCSETATTR2 181
 
+// SYS_SOCK_SETOPT -- RDI = a socket fd, RSI = a NET_OPT_* (abi/net_abi.h),
+// RDX = its value. SYS_SOCK_GETOPT -- RDI, RSI the same; returns the value.
+// The value is the register, not Linux's pointer and length: every option
+// here is a number, and libc's setsockopt() does the unpacking.
+// -ENOPROTOOPT for an option this socket does not have, -EINVAL for a
+// value out of its range, -EBADF for no socket.
+#define SYS_SOCK_SETOPT 182
+#define SYS_SOCK_GETOPT 183
+
 #define ACPI_EVAL_PATH_MAX 64
 #define ACPI_EVAL_ARGS_MAX 7     // ACPI's own limit on a method's arguments
 #define ACPI_EVAL_INTEGER  1     // `type`: the result was an Integer, in `value`

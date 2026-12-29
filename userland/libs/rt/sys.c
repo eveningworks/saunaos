@@ -133,6 +133,7 @@ static const struct { int code; const char *name; const char *msg; } g_errmsg[] 
     { ECONNREFUSED, "ECONNREFUSED", "connection refused" },
     { ENOTCONN,     "ENOTCONN", "not connected" },
     { ETIMEDOUT,    "ETIMEDOUT", "timed out" },
+    { ENOPROTOOPT,  "ENOPROTOOPT", "no such socket option" },
     { ENETDOWN,     "ENETDOWN", "network is down" },
     { EACCES, "EACCES", "permission denied" },
     { ELOOP,  "ELOOP", "too many levels of symbolic links" },

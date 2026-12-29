@@ -184,7 +184,7 @@ everything libc-shaped is waiting on it. Full plan and staging:
 - [ ] AF_UNIX sockets, the portable spelling of the same thing -- what ported software expects
 - [ ] `poll()` and `select()`: one wait over several descriptors -- the kernel waits on one at a time; every ported event loop needs it
 - [ ] `socketpair()` and descriptor passing (`sendmsg`/`recvmsg`, `SCM_RIGHTS`) -- how a parent hands a child its channel and shared memory
-- [ ] Socket options (`setsockopt`/`getsockopt`) and `shutdown()` -- absent, not stubbed
+- [ ] More socket options and `shutdown()` -- only TCP keepalive so far; `SO_REUSEADDR` and the rest are ENOPROTOOPT
 - [ ] `MAP_SHARED` over a regular file -- only a shared-memory object maps shared today
 - [ ] `sigaltstack()`, and a handler's `ucontext_t` whose registers it may change -- what a JIT's fault handler needs
 - [ ] POSIX `shm_open(3)` in tolibc, which needs `ftruncate` on an shm fd -- a size is fixed at creation today

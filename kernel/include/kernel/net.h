@@ -207,6 +207,20 @@ int  tcp_connect(int idx, uint32_t ip, uint16_t port);   // starts the handshake
 // has it. Public because a test fills the list to prove that.
 #define TCP_OFO_MAX 16
 
+// Keepalive, as the NET_OPT_KEEP* options say it (abi/net_abi.h).
+struct tcp_keepalive {
+    int on;
+    int idle_s, intvl_s, cnt;
+};
+// Starts, stops or re-times it: the idle time counts from now.
+void tcp_set_keepalive(int idx, const struct tcp_keepalive *ka);
+
+// For the KTESTs: what a peer would know, and the keepalive's state --
+// and time passing, by bringing its next probe that much nearer.
+struct tcp_test_view { uint32_t snd_nxt, rcv_nxt; int ka_armed, ka_probes; };
+void tcp_test_view(int idx, struct tcp_test_view *out);
+void tcp_test_age_keepalive(int idx, uint64_t ns);
+
 int  tcp_listen(int idx, int backlog);
 int  tcp_accept(int idx);
 void tcp_peer(int idx, uint32_t *out_ip, uint16_t *out_port);
@@ -262,6 +276,9 @@ int net_sock_connect_state(int sock);   // 0, -EAGAIN, or the failure
 int net_sock_listen(int sock, int backlog);   // the socket must be bound first
 int net_sock_accept(int sock);          // a NEW socket index, or -EAGAIN
 void net_sock_peer(int sock, uint32_t *out_ip, uint16_t *out_port);
+// NET_OPT_*: 0 and the value (>= 0), or -errno.
+int net_sock_setopt(int sock, int opt, int value);
+int net_sock_getopt(int sock, int opt);
 int net_sock_stream_send(int sock, const void *buf, uint32_t len);
 int net_sock_stream_recv(int sock, void *buf, uint32_t cap);
 

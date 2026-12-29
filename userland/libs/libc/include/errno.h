@@ -63,7 +63,6 @@ int *__errno_location(void);
 #define EDESTADDRREQ    89
 #define EMSGSIZE        90
 #define EPROTOTYPE      91
-#define ENOPROTOOPT     92
 #define EPROTONOSUPPORT 93
 #define EOPNOTSUPP      ENOTSUP
 #define EADDRINUSE      98

@@ -204,6 +204,8 @@ SYSCALL_ROW(SYS_BIND, "bind", sys_bind, A_FD, A_HEX, A_END, R_DEC, PROMISE_INET)
 SYSCALL_ROW(SYS_CONNECT, "connect", sys_connect, A_FD, A_HEX, A_END, R_DEC, PROMISE_INET)
 SYSCALL_ROW(SYS_LISTEN, "listen", sys_listen, A_FD, A_INT, A_END, R_DEC, PROMISE_INET)
 SYSCALL_ROW(SYS_ACCEPT, "accept", sys_accept, A_FD, A_HEX, A_END, R_DEC, PROMISE_INET)
+SYSCALL_ROW(SYS_SOCK_SETOPT, "sock_setopt", sys_sock_setopt, A_FD, A_INT, A_INT, R_DEC, PROMISE_INET)
+SYSCALL_ROW(SYS_SOCK_GETOPT, "sock_getopt", sys_sock_getopt, A_FD, A_INT, A_END, R_DEC, PROMISE_INET)
 SYSCALL_ROW(SYS_WAIT_READY, "wait_ready", sys_wait_ready, A_INT, A_END, A_END, R_DEC, PROMISE_INET)
 SYSCALL_ROW(SYS_FS_WATCH, "fs_watch", sys_fs_watch, A_PATH, A_END, A_END, R_DEC, PROMISE_RPATH)
 // 91 was SYS_WIN_CLIP, the kernel's clipboard. The clipboard is a

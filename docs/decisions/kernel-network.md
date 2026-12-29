@@ -266,10 +266,9 @@ originally asked for.
 fails the call with EAGAIN. Here a datagram socket has no end-of-stream,
 so 0 is unambiguous — and every call site was already written as
 `n > 0`, so the divergence costs nothing and removes an errno check from
-each of them. The timeout is on the CALL rather than on the socket
-because this kernel has no `setsockopt`, and inventing one for a single
-option is a worse trade than the divergence; `recvmmsg(2)` takes a
-timeout argument for the same reason.
+each of them. The timeout is on the CALL rather than on the socket, as
+`recvmmsg(2)`'s is: it was chosen when there was no `setsockopt`, and
+the options there are now (keepalive) do not include it.
 
 **A general primitive has to be general in both directions.** Widening
 `scheduler_wake_timers()` from "sleepers on SCHED_CHAN_TIMER" to "anyone

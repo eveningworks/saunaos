@@ -130,6 +130,8 @@
 #define LX_sys_connect LX_LATER
 #define LX_sys_listen LX_LATER
 #define LX_sys_accept LX_LATER
+#define LX_sys_sock_setopt LX_LATER
+#define LX_sys_sock_getopt LX_LATER
 #define LX_sys_fs_watch LX_LATER
 #define LX_sys_diag LX_LATER
 

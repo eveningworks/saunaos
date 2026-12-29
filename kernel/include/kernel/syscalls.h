@@ -381,6 +381,8 @@ int sys_recvfrom(struct syscall_ctx *c);
 int sys_bind(struct syscall_ctx *c);
 int sys_connect(struct syscall_ctx *c);
 int sys_listen(struct syscall_ctx *c);
+int sys_sock_setopt(struct syscall_ctx *c);
+int sys_sock_getopt(struct syscall_ctx *c);
 int sys_accept(struct syscall_ctx *c);
 int sys_net_config(struct syscall_ctx *c);
 int sys_net_rename(struct syscall_ctx *c);

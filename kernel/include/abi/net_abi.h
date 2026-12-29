@@ -74,11 +74,9 @@ struct net_msg {
     // until one arrives (or a signal interrupts), and any other value
     // is a ceiling in milliseconds after which the call returns 0.
     //
-    // ON THE CALL rather than on the socket, because this kernel has no
-    // setsockopt and adding one for a single option is worse than the
-    // divergence. recvmmsg(2) takes a timeout argument for the same
-    // reason. The wait is ALSO interruptible: a signal rewinds the
-    // syscall, so Ctrl-C reaches a program parked in a receive.
+    // ON THE CALL rather than on the socket, as recvmmsg(2) takes a
+    // timeout argument: a wait belongs to the call that waits. The wait
+    // is ALSO interruptible: a signal rewinds the syscall, so Ctrl-C reaches a program parked in a receive.
     uint32_t timeout_ms;
     // SYS_BIND ONLY, and empty means "any device". Binding a socket to
     // one card is Linux's SO_BINDTODEVICE, and it is here for the
@@ -87,6 +85,23 @@ struct net_msg {
     // address to route by.
     char dev[NET_ABI_NAME_MAX];
 };
+
+// SYS_SOCK_SETOPT's options: TCP KEEPALIVE, all four Linux's in meaning,
+// default and range. A stream socket with it on asks a peer that has been
+// silent for IDLE seconds whether it is still there, then every INTVL
+// seconds; after CNT unanswered probes the connection is over and a
+// blocked read ends in ECONNRESET. Off by default: without it a peer that
+// vanished (a pulled cable, a sleeping laptop) is never noticed by a
+// program that only reads. A socket from accept() has its listener's.
+#define NET_OPT_KEEPALIVE  1    // 0 or 1
+#define NET_OPT_KEEPIDLE   2    // seconds, 1..NET_KEEP_S_MAX
+#define NET_OPT_KEEPINTVL  3    // seconds, 1..NET_KEEP_S_MAX
+#define NET_OPT_KEEPCNT    4    // 1..NET_KEEP_CNT_MAX
+#define NET_KEEP_S_MAX     32767
+#define NET_KEEP_CNT_MAX   127
+#define NET_KEEPIDLE_DEFAULT  7200
+#define NET_KEEPINTVL_DEFAULT 75
+#define NET_KEEPCNT_DEFAULT   9
 
 // SYS_NET_CONFIG's argument. A zero field is LEFT ALONE rather than
 // cleared, so `netctl address net0 10.0.2.20` can change an address without

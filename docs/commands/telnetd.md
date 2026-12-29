@@ -90,6 +90,11 @@ it, not a change here — TLS is a different project.
 to four; the ceiling is six, because the socket and connection tables
 are eight wide and a listener costs one of each.
 
+**A client that vanishes is noticed.** A pulled cable or a sleeping
+laptop closes nothing, so `telnetd` has TCP ask after a minute of
+silence (keepalive) and ends the session when a further minute goes by
+with no answer. An idle session whose client is still there stays.
+
 **A hangup kills the session's whole process group.** A client that
 disappears mid-job leaves nothing running: `telnetd` sends `SIGHUP` and
 then `SIGKILL` to the group, which is what a real telnetd does and what

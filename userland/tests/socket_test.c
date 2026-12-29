@@ -19,7 +19,10 @@
 // Exits 0 if every step behaved as documented, 1 otherwise.
 #include <stdint.h>
 #include "rt/sys.h"
-#include "errno.h"
+#include <errno.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
 #include "net_abi.h"
 
 
@@ -116,6 +119,27 @@ int main(void) {
     } else {
         say("sockettest: recvfrom() on an idle socket correctly ended in EAGAIN\n");
     }
+
+    // The options, through POSIX's calls: a stream socket has keepalive and
+    // its timing, with Linux's defaults; anything else is refused by name.
+    int tfd = socket(AF_INET, SOCK_STREAM, 0), v = -1, on = 5, secs = 60, big = 40000;
+    socklen_t vl = sizeof v;
+    int opts_ok = tfd >= 0
+        && getsockopt(tfd, SOL_SOCKET, SO_KEEPALIVE, &v, &vl) == 0 && v == 0
+        && getsockopt(tfd, IPPROTO_TCP, TCP_KEEPIDLE, &v, &vl) == 0 && v == 7200
+        && setsockopt(tfd, SOL_SOCKET, SO_KEEPALIVE, &on, sizeof on) == 0
+        && getsockopt(tfd, SOL_SOCKET, SO_KEEPALIVE, &v, &vl) == 0 && v == 1
+        && setsockopt(tfd, IPPROTO_TCP, TCP_KEEPIDLE, &secs, sizeof secs) == 0
+        && getsockopt(tfd, IPPROTO_TCP, TCP_KEEPIDLE, &v, &vl) == 0 && v == 60;
+    if (!opts_ok) ok = ok && fail("sockettest: keepalive options should read back what was set\n");
+    else say("sockettest: keepalive options read back what was set\n");
+    int range = setsockopt(tfd, IPPROTO_TCP, TCP_KEEPIDLE, &big, sizeof big) == -1 && errno == EINVAL;
+    int name = setsockopt(tfd, IPPROTO_TCP, 1, &on, sizeof on) == -1 && errno == ENOPROTOOPT;
+    int kind = setsockopt((int)sfd, SOL_SOCKET, SO_KEEPALIVE, &on, sizeof on) == -1
+               && errno == ENOPROTOOPT;
+    if (!range || !name || !kind) ok = ok && fail("sockettest: a bad option should be refused\n");
+    else say("sockettest: a value out of range, an unknown option and a datagram socket refused\n");
+    if (tfd >= 0) sys_close(tfd);
 
     // Step 6: close, then confirm the fd is really gone.
     int64_t closed = sys_close((int)sfd);
