@@ -44,7 +44,6 @@ it has exonerated one this session and convicted another.
 
 
 - [ ] **THE DEBUG CONSOLE'S `spawn` CAN HANG THE MACHINE WHILE PROCESSES QUEUE ON THE ROOT MOUNT'S LOCK** (2026-11-30, once in three such loads, KVM four vCPUs, the lock-free path off) -- details in bugs-details.md
-- [ ] **A PROGRAM THAT RUNS A SHELL ON A PTY OF ITS OWN IS KILLED BY SIGHUP WHEN IT CLOSES THE MASTER -- OVER TELNET ONLY.** -- details in bugs-details.md
 - [ ] **`delay_test`'S DISK CHECK FAILS EVERY RUN ON THE X99** (2026-11-23, 6 of 6 at 97f76a90 and on per-core run queues) -- details in bugs-details.md
 - [ ] **THE DESKTOP SHELL HARDLY EVER COUNTS AS IDLE WHILE A MACHINE'S FILES KEEP CHANGING, SO `gui sync` TIMES OUT** (2026-12-25, the ASUS over `remote.py`, nearly every ask) -- details in bugs-details.md
 - [ ] **A LOCKUP ON SEVERAL CORES NAMES THE CORE THAT WAITS, NOT THE ONE THAT IS STUCK** (2026-12-25, 2 of 2) -- details in bugs-details.md
@@ -75,7 +74,6 @@ it has exonerated one this session and convicted another.
 
 - [ ] **THE `doc`/`less` RE-WRAP HAS NO AUTOMATED CHECK** (the fix verified by eye twice; two checks withdrawn, each blind to the bug) -- details in bugs-details.md
 - [ ] **`menubar_test.py` FAILS ABOUT ONE CHECK PER RUN ON BARE METAL, NON-DETERMINISTICALLY, AND A CLICK SOMETIMES COMMITS TWICE -- measured 2026-09-17, the first time this tool has been run on hardware at all.** -- details in bugs-details.md
-- [ ] **A SUCCESSFUL DEMAND-PAGING FAULT LEAKS AN ISR DEPTH, AND THE ONE-LINE FIX RESURRECTS A DISK WAIT THAT IS NOT READY.** -- details in bugs-details.md
 - [ ] ATA writes time out under host I/O pressure -- `dma write failed after 3 attempts (drive stayed busy, command never issued)`; measured 1 run in 3 locally on a clean disk, and it was CI's recurring red build until the filesystem moved to virtio-blk
 - [ ] **THE RING-3 COMPOSITOR PAGE-FAULTS INSIDE ITS OWN FRAMEBUFFER GRANT** (write to a not-present page mid-grant; first on a GitHub runner, reproduced locally 2026-08-23) -- details in bugs-details.md
 
@@ -106,7 +104,6 @@ it has exonerated one this session and convicted another.
 - [ ] The desktop died once at 1.15 s while a `/bin` program ran through the legacy loader -- cause unestablished. Since 2026-11-09 no `/bin` program runs through the legacy loader (`run` spawns), so the suspected interaction can no longer arise outside one KTEST; the cause is still unestablished.
 - [ ] One `etc_config_set()` write failed on a graphical boot, and did not reproduce
 
-- [ ] **A `telnetd` CHILD OUTLIVES ITS CONNECTION, AND EACH ONE COSTS A QUARTER OF THE MACHINE'S TELNET CAPACITY.** -- details in bugs-details.md
 
 - [ ] **THE ASUS DID NOT COME BACK FROM A FLASH-REBOOT, and ten minutes later it was not on the network at all.** -- details in bugs-details.md
 
@@ -129,7 +126,6 @@ it has exonerated one this session and convicted another.
 - [ ] **`remote.py` CANNOT SEND ONE PARTICULAR FILE TO THE ASUS: /bin/ata AT 189072 BYTES, EVERY TIME.** -- details in bugs-details.md
 - [ ] **THE RTL8156B's SUPERSPEED LINK ON THE YOGA FLAPS INTERMITTENTLY -- UNDER LINUX TOO.** -- details in bugs-details.md
 - [ ] **ON THE KABY LAKE DESKTOP NO DEVICE HAS LINKED SUPERSPEED YET.** -- details in bugs-details.md
-- [ ] **A LINE TYPED AT THE CONSOLE IS LOST -- THE FIRST AFTER THE CONSOLE CHANGES HANDS, AND THE ONE AFTER A COMMAND THAT WAS NOT FOUND.** -- details in bugs-details.md
 - [ ] **`SYS_DEV_CLAIM` HANDS OUT A DEVICE THAT A DRIVER USES WITHOUT A PCI BINDING -- the IDE controller under `ata`, the boot VGA under the display driver.** -- details in bugs-details.md
 - [ ] **`speedtest --url` STREAMS FAIL OR HANG AGAINST A LAN SERVER -- ON THE BUILD BEFORE RECEIVE AGGREGATION TOO.** -- details in bugs-details.md
 - [ ] **THE LENOVO'S RTL8156B HALTED ITS BULK OUT ENDPOINT FIVE TIMES IN 10 MS UNDER SUSTAINED TRANSMIT** (2026-09-30, `speedtest -s` at 2.5 Gb/s, kernel 7c492c58) -- details in bugs-details.md

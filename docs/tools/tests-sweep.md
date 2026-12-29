@@ -647,16 +647,17 @@ precondition from `tools/lib/preconditions.py`; missing is a SKIP),
 - **`stdin_test.py`** -- blocking stdin (fd 0) and the standalone ring-3
   shell `/bin/tosh`. Three properties, each with a failure the others
   miss: a line typed at tosh RUNS (asserted through the filesystem --
-  `file_test` is on tosh's PATH and writes `/filetest.txt`, so the check
-  is a round trip from keystroke to key ring to a parked process's
+  `touch` makes a file in `/tmp`, and it is the FIRST line typed after
+  the desktop goes, so the check is a round trip from keystroke to key ring to a parked process's
   trapframe to a spawn, and nothing short of the whole path satisfies
   it); an idle tosh is BLOCKED, not spinning (`kstack slots` reports
   state 4, and a spin-poll implementation passes the first check
   perfectly); and the console has exactly ONE reader, checked in both
-  directions -- `touch` is a kernel-shell builtin and NOT on tosh's
-  PATH, so typing `touch /claimprobe.txt` at tosh must create nothing,
-  and after Ctrl-D the same line must work. Without both directions
-  "the claim works" and "the claim is stuck on" look identical.
+  directions -- `rescue touch` is the kernel shell's alone, so typed at
+  tosh it must create nothing; and after Ctrl-D, with its service given
+  back, the first line typed at the NEW tosh must run. Without both
+  directions "the claim works" and "the claim is stuck on" look
+  identical.
   **Two preconditions it establishes itself**, and both are the point:
   it puts the guest on the US keyboard layout (`sh keyboard us`, or
   `kbd=us` on the GRUB line), because a QMP qcode names a PHYSICAL key

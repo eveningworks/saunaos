@@ -502,3 +502,7 @@ which error the read got is not in the line -- the test reports a count, not the
 ### `fm_network_test.py`'s "the Sign-in dialog is drawn" FAILS EVERY RUN
 
 **"the Sign-in dialog is drawn: the window dims, the padlock shows" FAILED 3 OF 3 RUNS on 2026-12-27**, one of them on a build of 3f2b080d5, before the work that found it. The window does dim (78572 white pixels to 29999); the padlock's blue is what is missing (523 to 141, where 40 MORE are asked for). The next check signs in through the same dialog and passes. Last green 2026-11-27, and nothing in between ran it. Not established: whether the dialog's picture is gone or only its colour changed -- look at the test's `signin.png` first. In the same tool, on a loaded host, the drag, Forget and address checks failed in one run and passed in the next, and Save to Network failed in another.
+
+### `dos16_window_test`'s "a restored snapshot runs on by itself" FAILED 1 OF 19 RUNS
+
+**`dos16_window_test`'s "a restored snapshot runs on by itself" FAILED 1 OF 19 RUNS**: the night of 2026-12-29 at 4c9eb8697, one check of 167. The restore took (the overlay showed) and the program ran on, but the count seen after the restore was 14014 where the snapshot held 13976, so "back to the snapshot's count" read false: 38 ticks, about two seconds, had passed before the first look. The five runs on the same commit that morning and the three after it passed. A look that came late on a busy host would explain it; not established. The 19 are `test_history.py`'s runs from 2026-12-27 on.

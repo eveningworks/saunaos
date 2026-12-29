@@ -13,9 +13,9 @@ Three properties, and each has a distinct failure that the others would
 not catch:
 
 1. **A typed line reaches a ring-3 shell and runs.** Asserted through
-   the FILESYSTEM, not through the screen: `file_test` (a /tests ELF on
-   tosh's PATH) writes /filetest.txt, and the debug console can see
-   whether it appeared. That is a round trip -- keystroke to key ring to
+   the FILESYSTEM, not through the screen: `touch` (a /bin ELF on
+   tosh's PATH) makes a file in /tmp, and the debug console can see
+   whether it appeared -- the FIRST line typed after the desktop goes. That is a round trip -- keystroke to key ring to
    a parked process's trapframe to a parsed command line to a spawn --
    and nothing short of the whole path satisfies it. Reading the console
    instead would need OCR and would prove less.
@@ -29,15 +29,16 @@ not catch:
 3. **The console has exactly ONE reader, and the claim is released.**
    `rescue touch` is KERNEL-SHELL-ONLY, so typing it at tosh must create
    NOTHING -- if the kernel shell were still taking keys behind it, the
-   file would appear. Then Ctrl-D exits tosh and the same line must now
-   work, which is the release half. Without both directions "the claim
-   works" and "the claim is stuck on" look identical.
+   file would appear. Then Ctrl-D exits tosh, init is given its service
+   back, and a line typed at the NEW tosh must run, which is the release
+   half: a claim stuck on the dead one would leave it unread. (The kernel
+   shell is not who gets the console back: it stands down wherever init
+   runs services, kernel/shell/apps.c.)
 
 THE TOSH UNDER TEST IS INIT'S CONSOLE SHELL, the `tosh` service, which
 owns the console once the desktop is gone. It is DISABLED first (its
-descriptor moved aside, as the desktop's is) so Ctrl-D ends it for good
--- with `Restart=always` init would start another, and the kernel shell
-would never get the keyboard back. Spawning a second tosh, as this tool
+descriptor moved aside, as the desktop's is) so that Ctrl-D is seen to
+end it -- with `Restart=always` init would start another at once. Spawning a second tosh, as this tool
 once did, typed `spawn /bin/tosh` INTO the console tosh and then counted
 whichever tosh it found.
 
@@ -111,8 +112,9 @@ def restore_desktop(dbg):
     dbg.send(f"sh cp {TOSH_SAVED} {TOSH_SVC}")
     dbg.send(f"sh cp {TOYWM_SAVED} {TOYWM_SVC}")
     dbg.send("sh sync")   # the sweep stops the guest straight after
-PROBE = "/claimprobe.txt"
-MADE = "/filetest.txt"
+PROBE = "/tmp/claimprobe.txt"
+MADE = "/tmp/typed.txt"
+AGAIN = "/tmp/again.txt"   # typed at the second tosh
 
 
 
@@ -121,8 +123,8 @@ check = _res.check
 checks = _res.rows
 
 
-def root_names(dbg):
-    """The names in `/`, as a SET of exact entries.
+def tmp_names(dbg):
+    """The names in /tmp, as a SET of exact entries.
 
     Exact, not a substring search over the raw reply: the first version
     of this tool asked `"claimprobe.txt" in output` and passed against a
@@ -131,7 +133,7 @@ def root_names(dbg):
     A substring check cannot tell a bug in the harness from the property
     it is asserting.
     """
-    out = dbg.send("sh ls /") or ""
+    out = dbg.send("sh ls /tmp") or ""
     names = set()
     for line in out.splitlines():
         for tok in line.split():
@@ -153,13 +155,6 @@ def kstack_slots(dbg):
         if len(parts) >= 4 and parts[0].isdigit() and parts[1].isdigit() and parts[3].isdigit():
             rows.append((int(parts[1]), parts[2], int(parts[3])))
     return rows
-
-
-def spend_first_line(flow):
-    """A harmless line for the console to lose -- see main()."""
-    flow.type_command("x")
-    flow.session.send_key("ret")
-    time.sleep(1.0)
 
 
 def free_the_console(dbg):
@@ -213,10 +208,11 @@ def main():
     # would be satisfied by them rather than by anything this run did.
     dbg.send(f"sh rm {MADE}")
     dbg.send(f"sh rm {PROBE}")
+    dbg.send(f"sh rm {AGAIN}")
     time.sleep(0.4)
-    before = root_names(dbg)
+    before = tmp_names(dbg)
     check("fixture is clean -- neither probe file exists",
-          "filetest.txt" not in before and "claimprobe.txt" not in before,
+          not {"typed.txt", "again.txt"} & before and "claimprobe.txt" not in before,
           " ".join(sorted(before)))
 
     print("the ring-3 shell")
@@ -231,16 +227,12 @@ def main():
           f"state {tosh[0][2]}" if tosh else "no tosh row")
 
     print("a typed line reaches it")
-    # THE FIRST LINE AFTER A CONSOLE HANDOVER IS LOST (docs/roadmap/bugs.md), so
-    # one is spent here and after Ctrl-D -- the spawn line this tool used
-    # to type absorbed it unseen.
-    spend_first_line(flow)
-    flow.type_command("file_test")
+    flow.type_command(f"touch {MADE}")
     flow.session.send_key("ret")
     time.sleep(2.5)
-    after = root_names(dbg)
-    check("a command typed at tosh ran -- filetest.txt appeared",
-          "filetest.txt" in after, " ".join(sorted(after)))
+    after = tmp_names(dbg)
+    check("the first command typed at tosh ran -- typed.txt appeared",
+          "typed.txt" in after, " ".join(sorted(after)))
 
     print("the console has one reader")
     # `rescue touch` is a KERNEL-SHELL-ONLY command -- the kernel's own
@@ -256,10 +248,10 @@ def main():
     # console_shell_test.py (eaa7529); this tool is run on demand, so it
     # kept the stale version for longer. `rescue` is the fix because no
     # /bin program can shadow it.
-    flow.type_command("rescue touch /claimprobe.txt")
+    flow.type_command(f"rescue touch {PROBE}")
     flow.session.send_key("ret")
     time.sleep(1.5)
-    mid = root_names(dbg)
+    mid = tmp_names(dbg)
     check("the kernel shell did not also execute the line",
           "claimprobe.txt" not in mid, " ".join(sorted(mid)))
 
@@ -271,13 +263,24 @@ def main():
           mine is not None and not [r for r in rows if r[0] == mine and r[2] not in (0, 3)],
           f"slots: {rows}")
 
-    spend_first_line(flow)
-    flow.type_command("rescue touch /claimprobe.txt")
+    dbg.send(f"sh cp {TOSH_SAVED} {TOSH_SVC}")
+    dbg.send("sh service start tosh")
+
+    def second():
+        return [r for r in kstack_slots(dbg) if r[1].startswith("tosh") and r[0] != mine and r[2] == 4]
+    deadline = time.time() + 15
+    while not second() and time.time() < deadline:
+        time.sleep(0.2)   # sleep-ok: polling for init's new shell to block on its read
+    check("init starts another tosh, which waits for a key", bool(second()),
+          f"slots: {kstack_slots(dbg)}")
+    flow.type_command(f"touch {AGAIN}")
     flow.session.send_key("ret")
-    time.sleep(1.5)
-    end = root_names(dbg)
-    check("the kernel shell has the keyboard back",
-          "claimprobe.txt" in end, " ".join(sorted(end)))
+    deadline = time.time() + 10
+    while "again.txt" not in tmp_names(dbg) and time.time() < deadline:
+        time.sleep(0.2)   # sleep-ok: polling for the typed command's file
+    end = tmp_names(dbg)
+    check("the console went to the new shell -- its first line ran",
+          "again.txt" in end, " ".join(sorted(end)))
 
     failed = [n for n, ok, _ in checks if not ok]
     print(f"\n{len(checks) - len(failed)}/{len(checks)} passed")

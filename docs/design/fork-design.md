@@ -73,7 +73,8 @@ plan.
   fix was tried and reverted, because it resurrects `ata.c`'s
   `hlt`-until-IRQ wait for kernel-context disk I/O -- dead code since
   demand paging landed -- and `font_test`'s face/size switch then failed
-  once in two runs where HEAD passes. Recorded in `docs/roadmap/bugs.md`.
+  once in two runs where HEAD passes. **Fixed since**: the depth is saved
+  and restored around the whole dispatch (6a98b823e).
 
 ## What real systems do
 
