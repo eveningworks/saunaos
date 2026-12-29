@@ -1,6 +1,7 @@
 #ifndef KMUTEX_H
 #define KMUTEX_H
 
+#include <stdint.h>
 #include "spinlock.h"
 
 // A SLEEPING LOCK: a contender that can sleep yields the CPU instead of
@@ -25,12 +26,14 @@ struct kmutex {
     int depth;   // 0 = free. RECURSIVE: see below
     int owner;   // pid of the holder, 0 for the kernel context. Only
                  // meaningful while depth > 0
-    int owned;   // whether `owner` means anything -- pid 0 is the
+    uint8_t owned;   // whether `owner` means anything -- pid 0 is the
                  // KERNEL context, a real owner, so it cannot double as
                  // "nobody"
-    int handed;  // an unlock GAVE it to `owner`, which is still parked
+    uint8_t handed;  // an unlock GAVE it to `owner`, which is still parked
                  // and has not resumed to claim it -- see kmutex_unlock()
-    struct spinlock wait_lock;   // guards the four above; zero is free
+    uint8_t kctx_waits;   // the kernel context spins for it, on no wait queue:
+                      // the next unlock is its turn
+    struct spinlock wait_lock;   // guards the five above; zero is free
 };
 
 // Blocks until the lock is held. A caller with a scheduler slot and no

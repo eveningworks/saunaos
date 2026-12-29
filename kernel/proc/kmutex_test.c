@@ -1,16 +1,17 @@
 // The sleeping lock, and the one property that is hard to get right.
 //
-// WHAT THESE CANNOT REACH: contention between two contexts. A KTEST
-// runs in the kernel context, which has no scheduler slot, so
-// scheduler_block_kernel() refuses it and a second lock attempt here
-// would spin rather than park -- forever, since nothing else is running
-// to release it. The sleeping path is exercised by every ring-3
-// process doing file I/O, which is `usertest_run.py` and the whole GUI
-// suite; what is checked here is the state machine underneath it.
+// Mostly the state machine, on one context: a KTEST runs in the kernel
+// context, which spins for a held lock rather than parking. The last test
+// is real contention, against kernel threads that sleep holding the lock;
+// the sleeping path is also every ring-3 process doing file I/O
+// (`usertest_run.py`, the GUI suite).
 #include "ktest.h"
 #include "mount.h"  // mount_resolve() -- is /tmp its own mount?
 #include "kmutex.h"
+#include "kthread.h"
+#include "timer.h"     // coarse_ticks()
 #include "scheduler.h"
+#include "string.h"
 #include "fs.h"
 #include "proc_info.h" // PROC_STATE_*
 
@@ -146,4 +147,54 @@ KTEST("kmutex", "an unlock hands the lock to a parked waiter, not to the floor")
     KTEST_ASSERT_EQ(handed, 1);            // for it to claim on resume
     KTEST_ASSERT_EQ(state, PROC_STATE_READY);
     KTEST_ASSERT(!kmutex_held(&c));
+}
+
+// **THE KERNEL CONTEXT GETS ITS TURN PAST PARKED WAITERS.** It spins, on no
+// wait queue, so an unlock that only looked there passed the lock from
+// sleeper to sleeper and the machine's input, network and console stopped
+// with it. The threads take the lock back to back and sleep holding it, so
+// somebody is always parked; without the turn the kernel gets the lock only
+// once they have run out of turns.
+#define QUEUE_THREADS 3
+#define QUEUE_TURNS   400
+
+struct lock_queue {
+    struct kmutex m;
+    volatile int turns, stop, done;
+};
+
+static void queue_fn(void *arg) {
+    struct lock_queue *q = arg;
+    for (int more = 1; more; ) {
+        kmutex_lock(&q->m);
+        scheduler_msleep(1);
+        more = ++q->turns < QUEUE_TURNS && !q->stop;
+        kmutex_unlock(&q->m);
+    }
+    kmutex_lock(&q->m);
+    q->done++;
+    kmutex_unlock(&q->m);
+}
+
+KTEST("kmutex", "the kernel context gets the lock while others queue for it") {
+    static struct lock_queue q;
+    k_memset(&q, 0, sizeof q);
+    int started = 0;
+    for (int i = 0; i < QUEUE_THREADS; i++) started += kthread_start("ktest", queue_fn, &q) > 0;
+    uint64_t t0 = coarse_ticks();
+    while (q.turns < QUEUE_THREADS && coarse_ticks() - t0 < 30 * COARSE_HZ) scheduler_idle_halt();
+    int before = q.turns;
+
+    kmutex_lock(&q.m);
+    int at = q.turns;
+    q.stop = 1;
+    kmutex_unlock(&q.m);
+
+    t0 = coarse_ticks();
+    while (q.done < started && coarse_ticks() - t0 < 30 * COARSE_HZ) scheduler_idle_halt();
+    KTEST_ASSERT_EQ(started, QUEUE_THREADS);
+    KTEST_ASSERT_EQ(q.done, started);        // ...and a sleeper gets it after the kernel
+    KTEST_ASSERT(before >= QUEUE_THREADS && before < QUEUE_TURNS);
+    KTEST_ASSERT(at < QUEUE_TURNS);
+    KTEST_ASSERT(!kmutex_held(&q.m));
 }

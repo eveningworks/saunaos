@@ -7,7 +7,7 @@
 #include "spinlock.h"
 #include "ktrace.h"    // a sleep on a held lock, and the hand to a waiter
 
-// depth/owner/handed change under the lock's own spinlock with this
+// depth/owner/handed/kctx_waits change under the lock's own spinlock with this
 // core's interrupts off: the spinlock against another core, the irqsave
 // against an interrupt on this one -- Linux's mutex and its wait_lock.
 // Held for a few stores only, never across the park below.
@@ -19,6 +19,11 @@
 // and neither would move for the rest of the boot. So the spin is a
 // plain `pause`: the tick rotates to the holder, it finishes, it
 // unlocks, and this loop sees it.
+//
+// **AND A SPINNER IS ON NO WAIT QUEUE**, so an unlock that looks only
+// there hands the lock from sleeper to sleeper past it for as long as
+// anyone sleeps: the kernel context, and the input, network and console
+// it polls, never ran again. It says it waits (`kctx_waits`) instead.
 //
 // WHICH LEAVES ONE CASE THIS CANNOT FIX: a spinner that cannot be
 // rotated away either -- the preemption guard raised, or interrupts off
@@ -103,6 +108,7 @@ void lock_common(struct kmutex *m, int sub, const struct kmutex *nest) {
             m->depth = 1;
             m->owner = me;
             m->owned = 1;
+            if (me == 0) m->kctx_waits = 0;
             spin_unlock_irqrestore(&m->wait_lock, f);
             return;
         }
@@ -116,6 +122,7 @@ void lock_common(struct kmutex *m, int sub, const struct kmutex *nest) {
             spin_unlock_irqrestore(&m->wait_lock, f);
             return;
         }
+        if (me == 0) m->kctx_waits = 1;   // it never parks: scheduler_block_kernel() refuses it
         spin_unlock_irqrestore(&m->wait_lock, f);
 
         // ARM BEFORE RE-TESTING. A kmutex_unlock() landing between the
@@ -192,6 +199,15 @@ void kmutex_unlock(struct kmutex *m) {
     // scheduled, and a waiter can lose that race every time: starvation
     // with nothing blocked for good. Linux's mutex handoff (4.10). The
     // waiter owns it from here and claims it when it resumes.
+    // THE KERNEL CONTEXT FIRST when it waits, then a sleeper at its
+    // unlock: neither can keep the other out.
+    if (m->kctx_waits) {
+        m->kctx_waits = 0;
+        m->owner = 0;
+        m->handed = 1;
+        spin_unlock_irqrestore(&m->wait_lock, f);
+        return;
+    }
     int next = scheduler_wake_one(m);
     if (next) {
         m->owner = next;
