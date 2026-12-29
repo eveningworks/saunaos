@@ -686,6 +686,12 @@ own, 1,681 torture, 3,464 libstdc++) and 513 skipped by their own
   object still identical and every program the same file (2,636) or the
   same bytes once loaded (2,030). The roadmap's Programming milestone has
   one item per cause.
+- **For 0.7.0 (2026-12-29, 4c9eb8697, KVM, in five parts): no new failure.**
+  All 4,681 cases the cross compiler builds were built on the machine, every
+  object identical. The C++ programs no longer load the same bytes: the cross
+  `g++` links the shared libstdc++ since 2026-11-19 and the machine's still
+  the static one (the roadmap's Programming milestone has it), so each was run
+  both ways and agreed.
 - **What it found was the OS and its tools, not the compiler**, and
   each was fixed: a crashed child's status read as a failed wait
   (8fe2b334), arguments capped at 1 KiB (cd96c4cb), tolibc's

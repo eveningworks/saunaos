@@ -225,7 +225,10 @@ precondition from `tools/lib/preconditions.py`; missing is a SKIP),
   `--skip-done` that report with a new `--work`, a fresh guest, which
   finished the last fifth in 1.5 hours (2026-11-12). Each part judges
   only its own cases, so a known.txt entry is checked in whichever part
-  ran it. `--host IP` runs it on a
+  ran it. The last part may be shared over several guests, a `--skip-done`
+  list, `--work` and `--instance` each, but only a part's own sources reach
+  its guest: a test that includes a neighbour's file (`fill_nonunicode.cc`)
+  does not build apart from it. `--host IP` runs it on a
   real machine through `tools/dev/remote.py` instead of a guest.
   `--collect` judges what a run left in its `--work` directory without
   running anything there -- after a reader fix, or a run stopped with
