@@ -795,7 +795,9 @@ this the obvious way), not from how much history it accumulated.
   polls the kernel's ring of this boot's last eight ring-3 crashes and
   tells each `seq` once: "<App> closed unexpectedly" with Details (the
   dialog, `/bin/wm/apps/crashreports --report <path>`) and Reopen (desktop
-  apps only; a daemon is init's to restart). Three things. **The notice
+  apps only; a daemon is init's to restart). **The name is its WINDOW's**
+  (`app_key`, then the title), kept as each client goes: the kernel names
+  the executable, and `/bin/w16` is every Windows and DOS program. Three things. **The notice
   is a PASSIVE overlay** (`wm_overlay.h`'s `passive`): it takes clicks on
   its cards and nothing else and is not "a menu is open", so it never
   eats the next desktop click. **A restarted toywm reads the ring at

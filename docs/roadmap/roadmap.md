@@ -619,7 +619,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 **Needs:** nothing. Collected 2026-12-15 against Windows 11 and KDE; not yet picked. Lock in Start, virtual desktops and Night light are already listed (Users and privilege; Desktop visual polish).
 
-**Status (2026-12-26; `tray:`, `start:`, `taskbar:`, `clipboard:`, `desklets:`, `focus:`, `deskshell:`):** last shipped: Start as cascading menus (`desktop.start.layout`, `deskshell-design.md`), which Classic 95 picks; before it stage 5's last step, the icons timed on the ASUS (a794dd04d). Next: not picked.
+**Status (2026-12-29; `tray:`, `start:`, `taskbar:`, `clipboard:`, `desklets:`, `focus:`, `deskshell:`):** last shipped: the shell goes idle while files are being written (dd0902276); before it Start as cascading menus (`desktop.start.layout`, `deskshell-design.md`), which Classic 95 picks. Next: not picked.
 
 - [ ] The genie and squash minimize effects toward a taskbar on the top or a side -- they fall back to scale there
 - [ ] More desklets: a weather and a calendar desklet
@@ -805,7 +805,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 ### Running 16-bit Windows programs (w16)
 **Needs:** nothing -- a ring-3 program; `docs/design/w16-design.md` is the plan.
-**Status (2026-12-28; `w16:`, `retrolauncher:`):** last shipped: closing Retro Launcher ejects the disc images it mounted, unless a program runs; before it the redesign's step 4 of 4 -- Favourites, Home's shelves and a category's games under its sub-categories (`dos-design/window.md`). Next: not picked -- the items below.
+**Status (2026-12-29; `w16:`, `retrolauncher:`):** last shipped: a real-mode undefined opcode is INT 6, so Windows 3.11 starts on a 386 with HIMEM alone (5d183659a); before it the redesign's step 4 of 4 -- Favourites, Home's shelves and a category's games under its sub-categories (`dos-design/window.md`). Next: not picked -- the items below.
 
 - [ ] w16: a dialog template's x lands 3 px left of 3.11's -- Notepad's Page Setup at 17 where the reference has 20; y is exact
 - [ ] w16: a combo box's list reaching past its dialog's edge -- it opens upward when it cannot open down

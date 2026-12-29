@@ -4,10 +4,6 @@ Each entry of [bugs.md](bugs.md) longer than a line, in full, under a heading th
 title -- the list stays one line an entry (`check_docs.py` caps it), the evidence lives here.
 An entry deleted from the list (fixed, or its cause found) takes its block with it.
 
-### A STACKED SEGMENTED ROW IN AN OPTIONS PAGE RUNS PAST ITS CARD'S RIGHT PADDING
-
-Seen 2026-12-19 while adding the Terminal's Bell (`terminal.ui`, Options > Shell and tabs) with the labels "Taskbar, when not looking", "Taskbar and a flash of the window" and "Off": the row stacked under its caption, and the segmented control, each segment as wide as the widest label (`snug` off), ran to x 1008 in a card whose inner edge is x 993 (a 971 px window at 1280x720). Shorter labels were shipped instead; the layout itself still lets a stacked control be wider than the card's inner width. Not yet traced to `uui_prefs` or `uui_setting_row`.
-
 ### THE DEBUG CONSOLE'S `spawn` CAN HANG THE MACHINE WHILE PROCESSES QUEUE ON THE ROOT MOUNT'S LOCK
 
 **THE DEBUG CONSOLE'S `spawn` CAN HANG THE MACHINE WHILE PROCESSES QUEUE ON THE ROOT MOUNT'S LOCK** (2026-11-30, once in three such loads, KVM four vCPUs, the lock-free path off): the kernel context spins in `kmutex_lock()` holding the kernel lock, and the mount's lock is handed to a parked waiter that needs the kernel lock to run. Not run on HEAD. 2026-12-06: the console went silent again on ONE vCPU under eight root `fsck -r /` loops (1 in 1, cause not established). Repro in `docs/roadmap/roadmap-details.md`.
@@ -15,10 +11,6 @@ Seen 2026-12-19 while adding the Terminal's Bell (`terminal.ui`, Options > Shell
 ### `delay_test`'S DISK CHECK FAILS EVERY RUN ON THE X99
 
 **`delay_test`'S DISK CHECK FAILS EVERY RUN ON THE X99** (2026-11-23, 6 of 6 at 97f76a90 and on per-core run queues): `disk: the writes parked on the disk (+0 ms)` -- 2 MiB written and synced on its NVMe with no disk wait billed. The ASUS passes. Whether the writes never park (a completion found by the reap before the sleep) or park unbilled is NOT established.
-
-### THE DESKTOP SHELL HARDLY EVER COUNTS AS IDLE WHILE A MACHINE'S FILES KEEP CHANGING, SO `gui sync` TIMES OUT
-
-**THE DESKTOP SHELL HARDLY EVER COUNTS AS IDLE WHILE A MACHINE'S FILES KEEP CHANGING, SO `gui sync` TIMES OUT.** 2026-12-25 on the ASUS at c5ed910c7: every `settle()` with the pointer over the desktop or the strip took its whole 3 s limit, so a GUI tool driven over the network crawls; a person sees nothing. `tray_tick()` calls `drives_poll()` each second, which takes the last listing and orders the next in the same breath when the filesystem's generation has moved -- and every remote command moves it. A listing done but not taken still counts in `uworker_pending()`, so the program is not idle until the next tick, which orders another. Shown by asking `diag start cards drives` once, which takes it: the next sync answered in 0.6 s, where the volume card's report (the control) changed nothing. A likely fix: `uapp_run_then()`, whose answer is applied when it comes.
 
 ### A LOCKUP ON SEVERAL CORES NAMES THE CORE THAT WAITS, NOT THE ONE THAT IS STUCK
 
@@ -161,10 +153,6 @@ A GUI client read a session-font glyph cell as entirely BLANK once, after many f
 The one control of its set that cannot go red, on pgjit: green on 4cb044227 (2026-12-14) and on 8f280d6fc
 (2026-12-27, where the other known-green ones of 2026-12-13 to 2026-12-15 were red). What pgjit still guards of `c->jseg` is unchecked
 until the control is repointed.
-
-### `w16`'S DOS: WINDOWS 3.11 STOPS AT "opcode 0F A6" WITH PROCESSOR 386 AND HIMEM ALONE
-
-WIN.COM runs XBTS (0F A6) to tell an early 386 from a later one, which raises INT 6. `cpu16_gpm_exception()` gives an undefined opcode to the program only in its own protected mode or V86 mode, so under EMM386 the check gets its answer; in plain real mode w16 stops the program and names the opcode. The fix is INT 6 delivered there too when the program has its own handler, the stop kept when it has not. Seen with `--manager himem --cpu 386`; a 486 does not reach the probe.
 
 ### A DOS WINDOW THAT OPENS UNDER THE POINTER LEAVES A POINTER-SIZED PATCH OF ITS OLD PIXELS WHERE THE POINTER WAS
 
@@ -312,6 +300,3 @@ USB enumeration is INTERMITTENT ON BOTH TEST MACHINES. **The occurrences below w
 
 A process spawned from the RING-0 debug console leaks an unreapable zombie -- `spawn` is `/bin/spawn` now and runs under the legacy loader, which has no scheduler slot, so `SYS_SPAWN` records its child's ppid as 0. Nothing waits for it and no parent death can reparent it, so the slot is held until reboot. `/bin/spawn`'s own header still claims "the child is reparented to init when this exits". The obvious fix -- parent it to init -- would BREAK `strace` at a `#` prompt, which finds its child precisely because both are pid 0; what it really needs is the legacy loader having an identity
 
-### THE "CLOSED UNEXPECTEDLY" CARD CALLS A WINDOWS 3.x PROGRAM "DOS Prompt"
-
-**A Windows 3.x program that ends on a fault gets a card titled "DOS Prompt closed unexpectedly"** (2026-12-27, `/usr/share/w16/fault.exe` run from Retro Launcher, `w16_gui_test --only retro_round`; every run). The card's second line names the program right. toywm's `crash_notice.c` titles it from a desktop entry, and `/bin/w16` is the `Exec=` of `dosprompt.desktop` (and of the hidden `dosrun.desktop`), so every program w16 runs is taken for the DOS Prompt -- the likely cause, read from the code and not tested by a change. The program's own title or file name is what a person knows it by.

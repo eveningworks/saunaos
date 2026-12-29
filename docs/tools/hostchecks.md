@@ -155,6 +155,8 @@ the rest in the sweep. Each stays a standalone script with its own
   `alphawin` (a second window that is see-through, repaints a part and takes part
   in file drags, the desktop's view in it: every frame against a whole repaint,
   all 32 bits; the drag slot is clipboardd's page, made by the case),
+  `prefswidth` (the shared Options window: its widest row, stacked under its
+  name, ends inside the card beside a scroll bar),
   `fileview_band` (the details view's selection rectangle: begun off a row's
   icon and name as from empty space, a carry begun on them, a click a click
   anywhere, Ctrl adding to what is chosen),
@@ -1408,7 +1410,8 @@ the rest in the sweep. Each stays a standalone script with its own
   prompt, HELP paged at the console and not into a file, and the record's `exit` and `used` lines. The program's own protected mode under HIMEM alone (cpu16.c's `gpm`),
   translated and then interpreted, each run to the same screen: `tools/w16/dos/unreal.asm` (Ultima
   VII's unreal mode -- a 4 GiB FS kept across real-mode loads in a translated loop, bytes above 1 MB
-  read back through XMS 0Bh, a 2 MB limit, a 64 KiB overrun raising INT 0Dh once) and
+  read back through XMS 0Bh, a 2 MB limit, a 64 KiB overrun raising INT 0Dh once,
+  an undefined opcode raising INT 6) and
   `tools/w16/dos/rawpm.asm` (a raw switch: its GDT, LDT, IDT and TSS, 32-bit code, a 286 and a 386
   gate, a #GP with its error code, IRQ 0 through its IDT while it HLTs) and `tools/w16/dos/gpmjit.asm`
   (its hot loops translated: DS and a far CALL's CS reloaded after the program moved their entries,

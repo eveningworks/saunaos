@@ -45,7 +45,6 @@ it has exonerated one this session and convicted another.
 
 - [ ] **THE DEBUG CONSOLE'S `spawn` CAN HANG THE MACHINE WHILE PROCESSES QUEUE ON THE ROOT MOUNT'S LOCK** (2026-11-30, once in three such loads, KVM four vCPUs, the lock-free path off) -- details in bugs-details.md
 - [ ] **`delay_test`'S DISK CHECK FAILS EVERY RUN ON THE X99** (2026-11-23, 6 of 6 at 97f76a90 and on per-core run queues) -- details in bugs-details.md
-- [ ] **THE DESKTOP SHELL HARDLY EVER COUNTS AS IDLE WHILE A MACHINE'S FILES KEEP CHANGING, SO `gui sync` TIMES OUT** (2026-12-25, the ASUS over `remote.py`, nearly every ask) -- details in bugs-details.md
 - [ ] **A LOCKUP ON SEVERAL CORES NAMES THE CORE THAT WAITS, NOT THE ONE THAT IS STUCK** (2026-12-25, 2 of 2) -- details in bugs-details.md
 - [ ] **THE ASUS FLASHES A RED PANIC SCREEN FOR ~200 MS WHILE REBOOTING, THEN RESTARTS -- ITS TEXT IS LOST.** -- details in bugs-details.md
 - [ ] **A TREE OF SMALL FILES COPIES TO A QUICK-REMOVAL STICK AT UNDER 1 MB/s: EACH FILE IS 5 SMALL WRITES ON FAT32 AND 10 ON TFS3, ~30 MS EACH.** -- details in bugs-details.md
@@ -111,12 +110,9 @@ it has exonerated one this session and convicted another.
 
 ## Reproducible
 
-- [ ] **A STACKED SEGMENTED ROW IN AN OPTIONS PAGE RUNS PAST ITS CARD'S RIGHT PADDING** (every time, seen 2026-12-19 on the Terminal's Bell with three long labels: 15 px past the inner edge) -- details in bugs-details.md
 - [ ] **`w16_hostcheck.py` DOES NOT COMPILE: `w16_internal.h` now reaches `dosfs16.h`, `dpmi16.h` and `ui/ugfx.h`, which it does not stage** (every run, measured 2026-12-15 at bd485d38f; no gate runs it) -- details in bugs-details.md
 - [ ] **`dos16_hostcheck.py --positive-control`: "c->jseg ignores the mode" STAYS GREEN** (every run, PRE-EXISTING: measured 2026-12-14 on 4cb044227 and 2026-12-27 on 8f280d6fc) -- details in bugs-details.md
-- [ ] **`w16`'S DOS: WINDOWS 3.11 STOPS AT "opcode 0F A6" WITH PROCESSOR 386 AND HIMEM ALONE** (every run, PRE-EXISTING: measured 2026-12-27 on 5ff635156; under EMM386, the default, it runs) -- details in bugs-details.md
 - [ ] **A DOS WINDOW THAT OPENS UNDER THE POINTER LEAVES A POINTER-SIZED PATCH OF ITS OLD PIXELS WHERE THE POINTER WAS** -- details in bugs-details.md
-- [ ] **THE "CLOSED UNEXPECTEDLY" CARD CALLS A WINDOWS 3.x PROGRAM "DOS Prompt"** (every run, measured 2026-12-27: fault.exe's crash reads "DOS Prompt closed unexpectedly") -- details in bugs-details.md
 - [ ] **w16: THE WINDOWS TUTORIAL'S PAGES 33-37 SHOW WRITE'S OPEN DIALOG WITH A DIMMED CAPTION; 3.11 SHOWS IT LIT** (since the review round after 215423d6, measured 2026-11-16 with `wb_walk.py`: ~10,000 pixels a page, every one the dialog's caption and frame) -- details in bugs-details.md
 - [ ] **UNDER OVMF ON i440fx, THE PIIX IDE DISK'S FIRST DMA READ NEVER COMPLETES** -- details in bugs-details.md
 - [ ] **`usb_test.py`'s `replugging the NIC does not leak frames` FAILS: free frames drop by 2 on the first unplug and 2 on the third, then hold** (`[507478, 507476, 507476, 507474, 507474, 507474]` -- 4 against the check's allowance of 2) -- details in bugs-details.md

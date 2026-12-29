@@ -1517,7 +1517,7 @@ Voodoo for unreal mode, DOS/32A and PMODE/W for their raw switch.
   thousands of lines of them) with no program asking for it yet. Real
   Windows 3.11 asked (2026-12-12, the next entry): rings, call gates
   and V86 mode are emulated now; task switches and paging still stop.
-- **INT 0Dh only when the program hooked it.** A 386 raises #GP in real
+- **INT 0Dh (and INT 6, an undefined opcode) only when the program hooked it.** A 386 raises #GP in real
   mode through vector 0Dh, which unreal-mode managers hook to restore
   their limits. Unhooked, 0Dh is IRQ 5's BIOS stub, whose IRET retries
   the access for ever, so w16 stops with the fault named instead -- a

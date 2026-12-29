@@ -354,6 +354,7 @@ and the extenders' raw switch both run under the `himem` memory manager.
   from the BIOS's IRQ 5 stub -- unreal mode's managers make the 4 GiB
   limits again there and return to the access; unhooked, the stub's IRET
   would retry it for ever, so the program stops on the fault as before.
+  An undefined opcode is INT 6 the same way (WIN.COM's XBTS).
 - **The JIT** translates the program's own protected mode as it does
   w16's (2026-12-07, `docs/design/w16-jit-design.md`, "The program's own
   protected mode"): blocks keyed on selectors and `desc_gen`, which a
