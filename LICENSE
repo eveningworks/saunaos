@@ -135,24 +135,24 @@ with the binaries as their licenses require.
         Public License, version 3 or (at your option) any later version.
         **IT IS NOT COMPILED**: the build leaves it out, and
         userland/third_party/doom/glue/sha1.c, SaunaOS's own under the
-        MIT licence above, does its work, so /bin/doom contains no GPL-3
+        MIT licence above, does its work, so /bin/wm/apps/doom contains no GPL-3
         code. The file stays because the port is kept byte for byte.
 
         WHAT THIS MEANS IN PRACTICE. The GPL is a license on
         DISTRIBUTION, and this directory is an aggregation: it builds
-        into one binary (/bin/doom) that nothing else in the system
+        into one binary (/bin/wm/apps/doom) that nothing else in the system
         links against, which the build enforces through
         EXTRA_OBJS_doom. The MIT-licensed SaunaOS code that binary
         links (tolibc, the Toykit) is GPL-compatible, as are the LGPL-2.1
         parts of its libraries, and Mbed TLS is taken under its GPL option
         there (below), so the resulting
-        /bin/doom is distributable under the GPL; the rest of this
+        /bin/wm/apps/doom is distributable under the GPL; the rest of this
         repository is unaffected and remains MIT. Anyone
-        redistributing a built /bin/doom must offer the corresponding
+        redistributing a built /bin/wm/apps/doom must offer the corresponding
         source for it, which this repository is.
 
         A BUILD WITHOUT IT: `make iso NOGPL=1` leaves out every program
-        built from a GPL-only port -- /bin/doom, and /tests/nsmonkey from
+        built from a GPL-only port -- /bin/wm/apps/doom, and /tests/nsmonkey from
         NetSurf below -- and the rest of SaunaOS works without them.
 
         The Doom IWAD is NOT part of this repository and is not
@@ -233,7 +233,7 @@ with the binaries as their licenses require.
         each file are separate from SaunaOS's and must be preserved.
 
         EXCEPT IN THE GPL-2 PROGRAMS. NetSurf's /bin/webcontent and
-        /tests/nsmonkey, and /bin/doom, are under the GPL, version 2, and
+        /tests/nsmonkey, and /bin/wm/apps/doom, are under the GPL, version 2, and
         link /lib/libssl.so (through /lib/libhttp.so); Apache-2.0 code is
         not compatible with GPL-2.0, so for those three binaries Mbed TLS is taken under its
         GPL-2.0-or-later option instead, which the same dual licence
@@ -264,7 +264,7 @@ with the binaries as their licenses require.
         linked into the shell, but its output -- the generated
         signames.c signal-name table -- is. A dash built with that
         generator would have to be distributed under the GPL, exactly
-        as /bin/doom is.
+        as /bin/wm/apps/doom is.
         **IT IS NOT COMPILED, AND THEREFORE NOT DISTRIBUTED IN ANY
         BINARY.** The build generates that table with
         tools/gen/gen_signames.py instead, from this kernel's own signal

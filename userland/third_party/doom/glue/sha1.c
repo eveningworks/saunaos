@@ -1,7 +1,7 @@
 // sha1.c -- DOOM's SHA-1, written for SaunaOS from FIPS 180-4 under the MIT License.
 //
 // upstream/sha1.c is GnuPG's, GPL-3.0-or-later, and is NOT compiled (DOOM_PORT_SRCS in the
-// Makefile): with it /bin/doom would be GPL-3, not the GPL-2.0-or-later everything else in it is.
+// Makefile): with it /bin/wm/apps/doom would be GPL-3, not the GPL-2.0-or-later everything else in it is.
 // The interface is upstream/sha1.h's, whose one user is w_checksum.c. The bytes hashed must be
 // GnuPG's too -- a netgame compares the digest with other machines' -- so an int goes in high
 // byte first, and a string with its NUL.

@@ -1246,7 +1246,7 @@ EXTRA_OBJS_lscodec    = shared/hda_codec
 # getting it wrong is a link error either way.
 #
 # EXCEPT sha1.c, GnuPG's and GPL-3.0-or-later: linked in, it would make
-# /bin/doom GPL-3. glue/sha1.c is ours, with the same interface.
+# /bin/wm/apps/doom GPL-3. glue/sha1.c is ours, with the same interface.
 DOOM_PORT_SRCS = $(filter-out %/upstream/sha1.c,\
     $(shell find userland/third_party/doom/upstream -name '*.c' 2>/dev/null | sort))
 DOOM_PORT_OBJS = $(patsubst userland/%.c,%,$(DOOM_PORT_SRCS))
