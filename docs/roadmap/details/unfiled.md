@@ -7,17 +7,6 @@ Records, kept whole; a block that becomes an item's long form moves to the file
 for that item's group. [roadmap-details.md](../roadmap-details.md) is the index
 over this folder.
 
-### A DEVICE SWITCH MID-STREAM LEAVES THE NEW CARD ALMOST NOTHING TO PLAY
-
-`python3 tools/tests/sweep/usb_audio_test.py`, phase 4: `/tests/tone` plays two
-seconds, `config set audio_device ac97` lands 1.2 s in, and the AC97's
-wav recording should hold the rest. `activate()` restarts the new card
-at ring offset 0 (`hw_pos = 0`), so it first plays the chunks the old
-card already consumed -- zeroed, so silence -- and only reaches the
-unplayed audio after up to a ring (341 ms), by which time the app has
-finished and stopped the stream. Starting the new card at the old one's
-position is the obvious fix and not tried.
-
 ### `animation_test`'s "glide pacing: the app's maximized frame is not held back by the glide" fails on a slow guest
 
 On the Xeon runner (`local_info.txt`, `ssh xeon`), from the mirror

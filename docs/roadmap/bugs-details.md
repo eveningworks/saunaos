@@ -28,10 +28,6 @@ An entry deleted from the list (fixed, or its cause found) takes its block with 
 
 **SUSTAINED USB-STORAGE I/O STALLS THE WHOLE MACHINE UNDER QEMU (NOT ON THE ASUS).** Measured 2026-10-23 on 1f9f4cae under KVM with a 32 GB FAT32 `usb-storage` stick: while `cp` read a 200 MB file off it (~135 s), `echo hi` over the debug console took 30 s, 30 s, 2 s, 30 s, 30 s, 9 s, then 0.06 s the moment the copy ended. 40 RIP samples taken through the monitor were all in xHCI code (`ack_interrupt` 19, `xhci_bulk_post` 9, `mw64` 6, `xhci_irq_handler`); `usb_storage.c`'s transfer wait PARKS (a probe on its spin fallback never fired), and the same work on a virtio disk does not stall. **On the ASUS with a real Kingston stick, `echo` over telnet held at 0.77 s through a 47.7 s check and through sustained writes** -- so the likely cause is every MMIO access waiting on QEMU's synchronous `usb-storage` emulation; NOT established. It matters for tests: a QEMU guest doing heavy USB-storage I/O answers nothing else meanwhile.
 
-### A DEVICE SWITCH MID-STREAM LEAVES THE NEW CARD ALMOST NOTHING TO PLAY.
-
-**A DEVICE SWITCH MID-STREAM LEAVES THE NEW CARD ALMOST NOTHING TO PLAY.** `usb_audio_test.py`'s "the stream CONTINUES on the newly chosen card" fails 4 runs in 4 on 2f11440c (0.00 s of tone on the AC97) and 3 in 4 on the s32 ring (0.05-0.15 s; one 0.25 s pass), measured 2026-10-06. Likely the restart at ring offset 0 replaying up to 341 ms of consumed silence before the unplayed audio, against an app that stops soon after -- not established.
-
 ### ON THE PERIODIC TICK PATH, A LONE BUSY PROCESS LOSES ABOUT A TENTH OF THE CPU.
 
 **ON THE PERIODIC TICK PATH, A LONE BUSY PROCESS LOSES ABOUT A TENTH OF THE CPU.** The kernel context's idle pass, once per process slice, halts until the next tick: the periodic path (`highres=off`, `option highres = no`, `nomsi`, `clocksource=pit`) has no way to cut the halt short, where one-shot mode hands over at once. Measured 2026-11-15 with `tools/bench/timer_bench.py --kvm`: 84387 work units alone against 92327 for two at 1000 Hz periodic (one-shot: 100867 and 101312). A self-IPI, or skipping the kernel's pass while it is idle, would fix it
@@ -169,10 +165,6 @@ until the control is repointed.
 ### w16: A DROPPED COMBO BOX IN THE OPEN DIALOG MISHANDLES KEYS -- Enter does not close the file-type list, and the drive list's Down did not move once.
 
 **w16: A DROPPED COMBO BOX IN THE OPEN DIALOG MISHANDLES KEYS -- Enter does not close the file-type list, and the drive list's Down did not move once.** Seen 2026-10-20 in QEMU with Windows 3.11's Notepad: File > Open, Alt+T, Alt+Down, Down, Enter leaves the list open (the edit shows `All Files (*.*)`); Alt+V, Alt+Down, Down, Enter left the drive list on c:. A click on a row works. Whether this predates the drive letters D:-Y: (2338ff76's successor) is NOT measured; the combo code was not touched.
-
-### WITH NO SOUND DAEMON, A FILE'S FIRST ~50 ms IS CUT: A 20 ms BURST, A 20 ms GAP, THEN THE REST.
-
-**WITH NO SOUND DAEMON, A FILE'S FIRST ~50 ms IS CUT: A 20 ms BURST, A 20 ms GAP, THEN THE REST.** Measured 2026-10-06 in QEMU (HDA and AC97), `service stop soundd` then `aplay /tests/sine1k.flac`: 1446-1466 ms of a 1500 ms tone recorded, the first run of it ~21 ms long. **PRE-EXISTING -- measured** on `2513429a` too (21.3 ms burst, 1427 ms after it). The device sink's start (`usnd_sink_dev.c`); cause not established. `audio_rate_test.py` reports the length and does not assert it.
 
 ### THE RTL8156B's SUPERSPEED LINK ON THE YOGA FLAPS INTERMITTENTLY -- UNDER LINUX TOO.
 

@@ -49,7 +49,6 @@ it has exonerated one this session and convicted another.
 - [ ] **A TREE OF SMALL FILES COPIES TO A QUICK-REMOVAL STICK AT UNDER 1 MB/s: EACH FILE IS 5 SMALL WRITES ON FAT32 AND 10 ON TFS3, ~30 MS EACH.** -- details in bugs-details.md
 - [ ] **ON THE ASUS A CONNECT TO THE DEV HOST'S UPDATE SERVER SOMETIMES GETS NO SYN-ACK: `cannot connect ... connection reset by peer`.** -- details in bugs-details.md
 - [ ] **SUSTAINED USB-STORAGE I/O STALLS THE WHOLE MACHINE UNDER QEMU (NOT ON THE ASUS).** -- details in bugs-details.md
-- [ ] **A DEVICE SWITCH MID-STREAM LEAVES THE NEW CARD ALMOST NOTHING TO PLAY.** -- details in bugs-details.md
 
 - [ ] **ON THE PERIODIC TICK PATH, A LONE BUSY PROCESS LOSES ABOUT A TENTH OF THE CPU.** -- details in bugs-details.md
 
@@ -116,7 +115,6 @@ it has exonerated one this session and convicted another.
 - [ ] **`usb_test.py`'s `replugging the NIC does not leak frames` FAILS: free frames drop by 2 on the first unplug and 2 on the third, then hold** (`[507478, 507476, 507476, 507474, 507474, 507474]` -- 4 against the check's allowance of 2) -- details in bugs-details.md
 - [ ] **w16: A PROGRAM'S CW_USEDEFAULT WINDOW OPENS 632x408, AND REAL 3.11 OPENED PAINTBRUSH AT 0,0 636x408.** -- details in bugs-details.md
 - [ ] **w16: A DROPPED COMBO BOX IN THE OPEN DIALOG MISHANDLES KEYS -- Enter does not close the file-type list, and the drive list's Down did not move once.** -- details in bugs-details.md
-- [ ] **WITH NO SOUND DAEMON, A FILE'S FIRST ~50 ms IS CUT: A 20 ms BURST, A 20 ms GAP, THEN THE REST.** -- details in bugs-details.md
 - [ ] **THE RTL8156B's SUPERSPEED LINK ON THE YOGA FLAPS INTERMITTENTLY -- UNDER LINUX TOO.** -- details in bugs-details.md
 - [ ] **ON THE KABY LAKE DESKTOP NO DEVICE HAS LINKED SUPERSPEED YET.** -- details in bugs-details.md
 - [ ] **THE LENOVO'S RTL8156B HALTED ITS BULK OUT ENDPOINT FIVE TIMES IN 10 MS UNDER SUSTAINED TRANSMIT** (2026-09-30, `speedtest -s` at 2.5 Gb/s, kernel 7c492c58) -- details in bugs-details.md
