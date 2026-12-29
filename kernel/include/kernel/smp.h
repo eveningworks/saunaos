@@ -82,6 +82,15 @@ void smp_ap_interrupt(uint64_t vector);
 // an NMI and halts in CPU_STOPPED. Waits ~100 ms; how many stopped.
 // isr_dispatch() checks smp_stop_requested() first on every NMI.
 int  smp_stop_others(void);
+
+// WHERE ANOTHER CORE IS, interrupts off there or not: an NMI has it copy
+// the frame it was interrupted at (isr.asm's layout) and carry on. For a
+// lockup report about the core that is stuck, not the one that noticed.
+// 1 with the frame in `out`; 0 when it did not answer in 100 ms. One asker
+// at a time: core 0 (lockup.c), or a KTEST with interrupts off.
+#define SMP_FRAME_WORDS 22
+int  smp_frame_of(int index, uint64_t out[SMP_FRAME_WORDS]);
+int  smp_frame_answer(const uint64_t *regs);   // isr_dispatch(): 1 when this NMI was the asking
 int  smp_stop_requested(void);
 void smp_stop_here(void) __attribute__((noreturn));
 

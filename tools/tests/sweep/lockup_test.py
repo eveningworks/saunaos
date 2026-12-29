@@ -16,6 +16,8 @@ watchdog=40 hung_task=15`, allowed to reboot (`vm.py --reboot`):
     is no cycle counter for the NMI, so nothing reports it and the TCO
     resets the machine at ~40 s -- the next boot says the watchdog did it.
     Under --kvm (-cpu host has a counter) the hard check reports it first.
+    With --cpus 3 too, the stuck program holds the kernel lock on another
+    core and core 0 only waits for it: the report must name the former.
 
 THE POSITIVE CONTROL (--positive-control) boots with `lockup=off
 watchdog=off hung_task=off` instead: every report and every reset must
@@ -50,10 +52,11 @@ BOOT_MARK = "\nidt: syscall entry"   # a boot's raw line; dmesg's echo has a [st
 
 
 class Guest:
-    def __init__(self, inst, disk, log, kvm):
+    def __init__(self, inst, disk, log, kvm, cpus=1):
         self.inst, self.disk, self.log = inst, disk, log
+        self.cpus = cpus
         self.base = VM + ["--instance", str(inst), "--machine", "q35", "--disk", disk,
-                          "--serial-log", log] + (["--kvm"] if kvm else [])
+                          "--serial-log", log] + (["--kvm"] if kvm else []) + (["--cpus", str(cpus)] if cpus > 1 else [])
 
     def vm(self, *args, timeout=240):
         try:
@@ -141,8 +144,13 @@ def run(g, res, control, kvm):
     waited = time.time() - t0
     reap(p)
     tail = g.since(mark)
-    res.check("a spin with preemption off is reported as a soft lockup after ~20 s",
-              found and 15 <= waited <= 45, f"found={found} after {waited:.0f}s\n{tail[-400:]}")
+    # On several cores core 0 is stuck behind the spinner's lock with its own
+    # interrupts off, so it is the 10 s check that notices.
+    secs = 10 if nmi and g.cpus > 1 else 20
+    res.check(f"a spin with preemption off is reported as a soft lockup after ~{secs} s",
+              found and secs * 3 // 4 <= waited <= secs + 25, f"found={found} after {waited:.0f}s\n{tail[-400:]}")
+    res.check("...and the report is about the code that is stuck",
+              "in crash_soft_lockup+" in tail and "in take+" not in tail, tail[-900:])
     res.check("...and panics, restarting warm", "PANIC: lockup" in tail and "warm" in tail,
               tail[-400:])
     rebooted = g.wait(lambda s: s.count(BOOT_MARK) > 0, 60, mark) if found else False
@@ -164,6 +172,11 @@ def run(g, res, control, kvm):
         found = g.wait(lambda s: "LOCKUP: hard lockup" in s, 40, mark)
         res.check("a spin with interrupts off is reported by the cycle-counter NMI", found,
                   g.since(mark)[-400:])
+        # The frame follows the headline; the panic's own lines follow both.
+        g.wait(lambda s: "panic: restarting" in s, 10, mark)
+        tail = g.since(mark)
+        res.check("...and the report is about the code that is stuck",
+                  "in crash_hard_lockup+" in tail and "in take+" not in tail, tail[-900:])
     else:
         t0 = time.time()
         reset = g.wait(lambda s: BOOT_MARK in s, 90, mark)
@@ -177,6 +190,26 @@ def run(g, res, control, kvm):
             res.check("...and the next boot says the watchdog did it", False, "no reboot")
     reap(p)
 
+    # --- core 0 stuck in a call it took while waiting for a lock ---------
+    if not nmi or g.cpus < 2:
+        return
+    if not (g.wait(lambda s: BOOT_MARK in s, 60, mark) and g.up()):
+        res.check("the machine is back for the last hang", False, g.serial()[-300:])
+        return
+    mark = len(g.serial())
+    for _ in range(20):   # it declines on core 0, wherever the scheduler put it
+        at = len(g.serial())
+        p = g.trigger("call-lockup")
+        g.wait(lambda s: "crash: call-lockup" in s or "LOCKUP:" in s, 25, at)
+        reap(p)
+        if "crash: call-lockup" not in g.since(at):
+            break
+    g.wait(lambda s: "panic: restarting" in s, 10, mark)
+    tail = g.since(mark)
+    res.check("core 0 stuck inside another core's call is reported itself, not the caller",
+              "in call_spin_cb+" in tail and "in crash_call_lockup+" not in tail.split("stack scan")[0],
+              tail[-900:])
+
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
@@ -186,6 +219,9 @@ def main():
                     help="seed image to COPY (never written to directly)")
     ap.add_argument("--kvm", action="store_true",
                     help="run under KVM (-cpu host): the hard check has its NMI")
+    ap.add_argument("--cpus", type=int, default=1, metavar="N",
+                    help="vCPUs; with --kvm and more than one, the report must be about the "
+                         "core that is stuck, not core 0, which waits for its lock")
     ap.add_argument("--positive-control", action="store_true",
                     help="boot with every detector and the watchdog off; detection must fail")
     ap.add_argument("--keep", help="keep the serial log at this path")
@@ -203,7 +239,7 @@ def main():
         return 2
 
     res = Results()
-    g = Guest(args.instance, disk, log, args.kvm)
+    g = Guest(args.instance, disk, log, args.kvm, args.cpus)
     try:
         run(g, res, args.positive_control, args.kvm)
     finally:

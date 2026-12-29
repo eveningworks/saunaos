@@ -19,6 +19,7 @@ struct panic_report {
     const char *why;        // a plain sentence, for anyone
     const char *what;       // the failure's name
     const uint64_t *regs;   // the interrupted frame (isr.asm's), or NULL
+    int core;               // the core `regs` is from, when not this one (never 0: core 0 is what asks another)
     uint64_t pc, sp;        // where, `pc` a RETURN address; 0 takes it from `regs`
 };
 void panic_finish(const struct panic_report *r) __attribute__((noreturn));

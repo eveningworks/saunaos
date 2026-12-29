@@ -115,6 +115,25 @@ static void crash_hard_lockup(void) {
     for (;;) __asm__ volatile ("pause");
 }
 
+// Core 0 hung inside a call it answered while waiting for this core's
+// kernel lock: it looks like a waiter, and it is the one that is stuck.
+static void __attribute__((noinline)) call_spin_cb(void *arg) {
+    (void)arg;
+    for (;;) __asm__ volatile ("cli; pause");
+}
+
+static void crash_call_lockup(void) {
+    __asm__ volatile ("cli");
+    if (spin_cpu_index() == 0) {
+        klog_write("crash: call-lockup must run on another core than 0 -- try again\n");
+        __asm__ volatile ("sti");
+        return;
+    }
+    while (!smp_cpu_at(0)->spin_wait_lock) __asm__ volatile ("pause");
+    smp_call(0, call_spin_cb, 0, 0);
+    for (;;) __asm__ volatile ("pause");
+}
+
 // Parked on a channel nothing wakes, as a deadlocked lock waiter is.
 static void crash_hung_task(void) {
     static char chan;
@@ -189,6 +208,7 @@ static const struct crash_kind g_kinds[] = {
     { "bad-report",  "Panic with a report that faults as it is drawn", crash_bad_report },
     { "soft-lockup", "Spin with preemption off (soft lockup)",  crash_soft_lockup },
     { "hard-lockup", "Spin with interrupts off (hard lockup)",  crash_hard_lockup },
+    { "call-lockup", "Hang core 0 in a call it answered while waiting", crash_call_lockup },
     { "hung-task",   "Park in the kernel forever (hung task)",  crash_hung_task },
 };
 

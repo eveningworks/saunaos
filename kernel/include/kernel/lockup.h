@@ -3,8 +3,7 @@
 
 #include <stdint.h>
 
-// THE LOCKUP DETECTOR -- Linux's softlockup, hardlockup and hung_task, for
-// one CPU. Each says WHICH code stopped the machine, where the hardware
+// THE LOCKUP DETECTOR -- Linux's softlockup, hardlockup and hung_task. Each says WHICH code stopped the machine, where the hardware
 // watchdog (kernel/watchdog.h) can only restart it.
 //
 //   SOFT: the timer keeps arriving, but every tick for LOCKUP_SOFT_SECS
@@ -14,6 +13,8 @@
 //   HARD: the timer has stopped arriving for LOCKUP_HARD_SECS -- a loop
 //     with interrupts off. Seen from an NMI that the CPU's cycle counter
 //     raises (architectural perfmon v2+, as Linux's perf NMI watchdog).
+//     Only core 0 has the counter armed; when it is stuck WAITING for a
+//     lock, the report is about the core that holds it (smp_frame_of()).
 //     No counter (TCG, a CPU without one): not detected, and the hardware
 //     watchdog is what restarts such a machine.
 //   HUNG TASK: a process parked inside the kernel on a lock or a disk for

@@ -12,6 +12,9 @@
 // since the machine is going down and a torn line beats no line.
 #include "lockup.h"
 #include "watchdog.h"
+#include "smp.h"        // smp_frame_of()
+#include "percpu.h"
+#include "spinlock.h"
 #include "panic.h"
 #include "scheduler.h"
 #include "clocksource.h"
@@ -69,15 +72,19 @@ uint64_t lockup_soft_step(uint64_t stretch_ns, uint64_t since_last_ns, int guard
     return stretch_ns + since_last_ns;
 }
 
+#define WHY_SOFT "The kernel stopped responding: one task held the processor with others waiting."
+#define WHY_HARD "The kernel stopped responding: it stopped taking interrupts."
+
 // Both lockups end here. `lockup=warn` carries on and says it once per
 // stretch; the default panics, which keeps the report in the panic store.
-static void lockup_end(const uint64_t *regs, const char *why, const char *what) {
+// `core` is whose frame `regs` is, 0 for this one's (panic.h).
+static void lockup_end(const uint64_t *regs, int core, const char *why, const char *what) {
     if (g_mode != MODE_PANIC) return;
     vga_set_color(VGA_WHITE, VGA_RED);
     vga_write("\n*** KERNEL PANIC: lockup detected -- see the log ***\n");
     vga_set_color(VGA_LIGHT_GREY, VGA_BLACK);
     klog_write(KLOG_CRIT "PANIC: lockup (lockup=warn reports and carries on)\n");
-    panic_finish(&(struct panic_report){ .why = why, .what = what, .regs = regs });
+    panic_finish(&(struct panic_report){ .why = why, .what = what, .regs = regs, .core = core });
 }
 
 static void hung_scan(uint64_t now) {
@@ -137,13 +144,51 @@ void lockup_tick(uint64_t *regs) {
                 "preemption off and work waiting (pid %d)\n", g_soft_ns / NS,
                 scheduler_current_pid());
     idt_report_frame(regs);
-    lockup_end(regs, "The kernel stopped responding: one task held the processor with others waiting.",
-               "Soft lockup");
+    lockup_end(regs, 0, WHY_SOFT, "Soft lockup");
 }
 
 static void pmu_arm(void) {
     wrmsr(MSR_PMC0, g_reload);
     lapic_set_lvt_perf(LVT_DM_NMI);
+}
+
+// THE CORE THIS ONE IS STUCK BEHIND: the holder of the lock it spins for,
+// and of the lock THAT core spins for, to the end; this core when it waits
+// for none. Bounded, since cores that wait for each other make a ring.
+static int stuck_core(void) {
+    int me = (int)spin_cpu_index_raw(), at = me;
+    for (int hops = smp_cpu_count(); hops > 0; hops--) {
+        const struct cpu *c = smp_cpu_at(at);
+        // A core running a cross-core call it took inside its spin is not
+        // waiting: the call is what does not return.
+        const struct spinlock *l = c && !c->call_now ? c->spin_wait_lock : 0;
+        int holder = l ? (int)__atomic_load_n(&l->holder, __ATOMIC_RELAXED) - 1 : -1;
+        if (holder < 0 || holder == me || !smp_cpu_at(holder)) break;
+        at = holder;
+    }
+    return at;
+}
+
+// The report about `core` in place of this one, which only waits for it.
+// WHICH KIND IS THE STUCK CORE'S TO SAY: with its interrupts on it is a
+// loop with preemption off, however long this one has had them off.
+// 0 when it did not answer, and this core's own report stands.
+static int report_other(int core, unsigned long long secs) {
+    static uint64_t f[SMP_FRAME_WORDS];
+    const struct cpu *c = smp_cpu_at(core);
+    int pid = c->sched_cur >= 0 ? scheduler_slot_pid(c->sched_cur) : 0;
+    if (!smp_frame_of(core, f)) {
+        klog_printf(KLOG_CRIT "LOCKUP: core %d (pid %d) holds the lock waited for, and does not "
+                    "answer an NMI\n", core, pid);
+        return 0;
+    }
+    int soft = (f[19] & 0x200) != 0;   // RFLAGS.IF
+    klog_printf(KLOG_CRIT "LOCKUP: %s lockup -- core %d (pid %d) runs with %s off, and core %u has "
+                "waited %llu s for its lock\n", soft ? "soft" : "hard", core, pid,
+                soft ? "preemption" : "interrupts", spin_cpu_index_raw(), secs);
+    idt_report_frame(f);
+    lockup_end(f, core, soft ? WHY_SOFT : WHY_HARD, soft ? "Soft lockup" : "Hard lockup");
+    return 1;
 }
 
 int lockup_nmi(uint64_t *regs) {
@@ -160,10 +205,12 @@ int lockup_nmi(uint64_t *regs) {
     }
     if (now - g_seen_tsc < g_hard_tsc || g_hard_said) return 1;
     g_hard_said = 1;
+    int core = stuck_core();
+    if (core != (int)spin_cpu_index_raw() && report_other(core, (now - g_seen_tsc) / g_tsc_hz)) return 1;
     klog_printf(KLOG_CRIT "LOCKUP: hard lockup -- no interrupt taken for %llu s: the CPU is "
                 "running with interrupts off\n", (unsigned long long)((now - g_seen_tsc) / g_tsc_hz));
     idt_report_frame(regs);
-    lockup_end(regs, "The kernel stopped responding: it stopped taking interrupts.", "Hard lockup");
+    lockup_end(regs, 0, WHY_HARD, "Hard lockup");
     return 1;
 }
 

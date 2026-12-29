@@ -15,6 +15,8 @@
 #include "cpuinfo.h"      // cpu_tsc_hz()
 #include "random_hw.h"    // arch_rdtsc()
 #include "clocksource.h"
+#include "ksyms.h"
+#include "string.h"
 #include "ktest.h"
 
 KTEST("smp", "GS.base is this core's struct cpu, and ring 3's is 0") {
@@ -112,6 +114,36 @@ KTEST("smp", "a call no core took in time is taken back, never run later") {
 }
 
 static void call_core_0(void *arg) { (void)arg; g_result = smp_call(0, mark, 0, 1); }
+
+static volatile int g_spin_go;
+static void __attribute__((noinline)) spin_until_let_go(void *arg) {
+    (void)arg;
+    while (g_spin_go) __asm__ volatile ("pause");
+}
+
+KTEST("smp", "a core spinning with interrupts off says where it is") {
+    if (smp_online_count() < 2) KTEST_SKIP("one core");
+    int target = 0;
+    for (int i = 1; i < smp_cpu_count() && !target; i++)
+        if (smp_cpu_at(i) && smp_cpu_at(i)->state >= CPU_PARKED) target = i;
+    uint64_t f[SMP_FRAME_WORDS] = { 0 };
+    g_spin_go = 1;
+    smp_call(target, spin_until_let_go, 0, 0);
+    uint64_t end = clocksource_now_ns() + 1000000000ull;
+    while (smp_cpu_at(target)->call_now != spin_until_let_go && clocksource_now_ns() < end) cpu_relax();
+    uint64_t flags = irq_save();
+    int got = smp_frame_of(target, f);
+    irq_restore(flags);
+    g_spin_go = 0;
+    smp_call_wait(target, 1000);
+    KTEST_ASSERT(got);
+    uint32_t off;
+    const char *in = ksyms_lookup(f[17], &off);
+    KTEST_ASSERT(in && k_strcmp(in, "spin_until_let_go") == 0);
+    KTEST_ASSERT(!(f[19] & 0x200));                       // its interrupts are off
+    KTEST_ASSERT_EQ(smp_frame_of(0, f), 0);               // never this core
+    KTEST_ASSERT_EQ(smp_frame_of(smp_cpu_count(), f), 0);
+}
 
 KTEST("smp", "a caller waiting with interrupts off answers its target's call back") {
     if (smp_cpu_count() < 2) KTEST_SKIP("one core");

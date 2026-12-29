@@ -1014,6 +1014,9 @@ void isr_dispatch(uint64_t *regs) {
     // Never the core that owns the panic: an NMI reaching it mid-report
     // (its lockup counter's) would halt it before the record is kept.
     if (vector == 2 && smp_stop_requested() && !panic_owned_here()) smp_stop_here();
+    // Or it asks where this core is (a lockup report). Two NMIs can arrive
+    // as one, so a debugger's stop is still looked for after the answer.
+    if (vector == 2 && smp_frame_answer(regs) && !smp_hold_requested()) return;
     // So does another core's debugger stop, until it lets go (smp.h).
     if (vector == 2 && smp_hold_requested()) {
         smp_hold_here(regs);

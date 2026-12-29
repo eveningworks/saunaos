@@ -323,6 +323,39 @@ int smp_stop_others(void) {
     return stopped;
 }
 
+// ---- another core's frame, for a lockup report --------------------------
+
+static uint64_t g_frame_copy[SMP_FRAME_WORDS];
+
+int smp_frame_answer(const uint64_t *regs) {
+    struct cpu *c = this_cpu_raw();
+    // SWAPPED OUT, as call_service() claims a call: an asker that gave up
+    // takes it back the same way, and this NMI is then a stray one.
+    if (!__atomic_exchange_n(&c->frame_ask, 0, __ATOMIC_ACQ_REL)) return 0;
+    for (int i = 0; i < SMP_FRAME_WORDS; i++) g_frame_copy[i] = regs[i];
+    __atomic_store_n(&c->frame_done, 1, __ATOMIC_RELEASE);
+    return 1;
+}
+
+int smp_frame_of(int index, uint64_t out[SMP_FRAME_WORDS]) {
+    struct cpu *c = g_cpus && index >= 0 && index < g_cpu_count ? g_cpus[index] : 0;
+    if (!online(c) || (uint32_t)index == spin_cpu_index_raw()) return 0;
+    __atomic_store_n(&c->frame_done, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&c->frame_ask, 1, __ATOMIC_SEQ_CST);
+    lapic_send_nmi((uint8_t)c->apic_id);
+    // The TSC, not the clocksource: a PIT one stands still in an NMI.
+    uint64_t hz = cpu_tsc_hz() ? cpu_tsc_hz() : 3000000000ull;
+    uint64_t start = arch_rdtsc();
+    while (!__atomic_load_n(&c->frame_done, __ATOMIC_ACQUIRE)) {
+        cpu_relax();
+        if (arch_rdtsc() - start < hz / 10) continue;
+        if (__atomic_exchange_n(&c->frame_ask, 0, __ATOMIC_ACQ_REL)) return 0;
+        start = arch_rdtsc();   // it has the ask, and is copying
+    }
+    for (int i = 0; i < SMP_FRAME_WORDS; i++) out[i] = g_frame_copy[i];
+    return 1;
+}
+
 // ---- holding the others for the kernel debugger ------------------------
 //
 // KGDB's kgdb_roundup_cpus(): the stopped core patches kernel text with

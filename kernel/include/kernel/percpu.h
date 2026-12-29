@@ -164,6 +164,8 @@ struct cpu {
     uint32_t pad6;
     void (*volatile call_now)(void *);
     volatile uint64_t call_start_tsc;
+    // smp_frame_of(): another core wants the frame this one is stopped at.
+    volatile uint32_t frame_ask, frame_done;
 #ifdef SAUNAOS_LOCKDEP
     struct lockdep_cpu ld;   // the spinlocks held here, and slot -1's kmutexes (lockdep.h)
 #endif

@@ -20,6 +20,7 @@
 #include "watchdog.h"  // fed through the countdown
 #include "string.h"
 #include "smp.h"       // smp_stop_others()
+#include "percpu.h"    // the slot another core runs
 #include "spinlock.h"  // spin_cpu_index()
 
 int panic_parse_secs(const char *value, int *out) {
@@ -114,12 +115,14 @@ static void show(const struct panic_report *r) {
     fail_screen_line(FAIL_TEXT, "%s", r->what);
     // A RETURN address may be the next function's first byte: the call is before it.
     fail_screen_where(r->pc ? r->pc - 1 : r->regs[17], r->sp ? r->sp : r->regs[20], 3);
-    int pid = scheduler_current_pid();
+    int core = r->core ? r->core : (int)spin_cpu_index();
+    int slot = r->core ? smp_cpu_at(core)->sched_cur : -1;
+    int pid = !r->core ? scheduler_current_pid() : slot >= 0 ? scheduler_slot_pid(slot) : 0;
     char name[32];
     if (pid && scheduler_name_of(pid, name, sizeof name))
-        fail_screen_line(FAIL_TEXT, "while running %s (pid %d) on core %u", name, pid, spin_cpu_index());
+        fail_screen_line(FAIL_TEXT, "while running %s (pid %d) on core %d", name, pid, core);
     else
-        fail_screen_line(FAIL_TEXT, "on core %u", spin_cpu_index());
+        fail_screen_line(FAIL_TEXT, "on core %d", core);
     fail_screen_gap();
     if (r->regs) fail_screen_regs(r->regs);
     fail_screen_line(FAIL_DIM, "%s, up %llu s", kversion_banner(),
