@@ -243,7 +243,8 @@ third-party material. In short:
 - `userland/third_party/cjson/upstream/` is MIT, under its own copyright.
 - `userland/third_party/sdl3/upstream/` and `sdl2compat/upstream/` are
   under the zlib License and build into `/lib/libSDL3.so.0` and
-  `/lib/libSDL2-2.0.so.0`; `userland/third_party/indeo3/upstream/` is
+  `/lib/libSDL2-2.0.so.0`, with two parts of SDL 3 under notices of their
+  own; `userland/third_party/indeo3/upstream/` is
   FFmpeg's Indeo 3 tables, LGPL-2.1-or-later, compiled into
   `/lib/libmedia.so`.
 - **GCC, binutils and GNU make (GPL-3) and ScummVM (GPL-3) are not in
@@ -257,7 +258,9 @@ third-party material. In short:
   CC BY 4.0, and the baked JetBrains Mono glyphs
   in `kernel/drivers/font_ttf.c` under the SIL Open Font License 1.1.
 - The bundled `pci.ids` and `usb.ids` databases in `data/` are taken
-  under the BSD-3-Clause side of their dual licence, and three Terminal
+  under the BSD-3-Clause side of their dual licence; the pixel font of the
+  Classic 95 theme is Wine's (LGPL-2.1-or-later), the DOS window's VGA font
+  is CC BY-SA 4.0, and three Terminal
   colour schemes carry other projects' palettes (Solarized, Tango,
   Konsole).
 

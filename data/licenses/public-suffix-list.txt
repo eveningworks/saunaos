@@ -1,0 +1,12 @@
+The table of public suffixes in /bin/webnet and in the NetSurf programs
+(libnspsl's src/psl.inc) is generated from the Public Suffix List,
+https://publicsuffix.org/, which carries this notice:
+
+  This Source Code Form is subject to the terms of the Mozilla Public
+  License, v. 2.0. If a copy of the MPL was not distributed with this
+  file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+The list's own source form is at
+https://publicsuffix.org/list/public_suffix_list.dat, and its history at
+https://github.com/publicsuffix/list. The generated table is in SaunaOS's
+source, userland/third_party/libnspsl/upstream/src/psl.inc.

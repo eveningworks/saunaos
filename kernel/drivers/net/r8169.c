@@ -10,7 +10,7 @@
 // rules and their traps.
 //
 // ADAPTED FROM FreeBSD's re(4) -- sys/dev/re/if_re.c and
-// sys/dev/rl/if_rlreg.h, BSD-2-clause, Bill Paul. The register map and
+// sys/dev/rl/if_rlreg.h, BSD-4-clause, Bill Paul. The register map and
 // the ORDER of the bring-up are its; the notice is in LICENSE. Linux's
 // r8169.c describes the same hardware and is GPL-2.0; it was
 // deliberately not consulted, for the reason net_usb_r8153.c gives.

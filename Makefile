@@ -3036,6 +3036,11 @@ seed: $(DISK_IMG) $(USERLAND_ELVES) $(KERNEL) $(LDSO) $(DYNLIBS) $(SND_PLUGINS) 
 	cp LICENSE $(SEED_DIR)/sync/usr/share/licenses/saunaos.txt
 	# GRUB boots every image, a NOGPL=1 one too.
 	cp data/licenses/grub.txt $(SEED_DIR)/sync/usr/share/licenses/
+	# Data compiled in: the console's font (every kernel.bin), the DOS
+	# window's, and what SDL's and libnspsl's own licence files do not say.
+	cp tools/OFL.txt $(SEED_DIR)/sync/usr/share/licenses/jetbrains-mono.txt
+	cp tools/CC-BY-SA-4.0.txt $(SEED_DIR)/sync/usr/share/licenses/vgafont.txt
+	cp data/licenses/sdl-parts.txt data/licenses/public-suffix-list.txt $(SEED_DIR)/sync/usr/share/licenses/
 	$(foreach p,$(filter-out $(if $(filter 1,$(NOGPL)),$(GPL_ONLY_PORTS)),$(PORTS)),\
 	    cp $(firstword $(wildcard $(addprefix userland/third_party/$(p)/upstream/,LICENSE LICENSE.txt LICENSE.md COPYING COPYING.txt))) \
 	       $(SEED_DIR)/sync/usr/share/licenses/$(p).txt;)
