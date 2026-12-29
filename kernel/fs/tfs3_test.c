@@ -1283,7 +1283,7 @@ KTEST("tfs3", "a batched delete is undone by a crash before its commit, and whol
     storage_config_set_mode_for_test(1, 1);
     del_fill();
     const char *f = JOIN_POINT "/f", *k = JOIN_POINT "/k";
-    uint32_t len = 20 * T3_BLOCK;   // 12 direct + a single-indirect table
+    uint32_t len = sizeof g_del_buf;   // 16 blocks: 12 direct + a single-indirect table
     int ready = fs_write_range(k, 0, g_del_buf, 100) && fs_sync_path(JOIN_POINT);
     uint64_t used0 = del_used(sbi);
     int wrote = ready && fs_write_range(f, 0, g_del_buf, len) && fs_sync_path(JOIN_POINT);
@@ -1301,7 +1301,7 @@ KTEST("tfs3", "a batched delete is undone by a crash before its commit, and whol
     struct fs_check_result r1, r2;
     k_memset(&r1, 0, sizeof r1);
     k_memset(&r2, 0, sizeof r2);
-    static char back[20 * T3_BLOCK];
+    static char back[sizeof g_del_buf];
     if (synced && mount_remove(JOIN_POINT, &why)) {
         k_memcpy(g_vol[0], crash1, VOL_BYTES);
         back1 = mount_add(&VOL_DEV[0], "tfs3", JOIN_POINT, 0, 0, &why);

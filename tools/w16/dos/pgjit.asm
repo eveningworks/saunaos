@@ -19,7 +19,8 @@
 ; the same either way, so the two spans agree (run under --cycles 1000, a PIT tick about an instruction).
 ; Then one value, 0043h, as ring 3's stack selector and V86 mode's paragraph in turn -- ring 3, V86 mode,
 ; ring 3, each a hot loop reading through SS, no TLB flush between: each reads its own segment (jit16.c's
-; c->jseg, kept per mode). SS, since an outward IRET and leaving V86 mode null DS, ES, FS and GS. Ring 0
+; c->jseg, kept per mode). SS, since an outward IRET and leaving V86 mode null DS, ES, FS and GS. Then
+; V86 mode with DS 0010h, the value ring 0's DS held as the IRETD set it, and ring 3 again. Ring 0
 ; carries DS through that trip into V86 mode: a CR3 load while DS holds SEL_MOV, a hot loop through it,
 ; its entry moved, V86 mode and back, DS loaded with SEL_MOV again -- the loop reads the moved one (the
 ; selectors V86 mode's entry leaves are recorded, jit16_seen_regs()).
@@ -484,14 +485,29 @@ r3done: mov ax, SEL_D32
         push dword v86a
         iretd
 
-; INT FCh from V86 mode or ring 3 (a DPL 3 gate): s_same's next hop -- ring 3 at r3c, V86 mode at v86c with
-; DS 0043h, ring 3 at r3d -- with no TLB flush, so desc_gen stands throughout.
+; INT FCh from V86 mode or ring 3 (a DPL 3 gate): s_same's next hop -- ring 3 at r3c, V86 mode at v86c,
+; ring 3 at r3d, V86 mode at v86d, ring 3 at r3d again. A load refreshes c->jseg by itself and a CR3 load
+; starts a generation, so only the way to v86d leaves the mode alone to tell a stale entry: no flush, and DS
+; 0010h on both sides of an IRETD that sets it -- ring 0's selector, then V86 mode's paragraph.
 hop:    mov ax, SEL_D32
         mov ds, ax
         mov esp, STACK0
         inc dword [hops]
         cmp dword [hops], 2
         je .v86
+        cmp dword [hops], 4
+        je .same
+        cmp dword [hops], 5
+        jne .sum
+        mov ax, SEL_FLAT                ; v86d read its own paragraph's word at every pass
+        mov es, ax
+        movzx eax, word [es:SEL_D32 * 16 + magic]
+        cmp ax, MAGIC                   ; the two alike would show nothing
+        je fail
+        imul eax, eax, N
+        cmp ax, bx
+        jne fail
+.sum:
         mov [v86sum], bx                ; the third hop's: V86 mode's sum through 0043h
         cmp dword [hops], 3
         jne .r3
@@ -511,6 +527,17 @@ hop:    mov ax, SEL_D32
         push dword r3d
         iretd
 .first: push dword r3c
+        iretd
+.same:  movzx eax, word [rm_seg]
+        push dword 0                    ; GS
+        push dword 0                    ; FS
+        push dword SEL_D32              ; DS: what ring 0's holds now, a paragraph there
+        push eax                        ; ES
+        push eax                        ; SS
+        push dword STACKV
+        push dword 23002h
+        push eax                        ; CS
+        push dword v86d
         iretd
 .v86:   mov ax, SEL_FLAT
         mov es, ax
@@ -683,8 +710,11 @@ r3d:    mov ax, SEL_D3                  ; ...and after V86 mode's loop through S
         jne .bad
         cmp word [v86sum], (N * MAGIC) & 0FFFFh   ; V86 mode read its paragraph's word, not ring 3's
         je .bad
+        cmp word [hops], 5
+        jb .again
         mov word [cur], s_ok
         int 0FDh
+.again: int 0FCh
 .bad:   mov word [failed], 1
         int 0FDh
 
@@ -781,6 +811,12 @@ v86c:   mov cx, N                       ; a hot loop through SS 2000h first, so 
 .l:     add bx, [ss:magic]
         loop .l
         int 0FCh                        ; onto ring 0's stack
+
+v86d:   xor bx, bx                      ; DS 0010h as IRETD left it: linear 100h + magic
+        mov cx, N
+.l:     add bx, [magic]
+        loop .l
+        int 0FCh
 
 pm16:   mov ax, SEL_D16
         mov ds, ax
