@@ -8,6 +8,8 @@
 ; back what LGDT loaded; XMS 04h (A20 off) answered done. Then FS's limit back to 64 KiB (through LMSW)
 ; and a hot, translated loop whose last read is past 64 KiB: #GP, INT 0Dh as a 386 raises it in real
 ; mode, whose handler here makes FS 4 GiB again and returns to the read -- once, not never and not twice.
+; Then an opcode no processor since the first 386 has (XBTS, by which WIN.COM knows one): INT 6, to the
+; program's own handler with IP at the opcode, which steps over it.
 ; Prints "UNREAL OK" and ends with 0, or names the step that failed and ends with 1.
         bits 16
         cpu 386
@@ -144,6 +146,31 @@ start:  mov ah, 4Ah                     ; 64 KiB for us
         cmp word [gps], 1
         jne bad
 
+        step s_int6                     ; XBTS: INT 6 at the opcode, once
+        push es
+        xor ax, ax
+        mov es, ax
+        mov eax, [es:6 * 4]
+        mov [old6], eax
+        mov word [es:6 * 4], ud_handler
+        mov [es:6 * 4 + 2], cs
+        mov word [uds], 0
+        mov bx, 1234h
+        mov dx, sp
+.ud:    db 0Fh, 0A6h, 0C0h              ; xbts ax, ax
+        mov cx, sp
+        mov eax, [old6]
+        mov [es:6 * 4], eax
+        pop es
+        cmp cx, dx
+        jne bad
+        cmp bx, 1234h
+        jne bad
+        cmp word [uds], 1
+        jne bad
+        cmp word [udip], .ud
+        jne bad
+
         mov ah, 0Dh                     ; unlocked and freed
         mov dx, [hnd]
         call far [xms]
@@ -215,6 +242,19 @@ gp_handler:
         pop ds
         iret
 
+; An undefined opcode (vector 6): counted, its address kept, and stepped over.
+ud_handler:
+        push bp
+        mov bp, sp
+        push ax
+        inc word [cs:uds]
+        mov ax, [bp + 2]
+        mov [cs:udip], ax
+        add word [bp + 2], 3
+        pop ax
+        pop bp
+        iret
+
 ; Selector BX of the program's own GDT into FS (load_fs, or load_fs_lmsw entering through LMSW) or GS:
 ; into protected mode, the load, and out again, the hidden descriptor kept.
 load_fs:
@@ -273,9 +313,12 @@ cs_lin  dd 0
 xms     dd 0
 lin     dd 0
 old0d   dd 0
+old6    dd 0
 buf     dd 0
 tmp6    dw 0, 0, 0
 gps     dw 0
+uds     dw 0
+udip    dw 0
 which   db 0
 cur     dw 0
 s_ok     db "UNREAL OK", 13, 10, "$"
@@ -288,3 +331,4 @@ s_write  db "UNREAL: write above 1 MB", 13, 10, "$"
 s_kept   db "UNREAL: limit kept across loads", 13, 10, "$"
 s_mixed  db "UNREAL: 2 MB limit", 13, 10, "$"
 s_int0d  db "UNREAL: INT 0Dh retry", 13, 10, "$"
+s_int6   db "UNREAL: INT 6 at an undefined opcode", 13, 10, "$"

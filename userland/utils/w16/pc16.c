@@ -706,15 +706,17 @@ uint32_t dos16_pace_count(uint32_t cyc, uint64_t busy_ns, uint64_t target_ns, ui
 
 // A fault the program takes itself, 0; -1 when it ends the program. A DPMI client's handler; in the
 // program's own protected mode or V86 mode, its IDT's; in real mode a #GP past a segment's limit -- as unreal mode
-// meets one after something reset its limits -- is INT 0Dh as on a 386, if the program hooked that
-// vector. Unhooked, 0Dh is IRQ 5's BIOS stub, whose IRET would run the instruction again for ever: the
-// stop names the fault instead -- and so it does when a hooked one returns to the same instruction
-// GP_RETRIES times running (a sound card's IRQ 5 handler, which cannot mend a limit).
+// meets one after something reset its limits -- is INT 0Dh as on a 386, and an undefined opcode INT 6
+// (WIN.COM's XBTS, which tells an early 386 from a later one), if the program hooked that vector.
+// Unhooked, the BIOS stub's IRET would run the instruction again for ever: the stop names the fault
+// instead -- and so it does when a hooked one returns to the same instruction GP_RETRIES times running
+// (a sound card's IRQ 5 handler, which cannot mend a limit).
 #define GP_RETRIES 64
 static int cpu_exception(struct dos16 *d) {
     struct cpu16 *c = &d->cpu;
     if (c->gpm || c->vm) return cpu16_gpm_exception(c);
-    if (c->real && c->fault == FAULT_GP && c->fault_limit && !bios16_vector_default(d, 0x0D)) {
+    int vec = c->fault == FAULT_UD ? 6 : c->fault == FAULT_GP && c->fault_limit ? 0x0D : -1;
+    if (c->real && vec >= 0 && !bios16_vector_default(d, (uint8_t)vec)) {
         if (d->gp_cs == c->fault_cs && d->gp_ip == c->fault_ip) {
             if (++d->gp_repeats >= GP_RETRIES) return -1;
         } else {
@@ -727,7 +729,7 @@ static int cpu_exception(struct dos16 *d) {
         cpu16_fault_undo(c);
         c->ip = c->fault_ip;
         c->r[R_SP].e = c->fault_sp;
-        cpu16_irq_real(c, 0x0D);
+        cpu16_irq_real(c, (uint8_t)vec);
         return c->fault ? -1 : 0;
     }
     return dosdpmi16_exception(d);

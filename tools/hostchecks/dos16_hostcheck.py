@@ -170,7 +170,8 @@ What it asserts:
   - THE PROGRAM'S OWN PROTECTED MODE (cpu16.c's gpm), under HIMEM alone, translated and interpreted
     alike: tools/w16/dos/unreal.asm -- Ultima VII's unreal mode: its own GDT, a 4 GiB FS kept across
     real-mode loads in a translated loop, bytes above 1 MB read back through XMS's move, a 2 MB limit,
-    and a 64 KiB limit's overrun raising INT 0Dh once, whose handler restores the 4 GiB -- and
+    a 64 KiB limit's overrun raising INT 0Dh once, whose handler restores the 4 GiB, and an undefined
+    opcode raising INT 6 (with no handler it stops the program, named) -- and
     tools/w16/dos/rawpm.asm, a raw switch: its GDT, LDT, IDT and TSS, 32-bit code, a 286 and a 386
     gate, a #GP with its error code, IRQ 0 through its IDT while it HLTs, and back to real mode -- and
     tools/w16/dos/gpmjit.asm, its hot loops translated: a 32-bit and a 16-bit loop through DS reloaded with
@@ -984,8 +985,10 @@ CONTROLS = [
      "        (void)0;", "unreal"),
     ("a translated load reaches the arena's end", "jit16_x86.c", "    if (reach >= x->c->lin_size) {",
      "    if (1) {", "unreal"),
-    ("a real-mode #GP is no INT 0Dh", "pc16.c", "    if (c->real && c->fault == FAULT_GP && c->fault_limit && !bios16_vector_default(d, 0x0D)) {",
-     "    if (0) {", "unreal"),
+    ("a real-mode #GP is no INT 0Dh", "pc16.c", "c->fault == FAULT_GP && c->fault_limit ? 0x0D : -1;", "-1;", "unreal"),
+    ("a real-mode undefined opcode is no INT 6", "pc16.c", "int vec = c->fault == FAULT_UD ? 6 : ", "int vec = ", "unreal"),
+    ("an unhooked INT 6 runs the BIOS's stub", "pc16.c", "    if (c->real && vec >= 0 && !bios16_vector_default(d, (uint8_t)vec)) {",
+     "    if (c->real && vec >= 0) {", "stop"),
     ("a hardware interrupt skips the program's IDT", "dosdpmi16.c",
      "    if (c->gpm) { cpu16_irq_gpm(c, n); return; }", "    if (c->gpm) return;", "rawpm"),
     ("an exception's error code is not pushed", "cpu16.c",
@@ -1742,6 +1745,10 @@ def assemble(tmp):
     with open(div, "wb") as fh:
         fh.write(bytes([0xB8, 0x01, 0x00, 0x30, 0xDB, 0xF6, 0xF3]))   # mov ax,1; xor bl,bl; div bl
     out["div"] = div
+    undef = os.path.join(tmp, "undef.com")
+    with open(undef, "wb") as fh:
+        fh.write(bytes([0x90, 0x0F, 0xA6, 0xC0]))      # nop; xbts ax,ax: no processor since the first 386's
+    out["undef"] = undef
     # int13test's A:: a 1.44 MB floppy whose boot sector says SAUNAFD and whose last sector LASTSECT.
     img = bytearray(2880 * 512)
     img[0:3] = b"\xEB\x3C\x90"
@@ -3591,6 +3598,11 @@ def sec_stop(exe, files, tmp, fail):
         fail("stop", f"div: an unhooked divide error did not stop the program at its DIV:\n{out}")
     else:
         print("  ok  div: an unhooked divide error goes through INT 0 and stops the program at its DIV")
+    out = subprocess.run([exe, "run", files["undef"]], capture_output=True, text=True, errors="replace").stdout
+    if not re.search(r"^stopped .* at [0-9A-F]{4}:0101: opcode 0F A6 is not implemented$", out, re.M):
+        fail("stop", f"undef: an undefined opcode with no INT 6 handler did not stop the program by name:\n{out}")
+    else:
+        print("  ok  undef: an undefined opcode with no INT 6 handler stops the program, named, at its CS:IP")
 
 
 def sec_pixels(exe, files, tmp, fail):
@@ -3961,7 +3973,11 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--positive-control", action="store_true",
                     help="break each check's subject in a copy of the source; each check must go RED")
+    ap.add_argument("keys", nargs="*", help="with --positive-control: only the controls of these checks (unreal, stop)")
     args = ap.parse_args()
+    controls = [c for c in CONTROLS if not args.keys or c[4] in args.keys]
+    if args.keys and (not args.positive_control or not controls):
+        ap.error("keys name the checks whose controls --positive-control runs")
     stale = hostcheck.stale_controls([(c[0], f"{W16}/{c[1]}" if c[1] in SOURCES + HEADERS else
                                        f"userland/libs/media/{c[1]}", c[2]) for c in CONTROLS])
     if stale:
@@ -3969,7 +3985,7 @@ def main():
         return 1
     if args.positive_control:
         # A key no section claims runs every section: correct, but the speed-up lost -- said, not silent.
-        for ctl in CONTROLS:
+        for ctl in controls:
             if not any(claims(ctl[4]) for _, claims, _ in sections(False)):
                 print(f"  note {ctl[0]}: no section claims {ctl[4]!r}, so it runs them all (sections())")
         # Built once into objects; each control compiles the one file it edits again and relinks, then
@@ -3978,9 +3994,9 @@ def main():
             srcs, _RUN["includes"] = stage_tree(base)
             _RUN["objects"] = hostcheck.compile_objects(os.path.join(base, "obj"), srcs, FLAGS, _RUN["includes"],
                                                         tool="dos16_hostcheck")
-            results = hostcheck.run_parallel(_one_control, CONTROLS, hostcheck.cores())
+            results = hostcheck.run_parallel(_one_control, controls, hostcheck.cores())
         red = []
-        for ctl, (ok, hit, _) in zip(CONTROLS, results):
+        for ctl, (ok, hit, _) in zip(controls, results):
             if ok:
                 print(f"  {'RED  ' if hit else 'green'} {ctl[0]} -> {ctl[4]}")
             else:

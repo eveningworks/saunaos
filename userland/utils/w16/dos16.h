@@ -495,7 +495,7 @@ struct dos16 {
     uint8_t break_check;        // INT 21h 33h's Ctrl-Break flag
     uint8_t verify;             // INT 21h 2Eh's verify flag, read back by 54h: writes are never checked
     uint8_t alloc_strategy;     // INT 21h 5801h's BL: 0 first fit, 1 best, 2 and up last (dos16.c's mem_alloc())
-    uint16_t gp_cs;             // real mode's last #GP given to INT 0Dh, and how many times in a row (pc16.c)
+    uint16_t gp_cs;             // real mode's last fault given to its vector, and how many times in a row (pc16.c)
     uint32_t gp_ip;
     uint8_t gp_repeats;
     uint8_t break_pending;      // Ctrl+Break reached DOS's INT 1Bh: a Ctrl-C at DOS's next check
