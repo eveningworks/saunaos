@@ -6,12 +6,6 @@
 // it survives -- `nohup`/`setsid` on a real system, and what starting a
 // desktop or a long-running service needs.
 //
-// IT MATTERS FOR MORE THAN CONVENIENCE. The legacy `run` loader has no
-// scheduler slot, so SYS_SLEEP returns -1 there and anything that
-// blocks or paces itself misbehaves under it (see /bin/less's own note,
-// and SYS_SLEEP's ABI comment). A spawned program is a REAL scheduled
-// process, so `spawn /bin/less f` idles correctly where `less f` spins.
-//
 // stdout is INHERITED (-1), not redirected: a spawned program writes
 // where its parent was writing, which is what you want when you are
 // starting something to watch. A caller wanting a pipe passes a real fd

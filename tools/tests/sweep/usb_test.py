@@ -51,9 +51,13 @@ from harness import copy_disk  # noqa: E402
 REPO = toolpath.REPO
 
 # Enough files that the endpoint's 256-TRB ring wraps more than twice.
-# Each `touch /rNN.txt` is 14 keystrokes, so 25 of them is 350 presses
+# Each `touch rNN.txt` is 14 keystrokes, so 25 of them is 350 presses
 # and 350 releases -- 700 reports against a 256-TRB ring.
 WRAP_FILES = 25
+
+# Where the text target's shell starts, and so where a typed name lands: it
+# is an ordinary account's, which may not write to /.
+TYPED_DIR = "/home/user"
 
 results = []
 
@@ -131,8 +135,8 @@ def type_line(qmp, text, delay=0.045):
     time.sleep(0.9)
 
 
-def ls_root_until(d, names, timeout=15.0):
-    """`sh ls /` once every name in `names` is listed, or the last listing
+def ls_typed_until(d, names, timeout=15.0):
+    """`sh ls` of TYPED_DIR once every name in `names` is listed, or the last listing
     when NO NEW NAME has appeared for `timeout`. Each `touch` is an ELF
     load, which under TCG lands seconds after Enter, and the wrap phase
     types 25 of them ahead of a shell still starting the first: a fixed
@@ -143,7 +147,7 @@ def ls_root_until(d, names, timeout=15.0):
     deadline = time.monotonic() + timeout
     seen = -1
     while True:
-        out = d.send("sh ls /") or ""
+        out = d.send(f"sh ls {TYPED_DIR}") or ""
         have = sum(1 for n in names if n in out)
         if have == len(names):
             return out
@@ -166,7 +170,7 @@ def phase_keyboard(instance, kvm=False):
             return check("guest boots with an xHCI controller", False)
         d = g.console()
         d.send("sh config set system.default_target text")
-        d.send("sh rm /usb_one.txt")
+        d.send(f"sh rm {TYPED_DIR}/usb_one.txt")
         time.sleep(0.4)
         g.stop()
 
@@ -215,8 +219,8 @@ def phase_keyboard(instance, kvm=False):
                " 0 set-protocol(boot)" not in dump))
 
         # The keystroke itself. Nothing but the USB path can deliver it.
-        type_line(qmp, "touch /usb_one.txt")
-        names = ls_root_until(d, ["usb_one.txt"])
+        type_line(qmp, "touch usb_one.txt")
+        names = ls_typed_until(d, ["usb_one.txt"])
         check("a keystroke on the USB keyboard reaches the shell",
               "usb_one.txt" in names,
               "" if "usb_one.txt" in names else f"saw {sorted(n for n in names.split() if n.endswith('.txt'))}")
@@ -252,7 +256,7 @@ def phase_ring_wrap(instance, kvm=False):
         d = g.console()
         d.send("sh config set system.default_target text")
         for i in range(WRAP_FILES):
-            d.send(f"sh rm /r{i:02d}.txt")
+            d.send(f"sh rm {TYPED_DIR}/r{i:02d}.txt")
         time.sleep(0.4)
         g.stop()
 
@@ -276,11 +280,11 @@ def phase_ring_wrap(instance, kvm=False):
         # Measured: without this, 5 of 25 files; with it, all 25. The
         # driver was never the variable.
         for i in range(WRAP_FILES):
-            type_line(qmp, f"touch /r{i:02d}.txt", delay=0.035)
+            type_line(qmp, f"touch r{i:02d}.txt", delay=0.035)
             if i % 3 == 2:
                 d.send("")      # cheap: a bare newline, read to the prompt
 
-        names = ls_root_until(d, [f"r{i:02d}.txt" for i in range(WRAP_FILES)])
+        names = ls_typed_until(d, [f"r{i:02d}.txt" for i in range(WRAP_FILES)])
         missing = [i for i in range(WRAP_FILES) if f"r{i:02d}.txt" not in names]
         if missing:
             print("    saw:", sorted(n for n in names.split() if n.startswith("r") and n.endswith(".txt")))
@@ -444,7 +448,8 @@ def phase_hotplug(instance, kvm=False):
         g.cleanup()
 
 
-NET_REPLUGS = 5
+NET_REPLUGS = 8
+NET_SETTLED = 4   # one-off allocations land in the first few plugs, up to 27 frames of them
 
 
 def phase_net_replug(instance, kvm=False):
@@ -494,9 +499,9 @@ def phase_net_replug(instance, kvm=False):
               ifaces[-300:])
         check("every plug was detached again",
               log.count("RNDIS/QEMU USB Network Device\" detached") == NET_REPLUGS + 1)
-        # The first cycle settles one-off allocations; after it, a leak
-        # of even one buffer set per replug is NET_REPLUGS * 4 frames.
-        ok = None not in frees and frees[0] - frees[-1] <= 2
+        # Past the one-off allocations a leak of even one buffer set per
+        # replug is a staircase, 4 frames a step.
+        ok = None not in frees and frees[NET_SETTLED] - frees[-1] <= 2
         check("replugging the NIC does not leak frames",
               ok, f"free after each unplug: {frees}")
         return True
@@ -624,8 +629,8 @@ def phase_hub(instance, kvm=False):
         # A keystroke THROUGH the hub: only the routed path can deliver
         # it, since QEMU gives the usb-kbd the keyboard the moment it is
         # attached (the tool's self-controlling property, unchanged).
-        type_line(qmp, "touch /hub_one.txt")
-        names = ls_root_until(d, ["hub_one.txt"])
+        type_line(qmp, "touch hub_one.txt")
+        names = ls_typed_until(d, ["hub_one.txt"])
         check("a keystroke through the hub reaches the shell",
               "hub_one.txt" in names)
         return True
