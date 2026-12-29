@@ -202,7 +202,7 @@ list below. The list is GENERATED; the text above it is hand-written.
 - A work budget for receive drains -- [details/hardware.md](details/hardware.md)
 - `SYS_SEND`/`SYS_RECV` on a stream socket, and `sendto` refused on one -- [details/hardware.md](details/hardware.md)
 - `net_register()` refuses an MTU the stack's 1500-byte frame and datagram buffers cannot carry -- [details/hardware.md](details/hardware.md)
-- The adapter switch on the Realtek USB NICs, as r8152 takes the chip down and up -- a PHY power-down left the 8153 dead -- [details/hardware.md](details/hardware.md)
+- The adapter switch on the Realtek USB NICs: the whole chip down and up -- a PHY power-down left the 8153 dead -- [details/hardware.md](details/hardware.md)
 - A disk file's `read` that misses the cache, and its `write`, without the kernel lock: a lock-free handler that sleeps mid-call -- [details/hardware.md](details/hardware.md)
 - The disk cache's one lock split -- 39-74% of its takes wait under four cached readers -- [details/hardware.md](details/hardware.md)
 - FAT32 and exFAT answering a cached read lock-free as tfs3 does (`read_range_nowait()`) -- [details/hardware.md](details/hardware.md)

@@ -1,7 +1,8 @@
 // The Utah teapot, tessellated -- see teapot.h for what comes out.
 //
 // THE DATA is Martin Newell's 1975 patches (Crow, "The Origins of the
-// Teapot", IEEE CG&A, 1987), in the MIRRORED form freeglut ships: ten
+// Teapot", IEEE CG&A, 1987), in the MIRRORED form freeglut ships
+// (fg_teapot_data.h, MIT; its notice is in LICENSE, "Adapted code"): ten
 // patches over 129 control points, each of the first six (rim, body,
 // lid, bottom) used four times about the x and y planes and the last
 // four (handle, spout) twice about y -- 6 x 4 + 4 x 2 = the 32. Newell's

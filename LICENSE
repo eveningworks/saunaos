@@ -143,7 +143,9 @@ with the binaries as their licenses require.
         into one binary (/bin/doom) that nothing else in the system
         links against, which the build enforces through
         EXTRA_OBJS_doom. The MIT-licensed SaunaOS code that binary
-        links (tolibc, the Toykit) is GPL-compatible, so the resulting
+        links (tolibc, the Toykit) is GPL-compatible, as are the LGPL-2.1
+        parts of its libraries, and Mbed TLS is taken under its GPL option
+        there (below), so the resulting
         /bin/doom is distributable under the GPL; the rest of this
         repository is unaffected and remains MIT. Anyone
         redistributing a built /bin/doom must offer the corresponding
@@ -230,10 +232,10 @@ with the binaries as their licenses require.
         link. Its copyright notices and the NOTICE-style attribution in
         each file are separate from SaunaOS's and must be preserved.
 
-        EXCEPT IN THE NETSURF PROGRAMS. /bin/webcontent and
-        /tests/nsmonkey are GPL-2.0-only and link /lib/libssl.so (through
-        /lib/libhttp.so); Apache-2.0 code is not compatible with
-        GPL-2.0, so for those two binaries Mbed TLS is taken under its
+        EXCEPT IN THE GPL-2 PROGRAMS. NetSurf's /bin/webcontent and
+        /tests/nsmonkey, and /bin/doom, are under the GPL, version 2, and
+        link /lib/libssl.so (through /lib/libhttp.so); Apache-2.0 code is
+        not compatible with GPL-2.0, so for those three binaries Mbed TLS is taken under its
         GPL-2.0-or-later option instead, which the same dual licence
         permits. The library file is the same; the option is chosen per
         program that links it.
@@ -295,8 +297,10 @@ with the binaries as their licenses require.
         NetSurf code, so they stay MIT; /bin/webnet, the browser's
         network process, links one of the MIT libraries below
         (libnspsl) and no GPL code. The libraries below
-        are MIT, and every SaunaOS library those binaries link is MIT
-        or, for Mbed TLS (/lib/libssl.so, reached for https), taken
+        are MIT, and every SaunaOS library those binaries link is MIT,
+        or in part LGPL-2.1 (/lib/libmedia.so and /lib/libbase.so), which
+        permits use under the GPL, or, for Mbed TLS (/lib/libssl.so,
+        reached for https), taken
         under its GPL-2.0-or-later option as stated above -- so each
         binary is distributable under GPL-2.0. docs/design/browser-design.md
         has the plan.
@@ -387,8 +391,9 @@ the build runs on the host. Two files of it go on every image this
 checkout then makes (never on a NOGPL=1 one): the shared C++ runtime,
 /lib/libstdc++.so.6 and /lib/libgcc_s.so.1, GPL-3.0-or-later with the GCC
 Runtime Library Exception, with data/licenses/cxx-runtime.txt in
-/usr/share/licenses: its notice, the exception, and the MIT notice of
-fast_float inside it. `make native-toolchain`, run as well, builds the
+/usr/share/licenses: its notice, the exception, and the notices of the
+code inside it (fast_float's, and Hewlett-Packard's and Silicon Graphics'
+for the standard template library). `make native-toolchain`, run as well, builds the
 same two programs to run ON SaunaOS, with three more libraries linked
 in, and GNU make beside them, and puts them in every image this
 checkout then makes (never in a NOGPL=1 one). Such an image carries
@@ -408,7 +413,7 @@ as what they built.
                    licence WITH the GCC Runtime Library Exception,
                    version 3.1. Parts of it have notices of their own
                    (libbacktrace BSD, libcody Apache 2.0, fast_float
-                   MIT): gcc-parts.txt beside the native compiler's.
+                   MIT, the HP and SGI template library's): gcc-parts.txt beside the native compiler's.
   binutils 2.47    the GNU assembler, linker and binary tools, Copyright
                    Free Software Foundation, Inc., under the GNU General
                    Public License, version 3 or (at your option) any
@@ -420,7 +425,8 @@ as what they built.
                    General Public License, version 3 or later (GMP: or
                    the GPL, version 2 or later). Only `make
                    native-toolchain` fetches (EXTRAS=1) and builds them,
-                   unchanged, linked into the native cc1 and cc1plus.
+                   linked into the native cc1 and cc1plus; only their
+                   config.sub is replaced with GCC's.
   GNU make 4.4.1   Copyright Free Software Foundation, Inc., under the
                    GNU General Public License, version 3 or (at your
                    option) any later version. Only `make
@@ -470,13 +476,14 @@ compiler's.
                    ScummVM, their config.sub gaining `saunaos*` as above.
   libpng 1.6.59    Copyright the PNG Reference Library Authors, under
                    the PNG Reference Library License, version 2;
-                   unchanged, linked into ScummVM for its theme's
-                   pictures.
+                   linked into ScummVM for its theme's pictures, its
+                   config.sub as above.
   FreeType 2.15.0  Portions of this software are copyright (c) 2026 The
                    FreeType Project (www.freetype.org). All rights
-                   reserved. Taken under the FreeType License (FTL);
-                   unchanged, linked into ScummVM for its theme's
-                   fonts. SaunaOS's own font code does not use it.
+                   reserved. Taken under the FreeType License (FTL),
+                   its BDF and PCF drivers under MIT terms of their own;
+                   linked into ScummVM for its theme's fonts, its
+                   config.sub as above. SaunaOS's own font code does not use it.
 
         The games ScummVM plays are not in this repository or in any
         image: the machine downloads them, from downloads.scummvm.org,
@@ -498,8 +505,8 @@ Register addresses, bit definitions and descriptor layouts are facts
 about the Realtek hardware and carry no notice. What this notice covers
 is the ORDER of the initialisation sequence and the reasoning about
 which register writes that sequence needs, both of which were taken from
-ure(4). Linux's r8152.c describes the same hardware and is GPL-2.0; it
-was deliberately not consulted, because this repository is MIT.
+ure(4). Linux's r8152.c describes the same hardware and is GPL-2.0;
+no code or sequence is taken from it, because this repository is MIT.
 
 The RTL8111/8168 PCI Express Ethernet driver,
 kernel/drivers/net/r8169.c, is original work under the MIT License
@@ -653,18 +660,65 @@ data/licenses/ijg.txt, shipped in /usr/share/licenses.
 
 userland/libs/base/umsexpand.c, which expands Microsoft's compressed setup
 files, is SaunaOS's own except for KWAJ method 3, adapted from libmspack's
-kwajd.c, (C) 2003-2023 Stuart Caie (the method written by Jeff Johnson), under
+kwajd.c, (C) 2003-2023 Stuart Caie (the method written by Jeff Johnson), changed
+for SaunaOS since 2026-10-24, under
 the GNU Lesser General Public License, version 2.1. The whole file is therefore
 under that licence, not the MIT License; its text is
 userland/third_party/indeo3/upstream/COPYING, in an image
 /usr/share/licenses/indeo3.txt. It is compiled into SaunaOS's base library,
 and the source of that and of every program using it is this repository.
 
-Two more shapes followed, which ask for no notice in a binary: the Huffman
-decoder in uinflate.c and umsexpand.c is that of zlib's puff.c, Copyright (C)
-2002-2013 Mark Adler (the zlib licence), and the inverse DCT in uimg_jpeg.c is
-arranged as stb_image's, by Sean Barrett, who dedicates it to the public
-domain.
+The bit-at-a-time Huffman decoder in userland/libs/base/uinflate.c and
+umsexpand.c is an altered version of the one in puff.c, from zlib's
+contrib/puff:
+
+  Copyright (C) 2002-2013 Mark Adler, all rights reserved
+  version 2.3, 21 Jan 2013
+
+  This software is provided 'as-is', without any express or implied
+  warranty.  In no event will the author be held liable for any damages
+  arising from the use of this software.
+
+  Permission is granted to anyone to use this software for any purpose,
+  including commercial applications, and to alter it and redistribute it
+  freely, subject to the following restrictions:
+
+  1. The origin of this software must not be misrepresented; you must not
+     claim that you wrote the original software. If you use this software
+     in a product, an acknowledgment in the product documentation would be
+     appreciated but is not required.
+  2. Altered source versions must be plainly marked as such, and must not be
+     misrepresented as being the original software.
+  3. This notice may not be removed or altered from any source distribution.
+
+  Mark Adler    madler@alumni.caltech.edu
+
+The inverse DCT and the progressive scans of uimg_jpeg.c are arranged as
+stb_image's, by Sean Barrett, who dedicates it to the public domain; nothing is
+owed for that.
+
+The Utah teapot in the Shapes demo, userland/apps/demos/gfxdemo/teapot.c, is
+Martin Newell's, in the reduced form of freeglut's fg_teapot_data.h, its
+numbers rewritten as integers:
+
+  Copyright (c) 1999-2000 Pawel W. Olszta. All Rights Reserved.
+
+  Permission is hereby granted, free of charge, to any person obtaining a
+  copy of this software and associated documentation files (the "Software"),
+  to deal in the Software without restriction, including without limitation
+  the rights to use, copy, modify, merge, publish, distribute, sublicense,
+  and/or sell copies of the Software, and to permit persons to whom the
+  Software is furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included
+  in all copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+  OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+  PAWEL W. OLSZTA BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+  IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+  CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 userland/utils/w16/w16_names.c lists the names, ordinals and argument sizes
 of Windows 3.x's exported calls, extracted by tools/gen/gen_w16_ordinals.py
@@ -882,7 +936,7 @@ code:
 
 amber.scheme, default.scheme and green.scheme are original.
 
-/etc/kbs/* on a built disk image (keyboard layouts, read by
+/usr/share/kbs/* on a built disk image (keyboard layouts, read by
 kernel/lib/keyboard_layout.c) is NOT in this repository: tools/gen/gen_kbs.py
 generates it at build time from the BUILD HOST's own xkeyboard-config
 data, through xkbcli, when that tool is installed; which letters a dead key

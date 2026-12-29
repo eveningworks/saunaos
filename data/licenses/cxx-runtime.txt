@@ -8,7 +8,8 @@ is its author's to license. The GPL, version 3, is in grub.txt beside this file.
 The source is GCC's release tarball, named in SOURCE beside this file, with
 SaunaOS's changes to it, toolchain/patches/gcc/ in SaunaOS's repository.
 
-It contains fast_float, whose notice is at the end.
+It contains fast_float, and code from Hewlett-Packard's and Silicon Graphics'
+standard template library; their notices are at the end.
 
 ----------------------------------------------------------------------
 
@@ -127,3 +128,30 @@ MIT License Notice
    OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
    IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
    DEALINGS IN THE SOFTWARE.
+
+----------------------------------------------------------------------
+
+The standard template library:
+
+Copyright (c) 1996,1997
+Silicon Graphics Computer Systems, Inc.
+
+Permission to use, copy, modify, distribute and sell this software
+and its documentation for any purpose is hereby granted without fee,
+provided that the above copyright notice appear in all copies and
+that both that copyright notice and this permission notice appear
+in supporting documentation.  Silicon Graphics makes no
+representations about the suitability of this software for any
+purpose.  It is provided "as is" without express or implied warranty.
+
+
+Copyright (c) 1994
+Hewlett-Packard Company
+
+Permission to use, copy, modify, distribute and sell this software
+and its documentation for any purpose is hereby granted without fee,
+provided that the above copyright notice appear in all copies and
+that both that copyright notice and this permission notice appear
+in supporting documentation.  Hewlett-Packard Company makes no
+representations about the suitability of this software for any
+purpose.  It is provided "as is" without express or implied warranty.

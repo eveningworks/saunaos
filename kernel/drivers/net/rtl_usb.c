@@ -599,8 +599,8 @@ static int usb_r8153_bind(struct usb_device_info *info, const uint8_t *cfg,
     // NO set_admin: powering an RTL8153's PHY down (BMCR) left it
     // passing no frames after power-up, through a full driver rebind,
     // until the adapter was replugged (the ASUS, 2026-10-19). The switch
-    // is the core's flag alone here until it is done as r8152's
-    // rtl8153_down()/up() do.
+    // is the core's flag alone here until the whole chip is
+    // taken down and brought up, from ure(4) or a datasheet.
     d->dev.drv = d;
 
     net_location_usb(&d->dev, info->hc, info->root_port, info->port);

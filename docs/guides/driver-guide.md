@@ -217,8 +217,8 @@ MII control register, `aq.c` asks its firmware for link shutdown.
 **PROVE THE WAY BACK ON THE HARDWARE BEFORE SHIPPING ONE**: `rtl_usb.c`
 powered the RTL8153's PHY down through BMCR and the chip then passed no
 frames after power-up -- through a full rebind, until a replug -- so it
-has no `set_admin` until it is done the way r8152's `rtl8153_down()`
-and `_up()` do it.
+has no `set_admin` until the whole chip is taken down and brought up, from
+ure(4) or a datasheet -- never Linux's r8152, which is GPL-2.0.
 
 ## 8. Make the untestable half testable
 

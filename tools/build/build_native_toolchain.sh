@@ -281,7 +281,8 @@ cp "$WORK/src/$GMP/COPYING.LESSERv3" "$L/gmp.txt"
 cp "$WORK/src/$MPFR/COPYING.LESSER" "$L/mpfr.txt"
 cp "$WORK/src/$MPC/COPYING.LESSER" "$L/mpc.txt"
 # Parts of GCC under licences of their own: libbacktrace (BSD) and libcody
-# (Apache 2.0) in the compilers, fast_float (MIT) in libstdc++.
+# (Apache 2.0) in the compilers, fast_float (MIT) and the HP/SGI template
+# library in libstdc++.
 {
     echo "libbacktrace, in cc1 and cc1plus:"
     echo
@@ -292,12 +293,18 @@ cp "$WORK/src/$MPC/COPYING.LESSER" "$L/mpc.txt"
     sed -n '/^\/\/ fast_float by/,/^\/\/    DEALINGS/p' \
         "$WORK/src/$GCC/libstdc++-v3/src/c++17/fast_float/fast_float.h" | sed 's|^// \{0,1\}||'
     echo
+    echo "The standard template library, in libstdc++:"
+    echo
+    sed -n '/^ \* Copyright (c) 1996,1997/,/^ \*\//p' "$WORK/src/$GCC/libstdc++-v3/src/c++98/tree.cc" |
+        sed '$d; s|^ \* \{0,1\}||'
+    echo
     echo "libcody, in cc1plus, $(sed -n 's|^// \(Copyright.*\)|\1|p' "$WORK/src/$GCC/libcody/fatal.cc"):"
     echo
     cat "$WORK/src/$GCC/libcody/LICENSE"
 } > "$L/gcc-parts.txt"
 grep -q 'Redistribution and use' "$L/gcc-parts.txt" && grep -q 'Apache License' "$L/gcc-parts.txt" &&
-    grep -q 'Copyright (C) 2019' "$L/gcc-parts.txt" && grep -q 'The fast_float authors' "$L/gcc-parts.txt" ||
+    grep -q 'Copyright (C) 2019' "$L/gcc-parts.txt" && grep -q 'The fast_float authors' "$L/gcc-parts.txt" &&
+    grep -q 'Hewlett-Packard' "$L/gcc-parts.txt" ||
     die "gcc-parts.txt lacks a notice"
 {
     echo "The compiler in /usr (cc, c++, as, ld and the rest) is GCC $GCCVER and"

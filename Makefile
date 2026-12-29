@@ -143,6 +143,9 @@ GRUB_KCMDLINE = $(strip $(KCMDLINE) $(if $(filter 1,$(DEBUGCON)),debugcon) \
                         $(if $(filter net,$(KDEBUG)),$(KDEBUG_NET_WORD)))
 
 GRUB_MKRESCUE := $(shell command -v grub-mkrescue 2>/dev/null || command -v grub2-mkrescue 2>/dev/null)
+# Without its defaults: the Unifont font, a theme and translations, each under
+# a licence of its own, and boot/*.cfg uses none of them.
+GRUB_RESCUE_BARE = --fonts= --themes= --locales=
 
 # ccache in front of the compiler when it is installed, and plain gcc
 # when it is not -- so a checkout without it builds identically.
@@ -3211,7 +3214,7 @@ iso: version $(KERNEL) $(USERLAND_ELVES) seed $(BUILD)/conf.mk $(KERNEL_MEDIA)
 		echo "      dependency table for your distribution's package names."; \
 		exit 1; \
 	fi
-	$(GRUB_MKRESCUE) -o $(ISO) iso
+	$(GRUB_MKRESCUE) $(GRUB_RESCUE_BARE) -o $(ISO) iso
 
 # The live ISO: same kernel, plus the filesystem image as a module and a
 # menu that can force it. Built into its own staging tree so it cannot
@@ -3274,7 +3277,7 @@ live-iso: version $(KERNEL) $(USERLAND_ELVES) seed $(LIVE_IMG) $(BUILD)/.compres
 		echo "make: grub-mkrescue not found -- see README.md's dependency table."; \
 		exit 1; \
 	fi
-	$(GRUB_MKRESCUE) -o $(LIVE_ISO) iso-live
+	$(GRUB_MKRESCUE) $(GRUB_RESCUE_BARE) -o $(LIVE_ISO) iso-live
 	@echo "live-iso: $(LIVE_ISO) -- boots with no disk; see docs/design/live-cd-design.md"
 
 # -vga std: explicit (matches QEMU's own default, but pinned here so the

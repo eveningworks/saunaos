@@ -1035,7 +1035,7 @@ run on, not by order.
 - [ ] `netctl` editing naming rules live -- `/etc/net.conf` is still a file netd re-reads, not something netctl writes
 - [ ] An `arp` command -- the cache is diagnosable only from inside the kernel today
 - [ ] A routing table -- routing is "my subnet, or the gateway", per device
-- [ ] The adapter switch on the Realtek USB NICs, as r8152 takes the chip down and up -- a PHY power-down left the 8153 dead
+- [ ] The adapter switch on the Realtek USB NICs: the whole chip down and up -- a PHY power-down left the 8153 dead
 - [ ] `/etc/hosts`, and a resolver cache -- every lookup goes to the wire
 - [ ] A TLS *server*, so `httpd` can speak https -- needs a private key on disk and a decision about where it lives
 - [ ] Remote desktop: a JPEG-sent VNC tile re-sent losslessly once the screen is still (TigerVNC's refresh)

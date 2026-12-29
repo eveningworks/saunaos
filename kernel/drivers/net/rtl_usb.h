@@ -21,8 +21,8 @@
 // (r8169.c) share NOTHING with this: another transport, another map.
 //
 // The registers are FreeBSD ure(4)'s (if_urereg.h, BSD-2-clause, Kevin
-// Lo; notice in LICENSE). Linux's r8152.c is GPL-2.0 and was not
-// consulted.
+// Lo; notice in LICENSE). Linux's r8152.c is GPL-2.0: no code
+// or sequence is taken from it.
 
 // --- the register interface -------------------------------------------
 //

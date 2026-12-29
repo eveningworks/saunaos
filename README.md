@@ -26,7 +26,8 @@
 > Anthropic's agentic coding tool, except the third-party code: the ports
 > under `userland/third_party/<port>/upstream/` (DOOM, NetSurf and its
 > libraries, Mbed TLS, dash, cJSON, SDL 3 and sdl2-compat, FFmpeg's
-> Indeo 3 tables) and the programs built from fetched upstream releases
+> Indeo 3 tables, Nuked-OPL3, stb_vorbis, yescrypt), uACPI under
+> `kernel/third_party/`, and the programs built from fetched upstream releases
 > (GCC, binutils, GNU make, ScummVM): a human makes the
 > design calls and decides what ships; Claude does the implementation,
 > the testing and the documentation. The conventions it works under are
@@ -237,17 +238,20 @@ third-party material. In short:
   own copyrights.
 - `userland/third_party/mbedtls/upstream/` (Mbed TLS) is taken under the Apache-2.0
   side of its dual licence, and builds into `/lib/libssl.so` -- except
-  in the two NetSurf programs, which take its GPL-2.0-or-later option.
+  in DOOM and the two NetSurf programs, which take its GPL-2.0-or-later
+  option.
 - `userland/third_party/dash/upstream/` is BSD-3-Clause and builds into `/bin/dash`;
   its one GPL file, `mksignames.c`, is not compiled --
   `tools/gen/gen_signames.py` generates that table instead.
-- `userland/third_party/cjson/upstream/` is MIT, under its own copyright.
+- `userland/third_party/cjson/upstream/`, `stbvorbis/upstream/` and, in the
+  kernel, `kernel/third_party/uacpi/upstream/` are MIT, under their own
+  copyrights; `userland/third_party/yescrypt/upstream/` is BSD-2-Clause.
 - `userland/third_party/sdl3/upstream/` and `sdl2compat/upstream/` are
   under the zlib License and build into `/lib/libSDL3.so.0` and
   `/lib/libSDL2-2.0.so.0`, with two parts of SDL 3 under notices of their
   own; `userland/third_party/indeo3/upstream/` is
-  FFmpeg's Indeo 3 tables, LGPL-2.1-or-later, compiled into
-  `/lib/libmedia.so`.
+  FFmpeg's Indeo 3 tables and `nukedopl3/upstream/` an OPL3 emulator, both
+  LGPL-2.1-or-later, compiled into `/lib/libmedia.so`.
 - **Some of SaunaOS's own files are adapted from other projects**, and
   LICENSE carries each one's notice ("Adapted code"): network drivers from
   the BSDs, display calculations from Intel's i915 (MIT), the Voodoo from

@@ -60,7 +60,8 @@ static uint32_t br_bits(struct bitr *b, int count) {
     return v;
 }
 
-// A canonical Huffman code, in the shape `puff` uses: how many codes of
+// Altered from zlib's puff.c, (C) 2002-2013 Mark Adler (LICENSE, "Adapted
+// code"). A canonical Huffman code: how many codes of
 // each length, and the symbols in canonical order. Decoding walks one
 // bit at a time down the length classes.
 //

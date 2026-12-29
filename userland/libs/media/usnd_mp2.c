@@ -9,12 +9,11 @@
 // ends in the SAME synthesis filterbank (usnd_mpsynth.c). So a frame
 // decodes from its own bytes alone, which is what makes a seek simple.
 //
-// The tables below are the standard's (Annex B, Tables 3-B.2a-d and
-// 3-B.4), in libmad's compact arrangement: per allocation table, how
-// many subbands carry audio and which bit-allocation class each one
-// uses; per class, how many allocation bits and which row of
-// quantisation classes they index. MPEG-2's half-rate extension (16,
-// 22.05, 24 kHz) is refused, as Layer III's is.
+// The tables below are the standard's (Annex B, Tables 3-B.2a-d) as it
+// prints them: for each run of subbands, how many LEVELS each value of
+// the allocation field means. Everything else about a quantiser follows
+// from its level count (samples()), so Table 3-B.4 is not here. MPEG-2's
+// half-rate extension (16, 22.05, 24 kHz) is refused, as Layer III's is.
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -54,53 +53,29 @@ int usnd_mpa_header(const uint8_t *h, struct usnd_mpa_hdr *o) {
 
 // --- the tables ---------------------------------------------------------
 
-static const struct { uint8_t sblimit; uint8_t cls[30]; } SBQUANT[4] = {
-    { 27, { 7, 7, 7, 6, 6, 6, 6, 6, 6, 6, 6, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 0, 0, 0, 0 } },  // B.2a
-    { 30, { 7, 7, 7, 6, 6, 6, 6, 6, 6, 6, 6, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 0, 0, 0, 0, 0, 0, 0 } },  // B.2b
-    {  8, { 5, 5, 2, 2, 2, 2, 2, 2 } },                                     // B.2c
-    { 12, { 5, 5, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2 } },                         // B.2d
-};
+// A run of subbands sharing one row of the table: up to (not including)
+// subband `end`, `bits` of allocation field, and the levels for field
+// values 1, 2, ... -- 0 is "no samples".
+struct alloc_run { uint8_t end, bits; uint16_t levels[15]; };
 
-// Per allocation class: bits of allocation, and the row of OFFSETS that
-// turns an allocation into a quantisation class.
-static const struct { uint8_t nbal, row; } BITALLOC[8] = {
-    { 2, 0 }, { 2, 3 }, { 3, 3 }, { 3, 1 }, { 4, 2 }, { 4, 3 }, { 4, 4 }, { 4, 5 },
-};
+#define ROW_LOW   { 3, 7, 15, 31, 63, 127, 255, 511, 1023, 2047, 4095, 8191, 16383, 32767, 65535 }
+#define ROW_MID   { 3, 5, 7, 9, 15, 31, 63, 127, 255, 511, 1023, 2047, 4095, 8191, 65535 }
+#define ROW_HIGH  { 3, 5, 7, 9, 15, 31, 65535 }
+#define ROW_TOP   { 3, 5, 65535 }
+#define ROW_SLOW  { 3, 5, 9, 15, 31, 63, 127, 255, 511, 1023, 2047, 4095, 8191, 16383, 32767 }
+#define ROW_SLOW3 { 3, 5, 9, 15, 31, 63, 127 }
 
-static const uint8_t OFFSETS[6][15] = {
-    { 0, 1, 16 },
-    { 0, 1, 2, 3, 4, 5, 16 },
-    { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14 },
-    { 0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 },
-    { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 16 },
-    { 0, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16 },
-};
+static const struct alloc_run B2A[] = { { 3, 4, ROW_LOW }, { 11, 4, ROW_MID }, { 23, 3, ROW_HIGH }, { 27, 2, ROW_TOP } };
+static const struct alloc_run B2B[] = { { 3, 4, ROW_LOW }, { 11, 4, ROW_MID }, { 23, 3, ROW_HIGH }, { 30, 2, ROW_TOP } };
+static const struct alloc_run B2C[] = { { 2, 4, ROW_SLOW }, { 8, 3, ROW_SLOW3 } };
+static const struct alloc_run B2D[] = { { 2, 4, ROW_SLOW }, { 12, 3, ROW_SLOW3 } };
 
-// Table 3-B.4: the quantisation classes. GROUPED ones pack three samples
-// into one codeword (3, 5 and 9 levels); `nb` is then the width each
-// sample would have had, which the requantisation below needs.
-static const struct { uint16_t levels; uint8_t grouped, bits, nb; } QCLASS[17] = {
-    { 3, 1, 5, 2 }, { 5, 1, 7, 3 }, { 7, 0, 3, 3 }, { 9, 1, 10, 4 },
-    { 15, 0, 4, 4 }, { 31, 0, 5, 5 }, { 63, 0, 6, 6 }, { 127, 0, 7, 7 },
-    { 255, 0, 8, 8 }, { 511, 0, 9, 9 }, { 1023, 0, 10, 10 }, { 2047, 0, 11, 11 },
-    { 4095, 0, 12, 12 }, { 8191, 0, 13, 13 }, { 16383, 0, 14, 14 }, { 32767, 0, 15, 15 },
-    { 65535, 0, 16, 16 },
-};
-
-static float g_c[17], g_d[17], g_sf[64];
+static float g_sf[64];
 static int g_ready;
 
-// C and D (s'' = C * (s''' + D)) follow from the class: C is 2^nb over
-// the level count, D half a step -- except that the grouped classes'
-// D is 1/2 whatever their width (Table 3-B.4). The scalefactors are
-// 2^(1 - i/3), index 63 unused. Derived rather than tabled.
+// The scalefactors are 2^(1 - i/3), index 63 unused. Derived, not tabled.
 static void build(void) {
     if (g_ready) return;
-    for (int i = 0; i < 17; i++) {
-        int nb = QCLASS[i].nb;
-        g_c[i] = (float)(1 << nb) / (float)QCLASS[i].levels;
-        g_d[i] = QCLASS[i].grouped ? 0.5f : 1.0f / (float)(1 << (nb - 1));
-    }
     for (int i = 0; i < 63; i++) g_sf[i] = (float)(2.0 * pow(2.0, -(double)i / 3.0));
     g_sf[63] = 0.0f;
     g_ready = 1;
@@ -109,7 +84,8 @@ static void build(void) {
 struct usnd_mp2 {
     struct usnd_mpsynth synth[2];
     float sb[2][SLOTS * 32];
-    uint8_t alloc[2][32], scfsi[2][32], scf[2][32][3];
+    uint16_t levels[2][32];         // each subband's quantiser, 0 for silent
+    uint8_t scfsi[2][32], scf[2][32][3];
 };
 
 struct bits { const uint8_t *p; int len, pos; };
@@ -137,21 +113,24 @@ void usnd_mp2_reset(struct usnd_mp2 *d) {
     usnd_mpsynth_reset(&d->synth[1]);
 }
 
-static void samples(struct bits *b, int q, float out[3]) {
-    int s[3], nb = QCLASS[q].nb;
-    if (QCLASS[q].grouped) {
-        uint32_t c = bget(b, QCLASS[q].bits);
-        for (int i = 0; i < 3; i++) { s[i] = (int)(c % QCLASS[q].levels); c /= QCLASS[q].levels; }
+// Three samples quantised to `levels` steps. The steps divide [-1, 1]
+// evenly about zero, so step x of L stands for (2x - (L - 1)) / L -- what
+// the standard's requantisation by C and D comes to for every class.
+// 3, 5 and 9 levels would waste most of a bit a sample, so those three
+// samples are one number in base L; any other count is 2^n - 1, n bits each.
+static void samples(struct bits *b, unsigned levels, float out[3]) {
+    unsigned x[3];
+    if (levels == 3 || levels == 5 || levels == 9) {
+        uint32_t packed = bget(b, levels == 3 ? 5 : levels == 5 ? 7 : 10);
+        x[0] = packed % levels;
+        x[1] = packed / levels % levels;
+        x[2] = packed / levels / levels % levels;
     } else {
-        for (int i = 0; i < 3; i++) s[i] = (int)bget(b, nb);
+        int width = 32 - __builtin_clz(levels);
+        for (int i = 0; i < 3; i++) x[i] = bget(b, width);
     }
-    for (int i = 0; i < 3; i++) {
-        // Invert the top bit and sign-extend: a fraction in [-1, 1).
-        int v = s[i] ^ (1 << (nb - 1));
-        if (v & (1 << (nb - 1))) v -= 1 << nb;
-        float frac = (float)v / (float)(1 << (nb - 1));
-        out[i] = g_c[q] * (frac + g_d[q]);
-    }
+    for (int i = 0; i < 3; i++)
+        out[i] = (float)(2 * (int)x[i] - ((int)levels - 1)) / (float)levels;
 }
 
 int usnd_mp2_decode(struct usnd_mp2 *d, const uint8_t *frame, int len, int32_t *out) {
@@ -159,30 +138,37 @@ int usnd_mp2_decode(struct usnd_mp2 *d, const uint8_t *frame, int len, int32_t *
     if (len < 4 || !usnd_mpa_header(frame, &h) || h.layer != 2 || len < h.frame_bytes) return -EINVAL;
     int nch = h.channels;
     int per_ch = nch == 2 ? h.bitrate / 2 : h.bitrate;
-    int table;
-    if (per_ch <= 48) table = h.rate == 32000 ? 3 : 2;
-    else if (per_ch <= 80) table = 0;
-    else table = h.rate == 48000 ? 0 : 1;
-    int sblimit = SBQUANT[table].sblimit;
-    const uint8_t *cls = SBQUANT[table].cls;
+    const struct alloc_run *run;
+    int sblimit;
+    if (per_ch <= 48) {
+        run = h.rate == 32000 ? B2D : B2C;
+        sblimit = run[1].end;
+    } else {
+        run = per_ch <= 80 || h.rate == 48000 ? B2A : B2B;
+        sblimit = run[3].end;
+    }
     int bound = h.mode == 1 ? 4 + h.mode_ext * 4 : 32;
     if (bound > sblimit) bound = sblimit;
 
     struct bits b = { frame, h.frame_bytes, 32 + (h.protect ? 16 : 0) };
     for (int sb = 0; sb < sblimit; sb++) {
-        int nbal = BITALLOC[cls[sb]].nbal;
-        if (sb < bound) {
-            for (int ch = 0; ch < nch; ch++) d->alloc[ch][sb] = (uint8_t)bget(&b, nbal);
-        } else {
-            d->alloc[0][sb] = d->alloc[1][sb] = (uint8_t)bget(&b, nbal);
+        if (sb == run->end) run++;
+        // From `bound` up, joint stereo codes both channels as one.
+        for (int ch = 0; ch < 2; ch++) {
+            if (ch && (nch == 1 || sb >= bound)) {
+                d->levels[1][sb] = d->levels[0][sb];
+                continue;
+            }
+            uint32_t field = bget(&b, run->bits);
+            d->levels[ch][sb] = field ? run->levels[field - 1] : 0;
         }
     }
     for (int sb = 0; sb < sblimit; sb++)
         for (int ch = 0; ch < nch; ch++)
-            if (d->alloc[ch][sb]) d->scfsi[ch][sb] = (uint8_t)bget(&b, 2);
+            if (d->levels[ch][sb]) d->scfsi[ch][sb] = (uint8_t)bget(&b, 2);
     for (int sb = 0; sb < sblimit; sb++) {
         for (int ch = 0; ch < nch; ch++) {
-            if (!d->alloc[ch][sb]) continue;
+            if (!d->levels[ch][sb]) continue;
             uint8_t *f = d->scf[ch][sb];
             f[0] = (uint8_t)bget(&b, 6);
             switch (d->scfsi[ch][sb]) {
@@ -197,25 +183,12 @@ int usnd_mp2_decode(struct usnd_mp2 *d, const uint8_t *frame, int len, int32_t *
     memset(d->sb, 0, sizeof d->sb);
     for (int gr = 0; gr < 12; gr++) {
         for (int sb = 0; sb < sblimit; sb++) {
-            int row = BITALLOC[cls[sb]].row;
-            if (sb < bound) {
-                for (int ch = 0; ch < nch; ch++) {
-                    int a = d->alloc[ch][sb];
-                    if (!a) continue;
-                    float s[3];
-                    samples(&b, OFFSETS[row][a - 1], s);
-                    float k = g_sf[d->scf[ch][sb][gr / 4]];
-                    for (int i = 0; i < 3; i++) d->sb[ch][(gr * 3 + i) * 32 + sb] = s[i] * k;
-                }
-            } else {
-                int a = d->alloc[0][sb];
-                if (!a) continue;
-                float s[3];
-                samples(&b, OFFSETS[row][a - 1], s);
-                for (int ch = 0; ch < nch; ch++) {
-                    float k = g_sf[d->scf[ch][sb][gr / 4]];
-                    for (int i = 0; i < 3; i++) d->sb[ch][(gr * 3 + i) * 32 + sb] = s[i] * k;
-                }
+            float s[3];
+            for (int ch = 0; ch < nch; ch++) {
+                if (!d->levels[ch][sb]) continue;
+                if (ch == 0 || sb < bound) samples(&b, d->levels[ch][sb], s);
+                float k = g_sf[d->scf[ch][sb][gr / 4]];
+                for (int i = 0; i < 3; i++) d->sb[ch][(gr * 3 + i) * 32 + sb] = s[i] * k;
             }
         }
     }

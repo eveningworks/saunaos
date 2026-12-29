@@ -216,7 +216,20 @@ cp "$src/COPYING" "$OUT/usr/share/licenses/scummvm.txt"
 cp "$WORK/src/$OGG/COPYING" "$OUT/usr/share/licenses/libogg.txt"
 cp "$WORK/src/$VORBIS/COPYING" "$OUT/usr/share/licenses/libvorbis.txt"
 cp "$WORK/src/$PNG/LICENSE" "$OUT/usr/share/licenses/libpng.txt"
-cp "$WORK/src/$FT/docs/FTL.TXT" "$OUT/usr/share/licenses/freetype.txt"
+# FreeType's own licence, then the parts LICENSE.TXT says have their own.
+{
+    cat "$WORK/src/$FT/docs/FTL.TXT"
+    for d in bdf pcf; do
+        echo; echo "--- src/$d ---"; echo
+        sed -n '/^License$/,/^Credits$/p' "$WORK/src/$FT/src/$d/README" | sed '1,2d;$d'
+    done
+    for f in ft-hb-ft.c ft-hb-types.h hb-script-list.h; do
+        echo "--- src/autofit/$f, from HarfBuzz ---"; echo
+        sed -n '1,/\*\//p' "$WORK/src/$FT/src/autofit/$f"; echo
+    done
+} > "$OUT/usr/share/licenses/freetype.txt"
+grep -q 'New Mexico State' "$OUT/usr/share/licenses/freetype.txt" &&
+    grep -qi 'harfbuzz' "$OUT/usr/share/licenses/freetype.txt" || die "freetype.txt lacks a notice"
 # fonts.dat holds Liberation, Noto and Source Code (OFL), Go Mono (BSD) and
 # Wine's (LGPL); the first name is the one an image already had.
 cp "$src/LICENSES/COPYING.OFL" "$OUT/usr/share/licenses/liberation-fonts.txt"

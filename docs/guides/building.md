@@ -208,10 +208,12 @@ needs `--force`.
 GPL-only -- DOOM, the Web Browser with its NetSurf engine, and ScummVM
 when this checkout built it (`make scummvm`). The rest
 of saunaos is MIT, BSD or Apache-licensed and can go into a closed
-product with its notices, with one LGPL part: the Indeo Video 3
-codebooks (`userland/third_party/indeo3/`, FFmpeg's tables), which stay
-in because they are linked into the shared `/lib/libmedia.so`, a library
-a recipient can replace, as the LGPL asks. Each port's licence is
+product with its notices, with four LGPL parts: the Indeo Video 3
+codebooks (`userland/third_party/indeo3/`, FFmpeg's tables) and Nuked-OPL3
+in `/lib/libmedia.so`, `umsexpand.c` in `/lib/libbase.so`, and Wine's pixel
+font, a file. They stay in because a recipient can replace a shared library,
+as the LGPL asks; a program linking the SDK's static `libbase.a` or
+`libmedia.a` takes that duty on itself. Each port's licence is
 declared in the Makefile (`PORT_LICENSE_<name>`), and the build decides
 from that, so a dual licence with a permissive option (Mbed TLS) stays
 in. The compiler that runs on the machine (`make native-toolchain`,
