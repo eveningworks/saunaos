@@ -224,7 +224,8 @@ third-party material. In short:
 
 - **`userland/third_party/doom/upstream/` is GPL-2-or-later** (doomgeneric). It builds
   into one binary that nothing else links, so it is an aggregation and
-  the rest of the repository stays MIT. The Doom IWAD is **not** in this
+  the rest of the repository stays MIT. Its one GPL-3 file, `sha1.c`, is
+  not compiled -- `glue/sha1.c` is ours. The Doom IWAD is **not** in this
   repository — `tools/fetch/fetch_wad.py` obtains one, under id Software's own
   terms.
 - **`userland/third_party/netsurf/upstream/` is GPL-2.0-only** (NetSurf), under the
@@ -247,10 +248,18 @@ third-party material. In short:
   own; `userland/third_party/indeo3/upstream/` is
   FFmpeg's Indeo 3 tables, LGPL-2.1-or-later, compiled into
   `/lib/libmedia.so`.
+- **Some of SaunaOS's own files are adapted from other projects**, and
+  LICENSE carries each one's notice ("Adapted code"): network drivers from
+  the BSDs, display calculations from Intel's i915 (MIT), the Voodoo from
+  MAME (BSD-3-Clause), the maths from fdlibm and musl. The JPEG and MPEG-1
+  codecs are based in part on the work of the Independent JPEG Group, and
+  `userland/libs/base/umsexpand.c`, in part libmspack's, is LGPL-2.1.
 - **GCC, binutils and GNU make (GPL-3) and ScummVM (GPL-3) are not in
   this repository**: `make native-toolchain` and `make scummvm`, each
   with `EXTRAS=1`, download pinned upstream releases after showing their
-  licences. An image that carries them says so in `/usr/share/licenses`,
+  licences. An image made after `make toolchain` carries GCC's shared C++
+  runtime, under its Runtime Library Exception. An image that carries any
+  of them says so in `/usr/share/licenses`,
   an update server publishing one serves their source beside it, and a
   release says where it is (`SOURCES.txt`), GRUB's too.
 - The runtime-loadable fonts in `data/fonts/` are under the Bitstream

@@ -1,8 +1,8 @@
 // voodoo16_tmu.c -- the Voodoo Graphics' texture unit (docs/design/voodoo-design.md, stage 3): its
 // 2 MB of texture memory as Glide downloads into it, the texel formats and their tables (NCC and the
 // palette included), and the texel fetch -- LOD from the gradients and W, perspective, point or
-// bilinear, clamp or wrap -- and the texture combine. Behaviour follows MAME's voodoo_render.cpp
-// (BSD-3-Clause, read, not copied); voodoo16_raster.c calls it a pixel at a time.
+// bilinear, clamp or wrap -- and the texture combine. Adapted in part from MAME's
+// voodoo_render.cpp (BSD-3-Clause; LICENSE, "Adapted code"); voodoo16_raster.c calls it a pixel at a time.
 //
 // ONE TMU, so the combine's "other" input is always zero, and the 0x300 registers' chip bits name it
 // alone (a write for TMU 1 or 2 is dropped by voodoo16.c).

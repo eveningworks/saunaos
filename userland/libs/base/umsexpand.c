@@ -1,4 +1,8 @@
 // See umsexpand.h. SZDD and KWAJ, COMPRESS.EXE's two formats, expanded.
+//
+// KWAJ METHOD 3 BELOW IS ADAPTED FROM libmspack's kwajd.c, (C) 2003-2023
+// Stuart Caie, so this file is under the GNU Lesser General Public License,
+// version 2.1, not the MIT License (LICENSE, "Adapted code").
 #include "base/umsexpand.h"
 #include <errno.h>
 #include <string.h>
@@ -200,7 +204,7 @@ static unsigned getbits(struct bits *b, int n) {
 static int past_end(const struct bits *b) { return b->used > b->total; }
 
 // Canonical codes, shortest first and by symbol within a length -- the
-// order libmspack's make_decode_table assigns them; puff.c's decode.
+// order libmspack's make_decode_table assigns them; decoded as zlib's puff.c does.
 static int decode(struct bits *b, const uint16_t *count, const uint16_t *symbol) {
     int code = 0, first = 0, index = 0;
     for (int len = 1; len <= 15; len++) {

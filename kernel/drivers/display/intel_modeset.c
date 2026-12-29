@@ -366,7 +366,8 @@ static int wait_pp(uint32_t mask, uint32_t want) {
 static uint32_t pp_control(void) { return (intel_rd(PCH_PP_CONTROL_R) & 0xFFFFu) | PP_UNLOCK; }
 
 // i915's compute_m_n: n is the power of two at or above the divisor,
-// capped; m scaled to it; both shifted down together if either overflows.
+// capped; m scaled to it; both shifted down together if either overflows
+// (adapted: MIT, Intel Corporation; LICENSE, "Adapted code").
 static void compute_m_n(uint32_t m_in, uint32_t n_in, uint32_t *m, uint32_t *n) {
     uint32_t nn = 1;
     while (nn < n_in && nn < DATA_LINK_N_MAX) nn <<= 1;

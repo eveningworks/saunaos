@@ -27,7 +27,8 @@
 //
 // Chroma is upsampled with libjpeg's triangle filter
 // (docs/decisions/gui-drawing.md says why that is about testability as much as
-// quality). What is still deliberately absent is IDCT shortcuts beyond
+// quality), adapted under the IJG's licence (data/licenses/ijg.txt).
+// What is still deliberately absent is IDCT shortcuts beyond
 // the flat-block and DC-only-column ones below.
 #include "media/uimg.h"
 #include "media/uimg_jpeg_int.h"

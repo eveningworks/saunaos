@@ -1241,7 +1241,11 @@ EXTRA_OBJS_lscodec    = shared/hda_codec
 # Makefile compiles -- so curating it here by hand would mean a second
 # copy of somebody else's build to keep in step, and the failure mode of
 # getting it wrong is a link error either way.
-DOOM_PORT_SRCS = $(shell find userland/third_party/doom/upstream -name '*.c' 2>/dev/null | sort)
+#
+# EXCEPT sha1.c, GnuPG's and GPL-3.0-or-later: linked in, it would make
+# /bin/doom GPL-3. glue/sha1.c is ours, with the same interface.
+DOOM_PORT_SRCS = $(filter-out %/upstream/sha1.c,\
+    $(shell find userland/third_party/doom/upstream -name '*.c' 2>/dev/null | sort))
 DOOM_PORT_OBJS = $(patsubst userland/%.c,%,$(DOOM_PORT_SRCS))
 # OUR backend is discovered the same way, so adding a piece of it (the
 # sound module, the OPL driver) is a .c file and nothing else -- the
@@ -2544,9 +2548,13 @@ seed: $(DISK_IMG) $(USERLAND_ELVES) $(KERNEL) $(LDSO) $(DYNLIBS) $(SND_PLUGINS) 
 	# default, as on Linux (docs/design/cc-design.md, "A shared C++ runtime").
 	# REMOVED FIRST, and named in seed/exact below: a NOGPL image, or one
 	# after the toolchain is gone, must not keep the last build's copies.
-	rm -f $(SEED_DIR)/sync/lib/libstdc++.so.6 $(SEED_DIR)/sync/lib/libgcc_s.so.1
+	# Its notice and the exception it is under go with it, or go too.
+	rm -f $(SEED_DIR)/sync/lib/libstdc++.so.6 $(SEED_DIR)/sync/lib/libgcc_s.so.1 \
+	    $(SEED_DIR)/sync/usr/share/licenses/cxx-runtime.txt
 	$(if $(filter 1,$(NOGPL)),@true,@if [ -f $(TOOLCHAIN)/x86_64-saunaos/lib/libstdc++.so.6 ]; then \
 	    echo "seed: the shared C++ runtime ($(TOOLCHAIN)) goes in /lib"; \
+	    mkdir -p $(SEED_DIR)/sync/usr/share/licenses && \
+	    cp data/licenses/cxx-runtime.txt $(SEED_DIR)/sync/usr/share/licenses/ && \
 	    cp -L $(TOOLCHAIN)/x86_64-saunaos/lib/libstdc++.so.6 $(TOOLCHAIN)/x86_64-saunaos/lib/libgcc_s.so.1 \
 	       $(SEED_DIR)/sync/lib/; fi)
 	# ScummVM, when this checkout built it (`make scummvm`) and NOGPL is
@@ -2972,7 +2980,8 @@ seed: $(DISK_IMG) $(USERLAND_ELVES) $(KERNEL) $(LDSO) $(DYNLIBS) $(SND_PLUGINS) 
 	# The TLS trust store: one PEM per anchor, EMPTY by default. An empty
 	# store is a supported state -- nothing is verifiable, so https
 	# refuses rather than connecting to something it cannot vouch for.
-	# `make iso EXTRAS=1` is what puts the Mozilla bundle in it.
+	# `make iso EXTRAS=1` fetches Mozilla's bundle into data/, and every image
+	# this checkout makes from then on carries it -- with its notice.
 	mkdir -p $(SEED_DIR)/sync/etc/ssl/certs
 	# The desktop's FOLDER: what is on the desktop IS this directory
 	# (userland/apps/system/toywm/desktop.c). A few launchers are seeded ONCE -- the
@@ -2994,6 +3003,11 @@ seed: $(DISK_IMG) $(USERLAND_ELVES) $(KERNEL) $(LDSO) $(DYNLIBS) $(SND_PLUGINS) 
 	    if [ -f "$$f" ] && [ "$$(basename $$f)" != "README.md" ]; then \
 	        cp "$$f" $(SEED_DIR)/sync/etc/ssl/certs/; fi; \
 	done
+	@mkdir -p $(SEED_DIR)/sync/usr/share/licenses; \
+	if [ -f data/etc/ssl/certs/mozilla-roots.pem ]; then \
+	    cp data/licenses/ca-bundle.txt $(SEED_DIR)/sync/usr/share/licenses/; \
+	else rm -f $(SEED_DIR)/sync/usr/share/licenses/ca-bundle.txt \
+	    $(SEED_DIR)/sync/etc/ssl/certs/mozilla-roots.pem; fi
 	# AVAILABLE services, which init never reads: /usr/share/services is
 	# the descriptor a `service enable` copies into /etc/services.d. The
 	# split is systemd's /lib vs /etc, and it is what lets a service ship
@@ -3037,10 +3051,11 @@ seed: $(DISK_IMG) $(USERLAND_ELVES) $(KERNEL) $(LDSO) $(DYNLIBS) $(SND_PLUGINS) 
 	# GRUB boots every image, a NOGPL=1 one too.
 	cp data/licenses/grub.txt $(SEED_DIR)/sync/usr/share/licenses/
 	# Data compiled in: the console's font (every kernel.bin), the DOS
-	# window's, and what SDL's and libnspsl's own licence files do not say.
+	# window's, what SDL's and libnspsl's own licence files do not say, and
+	# the licence of the IJG code the JPEG and MPEG codecs are adapted from.
 	cp tools/OFL.txt $(SEED_DIR)/sync/usr/share/licenses/jetbrains-mono.txt
 	cp tools/CC-BY-SA-4.0.txt $(SEED_DIR)/sync/usr/share/licenses/vgafont.txt
-	cp data/licenses/sdl-parts.txt data/licenses/public-suffix-list.txt $(SEED_DIR)/sync/usr/share/licenses/
+	cp data/licenses/sdl-parts.txt data/licenses/public-suffix-list.txt data/licenses/ijg.txt $(SEED_DIR)/sync/usr/share/licenses/
 	$(foreach p,$(filter-out $(if $(filter 1,$(NOGPL)),$(GPL_ONLY_PORTS)),$(PORTS)),\
 	    cp $(firstword $(wildcard $(addprefix userland/third_party/$(p)/upstream/,LICENSE LICENSE.txt LICENSE.md COPYING COPYING.txt))) \
 	       $(SEED_DIR)/sync/usr/share/licenses/$(p).txt;)

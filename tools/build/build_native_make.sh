@@ -134,7 +134,8 @@ done
 # THE LICENCE TRAVELS WITH THE BINARY, as it does for the compiler.
 cp "$WORK/src/$MAKEPKG/COPYING" "$OUT/usr/share/licenses/make.txt"
 {
-    echo "/usr/bin/make is GNU make ${MAKEPKG#make-}, built for SaunaOS, unmodified."
+    echo "/usr/bin/make is GNU make ${MAKEPKG#make-}, built for SaunaOS with one line"
+    echo "added to its build-aux/config.sub, the system's name. Its code is unchanged."
     echo "GPL-3.0-or-later (make.txt)."
     echo
     echo "The source is the GNU release tarball, pinned in"

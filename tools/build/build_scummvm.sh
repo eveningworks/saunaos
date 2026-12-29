@@ -223,7 +223,36 @@ cp "$src/LICENSES/COPYING.OFL" "$OUT/usr/share/licenses/liberation-fonts.txt"
 cp "$src/LICENSES/COPYING.BSD" "$OUT/usr/share/licenses/scummvm-fonts-bsd.txt"
 cp "$src/LICENSES/COPYING.LGPL" "$OUT/usr/share/licenses/scummvm-fonts-lgpl.txt"
 cp "$src/COPYRIGHT" "$OUT/usr/share/licenses/scummvm-copyright.txt"
-sed -n '/^ Copyright/,/^ *Mark Adler/p' "$WORK/src/$ZLIB/README" > "$OUT/usr/share/licenses/zlib.txt"
+cp "$WORK/src/$ZLIB/LICENSE" "$OUT/usr/share/licenses/zlib.txt"
+# Code ScummVM took from elsewhere keeps its notice in a comment of its file,
+# after ScummVM's own or further down; every comment of each file THIS BUILD
+# compiled is read, so another engine brings its notices. glad's is a file.
+{
+    echo "Parts of ScummVM with notices of their own, from the files named."
+    grep -oE '[A-Za-z0-9_./-]+\.o\b' "$log" | sort -u | python3 -I -c '
+import os, re, sys
+src = sys.argv[1]
+OWN = re.compile(r"ScummVM - Graphic Adventure Engine.*?gnu\.org/licenses/>\.?", re.S)
+for o in sys.stdin:
+    for ext in (".cpp", ".c"):
+        name = o.strip()[:-2] + ext
+        path = os.path.join(src, name)
+        if not os.path.isfile(path):
+            continue
+        text = open(path, encoding="utf-8", errors="replace").read()
+        found = []
+        for m in re.finditer(r"/\*[\s\S]*?\*/|(?:^[ \t]*//[^\n]*\n)+", text, re.M):
+            c = OWN.sub("", m.group(0)).strip()
+            if re.search(r"copyright|public domain|permission is hereby", c, re.I):
+                found.append(c)
+        if found:
+            print("\n" + "-" * 70 + f"\n{name}:\n\n" + "\n\n".join(found))
+' "$src"
+    echo; echo "----------------------------------------------------------------------"
+    echo "graphics/opengl/glad.h:"; echo
+    cat "$src/LICENSES/COPYING.GLAD"
+} > "$OUT/usr/share/licenses/scummvm-parts.txt"
+grep -q 'Mike Anchor' "$OUT/usr/share/licenses/scummvm-parts.txt" || die "scummvm-parts.txt lacks the notices"
 {
     echo "/usr/bin/scummvm is ScummVM ${SCUMMVM#scummvm-}, built for SaunaOS with the engines"
     echo "$ENGINES. GPL-3.0-or-later (scummvm.txt); linked statically with"
@@ -232,6 +261,7 @@ sed -n '/^ Copyright/,/^ *Mark Adler/p' "$WORK/src/$ZLIB/README" > "$OUT/usr/sha
     echo "copyright (c) 2026 The FreeType Project (www.freetype.org). All rights reserved."
     echo "Its fonts (fonts.dat): the SIL Open Font License (liberation-fonts.txt), BSD"
     echo "(scummvm-fonts-bsd.txt) and LGPL-2.1-or-later (scummvm-fonts-lgpl.txt)."
+    echo "Code in it with notices of its own: scummvm-parts.txt."
     echo
     echo "The source is ScummVM's release tarball and those five, pinned in"
     echo "tools/fetch/fetch_scummvm.py, plus userland/third_party/scummvm/patches/"

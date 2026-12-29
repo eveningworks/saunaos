@@ -22,6 +22,7 @@
 // `jpeg_fdct_islow` integer factorisation -- 13-bit constants, two
 // passes -- which is the exact inverse in arrangement of the decoder's
 // Loeffler IDCT and the reason our output decodes to what we put in.
+// Adapted from jfdctint.c, under the IJG's licence (data/licenses/ijg.txt).
 #include "media/uimg.h"
 #include "media/uimg_jpeg_int.h"
 #include <kerrno.h>

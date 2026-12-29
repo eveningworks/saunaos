@@ -10,10 +10,10 @@ OVERSIGHT.** With no anchors nothing can be verified, so `wget
 https://...` refuses by name rather than connecting to something it
 cannot vouch for. The two ways to change that:
 
-- `make iso EXTRAS=1` stages the Mozilla CA bundle (MPL-2.0), which is
-  fetched rather than vendored -- see `tools/fetch/fetch_extras.py`. Fetching
-  is not distributing; an image built that way carries
-  `/usr/share/licenses/extras.txt` saying what is inside it.
+- `make iso EXTRAS=1` fetches the Mozilla CA bundle (MPL-2.0) into this
+  directory -- see `tools/fetch/fetch_extras.py`. Every image the checkout
+  makes from then on carries it, with its notice,
+  `/usr/share/licenses/ca-bundle.txt`; delete the `.pem` to go back.
 - Drop your own PEM here, which is what a private CA or a self-signed
   test server needs.
 

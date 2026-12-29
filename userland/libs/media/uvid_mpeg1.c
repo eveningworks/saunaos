@@ -322,7 +322,8 @@ static inline int vlc_get(struct br *b, const struct vlc *v) {
 
 // --- the inverse DCT ---------------------------------------------------
 //
-// libjpeg's accurate integer IDCT (jidctint.c, the Loeffler-Ligtenberg-
+// Adapted from libjpeg's accurate integer IDCT (jidctint.c, the IJG's
+// licence: data/licenses/ijg.txt; the Loeffler-Ligtenberg-
 // Moschytz factorisation in 13-bit fixed point): accurate enough for
 // IEEE 1180, which is what MPEG asks of an IDCT. Columns, then rows;
 // the output is the residual or the intra block's pixels before clamping.

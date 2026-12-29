@@ -184,6 +184,9 @@ naming what it found; it is in the gate the moment it is saved.
   forces the question for a new one) and every notice file under
   `data/licenses/`. Palettes were added after three shipped unrecorded:
   data, not code, so nothing asked.
+  A source file that is GPL-3 inside a port declared as something else is
+  refused too, unless the Makefile leaves it out of the build and `LICENSE`
+  names it (DOOM's `sha1.c`, GnuPG's).
 
   **The inventory had drifted twice before this existed.**
   `userland/third_party/doom/upstream/` is GPL-2-or-later source vendored into an MIT

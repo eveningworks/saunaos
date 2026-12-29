@@ -77,8 +77,8 @@ GPL-2's section 3 counts source offered "from the same place" as the
 binaries as distributing it, and GPL-3's 6(d) asks the distributor to
 keep it available -- so each published build carries `source/`: a `git
 archive` of its commit (vendored ports included), and the pinned upstream
-release tarballs whenever the build carries the native toolchain, make
-or ScummVM (SOURCE_SETS). A tarball is stored ONCE under `<store>/sources/` and hard-linked
+release tarballs whenever the build carries the shared C++ runtime, the
+native toolchain, make or ScummVM (SOURCE_SETS). A tarball is stored ONCE under `<store>/sources/` and hard-linked
 into each build, so ten builds with GCC cost one GCC. Debian's source
 packages beside its binaries are the shape.
 
@@ -621,6 +621,8 @@ def _by_key(text):
 # build): (notice, [(file, algorithm, pin)], where the fetcher keeps them,
 # the fetcher, for the README).
 SOURCE_SETS = (
+    ("cxx-runtime.txt", [r[:3] for r in fetch_toolchain.CROSS if r[0].startswith("gcc-")],
+     fetch_toolchain.DEST_DIR, "tools/fetch/fetch_toolchain.py"),
     ("native-toolchain.txt", [r[:3] for r in fetch_toolchain.NATIVE], fetch_toolchain.DEST_DIR,
      "tools/fetch/fetch_toolchain.py"),
     ("native-make.txt", [r[:3] for r in fetch_toolchain.MAKE], fetch_toolchain.DEST_DIR,

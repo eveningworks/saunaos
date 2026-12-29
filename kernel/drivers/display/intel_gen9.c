@@ -12,7 +12,9 @@
 // and DPLL drive the pipe, and what GMBUS sees.
 //
 // Offsets and fields are from Linux's i915 (skl_universal_plane_regs.h,
-// intel_cursor_regs.h, i915_reg.h, intel_gmbus_regs.h).
+// intel_cursor_regs.h, i915_reg.h, intel_gmbus_regs.h); the PLL dividers
+// and the scaler phase are adapted from its code (MIT, Intel Corporation;
+// LICENSE, "Adapted code").
 #include "klog.h"
 #include "kfmt.h"
 #include "string.h"   // k_memcpy

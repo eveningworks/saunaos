@@ -110,8 +110,10 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
 - **`fetch_ca_bundle.py`** -- fetches Mozilla's CA roots into
   `data/etc/ssl/certs/mozilla-roots.pem`, as the `ca-bundle` row of
   `fetch_extras.py`'s table, so `make iso EXTRAS=1` stages a real trust
-  store. Not vendored: the bundle is MPL-2.0, and fetching is not
-  distributing.
+  store. Not vendored: the bundle is MPL-2.0. **Unlike the other extras it
+  stays**: every later build of the checkout ships it too, flag or no flag,
+  with its notice (`data/licenses/ca-bundle.txt`) beside it -- an update
+  without it would take https away from the machines it reaches.
 
   **It takes curl's PEM conversion rather than Mozilla's own
   `certdata.txt`**, which is an NSS source file in a bespoke format

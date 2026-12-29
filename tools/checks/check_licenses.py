@@ -49,6 +49,10 @@ WHAT IT CHECKS
      binutils) is named in LICENSE by that directory. Its source is
      not in the tree, so checks 1-2 cannot see it; the patches are
      what the repository carries of it.
+ 11. No port's source file is GPL-3 inside a port declared as something
+     else, unless the Makefile leaves it out (`%/upstream/<file>` in a
+     filter-out) and LICENSE names it: DOOM's sha1.c is GnuPG's, and
+     compiled in it made a "GPL-2.0-or-later" program GPL-3.
 
 WHAT IT DOES NOT CHECK, and cannot: whether the license NAMED is the
 license the code is actually under, beyond its family (check 8). Nothing static can read a
@@ -91,6 +95,10 @@ FAMILIES = (
 BURIED = re.compile(r"Permission is hereby granted|Redistribution and use in source"
                     r"|Permission is granted to anyone to use this software"
                     r"|Licensed under the Apache License|placed in the public domain")
+
+
+# "either version 3 of the License, or any later", however a comment wraps it.
+GPL3_FILE = re.compile(r"either[\s*/#]+version[\s*/#]+3[\s*/#]+of[\s*/#]+the[\s*/#]+License")
 
 
 def family(spdx_id):
@@ -259,6 +267,28 @@ def main():
                                     f"with its notice")
                 elif args.verbose:
                     print(f"  ok    {os.path.relpath(path, REPO)}")
+
+    # --- a GPL-3 file inside a port that is not (check 11) ----------------
+    for top in (THIRD_PARTY, KERNEL_THIRD_PARTY):
+        for name in sorted(decl_lic):
+            d = os.path.join(top, name, "upstream")
+            if "GPL-3" in decl_lic[name] or not os.path.isdir(d):
+                continue
+            for root, _dirs, files in os.walk(d):
+                for f in files:
+                    if not f.endswith((".c", ".h", ".inc", ".cpp", ".S", ".y", ".l")):
+                        continue
+                    path = os.path.join(root, f)
+                    if not GPL3_FILE.search(open(path, errors="replace").read(16384)):
+                        continue
+                    checked += 1
+                    rel = os.path.relpath(path, d)
+                    if f"%/upstream/{rel}" not in mk or f not in lic:
+                        problems.append(f"{os.path.relpath(path, REPO)} is GPL-3 inside the "
+                                        f"{decl_lic[name]} port {name} -- filter %/upstream/{rel} out "
+                                        f"of its sources in the Makefile and name it in LICENSE")
+                    elif args.verbose:
+                        print(f"  ok    {os.path.relpath(path, REPO)} (not compiled)")
 
     # --- fonts ---------------------------------------------------------
     # data/fonts/ and its fallback/ (the faces /etc/fonts/fallback.conf

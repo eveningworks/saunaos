@@ -3,8 +3,8 @@
 // chip converts them), the triangle walked a scanline at a time, and each pixel through the chip's
 // pipeline in its order -- stipple, depth (Z or W), the TMU's texel (voodoo16_tmu.c), the colour
 // combine with chroma key and alpha mask, the alpha test, fog, alpha blending, dithering to 5-6-5 --
-// and fastfillCMD. Behaviour follows MAME's voodoo_render.cpp and poly.h (BSD-3-Clause, read, not
-// copied); where MAME clamps fog's intermediate (black fog then does nothing), the intermediate is
+// and fastfillCMD. Adapted in part from MAME's voodoo_render.cpp and poly.h (BSD-3-Clause;
+// LICENSE, "Adapted code"); where MAME clamps fog's intermediate (black fog then does nothing), the intermediate is
 // signed and only the result is clamped, as MAME's older Voodoo code and the spec have it.
 //
 // DRAWN ON WHICHEVER THREAD RUNS THE WRITE: the CPU thread (dos16_check), or the card's render thread

@@ -1,7 +1,7 @@
 // voodoo16.c -- a 3dfx Voodoo Graphics for DOS programs (docs/design/voodoo-design.md): the SST-1's
 // FBI with 2 MB of frame buffer and one TMU with 2 MB of texture memory, on the PCI bus (pci16.c),
 // driven by the program's own Glide through a 16 MB window in `cpu16` (its CPU16_MMIO_3D slot).
-// Behaviour follows MAME's Voodoo (BSD-3-Clause, read, not copied) and 3dfx's SST-1 spec.
+// Adapted in part from MAME's Voodoo (BSD-3-Clause, Aaron Giles; LICENSE), beside 3dfx's SST-1 spec.
 //
 // THIS FILE IS THE CARD: PCI configuration, the window and its three ranges, time and the retrace,
 // swaps, the DAC, the CLUT, the LFB and the picture. Drawing is voodoo16_raster.c's, the TMU's
