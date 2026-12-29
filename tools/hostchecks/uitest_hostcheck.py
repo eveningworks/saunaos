@@ -448,6 +448,16 @@ CONTROLS = [
      "sl->from = sl->off = x0 + stood - x1;",
      "sl->from = sl->off = x0 - x1; (void)stood;",
      ["toolbar_slide"]),
+    # Every face of a Markdown line drawn from the line's own top.
+    ("userland/libs/ui/uui_markdown.c",
+     "fy = y + lead + ugfx_baseline_shift(f, text);",
+     "fy = y + lead;",
+     ["mdline"]),
+    # A Markdown page given the terminal's letters: every accented one a "?".
+    ("userland/libs/ui/uui_markdown.c",
+     "#define PAGE_WALK (UMD_WALK_EMPHASIS | UMD_WALK_UTF8)\n",
+     "#define PAGE_WALK UMD_WALK_EMPHASIS\n",
+     ["mdline"]),
     # A Markdown button as two steps of the history: one Ctrl+Z leaves half the marks.
     ("userland/libs/ui/uui_undo.c",
      "void uui_undo_begin(struct uui_undo *u) {\n",

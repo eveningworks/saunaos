@@ -612,10 +612,6 @@ static int on_grid(const struct ugfx_font *f, const struct ugfx_font *base) {
     return f && f->char_w == base->char_w;
 }
 
-static int baseline_shift(const struct ugfx_font *f, const struct ugfx_font *base) {
-    return f->src_baseline && base->src_baseline ? base->src_baseline - f->src_baseline : 0;
-}
-
 // THE THEME'S COLOURS, by role, so a dark theme's text is coloured for dark.
 static struct ink ink_of(int style) {
     static const struct { signed char role, face; } LOOK[USYN_STYLES] = {
@@ -839,7 +835,7 @@ void utext_draw(struct utext *t, struct ugfx_surface *s,
             else {
                 const struct ink *ink = paint_at(t, &pt, k);
                 if (ink->face) ugfx_set_font(face[ink->face]);
-                ugfx_draw_cp(s, rx, ry + baseline_shift(face[ink->face], base), ch, ink->plain || (in_sel && sel_fg != page_fg) ? fg : ink->colour, cell);   // tagged by char_at(): U+FE0F decides
+                ugfx_draw_cp(s, rx, ry + ugfx_baseline_shift(face[ink->face], base), ch, ink->plain || (in_sel && sel_fg != page_fg) ? fg : ink->colour, cell);   // tagged by char_at(): U+FE0F decides
                 if (ink->face) ugfx_set_font(base);
             }
             // text-measure-ok: a fixed grid by contract -- see the top of this file

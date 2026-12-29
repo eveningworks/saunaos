@@ -158,6 +158,8 @@ the rest in the sweep. Each stays a standalone script with its own
   `fileview_band` (the details view's selection rectangle: begun off a row's
   icon and name as from empty space, a carry begun on them, a click a click
   anywhere, Ctrl adding to what is chosen),
+  `mdline` (a Markdown line in several faces: one baseline for plain, bold,
+  italic and code, and an accented letter itself in each),
   `toolbar_slide` (a view switch's accent capsule on its way: one direction, one
   width, 200 ms, turned round where it is, and the end a strip that never moved),
   `tree_menu` (the row a tree's right-click menu is about: lit with the

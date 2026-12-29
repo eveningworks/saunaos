@@ -343,7 +343,3 @@ A process spawned from the RING-0 debug console leaks an unreapable zombie -- `s
 ### THE "CLOSED UNEXPECTEDLY" CARD CALLS A WINDOWS 3.x PROGRAM "DOS Prompt"
 
 **A Windows 3.x program that ends on a fault gets a card titled "DOS Prompt closed unexpectedly"** (2026-12-27, `/usr/share/w16/fault.exe` run from Retro Launcher, `w16_gui_test --only retro_round`; every run). The card's second line names the program right. toywm's `crash_notice.c` titles it from a desktop entry, and `/bin/w16` is the `Exec=` of `dosprompt.desktop` (and of the hidden `dosrun.desktop`), so every program w16 runs is taken for the DOS Prompt -- the likely cause, read from the code and not tested by a change. The program's own title or file name is what a person knows it by.
-
-### NOTEPAD'S READING VIEW DRAWS AN ACCENTED LETTER IN ITALICS AS "?"
-
-**`*löyly*` in a Markdown file reads "l?yly" in Notepad's Read view** (2026-12-29, seen in 0.7.0 while taking the README's pictures: the file as UTF-8, 1920x1080, the Light theme, 100% size). Every time. "Löyly" in the plain editor is right, so the file and the decoding are. Not tried: bold italic, the Split view, Help's pages, Classic 95. The cause is not established; the italic face not carrying the letter, or its strike baked for ASCII alone, is where to look first.

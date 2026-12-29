@@ -286,6 +286,13 @@ struct ugfx_font {
     const char *src_path;
     int src_px, src_baseline, src_smear;
 };
+// How far below `base`'s top a line drawn in `f` starts for the two to stand on
+// ONE BASELINE -- negative for above it. Two faces of one size, two weights
+// even, differ by a row or so: each cell is as tall as its own ink. 0 when
+// either does not say where its baseline is.
+static inline int ugfx_baseline_shift(const struct ugfx_font *f, const struct ugfx_font *base) {
+    return f->src_baseline && base->src_baseline ? base->src_baseline - f->src_baseline : 0;
+}
 #define UGFX_C1_FIRST 0x7F
 #define UGFX_C1_COUNT 33
 

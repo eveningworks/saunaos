@@ -194,7 +194,29 @@ static int link_span(struct md_ctx *c, const char *txt, const unsigned *st, int 
     return 1;
 }
 
-static int line_height(struct md_ctx *c);
+// *Emphasis* and ~~strikes~~, and the text's own letters: this has the faces.
+#define PAGE_WALK (UMD_WALK_EMPHASIS | UMD_WALK_UTF8)
+
+// ONE BASELINE A LINE, whatever faces are on it: each cell is placed by its
+// baseline against the text face's, and the line is as tall as all of them so
+// placed -- a code span's ground and its underscores reach the mono face's full
+// height, and a pitch from the text face alone let the next line's ground paint
+// over them. `*lead` is how far under the line's top the text face starts.
+static int line_box(struct md_ctx *c, int *lead) {
+    static const unsigned FACES[] = { 0, UMD_STYLE_BOLD, UMD_STYLE_ITALIC, UMD_STYLE_CODE };
+    const struct ugfx_font *text = style_font(c->m, 0, c->level);
+    int top = 0, bottom = 0;
+    for (int i = 0; i < (int)(sizeof FACES / sizeof FACES[0]); i++) {
+        const struct ugfx_font *f = style_font(c->m, FACES[i], c->level);
+        int at = ugfx_baseline_shift(f, text), end = at + font_h(f);
+        if (at < top) top = at;
+        if (end > bottom) bottom = end;
+    }
+    if (lead) *lead = -top;
+    return bottom - top + (c->level ? 2 : 1);
+}
+
+static int line_height(struct md_ctx *c) { return line_box(c, 0); }
 
 static void put_run(struct md_ctx *c, int x, int y, const char *txt,
                      const unsigned *st, int n, int level) {
@@ -214,7 +236,9 @@ static void put_run(struct md_ctx *c, int x, int y, const char *txt,
     x += c->ox;
     y += c->oy;
     char target[UUI_MD_LINK_MAX];
-    int la = -1, lb = -1, lx = 0, lh = 0, li = -1;
+    int la = -1, lb = -1, lx = 0, lh = 0, li = -1, lead;
+    line_box(c, &lead);
+    const struct ugfx_font *text = style_font(c->m, 0, level);
     if (!level && link_span(c, txt, st, n, &la, &lb, target, sizeof target) &&
         c->m->link_n < UUI_MD_LINKS) {
         li = c->m->link_n++;
@@ -227,7 +251,7 @@ static void put_run(struct md_ctx *c, int x, int y, const char *txt,
         uint32_t cp;
         nx = run_char(f, txt, i, n, &cp);
         int adv = char_px(f, cp);
-        int line_h = font_h(f);
+        int line_h = font_h(f), fy = y + lead + ugfx_baseline_shift(f, text);
         int in_link = li >= 0 && i >= la && i < lb;
         int sel = shown(c, txt + i, nx - i, x - c->ox, y - c->oy, adv, pitch);
         uint32_t fg = UTHEME_TEXT;
@@ -239,20 +263,20 @@ static void put_run(struct md_ctx *c, int x, int y, const char *txt,
             if (i == la) lx = x;
             lh = line_h;
         } else if (st[i] & UMD_STYLE_CODE) {
-            ugfx_fill_rect(c->s, x, y, adv, line_h, code_bg());
+            ugfx_fill_rect(c->s, x, fy, adv, line_h, code_bg());
         }
         if (sel) { ugfx_fill_rect(c->s, x, y, adv, pitch, UTHEME_SELECTION); fg = utheme_on_selection(fg); }
         const struct ugfx_font *was = ugfx_set_font(f);
-        ugfx_draw_cp(c->s, x, y, cp, fg,
+        ugfx_draw_cp(c->s, x, fy, cp, fg,
                      sel ? UTHEME_SELECTION
                          : (st[i] & UMD_STYLE_CODE) && !in_link ? code_bg() : UTHEME_WHITE);
         ugfx_set_font(was);
-        if (st[i] & UMD_STYLE_STRIKE) ugfx_fill_rect(c->s, x, y + line_h * 5 / 9, adv, ugfx_px(1), fg);
+        if (st[i] & UMD_STYLE_STRIKE) ugfx_fill_rect(c->s, x, fy + line_h * 5 / 9, adv, ugfx_px(1), fg);
         x += adv;
         if (in_link && nx >= lb && i < lb) {
-            ugfx_fill_rect(c->s, lx, y + line_h - 1, x - lx, 1, fg);   // the underline
+            ugfx_fill_rect(c->s, lx, fy + line_h - 1, x - lx, 1, fg);   // the underline
             c->m->link[li].x = lx;
-            c->m->link[li].y = y;
+            c->m->link[li].y = fy;
             c->m->link[li].w = x - lx;
             c->m->link[li].h = lh;
         }
@@ -265,15 +289,6 @@ static void put_run(struct md_ctx *c, int x, int y, const char *txt,
 // and placed -- wrapping when it does not fit. Kept here rather than in
 // umd because WHERE a line breaks is a property of the renderer's
 // medium, and umd's is columns.
-
-// THE TALLER OF THE TEXT AND THE CODE FACE: a code span's ground and its
-// underscores reach the mono face's full height, and a pitch from the
-// text face alone let the next line's ground paint over them.
-static int line_height(struct md_ctx *c) {
-    int text = font_h(style_font(c->m, 0, c->level));
-    int code = font_h(style_font(c->m, UMD_STYLE_CODE, c->level));
-    return (text > code ? text : code) + (c->level ? 2 : 1);
-}
 
 static void flush_word(struct md_ctx *c) {
     if (c->wn == 0) return;
@@ -291,8 +306,10 @@ static void flush_word(struct md_ctx *c) {
         ugfx_fill_rect(c->s, c->ox + c->pen_x, c->oy + c->pen_y, space, line_height(c), UTHEME_SELECTION);
     c->no_space = c->joined = 0;
     // A line through two words runs on through the space between them.
+    int lead;
+    line_box(c, &lead);
     if (c->s && space && c->struck && (c->st[0] & UMD_STYLE_STRIKE))
-        ugfx_fill_rect(c->s, c->ox + c->pen_x, c->oy + c->pen_y + font_h(style_font(c->m, 0, c->level)) * 5 / 9,
+        ugfx_fill_rect(c->s, c->ox + c->pen_x, c->oy + c->pen_y + lead + font_h(style_font(c->m, 0, c->level)) * 5 / 9,
                        space, ugfx_px(1), UTHEME_TEXT);
     c->struck = (c->st[c->wn - 1] & UMD_STYLE_STRIKE) != 0;
     put_run(c, c->pen_x + space, c->pen_y, c->w, c->st, c->wn, c->level);
@@ -342,7 +359,7 @@ static void end_block(struct md_ctx *c) {
     c->live = 0;
     if (c->open) c->pen_y += line_height(c);
     c->open = 0;
-    c->istyle = UMD_WALK_EMPHASIS;
+    c->istyle = PAGE_WALK;
     c->pen_x = c->left;
     c->hang = c->left;
 }
@@ -368,7 +385,7 @@ static int walk_as(struct md_ctx *cx, int text_w)
     struct md_ctx c = *cx;
     struct uui_markdown *m = c.m;
     struct ugfx_surface *s = c.s;
-    c.istyle = UMD_WALK_EMPHASIS;
+    c.istyle = PAGE_WALK;
     c.left = 0;
     c.right = text_w;
     c.pen_x = 0;
@@ -545,8 +562,9 @@ static int walk_as(struct md_ctx *cx, int text_w)
             // detail is most of what makes a list look like a list.
             int marker_px = char_px(ugfx_font_session(UGFX_FONT_REGULAR), 'M') * 2;
             if (s || c.track) {
-                int pitch = c.track ? line_height(&c) : 0;
-                const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
+                int lead, box = line_box(&c, &lead), pitch = c.track ? box : 0;
+                const struct ugfx_font *bold = ugfx_font_session(UGFX_FONT_BOLD), *was = ugfx_set_font(bold);
+                lead += ugfx_baseline_shift(bold, style_font(m, 0, 0));
                 int x = c.left;
                 const char *mk = kind == UMD_BULLET ? "-" : ln;
                 int mn = kind == UMD_BULLET ? 1 : arg;
@@ -556,7 +574,7 @@ static int walk_as(struct md_ctx *cx, int text_w)
                     int sel = shown(&c, mk + k, nx - k, x, c.pen_y, adv, pitch);
                     if (s && sel) ugfx_fill_rect(s, c.ox + x, c.oy + c.pen_y, adv, pitch, UTHEME_SELECTION);
                     if (s)
-                        ugfx_draw_cp(s, c.ox + x, c.oy + c.pen_y, cp, sel ? utheme_on_selection(UTHEME_ACCENT) : UTHEME_ACCENT,
+                        ugfx_draw_cp(s, c.ox + x, c.oy + c.pen_y + lead, cp, sel ? utheme_on_selection(UTHEME_ACCENT) : UTHEME_ACCENT,
                                      sel ? UTHEME_SELECTION : UTHEME_WHITE);
                     x += adv;
                 }

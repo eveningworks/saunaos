@@ -205,8 +205,9 @@ static int opens(const char *s, int n, int i, char c, int w) {
 }
 
 void umd_inline_walk_from(const char *s, int n, unsigned *style_io, umd_inline_fn emit, void *ctx) {
-    unsigned walk = *style_io & UMD_WALK_EMPHASIS;
-    unsigned style = *style_io & ~(unsigned)UMD_WALK_EMPHASIS;
+    unsigned flags = *style_io & (UMD_WALK_EMPHASIS | UMD_WALK_UTF8);
+    unsigned walk = flags & UMD_WALK_EMPHASIS, utf8 = flags & UMD_WALK_UTF8;
+    unsigned style = *style_io & ~flags;
     for (int i = 0; i < n; ) {
         char c = s[i];
 
@@ -255,14 +256,14 @@ void umd_inline_walk_from(const char *s, int n, unsigned *style_io, umd_inline_f
                 if (k < n && s[k] == ')') {
                     // The link TEXT, walked as ordinary inline content
                     // -- it may carry its own code span or bold.
-                    unsigned in = walk;
+                    unsigned in = flags;
                     umd_inline_walk_from(s + i + 1, j - i - 1, &in, emit, ctx);
                     i = k + 1;
                     continue;
                 }
             }
         }
-        if ((unsigned char)c < 0x80) {
+        if ((unsigned char)c < 0x80 || utf8) {
             emit(ctx, c, style);
             i++;
             continue;
@@ -281,7 +282,7 @@ void umd_inline_walk_from(const char *s, int n, unsigned *style_io, umd_inline_f
         i += L;
     }
     // Closed on its own line by opens(), so neither crosses to the next.
-    *style_io = (style & ~(unsigned)(UMD_STYLE_ITALIC | UMD_STYLE_STRIKE)) | walk;
+    *style_io = (style & ~(unsigned)(UMD_STYLE_ITALIC | UMD_STYLE_STRIKE)) | flags;
 }
 
 // The text renderer's sink for the walk above: whitespace ends a word,

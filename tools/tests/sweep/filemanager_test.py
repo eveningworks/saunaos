@@ -2787,6 +2787,10 @@ def run(dbg, qmp, tmp, res):
         qmp.wheel("down", 2)
         lay = wait_layout(dbg, win, lambda l: l.scroll.get(0) is not None and
                            l.scroll[0][0] > 0) or lay
+        # BOTH notches in: read after the first alone, the second one landing
+        # later is a view that moved (48 -> 96, 2026-12-29).
+        dbg.settle()
+        lay = layout_now(dbg, win, tries=20) or last_layout() or lay
 
         # **A REFRESH MUST NOT MOVE THE VIEW**, and this is the check
         # that says so. reload() restores the selection BY NAME, and

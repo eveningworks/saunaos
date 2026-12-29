@@ -35,7 +35,8 @@
 // Output is ASCII: the console and the shipped faces draw a small glyph
 // set, so the em dashes and arrows the pages are written with are
 // TRANSLITERATED (`--`, `->`) rather than emitted as UTF-8 that would
-// arrive as three boxes each.
+// arrive as three boxes each, and any other letter is '?'. The inline walk
+// gives a renderer that asks the text as it is (UMD_WALK_UTF8).
 #include <stddef.h>
 
 #ifdef __cplusplus
@@ -64,6 +65,9 @@ extern "C" {
 #define UMD_STYLE_ITALIC  4
 #define UMD_STYLE_STRIKE  8
 #define UMD_WALK_EMPHASIS 0x100
+// ...and one that starts with this gets the text's own UTF-8, a byte at a call,
+// rather than the transliteration: a page drawn in fonts that have the letters.
+#define UMD_WALK_UTF8     0x200
 
 typedef void (*umd_inline_fn)(void *ctx, char c, unsigned style);
 
