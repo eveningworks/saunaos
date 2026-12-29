@@ -55,7 +55,6 @@ it has exonerated one this session and convicted another.
 - [ ] **THE ASUS'S R8153 STOPS ANSWERING ITS PHY-STATUS READS WHILE STILL CARRYING TRAFFIC.** -- details in bugs-details.md
 - [ ] **ON THE ASUS A DRAGGED WINDOW'S BOTTOM PART MOVES "LIKE JELLY", NOT AT THE SAME PACE AS THE TOP.** -- details in bugs-details.md
 - [ ] **aplay WAS STARVED DURING HEAVY DISK I/O, AND soundd PADDED THE HOLE WITH SILENCE -- NOT SEEN SINCE TRIM WAS BATCHED.** -- details in bugs-details.md
-- [ ] **THE WINDOW OPEN/CLOSE ANIMATION SHOWS A PARTIAL WINDOW, AND A PARTIAL SHADOW WITH IT, ON REAL 1080p HARDWARE.** -- details in bugs-details.md
 - [ ] **`menubar_test.py` FAILS ABOUT ONE CHECK PER RUN ON BARE METAL, NON-DETERMINISTICALLY, AND A CLICK SOMETIMES COMMITS TWICE -- measured 2026-09-17, the first time this tool has been run on hardware at all.** -- details in bugs-details.md
 - [ ] ATA writes time out under host I/O pressure -- `dma write failed after 3 attempts (drive stayed busy, command never issued)`; measured 1 run in 3 locally on a clean disk, and it was CI's recurring red build until the filesystem moved to virtio-blk
 
@@ -80,8 +79,6 @@ it has exonerated one this session and convicted another.
 - [ ] **`dos16_hostcheck.py --positive-control`: "c->jseg ignores the mode" STAYS GREEN** (every run, PRE-EXISTING: measured 2026-12-14 on 4cb044227 and 2026-12-27 on 8f280d6fc) -- details in bugs-details.md
 - [ ] **w16: THE WINDOWS TUTORIAL'S PAGES 33-37 SHOW WRITE'S OPEN DIALOG WITH A DIMMED CAPTION; 3.11 SHOWS IT LIT** (since the review round after 215423d6, measured 2026-11-16 with `wb_walk.py`: ~10,000 pixels a page, every one the dialog's caption and frame) -- details in bugs-details.md
 - [ ] **UNDER OVMF ON i440fx, THE PIIX IDE DISK'S FIRST DMA READ NEVER COMPLETES** -- details in bugs-details.md
-- [ ] **w16: A PROGRAM'S CW_USEDEFAULT WINDOW OPENS 632x408, AND REAL 3.11 OPENED PAINTBRUSH AT 0,0 636x408.** -- details in bugs-details.md
-- [ ] **w16: A DROPPED COMBO BOX IN THE OPEN DIALOG MISHANDLES KEYS -- Enter does not close the file-type list, and the drive list's Down did not move once.** -- details in bugs-details.md
 - [ ] **THE RTL8156B's SUPERSPEED LINK ON THE YOGA FLAPS INTERMITTENTLY -- UNDER LINUX TOO.** -- details in bugs-details.md
 - [ ] **ON THE KABY LAKE DESKTOP NO DEVICE HAS LINKED SUPERSPEED YET.** -- details in bugs-details.md
 - [ ] **THE LENOVO'S RTL8156B HALTED ITS BULK OUT ENDPOINT FIVE TIMES IN 10 MS UNDER SUSTAINED TRANSMIT** (2026-09-30, `speedtest -s` at 2.5 Gb/s, kernel 7c492c58) -- details in bugs-details.md
